@@ -1105,6 +1105,69 @@ TEST_CASE("animator: a shot from the hip leaves a level weapon that points where
     }
 }
 
+TEST_CASE("Free arms settle through starts, corners and stops without disturbing planted feet", "[anim][follow][asset]") {
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR)+"/assets/character/soldier.qanim").c_str(), &why))
+        SKIP("Game rig unavailable: " << why);
+    const auto& rig=set.runtime->rig();
+    for (int hz : {30,60,120}) {
+        CAPTURE(hz);
+        CharacterAnimator raw(set), eased(set);
+        raw.tuning.follow_through=0.f;
+        raw.tuning.balance_walk=eased.tuning.balance_walk=true;
+        CharacterAnimationInput in;
+        in.dt=1.f/hz;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.variation=539*7919;
+        in.individuality=1.f;
+        in.ground_height=flat_ground;
+        in.grounded=true;
+        struct Measure {
+            glm::vec3 last[2]{}, velocity[2]{};
+            float rough=0.f, travel=0.f, width=0.f;
+            void sample(int side, glm::vec3 hand, float dt, bool measure) {
+                const auto v=(hand-last[side])/dt;
+                if (measure) {
+                    rough+=glm::dot(v-velocity[side],v-velocity[side]);
+                    travel+=std::abs(v.z)*dt;
+                    width+=std::abs(hand.x)*dt;
+                }
+                last[side]=hand;
+                velocity[side]=v;
+            }
+        } m[2];
+        float drift=0.f;
+        for (int n=0;n<7*hz;++n) {
+            const float t=n*in.dt;
+            const float speed=(t>1.f && t<3.f) || (t>3.7f && t<6.f) ? 1.4f:0.f;
+            in.facing_yaw=1.3f*glm::smoothstep(1.7f,2.4f,t)-1.9f*glm::smoothstep(4.3f,5.15f,t);
+            in.velocity=in.desired_velocity=speed*glm::vec3(std::sin(in.facing_yaw),0,-std::cos(in.facing_yaw));
+            in.position+=in.velocity*in.dt;
+            raw.update(in);
+            eased.update(in);
+            for (Role foot : {Role::LeftFoot,Role::RightFoot}) {
+                const int j=rig[foot];
+                drift=std::max(drift,glm::distance(raw.model()[j][3],eased.model()[j][3]));
+            }
+            for (int i=0;i<2;++i) {
+                const auto& pose=(i ? eased:raw).model();
+                for (int side=0;side<2;++side) {
+                    const int j=rig[side ? Role::RightHand : Role::LeftHand];
+                    m[i].sample(side,glm::vec3(pose[j][3]-pose[rig[Role::Hips]][3]),in.dt,t>.5f);
+                }
+            }
+        }
+        CAPTURE(m[0].rough,m[1].rough,m[0].travel,m[1].travel,m[0].width,m[1].width,drift);
+        CHECK(eased.debug().invalid_poses==0);
+        CHECK(drift<.001f);
+        CHECK(m[1].rough<m[0].rough);
+        CHECK(m[1].width<m[0].width);
+        CHECK(m[1].travel>.75f*m[0].travel);
+    }
+}
+
 TEST_CASE("animator: not aiming, the head looks about - at somebody, to a side, nowhere - and stops for the aim", "[anim][animator]") {
     fx::SetFixture f;
     const Rig& rig = f.set.runtime->rig();

@@ -116,6 +116,12 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     }
     const float speed = glm::length(glm::vec2(in.velocity.x, in.velocity.z));
     const bool moving = speed > 0.6f || (base == 2 && in.action_in_place);
+    // Keep the scheduling threshold for gestures, but never switch the
+    // breathing or the support shift on a single frame at that threshold.
+    const float pace = base==2 && in.action_in_place ? std::max(1.2f,speed) : speed;
+    if (motion_.pace<0.f) motion_.pace=pace;
+    motion_.pace+=(pace-motion_.pace)*(1.f-std::exp(-dt/.12f));
+    const float walking=smooth01((motion_.pace-.12f)/1.02f);
     // Locomotion: all of it stops the moment the aim comes up or a shot is fired. An action clip
     // or the seat: only where the caller says this is somebody who stays (life_on_clip), not
     // something done once.
@@ -125,7 +131,7 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     gaze_w_ += (want - gaze_w_) * (1.0f - std::exp(-dt / (busy ? 0.08f : 0.35f)));
 
     // ---- c: breathing, and the weight from one side to the other now and then ----
-    const float still = gaze_w_ * (moving ? 0.0f : 1.0f) * tuning.idle_sway;
+    const float still = gaze_w_ * (1.f-walking) * tuning.idle_sway;
     const float own = std::clamp(in.individuality, 0.0f, 1.0f);
     // Vary the depth of a relaxed weight shift and recenter for a turn.
     const float rest = base==0 && tuning.balance_walk ? 1.f-own : 0.f;
@@ -154,13 +160,14 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     }
     {
         // (walking, only somebody in particular breathes visibly: the players' soldiers are as they were)
-        const float w = gaze_w_ * tuning.idle_sway * (moving ? 0.5f * own : 1.0f);
+        const float w = gaze_w_ * tuning.idle_sway * glm::mix(1.f,.5f*own,walking);
         if (w > 1e-3f) {
             // (nobody in particular breathes as everybody did: the traits count as far as `individuality` says)
             const float phase = (time_ + style_.clock * own) * glm::mix(1.7f, style_.breath_rate, own) + float(in.variation & 7u);
             // Quicker inhale, longer release. A slow modulation varies the
             // breath length without consuming gesture RNG or drifting in time.
-            const float b = std::sin(phase + rest*(.21f*std::sin(phase)+.16f*std::sin(.23f*phase)));
+            const float breath = phase + std::max(rest,own)*(.21f*std::sin(phase)+.16f*std::sin(.23f*phase));
+            const float b = std::sin(breath);
             const float depth = glm::mix(1.0f, style_.breath_depth, own) * (sitting ? 1.3f : 1.0f)
                               * (1.f+.65f*effort_);
             rotate_in_model(rig[Role::Spine2], rot_x(0.012f * w * depth * b));
@@ -168,8 +175,9 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
             if (expansion > 0.0f && in.held == HeldItem::None) {
                 // the chest fills: the shoulders rise with it and come down again
                 rotate_in_model(rig[Role::Spine1], rot_x(0.007f * w * depth * expansion * b));
-                rotate_in_model(rig[Role::LeftShoulder], rot_z(-0.014f * w * depth * expansion * b));
-                rotate_in_model(rig[Role::RightShoulder], rot_z(0.014f * w * depth * expansion * b));
+                const float rise=.014f*w*depth*expansion*std::sin(breath-.18f);
+                rotate_in_model(rig[Role::LeftShoulder], rot_z(-rise));
+                rotate_in_model(rig[Role::RightShoulder], rot_z(rise));
             }
         }
     }
@@ -178,6 +186,9 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     // (the seat pose fits its arms after this: it calls gesture_layer itself, when they are done)
     if (base != 1) gesture_layer(in, dt, !busy, sitting, moving);
     look_layer(in, dt, busy, moving, sitting);
+    if (!busy && !sitting && (base==0 || in.action_in_place))
+        free_motion(in,dt,walking);
+    else motion_.following=false;
     // (which side the weight goes to next: drawn after the look has drawn, as it always was -
     //  the two share one sequence of chances, and its order is part of who somebody is)
     shift_left_ -= dt;
@@ -185,6 +196,75 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
         const float r = rnd();
         shift_t_ = r < 0.38f ? -1.0f : r < 0.76f ? 1.0f : 0.0f;
         shift_left_ = 3.5f + 6.0f * rnd();
+    }
+}
+
+// Follow the sampled stride rather than adding a second walk cycle. Only
+// local upper-body rotations change, before the hand and foot constraints.
+void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt, float walking) {
+    const float strength=std::clamp(tuning.follow_through,0.f,1.f);
+    if (strength<=0.f || in.held!=HeldItem::None ||
+        in.traffic.weight>0.f || in.injury.weight>0.f || in.fall_take>=0 || in.action_warp ||
+        in.traversal.move!=game::Traverse::None || in.crouch>.25f || in.aiming || in.swimming) {
+        motion_.following=false;
+        return;
+    }
+    const Rig& rig=set_.runtime->rig();
+    const auto at=[&](Role role) { return glm::vec3(model_[rig[role]][3]); };
+    const float stride=at(Role::RightFoot).z-at(Role::LeftFoot).z;
+    const glm::vec2 back(-std::sin(in.facing_yaw),std::cos(in.facing_yaw));
+    const float brake=glm::dot(glm::vec2(accel_.x,accel_.z),back);
+    const glm::vec3 target=glm::clamp(glm::vec3(stride*1.65f*walking,yaw_rate_*.34f,brake*.14f),-1.f,1.f);
+    const bool continuous=motion_.following && have_good_ && post_lod_==in.lod;
+    if (!continuous) { motion_.step=target; motion_.rate={}; }
+    else spring_to(motion_.step,motion_.rate,target,.052f,dt);
+    motion_.following=true;
+
+    // The trunk lags a turn and carries on a little as the feet stop.
+    // Let the neck take up most of the difference to keep the gaze steady.
+    const float free=strength*(1.f-smooth01(gest_w_))*(1.f-smooth01(layer_eff_));
+    const float turn=.082f*motion_.step.y*free;
+    const float dip=.046f*motion_.step.z*free;
+    rotate_in_model(rig[Role::Spine1],glm::angleAxis(turn,kY)*rot_x(-dip));
+    rotate_in_model(rig[Role::Neck],glm::angleAxis(-.78f*turn,kY)*rot_x(.72f*dip));
+
+    // A hanging arm follows gravity. Reduce excessive splay only where
+    // the wrist has room beside the hip. Leave raised hands and runs alone.
+    const float relaxed=free*(1.f-smooth01((motion_.pace-1.8f)/1.6f));
+    const float own=std::clamp(in.individuality,0.f,1.f);
+    const float style=(style_.phase-.5f)*own;
+    const float step=motion_.step.x;
+    const auto response=[&](float tau) {
+        return continuous && relaxed>1e-3f ? std::exp(-dt/(tau*relaxed)) : 0.f;
+    };
+    const float filter[]={response(.015f),response(.025f),response(.032f),response(.039f)};
+    for (int i=0;i<2;++i) {
+        const float s=i ? 1.f : -1.f;
+        const Role arm=i ? Role::RightArm : Role::LeftArm;
+        const Role elbow=i ? Role::RightForeArm : Role::LeftForeArm;
+        const Role hand=i ? Role::RightHand : Role::LeftHand;
+        const auto d=at(hand)-at(arm);
+        const float hang=smooth01((-d.y-.21f)/.23f);
+        const float w=relaxed*hang*(1.f-smooth01(hand_pin(i)));
+        // Take up the excess angle from a wide capture. Preserve space
+        // at the hip even when the shoulder is turned across the body.
+        const float room=s*(at(hand).x-at(Role::Hips).x)-.24f;
+        const float excess=std::min(room,s*d.x-.055f);
+        const float spread=std::clamp(excess*1.65f,0.f,.32f);
+        const float swing=s*step*(.11f+.045f*style*s);
+        const float bend=.085f+.09f*std::max(0.f,s*step)+.035f*style*s;
+        rotate_in_model(rig[arm],rot_z(-s*spread*w)*rot_x(w*(swing-.36f*bend+s*turn*.63f)));
+        rotate_in_model(rig[elbow],rot_x(w*bend));
+        rotate_in_model(rig[hand],rot_x(-w*(bend*.34f+.004f*s*motion_.rate.x)));
+        // Distal joints settle last. Filter before IK so that picking up
+        // a phone never feeds its solved grip into the next arm swing.
+        const Role joints[]={i ? Role::RightShoulder : Role::LeftShoulder,arm,elbow,hand};
+        for (int k=0;k<4;++k) {
+            auto& q=pose_[rig[joints[k]]].r;
+            auto& prev=motion_.arm[i][k];
+            if (filter[k]>0.f) q=glm::normalize(glm::slerp(q,prev,filter[k]));
+            prev=q;
+        }
     }
 }
 
@@ -533,14 +613,19 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
     // (the clip turns the head the same way while the look is still on its way back: the limit holds all the same)
     if (gaze_yaw_ < y_lo || gaze_yaw_ > y_hi) { gaze_yaw_ = std::clamp(gaze_yaw_, y_lo, y_hi); gaze_yaw_v_ = 0.0f; }
     if (gaze_pitch_ < p_lo || gaze_pitch_ > p_hi) { gaze_pitch_ = std::clamp(gaze_pitch_, p_lo, p_hi); gaze_pitch_v_ = 0.0f; }
-    if (std::abs(gaze_yaw_) + std::abs(gaze_pitch_) > 1e-4f) {
+    // The head leads a glance. Let the chest follow more slowly while
+    // retaining exactly the gaze angle selected by the look controller.
+    const float big=std::copysign(std::max(0.f,std::abs(gaze_yaw_)-tuning.look_chest_from),gaze_yaw_);
+    const float share=.12f*gaze_yaw_+tuning.look_chest_share*big;
+    if (busy || in.held!=HeldItem::None) { motion_.chest=share; motion_.chest_v=0.f; }
+    else spring_to(motion_.chest,motion_.chest_v,share,.092f,dt);
+    if (std::abs(gaze_yaw_) + std::abs(gaze_pitch_) + std::abs(motion_.chest) > 1e-4f) {
         // the eyes lead, the neck follows, the chest gives a little (+yaw looks right: about -Y);
         // up and down is about the head's own side-to-side axis as the layers below left it
         const glm::quat pitch_ax = glm::angleAxis(-base_yaw, kY);
         auto turn = [&](float yaw, float pitch) { return glm::angleAxis(-yaw, kY) * pitch_ax * rot_x(pitch) * glm::inverse(pitch_ax); };
         // (a big turn is not all neck: past look_chest_from the chest comes round too - AnimTuning::look_chest_share of the rest)
-        const float big = std::max(0.0f, std::abs(gaze_yaw_) - tuning.look_chest_from) * (gaze_yaw_ < 0.0f ? -1.0f : 1.0f);
-        const float chest = 0.12f * gaze_yaw_ + tuning.look_chest_share * big, rest = gaze_yaw_ - chest;
+        const float chest=std::clamp(motion_.chest,share-.10f,share+.10f), rest=gaze_yaw_-chest;
         rotate_in_model(rig[Role::Spine1], glm::angleAxis(-0.35f * chest, kY));
         rotate_in_model(rig[Role::Spine2], glm::angleAxis(-0.65f * chest, kY));
         rotate_in_model(rig[Role::Neck], turn(0.375f * rest, 0.35f * gaze_pitch_));

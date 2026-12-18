@@ -216,6 +216,7 @@ void CharacterAnimator::reset() {
     muzzle_dir_ = glm::vec3(0.0f, 0.0f, -1.0f);
     accel_ = glm::vec3(0.0f);
     rate_ = stride_ = 1.0f;
+    motion_ = {};
     balance_ = {};
     terrain_ = {};
     warp_ = hips_warp_ = foot_warp_ = lean_roll_ = lean_roll_v_ = lean_pitch_ = lean_pitch_v_ = 0.0f;
@@ -522,6 +523,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     }
 
     // ---- how the controller moves ----
+    if (in.teleported || in.lod>1 || in.first_person || frame_jump_) motion_={};
     if (!started_ || in.teleported) {
         route_look_=route_time_=previous_turn_=0.f;
         wall_[0]=wall_[1]=bump_=bump_v_=queue_=0.f;

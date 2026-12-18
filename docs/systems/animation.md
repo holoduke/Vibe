@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Relaxed movement
+
+In `life_layers.cpp`, the character's smoothed pace blends standing weight shifts into walking. The chest follows the head into a glance. A person's breathing rhythm and posture persist as they start running.
+
+For nearby unarmed walkers, `CharacterAnimator::free_motion` reads the distance between the ankles along the direction of travel, the turn rate and braking. The chest settles after the feet. Local rotations from shoulder to wrist follow with progressively longer response times. Each arm keeps its own history before the grip solver runs, so picking up a phone leaves the other arm swinging. Hand constraints run afterwards. A teleport or a switch to distant animation clears the history.
+
+The `[follow]` test compares hand movement and foot positions with `AnimTuning::follow_through` on and off at 30, 60 and 120 Hz. The `[hold]` tests exercise grips, including raising and lowering a phone while walking.
+
 ## Vehicle impacts on pedestrians
 
 For a light bump, `TrafficStep` keeps the initial push in world space while the feet turn away. `traffic_layer` lets the shoulders lag behind the hips, then swings the arms out to balance the recovery step. A near miss keeps its own pose.

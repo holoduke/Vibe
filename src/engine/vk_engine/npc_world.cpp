@@ -3465,8 +3465,10 @@ void VulkanEngine::npc_pose(float dt) {
         (void)bc_leave[k];
         in.gesture = anim::Gesture::None;      // (was Wave: "NO WAVES" above)
         in.gesture_seq = waves[bi];
+        // Keep the walker's build and habitual posture through a change
+        // of pace. Running still suppresses conversational gestures.
+        if (!kNoLife && (!run || a.unarmed)) in.individuality = 1.0f;
         if (!kNoLife && !run) {
-            in.individuality = 1.0f;
             in.life_on_clip = stays;
             in.fidgets = (stays && !in_car) ? fidgets : 0.0f;
             in.fidget_arms = in.action_mirror ? uint8_t(((free_hands & 1) << 1) | ((free_hands & 2) >> 1)) : free_hands;

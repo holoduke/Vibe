@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Relaxed movement](systems/animation.md#relaxed-movement) lets the chest follow a glance and both arms settle through steps, turns and stops.
+
 - 2026-12-18. [Vehicle impacts on pedestrians](systems/animation.md#vehicle-impacts-on-pedestrians) carries the walking stride into the fall and adds a brief protective reach.
 
 - 2026-12-18. [Hit locations and injuries](systems/characters.md#hit-locations-and-injuries) aligns face marks with the head hit volume and shades the surface differently on skin and clothing.

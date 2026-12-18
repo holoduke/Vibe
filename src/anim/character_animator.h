@@ -287,6 +287,7 @@ struct AnimTuning {
     float blink_hold = 0.0f, jaw_hold = 0.0f, eyes_hold = 0.0f;
     float idle_look = 1.0f;              // not aiming: the head looks about, at others, or nowhere for a while (0 = never)
     float idle_sway = 1.0f;              // standing, not aiming: breathing and a shift of weight now and then (0 = none)
+    float follow_through = 1.0f;         // response of the relaxed upper body to a step, stop or turn
     // How far a look may turn the head from the way the chest faces (radians; the eyes do the
     // rest), what is added by the look included to what the clip already has.
     float look_yaw_max = 1.05f, look_pitch_up = 0.45f, look_pitch_down = 0.60f;
@@ -848,6 +849,7 @@ private:
     // The life layers: `base` 0 locomotion, 1 the seat pose, 2 an action clip.
     void pedestrian_layer(const CharacterAnimationInput& in, float dt);
     void life_layers(const CharacterAnimationInput& in, int base);
+    void free_motion(const CharacterAnimationInput& in, float dt, float walking);
     void posture_layer(const CharacterAnimationInput& in, bool sitting);
     void clip_layer(const CharacterAnimationInput& in, float dt);
     void gesture_layer(const CharacterAnimationInput& in, float dt, bool alive, bool sitting, bool moving);
@@ -995,6 +997,12 @@ private:
     int support_pivot_=-1;
     float recovery_time_=0.f, effort_=0.f;
     float route_look_=0.f, route_time_=0.f, previous_turn_=0.f;
+    struct {
+        glm::vec3 step{}, rate{};        // leg separation, turn and braking
+        glm::quat arm[2][4]{};           // before the hands are fitted to carried objects
+        float pace=-1.f, chest=0.f, chest_v=0.f;
+        bool following=false;
+    } motion_;
     float wall_[2]{}, bump_=0.f, bump_v_=0.f, queue_=0.f;
     int recovery_side_=0;
     bool lost_support_=false;
