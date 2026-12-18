@@ -654,7 +654,8 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
         { "hospital", "doors", "hospital.doors", "door", 12 },        { "hospital", "nav", "people.nav", "node", 4 },
         { "hospital", "nav", "people.nav", "spot", 6 },
         { "chapel", "doors", "chapel.doors", "door", 1 },
-        { "airfield", "doors", "airfield.doors", "door", 21 },        { "quarry", "doors", "quarry.doors", "door", 4 },
+        { "airfield", "doors", "airfield.doors", "door", 20 },       // Gate 01 has two sliding leaves in the single departure hall.
+        { "quarry", "doors", "quarry.doors", "door", 4 },
         { "works_depot", "doors", "depot.doors", "door", 4 },         { "mall", "shelf", "mall.shelf", "shelf", -2 },
     };
     for (const Row& r : rows) {
