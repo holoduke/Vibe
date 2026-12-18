@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Close-up road surfaces
+
+The terrain hit pass and the surface shader share `rm_ground_relief_keep` in [terrain_rm_heightfield.glsl](../../shaders/terrain_rm_heightfield.glsl). The mask follows road width, bays and junction corners. Loose ground relief stays at zero through 5.8 road units to cover the uneven asphalt edge, then fades in across the shoulder. The circuit gravel beds keep their wider exclusion.
+
+`rm_patch_hit` checks the mask once before tracing nearby loose stones. The castle road has a separate pass for its laid cobbles. `calcNormal` in [terrain_rm_shading_helpers.glsl](../../shaders/terrain_rm_shading_helpers.glsl) reuses the centre height sample's mask so a hidden stone also loses its shading and shadow. The road material still supplies aggregate, wear, cracks and potholes.
+
+For a visual check use `VIBE_SHOT_WAIT_FULL=1 VIBE_TEST_VIEWS=93:-434.38,68.95,-1859.13,-1.53,-0.25` at 1920 × 1080. The white centre dash in the foreground should lie flat and the adjacent cracked asphalt should have no conical peaks.
+
 ## River clearance at the hill track
 
 At the hill-track crossing off Castle Lane, around (952, 457), the bridge spans the river while the road field marks the channel as empty. The four surrounding texels store distances of either −64 or +64 according to the side of the road. Filtering across a sign change produces every value in between. The old check for empty cells stopped at 34, leaving two narrow ridges because the cut track can still raise the ground out to 0.96 × 64 road units.

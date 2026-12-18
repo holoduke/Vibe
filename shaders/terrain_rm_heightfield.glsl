@@ -122,11 +122,15 @@ float circuit_relief(vec2 p, float ad) {
 // at the asphalt's edge stood up as a wall of streaks), and only half of it on the graded dirt of
 // the road's shelf beside the gravel, full again from about 20 m (2026-11-30, the owner: the dirt
 // next to the main road had a little too much displacement).
-float rm_ground_detail(vec2 wp, float t, float h) {
+float rm_ground_relief_keep(vec2 wp, float t) {
     float keep = 1.0;
     if (t < 26.0 && rm_hw_in(wp)) {
-        float ad = rm_hw_ad(wp, rm_hw_dh(wp).x);
-        keep = smoothstep(5.4, 9.0, ad) * mix(0.5, 1.0, smoothstep(11.0, 20.0, ad));
+        // The rough edge of the paving can wander past 5.5 road units.
+        // Skip junction work inside a lane, include bays and flares outside it.
+        float d = rm_hw_dh(wp).x;
+        if (abs(d) <= 5.8) return 0.0;
+        float ad = rm_hw_ad(wp, d);
+        keep = smoothstep(5.8, 9.0, ad) * mix(0.5, 1.0, smoothstep(11.0, 20.0, ad));
         if (circuit_bounds(wp)) keep *= circuit_relief(wp, ad);
         if (keep <= 0.0) return 0.0;
     }
@@ -135,9 +139,18 @@ float rm_ground_detail(vec2 wp, float t, float h) {
     {
         float st = max(max(1585.0 - wp.x, wp.x - (abs(wp.y - 545.0) < 17.0 ? 1662.0 : 1643.6)), max(507.5 - wp.y, wp.y - 582.5));
         st = min(st, max(max(100.0 - wp.x, wp.x - 126.0), max(324.0 - wp.y, wp.y - 346.0)));      // (and the castle lane's car park, terrain.h kCastlePark: its slab lies 45 cm over the terrace and the relief stood up through it in patches - 2026-12-10)
-        if (st < 1.0) { keep *= smoothstep(0.0, 1.0, st); if (keep <= 0.0) return 0.0; }
+        if (st < 1.0) keep *= smoothstep(0.0, 1.0, st);
     }
+    return keep;
+}
+float rm_ground_detail(vec2 wp, float t, float h, out float keep) {
+    keep = rm_ground_relief_keep(wp, t);
+    if (keep <= 0.0) return 0.0;
     return rm_ground_detail_raw(wp, t, h) * keep;
+}
+float rm_ground_detail(vec2 wp, float t, float h) {
+    float keep;
+    return rm_ground_detail(wp, t, h, keep);
 }
 float rm_ground_detail_raw(vec2 wp, float t, float h) {
     float w = 1.0 - smoothstep(10.0, 26.0, t);
@@ -1230,11 +1243,6 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     // the hit (two more heights), the stones from their own formula (rm_pebbles).
     float nk = GND_SSDM ? gnd_near_share(t) * (1.0 - smoothstep(10.0, 20.0, t)) : 0.0;
     if (nk > 0.01 && g_snow < 0.5) {
-        // The extra close-up stone march can otherwise push 17 cm
-        // cobbles through the thin gravel mesh even on a level bed.
-        if (circuit_bounds(p.xz) && rm_hw_in(p.xz))
-            nk *= circuit_relief(p.xz, abs(rm_hw_dh(p.xz).x));
-        if (nk <= 0.01) return t;
         float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
         vec2 gr = abs(sdet) > 1e-12 ? vec2(shx * sdy.y - shy * sdx.y, shy * sdx.x - shx * sdy.x) / sdet : vec2(0.0);
         gr = clamp(gr, vec2(-1.5), vec2(1.5));
@@ -1275,6 +1283,10 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             }
         } else
         if (slope < -0.03 && rw.x <= 0.001 && rw.y < 0.98) {
+            // Gate the whole loose-stone march at the base hit, once per ray.
+            // Otherwise it lifts the asphalt and its paint by up to 17 cm.
+            nk *= rm_ground_relief_keep(p.xz, t);
+            if (nk <= 0.01) return t;
             float pw = (1.0 - plateauWeight(p.xz)) * (1.0 - smoothstep(0.3, 0.98, rw.y));
 
             float hmax = 0.17 * nk * pw;

@@ -109,9 +109,13 @@ vec3 calcNormal(vec3 pos, float t) {
     vec3 d3;
     // (the three taps in one loop: one copy of the relief in the compiled shader)
     d3 = vec3(0.0);
+    float stone_keep = 1.0;
     RM_ONE_COPY for (int i = 0; i < (RMDBG(1048576) ? 1 : 3); ++i) {
-        float dd = rm_ground_detail(i == 0 ? pos.xz : pos.xz + (i == 1 ? vec2(eps, 0.0) : vec2(0.0, eps)), t, i == 0 ? bC : (i == 1 ? bR : bU));
-        if (i == 0) d3.x = dd; else if (i == 1) d3.y = dd; else d3.z = dd;
+        float keep;
+        float dd = rm_ground_detail(i == 0 ? pos.xz : pos.xz + (i == 1 ? vec2(eps, 0.0) : vec2(0.0, eps)), t, i == 0 ? bC : (i == 1 ? bR : bU), keep);
+        if (i == 0) { d3.x = dd; stone_keep = keep; }
+        else if (i == 1) d3.y = dd;
+        else d3.z = dd;
     }
     if (RMDBG(1048576)) d3.yz = d3.xx;            // profiling: one tap of the relief, not three (its slope is lost)
     float hC = bC + d3.x * (1.0 - tpl) * kf;
@@ -122,7 +126,9 @@ vec3 calcNormal(vec3 pos, float t) {
     vec3 gN = vec3(hC - hR, eps, hC - hU) / eps;
     g_nrm_plain = normalize(gN);
     if (t < 26.0 && tpl < 0.99 && !RMDBG(2)) {
-        float pw = (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - tpl) * g_rm_detail_mul * kf;
+        // Reuse the centre tap. On paving g_pebN_h stays -1, so loose soil
+        // stones contribute neither a normal, displacement nor a near shadow.
+        float pw = (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - tpl) * g_rm_detail_mul * kf * stone_keep;
         // Under a dense lawn the stones cannot be seen: skip all their work
         // there (most of the terrain).
         if (pw > 0.01) pw *= 1.0 - smoothstep(0.55, 0.80, lawn >= 0.0 ? lawn : grassEligibility(pos.xz, pos.y));
