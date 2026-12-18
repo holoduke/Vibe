@@ -42,6 +42,12 @@ def frame(d, w, h, depth=0.14, fw=0.055, stop=True):
         box(g, (-0.004, T / 2 + 0.002, 0.0), (0.012, T / 2 + 0.02, h + 0.004))
         box(g, (w - 0.012, T / 2 + 0.002, 0.0), (w + 0.004, T / 2 + 0.02, h + 0.004))
         box(g, (-0.004, T / 2 + 0.002, h - 0.012), (w + 0.004, T / 2 + 0.02, h + 0.004))
+    # A shallow architrave inset on both sides catches a rim of light.
+    for s in (-1, 1):
+        a,b = sorted((s*depth/2, s*(depth/2+.009)))
+        for x in (-fw*.52,w+fw*.52):
+            box(g,(x-.011,a,0),(x+.011,b,h+fw*.52))
+        box(g,(-fw*.52-.011,a,h+fw*.52),(w+fw*.52+.011,b,h+fw*.52+.011))
     # the threshold: a strip of metal across the floor
     box(grp(d, 'frame', 'steel'), (0.0, -depth / 2 + 0.01, 0.0), (w, depth / 2 - 0.01, 0.008))
 
@@ -65,7 +71,13 @@ def lever(d, w, z=1.03, mat='chrome', plate=True):
             y_lo, y_hi = sorted((y0, y0 + s * 0.008))
             rbox(g, (x - 0.022, y_lo, z - 0.11), (x + 0.022, y_hi, z + 0.06), 0.004, 2)
             cyl(grp(d, 'leaf', 'black'), (x, y0 + s * 0.008, z - 0.07), (x, y0 + s * 0.010, z - 0.07), 0.006, 8)
-        cyl(g, (x, y0, z), (x, y0 + s * 0.055, z), 0.010, 10)
+            slot = grp(d,'leaf','black')
+            a,b = sorted((y0+s*.008,y0+s*.010))
+            box(slot,(x-.0025,a,z-.086),(x+.0025,b,z-.070))
+            for h in (z-.098,z+.046):
+                cyl(slot,(x,y0+s*.008,h),(x,y0+s*.009,h),.0025,6)
+        cyl(g, (x, y0+s*.005, z), (x, y0+s*.015, z), .016, 12)
+        cyl(g, (x, y0+s*.015, z), (x, y0+s*.055, z), .010, 12)
         cyl(g, (x, y0 + s * 0.048, z), (x - 0.125, y0 + s * 0.048, z), 0.009, 10)
         cyl(g, (x - 0.125, y0 + s * 0.048, z), (x - 0.125, y0 + s * 0.030, z), 0.009, 8)
 
@@ -88,13 +100,31 @@ def closer(d, w, h):
     box(grp(d, 'frame', 'steel'), (0.26, -T / 2 - 0.045, h - 0.03), (0.52, -T / 2 - 0.01, h - 0.012))     # (the arm, folded along the head)
 
 
+def moulding(g, x0, x1, a, b, profile, solid):
+    """Sweep a stepped section around four mitred corners on both faces.
+    Use a single shared edge at each corner and omit the hidden back."""
+    for side in (-1, 1):
+        previous = None
+        for offset, height in profile:
+            y = side * height
+            loop = [(x0+offset,y,a+offset),(x1-offset,y,a+offset),
+                    (x1-offset,y,b-offset),(x0+offset,y,b-offset)]
+            if side > 0:
+                loop.reverse()
+            if previous:
+                for i in range(4):
+                    quad(g, previous[i-1], previous[i], loop[i], loop[i-1])
+            previous = loop
+        if solid:
+            quad(g, *loop)
+
+
 def panel_leaf(d, w, h, mat='paint', panels=((0.14, 0.62), (0.76, 0.48)), glass=None, cols=2):
     """A panelled leaf: a slab with raised fields (or lights of glass) in rows; `panels`: rows as (z0 share,
     height share) of the leaf; glass: the rows that are glazed."""
     glass = glass or ()
     g = grp(d, 'leaf', mat)
     st = 0.11                                             # the stiles' width
-    solid_rows = [i for i in range(len(panels)) if i not in glass]
     if not glass:
         rbox(g, (0.0, -T / 2, 0.0), (w, T / 2, h), 0.004, 2)
     else:
@@ -102,7 +132,11 @@ def panel_leaf(d, w, h, mat='paint', panels=((0.14, 0.62), (0.76, 0.48)), glass=
         rbox(g, (0.0, -T / 2, 0.0), (st, T / 2, h), 0.004, 2)
         rbox(g, (w - st, -T / 2, 0.0), (w, T / 2, h), 0.004, 2)
         edges = [0.0]
-        for (z0, zh) in panels: edges += [z0 * h, (z0 + zh) * h]
+        # Only actual windows interrupt the slab. The solid fields must
+        # have backing all the way to the stiles, including between columns.
+        for i in glass:
+            z0, zh = panels[i]
+            edges += [z0 * h, (z0 + zh) * h]
         edges.append(h)
         for i in range(0, len(edges), 2):
             if edges[i + 1] - edges[i] > 0.01: box(g, (st, -T / 2, edges[i]), (w - st, T / 2, edges[i + 1]))
@@ -114,14 +148,12 @@ def panel_leaf(d, w, h, mat='paint', panels=((0.14, 0.62), (0.76, 0.48)), glass=
             if i in glass:
                 if c < cols - 1: box(g, (x0 + cw, -T / 2, a), (x0 + cw + 0.07, T / 2, b))       # (the bar between two lights)
                 quad2(grp(d, 'leaf', 'glass'), (x0, 0.0, a), (x0 + cw, 0.0, a), (x0 + cw, 0.0, b), (x0, 0.0, b))
-                for s in (1.0, -1.0):                      # (the beads)
-                    y0, y1 = sorted((s * 0.006, s * T / 2))
-                    box(g, (x0, y0, a), (x0 + 0.012, y1, b)); box(g, (x0 + cw - 0.012, y0, a), (x0 + cw, y1, b))
-                    box(g, (x0, y0, a), (x0 + cw, y1, a + 0.012)); box(g, (x0, y0, b - 0.012), (x0 + cw, y1, b))
+                moulding(g, x0, x0+cw, a, b,
+                         ((0,T/2),(.009,.028),(.014,.025),(.021,.009),(.021,.001)), False)
             else:
-                for s in (1.0, -1.0):                      # (a raised field on each face, a groove round it)
-                    y0, y1 = sorted((s * T / 2, s * (T / 2 + 0.006)))
-                    rbox(g, (x0 + 0.03, y0, a + 0.03), (x0 + cw - 0.03, y1, b - 0.03), 0.004, 2)
+                moulding(g, x0, x0+cw, a, b,
+                         ((.010,T/2),(.015,.031),(.021,.033),(.027,.025),
+                          (.037,.025),(.053,.035),(.059,.036)), True)
 
 
 def flush_leaf(d, w, h, mat='paint', vision=None, kick=True):
@@ -222,10 +254,22 @@ def d_front(name='front', w=1.0, h=2.1, glazed=False):
     if glazed: panel_leaf(name, w, h, panels=((0.08, 0.26), (0.40, 0.52)), glass=(1,), cols=1)
     else: panel_leaf(name, w, h, panels=((0.08, 0.30), (0.44, 0.24), (0.74, 0.18)), glass=(2,))
     hinges(name, h); lever(name, w)
-    for s in (1.0, -1.0):                                   # (the letter plate, a cylinder lock over the lever)
-        y0, y1 = sorted((s * T / 2, s * (T / 2 + 0.006)))
-        rbox(grp(name, 'leaf', 'chrome'), (w / 2 - 0.13, y0, 0.36 * h + 0.012), (w / 2 + 0.13, y1, 0.36 * h + 0.062), 0.003, 1)
-        cyl(grp(name, 'leaf', 'chrome'), (w - 0.065, s * T / 2, 1.22), (w - 0.065, s * (T / 2 + 0.012), 1.22), 0.016, 10)
+    # Set the flap in the solid cross rail, clear of the raised fields.
+    mid = (.37 if glazed else .41)*h
+    g, ink = grp(name,'leaf','chrome'), grp(name,'leaf','black')
+    for s in (-1,1):
+        def skin(mat, a, b, z0, z1, inner, outer):
+            lo,hi = sorted((s*inner,s*outer))
+            box(mat, (a,lo,z0),(b,hi,z1))
+        skin(g,w/2-.155,w/2+.155,mid-.037,mid+.037,T/2,.029)
+        skin(ink,w/2-.139,w/2+.139,mid-.026,mid+.026,.029,.031)
+        skin(g,w/2-.134,w/2+.134,mid-.018,mid+.021,.031,.034)
+        cyl(g,(w/2-.134,s*.034,mid+.021),(w/2+.134,s*.034,mid+.021),.005,8)
+        x = w-.065
+        cyl(g,(x,s*T/2,1.22),(x,s*.034,1.22),.021,12)
+        cyl(ink,(x,s*.034,1.22),(x,s*.035,1.22),.013,10)
+        cyl(g,(x,s*.035,1.22),(x,s*.037,1.22),.011,10)
+        skin(ink,x-.002,x+.002,1.213,1.227,.037,.038)
     box(grp(name, 'leaf', 'rubber'), (0.0, -T / 2 - 0.004, 0.0), (w, -T / 2, 0.03))       # (the weather strip)
 
 
@@ -293,9 +337,19 @@ def d_glass_swing(name='shop', w=1.05, h=2.4):
         cyl(grp(name, 'leaf', 'chrome'), (0.05, y, 1.05), (w - 0.05, y, 1.05), 0.014, 10)
         for x in (0.06, w - 0.06):
             cyl(grp(name, 'leaf', 'chrome'), (x, s * T / 2, 1.05), (x, y, 1.05), 0.009, 8)
-        # (a sticker: opening hours - a white plate with lines)
+        # A two-sided glass safety decal.
         y0, y1 = sorted((s * 0.002, s * 0.004))
-        box(grp(name, 'leaf', 'sign_w'), (w / 2 - 0.12, y0, 1.42), (w / 2 + 0.12, y1, 1.60))
+        box(grp(name, 'leaf', 'sign_w'), (w/2-.095,y0,1.43),(w/2+.095,y1,1.62))
+        def decal(points):
+            pts = [(w/2+u,s*.005,v+1.525) for u,v in points]
+            quad(grp(name,'leaf','sign_b'), *(pts if s < 0 else pts[::-1]))
+        for side in (-1,1):
+            x = .027*side
+            decal([(x-.051,-.052),(x-.027,-.052),(x+.015,0),(x-.009,0)])
+            decal([(x-.009,0),(x+.015,0),(x-.027,.052),(x-.051,.052)])
+        for k in (-4,-3,-2,2,3,4):
+            q = w/2+w*.094*k
+            box(grp(name,'leaf','sign_w'),(q-.03,y0,1.512),(q+.03,y1,1.538))
     hinges(name, h, 3, 'steel'); closer(name, w, h)
 
 
@@ -333,6 +387,14 @@ def d_garage(name='garage', w=2.8, h=2.2):
         cyl(grp(name, 'leaf', 'chrome'), (w / 2 + 0.09, y0, 0.52), (w / 2 + 0.09, y0 + s * 0.035, 0.52), 0.008, 8)
         cyl(grp(name, 'leaf', 'chrome'), (w / 2 - 0.09, y0 + s * 0.035, 0.52), (w / 2 + 0.09, y0 + s * 0.035, 0.52), 0.009, 8)
         cyl(grp(name, 'leaf', 'chrome'), (w / 2, y0, 0.74), (w / 2, y0 + s * 0.01, 0.74), 0.02, 10)       # (the lock)
+    # Hinge straps and rolled knuckles across each panel seam.
+    steel = grp(name,'leaf','steel')
+    for i in range(1,n):
+        z=i*h/n
+        for x in (.12,w/2,w-.12):
+            for dz in (-.05,.006):
+                box(steel,(x-.028,.02,z+dz),(x+.028,.026,z+dz+.044))
+            cyl(steel,(x-.034,.03,z),(x+.034,.03,z),.01,8)
     # the guides at both sides stay
     gf = grp(name, 'frame', 'steel')
     box(gf, (-0.03, -0.03, 0.0), (0.0, 0.03, h)); box(gf, (w, -0.03, 0.0), (w + 0.03, 0.03, h))

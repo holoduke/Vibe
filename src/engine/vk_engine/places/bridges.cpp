@@ -267,6 +267,21 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
                     quad(kerb_m,walk(s,.91f),walk(r,.91f),walk(r,1),walk(s,1),up,1.8f);
                 }
                 quad(kerb_m, A.top_out, B.top_out, B.base_out, A.base_out, -inward, 1.0f);            // its back, down to the land
+                // Close both ends down into the verge. Follow the same
+                // bevel and crossfall as the top, even at a dropped kerb.
+                auto end_face=[&](const Q& end, const glm::vec3& along) {
+                    const auto n=glm::normalize(glm::vec3(along.x,0,along.z));
+                    const auto edge=offset(end,.014f,0);
+                    const auto back=offset(end,.172f,0);
+                    const auto base=end.foot-up*.16f;
+                    const auto inner=offset(end,.014f,0)-up*(end.top_in.y-base.y);
+                    const auto outer=offset(end,.172f,0)-up*(end.top_in.y-base.y);
+                    quad(kerb_m,base,inner,edge,end.top_in-up*.014f,n,1.f);
+                    quad(kerb_m,inner,outer,back,edge,n,1.f);
+                    quad(kerb_m,outer,end.base_out,end.top_out,back,n,1.f);
+                };
+                if (i==0) end_face(A,A.top_in-B.top_in);
+                if (i+2==q.size()) end_face(B,B.top_in-A.top_in);
                 // SOLID (2026-12-11): the footway's top is a floor (road_walk::Floor) and, with the kerb's face, triangles of the
                 // static world (g_hw_deck_tris: a wheel climbs the kerb or is held by it, a bolt strikes it, an NPC's foot ray
                 // finds the paving); and no grass grows through it - a strip of the ground-cover registry, its middle line.

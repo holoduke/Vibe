@@ -126,18 +126,42 @@ def psign(side):
 def boom(L):
     """A barrier's boom, L metres: from its hinge (the origin) along -Y, white and red; a counterweight
     behind the hinge, a red reflector at its tip. The engine turns it about X (gates.cpp)."""
-    n = max(2, int(round(L / 0.45)))
+    # One continuous chamfered section with alternating reflective panels.
+    # No hidden end faces between adjacent stripes.
+    section = [(-.039,-.055),(.039,-.055),(.049,-.038),(.049,.038),
+               (.039,.055),(-.039,.055),(-.049,.038),(-.049,-.038)]
+    n = max(2, round(L/.45))
     for k in range(n):
-        a, b = 0.12 + (L - 0.12) * k / n, 0.12 + (L - 0.12) * (k + 1) / n
-        box('g_white' if k % 2 == 0 else 'g_red', (-0.05, -b, -0.05), (0.05, -a, 0.05))
-    box(DARK, (-0.07, -0.12, -0.09), (0.07, 0.42, 0.09))
-    box('lamp_red', (-0.056, -L + 0.02, -0.03), (0.056, -L + 0.1, 0.03))
+        a,b = (.12+(L-.12)*i/n for i in (k,k+1))
+        for i,(x,z) in enumerate(section):
+            u,v = section[i-1]
+            mat = DARK if i == 1 else ('g_red' if k%2 else 'g_white')
+            quad(mat,(u,-a,v),(x,-a,z),(x,-b,z),(u,-b,v))
+    box(DARK,(-.045,-L-.012,-.052),(.045,-L+.009,.052))
+    box('lamp_red',(-.052,-L+.012,-.03),(.052,-L+.108,.03))
+    # Tail weight, hinge discs and the bolted clamp about the spar.
+    rbox(DARK,(-.07,-.15,-.09),(.07,.42,.09),.017,2)
+    box('g_yellow',(-.072,.26,-.063),(.072,.35,.063))
+    for s in (-1,1):
+        cyl(METAL,(s*.068,0,0),(s*.084,0,0),.067,16)
+        cyl(DARK,(s*.084,0,0),(s*.094,0,0),.03,6)
+        for y in (-.11,.12):
+            cyl(METAL,(s*.07,y,0),(s*.079,y,0),.013,6)
 
 
 def gate_lamp(mat):
-    """The lamp on a barrier's housing (red: wait; green: drive). Origin: its foot."""
-    cyl(DARK, (0.0, 0.0, 0.0), (0.0, 0.0, 0.05), 0.085, 10)
-    cyl(mat, (0.0, 0.0, 0.05), (0.0, 0.0, 0.17), 0.07, 10)
+    """Weather-sealed beacon with a dark cap and a fluted lens."""
+    cyl(DARK,(0,0,0),(0,0,.044),.091,16)
+    cyl(METAL,(0,0,.044),(0,0,.055),.084,16)
+    cyl(mat,(0,0,.055),(0,0,.17),.07,16,False)
+    for z in (.077,.109,.141):
+        for i in range(16):
+            def ring(j,h,r):
+                a=TAU*j/16
+                return (r*math.cos(a),r*math.sin(a),z+h)
+            for h0,r0,h1,r1 in ((0,.07,.005,.075),(.005,.075,.01,.07)):
+                quad(mat,ring(i,h0,r0),ring(i+1,h0,r0),ring(i+1,h1,r1),ring(i,h1,r1))
+    cyl(DARK,(0,0,.17),(0,0,.181),.082,16)
 
 
 SCAN = 'g_scan'       # (rocket.cpp kMats: a lit cyan)

@@ -169,20 +169,40 @@ def text_y(m, s, y, z_mid, width, height):
 # ---- the loose things ----
 def traffic_cone():
     PIECE[0] = 'cone'
-    box('t_orange', (-0.19, -0.19, 0.0), (0.19, 0.19, 0.035))
-    cone('t_orange', (0, 0, 0.035), (0, 0, 0.30), 0.135, 0.095, seg=10, cap1=False)
-    cone('q_paint_w', (0, 0, 0.30), (0, 0, 0.47), 0.095, 0.065, seg=10, cap1=False)
-    cone('t_orange', (0, 0, 0.47), (0, 0, 0.70), 0.065, 0.028, seg=10)
+    # Rubber foot with clipped corners. A hollow tip reads correctly when
+    # a cone has been struck and lies on its side.
+    outline=[(-.148,-.19),(.148,-.19),(.19,-.148),(.19,.148),
+             (.148,.19),(-.148,.19),(-.19,.148),(-.19,-.148)]
+    for i,(x,y) in enumerate(outline):
+        u,v=outline[i-1]
+        quad('q_black',(u,v,0),(x,y,0),(x,y,.035),(u,v,.035))
+        tri('q_black',(0,0,.035),(u,v,.035),(x,y,.035))
+        tri('q_black',(0,0,0),(x,y,0),(u,v,0))
+    orange, white='t_orange','q_paint_w'
+    for m,h,k,a,b in ((orange,.035,.065,.157,.132),(orange,.065,.25,.132,.102),
+                       (white,.25,.358,.102,.085),(orange,.358,.46,.085,.069),
+                       (white,.46,.56,.069,.053),(orange,.56,.686,.053,.031)):
+        cone(m,(0,0,h),(0,0,k),a,b,seg=16,cap1=False)
+    tube(orange,(0,0,.686),(0,0,.70),.020,.031,16)
+    cyl('q_black',(0,0,.635),(0,0,.687),.020,16)
 
 
 def barrel(tag, mat):
     PIECE[0] = 'barrel_' + tag
-    r, h = 0.29, 0.88
-    cyl(mat, (0, 0, 0.0), (0, 0, h), r, seg=10)
-    for z in (0.0, 0.29, 0.58, h - 0.025):                       # (the rolled hoops and the rims)
-        cyl(mat, (0, 0, z), (0, 0, z + 0.025), r + 0.012, seg=10)
-    cyl('q_plate', (0, 0, h - 0.02), (0, 0, h - 0.012), r - 0.02, seg=10)      # (the lid, sunk a little)
-    cyl('q_black', (0.14, 0.0, h - 0.012), (0.14, 0.0, h + 0.012), 0.03, seg=6)   # (the bung)
+    # Closed bottom, two pressed ribs and a rolled lip. Keep the centre
+    # open at the top so the inset lid is actually visible.
+    profile=[(0,.302),(.021,.302),(.031,.29)]
+    for z in (.29,.58):
+        profile.extend(((z,.29),(z+.012,.302),(z+.024,.29)))
+    profile.extend(((.845,.29),(.856,.302)))
+    for (z,r),(h,s) in zip(profile,profile[1:]):
+        cone(mat,(0,0,z),(0,0,h),r,s,20,cap0=(z==0),cap1=False)
+    tube(mat,(0,0,.856),(0,0,.88),.272,.302,20)
+    cone('q_plate',(0,0,.857),(0,0,.865),.272,.272,20)
+    for x,r in ((.167,.037),(-.185,.023)):
+        cyl(mat,(x,0,.865),(x,0,.878),r*1.28,12)
+        cyl('q_black',(x,0,.878),(x,0,.889),r,8)
+        box('q_plate',(x-r*.7,-.005,.889),(x+r*.7,.005,.892))
 
 
 def straw_bale():
@@ -194,19 +214,50 @@ def straw_bale():
 
 def crate():
     PIECE[0] = 'crate'
-    box('q_wood', (-0.40, -0.30, 0.0), (0.40, 0.30, 0.56))
-    for x in (-0.37, 0.37):                                      # (battens at the ends, and the lid's)
-        for y in (-0.315, 0.300):
-            box('q_desk', (x - 0.04, y, 0.0), (x + 0.04, y + 0.015, 0.56))
-    box('q_desk', (-0.42, -0.32, 0.56), (0.42, 0.32, 0.60))
+    # Tongue-and-groove sides, stencilled handling arrows and a strapped
+    # plank lid. Each face can be seen when a crate tumbles.
+    for j in range(5):
+        h=.112*j
+        box('q_wood',(-.397,-.298,h),(.397,.298,h+.109))
+    for x in (-.37,.37):
+        for s in (-1,1):
+            box('q_wood',(x-.038,s*.298,0),(x+.038,s*.315,.56))
+            for z in (.047,.51):
+                cyl('q_plate',(x,s*.315,z),(x,s*.319,z),.008,6)
+        for z in (.02,.477):
+            box('q_wood',(x-.041,-.297,z),(x+.041,.297,z+.066))
+    for i in range(5):
+        y=-.318+.128*i
+        box('q_wood',(-.418,y,.557),(.418,y+.124,.594))
+    for x in (-.268,.268):
+        for s in (-1,1):
+            box('q_plate',(x-.014,s*.297,0),(x+.014,s*.303,.562))
+            box('q_plate',(x-.014,s*.298,.556),(x+.014,s*.321,.598))
+        box('q_plate',(x-.014,-.32,.594),(x+.014,.32,.6))
+        box('q_plate',(x-.014,-.303,-.001),(x+.014,.303,.002))
+    for s in (-1,1):
+        for x in (-.082,.082):
+            y=.299*s
+            a,b=x-.017*s,x+.017*s
+            quad('q_black',(a,y,.156),(a,y,.315),(b,y,.315),(b,y,.156))
+            tri('q_black',(x+s*.059,y,.315),(x-s*.059,y,.315),(x,y,.402))
 
 
 def pallet():
     PIECE[0] = 'pallet'
-    for y in (-0.46, 0.0, 0.46):
-        box('q_wood', (-0.60, y - 0.045, 0.0), (0.60, y + 0.045, 0.10))
-    for x in (-0.52, -0.26, 0.0, 0.26, 0.52):
-        box('q_wood', (x - 0.07, -0.50, 0.10), (x + 0.07, 0.50, 0.122))
+    # Two-way deck with fork pockets, bearers and staggered nail heads.
+    for y in (-.438,0,.438):
+        box('q_wood',(-.60,y-.062,0),(.60,y+.062,.018))
+        for x in (-.528,0,.528):
+            box('q_wood',(x-.068,y-.055,.018),(x+.068,y+.055,.079))
+        box('q_wood',(-.6,y-.062,.079),(.6,y+.062,.10))
+    for i in range(7):
+        x=(i-3)*.174
+        box('q_wood',(x-.077,-.50,.10),(x+.077,.50,.122))
+        for s in (-1,1):
+            u,v=x+s*.038,.44*s
+            quad('q_plate',(u-.006,v-.006,.123),(u+.006,v-.006,.123),
+                 (u+.006,v+.006,.123),(u-.006,v+.006,.123))
 
 
 # ---- the things that snap at the foot ----

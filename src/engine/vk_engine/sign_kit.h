@@ -94,21 +94,43 @@ struct Pen {
         }
     }
     // a rectangle with rounded corners
-    void rrect(int col, float x0, float y0, float x1, float y1, float r, float layer) const {
+    void rrect(int col, float x0, float y0, float x1, float y1, float r, float layer, bool plate = false) const {
         r = std::min(r, 0.5f * std::min(x1 - x0, y1 - y0));
         std::vector<glm::vec2> p;
         const glm::vec2 cc[4] = { { x1 - r, y0 + r }, { x1 - r, y1 - r }, { x0 + r, y1 - r }, { x0 + r, y0 + r } };
         for (int c = 0; c < 4; ++c)
             for (int i = 0; i <= 4; ++i) { const float a = glm::radians(-90.0f + 90.0f * float(c) + 22.5f * float(i)); p.push_back(cc[c] + r * glm::vec2(std::cos(a), std::sin(a))); }
         const glm::vec2 mid(0.5f * (x0 + x1), 0.5f * (y0 + y1));
-        for (size_t i = 0; i < p.size(); ++i) tri(col, at(mid, layer), at(p[i], layer), at(p[(i + 1) % p.size()], layer), face);
+        const auto centre = at(mid,layer);
+        const auto depth = face*.014f;
+        for (size_t i=0;i<p.size();++i) {
+            const auto a=at(p[i],layer), b=at(p[(i+1)%p.size()],layer);
+            if (a==b) continue;
+            tri(col,centre,a,b,face);
+            if (!plate) continue;
+            // Folded return follows the outline, including the corner radii.
+            tri(Steel,centre-depth,b-depth,a-depth,-face);
+            auto n=glm::cross(b-a,face);
+            if (glm::dot(n,a-centre)<0.f) n=-n;
+            quad(Steel,a,b,b-depth,a-depth,glm::normalize(n));
+        }
     }
     // a board: a border and a ground inside it; its back (bare sheet)
     void board(int border, int ground, float x0, float y0, float x1, float y1, float edge, float r) const {
-        rrect(border, x0, y0, x1, y1, r, 0.0f);
+        rrect(border, x0, y0, x1, y1, r, 0.0f, true);
         rrect(ground, x0 + edge, y0 + edge, x1 - edge, y1 - edge, std::max(r - edge, 0.005f), 1.0f);
-        const glm::vec3 b = -face * 0.014f;
-        quad(Steel, at({ x1, y0 }, 0.0f) + b, at({ x0, y0 }, 0.0f) + b, at({ x0, y1 }, 0.0f) + b, at({ x1, y1 }, 0.0f) + b, -face);
+        // Pressed horizontal stiffeners on the unpainted side.
+        const glm::vec3 up(0,1,0), lip=face*.027f;
+        for (float t : {.22f,.78f}) {
+            const float y=y0+(y1-y0)*t;
+            const auto a=at({x0+r,y},0.f)-face*.014f, b=at({x1-r,y},0.f)-face*.014f;
+            const auto h=up*std::min(.024f,(y1-y0)*.05f);
+            quad(Steel,a-lip-h,b-lip-h,b-lip+h,a-lip+h,-face);
+            quad(Steel,a-lip+h,b-lip+h,b+h,a+h,up);
+            quad(Steel,a-lip-h,b-lip-h,b-h,a-h,-up);
+            quad(Steel,a-h,a+h,a-lip+h,a-lip-h,-right);
+            quad(Steel,b-h,b+h,b-lip+h,b-lip-h,right);
+        }
     }
     // a round post behind the plane, from under the ground (y0) up to y1
     void post(float x, float y0, float y1, float r) const {
@@ -117,6 +139,7 @@ struct Pen {
             const float a0 = 0.785398f * float(i), a1 = 0.785398f * float(i + 1);
             const glm::vec3 n0 = right * std::cos(a0) + face * std::sin(a0), n1 = right * std::cos(a1) + face * std::sin(a1);
             const glm::vec3 lo(0.0f, y0, 0.0f), hi(0.0f, y1, 0.0f);
+            tri(Steel,c+hi,c+n0*r+hi,c+n1*r+hi,glm::vec3(0,1,0));
             game::LevelMesh& q = m[Steel];
             const uint32_t base = uint32_t(q.verts.size());
             const glm::vec3 P[4] = { c + n0 * r + lo, c + n1 * r + lo, c + n1 * r + hi, c + n0 * r + hi }, Nn[4] = { n0, n1, n1, n0 };

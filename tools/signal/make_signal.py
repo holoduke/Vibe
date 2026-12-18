@@ -109,22 +109,50 @@ STEP, LR = 0.33, 0.105
 ARM_Z = 5.95
 
 
+def optical_face(material, x, y, z, r):
+    # Convex glass faces traffic (-Y). A shallow crown catches the sky.
+    n=24
+    for i in range(n):
+        def rim(j):
+            a=TAU*j/n
+            return Vector((math.cos(a),0,math.sin(a)))
+        a,b=rim(i),rim(i+1)
+        p=Vector((x,y,z))
+        front=Vector((0,-1,0))
+        tri(material,p+front*.012,p+r*a,p+r*b,(front,front+a*.34,front+b*.34))
+
+
 def head(hx, hz):
     w, d, h = 0.40, 0.26, 1.12
-    # the back plate: black with a white border (seen against the sky)
-    box(WHITE, (hx - 0.36, 0.045, hz - 0.72), (hx + 0.36, 0.065, hz + 0.72))
-    box(BLACK, (hx - 0.33, 0.035, hz - 0.69), (hx + 0.33, 0.066, hz + 0.69))
-    rbox(BLACK, (hx - w / 2, -d + 0.04, hz - h / 2), (hx + w / 2, 0.04, hz + h / 2), 0.035)
-    for k in (1, 0, -1):
-        z = hz + k * STEP
-        cyl(BLACK, (hx, -d + 0.045, z), (hx, -d + 0.02, z), LR + 0.022, 20)            # the bezel
-        cyl(OFF, (hx, -d + 0.03, z), (hx, -d + 0.012, z), LR, 20)                      # the dark lens
-        # the hood over it: the upper half of a tube, 20 cm long
-        seg, r0 = 10, LR + 0.03
-        for i in range(seg):
-            a0, a1 = math.pi * i / seg, math.pi * (i + 1) / seg
-            p = lambda a, y: (hx + r0 * math.cos(a), y, z + r0 * math.sin(a))
-            quad2(BLACK, p(a0, -d + 0.03), p(a1, -d + 0.03), p(a1, -d - 0.17), p(a0, -d - 0.17))
+    # The outer edge remains white against dark trees. The central shell
+    # has a removable front cover, hinge tabs and a cable trunk behind it.
+    box(WHITE, (hx-.36,.045,hz-.72), (hx+.36,.065,hz+.72))
+    box(BLACK, (hx-.33,.035,hz-.69), (hx+.33,.069,hz+.69))
+    rbox(BLACK, (hx-w/2,-.20,hz-h/2), (hx+w/2,.04,hz+h/2), .035, 2)
+    box(OFF, (hx-.17,-.213,hz-.514), (hx+.17,-.198,hz+.514))
+    box(BLACK, (hx-.045,.069,hz-.49), (hx+.045,.113,hz+.49))
+    for k in (1,0,-1):
+        z=hz+k*STEP
+        for sign in (-1,1):
+            u=hx+sign*.181
+            box(BLACK,(u-.012,-.218,z-.066),(u+.012,-.172,z+.066))
+        # Stepped lens retainer with a rolled visor tapering down both sides.
+        cyl(BLACK,(hx,-.203,z),(hx,-.237,z),.137,24)
+        optical_face(OFF,hx,-.240,z,LR)
+        for i in range(12):
+            def lip(j):
+                a=math.pi*j/12
+                u,v=math.cos(a),math.sin(a)
+                q=-.33-.124*v
+                return [(hx+u*r, y, z+v*r) for r,y in
+                        ((.134,-.221),(.134,q),(.141,q),(.141,q+.013))]
+            a,b=lip(i),lip(i+1)
+            quad2(BLACK,a[0],a[1],b[1],b[0])
+            quad(BLACK,a[1],a[2],b[2],b[1])
+            quad(OFF,a[2],a[3],b[3],b[2])
+    for dx in (-.287,.287):
+        for dz in (-.62,.62):
+            cyl(STEEL,(hx+dx,.036,hz+dz),(hx+dx,.026,hz+dz),.013,6)
 
 
 def signal():
@@ -140,16 +168,39 @@ def signal():
     cyl(STEEL, (hx, 0.06, hz + 0.3), (0.0, 0.06, hz + 0.3), 0.025, 8)                 # the brackets
     cyl(STEEL, (hx, 0.06, hz - 0.3), (0.0, 0.06, hz - 0.3), 0.025, 8)
     head(hx, hz)
-    # a control cabinet at the foot
-    rbox(STEEL, (0.35, -0.2, 0.0), (0.85, 0.2, 1.15), 0.02)
-    box(BLACK, (0.37, -0.205, 0.1), (0.83, -0.2, 1.05))
+    # Pole flange, anchor nuts, slip joints and saddle clamps for the arm.
+    cyl(STEEL,(0,0,.002),(0,0,.068),.227,16)
+    for k in range(6):
+        a=TAU*k/6
+        x,y=.188*math.cos(a),.188*math.sin(a)
+        cyl(STEEL,(x,y,.067),(x,y,.115),.022,6)
+    for z in (.57,2.75,3.35,4.6,ARM_Z):
+        cyl(STEEL,(0,0,z-.045),(0,0,z+.045),.108,12)
+    # Weatherproof cabinet with recessed access panel, rain cap, louvres,
+    # lock and two hinges. It stays within the roadside service footprint.
+    box(BLACK,(.361,-.19,0),(.839,.19,.102))
+    rbox(STEEL,(.35,-.19,.088),(.85,.2,1.121),.013,2)
+    box(BLACK,(.367,-.197,.141),(.833,-.189,1.089))
+    box(STEEL,(.376,-.207,.152),(.824,-.197,1.079))
+    box(STEEL,(.34,-.227,1.115),(.86,.216,1.15))
+    for z in (.274,.91):
+        cyl(STEEL,(.366,-.205,z-.043),(.366,-.205,z+.043),.011,8)
+    for k in range(6):
+        z=.224+.036*k
+        box(BLACK,(.437,-.209,z),(.763,-.207,z+.012))
+        quad(STEEL,(.426,-.223,z+.008),(.774,-.223,z+.008),
+             (.774,-.207,z+.024),(.426,-.207,z+.024))
+    box(BLACK,(.748,-.211,.578),(.796,-.207,.707))
+    cyl(STEEL,(.772,-.211,.674),(.772,-.236,.674),.016,10)
+    box(STEEL,(.763,-.239,.602),(.781,-.222,.675))
+    box(YELLOW,(.541,-.209,.806),(.659,-.207,.914))
+    tri(BLACK,(.59,-.211,.824),(.64,-.211,.878),(.583,-.211,.866))
+    tri(BLACK,(.61,-.211,.898),(.561,-.211,.844),(.618,-.211,.853))
 
 
 def lamp(mat, k):
-    d = 0.26
     for hx, hz in HEADS:
-        z = hz + k * STEP
-        cyl(mat, (hx, -d + 0.03, z), (hx, -d + 0.008, z), LR * 0.97, 20)
+        optical_face(mat,hx,-.248,hz+k*STEP,LR*.97)
 
 
 def stats(name, n): print('%-16s %6d triangles' % (name, n))

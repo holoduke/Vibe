@@ -21,6 +21,15 @@ The [road test](../../tests/test_road_bake.cpp) checks the total climb and local
 - Blender samples the eight gravel beds every 2 m. The mesh follows the bank with a rolled edge, and the loose chips sit on its triangles within 38 m of the camera. [The mesh shader](../../shaders/cube_main_surfaces.glsl) uses positive relief on the scanned gravel material (slot 33) for shallow rake marks along the turn. The [terrain shader](../../shaders/terrain_rm_heightfield.glsl) and [CPU height query](../../src/engine/terrain.cpp) grade the circuit shoulders through the rail line. The circuit's 0.98 width class packs to 250 in the road field. The [road test](../../tests/test_road_bake.cpp) checks that encoding and the inside, middle and outside of each gravel bed.
 - After editing the layout, rebuild the road baker and run `build/vibe_roadbake.exe` from the repository root. Regenerate the three models and collision together with `blender -b --factory-startup --python-exit-code 1 --python tools/track/make_northbank.py -- build/vibe_roadbake.exe`. The script samples the baked centreline and ground. Check `vibe_roadbake --check`, `vibe_roadbake --junctions --strict` and the roadbake, places, track, package, signs and menu tests. The road test checks clearance against the shipped solids along each of the three routes.
 
+## Shared world objects
+
+The models below are reused across locations. Keep the rendering and physics origins together when editing them.
+
+- [Door kit](../../tools/doors/make_doors.py) builds the frame separately from the leaf. The raised panels and hardware follow the leaf when mirrored or opened. Only glazed rows cut through the backing.
+- [Coast shuttle stops](../../tools/bus/make_stop.py) share one model. Keep the bench seat and kerb heights aligned with the passenger poses. [Traffic heads](../../tools/signal/make_signal.py) and [checkpoint arms](../../tools/signal/make_gate.py) have separate moving and lit parts.
+- [Roadside objects](../../src/engine/vk_engine/places/highway_furniture.cpp) use the same mesh builders for standing and fallen pieces. [Signs](../../src/engine/vk_engine/sign_kit.h) use the front outline to close the folded edges of each board. [Pavements](../../src/engine/vk_engine/places/bridges.cpp) close each exposed end down to the verge.
+- [Shoreside](../../tools/residential/make_shoreside.py) scales one timber panel to each garden span. [Dirt circuit props](../../tools/track/make_track_dress.py) share the origins of the breakable pieces in the track layout.
+
 ## Highways: roads from a line (2026-11-22)
 
 A highway is a **centre line** - points 20 m apart, each with the height of the road's surface. Everything else is made from the line by rule. `src/engine/highway.h` (read its header first) / `highway.cpp`.

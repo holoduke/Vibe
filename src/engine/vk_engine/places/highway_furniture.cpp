@@ -178,13 +178,37 @@ void fan(game::LevelMesh& m, const glm::vec3* p, int n_pts, glm::vec3 n) {
         else      m.idx.insert(m.idx.end(), { base, base + uint32_t(i), base + uint32_t(i + 1) });
     }
 }
+// Tapered section with radial shading. Reuse the same ring for shafts,
+// collars and arms, both in the streamed road and on a loose part.
+void shaft(game::LevelMesh& m, glm::vec3 a, glm::vec3 b, glm::vec3 side, float r0, float r1) {
+    constexpr glm::vec2 ring[] = {{1,0},{.8660254f,.5f},{.5f,.8660254f},{0,1},{-.5f,.8660254f},{-.8660254f,.5f},
+                                  {-1,0},{-.8660254f,-.5f},{-.5f,-.8660254f},{0,-1},{.5f,-.8660254f},{.8660254f,-.5f}};
+    const glm::vec3 axis = glm::normalize(b-a);
+    const glm::vec3 other = glm::normalize(glm::cross(axis,side));
+    side = glm::cross(other,axis);
+    const glm::vec3 tilt = axis*((r0-r1)/glm::length(b-a));
+    glm::vec3 base[12], top[12], normals[12];
+    for (int i=0; i<12; ++i) {
+        const auto v = side*ring[i].x + other*ring[i].y;
+        base[i] = a+v*r0;
+        top[i] = b+v*r1;
+        normals[i] = glm::normalize(v+tilt);
+    }
+    for (int i=0; i<12; ++i) {
+        const int j=(i+1)%12;
+        quad(m,base[i],base[j],top[j],top[i],normals[i],normals[j],normals[j],normals[i]);
+    }
+    fan(m,base,12,-axis);
+    fan(m,top,12,axis);
+}
+
 // A stop sign: `foot` on the ground, `face` the way its front looks (unit, level), `right` the
 // reader's right (unit, level). An octagon 75 cm across - a white rim, a red field, the word in
-// white (letters built from bars, five by seven) - on a galvanised post, its middle kSignHigh up.
+// white from the road sign typeface - on a galvanised post, its middle kSignHigh up.
 // (`from`: where its post begins - under the ground when it stands, at the break when it is a loose piece: roadside_break.cpp)
 void stop_sign(game::LevelMesh& steel, game::LevelMesh& red, game::LevelMesh& white, glm::vec3 foot, glm::vec3 face, glm::vec3 right, float from = -0.4f) {
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    post(steel, foot, right, face, 0.03f, 0.03f, from, kSignHigh + 0.30f);
+    shaft(steel,foot+up*from,foot+up*(kSignHigh+.30f),right,.03f,.03f);
     const glm::vec3 c = foot + up * kSignHigh;
     const float R = 0.375f / 0.92388f;                          // (to a corner)
     glm::vec3 o[8], in[8], b[8];
@@ -198,6 +222,22 @@ void stop_sign(game::LevelMesh& steel, game::LevelMesh& red, game::LevelMesh& wh
     for (int k = 0; k < 8; ++k) quad(white, o[k], o[(k + 1) % 8], in[(k + 1) % 8], in[k], face);       // the rim
     fan(red, in, 8, face);
     fan(steel, b, 8, -face);                                    // its back: bare sheet
+    for (int k=0;k<8;++k) {
+        const int j=(k+1)%8;
+        quad(steel,o[k],o[j],b[j],b[k],glm::normalize(o[k]+o[j]-2.f*c-face*.072f));
+    }
+    for (float dy : {-.21f,.21f}) {
+        post(steel,c+face*.022f,right,face,.215f,.009f,dy-.019f,dy+.019f);
+        const auto p=c+up*dy;
+        shaft(steel,p+face*.036f,p+face*.043f,right,.012f,.008f);
+    }
+    const float advance=sign_kit::text_width("STOP");
+    if (advance>0.f) {
+        const float h=.61f/advance;
+        sign_kit::Pen{&white,c+.029f*face,right,face}.text("STOP",0,0.f,-.5f*h,h,.5f,0.f);
+        return;
+    }
+    // A readable fallback on a build without the sign kit.
     static const uint8_t kFont[4][7] = {
         { 0x0E, 0x11, 0x10, 0x0E, 0x01, 0x11, 0x0E },           // S
         { 0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 },           // T
@@ -220,28 +260,75 @@ void stop_sign(game::LevelMesh& steel, game::LevelMesh& red, game::LevelMesh& wh
 // A street lamp: its pole from `from` over `b` (the road's level beside it), the arm out over the road (toward
 // `sea`), the head with its lit panel (into `lit`: the lamp mesh, or the pole's when it is dark).
 void street_lamp(game::LevelMesh& pole, game::LevelMesh& lit, glm::vec3 b, glm::vec3 dir, glm::vec3 sea, float from) {
-    const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    post(pole, b, dir, sea, 0.07f, 0.07f, from, kLampHigh);
-    // the arm, out over the road: a flat bar, seen from above and below
-    const glm::vec3 a0 = b + up * kLampHigh, a1 = a0 + sea * kLampArm;
-    for (float sg : { 1.0f, -1.0f })
-        quad(pole, a0 - dir * 0.05f + up * (0.04f * sg), a1 - dir * 0.05f + up * (0.04f * sg), a1 + dir * 0.05f + up * (0.04f * sg), a0 + dir * 0.05f + up * (0.04f * sg), up * sg);
-    for (float sg : { 1.0f, -1.0f })
-        quad(pole, a0 + dir * (0.05f * sg) - up * 0.04f, a1 + dir * (0.05f * sg) - up * 0.04f, a1 + dir * (0.05f * sg) + up * 0.04f, a0 + dir * (0.05f * sg) + up * 0.04f, dir * sg);
-    // the lamp's head at the end of it: a lit panel facing down, a housing over it
-    const glm::vec3 h = a1 - up * 0.06f;
-    quad(lit, h - sea * 0.55f - dir * 0.16f, h - sea * 0.55f + dir * 0.16f, h + sea * 0.10f + dir * 0.16f, h + sea * 0.10f - dir * 0.16f, -up);
-    quad(pole, h - sea * 0.58f - dir * 0.19f + up * 0.10f, h + sea * 0.13f - dir * 0.19f + up * 0.10f, h + sea * 0.13f + dir * 0.19f + up * 0.10f, h - sea * 0.58f + dir * 0.19f + up * 0.10f, up);
+    const glm::vec3 up(0,1,0);
+    const auto at = [&](float reach,float h) { return b+sea*reach+up*h; };
+    const auto tube = [&](float lo, float hi, float r0, float r1) {
+        shaft(pole, at(0,lo), at(0,hi), dir, r0, r1);
+    };
+    tube(from,kLampHigh+.035f,.086f,.049f);
+    tube(from+.004f,.39f,.128f,.111f);
+    tube(.39f,.46f,.112f,.084f);
+    // Folded service cover, socket and the raised joint at the arm.
+    post(pole,b+sea*.079f,dir,sea,.043f,.009f,.62f,1.05f);
+    post(pole,b+sea*.089f,dir,sea,.021f,.004f,.97f,.99f);
+    tube(kLampHigh-.16f,kLampHigh+.05f,.072f,.069f);
+    shaft(pole,at(0,kLampHigh-.075f),at(kLampArm-.55f,kLampHigh),dir,.054f,.038f);
+    shaft(pole,at(0,kLampHigh-.68f),at(.91f,kLampHigh-.044f),dir,.025f,.022f);
+
+    // A cast aluminium housing with two recessed, downward-facing light
+    // strips. Keep the original target centre for impacts and illumination.
+    const auto c=at(kLampArm-.22f,kLampHigh);
+    constexpr glm::vec2 outline[] = {{-.135f,-.36f},{.135f,-.36f},{.19f,-.298f},{.19f,.268f},
+                                     {.127f,.36f},{-.127f,.36f},{-.19f,.268f},{-.19f,-.298f}};
+    glm::vec3 bottom[8], rim[8], top[8];
+    for (int i=0;i<8;++i) {
+        const auto p=dir*outline[i].x+sea*outline[i].y;
+        bottom[i]=c+p-up*.078f;
+        rim[i]=c+p-up*.013f;
+        top[i]=c+p*.79f+up*.041f;
+    }
+    for (int i=0;i<8;++i) {
+        const int j=(i+1)%8;
+        const auto n=glm::normalize((rim[i]+rim[j])*.5f-c+up*.013f);
+        quad(pole,bottom[i],bottom[j],rim[j],rim[i],n);
+        quad(pole,rim[i],rim[j],top[j],top[i],glm::normalize(n+up));
+    }
+    fan(pole,top,8,up);
+    fan(pole,bottom,8,-up);
+    for (float s : {-1.f,1.f}) {
+        const auto p=c+dir*(s*.081f)-up*.081f;
+        const auto x=dir*.066f, z=sea*.266f;
+        quad(lit,p-x-z,p+x-z,p+x+z,p-x+z,-up);
+    }
+    for (int k=-2;k<=2;++k) post(pole,c+sea*(k*.074f),dir,sea,.119f,.009f,.04f,.058f);
 }
 // A reflector post (a plastic delineator, 1.05 m): white, a black band, two amber reflectors.
 void reflector_post(game::LevelMesh& white, game::LevelMesh& black, game::LevelMesh& amber, glm::vec3 b, glm::vec3 dir, glm::vec3 sea, float from) {
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    post(white, b, dir, sea, 0.06f, 0.022f, from, 1.05f);
-    post(black, b, dir, sea, 0.063f, 0.025f, 0.74f, 0.96f);
-    const glm::vec3 r = b + up * 0.85f;
-    for (float sg : { -1.0f, 1.0f }) {
-        const glm::vec3 o = r + sea * (sg * 0.027f);
-        quad(amber, o - dir * 0.035f - up * 0.07f, o + dir * 0.035f - up * 0.07f, o + dir * 0.035f + up * 0.07f, o - dir * 0.035f + up * 0.07f, sea * sg);
+    // The broad faces look along the road. Taper the white extrusion,
+    // rake the cap and seat a raised amber lens in each black surround.
+    constexpr glm::vec2 shape[]={{-.033f,-.043f},{-.019f,-.062f},{.019f,-.062f},{.033f,-.043f},
+                                  {.033f,.043f},{.019f,.062f},{-.019f,.062f},{-.033f,.043f}};
+    glm::vec3 ring[4][8];
+    for (int i=0;i<8;++i) {
+        const auto v=dir*shape[i].x+sea*shape[i].y;
+        ring[0][i]=b+v+glm::vec3(0,from,0);
+        ring[1][i]=b+v*.93f+glm::vec3(0,.718f,0);
+        ring[2][i]=b+v*.91f+glm::vec3(0,.968f,0);
+        ring[3][i]=b+v*.9f+glm::vec3(0,1.035f-.24f*shape[i].y,0);
+    }
+    for (int i=0;i<8;++i) {
+        const int j=(i+1)%8;
+        const auto n=glm::normalize(dir*(shape[j].y-shape[i].y)-sea*(shape[j].x-shape[i].x));
+        for (int k=0;k<3;++k)
+            quad(k==1 ? black:white,ring[k][i],ring[k][j],ring[k+1][j],ring[k+1][i],n);
+    }
+    fan(white,ring[3],8,glm::normalize(glm::vec3(0,1,0)+sea*.24f));
+    fan(white,ring[0],8,glm::vec3(0,-1,0));
+    for (float side : {-1.f,1.f}) {
+        const auto p=b+dir*(side*.033f);
+        post(amber,p,sea,dir,.031f,.005f,.775f,.917f);
+        post(white,p,sea,dir,.032f,.0055f,.842f,.85f);
     }
 }
 
@@ -881,7 +968,7 @@ void road_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, s
         finish_piece(meshes, white, -1, glm::vec3(0.80f, 0.80f, 0.78f));
         finish_piece(meshes, black, -1, glm::vec3(0.02f, 0.02f, 0.022f));
         finish_piece(meshes, amber, -1, glm::vec3(0.95f, 0.50f, 0.06f));
-        boxes.push_back({ glm::vec3(0.0f, 0.5f * (from + 1.05f), 0.0f), glm::vec3(0.06f, 0.5f * (1.05f - from), 0.022f) });
+        boxes.push_back({ glm::vec3(0.0f, 0.5f * (from + 1.05f), 0.0f), glm::vec3(0.033f, 0.5f * (1.05f - from), 0.062f) });
         break;
     }
     default: break;

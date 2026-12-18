@@ -1797,14 +1797,43 @@ for d, fn in DESIGNS.items():
 M = Model('panel')
 LOD = 0
 with part('p'):
-    for x in (-1.17,1.17):
-        box('wood_d',(x-.029,-.064,-.09),(x+.029,.064,1.68))
+    # Face grain runs up each upright. Offset cuts into the same texture
+    # without adding a material, so the planks do not share one wood knot.
+    def upright(g, start, index):
+        vertices = M.G['p.'+g]
+        for j in range(start,len(vertices)):
+            p,n,(u,v) = vertices[j]
+            if abs(n.z)<.5:
+                vertices[j]=(p,n,(v+.427*index,-u+.261*index))
+
+    # Each half post reaches its neighbour at the panel seam.
+    for index,x in enumerate((-1.17,1.17)):
+        first=len(M.G.get('p.wood_d',[]))
+        box('wood_d',(x-.029,-.064,-.09),(x+.029,.064,1.656))
+        for s in (-1,1):
+            u,v=x-.029*s,x+.029*s
+            quad('wood_d',(u,-s*.064,1.656),(v,-s*.064,1.656),(v,0,1.68),(u,0,1.68))
+            tri('wood_d',(v,-s*.064,1.656),(v,s*.064,1.656),(v,0,1.68))
+        upright('wood_d',first,index)
     for h in (.28,1.32):
-        box('wood_d',(-1.14,.021,h),(1.14,.056,h+.098))
+        box('wood_d',(-1.144,.021,h),(1.144,.056,h+.098))
+    # Cut a shallow V between the boards. The changing grain and offsets
+    # stay identical every time the shared prototype streams in.
     for k in range(15):
         x=-1.14+k*.152
-        box('wood',(x,-.021,.055),(x+.149,.021,1.60))
-    box('wood_d',(-1.14,-.045,1.6),(1.14,.045,1.64))
+        first=len(M.G.get('p.wood',[]))
+        r=.02+.001*(k*7%3)
+        profile=((0,-r+.006),(.006,-r),(.143,-r),(.149,-r+.006),(.149,.021),(0,.021))
+        for i,(dx,y) in enumerate(profile):
+            a,b=profile[i-1]
+            quad('wood',(x+a,b,.055),(x+dx,y,.055),(x+dx,y,1.6),(x+a,b,1.6))
+        upright('wood',first,k)
+    box('wood_d',(-1.143,-.04,.018),(1.143,.04,.091))
+    box('wood_d',(-1.142,-.047,1.59),(1.142,.047,1.621))
+    for s in (-1,1):
+        a,b=-s*1.142,s*1.142
+        quad('wood_d',(a,-s*.047,1.621),(b,-s*.047,1.621),(b,0,1.646),(a,0,1.646))
+        tri('wood_d',(b,-s*.047,1.621),(b,s*.047,1.621),(b,0,1.646))
 write_mesh(os.path.join(OUT,'panel.mesh'),M.G.items())
 M = Model('street')
 for LOD in (2, 0):

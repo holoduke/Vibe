@@ -1,4 +1,5 @@
 #include "engine/road_signs.h"
+#include "engine/vk_engine/sign_kit.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -7,6 +8,35 @@
 
 using namespace vibe;
 using namespace vibe::road_signs;
+
+TEST_CASE("road sign returns join the rounded front to its backing in either orientation", "[signs]") {
+    for (float direction : {-1.f,1.f}) {
+        game::LevelMesh parts[sign_kit::kCols];
+        sign_kit::Pen p;
+        p.m = parts;
+        p.face.z = direction;
+        p.board(sign_kit::White,sign_kit::Blue,-.95f,1.8f,.95f,2.4f,.03f,.08f);
+        const auto& steel=parts[sign_kit::Steel];
+        const auto& white=parts[sign_kit::White];
+        REQUIRE_FALSE(white.verts.empty());
+        const auto meets=[&](glm::vec3 q) {
+            for (const auto& v : steel.verts)
+                if (glm::distance(q,v.p)<1e-5f) return true;
+            return false;
+        };
+        for (const auto& v : white.verts) {
+            if (std::abs(v.p.x)<.001f && std::abs(v.p.y-2.1f)<.001f) continue;
+            CHECK(meets(v.p));
+            CHECK(meets(v.p-p.face*.014f));
+        }
+        for (size_t i=0;i<steel.idx.size();i+=3) {
+            const auto& a=steel.verts[steel.idx[i]];
+            const auto& b=steel.verts[steel.idx[i+1]];
+            const auto& c=steel.verts[steel.idx[i+2]];
+            CHECK(glm::dot(glm::cross(b.p-a.p,c.p-a.p),a.n)>0.f);
+        }
+    }
+}
 
 namespace {
 // A straight road from a to b, points 10 m apart, level at y.

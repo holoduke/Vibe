@@ -57,27 +57,85 @@ def stop():
     # the stop's name band on the roof's front edge (read from the road)
     box(SIGN_B, (-1.5, sy0 - 0.715, sh + 0.005), (1.5, sy0 - 0.70, sh + 0.095))
     lay(SIGN_W, text('COAST ROAD SHUTTLE', 0.0, sh + 0.025, 0.05, 0.5), (0.0, sy0 - 0.716, 0.0), (1, 0, 0), (0, 0, 1))
-    # ---- the bench: timber slats on two steel legs, a back rail
-    for k in range(4): rbox(WOOD, (-1.5, sy1 - 0.62 + 0.11 * k, 0.58), (1.5, sy1 - 0.53 + 0.11 * k, 0.61), 0.008)
-    for x in (-1.2, 1.2): rbox(STEEL, (x - 0.03, sy1 - 0.6, 0.14), (x + 0.03, sy1 - 0.2, 0.58), 0.01)
-    rbox(WOOD, (-1.5, sy1 - 0.14, 0.85), (1.5, sy1 - 0.11, 0.97), 0.008)
-    # ---- the route panel on the east end: a lit case, the line and its three places, read from inside the shelter
+    # Slim raised roof, rain channel and downpipe along the outside post.
+    for x in (-2,2):
+        for y in (sy0,sy1):
+            box(STEEL,(x-.092,y-.092,.142),(x+.092,y+.092,.17))
+            for side in (-1,1):
+                cyl(STEEL,(x+side*.063,y-.059,.17),(x+side*.063,y-.059,.185),.014,6)
+            cyl(STEEL,(x,y,2.1),(x,y-.45,sh-.02),.023,8)
+        box(STEEL,(x-.033,.86,sh-.056),(x+.033,3.04,sh-.012))
+    for k in range(10):
+        u = -2.13+.47*k
+        box(STEEL,(u,.86,sh+.10),(u+.023,3.04,sh+.124))
+    for y in (3.085,3.18):
+        box(BLACK,(-2.2,y,2.475),(2.2,y+.015,2.57))
+    box(STEEL,(-2.2,3.086,2.466),(2.2,3.19,2.48))
+    cyl(STEEL,(-2,3.132,.20),(-2,3.132,2.47),.038,12)
+    for z in (.35,1.51,2.23):
+        box(BLACK,(-2.02,2.9,z),(-1.98,3.13,z+.036))
+        cyl(BLACK,(-2,3.132,z),(-2,3.132,z+.036),.044,10)
+    # The bench bears on a pair of steel cradles. Its seat height and
+    # footprint match the stop's seats and the existing passenger poses.
+    for k in range(4):
+        y = sy1-.62+.11*k
+        rbox(WOOD,(-1.5,y,.58),(1.5,y+.09,.61),.008,2)
+        for x in (-1.20,1.20):
+            cyl(STEEL,(x,y+.045,.61),(x,y+.045,.613),.008,8)
+    for x in (-1.20,1.20):
+        rbox(STEEL,(x-.09,2.27,.14),(x+.09,2.795,.175),.012,2)
+        cyl(STEEL,(x,2.52,.17),(x,2.52,.564),.052,12)
+        box(BLACK,(x-.034,2.26,.526),(x+.034,2.81,.58))
+        cyl(STEEL,(x,2.796,.56),(x,2.836,1.065),.026,10)
+        for y in (2.31,2.75):
+            cyl(STEEL,(x,y,.175),(x,y,.19),.015,6)
+    for k in range(3):
+        z=.755+.105*k
+        y=2.765+.009*k
+        rbox(WOOD,(-1.5,y,z),(1.5,y+.032,z+.09),.008,2)
+        for x in (-1.20,1.20):
+            cyl(STEEL,(x,y,z+.045),(x,y-.003,z+.045),.009,8)
+    for x in (-1.44,1.44):
+        cyl(BLACK,(x,2.37,.60),(x,2.37,.79),.017,10)
+        cyl(BLACK,(x,2.7,.60),(x,2.7,.79),.017,10)
+        rbox(STEEL,(x-.028,2.324,.772),(x+.028,2.765,.807),.015,2)
+    # ---- the route panel on the east end: a lit case, the four stops along the line, read from inside the shelter
     rbox(BLACK, (sx1 - 0.06, sy0 + 0.4, 0.5), (sx1 + 0.02, sy1 - 0.1, 2.1), 0.015)
     box(PANEL, (sx1 - 0.065, sy0 + 0.5, 0.6), (sx1 - 0.06, sy1 - 0.2, 2.0))
     O, U, V = (sx1 - 0.066, sy1 - 0.2, 0.6), (0, -1, 0), (0, 0, 1)          # (u from the panel's left as read, 0 .. 0.7; v up, 0 .. 1.4)
     lay(INK, text('SHUTTLE 1', 0.35, 1.24, 0.075, 0.5) + text('Coast Road', 0.35, 1.14, 0.045, 0.5), O, U, V)
     lay(INK, stroke([(0.14, 0.34), (0.14, 0.98)], 0.022, False), O, U, V)
-    for k, name in enumerate(('Airfield', 'Launch Site', 'Mine Road')):
-        y = 0.98 - 0.32 * k
+    for k, name in enumerate(('Airfield', 'Launch Site', 'Coast Mall', 'Mine Road')):
+        y = 0.98 - (0.64 / 3) * k
         lay(INK, disc(0.14, y, 0.042, 20), O, U, V)
         lay('g_white', disc(0.14, y, 0.024, 16), O, U, V, 0.0015)
         lay(INK, text(name, 0.23, y - 0.026, 0.052), O, U, V)
     lay(INK, text('Both ways round the coast road', 0.35, 0.20, 0.026, 0.5) + text('Day and night, about every 5 minutes', 0.35, 0.14, 0.026, 0.5), O, U, V)
-    # ---- a bin
-    cyl(STEEL, (-2.9, 2.2, 0.14), (-2.9, 2.2, 0.95), 0.2, 14); cyl(BLACK, (-2.9, 2.2, 0.95), (-2.9, 2.2, 1.0), 0.22, 14)
+    # Slatted litter bin with a recessed liner and rain bonnet. The dark
+    # inside remains visible through the gaps between the wood strips.
+    bx,by=-2.9,2.2
+    for g,a,b,r in ((BLACK,.14,.238,.166),(BLACK,.224,.848,.181),
+                    (STEEL,.226,.261,.209),(STEEL,.803,.843,.209)):
+        cyl(g,(bx,by,a),(bx,by,b),r,24)
+    for k in range(20):
+        ang=TAU*k/20
+        def slat(t,r,z):
+            return (bx+r*math.cos(ang+t),by+r*math.sin(ang+t),z)
+        a,b = -.121,.121
+        for p,q in (((a,.197),(b,.197)),((a,.181),(a,.197)),((b,.197),(b,.181))):
+            quad(WOOD,slat(*p,.26),slat(*q,.26),slat(*q,.805),slat(*p,.805))
+    for x in (bx-.18,bx+.18):
+        cyl(STEEL,(x,by,.84),(x,by,1),.019,10)
+    cyl(BLACK,(bx,by,.991),(bx,by,1.014),.232,24)
+    cyl(STEEL,(bx,by,1.014),(bx,by,1.044),.218,24)
     # ---- the pole at the kerb: the flag across the road's direction (read by who drives or walks up, both ways)
     px, py = 3.2, 0.55
     cyl(STEEL, (px, py, 0.14), (px, py, 3.05), 0.04, 10)
+    cyl(BLACK,(px,py,.14),(px,py,.19),.126,12)
+    cyl(STEEL,(px,py,.19),(px,py,.49),.066,12)
+    for z in (2.41,2.88):
+        cyl(STEEL,(px,py,z),(px,py,z+.031),.055,12)
+        box(STEEL,(px-.02,py,z),(px+.02,py+.079,z+.031))
     f0, f1, z0, z1 = py + 0.05, py + 0.75, 2.30, 3.00            # the flag: 0.7 x 0.7, out toward the platform
     box(STEEL, (px - 0.012, f0, z0), (px + 0.012, f1, z1))
     for face in (1.0, -1.0):
@@ -94,7 +152,7 @@ def stop():
     O, U, V = (t1, py + 0.076, tz0), (-1, 0, 0), (0, 0, 1)                   # (read from the platform: u 0 .. 0.6 from its left, v up 0 .. 0.9)
     lay(SIGN_B, rect(0.0, 0.76, 0.60, 0.90), O, U, V)
     lay(SIGN_W, text('SHUTTLE 1', 0.03, 0.80, 0.06), O, U, V, 0.001)
-    rows = (('Timetable', 0.034), ('Airfield - Launch Site - Mine Road', 0.021), ('and back, both ways round the coast road', 0.021), ('', 0.0),
+    rows = (('Timetable', 0.034), ('Airfield - Launch Site - Coast Mall - Mine Road', 0.017), ('and back, both ways round the coast road', 0.021), ('', 0.0),
             ('Every day', 0.028), ('05:30 - 07:00    every 10 min', 0.024), ('07:00 - 19:00    every  5 min', 0.024), ('19:00 - 23:30    every 10 min', 0.024),
             ('Night', 0.028), ('23:30 - 05:30    every  5 min', 0.024), ('', 0.0), ('Signal the driver. Pay on board.', 0.021))
     y = 0.70
