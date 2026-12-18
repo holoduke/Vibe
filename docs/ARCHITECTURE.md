@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Voiced encounters](systems/gameplay.md#voiced-encounters) gives passers-by 50 spatially positioned lines chosen for the speaker and the situation.
+
 - 2026-12-18. [Military response](systems/gameplay.md#military-response) adds military police, armoured carriers and fighter reconnaissance at four, five and six stars.
 
 - 2026-12-18. [Relaxed movement](systems/animation.md#relaxed-movement) lets the chest follow a glance and both arms settle through steps, turns and stops.

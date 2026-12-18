@@ -20,7 +20,8 @@
 #include "engine/vk_engine/state/jeep.h"
 #include <cstdlib>
 #include "engine/vk_engine/ui/pedestrian_debug.h"
-#include "game/island_dialogue.h"
+#include "engine/vk_engine/ui/encounters.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/town_voice.h"
 
 #include <imgui.h>
@@ -44,6 +45,7 @@ bool custody_hud(CustodyHud& h);                                                
 namespace {
 // What the HUD remembers between frames (one local player).
 struct GameHudMemo {
+    game::encounter::Conversation conversation{uint32_t(glfwGetTimerValue())};
     bool ar_on = std::getenv("VIBE_TEST_AR") != nullptr;
     float shown_hp = -1.0f;        // the health bar's trailing part: eases down to the health after a blow
     float hit_t = -100.0f;         // when health last dropped
@@ -86,7 +88,10 @@ void VulkanEngine::draw_game_hud() {
     auto label = [&](ImVec2 p, ImU32 col, const char* t) { hud::spaced(dl, fs, 17.0f * s, p, col, t); };
 
     const HudSet hs = hud_set();
-    if (!hs.cash) town_voice::update(world_sound_.get(),0,{});   // which panels this view shows (hud_mode.h)
+    if (!hs.cash) {
+        m.conversation.stop(now);
+        town_voice::update(world_sound_.get(),0,{});
+    }
 
     // ---------------- busted (people/custody_world.cpp): the picture dimmed to grey with the caption, then black under
     //                  everything else; the booking officer's words at the bottom ----------------
@@ -281,74 +286,49 @@ void VulkanEngine::draw_game_hud() {
     if (hs.cash) {
         int stars = 0; bool searching = false;
         wanted_local(stars, searching, net_ ? net_->id() : 0u, !npc_ || !npc_->replica());
-        // Short ambient subtitles. Scan only when a line can actually start.
-        static float next_line = 0, end_line = 0, check_town=0, next_town=0;
-        static int utterance=0, reply=-1;
-        static unsigned speaker=0;
-        static int expected=0, first=-1;
-        static glm::vec3 mouth{};
-        static int previous = -1, index = 0, cursor[2] = {0, 0};
+        auto& conversation = m.conversation;
         if (!stars && !story_active() && !talk_active() && !jeep_driving() && !fly_mode_ && now > notice().until) {
-            if (utterance && first>=0 && (size_t(first)>=npc_views_.size() ||
-                npc_views_[first].hidden || npc_views_[first].civic.resident!=speaker ||
-                glm::distance(npc_views_[first].pos,player_.position)>7.f ||
-                (reply>=0 && npc_views_[first].civic.partner!=reply))) {
-                utterance=0; reply=-1; end_line=0;
-            }
-            if (now>=end_line) utterance=0;
-            if (now>=end_line && now>=check_town && (now>=next_town || reply>=0)) {
-                check_town=now+.2f;
-                const auto eye=player_.eye_position();
-                for (const auto& v:npc_views_) {
-                    if (v.hidden || !v.civic.line || (reply>=0 && (v.id!=reply || v.civic.line!=expected || v.civic.partner!=first))) continue;
-                    const auto head=v.pos+glm::vec3(0,1.55f,0);
-                    if (glm::distance(head,eye)>5.f || !sight_clear(eye,head,.15f)) continue;
-                    mouth=head;
-                    utterance=v.civic.line;
-                    speaker=v.civic.resident;
-                    first=v.id;
-                    expected=utterance+1;
-                    const bool question=((utterance<=16 || utterance>=29) && utterance%2) ||
-                                        (utterance>=20 && utterance<=26 && !(utterance%2));
-                    reply=question ? v.civic.partner : -1;
-                    end_line=now+(utterance==28 ? 1.55f : 3.15f);
-                    check_town=now+3.2f;
-                    next_town=now+12.f;
-                    next_line=now+14.f;
-                    break;
-                }
-                if (now>=next_town) reply=-1;
-            }
-            if (now >= next_line && !utterance && reply<0) {
-                next_line = now + .45f;
-                const auto eye = player_.eye_position();
-                for (const auto& v : npc_views_) {
-                    if (v.kind != npc::Kind::Person || v.hidden || v.id == previous || v.id >= npc::kMaxViews ||
-                        npc::is_police(v.look) || v.act != npc::Act::None) continue;
-                    const bool chat = v.pose == npc::Pose::Stand && v.style == 6;
-                    if (!chat && v.pose != npc::Pose::Walk) continue;
-                    const auto head = v.pos + glm::vec3(0, 1.55f, 0);
-                    if (glm::distance(head, eye) > 3.6f || !sight_clear(eye, head, .15f)) continue;
-                    previous = v.id;
-                    index = (chat ? 25 : 0) + cursor[chat];
-                    cursor[chat] = (cursor[chat] + 7) % 25;
-                    end_line = now + 3.5f;
-                    next_line = now + 14.f;
-                    break;
-                }
-            }
-            if (now < end_line) {
-                const auto* line = utterance ? town_voice::text(utterance) : game::island_lines[index];
-                const float a = glm::clamp((end_line - now)*3.f, 0.f, 1.f);
-                const float px = 21.f*s;
-                const ImVec2 extent = size_of(fs, px, line);
-                const ImVec2 p((W - extent.x)*.5f, H*.78f);
-                dl->AddRectFilled(ImVec2(p.x-12*s,p.y-5*s), ImVec2(p.x+extent.x+12*s,p.y+extent.y+5*s),
-                                  hud::fade(IM_COL32(8,10,14,180),a), 5*s);
-                text(fs, px, p, hud::fade(hud::kText,a), line);
-            }
-        } else { end_line=0; utterance=0; reply=-1; }
-        town_voice::update(world_sound_.get(),utterance,mouth,speaker);
+            const auto eye = player_.eye_position();
+            conversation.tick(now, rt_.time_of_day, eye, npc_views_,
+                [&](const npc::View& v, glm::vec3 head, game::encounter::Context& context, bool starting) {
+                    if (npc_gone_[v.id] > 0 || npc_injury_[v.id].person(v.id, v.look)) return false;
+                    const auto body = std::find_if(npc_bodies_.begin(), npc_bodies_.end(), [&](const MpAvatar& a) {
+                        return a.present && a.id == uint32_t(v.id) + 1u;
+                    });
+                    if (body == npc_bodies_.end() || body->die) return false;
+                    if (!starting) return true;
+                    if (!sight_clear(eye, head, .15f)) {
+                        // The bar's collision box can reach above the worktop. Honour the
+                        // talk prompt when facing the bartender across that counter.
+                        if (v.style != 12 || glm::distance(eye, head) > 2.65f ||
+                            glm::dot(head - eye, player_.forward()) <= 0.f || !talk_offered()) return false;
+                    }
+                    context.female = people_look(body->person, body->dress).female;
+                    context.street = (body->dress & kDressStreet) != 0;
+                    if (v.pose == npc::Pose::Stand && npc_ && v.style < 5) {
+                        glm::vec3 kerb;
+                        float yaw;
+                        for (int i = 0; npc_->bus_stop(i, kerb, yaw); ++i) {
+                            if (glm::distance(kerb, v.pos) < 6.f) { context.bus = true; break; }
+                        }
+                    }
+                    context.rain = v.pose == npc::Pose::Walk && env_->rain > .15f &&
+                                   sight_clear(head, head + glm::vec3(0, 25.f, 0), .1f);
+                    return true;
+                });
+        } else conversation.stop(now);
+        town_voice::update(world_sound_.get(), conversation.line, conversation.mouth,
+                           conversation.resident, conversation.view);
+        if (conversation.line) {
+            const auto* line = town_voice::text(conversation.line);
+            const float a = glm::clamp((conversation.end - now)*3.f, 0.f, 1.f);
+            const float px = 21.f*s;
+            const ImVec2 extent = size_of(fs, px, line);
+            const ImVec2 p((W - extent.x)*.5f, H*.78f);
+            dl->AddRectFilled(ImVec2(p.x-12*s,p.y-5*s), ImVec2(p.x+extent.x+12*s,p.y+extent.y+5*s),
+                              hud::fade(IM_COL32(8,10,14,180),a), 5*s);
+            text(fs, px, p, hud::fade(hud::kText,a), line);
+        }
         static int shown = 0; static float up_t = -100.0f;
         if (stars > shown) up_t = now;
         shown = stars;

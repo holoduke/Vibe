@@ -3955,8 +3955,9 @@ void VulkanEngine::npc_pose(float dt) {
             // (a face among the nearest full-detail ones: jaw, brows and lids are its face shapes - people/face_morph.cpp;
             //  a spoken line's jaw and brows stay on the bones)
             if (face_morph_drives(a.id)) { in.face_jaw = 0.0f; in.face_brow = 0.0f; in.face_lid = 0.0f; }
-            if (ambient && socialCue.line && near_[k].d<12.f) {
-                const auto lips=town_voice::mouth(socialCue.line,socialCue.resident,socialCue.phase);
+            const int recorded=town_voice::encounter_line(v.id);
+            if (!tp && !a.die && (recorded || (ambient && socialCue.line)) && near_[k].d<12.f) {
+                const auto lips=town_voice::mouth(recorded ? recorded : socialCue.line,socialCue.resident,socialCue.phase);
                 in.face_jaw+=.18f*lips.x;
                 a.face_pack=face_pack_of(a.face[0],std::clamp(a.face[1]+.28f*lips.y,-1.f,1.f),a.face[2],a.face[3],a.face[4]);
             }

@@ -2,6 +2,23 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Voiced encounters
+
+The 50 recordings in `assets/voice/island` use mono Vorbis at 22050 Hz. Each row in
+`src/game/island_dialogue.h` maps a recording number to the spoken text, duration,
+voice group and situation. Keep the numbers stable when replacing audio.
+
+`src/engine/vk_engine/ui/encounters.h` selects one nearby speaker and preserves the
+partner for a scripted reply. The HUD checks line of sight, the rendered character,
+the nearest bus stop and exposure to rain. Personal greetings, objections and
+apologies use the resident's social cues. New passing lines wait 7 to 11 seconds
+between speakers and 65 seconds before the same resident can start again.
+
+`src/engine/town_voice.cpp` decodes each recording once on demand. The spatial
+source follows the speaker and the mouth follows the playback cursor. With
+`VIBE_LOG_NPC=1` the voice log includes the view, caption, distance and gain
+after the audio mixer has started reading the clip.
+
 ## Weapons, deaths, aircraft, the rocket on the network (2026-11-27)
 
 - **The rocket is multiplayer** (protocol 11, `net::Event::Rocket`; `rocket.cpp` `rocket_net_send` / `rocket_net_event`). The flight is a fixed-step simulation (`engine/rocket_sim.h`) that gives the same flight on every machine from the same lift-off, so only its clock is sent: the machine whose button was pressed (`Rocket::net_owner`) sends the stage, the seconds left of the count or the seconds of flight, and the time warp - at once and every 2 s while it counts or flies. Another machine starts its count there, or (joined late, or off by more than the link explains: 0.5 s + 0.6 s per unit of warp) steps its own simulation to that moment, from lift-off again if it was ahead. The others see "<name> started the rocket's count". Both pressing: each keeps its own. `VIBE_LOG_ROCKET_NET=1` logs every word sent and received.

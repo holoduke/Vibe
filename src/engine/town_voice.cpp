@@ -1,5 +1,8 @@
 #include "engine/town_voice.h"
 #include "engine/world_sound.h"
+#include "engine/log.h"
+#include "game/island_dialogue.h"
+#include <cstdlib>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -40,7 +43,12 @@ static constexpr const char* lines[]{
     "Can you hear the music?", "Let's go see who's playing.",
     "Back at our usual spot!", "I saved you a place."
 };
-const char* text(int id) { return id>0 && id<int(std::size(lines)) ? lines[id] : ""; }
+namespace encounter = game::encounter;
+static_assert(std::size(lines) <= encounter::first);
+const char* text(int id) {
+    if (const auto* clip=encounter::find(id)) return clip->text;
+    return id>0 && id<int(std::size(lines)) ? lines[id] : "";
+}
 
 namespace {
 constexpr int rate=22050;
@@ -49,7 +57,7 @@ Samples generate(int id) {
     // An authored mono recording overrides offline synthesis.
     int hz=0,ch=0;
     std::vector<int16_t> pcm;
-    const auto path="assets/voice/town/"+std::to_string(id)+".ogg";
+    const auto path=encounter::find(id) ? encounter::path(id) : "assets/voice/town/"+std::to_string(id)+".ogg";
     const bool decoded=AudioEngine::decode_file(path.c_str(),hz,ch,pcm) ||
         (id==1 && AudioEngine::decode_file("assets/voice/hero/ask_place.ogg",hz,ch,pcm)) ||
         (id==2 && AudioEngine::decode_file("assets/voice/nadia/place.ogg",hz,ch,pcm));
@@ -59,6 +67,7 @@ Samples generate(int id) {
         for (size_t i=0;i<result.size();++i) result[i]=pcm[(i*hz/rate)*ch]/32768.f;
         return result;
     }
+    if (encounter::find(id)) return {};
 #if defined(_WIN32) && defined(_MSC_VER)
     // Render installed local voices into memory. No speech device, network
     // service, process launch or blocking COM work on the game thread.
@@ -92,10 +101,11 @@ Samples generate(int id) {
 #endif
 }
 struct Channel {
-    std::array<Samples,std::size(lines)> clips;
-    std::array<bool,std::size(lines)> loaded{};
+    std::array<Samples,encounter::limit> clips;
+    std::array<bool,encounter::limit> loaded{};
     std::future<Samples> job;
-    int loading=0,current=0;
+    int loading=0,current=0,view=-1;
+    bool reported=false;
     uint32_t handle=0;
     const Samples* audio=nullptr;
     unsigned resident=0;
@@ -158,27 +168,42 @@ void performance(WorldSound* sound,glm::vec3 source,float seconds) {
 }
 
 static Channel channel;
+int encounter_line(int view) {
+    return channel.view==view && encounter::find(channel.current) ? channel.current : 0;
+}
 glm::vec2 mouth(int line,unsigned resident,float phase) {
-    if (line<=0 || line>=int(std::size(lines))) return {};
+    if (!*text(line)) return {};
     static const auto scripts=[]{
-        std::array<std::string,std::size(lines)> result;
-        for (size_t i=0;i<result.size();++i) result[i]=lines[i];
+        std::array<std::string,encounter::limit> result;
+        for (size_t i=0;i<result.size();++i) result[i]=text(int(i));
         return result;
     }();
     float t=std::fmod(phase,3.5f), length=line==28 ? 1.25f : 2.7f;
+    float strength=1.f;
     if (channel.current==line && channel.resident==resident && channel.handle && channel.audio) {
-        t=float(channel.cursor.load(std::memory_order_relaxed))/rate-.125f;
+        const size_t cursor=channel.cursor.load(std::memory_order_relaxed);
+        t=float(cursor)/rate-.125f;
         length=float(channel.audio->size())/rate;
-    }
+        if (encounter::find(line)) {
+            // Close the jaw during the lead-in, pauses and the subtitle's trailing hold.
+            if (cursor<=rate/8 || cursor-rate/8>=channel.audio->size()) return {};
+            const size_t end=cursor-rate/8, begin=end-std::min(end,size_t(rate/25));
+            float peak=0.f;
+            for (size_t i=begin;i<end;++i) peak=std::max(peak,std::abs((*channel.audio)[i]));
+            strength=std::min(1.f,peak*9.f);
+        }
+    } else if (encounter::find(line)) return {};
     const auto& s=scripts[line];
     const auto m=game::dialog::mouth_at(s,game::dialog::text_clock(s,t,length));
-    return {m.open,m.wide};
+    return {strength*m.open,strength*m.wide};
 }
-void update(WorldSound* sound,int id,glm::vec3 mouth,unsigned resident) {
+void update(WorldSound* sound,int id,glm::vec3 mouth,unsigned resident,int view) {
     auto& c=channel;
     if (!sound) { c.handle=0; c.current=0; return; }
-    if (id<=0 || id>=int(std::size(lines))) id=0;
-    if (id!=c.current || resident!=c.resident) {
+    if (!*text(id)) id=0;
+    if (id!=c.current || resident!=c.resident || view!=c.view) {
+        c.view=view;
+        c.reported=false;
         c.resident=resident;
         if (c.handle) sound->stream_stop(c.handle);
         c.handle=0;
@@ -197,6 +222,14 @@ void update(WorldSound* sound,int id,glm::vec3 mouth,unsigned resident) {
         c.audio=&c.clips[id]; c.cursor=0;
         c.handle=sound->stream_start("town",Channel::read,&c,rate,{2.f,15000.f,12.f});
     }
-    if (c.handle) sound->stream_update(c.handle,mouth,glm::vec3(0),.7f);
+    if (c.handle) {
+        const auto heard=sound->stream_update(c.handle,mouth,glm::vec3(0),.7f);
+        static const bool trace=std::getenv("VIBE_LOG_NPC")!=nullptr;
+        if (trace && !c.reported && c.cursor.load(std::memory_order_relaxed)>rate/5) {
+            log::infof("[npc] voice view %d line %d at %.2f m gain %.3f (%.2f s) %s",
+                       view,id,heard.distance,heard.gain,double(c.audio->size())/rate,text(id));
+            c.reported=true;
+        }
+    }
 }
 }

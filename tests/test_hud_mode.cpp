@@ -6,6 +6,9 @@
 #include "engine/vk_engine/hud_mode.h"
 #include "engine/ar_focus.h"
 #include "engine/car_access.h"
+#include "engine/vk_engine/ui/encounters.h"
+#include <fstream>
+#include <set>
 
 using namespace vibe;
 
@@ -148,4 +151,142 @@ TEST_CASE("Port shuttles keep their loads attached and reset without jumping", "
     }
     REQUIRE(shuttle(Part::Feeder,150).east==0.f);
     REQUIRE(shuttle(Part::LiftB,0).south==0.f);
+}
+
+TEST_CASE("encounters: all fifty voices are mono recordings with unique subtitles", "[encounters][hud]") {
+    using namespace game::encounter;
+    std::set<std::string> captions;
+    int women = 0;
+    for (int id = first; id < limit; ++id) {
+        const auto& line = *find(id);
+        CAPTURE(id, line.text);
+        women += int(line.female);
+        CHECK(captions.insert(line.text).second);
+        CHECK(line.seconds > .4f);
+        CHECK(line.seconds < 4.f);
+        std::ifstream f(std::string(VIBE_SOURCE_DIR) + "/" + path(id), std::ios::binary);
+        std::string header(64, '\0');
+        REQUIRE(f.read(header.data(), header.size()).good());
+        CHECK(header.substr(0, 4) == "OggS");
+        const auto codec = header.find("vorbis");
+        REQUIRE(codec != std::string::npos);
+        REQUIRE(codec + 14 < header.size());
+        CHECK(header[codec + 10] == 1);
+        CHECK((uint8_t(header[codec + 11]) + (uint8_t(header[codec + 12]) << 8)) == 22050);
+    }
+    CHECK(captions.size() == 50);
+    CHECK(women == 25);
+    History history{37};
+    for (int s = 1; s < int(Setting::Count); ++s) for (bool female : {false, true}) {
+        int id = history.pick(Setting(s), female, 1, 0);
+        REQUIRE(find(id));
+        CHECK(find(id)->setting == Setting(s));
+        CHECK(find(id)->female == female);
+        if (Setting(s) == Setting::Walk) CHECK(history.pick(Setting(s), female, 2, 1) != id);
+    }
+}
+
+TEST_CASE("encounters: roles, props, weather and time limit what someone can say", "[encounters][hud]") {
+    using namespace game::encounter;
+    npc::View v;
+    v.look = uint8_t(npc::Dress::Civilian) << 4;
+    v.pose = npc::Pose::Walk;
+    Context c;
+    CHECK(situation(v, c, 6, 3) == Setting::Morning);
+    CHECK(situation(v, c, 23, 3) == Setting::Night);
+    CHECK(situation(v, c, 11, 3) == Setting::Walk);
+    c.rain = true;
+    CHECK(situation(v, c, 11, 1) == Setting::Rain);
+    v.item = uint8_t(npc::Item::Phone);
+    CHECK(situation(v, c, 11, 1) == Setting::Phone);
+    v.item = 0;
+    v.pose = npc::Pose::Stand;
+    CHECK(situation(v, c, 11, 1) == Setting::None);
+    c.bus = true;
+    CHECK(situation(v, c, 11, 1) == Setting::Bus);
+    c.bus = false;
+    v.style = 6;
+    CHECK(situation(v, c, 11, 1) == Setting::Group);
+    v.style = 12;
+    CHECK(situation(v, c, 11, 1) == Setting::Bar);
+    v.pose = npc::Pose::Work;
+    v.style = 1;
+    CHECK(situation(v, c, 11, 1) == Setting::Shop);
+    v.pose = npc::Pose::Stand;
+    v.style = 0;
+    v.look = (uint8_t(npc::Dress::Office) << 4) | npc::kLookPolice;
+    CHECK(situation(v, c, 11, 1) == Setting::Shop);
+    v.look = uint8_t(npc::Dress::Beach) << 4;
+    CHECK(situation(v, c, 11, 1) == Setting::Beach);
+    c.street = true;
+    CHECK(situation(v, c, 11, 1) == Setting::None);
+    v.civic.line = 17;
+    CHECK(situation(v, c, 11, 1) == Setting::Repeat);
+    v.civic.line = 18;
+    CHECK(situation(v, c, 11, 1) == Setting::Space);
+    v.civic.line = 19;
+    CHECK(situation(v, c, 11, 1) == Setting::Greet);
+    v.civic.line = 28;
+    CHECK(situation(v, c, 11, 1) == Setting::Bump);
+    v.mood = uint8_t(npc::Mood::Flee);
+    CHECK_FALSE(eligible(v));
+    v.mood = 0;
+    v.look = uint8_t(npc::Dress::Soldier) << 4;
+    CHECK_FALSE(eligible(v));
+}
+
+TEST_CASE("encounters: follow the nearest visible speaker and preserve paired replies", "[encounters][hud]") {
+    using namespace game::encounter;
+    std::vector<npc::View> people(3);
+    for (int i = 0; i < 3; ++i) {
+        auto& v = people[i];
+        v.id = uint16_t(20 + i);
+        v.look = uint8_t(npc::Dress::Civilian) << 4;
+        v.pose = npc::Pose::Walk;
+        v.pos.x = float(3 - i);
+        v.civic.resident = 100 + i;
+    }
+    Conversation chat{4};
+    auto tick = [&](float t) {
+        chat.tick(t, 12, {0, 1.6f, 0}, people, [](const npc::View& v, glm::vec3, Context& c, bool) {
+            c.female = v.id == 21;
+            return v.id != 22;
+        });
+    };
+    tick(0);
+    REQUIRE(find(chat.line));
+    CHECK(find(chat.line)->female);
+    CHECK(chat.view == 21);
+    people[1].pos.x = 4;
+    tick(.3f);
+    CHECK(chat.mouth.x == 4);
+    people[1].hidden = true;
+    tick(.5f);
+    CHECK(chat.line == 0);
+    people[1].hidden = false;
+    people[1].pos.x = 1;
+    tick(13);
+    CHECK(chat.view == 20);
+    people[0].civic.line = 3;
+    people[0].civic.partner = 21;
+    tick(85);
+    REQUIRE(chat.line == 3);
+    people[0].civic.line = 0;
+    people[1].civic.line = 4;
+    people[1].civic.partner = 20;
+    tick(88.6f);
+    CHECK(chat.view == 21);
+    CHECK(chat.line == 4);
+
+    // A view change before the stream reaches its first sample leaves the channel free.
+    chat = Conversation{4};
+    people[1].civic.line = 0;
+    tick(0);
+    REQUIRE(chat.view == 21);
+    people[1].pos.x = 23;
+    tick(.05f);
+    CHECK(chat.line == 0);
+    tick(.5f);
+    CHECK(chat.view == 20);
+    CHECK(chat.line != 0);
 }
