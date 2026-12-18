@@ -33,6 +33,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$VER" ] || { echo "usage: stage.sh <version> [--prev <dir>] [--zip]"; exit 2; }
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
+release_python=$(bash "$REPO/tools/release/python.sh")
 ROOT=${VIBE_RELEASE_DIR:-/c/Users/gillis/dev/vibe_release}
 OUT="$ROOT/v$VER"; DEST="$OUT/Vibe"
 # The game's exe comes from the ship build (build_ship: whole-program optimisation, `./build.ps1 -Ship`
@@ -145,8 +146,6 @@ while IFS= read -r f; do
   n_copy=$((n_copy + 1))
 done < "$KEEP"
 xargs -0 -r cp -p --parents -t "$DEST" -- < "$COPY"
-release_python=python
-if ! command -v "$release_python" >/dev/null 2>&1; then release_python=python3; fi
 "$release_python" tools/release/cast_pack.py "$DEST"
 if [[ -d "$DEST/assets/people_mh" ]]; then
   # Use the release interpreter when possible. An explicit empty override skips filtering.

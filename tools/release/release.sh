@@ -17,7 +17,9 @@ clean() {
         echo 'Release requires an unchanged clean checkout.' >&2; exit 1;
     }
 }
-publish() { python tools/release/publish.py "$tag" "$out"; }
+release_python=$(bash tools/release/python.sh)
+export VIBE_RELEASE_PYTHON="$release_python"
+publish() { "$release_python" tools/release/publish.py "$tag" "$out"; }
 if [[ ${2:-} == --resume-publish ]]; then
     publish
     exit 0
@@ -94,8 +96,8 @@ fi
         }
     }
     VIBE_CACHE_DIR="$baseline" check_stage before
-    python -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$baseline"
-    python "$packer" "$out/Vibe" --verifier "$verifier"
+    "$release_python" -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$baseline"
+    "$release_python" "$packer" "$out/Vibe" --verifier "$verifier"
     check_stage smoke
     "$verifier" --compare-shots ../before.png ../smoke.png | tee ../visual-check.txt
 )

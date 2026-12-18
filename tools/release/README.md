@@ -2,6 +2,8 @@
 
 Run these commands from the repository root in Git Bash. Use a clean checkout with both FSR submodules, the Windows build tools, Python 3.9 or later and GitHub CLI signed in to the repository on GitHub. The staging script reads the launcher and runtime DLLs from the previous release in `VIBE_RELEASE_DIR`. The default directory is `C:/Users/gillis/dev/vibe_release`.
 
+The preflight check runs the interpreter before starting the build. Set `VIBE_RELEASE_PYTHON` to an executable path to choose a specific installation. Otherwise the script checks Python on PATH and local uv installations. An interpreter with NumPy also enables character atlas compression.
+
 The four-archive release includes the optional MotionBricks download. Run `bash tools/anim/mbricks_weights.sh` if the bundle is missing. A linked worktree can reuse the complete bundle in the main checkout.
 
 ## Create and publish
