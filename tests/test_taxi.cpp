@@ -1,6 +1,7 @@
 // Aircraft that live on the ground (src/npc/taxi.h): the network, the ways, the steering, the reservations,
 // the runway, the shared space, a flight - without an engine. The network is the airfield's own file.
 #include <catch2/catch_test_macros.hpp>
+#include <glm/gtx/intersect.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "game/level.h"
 #include "npc/taxi.h"
 #include "npc/airfield_service.h"
 #include "npc/npc.h"
@@ -364,6 +366,49 @@ TEST_CASE("A runway incursion after clearance triggers a continuous climb and a 
     REQUIRE(landed);
     REQUIRE(sim.planes()[0].phase == TaxiPlane::Parked);
     CHECK_FALSE(sim.runway_held());
+}
+
+TEST_CASE("Regional jet glazing sits in open frames on both sides of the aircraft", "[airfield]") {
+    const auto parts = game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/airfield/regional.mesh");
+    // Probe the visible surface through the middle of each opening in aircraft space.
+    // Back faces are culled in the game. A buried or reversed pane fails this test.
+    auto surface = [&](glm::vec3 eye, glm::vec3 dir, bool boarding = false) {
+        float nearest = 1.f; // stop the probe before the far wall
+        std::string material;
+        for (const auto& g : parts) {
+            if (g.name.starts_with(boarding ? "cls_" : "air_")) continue;
+            const auto& m = g.mesh;
+            for (size_t i = 0; i + 2 < m.idx.size(); i += 3) {
+                const auto a = m.verts[m.idx[i]].p;
+                const auto b = m.verts[m.idx[i+1]].p;
+                const auto c = m.verts[m.idx[i+2]].p;
+                glm::vec2 uv;
+                float t;
+                if (glm::intersectRayTriangle(eye, dir, a, b, c, uv, t) && t > 0 && t < nearest &&
+                    glm::dot(glm::cross(b-a,c-a),dir) < 0) {
+                    nearest = t;
+                    material = g.name;
+                }
+            }
+        }
+        return material;
+    };
+    for (float side : {-1.f,1.f}) {
+        for (int i = 0; i < 9; ++i) {
+            CAPTURE(side,i);
+            const float z = .73f*i-3.95f;
+            CHECK(surface({side*1.6f,2.37f,z},{-side,0,0}) == "jet_g_glass_t");
+            CHECK(surface({side*1.6f,2.37f,z+.31f},{-side,0,0}) == "jet_g_white");
+        }
+        for (float angle : {.19f,.65f,1.24f}) {
+            CAPTURE(side,angle);
+            const glm::vec3 radial(side*std::cos(angle),0,-1.6f*std::sin(angle));
+            CHECK(surface(glm::vec3(0,2.63f,-5.62f)+radial*1.5f,-radial) == "jet_g_glass_t");
+        }
+    }
+    const glm::vec3 eye(1.6f,2.4f,-5.f), dir(-1,0,0);
+    CHECK(surface(eye,dir) == "cls_g_white");
+    CHECK(surface(eye,dir,true).empty());
 }
 
 TEST_CASE("Parked service vehicles leave the passenger stand and connector clear", "[airfield][taxi]") {

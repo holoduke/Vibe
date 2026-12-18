@@ -47,7 +47,7 @@ struct VulkanEngine::AirfieldState {
     // the gear, placed (CastleMeshGpu::xf), for the aircraft within kJetPartsReach (four at most).
     npc::Regional regional;
     glm::mat4 regional_prev{1.f};
-    std::vector<CastleMeshGpu> regional_body, regional_gear, regional_steps;
+    std::vector<CastleMeshGpu> regional_body, regional_gear, regional_steps, regional_door;
     struct Trainer {
         using Parts = std::vector<CastleMeshGpu>;
         struct Skin { Parts plain, paint; } body, far_body, rudder, elevator;

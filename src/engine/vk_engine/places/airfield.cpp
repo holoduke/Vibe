@@ -430,6 +430,7 @@ void VulkanEngine::airfield_destroy() {
     destroy_mesh_parts(airfield_->regional_body);
     destroy_mesh_parts(airfield_->regional_gear);
     destroy_mesh_parts(airfield_->regional_steps);
+    destroy_mesh_parts(airfield_->regional_door);
     auto& t = airfield_->trainer;
     for (auto* p : t.groups()) destroy_mesh_parts(*p);
     destroy_mesh_parts(airfield_->jet_body);
@@ -862,15 +863,21 @@ void VulkanEngine::airfield_jet_parts_make() {
     for (auto& g : game::load_mesh_groups(res::where("asset:airfield/regional.mesh").c_str())) {
         if (g.mesh.idx.empty()) continue;
         auto& dst=g.name.starts_with("leg_") ? A.regional_gear :
-                  g.name.starts_with("air_") ? A.regional_steps : A.regional_body;
-        dress_group(g.mesh,g.name.substr(4));
+                  g.name.starts_with("air_") ? A.regional_steps :
+                  g.name.starts_with("cls_") ? A.regional_door : A.regional_body;
+        const auto finish = g.name.substr(4);
+        dress_group(g.mesh,finish);
+        // Enamel over the hull. The glass pass derives absorption from the tint.
+        if (finish=="g_white" || finish=="g_red")
+            g.mesh.tex_normal = g.mesh.tex_albedo = -6;
+        if (finish=="g_glass_t") g.mesh.tint = {.027f,.035f,.055f};
         g.mesh.bmin=glm::vec3(1e9f); g.mesh.bmax=glm::vec3(-1e9f);
         for (auto& v:g.mesh.verts) {
             g.mesh.bmin=glm::min(g.mesh.bmin,v.p); g.mesh.bmax=glm::max(g.mesh.bmax,v.p);
         }
         dst.push_back(make_mesh_part(g.mesh));
     }
-    for (auto* parts:{&A.regional_body,&A.regional_gear,&A.regional_steps})
+    for (auto* parts:{&A.regional_body,&A.regional_gear,&A.regional_steps,&A.regional_door})
         if (!parts->empty()) build_mesh_part_blas(*parts);
     for (auto& g : game::load_mesh_groups(res::where("asset:airfield/jetgear.mesh").c_str())) {
         if (g.mesh.idx.empty()) continue;
@@ -1061,7 +1068,7 @@ void VulkanEngine::airfield_jet_instances() {
         };
         add(A.regional_body);
         if (r.wheels()) add(A.regional_gear);
-        if (r.stairs()) add(A.regional_steps);
+        add(r.stairs() ? A.regional_steps : A.regional_door);
         A.regional_prev=m;
     }
     if (!spacejet_ || A.jet_body.empty()) { if (spacejet_) for (auto& f : spacejet_->flights) f.as_parts = false; return; }

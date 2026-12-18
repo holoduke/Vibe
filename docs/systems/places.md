@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## GH-08 regional jet
+
+Run `blender -b --python tools/airfield/make_regional.py` from the repository root to regenerate `assets/airfield/regional.mesh`. Blender +Y is the nose, +X is the boarding side and +Z is up. The exporter maps these axes to the game’s −Z, +X and +Y.
+
+Each pane replaces a section of the outer skin. Its rim, seal, glass and interior return use the same curved surface. Keep the `jet_g_glass_t` group separate so the renderer can tint the glazing and show the seats and shades behind it. The airfield tests probe each pane and the solid panels between them.
+
+`airfield_jet_instances` draws the fixed `jet_` groups, the `leg_` groups for deployed gear and either the `air_` stairs or the `cls_` door. The threshold is 1.45 m above the apron, 5 m forward of the model origin, matching the passenger path in `npc::Regional::rider`.
+
 ## Tower and hotel
 
 The ground floor north wing contains Solstice, built by `tools/tower/restaurant.py`. Its entrance is to the right of arriving guests. The `dining` zone includes the lobby seating. The navigation tests cover the entrance, bar, lounge and stage stairs.
