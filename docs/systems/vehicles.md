@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Bus rear lamps
+
+Both bus bodies have a raised rear window, a louvered motor hatch, vertical red tail lamps and a high stop light. Regenerate just the two bodies and lamp anchors with `blender -b --python tools/bus/make_bus.py -- --body-only`. The shelter and door assets stay untouched.
+
+The drivable bus uses the normal vehicle lamp groups. The passenger shuttle uses `g_light_red`, `g_light_brake` and `g_light_rev`. Its signed speed drives the same brake filter as traffic. Opening the doors holds the stop lamps on. The white reversing lamps require backward motion with the doors closed. The [lamp tests](../../tests/test_car_lamps.cpp) check both meshes and the shuttle's light states.
+
 ## Vehicle finishes
 
 The finish travels with each painted part. `cube.frag` chooses the clear coat roughness from the material and the uniform paint tint before applying scratches. Polished solid colours and metallic paint start at 0.06, neutral enamel at 0.13 and dusty work vehicles at 0.24. Matte paint keeps its separate surface. The two Northbank apron cars now use gloss orange and metallic turquoise. The four race bays use satin white, metallic blue, gloss red and metallic gold. Paint colours, car order and network keys stay the same.

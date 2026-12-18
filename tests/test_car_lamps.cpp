@@ -4,9 +4,53 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/car_lamps.h"
+#include "game/level.h"
 
 using namespace vibe;
 using namespace vibe::car_lamps;
+
+TEST_CASE("A shuttle shows red at a stop and white only while backing up", "[bus][lamps]") {
+    BrakeLamp brake;
+    auto moving=shuttle_state(brake,8,8,false,.05f);
+    CHECK(level(Tail,moving).r>level(Tail,moving).b);
+    CHECK(level(Brake,moving).r==0);
+    CHECK(level(Rev,moving).r==0);
+    auto slowing=shuttle_state(brake,8,6,false,.1f);
+    CHECK(level(Brake,slowing).r>level(Tail,slowing).r);
+    auto stop=shuttle_state(brake,0,0,true,.05f);
+    CHECK(level(Brake,stop).r>level(Brake,stop).g);
+    CHECK(level(Rev,stop).r==0);
+    CHECK(level(Rev,shuttle_state(brake,0,-.02f,false,.02f)).r==0);
+    CHECK(level(Rev,shuttle_state(brake,0,-1,false,.05f)).b>0);
+    CHECK(level(Rev,shuttle_state(brake,-1,0,false,.05f)).b==0);
+}
+
+TEST_CASE("Both bus exports keep white running lights off the rear", "[bus][lamps]") {
+    for (const char* file : {"bus.mesh","body.mesh"}) {
+        CAPTURE(file);
+        auto groups=game::load_mesh_groups((std::string(VIBE_SOURCE_DIR "/assets/bus/")+file).c_str());
+        bool front=false,tail=false,high=false,reverse=false;
+        for (const auto& g:groups) {
+            const auto part=section_of(g.name);
+            for (const auto& v:g.mesh.verts) {
+                if (g.name=="g_neon_w" || part==Low || part==Drl || part==Lens) {
+                    if (v.p.z>0) FAIL("white front emitter on rear half");
+                    front=true;
+                }
+                if (part==Tail || part==Brake || part==Rev) {
+                    if (v.p.z<4.f) FAIL("rear light outside back panel");
+                    tail |= part==Tail && v.p.y>1.55f;
+                    high |= part==Brake && v.p.y>2.45f;
+                    reverse |= part==Rev && v.p.y<.8f;
+                }
+            }
+        }
+        CHECK(front);
+        CHECK(tail);
+        CHECK(high);
+        CHECK(reverse);
+    }
+}
 
 TEST_CASE("lamp groups are told apart by their material's name", "[lamps]") {
     CHECK(section_of("s_light") == Low);

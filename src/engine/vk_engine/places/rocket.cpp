@@ -23,6 +23,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/environment.h"
+#include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "npc/npc.h"
 #include "engine/world_places.h"
@@ -478,9 +479,14 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
     constexpr float kBusAxle = 3.8f, kBusTrack = 1.04f;      // (tools/bus/make_bus.py AXLE; the wheels' middles from the centre line)
     if (!bus_tried_) {
         bus_tried_ = true;
+        cars_x_->shuttle_lamps.clear();
         auto load = [&](const char* file, std::vector<CastleMeshGpu>& out) {
             for (auto& g : game::load_mesh_groups(file)) {
-                dress(g.mesh, g.name, glm::vec3(0.0f));
+                const auto lamp=car_lamps::section_of(g.name);
+                if (&out==&bus_proto_ && (lamp==car_lamps::Tail || lamp==car_lamps::Brake || lamp==car_lamps::Rev)) {
+                    cars_x_->shuttle_lamps.push_back({out.size(),lamp});
+                    dress(g.mesh,lamp==car_lamps::Rev ? "g_roof" : "g_red",glm::vec3(0));
+                } else dress(g.mesh, g.name, glm::vec3(0.0f));
                 game::LevelMesh& m = g.mesh;
                 // (2026-12-12, the story's shots inside the bus: its aisle lines, pole rings and screens are guide lights, not the
                 //  station's signs whose materials they share - at a sign's strength they stood out neon blue in the cabin by day)
@@ -565,6 +571,14 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
             L.speed_prev = L.speed; L.speed = v.speed; L.pos = v.pos; L.fwd = fwd;
             L.spin = std::fmod(L.spin + v.speed * dt / 0.47f, 6.2831853f);
             L.doors = (v.style & npc::kCarBusDoors) != 0;
+            auto& brakes=cars_x_->shuttle_brakes;
+            if (brakes.size()<=n) brakes.resize(n+1);
+            if (!was) brakes[n]={};
+            const auto state=car_lamps::shuttle_state(brakes[n],was ? L.speed_prev : L.speed,L.speed,L.doors,dt);
+            for (const auto& lamp : cars_x_->shuttle_lamps) {
+                const auto rgb=car_lamps::level(lamp.section,state);
+                bus_inst_[n][lamp.part].emissive=glm::vec4(rgb.r,rgb.g,rgb.b,rgb.r>0.f ? 2.f : 0.f);
+            }
             // (2026-12-14, the owner: "The door of the bus opens instantly. Also weird.") THE DOORS SLIDE: their open amount goes to
             // the doors' state over kDoorTime, eased (smoothstep); each leaf moves by it along its own slide (make_bus.py door():
             // leaf 0 0.045 out and 0.60 back, leaf 1 twice that - slid fully they are door_open.mesh). Story and NPC buses alike

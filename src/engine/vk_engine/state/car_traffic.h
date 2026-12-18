@@ -1,11 +1,12 @@
 #pragma once
 // Cars among cars (jeep.cpp, "CARS STRIKE CARS" and "THE MILITARY POLICE"): what is kept from
 // frame to frame about cars that were struck, about the police cars' light bars and about their
-// sirens. Private to jeep.cpp; vk_engine.h holds a pointer (private_state.cpp makes and frees it).
+// sirens. The engine holds a pointer (private_state.cpp makes and frees it).
 #include "engine/vk_engine.h"
 
 #include "engine/road_synth.h"
 #include "engine/car_voice.h"
+#include "engine/car_lamps.h"
 #include "engine/live_engine.h"
 #include "engine/car_tilt_pose.h"
 
@@ -24,6 +25,10 @@ struct CarTilt { car_tilt::Handoff handoff; car_tilt::State s; car_tilt::Car c; 
                  std::shared_ptr<cage_car::Car> cage; float cage_t = 0.0f, cage_in = 0.0f; float vis = 0.0f, cb_drawn = 0.0f; };      // (round 7: its own beam cage for the crash's seconds - jeep.cpp struck_cage_tick; cage_t how long since it was last pushed, cage_in its crush the cage has shown)      // (plate: where the cage has it - its pose while fed: drawn there, round 5)
 
 struct VulkanEngine::CarTrafficState {
+    // All shuttle instances share the same mesh sections, each brakes independently.
+    struct ShuttleLamp { size_t part; car_lamps::Section section; };
+    std::vector<ShuttleLamp> shuttle_lamps;
+    std::vector<car_lamps::BrakeLamp> shuttle_brakes;
     std::unordered_map<const void*, CarTilt> tilt;        // by the car (a JeepState*)
     // A players' car that nobody simulates and that was struck: it slides and turns, less and
     // less (cars_collide). `cool`: not struck again by the same blow. `claim`: this machine

@@ -1,5 +1,6 @@
 # Builds the base's shuttle bus and its stop in Blender and exports them for the game:
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/bus/make_bus.py
+# Append -- --body-only to regenerate only bus.mesh, body.mesh and car.json.
 # (set BUS_PREVIEW=1 to also render assets/bus/preview_front34.png / preview_rear34.png / preview_front.png /
 #  preview_rear.png of the drivable body, in the cars' material names)
 # Output (assets/bus/): bus.mesh, wheel.mesh, door_open.mesh, door_shut.mesh, door_leaf0.mesh,
@@ -11,8 +12,8 @@
 # (2026-11-30, the owner: "the bus is really low polygon ... sculpt a highres one ... a driverless
 #  bus, high tech, no steering wheel, futuristic".)
 #
-# THE BUS: a driverless electric shuttle, 8.9 m long, 2.5 m wide, 3.0 m high, the same at both
-# ends. Its skin is ONE smooth lofted surface: a cross-section (vertical sides with a little
+# THE BUS: a driverless electric shuttle, 8.9 m long, 2.5 m wide, 3.0 m high, with a separate rear
+# service hatch and a raised rear window. Its skin is ONE smooth lofted surface: a cross-section (vertical sides with a little
 # tumblehome, a big rounded roof edge, a rolled-under sill) swept along the length and rounded
 # into both end faces (radius RE), the windscreens raked back. The grid's lines lie exactly on
 # the design's lines (glass band, LED bars, door, pillars), so a cell's material is crisp: the
@@ -20,8 +21,8 @@
 # onto the arch's circle. It has a thickness (an inner skin 35 mm in, seals where glass and
 # door openings meet it).
 #   Outside: panoramic glass that wraps round both ends, a cyan halo line along the roof edge,
-#   full-width LED bars (white front, red back), destination displays front and back, a sensor
-#   panel with cameras low in both ends, lidar pods on the roof's four corners, a sensor bar
+#   a white front bar, red rear pillars, a front destination display, a sensor
+#   panel in front, a vented rear hatch, lidar pods on the roof's four corners, a sensor bar
 #   on the roof's front, a roof module (batteries and air), camera pods instead of mirrors,
 #   wheel arches with dark wells and lips, a two-leaf sliding door with a lit frame.
 #   Inside: no driver's place - a rear-facing lounge bench in the front, a forward-facing one
@@ -38,7 +39,7 @@
 # Materials are the station's (rocket.cpp kMats g_* / o_*): no new ones.
 #
 # Blender space: X east, Y north, Z up. Game space: x = X, y = Z, z = -Y.
-import bpy, bmesh, math, os
+import bpy, bmesh, math, os, sys
 from mathutils import Vector, Matrix
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -52,8 +53,7 @@ WHITE, BLACK, GLASS, CHROME, STEEL, RED, YELLOW, SEAT, LIGHT, LAMP_R, FLOORM, PA
 METAL, DARK, CYAN, LED_W, LCD, LIGHT_C, FABRIC, FLOOR2 = 'g_metal', 'g_roof', 'g_neon_b', 'g_neon_w', 'g_lcd', 'g_light_c', 'o_fabric', 'o_floor'
 # The lamps' sections (2026-12-03). Names of this script only: the drivable body.mesh takes the cars' section names
 # (CAR_MAT below: s_light the low beam, s_light_lens the lit plate round it, s_light_drl, s_light_brake,
-# s_light_amber, s_light_rev; the tail is LAMP_R = s_light_red), the shuttle's bus.mesh keeps the station's
-# materials (SHUTTLE_MAT: no new ones there).
+# s_light_amber, s_light_rev). Both exports keep the rear lamp circuits independent.
 X_DRL, X_LOW, X_LENS, X_AMB_F, X_AMB_B, X_AMB, X_BRAKE, X_REV = 'x_drl', 'x_low', 'x_lens', 'x_amb_f', 'x_amb_b', 'x_amb', 'x_brake', 'x_rev'
 TGLASS = 'g_glass_t'                       # the bus's tinted (privacy) glass - the shelter's stays clear (rocket.cpp, internal.h glass_shade)
 
@@ -363,9 +363,15 @@ def body_cell(i, j):
 
 
 def cap_mat(x, z, front):
+    if not front:
+        if z < .56: return DARK
+        if SILL < z < 1.55: return DARK
+        if 1.55 < z < 2.45: return TGLASS if abs(x)<.75 else BLACK
+        if 2.45 < z < 2.63: return BLACK
+        return WHITE
     if z < 0.50: return DARK
     if 0.56 < z < 0.90 and abs(x) < 0.75: return BLACK
-    if 0.96 < z < 1.02: return X_DRL if front else LAMP_R                         # the full-width bars: day running light / tail
+    if 0.96 < z < 1.02: return X_DRL
     if SILL < z < HEAD: return TGLASS
     if HEAD < z < 2.63: return CYAN
     if 2.68 < z < 2.88 and abs(x) < 0.75: return LCD
@@ -419,6 +425,57 @@ def seat(x, y):
     for xo in (-0.12, 0.12): cyl(CHROME, (x + xo, y - 0.385, FL + 1.04), (x + xo, y - 0.35, FL + 0.97), 0.010, 6, caps=False)
 
 
+def rear():
+    """Back of the shuttle. Game +Z is Blender -Y. Keep the lamp faces
+    outside the bowed skin and separate every switched lamp circuit."""
+    # Lower crash beam, recessed reflectors and the license plate surround.
+    rbox(DARK, (-1.105,-4.546,.355),(1.105,-4.407,.55),.054,3)
+    rbox(BLACK,(-.302,-4.564,.376),(.302,-4.53,.527),.014,2)
+    rbox(YELLOW,(-.267,-4.57,.394),(.267,-4.562,.508),.006,2)
+    for sx in (-1,1):
+        x=sx*.841
+        box(RED,(x-.121,-4.55,.413),(x+.121,-4.54,.456))
+        cyl(METAL,(sx*.244,-4.57,.451),(sx*.244,-4.575,.451),.009,8)
+        cyl(BLACK,(sx*.56,-4.543,.458),(sx*.56,-4.551,.458),.023,12)
+    # Louvered cooling intake, split motor service hatch and two flush pulls.
+    rbox(DARK,(-.795,-4.513,.575),(.795,-4.427,1.336),.047,3)
+    rbox(BLACK,(-.733,-4.52,.616),(.733,-4.504,.962),.008,2)
+    for k in range(7):
+        z=.642+k*.044
+        box(METAL,(-.703,-4.529,z),(.703,-4.511,z+.015))
+    for sx in (-1,1):
+        x=sx*.38
+        rbox(WHITE,(x-.37,-4.527,.995),(x+.37,-4.49,1.301),.018,2)
+        rbox(BLACK,(x-.067,-4.537,1.198),(x+.067,-4.527,1.235),.006,2)
+        box(STEEL,(x-.049,-4.54,1.218),(x+.049,-4.537,1.229))
+    # A red light pipe across the hatch terminates at the upright clusters.
+    box(BLACK,(-.843,-4.519,1.338),(.843,-4.461,1.42))
+    box(LAMP_R,(-.833,-4.524,1.359),(.833,-4.518,1.392))
+    for sx in (-1,1):
+        x=sx*.924
+        rbox(BLACK,(x-.119,-4.493,.568),(x+.119,-4.369,1.813),.048,3)
+        rbox(RED,(x-.091,-4.504,.793),(x+.091,-4.479,1.777),.011,2)
+        # Smoked reversing lens below amber, three stop bars and two tail rails.
+        box(X_REV,(x-.076,-4.509,.618),(x+.076,-4.49,.681))
+        box(X_AMB,(x-.076,-4.509,.708),(x+.076,-4.49,.778))
+        for k in range(3):
+            z=.837+.083*k
+            box(X_BRAKE,(x-.069,-4.511,z),(x+.069,-4.502,z+.053))
+        for dx in (-.052,.052):
+            box(LAMP_R,(x+dx-.018,-4.513,1.116),(x+dx+.018,-4.502,1.721))
+        box(LAMP_R,(x-.07,-4.513,1.721),(x+.07,-4.502,1.754))
+        # Two passive roof markers above the back window.
+        rbox(BLACK,(sx*.706-.078,-4.384,2.733),(sx*.706+.078,-4.324,2.805),.017,2)
+        box(LAMP_R,(sx*.706-.058,-4.39,2.749),(sx*.706+.058,-4.38,2.79))
+    # High stop light and the reversing camera under its lip.
+    rbox(BLACK,(-.503,-4.433,2.47),(.503,-4.375,2.59),.022,2)
+    for k in range(12):
+        x=-.451+.076*k
+        box(X_BRAKE,(x,-4.438,2.514),(x+.067,-4.43,2.558))
+    cyl(CHROME,(0,-4.413,1.467),(0,-4.523,1.467),.038,16)
+    cyl(BLACK,(0,-4.523,1.467),(0,-4.534,1.467),.031,16)
+
+
 def bus(driver=False):
     """driver: the drivable car's body (body.mesh) - a driver's place in front instead of the lounge bench and console."""
     # ---- the skin
@@ -429,42 +486,30 @@ def bus(driver=False):
     # the door's step (the floor is stepped down at the door) and its sill edge
     rbox(METAL, (HW - 0.55, DOOR0 + 0.03, 0.34), (HW - 0.04, DOOR1 - 0.03, 0.40), 0.012, 2)
     box(YELLOW, (HW - 0.10, DOOR0 + 0.05, 0.40), (HW - 0.05, DOOR1 - 0.05, 0.404))
-    # ---- outside: the sensor panels' cameras, number plates, the charging flap
-    for front in (True, False):
-        sy = 1 if front else -1
-        for x in (-0.32, 0.0, 0.32):
-            y = cap_y(x, 0.73, xs(0.73) - RE, front)
-            cyl(CHROME, (x, y - sy * 0.01, 0.73), (x, y + sy * 0.012, 0.73), 0.055 if x == 0 else 0.04, 18)
-            cyl(BLACK, (x, y + sy * 0.012, 0.73), (x, y + sy * 0.016, 0.73), 0.043 if x == 0 else 0.03, 18)
-        for x in (-0.95, 0.95):          # corner radars
-            y = cap_y(x, 0.73, xs(0.73) - RE, front)
-            rbox(BLACK, (x - 0.06, y - 0.03 * sy, 0.66), (x + 0.06, y + 0.012 * sy, 0.80), 0.02, 2)
-        # the lamp units under the bar's ends, between the sensor panel and the corner radars: a dark
-        # housing, upright, 0.1 x 0.3 m. Front: three LED cells one over the other (the low beam), each
-        # in a lit plate. Back: four chambers, top to bottom tail, brake, indicator, reverse.
-        for sx in (-1, 1):
-            xc = sx * 0.825
-            xr = xs(0.77) - RE
-            th = -sy * math.atan(0.1 * xc / (xr * xr))                    # the end face's slope at xc
-            U = Vector((math.cos(th), math.sin(th), 0.0)); Wn = Vector((-math.sin(th), math.cos(th), 0.0)) * sy
-            O = Vector((xc, cap_y(xc, 0.77, xr, front), 0.0))
-            fbox(BLACK, O, U, Wn, (-0.055, -0.012, 0.615), (0.055, 0.008, 0.925))
-            if front:
-                for k in range(3):
-                    z0 = 0.628 + 0.097 * k
-                    fbox(X_LENS, O, U, Wn, (-0.046, 0.0, z0), (0.046, 0.011, z0 + 0.090))
-                    fbox(X_LOW, O, U, Wn, (-0.030, 0.0, z0 + 0.016), (0.030, 0.015, z0 + 0.074))
-            else:
-                for k, g in enumerate((X_REV, X_AMB, X_BRAKE, LAMP_R)):
-                    z0 = 0.628 + 0.0725 * k
-                    fbox(g, O, U, Wn, (-0.046, 0.0, z0), (0.046, 0.013, z0 + 0.066))
-        if not front:                                                     # the high brake light on the top of the back glass
-            yh = cap_y(0.0, 2.50, xs(2.50) - RE, False)
-            box(BLACK, (-0.25, yh - 0.014, 2.478), (0.25, yh + 0.006, 2.522))
-            for k in range(8):
-                box(X_BRAKE, (-0.24 + 0.06 * k + 0.004, yh - 0.019, 2.486), (-0.18 + 0.06 * k - 0.004, yh, 2.514))
-        yp = cap_y(0.0, 0.44, xs(0.44) - RE, front)
-        rbox(WHITE, (-0.26, yp - 0.01 * sy, 0.38), (0.26, yp + 0.015 * sy, 0.48), 0.008, 1)               # the number plate
+    rear()
+    # Front sensor panel, cameras and headlights.
+    front, sy = True, 1
+    for x in (-0.32, 0.0, 0.32):
+        y = cap_y(x, 0.73, xs(0.73) - RE, front)
+        cyl(CHROME, (x, y - sy * 0.01, 0.73), (x, y + sy * 0.012, 0.73), 0.055 if x == 0 else 0.04, 18)
+        cyl(BLACK, (x, y + sy * 0.012, 0.73), (x, y + sy * 0.016, 0.73), 0.043 if x == 0 else 0.03, 18)
+    for x in (-0.95, 0.95):          # corner radars
+        y = cap_y(x, 0.73, xs(0.73) - RE, front)
+        rbox(BLACK, (x - 0.06, y - 0.03 * sy, 0.66), (x + 0.06, y + 0.012 * sy, 0.80), 0.02, 2)
+    # Three low beam cells under the outer ends of the front running light.
+    for sx in (-1, 1):
+        xc = sx * 0.825
+        xr = xs(0.77) - RE
+        th = -sy * math.atan(0.1 * xc / (xr * xr))                    # the end face's slope at xc
+        U = Vector((math.cos(th), math.sin(th), 0.0)); Wn = Vector((-math.sin(th), math.cos(th), 0.0)) * sy
+        O = Vector((xc, cap_y(xc, 0.77, xr, front), 0.0))
+        fbox(BLACK, O, U, Wn, (-0.055, -0.012, 0.615), (0.055, 0.008, 0.925))
+        for k in range(3):
+            z0 = 0.628 + 0.097 * k
+            fbox(X_LENS, O, U, Wn, (-0.046, 0.0, z0), (0.046, 0.011, z0 + 0.090))
+            fbox(X_LOW, O, U, Wn, (-0.030, 0.0, z0 + 0.016), (0.030, 0.015, z0 + 0.074))
+    yp = cap_y(0.0, 0.44, xs(0.44) - RE, front)
+    rbox(WHITE, (-0.26, yp - 0.01 * sy, 0.38), (0.26, yp + 0.015 * sy, 0.48), 0.008, 1)               # the number plate
     rbox(BLACK, (-HW - 0.004, -2.80, 0.62), (-HW + 0.02, -2.50, 0.82), 0.01, 2)                              # the charging flap
     box(CYAN, (-HW - 0.006, -2.77, 0.78), (-HW - 0.002, -2.53, 0.795))
     # ---- the roof: lidar pods at the four corners, a sensor bar in front, the roof module
@@ -664,8 +709,9 @@ CAR_MAT = {WHITE: 's_paint', BLACK: 's_paint_dark', DARK: 's_paint_dark', GLASS:
            CYAN: 's_blue', BLUE: 's_blue', LCD: 's_gauge', LIGHT_C: 's_gauge', FLOORM: 's_dash', FLOOR2: 's_dash'}
 
 
-# the shuttle (bus.mesh) keeps the station's materials: its bars white in front and red behind as before
-SHUTTLE_MAT = {X_DRL: LED_W, X_LOW: LED_W, X_LENS: CHROME, X_AMB_F: LED_W, X_AMB_B: LAMP_R, X_AMB: YELLOW, X_BRAKE: LAMP_R, X_REV: LED_W}
+# Keep the rear circuits out of the shuttle's permanently white headlamp group.
+SHUTTLE_MAT = {X_DRL: LED_W, X_LOW: LED_W, X_LENS: CHROME, X_AMB_F: LED_W, X_AMB_B: RED,
+               X_AMB: YELLOW, LAMP_R: 'g_light_red', X_BRAKE: 'g_light_brake', X_REV: 'g_light_rev'}
 LAMP_SECTIONS = ('s_light', 's_light_lens', 's_light_drl', 's_light_red', 's_light_brake', 's_light_amber', 's_light_rev')
 
 
@@ -722,7 +768,7 @@ def car_json():
         "steering_tilt_deg": 20.0,
         "steering_mesh_axis": [0, 0, 1],
         "headlights": [g(-0.90, Y1 - 0.05, 0.99), g(0.90, Y1 - 0.05, 0.99)],
-        "tail_lights": [g(-0.90, Y0 + 0.05, 0.99), g(0.90, Y0 + 0.05, 0.99)],
+        "tail_lights": [g(-0.924, Y0 - 0.06, 1.36), g(0.924, Y0 - 0.06, 1.36)],
         "exit_left": g(-2.05, DRV_Y, 0.0),
         "exit_right": g(2.05, 0.5 * (DOOR0 + DOOR1), 0.0),
         "bounds_min": [-HW - 0.06, 0.30, -Y1], "bounds_max": [HW + 0.06, 3.26, -Y0],
@@ -784,23 +830,27 @@ def to_blend(col_name):
         col.objects.link(bpy.data.objects.new(col_name + '_' + g, me))
 
 
-wheel(); stats('wheel.mesh', write('wheel.mesh')); to_blend('wheel'); G.clear()
-door(True); stats('door_open.mesh', write('door_open.mesh')); G.clear()
-door(False); stats('door_shut.mesh', write('door_shut.mesh')); to_blend('door'); G.clear()
-for k in (0, 1): door(False, only=k); stats('door_leaf%d.mesh' % k, write('door_leaf%d.mesh' % k)); G.clear()
+body_only = '--body-only' in sys.argv
+if not body_only:
+    wheel(); stats('wheel.mesh', write('wheel.mesh')); to_blend('wheel'); G.clear()
+    door(True); stats('door_open.mesh', write('door_open.mesh')); G.clear()
+    door(False); stats('door_shut.mesh', write('door_shut.mesh')); to_blend('door'); G.clear()
+    for k in (0, 1): door(False, only=k); stats('door_leaf%d.mesh' % k, write('door_leaf%d.mesh' % k)); G.clear()
 bus()
 stats('bus.mesh', write('bus.mesh'))
 for g, v in sorted(G.items(), key=lambda kv: -len(kv[1])): print('   %-10s %6d' % (g, len(v) // 3))
-to_blend('bus')
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'bus.blend'))
-G.clear()
-stop()
-stats('stop.mesh', write('stop.mesh'))
+if not body_only:
+    to_blend('bus')
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'bus.blend'))
+    G.clear()
+    stop()
+    stats('stop.mesh', write('stop.mesh'))
 # the drivable bus (above, "the drivable bus"): its body, steering wheel and car.json
 G.clear()
 bus(driver=True); door(False)
 stats('body.mesh', write_car('body.mesh')); G.clear()
-steering(); stats('steering.mesh', write_car('steering.mesh')); G.clear()
+if not body_only:
+    steering(); stats('steering.mesh', write_car('steering.mesh')); G.clear()
 car_json()
 
 

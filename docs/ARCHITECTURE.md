@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Bus rear lamps](systems/vehicles.md#bus-rear-lamps) use separate red running lights, brake lights and reversing lights on the shuttle and drivable bus.
+
 - 2026-12-18. [Fire trucks](systems/traffic-and-navigation.md#south-highway-fire-and-rescue) follow the concrete apron and cool burning vehicles without spreading flames to the cabin.
 
 - 2026-12-18. The [GH-08 jet](systems/places.md#gh-08-regional-jet) has a walkable parked cabin. Travelers use the Operations waiting seats and board by shuttle.

@@ -96,6 +96,17 @@ inline bool brake_lamp_step(BrakeLamp& b, float accel, float speed, bool holds, 
     return b.on;
 }
 
+// Passenger shuttles follow an NPC path. Signed speed replaces the
+// gearbox input and the service brake stays applied while boarding.
+inline State shuttle_state(BrakeLamp& brake, float previous, float speed, bool boarding, float dt) {
+    State c;
+    c.lights=true; // red rear running lamps throughout service
+    const float accel=(std::abs(speed)-std::abs(previous))/std::max(dt,.001f);
+    c.braking=brake_lamp_step(brake,accel,std::abs(speed),true,dt) || boarding;
+    c.reversing=speed<-.15f && !boarding;
+    return c;
+}
+
 struct Level { float r = 0.0f, g = 0.0f, b = 0.0f; };       // emissive, in the picture's units (2.2 = a brake light)
 
 // How bright a section is now. The numbers: a low beam's emitter is the hottest thing on the car
