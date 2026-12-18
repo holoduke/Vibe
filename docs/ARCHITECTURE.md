@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Northbank road cutting](systems/terrain.md#cliff-walls-and-rock-detail) uses four rounded cliff meshes along the access road, with shallower ledges and matching collision grids.
+
 - 2026-12-18. [Northbank kerbs](systems/roads.md#northbank-circuit) follow the inside edge through changes of direction. The Blender export checks each metre against the baked racing circuit.
 
 - 2026-12-18. [Garden shrubs](../src/engine/garden.cpp) grow from branching stems across all four detail levels. Quayside and the shooting gallery use planted beds with live shrubs and grasses.

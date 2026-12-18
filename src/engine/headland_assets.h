@@ -11,4 +11,12 @@ inline bool headlands_available() {
                              segpack::file_or_packed_exists(kHeadlandBake);
     return both;
 }
+// Keep the cutting after the coastal pieces in both arrays.
+constexpr auto kCuttingKit = "assets/cliffs/cutting.rockf";
+constexpr auto kCuttingBake = "assets/cliffs/cutting_bake.bin";
+inline bool cutting_available() {
+    static const bool both = segpack::file_or_packed_exists(kCuttingKit) &&
+                             segpack::file_or_packed_exists(kCuttingBake);
+    return both;
+}
 } // namespace vibe::rockf

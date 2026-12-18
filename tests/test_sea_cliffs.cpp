@@ -3,6 +3,7 @@
 // meet the natural ground, the shader's numbers are the header's, and the game's ground has the cliffs in it.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -133,9 +134,10 @@ TEST_CASE("sea cliffs: the colour zone covers the face and the water before it",
     CHECK(sc::zone(1650.0f, -2600.0f) == 0.0f);
 }
 
-TEST_CASE("coastal rock meshes, collision grids and displacement layers ship together", "[seacliff][rock]") {
-    std::ifstream mesh(VIBE_SOURCE_DIR "/assets/cliffs/headlands.rockf", std::ios::binary);
-    std::ifstream bake(VIBE_SOURCE_DIR "/assets/cliffs/headlands_bake.bin", std::ios::binary);
+static void check_cliff_assets(const std::string& kit, const std::string& prefix, bool cutting) {
+    const std::string path = VIBE_SOURCE_DIR "/assets/cliffs/" + kit;
+    std::ifstream mesh(path + ".rockf", std::ios::binary);
+    std::ifstream bake(path + "_bake.bin", std::ios::binary);
     auto word = [](std::istream& f) {
         uint32_t v = 0;
         f.read(reinterpret_cast<char*>(&v), sizeof(v));
@@ -145,17 +147,19 @@ TEST_CASE("coastal rock meshes, collision grids and displacement layers ship tog
     REQUIRE(mesh.read(magic, 4).good());
     REQUIRE(std::string(magic, 4) == "RKF2");
     const auto count = word(mesh);
-    REQUIRE(count == 6);
+    REQUIRE(count == (cutting ? 4u : 6u));
     int tiers[3]{};
     for (unsigned i = 0; i < count; ++i) {
         char label[25]{};
         REQUIRE(mesh.read(label, 24).good());
         const std::string name(label);
-        REQUIRE(name.starts_with("cliff_coast_"));
-        const size_t tier = std::string("lms").find(name[12]);
+        CAPTURE(name);
+        REQUIRE(name.starts_with(prefix));
+        const size_t tier = std::string("lms").find(name[prefix.size()]);
         REQUIRE(tier < 3);
         ++tiers[tier];
         REQUIRE(word(mesh) == 3);
+        float peak = 0.f;
         uint32_t prev = 1000000;
         for (int l = 0; l < 3; ++l) {
             const auto nv = word(mesh), ni = word(mesh);
@@ -164,15 +168,33 @@ TEST_CASE("coastal rock meshes, collision grids and displacement layers ship tog
             REQUIRE(ni < prev);
             REQUIRE(ni % 3 == 0);
             prev = ni;
-            mesh.seekg(24 + 32LL*nv + 4LL*ni, std::ios::cur);
+            if (cutting) {
+                // Outward distance from the 65-degree face the wall is fitted to.
+                // Cap ledges at every LOD and keep the silhouette stable between them.
+                float bounds[6];
+                REQUIRE(mesh.read(reinterpret_cast<char*>(bounds), sizeof(bounds)).good());
+                REQUIRE(nv <= ni);
+                std::vector<float> vertices(8 * nv);
+                REQUIRE(mesh.read(reinterpret_cast<char*>(vertices.data()), 32LL*nv).good());
+                float outward = 0.f;
+                for (size_t j = 0; j < vertices.size(); j += 8)
+                    outward = std::max(outward, .42261826f*vertices[j+1] + .90630779f*vertices[j+2]);
+                CHECK(outward > .5f);
+                CHECK(outward < .9f + .13f*bounds[4]);
+                if (l == 0) peak = outward;
+                else CHECK(std::abs(outward - peak) < .10f);
+                mesh.seekg(4LL*ni, std::ios::cur);
+            } else mesh.seekg(24 + 32LL*nv + 4LL*ni, std::ios::cur);
         }
         mesh.seekg(16, std::ios::cur);
         const auto nx = word(mesh), ny = word(mesh), nz = word(mesh);
         REQUIRE(nx * ny * nz > 0);
         mesh.seekg(int64_t(nx)*ny*nz, std::ios::cur);
     }
-    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(VIBE_SOURCE_DIR "/assets/cliffs/headlands.rockf")));
-    for (int n : tiers) REQUIRE(n == 2);
+    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(path + ".rockf")));
+    REQUIRE(tiers[0] == (cutting ? 1 : 2));
+    REQUIRE(tiers[1] == 2);
+    REQUIRE(tiers[2] == (cutting ? 1 : 2));
     REQUIRE(bake.read(magic, 4).good());
     REQUIRE(std::string(magic, 4) == "RKB1");
     const auto dim = word(bake), layers = word(bake), mips = word(bake);
@@ -182,5 +204,13 @@ TEST_CASE("coastal rock meshes, collision grids and displacement layers ship tog
     REQUIRE(mips <= 8);
     uint64_t bytes = 20 + 4*count;
     for (uint32_t m = 0; m < mips; ++m) bytes += layers*(dim >> m)*(dim >> m);
-    REQUIRE(std::filesystem::file_size(VIBE_SOURCE_DIR "/assets/cliffs/headlands_bake.bin") == bytes);
+    REQUIRE(std::filesystem::file_size(path + "_bake.bin") == bytes);
+}
+
+TEST_CASE("coastal rock meshes, collision grids and displacement layers ship together", "[seacliff][rock]") {
+    check_cliff_assets("headlands", "cliff_coast_", false);
+}
+
+TEST_CASE("Northbank road cut stays shallow across its three mesh levels", "[rock][rock_rule]") {
+    check_cliff_assets("cutting", "cliff_cut_", true);
 }

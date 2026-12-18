@@ -36,6 +36,7 @@
 // (rock_formations_gpu.cpp) draws, traces and collides with the slots as with the fixed list.
 #include "engine/vk_engine/rock_formations.h"
 #include "engine/jobs.h"
+#include "engine/highway.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/sea_cliffs.h"
 #include "engine/headland_assets.h"
@@ -69,8 +70,8 @@ constexpr int kMinFace = 16;                             // a face of fewer stee
 
 int g_base = -1;
 std::vector<int> g_scree[2];                              // the rock kit's large and medium boulders: scree at the foot of a tall face
-struct Shape { int piece = -1; float W = 1.0f, H = 1.0f, D = 1.0f, rel = 1.0f; };   // D: the block behind the plane
-enum Kind { kVert = 0, kCol = 1, kDipL = 2, kDipR = 3, kMass = 4, kLayer = 5, kCoast, kKinds };
+struct Shape { int piece = -1; float W = 1.0f, H = 1.0f, D = 1.0f, rel = 1.0f; bool cut = false; };   // D: the block behind the plane
+enum Kind { kVert = 0, kCol = 1, kDipL = 2, kDipR = 3, kMass = 4, kLayer = 5, kCoast, kCut, kKinds };
 std::vector<Shape> g_shapes[kKinds][3];                       // kind of wall (Kind) x size
 std::vector<Inst> g_slots;
 std::vector<uint32_t> g_gen;
@@ -198,7 +199,7 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     }
     in = Inst{};
     in.piece = S.piece; in.scale = scale; in.why = 11; in.look = 0;
-    in.yaw = std::atan2(down.x, down.y) + (h01(hash_u(h, 7u, 0u)) - 0.5f) * 0.2f;      // (+-6 degrees: the grain is the region's, the pieces keep to it)
+    in.yaw = std::atan2(down.x, down.y) + (h01(hash_u(h, 7u, 0u)) - 0.5f) * (S.cut ? 0.044f : 0.2f);
     in.tilt = std::clamp(angle - kNominal, -kMaxTilt, kMaxTilt);
     in.pos = glm::vec3(0.0f);
     glm::mat4 M = transform(in);
@@ -224,6 +225,10 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
     if (inner[4] > (0.75f + 0.25f * lax) * rel) { ++t_why[0]; return false; }                                         // (its middle would be under the ground)
     if (*std::max_element(inner, inner + 9) > (1.6f + 0.4f * lax) * rel) { ++t_why[1]; return false; }
     if (*std::min_element(inner, inner + 9) < -(0.4f + 0.3f * lax)) { ++t_why[2]; return false; }                 // (its middle would stand off the ground: a pillar, not a skin)
+    // The Northbank cutting has a steep, nearly planar face. Tuck the
+    // shelves into it horizontally so the projecting ledges follow the
+    // bank, including at the lip where a vertical shift barely helps.
+    if (S.cut) in.pos -= glm::vec3(down.x, 0.0f, down.y) * (0.15f * rel);
     in.pos.y -= drop / cn;                               // (let down vertically by what brings its edges that far in)
     M = transform(in);
     // The block behind the plane must stay in the hill: on a ridge or a bulge its back and its
@@ -313,7 +318,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         for (int i = 0; i < G; ++i) hh[size_t(j) * G + i] = env.ground(gx0 + float(i - 1) * kGrid, gz0 + float(j - 1) * kGrid);
     const float st = steep_tan();
     // 1. steep samples
-    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; };
+    struct Smp { glm::vec3 p; glm::vec2 down; float angle; uint32_t key; bool covered, tried; bool cut = false; };
     std::vector<int> idx(size_t(E) * E, -1);
     std::vector<Smp> all;
     for (int j = 0; j < E; ++j)
@@ -363,6 +368,28 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             if (s >= 0 && comp_n[size_t(comp[size_t(s)])] >= kMinFace) smp.push_back(all[size_t(s)]);
         }
     out.steep = smp.size();
+    // Only the two banks of the approach road get the shallow strata.
+    // Keep this out of the expensive retry loop for the face and gaps.
+    const int access = smp.empty() ? -1 : highway::road_line("northbank/access");
+    // Include anchors just above the crest. Reject distant cells before
+    // querying individual samples. The road is sampled every four metres.
+    constexpr float reach = highway::kBlend + 10.f;
+    const auto near_cut = [&] {
+        const float margin = reach * highway::line_width(access) + 4.f;
+        const auto& road = highway::line_points(access);
+        return std::any_of(road.begin(), road.end(), [&](glm::vec3 p) {
+            return p.x >= x0 - margin && p.x <= x0 + kCell + margin &&
+                   p.z >= z0 - margin && p.z <= z0 + kCell + margin;
+        });
+    };
+    if (access >= 0 && !g_shapes[kCut][2].empty() && near_cut()) {
+        for (auto& s : smp) {
+            float d, height, along;
+            int line;
+            s.cut = highway::nearest(s.p.x, s.p.z, reach, d, height, along, line) &&
+                    line == access && s.p.y > height + 1.0f;
+        }
+    }
     std::sort(smp.begin(), smp.end(), [](const Smp& a, const Smp& b) { return a.key < b.key; });
     const auto shapes = [](int geo, int tier) -> const std::vector<Shape>& {
         if (geo == kCoast && g_shapes[kCoast][tier].empty()) geo = kLayer;
@@ -396,7 +423,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         s.tried = true;
         const Face f = measure_face(env, s.p, s.down, st);
         if (f.drop < 3.0f) continue;                     // (a step, not a face: left to the gap pass if it has neighbours)
-        const int geo = in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), f.drop, hash_u(s.key, 13u, 0x4Bu));
+        const int geo = s.cut ? kCut : in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), f.drop, hash_u(s.key, 13u, 0x4Bu));
         Inst in; bool ok = false;
         // (on a face taller than any piece the rows must not line up into columns: a third of the
         //  anchors start a size down, each piece's size varies, and it is shifted along the contour
@@ -464,7 +491,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     //    is a draw of its own - 1400 small ones on the cone at (660, 650) cost ~3 ms), else small ones
     for (Smp& s : smp) {
         if (s.covered || made >= kPerCell) continue;
-        const int geo = in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), -1.0f, 0u);
+        const int geo = s.cut ? kCut : in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), -1.0f, 0u);
         const std::vector<Shape>& L = shapes(geo, 2);
         const std::vector<Shape>& Lm = shapes(geo, 1);
         if (L.empty()) break;
@@ -539,7 +566,10 @@ bool load_cliff_kit(const char* path) {
     if (headlands_available() && !load_kit(kHeadlandKit, true)) {
         log::warnf("[cliffs] invalid coastal mesh kit, falling back to layered walls");
     }
-    static const char* geos[kKinds] = { "vert", "col", "dipl", "dipr", "mass", "layer", "coast" };      // (Kind)
+    if (cutting_available() && !load_kit(kCuttingKit, true)) {
+        log::warnf("[cliffs] invalid road cutting kit, using the mountain walls");
+    }
+    static const char* geos[kKinds] = { "vert", "col", "dipl", "dipr", "mass", "layer", "coast", "cut" };      // (Kind)
     int n = 0;
     for (size_t p = size_t(g_base); p < kit().size(); ++p) {
         const Piece& P = kit()[p];
@@ -557,6 +587,7 @@ bool load_cliff_kit(const char* path) {
             S.D = std::max(-P.bmin.z - S.H * kLeanTan, 0.5f);
             // The eroded ribs on the headlands rise farther off the plane.
             S.rel = (g == kCoast ? 0.145f : 0.10f) * std::min(S.W, S.H) + 0.6f;                      // (make_formations.py cliff_blockout: what stands out of the plane)
+            S.cut = g == kCut;
             g_shapes[g][tier].push_back(S);
             ++n;
         }

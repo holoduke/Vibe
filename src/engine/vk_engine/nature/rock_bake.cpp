@@ -102,6 +102,7 @@ void VulkanEngine::init_rock_bake() {
         {"assets/shore/shore_bake.bin", "shore", !std::getenv("VIBE_NO_SHORE_KIT")},
         {"assets/cliffs/cliffs_bake.bin", "cliff", cliffs},
         {rockf::kHeadlandBake, "headland", cliffs && rockf::headlands_available()},
+        {rockf::kCuttingBake, "cutting", cliffs && rockf::cutting_available()},
         {"assets/rocks/river_bake.bin", "river rock", river},
         {"assets/rocks/worn_bake.bin", "water-worn", worn},
         {"assets/rocks/sand_bake.bin", "sandstone", sand},
