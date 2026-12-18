@@ -5,6 +5,7 @@
 // here and costs nothing. vk_engine.h holds a pointer (private_state.cpp makes and frees it).
 #include "engine/vk_engine.h"
 #include "engine/car_damage.h"
+#include "engine/car_panel_hit.h"
 #include "engine/physics_world.h"      // (PhysicsWorld::VehicleContact)
 #include "engine/car_flap.h"
 #include "engine/car_panel_motion.h"
@@ -36,6 +37,9 @@ struct VulkanEngine::CarDamageState {
             std::vector<uint8_t> skins; // panel_mesh.h, welded outer skins by vertex
             size_t offset = 0; int piece = 0; bool inner = false; bool paint=false; std::vector<int8_t> lip; std::vector<Vertex> verts; std::vector<uint32_t> idx; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
         std::vector<Part> parts;
+        // The binding worker rewrites Part's vertices and indices. Keep a read-only
+        // copy of the exterior paint triangles per model, shared by every car.
+        std::vector<bullet_mark::Panel> panels;
         car_damage::Cage cage;                                      // as built (made at the first blow: cheap)
         std::vector<car_damage::Frame> rest_f;
         std::vector<std::vector<car_damage::Bind>> bind;            // per part, per vertex (a worker thread)

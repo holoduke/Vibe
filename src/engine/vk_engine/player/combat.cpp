@@ -22,6 +22,7 @@
 #include "engine/gun_sound.h"
 #include "engine/highway.h"     // highway::deck (bolts against the ground beyond the physics)
 #include "engine/gpu_particles.h"
+#include "engine/vk_engine/ground_close.h"
 #include "engine/impact_sparks.h"   // a strike's sparks by what was struck (2026-12-04)
 #include "engine/log.h"
 #include "engine/voxel/voxel_world.h"   // VoxelWorld::raycast for bullet carving
@@ -378,7 +379,8 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         const auto rh = physics_->raycast_shot(spawn, dir, kLaserRange);
         if (rh.hit) { p.hs_end = rh.distance; p.hs_stop = 1; }
         glm::vec3 ch, cn; JeepState* car = nullptr;
-        if (car_shot_find(spawn, spawn + dir * std::min(kLaserRange, p.hs_end + 0.6f), ch, cn, car)) {
+        if (car_shot_find(spawn, spawn + dir * std::min(kLaserRange, p.hs_end), ch, cn, car, &p.hs_panel)) {
+            p.hs_normal = cn;
             p.hs_end = glm::distance(ch, spawn); p.hs_stop = 2; p.hs_car = car;
         }
         p.ttl = 1.0f;
@@ -391,7 +393,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         for (int i=1; i<rook::pellets; ++i) {
             Projectile pellet = p;
             pellet.initial_dir = rook::direction(dir,i,phase);
-            pellet.body_id = physics_->add_dynamic_cylinder_ccd(spawn,kProjectileRad,kProjectileHalf,
+            pellet.body_id = physics_->add_dynamic_cylinder_ccd(spawn,radius,half_length,
                 align_local_y_to_quat(pellet.initial_dir),pellet.initial_dir*speed + player_.velocity,mass);
             if (!pellet.body_id) continue;
             pellet.jolt_handle = physics_->handle_of(pellet.body_id);
@@ -438,7 +440,8 @@ void VulkanEngine::update_projectiles(float dt) {
         bool ground_hit = false;             // stopped by the analytic ground (no physics there)
         glm::vec3 ground_n(0.0f, 1.0f, 0.0f);
         glm::vec3 hit_pos(0.0f);
-        bool was_car_hit = false;            // a laser shot stopped on a car (car_shot.cpp did its damage and sparks)
+        bool was_car_hit = false;
+        const float hole_scale = it->radius < .012f ? .54f : it->heavy_bullet ? 1.f : .8f;
         impact_sparks::Mat hit_mat = impact_sparks::Mat::Stone;      // what was struck, for its sparks (steel: set where a steel thing stopped it)
         glm::vec3 hs_at = it->prev_pos;      // a laser shot: how far its way was tested
 
@@ -468,6 +471,28 @@ void VulkanEngine::update_projectiles(float dt) {
                 glm::vec3 bp = glm::vec3(m[3]);
                 glm::vec3 b_prev = bp;       // default: no swept test on first frame
                 if (!std::isnan(it->prev_pos.x)) b_prev = it->prev_pos;
+                // The physics layer deliberately ignores traffic. Limit all the swept
+                // tests to the first panel. A clear window still lets a round through.
+                JeepState* panel_car = nullptr;
+                glm::vec3 panel_hit{}, panel_normal{};
+                size_t panel = SIZE_MAX;
+                if (!it->hitscan) {
+                    const auto from = std::isnan(it->prev_pos.x) ? it->spawn_origin - it->initial_dir*.5f : b_prev;
+                    // CCD can stop the long tracer by its tip before its centre
+                    // crosses the bodywork. Sweep up to that tip, including the
+                    // first half metre from the eye. Pellets use compact bodies.
+                    const float tip = it->radius < .012f ? .014f : kProjectileHalf;
+                    const glm::vec3 travel = it->last_vel;
+                    // Include the contact skin and the gap between the collision hull and paint.
+                    const glm::vec3 front = bp + (tip + .12f)*(glm::dot(travel,travel) > 1.f ? glm::normalize(travel) : it->initial_dir);
+                    if (car_shot_find(from, front, panel_hit, panel_normal, panel_car, &panel)) {
+                        const glm::vec3 leg = panel_hit-from;
+                        const float length = glm::length(leg);
+                        const bool blocked = length > .01f && physics_->raycast_shot(from,leg/length,length-.01f).hit;
+                        if (blocked) panel_car = nullptr;
+                        else bp = panel_hit;
+                    }
+                }
                 // somebody else's bullet going past the listener: the crack or the whiz (gun_audio.cpp)
                 if (it->rifle && it->remote && !it->hitscan) { bullet_passby(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, it->spawn_origin); gunfx_near_miss(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp); }      // (and a faint streak past the head: gun_fx.cpp)
                 // Multiplayer: did this bolt of ours pass through another player?
@@ -505,7 +530,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     else {
                     const glm::vec3 gv = physics_->get_linear_velocity_h(it->jolt_handle);
                     const float gs = glm::length(gv);
-                    if (gs < 30.0f || glm::dot(gv / std::max(gs, 1e-3f), it->initial_dir) < 0.906f) to = bp + it->initial_dir * 1.3f;
+                    if (!panel_car && (gs < 30.0f || glm::dot(gv / std::max(gs, 1e-3f), it->initial_dir) < 0.906f)) to = bp + it->initial_dir * 1.3f;
                     }
                     glass_ray(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, to, it->initial_dir, 1.0f);
                     car_glass_ray(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, to, it->initial_dir);      // (the cars' windows: car_damage.cpp)
@@ -867,13 +892,18 @@ void VulkanEngine::update_projectiles(float dt) {
                 // any noticeable direction change or a big slowdown = impact.
                 // Only a near-grazing deflection (≤ ~25°) lets it ricochet.
                 // (A laser shot: at the end of its way - what the physics' ray or a car stopped it on, or its range.)
-                if (!drop && it->hitscan) {
+                if (!drop && panel_car) {
+                    drop = true;
+                    was_impact = was_car_hit = true;
+                    hit_pos = panel_hit;
+                    car_shot_apply(*panel_car, hit_pos, it->initial_dir, !it->remote, panel, panel_normal, hole_scale);
+                } else if (!drop && it->hitscan) {
                     if (hs_last) {
                         drop = true;
                         if (it->hs_stop) { was_impact = true; hit_pos = bp; }
                         if (it->hs_stop == 2 && it->hs_car) {
                             was_car_hit = true;
-                            car_shot_apply(*static_cast<JeepState*>(it->hs_car), bp, it->initial_dir, !it->remote);
+                            car_shot_apply(*static_cast<JeepState*>(it->hs_car), bp, it->initial_dir, !it->remote, it->hs_panel, it->hs_normal, hole_scale);
                         }
                     }
                 } else if (!drop) {
@@ -1031,15 +1061,20 @@ void VulkanEngine::update_projectiles(float dt) {
                     if (world_sound_) world_sound_->impact(impact_audio::Metal, hit_pos);
                     // (car_shot_apply: the car's own scorch, sparks and knock - no decal in the world behind it)
                 } else {
-                if (!was_voxel_hit) {
-                    spawn_impact_decal(hit_pos, saved_dir, ground_hit ? &ground_n : nullptr);
-                }
                 // (GPU particles: a hit in the earth throws up chips and a puff of dust, no sparks;
                 //  anything harder sparks - engine/gpu_particles.h)
-                const float gy = (gpup::on() || world_sound_) ? world_ground_height(hit_pos.x, hit_pos.z, rt_.water_level, 9) : -1e9f;
+                const float gy = world_ground_height(hit_pos.x, hit_pos.z, rt_.water_level, 9);
                 // WHAT WAS STRUCK (2026-12-14, gun_fx): the natural ground is soil / grass / sand - but not the road (the highway's
                 // deck, its shoulders): asphalt is struck like stone (dust, chips, a flash). Anything above the ground keeps hit_mat.
                 const bool on_road = highway::distance(hit_pos.x, hit_pos.z) < 5.7f;
+                if (!was_voxel_hit) {
+                    auto surface = static_cast<bullet_mark::Surface>(hit_mat);
+                    if (surface == bullet_mark::Stone && (ground_hit || std::abs(hit_pos.y - gy) < .35f)) {
+                        const bool paved = on_road || ground_relief_keep(hit_pos.x, hit_pos.z) < .1f || hit_pos.y > gy+.35f;
+                        surface = paved ? bullet_mark::Asphalt : gy < rt_.water_level + 1.8f ? bullet_mark::Sand : bullet_mark::Soil;
+                    }
+                    spawn_impact_decal(hit_pos, saved_dir, ground_hit ? &ground_n : nullptr, surface, hole_scale);
+                }
                 if (gpup::on() && (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) && !(on_road && gunfx_on())) {
                     const glm::vec3 n = ground_hit ? ground_n : glm::vec3(0.0f, 1.0f, 0.0f);
                     const glm::vec3 out = glm::normalize(n * 1.4f + glm::normalize(reflect + glm::vec3(1e-5f)) * 0.6f);
@@ -1226,62 +1261,38 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
     }
 }
 
-// Projected burn decals (fx_decal.frag), drawn in the FX pass over the lit
-// scene: a box volume per decal; the shader projects the mark onto the
-// scene depth inside it. Caller has the FX render pass open, the scene
-// descriptor set bound and the cube mesh is bound here.
+bool VulkanEngine::decal_world(const Decal& d, bullet_mark::Frame& out) const {
+    if (d.panel != SIZE_MAX) {
+        if (d.panel >= jeep_draw_.size()) return false;
+        out = d.mark.transformed(jeep_draw_[d.panel].xf);
+    } else if (d.parent_body_id) {
+        glm::mat4 world;
+        if (!physics_ || !physics_->get_body_world_matrix_h(d.parent_handle, world)) return false;
+        out = d.mark.transformed(world);
+    } else out = d.mark;
+    return glm::dot(out.y,out.y) > 1e-8f && glm::dot(out.x,out.x) > 1e-8f && glm::dot(out.z,out.z) > 1e-8f;
+}
+
+// Depth-projected fallback when the deferred decal store is disabled.
 void VulkanEngine::draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& inv_vp) {
-    if (decals_.empty() || !fx_->decal_pipeline) return;
+    if (gpu_decals_on() || decals_.empty() || !fx_->decal_pipeline) return;
     VkDeviceSize off = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &off);
     vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->decal_pipeline);
-    // Spawn order = draw order: a newer burn darkens / glows over older ones.
     for (const auto& d : decals_) {
-        const float life = 1.0f - (d.age / d.ttl);
-        if (life <= 0.0f) continue;
-        // (a mark on the still world is a deferred decal once its glow has gone - ground_fx.cpp
-        //  gfx_decals_frame, kind "scorch"; here only its first second, and marks on moving bodies)
-        //  (or the GPU decal store's - gpu_decals.cpp)
-        if ((rt_.ground_decals || gpu_decals_on()) && d.parent_body_id == 0 && d.age > 1.0f) continue;
-
-        glm::vec3 world_pos    = d.pos;
-        glm::vec3 world_normal = d.normal;
-        if (d.parent_body_id != 0) {
-            // Parented to a dyn body: the decal travels with the crate.
-            glm::mat4 body_world;
-            if (!physics_->get_body_world_matrix_h(d.parent_handle, body_world)) continue;
-            world_pos    = glm::vec3(body_world * glm::vec4(d.pos, 1.0f));
-            world_normal = glm::vec3(body_world * glm::vec4(d.normal, 0.0f));
-        }
-        const float nl = glm::length(world_normal);
-        if (nl < 1e-5f) continue;
-        const glm::vec3 n = world_normal / nl;
-        // Per-decal seed from its (frame-stable) stored position; also
-        // spins the tangent so no two marks share an orientation.
-        const float seed = glm::fract(std::sin(glm::dot(d.pos, glm::vec3(12.9898f, 78.233f, 37.719f))) * 43758.5453f);
-        const glm::vec3 ref = std::abs(n.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
-        glm::vec3 x = glm::normalize(glm::cross(ref, n));
-        const glm::vec3 z0 = glm::cross(n, x);
-        const float ang = seed * 6.2831853f;
-        x = glm::normalize(x * std::cos(ang) + z0 * std::sin(ang));
-        const glm::vec3 z = glm::cross(n, x);
-
-        const float radius = d.size * 1.6f;          // soot halo reaches past the old disc
-        const float half_depth = 0.14f;              // wraps over relief / corners this deep
-        glm::mat4 model(1.0f);
-        model[0] = glm::vec4(x * (2.0f * radius), 0.0f);
-        model[1] = glm::vec4(n * (2.0f * half_depth), 0.0f);
-        model[2] = glm::vec4(z * (2.0f * radius), 0.0f);
-        model[3] = glm::vec4(world_pos, 1.0f);
+        if (rt_.ground_decals && deferred_lighting_active_ && !d.moving()) continue;
+        bullet_mark::Frame m;
+        if (!decal_world(d,m)) continue;
+        glm::mat4 model(glm::vec4(2.f*m.x,0), glm::vec4(2.f*m.y,0), glm::vec4(2.f*m.z,0), glm::vec4(m.pos,1));
         PushConstants pc{};
         pc.mvp = vp * model;
         pc.model = model;
         pc.prev_mvp = inv_vp;
-        pc.color    = glm::vec4(world_pos, radius);
-        pc.emissive = glm::vec4(n, life);
-        pc.tex_params = glm::vec4(x, seed);
-        pc.grass_params = glm::vec4(d.age, half_depth, 0.0f, 0.0f);
+        pc.color = glm::vec4(m.pos, glm::length(m.z));
+        pc.emissive = glm::vec4(glm::normalize(m.y), std::clamp((d.ttl-d.age)/5.f,0.f,1.f));
+        pc.tex_params = glm::vec4(glm::normalize(m.x), m.seed);
+        pc.grass_params = glm::vec4(float(m.look()),glm::length(m.y),glm::length(m.x),0.f);
         vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
     }
@@ -1513,112 +1524,57 @@ void VulkanEngine::draw_shadow_debug(VkCommandBuffer cmd, const glm::mat4& vp) {
     }
 }
 
-void VulkanEngine::spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 incoming_dir, const glm::vec3* surface_n) {
+void VulkanEngine::spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 dir, const glm::vec3* surface_n,
+                                      bullet_mark::Surface material, float scale) {
     if (!physics_) return;
-    glm::vec3 dir = glm::length(incoming_dir) > 1e-3f
-                        ? glm::normalize(incoming_dir)
-                        : glm::vec3(0, 0, 1);
-    // Cast from 5 m behind hit_pos along the incoming direction, with
-    // a 20 m total ray length. The OLD numbers (0.5 m back, 1 m total)
-    // were just enough for genuine close-range hits, but after the
-    // dir_change threshold was relaxed for laser bullets, "impact" can
-    // trip mid-flight from a gravity arc — hit_pos is in mid-air,
-    // 1 m ray finds nothing nearby, and the fallback dropped a decal
-    // straight at the in-air hit_pos (the floating-decal bug).
-    glm::vec3 from = hit_pos - dir * 5.0f;
-    auto rh = physics_->raycast(from, dir, 20.0f);
-    // Fallback layer 1: vertical probes (catches near-corner impacts
-    // where the incoming-dir ray traces along a wall and misses).
-    if (!rh.hit) {
-        rh = physics_->raycast(hit_pos + glm::vec3(0, 0.5f, 0),
-                                glm::vec3(0, -1, 0), 10.0f);
+    // The swept test has the contact already. Re-probe locally for a moving
+    // body's handle and normal. Never snap to another wall metres behind it.
+    PhysicsWorld::RayHit rh{};
+    if (!surface_n) {
+        rh = physics_->raycast(hit_pos - dir*.18f, dir, .42f);
+        if (!rh.hit && material == bullet_mark::Stone)
+            rh = physics_->raycast(hit_pos - dir*1.05f, dir, 2.1f);
     }
-    if (!rh.hit) {
-        rh = physics_->raycast(hit_pos - glm::vec3(0, 0.5f, 0),
-                                glm::vec3(0, 1, 0), 10.0f);
+    glm::vec3 normal = surface_n ? *surface_n : rh.hit ? rh.normal : -dir;
+    glm::vec3 p = rh.hit ? rh.position : hit_pos;
+    if (glm::dot(normal,dir)>0.f) normal = -normal;
+    if (rh.dynamic || normal.y < .48f) {
+        if (material == bullet_mark::Soil || material == bullet_mark::Sand || material == bullet_mark::Asphalt)
+            material = bullet_mark::Stone;
+    } else if (material == bullet_mark::Soil || material == bullet_mark::Sand) {
+        const float h = world_ground_height(p.x,p.z,rt_.water_level,9);
+        if (std::abs(p.y-h) < .35f)
+            p.y = h + ground_relief_keep(p.x,p.z)*std::max(0.f,raymarch_ground_relief(p.x,p.z,h,rt_.water_level));
     }
-    // Fallback layer 2: short backwards probe along -dir from hit_pos
-    // (the bullet's CCD resolution can leave hit_pos slightly INSIDE
-    // the wall, so the forward probe from −5 m exits-then-re-enters
-    // and misses the front face). Trace backward from just inside the
-    // bullet's stopped position.
-    if (!rh.hit) {
-        rh = physics_->raycast(hit_pos + dir * 0.3f, -dir, 1.0f);
+    Decal d;
+    d.mark = bullet_mark::make(p, normal, dir, material, scale, frand(spawn_rng_state_));
+    if (rh.dynamic && rh.body_id) {
+        glm::mat4 world;
+        if (!physics_->get_body_world_matrix(rh.body_id,world)) return;
+        d.mark = d.mark.transformed(glm::inverse(world));
+        d.parent_body_id = rh.body_id;
+        d.parent_handle = physics_->handle_of(rh.body_id);
     }
-    // Last-resort synthetic decal at the bullet's stop position. The
-    // bullet really did hit something (was_impact was set), so showing
-    // a faint scorch where it stopped is preferable to silently swallowing
-    // the shot. Synthetic normal = -dir (faces the shooter); a real
-    // surface normal would be better but is unrecoverable here.
-    glm::vec3 normal;
-    glm::vec3 pos;
-    if (rh.hit) {
-        normal = rh.normal;
-        pos    = rh.position;
-    } else {
-        normal = -dir;
-        pos    = hit_pos;
-    }
-    // (the analytic ground beyond the physics' reach gives its own normal: combat's bolt loop)
-    if (surface_n) { normal = *surface_n; pos = hit_pos; rh.hit = false; }
-    pos += normal * 0.02f;     // anti-z-fight skin (2 cm — 5 mm wasn't enough
-                                // on textured walls; the disc dropped behind
-                                // the bumpy triplanar bricks at glancing angles)
+    add_impact_decal(d);
+}
 
-    Decal d{};
-    // 20-35 cm — even after the 4→10 cm bump the user couldn't see decals
-    // on the brick wall (the brick triplanar pattern is busy enough that a
-    // small mid-grey disc just blends in). 20-35 cm reads as a real impact.
-    d.size = frand_range(spawn_rng_state_, 0.20f, 0.35f);
-    d.ttl  = kDecalTtl;
-    if (rh.hit && rh.dynamic && rh.body_id != 0) {
-        // Hit a dyn box — parent the decal to it. Store pos/normal in
-        // the body's LOCAL frame so render-time multiplies by current
-        // world transform and the decal moves with the crate.
-        glm::mat4 body_world;
-        if (physics_->get_body_world_matrix(rh.body_id, body_world)) {
-            glm::mat4 inv = glm::inverse(body_world);
-            d.pos      = glm::vec3(inv * glm::vec4(pos, 1.0f));
-            d.normal   = glm::vec3(inv * glm::vec4(normal, 0.0f));
-            d.parent_body_id = rh.body_id;
-            d.parent_handle  = physics_->handle_of(rh.body_id);
-        } else {
-            d.pos = pos; d.normal = normal;
-        }
+void VulkanEngine::add_impact_decal(const Decal& d) {
+    if (d.moving() || !gpu_decals_on()) {
+        if (decals_.size() == kMaxDecals) decals_.erase(decals_.begin());
+        decals_.push_back(d);
     } else {
-        d.pos    = pos;
-        d.normal = normal;
+        const auto& m = d.mark;
+        GpuDecalSpec s;
+        s.c = m.pos; s.ax = m.x; s.ay = m.y; s.az = m.z;
+        s.look = m.look();
+        s.flags = 1u | 2u | 4u | 32u;  // albedo, normal, roughness, metal
+        s.seed = m.seed; s.life = d.ttl; s.fade_out = 5.f;
+        gpu_decal_add(s);
     }
-    decals_.push_back(d);
-    // The mark on the still world in the GPU decal store (gpu_decals.cpp): soot and a hole, from
-    // half a second on (the FX pass draws the fresh glow - draw_decals), fading over the last quarter.
-    if (d.parent_body_id == 0 && gpu_decals_on()) {
-        const float nl = glm::length(d.normal);
-        if (nl > 1e-5f) {
-            const glm::vec3 n = d.normal / nl;
-            const glm::vec3 ref = std::abs(n.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
-            const glm::vec3 x = glm::normalize(glm::cross(ref, n)), z = glm::cross(n, x);
-            const float rad = d.size * 1.6f;
-            GpuDecalSpec s;
-            s.c = d.pos; s.ax = x * rad; s.ay = n * 0.14f; s.az = z * rad;
-            s.look = 8;                                  // scorch (decal_looks.glsl)
-            s.flags = 1u | 4u;                           // colour, roughness
-            s.ratio = 0.6f; s.seed = std::fmod(std::abs(d.pos.x * 12.9898f + d.pos.y * 78.233f + d.pos.z * 37.719f), 1.0f);
-            s.delay = 0.5f; s.fade_in = 0.5f; s.life = d.ttl - 0.5f; s.fade_out = 0.25f * d.ttl;
-            gpu_decal_add(s);
-            s.look = 9;                                  // the hole
-            s.ax = x * (rad * 0.18f); s.ay = n * 0.08f; s.az = z * (rad * 0.18f);
-            s.ratio = 1.0f; s.seed = 0.5f; s.fade_in = 0.0f;
-            gpu_decal_add(s);
-        }
-    }
-    // Single-range erase. Each `erase(begin())` is O(N) — over multiple
-    // calls in a burst that's O(excess × N). Erasing the front range in
-    // one call collapses to a single shift.
-    if (static_cast<int>(decals_.size()) > kMaxDecals) {
-        int excess = static_cast<int>(decals_.size()) - kMaxDecals;
-        decals_.erase(decals_.begin(), decals_.begin() + excess);
-    }
+    if (static const bool log_hits = std::getenv("VIBE_LOG_BOLT") != nullptr; log_hits)
+        log::infof("[impact] material %u panel %d at (%.3f %.3f %.3f) radius %.3f",
+                   unsigned(d.mark.surface), d.panel == SIZE_MAX ? -1 : int(d.panel), double(d.mark.pos.x),
+                   double(d.mark.pos.y), double(d.mark.pos.z), double(glm::length(d.mark.z)));
 }
 
 void VulkanEngine::update_decals(float dt) {

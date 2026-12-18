@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Bullet impacts](systems/gameplay.md#bullet-impacts) follow moving panels and use different surface detail on paint, masonry, asphalt and soil.
+
 - 2026-12-18. [Mountain and coastal cliffs](systems/terrain.md#cliff-walls-and-rock-detail) now have rounded profiles with shallower joints and lighter stone on steep faces.
 
 - 2026-12-18. [Northbank road cutting](systems/terrain.md#cliff-walls-and-rock-detail) uses four rounded cliff meshes along the access road, with shallower ledges and matching collision grids.

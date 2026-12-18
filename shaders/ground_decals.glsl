@@ -42,8 +42,8 @@ float gfx_decals_apply(vec3 wp, ivec2 pix, inout vec3 albedo, inout vec3 N, inou
             vec3 l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
             if (any(greaterThan(abs(l), vec3(1.0)))) continue;
             int kind = int(d.c.w + 0.5);
-            bool omni = kind >= 16;
-            kind = kind & 15;
+            bool omni = (kind & 16) != 0;
+            kind &= ~16;
             GdLook o = gd_look(kind, omni, l, r, normalize(d.ax.xyz), normalize(d.ay.xyz), normalize(d.az.xyz),
                                d.ax.w, d.ay.w, d.az.w, albedo, N, rough, h);
             if (o.a <= 0.002) continue;

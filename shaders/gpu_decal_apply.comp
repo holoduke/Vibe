@@ -58,7 +58,7 @@ void main() {
         bool metal = g1.a > 0.5 && g1.a < 0.83;
         bool water = mat == 8 && g1.b > 0.6 && g1.b < 0.69;
         bool takes = dz_std(zb) < 0.9999999 && !water &&
-                     (mat == 1 || mat == 3 || mat == 6 || mat == 8 || mat == 4 || mat == 9 || mat == 12 || mat == 13 || mat == 16);      // (12, 13: car paint)
+                     (mat == 1 || mat == 3 || mat == 6 || mat == 8 || mat == 4 || mat == 9 || mat == 12 || mat == 13 || mat == 15 || mat == 16);      // (12, 13: car paint)
         if (takes) {
             vec2 uv = (vec2(pix) + 0.5) / pc.screen.xy;
             vec4 w4 = pc.inv_vp * vec4(uv * 2.0 - 1.0, zb, 1.0);
@@ -92,6 +92,15 @@ void main() {
                     vec3 l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
                     if (any(greaterThan(abs(l), vec3(1.0)))) continue;
                     uint flags = (d.p.x >> 8) & 0xFFu;
+                    int look = int(d.p.x & 0xFFu);
+                    if (look >= bmFirst) {
+                        // A parked car must not pick up a mark projected onto the road behind it.
+                        if (look == bmFirst + bmPaint) {
+                            if (!cpaint && mat != 1 && mat != 15) continue;
+                        } else if (cpaint) continue;
+                        if (mat == 16) look = bmFirst + bmAsphalt;
+                        else if (metal || mat == 15) look = bmFirst + bmMetal;
+                    } else if (mat == 15) continue;
                     if (person && (flags & kGdcPeople) == 0u) continue;
                     if (metal && (flags & kGdcVehicles) == 0u) continue;
                     // its fades: in after birth, out at the end of its life, and out when it is among
@@ -105,10 +114,17 @@ void main() {
                     }
                     vec2 sr = unpackHalf2x16(d.p.w);
                     if (fade * sr.x <= 0.002) continue;
-                    GdLook o = gd_look(int(d.p.x & 0xFFu), (flags & kGdcOmni) != 0u, l, r,
+                    GdLook o = gd_look(look, (flags & kGdcOmni) != 0u || (pre && look >= bmFirst), l, r,
                                        normalize(d.ax.xyz), normalize(d.ay.xyz), normalize(d.az.xyz),
                                        sr.x * fade, uintBitsToFloat(d.p.y), sr.y, albedo, N, rough, h);
                     if (o.a <= 0.002) continue;
+                    if (look >= bmFirst && (cpaint || mat == 15) && o.a > .85) {
+                        // Where the coat is gone, stop shading the paint flakes and
+                        // clear coat. The ragged rim exposes metal, the bore is matte.
+                        g0.a = 1./255.;
+                        g1.a = o.rgh < .45 ? 2./3. : 0.;
+                        cpaint = false;
+                    }
                     vec4 tint = unpackUnorm4x8(d.p.z);
                     if (tint.a > 0.0) o.col *= mix(vec3(1.0), tint.rgb * 2.0, tint.a);
                     if ((flags & kGdcAlbedo) != 0u) albedo = mix(albedo, o.col, o.a);
@@ -131,7 +147,7 @@ void main() {
                     g1.xy = octa_encode(N);
                     if (cpaint) g1.b = float(clamp(int(rough * 31.0 + 0.5), 1, 31) * 32 + (cp_code & 31)) / 1023.0;
                     else if (mat == 4) g1.b = people_skin_pack(rough, float(cp_code & 15) / 15.0, 0.5);      // (skin: its specular kept in the low bits - people_gbuf.glsl)
-                    else if (mat != 3) g1.b = rough;
+                    else if (mat != 3 && (mat != 15 || g0.a < .01)) g1.b = rough;
                 }
             }
         }

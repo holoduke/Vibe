@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render_plan.h"
+#include "engine/bullet_mark.h"
 #include "engine/car_access.h"
 #include "game/npc_injury.h"
 namespace vibe::bodyhit { struct Shape; }
@@ -1053,6 +1054,8 @@ private:
         float     hs_end = 0.0f;
         int       hs_stop = 0;
         void*     hs_car = nullptr;
+        size_t    hs_panel = SIZE_MAX;
+        glm::vec3 hs_normal{0};
         glm::vec3 beam_from{0.0f};
         float tracer_k = 1.0f;     // the tracer's strength (gun_fx: every n-th round full, the rest dimmed)
         glm::vec3 last_vel{0.0f};  // its velocity at the last update (an impact = a turn since then, not since the muzzle: gun_fx 2026-12-13)
@@ -1143,28 +1146,20 @@ private:
     static constexpr float kParticleMaxStretchMul = 4.0f;
     static constexpr int   kMaxParticles      = 384;
 
-    // Wall decals — small dark "scorch mark" quads placed at each bullet
-    // impact, oriented along the surface normal. Capped FIFO; fade out
-    // over kDecalTtl. Rendered via the existing brush pipeline (cube
-    // mesh scaled flat) so no new pipeline is needed.
+    // Impact frames are local to the moving prop or drawn car panel, otherwise world space.
     struct Decal {
-        // Position + normal in WORLD space if parent_body_id == 0
-        // (impact on static brush). For dyn-body impacts pos/normal are
-        // stored in the body's LOCAL space; render-time multiplies them
-        // by the parent's current world matrix so the decal travels
-        // with the moving crate.
-        glm::vec3 pos;
-        glm::vec3 normal;
-        uint32_t  parent_body_id = 0;   // 0 = static / world-space
-        uint32_t  parent_handle  = 0;   // cached BodyHandle for parent
-        float     size;
-        float     age = 0.0f;
-        float     ttl;
+        bullet_mark::Frame mark;
+        uint32_t parent_body_id = 0, parent_handle = 0;
+        size_t panel = SIZE_MAX;
+        float age = 0.f, ttl = 90.f;
+        bool moving() const { return parent_body_id || panel != SIZE_MAX; }
     };
     std::vector<Decal> decals_;
-    static constexpr int   kMaxDecals = 64;
-    static constexpr float kDecalTtl  = 45.0f;
-    void spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 incoming_dir, const glm::vec3* surface_n = nullptr);
+    static constexpr int kMaxDecals = 192;
+    void add_impact_decal(const Decal& d);
+    bool decal_world(const Decal& d, bullet_mark::Frame& out) const;
+    void spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 incoming_dir, const glm::vec3* surface_n,
+                            bullet_mark::Surface material, float scale);
     void update_decals(float dt);
     void draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& inv_vp);
     // Speed range / count are scaled by GameSettings::spark_scale at spawn.
@@ -3315,8 +3310,9 @@ private:
     // players', the NPC world's; its body as two boxes - below the windows and the cabin - and its wheels; a
     // ray through a window goes on), and what the shot does to it (car_damage::shot: scorch, tyre, engine, fire,
     // blowing up). car_shot_tick: the fires, the blasts, the flat tyres' sparks (car_damage_tick calls it).
-    bool      car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::vec3& n_out, JeepState*& car);
-    void      car_shot_apply(JeepState& car, glm::vec3 hit, glm::vec3 dir, bool ours);
+    bool      car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::vec3& n_out, JeepState*& car, size_t* panel = nullptr);
+    void      car_shot_apply(JeepState& car, glm::vec3 hit, glm::vec3 dir, bool ours,
+                             size_t panel = SIZE_MAX, glm::vec3 normal = {}, float scale = 1.f);
     void      car_shot_tick(float dt);
     bool      car_tyre_flat(const JeepState& J, int wheel) const;
     void      car_explode_fx(JeepState& J);

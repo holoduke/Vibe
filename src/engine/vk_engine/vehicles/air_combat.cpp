@@ -702,7 +702,8 @@ void VulkanEngine::air_tick(float dt) {
                 if (npc_bolt_hits(r.prev, end, h)) { end = h; best = glm::distance(r.prev, h); what = 4; }
                 else if (online(net_) && mp_bolt_hits(r.prev, end, h)) { end = h; best = glm::distance(r.prev, h); what = 4; }
                 JeepState* car = nullptr; glm::vec3 ch, cn;
-                if (what != 4 && car_shot_find(r.prev, end, ch, cn, car) && car) { car_shot_apply(*car, ch, dir, true); end = ch; n = cn; what = 5; }
+                size_t panel = SIZE_MAX;
+                if (what != 4 && car_shot_find(r.prev, end, ch, cn, car, &panel) && car) { car_shot_apply(*car, ch, dir, true, panel, cn, 1.5f); end = ch; n = cn; what = 5; }
                 for (size_t i = 0; i < aa_.size(); ++i) {
                     if (i < g_aa_dead.size() && g_aa_dead[i]) continue;
                     bool hit = false;
@@ -749,7 +750,8 @@ void VulkanEngine::air_tick(float dt) {
                     spawn_hit_particles(end, glm::reflect(dir, n), dir);
                 }
             }
-            if (what == 1 && impacts % 3 == 0) spawn_impact_decal(end, dir, &n);
+            if ((what == 1 || what == 2) && impacts % 3 == 0)
+                spawn_impact_decal(end, dir, &n, what == 2 ? bullet_mark::Soil : bullet_mark::Stone, 1.5f);
         }
         g_rounds.erase(std::remove_if(g_rounds.begin(), g_rounds.end(), [](const Round& r) { return r.dead; }), g_rounds.end());
     }

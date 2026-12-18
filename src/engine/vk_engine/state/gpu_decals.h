@@ -24,8 +24,10 @@ static_assert(sizeof(GpuDecalRec) == 80, "gpu_decal.glsl GpuDecal");
 
 struct VulkanEngine::GpuDecalState {
     static constexpr uint32_t kAuthored = 1024;      // slots [0, kAuthored): the authored set near the camera
-    static constexpr uint32_t kCap      = 8192;      // the store; [kAuthored, kCap) is the ring of marks
-    static constexpr uint32_t kRing     = kCap - kAuthored;
+    static constexpr uint32_t kMoving = kMaxDecals;  // impacts in a prop or car panel's local frame
+    static constexpr uint32_t kFirstMark = kAuthored + kMoving;
+    static constexpr uint32_t kCap = 8192 + kMoving;
+    static constexpr uint32_t kRing = kCap - kFirstMark;
     static constexpr uint32_t kMaxVis   = 1024;      // = gpu_decal.glsl kGdMaxVis
     static constexpr uint32_t kTile     = 16;        // = kGdTile
     static constexpr uint32_t kMaxTiles = 8192;      // = kGdMaxTiles
@@ -37,7 +39,7 @@ struct VulkanEngine::GpuDecalState {
     std::vector<GpuDecalRec> rec;
     std::vector<uint64_t>    changed;
     uint32_t used = 0;                // slots in use: [0, used) are tested
-    uint32_t authored_n = 0;
+    uint32_t authored_n = 0, moving_n = 0;
     uint32_t ring_head = 0;           // the next ring slot written (the oldest), relative to kAuthored
     bool     ring_wrapped = false;
     double   t0 = 0.0;                // the store's clock: seconds since it was made (steady clock)

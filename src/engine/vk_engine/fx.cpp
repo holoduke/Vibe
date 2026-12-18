@@ -255,7 +255,14 @@ void VulkanEngine::spawn_explosion(glm::vec3 pos, float size, bool ground) {
         spawn_water_splash(pos, glm::clamp(9.0f * size, 2.0f, 16.0f));
         if (!explosions_.empty()) explosions_.back().water = true;
     }
-    if (ground && !on_water) spawn_impact_decal(pos + glm::vec3(0.0f, 3.0f, 0.0f), glm::vec3(0, -1, 0));
+    if (ground && !on_water) {
+        Decal d;
+        d.ttl = 45.f;
+        const float radius = frand_range(spawn_rng_state_,.32f,.56f);
+        d.mark = {glm::vec3(pos.x,sample_terrain_height(pos.x,pos.z),pos.z), {radius,0,0}, {0,.2f,0}, {0,0,radius},
+                  frand(spawn_rng_state_), bullet_mark::Blast};
+        add_impact_decal(d);
+    }
     // Big ground blasts (bombs, crashes, falling wreckage) shred the forest.
     if (ground && size >= 0.7f) blast_vegetation(pos, 7.5f * size);
     glass_blast(pos, 10.0f * size);          // the windows near it (glass.cpp)

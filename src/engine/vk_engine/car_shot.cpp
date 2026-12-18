@@ -1,11 +1,6 @@
-// LASER SHOTS AT CARS (2026-12-01, the owner: "I cannot damage cars with the laser"). The laser is a
-// straight ray now (combat.cpp: hitscan); here is what it meets of the cars and what it does to them.
-//
-//   finding      every car shown - the players' (jeep_all_) and the NPC world's (npc_cars_: traffic,
-//                commuters, parked ones, ambulances, tippers) - as two boxes in its own frame: the body
-//                below the windows and the cabin between the windscreen and the rear window, and a box
-//                round each wheel. A ray that enters through a window goes on (the glass is
-//                car_glass_ray's; whoever sits inside is npc_bolt_hits').
+// Shots at cars. Test a swept segment in the local frames of the painted panels
+// and wheels. Models without panels use the cabin and hull bounds. A shot through
+// glass can still reach the person behind it (car_glass_ray and npc_bolt_hits).
 //   the damage   car_damage::shot (engine/car_damage.h): a scorch and a small dent where it lands, a tyre
 //                blown, a piece whose hinge it lands next to loosened, heat in the engine bay or the fuel
 //                tank - the engine's health follows the heat (car_engine_health), it smokes, then burns
@@ -72,17 +67,41 @@ bool VulkanEngine::car_tyre_flat(const JeepState& J, int w) const {
     return it != cdmg_->cars.end() && it->second && (it->second->st.flat & (1u << w));
 }
 
-bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::vec3& n_out, JeepState*& car) {
+bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::vec3& n_out, JeepState*& car, size_t* panel) {
     car = nullptr;
+    if (panel) *panel = SIZE_MAX;
     if (!cdmg_ || g_off()) return false;
     const glm::vec3 ab = b - a;
-    const float L2 = std::max(glm::dot(ab, ab), 1e-8f);
+    const float L2 = glm::dot(ab, ab);
+    if (L2 < 1e-10f) return false;
+    const glm::vec3 low = glm::min(a,b), high = glm::max(a,b);
     float best = 2.0f;
     auto test = [&](JeepState* c) {
         if (!c || !c->posed || !c->loaded) return;
         const glm::vec3 cc(c->st.body[3]);
         const float tc = std::clamp(glm::dot(cc - a, ab) / L2, 0.0f, 1.0f);
-        if (glm::distance(a + ab * tc, cc) > 9.0f) return;
+        const glm::vec3 gap = a + ab * tc - cc;
+        if (glm::dot(gap, gap) > 81.f) return;
+        // Trace the actual doors, bonnet and body. Their draw transforms include
+        // hinge motion. Glass and the unoccupied space above a door stay open.
+        auto model = cdmg_->models.find(c->dir);
+        const bool trace = panel && model != cdmg_->models.end() && model->second && !model->second->panels.empty();
+        if (trace) {
+            for (const auto& part : model->second->panels) {
+                const size_t slot = c->draw_first + part.offset;
+                if (slot >= jeep_draw_.size()) continue;
+                const auto& g = jeep_draw_[slot];
+                if (glm::any(glm::greaterThan(low,g.bmax)) || glm::any(glm::lessThan(high,g.bmin))) continue;
+                const glm::mat4 inv = glm::inverse(g.xf);
+                const glm::vec3 o(inv * glm::vec4(a,1)), delta = glm::mat3(inv)*ab;
+                glm::vec3 normal;
+                if (part.trace(o,delta,best,normal)) {
+                    *panel = slot;
+                    car = c;
+                    n_out = glm::normalize(glm::transpose(glm::mat3(inv))*normal);
+                }
+            }
+        }
         glm::vec3 lo(-0.9f, 0.2f, -2.2f), hi(0.9f, 1.5f, 2.2f);
         float hx = 0.9f;
         if (auto mit = cdmg_->models.find(c->dir); mit != cdmg_->models.end() && mit->second && mit->second->shape.hi.y > mit->second->shape.lo.y) {
@@ -107,11 +126,12 @@ bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::
             float t, t1; glm::vec3 n;
             if (bh.y > bl.y && seg_box(la, ld, bl, bh, t, n, t1) && t < t_car) { t_car = t; t_exit = t1; n_car = n; which = kind; }
         };
-        box({ -hx, lo.y, lo.z }, { hx, belt, hi.z }, 0);
-        if (belt < hi.y - 0.05f) box({ -hx * 0.92f, belt, cz0 }, { hx * 0.92f, hi.y, cz1 }, 1);
+        if (!trace) {
+            box({ -hx, lo.y, lo.z }, { hx, belt, hi.z }, 0);
+            if (belt < hi.y - 0.05f) box({ -hx * 0.92f, belt, cz0 }, { hx * 0.92f, hi.y, cz1 }, 1);
+        }
         for (int w = 0; w < 4; ++w) {
-            const glm::vec3 wc = c->wheel_pos[w], e(0.5f * c->wheel_width, c->wheel_radius, c->wheel_radius);
-            box(wc - e, wc + e, 2);
+            if (bullet_mark::tyre(la-c->wheel_pos[w],ld,.5f*c->wheel_width,c->wheel_radius,t_car,n_car)) which = 2;
         }
         if (t_car > 1.0f || t_car >= best) return;
         // (in through a window - the cabin's face within a window's box: the glass is car_glass_ray's, whoever sits
@@ -126,6 +146,7 @@ bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::
             if (t_car > 1.0f || t_car >= best) return;
         }
         best = t_car;
+        if (panel) *panel = SIZE_MAX;
         car = c;
         n_out = glm::normalize(glm::vec3(c->st.body * glm::vec4(n_car, 0.0f)));
     };
@@ -136,12 +157,20 @@ bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::
     return true;
 }
 
-void VulkanEngine::car_shot_apply(JeepState& J, glm::vec3 hit, glm::vec3 dir, bool ours) {
+void VulkanEngine::car_shot_apply(JeepState& J, glm::vec3 hit, glm::vec3 dir, bool ours, size_t panel, glm::vec3 normal, float scale) {
     if (!cdmg_ || g_off()) return;
     auto* C = cdmg_->car(J, true);
     if (!C || !C->model) return;
     const glm::mat4 inv = glm::inverse(J.st.body);
     const glm::vec3 lp(inv * glm::vec4(hit, 1.0f)), ld(inv * glm::vec4(dir, 0.0f));
+    if (panel < jeep_draw_.size() && !C->st.exploded) {
+        Decal d;
+        d.panel = panel;
+        d.ttl = 300.f;
+        const auto local = glm::inverse(jeep_draw_[panel].xf);
+        d.mark = bullet_mark::make(hit, normal, dir, bullet_mark::Paint, scale, frand(spawn_rng_state_)).transformed(local);
+        add_impact_decal(d);
+    }
     const float burn0 = C->st.burn;
     const car_damage::ShotOut o = car_damage::shot(C->st, C->model->pieces, lp, ld, C->model->toughness);
     ++C->changes; C->placed_dirty = true;
@@ -189,6 +218,9 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     auto it = cdmg_->cars.find(&J);
     if (it == cdmg_->cars.end() || !it->second || !it->second->model) return;
     CarDamageState::Car& C = *it->second;
+    std::erase_if(decals_, [&](const Decal& d) {
+        return d.panel >= J.draw_first && d.panel - J.draw_first < J.n_parts();
+    });
     if (C.st.gen == 0 && C.st.marks.empty() && !C.blackened) return;
     for (int p = 1; p < car_damage::kPieces; ++p) if (C.debris[p] && physics_) { physics_->remove_body(C.debris[p]); C.debris[p] = 0; }
     for (int w = 0; w < 4; ++w) if (C.wdebris[w] && physics_) { physics_->remove_body(C.wdebris[w]); C.wdebris[w] = 0; }

@@ -2,14 +2,14 @@
 // reference game's deferred decals (its visibility / compaction, tile list and tiled compute
 // shaders; the reading notes are outside the repo, dev/cd-shaders/decals).
 //
-// THE STORE: 8192 records of 80 bytes (state/gpu_decals.h GpuDecalRec = shaders/gpu_decal.glsl
+// THE STORE: 8384 records of 80 bytes (state/gpu_decals.h GpuDecalRec = shaders/gpu_decal.glsl
 // GpuDecal): a box (centre, three half axes - ay the projection axis), a look (decal_looks.glsl: the
 // "atlas" of looks, made in the shader), which G-buffer channels it writes (colour, normal,
 // roughness, wetness), whether it takes any face, people, vehicles, a seed, a tint, a strength and
 // the height-aware ratio, and its time: birth, life, fade-in, fade-out on the store's clock - the GPU
-// ages them, the CPU writes a record only when a decal is made. Slots [0, 1024) hold the authored set
+// ages static marks. Slots [0, 1024) hold the authored set
 // near the camera (ground_fx.cpp's moss, damp, litter, dirt, oil, mud: written again when its cell
-// changes); [1024, 8192) are a RING for marks - the gun's scorch and holes, dried blood, tyre marks,
+// changes). [1024,1216) follow moving objects. [1216,8384) are a ring of impacts, dried blood, tyre marks,
 // crater earth: the oldest is written over, and the ring's oldest 256 fade out before that happens.
 // The CPU keeps a copy; each frame-in-flight copy on the GPU (host-visible) takes only the slots
 // changed since it was last written.
@@ -122,7 +122,7 @@ void VulkanEngine::gpu_decal_add(const GpuDecalSpec& s) {
     if (!gpu_decals_on()) return;
     if (!std::isfinite(s.c.x + s.c.y + s.c.z) || glm::dot(s.ay, s.ay) <= 0.0f) return;
     GpuDecalState& S = *gd_state(gdec_);
-    const uint32_t slot = GpuDecalState::kAuthored + S.ring_head;
+    const uint32_t slot = GpuDecalState::kFirstMark + S.ring_head;
     S.rec[slot] = gd_record(s, gd_clock(S));
     S.changed[slot] = ++g_seq;
     S.used = std::max(S.used, slot + 1);
@@ -147,6 +147,7 @@ void VulkanEngine::gpu_decals_authored(const std::vector<GpuDecalSpec>& set) {
 }
 
 void VulkanEngine::gpu_decals_shift(glm::dvec2 s) {
+    for (auto& d : decals_) if (!d.moving()) d.mark.pos -= glm::vec3(float(s.x), 0.f, float(s.y));
     if (!gdec_) return;
     GpuDecalState& S = *gdec_;
     for (uint32_t i = 0; i < S.used; ++i) {
@@ -270,6 +271,10 @@ static bool gd_init(VkDevice dev, VmaAllocator al, GS& S, VkFormat scene_fmt, Vk
         F.store = gd_buffer(al, sizeof(GpuDecalRec) * GS::kCap, sb, true, F.store_alloc, &F.store_map);
         F.rb = gd_buffer(al, 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, F.rb_alloc, nullptr);
         if (!F.store || !F.store_map || !F.rb) return false;
+        // The first impact can extend the tested range across unfilled authored
+        // or moving slots. An untouched record must have zero-length axes.
+        std::memset(F.store_map, 0, sizeof(GpuDecalRec)*GS::kCap);
+        vmaFlushAllocation(al, F.store_alloc, 0, VK_WHOLE_SIZE);
         {   // (the read-back: host-readable)
             vmaDestroyBuffer(al, F.rb, F.rb_alloc);
             VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
@@ -339,7 +344,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
             log::warnf("[decals] the GPU decals could not be set up (shader missing?): the old route draws the decals");
             return;
         }
-        log::infof("[decals] GPU decal store ready: %u slots (%u authored, %u ring)", GpuDecalState::kCap, GpuDecalState::kAuthored, GpuDecalState::kRing);
+        log::infof("[decals] GPU decal store ready: %u slots (%u authored, %u moving, %u ring)", GpuDecalState::kCap, GpuDecalState::kAuthored, GpuDecalState::kMoving, GpuDecalState::kRing);
     }
     static const bool test = std::getenv("VIBE_TEST_DECALS") && std::atoi(std::getenv("VIBE_TEST_DECALS")) != 0;
     static bool test_done = false;
@@ -350,6 +355,30 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
                     [this](const GpuDecalSpec& s) { gpu_decal_add(s); });
     }
     S.now = gd_clock(S);
+    // Moving impacts use a bounded range outside the ageing ring. Reuse those slots
+    // every frame so a moving door never leaves a stamp behind in the street.
+    uint32_t moving = 0;
+    for (const auto& d : decals_) {
+        if (!d.moving()) continue;
+        bullet_mark::Frame m;
+        if (!decal_world(d, m)) continue;
+        GpuDecalSpec spec;
+        spec.c = m.pos; spec.ax = m.x; spec.ay = m.y; spec.az = m.z;
+        spec.look = m.look();
+        spec.flags = kAlbedo | kNormal | kRough | kVehicles;
+        spec.strength = std::clamp((d.ttl-d.age)/5.f, 0.f, 1.f);
+        spec.seed = m.seed;
+        const uint32_t slot = GpuDecalState::kAuthored + moving++;
+        S.rec[slot] = gd_record(spec, 0.f);
+        S.changed[slot] = ++g_seq;
+    }
+    for (uint32_t i = moving; i < S.moving_n; ++i) {
+        const uint32_t slot = GpuDecalState::kAuthored + i;
+        S.rec[slot] = {};
+        S.changed[slot] = ++g_seq;
+    }
+    S.moving_n = moving;
+    if (moving) S.used = std::max(S.used, GpuDecalState::kAuthored + moving);
     GpuDecalState::PerFrame& F = S.fr[frame_number_ % kFrameOverlap];
 
     // (this frame slot's last use has finished: its read-back can be read)
@@ -421,7 +450,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     pc.eye = glm::vec4(fv.eye_pos, S.now);
     pc.screen = glm::vec4(float(W), float(H), float(tx), float(ty));
     pc.params = glm::vec4(float(S.used), 260.0f, 0.5f * float(H) * std::abs(fv.proj[1][1]), 0.75f);
-    pc.ring = glm::uvec4(GpuDecalState::kAuthored, GpuDecalState::kRing, GpuDecalState::kAuthored + S.ring_head, S.ring_wrapped ? 1u : 0u);
+    pc.ring = glm::uvec4(GpuDecalState::kFirstMark, GpuDecalState::kRing, GpuDecalState::kFirstMark + S.ring_head, S.ring_wrapped ? 1u : 0u);
 
     auto compute_to_compute = [&](VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
         mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;

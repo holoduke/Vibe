@@ -1618,6 +1618,15 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                 P.verts.resize(lm.verts.size());
                 std::memcpy(P.verts.data(), lm.verts.data(), lm.verts.size() * sizeof(Vertex));
                 P.idx = lm.idx;
+                if (P.paint || lm.tex_albedo == -6 || lm.tex_albedo == -13 || lm.tex_albedo == -14 ||
+                    g.name == "s_carbon" || g.name == "s_titanium" || g.name == "j_steel") {
+                    auto& panel = dmodel->panels.emplace_back();
+                    panel.offset = P.offset;
+                    panel.positions.reserve(P.verts.size());
+                    for (const Vertex& v : P.verts) panel.positions.push_back(v.position);
+                    panel.indices = P.idx;
+                    panel.build();
+                }
                 dmodel->parts.push_back(std::move(P));
             }
             if (pool_only && !known(gi)) {

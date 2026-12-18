@@ -539,17 +539,10 @@ void VulkanEngine::gfx_decals_frame() {
     };
     for (const D& d : G.placed) consider(d.c, d.kind, d.ax, d.ay, d.az, d.strength, d.seed, d.ratio, 160.0f);
     for (const auto& d : decals_) {
-        if (d.parent_body_id != 0 || d.age < 0.5f) continue;
-        const float life = 1.0f - d.age / d.ttl;
-        const float nl = glm::length(d.normal);
-        if (life <= 0.0f || nl < 1e-5f) continue;
-        const glm::vec3 n = d.normal / nl;
-        const glm::vec3 ref = std::abs(n.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
-        const glm::vec3 x = glm::normalize(glm::cross(ref, n)), z = glm::cross(n, x);
-        const float rad = d.size * 1.6f;
-        consider(d.pos, kScorch, x * rad, n * 0.14f, z * rad, std::min(1.0f, (d.age - 0.5f) * 2.0f) * std::min(1.0f, life * 4.0f),
-                 gfx_hash(d.pos.x, d.pos.y, d.pos.z), 0.6f, 200.0f);
-        consider(d.pos, kHole, x * (rad * 0.18f), n * 0.08f, z * (rad * 0.18f), std::min(1.0f, life * 4.0f), 0.5f, 1.0f, 60.0f);
+        if (d.moving()) continue;
+        const auto& m = d.mark;
+        consider(m.pos, m.look(), m.x, m.y, m.z,
+                 std::clamp((d.ttl-d.age)/5.f, 0.f, 1.f), m.seed, 1.f, 100.f);
     }
     if (cand.empty()) return;
     std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });

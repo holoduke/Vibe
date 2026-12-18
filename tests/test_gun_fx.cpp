@@ -2,12 +2,71 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/gun_fx.h"
+#include "engine/car_panel_hit.h"
 #include "anim/pistol_hold.h"
 #include "anim/rook_hold.h"
 #include <algorithm>
 #include <string_view>
 
 using namespace vibe::gunfx;
+
+TEST_CASE("gunfx: the wheel arch stays clear and a later panel block can stop the ray", "[gunfx]") {
+    namespace bm = vibe::bullet_mark;
+    glm::vec3 n{};
+    float t = 2.f;
+    CHECK_FALSE(bm::tyre({-1,.37f,.37f},{2,0,0},.12f,.4f,t,n));
+    CHECK(bm::tyre({-1,.19f,.15f},{2,0,0},.12f,.4f,t,n));
+    CHECK(std::abs(t-.44f) < 1e-5f);
+    CHECK(bm::tyre({0,1,0},{0,-2,0},.12f,.4f,t,n));
+    CHECK(std::abs(t-.30f) < 1e-5f);
+    bm::Panel panel;
+    panel.positions = {{0,0,0},{0,1,0},{0,0,1},{5,0,0},{5,1,0},{5,0,1}};
+    for (int i=0; i<32; ++i) panel.indices.insert(panel.indices.end(), {0,1,2});
+    panel.indices.insert(panel.indices.end(), {3,4,5});
+    panel.build();
+    CHECK(panel.trace({4,.3f,.4f},{5,0,0},t,n));
+    CHECK(std::abs(t-.2f) < 1e-5f);
+    CHECK_FALSE(panel.trace({4,.3f,.4f},{2,0,0},t,n));
+}
+
+TEST_CASE("gunfx: marks keep a metric frame under grazing hits and moving doors", "[gunfx]") {
+    namespace bm = vibe::bullet_mark;
+    const glm::vec3 p(0.9f,0.8f,1.3f), n(1,0,0);
+    const auto head = bm::make(p,n,-n,bm::Paint,1.f,.7f);
+    const auto rake = bm::make(p,n,{-.01f,0,1},bm::Paint,1.f,.7f);
+    CHECK(glm::length(head.x) == glm::length(head.z));
+    CHECK(glm::length(rake.x) > glm::length(head.x)*1.8f);
+    CHECK(glm::length(rake.x) < glm::length(head.x)*2.f);
+    CHECK(glm::dot(rake.x,glm::vec3(0,0,1)) > 0.f);
+    CHECK(glm::dot(rake.x,rake.y) == 0.f);
+    CHECK(glm::dot(rake.z,rake.y) == 0.f);
+    const glm::mat4 door(glm::vec4(0,0,1,0),glm::vec4(0,1,0,0),glm::vec4(-1,0,0,0),glm::vec4(32,10,75,1));
+    const auto moved = rake.transformed(door);
+    CHECK(glm::distance(moved.pos,glm::vec3(30.7f,10.8f,75.9f)) < .0001f);
+    CHECK(glm::distance(moved.y,glm::vec3(0,0,.047f)) < .0001f);
+    CHECK(moved.seed == rake.seed);
+    CHECK(moved.look() == rake.look());
+    CHECK(glm::length(bm::make(p,n,-n,bm::Soil,1.f,.7f).z) > glm::length(head.z));
+    CHECK(glm::length(bm::make(p,n,-n,bm::Paint,.54f,.7f).z) < glm::length(head.z));
+}
+
+TEST_CASE("gunfx: a finite shot finds the nearest panel from either side and passes through open space", "[gunfx]") {
+    using vibe::bullet_mark::triangle;
+    const glm::vec3 a(0,0,0), b(0,1,0), c(0,0,1), p(-1,.2f,.2f), step(3,0,0);
+    glm::vec3 n{};
+    float t = 2.f;
+    CHECK_FALSE(triangle(p,step*.25f,a,b,c,t,n));
+    CHECK_FALSE(triangle(p,{0,1,0},a,b,c,t,n));
+    CHECK_FALSE(triangle({-1,.8f,.8f},step,a,b,c,t,n));
+    CHECK(t == 2.f);
+    REQUIRE(triangle(p,step,c,b,a,t,n));
+    CHECK(std::abs(3*t-1.f) < 1e-5f);
+    CHECK(glm::dot(n,step) < 0.f);
+    CHECK_FALSE(triangle(p-glm::vec3(1,0,0),step,a,b,c,t,n));
+    REQUIRE(triangle({.5f,.2f,.2f},-step,a,b,c,t,n));
+    CHECK(glm::dot(n,step) > 0.f);
+    CHECK(std::abs(3*t-.5f) < 1e-5f);
+}
 
 TEST_CASE("gunfx: the flash pool never grows past its cap and writes over the oldest", "[gunfx]") {
     Ring<Flash, 8> r;

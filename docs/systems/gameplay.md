@@ -1031,6 +1031,14 @@ The three gaps the police round left for the animation code (above, "For the ani
 - `arms()`' new blocks are out of line (`out_of_line`, as `engine/fn_part.h`).
 - Tests `[pistol]`; pictures `build/trshot/pistol_*.png`.
 
+## Bullet impacts
+
+`player/combat.cpp` uses one projected mark per impact. The shot direction sets its long axis. Pistol shots and pellets leave smaller holes. The terrain projection accounts for close ground relief. `shaders/bullet_mark.glsl` shades the cavity, torn paint, exposed aggregate, fracture lines and displaced soil. The deferred pass changes normals and roughness on meshes and tints the already lit terrain. A mark changes the apparent depth of a surface. Voxel destruction, tyre damage, glass breakage and the vehicle dent simulation still run separately.
+
+`car_shot.cpp` traces painted panels in the local frame of each drawn part, including doors. Models share the original triangles, grouped into blocks of 32 for rejection in `engine/car_panel_hit.h`. The collision check uses the projectile tip and a small allowance for the gap to the paint. The glass and occupant tests run up to the nearest panel. Wheel tests use finite cylinders. Severely crumpled panels can move away from the original triangles.
+
+Static impacts stay in the GPU ring for up to 90 seconds. Moving props and vehicle parts have 192 reusable slots before the ring. Panel marks follow the draw transform for up to five minutes and clear on repair or reassignment. `VIBE_LOG_BOLT=1` logs the material and panel. The `gunfx` tests cover the segment, wheel and mark transforms.
+
 ## Gunfire's look and reloading (2026-12-13, agent "gunfx")
 
 The owner: "Improve shooting visuals. Tracers, flash etc.", then "Reloading", then "the bouncing of bullets not very realistic.
