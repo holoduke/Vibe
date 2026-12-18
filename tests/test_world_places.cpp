@@ -1,5 +1,6 @@
 #include "engine/world_places.h"
 #include "npc/gallery.h"
+#include "engine/gallery_targets.h"
 #include "engine/vk_engine/people/cat_mesh.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
@@ -113,7 +114,7 @@ static bool in_shoreside(float x, float z) {
     if (x>8 && x<678 && z>-4790 && z<-4640) return true;
     if (x > 1768 && x < 1876 && z > 4150 && z < 4209) return true; // hotel restaurants and rock clearance
     // Reclaimed port and its clearance margins, added after the legacy terrain rules.
-    if (x > 480 && x < 584 && z > 1868 && z < 2016) return true; // gallery terrace and blend
+    if (x > 480 && x < 584 && z > 1868 && z < 2048) return true; // gallery terrace and blend
     if (x > 2136 && x < 2264 && z > 4346 && z < 4574) return true;
     if (x > 1545.0f - 45.0f && x < 1617.0f + 45.0f && z > 1999.0f - 45.0f && z < 2051.0f + 45.0f) return true;      // (and the road works depot, 2026-12-04: made after the code's lists too)
     if (x > 1356.0f - 45.0f && x < 1440.0f + 45.0f && z > 2215.0f - 45.0f && z < 2300.0f + 45.0f) return true;
@@ -525,6 +526,51 @@ TEST_CASE("street cat skin is valid at each detail level", "[cats][places]") {
     }
 }
 
+TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", "[places][gallery]") {
+    using M = impact_sparks::Mat;
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.col");
+    REQUIRE(file.good());
+    struct Box { glm::vec3 lo, hi; };
+    std::vector<Box> boxes;
+    int bays=0;
+    for (std::string line; std::getline(file,line); ) {
+        std::istringstream input(line);
+        std::string kind;
+        input >> kind;
+        if (kind=="box") {
+            Box b;
+            REQUIRE(input >> b.lo.x >> b.lo.y >> b.lo.z >> b.hi.x >> b.hi.y >> b.hi.z);
+            boxes.push_back(b);
+        } else if (kind=="bay") {
+            float x,y,z;
+            REQUIRE(input >> x >> y >> z);
+            CHECK(z < -18.f);
+            CHECK(std::abs(x) > 4.f);
+            ++bays;
+        }
+    }
+    CHECK(bays==14);
+    for (const auto& lane : gallery_targets::lanes) {
+        for (bool steel : {false,true}) {
+            const float dx=steel ? 1.18f : 0.f;
+            const float distance=float(steel ? lane.steel : lane.card);
+            const float y=steel ? 1.33f : 1.45f;
+            CAPTURE(lane.x,steel,distance);
+            float first=200.f;
+            for (const auto& b : boxes) {
+                if (b.hi.y<y || b.lo.y>y || b.lo.z<1.f) continue;
+                const float x=lane.x+dx*(b.lo.z-1.f)/distance;
+                if (x>=b.lo.x && x<=b.hi.x) first=std::min(first,b.lo.z-1.f);
+            }
+            REQUIRE(first==distance);
+            const glm::vec3 face(lane.x+dx,y,1.f+first);
+            CHECK(gallery_targets::material(face,M::Stone)==(steel ? M::Metal : M::Wood));
+            CHECK(gallery_targets::material(face+glm::vec3(.5f,0,0),M::Stone)==M::Stone);
+            CHECK(gallery_targets::material(face+glm::vec3(0,0,.2f),M::Stone)==M::Stone);
+        }
+    }
+}
+
 TEST_CASE("Gulls Eye operates by day and plays each cue once across frame rates", "[places][gallery]") {
     using namespace vibe::npc::gallery;
     CHECK_FALSE(open(8.99f));
@@ -886,10 +932,13 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     // The northern Shoreside blocks extend to z=2536. Check the terrace and its new sunken street separately.
     CHECK(std::abs(R.ground(40.f, 1900.f, 2545.f) - 48.5f) < .001f);
     CHECK(std::abs(R.ground(40.f, 1900.f, 2563.f) - 48.1f) < .001f);
-    // The gallery terrace now extends to z=1992. Its approach stayed at z=1892.
-    CHECK(std::abs(R.ground(40.f, 532.f, 1988.f) - 60.48f) < .001f);
-    CHECK(R.blocked(R.layer("rocks"),532.f,1996.f,0.f));
-    CHECK_FALSE(R.blocked(R.layer("rocks"),532.f,2004.f,0.f));
+    // Beyond the longest plate and card the natural hill rises again.
+    CHECK(std::abs(R.ground(76.f, 530.f, 2019.f) - 60.48f) < .001f);
+    CHECK(R.blocked(R.layer("rocks"),530.f,2019.f,0.f));
+    CHECK(R.ground(76.f,530.f,2035.f) > 68.f);
+    CHECK(R.ground(76.f,530.f,2045.f) == 76.f);
+    CHECK(R.ground(76.f,559.f,1988.f) == 76.f);
+    CHECK_FALSE(R.blocked(R.layer("rocks"),532.f,2036.f,0.f));
     CHECK(std::abs(R.ground(40.f,680.f,-3600.f)-60.f)<.001f);
     // The hills beneath the asphalt are independent of the narrow road shelves.
     CHECK(std::abs(R.ground(40.f,1178.f,-3785.f)-72.f)<.001f);
@@ -908,7 +957,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(34.f,1551.133f,1827.129f)-65.32f)<.001f);
     CHECK(std::abs(R.ground(36.f,1527.17f,1827.129f)-65.72f)<.001f);
     // The wider lookout bank and the gravel recess are checked above in [spotting].
-    CHECK(print == 18007770344590692526ull);
+    CHECK(print == 10692865038531932759ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

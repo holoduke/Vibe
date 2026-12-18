@@ -91,8 +91,11 @@ TEST_CASE("garden: terrace plants stand in the raised soil in every bed", "[gard
         if (quay) {
             for (float x : {-37.f, -18.f, 0.f, 18.f, 37.f}) check_bed(x, 8.5f, .54f, 3.38f, .59f);
         } else {
-            for (float x : {9.f, 21.f})
-                for (float z : {10.f, 28.f, 46.f, 64.f}) check_bed(x, z, 3.2f, 1.42f, .49f);
+            // The clubhouse and parking islands keep all planting behind the firing line.
+            for (float x : {5.f,9.94f,20.06f,25.f}) check_bed(x,-6.39f,.66f,.42f,.51f);
+            for (float x : {5.24f,10.06f,20.06f,24.76f}) check_bed(x,-9.23f,1.36f,.8f,.51f);
+            for (int j=0; j<4; ++j) check_bed(-5.2f-j*5.73f,-9.23f,1.76f,.8f,.51f);
+            for (float x : {-26.59f,26.59f}) check_bed(x,-14.1f,.78f,3.53f,.51f);
         }
         CHECK(planted == spots.size());
     }

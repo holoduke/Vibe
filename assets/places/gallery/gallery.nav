@@ -1,11 +1,27 @@
-node west -18 0 -7
-node centre -10 0 -7
-node east -2 0 -7
-node booth 12 0 -8
+node west -18 0 -6
+node centre -10 0 -6
+node east -2 0 -6
+node door 1 0 -7
+node walk 7.4 0 -7.65
+node cafe 15 0 -7.65
+node aisle 15 0 -4.98
+node bar 15 0 -1.3
 link west centre
 link centre east
-link east booth
+link east door
+link door walk
+link walk cafe
+link cafe aisle
+link aisle bar
 spot gallery -18 0 1 3.14159
 spot gallery -10 0 1 3.14159
-spot gallery -2 0 1 3.14159
-spot vendor 12 0 -7.3 0
+spot gallery -6 0 1 3.14159
+spot waiter 15 .018 2.26 0
+seat chair 6.260 .496 -3.370 1.57080
+seat chair 8.540 .496 -3.370 -1.57080
+seat chair 11.290 .496 -3.370 1.57080
+seat chair 13.570 .496 -3.370 -1.57080
+seat chair 16.430 .496 -3.370 1.57080
+seat chair 18.710 .496 -3.370 -1.57080
+seat chair 21.460 .496 -3.370 1.57080
+seat chair 23.740 .496 -3.370 -1.57080

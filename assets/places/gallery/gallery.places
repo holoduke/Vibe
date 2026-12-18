@@ -1,10 +1,12 @@
+# The entrance sits on a paved slab. Only the six lanes cut into the hill behind it.
 place gallery
   order 147
-  shape rect 504 1892 560 1992
+  shape rect 504 1892 560 1922.5
+  shape rect 504 1916 535 2024
   clear rocks 8
   clear trees 8
   clear props 5
   at 532 61 1918
   tag roadside
-  ground flat 60.48 blend 22
+  ground flat 60.48 blend 20
   woods 5 18

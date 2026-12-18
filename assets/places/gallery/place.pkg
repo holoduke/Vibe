@@ -1,24 +1,47 @@
 vibe-place 2
 id gallery
-version 2
+version 3
 slab
 places gallery.places
 roads gallery.roads
-stream main gallery.mesh read 900 free 1250
-level near draw main:* cars
-parked take 0.4 0.68 with main within 180 230
+stream far gallery_far.mesh read 1800 free 2150
+stream main gallery.mesh read 640 free 860
+level near in 480 out 560 draw main:* cars
+level far draw far:*
+parked take 0.46 0.67 with main within 180 230
 col gallery.col
+roomlights 36 58
 nav gallery.nav
-material pavement 38 0.75 0.77 0.78 tile 3
-material stone 24 0.83 0.84 0.87 tile 2
+material pavement 38 0.70 0.72 0.73 tile 3.2
+material tile 41 0.87 0.84 0.78 tile 2.45
+material base 24 0.69 0.66 0.59 tile 2
+material stone 24 0.93 0.9 0.84 tile 2.7
 material soil 9 0.29 0.23 0.17 tile 1.15
-material wood 26 0.91 0.77 0.64 tile 1.4
-material glass -2 0.08 0.16 0.20
-material iron -2 0.16 0.18 0.2
-material teal -1 0.04 0.33 0.37
+material wood 26 0.75 0.59 0.43 tile 1.45
+material oak 17 1.36 1.02 0.69 tile 1.4
+material deck 17 0.97 0.76 0.53 tile 1.5
+material quartz 24 1.22 1.16 1.09 tile 1.3
+material glass -2 0.07 0.18 0.21
+material iron -2 0.18 0.20 0.21
+material steel -2 0.45 0.48 0.48
+material chrome -4 0.80 0.80 0.82
+material brass -2 0.80 0.49 0.15
+material zinc -2 0.32 0.36 0.34
+material ink -1 0.058 0.075 0.076
+material rubber -1 0.046 0.052 0.058
+material olive -6 0.22 0.285 0.175
+material lining 29 0.30 0.336 0.316 tile .9
+material paper -1 0.90 0.84 0.70
+material hessian 29 0.74 0.60 0.38 tile .72
+material burlap 29 0.58 0.50 0.32 tile .77
+material tan -1 0.47 0.36 0.21
+material coffee -1 0.13 0.065 0.02
 material ivory -1 0.98 0.95 0.85
-material red -1 0.77 0.10 0.06
-material yellow -1 1 0.66 0.05
-material light -1 1 0.83 0.54 glow 1.6 1.2 0.7 night lamp 0.45 4
+material sign -1 0.98 0.95 0.85 glow 0.14 0.13 0.11
+material red -1 0.88 0.08 0.04
+material green -1 0.09 0.55 0.28
+material amber -1 1 0.63 0.09
+material orange -1 1 0.29 0.047
+material light -1 1 0.84 0.61 glow 0.95 0.79 0.56
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh gallery.navtiles

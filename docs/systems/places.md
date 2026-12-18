@@ -2,6 +2,29 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Gull's Eye rifle range
+
+The access road enters the car park from the north at (532, 61, 1892). Fourteen bays flank the driveway.
+A crossing leads to the covered firing line and the coffee bar. A solid wall separates the café from the
+lanes. The counter, eight chairs and three shooting positions use the site's daytime visitor schedule.
+
+The firing line is one metre south of the package origin (532, 61, 1918). From left to right as seen
+by visitors, the lanes are numbered 01 through 06. The posted distances start at the line. The visitors
+leave the 10, 25 and 100 metre lanes free. The cut for the lanes ends five metres beyond the 100 metre
+card, where the natural hill forms the backstop. The parking apron alone has a driving pad.
+
+The Blender generator and impact code read the same [lane table](../../src/engine/gallery_lanes.inc).
+Each row gives local X, distance to the card and distance to the steel plate in metres. The plates
+stand 1.18 m east of each lane centre. The physics boxes stop projectiles. After a contact,
+`gallery_targets::material` selects wood or metal for the mark, particles and impact sound.
+Targets are fixed. The NPCs use their existing timed animation and audio cues.
+
+Regenerate the package from the repository root with `blender -b --python tools/gallery/make_gallery.py`,
+then `vibe_placepack assets/places/gallery --far 560` and `vibe_navbake assets/places/gallery`.
+The tracked far mesh omits close details such as sandbag seams and table settings. Regenerate
+`home.roadnet` with `vibe_roadbake` after changing the footprint in `gallery.places`. The
+`[places][gallery]` tests check the physical sightlines and hit materials against the lane table.
+
 ## Airfield departure hall
 
 [The hall exporter](../../tools/airfield/departure_hall.py) runs inside [make_airfield.py](../../tools/airfield/make_airfield.py). The shared apron entrance occupies local X 150–172, Y 41–63. The corridor walls, low ceiling and roof slab all stop at `HALL_END`. The two sides of the timber ceiling follow `wing_soffit` and leave the central skylight clear. The apron doors slide open on the Y axis at X 150.18, Y 51.5. Keep the centre path clear all the way to Operations.
