@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Streaming gardens and vehicle ground](systems/loading-and-streaming.md#streaming-gardens-and-vehicle-ground) updates new planters and nearby wheel surfaces without rebuilding unrelated scenery.
+
 - 2026-12-18. The [GH-08 regional jet](systems/places.md#gh-08-regional-jet) has recessed cabin windows, a curved six-pane windshield and a boarding door that closes when the stairs retract.
 
 - 2026-12-18. [Bullet impacts](systems/gameplay.md#bullet-impacts) follow moving panels and use different surface detail on paint, masonry, asphalt and soil.

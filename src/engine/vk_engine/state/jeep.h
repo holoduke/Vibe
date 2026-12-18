@@ -238,8 +238,7 @@ struct VulkanEngine::JeepState {
     std::future<Patch> patch_job;
     // (jeep.cpp) a patch round centre c, rows [j0, j1) - the same on any thread; and THE NEXT CAR'S FIRST PATCH, started
     // while the player walks to it (prefetch_patch; one for all cars, taken by jeep_feed_world when it fits).
-    struct PatchPrefetch { std::future<Patch> job; glm::vec2 c{1e9f}; uint32_t rev = ~0u; int line = -3; size_t pads = ~size_t(0); };
-    static PatchPrefetch& patch_prefetch() { static PatchPrefetch p; return p; }
+    static std::future<Patch>& patch_prefetch() { static std::future<Patch> p; return p; }
     static void patch_start(Patch& P, glm::vec2 c);
     static void patch_rows(Patch& P, int j0, int j1, float wl, const std::vector<DrivePad>& pads, int my_line);
     static void prefetch_patch(VulkanEngine& E);

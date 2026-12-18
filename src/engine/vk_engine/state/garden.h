@@ -6,12 +6,14 @@
 
 #include "engine/vk_engine.h"
 #include "engine/garden.h"
+#include "engine/garden_stream.h"
 
 #include <vector>
 
 namespace vibe {
 
 struct VulkanEngine::GardenState {
+    garden::LateSlots late;
     std::vector<garden::Spot> spots;     // every plant of every building's planters and pots (world)
 };
 

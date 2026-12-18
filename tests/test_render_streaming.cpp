@@ -3,6 +3,8 @@
 #include "engine/clipmap_scroll.h"
 #include "engine/face_morph_cache.h"
 #include "engine/stream_retire.h"
+#include "engine/garden_stream.h"
+#include "engine/vehicle_ground_patch.h"
 #include "engine/footprint_bounds.h"
 #include "engine/render_upload.h"
 #include "engine/shelter_refresh.h"
@@ -381,6 +383,72 @@ TEST_CASE("Face morph output reuse includes scale, previous pose and physical re
     REQUIRE(slots[0].update(0, 2, w, prev));
     REQUIRE(slots[0].update(1, 2, w, prev));
     REQUIRE(slots[1].update(0, 1, w, prev));
+}
+
+TEST_CASE("Late planters occupy stable slots before the woods pool", "[streaming]") {
+    garden::LateSlots slots;
+    CHECK(slots.claim(1) == UINT32_MAX);
+    slots.reset(44000);
+    CHECK(slots.claim(152) == 44000);
+    CHECK(slots.claim(70) == 44152);
+    CHECK(slots.claim(garden::LateSlots::capacity) == UINT32_MAX);
+    CHECK(slots.claim(garden::LateSlots::capacity - 222) == 44222);
+    CHECK(slots.claim(1) == UINT32_MAX);
+    slots.reset(44222); // a manual replant includes all previous sidecars
+    CHECK(slots.claim(1) == 44222);
+}
+
+TEST_CASE("Vehicle ground refresh tracks local edits separately from wheel coverage", "[streaming]") {
+    using namespace vehicle_ground;
+    const Source want{{-256.f,64.f},7,13.f,4,43,9};
+    auto pending = want;
+    pending.edited(-128.f,0.f,0.f,128.f);
+    pending.edited(-300.f,-100.f,-230.f,-64.f);
+    CHECK(pending.matches(want)); // outside by one metre
+    pending.edited(-256.f,-63.f,-250.f,-63.f);
+    CHECK_FALSE(pending.current(want)); // touches the outer row
+    CHECK(covers(pending.centre, {-142.f,178.f}));
+    CHECK_FALSE(covers(pending.centre, {-141.f,64.f}));
+    CHECK_FALSE(covers(pending.centre, {-256.f,-51.f}));
+
+    auto pre = want;
+    pre.centre.x += 16.f;
+    CHECK(pre.current(want));
+    CHECK_FALSE(pre.matches(want));
+    pre = want; ++pre.lists;
+    CHECK_FALSE(pre.matches(want)); // same number of pads but different heights
+    pre = want; ++pre.pads;
+    CHECK_FALSE(pre.matches(want));
+    pre = want; ++pre.chart;
+    CHECK_FALSE(pre.matches(want));
+    pre = want; ++pre.line;
+    CHECK_FALSE(pre.matches(want)); // under a bridge instead of on it
+    pre = want; pre.water += 1.f;
+    CHECK_FALSE(pre.matches(want));
+}
+
+TEST_CASE("A vehicle patch keeps the kerb apron and ignores distant pad changes", "[streaming]") {
+    using namespace vehicle_ground;
+    struct Pad { float x0,z0,x1,z1,h0,h1; };
+    std::vector<Pad> all{{5,5,50,50,2,4}, {130.5f,-50,182,40,4,8}, {-20,-145,8,-131,1,1}};
+    Source want{{0,0},-1,12.f,0,all.size(),3};
+    CachedSource<Pad> patch;
+    patch.capture(want,all);
+    REQUIRE(patch.local.size() == 2);
+    CHECK(patch.local[0].h0 == 2);
+    CHECK(patch.local[1].h1 == 8);
+    all.push_back({500,501,600,601,12,12});
+    ++want.lists;
+    ++want.pads;
+    patch.check_pads(want,all);
+    CHECK(patch.matches(want));
+    all[0].h1 += .25f;
+    ++want.lists;
+    patch.check_pads(want,all);
+    CHECK_FALSE(patch.matches(want));
+    patch.capture(want,all);
+    CHECK(patch.matches(want));
+    CHECK(patch.local[0].h1 == 4.25f);
 }
 
 TEST_CASE("Texture retirement observes upload completion and descriptor lifetime", "[renderer][streaming]") {

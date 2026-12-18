@@ -27,6 +27,7 @@
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/audio.h"
 #include "engine/lift_synth.h"
+#include "engine/mesh.h"
 #include "engine/world_sound.h"
 #include "game/level.h"
 #include "engine/log.h"
@@ -497,7 +498,11 @@ void VulkanEngine::tower_tick(float dt) {
     }
     if (!T.parts_tried && !T.signs.empty()) {
         T.parts_tried = true;
+        // The entire display set enters reach together. Record all its tiny
+        // vertex and index copies in one submission on the graphics queue.
+        GpuAsyncBatch uploads(device_, graphics_queue_, graphics_queue_family_);
         auto* P = new std::vector<CastleMeshGpu>();
+        P->reserve(T.signs.size() * kGlyphs + 2 * T.buttons.size());
         auto part = [&](game::LevelMesh& m) {
             if (m.idx.empty()) { m.verts.push_back({ glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f, 0.0f }); m.idx = { 0, 0, 0 }; m.bmin = m.bmax = glm::vec3(0.0f); }      // (a blank: never drawn)
             glow_dress(m);

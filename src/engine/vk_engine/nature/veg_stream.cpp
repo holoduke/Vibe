@@ -37,6 +37,7 @@
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
 #include "engine/garden.h"
+#include "engine/vk_engine/state/garden.h"
 #include "engine/tree_roots.h"
 #include <cstring>
 
@@ -165,7 +166,8 @@ struct VulkanEngine::WvState {
 };
 
 uint32_t VulkanEngine::wv_quota(size_t a) const {
-    if (a >= veg_arch_.size() || veg_arch_[a].species > 2 || veg_arch_[a].garden >= 0) return 0;      // (garden plants are not streamed)
+    if (a >= veg_arch_.size() || veg_arch_[a].species > 2) return 0;
+    if (veg_arch_[a].garden >= 0) return garden::LateSlots::capacity + garden::LateSlots::cell_quota;
     size_t n = 0;
     for (const auto& A : veg_arch_) if (A.species <= 2 && A.garden < 0) ++n;
     // Twice an even share: species are not used evenly (pines up high, broadleaf low).
@@ -175,9 +177,14 @@ uint32_t VulkanEngine::wv_quota(size_t a) const {
 // The pool's slots sit between the home tile's ordinary instances and the clustered rocks.
 void VulkanEngine::wv_insert_pool() {
     const uint32_t at = veg_cluster_count_ ? veg_cluster_first_ : uint32_t(veg_inst_cpu_.size());
-    veg_inst_cpu_.insert(veg_inst_cpu_.begin() + at, size_t(kWvPool), VegInstance{});
-    veg_world_first_ = at;
-    if (veg_cluster_count_) veg_cluster_first_ += kWvPool;
+    // Reserve late home plants before the world slots so a change of chart or
+    // a woods reset cannot return their indices to the free list.
+    if (!garden_) garden_ = new GardenState();
+    garden_->late.reset(at);
+    constexpr uint32_t slots = garden::LateSlots::capacity + kWvPool;
+    veg_inst_cpu_.insert(veg_inst_cpu_.begin() + at, size_t(slots), VegInstance{});
+    veg_world_first_ = at + garden::LateSlots::capacity;
+    if (veg_cluster_count_) veg_cluster_first_ += slots;
     else veg_cluster_first_ = uint32_t(veg_inst_cpu_.size());
 }
 
@@ -271,7 +278,8 @@ void VulkanEngine::wv_reset() {
     for (uint32_t i = 0; i < kWvPool; ++i) S.free_slots[i] = kWvPool - 1 - i;
     S.arch_used.assign(veg_arch_.size(), 0);
     S.arch_quota.resize(veg_arch_.size());
-    for (size_t a = 0; a < S.arch_quota.size(); ++a) S.arch_quota[a] = wv_quota(a);
+    for (size_t a = 0; a < S.arch_quota.size(); ++a)
+        S.arch_quota[a] = veg_arch_[a].garden >= 0 ? garden::LateSlots::cell_quota : wv_quota(a);
     wv_cols_.clear();
     S.scan_eye = glm::vec3(1e9f);
     S.dirty = true;

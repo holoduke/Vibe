@@ -2,6 +2,20 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Streaming gardens and vehicle ground
+
+Home packages that arrive during play append their plants through `garden_line`. The placement uses the same archetypes, transforms, wind and indoor flags as startup. `wv_insert_pool` reserves 2,048 inactive entries immediately before the streamed woods. Each addition marks its changed instances, bounds and shadows for upload. A full placement absorbs the additions and resets the reserve. If an entire planter cannot fit, the normal replant path picks it up. Each garden archetype has separate draw capacity for up to 512 plants in distant woodland cells.
+
+The car samples a 128 × 128 height grid at 2 m intervals. The active car and the prefetch for the next car each track their own input in `vehicle_ground_patch.h`. A terrain edit touching the grid marks it for refresh. A package list change only triggers fresh samples if the local pads changed. Keep pads within 3.5 m of the grid edge, in source order, to preserve overlapping ramps and the kerb blend.
+
+The installed grid stays under the wheels while a worker prepares its successor. If the source changes again before completion the stale result is discarded. The first physics step after a relocation and the 12 m safety margin at the grid edge still require valid ground.
+
+At the hotel, `tower_tick` records geometry for the lift indicators, labels and button lights in one `GpuAsyncBatch`. The draw pass still selects the current floor and button states separately.
+
+To repeat the travel check, start the held camera at (1310, 101, −470) and set `VIBE_TEST_ROUTE=220;135,35,1310,-470,1616,545,1500,830,1890,2440,1799,3960,1768,4096`, `VIBE_LOG_FRAME_TIMES=220` and `VIBE_LOG_CPU_STALL=1`. Run 2,620 frames through `tools/dev/run.sh` at 1280 × 720. Check the last frame statistics and compare the package names, parts and triangles on arrival.
+
+Local run on 2026-12-18, 2,300 measured frames after warm-up. The same 67 scenery groups arrived with matching part and triangle counts. The slowest frame dropped from 1,062.2 to 16.7 ms and frames over 50 ms dropped from seven to zero. Median frame time was 8.55 ms before and 8.60 ms after. This test measures stalls along a specific route.
+
 ## Startup and measurement (2026-12-17)
 
 From the Windows game directory run `python tools/perf/boot.py --exe build/vibe.exe`.

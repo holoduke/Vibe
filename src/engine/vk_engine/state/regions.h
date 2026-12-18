@@ -8,6 +8,7 @@
 #include "engine/vk_engine.h"
 #include "engine/region_tile.h"
 #include "engine/sector.h"
+#include "engine/vehicle_ground_patch.h"
 
 #include <chrono>
 #include <future>
@@ -19,6 +20,7 @@
 namespace vibe {
 
 struct VulkanEngine::RegionState {
+    vehicle_ground::CachedSource<DrivePad> vehicle, prefetch; // ground sampled for the active car and the next one
     // (how near a tile is loaded and how far it is freed: per level of detail - region::kLoadM, kFreeM)
 
     region::Store store;
@@ -101,7 +103,7 @@ struct VulkanEngine::RegionState {
 // and part of the ground a moment later. It is saved with the region's tiles: the world keeps it.
 void region_crater_request(const glm::dvec3& G, double bowl_radius, double depth);
 // Counts every change of the stored ground that is in use (a crater written, a tile joining or leaving the set):
-// whoever keeps a copy of the ground's height (the driven car's patch: jeep.cpp jeep_feed_world) makes it again.
+// For local vehicle patches the bounds in regions_box_changed are more selective.
 uint32_t region_ground_rev();
 
 } // namespace vibe

@@ -779,7 +779,6 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
         if (!spots.empty()) wv_plants_set(pk.id, spots);
     } else {
         for (const std::string& g : D.garden) if (garden_line(g.c_str(), b)) ++plants;     // (trees in islands, planters: garden_world.cpp)
-        if (plants > 0 && S.started) veg_replant_request_ = true;      // (planting that arrives late stands after the next replant: veg_zones.cpp)
     }
     if (!D.decks.empty()) cover::home().set(pk.id, D.decks);          // (in home coordinates: what home's chart asks; another chart's copy is pkg_lists_sync's)
     // A bay (the sidecar's `bay`, a design's `park` on each of its plots): has it a car, and which.

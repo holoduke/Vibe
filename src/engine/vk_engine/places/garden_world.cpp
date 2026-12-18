@@ -27,7 +27,23 @@ namespace vibe {
 bool VulkanEngine::garden_line(const char* line, glm::vec3 base) {
     if (line[0] != 'p') return false;                  // (planter / pot / plant: the rest of a .col file goes by)
     if (!garden_) garden_ = new GardenState();
-    return garden::parse_line(line, base, garden_->spots);
+    const size_t old = garden_->spots.size();
+    if (!garden::parse_line(line, base, garden_->spots)) return false;
+    // During startup these spots go into the ordinary placement. After that,
+    // a sidecar only dirties its own instances, bounds and shadow candidates.
+    if (!garden_->late.ready() || std::getenv("VIBE_NO_GARDEN")) return true;
+    const auto first = garden_->late.claim(garden_->spots.size() - old);
+    if (first == UINT32_MAX) {
+        veg_replant_request_ = true; // overflow is rare, and a rebuild keeps all the spots
+        return true;
+    }
+    for (size_t i = old; i < garden_->spots.size(); ++i) {
+        const auto index = first + uint32_t(i-old);
+        if (!garden_instance(garden_->spots[i], veg_inst_cpu_[index])) continue;
+        touch_veg_instance(index);
+        veg_rt_valid_ = false;
+    }
+    return true;
 }
 
 // One plant as a vegetation instance (what garden_instances does for each of home's; a far package's planting asks it

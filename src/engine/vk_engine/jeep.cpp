@@ -64,7 +64,7 @@
 #include "engine/vk_engine/state/medic.h"
 #include "engine/vk_engine/state/quarry.h"
 #include "engine/vk_engine/state/works.h"      // (2026-12-05: the road works' vehicles and the recovery trucks can be taken)
-#include "engine/vk_engine/state/regions.h"      // (region_ground_rev: the driven car's ground patch)
+#include "engine/vk_engine/state/regions.h"      // ground patches for the current car and the next one
 #include "engine/car_damage.h"
 #include "engine/car_inner_parts.h"
 #include "npc/car_kinds.h"
@@ -121,8 +121,6 @@ bool g_test_left = false;       // ([carsnd] VIBE_TEST_KEYS X got the driver out
 // (the same index as npc_cars_), and whose they are - another agent's car starts at rest.
 struct NpcRide { npc::AxleRide f, r; uint64_t frame = 0; int agent = -1; float cool = 0.0f; };
 std::vector<NpcRide> g_npc_ride;
-uint32_t g_patch_ground_rev = 0;      // the stored ground's revision the driven car's patch was made from (jeep_feed_world)
-int g_patch_line = -2;      // the road the driven car was on when its ground patch was made (jeep_feed_world)
 int g_roll_clip = 0;
 // (the cars' mesh files parsed once while the car list is made - init_jeep: several cars share a
 //  model in other paint; each still gets meshes of its own, its damage dents them - then dropped)
@@ -169,8 +167,8 @@ std::vector<game::MeshGroup> car_mesh_groups(const std::string& path) {
     return it->second;
 }
 
-constexpr int   kPatchN = 128;
-constexpr float kPatchCell = 2.0f;
+constexpr int   kPatchN = vehicle_ground::samples;
+constexpr float kPatchCell = vehicle_ground::spacing;
 bool g_car_tune_old = false;            // VIBE_CAR_TUNE=old: the handling before 2026-11-27 (init_jeep)
 
 // How much light falls on the ground from the sky by day, in lux, for the sun's height (degrees)
@@ -2023,10 +2021,10 @@ void VulkanEngine::JeepState::patch_rows(Patch& P, int j0, int j1, float wl, con
                 for (const DrivePad& p : pads) {
                     const float dx = std::max({ p.x0 - x, x - p.x1, 0.0f }), dz = std::max({ p.z0 - z, z - p.z1, 0.0f });
                     const float d = std::max(std::sqrt(dx * dx + dz * dz) - kPatchCell, 0.0f);
-                    if (d > 1.5f) continue;
+                    if (d > vehicle_ground::kerb_blend) continue;
                     const float t = glm::clamp((x - p.x0) / std::max(p.x1 - p.x0, 0.01f), 0.0f, 1.0f);
                     const float ph = glm::mix(p.h0, p.h1, t);
-                    gh = std::max(gh, glm::mix(ph, gh, d / 1.5f));
+                    gh = std::max(gh, glm::mix(ph, gh, d / vehicle_ground::kerb_blend));
                 }
             if (float dh = 0.0f; gh < 1e29f && highway::deck(x, z, dh)) gh = std::max(gh, dh);       // (a bridge's deck)
             if (float dh = 0.0f; gh < 1e29f && my_line >= 0 && highway::deck_of(my_line, x, z, dh)) gh = std::max(gh, dh);       // (the flyover it is on)
@@ -2038,11 +2036,11 @@ void VulkanEngine::JeepState::patch_rows(Patch& P, int j0, int j1, float wl, con
 // taken, jeep_feed_world uses it if it is for the same centre, road, pads and stored ground - waiting for the rest of
 // it only when the player was quicker than the job (the job is ~150 ms on one thread; the walk takes seconds).
 void VulkanEngine::JeepState::prefetch_patch(VulkanEngine& E) {
-    PatchPrefetch& pre = patch_prefetch();
+    auto& pre = patch_prefetch();
     // VIBE_NO_PATCH_PREFETCH=1: the first patch of a car is only made when it is taken (to compare)
     static const bool off = std::getenv("VIBE_NO_PATCH_PREFETCH") != nullptr;
     if (off || !E.jeep_ || (E.frame_number_ % 8u) != 0u) return;
-    if (pre.job.valid() && pre.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;      // (one at a time)
+    if (pre.valid() && pre.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;      // (one at a time)
     const JeepState* best = nullptr; float bd = 14.0f;
     for (const JeepState* c : E.jeep_all_) {
         if (c == E.jeep_ || !c->posed || (c->net_owner && c->net_driven)) continue;
@@ -2053,9 +2051,13 @@ void VulkanEngine::JeepState::prefetch_patch(VulkanEngine& E) {
     const glm::vec3 pos(best->st.body[3]);
     const glm::vec2 c = glm::round(glm::vec2(pos.x, pos.z) / 16.0f) * 16.0f;
     const int line = highway::on_line(pos.x, pos.z, pos.y);
-    if (pre.job.valid() && pre.c == c && pre.rev == region_ground_rev() && pre.line == line && pre.pads == E.drive_pads_.size() + size_t(E.pkg_lists_gen() << 20)) return;     // (made already)
-    pre.c = c; pre.rev = region_ground_rev(); pre.line = line; pre.pads = E.drive_pads_.size() + size_t(E.pkg_lists_gen() << 20);
-    pre.job = std::async(std::launch::async, [c, wl = E.rt_.water_level, pads = E.drive_pads_, line]() {
+    const vehicle_ground::Source want{c, line, E.rt_.water_level, globe::chart_serial(),
+                                      E.drive_pads_.size(), E.pkg_lists_gen()};
+    auto& source = E.rg_->prefetch;
+    source.check_pads(want, E.drive_pads_);
+    if (pre.valid() && source.matches(want)) return;
+    source.capture(want, E.drive_pads_);
+    pre = std::async(std::launch::async, [c, wl = want.water, pads = source.local, line]() {
         jobs::Background bg;
         JeepState::Patch P;
         patch_start(P, c);
@@ -2069,63 +2071,55 @@ void VulkanEngine::jeep_feed_world() {
     const glm::vec3 pos(J.st.body[3]);
     const glm::vec2 p2(pos.x, pos.z);
     // -- the ground patch --
-    // At circuit speeds a delayed ground job can still be in flight when
-    // the front wheels reach the last rows. Keep 12 metres for wheelbase
-    // and motion. After a grid relocation, discard a stale job entirely.
-    constexpr float usable=.5f*float(kPatchN-1)*kPatchCell-12.f;
-    auto covered=[&](glm::vec2 centre) {
-        const auto d=glm::abs(p2-centre);
-        return std::max(d.x,d.y)<usable;
+    const auto covered = [&](glm::vec2 c) { return vehicle_ground::covers(c,p2); };
+    const glm::vec2 c = glm::round(p2 / 16.f) * 16.f;
+    const int line = highway::on_line(pos.x,pos.z,pos.y);
+    const vehicle_ground::Source want{c,line,rt_.water_level,globe::chart_serial(),
+                                      drive_pads_.size(),pkg_lists_gen()};
+    auto& source = rg_->vehicle;
+    source.check_pads(want, drive_pads_);
+    auto install = [&](JeepState::Patch P) {
+        physics_->vehicle_set_ground(std::move(P.h), kPatchN, P.org, kPatchCell);
+        J.patch_centre = P.centre;
+        J.patch_valid = true;
     };
+    // A changed tile can require new heights without invalidating the extent
+    // of the current grid. Keep that grid under the wheels during the read.
+    // Wait only on relocation or if the wheels would run off the old grid.
     if (J.patch_busy && J.patch_job.valid() && (!J.patch_valid || !covered(J.patch_centre) ||
         J.patch_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
-        JeepState::Patch P = J.patch_job.get();
+        auto P = J.patch_job.get();
         J.patch_busy = false;
-        if (J.patch_valid && covered(P.centre)) {
-            physics_->vehicle_set_ground(std::move(P.h), kPatchN, P.org, kPatchCell);
-            J.patch_centre = P.centre;
-        } else J.patch_valid=false;
+        if (J.patch_valid && covered(P.centre) && source.current(want)) install(std::move(P));
+        else source.dirty = true; // changed again during the job, retry from the latest inputs
     }
-    if (!covered(J.patch_centre)) J.patch_valid=false;
-    // (made again too when the car has come onto another road: a ramp that becomes a flyover further on)
-    // (2026-12-03: and when the stored ground under it has changed - a bomb's crater away from the home tile is
-    //  written into the regions' height tiles a moment after the blast. The patch was only made again 48 m on:
-    //  the driven car rolled over the hole as over the road that was.)
-    if (!J.patch_busy && J.patch_valid && region_ground_rev() != g_patch_ground_rev) J.patch_centre = glm::vec2(1e9f);
-    if (!J.patch_busy && (!J.patch_valid || glm::distance(p2, J.patch_centre) > 48.0f || highway::on_line(pos.x, pos.z, pos.y) != g_patch_line)) {
-        g_patch_ground_rev = region_ground_rev();
-        const glm::vec2 c = glm::round(p2 / 16.0f) * 16.0f;
-        const float wl = rt_.water_level;
-        const std::vector<DrivePad> pads = drive_pads_;
-        J.patch_busy = true;
-        // (a flyover's deck is ground only for the car that is ON that ramp: under it the road beneath is - highway.h on_line)
-        const int my_line = highway::on_line(pos.x, pos.z, pos.y);
-        g_patch_line = my_line;
-        // (2026-12-05, "slowdowns when loading": the first patch of a car - when it is taken - was made by one worker and
-        //  waited for at once: 128 x 128 samples of the 9-octave ground, a 74 ms frame. It is made by all the workers now
-        //  (jobs::parallel_for, rows), the later ones by one worker in the background as before.)
-        const bool first = !J.patch_valid;
-        if (!first)
-            J.patch_job = std::async(std::launch::async, [c, wl, pads, my_line]() {
+    if (!covered(J.patch_centre) || source.chart != want.chart) J.patch_valid = false;
+    if (!J.patch_busy && (!J.patch_valid || glm::distance(p2,J.patch_centre) > 48.f || !source.current(want))) {
+        source.capture(want, drive_pads_);
+        if (J.patch_valid) {
+            J.patch_busy = true;
+            J.patch_job = std::async(std::launch::async, [c, wl = want.water, pads = source.local, line]() {
                 jobs::Background bg;
                 JeepState::Patch P;
-                JeepState::patch_start(P, c);
-                JeepState::patch_rows(P, 0, kPatchN, wl, pads, my_line);
+                JeepState::patch_start(P,c);
+                JeepState::patch_rows(P,0,kPatchN,wl,pads,line);
                 return P;
             });
-        if (first) {                                // (the first one: it must be there before the jeep falls)
+        } else {
+            // First ground after taking a car or teleporting must precede the physics step.
             CPU_SCOPE("+jeep-patch-wait");
-            JeepState::Patch P;
-            if (JeepState::PatchPrefetch& pre = JeepState::patch_prefetch(); pre.job.valid() && pre.c == c && pre.rev == g_patch_ground_rev && pre.line == my_line && pre.pads == pads.size()) {
-                P = pre.job.get();           // (started while the player walked to it: JeepState::prefetch_patch)
-                pre.c = glm::vec2(1e9f);
+            auto& pre = JeepState::patch_prefetch();
+            rg_->prefetch.check_pads(want, drive_pads_);
+            if (pre.valid() && rg_->prefetch.matches(want)) {
+                install(pre.get());
             } else {
-                JeepState::patch_start(P, c);
-                jobs::parallel_for(kPatchN, 4, [&](int j0, int j1) { JeepState::patch_rows(P, j0, j1, wl, pads, my_line); });
+                JeepState::Patch P;
+                JeepState::patch_start(P,c);
+                jobs::parallel_for(kPatchN,4,[&](int j0,int j1) {
+                    JeepState::patch_rows(P,j0,j1,want.water,source.local,line);
+                });
+                install(std::move(P));
             }
-            J.patch_busy = false;
-            physics_->vehicle_set_ground(std::move(P.h), kPatchN, P.org, kPatchCell);
-            J.patch_centre = P.centre; J.patch_valid = true;
         }
     }
     // -- what stands near --

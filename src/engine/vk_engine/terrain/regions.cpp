@@ -349,7 +349,7 @@ void VulkanEngine::regions_update() {
         }
         for (auto& kv : S.index) kv.second.next_look = 0.0;
         S.next_scan = 0.0;
-        g_ground_rev += 1;                                   // (the height under a car has changed: jeep.cpp makes its ground patch again)
+        g_ground_rev += 1;
         log::infof("[regions] %d crater(s) written into %zu tile(s) in %.0f ms on a worker; %d of them were loaded", g_crater_job.count, g_crater_job.made.size(), g_crater_job.ms, swapped);
         g_crater_job.made.clear();
     }
@@ -476,7 +476,7 @@ void VulkanEngine::regions_update() {
     }
     // 5. Tell what stands on the ground.
     if (!S.changed.empty()) {
-        g_ground_rev += 1;                                   // (region_ground_rev: the height under a car may have changed)
+        g_ground_rev += 1;
         for (sector::Id id : S.changed) regions_ground_changed(id.v);
         S.changed.clear();
         if (S.home_dirty) regions_refresh_home();
@@ -553,6 +553,8 @@ void VulkanEngine::regions_ground_changed(uint64_t tile) {
 // ... the part that is cheap enough for every frame of a brush stroke: the patch terrain's kept
 // node bounds and the baked ground texture, inside a box (chart x, z).
 void VulkanEngine::regions_box_changed(float x0, float z0, float x1, float z1) {
+    rg_->vehicle.edited(x0,z0,x1,z1);
+    rg_->prefetch.edited(x0,z0,x1,z1);
     if (tp_) {
         for (auto it = tp_->bounds.begin(); it != tp_->bounds.end();) {
             const uint64_t key = it->first;
