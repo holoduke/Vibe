@@ -9,6 +9,7 @@
 #include "game/level.h"
 #include "game/collision.h"
 #include "npc/quarry.h"
+#include "npc/collection.h"
 
 #include <future>
 #include <memory>
@@ -28,6 +29,16 @@ struct VulkanEngine::QuarryState {
     glm::vec3 base{0.0f};                       // the place's origin in the world
     // THE LORRIES (npc/quarry.h): the simulation, made once the roads are there; their units this frame.
     std::unique_ptr<npc::Quarry> sim;
+    npc::collection::Service collection;
+    struct JointMesh {
+        size_t draw;
+        int truck, bin, joint;
+        glm::vec3 lo, hi;
+    };
+    std::vector<JointMesh> joints;
+    std::vector<size_t> bin_shells; // moving collider for each plastic shell
+    bool collection_made=false;
+    float flash=0;
     bool   tried = false;
     float  send = 0.0f, log_t = 0.0f;
     std::vector<npc::Quarry::Unit> units;

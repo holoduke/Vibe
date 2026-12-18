@@ -4,6 +4,7 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/quarry.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
@@ -913,6 +914,14 @@ void VulkanEngine::rebuild_tick_aabbs() {
         slot.aabb = {mn, mx};
         slot.body_id = dp.body_id;
         tick_aabbs_.push_back(slot.aabb);
+    }
+    // The curb is free while the arm holds a bin overhead. Its plastic
+    // shell follows the same transform as the visible bin during a lift.
+    if (quarry_ && globe::current().home) for (size_t i:quarry_->bin_shells) {
+        if (i>=jeep_draw_.size()) continue;
+        const auto& g=jeep_draw_[i];
+        if (glm::distance(g.bmin,player_.position)<9.f)
+            tick_aabbs_.push_back({g.bmin,g.bmax});
     }
     jeep_player_colliders(tick_aabbs_);          // the cars (not the one the player sits in)
     wdoor_player_colliders(tick_aabbs_);         // the doors' leaves as they stand now (doors.cpp)

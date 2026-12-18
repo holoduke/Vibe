@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Westvale waste collection](systems/traffic-and-navigation.md#westvale-waste-collection) links the mall, works depot and Shoreside with two scheduled side-loaders and 16 outdoor bins.
+
 - 2026-12-18. [Westvale Recycling](systems/places.md#westvale-recycling) adds a sorting yard and terraced landfill inland from the southwestern ring road. Home uses 34 of 48 junction records.
 
 - 2026-12-18. [Loose stone draw distance](systems/terrain.md#loose-stone-draw-distance) now varies with size up to 132 m. The fourth mesh level keeps the quarry floor visible across the pit.

@@ -38,6 +38,8 @@
 #include "engine/net/net.h"
 #include "npc/car_kinds.h"
 #include "npc/works.h"
+#include "npc/collection_rig.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/fn_part.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -164,6 +166,8 @@ float box_dist(glm::vec3 eye) {
 constexpr float kBedFloor = 1.42f, kBedHW = 1.12f, kBedZ0 = 1.10f, kBedZ1 = 3.24f, kHeap = 0.95f;
 }  // namespace
 
+npc::VehicleSpace* vspace_ptr();
+
 void VulkanEngine::quarry_init() {
     if (q_off() || quarry_) return;
     quarry_ = new QuarryState();
@@ -189,12 +193,23 @@ void VulkanEngine::quarry_init() {
 void VulkanEngine::quarry_destroy() {
     if (!quarry_) return;
     if (quarry_->snd && world_sound_) world_sound_->stream_stop(quarry_->snd);
+    if (quarry_ && quarry_->collection.ready)
+        if (auto* space=vspace_ptr())
+            for (int i=0;i<npc::collection::fleet;++i) space->drop(npc::vs_key(npc::VSys::Quarry,40+i));
     delete quarry_;
     quarry_ = nullptr;
 }
 
 void VulkanEngine::quarry_obstacles(std::vector<npc::Obstacle>& obs) const {
     if (!quarry_) return;
+    if (quarry_->collection.ready) for (int i=0;i<npc::collection::fleet;++i) {
+        const auto& p=quarry_->collection.trucks[i].pose;
+        npc::Obstacle truck;
+        truck.id=62000u+i; truck.pos=p.at; truck.yaw=p.yaw;
+        truck.vel=npc::collection::forward(p.yaw)*p.speed;
+        truck.half_w=1.22f; truck.half_l=3.45f;
+        obs.push_back(truck);
+    }
     for (size_t k = 0; k < quarry_->units.size(); ++k) {
         const npc::Quarry::Unit& u = quarry_->units[k];
         if (highway::distance(u.pos.x, u.pos.z) > 20.0f) continue;
@@ -265,6 +280,18 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         sim->set_ground([this](float x, float z) { return people_ground(x, z); });
         const auto t0 = std::chrono::steady_clock::now();
         sim->set_roads(lines);
+        const auto& home=places::home();
+        if (highway::road_line("recycling/access")>=0) {
+            npc::collection::Sites sites{home.origin("recycling"),home.origin("mall"),
+                                          home.origin("works_depot"),home.origin("shoreside")};
+            if (!Q.collection.init(sim->roads(),sites)) log::warnf("[collection] a round has no route to its gate");
+            else if (q_log()) for (int i=0;i<npc::collection::fleet;++i) {
+                const auto& r=Q.collection.trucks[i].route;
+                log::infof("[collection] round %d: %zu bins, unload %.2f s, park %.2f s",i,r.bins.size(),r.unloadAt,r.duration);
+                for (auto& b:r.bins)
+                    log::infof("[collection] bin (%.2f %.2f %.2f) yaw %.3f start %.2f s",b.at.x,b.at.y,b.at.z,b.yaw,b.start);
+            }
+        }
         static const int n = std::getenv("VIBE_QUARRY_LORRIES") ? std::atoi(std::getenv("VIBE_QUARRY_LORRIES")) : npc::Quarry::kFleet;
         sim->populate(0x5A11Du, n);
         if (test_tip) sim->test_near_drop(4, 45.0f);
@@ -281,7 +308,10 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
     const net::Role role = net_ ? net_->role() : net::Role::Off;
     if (role == net::Role::Client) {
         std::vector<uint8_t> m;
-        if (net_->take_quarry(m) && !M.apply(m.data(), m.size())) log::warnf("[quarry] a damaged state from the host (%zu bytes)", m.size());
+        if (net_->take_quarry(m)) {
+            if (!M.apply(m.data(),m.size())) log::warnf("[quarry] a damaged state from the host (%zu bytes)",m.size());
+            else Q.collection.receive(m);
+        }
     } else if (M.replica()) {
         M.populate(0x5A11Du);
         log::infof("[quarry] the host is gone: this machine runs the lorries now");
@@ -292,12 +322,25 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
     { CPU_SCOPE("+q-step"); srv().step_quarry(cam && Q.cam_done ? 0.0f : dt * fast); }
     { std::istringstream ss(M.take_log()); for (std::string ln; std::getline(ss, ln);) log::warnf("[quarry] %s", ln.c_str()); }      // (lorry steps over 2 ms: npc/quarry.h take_log)
     { std::istringstream rs(M.roads().take_route_log()); for (std::string ln; std::getline(rs, ln);) log::warnf("[quarry] %s", ln.c_str()); }      // (npc/road_graph.h: a drive with no legal way)
+    if (Q.collection.ready) {
+        CPU_SCOPE("+collection");
+        Q.flash=std::fmod(Q.flash+dt,1.f);
+        if (role==net::Role::Client) Q.collection.replica(dt);
+        else for (int i=0;i<npc::collection::fleet;++i) {
+            auto& t=Q.collection.trucks[i];
+            t.update(i,rt_.time_of_day,rt_.day_length_minutes,dt*fast,vspace_ptr());
+        }
+    }
     if (role == net::Role::Host && (Q.send -= dt) <= 0.0f) {
         Q.send = 0.25f;
         std::vector<uint8_t> m;
         M.serialize(m);
+        Q.collection.append(m);
         // (four a second to a client within 600 m of a lorry, once a second within 2.1 km, every four seconds beyond - server_world.cpp)
-        if (!m.empty()) { std::vector<npc::Quarry::Unit> us; M.units(us); std::vector<glm::vec3> where; for (const auto& u : us) where.push_back(u.pos); srv_send_fleet(*net_, 1, m, where, 600.0f); }
+        if (!m.empty()) { std::vector<npc::Quarry::Unit> us; M.units(us); std::vector<glm::vec3> where; for (const auto& u : us) where.push_back(u.pos);
+            if (Q.collection.ready) for (const auto& t:Q.collection.trucks) where.push_back(t.pose.at);
+            srv_send_fleet(*net_, 1, m, where, 600.0f);
+        }
     }
     M.units(Q.units);
     for (float& g : Q.gone) g = std::max(0.0f, g - dt);
@@ -434,6 +477,19 @@ void VulkanEngine::quarry_views(std::vector<npc::View>& views) {
         if (u.pos.y < -5000.0f || Q.gone[k % size_t(npc::Quarry::kFleet)] > 0.0f) { car.hidden = true; car.pos = kAway; car.speed = 0.0f; }
         views.push_back(car);
     }
+    if (Q.collection.ready) {
+        Q.collection.first=views.size();
+        for (const auto& t:Q.collection.trucks) {
+            npc::View car;
+            car.id=uint16_t(views.size());
+            car.kind=npc::Kind::Car;
+            car.pose=t.elapsed<0 || t.elapsed>=t.route.duration ? npc::Pose::Park : npc::Pose::Drive;
+            car.look=uint8_t(npc::kTipper);
+            car.pos=t.pose.at; car.yaw=t.pose.yaw; car.speed=t.pose.speed;
+            car.car=npc::kNoCar;
+            views.push_back(car);
+        }
+    }
 }
 
 // WHAT TIPS (the tipper body is not in the model's body.mesh: tools/tipper/make_tipper.py splits it off):
@@ -568,6 +624,7 @@ void VulkanEngine::quarry_place_loads() {
         }
         g.bmin = lo; g.bmax = hi;
     };
+    #include "collection_draw.inl"
     const glm::vec3 kBodyLo(-1.4f, 1.2f, -0.4f), kBodyHi(1.4f, 3.0f, 3.5f);
     int player_i = 0;
     vibe::fn_part([&] {

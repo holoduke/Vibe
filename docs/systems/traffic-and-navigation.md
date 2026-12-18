@@ -2,6 +2,26 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Westvale waste collection
+
+| Westvale departure (game time) | Stops | Bins |
+| --- | --- | --- |
+| 06:00, 10:00, 14:00 | Mall west entrance, south car park, works depot | 6 |
+| 07:00, 11:00, 15:00 | Works depot, then the residential loop in Shoreside | 10 |
+
+The collection service uses the quarry fleet's road graph and chassis pool. `npc/collection.h` joins
+the right-hand lanes between gates to the drives inside each site. A run starts on the game clock.
+Traffic and collection stops take simulation time. A late truck skips a departure if it is still busy.
+Loading a game partway through a round places each truck on the timetable. The host sends two
+elapsed times at the end of the quarry message. Both machines reconstruct bin fill and joint motion
+from the same route. Empty bins refill on the next round.
+
+`npc/collection_rig.h` positions the lift from the posed truck and lands the bin at its original curb
+height. The load comes out at the western bulk bays. Run `blender -b --python-exit-code 1 --python tools/recycling/make_collection.py`
+to rebuild `assets/places/recycling/collection.mesh`. The joint names are shared with `collection_draw.inl`.
+Run `bash tools/dev/bld.sh --tests=collection` after moving a stop or changing the roads.
+`VIBE_LOG_QUARRY=1` prints each stop's position and expected seconds from departure.
+
 ## Blocked overtakes
 
 [Highway traffic](../../src/npc/npc_traffic.cpp) leaves a gap behind a stationary obstacle while a driver is passing. If an approaching patrol stops, the passing driver still treats it as a conflict. After 2.5 seconds without making two metres of progress, a stopped driver can request a local route. A driver starting from the shoulder gets five seconds to steer out.

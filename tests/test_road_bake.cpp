@@ -15,6 +15,8 @@
 #include "engine/junction_check.h"
 #include "engine/resource.h"
 #include "engine/water_course.h"
+#include "engine/world_places.h"
+#include "npc/collection_rig.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -320,6 +322,164 @@ TEST_CASE("Northbank guard rail contacts follow the steel through turns and afte
     REQUIRE(state.rail(i)==0.f);
     REQUIRE(glm::distance(rails.span(i,state).center,rails.span(i,remote).center)<.001f);
     REQUIRE(glm::dot(rails.span(i,state).center-p,normal)<-.6f);
+}
+
+TEST_CASE("Westvale dispatches two daily collection rounds over home roads", "[collection][roadbake]") {
+    using namespace npc::collection;
+    wc::build_streams({}, kWl, [](float,float){return 0.f;}, [](float,float){return kWl;});
+    highway::roadnet::reset();
+    highway::roadnet::search(kWl);
+    std::vector<npc::RoadGraph::LineIn> lines;
+    for(int i=0;i<highway::line_count();++i) {
+        npc::RoadGraph::LineIn l;
+        l.pts=highway::line_points(i);
+        l.closed=i==0;
+        float w=highway::line_width(i);
+        l.lane=highway::line_is_ramp(i)?0.f:(w<.45f?1.5f:w<.9f?1.4f:1.9f);
+        l.half_w=5.5f*w;
+        for(int r=0;r<4;++r) if(highway::ramp_line(r)==i) {
+            l.oneway=true;
+            if(r>=2) std::reverse(l.pts.begin(),l.pts.end());
+        }
+        lines.push_back(std::move(l));
+    }
+    npc::RoadGraph graph;
+    graph.build(lines);
+    const auto& home=places::home();
+    const Sites sites{home.origin("recycling"),home.origin("mall"),home.origin("works_depot"),home.origin("shoreside")};
+    Service service;
+    REQUIRE(service.init(graph,sites));
+    CHECK(graph.no_routes()==0);
+    CHECK(graph.backwards_steps()==0);
+    for(int i=0;i<fleet;++i) {
+        auto& t=service.trucks[i];
+        const auto& path=t.route;
+        CAPTURE(i,path.duration);
+        REQUIRE(path.bins.size()==(i?10:6));
+        REQUIRE(path.duration>250);
+        REQUIRE(path.duration<1050);
+        // Test the authored portions against the same solids and parking
+        // bays the game loads. Wheel height excludes paving and kerbs.
+        auto clear=[&](P origin,const char* file) {
+            std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/")+file);
+            REQUIRE(in.good());
+            std::string line;
+            while(std::getline(in,line)) {
+                std::istringstream row(line);
+                std::string kind;
+                P a,b;
+                if(!(row>>kind>>a.x>>a.y>>a.z)) continue;
+                npc::VBox solid;
+                solid.y=origin.y;
+                if(kind=="box" && (row>>b.x>>b.y>>b.z)) {
+                    if(a.y>3.5f || b.y<.24f) continue;
+                    solid.c=flat(origin+(a+b)*.5f);
+                    solid.hw=(b.x-a.x)*.5f;
+                    solid.hl=(b.z-a.z)*.5f;
+                } else if(kind=="bay" && (row>>solid.yaw)) {
+                    solid.c=flat(origin+a);
+                    solid.hw=.94f;
+                    solid.hl=2.3f;
+                } else continue;
+                for(auto& k:path.keys) {
+                    if(k.speed>5.f || std::abs(k.p.x-solid.c.x)>solid.hw+7 || std::abs(k.p.z-solid.c.y)>solid.hl+7) continue;
+                    CAPTURE(file,line,k.p.x,k.p.z,k.yaw);
+                    REQUIRE_FALSE(npc::vs_overlap(t.box(i,Pose{k.p,k.yaw}),solid));
+                }
+            }
+        };
+        clear(sites.yard,"recycling/recycling.col");
+        clear(sites.depot,"works_depot/depot.col");
+        if(i) clear(sites.town,"shoreside/street.col");
+        else clear(sites.mall,"mall/mall.col");
+        auto before=path.sample(0);
+        for(float sec=0;sec<path.duration;sec+=.2f) {
+            auto p=path.sample(sec);
+            CAPTURE(sec,p.at.x,p.at.z);
+            REQUIRE(glm::distance(p.at,before.at)<3.5f);
+            REQUIRE(std::isfinite(p.yaw));
+            before=p;
+        }
+        CHECK(glm::distance(path.sample(0).at,path.sample(path.duration).at)<.01f);
+        for(const auto& bin:path.bins) {
+            auto p=path.sample(bin.start+5);
+            REQUIRE(p.bin>=0);
+            CHECK(p.speed==0);
+            CHECK(glm::abs(glm::dot(bin.at-p.at,forward(p.yaw))+armZ)<.02f);
+            CHECK(glm::dot(bin.at-p.at,right(p.yaw))>2.2f);
+            auto chassis=move(p.at)*turn(-p.yaw,{0,1,0});
+            Rig rig;
+            for(float frac:{.01f,.199f,.346f,.53f,.7f,.933f}) {
+                t.pose=path.sample(bin.start+frac*pickupTime);
+                rig.truck(t,chassis);
+                auto q=rig.xf[BinBody];
+                glm::vec3 foot(q[3]);
+                if(frac<.20f || frac>.92f) CHECK(glm::distance(foot,bin.at)<.001f);
+                if(frac==.53f) {
+                    CHECK(foot.y>p.at.y+4);
+                    CHECK(q[1].y<-.7f);
+                }
+                if(frac>=.199f && frac<.8f) {
+                    auto center=P(q*glm::vec4(0,.56f,0,1));
+                    CHECK(glm::distance(center,P(rig.xf[Wrist][3]))<.002f);
+                }
+            }
+        }
+        CHECK(path.sample(path.unloadAt+6).unload==.5f);
+        CHECK(path.sample(path.unloadAt).collected==int(path.bins.size()));
+        // A blocked truck cannot drive through an obstruction or lose a
+        // collection. When clear, one continuous run empties every bin.
+        npc::VehicleSpace space;
+        t.lastHour=-1;
+        t.update(i,firstHour[i],107,0,&space);
+        auto parked=t.box(i,t.pose);
+        parked.key=npc::vs_key(npc::VSys::Traffic,18);
+        parked.c+=parked.fwd()*8.f;
+        parked.flags=npc::kVsParked;
+        space.put(parked);
+        for(int n=0;n<100;++n) t.update(i,firstHour[i],107,.2f,&space);
+        CHECK(t.elapsed<3.f);
+        CHECK_FALSE(npc::vs_overlap(t.box(i,t.pose),parked));
+        space.drop(parked.key);
+        std::set<int> visited;
+        bool backed=false;
+        for(int n=0;n<5300 && t.elapsed<path.duration;++n) {
+            t.update(i,firstHour[i]+n*.2f/267.5f,107,.2f,&space);
+            if(t.pose.bin>=0) visited.insert(t.pose.bin);
+            backed|=t.pose.speed<-.5f;
+        }
+        CHECK(t.elapsed==path.duration);
+        CHECK(visited.size()==path.bins.size());
+        CHECK(backed);
+        Rig parkedRig;
+        parkedRig.truck(t,move(t.pose.at)*turn(-t.pose.yaw,{0,1,0}),i);
+        CHECK(glm::distance(P(parkedRig.xf[Load][3]),path.sample(path.unloadAt).at)<4.f);
+        t.lastHour=-1;
+        t.update(i,firstHour[i]-.01f,107,1,nullptr);
+        CHECK(t.elapsed<0);
+        t.update(i,firstHour[i],107,1,nullptr);
+        CHECK(std::abs(t.elapsed-1)<.00001f);
+        t.update(i,firstHour[i]+.01f,107,1,nullptr);
+        CHECK(std::abs(t.elapsed-2)<.00001f);
+        t.update(i,23.99f,107,1,nullptr);
+        CHECK(t.elapsed==path.duration);
+        t.update(i,.01f,107,1,nullptr);
+        CHECK(t.elapsed<0);
+        CHECK_FALSE(t.empty(0));
+        t.elapsed=path.bins.back().start+6;
+        CHECK(t.empty(0));
+    }
+    std::vector<uint8_t> bytes{'Q',1,1};
+    bytes.resize(3+19);
+    service.append(bytes);
+    Service client=service;
+    for(auto& t:client.trucks) t.elapsed=t.lastHour=-1;
+    REQUIRE(client.receive(bytes));
+    client.replica(.01f);
+    CHECK(client.trucks[1].pose.bin==9);
+    bytes.pop_back();
+    CHECK_FALSE(client.receive(bytes));
+    highway::roadnet::reset();
 }
 
 TEST_CASE("roadbake: a searched network written and read back is the same, bit for bit; the shipped bake is today's search", "[roadbake]") {
