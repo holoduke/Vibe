@@ -15,6 +15,8 @@
 #   hwn      the coast highway at night, under its lamps  field   an open field at night, lamps far off
 #   gb       the tank farm's apron from close by (the ground's bounce light)
 #   sea      the open sea and a beach from the coast road
+#   hill_bridge   the dirt track's river crossing from above the west bank
+#   hill_channel  the gap below the same bridge, looking east just above the water
 #   burn     a standing burnout on the runway road, the view going round the car: NOT held, 1500 frames
 #            (25 s of game time: a frame is 1/60 s in a test run), the smoke passes read from the 14th
 #            gpu-passes line (about 8 s in), the picture at frame 700.
@@ -36,6 +38,8 @@ pose() { case $1 in
   field)   echo "1545.3 37.2 540 3.1416 0.0 23.5" ;;
   gb)      echo "1436.1 38 872.9 2.43 -0.35 14" ;;
   sea)     echo "1700 44 640 1.5708 -0.1 14" ;;
+  hill_bridge)  echo "923 34 457 1.57 -0.25 14" ;;
+  hill_channel) echo "925 21.5 455 1.52 0.07 14" ;;
   burn)    echo "1689.5 40 845 3.14159 -0.1 8" ;;
 esac; }
 take_lock() {
@@ -48,6 +52,9 @@ take_lock() {
 }
 for v in $views; do
   n=views_${v}_$tag
+  # Snapping the river cameras to the bed would hide obstructions under the deck.
+  camera=(VIBE_TEST_GROUND=1)
+  case $v in hill_bridge|hill_channel) camera=(VIBE_SHOT_WAIT_FULL=1) ;; esac
   set -- $(pose $v) "$@"; x=$1; y=$2; z=$3; yaw=$4; pitch=$5; tod=$6; shift 6
   sed -e "s/^player_pos_x = .*/player_pos_x = $x/" -e "s/^player_pos_y = .*/player_pos_y = $y/" -e "s/^player_pos_z = .*/player_pos_z = $z/" \
       -e "s/^player_yaw = .*/player_yaw = $yaw/" -e "s/^player_pitch = .*/player_pitch = $pitch/" -e "s/^time_of_day = .*/time_of_day = $tod/" \
@@ -63,14 +70,14 @@ for v in $views; do
   elif [ -n "${SWEEP:-}" ]; then
     # (a sweep ends the run itself, before any picture: started once, here - run.sh would start it four times)
     take_lock
-    env VIBE_TEST_GROUND=1 VIBE_SHOT_NO_HUD=1 VIBE_PROF_SWEEP=$SWEEP "$@" VIBE_CFG=build/trshot/$n.cfg VIBE_NO_NET=1 VIBE_TEST_SIZE=1280x720 VIBE_TEST_HOLD=1 \
+    env "${camera[@]}" VIBE_SHOT_NO_HUD=1 VIBE_PROF_SWEEP=$SWEEP "$@" VIBE_CFG=build/trshot/$n.cfg VIBE_NO_NET=1 VIBE_TEST_SIZE=1280x720 VIBE_TEST_HOLD=1 \
       $exe --frames 40000 --log build/trshot/$n.log > /dev/null 2>&1
     rmdir "$R" 2>/dev/null
     echo "== $v (game copies before: $c0)"; perl tools/perf/sweep_table.pl build/trshot/$n.log
     rm -f build/trshot/$n.cfg
     continue
   else
-    bash tools/dev/run.sh $n ${FR:-2500} ${B:+BUILD=$B} VIBE_TEST_GROUND=1 VIBE_SHOT_NO_HUD=1 "$@"
+    bash tools/dev/run.sh $n ${FR:-2500} ${B:+BUILD=$B} "${camera[@]}" VIBE_SHOT_NO_HUD=1 "$@"
     g=$(grep gpu-passes build/trshot/$n.log | tail -1)
   fi
   echo "$v copies=$c0 $(echo "$g" | sed 's/.*gpu-passes //')" >> $out

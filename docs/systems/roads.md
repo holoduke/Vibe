@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## River clearance at the hill track
+
+At the hill-track crossing off Castle Lane, around (952, 457), the bridge spans the river while the road field marks the channel as empty. The four surrounding texels store distances of either −64 or +64 according to the side of the road. Filtering across a sign change produces every value in between. The old check for empty cells stopped at 34, leaving two narrow ridges because the cut track can still raise the ground out to 0.96 × 64 road units.
+
+`shaders/road_field.glsl` checks the four samples throughout the range of `rm_cut_carve`. When all four mark empty ground it returns the full distance immediately, matching `highway.cpp`'s `ground_but`. Cells containing actual road samples keep the existing junction and ramp rules.
+
+The CPU ground query also reads the signs and interpolated road width where the two roads meet. When every sample is more than 16.5 road units from a centre line, it blends distance magnitudes. Interpolating opposite signs placed rocks and plants above the river. The `roadbake` test samples the channel every 25 cm with a flat 18 m bed. Before the fix it rose to 30.48 m at (932, 462). The maximum remaining fill is 2.4 mm, below one stored height step.
+
+After the terrain and water pipelines have compiled, run `bash tools/perf/views.sh rivercheck "hill_bridge hill_channel" VIBE_TEST_HIDE=1`. The two views keep the camera above the water at a fixed height. Check for an open channel between the concrete piers. The wheel probe tests road continuity above the river and cannot catch a wall below the deck.
+
 ## Northbank Circuit
 
 The public access road ends in visitor parking. Two aisles serve 192 spaces in sectors A through D. Use the signed pedestrian gaps or stop in the right lane of checkpoint 01 or 02 to enter the paddock. Each arm checks a stopped car for 1.2 seconds. The adjoining lane serves traffic in the other direction.

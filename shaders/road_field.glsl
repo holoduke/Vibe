@@ -62,10 +62,12 @@ vec2 rm_hw_dh(vec2 wp) {             // x: signed distance to the centre line (t
     // along the centre line - a strip of road two metres wide under the whole deck, shelf and
     // asphalt: a wall across the river. So a distance that reads near is checked against the
     // four texels it was made from: all four "far" (the top byte 0 or 255) is no road.
-    // (highway.cpp ground() - keep in step.)
-    if (abs(dh.x) < 34.0) {
+    // The hill track's fill reaches 0.96 * 64 in road units (rm_cut_carve).
+    // Stopping this check at 34 left two strips of fill across the river.
+    if (abs(dh.x) < 0.96 * 64.0) {
         vec4 g = textureGather(u_normal[30], uv, 0);
-        if (all(lessThan(min(g, 1.0 - g), vec4(0.002)))) dh.x = 64.0;
+        // Keep all-far cells at exactly 64, as in highway.cpp ground_but.
+        if (all(lessThan(min(g, 1.0 - g), vec4(0.002)))) return vec2(64.0, dh.y);
         // The same between two ROADS: where the nearest road changes from one texel to the next
         // (beside a junction: along a line some 20 degrees off the side road) the one's distance
         // may be +40 and the other's -40, and the read between them goes through zero - a streak

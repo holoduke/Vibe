@@ -2586,24 +2586,37 @@ float ground_but(float h_nat, float x, float z, int skip) {
     // on the one while the other was drawn (seen at the bridge by the service station).
     bool by_span = false;
     for (const Span& b : g_spans) if (b.kind != 3 && b.li == uint32_t(li) && s > b.a - 14.0f && s < b.b + 14.0f) { by_span = true; break; }
+    bool cut = std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f;
     if (by_span) {
         const float fx = (x - 0.5f * kFieldCell) / kFieldCell, fz = (z - 0.5f * kFieldCell) / kFieldCell;
         const float ix = std::floor(fx), iz = std::floor(fz), tx = fx - ix, tz = fz - iz;
-        float dd[4], hh[4];
+        float dd[4], hh[4], width[4];
         for (int k = 0; k < 4; ++k) {
             const float cx = (ix + float(k & 1)) * kFieldCell + 0.5f * kFieldCell, cz = (iz + float(k >> 1)) * kFieldCell + 0.5f * kFieldCell;
             float cd, ch, cs; int cl = 0;
             if (nearest_but(cx, cz, kFieldMaxD, cd, ch, cs, cl, skip)) {
                 cd = std::clamp(cd, -kFieldMaxD, kFieldMaxD);
                 if (in_span_far(uint32_t(cl), cs)) cd = cd < 0.0f ? -kFieldMaxD : kFieldMaxD;
-            } else { cd = kFieldMaxD; ch = 0.0f; }
+                if (g_lines[size_t(cl)].flip) cd = -cd;
+                width[k] = std::round(g_lines[size_t(cl)].k * 255.0f) / 255.0f;
+            } else { cd = kFieldMaxD; ch = 0.0f; width[k] = 1.0f; }
             dd[k] = cd; hh[k] = ch;
         }
         // (all four "far", some on each side of the centre line: read bilinearly that goes through
         //  zero along the line - a wall of shelf under the whole deck. No road: rm_hw_dh, the same.)
         if (std::abs(dd[0]) > kFieldMaxD - 0.25f && std::abs(dd[1]) > kFieldMaxD - 0.25f && std::abs(dd[2]) > kFieldMaxD - 0.25f && std::abs(dd[3]) > kFieldMaxD - 0.25f) return h_nat;
+        // At the edge of a span, a signed "far" can meet the opposite
+        // bank road's distance. With no sample near a centre line, blend
+        // magnitudes as in road_field.glsl rm_hw_dh. Otherwise a false
+        // embankment carries rocks and plants above the water.
+        if (std::abs(dd[0]) > 16.5f && std::abs(dd[1]) > 16.5f && std::abs(dd[2]) > 16.5f && std::abs(dd[3]) > 16.5f)
+            for (float& v : dd) v = std::abs(v);
         d = glm::mix(glm::mix(dd[0], dd[1], tx), glm::mix(dd[2], dd[3], tx), tz);
         h = glm::mix(glm::mix(hh[0], hh[1], tx), glm::mix(hh[2], hh[3], tx), tz);
+        // rm_hw_width reads the bilinear UNORM8 width, too. At the join
+        // with Castle Lane the nearest line alone extends the track's fill.
+        const float wk = glm::mix(glm::mix(width[0], width[1], tx), glm::mix(width[2], width[3], tx), tz);
+        cut = std::abs(wk - kCutK) < 0.006f;
     }
     const float ad_line = std::abs(d);
     // (a bus bay: the shelf moves out with the paving, the 2 % fall runs on over the bay - rm_highway, keep in step)
@@ -2611,7 +2624,7 @@ float ground_but(float h_nat, float x, float z, int skip) {
     const float ad = ad_line - bay_e;
     // A CUT TRACK (kCutK, the hill track): its own cross-section - the bed, the ditch and cut bank uphill, the fill downhill
     // (cut_track.h carve; terrain_rm_noise_road.glsl rm_highway - keep in step).
-    if (std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f) return cut_track::carve(h_nat, h, std::min(ad, kFieldMaxD), kCutK);
+    if (cut) return cut_track::carve(h_nat, h, std::min(ad, kFieldMaxD), kCutK);
     if (ad >= kBlend) return h_nat;
     float hr = glm::mix(h_nat, h - cross_fall(ad) - 0.02f * bay_e, 1.0f - sstep(kVerge, kBlend, ad));
     const auto& road=g_lines[size_t(li)];

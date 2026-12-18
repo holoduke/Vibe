@@ -361,6 +361,25 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
     CHECK(answers() == q_searched);
     check_northbank();
 
+    // The hill-track bridge crosses the channel here. A flat test bed isolates
+    // fill from the road field, including the boundary with Castle Lane.
+    {
+        constexpr float bed = 18.0f;
+        float highest = bed;
+        glm::vec2 peak{};
+        for (int iz = 0; iz <= 68; ++iz) {
+            for (int ix = 0; ix <= 160; ++ix) {
+                const glm::vec2 p(932.0f + 0.25f * ix, 452.0f + 0.25f * iz);
+                const float y = highway::ground(bed, p.x, p.y);
+                if (y > highest) { highest = y; peak = p; }
+            }
+        }
+        INFO("hill bridge fill at " << peak.x << ", " << peak.y);
+        // The soft end of a cut can still contribute a few millimetres.
+        // Bound it by one encoded height step (7.8 mm across the 512 m span).
+        CHECK(highest - bed < highway::kFieldHSpan / 65535.0f);
+    }
+
     // ROADS BY ID AND CHAINAGE (highway.h RoadAt): every line has an id of its own, and the id answers as the line does
     {
         const std::vector<std::string> ids = highway::road_ids();
