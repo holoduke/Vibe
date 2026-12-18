@@ -6,7 +6,7 @@
 //                   and heard as the field's own (their gear, wheels, exhaust: airfield.cpp). pilot_keep_planes
 //                   makes them on their stands, and again 20 s after one is lost.
 //   BOARDING        E within 7 m of one that nobody else flies (pilot_use); E again, stopped on the ground,
-//                   and the pilot climbs out beside it. In flight at 35 m AGL or higher, E bails out.
+//                   and the pilot climbs out beside it. In flight E jumps clear of the wing at any height.
 //   FLYING          engine/flight_model.h: the controls (pilot_tick) - the mouse moves the stick (it springs
 //                   back), W / S the throttle, A / D the rudder and the nose wheel, Space the brakes, R the
 //                   gear, C the view; the afterburner, flaps, weapons, flares and the controller's buttons:
@@ -31,6 +31,8 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/spacejets.h"
+#include "engine/vk_engine/ui/hud_style.h"
+#include "engine/window.h"
 #include "engine/flight_model.h"
 #include "engine/airfield.h"
 #include "engine/globe.h"
@@ -127,21 +129,22 @@ void VulkanEngine::pilot_keep_planes() {
 bool VulkanEngine::pilot_use() {
     if (!spacejet_ || state_ != State::Playing) return false;
     if (SpacejetFlight* f = pilot_plane()) {
-        // Keep the taxi and take-off lock. In flight, jump clear of the
-        // wing. The NEXT Use edge in free fall can pull the ripcord.
+        // Only a rolling aircraft locks the exit. A low jump can leave
+        // too little time for the next Use press to inflate the canopy.
         const bool bail = !f->fm.on_ground;
-        if (bail ? f->pos.y - std::max(car_ground(f->pos.x,f->pos.z), rt_.water_level) < 35.f
-                 : glm::length(f->fm.vel) > 3.f) return true;
+        if (!bail && glm::length(f->fm.vel) > 3.f) return true;
         const glm::vec3 right = glm::cross(f->fwd, f->up);
-        glm::vec3 out = f->pos - right * (aircraft::trainer(f->plane) ? 5.55f : 4.0f);
-        if (bail) out += f->up * 3.f - right * 3.f;
+        // Exit over the higher wing when banking close to the ground.
+        const auto side = bail && right.y > .05f ? right : -right;
+        glm::vec3 out = f->pos + side * (aircraft::trainer(f->plane) ? 5.55f : 4.0f);
+        if (bail) out += f->up * 3.f + side * 3.f;
         else out.y = car_ground(out.x, out.z) + 1.0f;
         f->pilot = 0; f->hidden = false; f->fc.throttle = 0.0f; f->fc.afterburner = false; f->fc.brake = 1.0f;
         pilot_id_ = 0; pilot_view_roll_ = 0.0f;
         player_.position = out; player_.velocity = glm::vec3(0.0f); prev_player_position_ = out;
         if (bail) {
             player_.on_ground = false;
-            player_.velocity = f->fm.vel * std::min(1.f, 37.f / std::max(1.f,glm::length(f->fm.vel))) - right*3.f;
+            player_.velocity = f->fm.vel * std::min(1.f, 37.f / std::max(1.f,glm::length(f->fm.vel))) + side*3.f;
             player_.yaw = std::atan2(f->fwd.x, -f->fwd.z);
         }
         player_.pitch = 0.0f;
@@ -1130,7 +1133,12 @@ void VulkanEngine::pilot_hud() {
         dl->AddText(nullptr, 34.0f * k, ImVec2(cx - 72 * k, cy + 130 * k), R, "PULL UP");
     // the keys, for the first seconds
     air_hud();                  // (weapons, flaps, damage, the lock and the missile warning: air_combat.cpp)
-    if (f->t < 2.0f || (s.on_ground && spd < 1.0f)) {
+    if (!s.on_ground) {
+        const std::string key = in_using_pad_ ? pad_binding_name(input_.air_pad[static_cast<int>(game::AirAct::Exit)])
+                                              : bind_label(Action::Use);
+        hud::key_prompt(dl, font_hud_ ? font_hud_ : ImGui::GetFont(), .75f * hud::scale(disp.y),
+                        cx, disp.y - 78.f * k, key.c_str(), "JUMP OUT");
+    } else if (f->t < 2.0f || spd < 1.0f) {
         auto ap = [&](game::AirAct a) { return std::string(pad_binding_name(input_.air_pad[static_cast<int>(a)])); };      // (the pilot's pad table, game/pad_map.h)
         const std::string pad_t = "L stick pitch, roll   " + ap(game::AirAct::ThrottleUp) + "/" + ap(game::AirAct::ThrottleDown) + " throttle   " +
             ap(game::AirAct::RudderLeft) + "/" + ap(game::AirAct::RudderRight) + " rudder   " + ap(game::AirAct::Afterburner) + " afterburner   " + ap(game::AirAct::Gun) + " gun   " +

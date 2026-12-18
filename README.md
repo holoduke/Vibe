@@ -188,7 +188,8 @@ Visual Studio 2022 and the Vulkan SDK 1.3. Other dependencies are fetched by CMa
 | Key | Action |
 |---|---|
 | W A S D, mouse | Move, look |
-| E while falling | Deploy the parachute. In an aircraft at least 35 m above the surface, press E to bail out, then press E again when the deploy prompt appears. |
+| E in flight | Jump out of the aircraft at any altitude. Release E and press it again while falling to deploy the parachute. |
+| E while falling | Deploy the parachute. Allow time for it to open before landing. |
 | Under canopy | A / D steer, W dives, S brakes. Pull S just before touchdown to flare. Use the mouse to look around. |
 | ~ (backtick key) | Toggle AR glasses. Look at a person, vehicle or marked landmark to see details. |
 | Space / Shift / Ctrl | Jump / sprint / crawl. In water: rise / swim fast / dive |
