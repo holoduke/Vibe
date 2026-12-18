@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [AR glasses](systems/vehicles.md#vehicle-access-through-ar) remain available after death, arrest and loading a checkpoint with an empty inventory.
+
 - 2026-12-18. [Gull's Eye](systems/places.md#gulls-eye-rifle-range) has short practice sets, quiet breaks and a ceasefire when someone goes downrange.
 
 - 2026-12-18. [Gull's Eye](systems/places.md#gulls-eye-rifle-range) keeps hikers and fleeing pedestrians outside the target field.

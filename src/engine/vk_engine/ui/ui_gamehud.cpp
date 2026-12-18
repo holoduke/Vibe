@@ -133,8 +133,8 @@ void VulkanEngine::draw_game_hud() {
             text(fs, 22.0f * s, ImVec2(0.5f * (W - lw.x), 0.82f * H), hud::fade(hud::kText, a), ch.line.c_str());
         }
     } else if (state_ == State::Playing && (hud_mode()==HudMode::OnFoot || hud_mode()==HudMode::Driving)) {
-        if (!inventory_.starter) m.ar_on = false;
-        else if (!io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_GraveAccent,false))
+        // The glasses stay with the player even when death or arrest clears the inventory.
+        if (!io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_GraveAccent,false))
             m.ar_on = !m.ar_on;
         if (m.ar_on && W>0 && H>0) {
             const glm::vec3 eye=current_frame_view_.eye_pos;

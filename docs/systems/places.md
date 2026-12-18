@@ -4336,9 +4336,11 @@ behind. Everything is made of the package's ANCHORS (`engine/police_station.h`);
   player - a client's car waits the tow yard's two minutes). Nobody is kept: no cell time, no skip, no escape rule.
   Without the package (or `VIBE_NO_STATION_PLAY=1`) the player pays the fine on the spot.
 - **Inventory loss** (2026-12-17). Arrest, including a fine on the spot, and death clear the affected player's
-  weapons, ammunition, tablet, flashlight and AR glasses. Reloading stops immediately. The wallet follows the
-  existing fine rules. `Resume` records the empty inventory with the rest of the solo checkpoint. Release and
-  Continue keep it empty. Restart and a fresh Free Roam give the player starter equipment.
+  weapons, ammunition, tablet and flashlight. Reloading stops immediately. The wallet follows the existing fine
+  rules. `Resume` records the empty inventory with the rest of the solo checkpoint. Release and Continue keep it
+  empty. Restart and a fresh Free Roam give the player starter equipment.
+  The [AR glasses](vehicles.md#vehicle-access-through-ar) keep their on/off state through death and arrest.
+  The grave accent key works even when the player resumes with an empty inventory.
 - **Hooks**: `VIBE_TEST_ARREST=<frame>[,<stars>]`, `VIBE_STATION_TOUR=1` (one run, eight pictures), `VIBE_LOG_STATION=1`,
   `VIBE_NO_STATION_PLAY=1`, `VIBE_WRITE_STATION_NAV=1` (unit tests).
 - **Open issues** include the caption's grey veil, the text-only booking dialogue, the headless server's missing
