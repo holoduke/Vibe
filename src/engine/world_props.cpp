@@ -107,6 +107,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             if (roots::is_root(v.v) && v.p.y > 0.03f)
                 foot = std::max(foot, glm::length(glm::vec2(v.p.x, v.p.z)));
         a.foot = foot > 0.0f ? std::clamp(0.75f * foot, 0.6f, 3.5f) : 0.0f;
+        return rmax;
     };
     // Pines: 7 variants - young / mature / tall-narrow spruce / broad old
     // pine (height, tier count, base radius).
@@ -283,9 +284,11 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             float H = 1.0f;
             const EzTreeOptions o = garden::options(k, v, H);
             for (int l = 0; l < kVegLods; ++l) build_ez_tree(a.lods[l], o, kVegDetail[l], H);
-            finish(a);
-            a.garden_h = o.habit.kind == 5 ? std::max(a.height, 0.1f) : H;      // (a rosette keeps the size it grew to: eztree.cpp)
-            a.garden_w = o.clip != 0 ? o.clip_shape.x * H : 0.0f;
+            const float radius = finish(a);
+            // Size free-growing shrubs from their actual crown once. Reuse that scale across LODs.
+            const bool shrub = k == garden::BoxBall;
+            a.garden_h = (shrub || o.habit.kind == 5) ? std::max(a.height, 0.1f) : H;      // (a rosette keeps the size it grew to: eztree.cpp)
+            a.garden_w = shrub ? 2.0f * radius : (o.clip != 0 ? o.clip_shape.x * H : 0.0f);
             out.push_back(std::move(a));
         }
     if (std::getenv("VIBE_LOG_VEG")) {      // triangles of every tree / bush type, per detail bucket

@@ -47,21 +47,34 @@ EzTreeOptions options(int kind, int variant, float& height) {
     o.seed = 0x6A7Du + uint32_t(kind) * 131u + uint32_t(variant) * 7u;
     o.leaf_size_variance = 0.25f;
     switch (kind) {
-        case BoxBlock:
-        case BoxBall: {
-            // Boxwood: a twiggy shrub (the generator's bush), clipped. Small leaves (the birch spray).
+        case BoxBlock: {
+            // Clipped boxwood for continuous hedge rows.
             o = ez_preset_bush();
-            o.seed = 0xB0C5u + uint32_t(kind) * 17u + uint32_t(variant) * 5u;
+            o.seed = 0xB0C5u + uint32_t(variant) * 5u;
             o.children[0] = v ? 12 : 10; o.children[1] = 5;
             o.angle[1] = 55.0f;
             o.leaf_count = 3; o.leaf_kind = 2.0f; o.leaf_size = 2.0f;
-            o.clip = kind == BoxBlock ? 1 : 2;
-            o.clip_shape = kind == BoxBlock ? (v ? glm::vec3(1.35f, 1.0f, 1.35f) : glm::vec3(1.15f, 1.0f, 1.15f))
-                                            : glm::vec3(v ? 1.0f : 1.08f, 1.0f, v ? 1.0f : 1.08f);
+            o.clip = 1;
+            o.clip_shape = v ? glm::vec3(1.35f, 1.0f, 1.35f) : glm::vec3(1.15f, 1.0f, 1.15f);
             o.clip_leaf = 0.15f;
-            height = kind == BoxBlock ? (v ? 0.5f : 0.55f) : (v ? 0.75f : 0.6f);
+            height = v ? 0.5f : 0.55f;
             break;
         }
+        case BoxBall:
+            // Keep the old planting key. Let the individual fans of shoots set the
+            // silhouette all the way down the LOD chain, with air between the tips.
+            o = ez_preset_bush();
+            o.seed = 0xB0D6u + uint32_t(variant) * 5u;
+            o.children[0] = v ? 10 : 9;
+            o.angle[1] = v ? 32.0f : 41.0f;
+            o.angle[2] = v ? 41.0f : 34.0f;
+            o.length[0] = 2.4f;
+            o.gnarliness[1] = 0.22f;
+            o.leaf_kind = 2.0f;
+            o.leaf_size = v ? 3.2f : 3.6f;
+            o.leaf_size_variance = 0.32f;
+            height = v ? 0.75f : 0.6f;
+            break;
         case Grass:
             // A fountain of arching straps from one clump.
             o.habit.kind = 5;
@@ -156,7 +169,7 @@ void fill_pot(int kind, glm::vec3 p, float r, bool indoor, std::vector<Spot>& ou
         case Snake:    h = (0.55f + 0.3f * u2) * glm::clamp(r / 0.25f, 0.8f, 1.2f); break;
         case Grass:    h = 0.6f + 0.3f * u2; break;
         case Tree:     h = 3.2f + 1.0f * u2; break;
-        default:       h = std::max(0.4f, 1.9f * r * (0.9f + 0.2f * u2)); break;      // a clipped ball as wide as the pot and a bit
+        default:       h = std::max(0.4f, 1.9f * r * (0.9f + 0.2f * u2)); break;      // let the crown just overhang the rim
     }
     Spot s = make(kind, p.x, p.y, p.z, h, indoor, 41u);
     if (kind == BoxBall || kind == BoxBlock) s.width = std::max(0.35f, 2.0f * r * 1.05f);
@@ -199,7 +212,7 @@ void fill_planter(float x0, float z0, float x1, float z1, float y, bool indoor, 
         for (int k = 0; k < n; ++k) put(BoxBlock, L * (float(k) + 0.5f) / float(n), 0.0f, h * (0.96f + 0.08f * hash01(float(k), L, 3u)), w, 17u);
         return;
     }
-    if (L < 1.5f && S < 1.5f) {           // a small planter: one clipped ball, or a grass
+    if (L < 1.5f && S < 1.5f) {           // a small planter: one shrub or a grass
         const float u = hash01(cx, cz, 19u);
         const float w = std::max(0.35f, std::min(L, S) - 0.15f);
         if (style == 2 || u < 0.35f) put(Grass, 0.5f * L, 0.0f, 0.55f + 0.3f * w, 0.0f, 23u);

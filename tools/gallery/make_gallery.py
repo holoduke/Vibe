@@ -43,14 +43,13 @@ with at(12.5,6,0,180):
         beam('ivory' if j%2 else 'teal',(x,-.1,3.37),(x,-1.31,2.91),.246,.065)
         cbox('ivory' if j%2 else 'teal',(x-.123,-1.34,2.75),(x+.123,-1.28,2.94),.02)
 # A planted court replaces the beer garden. Keep the public route on the arrivals side.
-for y in (-10,-28,-46,-64):
-    for x in (9,21):
+court_rows=(-10,-28,-46,-64)
+court_columns=(9,21)
+for y in court_rows:
+    for x in court_columns:
         cbox('stone',(x-3.5,y-1.6,0),(x+3.5,y+1.6,.47),.07)
         BOX((x-3.5,y-1.6,0),(x+3.5,y+1.6,.47))
-        cbox('wood',(x-3.2,y-1.42,.47),(x+3.2,y+1.42,.49),.02)
-        for j in range(11):
-            a=x-2.85+.57*j
-            tube('leaf',(a,y+.43*math.sin(3*j),.49),(a,y+.43*math.sin(3*j),1.1+.36*math.sin(j)),.68,.22,seg=16)
+        cbox('soil',(x-3.2,y-1.42,.47),(x+3.2,y+1.42,.49),.02)
         for s in (-1,1):
             cbox('ivory',(x-3.51,y+1.54*s-.105,.44),(x+3.51,y+1.54*s+.105,.56),.04)
 # The animated club visitors stand at the striped pavilion. Festive tin stars on the boards.
@@ -116,6 +115,17 @@ for y in (-72,-48,-24,18):
 print(write_mesh(str(out/'gallery.mesh')),'triangles')
 with (out/'gallery.col').open('w',newline='\n') as f:
     f.write('nograss -28 -26 28 74\npad -28 -26 28 74 0 0\n')
+    # A small canopy over two loose groups of shrubs with grasses along the seat edges.
+    for y in court_rows:
+        for x in court_columns:
+            f.write('plant tree %d .49 %d %.3f out\n'%(x,-y,3.35+.3*math.sin(x+y)))
+            for side in (-1,1):
+                for dx,dz,r in ((1.05,.26,.48),(1.72,-.51,.43),(2.47,.38,.55)):
+                    f.write('pot boxball %.3f .49 %.3f %.3f out\n'%(x+side*dx,-y+side*dz,r))
+                for j in range(6):
+                    a=x-2.58+j*1.03
+                    z=-y+side*(.91+.1*math.sin(a))
+                    f.write('plant grass %.3f .49 %.3f %.3f out\n'%(a,z,.61+.15*math.sin(y+a)))
     for x,y,z,a,b,c in BOXES:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
     for x,y,z,_ in LIGHTS: f.write('light %.2f %.2f %.2f\n'%(x,z,-y))

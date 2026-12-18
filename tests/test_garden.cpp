@@ -6,6 +6,8 @@
 
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <string>
 #include <vector>
 
 using namespace vibe;
@@ -62,6 +64,40 @@ TEST_CASE("garden: the same planter is planted the same way every time", "[garde
     }
 }
 
+TEST_CASE("garden: terrace plants stand in the raised soil in every bed", "[garden][places]") {
+    for (bool quay : {false, true}) {
+        const char* path = quay ? VIBE_SOURCE_DIR "/assets/places/quayside/quayside.col"
+                                : VIBE_SOURCE_DIR "/assets/places/gallery/gallery.col";
+        INFO(path);
+        std::ifstream file(path);
+        REQUIRE(file.good());
+        std::vector<garden::Spot> spots;
+        std::string line;
+        while (std::getline(file, line)) garden::parse_line(line.c_str(), glm::vec3(0.0f), spots);
+        size_t planted = 0;
+        auto check_bed = [&](float x, float z, float w, float d, float soil) {
+            bool shrub = false, grass = false;
+            for (const auto& s : spots) {
+                if (!inside(s, x - w, z - d, x + w, z + d)) continue;
+                CHECK(s.pos.y == soil);
+                CHECK_FALSE(s.indoor);
+                shrub |= s.kind == garden::BoxBall;
+                grass |= s.kind == garden::Grass;
+                ++planted;
+            }
+            CHECK(shrub);
+            CHECK(grass);
+        };
+        if (quay) {
+            for (float x : {-37.f, -18.f, 0.f, 18.f, 37.f}) check_bed(x, 8.5f, .54f, 3.38f, .59f);
+        } else {
+            for (float x : {9.f, 21.f})
+                for (float z : {10.f, 28.f, 46.f, 64.f}) check_bed(x, z, 3.2f, 1.42f, .49f);
+        }
+        CHECK(planted == spots.size());
+    }
+}
+
 TEST_CASE("garden: .col lines", "[garden]") {
     std::vector<garden::Spot> out;
     const glm::vec3 base(100.0f, 20.0f, -50.0f);
@@ -70,6 +106,10 @@ TEST_CASE("garden: .col lines", "[garden]") {
     CHECK(out[0].kind == garden::Ficus);
     CHECK(out[0].indoor);
     CHECK(out[0].pos == glm::vec3(101.0f, 20.4f, -48.0f));
+    CHECK(garden::parse_line("pot boxball 1.0 0.4 2.0 0.45 out\n", base, out));
+    REQUIRE(out.back().kind == garden::BoxBall);
+    CHECK(out.back().width > 0.9f);
+    CHECK(out.back().width < 1.0f);
     CHECK(garden::parse_line("pot any 1.0 0.4 2.0 0.3 out\n", base, out));
     CHECK(!garden::indoor_kind(out.back().kind));
     CHECK(garden::parse_line("plant tree 3 0 4 4.5 out\n", base, out));
@@ -89,6 +129,8 @@ TEST_CASE("garden: the generator grows every kind, with fewer triangles at lower
             float H = 0.0f;
             const EzTreeOptions o = garden::options(k, v, H);
             REQUIRE(H > 0.2f);
+            if (k == garden::BoxBall) CHECK(o.clip == 0); // Free shoots, no spherical topiary shell.
+            if (k == garden::BoxBlock) CHECK(o.clip == 1);
             size_t prev = 0;
             for (int l = 0; l < 4; ++l) {
                 game::LevelMesh m;

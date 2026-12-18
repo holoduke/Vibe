@@ -27,7 +27,7 @@ namespace vibe::garden {
 
 enum Kind : int {
     BoxBlock = 0,    // clipped boxwood, a block (rows of them read as a clipped hedge)
-    BoxBall,         // clipped boxwood, a ball
+    BoxBall,         // free-growing boxwood (legacy planting name "boxball")
     Grass,           // ornamental grass: a fountain of arching blades
     Tree,            // a small tree for a large planter (a young birch or maple)
     Ficus,           // weeping fig, a small indoor tree
@@ -51,7 +51,7 @@ struct Spot {
     int       variant = 0;
     glm::vec3 pos{0.0f};        // its foot (world)
     float     height = 1.0f;    // wanted height (m)
-    float     width = 0.0f;     // wanted width (m), 0 = as grown (the clipped shrubs are sized to the planter)
+    float     width = 0.0f;     // wanted width (m), 0 = as grown (shrubs are sized to the planter)
     float     yaw = 0.0f;
     bool      indoor = false;
 };

@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Garden shrubs](../src/engine/garden.cpp) grow from branching stems across all four detail levels. Quayside and the shooting gallery use planted beds with live shrubs and grasses.
+
 - 2026-12-18. [Shared world objects](systems/roads.md#shared-world-objects) use profiled door panels, timber fencing, bus shelters, traffic signals and breakable roadside fittings. The same geometry follows the moving parts.
 
 - 2026-12-18. [Northbank visitor parking](systems/roads.md#northbank-circuit) separates four parking zones from the pit apron. Two checkpoints admit cars and pedestrians on separate paths.

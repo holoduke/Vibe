@@ -33,7 +33,7 @@ material rubber -1 0.052 0.054 0.062
 material window -2 0.09 0.21 0.28
 material light -1 1 0.88 0.59 glow 1.5 1.1 0.6 night lamp 0.45 4
 material bulb -1 0.96 0.85 0.54 glow 0.58 0.38 0.17 night lamp 0 1
-material leaf -1 0.119 0.27 0.087
+material soil 9 0.29 0.23 0.17 tile 1.15
 material signalred -1 1 0.1 0.04 glow 5 0.3 0.12 day
 material signalgreen -1 0.15 1 0.39 glow 0.4 5 1 day
 navmesh quayside.navtiles

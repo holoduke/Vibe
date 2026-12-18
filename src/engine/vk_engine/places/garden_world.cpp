@@ -77,7 +77,7 @@ void VulkanEngine::garden_instances(std::vector<VegInstance>& out) const {
         const VegArchetype& A = veg_arch_[size_t(a)];
         const float gh = std::max(A.garden_h, 0.05f);
         float sc = s.height / gh, ysq = 1.0f;
-        if (s.width > 0.0f && A.garden_w > 0.0f) {      // a clipped shrub: as wide as asked, as tall as asked
+        if (s.width > 0.0f && A.garden_w > 0.0f) {      // a shrub: as wide as asked, as tall as asked
             sc = s.width / A.garden_w;
             ysq = glm::clamp((s.height / gh) / std::max(sc, 1e-3f), 0.4f, 2.5f);
         }
@@ -94,7 +94,7 @@ void VulkanEngine::garden_instances(std::vector<VegInstance>& out) const {
             log::infof("[garden] %s/%d at (%.2f, %.2f, %.2f) h %.2f w %.2f %s", garden::kind_name(s.kind), s.variant,
                        s.pos.x, s.pos.y, s.pos.z, s.height, s.width, s.indoor ? "in" : "out");
     }
-    log::infof("[garden] %d plants: %d boxwood blocks, %d balls, %d grasses, %d trees, %d ficus, %d fiddle-leaf, %d monstera, %d snake plants, %d palms",
+    log::infof("[garden] %d plants: %d boxwood blocks, %d shrubs, %d grasses, %d trees, %d ficus, %d fiddle-leaf, %d monstera, %d snake plants, %d palms",
                n, per_kind[0], per_kind[1], per_kind[2], per_kind[3], per_kind[4], per_kind[5], per_kind[6], per_kind[7], per_kind[8]);
 }
 

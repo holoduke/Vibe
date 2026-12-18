@@ -13,10 +13,16 @@ exec((ROOT/'tools/mesh/site_details.py').read_text(encoding='utf8'))
 
 # The hotel car park ends at z 4166.3. Face north across its southern kerb.
 box('paving',(-38,-26.7,-5),(38,0,0))
-for x in (-37,-18,0,18,37):
-    solid('slate',(x-.66,-12,0),(x+.66,-5,.65))
-    for j in range(9):
-        blob('leaf',(x,-11.6+.77*j,.87),.72,.75,.67,j+7,seg=14,rings=8)
+beds=(-37,-18,0,18,37)
+for x in beds:
+    BOX((x-.66,-12,0),(x+.66,-5,.65))
+    box('slate',(x-.66,-12,0),(x+.66,-5,.53))
+    for side in (-1,1):
+        a=x+side*.60
+        cbox('slate',(a-.06,-12,.51),(a+.06,-5,.65),.014)
+    for y in (-12,-5.12):
+        cbox('slate',(x-.54,y,.51),(x+.54,y+.12,.65),.014)
+    box('soil',(x-.55,-11.89,.52),(x+.55,-5.11,.59))
     for y in (-12.6,-4.25):
         tube('iron',(x,y,0),(x,y,3.8),.085,.06,seg=12)
         tube('brass',(x,y,3.78),(x,y,3.94),.25,.2,seg=16)
@@ -131,6 +137,15 @@ for i,m in enumerate(('blue','red','iron','green')):
 print(write_mesh(str(out/'quayside.mesh')),'triangles')
 with (out/'quayside.col').open('w',newline='\n') as f:
     f.write('nograss -38 0 38 26.7\npad -38 0 38 26.7 0 0\n')
+    # Stagger the shrubs across the bed, weaving lower grasses through the gaps.
+    for i,x in enumerate(beds):
+        for j in range(7):
+            side=1 if (i+j)%2 else -1
+            z=5.61+j*.96
+            r=.41+.055*math.sin(5*i+2*j)
+            f.write('pot boxball %.3f .59 %.3f %.3f out\n'%(x+side*.105,z,r))
+            h=.44+.10*math.sin(i+3.7*j)
+            f.write('plant grass %.3f .59 %.3f %.3f out\n'%(x-side*.34,z+.23,h))
     for x,y,z,a,b,c in BOXES:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
     for x,y,z,_ in LIGHTS:
