@@ -104,19 +104,12 @@ void World::Impl::crowd_flee(Agent& a) {
 }
 
 bool World::Impl::crowd_run_free(Agent& a, glm::vec3 to, float dt, float v) {
-    auto ok = [&](float x, float z) { return !ground_ok || ground_ok(x, z); };
     glm::vec2 p(a.pos.x, a.pos.z);
     const glm::vec2 d = glm::vec2(to.x, to.z) - p;
     const float dl = glm::length(d);
     if (dl < (v > 2.0f ? 1.5f : 0.35f)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
-    const glm::vec2 want = d / dl;
-    glm::vec2 dir = want; bool found = false;
-    for (int k = 0; k < 7 && !found; ++k) {
-        const float t = k == 0 ? 0.0f : 0.5f * float((k + 1) / 2) * ((k & 1) ? 1.0f : -1.0f);
-        const glm::vec2 c(want.x * std::cos(t) - want.y * std::sin(t), want.x * std::sin(t) + want.y * std::cos(t));
-        if (ok(p.x + c.x * 2.5f, p.y + c.y * 2.5f) && ok(p.x + c.x * 6.0f, p.y + c.y * 6.0f)) { dir = c; found = true; }
-    }
-    if (!found) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
+    glm::vec2 dir;
+    if (!free_heading(p,{to.x,to.z},6.f,dir)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(dir) - a.yaw), -4.0f * dt, 4.0f * dt));
     a.walk_v += std::clamp(std::min(v, 0.4f + dl * 1.5f) - a.walk_v, -4.0f * dt, 5.0f * dt);
     a.walk_v = a.foot_speed(a.walk_v);

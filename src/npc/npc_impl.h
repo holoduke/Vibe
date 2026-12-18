@@ -378,6 +378,14 @@ struct World::Impl {
     std::function<bool(glm::vec3, float)> solid;     // what stands off the road (set_solid): going round a hole over the verge
     RoadGraph graph; int graph_course = -1;          // every road as one network (set_road_lines; THE POLICE OFF THE COURSE), and which of its lines is the course
     std::function<bool(float, float)>  ground_ok;
+    struct NoWalk {
+        glm::vec2 lo, hi;
+        bool inside(glm::vec2 p) const { return p.x>lo.x && p.x<hi.x && p.y>lo.y && p.y<hi.y; }
+        bool crosses(glm::vec2 p, glm::vec2 q) const;
+    };
+    std::vector<NoWalk> no_walk;
+    bool free_heading(glm::vec2 p, glm::vec2 goal, float reach, glm::vec2& dir) const;
+    void respect_no_walk(Agent& a) const;
     struct BusStop { float s = 0.0f; glm::vec3 kerb{0.0f}, dest{0.0f}; glm::vec2 fwd{0.0f, -1.0f}; int dir = 1, place = 0; float bay = 0.0f; };      // bay: its kerb this much further from the lane (a bus bay)
     std::vector<glm::vec3> peds, all_w;      // the commuters on foot near the road: the traffic brakes for them as for a player
     class Crossings* crossings = nullptr;              // (npc/crossing.h: asked before a step on to a zebra - cross_ok)

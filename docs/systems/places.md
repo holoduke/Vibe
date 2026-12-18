@@ -13,6 +13,14 @@ by visitors, the lanes are numbered 01 through 06. The posted distances start at
 leave the 10, 25 and 100 metre lanes free. The cut for the lanes ends five metres beyond the 100 metre
 card, where the natural hill forms the backstop. The parking apron alone has a driving pad.
 
+The `no_walk minX minZ maxX maxZ` rectangle in [gallery.nav](../../assets/places/gallery/gallery.nav)
+covers the target field from the benches to just behind the backstop. Coordinates are local to the
+package. The NPC world adds its origin when loading the site and keeps the rectangle active overnight.
+Hikers cannot spawn there. Hikers and fleeing pedestrians check the full length of their next heading
+and turn along the boundary. A final check after crowd and vehicle avoidance catches sideways pushes.
+The marked shooting positions, clubhouse and car park remain accessible. The `[npc][gallery]` tests
+exercise an approach from the clubhouse side, a disturbance during opening hours and a night spawn.
+
 The Blender generator and impact code read the same [lane table](../../src/engine/gallery_lanes.inc).
 Each row gives local X, distance to the card and distance to the steel plate in metres. The plates
 stand 1.18 m east of each lane centre. The physics boxes stop projectiles. After a contact,

@@ -1404,11 +1404,59 @@ void World::Impl::step_commuter(Agent& a, float dt) {
     }
 }
 
+// A pair of point probes can both miss a corner. Test the whole proposed
+// step against the two box axes and the segment's perpendicular.
+bool World::Impl::NoWalk::crosses(glm::vec2 p, glm::vec2 q) const {
+    if (std::max(p.x,q.x)<=lo.x || std::min(p.x,q.x)>=hi.x ||
+        std::max(p.y,q.y)<=lo.y || std::min(p.y,q.y)>=hi.y) return false;
+    const glm::vec2 normal(q.y-p.y,p.x-q.x);
+    return std::abs(glm::dot(normal,(lo-p)+(hi-p))) <= glm::dot(glm::abs(normal),hi-lo);
+}
+
+// Hikers and people escaping across open ground share the same route checks.
+// When facing a blocked strip, head along its edge toward the nearer way round.
+bool World::Impl::free_heading(glm::vec2 p, glm::vec2 goal, float reach, glm::vec2& dir) const {
+    glm::vec2 want = glm::normalize(goal-p);
+    for (const auto& box:no_walk) {
+        if (!box.crosses(p,p+want*reach)) continue;
+        const int along = p.x<=box.lo.x || p.x>=box.hi.x ? 1 : 0;
+        want = glm::vec2(0.f);
+        want[along] = p[along]+goal[along] < box.lo[along]+box.hi[along] ? -1.f : 1.f;
+        break;
+    }
+    for (int k=0;k<7;++k) {
+        const float t = .5f * float((k+1)/2) * ((k&1) ? 1.f : -1.f);
+        const glm::vec2 c(want.x*std::cos(t)-want.y*std::sin(t), want.x*std::sin(t)+want.y*std::cos(t));
+        const auto near_p=p+c*2.5f, far_p=p+c*reach;
+        if (std::any_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.crosses(p,far_p);})) continue;
+        if (ground_ok && (!ground_ok(near_p.x,near_p.y) || !ground_ok(far_p.x,far_p.y))) continue;
+        dir=c;
+        return true;
+    }
+    return false;
+}
+
+// Turning, crowd separation and vehicle avoidance can still nudge a walker
+// off their chosen path. Slide along the nearest edge before publishing.
+void World::Impl::respect_no_walk(Agent& a) const {
+    for (const auto& box:no_walk) {
+        glm::vec2 p(a.pos.x,a.pos.z);
+        if (!box.inside(p)) continue;
+        const auto distance=glm::min(p-box.lo,box.hi-p);
+        const int axis=distance.x<distance.y ? 0 : 1;
+        p[axis]=p[axis]-box.lo[axis]<box.hi[axis]-p[axis] ? box.lo[axis] : box.hi[axis];
+        a.pos.x=p.x; a.pos.z=p.y;
+        if (a.ped) a.ped_at=a.pos;
+    }
+}
+
 void World::Impl::step_hiker(Agent& a, float dt) {
 
     if (a.gone > 0.0f) { a.gone -= dt; if (a.gone <= 0.0f) { a.hk_on = false; a.look = dressed(uint8_t(hrng.pick(256)), Hiker); } return; }
     if (!ground_h || eyes.empty()) { a.hidden = true; a.hk_on = false; return; }
-    auto ok = [&](float x, float z) { return !ground_ok || ground_ok(x, z); };
+    auto excluded = [&](glm::vec2 point) {
+        return std::any_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.inside(point);});
+    };
     float dn = 1e9f;
     for (const glm::vec3& e : eyes) dn = std::min(dn, glm::distance(glm::vec2(e.x, e.z), glm::vec2(a.pos.x, a.pos.z)));
     if (!a.hk_on || dn > 460.0f) {
@@ -1419,7 +1467,7 @@ void World::Impl::step_hiker(Agent& a, float dt) {
         const glm::vec3& e = eyes[size_t(hrng.pick(int(eyes.size())))];
         const float ang = hrng.range(0.0f, 2.0f * kPi), r = hrng.range(110.0f, 280.0f);
         const float x = e.x + std::cos(ang) * r, z = e.z + std::sin(ang) * r;
-        if (!ok(x, z)) return;
+        if (excluded({x,z}) || (ground_ok && !ground_ok(x,z))) return;
         // (its first way leads past the player, within a hundred metres: a hiker is somebody one meets)
         const float pa = hrng.range(0.0f, 2.0f * kPi), pr = hrng.range(15.0f, 100.0f);
         a.pos = glm::vec3(x, ground_h(x, z), z);
@@ -1436,21 +1484,20 @@ void World::Impl::step_hiker(Agent& a, float dt) {
     glm::vec2 p(a.pos.x, a.pos.z);
     const glm::vec2 to = a.hk_goal - p;
     const float dl = glm::length(to);
-    if (dl < 4.0f) {
+    // A destination chosen around the player can itself be behind a fence.
+    // Pick a new one instead of circling an unreachable point.
+    if (dl < 4.0f || excluded(a.hk_goal)) {
         const float ga = hrng.range(0.0f, 2.0f * kPi);
         a.hk_goal = p + glm::vec2(std::cos(ga), std::sin(ga)) * hrng.range(250.0f, 700.0f);
         a.hk_wait = hrng.range(4.0f, 14.0f);
         return;
     }
-    const glm::vec2 want = to / dl;
-    // (the way ahead barred: the nearest heading to either side that is not, up to 1.5 rad off)
-    glm::vec2 d = want; bool found = false;
-    for (int k = 0; k < 7 && !found; ++k) {
-        const float t = k == 0 ? 0.0f : 0.5f * float((k + 1) / 2) * ((k & 1) ? 1.0f : -1.0f);
-        const glm::vec2 c(want.x * std::cos(t) - want.y * std::sin(t), want.x * std::sin(t) + want.y * std::cos(t));
-        if (ok(p.x + c.x * 2.5f, p.y + c.y * 2.5f) && ok(p.x + c.x * 7.0f, p.y + c.y * 7.0f)) { d = c; found = true; }
+    glm::vec2 d;
+    if (!free_heading(p,a.hk_goal,7.f,d)) {
+        a.hk_goal = p - to / dl * hrng.range(200.0f,500.0f);
+        a.hk_wait = 2.f;
+        return;
     }
-    if (!found) { a.hk_goal = p - want * hrng.range(200.0f, 500.0f); a.hk_wait = 2.0f; return; }      // (a dead end: back the way it came)
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -2.5f * dt, 2.5f * dt));
     const float v = 1.25f * (0.9f + 0.2f * float(a.look & 7u) / 7.0f);
     a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, 2.2f * dt);

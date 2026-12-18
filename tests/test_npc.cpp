@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "npc/gallery.h"
 #include "game/resume.h"
 #include "game/live_archive.h"
 #include "npc/station_fleet.h"
@@ -3411,6 +3412,70 @@ TEST_CASE("town: a larger district does not backdate the rent of new arrivals","
     CHECK(after.history[1225].life.through==old.minute);
     CHECK(after.history[1225].life.rentPaid==0);
     CHECK(after.history[1225].cash==35);
+}
+
+TEST_CASE("The range excludes hiker spawns even when the site is asleep", "[npc][gallery]") {
+    // At this seed the first hiker would appear in the middle of the lanes.
+    // Move the entire site to check that its exclusion is in package coordinates.
+    const glm::vec3 site(777,61,-460);
+    auto hiker_count=[&](bool with_range) {
+        npc::World w;
+        REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+        if (with_range) REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.nav",site));
+        w.set_ground([](float,float){return 61.f;},[](float,float){return true;});
+        w.set_time_of_day(23.f);
+        w.populate(10,0);
+        w.set_eyes({site+glm::vec3(-82,1,131)});
+        run(w,.55f);
+        int count=0;
+        for (const auto& person:w.state()) {
+            const auto p=person.pos-site;
+            if (!person.hidden && person.kind==npc::Kind::Person &&
+                std::abs(p.x+12)<25 && std::abs(p.z-45)<60) ++count;
+        }
+        return count;
+    };
+    CHECK(hiker_count(false)==1);
+    CHECK(hiker_count(true)==0);
+}
+
+TEST_CASE("Gulls Eye keeps walkers off the lanes while visitors use the bays", "[npc][gallery]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
+    const glm::vec3 site(532,61,1918);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.nav",site));
+    w.set_ground([](float,float){return 61.f;},[](float,float){return true;});
+    w.set_time_of_day(14.f);
+    w.populate(10,0);
+    w.set_eyes({site+glm::vec3(-12,1,50)});
+    int guests=0, passing=0, fleeing=0;
+    for (int step=0;step<2400;++step) {
+        if (step==1900) {
+            npc::Threat t;
+            t.kind=npc::ThreatKind::Shot; t.loud=npc::crowd::kShotDb;
+            t.pos=site+glm::vec3(-12,1,-9);
+            w.threat(t);
+        }
+        w.update(.05f);
+        int ready=0;
+        for (const auto& person:w.state()) {
+            if (person.hidden || person.kind!=npc::Kind::Person) continue;
+            const auto p=person.pos-site;
+            if (std::abs(p.x)>60 || p.z < -45 || p.z>120) continue;
+            if (p.x>=-26 && p.x<=2 && p.z>=2.f && p.z<=105.5f) {
+                CAPTURE(step,person.id,p.x,p.z);
+                FAIL("A person entered the target field");
+            }
+            if (p.x<0 && std::abs(p.z-1.f)<.1f && person.style==npc::gallery::style) ++ready;
+            if (person.pose==npc::Pose::Walk && p.z>8) ++passing;
+            if (step>1900 && person.pose==npc::Pose::Run) ++fleeing;
+        }
+        guests=std::max(ready,guests);
+    }
+    CHECK(guests==3);
+    CHECK(passing>0);
+    CHECK(fleeing>0);
+    CHECK(w.sane());
 }
 
 static void populate_all_sites(npc::World& w) {

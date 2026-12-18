@@ -545,6 +545,8 @@ with (out/'gallery.col').open('w',newline='\n') as f:
             for j in range(3):
                 f.write('plant grass %.3f .51 %.3f .51 out\n'%(x+(j-1)*.52*w,-y+s*.52*d))
 with (out/'gallery.nav').open('w',newline='\n') as f:
+    # Front of the benches to behind the bank, with room outside both side walls.
+    f.write('no_walk -27.1 1.9 3.1 107\n')
     for name,x,z in [('west',-18,-6),('centre',-10,-6),('east',-2,-6),('door',1,-7),
                      ('walk',7.4,-7.65),('cafe',15,-7.65),('aisle',15,-4.98),('bar',15,-1.3)]:
         f.write('node %s %g 0 %g\n'%(name,x,z))

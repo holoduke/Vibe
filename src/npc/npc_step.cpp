@@ -803,8 +803,10 @@ void World::Impl::step() {
     }
     // Include sleeping people here to remove stale vehicle and path entries.
     for (size_t i=0;i<agents.size();++i) {
-        const Agent& a=agents[i];
+        Agent& a=agents[i];
         if (a.kind!=Kind::Person) continue;
+        if (!no_walk.empty() && !a.hidden && a.gone<=0.f && !a.fallen && !aboard(a))
+            respect_no_walk(a);
         if (space) vs_publish_person(a);
         if (brain.due(aslot[i]) || (a.asleep && i<ahead_set.size() && ahead_set[i])) publish_ahead(i);
     }

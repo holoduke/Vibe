@@ -105,7 +105,7 @@ std::vector<int> World::Impl::route(int a, int b) const {
 }
 
 bool World::Impl::parse(std::istream& in, uint8_t zone) {
-    if (zone == 0) { nodes.clear(); node_of.clear(); seats.clear(); spots.clear(); bays.clear(); stops.clear(); paths.clear(); zones.clear(); worker_zones.clear(); medic_zones.clear(); zone_shoppers.clear(); }
+    if (zone == 0) { nodes.clear(); node_of.clear(); seats.clear(); spots.clear(); bays.clear(); stops.clear(); paths.clear(); zones.clear(); no_walk.clear(); worker_zones.clear(); medic_zones.clear(); zone_shoppers.clear(); }
     const size_t node0 = nodes.size();
     std::string line;
     std::vector<std::pair<std::string, std::string>> links;
@@ -130,6 +130,12 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
             (kw == "seat" ? seats : kw == "spot" ? spots : stops).push_back(p);
         } else if (kw == "bay") {
             Place p; p.kind = "bay"; ls >> p.p.x >> p.p.y >> p.p.z >> p.yaw; p.p += origin; bays.push_back(p);
+        } else if (kw == "no_walk") {
+            NoWalk box;
+            if (!(ls >> box.lo.x >> box.lo.y >> box.hi.x >> box.hi.y) ||
+                !(box.lo.x < box.hi.x && box.lo.y < box.hi.y)) return false;
+            const glm::vec2 offset(origin.x,origin.z);
+            no_walk.push_back({box.lo+offset,box.hi+offset});
         } else if (kw == "path") {
             std::string nm; glm::vec3 p; ls >> nm >> p.x >> p.y >> p.z; paths[nm].push_back(p + origin);
         } else if (kw == "dress") {             // ("dress worker": everybody of this site in high-vis and a hard hat - the quarry)
