@@ -12,8 +12,8 @@
 using namespace vibe::lv;
 
 TEST_CASE("the lit materials are the ones the lighting pass traces for", "[lightvis]") {
-    for (int m : { 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }) CHECK(lit_material(m));
-    for (int m : { 0, 5, 6, 7, 8, 19, 255 }) CHECK_FALSE(lit_material(m));
+    for (int m : { 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 }) CHECK(lit_material(m));
+    for (int m : { 0, 5, 6, 7, 8, 20, 255 }) CHECK_FALSE(lit_material(m));
     CHECK(lit_pixel(1, 0.3f, 0.5f));
     CHECK_FALSE(lit_pixel(1, 0.3f, 1.0f));        // the sky
     CHECK_FALSE(lit_pixel(1, 0.0f, 0.5f));        // nothing written there
@@ -280,6 +280,22 @@ TEST_CASE("Terrain quad flags and lamp selection leave the GI period intact", "[
     CHECK_FALSE(pick_lamps(kQuarter | 16, 0, true));
     CHECK_FALSE(pick_lamps(kQuarter, 1, true));
     CHECK_FALSE(pick_lamps(kOn | 16, 1, true));
+}
+
+TEST_CASE("Rotating tires shade as solids and confine blur to the wheel", "[lightvis][car_hub]") {
+    using namespace lighting_policy;
+    CHECK(lit_material(kRollingWheel));
+    CHECK(surface_material(kRollingWheel) == 1);
+    CHECK(blur_same_surface(true, true, true));
+    CHECK(blur_same_surface(false, false, false));
+    CHECK_FALSE(blur_same_surface(true, false, false));
+    CHECK_FALSE(blur_same_surface(false, true, true));
+    CHECK_FALSE(blur_same_surface(true, true, false));
+    CHECK_FALSE(blur_same_surface(false, true, false));
+    for (int id = 0; id < 256; ++id) {
+        if (id == kRollingWheel) continue;
+        CHECK(surface_material(id) == id);
+    }
 }
 
 TEST_CASE("Ray reconstruction and lighting agree on material IDs and brushed roughness", "[lightvis]") {

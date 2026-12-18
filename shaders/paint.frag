@@ -1,4 +1,5 @@
 #version 460
+#include "wheel_blur.glsl"
 // paint.frag - a painted marking onto what the G-buffer holds (vk_engine/render/paint.cpp; engine/paint.h).
 // The pixel's depth -> its world position -> the box's own frame; the shape there (a stripe, its dashes, a zebra's bars:
 // worked out here; a polygon, a letter, an arrow, a symbol: a tile of signed distance in the atlas; a hatch: the tile
@@ -87,7 +88,7 @@ void main() {
     // what lies there
     vec4 g0 = texelFetch(u_g0c, ip, 0);
     vec4 g1 = texelFetch(u_g1c, ip, 0);
-    int mat = int(g0.a * 255.0 + 0.5);
+    int mat = surface_material(int(g0.a * 255.0 + 0.5));
     bool pre = mat == 8;
     bool metal = g1.a > 0.5 && g1.a < 0.83;
     bool foliage = !pre && (g1.a > 0.83 || (g1.a > 0.17 && g1.a < 0.5));

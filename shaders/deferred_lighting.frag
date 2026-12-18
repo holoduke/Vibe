@@ -8,6 +8,7 @@
 #extension GL_EXT_ray_tracing_position_fetch : require
 #endif
 #include "depth_conv.glsl"
+#include "wheel_blur.glsl"
 #include "water_overlay.glsl"
 
 // Deferred lighting pass (Phases 3-6 of the deferred-render migration).
@@ -620,7 +621,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // G-buffer reads.
     vec4 g0 = texelFetch(u_gbuffer0, frag, 0);
     vec3 albedo = g0.rgb;
-    int  material_id = int(g0.a * 255.0 + 0.5);
+    int  material_id = surface_material(int(g0.a * 255.0 + 0.5));
     // PEOPLE LOOKED FLAT (2026-12-01, the owner: "is lighting on the NPCs and our character nice? I find them
     // a bit flat" - and then "find at least 10 points to improve on ... all of them"). What was found, and
     // what each became (marked PEOPLE-1 .. 8 below; the surface's own detail: people.glsl):

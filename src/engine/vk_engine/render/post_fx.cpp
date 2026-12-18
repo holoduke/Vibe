@@ -288,7 +288,7 @@ void VulkanEngine::pfx_create_passes() {
     P.p_ltm_base  = pfx_make_pass(device_, pipeline_cache_, "ltm_base.comp.spv",  { S, S, I, B, I }, 16);      // (2026-12-07: the edge-aware base in place of the pyramid)
     P.p_copy       = pfx_make_pass(device_, pipeline_cache_, "post_copy.comp.spv",   { S, I }, 16);
     P.p_glare_find = pfx_make_pass(device_, pipeline_cache_, "glare_find.comp.spv",  { S, S, B, B, I, S, S }, 16);
-    P.p_mb_tile    = pfx_make_pass(device_, pipeline_cache_, "mblur_tile.comp.spv",  { S, S, B, I }, 16);
+    P.p_mb_tile    = pfx_make_pass(device_, pipeline_cache_, "mblur_tile.comp.spv",  { S, S, B, I, S }, 16);
     P.p_mb_neigh   = pfx_make_pass(device_, pipeline_cache_, "mblur_neigh.comp.spv", { S, I }, 16);
     P.p_mb_gather  = pfx_make_pass(device_, pipeline_cache_, "mblur.comp.spv",       { S, S, S, S, B, I, S }, 16);
     P.p_dof_pre    = pfx_make_pass(device_, pipeline_cache_, "dof_pre.comp.spv",     { S, S, B, I, I }, 16);
@@ -429,8 +429,9 @@ void VulkanEngine::pfx_create_targets() {
     pfx_make_image(device_, allocator_, P.post[0], P.out_ext, 1, F4, "post colour 0");
     pfx_make_image(device_, allocator_, P.glare_hold, l0, 1, VK_FORMAT_R16_SFLOAT, "glare hold");
     const VkExtent2D tiles{ (P.out_ext.width + 15) / 16, (P.out_ext.height + 15) / 16 };
-    pfx_make_image(device_, allocator_, P.mb_tile, tiles, 1, VK_FORMAT_R16G16_SFLOAT, "motion blur tiles");
-    pfx_make_image(device_, allocator_, P.mb_neigh, tiles, 1, VK_FORMAT_R16G16_SFLOAT, "motion blur neighbours");
+    // xy velocity, z rolling-wheel coverage. Both images are 1/16 size on each axis.
+    pfx_make_image(device_, allocator_, P.mb_tile, tiles, 1, VK_FORMAT_R16G16B16A16_SFLOAT, "motion blur tiles");
+    pfx_make_image(device_, allocator_, P.mb_neigh, tiles, 1, VK_FORMAT_R16G16B16A16_SFLOAT, "motion blur neighbours");
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
         for (PfxImage* im : { &P.ltm_c, &P.ltm_a, &P.ltm_w, &P.ltm_f, &P.ltm_t, &P.post[0], &P.glare_hold,
                               &P.mb_tile, &P.mb_neigh })
@@ -898,6 +899,7 @@ void VulkanEngine::pfx_write_sets() {
     P.s_mb_tile = pfx_alloc_set(device_, P.pool, P.p_mb_tile.dsl);
     tex(P.s_mb_tile, 0, motion_vec_view_, RO, P.point); tex(P.s_mb_tile, 1, depth_view_, RO, P.point);
     buf(P.s_mb_tile, 2, P.buf); img(P.s_mb_tile, 3, P.mb_tile.mip[0]);
+    tex(P.s_mb_tile, 4, gbuffer0_view_, RO, P.point);
     P.s_mb_neigh = pfx_alloc_set(device_, P.pool, P.p_mb_neigh.dsl);
     tex(P.s_mb_neigh, 0, P.mb_tile.view, VK_IMAGE_LAYOUT_GENERAL, P.point); img(P.s_mb_neigh, 1, P.mb_neigh.mip[0]);
     if (have_dof) {

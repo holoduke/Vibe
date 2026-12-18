@@ -3163,8 +3163,9 @@ void VulkanEngine::jeep_place(JeepState& J, const PhysicsWorld::VehicleState& pr
         }
     }
     // -- the parts --
-    auto place = [&](size_t i, const glm::mat4& m, const glm::mat4& m_prev) {
+    auto place = [&](size_t i, const glm::mat4& m, const glm::mat4& m_prev, bool rolling = false) {
         CastleMeshGpu& g = jeep_draw_[i];
+        g.rolling_wheel = rolling;
         g.xf_prev = m_prev; g.xf = m;
         // (lamps: lit when they are on - emissive.a = 2: by day as by night)
         const uint8_t kd = J.kind[i - J.draw_first];
@@ -3187,6 +3188,7 @@ void VulkanEngine::jeep_place(JeepState& J, const PhysicsWorld::VehicleState& pr
     const float art_d = J.n_front ? machine::wheel_yaw(B, J.st.wheel[0]) : 0.0f, art_dp = J.n_front ? machine::wheel_yaw(J.body_prev, prev.wheel[0]) : 0.0f;
     const float art_g = machine::artic_angle(art_d), art_gp = machine::artic_angle(art_dp);
     glm::mat4 rear_m[2], rear_mp[2];
+    bool rear_rolling[2]{};
     for (int w = 0; w < 4; ++w) {
         const bool left = (w % 2) == 0;                      // (the mesh's outer face looks to +x)
         glm::mat4 m = car_wheel_m(J, w, left ? J.st.wheel[w] * flip : J.st.wheel[w]);      // (or come off: car_damage.cpp)
@@ -3200,7 +3202,12 @@ void VulkanEngine::jeep_place(JeepState& J, const PhysicsWorld::VehicleState& pr
         // THE HUB CARRIER: the wheel's place and axle (so it steers, and rides the suspension), the body's up -
         // no spin. A wheel that has come off takes its caliper along (car_wheel_m).
         const glm::mat4 hm = car_hub::carrier(m, B), hmp = car_hub::carrier(mp, J.body_prev);
-        for (size_t i = 0; i < J.n_wheel; ++i) { const bool hub = i < 32 && (J.wheel_hub >> i & 1u); place(at++, hub ? hm : m, hub ? hmp : mp); }
+        const bool rolling = car_hub::rolling(m, hm, mp, hmp);
+        if (w >= 2) rear_rolling[w - 2] = rolling;
+        for (size_t i = 0; i < J.n_wheel; ++i) {
+            const bool hub = i < 32 && (J.wheel_hub >> i & 1u);
+            place(at++, hub ? hm : m, hub ? hmp : mp, rolling && !hub);
+        }
     }
     J.steer_wheel += (J.st.steer - J.steer_wheel) * std::min(1.0f, dt * 12.0f);
     auto steer_m = [&](const glm::mat4& body, float a) {
@@ -3250,7 +3257,7 @@ void VulkanEngine::jeep_place(JeepState& J, const PhysicsWorld::VehicleState& pr
     for (size_t a = 0; a < J.n_xaxle; ++a)
         for (int s = 0; s < 2; ++s)
             for (size_t i = 0; i < J.n_xwheel; ++i)
-                place(at++, machine::extra_axle_m(B, rear_m[s], J.xaxle_dz[a]), machine::extra_axle_m(J.body_prev, rear_mp[s], J.xaxle_dz[a]));
+                place(at++, machine::extra_axle_m(B, rear_m[s], J.xaxle_dz[a]), machine::extra_axle_m(J.body_prev, rear_mp[s], J.xaxle_dz[a]), rear_rolling[s]);
     for (size_t i = 0; i < J.n_front; ++i) place(at++, machine::artic_m(B, J.front_pivot, art_g), machine::artic_m(J.body_prev, J.front_pivot, art_gp));
 }
 

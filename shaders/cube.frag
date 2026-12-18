@@ -5,6 +5,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "depth_conv.glsl"
+#include "wheel_blur.glsl"
 
 // Conservative depth KEPT despite shell-mapping silhouette.
 //
@@ -1428,6 +1429,7 @@ void main() {
             }
         }
         int fast_mat = is_terrain_pre ? 3 : (cd_leaf ? 2 : 1);
+        if (is_mesh_draw && DRAW_GRASS.y < -0.5 && fast_mat == 1) fast_mat = kRollingWheel;
         outColor    = vec4(albedo, 1.0);
         outGBuffer0 = vec4(clamp(albedo * terrain_grass_occ, vec3(0.0), vec3(1.0)),
                            float(fast_mat) / 255.0);
@@ -1500,6 +1502,7 @@ void main() {
 #include "cube_main_forward_lighting.glsl"   // main(): forward lighting path (RT sun shadow, AO, GI, final colour) - skipped when deferred lighting owns the frame
     bool cd_leaf2 = is_foliage_px && !g_veg_solid;
     int mat_id = is_terrain_pre ? 3 : (cd_leaf2 ? 2 : 1);
+    if (is_mesh_draw && DRAW_GRASS.y < -0.5 && mat_id == 1) mat_id = kRollingWheel;
     if (vEmissive.a > 0.5) mat_id = 5;     // emissive — handled above too
     if (g_people_mat > 0 && mat_id == 1) mat_id = g_people_mat;
     if (is_mesh_draw && mat_id == 1 && albedo_idx_raw == -19) mat_id = 14;     // a road sign's retroreflective face (highway_furniture.cpp; deferred_lighting.frag "retro")

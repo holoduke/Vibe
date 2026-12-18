@@ -547,11 +547,11 @@ void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     const CastleMeshGpu& g = *gp;
     const bool tex_on = rt_.textures_enabled;
     // Static-mesh mode flag (see file header).
-    // .y = wind sway (uv = weight, phase), .z = world triplanar.
+    // .y = motion kind (+1 wind sway, -1 rolling wheel), .z = world triplanar.
     // .x <= 0: relief reduction (0 = full depth, -1 = flat).
     // (a part displaced in screen space is drawn flat: its stones are moved there)
     const float relief = (g.ssdm > 0.0f && ssdm_active()) ? 0.0f : glm::clamp(g.relief, 0.0f, 1.0f);
-    out[3] = glm::vec4(relief - 1.0f, g.sway ? 1.0f : 0.0f, g.triplanar ? 1.0f : 0.0f, -1.0f);
+    out[3] = glm::vec4(relief - 1.0f, g.rolling_wheel ? -1.0f : (g.sway ? 1.0f : 0.0f), g.triplanar ? 1.0f : 0.0f, -1.0f);
     // (.a: 2 + the kit piece of a rock formation - cube_main_surfaces.glsl reads its bake by it)
     glm::vec4 color = glm::vec4(tex_on ? g.tint : g.fallback, g.rock_piece >= 0 ? 2.0f + float(g.rock_piece) : 1.0f);
     // Self-lit parts (lantern glass) glow faintly by day, fully at night.

@@ -1,12 +1,13 @@
 #ifndef VIBE_GBUFFER_MATERIAL_GLSL
 #define VIBE_GBUFFER_MATERIAL_GLSL
+#include "wheel_blur.glsl"
 
 // A pixel the deferred pass lights with rays (the others are sky, self-lit, or lit already by their own pass).
 // Materials: 1 solid, 2 wood / leaf cards, 3 the mesh ground, 4 skin; 9 hair, 10 an eye, 11 cloth,
 // 12 / 13 car paint, 14 a road sign's face, 15 brushed metal, 16 asphalt on a mesh.
-// 17 is the mouth interior and 18 covers plain head parts.
+// 17 is the mouth interior, 18 covers plain head parts, 19 is a rolling wheel.
 const int kSolidFirst = 1, kSolidLast = 4;
-const int kDetailFirst = 9, kDetailLast = 18;
+const int kDetailFirst = 9, kDetailLast = kRollingWheel;
 bool lv_lit_material(int m) {
     return (m >= kSolidFirst && m <= kSolidLast) || (m >= kDetailFirst && m <= kDetailLast);
 }

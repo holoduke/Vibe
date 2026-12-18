@@ -33,9 +33,9 @@ constexpr bool pick_lamps(int flags, int count, bool enabled) {
 
 // A pixel the deferred pass lights with rays (1 solid, 2 wood / leaf cards, 3 the mesh ground, 4 skin,
 // 9 hair, 10 an eye, 11 cloth, 12 / 13 car paint, 14 a sign's face, 15 brushed metal, 16 asphalt on a mesh,
-// 17 mouth, 18 plain head parts).
+// 17 mouth, 18 plain head parts, 19 rolling wheel).
 // 0 is "nothing written", 5..8 are self-lit or lit by their own pass (8: the raymarched ground).
-constexpr bool lit_material(int m) { return (m >= 1 && m <= 4) || (m >= 9 && m <= 18); }
+constexpr bool lit_material(int m) { return (m >= 1 && m <= 4) || (m >= 9 && m <= 19); }
 constexpr bool lit_pixel(int m, float albedo_sum, float z_std) {
     return z_std < 0.9999999f && lit_material(m) && albedo_sum >= 1e-4f;
 }

@@ -2,6 +2,26 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Wheel motion blur
+
+Vehicle placement measures wheel rotation relative to the hub carrier in
+`car_hub.h`. Steering, suspension and body pitch alone leave the wheel on
+the ordinary blur path. A rolling tire and rim use mesh motion kind −1 in
+`grass_params.y`. The brake caliper stays on its carrier. Both batched and
+individual draws carry the same value.
+
+`cube.frag` marks rolling solids with G-buffer material 19. Lighting,
+glare, decals and paint treat it as a solid. The motion vectors going to
+temporal reconstruction are unchanged. The blur tiles store the fastest
+non-wheel motion in xy and flag nearby wheels in z. On the wheel,
+`mblur.comp` follows each pixel’s own velocity and stops sampling at a
+change in wheel coverage. The same guard protects the road and bodywork.
+When upscaling, the filter checks both sides of the shared material texel.
+
+For a visual check, follow a moving vehicle from above, front, rear and
+side at native and half render resolution. Look for moving tread detail,
+a clean tire outline and a stationary brake caliper through the spokes.
+
 ## Levels of detail and shader builds
 
 - **Trees / bushes / rocks** (`vegetation.cpp`, `veg_cull.comp`): GPU-driven - every instance is frustum- and Hi-Z-culled and given one of 9 index ranges of its mesh (or its card; every hand-over a blend - "Trees: nothing comes or goes at once", 2026-12-03, below) on the GPU; drawn with indirect draws, near levels first. The colour pass tests depth EQUAL against the pre-pass.

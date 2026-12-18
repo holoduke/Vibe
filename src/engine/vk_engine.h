@@ -2447,6 +2447,7 @@ private:
         glm::vec3 tint{1.0f}, fallback{0.6f};
         glm::vec3 bmin{0.0f}, bmax{0.0f};
         bool triplanar = false, sway = false;
+        bool rolling_wheel = false;  // rotating tire and rim, excluding the brake carrier
         unsigned apartment_bit = 0; // separately culled furnishings, zero for shared geometry
         bool residential_shell = false;
         uint64_t plot_start = 0;

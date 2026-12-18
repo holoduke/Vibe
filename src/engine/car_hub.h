@@ -30,4 +30,18 @@ inline glm::mat4 carrier(const glm::mat4& wheel, const glm::mat4& body) {
     return m;
 }
 
+// Measure roll relative to the carrier. Steering, chassis pitch and suspension
+// travel move both frames together. Dot products avoid angle wrap at a full turn.
+inline bool rolling(const glm::mat4& wheel, const glm::mat4& hub,
+                    const glm::mat4& prev, const glm::mat4& prev_hub) {
+    auto phase = [](const glm::mat4& w, const glm::mat4& h) {
+        const glm::vec3 up(w[1]), y(h[1]), z(h[2]);
+        const float yy = glm::dot(y, y), zz = glm::dot(z, z);
+        if (yy < 1e-12f || zz < 1e-12f) return glm::vec2(0.0f);
+        return glm::vec2(glm::dot(up, y) / yy, glm::dot(up, z) / glm::sqrt(yy * zz));
+    };
+    const glm::vec2 delta = phase(wheel, hub) - phase(prev, prev_hub);
+    return glm::dot(delta, delta) > 1e-6f;
+}
+
 } // namespace vibe::car_hub

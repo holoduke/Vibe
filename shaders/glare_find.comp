@@ -1,5 +1,6 @@
 #version 460
 #include "depth_conv.glsl"
+#include "wheel_blur.glsl"
 // Glare sprites, step 1 (post_fx.cpp): find the light sources in the picture and append one
 // sprite for each. A source is picked by what it IS, each kind with its own threshold on
 // R + G + B against the adapted luminance L (the metered average), never by brightness alone -
@@ -58,7 +59,7 @@ float source_threshold(vec2 uv, float L) {
     }
     vec4 g0 = textureLod(u_gbuf0, uv, 0.0);
     vec4 g1 = textureLod(u_gbuf1, uv, 0.0);
-    int mat = int(g0.a * 255.0 + 0.5);
+    int mat = surface_material(int(g0.a * 255.0 + 0.5));
     if (mat == 5) return max(8.0 * L + 0.5, 2.0);      // (2: over what a self-lit picture - stained glass, a screen - reaches)
     bool metal = g1.a > 0.5 && g1.a < 0.83;
     bool glossy = (mat == 1 && g1.b < 0.3) || metal || mat == 7 || mat == 12 || mat == 13;      // (12, 13: car paint under a clear coat)

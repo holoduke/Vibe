@@ -1,5 +1,6 @@
 // The hub carrier's frame (engine/car_hub.h): what is bolted to it does not turn with the wheel.
 #include <catch2/catch_test_macros.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "engine/car_hub.h"
@@ -26,11 +27,32 @@ TEST_CASE("a caliper keeps its place whatever the wheel's turn about its axle", 
         for (float spin = 0.3f; spin < 12.0f; spin += 0.7f) {
             const glm::mat4 wheel = hub * glm::rotate(glm::mat4(1.0f), spin, glm::vec3(1, 0, 0));
             const glm::mat4 c = car_hub::carrier(wheel, body);
+            CHECK(car_hub::rolling(wheel, c, hub, at0));
             CHECK(far_apart(c, at0) < 1e-4f);                     // the same place at every phase
             CHECK(far_apart(c, wheel) > 0.05f);                   // and the wheel itself has turned
         }
         // it steers with the wheel: another steering angle, another frame
         const glm::mat4 steered = hub * glm::rotate(glm::mat4(1.0f), 0.3f, glm::vec3(0, 1, 0));
         CHECK(far_apart(car_hub::carrier(steered, body), at0) > 0.05f);
+        CHECK_FALSE(car_hub::rolling(steered, car_hub::carrier(steered, body), hub, at0));
     }
+}
+
+TEST_CASE("wheel blur follows rolling only, including scaled wheels and a moving chassis", "[car_hub]") {
+    const glm::mat4 id(1.0f);
+    const glm::vec3 axle(1, 0, 0);
+    const glm::mat4 body = glm::rotate(glm::translate(id, glm::vec3(3, -1, 4)), 0.23f, axle);
+    const auto wheel = [&](float angle) {
+        return glm::scale(glm::rotate(id, angle, axle), glm::vec3(0.6f, 1.7f, 1.3f));
+    };
+    const glm::mat4 prev = wheel(3.13f), h0 = car_hub::carrier(prev, id);
+    const auto rolls = [&](float angle) {
+        const auto now = body * wheel(angle);
+        return car_hub::rolling(now, car_hub::carrier(now, body), prev, h0);
+    };
+    CHECK_FALSE(rolls(3.13f));
+    CHECK_FALSE(rolls(3.13f + glm::two_pi<float>()));
+    CHECK(rolls(-3.13f));
+    CHECK(rolls(3.02f));
+    CHECK_FALSE(car_hub::rolling(glm::mat4(0), glm::mat4(0), glm::mat4(0), glm::mat4(0)));
 }
