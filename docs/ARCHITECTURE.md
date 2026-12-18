@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Northbank elevations](systems/roads.md#northbank-circuit) give each lap 117 m of climbing between the lower basin, East Ridge and Panorama. The grid and pit merges stay level.
+
 - 2026-12-18. [Northbank race formats and controls](systems/racing-and-flight.md#northbank-cup) cover six GTs, qualifying, three rounds of points, pit service and a safety car. The [weekend rules](../src/game/race_weekend.h) keep drivers separate from grid slots.
 
 - 2026-12-18. [Crash damage and replay](systems/racing-and-flight.md#crash-damage) cover offset bonnet folds, detachable grilles, damaged differentials, tyre flat spots and three replay cameras. [Wall tests](../tests/test_cage_crash.cpp) compare permanent distortion at 30, 80 and 180 km/h.

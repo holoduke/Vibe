@@ -11,20 +11,29 @@ place northbank
 place northbank_ridge
   order 182
   shape rect 786 -4470 1000 -4410
-  shape disc 1080 -4344 27
-  ground flat 86 blend 252
+  shape disc 1080 -4344 48
+  shape disc 702 -4273 32
+  ground slope 99 at 836 -4465 to 73 at 901 -4150 blend 220
 place northbank_hill
   order 183
   shape disc 340 -4248 221
-  ground slope 96 at 156 -4344 to 52 at 546 -4025 blend 167
+  ground slope 113 at 156 -4344 to 70 at 546 -4025 blend 167
 place northbank_basin
   order 184
-  shape disc 477 -3942 30
-  ground flat 51 blend 140
+  shape disc 869 -3931 42
+  shape disc 1002 -3988 30
+  ground slope 41 at 863 -3931 to 53 at 1050 -4060 blend 146
 place northbank_bluff
   order 185
-  shape disc 1100 -3818 22
-  ground flat 67 blend 161
+  shape disc 1164 -3798 37
+  ground slope 72 at 1178 -3785 to 62 at 1040 -3824 blend 140
+
+# Fall through the hairpin, then climb out of the hollow before pit entry.
+place northbank_hollow
+  order 189
+  shape disc 246 -3902 42
+  shape disc 411 -3945 32
+  ground slope 50 at 250 -3904 to 64 at 456 -3940 blend 130
 
 place northbank_paddock
   order 186
@@ -41,6 +50,7 @@ place northbank_sightlines
   order 188
   shape rect 75 -3627 1194 -3580
   shape disc 1174 -3705 110
+  shape disc 871 -3908 106
   shape disc 510 -4028 107
   shape disc 673 -4250 123
   shape disc 850 -4460 130

@@ -855,12 +855,17 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(R.blocked(R.layer("rocks"),532.f,1996.f,0.f));
     CHECK_FALSE(R.blocked(R.layer("rocks"),532.f,2004.f,0.f));
     CHECK(std::abs(R.ground(40.f,680.f,-3600.f)-60.f)<.001f);
-    CHECK(std::abs(R.ground(40.f,850.f,-4450.f)-86.f)<.001f);
-    CHECK(std::abs(R.ground(40.f,156.f,-4344.f)-96.f)<.001f);
-    CHECK(std::abs(R.ground(40.f,351.f,-4184.5f)-74.f)<.001f);
-    CHECK(std::abs(R.ground(40.f,477.f,-3942.f)-51.f)<.001f);
+    // The hills beneath the asphalt are independent of the narrow road shelves.
+    CHECK(std::abs(R.ground(40.f,1178.f,-3785.f)-72.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,863.f,-3931.f)-41.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,836.f,-4465.f)-99.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,850.f,-4450.f)-97.584f)<.001f);
+    CHECK(std::abs(R.ground(40.f,156.f,-4344.f)-113.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,351.f,-4184.5f)-91.5f)<.001f);
+    CHECK(std::abs(R.ground(40.f,477.f,-3942.f)-63.724f)<.001f);
+    CHECK(std::abs(R.ground(40.f,250.f,-3904.f)-50.f)<.001f);
     CHECK(R.woods(680.f,-3600.f)==0);
-    CHECK(print == 8328040704535246448ull);
+    CHECK(print == 14056573818017090010ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

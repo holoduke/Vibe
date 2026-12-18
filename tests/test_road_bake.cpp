@@ -81,7 +81,7 @@ void check_northbank() {
         CHECK((highway::road_line(id)<highway::line_count())==access);
         const bool circuit=road=="northbank/loop";
         const float width=circuit ? 5.f : 3.2f;
-        float low=100,high=0,grade=0,length=0;
+        float low=100,high=0,grade=0,length=0,climb=0;
         for (size_t i=0;i<line->size();++i) {
             const auto p=(*line)[i];
             const auto q=p-origin;
@@ -91,6 +91,7 @@ void check_northbank() {
                 const float ds=std::hypot(v.x,v.z);
                 REQUIRE(ds>0);
                 length+=ds;
+                climb+=std::max(0.f,v.y);
                 grade=std::max(grade,std::abs(v.y)/ds);
             }
             REQUIRE_FALSE(highway::on_dirt(p.x,p.z));
@@ -109,7 +110,31 @@ void check_northbank() {
         if (circuit) {
             CHECK(line->front()==line->back());
             CHECK(length>4900);
-            CHECK(high-low>45);
+            CHECK(high-low>71.f);
+            CHECK(climb>115.f);
+            // Bound the change in grade over successive 20 m intervals.
+            // Two metre samples include both sides of each vertical curve.
+            for (size_t i=20; i<line->size(); ++i) {
+                const float change=((*line)[i].y-2*(*line)[i-10].y+(*line)[i-20].y)/20.f;
+                REQUIRE(std::abs(change)<.022f);
+            }
+            // Cooling, the basin, East Ridge, the saddle and the hollow
+            // beyond the hairpin. Preserve the level grid and pit merges.
+            auto height=[&](float lap) {
+                glm::vec3 p; glm::vec2 dir;
+                REQUIRE(highway::road_point(id,northbank::start+lap,p,dir));
+                return p.y;
+            };
+            for (int s=0; s<=270; s+=10) {
+                CHECK(std::abs(height(float(s))-60.f)<.01f);
+                CHECK(std::abs(height(length-float(s)-.1f)-60.f)<.01f);
+            }
+            CHECK(height(656)-height(1192)>30.f);
+            CHECK(height(2118)-height(1192)>56.f);
+            CHECK(height(2118)-height(2494)>19.f);
+            CHECK(height(3078)-height(2494)>34.f);
+            CHECK(height(3078)-height(4052)>62.f);
+            CHECK(height(4338)-height(4052)>12.f);
             // Panorama keeps turning left across the crest. Bound the bend
             // and the change in gradient over each 20 m of its approach and exit.
             glm::vec2 last_dir{};
@@ -126,7 +151,7 @@ void check_northbank() {
                 if (s>2820) CHECK(std::abs(grade_now-last_grade)<.02f);
                 if (s==3080) {
                     summit=p.y;
-                    CHECK(summit>96.f);
+                    CHECK(summit>112.f);
                     CHECK(std::abs(grade_now)<.01f);
                 }
                 if (s==3380) CHECK(summit-p.y>18.f);
