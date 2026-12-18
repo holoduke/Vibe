@@ -99,6 +99,9 @@ def hydrant(x,z):
 
 def build(near):
     box("floor",0,-.4,0,48,.8,48,True)
+    # The box supports the simulated car. Traffic and feet sample the pad
+    # instead of the lowered landscape under the apron. No second collider.
+    cols.append("pad -24 -24 24 24 0 0 open")
     # The east retaining wall and the cornice step out over the slope.
     for x,w in ((0,47.94),(23.43,.95)):
         if w>1:

@@ -93,7 +93,8 @@ public:
         PumpStream jet;
         glm::vec3 forward() const { return {std::sin(yaw),0,-std::cos(yaw)}; }
         glm::vec3 nozzle() const {
-            return p+forward()*1.55f+glm::vec3(-.35f*std::cos(yaw),3.64f,-.35f*std::sin(yaw));
+            // Outlet centre in assets/crashtender/body.mesh, relative to the axle midpoint.
+            return p+forward()*1.725f+glm::vec3(-.35f*std::cos(yaw),4.105f,-.35f*std::sin(yaw));
         }
     };
     Truck trucks[fleet];

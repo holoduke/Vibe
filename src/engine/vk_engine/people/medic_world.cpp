@@ -327,7 +327,11 @@ void VulkanEngine::medic_tick(float dt, float fast) {
                 if (!car.posed || !damage->model || car.dir=="assets/crashtender") continue;
                 const bool fuel=(!s.exploded && s.burn>=.6f) || (s.exploded && damage->since_blast<60.f);
                 if (!fuel && s.fire!=crashfx::kBurning && s.fire!=crashfx::kSmoulder) continue;
-                const glm::vec3 at=glm::vec3(car.st.body*glm::vec4(0,1.05f,car.tune.rear_engine ? 1.f:-1.f,1));
+                // Use the same engine compartment as car_crashfx, even on a long bonnet.
+                const auto& shape=damage->model->shape;
+                const float end=car.tune.rear_engine ? .83f : .17f;
+                const float top=shape.bonnet_y>0 ? shape.bonnet_y : glm::mix(shape.lo.y,shape.hi.y,.55f);
+                const glm::vec3 at=glm::vec3(car.st.body*glm::vec4(0,top+.15f,glm::mix(shape.lo.z,shape.hi.z,end),1));
                 S.alarms.push_back({uint64_t(reinterpret_cast<uintptr_t>(key)),at,s.fire_total?1.5f:1.f,true});
             }
             for (const auto& patch:S.patches) {
@@ -351,10 +355,9 @@ void VulkanEngine::medic_tick(float dt, float fast) {
             if (s.exploded) damage.since_blast+=litres*.45f;
             else if (s.burn>0) s.burn=std::max(0.f,s.burn-litres*.012f);
             if (s.fire==crashfx::kBurning || s.fire==crashfx::kSmoulder) {
-                // Enter the normal die-down and residual-smoke stages.
-                const float end=crashfx::fire_end(s.fire_total);
-                const float duration=s.fire_total ? 180.f:100.f;
-                s.fire_age=std::min(end,std::max(0.f,s.fire_age)+litres*end/duration);
+                const bool total=s.fire_total;
+                crashfx::cool_fire(s.fire_age,s.fire_total,litres);
+                if (total!=s.fire_total) { ++s.gen; ++damage.changes; }
             }
         };
         brigade.update(delta,M.roads(),vspace_ptr(),S.alarms,fire_plume::road_wind(wind_vel_),obstructed,cool);
@@ -368,6 +371,11 @@ void VulkanEngine::medic_tick(float dt, float fast) {
             drops.color={.72f,.88f,.98f};
             drops.size=.09f; drops.life=.075f; drops.vel_jit=.36f;
             drops.count=5;
+            // The first integrated parcel has already moved half a metre.
+            drops.pos=truck.nozzle();
+            drops.vel=jet.at(jet.count-1).v;
+            drops.pos_jit=glm::vec3(.018f);
+            gpup::emit(drops);
             for (unsigned j=0;j<jet.count;j+=2) {
                 const auto& p=jet.at(j);
                 drops.pos=p.p;

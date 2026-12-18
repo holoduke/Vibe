@@ -173,6 +173,31 @@ inline FireLook fire_look(float age, bool total) {
     o.charred = total && age > kSpreadAt + 0.6f * kSpreadGrow;
     return o;
 }
+
+// Begin the die-down at the current flame level. Merely adding to age
+// would accelerate ignition, cabin spread and charring under a water jet.
+inline void cool_fire(float& age, bool& total, float litres) {
+    if (litres<=0 || age>=fire_end(total)) return;
+    if (age<(total ? kTotalBurn : kEngineBurn)) {
+        const auto look=fire_look(age,total);
+        total=look.charred;
+        const float level=total ? std::min(look.flame,look.cabin) : look.flame;
+        float lo=total ? kTotalBurn : kEngineBurn, hi=fire_end(total);
+        // Rise and die-down are smoothsteps. Choose the first point on
+        // the falling curve no brighter than the fire at impact.
+        if (level>=1.f) age=lo;
+        else {
+            for (int i=0;i<14;++i) {
+                const float mid=.5f*(lo+hi);
+                if (fire_look(mid,total).flame>level) lo=mid;
+                else hi=mid;
+            }
+            age=hi;
+        }
+    }
+    const float rate=total ? kTotalDown/180.f : kDieDown/100.f;
+    age=std::min(fire_end(total),age+litres*rate);
+}
 // The flames' light flickers: two incommensurate wobbles and a hash step (0.6 .. 1.15 of its strength).
 inline float flicker(float t, uint32_t seed) {
     const float a = std::sin(t * 13.1f + float(seed & 63u)) * 0.5f + std::sin(t * 7.3f + 1.7f) * 0.35f;

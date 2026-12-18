@@ -209,6 +209,25 @@ TEST_CASE("fire: a dead engine sometimes, a hard front hit always; smoulder, gro
     CHECK(back.fire == crashfx::kNoFire);
 }
 
+TEST_CASE("Water never ignites a smoulder or spreads an engine fire to the cabin", "[fire][crashfx]") {
+    for (bool wreck : {false,true}) for (float initial : {-3.f,0.f,2.f,8.f,31.f,44.f,51.f,60.f,82.f,156.f}) {
+        auto total=wreck;
+        auto age=initial;
+        for (int i=0;i<40;++i) {
+            const auto before=crashfx::fire_look(age,total);
+            crashfx::cool_fire(age,total,5.f);
+            const auto after=crashfx::fire_look(age,total);
+            REQUIRE(after.flame<=before.flame);
+            REQUIRE(after.cabin<=before.cabin);
+            REQUIRE(after.charred==before.charred);
+        }
+        // The last flame is out. Residual smoke keeps its normal lifetime.
+        CHECK(crashfx::fire_look(age,total).stage==crashfx::kFireOut);
+        CHECK(crashfx::fire_look(age,total).flame==0.f);
+        CHECK(crashfx::fire_look(age+crashfx::kSmokeAfter,total).out);
+    }
+}
+
 TEST_CASE("the wire: format 6 carries the panes' cracks and the fire; Event::CarFx packs and checks", "[crashfx]") {
     const Pieces pc = box_pieces();
     State a = fresh();

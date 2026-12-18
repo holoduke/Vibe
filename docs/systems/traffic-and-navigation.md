@@ -4,11 +4,11 @@
 
 ## South Highway fire and rescue
 
-The [fire station](../../assets/places/fire_station/place.pkg) is a streamed two-bay building at (1551.133, 65.90, 1827.129). The west apron meets the south highway via `fire_station/access`. Rebuild both levels and the collision sidecar with `tools/fire_station/make_station.py` in Blender. The crew shares the emergency service's road graph and the NPC vehicle space.
+The [fire station](../../assets/places/fire_station/place.pkg) is a streamed two-bay building at (1551.133, 65.90, 1827.129). The west apron meets the south highway via `fire_station/access`. Rebuild both levels and the collision sidecar with `tools/fire_station/make_station.py` in Blender. The concrete slab has an open driving pad at deck height for pedestrians and NPC vehicles. Its existing box supports physics bodies. The crew shares the emergency service's road graph and the NPC vehicle space.
 
 [FireService](../../src/npc/fire_response.h) ranks reachable calls by urgency and distance. Each engine reserves one incident and carries 4,300 litres. It slows before turns, checks its swept path for stopped vehicles, and checks its body against traffic and people before moving. It returns and backs into its own bay after a call. The game scans vehicle damage and persistent ground fires five times per second. A truck needs a road within 39 metres of a fire and a clear arc for its monitor.
 
-The monitor solves the launch velocity for gravity and linear drag relative to the wind. Water travels as 60 volume parcels per second at 32 litres per second. A static obstacle intercepts the stream before it can cool the target. Spray visuals only run near the camera. The service runs on the authoritative machine with the ambulance simulation. Its vehicles have local views and no dedicated network snapshots yet.
+The monitor solves the launch velocity for gravity and linear drag relative to the wind. Water travels as 60 volume parcels per second at 32 litres per second. A static obstacle intercepts the stream before it can cool the target. Spray visuals only run near the camera. The first impact on a burning vehicle moves its fire to the point on the die-down curve that matches its current brightness. Subsequent water shortens that stage. This prevents a smouldering engine from igniting or an engine fire from spreading into the cabin while the water hits it. The service runs on the authoritative machine with the ambulance simulation. Its vehicles have local views and no dedicated network snapshots yet.
 
 ## People and cars that live their own life: the NPC engine (2026-11-24)
 
