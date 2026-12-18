@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. The [prop trainer](systems/racing-and-flight.md#trainer-audio) has open-cockpit wind and engine vibration, forward propeller wash and a stronger exhaust note behind the plane.
+
 - 2026-12-18. The [airfield departure hall](systems/places.md#airfield-departure-hall) opens up to the wing roof. Both GH-08 groups wait beside Gate 01 and use the automatic doors to reach the shuttle.
 
 - 2026-12-18. [Bus rear lamps](systems/vehicles.md#bus-rear-lamps) use separate red running lights, brake lights and reversing lights on the shuttle and drivable bus.

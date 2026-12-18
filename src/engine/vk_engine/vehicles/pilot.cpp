@@ -440,13 +440,17 @@ void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
 // VIBE_LOG_PILOT=1 tells it.
 namespace {
 struct AircraftVoice : JetSynth {
-    AircraftVoice(uint32_t id, bool trainer) : JetSynth(id), prop(trainer) {}
+    AircraftVoice(uint32_t id, bool trainer) : JetSynth(id), prop(trainer), piston(id) {}
     const bool prop;
     TrainerSound piston;
+    std::atomic<float> airspeed{0};
+    std::atomic<bool> in_trainer{false};
     size_t read(float* out, size_t frames) {
         if (!prop) return JetSynth::read(out, frames);
-        piston.render(out, frames, want.load(std::memory_order_relaxed), float(kRate));
-        now.store(piston.rpm / 2190.0f, std::memory_order_relaxed);
+        const TrainerSound::View view{airspeed.load(std::memory_order_relaxed), aim.load(std::memory_order_relaxed),
+                                      in_trainer.load(std::memory_order_relaxed)};
+        piston.render(out, frames, want.load(std::memory_order_relaxed), float(kRate), view);
+        now.store(piston.rpm / aircraft::kTrainerMaxRpm, std::memory_order_relaxed);
         return frames;
     }
 };
@@ -464,6 +468,8 @@ size_t jet_read(void* user, float* out, size_t frames) { return static_cast<Airc
 // cabin's low-pass hid it.)
 // (2026-12-01: its loudness by the jets' physical level - engine/jet_roar.h "HOW LOUD": the air's
 // loss a metre is that curve's, ref its kRef; the highs still go as before, by the low-pass.)
+// The trainer has its own near field and carries less far than a jet.
+constexpr sound_space::Shape kTrainerShape{16.f, 10500.f, 1450.f, .006f, 105.f};
 constexpr sound_space::Shape kJetShape{ jet_roar::kRef, 11000.0f, 3000.0f, jet_roar::kAirDbPerM, 100.0f };      // (2026-12-07: the highs halved every 100 m, not 140 - an idling jet 500 m off kept its 4 kHz whine; now 1.8 kHz at 500 m, 1 kHz at 1 km)
 float g_jet_duck = 1.0f;                // the rest of the mix under loud jets (AudioEngine::set_duck), followed
 float g_jets_db = -120.0f;              // the jets together, as the curve has them (dBFS)
@@ -559,7 +565,7 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         J.share = J.share < 0.0f ? want : J.share + (want - J.share) * (1.0f - std::exp(-dt / jet_roar::kFollowS));
         J.pass = f.snd_voice != 0 && world_sound_->voice_playing(f.snd_voice);
         J.duck += ((J.pass ? jet_roar::kPassDuck : 1.0f) - J.duck) * (1.0f - std::exp(-dt / 0.8f));
-        if (J.n1 > 0.02f && !J.own) jets_e += std::pow(10.0f, J.heard_db / 10.0f) * jet_roar::audible(J.heard_db);      // (by its power and the ground: an idling jet on the ground is not a jet overhead)
+        if (J.n1 > 0.02f && !J.own && !aircraft::trainer(f.plane)) jets_e += std::pow(10.0f, J.heard_db / 10.0f) * jet_roar::audible(J.heard_db);      // (by its power and the ground: an idling jet on the ground is not a jet overhead)
     }
     // THE KNEE ON THE JETS TOGETHER (jet_roar.h group_knee: every jet alike), and LOUDNESS MASKING: jets
     // this loud duck the rest of the mix (duck_db; in 0.25 s, back over 1.5 s); every jet layer gives its
@@ -601,7 +607,8 @@ void VulkanEngine::pilot_audio_tick(float dt) {
             if (!runs) continue;                        // (it stands, nobody in it: no engine runs)
             JetVoice v;
             v.syn = std::make_unique<AircraftVoice>(f.id, aircraft::trainer(f.plane));
-            v.snd = world_sound_->stream_start(v.syn->prop ? "trainer" : "jet", jet_read, v.syn.get(), JetSynth::kRate, kJetShape);
+            v.snd = world_sound_->stream_start(v.syn->prop ? "trainer" : "jet", jet_read, v.syn.get(), JetSynth::kRate,
+                                               v.syn->prop ? kTrainerShape : kJetShape);
             if (!v.snd) continue;
             it = g_jet_voices.emplace(f.id, std::move(v)).first;
             if (p_log()) log::infof("[pilot] aircraft %d: its engine starts (synthesised)", f.plane);
@@ -609,14 +616,42 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         JetVoice& v = it->second;
         v.seen = true;
         const bool own = f.id == pilot_id_;
-        // (the engines are behind the pilot: heard from the tail - and from where it was when the sound left)
         JetHeard& J = g_heard[f.id];
+        if (v.syn->prop) {
+            // The radial sits ahead of the cockpit. Use the actual camera's
+            // bearing from the nose, including the side, tail and forward views.
+            const glm::vec3 forward = glm::normalize(f.fwd);
+            v.at = J.p + forward * 2.1f;
+            v.vel = J.v;
+            const float distance = glm::distance(eye, v.at);
+            const float aim = glm::dot(forward, eye - v.at) / std::max(distance, .1f);
+            const bool inside = own && pilot_cam_ == 0;
+            v.syn->aim.store(aim, std::memory_order_relaxed);
+            v.syn->airspeed.store(glm::length(J.v), std::memory_order_relaxed);
+            v.syn->in_trainer.store(inside, std::memory_order_relaxed);
+            v.syn->want.store(runs ? f.fc.throttle : -1.f, std::memory_order_relaxed);
+            // Attached cameras move with the plane. Other listeners get full
+            // world propagation, Doppler, obstruction and distance falloff.
+            const float level = inside ? 1.18f : own ? 1.52f / (1.f + .018f * distance) : 1.48f;
+            const float hz = inside ? 5400.f : own ? 10500.f : 0.f;
+            const auto heard = world_sound_->stream_update(v.snd, v.at, v.vel, level, hz);
+            J.syn_gain = heard.gain;
+            J.syn_out = heard.out_rms;
+            const float rpm = v.syn->now.load(std::memory_order_relaxed) * aircraft::kTrainerMaxRpm;
+            if (p_log() && frame_number_ % 120 == 0)
+                log::infof("[pilot] trainer %d %s: %.0f rpm, %.0f m/s, aim %+.2f, %.1f dBFS",
+                           f.plane, inside ? "cockpit" : "exterior", double(rpm), double(glm::length(J.v)),
+                           double(aim), dbfs(heard.out_rms));
+            if (!runs && rpm < 40.f) v.seen = false;
+            continue;
+        }
+        // The jets are heard from the tail, where the sound left.
         // (its spool, afterburner and the direction it is heard in - the inlet's whine forward, the exhaust's roar
         //  aft: jet_synth.h. From the cockpit: beside the intakes)
-        v.syn->want.store(v.syn->prop ? (runs ? f.fc.throttle : -1.0f) : std::max(J.n1, 0.0f), std::memory_order_relaxed);
+        v.syn->want.store(std::max(J.n1, 0.0f), std::memory_order_relaxed);
         v.syn->burner.store(J.ab, std::memory_order_relaxed);
         v.syn->aim.store(own && pilot_cam_ == 0 ? 0.3f : J.aim, std::memory_order_relaxed);
-        const glm::vec3 at = J.p + glm::normalize(f.fwd) * (v.syn->prop ? 2.0f : -4.0f);
+        const glm::vec3 at = J.p - glm::normalize(f.fwd) * 4.0f;
         // (the synthesiser's own output is low - about 0.05 rms at full power: a jet beside it is
         // four times that, the flown one's 1.5 in the cockpit and 2.2 from the outside cameras;
         // set by numbers against the cars' engines, not by ear)
@@ -645,7 +680,6 @@ void VulkanEngine::pilot_audio_tick(float dt) {
         //  up or far off it goes over into the recordings' roar)
         if (!own) level = jet_roar::layer_level(jet_roar::kSynthRms) * jets_gain * jet_roar::level_factor(J.d, std::max(J.n1, 0.0f), J.ab, J.agl, ear_agl, J.aim_db);
         level *= jet_roar::mix_of(J.share).synth * J.duck;
-        if (v.syn->prop) level = (own ? 1.15f : 0.7f * jets_gain) * (0.50f + 0.50f * J.thr);
         const AudioEngine::Heard h = world_sound_->stream_update(v.snd, at, v.vel, level, ridden_hz);
         J.syn_gain = h.gain; J.syn_out = h.out_rms;
         if (p_log() && frame_number_ % 120 == 0)

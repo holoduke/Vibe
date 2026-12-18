@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Trainer audio
+
+[TrainerSound](../../src/engine/trainer_sound.h) synthesizes the seven-cylinder radial and two-blade propeller on the aircraft audio callback. [Aircraft types](../../src/engine/aircraft_types.h) supplies the target RPM and response used by the sound, tachometer and propeller. A negative throttle cuts ignition. The rotating shaft continues to drive the blades and valve train during spin-down.
+
+[The pilot mixer](../../src/engine/vk_engine/vehicles/pilot.cpp) passes throttle, speed, camera mode and the bearing from the engine to the listener. Camera changes blend the layers on the running engine. The open cockpit emphasizes mount vibration, valve noise and wind. Forward views emphasize the propeller and rear views emphasize the collector. Remote trainers use world distance, obstruction and Doppler. They contribute no jet roar or jet loudness ducking.
+
+Use `VIBE_TEST_PILOT=50,3,4` with `VIBE_TEST_PILOT_CAM=0` for the cockpit, `2` for the chase view or `4` for the nose. Use `VIBE_TEST_PILOT=50,0,4` for idle. `VIBE_AUDIO_RECORD` writes the full mix. The trainer tests measure the shaft, blade and firing frequencies, compare the views and check that changing callback size preserves the waveform.
+
 ## Northbank Cup
 
 Select **Location → Northbank Circuit** in single player. For free driving, enter the car directly. To race, press **Use** (default E) on foot in the yellow circle outside the garages before getting in. Six GTs are available at garages 02–05 and 08–09. The yellow car at garage 10 is reserved for race control. The [event definition](../../assets/world/home.minigames) sets two racing laps and awards $1,200, $650 and $300 to the first three finishers.

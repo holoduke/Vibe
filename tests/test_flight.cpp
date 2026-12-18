@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <vector>
 
 using namespace vibe::flight;
 
@@ -280,6 +281,72 @@ TEST_CASE("trainer has limited top speed, fixed gear and a seven-cylinder engine
     REQUIRE(e < 2.0f);
     for (int j = 0; j < 450; ++j) engine.render(wave, 512, -1, 44100);
     REQUIRE(engine.rpm < 1);
+}
+
+TEST_CASE("Trainer views keep the same firing and blade rates with different balances", "[flight][trainer][sound]") {
+    using vibe::TrainerSound;
+    // At 1800 rpm the shaft, two blades and seven cylinders over two
+    // revolutions give 30, 60 and 105 Hz. Project one whole second per view.
+    constexpr int rate = 44100;
+    constexpr float throttle = (1800.f-610.f)/1580.f;
+    struct Levels { float rms, shaft, blades, exhaust; };
+    const auto measure = [=](TrainerSound::View view) {
+        TrainerSound engine(5);
+        std::vector<float> signal(rate);
+        for (int s=0; s<4; ++s) engine.render(signal.data(), rate, throttle, rate, view);
+        double energy = 0;
+        float peak = 0;
+        for (float sample : signal) {
+            energy += sample*sample;
+            peak = std::max(peak, std::abs(sample));
+        }
+        REQUIRE(peak < .45f);
+        REQUIRE(std::abs(engine.rpm-1800.f) < 1.f);
+        const auto tone = [&](int hz) {
+            double sine=0, cosine=0;
+            for (int i=0; i<rate; ++i) {
+                const double phase = i * (6.28318530718*hz/rate);
+                sine += std::sin(phase)*signal[i];
+                cosine += std::cos(phase)*signal[i];
+            }
+            return float(2*std::hypot(sine,cosine)/rate);
+        };
+        return Levels{float(std::sqrt(energy/rate)), tone(30), tone(60), tone(105)};
+    };
+    const auto nose = measure({48,1,false}), tail = measure({48,-1,false});
+    const auto cockpit = measure({48,-1,true}), fast = measure({85,-1,true});
+    CAPTURE(nose.blades, tail.blades, nose.exhaust, tail.exhaust, cockpit.shaft, tail.shaft);
+    CHECK(nose.blades > 1.65f*tail.blades);
+    CHECK(tail.exhaust > 1.4f*nose.exhaust);
+    CHECK(cockpit.shaft > 1.5f*tail.shaft);
+    CHECK(fast.rms > 1.06f* cockpit.rms);
+    for (auto level : {nose,tail,cockpit,fast}) {
+        CAPTURE(level.rms,level.blades,level.exhaust);
+        CHECK(level.rms > .018f);
+        CHECK(level.rms < .09f);
+        CHECK(level.exhaust > .006f);
+        CHECK(level.blades > .006f);
+    }
+}
+
+TEST_CASE("Trainer audio survives camera cuts, callback sizes and engine shutdown", "[trainer][sound]") {
+    using vibe::TrainerSound;
+    constexpr int rate = 48000;
+    TrainerSound engine;
+    std::vector<float> a(512), b(512);
+    for (int i=0;i<200;++i) engine.render(a.data(),a.size(),1,rate,{60,-1,false});
+    auto continuous = engine, split = engine;
+    const TrainerSound::View cockpit{60,-1,true};
+    continuous.render(b.data(),b.size(),1,rate,{60,-1,false});
+    engine.render(a.data(),a.size(),1,rate,cockpit);
+    CHECK(std::abs(a.front()-b.front()) < .001f);
+    CHECK(engine.rpm == continuous.rpm);
+    split.render(b.data(),71,1,rate,cockpit);
+    split.render(b.data()+71,b.size()-71,1,rate,cockpit);
+    CHECK(a == b);
+    for (int i=0;i<500;++i) engine.render(a.data(),a.size(),-1,rate,{});
+    REQUIRE(engine.rpm < 1);
+    CHECK(std::all_of(a.begin(),a.end(),[](float v) { return std::abs(v)<.0001f; }));
 }
 
 TEST_CASE("trainer ids survive the multiplayer packet and fit the stand table", "[trainer][flight]") {

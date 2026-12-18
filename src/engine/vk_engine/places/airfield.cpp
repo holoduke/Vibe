@@ -479,8 +479,8 @@ void VulkanEngine::airfield_jets_tick(float dt) {
             pitch = glm::dot(turn, f.up) / .83f;
         }
         airfield_->trainer.tails[id].step(dt, yaw, pitch);
-        const float rpm = f.pilot ? 610.0f + 1580.0f * f.fc.throttle : 0.0f;
-        spin.rpm += (rpm - spin.rpm) * (1.0f - std::exp(-dt * (f.pilot ? 3.5f : 1.8f)));
+        const float rpm = aircraft::trainer_rpm(f.pilot ? f.fc.throttle : -1.0f);
+        spin.rpm += (rpm - spin.rpm) * (1.0f - std::exp(-dt * aircraft::trainer_response(f.pilot != 0)));
         spin.prev = spin.angle;
         spin.angle = std::fmod(spin.angle - spin.rpm * (6.2831853f / 60.0f) * dt, 6.2831853f);
     }
