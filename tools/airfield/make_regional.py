@@ -209,7 +209,7 @@ def cabin(s):
         p,n = shell(y,v,-.114)
         return p,-n
     for a,b in ((-.8,LOW),(HIGH,HALF)):
-        patch(BLUE,lining,-2.67,4.38,a,b,1,12)
+        patch(LINER if a==HIGH else BLUE,lining,-2.67,4.38,a,b,1,12)
     for a,b in ((-2.67,start),(end,4.38)):
         patch(BLUE,lining,a,b,LOW,HIGH,1,12)
     if s < 0:
@@ -217,6 +217,12 @@ def cabin(s):
         box(BLUE,(-.704,4.47,1.44),(-.611,5.50,2.75))
         box('jet_d85.g_table',(-.612,4.5,1.49),(-.59,5.47,2.71))
         box(D,(-.59,4.54,2.27),(-.576,5.43,2.54))
+        # A service counter across from the entry guides visitors into the aisle.
+        box(BLUE,(-.598,4.47,1.447),(-.38,5.5,2.04))
+        box(A,(-.602,4.47,2.04),(-.362,5.5,2.065))
+        for y in (4.5,4.99):
+            box('jet_d85.g_table',(-.38,y,1.473),(-.37,y+.475,2.02))
+            cyl(D,(-.362,y+.16,1.96),(-.362,y+.31,1.96),.009,8)
         cyl(A,(-.545,4.55,2.12),(-.545,5.42,2.12),.019,10)
         for y in (4.55,5.42):
             cyl(A,(-.59,y,2.12),(-.545,y,2.12),.018,10)
@@ -227,12 +233,40 @@ def cabin(s):
         if stop < .39:
             patch('jet_d85.g_table',lambda t,a:shell(t,a,-.032),y-.185,y+.185,stop,.443,1,6)
             cyl(LINER,shell(y-.181,stop,-.032)[0],shell(y+.181,stop,-.032)[0],.009,6)
-        # Bucket seats with contrasting headrests behind the glass.
-        cx,cy = s*.534,y-.242
-        cushion(BLUE,cx,cy,2.111,.208,.056,.29)
-        cushion('jet_d85.g_table',cx,cy-.026,2.427,.161,.071,.104)
-        box(D,(cx-.21,cy-.03,1.785),(cx+.21,cy+.39,1.906))
-    cyl('jet_d85.g_lcd',(s*.683,-2.61,2.829),(s*.683,4.4,2.829),.014,8)
+        # Window seats, clear central aisle. Keep the top and the pitch in
+        # sync with Regional::cabin, with foot room underneath each pan.
+        cx,cy = s*.606,y-.242
+        cloth='jet_d85.g_table'
+        box(D,(cx-.115,cy+.014,1.445),(cx+.115,cy+.183,1.763))
+        box(A,(cx-.184,cy-.025,1.752),(cx+.184,cy+.39,1.785))
+        cushion(BLUE,cx,cy,2.111,.201,.056,.29)
+        cushion(cloth,cx,cy-.026,2.427,.161,.071,.104)
+        # Round leading edge, inset lumbar pad and bright piping.
+        box(BLUE,(cx-.196,cy-.03,1.785),(cx+.196,cy+.355,1.906))
+        cyl(BLUE,(cx-.196,cy+.355,1.844),(cx+.196,cy+.355,1.844),.062,12)
+        cushion(BLUE,cx,cy+.051,2.06,.143,.024,.131)
+        for hand in (-1,1):
+            edge=cx+.189*hand
+            cyl(A,(edge,cy+.015,1.84),(edge,cy+.067,2.045),.017,8)
+            cyl(D,(edge,cy+.035,2.045),(edge,cy+.339,2.045),.026,10)
+            cyl(LINER,(edge,cy+.035,2.064),(edge,cy+.339,2.064),.011,8)
+        box(D,(cx-.151,cy-.079,1.974),(cx+.151,cy-.052,2.192))
+        box(cloth,(cx-.139,cy-.088,1.984),(cx+.139,cy-.078,2.177))
+        box(A,(cx-.039,cy-.099,2.151),(cx+.039,cy-.084,2.181))
+        # A continuous overhead spine carries the individual bin doors
+        # and the reading lights, air outlets and call buttons underneath.
+        x=s*.502
+        box(LINER,(x-.111,y-.35,2.786),(x+.111,y+.35,2.811))
+        for dy,mat,r in ((-.216,D,.054),(-.066,'jet_d85.g_lcd',.028),(.028,BLUE,.016)):
+            cyl(A,(x,y+dy,2.780),(x,y+dy,2.787),r+.008,12)
+            cyl(mat,(x,y+dy,2.778),(x,y+dy,2.781),r,12)
+        box(cloth,(s*.368,y-.353,2.82),(s*.39,y+.353,3.019))
+        box(D,(s*.364,y-.069,2.833),(s*.369,y+.069,2.863))
+        cyl(A,(s*.361,y-.057,2.852),(s*.361,y+.057,2.852),.006,8)
+    box(BLUE,(s*.383,-2.61,2.8),(s*.62,4.35,2.90))
+    box(BLUE,(s*.383,-2.61,2.89),(s*.49,4.35,3.025))
+    cyl('jet_d85.g_lcd',(s*.383,-2.61,2.8),(s*.383,4.35,2.8),.013,8)
+    cyl(A,(s*.62,-2.61,2.8),(s*.62,4.35,2.8),.016,8)
     cockpit(s)
 
 
@@ -241,8 +275,19 @@ for s in (-1,1):
 
 # Floor, aft bulkhead, cockpit partition, flight deck, seats and instrument glare shield.
 box(BLUE,(-.796,-2.67,1.39),(.796,5.62,1.447))
+# A graphite runner, brushed sill and illuminated escape path down both edges.
+box(D,(-.369,-2.64,1.447),(.369,4.45,1.451))
+for x in (-.35,.35):
+    box(A,(x-.013,-2.63,1.451),(x+.013,4.45,1.454))
+    for station in WINDOWS:
+        box('jet_d85.g_lcd',(x-.007,station-.061,1.454),(x+.007,station+.061,1.456))
 for station in (-2.67,5.59):
     cyl(BLUE,(0,station,H),(0,station+.033,H),1.05,42)
+# The projecting flight deck door lines up the approach to the stair rail.
+box(BLUE,(-.41,5.397,1.447),(.44,5.59,2.838))
+box(LINER,(-.345,5.388,1.47),(.377,5.397,2.785))
+box(D,(-.149,5.38,2.626),(.188,5.388,2.729))
+cyl(A,(.197,5.358,2.297),(.327,5.358,2.297),.016,10)
 box(D,(-.73,6.11,2.026),(.73,6.76,2.234))
 for s in (-1,1):
     box(B,(.17*s,5.84,1.78),(.656*s,6.017,2.53))
@@ -416,7 +461,23 @@ for y in (4.52,5.48):
         cyl('air_g_chrome',(1.13,y,h),(3.748,y,h-1.302),.024,14)
     for x,z in [(1.13,1.35),(2.36,.74),(3.745,.042)]:
         cyl('air_g_steel',(x,y,z),(x,y,z+1.046),.022,10)
-box('air_g_brushed',(.78,4.52,1.405),(1.175,5.48,1.451))
+box('air_g_brushed',(.78,4.52,1.405),(1.175,5.48,1.447))
+
+def headroom(p,n):
+    # Raise the crown above the glass and ease it back into the nose and tail.
+    # Deform both skins and door hardware together. Normals follow the inverse
+    # transpose of the local stretch so the lacquer keeps smooth reflections.
+    if p.z <= 2.64 or p.y <= -5.4 or p.y >= 7.4 or abs(p.x) > 1.15:
+        return p,n
+    def ramp(x,a,b):
+        u=max(0.,min(1.,(x-a)/(b-a)))
+        return u*u*(3-2*u), 6*u*(1-u)/(b-a)
+    w,dy = ramp(p.y,-5.4,-3.) if p.y<0 else ramp(p.y,7.4,5.62)
+    rise,dz = ramp(p.z,2.64,2.868)
+    h=.525
+    nz=n.z/(1+h*w*dz)
+    return Vector((p.x,p.y,p.z+h*w*rise)),Vector((n.x,n.y-nz*h*dy*rise,nz)).normalized()
+
 
 def number(x):
     return '0' if abs(x) < .00005 else ('%.4f'%x).rstrip('0').rstrip('.')
@@ -427,5 +488,6 @@ with target.open('w',newline='\n') as f:
     for name,vertices in G.items():
         f.write('mesh %s %d\n'%(name,len(vertices)//3))
         for p,n,uv in vertices:
+            p,n=headroom(p,n)
             f.write(' '.join(map(number,(p.x,p.z,-p.y,n.x,n.z,-n.y,*uv)))+'\n')
 print('GH-08:',len(G),'parts,',sum(len(v)//3 for v in G.values()),'triangles')

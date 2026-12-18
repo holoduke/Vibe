@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. The [GH-08 jet](systems/places.md#gh-08-regional-jet) has a walkable parked cabin. Travelers use the Operations waiting seats and board by shuttle.
+
 - 2026-12-18. The [South Highway fire station](systems/traffic-and-navigation.md#south-highway-fire-and-rescue) sends two pump trucks to vehicle and ground fires.
 
 - 2026-12-18. The [Northbank single-seater](systems/racing-and-flight.md#northbank-cup) has a naturally aspirated V12, a 12,000 rpm limit and its own engine recordings.

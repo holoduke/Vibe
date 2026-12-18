@@ -782,6 +782,7 @@ void World::set_regional(const Regional& f) {
         Agent& a=w.agents[size_t(w.shuttle+1+i)];
         if (a.gone>0) continue;
         const auto r=f.rider(i);
+        a.act=uint8_t(Act::None); a.act_t=0;
         a.style=0;
         a.hidden=!r.visible;
         if (f.riding(i) && !bus.hidden && bus.gone<=0) {
@@ -789,7 +790,13 @@ void World::set_regional(const Regional& f) {
             a.pose=Pose::Sit; a.style=kStyleRider; a.hidden=false;
         } else if (!a.hidden) {
             a.pos=r.pos; a.yaw=r.yaw; a.speed=r.speed;
-            a.pose=a.speed>0 ? Pose::Walk : Pose::Stand;
+            if (r.progress<1) {
+                a.pos=r.feet; a.aim=r.aim; a.pose=Pose::Stand;
+                a.act=uint8_t(r.rising ? Act::StandUp : Act::SitDown);
+                a.act_t=kActTime[a.act]*r.progress;
+            } else if (r.seat_lift>0) {
+                a.pos.y+=r.seat_lift; a.pose=Pose::Sit; a.style=kStyleRider;
+            } else a.pose=a.speed>0 ? Pose::Walk : Pose::Stand;
         }
     }
 }

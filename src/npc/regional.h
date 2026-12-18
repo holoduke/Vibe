@@ -20,6 +20,43 @@ struct Regional {
     bool held() const { return (phase >= Approach && phase <= Apron) || phase == Push ||
                                phase == LineUp || phase == Depart || (phase == Climb && p.y < ground+65); }
     bool stairs() const { return phase == Stand && t > 1 && t < visit-1; }
+    // The stand is level, facing north. Keep the final two seconds in
+    // reserve while a visitor is in the cabin or on the folding steps.
+    static constexpr float deck=1.447f, cushion=1.906f, seatX=.606f;
+    bool visitor=false;
+    bool aboard(glm::vec3 foot) const {
+        const auto d=foot-p;
+        return stairs() && d.y>-.6f && d.y<4.f &&
+            ((std::abs(d.x)<1.32f && d.z>-5.9f && d.z<3.f) ||
+             (d.x>=0 && d.x<4.2f && std::abs(d.z+5)<.85f));
+    }
+    template<class Box> void walk_boxes(Box put) const {
+        if (phase!=Stand) return;
+        auto box=[&](float x,float y,float z,float X,float Y,float Z) {
+            put(p+glm::vec3(x,y,z),p+glm::vec3(X,Y,Z));
+        };
+        box(-.82f,1.08f,-5.62f,.82f,deck,2.67f);
+        box(-.73f,3.54f,-5.62f,.73f,3.72f,2.67f);
+        box(-1.08f,1.1f,-5.62f,-.85f,3.18f,2.67f);
+        box(.85f,1.1f,-4.52f,1.08f,3.18f,2.67f);
+        box(-.88f,1.1f,-5.63f,.99f,3.52f,-5.57f);
+        box(-.41f,deck,-5.59f,.44f,3.36f,-5.397f);
+        box(-.88f,1.1f,2.63f,.88f,3.52f,2.71f);
+        box(-.85f,deck,-5.5f,-.362f,2.9f,-4.47f);
+        for (float x : {-seatX, seatX})
+            box(x-.204f,deck,-4.11f,x+.204f,2.55f,2.22f);
+        if (!stairs()) {
+            box(.85f,1.1f,-5.62f,1.08f,3.18f,-4.52f);
+            return;
+        }
+        box(.78f,1.4f,-5.48f,1.175f,deck,-4.52f);
+        for (int k=0;k<9;++k) {
+            const float x=.99f+.31f*k, y=1.44f-.16f*k;
+            box(x,0,-5.48f,x+.31f,y,-4.52f);
+            for (float z : {-5.48f,-4.52f})
+                box(x,0,z-.025f,x+.31f,y+.94f,z+.025f);
+        }
+    }
     bool wheels() const { return p.y < ground+180 && phase != Away; }
     // A circular shuttle route. At the aircraft the right doors face west,
     // at Operations they face east. Both stops have zero velocity.
@@ -35,28 +72,72 @@ struct Regional {
     // Two groups alternate. Count actual arrivals so an aborted approach
     // cannot exchange the manifest or teleport people waiting landside.
     bool outbound(int id) const { return unsigned(id / seats) == (arrivals & 1u); }
+    static constexpr float unloadAt=5.f, boardAt=198.f, shuttleAt=124.f;
     bool riding(int id) const {
         if (phase != Stand) return false;
         const float gap = 2.1f * (id % seats);
-        return outbound(id) ? t >= 141-gap && t <= 199-gap-20/1.35f
-                            : t >= 3+gap+20/1.35f && t <= 55+gap;
+        return outbound(id) ? t >= shuttleAt-gap && t <= boardAt-gap-20/1.35f
+                            : t >= unloadAt+gap+20/1.35f && t <= 55+gap;
     }
-    struct Rider { glm::vec3 pos; float yaw, speed; bool visible; };
+    struct Rider {
+        glm::vec3 pos;
+        float yaw, speed;
+        bool visible;
+        float seat_lift=0, progress=1;
+        bool rising=false;
+        glm::vec3 feet{}, aim{};
+    };
+    // Drive the existing sit/stand clips from the service clock. The actor
+    // stays on the floor during a clip and the hips aim at the cushion.
+    static Rider change_seat(Rider seat,glm::vec3 feet,float seconds,bool rising) {
+        constexpr float transition=1.8f;
+        if (seconds>=transition) return seat;
+        seat.feet=feet;
+        seat.aim=seat.pos+glm::vec3(0,seat.seat_lift,0);
+        const float u=std::clamp(seconds/transition,0.f,1.f);
+        seat.pos=glm::mix(feet,seat.pos,ease(u));
+        seat.progress=rising ? 1-u : u;
+        seat.rising=rising;
+        return seat;
+    }
     static glm::vec3 pickup(int i) {
-        return {1397.6f - 1.15f*i, ground, -470.85f};
+        return {1384.f + .75f*i, 66.2f, -492.35f};
+    }
+    static Rider waiting(int i) { return {pickup(i),0,0,true,.5f}; }
+
+    // Positions from make_regional.py. Keep the same people in the window
+    // seats through taxi and departure, using the aircraft's pitch and yaw.
+    Rider cabin(int i, bool boarding, float seconds) const {
+        const float side=i%2 ? -1.f : 1.f, row=3.88f-1.46f*i;
+        constexpr float speed=1.22f;
+        float d=seconds*speed;
+        constexpr float beside=.244f;
+        const float walk=1.05f+5-row+beside;
+        if (d>=walk) {
+            const float h=cushion*std::cos(pitch)+row*std::sin(pitch);
+            const float f=row*std::cos(pitch)-cushion*std::sin(pitch);
+            const float x=seatX*side;
+            Rider seat{p+glm::vec3(x*std::cos(yaw)+f*std::sin(yaw),h-(cushion-deck),
+                                   x*std::sin(yaw)-f*std::cos(yaw)),yaw,0,true,cushion-deck};
+            return change_seat(seat,p+glm::vec3(side*beside,deck,-row),(d-walk)/speed,!boarding);
+        }
+        const float turn=boarding ? pi : 0;
+        if (d<1.05f) return {p+glm::vec3(1.05f-d,deck,-5),turn+pi*.5f,speed,true};
+        d-=1.05f;
+        if (d<5-row) return {p+glm::vec3(0,deck,d-5),turn,speed,true};
+        return {p+glm::vec3(side*(d-5+row),deck,-row),turn-side*pi*.5f,speed,true};
     }
     static Rider terminal(int i, bool leaving, float seconds) {
-        // Operations west doors, central corridor, main entrance and covered
-        // footpath. The two directions pass on opposite sides of the hall.
+        // Opposite lanes through Operations to the window seats in the hall.
         const float side = leaving ? -.46f : .46f;
         const float hall = -501.5f + side, front = 1390-side;
         constexpr float floor = 66.2f;
+        const auto feet=pickup(i)-glm::vec3(0,0,.53f);
         const glm::vec3 path[] = {
             {1345.5f,ground,-511.65f}, {1347.f+side,ground,hall-1.f},
             {1348.f,ground,hall}, {1349.7f,floor,hall}, {front-1,floor,hall},
-            {front,floor,hall+1}, {front,floor,-491}, {front,66.19f,-484},
-            {front,ground,-483}, {1389.1f-side,ground,-472},
-            {1390.2f,ground,-470.85f}, pickup(i)
+            {front,floor,hall+1}, {front,floor,-494.8f},
+            {pickup(i).x,floor,-494.25f}, feet
         };
         constexpr float speed = 1.42f;
         float d = seconds * speed;
@@ -69,20 +150,23 @@ struct Regional {
             }
             d -= len;
         }
-        return {pickup(i),pi,0,true};
+        return change_seat(waiting(i),feet,d/speed,leaving);
     }
     Rider rider(int id) const {
         const int i = id % seats;
         const Rider absent{{0,0,0},0,0,false};
-        if (phase != Stand) return outbound(id) ? absent : Rider{pickup(i),pi,0,true};
+        if (phase != Stand) {
+            if (!outbound(id)) return waiting(i);
+            return phase>=Roll && p.y<ground+180 ? cabin(i,true,10) : absent;
+        }
         const bool leaving = outbound(id);
         const float gap = 2.1f*i;
-        const float walk = leaving ? 141-t-gap : t-55-gap;
+        const float walk = leaving ? shuttleAt-t-gap : t-55-gap;
         if (walk >= 0) return terminal(i,leaving,walk);
         if (riding(id)) return absent; // seat placement belongs to the bus
-        const float s = (leaving ? 199-t : t-3) - gap;
-        if (s <= 0) return absent;
-        const glm::vec3 door(1301.05f,ground+1.45f,-519), foot(1303.8f,ground,-519);
+        const float s = (leaving ? boardAt-t : t-unloadAt) - gap;
+        if (s <= 0) return cabin(i,leaving,-s);
+        const glm::vec3 door(1301.05f,ground+deck,-519), foot(1303.8f,ground,-519);
         const glm::vec3 stop(1316.5f,ground,-506.35f);
         const float rise = glm::distance(door,foot), level = glm::distance(foot,stop);
         const float speed = (rise + level) * (1.35f/20.f);
@@ -94,7 +178,10 @@ struct Regional {
         return {glm::mix(from,to,u),facing+(leaving ? pi : 0),speed,true};
     }
     void start(Phase s) {
-        if (s == Stand && phase != Stand) ++arrivals;
+        if (s == Stand && phase != Stand) {
+            ++arrivals;
+            p={1300,ground,-514}; yaw=pitch=v=0;
+        }
         phase=s; t=0;
     }
     static float ease(float x) { x=std::clamp(x,0.f,1.f); return x*x*(3-2*x); }
@@ -165,6 +252,7 @@ struct Regional {
             if (p.z<=-514) start(Stand);
             break;
         case Stand:
+            if (visitor) t=std::min(t,visit-2);
             if (t>=visit && !occupied && !blocked) start(Push);
             break;
         case Push: {

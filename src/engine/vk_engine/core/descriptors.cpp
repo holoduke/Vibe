@@ -27,6 +27,7 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_engine/state/lights.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "engine/globe.h"
 #include "engine/water_course.h"
 #include "engine/voxel/voxel_world.h"
@@ -881,7 +882,18 @@ void VulkanEngine::update_scene_ubo() {
         {
             std::vector<glm::vec4> af;
             const bool mall_lit = pkg_stream_room_lights(player_.eye_position(), af);      // (and the streamed place packages' lamps inside - package_stream.cpp - each out by its manifest's distance)
-            if (mall_lit) {
+            // The jet is a moving instance, outside the terminal lamp list.
+            // Sample its two long reading-light strips down the aisle while
+            // parked. Fade them before the windows are too small to see in.
+            const auto cabinEye=player_.eye_position();
+            const auto beforeCabin=af.size();
+            if (airfield_ && globe::current().home && airfield_->regional.phase==npc::Regional::Stand) {
+                const auto p=airfield_->regional.p;
+                const float f=1.f-glm::smoothstep(8.f,22.f,glm::distance(p,cabinEye));
+                if (f>0) for (int i=0;i<5;++i)
+                    af.emplace_back(p+glm::vec3(0,3.28f,1.66f*i-4.9f),.34f*f);
+            }
+            if (mall_lit || af.size()!=beforeCabin) {
                 const glm::vec3 e = player_.eye_position();
                 std::sort(af.begin(), af.end(), [&e](const glm::vec4& x, const glm::vec4& y) { return glm::distance(e, glm::vec3(x)) < glm::distance(e, glm::vec3(y)); });
             }

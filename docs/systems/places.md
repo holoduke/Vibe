@@ -10,6 +10,12 @@ Each pane replaces a section of the outer skin. Its rim, seal, glass and interio
 
 `airfield_jet_instances` draws the fixed `jet_` groups, the `leg_` groups for deployed gear and either the `air_` stairs or the `cls_` door. The threshold is 1.45 m above the apron, 5 m forward of the model origin, matching the passenger path in `npc::Regional::rider`.
 
+The parked jet contributes its nine stair treads, handrails, deck, seat rows, galley and bulkheads to the player's static collision list each tick. [Regional](../../src/npc/regional.h) holds the stairs and defers pushback while a player is inside or on the stairs. The jet does not carry the player in flight. Five local lamps illuminate the parked cabin and fade out between 8 and 22 metres from the plane.
+
+Each service alternates two groups of four persistent NPCs. The four seats by the Operations windows belong to the flight, outside the ambient seating pool. Outbound travelers get up and take the shuttle before the arriving group reaches those seats. Each traveler walks through the door and along the aisle, then uses the sit or stand clip aimed at the cushion. The occupied seats follow the aircraft through taxi and takeoff. The squad drills on the north edge of the apron.
+
+The [airfield tests](../../tests/test_taxi.cpp) check the actual walk up and down the stairs, probe the boarding aperture, and track spacing, seat assignments and animation targets during the turnaround.
+
 ## Tower and hotel
 
 The ground floor north wing contains Solstice, built by `tools/tower/restaurant.py`. Its entrance is to the right of arriving guests. The `dining` zone includes the lobby seating. The navigation tests cover the entrance, bar, lounge and stage stairs.

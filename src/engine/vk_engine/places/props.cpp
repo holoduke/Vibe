@@ -24,6 +24,7 @@
 #include "engine/skybox.h"
 #include "engine/terrain.h"
 #include "engine/airfield.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "engine/texture.h"
 #include "engine/fn_part.h"
 
@@ -876,6 +877,10 @@ void VulkanEngine::rebuild_tick_aabbs() {
             tick_aabbs_.push_back({p-half,p+half});
         }
     });
+    // A parked jet has a walkable floor and nine fixed stair treads.
+    // Rebuild these outside the scenery cache so they leave with the plane.
+    if (airfield_ && globe::current().home && glm::distance(player_.position,airfield_->regional.p)<18.f)
+        airfield_->regional.walk_boxes([&](glm::vec3 lo,glm::vec3 hi) { tick_aabbs_.push_back({lo,hi}); });
     tick_static_count_ = tick_aabbs_.size();
     if (!physics_) return;
     if (dyn_tick_aabb_cache_.size() != dyn_props_.size()) {

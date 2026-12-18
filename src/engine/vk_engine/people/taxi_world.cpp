@@ -210,6 +210,7 @@ void VulkanEngine::taxi_tick(float dt) {
                 flight.journey=1; flight.p={1300,66.04f,-514};
                 flight.start(npc::Regional::Stand); flight.t=float(preview);
             }
+            flight.visitor=flight.aboard(player_.position);
             const auto before=flight.phase;
             const bool active=npc::step_regional(flight,M,dt,rt_.time_of_day,busy || reserved,blocked);
             busy = busy || active;

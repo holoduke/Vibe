@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "game/level.h"
+#include "game/player.h"
 #include "npc/taxi.h"
 #include "npc/airfield_service.h"
 #include "npc/npc.h"
@@ -409,6 +410,10 @@ TEST_CASE("Regional jet glazing sits in open frames on both sides of the aircraf
     const glm::vec3 eye(1.6f,2.4f,-5.f), dir(-1,0,0);
     CHECK(surface(eye,dir) == "cls_g_white");
     CHECK(surface(eye,dir,true).empty());
+    for (float y : {1.56f,2.1f,3.12f,3.25f}) {
+        // The hole must extend from the sill past the player's head.
+        CHECK(surface({1.6f,y,-5.f},{-1.6f,0,0},true).empty());
+    }
 }
 
 TEST_CASE("Parked service vehicles leave the passenger stand and connector clear", "[airfield][taxi]") {
@@ -482,6 +487,66 @@ TEST_CASE("The shuttle and passengers have actual world slots even at maximum tr
     }
     CHECK(walkers==npc::Regional::seats);
     CHECK(buses==1);
+
+    // Check what the animation renderer receives, including the floor to
+    // cushion transition. The two groups must never share these four seats.
+    for (float time : {0.f, 2.f, 200.6f, 202.f}) {
+        f.t=time;
+        world.set_regional(f);
+        world.update(npc::kStep);
+        int seated=0, rising=0, sitting=0, waiting=0;
+        for (const auto& a:world.state()) {
+            if (a.hidden || a.kind!=npc::Kind::Person) continue;
+            if (a.pose==npc::Pose::Sit) for (int i=0;i<npc::Regional::seats;++i) {
+                if (glm::distance(a.pos,npc::Regional::pickup(i)+glm::vec3(0,.5f,0))<.01f) ++waiting;
+                const auto seat=f.cabin(i,true,10);
+                if (glm::distance(a.pos,seat.pos+glm::vec3(0,seat.seat_lift,0))<.01f) ++seated;
+            }
+            if (glm::distance(a.pos,f.p)>7 || std::abs(a.aim.y-f.p.y-npc::Regional::cushion)>.01f) continue;
+            if (a.act==npc::Act::StandUp) ++rising;
+            if (a.act==npc::Act::SitDown) ++sitting;
+        }
+        CHECK(waiting==npc::Regional::seats);
+        if (time==0 || time==202) CHECK(seated==npc::Regional::seats);
+        if (time==2) CHECK(rising>=1);
+        if (time==200.6f) CHECK(sitting>=1);
+    }
+}
+
+TEST_CASE("Walk from the apron into the GH-08 and keep the stairs until the visitor clears", "[taxi][airfield]") {
+    using R=npc::Regional;
+    R f;
+    f.start(R::Stand);
+    f.t=201;
+    std::vector<collision::AABB> boxes{{{1280,65,-530},{1320,R::ground,-490}}};
+    f.walk_boxes([&](auto lo,auto hi) { boxes.push_back({lo,hi}); });
+    game::Player player;
+    player.position=f.p+glm::vec3(4.5f,.9f,-5);
+    game::PlayerInput input{};
+    auto tick=[&]{ game::update_player(player,input,boxes,1.f/120); };
+    for (int i=0;i<20;++i) tick();
+    input.ax=-.5f;
+    for (int i=0;i<450 && player.position.x>f.p.x+.02f;++i) tick();
+    REQUIRE(std::abs(player.position.x-f.p.x)<.06f);
+    REQUIRE(std::abs(player.position.y-(R::ground+R::deck+.9f))<.015f);
+    input.ax=0; input.ay=-1;
+    for (int i=0;i<280;++i) tick();
+    REQUIRE(player.position.z>f.p.z+1);
+    REQUIRE(player.position.z<f.p.z+2.65f);
+    f.visitor=f.aboard(player.position);
+    f.step(20,14,false,false);
+    REQUIRE(f.stairs());
+    input.ay=.5f;
+    for (int i=0;i<580 && player.position.z>f.p.z-5;++i) tick();
+    REQUIRE(std::abs(player.position.z-f.p.z+5)<.055f);
+    input.ay=0; input.ax=.5f;
+    for (int i=0;i<370 && player.position.x<f.p.x+5;++i) tick();
+    REQUIRE(player.position.x>=f.p.x+5);
+    REQUIRE(std::abs(player.position.y-(R::ground+.9f))<.015f);
+    f.visitor=f.aboard(player.position);
+    f.step(3,14,false,false);
+    REQUIRE(f.phase==R::Push);
+    f.walk_boxes([](auto,auto){ FAIL("parked collision left behind"); });
 }
 
 TEST_CASE("Regional service waits at night, shares the runway and returns after a full transfer", "[taxi][airfield]") {
@@ -510,7 +575,8 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
             }
             atDoor=true;
         }
-        if (r.phase==R::Stand && r.t>201) boarded=r.rider(0).visible && !r.rider(R::seats).visible;
+        if (r.phase==R::Stand && r.t>202)
+            boarded=r.rider(0).seat_lift>0 && r.rider(R::seats).seat_lift>0;
         if (r.phase==R::Climb && r.p.y>200) climbed=true;
     }
     REQUIRE(jump<14);
@@ -527,7 +593,7 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
     REQUIRE(r.p.y>alt);
 }
 
-TEST_CASE("Regional passengers use both terminal doors and return on a later service", "[taxi][airfield]") {
+TEST_CASE("Regional passengers use the Operations waiting seats and return on a later service", "[taxi][airfield]") {
     using R = npc::Regional;
     R f;
     for (int visit = 0; visit < 3; ++visit) {
@@ -548,7 +614,7 @@ TEST_CASE("Regional passengers use both terminal doors and return on a later ser
                 if (!a.visible) continue;
                 if (i==in) {
                     west |= std::abs(a.pos.x-1350)<.1f && std::abs(a.pos.z+501.5f)<1;
-                    lobby |= std::abs(a.pos.z+491)<.1f && std::abs(a.pos.x-1390)<1;
+                    lobby |= std::abs(a.pos.z+495)<.1f && std::abs(a.pos.x-1390)<1;
                     shelter |= a.pos==R::pickup(0);
                 }
                 for (int j=0;j<i;++j) {
@@ -569,6 +635,15 @@ TEST_CASE("Regional passengers use both terminal doors and return on a later ser
         REQUIRE(closest>.65f);
         f.start(R::Push);
         REQUIRE(f.rider(in).visible);
-        REQUIRE_FALSE(f.rider(out).visible);
+        REQUIRE(f.rider(out).seat_lift>0);
+        f.step(3,13,false,false);
+        for (int j=0;j<R::seats;++j) {
+            const auto aboard=f.rider(out+j), inHall=f.rider(in+j);
+            CHECK(aboard.visible);
+            CHECK(aboard.seat_lift>0);
+            CHECK(std::abs(std::abs(aboard.pos.x-f.p.x)-R::seatX)<.001f);
+            CHECK(inHall.pos==R::pickup(j));
+            CHECK(inHall.seat_lift>0);
+        }
     }
 }
