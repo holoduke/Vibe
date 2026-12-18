@@ -22,6 +22,8 @@
 #include "engine/vk_engine/sign_kit.h"
 #include "engine/world_places.h"
 #include "engine/prop_break.h"
+#include "engine/northbank_rails.h"
+#include "engine/resource.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/region_tile.h"
 #include "engine/mesh_lod.h"
@@ -41,6 +43,19 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace vibe {
+
+const northbank::Rails& northbank::rails() {
+    static const Rails rails=[] {
+        Rails result;
+        if (const auto* place=places::home().find("northbank")) {
+            const auto data=res::read("pkg:northbank/circuit.col");
+            std::istringstream input{std::string(data.text())};
+            for (std::string line;std::getline(input,line);) result.read_line(line,place->at);
+        }
+        return result;
+    }();
+    return rails;
+}
 
 // THE BUS'S PLACES on the coast road (internal.h): the two it had (kBusStopHints: the airfield's road,
 // the launch pad's car park) and, since 2026-12-03, one where the mine's haul road leaves the coast road
@@ -686,6 +701,7 @@ void build_stretch(size_t c, std::vector<game::LevelMesh>& out, const globe::Rin
 // chunk above (a fallen one leaves its stump) and drawn as a piece of its own; its chunk is made again when that
 // changes (VulkanEngine::hw_chunk_remake). The track's pieces have chunks of their own: kTrackId + cell.
 constexpr int kTrackId = 3 << 20;
+constexpr int kCircuitId = 4 << 20;
 constexpr float kTrackLoad = 700.0f, kTrackFree = 900.0f;
 bool stop_sign_fell(const StopSign& sg) { return prop_break::session_read().phase(prop_break::make_id(prop_break::Source::StopSign, uint32_t(&sg - g_signs.data()))) == prop_break::Phase::Fallen; }
 bool lamp_fell(size_t i) { return prop_break::session_read().phase(prop_break::make_id(prop_break::Source::Lamp, uint32_t(i))) == prop_break::Phase::Fallen; }
@@ -694,6 +710,51 @@ void finish_piece(std::vector<game::LevelMesh>& out, game::LevelMesh& m, int tex
     if (m.idx.empty()) return;
     finish(m, tex, tint); m.emissive = glow;
     out.push_back(std::move(m));
+}
+
+// Northbank's steel is streamed one continuous run at a time. Both sides
+// of every joint read the same moved post, including the long back straight.
+void build_circuit_rail(size_t run,std::vector<game::LevelMesh>& meshes) {
+    const auto& rail=northbank::rails();
+    const auto& r=rail.runs[run];
+    const auto& state=prop_break::session_read();
+    game::LevelMesh silver,steel,red;
+    const glm::vec3 up(0,1,0);
+    // Height and projection towards the track. Keep the two return lips
+    // and all three ribs of the original folded profile.
+    constexpr float fold[][2]={{.14f,.08f},{.20f,northbank::rib},{.30f,northbank::rib},
+        {.36f,.09f},{.47f,.09f},{.54f,northbank::rib},{.63f,northbank::rib},
+        {.70f,.09f},{.76f,.09f},{.86f,.18f},{.89f,.10f}};
+    for (size_t i=r.first;i<r.end;++i) {
+        const auto& a=rail.posts[i];
+        const auto along=glm::cross(up,a.out);
+        const auto x=rail.face(i,state);
+        const auto head=x+a.out*northbank::rib;
+        const float shift=state.rail(northbank::rail_base+i);
+        // Keep the foot buried and kink the support below the bottom lip.
+        post(steel,a.foot,along,a.out,.07f,.06f,-.43f,.15f,shift);
+        post(steel,head,along,a.out,.07f,.06f,.15f,.91f);
+        if (a.marker) post(red,head,along,a.out,.09f,.09f,.90f,1.04f);
+        for (float h:{.32f,.68f})
+            post(steel,head-a.out*.124f,along,a.out,.033f,.026f,h-.034f,h+.034f);
+        if (i+1==r.end) continue;
+        const auto& b=rail.posts[i+1];
+        const auto y=rail.face(i+1,state);
+        for (size_t j=1;j<std::size(fold);++j) {
+            auto at=[&](glm::vec3 p,glm::vec3 out,size_t k) {
+                return p+up*fold[k][0]+out*(northbank::rib-fold[k][1]);
+            };
+            const auto v0=at(x,a.out,j-1),v1=at(y,b.out,j-1);
+            const auto v2=at(y,b.out,j),v3=at(x,a.out,j);
+            auto n=glm::normalize(glm::cross(v1-v0,v3-v0));
+            if (glm::dot(n,a.out)>0) n=-n;
+            quad(silver,v0,v1,v2,v3,n);
+            quad(steel,v0,v1,v2,v3,-n);
+        }
+    }
+    finish_piece(meshes,silver,-2,{.56f,.60f,.63f});
+    finish_piece(meshes,steel,-2,{.25f,.31f,.34f});
+    finish_piece(meshes,red,-1,{.72f,.019f,.022f});
 }
 
 }  // namespace
@@ -829,6 +890,13 @@ void road_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, s
 bool apply_set(uint32_t update,std::vector<int>& remake) {
     const size_t j=update&65535u;
     const bool lamp=(update&0xff000000u)==prop_break::kLampSet;
+    if (!lamp && j>=northbank::rail_base) {
+        const auto& posts=northbank::rails().posts;
+        const size_t i=j-northbank::rail_base;
+        if (i>=posts.size() || !prop_break::session().apply_set(update)) return false;
+        remake.push_back(kCircuitId+int(posts[i].run));
+        return true;
+    }
     if (!g_st_made || j>=g_st.size() || (lamp && (j>=g_lamp.size() || !g_lamp[j]))) return false;
     if (!prop_break::session().apply_set(update)) return false;
     if (!lamp) {
@@ -839,8 +907,14 @@ bool apply_set(uint32_t update,std::vector<int>& remake) {
 }
 
 bool bend_rail(glm::vec3 point,glm::vec3 normal,float joules,std::vector<int>& remake,std::vector<uint32_t>& updates) {
-    if (!g_st_made || joules<3500 || std::abs(normal.y)>.45f) return false;
+    if (joules<3500 || std::abs(normal.y)>.45f) return false;
     auto& session=prop_break::session();
+    if (northbank::rails().bend(point,normal,joules,session,[&](uint32_t update) {
+        if (!apply_set(update,remake)) return false;
+        updates.push_back(update);
+        return true;
+    })) return true;
+    if (!g_st_made) return false;
     size_t nearest=g_st.size();
     float best=.52f,along=0;
     for (size_t i=0;i+1<g_st.size();++i) {
@@ -894,7 +968,8 @@ void road_probe_log(const std::function<float(float, float)>& drawn, const std::
 
 // The meshes of roadside chunk `id` (a stretch, a lane's wall, a cell of signs, a cell of the track's pieces).
 static void hw_build_chunk(int id, std::vector<game::LevelMesh>& lms, const globe::Ring& rg, const lane_edge::Ground& lane_ground) {
-    if (id >= kTrackId) roadside::track_cell_meshes(id - kTrackId, lms);
+    if (id >= kCircuitId) build_circuit_rail(size_t(id-kCircuitId),lms);
+    else if (id >= kTrackId) roadside::track_cell_meshes(id - kTrackId, lms);
     else if (id >= kSignId) build_sign_cell(size_t(id - kSignId), lms, rg);
     else if (id >= kLaneId) lane_edge::build_stretch(size_t(id - kLaneId), lane_ground, lms);
     else build_stretch(size_t(id), lms, rg);
@@ -1062,9 +1137,14 @@ void VulkanEngine::hw_objects_poll() {
     // Free: everything when home is left, otherwise what is beyond kFree.
     for (size_t k = 0; k < hw_chunks_.size();) {
         const int id = hw_chunks_[k].first;
-        const bool track = id >= kTrackId, sign = !track && id >= kSignId, lane = !sign && !track && id >= kLaneId;
-        const glm::vec3 m = track ? roadside::track_cell_middle(id - kTrackId) : sign ? sign_cell_middle(size_t(id - kSignId)) : lane ? lane_edge::stretch_middle(size_t(id - kLaneId)) : stretch_middle(size_t(id));
-        if ((lane || track ? lane_here : here) && !rechart && glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z)) < (track ? kTrackFree : sign ? kSignFree : lane ? kLaneFree : kFree) && eye.y - m.y < 2500.0f) { ++k; continue; }
+        if (id>=kCircuitId) {
+            const auto& run=northbank::rails().runs[size_t(id-kCircuitId)];
+            if (!rechart && globe::current().home && run.near_xz(eye,1150.f) && eye.y-run.hi.y<1400.f) { ++k; continue; }
+        } else {
+            const bool track = id >= kTrackId, sign = !track && id >= kSignId, lane = !sign && !track && id >= kLaneId;
+            const glm::vec3 m = track ? roadside::track_cell_middle(id - kTrackId) : sign ? sign_cell_middle(size_t(id - kSignId)) : lane ? lane_edge::stretch_middle(size_t(id - kLaneId)) : stretch_middle(size_t(id));
+            if ((lane || track ? lane_here : here) && !rechart && glm::distance(glm::vec2(m.x, m.z), glm::vec2(eye.x, eye.z)) < (track ? kTrackFree : sign ? kSignFree : lane ? kLaneFree : kFree) && eye.y - m.y < 2500.0f) { ++k; continue; }
+        }
         hw_retired_.emplace_back(12, std::move(hw_chunks_[k].second));
         hw_chunks_.erase(hw_chunks_.begin() + ptrdiff_t(k));
         ++hw_gen_;
@@ -1091,6 +1171,18 @@ void VulkanEngine::hw_objects_poll() {
         bool have = false;
         for (const auto& ch : hw_chunks_) if (ch.first == int(c)) { have = true; break; }
         if (!have) { want = int(c); best = d; }
+    }
+    if (globe::current().home) {
+        const auto& runs=northbank::rails().runs;
+        for (size_t i=0;i<runs.size();++i) {
+            const auto& run=runs[i];
+            if (!run.near_xz(eye,940.f) || eye.y-run.hi.y>1100.f) continue;
+            const float d=glm::distance(eye,glm::clamp(eye,run.lo,run.hi));
+            if (d>=best) continue;
+            const int id=kCircuitId+int(i);
+            if (std::any_of(hw_chunks_.begin(),hw_chunks_.end(),[&](const auto& ch){return ch.first==id;})) continue;
+            want=id; best=d;
+        }
     }
     // (a cell of road signs: when no stretch is wanted - they are read from near by)
     for (size_t c = 0; want < 0 && here && c < g_rs_cells.size(); ++c) {
@@ -1203,6 +1295,7 @@ void VulkanEngine::hw_chunk_remake(int want) {
 // 4 m of rail, turned along the road.
 void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) const {
     if (!globe::current().home) return;
+    northbank::rails().nearby(at,reach,prop_break::session(),[&](const auto& box){out.push_back(box);});
     lane_edge::car_boxes(at, reach, out);          // (a narrow road's dry-stone wall: lane_edge.cpp)
     if (!g_st_made || g_st.size() < 2) return;
     // (the stop sign's post: thicker than it is, as the rail - a fast car's corner must not pass it between two steps)

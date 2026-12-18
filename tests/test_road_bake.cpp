@@ -7,6 +7,7 @@
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
+#include "engine/northbank_rails.h"
 #include "engine/road_paint.h"
 #include "engine/paint.h"
 #include "engine/junction_check.h"
@@ -172,6 +173,93 @@ void check_northbank() {
 }  // namespace
 
 // (one case: the search takes most of a second)
+TEST_CASE("Northbank guard rail contacts follow the steel through turns and after a strike", "[roadbake][break]") {
+    northbank::Rails rails;
+    const glm::vec3 origin(680,60,-3600);
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/northbank/circuit.col");
+    REQUIRE(file.good());
+    struct Box { glm::vec3 lo,hi; };
+    std::vector<Box> fixed;
+    for (std::string line;std::getline(file,line);) {
+        rails.read_line(line,origin);
+        Box b;
+        auto& a=b.lo;
+        auto& c=b.hi;
+        if (std::sscanf(line.c_str(),"box %f %f %f %f %f %f",&a.x,&a.y,&a.z,&c.x,&c.y,&c.z)==6)
+            fixed.push_back({a+origin,c+origin});
+    }
+    REQUIRE(rails.runs.size()==10);
+    REQUIRE(rails.posts.size()==727);
+    REQUIRE(rails.blocks.size()==208);
+    prop_break::Session state;
+    auto check=[&](size_t i) {
+        const auto box=rails.span(i,state);
+        const glm::vec3 n(std::cos(box.yaw),0,-std::sin(box.yaw));
+        const auto out=glm::dot(n,rails.posts[i].out)>0 ? n:-n;
+        for (auto j:{i,i+1}) {
+            const float gap=glm::dot(box.center-rails.face(j,state),out);
+            REQUIRE(std::abs(gap-box.half_extents.x)<.001f);
+        }
+        REQUIRE(box.half_extents.z>1.5f);
+        REQUIRE(box.half_extents.z<3.6f);
+    };
+    for (const auto& r:rails.runs)
+        for (size_t i=r.first;i+1<r.end;++i) check(i);
+
+    // On the drop towards the hollow the upright boxes follow the
+    // gradient instead of leaving a step at the next post.
+    const auto slope=rails.span(622,state);
+    int parts=0;
+    rails.nearby(slope.center,4.f,state,[&](const PhysOrientedBox& b) {
+        if (std::abs(b.yaw-slope.yaw)>.0001f) return;
+        ++parts;
+        REQUIRE(b.half_extents.z<.8f);
+    });
+    REQUIRE(parts==4);
+
+    // Diagonal approach, away from the coloured blocks. A car's corner
+    // half a metre short of the rib used to hit a package box here.
+    constexpr size_t i=640;
+    const auto normal=-rails.posts[i].out;
+    const auto p=(rails.face(i,state)+rails.face(i+1,state))*.5f+glm::vec3(0,.5f,0);
+    REQUIRE(std::abs(normal.x*normal.z)>.4f);
+    const auto rib=glm::mix(rails.face(i,state),rails.face(i+1,state),.25f)+glm::vec3(0,.5f,0);
+    const auto short_of=rib+normal*.50f;
+    for (const auto& b:fixed)
+        REQUIRE(glm::distance(short_of,glm::clamp(short_of,b.lo,b.hi))>.1f);
+    auto touches=[&](glm::vec3 point) {
+        bool hit=false;
+        rails.nearby(point,1.f,state,[&](const PhysOrientedBox& b) {
+            const glm::vec3 x(std::cos(b.yaw),0,-std::sin(b.yaw)), z(-x.z,0,x.x);
+            const auto v=point-b.center;
+            if (std::abs(glm::dot(x,v))<=b.half_extents.x && std::abs(v.y)<=b.half_extents.y &&
+                std::abs(glm::dot(z,v))<=b.half_extents.z) hit=true;
+        });
+        return hit;
+    };
+    REQUIRE_FALSE(touches(short_of));
+    REQUIRE_FALSE(touches(rib+normal*.01f));
+    REQUIRE(touches(rib-normal*.01f));
+    std::vector<uint32_t> updates;
+    auto apply=[&](uint32_t id){updates.push_back(id);return state.apply_set(id);};
+    REQUIRE_FALSE(rails.bend(p,normal,3000,state,apply));
+    REQUIRE_FALSE(rails.bend(p,-normal,90000,state,apply));
+    REQUIRE(rails.bend(p,normal,90000,state,apply));
+    REQUIRE(updates.size()==2);
+    REQUIRE_FALSE(touches(rib-normal*.01f));
+    REQUIRE(touches(rib-normal*.51f));
+    for (size_t j=i-1;j<=i+1;++j) check(j);
+    prop_break::Session remote;
+    for (auto id:updates) {
+        REQUIRE(remote.apply_set(id));
+        REQUIRE_FALSE(remote.apply_set(id));
+    }
+    REQUIRE(state.rail(northbank::rail_base+i)>.4f);
+    REQUIRE(state.rail(i)==0.f);
+    REQUIRE(glm::distance(rails.span(i,state).center,rails.span(i,remote).center)<.001f);
+    REQUIRE(glm::dot(rails.span(i,state).center-p,normal)<-.6f);
+}
+
 TEST_CASE("roadbake: a searched network written and read back is the same, bit for bit; the shipped bake is today's search", "[roadbake]") {
     // (the game builds the roads BEFORE the streams are laid out - world.cpp -, and the natural ground carves a stream once there
     //  is one: another test of this process may have left one - test_water_course.cpp. Without it, as at the game's start.)

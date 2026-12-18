@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Northbank guard rails](systems/roads.md#northbank-circuit) follow the face of the steel through turns and bend under impact. The coloured blocks beside marshal posts have aligned contact faces too.
+
 - 2026-12-18. [Northbank elevations](systems/roads.md#northbank-circuit) give each lap 117 m of climbing between the lower basin, East Ridge and Panorama. The grid and pit merges stay level.
 
 - 2026-12-18. [LAN reconnects](systems/networking.md#connection-lifetime) reset player and world updates for each connection. The host keeps abandoned cars parked, sends late joiners the changed world and refreshes damage after claimed vehicles arrive.

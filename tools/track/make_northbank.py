@@ -142,39 +142,17 @@ for j,(a,b,k) in enumerate(traps):
             for n in range(4): surface("gravel",prev[n],prev[n+1],row[n+1],row[n])
         prev=row
 
+# The runtime builds the folded steel and its collision from the same
+# grounded posts. Adjacent runs on the same side share their end post.
+walls=[]
 for j,(a,b,k) in enumerate(rails):
-    zone("barrier%02d"%j)
-    prev=None
+    joined=j>0 and rails[j-1][1:]==(a,k)
     for s in range(a,b+1,5):
+        if joined and s==a: continue
         p=points[s,k*16]
-        if prev is not None or not j or rails[j-1][1]!=a:
-            beam("steel",p-Z*.43,p+Z*.91,.14,.12,show=260)
-        normal=-k*side(s)
-        for z in (.32,.68):
-            cyl("steel",p+Z*z+normal*.105,p+Z*z+normal*.148,.036,8,show=80)
-        if prev:
-            # Continuous folded steel rail. The two ribs and return lips
-            # follow the grade between posts, including through the crest.
-            last_normal=-k*side(s-5)
-            fold=[(.14,.08),(.20,.19),(.30,.19),(.36,.09),(.47,.09),
-                  (.54,.19),(.63,.19),(.70,.09),(.76,.09),(.86,.18),(.89,.10)]
-            for (z0,d0),(z1,d1) in zip(fold,fold[1:]):
-                u=prev+last_normal*d0+Z*z0
-                v=p+normal*d0+Z*z0
-                w=p+normal*d1+Z*z1
-                r=prev+last_normal*d1+Z*z1
-                if k>0: u,v,w,r=v,u,r,w
-                quad("silver",u,v,w,r)
-                quad("steel",r,w,v,u,show=200)
-            # A row of short axis-aligned boxes follows the rail, clear of the driving surface.
-            for f in (0,.5):
-                c=prev.lerp(p,f)
-                e=prev.lerp(p,f+.5)
-                collide((min(c.x,e.x)-.12,min(c.y,e.y)-.12,min(c.z,e.z)-.4),
-                        (max(c.x,e.x)+.12,max(c.y,e.y)+.12,max(c.z,e.z)+.88))
-            if (s-a)%30==5:
-                beam("red",p+Z*.90,p+Z*1.04,.18,show=200)
-        prev=p
+        out=k*side(s)
+        walls.append("#rail %.4f %.4f %.4f %.6f %.6f %d %d\n" %
+                     (p.x,p.z,-p.y,out.x,-out.y,int(s==a),int((s-a)%30==5)))
 
 for j,(s,k) in enumerate(stations):
     # A covered marshal's station behind the barrier and a run of belted impact blocks.
@@ -213,8 +191,8 @@ for j,(s,k) in enumerate(stations):
             beam("black",middle+t*f+toward*.46-Z*.14,middle+t*f+toward*.46+Z*1.11,.048,show=200)
         if n%12 in (7,10):
             lettering("white","NORTHBANK",middle+toward*.47+Z*.38,t,Z,.30,200)
-        collide((min(p.x,q.x)-.5,min(p.y,q.y)-.5,middle.z-.4),
-                (max(p.x,q.x)+.5,max(p.y,q.y)+.5,middle.z+1.14))
+        walls.append("#block %.4f %.4f %.4f %.6f %.6f\n" %
+                     (middle.x,middle.z,-middle.y,toward.x,-toward.y))
 
 for j,(s,k,num) in enumerate(boards):
     zone("brake%02d"%j)
@@ -656,6 +634,7 @@ box("black",(66.4,12.3,0),(68.6,16.7,19.25))
 flush("skyline")
 with (DEST/"circuit.col").open("w") as f:
     col_lines(f)
+    f.writelines(walls)
     # Broad daylight through the open shutters, aimed into the garages.
     for q,h,d in daylight:
         f.write("lightin %.3f %.3f %.3f 1.25 spot 0 -0.5 1 43 78 sky\n"%(q,h,d))

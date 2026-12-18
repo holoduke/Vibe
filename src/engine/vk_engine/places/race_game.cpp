@@ -26,6 +26,8 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/race_seat.h"
+#include "engine/northbank_rails.h"
+#include "engine/vk_engine/state/roadside_break.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -1024,6 +1026,15 @@ void VulkanEngine::minigame_tick(float dt) {
         const PhysicsWorld::VehicleState prev = J.st;
         if (g.paved) {
             const auto body=glm::vec3(J.st.body[3]);
+            northbank::rails().nearby(body,10.f,prop_break::session(),[&](const PhysOrientedBox& box) {
+                race::Solid wall;
+                wall.fixed=true;
+                wall.body=glm::rotate(glm::mat4(1.f),box.yaw,glm::vec3(0,1,0));
+                wall.body[3]=glm::vec4(box.center,1.f);
+                wall.lo=-box.half_extents;
+                wall.hi=box.half_extents;
+                walls.push_back(wall);
+            });
             for (const auto& wall:g.barriers) {
                 const glm::vec3 delta=body-glm::clamp(body,wall.lo,wall.hi);
                 if (glm::dot(delta,delta)<100.f) walls.push_back(wall);
@@ -1094,6 +1105,14 @@ void VulkanEngine::minigame_tick(float dt) {
             if (!h.other && (!g.paved || h.closing<=6.f || (h.normal.y>.8f && J.st.body[1].y>.5f))) continue;
             if (c.hit_cool>0.f && (!g.paved || glm::distance(local(h.point),c.hit_local)<1.6f)) continue;
             worst=&h;
+        }
+        // Opponents have their own cage simulation. Its hit normal also
+        // points out of the car, so the same post damage applies here.
+        if (g.paved && worst && !worst->other && rbreak_) {
+            const float work=.5f*J.tune.mass*worst->closing*worst->closing;
+            std::vector<uint32_t> updates;
+            if (roadside::bend_rail(worst->point,-worst->normal,work,rbreak_->remake,updates))
+                for (auto* car:jeep_all_) if (car) car->obst_sig=~size_t(0);
         }
         if (cdmg_ && worst) {
             cdmg_->hit(J,worst->point,worst->normal,worst->closing,worst->slide,"a race car");

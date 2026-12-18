@@ -8,6 +8,7 @@
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/physics_world.h"
+#include "engine/northbank_rails.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "engine/overlay_center.h"
 #include "anim/character_animator.h"
@@ -862,6 +863,19 @@ void VulkanEngine::rebuild_tick_aabbs() {
             tick_rounds_.push_back(a);
         }
     }
+    // Walking uses axis-aligned boxes. Inscribe small overlapping squares
+    // inside just the nearby spans so the corners stay behind the steel.
+    if (globe::current().home) northbank::rails().nearby(player_.position,4.f,prop_break::session(),[&](const PhysOrientedBox& b) {
+        const glm::vec3 axis(std::sin(b.yaw),0,std::cos(b.yaw));
+        const float h=b.half_extents.x/(std::abs(axis.x)+std::abs(axis.z));
+        const glm::vec3 half(h,b.half_extents.y,h);
+        const float reach=b.half_extents.z-b.half_extents.x;
+        const int steps=std::max(1,int(std::ceil(2.f*reach/.16f)));
+        for (int i=0;i<=steps;++i) {
+            const auto p=b.center+axis*(reach*(2.f*float(i)/steps-1.f));
+            tick_aabbs_.push_back({p-half,p+half});
+        }
+    });
     tick_static_count_ = tick_aabbs_.size();
     if (!physics_) return;
     if (dyn_tick_aabb_cache_.size() != dyn_props_.size()) {
