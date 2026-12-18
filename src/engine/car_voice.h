@@ -275,7 +275,7 @@ inline Kind kind_of(const char* dir, float idle_rpm, float max_rpm, float shift_
         k.rev = RevStyle::Heavy; k.pops = 0.0f; k.turbo = !is("roller") && !is("tug");
     } else if (is("van") || is("ambulance")) {
         k.rev = RevStyle::Commercial; k.pops = 0.0f; k.turbo = true;
-    } else if (is("muscle") || is("banger") || is("sportscar")) k.pops = 0.9f;
+    } else if (is("muscle") || is("banger") || is("sportscar") || is("apex8") || is("comet27")) k.pops = 0.9f;
     else if (is("roadster")) k.pops = 0.5f;
     else { k.rev = RevStyle::Road; k.pops = is("hatchback") || is("jeep") ? 0.5f : 0.25f; }       // (the saloon, the estate, the pickup, the suv: a burble, a rare pop)
     return k;

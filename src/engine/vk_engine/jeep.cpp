@@ -72,6 +72,7 @@
 #include "engine/car_crash.h"
 #include "npc/car_handling.h"
 #include "engine/tyre_brush.h"
+#include "engine/northbank_cars.h"
 #include "engine/car_steering.h"
 #include "engine/banger.h"                  // (the banger's race number and where bangers stand)
 #include "npc/car_ride.h"
@@ -209,6 +210,11 @@ const JMat kJMats[] = {
 };
 // The sports car's (assets/sportscar).
 const JMat kSMats[] = {
+    { "s_ice",         -6, { .91f,.95f,1.f }, 1.f, {}, false },
+    { "s_ember",       -6, { 1.f,.115f,.008f }, 1.f, {}, false },
+    { "s_lime",        -6, { .71f,.98f,.012f }, 1.f, {}, false },
+    { "s_ink",        -13, { .009f,.019f,.048f }, 1.f, {}, false },
+    { "s_titanium",    -2, { .18f,.19f,.22f }, 1.f, {}, false },
     { "s_paint",       -6, { 0.62f, 0.022f, 0.018f }, 1.0f, {}, false },
     { "s_paint_dark",  -1, { 0.020f, 0.020f, 0.022f }, 1.0f, {}, false },
     { "s_carbon",      -1, { 0.030f, 0.031f, 0.034f }, 1.0f, {}, false },
@@ -1128,7 +1134,20 @@ void VulkanEngine::init_jeep() {
             add("assets/sportscar",colours[bay],sports,1.f,bay<4 ? finishes[bay] : -13);
             if (jeep_all_.size()==before) continue;
             jeep_all_.back()->cup_bay=bay;
-            g_spot_cars.push_back({jeep_all_.back(),{at.x-87.f+12.f*(bay<4 ? bay:bay+2),at.z+24.f,-1.5707963f}});
+            const auto p=northbank::garage(bay);
+            g_spot_cars.push_back({jeep_all_.back(),{at.x+p.x,at.z+p.y,-1.5707963f}});
+        }
+        // Append after the course car to preserve every existing save index.
+        for (int bay:{northbank::formula_bay,northbank::coupe_bay}) {
+            const bool open=bay==northbank::formula_bay;
+            const auto count=jeep_all_.size();
+            add(open ? "assets/apex8":"assets/comet27",
+                open ? glm::vec3(.008f,.63f,.50f):glm::vec3(.87f,.91f,.96f),
+                [open](auto& t){ northbank::race_tune(t,open); },1.f);
+            if (jeep_all_.size()==count) continue;
+            jeep_all_.back()->cup_bay=bay;
+            const auto p=northbank::garage(bay);
+            g_spot_cars.push_back({jeep_all_.back(),{at.x+p.x,at.z+p.y,0.f}});
         }
     }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
@@ -1383,6 +1402,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             const std::string leaf = dir.substr(dir.find_last_of("/\\") + 1);
             shape.boot = leaf == "jeep" ? 0 : (leaf == "saloon" || leaf == "police" || leaf == "sportscar" || leaf == "roadster" || leaf == "muscle" || leaf == "banger") ? 1 : 2;
             shape.boot_y = pts.empty() ? -1.0f : car_damage::boot_top(shape, pts.data(), pts.size());
+            if (leaf=="apex8" || leaf=="comet27") shape.boot=0; // Fixed wing on uprights.
             if (shape.boot == 1 && !(shape.boot_y > 0.0f && shape.boot_y < shape.seat.y - 0.15f)) shape.boot = 2;      // (no low deck: its back is a tailgate)
         }
     } JTM();
@@ -3974,7 +3994,7 @@ void VulkanEngine::car_audio_tick(float dt) {
             const std::string kind = O.dir.substr(O.dir.find_last_of("/\\") + 1);
             const car_voice::Kind k = car_voice::kind_of(kind.c_str(), O.tune.engine_idle_rpm, O.tune.engine_max_rpm, O.tune.shift_time);
             car_voice::In vin;
-            if (at_wheel && O.snd_set == -2) O.snd_set = world_sound_->engine_set_load("assets/sounds/engines/" + kind + ".txt");
+            if (at_wheel && O.snd_set == -2) O.snd_set = world_sound_->engine_set_load(northbank::sound_set(kind));
             // (the start waits until its live engine runs - else the starter and the catch are missed: a car the player
             //  was not near enough to warm takes about a second; at most 3 s, then it starts on whatever plays)
             if (at_wheel && X.own_eng.phase() == car_voice::OwnEngine::Off && O.snd_set >= 0 && !world_sound_->live_ready(O.snd_set) && X.own_wait < 3.0f) {
@@ -4021,7 +4041,7 @@ void VulkanEngine::car_audio_tick(float dt) {
     if (home && !off)
         for (int pass = 0; pass < 2; ++pass) for (JeepState* c : jeep_all_) {       // (the driven car's first: its script is compiled before the others')
             if (!c->posed || c->driving != (pass == 0) || (!c->driving && glm::distance(glm::vec3(c->st.body[3]), eye) > 40.0f)) continue;
-            if (c->snd_set == -2) c->snd_set = world_sound_->engine_set_load("assets/sounds/engines/" + c->dir.substr(c->dir.find_last_of("/\\") + 1) + ".txt");
+            if (c->snd_set == -2) c->snd_set = world_sound_->engine_set_load(northbank::sound_set(c->dir));
             if (c->snd_set >= 0) world_sound_->engine_prewarm(c->snd_set);
         }
     // The nearest kVoices that can be heard at all. A car that has a voice counts as a little
@@ -4053,8 +4073,7 @@ void VulkanEngine::car_audio_tick(float dt) {
     for (const Cand& c : cand) {
         JeepState& J = *c.J;
         if (J.snd_set == -2) {
-            const std::string kind = J.dir.substr(J.dir.find_last_of("/\\") + 1);
-            J.snd_set = world_sound_->engine_set_load("assets/sounds/engines/" + kind + ".txt");
+            J.snd_set = world_sound_->engine_set_load(northbank::sound_set(J.dir));
         }
         if (J.snd_set < 0) continue;
         auto it = car_voices_.find(&J);
@@ -4064,7 +4083,7 @@ void VulkanEngine::car_audio_tick(float dt) {
             it = car_voices_.emplace(&J, h).first;
             J.snd_has_last = false; J.snd_rpm = 900.0f; J.snd_load = 0.0f; J.snd_vol = 0.0f; J.snd_far = false;
         }
-        const bool rear_motor = J.dir == "assets/sportscar" || J.dir == "assets/bus";
+        const bool rear_motor = J.tune.rear_engine;
         const float bay_z = rear_motor ? J.wheel_pos[2].z-.3f : J.wheel_pos[0].z;
         const glm::vec3 pos = glm::vec3(J.st.body * glm::vec4(0, .7f, bay_z, 1));
         const glm::vec3 tail = glm::vec3(J.st.body * glm::vec4(-.38f,.34f,J.wheel_pos[2].z+.62f,1));

@@ -228,8 +228,9 @@ struct DriverIn {
     glm::vec3 vel{0.0f};
     float up_y = 1.0f;                 // the car's up axis' height: under 0.3 it lies on its side or roof
     int   wheels_down = 4;
+    float nose = 2.2f;
 };
-struct Other { float s = 0.0f, d = 0.0f, speed = 0.0f; };      // another car: where on the lap, how fast along it
+struct Other { float s = 0.0f, d = 0.0f, speed = 0.0f, tail = 2.2f; };
 struct DriverOut { float throttle = 0.0f, steer = 0.0f, brake = 0.0f, hand = 0.0f; };
 
 struct Driver {
@@ -275,6 +276,14 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
     for (const Other& ot : others) {
         const float ahead = wrap_signed(ot.s - nr.s, T.length);
         const float side = ot.d - nr.d;
+        const float gap = ahead - (in.nose + ot.tail + .2f);
+        // Once the nose is alongside the other rear wing, keep the
+        // current passing side even if the leader crosses the centre.
+        if (ahead>0 && gap<0 && std::abs(side)>1.f && std::abs(side)<2.6f) {
+            const float target=ot.d-std::copysign(2.85f,side);
+            want_lane=std::clamp(target,-(hw-1.3f),hw-1.3f)-tune.line;
+            continue;
+        }
         if (ahead > 1.0f && ahead < 10.0f + 0.9f * speed) {
             const float closing = speed - ot.speed;
             if (std::abs(side) < 2.5f && closing > -1.0f) {
@@ -306,7 +315,6 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
                     }
                 }
                 want_lane = std::clamp(to, -(hw - 1.3f), hw - 1.3f) - tune.line;
-                const float gap = ahead - 4.6f;
                 if (std::abs(side) < 2.0f && gap < 2.0f + (1.2f - 0.7f * tune.nerve) * std::max(closing, 0.0f)) cap_v = std::min(cap_v, std::max(ot.speed - 0.5f, 2.0f) + std::max(gap, 0.0f));
             }
         } else if (std::abs(ahead) <= 5.5f && std::abs(side) < 2.6f) {

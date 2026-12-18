@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Northbank](systems/racing-and-flight.md#northbank-cup) offers the open-wheel Apex 8 in garage 06 and the Comet 27 GT in 07. The [Blender generator](../tools/racecars/make_racecars.py) builds both cars with separate slicks, steering wheels and collision boxes. Drivers leave room for the nose and rear wing when passing.
+
 - 2026-12-18. [Northbank gravel traps](systems/roads.md#northbank-circuit) have scanned aggregate, raked beds and scattered chips. The circuit shoulders suppress the underlying field stones.
 
 - 2026-12-18. [Crumple zones](systems/racing-and-flight.md#crash-damage) give each end rail its own collapse curve. Local compression moves the bonnet and boot creases and folds the wing above a crushed lower rail. [Paired zones](../src/engine/crumple.h) pass the remaining load to the other car when one end runs out of travel.

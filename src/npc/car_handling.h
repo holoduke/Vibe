@@ -34,6 +34,8 @@ inline constexpr CarHandling kCarHandling[] = {
     //  dir          on     chassis_k chassis_damp hz    damp  up    down  long   antiroll com    front  drop   dspeed flex  nodes  locked
     { "jeep",        true,  3.0e6f,   18.0f,       1.25f, 0.40f,  0.55f, 0.20f, true,  1200.0f, 0.54f, 0.52f, 0.00f, 0.60f, 2.0f, true,  true  },
     { "sportscar",   true,  2.0e8f,   60.0f,       2.70f, 0.62f, 0.26f, 0.24f, false, 11000.0f, 0.40f, 0.42f, 0.14f, 0.00f, 1.0f, false, false },
+    { "apex8",       true,  1.6e8f,   55.0f,       3.75f, 0.69f, 0.17f, 0.19f, false, 12400.0f, 0.285f,0.455f,0.12f, 0.00f, 1.0f, false, false },
+    { "comet27",     true,  2.0e8f,   60.0f,       3.12f, 0.69f, 0.19f, 0.21f, false, 14500.0f, 0.385f,0.515f,0.12f, 0.00f, 1.0f, false, false },
     { "saloon",      true,  2.0e7f,   40.0f,       1.70f, 0.58f, 0.30f, 0.30f, false, 5500.0f, 0.52f, 0.54f, 0.12f, 0.20f, 1.0f, false, false },
     { "police",      true,  2.0e7f,   40.0f,       1.70f, 0.58f, 0.30f, 0.30f, false, 5500.0f, 0.52f, 0.54f, 0.12f, 0.20f, 1.0f, false, false },
     { "muscle",      true,  1.5e7f,   38.0f,       1.75f, 0.52f, 0.30f, 0.30f, false, 3800.0f, 0.50f, 0.56f, 0.20f, 0.15f, 1.0f, false, false },      // (2026-12-03: a soft live-axle coupe, nose-heavy; its tyres let go more than the others' once they slide)
@@ -85,6 +87,8 @@ inline constexpr CarEntryKind kCarEntry[] = {
     //  dir          variant door  handle  t_in   lean   out
     { "jeep",        0,      0.0f, 0.00f,  1.10f, 18.0f, 0.12f },
     { "sportscar",   1,     62.0f, 0.62f,  1.55f, 30.0f, 0.20f },
+    { "apex8",       1,      0.0f, 0.00f,  1.55f, 10.0f, 0.00f },
+    { "comet27",     1,     61.0f, 0.66f,  1.55f, 18.0f, 0.10f },
     { "saloon",      2,     64.0f, 0.58f,  1.30f, 40.0f, 0.25f },
     { "police",      2,     64.0f, 0.58f,  1.30f, 40.0f, 0.25f },
     { "muscle",      2,     66.0f, 0.60f,  1.40f, 36.0f, 0.22f },

@@ -36,7 +36,9 @@ inline constexpr Layout fleet[]={
     {"roller", .33f,.70f,.88f,.64f,.25f},
     {"tug", .18f,.61f,.88f,.60f,.22f},
     {"refueller", .05f,.26f,.86f,.67f,.24f},
-    {"crashtender", .06f,.33f,.87f,.71f,.26f}
+    {"crashtender", .06f,.33f,.87f,.71f,.26f},
+    {"apex8", .37f,.63f,.91f,.82f,.16f,true},
+    {"comet27", .32f,.74f,.87f,.76f,.16f}
 };
 inline constexpr Layout layout(std::string_view name) {
     name.remove_prefix(name.find_last_of("/\\")+1);

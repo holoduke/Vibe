@@ -4,6 +4,7 @@
 // The cars are the game's own where their models are there (assets/<kind>/body.mesh + its json: the
 // cage is built from the body as the game builds it); else a box of a saloon's size.
 #include "engine/cage_car.h"
+#include "engine/northbank_cars.h"
 #include "engine/car_crash.h"
 #include "engine/net/crash_sync.h"
 #include "engine/car_engine.h"
@@ -98,7 +99,13 @@ float json_num(const std::string& s, const char* key, float dflt) {
     const size_t c = s.find(':', i);
     return c == std::string::npos ? dflt : float(std::atof(s.c_str() + c + 1));
 }
-struct Built { cage_car::Params p; glm::vec3 lo{0.0f}, hi{0.0f}; float track = 1.6f, wheelbase = 2.8f; bool real = false; };
+struct Built {
+    cage_car::Params p;
+    car_damage::Cage cage;
+    glm::vec3 lo{0.0f}, hi{0.0f};
+    float track = 1.6f, wheelbase = 2.8f;
+    bool real = false;
+};
 Built build(const char* dir, int tyre_model = 0, const Kind* model = nullptr, std::vector<glm::vec3>* body = nullptr) {
     Built B;
     std::vector<glm::vec3> pts;
@@ -129,19 +136,20 @@ Built build(const char* dir, int tyre_model = 0, const Kind* model = nullptr, st
     }
     B.lo = B.hi = pts[0];
     for (const glm::vec3& v : pts) { B.lo = glm::min(B.lo, v); B.hi = glm::max(B.hi, v); }
-    const car_damage::Cage cage = car_damage::build_cage(pts.data(), pts.size(), B.lo, B.hi);
-    B.p.nodes = cage.rest;
+    const float ht = 0.5f * B.track, hw = 0.5f * B.wheelbase;
+    d.wheel_pos[0] = { -ht, R, -hw }; d.wheel_pos[1] = { ht, R, -hw }; d.wheel_pos[2] = { -ht, R, hw }; d.wheel_pos[3] = { ht, R, hw };
+    d.wheel_radius = R;
+    northbank::tyre_shoulders(dir,pts,d.wheel_pos,R);
+    B.cage = car_damage::build_cage(pts.data(), pts.size(), B.lo, B.hi);
+    B.p.nodes = B.cage.rest;
     B.p.d.structure=car_structure::layout(dir);
     B.p.d.rear_engine=B.p.d.structure.aft;
-    for (const auto& b : cage.beams) B.p.beams.push_back({ b.a, b.b });
+    for (const auto& b : B.cage.beams) B.p.beams.push_back({ b.a, b.b });
     const npc::CarHandling* hd = npc::car_handling(B.real ? dir : "saloon");
     REQUIRE(hd != nullptr);
     B.p.chassis_k = hd->chassis_k; B.p.chassis_damp = hd->chassis_damp;
     d.chassis_k = hd->chassis_k; d.chassis_damp = hd->chassis_damp;
     d.gravity = 14.2f; d.bump_stop = 1.0f; d.load_sensitivity = 0.10f; d.grip = 1.06f;
-    const float ht = 0.5f * B.track, hw = 0.5f * B.wheelbase;
-    d.wheel_pos[0] = { -ht, R, -hw }; d.wheel_pos[1] = { ht, R, -hw }; d.wheel_pos[2] = { -ht, R, hw }; d.wheel_pos[3] = { ht, R, hw };
-    d.wheel_radius = R;
     d.suspension_hz = hd->spring_hz; d.suspension_damping = hd->damping;
     d.suspension_travel_up = hd->travel_up * R; d.suspension_travel_down = hd->travel_down * R; d.long_travel = hd->long_travel;
     d.suspension_rest = std::max(0.30f, d.suspension_travel_up + 0.06f);
@@ -753,8 +761,55 @@ static std::vector<Kind> tuned_fleet() {
     std::vector<Kind> fleet(std::begin(kKinds),std::end(kKinds));
     fleet.insert(fleet.end(), {{"police","car.json",1750},{"estate","car.json",1700},
                               {"ambulance","car.json",2400},{"tipper","car.json",7500},{"towtruck","car.json",6200},{"roller","car.json",10000},
-                              {"tug","car.json",8000},{"refueller","car.json",16000},{"crashtender","car.json",18000}});
+                              {"tug","car.json",8000},{"refueller","car.json",16000},{"crashtender","car.json",18000},
+                              {"apex8","car.json",825},{"comet27","car.json",1325}});
     return fleet;
+}
+
+TEST_CASE("Northbank specials launch on slicks and brake with their own cage and gearbox", "[racecars]") {
+    for (const auto& spec:tuned_fleet()) {
+        const auto model=std::string(spec.dir);
+        if (model!="apex8" && model!="comet27") continue;
+        CAPTURE(model);
+        const bool open=model=="apex8";
+        const int bay=open ? northbank::formula_bay:northbank::coupe_bay;
+        for (int other=0;other<=northbank::coupe_bay;++other)
+            if (other!=bay) CHECK(glm::distance(northbank::garage(bay),northbank::garage(other))>5.5f);
+        CHECK(std::filesystem::exists(northbank::sound_set(model)));
+        const auto dir=std::filesystem::path("assets")/model;
+        for (const char* file:{"wheel.mesh","wheel_rear.mesh","steering.mesh"})
+            REQUIRE(std::filesystem::file_size(dir/file)>30000);
+        auto m=build(spec.dir,0,&spec);
+        REQUIRE(m.real);
+        auto& d=m.p.d;
+        const auto tune=npc::car_handling(spec.dir);
+        REQUIRE(tune!=nullptr);
+        northbank::race_tune(d,open);
+        CHECK(d.mass==spec.mass);
+        CHECK(d.gears.size()==(open ? 7u:6u));
+        CHECK(d.rear_engine==d.structure.aft);
+        CHECK(d.front_weight==tune->front_weight);
+        CHECK(d.suspension_hz==tune->spring_hz);
+        CHECK(d.com_height==tune->com_height);
+        d.suspension_travel_up=tune->travel_up*d.wheel_radius;
+        d.suspension_travel_down=tune->travel_down*d.wheel_radius;
+        Scene floor;
+        cage_car::Car car;
+        car.init(m.p,glm::mat4(1));
+        for (int i=0;i<120;++i) car.step(kDt,floor);
+        car.input(1,0,0,0,1);
+        for (int i=0;i<600;++i) car.step(kDt,floor);
+        const float speed=-car.velocity().z;
+        CHECK(car.finite());
+        CHECK(speed>25);
+        CHECK(car.rotation()[1].y>.96f);
+        car.input(0,0,1,0,0);
+        for (int i=0;i<480;++i) car.step(kDt,floor);
+        std::printf("[racecars] %s after 5 s %.1f km/h, after braking %.2f km/h\n",
+                    spec.dir,speed*3.6f,glm::length(car.velocity())*3.6f);
+        CHECK(glm::length(car.velocity())<2);
+        CHECK(car.resets()==0);
+    }
 }
 
 TEST_CASE("Heavy vehicle side panels buckle locally under a hard side strike", "[softpair][heavycrash]") {
@@ -1339,7 +1394,7 @@ TEST_CASE("Every fleet wheel arch can pinch one sidewall without detaching the h
         CAPTURE(model.dir);
         std::vector<glm::vec3> body;
         const auto m=build(model.dir,0,&model,&body);
-        const auto cage=car_damage::build_cage(body.data(),body.size(),m.lo,m.hi);
+        const auto& cage=m.cage;
         const auto& d=m.p.d;
         for (int w=0;w<4;++w) {
             CAPTURE(w);
@@ -2968,10 +3023,10 @@ TEST_CASE("Deformed fleet body meshes after a severe frontal hit", "[softfleet][
                 m.hi=glm::max(m.hi,v);
             }
             REQUIRE(body.size()>baseCount);
-            auto cage=car_damage::build_cage(body.data(),body.size(),m.lo,m.hi);
-            m.p.nodes=cage.rest;
+            m.cage=car_damage::build_cage(body.data(),body.size(),m.lo,m.hi);
+            m.p.nodes=m.cage.rest;
             m.p.beams.clear();
-            for (const auto& beam:cage.beams) m.p.beams.push_back({beam.a,beam.b});
+            for (const auto& beam:m.cage.beams) m.p.beams.push_back({beam.a,beam.b});
             m.p.d.mass+=payload;
             m.p.d.com_height+=payload*.00016f;
             m.p.d.front_weight-=payload*.00009f;
@@ -2989,7 +3044,7 @@ TEST_CASE("Deformed fleet body meshes after a severe frontal hit", "[softfleet][
             REQUIRE(car.finite());
         }
         car_damage::State state;
-        state.reset(car_damage::build_cage(body.data(),body.size(),m.lo,m.hi));
+        state.reset(m.cage);
         std::vector<float> rest;
         REQUIRE(car.take_bent(state.cage.pos,rest));
         REQUIRE(rest.size()==state.cage.beams.size());
@@ -3103,7 +3158,7 @@ TEST_CASE("Every fleet body has working structural and visible damage", "[softfl
         REQUIRE(m.p.nodes.size() >= 8);
         REQUIRE(m.p.beams.size() >= 8);
         car_damage::State state;
-        state.reset(car_damage::build_cage(body.data(),body.size(),m.lo,m.hi));
+        state.reset(m.cage);
         const auto* hd = npc::car_handling(model.dir);
         REQUIRE(hd != nullptr);
         REQUIRE(hd->on);

@@ -26,6 +26,7 @@
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_damage.h"
+#include "engine/northbank_cars.h"
 #include "engine/car_panel_motion.h"
 #include "engine/rolling_tyre.h"
 #include "engine/car_lattice.h"
@@ -105,6 +106,7 @@ const car_damage::Cage* VulkanEngine::CarDamageState::cage_of(const std::string&
         const auto t0 = Clock::now();
         std::vector<glm::vec3> pts;
         for (const auto& P : M.parts) if (!P.inner) for (const Vertex& v : P.verts) pts.push_back(v.position);      // (the parts behind the pieces are inside the outline: not the cage's)
+        northbank::tyre_shoulders(dir,pts,M.shape.wheel,M.shape.wheel_r);
         M.cage = car_damage::build_cage(pts.data(), pts.size(), M.shape.lo, M.shape.hi);
         car_damage::frames(M.cage, true, M.rest_f);
         ms_bind += ms_since(t0);

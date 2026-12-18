@@ -11,4 +11,4 @@
 
 # THE DIRT TRACK'S RACE: the circle beside the starting grid, on the paddock's side (east) of the start straight.
 minigame dirt_race "Dirt Track Race" kind race place track_grid offset 11.5 5.5 radius 2.6 laps 1 countdown 5 prize 500 200 75 0 leave 60 grace 10 note "Get in a car to race"
-minigame northbank "Northbank Cup" kind race place northbank offset -46 24 radius 3.2 laps 2 countdown 5 prize 1200 650 300 0 leave 42 grace 8 note "Choose a GT at garages 02-05 or 08-09"
+minigame northbank "Northbank Cup" kind race place northbank offset -46 24 radius 3.2 laps 2 countdown 5 prize 1200 650 300 0 leave 42 grace 8 note "Garages 02-09  /  Apex 8 in 06  /  Comet 27 in 07"
