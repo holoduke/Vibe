@@ -1113,16 +1113,18 @@ void VulkanEngine::init_jeep() {
         const auto at=places::home().origin("northbank");
         for (int bay=0;bay<2;++bay) {
             const size_t before=jeep_all_.size();
-            if (bay==0) add("assets/sportscar",{.94f,.19f,.018f},sports,1.f,-14);
-            else add("assets/roadster",{.022f,.36f,.42f},roadster,-1.f,-14);
+            if (bay==0) add("assets/sportscar",{.94f,.19f,.018f},sports,1.f,-6);
+            else add("assets/roadster",{.022f,.36f,.42f},roadster,-1.f,-13);
             if (jeep_all_.size()>before)
                 g_spot_cars.push_back({jeep_all_.back(),{at.x-39.f+12.f*bay,at.z+24.f,-1.5707963f}});
         }
         // A matched field in front of garages 02-05, separate from the free drive cars.
         const glm::vec3 colours[]={{.81f,.82f,.83f},{.025f,.14f,.72f},{.81f,.028f,.014f},{.98f,.57f,.017f}};
+        // Keep the original pigments (also part of the network keys).
+        constexpr int finishes[] = {-14, -13, -6, -13}; // satin white, metallic blue, gloss red, metallic gold
         for (int bay=0;bay<4;++bay) {
             const size_t before=jeep_all_.size();
-            add("assets/sportscar",colours[bay],sports,1.f,-14);
+            add("assets/sportscar",colours[bay],sports,1.f,finishes[bay]);
             if (jeep_all_.size()==before) continue;
             jeep_all_.back()->cup_bay=bay;
             g_spot_cars.push_back({jeep_all_.back(),{at.x-87.f+12.f*bay,at.z+24.f,-1.5707963f}});

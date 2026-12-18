@@ -50,6 +50,7 @@ vec3 road_sky(vec3 d) {
     }
     return mix(scene.sky_color.rgb * 0.55 + scene.sun_color.rgb * 0.10, scene.sky_color.rgb, sqrt(clamp(d.y, 0.0, 1.0)));
 }
+#include "car_paint.glsl"
 #include "ground_haze.glsl"
 #include "sandstone_region.glsl"   // where the white sandstone is: the bounce off its sand ground (sand_ground)
 #include "contact_shadow.glsl"
@@ -710,10 +711,10 @@ void dl_main(ivec2 frag, float z_buf) {
     // asphalt mirrors of the sun and the sky by road_sheen (the ground's own formula) in place of the plain highlight.
     bool  road_mesh = material_id == 16;
     // CAR PAINT (2026-12-01; cube.frag writes it, jeep.cpp picks the finish): two layers. On top a clear coat
-    // (F0 0.04, roughness cc_r - 0.06 clean, lower wet, higher dusty or scratched; its strength cc_k falls as it
+    // (roughness cc_r - 0.06 polished, lower wet, higher dusty or scratched; its strength cc_k falls as it
     // roughens), which takes the single reflection ray below (sharp mirror of the sky, the buildings, the other
     // cars, by Fresnel: strong at grazing angles, faint head-on) and a tight sun / lamp highlight. Under it the
-    // paint: diffuse plus a broad lobe - solid (12) roughness 0.5, metallic flakes (13) 0.36 with a share of the
+    // paint: diffuse plus a broader lobe - solid (12), metallic flakes (13) with a share of the
     // colour in its F0, darker toward grazing angles and the flakes' glints in the sun.
     // (no switch of its own: VIBE_TEST_PAINT_MATTE / _GLOSS in jeep.cpp choose the NPC cars' finish).
     bool  cpaint = material_id == 12 || material_id == 13;
@@ -722,7 +723,7 @@ void dl_main(ivec2 frag, float z_buf) {
         int cc_code = int(g1.b * 1023.0 + 0.5);
         cc_r = max(float(cc_code >> 5) / 31.0, 0.025);
         cc_flake = float(cc_code & 31) / 31.0;
-        roughness = material_id == 13 ? 0.36 : 0.5;
+        roughness = material_id == 13 ? 0.32 : 0.5;
     }
     // DECALS (ground_decals.glsl): moss, damp, dirt, oil, litter, cracks, mud, the gun's marks -
     // projected onto what the G-buffer holds, the surface's high points poking through. On the
@@ -1812,15 +1813,12 @@ void dl_main(ivec2 frag, float z_buf) {
     vec3  diff_albedo = albedo * (1.0 - metallic);
     // (CAR PAINT's base: metallic flakes give part of the colour back as a mirror and the paint darkens and
     //  deepens toward grazing angles - the colour's "flop"; the coat's strength by its roughness)
+    float cc_polish = 0.0, cc_f0 = 0.04;
     if (cpaint) {
         cc_k = 1.0 - smoothstep(0.12, 0.6, cc_r);
-        if (material_id == 13) {
-            float flop = sqrt(NoV);
-            vec3  deep = albedo * albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);      // (more saturated)
-            albedo = mix(deep * 0.6, albedo * 1.12, flop);
-            F0 = mix(vec3(0.04), albedo, 0.30);
-            diff_albedo = albedo * 0.70;
-        }
+        cc_polish = 1.0 - smoothstep(.055, .21, cc_r);
+        cc_f0 = mix(.04, material_id == 13 ? .076 : .065, cc_polish);
+        car_base_layer(albedo, NoV, material_id == 13, cc_polish, F0, diff_albedo);
     }
     // Skin's narrow oil lobe can be smaller than a pixel. Broaden the GGX
     // distribution with local normal variance, without blurring the highlight
@@ -1852,11 +1850,11 @@ void dl_main(ivec2 frag, float z_buf) {
     // single-scatter GGX loses energy on rough surfaces.
     vec3  ms_comp = 1.0 + F0 * (1.0 / max(dfg.x + dfg.y, 1e-3) - 1.0);
     vec3  F_env = F0 * dfg.x + dfg.y;
-    // (CAR PAINT's coat: its share of the light from the surroundings - Fresnel 0.04 face-on toward 1 at
+    // (CAR PAINT's coat: its share of the light from the surroundings - Fresnel cc_f0 face-on toward 1 at
     //  grazing - and what it leaves the paint under it)
     float cc_a = max(cc_r * cc_r, 0.0006);
     float cc_Fe = 0.0;
-    if (cpaint) { vec2 cdfg = env_brdf_approx(NoV, cc_r); cc_Fe = (0.04 * cdfg.x + cdfg.y) * cc_k; }
+    if (cpaint) { vec2 cdfg = env_brdf_approx(NoV, cc_r); cc_Fe = (cc_f0 * cdfg.x + cdfg.y) * cc_k; }
     vec3 sky_tint = mix(scene.sky_color.rgb, scene.sun_color.rgb, 0.12);
     float ambient_strength = clamp(scene.rt_params.z, 0.0, 1.0) * open_k;      // (open_k: "A CLOSED ROOM IS DARK" above)
     // ambient.a is `terrain_ao_punch` on the C++ side (descriptors.cpp line
@@ -2010,7 +2008,12 @@ void dl_main(ivec2 frag, float z_buf) {
         float rt_w = rr_q
             ? (1.0 - smoothstep(0.55, 0.85, rr_r)) * (1.0 - smoothstep(110.0, 150.0, cam_dist))
             : (1.0 - smoothstep(0.35, 0.6, rr_r)) * (1.0 - smoothstep(40.0, 60.0, cam_dist));
-        if (rt_w > 0.01 && (scene.rt_flags2.y & 1) != 0 && scene.rt_flags.x != 0 && !foliage && material_id != 9) {      // (hair: from the strands, below - no ray)
+        bool trace_gloss = rt_w > 0.01 && (scene.rt_flags2.y & 1) != 0 && scene.rt_flags.x != 0 && !foliage && material_id != 9;
+        if (cpaint && (!trace_gloss || rt_w < .999)) {
+            env = car_coat_sky(world_pos, Rr, ambient_ground * ground_atten, sky_tint * ambient_strength, cc_polish);
+            env *= sky_factor;
+        }
+        if (trace_gloss) {      // (hair: from the strands, below - no ray)
             vec2 fs = vec2(float(scene.rt_flags.w & 63)) * vec2(0.618, 0.382);
             float u1 = hash12(gl_FragCoord.xy + fs * 37.0);
             float u2 = hash12(gl_FragCoord.xy * 1.37 + fs * 91.0 + 5.0);
@@ -2076,18 +2079,8 @@ void dl_main(ivec2 frag, float z_buf) {
                         refl = halb * hl;
                     }
                 } else {
-                    refl = mix(ambient_ground, sky_tint * ambient_strength, smoothstep(-0.15, 0.35, rd.y));
-                    // (car paint's coat is a mirror: the sky it shows is the drawn sky's own - the sky-view LUT
-                    //  in that direction, pale at the horizon, deep overhead, bright toward the sun - so a
-                    //  car's flank carries the horizon's line; as ground_haze.glsl reads it)
-                    if (cpaint && scene.atmo_params.x > 0.5 && rd.y > -0.05) {
-                        float e_c  = max(asin(clamp(rd.y, 0.0, 1.0)), 0.025);
-                        float az_c = (dot(rd.xz, rd.xz) > 1e-8 && dot(L.xz, L.xz) > 1e-8)
-                                   ? acos(clamp(dot(normalize(rd.xz), normalize(L.xz)), -1.0, 1.0)) : 0.0;
-                        vec3 sky_c = textureLod(u_skyview, vec2(az_c / 3.14159265, 0.5 + 0.5 * sqrt(e_c / 1.5707963)), 0.0).rgb
-                                   * scene.sun_color.rgb * (scene.sun_color.a * scene.atmo_params.y * max(scene.atmo_params.w, 0.0));
-                        refl = mix(refl, sky_c, smoothstep(-0.05, 0.03, rd.y));
-                    }
+                    if (cpaint) refl = car_coat_sky(world_pos, rd, ambient_ground, sky_tint * ambient_strength, cc_polish);
+                    else refl = mix(ambient_ground, sky_tint * ambient_strength, smoothstep(-0.15, 0.35, rd.y));
                 }
                 // THE GLOSSY RAY'S FIREFLIES (tower2): a lamp's lens or one picked lamp at the hit, met by one pixel and missed by its
                 // neighbour - the lift's steel, brass, dark polished stone were sprinkled with them on the path without ray
@@ -2228,10 +2221,10 @@ void dl_main(ivec2 frag, float z_buf) {
         //  the paint, which gets what the coat lets through; metallic flakes that face the sun's mirror glint)
         if (cpaint) {
             float a_s = max(cc_a, 0.0045);
-            float Fc  = (0.04 + 0.96 * pow(1.0 - VoH, 5.0)) * cc_k;
+            float Fc  = car_coat_fresnel(cc_f0, VoH) * cc_k;
             float sc  = d_ggx(NoH, a_s) * v_smith_ggx_correlated(NoV, max(ndl, 1e-4), a_s) * Fc * kPI;
             sun_term = sun_term * (1.0 - Fc) + sc * sun_rad;
-            if (material_id == 13) sun_term += cc_flake * 9.0 * mix(albedo, vec3(dot(albedo, vec3(0.333))), 0.4) / max(dot(albedo, vec3(0.333)), 0.08) * sun_rad;
+            if (material_id == 13) sun_term += cc_flake * cc_polish * 5.0 * mix(albedo, vec3(dot(albedo, vec3(0.333))), 0.4) / max(dot(albedo, vec3(0.333)), 0.08) * sun_rad;
         }
     }
     // ASPHALT ON A MESH (16): LIT AS THE GROUND LIGHTS ITS ROAD (2026-12-04). The ground has a light of its own
@@ -2650,7 +2643,7 @@ void dl_main(ivec2 frag, float z_buf) {
             // (car paint: the coat's own small sharp image of the lamp - the sphere light at its roughness - on top)
             if (cpaint) {
                 float a_lc = clamp(cc_a + lrad / (2.0 * max(d, 0.05)), 0.0, 1.0);
-                float Flc  = (0.04 + 0.96 * pow(1.0 - clamp(dot(Vv, Hl), 0.0, 1.0), 5.0)) * cc_k;
+                float Flc  = car_coat_fresnel(cc_f0, dot(Vv, Hl)) * cc_k;
                 vec3  slc  = vec3(d_ggx(clamp(dot(N, Hl), 0.0, 1.0), cc_a) * (cc_a / a_lc) * (cc_a / a_lc) *
                                   v_smith_ggx_correlated(NoV, pndl, cc_a) * Flc * kPI);
                 sl = sl * (1.0 - Flc) + slc;

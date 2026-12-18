@@ -1452,11 +1452,16 @@ void main() {
         if (is_mesh_draw && albedo_idx_raw == -19 && g_people_mat <= 0 && vEmissive.a < 0.5) outGBuffer0.a = 14.0 / 255.0;
         // CAR PAINT (2026-12-01; jeep.cpp THE PAINT'S FINISH): a clear coat over the paint - material 12 over solid
         // paint, 13 over metallic flakes (deferred_lighting.frag lights the two layers). gbuffer1.b carries the coat's
-        // roughness in its top 5 bits (code / 31: 0.06 clean, a work vehicle's dusty coat 0.24, scratched or burnt
+        // roughness in its top 5 bits (code / 31: 0.06 polished, 0.13 enamel, 0.24 dusty, scratched or burnt
         // through to 0.6 - its strength falls with it) and the sun's glint off the flakes here in the low 5 (0..1).
         // Read as a plain roughness by the other passes it is about the coat's. Matte paint (-14) stays material 1.
         if (is_mesh_draw && (albedo_idx_raw == -6 || albedo_idx_raw == -13 || albedo_idx_raw == -15) && g_people_mat <= 0 && vEmissive.a < 0.5 && car_scr<0.92) {
-            float cc_r = albedo_idx_raw == -15 ? 0.24 : 0.06;
+            // Metallic and vivid solid finishes are polished. Neutral fleet
+            // enamel has a softer reflection. Select from the draw colour
+            // so all panels keep the same gloss through shadow and damage.
+            float chroma = max(max(vColor.r,vColor.g),vColor.b) - min(min(vColor.r,vColor.g),vColor.b);
+            float cc_r = albedo_idx_raw == -15 ? .24 : albedo_idx_raw == -13 ? .06
+                       : mix(.13,.06,smoothstep(.04,.44,chroma));
             cc_r = mix(cc_r, 0.6, smoothstep(0.15, 0.6, car_scr));          // (a scratch takes the coat off)
             float glint = 0.0;
             if (albedo_idx_raw == -13) {

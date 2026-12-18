@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Vehicle finishes
+
+The finish travels with each painted part. `cube.frag` chooses the clear coat roughness from the material and the uniform paint tint before applying scratches. Polished solid colours and metallic paint start at 0.06, neutral enamel at 0.13 and dusty work vehicles at 0.24. Matte paint keeps its separate surface. The two Northbank apron cars now use gloss orange and metallic turquoise. The four race bays use satin white, metallic blue, gloss red and metallic gold. Paint colours, car order and network keys stay the same.
+
+`shaders/car_paint.glsl` separates pigment from the clear reflection in the deferred pass. Solid paint has a weak tinted base highlight, and polished metallic paint reflects more light from the flakes. Sun, lamps and the environment use the same coat reflectance. Wear reduces the polish. A reflection ray that misses the scene samples the atmosphere and estimates cloud cover by projecting to the cloud layer and reading the cloud shadow map. This also supplies a sky gradient when traced reflections are disabled. It adds no reflection rays. Geometry hits keep the existing scene lighting and denoising.
+
+On 2026-12-18, six matched parked views at 1920 × 1080 with a 1440 × 810 internal render averaged 1.127 ms before and 1.131 ms after for the deferred lighting pass. These are three post-startup samples per car for cars 1, 2, 4, 5, 42 and 43 on the development PC. They measure this pass in those views only.
+
 ## Tyre smoke after a second skid
 
 The outer smoke grid stays with the old cloud while a car drives away. A second skid can
