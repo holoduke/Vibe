@@ -14,6 +14,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/veg_lod.h"
+#include "engine/ground_cover.h"
 #include "../../../../shaders/shoreside_meadow.glsl"
 #include "engine/vk_engine/state/plant_gpu.h"
 #include "engine/vk_engine/state/environment.h"
@@ -690,6 +691,18 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                         const float d = dc - half;
                         if (d < kReach) caps.push_back({ d, { glm::vec4(a, b), half } });
                     }
+                }
+            }
+            // The grass bake already clears deck footprints, but loose rocks
+            // use their own list. Include wide ground strips such as the
+            // circuit's gravel beds without clearing a rectangle across a bend.
+            if (at_home) {
+                std::vector<cover::Strip> decks;
+                cover::home().gather(e2-kReach,e2+kReach,decks);
+                for (const auto& deck:decks) {
+                    if (deck.half<3.f) continue;
+                    const float d=cover::distance(deck,e2.x,e2.y);
+                    if (d<kReach) caps.push_back({d,{glm::vec4(deck.a,deck.b),deck.half}});
                 }
             }
             const int nc = std::min(int(caps.size()), kHardCaps);

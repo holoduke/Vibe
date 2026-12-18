@@ -4,6 +4,7 @@ Local coordinates are metres east, north, up from the timing line.
 """
 from pathlib import Path
 import bisect
+import random
 import re
 import subprocess
 import sys
@@ -107,9 +108,27 @@ boards=[(232,1,150),(282,1,100),(332,1,50),(898,1,100),(948,1,50),
         (3460,-1,150),(3510,-1,100),(3560,-1,50),(4060,1,100),(4110,1,50)]
 for a,b,k in rails:
     for s in range(a,b+1,5): request(s,k*16)
+# Follow the cut bank at 2 m intervals and sample both rolled edges.
+# The heights go through the same baked ground query as the guard posts.
+def gravel_rows(a,b,k):
+    for s in [*range(a,b,2),b]:
+        lip=.085*math.sin(s*1.17)+.065*math.sin(s*.43)
+        tail=.18*math.sin(s*.87)+.09*math.sin(s*.37)
+        yield s,[k*d for d in (7.24+lip,7.63+lip,8.06,9.1,10.3,11.55,12.85,14.05,14.88+tail,15.38+tail)]
+
+# Short spills onto the verge. Leave the painted kerb and runoff clear.
+spills={}
 for a,b,k in traps:
-    for s in range(a,b+1,4):
-        for d in (7.12,9,11,13,15.2): request(s,k*d)
+    rng=random.Random(a)
+    for s,ds in gravel_rows(a,b,k):
+        for d in ds: request(s,d)
+        if s<=a+2 or s>=b or any(side_k==k and l-1<s<r+1 for l,r,side_k in strips): continue
+        if rng.random()<.30: continue
+        centre=s-rng.uniform(.36,1.64)
+        for _ in range(rng.randint(3,6)):
+            key=(centre+rng.uniform(-.35,.35),ds[0]-k*rng.uniform(.06,.41))
+            request(*key)
+            spills.setdefault(a,[]).append(key)
 stations=[(550,1),(1070,-1),(1720,1),(2200,1),(2490,-1),(2970,1),(3670,-1),(4300,1)]
 for s,k in stations:
     request(s,k*19.5)
@@ -133,13 +152,58 @@ for j,(a,b,k) in enumerate(strips):
             surface(mat,q[col],q[col+1],p[col+1],p[col])
         q=p
 
+def gravel_face(a,b,c):
+    # Metres along the bend and from the inner edge. Keep the same
+    # diagonal as the loose chips even where the gravel is on the left.
+    face=[a,b,c]
+    p,q,r=[v[0] for v in face]
+    n=(q-p).cross(r-p).normalized()
+    if n.z<0:
+        n=-n
+        face.reverse()
+    G.setdefault(gname("gravel"),[]).extend((p,n,uv) for p,uv in face)
+
+def gravel_chip(c,rng,scale=1.):
+    # Half-buried fractured chips collect along the edge where tyres
+    # scatter the loose top layer. The five faces are only drawn up close.
+    radius=scale*rng.uniform(.012,.029)
+    angle=rng.uniform(0,TAU)
+    x=Vector((math.cos(angle),math.sin(angle),0))*radius
+    y=Z.cross(x)*rng.uniform(.62,1.)
+    top=c+Z*(radius*rng.uniform(.32,.68))+x*rng.uniform(-.27,.27)
+    ring=[]
+    for n in range(5):
+        t=n*TAU/5+rng.uniform(-.19,.19)
+        ring.append(c+(x*math.cos(t)+y*math.sin(t))*rng.uniform(.84,1.19)-Z*.004)
+    for n in range(5): tri("chip",ring[n-1],ring[n],top)
+
 for j,(a,b,k) in enumerate(traps):
     zone("escape%02d"%j)
+    rng=random.Random(1376+j)
+    for key in spills.get(a,[]): gravel_chip(points[key],rng,1.30)
     prev=None
-    for s in range(a,b+1,4):
-        row=[points[s,k*d]+Z*.05 for d in (7.12,9,11,13,15.2)]
+    for s,ds in gravel_rows(a,b,k):
+        row=[]
+        for i,d in enumerate(ds):
+            # A shallow raised bed, gently banked at the edges. Bury
+            # the perimeter so it meets the verge without a vertical seam.
+            h=.069+.011*math.sin(s*.37+d*2)+rng.uniform(-.009,.009)
+            if i in (1,len(ds)-2): h+=.017
+            if i in (0,len(ds)-1) or s in (a,b): h=-.045
+            row.append((points[s,d]+Z*h,(s-a,abs(d)-7.24)))
         if prev:
-            for n in range(4): surface("gravel",prev[n],prev[n+1],row[n+1],row[n])
+            for n in range(len(ds)-1):
+                patch=prev[n],prev[n+1],row[n+1],row[n]
+                gravel_face(patch[0],patch[1],patch[2])
+                gravel_face(patch[0],patch[2],patch[3])
+                u,v,w,r=[pt[0] for pt in patch]
+                if s<=a+2 or s==b: continue
+                count=1 if n in (1,len(ds)-3) else int(2<=n<=6 and rng.random()<.20)
+                for _ in range(count):
+                    # Barycentric placement on the actual draw triangles.
+                    f,g=rng.random(),rng.random()
+                    c=u+(v-u)*(f-g)+(w-u)*g if f>=g else u+(r-u)*(g-f)+(w-u)*f
+                    gravel_chip(c,rng)
         prev=row
 
 # The runtime builds the folded steel and its collision from the same

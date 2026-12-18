@@ -107,6 +107,17 @@ float rm_height_blend(float ha, float hb, float w) {
     return b / max(a + b, 1e-5);
 }
 float rm_ground_detail_raw(vec2 wp, float t, float h);
+// The circuit's prepared shoulders run out to the guard posts. Width
+// class .98 in northbank.track is 250 in the road field's alpha channel.
+// Leave the turf outside the rail alone. See raymarch_ground_relief.
+bool circuit_bounds(vec2 p) {
+    return p.x >= 40.0 && p.x <= 1230.0 && p.y >= -4510.0 && p.y <= -3490.0;
+}
+float circuit_relief(vec2 p, float ad) {
+    if (ad < 17.5 && abs(rm_hw_width(p) - 250.0 / 255.0) < 0.0015)
+        return smoothstep(15.9, 17.5, ad);
+    return 1.0;
+}
 // The close relief, less on a highway: none on the asphalt, growing over the verge (a hard stop
 // at the asphalt's edge stood up as a wall of streaks), and only half of it on the graded dirt of
 // the road's shelf beside the gravel, full again from about 20 m (2026-11-30, the owner: the dirt
@@ -116,6 +127,7 @@ float rm_ground_detail(vec2 wp, float t, float h) {
     if (t < 26.0 && rm_hw_in(wp)) {
         float ad = rm_hw_ad(wp, rm_hw_dh(wp).x);
         keep = smoothstep(5.4, 9.0, ad) * mix(0.5, 1.0, smoothstep(11.0, 20.0, ad));
+        if (circuit_bounds(wp)) keep *= circuit_relief(wp, ad);
         if (keep <= 0.0) return 0.0;
     }
     // No rills and stones under the service station's paving and its way in (terrain.h kStation*):
@@ -1218,6 +1230,11 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     // the hit (two more heights), the stones from their own formula (rm_pebbles).
     float nk = GND_SSDM ? gnd_near_share(t) * (1.0 - smoothstep(10.0, 20.0, t)) : 0.0;
     if (nk > 0.01 && g_snow < 0.5) {
+        // The extra close-up stone march can otherwise push 17 cm
+        // cobbles through the thin gravel mesh even on a level bed.
+        if (circuit_bounds(p.xz) && rm_hw_in(p.xz))
+            nk *= circuit_relief(p.xz, abs(rm_hw_dh(p.xz).x));
+        if (nk <= 0.01) return t;
         float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
         vec2 gr = abs(sdet) > 1e-12 ? vec2(shx * sdy.y - shy * sdx.y, shy * sdx.x - shx * sdy.x) / sdet : vec2(0.0);
         gr = clamp(gr, vec2(-1.5), vec2(1.5));

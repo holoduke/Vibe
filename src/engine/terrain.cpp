@@ -1129,6 +1129,18 @@ float raymarch_ground_relief(float x, float z, float h, float water_level) {
         const float t = std::clamp((highway::distance(float(hw_hp.x), float(hw_hp.y)) - 5.4f) / 3.0f, 0.0f, 1.0f);
         hw_keep = t * t * (3.0f - 2.0f * t);
         if (hw_keep <= 0.0f) return 0.0f;
+        // Match circuit_relief in terrain_rm_heightfield.glsl across
+        // Northbank's graded shoulders, including the beds below the rails.
+        if (hw_hp.x >= 40 && hw_hp.x <= 1230 && hw_hp.y >= -4510 && hw_hp.y <= -3490) {
+            float d, road_h, s;
+            int line;
+            if (highway::nearest(float(hw_hp.x), float(hw_hp.y), 18.f, d, road_h, s, line) &&
+                std::abs(highway::line_width(line) - .98f) < .0015f) {
+                const float f = std::clamp((std::abs(d) - 15.9f) / 1.6f, 0.f, 1.f);
+                if (f <= 0.f) return 0.f;
+                hw_keep *= f * f * (3.f - 2.f * f);
+            }
+        }
     }
     // (none under the service station's paving and its way in: terrain_rm_heightfield.glsl
     //  rm_ground_detail - keep the same)

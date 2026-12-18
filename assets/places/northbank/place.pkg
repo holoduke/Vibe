@@ -24,7 +24,8 @@ material navy -1 0.016 0.037 0.065
 material turquoise -1 0.014 0.51 0.53
 material mint -1 0.32 0.86 0.67
 material runoff 24 0.085 0.57 0.48 tile 1.6
-material gravel 24 1.04 0.86 0.59 tile 0.54
+material gravel 33 1.67 1.65 1.60 tile 1.60 relief 0.9 nolod
+material chip 33 2.12 2.00 1.83 tile 0.73 near 38 nolod
 material glass -3 0.042 0.102 0.155 night window 0.68 0.51 0.34
 material black -1 0.012 0.015 0.018
 material rubber -1 0.027 0.028 0.033

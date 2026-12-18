@@ -894,8 +894,31 @@
             // Keep colour near output resolution, normals near input resolution.
             float floor_bias = float((scene.rm_perf.flags >> 8) & 15) * 0.25 *
                                smoothstep(0.65, 0.9, N.y);
+            // Gravel with relief has a lengthwise UV frame. The first
+            // coordinate follows the turn. Stagger the scan and soften the
+            // shallow rake furrows as soon as the pixel spans several grains.
+            float rake = ai == 33 ? clamp(1.0 + pc.grass_params.x, 0.0, 1.0) : 0.0;
+            float furrow = 0.0, groove = 0.0, pile = 0.0;
+            if (rake > 0.0) {
+                vec2 bed = muv;
+                vec2 bend = sin(mat2(1.13, 0.74, -1.81, 1.68) * bed);
+                muv += 0.115 * bend + 0.045 * sin(bed.yx * 3.17 + bend);
+                pile = sin(1.7 * bed.y + bend.x) * sin(0.67 * bed.x + bend.y);
+                float close = 1.0 - smoothstep(0.008, 0.047, max(length(du1), length(du2)));
+                float depth = rake * close * (0.62 + 0.35 * sin(1.37 * bed.x + 3.7 * bed.y));
+                float row = 57.0 * bed.y + 1.15 * bend.y + 0.30 * sin(5.3 * bed.x);
+                furrow = depth * cos(row);
+                groove = depth * sin(row);
+            }
             float color_grad = exp2(0.35 * floor_bias);
             albedo = textureGrad(u_albedo[ai], muv, du1 * color_grad, du2 * color_grad).rgb * vColor * mesh_pom_shade;
+            if (rake > 0.0) {
+                // A second grain size breaks up the repeated bright clusters.
+                mat2 turn = mat2(0.78, 1.04, -1.04, 0.78);
+                vec3 finer = textureGrad(u_albedo[ai], turn * muv, turn * du1 * color_grad, turn * du2 * color_grad).rgb;
+                albedo = mix(albedo, finer * vColor, 0.34 + 0.26 * pile);
+                albedo *= 1.0 + rake * 0.105 * pile + 0.115 * furrow;
+            }
             // Plain surfaces (asphalt, concrete) from a distance: a texture a few metres wide,
             // repeated over a forecourt or a 40 m wall, shows as a grid of the same stains. Once
             // a repeat is under a few hundred pixels its picture goes over into its own mean
@@ -933,6 +956,7 @@
                 int  ni = clamp(normal_idx_raw, 0, kTextureCount - 1);
                 float normal_grad = exp2(0.68 * floor_bias);
                 vec3 nt = nm_unpack(textureGrad(u_normal[ni], muv, du1 * normal_grad, du2 * normal_grad).xyz);
+                if (rake > 0.0) nt.y -= 0.18 * groove;
                 N = normalize(Tm * (im * nt.x) - Bm * (im * nt.y) + N * nt.z);
                 if (m_hs > 0.0) {
                     // The stones are really that deep: their flanks turn

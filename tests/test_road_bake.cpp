@@ -9,6 +9,7 @@
 #include "engine/northbank.h"
 #include "engine/northbank_rails.h"
 #include "engine/road_paint.h"
+#include "engine/terrain.h"
 #include "engine/paint.h"
 #include "engine/junction_check.h"
 #include "engine/resource.h"
@@ -169,6 +170,19 @@ void check_northbank() {
     const glm::vec3 right(-along.y,0,along.x);
     const auto a=pos-5.8f*right, b=pos+5.8f*right;
     CHECK(highway::ground(pos.y,a.x,a.z)>highway::ground(pos.y,b.x,b.z)+.035f);
+
+    // Check both sides of each gravel bed against the close relief that
+    // raises loose field stones. Width class 250 identifies the circuit
+    // in the renderer's 8-bit road field.
+    REQUIRE(std::lround(highway::road_width("northbank/loop")*255.f)==250);
+    for (int station:{480,-1100,1720,2200,-2460,2960,-3700,4300}) {
+        CAPTURE(station);
+        REQUIRE(highway::road_point("northbank/loop",northbank::start+std::abs(station),pos,along));
+        for (float d:{7.6f,11.4f,15.f}) {
+            const auto p=pos+glm::vec3(-along.y,0,along.x)*(station<0 ? -d:d);
+            CHECK(raymarch_ground_relief(p.x,p.z,p.y,20.9f)==0.f);
+        }
+    }
 }
 }  // namespace
 
