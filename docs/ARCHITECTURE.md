@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. The [GH-08 passenger jet](systems/places.md#gh-08-engine-sound) has separate turbofan sounds that spool up on pushback, respond to taxi load and accelerate into takeoff.
+
 - 2026-12-18. The [prop trainer](systems/racing-and-flight.md#trainer-audio) has open-cockpit wind and engine vibration, forward propeller wash and a stronger exhaust note behind the plane.
 
 - 2026-12-18. The [airfield departure hall](systems/places.md#airfield-departure-hall) opens up to the wing roof. Both GH-08 groups wait beside Gate 01 and use the automatic doors to reach the shuttle.

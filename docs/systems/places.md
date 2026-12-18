@@ -24,6 +24,14 @@ Each service alternates two groups of four persistent NPCs. Each group uses its 
 
 The [airfield tests](../../tests/test_taxi.cpp) check the actual walk up and down the stairs, probe the boarding aperture, and track spacing, seat assignments and animation targets during the turnaround.
 
+### GH-08 engine sound
+
+[RegionalPower](../../src/engine/regional_sound.h) estimates fan speed (N1) from the passenger service phase, position, acceleration and heading change. The route sets the runway speed field only during parts of the trip. The sound follows measured motion through the turns and settles to idle during a hold. The auxiliary power unit runs at the gate. The right engine starts first during pushback. Landing adds a short reverse-thrust sound as speed drops.
+
+[The aircraft mixer](../../src/engine/vk_engine/vehicles/pilot.cpp) places one stream at each nacelle. Each fan has 23 blades to match the model. The mixer passes fan speed and the bearing to the listener to the audio thread, with world attenuation, Doppler and obstruction outside. Stream slots are released beyond earshot while the spool state continues to advance.
+
+To hear a departure, start near (1316, 67, -460) with `VIBE_TEST_REGIONAL=203` and `VIBE_TAXI_PLANES=0`. Keep the player outside the connector clearance. `VIBE_LOG_PILOT=1` prints speed, N1, RPM, range and output level for each engine. `VIBE_AUDIO_RECORD` captures the mix.
+
 ## Tower and hotel
 
 The ground floor north wing contains Solstice, built by `tools/tower/restaurant.py`. Its entrance is to the right of arriving guests. The `dining` zone includes the lobby seating. The navigation tests cover the entrance, bar, lounge and stage stairs.

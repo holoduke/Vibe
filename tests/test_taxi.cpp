@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/regional_sound.h"
 #include "game/level.h"
 #include "game/player.h"
 #include "npc/taxi.h"
@@ -592,6 +593,109 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
     const auto alt=r.p.y;
     r.step(10,15,false,false);
     REQUIRE(r.p.y>alt);
+}
+
+TEST_CASE("GH-08 spools separately during pushback and responds to taxi loads and holds", "[airfield][taxi][sound]") {
+    using R = npc::Regional;
+    R f;
+    RegionalPower power;
+    constexpr float dt=1.f/60;
+    const auto run = [&](float seconds,bool blocked=false) {
+        for (int i=0;i<int(std::round(seconds/dt));++i) {
+            f.step(dt,14,false,blocked);
+            power.step(f,dt);
+        }
+    };
+    f.start(R::Stand);
+    run(5);
+    REQUIRE(power.apu>.99f);
+    CHECK(power.engine[0].n1==0);
+    CHECK(power.engine[1].n1==0);
+    CHECK(std::abs(glm::distance(power.engine[0].at,power.engine[1].at)-3.3f)<.001f);
+    f.t=R::visit;
+    run(4);
+    REQUIRE(f.phase==R::Push);
+    CHECK(power.engine[1].n1>power.engine[0].n1+.08f);
+    run(8);
+    CHECK(power.engine[0].n1>.21f);
+    CHECK(power.engine[1].n1<.24f);
+    run(15);
+    REQUIRE(f.phase==R::LineUp);
+    // Runway speed has not been set yet, but it is moving at 5 m/s.
+    CHECK(f.v==0);
+    CHECK(std::abs(power.speed-5)<.05f);
+    const float steady=power.engine[0].n1;
+    run(6,true);
+    const float held=power.engine[0].n1;
+    CHECK(std::abs(held-RegionalPower::idle)<.01f);
+    CHECK(steady>held+.035f);
+    run(1);
+    CHECK(power.engine[0].n1>steady+.025f);
+    CHECK(power.engine[0].n1<.5f);
+    run(29);
+    REQUIRE(f.phase==R::Depart);
+    CHECK(power.engine[0].n1>.91f);
+    f.start(R::Away);
+    power.step(f,dt);
+    CHECK_FALSE(power.live);
+    CHECK(power.engine[0].n1==0);
+}
+
+TEST_CASE("GH-08 reverses on rollout and winds down at its stand", "[airfield][taxi][sound]") {
+    using R = npc::Regional;
+    R f;
+    f.p={1260,R::ground+7,-330};
+    f.yaw=-R::pi*.5f;
+    f.start(R::Approach);
+    RegionalPower power;
+    float reverse=0, rollout=0;
+    for (int i=0;i<4000 && f.phase!=R::Stand;++i) {
+        f.step(.05f,14,false,false);
+        power.step(f,.05f);
+        if (f.phase==R::Roll) {
+            reverse=std::max(reverse,power.reverse);
+            rollout=std::max(rollout,power.engine[1].n1);
+        }
+        if (f.phase==R::Backtrack) REQUIRE(power.reverse<.01f);
+    }
+    REQUIRE(reverse>.98f);
+    REQUIRE(rollout>.60f);
+    REQUIRE(f.phase==R::Stand);
+    CHECK(power.engine[0].n1>.18f);
+    for (int i=0;i<300;++i) {
+        f.step(.05f,14,false,false);
+        power.step(f,.05f);
+    }
+    CHECK(power.engine[0].n1<.001f);
+    CHECK(power.engine[1].n1<.001f);
+    CHECK(power.apu>.99f);
+}
+
+TEST_CASE("GH-08 turbine loudness follows fan rpm and its rear exhaust", "[airfield][sound]") {
+    const auto rms=[](float n1,float direction) {
+        RegionalFan engine{49};
+        float block[512];
+        double energy=0;
+        float peak=0;
+        for (int k=0;k<50;++k) {
+            engine.render(block,512,{n1,direction,0,0});
+            for (float v:block) {
+                if (k>=10) energy+=v*v;
+                peak=std::max(peak,std::abs(v));
+            }
+        }
+        REQUIRE(peak<.85f);
+        return std::sqrt(energy/(40*512));
+    };
+    const double idle=rms(RegionalPower::idle,0), taxi=rms(.31f,0), rolling=rms(.44f,0),
+                 takeoff=rms(.985f,0), ahead=rms(.85f,1), behind=rms(.85f,-1);
+    CAPTURE(idle,taxi,rolling,takeoff,ahead,behind);
+    CHECK(rms(0,0)==0);
+    CHECK(idle>.008);
+    CHECK(taxi>1.45*idle);
+    CHECK(rolling>1.4*taxi);
+    CHECK(takeoff>2*rolling);
+    CHECK(behind>1.16*ahead);
 }
 
 TEST_CASE("The airside hall has headroom, seats and a clear two-way walk to the shuttle", "[airfield][taxi]") {

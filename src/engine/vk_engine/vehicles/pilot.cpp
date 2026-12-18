@@ -31,6 +31,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/spacejets.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/window.h"
 #include "engine/flight_model.h"
@@ -42,6 +43,7 @@
 #include "engine/world_sound.h"
 #include "engine/jet_synth.h"
 #include "engine/trainer_sound.h"
+#include "engine/regional_sound.h"
 #include "engine/trainer_climb.h"
 #include "engine/jet_roar.h"
 #include "engine/jobs.h"
@@ -492,9 +494,82 @@ bool g_roar_tried = false;
 double g_heard_clock = 0.0;
 size_t roar_read(void* user, float* out, size_t frames) { return static_cast<jet_roar::RoarStream*>(user)->read(out, frames); }
 double dbfs(float rms) { return rms > 1.0e-6f ? 20.0 * std::log10(double(rms)) : -120.0; }
+
+// The GH-08 is scheduled by the passenger service, not the fighter flight
+// list. Keep the two stream addresses stable until stream_stop completes.
+struct RegionalAudio {
+    struct Voice {
+        RegionalFan fan;
+        std::atomic<float> n1{0}, aim{0}, reverse{0}, auxiliary{0};
+        uint32_t sound = 0;
+        explicit Voice(uint32_t seed) : fan(seed) {}
+        static size_t read(void* user, float* out, size_t frames) {
+            auto& v = *static_cast<Voice*>(user);
+            constexpr auto order = std::memory_order_relaxed;
+            v.fan.render(out,frames,{v.n1.load(order),v.aim.load(order),
+                                     v.reverse.load(order),v.auxiliary.load(order)});
+            return frames;
+        }
+    };
+    Voice voices[2]{Voice{4103},Voice{8729}};
+    RegionalPower power;
+    void stop(WorldSound* world) {
+        for (auto& v : voices) {
+            if (world && v.sound) world->stream_stop(v.sound);
+            v.sound=0;
+        }
+        power={};
+    }
+    void tick(WorldSound& world, const npc::Regional* flight, glm::vec3 eye, float dt, bool log_mix) {
+        if (!flight || flight->phase==npc::Regional::Away) {
+            if (power.live) stop(&world);
+            return;
+        }
+        power.step(*flight,dt);
+        constexpr sound_space::Shape shape{20.f,11500.f,2900.f,.0045f,125.f};
+        const bool cabin = flight->aboard(eye) && std::abs(eye.x-flight->p.x)<1.1f;
+        for (int i=0;i<2;++i) {
+            const auto& engine=power.engine[i];
+            auto& v=voices[i];
+            const float aux = i==0 ? power.apu : 0.f;
+            const float distance = glm::distance(eye,engine.at);
+            // The auxiliary unit, a rolling jet and takeoff thrust carry
+            // progressively farther. Fade before surrendering the slot.
+            const float reach=160.f+2740.f*npc::Regional::ease((engine.n1-.10f)/.75f);
+            const float attenuation=npc::Regional::ease((reach-distance)/(.25f*reach));
+            // Keep the spools advancing while inaudible, but release both
+            // mixer slots out of range and the unused engine at the gate.
+            if (distance>reach+50 || (engine.n1<.007f && aux<.004f)) {
+                if (v.sound) world.stream_stop(v.sound);
+                v.sound=0;
+                continue;
+            }
+            if (!v.sound && distance>=reach) continue;
+            const float aim=glm::dot(power.forward,eye-engine.at)/std::max(.1f,distance);
+            constexpr auto order = std::memory_order_relaxed;
+            v.n1.store(engine.n1,order);
+            v.aim.store(aim,order);
+            v.reverse.store(power.reverse,order);
+            v.auxiliary.store(aux,order);
+            if (!v.sound) {
+                v.fan=RegionalFan(i ? 8729u : 4103u,engine.n1);
+                v.sound=world.stream_start(i ? "GH-08 right" : "GH-08 left",Voice::read,&v,RegionalFan::rate,shape);
+                if (!v.sound) continue;
+            }
+            const auto heard=world.stream_update(v.sound,engine.at,engine.velocity,
+                                                 cabin ? .58f : 1.26f*attenuation,cabin ? 1650.f : 0.f);
+            if (log_mix)
+                log::infof("[regional-audio] %s phase %d speed %.1f m/s N1 %.1f%% rpm %.0f aux %.2f distance %.1f m out %.1f dBFS",
+                           i ? "right" : "left",int(flight->phase),double(power.speed),double(engine.n1*100),
+                           double(engine.n1*RegionalFan::maxRpm),double(aux),double(distance),dbfs(heard.out_rms));
+        }
+    }
+};
+RegionalAudio g_regional_audio;
 }  // namespace
 
 void VulkanEngine::pilot_audio_stop() {
+    g_regional_audio.stop(world_sound_.get());
     if (world_sound_) for (auto& kv : g_jet_voices) world_sound_->stream_stop(kv.second.snd);
     if (world_sound_ && g_air_snd) world_sound_->stream_stop(g_air_snd);
     g_air_snd = 0;
@@ -511,6 +586,8 @@ void VulkanEngine::pilot_audio_tick(float dt) {
     // that has a voice counts as a little nearer: two equally far do not take it in turn).
     static const bool recorded = std::getenv("VIBE_JET_RECORDED") != nullptr;
     const glm::vec3 eye = player_.eye_position();
+    g_regional_audio.tick(*world_sound_, airfield_ && globe::current().home ? &airfield_->regional : nullptr,
+                          eye, dt, p_log() && frame_number_ % 120 == 0);
     // JETS HEARD FROM AFAR (engine/jet_roar.h). First, for every aircraft in the air: its track, where
     // its sound heard now left from (the moment found in the track), its height over the ground there,
     // and its share of the recordings' roar, followed. VIBE_NO_JET_ROAR=1: the engine alone, as before.
