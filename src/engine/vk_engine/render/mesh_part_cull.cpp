@@ -404,6 +404,53 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     plot_fades_ready_=fade_on && batch_on;
     const auto& parts = mesh_parts_now();
     const auto& groups = mesh_part_groups();
+    // ---- The sun map's casters (on the frames it is drawn: record_shadow_passes) ----
+    uint32_t ns = 0;
+    const bool shadow_frame = (frame_number_ & 1) == 0;
+    // The part list, bounds and LOD inputs are stable here. The sun pass
+    // owns the second half of F.in_map and only the shadow fields of g.
+    // Arena growth, camera fades and Vulkan commands stay on this thread.
+    auto prepare_sun = [&] {
+        const Frustum lf = extract_frustum(sun_->shadow_light_vp);
+        for (const MeshPartGroup& G : groups) {
+          if (ns >= PartCullState::kCap) break;
+          if (!aabb_visible(lf, G.bmin, G.bmax)) continue;
+          for (uint32_t gi = G.first; gi < G.first + G.count; ++gi) {
+            if (ns >= PartCullState::kCap) break;
+            const CastleMeshGpu* gp = parts[gi];
+            const CastleMeshGpu& g = *gp;
+            if (g.tex_albedo == -3) continue;
+            if (g.rock_piece >= 0 && g.plot_direction < 0) continue;  // outgoing rock is camera-only
+            if (scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size()) continue;
+            if (!aabb_visible(lf, g.bmin, g.bmax)) continue;
+            const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
+            PartCullState::PartIn& P = in[PartCullState::kCap + ns];
+            P.lo = glm::vec4(g.bmin, 0.0f);
+            P.hi = glm::vec4(g.bmax, 0.0f);
+            // (by the camera's eye, at a looser tolerance than the camera's passes: part_lod.h shadow_scale)
+            const int slod = part_lod_pick(g, fv.eye_pos, lod_scale, half_h, part_lod_shadow_tol(g, fv.eye_pos));
+            uint32_t sf = slod >= 0 ? g.lod_first[slod] : 0u, sc = slod >= 0 ? g.lod_count[slod] : g.mesh.index_count;
+            const uint32_t scap = mesh_index_capacity(g.mesh);
+            if (sf >= scap || sc > scap - sf) { sf = 0u; sc = std::min(g.mesh.index_count, scap); }      // (as above)
+            P.a = glm::uvec4(g.mesh.index_count, sf, sc, 0u);
+            P.b = glm::uvec4(0u, 0u, 0u, (!car && g.xf == g.xf_prev) ? 1u : 0u);
+            P.err = glm::vec4(0.0f);
+            P.c = glm::uvec4(0u);
+            g.shadow_slot = ns;
+            g.shadow_frame = frame_number_;
+            ++ns;
+        }
+        }
+    };
+    struct SunJob {
+        jobs::Group group;
+        ~SunJob() { jobs::wait(group); }  // also join on an allocation failure below
+    } sun_job;
+    if (shadow_frame) {
+        if (parts.size() >= 1024) jobs::run(sun_job.group, [&] { prepare_sun(); });
+        else prepare_sun();
+    }
+
     // (group by group - castle_mesh.cpp mesh_part_groups: a group out of view, or all of it too small to draw, is
     //  not walked. A part lies inside its group's box, so it is no bigger and no nearer than the box.)
     for (const MeshPartGroup& G : groups) {
@@ -610,41 +657,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         }
     }
 
-    // ---- The sun map's casters (on the frames it is drawn: record_shadow_passes) ----
-    uint32_t ns = 0;
-    const bool shadow_frame = (frame_number_ & 1) == 0;
-    if (shadow_frame) {
-        const Frustum lf = extract_frustum(sun_->shadow_light_vp);
-        for (const MeshPartGroup& G : groups) {
-          if (ns >= PartCullState::kCap) break;
-          if (!aabb_visible(lf, G.bmin, G.bmax)) continue;
-          for (uint32_t gi = G.first; gi < G.first + G.count; ++gi) {
-            if (ns >= PartCullState::kCap) break;
-            const CastleMeshGpu* gp = parts[gi];
-            const CastleMeshGpu& g = *gp;
-            if (g.tex_albedo == -3) continue;
-            if (g.rock_piece >= 0 && g.plot_direction < 0) continue;  // outgoing rock is camera-only
-            if (scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size()) continue;
-            if (!aabb_visible(lf, g.bmin, g.bmax)) continue;
-            const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();
-            PartCullState::PartIn& P = in[PartCullState::kCap + ns];
-            P.lo = glm::vec4(g.bmin, 0.0f);
-            P.hi = glm::vec4(g.bmax, 0.0f);
-            // (by the camera's eye, at a looser tolerance than the camera's passes: part_lod.h shadow_scale)
-            const int slod = part_lod_pick(g, fv.eye_pos, lod_scale, half_h, part_lod_shadow_tol(g, fv.eye_pos));
-            uint32_t sf = slod >= 0 ? g.lod_first[slod] : 0u, sc = slod >= 0 ? g.lod_count[slod] : g.mesh.index_count;
-            const uint32_t scap = mesh_index_capacity(g.mesh);
-            if (sf >= scap || sc > scap - sf) { sf = 0u; sc = std::min(g.mesh.index_count, scap); }      // (as above)
-            P.a = glm::uvec4(g.mesh.index_count, sf, sc, 0u);
-            P.b = glm::uvec4(0u, 0u, 0u, (!car && g.xf == g.xf_prev) ? 1u : 0u);
-            P.err = glm::vec4(0.0f);
-            P.c = glm::uvec4(0u);
-            g.shadow_slot = ns;
-            g.shadow_frame = frame_number_;
-            ++ns;
-        }
-        }
-    }
+    jobs::wait(sun_job.group);  // publish both mapped ranges together before the flush
     if (lg && frame_number_ % 120 == 0) {
         log::infof("[part-cull] levels sent: whole %u, 1..8: %u %u %u %u %u %u %u %u", lod_hist[0], lod_hist[1], lod_hist[2], lod_hist[3],
                    lod_hist[4], lod_hist[5], lod_hist[6], lod_hist[7], lod_hist[8]);

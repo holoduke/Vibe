@@ -2,6 +2,30 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Multicore frame preparation
+
+`engine/jobs.cpp` publishes a parallel loop with one queue lock. The caller handles the first range and the remaining work is shared through a range counter. A batch has at most one queued helper per worker and up to four ranges per participant, each respecting the requested minimum grain. After a waiter finds no work from its own group, it checks the submission counter before searching the queue again. Streaming and long jobs retain their separate limits.
+
+- `engine/npc_feet.h` collects only nearby walkers and standing people. Workers query the world between physics steps, with exclusive access to each person's position and contact history. Fewer than eight probes run inline.
+- `render/mesh_part_cull.cpp` prepares sun visibility during camera culling on shadow frames with at least 1,024 parts. The worker owns the shadow slots and the second half of the mapped input. The frame thread joins before flushing either range.
+- `render/rt.cpp` filters glass and unavailable structures, keeps the ordered refit hash and writes lamps on the frame thread. Workers fill disjoint instance, material and previous-transform slots in batches of at least 768. No worker grows a vector or issues Vulkan commands.
+
+### Shoreside measurement on 18 December 2026
+
+Fixed view at (1903.5, 50.3, 2690.2) facing yaw -0.25, pitch -0.028 at 13:00. Eight cores, 16 logical processors and six frame workers. The 1280×720 test used 640×360 internal rendering to expose CPU work. Both runs used `VIBE_LOG_FRAME_TIMES=600 VIBE_LOG_PART_CULL=1 VIBE_LOG_TLAS=1`. Frame statistics cover frames 601–2351. Section times average the last five profiler reports and can overlap.
+
+| Milliseconds | Before | After |
+| --- | ---: | ---: |
+| NPC foot placement | 0.262 | 0.084 |
+| Ray-tracing instance writes | 0.460 | 0.146 |
+| Mesh visibility | 0.318 | 0.296 |
+| CPU build | 3.156 | 2.696 |
+| GPU fence wait | 0.048 | 0.310 |
+| Mean frame | 6.25 | 6.11 |
+| Slowest 1% threshold | 8.05 | 7.85 |
+
+Earlier CPU completion left more time waiting for the GPU. Whole-frame results are specific to this scene and small differences can vary between runs. A separate check with `VIBE_TLAS_MAX=11500 VIBE_CHECK_TLAS=1` exercised capacity selection. Keep the expensive reference checks out of timing runs.
+
 ## Stone placement and local wind
 
 In `tuft_place.comp`, each side plane combines with the top or bottom plane using nonnegative weights that cancel the Y component. This rejects an entire column before height, surface and stream queries. The margin covers the tilted sphere centre, its radius and the 2.2× riverbank enlargement. If the projection has no opposing plane the candidate stays. The existing per-stone frustum and occlusion tests still run.

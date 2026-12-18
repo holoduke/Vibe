@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstdint>
 #include <immintrin.h>
 #include <deque>
 #include <exception>
@@ -37,6 +38,8 @@ struct Lane {
     std::mutex               mutex;
     std::condition_variable  cv;
     std::deque<Job>          queue;
+    // A waiter that found no work only needs another scan after a submission.
+    std::atomic<uint64_t>    submitted{0};
     std::vector<std::thread> workers;
 };
 
@@ -68,7 +71,8 @@ void execute(Job& j) {
 }
 
 // A queued frame job of THIS group (the helping thread takes no other).
-bool try_pop_own(Group& g, Job& out) {
+bool try_pop_own(Group& g, Job& out, uint64_t& missed) {
+    if (missed == g_frame.submitted.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::mutex> lk(g_frame.mutex);
     for (auto it = g_frame.queue.begin(); it != g_frame.queue.end(); ++it)
         if (it->group == &g) {
@@ -76,6 +80,7 @@ bool try_pop_own(Group& g, Job& out) {
             g_frame.queue.erase(it);
             return true;
         }
+    missed = g_frame.submitted.load(std::memory_order_relaxed);
     return false;
 }
 
@@ -105,8 +110,8 @@ void worker_loop(Lane* lane, bool low) {
 }
 
 void push(Lane& lane, Group& g, std::function<void()>&& fn) {
-    g.pending.fetch_add(1, std::memory_order_acq_rel);
     if (lane.workers.empty()) {             // pool not running: do it now
+        g.pending.fetch_add(1, std::memory_order_acq_rel);
         Job j{ std::move(fn), &g };
         execute(j);
         return;
@@ -114,6 +119,8 @@ void push(Lane& lane, Group& g, std::function<void()>&& fn) {
     {
         std::lock_guard<std::mutex> lk(lane.mutex);
         lane.queue.push_back(Job{ std::move(fn), &g });
+        g.pending.fetch_add(1, std::memory_order_acq_rel);
+        lane.submitted.fetch_add(1, std::memory_order_release);
     }
     lane.cv.notify_one();
 }
@@ -180,11 +187,13 @@ void wait(Group& g) {
     // work a frame in all) took 10 - 50 ms a frame in a crowd, every recording section the same way.
     // A long job (shutdown waits for one) is slept on, as before. VIBE_JOBS_OLD_WAIT=1: the old wait (to compare).
     static const bool old_wait = std::getenv("VIBE_JOBS_OLD_WAIT") != nullptr;      // VIBE_JOBS_OLD_WAIT=1: a thread that waits for its frame jobs yields after 64 turns, as before 2026-12-10 (to compare)
+    if (!g.busy()) return;
+    uint64_t missed = UINT64_MAX;
     int spins = 0;
     auto idle_since = std::chrono::steady_clock::now();
     while (g.busy()) {
         Job j;
-        if (try_pop_own(g, j)) { execute(j); spins = 0; idle_since = std::chrono::steady_clock::now(); continue; }
+        if (try_pop_own(g, j, missed)) { execute(j); spins = 0; idle_since = std::chrono::steady_clock::now(); continue; }
         if (old_wait) {
             if (++spins < 64) { /* spin */ }
             else if (spins < 4096) std::this_thread::yield();
@@ -201,17 +210,53 @@ void wait(Group& g) {
 void parallel_for(int count, int grain, const std::function<void(int, int)>& fn) {
     if (count <= 0) return;
     grain = std::max(grain, 1);
-    const int max_chunks = static_cast<int>(g_frame.workers.size()) + 1;
-    const int chunks = std::clamp(count / grain, 1, max_chunks);
-    if (chunks == 1) { fn(0, count); return; }
+    const int participants = worker_count() + 1;
+    const int available = count / grain;
+    if (available < 2 || participants == 1) { fn(0, count); return; }
+
+    // Bound queue traffic by the pool size. For an uneven workload (poses,
+    // ground samples) a runner can claim more ranges while another is busy.
+    const int helpers = std::min(available, participants) - 1;
+    const int ranges = std::min(available, participants * 4);
+    const int width = count / ranges, extra = count % ranges;
+    std::atomic<int> next{1};  // reserve the first range for the caller
+    auto drain = [&] {
+        for (;;) {
+            const int i = next.fetch_add(1, std::memory_order_relaxed);
+            if (i >= ranges) return;
+            const int b = i * width + std::min(i, extra);
+            fn(b, b + width + (i < extra));
+        }
+    };
+
     Group g;
-    const int per = (count + chunks - 1) / chunks;
-    for (int c = 1; c < chunks; ++c) {
-        const int b = c * per, e = std::min(count, b + per);
-        if (b >= e) break;
-        run(g, [&fn, b, e] { fn(b, e); });
+    {
+        std::lock_guard<std::mutex> lk(g_frame.mutex);
+        // Publish the whole batch together. Nothing can consume a partial
+        // batch or keep a reference to this stack if allocation fails.
+        const auto before = g_frame.queue.size();
+        try {
+            for (int i = 0; i < helpers; ++i)
+                g_frame.queue.push_back(Job{ [&drain] { drain(); }, &g });
+        } catch (...) {
+            while (g_frame.queue.size() > before) g_frame.queue.pop_back();
+            throw;
+        }
+        g.pending.store(helpers, std::memory_order_relaxed);
+        g_frame.submitted.fetch_add(1, std::memory_order_release);
     }
-    fn(0, std::min(count, per));         // the caller takes the first chunk
+    if (helpers == participants - 1) g_frame.cv.notify_all();
+    else for (int i = 0; i < helpers; ++i) g_frame.cv.notify_one();
+
+    // The calling range can throw too. Join before the callback or the
+    // shared range cursor goes out of scope, even on that path.
+    try {
+        fn(0, width + (extra != 0));
+        drain();
+    } catch (...) {
+        wait(g);
+        throw;
+    }
     wait(g);
 }
 

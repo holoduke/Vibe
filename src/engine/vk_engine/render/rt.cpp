@@ -13,6 +13,8 @@
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/cpu_prof.h"
+#include "engine/jobs.h"
+#include <atomic>
 #include "engine/thread_prio.h"
 #include "engine/terrain.h"
 #include "engine/vk_engine/state/jeep.h"      // (the NPC cars that stand: JeepState - below)
@@ -1109,13 +1111,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // Dynamic customIndex starts past the static-mat block (brushes+terrain).
     uint32_t mat_idx = static_mats;
 
-    auto write_instance = [&](const glm::mat4& m, const glm::mat4& prev_m,
-                              const glm::vec4& color,
-                              const glm::vec3& emissive, bool full_emissive,
-                              VkDeviceAddress blas_ref,
-                              const glm::vec4& tex_params,
-                              uint32_t mask = 0x3F, uint32_t sbt_off = 0) {      // (no 0x40 by default: what is written through here moves - the mesh parts pass their own)
-        if (n >= tlas_max_instances_) return;
+    auto instance = [](const glm::mat4& m, VkDeviceAddress blas_ref, uint32_t material,
+                       uint32_t mask, uint32_t sbt_off) {
         VkAccelerationStructureInstanceKHR inst{};
         for (int row = 0; row < 3; ++row) {
             for (int col = 0; col < 4; ++col) {
@@ -1125,7 +1122,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         // customIndex is the materials buffer slot, NOT the TLAS slot. The
         // shader reads materials[customIndex] for dynamic hits. The merged
         // static BLAS uses kStaticBlasInstSentinel and is handled separately.
-        inst.instanceCustomIndex = mat_idx;
+        inst.instanceCustomIndex = material;
         // Mask convention:
         //   bit 0 = "shadow caster / AO occluder"
         //   bit 1 = "visible to GI / reflection"
@@ -1141,7 +1138,17 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         inst.instanceShaderBindingTableRecordOffset = sbt_off;
         inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
         inst.accelerationStructureReference = blas_ref;
-        dst[n] = inst;
+        return inst;
+    };
+
+    auto write_instance = [&](const glm::mat4& m, const glm::mat4& prev_m,
+                              const glm::vec4& color,
+                              const glm::vec3& emissive, bool full_emissive,
+                              VkDeviceAddress blas_ref,
+                              const glm::vec4& tex_params,
+                              uint32_t mask = 0x3F, uint32_t sbt_off = 0) {      // (no 0x40 by default: what is written through here moves - the mesh parts pass their own)
+        if (n >= tlas_max_instances_) return;
+        dst[n] = instance(m, blas_ref, mat_idx, mask, sbt_off);
 
         // (a person's traced copy - sbt_off 1 - is built into another frame slot's structure every frame (body_rt.cpp:
         //  body_rt_[frame % kFrameOverlap]): its address alternates, and hashed as it is the references "changed" every
@@ -1183,12 +1190,12 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     constexpr uint32_t kRtMaskGiRefl = 0x04u | 0x08u | 0x10u;
     const glm::vec3 mask_eye = player_.eye_position();
     uint32_t n_far_masked = 0;
-    auto far_mask = [&](uint32_t mask, const glm::vec3& mn, const glm::vec3& mx) -> uint32_t {
+    auto far_mask = [&](uint32_t mask, const glm::vec3& mn, const glm::vec3& mx, uint32_t& masked) -> uint32_t {
         if (!kFarMaskOn) return mask;
         if (glm::length(mx - mn) >= kFarMaskDiag) return mask;
         const glm::vec3 q = glm::clamp(mask_eye, mn, mx);
         if (glm::dot(q - mask_eye, q - mask_eye) <= kFarMaskD * kFarMaskD) return mask;
-        ++n_far_masked;
+        ++masked;
         return mask & ~kRtMaskGiRefl;
     };
 
@@ -1501,6 +1508,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     {
         const glm::vec3 eye = player_.eye_position();
         for (const CastleMeshGpu* gp : mesh_parts_now()) {
+            if (!gp->blas_addr || gp->tex_albedo == -3) continue;  // glass lets rays through
             const uint8_t pk = parked_of(gp);
             if (pk == 2) continue;
             if (pk == 1 && glm::distance(eye, 0.5f * (gp->bmin + gp->bmax)) > kParkedRt) continue;
@@ -1513,17 +1521,15 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     vibe::fn_part([&] {
     {
         const uint32_t room = tlas_max_instances_ > n + 256u ? tlas_max_instances_ - n - 256u : 0u;
-        size_t cand = 0;
-        for (const CastleMeshGpu* gp : parts_all) if (gp->blas_addr && gp->tex_albedo != -3) ++cand;      // (self-lit parts too: the reflections see them - below)
+        const size_t cand = parts_all.size();
         if (cand <= room) {
-            for (const CastleMeshGpu* gp : parts_all) parts_pick.push_back(gp);
+            parts_pick.swap(parts_f);
         } else {
             static std::vector<std::pair<float, uint32_t>> pr;      // (-size over distance, index in parts_all)
             pr.clear();
             const glm::vec3 eye = player_.eye_position();
             for (size_t i = 0; i < parts_all.size(); ++i) {
                 const CastleMeshGpu* gp = parts_all[i];
-                if (!gp->blas_addr || gp->tex_albedo == -3) continue;
                 const float r = 0.5f * glm::length(gp->bmax - gp->bmin);
                 const float d = std::max(glm::distance(eye, glm::clamp(eye, gp->bmin, gp->bmax)), 1.0f);
                 pr.push_back({ -(r / d), uint32_t(i) });
@@ -1551,49 +1557,77 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     const uint32_t n_before_parts = n;       // (VIBE_CHECK_TLAS)
     CPU_LAP(tp_lap, "+tp-pick");
     vibe::fn_part([&] {
-    for (const CastleMeshGpu* gp : parts_pick) {       // (home's, and the site's where the engine is at one)
+    // Reserve the dynamic block before publishing any pointers. The pick
+    // left 256 slots for the remaining instances. Only the frame thread
+    // filters pending structures, evaluates lamps and hashes references,
+    // in the original order required by refits.
+    const size_t base = tlas_dyn_prevs_.size();
+    tlas_dyn_mats_.resize(3 * (base + parts_pick.size()));
+    tlas_dyn_prevs_.resize(base + parts_pick.size());
+    auto put = [&](uint32_t slot, const CastleMeshGpu& g, uint32_t mask,
+                   glm::vec4 color, glm::vec4 emissive, glm::vec4 tex) {
+        dst[n + slot] = instance(g.xf, g.blas_addr, mat_idx + slot, mask, 0);
+        auto* m = tlas_dyn_mats_.data() + 3 * (base + slot);
+        m[0] = color;
+        m[1] = emissive;
+        m[2] = tex;
+        tlas_dyn_prevs_[base + slot] = g.xf_prev;
+    };
+    uint32_t kept = 0;
+    for (const CastleMeshGpu* gp : parts_pick) {
         const CastleMeshGpu& g = *gp;
-        if (!g.blas_addr || gpu_async_as_pending((uint64_t)g.blas)) continue;      // (still being built on the graphics queue: mesh.h)
-        // Self-lit parts (stained glass, candle flames, lantern glass) let light
-        // through: the sun shines in through the chapel windows.
-        if (g.tex_albedo == -3) continue;                 // glass: the sun and the bounce light go through it
-        // SELF-LIT PARTS IN THE REFLECTIONS (2026-12-10, "the mall's dark floor barely mirrors the lit shop
-        // windows and signs"): a sign, a lamp's lens, a lit window band is an instance of the REFLECTION mask
-        // only (0x08) - shadow, AO and bounce rays still pass through it as before - carrying its colour and
-        // emissive as the colour pass draws them (mesh_part_consts: by-day dimming, the bar's closing, the
-        // pixel fade) and the self-lit flag: deferred_lighting.frag lp_hit_glow shows it unlit, as cube.frag.
-        // (Glass, -3, stays out: a reflection ray goes through the shop window to the goods behind it.)
+        if (gpu_async_as_pending((uint64_t)g.blas)) continue;
         if (g.emissive.a > 0.5f) {
+            // A lamp reflects its daytime colour without blocking the sun.
             glm::vec4 k[4];
             mesh_part_consts(gp, k);
-            if (k[1].a > 2.5f) continue;                  // (a pane whose room the shader draws: .r is not a colour)
+            if (k[1].a > 2.5f) continue;  // procedural interior pane
             const glm::vec4 etex = tex_on ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), g.uv_scale, 0.0f) : kNoTex;
-            write_instance(g.xf, g.xf_prev, glm::vec4(glm::vec3(k[0]), 1.0f), glm::vec3(k[1]), true, g.blas_addr, etex,
-                           far_mask(0x08u, g.bmin, g.bmax));
-            continue;
+            put(kept, g, far_mask(0x08u, g.bmin, g.bmax, n_far_masked),
+                glm::vec4(glm::vec3(k[0]), 1.0f), glm::vec4(glm::vec3(k[1]), 0.0f), etex);
+            gp = nullptr;  // this slot is already complete
         }
-        glm::vec4 tex = tex_on
-            ? glm::vec4(static_cast<float>(g.tex_albedo),
-                        static_cast<float>(g.tex_normal),
-                        g.triplanar ? g.uv_scale : (g.tex_albedo == 1 ? 0.12f : 0.55f), 0.0f)
-            : kNoTex;
-        glm::vec3 hit_col = tex_on ? g.tint : g.fallback;
-        // (white sandstone - rock_sandstone.cpp, normal index -11: its colour is the bake's key, which the
-        //  hit shading does not read; the rock scan's mean in slot 7 made its bounce light and reflections
-        //  dark grey. Its own mean colour instead (rock_form.glsl rf_sand_key), no texture.)
-        //  (-12: a cliff wall / scree in the sandstone country - rock_cliffs.cpp - the same; the mean is
-        //  sandstone_region.glsl kSandMeanColour)
-        if (g.tex_normal == -11 || g.tex_normal == -12) { hit_col = glm::vec3(0.80f, 0.66f, 0.50f) * g.tint; tex.x = -1.0f; }
-        write_instance(g.xf, g.xf_prev, glm::vec4(hit_col, 1.0f),
-                       glm::vec3(0.0f), false, g.blas_addr, tex, parked_of(gp) == 1 ? 0x03u : far_mask(mesh_part_moves(gp) ? 0xBFu : 0xFFu, g.bmin, g.bmax));      // (a parked car's body: shadow rays only - above; 0x40 only on what stands still)
+        ref_hash = ref_hash * 0x100000001B3ULL ^ uint64_t(g.blas_addr);
+        parts_pick[kept++] = gp;
     }
+    parts_pick.resize(kept);
+    // Disjoint ranges of the mapped instances and both CPU staging arrays.
+    // No resize, mapped reads, or per-part synchronization on the workers.
+    std::atomic<uint32_t> masked_parts{0};
+    jobs::parallel_for(int(kept), 768, [&](int first, int end) {
+        uint32_t masked = 0;
+        for (int i = first; i < end; ++i) {
+            const CastleMeshGpu* gp = parts_pick[i];
+            if (!gp) continue;
+            const CastleMeshGpu& g = *gp;
+            glm::vec4 tex = tex_on
+                ? glm::vec4(float(g.tex_albedo), float(g.tex_normal),
+                            g.triplanar ? g.uv_scale : (g.tex_albedo == 1 ? 0.12f : 0.55f), 0.0f)
+                : kNoTex;
+            glm::vec3 hit_col = tex_on ? g.tint : g.fallback;
+            // Sandstone and scree use the bake's mean colour (sandstone_region.glsl).
+            if (g.tex_normal == -11 || g.tex_normal == -12) {
+                hit_col = glm::vec3(0.80f, 0.66f, 0.50f) * g.tint;
+                tex.x = -1.0f;
+            }
+            const uint32_t mask = parked_of(gp) == 1 ? 0x03u
+                : far_mask(mesh_part_moves(gp) ? 0xBFu : 0xFFu, g.bmin, g.bmax, masked);
+            put(uint32_t(i), g, mask, glm::vec4(hit_col, 0.0f), glm::vec4(0.0f), tex);
+        }
+        masked_parts.fetch_add(masked, std::memory_order_relaxed);
+    });
+    n_far_masked += masked_parts.load(std::memory_order_relaxed);
+    n += kept;
+    mat_idx += kept;
+    tlas_dyn_mats_.resize(3 * (base + kept));
+    tlas_dyn_prevs_.resize(base + kept);
     });
     // Object fields (objects.cpp): the ones that look biggest from the eye, each an instance of its kind's ONE structure.
     for (const ObjDraw& od : objects_near_rt()) {
         const CastleMeshGpu& g = *od.proto;
         if (!g.blas_addr || gpu_async_as_pending((uint64_t)g.blas) || g.tex_albedo == -3 || g.emissive.a > 0.5f) continue;
         const glm::vec4 otex = tex_on ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), g.triplanar ? g.uv_scale : 0.55f, 0.0f) : kNoTex;
-        write_instance(od.xf, od.xf, glm::vec4(tex_on ? g.tint : g.fallback, 1.0f), glm::vec3(0.0f), false, g.blas_addr, otex, far_mask(0xFFu, od.lo, od.hi));
+        write_instance(od.xf, od.xf, glm::vec4(tex_on ? g.tint : g.fallback, 1.0f), glm::vec3(0.0f), false, g.blas_addr, otex, far_mask(0xFFu, od.lo, od.hi, n_far_masked));
     }
     CPU_LAP(tp_lap, "+tp-write");
     { static const bool lg = std::getenv("VIBE_LOG_TLAS") != nullptr;

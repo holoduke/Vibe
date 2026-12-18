@@ -70,7 +70,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "npc/cost.h"
 #include "npc/brain.h"
 #include "npc/road_table.h"
-#include "npc/foot_height.h"
+#include "engine/npc_feet.h"
 #include "npc/hit_physics.h"
 #include "engine/vk_engine/ground_close.h"
 #include "engine/vk_engine/npc_anim_log.h"
@@ -1164,36 +1164,9 @@ static void npc_feet_on_ground_impl(std::vector<npc::View>& views, float dt, con
                                     const std::function<float(float, float, float, float)>& close) {
     static const bool off = std::getenv("VIBE_NO_FOOT_GROUND") != nullptr, no_relief = std::getenv("VIBE_NO_FOOT_RELIEF") != nullptr;
     if (off) return;
-    struct Near { float x = 1e9f, z = 1e9f, ed = 1e9f, h = npc::kNoSolid; };
-    static std::vector<float> shown;
-    static std::vector<Near> near_c;
-    if (shown.size() < size_t(npc::kMaxViews)) { shown.assign(size_t(npc::kMaxViews), npc::kNoSolid); near_c.assign(size_t(npc::kMaxViews), Near{}); }
-    for (size_t i = 0; i < views.size() && i < shown.size(); ++i) {
-        npc::View& v = views[i];
-        const bool on_foot = v.kind == npc::Kind::Person && !v.hidden && v.act == npc::Act::None &&
-                             (v.pose == npc::Pose::Stand || v.pose == npc::Pose::Walk || v.pose == npc::Pose::Work || v.pose == npc::Pose::Run);
-        const float ed = glm::distance(v.pos, eye);
-        if (!on_foot || ed > 150.0f) { shown[i] = npc::kNoSolid; near_c[i] = Near{}; continue; }
-        const float solid = npc_solid_under(physics, v.pos);
-        const float g = ground(v.pos.x, v.pos.z);
-        float cl = npc::kNoSolid;
-        if (!no_relief && close && ed < 60.0f) {
-            Near& n = near_c[i];
-            if (std::abs(n.x - v.pos.x) > 0.03f || std::abs(n.z - v.pos.z) > 0.03f || std::abs(n.ed - ed) > 1.0f) {
-                n.x = v.pos.x; n.z = v.pos.z; n.ed = ed;
-                n.h = close(v.pos.x, v.pos.z, g, ed);
-                if (n.h > npc::kNoSolid * 0.5f) {
-                    const float r = npc::kFootprint;
-                    float s[4]; const float ox[4] = { r, -r, 0.0f, 0.0f }, oz[4] = { 0.0f, 0.0f, r, -r };
-                    for (int k = 0; k < 4; ++k) { s[k] = close(v.pos.x + ox[k], v.pos.z + oz[k], ground(v.pos.x + ox[k], v.pos.z + oz[k]), ed); if (s[k] <= npc::kNoSolid * 0.5f) s[k] = n.h; }
-                    n.h = npc::footprint_mean(n.h, s[0], s[1], s[2], s[3]);
-                }
-            }
-            cl = n.h;
-        } else near_c[i] = Near{};
-        shown[i] = npc::foot_follow(shown[i], npc::foot_height_close(v.pos.y, g, solid, cl), dt);
-        v.pos.y = shown[i];
-    }
+    static NpcFeet feet;
+    feet.place(views, dt, eye, !no_relief && bool(close),
+               [physics](glm::vec3 p) { return npc_solid_under(physics, p); }, ground, close);
 }
 
 void VulkanEngine::npc_tick(float dt) {

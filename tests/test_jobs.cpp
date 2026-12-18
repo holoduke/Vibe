@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -69,6 +70,49 @@ TEST_CASE("jobs: a long job runs on its own threads, whatever the frame workers 
 
     release = true;
     jobs::wait(hold);
+}
+
+TEST_CASE("jobs: uneven batches cover each index once and respect the requested grain", "[jobs]") {
+    Pool pool;
+    const auto caller = std::this_thread::get_id();
+    for (int grain : {0, 1, 12, 768}) {
+        for (int count : {0, 1, 8, 25, 167, 1537, 11107}) {
+            std::vector<std::atomic<int>> seen(count);
+            std::atomic<bool> valid{true};
+            jobs::parallel_for(count, grain, [&](int first, int end) {
+                if (first < 0 || first >= end || end > count) { valid = false; return; }
+                if (!first && std::this_thread::get_id() != caller) valid = false;
+                if (count >= grain && end - first < grain) valid = false;
+                for (int i = first; i < end; ++i) ++seen[i];
+            });
+            CHECK(valid.load());
+            int errors = 0;
+            for (auto& visits : seen) errors += visits.load() != 1;
+            CHECK(errors == 0);
+        }
+    }
+}
+
+TEST_CASE("jobs: nested batches can finish even when every worker is a caller", "[jobs]") {
+    Pool pool;
+    jobs::Group outer;
+    std::atomic<int> total{0};
+    for (int i = 0; i < jobs::worker_count() * 3; ++i)
+        jobs::run(outer, [&] {
+            jobs::parallel_for(101, 3, [&](int first, int end) { total += end - first; });
+        });
+    jobs::wait(outer);
+    CHECK(total == 101 * jobs::worker_count() * 3);
+}
+
+TEST_CASE("jobs: a throwing caller joins the rest of the batch before unwinding", "[jobs]") {
+    Pool pool;
+    std::atomic<int> finished{0};
+    REQUIRE_THROWS_AS(jobs::parallel_for(16, 8, [&](int first, int end) {
+        if (first == 0) throw std::runtime_error("caller");
+        finished += end - first;
+    }), std::runtime_error);
+    CHECK(finished == 8);
 }
 
 TEST_CASE("jobs: streaming bodies run a few at a time", "[jobs]") {

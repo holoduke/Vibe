@@ -1,6 +1,7 @@
 // npc/foot_height.h: where somebody's feet are - on what lies under them, not on a height written in a
 // site's file (2026-12-04, "people floating a bit above the ground. like 10 or 20 cm").
 #include "npc/foot_height.h"
+#include "engine/npc_feet.h"
 #include "npc/npc.h"
 
 #include <algorithm>
@@ -13,6 +14,42 @@
 
 using namespace vibe::npc;
 using Catch::Approx;
+
+TEST_CASE("feet: a sparse crowd keeps the same contacts on workers and on one thread", "[jobs][feet]") {
+    auto walk = [] {
+        vibe::NpcFeet feet;
+        std::vector<View> views(kMaxViews);
+        for (auto& v : views) v.hidden = true;
+        std::vector<float> heights;
+        const auto floor = [](glm::vec3 p) { return p.x < 8.f ? .24f : kNoSolid; };
+        const auto ground = [](float x, float z) { return .001f * (x + z); };
+        const auto detail = [](float x, float z, float g, float) { return g + .03f * std::sin(x + z); };
+        for (int step = 0; step < 8; ++step) {
+            for (int i = 0; i < 80; ++i) {
+                auto& v = views[15 * i];
+                v.hidden = step == 3 && i % 2 == 0;
+                v.pose = i == 2 ? Pose::Sit : Pose::Walk;
+                v.pos = {float(i) + .02f * step, .1f, 0.f};
+            }
+            const glm::vec3 eye(step == 5 ? 250.f : 0.f, 1.f, 0.f);
+            feet.place(views, .016f, eye, step != 1, floor, ground, detail);
+            for (int i = 0; i < 80; ++i) heights.push_back(views[15 * i].pos.y);
+        }
+        return heights;
+    };
+    const auto serial = walk();
+    struct Pool {
+        Pool() { jobs::init(); }
+        ~Pool() { jobs::shutdown(); }
+    } pool;
+    const auto parallel = walk();
+    CHECK(serial == parallel);
+    CHECK(parallel[0] == .24f);
+    CHECK(parallel[2] == .1f);            // seated
+    CHECK(parallel[3 * 80] == .1f);       // hidden
+    CHECK(parallel[4 * 80] == .24f);      // back on the platform
+    CHECK(parallel[5 * 80] == .1f);       // out of range
+}
 
 TEST_CASE("feet: a tilted road has a level bus platform and a separate kerb on either side", "[feet][bus]") {
     Road road;
