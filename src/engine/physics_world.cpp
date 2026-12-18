@@ -2819,6 +2819,12 @@ void PhysicsWorld::vehicle_teleport(glm::vec3 position, float yaw, float roll) {
     bi.SetLinearAndAngularVelocity(vehicle_->body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
 }
 
+void PhysicsWorld::vehicle_track_setup(const TrackSetup& setup,float draft,Stint* report) {
+    if (!vehicle_ || !vehicle_->cage) return;
+    vehicle_->cage->track_setup(setup,draft,report);
+    if (vehicle_->trial) vehicle_->trial->local.track_setup(setup,draft);
+}
+
 float PhysicsWorld::vehicle_hottest_disc() const {
     float temp=24.f;
     if (vehicle_ && vehicle_->cage)

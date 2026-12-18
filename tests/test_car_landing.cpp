@@ -247,7 +247,9 @@ void finish(Built& B, Result& r) {
         if (!B.pc.has[k]) continue;
         const float lost = 1.0f - B.st.hp[k] / car_damage::piece_hp(k);
         r.hp_lost += lost;
-        if (k == car_damage::kBumperF || k == car_damage::kBonnet || k == car_damage::kWingL || k == car_damage::kWingR) r.front += lost; else r.rear += lost;
+        if (k == car_damage::kBumperF || k == car_damage::kGrille || k == car_damage::kBonnet ||
+            k == car_damage::kWingL || k == car_damage::kWingR) r.front += lost;
+        else r.rear += lost;
         if (B.st.lost & (1u << k)) ++r.off;
     }
     for (int w = 0; w < 4; ++w) { r.wheel_lost += 1.0f - B.st.wheel_hp[w] / car_damage::kWheelHp; r.camber = std::max(r.camber, glm::degrees(std::abs(B.st.align[w].camber))); }

@@ -170,6 +170,16 @@ inline Mesh build(const In& in) {
     const int piece=(in.piece==cd::kBoot || in.piece==cd::kBonnet)
         ? (engine ? cd::kBonnet:cd::kBoot):in.piece;
     switch (piece) {
+        case cd::kGrille: {
+            // The dark radiator core and its pressed horizontal cooling fins.
+            box(m,{lo.x,lo.y,hi.z+.025f},{hi.x,hi.y,hi.z+.045f});
+            const int count=std::clamp(int(d.y/.021f),3,24);
+            for (int i=0;i<count;++i) {
+                float y=lo.y+d.y*(i+.5f)/count;
+                box(m,{lo.x,y-.003f,hi.z+.009f},{hi.x,y+.003f,hi.z+.025f});
+            }
+            break;
+        }
         case cd::kBumperF: case cd::kBumperR: {
             const bool front = in.piece == cd::kBumperF;
             // (the bumper's face is its outer end - the front's at lo.z, the rear's at hi.z -; the beam sits at its inner edge)

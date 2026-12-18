@@ -130,7 +130,18 @@ std::vector<glm::vec3> Car::contact_points_world() const {
     return r;
 }
 
+void Car::track_setup(const TrackSetup& setup,float draft,Stint* report) {
+    tune_=setup;
+    draft_=setup.active ? std::clamp(draft,0.f,1.f):0.f;
+    if (!report) return;
+    report->draft=draft_;
+    for (int w=0;w<4;++w)
+        report->tyre[w]={corner_[w].tread,30.f*corner_[w].pressure,corner_[w].wear,1000.f*flat_[w].depth};
+}
+
 void Car::init(const Params& p, const glm::mat4& pose) {
+    tune_={}; draft_=0;
+    for (auto& f:flat_) f={};
     static std::atomic<uint64_t> next_id{1};
     contact_id_ = next_id.fetch_add(1, std::memory_order_relaxed);
     for (int w=0;w<4;++w) { fit_[w]={}; corner_[w]={}; hub_[w]={}; scale_[w]=1; }
@@ -369,6 +380,13 @@ void Car::input(float forward, float right, float brake, float handbrake, float 
     brake_ = std::clamp(brake, 0.0f, 1.0f);
     hand_ = std::clamp(handbrake, 0.0f, 1.0f);
     pedal_ = std::clamp(pedal < 0.0f ? std::max(forward, 0.0f) : pedal, 0.0f, 1.0f);
+    if (tune_.active && tune_.limit>0) {
+        float excess=glm::length(v_cm_)-tune_.limit;
+        if (excess>0) {
+            fwd_=pedal_=0;
+            brake_=std::max(brake_,std::min(.55f,.13f*excess));
+        }
+    }
 }
 
 void Car::set_surface(const float grip[4], const float drag[4], const PhysicsWorld::WheelFit* fit) {
@@ -1938,7 +1956,11 @@ void Car::finish_step(float dt, const StepStart& start) {
         W.roll = std::remainder(W.roll - wspin_[wi] * dt, kTwoPi);
         glm::mat4 m = glm::translate(glm::mat4(1.0f), org_ + a - up2 * W.len) * glm::mat4(R_);
         m=m*glm::rotate(glm::mat4(1),wheel_angle(wi),glm::vec3(0,1,0));
-        m=m*glm::rotate(glm::mat4(1),-hub_[wi].camber,glm::vec3(0,0,1));
+        const auto& joint=corner_[wi];
+        const float side=P_.d.wheel_pos[wi].x<0 ? -1.f:1.f;
+        const float collapse=glm::smoothstep(.76f,1.f,std::max(joint.lower,joint.upper));
+        const float fold=side*collapse*(joint.lower>=joint.upper ? -.98f:.84f);
+        m=m*glm::rotate(glm::mat4(1),-hub_[wi].camber+fold,glm::vec3(0,0,1));
         if (corner_[wi].rim>0)
             m=m*glm::rotate(glm::mat4(1),.065f*corner_[wi].rim*std::sin(W.roll),glm::vec3(0,0,1));
         W.xf = m * glm::rotate(glm::mat4(1.0f), W.roll, glm::vec3(1.0f, 0.0f, 0.0f));
@@ -2277,7 +2299,7 @@ void Car::substep(float h) {
     for (int ax = 0; ax < 2; ++ax) {
         const int l = 2 * ax, r = l + 1;
         const float share = t_axle * (ax == 0 ? fd : 1.0f - fd);
-        const float b = d.locked_diff ? 0.0f : bias(ratio_ws(wspin_[l], wspin_[r]), d.lsd_ratio);
+        const float b = d.locked_diff ? 0.0f : bias(ratio_ws(wspin_[l], wspin_[r]), tune_.active ? tune_.differential:d.lsd_ratio);
         const bool left_fast = std::abs(wspin_[l]) > std::abs(wspin_[r]);
         drive_[l] = share * 0.5f * (left_fast ? 1.0f - b : 1.0f + b);
         drive_[r] = share * 0.5f * (left_fast ? 1.0f + b : 1.0f - b);
@@ -2320,15 +2342,17 @@ void Car::substep(float h) {
             const auto v=v_at(mount_of(wi));
             corner.caster(h,-glm::dot(v,R_[0]),glm::dot(v,fwd_car));
         }
+        const float collapse=glm::smoothstep(.76f,1.f,std::max(corner.lower,corner.upper));
         const float target=(fit_[wi].flat || (corner.failures & WheelHistory::burst) || corner.rim>.95f || corner.wear>=1.f) ? .72f:1.f;
-        scale_[wi]+=std::clamp(target-scale_[wi],-1.6f*h,1.6f*h);
+        const float supported=std::min(target,1.f-.36f*collapse);
+        scale_[wi]+=std::clamp(supported-scale_[wi],-1.6f*h,1.6f*h);
         mount[wi] = mount_of(wi);
         len[wi] = maxl_[wi];
         if (!ghit_[wi] || off_[wi]) continue;              // (a wheel that came off: nothing holds that corner up)
         const float den = glm::dot(up, gn_[wi]);
         if (den < 0.25f) continue;
         const float t = glm::dot(mount[wi] - gp_[wi], gn_[wi]) / den;
-        const float l = t - rolling_radius(wi);
+        const float l = t - rolling_radius(wi) + flat_[wi].loss();
         if (l >= maxl_[wi]) continue;
         on[wi] = true;
         len[wi] = std::max(l, minl_[wi] - 0.05f);
@@ -2340,7 +2364,9 @@ void Car::substep(float h) {
         const float valve=glm::smoothstep(.8f,3.8f,-rate);
         const float rebound=glm::smoothstep(.04f,.6f,rate);
         const float damper=cw*(1.f+.09f*rebound-.16f*valve)*(1.f-.38f*arms_[wi]);
-        float f=kw_[wi]*(1.f-.46f*corner.spring)*(nat_[wi]-l-.045f*corner.spring)
+        const float spring=tune_.active ? tune_.spring:1.f;
+        const float compression=nat_[wi]-l-.045f*corner.spring;
+        float f=kw_[wi]*(1.f-.46f*corner.spring)*(spring*compression+(1.f-spring)*(nat_[wi]-d.suspension_rest))
             -damper*(1.f-std::max(.60f*corner.damper,corner.strut))*rate;
         f*=1.f-.72f*corner.lower*corner.lower;
         if (d.bump_stop > 0.0f) {
@@ -2377,7 +2403,7 @@ void Car::substep(float h) {
         Iw_[wi] = Iw;
         wspin_[wi] += drive_[wi] / Iw * h;
         const float circuit=std::min(corner_[wi].fluid,corner_[3-wi].fluid);
-        float tb = (wi < 2 ? d.brake_torque : d.brake_torque * P_.brake_rear) * brake_ * abs_[wi]*(1.f-corner_[wi].brake)*circuit;
+        float tb=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear)*brake_*abs_[wi]*(1.f-corner_[wi].brake)*circuit;
         if (burnout_) tb = wi < 2 ? d.brake_torque : 0.0f;
         tb*=corner_[wi].brake_factor();
         if (wi >= 2) tb += (old_hand ? d.handbrake_torque : std::min(d.handbrake_torque, hand_max_)) * hand_;
@@ -2407,7 +2433,7 @@ void Car::substep(float h) {
         corner_[wi].brake_heat(h,v_fwd,Iw,spin_before,wspin_[wi],tb>0.f ? brakes/tb:0.f,
                               (wi<2 ? 3950.f:3200.f)*std::clamp(d.mass/1450.f,.65f,2.f));
         if (!on[wi]) {
-            corner_[wi].advance(h,0,load0_[wi],v_fwd,fit_[wi].flat);
+            corner_[wi].advance(h,0,load0_[wi],v_fwd,fit_[wi].flat,tune_.active ? tune_.psi/30.f:1.f);
             wspin_[wi] *= 1.0f - std::min(1.0f, 0.3f * h); W.slip = 0.0f; ts_[wi] = tyre::State{}; hold_[wi] = 0.0f; continue; }
         apply_at(wi, up * (F[wi] * h));
         // the tyre: one grip to spend along and across (the friction circle), as impulses that would
@@ -2492,7 +2518,8 @@ void Car::substep(float h) {
             grip[wi].projection *= condition;
         }
         const float work=std::max(0.f,-jl*slip_l-js*vs);
-        corner_[wi].advance(h,work,load0_[wi],vl,fit_[wi].flat);
+        flat_[wi].step(h,wspin_[wi],vl,radius,work,load0_[wi]);
+        corner_[wi].advance(h,work,load0_[wi],vl,fit_[wi].flat,tune_.active ? tune_.psi/30.f:1.f);
         hub_[wi].lateral=glm::dot(fl*jl+sd*js,R_[0])/h;
         apply_at(wi, fl * jl + sd * js);
         {   // (the tyre's force acts at the ground, not at the points it is put on: the moment of the
@@ -2613,7 +2640,10 @@ void Car::substep(float h) {
         }
     }
     const float sp = glm::length(v_cm_), vf = glm::dot(v_cm_, fwd_car);
-    const glm::vec3 aero = (-up * (d.downforce * vf * vf) - v_cm_ * (d.drag * sp)) / M_;
+    const float wing=tune_.active ? tune_.wing:1.f;
+    const float down=(d.downforce+(tune_.active ? .24f*wing:0.f))*(1.f-.24f*draft_);
+    const float air_drag=(d.drag+(tune_.active ? .042f*wing*wing:0.f))*(1.f-.34f*draft_);
+    const glm::vec3 aero = (-up * (down * vf * vf) - v_cm_ * (air_drag * sp)) / M_;
     for (auto& v : v_) v += (g + aero) * h;
     // ---- a position step; the beams and the contacts as constraints with compliance (XPBD)
     const size_t N = x_.size();
@@ -2673,7 +2703,12 @@ void Car::substep(float h) {
             return initial*(1-(.46f+.13f*inverted*weak)*fold);
         }
         case Member::Roof: return initial*(1-.31f*fold*std::min(1.f,3000.f/M_));
-        case Member::Rail: return initial*(1+.16f*glm::smoothstep(.34f,.49f,crush));
+        case Member::Rail: {
+            // The first concertina buckles easily. Successive folds stack
+            // against the crossmember, progressively increasing resistance.
+            float packed=glm::smoothstep(.29f,.54f,crush);
+            return initial*(1-.09f*fold*(1-packed)+.23f*packed);
+        }
         case Member::Sill: return initial*(1+.12f*fold);
         case Member::Brace: return initial;
         }

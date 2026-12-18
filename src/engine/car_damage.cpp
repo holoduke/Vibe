@@ -44,7 +44,7 @@ uint8_t u8(float v) { return uint8_t(std::clamp(int(std::lround(v)), 0, 255)); }
 }  // namespace
 
 const char* piece_name(int p) {
-    static const char* n[kPieces] = { "body", "left door", "right door", "front bumper", "rear bumper", "bonnet", "left mirror", "right mirror", "boot lid", "left wing", "right wing" };
+    static const char* n[kPieces] = { "body", "left door", "right door", "front bumper", "rear bumper", "bonnet", "left mirror", "right mirror", "boot lid", "left wing", "right wing", "grille" };
     return p >= 0 && p < kPieces ? n[p] : "?";
 }
 const char* window_name(int w) {
@@ -68,6 +68,7 @@ float piece_hp(int p) {
     switch (p) {
         case kDoorL: case kDoorR: return 150.0f;
         case kBumperF: case kBumperR: return 90.0f;
+        case kGrille: return 56.f;
         case kBonnet: return 110.0f;
         case kBoot: return 120.0f;
         case kWingL: case kWingR: return 120.0f;
@@ -92,6 +93,8 @@ int piece_of(const Shape& s, glm::vec3 c) {
     const float zf = 0.5f * (s.wheel[0].z + s.wheel[1].z), zr = 0.5f * (s.wheel[2].z + s.wheel[3].z);
     const float yb = 0.5f * (s.wheel[0].y + s.wheel[2].y) + 0.55f * s.wheel_r;
     if (c.z < zf - s.wheel_r - 0.12f && c.y < yb) return kBumperF;
+    if (s.bonnet_y>yb && c.z<s.lo.z+.19f && c.z<zf-s.wheel_r &&
+        c.y>=yb && c.y<s.bonnet_y && std::abs(c.x)<.61f*s.hull_x) return kGrille;
     if (c.z > zr + s.wheel_r + 0.12f && c.y < yb) return kBumperR;
     if (s.bonnet_y > 0.0f && c.z > zf - s.wheel_r - 0.12f && c.z < s.steering_hub.z - 0.45f && c.y > s.bonnet_y - 0.10f &&
         std::abs(c.x) < s.hull_x - 0.04f)
@@ -133,6 +136,8 @@ int anchors(const Pieces& pc, int k, glm::vec3 o[4]) {
     if (k <= 0 || k >= kPieces || !pc.has[k]) return 0;
     const glm::vec3 c = pc.c[k], h = pc.h[k], lo = c - h, hi = c + h;
     switch (k) {
+        case kGrille:
+            o[0]={lo.x,c.y,hi.z}; o[1]={hi.x,c.y,hi.z}; o[2]={c.x,lo.y,c.z}; return 3;
         case kDoorL: case kDoorR:          // two hinges down the front edge, the latch half way up the back edge
             o[0] = { c.x, c.y + 0.3f * h.y, lo.z }; o[1] = { c.x, c.y - 0.5f * h.y, lo.z }; o[2] = { c.x, c.y - 0.1f * h.y, hi.z }; return 3;
         case kBumperF: case kBumperR:      // the crash beam's mounts and the middle clip, across it half way back
@@ -1001,7 +1006,9 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
     o.push_back(uint8_t(s.gen & 0xFF)); o.push_back(uint8_t(s.gen >> 8));
     o.push_back(uint8_t(s.lost & 0xFF)); o.push_back(uint8_t(s.lost >> 8));
     o.push_back(s.windows);
-    for (int k = 1; k < kPieces; ++k) o.push_back(u8(s.hp[k] / piece_hp(k) * 255.0f));
+    // Keep the ten health bytes of versions 2-8. Grille clips wear locally,
+    // and their release is carried by the previously unused lost bit 11.
+    for (int k = 1; k < kGrille; ++k) o.push_back(u8(s.hp[k] / piece_hp(k) * 255.0f));
     o.push_back(uint8_t(std::min<size_t>(s.cage.pos.size(), 255)));
     for (size_t i = 0; i < s.cage.pos.size() && i < 255; ++i) {
         const glm::vec3 d = (s.cage.pos[i] - s.cage.rest[i]) * 100.0f;
@@ -1059,7 +1066,7 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
 }
 
 bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
-    if (!d || n < 7 + size_t(kPieces) || (d[0] < 2 || d[0] > 8)) return false;
+    if (!d || n < 7 + size_t(kGrille) || (d[0] < 2 || d[0] > 8)) return false;
     const size_t tail = d[0] >= 6 ? kGlassFireTail : d[0] >= 5 ? 11 : d[0] >= 4 ? 3 : 0;
     size_t at = 1;
     const uint8_t id = d[at++];
@@ -1067,7 +1074,8 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     const uint16_t lost = uint16_t(d[at] | (d[at + 1] << 8)); at += 2;
     const uint8_t windows = d[0] >= 3 ? d[at++] : 0;
     float hp[kPieces]{};
-    for (int k = 1; k < kPieces; ++k) hp[k] = float(d[at++]) / 255.0f * piece_hp(k);
+    for (int k = 1; k < kGrille; ++k) hp[k] = float(d[at++]) / 255.0f * piece_hp(k);
+    hp[kGrille]=piece_hp(kGrille);
     const size_t np = d[at++];
     if (np != s.cage.rest.size() || n < at + 3 * np + 1) return false;
     std::vector<glm::vec3> pos(np);
@@ -1259,17 +1267,17 @@ uint16_t overload(State& s, const Pieces& pc, const std::vector<glm::vec3>& poin
             return glm::distance(moved(a),moved(b))-glm::distance(a,b);
         };
         if (c.valid() && c.stations>=2 && c.pos.size()>=size_t(4*c.stations)) {
-            for (int k : {kDoorL,kDoorR,kBonnet,kBoot,kBumperF,kBumperR}) {
+            for (int k : {kDoorL,kDoorR,kBonnet,kBoot,kBumperF,kBumperR,kGrille}) {
                 glm::vec3 a[4];
                 if ((s.lost&(1u<<k)) || anchors(pc,k,a)!=3) continue;
                 const bool bumper=k==kBumperF || k==kBumperR;
                 const float tear=stretch(a[0],a[bumper?2:1]);
                 const float pull=std::max(stretch(a[0],a[2]),stretch(a[1],a[2]));
-                if ((k==kDoorL || k==kDoorR) && pull<-.11f && !s.loose(k)) {
+                if ((k==kDoorL || k==kDoorR) && (pull<-.11f || (pull<-.065f && tear<-.08f)) && !s.loose(k)) {
                     const uint8_t bit=uint8_t(1u<<(k-kDoorL));
                     if (!(s.jammed&bit)) { s.jammed|=bit; changed=true; }
                 }
-                if (tear>.24f) {
+                if (tear>.24f || (k==kGrille && (tear>.075f || tear<-.12f))) {
                     s.hp[k]=0;
                     off|=uint16_t(1u<<k);
                     s.lost|=off;

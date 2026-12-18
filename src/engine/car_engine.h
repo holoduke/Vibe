@@ -33,6 +33,10 @@ inline float health(float bay, float any) {
 // Local component damage, derived from *relative* displacement of supports.
 // A rigid shift of the shell must not rupture a radiator or break a shaft.
 struct RunningGear {
+    float differential[2]{};
+    void axle_twist(int axle,float shear) {
+        differential[axle]=std::max(differential[axle],smooth(.18f,.39f,shear));
+    }
     float leak=0, coolant=1, heat=0, mounts=0, shaft=0, oil=1, oil_leak=0, gearbox=0;
     void strain(float radiator, float mount_shear, float tunnel, float pinch=0) {
         gearbox=std::max(gearbox,smooth(.16f,.34f,pinch));
@@ -51,7 +55,7 @@ struct RunningGear {
         heat=std::clamp(heat+dt*(input-(.018f+.015f*cooling)*coolant-(running?0.f:.012f)),0.f,1.f);
     }
     float transmission(int wheel) const {
-        return (1-gearbox)*(wheel<2 ? 1.f:1-shaft);
+        return (1-gearbox)*(wheel<2 ? 1.f:1-shaft)*(1-differential[wheel/2]);
     }
     float motor_power() const { return smooth(0.f,.18f,oil)*(1-.32f*mounts); }
     float power(float front_drive) const {

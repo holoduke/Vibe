@@ -197,6 +197,35 @@ TEST_CASE("a cage car wedged between two boxes narrower than it settles", "[cage
     CHECK(glm::length(car.velocity()) < 0.3f);
 }
 
+TEST_CASE("A 30, 80 and 180 km/h wall impact leaves increasingly crushed structure", "[cage_crash][impactcurve]") {
+    BoxWorld world;
+    world.boxes={{{-6,0,-.4f},{6,2,.4f}}};
+    float previous=-1;
+    for (int kmh:{30,80,180}) {
+        cage_car::Car car;
+        auto p=params(3e7f,1.6f,.5f,false);
+        car.init(p,glm::translate(glm::mat4(1),{0,0,6}));
+        for (int i=0;i<30;++i) car.step(1.f/120,world);
+        car.impulse({0,0,-1400.f*kmh/3.6f},car.com());
+        std::vector<glm::vec3> nodes;
+        std::vector<float> rest;
+        float crush=0;
+        for (int i=0;i<300;++i) {
+            car.step(1.f/120,world); car.hits().clear();
+            if (car.take_bent(nodes,rest)) {
+                REQUIRE(nodes.size()==p.nodes.size());
+                crush=0;
+                for (size_t j=0;j<nodes.size();++j) crush+=glm::distance(nodes[j],p.nodes[j]);
+            }
+        }
+        REQUIRE(car.finite());
+        CAPTURE(kmh,crush,previous);
+        std::printf("[impact] %d km/h   total permanent node displacement %.3f m\n",kmh,double(crush));
+        CHECK(crush>previous+.01f);
+        previous=crush;
+    }
+}
+
 TEST_CASE("a hard blow bends the cage for good, a touch does not", "[cage_crash]") {
     BoxWorld w; w.boxes = { { { -6.0f, 0.0f, -0.4f }, { 6.0f, 2.0f, 0.4f } } };
     for (float speed : { 3.0f, 30.0f }) {

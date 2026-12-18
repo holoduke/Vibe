@@ -21,6 +21,7 @@
 #include "engine/car_response.h"
 #include "engine/tyre_brush.h"
 #include "engine/car_corner.h"
+#include "engine/track_setup.h"
 #include "engine/car_suspension.h"
 #include "engine/car_lattice.h"
 #include "engine/car_tilt.h"
@@ -233,6 +234,7 @@ public:
     const car_skin::Skin& skin() const { return skin_; }
     const car_lattice::Lattice& panels() const { return panels_; }
     const Corner& corner(int wheel) const { return corner_[wheel]; }
+    void track_setup(const TrackSetup& setup,float draft,Stint* report=nullptr);
     const Upright& upright(int wheel) const { return hub_[wheel]; }
     float arm_damage(int wheel) const { return arms_[wheel]; }
     float engine_slack() const { return engine_slack_; }
@@ -356,6 +358,9 @@ private:
     float arms_[4]{},bent_steer_[4]{};
     PhysicsWorld::WheelFit fit_[4]{};
     Corner corner_[4]{};
+    TrackSetup tune_;
+    FlatSpot flat_[4]{};
+    float draft_=0;
     Upright hub_[4]{};
     float scale_[4]{1,1,1,1};
     enum class Member : unsigned char { Rail, Roof, Pillar, Sill, Brace };

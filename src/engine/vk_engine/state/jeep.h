@@ -6,6 +6,7 @@
 #include "engine/vk_engine.h"
 #include "engine/physics_world.h"
 #include "engine/car_lamps.h"
+#include "engine/car_damage.h"
 #include "npc/car_body.h"
 
 #include <algorithm>
@@ -180,9 +181,9 @@ struct VulkanEngine::JeepState {
     // DETACHABLE PIECES (car_damage.cpp "PIECES"): the bumpers, the bonnet, the mirrors - cut out of
     // body.mesh at load by the same kind of rule as the doors (car_damage::piece_of). In jeep_draw_
     // after the doors: the parts of piece 3, then 4 .. 10 (car_damage::Piece). n_piece[0..2] unused.
-    size_t    n_piece[11] = {};          // (car_damage::kPieces)
-    size_t    n_cap[11] = {};        // a dark panel behind piece 1 .. 5, shown once it came off (after the pieces in jeep_draw_)
-    glm::vec3 piece_lo[11]{}, piece_hi[11]{};    // each piece's bounds (the car's frame; doors too)
+    size_t    n_piece[car_damage::kPieces] = {};
+    size_t    n_cap[car_damage::kPieces] = {};
+    glm::vec3 piece_lo[car_damage::kPieces]{}, piece_hi[car_damage::kPieces]{};
     // THE WINDOWS (car_damage::Window, 2026-11-28): the glass taken out of the body and the pieces at load, one part
     // each, after the caps in jeep_draw_; drawn with the piece that holds it (win_host: 0 the body, a door, the
     // tailgate), gone once broken, a door's wound down by win_down (0 .. 1: a passenger leaning out).
@@ -196,7 +197,13 @@ struct VulkanEngine::JeepState {
     size_t    n_xaxle = 0, n_xwheel = 0, n_front = 0;
     float     xaxle_dz[2] = { 0.0f, 0.0f };
     glm::vec3 front_pivot{0.0f};
-    size_t    n_parts() const { size_t n = n_body + 4 * n_wheel + n_steer + n_door[0] + n_door[1]; for (int p = 3; p < 11; ++p) n += n_piece[p]; for (int p = 0; p < 11; ++p) n += n_cap[p]; for (int w = 0; w < 6; ++w) n += n_win[w]; return n + 2 * n_xaxle * n_xwheel + n_front; }
+    size_t n_parts() const {
+        size_t n=n_body+4*n_wheel+n_steer+n_door[0]+n_door[1];
+        for (int p=3;p<car_damage::kPieces;++p) n+=n_piece[p];
+        for (auto count:n_cap) n+=count;
+        for (auto count:n_win) n+=count;
+        return n+2*n_xaxle*n_xwheel+n_front;
+    }
     // THE GROUND UNDER EACH WHEEL (jeep.cpp car_surface): its grip and its drag, followed smoothly.
     float     surf_grip[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, surf_drag[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     float     water_depth = 0.0f;      // the deepest corner's water over the car's underside (m; jeep.cpp THE CAR IN WATER)

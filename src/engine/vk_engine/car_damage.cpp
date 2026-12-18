@@ -412,6 +412,8 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
             if (P.paint && !P.inner) {
                 const auto panel=P.skins.empty() ? car_damage::SkinPanel::Frame:car_damage::SkinPanel(P.skins[v]);
                 op+=car_damage::panel_relief(panel,P.piece,s.position,st.marks,sc);
+                if (P.piece==car_damage::kBonnet)
+                    op+=car_damage::bonnet_fold(s.position,M.pieces.c[P.piece],M.pieces.h[P.piece],st.marks);
             }
             if (!P.inner && !folds.empty()) {
                 glm::vec3 push(0),gradient(0);
@@ -987,7 +989,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             car_engine_health(J);
         }
         if (C.running_gear.leak>0 || C.running_gear.oil_leak>0) {
-            C.running_gear.step(dt,J.posed && (J.driving || J.snd_running) && C.engine>=car_engine::kDead,
+            C.running_gear.step(dt,J.posed && (J.driving || J.snd_running || J.net_driven) && C.engine>=car_engine::kDead,
                                 std::abs(J.throttle_in),glm::length(J.st.velocity));
             auto& gear=C.running_gear;
             C.engine=std::min(C.engine,1.f-gear.heat);
@@ -1055,7 +1057,7 @@ void VulkanEngine::car_damage_tick(float dt) {
                 const float loose=std::clamp(1.f-2.f*C.st.hp[p]/car_damage::piece_hp(p),0.f,1.f);
                 const float side = M.pieces.c[p].x < 0.0f ? -1.0f : 1.0f;
                 glm::vec3 open(0.0f, 1.0f, 0.0f);
-                if (p == car_damage::kBumperF || p == car_damage::kBumperR) open = glm::vec3(0.0f, -1.0f, 0.0f);
+                if (p == car_damage::kBumperF || p == car_damage::kBumperR || p==car_damage::kGrille) open = glm::vec3(0.0f, -1.0f, 0.0f);
                 else if (door) {
                     const float opening=car_flap::angle(S,.30f,loose);
                     open={side*std::cos(opening),0,-std::sin(opening)};
@@ -1184,7 +1186,7 @@ void VulkanEngine::car_damage_tick(float dt) {
                 // The fastener letting go is a smaller knock than the main
                 // impact. The sound mixer coalesces simultaneous releases.
                 if (X.bangs.size()<32) {
-                    const bool trim=p==car_damage::kBumperF || p==car_damage::kBumperR ||
+                    const bool trim=p==car_damage::kBumperF || p==car_damage::kBumperR || p==car_damage::kGrille ||
                                     p==car_damage::kMirrorL || p==car_damage::kMirrorR;
                     X.bangs.push_back({wc,trim ? 1.65f:2.9f,0});
                 }
@@ -1504,6 +1506,7 @@ glm::mat4 VulkanEngine::car_piece_m(const JeepState& J, int p, const glm::mat4& 
     float ang = 0.0f;
     switch (p) {
         case car_damage::kBumperF: hinge = { 0.0f, hi.y, hi.z }; ang = -0.20f; break;      // (its nose drops)
+        case car_damage::kGrille: hinge = { 0.0f, hi.y, hi.z }; ang = -0.34f; break;
         case car_damage::kBumperR: hinge = { 0.0f, hi.y, lo.z }; ang = 0.20f; break;
         case car_damage::kBonnet:  hinge = { 0.0f, hi.y, hi.z }; ang = 0.30f; break;       // (its latch gone: the front edge springs up, 17 degrees)
         case car_damage::kBoot:    hinge = { 0.0f, hi.y, lo.z }; ang = -0.25f; break;      // (the lid's back edge / the tailgate's foot comes up and out)
@@ -1534,7 +1537,7 @@ glm::mat4 VulkanEngine::car_piece_m(const JeepState& J, int p, const glm::mat4& 
         glm::vec3 tp(0.0f), ta(0.0f, 0.0f, 1.0f);
         float tang = 0.0f;
         switch (p) {
-            case car_damage::kBumperF: case car_damage::kBumperR:
+            case car_damage::kBumperF: case car_damage::kBumperR: case car_damage::kGrille:
                 tp = { hx, hi.y, 0.5f * (lo.z + hi.z) };       // (its free end down onto the road - no further)
                 tang = hold * std::min(0.5f, (lo.y + 0.03f) / w + (hi.y - lo.y) / w); break;
             case car_damage::kBonnet: case car_damage::kBoot:
@@ -1622,6 +1625,11 @@ float VulkanEngine::car_engine_health(const JeepState& J) const {
         // Compression between the power unit and the adjacent inboard support.
         const float pinch=aft ? cross(mount-4).z-cross(mount).z : cross(mount).z-cross(mount+4).z;
         C.running_gear.strain(crush,twist,aft ? 0.f:glm::length(glm::vec2(tunnel.x,tunnel.y)),pinch);
+        for (int ax=0;ax<2;++ax) {
+            const size_t support=ax ? last-4:4;
+            const auto shear=move(support)-move(support+1);
+            C.running_gear.axle_twist(ax,glm::length(glm::vec2(shear.y,shear.z)));
+        }
         if (aft) bay=rear;
     }
     C.exhaust_leak = glm::smoothstep(.10f, .52f, rear);
@@ -1816,6 +1824,9 @@ void VulkanEngine::car_glass_burst(const JeepState& J, int w) {
     // Each vehicle and pane has its own sequence, independent of render order.
     uint32_t rng = 0x9E3779B9u ^ uint32_t(J.net_key)*0x85ebca6bu ^ uint32_t(w+1)*0xc2b2ae35u;
     rng ^= uint32_t(frame_number_) * 2654435761u + uint32_t(w);
+    glm::vec2 origin=sz*.5f;
+    if (lens<0 && cdmg_) if (auto* C=cdmg_->car(J,false); C && C->st.crack[w])
+        origin=sz*glm::vec2(C->st.crack_uv[w][0],C->st.crack_uv[w][1])/255.f;
     for (int k = 0; k < n; ++k) {
         const glm::vec2 q(frand_range(rng, 0.0f, sz.x), frand_range(rng, 0.0f, sz.y));
         GlassState::Shard sh;
@@ -1826,7 +1837,11 @@ void VulkanEngine::car_glass_burst(const JeepState& J, int w) {
         sh.floor_y[0] = sh.floor_y[1] = floor_y;
         const float side = frand_range(rng, 0.0f, 1.0f) < (dice ? 0.45f : 0.6f) ? -1.0f : 1.0f;      // (most fall in; a crumbling toughened pane spills out as much)
         sh.vel = J.st.velocity * 0.9f + nw * (side * frand_range(rng, 0.2f, 1.8f)) + glm::vec3(0.0f, frand_range(rng, -0.3f, 1.0f), 0.0f);
-        sh.wait = frand_range(rng, 0.0f, 0.10f);
+        const glm::vec2 ray=q-origin;
+        const float distance=glm::length(ray);
+        const float kick=std::min(3.2f,.11f*glm::length(J.st.velocity)+.65f);
+        sh.vel+=(uw*ray.x+vw*ray.y)*(kick/(.16f+distance));
+        sh.wait = std::min(.09f,distance*(dice ? .023f:.056f))+frand_range(rng,0.f,.025f);
         const float r = dice ? frand_range(rng, 0.010f, 0.024f) : frand_range(rng, 0.04f, 0.12f);
         float a0 = frand_range(rng, 0.0f, 6.28f);
         if (dice) {

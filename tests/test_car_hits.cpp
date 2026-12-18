@@ -1905,6 +1905,27 @@ TEST_CASE("Exposed tyres transfer a side strike only while attached", "[softpair
     }
 }
 
+TEST_CASE("An offset impact folds a bonnet and tears the grille off independently", "[car_damage][crashparts]") {
+    using namespace car_damage;
+    Mark m;
+    m.p={.6f,.8f,-2.3f}; m.r=.4f; m.shortening=.24f;
+    const glm::vec3 centre(0,.8f,-1.6f),half(.8f,.08f,.6f);
+    auto lift=[&](float x,float z) { return bonnet_fold(centre+glm::vec3(x,0,z),centre,half,{m}).y; };
+    CHECK(lift(.55f,0)>.16f);
+    CHECK(lift(.55f,0)>lift(-.55f,0));
+    CHECK(lift(.55f,.6f)<.001f);
+    m.shortening=.025f;
+    CHECK(lift(.55f,0)==0);
+    State a,b;
+    a.lost=uint16_t(1u<<kGrille);
+    auto bytes=encode(a,2);
+    uint8_t id=0;
+    REQUIRE(decode(bytes.data(),bytes.size(),id,b));
+    CHECK(b.lost==(1u<<kGrille));
+    CHECK((b.lost>>kWheelBit)==0);
+    CHECK(b.hp[kGrille]==0);
+}
+
 TEST_CASE("Outer sheet sections share their rest edges but crease independently", "[car_damage][crashparts]") {
     using namespace car_damage;
     Shape s;
@@ -3603,11 +3624,13 @@ TEST_CASE("a wall's blow where the game deals it: the nose's outline, the bumper
     for (int i = 0; i < 3; ++i) {
         Damage D = damage_of(B, dir);
         car_damage::hit(D.st, D.pc, glm::vec3(-0.33f, ys[i], B.lo.z), glm::vec3(0.0f, 0.0f, 1.0f), 14.8f, 0.4f, 1.0f, false);
+        if (i==2) CHECK(D.st.lost==uint16_t(1u<<car_damage::kGrille));
+        if (i==1) CHECK((D.st.lost&(1u<<car_damage::kBumperF))!=0);
         for (int k = 1; k < car_damage::kPieces; ++k) off_at[i] += (D.st.lost >> k) & 1;
         std::printf("[car_hits]   y %.2f   off %d  (front bumper %s)\n", double(ys[i]), off_at[i], (D.st.lost >> car_damage::kBumperF) & 1 ? "off" : "on");
     }
     CHECK(off_at[1] >= 1);      // (at the bumper line, where the game deals it now, the bumper comes off)
-    CHECK(off_at[2] == 0);      // (at the cage's node height it only marks it: why the game moves the blow there)
+    CHECK(off_at[2] == 1);      // A higher strike takes only the grille and leaves the bumper attached.
 }
 
 TEST_CASE("A peer's predicted response stays local and uses relative speed", "[softpair][prediction]") {

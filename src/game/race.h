@@ -165,9 +165,11 @@ inline bool advance(Progress& p, const Course& c, float s, float d, bool on_line
 }
 
 // The places: out[0] is the car in front. Finished cars first, in the order they finished.
-inline std::array<int, kCars> places(const std::array<Progress, kCars>& p, const Course& c, int n = kCars) {
-    std::array<int, kCars> o{};
-    for (int i = 0; i < kCars; ++i) o[size_t(i)] = i;
+template<size_t N=kCars>
+inline std::array<int, N> places(const std::array<Progress, N>& p, const Course& c, int n = N) {
+    n=std::clamp(n,0,int(N));
+    std::array<int, N> o{};
+    for (int i = 0; i < int(N); ++i) o[size_t(i)] = i;
     std::stable_sort(o.begin(), o.begin() + n, [&](int a, int b) {
         const Progress& A = p[size_t(a)]; const Progress& B = p[size_t(b)];
         if (A.finished != B.finished) return A.finished;
@@ -176,8 +178,9 @@ inline std::array<int, kCars> places(const std::array<Progress, kCars>& p, const
     });
     return o;
 }
-inline int place_of(const std::array<int, kCars>& order, int car) { for (int i = 0; i < kCars; ++i) if (order[size_t(i)] == car) return i; return kCars - 1; }
-inline const char* place_name(int place) { static const char* k[] = { "1ST", "2ND", "3RD", "4TH" }; return k[std::clamp(place, 0, 3)]; }
+template<size_t N=kCars>
+inline int place_of(const std::array<int, N>& order, int car) { for (int i = 0; i < int(N); ++i) if (order[size_t(i)] == car) return i; return N - 1; }
+inline const char* place_name(int place) { static const char* k[] = { "1ST", "2ND", "3RD", "4TH", "5TH", "6TH" }; return k[std::clamp(place, 0, 5)]; }
 
 // "1:04.37"
 inline std::string time_text(float t) {
@@ -201,13 +204,15 @@ struct DriverTune {
 };
 // The three who race the player (the fourth row is whoever sits in the fourth car in a game without a player: tests).
 inline const DriverTune& driver_tune(int i) {
-    static const DriverTune k[kCars] = {
+    static const DriverTune k[6] = {
         { "RUDI",   0.600f, 0.43f, -1.1f, 0.8f, { 0.95f, 0.75f, 0.15f } },
         { "MARA",   0.575f, 0.41f,  1.0f, 0.5f, { 0.95f, 0.45f, 0.10f } },
         { "DUTCH",  0.545f, 0.39f, -0.3f, 0.3f, { 0.25f, 0.55f, 0.95f } },
         { "OLLIE",  0.520f, 0.38f,  0.6f, 0.2f, { 0.30f, 0.80f, 0.40f } },
+        { "JUNO",   0.585f, 0.43f,  0.4f, 0.7f, { 0.69f, 0.47f, 0.96f } },
+        { "FINN",   0.565f, 0.42f, -0.5f, 0.6f, { 0.87f, 0.89f, 0.93f } },
     };
-    return k[std::clamp(i, 0, kCars - 1)];
+    return k[std::clamp(i, 0, 5)];
 }
 
 // LIGHT RUBBER-BANDING: the pace's factor from how far (metres of race) the driver is ahead of the player (+) or
@@ -228,6 +233,7 @@ struct Other { float s = 0.0f, d = 0.0f, speed = 0.0f; };      // another car: w
 struct DriverOut { float throttle = 0.0f, steer = 0.0f, brake = 0.0f, hand = 0.0f; };
 
 struct Driver {
+    float pass_left=0,pass_lane=0;
     float lane = 0.0f;                 // metres aside of its own line just now (stepping round somebody)
     float stuck_t = 0.0f, off_t = 0.0f, flip_t = 0.0f, back_t = 0.0f, hold_t = 0.0f;
     int   tries = 0;
@@ -236,7 +242,7 @@ struct Driver {
     // (for logs and tests)
     float target_v = 0.0f, last_s = 0.0f, last_d = 0.0f;
     bool  on_track = true;
-    void put_back(float hold) { stuck_t = off_t = flip_t = back_t = 0.0f; tries = 0; wants_reset = false; hold_t = hold; lane = 0.0f; }
+    void put_back(float hold) { stuck_t = off_t = flip_t = back_t = 0.0f; tries = 0; wants_reset = false; hold_t = hold; lane = pass_left = 0.0f; }
 };
 
 // The speed a bend of the line allows `s` metres along, for a sideways acceleration.
@@ -264,7 +270,8 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
     if (D.wants_reset) { o.brake = 1.0f; return o; }
     if (D.hold_t > 0.0f) { D.hold_t -= dt; o.brake = 1.0f; o.hand = 1.0f; return o; }       // (just put back: the time lost)
     // THE LINE: the way round the ramps, the driver's own line, a step aside
-    float want_lane = 0.0f, cap_v = 1e9f;
+    D.pass_left=std::max(0.f,D.pass_left-dt);
+    float want_lane = D.pass_left>0 ? D.pass_lane : 0.f, cap_v = 1e9f, nearest=1e9f;
     for (const Other& ot : others) {
         const float ahead = wrap_signed(ot.s - nr.s, T.length);
         const float side = ot.d - nr.d;
@@ -272,7 +279,32 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
             const float closing = speed - ot.speed;
             if (std::abs(side) < 2.5f && closing > -1.0f) {
                 // (round it on the side with more room; not yet clear and close: no faster than it)
-                const float to = ot.d > 0.0f ? ot.d - 3.0f : ot.d + 3.0f;
+                float to=ot.d>0 ? ot.d-3 : ot.d+3;
+                if (asphalt) {
+                    if (ahead>=nearest) continue;
+                    nearest=ahead;
+                    // Check both the current gap and where a faster car
+                    // coming up behind will be when the lane change ends.
+                    auto clear=[&](float lane) {
+                        if (std::abs(lane)>hw-1.45f) return false;
+                        for (const auto& q:others) {
+                            if (&q==&ot || std::abs(q.d-lane)>2.35f) continue;
+                            float now=wrap_signed(q.s-nr.s,T.length);
+                            float then=now+(q.speed-speed)*1.25f;
+                            if (std::max(now,then)>-6 && std::min(now,then)<ahead+6) return false;
+                        }
+                        return true;
+                    };
+                    if (D.pass_left>0 && clear(tune.line+D.pass_lane)) to=tune.line+D.pass_lane;
+                    else {
+                        if (!clear(to)) to=2*ot.d-to;
+                        if (!clear(to)) {
+                            cap_v=std::min(cap_v,std::max(0.f,ot.speed+.45f*(ahead-8)));
+                            D.pass_left=0; want_lane=nr.d-tune.line; continue;
+                        }
+                        D.pass_left=1.35f; D.pass_lane=to-tune.line;
+                    }
+                }
                 want_lane = std::clamp(to, -(hw - 1.3f), hw - 1.3f) - tune.line;
                 const float gap = ahead - 4.6f;
                 if (std::abs(side) < 2.0f && gap < 2.0f + (1.2f - 0.7f * tune.nerve) * std::max(closing, 0.0f)) cap_v = std::min(cap_v, std::max(ot.speed - 0.5f, 2.0f) + std::max(gap, 0.0f));

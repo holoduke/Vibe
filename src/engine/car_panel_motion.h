@@ -86,6 +86,7 @@ inline float panel_mass(int piece,glm::vec3 h) {
     switch (piece) {
     case kDoorL: case kDoorR: return std::clamp(area*19.f,12.f,62.f);
     case kMirrorL: case kMirrorR: return std::clamp(area*11.f,.55f,4.f);
+    case kGrille: return std::clamp(area*5.2f,.65f,3.8f);
     case kBumperF: case kBumperR: return std::clamp(area*12.f,4.f,42.f);
     case kBonnet: case kBoot: return std::clamp(area*8.f,5.f,48.f);
     default: return std::clamp(area*6.f,2.f,24.f);
@@ -96,7 +97,7 @@ inline PanelMotion release_panel(int piece,glm::vec3 centre,glm::vec3 half,
         const glm::mat3& rotation,glm::vec3 com,glm::vec3 velocity,glm::vec3 omega,
         float closing,const std::vector<Mark>& marks) {
     const bool lid=piece==kBonnet || (piece==kBoot && half.y<half.z);
-    const bool end=piece==kBumperF || piece==kBumperR || piece==kBoot;
+    const bool end=piece==kBumperF || piece==kBumperR || piece==kBoot || piece==kGrille;
     const auto normal=lid ? glm::vec3(0,1,0) : end ? glm::vec3(0,0,centre.z<0?-1:1)
         : glm::vec3(centre.x<0?-1:1,0,0);
     const float mass=panel_mass(piece,half);

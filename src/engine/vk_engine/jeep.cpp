@@ -1118,16 +1118,17 @@ void VulkanEngine::init_jeep() {
             if (jeep_all_.size()>before)
                 g_spot_cars.push_back({jeep_all_.back(),{at.x-39.f+12.f*bay,at.z+24.f,-1.5707963f}});
         }
-        // A matched field in front of garages 02-05, separate from the free drive cars.
-        const glm::vec3 colours[]={{.81f,.82f,.83f},{.025f,.14f,.72f},{.81f,.028f,.014f},{.98f,.57f,.017f}};
+        // Garages 02-05 and 08-09 race. The yellow course car lives in 10.
+        const glm::vec3 colours[]={{.81f,.82f,.83f},{.025f,.14f,.72f},{.81f,.028f,.014f},{.98f,.57f,.017f},
+                                   {.012f,.45f,.34f},{.31f,.06f,.56f},{1.f,.92f,.025f}};
         // Keep the original pigments (also part of the network keys).
         constexpr int finishes[] = {-14, -13, -6, -13}; // satin white, metallic blue, gloss red, metallic gold
-        for (int bay=0;bay<4;++bay) {
+        for (int bay=0;bay<7;++bay) {
             const size_t before=jeep_all_.size();
-            add("assets/sportscar",colours[bay],sports,1.f,finishes[bay]);
+            add("assets/sportscar",colours[bay],sports,1.f,bay<4 ? finishes[bay] : -13);
             if (jeep_all_.size()==before) continue;
             jeep_all_.back()->cup_bay=bay;
-            g_spot_cars.push_back({jeep_all_.back(),{at.x-87.f+12.f*bay,at.z+24.f,-1.5707963f}});
+            g_spot_cars.push_back({jeep_all_.back(),{at.x-87.f+12.f*(bay<4 ? bay:bay+2),at.z+24.f,-1.5707963f}});
         }
     }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
@@ -1385,8 +1386,14 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             if (shape.boot == 1 && !(shape.boot_y > 0.0f && shape.boot_y < shape.seat.y - 0.15f)) shape.boot = 2;      // (no low deck: its back is a tailgate)
         }
     } JTM();
+    // The GT has two side ducts and no centre grille. Use that attachment
+    // slot for the separate 18 mm carbon blade below its front valance.
+    const bool splitter=dir.ends_with("/sportscar");
     auto piece_of = [&](const glm::vec3& c) -> int {
+        if (splitter && has_pieces && c.y>=.149f && c.y<=.169f &&
+            c.z<shape.wheel[0].z-shape.wheel_r && std::abs(c.x)<=.821f) return car_damage::kGrille;
         const int p = car_damage::piece_of(shape, c);
+        if (splitter && p==car_damage::kGrille) return car_damage::kFixed;
         if ((p == car_damage::kDoorL || p == car_damage::kDoorR) && !has_doors) return 0;
         if (p >= car_damage::kBumperF && !has_pieces) return 0;
         return p;
@@ -1407,6 +1414,12 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             planes.push_back({ 2, zbr, glm::vec3(-BIG.x, -BIG.y, zbr) - m, glm::vec3(BIG.x, yb, BIG.z) + m });
             planes.push_back({ 1, yb, glm::vec3(-BIG.x, -BIG.y, zbr) - m, BIG });
             if (shape.bonnet_y > 0.0f) {
+                if (!splitter && shape.bonnet_y>yb) {
+                    const float x=.61f*shape.hull_x,z=std::min(shape.lo.z+.19f,zf-R);
+                    const glm::vec3 a=glm::vec3(-x,yb,shape.lo.z)-m,b=glm::vec3(x,shape.bonnet_y,z)+m;
+                    planes.push_back({0,-x,a,b}); planes.push_back({0,x,a,b});
+                    planes.push_back({1,shape.bonnet_y,a,b}); planes.push_back({2,z,a,b});
+                }
                 const glm::vec3 blo(-(shape.hull_x - 0.04f), shape.bonnet_y - 0.10f, zbf), bhi(shape.hull_x - 0.04f, BIG.y, shape.steering_hub.z - 0.45f);
                 planes.push_back({ 2, bhi.z, blo - m, bhi + m }); planes.push_back({ 2, blo.z, blo - m, bhi + m }); planes.push_back({ 1, blo.y, blo - m, bhi + m });
                 planes.push_back({ 0, bhi.x, blo - m, bhi + m }); planes.push_back({ 0, blo.x, blo - m, bhi + m });
@@ -1717,7 +1730,6 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     // the strut in a wing, the sill and pillars of a door, the spare wheel in the boot - plain dark metal, never out of
     // the car's outline (engine/car_inner_parts.h; before: one dark box each, which stuck out). Drawn only once the
     // piece is gone (car_cap_m). In jeep_draw_ after the pieces: one part each, doors first.
-    static_assert(car_damage::kPieces == 11, "JeepState's piece arrays (state/jeep.h)");
     if (configure) configure(J);
     // Slot zero precedes the panel caps. Four independent wheel wells,
     // ordered FL, FR, RL, RR. No suspension geometry on intact wheels.
@@ -1726,6 +1738,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     for (int slot = corners ? -4:car_damage::kDoorL; slot < car_damage::kPieces; ++slot) {
         if (slot==0) continue;
         const int p=std::max(0,slot);
+        if (splitter && p==car_damage::kGrille) continue;
         if (p == car_damage::kMirrorL || p == car_damage::kMirrorR) continue;
         if (p && !(p <= car_damage::kDoorR ? J.n_door[p - 1] : J.n_piece[p])) continue;
         car_inner::In in;
@@ -1811,9 +1824,9 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     for (int i = 0; i < 4; ++i) J.tune.wheel_pos[i] = J.wheel_pos[i];
     J.tune.wheel_radius = J.wheel_radius; J.tune.wheel_width = J.wheel_width;
     J.tune.boxes = J.boxes;
-    log::infof("[jeep] %s loaded: %zu body parts, %zu wheel parts, %zu steering parts, %zu collision boxes; pieces (parts): doors %zu %zu, bumpers %zu %zu, bonnet %zu, mirrors %zu %zu, boot %zu (%s), wings %zu %zu (bonnet top %.2f m, boot top %.2f m, hull %.2f m)", dir.c_str(), J.n_body, J.n_wheel, J.n_steer, J.boxes.size(),
+    log::infof("[jeep] %s loaded: %zu body parts, %zu wheel parts, %zu steering parts, %zu collision boxes; pieces (parts): doors %zu %zu, bumpers %zu %zu, bonnet %zu, mirrors %zu %zu, boot %zu (%s), wings %zu %zu, grille %zu (bonnet top %.2f m, boot top %.2f m, hull %.2f m)", dir.c_str(), J.n_body, J.n_wheel, J.n_steer, J.boxes.size(),
                J.n_door[0], J.n_door[1], J.n_piece[3], J.n_piece[4], J.n_piece[5], J.n_piece[6], J.n_piece[7], J.n_piece[8], shape.boot == 1 ? "lid" : shape.boot == 2 ? "tailgate" : "none",
-               J.n_piece[9], J.n_piece[10], double(shape.bonnet_y), double(shape.boot_y), double(shape.hull_x));
+               J.n_piece[9], J.n_piece[10], J.n_piece[car_damage::kGrille], double(shape.bonnet_y), double(shape.boot_y), double(shape.hull_x));
     loader::pump();          // (start-up: the loading screen keeps moving between two cars)
     return jp;
 }

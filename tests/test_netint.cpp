@@ -1739,7 +1739,7 @@ TEST_CASE("Detached pieces use the sender's release pose exactly once","[netint]
     for (int piece=0;piece<16;++piece) {
         auto e=net::release_pose(42,123,piece,{2,0,1},q);
         net::ReleasePose pose;
-        const bool valid=piece!=0 && piece!=11;
+        const bool valid=piece!=0; // 1-11 are panels, 12-15 are wheels
         const auto final=net::release_pose(42,123,piece,{3,0,1},q,true);
         const auto info=crashfx::unpack_to(final.to);
         REQUIRE(crashfx::event_ok(info)==valid);

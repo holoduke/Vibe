@@ -1484,6 +1484,9 @@ private:
     void loop_handle_keys(InputFrame& in, float frame_dt);
     void loop_weapons_and_edit(InputFrame& in, float frame_dt);
     void loop_simulate(InputFrame& in, float frame_dt);
+    bool car_replay_tick(float dt);
+    void car_replay_record(float dt);
+    void car_replay_restore();
     void loop_upkeep(InputFrame& in, float frame_dt);
     void phys_stream_tick();      // (world.cpp: the static world's cells near the player and what moves - physics_world.h static_stream)
     void draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& vp);

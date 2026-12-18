@@ -31,7 +31,7 @@
 namespace vibe::car_damage {
 
 enum Piece : uint8_t { kFixed = 0, kDoorL = 1, kDoorR = 2, kBumperF = 3, kBumperR = 4, kBonnet = 5, kMirrorL = 6, kMirrorR = 7,
-                     kBoot = 8, kWingL = 9, kWingR = 10, kPieces = 11 };      // (boot lid / tailgate, the front wings: 2026-11-27, late)
+                     kBoot = 8, kWingL = 9, kWingR = 10, kGrille = 11, kPieces = 12 };
 const char* piece_name(int p);
 // THE WINDOWS (2026-11-28): the glass of the body split by where it is and which way it faces - the windscreen, the
 // rear window (on a tailgate too), the front doors' (they go with the door), the rear side windows. They break
@@ -46,6 +46,7 @@ int window_of(glm::vec3 c, glm::vec3 n, int piece);
 // THE WHEELS can come off (2026-11-28): a very hard blow at a wheel or its suspension. Bit kWheelBit + w of
 // State::lost: wheel w (0 / 1 front left / right) is gone - the car drives on, that corner dragging.
 constexpr int kWheelBit = 12;
+static_assert(kPieces==kWheelBit);
 constexpr float kWheelHp = 150.0f;
 // The hit points a piece starts with (a mirror goes at a touch, a door takes a real blow).
 float piece_hp(int p);

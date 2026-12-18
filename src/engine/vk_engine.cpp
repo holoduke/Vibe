@@ -923,6 +923,14 @@ void VulkanEngine::run() {
             }
         }
         story_input(in, frame_dt);                                    // (story/story.cpp: a story scene takes the keys - Esc / pad B skip it)
+        const bool replay=car_replay_tick(frame_dt);
+        // A busy swapchain can skip drawing. Never leave the review camera
+        // or the recorded transforms installed across a frame boundary.
+        struct RestoreReplay {
+            VulkanEngine* engine;
+            ~RestoreReplay() { if (engine) engine->car_replay_restore(); }
+        } restore_review{replay ? this : nullptr};
+        if (!replay) {
         { CPU_SCOPE("up-phys-stream"); phys_stream_tick(); }                // (world.cpp: the static world's cells where they are needed, before anything asks the physics)
         { CPU_SCOPE("up-jeep"); jeep_tick(in, frame_dt); }           // (jeep.cpp: the driver's controls, before the physics)
         minigame_drive(frame_dt);                                    // (places/race_game.cpp: a race car held on the grid, or driven by the crew)
@@ -934,6 +942,7 @@ void VulkanEngine::run() {
         { CPU_SCOPE("up-simulate"); loop_simulate(in, frame_dt); }
         { CPU_SCOPE("up-jeep-after"); jeep_after_sim(frame_dt); }
         { CPU_SCOPE("up-minigame"); minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - places/race_game.cpp)
+        car_replay_record(frame_dt);
         { CPU_SCOPE("up-net"); jeep_net_send(frame_dt); }           // (multiplayer: the cars simulated here, as they are now)
         { CPU_SCOPE("up-pilot-net"); pilot_net_send(frame_dt); }          // (... and the aircraft flown here: pilot.cpp)
 
@@ -952,13 +961,14 @@ void VulkanEngine::run() {
         }
         { CPU_SCOPE("up-upkeep"); loop_upkeep(in, frame_dt); }
         { CPU_SCOPE("up-talk"); talk_tick(frame_dt); }              // (people/talk.cpp: the dialogue, the film camera, the person talked to)
+        }
         hz_ms[0] = hz_mark(hz_t);
         // Spacejet flyovers: advance active flights, spawn next wave.
         // The pause menu freezes the whole simulation (jets, bombs, AA,
         // particles, their sounds) like it already froze physics; the
         // ticks still run with dt = 0 so everything stays drawn.
         // (In a multiplayer session with others the world is shared and does not stop for one player's menu.)
-        const bool world_runs = state_ == State::Playing || (net_ && !net_->players().empty());
+        const bool world_runs = !replay && (state_ == State::Playing || (net_ && !net_->players().empty()));
         const float sim_dt = world_runs ? frame_dt : 0.0f;
         { CPU_SCOPE("audio-pause"); if (audio_) audio_->set_paused(!world_runs); }
         // Aircraft and bombs keep real time at any frame rate (several small
@@ -979,7 +989,7 @@ void VulkanEngine::run() {
         { CPU_SCOPE("aa"); tick_aa(sim_dt); }
         { CPU_SCOPE("globe"); globe_update(); }
         { CPU_SCOPE("rocket"); tick_rocket(sim_dt); }
-        { CPU_SCOPE("autosave"); maybe_autosave_settings(frame_dt); }
+        if (!replay) { CPU_SCOPE("autosave"); maybe_autosave_settings(frame_dt); }
         hz_ms[1] = hz_mark(hz_t);
 
         // ImGui frame begins regardless; we just don't fill it when playing.
@@ -1162,6 +1172,7 @@ void VulkanEngine::run() {
             hz_ms[4] = hz_mark(hz_t);
             collect_compose_effects();
             draw(img_index);
+            if (replay) { car_replay_restore(); restore_review.engine=nullptr; }
             hz_ms[5] = hz_mark(hz_t);
             for (int k = 0; k < 6; ++k) hitch_prev_[k] = hz_ms[k];
 

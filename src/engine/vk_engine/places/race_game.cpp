@@ -30,6 +30,12 @@
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/audio.h"
+#include "engine/window.h"
+#include "engine/vk_engine/player/animlab.h"
+#include "engine/vk_engine/state/environment.h"
+#include <GLFW/glfw3.h>
+#include <deque>
+#include <glm/gtc/quaternion.hpp>
 #include "engine/banger.h"
 #include "engine/cage_car.h"
 #include "engine/car_damage.h"
@@ -46,6 +52,7 @@
 #include "game/level.h"
 #include "game/minigame.h"
 #include "game/race.h"
+#include "game/race_weekend.h"
 #include "game/race_cars.h"
 #include "npc/car_kinds.h"
 #include "npc/npc.h"
@@ -121,6 +128,8 @@ struct RaceCar {
     glm::vec3 hit_local{0};
     race::DriverOut out;               // what its driver wants now
     float s = 0.0f, d = 0.0f; bool on_line = false;
+    float stopped=0, slipstream=0;
+    glm::vec3 velocity{0};
     bool  jumped = false;              // its own physics was set somewhere new this frame (made, put back): no motion drawn across it
 };
 
@@ -129,7 +138,12 @@ struct Pickup { int phase = 0; std::vector<glm::vec2> path; size_t seg = 0; glm:
 struct RaceGame {
     bool paved = false;
     std::vector<race::Solid> barriers;
-    std::array<glm::vec2,race::kCars> garage{};
+    std::array<glm::vec2,race::fleet> garage{};
+    race::Weekend weekend;
+    race::RaceControl flags;
+    TrackSetup tune;
+    Stint stint;
+    int row=0, laps=2, n=race::kCars;
     bool start_requested = false;
     bool loaded = false, usable = false;
     std::vector<mg::Def> defs;
@@ -141,8 +155,8 @@ struct RaceGame {
     const race_track::Track* T = nullptr;
     race::Course C;
     std::vector<race_track::Slot> slots;
-    float slot_s[race::kCars]{}, slot_d[race::kCars]{};
-    std::array<RaceCar, race::kCars> car;
+    float slot_s[race::grid]{}, slot_d[race::grid]{};
+    std::vector<RaceCar> car=std::vector<RaceCar>(race::kCars);
     bool cars_found = false;
     race::HeightGrid G; int g_row = 0; bool g_ok = false;
     std::array<Person, kPeople> people;
@@ -156,10 +170,10 @@ struct RaceGame {
     int   player_car = -1;
     race::PitStop service;
     float race_t = 0.0f, out_t = 0.0f, flip_t = 0.0f, hold_t = 0.0f, go_t = -100.0f, all_done_t = 0.0f;
-    std::array<int, race::kCars> order{ 0, 1, 2, 3 };
-    std::array<int, race::kCars> result{ 0, 1, 2, 3 };       // the board's rows (kept through Finished and Resetting)
-    std::array<float, race::kCars> res_time{}, res_best{};
-    std::array<bool, race::kCars> res_fin{};
+    race::Order order{ 0, 1, 2, 3, 4, 5 };
+    race::Order result{ 0, 1, 2, 3, 4, 5 };       // the board's rows (kept through Finished and Resetting)
+    std::array<float, race::grid> res_time{}, res_best{};
+    std::array<bool, race::grid> res_fin{};
     bool  have_result = false;
     int   lights = 0; float toast_t = 0.0f; std::string toast;
     float pay_t = 0.0f;
@@ -171,7 +185,13 @@ struct RaceGame {
 RaceGame g, standby;
 race_track::Track north_track;
 
-bool north_test() { return test_mode() && std::string_view(test_mode())=="northbank"; }
+std::array<race::Progress,race::grid> progress() {
+    std::array<race::Progress,race::grid> state{};
+    for (int i=0;i<g.n;++i) state[i]=g.car[i].prog;
+    return state;
+}
+
+bool north_test() { return test_mode() && std::string_view(test_mode()).starts_with("northbank"); }
 
 // Keep separate cars, course, timers and terrain for the two events. Only the
 // nearby one consumes input. An active race owns the controls through reset.
@@ -215,7 +235,10 @@ void load_cup(const mg::Def& d,const places::Place& place,glm::vec2 at) {
     cup.C=race::course_of(north_track,48);
     cup.C.circuit=true;
     cup.slots=race_track::grid_slots(north_track);
-    if (cup.slots.size()<race::kCars) return;
+    if (cup.slots.size()<race::grid) return;
+    cup.n=race::grid; cup.car.resize(race::fleet); cup.laps=d.laps;
+    if (north_test() && std::string_view(test_mode())=="northbank-qual")
+        cup.weekend.format=race::Format::Championship;
     cup.def=d; cup.circle=at; cup.paved=true;
     cup.cfg.countdown=d.countdown;
     if (north_test()) cup.cfg.results_max=1e9f;
@@ -223,12 +246,13 @@ void load_cup(const mg::Def& d,const places::Place& place,glm::vec2 at) {
     cup.pit_y=place.at.y; cup.pit_f={1,0}; cup.pit_r={0,1};
     cup.pit_hx=160; cup.slab_z0=-21; cup.slab_z1=22;
     for (auto& person:cup.people) person.shown=false;
-    for (int i=0;i<race::kCars;++i) {
+    for (int i=0;i<race::fleet;++i) {
+        cup.garage[i]=xz(place.at)+glm::vec2(-87.f+12.f*(i<4 ? i:i+2),24.f);
+        if (i==cup.n) break;
         const auto& p=cup.slots[i].p;
         race_track::Near n;
         if (!race_track::nearest(north_track,p.x,p.z,20.f,n)) return;
         cup.slot_s[i]=n.s; cup.slot_d[i]=n.d;
-        cup.garage[i]=xz(place.at)+glm::vec2(-87.f+12.f*i,24.f);
     }
     std::istringstream input{std::string(col.text())};
     for (std::string line;std::getline(input,line);) {
@@ -415,17 +439,27 @@ race::DriverOut dock(const RaceCar& c, const race::DriverIn& in, float ahead) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // AFTER THE DRIVER'S CONTROLS (jeep_tick): the car the physics simulates, when the game has a say in it
+#include "car_replay.inl"
+
 void VulkanEngine::minigame_drive(float dt) {
+    if (physics_ && jeep_ && jeep_->spawned) physics_->vehicle_track_setup({},0);
     if (g.test_use) { g.test_use = false; jeep_use(true); }      // (a test gets in or out where the key would: after the controls, before the physics)
     if (!g.usable || !g.cars_found || !physics_ || !jeep_ || !jeep_->spawned) return;
-    for (int i = 0; i < race::kCars; ++i) {
+    for (int i = 0; i < g.n; ++i) {
         RaceCar& c = g.car[size_t(i)];
         if (c.J != jeep_) continue;
+        if (g.paved && jeep_->driving && i==g.player_car &&
+            (g.M.phase==mg::Phase::Running || g.M.phase==mg::Phase::Countdown)) {
+            auto setup=g.tune;
+            setup.active=true; setup.limit=g.flags.limit(c.s,g.C.length);
+            physics_->vehicle_track_setup(setup,c.slipstream,&g.stint);
+        }
         const bool player = jeep_->driving;
-        const bool autopilot = player && test_mode() && g.M.phase == mg::Phase::Running && g.hold_t <= 0.0f && !c.prog.finished && g.test_stage != 5;
+        // Keep rolling through the timing line while later starters finish.
+        const bool autopilot = player && test_mode() && g.M.phase == mg::Phase::Running && g.hold_t <= 0.0f && (g.paved || !c.prog.finished) && g.test_stage != 5;
         // (held: the count, or just put back on the track)
         if (player && (g.M.phase == mg::Phase::Countdown || g.hold_t > 0.0f)) { physics_->vehicle_input(0.0f, 0.0f, 1.0f, 1.0f, dt, 0.0f); return; }
-        if (player && test_mode() && c.prog.finished && g.hold_t <= 0.0f) { physics_->vehicle_input(0.0f, 0.0f, 0.8f, 0.0f, dt, 0.0f); return; }      // (a test: over the line, the autopilot stops)
+        if (player && test_mode() && !autopilot && c.prog.finished && g.hold_t <= 0.0f) { physics_->vehicle_input(0.0f, 0.0f, 0.8f, 0.0f, dt, 0.0f); return; }
         if (autopilot || (!player && c.who >= 0 && c.who < kPeople && (c.job == Job::Home || c.job == Job::Dock)))
             physics_->vehicle_input(c.out.throttle, c.out.steer, c.out.brake, c.out.hand, dt, std::max(c.out.throttle, 0.0f));
         return;
@@ -479,7 +513,7 @@ void VulkanEngine::minigame_tick(float dt) {
     if (!g.cars_found) {
         if (away > 700.0f && !test_mode()) return;
         int n = 0;
-        for (int i = 0; i < race::kCars; ++i) {
+        for (int i = 0; i < int(g.car.size()); ++i) {
             g.car[size_t(i)].J = nullptr;
             for (JeepState* c : jeep_all_) {
                 if (!c->posed) continue;
@@ -489,9 +523,9 @@ void VulkanEngine::minigame_tick(float dt) {
                 }
             }
         }
-        if (n < race::kCars) return;
+        if (n < int(g.car.size())) return;
         g.cars_found = true;
-        say("the four cars are on the grid");
+        say("the field is ready");
     }
     // THE GROUND'S GRID for the AI cars, some rows a frame (once)
     if (!g.g_ok && (away < 900.0f || test_mode())) {
@@ -503,7 +537,7 @@ void VulkanEngine::minigame_tick(float dt) {
         if (g.g_row >= g.G.nz) {
             g.g_ok = true;
             float worst = 0.0f;
-            for (int i = 0; i < race::kCars; ++i) worst = std::max(worst, std::abs(g.G.at(g.slots[size_t(i)].p.x, g.slots[size_t(i)].p.z) - car_ground(g.slots[size_t(i)].p.x, g.slots[size_t(i)].p.z)));
+            for (int i = 0; i < g.n; ++i) worst = std::max(worst, std::abs(g.G.at(g.slots[size_t(i)].p.x, g.slots[size_t(i)].p.z) - car_ground(g.slots[size_t(i)].p.x, g.slots[size_t(i)].p.z)));
             say("the ground's grid: %d x %d cells of 2 m; at the grid it is within %.2f m of the ground the driven car has", g.G.nx, g.G.nz, double(worst));
         }
     }
@@ -512,7 +546,7 @@ void VulkanEngine::minigame_tick(float dt) {
     // ---- where everything is
     auto place_p = [&](Person& P) { const float y = people_ground(P.pos.x, P.pos.z); P.pos.y = in_pit(xz(P.pos)) ? std::max(y, g.pit_y + g.pit_slab) : y; };
     int driven = -1;
-    for (int i = 0; i < race::kCars; ++i) {
+    for (int i = 0; i < int(g.car.size()); ++i) {
         RaceCar& c = g.car[size_t(i)];
         if (c.J == jeep_ && jeep_->driving) driven = i;
         const glm::vec3 p(JS(c).st.body[3]);
@@ -545,7 +579,7 @@ void VulkanEngine::minigame_tick(float dt) {
     // the race was armed. Never put a starter through a parked vehicle.
     if (g.paved && ready && (g.M.phase==mg::Phase::Armed || request)) {
         for (const auto* other:jeep_all_) if (other->posed && other->cup_bay<0) {
-            for (int i=0;i<race::kCars;++i)
+            for (int i=0;i<g.n;++i)
                 if (glm::distance(xz(glm::vec3(other->st.body[3])),xz(g.slots[i].p))<6.f) ready=false;
         }
         if (!ready) toast("CLEAR THE STARTING GRID");
@@ -555,9 +589,16 @@ void VulkanEngine::minigame_tick(float dt) {
     mg::In in;
     in.start_pressed = request || test_mode() != nullptr;
     in.in_circle = on_foot && away < g.def.radius;
-    in.nearby = away < 45.0f && !(g.paved && jeep_->driving && driven<0);
+    in.nearby = away < (g.paved ? 55.f : 45.f) && !(g.paved && jeep_->driving && (driven<0 || driven>=g.n));
     in.ready = ready;
-    in.joined = driven >= 0 && ready;
+    in.joined = driven >= 0 && driven<g.n && ready;
+    if (g.paved && g.M.phase==mg::Phase::Armed && solo && on_foot &&
+        window_ && rebind_action_<0 && !(imgui_initialized_ && ImGui::GetIO().WantTextInput)) {
+        auto* w=window_->handle();
+        if (pressed(w,GLFW_KEY_F1)) g.weekend.format=race::Format((int(g.weekend.format)+1)%3);
+        if (pressed(w,GLFW_KEY_F2)) g.row=(g.row+1)%5;
+        g.tune.change(g.row,int(pressed(w,GLFW_KEY_F4))-int(pressed(w,GLFW_KEY_F3)));
+    }
     const mg::Phase before = g.M.phase;
     if (before == mg::Phase::Countdown || before == mg::Phase::Running) {
         const bool at_wheel = driven == g.player_car;
@@ -570,13 +611,25 @@ void VulkanEngine::minigame_tick(float dt) {
     }
     // Include every crossing from the last physics step before awarding prizes.
     if (before == mg::Phase::Running) {
-        g.order = race::places({ g.car[0].prog, g.car[1].prog, g.car[2].prog, g.car[3].prog }, g.C);
+        g.order = race::places(progress(),g.C,g.n);
         const race::Progress& P = g.car[size_t(g.player_car)].prog;
         bool all_ai = true;
-        for (int i = 0; i < race::kCars; ++i) if (i != g.player_car) all_ai = all_ai && g.car[size_t(i)].prog.finished;
+        for (int i = 0; i < g.n; ++i) if (i != g.player_car) all_ai = all_ai && g.car[size_t(i)].prog.finished;
         g.all_done_t = all_ai ? g.all_done_t + dt : 0.0f;
         if (P.finished) { in.done = true; in.place = race::place_of(g.order, g.player_car); }
         else if (g.all_done_t > 60.0f) { in.done = true; in.place = -1; }
+    }
+    if (in.done && !in.left && driven==g.player_car && g.paved && g.weekend.format!=race::Format::Sprint) {
+        bool waiting=false;
+        for (int i=0;i<g.n;++i) if (i!=driven && !g.car[i].prog.finished) waiting=true;
+        g.weekend.wait+=dt;
+        if (waiting && g.weekend.wait<30.f) in.done=false;
+        else if (g.weekend.qualifying) {
+            g.weekend.qualify(progress(),g.order);
+            g.weekend.wait=0;
+            g.M={}; g.M.phase=mg::Phase::Countdown; g.M.count_left=g.cfg.countdown;
+            say("qualifying complete, player starts P%d",g.weekend.slot[driven]+1);
+        }
     }
     if (before == mg::Phase::Finished) in.dismissed = driven != g.player_car && !car_entry_busy();
     if (before == mg::Phase::Resetting) { in.reset_done = true; for (const RaceCar& c : g.car) in.reset_done = in.reset_done && c.job == Job::Done; }
@@ -587,7 +640,7 @@ void VulkanEngine::minigame_tick(float dt) {
     if (out.warn >= 0.0f && (g.warn < 0.0f || int(std::ceil(out.warn)) != int(std::ceil(g.warn)))) say("outside the race's area: %.0f m beyond it (leave %.0f m) - %d s to come back", double(g.from_area), double(g.def.leave), int(std::ceil(out.warn)));
     g.warn = out.warn;
     if (log_on() && (g.M.phase == mg::Phase::Countdown || (g.M.phase == mg::Phase::Running && g.race_t < 6.0f)) && frame_number_ % 20 == 0)
-        for (int i = 0; i < race::kCars; ++i) { const JeepState& J = JS(g.car[size_t(i)]); say("  car %d%s at (%.1f, %.1f, %.1f) up %.2f speed %.1f who %d sim %d", i, &J == jeep_ ? " (physics)" : "", double(J.st.body[3].x), double(J.st.body[3].y), double(J.st.body[3].z), double(glm::mat3(J.st.body)[1].y), double(glm::length(J.st.velocity)), g.car[size_t(i)].who, g.car[size_t(i)].sim ? 1 : 0); }
+        for (int i = 0; i < g.n; ++i) { const JeepState& J = JS(g.car[size_t(i)]); say("  car %d%s at (%.1f, %.1f, %.1f) up %.2f speed %.1f who %d sim %d", i, &J == jeep_ ? " (physics)" : "", double(J.st.body[3].x), double(J.st.body[3].y), double(J.st.body[3].z), double(glm::mat3(J.st.body)[1].y), double(glm::length(J.st.velocity)), g.car[size_t(i)].who, g.car[size_t(i)].sim ? 1 : 0); }
     const glm::vec3 circle3(g.circle.x, people_ground(g.circle.x, g.circle.y) + 1.5f, g.circle.y);
     auto beep = [&](float vol) { if (audio_ && world_sound_) world_sound_->play_at(ClipID::Beep, jeep_->driving ? glm::vec3(jeep_->st.body[3]) + glm::vec3(0.0f, 1.0f, 0.0f) : circle3, vol, 0.0f, 0.0f); };
     if (out.beep > 0) { g.lights = int(std::ceil(g.cfg.countdown)) - out.beep + 1; beep(0.7f); }
@@ -632,7 +685,7 @@ void VulkanEngine::minigame_tick(float dt) {
     };
     auto start_reset = [&]() {
         if (g.paved) {
-            for (int i=0;i<race::kCars;++i) {
+            for (int i=0;i<int(g.car.size());++i) {
                 RaceCar& c=g.car[i];
                 leave_wheel(c);
                 c.slot=i; c.job=Job::Done;
@@ -656,24 +709,34 @@ void VulkanEngine::minigame_tick(float dt) {
     if (out.entered) switch (g.M.phase) {
     case mg::Phase::Armed:
         if (g.paved) {
+            g.def.laps=g.laps;
             // Cars may have been left out on a previous visit. Only recall
             // unoccupied entries, and only on an explicit request to race.
-            for (int i=0;i<race::kCars;++i) park_cup(i);
+            for (int i=0;i<int(g.car.size());++i) park_cup(i);
         }
         break;
     case mg::Phase::Countdown: {
-        g.service={};
+        g.service={}; g.flags={}; g.toast_t=0;
+        if (g.paved) {
+            if (before!=mg::Phase::Running) g.weekend.begin();
+            g.def.laps=g.weekend.qualifying ? 1:g.laps;
+            auto& pace=g.car[g.n];
+            if (pace.who>=0) { leave_wheel(pace); park_cup(g.n); g.people[5].shown=false; }
+        }
         g.player_car = driven; g.out_t = 0.0f; g.have_result = false; g.lights = 1;
         int r = 0;
-        for (int i = 0; i < race::kCars; ++i) {
+        for (int i = 0; i < g.n; ++i) {
             RaceCar& c = g.car[size_t(i)];
             if (g.paved) {
-                c.slot=i;
-                place_cup_car(c,xz(g.slots[i].p),g.slots[i].yaw);
-                c.s=g.slot_s[i]; c.d=g.slot_d[i]; c.on_line=true;
+                if (c.who>=0) leave_wheel(c);
+                const int slot=g.weekend.slot[i];
+                c.slot=slot;
+                place_cup_car(c,xz(g.slots[slot].p),g.slots[slot].yaw);
+                c.s=g.slot_s[slot]; c.d=g.slot_d[slot]; c.on_line=true;
+                c.slipstream=c.stopped=0; c.velocity={};
             }
             c.prog = race::Progress{}; c.drv = race::Driver{}; c.job = Job::None; c.out = race::DriverOut{}; c.out.brake = 1.0f;
-            if (i == driven) { c.who = 100; c.tune = 3; continue; }
+            if (i == driven) { c.who = 100; c.tune = g.n-1; continue; }
             c.tune = r; c.who = -1;
             if (g.paved) take_wheel(c,r);
             else g.people[size_t(r)].task = i;            // (the driver walks to it: below)
@@ -690,10 +753,16 @@ void VulkanEngine::minigame_tick(float dt) {
         break;
     case mg::Phase::Finished: {
         g.have_result = true; g.result = g.order;
-        for (int i = 0; i < race::kCars; ++i) { const race::Progress& P = g.car[size_t(i)].prog; g.res_fin[size_t(i)] = P.finished; g.res_time[size_t(i)] = P.finish_t; g.res_best[size_t(i)] = P.best_lap; }
+        for (int i = 0; i < g.n; ++i) { const race::Progress& P = g.car[size_t(i)].prog; g.res_fin[size_t(i)] = P.finished; g.res_time[size_t(i)] = P.finish_t; g.res_best[size_t(i)] = P.best_lap; }
+        if (g.paved) {
+            race::Order drivers{}; int count=0;
+            for (int i:g.order) if (g.car[i].prog.finished) drivers[count++]=g.car[i].tune;
+            g.weekend.score(drivers,count);
+            g.flags={};
+        }
         if (out.pay > 0) { g.cash += out.pay; g.pay_t = 6.0f; }
         log::infof("[race] THE RESULT: the player %s, wins %s (cash %s)", g.M.place >= 0 ? race::place_name(g.M.place) : "did not finish", mg::cash_text(out.pay).c_str(), mg::cash_text(g.cash).c_str());
-        for (int k = 0; k < race::kCars; ++k) {
+        for (int k = 0; k < g.n; ++k) {
             const int i = g.order[size_t(k)]; const race::Progress& P = g.car[size_t(i)].prog;
             log::infof("[race]   %s %-6s %s  laps %d  best %s  put back %d x", race::place_name(k), who_name(i), P.finished ? race::time_text(P.finish_t).c_str() : "still out", P.lap, race::time_text(P.best_lap).c_str(), P.resets);
         }
@@ -714,6 +783,42 @@ void VulkanEngine::minigame_tick(float dt) {
     }
     g.hold_t = std::max(0.0f, g.hold_t - dt);
     g.toast_t = std::max(0.0f, g.toast_t - dt); g.pay_t = std::max(0.0f, g.pay_t - dt); g.fail_t = std::max(0.0f, g.fail_t - dt);
+    if (g.paved && (g.M.phase==mg::Phase::Running || g.M.phase==mg::Phase::Finished)) {
+        auto& control=g.flags;
+        control.step(dt);
+        if (g.M.phase==mg::Phase::Running && g.race_t>4) {
+            for (int i=0;i<g.n;++i) {
+                auto& c=g.car[i]; const auto& J=JS(c);
+                const bool on=c.on_line && std::abs(c.d)<race_track::half_width(T) && !c.prog.finished;
+                const float speed=glm::length(J.st.velocity);
+                c.stopped=on && speed<2 ? c.stopped+dt:0;
+                const float impact=glm::length(c.velocity-J.st.velocity);
+                if (on && !c.jumped && ((impact>5 && glm::length(c.velocity)>speed+2) ||
+                    (c.stopped>=3 && c.stopped-dt<3) || J.st.body[1].y<.3f)) {
+                    control.incident(c.s,impact>11 || J.st.body[1].y<.3f || c.stopped>=3);
+                }
+                c.velocity=J.st.velocity;
+                if (i==g.player_car) c.jumped=false;
+            }
+            if (north_test() && std::string_view(test_mode())=="northbank-safety" && g.race_t>=10 && g.race_t-dt<10)
+                control.incident(g.car[g.order[0]].s,true);
+        }
+        auto& pace=g.car[g.n];
+        if (control.safety>0 && pace.who<0 && driven!=g.n) {
+            glm::vec2 dir;
+            const float s=race::wrap(g.car[g.order[0]].s+65,T.length);
+            auto at=xz(race_track::at(T,s,&dir));
+            bool clear=true;
+            for (auto* other:jeep_all_) if (other->posed && glm::distance(at,xz(glm::vec3(other->st.body[3])))<18) clear=false;
+            if (clear) {
+                place_cup_car(pace,at,yaw_of(dir));
+                pace.slot=-1; pace.drv={}; pace.s=s; pace.d=0; pace.on_line=true; pace.tune=3;
+                pace.job=Job::None; take_wheel(pace,5); say("safety car deployed");
+            }
+        } else if (control.safety<=0 && pace.who>=0) {
+            leave_wheel(pace); park_cup(g.n); g.people[5].shown=false; say("safety car in");
+        }
+    }
     if (g.M.phase == mg::Phase::Running) { g.race_t += dt; g.go_t += dt; }
     const bool racing = g.M.phase == mg::Phase::Running || g.M.phase == mg::Phase::Finished;
 
@@ -733,17 +838,22 @@ void VulkanEngine::minigame_tick(float dt) {
     }
 
     // ---- THE CARS: what each one's driver wants, and the ones with their own physics stepped
-    if (g.M.phase == mg::Phase::Finished) {        // (the board follows the ones still out)
-        g.order = race::places({ g.car[0].prog, g.car[1].prog, g.car[2].prog, g.car[3].prog }, g.C);
+    if (g.M.phase == mg::Phase::Finished && (!g.paved || g.weekend.format!=race::Format::Championship)) {        // (the board follows the ones still out)
+        g.order = race::places(progress(),g.C,g.n);
         g.result = g.order;
-        for (int i = 0; i < race::kCars; ++i) { const race::Progress& P = g.car[size_t(i)].prog; g.res_fin[size_t(i)] = P.finished; g.res_time[size_t(i)] = P.finish_t; g.res_best[size_t(i)] = P.best_lap; }
+        for (int i = 0; i < g.n; ++i) { const race::Progress& P = g.car[size_t(i)].prog; g.res_fin[size_t(i)] = P.finished; g.res_time[size_t(i)] = P.finish_t; g.res_best[size_t(i)] = P.best_lap; }
     }
-    std::array<race::Solid, race::kCars> solid;
-    std::array<race::Other, race::kCars> where;
-    for (int i = 0; i < race::kCars; ++i) {
+    std::array<race::Solid, race::fleet> solid;
+    std::array<race::Other, race::fleet> where;
+    for (int i = 0; i < int(g.car.size()); ++i) {
         const RaceCar& c = g.car[size_t(i)];
         solid[size_t(i)] = solid_of(JS(c), uint32_t(i));
         where[size_t(i)] = { c.s, c.on_line ? c.d : 99.0f, glm::length(glm::vec2(JS(c).st.velocity.x, JS(c).st.velocity.z)) };
+    }
+    if (g.paved && racing) for (int i=0;i<g.n;++i) {
+        auto& c=g.car[i]; c.slipstream=0;
+        for (int j=0;j<g.n;++j) if (i!=j && c.on_line)
+            c.slipstream=std::max(c.slipstream,race::wake(c.s,c.d,T.length,where[j]));
     }
     const float hw = race_track::half_width(T);
     auto put_on_track = [&](RaceCar& c, float s, float d, const char* why) {
@@ -765,7 +875,7 @@ void VulkanEngine::minigame_tick(float dt) {
         say("%s put back on the track at %.0f m (%s)", who_name(int(&c - g.car.data())), double(race::wrap(s - g.C.start_s, T.length)), why);
     };
     vibe::fn_part([&] {
-    for (int i = 0; i < race::kCars; ++i) {
+    for (int i = 0; i < int(g.car.size()); ++i) {
         RaceCar& c = g.car[size_t(i)];
         JeepState& J = JS(c);
         const bool phys = &J == jeep_ && J.spawned;
@@ -799,9 +909,9 @@ void VulkanEngine::minigame_tick(float dt) {
             const glm::mat3 R(J.st.body);
             g.flip_t = (player && R[1].y < 0.35f) ? g.flip_t + dt : 0.0f;
             if (g.flip_t > 4.0f) { g.flip_t = 0.0f; put_on_track(c, race::wrap(c.s - 6.0f, T.length), c.d, "on its roof"); g.hold_t = 2.0f; toast("BACK ON TRACK", 2.0f); }
-            if (player && test_mode() && g.test_stage != 5) {
+            if (player && test_mode() && g.test_stage != 5 && g.hold_t<=0 && g.service.stopped<=0) {
                 std::vector<race::Other> others;
-                for (int j = 0; j < race::kCars; ++j) if (j != i) others.push_back(where[size_t(j)]);
+                for (int j = 0; j < int(g.car.size()); ++j) if (j != i) others.push_back(where[size_t(j)]);
                 static const race::DriverTune you{ "YOU", 0.560f, 0.40f, 0.2f, 0.4f, { 1.0f, 1.0f, 1.0f } };
                 c.out = race::drive(g.auto_drv, T, you, in_of(J), others, (g.paved ? 1.f:kDirtGrip)*kGravity, 1.0f, dt,g.paved);
                 if (g.auto_drv.wants_reset) { put_on_track(c, race::put_back_s(g.auto_drv, T), 0.0f, "the autopilot asked"); g.auto_drv.put_back(0.0f); g.hold_t = 2.0f; }
@@ -825,7 +935,7 @@ void VulkanEngine::minigame_tick(float dt) {
         if (!phys && !c.sim) continue;
         std::vector<race::Other> others;
         std::vector<race::Solid> walls;
-        for (int j = 0; j < race::kCars; ++j) if (j != i) { others.push_back(where[size_t(j)]); walls.push_back(solid[size_t(j)]); }
+        for (int j = 0; j < int(g.car.size()); ++j) if (j != i) { others.push_back(where[size_t(j)]); walls.push_back(solid[size_t(j)]); }
         const race::DriverIn din = in_of(J);
         if (g.truck.phase != 0) {        // (the crew's pickup on the track: a car as any other to them)
             race_track::Near tn;
@@ -842,7 +952,7 @@ void VulkanEngine::minigame_tick(float dt) {
             const float lead = c.prog.score(g.C) - g.car[size_t(g.player_car)].prog.score(g.C);
             o = race::drive(c.drv,T,race::driver_tune(c.tune),din,others,(g.paved ? 1.f:kDirtGrip)*kGravity,
                             g.paved ? 1.f : race::rubber_band(lead),dt,g.paved);
-            if (race::advance(c.prog, g.C, c.s, timing_d, c.on_line, dt, g.def.laps)) {
+            if (i<g.n && race::advance(c.prog, g.C, c.s, timing_d, c.on_line, dt, g.def.laps)) {
                 say("%s: lap %d in %s%s", who_name(i), c.prog.lap, race::time_text(c.prog.last_lap).c_str(), c.prog.finished ? " - finished" : "");
                 if (c.prog.finished) { c.job = Job::Home; c.slot = -1; }      // (its cool-down lap, round to the grid)
             }
@@ -851,9 +961,9 @@ void VulkanEngine::minigame_tick(float dt) {
                 static const race::DriverTune easy{ "CREW", 0.50f, 0.36f, 0.0f, 0.2f, { 1.0f, 1.0f, 1.0f } };
                 o = race::drive(c.drv, T, c.who < kRacers ? race::driver_tune(c.tune) : easy, din, others, kDirtGrip * kGravity, 0.86f, dt);
                 // (the grid ahead: the first free slot is this car's - who comes first stands in front)
-                bool used[race::kCars]{};
+                bool used[race::grid]{};
                 for (const RaceCar& q : g.car) if (q.slot >= 0) used[q.slot] = true;
-                int want = 0; while (want < race::kCars - 1 && used[want]) ++want;
+                int want = 0; while (want < g.n - 1 && used[want]) ++want;
                 const float ahead = race::wrap(g.slot_s[want] - c.s, T.length);
                 if (c.on_line && ahead < 32.0f && ahead > 4.0f && !c.drv.wants_reset) { c.slot = want; c.job = Job::Dock; c.wait_t = 0.0f; say("%s's car comes in to slot %d", who_name(i), want + 1); }
             }
@@ -864,10 +974,10 @@ void VulkanEngine::minigame_tick(float dt) {
                 // (somebody or something in the way: wait)
                 bool blocked = false;
                 auto in_way = [&](glm::vec2 q) { const glm::vec2 rel = q - glm::vec2(din.pos.x, din.pos.z); const float a = glm::dot(rel, glm::vec2(din.fwd.x, din.fwd.z)), b = glm::dot(rel, glm::vec2(din.right.x, din.right.z)); return a > 1.5f && a < 7.5f + speed && std::abs(b) < 2.1f; };
-                for (int j = 0; j < race::kCars; ++j) if (j != i && in_way(xz(glm::vec3(JS(g.car[size_t(j)]).st.body[3])))) blocked = true;
+                for (int j = 0; j < g.n; ++j) if (j != i && in_way(xz(glm::vec3(JS(g.car[size_t(j)]).st.body[3])))) blocked = true;
                 if (on_foot && in_way(xz(pp))) blocked = true;
                 if (blocked) { o = race::DriverOut{}; o.brake = 1.0f; c.wait_t += dt; }
-                const bool open = [&] { for (int j = 0; j < race::kCars; ++j) if (j != i && glm::distance(xz(glm::vec3(JS(g.car[size_t(j)]).st.body[3])), xz(g.slots[size_t(c.slot)].p)) < 4.6f) return false; return !(on_foot && glm::distance(xz(pp), xz(g.slots[size_t(c.slot)].p)) < 3.0f); }();
+                const bool open = [&] { for (int j = 0; j < g.n; ++j) if (j != i && glm::distance(xz(glm::vec3(JS(g.car[size_t(j)]).st.body[3])), xz(g.slots[size_t(c.slot)].p)) < 4.6f) return false; return !(on_foot && glm::distance(xz(pp), xz(g.slots[size_t(c.slot)].p)) < 3.0f); }();
                 if (ahead < 0.45f) { o = race::DriverOut{}; o.brake = 1.0f; o.hand = 1.0f; }
                 if (open && ((ahead < 0.45f && speed < 0.4f) || c.wait_t > 8.0f || ahead < -3.0f)) {
                     // ON ITS SLOT: set straight by the crew (a step of under a metre when it drove in; `wait_t`: lifted in)
@@ -921,11 +1031,21 @@ void VulkanEngine::minigame_tick(float dt) {
                 const bool on=race_track::nearest(T,p.x,p.z,20.f,n) && std::abs(n.d)<=hw+.15f;
                 grip[w]=(on ? 1.f:.61f)*car_wheel_grip(J,w);
                 drag[w]=on ? 0.f:.055f;
+                if (damage) {
+                    const auto& st=damage->st;
+                    fit[w]={st.align[w].toe,st.axle_camber(w,w%2 ? 1.f:-1.f),bool(st.flat&(1u<<w)),
+                            damage->running_gear.transmission(w),st.hub_bend[w],st.arm_peak[w]};
+                    fit[w].gearbox=damage->running_gear.gearbox;
+                }
+                if (env_) fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);
                 fit[w].flat=car_tyre_flat(J,w);
                 const bool lost=damage && (damage->st.lost & (1u<<(car_damage::kWheelBit+w)));
                 if (lost!=c.sim->wheel_is_off(w)) c.sim->wheel_off(w,lost);
             }
             c.sim->set_surface(grip,drag,fit);
+            TrackSetup setup; setup.active=true;
+            setup.limit=i==g.n ? 21.f : g.flags.limit(c.s,T.length);
+            c.sim->track_setup(setup,c.slipstream);
             o.throttle*=car_engine_health(J);
         }
         c.acc = std::min(c.acc + dt, 8.0f * kStep);
@@ -984,7 +1104,7 @@ void VulkanEngine::minigame_tick(float dt) {
     const bool resetting = g.M.phase == mg::Phase::Resetting;
     auto free_crew = [&]() { int best = -1; for (int k = 0; k < kCrew; ++k) { const Person& P = g.people[size_t(kRacers + k)]; if (P.task < 0 && P.car < 0) { best = kRacers + k; break; } } return best; };
     vibe::fn_part([&] {
-    for (int i = 0; !g.paved && i < race::kCars && (resetting || racing); ++i) {
+    for (int i = 0; !g.paved && i < g.n && (resetting || racing); ++i) {
         RaceCar& c = g.car[size_t(i)];
         JeepState& J = JS(c);
         const glm::vec3 cp(J.st.body[3]);
@@ -1056,9 +1176,9 @@ void VulkanEngine::minigame_tick(float dt) {
     }
     });
     if (log_on() && resetting && frame_number_ % 300 == 0)
-        for (int i = 0; i < race::kCars; ++i) { const RaceCar& c = g.car[size_t(i)]; if (c.job != Job::Done) say("  %s's car: %s, who %d, at %.0f m of the lap, %.1f m off the line, %.1f m/s, throttle %.1f brake %.1f%s", who_name(i), job_name(c.job), c.who, double(g.C.rel(c.s)), double(c.d), double(glm::length(JS(c).st.velocity)), double(c.out.throttle), double(c.out.brake), c.J == jeep_ ? " (physics)" : ""); }
+        for (int i = 0; i < g.n; ++i) { const RaceCar& c = g.car[size_t(i)]; if (c.job != Job::Done) say("  %s's car: %s, who %d, at %.0f m of the lap, %.1f m off the line, %.1f m/s, throttle %.1f brake %.1f%s", who_name(i), job_name(c.job), c.who, double(g.C.rel(c.s)), double(c.d), double(glm::length(JS(c).st.velocity)), double(c.out.throttle), double(c.out.brake), c.J == jeep_ ? " (physics)" : ""); }
     // (the mechanics with nothing to do: back to the pit)
-    for (int k = kRacers; k < kPeople; ++k) {
+    for (int k = kRacers; !g.paved && k < kPeople; ++k) {
         Person& P = g.people[size_t(k)];
         if (P.car >= 0 || P.task >= 0 || !P.shown) continue;
         if (go(P, P.home, 1.6f, dt)) P.yaw = turn_to(P.yaw, P.home_yaw, 4.0f * dt);
@@ -1123,6 +1243,12 @@ void VulkanEngine::minigame_tick(float dt) {
             g.test_use = true;
             g.test_stage = 2; g.test_t = 0.0f;
         } else if (g.test_stage == 2) {
+            if (std::string_view(tm)=="northbank-pit" && g.M.phase==mg::Phase::Running && g.race_t>=4) {
+                place_cup_car(g.car[g.player_car],g.garage[2],1.57079633f);
+                g.hold_t=8;
+                g.test_stage=6;
+                say("pit test arrived");
+            }
             if (g.M.phase == mg::Phase::Countdown && g.M.count_left < 2.4f) shot(0, "count");
             if (g.M.phase == mg::Phase::Running && g.race_t > 1.6f) shot(4, "start");      // (the cars just off the grid: where they were drawn smeared - 2026-12-08)
             if (g.M.phase == mg::Phase::Running && g.race_t > 30.0f) shot(1, "mid");
@@ -1147,6 +1273,9 @@ void VulkanEngine::minigame_tick(float dt) {
             }
             if (g.M.phase == mg::Phase::Finished && g.M.t > 2.0f) shot(2, "results");
             if (g.M.phase == mg::Phase::Finished && g.M.t > 5.0f && jeep_->driving && mode != "results") { g.test_use = true; g.test_stage = 3; g.test_t = 0.0f; }
+        } else if (g.test_stage==6 && g.service.done) {
+            say("pit test released at %.2f seconds",g.service.stopped);
+            g.test_stage=7;
         } else if (g.test_stage == 5) {
             if (g.warn > 0.0f && g.warn < 6.0f) shot(5, "leave_warn");
             if (g.fail_t > 0.0f && g.fail_t < 6.0f) shot(6, "leave_failed");
@@ -1193,7 +1322,28 @@ void VulkanEngine::minigame_views(std::vector<npc::View>& views) {
         }
         views.push_back(v);
     }
-    if (g.paved) return;
+    if (g.paved) {
+        if (g.M.phase==mg::Phase::Running && g.player_car>=0 && g.service.stopped>0 && !g.service.done) {
+            const auto& J=JS(g.car[g.player_car]);
+            const float t=g.service.stopped;
+            for (int k=0;k<4;++k) {
+                npc::View v;
+                v.id=uint16_t(views.size()); v.kind=npc::Kind::Person; v.car=npc::kNoCar;
+                v.look=uint8_t((uint8_t(npc::Dress::Worker)<<4)|looks[k+3]);
+                const auto wheel=glm::vec3(J.st.wheel[k][3]);
+                const auto side=glm::vec3(J.st.body[0])*(J.tune.wheel_pos[k].x<0 ? -1.f:1.f);
+                const float walk=std::clamp(std::max(1-t, t-5),0.f,1.f);
+                v.pos=wheel+side*(.57f+walk*1.65f);
+                v.pos.y=people_ground(v.pos.x,v.pos.z);
+                v.pose=walk>0 ? npc::Pose::Walk:npc::Pose::Work;
+                v.speed=walk>0 ? 1.65f:0;
+                v.yaw=yaw_of(xz(t<5 ? -side:side));
+                v.hidden=false;
+                views.push_back(v);
+            }
+        }
+        return;
+    }
     npc::View car;
     car.id = uint16_t(views.size()); car.kind = npc::Kind::Car;
     car.pose = g.truck.phase == 0 ? npc::Pose::Park : npc::Pose::Drive;
@@ -1212,7 +1362,7 @@ void VulkanEngine::minigame_hud() {
     static const bool no_hud = std::getenv("VIBE_SHOT_NO_HUD") != nullptr;
     if (no_hud) return;
     const float away = glm::distance(xz(player_.position), g.circle);
-    if (away > 900.0f && g.M.phase==mg::Phase::Idle && g.cash == mg::kPocketMoney && g.warn < 0.0f && g.fail_t <= 0.0f) return;
+    if (!review.playing && away > 900.0f && g.M.phase==mg::Phase::Idle && g.cash == mg::kPocketMoney && g.warn < 0.0f && g.fail_t <= 0.0f) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
     const float s = hud::scale(disp.y);
@@ -1226,6 +1376,12 @@ void VulkanEngine::minigame_hud() {
     const mg::Phase ph = g.M.phase;
     const bool solo = !(net_ && !net_->players().empty());
     char b[160];
+    if (review.playing) {
+        std::snprintf(b,sizeof(b),"REPLAY    %.2fx  [F4]       %s  [F8]       RETURN  [F5]",double(review.rate()),
+                      review.camera==0 ? "CHASE" : review.camera==1 ? "TRACKSIDE" : "ORBIT");
+        centred(f1,26*s,disp.x*.5f,42*s,white,b);
+        return;
+    }
     // (THE CASH is the HUD's own since 2026-12-07: ui_gamehud.cpp, top right, the amount alone)
     // THE LABEL over the circle, close up only (mg::label_alpha: whole within 40 m, gone at 55 m; 2026-12-07 - it was
     // seen from 600 m). From afar the map (M) and the minimap show where the game is (ui/ui_map.cpp).
@@ -1274,10 +1430,31 @@ void VulkanEngine::minigame_hud() {
         hud::panel(dl, ImVec2(cx - 0.5f * w, y), ImVec2(cx + 0.5f * w, y + t1.y + t2.y + 32.0f * s), s);
         centred(f1, 34.0f * s, cx, y + 12.0f * s, white, g.def.name.c_str());
         centred(f0, 22.0f * s, cx, y + 18.0f * s + t1.y, dim, b);
+        if (g.paved) {
+            const auto format=g.weekend.format;
+            const float left=38*s, top=152*s;
+            hud::panel(dl,{left,top},{left+405*s,top+252*s},s);
+            if (format==race::Format::Championship)
+                std::snprintf(b,sizeof(b),"F1    CHAMPIONSHIP    %d / 3",g.weekend.round%3+1);
+            else std::snprintf(b,sizeof(b),"F1    %s",format==race::Format::Sprint ? "QUICK RACE":"QUALIFYING + RACE");
+            text(f1,26*s,{left+16*s,top+14*s},white,b);
+            const auto& q=g.tune;
+            const char* rows[]={"Springs","Front brake bias","Differential","Cold pressure","Wing"};
+            const char* units[]={"%","%"," x"," psi","%"};
+            const float value[]={q.spring*100,q.bias*100,q.differential,q.psi,q.wing*100};
+            for (int k=0;k<5;++k) {
+                const float y0=top+(56+k*30)*s;
+                auto colour=k==g.row ? hud::kMission:dim;
+                text(f0,22*s,{left+16*s,y0},colour,rows[k]);
+                std::snprintf(b,sizeof(b),k==2 ? "%.1f%s":"%.0f%s",value[k],units[k]);
+                text(f0,22*s,{left+295*s,y0},colour,b);
+            }
+            text(f0,19*s,{left+16*s,top+216*s},dim,"F2   Select      F3 / F4   Adjust");
+        }
     }
     if (ph == mg::Phase::Resetting && away < 80.0f && !jeep_->driving) {
         int done = 0; for (const RaceCar& c : g.car) done += c.job == Job::Done ? 1 : 0;
-        std::snprintf(b, sizeof(b), "Crew is resetting the cars  %d / %d", done, race::kCars);
+        std::snprintf(b, sizeof(b), "Crew is resetting the cars  %d / %d", done, int(g.car.size()));
         hud::message(dl, f0, s, cx, disp.y * 0.80f, b, white);
     }
     // THE LIGHTS: five, one more red each second; all green at GO
@@ -1299,8 +1476,9 @@ void VulkanEngine::minigame_hud() {
     if (ph == mg::Phase::Running && g.player_car >= 0) {
         const race::Progress& P = g.car[size_t(g.player_car)].prog;
         const float x = 34.0f * s, y = 190.0f * s, w = 310.0f * s;
-        hud::panel(dl, ImVec2(x, y), ImVec2(x + w, y + 286.0f * s), s);
-        std::snprintf(b, sizeof(b), "LAP %d / %d", std::min(P.lap + 1, g.def.laps), g.def.laps);
+        hud::panel(dl, ImVec2(x, y), ImVec2(x + w, y + (g.paved ? 348.f:286.f)*s), s);
+        if (g.weekend.qualifying) std::snprintf(b,sizeof(b),"QUALIFY");
+        else std::snprintf(b, sizeof(b), "LAP %d / %d", std::min(P.lap + 1, g.def.laps), g.def.laps);
         text(f1, 34.0f * s, ImVec2(x + 16.0f * s, y + 12.0f * s), white, b);
         const int place = race::place_of(g.order, g.player_car);
         const ImVec2 ps = size_of(f1, 48.0f * s, race::place_name(place));
@@ -1310,7 +1488,7 @@ void VulkanEngine::minigame_hud() {
         std::snprintf(b, sizeof(b), "BEST  %s", race::time_text(P.best_lap).c_str()); text(f0, 22.0f * s, ImVec2(x + 16.0f * s, y + 118.0f * s), dim, b);
         dl->AddLine(ImVec2(x + 16.0f * s, y + 148.0f * s), ImVec2(x + w - 16.0f * s, y + 148.0f * s), hud::kLine, 1.0f * s);
         const float lead = g.car[size_t(g.order[0])].prog.score(g.C);
-        for (int k = 0; k < race::kCars; ++k) {
+        for (int k = 0; k < g.n; ++k) {
             const int i = g.order[size_t(k)];
             const bool me = i == g.player_car;
             const float ry = y + 158.0f * s + float(k) * 31.0f * s;
@@ -1326,8 +1504,8 @@ void VulkanEngine::minigame_hud() {
             text(f0, 22.0f * s, ImVec2(x + w - ts.x - 16.0f * s, ry), me ? white : mute, b);
         }
         if (g.paved && physics_) {
-            const float top=y+294.f*s;
-            hud::panel(dl,ImVec2(x,top),ImVec2(x+w,top+72.f*s),s);
+            const float top=y+356.f*s;
+            hud::panel(dl,ImVec2(x,top),ImVec2(x+w,top+208.f*s),s);
             const int sec=P.split;
             const auto time=race::time_text(sec<0 ? 0.f:P.sector[sec]);
             if (sec<0) std::snprintf(b,sizeof(b),"SECTOR  1 / 3");
@@ -1341,10 +1519,26 @@ void VulkanEngine::minigame_hud() {
             constexpr const char* corners[]={"FL","FR","RL","RR"};
             for (int i=0;i<4;++i) if (car_tyre_flat(*jeep_,i)>.4f) { tyre=corners[i]; break; }
             if (g.service.done) std::snprintf(b,sizeof(b),"PIT   READY");
-            else if (g.service.stopped>0.f) std::snprintf(b,sizeof(b),"PIT   SERVICE   %.1f s",race::PitStop::seconds-g.service.stopped);
+            else if (g.service.stopped>0.f) std::snprintf(b,sizeof(b),"PIT   %s   %.1f s",
+                g.service.stopped<2 ? "TYRES":g.service.stopped<4 ? "REPAIRS":"FLUIDS",race::PitStop::seconds-g.service.stopped);
             else if (tyre) std::snprintf(b,sizeof(b),"TYRE  %s   PIT FOR REPAIR",tyre);
             else std::snprintf(b,sizeof(b),"BRAKE %.0f C    ENG %.0f%%",disc,engine*100.f);
             text(f0,19.f*s,ImVec2(x+16.f*s,top+39.f*s),tyre || engine<.5f || disc>475.f ? red : dim,b);
+            for (int w0=0;w0<4;++w0) {
+                auto q=g.stint.tyre[w0];
+                std::snprintf(b,sizeof(b),"%s    %.0f C    %.1f psi    %.0f%%   %s",corners[w0],
+                              q.celsius,q.psi,100*(1-q.wear),q.flat_mm>.7f ? "FLAT":"");
+                text(f0,18*s,{x+16*s,top+(69+24*w0)*s},q.flat_mm>.7f || q.wear>.8f ? hud::kMission:dim,b);
+            }
+            if (g.stint.draft>.05f) std::snprintf(b,sizeof(b),"SLIPSTREAM    %.0f%%",100*g.stint.draft);
+            else std::snprintf(b,sizeof(b),"F5    Replay");
+            text(f0,18*s,{x+16*s,top+173*s},white,b);
+            if (g.flags.safety>0 || g.flags.yellow>0 || g.weekend.wait>0) {
+                if (g.weekend.wait>0) std::snprintf(b,sizeof(b),"Waiting for the field    %.0f s",30-g.weekend.wait);
+                else if (g.flags.safety>0) std::snprintf(b,sizeof(b),"SAFETY CAR    76 km/h     %.0f s",g.flags.safety);
+                else std::snprintf(b,sizeof(b),"YELLOW FLAG    SECTOR %d",1+int(3*g.C.rel(g.flags.sector)/g.C.length));
+                centred(f1,32*s,cx,disp.y*.12f,hud::kMission,b);
+            }
         }
         const char* warn = P.wrong_way ? "WRONG WAY" : P.missed ? "MISSED CHECKPOINT - GO BACK" : g.out_t > 1.0f ? "GET BACK IN THE CAR" : nullptr;
         if (warn && std::fmod(g.race_t, 0.8f) < 0.55f) centred(f1, 46.0f * s, cx, disp.y * 0.26f, red, warn);
@@ -1371,12 +1565,14 @@ void VulkanEngine::minigame_hud() {
     if (g.toast_t > 0.0f && !(ph == mg::Phase::Running && g.go_t < 1.6f)) centred(f1, 56.0f * s, cx, disp.y * 0.20f, white, g.toast.c_str());
     // THE RESULTS
     if (ph == mg::Phase::Finished && g.have_result) {
-        const float w = 620.0f * s, h = 392.0f * s, x = cx - 0.5f * w, y = disp.y * 0.22f;
+        const bool series=g.paved && g.weekend.format==race::Format::Championship;
+        const float extra=g.paved ? 88.f*s : 0;
+        const float w = 620.0f * s, h = (series ? 438.f:392.f)*s+extra, x = cx - 0.5f * w, y = disp.y * 0.18f;
         hud::panel(dl, ImVec2(x, y), ImVec2(x + w, y + h), s, 1.0f, IM_COL32(10, 12, 16, 205));
         const float tw = hud::spaced_w(f0, 22.0f * s, "RESULTS");
         hud::spaced(dl, f0, 22.0f * s, ImVec2(cx - 0.5f * tw, y + 22.0f * s), white, "RESULTS");
         text(f0, 18.0f * s, ImVec2(x + 300.0f * s, y + 72.0f * s), mute, "TIME"); text(f0, 18.0f * s, ImVec2(x + 420.0f * s, y + 72.0f * s), mute, "BEST LAP"); text(f0, 18.0f * s, ImVec2(x + 540.0f * s, y + 72.0f * s), mute, "PRIZE");
-        for (int k = 0; k < race::kCars; ++k) {
+        for (int k = 0; k < g.n; ++k) {
             const int i = g.result[size_t(k)];
             const bool me = i == g.player_car;
             const float ry = y + 102.0f * s + float(k) * 44.0f * s;
@@ -1384,6 +1580,10 @@ void VulkanEngine::minigame_hud() {
             const ImU32 col = me ? white : dim;
             text(f1, 30.0f * s, ImVec2(x + 28.0f * s, ry), k == 0 ? hud::kMission : col, race::place_name(k));
             text(f1, 30.0f * s, ImVec2(x + 120.0f * s, ry), col, who_name(i));
+            if (series) {
+                std::snprintf(b,sizeof(b),"%d pts",g.weekend.points[g.car[i].tune]);
+                text(f0,19*s,{x+225*s,ry+6*s},hud::kMission,b);
+            }
             text(f0, 24.0f * s, ImVec2(x + 300.0f * s, ry + 4.0f * s), col, g.res_fin[size_t(i)] ? race::time_text(g.res_time[size_t(i)]).c_str() : "STILL OUT");
             text(f0, 24.0f * s, ImVec2(x + 420.0f * s, ry + 4.0f * s), col, race::time_text(g.res_best[size_t(i)]).c_str());
             const long long prize = mg::prize_for(g.def, k, g.res_fin[size_t(i)]);
@@ -1392,8 +1592,16 @@ void VulkanEngine::minigame_hud() {
         if (g.M.paid > 0) std::snprintf(b, sizeof(b), "YOU FINISHED %s - YOU WIN %s", race::place_name(g.M.place), mg::cash_text(g.M.paid).c_str());
         else if (g.M.place >= 0) std::snprintf(b, sizeof(b), "YOU FINISHED %s", race::place_name(g.M.place));
         else std::snprintf(b, sizeof(b), "DID NOT FINISH");
-        centred(f1, 32.0f * s, cx, y + 292.0f * s, g.M.paid > 0 ? green : white, b);
-        centred(f0, 20.0f * s, cx, y + 344.0f * s, mute, g.paved ? "Exit the car to return the field to the garages" : "Get out of the car - the crew takes it back to the grid");
+        centred(f1, 32.0f * s, cx, y + 292.0f * s+extra, g.M.paid > 0 ? green : white, b);
+        if (series) {
+            auto standings=g.weekend.standings();
+            int first=standings[0];
+            std::snprintf(b,sizeof(b),"ROUND %d / 3    %s  %s     YOU  %s",g.weekend.round,
+                g.weekend.round==3 ? "CHAMPION":"LEADER",first==5 ? "YOU":race::driver_tune(first).name,
+                race::place_name(race::place_of(standings,5)));
+            centred(f0,23*s,cx,y+338*s+extra,hud::kMission,b);
+        }
+        centred(f0,20*s,cx,y+h-48*s,mute,g.paved ? "Exit the car to return the field to the garages" : "Get out of the car - the crew takes it back to the grid");
     }
 }
 

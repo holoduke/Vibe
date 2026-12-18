@@ -3,6 +3,9 @@
 // cage cars racing three laps of the home track without passing through each other. Tags [minigame], [minigame][race].
 #include "game/minigame.h"
 #include "game/race.h"
+#include "game/race_weekend.h"
+#include "engine/track_setup.h"
+#include "engine/car_engine.h"
 #include "game/race_cars.h"
 #include "engine/car_damage.h"
 #include "engine/race_track.h"
@@ -19,6 +22,72 @@
 using namespace vibe;
 using namespace vibe::game;
 using Catch::Matchers::WithinAbs;
+
+TEST_CASE("Northbank qualifies by lap time and awards three rounds by driver", "[race][weekend]") {
+    race::Weekend w;
+    w.format=race::Format::Championship;
+    w.begin();
+    std::array<race::Progress,race::grid> laps{};
+    laps[4].best_lap=99; laps[5].best_lap=98;
+    race::Order field{0,1,2,3,4,5};
+    w.score(field,6);
+    CHECK(w.round==0);
+    w.qualify(laps,field);
+    CHECK(w.slot[5]==0);
+    CHECK(w.slot[4]==1);
+    CHECK(w.slot[0]==2);
+    w.score({5,4,3,2,1,0},5);
+    CHECK(w.points[0]==0);
+    CHECK(w.points[5]==10);
+    w.score(field,6);
+    w.score({5,0,1,2,3,4},6);
+    CHECK(w.standings()[0]==5);
+    CHECK(w.points[5]==21);
+    w.begin();
+    CHECK(w.round==0);
+    CHECK(w.points[5]==0);
+    CHECK(race::place_of(field,5)==5);
+}
+
+TEST_CASE("Cautions, drafting and setup respect circuit limits", "[race][weekend]") {
+    race::RaceControl control;
+    control.incident(20,false);
+    CHECK(control.limit(975,1000)>0);
+    CHECK(control.limit(250,1000)==0);
+    control.incident(50,true);
+    CHECK(control.limit(400,1000)==21);
+    control.step(20);
+    CHECK(control.limit(10,1000)==0);
+    CHECK(race::wake(995,0,1000,{3,0,35})>.9f);
+    CHECK(race::wake(995,0,1000,{3,4,35})==0);
+    CHECK(race::wake(3,0,1000,{995,0,35})==0);
+    TrackSetup q;
+    q.active=true;
+    q.change(0,20); q.change(1,-20); q.change(2,20); q.change(3,20); q.change(4,-20);
+    CHECK(q.spring==1.2f);
+    CHECK(q.differential==4);
+    CHECK(q.psi==34);
+    CHECK(q.wing==.6f);
+    CHECK_THAT(q.brake_share(true,.65f)+q.brake_share(false,.65f),WithinAbs(1.65,.0001));
+}
+
+TEST_CASE("A flat spot passes under load once a turn, a seized diff disables only its axle", "[race][car_damage]") {
+    FlatSpot flat;
+    flat.step(.01f,50,15,.3f,200,3000);
+    CHECK(flat.loss()==0);
+    flat.step(.01f,0,15,.3f,1000,3000);
+    const float depth=flat.loss();
+    CHECK(depth>0);
+    flat.step(.1f,31.415926f,10,.3f,0,3000);
+    CHECK(flat.loss()==0);
+    flat.step(.1f,31.415926f,10,.3f,0,3000);
+    CHECK_THAT(flat.loss(),WithinAbs(depth,1e-6));
+    car_engine::RunningGear gear;
+    gear.axle_twist(1,.41f);
+    CHECK(gear.transmission(0)==1);
+    CHECK(gear.transmission(2)==0);
+    CHECK(gear.transmission(3)==0);
+}
 
 namespace {
 const race_track::Track& home_track() {

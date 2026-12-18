@@ -387,7 +387,9 @@ TEST_CASE("the pieces' rule finds bumpers, bonnet, mirrors and doors", "[car_dam
     CHECK(piece_of(s, { 1.0f, 0.95f, -0.5f }) == kMirrorR);
     CHECK(piece_of(s, { -0.9f, 0.7f, 0.0f }) == kDoorL);
     CHECK(piece_of(s, { 0.0f, 1.4f, 0.3f }) == kFixed);   // the roof
-    CHECK(piece_of(s, { 0.0f, 0.65f, -2.25f }) == kFixed); // the lamps over the bumper
+    CHECK(piece_of(s, { 0.0f, 0.65f, -2.25f }) == kGrille);
+    CHECK(piece_of(s, { 0.80f, 0.65f, -2.25f }) == kFixed); // the lamps beside the grille
+    CHECK(piece_of(s, { -0.80f, 0.65f, -2.25f }) == kFixed);
 }
 
 // ---- what is behind a piece that came off (engine/car_inner_parts.h, 2026-12-09): a few real parts, never out of

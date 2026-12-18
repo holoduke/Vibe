@@ -12,7 +12,10 @@ namespace vibe::car_damage {
 
 // Welded skins that can buckle independently of the detachable pieces.
 // Classify in the rest frame, before a roll or side hit changes the outline.
-enum class SkinPanel : uint8_t { Frame, Roof, LeftQuarter, RightQuarter, LeftSill, RightSill, LeftPillar, RightPillar };
+enum class SkinPanel : uint8_t {
+    Frame, Roof, LeftQuarter, RightQuarter, LeftSill, RightSill, LeftPillar, RightPillar,
+    LeftRail, RightRail, LeftArch, RightArch, Nose, Tail
+};
 
 inline SkinPanel skin_panel(const Shape& s,glm::vec3 p) {
     const float axle=.5f*(s.wheel[2].z+s.wheel[3].z);
@@ -20,7 +23,12 @@ inline SkinPanel skin_panel(const Shape& s,glm::vec3 p) {
     const float width=std::abs(p.x)/std::max(.3f,s.hull_x);
     const bool left=p.x<0;
     if (p.y>s.hi.y-.15f && width<.82f && p.z>front && p.z<axle+.28f) return SkinPanel::Roof;
+    if (p.y>s.hi.y-.13f && p.z>front && p.z<axle+.28f) return left ? SkinPanel::LeftRail:SkinPanel::RightRail;
+    if (p.z<front-s.wheel_r && p.y>.16f) return SkinPanel::Nose;
+    if (p.z>axle+s.wheel_r && p.y>.16f) return SkinPanel::Tail;
     if (width<.62f) return SkinPanel::Frame;
+    if (width>.78f && std::abs(p.z-axle)<.85f*s.wheel_r && p.y<2.6f*s.wheel_r)
+        return left ? SkinPanel::LeftArch:SkinPanel::RightArch;
     if (p.y<.33f && p.z>front+s.wheel_r && p.z<axle-s.wheel_r)
         return left ? SkinPanel::LeftSill:SkinPanel::RightSill;
     if (p.y>s.seat.y-.08f && p.z>front && p.z<axle+.22f)
@@ -64,8 +72,10 @@ inline glm::vec3 panel_relief(SkinPanel panel,int piece,glm::vec3 p,const std::v
     const bool pillar=panel==SkinPanel::LeftPillar || panel==SkinPanel::RightPillar;
     const bool sill=panel==SkinPanel::LeftSill || panel==SkinPanel::RightSill;
     const bool lid=roof || piece==kBonnet || piece==kBoot;
-    const bool bumper=piece==kBumperF || piece==kBumperR;
-    const float compliance=pillar ? .32f:sill ? .51f:roof ? 1.12f:bumper ? .74f:1.f;
+    const bool bumper=piece==kBumperF || piece==kBumperR || panel==SkinPanel::Nose || panel==SkinPanel::Tail;
+    const bool arch=panel==SkinPanel::LeftArch || panel==SkinPanel::RightArch;
+    const bool rail=panel==SkinPanel::LeftRail || panel==SkinPanel::RightRail;
+    const float compliance=pillar ? .32f:sill ? .51f:roof ? 1.12f:bumper ? .74f:arch ? 1.29f:rail ? .42f:1.f;
     float best=0;
     glm::vec3 delta(0);
     for (const auto& m:marks) {
@@ -91,10 +101,34 @@ inline glm::vec3 panel_relief(SkinPanel panel,int piece,glm::vec3 p,const std::v
         const float ridge=1.f-glm::smoothstep(.008f,.16f,std::abs(std::abs(v)-.31f+.22f*u*u));
         const float rake=ridge*glm::smoothstep(.15f,.44f,std::abs(u));
         delta=m.dir*(strength*compliance*(.019f*bowl-.010f*lip-.013f*rake));
+        if (arch || rail) {
+            const float peel=glm::smoothstep(.078f,.21f,strain)*strength;
+            delta.x+=(p.x<0 ? -1.f:1.f)*peel*(arch ? .063f:.024f);
+            delta.y+=peel*.018f;
+            scratch=std::max(scratch,peel*.85f);
+        }
         // Paint splits along the tensile ridge, leaving clear coat between folds.
         scratch=std::max(scratch,strength*(.54f*lip+.72f*rake));
     }
     return delta;
+}
+
+// Two leaves of a shortened bonnet meet in a transverse ridge. Keep both
+// ends attached and let the struck side rise first in an offset collision.
+inline glm::vec3 bonnet_fold(glm::vec3 p,glm::vec3 centre,glm::vec3 half,const std::vector<Mark>& marks) {
+    if (half.z<.12f || half.x<.1f) return {};
+    const float u=std::clamp((p.z-centre.z)/half.z,-1.f,1.f);
+    float load=0,offset=0;
+    for (const auto& m:marks) {
+        if (m.dir.z<.45f || m.p.z>centre.z || m.p.z<centre.z-half.z-1.1f) continue;
+        float crush=std::max(m.shortening,.65f*m.dent)*m.dir.z;
+        float extent=1-glm::smoothstep(.15f,.4f+half.x+m.r,std::abs(m.p.x-p.x));
+        if (crush*extent>load) { load=crush*extent; offset=std::clamp(m.p.x/half.x,-1.f,1.f); }
+    }
+    const float fold=glm::smoothstep(.045f,.20f,load);
+    const float peak=offset*.16f*std::clamp((p.x-centre.x)/half.x,-1.f,1.f);
+    const float tent=std::max(0.f,1-std::abs(u-peak)/(u<peak ? 1+peak:1-peak));
+    return {0.f,fold*tent*std::min(.28f,.47f*half.z),fold*.065f*tent};
 }
 
 // Prepare an irregular fracture line along existing triangle edges.

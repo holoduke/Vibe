@@ -20,8 +20,11 @@ inline glm::vec3 cradle_shift(const Cage& cage,bool rear,glm::vec3 p,glm::vec3 p
     const auto d=centre(end)-centre(rear ? end-8:8);
     const float sign=rear ? -1.f:1.f;
     float crush=d.z*sign;
+    const float offset=std::clamp((move(end).z-move(end+1).z)*sign,-.36f,.36f);
+    const float roll=std::clamp((p.x-pivot.x)/std::max(.05f,half.x),-1.f,1.f);
     return mask*glm::smoothstep(.09f,.47f,crush)*glm::vec3(
-        std::clamp(.17f*d.x,-.054f,.054f),-.034f,sign*std::min(.12f,.22f*crush));
+        std::clamp(.17f*d.x+.08f*offset,-.064f,.064f),-.034f+.05f*offset*roll,
+        sign*std::clamp(.22f*crush-.16f*roll*offset,0.f,.135f));
 }
 
 // Secondary shell solved in the damage worker. Coordinates follow a

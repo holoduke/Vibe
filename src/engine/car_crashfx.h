@@ -194,8 +194,8 @@ inline bool event_ok(const Unpacked& u) {
     if (u.key == 0) return false;
     if (u.what == kWheelOff) return u.index < 4;
     if (u.what == kPane) return u.index < 6;
-    if (u.what == kReleasePose || u.what == kRestPose) return u.index>0 && u.index!=11 && u.index<16 && u.value==1;
-    if (u.what == kPanelOff) return u.index>0 && u.index<=10 && u.value==1;
+    if (u.what == kReleasePose || u.what == kRestPose) return u.index>0 && u.index<16 && u.value==1;
+    if (u.what == kPanelOff) return u.index>0 && u.index<12 && u.value==1;
     if (u.what == kFire) return u.index == 0 && u.value <= kFireOut;
     return false;
 }

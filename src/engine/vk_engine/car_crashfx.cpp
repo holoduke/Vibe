@@ -244,7 +244,7 @@ void VulkanEngine::car_crashfx_event(const net::Event& e) {
         if (glm::length(v) < 80.0f && glm::length(w) < 200.0f) { C->wthrow_v[u.index] = v; C->wthrow_w[u.index] = w; C->wthrow_set[u.index] = true; }
         if (!(s.lost & bit)) { s.lost |= bit; s.wheel_hp[u.index] = 0.0f; ++s.gen; ++C->changes; C->placed_dirty = true; }
     } else if (u.what==crashfx::kPanelOff) {
-        static_assert(car_damage::kPieces==11);
+        static_assert(car_damage::kPieces==12); // grille is the last panel before the four wheel bits
         const uint16_t bit=uint16_t(1u<<u.index);
         const glm::vec3 v(e.a[0],e.a[1],e.a[2]), spin(e.b[0],e.b[1],e.b[2]);
         if ((C->lost_seen&bit) || !(glm::length(v)<180.f && glm::length(spin)<250.f)) return;
@@ -663,6 +663,19 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                     s.count=1+s.count/2; s.size=.013f; s.vel_jit=4.8f;
                     s.color=glm::vec3(.49f,.50f,.53f);
                     gpup::emit(s);
+                    // Torn strips of painted trim and a brief fan of hot
+                    // fragments follow the seam sideways across the road.
+                    const auto tangent=glm::cross(h.n_out,glm::vec3(0,1,0));
+                    for (float side:{-1.f,1.f}) {
+                        s.kind=gpup::Debris; s.size=.046f; s.count=uint32_t(std::clamp(int(h.closing/9),1,5));
+                        s.life=3.5f; s.vel=h.n_out*1.6f+tangent*(side*2.7f)+glm::vec3(0,1.35f,0);
+                        s.vel_jit=1.6f; s.color=glm::vec3(.095f,.099f,.108f);
+                        gpup::emit(s);
+                        s.kind=gpup::Spark; s.count*=3; s.size=.005f; s.life=.24f;
+                        s.vel+=tangent*(side*std::min(10.f,.24f*h.closing));
+                        s.color=glm::vec3(1,.42f,.09f);
+                        gpup::emit(s); g_sparks+=s.count;
+                    }
                 }
             }
         }

@@ -21,6 +21,8 @@
 #include <vector>
 
 namespace vibe {
+struct TrackSetup;
+struct Stint;
 
 namespace car_response { struct SteeringInput; }
 
@@ -429,6 +431,7 @@ public:
     void     vehicle_teleport(glm::vec3 position, float yaw, float roll = 0.0f);      // (roll: about its own length - tests: dropped on its roof)
     void     vehicle_service();    // stationary pit stop or new race, rebuild bent structure and running gear
     float    vehicle_hottest_disc() const;
+    void     vehicle_track_setup(const TrackSetup&,float draft,Stint* report=nullptr);
     void     vehicle_shift(glm::vec3 delta);
     void     vehicle_impulse(glm::vec3 impulse, glm::vec3 at);
     void     vehicle_push(glm::vec3 impulse);                                         // ... through its centre of mass: it does not turn or pitch (tests: a car set rolling)
