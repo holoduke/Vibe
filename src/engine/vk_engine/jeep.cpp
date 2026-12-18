@@ -5909,6 +5909,10 @@ void VulkanEngine::npc_cars_init() {
     for (JeepState* c : jeep_all_) if (dir_kind(c->dir) == npc::kJeep) { jm = c; break; }
     for (int i = 0; jm && i < 3; ++i) npc_car_add(*jm);
     for (int i = 0; g_tow_model && i < npc::Works::kTows; ++i) npc_car_add(*TOW_MODEL);
+    for (JeepState* c : jeep_all_) if (c->dir == "assets/crashtender") {
+        for (int i=0; i<npc::FireService::fleet; ++i) npc_car_add(*c);
+        break;
+    }
     for (int i = 0; g_police_model && i < kPolicePool; ++i) npc_car_add(*POLICE_MODEL);      // (2026-12-10: the police cars - the traffic's two, the hunt's added ones: wanted_world.cpp kMaxAdded)
     for (auto* m : g_reserve) if (m)
         for (int i=0;i<2;++i) npc_car_add(*static_cast<JeepState*>(m));
@@ -5991,6 +5995,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
         if (c.agent >= 0 && c.agent < int(views.size()) && !views[size_t(c.agent)].hidden && holds_body(k)) continue;
         const bool changed = c.agent >= 0 && c.agent < int(views.size()) &&
             (((c.car->shuttle_slot >= 0) != bool(views[size_t(c.agent)].style & npc::kCarBus)) ||
+             ((c.car->dir=="assets/crashtender") != (views[size_t(c.agent)].look==npc::kFireLook)) ||
              ((views[size_t(c.agent)].style & npc::kCarPolice) && g_police_model &&
               dir_kind(c.car->dir)!=police_model_kind(views[size_t(c.agent)].look)));
         // (2026-12-14: a parked car that drives off - a commuter backing out of its bay - keeps the model it stood as:
@@ -6034,6 +6039,11 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
             if (npc_cars_[k].agent >= 0 || (npc_cars_[k].car->shuttle_slot >= 0) != shuttle) continue;
             if (shuttle) { pick = int(k); break; }
             if (npc_cars_[k].still && !standing(v)) continue;      // (one that moves: only the pool for cars that move)
+            if (npc_cars_[k].car->dir=="assets/crashtender") {
+                if (v.look==npc::kFireLook) { pick=int(k); break; }
+                continue;
+            }
+            if (v.look==npc::kFireLook) continue;
             if ((dir_kind(npc_cars_[k].car->dir) == npc::kAmbulance) != (npc::car_kind(v.look) == npc::kAmbulance)) continue;      // (an ambulance's model only for an ambulance, and an ambulance only as one)
             const int model=dir_kind(npc_cars_[k].car->dir);
             if ((v.style & npc::kCarPolice) && g_police_model) {
@@ -6067,7 +6077,8 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
         c.car->snow = (v.pose == npc::Pose::Drive && std::abs(v.speed) > 2.0f) ? 0.0f : 1.0f;      // (one that is under way has driven its snow off)
         c.car->posed = false;                                  // (it jumps there: no motion from where it was)
         int ptex = -6;      // (the military police: olive drab, matte; an ambulance white; the finish: car_kinds.h car_finish)
-        const glm::vec3 paint = shuttle ? glm::vec3(.93f,.94f,.95f) : npc_paint_of(v.look, (v.style & npc::kCarPolice) != 0, (v.style & npc::kCarAmbulance) != 0, ptex);
+        const glm::vec3 paint = v.look==npc::kFireLook ? glm::vec3(.76f,.028f,.012f) :
+            shuttle ? glm::vec3(.93f,.94f,.95f) : npc_paint_of(v.look, (v.style & npc::kCarPolice) != 0, (v.style & npc::kCarAmbulance) != 0, ptex);
         paint_car(jeep_draw_, *c.car, paint, ptex);
     }
     });

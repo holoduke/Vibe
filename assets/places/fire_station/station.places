@@ -1,0 +1,16 @@
+place fire_station
+  order 131
+  shape rect 1527.133 1803.129 1575.133 1851.129
+  clear rocks 8
+  clear props 5
+  clear trees 7
+  at 1551.133 65.90 1827.129
+  ground flat 65.72 blend 17 west 12
+  woods 6 22
+
+place fire_apron
+  order 132
+  shape rect 1527.35 1803.35 1574.9 1850.9
+  tag roadside
+  tag paving
+  ground sink 0.40 feather -0.8 -0.3

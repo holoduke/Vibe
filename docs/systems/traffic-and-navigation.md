@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## South Highway fire and rescue
+
+The [fire station](../../assets/places/fire_station/place.pkg) is a streamed two-bay building at (1551.133, 65.90, 1827.129). The west apron meets the south highway via `fire_station/access`. Rebuild both levels and the collision sidecar with `tools/fire_station/make_station.py` in Blender. The crew shares the emergency service's road graph and the NPC vehicle space.
+
+[FireService](../../src/npc/fire_response.h) ranks reachable calls by urgency and distance. Each engine reserves one incident and carries 4,300 litres. It slows before turns, checks its swept path for stopped vehicles, and checks its body against traffic and people before moving. It returns and backs into its own bay after a call. The game scans vehicle damage and persistent ground fires five times per second. A truck needs a road within 39 metres of a fire and a clear arc for its monitor.
+
+The monitor solves the launch velocity for gravity and linear drag relative to the wind. Water travels as 60 volume parcels per second at 32 litres per second. A static obstacle intercepts the stream before it can cool the target. Spray visuals only run near the camera. The service runs on the authoritative machine with the ambulance simulation. Its vehicles have local views and no dedicated network snapshots yet.
+
 ## People and cars that live their own life: the NPC engine (2026-11-24)
 
 **`src/npc/npc.h`, `npc.cpp`** - in `vibe_core`, no Vulkan, physics or network in it. Up to 100 agents (`kMaxAgents`), fixed steps of 0.1 s, a seeded generator: the same seed and number of steps give the same world. It is given

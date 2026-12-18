@@ -92,6 +92,7 @@ struct FirePatch {
 };
 void fire_candidates(glm::vec3 eye, float range, uint64_t previous, std::vector<FirePatch>& out);
 bool claim_fire(const FirePatch& patch);
+void cool_fire(uint64_t id, float litres);
 bool fluid_fire_at(glm::vec3 origin);
 void tick_fires(float dt);
 size_t fire_count();

@@ -80,6 +80,8 @@ inline int car_show_kind(uint8_t look) {
 }
 // The look of a recovery truck (one livery for all of them), and an SUV's look moved to the nearest jeep slot.
 constexpr uint8_t kTowLook = uint8_t(kTowSlot * kCarKinds + kTruck);
+// Local emergency-service views share ambulance lights, never its body.
+constexpr uint8_t kFireLook = uint8_t(20 * kCarKinds + kAmbulance);
 inline uint8_t car_look_jeep(uint8_t look) { const int s = int(look / kCarKinds) % 21; return uint8_t((s - s % 3 + 2) % 21 * kCarKinds + kSuv); }
 // What a shown kind is on the wire and to the NPC engine.
 inline int car_wire_kind(int show) { return show == kMuscle ? int(kSaloon) : show == kJeep ? int(kSuv) : show == kTow ? int(kTruck) : show; }

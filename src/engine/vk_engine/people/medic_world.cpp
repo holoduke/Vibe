@@ -25,6 +25,11 @@
 #include "engine/vk_engine/rock_formations.h"      // (rockf::instances: what stands beside a road)
 #include "engine/vk_engine/state/medic.h"
 #include "engine/highway.h"
+#include "engine/vk_engine/state/car_damage.h"
+#include "engine/vk_engine/state/jeep.h"
+#include "engine/car_crashfx.h"
+#include "engine/fire_plume.h"
+#include "engine/world_places.h"
 #include "engine/terrain.h"
 #include "engine/tower_access.h"
 #include "engine/globe.h"
@@ -43,6 +48,8 @@
 #include <string>
 
 namespace vibe {
+
+npc::VehicleSpace* vspace_ptr();
 
 namespace {
 const glm::vec3 kAway(0.0f, -20000.0f, 0.0f);
@@ -161,6 +168,13 @@ void VulkanEngine::medic_obstacles(std::vector<npc::Obstacle>& obs) const {
         o.vel = glm::vec3(std::sin(u.yaw), 0.0f, -std::cos(u.yaw)) * u.speed;
         o.half_w = 1.02f; o.half_l = 2.70f;
         obs.push_back(o);
+    }
+    if (medic_->fire.placed) for (int i=0;i<npc::FireService::fleet;++i) {
+        const auto& t=medic_->fire.trucks[i];
+        npc::Obstacle truck;
+        truck.id=61000u+i; truck.pos=t.p-t.forward()*1.22f; truck.yaw=t.yaw;
+        truck.vel=t.forward()*t.speed; truck.half_w=1.81f; truck.half_l=5.84f;
+        obs.push_back(truck);
     }
 }
 
@@ -296,6 +310,80 @@ void VulkanEngine::medic_tick(float dt, float fast) {
     static const bool cam_hold = std::getenv("VIBE_MEDIC_CAM") && (std::string(std::getenv("VIBE_MEDIC_CAM")) == "hold" || std::string(std::getenv("VIBE_MEDIC_CAM")) == "walk");
     srv().attach(&M);                             // (the server module steps them - server::Server::step_medic)
     srv().step_medic(cam_hold && S.cam_done ? 0.0f : dt * fast);
+    // The fire service shares the emergency road graph and the guarded
+    // vehicle space. A fire id never outlives the observed emitter.
+    auto& brigade=S.fire;
+    if (!brigade.placed && highway::road_line("fire_station/access")>=0)
+        brigade.init(places::home().origin("fire_station"));
+    if (brigade.placed && !M.replica() && globe::current().home) {
+        const float delta=dt*fast;
+        if ((S.scan-=delta)<=0) {
+            S.scan=.2f;
+            S.alarms.clear();
+            gpup::fire_candidates(brigade.base,20000.f,0,S.patches);
+            if (cdmg_) for (auto& [key,damage] : cdmg_->cars) {
+                const auto& car=*static_cast<const JeepState*>(key);
+                const auto& s=damage->st;
+                if (!car.posed || !damage->model || car.dir=="assets/crashtender") continue;
+                const bool fuel=(!s.exploded && s.burn>=.6f) || (s.exploded && damage->since_blast<60.f);
+                if (!fuel && s.fire!=crashfx::kBurning && s.fire!=crashfx::kSmoulder) continue;
+                const glm::vec3 at=glm::vec3(car.st.body*glm::vec4(0,1.05f,car.tune.rear_engine ? 1.f:-1.f,1));
+                S.alarms.push_back({uint64_t(reinterpret_cast<uintptr_t>(key)),at,s.fire_total?1.5f:1.f,true});
+            }
+            for (const auto& patch:S.patches) {
+                // A blast and its burning wreck can occupy one scene.
+                if (std::any_of(S.alarms.begin(),S.alarms.end(),[&](const auto& a){return glm::distance(a.at,patch.pos)<4.f;})) continue;
+                S.alarms.push_back({patch.id,patch.pos+glm::vec3(0,.64f,0),patch.intensity,false});
+            }
+        }
+        auto obstructed=[&](glm::vec3 a,glm::vec3 b) {
+            const float length=glm::length(b-a);
+            return physics_ && length>.001f && physics_->raycast_static(a,(b-a)/length,length).hit;
+        };
+        auto cool=[&](const npc::FireCall& call,float litres) {
+            for (const auto& patch:S.patches)
+                if (glm::distance(patch.pos,call.at)<4.f) gpup::cool_fire(patch.id,litres);
+            if (!call.vehicle || !cdmg_) return;
+            auto it=cdmg_->cars.find(reinterpret_cast<const void*>(uintptr_t(call.id)));
+            if (it==cdmg_->cars.end()) return;
+            auto& damage=*it->second;
+            auto& s=damage.st;
+            if (s.exploded) damage.since_blast+=litres*.45f;
+            else if (s.burn>0) s.burn=std::max(0.f,s.burn-litres*.012f);
+            if (s.fire==crashfx::kBurning || s.fire==crashfx::kSmoulder) {
+                // Enter the normal die-down and residual-smoke stages.
+                const float end=crashfx::fire_end(s.fire_total);
+                const float duration=s.fire_total ? 180.f:100.f;
+                s.fire_age=std::min(end,std::max(0.f,s.fire_age)+litres*end/duration);
+            }
+        };
+        brigade.update(delta,M.roads(),vspace_ptr(),S.alarms,fire_plume::road_wind(wind_vel_),obstructed,cool);
+        for (auto& truck:brigade.trucks) {
+            const auto& jet=truck.jet;
+            if (!gpup::on() || !jet.count || glm::distance(truck.p,player_.eye_position())>320.f) continue;
+            if ((truck.spray_time-=dt)>0)continue;
+            truck.spray_time=1.f/45;
+            gpup::Burst drops;
+            drops.kind=gpup::Spray;
+            drops.color={.72f,.88f,.98f};
+            drops.size=.09f; drops.life=.075f; drops.vel_jit=.36f;
+            drops.count=5;
+            for (unsigned j=0;j<jet.count;j+=2) {
+                const auto& p=jet.at(j);
+                drops.pos=p.p;
+                drops.vel=p.v;
+                drops.pos_jit=glm::vec3(.025f+.14f*p.age);
+                gpup::emit(drops);
+            }
+            if (jet.hit>0) {
+                drops.pos=jet.splash; drops.vel={0,2.1f,0};
+                drops.vel_jit=2.8f; drops.size=.065f; drops.life=.43f;
+                drops.count=21;
+                gpup::emit(drops);
+            }
+        }
+    }
+
     { std::istringstream rs(M.roads().take_route_log()); for (std::string ln; std::getline(rs, ln);) log::warnf("[medic] %s", ln.c_str()); }      // (npc/road_graph.h: a drive with no legal way)
     if (role == net::Role::Host && (S.send -= dt) <= 0.0f) {
         S.send = 0.25f;
@@ -387,6 +475,21 @@ void VulkanEngine::medic_views(std::vector<npc::View>& views) {
             p.item = uint8_t(c == 0 ? npc::Item::Toolbox : npc::Item::Bag);      // (the defibrillator's case, the medical bag: never a weapon - npc_world.cpp arms only soldiers)
             if (k < size_t(npc::Medic::kFleet) && S.crew[k*2+c].hide > 0.f) p.hidden = true;
             views.push_back(p);
+        }
+    }
+    if (S.fire.placed) {
+        S.fire.first=views.size();
+        for (auto& truck:S.fire.trucks) {
+            npc::View car;
+            car.id=uint16_t(views.size());
+            car.kind=npc::Kind::Car;
+            car.pose=truck.phase==npc::FireService::Ready || truck.phase==npc::FireService::Refill ? npc::Pose::Park:npc::Pose::Drive;
+            car.look=npc::kFireLook;
+            car.style=npc::kCarAmbulance | (truck.phase==npc::FireService::Respond ? npc::kCarSiren :
+                      truck.phase==npc::FireService::Pump ? npc::kCarLights:0);
+            car.pos=truck.p; car.yaw=truck.yaw; car.speed=truck.speed;
+            car.car=npc::kNoCar;
+            views.push_back(car);
         }
     }
 }

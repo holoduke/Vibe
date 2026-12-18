@@ -106,6 +106,7 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    if (x>1502 && x<1601 && z>1778 && z<1877) return true; // fire station terrace, planting and apron
     // Northbank's terrace and the two hills projecting beyond its northern edge.
     if (x>-90 && x<1360 && z>-4640 && z<-3360) return true;
     if (x>440 && x<1355 && z>-4825 && z<-4640) return true;
@@ -868,7 +869,10 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     // The parking slab reaches z=-3516. Only the ground beneath it is sunk.
     CHECK(std::abs(R.ground(40.f,680.f,-3521.f)-59.68f)<.001f);
     CHECK(std::abs(R.ground(40.f,680.f,-3513.f)-60.f)<.001f);
-    CHECK(print == 11586902429437832634ull);
+    // South highway firehouse, with the ground sunk underneath the apron.
+    CHECK(std::abs(R.ground(34.f,1551.133f,1827.129f)-65.32f)<.001f);
+    CHECK(std::abs(R.ground(36.f,1527.17f,1827.129f)-65.72f)<.001f);
+    CHECK(print == 17510214127788586698ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

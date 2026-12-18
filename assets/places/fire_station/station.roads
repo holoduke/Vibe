@@ -1,0 +1,11 @@
+road access
+  from south
+  width 8
+  reach 70
+  chainage 89500
+  leave 1488.5 1822
+  square 7 15
+  via 1515 1827.129
+  arrive 1527.133 65.9 1827.129
+  ease 3 8
+  end 10

@@ -110,6 +110,14 @@ void fire_candidates(glm::vec3 eye, float range, uint64_t previous, std::vector<
     std::sort(out.begin(), out.end(), [&](const FirePatch& a, const FirePatch& b) { return score(a) < score(b); });
 }
 
+void cool_fire(uint64_t id, float litres) {
+    if (litres <= 0) return;
+    for (Fire& f : g_fires) if (f.id == id) {
+        f.t = std::min(f.life, f.t + litres * f.life / std::max(64.f, 95.f * f.size));
+        return;
+    }
+}
+
 bool claim_fire(const FirePatch& patch) {
     for (Fire& f : g_fires) if (f.id == patch.id) {
         if (f.in_volume) return false;

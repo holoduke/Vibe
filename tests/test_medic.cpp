@@ -8,6 +8,75 @@
 #include <vector>
 
 #include "npc/medic.h"
+#include "npc/fire_response.h"
+
+TEST_CASE("A water monitor accounts for flight time, wind, obstructions and tank capacity", "[fire]") {
+    using namespace vibe::npc;
+    for (float range : {9.f,24.f,36.f}) {
+        PumpStream jet;
+        const glm::vec3 source(0,3.6f,0), target(range,.8f,0), wind(0,0,9);
+        float tank=90.f, water=0;
+        for (int i=0;i<190;++i) {
+            water+=jet.advance(1.f/60,source,target,wind,tank,[](auto,auto){return false;});
+            if (i<10) CHECK(water==0);
+        }
+        CHECK(water>40);
+        CHECK(water+tank<=90.001f);
+        CHECK(tank>=0);
+        PumpStream wall;
+        tank=90;
+        for (int i=0;i<160;++i) wall.advance(1.f/60,source,target,wind,tank,[](auto,auto b){return b.x>5;});
+        CHECK(wall.wet==0);
+        CHECK(wall.hit>0);
+    }
+}
+
+TEST_CASE("The engines reserve separate calls, stop for people, pump and return to their own bays", "[fire]") {
+    using namespace vibe::npc;
+    RoadGraph graph;
+    RoadGraph::LineIn link;
+    for (int x=-352;x<=-24;x+=4)link.pts.push_back({float(x),0,0});
+    graph.build({link});
+    VehicleSpace space;
+    FireService f;
+    f.init({0,0,0});
+    std::vector<FireCall> jobs={{3,{-200,1,6},1,true},{4,{-110,1,-9},1,false}};
+    auto step=[&] {
+        f.update(1.f/30,graph,&space,jobs,glm::vec3(0),[](auto,auto){return false;},[](auto,float){});
+    };
+    VBox walker;
+    walker.key=vs_key(VSys::Walker,429);
+    walker.flags=kVsPerson;
+    walker.c={-3,-6}; walker.hl=walker.hw=.36f;
+    space.put(walker);
+    for(int i=0;i<130;++i)step();
+    CAPTURE(graph.size(),f.trucks[0].call,f.trucks[0].p.x);
+    CHECK(f.trucks[0].blocked>0);
+    CHECK(f.trucks[0].p.x>1.f);
+    space.drop(walker.key);
+    bool separate=false;
+    for(int i=0;i<900;++i) {
+        step();
+        if(f.trucks[0].call && f.trucks[1].call) {
+            separate=true;
+            REQUIRE(f.trucks[0].call!=f.trucks[1].call);
+        }
+        if(f.trucks[0].jet.wet>20 && f.trucks[1].jet.wet>20)break;
+    }
+    CHECK(separate);
+    for(const auto& t:f.trucks) {
+        CAPTURE(t.call,t.p.x,t.p.z,t.blocked,int(t.phase));
+        CHECK(t.jet.wet>20);
+    }
+    jobs.clear();
+    for(int i=0;i<2100;++i)step();
+    for(const auto& t:f.trucks) {
+        CAPTURE(t.p.x,t.p.z,t.blocked,int(t.phase));
+        CHECK(t.phase==FireService::Ready);
+        CHECK(glm::distance(t.bay,t.p)<.2f);
+        CHECK(t.tank==FireService::capacity);
+    }
+}
 #include "npc/medic_rejoin.h"
 #include "npc/manoeuvre.h"
 #include "npc/road_graph.h"

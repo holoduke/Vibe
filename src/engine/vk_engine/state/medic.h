@@ -6,6 +6,8 @@
 #include "engine/vk_engine.h"
 
 #include "npc/medic.h"
+#include "npc/fire_response.h"
+#include "engine/gpu_particles.h"
 #include "game/npc_injury.h"
 
 #include <memory>
@@ -14,6 +16,10 @@
 namespace vibe {
 
 struct VulkanEngine::MedicState {
+    npc::FireService fire;
+    std::vector<npc::FireCall> alarms;
+    std::vector<gpup::FirePatch> patches;
+    float scan = 0;
     npc::MedicSite site;                   // (world coordinates; filled while the hospital is placed: rocket.cpp)
     bool      placed = false;              // the hospital is there
     glm::vec3 base{0.0f};                  // its origin

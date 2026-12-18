@@ -1,0 +1,26 @@
+vibe-place 2
+id fire_station
+version 1
+places station.places
+roads station.roads
+stream far station_far.mesh read 4600 free 5400
+stream main station.mesh read 720 free 980
+level near in 625 out 815 draw main:*
+level far draw far:*
+col station.col
+roomlights 120 175 night
+material fd_pier 24 0.95 0.91 0.82 tile 2.4
+material fd_floor 24 0.65 0.66 0.65 tile 3.2
+material fd_joint -1 0.09 0.10 0.11
+material fd_wall 24 0.84 0.28 0.17 tile 1.15
+material fd_clay 24 0.69 0.19 0.095 tile 1.2
+material fd_ochre 24 1.0 0.36 0.17 tile 1.1
+material fd_paint -1 0.68 0.022 0.009
+material fd_fascia -2 0.115 0.14 0.15
+material fd_glass -4 0.10 0.19 0.25
+material fd_steel -2 0.58 0.62 0.63
+material fd_brass -2 0.82 0.50 0.13
+material fd_white -1 0.88 0.88 0.82
+material fd_gold -1 0.99 0.59 0.045
+material fd_amber -1 1.0 0.85 0.63 glow 4.0 2.4 1.1 night lamp 4 4
+material fd_beacon -1 1.0 0.04 0.01 glow 3.4 0.15 0.02 day
