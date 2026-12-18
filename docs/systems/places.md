@@ -25,7 +25,11 @@ The Blender generator and impact code read the same [lane table](../../src/engin
 Each row gives local X, distance to the card and distance to the steel plate in metres. The plates
 stand 1.18 m east of each lane centre. The physics boxes stop projectiles. After a contact,
 `gallery_targets::material` selects wood or metal for the mark, particles and impact sound.
-Targets are fixed. The NPCs use their existing timed animation and audio cues.
+Targets are fixed. From 09:00 to 18:00 visitors fire in staggered sets of two to four shots.
+All lanes rest together for at least 24 seconds of each minute of practice. A person in the
+target field stops the clock for every lane. The field must stay clear for five seconds before
+anyone starts raising a rifle. [The session clock](../../src/npc/gallery.h) drives both the
+rifle poses and sounds, keeping the shot count unchanged throughout the interruption.
 
 Regenerate the package from the repository root with `blender -b --python tools/gallery/make_gallery.py`,
 then `vibe_placepack assets/places/gallery --far 560` and `vibe_navbake assets/places/gallery`.

@@ -101,7 +101,8 @@ namespace vibe {
 
 void police_station_setup(npc::World& w);      // (people/custody_world.cpp)
 
-static double gallery_time=0;
+static npc::gallery::Session gallery_session;
+static glm::vec3 gallery_origin{};
 static street_cats::Colony street_colony;
 static street_cats::Renderer street_cat_renderer;
 void destroy_street_cats(VmaAllocator allocator) {
@@ -1209,6 +1210,8 @@ void VulkanEngine::npc_tick(float dt) {
         static const bool no_npc = std::getenv("VIBE_NO_NPC") != nullptr;
         if (!highway::ready() || station_pos_ == glm::vec3(0.0f) || no_npc) return;
         npc_ = std::make_unique<npc::World>();
+        gallery_session={};
+        gallery_origin=places::home().origin("gallery",glm::vec3(0.f));
         const bool scripted=opts_.max_frames>0 || !opts_.screenshot_path.empty() || opts_.autodemo_seconds>0;
         npc_->configure_town(showcase::active || (scripted && !std::getenv("VIBE_CFG")) ? std::string{} : std::string(kSettingsPath)+".town",jobs::parallel_for,0);
         // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
@@ -1627,15 +1630,38 @@ void VulkanEngine::npc_tick(float dt) {
             seen=true;
         }
     }
-    const double previous=gallery_time;
-    gallery_time += std::max(0.f,dt);
-    if (npc::gallery::open(npc_hours) && dt>0.f && dt<.25f) {
-        for (const auto& guest : npc_views_) {
-            if (guest.hidden || guest.kind!=npc::Kind::Person || guest.style!=npc::gallery::style ||
-                guest.pose!=npc::Pose::Stand || guest.act!=npc::Act::None) continue;
-            if (npc::gallery::beat(previous,guest.id).sequence!=npc::gallery::beat(gallery_time,guest.id).sequence)
-                play_rifle_shot(guest.pos+glm::vec3(0,1.4f,0),false);
+    // Stop the whole line when a player or pedestrian is in front of the
+    // benches. Check everyone before emitting a cue, regardless of view order.
+    {
+        std::array<const npc::View*,6> guests{};
+        size_t count=0;
+        bool blocked=false;
+        if (npc::gallery::open(npc_hours)) {
+            for (size_t i=0;i<npc_views_.size();++i) {
+                const auto& guest=npc_views_[i];
+                if (guest.hidden || guest.kind!=npc::Kind::Person) continue;
+                const auto p=guest.pos-gallery_origin;
+                if (npc::gallery::downrange(p)) blocked=true;
+                if (guest.style!=npc::gallery::style || guest.pose!=npc::Pose::Stand ||
+                    guest.act!=npc::Act::None || !npc::gallery::at_bays(p)) continue;
+                if (npc::mood_of(guest.mood)!=npc::Mood::Calm ||
+                    (i<npc::kMaxViews && (npc_gone_[i]>0.f || npc_injury_[i].person(guest.id,guest.look)))) {
+                    blocked=true;
+                    continue;
+                }
+                if (count<guests.size()) guests[count++]=&guest;
+            }
         }
+        if (count) {
+            blocked |= npc::gallery::downrange(player_.position-gallery_origin);
+            if (mp_) for (const auto& a:mp_->avatars)
+                if (a.id && a.present && npc::gallery::downrange(glm::vec3(a.st.px,a.st.py,a.st.pz)-gallery_origin))
+                    blocked=true;
+        }
+        gallery_session.step(dt,count!=0,blocked);
+        for (size_t i=0;i<count;++i)
+            if (gallery_session.fired(guests[i]->id))
+                play_rifle_shot(guests[i]->pos+glm::vec3(0,1.4f,0),false);
     }
     // VIBE_LOG_CAR_SHOW=1: how evenly the cars are shown (npc/car_show.h) - every 5 s, per band of distance from the eye (to 300 m, to 900 m, beyond): the cars seen, the frames in which one went further than its pace allows (a LEAP: over 1.5 times its pace and half a metre), the largest
     if (static const bool lg = std::getenv("VIBE_LOG_CAR_SHOW") != nullptr; lg && dt > 0.0f) {
@@ -2934,9 +2960,10 @@ void VulkanEngine::npc_pose(float dt) {
         const auto* injury = wound && near_[k].car < 0 && v.kind == npc::Kind::Person &&
             v.pose != npc::Pose::Sit && !v.hidden && wound->person(v.id,v.look) ? wound : nullptr;
         const bool crawling = injury && injury->gait.low > .1f;
-        const bool performing = !crawling && !aims_w && near_[k].car < 0 && v.style==npc::gallery::style &&
-                                v.pose==npc::Pose::Stand && v.act==npc::Act::None && npc::gallery::open(g_npc_hours);
-        const auto beat = performing ? npc::gallery::beat(gallery_time,v.id) : npc::gallery::Beat{};
+        const bool performing = !injury && !aims_w && near_[k].car < 0 && v.style==npc::gallery::style &&
+                                v.pose==npc::Pose::Stand && v.act==npc::Act::None && npc::gallery::open(g_npc_hours) &&
+                                npc::mood_of(v.mood)==npc::Mood::Calm && npc::gallery::at_bays(v.pos-gallery_origin);
+        const auto beat = performing ? gallery_session.pose(v.id) : npc::gallery::Beat{};
         const bool aims = !crawling && (aims_w || beat.raised);
         if (performing) {
             // Gallery guests have no inventory weapon. Bypass the civilian

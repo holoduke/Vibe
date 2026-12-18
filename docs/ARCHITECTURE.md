@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Gull's Eye](systems/places.md#gulls-eye-rifle-range) has short practice sets, quiet breaks and a ceasefire when someone goes downrange.
+
 - 2026-12-18. [Gull's Eye](systems/places.md#gulls-eye-rifle-range) keeps hikers and fleeing pedestrians outside the target field.
 
 - 2026-12-18. [Close-up road surfaces](systems/roads.md#close-up-road-surfaces) keep loose ground stones from lifting asphalt and painted markings.

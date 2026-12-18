@@ -3475,6 +3475,11 @@ TEST_CASE("Gulls Eye keeps walkers off the lanes while visitors use the bays", "
     CHECK(guests==3);
     CHECK(passing>0);
     CHECK(fleeing>0);
+    w.set_time_of_day(18.f);
+    run(w,1.f);
+    for (const auto& person:w.state())
+        if (!person.hidden && person.kind==npc::Kind::Person)
+            CHECK(person.style!=npc::gallery::style);
     CHECK(w.sane());
 }
 

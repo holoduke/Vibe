@@ -8,7 +8,7 @@ namespace vibe::gallery_pose {
 // character's frame, where forward is -Z. Only the eyes wander between cues.
 inline constexpr float lane_yaw=3.14159265f;
 inline float pitch(const npc::gallery::Beat& beat) {
-    return -.32f+.325f*beat.lift;
+    return -.32f+.325f*beat.lift-.23f*beat.rest;
 }
 
 inline void apply(anim::CharacterAnimationInput& in,anim::WeaponDef& rifle,
@@ -46,10 +46,10 @@ inline void apply(anim::CharacterAnimationInput& in,anim::WeaponDef& rifle,
     rifle.fore_r=std::max(rifle.fore_r,.023f);
     rifle.l_thumb=glm::normalize(glm::vec3(-.32f,.48f,-1.f));
     rifle.ready_yaw=0.f;
-    rifle.ready_pitch=-.16f;
+    rifle.ready_pitch=-.16f-.14f*beat.rest;
     in.has_look_at=!beat.raised;
     in.look_id=21;
     in.look_weight=4.f;
-    in.look_at=in.eye_local+glm::vec3(1.7f*beat.glance,-1.f+1.1f*beat.lift,-20.f);
+    in.look_at=in.eye_local+glm::vec3((1.7f+4.f*beat.rest)*beat.glance,-1.f+1.1f*beat.lift-2.f*beat.rest,-20.f);
 }
 } // namespace vibe::gallery_pose

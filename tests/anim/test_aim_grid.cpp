@@ -229,8 +229,9 @@ TEST_CASE("Gulls Eye keeps both palms on the rifle through a lane cycle", "[anim
         CharacterAnimator actor(set);
         hold_probe::weapon_as_game(actor.weapon, true, true);
         float palm=0.f, butt=0.f, eye=0.f, lateral=0.f;
-        int aimed=0;
-        for (int i=0; i<=372; ++i) {
+        int aimed=0, rested=0;
+        // Two shots and then a full dip into the shared break.
+        for (int i=0; i<=840; ++i) {
             const auto cue=npc::gallery::beat(i/60.,0);
             CharacterAnimationInput in;
             in.dt=1.f/60.f;
@@ -252,6 +253,11 @@ TEST_CASE("Gulls Eye keeps both palms on the rifle through a lane cycle", "[anim
             if (i<30 || i%3) continue;
             const auto pose=hold_probe::drawn(set,actor,joints,false);
             palm=std::max({palm,pose.palm_off[0],pose.palm_off[1]});
+            if (cue.rest==1.f) {
+                ++rested;
+                CHECK_FALSE(in.aiming);
+                CHECK(actor.muzzle_direction().y<-.15f);
+            }
             if (cue.lift==1.f) {
                 ++aimed;
                 CHECK(in.look_at.x==0.f);
@@ -261,6 +267,7 @@ TEST_CASE("Gulls Eye keeps both palms on the rifle through a lane cycle", "[anim
             }
         }
         CAPTURE(name,palm,butt,eye,lateral);
+        CHECK(rested>10);
         CHECK(aimed>40);
         CHECK(palm<.01f);
         CHECK(butt<.04f);

@@ -571,6 +571,70 @@ TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", 
     }
 }
 
+TEST_CASE("Gulls Eye visitors take different sets and lower rifles for a common break", "[places][gallery]") {
+    using namespace vibe::npc::gallery;
+    for (uint32_t id : {0u,7u,27u,31u,802u}) {
+        int total=0;
+        for (int set=0;set<3;++set) {
+            const double start=set*set_seconds;
+            const auto prior=beat(start,id);
+            const auto end=beat(start+set_seconds,id);
+            const auto count=end.sequence-prior.sequence;
+            CHECK(count>=2);
+            CHECK(count<=4);
+            total+=int(count);
+            for (double t=36.;t<60.;t+=.1) {
+                const auto quiet=beat(start+t,id);
+                REQUIRE_FALSE(quiet.raised);
+                REQUIRE(quiet.sequence==end.sequence);
+                if (t<58.) REQUIRE(quiet.rest>.99f);
+            }
+        }
+        CHECK(total==9);
+    }
+}
+
+TEST_CASE("An occupied lane pauses all cues and requires five clear seconds", "[places][gallery]") {
+    using namespace vibe::npc::gallery;
+    CHECK(downrange({-12,1,25}));
+    CHECK(downrange({-25,0,105}));
+    CHECK_FALSE(downrange({-10,1,1}));
+    CHECK_FALSE(downrange({15,1,5}));
+    CHECK_FALSE(downrange({-12,30,25}));
+    CHECK(at_bays({-10,0,1}));
+    CHECK_FALSE(at_bays({-10,0,3}));
+    for (int fps : {24,60,144}) {
+        Session s;
+        const float dt=1.f/fps;
+        for (int i=0;i<int(3.30*fps);++i) s.step(dt,true,false);
+        REQUIRE(s.pose(0).raised);
+        for (int i=0;i<fps*10;++i) {
+            // Someone enters again just before the first hold would expire.
+            s.step(dt,true,i<fps || i==5*fps);
+            for (uint32_t guest : {0u,1u,2u}) {
+                if (s.fired(guest) || (i>fps && s.pose(guest).raised)) {
+                    CAPTURE(fps,i,guest);
+                    FAIL("A lane resumed early");
+                }
+            }
+        }
+        REQUIRE(s.pose(0).sequence==0);
+        int shots=0;
+        for (int i=0;i<2*fps;++i) {
+            s.step(dt,true,false);
+            if (s.fired(0)) {
+                CHECK(i>=fps);
+                CHECK(s.pose(0).lift==1.f);
+                ++shots;
+            }
+        }
+        REQUIRE(shots==1);
+        s.step(dt,false,false);
+        CHECK_FALSE(s.fired(0));
+        CHECK_FALSE(s.pose(0).raised);
+    }
+}
+
 TEST_CASE("Gulls Eye operates by day and plays each cue once across frame rates", "[places][gallery]") {
     using namespace vibe::npc::gallery;
     CHECK_FALSE(open(8.99f));
