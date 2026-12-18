@@ -239,7 +239,7 @@ void World::Impl::step_officer(Agent& a, float dt) {
     if (a.cm_state == kOfficerDown) { a.hidden = true; a.pos = c.pos; return; }
     const glm::vec3 right(std::cos(c.yaw), 0.0f, std::sin(c.yaw)), fwd(std::sin(c.yaw), 0.0f, -std::cos(c.yaw));
     const auto on_ground = [&](glm::vec3 p) { p.y = ground_h ? ground_h(p.x, p.z) : c.pos.y; return p; };
-    const glm::vec3 door = on_ground(c.pos - right * 1.2f);
+    const glm::vec3 door = on_ground(c.pos - right * (response_of(c.look)==Response::Armour ? 1.36f : 1.2f));
     // (the place on the door's side, past the door: straight there; else round the nose - or the tail, when the place lies behind the car)
     const auto door_side = [&]() { return glm::dot(glm::vec2(c.call_pos.x - c.pos.x, c.call_pos.z - c.pos.z), -glm::vec2(right.x, right.z)) > 1.6f; };
     const auto via_pt = [&]() { return glm::dot(glm::vec2(c.call_pos.x - c.pos.x, c.call_pos.z - c.pos.z), glm::vec2(fwd.x, fwd.z)) < -1.0f ? c.pos - fwd * 3.6f - right * 0.4f : c.pos + fwd * 3.6f - right * 0.4f; };
@@ -255,6 +255,13 @@ void World::Impl::step_officer(Agent& a, float dt) {
         a.yaw = yaw_of(d / l); a.pose = wv > 2.f ? Pose::Run : Pose::Walk; a.speed = a.walk_v = wv;
         return false;
     };
+    // A recall may arrive during the walk out, before the officer has
+    // reached the incident. Don't wait for a now blocked goal to clear.
+    if (a.cm_state==2 && c.call!=2) {
+        a.cm_state=4;
+        a.cm_leg=glm::dot(a.pos-c.pos,-right)>1.f ? 1 : 0;
+        a.cm_t=0.f;
+    }
     switch (a.cm_state) {
     case 0:
         a.hidden = true; a.car = -1; a.pos = c.pos; a.yaw = c.yaw;

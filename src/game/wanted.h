@@ -4,11 +4,11 @@
 // The rules of a player's wanted level, without an engine (tests/test_wanted.cpp "[wanted]"). The game's side - who
 // saw what, the police sent, the HUD - is vk_engine/people/wanted_world.cpp; the armed people's fire is npc/armed.h.
 //
-//   STARS        0..5. A crime sets a FLOOR: the level is raised to it at once (never lowered by a lesser crime).
+//   STARS        0..6. A crime sets a FLOOR: the level is raised to it at once (never lowered by a lesser crime).
 //                Shots fired near people: 1. Shots at or near the police or a soldier, or where one of them sees it: 2
 //                (they fire back at once). Somebody hurt (struck by the player's car and left alive): 2.
 //                Somebody shot or killed: 3. A police officer or a soldier killed: 4. A kill while the level is 3
-//                or more already adds one star (to 5).
+//                or more already adds one star (to 6).
 //   DECAY        Only while no police (car or officer) and no armed soldier sees the player: after kSearchAfter
 //                seconds unseen the HUD shows SEARCHING (the stars flash); every kDecayS seconds unseen one star goes.
 //                Being seen again starts both clocks afresh.
@@ -20,10 +20,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include "npc/response.h"
 
 namespace vibe::game::wanted {
 
-constexpr int   kMaxStars = 5;
+constexpr int   kMaxStars = 6;
+constexpr int   kMilitaryStars = 4;
+constexpr int   kArmourStars = 5;
+constexpr int   kFighterStars = 6;
 constexpr float kDecayS = 75.0f;          // seconds out of sight a star lasts
 constexpr float kSearchAfter = 4.0f;      // seconds unseen before the police are said to be searching
 constexpr float kArrestR = 2.8f;          // metres: an officer this near ...
@@ -72,6 +76,13 @@ inline float dispatch_cost(float distance, float along, float speed, bool assign
 }
 
 inline int units_for(int stars) { return std::clamp(stars, 0, kMaxStars); }
+inline int units_for(int stars, npc::Response type) {
+    const int military = stars >= kMilitaryStars ? 1 : 0;
+    const int armour = stars >= kArmourStars ? 2 : 0;
+    if (type==npc::Response::MilitaryPolice) return military;
+    if (type==npc::Response::Armour) return armour;
+    return units_for(stars)-military-armour;
+}
 
 // Ground-plane offsets from the last confirmed report, in metres.
 struct SearchOffset { float x, z; };
@@ -80,7 +91,10 @@ inline SearchOffset search_offset(float lost, int slot, int count) {
     // Hold each destination long enough to reach it. Stagger the change so
     // someone is still checking the inner ring while others move outward.
     const int leg = int((lost - kSearchAfter + 0.65f * slot) / 8.f);
-    const float angle = 6.2831853f * float(slot) / float(count) + float(leg) * 1.04719755f;
+    // At six units the old 60 degree step lands exactly on a neighbour
+    // whose next leg hasn't started yet. Leave at least 40 degrees there.
+    const float step = count>=6 ? .34906585f : 1.04719755f;
+    const float angle = 6.2831853f * float(slot) / float(count) + float(leg) * step;
     const float radius = 8.f + 7.f * float((leg + slot) % 3);
     return {radius * std::cos(angle), radius * std::sin(angle)};
 }

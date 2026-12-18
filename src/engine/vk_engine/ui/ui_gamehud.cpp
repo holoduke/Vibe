@@ -141,7 +141,7 @@ void VulkanEngine::draw_game_hud() {
                 else if (v.kind==npc::Kind::Car) {
                     const bool patrol = (v.style & npc::kCarPolice)!=0;
                     const bool bus = (v.style & npc::kCarBus)!=0;
-                    const int model = bus ? int(npc::kBus) : patrol ? npc::kPoliceCar : npc::car_show_kind(v.look);
+                    const int model = bus ? int(npc::kBus) : patrol ? npc::response_model(v.look) : npc::car_show_kind(v.look);
                     auto point = v.pos + glm::vec3(0,.84f,0);
                     // At the door of a long vehicle the centre can be off screen.
                     if (glm::distance(eye,v.pos)<12.f) {
@@ -276,7 +276,7 @@ void VulkanEngine::draw_game_hud() {
         }
     }
 
-    // ---------------- WANTED (top right, under the cash): five stars, the level's filled; they flash while the police
+    // ---------------- WANTED (top right, under the cash): six stars, the level's filled; they flash while the police
     //                  search (nobody sees the player) - wanted_world.cpp, game/wanted.h ----------------
     if (hs.cash) {
         int stars = 0; bool searching = false;

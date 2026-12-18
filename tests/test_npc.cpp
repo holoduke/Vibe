@@ -775,6 +775,62 @@ TEST_CASE("npc traffic: the others make way for a siren, and the police car gets
     REQUIRE(nearest > 2.3f);                          // (down the middle past a car at the edge: about 3 m centre to centre)
 }
 
+TEST_CASE("A distant military reserve starts on a clear approach lane in the first dispatch frame", "[npc][police][wanted]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    run(w,1.f);
+    std::vector<npc::World::PoliceUnit> units;
+    w.police_units(units);
+    REQUIRE(!units.empty());
+    const auto car=units.front();
+    const glm::vec3 report(0,0,car.pos.z<kOvalS*.5f ? kOvalS : 0.f);
+    REQUIRE(glm::distance(car.pos,report)>570.f);
+    REQUIRE(w.equip_police(car.id,npc::Response::Armour,&report));
+    const auto& view=w.state()[size_t(car.id)];
+    CHECK(view.look==npc::kArmourLook);
+    CHECK(glm::distance(view.pos,report)<510.f);
+    for (const auto& other : w.state())
+        if (other.kind==npc::Kind::Car && other.id!=car.id && !other.hidden)
+            CHECK(glm::distance(view.pos,other.pos)>10.f);
+}
+
+TEST_CASE("Military reserve cars deliver a soldier, then return to patrol when released", "[npc][police][wanted]") {
+    for (auto type : {npc::Response::MilitaryPolice,npc::Response::Armour}) {
+        npc::World w;
+        w.set_road(oval_road());
+        w.populate(11);
+        std::vector<npc::World::PoliceUnit> units;
+        w.police_units(units);
+        REQUIRE(!units.empty());
+        const auto car=units.front();
+        int crew=-1;
+        for (int i=0;i<int(w.state().size());++i) if (w.officer_car(i)==car.id) crew=i;
+        REQUIRE(crew>=0);
+        REQUIRE(w.equip_police(car.id,type));
+        w.police_units(units);
+        for (const auto& u : units) CHECK(u.id!=car.id);
+        REQUIRE(w.police_send(car.id,car.pos,90.f,12.f));
+        REQUIRE(w.police_stop(car.id));
+        CHECK_FALSE(w.equip_police(car.id,npc::Response::Patrol));
+        run(w,5.f);
+        const auto& v=w.state()[size_t(crew)];
+        CHECK(npc::response_of(w.state()[size_t(car.id)].look)==type);
+        CHECK_FALSE(v.hidden);
+        CHECK(npc::role_of(v).armed);
+        w.police_release(car.id);
+        bool back=false;
+        for (int i=0;i<60 && !back;++i) {
+            run(w,1.f);
+            back=w.equip_police(car.id,npc::Response::Patrol);
+        }
+        REQUIRE(back);
+        run(w,.2f);
+        CHECK(npc::is_police(w.state()[size_t(crew)].look));
+        CHECK(npc::response_of(w.state()[size_t(car.id)].look)==npc::Response::Patrol);
+    }
+}
+
 // (2026-12-05 review: respawn() reset the police car whole - its officer's number too - so a police car that was taken
 //  came back without one: at its next scene nobody got out of it and it drove off while its officer still walked)
 TEST_CASE("npc traffic: a police car taken and come back still has its officer at the next scene", "[npc][traffic][police]") {
@@ -2160,12 +2216,15 @@ TEST_CASE("npc: who is armed - the guards at their posts and the soldiers on the
 }
 
 // (2026-12-10, agent "cops"; the owner: "some police men are dressed as civilians") The driver drawn for a car's view is made
-// from the car's look byte: a police car's must be an officer whatever that byte is, any other car's keeps it.
-TEST_CASE("npc: a police car's driver is drawn as a police officer, other cars' drivers as before", "[npc][police]") {
+// from the car's look byte. Police reserves in military vehicles wear full kit.
+TEST_CASE("npc: patrol and military drivers wear the correct uniforms", "[npc][police]") {
     using namespace npc;
     for (int b = 0; b < 256; ++b) {
-        CHECK(is_police(driver_look(uint8_t(b), kCarPolice)));
-        CHECK(is_police(driver_look(uint8_t(b), uint8_t(kCarPolice | kCarSiren))));
+        for (uint8_t flags : {kCarPolice,uint8_t(kCarPolice | kCarSiren)}) {
+            const auto driver=driver_look(uint8_t(b),flags);
+            if (b==kMilitaryLook || b==kArmourLook) CHECK(dress_of(driver)==Dress::Soldier);
+            else CHECK(is_police(driver));
+        }
         CHECK(driver_look(uint8_t(b), 0) == uint8_t(b));
         CHECK(driver_look(uint8_t(b), kCarBus) == uint8_t(b));
     }

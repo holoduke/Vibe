@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "game/wanted.h"
+#include "game/air_support.h"
 #include "engine/traffic_law.h"
 #include "npc/pedestrian_contact.h"
 #include "engine/restricted_areas.h"
@@ -170,14 +171,16 @@ TEST_CASE("wanted: a crime sets a floor, kills add a star from three on", "[want
     s.crime(wt::Crime::KillArmed);
     CHECK(s.stars == 5);
     s.crime(wt::Crime::Kill);
-    CHECK(s.stars == 5);                              // (five at most)
+    CHECK(s.stars == 6);
+    CHECK_FALSE(s.crime(wt::Crime::KillArmed));
+    CHECK(s.stars == 6);
     wt::State h; h.crime(wt::Crime::Hurt);
     CHECK(h.stars == 2);
     wt::State k; k.crime(wt::Crime::KillArmed);
     CHECK(k.stars == 4);
     CHECK(wt::units_for(0) == 0);
     CHECK(wt::units_for(3) == 3);
-    CHECK(wt::units_for(9) == 5);
+    CHECK(wt::units_for(9) == 6);
 }
 
 TEST_CASE("wanted: stars go only while unseen, one every kDecayS", "[wanted]") {
@@ -930,6 +933,41 @@ TEST_CASE("Impact audio varies each material independently and filters distant h
     CHECK(farHit.gain < nearHit.gain);
     CHECK(farHit.cutoff < nearHit.cutoff);
     CHECK(b.pick(Water, 200, 1).sample == -1);
+}
+
+TEST_CASE("Military response escalates and stands down with the stars", "[wanted]") {
+    namespace wt=vibe::game::wanted;
+    using vibe::npc::Response;
+    wt::State s;
+    for (int i=0;i<5;++i) s.crime(wt::Crime::Kill);
+    REQUIRE(s.stars==6);
+    for (int n=6;n>=0;--n) {
+        REQUIRE(s.stars==n);
+        const auto mp=wt::units_for(n,Response::MilitaryPolice);
+        const auto armour=wt::units_for(n,Response::Armour);
+        CHECK(mp==(n>=4 ? 1 : 0));
+        CHECK(armour==(n>=5 ? 2 : 0));
+        CHECK(wt::units_for(n,Response::Patrol)+mp+armour==n);
+        CHECK((s.stars>=wt::kFighterStars)==(n==6));
+        s.tick(wt::kDecayS,false);
+    }
+}
+
+TEST_CASE("Fighters cross a report, leave on recall and cannot spot behind them", "[wanted][air]") {
+    namespace air=vibe::game::support;
+    air::Report r{12,{14,18},true};
+    for (unsigned i=0;i<32;++i) {
+        const auto dir=air::heading(i);
+        CHECK(air::follow(r,12,r.last-dir*1600.f,dir,0.f));
+        CHECK_FALSE(air::follow(r,12,r.last+dir*235.f,dir,15.f));
+        CHECK_FALSE(air::follow(r,12,r.last,dir,25.f));
+        CHECK_FALSE(air::follow(r,10,r.last,dir,10.f));
+    }
+    CHECK(air::can_spot({0,160,0},{1,0,0},{280,0,0}));
+    CHECK_FALSE(air::can_spot({0,160,0},{1,0,0},{-180,0,0}));
+    CHECK_FALSE(air::can_spot({0,160,0},{1,0,0},{480,0,0}));
+    r.active=false;
+    CHECK_FALSE(air::follow(r,12,r.last,air::heading(0),3.f));
 }
 
 TEST_CASE("Patrols separate their search and stop leading when sight is lost", "[wanted]") {

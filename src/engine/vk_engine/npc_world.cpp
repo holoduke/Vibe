@@ -2023,6 +2023,9 @@ void VulkanEngine::npc_tick(float dt) {
             if (heavy && (v.kind != npc::Kind::Person || people_body_build(((uint32_t(v.id)) << 8 | uint32_t(v.look)) + 1u, uint8_t(npc::dress_of(v.look))) != 2)) return false;
             if (v.kind == npc::Kind::Car && w == "bus") return (v.style & npc::kCarBus) != 0 && !v.hidden;     // (the shuttle bus, moving or at a stop)
             // (the car the eye is with stays the one, also once its driver was shot and it rolls to a stop)
+            if (v.kind==npc::Kind::Car && (w=="mp" || w=="armour"))
+                return !v.hidden && (v.style & npc::kCarPolice) &&
+                    v.look==(w=="mp" ? npc::kMilitaryLook : npc::kArmourLook);
             if (v.kind == npc::Kind::Car && w == "driver" && held >= 0 && size_t(held) < npc_views_.size() && &v == &npc_views_[size_t(held)]) return !v.hidden;
             if (v.kind == npc::Kind::Car) return v.pose == npc::Pose::Drive && std::abs(v.speed) > 3.0f && (w == "driver" || (w.rfind("car", 0) == 0 && w.size() > 3 && npc::car_kind(v.look) == std::atoi(w.c_str() + 3)) || (w == "police" && (v.style & npc::kCarPolice)) || (w == "passing" && (v.style & npc::kCarOvertaking)));
             if (v.hidden) return false;

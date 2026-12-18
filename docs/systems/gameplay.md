@@ -462,9 +462,19 @@ girls at the bar and beach, proper models with variations".
   sundress over the shorts crumpled in the drape (kit garments under a simulated skirt - sew.py); bikini briefs are the
   wearer's own shorts; the guards' turn to the player is this machine's own (each machine shows its own player).
 
+## Military response
+
+The dispatch budget in `game/wanted.h` is one road vehicle per star. Four stars reserve one slot for a military police SUV. Five and six stars also reserve two slots for armoured carriers. Each military vehicle has one soldier who can dismount and join the ground search. The dispatcher fills missing slots with ordinary police while it waits for an available crew.
+
+`World::equip_police` uses an idle car and its own officer outside player view. For long journeys it checks for a free approach lane near the report. An officer who gets recalled can turn back before reaching the original destination. Once the driver is back inside and out of sight the vehicle can return to patrol duty. The chassis and paint in `npc/response.h` identify each model on the existing wire format. Run Blender with `-b -P tools/police/response_fleet.py` to rebuild both equipment meshes.
+
+At six stars a pair of fighters sweeps the last reported position. The host checks a short observation window and a clear line of sight. A sighting updates the report for the patrols. The pair leaves after crossing the search area or when recalled. Further passes are at least 38 seconds apart and approach from different bearings. The flight uses the patrol formation and terrain avoidance in `vehicles/spacejets.cpp`.
+
+For in-game checks, `VIBE_TEST_GO_POLICE=90,22,4,6` and `VIBE_TEST_WANTED=405,5` exercise the two ground deployments. `VIBE_NPC_CAM=mp` and `VIBE_NPC_CAM=armour` follow the vehicles. `VIBE_TEST_WANTED=90,6` and `VIBE_LOG_WANTED=1` also exercise the fighter response.
+
 ## Wanted: stars, the police hunt, armed people who fire (2026-12-10, agent "wanted")
 The owner: "shooting someone gives 3 stars; police hunt you; armed military personnel shoot you."
-- **THE STARS** (`game/wanted.h`, tests `[wanted]`): 0..5 a player. A crime raises the level to its floor at once - shots
+- **THE STARS** (`game/wanted.h`, tests `[wanted]`) range from zero to six per player. A crime raises the level to its floor at once - shots
   fired with somebody within 45 m to hear them: 1; a shot AT the armed - its line within 4 m of an armed person or 5 m of a
   police car, or fired where an armed person (in his view, clear line) or a police car (60 m, clear line) sees it -: 2 at
   once, so officers fire back (2026-12-10, `State::shot`, `Crime::ShotAtArmed`; the owner: "they are not shooting when I shoot"); somebody struck by the player's car

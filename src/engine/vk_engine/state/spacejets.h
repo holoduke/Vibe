@@ -23,6 +23,8 @@ struct VulkanEngine::SpacejetState {
     float     spawn_timer     = 1.0f;   // first wave after 2s
     uint32_t  rng_state       = 0xC0DEFEEDu;
     uint32_t  next_id         = 0;
+    float support_wait=0.f;
+    unsigned support_pass=0;
     // Where the aircraft patrol (x, z, radius m): the castle, the launch site (the base with the
     // pad, the pavilion and the station) and the open sea beyond the coast east of it. Made once
     // (props.cpp jet_zones), [0] is the castle.
@@ -47,6 +49,9 @@ struct VulkanEngine::SpacejetState {
         glm::vec2 exit_dir{1.0f, 0.0f};
         float    speed = 125.0f;
         bool     leaving = false;
+        bool     support = false;
+        uint32_t subject = 0;
+        glm::vec2 course{};
     };
     std::vector<Route> routes;
     Route* route_of(uint32_t id) { for (Route& r : routes) if (r.id == id) return &r; return nullptr; }

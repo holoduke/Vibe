@@ -34,6 +34,7 @@
 #include "npc/pedestrian_cue.h"
 #include "npc/town.h"
 #include "npc/limits.h"
+#include "npc/response.h"
 #include "npc/road_graph.h"
 #include "npc/walk_ahead.h"
 
@@ -169,6 +170,8 @@ inline bool is_shop_staff(uint8_t look) { return dress_of(look) == Dress::Office
 // police car's driver came out as the garrison off duty, in civilian clothes, nearly always. A police car's driver is an officer
 // (the police look); any other car's keeps the car's byte, as before. npc_world.cpp (the person's number), tests [npc][police].
 inline uint8_t driver_look(uint8_t car_look, uint8_t car_style) {
+    if ((car_style & kCarPolice) && response_of(car_look)!=Response::Patrol)
+        return uint8_t(car_look & 7u); // full military kit
     return (car_style & kCarPolice) ? uint8_t((car_look & 0x0Fu) | (uint8_t(Dress::Garrison) << 4) | kLookPolice) : car_look;
 }
 
@@ -495,8 +498,9 @@ public:
     // go, or the place is nowhere near its road. police_release: the call is over now (on its way: it patrols
     // again; at the scene: the officer gets back in).
     // dead: its driver or its officer was shot (or the car is gone) - it answers no call until somebody new has it.
-    struct PoliceUnit { int id = -1; glm::vec3 pos{0.0f}; uint8_t state = 0; bool able = false, dead = false; };
-    void police_units(std::vector<PoliceUnit>& out) const;
+    struct PoliceUnit { int id = -1; glm::vec3 pos{0.0f}; uint8_t state = 0; bool able = false, dead = false; Response type = Response::Patrol; };
+    void police_units(std::vector<PoliceUnit>& out, bool include_military = false) const;
+    bool equip_police(int id, Response type, const glm::vec3* report=nullptr);
     // THE POLICE OFF THE COURSE (2026-12-03): every road as one network (npc/road_graph.h - the lines the ambulances
     // and the lorries plan on; the closed one is the course). With it police_send takes a place on ANY road: the car
     // leaves the course where its way does, drives there by the roads, stops at the road point nearest the place (its

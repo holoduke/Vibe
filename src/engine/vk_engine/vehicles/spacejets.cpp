@@ -9,6 +9,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/spacejets.h"
+#include "game/air_support.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
 #include "engine/gltf_loader.h"
@@ -481,6 +482,55 @@ void VulkanEngine::tick_spacejet(float dt) {
             if (o.id == id && !o.dead && !o.destroying) return &o;
         return nullptr;
     };
+
+    // Interceptors share the patrol flight model, terrain avoidance,
+    // formation, audio and damage. They never inherit a bombing waypoint.
+    const auto report=wanted_air_report();
+    Z.support_wait=std::max(0.f,Z.support_wait-dt);
+    bool inbound=false;
+    for (auto& route : Z.routes) {
+        if (!route.support || route.leaving) continue;
+        auto* lead=find_by_id(route.id);
+        if (!lead) continue;
+        const glm::vec2 pos(lead->pos.x,lead->pos.z);
+        if (!game::support::follow(report,route.subject,pos,route.course,lead->t)) {
+            choose_next(*lead);
+            continue;
+        }
+        inbound=true;
+        // Offset the aim point beyond the report so Ingress doesn't
+        // switch to Egress 450 metres before reaching the search area.
+        const auto aim=report.last+route.course*850.f;
+        lead->target=glm::vec3(aim.x,0.f,aim.y);
+    }
+    if (report.active && !inbound && Z.support_wait<=0.f) {
+        const glm::vec2 dir=game::support::heading(Z.support_pass++);
+        const auto from=report.last-dir*1850.f, to=report.last+dir*850.f;
+        SpacejetFlight lead{};
+        lead.id=++Z.next_id;
+        lead.cruise_alt=160.f;
+        lead.pos={from.x,ground_h(from.x,from.y)+lead.cruise_alt,from.y};
+        lead.target={to.x,0.f,to.y};
+        lead.fwd={dir.x,0.f,dir.y};
+        lead.up={0.f,1.f,0.f};
+        lead.speed=158.f; lead.scale=1.35f;
+        lead.mode=JetMode::Ingress; lead.sortie_max=1000;
+        lead.prev_pos=lead.pos; lead.prev_up=lead.up; lead.prev_fwd=lead.fwd;
+        SpacejetFlight wing=lead;
+        wing.id=++Z.next_id; wing.leader_id=lead.id;
+        wing.slot={-32.f,8.f,-42.f};
+        wing.pos+=glm::cross(lead.fwd,lead.up)*wing.slot.x+lead.up*wing.slot.y+lead.fwd*wing.slot.z;
+        wing.prev_pos=wing.pos;
+        SpacejetState::Route route;
+        route.id=lead.id; route.speed=lead.speed;
+        route.support=true; route.subject=report.player; route.course=dir;
+        route.exit_dir=glm::normalize(dir+glm::vec2(-dir.y,dir.x)*.85f);
+        Z.routes.push_back(route);
+        Z.flights.push_back(lead);
+        Z.flights.push_back(wing);
+        Z.support_wait=38.f;
+        log::infof("[wanted] fighter pair %u/%u inbound to last report (%.0f, %.0f)",lead.id,wing.id,report.last.x,report.last.y);
+    }
 
     for (auto& f : spacejet_->flights) {
         f.prev_pos = f.pos; f.prev_fwd = f.fwd; f.prev_up = f.up;

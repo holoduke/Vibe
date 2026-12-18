@@ -4,6 +4,7 @@
 #include "engine/vk_engine/ui/hud_style.h"
 #include "npc/npc.h"
 #include "npc/car_kinds.h"
+#include "npc/response.h"
 #include <cstdio>
 #include <string>
 
@@ -76,14 +77,16 @@ inline Card vehicle(const Target& t) {
         {"Vale Responder","Ambulance"},{"Vale Quarry","Tipper"},{"Vale Metro","Shuttle bus"},
         {"Canyon V8","Muscle car"},{"Arden Trail","Off-road vehicle"},
         {"Vale Recovery","Tow truck"},{"Vale Compact","Road roller"},{"Orlen Interceptor","Police patrol"},
+        {"Arden Sentinel","Military police"},{"Vale Bastion","Armoured carrier"},
         {"Utility vehicle","Fleet vehicle"}};
-    static_assert(std::size(types)==npc::kPoliceCar+2);
-    const auto& car=types[t.model>=0 && t.model<=npc::kPoliceCar ? t.model : npc::kPoliceCar+1];
+    static_assert(std::size(types)==npc::kArmourModel+2);
+    const auto& car=types[t.model>=0 && t.model<=npc::kArmourModel ? t.model : npc::kArmourModel+1];
     const float speed = std::abs(t.speed);
-    const char* owner=t.patrol ? "Island Police" : t.model==npc::kBus ? "Island Transit" :
+    const char* owner=t.model==npc::kMilitaryModel ? "Military Police" : t.model==npc::kArmourModel ? "Island Army" :
+        t.patrol ? "Island Police" : t.model==npc::kBus ? "Island Transit" :
         t.model==npc::kAmbulance ? "Medical Services" : t.vehicle_id==-2 ? "Your vehicle" :
         t.vehicle_id==-3 ? "Other player" : "Private registration";
-    return {"VEHICLE",car.name,t.patrol ? "Police patrol" : car.body,
+    return {"VEHICLE",car.name,t.patrol && t.model<npc::kMilitaryModel ? "Police patrol" : car.body,
         std::to_string(int(speed*3.6f+.5f))+" km/h   /   "+(speed>.35f ? "Moving" : "Stationary"),owner};
 }
 inline void show_access(Card& card, const car_access::Target& target, bool on_foot,

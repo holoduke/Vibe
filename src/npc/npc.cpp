@@ -1150,13 +1150,79 @@ void World::set_road_lines(const std::vector<RoadGraph::LineIn>& lines) {
     w.graph_course = -1;
     for (size_t i = 0; i < lines.size(); ++i) if (lines[i].closed) { w.graph_course = int(i); break; }
 }
-void World::police_units(std::vector<PoliceUnit>& out) const {
+template<class Sim>
+static bool dispatch_lane(Sim& w, glm::vec3 near, float back, int& dir, float& at) {
+    if (!w.road.at) return false;
+    float s = 0.0f, g = 0.0f, d = 1e9f;
+    if (!w.locate(near, -1.0f, s, g, d) || d > 600.0f) return false;
+    // (NO GHOSTING: only where its lane is free of every vehicle and person in the shared space, and out of the players'
+    //  sight - a car never appears in view or inside another. Tried at a few distances, both ways.)
+    dir=0; at=0.f;
+    for (int k = 0; k < 8 && dir == 0; ++k) {
+        const int dk = (k & 1) ? -1 : 1;
+        const float sk = w.wrap_s(s - float(dk) * (back + 60.0f * float(k / 2)));
+        glm::vec3 p; glm::vec2 rd;
+        if (!w.road.at(sk, p, rd)) continue;
+        const glm::vec2 fw = rd * float(dk), right(-fw.y, fw.x);
+        p += glm::vec3(right.x, 0.0f, right.y) * kLane;
+        if (w.space) {
+            if (w.space->seen(p, 220.0f)) continue;
+            if (!w.space->free(vs_box(vs_key(VSys::Traffic, 0xFFFFF0u), p, yaw_of(fw), 2.85f, 1.2f))) continue;
+        }
+        bool clear = true;
+        for (const Agent& o : w.agents) if (o.kind == Kind::Car && o.gone <= 0.0f && glm::distance(o.pos, p) < 14.0f) { clear = false; break; }
+        if (clear) { dir = dk; at = sk; }
+    }
+    return dir!=0;
+}
+
+bool World::equip_police(int id, Response type, const glm::vec3* report) {
+    Impl& w = *d_;
+    if (w.is_replica || id<0 || size_t(id)>=w.agents.size()) return false;
+    Agent& c=w.agents[size_t(id)];
+    if (c.kind!=Kind::Car || c.cls!=Police || c.driverless || c.gone>0.f || c.hidden ||
+        c.call || c.out || c.cs!=Cruise || (c.depot && c.depot!=3) ||
+        c.officer<0 || size_t(c.officer)>=w.agents.size()) return false;
+    Agent& crew=w.agents[size_t(c.officer)];
+    if (crew.role!=Officer || !crew.hidden || crew.cm_state!=0 || crew.gone>0.f ||
+        (w.space && w.space->seen(c.pos,220.f))) return false;
+    // The full island can have no free agent slots. Refit an unseen
+    // reserve car and its own driver together, keeping their network IDs.
+    c.look=type==Response::Armour ? kArmourLook : type==Response::MilitaryPolice ?
+        kMilitaryLook : car_look(kSaloon,uint8_t(id*7u));
+    crew.look=type==Response::Patrol ? driver_look(c.look,kCarPolice) :
+        uint8_t((uint32_t(id)*2654435761u >> 24) & 7u);
+    c.accel=type==Response::Armour ? 1.65f : 2.2f;
+    c.gap_t=type==Response::Armour ? 1.65f : 1.3f;
+    if (report && !c.depot && !c.ov && glm::distance(c.pos,*report)>570.f) {
+        int dir=0;
+        float at=0.f;
+        if (dispatch_lane(w,*report,type==Response::Armour ? 320.f : 260.f,dir,at)) {
+            c.s=at; c.dir=dir; c.speed=kCruise*.65f;
+            c.reverse=false; c.call_route=0; c.chase=false;
+            c.lat=c.lat_cmd=kLane;
+            w.car_on_road(c);
+            crew.pos=c.pos;
+            // Between traffic steps the display cache would otherwise
+            // return the old patrol position for the first dispatch.
+            c.show_snap=crew.show_snap=true;
+            w.snapshot(w.cur);
+            w.prev[size_t(id)]=w.cur[size_t(id)];
+            w.prev[size_t(c.officer)]=w.cur[size_t(c.officer)];
+        }
+    }
+    return true;
+}
+
+void World::police_units(std::vector<PoliceUnit>& out, bool include_military) const {
     out.clear();
     const Impl& w = *d_;
     for (size_t i = 0; i < w.agents.size(); ++i) {
         const Agent& a = w.agents[i];
         if (a.kind != Kind::Car || a.cls != Police) continue;
         PoliceUnit u; u.id = int(i); u.pos = a.pos; u.state = a.call;
+        u.type=response_of(a.look);
+        if (!include_military && u.type!=Response::Patrol) continue;
         u.able = a.gone <= 0.0f && !a.driverless && !a.hidden && (a.cs == Cruise || a.cs == Approach || a.cs == OnRoute)
                  && a.depot != 2 && !(a.depot >= 4 && !a.depot_call);      // (THE POLICE STATION: not while it drives to its bay or out to its beat on the plot)
         u.dead = a.gone > 0.0f || a.driverless || (a.officer >= 0 && size_t(a.officer) < w.agents.size() && w.agents[size_t(a.officer)].gone > 0.0f);
@@ -1259,27 +1325,9 @@ bool World::police_stop(int id) {
 int World::add_police(glm::vec3 near, float back) {
     Impl& w = *d_;
     if (w.is_replica || !w.road.at) return -1;
-    float s = 0.0f, g = 0.0f, d = 1e9f;
-    if (!w.locate(near, -1.0f, s, g, d) || d > 600.0f) return -1;
-    // (NO GHOSTING: only where its lane is free of every vehicle and person in the shared space, and out of the players'
-    //  sight - a car never appears in view or inside another. Tried at a few distances, both ways.)
-    int dir = 0; float at = 0.0f;
-    for (int k = 0; k < 8 && dir == 0; ++k) {
-        const int dk = (k & 1) ? -1 : 1;
-        const float sk = w.wrap_s(s - float(dk) * (back + 60.0f * float(k / 2)));
-        glm::vec3 p; glm::vec2 rd;
-        if (!w.road.at(sk, p, rd)) continue;
-        const glm::vec2 fw = rd * float(dk), right(-fw.y, fw.x);
-        p += glm::vec3(right.x, 0.0f, right.y) * kLane;
-        if (w.space) {
-            if (w.space->seen(p, 220.0f)) continue;
-            if (!w.space->free(vs_box(vs_key(VSys::Traffic, 0xFFFFF0u), p, yaw_of(fw), 2.6f, 1.2f))) continue;
-        }
-        bool clear = true;
-        for (const Agent& o : w.agents) if (o.kind == Kind::Car && o.gone <= 0.0f && glm::distance(o.pos, p) < 14.0f) { clear = false; break; }
-        if (clear) { dir = dk; at = sk; }
-    }
-    if (dir == 0) return -1;
+    int dir=0;
+    float at=0.f;
+    if (!dispatch_lane(w,near,back,dir,at)) return -1;
     if (int(w.agents.size()) + 2 > kMaxAgents) {
         // THE WORLD IS FULL (the usual case): the farthest police car that cruises with nobody on a call, its officer in
         // it, out of every player's sight, is taken off the road where it was and put on this spot - unseen both ends.
@@ -1287,7 +1335,7 @@ int World::add_police(glm::vec3 near, float back) {
         for (size_t i = 0; i < w.agents.size(); ++i) {
             const Agent& c = w.agents[i];
             if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.driverless || (c.call != 0 && c.call != 1) || c.cs != Cruise || c.out > 0 || c.depot) continue;      // (one on its way along the course too: uncalled, the hunt sends it again)
-            if (c.officer < 0 || size_t(c.officer) >= w.agents.size() || !w.agents[size_t(c.officer)].hidden) continue;
+            if (response_of(c.look)!=Response::Patrol || c.officer < 0 || size_t(c.officer) >= w.agents.size() || !w.agents[size_t(c.officer)].hidden) continue;
             if (w.space && w.space->seen(c.pos, 220.0f)) continue;
             const float dn = glm::distance(c.pos, near);
             if (dn > far) { far = dn; best = int(i); }
