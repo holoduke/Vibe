@@ -17,6 +17,7 @@
 #include "engine/platform_carry.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/tps.h"
+#include "engine/vk_engine/hud_mode.h"
 #include "anim/character_animator.h"
 #include "anim/pistol_hold.h"
 #include "engine/vk_engine/state/taau.h"
@@ -105,6 +106,34 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     if (ar_use[0] >= 0 && int(frame_number_) >= ar_use[0] && int(frame_number_) <= ar_use[1]) in.edit_key = true;
     bool edit_edge = in.edit_key && !prev_edit_key_;
     prev_edit_key_ = in.edit_key;
+    if (!tps_) tps_ = new TpsState();
+    auto& chute = tps_->chute;
+    if (chute.active || (!fly_mode_ && !player_.on_ground && player_.velocity.y < -2.f)) {
+        const auto mode = hud_mode();
+        const bool available = !fly_mode_ && !terrain_edit_mode_ && !sleep_busy() && !seat_busy() &&
+                               (!mp_ || mp_->health > 0.f) && (mode == HudMode::OnFoot || mode == HudMode::FullScreen);
+        if (!available || player_.on_ground || player_swimming_) chute.active = false;
+        if (available) {
+            const auto p = player_.position;
+            const float feet = p.y - game::Player::kHalfExtents.y;
+            float ground = anim_ground_height(p.x,p.z,feet);
+            if (rt_.water_enabled && water_at(p.x,p.z)) ground = std::max(ground,water_surface_live(p.x,p.z));
+            tps_->chute_height = std::max(0.f,feet-ground);
+        }
+        tps_->can_deploy = available && mode == HudMode::OnFoot && state_ == State::Playing && !chute.active &&
+            game::parachute::falling(player_.velocity.y,tps_->chute_height,player_.on_ground,player_swimming_,player_.vault.active);
+        if (tps_->can_deploy && edit_edge) {
+            chute.deploy(player_.yaw);
+            tps_->can_deploy = false;
+            tps_->canopy.packed = true;
+            body_reload_left_ = 0.f;
+            log::infof("[chute] deployed at %.1f m, vertical speed %.1f m/s", player_.position.y, player_.velocity.y);
+        }
+        if (chute.active) {
+            edit_edge = in.edit_key = false;
+            in.fire = in.fire_held = in.alt_fire_held = in.brush_mode_next = false;
+        }
+    } else tps_->can_deploy = false;
     // (at the control house's launch button E presses the button instead)
     // (the editor is a developer's since 2026-12-07: E only uses things unless editor_allowed - settings_types.h)
     const bool may_edit = editor_allowed(game_);
@@ -170,6 +199,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     tps_keys(in);                      // T: third person; middle mouse: the other shoulder (tps.cpp)
     if (in.fly_key && !prev_fly_key_ && state_ == State::Playing) {
         fly_mode_ = !fly_mode_;
+        chute.active = false;
         player_.velocity = glm::vec3(0.0f);
         if (!fly_mode_) {
             // Landing: if the player ended up inside a wall / post / rock,
@@ -193,6 +223,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     if (in.home_key && !prev_home_key_ && state_ == State::Playing) {
         fly_mode_ = false;
         globe_go_home();
+        chute.active = false;
         player_.position = glm::vec3(30.741f, 27.9f, 118.9f);
         player_.velocity = glm::vec3(0.0f);
         player_.yaw = 0.6f;
@@ -601,6 +632,22 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 if (pc.got_off) { player_.velocity += pc.vel; pc.got_off = false; }
             }
             // The broadphase diagnostic advances ref_player too.
+            auto& chute = tps_->chute;
+            if (chute.active && (player_swimming_ || pin.wade > 0.f)) {
+                log::infof("[chute] water entry after %.2f s",chute.age);
+                chute.active = false;
+            }
+            if (chute.active) {
+                const float turn = pin.ax + float(pin.right) - float(pin.left);
+                const float drive = pin.ay + float(pin.fwd) - float(pin.back);
+                const float yaw = chute.heading;
+                chute.step(player_.velocity, wind_vel_ * .38f, turn, drive, pin.gravity, kFixedDt);
+                tps_->canopy.step(chute, kFixedDt);
+                player_.yaw += chute.heading - yaw; // mouse look orbits independently of the wing
+                pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false;
+                pin.ax = pin.ay = pin.gravity = 0.f;
+                last_pin_ = pin;
+            }
             const float start_y = player_.position.y;
             const game::step_ease::State start_ease{player_.step_smooth_offset, player_.step_smooth_vel};
             const bool started_walking = was_on_ground && !player_swimming_ && !player_.vault.active;
@@ -844,6 +891,10 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 const auto d = player_.position - pre_step_position;
                 player_.traversal.finish(player_.on_ground, player_.position.y - start_y,
                                          glm::length(glm::vec2(d.x, d.z)), pre_vel.y, kFixedDt);
+            }
+            if (chute.active && player_.on_ground) {
+                log::infof("[chute] landed after %.2f s, vertical speed %.1f m/s", chute.age, pre_vel.y);
+                chute.active = false;
             }
             // Audio triggers from the player tick. Land sound used to
             // fire on every air→ground transition, but on_ground flickers

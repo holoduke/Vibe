@@ -452,7 +452,31 @@ void main() {
         if (design == 0) { base = vec3(0.42, 0.03, 0.03); accent = vec3(0.85, 0.62, 0.12); }
         else             { base = vec3(0.04, 0.10, 0.36); accent = vec3(0.86, 0.84, 0.78); }
         vec3 alb = base;
-        if (design == 2) {
+        if (design == 4 || design == 5) {
+            // Nine cells, reinforcement tapes over the load-bearing ribs,
+            // double chevron and contrasting tips for orientation in a turn.
+            float cell = uv.x * 9.0;
+            float x = abs(uv.x*2.0 - 1.0);
+            float v = uv.y - .51*x;
+            float seam = min(fract(cell),1.0-fract(cell));
+            float aa = max(fwidth(cell),.006);
+            vec3 ink = vec3(.015,.043,.080), teal = vec3(.018,.28,.34);
+            vec3 ivory = vec3(.91,.86,.72), orange = vec3(.97,.17,.029);
+            alb = mix(ink,teal,smoothstep(.03,.06,v));
+            alb = mix(alb,ivory,1.0-smoothstep(.053,.068,abs(v-.19)));
+            alb = mix(alb,ink,smoothstep(.26,.28,v));
+            alb = mix(alb,orange,1.0-smoothstep(.022,.035,abs(v-.33)));
+            alb = mix(alb,orange,smoothstep(.766,.785,x));
+            alb = mix(alb,ink,smoothstep(.94,.96,uv.y));
+            alb *= (.82+.18*smoothstep(.0,.32,seam)) * (1.0-.36*(1.0-smoothstep(.005,.022+aa,seam)));
+            base = alb;
+        } else if (design == 6) {
+            alb = vec3(.009,.013,.018);
+        } else if (design == 8 || design == 9) {
+            alb = design == 9 ? vec3(.91,.15,.025) : vec3(.053,.047,.042);
+        } else if (design == 7) {
+            alb = vec3(.91,.15,.025);
+        } else if (design == 2) {
             // Parachute canopy: alternating orange / off-white gores, darker
             // seams along the radial tapes and the hem (uv.x = gore, uv.y = crown->skirt).
             float gore = fract(uv.x * 8.0);
@@ -478,11 +502,12 @@ void main() {
         }
         // Woven-fabric grain + soft dirt toward the fly end.
         float weave = 0.9 + 0.1 * sin(uv.x * 420.0) * sin(uv.y * 260.0);
-        alb *= weave * (design >= 2 ? 1.0 : mix(1.0, 0.8, uv.x * uv.x));
+        if (design < 4) alb *= weave * (design >= 2 ? 1.0 : mix(1.0, 0.8, uv.x * uv.x));
         vec3 lit = alb * (sun * max(ndl, 0.0) * 1.05 +
                           sun * max(-ndl, 0.0) * 0.45 * (0.6 + 0.4 * base) +   // translucency
                           scene.sky_color.rgb * 0.45 + 0.03);
-        outColor = vec4(lit, 1.0);
+        float coverage = design == 8 || design == 9 ? .84*(1.0-smoothstep(.04,.52,abs(uv.x-.5))) : 1.0;
+        outColor = vec4(lit*coverage, coverage);
     } else {
         // Radial flash billboard (uv in [-1,1]^2), additive.
         float r2 = dot(vUv, vUv);

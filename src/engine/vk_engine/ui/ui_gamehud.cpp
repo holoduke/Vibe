@@ -9,6 +9,7 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/hud_mode.h"
+#include "engine/vk_engine/state/tps.h"
 #include "engine/police_station.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "game/minigame.h"
@@ -356,6 +357,26 @@ void VulkanEngine::draw_game_hud() {
         }
     }
 
+    if (tps_ && state_ == State::Playing && hud_mode() == HudMode::OnFoot) {
+        const auto& wing = tps_->chute;
+        if (tps_->can_deploy)
+            hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),"DEPLOY PARACHUTE");
+        if (wing.active) {
+            const float altitude = tps_->chute_height;
+            char instruments[128], keys[128];
+            std::snprintf(instruments, sizeof instruments, "%s    %.0f m AGL     %.0f km/h AIR     %+.1f m/s",
+                wing.fill < .98f ? "OPENING" : altitude < 6.f ? "FLARE" : "GLIDE", altitude, 3.6f*wing.airspeed, player_.velocity.y);
+            std::snprintf(keys, sizeof keys, "%s / %s  Steer       %s  Dive       %s  Brake / flare",
+                bind_label(Action::Left).c_str(), bind_label(Action::Right).c_str(),
+                bind_label(Action::Fwd).c_str(), bind_label(Action::Back).c_str());
+            const float a = 17.f*s, b = 15.f*s, y = H - 80.f*s, x = W*.5f;
+            const float w1 = size_of(fs,a,instruments).x, w2 = size_of(fs,b,keys).x;
+            const float half = std::max(w1,w2)*.5f + 18.f*s;
+            dl->AddRectFilled({x-half,y-10.f*s},{x+half,y+48.f*s},IM_COL32(6,15,23,186),7.f*s);
+            text(fs,a,{x-w1*.5f,y},altitude < 6.f ? IM_COL32(255,195,94,255) : hud::kText,instruments);
+            text(fs,b,{x-w2*.5f,y+23.f*s},hud::kSoft,keys);
+        }
+    }
     // ---------------- weapon bar (bottom centre) ----------------
     if (hs.weapon) {
         if (const int w = station_weapon_focus()) {

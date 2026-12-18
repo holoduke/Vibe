@@ -19,6 +19,8 @@
 // silhouettes around their edges).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/state/tps.h"
+#include "engine/vk_engine/player/parachute_mesh.h"
 #include <span>
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -1313,6 +1315,10 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 cloth.v.insert(cloth.v.end(), { q0, q1, q2, q0, q2, q3 });
             }
     }
+    if (tps_ && tps_->chute.active && tps_->on)
+        parachute_mesh::append(cloth.v,tps_->canopy,tps_->chute,tps_->eye,eye,
+                               glm::clamp(physics_accumulator_*120.f,0.f,1.f),
+                               2.f/std::max(1.f,std::abs(fv.proj[1][1])*render_extent_.height));
     // Parachute bombs: ribbed canopy (design 2) + suspension lines (design 3).
     for (const auto& b : bombs_) {
         if (!b.chute || b.open <= 0.01f) continue;

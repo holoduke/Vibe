@@ -2,6 +2,17 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Player parachute
+
+Press Use (E by default) during a fall. The on-foot prompt appears above a drop of more than 4.5 m once descent exceeds 2 m/s, or during a faster fall over 9 m/s. A normal jump on flat ground leaves Use free. The pilot can bail out at least 35 m above the surface. Release Use and press again to deploy. Opening takes time and a late deployment can still end in a hard landing.
+
+The movement stick or A and D pull individual brakes. W lowers the nose. S pulls both brakes. A brief pull converts airspeed into lift for a flare. Holding the brakes settles into a slower glide. The mouse looks around independently. The flight panel displays surface clearance, airspeed and vertical speed. Touchdown or water contact releases the wing and returns to the selected camera.
+
+- `game/parachute.h` integrates relative wind, opening drag, lift, slip, bank and the swinging harness at 120 Hz. The on-foot controller still owns collision and contact.
+- `game/parachute_cloth.h` simulates two fabric skins over nine cells. The front fills before the wing takes the full load. Pressure, tension, shear, ribs and a stitched trailing edge constrain 666 moving points. The flight model drives the fabric. It uses a reduced aerodynamic model and has no separate collision mesh for the lines or canopy.
+- `engine/vk_engine/player/parachute_mesh.h` builds the panels, rigging and harness in the existing cloth pass. The hands and the brake lines use the same targets. The rig lives in the local player's third-person state. The local wing mesh is not replicated to other players.
+- `tests/test_parachute.cpp` exercises opening, trim, wind, controls, flare, fabric constraints and another jump. For a live drop use `VIBE_TEST_DROP=155` with `tools/dev/run.sh`. The hook raises the player at frame 40 and presses Use at 12 m/s descent. Add `VIBE_TEST_PLAY=289:A` for a left turn.
+
 ## Voiced encounters
 
 The 50 recordings in `assets/voice/island` use mono Vorbis at 22050 Hz. Each row in

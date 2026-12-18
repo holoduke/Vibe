@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Player parachute](systems/gameplay.md#player-parachute) describes aircraft exits, steering, the fixed-step flight model and the two-skin fabric solver.
+
 - 2026-12-18. [Cliff walls and rock detail](systems/terrain.md#cliff-walls-and-rock-detail) covers the 33 resculpted meshes, placement on slopes and transitions between streamed levels.
 
 - 2026-12-18. [Rock contacts](systems/terrain.md#rock-contacts) describes how boulders and rock formations blend into sloping ground.

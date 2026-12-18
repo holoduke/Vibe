@@ -315,6 +315,22 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             in.fly_key = frame_number_ == 60;
             if (frame_number_ >= 60) { in.fwd = true; player_.pitch = glm::radians(float(std::atof(test_fly))); }
         }
+        static const char* drop = std::getenv("VIBE_TEST_DROP"); // VIBE_TEST_DROP=<metres>: drop the player above the current site at frame 40, press Use on the way down
+        if (drop && state_ == State::Playing) {
+            static bool released = false;
+            if (frame_number_ == 40) {
+                fly_mode_ = false;
+                player_.position.y = std::max(sample_terrain_height(player_.position.x,player_.position.z), rt_.water_level)
+                                   + std::clamp(float(std::atof(drop)), 5.f, 5000.f);
+                prev_player_position_ = player_.position;
+                player_.on_ground = false;
+                player_.velocity = glm::vec3(0);
+            }
+            if (!released && frame_number_ > 40 && player_.velocity.y < -12.f) {
+                in.edit_key = true;
+                released = true;
+            }
+        }
         if (test_walk) {
             in.fwd = true;
             // VIBE_TEST_WALK=sprint: sprinting, the view turning now faster, now slower - a weaving circle of about 30 m
@@ -398,7 +414,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             spawn_explosion(p, 1.0f, true);
         }
         join_shots_tick();      // (VIBE_JOIN_SHOTS: the held camera goes round the road joins - join_shots.cpp)
-        if (test_hold) {
+        if (test_hold && !drop) {
             if (!hold_init) {
                 hold_pos = player_.position; hold_init = true;
                 // VIBE_DUMP_HEIGHTS=<file>: the ground the CPU knows, as raw float32, every 8 m

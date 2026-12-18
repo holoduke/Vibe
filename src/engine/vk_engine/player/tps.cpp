@@ -72,7 +72,7 @@ void VulkanEngine::tps_destroy() { delete tps_; tps_ = nullptr; }
 bool VulkanEngine::tps_active() const {
     // (a talk - people/talk.cpp - shows the body too: its film camera stands round the two, over the player's shoulder)
     if (talk_active() && body_animator_ && !body_bones_.empty()) return true;
-    return game_.third_person && body_animator_ && !body_bones_.empty() && !fly_mode_ && !pilot_flying() &&
+    return (game_.third_person || (tps_ && tps_->chute.active)) && body_animator_ && !body_bones_.empty() && !fly_mode_ && !pilot_flying() &&
            hud_mode() == HudMode::OnFoot;
 }
 
@@ -302,7 +302,14 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     const glm::vec3 right = player_.right();
     S.ads += ((body_aim_ ? 1.0f : 0.0f) - S.ads) * ease(dt, 0.08f);
     S.side += ((game_.third_person_left ? -1.0f : 1.0f) - S.side) * ease(dt, 0.12f);
-    const float back = glm::mix(kBack, kBackAds, S.ads), side = glm::mix(kSide, kSideAds, S.ads) * S.side, up = glm::mix(kUp, kUpAds, S.ads);
+    // Keep the entire span and the landing zone in frame, still subject
+    // to the normal camera collision sweeps. Leave the saved view alone.
+    const float wing = S.chute.active ? glm::smoothstep(0.f, .75f, S.chute.age) : 0.f;
+    const float glide_dist = S.chute.active ?
+        glm::clamp(2.f + 5.25f/std::tan(glm::radians(rt_.fov_vertical_deg())*.5f),10.f,24.f) : 0.f;
+    const float back = glm::mix(glm::mix(kBack, kBackAds, S.ads), glide_dist, wing);
+    const float side = glm::mix(kSide, kSideAds, S.ads) * S.side * (1.f - wing);
+    const float up = glm::mix(glm::mix(kUp, kUpAds, S.ads), 2.55f, wing);
     const auto ground = &VulkanEngine::sample_terrain_height;
     const PhysicsWorld* ph = physics_.get();
     const size_t ns = tick_static_count_;
@@ -335,7 +342,7 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     for (const glm::vec3& o : offs) free_back = std::min(free_back, tps_free_len(this, ph, tick_aabbs_, ns, shoulder + o, -fwd, back + kMargin, ground));
     const float want = std::max(0.0f, std::min(back, free_back - kMargin));
     // in at once (never through a wall), out gently
-    recover(S.dist, want, .30f);
+    recover(S.dist, want, S.chute.active ? .09f : .30f);
     glm::vec3 cam = shoulder - fwd * S.dist;
     // A diagonal can intersect the corner between the three legs of the rig.
     const float reach = glm::distance(eye, cam);
@@ -416,6 +423,11 @@ bool VulkanEngine::tps_body_frame(const body_drive::Drive& d, float& yaw, float&
     TpsState& S = *tps_;
     const body_drive::Aim a = body_drive::step(S.f, d, last_frame_dt_, S.test_aim ? S.test_base : player_.yaw);
     yaw = a.yaw; pitch = a.pitch; aim_yaw = a.twist;
+    if (S.chute.active) {
+        yaw = S.chute.heading;
+        pitch = -.15f;
+        aim_yaw = 0.f;
+    }
     return true;
 }
 
@@ -477,6 +489,11 @@ void VulkanEngine::body_drive_local(body_drive::Drive& d) {
     d.crouch = glm::clamp(player_.crouch_factor, 0.0f, 1.0f);
     d.held = flashlight_on_ ? anim::HeldItem::Torch : holstered_ ? anim::HeldItem::None : (weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
     d.shot_seq = body_shot_seq_;
+    if (tps_ && tps_->chute.active) {
+        d.held = anim::HeldItem::None;
+        d.aiming = d.reloading = false;
+        d.view_yaw = d.aim_yaw = tps_->chute.heading;
+    }
     mp_->drive = d;
     mp_->drive_frame = uint64_t(frame_number_);
 }
@@ -615,7 +632,7 @@ void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
     a.person = 0;
     a.build = uint8_t(player_build_);       // (the own body: the soldier or a MetaHuman - settings player_mh)
     a.corpse = a.seated = false;
-    a.unarmed = holstered_ && !flashlight_on_;      // (empty hands: game/weapon_select.h)
+    a.unarmed = S.chute.active || (holstered_ && !flashlight_on_);
     const auto move = player_.traversal.pose().move;
     if (move != game::Traverse::None && move != game::Traverse::Step && anim_set_.traversal[int(move)] >= 0)
         a.unarmed = true; // Hands are committed to the full-body animation.

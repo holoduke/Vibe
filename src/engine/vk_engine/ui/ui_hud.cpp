@@ -10,6 +10,7 @@
 #include "engine/vk_engine/hud_mode.h"
 
 #include "engine/log.h"
+#include "engine/vk_engine/state/tps.h"
 #include "engine/vk_initializers.h"   // vibe::vk_check
 #include "engine/window.h"
 
@@ -39,7 +40,13 @@ HudMode VulkanEngine::hud_mode() const {
     return HudMode::OnFoot;
 }
 
-HudSet VulkanEngine::hud_set() const { return hud_set_for(hud_mode()); }
+HudSet VulkanEngine::hud_set() const {
+    auto hud = hud_set_for(hud_mode());
+    if (tps_ && tps_->chute.active) {
+        hud.weapon = hud.crosshair = hud.vehicle = false;
+    }
+    return hud;
+}
 
 void VulkanEngine::build_hud_ui() {
     // Lightning bolt: a jagged, forked line from the cloud base down to

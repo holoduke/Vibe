@@ -6,7 +6,7 @@
 //                   and heard as the field's own (their gear, wheels, exhaust: airfield.cpp). pilot_keep_planes
 //                   makes them on their stands, and again 20 s after one is lost.
 //   BOARDING        E within 7 m of one that nobody else flies (pilot_use); E again, stopped on the ground,
-//                   and the pilot climbs out beside it - it stays where it was left, the pilot's machine's.
+//                   and the pilot climbs out beside it. In flight at 35 m AGL or higher, E bails out.
 //   FLYING          engine/flight_model.h: the controls (pilot_tick) - the mouse moves the stick (it springs
 //                   back), W / S the throttle, A / D the rudder and the nose wheel, Space the brakes, R the
 //                   gear, C the view; the afterburner, flaps, weapons, flares and the controller's buttons:
@@ -127,14 +127,23 @@ void VulkanEngine::pilot_keep_planes() {
 bool VulkanEngine::pilot_use() {
     if (!spacejet_ || state_ != State::Playing) return false;
     if (SpacejetFlight* f = pilot_plane()) {
-        // out: stopped on the ground only (no parachute)
-        if (!f->fm.on_ground || glm::length(f->fm.vel) > 3.0f) return true;          // (the key is the aircraft's: nothing else happens)
+        // Keep the taxi and take-off lock. In flight, jump clear of the
+        // wing. The NEXT Use edge in free fall can pull the ripcord.
+        const bool bail = !f->fm.on_ground;
+        if (bail ? f->pos.y - std::max(car_ground(f->pos.x,f->pos.z), rt_.water_level) < 35.f
+                 : glm::length(f->fm.vel) > 3.f) return true;
         const glm::vec3 right = glm::cross(f->fwd, f->up);
         glm::vec3 out = f->pos - right * (aircraft::trainer(f->plane) ? 5.55f : 4.0f);
-        out.y = car_ground(out.x, out.z) + 1.0f;
+        if (bail) out += f->up * 3.f - right * 3.f;
+        else out.y = car_ground(out.x, out.z) + 1.0f;
         f->pilot = 0; f->hidden = false; f->fc.throttle = 0.0f; f->fc.afterburner = false; f->fc.brake = 1.0f;
         pilot_id_ = 0; pilot_view_roll_ = 0.0f;
         player_.position = out; player_.velocity = glm::vec3(0.0f); prev_player_position_ = out;
+        if (bail) {
+            player_.on_ground = false;
+            player_.velocity = f->fm.vel * std::min(1.f, 37.f / std::max(1.f,glm::length(f->fm.vel))) - right*3.f;
+            player_.yaw = std::atan2(f->fwd.x, -f->fwd.z);
+        }
         player_.pitch = 0.0f;
         log::infof("[pilot] out of aircraft %d at (%.1f, %.1f, %.1f)", f->plane, out.x, out.y, out.z);
         return true;

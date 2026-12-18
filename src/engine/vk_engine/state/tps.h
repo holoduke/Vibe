@@ -6,10 +6,17 @@
 
 #include "engine/vk_engine.h"
 #include "engine/body_drive.h"
+#include "game/parachute_cloth.h"
 
 namespace vibe {
 
 struct VulkanEngine::TpsState {
+    // Local to the player. The render rig and animation read the same
+    // suspension and brake positions as the fixed step.
+    game::parachute::Flight chute;
+    game::parachute::Canopy canopy;
+    bool can_deploy = false;
+    float chute_height = 0.f;
     bool      prev_key = false, prev_shoulder = false;   // T and the shoulder key, last frame (edges)
     bool      on = false;                 // this frame's camera is the one behind the body
     glm::vec3 cam{0.0f};                  // where the camera is
