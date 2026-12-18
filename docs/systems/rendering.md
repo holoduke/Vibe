@@ -475,6 +475,12 @@ So the "close-up detail" of the shading test is one thing: the relief (`rm_groun
 
 For the remaining 3.7 ms the next step is finding it: `RMDBG` bits on the sections that follow the normal (the blades' shadow march, the stones, the sand and its ripples, the cavity term) with bit 1048576 set and unset.
 
+## Cloud lighting at dusk
+
+[Cloud lighting](../../src/engine/cloud_light.h) uses solar elevation at the camera's location. The atmosphere can lift twilight exposure while the direct beam fades. Below 0.6 degrees the land switches to a higher fill light. Only the ground shadow map follows that change. The visible volumes and their light cache follow the sun, then the moon when its phase, height and brightness allow it.
+
+[Cloud shading](../../shaders/clouds.comp) estimates the height of the planet's shadow from solar depression and the same radius used for the cloud shells. Direct light fades from the base upwards in both cloud renderers. The higher ice sheet retains the last warm light. [The dispatch](../../src/engine/vk_engine/render/atmosphere.cpp) checks both directions and the direct light level before reusing a frame. Run `bash tools/dev/bld.sh --tests=cloudlight` to check the horizon transition, twilight exposure and moonlight.
+
 ## The clouds in a big world (2026-11-24)
 
 Asked: "the cloud system is a little broken; our world is so big, make it right for it, and fast". What was read and seen (`shaders/clouds.comp`, `atmosphere.cpp dispatch_clouds`):

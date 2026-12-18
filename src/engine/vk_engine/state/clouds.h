@@ -27,7 +27,7 @@ struct VulkanEngine::CloudState {
     uint64_t               last_frame = ~uint64_t(0);
     uint32_t               last_chart = ~0u;
     glm::mat4              last_vp{1.0f};
-    glm::vec4              last_eye{}, last_sun{}, last_params{}, last_shape{}, last_light{};
+    glm::vec4              last_eye{}, last_sun{}, last_params{}, last_shape{}, last_light{}, last_ground_light{};
     bool                   lab_available = false;
     int                    baked_form = -1;
     float                  baked_erosion = -1.0f;

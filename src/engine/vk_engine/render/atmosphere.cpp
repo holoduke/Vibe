@@ -16,6 +16,7 @@
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/fog.h"
 #include "engine/vk_engine/state/clouds.h"
+#include "engine/cloud_light.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_engine/state/lights.h"
@@ -485,6 +486,17 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
     const FrameView& fv = current_frame_view_;
     float p = glm::radians(rt_.sun_pitch_deg), y = glm::radians(rt_.sun_yaw_deg);
     glm::vec3 sun(std::sin(y) * std::cos(p), std::sin(p), std::cos(y) * std::cos(p));
+    const glm::vec3 ground_light = sun;
+    const bool clock_sun = rt_.day_night_enabled && env_->applied && env_->sun_elev > -999.0f;
+    float sky_level = env_->cloud_k * glm::mix(1.0f, 0.40f, glm::clamp(env_->night, 0.0f, 1.0f));
+    float direct = env_->cloud_direct;
+    if (clock_sun) {
+        const auto light = render::cloud_light(env_->sun_elev, env_->sun_dir, env_->moon_dir, env_->moon,
+                                                env_->moon_light, env_->sky_ease, sky_level, wx_cur_.overcast);
+        sun = light.direction;
+        direct = light.direct;
+        sky_level *= light.sky_gain;
+    }
     CloudPC pc{};
     pc.inv_vp = fv.inv_vp;
     // eye.w = wind travel in metres.
@@ -497,12 +509,9 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
     pc.params = glm::vec4(glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f) * cl_space,
                           std::max(0.0f, rt_.cloud_density) * cl_space,
                           cloud_->lab_available ? float(glm::clamp(rt_.cloud_lab, 0, 8)) : 0.0f,
-                          (env_->applied ? env_->base.atmosphere_intensity * env_->cloud_k : rt_.atmosphere_intensity) * 3.14159265f *
-                          // Night: clouds are lit by the moon and a dark sky only - less than half
-                          // of what the sky model alone gave them (they glowed pale).
-                          glm::mix(1.0f, 0.40f, glm::clamp(env_->night, 0.0f, 1.0f)));
+                          (env_->applied ? env_->base.atmosphere_intensity * sky_level : rt_.atmosphere_intensity) * 3.14159265f);
     pc.params2 = glm::vec4(float(frame_number_ % 64), kBottomRadiusKm + std::max(fv.eye_pos.y, 1.0f) * 0.001f,
-                           env_->cloud_direct, glm::clamp(rt_.cloud_scale, 0.3f, 4.0f));
+                           direct, glm::clamp(rt_.cloud_scale, 0.3f, 4.0f));
     pc.params3 = glm::vec4(glm::clamp(rt_.cloud_base_m, 400.0f, 8000.0f), glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f),
                            glm::clamp(rt_.cloud_softness, 0.01f, 1.0f), glm::clamp(rt_.cloud_erosion, 0.0f, 1.0f));
     pc.light_col = glm::vec4(rt_.sun_color, wx_cur_.overcast);   // w: how grey the deck is (rain clouds are grey, not sky-blue)
@@ -541,8 +550,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         pc.cirrus = glm::vec4(amount * cl_space, float(cf.x - std::floor(cf.x)), float(cf.y - std::floor(cf.y)),
                               float(std::fmod(cloud_->travel / 240000.0, 1.0)));
         {
-            glm::vec3 st = sun;
-            if (rt_.day_night_enabled && env_->sun_elev > -999.0f) st = env_->sun_dir;
+            const glm::vec3 st = clock_sun ? env_->sun_dir : sun;
             const float ai = env_->applied ? env_->base.atmosphere_intensity : rt_.atmosphere_intensity;
             pc.sun_true = glm::vec4(glm::normalize(st), std::max(0.0f, ai) * 3.14159265f * 0.8f);   // (as the cumulus' sun light, without the night dimming)
         }
@@ -560,7 +568,8 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         vkCmdPipelineBarrier2(cmd, &dinfo);
     };
     auto run = [&](float mode, uint32_t gx, uint32_t gy, uint32_t gz) {
-        pc.sun = glm::vec4(sun, mode);
+        // Ground shadows follow the light that the terrain actually receives.
+        pc.sun = glm::vec4(mode == 3.0f ? ground_light : sun, mode);
         vkCmdPushConstants(cmd, cloud_->pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, gx, gy, gz);
         barrier();
@@ -581,6 +590,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         glm::distance(pc.params, cloud_->last_params) < 0.025f &&
         glm::distance(pc.params3, cloud_->last_shape) < 0.05f &&
         glm::distance(pc.light_col, cloud_->last_light) < 0.025f &&
+        glm::distance(glm::vec4(ground_light, direct), cloud_->last_ground_light) < 0.025f &&
         std::abs(pc.eye.w - cloud_->last_eye.w) < 3.f && pc.params2.w == cloud_->last_sun.w;
     const auto update=render::cloud_update(lab && rt_.cloud_temporal, continuous && pc.params.z==cloud_->last_params.z, movement,
         pc.params3.x-fv.eye_pos.y, pc.params.x, frame_number_);
@@ -644,6 +654,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         cloud_->last_params = pc.params;
         cloud_->last_shape = pc.params3;
         cloud_->last_light = pc.light_col;
+        cloud_->last_ground_light = glm::vec4(ground_light, direct);
     }
 }
 

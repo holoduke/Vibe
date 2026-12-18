@@ -4,6 +4,7 @@
 #include <array>
 #include <algorithm>
 #include "engine/render_budget.h"
+#include "engine/cloud_light.h"
 #include "engine/overlay_center.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/render_graph.h"
@@ -276,6 +277,51 @@ TEST_CASE("Render dependencies order producers first and reject ambiguous work",
     cycle.add({"b",1,2,1});
     REQUIRE_THROWS(cycle.record(0,[](auto){}));
 }
+TEST_CASE("Cloud lighting follows the solar horizon through the ground light change", "[renderer][cloudlight]") {
+    const glm::vec3 moon(0.f, 1.f, 0.f);
+    auto sun = [](float e) { return glm::vec3(std::cos(glm::radians(e)), std::sin(glm::radians(e)), 0.f); };
+    auto light = [&](float e, float sky) {
+        return render::cloud_light(e, sun(e), moon, 0.f, false, 1.f, sky, 0.f);
+    };
+    const auto before = light(0.601f, 0.99f);
+    const auto after = light(0.599f, 0.99f);
+    CHECK(glm::distance(before.direction, after.direction) < 0.0001f);
+    CHECK(std::abs(before.direct - after.direct) < 0.001f);
+    CHECK(light(20.f, 1.4f).direct == 1.f);
+    CHECK(light(-1.f, 1.f).direction.y < 0.f);
+
+    // The atmosphere boosts the dim sky after sunset. The direct beam must still fade.
+    float last = 1.f;
+    for (int step = 0; step <= 100; ++step) {
+        const float e = -0.05f * step;
+        const float sky = 1.f + 1.2f * glm::smoothstep(0.f, 2.f, -e);
+        const float beam = light(e, sky).direct * sky;
+        CHECK(beam <= last + 0.00001f);
+        last = beam;
+    }
+    CHECK(last == 0.f);
+    CHECK(light(-25.f, 0.005f).direct == 0.f);
+}
+
+TEST_CASE("Cloud highlights require a visible moon once twilight is gone", "[renderer][cloudlight]") {
+    auto night = [](float height, float brightness, float ease, float deck) {
+        const glm::vec3 moon(std::sqrt(1.f - height * height), height, 0.f);
+        return render::cloud_light(-20.f, {0.f, -1.f, 0.f}, moon, brightness, true, ease, 0.02f, deck);
+    };
+    CHECK(night(0.5f, 0.f, 1.f, 0.f).direct == 0.f);
+    CHECK(night(-0.2f, 1.f, 1.f, 0.f).direct == 0.f);
+    CHECK(night(0.5f, 1.f, 0.f, 0.f).direct == 0.f);
+    const auto full = night(0.5f, 1.f, 1.f, 0.f);
+    CHECK(full.direction.y == 0.5f);
+    CHECK(full.direct > 0.f);
+    CHECK(full.direct < 0.2f);
+    CHECK(full.sky_gain > 1.f);
+    CHECK(night(0.5f, 0.f, 1.f, 0.f).sky_gain == 1.f);
+    CHECK(night(0.5f, 1.f, 1.f, 1.f).sky_gain == 1.f);
+    CHECK(night(0.5f, 0.3f, 1.f, 0.f).direct < full.direct);
+    CHECK(night(0.5f, 1.f, 1.f, 1.f).direct < full.direct);
+}
+
 TEST_CASE("Wind, cuts and altitude invalidate cloud history", "[renderer]") {
     using render::cloud_update;
     auto slow=cloud_update(true,true,.1f,400,.5f,3);

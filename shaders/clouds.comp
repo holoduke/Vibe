@@ -309,7 +309,11 @@ vec4 cumulus(ivec2 px, float far_depth) {
     // Dual phase (forward lobe g = 0.6 + a weak back lobe), original gain 3.
     float phase = mix(hg(cth, 0.6), hg(cth, -0.2), 0.5) * 3.0;
     vec3 sun_t = textureLod(u_trans, trans_uv(pc.params2.y + 2.5, max(sun.y, 0.0)), 0.0).rgb;
-    vec3 sun_l = sun_t * pc.light_col.rgb * pc.params.w * pc.params2.z;   // z: direct-light factor (dusk, overcast)
+    vec3 sun_l = sun_t * pc.light_col.rgb * pc.params.w * pc.params2.z;
+    // The planet's shadow climbs through the cloud layer at dusk. The thin
+    // horizon band softens the transition from the shaded base to the lit crown.
+    float depression = min(sun.y, 0.0);
+    float shadowHeight = 0.5 * kPlanetR * depression * depression;
     // Ambient: sky radiance toward the zenith (unit-sun LUT * intensity).
     vec3 amb = textureLod(u_skyview, skyview_uv(1.2, 0.0), 0.0).rgb * pc.params.w * 1.6;
     // An overcast or rain deck is lit from above through cloud: grey, not the blue of open sky.
@@ -372,6 +376,9 @@ vec4 cumulus(ivec2 px, float far_depth) {
                     ls *= 1.7;
                 }
             }
+            vec3 beamLight = sun_l;
+            if (sun.y < 0.0)
+                beamLight *= smoothstep(0.8 * shadowHeight, 1.6 * shadowHeight + 350.0, altitude(p));
             vec3 radiance;
             if (pc.params.z > 0.) {
                 // The cache starts 205 m toward the light. Resolve the first
@@ -381,11 +388,11 @@ vec4 cumulus(ivec2 px, float far_depth) {
                     nearDepth = (.014*dens + .063*soft_edge(sample_cloud(p+sun*35.,true))
                         + .128*soft_edge(sample_cloud(p+sun*128.,false))) * 1000.*dens_k*kSigma;
                 }
-                radiance = lab_scatter(p,cth,cached,nearDepth,sd*110.*dens_k*kSigma,sun_l,amb);
+                radiance = lab_scatter(p,cth,cached,nearDepth,sd*110.*dens_k*kSigma,beamLight,amb);
             } else {
                 float beer = exp(-sd * 2.6);
                 float powder = 1.0 - exp(-sd * 2.0 * 2.6);
-                vec3 direct = sun_l * (beer * (powder * 2.0 + 1.0)) * phase;
+                vec3 direct = beamLight * (beer * (powder * 2.0 + 1.0)) * phase;
                 float alt_f = clamp((altitude(p) - base_alt) / max(pc.params3.y, 1.0), 0.0, 1.0);
                 vec3 ambient = amb * mix(0.35, 1.0, alt_f) * exp(-sd * 0.35) * (1.0 + dens * 0.5) * 0.8;
                 radiance = direct + ambient;
@@ -458,7 +465,8 @@ vec4 cirrus(ivec2 px) {
     vec3 t_hi = textureLod(u_trans, trans_uv(pc.params2.y + (hc - cam_alt) * 0.001, mu), 0.0).rgb;
     vec3 t_lo = textureLod(u_trans, trans_uv(pc.params2.y, mu), 0.0).rgb;
     float lit = smoothstep(-0.060, -0.015, sun.y);               // (the sun under the sheet's horizon: none)
-    vec3 sun_l = mix(t_hi, t_lo, 0.45) * (pc.sun_true.w * lit * (0.75 + 0.25 * smoothstep(0.05, 0.35, sun.y)));
+    float lowSun = 1.0 - smoothstep(0.0, 0.15, sun.y);
+    vec3 sun_l = mix(t_hi, t_lo, 0.45 + 0.32 * lowSun) * (pc.sun_true.w * lit * (0.75 + 0.25 * smoothstep(0.05, 0.35, sun.y)));
     vec3 amb = textureLod(u_skyview, skyview_uv(1.2, 0.0), 0.0).rgb * pc.params.w * 1.0;
     vec3 L = d * (sun_l * phase + amb);
     // Far off it takes on the sky's colour (as the cumulus do).
