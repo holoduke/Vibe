@@ -58,7 +58,7 @@ vec3 scl_colour(vec3 wp, float face) {
     stone = mix(stone, vec3(.51,.48,.41), .39*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
     stone *= 1.0 - .29*face*smoothstep(.23,.89,seep);
     float splash = h - .64*fold - .34*seep;
-    stone *= mix(.45,1.0,smoothstep(.2,4.7,splash));
+    stone *= mix(.45,1.0 + .11*face,smoothstep(.2,4.7,splash));
     float wrack = smoothstep(-1.3,-.24,splash)*(1.0-smoothstep(.35,2.1,splash));
     return mix(stone,vec3(.047,.063,.029),.71*wrack);
 }

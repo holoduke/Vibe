@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -134,7 +135,8 @@ TEST_CASE("sea cliffs: the colour zone covers the face and the water before it",
     CHECK(sc::zone(1650.0f, -2600.0f) == 0.0f);
 }
 
-static void check_cliff_assets(const std::string& kit, const std::string& prefix, bool cutting) {
+static void check_cliff_assets(const std::string& kit, const std::string& prefix, std::array<unsigned,3> expected) {
+    const bool cutting = kit == "cutting";
     const std::string path = VIBE_SOURCE_DIR "/assets/cliffs/" + kit;
     std::ifstream mesh(path + ".rockf", std::ios::binary);
     std::ifstream bake(path + "_bake.bin", std::ios::binary);
@@ -147,15 +149,18 @@ static void check_cliff_assets(const std::string& kit, const std::string& prefix
     REQUIRE(mesh.read(magic, 4).good());
     REQUIRE(std::string(magic, 4) == "RKF2");
     const auto count = word(mesh);
-    REQUIRE(count == (cutting ? 4u : 6u));
-    int tiers[3]{};
+    REQUIRE(count == expected[0]+expected[1]+expected[2]);
+    std::array<unsigned,3> tiers{};
     for (unsigned i = 0; i < count; ++i) {
         char label[25]{};
         REQUIRE(mesh.read(label, 24).good());
         const std::string name(label);
         CAPTURE(name);
         REQUIRE(name.starts_with(prefix));
-        const size_t tier = std::string("lms").find(name[prefix.size()]);
+        const size_t suffix = name.rfind('_');
+        REQUIRE(suffix != std::string::npos);
+        REQUIRE(suffix + 1 < name.size());
+        const size_t tier = std::string("lms").find(name[suffix+1]);
         REQUIRE(tier < 3);
         ++tiers[tier];
         REQUIRE(word(mesh) == 3);
@@ -168,23 +173,22 @@ static void check_cliff_assets(const std::string& kit, const std::string& prefix
             REQUIRE(ni < prev);
             REQUIRE(ni % 3 == 0);
             prev = ni;
-            if (cutting) {
-                // Outward distance from the 65-degree face the wall is fitted to.
-                // Cap ledges at every LOD and keep the silhouette stable between them.
-                float bounds[6];
-                REQUIRE(mesh.read(reinterpret_cast<char*>(bounds), sizeof(bounds)).good());
-                REQUIRE(nv <= ni);
-                std::vector<float> vertices(8 * nv);
-                REQUIRE(mesh.read(reinterpret_cast<char*>(vertices.data()), 32LL*nv).good());
-                float outward = 0.f;
-                for (size_t j = 0; j < vertices.size(); j += 8)
-                    outward = std::max(outward, .42261826f*vertices[j+1] + .90630779f*vertices[j+2]);
-                CHECK(outward > .5f);
-                CHECK(outward < .9f + .13f*bounds[4]);
-                if (l == 0) peak = outward;
-                else CHECK(std::abs(outward - peak) < .10f);
-                mesh.seekg(4LL*ni, std::ios::cur);
-            } else mesh.seekg(24 + 32LL*nv + 4LL*ni, std::ios::cur);
+            // Project the vertices onto the reference slope normal. This
+            // catches individual spurs even on a wall with a rounded centre.
+            float bounds[6];
+            REQUIRE(mesh.read(reinterpret_cast<char*>(bounds), sizeof(bounds)).good());
+            REQUIRE(nv <= ni);
+            std::vector<float> vertices(8 * nv);
+            REQUIRE(mesh.read(reinterpret_cast<char*>(vertices.data()), 32LL*nv).good());
+            float outward = 0.f;
+            for (size_t j = 0; j < vertices.size(); j += 8)
+                outward = std::max(outward, .42261826f*vertices[j+1] + .90630779f*vertices[j+2]);
+            CAPTURE(l, outward);
+            CHECK(outward > .5f);
+            CHECK(outward < (cutting ? .9f + .13f*bounds[4] : 1.1f + .22f*bounds[4]));
+            if (l == 0) peak = outward;
+            else CHECK(std::abs(outward - peak) < (cutting ? .10f : .25f));
+            mesh.seekg(4LL*ni, std::ios::cur);
         }
         mesh.seekg(16, std::ios::cur);
         const auto nx = word(mesh), ny = word(mesh), nz = word(mesh);
@@ -192,9 +196,7 @@ static void check_cliff_assets(const std::string& kit, const std::string& prefix
         mesh.seekg(int64_t(nx)*ny*nz, std::ios::cur);
     }
     REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(path + ".rockf")));
-    REQUIRE(tiers[0] == (cutting ? 1 : 2));
-    REQUIRE(tiers[1] == 2);
-    REQUIRE(tiers[2] == (cutting ? 1 : 2));
+    REQUIRE(tiers == expected);
     REQUIRE(bake.read(magic, 4).good());
     REQUIRE(std::string(magic, 4) == "RKB1");
     const auto dim = word(bake), layers = word(bake), mips = word(bake);
@@ -208,9 +210,13 @@ static void check_cliff_assets(const std::string& kit, const std::string& prefix
 }
 
 TEST_CASE("coastal rock meshes, collision grids and displacement layers ship together", "[seacliff][rock]") {
-    check_cliff_assets("headlands", "cliff_coast_", false);
+    check_cliff_assets("headlands", "cliff_coast_", {2,2,2});
+}
+
+TEST_CASE("inland cliff faces keep their rounded profile through all detail levels", "[rock][rock_rule]") {
+    check_cliff_assets("cliffs", "cliff_", {7,6,6});
 }
 
 TEST_CASE("Northbank road cut stays shallow across its three mesh levels", "[rock][rock_rule]") {
-    check_cliff_assets("cutting", "cliff_cut_", true);
+    check_cliff_assets("cutting", "cliff_cut_", {1,2,1});
 }

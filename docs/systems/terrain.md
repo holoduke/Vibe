@@ -4,7 +4,9 @@
 
 ## Cliff walls and rock detail
 
-The 19 inland walls and six coastal walls in `assets/cliffs` use wedge-shaped spurs, tapered faults and shorter broken ledges. The fault displacement fades at the edges so neighbouring pieces meet the terrain. Eight standalone formations in `assets/rocks/kit.rockf` share that sculpting approach. Each has three meshes, a collision grid and three compressed texture layers. The middle mesh still drives walking and physics. The largest wall has 38,000, 9,800 and 1,850 triangles at its three levels.
+The 19 inland walls and six coastal walls in `assets/cliffs` keep their distinct rock types and bedding directions. Blender rounds the exposed relief along the original slope normal before adding the smaller joints. The relief limit scales with the shorter side of each wall. Coastal walls allow deeper ledges. Every wall has three detail levels, a collision grid and three texture layers. The middle mesh drives walking and physics. The largest wall has 38,000, 9,800 and 1,850 triangles at its three levels.
+
+`rock_form.glsl` applies less baked occlusion to steep stone where the lighting pass also shades the crevices. The colour of the underlying cliff in `terrain_rm_main_ground.glsl` follows the lighter stone. The coastal palette in `sea_cliffs.glsl` retains a dark wet base at the waterline.
 
 The steep banks of `northbank/access` use the four rounded walls in `assets/cliffs/cutting.rockf`. Each has continuous beds, shallow weathered joints and a tapered perimeter. Both the main wall and the infill use this set. The worker fits them closer to the slope and checks road clearance after the shift. The meshes and textures load together after the coastal set. `tests/test_sea_cliffs.cpp` checks the maximum projection from the slope at all three levels.
 

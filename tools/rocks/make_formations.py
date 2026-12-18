@@ -693,8 +693,8 @@ CLIFF_GEO = {
     #          out a little by its hardness with a shadowed groove under it; wider than tall, low relief.
     #          rock_cliffs.cpp lays it on the low faces (banks) and where the beds run along the face.
     # Sea-cut greywacke. Inclined resistant beds and wide cross joints.
-    "coast": dict(bed=1.65, joint=5.8, amp=.93, missing=.075, warp=.83, rake=16.0, round=4, soft=3),
-    "layer": dict(bed=0.8, joint=6.5, amp=0.55, missing=0.03, warp=0.5, rake=5.0),
+    "coast": dict(bed=1.65, joint=5.8, amp=.64, missing=.03, warp=.62, rake=16.0, round=14, soft=11),
+    "layer": dict(bed=0.8, joint=6.5, amp=0.44, missing=0., warp=0.36, rake=5.0, round=14, soft=10),
     "cut": dict(bed=1.18, joint=4.8, amp=.32, missing=0., warp=.22, rake=3., round=14, soft=9),
 }
 
@@ -739,7 +739,7 @@ def cliff_pillow(P, seed):
         zero = np.zeros(len(co))
         if P.get("pillow") == "boss":     # (bosses: swelling domes with hollows between)
             b = vnoise(np.stack([x / (0.22 * W), z / (0.22 * H), zero], 1), seed + 33)
-            sh = 0.35 + 0.75 * np.sqrt(np.clip(1.0 - np.abs(2.0 * b - 1.0), 0.0, 1.0))
+            sh = .48 + .60 * np.sin(math.pi*b)**2
         else:
             sh = 0.35 + 0.9 * fbm(np.stack([x / (0.32 * W), z / (0.32 * H), zero], 1), seed + 31, 3)
         if P["geo"] == "cut":
@@ -948,37 +948,15 @@ def f_fracture(x, rake_deg=78.0, w=0.3):
     return f
 
 
-def cliff_spurs(bm, rng, geo, W, H, relief):
-    """Interlocking ribs and broken ledges. Sink the backs in the wall and
-    leave its skirts free for the pieces that meet it on the mountain."""
-    dip = {"dipl": -.57, "dipr": .57, "layer": .06, "coast": .22}.get(geo, -.14)
-    handed = rng.choice([-1, 1])
-    if geo in ("mass", "vert", "col"):
-        dip *= handed
-    # The long axis follows bedding on sedimentary faces and the dominant
-    # joint on exposed granite. A gap between ribs leaves a deep gully.
-    sheet = geo in ("dipl", "dipr", "layer", "coast")
-    for side, cx, h, reach in ((1, -.175, .58, 1.0), (-1, .19, .37, .76)):
-        bank = cx * handed
-        n = (4 if sheet else 3) if W > 12 else 2
-        for j in range(n):
-            step = (j - (n-1) * .5) / n
-            x = bank + (rng.uniform(-.043, .043) if sheet else step * .31)
-            z = (h + (step * .53 if sheet else rng.uniform(-.13, .09))) * H
-            length = min(.235*W, .28*H) if sheet else .22*H
-            thickness = (.34*H if sheet else .215*W) / n
-            rake = dip if sheet else 1.57 + dip
-            face = face_mat(rake + rng.uniform(-.10, .10), (x*W, plane_y(z) - .42*relief, z))
-            # Each wedge has one sawn joint and several chipped arrises.
-            depth = relief * reach * rng.uniform(.98, 1.32)
-            lump_m(bm, rng, face, (length*rng.uniform(.78, 1.13), depth, thickness),
-                   chops=7, sub=3, boxy=.64 if geo != "col" else .42)
-    # A shorter toe catches light at the foot of the sheer face.
-    for j in range(3 if W > 12 else 1):
-        x = handed * (j*.138 - .18) * W
-        z = H * rng.uniform(.105, .17)
-        m = face_mat(dip*.55 + rng.uniform(-.24, .24), (x, plane_y(z) - .32*relief, z))
-        lump_m(bm, rng, m, (.139*W, relief*rng.uniform(.92, 1.23), .113*H), chops=9, boxy=.54)
+def round_cliff_face(co, P):
+    """Compress relief along the original slope normal before cutting
+    the smaller joints. Keep the buried backing and all four seams fixed."""
+    distance = np.maximum(0., co @ CLIFF_NF)
+    # A monotone roll-off preserves the existing hollows and the direction
+    # of the beds. The exposed headlands keep a little more relief.
+    fraction = .19 if P["geo"] == "coast" else .155
+    limit = .68 + fraction * min(P["W"], P["H"])
+    co += np.outer(limit * np.tanh(distance/limit) - distance, CLIFF_NF)
 
 
 def fault_relief(co, P, seed):
@@ -1006,7 +984,10 @@ def fault_relief(co, P, seed):
     if P["geo"] == "cut":
         # Shallow, dished joint lines. Limit lips on the skyline.
         shift = .16*np.tanh(shift*1.6)
-    co += np.outer(depth * strength * np.clip(shift, -.61, .47), CLIFF_NF)
+    else:
+        # Keep major joints recessed and avoid a raised tooth at an intersection.
+        shift = .29*np.tanh(shift*1.9)
+    co += np.outer(depth * strength * shift, CLIFF_NF)
 
 
 def cliff_blockout(geo, W, H, feats):
@@ -1022,8 +1003,6 @@ def cliff_blockout(geo, W, H, feats):
             v.co = Vector((x * W, yy + plane_y(zz), zz))
         cuts = []
         for k, f in enumerate(feats): f(bm, cuts, rng, W, H, rel, seed * 10 + k)
-        if geo != "cut":
-            cliff_spurs(bm, rng, geo, W, H, rel)
         big = max(W, H)
         lods, dense = ((38000, 9800, 1850), 1450000) if big > 25.0 else (((15800, 4200, 860), 850000) if big > 10.0 else ((5800, 1680, 380), 415000))
         if QUICK: dense //= 4
@@ -1050,7 +1029,7 @@ CLIFF_SHAPES = {   # per kind: (size + n, W, H, features)
         ("l1", 32.0, 34.0, [f_boss(-0.22, 0.38, 0.44, 0.56, 1.5), f_boss(0.18, 0.64, 0.48, 0.5, 1.4), f_boss(0.06, 0.18, 0.5, 0.24, 0.9),
                             f_sheets(3, 0.6)]),
         ("m1", 15.0, 20.0, [f_boss(-0.12, 0.38, 0.56, 0.52, 1.3), f_boss(0.16, 0.7, 0.5, 0.4, 1.1), f_sheets(2, 0.5)]),
-        ("s1", 8.0, 10.0, [f_boss(0.0, 0.48, 0.74, 0.72, 1.3)]),
+        ("s1", 9.0, 10.0, [f_boss(0.0, 0.48, 0.74, 0.72, .94)]),
     ],
     "dipl": [       # tilted beds, thick and with rounded broken ends; a boss where the beds are worn through
         ("l1", 32.0, 32.0, [f_strata(-40.0, 4, 0.8, 0.25), f_boss(0.2, 0.3, 0.3, 0.3, 0.8), f_fracture(0.18, 80.0)]),
@@ -1059,12 +1038,12 @@ CLIFF_SHAPES = {   # per kind: (size + n, W, H, features)
     ],
     "dipr": [
         ("l1", 32.0, 32.0, [f_strata(40.0, 4, 0.8, 0.25), f_boss(-0.2, 0.3, 0.3, 0.3, 0.8), f_fracture(-0.18, 80.0)]),
-        ("m1", 16.0, 18.0, [f_strata(40.0, 3, 0.8, 0.25)]),
+        ("m1", 18.0, 16.0, [f_strata(40.0, 3, .64, .18)]),
         ("s1", 9.0, 10.0, [f_strata(40.0, 2, 0.8, 0.25)]),
     ],
     "mass": [       # massive rock: swelling bosses, a soft fracture or two, a hollow at the foot
         ("l1", 34.0, 32.0, [f_boss(-0.18, 0.55, 0.5, 0.6, 1.1), f_boss(0.22, 0.35, 0.4, 0.45, 1.0), f_notch(-0.15, 0.3), f_fracture(0.2, 78.0)]),
-        ("m1", 17.0, 17.0, [f_boss(0.0, 0.5, 0.6, 0.6, 1.1), f_fracture(0.1, 82.0)]),
+        ("m1", 17.0, 17.0, [f_boss(-.05, .52, .68, .69, .82)]),
         ("s1", 9.0, 9.0, [f_boss(0.0, 0.5, 0.7, 0.7, 1.0)]),
     ],
     "layer": [      # (wider than tall: bands along the bank, not a row of upright blocks)
@@ -1103,7 +1082,9 @@ HEADLANDS = [
 CLIFFS = []
 for gi, geo in enumerate(("vert", "col", "dipl", "dipr", "mass", "layer")):
     for si, (tag, W, H, feats) in enumerate(CLIFF_SHAPES[geo]):
-        CLIFFS.append(("cliff_%s_%s" % (geo, tag), 501 + 20 * gi + 2 * si, cliff_blockout(geo, W, H, feats)))
+        # Weathering patterns chosen to avoid deep folds at the bed joints.
+        seed = {("dipr", "m1"): 571, ("col", "s1"): 533}.get((geo, tag), 501 + 20 * gi + 2 * si)
+        CLIFFS.append(("cliff_%s_%s" % (geo, tag), seed, cliff_blockout(geo, W, H, feats)))
 
 
 # ---------------------------------------------------------------- geology ----------------
@@ -2161,6 +2142,10 @@ def make(name, seed, blockout):
         # (a weathered cliff wall, 2026-12-10: the fused block-out rounded - edges of a metre or two - but not
         #  its outer band, which must stay in the slope's plane)
         remesh(ob, big / 110.0)
+        if P["geo"] != "cut":
+            co = coords(ob.data)
+            round_cliff_face(co, P)
+            set_coords(ob.data, co)
         taubin(ob.data, cliff_round_w(coords(ob.data), P), P["round"])
     elif SET == "kit" and P.get("style") not in ("face", "cliff"):
         # (the main kit, 2026-11-28 - the owner: "really make sure we dont have those spikey rocks,
