@@ -2,6 +2,19 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Westvale Recycling
+
+Take the signed junction near (-1010, 1784) on the southwestern ring road or choose Westvale Recycling in
+travel. The access road enters the south gate at (-930, 59, 1440). The weighbridge leads to the public
+sorting bays on the right and the recovery hall on the left. The ramp behind the sorting drum climbs to the
+landfill. The compactor and loader are scenery. Workers use the paths along the front of the hall.
+
+Run `blender -b --python-exit-code 1 --python tools/recycling/make_recycling.py` from the repository root.
+It writes the distant silhouette, the yard and its close details plus the collision and lighting records
+in `assets/places/recycling`. Rebuild the navigation tiles with `build/vibe_navbake.exe assets/places/recycling`.
+For a change to the terrace or access road, run `build/vibe_roadbake.exe --junctions --strict` and rebuild
+the network with `build/vibe_roadbake.exe`. Check it with `build/vibe_roadbake.exe --check`.
+
 ## Gull's Eye rifle range
 
 The access road enters the car park from the north at (532, 61, 1892). Fourteen bays flank the driveway.

@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Westvale Recycling](systems/places.md#westvale-recycling) adds a sorting yard and terraced landfill inland from the southwestern ring road. Home uses 34 of 48 junction records.
+
 - 2026-12-18. [Loose stone draw distance](systems/terrain.md#loose-stone-draw-distance) now varies with size up to 132 m. The fourth mesh level keeps the quarry floor visible across the pit.
 
 - 2026-12-18. [AR glasses](systems/vehicles.md#vehicle-access-through-ar) remain available after death, arrest and loading a checkpoint with an empty inventory.

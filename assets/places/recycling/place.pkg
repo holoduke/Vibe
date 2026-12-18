@@ -1,0 +1,59 @@
+vibe-place 2
+id recycling
+version 1
+slab
+places recycling.places
+roads recycling.roads
+stream far valley.mesh read 4000 free 4700
+stream yard yard.mesh read 960 free 1150
+stream detail detail.mesh read 420 free 530
+level near in 230 out 285 draw yard:* detail:* cars
+level middle in 690 out 795 draw yard:* carboxes
+level far draw far:*
+parked take 0.36 0.65 with yard within 175 220
+col recycling.col
+nav recycling.nav
+roomlights 175 235 night
+material apron 24 0.68 0.68 0.65 tile 3.8
+material block 24 0.92 0.91 0.89 tile 2.7
+material stained 24 0.49 0.46 0.38 tile 2.6
+material haul 33 1.18 1.02 0.82 tile 2.4
+material cap 9 0.54 0.39 0.24 tile 2.9
+material topsoil 9 0.37 0.28 0.19 tile 1.95
+material waste 9 0.48 0.415 0.35 tile 1.38
+material film 24 0.96 0.93 0.82 tile 0.55
+material scrap 33 0.49 0.48 0.44 tile 0.46
+material tarp 24 0.09 0.31 0.34 tile 0.55
+material soot 24 0.145 0.135 0.122 tile 0.68
+material rag 26 0.65 0.62 0.57 tile 0.35
+material oxide 3 0.46 0.135 0.063 tile 0.39
+material chip 7 1.18 1.12 1.04 tile 1.25
+material leaf 9 0.28 0.39 0.135 tile 1.5
+material cedar 26 0.97 0.69 0.44 tile 1.4
+material fibre 26 1.18 0.88 0.61 tile 0.9
+material board 24 1.20 0.83 0.50 tile 0.52
+material roof 3 0.42 0.52 0.55 tile 3.0
+material tin 3 0.76 0.84 0.81 tile 2.4
+material oxidized 3 0.63 0.29 0.14 tile 1.39
+material pine -2 0.026 0.155 0.121
+material jade -1 0.046 0.36 0.248
+material citrus -1 0.65 0.81 0.10
+material orange -1 0.94 0.235 0.038
+material yellow -1 1.0 0.58 0.036
+material ivory -1 0.93 0.91 0.81
+material letters -1 0.93 0.91 0.81 glow 0.24 0.23 0.196 night lamp 0 1
+material limeletters -1 0.65 0.81 0.10 glow 0.155 0.204 0.027 night lamp 0 1
+material red -1 0.67 0.055 0.028
+material lagoon -1 0.032 0.31 0.51
+material blue -1 0.034 0.105 0.29
+material black -1 0.016 0.022 0.022
+material rubber -1 0.045 0.049 0.052
+material iron -2 0.09 0.12 0.13
+material steel -2 0.59 0.67 0.68
+material zinc -2 0.30 0.37 0.37
+material glass -3 0.052 0.15 0.20 night window 0.79 0.64 0.39
+material lamp -1 1 0.94 0.78 glow 2.8 2.49 1.99 night lamp 0.23 3.0
+material go -1 0.23 1 0.47 glow 0.12 2.1 0.4 day
+material stop -1 1 0.16 0.04 glow 2.5 0.14 0.02 day
+# The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
+navmesh recycling.navtiles

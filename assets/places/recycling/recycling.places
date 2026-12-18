@@ -1,0 +1,17 @@
+# Westvale, in the valley beyond the southwestern bend of the ring road.
+place recycling
+  order 135
+  shape rect -1028 1280 -832 1440
+  at -930 59 1360
+  clear trees 9
+  clear rocks 12
+  clear props 6
+  ground flat 58.82 blend 38
+  woods 9 32
+
+place recycling_paving
+  order 136
+  shape rect -1027.8 1280.2 -832.2 1439.8
+  tag roadside
+  tag paving
+  ground sink 0.4 feather -0.8 -0.3

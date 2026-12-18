@@ -61,6 +61,7 @@ dest depot      place works_depot       "Works Depot"
 dest fire       place fire_station      "Fire Station"
 dest track      place track_paddock     "Race Track"
 dest power      place power_station     "Power Station"    name
+dest recycling  place recycling         "Westvale Recycling" advance 150
 dest northbank  at 849 -3549            "Northbank Circuit" advance 170
 dest hilltrack  at 1069 -163            "Hill Track"
 dest police     place police_station    "Police"           name       # (the police station and the prison, off the south highway north of Shoreside: assets/places/police_station)

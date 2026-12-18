@@ -107,6 +107,8 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    // Westvale yard, including its 38 m terrace blend.
+    if (x >= -1066 && x <= -794 && z >= 1242 && z <= 1478) return true;
     if (x>1502 && x<1601 && z>1778 && z<1877) return true; // fire station terrace, planting and apron
     // Northbank's terrace and the two hills projecting beyond its northern edge.
     if (x>-90 && x<1360 && z>-4640 && z<-3360) return true;
@@ -651,6 +653,24 @@ TEST_CASE("Gulls Eye operates by day and plays each cue once across frame rates"
         CHECK(count==int(beat(60,7).sequence-beat(0,7).sequence));
     }
 }
+TEST_CASE("Westvale keeps the entrance level and the forest outside the working yard", "[places][recycling]") {
+    Registry R;
+    std::string err;
+    REQUIRE(R.parse(test::home_level_text(), &err));
+    REQUIRE(R.origin("recycling", glm::vec3(0.f)) == glm::vec3(-930.f, 59.f, 1360.f));
+    for (float bed : {37.f, 71.f}) {
+        // Both the sorting floor and the landfill fit above the recessed terrain.
+        for (float x : {-1026.f, -930.f, -834.f}) {
+            for (float z : {1282.f, 1360.f, 1438.f}) {
+                CHECK(std::abs(R.ground(bed, x, z) - 58.42f) < .001f);
+                CHECK(R.woods(x, z) == 0.f);
+            }
+        }
+        CHECK(std::abs(R.ground(bed, -930.f, 1440.f) - 58.82f) < .001f);
+        CHECK(R.ground(bed, -930.f, 1480.f) == bed);
+    }
+}
+
 TEST_CASE("places: harbor raises the quay without filling the basin or entrance", "[places][harbor]") {
     Registry R;
     std::string err;
@@ -1021,7 +1041,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(34.f,1551.133f,1827.129f)-65.32f)<.001f);
     CHECK(std::abs(R.ground(36.f,1527.17f,1827.129f)-65.72f)<.001f);
     // The wider lookout bank and the gravel recess are checked above in [spotting].
-    CHECK(print == 10692865038531932759ull);
+    CHECK(print == 4359608627743912007ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

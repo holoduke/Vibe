@@ -1307,10 +1307,12 @@ void VulkanEngine::npc_tick(float dt) {
             // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After
             // the hospital: everybody before keeps his number. VIBE_NO_STATION_PLAY=1 / VIBE_NO_PLACE=police_station: none.
             police_station_setup(*npc_);
-            if (place_package::record("gallery")) {
-                const auto* site = places::home().find("gallery");
-                if (site && site->has_at && !npc_->add_site(res::resolve("pkg:gallery/gallery.nav"),site->at))
-                    log::warnf("[npc] missing gallery visitors");
+            for (const char* id : {"gallery", "recycling"}) {
+                if (!place_package::record(id) || place_package::hook_names(std::getenv("VIBE_NO_PLACE"), id)) continue;
+                const auto* site = places::home().find(id);
+                const auto path = res::resolve(std::string("pkg:") + id + "/" + id + ".nav");
+                if (site && site->has_at && (path.empty() || !npc_->add_site(path, site->at)))
+                    log::warnf("[npc] missing people navigation for %s", id);
             }
         }
         });

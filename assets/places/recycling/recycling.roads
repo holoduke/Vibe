@@ -1,0 +1,15 @@
+road access
+  from course
+  width 8
+  reach 60
+  chainage 226000
+  leave -1010 1783.5
+  square 7 47
+  search grade 0.40
+  water 1.0 4000
+  via -957 1682
+  via -930 1500
+  arrive -930 59 1440
+  bends 5 3 straight 22 54
+  profile clear 3.5 smooth 5 4 grade 0.08 pin 20
+  end 12

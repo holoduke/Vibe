@@ -15,6 +15,7 @@ spot airfield  "Airfield"            at 1185 -505      yaw 0.0    note "The apro
 spot power     "Power station"       place power_station offset 62 318  yaw 0.0    note "The nuclear power station on the north coast: the road to its gate"
 spot northbank "Northbank Circuit"   place northbank offset -46 23.8 yaw 1.16 note "The pit lane on the hills west of the power station"
 spot quarry    "Quarry"              place quarry                 yaw 1.57   note "The pit and its yard"
+spot recycling "Westvale Recycling"  place recycling offset -4 73 yaw 0      note "Recycling centre and landfill in the wooded valley off the southwest ring road"
 spot station   "Service station"     place service_station offset 0 -30  yaw 3.14   note "Fuel, the mart and the diner on the coast highway"
 spot launch    "Launch site"         at 1500 790       yaw 3.14   note "The pad, the control house and the office"
 spot depot     "Works depot"         place works_depot offset 0 12  yaw 0.0   note "The road crews' yard on the south highway"
