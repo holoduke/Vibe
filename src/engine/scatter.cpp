@@ -503,11 +503,15 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                 t1 = uint32_t(fi.size() / 3);
                 s.plant_mesh_far2[sp] = simplified(fv, fi, 0.45f, t2);
-            } else if (sp == 17 || sp == 18 || sp == 35 || sp == 36) {
-                // (the turf's and the meadow's own far clumps: scatter_plant_meshes.inl)
+            } else if ((sp == 15 && !std::getenv("VIBE_NO_PLANT_LOD")) || sp == 17 || sp == 18 || sp == 35 || sp == 36) {
+                // Grass blades keep their individual wind pivots at every distance.
                 for (int lv = 1; lv <= 2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
-                    if (sp == 17) build_grass_turf(fv, fi, lv); else if (sp == 18) build_meadow(fv, fi, lv); else if (sp == 35) build_plume_grass(fv, fi, lv); else build_heather(fv, fi, lv);
+                    if (sp == 15) build_grass_tuft(fv, fi, lv);
+                    else if (sp == 17) build_grass_turf(fv, fi, lv);
+                    else if (sp == 18) build_meadow(fv, fi, lv);
+                    else if (sp == 35) build_plume_grass(fv, fi, lv);
+                    else build_heather(fv, fi, lv);
                     (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);

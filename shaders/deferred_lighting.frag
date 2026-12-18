@@ -2168,8 +2168,11 @@ void dl_main(ivec2 frag, float z_buf) {
         lawn_rx = world_pos.y < lawn_gy + lawn_bh * 1.05 && world_pos.y > lawn_gy - 0.3;
     }
     vec3 lawn_p = world_pos + N * 0.012;
+    // Let the individual blade shadows merge into the field's lighting
+    // before the 18 m sampling limit, for both sun and local lights.
+    float lawn_weight = 0.7 * (1.0 - smoothstep(10.0, 18.0, cam_dist));
     if (lawn_rx && ndl > 0.0 && shadow < 0.98)
-        shadow = 1.0 - (1.0 - shadow) * mix(1.0, grass_blade_vis(lawn_p, lawn_gy, L, 0.02), 0.7);
+        shadow = 1.0 - (1.0 - shadow) * mix(1.0, grass_blade_vis(lawn_p, lawn_gy, L, 0.02), lawn_weight);
 
     // Screen-space contact shadow (contact_shadow.glsl; scene.lp_flags bit 1): what the traced
     // shadow does not see - grass, flowers, relief, far tree cards, people - throws a short
@@ -2544,7 +2547,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 bool glow_hit = (lfl & VL_FLAG_SHADOW) != 0 && any_hit_m(wp_safe + N * (pfx ? 0.025 : 0.06), ld, max(d - 0.3, 0.05), 0x01u);
                 g_rq_body_faces = false;
                 if (glow_hit) { if (s == vl_pk) vl_pk_vis = false; continue; }
-                if (lawn_rx) w *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, ld, 0.02), 0.7);
+                if (lawn_rx) w *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, ld, 0.02), lawn_weight);
                 point_term += diff_albedo * lc * (w * wmul);
                 continue;
             }
@@ -2633,7 +2636,7 @@ void dl_main(ivec2 frag, float z_buf) {
             int slot = int(floor(Lr.info.y + 0.5));
             if (slot >= 0 && slot < 24) LAMP_PLANT_VIS(u_clutter_shadow, world_pos + N * 0.03, slot, lamp_pv)
             if (foliage) lamp_pv = mix(1.0, lamp_pv, 0.35);   // plants: gentle self-shadow
-            if (lawn_rx) lamp_pv *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, ld, 0.02), 0.7);
+            if (lawn_rx) lamp_pv *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, ld, 0.02), lawn_weight);
             // PEOPLE2-2: A LAMP'S SHADE FROM PEOPLE (people_caps.glsl people_caps_light): the shadow ray above sees only the
             // ten traced bodies; the capsules of the others shade the lamp too - an arm on the chest, one dancer on the
             // next, the floor at the feet. The cone: the lamp's own size, never under 6 degrees (soft, steady).
@@ -2731,7 +2734,7 @@ void dl_main(ivec2 frag, float z_buf) {
             FLASH_PLANT_VIS(u_clutter_shadow, world_pos + N * 0.03, plant_vis)
             // (plants themselves: only a gentle self-shadow, they are thin)
             if (foliage) plant_vis = mix(1.0, plant_vis, 0.35);
-            if (lawn_rx) plant_vis *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, fl_dir, 0.02), 0.7);
+            if (lawn_rx) plant_vis *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, fl_dir, 0.02), lawn_weight);
             if (material_id == 14) sf += diff_albedo * (14.0 * pow(max(dot(fl_dir, Vv), 0.0), 180.0));      // ([retro], as above: the hand lamp is at the eye)
             if (road_mesh) { sf = vec3(0.0); Ff = vec3(0.0); }
             point_term += (diff_albedo * (1.0 - Ff) + sf) * fl * (fl_ndl * plant_vis);
@@ -2754,7 +2757,7 @@ void dl_main(ivec2 frag, float z_buf) {
             if (w <= 0.0) continue;
             float fall = 1.0 - d / r; fall *= fall;
             if (any_hit_m(wp_safe + N * 0.06, ld, max(d - 0.3, 0.05), 0x01u)) continue;
-            if (lawn_rx) fall *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, ld, 0.02), 0.7);
+            if (lawn_rx) fall *= mix(1.0, grass_blade_vis(lawn_p, lawn_gy, ld, 0.02), lawn_weight);
             point_term += diff_albedo * scene.fx_light_col[i].rgb * (fall * w);
         }
     }

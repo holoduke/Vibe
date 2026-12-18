@@ -87,7 +87,8 @@ layout(push_constant) uniform PC {
                               // size-cut limit it has by 2.5 .z (veg_lod.h far_turf_limit)
 #define P_SEA   par[PB + 12]  // (the debris and the sea's kinds, P_CAP.w >= 3) .x where the sea grid starts in `par`, .y the tide (m), .z 1 = sea within the grid, .w 1 = the shore's detail (VIBE_NO_SHORE_DETAIL: 0)
 
-const float kLod1 = 22.0, kLod2 = 48.0;       // = ScatterSet::kPlantFarLod / kPlantFarLod2
+#include "grass_lod.glsl"
+const float kLod1 = 22.0, kLod2 = 48.0;       // Non-grass plants and debris.
 const float kSide = 2048.0;                   // the home tile
 
 // An integer hash (PCG, engine/veg_lod.h cl_hash - keep in step) of a clump's world cell, a number and the kind: 0..1.
@@ -794,7 +795,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     float fbyte = floor(255.0 * fout * nf_edge * pop_fade + 0.5);
     if (fbyte < 1.0) return;
     // ---- the record ----
-    uint  lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
+    uint  lod = uint(grass_mesh_level(d3, cl_hash01(cell_id, 0x7c000000u + cand, kind_k)));
     uint  b = (uint(mesh) * 3u + lod) * 5u;
     uint  rslot = atomicAdd(cmd[b + 1u], 1u);
     if (rslot >= room) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
@@ -1301,9 +1302,9 @@ void main() {
     // The dissolve over the last stretch of the range (those that kept their size to the end).
     // (the game's placed grass has none: its fade byte is always 255, it shrinks away - step 2)
     float band  = (soft ? max(0.22, P_SHAPE.w) : P_SHAPE.w) * range;
-    float fout  = band > 0.0 ? 1.0 - smoothstep(range-band,range,d3) : 1.0;
+    float fout  = band > 0.0 ? 1.0 - grass_handoff(range - band, range, d3) : 1.0;
     // (a far ring dissolves IN over the band where the near kind dissolves out: the two add up to the same cover)
-    if (far_ring) fout *= clamp((d3 - P_FAR.y) / (P_FAR.z - P_FAR.y), 0.0, 1.0);
+    if (far_ring) fout *= grass_handoff(P_FAR.y, P_FAR.z, d3);
     fout *= nf_edge;
     float fbyte = floor(255.0 * fout * pop_fade + 0.5);
     if (fbyte < 1.0) return;
@@ -1321,6 +1322,8 @@ void main() {
     if (dhard && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)
     // ---- 7. The record ----
     uint lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
+    if (P_CAP.w < 2.5 && d3 > 15.0 && d3 < 60.0)
+        lod = uint(grass_mesh_level(d3, cl_hash01(cell_id, 0x7c000000u + idx % (N * 5u), kind_k)));
     uint b = (uint(P_CAP.y + float(max(dkind, 0))) * 3u + lod) * 5u;      // (the debris: one species per kind)
     uint slot = atomicAdd(cmd[b + 1u], 1u);
     if (slot >= uint(P_CAP.z)) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }        // the list is full

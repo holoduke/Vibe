@@ -48,6 +48,7 @@ const float kWindN       = 48.0;      // the wind field: cells a side ...
 const float kWindCell    = 2.0;       // ... and metres a cell (wind_fluid.cpp)
 
 #include "wind_gust.glsl"
+#include "grass_lod.glsl"
 
 float tw_tri(float x)  { return abs(fract(x) * 2.0 - 1.0); }
 float tw_sm(float x)   { return x * x * (3.0 - 2.0 * x) - 0.5; }            // -0.5 .. 0.5
@@ -75,6 +76,14 @@ vec3 tuft_cd(vec3 p, inout vec3 n, vec3 base, float size, float yaw, float sway0
     float t  = pc.grass_params.z;
     float H0 = max(pc.tex_params.x, 0.05);
     float H  = max(H0 * size, 0.01);
+    // Both the turf and heather are short. Only the turf has 32 blades
+    // and grows to compensate for the far ring's lower placement density.
+    // Preserve root depth and horizontal spread in the colour and shadow passes.
+    if (lawn && pc.tex_params.y == 32.0) {
+        float stretch = turf_height_factor(H, dist);
+        p.y = min(p.y, 0.0) + max(p.y, 0.0) * stretch;
+        H *= stretch;
+    }
     // The blade (scatter_plant_meshes.inl tuft_root: keep in step).
     float ba   = 2.39996323 * blade_id;
     vec3  bout = vec3(cos(ba), 0.0, sin(ba));                               // outward from the clump's middle

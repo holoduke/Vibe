@@ -645,6 +645,15 @@ void main() {
             albedo = mix(albedo, gcl, 0.35 * rb * rb);
         }
         if (part != 8) albedo *= mix(1.0, 0.72, rb);       // (a tuft's blade is shaded toward its root already)
+        // As individual blades become subpixel, blend their contrasting
+        // flanks toward the canopy normal and the local ground colour.
+        // Keep the dry patches, flower heads and coloured heath distinct.
+        if (part == 8 && !own_col && !stalk && !plume && !sprig && !hleaf && vDistToCam > 10.0) {
+            float field = smoothstep(10.0, 46.0, vDistToCam);
+            N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.32 * field));
+            vec3 soil = clamp(vGround.rgb * 0.65, 0.55 * albedo, 1.65 * albedo);
+            albedo = mix(albedo, soil, (0.34 + 0.16 * rb) * field);
+        }
     }
     // STONES LIE IN THE GROUND (2026-12-09, agent "stones"; the owner: "blend the stones with the terrain better close
     // up"). The debris' pebbles, gravel and stones (parts 22, 26, 27: tuft_place.comp gives them one plain grey) were

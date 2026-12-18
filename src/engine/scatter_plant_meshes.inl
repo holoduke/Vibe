@@ -448,7 +448,8 @@ void reed_blade(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 bas
 // cards (no alpha test, proper shading and shadows). Part 8: uv.x = 8 +-
 // 0.4 across the blade, uv.y = along-blade coordinate (the sway weight).
 void grass_blade(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 base, glm::vec3 lean,
-                 float len, float wid, float arch, float twist, int blade = 0, float part = 8.0f, float head = 0.0f, int segs = 4) {
+                 float len, float wid, float arch, float twist, int blade = 0, float part = 8.0f, float head = 0.0f,
+                 int segs = 4, bool ribbon = false) {
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     const glm::vec3 L = glm::normalize(glm::vec3(lean.x, 0.0f, lean.z) + glm::vec3(1e-4f));
     const glm::vec3 side = glm::normalize(glm::cross(up, L));
@@ -469,11 +470,28 @@ void grass_blade(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 ba
         if (glm::dot(nrm, L) < 0.0f) nrm = -nrm;
         const glm::vec3 keel = -nrm * (w * 0.30f);                 // folded along the midrib
         const float pk = (float(blade & 31) + t * 0.98f) / 32.0f;        // (which blade, how far along it)
+        // At distance spend the vertices on distinct blades. Keep the same
+        // centreline, tip, blade ID and wind pivot, omitting the folded keel.
+        if (ribbon) {
+            if (s == segs) {
+                v.push_back({ p, nrm, { part, pk } });
+            } else {
+                v.push_back({ p - sd * w, nrm, { part - 0.4f, pk } });
+                v.push_back({ p + sd * w, nrm, { part + 0.4f, pk } });
+            }
+            continue;
+        }
         v.push_back({ p - sd * w + keel, nrm, { part - 0.4f, pk } });
         v.push_back({ p,                 nrm, { part,        pk } });
         v.push_back({ p + sd * w + keel, nrm, { part + 0.4f, pk } });
     }
     for (int s = 0; s < segs; ++s) {
+        if (ribbon) {
+            const uint32_t a = b0 + uint32_t(s) * 2u;
+            ix.insert(ix.end(), { a, a + 1, a + 2 });
+            if (s + 1 < segs) ix.insert(ix.end(), { a + 1, a + 3, a + 2 });
+            continue;
+        }
         const uint32_t r0 = b0 + uint32_t(s) * 3u, r1 = r0 + 3u;
         ix.insert(ix.end(), { r0, r0 + 1, r1 + 1, r0, r1 + 1, r1, r0 + 1, r0 + 2, r1 + 2, r0 + 1, r1 + 2, r1 + 1 });
     }
@@ -492,7 +510,7 @@ glm::vec3 tuft_root(int i, int n, float R, float depth) {
 // Species 15: a clump of long grass. 32 blades from a 0.28 m wide base: upright in the
 // middle, the outer ones shorter and arching over. (kTuft* in vk_engine.h / plant_gpu.cpp
 // tell the shaders its height, blade count, radius and root depth.)
-void build_grass_tuft(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
+void build_grass_tuft(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int level = 0) {
     uint32_t seed = 0x6A55u;
     auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return float((seed >> 8) & 0xFFFFu) / 65535.0f; };
     const int n = 32;
@@ -504,19 +522,18 @@ void build_grass_tuft(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
         const float a = std::atan2(base.z, base.x);
         const float len = 0.12f + 0.45f + 0.45f * rnd() - 0.12f * outer;
         const glm::vec3 lean(std::cos(a) + (rnd() - 0.5f) * 0.9f, 0.0f, std::sin(a) + (rnd() - 0.5f) * 0.9f);
-        grass_blade(v, ix, base, lean, len, 0.0080f + 0.0050f * rnd(), 0.25f + 0.95f * outer * rnd(),
-                    (rnd() - 0.5f) * 1.8f, i);
+        // Consume the same random numbers even for omitted blades.
+        if (level == 2 && (i & 1)) { rnd(); rnd(); rnd(); continue; }
+        grass_blade(v, ix, base, lean, len, (0.0080f + 0.0050f * rnd()) * (level == 2 ? 1.75f : 1.0f),
+                    0.25f + 0.95f * outer * rnd(), (rnd() - 0.5f) * 1.8f, i, 8.0f, 0.0f, 4 - level, level > 0);
     }
 }
 
 // Species 17: turf - the short grass that covers the ground, as the reference game covers its
 // ground: the same instanced clumps as the long grass, only short and placed densely
-// (shaders/tuft_place.comp), instead of a lawn of its own kind. 16 blades from a 0.44 m wide
-// base, 0.2 - 0.4 m long, leaning outward so neighbouring clumps close up.
-// `level`: 0 (to 22 m) all 32 blades - seen from above, close by, 16 left the ground showing
-// between them in a disc round the camera; 1 every other blade; 2 (from 48 m) every fourth, wider.
-// (2026-12-05: level 1 in two segments and level 2 in one, not four - 128 and 32 triangles a clump, not 256 and
-// 128: from 22 m a blade is under ten pixels long and from 48 m a few pixels, and the bend of four segments does not show; level 2 is also what the far turf draws to 300 m - veg_lod.h)
+// (shaders/tuft_place.comp). All 32 blades stay through the middle level,
+// first folded and then as curved ribbons. The far level keeps 16 wider
+// blades on the same roots. 512, 96 and 16 triangles per clump.
 void build_grass_turf(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int level = 0) {
     uint32_t seed = 0x7A31u;
     auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return float((seed >> 8) & 0xFFFFu) / 65535.0f; };
@@ -528,8 +545,9 @@ void build_grass_turf(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int lev
         const float len = 0.06f + 0.20f + 0.20f * rnd();
         const glm::vec3 lean(std::cos(a), 0.0f, std::sin(a));
         const float wid = 0.0095f + 0.0045f * rnd(), ar = 0.15f + 0.75f * outer * rnd(), tw = (rnd() - 0.5f) * 1.6f;
-        if ((level == 1 && (i & 1)) || (level == 2 && (i & 3))) continue;
-        grass_blade(v, ix, base, lean, len, wid * (level == 2 ? 2.0f : level == 1 ? 1.4f : 1.0f), ar, tw, i, 8.0f, 0.0f, level == 2 ? 1 : level == 1 ? 2 : 4);
+        if (level == 2 && (i & 1)) continue;
+        grass_blade(v, ix, base, lean, len, wid * (level == 2 ? 2.0f : 1.0f), ar, tw, i, 8.0f, 0.0f,
+                    level == 2 ? 1 : level == 1 ? 2 : 4, level > 0);
     }
 }
 

@@ -9,6 +9,7 @@
 #include "engine/forest_depth.h"
 #include "engine/veg_groups.h"
 #include "../shaders/shoreside_meadow.glsl"
+#include "../shaders/grass_lod.glsl"
 
 #include <vector>
 
@@ -658,6 +659,40 @@ TEST_CASE("veglod: the field's limit for the ground follows the settings' view o
         for (float f : { 0.6f, 1.0f, fov, 1.9f }) CHECK(veglod::field_limit(12.0f, h, f) < 0.24f);
 }
 
+TEST_CASE("veglod: grass changes one detail level at a time across two gradual bands", "[veglod][grassfar]") {
+    using vibe::grass_lod::grass_mesh_level;
+    int half1 = 0, half2 = 0, discontinuities = 0;
+    for (int i = 0; i < 128; ++i) {
+        const float u = (float(i) + 0.5f) / 128.0f;
+        CHECK(grass_mesh_level(10.0f, u) == 0);
+        CHECK(grass_mesh_level(29.0f, u) == 1);
+        CHECK(grass_mesh_level(60.0f, u) == 2);
+        half1 += grass_mesh_level(22.0f, u) == 1;
+        half2 += grass_mesh_level(48.0f, u) == 2;
+        int last = 0;
+        for (float d = 10.0f; d <= 75.0f; d += 0.25f) {
+            const int level = grass_mesh_level(d, u);
+            if (level < last || level > last + 1) ++discontinuities;
+            last = level;
+        }
+    }
+    CHECK(discontinuities == 0);
+    CHECK(half1 == 64);
+    CHECK(half2 == 64);
+}
+
+TEST_CASE("veglod: enlarged distant turf keeps a low profile while short and nearby blades keep their height", "[veglod][grassfar]") {
+    using vibe::grass_lod::turf_height_factor;
+    CHECK(turf_height_factor(1.6f, 10.0f) == 1.0f);
+    CHECK(turf_height_factor(0.35f, 100.0f) == 1.0f);
+    CHECK(1.6f * turf_height_factor(1.6f, 60.0f) == Approx(0.8f));
+    for (float d = 10.0f; d < 50.0f; d += 0.5f) {
+        const float delta = turf_height_factor(1.6f, d) - turf_height_factor(1.6f, d + 0.5f);
+        CHECK(delta >= 0.0f);
+        CHECK(delta < 0.012f);
+    }
+}
+
 TEST_CASE("veglod: the turf thins with distance as the meadow does", "[veglod]") {
     const veglod::GrassThin& T = veglod::kTurfThin;
     // Close by (to where the thinning starts, 9 m): every clump, each exactly as large as before.
@@ -792,11 +827,12 @@ TEST_CASE("veglod: the far turf carries the turf on past 75 m by the quality's g
     CHECK(veglod::far_turf_range(60.0f, 200.0f) == 200.0f);         // VIBE_GRASS_FAR=<m> overrides the setting
     // It dissolves in exactly where the near turf dissolves out: the two add up to one at every distance of the band.
     for (float g : { 100.0f, 350.0f }) {
-        const float R = veglod::near_turf_range(g), band = veglod::kTurfThin.band * R;
+        const float R = veglod::near_turf_range(g), band = std::max(0.22f, veglod::kTurfThin.band) * R;
         const float a = veglod::far_turf_fade_in0(g), b = veglod::far_turf_fade_in1(g);
         CHECK(a == Approx(R - band)); CHECK(b == Approx(R));
         for (float d = a; d <= b; d += 0.1f) {
-            const float near_out = 1.0f - veglod::saturate((d - (R - band)) / band), far_in = veglod::saturate((d - a) / (b - a));
+            const float near_out = 1.0f - vibe::grass_lod::grass_handoff(R - band, R, d);
+            const float far_in = vibe::grass_lod::grass_handoff(a, b, d);
             CHECK(near_out + far_in == Approx(1.0f).margin(1e-5));
         }
     }

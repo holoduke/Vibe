@@ -2,6 +2,24 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Grass detail at distance
+
+The GPU places one mesh per clump. In `tuft_place.comp` each clump has a stable world-space
+pick for changing meshes over 15–29 m and 36–60 m. Grass, wildflowers and heath share the
+rule in [grass_lod.glsl](../../shaders/grass_lod.glsl). With the usual 75 m near range,
+the far turf fades in from 58.5 m using the same smooth curve as the near turf fades out.
+
+- `scatter_plant_meshes.inl` keeps the rooted blades and wind pivots. Turf uses 32 folded
+  blades, 32 curved ribbons and 16 tapered triangles, respectively. Long tufts have their
+  own curved ribbons at both lower levels.
+- `tuft_cd.glsl` preserves the footprint that compensates for thinning while limiting excess
+  height in both geometry and shadow passes. `scatter.frag` softens the contrast between
+  grass and soil beyond 10 m. Individual blade shadows fade over 10–18 m for sun and lamps.
+- The `[veglod][grassfar]` tests exercise the mesh transitions, height and shared fade.
+  At six fixed daytime views (1920×1080 output, 960×540 internal), the mean of the per-view
+  medians of the final five GPU timing samples was 8.40 ms before and 8.42 ms after.
+  The turf draw averaged 1.17 and 1.22 ms. These measurements cover the tested views only.
+
 ## Detail inside forests
 
 The [vegetation groups](../../src/engine/veg_groups.h) keep one CPU bit per outdoor tree slot.

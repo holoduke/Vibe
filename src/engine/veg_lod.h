@@ -385,7 +385,8 @@ struct GrassThin {
     float grow;        // the old growth with distance (size x (1 + 3 grow d / range)), up to fade0 only
 };
 constexpr GrassThin kMeadowThin{ kMeadowHeight, kMeadowRange, kMeadowFade0, kMeadowFade1, kMeadowShare, 0.10f, 0.0f };
-constexpr GrassThin kTurfThin  { 0.36f, 75.0f, 0.12f, 0.50f, 0.20f, 0.10f, 0.45f };
+// Match the soft dissolve in tuft_place.comp so the far turf begins as soon as the near turf fades.
+constexpr GrassThin kTurfThin  { 0.36f, 75.0f, 0.12f, 0.50f, 0.20f, 0.22f, 0.45f };
 // VIBE_GRASS_OLD_TURF=1: the turf as it was (every clump to the range, grown with distance, shrinking
 // away over its second half, the 9 px size cut) - to compare in the same build.
 inline bool hook_old_turf() { static const bool b = std::getenv("VIBE_GRASS_OLD_TURF") != nullptr; return b; }      // VIBE_GRASS_OLD_TURF=1: the turf's distance scheme as before 2026-12-05 (A/B in one build)
@@ -476,7 +477,7 @@ inline double turf_clumps(bool new_scheme, float d0, float d1, float ppm, float 
     return n;
 }
 // ---- THE FAR TURF, and fade instead of pop (2026-12-05) -------------------------------------------
-// The far pass crossfades with the near turf over its last 10%. Increasing radius from
+// The far pass crossfades with the near turf over its last 22%. Increasing radius from
 // 1.6 to 2 times the setting costs 1.5625 times the area. Keep 56% of the previous
 // candidates per square metre for 87.5% of the previous dispatch at normal presets.
 // Compensate for density after the pixel cut so it cannot increase acceptance.
