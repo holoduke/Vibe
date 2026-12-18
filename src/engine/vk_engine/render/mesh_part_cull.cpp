@@ -623,6 +623,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             const CastleMeshGpu* gp = parts[gi];
             const CastleMeshGpu& g = *gp;
             if (g.tex_albedo == -3) continue;
+            if (g.rock_piece >= 0 && g.plot_direction < 0) continue;  // outgoing rock is camera-only
             if (scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size()) continue;
             if (!aabb_visible(lf, g.bmin, g.bmax)) continue;
             const bool car = !jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size();

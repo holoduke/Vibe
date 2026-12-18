@@ -39,6 +39,7 @@
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/sea_cliffs.h"
 #include "engine/headland_assets.h"
+#include "engine/rock_lod.h"
 #include "engine/log.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -255,10 +256,9 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
         const glm::vec3 w = glm::vec3(M * glm::vec4(l, 1.0f));
         in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
     }
-    // (its levels of detail by distance as they come: hundreds of walls stand on one face, each at
-    //  most ~40 m - holding the fine levels further out, as for one tall formation, cost 4.5 M
-    //  triangles round the cone at (660, 650); the bake and the displacement carry the detail)
-    in.reach = 0.35f;
+    // Keep fine detail on the large silhouette for longer. Let the much
+    // smaller infill use its normal bake sooner, even on the same hillside.
+    in.reach = rock_lod::wall_reach(std::max(S.W, S.H) * scale);
     return true;
 }
 
@@ -368,15 +368,25 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         if (geo == kCoast && g_shapes[kCoast][tier].empty()) geo = kLayer;
         return !g_shapes[geo][tier].empty() ? g_shapes[geo][tier] : g_shapes[0][tier];
     };
+    std::vector<Smp*> fresh;
+    fresh.reserve(smp.size());
     const auto cover = [&](const Inst& in) {
         const glm::mat4 Mi = glm::inverse(transform(in));
         const Piece& P = kit()[size_t(in.piece)];
         const float W = P.bmax.x - P.bmin.x, H = std::max(P.bmax.y, 1.0f);
+        fresh.clear();
+        size_t footprint = 0;
         for (Smp& o : smp) {
-            if (o.covered) continue;
             const glm::vec3 l = glm::vec3(Mi * glm::vec4(o.p, 1.0f));
-            if (std::abs(l.x) < (W > 10.0f ? 0.36f : 0.44f) * W && l.y > 0.08f * H && l.y < (W > 10.0f ? 0.88f : 0.94f) * H && std::abs(l.z + l.y * kLeanTan) < 0.4f * H) o.covered = true;
+            if (std::abs(l.x) > .43f*W || l.y < .055f*H || l.y > .925f*H || std::abs(l.z + l.y*kLeanTan) > .4f*H) continue;
+            ++footprint;
+            if (!o.covered) fresh.push_back(&o);
         }
+        // Several anchors may lead back to the same face midpoint. Leave
+        // narrow gaps for a smaller fit or a glimpse of the native rock.
+        if (!rock_lod::adds_face(fresh.size(), footprint)) return false;
+        for (auto* o : fresh) o->covered = true;
+        return true;
     };
     int made = 0;
     // 3 - 5. the faces, measured, each covered with pieces of its size
@@ -412,10 +422,9 @@ CellOut make_cell(const Env& env, int cx, int cz) {
                  fit(env, S, s.p, s.down, s.angle, scale * 0.85f, hash_u(h, 9u, 2u), 0.0f, in) ||
                  (scale > 1.0f && fit(env, S, s.p, s.down, s.angle, 0.85f, hash_u(h, 11u, 2u), 0.0f, in));   // (a bulging face: a narrower one of the size)
         }
-        if (!ok) continue;
+        if (!ok || !cover(in)) continue;
         out.walls.push_back(in);
         ++made;
-        cover(in);
         // SCREE: below a tall face, now and then, what has fallen off it - a pile of the rock kit's
         // boulders on the gentler ground at its foot (never on a road, in the water, on a formation)
         if (!g_scree[0].empty() && f.drop > 14.0f && h01(hash_u(s.key, 21u, 0x5Cu)) < 0.3f)
@@ -476,11 +485,9 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             const glm::vec2 q(s.p.x + o.x, s.p.z + o.y);
             ok = fit(env, S, glm::vec3(q.x, env.ground(q.x, q.y), q.y), s.down, s.angle, ks < 5 ? 1.25f : 0.9f, h, 1.0f, in);
         }
-        s.covered = true;
-        if (!ok) continue;
+        if (!ok || !cover(in)) continue;
         out.walls.push_back(in);
         ++made;
-        cover(in);
     }
     // In the white sandstone country the walls and their scree are that sandstone: its colours from
     // level strata (look 3 -> normal index -12: rock_form.glsl / sandstone_region.glsl sand_strata_key).

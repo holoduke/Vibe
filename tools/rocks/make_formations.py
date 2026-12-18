@@ -285,15 +285,23 @@ def blockout_arch(rng, seed):
     lump(bm, rng, (8.8, -0.3, 0.7), (2.4, 3.0, 2.5))
     lump(bm, rng, (-7.4, -1.6, 4.4), (1.8, 1.9, 2.2))
     lump(bm, rng, (7.6, 1.4, 5.2), (1.9, 1.8, 2.0))
+    # A dipping ribbon of resistant rock bridges the two eroded piers.
+    for x,z,w in [(-6.3,6.6,2.4), (-3.8,7.88,3.8), (1.87,8.85,4.35), (5.66,9.96,2.55)]:
+        joint_block(bm,rng,(x,-1.7,z),(w,1.52,1.14),(.12,-.17,.07))
+    joint_block(bm,rng,(6.8,-1.8,3.27),(2.34,2.27,5.28),(-.17,-.28,.16))
+    joint_block(bm,rng,(-7.74,.7,3.8),(2.18,2.54,5.2),(.07,.22,.11))
     cuts = [cutter_tunnel("c0", (-0.1, 0.0, 2.6), 3.6, 14.0, 1.22),
             cutter_box("c1", (-0.1, 0.0, -0.6), (7.2, 14.0, 6.4)),
             cutter_ball("c2", rng, (5.7, 0.0, 5.0), (1.0, 4.5, 1.4), seed=seed)]
-    return bm, cuts, dict(bed=0.80, joint=2.0, lods=(36000, 7000, 1500))
+    return bm, cuts, dict(bed=1.16, joint=3.12, dip_x=-.15, warp=.73, lods=(35000, 8000, 1550))
 
 
 def blockout_cleft(rng, seed):
     bm = bmesh.new()
-    box(bm, (0.0, 0.5, 4.0), (14.0, 4.6, 14.0), (0.0, 0.0, 0.03))
+    for x,z,w,h,dip in [(-4.83,3.2,2.83,6.3,.14), (-2.06,5.08,3.45,7.75,-.08),
+                        (3.3,4.68,3.29,8.33,.12), (6.53,2.81,2.42,6.3,-.25)]:
+        joint_block(bm,rng,(x,.5,z),(w,2.66,h),(.07,dip,.13))
+    joint_block(bm,rng,(-3.7,-1.37,4.1),(2.7,1.9,4.86),(-.21,.19,-.1))
     box(bm, (-8.0, 0.8, 2.0), (3.5, 4.0, 8.0), (0.0, 0.05, 0.1))
     box(bm, (8.2, 0.6, 1.2), (3.6, 3.8, 6.6), (0.03, -0.04, -0.08))
     lump(bm, rng, (-4.5, 0.5, 10.6), (3.4, 2.4, 2.0))
@@ -304,12 +312,14 @@ def blockout_cleft(rng, seed):
             cutter_box("c1", (1.1, 0.0, 6.8), (1.25, 12.0, 4.8), (0.0, -0.07, 0.04)),
             cutter_box("c2", (0.7, 0.0, 11.4), (1.9, 12.0, 5.8), (0.0, 0.05, -0.03)),
             cutter_ball("c3", rng, (-6.4, -2.2, 5.6), (1.5, 2.2, 1.9), seed=seed)]
-    return bm, cuts, dict(bed=0.90, joint=2.2, lods=(30000, 6000, 1400))
+    return bm, cuts, dict(bed=1.26, joint=2.56, dip_x=.22, warp=.69, lods=(30000, 6750, 1350))
 
 
 def blockout_overhang(rng, seed):
     bm = bmesh.new()
-    box(bm, (0.0, 2.6, 2.0), (12.0, 4.4, 10.0), (0.0, 0.0, 0.02))
+    joint_block(bm,rng,(0,2.46,2.03),(6.37,2.9,5.75),(-.08,.14,.02))
+    joint_block(bm,rng,(-1.41,-1.17,6.25),(5.4,4.3,1.71),(.19,.27,.15))
+    joint_block(bm,rng,(-3.63,-1.82,3.9),(3.1,3.2,2.16),(.23,.18,-.21))
     lump_m(bm, rng, Matrix.Translation(Vector((0.3, -1.0, 5.8))) @ Matrix.Rotation(0.07, 4, "X") @ Matrix.Rotation(0.05, 4, "Y"), (6.9, 4.9, 1.9), chops=16, sub=4, boxy=0.5)     # (the roof: a thick block, its edges broken and rounded)
     box(bm, (-5.6, -0.8, 1.2), (2.6, 5.5, 8.4), (0.0, 0.03, 0.06))
     lump(bm, rng, (-2.0, 1.5, 7.6), (4.5, 3.2, 1.6))
@@ -348,60 +358,64 @@ def blockout_stack(rng, seed):
         a = rng.uniform(0.0, math.pi)
         zc = rng.uniform(0.0, z)
         cuts.append(cutter_box("sj%d" % k, (rng.uniform(-2.0, 2.0), rng.uniform(-1.5, 1.5), zc), (0.22, 12.0, rng.uniform(1.5, 3.5)), (0.0, rng.uniform(-0.15, 0.15), a)))
-    return bm, cuts, dict(bed=0.55, joint=1.9, missing=0.14, warp=0.9, amp=1.1, lods=(34000, 7000, 1600))
+    for i in range(3):
+        joint_block(bm,rng,(-1.8+.84*i,-1.28,.07+i*1.12),(2.8,1.83,.8),(.11,-.26,.19))
+    return bm, cuts, dict(bed=.82, joint=2.3, dip_x=-.26, missing=.09, warp=.65, amp=.89, lods=(30000, 7000, 1480))
+
+
+def joint_block(bm, rng, at, radii, angles, hardness=.59):
+    m = Matrix.Translation(Vector(at)) @ rot(*angles)
+    lump_m(bm, rng, m, radii, chops=8, sub=3, boxy=hardness)
 
 
 def blockout_pillars(rng, seed):
+    """Split tor. There is one dominant fin, a saddle and a shorter broken flank."""
     bm = bmesh.new()
-    P = [((-4.2, 0.5), (2.2, 1.9, 11.0), (0.06, 0.10)), ((-1.2, -0.6), (1.7, 1.6, 8.5), (-0.12, -0.05)),
-         ((1.9, 0.9), (2.5, 2.1, 12.5), (0.03, -0.08)), ((4.8, -0.3), (1.8, 1.7, 7.0), (0.14, 0.12)),
-         ((0.6, 3.0), (1.9, 2.0, 9.5), (-0.20, 0.04))]
-    for (bx, by), (wx, wy, h), (rx, ry) in P:
-        R = rot(rx, ry, rng.uniform(-0.4, 0.4))
-        c = Vector((bx, by, -3.0)) + R @ Vector((0.0, 0.0, 0.5 * (h + 3.0)))
-        m = Matrix.Translation(c) @ R @ Matrix.Diagonal((wx, wy, h + 3.0, 1.0))
-        bmesh.ops.create_cube(bm, size=1.0, matrix=m)
-        lump(bm, rng, (bx + rng.uniform(-0.5, 0.5), by + rng.uniform(-0.5, 0.5), 0.1), (1.7, 1.6, 1.1))
-    box(bm, (3.3, -2.7, 2.3), (1.5, 1.4, 7.6), (0.5, 1.0, 0.3))        # one that fell and leans on its neighbour
-    return bm, [], dict(bed=0.60, joint=1.3, amp=0.7, missing=0.05, lods=(34000, 7000, 1600))
+    for x, y, w, d, h, lean in [(-3.55,.65,2.1,2.0,9.3,.08), (-1.6,.7,1.37,1.9,7.3,.13),
+                               (1.55,1.07,2.54,2.6,12.9,-.08), (4.38,.22,1.64,1.82,7.2,-.12),
+                               (1.8,-1.33,1.55,1.48,8.35,-.04), (-3.95,-1.36,1.4,1.5,4.7,.11)]:
+        joint_block(bm,rng,(x,y,.5*(h-3)),(w,d,.5*(h+3)),(.06,lean,rng.uniform(-.31,.31)))
+        joint_block(bm,rng,(x-.45,y-.52,.4),(1.6*w,1.42*d,2.05),(.06,-.23,-.18))
+    joint_block(bm,rng,(3,-2.36,1.83),(3.8,1.25,1.19),(.17,.72,.26))
+    cuts = [cutter_box("cleave",(-.32,0,8),(.46,12,14),(.0,-.045,.21)),
+            cutter_box("spire",(2.75,0,11),(.22,9,6),(.07,.22,.07))]
+    return bm, cuts, dict(bed=1.38, joint=2.3, amp=.63, dip_x=.18, missing=.035, warp=.59, lods=(32000,7600,1510))
 
 
 def blockout_pile(rng, seed):
+    """Fallen wedges sliding off a buried parent bed, with an asymmetric apron."""
     bm = bmesh.new()
-    for k in range(6):
-        a = k * math.tau / 6 + rng.uniform(-0.2, 0.2)
-        r = rng.uniform(1.35, 1.95)
-        d = rng.uniform(2.7, 3.3)
-        lump(bm, rng, (d * math.cos(a), d * math.sin(a), 0.42 * r), (r, r * rng.uniform(0.8, 1.0), r * 0.78), chops=8, sub=4)
-    for k in range(3):
-        a = k * math.tau / 3 + 0.5 + rng.uniform(-0.3, 0.3)
-        r = rng.uniform(1.15, 1.5)
-        lump(bm, rng, (1.45 * math.cos(a), 1.45 * math.sin(a), 2.25 + rng.uniform(-0.1, 0.2)), (r, r * 0.9, r * 0.8), chops=8, sub=4)
-    lump(bm, rng, (0.1, -0.1, 3.75), (1.25, 1.1, 0.95), chops=8, sub=4)
-    for k in range(5):
-        a = k * math.tau / 5 + 0.2 + rng.uniform(-0.3, 0.3)
-        r = rng.uniform(0.6, 0.95)
-        lump(bm, rng, (4.7 * math.cos(a), 4.7 * math.sin(a), 0.3 * r), (r, r, r * 0.8), chops=7, sub=3)
-    return bm, [], dict(bed=0.50, joint=1.5, amp=0.45, missing=0.0, warp=0.4, lods=(30000, 6000, 1400))
+    for x,y,z,w,d,h,tilt in [(-.7,.7,.14,4.25,2.8,1.85,-.13),
+                              (-1.28,.6,1.95,3.37,2.5,1.75,-.24),
+                              (-.86,.39,3.52,2.57,1.9,.87,-.25),
+                              (2.19,-.96,1.4,2.15,1.86,1.22,.66),
+                              (-2.17,-1.61,.46,2.8,1.48,1.14,-.27),
+                              (-3.64,.72,.41,1.53,1.84,.93,-.62)]:
+        joint_block(bm,rng,(x,y,z),(w,d,h),(.14,tilt,rng.uniform(-.33,.33)))
+    for i in range(13):
+        a = rng.uniform(-2.39,.45)
+        r = rng.uniform(.38,1.02)
+        joint_block(bm,rng,(4.15*math.cos(a),3.7*math.sin(a),.22*r),
+                    (r, .72*r, .61*r),(.23,rng.uniform(-.56,.74),a))
+    cuts = [cutter_box("split",(-1.6,.4,3.47),(.19,8,2.28),(.03,.24,.42))]
+    return bm, cuts, dict(bed=.81, joint=2.1, amp=.55, dip_x=-.19, missing=.035, warp=.51, lods=(24500,5520,1090))
 
 
 def blockout_buttress(rng, seed):
+    """A granite shoulder. Broad oblique sheets are split by two deep joints."""
     bm = bmesh.new()
-    box(bm, (0.0, 1.5, 1.0), (22.0, 11.0, 14.0), (0.0, 0.0, 0.02))
-    box(bm, (-1.0, 2.5, 11.5), (17.0, 9.0, 11.0), (0.0, 0.02, -0.04))
-    box(bm, (1.0, 3.4, 20.0), (12.5, 7.4, 10.0), (0.02, 0.0, 0.05))
-    box(bm, (-0.5, 4.2, 27.5), (8.0, 5.6, 9.0), (0.0, -0.03, -0.03))
-    box(bm, (-6.5, -3.6, 4.0), (4.2, 5.0, 20.0), (0.05, 0.02, 0.1))
-    box(bm, (5.5, -3.0, 2.5), (5.0, 5.5, 17.0), (0.03, -0.03, -0.08))
-    box(bm, (0.5, -1.6, 9.0), (3.6, 4.0, 24.0), (0.04, 0.0, 0.03))
+    for x,y,z,w,d,h,dip in [(0,2.0,3.6,11.4,6.6,9.7,.15),(-2.6,2.3,12,7.85,5.1,11.6,.26),
+                             (1.1,3.1,19.1,6.7,4.7,11.3,.14),(-1.3,3.7,26.8,5.75,3.87,5.35,-.22),
+                             (-5.35,-1.46,7.62,4.6,4.2,11.8,.22),(4.97,-1.1,7.12,4.9,4.4,13.2,-.18),
+                             (.36,-1.4,13,3.3,3.6,11,.16),(-7.3,-4.2,2.87,4.0,3.1,6.3,.34)]:
+        joint_block(bm,rng,(x,y,z),(w,d,h),(-.115,dip,rng.uniform(-.21,.21)),.44)
     for k in range(7):
-        zc = rng.uniform(6.0, 30.0)
-        half = 11.0 - 0.28 * zc
-        lump(bm, rng, (rng.uniform(-half, half), rng.uniform(-3.5, 1.0) + 0.12 * zc, zc), (rng.uniform(2.0, 3.6), rng.uniform(2.0, 3.0), rng.uniform(1.4, 2.6)))
-    cuts = [cutter_box("c0", (-2.6, -4.2, 12.0), (1.7, 6.0, 22.0), (0.0, 0.04, 0.05)),
-            cutter_ball("c1", rng, (3.2, -5.0, 1.6), (3.2, 3.2, 2.7), seed=seed),
-            cutter_ball("c2", rng, (5.6, -1.2, 12.5), (1.7, 5.0, 2.3), seed=seed + 5)]
-    return bm, cuts, dict(bed=1.50, joint=3.4, lods=(44000, 9000, 2000))
+        z = k * 3.21 + 2.45
+        joint_block(bm,rng,(-3.1+.19*z,-4.28+.17*z,z),(rng.uniform(4.5,7.1),2.5,2.55),(-.16,-.32,.08))
+    cuts = [cutter_box("fault",(-3.1,-3.6,14),(.72,7.6,27),(.0,.19,.32)),
+            cutter_box("joint",(3.14,-1.65,8),(.54,7.9,21),(.13,-.11,-.24)),
+            cutter_ball("niche",rng,(4.6,-4.7,2.3),(3.9,3.8,2.45),seed=seed)]
+    return bm, cuts, dict(bed=2.3, joint=5.8, dip_x=-.22, amp=.64, warp=.69, missing=.035, lods=(42000,10400,1940))
 
 
 def blockout_outcrop(rng, seed):
@@ -417,7 +431,8 @@ def blockout_outcrop(rng, seed):
             Matrix.Rotation(rng.uniform(-0.05, 0.05), 4, "Y") @ Matrix.Rotation(rng.uniform(-0.08, 0.08), 4, "Z")
         lump_m(bm, rng, M, (0.5 * L, 0.6 * t, 1.9 + rng.uniform(-0.2, 0.2)), chops=13, sub=3, boxy=0.55)
         y += t * rng.uniform(1.05, 1.25)
-    lump(bm, rng, (0.0, 0.3, -0.5), (2.9, 2.3, 1.0))
+    joint_block(bm,rng,(0,.3,-.47),(2.9,2.3,1.06),(.17,.13,-.09))
+    joint_block(bm,rng,(-.73,.87,.61),(1.96,.89,.76),(.5,.12,.13))
     for k in range(2):
         lump(bm, rng, (rng.uniform(-2.6, 2.6), -2.4 + rng.uniform(-0.4, 0.4), 0.05), (0.7, 0.6, 0.45), chops=8, sub=3)
     cuts = [cutter_box("oj%d" % k, (rng.uniform(-1.8, 1.8), 0.0, 0.6), (0.18, 9.0, 4.0), (0.0, 0.0, rng.uniform(-0.3, 0.3))) for k in range(2)]
@@ -921,6 +936,64 @@ def f_fracture(x, rake_deg=78.0, w=0.3):
     return f
 
 
+def cliff_spurs(bm, rng, geo, W, H, relief):
+    """Interlocking ribs and broken ledges. Sink the backs in the wall and
+    leave its skirts free for the pieces that meet it on the mountain."""
+    dip = {"dipl": -.57, "dipr": .57, "layer": .06, "coast": .22}.get(geo, -.14)
+    handed = rng.choice([-1, 1])
+    if geo in ("mass", "vert", "col"):
+        dip *= handed
+    # The long axis follows bedding on sedimentary faces and the dominant
+    # joint on exposed granite. A gap between ribs leaves a deep gully.
+    sheet = geo in ("dipl", "dipr", "layer", "coast")
+    for side, cx, h, reach in ((1, -.175, .58, 1.0), (-1, .19, .37, .76)):
+        bank = cx * handed
+        n = (4 if sheet else 3) if W > 12 else 2
+        for j in range(n):
+            step = (j - (n-1) * .5) / n
+            x = bank + (rng.uniform(-.043, .043) if sheet else step * .31)
+            z = (h + (step * .53 if sheet else rng.uniform(-.13, .09))) * H
+            length = min(.235*W, .28*H) if sheet else .22*H
+            thickness = (.34*H if sheet else .215*W) / n
+            rake = dip if sheet else 1.57 + dip
+            face = face_mat(rake + rng.uniform(-.10, .10), (x*W, plane_y(z) - .42*relief, z))
+            # Each wedge has one sawn joint and several chipped arrises.
+            depth = relief * reach * rng.uniform(.98, 1.32)
+            lump_m(bm, rng, face, (length*rng.uniform(.78, 1.13), depth, thickness),
+                   chops=7, sub=3, boxy=.64 if geo != "col" else .42)
+    # A shorter toe catches light at the foot of the sheer face.
+    for j in range(3 if W > 12 else 1):
+        x = handed * (j*.138 - .18) * W
+        z = H * rng.uniform(.105, .17)
+        m = face_mat(dip*.55 + rng.uniform(-.24, .24), (x, plane_y(z) - .32*relief, z))
+        lump_m(bm, rng, m, (.139*W, relief*rng.uniform(.92, 1.23), .113*H), chops=9, boxy=.54)
+
+
+def fault_relief(co, P, seed):
+    """Wide planes separated by irregular incised joints. A continuous
+    displacement along the face normal preserves overhangs and cave mouths."""
+    x, y, z = co.T
+    W, H, depth = P["W"], P["H"], P["relief"]
+    strength = cliff_window(co, P) * sstep(-1.1, .6, plane_y(z) - y)
+    u = x/W
+    v = z/H
+    bend = vnoise(co * (3.4/min(W, H)), seed+82) - .5
+    a = {"layer": .04, "coast": .23, "dipl": -.57, "dipr": .57}.get(P["geo"], .11)
+    along = u - v*a + .06*bend
+    across = v + u*a + .037*bend
+    shift = np.zeros_like(u)
+    rng = np.random.RandomState(seed+124)
+    # Oblique breaks taper out along strike. Keep quiet areas of bare stone.
+    for i in range(6):
+        d = along - rng.uniform(-.36, .36) + rng.uniform(-.18, .18)*v
+        extent = 1.0 - sstep(.12, .48, np.abs(v - rng.uniform(.18, .87)))
+        shift += extent * (.13 * np.tanh(d/.012) - .31 * np.exp(-(d/.018)**2))
+    for i in range(5):
+        d = across - rng.uniform(.09, .89)
+        shift += (.13 * np.tanh(d/.009) - .18*np.exp(-(d/.012)**2)) * (1.0-sstep(.12,.52,np.abs(u-rng.uniform(-.3,.3))))
+    co += np.outer(depth * strength * np.clip(shift, -.61, .47), CLIFF_NF)
+
+
 def cliff_blockout(geo, W, H, feats):
     def fn(rng, seed):
         bm = bmesh.new()
@@ -934,8 +1007,9 @@ def cliff_blockout(geo, W, H, feats):
             v.co = Vector((x * W, yy + plane_y(zz), zz))
         cuts = []
         for k, f in enumerate(feats): f(bm, cuts, rng, W, H, rel, seed * 10 + k)
+        cliff_spurs(bm, rng, geo, W, H, rel)
         big = max(W, H)
-        lods, dense = ((40000, 9000, 2000), 2000000) if big > 25.0 else (((16000, 4000, 900), 1200000) if big > 10.0 else ((6000, 1600, 400), 500000))
+        lods, dense = ((38000, 9800, 1850), 1450000) if big > 25.0 else (((15800, 4200, 860), 850000) if big > 10.0 else ((5800, 1680, 380), 415000))
         if QUICK: dense //= 4
         P = dict(style="cliff", geo=geo, W=W, H=H, relief=rel, lods=lods, dense=dense, **CLIFF_GEO[geo])
         P["pre"] = cliff_pillow(P, seed)
@@ -2032,6 +2106,8 @@ def breaker_pattern(S, seed=777):
 def make(name, seed, blockout):
     rng = np.random.RandomState(seed)
     bm, cuts, P = blockout(rng, seed)
+    if SET == "kit" and name in {k[0] for k in KIT[:8]}:
+        P.update(soft=6, soft_after=12, dense=1450000 if not QUICK else DENSE_TRIS)
     ob = new_obj(name, bm)
     co = coords(ob.data)
     size = co.max(0) - co.min(0)
@@ -2081,6 +2157,7 @@ def make(name, seed, blockout):
     elif P.get("style") == "sea": geology_sea(co, no, P, seed)
     else: geology_coarse(co, no, P, seed)
     if Rk is not None: co = co @ Rk
+    if P.get("style") == "cliff": fault_relief(co, P, seed)
     set_coords(ob.data, co)
     if SET == "kit" and not face and P.get("style") not in ("worn", "cliff"):
         # SOFT_AFTER: the beds' ledges and the joints' grooves rounded off (no knife edges, no spikes)

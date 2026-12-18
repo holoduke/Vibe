@@ -62,6 +62,12 @@ inline float lane_gap(float width, float u) { return 1.9f * width + 12.0f + 26.0
 // How far a road-side formation `height` m tall is let into the ground, on top of what it had (m): a fifth
 // to a third of it (u: its own number 0..1), so the tall ones lose the most.
 inline float lane_bury(float height, float u) { return height * (0.20f + 0.13f * std::clamp(u, 0.0f, 1.0f)); }
+
+// On a sloping verge the downhill corner already buries part of the rock.
+// Count that toward the burial, retaining a buried foot at the lowest sample.
+inline float shelf_base(float base, float lowest, float centre, float height) {
+    return std::max(base, std::min(lowest - 0.10f, centre - 0.40f * height));
+}
 // A formation's size beside a road, from what its kind had: the tall ones stand a little less tall.
 inline float lane_size(float was) { return was * 0.85f; }
 // A layered formation's tilt from the region's dip (was up to 45 degrees: slabs standing on edge).

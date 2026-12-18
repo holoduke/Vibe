@@ -633,6 +633,7 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
         const CastleMeshGpu& g = *gp;
         if (batch_skip && g.cull_frame == frame_number_ && (g.cull_slot & 0x80000000u)) continue;
         if (batch_skip && g.imp_frame == frame_number_) continue;      // (its group's far card stands in for it: part_impostor.cpp)
+        if (g.rock_piece >= 0 && g.plot_direction < 0) continue;      // paired dither only in the batched camera passes
         if (!aabb_visible(fr, g.bmin, g.bmax)) continue;
         int lod = -1;                                // -1: the mesh itself
         if (!lod_off) {

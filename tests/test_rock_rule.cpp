@@ -2,11 +2,71 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/rock_rule.h"
+#include "engine/rock_lod.h"
 #include "engine/slab_beds.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
+
+TEST_CASE("a low roadside formation counts the slope toward burial without exposing its base", "[rock_rule]") {
+    using rockrule::shelf_base;
+    CHECK(shelf_base(9.3f, 10.f, 10.f, 2.f) == 9.3f);
+    CHECK(shelf_base(7.5f, 9.5f, 10.f, 2.f) == 9.2f);
+    CHECK(shelf_base(6.5f, 8.f, 10.f, 2.f) == 7.9f);
+}
+
+TEST_CASE("rock levels hold their silhouette across both sides of each threshold", "[rock_rule]") {
+    using vibe::rock_lod::select;
+    CHECK(vibe::rock_lod::wall_reach(36.f) > vibe::rock_lod::wall_reach(9.f));
+    CHECK(vibe::rock_lod::wall_reach(100.f) <= .46f);
+    CHECK_FALSE(vibe::rock_lod::adds_face(0, 0));
+    CHECK_FALSE(vibe::rock_lod::adds_face(2, 15));
+    CHECK(vibe::rock_lod::adds_face(5, 15));
+    CHECK(vibe::rock_lod::adds_face(1, 1));
+    CHECK(select(-1, 900.f, 1.f, 900.f) == -1);
+    CHECK(select(2, 930.f, 1.f, 900.f) == 2);
+    CHECK(select(2, 980.f, 1.f, 900.f) == -1);
+    CHECK(select(0, 60.f, 1.f, 900.f) == 0);
+    CHECK(select(1, 60.f, 1.f, 900.f) == 1);
+    CHECK(select(1, 54.f, 1.f, 900.f) == 0);
+    CHECK(select(2, 185.f, 1.f, 900.f) == 2);
+    CHECK(select(1, 185.f, 1.f, 900.f) == 1);
+    CHECK(select(1, 200.f, 1.f, 900.f) == 2);
+    CHECK(select(2, 54.f, .35f, 900.f) == 1);
+    CHECK(select(1, 18.f, .35f, 900.f) == 0);
+}
+
+TEST_CASE("a rock can borrow a resident level and finish a fade before reversing", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    struct Level { bool made = false; };
+    std::array<Level, 3> levels{};
+    levels[2].made = true;
+    State s;
+    CHECK(s.update(resident(levels, -1, 0), 30, 12, true));
+    CHECK(s.level == 2);
+    CHECK(s.previous == -1);
+    CHECK(resident(levels, 2, 0) == 2);
+    levels[0].made = true;
+    CHECK_FALSE(s.update(0, 37, 12, true));
+    CHECK(s.update(0, 42, 12, true));
+    CHECK(s.level == 0);
+    CHECK(s.previous == 2);
+    CHECK_FALSE(s.update(2, 51, 12, true));
+    CHECK(s.update(2, 54, 12, true));
+    CHECK(s.previous == 0);
+    CHECK(s.update(-1, 66, 12, true));
+    CHECK(s.previous == 2);
+    CHECK(s.update(-1, 78, 12, true));
+    CHECK(s.previous == State::idle);
+    CHECK(s.update(0, 79, 12, false));
+    CHECK(s.previous == State::idle);
+    levels[2].made = false;
+    CHECK(resident(levels, -1, 2) == -1);
+    CHECK(priority(35, 83, true) > priority(.4f, 31, true));
+    CHECK(priority(10, 30, true) > priority(10, 30, false));
+}
 
 namespace {
 // A cluster as world_props.cpp lays it out, with the numbers the old rule drew (u1..u3 in 0..1).

@@ -40,8 +40,6 @@
 namespace vibe {
 
 namespace {
-constexpr float kIn[3]  = { 55.0f, 170.0f, 900.0f };     // a level is taken within this distance ...
-constexpr float kOut[3] = { 66.0f, 195.0f, 1000.0f };    // ... and kept to this
 constexpr uint32_t kIdleFrames = 900;                    // an unused level is given back after this
 constexpr float kWalkReach = 14.0f;                      // ... and this near, the walker's triangles
 constexpr float kWalkAhead = 48.0f;                      // ... which are made on a worker from this far out
@@ -55,15 +53,8 @@ struct LodPrep {
     jobs::Group job;
     bool busy = false;
     int  piece = -1, level = -1;
-    int  idle = 0;                 // frames since it was done and nobody took it (then it is let go)
 };
 LodPrep g_prep;
-
-// (k: the formation's reach - tall pieces hold their levels further out; never past the far plane)
-// (far2: how far this formation's coarsest level is drawn - by its size, to the trees' range: rockf_poll)
-// (a piece whose far range is under the next levels' borders - the shore kit's cobbles and sticks,
-//  far2 = 130 x their size - is not drawn past it at all)
-int level_for(float d, const float* lim, float k, float far2) { if (d >= far2) return -1; return d < lim[0] * k ? 0 : (d < lim[1] * k ? 1 : 2); }
 
 // THE STONES AT THE WATERLINE (2026-11-29, the owner at the pool below the fall: "the water / foam is not
 // going round those 2 stones"). A formation in the water was ONE obstacle - a circle of 0.75 x half its box
@@ -141,7 +132,7 @@ void VulkanEngine::rockf_poll() {
     if (!rockf_) rockf_ = new RockfState();
     RockfState& R = *rockf_;
     if (!globe::current().home) {
-        if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.level.begin(), R.level.end(), int8_t(-1)); ++hw_gen_; }
+        if (!R.draw.empty()) { R.draw.clear(); R.tris = 0; std::fill(R.lod.begin(), R.lod.end(), rock_lod::State{}); ++hw_gen_; }
         rockf_drop_colliders();
         // (a cliff cell still being made read the home chart's ground: let it finish and drop it, else
         //  its walls - made on the ground of the chart left behind - were taken in back home)
@@ -227,7 +218,7 @@ void VulkanEngine::rockf_poll() {
         env.blocked = [this, ko = R.keep_out](float x, float z, float r) { return ko(x, z, r, world_.aabbs); };
         rockf::place(env);
         R.env = env; R.env_ok = true;
-        R.level.assign(rockf::instances().size(), int8_t(-1));
+        R.lod.assign(rockf::instances().size(), rock_lod::State{});
         R.all_dirty = true;
         // The rocks in the water part the current (water_fx.cpp river_piers: the water shader's
         // pillow, wake and eddies round each, and the CPU's flow).
@@ -312,14 +303,14 @@ void VulkanEngine::rockf_poll() {
             }
             if (checked) log::infof("[rocks] road check: %d formations checked, %d on a road", checked, bad);
         }
-        R.level.resize(R.all.size(), int8_t(-1));
+        R.lod.resize(R.all.size());
         R.traced.resize(R.all.size(), uint8_t(1));
         R.slot_gen.resize(gen.size(), 0xFFFFFFFFu);
         for (size_t s = 0; s < gen.size(); ++s) {
             if (R.slot_gen[s] == gen[s]) continue;
             R.slot_gen[s] = gen[s];
             const int key = int(F.size() + s);
-            R.level[size_t(key)] = -1;
+            R.lod[size_t(key)] = {};
             if (auto b = R.bodies.find(key); b != R.bodies.end()) { if (b->second && physics_) physics_->remove_mesh_instance(b->second); R.bodies.erase(b); }
             R.walk.erase(key);
             ++R.walk_epoch;                                    // (a job under way may hold this slot's old rock: its result is not taken)
@@ -341,8 +332,12 @@ void VulkanEngine::rockf_poll() {
     { CPU_SCOPE("+rockf-tops"); rockf_tops_poll(); }
     const glm::vec3 eye = player_.eye_position();
     const uint32_t now = uint32_t(frame_number_);
-    bool changed = R.force_draw, made_one = false;
-    if (g_prep.busy && !g_prep.job.busy() && ++g_prep.idle > 30) g_prep.busy = false;      // (asked for and no longer wanted)
+    bool changed = R.force_draw;
+    // At most one upload. Start preparing the best outstanding request this
+    // same frame, even when the previous piece is no longer in view.
+    bool ready = g_prep.busy && !g_prep.job.busy() && R.retired.empty();
+    int pending_piece = -1, pending_level = -1;
+    float best = -1.0f;
     R.force_draw = false;
     for (size_t i = 0; i < I.size(); ++i) {
         const rockf::Inst& in = I[i];
@@ -356,44 +351,45 @@ void VulkanEngine::rockf_poll() {
         // (a cliff wall - hundreds on one face, over rock-coloured ground - is drawn to 40 x its size:
         //  a 7 m one to ~300 m, a 30 m one to ~1.2 km; rock_cliffs.cpp)
         // Keep the small gap fillers with the rest of a sea wall at low detail.
-        const float wall_range = in.look == 1 ? std::max(470.0f, size * 48.0f) : size * 40.0f;
-        const float far2 = std::min(std::min(std::min(std::max(kIn[2] * in.reach, size * 130.0f), in.why == 11 ? wall_range : 1e9f), object_far_ - 150.0f), far_cap);
-        const int cur = R.level[i], a = level_for(d, kIn, in.reach, far2), b = level_for(d, kOut, in.reach, far2 * 1.08f);
-        int want = (cur == a || cur == b) ? cur : a;
-        if (want >= 0) {
-            RockfState::Level& L = R.kit[size_t(in.piece)][size_t(want)];
-            if (!L.made) {
-                // (not while a level that was given back still waits: its buffers may be the ones in flight)
-                if (made_one || !R.retired.empty()) want = cur;
-                else if (!(g_prep.busy && !g_prep.job.busy() && g_prep.piece == in.piece && g_prep.level == want)) {
-                    if (!g_prep.busy) {         // (its levels of detail first, on a long-job thread: g_prep)
-                        g_prep.busy = true; g_prep.piece = in.piece; g_prep.level = want; g_prep.idle = 0;
-                        const game::LevelMesh* pm = &rockf::kit()[size_t(in.piece)].lod[want];      // (the kit lives to the end of the program, unchanged)
-                        jobs::run_long(g_prep.job, [pm] {
-                            static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
-                            if (!no_lod && !pm->sway && pm->tex_albedo != -3)
-                                prepare_mesh_lods(reinterpret_cast<const Vertex*>(pm->verts.data()), pm->verts.size(), pm->idx.data(), pm->idx.size());
-                        });
-                    }
-                    want = cur;
-                } else {
-                    g_prep.busy = false;
-                    const game::LevelMesh& lm = rockf::kit()[size_t(in.piece)].lod[want];
-                    CPU_SCOPE("+rockf-make");
-                    std::vector<CastleMeshGpu> one;
-                    one.push_back(make_mesh_part(lm));
-                    build_mesh_part_blas(one);
-                    L.part = one[0]; L.made = true; L.tris = uint32_t(lm.idx.size() / 3);
-                    made_one = true;
-                }
+        // Finish fading before the streamer frees the cell at 755 / 560 m.
+        // Allow for hysteresis, the cell diagonal and the width of the wall.
+        const float wall_range = in.look == 1 ? std::clamp(size * 48.0f, 470.0f, 615.0f) : std::min(size * 40.0f, 430.0f);
+        const float far2 = std::min(std::min(std::min(std::max(900.0f * in.reach, size * 130.0f), in.why == 11 ? wall_range : 1e9f), object_far_ - 150.0f), far_cap);
+        auto& state = R.lod[i];
+        auto& levels = R.kit[size_t(in.piece)];
+        const int want = rock_lod::select(state.level, d, in.reach, far2);
+        if (want >= 0 && !levels[want].made) {
+            if (ready && g_prep.piece == in.piece && g_prep.level == want) {
+                CPU_SCOPE("+rockf-make");
+                const auto& lm = rockf::kit()[size_t(in.piece)].lod[want];
+                std::vector<CastleMeshGpu> one;
+                one.push_back(make_mesh_part(lm));
+                build_mesh_part_blas(one);
+                levels[want] = { one[0], true, now, uint32_t(lm.idx.size() / 3) };
+            } else if (ready || !g_prep.busy) {
+                const float rank = rock_lod::priority(size, d, state.level < 0);
+                if (rank > best) { best = rank; pending_piece = in.piece; pending_level = want; }
             }
-            if (want >= 0) R.kit[size_t(in.piece)][size_t(want)].last_used = now;
         }
-        if (want != cur) { R.level[i] = int8_t(want); changed = true; }
+        const int target = rock_lod::resident(levels, state.level, want);
+        const bool fade = plot_fades_ready_ && (in.why == 11 || size > .009f * d);
+        if (state.update(target, frame_number_, CastleMeshGpu::kPlotFrames, fade)) changed = true;
+        if (state.level >= 0) levels[state.level].last_used = now;
+        if (state.previous >= 0) levels[state.previous].last_used = now;
         // (far formations are drawn but not traced: shadows and bounce light only within 1.2 km)
         if (R.traced.size() != I.size()) R.traced.assign(I.size(), 1);
         const uint8_t tr = d < 1200.0f ? 1 : (d > 1320.0f ? 0 : R.traced[i]);
         if (tr != R.traced[i]) { R.traced[i] = tr; changed = true; }
+    }
+    if (ready) g_prep.busy = false;
+    if (pending_piece >= 0) {
+        g_prep.busy = true; g_prep.piece = pending_piece; g_prep.level = pending_level;
+        const auto* pm = &rockf::kit()[size_t(pending_piece)].lod[pending_level];
+        jobs::run_long(g_prep.job, [pm] {
+            static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
+            if (!no_lod && !pm->sway && pm->tex_albedo != -3)
+                prepare_mesh_lods(reinterpret_cast<const Vertex*>(pm->verts.data()), pm->verts.size(), pm->idx.data(), pm->idx.size());
+        });
     }
     // Levels nobody has wanted for a while go back.
     for (auto& piece : R.kit)
@@ -404,39 +400,69 @@ void VulkanEngine::rockf_poll() {
                 changed = true;
             }
     if (changed) {
-        R.draw.clear(); R.tris = 0;
+        R.staging.clear(); R.tris = 0;
         CPU_SCOPE("+rockf-draw");
         uint64_t traced_sig = 1469598103934665603ull;         // (what the ray-tracing structure holds of them: the traced ones and their levels)
         for (size_t i = 0; i < I.size(); ++i) {
-            if (R.level[i] < 0) continue;
+            auto& state = R.lod[i];
+            if (state.level < 0 && state.previous < 0) continue;
             const rockf::Inst& in = I[i];
-            const RockfState::Level& L = R.kit[size_t(in.piece)][size_t(R.level[i])];
-            if (!L.made) { R.level[i] = -1; continue; }
-            CastleMeshGpu g = L.part;                          // (shares the kit's buffers)
-            g.xf = rockf::transform(in);
-            g.xf_prev = g.xf;
-            g.bmin = in.lo; g.bmax = in.hi;
-            g.rock_piece = in.piece;
-            if (i < R.traced.size() && !R.traced[i]) g.blas_addr = 0;
-            else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(R.level[i]) + 1u)) * 1099511628211ull;
-            if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
-            if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
-            if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
-            // (each formation a shade of its own: warmer or cooler, lighter or darker by a few percent)
-            const uint32_t h = uint32_t(i) * 2654435761u;
-            const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;
-            g.tint = glm::mix(glm::vec3(1.04f, 1.0f, 0.94f), glm::vec3(0.96f, 0.99f, 1.03f), t0) * glm::mix(0.90f, 1.08f, t1);
-            if (in.why >= 6 && in.why != 9 && in.why != 12) g.tint = glm::vec3(1.0f);       // (the pieces of a run are one rock; boulders and the sandstone keep their own shade)
-            R.draw.push_back(g);
-            R.tris += L.tris;
+            auto emit = [&](int level, int direction) {
+                const auto& L = R.kit[size_t(in.piece)][size_t(level)];
+                CastleMeshGpu g = L.part;                          // (shares the kit's buffers)
+                // The batch uses complementary coverage in depth and colour.
+                // Keep the outgoing copy out of the ray-tracing structure.
+                g.plot_start = state.start;
+                g.plot_direction = direction;
+                if (direction >= 0) {
+                    // Preserve the smaller index-buffer transitions when another
+                    // formation streams in and causes the draw list to be rebuilt.
+                    if (state.draw >= 0) {
+                        const auto& last = R.draw[size_t(state.draw)];
+                        g.lod_shown = last.lod_shown; g.lod_from = last.lod_from;
+                        g.lod_since = last.lod_since; g.lod_seen = last.lod_seen;
+                    }
+                    state.draw = int(R.staging.size());
+                }
+                g.xf = rockf::transform(in);
+                g.xf_prev = g.xf;
+                g.bmin = in.lo; g.bmax = in.hi;
+                g.rock_piece = in.piece;
+                if (direction < 0 || !R.traced[i]) g.blas_addr = 0;
+                else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(level) + 1u)) * 1099511628211ull;
+                if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
+                if (in.look == 2) { g.tex_normal = -11; g.ssdm = 0.06f; }       // (white sandstone: its colour from the bake's key - rock_form.glsl rf_sand_colour)
+                if (in.look == 3) { g.tex_normal = -12; }                       // (a cliff wall / scree in the sandstone country: the same colours from level strata - rock_cliffs.cpp)
+                // (each formation a shade of its own: warmer or cooler, lighter or darker by a few percent)
+                const uint32_t h = uint32_t(i) * 2654435761u;
+                const float t0 = float(h & 255u) / 255.0f, t1 = float((h >> 8) & 255u) / 255.0f;
+                g.tint = glm::mix(glm::vec3(1.04f, 1.0f, 0.94f), glm::vec3(0.96f, 0.99f, 1.03f), t0) * glm::mix(0.90f, 1.08f, t1);
+                if (in.why >= 6 && in.why != 9 && in.why != 12) g.tint = glm::vec3(1.0f);       // (the pieces of a run are one rock; boulders and the sandstone keep their own shade)
+                R.staging.push_back(g);
+                R.tris += L.tris;
+            };
+            if (state.level >= 0) emit(state.level, state.previous == rock_lod::State::idle ? 0 : 1);
+            if (state.previous >= 0) emit(state.previous, -1);
         }
+        R.draw.swap(R.staging);
         // (the ray-tracing structure is rebuilt only when what it holds of them changed - a far
         //  formation changing its level, drawn but not traced, rebuilt the whole TLAS nearly every
         //  frame while flying)
         static uint64_t last_traced_sig = 0;
         if (traced_sig != last_traced_sig) { last_traced_sig = traced_sig; ++hw_gen_; }
         static const bool verbose = std::getenv("VIBE_LOG_ROCKS") != nullptr;
-        if (verbose) log::infof("[rocks] drawn: %zu formations, %u triangles", R.draw.size(), R.tris);
+        if (verbose) {
+            size_t counts[3]{}, pairs = 0, arrivals = 0, departures = 0;
+            for (const auto& s : R.lod) {
+                if (s.level >= 0) ++counts[s.level];
+                if (s.previous >= 0) {
+                    if (s.level >= 0) ++pairs;
+                    else ++departures;
+                } else if (s.previous == -1) ++arrivals;
+            }
+            log::infof("[rocks] drawn: %zu formations, %u triangles, levels %zu/%zu/%zu, fading %zu pairs, %zu in, %zu out",
+                       counts[0]+counts[1]+counts[2], R.tris, counts[0], counts[1], counts[2], pairs, arrivals, departures);
+        }
     }
     // VIBE_TEST_ROCK_DROP=1: once, the player is dropped 3 m above the middle of the nearest
     // formation (the log's per-second position then shows where they come to rest).

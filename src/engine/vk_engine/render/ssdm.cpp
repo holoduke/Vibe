@@ -408,6 +408,7 @@ bool VulkanEngine::render_ssdm(VkCommandBuffer cmd) {
     for (const CastleMeshGpu* gp : mesh_parts_now()) {
         const CastleMeshGpu& g = *gp;
         if (g.ssdm <= 0.0f || g.tex_albedo == -3) continue;
+        if (g.rock_piece >= 0 && g.plot_direction < 0) continue;
         const glm::vec3 lo = g.bmin - glm::vec3(g.ssdm), hi = g.bmax + glm::vec3(g.ssdm);
         if (!aabb_visible(fv.frustum, lo, hi)) continue;
         if (glm::distance(glm::clamp(fv.eye_pos, lo, hi), fv.eye_pos) > kSsdmReach) continue;

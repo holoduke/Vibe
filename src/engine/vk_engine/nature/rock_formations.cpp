@@ -156,13 +156,18 @@ bool try_add(const Env& env, int piece, glm::vec2 c, float yaw, float scale, int
     // (not in the water - but a pile at a bank's foot may stand with its feet in it: `wade`)
     // (the water here: the river falls toward the sea, so its level is a field - water_level_off)
     const float wl = env.level ? env.level(c.x, c.y) : env.water;
-    if (checks && (low < wl + 0.3f - wade || env.ground(c.x, c.y) < wl + 0.3f - 0.4f * wade)) return false;
+    const float centre = env.ground(c.x, c.y);
+    if (checks && (low < wl + 0.3f - wade || centre < wl + 0.3f - 0.4f * wade)) return false;
     Inst in;
     in.piece = piece; in.yaw = yaw; in.scale = scale; in.why = why; in.tilt = tilt;
     // (the test row stands on the ground under each piece's middle: there it is the piece that is looked at)
-    in.pos = why == 5 ? glm::vec3(c.x, env.ground(c.x, c.y) - 0.25f, c.y) : glm::vec3(c.x, low - sink * scale - 0.10f, c.y);
+    in.pos = glm::vec3(c.x, why == 5 ? centre - 0.25f : low - sink * scale - 0.10f, c.y);
     // (a road's formation: a share of its HEIGHT into the ground - a tall piece more, each its own share)
-    if (!kOldRocks && why <= 2) in.pos.y -= rockrule::lane_bury(scale * (P.bmax.y - P.bmin.y), rockrule::hash(c.x, c.y, 6.0f));
+    if (!kOldRocks && why <= 2) {
+        in.pos.y -= rockrule::lane_bury(scale * (P.bmax.y - P.bmin.y), rockrule::hash(c.x, c.y, 6.0f));
+        if (P.name == "outcrop" || P.name == "pile" || P.name == "stack")
+            in.pos.y = rockrule::shelf_base(in.pos.y, low, centre, scale * P.bmax.y);
+    }
     const glm::mat4 M = transform(in);
     in.lo = glm::vec3(1e9f); in.hi = glm::vec3(-1e9f);
     for (int k = 0; k < 8; ++k) {

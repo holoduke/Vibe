@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Cliff walls and rock detail
+
+The 19 inland walls and six coastal walls in `assets/cliffs` use wedge-shaped spurs, tapered faults and shorter broken ledges. The fault displacement fades at the edges so neighbouring pieces meet the terrain. Eight standalone formations in `assets/rocks/kit.rockf` share that sculpting approach. Each has three meshes, a collision grid and three compressed texture layers. The middle mesh still drives walking and physics. The largest wall has 38,000, 9,800 and 1,850 triangles at its three levels.
+
+Run `tools/rocks/make_formations.py` in the modelling tool with `--set cliffs`, `--set headlands` or `--set kit` to rebuild a complete collection. Ship the corresponding `_bake.bin` with its `.rockf`. The order of the pieces determines their texture layers. For previews use `--only` with a separate `--out` path since a partial export has its own numbering.
+
+The worker in `rock_cliffs.cpp` accepts a wall when it covers at least one new steep sample and a third of its footprint was uncovered. It sets detail range from the fitted span. `rock_formations_gpu.cpp` ranks missing meshes by size over distance, keeps the current mesh while loading, and can borrow a coarser resident mesh for a new instance. The batched camera passes cross-fade the two meshes over 12 frames with complementary coverage. Only the current level is traced, displaced and submitted for shadows. The unbatched fallback keeps a single mesh. Reusing a streaming slot resets its transition. The rules and tests are in `engine/rock_lod.h` and `tests/test_rock_rule.cpp`.
+
+For a repeatable comparison use `VIBE_LOG_ROCKS=1` and `VIBE_TEST_VIEWS=294:1800,40,-1960,-1.5708,-.08,13/1720,60,-1880,-2.3,-.45,13/1675,24,-2050,-2.85,.22,13/1635,73.5,-1975,1.5708,-.55,13/495,220,721,1.17,-.27,14/687,210,804,-.18,-.21,14`. The first view measures streaming on arrival. On 2026-12-18 at 920 × 518 internal resolution, the other five views averaged 1.05 million triangles on the formation list before culling, down from 1.56 million. Total GPU time averaged 8.41 ms, previously 8.71 ms. These are single runs with the nearby test row enabled at `300,100`. The original run overlapped asset generation.
+
 ## Rock contacts
 
 The formation material sets `g_gp_self_rock` in `cube_main_surfaces.glsl`. Use that flag in `cube.frag` because both ordinary formations and aircraft paint use normal index -9. Loose boulders take the earlier vegetation mesh path. Both paths use `ground_paste.glsl` to sample the ground beneath the rock and reject highway paving. The terrain bake already stores a world-space normal.
