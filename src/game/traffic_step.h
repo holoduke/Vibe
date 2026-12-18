@@ -12,6 +12,8 @@ struct TrafficPose {
     float weight=0, side=0;
     uint8_t style=0;
     bool struck=false;
+    float time=0;
+    glm::vec2 impulse{0};   // initial push in world XZ, before the recovery steps turn the walker
 };
 
 // A short interruption of an existing walk, with a passive push followed
@@ -33,7 +35,7 @@ struct TrafficStep {
     TrafficPose pose() const {
         if (!active() || pace==0.f) return {};
         const float load=std::min({1.f,time/.085f,(duration-time)/.24f});
-        return {load,side,style,struck};
+        return {load,side,style,struck,time,outward*push};
     }
     template<class CanStep>
     void advance(float dt, glm::vec3& at, float& yaw, float& speed, float limit, CanStep allowed) {

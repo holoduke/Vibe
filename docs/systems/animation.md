@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Vehicle impacts on pedestrians
+
+For a light bump, `TrafficStep` keeps the initial push in world space while the feet turn away. `traffic_layer` lets the shoulders lag behind the hips, then swings the arms out to balance the recovery step. A near miss keeps its own pose.
+
+On a knockdown, `npc_world.cpp` samples the struck walker's previous and current pose around the animation jobs. `anim/vehicle_impact.h` measures each part relative to the hips, ignoring discontinuities. The launch in `people/ragdoll.cpp` recentres those speeds by mass before the bumper impulse. A low bumper sweeps the nearest shin first. A tall front uses the existing full-height response. Collision handling starts immediately.
+
+A surviving pedestrian draws the near arm in and reaches with the other for up to 0.49 seconds. The reach follows the rotating chest and weakens at high relative speeds. Each impulse has an opposite impulse at the same point on the chest's rigid body. Recovery still waits for the physical landing and a clear road.
+
+Run the `[impact]` animation cases and `[hit]` physics cases. To inspect the transition use `VIBE_NPC_CAM=walk,3.8,94,1.22,0.93 VIBE_NPC_CAM_STAY=1 VIBE_TEST_CAR_HIT=260,36 VIBE_LOG_RAG_FLY=1`. The handover log should show part velocities for a walking subject. `VIBE_TEST_CAR_RUN=255,36,3.8 VIBE_TEST_JEEP_ORBIT=1.96,-0.24,5.1,0,1` with that camera tests an actual vehicle.
+
 ## Character animation (`src/anim`, `docs/animation/`)
 
 A library of its own (`vibe_anim`: glm + ozz-animation, no Vulkan), one `CharacterAnimator` per

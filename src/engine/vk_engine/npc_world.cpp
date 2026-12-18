@@ -18,6 +18,7 @@
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
 #include "anim/fall_reaction.h"
+#include "anim/vehicle_impact.h"
 #include "anim/character_animator.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -2255,8 +2256,9 @@ void VulkanEngine::npc_pose(float dt) {
     }
 
     // ---- the animators' inputs
-    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; };
+    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; int stride = -1; };
     std::vector<Posed> posed;
+    std::vector<anim::impact::Parts> strides;
     posed.reserve(near_.size());
     const anim::IAnimationRuntime& art = *anim_set_.runtime;
     const int hj = art.rig()[anim::Role::Hips];
@@ -3423,7 +3425,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.injury.style=uint8_t((v.look>>3)&7);
         }
         const bool wounded = in.injury.weight > 0.f;
-        if (!a.die && !in.seated && !in.action_warp) in.traffic=v.traffic;
+        if ((!a.die || a.hit_kind==1) && !in.seated && !in.action_warp) in.traffic=v.traffic;
         li.combat = reacting || wounded || in.traffic.weight>0;
         li.previous = a.lod;
         a.lod = std::max(anim::select_lod(li), near_[k].d < (li.previous == 0 ? 13.0f : 11.0f) ? 0 : 1);      // (full detail only close by: there are many of them; two lines, not one - 2026-12-02)
@@ -4078,6 +4080,16 @@ void VulkanEngine::npc_pose(float dt) {
         }
         const bool cloth = sway::simulate_visible(a.lod, li.distance, li.in_view && !chr_occl_hidden(a.id), a.die);
         posed.push_back({ &a, in, rf, skip, near_[k].view, near_[k].car < 0, lw, cloth });
+        // Save the previous pose before the jobs overwrite it. Only a
+        // pedestrian struck this frame needs the extra sample.
+        if (a.die && a.hit_kind==1 && posed.back().person && !skip && !in.seated &&
+            !a.fresh_pose && a.palette_prev>=0 && a.lod<3 && !in.action_warp) {
+            anim::impact::Parts before;
+            if (anim::impact::sample(art.rig(),a.animator->model(),glm::mat3(a.model),before)) {
+                posed.back().stride=int(strides.size());
+                strides.push_back(before);
+            }
+        }
     }
     // ---- posed on the job threads, eight at a time (pose_update_all's probes are that many)
     for (size_t i0 = 0; i0 < posed.size(); i0 += 8) {
@@ -4446,7 +4458,13 @@ void VulkanEngine::npc_pose(float dt) {
                 const glm::vec3 vel = r.in.seated ? glm::vec3(a.dying_st.vx, 0.0f, a.dying_st.vz) : a.hit_kind != 0 ? r.in.velocity : hit::shot_start_velocity(r.in.velocity, false);
                 CorpseBlow bl; bl.agent = recoverable ? r.view : -1; bl.kind = a.hit_kind; bl.vel = a.hit_vel; bl.edge = a.hit_edge; bl.walk = glm::length(glm::vec2(vel.x, vel.z));
                 bl.fate = a.hit_kind == 1 ? (a.hit_lives ? 1 : 0) : a.hit_kind == 2 ? 0 : -1;
-                corpse_spawn(r.rf.model, vi, vel, a.hit_pos, a.hit_dir, std::max(a.hit_power, 0.6f), nullptr, &a, &bl);
+                anim::impact::Parts now, motion;
+                const glm::vec3* carried=nullptr;
+                if (r.stride>=0 && anim::impact::sample(art.rig(),a.animator->model(),glm::mat3(r.rf.model),now)) {
+                    motion=anim::impact::carry(strides[r.stride],now,r.in.dt,vel);
+                    carried=motion.data();
+                }
+                corpse_spawn(r.rf.model, vi, vel, a.hit_pos, a.hit_dir, std::max(a.hit_power, 0.6f), carried, &a, &bl);
                 a.hit_kind = 0; a.hit_lives = false;
                 a.id = 0; a.present = false; a.drawn = false; a.palette = -1;
                 continue;

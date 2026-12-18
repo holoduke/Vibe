@@ -2,6 +2,7 @@
 
 #include "anim/character_animator.h"
 #include "anim/fall_reaction.h"
+#include "anim/vehicle_impact.h"
 #include "game/npc_injury.h"
 #include "fixtures.h"
 
@@ -344,6 +345,67 @@ TEST_CASE("Game rig: a resting crawler supports its weight on sloping ground", "
     }
 }
 
+TEST_CASE("A vehicle contact carries the stride but rejects a discontinuous joint", "[anim][pedestrian][impact]") {
+    fx::SetFixture f;
+    const auto& rig=f.set.runtime->rig();
+    CharacterAnimator a(f.set);
+    CharacterAnimationInput in;
+    in.held=HeldItem::None;
+    in.dt=1.f/60.f;
+    in.grounded=true;
+    in.velocity=in.desired_velocity=glm::vec3(0,0,-1.7f);
+    impact::Parts previous{}, now{};
+    float swing=0.f;
+    for (int i=0;i<65;++i) {
+        in.position+=in.velocity*in.dt;
+        a.update(in);
+        REQUIRE(impact::sample(rig,a.model(),glm::mat3(1.f),now));
+        if (i>10) {
+            const auto v=impact::carry(previous,now,in.dt,in.velocity);
+            CHECK(v[0]==in.velocity);
+            swing=std::max(swing,glm::distance(v[9],v[10]));
+            for (auto part:v) REQUIRE(glm::distance(part,in.velocity)<3.81f);
+        }
+        previous=now;
+    }
+    CHECK(swing>.2f);
+    now[5].z+=1.f;
+    now[6].y+=.02f;
+    const auto v=impact::carry(previous,now,in.dt,in.velocity);
+    CHECK(v[5]==in.velocity);
+    CHECK(v[6].y>1.f);
+    CHECK(impact::carry(previous,now,.5f,in.velocity)[6]==in.velocity);
+}
+
+TEST_CASE("A low bumper sweeps the nearest leg first without extra thrust", "[anim][pedestrian][impact]") {
+    impact::Parts centres{},v{};
+    centres[9].x=-.12f;
+    centres[10].x=.12f;
+    for (float side : {-1.f,1.f}) {
+        v.fill(glm::vec3(0));
+        impact::sweep(v.data(),centres.data(),glm::vec3(side*20,0,0),.8f);
+        CHECK(v[9].x>v[7].x);
+        CHECK(v[7].x>0.f);
+        CHECK(v[9]==-v[10]);
+        CHECK(v[7]==-v[8]);
+    }
+    v.fill(glm::vec3(0));
+    impact::sweep(v.data(),centres.data(),glm::vec3(14,0,0),2.2f);
+    CHECK(v[9]==glm::vec3(0));
+}
+
+TEST_CASE("The near arm guards first and yields to contact and recovery", "[anim][pedestrian][impact]") {
+    auto reach=[](float age,bool near_arm,float speed) {
+        return impact::brace(age,1.f/60,near_arm,1.f,{0,1,0},{1,0,0},{0,0,-1},{.2f,-.3f,0},{0,0,speed});
+    };
+    CHECK(reach(.08f,true,0).y>0.f);
+    CHECK(reach(.08f,false,0)==glm::vec3(0));
+    CHECK(reach(.20f,true,0).x<0.f);
+    CHECK(reach(.20f,false,0).x>0.f);
+    CHECK(reach(.20f,false,7)==glm::vec3(0));
+    CHECK(reach(.55f,true,0)==glm::vec3(0));
+}
+
 TEST_CASE("A walker can brace or look back in each traffic pose without stretching the rig", "[anim][pedestrian][injury]") {
     fx::SetFixture f;
     const auto& rig=f.set.runtime->rig();
@@ -359,6 +421,8 @@ TEST_CASE("A walker can brace or look back in each traffic pose without stretchi
         for (int tick=0;tick<36;++tick) {
             in.position+=in.velocity*in.dt;
             in.traffic={std::min({1.f,tick/6.f,(35-tick)/12.f}),side,uint8_t(style),contact};
+            in.traffic.time=tick*in.dt;
+            in.traffic.impulse={side*1.3f,style%2 ? 2.f:-2.f};
             a.update(in);
             REQUIRE(a.debug().invalid_poses==0);
             for (Role r:{Role::Head,Role::LeftHand,Role::RightHand,Role::LeftForeArm,Role::RightForeArm,Role::LeftFoot,Role::RightFoot}) {

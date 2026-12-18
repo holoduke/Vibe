@@ -37,11 +37,20 @@ void CharacterAnimator::traffic_layer(const CharacterAnimationInput& in) {
     auto bend=[&](Role role,float angle,glm::vec3 axis) {
         if (rig[role]>=0) rotate_in_model(rig[role],glm::angleAxis(angle,axis));
     };
-    bend(Role::Spine,side*g.roll,Z);
-    bend(Role::Spine1,-w*(p.struck ? g.pitch-.22f:g.pitch),X);
-    bend(Role::Spine2,side*g.turn,Y);
+    // At walking speed the hips are carried away first. The shoulders lag,
+    // then pass the hips as the first recovery step catches the weight.
+    const float t=p.time;
+    const float load=p.struck ? w*std::clamp(glm::length(p.impulse)/3.f,0.f,1.f) : 0.f;
+    const float catch_up=smooth((t-.085f)/.17f);
+    const float recoil=load*(1.f-1.68f*catch_up)*(1.f-smooth((t-.27f)/.24f));
+    const glm::vec2 right(std::cos(in.facing_yaw),std::sin(in.facing_yaw));
+    const glm::vec2 push=p.impulse/std::max(.01f,glm::length(p.impulse));
+    const float across=glm::dot(push,right), ahead=glm::dot(push,glm::vec2(right.y,-right.x));
+    bend(Role::Spine,side*g.roll+.20f*across*recoil,Z);
+    bend(Role::Spine1,-w*(p.struck ? g.pitch-.22f:g.pitch)+.23f*ahead*recoil,X);
+    bend(Role::Spine2,side*g.turn*(1.f-.4f*load*(1.f-catch_up)),Y);
     bend(Role::Neck,-side*(g.turn+.22f),Y);
-    bend(Role::Head,-w*.10f,X);
+    bend(Role::Head,-w*.10f-.11f*load*catch_up,X);
     fk();
     if (in.held!=HeldItem::None || in.hold_hands || in.rest_hands) return;
     for (int i=0;i<2;++i) {
@@ -51,9 +60,14 @@ void CharacterAnimator::traffic_layer(const CharacterAnimationInput& in) {
         const int hand=rig[i ? Role::RightHand:Role::LeftHand];
         if (arm<0 || elbow<0 || hand<0) continue;
         const bool guard=sign==p.side;
-        const glm::vec3 goal=glm::vec3(model_[arm][3])+(guard
+        glm::vec3 goal=glm::vec3(model_[arm][3])+(guard
             ? glm::vec3(sign*.09f,g.guard-.25f,-.33f)
             : glm::vec3(sign*g.reach,-.27f,p.struck ? .06f:-.13f));
+        if (p.struck) {
+            const float open=load*smooth((t-.035f)/.14f)*(1.f-smooth((t-.23f)/.32f));
+            goal+=open*(guard ? glm::vec3(-sign*.08f,.095f,-.06f)
+                              : glm::vec3(sign*.12f,.18f,-.16f));
+        }
         const glm::vec3 pole(sign*.75f,-.72f,.52f);
         fit_limb(arm,elbow,hand,glm::mix(glm::vec3(model_[hand][3]),goal,w*(guard ? .89f:.69f)),&pole,false,.02f);
     }

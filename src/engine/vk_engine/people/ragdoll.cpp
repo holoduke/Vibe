@@ -23,6 +23,7 @@
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
 #include "engine/ragdoll_joints.h"
+#include "anim/vehicle_impact.h"
 #include "engine/vk_engine/ground_close.h"
 #include "engine/fn_part.h"
 
@@ -129,7 +130,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     const glm::mat4 build = glm::scale(glm::mat4(1.0f), glm::vec3(look.width, look.height, look.width));
     // (a player's soldier is drawn smaller than the model: its matrix carries that - net_anim.h player_body_frame)
     const float body_sc = glm::length(glm::vec3(model[0]));
-    static_assert(kCorpseParts == 11, "parts table");
+    static_assert(kCorpseParts == 11 && kCorpseParts == std::tuple_size_v<anim::impact::Parts>, "parts table");
     // A free slot, or the oldest.
     Corpse* c = nullptr;
     for (Corpse& k : corpses_) if (!k.rag) { c = &k; break; }
@@ -503,6 +504,12 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
             if (blow_kind == 1) pv[k]=hit::limit_speed(pv[k],6.f);
             mom += pv[k] * parts[k].mass; msum += parts[k].mass;
         }
+        if (blow_kind == 1 && part_velocity && msum>0.f) {
+            // A stride redistributes momentum. It must not propel the
+            // whole body faster than it was already travelling.
+            const auto fix=hit::limit_speed(velocity,6.f)-mom/msum;
+            for (auto& v : pv) v+=fix;
+        }
         if (blow_kind == 0 && part_velocity && msum > 0.0f) {
             const glm::vec3 com = mom / msum, held = hit::limit_ground_speed(com, hit::shot_ground_speed_limit(c->walk));
             if (held != com) {
@@ -523,7 +530,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
         c->p0[k] = (parts[k].a + parts[k].b) * 0.5f;
         physics_->ragdoll_part(c->rag, size_t(k), c->p0[k], c->q0[k]);
         c->half0[k] = (parts[k].b - parts[k].a) * 0.5f; c->rad[k] = parts[k].radius; c->mass[k] = parts[k].mass;
-        if (part_velocity) physics_->ragdoll_set_velocity(c->rag, size_t(k), pv[k]);
+        if (part_velocity && blow_kind==0) physics_->ragdoll_set_velocity(c->rag, size_t(k), pv[k]);
     }
     {
         RagWatch& w = rag_watch_[size_t(c - corpses_.data())];
@@ -549,6 +556,10 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     if (blow_kind == 1 || blow_kind == 2) {
         const float gain = glm::length(glm::vec2(blow->vel.x, blow->vel.z));
         const float up = blow_kind == 1 ? hit::scoop_up(gain, blow->edge) : 0.0f;
+        if (blow_kind==1) {
+            c->av.hit_dir=hit_dir;
+            anim::impact::sweep(pv,c->p0,blow->vel,blow->edge);
+        }
         float share = 0.0f, msum = 0.0f;
         for (int k = 0; k < kCorpseParts; ++k) {
             const float sh = blow_kind == 1 ? hit::part_share(c->p0[k].y - c->origin.y, blow->edge) : 1.0f;
@@ -999,6 +1010,32 @@ void VulkanEngine::corpses_update(float dt) {
             c.rag = 0;
             c.av.drawn = false;
             continue;
+        }
+        // A live pedestrian briefly guards the near side and reaches
+        // with the other arm. Follow the rotating torso, even on a bonnet.
+        // Equal and opposite impulses at one point keep both total linear
+        // and angular momentum intact. The joints and contacts stay live.
+        if (c.blow==1 && c.fate==1 && c.age<anim::impact::kRelease && dt>0.f && !c.car_pin) {
+            glm::vec3 chest;
+            glm::quat rotation;
+            if (physics_->ragdoll_part(c.rag,1,chest,rotation)) {
+                const glm::mat3 frame=glm::mat3_cast(rotation*glm::inverse(c.q0[1]))*glm::mat3(c.eye0);
+                const auto chest_v=physics_->ragdoll_part_velocity(c.rag,1);
+                const float across=glm::dot(c.av.hit_dir,glm::vec3(c.eye0[0]));
+                const bool right_guard=std::abs(across)>.12f ? across<0.f : (c.source_agent&1)!=0;
+                for (int i=0;i<2;++i) {
+                    const int part=5+i;
+                    glm::vec3 forearm;
+                    glm::quat q;
+                    if (!physics_->ragdoll_part(c.rag,part,forearm,q)) continue;
+                    const auto relative=physics_->ragdoll_part_velocity(c.rag,part)-chest_v;
+                    const auto dv=anim::impact::brace(c.age,dt,(i==1)==right_guard,i ? 1.f:-1.f,
+                        frame[1],frame[0],-frame[2],forearm-chest,relative);
+                    if (glm::dot(dv,dv)<1e-10f) continue;
+                    physics_->ragdoll_impulse(c.rag,part,dv*c.mass[part],forearm);
+                    physics_->ragdoll_impulse(c.rag,1,-dv*c.mass[part],forearm);
+                }
+            }
         }
         // A SHOT BODY FALLS (npc/hit_physics.h): the first second no part of it moves faster than a body falls,
         // whatever pushes it - a seat it was shot on, a wall it stood in. Not while a car that moves is at it:
