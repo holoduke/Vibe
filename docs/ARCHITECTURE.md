@@ -16,6 +16,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-18. [Wheel motion blur](systems/rendering.md#wheel-motion-blur) keeps tire and spoke rotation inside the wheel silhouette.
 
+- 2026-12-18. [Coastal commuters](systems/traffic-and-navigation.md#power-station-and-northbank-commuters) drive to the power station and Northbank Circuit, park in reserved bays, walk to work and return home.
+
 - 2026-12-18. [Streaming gardens and vehicle ground](systems/loading-and-streaming.md#streaming-gardens-and-vehicle-ground) updates new planters and nearby wheel surfaces without rebuilding unrelated scenery.
 
 - 2026-12-18. The [GH-08 regional jet](systems/places.md#gh-08-regional-jet) has recessed cabin windows, a curved six-pane windshield and a boarding door that closes when the stairs retract.

@@ -97,7 +97,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_CLUTTER_NO_STILL` | `engine/vk_engine/render/clutter_shadow.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_COCKPIT_EYE` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
 | `VIBE_COCKPIT_LEVEL` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
-| `VIBE_COMMUTERS` | `engine/vk_engine/npc_world.cpp` | 250 since 2026-12-10: a quarter of them drive to the shopping centre; 220 before | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
+| `VIBE_COMMUTERS` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/residential.cpp` | Total including site staff. Default 294 with both coastal roads available. Zero disables commuting. | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_COOK_CONTACT_TRACE` | `anim/offline/raw_clip.cpp` | diagnosis: what the rule saw in this foot | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_CRASH_CAGE7` | `engine/vk_engine/jeep.cpp` | VIBE_CRASH_CAGE7=1: a struck car folds by a beam cage of its own (crashes round 7); off by default since round 9 - its drawn crush is the footprint's (exact)... | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
 | `VIBE_CRASH_RAMP` | `engine/cage_car.cpp` | VIBE_CRASH_RAMP=<x>: how steep the ramp of crushed metal gets (tan of its angle; 0 none) - crashes round 4; round 6: 0.6 (31 degrees) the default, 1 before -... | Crashes round 4: the struck car is a body of finite mass, the crush takes time (2026-12-14, agent "crash4") |
@@ -514,7 +514,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_CLUSTERS` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CLUSTER_OCCL` | `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CLUTTER_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` | A/B test hook |  |
-| `VIBE_NO_COMMUTE` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
+| `VIBE_NO_COMMUTE` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/residential.cpp`, `engine/vk_engine/player/animlab.cpp` |  | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_NO_CRAG_BANDS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_CRASHFX` | `engine/vk_engine/car_crashfx.cpp` | no scrape sparks, no engine fires (the damage's glass and wheels stay) | Crash spectacle: wheels off, glass, sparks, engine fires (2026-12-05) |
 | `VIBE_NO_CRASH_SOUND` | `engine/vk_engine/car_damage.cpp` |  | World sound and live engines (2026-11-30) |
@@ -656,7 +656,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_PLOT_SHEEN` | `engine/vk_engine/water/water_wet.cpp` | VIBE_NO_PLOT_SHEEN=1: a plot's asphalt as matt as before 2026-12-13 (road_mesh.glsl road_mesh_plot_gloss; the last bit a float holds whole with the others) | Round 2 (2026-12-13, agent "station"): a fence round the whole plot; a plot's asphalt mirrors more; `slab` |
 | `VIBE_NO_POLICE_VOICE` | `engine/vk_engine/people/police_voice.cpp` | VIBE_NO_POLICE_VOICE=1: officers say nothing | Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice") |
 | `VIBE_NO_POS_FETCH` | `engine/vk_engine/core/setup.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
-| `VIBE_NO_POWER` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/gates.cpp` +1 | VIBE_NO_POWER=1: no power station, no road to it, no power lines (the terrace stays) | The power station and the power lines (2026-12-06) |
+| `VIBE_NO_POWER` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/gates.cpp` +2 | VIBE_NO_POWER=1: no power station, no road to it, no power lines (the terrace stays) | The power station and the power lines (2026-12-06) |
 | `VIBE_NO_POWER_STEAM` | `engine/vk_engine/places/power_station.cpp` | VIBE_NO_POWER_STEAM=1: no steam over the power station's cooling towers | The power station and the power lines (2026-12-06) |
 | `VIBE_NO_POWER_WIRES` | `engine/vk_engine/places/power_lines.cpp` | VIBE_NO_POWER_WIRES=1: the power lines' wires are not drawn (what they cost: a before / after) | The power station and the power lines (2026-12-06) |
 | `VIBE_NO_PUDDLE_HOLLOWS` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |

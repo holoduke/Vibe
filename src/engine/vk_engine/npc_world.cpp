@@ -221,6 +221,7 @@ static_assert(kEmotionN == game::dialog::kMoodN, "game/dialog.h kMoods follows k
 std::vector<place_marks::Mark> place_marks_read(const char* uri, glm::vec3 base);      // (places/crossings.cpp)
 }
 #include "engine/commute_lanes.h"      // (cm_lane, cm_join, cm_corner, the turns at a T and a mouth)
+#include "engine/north_commute.h"
 namespace vibe {
 std::vector<std::vector<glm::vec3>> mall_bus_routes();                                  // (places/crossings.cpp)
 
@@ -632,6 +633,7 @@ npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_shore) {
         add("site-turn:inpark", {}, 6.0f, true, true);         // (in from the far lane: a left turn across the near one)
         S.homes.push_back({ "station", l_out, l_in, 0.2f });
     }
+    north_commute::append(S,places::home().origin("power_station",glm::vec3(0)),places::home().origin("northbank",glm::vec3(0)));
     // THE LANES ARE LOOKED OVER (2026-12-11, agent "jx"; engine/commute_lanes.h cm_worst_turn): a lane that turns more than
     // 50 degrees from one piece to the next has a kink or a hook in it - a curve given its end\x27s way in the wrong frame,
     // two points in the wrong order. Said once at the start; the lanes on the public roads are also held to the paving
@@ -649,17 +651,28 @@ npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_shore) {
     }
     return S;
 }
-// VIBE_COMMUTERS=<n> (220; 0: none), VIBE_NO_COMMUTE=1: none. Without the station's ways (a site file that has
-// them not) the airfield alone.
 void npc_commute_set(npc::World& w, float wl) {
     if (std::getenv("VIBE_NO_COMMUTE")) return;
-    const int n = std::getenv("VIBE_COMMUTERS") ? std::atoi(std::getenv("VIBE_COMMUTERS")) : 250;      // (250 since 2026-12-10: a quarter of them drive to the shopping centre; 220 before)
-    if (n <= 0) return;
+    const char* limit = std::getenv("VIBE_COMMUTERS"); // Total including site staff. Default 294 with both coastal roads available. Zero disables commuting.
+    if (limit && std::atoi(limit)<=0) return;
     const auto t0 = std::chrono::steady_clock::now();
-    bool ok = w.set_commute(commute_setup(wl, true, true), n);
+    int n=0;
+    auto install=[&](bool station,bool shore) {
+        auto setup=commute_setup(wl,station,shore);
+        const int total=north_commute::original_drivers+int(setup.staff.size());
+        n=limit ? std::min(npc::kMaxCommuters,std::atoi(limit)) : total;
+        if (n<total) {
+            std::vector<int> staff;
+            for (float i=.5f*total/n;i<float(setup.staff.size());i+=float(total)/n)
+                staff.push_back(setup.staff[size_t(i)]);
+            setup.staff=std::move(staff);
+        }
+        return w.set_commute(setup,n);
+    };
+    bool ok = install(true,true);
     std::string lg = w.commute_log();
-    if (!ok) { ok = w.set_commute(commute_setup(wl, true, false), n); lg += "[commute] (without Shoreside as a home)\n" + w.commute_log(); }
-    if (!ok) { ok = w.set_commute(commute_setup(wl, false, false), n); lg += "[commute] (without the station)\n" + w.commute_log(); }
+    if (!ok) { ok = install(true,false); lg += "[commute] (without Shoreside as a home)\n" + w.commute_log(); }
+    if (!ok) { ok = install(false,false); lg += "[commute] (without the station)\n" + w.commute_log(); }
     std::istringstream ls(lg);
     for (std::string line; std::getline(ls, line);) log::infof("%s", line.c_str());
     log::infof("[commute] %s: %d commuters, the graph made in %.1f ms", ok ? "on" : "NOT USABLE", ok ? n : 0,

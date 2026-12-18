@@ -192,7 +192,7 @@ struct Car {
     // The existing round trip works in both directions. For these drivers
     // Inside is their tower apartment, Home is the far end of their shift.
     bool tenant=false, courier=false;
-    int work = 0;                        // where it goes: 0 the tower, 1 the shopping centre (CommuteSetup::Bay::work)
+    int work = 0;                        // CommuteSetup::Bay::work
     int bay2 = -1;                       // the bay it drives to after backing out of this one (reserved: the tower's, or its home's own)
     int park_bay = -1;                   // THE JAM LADDER's park rung in a car park: the free bay it was given (held until it is gone; ask_park)
     float square_t = 0.0f;               // (parked askew - something stood where squaring it up would put it: tried again now and then)
@@ -658,15 +658,22 @@ struct Commute::Impl {
                 if (own > 0) log << "[commute] home " << h.name << ": a car park of its own, " << own << " bays\n";
             }
             // (another place to go: a bay of it that cannot be reached from the tower's, or left for it, is given up)
-            int wn[4] = { 0, 0, 0, 0 }, wbad = 0;
+            int wn[4]{}, wbad[4]{};
             for (size_t wb = 0; ok && b0 >= 0 && wb < setup.bays.size(); ++wb) {
                 if (setup.bays[wb].home >= 0 || setup.bays[wb].work <= 0 || bay_user[wb] != -1) continue;
+                const int site=setup.bays[wb].work;
+                if (site>=4) { bay_user[wb]=-2; continue; }
                 std::vector<Seg> x, y;
                 if (!plan(out_lane(b0), bay_geo[size_t(b0)].u_out, setup.bays[wb].aisle + 2, bay_geo[wb].u_in, x) ||
-                    !plan(out_lane(int(wb)), bay_geo[wb].u_out, setup.bays[size_t(b0)].aisle + 2, bay_geo[size_t(b0)].u_in, y)) { bay_user[wb] = -2; ++wbad; continue; }
-                ++wn[std::clamp(setup.bays[wb].work, 0, 3)];
+                    !plan(out_lane(int(wb)), bay_geo[wb].u_out, setup.bays[size_t(b0)].aisle + 2, bay_geo[size_t(b0)].u_in, y)) { bay_user[wb] = -2; ++wbad[site]; continue; }
+                ++wn[site];
             }
-            for (int w = 1; w < 4; ++w) { work_bays[w] = wn[w]; if (wn[w] > 0 || (w == 1 && wbad > 0)) log << "[commute] place " << w << " (the shopping centre): " << wn[w] << " bays a car can drive to and leave, " << wbad << " given up\n"; }
+            const char* names[]={"tower","shopping centre","power station","Northbank"};
+            for (int w=1;w<4;++w) {
+                work_bays[w]=wn[w];
+                if (wn[w] || wbad[w]) log << "[commute] " << names[w] << ": " << wn[w]
+                    << " bays a car can drive to and leave, " << wbad[w] << " given up\n";
+            }
         }
         // (the graph, for the log)
         log << "[commute] graph: " << lanes.size() << " lanes, " << links.size() << " joins, " << nodes.size() << " nodes, " << good_bays << " bays" << (ok ? "" : " - NOT USABLE") << '\n';
@@ -981,7 +988,12 @@ struct Commute::Impl {
     bool seen(glm::vec3 p, float r) const { return brain && brain->seen(p, r); }
     bool night() const { return !ignore_tod && (hours < 5.5f || hours > 21.0f); }
     float home_stay() { float t = rng.range(240.0f, 900.0f); if (night()) t *= 4.0f; if (!ignore_tod && hours > 6.0f && hours < 10.0f) t *= 0.5f; return t; }
-    float work_stay() { float t = rng.range(360.0f, 1200.0f); if (!ignore_tod && hours > 15.0f && hours < 19.0f) t *= 0.5f; if (night()) t *= 0.5f; return t; }
+    float work_stay(const Car& c) {
+        float t=rng.range(360.f,1200.f);
+        if (!ignore_tod && hours>15.f && hours<19.f) t*=.5f;
+        if (night() && c.work!=2) t*=.5f;
+        return c.work==1 ? .4f*t : t;
+    }
     // A car of look `look` in bay b: does it stay clear of the cars in the bays about it (parked there, or on their
     // way to them)? (2026-12-01: the bays nose to nose are 5 m apart - a pickup and a saloon facing each other
     // stood 0.15 m into each other: npc/vehicle_space.h counts that as an overlap.)
@@ -1272,13 +1284,19 @@ struct Commute::Impl {
                 float wr = rng.uni() * tot;
                 for (size_t w = 0; w < setup.work_share.size() && w < 4; ++w) { if (w > 0 && work_bays[w] <= 0) continue; wr -= setup.work_share[w]; if (wr <= 0.0f) { c.work = int(w); break; } }
             }
+            const int staff=k-(count-int(setup.staff.size()));
+            if (staff>=0) {
+                const int site=setup.staff[size_t(staff)];
+                if (site>0 && site<4 && work_bays[site]>0) c.work=site;
+            }
             c.tenant=setup.residential_tower && c.work==0 && k%4!=3;
             int kind = car_kind_pick(rng.uni());
             if (kind == kTruck) kind = kSaloon;                   // (not into a bay)
             c.courier=setup.residential_tower && c.work==1 && k%5==0;
             if (c.courier) kind=kVan;
             c.look = car_look(kind, uint8_t(rng.pick(256)));
-            const uint8_t dress = rng.uni() < 0.6f ? 4 : 2;      // (npc.h Dress: Office, Civilian)
+            const bool uniform=rng.uni()<.6f;
+            const auto dress=uint8_t(!uniform ? Dress::Civilian : c.work>=2 ? Dress::Technician : Dress::Office);
             c.plook = uint8_t((rng.pick(256) & 0x8F) | (dress << 4));
             c.factor = rng.range(0.86f, 1.06f); c.gap_t = rng.range(1.2f, 1.8f);
             const float roll = rng.uni();
@@ -1287,7 +1305,7 @@ struct Commute::Impl {
                 if (c.bay < 0) { go_home(c, false); continue; }
                 bay_user[size_t(c.bay)] = k;
                 c.present = true; park_at_bay(c);
-                c.phase = Inside; c.timer = rng.range(0.0f, work_stay() * (c.work > 0 ? 0.4f : 1.0f)); c.p_hidden = true;
+                c.phase = Inside; c.timer = rng.range(0.0f, work_stay(c)); c.p_hidden = true;
             } else if (roll < 0.62f) {
                 go_home(c, false); c.timer = rng.range(0.0f, c.timer * 0.6f);
                 // (home has a car park of its own: half of those at home have their car standing there)
@@ -1323,7 +1341,7 @@ struct Commute::Impl {
                 if (!to_work && hb < 0) { /* (it has left its bay already) */ bay_user[size_t(c.bay)] = -1; }
                 start_path(c, P, s);
                 c.v = std::min(10.0f, P->pts[path_idx(*P, s)].v);
-                log_plan(k, c, *P, to_work ? "home -> tower" : "tower -> home");
+                log_plan(k, c, *P, to_work ? "home -> destination" : "destination -> home");
             }
         }
     }
@@ -3312,7 +3330,7 @@ struct Commute::Impl {
                 c.present = true; c.p_hidden = true; c.p_in_car = true; c.v = 0.0f;
                 start_path(c, P); c.phase = ToWork;
                 publish(c);                    // (at once: another leaving the same home in this step sees it there)
-                log_plan(k, c, *P, "home -> tower");
+                log_plan(k, c, *P, "home -> destination");
                 break; }
             case ToWork: case ToHome: case BackOut: {
                 if (!c.path) { go_home(c, false); break; }
@@ -3365,7 +3383,7 @@ struct Commute::Impl {
                     if (home_bay(c.bay)) { c.phase = Home; c.timer = home_stay(); ++n_trips; }      // (in at his own door: home - the car stays in its bay while seen; a trip done)
                     else {
                         if (c.courier) ++delivered;
-                        c.phase = Inside; c.timer = work_stay() * (c.work > 0 ? 0.4f : 1.0f); }      // (a visit to the shops is shorter than a day's work)
+                        c.phase = Inside; c.timer = work_stay(c); }
                     c.p_hidden = true;
                 }
                 publish_person(c);             // (at once: a car stepped after him in this step sees where he is)
@@ -3419,7 +3437,7 @@ struct Commute::Impl {
                         if ((!out || !to) && !blocks.empty()) { c.timer = 20.0f; break; }
                         if (!out || !to) { ++n_fail; go_home(c, false); break; }
                         bay_user[size_t(tb)] = k; c.bay2 = tb;
-                        log_plan(k, c, *to, "home's car park -> tower");
+                        log_plan(k, c, *to, "home's car park -> destination");
                         c.next = to; start_path(c, out); c.phase = BackOut;
                         break;
                     }
@@ -3436,7 +3454,7 @@ struct Commute::Impl {
                     if ((!out || !home) && !blocks.empty()) { c.timer = 20.0f; break; }
                     if (!out || !home) { ++n_fail; go_home(c, false); break; }
                     if (own) { bay_user[size_t(hb)] = k; c.bay2 = hb; }
-                    log_plan(k, c, *home, "tower -> home");
+                    log_plan(k, c, *home, "destination -> home");
                     c.next = home; start_path(c, out); c.phase = BackOut;
                 }
                 break;
@@ -3500,8 +3518,15 @@ bool Commute::restore_moving(const std::string& data) {
         uint32_t seed=0;
         in(seed);
         in.list(users,65536);
-        live::check(users.size()==d_->bay_user.size());
-        for (int id:users) live::check(id>=-2 && id<int(cars.size()));
+        // The coastal workplaces append both staff and bays. Accept the
+        // previous layout only when both saved tables end at that boundary.
+        const auto& setup=d_->setup;
+        const bool previous=users.size()<setup.bays.size() && !setup.staff.empty();
+        if (previous) {
+            const auto first=std::find_if(setup.bays.begin(),setup.bays.end(),
+                [](const auto& b){return b.work>=2;});
+            live::check(users.size()==size_t(first-setup.bays.begin()));
+        } else live::check(users.size()==d_->bay_user.size());
         size_t index=0;
         auto bay=[&](int i){return i==-1 || size_t(i)<users.size();};
         in.list(cars,kMaxViews,[&](auto& c){
@@ -3514,10 +3539,30 @@ bool Commute::restore_moving(const std::string& data) {
                 (!c.path || c.ev<=c.path->ev.size()));
         });
         in.end();
-        live::check(cars.size()==d_->cars.size());
+        const size_t saved=cars.size();
+        live::check(saved+(previous ? setup.staff.size():0)==d_->cars.size());
+        for (int id:users) live::check(id>=-2 && id<int(saved));
+        if (previous) {
+            cars.insert(cars.end(),d_->cars.begin()+saved,d_->cars.end());
+            for (size_t i=users.size();i<d_->bay_user.size();++i)
+                users.push_back(d_->bay_user[i]==-2 ? -2:-1);
+        }
         d_->cars=std::move(cars);
         d_->bay_user=std::move(users);
         d_->rng.s=seed;
+        // Keep new arrivals already at the two sites. A newly seeded car on
+        // the public road could overlap a restored journey, so start those
+        // drivers at home and release them at intervals.
+        for (size_t i=saved;i<d_->cars.size();++i) {
+            auto& c=d_->cars[i];
+            if (c.phase==Inside && c.present && c.bay>=0 && setup.bays[c.bay].work>=2 &&
+                d_->bay_user[c.bay]==-1) {
+                d_->bay_user[c.bay]=int(i);
+                continue;
+            }
+            d_->go_home(c,false);
+            c.timer=9.f*float(i-saved);
+        }
         return true;
     } catch (...) { return false; }
 }
@@ -3867,12 +3912,25 @@ std::string Commute::census() const {
     char b[560];
     int lv[3] = { 0, 0, 0 };
     for (const Car& c : d_->cars) if (c.present && d_->brain && c.slot >= 0 && (c.phase == ToWork || c.phase == ToHome || c.phase == BackOut)) ++lv[std::min(int(d_->brain->level(c.slot)), 2)];
-    std::snprintf(b, sizeof(b), "[commute] %d commuters: %d at home, %d on the road (%d near a player, %d giving way or queued), %d at the tower (%d walking, %d inside); "
+    std::snprintf(b, sizeof(b), "[commute] %d commuters: %d at home, %d on the road (%d near a player, %d giving way or queued), %d parked (%d walking, %d inside); "
                   "trips done %d, routes planned %d (failed %d), stuck %d, off the path %d, wrong way %d; step %.3f ms; levels of those on the road: %d full, %d medium, %d far (carried along %d times, by the rules %d)",
                   n.total, n.home, n.driving, n.close, n.waiting, n.parked, n.walking, n.inside, n.trips, d_->n_plans, d_->n_fail, n.stuck, n.off_road, n.wrong_way,
                   d_->cost_n ? d_->cost_ms / d_->cost_n : 0.0, lv[0], lv[1], lv[2], d_->n_carried, d_->n_ruled);
     d_->cost_ms = 0.0; d_->cost_n = 0; d_->n_carried = d_->n_ruled = 0;
-    return b;
+    std::ostringstream result;
+    result<<b;
+    for (int site:{2,3}) {
+        int inbound=0,parked=0,outbound=0;
+        if (!d_->work_bays[site]) continue;
+        for (const Car& c:d_->cars) if (c.work==site && c.present && !c.dead) {
+            if (c.phase==ToWork) ++inbound;
+            else if (c.phase==ToHome) ++outbound;
+            else if (c.bay>=0 && d_->setup.bays[c.bay].work==site) ++parked;
+        }
+        result<<(site==2 ? ", power station ":", Northbank ")<<inbound<<" inbound, "
+              <<parked<<" parked, "<<outbound<<" outbound";
+    }
+    return result.str();
 }
 
 bool Commute::route(const std::string& through, std::vector<glm::vec4>& pts) const {

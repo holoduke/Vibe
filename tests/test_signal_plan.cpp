@@ -10,6 +10,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/commute_lanes.h"
+#include "engine/north_commute.h"
+#include "npc/commute.h"
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/place_marks.h"
@@ -74,6 +76,130 @@ float tower_walk() {
 }
 constexpr float kLaneEdge = 3.75f;      // a highway's edge line from its middle (highway.h)
 }  // namespace
+
+TEST_CASE("Coastal staff drive the baked approaches, walk to work and return to the course", "[northjobs][roadfit]") {
+    roads();
+    REQUIRE(highway::ready());
+    npc::Road road{highway::course_length(),[](float s,glm::vec3& p,glm::vec2& d) {
+        return highway::point_along(s,p,d);
+    }};
+    // A short service lane leaves and rejoins the course. Its bay is the
+    // old workplace. Load that day before the two new drivers set off.
+    npc::CommuteSetup s;
+    npc::CommuteLane drive;
+    drive.name="garage";
+    for (int i=0;i<=100;++i) {
+        glm::vec3 p;
+        glm::vec2 d;
+        REQUIRE(road.at(1200.f+2.f*i,p,d));
+        const float side=1.9f+20.f*glm::smoothstep(0.f,25.f,float(std::min(i,100-i)));
+        drive.pts.push_back(p+side*glm::vec3(-d.y,0,d.x));
+    }
+    s.lanes.push_back(drive);
+    s.homes.push_back({"home",0,0});
+    const auto along=glm::normalize(xz(drive.pts[51]-drive.pts[49]));
+    s.bays.push_back({drive.pts[50]+5.5f*glm::vec3(-along.y,0,along.x),std::atan2(-along.y,-along.x),0});
+    s.walk={drive.pts[43],drive.pts[46]};
+    npc::Commute before;
+    REQUIRE(before.build(s,road,1.9f));
+    before.populate(24,1);
+    const auto saved=before.moving();
+
+    const auto plant=places::home().origin("power_station",glm::vec3(0));
+    const auto track=places::home().origin("northbank",glm::vec3(0));
+    north_commute::append(s,plant,track);
+    REQUIRE(s.staff.size()==44);
+    int power=0,circuit=0;
+    for (const auto& b:s.bays) {
+        if (b.work<2) continue;
+        const auto q=b.p-(b.work==2 ? plant:track);
+        if (b.work==2) { CHECK(north_commute::station_bay(q.x,q.z)); ++power; }
+        else { CHECK(north_commute::circuit_bay(q.x,q.z)); ++circuit; }
+        REQUIRE(b.walk>=0);
+        CHECK(s.walks[b.walk].size()>1);
+    }
+    CHECK(power==12);
+    CHECK(circuit==24);
+    for (const auto& l:s.lanes) {
+        CAPTURE(l.name);
+        REQUIRE(l.pts.size()>1);
+        CHECK(cm_worst_turn(l.pts)<50.f);
+        if (l.name.find("-left-")!=std::string::npos || l.name.find("-right-")!=std::string::npos)
+            CHECK(worst_paving(l.pts)<5.5f);
+    }
+
+    // Load the previous population at its real size. Every existing
+    // car and driver must keep their slot and position in the new world.
+    constexpr int old_count=north_commute::original_drivers;
+    before.populate(24,old_count);
+    before.step(.1f,{}, {},8.f);
+    npc::Commute fleet;
+    REQUIRE(fleet.build(s,road,1.9f));
+    fleet.populate(24,old_count+int(s.staff.size()));
+    REQUIRE(fleet.counts().total==294);
+    REQUIRE(fleet.restore_moving(before.moving()));
+    std::vector<npc::View> old_views,new_views;
+    before.views(old_views,0);
+    fleet.views(new_views,0);
+    REQUIRE(old_views.size()==2*old_count);
+    REQUIRE(new_views.size()==2*294);
+    for (size_t i=0;i<old_views.size();++i) {
+        CAPTURE(i);
+        CHECK(new_views[i].hidden==old_views[i].hidden);
+        CHECK(new_views[i].pos==old_views[i].pos);
+    }
+    CHECK(fleet.restore_moving(fleet.moving()));
+
+    // Follow one employee from each site for a complete shift.
+    s.staff={2,3};
+    npc::Commute traffic;
+    REQUIRE(traffic.build(s,road,1.9f));
+    const auto log=traffic.take_log();
+    INFO(log);
+    REQUIRE(log.find("power station: 12 bays")!=std::string::npos);
+    REQUIRE(log.find("Northbank: 24 bays")!=std::string::npos);
+    traffic.populate(24,3);
+    REQUIRE(traffic.restore_moving(saved));
+    std::vector<npc::View> views;
+    bool inbound[2]{},arrived[2]{},walked[2]{},left[2]{},home[2]{};
+    for (int step=0;step<60000 && !(home[0] && home[1]);++step) {
+        traffic.step(.1f,{}, {},16.f);
+        if (step%5) continue;
+        views.clear();
+        traffic.views(views,0);
+        for (int i=0;i<2;++i) {
+            const auto& car=views[2+i*2];
+            const auto& person=views[3+i*2];
+            const auto q=car.pos-(i ? track:plant);
+            if (car.hidden) {
+                if (left[i]) home[i]=true;
+                continue;
+            }
+            // A new employee can already be at work on load. Count only
+            // a full trip from the course, through the access road.
+            if (car.pos.z<-2950.f && car.pos.z>-3200.f) inbound[i]=true;
+            if (inbound[i] && car.pose==npc::Pose::Park && (i ? north_commute::circuit_bay(q.x,q.z) :
+                                                   north_commute::station_bay(q.x,q.z))) arrived[i]=true;
+            const auto door=i ? track+glm::vec3(52.4f,0,41):plant+glm::vec3(95.6f,0,248);
+            if (arrived[i] && !person.hidden && glm::distance(person.pos,door)<2.5f) walked[i]=true;
+            if (walked[i] && car.pos.z>-2600.f) left[i]=true;
+        }
+    }
+    INFO(traffic.take_log());
+    INFO(traffic.census());
+    CHECK(traffic.counts().stuck==0);
+    CHECK(traffic.counts().off_road==0);
+    for (int i=0;i<2;++i) {
+        CAPTURE(i);
+        CHECK(inbound[i]);
+        CHECK(arrived[i]);
+        CHECK(walked[i]);
+        CHECK(left[i]);
+        CHECK(home[i]);
+    }
+    CHECK(traffic.restore_moving(traffic.moving()));
+    highway::roadnet::reset();
+}
 
 TEST_CASE("signal plan: the tower's lights, stop lines and crossing lie on the baked roads", "[signals][roadfit]") {
     roads();
@@ -275,7 +401,7 @@ TEST_CASE("roadfit: the road graph of the ambulances and lorries lies on the bak
     const int from = g.nearest(B[B.size() / 2]);
     struct End { const char* name; int line; };
     for (const End& e : { End{ "tower", highway::tower_road_line() }, End{ "hospital", highway::hospital_road_line() }, End{ "shoreside", highway::shoreside_road_line() },
-                          End{ "power station", highway::power_road_line() } }) {      // (the race track's access road is no line of this graph: nobody is sent down it)
+                          End{ "power station", highway::power_road_line() } }) {      // Circuit staff take a separate commuter lane off this road.
         if (e.line < 0) continue;
         const std::vector<glm::vec3>& P = highway::line_points(e.line);
         // (its end away from the road it leaves: the one further from every other line's start is not known here - take both, the far one is the longer way)

@@ -45,13 +45,17 @@ Not done / not checked: people are not solid and do not avoid each other or the 
   - The player's: the driver's door stands open for a second when getting in or out (the getting in itself is still instant).
 - Seen: a driver getting out at a pump, five moments - shut, open, open, open, shut. Not seen: the player's own door; a passenger's door; people going round a car (the test holds the rule, no capture was made).
 
+## Power station and Northbank commuters
+
+The [coastal routes](../../src/engine/north_commute.h) add 18 power station employees and 26 circuit employees to the original 250 drivers. Both groups drive the power station access road. The circuit team turns off before the station. Staff use the normal traffic rules at both junctions, including giving way to oncoming traffic on a left turn.
+
+At the power station drivers circle the forecourt lamps, park outside the restricted area and walk to reception through the gap between the rows. At Northbank they use the public loop, park in rows B and C and walk through checkpoint 02 to the timing building. The [parking system](../../src/engine/vk_engine/places/residential.cpp) keeps the 12 station spaces and 24 circuit spaces available for live traffic. A driver waits at home if every suitable bay is reserved.
+
+The new lanes, bays and workers follow the old entries so a previously saved journey keeps its indices. The [round trip test](../../tests/test_signal_plan.cpp) loads the old layout and follows employees on the baked roads, into their bays, on foot to both buildings and back home.
+
 ## The commuters: cars that drive to the tower, park, and go in (2026-12-01)
 
-`src/npc/commute.h` / `commute.cpp` (in `vibe_core`), owned and stepped by `npc::World` (`set_commute`, before
-`populate`). By default 220 commuters (`VIBE_COMMUTERS=<n>`, at most `npc::kMaxCommuters` 300; `VIBE_NO_COMMUTE=1`
-for none), 80 % living at the airfield, 20 % at the service station. A commuter's day: home (its car not in the world),
-drive to a bay of the tower's car park, get out, walk to the lobby and go in, stay, come out, get in, back out, drive
-home, leave the world at the garage when no player is within 160 m. How long each stay lasts depends on the hour.
+`npc::World` owns the [commuters](../../src/npc/commute.cpp) and calls `set_commute` before `populate`. The default is 294 drivers when both coastal destinations are available. `VIBE_COMMUTERS=<n>` sets the total up to 300. `VIBE_NO_COMMUTE=1` disables the system. Drivers travel between home and a reserved bay, get out, walk to the building and later retrace the walk and drive home. Stay lengths depend on the time of day and destination.
 - **The roads are a graph of one-way lanes** (`npc::CommuteSetup`, built in `vk_engine/npc_world.cpp`
   `commute_setup`): the course's two directions (from the NPC world's road), the south highway's two lanes, the four
   ramps (in their driving order: R4 and R3 are stored against it), the tower road and its T junction (in: a right turn;

@@ -12,6 +12,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/resource.h"
 #include "engine/mall_park.h"
+#include "engine/north_commute.h"
 #include "engine/place_package.h"
 #include "engine/place_plots.h"
 #include "engine/world_places.h"
@@ -142,6 +143,14 @@ void  resi_read_car_parts(int kind, std::vector<std::pair<std::string, game::Lev
 // and the bays next to them on either side - a car turning into its bay or backing out of it swings its nose over
 // them (npc/beach_cars.h, residential.h THE CAR PARK). `base`: the package's origin; `bay`: in the world.
 bool place_bay_reserved(const std::string& id, glm::vec3 base, glm::vec3 bay) {
+    if (id=="power_station" || id=="northbank") {
+        const char* count=std::getenv("VIBE_COMMUTERS");
+        if (std::getenv("VIBE_NO_COMMUTE") || std::getenv("VIBE_NO_POWER") ||
+            (count && std::atoi(count)<=0)) return false;
+        const auto p=bay-base;
+        return id=="power_station" ? north_commute::station_bay(p.x,p.z) :
+                                     north_commute::circuit_bay(p.x,p.z);
+    }
     // (the shopping centre: of every five bays three are the visitors' who drive there - engine/mall_park.h, npc_world.cpp commute_setup)
     if (id == "mall") { static const bool off = std::getenv("VIBE_NO_MALL_TRAFFIC") != nullptr; return !off && mall_park::bay_reserved(mall_park::from_plot(bay.x - base.x), mall_park::from_plot(bay.z - base.z)); }
     if (id != "shoreside") return false;
