@@ -497,13 +497,18 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
             const float z=sign*(p.z-c.rest[end_i].z)/std::max(span,0.01f);
             if (z>0 && z<1) {
                 const float side=std::clamp(0.5f+p.x/std::max(0.1f,2*c.rest[end_i+3].x),0.0f,1.0f);
-                auto shortened=[&](int k) {
-                    auto delta=[&](int i){return c.pos[i+k].z-c.rest[i+k].z;};
-                    return sign*(delta(end_i)-delta(inner_i));
+                const int mid_i=(end_i+inner_i)/2;
+                // A kink can shorten one bay while stretching the next.
+                // Measure the rail itself so rigid rotation adds no folds.
+                auto lost=[&](int a,int b,int k) {
+                    return std::max(0.f,glm::distance(c.rest[a+k],c.rest[b+k])-
+                                        glm::distance(c.pos[a+k],c.pos[b+k]));
                 };
-                const float left=shortened(2),right=shortened(3);
-                const float excess=std::clamp(glm::mix(left,right,side)-.04f,0.f,.35f);
-                const float skew=std::clamp((right-left)/std::max(.25f,span),-.45f,.45f);
+                const float al=lost(end_i,mid_i,2),ar=lost(end_i,mid_i,3);
+                const float bl=lost(mid_i,inner_i,2),br=lost(mid_i,inner_i,3);
+                const float first=glm::mix(al,ar,side),second=glm::mix(bl,br,side);
+                const float excess=std::clamp(first+second-.04f,0.f,.35f);
+                const float skew=std::clamp((ar+br-al-bl)/std::max(.25f,span),-.45f,.45f);
                 const float strain=smooth01(.09f,.30f,excess);
                 const float height=glm::mix(c.rest[lo+2].y,c.rest[lo+6].y,t);
                 // Spread the bend over the upper panel instead of stretching
@@ -512,13 +517,15 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
                 const float upper=smooth01(std::max(bottom-.08f,height-.68f),height-.045f,p.y);
                 const float rise=blend*upper*std::min(0.18f,0.24f*std::sqrt(excess*std::max(0.0f,2*span-excess)));
                 const float outer=std::abs(2.f*side-1.f);
-                // Equal rail travel produces a symmetric crown. A corner hit
-                // drives the fold farther back on the shortened side.
-                const float peak=.435f-.055f*outer*outer+.38f*skew*(side-.5f);
+                // The crest follows the more compressed bay across the
+                // panel. Leave room on both sides for the reverse folds.
+                const float bias=(second-first)/(.07f+first+second);
+                const float peak=std::clamp(.435f+.21f*bias-.055f*outer*outer+
+                                            .38f*skew*(side-.5f),.22f,.64f);
                 const float ramp=z<peak ? z/peak : (1-z)/(1-peak);
                 // A second, opposing crease forms behind a fully buckled ridge.
-                const float valley=.69f+.45f*(peak-.435f);
-                const float width=glm::mix(.17f,.11f,strain);
+                const float valley=peak+.45f*(1-peak);
+                const float width=std::min(glm::mix(.17f,.11f,strain),.43f*(1-peak));
                 const float r=std::max(0.f,1-std::abs(z-valley)/width);
                 const float trough=.32f*rise*smooth01(.10f,.30f,excess);
                 const float ridge=rise*ramp*ramp*glm::mix(1.f,ramp,strain);
@@ -534,7 +541,8 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
                 const float wing=smooth01(.63f,.99f,outer);
                 const float flare=std::min(.056f,excess*.19f)*wing*blend*
                     smooth01(bottom,bottom+.28f,p.y);
-                const float lip=std::max(0.f,1.f-std::abs(z-peak)/.24f);
+                const float flare_width=std::min(.24f,peak);
+                const float lip=std::max(0.f,1.f-std::abs(z-peak)/flare_width);
                 const float lateral=(side<.5f?-1.f:1.f)*flare*(lip*lip-.45f*r*r);
                 op.x+=lateral;
                 // Chipping follows the outer radius of the bend. Apply to
@@ -547,8 +555,24 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
                 const float slope=rise*ramp*glm::mix(2.f,3.f*ramp,strain)/(z<peak ? peak:peak-1)
                     -2*trough*r*dr-2*pinch*q*(z<lead ? 1.f:-1.f)/lip_width;
                 const float wing_slope=(side<.5f?-1.f:1.f)*flare*
-                    (2*lip*(z<peak ? 1.f:-1.f)/.24f-.9f*r*dr);
+                    (2*lip*(z<peak ? 1.f:-1.f)/flare_width-.9f*r*dr);
                 on.z-=(on.y*slope+on.x*wing_slope)*sign/std::max(span,.01f);
+                // A lower rail can buckle under an intact bonnet. Form a
+                // ridge and a return in its wing, with zero displacement
+                // and slope at the two welds of this particular bay.
+                if (wing>0 && blend>0) {
+                    const float lower=glm::mix(lost(lo,lo+4,0),lost(lo,lo+4,1),side);
+                    const float band=smooth01(bottom-.04f,bottom+.14f,p.y)*
+                        (1-smooth01(bottom+.24f,bottom+.61f,p.y));
+                    const float amount=smooth01(.025f,.24f,lower)*wing*band*blend;
+                    const float u=front ? t:1-t;
+                    const float v=u*(1-u);
+                    const float fold=56*v*v*(1-2*u);
+                    const float amp=(side<.5f ? -1.f:1.f)*amount*std::min(.065f,.115f*dz);
+                    op.x+=amp*fold;
+                    on.z-=on.x*sign*amp*56*v*(2-10*v)/dz;
+                    scratch=std::max(scratch,.72f*amount*std::abs(fold));
+                }
             }
         }
     }

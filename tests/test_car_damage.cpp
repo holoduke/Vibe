@@ -111,6 +111,67 @@ TEST_CASE("an undamaged car's skin is where it was built", "[car_damage]") {
     }
 }
 
+TEST_CASE("A bonnet or boot crease tracks the crushed bay, even without contact marks", "[car_damage][crumple]") {
+    for (bool front:{true,false}) {
+        State s; s.reset(make());
+        auto& c=s.cage;
+        const int tip=front ? 0:4*(c.stations-1),step=front ? 4:-4;
+        const float dz=c.rest[tip+step].z-c.rest[tip].z;
+        const float height=c.rest[tip+2].y;
+        std::vector<Frame> rf,nf;
+        frames(c,true,rf);
+        auto crest=[&](bool inboard) {
+            c.pos=c.rest;
+            for (int k:{2,3}) {
+                c.pos[tip+k].z+=.4f*dz;
+                if (inboard) c.pos[tip+step+k].z+=.4f*dz;
+            }
+            frames(c,false,nf);
+            float peak=0,lift=0;
+            for (int i=0;i<=100;++i) {
+                const float u=.01f*i;
+                const glm::vec3 p{0,height,c.rest[tip].z+2*dz*u};
+                glm::vec3 op,on; float paint=0;
+                deform(s,rf,nf,bind_vertex(c,rf,p),p,{0,1,0},op,on,paint);
+                REQUIRE(std::abs(glm::length(on)-1)<1e-4f);
+                if (op.y-height>lift) { lift=op.y-height; peak=u; }
+            }
+            CAPTURE(front,inboard,lift,peak);
+            CHECK(lift>.10f);
+            CHECK(lift<.19f);
+            return peak;
+        };
+        const float outer=crest(false),inner=crest(true);
+        CAPTURE(front,outer,inner);
+        CHECK(outer<.36f);
+        CHECK(inner>.52f);
+    }
+}
+
+TEST_CASE("Only the wing above a buckled lower rail forms a return fold", "[car_damage][crumple]") {
+    State s; s.reset(make());
+    auto& c=s.cage;
+    std::vector<Frame> rf,nf;
+    frames(c,true,rf);
+    auto sample=[&](float u,int side) {
+        const glm::vec3 p=glm::mix(c.rest[side],c.rest[4+side],u)+glm::vec3(0,.20f,0);
+        glm::vec3 op,on; float paint=0;
+        deform(s,rf,nf,bind_vertex(c,rf,p),p,{side ? 1.f:-1.f,0,0},op,on,paint);
+        REQUIRE(std::abs(glm::length(on)-1)<1e-4f);
+        return op.x-p.x;
+    };
+    c.pos[0].z+=.25f;
+    frames(c,false,nf);
+    CHECK(sample(.27f,0)<-.04f);
+    CHECK(sample(.73f,0)>.04f);
+    CHECK(std::abs(sample(1,0))<1e-4f);
+    CHECK(std::abs(sample(1.27f,0))<1e-4f);
+    CHECK(std::abs(sample(.27f,1))<1e-4f);
+    c.pos[0]=c.rest[0]+glm::vec3(0,0,.01f);
+    frames(c,false,nf);
+    CHECK(std::abs(sample(.27f,0))<.001f);
+}
+
 TEST_CASE("the skin goes with the cage: moved whole, turned whole", "[car_damage]") {
     State s; s.reset(make());
     std::vector<Frame> rf, nf;

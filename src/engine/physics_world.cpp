@@ -3294,8 +3294,11 @@ void PhysicsWorld::vehicle_confirm_crash(uint32_t key,uint32_t driver,uint32_t s
                 v.partner(trial.other->pair.key)->touched && !trial.other->pair.touched;
             if (cleared && !missing) {
                 // Both bodies in the alternative must move together. Cap
-                // the visual correction without reopening their contact.
+                // horizontal correction only. Keeping the vertical offset
+                // of a rejected impact would preload the tyres or lift
+                // them off the road when restoring the surviving contact.
                 auto delta=v.cage->com()-trial.local.com();
+                delta.y=0.f;
                 const auto distance=glm::length(delta);
                 const auto shift=distance>.20f ? delta*(1.f-.20f/distance):glm::vec3(0);
                 trial.local.shift(shift);

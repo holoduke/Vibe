@@ -44,6 +44,33 @@ inline constexpr Layout layout(std::string_view name) {
     return {"",.29f,.74f,.79f,.64f,.13f};
 }
 
+// Longitudinal members outside the cell. The first bay buckles at
+// a lower load than the one against the bulkhead. Metal stacks sooner
+// at the engine. Diagonals carry only part of the axial load.
+struct CrushPath {
+    float trigger=1, packed=1, onset=0;
+    float resistance(float shortening) const {
+        const float t=std::clamp((shortening-onset)/.19f,0.f,1.f);
+        return trigger+(packed-trigger)*t*t*(3-2*t);
+    }
+};
+inline CrushPath crush_path(const Layout& body,bool rear_engine,size_t n,size_t a,size_t b,float axial) {
+    if (n<16 || n%4 || a>=n || b>=n || a/4==b/4) return {};
+    const size_t last=n/4-1, bay=std::min(a,b)/4;
+    if (std::max(a,b)/4!=bay+1) return {};
+    const size_t nose=std::max(size_t(1),size_t(body.bulkhead*last+.5f));
+    const size_t tail=std::max(size_t(1),last-size_t(body.back*last+.5f));
+    const bool front=bay<nose;
+    if (!front && bay<last-tail) return {};
+    const bool motor=front!=rear_engine;
+    const float depth=front ? float(bay)/float(nose) : float(last-1-bay)/float(tail);
+    const float share=std::min(1.f,axial*axial);
+    const float gauge=std::clamp((body.rail_depth-.12f)/.12f,0.f,1.f);
+    const float trigger=(motor ? .80f:.74f)+.10f*gauge+.36f*depth;
+    const float packed=(motor ? 1.55f:1.35f)+.26f*depth;
+    return {1+share*(trigger-1),1+share*(packed-1),(motor ? .22f:.29f)-.10f*depth};
+}
+
 enum class Stop { Floor, Pillar, Cross, Fold };
 struct Link { size_t a,b; float span; Stop kind; };
 // Unilateral constraints. No extra vehicle mass and no tensile springs that

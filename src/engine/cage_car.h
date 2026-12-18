@@ -364,7 +364,8 @@ private:
     Upright hub_[4]{};
     float scale_[4]{1,1,1,1};
     enum class Member : unsigned char { Rail, Roof, Pillar, Sill, Brace };
-    std::vector<Member> members_;
+    struct BeamProfile { Member member; car_structure::CrushPath path; };
+    std::vector<BeamProfile> members_;
     std::vector<car_structure::Link> stops_;
     float tied_m(size_t n) const;                                           // (a corner and its share of the core: the mass a push on it meets)
     void  tie_add(size_t n, glm::vec3 d, std::vector<glm::vec3>& to) const;    // (add d to the corner, its share of d to its core)

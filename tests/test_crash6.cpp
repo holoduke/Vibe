@@ -46,6 +46,48 @@ TEST_CASE("crash6: two zones in series - the weaker folds first, the force is th
     CHECK(q.a > 0.0f); CHECK(q.b > 0.0f);
 }
 
+TEST_CASE("Shared crush conserves travel through a change of slope and a spent bumper", "[crash6][crumple]") {
+    using namespace crumple;
+    const Zone light=end_zone(950,4.6f),heavy=end_zone(2800,4.8f);
+    Pair equal;
+    series_add(light,light,equal,.001f);
+    CHECK(std::abs(equal.a-.0005f)<1e-7f);
+    CHECK(equal.a==equal.b);
+    Pair p{travel(light)-.0003f,.30f};
+    series_add(light,heavy,p,.001f);
+    CHECK(p.a==travel(light));
+    CHECK(std::abs(p.b-.3007f)<1e-6f);
+    CHECK(series_force(light,heavy,p)==force(heavy,p.b));
+    CHECK_FALSE(bottomed(light,heavy,p));
+    series_add(light,heavy,p,1.f);
+    CHECK(bottomed(light,heavy,p));
+    CHECK(series_force(light,heavy,p)==kRigid);
+
+    for (Zone z:{heavy,side_zone(1150),end_zone(1150,3.0f)}) {
+        for (float d:{.005f,.68f,1.21f,1.36f,1.93f}) {
+            Pair whole,split,mirror;
+            series_add(light,z,whole,d);
+            series_add(z,light,mirror,d);
+            float previous=0;
+            for (int i=0;i<97;++i) {
+                const Pair before=split;
+                series_add(light,z,split,d/97);
+                REQUIRE(split.a>=before.a);
+                REQUIRE(split.b>=before.b);
+                const float f=series_force(light,z,split);
+                REQUIRE(f>=previous);
+                previous=f;
+            }
+            CAPTURE(d,z.mass,z.length,whole.a,whole.b);
+            CHECK(std::abs(whole.a+whole.b-std::min(d,travel(light)+travel(z)))<2e-6f);
+            CHECK(std::abs(whole.a-split.a)<4e-6f);
+            CHECK(std::abs(whole.b-split.b)<4e-6f);
+            CHECK(std::abs(whole.a-mirror.b)<2e-6f);
+            CHECK(std::abs(whole.b-mirror.a)<2e-6f);
+        }
+    }
+}
+
 TEST_CASE("crash6: a kerb trips a car sliding sideways - over from about 33 km/h across", "[crash6]") {
     const car_tilt::Car c;
     auto over = [&](float v) {

@@ -53,25 +53,33 @@ inline float energy(const Zone& z, float c) {
     return e;
 }
 
-// TWO ZONES IN SERIES (the struck car's and the striker's): the crush `dc` the pair closed by goes to the one that pushes back
-// less now (the weaker folds); returns the force through both. `a`, `b` their crush so far (kept).
+// Two zones in series. A zone that has spent its available travel can
+// transmit the full load of the other one, even at the visual limit.
 struct Pair { float a = 0.0f, b = 0.0f; };
-inline float series_force(const Zone& za, const Zone& zb, const Pair& p) { return std::min(force(za, p.a), force(zb, p.b)); }
+inline float travel(const Zone& z) { return std::min(z.length + kCabin, kDrawMax); }
+inline bool bottomed(const Zone& za, const Zone& zb, const Pair& p) { return p.a >= travel(za) && p.b >= travel(zb); }
+inline float series_force(const Zone& za, const Zone& zb, const Pair& p) {
+    return std::min(p.a < travel(za) ? force(za, p.a) : kRigid,
+                    p.b < travel(zb) ? force(zb, p.b) : kRigid);
+}
 inline void series_add(const Zone& za, const Zone& zb, Pair& p, float dc) {
-    if (!(dc > 0.0f)) return;
-    // (in small pieces so that the two meet at one force when both fold)
-    const int n = std::clamp(int(std::ceil(dc / 0.002f)), 1, 64);
-    const float d = dc / float(n);
-    // (round 8: never past either cabin - beyond them nothing gives: the closing is stopped there by the hard contact and what is left
-    //  goes into the two cars' motion; round 7 counted on into metres no car has)
-    const float ma = std::min(za.length + kCabin, kDrawMax), mb = std::min(zb.length + kCabin, kDrawMax);
-    for (int i = 0; i < n; ++i) {
-        const bool fa = p.a < ma, fb = p.b < mb;
-        if (!fa && !fb) break;
-        if (fa && (!fb || force(za, p.a) <= force(zb, p.b))) p.a = std::min(ma, p.a + d); else p.b = std::min(mb, p.b + d);
+    const float ma = travel(za), mb = travel(zb);
+    while (dc > 0.0f) {
+        if (p.a >= ma) { p.b = std::min(mb, p.b + dc); return; }
+        if (p.b >= mb) { p.a = std::min(ma, p.a + dc); return; }
+        // Solve Fa + ka*da = Fb + kb*(dc-da) on the current slopes.
+        // Only positive increments can fold metal. Each retry consumes
+        // one of the two knees or a travel limit, retaining the remainder.
+        const float ka = kRate * za.mass * za.stiff * (p.a < za.length ? 1.f : kBottom);
+        const float kb = kRate * zb.mass * zb.stiff * (p.b < zb.length ? 1.f : kBottom);
+        const float da = std::clamp((force(zb, p.b) - force(za, p.a) + kb * dc) / std::max(ka + kb, 1.e-6f), 0.f, dc);
+        const float db = dc - da;
+        const float a = p.a < za.length ? std::min(za.length, ma) : ma;
+        const float b = p.b < zb.length ? std::min(zb.length, mb) : mb;
+        if (da > a - p.a) { dc -= a - p.a; p.a = a; }
+        else if (db > b - p.b) { dc -= b - p.b; p.b = b; }
+        else { p.a += da; p.b += db; return; }
     }
 }
-// Whether the pair has met the cabins: no zone left on either.
-inline bool bottomed(const Zone& za, const Zone& zb, const Pair& p) { return p.a >= za.length + kCabin && p.b >= zb.length + kCabin; }
 
 }  // namespace vibe::crumple

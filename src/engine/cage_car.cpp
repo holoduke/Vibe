@@ -280,9 +280,11 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     for (size_t i=0;i<members_.size();++i) {
         const auto [a,b]=P_.beams[i];
         const bool same=a/4==b/4,roof=(a&2)&&(b&2);
-        members_[i]=same && (a^b)==2 ? Member::Pillar :
+        members_[i].member=same && (a^b)==2 ? Member::Pillar :
                     same && (a^b)==1 ? (roof ? Member::Roof:Member::Sill) :
                     a%4==b%4 ? (roof ? Member::Roof:Member::Rail):Member::Brace;
+        members_[i].path=crush_ ? car_structure::crush_path(d.structure,d.rear_engine,ns_,a,b,
+            (x0_[a].z-x0_[b].z)/rest0_[i]) : car_structure::CrushPath{};
     }
     brace_.assign(rest_.size(),0);
     // Only the diagonal ties in the end bays may tear. The perimeter,
@@ -2686,12 +2688,16 @@ void Car::substep(float h) {
     // Each bay uses its measured dimensions and the vehicle's initial
     // yield load. Once a pillar kinks it loses column strength, while
     // packed rails and sills resist further shortening.
-    auto yield_limit=[&](size_t b) {
+    auto yield_limit=[&](size_t b,bool compressing) {
         const float initial=yield_[b];
         const float crush=1-rest_[b]/rest0_[b];
+        // Use each rail's own permanent shortening. An offset hit can
+        // pack one corner solid while the other can still fold freely.
+        const auto& path=members_[b].path;
+        if (compressing && path.onset>0) return initial*path.resistance(crush);
         if (crush<.12f) return initial;
         const float fold=glm::smoothstep(.12f,.34f,crush);
-        switch (members_[b]) {
+        switch (members_[b].member) {
         case Member::Pillar: {
             // A roof loaded from above buckles a yielded pillar further.
             // Floor and pillar compression stops still protect the cell.
@@ -2725,7 +2731,7 @@ void Car::substep(float h) {
                 bent_=true;
                 continue;
             }
-            const float lim = yield_limit(b) * rest0_[b];
+            const float lim = yield_limit(b,L<rest_[b]) * rest0_[b];
             const float over = std::abs(L - rest_[b]) - lim;
             if (over <= 0.0f) continue;
             const float was = rest_[b];
@@ -2762,7 +2768,7 @@ void Car::substep(float h) {
         const float L = glm::distance(x_[P_.beams[b].first], x_[P_.beams[b].second]);
         if (brace_[b]==2) continue;
         const float e = (L - rest_[b]) / rest0_[b];
-        const float ey = yield_limit(b);
+        const float ey = yield_limit(b,e<0);
         if (std::abs(e) <= ey) continue;
         const float excess = (L - rest_[b]) - (e > 0.0f ? ey : -ey) * rest0_[b];
         rest_[b] = std::clamp(rest_[b] + 0.25f * excess, 0.5f * rest0_[b], 1.5f * rest0_[b]);

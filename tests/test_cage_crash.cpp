@@ -226,6 +226,75 @@ TEST_CASE("A 30, 80 and 180 km/h wall impact leaves increasingly crushed structu
     }
 }
 
+TEST_CASE("End rails fold in stages before the occupant cell and pack sooner near the engine", "[crumple]") {
+    using namespace car_structure;
+    for (const auto& model:fleet) {
+        CAPTURE(model.model);
+        auto rail=[&](size_t a,size_t b,float axial=1.f) {
+            return crush_path(model,model.aft,32,a,b,axial);
+        };
+        CHECK(rail(0,1).resistance(.4f)==1.f);
+        CHECK(rail(0,8).resistance(.4f)==1.f);
+        CHECK(rail(28,32).resistance(.4f)==1.f);
+        const auto nose=rail(0,4),tail=rail(30,26);
+        for (auto path:{nose,tail}) {
+            CHECK(path.resistance(0)<1);
+            CHECK(path.resistance(.08f)==path.resistance(0));
+            CHECK(path.resistance(.4f)>1);
+            CHECK(path.resistance(.5f)>=path.resistance(.4f));
+            CHECK(path.resistance(.5f)==path.resistance(.65f));
+        }
+        CHECK((nose.resistance(.32f)>tail.resistance(.32f))!=model.aft);
+        CHECK(rail(1,6,.45f).resistance(0)>nose.resistance(0));
+    }
+    const auto sedan=layout("saloon");
+    const auto outer=crush_path(sedan,false,32,0,4,1);
+    const auto inner=crush_path(sedan,false,32,4,8,1);
+    CHECK(inner.resistance(0)>outer.resistance(0));
+    CHECK(crush_path(sedan,false,32,8,12,1).resistance(0)==1.f);
+    CHECK(crush_path(sedan,false,32,18,22,1).resistance(.45f)==1.f);
+}
+
+TEST_CASE("An offset wall impact shortens the loaded end before the opposite corner", "[cage_crash][impactcurve][crumple]") {
+    BoxWorld world;
+    world.boxes={{{.12f,0,-.4f},{6,2,.4f}}};
+    const auto p=params(3e7f,1.6f,.5f,false);
+    for (float direction:{-1.f,1.f}) for (int kmh:{45,80}) {
+        cage_car::Car car;
+        car.init(p,glm::translate(glm::mat4(1),{0,0,-6*direction}));
+        for (int i=0;i<30;++i) car.step(1.f/120,world);
+        car.impulse({0,0,direction*p.d.mass*kmh/3.6f},car.com());
+        const float initial=car.energy();
+        float peak=initial;
+        std::vector<glm::vec3> nodes;
+        std::vector<float> rest;
+        for (int i=0;i<155;++i) {
+            car.step(1.f/120,world);
+            car.hits().clear();
+            car.take_bent(nodes,rest);
+            peak=std::max(peak,car.energy());
+        }
+        REQUIRE(car.finite());
+        REQUIRE(rest.size()==p.beams.size());
+        float end[2]{},cell=0;
+        for (size_t i=0;i<rest.size();++i) {
+            const auto [a,b]=p.beams[i];
+            if (std::abs(a-b)!=4) continue;
+            const float loss=std::max(0.f,glm::distance(p.nodes[a],p.nodes[b])-rest[i]);
+            const int bay=std::min(a,b)/4;
+            if (direction<0 ? bay<2:bay>=5) end[a%2]+=loss;
+            if (bay>=2 && bay<5) cell+=loss;
+        }
+        CAPTURE(direction,kmh,end[0],end[1],cell,peak,initial);
+        std::printf("[offset wall] %+.0f km/h, rails L %.3f R %.3f m, cell %.3f m\n",
+                    direction*kmh,end[0],end[1],cell);
+        CHECK(peak<=initial*1.02f);
+        CHECK(end[1]>.05f);
+        CHECK(end[1]>end[0]);
+        CHECK(end[1]>cell);
+    }
+}
+
 TEST_CASE("a hard blow bends the cage for good, a touch does not", "[cage_crash]") {
     BoxWorld w; w.boxes = { { { -6.0f, 0.0f, -0.4f }, { 6.0f, 2.0f, 0.4f } } };
     for (float speed : { 3.0f, 30.0f }) {

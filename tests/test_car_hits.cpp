@@ -3927,6 +3927,9 @@ TEST_CASE("A predicted peer participates in the group without transferring owner
         REQUIRE(reference.vehicle_state(expected));
         REQUIRE(expected.velocity.z > 2);
         CHECK(glm::distance(s.velocity,expected.velocity)<.01f);
+        // The rejected rear strike must not change ride height, even
+        // when the horizontal position correction reaches its cap.
+        CHECK(std::abs(s.body[3].y-expected.body[3].y)<.001f);
         std::vector<glm::vec3> nodes, control;
         REQUIRE(world.vehicle_cage_nodes(nodes));
         REQUIRE(reference.vehicle_cage_nodes(control));
