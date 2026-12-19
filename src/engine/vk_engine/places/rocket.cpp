@@ -19,6 +19,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/rocket_vent.h"
+#include "engine/rocket_exhaust.h"
 #include "engine/car_plate.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/settings_types.h"
@@ -1068,7 +1069,7 @@ void VulkanEngine::tick_rocket(float dt) {
             // Reserve the pressure solve for nearby views. Distant shots and
             // busy vehicle grids use the same outlets with wind-driven puffs.
             const float blend = glm::smoothstep(230.0f, 340.0f, range);
-            const bool volume = range < 340.0f && rocket_vent::feed(smokevol::inputs(), base,
+            const bool volume = range < 340.0f && R.thr_vis<=.05f && rocket_vent::feed(smokevol::inputs(), base,
                 launch_pad_.y, wind_vel_, now, rate * (1.0f - blend), flying);
             const float sprite = (volume ? blend : 1.0f) * (1.0f - glm::smoothstep(1050.0f, 1400.0f, range));
             if (sprite > 0.0f && rate > 0.0f) {
@@ -1109,12 +1110,20 @@ void VulkanEngine::tick_rocket(float dt) {
     } else {
         R.pad_smoke_k = std::max(0.0f, R.pad_smoke_k - dt / 45.0f);
     }
-    // THE EXHAUST AS GPU PARTICLES (engine/gpu_particles.h): while the engines burn near the ground the
-    // exhaust is thrown down from the nozzles, hits the pad and the ground (the particles collide with the
-    // depth buffer and the ground and slide along them) and rolls out into the clouds round the pad,
-    // rising and drifting off with the wind. They stand in for the drawn clouds (rocket_build_fx) while on.
+    // The local fluid grids take the deflected blast. High-speed particles
+    // connect the nozzles to the pad and carry exhaust beyond the grids.
+    bool pad_grid=false;
+    const float pad_range=glm::distance(eye,launch_pad_);
+    const float blend=glm::smoothstep(240.f,420.f,pad_range);
+    if (at_home && gpup::on() && gpup::smoke_quality()>0 && blend<1.f &&
+        (blasting || R.pad_smoke_t0>=0.f)) {
+        pad_grid=rocket_exhaust::feed(smokevol::inputs(),launch_pad_,wind_vel_,
+            blasting ? R.thr_vis*near_ground*(1.f-blend) : 0.f,
+            float(R.pos.y)-launch_pad_.y-kMountTop,now,now-R.pad_smoke_end);
+    }
     if (blasting && at_home && gpup::on()) {
-        const float k = R.thr_vis * near_ground;
+        // Keep the high-speed core and distant skirts outside the grids.
+        const float k = R.thr_vis * near_ground * (pad_grid ? .42f+.58f*blend : 1.f);
         static float acc = 0.0f;
         if (const uint32_t n = gpup::take_rate(acc, 260.0f * k, dt)) {
             gpup::Burst b; b.kind = gpup::Exhaust; b.count = n;
@@ -1392,14 +1401,14 @@ void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rock
     // ---- the smoke trail ----
     const bool fx_home = globe::current().home;
     if (fx_home && R.trail.size() >= 2) {
-        RocketFxStrip st; st.kind = 0; st.tint = glm::vec3(0.93f, 0.92f, 0.90f);
+        RocketFxStrip st; st.kind = 18; st.tint = glm::vec3(0.93f, 0.92f, 0.90f);
+        st.p.reserve(R.trail.size()); st.w.reserve(R.trail.size()); st.a.reserve(R.trail.size());
         for (const auto& tp : R.trail) {
             const float age = now - tp.t;
             const float thin = 1.0f - glm::smoothstep(20000.0f, 45000.0f, tp.alt);
             const float amt = glm::length(tp.v) / 30.0f;             // 0.12 .. 1
             // the exhaust is thrown back, slows in the air, drifts with the wind and spreads
-            const glm::vec3 wp = tp.p + tp.v * (1.0f - std::exp(-age * 0.7f)) / 0.7f + wind_vel_ * (0.5f * age) +
-                                 glm::vec3(hash1(tp.t * 3.1f) - 0.5f, 0.15f, hash1(tp.t * 7.7f) - 0.5f) * (age * 1.2f);
+            const glm::vec3 wp = rocket_exhaust::transport(tp.p,tp.v,wind_vel_,age,tp.alt);
             float s;
             const glm::vec3 p = see(glm::dvec3(wp), s);
             st.p.push_back(p);

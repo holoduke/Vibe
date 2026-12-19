@@ -17,6 +17,8 @@
 #include "engine/platform_carry.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/tps.h"
+#include "engine/vk_engine/state/airfield.h"
+#include "engine/net/net.h"
 #include "game/parachute_collision.h"
 #include "engine/vk_engine/hud_mode.h"
 #include "anim/character_animator.h"
@@ -109,11 +111,38 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     prev_edit_key_ = in.edit_key;
     if (!tps_) tps_ = new TpsState();
     auto& chute = tps_->chute;
-    if (chute.active || (!fly_mode_ && !player_.on_ground && player_.velocity.y < -2.f)) {
+    auto* cabin = airfield_ ? &airfield_->regional : nullptr;
+    if (cabin && cabin->passenger && ((mp_ && mp_->health<=0.f) || !globe::current().home ||
+        (net_ && net_->role()==net::Role::Client))) cabin->passenger=false;
+    const bool use_on_foot = state_==State::Playing && !terrain_edit_mode_ && !fly_mode_ &&
+        !seat_busy() && !sleep_busy() && (!mp_ || mp_->health>0.f) && hud_mode()==HudMode::OnFoot;
+    if (cabin && edit_edge && use_on_foot && !chute.active && (cabin->passenger ||
+        (player_.on_ground && (!net_ || net_->role()!=net::Role::Client) && cabin->inside(player_.position)))) {
+        edit_edge=in.edit_key=false;
+        if (cabin->can_jump()) {
+            cabin->jump(player_.position,player_.velocity);
+            prev_player_position_=player_.position;
+            player_.on_ground=false;
+        } else if (cabin->passenger && cabin->phase==npc::Regional::Stand) {
+            cabin->passenger=false;
+            cabin->t=std::min(cabin->t,npc::Regional::visit-2);
+        } else if (!cabin->passenger && cabin->board(player_.position)) {
+            holstered_=true;
+            player_.traversal={};
+            player_.velocity={};
+            player_.crouch_factor=0;
+        }
+    }
+    const bool passenger = cabin && cabin->passenger;
+    if (passenger) {
+        in.fire=in.fire_held=in.alt_fire_held=in.brush_mode_next=in.edit_key=false;
+        edit_edge=false;
+    }
+    if (chute.active || chute.released || (!fly_mode_ && !player_.on_ground && player_.velocity.y < -2.f)) {
         const auto mode = hud_mode();
         const bool available = !fly_mode_ && !terrain_edit_mode_ && !sleep_busy() && !seat_busy() &&
                                (!mp_ || mp_->health > 0.f) && (mode == HudMode::OnFoot || mode == HudMode::FullScreen);
-        if (!available || player_.on_ground || player_swimming_) chute.active = false;
+        if (!available || passenger || player_.on_ground || player_swimming_) chute = {};
         if (available) {
             const auto p = player_.position;
             const float feet = p.y - game::Player::kHalfExtents.y;
@@ -121,9 +150,14 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
             if (rt_.water_enabled && water_at(p.x,p.z)) ground = std::max(ground,water_surface_live(p.x,p.z));
             tps_->chute_height = std::max(0.f,feet-ground);
         }
-        tps_->can_deploy = available && mode == HudMode::OnFoot && state_ == State::Playing && !chute.active &&
-            game::parachute::falling(player_.velocity.y,tps_->chute_height,player_.on_ground,player_swimming_,player_.vault.active);
-        if (tps_->can_deploy && edit_edge) {
+        tps_->can_deploy = !passenger && use_on_foot &&
+            chute.may_open(player_.velocity.y,tps_->chute_height,player_.on_ground,player_swimming_,player_.vault.active);
+        if (chute.active && edit_edge && use_on_foot) {
+            chute.release();
+            tps_->canopy.packed=true;
+            edit_edge=in.edit_key=false;
+            log::infof("[chute] released at %.1f m",player_.position.y);
+        } else if (tps_->can_deploy && edit_edge) {
             chute.deploy(player_.yaw);
             tps_->can_deploy = false;
             tps_->canopy.packed = true;
@@ -159,7 +193,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         const int pad = pad_next.step(in.weapon_next && in.using_pad, frame_dt);
         if (inventory_.empty()) {
             holstered_ = true;
-        } else if (state_ == State::Playing && !terrain_edit_mode_ && !sleep_busy() && !seat_busy()) {      // (edit mode: the number keys pick what to draw; in a bed or on a seat: empty hands)
+        } else if (state_ == State::Playing && !terrain_edit_mode_ && !sleep_busy() && !seat_busy() && !passenger) {
             game::WeaponChoice c{ weapon_, holstered_ };
             const game::WeaponChoice was = c;
             if (in.weapon2 && !prev_weapon_key_[1]) c = game::weapon_pick(c, 1, inventory_);
@@ -200,7 +234,8 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     tps_keys(in);                      // T: third person; middle mouse: the other shoulder (tps.cpp)
     if (in.fly_key && !prev_fly_key_ && state_ == State::Playing) {
         fly_mode_ = !fly_mode_;
-        chute.active = false;
+        if (cabin) cabin->passenger=false;
+        chute = {};
         player_.velocity = glm::vec3(0.0f);
         if (!fly_mode_) {
             // Landing: if the player ended up inside a wall / post / rock,
@@ -224,7 +259,8 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     if (in.home_key && !prev_home_key_ && state_ == State::Playing) {
         fly_mode_ = false;
         globe_go_home();
-        chute.active = false;
+        if (airfield_) airfield_->regional.passenger=false;
+        chute = {};
         player_.position = glm::vec3(30.741f, 27.9f, 118.9f);
         player_.velocity = glm::vec3(0.0f);
         player_.yaw = 0.6f;
@@ -584,11 +620,20 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 ++last_physics_ticks_;
                 continue;
             }
-            if (seat_busy()) {
+            if (seat_busy() || (airfield_ && airfield_->regional.passenger)) {
                 // On a seat (player/seat.cpp): the root is where sitting down or getting up puts it - no walking, no
                 // collisions (he is in the chair's box); the rest of the world steps as ever.
                 { CPU_SCOPE("tick-aabbs"); rebuild_tick_aabbs(); }
-                seat_place_player();
+                if (seat_busy()) seat_place_player();
+                else {
+                    auto& r=airfield_->regional;
+                    r.walk(pin.ay+float(pin.fwd)-float(pin.back),pin.ax+float(pin.right)-float(pin.left),
+                           player_.yaw,kFixedDt);
+                    player_.position=r.passenger_centre();
+                    player_.velocity={};
+                    player_.on_ground=true;
+                    player_.step_smooth_offset=player_.step_smooth_prev=0;
+                }
                 if (physics_) { CPU_SCOPE("+physics"); physics_->step(kFixedDt); }
                 update_projectiles(kFixedDt);
                 update_particles(kFixedDt);

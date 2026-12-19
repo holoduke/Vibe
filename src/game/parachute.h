@@ -36,6 +36,15 @@ struct Suspension {
 
 struct Flight {
     bool active = false;
+    bool released = false;
+    void release() {
+        active = false;
+        released = true;
+    }
+    bool may_open(float vy,float height,bool ground,bool swimming,bool vault) const {
+        return !active && (falling(vy,height,ground,swimming,vault) ||
+               (released && !ground && !swimming && !vault && height>.3f));
+    }
     float age = 0, heading = 0, bank = 0, bank_rate = 0, pitch = 0, pitch_rate = 0;
     float left = 0, right = 0, front = 0, flare = 0;
     float lines = 0, fill = 0, airspeed = 0;

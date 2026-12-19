@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Rocket exhaust
+
+At ignition [rocket exhaust](../../src/engine/rocket_exhaust.h) injects eight outward jets into the existing three-level GPU fluid simulation at the foot of the launch tower. The deflector turns the exhaust into a wall jet. The solver transports heat and density under buoyancy, wind and pressure projection. The grids can coast for 12 seconds after cutoff. Vehicle smoke keeps priority. Particles cover the fast core and take over as the view passes 240 to 420 metres or the grids are busy.
+
+Above the pad the trail follows parcels with atmospheric drag, wind and buoyant rise. [The dedicated fragment shader](../../shaders/rocket_smoke.frag) shades a turbulent cross section with optical depth, directional lighting, fog and soft depth intersections. This distant trail uses an analytical approximation. [Rocket tests](../../tests/test_rocket_vent.cpp) cover direction, grid ownership, cutoff, coasting and drift.
+
+## Lamp selection
+
+The render thread reuses lamp scratch buffers and skips the night list during daylight. It ranks by squared distance, gathers all room lights before sorting and selects just the nearest 17 in the fallback path. The seventeenth controls the fade of the first sixteen. The full lighting path keeps its ordered overflow list.
+
 ## Ray tracing and mesh uploads
 
 `render/rt_setup.cpp` owns buffer allocation, destruction, terrain refits and static brush baking. `render/rt.cpp` assembles the current scene and records its build or refit. The CPU rules for available slots, ranking and far masks live in `render/tlas_parts.h`. The ranking step runs only on overflow and compacts pointers in source order. The unit tests in `tests/test_tlas_parts.cpp` cover these boundaries without a graphics device.

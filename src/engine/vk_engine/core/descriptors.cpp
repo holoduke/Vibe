@@ -761,7 +761,10 @@ void VulkanEngine::update_scene_ubo() {
         };
         // (with the road's street lamps near the eye: highway_furniture.cpp - they come and go with
         //  the place, so they are not in lamp_lights_)
-        std::vector<glm::vec3> all_lamps = lamp_lights_;
+        // Daylight needs no copy of the world's night lighting.
+        static thread_local std::vector<glm::vec3> all_lamps;
+        all_lamps.clear();
+        if (night > 0.01f) all_lamps = lamp_lights_;
         if (night > 0.01f) hw_lamps_near(player_.eye_position(), kLampPick, all_lamps);
         if (night > 0.01f) airfield_lamps_near(player_.eye_position(), kLampPick, all_lamps);       // (the afterburners' light: airfield.cpp - the field's own lamps are its package's)
         if (night > 0.01f) power_lamps_near(player_.eye_position(), kLampPick, all_lamps);          // (the substations' yard lamps: power_station.cpp - the station's own are its package's)
@@ -771,15 +774,16 @@ void VulkanEngine::update_scene_ubo() {
         all_lamps.insert(all_lamps.end(), room_lamps.begin(), room_lamps.end());
         if (night > 0.01f && !all_lamps.empty()) {
             const glm::vec3 eye = player_.eye_position();
-            std::vector<std::pair<float, size_t>> order;
+            static thread_local std::vector<std::pair<float, size_t>> order;
+            order.clear();
             const glm::vec3 look = -glm::vec3(current_frame_view_.inv_view[2]);
             for (size_t i = 0; i < all_lamps.size(); ++i) {
-                const float d = glm::distance(eye, all_lamps[i]);
-                if (d >= kLampPick) continue;
-                // (a lamp more than 60 m off and behind the camera counts as twice as far: its pool
-                //  of light is not in the picture, one ahead is)
-                const bool behind = !kLampsOld && d > 60.0f && glm::dot(all_lamps[i] - eye, look) < 0.0f;
-                order.push_back({ behind ? d * 2.0f : d, i });
+                const auto delta=all_lamps[i]-eye;
+                const float d2=glm::dot(delta,delta);
+                if (d2 >= kLampPick*kLampPick) continue;
+                // Lights over 60 m behind the eye count as twice as distant.
+                const bool behind = !kLampsOld && d2 > 3600.f && glm::dot(delta,look) < 0.f;
+                order.emplace_back(behind ? d2*4.f : d2,i);
             }
             // A lamp's strength: a street lamp hangs at 8 m (three times a lantern's light); a CEILING lamp
             // of the office / the station's rooms / the tower's lobby is in the list as well, and at a
@@ -835,7 +839,8 @@ void VulkanEngine::update_scene_ubo() {
                 for (size_t k = 0; k < order.size() && k < kLampSlots; ++k)
                     data.lamp_lights[k] = glm::vec4(all_lamps[order[k].second], lamp_power(order[k].second) * night);      // (a street lamp hangs at 8 m: three times a lantern's light)
                 // (the rest go into the lighting ports' lamp list: light_port.cpp)
-                std::vector<glm::vec4> extra, extra_w;
+                static thread_local std::vector<glm::vec4> extra, extra_w;
+                extra.clear(); extra_w.clear();
                 for (size_t k = kLampSlots; k < order.size(); ++k) {
                     const size_t i = order[k].second;
                     ((!kWarmRooms && ((i < indoor.size() && indoor[i]) || i >= room0)) ? extra_w : extra).push_back(glm::vec4(all_lamps[i], lamp_power(i) * night));
@@ -854,31 +859,37 @@ void VulkanEngine::update_scene_ubo() {
         // the sixteen nearest take slots and the last of them fade toward the one left out.
         vibe::fn_part([&] {
         {
-            std::vector<glm::vec4> af;
+            static thread_local std::vector<glm::vec4> af;
+            af.clear();
             const bool mall_lit = pkg_stream_room_lights(player_.eye_position(), af);      // (and the streamed place packages' lamps inside - package_stream.cpp - each out by its manifest's distance)
             // The jet is a moving instance, outside the terminal lamp list.
             // Sample its two long reading-light strips down the aisle while
             // parked. Fade them before the windows are too small to see in.
             const auto cabinEye=player_.eye_position();
             const auto beforeCabin=af.size();
-            if (airfield_ && globe::current().home && airfield_->regional.phase==npc::Regional::Stand) {
+            if (airfield_ && globe::current().home && (airfield_->regional.phase==npc::Regional::Stand || airfield_->regional.passenger)) {
                 const auto p=airfield_->regional.p;
                 const float f=1.f-glm::smoothstep(8.f,22.f,glm::distance(p,cabinEye));
                 if (f>0) for (int i=0;i<5;++i)
-                    af.emplace_back(p+glm::vec3(0,3.28f,1.66f*i-4.9f),.34f*f);
+                    af.emplace_back(airfield_->regional.world({0,3.28f,1.66f*i-4.9f}),.34f*f);
             }
-            if (mall_lit || af.size()!=beforeCabin) {
-                const glm::vec3 e = player_.eye_position();
-                std::sort(af.begin(), af.end(), [&e](const glm::vec4& x, const glm::vec4& y) { return glm::distance(e, glm::vec3(x)) < glm::distance(e, glm::vec3(y)); });
-            }
-            // (and the other buildings' rooms - the officers' houses: rocket.cpp place_houses - the same way)
-            if (!room_lights_.empty() && globe::current().home) {
-                const glm::vec3 e = player_.eye_position();
+            const bool fixed_rooms=!room_lights_.empty() && globe::current().home;
+            if (fixed_rooms) {
                 for (const glm::vec4& l : room_lights_) {
-                    const float d = glm::distance(e, glm::vec3(l));
-                    if (d < 150.0f) af.push_back(glm::vec4(glm::vec3(l), l.w * (1.0f - glm::smoothstep(110.0f, 150.0f, d))));
+                    const auto delta=cabinEye-glm::vec3(l);
+                    const float d2=glm::dot(delta,delta);
+                    if (d2 < 22500.f) af.emplace_back(glm::vec3(l),l.w*(1.f-glm::smoothstep(110.f,150.f,std::sqrt(d2))));
                 }
-                std::sort(af.begin(), af.end(), [&e](const glm::vec4& x, const glm::vec4& y) { return glm::distance(e, glm::vec3(x)) < glm::distance(e, glm::vec3(y)); });
+            }
+            if (mall_lit || fixed_rooms || af.size()!=beforeCabin) {
+                auto nearer=[&](glm::vec4 x,glm::vec4 y) {
+                    const auto a=glm::vec3(x)-cabinEye,b=glm::vec3(y)-cabinEye;
+                    return glm::dot(a,a)<glm::dot(b,b);
+                };
+                // The fallback reads sixteen lights and one fade distance.
+                if (!light_port_pick_on(rt_.lp_lamp_pick) && af.size()>17)
+                    std::partial_sort(af.begin(),af.begin()+17,af.end(),nearer);
+                else std::sort(af.begin(),af.end(),nearer);
             }
             const float kRoom = kRoomLampPower;      // (state/lights.h; 3.0 bleached the white walls)
             uint32_t white = 0u;

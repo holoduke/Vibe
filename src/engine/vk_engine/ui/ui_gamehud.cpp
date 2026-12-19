@@ -10,6 +10,7 @@
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/hud_mode.h"
 #include "engine/vk_engine/state/tps.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "engine/police_station.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "game/minigame.h"
@@ -359,6 +360,17 @@ void VulkanEngine::draw_game_hud() {
 
     if (tps_ && state_ == State::Playing && hud_mode() == HudMode::OnFoot) {
         const auto& wing = tps_->chute;
+        if (airfield_ && !fly_mode_ && !wing.active && (!net_ || net_->role()!=net::Role::Client)) {
+            const auto& r=airfield_->regional;
+            if (r.can_jump() || (r.passenger && r.phase==npc::Regional::Stand) ||
+                (!r.passenger && player_.on_ground && r.inside(player_.position))) {
+                char caption[80]="BOARD GH-08";
+                if (r.can_jump()) std::snprintf(caption,sizeof caption,"JUMP FROM GH-08");
+                else if (r.passenger && r.t>=r.visit) std::snprintf(caption,sizeof caption,"LEAVE FLIGHT    /    AWAITING CLEARANCE");
+                else if (r.passenger) std::snprintf(caption,sizeof caption,"LEAVE FLIGHT    /    BOARDING   %.0f s",r.visit-r.t);
+                hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),caption);
+            }
+        }
         if (tps_->can_deploy)
             hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),"DEPLOY PARACHUTE");
         if (wing.active) {
@@ -366,9 +378,9 @@ void VulkanEngine::draw_game_hud() {
             char instruments[128], keys[128];
             std::snprintf(instruments, sizeof instruments, "%s    %.0f m AGL     %.0f km/h AIR     %+.1f m/s",
                 wing.fill < .98f ? "OPENING" : altitude < 6.f ? "FLARE" : "GLIDE", altitude, 3.6f*wing.airspeed, player_.velocity.y);
-            std::snprintf(keys, sizeof keys, "%s / %s  Steer       %s  Dive       %s  Brake / flare",
+            std::snprintf(keys, sizeof keys, "%s / %s  Steer       %s  Dive       %s  Brake / flare       %s  Release",
                 bind_label(Action::Left).c_str(), bind_label(Action::Right).c_str(),
-                bind_label(Action::Fwd).c_str(), bind_label(Action::Back).c_str());
+                bind_label(Action::Fwd).c_str(), bind_label(Action::Back).c_str(),bind_label(Action::Use).c_str());
             const float a = 17.f*s, b = 15.f*s, y = H - 80.f*s, x = W*.5f;
             const float w1 = size_of(fs,a,instruments).x, w2 = size_of(fs,b,keys).x;
             const float half = std::max(w1,w2)*.5f + 18.f*s;

@@ -593,6 +593,7 @@ void VulkanEngine::init_fx() {
     const std::string sd = VIBE_SHADER_DIR;
     fx_->vert_module        = vkpipe::load_shader_module(device_, sd + "/fx.vert.spv");
     fx_->ribbon_frag_module = vkpipe::load_shader_module(device_, sd + "/fx_ribbon.frag.spv");
+    fx_->rocket_smoke_frag_module = vkpipe::load_shader_module(device_, sd + "/rocket_smoke.frag.spv");
     fx_->volume_frag_module = vkpipe::load_shader_module(device_, sd + "/fx_volume.frag.spv");
     fx_->decal_frag_module  = vkpipe::load_shader_module(device_, sd + "/fx_decal.frag.spv");
 
@@ -617,6 +618,11 @@ void VulkanEngine::init_fx() {
     cfg.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
     cfg.premultiplied_blend = true;
     fx_->ribbon_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    {
+        auto exhaust=cfg;
+        exhaust.frag=fx_->rocket_smoke_frag_module;
+        fx_->rocket_smoke_pipeline=vkpipe::build_graphics_pipeline(device_,exhaust);
+    }
     cfg.depth_test = false;
     fx_->ribbon_refl_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
     // Display-sized HDR after the temporal resolve. Sample the scene's smaller
@@ -698,12 +704,12 @@ void VulkanEngine::destroy_fx() {
     jobs::wait(flags_jobs_);
     glass_destroy();
     fx_->wire_count = 0;
-    for (VkPipeline* p : { &fx_->wire_pipeline, &fx_->ribbon_refl_pipeline, &fx_->ribbon_pipeline, &fx_->volume_pipeline, &fx_->volume_inside_pipeline,
+    for (VkPipeline* p : { &fx_->wire_pipeline, &fx_->ribbon_refl_pipeline, &fx_->ribbon_pipeline, &fx_->rocket_smoke_pipeline, &fx_->volume_pipeline, &fx_->volume_inside_pipeline,
                            &fx_->decal_pipeline, &fx_->glass_pipeline, &fx_->rain_pipeline }) {
         if (*p) vkDestroyPipeline(device_, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
-    for (VkShaderModule* m : { &fx_->vert_module, &fx_->ribbon_frag_module, &fx_->volume_frag_module,
+    for (VkShaderModule* m : { &fx_->vert_module, &fx_->ribbon_frag_module, &fx_->rocket_smoke_frag_module, &fx_->volume_frag_module,
                                &fx_->decal_frag_module, &fx_->glass_vert_module, &fx_->glass_frag_module,
                                &fx_->rain_vert_module, &fx_->rain_frag_module }) {
         if (*m) vkDestroyShaderModule(device_, *m, nullptr);
@@ -820,7 +826,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     static RibbonBuilder smoke, glow, flash, flame, jflame;      // (flame: the aircraft's afterburners - kind 9 in fx_ribbon.frag; jflame: their puffs, kind 13)
     smoke.v.clear(); glow.v.clear(); flash.v.clear(); flame.v.clear(); jflame.v.clear();
     smoke.eye = glow.eye = flash.eye = flame.eye = jflame.eye = eye;
-    static RibbonBuilder rocketPlume;
+    static RibbonBuilder rocketPlume,rocketSmoke;
+    rocketSmoke.v.clear(); rocketSmoke.eye = eye;
     rocketPlume.v.clear(); rocketPlume.eye = eye;
     // A LAMP'S GLOW SEEN FROM AFAR (2026-12-01, the owner: "the red lights at the launch pad glow
     // too much; I expect less glow when distance increases", "the glow vibrates"). The glow discs
@@ -1355,7 +1362,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     if (tps_ && tps_->chute.active && tps_->on)
         parachute_mesh::append(cloth.v,&tps_->canopy,tps_->chute,tps_->eye,eye,
                                glm::clamp(physics_accumulator_*120.f,0.f,1.f),
-                               2.f/std::max(1.f,std::abs(fv.proj[1][1])*render_extent_.height));
+                               2.f/std::max(1.f,std::abs(fv.proj[1][1])*render_extent_.height),true);
     if (mp_) {
         // Keep space for the other effects even when a whole server drops together.
         const auto limit = std::min<size_t>(kFxMaxVerts/2,cloth.v.size()+24576);
@@ -1567,7 +1574,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         rstrips.clear(); rflashes.clear();
         rocket_build_fx(eye, px_ang, rstrips, rflashes);
         for (const auto& st : rstrips)
-            (st.kind == 0 ? smoke : st.kind == 17 ? rocketPlume : glow).strip(st.p, st.w, st.a, st.tint);
+            (st.kind == 0 ? smoke : st.kind == 17 ? rocketPlume : st.kind==18 ? rocketSmoke : glow).strip(st.p, st.w, st.a, st.tint);
         for (const auto& fl : rflashes) flash.billboard(fl.pos, fl.r, cam_right, cam_up, fl.tint);
     }
     });
@@ -1665,7 +1672,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // (rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs)
     static const bool no_gpu_rain = std::getenv("VIBE_NO_GPU_RAIN") != nullptr;
     const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
-    const size_t n_smoke = smoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
+    const size_t n_smoke = smoke.v.size()+rocketSmoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
     if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
         n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
@@ -1680,9 +1687,15 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         total += n;
         return r;
     };
+    // Reserve the visible player's full canopy before effects bursts.
+    // Upload order is independent of the transparency draw order.
+    const bool local_wing=tps_ && tps_->chute.active && tps_->on;
+    std::pair<uint32_t,uint32_t> r_cloth{};
+    if (local_wing) r_cloth=put(cloth.v);
     auto r_smoke = put(smoke.v);
     auto r_glow  = put(glow.v);
     auto r_rocket = put(rocketPlume.v);
+    auto r_exhaust = put(rocketSmoke.v);
     auto r_flash = put(flash.v);
     auto r_flame = put(flame.v);
     auto r_jflame = put(jflame.v);
@@ -1690,7 +1703,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     const auto wires = put(pwire);
     fx_->wire_first = wires.first;
     fx_->wire_count = wires.second - wires.second % 6;
-    auto r_cloth = put(cloth.v);
+    if (!local_wing) r_cloth=put(cloth.v);
     auto r_mist  = put(mist.v);
     auto r_spray = put(spray.v);
     auto r_marks = put(marks.v);
@@ -1903,6 +1916,11 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         }
         draw(r_marks, 6.0f, 1.0f);
         draw(r_smoke, 0.0f, 1.0f);
+        if (r_exhaust.second) {
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,fx_->rocket_smoke_pipeline);
+            draw(r_exhaust,18.f,1.f);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,fx_->ribbon_pipeline);
+        }
         draw(r_mist,  5.0f, 1.0f);
         draw(r_curtain, 14.0f, 1.0f);
         draw(r_blood, 7.0f, 1.0f);

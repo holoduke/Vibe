@@ -24,6 +24,42 @@ struct Regional {
     // reserve while a visitor is in the cabin or on the folding steps.
     static constexpr float deck=1.447f, cushion=1.906f, seatX=.606f;
     bool visitor=false;
+    // A committed passenger moves in aisle coordinates. A visitor on
+    // the stairs still holds the aircraft at the stand.
+    bool passenger=false;
+    float aisle=0;
+    bool inside(glm::vec3 centre) const {
+        const auto d=centre-p;
+        return stairs() && std::abs(d.y-(deck+.9f))<.32f &&
+               std::abs(d.x)<.8f && d.z>-5.38f && d.z<2.48f;
+    }
+    bool board(glm::vec3 centre) {
+        if (!inside(centre)) return false;
+        aisle=std::clamp(centre.z-p.z,-5.f,2.1f);
+        passenger=true;
+        visitor=false;
+        return true;
+    }
+    glm::vec3 world(glm::vec3 q) const {
+        const float z=q.z*std::cos(pitch)+q.y*std::sin(pitch);
+        return p+glm::vec3(q.x*std::cos(yaw)-z*std::sin(yaw),
+                           q.y*std::cos(pitch)-q.z*std::sin(pitch),
+                           q.x*std::sin(yaw)+z*std::cos(yaw));
+    }
+    glm::vec3 passenger_centre() const {
+        return world({0,deck,aisle})+glm::vec3(0,.9f,0);
+    }
+    void walk(float forward, float right, float look, float dt) {
+        const float speed=forward*std::cos(look-yaw)-right*std::sin(look-yaw);
+        aisle=std::clamp(aisle-std::clamp(speed,-1.f,1.f)*1.6f*dt,-5.f,2.1f);
+    }
+    bool can_jump() const { return passenger && phase==Climb && p.y>ground+18; }
+    void jump(glm::vec3& centre,glm::vec3& velocity) {
+        passenger=false;
+        centre=world({2.1f,deck+.9f,-5});
+        velocity=glm::vec3(std::sin(yaw),.13f,-std::cos(yaw))*v+
+                 glm::vec3(std::cos(yaw)*6.f,-2.f,std::sin(yaw)*6.f);
+    }
     bool aboard(glm::vec3 foot) const {
         const auto d=foot-p;
         return stairs() && d.y>-.6f && d.y<4.f &&
@@ -160,7 +196,7 @@ struct Regional {
         const Rider absent{{0,0,0},0,0,false};
         if (phase != Stand) {
             if (!outbound(id)) return waiting(id);
-            return phase>=Roll && p.y<ground+180 ? cabin(i,true,10) : absent;
+            return phase>=Roll && (passenger || p.y<ground+180) ? cabin(i,true,10) : absent;
         }
         const bool leaving = outbound(id);
         const float gap = 2.1f*i;

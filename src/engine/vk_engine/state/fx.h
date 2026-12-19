@@ -15,6 +15,8 @@ struct VulkanEngine::FxState {
     // explosion volumes into scene_color, depth-tested read-only.
     VkShaderModule vert_module       = VK_NULL_HANDLE;
     VkShaderModule ribbon_frag_module = VK_NULL_HANDLE;
+    VkShaderModule rocket_smoke_frag_module = VK_NULL_HANDLE;
+    VkPipeline rocket_smoke_pipeline = VK_NULL_HANDLE;
     VkShaderModule volume_frag_module = VK_NULL_HANDLE;
     VkPipeline     ribbon_pipeline   = VK_NULL_HANDLE;
     VkPipeline     ribbon_refl_pipeline = VK_NULL_HANDLE;   // no depth test: mirrored glow in water

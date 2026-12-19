@@ -53,6 +53,7 @@
 #include "engine/traffic_law.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/restricted_areas.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "npc/armed.h"
 #include "engine/solstice.h"
 #include "npc/combat_ai.h"
@@ -715,7 +716,7 @@ void VulkanEngine::wanted_tick(float dt) {
     seen_now.clear();
     // Public car parks, the visitor approach, and flights above the strip stay legal.
     if (globe::current().home) for (const Target& t : targets) {
-        if (t.local && (fly_mode_ || pilot_flying())) continue;
+        if (t.local && (fly_mode_ || pilot_flying() || (airfield_ && airfield_->regional.passenger))) continue;
         const int level = restricted_areas::stars(t.eye);
         if (!level) continue;
         auto& state = W.players[t.id];

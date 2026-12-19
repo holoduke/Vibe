@@ -8,6 +8,10 @@ The full map and the rotating radar use fresh interpolated remote positions. A f
 
 ## Player parachute
 
+Press Use again while gliding to release the canopy. Each new press alternates release and deployment while airborne, including during a slow flare. Releasing preserves velocity and the next deployment restarts inflation. Holding the key only counts once. Touchdown and water entry end the sequence.
+
+The close mesh subdivides each simulated panel in both directions. It preserves the pressure-cell seams, matches the two skins at the trailing edge and adds line tabs and curved rib tapes. The cloth shader filters the ripstop pattern and stitches with viewing distance. Remote canopies retain their existing mesh budgets.
+
 Press Use (E by default) during a fall. The on-foot prompt appears above a drop of more than 4.5 m once descent exceeds 2 m/s, or during a faster fall over 9 m/s. A normal jump on flat ground leaves Use free. The pilot can jump out at any altitude once airborne. The aircraft HUD shows the exit binding throughout the flight. Release Use and press again to deploy. Opening takes time and a late deployment can still end in a hard landing.
 
 The movement stick or A and D pull individual brakes. W lowers the nose. S pulls both brakes. A brief pull converts airspeed into lift for a flare. Holding the brakes settles into a slower glide. The mouse looks around independently. The flight panel displays surface clearance, airspeed and vertical speed. Touchdown or water contact releases the wing and returns to the selected camera.

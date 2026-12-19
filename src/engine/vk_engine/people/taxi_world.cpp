@@ -188,7 +188,7 @@ void VulkanEngine::taxi_tick(float dt) {
             }
         }
         if (home) {
-            if (on_runway(player_.position, 10.0f) && std::abs(player_.position.y - (airfield::level(player_.position.x) + airfield::kPaveTop)) < 4.0f && !pilot_flying()) busy = true;
+            if (!A.regional.passenger && on_runway(player_.position, 10.0f) && std::abs(player_.position.y - (airfield::level(player_.position.x) + airfield::kPaveTop)) < 4.0f && !pilot_flying()) busy = true;
             for (const JeepState* c : jeep_all_) {
                 if (!c || !c->loaded || !c->posed) continue;
                 const glm::vec3 p(c->st.body[3]);
@@ -197,7 +197,7 @@ void VulkanEngine::taxi_tick(float dt) {
         }
         bool blocked=false;
         if (home) {
-            blocked=npc::blocks_regional_connector(player_.position);
+            blocked=!A.regional.passenger && npc::blocks_regional_connector(player_.position);
             for (const JeepState* c : jeep_all_)
                 if (c && c->loaded && c->posed && npc::blocks_regional_connector(glm::vec3(c->st.body[3]))) blocked=true;
         }
@@ -210,9 +210,22 @@ void VulkanEngine::taxi_tick(float dt) {
                 flight.journey=1; flight.p={1300,66.04f,-514};
                 flight.start(npc::Regional::Stand); flight.t=float(preview);
             }
-            flight.visitor=flight.aboard(player_.position);
+            flight.visitor=!flight.passenger && flight.aboard(player_.position);
+            const float previousYaw=flight.yaw;
             const auto before=flight.phase;
             const bool active=npc::step_regional(flight,M,dt,rt_.time_of_day,busy || reserved,blocked);
+            if (flight.passenger) {
+                player_.yaw+=std::remainder(flight.yaw-previousYaw,2.f*npc::Regional::pi);
+                if (flight.phase==npc::Regional::Away) {
+                    flight.jump(player_.position,player_.velocity);
+                    player_.on_ground=false;
+                } else {
+                    player_.position=flight.passenger_centre();
+                    player_.velocity={};
+                    player_.on_ground=true;
+                }
+                prev_player_position_=player_.position;
+            }
             busy = busy || active;
             if (before!=flight.phase) {
                 static constexpr const char* phases[]={"away","approach","go-around","touchdown","turn",

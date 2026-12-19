@@ -454,6 +454,20 @@ void main() {
             alb = mix(alb,orange,smoothstep(.766,.785,x));
             alb = mix(alb,ink,smoothstep(.94,.96,uv.y));
             alb *= (.82+.18*smoothstep(.0,.32,seam)) * (1.0-.36*(1.0-smoothstep(.005,.022+aa,seam)));
+            // Ripstop reinforcement and two rows of stitching. Suppress
+            // unresolved threads as soon as the fabric turns edge-on.
+            vec2 thread=uv*vec2(180.,65.);
+            vec2 footprint=fwidth(thread);
+            vec2 crossing=abs(fract(thread+.5)-.5);
+            vec2 weave=(1.-smoothstep(vec2(.02),vec2(.075)+footprint,crossing))*
+                       (1.-smoothstep(vec2(.21),vec2(.65),footprint));
+            alb*=1.-.104*max(weave.x,weave.y);
+            float stitch=(1.-smoothstep(.004,.01+aa,abs(seam-.037)))*
+                         (1.-smoothstep(.009,.058,aa))*(.6+.4*sin(uv.y*490.));
+            alb=mix(alb,ivory,.34*stitch);
+            // Pinched folds at the nose and brake hem follow the fabric UVs.
+            float gather=exp(-uv.y*21.)+exp(-(1.-uv.y)*13.);
+            alb*=1.+.097*gather*sin(cell*31.416+2.*sin(uv.y*23.))*(1.-smoothstep(.035,.12,aa));
             base = alb;
         } else if (design == 6) {
             alb = vec3(.009,.013,.018);
@@ -491,6 +505,11 @@ void main() {
         vec3 lit = alb * (sun * max(ndl, 0.0) * 1.05 +
                           sun * max(-ndl, 0.0) * 0.45 * (0.6 + 0.4 * base) +   // translucency
                           scene.sky_color.rgb * 0.45 + 0.03);
+        if (design==4 || design==5) {
+            vec3 V=normalize(scene.camera_pos.xyz-vWorld);
+            float rim=pow(clamp(1.-abs(dot(Nf,V)),0.,1.),3.);
+            lit+=rim*(scene.sky_color.rgb*.082+sun*.048*max(ndl,0.));
+        }
         float coverage = design == 8 || design == 9 ? .84*(1.0-smoothstep(.04,.52,abs(uv.x-.5))) : 1.0;
         outColor = vec4(lit*coverage, coverage);
     } else {

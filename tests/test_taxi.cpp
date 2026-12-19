@@ -462,6 +462,28 @@ TEST_CASE("Daytime traffic launches from the stands and shares the strip with re
     CHECK(f.arrivals>=2);
 }
 
+TEST_CASE("A passenger boards inside, follows the aisle through takeoff and exits with the jet's momentum", "[airfield][taxi]") {
+    npc::Regional r;
+    r.start(npc::Regional::Stand);
+    r.t=r.visit-2;
+    REQUIRE_FALSE(r.board(r.p+glm::vec3(1.7f,1.8f,-5)));
+    REQUIRE_FALSE(r.board(r.p+glm::vec3(0,0,0)));
+    REQUIRE(r.board(r.p+glm::vec3(0,r.deck+.9f,0)));
+    r.walk(1,0,0,10);
+    CHECK(r.aisle==-5);
+    for (int i=0;i<2500 && !r.can_jump();++i) {
+        r.step(.05f,14,false,false);
+        CHECK(glm::distance(r.passenger_centre(),r.p)<6.f);
+    }
+    REQUIRE(r.can_jump());
+    glm::vec3 centre,velocity;
+    r.jump(centre,velocity);
+    CHECK_FALSE(r.passenger);
+    CHECK(centre.z<r.p.z-2);
+    CHECK(velocity.x<-60);
+    CHECK(velocity.z<-5);
+}
+
 TEST_CASE("The shuttle and passengers have actual world slots even at maximum traffic", "[taxi][airfield]") {
     npc::World world;
     REQUIRE(world.load_site(std::string(VIBE_SOURCE_DIR)+"/assets/places/service_station/gasstation.nav",glm::vec3(0)));

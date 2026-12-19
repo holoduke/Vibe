@@ -1,4 +1,5 @@
 #include "game/parachute_collision.h"
+#include "engine/vk_engine/player/parachute_mesh.h"
 #include "engine/net/parachute.h"
 #include "engine/net/player_stream.h"
 #include <catch2/catch_test_macros.hpp>
@@ -30,6 +31,22 @@ TEST_CASE("Parachute requires a real fall on foot", "[parachute]") {
     CHECK_FALSE(falling(-20, 80, true, false, false));
     CHECK_FALSE(falling(-20, 80, false, true, false));
     CHECK_FALSE(falling(-20, 80, false, false, true));
+}
+
+TEST_CASE("Cutting away lets the next press open a fresh wing even during a flare", "[parachute]") {
+    Flight wing;
+    REQUIRE_FALSE(wing.may_open(-1,30,false,false,false));
+    for (int i=0;i<3;++i) {
+        wing.deploy(1);
+        CHECK_FALSE(wing.released);
+        CHECK_FALSE(wing.may_open(-12,30,false,false,false));
+        wing.release();
+        CHECK_FALSE(wing.active);
+        CHECK(wing.may_open(-1,30,false,false,false));
+        CHECK_FALSE(wing.may_open(-1,30,true,false,false));
+        CHECK_FALSE(wing.may_open(-1,30,false,true,false));
+        CHECK_FALSE(wing.may_open(-1,.2f,false,false,false));
+    }
 }
 
 TEST_CASE("Deployment preserves inertia then settles to a forward glide", "[parachute]") {
@@ -82,6 +99,26 @@ TEST_CASE("A flare trades speed for a soft touchdown and cannot sustain a climb"
     d.fly(1200, 0, -1);
     CHECK(d.velocity.y < -1);
     CHECK(d.velocity.z > trim.z + 2);
+}
+
+TEST_CASE("Close canopy smooths both skins and stays within the cloth budget", "[parachute]") {
+    Drop d;
+    Canopy c;
+    d.fly(280);
+    c.step(d.wing,tick);
+    std::vector<vibe::Vertex> v;
+    auto draw=[&](bool close) {
+        v.clear();
+        vibe::parachute_mesh::append(v,&c,d.wing,{0,0,0},{1,0,2},.5f,.001f,close);
+        return v.size();
+    };
+    const auto normal=draw(false);
+    const auto near_count=draw(true);
+    REQUIRE(normal>3500);
+    CHECK(normal<=5000);
+    CHECK(near_count>normal*3);
+    CHECK(near_count<18000);
+    CHECK(std::all_of(v.begin(),v.end(),[](auto& a){return std::isfinite(glm::length(a.position));}));
 }
 
 TEST_CASE("Canopy inflates, bends under a brake and keeps closed seams", "[parachute]") {

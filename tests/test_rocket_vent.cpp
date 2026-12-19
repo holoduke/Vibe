@@ -1,7 +1,39 @@
 #include "engine/rocket_vent.h"
+#include "engine/rocket_exhaust.h"
 #include <catch2/catch_test_macros.hpp>
 
 using namespace vibe;
+
+TEST_CASE("Pad blast turns outward, cools and yields to existing smoke grids", "[rocket][smokevol]") {
+    smokevol::Inputs sv{};
+    const glm::vec3 pad(50,36,14), wind(6,0,1);
+    auto apply=[&](float k,float coast) {return rocket_exhaust::feed(sv,pad,wind,k,0,1,coast);};
+    sv.volume=false;
+    CHECK_FALSE(apply(1,0));
+    sv.volume=true;
+    REQUIRE(apply(1,0));
+    REQUIRE(sv.src.size()==8);
+    CHECK(sv.wheels<=smokevol::kMaxWheels);
+    for (const auto& q:sv.src) {
+        CHECK(glm::dot(q.throw_vel,q.patch-pad)>0);
+        CHECK(q.heat>0);
+        CHECK(q.smoke>0);
+        CHECK(q.patch.y>sv.floor_d);
+    }
+    CHECK_FALSE(apply(0,2));
+    sv.on=false;
+    REQUIRE(apply(0,2));
+    CHECK(sv.src.empty());
+    sv.on=false;
+    CHECK_FALSE(apply(0,13));
+    const glm::vec3 v(0,-30,0);
+    CHECK(rocket_exhaust::transport(pad,v,wind,0,0)==pad);
+    const auto young=rocket_exhaust::transport(pad,v,wind,1,0);
+    const auto old=rocket_exhaust::transport(pad,v,wind,35,0);
+    CHECK(young.y<pad.y);
+    CHECK(old.x>young.x+100);
+    CHECK(old.y>rocket_exhaust::transport(pad,v,wind,8,0).y);
+}
 
 TEST_CASE("rocket vents stay open on the mount and shut at liftoff", "[rocket][smokevol]") {
     using namespace rocket_vent;
