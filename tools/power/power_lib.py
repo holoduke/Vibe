@@ -51,6 +51,17 @@ def quad(g, a, b, c, d, n=None, show=0):
     else: tri(g, a, b, c, (n[0], n[1], n[2]), show); tri(g, a, c, d, (n[0], n[2], n[3]), show)
 
 
+def quad_uv(g, a, b, c, d, uv, show=0):
+    """A quad with its own uv at the corners (an atlas cell: material `tile 1`), a -> b -> c -> d counter-clockwise seen
+    from the side it faces."""
+    a, b, c, d = Vector(a), Vector(b), Vector(c), Vector(d)
+    fn = (b - a).cross(c - a)
+    if fn.length < 1e-12: return
+    fn.normalize()
+    L = G.setdefault(gname(g, show), [])
+    L.extend([(a, fn, uv[0]), (b, fn, uv[1]), (c, fn, uv[2]), (a, fn, uv[0]), (c, fn, uv[2]), (d, fn, uv[3])])
+
+
 def quad2(g, a, b, c, d, show=0):
     quad(g, a, b, c, d, None, show); quad(g, d, c, b, a, None, show)
 
@@ -245,7 +256,7 @@ def yaw_of(fx, fy): return math.atan2(fx, fy)        # the game's yaw of a way o
 def col_lines(f):
     for i, (lo, hi) in enumerate(COL): f.write('box %.3f %.3f %.3f %.3f %.3f %.3f%s\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1], ' see' if i in SEE else ''))
     for p in LIGHTS: f.write('light %.3f %.3f %.3f\n' % (p[0], p[2], -p[1]))
-    for p in LIGHTS_IN: f.write('lightin %.3f %.3f %.3f %.2f\n' % (p[0], p[2], -p[1], p[3] if len(p) > 3 else 1.0))
+    for p in LIGHTS_IN: f.write('lightin %.3f %.3f %.3f %.2f%s\n' % (p[0], p[2], -p[1], p[3] if len(p) > 3 else 1.0, ''.join(' ' + str(w) for w in p[4:])))     # (extra words: `spot dx dy dz in out [sky|wash]`, game axes)
     for p in BEACONS: f.write('beacon %.3f %.3f %.3f\n' % (p[0], p[2], -p[1]))
     for (x0, y0, x1, y1, top) in SHELTERS: f.write('shelter %.3f %.3f %.3f %.3f %.3f\n' % (min(x0, x1), -max(y0, y1), max(x0, x1), -min(y0, y1), top))
 

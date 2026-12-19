@@ -156,7 +156,7 @@ layout(set = 0, binding = 25, std430) readonly buffer VoxShapeDir {
 const uint kVoxEmpty = 0xFFFFFFFFu;
 
 // Bound texture arrays (must match kTextureCount on the C++ side).
-const int kTextureCount = 63;     // +1 for kTexProcGrass (slot 12); 55, 56: the MetaHuman identities (vk_engine.h kTexMetaHuman); 57, 58, 59: the shopping centre (kTexMall: granite, atlas, brand atlas)
+const int kTextureCount = 67;     // +1 for kTexProcGrass (slot 12); 55, 56: the MetaHuman identities (vk_engine.h kTexMetaHuman); 57, 58, 59: the shopping centre (kTexMall: granite, atlas, brand atlas)
 // Procedurally-baked terrain material slots (see bake_terrain_materials
 // in world.cpp). Must match kTexRock/.. in vk_engine.h.
 const int kMatRock  = 7;
@@ -308,6 +308,7 @@ layout(push_constant) uniform PC {
 #include "gse_kit.glsl"         // the launch site's instruments and fittings: their atlas (binding 68), painted steel, fasteners (texture index -26 .. -29)
 #include "thatch_finish.glsl"   // a straw roof: stalks, cut ends, the eave's hanging stalks (texture index -30 .. -32)
 #include "skin_finish.glsl"     // the story lizard's skin, its eye, its field stone (texture index -34 .. -36)
+#include "nuke_finish.glsl"     // the power station's world-space weathering on its concrete / cladding (texture slots 63, 64)
 // (set by the surface branches for the paste below: the material's own height 0..1 where it
 //  knows one (-1: taken from the colour), a rock (its ground line, metres))
 float g_gp_h = -1.0;
@@ -1343,6 +1344,7 @@ void main() {
         if (is_mesh_draw && kit_any(albedo_idx_raw) && g_people_mat <= 0) kit_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);     // (gse_kit.glsl)
         if (is_mesh_draw && th_any(albedo_idx_raw) && g_people_mat <= 0) th_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);       // (thatch_finish.glsl)
         if (is_mesh_draw && sk_any(albedo_idx_raw) && g_people_mat <= 0) sk_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);       // (skin_finish.glsl)
+        if (is_mesh_draw && nk_any(albedo_idx_raw)) nk_surface(albedo_idx_raw, vWorldPos, N, albedo);                                   // (nuke_finish.glsl)
         // The story sheet uses the wind channel with five extra phase cycles.
         bool sheet_fabric = is_mesh_draw && DRAW_GRASS.y > 0.5 && albedo_idx_raw == -1 && vUv.y > 20.0;
         if (sheet_fabric) {

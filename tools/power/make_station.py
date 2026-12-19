@@ -24,6 +24,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT = os.path.join(ROOT, 'assets', 'places', 'power_station')
 os.makedirs(OUT, exist_ok=True)
 exec(open(os.path.join(ROOT, 'tools', 'power', 'power_lib.py')).read())
+# THE INSIDES (2026-12-19): the turbine hall and the annex's rooms -> station_in.mesh (zones ih_* / ia_*), streamed near only
+exec(open(os.path.join(ROOT, 'tools', 'power', 'station_inside.py'), encoding='utf-8').read())
 # PAINT (2026-12-11; engine/paint.h): the markings on the roads and the forecourt - edge lines, centre dashes, the car
 # park's bays, the stop line and STOP before the lock, the stripes before the anti-vehicle blocks - are station.paint,
 # projected onto the asphalt by the engine, no longer triangles of the model. (The yellow edge of the wedge barriers'
@@ -37,6 +39,7 @@ HX, HY = 140.0, 300.0     # the plot's half sizes
 TOP = 0.06                # the paving's top
 SPOTS = []; NODES = []; LINKS = []; SEATS = []
 TOWERS = []               # (x, y, mouth radius, height)
+DOOR_NO = [100]           # (round 3) the doors' numbers on their signs, counted as they are made
 NAME = 'CAPE VIBE NUCLEAR POWER STATION'
 OPERATOR = 'COASTAL GRID AUTHORITY'
 
@@ -108,7 +111,7 @@ def ground():
     road(-88.0, -60.0, -88.0, 140.0, 6.0, centre=False)    # the transformers' road
     road(18.0, -60.0, 18.0, 140.0, 6.0, centre=False)      # between the hall and the reactors
     # concrete aprons round the reactors and the hall
-    rect('p_conc', -60.0, -45.0, 132.0, 130.0, TOP + 0.015)
+    rect('p_apron', -60.0, -45.0, 132.0, 130.0, TOP + 0.015)      # (2026-12-19: the old cast slab texture - the walls' streaked concrete smeared on the flat)
     # the patrol strip between the fences: raked sand
     zone('strip')
     for i in range(len(INNER)):
@@ -236,7 +239,7 @@ def cooling_tower(cx, cy, name, H=150.0, far=False):
     zone(name)
     seg = 24 if far else 72
     lint = 9.5
-    step = 12.0 if far else 1.6
+    step = 12.0 if far else 1.0          # (2026-12-19: a lift of the climbing formwork every metre, as built)
     zs = [lint]
     while zs[-1] + step < H - 0.5: zs.append(zs[-1] + step)
     zs.append(H)
@@ -245,7 +248,7 @@ def cooling_tower(cx, cy, name, H=150.0, far=False):
     lathe('p_conc', cx, cy, [(ct_radius(z, H), z) for z in ([lint] + list(range(12, int(H), 3 if not far else 14)) + [H])], seg)
     if not far:
         for k in range(1, len(zs) - 1):
-            if k % 6 == 0: lathe('p_conc_b', cx, cy, [(ct_radius(zs[k], H) + 0.03, zs[k]), (ct_radius(zs[k + 1], H) + 0.03, zs[k + 1])], seg, show=1200)
+            if k % 10 == 0: lathe('p_conc_b', cx, cy, [(ct_radius(zs[k], H) + 0.03, zs[k]), (ct_radius(zs[k + 1], H) + 0.03, zs[k + 1])], seg, show=1200)
             if k % 2 == 0: lathe('p_form', cx, cy, [(ct_radius(zs[k], H) + 0.045, zs[k] - 0.05), (ct_radius(zs[k], H) + 0.045, zs[k] + 0.05)], seg, show=500)
     rtop = ct_radius(H, H)
     if far:
@@ -361,6 +364,9 @@ def building(name, x0, y0, x1, y1, h, wall='p_clad', plinth=1.2, roof='p_roof', 
         box('p_galv', (min(a[0], b[0]) - 0.12, min(a[1], b[1]) - 0.12, h - 0.3), (max(a[0], b[0]) + 0.12, max(a[1], b[1]) + 0.12, h + parapet - 0.3))
     if col: collide((x0, y0, 0.0), (x1, y1, h))
     SHELTERS.append((x0, y0, x1, y1, h))
+    # (round 3) moss and splash dirt at the foot of the north face, lightning rods on the roof's corners
+    quad('p_moss', (x1, y1 + 0.17, TOP), (x0, y1 + 0.17, TOP), (x0, y1 + 0.17, TOP + 0.35), (x1, y1 + 0.17, TOP + 0.35), None, 200)
+    for (cx, cy) in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)): cyl('p_galv', (cx, cy, h + parapet - 0.3), (cx, cy, h + parapet + 1.2), 0.012, 4, show=200)
 
 
 def door(g, x, y, face, w=1.1, h=2.2, lamp=True):
@@ -372,6 +378,17 @@ def door(g, x, y, face, w=1.1, h=2.2, lamp=True):
     if lamp:
         box('p_lamp_w', (x + fx * 0.1 - 0.12, y + fy * 0.1 - 0.12, h + 0.35), (x + fx * 0.22 + 0.12, y + fy * 0.22 + 0.12, h + 0.5), bottom=True, show=500)
         LIGHTS_IN.append((x + fx * 1.2, y + fy * 1.2, h + 0.2, 0.6))
+    # (round 3) a canopy over it, the card reader and intercom beside it, the building's door number
+    DOOR_NO[0] += 1
+    c0 = o + Vector((0, 0, h - TOP + 0.55))
+    a_ = c0 - r * (w / 2 + 0.35); b_ = c0 + r * (w / 2 + 0.35)
+    box('p_galv', (min(a_.x, b_.x, a_.x + fx * 1.1) - 0.0, min(a_.y, b_.y, a_.y + fy * 1.1), c0.z), (max(a_.x, b_.x, b_.x + fx * 1.1), max(a_.y, b_.y, b_.y + fy * 1.1), c0.z + 0.12), bottom=True, show=500)
+    rd = o + r * (w / 2 + 0.25) + Vector((0, 0, 1.2 - TOP))
+    box('p_paint_k', (rd.x - 0.05 - abs(fx) * 0.02, rd.y - 0.05 - abs(fy) * 0.02, rd.z), (rd.x + 0.05 + abs(fx) * 0.02, rd.y + 0.05 + abs(fy) * 0.02, rd.z + 0.14), show=80)
+    box('p_led_g', (rd.x - 0.015 + fx * 0.03, rd.y - 0.015 + fy * 0.03, rd.z + 0.1), (rd.x + 0.015 + fx * 0.03, rd.y + 0.015 + fy * 0.03, rd.z + 0.12), show=80)
+    box('p_alu', (rd.x - 0.06 - abs(fx) * 0.02, rd.y - 0.06 - abs(fy) * 0.02, rd.z + 0.25), (rd.x + 0.06 + abs(fx) * 0.02, rd.y + 0.06 + abs(fy) * 0.02, rd.z + 0.45), show=80)
+    tp = o - r * (w / 2 + 0.3) + Vector((0, 0, h - TOP - 0.1)) + Vector((fx * 0.02, fy * 0.02, 0))
+    text('p_paint_k', '%d' % DOOR_NO[0], tuple(tp), tuple(r), (0, 0, 1), 0.16, show=80, out=(fx, fy, 0))
 
 
 def louvre(x, y, z0, z1, face, w, g='p_galv', show=350):
@@ -383,6 +400,9 @@ def louvre(x, y, z0, z1, face, w, g='p_galv', show=350):
         quad2(g, o - r * w / 2 + f * 0.03 + Vector((0, 0, z)), o + r * w / 2 + f * 0.03 + Vector((0, 0, z)), o + r * w / 2 + f * 0.14 + Vector((0, 0, z + 0.16)), o - r * w / 2 + f * 0.14 + Vector((0, 0, z + 0.16)), show)
     for s in (-1, 1): beam(g, o + r * s * w / 2 + f * 0.08 + Vector((0, 0, z0)), o + r * s * w / 2 + f * 0.08 + Vector((0, 0, z1)), 0.08, 0.16, show=show)
     quad('p_paint_k', o - r * w / 2 + f * 0.02 + Vector((0, 0, z0)), o + r * w / 2 + f * 0.02 + Vector((0, 0, z0)), o + r * w / 2 + f * 0.02 + Vector((0, 0, z1)), o - r * w / 2 + f * 0.02 + Vector((0, 0, z1)))
+    # (round 3) the dirt the air leaves below it
+    zb = max(TOP + 0.2, z0 - 2.2)
+    quad('p_streak', o - r * w * 0.45 + f * 0.015 + Vector((0, 0, zb)), o + r * w * 0.45 + f * 0.015 + Vector((0, 0, zb)), o + r * w / 2 + f * 0.015 + Vector((0, 0, z0)), o - r * w / 2 + f * 0.015 + Vector((0, 0, z0)), None, 500)
 
 
 def reactor(cx, cy, name, far=False):
@@ -465,8 +485,11 @@ def turbine_hall(far=False):
     x0, y0, x1, y1, h = -45.0, -35.0, -5.0, 125.0, 30.0
     if far:
         box('p_clad', (x0, y0, 0.0), (x1, y1, h)); return
-    box('p_conc', (x0 - 0.2, y0 - 0.2, TOP), (x1 + 0.2, y1 + 0.2, 6.0), top=False)
-    box('p_clad', (x0, y0, 6.0), (x1, y1, h), top=False)
+    # (2026-12-19: the walls with their doorways - the south personnel door, the door to the annex - the inside is
+    # station_inside.py's; the old solid box collider is gone: hall_colliders)
+    sd, wd = HALL_DOOR_S, HALL_DOOR_W
+    shell_faces('p_conc', x0 - 0.2, y0 - 0.2, x1 + 0.2, y1 + 0.2, TOP, 6.0, [('s', sd[0], sd[1], 0.0, TOP + sd[2]), ('w', wd[0], wd[1], 0.0, TOP + wd[2])])
+    shell_faces('p_clad', x0, y0, x1, y1, 6.0, h, [])
     box('p_clad_b', (x0 - 0.05, y0 - 0.05, h - 3.2), (x1 + 0.05, y1 + 0.05, h - 1.2), top=False)
     # a shallow pitched roof with a ridge ventilator
     xm = (x0 + x1) / 2
@@ -498,18 +521,27 @@ def turbine_hall(far=False):
     # the south gable: the great door for the turbine rotors, a personnel door, the station's name
     quad('p_paint_g', (xm - 5.0, y0 - 0.08, TOP), (xm + 5.0, y0 - 0.08, TOP), (xm + 5.0, y0 - 0.08, 10.0), (xm - 5.0, y0 - 0.08, 10.0))
     for k in range(9): beam('p_steel', (xm - 5.0, y0 - 0.12, 1.0 + k * 1.05), (xm + 5.0, y0 - 0.12, 1.0 + k * 1.05), 0.06, show=300)
-    door('p_paint_g', xm + 9.0, y0, (0, -1))
+    doorway(sd[0], y0 - 0.1, (0, -1), sd[1], sd[2], 'p_galv', 500)
+    box('p_lamp_w', (sd[0] - 0.12, y0 - 0.34, TOP + sd[2] + 0.35), (sd[0] + 0.12, y0 - 0.1, TOP + sd[2] + 0.5), bottom=True, show=500)
+    LIGHTS_IN.append((sd[0], y0 - 1.2, TOP + sd[2] + 0.2, 0.6))
+    box('p_conc', (sd[0] - 1.2, y0 - 1.5, TOP), (sd[0] + 1.2, y0, TOP + 0.03))
     text('p_paint_k', 'TURBINE HALL', (xm, y0 - 0.1, 12.5), (1, 0, 0), (0, 0, 1), 1.6, show=500, out=(0, -1, 0))
     windows_row('p_galv', 'p_win', (x0 + 4.0, y0), (x1 - 4.0, y0), 16.0, 24.0, 6, lit_every=2)
     windows_row('p_galv', 'p_win', (x1 - 4.0, y1), (x0 + 4.0, y1), 16.0, 24.0, 6, lit_every=3)
-    collide((x0, y0, 0.0), (x1, y1, h + 2.0)); SHELTERS.append((x0, y0, x1, y1, h))
-    # the electrical annex along the west side; stair towers at the corners
+    SHELTERS.append((x0, y0, x1, y1, h))
+    # the electrical annex along the west side; stair towers at the corners (its door at y0 + 12 is open: the change room)
     zone('annex')
-    box('p_conc', (x0 - 12.2, y0 + 5.8, TOP), (x0, y1 - 5.8, 1.0), top=False)
-    box('p_clad', (x0 - 12.0, y0 + 6.0, 1.0), (x0, y1 - 6.0, 11.0)); box('p_clad_b', (x0 - 12.05, y0 + 5.95, 9.6), (x0, y1 - 5.95, 10.4), top=False)
+    ad = ANNEX_DOOR
+    shell_faces('p_conc', x0 - 12.2, y0 + 5.8, x0, y1 - 5.8, TOP, 1.0, [('w', ad[0], ad[1], 0.0, TOP + ad[2]), ('e', wd[0], wd[1], 0.0, TOP + wd[2])])
+    shell_faces('p_clad', x0 - 12.0, y0 + 6.0, x0, y1 - 6.0, 1.0, 11.0, [('w', ad[0], ad[1], 0.0, TOP + ad[2]), ('e', wd[0], wd[1], 0.0, TOP + wd[2])], top=True)
+    box('p_clad_b', (x0 - 12.05, y0 + 5.95, 9.6), (x0, y1 - 5.95, 10.4), top=False)
     windows_row('p_galv', 'p_win', (x0 - 12.0, y1 - 8.0), (x0 - 12.0, y0 + 8.0), 6.2, 8.2, 28, lit_every=3, show=700)
-    for yy in (y0 + 12.0, 45.0, y1 - 12.0): door('p_paint_g', x0 - 12.0, yy, (-1, 0))
-    collide((x0 - 12.0, y0 + 6.0, 0.0), (x0, y1 - 6.0, 11.0))
+    for yy in (45.0, y1 - 12.0): door('p_paint_g', x0 - 12.0, yy, (-1, 0))
+    doorway(x0 - 12.1, ad[0], (-1, 0), ad[1], ad[2], 'p_galv', 500)
+    box('p_lamp_w', (x0 - 12.34, ad[0] - 0.12, TOP + ad[2] + 0.35), (x0 - 12.1, ad[0] + 0.12, TOP + ad[2] + 0.5), bottom=True, show=500)
+    LIGHTS_IN.append((x0 - 13.2, ad[0], TOP + ad[2] + 0.2, 0.6))
+    text('p_paint_k', 'STAFF ENTRANCE', (x0 - 12.03, ad[0], TOP + ad[2] + 0.9), (0, -1, 0), (0, 0, 1), 0.22, show=200, out=(-1, 0, 0))
+    SHELTERS.append((x0 - 12.0, y0 + 6.0, x0, y1 - 6.0, 11.0))
     for (sx, sy) in ((x0 - 3.0, y0 - 5.0), (x1 - 3.0, y1)):
         box('p_conc', (sx, sy, TOP), (sx + 6.0, sy + 5.0, h + 3.0), col=True)
         windows_row('p_galv', 'p_win', (sx + 0.5, sy if sy < 0 else sy + 5.0), (sx + 5.5, sy if sy < 0 else sy + 5.0), 3.0, h, 1, show=600) if sy < 0 else None
@@ -576,6 +608,14 @@ def pipe_rack(a, b, h=6.0, name='rack', pipes=((-1.4, 0.35, 'p_pipe'), (-0.5, 0.
                 beam('p_steel', (x + nx * sg, y + ny * sg, h), (x2 + nx * sg, y2 + ny * sg, h), 0.16)
     for (off, r, g) in pipes:
         cyl(g, (xa + nx * off, ya + ny * off, h + 0.12 + r), (xb + nx * off, yb + ny * off, h + 0.12 + r), r, 10)
+    # (round 3) colour bands and flow arrows on the pipes every 6 m, insulation jacket seams
+    for (off, r, g) in pipes:
+        for k in range(1, int(L / 6.0)):
+            sx_, sy_ = xa + ux * k * 6.0 + nx * off, ya + uy * k * 6.0 + ny * off
+            band = 'p_paint_g' if g == 'p_pipe' else 'p_paint_b' if g == 'p_galv' else 'p_paint_r'
+            cyl(band, (sx_ - ux * 0.15, sy_ - uy * 0.15, h + 0.12 + r), (sx_ + ux * 0.15, sy_ + uy * 0.15, h + 0.12 + r), r * 1.03, 10, caps=False, show=200)
+            tip = (sx_ + ux * 0.75, sy_ + uy * 0.75, h + 0.12 + r * 2.04)
+            tri('p_paint_w', (sx_ + ux * 0.3 - nx * r * 0.5, sy_ + uy * 0.3 - ny * r * 0.5, h + 0.12 + r * 2.04), tip, (sx_ + ux * 0.3 + nx * r * 0.5, sy_ + uy * 0.3 + ny * r * 0.5, h + 0.12 + r * 2.04), None, 80)
     for (off, r, g) in pipes[:2]:
         cyl(g, (xa + nx * off, ya + ny * off, h + 1.35 + r * 0.7), (xb + nx * off, yb + ny * off, h + 1.35 + r * 0.7), r * 0.7, 8)
 
@@ -1145,6 +1185,12 @@ def people():
     for (x, y, fx, fy) in ((108.0, -254.5, 0, -1), (86.0, -262.0, 1, 0)): SPOTS.append(('group', x, y, TOP, fx, fy))
 
 
+# THE EXTERIOR'S DETAIL AND THE INSTANCED FITTINGS (2026-12-19, round 2): redefines light_mast and cctv as plots of designs
+exec(open(os.path.join(ROOT, 'tools', 'power', 'station_detail.py'), encoding='utf-8').read())
+# ROUND 3 (2026-12-19): the yard's, the buildings' and the rooms' objects, wear, the night lighting
+exec(open(os.path.join(ROOT, 'tools', 'power', 'station_props.py'), encoding='utf-8').read())
+exec(open(os.path.join(ROOT, 'tools', 'power', 'station_inside3.py'), encoding='utf-8').read())
+
 # ================================================================== BUILD
 ground()
 fences()
@@ -1153,6 +1199,9 @@ cooling_tower(62.0, 215.0, 'ct2')
 reactor(60.0, 85.0, 'unit1')
 reactor(60.0, 5.0, 'unit2')
 turbine_hall()
+build_insides()
+round3_insides()
+detail_hall_glass()
 stack(106.0, 52.0)
 small_plant()
 transformer_yard()
@@ -1162,8 +1211,13 @@ offices()
 security()
 sea_works()
 people()
+detail_all()
+props_all()
 
-tris = write_mesh(os.path.join(OUT, 'station.mesh'))
+INSIDE = {g: v for g, v in G.items() if g.startswith(('ih_', 'ia_'))}
+in_tris = write_mesh(os.path.join(OUT, 'station_in.mesh'), INSIDE)
+print('INSIDE', in_tris, 'triangles in', len(INSIDE), 'groups')
+tris = write_mesh(os.path.join(OUT, 'station.mesh'), {g: v for g, v in G.items() if g not in INSIDE})
 paint_write(os.path.join(OUT, 'station.paint'), 5101, "the power station's markings, in the place's frame (as station.col). Written by tools/power/make_station.py.")
 HALF_X, HALF_Z, SLAB_TOP = 140.0, 300.0, 0.06      # (the plot and its paving's top: engine/power_station.h)
 with open(os.path.join(OUT, 'station.col'), 'w') as f:
@@ -1188,6 +1242,7 @@ with open(os.path.join(OUT, 'station.nav'), 'w') as f:
     for (nm, x, y, z) in NODES: f.write('node %s %.3f %.3f %.3f\n' % (nm, x, z, -y))
     for (a, b) in LINKS: f.write('link %s %s\n' % (a, b))
     for (k, x, y, z, fx, fy) in SPOTS: f.write('spot %s %.3f %.3f %.3f %.4f\n' % (k, x, z, -y, yaw_of(fx, fy)))
+print('PLOTS', write_designs(OUT, os.path.join(OUT, 'place.pkg')), 'of', len(_DESIGNS), 'designs')
 zones = {}
 for g, v in G.items(): zones[g.split('.')[0]] = zones.get(g.split('.')[0], 0) + len(v) // 3
 print('STATION', tris, 'triangles in', len(G), 'groups,', len(zones), 'zones;', 'colliders', len(COL), 'lights', len(LIGHTS), len(LIGHTS_IN), 'beacons', len(BEACONS), 'spots', len(SPOTS))
@@ -1205,7 +1260,32 @@ for (x, y, z) in BEACONS[::4]:
     zone('far'); ball('p_lamp_r', (x, y, z), 0.9, 6, 4)
 far_tris = write_mesh(os.path.join(OUT, 'station_far.mesh'))
 print('FAR', far_tris, 'triangles')
-FAR = dict(G); G.clear(); G.update(FULL)
+FAR = dict(G); G.clear()
+# THE MIDDLE LEVEL (2026-12-19, the owner: "at least 3 real levels"): station_mid.mesh, drawn 1.4 .. 4.5 km - the big
+# shapes as the near model has them (the cooling towers' shells, ribs and inlet columns, the domes and buttresses, the
+# stack) and the rest of the plot as plain blocks; no fences, plant, signs or small detail. Every group without a
+# distance suffix: the engine's own index-list levels of each part thin it further with distance.
+_side = (list(COL), list(LIGHTS), list(LIGHTS_IN), list(BEACONS), list(SHELTERS), list(TOWERS))
+cooling_tower(-62.0, 215.0, 'mid_ct1'); cooling_tower(62.0, 215.0, 'mid_ct2')
+reactor(60.0, 85.0, 'mid_unit1'); reactor(60.0, 5.0, 'mid_unit2')
+stack(106.0, 52.0)
+G_mid = {}
+for g, v in G.items():
+    base = g.split('@')[0]
+    if not g.startswith('mid_') and not g.startswith('stack'): continue
+    if '@' in g and int(g.split('@')[1]) <= 500: continue         # (the near model's fine detail stays out)
+    G_mid.setdefault('mid.' + base.split('.', 1)[1], []).extend(v)
+G.clear()
+turbine_hall(far=True)
+zone('mid')
+box('p_conc_w', (88.0, 108.0, 0.0), (128.0, 134.0, 22.0)); box('p_render', (76.0, -206.0, 0.0), (126.0, -186.0, 11.4)); box('p_clad', (100.0, 150.0, 0.0), (132.0, 176.0, 12.0))
+box('p_clad', (-57.0, -29.0, 0.0), (-45.0, 119.0, 11.0)); rect('p_gravel', -HX, -HY, HX, HY, TOP)
+quad('p_conc_d', (HX, -HY, -16.0), (HX, HY, -16.0), (HX, HY, TOP), (HX, -HY, TOP))
+for g, v in G.items(): G_mid.setdefault('mid.' + g.split('.', 1)[1].split('@')[0], []).extend(v)
+COL[:], LIGHTS[:], LIGHTS_IN[:], BEACONS[:], SHELTERS[:], TOWERS[:] = [list(x) for x in _side]
+mid_tris = write_mesh(os.path.join(OUT, 'station_mid.mesh'), G_mid)
+print('MID', mid_tris, 'triangles in', len(G_mid), 'groups')
+G.clear(); G.update(FULL)
 
 PREVIEW = {
     'p_conc': (0.62, 0.61, 0.58), 'p_conc_b': (0.58, 0.57, 0.54), 'p_conc_d': (0.40, 0.40, 0.38), 'p_conc_in': (0.22, 0.22, 0.21), 'p_conc_w': (0.74, 0.73, 0.70), 'p_conc_w2': (0.70, 0.69, 0.66),
@@ -1216,12 +1296,23 @@ PREVIEW = {
     'p_win': (0.10, 0.15, 0.20), 'p_win_lit': (0.95, 0.85, 0.55), 'p_lamp_w': (1.0, 0.97, 0.9), 'p_lamp_r': (1.0, 0.1, 0.05), 'p_lamp_a': (1.0, 0.55, 0.05), 'p_insul': (0.36, 0.20, 0.14),
     'p_insul_g': (0.55, 0.60, 0.60), 'p_alu': (0.78, 0.79, 0.80), 'p_pipe': (0.68, 0.70, 0.71), 'p_pipe_y': (0.85, 0.65, 0.08), 'p_water': (0.05, 0.14, 0.16), 'p_foam': (0.75, 0.82, 0.82),
     'p_cabin': (0.84, 0.84, 0.80),
+    # the insides (station_inside.py)
+    'p_clad_i': (0.60, 0.62, 0.62), 'p_dado': (0.30, 0.36, 0.34), 'p_roof_i': (0.55, 0.56, 0.57), 'p_floor': (0.46, 0.52, 0.48), 'p_steel_b': (0.16, 0.30, 0.42),
+    'p_cable': (0.05, 0.05, 0.05), 'p_tg': (0.20, 0.34, 0.48), 'p_tg_d': (0.12, 0.20, 0.28), 'p_gen': (0.22, 0.40, 0.30), 'p_gen_d': (0.14, 0.26, 0.20),
+    'p_cab': (0.78, 0.78, 0.74), 'p_led_g': (0.1, 1.0, 0.2), 'p_led_r': (1.0, 0.1, 0.1), 'p_led_w': (1, 1, 1), 'p_led_a': (1.0, 0.6, 0.1), 'p_lamp_in': (1, 1, 0.95),
+    'p_panel_lt': (1, 1, 0.95), 'p_screen': (0.25, 0.45, 0.65), 'p_screen_big': (0.18, 0.32, 0.45), 'p_exit': (0.05, 0.6, 0.25), 'p_mimic_w': (0.9, 0.9, 0.88),
+    'p_mimic_g': (0.1, 0.55, 0.2), 'p_mimic_r': (0.7, 0.1, 0.08), 'p_panel': (0.72, 0.73, 0.70), 'p_panel_d': (0.42, 0.44, 0.45), 'p_wall_i': (0.85, 0.84, 0.80),
+    'p_vinyl': (0.55, 0.56, 0.54), 'p_carpet': (0.25, 0.27, 0.30), 'p_ceil': (0.92, 0.92, 0.90), 'p_cork': (0.55, 0.40, 0.25), 'p_locker': (0.40, 0.50, 0.62),
+    'p_locker_b': (0.75, 0.62, 0.12), 'p_wood': (0.62, 0.48, 0.32), 'p_mirror': (0.7, 0.75, 0.8), 'p_cover': (0.85, 0.40, 0.05), 'p_desk': (0.75, 0.74, 0.70),
+    'p_phone': (0.1, 0.1, 0.1), 'p_fabric': (0.12, 0.13, 0.15), 'p_cell': (0.70, 0.72, 0.68),
 }
 if PREVIEWS:
     try:
         preview(os.path.join(OUT, 'preview_station_'), [
             ('air', (330.0, -520.0, 300.0), (0.0, 0.0, 30.0), 28.0), ('gate', (66.0, -275.0, 3.0), (58.0, -225.0, 2.5), 22.0), ('towers', (0.0, 60.0, 30.0), (-30.0, 215.0, 60.0), 20.0),
             ('reactor', (140.0, -40.0, 20.0), (40.0, 50.0, 25.0), 24.0), ('switch', (-140.0, -300.0, 30.0), (-70.0, -190.0, 6.0), 24.0), ('fence', (-150.0, -200.0, 5.0), (-128.0, -120.0, 2.0), 24.0),
-            ('tx', (-110.0, 60.0, 9.0), (-71.0, 85.0, 4.0), 24.0), ('sea', (260.0, 60.0, 30.0), (120.0, 60.0, 10.0), 20.0), ('bay', (-120.0, -190.0, 4.0), (-80.0, -214.0, 6.0), 20.0)], PREVIEW)
+            ('tx', (-110.0, 60.0, 9.0), (-71.0, 85.0, 4.0), 24.0), ('sea', (260.0, 60.0, 30.0), (120.0, 60.0, 10.0), 20.0), ('bay', (-120.0, -190.0, 4.0), (-80.0, -214.0, 6.0), 20.0),
+            ('hall_in', (-10.0, -30.0, 8.0), (-28.0, 40.0, 5.0), 18.0), ('hall_in2', (-40.0, 110.0, 12.0), (-22.0, 50.0, 4.0), 18.0),
+            ('ctrl', (-48.5, 32.5, 1.7), (-55.0, 52.0, 1.2), 16.0), ('lockers', (-48.2, -27.5, 1.7), (-54.0, -12.0, 1.0), 16.0), ('corridor', (-46.2, -27.0, 1.7), (-46.2, 40.0, 1.5), 18.0)], PREVIEW)
     except Exception as e:
         import traceback; traceback.print_exc()

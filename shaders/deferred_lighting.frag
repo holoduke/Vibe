@@ -157,7 +157,7 @@ layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial l
 #include "light_list.glsl"
 #define RL_SHADOW 2                // (2026-12-14: the lamps in a wet mesh road shadowed - rl_visible below closest_hit)
 #include "rain_light.glsl"         // the lamps mirrored in a wet road (the wet road, below)
-#define LP_TEX_COUNT 63
+#define LP_TEX_COUNT 67
 layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
 vec3 lp_hit_albedo(vec3 guess) {
     if ((scene.lp_flags.x & 8) == 0 || g_rq_inst < 0 || g_rq_inst == scene.lp_flags.z) return guess;   // (the ground: the guess - its colour is the terrain shader's)

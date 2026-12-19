@@ -25,7 +25,7 @@
 namespace vibe::nheight {
 
 constexpr uint32_t kBinding = 74;
-constexpr int kMaxSlots = 64;
+constexpr int kMaxSlots = 72;      // (>= VulkanEngine::kTextureCount)
 
 bool split_on();
 // The label a normal map's height is uploaded under: "office/normal" -> "office/relief", "foliage/timber_n" ->
