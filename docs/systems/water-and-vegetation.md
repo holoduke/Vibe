@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Breaking waves and foam drift
+
+The [wind wave simulation](../../shaders/water_sim.comp) uses a positive spatial phase in its inverse transform. A negative time phase makes the dominant waves run with the wind, and a quarter-cycle offset moves neighbouring parcels towards each crest. Wave frequencies use whole cycles per hour to match the animation clock. The same transform supplies the smaller ripples on other bodies of water.
+
+The 41 m and 13.7 m bands keep foam coverage in the fourth channel of the displacement texture. Once the row transform is complete, the column transform reuses the spectrum image to hold the new positions and the previous foam. The gradient pass can then read those neighbours and write the new coverage without sampling its own output. The [dispatch order](../../src/engine/vk_engine/water/water_sim.cpp) and texture sizes stay the same.
+
+[Breaking and drift](../../shaders/sea_breakers.glsl) use the local compression of the water surface. Wind transports the bubbles across the moving wave particles. Their concentration rises during a break and decays exponentially after it. The [water shader](../../shaders/terrain_rm_main_water.glsl) reads this history while locating each parcel, blends the residue into fresh whitecaps and fades it before the patch is smaller than a pixel. Fine crossing ripples come from a filtered, rotated copy of the short wave band.
+
+The `[water]` tests exercise downwind propagation, compression at a crest, the hourly clock wrap, transport in both directions and decay at 30, 60 and 120 frames per second.
+
+On 2026-12-19 the median of the final four `w_terrain_water` reports at 1280 × 720 increased by about 0.02 ms in daylight at 14 m/s, 0.05 ms in rain at 16 m/s and 0.01 ms in moonlight at 5.5 m/s. The separate `water_sim` medians changed by at most 0.02 ms. Each pair used the same camera and capture schedule. The four-second motion capture was excluded from the timings.
+
 ## Sea light and foam
 
 [Sea optics](../../shaders/sea_optics.glsl) uses the depth below the local still water level to blend between shallow coastal water and open sea. A passing wave changes the path length through the water while the seabed determines the sediment colour. Red light fades fastest. The [water pass](../../shaders/terrain_rm_main_water.glsl) filters the sunlight reaching the bed and the light returning along the refracted view ray. The same coefficients apply to light scattered inside the water. The river mouth blends back into the existing current and sediment model.

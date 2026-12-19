@@ -10,12 +10,70 @@ using namespace vibe;
 using Catch::Matchers::WithinAbs;
 
 namespace sea_test {
+using glm::abs;
 using glm::clamp;
+using glm::cos;
+using glm::exp;
+using glm::fract;
 using glm::max;
 using glm::mix;
+using glm::round;
+using glm::sin;
 using glm::smoothstep;
+using glm::vec2;
 using glm::vec3;
+using glm::vec4;
+#include "../shaders/sea_breakers.glsl"
 #include "../shaders/sea_optics.glsl"
+}
+
+TEST_CASE("A wind wave travels downwind and crowds particles toward its crest", "[water]") {
+    using namespace sea_test;
+    // One inverse transform component, with unit wave number along +x.
+    const auto sample = [](float x, float time) {
+        vec2 h = sea_phase(time);
+        vec2 axis(glm::cos(x), -glm::sin(x));
+        return vec2(dot(h, axis), dot(sea_horizontal(h), axis));
+    };
+    for (float t : {0.f, 0.41f, 1.57f, 4.f}) {
+        CHECK_THAT(sample(t, t).x, WithinAbs(1.f, 1e-5));
+        CHECK(sample(t - .15f, t).y > 0.f);
+        CHECK(sample(t + .15f, t).y < 0.f);
+        CHECK(sample(t + 3.f, t).y < 0.f);
+        CHECK(sample(t + 3.3f, t).y > 0.f);
+    }
+    for (float omega : {1.23f, 6.4f, 17.f, 40.f}) {
+        CHECK(sea_angle(omega, 3600.f) == sea_angle(omega, 0.f));
+        const auto before = sea_phase(sea_angle(omega, 3600.f - 0.015625f));
+        const auto after = sea_phase(sea_angle(omega, 0.015625f));
+        CHECK_THAT(before.x, WithinAbs(after.x, .01f));
+        CHECK_THAT(before.y, WithinAbs(-after.y, .01f));
+    }
+}
+
+TEST_CASE("Crest foam drifts downwind and dissipates independently of frame rate", "[water]") {
+    using namespace sea_test;
+    const vec4 neighbours(1.f, 0.f, 0.f, .5f);
+    CHECK_THAT(sea_drift(0.f, neighbours, {.2f, -.3f}), WithinAbs(.35f, 1e-6));
+    CHECK(sea_drift(0.f, neighbours, {-.2f, .3f}) == 0.f);
+    CHECK_THAT(sea_drift(.2f, vec4(.2f), {3.f, -4.f}), WithinAbs(.2f, 1e-6));
+    CHECK_THAT(sea_drift(0.f, neighbours, {4.f, -4.f}), WithinAbs(.75f, 1e-6));
+    CHECK(sea_breaker(0.f, 1.f, 2.f, .05f) == 0.f);
+    CHECK(sea_breaker(0.f, -.5f, 18.f, .05f) == 0.f);
+    CHECK_THAT(sea_breaker(.5f, 1.f, 18.f, 0.f), WithinAbs(.5f, 1e-6));
+    for (int fps : {30, 60, 120}) {
+        float foam = 0.f;
+        const float dt = 1.f / fps;
+        for (int i = 0; i < fps; ++i) foam = sea_breaker(foam, .8f, 14.f, dt);
+        CHECK_THAT(foam, WithinAbs(sea_breaker(0.f, .8f, 14.f, 1.f), 1e-5));
+        CHECK(foam > .7f);
+        float peak = foam;
+        for (int i = 0; i < fps; ++i) foam = sea_breaker(foam, 0.f, 14.f, dt);
+        CHECK_THAT(foam, WithinAbs(sea_breaker(peak, 0.f, 14.f, 1.f), 1e-5));
+        CHECK(foam > .2f);
+        CHECK(foam < peak);
+        CHECK(sea_breaker(foam, 0.f, 14.f, 5.f) < .01f);
+    }
 }
 
 TEST_CASE("Sea light changes with the seabed and follows the local waterline", "[water]") {

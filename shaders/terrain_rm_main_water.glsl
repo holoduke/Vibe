@@ -106,6 +106,7 @@
         }
         float wt_sea_var = 0.0;     // the wind sea's slope variance hidden in the pixel (the glint's width; ww_fft_slope_var)
         float wt_fold = 0.0;        // the wind sea's fold (> 0 where its surface crowds together: whitecaps)
+        vec3 wt_parcel = vec3(wpos.xz, 0.0);  // original surface coordinates and surviving bubbles
         vec3 wnor;
         float pm_foam_tex = 1.0;  // 1 = no extra foam; <1 darkens
         // Style 0 = engine default (directional sum-of-sines); 1 = P_Malin
@@ -239,11 +240,12 @@
                     // (They replace the analytic wave field and trains below: VIBE_NO_FFT=1 brings those back.)
                     if (wt_sea_new) {
                         // (2026-12-01) At the undisplaced point that the choppy motion carried to this pixel
-                        // (water_waves.glsl ww_fft_undisplace - the geometry's own place, so crests and their
+                        // (water_waves.glsl ww_fft_parcel - the geometry's own place, so crests and their
                         // light agree), the long cascades faded toward the coast as the surface's height is
                         // (wt_fft_k: the slope of a wave the surface no longer has read as spikes on flat
                         // water), and the slope variance the footprint hides kept for the glint's width.
-                        vec2  up = ww_fft_undisplace(wpos.xz, foot, wt_fft_k);
+                        wt_parcel = ww_fft_parcel(wpos.xz, foot, wt_fft_k);
+                        vec2 up = wt_parcel.xy;
                         // (the long cascades' slopes are NOT faded toward the coast: v0.9.4 faded them with the height
                         //  and the owner found "the waves are almost gone" by the beach - the reference fades only
                         //  the displacement; its normals keep every cascade)
@@ -255,6 +257,18 @@
                         if (SW_ON(262144)) {
                             float curl = smoothstep(0.06, 0.74, sv.z);
                             sea_amp *= 1.0 + 0.23 * curl * smoothstep(0.1, 0.9, wt_depth);
+                            // Short crossing ripples ride the moving surface.
+                            // Reuse a filtered band at a fixed angle to the main
+                            // sea. A live wind rotation would slide it sideways.
+                            float detail = (1.0 - smoothstep(0.045, 0.24, foot)) *
+                                           smoothstep(0.04, 0.50, wt_depth) * smoothstep(1.0, 7.0, wt_W);
+                            if (detail > 0.0) {
+                                const mat2 crossSea = mat2(0.81915, -0.57358, 0.57358, 0.81915);
+                                vec4 small = ww_tap_xf(up, wt_gx, wt_gy, 2, crossSea, 0.71);
+                                float a = detail * (0.50 + 0.32 * curl);
+                                sv.xy += a * small.xy;
+                                sv.w += a * a * max(0.0, small.w - dot(small.xy, small.xy));
+                            }
                         }
                         g_sea = sv.xy * sea_amp;
                         wt_fold = sv.z * sea_k;
@@ -2760,12 +2774,13 @@
                 // breeze up - faint then, plain in a gale. VIBE_OLD_SEA_LOOK=1: as before.
                 if (SW_ON(262144)) {
                     float pxl  = max(t_water, 0.05) * 2.0 * scene.viewport.w;
-                    float lace = wt_sea_lace(wpos.xz - dr * 0.3, pxl);
+                    vec2 froth_p = mix(wt_parcel.xy, wpos.xz, far_k) - dr * 0.3;
+                    float lace = wt_sea_lace(froth_p, pxl);
                     float A    = clamp(f4 * (0.6 + 0.8 * tex) * 1.6 * mix(0.55, 1.0, smoothstep(5.0, 10.0, wt_W)), 0.0, 1.0);      // (a breeze breaks few crests)
                     // (a froth of small bubbles at the rim - a few pixels - so a cap's edge is frayed, not cut out)
                     // Keep bubbles attached to the drifting surface. Scaling world coordinates
                     // by camera distance made the foam race across a crest as the player moved.
-                    float fizz = (noise2((wpos.xz - dr * 0.3) * 20.0 + 3.7) - 0.5)
+                    float fizz = (noise2(froth_p * 20.0 + 3.7) - 0.5)
                                * (1.0 - smoothstep(0.012, 0.04, pxl));
                     // A dense cap sits in a thinner fringe of entrained air.
                     // Use the same crest and lace for both so they move together.
@@ -2773,6 +2788,12 @@
                     float core = smoothstep(0.70 - 0.55 * A, 1.04 - 0.42 * A, froth);
                     float fringe = smoothstep(0.15, 0.83, froth + 0.28 * A);
                     fold_foam = (0.66 * core + 0.25 * fringe) * smoothstep(0.035, 0.34, A);
+                    // Compressed crests make fresh white water. A broken,
+                    // semi-transparent raft remains on the receding face.
+                    float residue = smoothstep(0.02, 0.68, wt_parcel.z);
+                    float flecks = smoothstep(0.55 - 0.30 * residue, 0.83 - 0.18 * residue, froth);
+                    float trail = residue * (0.065 + 0.44 * flecks) * (0.60 + 0.70 * tex);
+                    fold_foam += (1.0 - fold_foam) * trail;
                     far_foam   = cov > 1e-4 ? smoothstep(thr, thr + 0.08, tex) * smoothstep(0.35, 0.65, lace) * 0.7 : 0.0;
                     fold_foam  = mix(fold_foam, far_foam, far_k);
                     vec2  wa = kWaterAxis, wc = vec2(-wa.y, wa.x);      // (2026-12-08: fixed axis - scene_ubo.glsl kWaterAxis)

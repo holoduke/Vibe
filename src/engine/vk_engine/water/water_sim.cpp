@@ -6,8 +6,8 @@
 //     standard wind length U^2 / g (the reference has ln(wind + 10)^2 / 9.8), waves against the wind damped, deep-water
 //     dispersion, choppy (horizontal) displacement. Each cascade holds its own band of wave
 //     numbers, so the four are one spectrum from 41 m waves down to 4 cm. Computed every frame:
-//     spectrum -> FFT along x -> FFT along z -> displacement (scene binding 52) -> slope, fold and
-//     height with mips (51; the mips are the distance filter, as the reference's). The
+//     spectrum -> FFT along x -> FFT along z -> displacement and foam (scene binding 52)
+//     plus slope, fold and slope variance with mips (51; the distance filter). The
 //     reference's per-cascade amplitudes are runtime values; here the long and the short cascades
 //     each get a gain so that the wind sea carries what the swell leaves of a fully developed sea's
 //     height (Hs = 0.21 U^2 / g) and its slope variance is 80 % of Cox-Munk (0.003 + 0.00512 W) - the rest
@@ -157,9 +157,10 @@ void free_img(VkDevice dev, VmaAllocator al, Img& im) {
 void barrier_all(VkCommandBuffer cmd) {
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-    mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT |
+                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT;
-    mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    mb.dstStageMask = mb.srcStageMask;
     mb.dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT;
     VkDependencyInfo dep{};
     dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -435,7 +436,8 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
     W.org = glm::floor((glm::vec2(eye.x, eye.z) - glm::vec2(half)) / kRipCell) * kRipCell;
     if (!W.have_org) W.prev_org = W.org + glm::vec2(1e6f);      // (first frame: everything new)
     W.have_org = true;
-    const float dt = std::clamp(anim_time_ - W.last_t, 0.0f, 0.05f);
+    const float elapsed = anim_time_ - W.last_t;
+    const float dt = std::clamp(elapsed < -1800.0f ? elapsed + 3600.0f : elapsed, 0.0f, 0.05f);
     W.last_t = anim_time_;
 
     Params P{};
@@ -559,8 +561,8 @@ void VulkanEngine::water_sim_update(VkCommandBuffer cmd) {
     };
     run(0, 0, 0, glm::vec4(0.0f), 1, kN, kCasc);         // spectrum
     run(1, 0, 0, glm::vec4(0.0f), kN, kCasc, 1);         // FFT along x
-    run(2, 0, 0, glm::vec4(0.0f), kN, kCasc, 1);         // FFT along z -> displacement
-    run(3, 0, 0, glm::vec4(0.0f), 1, kN, kCasc);         // slope, fold, height
+    run(2, 0, 0, glm::vec4(0.0f), kN, kCasc, 1);         // FFT along z, snapshot foam
+    run(3, 0, 0, glm::vec4(0.0f, 0.0f, dt, 0.0f), 1, kN, kCasc); // slope, fold, displacement and foam
     // the gradient's mips (the distance filter)
     for (uint32_t l = 1; l < kMips; ++l) {
         VkImageBlit b{};

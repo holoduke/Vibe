@@ -5,8 +5,8 @@
 // cascades (slope, fold, height with mips; the displacement) and the ripple field round the camera.
 //
 // The includer declares its samplers and names them before including (after scene_ubo.glsl):
-//   #define WW_GRAD <sampler2DArray>   slope xy, fold z, height w (scene binding 51)
-//   #define WW_DISP <sampler2DArray>   choppy x, height, choppy z (52)          (optional)
+//   #define WW_GRAD <sampler2DArray>   slope xy, fold z, mean square slope w (scene binding 51)
+//   #define WW_DISP <sampler2DArray>   choppy x, height, choppy z, foam (52)   (optional)
 //   #define WW_RIP  <sampler2D>        the ripple field: x height, y last step's (53) (optional)
 #ifndef VIBE_WATER_WAVES_GLSL
 #define VIBE_WATER_WAVES_GLSL
@@ -179,26 +179,34 @@ float ww_fft_height(vec2 p, float foot, vec4 w) {
 // reference's pixel shader samples them at the undisplaced place its vertices carry.
 // k: the cascades' weight here (the coast's fade); foot: the pixel's footprint (m) - a cascade whose
 // waves are smaller than it is left out, as ww_fft_height does.
-vec2 ww_fft_undisplace(vec2 x, float foot, float k) {
-    if (k <= 1e-4) return x;
+// Recover foam during the last position lookup. Only the two large
+// cascades carry it. Height-only users discard z and keep the same taps.
+vec3 ww_fft_parcel(vec2 x, float foot, float k) {
+    if (k <= 1e-4) return vec3(x, 0.0);
     vec2 u = x;
+    float foam = 0.0;
     for (int it = 0; it < 2; ++it) {
         vec2 d = vec2(0.0);
         for (int i = 0; i < 4; ++i) {
             float L = scene.water_fft_L[i];
             float c = 1.0 - smoothstep(0.03, 0.12, foot / L);
             if (c <= 0.001) continue;
-            d += c * textureLod(WW_DISP, vec3(u / L, float(i)), 0.0).xz;
+            vec4 field = textureLod(WW_DISP, vec3(u / L, float(i)), 0.0);
+            d += c * field.xz;
+            if (it == 1 && i < 2) {
+                float resolved = 1.0 - smoothstep(0.012, 0.055, foot / L);
+                foam += (1.0 - foam) * field.w * resolved;
+            }
         }
         u = x - k * d;
     }
-    return u;
+    return vec3(u, foam * k);
 }
 // The cascades' height at the DISPLACED place x (m about the level, x k): ww_fft_height at the
 // undisplaced point that moved there.
 float ww_fft_height_at(vec2 x, float foot, float k) {
     if (k <= 1e-4) return 0.0;
-    return k * ww_fft_height(ww_fft_undisplace(x, foot, k), foot, vec4(1.0));
+    return k * ww_fft_height(ww_fft_parcel(x, foot, k).xy, foot, vec4(1.0));
 }
 #endif
 

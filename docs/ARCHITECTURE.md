@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Breaking waves and foam drift](systems/water-and-vegetation.md#breaking-waves-and-foam-drift) covers the direction of wind waves, crest compression, drifting foam and crossing ripples.
+
 - 2026-12-19. [Sea light and foam](systems/water-and-vegetation.md#sea-light-and-foam) covers coastal colour, underwater light absorption and crest lighting at the local sea level.
 
 - 2026-12-19. [Player markers](systems/gameplay.md#multiplayer-map-and-radar) keep names clear of map controls and the legend gives waypoints a separate row.
