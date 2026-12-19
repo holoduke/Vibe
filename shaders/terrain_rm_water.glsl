@@ -556,6 +556,7 @@ float wt_stream_share(vec2 p, vec2 rdir, bool in_stream, vec2 mouth) {
 // own lines round a cylinder: across by the stream function (lat (1 - a^2/r^2): the lines part round the
 // stone and close behind it), along by the potential (down (1 + a^2/r^2)), faded out from 2.5 to 5 radii.
 #include "water_piers.glsl"
+#include "sea_optics.glsl"
 struct WtObs { vec2 dflow; vec2 slope; float foam; float hole; vec2 dframe; float collar; };
 WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // (wy: the water surface here)
     WtObs o;

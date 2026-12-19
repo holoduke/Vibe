@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Sea light and foam](systems/water-and-vegetation.md#sea-light-and-foam) covers coastal colour, underwater light absorption and crest lighting at the local sea level.
+
 - 2026-12-19. [Player markers](systems/gameplay.md#multiplayer-map-and-radar) keep names clear of map controls and the legend gives waypoints a separate row.
 
 - 2026-12-19. The [GH-08](systems/places.md#gh-08-regional-jet) carries a passenger through departure. The [parachute](systems/gameplay.md#player-parachute) has a denser canopy and repeated release and deployment.

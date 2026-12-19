@@ -250,6 +250,12 @@
                         float lk = 1.0;
                         // (2026-12-07: far out the long cascades de-tiled and a longer octave laid over them - water_waves.glsl ww_fft_slope_var_sea)
                         vec4  sv = SW_ON(4194304) ? ww_fft_slope_var_sea(up, wt_gx, wt_gy, vec4(lk, lk, 1.0, 1.0), t_water) : ww_fft_slope_var(up, wt_gx, wt_gy, vec4(lk, lk, 1.0, 1.0));
+                        // Wind ripples sharpen on the compressed side of a crest.
+                        // Keep the unresolved part in the glint width at distance.
+                        if (SW_ON(262144)) {
+                            float curl = smoothstep(0.06, 0.74, sv.z);
+                            sea_amp *= 1.0 + 0.23 * curl * smoothstep(0.1, 0.9, wt_depth);
+                        }
                         g_sea = sv.xy * sea_amp;
                         wt_fold = sv.z * sea_k;
                         wt_sea_var = sv.w * sea_amp * sea_amp * sea_k * sea_k;
@@ -1228,7 +1234,11 @@
         //  ones in front (masking) and what is seen mirrors as the mean surface does: the Fresnel takes a
         //  normal flattened toward the surface's own the lower the eye looks.)
         float wt_low = smoothstep(0.35, 0.85, 1.0 - clamp(-rd.y, 0.0, 1.0));
-        float oneMinusV = 1.0 - clamp(-dot(rd, normalize(mix(wnor, vec3(0.0, 1.0, 0.0), 0.7 * wt_low))), 0.0, 1.0);
+        // Keep the slopes that are still resolved across the water. As the
+        // view flattens into the horizon, neighbouring waves hide those faces.
+        float wt_mask = 0.7;
+        if (SW_ON(262144)) wt_mask -= 0.34 * wt_seak * smoothstep(0.015, 0.20, -rd.y);
+        float oneMinusV = 1.0 - clamp(-dot(rd, normalize(mix(wnor, vec3(0.0, 1.0, 0.0), wt_mask * wt_low))), 0.0, 1.0);
         float fv2 = oneMinusV * oneMinusV;
         float fv5 = fv2 * fv2 * oneMinusV;
 #ifndef VIBE_WATER
@@ -1857,12 +1867,9 @@
         }
 #endif
 #ifndef VIBE_WATER
-        // THE WATER'S OWN COLOUR, the reference game's way (survey WATER_FULL.md 3.6 - 3.8): light
-        // scattered back out of the water body, with GREY extinction - the hue is one scattering
-        // albedo, the brightness the sun (two-sided Cornette-Shanks phase, g = 0.25, along the
-        // view path plus an approximate refracted sun path) and the ambient. The bed below fades
-        // with grey exp(-sigma d) (below, the see-through), and nothing is weighted by (1 - F):
-        // reflection, in-scatter and the bed are added.
+        // Light scattered back out of the water (two-sided Cornette-Shanks phase, g = 0.25).
+        // The coastal and deep sea use RGB extinction on the sun and view paths.
+        // Inland water retains the scalar extinction of the river and lake materials.
         //   albedo: the water colour setting (x 2.5: it was a lit tint, now an albedo) or the
         //   river's murk along its course, milkier where it runs fast (x (1 + 4.5 B));
         //   sigma: 0.5 /m (the old see-through's), the river's murk, thicker where it runs white.
@@ -1891,8 +1898,16 @@
         }
         // (tumbling water, wt_aer: the bubbles scatter - a pale green-white body you cannot see into,
         //  thick within ~0.3 m; the stream's too, though its plain fast water stays clear)
+        float wt_marine = SW_ON(262144) ? wt_seak * (1.0 - wt_riv_k) : 0.0;
+        vec3 wt_ext = vec3(1.0);
+        if (wt_marine > 0.0) {
+            float shelf = sea_shelf(max(wt_lv0 - wt_bed_y, 0.0));
+            wt_alb = mix(wt_alb, sea_albedo(wt_alb, shelf), wt_marine);
+            wt_ext = mix(wt_ext, sea_extinction(shelf), wt_marine);
+        }
         wt_alb = mix(wt_alb, vec3(0.62, 0.70, 0.68), 0.75 * clamp(wt_aer, 0.0, 1.0));
         wt_sig *= 1.0 + 12.0 * clamp(wt_aer, 0.0, 1.0);
+        wt_ext *= wt_sig;
         vec3  wt_refr = refract(rd, wnor, 1.0 / 1.33);
         float wt_d = (dot(wt_refr, wt_refr) > 1e-6) ? depth_clean / max(-wt_refr.y, 0.15) : depth_clean;
         if (wt_ob_t > 0.0) wt_d = min(wt_d, wt_ob_t);      // (an object in the water: the light goes no further than it)
@@ -1955,7 +1970,7 @@
             float cs1 = 0.0542574 * (1.0 + c * c) / pow(1.0625 - 0.5 * c, 1.5);
             float cs2 = 0.0542574 * (1.0 + c * c) / pow(1.0625 + 0.5 * c, 1.5);
             float phase = max(cs1, cs2);
-            float ks = wt_sig * (1.5 + 0.5 * c);
+            float sun_path = 1.5 + 0.5 * c;
             vec3  Lsun = scene.sun_color.rgb * scene.sun_color.a * 2.5 * water_lit * step(0.0, sunDirW.y);
             // THE SUN INSIDE THE SEA AT A LOW SUN (2026-12-03, sea round 3; the owner's "dull olive" sea): the
             // sun's light in the water was its full beam whatever its height - at sunset an orange beam at full
@@ -1994,15 +2009,15 @@
                 Ls = mix(Ls, vec3(dot(Ls, vec3(0.2126, 0.7152, 0.0722))) * 1.05, cov * cov);
                 Ein = mix(Ein, 3.14159265 * Ls, clamp((t_water - 64.0) / 128.0, 0.0, 1.0));
             }
-            vec3  S = wt_sig * wt_alb * (phase * Lsun * (1.0 - exp(-ks * wt_d)) / ks +
-                                         0.2572201 * Ein * (1.0 - exp(-2.0 * wt_sig * wt_d)) / (2.0 * wt_sig));
+            vec3  S = wt_alb * (phase * Lsun * (1.0 - exp(-sun_path * wt_ext * wt_d)) / sun_path +
+                                0.12861005 * Ein * (1.0 - exp(-2.0 * wt_ext * wt_d)));
             // THE LIGHT INSIDE THE WATER from the froxel fog volume (the reference: the volume's own
             // in-scatter between the surface and the bed, in the near 3/4 of its slices - so shafts
             // and shadows show in clear water). ADDED to the analytic in-scatter above, never in
             // place of it (replacing it turned the castle lake flat grey-blue): along the refracted
             // path to the bed, four taps of the volume's light - the sun's visibility there (its
             // shadow rays: piers, trees, the bank) against the surface's, and the lamps' light -,
-            // each through the water's grey extinction, with the water's albedo.
+            // each through the same water as the analytic light above.
             if (scene.water_grid.w > 0.5 && pfx_trk.d.fog2.w > 0.5 && wt_d > 0.05) {
                 float sl = sqrt(clamp(t_water / max(pfx_trk.d.fog1.w, 1.0), 0.0, 1.0));
                 float nk = 1.0 - clamp(4.0 * (sl - 0.75), 0.0, 1.0);
@@ -2010,16 +2025,16 @@
                     vec3  wdir = wt_refr_ok ? normalize(wt_refr) : rd;
                     float Ld = min(wt_d, 12.0), ds = Ld * 0.25;
                     vec3  L0 = scene.sun_color.rgb * scene.sun_color.a * 2.5 * step(0.0, sunDirW.y);
-                    float dvis = 0.0;
+                    vec3  dvis = vec3(0.0);
                     vec3  loc = vec3(0.0);
                     for (int i = 0; i < 4; ++i) {
                         float s = (float(i) + 0.5) * ds;
                         vec3  li;
                         float vi = wfx_light(wpos + wdir * s, li);
-                        dvis += (vi - water_lit) * exp(-ks * s) * ds;
-                        loc  += li * exp(-2.0 * wt_sig * s) * ds;
+                        dvis += (vi - water_lit) * exp(-sun_path * wt_ext * s) * ds;
+                        loc  += li * exp(-2.0 * wt_ext * s) * ds;
                     }
-                    S = max(S + nk * wt_sig * wt_alb * (phase * L0 * dvis + 0.25 * loc), vec3(0.0));
+                    S = max(S + nk * wt_ext * wt_alb * (phase * L0 * dvis + 0.25 * loc), vec3(0.0));
                 }
             }
             baseTint = S;
@@ -2057,7 +2072,9 @@
             float absorp = 3.0 / clarity_depth;
 #endif /* VIBE_WATER */
 #ifndef VIBE_WATER
-            float Tw = exp(-wt_sig * wt_d);           // (grey, along the refracted path to the bed: WATER_FULL 3.6)
+            // Keep the bed query within its original visibility budget. Blue
+            // survives longer, but little sunlight reaches that depth.
+            float Tw = exp(-wt_sig * wt_d);
 #else
             float Tw = exp(-depth_m * absorp);
 #endif
@@ -2068,8 +2085,10 @@
             // to 0.05; deep-water pixels read as opaque tint anyway.
 #ifndef VIBE_WATER
             if (WSKIP(12)) { wt_ob_t = -1.0; wt_ob_d = 0.0; }      // (profiling: found, then forgotten)
-            if (wt_ob_t > 0.0) wt_ob_T = clamp(Tw * trans_amt, 0.0, 1.0);      // (the object behind, not the bed: shown by the stochastic cut-out at the end)
+            if (wt_ob_t > 0.0) wt_ob_T = clamp(dot(exp(-wt_ext * wt_d), vec3(0.2126, 0.7152, 0.0722)) * trans_amt, 0.0, 1.0);
             if (Tw * trans_amt > 0.05 && wt_ob_t < 0.0) {
+                vec3 bed_transmission = exp(-wt_ext * wt_d) *
+                    mix(1.0, smoothstep(0.05, 0.11, Tw * trans_amt), wt_marine);
 #else /* VIBE_WATER */
             if (Tw > 0.04) {
 #endif /* VIBE_WATER */
@@ -2270,7 +2289,9 @@
                 float u_dif = max(dot(u_nor, sunDirW), 0.0) * water_lit;
 #ifndef VIBE_WATER
                 // (the sun reaches the bed through the water too: grey extinction along its refracted path)
-                u_dif *= exp(-wt_sig * depth_clean / max(sqrt(max(1.0 - (1.0 - sunDirW.y * sunDirW.y) / 1.769, 0.0)), 0.2));
+                vec3 bed_sun = exp(-wt_ext * depth_clean / max(sqrt(max(1.0 - (1.0 - sunDirW.y * sunDirW.y) / 1.769, 0.0)), 0.2));
+#else
+                vec3 bed_sun = vec3(1.0);
 #endif
                 // Caustics on the bed (the reference game splats them from the water's own
                 // normals; here the pattern compose.frag shows under water, wt_caustic): the
@@ -2289,13 +2310,13 @@
                     }
                 }
                 float u_amb = 0.5 + 0.5 * u_nor.y;
-                vec3  u_col = u_mat * (u_dif * scene.sun_color.rgb *
+                vec3  u_col = u_mat * (u_dif * bed_sun * scene.sun_color.rgb *
                                         scene.sun_color.a * 0.8 +
                                         u_amb * scene.sky_color.rgb * 0.35) +
                              bed_spec * scene.sun_color.rgb * scene.sun_color.a;
                 wt_bed_col = u_col;        // (the soft edge: the bed as it is, untinted)
 #ifndef VIBE_WATER
-                wt_guide_alb = mix(wt_alb, u_mat, clamp(Tw * trans_amt, 0.0, 1.0));
+                wt_guide_alb = mix(wt_alb, u_mat, clamp(bed_transmission * trans_amt, 0.0, 1.0));
                 wt_guide_n = u_nor;
 #endif
                 // Tint the underwater colour by the water tint so it
@@ -2314,7 +2335,7 @@
                 // crystal-clear, deep water stays fully opaque.
 #endif /* VIBE_WATER */
 #ifndef VIBE_WATER
-                baseTint += u_col * (Tw * trans_amt);      // (the bed, added: no (1 - F) on what comes through)
+                baseTint += u_col * (bed_transmission * trans_amt);
 #else
                 baseTint = mix(baseTint, u_col, Tw * trans_amt);
 #endif
@@ -2395,6 +2416,20 @@
         // (2026-12-03: sea foam is not a perfect white sheet - aerated water reflects 55 - 70 % of the light on
         //  it, old foam less; at albedo 1 it stood twice as bright as the sunlit sand beside it)
         if (SW_ON(262144)) wt_white *= mix(1.0, 0.60, wt_seak);
+        // Wave illumination is independent of the foam strength slider.
+        // Each FFT bound is four standard deviations. The swell carries
+        // 6.72 m per unit of amplitude (water_wind_now in environment.cpp).
+        if (wt_marine > 0.01 && ww_fft_on()) {
+            float spread = length(vec2(0.25 * scene.water_fft.z * wt_fft_k, 6.72 * wt_sw_k));
+            float lift = sea_wave_lift(wpos.y, wt_lv0, spread);
+            float body = wt_marine * smoothstep(0.10, 0.85, wt_depth);
+            float ridge = smoothstep(0.02, 1.0, lift) * (0.55 + 0.45 * smoothstep(0.0, 0.65, wt_fold));
+            float forward = max(dot(rd.xz, sunDirW.xz), 0.0);
+            float thru = 0.24 + 0.76 * forward * forward;
+            baseTint *= 1.0 + 0.26 * body * min(0.0, lift);
+            baseTint += vec3(0.010, 0.095, 0.075) * scene.sun_color.rgb *
+                (scene.sun_color.a * smoothstep(0.0, 0.23, sunDirW.y) * water_lit * body * thru * ridge);
+        }
 #else
         float fres_eff = fres * mix(0.5, 1.0, water_blend) * wt_edge;      // (wt_edge: the soft water edge)
         vec3 wt_white = vec3(1.0);
@@ -2487,7 +2522,13 @@
                         float pxf = max(t_water, 0.05) * 2.0 * scene.viewport.w / sqrt(max(abs(rd.y), 0.03));
                         float fk  = SW_ON(262144) ? smoothstep(0.025, 0.07, pxf) : 0.0;
                         float T   = fk < 1.0 ? wt_foam_tex(wpos.xz, sfl, wave_t, SW_ON(262144) ? pxf : max(t_water, 0.05) * 2.0 * scene.viewport.w) : 0.5;
-                        if (fk > 0.0) T = mix(T, clamp(0.5 + (wt_sea_lace(wpos.xz - sfl * wave_t * 0.2, pxf) - 0.40) * 2.2, 0.0, 1.0), fk);
+                        // Bounded advection. Multiplying a changing local flow by
+                        // the entire session clock tears the foam as waves turn.
+                        if (fk > 0.0) {
+                            vec2 wash = wt_inland * clamp(wt_off, -0.5, 0.8) * wt_surf_roll;
+                            vec2 p = wpos.xz + wash - scene.water_swell.yz * 0.025;
+                            T = mix(T, clamp(0.5 + (wt_sea_lace(p, pxf) - 0.40) * 1.9, 0.0, 1.0), fk);
+                        }
                         float sl  = smoothstep(0.66 - 0.42 * thick, 0.86 - 0.30 * thick, T);
                         float bn  = noise2(wpos.xz * 0.32 + vec2(wave_t * 0.03, -wave_t * 0.02) + 13.0) * 0.7 + noise2(wpos.xz * 0.9 + 5.0) * 0.3;
                         sl *= mix(smoothstep(0.28, 0.66, bn), smoothstep(0.10, 0.42, bn), thick);
@@ -2546,6 +2587,10 @@
                     bubbles = wt_sea_lace(roll_p, footprint);
                     float clumps = smoothstep(0.18, 0.74, bubbles + 0.36 * brk);
                     wsolid *= mix(clumps, 1.0, 0.38 * wsolid);
+                    // A cool veil of entrained bubbles persists after the
+                    // opaque roller has passed, broken up by the same eddies.
+                    float wake = wt_surf_foam * (1.0 - wsolid) * (0.32 + 0.58 * bubbles);
+                    baseTint = mix(baseTint, vec3(0.38, 0.74, 0.72) * wt_white, 0.60 * wake);
                 }
                 // Tops catch the skylight, the folded front is self-shaded.
                 float crown = smoothstep(0.0, 0.32, wt_off);
@@ -2565,16 +2610,6 @@
             // (the surf's rising waves: the light comes through the thin back and top of a crest - lighter, greener;
             //  the steep face before it breaks is darker - so a crest reads as a line from the beach)
             if (su_on()) baseTint = baseTint * (1.0 + 1.4 * wt_surf_crest) * (1.0 - 0.5 * wt_surf_face) + vec3(0.010, 0.035, 0.030) * wt_white * wt_surf_crest;
-#endif
-#ifndef VIBE_WATER
-            // (2026-12-03, the open sea: light through the thin top of a wave - a crest standing over the mean
-            //  level, most when seen toward the sun, shows the water's own blue-green a little lighter; the
-            //  troughs stay deep. Subtle: a tenth of the sunlight at most.)
-            if (wt_seak > 0.01 && SW_ON(262144) && ww_fft_on()) {
-                float up_k = smoothstep(0.2, 1.0, (wpos.y - scene.water_params.y) / max(0.3 * scene.water_fft.z + 2.0 * wt_sw_k, 0.12));
-                float thru = 0.35 + 0.65 * pow(clamp(dot(normalize(rd.xz + vec2(1e-5)), normalize(sunDirW.xz + vec2(1e-5))), 0.0, 1.0), 2.0);
-                baseTint += vec3(0.009, 0.052, 0.044) * scene.sun_color.rgb * (scene.sun_color.a * clamp(sunDirW.y * 3.0, 0.0, 1.0) * up_k * thru * wt_seak * (0.4 + 0.6 * water_lit));
-            }
 #endif
             baseTint = mix(baseTint, scene.water_foam_color.rgb * wt_white, foam_cover);
         }
@@ -2598,8 +2633,10 @@
             vec3 il = ia * (scene.sun_color.rgb * scene.sun_color.a * max(sunDirW.y, 0.0) * water_lit * 0.9 + scene.sky_color.rgb * 0.55);
             col_w = mix(col_w, mix(il, reflCol, fres_eff * 0.55), ice_k);
         }
+        // Aerated surf diffuses the sun instead of reflecting a second,
+        // sharp disc through the foam.
         col_w += scene.sun_color.rgb * scene.sun_color.a * spec *
-                  0.8 * water_lit;
+                  0.8 * water_lit * (1.0 - 0.90 * wt_seak * clamp(foam_cover, 0.0, 1.0));
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
         // LAMPS GLINTING ON THE WATER (the reference: one local light a pixel, picked by its weight,
         // the same mirror GGX as the sun, a short visibility test). The lamps the terrain pass has:
@@ -2730,7 +2767,12 @@
                     // by camera distance made the foam race across a crest as the player moved.
                     float fizz = (noise2((wpos.xz - dr * 0.3) * 20.0 + 3.7) - 0.5)
                                * (1.0 - smoothstep(0.012, 0.04, pxl));
-                    fold_foam  = smoothstep(0.70 - 0.55 * A, 1.02 - 0.50 * A, lace + 0.22 * fizz) * smoothstep(0.08, 0.32, A) * 0.92;
+                    // A dense cap sits in a thinner fringe of entrained air.
+                    // Use the same crest and lace for both so they move together.
+                    float froth = lace + 0.22 * fizz;
+                    float core = smoothstep(0.70 - 0.55 * A, 1.04 - 0.42 * A, froth);
+                    float fringe = smoothstep(0.15, 0.83, froth + 0.28 * A);
+                    fold_foam = (0.66 * core + 0.25 * fringe) * smoothstep(0.035, 0.34, A);
                     far_foam   = cov > 1e-4 ? smoothstep(thr, thr + 0.08, tex) * smoothstep(0.35, 0.65, lace) * 0.7 : 0.0;
                     fold_foam  = mix(fold_foam, far_foam, far_k);
                     vec2  wa = kWaterAxis, wc = vec2(-wa.y, wa.x);      // (2026-12-08: fixed axis - scene_ubo.glsl kWaterAxis)

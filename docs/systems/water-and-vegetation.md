@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Sea light and foam
+
+[Sea optics](../../shaders/sea_optics.glsl) uses the depth below the local still water level to blend between shallow coastal water and open sea. A passing wave changes the path length through the water while the seabed determines the sediment colour. Red light fades fastest. The [water pass](../../shaders/terrain_rm_main_water.glsl) filters the sunlight reaching the bed and the light returning along the refracted view ray. The same coefficients apply to light scattered inside the water. The river mouth blends back into the existing current and sediment model.
+
+The shader measures crest height from the local level and combines the height spreads of the wind waves and swell. Sunlit crests transmit more blue-green light while troughs stay darker. Compressed faces retain more ripple detail. White water softens the sun reflection. The coarser foam pattern follows accumulated wind drift and the short displacement of a breaking wave. This keeps local changes in flow from stretching the texture during long sessions.
+
+The `[water]` tests compile the same optical functions as the shader and check the response to depth, attenuation and changes in sea level.
+
+On 2026-12-19 the median of the final four `w_terrain_water` GPU reports in 480-frame captures at 1280 × 720 went from 1.71 to 2.12 ms by the beach and 1.06 to 1.10 ms offshore. The beach camera was at (2063, 26.8, 2693) at 11:00 with 7.5 m/s wind. The offshore camera was at (2230, 24, 2728) at 08:00 with 11 m/s wind. These short captures include changing wave coverage and overlap with other GPU work.
+
 ## Foliage rendering
 
 [`grass_dispatch.h`](../../src/engine/grass_dispatch.h) sends one dispatch row per visible

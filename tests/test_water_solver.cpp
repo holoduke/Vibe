@@ -1,12 +1,52 @@
 // The shallow-water solver's CPU side (engine/water_solver_cpu.h): the window, the fixed-step
 // clock, the read-back's decoding and sampling, the foam rule's obstacle term, the spray rates.
 #include "engine/water_solver_cpu.h"
+#include <glm/glm.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 using namespace vibe;
 using Catch::Matchers::WithinAbs;
+
+namespace sea_test {
+using glm::clamp;
+using glm::max;
+using glm::mix;
+using glm::smoothstep;
+using glm::vec3;
+#include "../shaders/sea_optics.glsl"
+}
+
+TEST_CASE("Sea light changes with the seabed and follows the local waterline", "[water]") {
+    using namespace sea_test;
+    const vec3 pigment(0.25f, 0.325f, 0.175f);
+    auto deep = sea_albedo(pigment, sea_shelf(12.f));
+    auto shoal = sea_albedo(pigment, sea_shelf(1.f));
+    CHECK(deep.b > deep.g);
+    CHECK(shoal.g > deep.g);
+    CHECK(sea_shelf(-1.f) == 1.f);
+    CHECK(sea_shelf(400.f) == 0.f);
+    float previous = 1.f;
+    for (int i = 0; i <= 80; ++i) {
+        float shelf = sea_shelf(i * 0.1f);
+        REQUIRE(shelf <= previous);
+        previous = shelf;
+        auto extinction = sea_extinction(shelf);
+        CHECK(extinction.r > glm::max(extinction.g, extinction.b));
+        CHECK(glm::all(glm::greaterThan(extinction, vec3(0.f))));
+        auto colour = sea_albedo(vec3(1.f), shelf);
+        CHECK(glm::all(glm::lessThanEqual(colour, vec3(1.f))));
+    }
+    // At the beach a crest can be well below the inland datum of 20.9 m.
+    CHECK(sea_wave_lift(19.9f, 19.9f, 0.f) == 0.f);
+    CHECK(sea_wave_lift(20.1f, 19.9f, 0.3f) > 0.f);
+    CHECK(sea_wave_lift(19.7f, 19.9f, 0.3f) < 0.f);
+    CHECK_THAT(sea_wave_lift(20.1f, 19.9f, 0.3f),
+               WithinAbs(sea_wave_lift(21.1f, 20.9f, 0.3f), 1e-5));
+    CHECK(sea_wave_lift(30.f, 19.9f, 0.f) == 1.f);
+    CHECK(sea_wave_lift(10.f, 19.9f, 0.f) == -1.f);
+}
 
 TEST_CASE("the solver's window is whole cells with the eye in the middle", "[water][solver]") {
     const glm::ivec2 c = sw::corner_cells(glm::vec2(100.03f, -50.19f));
