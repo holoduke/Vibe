@@ -32,20 +32,67 @@ inline Site site(const std::vector<glm::vec3>& rest,int id) {
     return {glm::mix(a,b,u),axis/std::max(.01f,glm::length(axis)),
             std::clamp(.36f*glm::distance(a,b),.25f,.72f)};
 }
-inline int closest(const std::vector<glm::vec3>& rest,glm::vec3 p,glm::vec3 inward) {
-    const auto a=glm::abs(inward);
-    const bool cap=a.z>=std::max(a.y,a.x);
-    int row=0;
-    if (cap) row=inward.z>0 ? 0:7;
-    else while (row<7 && 2*p.z>rest[row*4].z+rest[row*4+4].z) ++row;
-    const auto* q=rest.data()+row*4;
-    const float v=std::clamp((p.y-q[0].y)/std::max(.01f,q[2].y-q[0].y),0.f,1.f);
-    const float half=std::max(.05f,glm::mix(q[1].x,q[3].x,v));
-    const float u=std::clamp(.5f+.5f*p.x/half,0.f,1.f);
-    auto cell=[](float x){return std::min(3,int(x*4));};
-    if (cap) return (row ? 144:128)+4*cell(v)+cell(u);
-    if (a.x>a.y) return 16*row+(inward.x>0 ? cell(v):8+cell(1-v));
-    return 16*row+(inward.y<0 ? 4+cell(u):12+cell(1-u));
+// Material coordinates of a contact. Use the same weights to read
+// deflection and distribute work, including where two faces meet.
+struct Footprint {
+    uint8_t id[12]{};
+    float weight[12]{};
+    int n=0;
+    void row(int start,float u,float share) {
+        if (share<=0) return;
+        const float x=std::clamp(u*4.f-.5f,0.f,3.f);
+        const int i=int(x);
+        const float t=x-i;
+        id[n]=uint8_t(start+i); weight[n++]=share*(1.f-t);
+        if (t>0) { id[n]=uint8_t(start+i+1); weight[n++]=share*t; }
+    }
+};
+inline Footprint footprint(const std::vector<glm::vec3>& rest,glm::vec3 p,glm::vec3 inward) {
+    Footprint f;
+    if (rest.size()<32) return f;
+    auto axis=glm::abs(inward);
+    // Let an oblique blow wrap around the corner. A small tangential
+    // component must not put a dent on a distant end of the vehicle.
+    axis=glm::max(axis-glm::vec3(.55f*std::max({axis.x,axis.y,axis.z})),glm::vec3(0));
+    if (axis.z>0 && axis.x+axis.y>0) {
+        // A diagonal door strike can reach the bumper only within
+        // the end bay. Fade its share as the contact moves inboard.
+        const int end=inward.z>0 ? 0:28;
+        const float span=std::abs(rest[end].z-rest[end ? 24:4].z);
+        axis.z*=1.f-glm::smoothstep(0.f,std::max(.01f,span),std::abs(p.z-rest[end].z));
+    }
+    const float sum=axis.x+axis.y+axis.z;
+    if (!(sum>0)) return f;
+    axis/=sum;
+    auto uv=[&](int ring) {
+        const auto* q=rest.data()+4*ring;
+        const float v=std::clamp((p.y-q[0].y)/std::max(.01f,q[2].y-q[0].y),0.f,1.f);
+        const float left=glm::mix(q[0].x,q[2].x,v),right=glm::mix(q[1].x,q[3].x,v);
+        return glm::vec2((p.x-left)/std::max(.01f,right-left),v);
+    };
+    if (axis.z>0) {
+        const bool front=inward.z>0;
+        const auto st=uv(front ? 0:7);
+        const float y=std::clamp(st.y*4.f-.5f,0.f,3.f);
+        const int start=(front ? 128:144)+4*int(y);
+        const float t=y-int(y);
+        f.row(start,st.x,axis.z*(1-t));
+        f.row(start+4,st.x,axis.z*t);
+    }
+    if (axis.x+axis.y>0) {
+        int r=0;
+        while (r<6 && rest[4*r+4].z<p.z) ++r;
+        const float z0=rest[4*r].z;
+        const float t=std::clamp((p.z-z0)/std::max(.01f,rest[4*r+4].z-z0),0.f,1.f);
+        for (int j=0;j<2;++j) {
+            const auto st=uv(r+j);
+            const int base=16*(r+j);
+            const float share=j ? t:1-t;
+            f.row(base+(inward.x>0 ? 0:8),inward.x>0 ? st.y:1-st.y,axis.x*share);
+            f.row(base+(inward.y<0 ? 4:12),inward.y<0 ? st.x:1-st.x,axis.y*share);
+        }
+    }
+    return f;
 }
 
 // The cage owns the total mass. Resolve the relative motion of the
@@ -136,6 +183,11 @@ public:
     }
     const Record& record() const { return record_; }
     float depth(int id) const { return nodes_.empty() ? 0.f:nodes_[id].x; }
+    float depth(const Footprint& f) const {
+        float x=0;
+        for (int i=0;i<f.n;++i) x+=f.weight[i]*depth(f.id[i]);
+        return x;
+    }
     float energy() const {
         if (awake_<=0) return 0;
         float sum=0;
@@ -155,12 +207,19 @@ public:
         auto& n=nodes_[id];
         // Plastic work goes into a progressively densifying support.
         // The small elastic remainder excites the connected panel.
-        const float delta=.94f*work/(n.yield*(1.f+24.f*n.set));
+        // Integrate F(x) = yield * (1 + 24 x) over the crush stroke.
+        // Rationalise the root so small solver impulses still accumulate.
+        const float w=.94f*work/n.yield;
+        const float k=1.f+24.f*n.set;
+        const float delta=2.f*w/(k+std::sqrt(k*k+48.f*w));
         const float step=std::min(.115f-n.set,delta);
         n.set+=step;
         n.speed=std::min(3.2f,std::sqrt(std::max(0.f,n.speed)*std::max(0.f,n.speed)+.12f*work/mass_));
         if (step>0) { n.x+=step; retain(id); }
         awake_=.20f;
+    }
+    void strike(const Footprint& f,float work) {
+        for (int i=0;i<f.n;++i) strike(f.id[i],work*f.weight[i]);
     }
     void advance(float h) {
         if (awake_<=0) return;

@@ -101,6 +101,16 @@ inline glm::vec3 panel_relief(SkinPanel panel,int piece,glm::vec3 p,const std::v
         const float ridge=1.f-glm::smoothstep(.008f,.16f,std::abs(std::abs(v)-.31f+.22f*u*u));
         const float rake=ridge*glm::smoothstep(.15f,.44f,std::abs(u));
         delta=m.dir*(strength*compliance*(.019f*bowl-.010f*lip-.013f*rake));
+        // A compressed span wrinkles perpendicular to the shortening.
+        // The narrow raised folds steepen as more metal packs into it.
+        const float packed=glm::smoothstep(.028f,.14f,m.shortening)*strength;
+        if (packed>0 && !pillar) {
+            const float across_fold=v+.20f*u*u+skew*.37f;
+            const float phase=(across_fold+.11f)*17.f;
+            const float accordion=std::cos(phase)-.28f*std::cos(2*phase);
+            delta+=m.dir*(packed*compliance*.018f*accordion);
+            scratch=std::max(scratch,packed*glm::smoothstep(.37f,.72f,accordion));
+        }
         if (arch || rail) {
             const float peel=glm::smoothstep(.078f,.21f,strain)*strength;
             delta.x+=(p.x<0 ? -1.f:1.f)*peel*(arch ? .063f:.024f);

@@ -146,6 +146,7 @@ Built build(const char* dir) {
 struct Result {
     float v_off = 0.0f, drop = 0.0f, vn = 0.0f, v_down = 0.0f;   // take-off speed, how far it fell (lip to landing), its speed into the ground, straight down
     float bottom = 1e9f;                                          // the shortest a spring was (m: the wheel's length below its mount)
+    float strut_loss = 0;
     int   blows = 0; float blow_max = 0.0f, dealt_max = 0.0f;     // body contacts taken as blows; the hardest; the hardest after the landing rule
     int   struck = 0; float struck_max = 0.0f;                    // blows known by the speed lost (no contact told of them); the hardest
     float hp_lost = 0.0f; int off = 0;                            // the pieces' hit points lost (sum of shares), pieces off
@@ -311,6 +312,7 @@ Result jump(const char* dir, const std::vector<glm::vec2>& prof, float kmh, bool
         if (c.z < prof.back().x + 5.0f) break;
     }
     r.upright = car.rotation()[1].y > 0.5f;
+    for (int w=0;w<4;++w) r.strut_loss=std::max(r.strut_loss,car.corner(w).strut);
     finish(B, r);
     return r;
 }
@@ -329,7 +331,7 @@ std::vector<glm::vec2> flat() { return { { 0.0f, 0.0f }, { -150.0f, 0.0f } }; }
 void print(const char* what, const char* dir, float kmh, const Result& r) {
     std::printf("[landing] %-7s %-20s %3.0f km/h | off %4.1f m/s fell %4.1f m  down %4.1f  into ground %4.1f spring %.2f | blows %3d hardest %4.1f dealt %4.1f, by the speed lost %d (%4.1f) | pieces -%3.0f %% (front %3.0f, rest %3.0f) off %d | wheels -%3.0f %% camber %4.1f | crush %.2f bay %.2f engine %3.0f %%%s\n",
                 dir, what, double(kmh), double(r.v_off), double(r.drop), double(r.v_down), double(r.vn), double(r.bottom), r.blows, double(r.blow_max), double(r.dealt_max), r.struck, double(r.struck_max),
-                double(100.0f * r.hp_lost), double(100.0f * r.front), double(100.0f * r.rear), r.off, double(100.0f * r.wheel_lost), double(r.camber),
+                double(100.0f * r.hp_lost), double(100.0f * r.front), double(100.0f * r.rear), r.off, double(100.0f * r.wheel_lost / 4), double(r.camber),
                 double(r.crush), double(r.bay), double(100.0f * r.engine), r.upright ? "" : "  (not on its wheels)");
 }
 // A wall across the flat at `kmh`, head on (the rule must leave a crash as it was).
@@ -367,6 +369,7 @@ TEST_CASE("landings: the race track's jumps, drops and a nose-dive take damage b
             for (float kmh : { 70.0f, 90.0f, 110.0f }) {
                 const Result r = jump(dir, kicker(), kmh, nr);
                 print("kicker", dir, kmh, r);
+                CHECK(r.strut_loss==0);
                 CHECK(r.finite);
                 // (a racing jump on the track: nothing past a scratch)
                 if (nr) { CHECK(r.hp_lost < 0.05f); CHECK(r.off == 0); CHECK(r.crush < 0.02f); CHECK(r.wheel_lost < 0.01f); CHECK(r.engine > 0.99f); }
@@ -379,6 +382,7 @@ TEST_CASE("landings: the race track's jumps, drops and a nose-dive take damage b
             for (float kmh : { 70.0f, 95.0f, 115.0f }) {
                 const Result r = jump(dir, tabletop(), kmh, nr);
                 print("tabletop", dir, kmh, r);
+                CHECK(r.strut_loss==0);
                 CHECK(r.finite);
                 if (nr) { CHECK(r.hp_lost < 0.05f); CHECK(r.off == 0); CHECK(r.crush < 0.02f); CHECK(r.wheel_lost < 0.01f); CHECK(r.engine > 0.99f); }
             }

@@ -6,6 +6,56 @@
 
 namespace vibe::car_edge {
 
+// Where a rolling shell meets a second shell the deepest point can
+// be at a projected edge crossing, between all the surface rays. Clip
+// each triangle edge to the contact band before comparing the two sets.
+struct ProjectedEdges {
+    struct Edge { size_t i,j; glm::vec3 a,d; };
+    Edge edge[90]; // triangulated closed shell with 32 vertices
+    int count=0;
+    void build(const glm::vec3* x,size_t nodes,glm::vec3 shift,glm::vec3 u,glm::vec3 v,glm::vec3 n,float near) {
+        count=0;
+        if (nodes<8 || nodes>32 || nodes%4) return;
+        glm::vec3 p[32];
+        for (size_t i=0;i<nodes;++i) {
+            const auto q=x[i]+shift;
+            p[i]={glm::dot(q,u),glm::dot(q,v),glm::dot(q,n)};
+        }
+        auto add=[&](size_t i,size_t j) {
+            if (std::max(p[i].z,p[j].z)<near-.003f) return;
+            edge[count++]={i,j,p[i],p[j]-p[i]};
+        };
+        for (size_t i=0;i<nodes;i+=4) {
+            add(i,i+1); add(i+2,i+3); add(i,i+2); add(i+1,i+3);
+            if (i==0 || i+4==nodes) add(i,i+3);
+            if (i+4==nodes) break;
+            for (size_t j=i;j<i+4;++j) add(j,j+4);
+            add(i,i+6); add(i+1,i+7); add(i,i+5); add(i+2,i+7);
+        }
+    }
+    template<class Visit>
+    void deepest(const ProjectedEdges& b,float minimum,Visit&& record) const {
+        auto cross=[](glm::vec3 a,glm::vec3 b){return a.x*b.y-a.y*b.x;};
+        for (int i=0;i<count;++i) {
+            const auto& e=edge[i];
+            for (int j=0;j<b.count;++j) {
+                const auto& f=b.edge[j];
+                const float det=cross(e.d,f.d);
+                if (std::abs(det)<1e-7f) continue;
+                const auto r=f.a-e.a;
+                const float t=cross(r,f.d)/det;
+                if (t<0 || t>1) continue;
+                const float s=cross(r,e.d)/det;
+                if (s<0 || s>1) continue;
+                const auto p=e.a+t*e.d,q=f.a+s*f.d;
+                if (p.z+q.z<=minimum) continue;
+                minimum=p.z+q.z;
+                record(e,f,t,s,p,q);
+            }
+        }
+    }
+};
+
 struct Sweep {
     glm::vec3 a0, b0, a1, b1;  // segment endpoints at the start and end of the microstep
 };

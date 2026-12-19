@@ -3,6 +3,7 @@
 // what the cabin and the ground do to the sound. Tag [carsnd].
 #include "engine/car_voice.h"
 #include "engine/car_powertrain_sound.h"
+#include "engine/live_engine.h"
 #include "engine/northbank_cars.h"
 #include <fstream>
 #include <filesystem>
@@ -10,7 +11,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <vector>
 
 namespace cv = vibe::car_voice;
@@ -98,6 +101,36 @@ TEST_CASE("The Northbank single-seater uses its own naturally aspirated engine t
         last = rpm;
     }
     CHECK(last >= formula_redline - 100);
+}
+
+TEST_CASE("Northbank can start a live V8 after the Apex V12 has produced sound", "[carsnd][racecars]") {
+    using namespace std::chrono_literals;
+    using vibe::LiveEngine;
+    if (!LiveEngine::available()) SKIP("The optional engine simulator is unavailable");
+
+    // Compilation alone missed the fault. The V12 must run its exhaust simulation
+    // before the next car compiles, and both engines must stay alive.
+    auto start = [](const char* script) {
+        INFO(script);
+        auto engine = LiveEngine::create(script);
+        REQUIRE(engine);
+        engine->drive(2500.f, 0.5f);
+        const auto deadline = std::chrono::steady_clock::now() + 10s;
+        std::vector<float> samples(512);
+        while (!engine->failed() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(10ms);
+            if (!engine->ready()) continue;
+            engine->read(samples.data(), samples.size());
+            if (rms(samples) != 0.f) break;
+        }
+        REQUIRE_FALSE(engine->failed());
+        REQUIRE(engine->ready());
+        REQUIRE(std::isfinite(rms(samples)));
+        REQUIRE(rms(samples) > 0.f);
+        return engine;
+    };
+    auto apex = start("assets/engine_sim/apex8.mr");
+    auto muscle = start("assets/engine_sim/muscle.mr");
 }
 
 TEST_CASE("turbo carries speed through a lift and vents under sustained load", "[carsnd]") {

@@ -1,5 +1,6 @@
 // The cage and beam maths of car damage (src/engine/car_damage.h).
 #include "engine/car_damage.h"
+#include "engine/car_service.h"
 #include "engine/live_damage.h"
 #include "engine/net/net.h"
 
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <vector>
 
 using namespace vibe::car_damage;
@@ -36,6 +38,49 @@ Pieces pieces() {
     return pc;
 }
 }  // namespace
+
+TEST_CASE("Wheel repairs keep disc heat and only a tyre change clears punctures", "[car_damage][strut]") {
+    using vibe::WheelHistory;
+    State s;
+    s.reset(make());
+    auto& h=s.history[0];
+    h.wear=.4f; h.pressure=0; h.tread=90; h.carcass=65; h.disc=610;
+    h.spot.seed(3); h.spot.phase=2.2f;
+    h.failures=WheelHistory::burst;
+    CHECK(wheel_fault(s,0).severity==0);
+    h.strut=.55f; h.rod=.25f; h.track_shift=.06f;
+    CHECK(wheel_fault(s,0).severity==h.strut);
+    CHECK(std::string_view(wheel_fault(s,0).part)=="STRUT");
+    CHECK(wheel_fault(s,1).severity==0);
+    h.fluid=.1f; h.failures|=WheelHistory::hose|WheelHistory::shaft;
+    CHECK(wheel_fault(s,0).severity==1);
+    CHECK(std::string_view(wheel_fault(s,0).part)=="HOSE");
+    const auto full=repaired_wheel(h,true,34);
+    const auto repair=repaired_wheel(h,false,34);
+    for (const auto& result:{repair,full}) {
+        CHECK(result.valid());
+        CHECK(result.strut==0);
+        CHECK(result.track_shift==0);
+        CHECK(result.rod==0);
+        CHECK(result.fluid==1);
+        CHECK(result.disc==610);
+    }
+    CHECK(repair.pressure==0);
+    CHECK(repair.failures==WheelHistory::burst);
+    CHECK(repair.spot.phase==h.spot.phase);
+    CHECK(repair.spot.peak==3);
+    CHECK(repair.wear==h.wear);
+    CHECK(repair.tread==90);
+    CHECK(full.pressure==34.f/30);
+    CHECK(full.failures==0);
+    CHECK(full.wear==0);
+    CHECK(full.spot.peak==0);
+    CHECK(full.tread==24);
+    h=full;
+    CHECK(wheel_fault(s,0).severity==0);
+    s.lost=1u<<kWheelBit;
+    CHECK(std::string_view(wheel_fault(s,0).part)=="OFF");
+}
 
 TEST_CASE("a fuel fire can burn through offline without replaying the blast", "[car_damage][live]") {
     State s;
@@ -310,6 +355,36 @@ TEST_CASE("Remote pickup travel follows a folded rail and a bent knuckle", "[car
     b.marks.clear();
     b.hp[kBumperF]=.25f*piece_hp(kBumperF);
     CHECK_FALSE(b.same_body_mesh(previous));
+}
+
+TEST_CASE("Driver handover keeps the tyre profile and flat spot in a full damage packet", "[car_damage][stint]") {
+    State a; a.reset(make());
+    a.marks.resize(kMaxMarks);
+    for (int i=0;i<4;i++) {
+        a.wheel_hp[i]=23; a.arm_peak[i]=.65f;
+        a.hub_bend[i]={.4f,.1f,.2f};
+        auto& h=a.history[i];
+        h.tread=95; h.carcass=73; h.inner=20; h.outer=-5;
+        h.lower=.56f; h.rod=1; h.spot.seed(6.f); h.failures=vibe::WheelHistory::shaft;
+    }
+    const auto bytes=encode(a,2);
+    REQUIRE(bytes.front()==9);
+    CHECK(bytes.size()<=vibe::net::Session::kMaxCarDamageBytes);
+    State b; b.reset(make());
+    uint8_t id=0;
+    CHECK_FALSE(decode(bytes.data(),bytes.size()-1,id,b));
+    REQUIRE(decode(bytes.data(),bytes.size(),id,b));
+    for (auto& h:b.history) {
+        CHECK(h.band(0)==115);
+        CHECK(h.band(2)==90);
+        CHECK(h.carcass==73);
+        CHECK(h.failures==vibe::WheelHistory::shaft);
+        CHECK(std::abs(h.spot.peak-6.f)<.2f);
+        CHECK(h.rod==1);
+        CHECK(std::abs(h.lower-.56f)<.04f);
+        h.parked(60);
+        CHECK(h.carcass<73);
+    }
 }
 
 TEST_CASE("A full wreck fits the damage channel with all four wheel mounts", "[car_damage][hubstrike]") {

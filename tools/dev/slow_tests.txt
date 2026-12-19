@@ -51,3 +51,12 @@ Ordered fleet crash replay matrix
 Active vehicle cost per physics tick
 Impact motion with mirrored offsets and glancing approaches
 Long shuttle sides stop the car at the doors and at both axles
+Every fleet wheel arch can pinch one sidewall without detaching the hub
+A folded arch slows the car and heats only the rubbing shoulder across the fleet
+Hot brakes carry less stopping force into the next drive across the fleet
+Every suspension takes hard stop work only at the wheels that bottom out
+A pushed-in arch rubs its own tyre before the rails bend across the fleet
+A damaged wheel pulses under its own corner across the fleet
+The rolling contact loads the leading axle in either direction
+A rolling chassis stays in contact on a second crossing
+Northbank can start a live V8 after the Apex V12 has produced sound

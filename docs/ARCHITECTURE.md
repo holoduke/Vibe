@@ -30,6 +30,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-19. [Arriving after a collision](systems/networking.md#arriving-after-a-collision) covers traffic damage, overturned cars, vehicle positions, recovery and the 200-client arrival test.
 
+- 2026-12-19. [Wheel damage and fleet impacts](vehicle_dynamics.md#kerbs-wheel-openings-and-bent-rims) covers kerb contact, rim runout, wheel opening collapse and repeatable moving-target tests. The [solo replay](systems/racing-and-flight.md) records chassis and wheel measurements with each sample.
+
 - 2026-12-19. [Large multiplayer sessions](systems/networking.md#large-multiplayer-sessions) covers direct connections, shared NPCs, player detail, and a repeatable 200-client game test.
 
 - 2026-12-19. [Landscape colour and plant placement](systems/terrain.md#landscape-colour-and-plant-placement) describes the ground palette, the grass visibility test and GPU timings at three viewpoints.
@@ -60,11 +62,19 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-18. [Power lines](systems/places.md#the-power-station-and-the-power-lines-2026-12-06) now render at display resolution after temporal upscaling and motion blur.
 
+- 2026-12-18. [Rail bending and panel contact](vehicle_dynamics.md#shape-and-contact) connect local dents to wheel clearance and show how the chassis folds during a collision. [Solo replay controls](vehicle_dynamics.md#reproducing-the-checks) let drivers step through the impact.
+
 - 2026-12-18. [Gull's Eye](systems/places.md#gulls-eye-rifle-range) has six covered lanes, twelve targets, a hillside backstop and a separate clubhouse and car park.
+
+- 2026-12-18. [Hard landings and repairs](vehicle_dynamics.md#hard-landings-and-repairs) covers per-wheel strut damage, the pit crew's repair estimate and the Northbank exit route.
 
 - 2026-12-18. The [airfield lookout](systems/places.md#the-plane-spotters-viewpoint-item-18) now has a continuous gravel edge and a longer slope down to the runway.
 
+- 2026-12-18. [Lock-ups and brake fade](vehicle_dynamics.md#lock-ups-and-brake-fade) follow each wheel through local driver changes and saves. Parked cars cool and lose pressure through punctured tyres.
+
 - 2026-12-18. [River clearance at the hill track](systems/roads.md#river-clearance-at-the-hill-track) explains how the terrain shader keeps the dirt embankment out of the bridge opening.
+
+- 2026-12-18. [Shifting and wheel damage](vehicle_dynamics.md#shifting-and-wheel-damage) account for clutch release, tyre pressure and the drag, heat and wear caused by bent wheel arches across the fleet.
 
 - 2026-12-18. [Stone placement and local wind](systems/performance.md#stone-placement-and-local-wind) skip offscreen terrain sampling and reuse velocity divergence across pressure iterations.
 
@@ -86,7 +96,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-18. The [South Highway fire station](systems/traffic-and-navigation.md#south-highway-fire-and-rescue) sends two pump trucks to vehicle and ground fires.
 
-- 2026-12-18. The [Northbank single-seater](systems/racing-and-flight.md#northbank-cup) has a naturally aspirated V12, a 12,000 rpm limit and its own engine recordings.
+- 2026-12-18. The [Northbank single-seater](systems/racing-and-flight.md#northbank-cup) has a naturally aspirated V12, a 12,000 rpm limit and its own engine recordings. Each live engine now mixes its exhaust pulses using its own cylinder delays.
 
 - 2026-12-18. [Wheel motion blur](systems/rendering.md#wheel-motion-blur) keeps tire and spoke rotation inside the wheel silhouette.
 

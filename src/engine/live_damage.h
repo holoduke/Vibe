@@ -51,11 +51,17 @@ template<class IO,class Car> void car_fields(IO& io,Car& car) {
         car.st.impressions={};
         return;
     }
+    // Keep version 1 for cars with only the original wheel fields.
+    // Version 2 also preserves heat and where each skid cut the tread.
     uint8_t version=1;
+    if constexpr(!IO::reading) for (const auto& h:car.st.history)
+        if (h.detailed() || h.disc!=24) version=2;
     io(version);
-    check(version==1);
+    check(version==1 || version==2);
     for (auto& h:car.st.history) {
+        if constexpr(IO::reading) h={};
         io(h.tread,h.wear,h.pressure,h.fluid,h.lower,h.upper,h.rod,h.strut,h.track_shift,h.failures);
+        if (version==2) io(h.inner,h.outer,h.carcass,h.disc,h.spot.phase,h.spot.peak,h.spot.mm);
         check(h.valid());
     }
     for (auto& r:car.st.impressions) io(r.node,r.mm);

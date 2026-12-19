@@ -61,7 +61,20 @@ struct VulkanEngine::CarDamageState {
         float    since_upload = 10.0f;
         // its own bent copies of model->parts, two sets (one drawn while the other is written: no
         // wait for the frames in flight); cur: the set jeep_draw_ shows, -1 the kind's shared meshes
-        std::vector<CastleMeshGpu> own[2];
+        // The player retains two older mesh revisions for crash review.
+        // Traffic keeps alternating between its original two buffers.
+        std::vector<CastleMeshGpu> own[4];
+        uint32_t revision[4]{};
+        uint32_t replay_from=0;
+        int replay_slot=-2;
+        int revision_at(uint32_t wanted) const {
+            int best=-1;
+            for (int i=0;i<4;++i)
+                if (i!=pending_set && revision[i] && revision[i]<=wanted &&
+                    (best<0 || revision[i]>revision[best])) best=i;
+            return best;
+        }
+        void replay_geometry(std::vector<CastleMeshGpu>& draw,size_t first,int slot);
         int       cur = -1;
         uint64_t  swap_frame = 0;
         // a write under way: the vertices being bent (a worker), then the GPU's copy and build (a fence)

@@ -1002,9 +1002,9 @@ void VulkanEngine::run() {
             else
                 ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
             { CPU_SCOPE("+ui-new"); ImGui_ImplVulkan_NewFrame(); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame(); }
-            { CPU_SCOPE("+ui-hud"); build_hud_ui(); }      // (the "+ui-*" scopes: which part of the UI a long `imgui` is - 2026-12-08)
+            if (!replay) { CPU_SCOPE("+ui-hud"); build_hud_ui(); }
             { CPU_SCOPE("+ui-mp"); mp_hud(); }
-            { CPU_SCOPE("+ui-jeep"); jeep_hud(); }
+            if (!replay) { CPU_SCOPE("+ui-jeep"); jeep_hud(); }
             { CPU_SCOPE("+ui-minigame"); minigame_hud(); }                    // (a mini game's label, lights, places and results: places/race_game.cpp)
             { CPU_SCOPE("+ui-talk"); talk_hud(); }                        // (people/talk.cpp: the [E] TALK prompt; in a talk the letterbox, subtitles, choices)
             { CPU_SCOPE("+ui-story"); story_hud(); }                      // (story/story.cpp: a scene's letterbox, fades, title cards)

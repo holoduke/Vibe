@@ -14,11 +14,11 @@ select,button{padding:9px;border-radius:6px;border:1px solid #496171;background:
 footer{justify-content:space-between;font-variant-numeric:tabular-nums}strong{display:block;font-size:20px;color:white} @media(max-width:850px){main{grid-template-columns:1fr}}
 </style><body><header><div><small>VIBE / CARROSSERIE</small><h1>Frontale botsproeven</h1></div><output id="summary"></output></header>
 <main><section><nav><select id="a" aria-label="Voertuig A"></select> × <select id="b" aria-label="Voertuig B"></select>
-<select id="angle" aria-label="Camera"><option>Schuin</option><option>Zijaanzicht</option><option>Bovenaanzicht</option></select><label><input id="skin" type="checkbox" checked> Deuken</label></nav>
+<select id="angle" aria-label="Camera"><option>Schuin</option><option>Zijaanzicht</option><option>Bovenaanzicht</option></select><label><input id="skin" type="checkbox" checked> Deuken</label><label><input id="bends" type="checkbox" checked> Knikken</label></nav>
 <canvas id="view" width="1200" height="620"></canvas>
-<nav><button id="play">Pauze</button><input id="time" type="range" min="0" value="0" aria-label="Tijd"><output id="ms"></output>
+<nav><button id="play">Pauze</button><button id="prev" aria-label="Vorig beeld">−25 ms</button><button id="next" aria-label="Volgend beeld">+25 ms</button><input id="time" type="range" min="0" value="0" aria-label="Tijd"><output id="ms"></output>
 <select id="speed" aria-label="Afspeelsnelheid"><option value=".1">0,1×</option><option selected value=".25">0,25×</option><option value="1">1×</option></select></nav>
-<p id="dent" style="color:#ffb793"></p><p>Chassispunten om de 25 ms · 252 km/u naderingssnelheid · 10 cm uit het midden</p><footer id="data"></footer></section>
+<p id="rail" style="color:#ffa5c6"></p><p id="dent" style="color:#ffb793"></p><p>Chassispunten om de 25 ms · 252 km/u naderingssnelheid · 10 cm uit het midden</p><footer id="data"></footer></section>
 <aside><b>Kies een combinatie</b><div id="grid"></div><output id="pair"></output><p>Rij A × kolom B. Lichter groen betekent meer overlap. Rood geeft een overschreden testgrens aan.</p></aside></main>
 <script>
 function start(names,runs){
@@ -43,6 +43,22 @@ function start(names,runs){
  a.onchange=b.onchange=()=>choose(a.selectedIndex*n+b.selectedIndex)
  function pause(value){playing=!value;play.textContent=value?'Afspelen':'Pauze'}
  play.onclick=()=>pause(playing);time.oninput=()=>{pause(true);pos=+time.value}
+ function step(by){
+   pause(true)
+   pos=Math.max(0,Math.min(+time.max,Math.min(+time.max,Math.floor(pos))+by))
+ }
+ el('prev').onclick=()=>step(-1)
+ el('next').onclick=()=>step(1)
+ // Measure change from the original profile in 3D before projection.
+ // Camera angle, body rotation and factory roof curvature cancel.
+ function turn(f,i){
+   let dot=0,left=0,right=0
+   for(let j=3*i;j<3*i+3;j++){
+     const a=f[j]-f[j-12],b=f[j+12]-f[j]
+     dot+=a*b;left+=a*a;right+=b*b
+   }
+   return left*right>0?Math.acos(Math.max(-1,Math.min(1,dot/Math.sqrt(left*right))))*180/Math.PI:0
+ }
  choose(Math.max(0,runs.findIndex(r=>!r.ok)))
  function draw(now){
    if(playing)pos=(pos+Math.max(0,Math.min(80,now-last))*Number(el('speed').value)/25)%(run.frames.length+5)
@@ -93,6 +109,20 @@ function start(names,runs){
      c.beginPath();c.arc(...point(side,k),(3+.42*mm)/scale,0,Math.PI*2)
      c.fillStyle='hsla('+Math.max(0,51-3*mm)+',100%,60%,.87)';c.fill()
    }))
+   const maxTurn=[0,0]
+   for(let i=0;i<pts.length;i++){
+     if(i%count<4||i%count>=count-4)continue
+     const side=i<count?0:1,angle=Math.abs(turn(f,i)-turn(run.frames[0],i))
+     maxTurn[side]=Math.max(maxTurn[side],angle)
+     if(angle<4||!el('bends').checked)continue
+     const strength=Math.min(1,angle/30)
+     c.strokeStyle='rgba(255,97,157,'+(.35+.65*strength)+')'
+     c.lineWidth=(1+strength*3)/scale
+     line(pts[i],mix(pts[i],pts[i-4],.5))
+     line(pts[i],mix(pts[i],pts[i+4],.5))
+     c.beginPath();c.arc(...pts[i],(5+strength*6)/scale,0,Math.PI*2);c.stroke()
+   }
+   el('rail').textContent='Grootste verandering in buighoek · A '+maxTurn[0].toFixed(1)+'° / B '+maxTurn[1].toFixed(1)+'° · roze vanaf 4°'
    el('dent').textContent='Lokale indrukking · '+marks.map((m,i)=>(i?'B':'A')+'  '+Math.max(0,...m.values())+' mm').join('   /   ')+' · geel naar rood bij diepere deuken'
    requestAnimationFrame(draw)
  }

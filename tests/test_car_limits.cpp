@@ -288,6 +288,68 @@ TEST_CASE("the driven flywheel coasts with the clutch open and reports signed to
     CHECK(S.car.shaft_load()<0);
 }
 
+TEST_CASE("Opening the clutch leaves the driven wheels spinning at road speed", "[drivex][shift]") {
+    // Let the car coast through a shift in the air so the road cannot hide
+    // a transfer of flywheel energy to the tyres as the clutch opens.
+    for (const char* kind:{"hatchback","muscle","jeep","truck"}) {
+        CAPTURE(kind);
+        const auto model=game_car(kind);
+        const auto& d=model.p.d;
+        const float first=d.gears.empty() ? 3.6f:d.gears.front();
+        const float speed=d.engine_max_rpm*(6.2831853f/60.f)*d.wheel_radius/(first*d.final_drive);
+        Ground road;
+        cage_car::Car car;
+        car.init(model.p,glm::translate(glm::mat4(1),{0,6,0}));
+        car.start_motion({0,0,-speed},0);
+        car.input(0,0,0,0,0);
+        for (int tick=0;tick<30 && car.gear()==1;++tick) {
+            const float rpm=car.rpm();
+            float spin[4];
+            for (int w=0;w<4;++w) spin[w]=car.wheel(w).spin;
+            car.step(kDt,road);
+            if (car.gear()==1) continue;
+            REQUIRE(car.clutch()==0);
+            CHECK(car.rpm()<=rpm);
+            CHECK(car.shaft_load()==0);
+            for (int w=0;w<4;++w) {
+                CHECK_FALSE(car.wheel(w).contact);
+                CHECK(car.wheel(w).spin<=spin[w]);
+                CHECK(car.wheel(w).spin>.99f*spin[w]);
+            }
+        }
+        REQUIRE(car.gear()==2);
+    }
+}
+
+TEST_CASE("Only driven tyre radii change the road speed required for a shift", "[shift][arch]") {
+    const auto model=game_car("hatchback");
+    const auto& d=model.p.d;
+    REQUIRE(d.front_drive==1.f);
+    REQUIRE_FALSE(d.gears.empty());
+    // At 85% of normal shift speed only a collapsed driven pair turns
+    // fast enough. Lift the car to isolate the gearbox from road drag.
+    const float speed=.85f*d.shift_up_rpm(0)*(6.2831853f/60.f)*d.wheel_radius/(d.gears.front()*d.final_drive);
+    Ground road;
+    auto shift=[&](int axle) {
+        cage_car::Car car;
+        car.init(model.p,glm::translate(glm::mat4(1),{0,6,0}));
+        const float grip[]{1,1,1,1},drag[4]{};
+        PhysicsWorld::WheelFit fit[4]{};
+        for (int w=0;w<4;++w) if (w/2==axle) {
+            fit[w].flat=true;
+            fit[w].history.pressure=0;
+            fit[w].history.failures=WheelHistory::burst;
+        }
+        car.set_surface(grip,drag,fit);
+        car.start_motion({0,0,-speed},0);
+        for (int tick=0;tick<20;++tick) car.step(kDt,road);
+        return car.gear();
+    };
+    CHECK(shift(-1)==1);
+    CHECK(shift(1)==1);
+    CHECK(shift(0)==2);
+}
+
 TEST_CASE("every kind's top speed and 0-100 on a flat road", "[car_limits][car_top]") {
     // (the top speeds and the pull the owner asked for, 2026-12-05. The top speed comes from the gearing, the air's drag
     //  and the tyres' rolling resistance: an engine that runs out of revs in top gear, or out of power against the air

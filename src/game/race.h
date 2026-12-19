@@ -93,12 +93,27 @@ struct PitStop {
     static constexpr float seconds=6.f;
     float stopped=0;
     bool done=false;
+    enum Job { Full, Tyres, Fuel, Repair };
+    Job job=Full;
+    float duration=seconds;
+    bool rubber_done=false,fuel_done=false;
+    const char* label() const {
+        return job==Tyres ? "TYRES":job==Fuel ? "FUEL":job==Repair ? "REPAIR":"FULL";
+    }
+    float rubber_time() const { return job==Full || job==Tyres ? 3.2f:0.f; }
+    float fuel_time=0;
+    void plan(float litres,float damage) {
+        if (stopped>0 || done) return;
+        fuel_time=job==Full || job==Fuel ? 1.2f+std::max(0.f,litres)/3.2f:0.f;
+        const float repairs=job==Repair || job==Full ? 2.8f+std::clamp(damage,0.f,1.f)*25:0.f;
+        duration=std::max(rubber_time(),fuel_time)+repairs;
+    }
     bool step(bool in_box,float speed,float dt) {
-        if (!in_box) { *this={}; return false; }
+        if (!in_box) { stopped=0; done=rubber_done=fuel_done=false; return false; }
         if (done) return false;
         if (speed>.4f) { stopped=0; return false; }
         stopped+=dt;
-        done=stopped>=seconds;
+        done=stopped>=duration;
         return done;
     }
 };
@@ -242,8 +257,8 @@ struct Driver {
     bool  wants_reset = false;
     // (for logs and tests)
     float target_v = 0.0f, last_s = 0.0f, last_d = 0.0f;
-    bool  on_track = true;
-    void put_back(float hold) { stuck_t = off_t = flip_t = back_t = 0.0f; tries = 0; wants_reset = false; hold_t = hold; lane = pass_left = 0.0f; }
+    bool  on_track = true, pit_lane = false;
+    void put_back(float hold) { stuck_t = off_t = flip_t = back_t = 0.0f; tries = 0; wants_reset = pit_lane = false; hold_t = hold; lane = pass_left = 0.0f; }
 };
 
 // The speed a bend of the line allows `s` metres along, for a sideways acceleration.
@@ -261,11 +276,19 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
     const float speed = glm::length(glm::vec2(in.vel.x, in.vel.z));
     race_track::Near nr;
     const bool found = race_track::nearest(T, in.pos.x, in.pos.z, 80.0f, nr);
-    D.on_track = found && std::abs(nr.d) < hw + 2.5f;
+    // Pick up the separated lane from the service apron. Stay with it
+    // through the taper, even where it overlaps the racing surface.
+    const float pit=asphalt && found ? race_track::pit_offset(T,nr.s):0.f;
+    const float lane_half=race_track::pit_half_width();
+    const float across=(nr.d-pit)*(pit<0.f ? -1.f:1.f);
+    // Cars against the racing side of the wall still want the track.
+    const bool enter=std::abs(pit)>hw+2.f*lane_half && across>=-lane_half-.6f;
+    D.pit_lane=pit!=0.f && (D.pit_lane || enter) && std::abs(across)<lane_half+8.f;
+    D.on_track = found && (D.pit_lane || std::abs(nr.d) < hw + 2.5f);
     if (found) { D.last_s = nr.s; D.last_d = nr.d; }
     // WHAT GOES WRONG, and for how long
     D.flip_t = in.up_y < 0.35f ? D.flip_t + dt : 0.0f;
-    D.off_t = (!found || std::abs(nr.d) > hw + 9.0f) ? D.off_t + dt : std::max(0.0f, D.off_t - 2.0f * dt);
+    D.off_t = (!found || (!D.pit_lane && std::abs(nr.d) > hw + 9.0f)) ? D.off_t + dt : std::max(0.0f, D.off_t - 2.0f * dt);
     if (D.on_track && speed > 4.0f && in.up_y > 0.8f && in.wheels_down >= 3) { D.good_s = nr.s; D.has_good = true; D.tries = 0; }
     if (D.flip_t > 3.0f || D.off_t > 5.0f || !found) D.wants_reset = true;
     if (D.wants_reset) { o.brake = 1.0f; return o; }
@@ -273,10 +296,20 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
     // THE LINE: the way round the ramps, the driver's own line, a step aside
     D.pass_left=std::max(0.f,D.pass_left-dt);
     float want_lane = D.pass_left>0 ? D.pass_lane : 0.f, cap_v = 1e9f, nearest=1e9f;
+    if (D.pit_lane) {
+        D.pass_left=D.lane=want_lane=0.f;
+        cap_v=16.f;
+    }
     for (const Other& ot : others) {
         const float ahead = wrap_signed(ot.s - nr.s, T.length);
         const float side = ot.d - nr.d;
         const float gap = ahead - (in.nose + ot.tail + .2f);
+        if (D.pit_lane) {
+            // Queue behind slower cars. There is no passing room at the wall.
+            if (ahead>0.f && ahead<30.f && std::abs(ot.d-race_track::pit_offset(T,ot.s))<2.6f)
+                cap_v=std::min(cap_v,std::max(0.f,ot.speed+.6f*(gap-3.f)));
+            continue;
+        }
         // Once the nose is alongside the other rear wing, keep the
         // current passing side even if the leader crosses the centre.
         if (ahead>0 && gap<0 && std::abs(side)>1.f && std::abs(side)<2.6f) {
@@ -323,7 +356,7 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         }
     }
     D.lane += std::clamp(want_lane - D.lane, -2.2f * dt, 2.2f * dt);
-    const float look = std::max(7.0f, (asphalt ? .68f : .55f) * speed);
+    const float look = D.pit_lane ? 14.f : std::max(7.0f, (asphalt ? .68f : .55f) * speed);
     glm::vec2 ad;
     glm::vec3 tgt = race_track::at(T, nr.s + look, &ad);
     {
@@ -331,6 +364,7 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         // (beside a ramp the way round is the line: the driver's own line and the step aside only where it leaves room)
         float off = wr + (std::abs(wr) > 0.3f ? std::clamp(D.lane, -0.5f, 0.5f) : tune.line + D.lane);
         off = std::clamp(off, -(hw - 1.2f), hw - 1.2f);
+        if (D.pit_lane) off=race_track::pit_offset(T,nr.s+look);
         tgt.x += -ad.y * off; tgt.z += ad.x * off;
     }
     const glm::vec2 to = glm::vec2(tgt.x - in.pos.x, tgt.z - in.pos.z);
@@ -363,7 +397,7 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         o.throttle = -0.7f; o.steer = std::clamp(-err * 2.0f, -1.0f, 1.0f);
         return o;
     }
-    D.stuck_t = (speed < 1.2f) ? D.stuck_t + dt : 0.0f;
+    D.stuck_t = (speed < 1.2f && (!D.pit_lane || cap_v>1.2f)) ? D.stuck_t + dt : 0.0f;
     if (D.stuck_t > 2.2f) {
         D.stuck_t = 0.0f;
         if (++D.tries > 3) { D.wants_reset = true; o.brake = 1.0f; return o; }
@@ -372,6 +406,7 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
     const bool go = speed < vt || (run_up && cap_v > 1e8f);
     o.throttle = go ? 1.0f : 0.0f;
     o.brake = (!(run_up && cap_v > 1e8f) && speed > vt + 1.5f) ? std::clamp((speed - vt) * 0.25f, 0.35f, 1.0f) : 0.0f;
+    if (D.pit_lane && cap_v<.1f) { o.throttle=0.f; o.brake=1.f; }
     o.steer = std::clamp(err * 2.2f, -1.0f, 1.0f);
     // (in the air: hands off, level)
     if (in.wheels_down == 0) { o.steer *= 0.3f; o.brake = 0.0f; }

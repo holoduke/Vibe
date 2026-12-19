@@ -29,7 +29,8 @@
 #include "engine/northbank_cars.h"
 #include "engine/car_panel_motion.h"
 #include "engine/rolling_tyre.h"
-#include "engine/car_lattice.h"
+#include "engine/car_panel_field.h"
+#include "game/car_review.h"
 #include "engine/car_sheet.h"
 #include "engine/panel_mesh.h"
 #include "engine/car_crashfx.h"
@@ -99,6 +100,15 @@ void use_car_geometry(Part& draw, const Part& source) {
 
 const glm::mat4 kHidden = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -20000.0f, 0.0f));
 }  // namespace
+
+void VulkanEngine::CarDamageState::Car::replay_geometry(std::vector<CastleMeshGpu>& draw,size_t first,int slot) {
+    if (!model || orig.empty() || (slot>=0 && slot==pending_set)) return;
+    const auto& src=slot<0 ? orig:own[slot];
+    for (size_t i=0;i<src.size() && i<model->parts.size();++i) {
+        const auto k=first+model->parts[i].offset;
+        if (k<draw.size()) use_car_geometry(draw[k],src[i]);
+    }
+}
 
 const car_damage::Cage* VulkanEngine::CarDamageState::cage_of(const std::string& dir) {
     auto mit = models.find(dir);
@@ -400,11 +410,7 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
     car_damage::frames(st.cage, false, nf);
     car_damage::Sheet sheet;
     if (car_damage::max_displacement(st.cage)>.025f) sheet.solve(st.cage);
-    struct Fold { car_lattice::Site site; float depth; };
-    std::vector<Fold> folds;
-    if (st.cage.rest.size()==32)
-        for (auto r:st.impressions) if (r.mm)
-            folds.push_back({car_lattice::site(st.cage.rest,r.node),.001f*r.mm});
+    const car_lattice::PanelField field(st.cage.rest,st.impressions);
     for (size_t i = 0; i < M.parts.size(); ++i) {
         const auto& P = M.parts[i];
         out[i].resize(P.verts.size()); scr[i].resize(P.verts.size());
@@ -419,25 +425,10 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
                 if (P.piece==car_damage::kBonnet)
                     op+=car_damage::bonnet_fold(s.position,M.pieces.c[P.piece],M.pieces.h[P.piece],st.marks);
             }
-            if (!P.inner && !folds.empty()) {
-                glm::vec3 push(0),gradient(0);
-                float peak=0;
-                for (const auto& fold:folds) {
-                    const auto& a=fold.site;
-                    const auto r=s.position-a.point;
-                    const float t=glm::dot(r,r)/(a.span*a.span);
-                    if (t>=1) continue;
-                    const float depth=fold.depth*(1-t)*(1-t);
-                    if (depth<=peak) continue;
-                    peak=depth;
-                    push=a.inward*depth;
-                    gradient=r*(4.f*fold.depth*(1-t)*glm::dot(a.inward,on)/(a.span*a.span));
-                }
+            if (!P.inner && field.n) {
+                const auto push=field.displacement(s.position);
                 op+=push;
-                if (peak>0) {
-                    on=glm::normalize(on+gradient-on*glm::dot(gradient,on));
-                    sc=std::max(sc,.82f*glm::smoothstep(.025f,.09f,peak));
-                }
+                sc=std::max(sc,.82f*glm::smoothstep(.025f,.09f,glm::length(push)));
             }
             if (P.corner>=0) {
                 // A failed lower arm follows the hub. Its upper mount
@@ -464,10 +455,10 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
                 }
                 // A failed panel joint can also open a seam where a
                 // narrow obstacle pressed between two structural rails.
-                for (const auto& fold:folds) {
+                for (int i=0;i<field.n;++i) {
+                    const auto& fold=field.folds[i];
                     const float cut=glm::smoothstep(.065f,.110f,fold.depth);
-                    const float d=glm::distance(fold.site.point,s.position);
-                    tear=std::max(tear,cut*(1.f-glm::smoothstep(.08f,fold.site.span,d)));
+                    tear=std::max(tear,cut*fold.weight(s.position));
                 }
                 tear*=1-glm::smoothstep(.035f,.19f,std::abs(seam));
                 const auto across=side ? glm::vec3(0,0,1):glm::vec3(1,0,0);
@@ -942,9 +933,12 @@ void VulkanEngine::car_damage_tick(float dt) {
                         pieces += b;
                     }
                     for (int w = 0; w < 4; ++w) { camber = std::max(camber, std::abs(glm::degrees(C->st.align[w].camber))); wheels += 1.0f - C->st.wheel_hp[w] / car_damage::kWheelHp; }
+                    const auto& h=C->st.history;
+                    log::infof("[landing] strut damage FL %.1f%% FR %.1f%% RL %.1f%% RR %.1f%%",
+                               100*h[0].strut,100*h[1].strut,100*h[2].strut,100*h[3].strut);
                 }
-                log::infof("[landing] test result: %s at %.0f km/h (%s): take-off %.1f m/s, %.2f s in the air, %.1f m/s into the ground (%.1f down); pieces:%s; wheels' strength lost %.0f %%, camber %.1f deg; cage bent %.2f m; engine %.0f %%",
-                           S.what.c_str(), double(S.kmh), J.dir.c_str(), double(S.v_off), double(S.air), double(S.vn), double(S.vd), pieces.empty() ? " none" : pieces.c_str(), double(100.0f * wheels), double(camber),
+                log::infof("[landing] test result: %s at %.0f km/h (%s): take-off %.1f m/s, %.2f s in the air, %.1f m/s into the ground (%.1f down); pieces:%s; mean wheel strength lost %.0f %%, camber %.1f deg; cage bent %.2f m; engine %.0f %%",
+                           S.what.c_str(), double(S.kmh), J.dir.c_str(), double(S.v_off), double(S.air), double(S.vn), double(S.vd), pieces.empty() ? " none" : pieces.c_str(), double(100.0f * wheels / 4), double(camber),
                            C ? double(car_damage::max_displacement(C->st.cage)) : 0.0, double(100.0f * car_engine_health(J)));
                 S.stage = S.next ? 0 : 9;
                 S.start = int(frame_number_) + 60;
@@ -1001,8 +995,8 @@ void VulkanEngine::car_damage_tick(float dt) {
         C.since_upload += dt;
         // A parked vehicle has no active solver. Age the same thermal
         // state it will give back when the next driver takes the wheel.
-        if (!J.spawned && !J.net_driven && !J.driving && dt>0 && C.st.has_history())
-            for (auto& h:C.st.history) h.parked(dt);
+        if (!J.spawned && !J.net_driven && !J.driving && dt>0 && (C.st.flat || C.st.has_history()))
+            C.st.parked(dt);
         if (C.lens_gen!=C.st.gen && C.st.cage.valid() && C.st.cage.stations>=3) {
             C.lens_gen=C.st.gen;
             const auto& shell=C.st.cage;
@@ -1325,6 +1319,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             for (auto& t : C.temp) vmaDestroyBuffer(allocator_, t.first, t.second);
             C.temp.clear();
             C.cur = C.pending_set; C.pending_set = -1;
+            C.revision[C.cur]=C.pending_changes;
             const auto& S = C.own[C.cur];
             for (size_t i = 0; i < M.parts.size() && i < S.size(); ++i) {
                 CastleMeshGpu& g = jeep_draw_[J.draw_first + M.parts[i].offset];
@@ -1340,7 +1335,8 @@ void VulkanEngine::car_damage_tick(float dt) {
             C.bending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             const auto t1 = Clock::now();
             const std::vector<std::vector<Vertex>> verts = C.bending.get();
-            const int w = C.cur == 0 ? 1 : 0;
+            const int w=(&J==jeep_ && J.driving)
+                ? car_review::write_slot(C.cur,C.revision,C.replay_from):(C.cur+1)%2;
             const bool create = C.own[w].empty();
             if (C.orig.empty()) {
                 std::vector<uint32_t> ids;
@@ -1509,7 +1505,7 @@ void VulkanEngine::car_damage_receive(const uint8_t* d, size_t n, uint16_t key) 
         for (int w = 0; w < 4; ++w)
             place_remote_hub(J.st,w,J.wheel_pos[w],J.wheel_radius,
                              C->st.wheel_shift(w,J.wheel_pos[w],J.wheel_radius),
-                             (C->st.flat & (1u<<w))!=0,J.net_roll[w],C->st.history[w]);
+                             (C->st.flat & (1u<<w))!=0,J.net_roll[w],C->st.history[w],C->st.hub_bend[w]);
     if (new_mesh) ++C->changes;
     C->net_sent=0xFFFFFFFFu;
     C->placed_dirty = true;
@@ -1732,7 +1728,7 @@ void VulkanEngine::car_damage_destroy() {
         auto& C = *kv.second;
         for (int w = 0; w < 4; ++w) if (C.wdebris[w] && physics_) physics_->remove_body(C.wdebris[w]);
         if (C.bending.valid()) C.bending.wait();
-        destroy_mesh_parts(C.own[0]); destroy_mesh_parts(C.own[1]);
+        for (auto& meshes:C.own) destroy_mesh_parts(meshes);
         for (auto& t : C.temp) vmaDestroyBuffer(allocator_, t.first, t.second);
         C.temp.clear();
         if (C.fence) vkDestroyFence(device_, C.fence, nullptr);
@@ -1815,7 +1811,7 @@ glm::mat4 VulkanEngine::car_wheel_m(const JeepState& J, int w, const glm::mat4& 
         // Simulated hubs have already dropped with the tyre. Rigid
         // proxies retain a full-height axle, so pivot at ground level.
         const float radius=J.st.rolling_scale[w];
-        const float scale=radius>0 ? radius:(C.st.flat&(1u<<w) ? .72f:1.f);
+        const float scale=radius>0 ? radius:C.st.history[w].remote_scale((C.st.flat&(1u<<w))!=0);
         if (scale>=1.f) return m;
         const auto pivot=radius>0 ? c:c-up*J.wheel_radius;
         const glm::mat3 squash=glm::mat3(1)-(1-scale)*glm::outerProduct(up,up);

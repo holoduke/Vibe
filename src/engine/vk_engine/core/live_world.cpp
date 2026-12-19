@@ -67,7 +67,7 @@ template<class Car> void apply_damage(Car& c,const std::string& data,double seco
     live::car_fields(in,restored);
     in.end();
     live::advance_heat(restored.st,c.model->pieces,restored.since_blast,seconds);
-    for (auto& h:restored.st.history) h.parked(float(std::max(0.,seconds)));
+    restored.st.parked(float(seconds));
     c.st=std::move(restored.st);
     c.running_gear=restored.running_gear;
     c.engine=restored.engine;

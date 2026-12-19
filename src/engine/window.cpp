@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "engine/log.h"
+#include "engine/driving_wheel.inl"
 
 namespace vibe {
 

@@ -74,6 +74,8 @@
 #include "npc/car_handling.h"
 #include "engine/tyre_brush.h"
 #include "engine/northbank_cars.h"
+#include "engine/driving_wheel.h"
+namespace vibe { bool circuit_driver_controls(); }
 #include "engine/car_steering.h"
 #include "engine/banger.h"                  // (the banger's race number and where bangers stand)
 #include "npc/car_ride.h"
@@ -1408,11 +1410,21 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     // The GT has two side ducts and no centre grille. Use that attachment
     // slot for the separate 18 mm carbon blade below its front valance.
     const bool splitter=dir.ends_with("/sportscar");
+    const bool open_wing=dir.ends_with("/apex8"), gt_wing=dir.ends_with("/comet27");
     auto piece_of = [&](const glm::vec3& c) -> int {
+        if (has_pieces && (open_wing || gt_wing)) {
+            // Separate the exported blade and rear plane from the nose
+            // and deck. Reuse the two independently replicated releases.
+            if (open_wing && c.z<-1.92f && c.y<.34f) return car_damage::kGrille;
+            if (gt_wing && c.z<-1.79f && c.y<.157f) return car_damage::kGrille;
+            if (open_wing ? (c.z>1.91f && c.y>.55f):(c.z>1.77f && c.y>1.02f))
+                return car_damage::kBoot;
+        }
         if (splitter && has_pieces && c.y>=.149f && c.y<=.169f &&
             c.z<shape.wheel[0].z-shape.wheel_r && std::abs(c.x)<=.821f) return car_damage::kGrille;
         const int p = car_damage::piece_of(shape, c);
-        if (splitter && p==car_damage::kGrille) return car_damage::kFixed;
+        if ((splitter || open_wing || gt_wing) && p==car_damage::kGrille) return car_damage::kFixed;
+        if ((open_wing || gt_wing) && p==car_damage::kBoot) return car_damage::kFixed;
         if ((p == car_damage::kDoorL || p == car_damage::kDoorR) && !has_doors) return 0;
         if (p >= car_damage::kBumperF && !has_pieces) return 0;
         return p;
@@ -1766,7 +1778,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     for (int slot = corners ? -4:car_damage::kDoorL; slot < car_damage::kPieces; ++slot) {
         if (slot==0) continue;
         const int p=std::max(0,slot);
-        if (splitter && p==car_damage::kGrille) continue;
+        if ((splitter || open_wing || gt_wing) && p==car_damage::kGrille) continue;
         if (p == car_damage::kMirrorL || p == car_damage::kMirrorR) continue;
         if (p && !(p <= car_damage::kDoorR ? J.n_door[p - 1] : J.n_piece[p])) continue;
         car_inner::In in;
@@ -2425,6 +2437,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         }
     }
     if (!J.driving) {
+        driving_wheel::release();
         // VIBE_TEST_JEEP=<throttle>[,<steer>]: drives itself (tests).
         static const char* test = std::getenv("VIBE_TEST_JEEP");
         if (test) {
@@ -2828,7 +2841,12 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             log::infof("[jeep] reverse test %.1f s: %+.2f m/s, brake %d, gear %d, %.0f rpm", double(tt), double(v_fwd), J.brake_in > 0.05f ? 1 : 0, J.st.gear, double(J.st.rpm));
         }
     }
-    float forward = throttle, brake = 0.0f;
+    const auto wheel_input=driving_wheel::read(window_->handle(),physics_->vehicle_rack_torque(),dt);
+    if (wheel_input.active) {
+        steer_in=wheel_input.steer;
+        if (wheel_input.gas>0) throttle=wheel_input.gas;
+    }
+    float forward = throttle, brake = wheel_input.brake;
     // THE OTHER WAY: BRAKE TO A STOP, THEN GO (2026-12-02, the owner: "when reversing and then
     // accelerating I see brake lights flashing and accelerating is difficult. Only after a while").
     // Rolling back with the pedal down the car braked - but only down to 1.2 m/s, where the brake
@@ -2857,9 +2875,11 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     const car_response::SteeringInput driver{steer_in,steering.analog && steer_in==steering.value};
     static const bool old_lock = std::getenv("VIBE_OLD_KEY_LOCK") != nullptr;
     const bool cage=physics_->vehicle_is_cage();
-    const auto* axis=cage && !old_lock && !g_car_tune_old ? &driver:nullptr;
+    const auto* axis=cage && !wheel_input.active && !old_lock && !g_car_tune_old ? &driver:nullptr;
     float applied_steer=0;
-    if (axis) {
+    if (wheel_input.active) {
+        J.steer=applied_steer=wheel_input.steer;
+    } else if (axis) {
         // The cage owns the rack. Mirror the last simulated angle for diagnostics.
         J.steer=-J.st.steer/std::max(J.tune.max_steer,.1f);
     } else {
@@ -2930,10 +2950,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             foot = throttle > 0.05f ? std::min(1.0f, foot + dt / 0.45f) : 0.0f;
             if (forward > 0.0f && hand <= 0.5f && !donut_now) forward *= 0.30f + 0.70f * foot;
         }
-        // (THROUGH A CHANGE OF GEAR the control holds what it had: the drivetrain's spin jump is no wheelspin - engine/traction.h)
-        if (!old_tc) cut = traction::hold_through_shift(cut, J.tc, J.st.shifting);
+        if (!old_tc) cut = traction::through_shift(cut, J.tc, J.st.shifting, J.st.clutch);
         J.tc += (cut - J.tc) * std::min(1.0f, dt * (cut < J.tc ? 30.0f : 6.0f));
-        if (forward > 0.0f) forward *= J.tc;
+        if (forward > 0.0f && !circuit_driver_controls()) forward *= J.tc;
     }
     });
     {   // The turbo boost: a push along the car while Sprint is held and the throttle is down.
@@ -3005,6 +3024,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 const auto& st=wheel_damage->st;
                 fit[w].history=st.history[w];
                 fit[w].gearbox=wheel_damage->running_gear.gearbox;
+                fit[w].spoiler_loss=st.aero_damage(w>=2);
+                fit[w].arch_rub=st.arch_contact(w,J.tune.wheel_pos[w],J.wheel_radius);
                 if (!w) fit[w].impressions=st.impressions;
                 fit[w].transmission=wheel_damage->running_gear.transmission(w);
                 fit[w].toe=st.align[w].toe;
@@ -4418,7 +4439,7 @@ void VulkanEngine::jeep_net_send(float dt) {
                 m = jeep_wheel_from(J, B, w, r.steer, r.susp[w], 0.0f);
                 if (damage) place_remote_hub(echo_state,w,J.wheel_pos[w],J.wheel_radius,
                                              damage->st.wheel_shift(w,J.wheel_pos[w],J.wheel_radius),
-                                             (damage->st.flat & (1u<<w))!=0,0,damage->st.history[w]);
+                                             (damage->st.flat & (1u<<w))!=0,0,damage->st.history[w],damage->st.hub_bend[w]);
                 worst_p = std::max(worst_p, glm::distance(glm::vec3(m[3]), glm::vec3(state.wheel[w][3])));
                 worst_ax = std::max(worst_ax, glm::distance(glm::vec3(m[0]), glm::vec3(state.wheel[w][0])));
                 // the drawn wheel's roll: its y axis in the frame of the steered, unrolled wheel
@@ -4537,7 +4558,7 @@ void VulkanEngine::jeep_net_receive(float dt) {
             J.st.rolling_scale[w] = 0;
             if (damage) place_remote_hub(J.st,w,J.wheel_pos[w],J.wheel_radius,
                                          damage->st.wheel_shift(w,J.wheel_pos[w],J.wheel_radius),
-                                         (damage->st.flat & (1u<<w))!=0,J.net_roll[w],damage->st.history[w]);
+                                         (damage->st.flat & (1u<<w))!=0,J.net_roll[w],damage->st.history[w],damage->st.hub_bend[w]);
             else J.st.wheel[w] = jeep_wheel_from(J, B, w, s.steer, s.susp[w], J.net_roll[w]);
         }
         J.lights_on = (s.flags & net::kCarLights) != 0;
@@ -6869,6 +6890,8 @@ void VulkanEngine::cars_collide(float dt) {
             fit[w]={st.align[w].toe,st.axle_camber(w,w%2 ? 1.f:-1.f),bool(st.flat&(1u<<w)),damage.running_gear.transmission(w),st.hub_bend[w],st.arm_peak[w]};
             fit[w].history=st.history[w];
             fit[w].gearbox=damage.running_gear.gearbox;
+            fit[w].arch_rub=st.arch_contact(w,vehicle.tune.wheel_pos[w],vehicle.wheel_radius);
+            fit[w].spoiler_loss=st.aero_damage(w>=2);
             if (!w) fit[w].impressions=st.impressions;
             if (env_ && vehicle.surf_kind[w]==0)
                 fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);

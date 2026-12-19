@@ -29,6 +29,7 @@ const std::string& LiveEngine::info() const { static const std::string s; return
 
 #include "scripting/include/compiler.h"
 #include "include/simulator.h"
+#include "include/piston_engine_simulator.h"
 #include "include/engine.h"
 #include "include/vehicle.h"
 #include "include/transmission.h"
@@ -69,6 +70,41 @@ namespace {
 
 // (the simulator's script compiler keeps what it made in one static: one script at a time)
 std::mutex g_compile;
+
+// The simulator's stock exhaust writer stores each cylinder's valve lift in a shared
+// lastValveLift[8]. Nothing reads it, but a V12 writes past it and can corrupt the
+// next script compilation. Keep the pressure mix and use only the simulator's own
+// per-cylinder delays and per-exhaust outputs, including for smaller engines.
+class LivePistonSimulator final : public PistonEngineSimulator {
+public:
+    LivePistonSimulator(Engine* engine, Vehicle* vehicle, Transmission* transmission) {
+        initialize({Simulator::SystemType::NsvOptimized});
+        loadSimulation(engine, vehicle, transmission);
+        setFluidSimulationSteps(8);
+    }
+
+private:
+    void writeToSynthesizer() override {
+        std::fill_n(m_exhaustFlowStagingBuffer, m_engine->getExhaustSystemCount(), 0.0);
+        const double speed = (std::min)(std::abs(filteredEngineSpeed()), 40.0) / 40.0;
+        const double gain = speed * speed * speed * 1600.0;
+        const int cylinders = m_engine->getCylinderCount();
+        for (int i = 0; i < cylinders; ++i) {
+            const auto* piston = m_engine->getPiston(i);
+            const int cylinder = piston->getCylinderIndex();
+            const auto* head = m_engine->getHead(piston->getCylinderBank()->getIndex());
+            const auto* exhaust = head->getExhaustSystem(cylinder);
+            const double length = head->getHeaderPrimaryLength(cylinder) + exhaust->getLength();
+            const auto& gas = m_engine->getChamber(i)->m_exhaustRunnerAndPrimary;
+            const double pressure = gas.pressure() - units::pressure(1.0, units::atm)
+                + 0.1 * gas.dynamicPressure(1.0, 0.0) + 0.1 * gas.dynamicPressure(-1.0, 0.0);
+            const double pulse = m_delayFilters[i].fast_f(gain * pressure);
+            m_exhaustFlowStagingBuffer[exhaust->getIndex()] += head->getSoundAttenuation(cylinder)
+                * (exhaust->getAudioVolume() * pulse / cylinders) * (1.0 / (length * length));
+        }
+        synthesizer().writeInput(m_exhaustFlowStagingBuffer);
+    }
+};
 
 bool read_wav16(const std::string& path, std::vector<int16_t>& out) {
     std::ifstream f(path, std::ios::binary);
@@ -415,7 +451,7 @@ void LiveEngine::Impl::work() {
         tp.GearCount = 6; tp.GearRatios = gears; tp.MaxClutchTorque = units::torque(1000.0, units::ft_lb);
         transmission = new Transmission; transmission->initialize(tp);
     }
-    Simulator* sim = engine->createSimulator(vehicle, transmission);
+    Simulator* sim = new LivePistonSimulator(engine, vehicle, transmission);
     engine->calculateDisplacement();
     sim->setSimulationFrequency(int(engine->getSimulationFrequency()));
     // (the steps a frame are exactly the time asked for: the synthesiser's input is taken whole every frame - below)

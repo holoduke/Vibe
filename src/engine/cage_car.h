@@ -22,7 +22,10 @@
 #include "engine/tyre_brush.h"
 #include "engine/car_corner.h"
 #include "engine/track_setup.h"
+#include "engine/car_crash_members.h"
 #include "engine/car_suspension.h"
+#include "engine/car_kerb.h"
+#include "engine/car_wheelhouse.h"
 #include "engine/car_lattice.h"
 #include "engine/car_tilt.h"
 #include "engine/crumple.h"
@@ -222,7 +225,7 @@ public:
         int wheel_contacts=0, wheel_panel_contacts=0;
         float tyre_work=0;     // energy lost to sliding tread (J)
         float hook_impulse=0;
-        bool staggered=false, centred=false, glancing=false;
+        bool staggered=false, centred=false, glancing=false, spatial=false;
         glm::vec3 anchor{0}, anchor_normal{0}; // latest loaded patch
         float correction = 0.0f; // combined position adjustment over all substeps, metres
     };
@@ -235,6 +238,8 @@ public:
     const car_lattice::Lattice& panels() const { return panels_; }
     const Corner& corner(int wheel) const { return corner_[wheel]; }
     void track_setup(const TrackSetup& setup,float draft,Stint* report=nullptr);
+    float rack_torque() const { return steering_nm_; }
+    void tyre_service();
     const Upright& upright(int wheel) const { return hub_[wheel]; }
     float arm_damage(int wheel) const { return arms_[wheel]; }
     float engine_slack() const { return engine_slack_; }
@@ -253,6 +258,8 @@ public:
     glm::mat3 inertia() const { return glm::inverse(Iinv_); }      // (about the centre of mass, world axes; tests)
     struct Wheel { glm::mat4 xf{1.0f}; bool contact = false; float spin = 0.0f, slip = 0.0f, len = 0.3f, roll = 0.0f, load = 0.0f; };
     const Wheel& wheel(int w) const { return wheel_[w]; }
+    void read_motion(PhysVehicleState& state) const;
+    bool read_history(WheelHistory (&out)[4],car_lattice::Record& panels) const;
     // the brush tyre (engine/tyre_brush.h): whether this car is on it now; the share of wheel w's patch that
     // still holds (1 on the tyre before it); the stability helper's turn at the last substep (rad/s2)
     bool  brush() const { return P_.d.tyre_model < 0 ? tyre::use_brush() : P_.d.tyre_model > 0; }
@@ -327,7 +334,7 @@ private:
     glm::vec3 mount_of(int wheel) const;
     void compute_flex();
     glm::vec4 flex_{0.0f};
-    void substep(float h);
+    void substep(float h, bool first);
     struct StepStart { std::vector<glm::vec3> linear; std::vector<float> angular; };
     void prepare_step(float dt, World& world, StepStart& start);
     void finish_step(float dt, const StepStart& start);
@@ -355,18 +362,28 @@ private:
     float wheel_angle(int wi) const;
     size_t engine_station_=0;
     float engine_slack_=0;
+    float gearbox_slack_=0;
+    size_t gearbox_station_=0;
     float arms_[4]{},bent_steer_[4]{};
     PhysicsWorld::WheelFit fit_[4]{};
     Corner corner_[4]{};
     TrackSetup tune_;
-    FlatSpot flat_[4]{};
+    Stint telemetry_{};
+    float steering_nm_=0, tc_cut_=0, fuel_mass_=0;
+    float aero_loss_[3]{};
+    void cool_at_rest(float dt);
     float draft_=0;
     Upright hub_[4]{};
+    Wheelhouse opening_[4]{};
+    float rub_[4]{};
     float scale_[4]{1,1,1,1};
     enum class Member : unsigned char { Rail, Roof, Pillar, Sill, Brace };
     struct BeamProfile { Member member; car_structure::CrushPath path; };
     std::vector<BeamProfile> members_;
     std::vector<car_structure::Link> stops_;
+    std::vector<car_structure::Stay> stays_;
+    std::vector<car_structure::RailBend> bends_;
+    std::vector<float> folds_;
     float tied_m(size_t n) const;                                           // (a corner and its share of the core: the mass a push on it meets)
     void  tie_add(size_t n, glm::vec3 d, std::vector<glm::vec3>& to) const;    // (add d to the corner, its share of d to its core)
     std::vector<glm::vec3> with_core(const std::vector<glm::vec3>& shell) const;
@@ -379,7 +396,7 @@ private:
     struct Patch {
         uint64_t peer = 0;
         glm::vec3 here{0}, normal{0};
-        bool staggered=false, centred=false, glancing=false;
+        bool staggered=false, centred=false, glancing=false, spatial=false;
     };
     uint64_t contact_id_ = 0;
     Patch patches_[kMaxGroup]{};
@@ -391,7 +408,10 @@ private:
     std::vector<float> crash_yield_;                   // lower collapse load in the overhangs during a coupled impact
     std::vector<float> over_;                          // per point: the beams' overload (yield excess, m) since take_overload
     std::vector<float> over_b_;                        // per beam: the same (take_overload's per_beam)
-    bool bent_ = false;
+    // Physics keeps tracking a bent chassis after the renderer consumes
+    // its last update. Only another yield should trigger another export.
+    bool bent_ = false, shape_dirty_ = false;
+    void mark_bent() { bent_ = shape_dirty_ = true; }
     bool crush_ = true;                                // the beams yield at a force set by the car's weight (Params::crush_g; VIBE_CAR_CRUSH=0: as before)
     static constexpr float kYieldStrain = 0.012f;
     float M_ = 1.0f;
@@ -408,6 +428,7 @@ private:
     float Iw_[4]{};                                      // each wheel's inertia with the engine's on it (the flywheel)
     glm::vec3 gp_[4]{}, gn_[4]{};                          // each wheel's ground plane this step
     bool  ghit_[4]{};
+    Kerb kerb_[4]{};
     glm::vec3 gwas_[4]{}, gnwas_[4]{}, gorg_{0.0f};        // the planes of the step before (relative to gorg_): a kerb is a jump between them
     bool  ghad_[4]{};
     bool  trip_ = true;                                    // a wheel met sideways by a kerb is stopped by it (VIBE_CAR_TRIP=0: it steps up, as before)

@@ -265,6 +265,36 @@ TEST_CASE("Wheel history and crushed panels survive ownership changes and old sa
     live::car_fields(legacy,copy);
     legacy.end();
     CHECK_FALSE(copy.st.has_history());
+
+    // Two distinct lock-ups, an uneven temperature profile and a hot
+    // disc must survive both a save and the next chassis rebuild.
+    auto& hot=s.history[0];
+    hot.carcass=61; hot.inner=-7; hot.outer=14; hot.disc=650;
+    hot.spot.seed(5);
+    hot.spot.rotate(.1f,31.415926f);
+    hot.spot.step(kDt,0,20,.32f,2500,3000);
+    REQUIRE(hot.spot.loss()>0);
+    live::Writer detailed;
+    live::car_fields(detailed,original);
+    live::Reader now(detailed.bytes);
+    live::car_fields(now,copy);
+    now.end();
+    const auto& restored=copy.st.history[0];
+    CHECK(restored.band(0)==hot.band(0));
+    CHECK(restored.band(2)==hot.band(2));
+    CHECK(restored.carcass==61);
+    CHECK(restored.disc==650);
+    CHECK(restored.spot.peak==5);
+    CHECK(restored.spot.loss()==hot.spot.loss());
+    CHECK(restored.spot.phase==hot.spot.phase);
+    live::Reader truncated(std::string_view(detailed.bytes).substr(0,detailed.bytes.size()-32));
+    CHECK_THROWS(live::car_fields(truncated,copy));
+    live::Reader v1(out.bytes);
+    live::car_fields(v1,copy);
+    v1.end();
+    CHECK(copy.st.history[0].wear==.45f);
+    CHECK(copy.st.history[0].disc==24);
+    CHECK_FALSE(copy.st.history[0].detailed());
 }
 
 TEST_CASE("Suspension arcs, hydraulic circuit, worn tyre and countersteer", "[drivex][tyre]") {
@@ -323,37 +353,51 @@ TEST_CASE("Saloon supports resist cabin intrusion and retain panel failure", "[d
 TEST_CASE("Vehicle handovers preserve running gear through repeated rebuilds", "[drivex]") {
     const auto m=build("jeep");
     Scene scene;
-    cage_car::Car car;
-    PhysicsWorld::WheelFit fit[4]{};
-    fit[0].history.wear=.6f;
-    fit[0].history.tread=80;
-    fit[1].history.failures=WheelHistory::hose;
-    fit[0].impressions[0]={137,56};
     const float grip[]{1,1,1,1},drag[4]{};
-    for (int pass=0;pass<50;++pass) {
-        car.init(m.p,glm::mat4(1));
-        car.set_surface(grip,drag,fit);
-        car.start_motion({0,0,-12},0);
-        car.input(0,0,.4f,0,0);
-        for (int i=0;i<30;++i) {
+    auto run=[&](float brake) {
+        cage_car::Car car;
+        PhysicsWorld::WheelFit fit[4]{};
+        fit[0].history.wear=.6f;
+        fit[0].history.tread=80;
+        fit[1].history.failures=WheelHistory::hose;
+        fit[0].impressions[0]={137,56};
+        for (int pass=0;pass<50;++pass) {
+            CAPTURE(pass,brake);
+            car.init(m.p,glm::mat4(1));
             car.set_surface(grip,drag,fit);
-            car.step(kDt,scene);
+            CHECK(car.corner(0).tread==fit[0].history.tread);
+            CHECK(car.corner(0).carcass==fit[0].history.carcass);
+            CHECK(car.corner(0).pressure==fit[0].history.pressure);
+            CHECK(car.corner(0).wear==fit[0].history.wear);
+            CHECK(car.corner(0).disc==fit[0].history.disc);
+            CHECK(car.corner(1).fluid==fit[1].history.fluid);
+            car.start_motion({0,0,-12},0);
+            car.input(0,0,brake,0,0);
+            for (int i=0;i<30;++i) {
+                car.set_surface(grip,drag,fit);
+                car.step(kDt,scene);
+            }
+            REQUIRE(car.finite());
+            REQUIRE(car.resets()==0);
+            CHECK(car.panels().record()[0].mm==56);
+            CHECK(car.corner(0).wear>=fit[0].history.wear);
+            CHECK(car.corner(1).fluid<=fit[1].history.fluid);
+            for (int w=0;w<4;++w) fit[w].history=car.corner(w);
         }
-        REQUIRE(car.finite());
-        REQUIRE(car.resets()==0);
-        CHECK(car.panels().record()[0].mm==56);
-        CHECK(car.corner(0).wear>=fit[0].history.wear);
-        CHECK(car.corner(1).fluid<=fit[1].history.fluid);
-        for (int w=0;w<4;++w) fit[w].history=car.corner(w);
-    }
-    // Repeated braking dissipates heat into the tread. Cool it only
-    // after parking, keeping wear across the entire stop.
-    const float warm=car.corner(0).tread,wear=car.corner(0).wear;
-    CHECK(warm>80);
-    fit[0].history.parked(60);
-    CHECK(fit[0].history.tread==Catch::Approx(24+(warm-24)*std::exp(-.54f)));
-    CHECK(fit[0].history.wear==wear);
-    CHECK(car.corner(1).fluid==0);
+        if (brake>0) CHECK(car.corner(1).fluid==0);
+        return fit[0].history;
+    };
+    // The hot tread loses heat to the cold carcass and air throughout
+    // both runs. Compare braking to coasting over the same time.
+    const auto rolling=run(0);
+    auto stopped=run(.4f);
+    CHECK(stopped.tread>rolling.tread);
+    CHECK(stopped.carcass>24);
+    CHECK(stopped.wear>rolling.wear);
+    const float warm=stopped.tread,wear=stopped.wear;
+    stopped.parked(60);
+    CHECK(stopped.tread==Catch::Approx(24+(warm-24)*std::exp(-.54f)));
+    CHECK(stopped.wear==wear);
 }
 
 TEST_CASE("A second contact loads the damaged rail and the weakened lamp base", "[drivex]") {
@@ -419,6 +463,46 @@ TEST_CASE("The loaded axle gains weight and water and a leaking hose extend a st
     CHECK(damaged>dry);
 }
 
+TEST_CASE("A locked wheel keeps its skid damage through a rebuild until tyre service", "[drivex][stint]") {
+    auto model=build("saloon",1);
+    Scene road;
+    const float grip[]{1,1,1,1},drag[4]{};
+    auto brake=[&](float abs) {
+        model.p.abs=abs;
+        cage_car::Car car;
+        car.init(model.p,glm::mat4(1));
+        car.set_surface(grip,drag);
+        for (int i=0;i<60;++i) car.step(kDt,road);
+        car.start_motion({0,0,-28},0);
+        car.input(0,0,1,0,0);
+        for (int i=0;i<120;++i) car.step(kDt,road);
+        WheelHistory history[4];
+        car_lattice::Record dents{};
+        REQUIRE(car.read_history(history,dents));
+        REQUIRE(car.finite());
+        int worst=0;
+        for (int w=1;w<4;++w) if (history[w].spot.peak>history[worst].spot.peak) worst=w;
+        const auto& scar=history[worst].spot;
+        PhysicsWorld::WheelFit fit[4]{};
+        for (int w=0;w<4;++w) fit[w].history=history[w];
+        car.init(model.p,glm::mat4(1));
+        car.set_surface(grip,drag,fit);
+        const auto& rebuilt=car.corner(worst);
+        CHECK(rebuilt.spot.peak==scar.peak);
+        CHECK(rebuilt.spot.loss()==scar.loss());
+        CHECK(rebuilt.disc==history[worst].disc);
+        car.tyre_service();
+        CHECK(rebuilt.spot.peak==0);
+        CHECK(rebuilt.spot.loss()==0);
+        CHECK(rebuilt.disc==history[worst].disc);
+        return scar.peak;
+    };
+    const float locked=brake(0),controlled=brake(1);
+    std::printf("[lockup] saloon at 28 m/s, one second braking, ABS off %.3f on %.3f mm\n",locked,controlled);
+    CHECK(locked>.1f);
+    CHECK(controlled<locked);
+}
+
 TEST_CASE("Selector damage loses top gears while the car is moving", "[drivex]") {
     const auto model=build("saloon",1);
     Scene road;
@@ -442,7 +526,7 @@ TEST_CASE("Selector damage loses top gears while the car is moving", "[drivex]")
 TEST_CASE("Compare fleet compression with and without local panel dynamics", "[.drivexfleet]") {
     const auto striker=build("jeep");
     const auto fleet=tuned_fleet();
-    REQUIRE(fleet.size()==21);
+    REQUIRE(fleet.size()==std::size(car_structure::fleet));
     for (const auto& model:fleet) {
         const auto target=build(model.dir,0,&model);
         REQUIRE(target.real);

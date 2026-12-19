@@ -2753,17 +2753,7 @@ bool PhysicsWorld::vehicle_state_prev(VehicleState& s) const {
 bool PhysicsWorld::vehicle_state(VehicleState& s) const {
     if (!vehicle_exists()) return false;
     if (vehicle_->cage) {
-        const cage_car::Car& C = *vehicle_->cage;
-        s.body = C.pose();
-        s.velocity = C.velocity(); s.angular_velocity = C.angular_velocity();
-        for (int i = 0; i < 4; ++i) {
-            const auto& W = C.wheel(i);
-            s.rolling_scale[i]=C.rolling_scale(i);
-            s.wheel[i] = W.xf; s.wheel_contact[i] = W.contact; s.wheel_spin[i] = W.spin; s.wheel_slip[i] = W.slip; s.suspension[i] = W.len;
-        }
-        s.steer = C.steer(); s.rpm = C.rpm(); s.gear = C.gear(); s.shifting = C.shifting(); s.active = !C.asleep();
-        s.clutch = C.clutch(); s.shaft_load = C.shaft_load();
-        s.flex = C.flex();
+        vehicle_->cage->read_motion(s);
         return true;
     }
     const JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
@@ -2823,6 +2813,16 @@ void PhysicsWorld::vehicle_track_setup(const TrackSetup& setup,float draft,Stint
     if (!vehicle_ || !vehicle_->cage) return;
     vehicle_->cage->track_setup(setup,draft,report);
     if (vehicle_->trial) vehicle_->trial->local.track_setup(setup,draft);
+}
+
+float PhysicsWorld::vehicle_rack_torque() const {
+    return vehicle_ && vehicle_->cage ? vehicle_->cage->rack_torque():0.f;
+}
+
+void PhysicsWorld::vehicle_tyre_service() {
+    if (!vehicle_ || !vehicle_->cage) return;
+    vehicle_->cage->tyre_service();
+    if (vehicle_->trial) vehicle_->trial->local.tyre_service();
 }
 
 float PhysicsWorld::vehicle_hottest_disc() const {
@@ -3507,13 +3507,7 @@ namespace vibe {
 
 bool PhysicsWorld::vehicle_history(WheelHistory (&out)[4],car_lattice::Record& panels) const {
     if (!vehicle_ || !vehicle_->cage) return false;
-    panels=vehicle_->cage->panels().record();
-    bool any=panels[0].mm!=0;
-    for (int w=0;w<4;++w) {
-        out[w]=vehicle_->cage->corner(w);
-        any |= out[w].changed();
-    }
-    return any;
+    return vehicle_->cage->read_history(out,panels);
 }
 
 bool PhysicsWorld::vehicle_hub_bends(glm::vec3 (&bends)[4],float (&arms)[4]) const {
@@ -3650,20 +3644,9 @@ void PhysicsWorld::vehicle_take_car_pushes(std::vector<CarPush>& out) {
     for (auto& pair : vehicle_->partners) if (pair->ready) {
         auto& p = pair->pending;
         auto& motion = p.soft->motion;
-        p.body = motion.body = pair->car.pose();
-        motion.velocity = pair->car.velocity();
-        motion.angular_velocity = pair->car.angular_velocity();
+        pair->car.read_motion(motion);
+        p.body=motion.body;
         motion.active = true;
-        motion.flex = pair->car.flex();
-        for (int i=0; i<4; ++i) {
-            const auto& wheel = pair->car.wheel(i);
-            motion.rolling_scale[i]=pair->car.rolling_scale(i);
-            motion.wheel[i] = wheel.xf;
-            motion.wheel_contact[i] = wheel.contact;
-            motion.wheel_spin[i] = wheel.spin;
-            motion.wheel_slip[i] = wheel.slip;
-            motion.suspension[i] = wheel.len;
-        }
         if (pair->car.take_bent(p.soft->nodes,p.soft->rest))
             pair->car.take_overload(p.soft->point_load,p.soft->nodes,&p.soft->beam_load);
         out.push_back(std::move(p));

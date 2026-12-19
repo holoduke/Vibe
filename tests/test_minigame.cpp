@@ -3,7 +3,11 @@
 // cage cars racing three laps of the home track without passing through each other. Tags [minigame], [minigame][race].
 #include "game/minigame.h"
 #include "game/race.h"
+#include "game/car_review.h"
 #include "game/race_weekend.h"
+#include "game/circuit_strategy.h"
+#include "engine/car_air.h"
+#include "engine/driving_wheel.h"
 #include "engine/track_setup.h"
 #include "engine/car_engine.h"
 #include "game/race_cars.h"
@@ -22,6 +26,154 @@
 using namespace vibe;
 using namespace vibe::game;
 using Catch::Matchers::WithinAbs;
+
+TEST_CASE("Live damage uploads retain the first two crash shapes for replay", "[race][carreview]") {
+    uint32_t revision[4]{};
+    int current=-1;
+    for (uint32_t change=1;change<=20;++change) {
+        const int next=car_review::write_slot(current,revision,change<11 ? 1:11);
+        REQUIRE(next>=0);
+        REQUIRE(next<4);
+        CHECK(next!=current);
+        revision[next]=change;
+        current=next;
+        auto saved=[&](uint32_t n){return std::find(revision,revision+4,n)!=revision+4;};
+        if (change>=2 && change<=10) { CHECK(saved(1)); CHECK(saved(2)); }
+        if (change>=11) { CHECK(saved(10)); CHECK(saved(11)); }
+    }
+}
+
+TEST_CASE("The one second speed trace keeps the cursor and the initial impact in view", "[race][carreview]") {
+    using vibe::car_review::Window;
+    const auto at=Window::around(2,7,5,5);
+    CHECK(at.first==4.75f);
+    CHECK(at.last==5.75f);
+    for (float marker:{-100.f,2.f,5.f,7.f}) for (int i=0;i<=200;++i) {
+        const float t=2.f+i*.025f;
+        const auto w=Window::around(2,7,t,marker);
+        CHECK(w.first>=2);
+        CHECK(w.last<=7);
+        CHECK(w.first<=t);
+        CHECK(w.last>=t);
+    }
+    const auto shortClip=Window::around(2,2.1f,2,2);
+    CHECK(shortClip.first==2);
+    CHECK(shortClip.last==2.1f);
+}
+
+TEST_CASE("Replay steps onto the exact damage sample as crash capture speeds up", "[race][carreview]") {
+    struct Frame { float time; };
+    const std::vector<Frame> frames{{5.f},{5.033f},{5.050f},{5.066f}};
+    car_review::Cursor head{5.f};
+    auto tick=[&](int step,bool pause=false,bool jump=false) {
+        return head.update(frames,.01f,pause,step,jump,5.033f);
+    };
+    CHECK(tick(0));
+    CHECK(head.index(frames)==0);
+    CHECK(tick(0,false,true));
+    CHECK(head.paused);
+    CHECK(head.index(frames)==1);
+    CHECK(tick(0));
+    CHECK(head.time==frames[1].time);
+    CHECK(tick(1));
+    CHECK(head.index(frames)==2);
+    CHECK(tick(-1));
+    CHECK(tick(-1));
+    CHECK(tick(-1));
+    CHECK(head.time==frames.front().time);
+    CHECK(tick(0,true));
+    CHECK_FALSE(head.paused);
+    CHECK(tick(1));
+    CHECK(head.index(frames)==1);
+    CHECK(tick(1));
+    CHECK(tick(1));
+    CHECK(tick(1));
+    CHECK(head.index(frames)==3);
+    CHECK_FALSE(tick(0,true));
+}
+
+TEST_CASE("A damaged plane, floor stall and a close wake change aero balance", "[race][stint]") {
+    TrackSetup q; q.active=true;
+    auto aero=[&](float front,float rear,float floor,float ride,float draft) {
+        return air::forces(3.3f,.6f,55,.45f,ride,ride,draft,front,rear,floor,q);
+    };
+    const auto normal=aero(0,0,0,0,0);
+    const auto broken=aero(1,0,0,0,0);
+    CHECK(broken.front<normal.front*.65f);
+    CHECK(broken.rear==normal.rear);
+    CHECK(aero(0,1,0,0,0).rear<normal.rear*.65f);
+    CHECK(aero(0,0,1,0,0).front<normal.front);
+    CHECK(aero(0,0,0,.026f,0).front>normal.front);
+    CHECK(aero(0,0,0,.060f,0).front<normal.front);
+    const auto wake=aero(0,0,0,0,1);
+    CHECK(wake.drag<normal.drag);
+    CHECK(wake.front/wake.rear<normal.front/normal.rear);
+}
+
+TEST_CASE("Rubber, marbles, rain, compound and driver decisions share a circuit", "[race][stint]") {
+    race::SurfaceHistory asphalt;
+    TrackSetup line,dirty; line.active=dirty.active=true;
+    for (int i=0;i<80;i++) asphalt.pass(line,.125f,0,2,.19f,0);
+    asphalt.pass(dirty,.125f,3.8f,0,0,0);
+    CHECK(line.rubber>.4f);
+    CHECK(line.dry>.4f);
+    CHECK(dirty.marbles>.2f);
+    CHECK(air::surface(line,0,0)>air::surface(dirty,0,0));
+    asphalt.clock=90;
+    asphalt.pass(line,.125f,0,0,0,1);
+    CHECK(line.dry==0);
+    const float slick=air::surface(line,1,0);
+    line.compound=2;
+    CHECK(air::surface(line,1,0)>slick);
+    race::Strategy driver;
+    driver.start({},1,.7f);
+    CHECK(driver.tune.compound==2);
+    const auto initial=driver.tune.fuel;
+    driver.live.fuel_flow=.035f;
+    driver.run(.5f,10,40,.5f,15,1);
+    CHECK(driver.tune.fuel<initial);
+    CHECK(driver.defence>0);
+    const auto fresh=driver.speed_factor;
+    driver.live.tyre[0].wear=.9f;
+    driver.run(.5f,60,40,.5f,3,1);
+    CHECK(driver.speed_factor<fresh);
+    CHECK(driver.defence==0);
+    CHECK(driver.recover>0);
+}
+
+TEST_CASE("Pit job duration follows damage and requested fuel, with independent service", "[race][stint]") {
+    race::PitStop pit;
+    pit.plan(0,0);
+    CHECK(pit.duration==6);
+    pit.plan(45,1);
+    CHECK(pit.duration>40);
+    pit.job=race::PitStop::Tyres; pit.plan(45,1);
+    CHECK(pit.fuel_time==0);
+    CHECK_FALSE(pit.step(true,0,3));
+    CHECK_FALSE(pit.step(true,2,.5f));
+    CHECK(pit.stopped==0);
+    CHECK(pit.step(true,0,3.3f));
+    CHECK_FALSE(pit.step(false,0,.5f));
+    pit.job=race::PitStop::Fuel; pit.plan(16,1);
+    CHECK(pit.rubber_time()==0);
+    CHECK(pit.duration>6);
+    CHECK(pit.duration<7);
+}
+
+TEST_CASE("Reference traces compare the same distance and wheel output is bounded", "[race][stint]") {
+    race::LapTrace trace;
+    for (int k=0;k<512;++k) trace.sample(0,0,k/512.f,{.2f*k,140,1,0},true);
+    trace.sample(1,102.4f,.5f,{50,156,1,0},true);
+    CHECK(trace.comparable);
+    CHECK_THAT(trace.delta,WithinAbs(-1.2f,.001f));
+    CHECK(trace.best[256].speed==140);
+    CHECK(driving_wheel::pedal(-10000,10000)==1);
+    CHECK(driving_wheel::pedal(10000,9999)==0);
+    const float on=driving_wheel::feedback(0,12,.01f,1);
+    CHECK(on>0);
+    CHECK(on<=.031f);
+    CHECK(driving_wheel::feedback(on,12,.15f,1)==0);
+}
 
 TEST_CASE("Northbank qualifies by lap time and awards three rounds by driver", "[race][weekend]") {
     race::Weekend w;
@@ -436,6 +588,64 @@ TEST_CASE("Northbank uses line crossings for sector records and race order", "[m
     CHECK_THAT(p.finish_t,WithinAbs(7.-1./6.,.0001));
     CHECK_THAT(p.finish_t,WithinAbs(.5+p.lap_times[0]+p.lap_times[1],.0001));
     CHECK_FALSE(tick(10));
+}
+
+TEST_CASE("Northbank drivers leave the apron along the pit lane and clear the wall before merging", "[race][pitexit]") {
+    race_track::Track track;
+    std::string err;
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    const auto start=race_track::start_s(track);
+    auto params=bench_car();
+    race::CarWorld road;
+    race::HeightGrid floor;
+    floor.fill({580,-3620},{1020,-3560},1.f,[](float,float){return 60.f;});
+    road.G=&floor;
+    cage_car::Car car;
+    const auto pose=glm::translate(glm::mat4(1),{617,60,-3576});
+    car.init(params,glm::rotate(pose,-1.57079633f,{0,1,0}));
+    race::Driver driver;
+    race::DriverIn in;
+    const auto& tune=race::driver_tune(0);
+    constexpr float dt=1.f/120;
+    bool merged=false;
+    float closest=100.f;
+    for (int tick=0;tick<35*120;++tick) {
+        in.pos=car.com(); in.vel=car.velocity();
+        in.fwd=-car.rotation()[2]; in.right=car.rotation()[0];
+        auto out=race::drive(driver,track,tune,in,{},14.2f,1.f,dt,true);
+        REQUIRE_FALSE(driver.wants_reset);
+        const float x=race::wrap_signed(driver.last_s-start,track.length);
+        if (x<track.pit_to) {
+            REQUIRE(driver.pit_lane);
+            closest=std::min(closest,driver.last_d-10.95f);
+            REQUIRE(driver.last_d<26.f);
+        }
+        if (x>track.pit_to+track.pit_out+18.f) {
+            CHECK_FALSE(driver.pit_lane);
+            CHECK(std::abs(driver.last_d)<3.f);
+            merged=true;
+            break;
+        }
+        car.input(out.throttle,out.steer,out.brake,out.hand,out.throttle);
+        car.step(dt,road);
+    }
+    CHECK(closest>3.f);
+    CHECK(merged);
+    // A queue in the fast lane should not trigger reversing or passing.
+    in.pos={680,60,-3582}; in.fwd={1,0,0}; in.right={0,0,1}; in.vel={0,0,0};
+    for (int i=0;i<80;++i) {
+        auto out=race::drive(driver,track,tune,in,{{start+(i<40 ? 6.f:7.7f),18,0}},14.2f,1.f,.05f,true);
+        REQUIRE(out.brake>0);
+        REQUIRE(out.throttle==0);
+    }
+    driver.put_back(0);
+    in.pos.z=-3590.4f;
+    const auto recover=race::drive(driver,track,tune,in,{},14.2f,1.f,dt,true);
+    CHECK_FALSE(driver.pit_lane);
+    CHECK(recover.steer<0);
+    in.pos.z=-3600;
+    race::drive(driver,track,tune,in,{},14.2f,1.f,dt,true);
+    CHECK_FALSE(driver.pit_lane);
 }
 
 TEST_CASE("Northbank timing follows the pit lane and service requires a continuous stop", "[minigame][race]") {

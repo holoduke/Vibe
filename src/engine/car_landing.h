@@ -85,4 +85,14 @@ inline float wheel_knock(const Rule& r, float vn, float knock_at) {
     return vn > r.arm_free ? knock_at + (vn - r.arm_free) : 0.0f;
 }
 
+// Only the part of a compression stroke past the travel stop can
+// overload a strut. Weight that distance by the fraction of normal
+// kinetic energy above the landing allowance. A static squeeze,
+// rebound or fast run along the slope does no work here.
+inline float overload_stroke(const Rule& r,float vn,float previous,float length,float stop) {
+    if (!r.on || vn<=r.arm_free || length>=stop || length>=previous) return 0.f;
+    const float ratio=r.arm_free/vn;
+    return (std::min(previous,stop)-length)*(1.f-ratio*ratio);
+}
+
 }  // namespace vibe::car_landing

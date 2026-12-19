@@ -2,6 +2,7 @@
 #include "engine/car_damage.h"
 #include "engine/car_crashfx.h"
 #include "engine/car_corner.h"
+#include "engine/car_panel_field.h"
 
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
@@ -765,6 +766,45 @@ glm::vec3 State::wheel_shift(int w,glm::vec3 centre,float radius) const {
     return shift;
 }
 
+// Relative movement of the two rails at the wheel. Translation of a whole
+// bay and vertical suspension travel alone cannot cut into the sidewall.
+static glm::vec3 arch_shear(const Cage& cage,glm::vec3 centre) {
+    if (!cage.valid() || cage.stations<2 || cage.rest.size()<size_t(4*cage.stations)) return {};
+    const auto p=cage_car::pickup(cage.rest.data(),cage.stations,centre);
+    auto delta=[&](int i) {
+        return (cage.pos[i]-cage.rest[i])-(cage.pos[i+2]-cage.rest[i+2]);
+    };
+    return glm::mix(delta(p.a),delta(p.b),p.t);
+}
+
+float State::arch_contact(int w,glm::vec3 centre,float radius) const {
+    if (radius<=0 || (lost&(1u<<(kWheelBit+w)))) return 0;
+    if (w<2 && (lost&(1u<<(w ? kWingR:kWingL)))) return 0;
+    const float side=centre.x<0 ? -1.f:1.f;
+    const auto shear=arch_shear(cage,centre)/radius;
+    const auto hub=cage_car::hub_shift(hub_bend[w],radius);
+    const float outside=side*(hub.x+history[w].track_shift)/radius;
+    // Both lips can scrape before the sharp pinch that punctures a tyre.
+    const float lip=std::max(-side*shear.x,std::abs(shear.z)*.81f);
+    const float offset=std::max(outside,std::abs(hub.z)/radius);
+    float contact=std::max(smooth01(.22f,.52f,lip),smooth01(.085f,.225f,offset));
+    if (impressions[0].mm && cage.rest.size()==32) {
+        // Check the lip over the crown and each shoulder. A narrow
+        // dent can reach the tyre before it moves either frame rail.
+        const car_lattice::PanelField sheet(cage.rest,impressions);
+        for (const float z:{-.72f,0.f,.72f}) {
+            const auto p=centre+radius*glm::vec3(0,z==0 ? .92f:.63f,z);
+            const auto rail=cage_car::pickup(cage.rest.data(),8,p);
+            const auto lo=glm::mix(cage.rest[rail.a],cage.rest[rail.b],rail.t);
+            const auto hi=glm::mix(cage.rest[rail.a+2],cage.rest[rail.b+2],rail.t);
+            const auto sample=glm::mix(lo,hi,std::clamp((p.y-lo.y)/std::max(.01f,hi.y-lo.y),0.f,1.f));
+            const float press=-side*sheet.displacement(sample).x/radius;
+            if (press>0) contact=std::max(contact,smooth01(.07f,.25f,press+outside));
+        }
+    }
+    return contact;
+}
+
 // Repeated network snapshots and wheel-only changes leave the vertices alone.
 // A panel crossing the tear threshold also changes its mesh.
 bool State::same_body_mesh(const State& other) const {
@@ -800,16 +840,7 @@ void shell_damage(State& s, const glm::vec3 wheel[4], float radius) {
     for (int w=0;w<4;++w) {
         const auto bit=uint16_t(1u<<(kWheelBit+w));
         if (s.lost&bit) continue;
-        // Same longitudinal interpolation as the two lower spring supports.
-        int j=0;
-        while (j+2<c.stations && c.rest[4*(j+1)].z<wheel[w].z) ++j;
-        const int lo=4*j+(wheel[w].x<0 ? 0:1);
-        const float dz=c.rest[lo+4].z-c.rest[lo].z;
-        if (dz<=0.01f) continue;
-        const float t=std::clamp((wheel[w].z-c.rest[lo].z)/dz,0.0f,1.0f);
-        auto bend=[&](int i) { return glm::mix(c.pos[i]-c.rest[i],c.pos[i+4]-c.rest[i+4],t); };
-        // Differential motion, so translating the whole shell cannot tear a wheel off.
-        const auto shear=bend(lo)-bend(lo+2);
+        const auto shear=arch_shear(c,wheel[w]);
         const float strain=glm::length(shear)/radius;
         const float remaining=std::clamp((0.85f-strain)/0.60f,0.0f,1.0f);
         s.wheel_hp[w]=std::min(s.wheel_hp[w],remaining*kWheelHp);
@@ -1024,9 +1055,11 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
         if (s.hub_bend[w] != glm::vec3(0)) mask |= uint8_t(16u << w);
     }
     const bool history=s.has_history();
+    bool thermal=false;
+    for (const auto& w:s.history) thermal|=w.detailed();
     o.reserve(8 + kPieces + 3 * s.cage.pos.size() + 11 * s.marks.size() + kGlassFireTail +
               (history ? 93:mask ? 33:0));
-    o.push_back(history ? 8 : mask ? 7 : 6); o.push_back(car);
+    o.push_back(thermal ? 9 : history ? 8 : mask ? 7 : 6); o.push_back(car);
     o.push_back(uint8_t(s.gen & 0xFF)); o.push_back(uint8_t(s.gen >> 8));
     o.push_back(uint8_t(s.lost & 0xFF)); o.push_back(uint8_t(s.lost >> 8));
     o.push_back(s.windows);
@@ -1075,12 +1108,23 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
         o.push_back(u8(w.wear*255));
         o.push_back(u8(w.pressure*200));
         o.push_back(u8(w.fluid*255));
-        o.push_back(u8(w.lower*255));
-        o.push_back(u8(w.upper*255));
-        o.push_back(u8(w.rod*255));
-        o.push_back(u8(w.strut*255));
+        if (thermal) {
+            // Same ten bytes per corner, even with 24 dents and every
+            // suspension damaged. Keep fractional link strain below 100%.
+            auto link=[](float v) { return v>=1 ? 15:std::min(14,int(v*15+.5f)); };
+            auto diff=[](float v) { return int(std::round(std::copysign(std::sqrt(std::abs(v)*.8f),v)))+7; };
+            o.push_back(uint8_t(link(w.lower)+16*link(w.upper)));
+            o.push_back(uint8_t(link(w.rod)+16*link(w.strut)));
+            o.push_back(uint8_t(diff(w.inner)+16*diff(w.outer)));
+            o.push_back(u8(w.carcass-24));
+        } else {
+            o.push_back(u8(w.lower*255));
+            o.push_back(u8(w.upper*255));
+            o.push_back(u8(w.rod*255));
+            o.push_back(u8(w.strut*255));
+        }
         o.push_back(u8(128.f+500.f*w.track_shift));
-        o.push_back(w.failures);
+        o.push_back(uint8_t(w.failures | (thermal ? u8(w.spot.peak*31/11)<<3:0)));
     }
     if (history) for (auto r:s.impressions) {
         o.push_back(r.node);
@@ -1090,7 +1134,7 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
 }
 
 bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
-    if (!d || n < 7 + size_t(kGrille) || (d[0] < 2 || d[0] > 8)) return false;
+    if (!d || n < 7 + size_t(kGrille) || (d[0] < 2 || d[0] > 9)) return false;
     const size_t tail = d[0] >= 6 ? kGlassFireTail : d[0] >= 5 ? 11 : d[0] >= 4 ? 3 : 0;
     size_t at = 1;
     const uint8_t id = d[at++];
@@ -1112,7 +1156,7 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     glm::vec3 bends[4]{};
     float strength[4]{}, arms[4]{};
     if (d[0] == 7 && (end == n || !d[end])) return false;
-    if (d[0]==8 && end==n) return false;
+    if (d[0]>=8 && end==n) return false;
     const uint8_t mask = d[0] >= 7 ? d[end++] : 0;
     for (int w = 0; w < 4; ++w) {
         if (lost & (1u << (kWheelBit + w))) {
@@ -1137,19 +1181,30 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     }
     WheelHistory history[4]{};
     car_lattice::Record impressions{};
-    if (d[0]==8) {
+    if (d[0]>=8) {
         if (n-end!=40+2*impressions.size()) return false;
         for (auto& h:history) {
             h.tread=24.f+d[end++];
             h.wear=d[end++]/255.f;
             h.pressure=d[end++]/200.f;
             h.fluid=d[end++]/255.f;
-            h.lower=d[end++]/255.f;
-            h.upper=d[end++]/255.f;
-            h.rod=d[end++]/255.f;
-            h.strut=d[end++]/255.f;
+            if (d[0]==9) {
+                const int arms=d[end++], links=d[end++], bands=d[end++];
+                auto diff=[](int v){ return std::clamp(float((v-7)*std::abs(v-7))*1.25f,-60.f,60.f); };
+                if ((bands&15)==15 || (bands>>4)==15) return false;
+                h.lower=(arms&15)/15.f; h.upper=(arms>>4)/15.f;
+                h.rod=(links&15)/15.f; h.strut=(links>>4)/15.f;
+                h.inner=diff(bands&15); h.outer=diff(bands>>4);
+                h.carcass=24.f+d[end++];
+            } else {
+                h.lower=d[end++]/255.f;
+                h.upper=d[end++]/255.f;
+                h.rod=d[end++]/255.f;
+                h.strut=d[end++]/255.f;
+            }
             h.track_shift=(int(d[end++])-128)/500.f;
             h.failures=d[end++];
+            if (d[0]==9) { h.spot.seed((h.failures>>3)*(11.f/31)); h.failures&=7; }
             if (!h.valid()) return false;
         }
         for (auto& r:impressions) {r.node=d[end++]; r.mm=d[end++];}
@@ -1301,7 +1356,9 @@ uint16_t overload(State& s, const Pieces& pc, const std::vector<glm::vec3>& poin
                     const uint8_t bit=uint8_t(1u<<(k-kDoorL));
                     if (!(s.jammed&bit)) { s.jammed|=bit; changed=true; }
                 }
-                if (tear>.24f || (k==kGrille && (tear>.075f || tear<-.12f))) {
+                const float unzip=glm::smoothstep(.095f,.24f,std::max(tear,pull));
+                if (tear>.24f || (k==kGrille && (tear>.075f || tear<-.12f)) ||
+                    (bumper && unzip>=1 && s.loose(k))) {
                     s.hp[k]=0;
                     off|=uint16_t(1u<<k);
                     s.lost|=off;
@@ -1310,9 +1367,11 @@ uint16_t overload(State& s, const Pieces& pc, const std::vector<glm::vec3>& poin
                            s.hp[k]>.23f*piece_hp(k)) {
                     s.hp[k]=.23f*piece_hp(k); // one end hangs from the surviving bracket
                     changed=true;
-                } else if (pull>.105f && !s.loose(k)) {
-                    s.hp[k]=.4f*piece_hp(k);
-                    changed=true;
+                } else if (unzip>0) {
+                    // Stretch breaks successive welds. Unloading the seam
+                    // cannot reattach it or keep deducting the same work.
+                    const float residual=piece_hp(k)*(1-.91f*unzip);
+                    if (residual<s.hp[k]) { s.hp[k]=residual; changed=true; }
                 }
             }
             for (int w=0;w<kWindows;++w) {

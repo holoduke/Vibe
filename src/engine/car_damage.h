@@ -159,6 +159,9 @@ struct State {
         for (const auto& w:history) if (w.changed()) return true;
         return false;
     }
+    void parked(float seconds) {
+        for (int w=0;w<4;++w) history[w].parked(seconds,(flat&(1u<<w))!=0);
+    }
     // Keep full precision locally. Publish material changes at a coarse
     // cadence so warming tyres don't rebuild body meshes every frame.
     bool remember(const WheelHistory (&from)[4]) {
@@ -170,6 +173,8 @@ struct State {
             dirty |= w.failures!=prev.failures || int(w.wear*50)!=int(prev.wear*50) ||
                 int(w.track_shift*100)!=int(prev.track_shift*100) || int(w.pressure*20)!=int(prev.pressure*20) ||
                 int(w.tread/10)!=int(prev.tread/10) || int(w.fluid*10)!=int(prev.fluid*10) ||
+                int(w.carcass/10)!=int(prev.carcass/10) || int(w.spot.peak*2)!=int(prev.spot.peak*2) ||
+                int(w.inner/6)!=int(prev.inner/6) || int(w.outer/6)!=int(prev.outer/6) ||
                 int(w.lower*10)!=int(prev.lower*10) || int(w.upper*10)!=int(prev.upper*10) ||
                 int(w.rod*10)!=int(prev.rod*10) || int(w.strut*10)!=int(prev.strut*10);
             prev=w;
@@ -184,6 +189,13 @@ struct State {
     glm::vec3 hub_bend[4]{}; // local knuckle travel retained across traffic simulation changes
     float arm_peak[4]{}; // greatest strain retained after the surrounding rails rebound
     glm::vec3 wheel_shift(int w,glm::vec3 centre,float radius) const;
+    float arch_contact(int w,glm::vec3 centre,float radius) const;
+    float aero_damage(bool rear) const {
+        const int lip=rear ? kBumperR:kBumperF;
+        const int support=rear ? kBoot:kGrille;
+        if (lost & ((1u<<lip)|(1u<<support))) return 1;
+        return .72f*glm::smoothstep(.15f,.95f,1.f-hp[lip]/piece_hp(lip));
+    }
     bool same_body_mesh(const State& other) const;
     float axle_camber(int w,float x) const {
         const float collapse=1-glm::smoothstep(.05f,.65f,wheel_hp[w]/kWheelHp);

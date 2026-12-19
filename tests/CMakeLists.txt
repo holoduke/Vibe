@@ -229,6 +229,7 @@ add_executable(vibe_tests
 target_link_libraries(vibe_tests PRIVATE
     enet ws2_32 winmm iphlpapi
     vibe_core
+    vibe_live_engine
     vibe_nav
     Jolt
     vibe_server_core

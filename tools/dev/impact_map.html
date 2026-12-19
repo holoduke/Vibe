@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe · Fleet collision tests</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0e151a;--dim:#a3b2bb;--edge:#2b3a43;--hi:#7be3ca;--warn:#ffaf69}
+body{margin:auto;padding:28px 3.5vw;max-width:1480px;background:var(--bg);color:#eaf2f4;font:14px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,.row,.scale,.load,.stats,.pair{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,34px);font-weight:550;letter-spacing:-.8px}
+h2{font-size:17px;font-weight:600}small,.muted,label{color:var(--dim)}small{font-size:12px}
+.eyebrow{font-size:11px;letter-spacing:2px;color:var(--hi);font-weight:700}
+.load label{cursor:pointer;padding:7px 10px;border:1px solid var(--edge);background:#172229;border-radius:4px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+select,button{color:inherit;font:inherit;cursor:pointer;background:#162229;border:1px solid #35454f;border-radius:4px;padding:7px}
+select:focus-visible,button:focus-visible,.load label:focus-within{outline:2px solid white;outline-offset:1px}
+button:hover,.load label:hover{color:white;border-color:var(--hi)}
+.row{justify-content:flex-start;gap:16px;margin:20px 0}
+.row select{margin-left:7px}button#reset{margin-left:auto;color:var(--hi)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;gap:18px}
+.stats article{border-top:1px solid var(--edge);padding:10px 0 0}.stats strong{font-size:25px;display:block;font-weight:550}
+article small{display:block}.fine{color:var(--hi)}.hot{color:var(--warn)}
+main{display:grid;grid-template-columns:minmax(615px,1.9fr) minmax(355px,1fr);gap:30px}
+#map{display:grid;gap:2px;margin:10px 0 13px;align-items:stretch}
+#map b{align-self:center;text-align:center;color:#8da0ab;font-size:11px;font-weight:500;white-space:nowrap}
+#map .name{text-align:left;color:#c6d3db;font-size:12px;display:flex;gap:7px}
+.name i{color:#81939f;font-style:normal;min-width:16px;text-align:right}
+#map button{height:clamp(17px,2.52vh,26px);padding:0;border:0;border-radius:2px}
+#map button:hover,#map .focus{outline:2px solid white;outline-offset:-1px;z-index:1}
+#map b.on{color:white;font-weight:700}
+.scale{justify-content:flex-start;gap:7px;color:var(--dim);font-size:12px}
+.scale i{display:inline-block;width:25px;height:9px;border-radius:1px;margin-left:4px}
+#changes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;margin-top:18px}
+#changes button{display:grid;grid-template-columns:1fr auto;align-items:center;padding:11px 14px;text-align:left;gap:3px}
+#changes strong{font-size:18px;font-weight:550;grid-area:1/2/3/3}
+#changes button.active{border-color:var(--hi)}
+#changes small{grid-column:1/-1}
+aside{background:#152027;padding:20px;border:1px solid var(--edge);border-radius:8px;align-self:start;min-width:0}
+.pair{justify-content:flex-start;margin:8px 0 12px}.pair select{flex:1;min-width:0;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
+th,td{text-align:right;border-bottom:1px solid var(--edge);padding:6px 0;font-weight:450}th{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px}
+th:first-child,td:first-child{text-align:left}td:last-child{font-weight:600}
+#rank{margin-top:16px}#rank button{text-align:left;display:flex;width:100%;justify-content:space-between;border:0;margin:3px 0;padding:5px 7px;background:#1f303a;font-size:13px}
+#rank button.active{background:#305149;color:white}
+details{margin-top:15px;color:var(--dim);font-size:13px}summary{cursor:pointer}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#c8ddeb}
+footer{border-top:1px solid var(--edge);margin-top:20px;padding:16px 0 8px;max-width:1100px;color:var(--dim);font-size:13px}
+#notice{color:var(--warn);margin-top:8px}#notice:empty{display:none}[hidden]{display:none!important}
+@media(max-width:1090px){main{grid-template-columns:minmax(0,1fr)}aside{width:100%}.row{gap:8px}}
+@media(max-width:660px){.stats{grid-template-columns:repeat(2,1fr)}.scroll{overflow:auto}#map{min-width:620px}.row select{display:block;margin-left:0}h2{font-size:16px}}
+</style></head>
+<body>
+<header><div><div class="eyebrow">VIBE &nbsp; / &nbsp; VEHICLE DYNAMICS</div><h1>Fleet collision tests</h1></div>
+<div class="load"><label>Load baseline<input id="ref" type="file"></label><label>Load current run<input id="run" type="file"></label></div></header>
+<p id="notice" role="status"></p>
+<div id="report" hidden>
+<div class="row">
+<label>Tyre<select id="tyre"></select></label>
+<label>Speed<select id="speed"></select></label>
+<label>Target angle / offset<select id="yaw"></select></label>
+<label>Measure<select id="metric"></select></label>
+<button id="reset">Worst case</button></div>
+<div id="stats" class="stats"></div>
+<main><section><h2>Peak by vehicle pair</h2>
+<p class="muted">Rows show the striking vehicle. Columns use the same numbers for the target. Speeds are shown in that order.</p>
+<div class="scroll"><div id="map"></div></div>
+<div id="scale" class="scale"></div>
+<div id="changes"></div></section>
+<aside>
+<div class="eyebrow">IMPACT DETAIL</div>
+<div class="pair"><select id="a" aria-label="Striking vehicle"></select><span aria-hidden="true">→</span><select id="b" aria-label="Target vehicle"></select></div>
+<div id="detail"></div>
+<h2>Highest readings for this pair</h2>
+<div id="rank"></div>
+<details><summary>Reproduce the selected test in PowerShell</summary><pre id="replay"></pre></details>
+</aside></main>
+<footer>Each cell shows the largest current reading for the selected situations. Choose a cell to compare that impact or jump directly to a change below the map. Overlap is sampled before the solver separates the bodies. The 120 mm flag helps locate unusual contacts. Correction adds all positional adjustments over time. Velocity change compares launch velocity with velocity 100 ms into the impact. Cabin shortening includes the roof, floor, crossmembers and pillars. These game measurements cannot predict occupant injury.</footer>
+</div>
+<script id="dataCurrent" type="text/plain"><!--current-data--></script>
+<script id="dataBase" type="text/plain"><!--baseline-data--></script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const choice=(id,entries)=>byId(id).replaceChildren(...entries.map(([key,label])=>new Option(label,key)));
+const num=x=>x.toLocaleString('en-US');
+const metrics=[
+  ['Body overlap',9,1000,0,'mm',[40,60,80,120,200]],
+  ['Total correction',10,1000,0,'mm',[30,80,150,300,600]],
+  ['Peak energy ratio',11,1,4,'×',[.999,.9995,1,1.005,1.02]],
+  ['Body lift',13,1000,0,'mm',[20,50,100,250,500]],
+  ['Striker velocity change',15,3.6,1,'km/h',[10,25,50,75,100]],
+  ['Target velocity change',16,3.6,1,'km/h',[10,25,50,75,100]],
+  ['Striker cabin shortening',17,1000,0,'mm',[15,30,60,120,240]],
+  ['Target cabin shortening',18,1000,0,'mm',[15,30,60,120,240]],
+  ['Striker wheelbase change',19,1000,0,'mm',[10,20,40,80,160]],
+  ['Target wheelbase change',20,1000,0,'mm',[10,20,40,80,160]]
+];
+const colors=['#204245','#337674','#51ae9a','#a7c7a6','#fdb261','#f46550'];
+const reading=(r,m)=>r[m[1]]*m[2];
+const value=(r,m)=>r?reading(r,m).toFixed(m[3])+' '+m[4]:'—';
+const shade=(r,m)=>colors[m[5].filter(n=>reading(r,m)>n).length];
+const key=r=>[r[4],r[5],r[6],r[7],r[8],r[23],r[24]].join('|');
+const pair=r=>r[4]+'|'+r[5];
+const offset=r=>r[7]+'° / '+(r[8]>0?'+':'')+r[8].toFixed(2)+' m';
+const speedsOf=r=>r[6]+' / '+r[23]+' m/s';
+const situation=r=>speedsOf(r)+' · '+offset(r);
+const unique=xs=>Array.from(new Set(xs));
+function parse(source) {
+    const set=new Map();
+    for(const line of source.split(/\r?\n/)){
+        if(!line.startsWith('[impact] ')) continue;
+        const t=line.trim().split(/\s+/);
+        // Earlier sweeps always used the original tyre on both cars.
+        if(t.length===23) t.push('0');
+        if(t.length===24) t.push('0');
+        if(t.length!==25 || !/^[01]$/.test(t[24]) || !/^[a-z0-9_-]+$/i.test(t[4]) || !/^[a-z0-9_-]+$/i.test(t[5])) continue;
+        const r=t.map((v,i)=>[0,4,5].includes(i)?v:Number(v));
+        if(!r.every((v,i)=>i===0||i===4||i===5||Number.isFinite(v))) continue;
+        set.set(key(r),r);
+    }
+    return set;
+}
+function embedded(id){
+    const s=byId(id).textContent.trim();
+    return parse(s.startsWith('<')?'':atob(s));
+}
+let current=embedded('dataCurrent'),reference=embedded('dataBase');
+let rows=[],cars=[],pairs=new Map(),metric=metrics[0],focus='',buttons=new Map();
+function prepare(){
+    rows=Array.from(current.values());
+    byId('report').hidden=!rows.length;
+    byId('notice').textContent=rows.length?'':'Choose a current [.impactmap] log. A second log adds a baseline comparison.';
+    if(!rows.length) return;
+    const names=new Map();
+    for(const r of rows) {names.set(r[2],r[4]); names.set(r[3],r[5])}
+    cars=Array.from(names).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+    for(const id of ['a','b']) choice(id,cars.map(c=>[c,c]));
+    const tyres=unique(rows.map(r=>r[24])).sort((a,b)=>b-a);
+    choice('tyre',tyres.map(t=>[t,t?'Brush':'Original']));
+    byId('tyre').disabled=tyres.length===1;
+    if(reference.size){
+        const comparable=rows.find(r=>reference.has(key(r)));
+        if(comparable) byId('tyre').value=comparable[24];
+    }
+    choice('metric',metrics.map((m,i)=>[i,m[0]]));
+    const speeds=unique(rows.map(speedsOf)).sort((a,b)=>parseFloat(a)-parseFloat(b));
+    choice('speed',[['','All speeds'],...speeds.map(s=>[s,s])]);
+    const trials=unique(rows.map(offset)).sort((a,b)=>parseInt(a)-parseInt(b));
+    choice('yaw',[['','All angles'],...trials.map(s=>[s,s])]);
+    refresh(true);
+}
+function refresh(reset=false){
+    metric=metrics[Number(byId('metric').value)];
+    const speed=byId('speed').value,angle=byId('yaw').value;
+    const tyre=Number(byId('tyre').value);
+    const selected=rows.filter(r=>r[24]===tyre&&(!speed||speedsOf(r)===speed)&&(!angle||offset(r)===angle));
+    selected.sort((a,b)=>reading(b,metric)-reading(a,metric));
+    pairs=new Map();
+    for(const r of selected){
+        const id=pair(r);
+        if(!pairs.has(id)) pairs.set(id,[]);
+        pairs.get(id).push(r);
+    }
+    const before=selected.map(r=>reference.get(key(r))).filter(Boolean);
+    before.sort((a,b)=>reading(b,metric)-reading(a,metric));
+    const matched=before.length===selected.length && before.length;
+    const faults=selected.filter(r=>r[21]||!r[22]||r[14]<=0).length;
+    byId('notice').textContent=(!selected.length?'No records for these filters. ':faults?num(faults)+' cases have a reset, non-finite state or missing impulse. ':'')+
+        (reference.size && !matched?'The baseline covers '+num(before.length)+' of these impacts with this tyre model. Aggregate comparisons are hidden.':'');
+    const card=(label,x,old)=>'<article><span class="muted">'+label+'</span><strong>'+x+'</strong><small>'+old+'</small></article>';
+    const stat=(label,fn)=>card(label,fn(selected),matched?'Baseline '+fn(before):'Current run');
+    const p95=list=>value(list[Math.floor(.05*list.length)],metric);
+    byId('stats').innerHTML=card('Impacts',num(selected.length),num(pairs.size)+' ordered pairings')+
+        stat('95th percentile',p95)+stat('Highest reading',list=>value(list[0],metric))+
+        stat('Overlap above 120 mm',list=>num(list.filter(r=>r[9]>.12).length));
+    const map=byId('map');
+    map.style.gridTemplateColumns='108px repeat('+cars.length+',1fr)';
+    map.replaceChildren();
+    buttons.clear();
+    function head(text,index,attr) {
+        const node=document.createElement('b');
+        node.textContent=text;
+        if(index!==undefined) node.dataset[attr]=index;
+        map.append(node);
+        return node;
+    }
+    head('Target →');
+    cars.forEach((c,j)=>{head(j+1,c,'target').title=c});
+    cars.forEach((a,i)=>{
+        const col=head(a,a,'striker');col.className='name';
+        const label=document.createElement('i');label.textContent=i+1;col.prepend(label);
+        for(const b of cars){
+            const id=a+'|'+b,items=pairs.get(id);
+            if(!items){map.append(document.createElement('span'));continue}
+            const r=items[0],btn=document.createElement('button');
+            btn.title=a+' → '+b+' · '+situation(r)+' · '+value(r,metric);
+            btn.setAttribute('aria-label',btn.title);
+            btn.style.background=shade(r,metric);
+            btn.onclick=()=>show(id,0);
+            buttons.set(id,btn);map.append(btn);
+        }
+    });
+    const limits=metric[5];
+    byId('scale').innerHTML=metric[0]+' ('+metric[4]+') '+colors.map((c,i)=>
+        '<i style="background:'+c+'"></i>'+(i<limits.length?'≤ '+limits[i]:'> '+limits[i-1])).join(' ');
+    const changes=byId('changes');
+    changes.replaceChildren();
+    if(matched){
+        // Compare the same two cars at the same speed, angle and offset.
+        // The largest change need not be a current maximum for this pair.
+        let low=0,high=0,fall,rise;
+        for(const r of selected){
+            const delta=reading(r,metric)-reading(reference.get(key(r)),metric);
+            if(delta<low){low=delta;fall=r}
+            if(delta>high){high=delta;rise=r}
+        }
+        for(const [r,delta,title] of [[fall,low,'Largest decrease'],[rise,high,'Largest increase']]){
+            if(!r || !Number(delta.toFixed(metric[3])))continue;
+            const btn=document.createElement('button');
+            btn.dataset.impact=key(r);
+            btn.innerHTML='<span class="muted">'+title+'</span><strong class="'+(delta<0?'fine':'hot')+'">'+
+                (delta>0?'+':'')+delta.toFixed(metric[3])+' '+metric[4]+'</strong><span>'+r[4]+' → '+r[5]+
+                '</span><small>'+situation(r)+'</small>';
+            btn.onclick=()=>show(pair(r),pairs.get(pair(r)).indexOf(r));
+            changes.append(btn);
+        }
+    }
+    if(!selected.length) {show('',0);return}
+    show(reset||!pairs.has(focus)?pair(selected[0]):focus,0);
+}
+function show(id,index){
+    if(buttons.has(focus)) buttons.get(focus).classList.remove('focus');
+    const items=pairs.get(id);
+    focus=id;
+    byId('rank').replaceChildren();
+    byId('replay').textContent='';
+    byId('map').querySelectorAll('b').forEach(b=>b.classList.remove('on'));
+    for(const btn of byId('changes').children)
+        btn.classList.toggle('active',!!items && btn.dataset.impact===key(items[index]));
+    if(!items){byId('detail').textContent='No recorded impact for that vehicle pair.';return}
+    buttons.get(id).classList.add('focus');
+    const r=items[index],other=reference.get(key(r));
+    byId('a').value=r[4];byId('b').value=r[5];
+    byId('map').querySelectorAll('b').forEach(b=>b.classList.toggle('on',b.dataset.striker===r[4]||b.dataset.target===r[5]));
+    const lines=metrics.map(m=>'<tr'+(m===metric?' class="fine"':'')+'><td>'+m[0]+'</td>'+
+        (reference.size?'<td>'+value(other,m)+'</td>':'')+'<td>'+value(r,m)+'</td></tr>');
+    byId('detail').innerHTML='<p class="muted">'+situation(r)+'</p><table><tr><th>Measure</th>'+
+        (reference.size?'<th>Baseline</th>':'')+'<th>Current</th></tr>'+lines.join('')+'</table>';
+    items.slice(0,5).forEach((item,i)=>{
+        const btn=document.createElement('button');
+        btn.innerHTML='<span>'+situation(item)+'</span><span>'+value(item,metric)+'</span>';
+        if(i===index)btn.className='active';
+        btn.onclick=()=>show(id,i);
+        byId('rank').append(btn);
+    });
+    byId('replay').textContent=[
+        '$old = $env:VIBE_IMPACT_RANGE,$env:VIBE_IMPACT_PAIR,$env:VIBE_IMPACT_PACE,$env:VIBE_IMPACT_TYRE',
+        'try {',
+        "    $env:VIBE_IMPACT_RANGE='"+r[1]+",1'",
+        "    $env:VIBE_IMPACT_PAIR='"+r[2]+","+r[3]+"'",
+        "    $env:VIBE_IMPACT_PACE='"+r[23]+"'",
+        "    $env:VIBE_IMPACT_TYRE='"+r[24]+"'",
+        "    & ./build/tests/vibe_tests.exe '[.impactmap]'",
+        '} finally {',
+        '    $env:VIBE_IMPACT_RANGE,$env:VIBE_IMPACT_PAIR,$env:VIBE_IMPACT_PACE,$env:VIBE_IMPACT_TYRE = $old',
+        '}'
+    ].join('\n');
+}
+for(const id of ['tyre','speed','yaw']) byId(id).onchange=()=>refresh();
+byId('metric').onchange=()=>refresh(true);
+byId('reset').onclick=()=>refresh(true);
+for(const id of ['a','b']) byId(id).onchange=()=>show(byId('a').value+'|'+byId('b').value,0);
+for(const id of ['ref','run']) byId(id).onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;
+    const buf=await f.arrayBuffer(),bytes=new Uint8Array(buf);
+    const text=new TextDecoder(bytes[0]===255&&bytes[1]===254?'utf-16le':'utf-8').decode(buf);
+    const entries=parse(text);
+    if(!entries.size){byId('notice').textContent='No complete [.impactmap] records found.';return}
+    if(id==='run') current=entries;else reference=entries;
+    prepare();
+};
+prepare();
+</script></body></html>

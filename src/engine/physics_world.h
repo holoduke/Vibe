@@ -361,14 +361,14 @@ public:
             float step = 0.6f;                          // (the default four gears' widest step)
             for (size_t i = 0; i + 1 < gears.size(); ++i) { const float r = gears[i + 1] / gears[i]; if (i == 0 || r < step) step = r; }
             const float want = engine_max_rpm * (shift_down_easy + (shift_down_full - shift_down_easy) * t * t);
-            const float cap = shift_up_rpm(throttle) * step * 0.72f;      // (0.8: a change up is allowed from 0.8 of the speed by the road - vehicle_input)
+            const float cap = shift_up_rpm(throttle) * step * 0.72f;
             return want < cap ? want : cap;
         }
-        // (the rest of the gearbox's rules, shared by the rigid vehicle and the cage-driven car: a change up
-        //  needs the ROAD speed to ask for it too - 0.8 of the change-up speed - not a wheelspin alone;
-        //  after a change begins the drive is cut shift_time and the clutch comes in over 0.7 of it;
-        //  the differentials are limited-slip: lsd_ratio across an axle, lsd_center between the axles)
-        bool  road_asks_up(float road_rpm, float throttle) const { return road_rpm > shift_up_rpm(throttle) * 0.80f; }
+        // Wait for road speed to catch up with a spinning wheel. Leave
+        // room for normal tyre slip on cars that shift close to redline.
+        bool road_asks_up(float road_rpm, float throttle) const {
+            return road_rpm >= (std::min)(shift_up_rpm(throttle), .95f*engine_max_rpm);
+        }
         float clutch_in(float t) const {
             const float in = shift_time * 0.7f > 0.02f ? shift_time * 0.7f : 0.02f;
             return t < shift_time ? 0.0f : ((t - shift_time) / in < 1.0f ? (t - shift_time) / in : 1.0f);
@@ -432,6 +432,8 @@ public:
     void     vehicle_service();    // stationary pit stop or new race, rebuild bent structure and running gear
     float    vehicle_hottest_disc() const;
     void     vehicle_track_setup(const TrackSetup&,float draft,Stint* report=nullptr);
+    float    vehicle_rack_torque() const;
+    void     vehicle_tyre_service();
     void     vehicle_shift(glm::vec3 delta);
     void     vehicle_impulse(glm::vec3 impulse, glm::vec3 at);
     void     vehicle_push(glm::vec3 impulse);                                         // ... through its centre of mass: it does not turn or pitch (tests: a car set rolling)
@@ -450,6 +452,7 @@ public:
         WheelHistory history{};
         float water=0;
         float gearbox=0;
+        float spoiler_loss=0, arch_rub=0;
         car_lattice::Record impressions{}; // shared body, supplied on the first wheel only
     };
     void     vehicle_set_surface(const float grip[4], const float drag[4], const WheelFit* fit=nullptr);

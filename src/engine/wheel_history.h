@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/flat_spot.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -10,8 +11,29 @@ struct WheelHistory {
     float tread=24, wear=0, pressure=1, fluid=1;
     float lower=0, upper=0, rod=0, strut=0;
     float track_shift=0;
+    // Shoulder temperatures relative to the mean. The centre carries
+    // the opposite sum so moving the load across the patch conserves heat.
+    float inner=0, outer=0, carcass=24, disc=24;
+    FlatSpot spot{};
+    float band(int i) const {
+        return std::clamp(tread+(i==0 ? inner:i==1 ? -inner-outer:outer),24.f,235.f);
+    }
+    bool detailed() const { return inner!=0 || outer!=0 || carcass!=24 || spot.peak!=0; }
     uint8_t failures=0;
     enum : uint8_t { hose=1, shaft=2, burst=4 };
+
+    float deflation() const {
+        const float u=std::clamp(pressure/.75f,0.f,1.f);
+        return 1.f-u*u*(3.f-2.f*u);
+    }
+    float supported_scale() const {
+        const float u=std::clamp((std::max(lower,upper)-.76f)/.24f,0.f,1.f);
+        return std::min(1.f-.28f*deflation(),1.f-.36f*u*u*(3.f-2.f*u));
+    }
+    float remote_scale(bool flat) const {
+        // Older damage messages have a flat bit but no pressure sample.
+        return flat && !changed() ? .72f:supported_scale();
+    }
 
     // Both the local suspension and the replicated wheel turn around the
     // steered hub before roll. The two broken joints fold in opposite directions.
@@ -22,19 +44,31 @@ struct WheelHistory {
 
     bool changed() const {
         return wear>0 || tread>24.01f || pressure!=1 || fluid<1 || lower || upper || rod || strut ||
-            failures || std::abs(track_shift)>.001f;
+            failures || std::abs(track_shift)>.001f || disc>24.01f || detailed();
     }
     bool valid() const {
         auto unit=[](float x){ return x>=0 && x<=1; };
         return unit(wear) && tread>=24 && tread<=235 && pressure>=0 && pressure<=1.2f &&
                unit(fluid) && unit(lower) && unit(upper) && unit(rod) && unit(strut) && failures<8 &&
-               std::abs(track_shift)<=.256f;
+               std::abs(track_shift)<=.256f && std::abs(inner)<=60 && std::abs(outer)<=60 &&
+               carcass>=24 && carcass<=235 && disc>=24 && disc<=970 && spot.valid();
     }
-    void parked(float seconds) {
-        const float decay=std::exp(-.009f*std::max(0.f,seconds));
+    void replace_tyre(float inflation) {
+        wear=inner=outer=0;
+        tread=carcass=24;
+        pressure=inflation;
+        failures&=uint8_t(~burst);
+        spot={};
+    }
+    void parked(float seconds,bool punctured=false,float cold_pressure=1.f) {
+        if (!(seconds>0)) return;
+        const float decay=std::exp(-.009f*seconds);
         tread=24+(tread-24)*decay;
-        if (failures & burst) pressure=std::max(0.f,pressure-5.72f*seconds);
-        else if (pressure>1) pressure=1+(pressure-1)*decay;
+        inner*=decay; outer*=decay;
+        carcass=24+(carcass-24)*std::exp(-.004f*seconds);
+        disc=24+(disc-24)*std::exp(-.006f*seconds);
+        if (punctured || (failures & burst)) pressure=std::max(0.f,pressure-5.72f*seconds);
+        else if (pressure>cold_pressure) pressure=cold_pressure+(pressure-cold_pressure)*decay;
         if (failures & hose) fluid=std::max(0.f,fluid-.08f*seconds);
     }
     // Standing water lifts part of the footprint. A worn tyre clears
