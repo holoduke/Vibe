@@ -2805,8 +2805,10 @@ void dl_main(ivec2 frag, float z_buf) {
         float rpud = road_puddle(rpn, rpl, 0.18, N.y);           // (0.18: the ground's asphalt sheet as the displacement has it, 3.4 cm of 20)
         vec3  rpn_n = normalize(mix(N, vec3(0.0, 1.0, 0.0), max(0.8 * rpud, 0.5 * road_wetk)));
         vec3  rrr = reflect(-Vv, rpn_n);
+        float rnv = clamp(dot(Vv, rpn_n), 0.0, 1.0);
+        float rsky_vis = road_wet_visibility(rnv, rrr.y);
         rrr.y = max(rrr.y, 0.03); rrr = normalize(rrr);
-        float rom = 1.0 - clamp(dot(Vv, rpn_n), 0.0, 1.0), rom2 = rom * rom;
+        float rom = 1.0 - rnv, rom2 = rom * rom;
         float rFw = 0.02 + 0.98 * rom2 * rom2 * rom;
         vec3  rsky = road_sky(rrr);
         float rsun_vis = (1.0 - clamp(shadow, 0.0, 1.0)) * sun_gate;
@@ -2814,7 +2816,7 @@ void dl_main(ivec2 frag, float z_buf) {
         rsky = mix(rsky, vec3(dot(rsky, vec3(0.2126, 0.7152, 0.0722))), scene.crater_info.y);
         float rfilm = max(rpud, 0.11 * road_wetk * smoothstep(0.5, 0.95, N.y));
         lit *= mix(1.0, 0.68, road_wetk) * mix(1.0, 0.55, rpud);
-        lit += rsky * rFw * rfilm * pow(ao, max(scene.ambient.w, 0.5));
+        lit += rsky * rFw * rfilm * rsky_vis * pow(ao, max(scene.ambient.w, 0.5));
         float rsg = max(dot(rrr, L), 0.0);
         lit += scene.sun_color.rgb * (scene.sun_color.a * pow(rsg, 128.0) * rsun_vis * max(rpud, 0.12 * rfilm) * 1.5);
         // (the lamps in the wet road: rain_light.glsl mode 1 - as the ground's, terrain_rm_main_gi.glsl)

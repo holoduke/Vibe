@@ -36,6 +36,15 @@ float road_graze_ndl(float ndl_f, float ndl_m, float t) {
     float rel = clamp((ndl_f - ndl_m) / (max(ndl_m, 0.0) + 0.06), -1.0, 1.0);
     return mix(ndl_m > 0.0 ? ndl_m * (1.0 + 0.30 * (1.0 - smoothstep(25.0, 70.0, t)) * rel) : ndl_m, ndl_f, w_fine);
 }
+// A shallow puddle sits between grains and below the road crown. At grazing
+// angles these hide both the sky and its reflection from a driver's eye.
+// Correlated Smith masking with Schlick's approximation on each direction.
+// Use the water normal here, before clamping a below-horizon sky lookup.
+float road_wet_visibility(float nv, float sky_y) {
+    float v = max(nv, 0.01), l = max(sky_y, 0.01);
+    float vl = v * l;
+    return vl / (vl + 0.12 * (v + l - 2.0 * vl));
+}
 // HOW MUCH OF A WET ROAD IS STANDING WATER (terrain_rm_main_gi.glsl "PUDDLES IN THE HOLLOWS", the same numbers):
 // pn the puddle noise at the place, pl the puddles' level (wx_puddle x what is open to the rain), hb the
 // material's height 0..1, ny the normal's y.

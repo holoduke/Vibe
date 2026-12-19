@@ -580,8 +580,9 @@
             }
             if (wx_st > 0.001) pn_n = normalize(pn_n + wx_tilt * wx_st);      // (a stream's rounded bead catches the light)
             vec3 rr = reflect(rd, pn_n);
-            rr.y = max(rr.y, 0.03);
             float cv = clamp(dot(-rd, pn_n), 0.0, 1.0);
+            float sky_vis = mix(1.0, road_wet_visibility(cv, rr.y), hw_pave);
+            rr.y = max(rr.y, 0.03);
             float om = 1.0 - cv; float om2 = om * om;
             float Fw = 0.02 + 0.98 * om2 * om2 * om;
             vec3 skyr = sample_sky_atmosphere(normalize(rr));
@@ -605,7 +606,7 @@
             }
             col *= mix(1.0, 0.55, puddle);
             col *= 1.0 - 0.75 * Fw * wash_film;
-            col += skyr * Fw * film * ao_shaped;
+            col += skyr * Fw * film * ao_shaped * sky_vis;
             float sg = max(dot(normalize(rr), sunDir), 0.0);
             float sg2 = sg * sg; float sg8 = sg2 * sg2 * sg2 * sg2;
             float sg64 = sg8 * sg8 * sg8 * sg8 * sg8 * sg8 * sg8 * sg8;
@@ -676,6 +677,10 @@
             // Below the pivot the curve is much gentler: full strength there
             // crushed shadowed ground to black.
             float rel = max(l, 1e-5) / max(piv, 1e-4);
+            // Match the bridge deck. Measure lighting contrast against
+            // asphalt so bright paint gets no extra boost under a headlamp.
+            if (hw_pave > 0.001)
+                rel *= mix(1.0, 0.15 / max(dot(mate, kLum), 0.15), hw_pave);
             // (not on the ground seen from the air, beyond the normal range: with nothing dark left in
             // it the curve only pushed sunlit snow past white)
             col *= mix(clamp(pow(rel, (rm_con - 1.0) * (rel < 1.0 ? 0.3 : 1.0)), 0.15, 4.0), 1.0, rm_air_look(t));

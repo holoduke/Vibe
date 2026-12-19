@@ -9,6 +9,14 @@ Each tyre pair follows the same gentle drift. Fatigue cracks form in short secti
 wheel path. A repair masks the older cracks and potholes underneath. The smoother wheel
 paths and tar seals reflect more sky than dry aggregate. Rain still supplies its own film.
 
+On wet pavement, `road_wet_visibility` in [road_sheen.glsl](../../shaders/road_sheen.glsl)
+accounts for rough asphalt hiding shallow water at low angles. Both the terrain and
+mesh shaders use the reflected direction before the sky lookup clamps it to the horizon.
+This only attenuates the reflected sky. The sun glint and lamp streaks keep their own
+lobes. Both shaders measure lighting contrast on paint against an asphalt albedo of
+0.15. Check `bridge1_a` in the wet x8 view and `lane_mouth` in the night l8 view
+with the join tool below. Paint in the centre of the dipped beam can still clip.
+
 On a full-width highway a 36 cm band of milled grooves starts outside the white edge line.
 The cuts repeat every 40 cm with a crossing gap every 12 m. They stop at bus bays and fade
 out at junctions. The shader changes colour, gloss and displacement only. Driving, grip and
