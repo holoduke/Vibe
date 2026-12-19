@@ -238,15 +238,19 @@ def trefoil(g_bg, g_fg, c, right, up, r, show=0):
 
 # ------------------------------------------------------------------ writers
 def write_mesh(path, groups=None):
+    # (2026-12-19: in parts - station.mesh passed 50 MB; the rule of docs/systems/loading-and-streaming.md "A model's
+    #  text in parts": a script whose model passes 40 MB writes through MeshParts, x.mesh + x.2.mesh ..)
+    import sys as _sys, os as _os
+    _sys.path.insert(0, _os.path.join(ROOT, 'tools', 'mesh'))      # (ROOT: the exec'ing script's)
+    from mesh_parts import MeshParts
     groups = G if groups is None else groups
     tris = 0
-    with open(path, 'w') as f:
+    with MeshParts(path) as f:
         for g, v in groups.items():
             if not v: continue
-            f.write('mesh %s %d\n' % (g, len(v) // 3))
+            f.group(g, len(v) // 3)
             tris += len(v) // 3
-            for (p, n, uv) in v:
-                f.write('%.3f %.3f %.3f %.2f %.2f %.2f %.2f %.2f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
+            f.write(''.join('%.3f %.3f %.3f %.2f %.2f %.2f %.2f %.2f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]) for (p, n, uv) in v))
     return tris
 
 

@@ -424,6 +424,9 @@ def hall_inside():
             box('p_paint_k', (xc - 0.18 + s * 0.1, yy - 0.3, 9.0), (xc + 0.18 + s * 0.1, yy + 0.3, 9.25), bottom=True, show=200)
             box('p_lamp_in', (xc - 0.15 + s * 0.1, yy - 0.27, 8.98), (xc + 0.15 + s * 0.1, yy + 0.27, 9.0), bottom=True, show=200)
             LIGHTS_IN.append((xc + s * 0.3, yy, 8.9, 8.0, 'spot', s * 0.7, -1, 0, 50, 85))
+    # (round 4: the south end's floor before the first bay read darker on the west - two washes more there)
+    for xx in (-38.0, -30.0):
+        LIGHTS_IN.append((xx, y0 + 13.0, 10.0, 10.0, 'spot', 0, -1, 0, 60, 88, 'wash'))
     for (k, yy) in enumerate(cols_y[:-1]):
         ym = yy + bay / 2
         for xx in (-38.0, -12.0):

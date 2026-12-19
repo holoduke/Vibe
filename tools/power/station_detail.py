@@ -97,6 +97,9 @@ def _cctv_model():
 def light_mast(x, y, aim, h=18.0, name='masts'):            # (replaces make_station.py's: a plot of the `mast` design)
     _design('mast', _mast_model(18.0, (-0.6, 0.6)))
     DESIGN_PLOTS.append(('mast', _turns_for(aim[0] - x, aim[1] - y), x, y))
+    # (round 4) its pool of light on the ground at night: a night spot with its own reach, aimed out and down
+    ax_, ay_ = aim[0] - x, aim[1] - y; L = math.hypot(ax_, ay_) or 1.0; ax_, ay_ = ax_ / L, ay_ / L
+    LIGHTS_IN.append((x + ax_ * 0.4, y + ay_ * 0.4, h - 0.3, 7.0, 'spot', round(ax_ * 0.6, 3), -1, round(-ay_ * 0.6, 3), 30, 60, 'night', 'reach', 40))
 
 
 def cctv(x, y, aim):                                        # (replaces make_station.py's: a plot of the `cctv` design; its cameras look both ways along `aim`)

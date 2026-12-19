@@ -1581,6 +1581,25 @@ The owner: "much more high detailed: textures, objects, etc., buildings, interio
     cast gone - the steel (`p_steel_b`) and the turbine casings (`p_tg`, `p_tg_d`) are grey-green now.
   - *Navtiles rebaked* (`build_nuclear/vibe_navbake assets/places/power_station`: 966 boxes, 202 tiles): the hall and
     the annex are walkable for the NPC world's navmesh now.
+- **Round 4 (2026-12-19): the night, the hall's floor, the file size.**
+  - *Why the dome floods barely showed*: they were all-round `light` lamps 0.5 m off the wall - a lamp of that kind
+    lights a small patch round itself. Fixed in the data, per light: NIGHT SPOTS with their own reach (`lightin .. spot
+    dx dy dz in out night reach <m>`, place_package.h RoomLamp - the existing per-light option, max 96 m): four per dome
+    aimed in and up at the drum (reach 45), four per cooling tower at its foot (reach 70), one per floodlight mast aimed
+    out and down (a pool, reach 40), two on the name board. They are room lamps: drawn within 60 - 90 m of each.
+  - *From afar, where no lamp is*: the domes' drums (`p_conc_wd`) and the towers' shells (`p_conc_t`) GLOW at night only
+    (`glow .. night lamp 0 1`: off by day), in the near, mid and far levels alike - the plant reads from the road at
+    300 m and from 1.5 km. The name board's letters and board glow at night (`p_sign_*`, `night room`).
+  - *Not done*: the steam plume lit from below (it is `power_station.cpp`'s fx volume - code, not data).
+  - *The hall's south-west floor*: two more washes over the first bay (x -38 / -30, y -22, 10 m, 10.0).
+  - *station.mesh was 53.7 MB* (over the host's 50 MB advice): `power_lib.write_mesh` now writes through
+    `tools/mesh/mesh_parts.py MeshParts` (the rule of loading-and-streaming.md "A model's text in parts"): `station.mesh`
+    42.4 MB (first line `parts 2`) + `station.2.mesh` 11.5 MB, LF line ends. A release must ship both.
+  - *Looked at and fixed*: the bike rack's hoops (round 50 mm tube on ground rails - they read as scribbles), the cask
+    trailer's tractor (a cab-over: chassis, cab, windscreen and side glass, grille, bumper, headlamps, mirrors, exhaust
+    stack, fifth-wheel deck - it was one red box).
+  - Pictures: `nuclear4b_3.png` (night, the road at 300 m), `nuclear4b_4.png` (night, 1.5 km), `nuclear4_6.png` (the
+    dome's foot at night), `nuclear4b_1.png` (the hall), `nuclear4_2.png` / `nuclear4_3.png` (people corner, cask).
 - **Walls with holes**: `wall_holes` / `wall_in` / `shell_faces` draw a face with rectangular openings (a face looks to the right of a -> b; outer shells counter-clockwise, inner skins clockwise seen from above). The hall's inner skin keeps the tall windows open (no glass from inside: the view out).
 - **What is inside**. The hall: inner cladding with a dado, a lined roof, blue steel columns, runway girders and rails, roof trusses, cable trays with cables, an overhead crane (two box girders, end carriages, crab, hoist, ropes, hook, SWL plates); the turbine-generator set on its pedestal (front standard, stop and control valves with actuators, a double-shell HP casing with its joint flange and bolts, three double-flow LP casings with ribs, bolts and labels, crossover pipes with flanges, bearing pedestals with oil feeds, the generator with ribs and coolers, the exciter, the phase busbars into the floor), four main steam lines in through the east wall, feed pumps (motor, coupling guard, pump, discharge with a valve), wall pipe runs (feed water, cooling water, fire main) with stands, flanges and gate valves with hand-wheels, a valve gallery grating with rails and two caged ladders, local control cabinets with indicators and danger plates, extinguishers and hose reels, floor markings (walkways, hazard stripes at the rotor door and the laydown area, drains), signs (hearing protection, hot surfaces, exit, authorised persons), 32 high-bay lamps. The annex: a corridor (vinyl, ceiling tiles, light panels, notice boards, fire points, exit signs), the change room (rows of lockers with vents, handles and name cards, benches, basins, a mirror, hard hats and coveralls), the switchgear room (three rows of cubicles with indicators, yellow keep-out lines, trays), the MAIN CONTROL ROOM (panel walls on two sides - desk-boards, mimic lines, indicator lamps, meters, large displays -, six operator desks with three screens each and chairs, the shift supervisor's desk on a step with four screens, lit ceiling coffers, a clock, the unit's state board), the battery room (two-tier racks of cells).
 - **Light**: lamps are `lightin` lines; `roomlights` became `60 90` (by day too, each lamp fading 60 - 90 m; was `110 150 night`), so the rooms are lit by day. Panels, screens and indicators are `glow .. day` materials (`p_lamp_in`, `p_panel_lt`, `p_screen*`, `p_led_*`, `p_exit`).

@@ -125,9 +125,12 @@ def hydrant(x, y):
 def bike_rack(x, y, n=6):
     for k in range(n):
         xx = x + k * 0.8
-        for e in range(6):
-            a0, a1 = math.pi * e / 6, math.pi * (e + 1) / 6
-            beam('p_galv', (xx, y - 0.4 * math.cos(a0), TOP + 0.75 * math.sin(a0) + 0.05 * 0), (xx, y - 0.4 * math.cos(a1), TOP + 0.75 * math.sin(a1)), 0.04, show=200, ends=False)
+        for e in range(8):            # (round 4: a hoop of 50 mm tube, round, on a ground rail - it read as a scribble)
+            a0, a1 = math.pi * e / 8, math.pi * (e + 1) / 8
+            cyl('p_galv', (xx, y - 0.4 * math.cos(a0), TOP + 0.8 * math.sin(a0)), (xx, y - 0.4 * math.cos(a1), TOP + 0.8 * math.sin(a1)), 0.025, 6, show=200)
+    box('p_galv', (x - 0.1, y - 0.45, TOP), (x + (n - 1) * 0.8 + 0.1, y - 0.35, TOP + 0.05), show=200)
+    box('p_galv', (x - 0.1, y + 0.35, TOP), (x + (n - 1) * 0.8 + 0.1, y + 0.45, TOP + 0.05), show=200)
+    for k in range(n): pass
     for k in (1, 3, 4):                                                                    # bikes as wheels and a frame
         xx = x + k * 0.8 + 0.25
         for s in (-0.55, 0.55): cyl('p_tyre', (xx - 0.02, y + s, TOP + 0.34), (xx + 0.02, y + s, TOP + 0.34), 0.33, 12, show=80)
@@ -244,7 +247,20 @@ def siren_pole(x, y):
 def cask_transporter(x, y):
     """A heavy-haul trailer with a spent-fuel cask on it, on the fuel store's apron (a road vehicle, parked)."""
     zone('cask')
-    box('p_paint_r', (x - 2.0, y - 1.3, TOP + 0.5), (x + 2.4, y + 1.3, TOP + 3.0), bottom=True)                     # the tractor's cab
+    # the tractor (round 4: a cab-over with a windscreen, grille, bumper, lamps, mirrors, an exhaust stack - was one red box)
+    box('p_paint_k', (x - 2.1, y - 1.2, TOP + 0.45), (x + 2.4, y + 1.2, TOP + 1.15), bottom=True)                      # chassis
+    box('p_paint_r', (x - 2.0, y - 1.25, TOP + 1.15), (x + 0.3, y + 1.25, TOP + 3.3), bottom=True)                     # the cab
+    quad('p_win', (x - 2.02, y + 1.1, TOP + 2.2), (x - 2.02, y - 1.1, TOP + 2.2), (x - 2.02, y - 1.1, TOP + 3.1), (x - 2.02, y + 1.1, TOP + 3.1))
+    for sg in (-1, 1):
+        a_, b_ = (x - 1.8, y + sg * 1.26), (x - 0.6, y + sg * 1.26)
+        if sg > 0: quad('p_win', (b_[0], b_[1], TOP + 2.3), (a_[0], a_[1], TOP + 2.3), (a_[0], a_[1], TOP + 3.0), (b_[0], b_[1], TOP + 3.0))
+        else: quad('p_win', (a_[0], a_[1], TOP + 2.3), (b_[0], b_[1], TOP + 2.3), (b_[0], b_[1], TOP + 3.0), (a_[0], a_[1], TOP + 3.0))
+        box('p_paint_k', (x - 2.2, y + sg * 1.35 - 0.05, TOP + 2.3), (x - 2.1, y + sg * 1.35 + 0.05, TOP + 2.8), show=200)          # mirror
+        box('p_lamp_w', (x - 2.04, y + sg * 0.85 - 0.15, TOP + 0.75), (x - 2.0, y + sg * 0.85 + 0.15, TOP + 0.95), show=200)        # headlamp
+    for k in range(6): box('p_steel', (x - 2.03, y - 0.7, TOP + 1.25 + k * 0.12), (x - 2.0, y + 0.7, TOP + 1.3 + k * 0.12), show=200)   # grille
+    box('p_steel', (x - 2.3, y - 1.2, TOP + 0.4), (x - 2.05, y + 1.2, TOP + 0.7))                                       # bumper
+    cyl('p_steel', (x + 0.45, y - 1.0, TOP + 1.2), (x + 0.45, y - 1.0, TOP + 3.9), 0.08, 8, show=200)                  # exhaust stack
+    box('p_paint_k', (x + 0.5, y - 0.9, TOP + 1.15), (x + 2.3, y + 0.9, TOP + 1.25), show=200)                          # fifth wheel deck
     box('p_paint_k', (x - 2.0, y - 1.31, TOP + 1.9), (x + 1.0, y + 1.31, TOP + 2.7), show=200) if False else None
     quad('p_win', (x - 2.01, y + 1.1, TOP + 1.8), (x - 2.01, y - 1.1, TOP + 1.8), (x - 2.01, y - 1.1, TOP + 2.8), (x - 2.01, y + 1.1, TOP + 2.8))
     box('p_steel', (x + 2.4, y - 1.2, TOP + 0.9), (x + 16.0, y + 1.2, TOP + 1.2), bottom=True)                        # the bed
@@ -354,7 +370,22 @@ def night_lights():
             box('p_conc', (x - 0.4, y - 0.4, TOP), (x + 0.4, y + 0.4, TOP + 0.3), show=200)
             box('p_paint_k', (x - 0.3, y - 0.3, TOP + 0.3), (x + 0.3, y + 0.3, TOP + 0.75), show=200)
             box('p_lamp_w', (x - 0.25, y - 0.25, TOP + 0.75), (x + 0.25, y + 0.25, TOP + 0.77), show=200)
-            LIGHTS.append((cx + 21.5 * math.cos(a), cy + 21.5 * math.sin(a), 6.0))
+            # (round 4: an all-round `light` 0.5 m off the wall lit a patch; the wall is floodlit by a NIGHT SPOT with its own
+            #  reach - `lightin .. spot .. night reach 45`, place_package.h RoomLamp - aimed in and up at the drum)
+            LIGHTS_IN.append((x, y, TOP + 0.9, 9.0, 'spot', -math.cos(a), 1.1, math.sin(a), 18, 40, 'night', 'reach', 45))
+    # (round 4) the cooling towers' feet: four floods each, aimed up the shell's lower third
+    for (cx, cy) in ((-62.0, 215.0), (62.0, 215.0)):
+        for k in range(4):
+            a = TAU * (k + 0.25) / 4
+            rr = ct_radius(9.5) + 14.0
+            x, y = cx + rr * math.cos(a), cy + rr * math.sin(a)
+            box('p_paint_k', (x - 0.3, y - 0.3, TOP + 1.6), (x + 0.3, y + 0.3, TOP + 2.05), show=200)
+            box('p_lamp_w', (x - 0.25, y - 0.25, TOP + 2.05), (x + 0.25, y + 0.25, TOP + 2.07), show=200)
+            LIGHTS_IN.append((x, y, TOP + 2.2, 12.0, 'spot', -math.cos(a), 1.4, math.sin(a), 15, 35, 'night', 'reach', 70))
+    # (round 4) the forecourt's name board lit from two lamps on short posts in front of it
+    for xx in (76.0, 84.0):      # (the board: x 72 .. 88 at y -286, facing south - make_station.py gate_complex)
+        box('p_paint_k', (xx - 0.15, -289.6, TOP), (xx + 0.15, -289.3, TOP + 0.7), show=200)
+        LIGHTS_IN.append((xx, -289.4, TOP + 0.75, 3.0, 'spot', 0, 0.55, -1.0, 25, 55, 'night', 'reach', 12))
 
 
 def props_all():

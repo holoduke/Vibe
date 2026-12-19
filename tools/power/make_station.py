@@ -245,7 +245,7 @@ def cooling_tower(cx, cy, name, H=150.0, far=False):
     zs.append(H)
     # the shell in one piece (a coarser level of it must not open up); every pour of the climbing formwork shows as
     # a fine dark line round it, every sixth as a band of slightly other concrete
-    lathe('p_conc', cx, cy, [(ct_radius(z, H), z) for z in ([lint] + list(range(12, int(H), 3 if not far else 14)) + [H])], seg)
+    lathe('p_conc_t', cx, cy, [(ct_radius(z, H), z) for z in ([lint] + list(range(12, int(H), 3 if not far else 14)) + [H])], seg)      # (round 4: p_conc_t - its own material so it glows faintly at night, floodlit; every level)
     if not far:
         for k in range(1, len(zs) - 1):
             if k % 10 == 0: lathe('p_conc_b', cx, cy, [(ct_radius(zs[k], H) + 0.03, zs[k]), (ct_radius(zs[k + 1], H) + 0.03, zs[k + 1])], seg, show=1200)
@@ -410,7 +410,7 @@ def reactor(cx, cy, name, far=False):
     R, HW, HD = 21.0, 44.0, 15.0
     seg = 20 if far else 64
     # the containment: a post-tensioned concrete cylinder under a dome
-    lathe('p_conc_w', cx, cy, [(R, 0.0), (R, HW)], seg)
+    lathe('p_conc_wd', cx, cy, [(R, 0.0), (R, HW)], seg)      # (round 4: the drum floodlit at night - p_conc_wd; every level)
     if not far:
         z = 2.2
         while z < HW - 1.0:
@@ -1010,9 +1010,9 @@ def gate_complex():
     zone('sign')
     sx, sy = gx + 12.0, -286.0
     box('p_conc', (sx - 0.6, sy - 0.5, TOP), (sx + 16.6, sy + 0.5, 0.9), col=True)
-    box('p_paint_b', (sx, sy - 0.18, 0.9), (sx + 16.0, sy + 0.18, 4.4), bottom=True, col=True)
-    text('p_paint_w', NAME[:9], (sx + 6.2, sy - 0.2, 3.2), (1, 0, 0), (0, 0, 1), 0.72, show=500, out=(0, -1, 0))
-    text('p_paint_w', NAME[10:], (sx + 8.0, sy - 0.2, 2.2), (1, 0, 0), (0, 0, 1), 0.5, show=400, out=(0, -1, 0))
+    box('p_sign_b', (sx, sy - 0.18, 0.9), (sx + 16.0, sy + 0.18, 4.4), bottom=True, col=True)      # (round 4: lit at night - p_sign_*)
+    text('p_sign_w', NAME[:9], (sx + 6.2, sy - 0.2, 3.2), (1, 0, 0), (0, 0, 1), 0.72, show=500, out=(0, -1, 0))
+    text('p_sign_w', NAME[10:], (sx + 8.0, sy - 0.2, 2.2), (1, 0, 0), (0, 0, 1), 0.5, show=400, out=(0, -1, 0))
     text('p_paint_y', OPERATOR, (sx + 8.0, sy - 0.2, 1.35), (1, 0, 0), (0, 0, 1), 0.3, show=250, out=(0, -1, 0))
     trefoil('p_paint_y', 'p_paint_k', (sx + 14.2, sy - 0.2, 3.4), (1, 0, 0), (0, 0, 1), 0.62, show=400)
     for k in range(3):
