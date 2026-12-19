@@ -13,84 +13,7 @@ out = ROOT/'assets/places/gannet'
 out.mkdir(parents=True, exist_ok=True)
 sea = -2.30
 
-# Generate the same tilted beds in both silhouettes. Sample the joints in
-# local space so coarser rings still have the same faults and strike.
-def crag(x,y,base,top,rx,ry,angle,seed,large=True,collide=True):
-    rng = random.Random(seed)
-    n = (8 if far else 16) if large else (6 if far else 8)
-    lean = rng.uniform(-.24,.17)
-    slope = rng.uniform(.26,.68)
-    seam = rng.uniform(.48,.71)
-    phi = rng.uniform(0,6)
-    mat = rng.choice(['granite','basalt','basalt','slate','granite'])
-    cap = rng.choice(['granite','lichen',mat,mat])
-    h = top-base
-    profile = [(0,.95),(.19,1.05),(seam,.88),(.95,.83),(1,.64)]
-    if not far and large:
-        profile = [(0,.95),(.19,1.05),(.34,1.01),(.37,.925),(.395,.976),
-                   (seam-.031,.965),(seam,.88),(seam+.028,.94),(.81,.899),(.95,.83),(1,.64)]
-    elif not large:
-        profile = [(0,.97),(.55,1),(.93,.79),(1,.56)]
-    with at(x,y,base,angle):
-        rows = []
-        for u,w in profile:
-            ring=[]
-            for i in range(n):
-                t = TAU*i/n
-                a,b = cos(t),sin(t)
-                dx,dy = math.copysign(abs(a)**.56,a), math.copysign(abs(b)**.56,b)
-                fault = .105*sin(3*t+phi)+.065*sin(5*t-phi)+.048*sin(8*t+2*u)
-                stone = noise.fractal(Vector((dx*1.6+seed,dy*1.6,u*2.7)),1.0,2.1,3)
-                q = w*(1+fault+.163*stone)
-                dz = slope*dx*q*min(rx,h)*.83 + (.093*stone+.049*sin(2*t+phi))*min(rx,ry,h)
-                ring.append(Vector((rx*(dx*q+lean*(u-.5)),ry*dy*q,h*u+dz)))
-            rows.append(ring)
-        # Keep the SAME formations in both streams. Leave room for the
-        # residence and stair before writing either triangles or collision.
-        if large or top > 0:
-            dx = rx*abs(math.cos(math.radians(angle))) + ry*abs(math.sin(math.radians(angle)))
-            dy = ry*abs(math.cos(math.radians(angle))) + rx*abs(math.sin(math.radians(angle)))
-            if x+dx*1.3 > -26 and x-dx*1.3 < 14 and abs(y) < 5+dy*1.25: return
-            if top+rx*.48 > 21.7 and x+dx*1.25 > 14 and x-dx*1.25 < 66 and abs(y) < 25+dy*1.23: return
-        # Shared vertex normals softened on the broad faces, flat at faults.
-        def normal(j,i):
-            s = rows[j][(i+1)%n]-rows[j][(i-1)%n]
-            v = rows[min(j+1,len(rows)-1)][i]-rows[max(j-1,0)][i]
-            return s.cross(v).normalized()
-        normals=[[normal(j,i) for i in range(n)] for j in range(len(rows))]
-        for j in range(len(rows)-1):
-            for i in range(n):
-                k=(i+1)%n
-                corners=[(j,i),(j,k),(j+1,k),(j+1,i)]
-                pts=[rows[u][v] for u,v in corners]
-                ns=[normals[u][v] for u,v in corners]
-                around = pi*(rx+ry)/n
-                uv=[((i+(v==k))*around*.88, -rows[u][v].z+seed*.82) for u,v in corners]
-                m = mat
-                if base+sum(p.z for p in pts)*.25 < sea+.65: m='wet'
-                elif j == len(rows)-2: m=cap
-                elif large and not far and j in (2,5): m='slate' if (seed+j)%5 else 'vein'
-                elif large and not far and j == 6 and seed%3 == 1: m='basalt'
-                for ids in ((0,1,2),(0,2,3)):
-                    a,b,c = (pts[f] for f in ids)
-                    fn=(b-a).cross(c-a).normalized()
-                    # Near-horizontal fractured shelves need plan UVs. Mapping
-                    # by height here stretched the strata into radial lines.
-                    tex = None if abs(fn.z) > .63 else [uv[f] for f in ids]
-                    tri(m,a,b,c,[fn.lerp(ns[f],.49) for f in ids],tex)
-        for i in range(n):
-            k=(i+1)%n
-            tri(cap,(0,0,h*1.02),rows[-1][i],rows[-1][k])
-            tri(mat,(0,0,0),rows[0][k],rows[0][i])
-        if collide and not far:
-            # Solid interior columns, beneath the sloping cap. The terrain
-            # carries the inland parts of the formation.
-            count = 3 if large else 1
-            for i in range(count):
-                u=(i+.5)/count*2-1
-                cx=u*rx*.74
-                ztop=h*(.96-.08*abs(u))+slope*cx*.83
-                BOX((cx-rx*.63/count,-ry*.54,0),(cx+rx*.63/count,ry*.54,ztop))
+exec((ROOT/'tools/gannet/geology.py').read_text(encoding='utf8'))
 
 def geology():
     # Coordinates are independent of stream resolution. Negative heights put
@@ -120,7 +43,14 @@ def geology():
         (-60,-49,-8,7,11,8,16),(-41,-71,-10,11,12,8,31),(-12,-83,-9,12,15,10,17),
         (3,-89,-8,11,18,8,14),(56,-84,-11,13,11,9,32),(81,-62,-10,11,16,11,20),
         (96,-42,-10,17,13,12,17),(114,7,-8,14,12,21,31),(104,40,-9,18,12,14,24)]
-    for i,rec in enumerate(ridges):
+    # Buttresses below the eastern crest and the north side of the light.
+    buttresses = [
+        (104,21,-4,34,15,17,25),(98,40,-4,33,13,15,21),(105,3,-6,32,14,15,26),
+        (114,28,-7,24,11,15,20),(-43,85,-9,14,13,9,16),(-27,92,-8,13,11,8,24),
+        (117,9,-7,23,12,16,25),(114,-8,-7,19,13,15,18),(105,49,-6,25,11,14,26),
+        (-56,81,-9,16,11,10,23),(-65,87,-8,8,13,7,25),(-52,95,-7,7,12,8,15),
+        (-49,40,-6,9,10,8,25),(-37,-90,-8,10,15,10,26),(-20,-97,-9,8,11,9,22)]
+    for i,rec in enumerate(ridges + buttresses):
         with zone('ridge'+str(i//8)):
             crag(*rec,157+i)
             rng=random.Random(822+i)
@@ -494,6 +424,7 @@ for far,name in ((True,'headland'),(False,'island')):
     with zone('fleet'):
         with at(-71,10.8,sea,180): boat('teal',True)
         with at(-76,-11.2,sea): boat('navy',False)
+    bake_shelter()
     print(name,write_mesh(str(out/(name+'.mesh'))),'triangles')
 # Near trim extends the main collision and light list.
 G.clear()

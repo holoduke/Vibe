@@ -672,7 +672,7 @@
                         N = normalize(N + normalize(br_round_n) - spom_face_n);
                 }
             }
-        } else if (is_mesh_draw && pc.grass_params.z > 0.5 && (int(vTexParams.y - 0.5) == -9 || int(vTexParams.y - 0.5) == -10 || int(vTexParams.y - 0.5) == -11 || int(vTexParams.y - 0.5) == -12)) {
+        } else if (is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) {
             // A ROCK FORMATION (vk_engine/rock_formations.h; material: rock_form.glsl). The mesh's
             // uv is the unwrap of the piece's BAKE (rock_breaker.glsl rk_bake; pc.color.a - 2 = the
             // piece): the sculpt's normal, height, ambient occlusion and the ground's weight on its
@@ -681,7 +681,10 @@
             vec3  rf_ng = N;
             float rf_size = length(pc.model[1].xyz);
             vec3  rf_bump;
-            RfMat rf = rf_material_b(vWorldPos, rf_ng, dFdx(vWorldPos), dFdy(vWorldPos), cam_dist, rf_bump);
+            // A package's bedrock already has metre-scale fractures. Keep its
+            // grain at the physical scan size even from across the harbour.
+            bool bedrock = int(vTexParams.y - 0.5) == -13;
+            RfMat rf = rf_material_b(vWorldPos, rf_ng, dFdx(vWorldPos), dFdy(vWorldPos), bedrock ? 0.0 : cam_dist, rf_bump);
             RkBake rb = rk_bake(vUv, pc.color.a - 2.0, mat3(pc.model), rf_ng);
             bool  rf_chalk = int(vTexParams.y - 0.5) == -10;      // (the white look of a sea cliff)
             bool  rf_sand_lvl = int(vTexParams.y - 0.5) == -12;   // (a cliff wall / scree in the sandstone country: the key from level strata - rock_cliffs.cpp)
@@ -694,6 +697,11 @@
                 rf.h = clamp(rf.h + (rb.h - 0.5) * 0.7, 0.0, 1.0);
             }
             float rf_curv = clamp(0.5 + (rb.h - 0.5) * 1.3, 0.0, 1.0);      // (what stands out of the game mesh is an edge, what lies in it a crease)
+            if (bedrock) {
+                rb.ao = 1.0 - vUv.x;       // geology.py: sky blocked by nearby rock
+                rf_curv = clamp(0.5 + vUv.y, 0.0, 1.0);
+                rf_bump *= 0.69;
+            }
             N = normalize(rf_base + rf_bump);
             rf.nrm = N;
             if (rf_chalk) {
@@ -718,10 +726,24 @@
                 // (rock_breaker.glsl): large beds, faults and stains across the face.
                 vec3  rk_g; float rk_bm;
                 vec3  rk_tone = rk_breaker(vWorldPos, rf_ng, cam_dist, 0.5 * (length(dFdx(vWorldPos)) + length(dFdy(vWorldPos))), rk_g, rk_bm);
+                if (bedrock) {
+                    // Soft mineral changes along the dip, continuous across
+                    // the joints. The tiling scan supplies grain in the light.
+                    vec2 st = vec2(dot(vWorldPos.xz, vec2(0.38, 0.92)), dot(vWorldPos, vec3(-0.32, 1.0, 0.13)));
+                    st.y += 0.55 * rf_vn(st * 0.45) + 0.13 * (rf.h - 0.5);
+                    float beds = rf_vn(st * vec2(0.21, 2.2));
+                    float iron = smoothstep(0.48, 0.83, rf_vn(st * vec2(0.07, 0.42)) + 0.18 * (beds - 0.5));
+                    vec3 stone = mix(vec3(0.86, 0.89, 0.91), vec3(1.03, 0.93, 0.83), iron);
+                    rk_tone = mix(vec3(1.0), rk_tone, 0.51) * stone * mix(0.75, 1.17, beds);
+                    rk_g *= 0.64;
+                    rf.alb = mix(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, rf.alb, 0.48);
+                }
                 N = normalize(N - rk_g);
                 rf.nrm = N;
                 rf.h = clamp(rf.h + 0.25 * rk_bm * (1.0 - clamp(rf_ng.y, 0.0, 1.0)), 0.0, 1.0);
-                albedo = rk_gradient(vWorldPos, rf_colour(vWorldPos, rf_ng, rf.nrm, rf, rb.ao, rf_curv) * rk_tone, 1.0 - clamp(rf_ng.y, 0.0, 1.0), scene.water_params.y) * vColor;
+                vec3 rock = rf_colour(vWorldPos, rf_ng, rf.nrm, rf, rb.ao, rf_curv) * rk_tone;
+                vec3 tinted = rk_gradient(vWorldPos, rock, 1.0 - clamp(rf_ng.y, 0.0, 1.0), scene.water_params.y);
+                albedo = (bedrock ? mix(rock, tinted, 0.36) : tinted) * vColor;
             }
             if (RK_ON(RK_ACCUM)) {
                 // Snow LYING on what faces up, above the ground's snow line: there or not (the

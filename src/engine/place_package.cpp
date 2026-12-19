@@ -131,6 +131,10 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                 else if (w == "day") m.by_day = true;
                 else if (w == "nolod") m.nolod = true;
                 else if (w == "clean") m.clean = true;
+                else if (w == "bedrock") {
+                    if (m.tex != 7) return fail("bedrock needs the landscape rock texture (slot 7)");
+                    m.bedrock = true;
+                }
                 else if (w == "blast") m.blast = true;
                 else if (w == "near") { if (!(ls >> m.near_m) || !(m.near_m > 0.0f)) return fail("near <metres>"); }
                 else if (w == "point") { if (!(ls >> m.point) || !(m.point > 0.0f)) return fail("point <strength>"); }

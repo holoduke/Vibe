@@ -50,6 +50,21 @@ the distant silhouette, the island, the close details and their shared collision
 The generator loads `tools/gannet/residence.py` for the villa, its furnishings and its perimeter.
 Keep the quay, lighthouse and steps aligned with the terrain stamps when changing either file.
 
+### Island geology
+
+`tools/gannet/geology.py` splits a tilted outcrop along intersecting joints and wears away the
+corners. The distant headland and the main island share the same cuts. The main mesh adds
+chips, ledges and loose rock. The extra buttresses in `make_gannet.py` have their own placement
+list so they can change without moving the seeded shoreline rubble. Collision uses solid
+columns inside each formation. Keep the two stairs and the channel clear when moving a ridge.
+
+The `bedrock` option on a slot 7 package material projects the landscape rock scan in world
+space. The colour and displacement passes use the same fixed scale (normal index `-13`).
+The mesh supplies the large fractures. Blender traces short rays against the neighbouring
+rocks, storing occlusion in U and signed curvature in V. Use zero for both on plain stone
+without a bake. The shader adds mineral layers, surface grain and weathering at the waterline.
+Leave the option off dressed stone like the quay and stair treads.
+
 ## Westvale Recycling
 
 Take the signed junction near (-1010, 1784) on the southwestern ring road or choose Westvale Recycling in

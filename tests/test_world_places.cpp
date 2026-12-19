@@ -761,6 +761,11 @@ TEST_CASE("places: Gannet Rock shelters a deep channel two km east of the pad", 
     REQUIRE(loaded);
     CHECK(pkg.streamed());
     CHECK(pkg.levels.size() == 3);
+    REQUIRE(pkg.material("schist"));
+    CHECK(pkg.material("schist")->bedrock);
+    REQUIRE(pkg.material("granite"));
+    CHECK_FALSE(pkg.material("granite")->bedrock);
+    CHECK(pkg.material("schist")->tex == 7);
     Registry R;
     REQUIRE(R.parse(test::home_level_text(), &err));
     const glm::vec3 p = R.origin("gannet", glm::vec3(0.f));
@@ -785,6 +790,15 @@ TEST_CASE("places: Gannet Rock shelters a deep channel two km east of the pad", 
             CHECK(height(-28,float(y)) > top - 2.f);
         }
     }
+}
+
+TEST_CASE("packages: bedrock requires the landscape scan", "[package][gannet]") {
+    place_package::Package pkg;
+    std::string err;
+    const std::string header = "vibe-place 2\nid cliff\nversion 1\nmodel cliff.mesh\n";
+    REQUIRE(place_package::parse(header + "material rock 7 1 1 1 bedrock\n", pkg, &err));
+    CHECK_FALSE(place_package::parse(header + "material wood 17 1 1 1 bedrock\n", pkg, &err));
+    CHECK(err.find("bedrock") != std::string::npos);
 }
 
 TEST_CASE("places: harbor raises the quay without filling the basin or entrance", "[places][harbor]") {

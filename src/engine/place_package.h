@@ -24,6 +24,7 @@
 //                                [own <r> <g> <b>] a little light of its own (a lit room's wall), not a lamp
 //                                [day] as bright by day (a sign indoors) [nolod] no coarser levels (thin strips)
 //                                [clean] not pasted into the ground at its foot (it stands on paving: ground_paste.glsl)
+//                                [bedrock] project the landscape rock scan in world space (slot 7)
 //   slab                         every part of the package is `clean`: the place stands on its own slab over sunk ground
 //                                (the paste read the hidden ground under the slab and drew its grass on the walls' feet)
 //                                [night window <r> <g> <b> | room <r> <g> <b> | lamp <off> <on>] what the night does:
@@ -145,6 +146,7 @@ struct Material {
     float tile = 1.0f;
     bool  full = false;                     // `glow`: self-lit all over (a sign, a lamp's lens)
     bool  by_day = false, nolod = false;
+    bool  bedrock = false;
     bool  clean = false;                    // `clean`: kept clean of the paste into the ground (shaders/ground_paste.glsl) - a part that stands on a slab, not on the ground
     enum Night : int { kNone = 0, kWindow = 1, kRoom = 2, kLamp = 3, kPlotWindow = 4 };
     int   night = kNone;
