@@ -355,6 +355,7 @@ float grassCastShadow(vec3 pos, vec3 sunDir) {
 // affects both blades and the green underground tint in lock-step.
 // Altitude + water gating stay per-pixel since they need terrainY.
 float grassEligibility(vec2 worldXZ, float terrainY) {
+    if (terrainY >= 75.0 || (scene.water_params.x > 0.5 && terrainY <= scene.water_params.y + 0.22)) return 0.0;
     vec2 mask_uv = (worldXZ / kHeightmapSide) + vec2(0.5);
     if (mask_uv.x < 0.0 || mask_uv.x > 1.0 ||
         mask_uv.y < 0.0 || mask_uv.y > 1.0) return 0.0;
@@ -601,7 +602,9 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
     if (RMDBG(4194304)) return vec3(0.09, 0.10, 0.06);
     float slope = nor.y;
     float h = pos.y;
-    float nz = tile_noise2(pos.xz, 0.04, vec2(0.0)) * tile_noise2(pos.xz, 0.005, vec2(0.0));
+    float local = tile_noise2(pos.xz, 0.04, vec2(0.0));
+    float broad = tile_noise2(pos.xz, 0.005, vec2(0.0));
+    float nz = local * broad;
     vec3 rock  = scene.rm_rock.rgb;
     if (g_gl_lw > 0.0) rock = mix(rock, g_gl_rock_c, g_gl_lw);            // (ground layers: the rock scan itself close by)
     // Dry earth .. green ground (settings palette). `green amount` pushes
@@ -621,11 +624,20 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
     float snow_line = snow_line_start(nz, nor_snow.z);      // (THE SUMMER SNOW LINE: snow_line.glsl)
     float alt_dry = grass_alt_dry(pos.xz, h, snow_line);
     grass = grass_alt_tint(grass, alt_dry);
+    float rock_edge = 0.0;
+#ifndef VIBE_WATER
+    float upland = smoothstep(42.0, 78.0, h);
+    float exposure = upland_exposure(h, broad, local);
+    grass = upland_soil(grass, upland, exposure);
+    // Shoulders shed soil more readily than sheltered slopes. Keep the
+    // photographed relief visible through the broken edge of the turf.
+    rock_edge = upland * (0.12 * exposure + 0.06 * (local - 0.5));
+#endif
     vec3 snow  = vec3(0.62, 0.65, 0.70);
     vec3 sand  = scene.terrain_sand_color.rgb;
     vec3 col = rock;
     // (earth over rock: the earth fills the scan's low places, the rock's high places stand through)
-    col = mix(col, grass, 1.0 - rm_band(0.5, g_mat_h, 1.0 - smoothstep(0.5, 0.8, slope)));
+    col = mix(col, grass, 1.0 - rm_band(0.5, g_mat_h, 1.0 - smoothstep(0.5, 0.8, slope - rock_edge)));
     if (g_gl_scree_w > 0.0) col = mix(col, g_gl_scree_c, g_gl_scree_w);   // (ground layers: scree between turf and rock)
     // THE SUMMER SNOW (snow_line.glsl: one rule for every consumer): soft by height over kSnowBand from where it
     // starts HERE - lower on a face turned north, higher on one turned south, moved by the slow noise - and none on
@@ -657,9 +669,8 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
     // below the snow, thinner where grass grows thick; a reddish stain
     // also creeps onto the dry slopes around them.
     float red_amt = scene.rm_ground_green.w;
-    if (red_amt > 1e-3) {
+    if (red_amt > 1e-3 && h < 80.0) {
         float rs = 1.0 / max(scene.rm_red_sand.w, 0.2);
-        vec2  rq = pos.xz * rs;
         float rn = tile_noise2(pos.xz, 0.018 * rs, vec2(41.0)) * 0.6 + tile_noise2(pos.xz, 0.071 * rs, vec2(7.0)) * 0.28 + tile_noise2(pos.xz, 0.31 * rs, vec2(0.0)) * 0.12;
         float patchm = smoothstep(0.66 - 0.16 * red_amt, 0.80 - 0.14 * red_amt, rn);
         float flat_w = smoothstep(0.55, 0.85, slope);
@@ -677,24 +688,13 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
     // packed into grass_color_ground_far.w). Near anchor is 0 so the
     // close→far ramp is one continuous gradient — no slope-spike
     // inflection band that reads as a hard line. Matches grass.
-    float tint_far  = max(50.0, scene.grass_color_ground_far.w);
-    float ground_t  = smoothstep(0.0, tint_far, cam_d);
-    vec3 ground_base = mix(scene.grass_color_ground.rgb,
-                            scene.grass_color_ground_far.rgb,
-                            ground_t);
-    vec3 grass_top  = mix(ground_base, ground_base * 0.7, nz);
-    // THE MEADOW IS NOT ONE GREEN (2026-11-29, the owner: "make it nicer and more beautiful"). A
-    // hillside of grass was a single colour, darker and lighter only: from fifty metres a green
-    // carpet. Real grassland lies in patches of its own making - the sward thin and sun-bleached
-    // to an olive straw on the dry rises and the steeper ground, deep and cool where water
-    // gathers (the hollows, the banks within a few metres of the water's level). Two slow
-    // fields (about 90 m and 27 m) say where; the ground's slope and its height over the water
-    // push them the way the land would.
-    // (scene_ubo.glsl meadow_tint: the grass's blades take the same - scatter.frag, grass_raymarch.frag)
-    grass_top = meadow_tint(grass_top, pos.xz, pos.y, slope);
-    grass_top = grass_alt_tint(grass_top, alt_dry);      // (GRASS BY ALTITUDE, above)
-    float tint_str  = clamp(scene.grass_color_ground.w, 0.0, 1.0);
-    col = mix(col, grass_top, grass_amt * tint_str);
+    float tint = grass_amt * clamp(scene.grass_color_ground.w, 0.0, 1.0);
+    if (tint > 0.0) {
+        float tint_far = max(50.0, scene.grass_color_ground_far.w);
+        vec3 base = mix(scene.grass_color_ground.rgb, scene.grass_color_ground_far.rgb, smoothstep(0.0, tint_far, cam_d));
+        vec3 top = meadow_tint(mix(base, base * 0.7, nz), pos.xz, pos.y, slope);
+        col = mix(col, grass_alt_tint(top, alt_dry), tint);
+    }
 #ifndef VIBE_WATER
     // Grass floor: close up, what shows between the blades is the matted
     // base of the lawn - old flattened leaves in the blades' own shadow -

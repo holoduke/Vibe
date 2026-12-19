@@ -401,11 +401,14 @@
                           - 0.045 * smoothstep(1690.0, 2330.0, t)
                           - 0.035 * smoothstep(2330.0, 2990.0, t);
         cover *= 1.0 - smoothstep(0.86 * woods_far, woods_far, t);
-        vec3 canopy = kRmWoodsFar * mix(0.82, 1.18, tile_noise2(pos.xz, 0.11, vec2(0.0)));
-        #if !defined(VIBE_BAKE) && !defined(VIBE_WATER)
-        canopy = distant_canopy(canopy,mate,pos,rd,t,woods,woods_far);
+        float canopy_weight = woods * (1.0 - cover) * (1.0 - rm_road.x);
+        if (canopy_weight > 0.0) {
+            vec3 canopy = kRmWoodsFar * mix(0.82, 1.18, tile_noise2(pos.xz, 0.11, vec2(0.0)));
+#if !defined(VIBE_BAKE) && !defined(VIBE_WATER)
+            canopy = distant_canopy(canopy,mate,pos,rd,t,woods,woods_far);
 #endif
-        mate = mix(mate, canopy, woods * (1.0 - cover) * (1.0 - rm_road.x));
+            mate = mix(mate, canopy, canopy_weight);
+        }
     }
     float shoreline_sand = 0.0;
     // The sea's shore (beyond home's lakes): a beach of sand from just under the high-water
@@ -534,21 +537,26 @@
     {
         vec2 tq = abs(pos.xz);
         float out_k = smoothstep(kHeightmapSide * 0.5 - 170.0, kHeightmapSide * 0.5 - 10.0, max(tq.x, tq.y));
-        if (out_k > 0.0) {
-            float wl = scene.water_params.y;
-            float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y)) *
-                         (1.0 - smoothstep(0.25, 0.60, 1.0 - nor.y));
+        float wl = scene.water_params.y;
+        float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y)) *
+                     (1.0 - smoothstep(0.25, 0.60, 1.0 - nor.y));
+        if (turf > 0.0) {
             // The patches of green and brown: value noise read straight has edges along the world's
             // grid (ruled lines across the meadow, seen from a little way up). Read on a bent copy
             // of the ground, in three turned layers, it has none.
-            vec2 tp = pos.xz + (vec2(tile_noise2(pos.xz, 0.0091, vec2(0.0)), tile_noise2(pos.xz, 0.0091, vec2(23.0))) - 0.5) * 70.0;
+            vec2 warp = vec2(tile_noise2(pos.xz, 0.0091, vec2(0.0)), tile_noise2(pos.xz, 0.0091, vec2(23.0))) - 0.5;
+            vec2 tp = pos.xz + warp * 70.0;
             // (turned by the angles of whole-sided triangles: the same patches in every tile - scene_ubo.glsl)
             float tn = tile_noise2_rot(tp, vec3(4.0, 3.0, 5.0), vec2(0.027), vec2(0.0)) * 0.45 +
                        tile_noise2_rot(tp, vec3(7.0, -24.0, 25.0), vec2(0.071), vec2(4.0)) * 0.33 +
                        tile_noise2_rot(tp, vec3(-5.0, 12.0, 13.0), vec2(0.23), vec2(9.0)) * 0.22;
-            vec3 turfc = mix(vec3(0.150, 0.118, 0.066), vec3(0.070, 0.112, 0.036), smoothstep(0.30, 0.52, tn)) *
-                         (1.0 + 0.40 * (tile_noise2(pos.xz, 1.9, vec2(0.0)) - 0.5) * (1.0 - smoothstep(120.0, 400.0, t))) *
-                         (1.0 + 0.16 * (tile_noise2(pos.xz, 11.0, vec2(0.0)) - 0.5) * (1.0 - smoothstep(18.0, 60.0, t)));   // (grain only while a pixel resolves it: finer than a pixel it turned into ruled lines)
+            // The broad field survives in the distance as small details average
+            // away. Use the existing warp to break up stretches of uniform turf.
+            float green = smoothstep(0.26, 0.61, tn + 0.26 * warp.x);
+            vec3 turfc = mix(vec3(0.160, 0.125, 0.067), vec3(0.051, 0.097, 0.035), green);
+            turfc *= 1.0 + 0.32 * warp.y;
+            if (t < 400.0) turfc *= 1.0 + 0.40 * (tile_noise2(pos.xz, 1.9, vec2(0.0)) - 0.5) * (1.0 - smoothstep(120.0, 400.0, t));
+            if (t < 60.0) turfc *= 1.0 + 0.16 * (tile_noise2(pos.xz, 11.0, vec2(0.0)) - 0.5) * (1.0 - smoothstep(18.0, 60.0, t));
             mate = mix(mate, turfc, turf * 0.85);
         }
     }

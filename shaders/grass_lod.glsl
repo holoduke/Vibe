@@ -6,10 +6,33 @@
 namespace vibe::grass_lod {
 using glm::smoothstep;
 using glm::max;
+using glm::abs;
+using glm::dot;
+using glm::vec2;
+using glm::vec4;
 #define GRASS_FN inline
 #else
 #define GRASS_FN
 #endif
+
+// tuft_place.comp scatters each child at most sqrt(0.5) m of jitter
+// plus a 1 m disc away from its parent. Allow for world-space rounding.
+GRASS_FN float grass_child_pad(vec2 mid) {
+    return 2.0f + 1e-6f * max(abs(mid.x), abs(mid.y));
+}
+
+GRASS_FN bool grass_cell_beyond_range(vec2 delta, float half_side, float pad, float range) {
+    vec2 gap = max(abs(delta) - (half_side + pad), vec2(0.0f));
+    return dot(gap, gap) >= range * range;
+}
+
+// Expand the existing 60 m vertical allowance and clump radius by the
+// support of the square in the plane's direction. half_side = 0 for a point.
+GRASS_FN bool grass_column_outside(vec4 pl, vec2 xz, float eye_y, float radius, float half_side) {
+    float reach = (abs(pl.x) + abs(pl.z)) * half_side;
+    return abs(pl.y) < 0.2f && dot(vec2(pl.x, pl.z), xz) + pl.y * eye_y + pl.w
+        < -radius - abs(pl.y) * 60.0f - reach;
+}
 
 GRASS_FN int grass_mesh_level(float distance_m, float pick) {
     if (distance_m < 29.0f)

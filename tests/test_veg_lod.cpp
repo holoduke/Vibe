@@ -864,6 +864,45 @@ TEST_CASE("veglod: the far turf carries the turf on past 75 m by the quality's g
     for (float d = 75.0f; d < 300.0f; d += 0.5f) CHECK(veglod::far_turf_limit(d + 0.5f, 75.0f, 9.0f) - veglod::far_turf_limit(d, 75.0f, 9.0f) < 0.08f);
 }
 
+TEST_CASE("veglod: a rejected grass cell cannot contribute a visible child", "[veglod][grassfar]") {
+    using namespace grass_lod;
+    for (float range : {45.0f, 200.0f, 700.0f}) {
+        float cs = range / 3.0f;
+        int beyond = 0, behind = 0, retained = 0, lost = 0;
+        for (int origin : {0, 1000, -1000}) {
+            vec2 eye = vec2(origin + 0.99f, -origin - 0.15f) * cs;
+            constexpr float y = 81.0f, radius = 2.5f;
+            for (float pitch : {0.0f, 0.18f, -0.19f, 0.4f}) {
+                glm::vec3 normal = glm::normalize(glm::vec3(-0.6f, pitch, 0.8f));
+                vec4 side(normal, -dot(normal, glm::vec3(eye.x, y, eye.y)));
+                for (int i = 0; i < 16; ++i) {
+                    vec2 mid = vec2(origin + 2 * (i % 4) - 3, -origin + 2 * (i / 4) - 3) * cs;
+                    float pad = grass_child_pad(mid);
+                    bool far_cell = grass_cell_beyond_range(mid - eye, cs, pad, range);
+                    bool hidden = grass_column_outside(side, mid, y, radius + pad, cs);
+                    beyond += far_cell;
+                    behind += hidden && !far_cell;
+                    // Compare with the individual range and column tests, including
+                    // all five children and the extreme corners of the padded cell.
+                    for (int n = -4; n < 500; ++n) {
+                        vec2 p;
+                        if (n < 0) p = mid + vec2(n & 1 ? 1 : -1, n & 2 ? 1 : -1) * (cs + 1.5f);
+                        else veglod::cl_candidate(mid.x, mid.y, cs, n, 977u, p.x, p.y);
+                        if (glm::distance(p, eye) >= range || grass_column_outside(side, p, y, radius, 0.0f)) continue;
+                        ++retained;
+                        lost += far_cell || hidden;
+                    }
+                }
+            }
+        }
+        CAPTURE(range, beyond, behind, retained);
+        CHECK(beyond > 0);
+        CHECK(behind > 0);
+        CHECK(retained > 1000);
+        CHECK(lost == 0);
+    }
+}
+
 TEST_CASE("veglod: rejecting far turf before jitter retains every visible child", "[veglod][grassfar]") {
     // Match tuft_place.comp step 1 against full placement, including the last sliver
     // of the opacity ramp. Exercise the cell boundary and large world coordinates.

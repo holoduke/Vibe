@@ -12,6 +12,7 @@
 // scatter.vert works it out once per clump (flat) for scatter.frag; needs u_grass_mask and scene_ubo.glsl.
 
 float gg_eligibility(vec2 xz, float y) {      // = terrain_rm_shading_helpers.glsl grassEligibility
+    if (y >= 75.0 || (scene.water_params.x > 0.5 && y <= scene.water_params.y + 0.22)) return 0.0;
     vec2 uv = xz / 2048.0 + vec2(0.5);
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
     vec2 mg = textureLod(u_grass_mask, uv, 0.0).rg;
@@ -24,12 +25,15 @@ float gg_eligibility(vec2 xz, float y) {      // = terrain_rm_shading_helpers.gl
 }
 
 vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry) {
-    float nz = tile_noise2(p.xz, 0.04, vec2(0.0)) * tile_noise2(p.xz, 0.005, vec2(0.0));
+    float local = tile_noise2(p.xz, 0.04, vec2(0.0));
+    float broad = tile_noise2(p.xz, 0.005, vec2(0.0));
+    float nz = local * broad;
     float gmix = clamp(mix(nz, 1.0, scene.rm_ground_dry.w) + (nz - 0.25) * 0.5, 0.0, 1.0);
     vec3 col = grass_alt_tint(mix(scene.rm_ground_dry.rgb, scene.rm_ground_green.rgb, gmix), alt_dry);
+    col = upland_soil(col, smoothstep(42.0, 78.0, p.y), upland_exposure(p.y, broad, local));
     float grass_amt = gg_eligibility(p.xz, p.y);
     float red_amt = scene.rm_ground_green.w;
-    if (red_amt > 1e-3) {
+    if (red_amt > 1e-3 && p.y < 80.0) {
         float rs = 1.0 / max(scene.rm_red_sand.w, 0.2);
         float rn = tile_noise2(p.xz, 0.018 * rs, vec2(41.0)) * 0.6 + tile_noise2(p.xz, 0.071 * rs, vec2(7.0)) * 0.28 + tile_noise2(p.xz, 0.31 * rs, vec2(0.0)) * 0.12;
         float patchm = smoothstep(0.66 - 0.16 * red_amt, 0.80 - 0.14 * red_amt, rn);
@@ -39,11 +43,13 @@ vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry) {
         col = mix(col, col * mix(vec3(1.0), scene.rm_red_sand.rgb / max(dot(scene.rm_red_sand.rgb, vec3(0.333)), 1e-3), 0.35),
                   smoothstep(0.45, 0.65, rn) * (1.0 - grass_amt) * alt_w * red_amt * 0.35);
     }
-    float tint_far = max(50.0, scene.grass_color_ground_far.w);
-    vec3 ground_base = mix(scene.grass_color_ground.rgb, scene.grass_color_ground_far.rgb, smoothstep(0.0, tint_far, cam_d));
-    vec3 top = meadow_tint(mix(ground_base, ground_base * 0.7, nz), p.xz, p.y, 1.0);
-    top = grass_alt_tint(top, alt_dry);
-    col = mix(col, top, grass_amt * clamp(scene.grass_color_ground.w, 0.0, 1.0));
+    float tint = grass_amt * clamp(scene.grass_color_ground.w, 0.0, 1.0);
+    if (tint > 0.0) {
+        float tint_far = max(50.0, scene.grass_color_ground_far.w);
+        vec3 base = mix(scene.grass_color_ground.rgb, scene.grass_color_ground_far.rgb, smoothstep(0.0, tint_far, cam_d));
+        vec3 top = meadow_tint(mix(base, base * 0.7, nz), p.xz, p.y, 1.0);
+        col = mix(col, grass_alt_tint(top, alt_dry), tint);
+    }
     float ts = scene.terrain_shore_color.a;
     if (ts > 1e-3 && grass_amt > 0.001)
         col = mix(col, scene.terrain_shore_color.rgb,

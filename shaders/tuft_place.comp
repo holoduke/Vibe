@@ -881,6 +881,17 @@ void main() {
     const float seed   = P_FADE.w;
     // (the cells' middles: +-1, +-3 half sides from the block's middle)
     vec2 cell_mid = (2.0 * P_CELL.yz + vec2(float(c16 & 3u), float(c16 >> 2)) * 2.0 - 3.0) * cs;
+    const bool far_ring = P_FAR.z > P_FAR.y;
+    const float range = min(P_SHAPE.z, far_ring ? 3.0 * cs : min(600.0, 3.0 * cs));
+    // Adjacent lanes share a cell. Cull the square before the five children
+    // of every point pay for hashes, a disc rotation and a terrain sample.
+    float pad = grass_child_pad(cell_mid);
+    if (grass_cell_beyond_range(cell_mid - pc.cam.xz, cs, pad, range)) return;
+    float rr = 2.5 * max(P_OBJ2.y, 1.0);
+    if (P_CAP.w < 3.5) {
+        if (grass_column_outside(pc.planes[0], cell_mid, pc.cam.y, rr + pad, cs) ||
+            grass_column_outside(pc.planes[1], cell_mid, pc.cam.y, rr + pad, cs)) return;
+    }
     // NO ROWS (2026-12-05, the owner: "the grass looks like it's planted in straight lines"). Every per-clump
     // choice below is an integer hash (cl_hash: PCG) of the clump's world cell, its number in the cell and the
     // kind - not of its position through a linear formula. The kept-share pick was fract(0.57 z + 0.75 x):
@@ -894,15 +905,11 @@ void main() {
     float fp = float(parent);
     vec2  rot = vec2(cl_hash01(cell_id, 0x7F4A7C15u, kind_k), cl_hash01(cell_id, 0x9E3779B9u, kind_k));
     const bool old_pick = P_PICK.x > 0.5;       // (VIBE_GRASS_OLD_PICK=1: as before, to compare)
-    // Only the far turf can exceed the old 600 m placement limit.
-    const bool far_ring = P_FAR.z > P_FAR.y;
-    const float range = min(P_SHAPE.z, far_ring ? 3.0 * cs : min(600.0, 3.0 * cs));
     vec2 base_pt = (fract(vec2(fp * 0.7548776, fp * 0.5698403) + 0.5 + rot) * 2.0 - 1.0) * cs;
     // Reject distant turf before jitter, disc rotation and terrain reads. Jitter moves a
     // point at most sqrt(0.5) m and a child at most 1 m. Include float rounding far from
     // the origin. The legacy layout uses a different parent and skips this shortcut.
     if (far_ring && !old_pick) {
-        float pad = 2.0 + 1e-6 * max(abs(cell_mid.x), abs(cell_mid.y));
         float nearest = max(distance(cell_mid + base_pt, pc.cam.xz) - pad, 0.0);
         if (nearest >= range) return;
         if (P_PICK.w > 0.5 && P_PIX.y > 0.0) {
@@ -954,15 +961,8 @@ void main() {
     }
     // (the game drops what lies outside the view's footprint on the ground here, before it
     // looks at the ground at all: most candidates end at this line)
-    {
-        float rr = 2.5 * max(P_OBJ2.y, 1.0);
-        for (int p = 0; p < 6; ++p) {
-            vec4 pl = pc.planes[p];
-            // (a column over the point, as tall as the ground can be from the eye: only the
-            // planes that are nearly upright can reject it)
-            if (abs(pl.y) < 0.2 && dot(pl.xz, xz) + pl.y * pc.cam.y + pl.w < -rr - abs(pl.y) * 60.0) return;
-        }
-    }
+    for (int p = 0; p < 6; ++p)
+        if (grass_column_outside(pc.planes[p], xz, pc.cam.y, rr, 0.0)) return;
 
     // ---- 3. The ground ----
     float fieldw = 1.0;

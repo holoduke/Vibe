@@ -2,6 +2,22 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Landscape colour and plant placement
+
+The ground and grass share the palette in `scene_ubo.glsl`. Two rotated fields carry the dry and wet colours across the meadow and its blades. Above 42 m the upland palette gradually takes over. The two existing noise samples that control bare ground and snow also vary the mix of moss, straw and exposed rock. Their product still sets the snow line. The grass mask, the snow mask and the shape of the land stay unchanged. Outside the central grass map, the same fields that warp the turf patches also vary their green cover and brightness.
+
+The terrain skips meadow tint on bare ground, red earth above its elevation limit, and distant canopy and turf detail where their weights are zero. `tuft_place.comp` checks each of the 16 placement cells against the distance limit before generating individual points. For ground plants it also tests both side planes. Each square includes the jitter, child disc and rounding allowance. A square touching the view still takes the regular per-clump tests. The sea and wild flora keep their own visibility rules. `tests/test_veg_lod.cpp` uses the shader functions from `grass_lod.glsl` to compare whole cells with individual children.
+
+Median GPU milliseconds over the last 19 frame reports with the full terrain shaders active on 2026-12-19. These were fixed daylight views on an RTX 4080 at 1920 × 1080 with a 1421 × 799 internal resolution and a 400 m grass setting. Each pair shows the earlier and updated builds. The river test used `VIBE_LOG_GRASS=1` in both runs, so its placement time includes the individual passes.
+
+| Eye position (x, y, z) | Ground | Plant selection and placement | Whole frame |
+| --- | ---: | ---: | ---: |
+| Hills (829, 182, 1247) | 3.61 → 3.52 | 0.60 → 0.53 | 11.88 → 11.76 |
+| River (948, 39.6, 492) | 3.00 → 2.97 | 1.08 → 1.06 | 11.91 → 11.87 |
+| Quarry (-457.4, 92.9, 396.9) | 2.52 → 2.47 | 0.52 → 0.50 | 9.29 → 9.28 |
+
+These captures exclude driver compilation. Differences in overall frame time were small. Moving cameras, streaming and other GPUs can give different results.
+
 ## Cliff walls and rock detail
 
 The 19 inland walls and six coastal walls in `assets/cliffs` keep their distinct rock types and bedding directions. Blender rounds the exposed relief along the original slope normal before adding the smaller joints. The relief limit scales with the shorter side of each wall. Coastal walls allow deeper ledges. Every wall has three detail levels, a collision grid and three texture layers. The middle mesh drives walking and physics. The largest wall has 38,000, 9,800 and 1,850 triangles at its three levels.

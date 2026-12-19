@@ -757,15 +757,30 @@ vec3 meadow_dry_tint(vec3 col, float a) {
     return mix(col, col * vec3(1.35, 1.03, 0.68), 0.30 * a);
 }
 vec3 meadow_tint(vec3 col, vec2 xz, float y, float ny) {
-    float mv1 = tile_noise2(xz, 0.011, vec2(17.0));
-    float mv2 = tile_noise2(xz, 0.037, vec2(53.0));
+    // Two oblique scales break up the grid in open fields. Blades and their
+    // ground use the same world coordinates through every distance transition.
+    float mv1 = tile_noise2_rot(xz, vec3(4, 3, 5), vec2(0.008, 0.014), vec2(17.0));
+    float mv2 = tile_noise2_rot(xz, vec3(12, -5, 13), vec2(0.034, 0.047), vec2(53.0));
     float wet  = 1.0 - smoothstep(0.5, 6.0, y - scene.water_params.y);
     col = meadow_dry_tint(col, meadow_dry_area(xz) * (1.0 - wet));
     float dryk = clamp(smoothstep(0.52, 0.76, mv1 * 0.65 + mv2 * 0.35) + (1.0 - smoothstep(0.78, 0.96, ny)) * 0.5 - wet, 0.0, 1.0);
-    float lushk = clamp(smoothstep(0.50, 0.26, mv1 * 0.5 + mv2 * 0.5) + wet * 0.6, 0.0, 1.0) * (1.0 - dryk);
+    float lushk = clamp(1.0 - smoothstep(0.26, 0.50, mv1 * 0.5 + mv2 * 0.5) + wet * 0.6, 0.0, 1.0) * (1.0 - dryk);
     float gl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(col, gl * vec3(1.50, 1.28, 0.56), dryk * 0.40);
-    return mix(col, col * vec3(0.70, 0.90, 0.80), lushk * 0.55);
+    col = mix(col, gl * vec3(1.55, 1.20, 0.56), dryk * 0.50);
+    return mix(col, col * vec3(0.54, 0.83, 1.05), lushk * 0.65);
+}
+
+// Reuse the two weathering fields that place snow and bare earth. Higher
+// shoulders dry out first. The moving boundary avoids a contour at the tree
+// line. Apply to the soil under the meadow before scree, snow or road paint.
+float upland_exposure(float h, float broad, float local) {
+    return smoothstep(0.32, 0.78, broad * 0.66 + local * 0.22 + 0.24 * smoothstep(55.0, 145.0, h));
+}
+vec3 upland_soil(vec3 soil, float upland, float exposure) {
+    float luma = dot(soil, vec3(0.2126, 0.7152, 0.0722));
+    vec3 moss = soil * vec3(0.64, 0.90, 1.30);
+    vec3 straw = luma * vec3(1.48, 1.15, 0.64);
+    return mix(soil, mix(moss, straw, exposure), upland * 0.80);
 }
 
 // GRASS BY ALTITUDE (2026-12-06, the owner: "a bit more variation in grass colour depending how high we are. Near
