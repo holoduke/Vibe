@@ -46,6 +46,7 @@ PersonLook people_mh_player_look(int mh, int outfit = 0);
 // byte) and how they are dressed (npc::Dress).
 // kDressStreet (2026-12-11, agent "dress"; engine/beach_dress.h) or'd into `dress`: a beach day guest off the sand or after dusk,
 // in the street's clothes (wear.txt's street rows) - each machine's own decision (npc_world.cpp npc_pose), not the wire's.
+constexpr uint8_t kDressSport = 0x08;
 constexpr uint8_t kDressEscort = 0x10;
 constexpr uint8_t kDressGeneral = 0x20; // Story-only, never packed into a network look.
 constexpr uint8_t kDressStreet = 0x40;
@@ -79,6 +80,7 @@ constexpr uint32_t kLookRow = 62 * 3;    // the look block's first row in a char
 constexpr uint32_t kWoundRow = 64 * 3;   // then its wounds: two rows each (shaders/people.glsl people_wounds)
 
 struct VulkanEngine::PeopleState {
+    Mesh sports_kit{}; // shared rackets, weights and ball, allocated on first use
     struct Detail {
         SkinMesh* target;
         std::string path;

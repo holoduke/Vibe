@@ -1,0 +1,95 @@
+#pragma once
+#include "engine/mesh.h"
+#include "sports_pose.h"
+#include <vector>
+
+namespace vibe::sports_pose {
+// A single shared vertex/index allocation. Each finish occupies one
+// contiguous range, including the entire woven bed of each racket.
+struct Kit {
+    struct Part { uint32_t first,count; vec3 color; };
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    Part rim, grip, strings, chrome, rubber, caps, felt, seam;
+    uint32_t first=0;
+    Part finish(vec3 color) {
+        Part part{first,uint32_t(indices.size())-first,color};
+        first+=part.count;
+        return part;
+    }
+    void quad(uint32_t a,uint32_t b,uint32_t c,uint32_t d) {
+        indices.insert(indices.end(),{a,b,c,a,c,d});
+    }
+    void bar(vec3 a,vec3 b,float radius,int sides=10,bool cap=false) {
+        vec3 axis=glm::normalize(b-a);
+        vec3 x=glm::normalize(glm::cross(axis,std::abs(axis.z)<.87f?vec3(0,0,1):vec3(1,0,0)));
+        vec3 y=glm::cross(axis,x);
+        uint32_t base=uint32_t(vertices.size());
+        for (int i=0;i<sides;++i) {
+            float t=tau*i/sides;
+            vec3 normal=x*std::cos(t)+y*std::sin(t);
+            for (auto v:{a,b}) vertices.push_back({v+radius*normal,normal,{}});
+            uint32_t u=base+2*i,v=base+2*((i+1)%sides);
+            quad(u,v,v+1,u+1);
+        }
+        if (!cap) return;
+        for (int k=0;k<2;++k) {
+            uint32_t u=uint32_t(vertices.size());
+            for (int i=0;i<sides;++i) {
+                vertices.push_back({vertices[base+2*i+k].position,k?axis:-axis,{}});
+                if (i>1) indices.insert(indices.end(),{u,u+i-1+k,u+i-k});
+            }
+        }
+    }
+    Kit() {
+        auto oval=[](float t) { return vec3(.130f*std::cos(t),sweet+.166f*std::sin(t),0); };
+        for (int i=0;i<52;++i) bar(oval(tau*i/52),oval(tau*(i+1)/52),.0095f,10);
+        for (float sign:{-1.f,1.f}) bar({0,.133f,0},{sign*.083f,.354f,0},.0095f);
+        bar({0,-.085f,0},{0,.16f,0},.015f);
+        rim=finish({.94f,.205f,.024f});
+        bar({0,-.092f,0},{0,.13f,0},.018f,14,true);
+        bar({0,-.096f,0},{0,-.081f,0},.0215f,14,true);
+        for (int i=0;i<19;++i) bar({0,i*.011f-.08f,0},{0,i*.011f-.078f,0},.0188f,10);
+        grip=finish({.018f,.024f,.043f});
+        for (int i=-8;i<=8;++i) {
+            float x=i*.014f,y=.166f*std::sqrt(1-x*x/(.13f*.13f));
+            bar({x,sweet-y,0},{x,sweet+y,0},.0011f,5);
+        }
+        for (int i=-10;i<=10;++i) {
+            float y=i*.015f,x=.13f*std::sqrt(1-y*y/(.166f*.166f));
+            bar({-x,sweet+y,.001f},{x,sweet+y,.001f},.0011f,5);
+        }
+        strings=finish({.77f,.84f,.74f});
+        auto shaft=[&](float a,float b,float radius,int n) { bar({0,a,0},{0,b,0},radius,n,true); };
+        shaft(-.165f,.165f,.016f,16);
+        for (float s:{-1.f,1.f}) shaft(.068f*s,.083f*s,.036f,16);
+        chrome=finish({.44f,.48f,.52f});
+        for (float s:{-1.f,1.f}) {
+            shaft(.083f*s,.16f*s,.089f,8);
+            shaft(.080f*s,.163f*s,.079f,8);
+        }
+        rubber=finish({.034f,.038f,.047f});
+        for (float s:{-1.f,1.f}) shaft(.163f*s,.168f*s,.035f,16);
+        caps=finish({.94f,.21f,.027f});
+        uint32_t start=uint32_t(vertices.size());
+        for (int i=0;i<=16;++i) for (int j=0;j<24;++j) {
+            float a=tau*j/24,b=tau*(float(i)/32-.25f);
+            vec3 n(std::cos(a)*std::cos(b),std::sin(b),std::sin(a)*std::cos(b));
+            vertices.push_back({n*sp::radius,n,{}});
+            uint32_t u=start+i*24+j,v=start+i*24+(j+1)%24;
+            if (i<16) quad(u,u+24,v+24,v);
+        }
+        felt=finish({.79f,.99f,.036f});
+        auto curve=[](float a) {
+            float b=.77f*std::cos(2*a);
+            return vec3(std::cos(a)*std::cos(b),std::sin(b),std::sin(a)*std::cos(b))*sp::radius;
+        };
+        for (int j=0;j<72;++j) bar(curve(tau*j/72),curve(tau*(j+1)/72),.00095f,5);
+        seam=finish({.96f,.96f,.86f});
+    }
+};
+inline const Kit& kit() {
+    static const Kit data;
+    return data;
+}
+} // namespace vibe::sports_pose

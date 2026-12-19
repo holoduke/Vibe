@@ -1,6 +1,7 @@
 // npc_people.cpp - The NPC engine's people: plans and errands, the added sites' life, walking, the bus riders, the hikers.
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/gallery.h"
+#include "npc/sports.h"
 #include "npc/shop_hours.h"
 #include "npc/npc_impl.h"
 #include "npc/avoid.h"
@@ -266,6 +267,8 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         if (r < 0.56f && zone_stand(a, plan, "marshal", 30.0f, 70.0f)) break;
         zone_stand(a, plan, "tech", 12.0f, 34.0f);
         break;
+    case Athlete:
+        break; // The workout or rally runs in step_person, outside timed visits.
     case GalleryGuest:
         if (a.home_spot>=0 && size_t(a.home_spot)<spots.size()) {
             auto& p=spots[size_t(a.home_spot)];
@@ -404,6 +407,15 @@ void World::Impl::zone_start(Agent& a) {
     release(a);
     a.tasks.clear(); a.route.clear(); a.act = 0; a.act_t = 0.0f; a.hidden = false; a.asleep = false; a.gone = 0.0f;
     a.speed = a.walk_v = 0.0f; a.stall_t = 0.0f; a.stall_d = 1e9f; a.style = 0; a.pose = Pose::Stand; a.from = glm::vec3(0.0f);
+    if (a.role==Athlete && a.home_spot>=0) {
+        Place& p=spots[size_t(a.home_spot)];
+        a.item=a.placed=0;
+        p.user=me; a.spot=a.home_spot;
+        a.style=sports::station(p.kind);
+        a.at_node=p.node; a.aim=p.p; a.yaw=p.yaw;
+        a.pos=sports::position(p.p,p.yaw,a.style,clock);
+        return;
+    }
     {   // (what they go about with: the crew a toolbox or a tablet, those on the way a clipboard, a tablet, a coffee or a phone, some visitors a phone)
         const uint32_t h = (uint32_t(a.look) * 2246822519u + uint32_t(me) * 3266489917u) >> 24;
         a.placed = 0;
@@ -1678,6 +1690,7 @@ void World::Impl::step_person(Agent& a, float dt) {
         return;
     }
     if (a.talk_hold) {                     // (TALKING to a player - World::hold: where it is, turned to him at a person's pace; what it was doing waits)
+        if (a.role==Athlete) a.style=0;
         a.pose = Pose::Stand; a.speed = 0.0f; a.walk_v = 0.0f;
         const glm::vec2 d(a.talk_to.x - a.pos.x, a.talk_to.z - a.pos.z);
         if (glm::dot(d, d) > 0.01f) a.yaw += std::clamp(std::remainder(yaw_of(d) - a.yaw, 6.2831853f), -2.6f * dt, 2.6f * dt);
@@ -1735,6 +1748,27 @@ void World::Impl::step_person(Agent& a, float dt) {
     if (a.role == Bather && !a.asleep && beach_step(a)) return;      // (THE BEACH: at home until his hour comes)
     if (a.hidden) { if (a.car >= 0) { a.pos = agents[size_t(a.car)].pos; a.yaw = agents[size_t(a.car)].yaw; } return; }
     if (companion.id && a.resident+1==companion.id && accompany(a,dt)) return;
+    if (a.role==Athlete && a.home_spot>=0 && a.mood==Mood::Calm && !a.act) {
+        const Place& p=spots[size_t(a.home_spot)];
+        const auto style=sports::station(p.kind);
+        if (a.tennis_partner>=0) {
+            const auto& partner=agents[size_t(a.tennis_partner)];
+            if (partner.hidden || partner.fallen || partner.talk_hold || partner.gone>0 ||
+                partner.fight || partner.mood!=Mood::Calm || partner.act || partner.indoors) {
+                a.style=sports::resting; a.pose=Pose::Stand; a.walk_v=a.speed=0;
+                return;
+            }
+        }
+        const auto at=sports::position(p.p,p.yaw,style,clock);
+        if (!sports::active(a.style) && glm::distance(a.pos,at)>.32f) {
+            bool arrived=false;
+            walk_toward(a,at,dt,arrived,.15f);
+            return;
+        }
+        a.pos=at; a.aim=p.p; a.yaw=p.yaw;
+        a.style=style; a.pose=Pose::Stand; a.walk_v=a.speed=0.f;
+        return;
+    }
     if (a.tasks.empty()) think(a);
     if (a.tasks.empty()) return;
     Task& t = a.tasks.back();

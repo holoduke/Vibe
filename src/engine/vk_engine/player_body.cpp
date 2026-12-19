@@ -2215,6 +2215,17 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
         if (L.female ? woman_has : man_has) L.outfit = uint8_t(fo);
         if (!L.female && fo >= kOutfitSwim && L.build == 0) L.build = 6;          // (the beach outfits are made for the builds 1, 2 and 6)
     }
+    // West Court uses the short-sleeve training cut on each build.
+    if (dress & kDressSport) {
+        constexpr glm::vec3 shirts[]={{.045f,.32f,.48f},{.9f,.28f,.07f},{.85f,.88f,.82f},
+            {.25f,.095f,.46f},{.055f,.44f,.24f},{.82f,.085f,.18f}};
+        L.outfit=L.female?kOutfitShorts:kOutfitCivil;
+        if (!L.female && !L.build) L.build=6;
+        L.gear=0;
+        L.row[3]=glm::vec4(shirts[(hb>>4)%6],L.row[3].w);
+        L.row[4]=glm::vec4(.036f,.056f,.092f,L.row[4].w);
+        return L;
+    }
     // METAHUMANS (2026-12-08; engine/mh_people.h - stage 3: the cast). Who is one is chosen by a hash of their own, as every
     // draw above (the same on every machine that has the files and the setting); which of the cast they are by another, among
     // the identities made for the place (assets/people_mh/cast.txt, each a rig's "places": the beach's guests and staff,
@@ -2806,6 +2817,7 @@ void VulkanEngine::destroy_people() {
     if (!people_) return;
     PeopleState& P = *people_;
     P.workers.reset();
+    destroy_mesh(allocator_, P.sports_kit);
     auto kill = [&](SkinMesh& m) { destroy_mesh(allocator_, m.rest); destroy_mesh(allocator_, m.skin); m = SkinMesh{}; };
     for (auto& b : P.bodies) for (auto& o : b) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.heads) for (SkinMesh& m : o) kill(m);

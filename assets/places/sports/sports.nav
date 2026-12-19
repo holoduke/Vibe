@@ -59,3 +59,18 @@ spot window 67 0 -50 -1.57
 spot window 18 0 0 0
 spot window 44 0 12 0
 spot window 44 0 37.9 3.14
+
+# Belt top, free floor in front of the weights, and the two baselines.
+spot treadmill 35.60 .285 9.84 0
+spot treadmill 40.43 .285 9.84 0
+spot treadmill 50.09 .285 9.84 0
+spot curl 36.80 .014 35.92 0
+spot curl 50.86 .014 35.92 0
+spot squat 39.05 .014 40.25 3.14159
+spot squat 48.48 .014 40.25 3.14159
+spot tennis1 8 .020 -14.75 0
+spot tennis1 8 .020 -39.25 3.14159
+spot tennis2 29 .020 -14.75 0
+spot tennis2 29 .020 -39.25 3.14159
+spot tennis3 50 .020 -14.75 0
+spot tennis3 50 .020 -39.25 3.14159

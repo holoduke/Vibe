@@ -37,6 +37,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/resource.h"
 #include "engine/spotting.h"
 #include "engine/vk_engine/people/gallery_pose.h"
+#include "engine/vk_engine/people/sports_kit.h"
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
@@ -908,6 +909,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
 struct Shown { float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+               sports_pose::Gear kit, previous_kit;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
 // TOOLS (2026-11-29): a broom, a rake - a shaft through both hands down to the ground, its
 // origin the ground end, +y up the shaft - and a marshaller's wand, its origin in the fist.
@@ -2276,7 +2278,7 @@ void VulkanEngine::npc_pose(float dt) {
     }
 
     // ---- the animators' inputs
-    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; int stride = -1; };
+    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; int stride = -1, athlete = -1; };
     std::vector<Posed> posed;
     std::vector<anim::impact::Parts> strides;
     posed.reserve(near_.size());
@@ -2440,6 +2442,7 @@ void VulkanEngine::npc_pose(float dt) {
                 // soldier of the base off duty, in civilian clothes, until 2026-12-10).
                 a.person = ((uint32_t(v.id) + (v.kind == npc::Kind::Car ? 1000u : 0u)) << 8 | uint32_t(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) + 1u;
                 a.dress = v.kind == npc::Kind::Person ? uint8_t(npc::dress_of(v.look)) : uint8_t((v.style & npc::kCarPolice) ? npc::Dress::Garrison : npc::Dress::Civilian);
+                if (v.kind==npc::Kind::Person && (npc::sports::active(v.style) || v.style==npc::sports::resting)) a.dress |= kDressSport;
                 if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
                     a.dress |= kDressGeneral;
                 if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)
@@ -2945,6 +2948,15 @@ void VulkanEngine::npc_pose(float dt) {
                                 v.pose==npc::Pose::Stand && v.act==npc::Act::None && npc::gallery::open(g_npc_hours) &&
                                 npc::mood_of(v.mood)==npc::Mood::Calm && npc::gallery::at_bays(v.pos-gallery_origin);
         const auto beat = performing ? gallery_session.pose(v.id) : npc::gallery::Beat{};
+        const bool sport = !injury && !aims_w && !a.die && near_[k].car < 0 && v.kind==npc::Kind::Person &&
+            npc::sports::active(v.style) && v.pose==npc::Pose::Stand && v.act==npc::Act::None &&
+            npc::mood_of(v.mood)==npc::Mood::Calm && !v.hidden && !v.item;
+        if (sport) {
+            loop_nm=layer_nm=nullptr;
+            fidgets=0.f;
+            free_hands=0;
+            s.yaw=v.yaw;
+        }
         const bool aims = !crawling && (aims_w || beat.raised);
         if (performing) {
             // Gallery guests have no inventory weapon. Bypass the civilian
@@ -3293,6 +3305,8 @@ void VulkanEngine::npc_pose(float dt) {
             carry::Shown& sh = g_carry_shown[size_t(body_of[k])];
             if (sh.id != a.id || a.fresh_pose) { sh = carry::Shown{}; sh.id = a.id; }
             sh.item = 0; sh.drumming=false; sh.cup_lift=0;
+            sh.previous_kit=sh.kit;
+            sh.kit.style=0;
             {   // (a tool goes with the clip: the broom with the sweeping, the wands with the signals)
                 const std::string ln = loop_nm ? loop_nm : "";
                 const uint8_t tool = (near_[k].car >= 0 || v.act != npc::Act::None) ? uint8_t(0)
@@ -4011,7 +4025,7 @@ void VulkanEngine::npc_pose(float dt) {
         in.share_sample=a.lod==2 && ambient_pose && projected<32.f && !a.fresh_pose;
         const float turn_rate=dt>0.f ? std::remainder(v.yaw-a.previous_heading,6.2831853f)/dt : 0.f;
         a.previous_heading=v.yaw;
-        const bool skip=a.lod==2 && !reacting && !a.fresh_pose && !a.die && a.skipped==0 &&
+        const bool skip=!sport && a.lod==2 && !reacting && !a.fresh_pose && !a.die && a.skipped==0 &&
             !a.pose_rows.empty() && (!li.in_view || chr_occl_hidden(a.id) ?
                 ((frame_number_+a.id)&1u) : anim::defer_pose(projected,v.speed,turn_rate,dt,a.id,frame_number_,a.limb_speed));
         if (skip) { a.skipped = 1; a.skip_dt = dt; }
@@ -4123,8 +4137,15 @@ void VulkanEngine::npc_pose(float dt) {
             in.dt = 0.f;
             lw.weight = 0.f;
         }
+        if (sport) {
+            // These anchors are on the belt or playing surface. The generic
+            // eye offset and floor probe would pull feet off the equipment.
+            rf.model=glm::translate(glm::mat4(1),v.pos)*glm::rotate(glm::mat4(1),-v.yaw,glm::vec3(0,1,0));
+            lw.weight=0.f;
+        }
         const bool cloth = sway::simulate_visible(a.lod, li.distance, li.in_view && !chr_occl_hidden(a.id), a.die);
         posed.push_back({ &a, in, rf, skip, near_[k].view, near_[k].car < 0, lw, cloth });
+        if (sport && a.lod<3) posed.back().athlete=body_of[k];
         // Save the previous pose before the jobs overwrite it. Only a
         // pedestrian struck this frame needs the extra sample.
         if (a.die && a.hit_kind==1 && posed.back().person && !skip && !in.seated &&
@@ -4204,7 +4225,29 @@ void VulkanEngine::npc_pose(float dt) {
                         if (std::abs(delta)<=npc::kStepUp) r.lw.sole_floor[j/2][j%2]=delta/look.height;
                     }
                 }
-                pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
+                bool fitted=false;
+                if (r.athlete>=0 && lv && people_) {
+                    const auto look=people_look(a.person,a.dress);
+                    auto rest_points=r.in.body_rest;
+                    if (rest_points.size()<art.skeleton().rest_pos.size()) rest_points=art.skeleton().rest_pos;
+                    auto& gear=g_carry_shown[size_t(r.athlete)].kit;
+                    float end=npc::sports::side(lv->yaw);
+                    fitted=sports_pose::solve({art.skeleton(),art.rig(),rest_points,body_P_,body_R_},
+                        {look.width,look.height,look.width},lv->style,lv->act_t,end,lv->id,gear);
+                    if (fitted) {
+                        if (npc::sports::tennis(lv->style)) {
+                            const auto centre=lv->aim-glm::vec3(0,0,end*npc::sports::depth);
+                            gear.ball=centre+npc::sports::ball(lv->style,npc::sports::time(lv->style,lv->act_t));
+                        }
+                        if (!people_->sports_kit.index_count && (lv->style==npc::sports::curl || npc::sports::tennis(lv->style))) {
+                            const auto& kit=sports_pose::kit();
+                            people_->sports_kit=create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
+                                kit.vertices.data(),uint32_t(kit.vertices.size()),kit.indices.data(),uint32_t(kit.indices.size()));
+                        }
+                        a.palette=body_push_pose(&a.pose_rows,a.build,true);
+                    }
+                }
+                if (!fitted) pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
                 // Measure the fitted shoes, not just the simulated root.
                 if (static const bool feet_log = std::getenv("VIBE_LOG_NPC_FLOAT") != nullptr;
                     feet_log && platform && a.palette>=0 && frame_number_%30==0) {
@@ -4760,6 +4803,51 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
         });
     }
     });
+
+    // Both players carry the same world-space ball position so that culling
+    // one baseline cannot hide the rally. Emit it just once per court.
+    if (people_ && people_->sports_kit.index_count) {
+        const auto& kit=sports_pose::kit();
+        const Mesh& mesh=people_->sports_kit;
+        bool bound=false, served[3]{};
+        auto piece=[&](sports_pose::Kit::Part part,const glm::mat4& model,const glm::mat4& previous) {
+            if (!bound) {
+                VkDeviceSize offset=0;
+                vkCmdBindVertexBuffers(cmd,0,1,&mesh.vertex_buffer,&offset);
+                vkCmdBindIndexBuffer(cmd,mesh.index_buffer,0,VK_INDEX_TYPE_UINT32);
+                bound=true;
+            }
+            PushConstants pc{};
+            pc.mvp=vp*model;
+            pc.model=model;
+            pc.prev_mvp=prev_view_proj_valid_?prev_view_proj_*previous:pc.mvp;
+            pc.color=glm::vec4(part.color,1.f);
+            pc.tex_params=glm::vec4(-1,-1,1,-1);
+            vkCmdPushConstants(cmd,pipeline_layout_,kPushConstantStages,0,sizeof(pc),&pc);
+            vkCmdDrawIndexed(cmd,part.count,1,part.first,0,0);
+        };
+        for (size_t i=0;i<npc_bodies_.size() && i<size_t(kNpcBodies);++i) {
+            const auto& a=npc_bodies_[i];
+            const auto& sh=g_carry_shown[i];
+            const auto& gear=sh.kit;
+            if (!a.id || !a.drawn || sh.id!=a.id || !gear.style) continue;
+            const auto& old=sh.previous_kit.style==gear.style?sh.previous_kit:gear;
+            if (gear.style==npc::sports::curl) {
+                for (int j=0;j<2;++j) for (auto part:{kit.chrome,kit.rubber,kit.caps})
+                    piece(part,a.model*gear.hand[j],a.prev_model*old.hand[j]);
+            } else if (npc::sports::tennis(gear.style)) {
+                for (auto part:{kit.rim,kit.grip,kit.strings})
+                    piece(part,a.model*gear.hand[1],a.prev_model*old.hand[1]);
+                int court=gear.style-npc::sports::court;
+                if (served[court]) continue;
+                served[court]=true;
+                auto ball=[](glm::vec3 p) {
+                    return glm::translate(glm::mat4(1),p)*glm::rotate(glm::mat4(1),p.z*2.7f,glm::vec3(1,0,0));
+                };
+                for (auto part:{kit.felt,kit.seam}) piece(part,ball(gear.ball),ball(old.ball));
+            }
+        }
+    }
 
     // ... and the tools (carry::kBroom ...): where the posed hands have them
     auto draw_pieces = [&](const carry::Piece* ps, int n, const glm::mat4& W) {

@@ -1,6 +1,7 @@
 // The NPC engine: see npc.h. This file: World's public functions, and the site's file, its places and the vehicle
 // space of World::Impl (npc/npc_impl.h has the struct and says which file holds the rest).
 #include "npc/npc_impl.h"
+#include "npc/sports.h"
 #include "npc/regional.h"
 #include "npc/officer_scene.h"       // (kOfficerDown: THE DRIVER IS THE OFFICER)
 
@@ -704,6 +705,36 @@ void World::populate(uint32_t seed, int traffic) {
                 if (w.spots[j].kind==bed) a.mattress=int(j);
             }
             if (id==locals.front()) a.home_spot=counter;
+        }
+    }
+    // Append athletes after the other sites, buses, shuttle and residents.
+    // Existing saves keep their agent numbers and the same random stream.
+    auto athlete=[&](int spot,int partner) {
+        Agent a;
+        a.kind=Kind::Person; a.role=Athlete;
+        a.look=dressed(uint8_t(w.population.key(int(w.agents.size()))),Athlete);
+        a.zone=w.spots[spot].zone; a.home_spot=spot; a.tennis_partner=partner;
+        a.hidden=a.asleep=true;
+        a.pos=w.zones[a.zone-1].centre;
+        w.agents.push_back(a);
+    };
+    for (size_t zi=0;zi<w.zones.size();++zi) {
+        int opposite[3]{-1,-1,-1};
+        for (int i=0;i<int(w.spots.size()) && w.agents.size()<kMaxAgents;++i) {
+            const auto& spot=w.spots[i];
+            if (spot.zone!=zi+1) continue;
+            const auto style=sports::station(spot.kind);
+            if (!style) continue;
+            if (!sports::tennis(style)) { athlete(i,-1); continue; }
+            // A court needs both players, even near the agent limit.
+            int& other=opposite[style-sports::court];
+            if (other<0) { other=i; continue; }
+            int first=int(w.agents.size());
+            if (first+2<=kMaxAgents && sports::side(spot.yaw)!=sports::side(w.spots[other].yaw)) {
+                athlete(other,first+1);
+                athlete(i,first);
+            }
+            other=-1;
         }
     }
     // Stable cohorts of adjacent slots with the same site and activity set.
@@ -1466,6 +1497,10 @@ void World::views(std::vector<View>& out) const {
             b.civic.stair=glm::mix(a.civic.stair,b.civic.stair,t);
         }
         if (a.act == b.act && b.act != Act::None) b.act_t = a.act_t + (b.act_t - a.act_t) * t;
+        if (b.kind==Kind::Person && b.act==Act::None && a.style==b.style && sports::active(b.style)) {
+            b.act_t=sports::blend(a.act_t,b.act_t,t);
+            b.pos=sports::position(b.aim,b.yaw,b.style,b.act_t);
+        }
     }
     // A STORY SCENE'S CLEAR BOXES (set_scene_clear): who stands or drives in one is not shown - hidden as somebody who is
     // not in the world (a person: in no car). Only here: the world itself goes on as it is.

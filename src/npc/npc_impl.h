@@ -92,7 +92,7 @@ enum Role : uint8_t { Cashier, Cook, Server, Local, Traveller, Runner,
                       Clerk, Shopper,
                       // the police station and the prison (2026-12-13, npc/station_fleet.h site_text): an officer on foot - at the desk, on a
                       // post, on his rounds - in the police uniform (npc.h is_police); an inmate
-                      Copper, Inmate, GalleryGuest };
+                      Copper, Inmate, GalleryGuest, Athlete };
 // What a person of a role wears (npc.h Dress, in bits 4..6 of `look`; the rest of `look` as drawn).
 inline uint8_t dressed(uint8_t look, Role role) {
     const uint32_t h = (uint32_t(look) * 2654435761u) >> 24;          // (0 .. 255, of the person's own byte)
@@ -149,6 +149,7 @@ struct Agent {
     int seat = -1, spot = -1;            // what it holds
     int home_seat = -1;
     int home_spot = -1;                  // somebody of an added site: the spot it begins on (or home_seat)
+    int tennis_partner = -1;
     uint8_t zone = 0;                    // ... and which site that is (0: the first site, the road)
     bool asleep = false;                 // ... nobody is near that site: it is not there
     int car = -1;                        // a traveller's car (agent index)

@@ -1,6 +1,7 @@
 // npc_step.cpp - The NPC engine's step: each agent's level of simulation (the brain), a car's step, the commuters' step, what is shown.
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
+#include "npc/sports.h"
 #include "npc/tow_rule.h"
 #include "npc/truck_recovery.h"
 #include "npc/pedestrian_contact.h"
@@ -682,6 +683,13 @@ void World::Impl::snapshot(std::vector<View>& out) {
         v.pos = a.pos; v.yaw = a.yaw; v.speed = a.speed;
         v.car = (a.kind == Kind::Person && a.car >= 0 && !a.fallen) ? uint16_t(a.car) : kNoCar; v.seat = uint8_t(a.car_seat);
         v.act = Act(a.act); v.act_t = a.act_t; v.aim = a.aim; v.style = a.style;
+        if (a.role==Athlete && !a.act && sports::active(v.style)) {
+            if (a.mood==Mood::Calm && !a.fallen && !a.fight && v.pose==Pose::Stand) v.act_t=sports::phase(clock);
+            else v.style=sports::resting;
+            if (a.tennis_partner>=0 && !sports::tennis(agents[size_t(a.tennis_partner)].style))
+                v.style=sports::resting;
+        }
+        if (a.role==Athlete && !v.style && !a.act) v.style=sports::resting;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
         v.civic=a.civic;
         v.traffic=a.traffic_step.pose();

@@ -136,6 +136,7 @@ add_executable(vibe_tests
     test_tlas_parts.cpp
     test_descriptor_layout.cpp
     test_world_places.cpp
+    test_sports.cpp
     test_residential.cpp
     test_package_levels.cpp
     test_beach.cpp
@@ -250,6 +251,7 @@ catch_discover_tests(vibe_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 # Character animation (src/anim). Separate binary: it links ozz and the offline importers.
 add_executable(vibe_anim_tests
     anim/test_skeleton.cpp
+    anim/test_sports_pose.cpp
     anim/test_runtime.cpp
     anim/test_import.cpp
     anim/test_motion.cpp

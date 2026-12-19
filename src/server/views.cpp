@@ -1,5 +1,6 @@
 // What each class of entity puts on the wire, and back - see views.h.
 #include "server/views.h"
+#include "npc/sports.h"
 
 #include <algorithm>
 #include <cmath>
@@ -119,6 +120,14 @@ bool unpack_view(const Shown& s, npc::View& v) {
     // (an act goes on between two tellings: its time is what was told and the time since)
     v.act_t = v.act != npc::Act::None ? float(s.slow_tick) * 0.05f + s.slow_age : 0.0f;
     if (s.has_dyn) { v.pos = s.pos; v.yaw = s.yaw; v.speed = s.speed; }
+    // The slow record contains the fixed baseline and strike phase. Sample
+    // between packets so a receiver's feet and racket share the ball clock.
+    if (v.kind==npc::Kind::Person && !v.hidden && v.pose==npc::Pose::Stand &&
+        v.act==npc::Act::None && npc::sports::active(v.style) && s.has_dyn) {
+        if (!std::isfinite(s.slow_age) || s.slow_age<0.f) return false;
+        v.act_t=npc::sports::phase(float(s.slow_tick)*.05f+s.slow_age);
+        v.pos=npc::sports::position(v.aim,v.yaw,v.style,v.act_t);
+    }
     return std::isfinite(v.pos.x + v.pos.y + v.pos.z);
 }
 

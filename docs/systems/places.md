@@ -8,7 +8,7 @@
 meets the hotel at x=1686. The Location menu drops the player on the east approach, facing
 the public entrance. Reception connects to the basketball arena and the cardio and strength
 rooms. The outdoor paths serve three tennis courts, two football pitches and a 60 m straight.
-`sports.nav` supplies visitors and a receptionist to the local game and the server level.
+`sports.nav` supplies athletes, visitors and a receptionist to the local game and the server level.
 
 Run `tools/sports/surfaces.py` with NumPy to regenerate the two 2048 by 1024 maps. Material
 slots -68 to -70 select turf, acrylic and maple. The maps share the equipment texture binding
@@ -25,6 +25,24 @@ The package uses `lightin … spot … night reach 60` for the main pitch. Night
 accept a positive range of up to 96 m and scale the attenuation with that range. The default
 stays at 12 m. The smaller pitch uses 42 m and tennis uses 30 m. Aim each cone inward
 and place the source just beyond the fixture so its own housing cannot block it.
+
+## West Court athletes
+
+The sports site wakes seven gym members and three pairs of tennis players. Keep the three
+treadmill spots at belt height, the two curl and two squat spots on the strength room floor
+and each pair of tennis spots at opposite baselines. Their yaw selects the end of the court.
+The positions in `sports.nav` are relative to the centre of the sports site.
+
+`src/npc/sports.h` shares a 12-second clock between the people and the ball. Each court
+offsets its eight shots and varies their placement. Two arcs meet at each bounce. Players
+recover towards the middle and plant before contact. Interrupting one player pauses that
+pair. Both resume when they are back in position. Multiplayer clients reconstruct movement
+from the station in the aim field and the clock in the idle action timer.
+
+`people/sports_pose.h` solves each body against its own skeleton. The hands position the
+racket or dumbbells, and the feet follow the treadmill belt or court. The renderer shares
+one equipment mesh and draws one moving ball per active court. Run `--tests=sports,anim`
+to check placement, interruptions, multiplayer timing, ball flight and racket contact.
 
 ## Gannet Rock
 
