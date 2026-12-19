@@ -6,6 +6,8 @@
 #include "engine/render_budget.h"
 #include "engine/cloud_light.h"
 #include "../shaders/sky_math.glsl"
+#include "../shaders/foliage_occlusion.glsl"
+#include "../shaders/terrain_patch_tiles.glsl"
 #include "engine/overlay_center.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/render_graph.h"
@@ -483,6 +485,87 @@ TEST_CASE("Terrain strips cover each quad and skirt once with the same diagonal 
         REQUIRE(idx[t+3] == a + 1);
         REQUIRE(idx[t+4] == a + row);
         REQUIRE(idx[t+5] == a + row + 1);
+    }
+}
+
+TEST_CASE("Nine indexed terrain tiles reproduce the full patch including the skirt", "[renderer]") {
+    using namespace vibe::patch_tiles;
+    const auto full = tpnodes::grid_indices<64>();
+    const auto tile = tpnodes::grid_indices<64, 3>();
+    REQUIRE(tile.size() * kTileCount == full.size());
+    using Triangle = std::array<unsigned, 3>;
+    std::vector<Triangle> expected, actual;
+    for (size_t i = 0; i < full.size(); i += 3)
+        expected.push_back({full[i], full[i+1], full[i+2]});
+    for (unsigned t = 0; t < kTileCount; ++t) {
+        const auto base = patch_tile_base(t);
+        for (size_t i = 0; i < tile.size(); i += 3)
+            actual.push_back({base + tile[i], base + tile[i+1], base + tile[i+2]});
+    }
+    std::sort(expected.begin(), expected.end());
+    std::sort(actual.begin(), actual.end());
+    CHECK(actual == expected);
+}
+
+TEST_CASE("Terrain tile masks keep grazing corners and the entire lowered skirt", "[renderer]") {
+    using namespace vibe::patch_tiles;
+    const vec3 lo(-32.f, -8.f, -32.f);
+    CHECK(patch_tile_plane(vec4(1,0,0,-12), lo, 12, 1) == 0b100100100u);
+    CHECK(patch_tile_plane(vec4(0,0,-1,-12), lo, 12, 1) == 0b000000111u);
+    CHECK(patch_tile_plane(vec4(0,-1,0,-8), lo, 12, 1) == 0x1ffu);
+    CHECK(patch_tile_plane(vec4(0,1,0,-13), lo, 12, 1) == 0u);
+    std::mt19937 rng(1701);
+    std::uniform_real_distribution<float> sample(-1.f, 1.f);
+    for (int level = 0; level < 8; ++level) {
+        float s = 0.25f * float(1 << level), side = 64.f * s;
+        const float h = 610.f;
+        float skirt = tpnodes::skirt_depth(lo.x, lo.z, side, h);
+        for (int i = 0; i < 80; ++i) {
+            vec3 normal = glm::normalize(vec3(sample(rng), sample(rng), sample(rng)));
+            vec4 p(normal, -glm::dot(normal, lo) + side * sample(rng));
+            const auto mask = patch_tile_plane(p, lo, 12.f, s);
+            for (unsigned t = 0; t < kTileCount; ++t) {
+                if (mask & (1u << t)) continue;
+                for (int c = 0; c < 8; ++c) {
+                    int x = int(t % 3) * 22 + (c & 1 ? 22 : 0) - 1;
+                    int z = int(t / 3) * 22 + (c & 2 ? 22 : 0) - 1;
+                    vec3 corner(lo.x + float(std::clamp(x,0,64))*s, c & 4 ? 12.f : lo.y,
+                                lo.z + float(std::clamp(z,0,64))*s);
+                    REQUIRE(glm::dot(p, vec4(corner,1)) < 0.f);
+                    float distance = glm::length(vec3(corner.x,h,corner.z));
+                    REQUIRE(30.f * std::min(distance/2048.f,1.f) + 0.05f <= skirt + 1e-5f);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Foliage depth and screen bounds enclose moving crowns across the frustum", "[renderer]") {
+    using namespace vibe::foliage_occlusion;
+    std::mt19937 rng(756);
+    std::uniform_real_distribution<float> sample(-1.f, 1.f);
+    CHECK(foliage_nearest(vec3(0,0,1), 0.9f, 1.f, 0.f) <= 0.f);
+    CHECK(foliage_nearest(vec3(0,-1,0), 1.4f, 1.f, 0.5f) <= 0.f);
+    for (float lift : {0.f, 0.5f}) {
+        for (int i = 0; i < 120; ++i) {
+            const vec3 den = glm::normalize(vec3(sample(rng), sample(rng), sample(rng)));
+            const vec3 num = vec3(sample(rng), sample(rng), sample(rng)) + 0.0007f * den;
+            const float radius = 0.1f + 12.f * std::abs(sample(rng));
+            const float depth = radius + 0.6f + float(i % 20) * 7.f;
+            const float u = 1.5f * sample(rng);
+            float nearest = foliage_nearest(den, depth, radius, lift);
+            REQUIRE(nearest > 0.f);
+            auto bounds = foliage_interval(num, den, u, nearest, radius, lift);
+            for (int j = 0; j < 80; ++j) {
+                vec3 q = radius * glm::normalize(vec3(sample(rng), sample(rng), sample(rng)));
+                if (j & 1) q.y += lift;
+                float w = depth + glm::dot(den, q);
+                float screen = (depth * u + glm::dot(num, q)) / w;
+                REQUIRE(w >= nearest - 1e-5f);
+                REQUIRE(screen >= bounds.x - 1e-5f);
+                REQUIRE(screen <= bounds.y + 1e-5f);
+            }
+        }
     }
 }
 

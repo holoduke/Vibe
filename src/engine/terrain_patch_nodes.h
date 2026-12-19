@@ -27,15 +27,18 @@ namespace tpnodes {
 
 // N interior quads plus a skirt all around. Six columns keep two adjacent
 // rows of a strip within 14 vertices, reusing expensive height evaluations.
-template<uint32_t N>
+// A tile's indices still use the full row stride. Adding its base vertex
+// selects a subrectangle of the original grid, including the outer skirt.
+template<uint32_t N, uint32_t divisions = 1>
 std::vector<uint16_t> grid_indices() {
     static_assert(N > 0 && N <= 253);
-    constexpr uint32_t row = N + 3, width = 6;
+    static_assert(divisions > 0 && (N + 2) % divisions == 0);
+    constexpr uint32_t row = N + 3, width = 6, side = (N + 2) / divisions;
     std::vector<uint16_t> out;
-    out.reserve((row - 1) * (row - 1) * 6);
-    for (uint32_t x = 0; x < row - 1; x += width)
-        for (uint32_t j = 0; j < row - 1; ++j)
-            for (uint32_t i = x; i < std::min(x + width, row - 1); ++i) {
+    out.reserve(side * side * 6);
+    for (uint32_t x = 0; x < side; x += width)
+        for (uint32_t j = 0; j < side; ++j)
+            for (uint32_t i = x; i < std::min(x + width, side); ++i) {
                 const auto a = uint16_t(j * row + i), b = uint16_t(a + 1);
                 const auto c = uint16_t(a + row), d = uint16_t(c + 1);
                 out.insert(out.end(), { a, c, b, b, c, d });
@@ -44,6 +47,15 @@ std::vector<uint16_t> grid_indices() {
 }
 
 struct Bounds { float lo, hi; };
+
+// terrain_patch.vert uses height above the ground under the camera for
+// its skirt, even when the camera is level with a distant mountainside.
+inline float skirt_depth(float x, float z, float side, float camera_height) {
+    const float dx = std::max(std::abs(x), std::abs(x + side));
+    const float dz = std::max(std::abs(z), std::abs(z + side));
+    const float t = std::sqrt(dx * dx + dz * dz + camera_height * camera_height);
+    return 30.f * std::min(t / 2048.f, 1.f) + 0.05f;
+}
 
 inline uint64_t key(int level, int ix, int iz) {
     return (uint64_t(uint32_t(level)) << 56) ^ (uint64_t(uint32_t(ix) & 0xFFFFFFFu) << 28) ^ uint64_t(uint32_t(iz) & 0xFFFFFFFu);

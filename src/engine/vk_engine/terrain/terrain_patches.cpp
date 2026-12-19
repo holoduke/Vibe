@@ -64,10 +64,18 @@ bool VulkanEngine::terrain_patches_on() const {
 }
 
 void VulkanEngine::init_terrain_patches() {
+    // terrain_patch_cull.comp allocates four masks per invocation and
+    // terrain_patch_tiles.glsl divides the skirted 66-quad grid in thirds.
+    static_assert(TerrainPatchState::kMaxPatches <= 4 * 256);
+    static_assert(TerrainPatchState::kN == 64 && TerrainPatchState::kTileAxis == 3);
     // The grid: (kN + 3)^2 vertices in rows, two triangles a quad.
     {
-        const auto idx = tpnodes::grid_indices<TerrainPatchState::kN>();
+        auto idx = tpnodes::grid_indices<TerrainPatchState::kN>();
         tp_->index_count = uint32_t(idx.size());
+        // The direct draw uses the full grid. The indirect indexed draw
+        // reads just one tile at firstIndex = index_count.
+        const auto tile = tpnodes::grid_indices<TerrainPatchState::kN, TerrainPatchState::kTileAxis>();
+        idx.insert(idx.end(), tile.begin(), tile.end());
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         bci.size = idx.size() * sizeof(idx[0]);
@@ -98,7 +106,7 @@ void VulkanEngine::init_terrain_patches() {
     {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = VkDeviceSize(kFrameOverlap) * TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance);
+        bci.size = VkDeviceSize(kFrameOverlap) * TerrainPatchState::kMaxPatches * TerrainPatchState::kTiles * sizeof(TerrainPatchState::Instance);
         bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VmaAllocationCreateInfo aci{};
@@ -364,13 +372,18 @@ void VulkanEngine::update_terrain_patches() {
         const glm::vec3 near_p = glm::clamp(eye, mn, mx);
         const float dist = glm::length(near_p - eye);
         if (dist > range) continue;
-        // Out of the view: the box (with the skirt that hangs below the edge, up to 30 m) wholly
-        // behind one of the view's side planes or its near plane. (Not its far plane: `range`
-        // is the limit, and the patches' own projection has no far plane.)
+        // The patches use the world's side and near planes, with no far
+        // plane. Reversed projection swaps the two depth planes.
+#ifdef VIBE_REVZ
+        constexpr int near_plane = 5;
+#else
+        constexpr int near_plane = 4;
+#endif
+        const float skirt = tpnodes::skirt_depth(mn.x - eye.x, mn.z - eye.z, size, S.cam_h);
         bool out = false;
         for (int p = 0; p < 5 && !out; ++p) {
-            const glm::vec4& pl = fr.planes[p];
-            const glm::vec3 v(pl.x > 0.0f ? mx.x : mn.x, pl.y > 0.0f ? mx.y : mn.y - 31.0f, pl.z > 0.0f ? mx.z : mn.z);
+            const glm::vec4& pl = fr.planes[p == 4 ? near_plane : p];
+            const glm::vec3 v(pl.x > 0.0f ? mx.x : mn.x, pl.y > 0.0f ? mx.y : mn.y - skirt, pl.z > 0.0f ? mx.z : mn.z);
             out = glm::dot(glm::vec3(pl), v) + pl.w < 0.0f;
         }
         if (out) continue;
@@ -384,7 +397,6 @@ void VulkanEngine::update_terrain_patches() {
         TerrainPatchState::Instance in{};
         in.patch = glm::vec4(mn.x, mn.z, TerrainPatchState::kSpacing0 * float(1 << n.level), float(n.level));
         // (.yz: the box terrain_patch_cull.comp tests - down to the skirt's foot at the patch's far side)
-        const float skirt = 30.0f * std::clamp((dist + 1.5f * size) / 2048.0f, 0.0f, 1.0f) + 0.05f;
         in.view = glm::vec4(S.cam_h, b.lo - skirt, b.hi, 0.0f);
         S.list.push_back(in);
         S.list_d.push_back(dist);
@@ -490,7 +502,7 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
     S.drawn = true;
     // Occlusion (VIBE_NO_PATCH_OCCL=1: off): the patches hidden behind last frame's depth are
     // left out of the list on the GPU, and the list is drawn with one indirect draw. On a camera
-    // cut the test is off (occl_mode_ without HIZ_PREV) and every patch goes through.
+    // cut only the current frustum is used. Mesh shading keeps whole patches.
     static const bool no_occl = std::getenv("VIBE_NO_PATCH_OCCL") != nullptr;
     const uint32_t slot = uint32_t(S.inst_offset / (TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance)));
     if (!no_occl && S.cull_pipeline && S.hiz_bound) {
@@ -498,7 +510,9 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         if (kLog && (frame_number_ % 120) == 100) {
             // (the command this slot held: kFrameOverlap frames ago, finished - the fence waited for it)
             const auto* c = static_cast<const VkDrawIndexedIndirectCommand*>(S.cmd_map) + slot;
-            log::infof("[terrain-patches] occlusion: %u of %u patches drawn (%d frames ago); mode %d", c->instanceCount, S.count_slot[slot], int(kFrameOverlap), int(occl_mode_ + 0.5f));
+            const uint32_t tiles = S.mesh_pipeline ? 1u : TerrainPatchState::kTiles;
+            log::infof("[terrain-patches] occlusion: %u of %u %s drawn (%d frames ago); mode %d", c->instanceCount, S.count_slot[slot] * tiles,
+                       S.mesh_pipeline ? "patches" : "tiles", int(kFrameOverlap), int(occl_mode_ + 0.5f));
         }
         S.count_slot[slot] = S.count;
         struct { glm::vec4 planes[6]; glm::vec4 cam; glm::mat4 prev_vp; glm::uvec4 info; } pc{};
@@ -594,7 +608,8 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         vkCmdBindIndexBuffer(cmd, S.index_buf, 0, VK_INDEX_TYPE_UINT16);
         if (S.culled) {
-            vkCmdBindVertexBuffers(cmd, 0, 1, &S.vis_buf, &S.inst_offset);     // (the same slice of the cull's list)
+            const VkDeviceSize tile_offset = S.inst_offset * TerrainPatchState::kTiles;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &S.vis_buf, &tile_offset);
             vkCmdDrawIndexedIndirect(cmd, S.cmd_buf, VkDeviceSize(slot) * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
         } else {
             vkCmdBindVertexBuffers(cmd, 0, 1, &S.inst_buf, &S.inst_offset);

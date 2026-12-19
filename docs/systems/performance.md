@@ -2,6 +2,38 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Terrain and foliage culling
+
+The terrain picker uses the nearest depth plane for either depth convention.
+It bounds the skirt at the farthest corner using the same camera height as
+the vertex shader. After whole-patch occlusion, the indexed path in
+[`terrain_patch_cull.comp`](../../shaders/terrain_patch_cull.comp) tests nine tiles
+against the current side planes. Each tile covers 22 by 22 quads, with a
+base vertex into the original 67 by 67 grid. Only the outside edges have
+skirts. The prefix sum preserves patch order in one indirect draw.
+The direct fallback and optional mesh shader still draw whole patches.
+`VIBE_LOG_TERRAIN_PATCHES=1` identifies the units in its occlusion counts.
+
+[`foliage_occlusion.glsl`](../../shaders/foliage_occlusion.glsl) projects
+plant spheres for trees, shrubs, grass and ground cover. Previous depth
+needs the entire motion-expanded rectangle on screen. Current terrain
+depth can clip the rectangle to the screen and includes an extra half
+metre of vertical movement. A sphere crossing the eye plane skips that
+depth test. Nearby trees still ignore previous depth during mesh changes.
+
+### Measurements on 19 December 2026
+
+Medians of the last 12 profiler reports per held view at 14:00, 1920 by
+1080 output, 960 by 540 internal, indexed terrain. GPU times are in
+milliseconds. Vegetation counts are thousands of colour-pass triangles
+for trees and shrubs (`c_veg`). Frame totals include other GPU work.
+
+| View | Early terrain depth | Vegetation triangles (k) | GPU pass total |
+| --- | ---: | ---: | ---: |
+| Forest (139, 38, -3) | 0.458 → 0.316 | 3518 → 3283 | 9.735 → 9.515 |
+| River (948, 40, 492) | 0.584 → 0.487 | 1238 → 1222 | 8.89 → 8.70 |
+| Hills (829, 183, 1247) | 0.400 → 0.369 | 3092 → 3062 | 8.07 → 8.05 |
+
 ## Multicore frame preparation
 
 For frame work that borrows local data, declare `jobs::FrameJobs` from `engine/frame_jobs.h` after the borrowed variables. Submit to its `group` and wait before reading results. Leaving scope also joins any outstanding work. Traffic, hard-ground preparation, the sun visibility list and parallel loops use this pattern. Long-lived background work keeps its own `jobs::Group`.

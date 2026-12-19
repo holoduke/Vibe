@@ -42,7 +42,7 @@ layout(std430, set = 0, binding = 1) writeonly buffer Packed { Inst packed[]; };
 layout(std430, set = 0, binding = 2) buffer Commands        { uint cmd[]; };       // 5 uints per (species, level)
 layout(std430, set = 0, binding = 3) readonly buffer Params { vec4 par[]; };       // (after the species table: this pass's numbers)
 layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                              // max-depth pyramids (hiz_test.glsl)
-#include "hiz_test.glsl"
+#include "foliage_occlusion.glsl"
 #include "sandstone_region.glsl"   // sand_ground: the sandstone country's debris is sandstone
 #include "snow_line.glsl"          // THE SUMMER SNOW LINE (snow_line_start)
 #include "heath_region.glsl"       // THE HEATH: where the plume grass, the heather and the rusty tussocks grow (heath_cover), their colours
@@ -382,7 +382,7 @@ void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
             if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
         int omode = int(pc.cam.w + 0.5);
         if (kind == 7 && omode == 1 && occluded(c, r)) return;
-        if (kind == 7 && omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+        if (kind == 7 && omode >= 2 && foliage_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     }
     uint lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
     uint b = (uint(P_CAP.y + 0.5) * 3u + lod) * 5u;
@@ -639,7 +639,7 @@ void carpet_place(uint PB, uint idx) {
             if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
         int omode = int(pc.cam.w + 0.5);
         if (omode == 1 && occluded(c, r)) return;
-        if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+        if (omode >= 2 && foliage_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     }
     float pxs = sz / max(d3, 0.1) * P_PIX.x;
     pxs *= mix(0.91, 1.09, cl_hash01(cell_id, 0x3d000000u + cand, kind_k));
@@ -845,7 +845,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
             if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
         int omode = int(pc.cam.w + 0.5);
         if (omode == 1 && occluded(c, r)) return;
-        if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+        if (omode >= 2 && foliage_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     }
     float band = max(0.22, P_SHAPE.w) * range;
     float fout = band > 0.0 ? 1.0 - smoothstep(range-band,range,d3) : 1.0;
@@ -1350,7 +1350,7 @@ void main() {
             if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
         int omode = int(pc.cam.w + 0.5);      // (hiz_test.glsl: 0 off, 1 the old test, else HIZ_* bits)
         if (omode == 1 && occluded(c, r)) return;
-        if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+        if (omode >= 2 && foliage_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     }
 
     if (dkind == 5 && sand_ground(xz) > 0.3) return;                  // (no litter out in the white sandstone country)

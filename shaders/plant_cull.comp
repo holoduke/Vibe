@@ -17,7 +17,7 @@ layout(std430, set = 0, binding = 1) writeonly buffer Packed { Inst packed[]; };
 layout(std430, set = 0, binding = 2) buffer Commands        { uint cmd[]; };       // 5 uints per (species, level): VkDrawIndexedIndirectCommand
 layout(std430, set = 0, binding = 3) readonly buffer Species { vec4 spec[]; };     // per species: first instance, count, max draw distance, -
 layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                              // max-depth pyramids (hiz_test.glsl)
-#include "hiz_test.glsl"
+#include "foliage_occlusion.glsl"
 
 layout(push_constant) uniform PC {
     vec4  planes[6];
@@ -82,7 +82,7 @@ void main() {
     // Behind a wall, a hill, a rock?
     int omode = int(pc.params.z + 0.5);       // (hiz_test.glsl: 0 off, 1 the old test, else HIZ_* bits)
     if (omode == 1 && dist > r + 14.0 && occluded(c, r, dist)) return;
-    if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+    if (omode >= 2 && foliage_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
 
     uint lod = dist < pc.params.w ? 0u : (dist < pc.hiz.w ? 1u : 2u);
     uint b = (sp * 3u + lod) * 5u;

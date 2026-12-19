@@ -34,7 +34,7 @@ layout(std430, set = 1, binding = 2) buffer Indirect { uint cmd[]; };
 // Per archetype: .x bounding radius, .y half height, .z has impostor (0/1).
 layout(std430, set = 1, binding = 3) readonly buffer ArchInfo { vec4 arch[]; };
 layout(set = 1, binding = 4) uniform sampler2DArray u_hiz;    // max-depth pyramids (hiz_test.glsl)
-#include "hiz_test.glsl"
+#include "foliage_occlusion.glsl"
 layout(std430, set = 1, binding = 5) buffer Fade { float fade[]; };  // per visible slot
 
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Groups {
@@ -159,7 +159,7 @@ void main() {
     // between its neighbours. Close to the mesh handover trust only the
     // current terrain pyramid. Keep both tests for the distant forest.
     if (tree && omode >= 2 && px >= 0.52 * pc.hiz.w) omode &= ~HIZ_PREV;
-    if (omode >= 2 && d > r + 4.0 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+    if (omode >= 2 && d > r + 4.0 && foliage_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     if (omode == 1 && d > r + 30.0) {          // (the old test: VIBE_HIZ_OLD=1)
         vec4 cc = pc.prev_vp * vec4(c, 1.0);
         if (cc.w > r) {

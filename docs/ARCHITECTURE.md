@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Terrain and foliage culling](systems/performance.md#terrain-and-foliage-culling) explains terrain tile masks, plant bounds, camera motion and GPU measurements.
+
 - 2026-12-19. [Sky and cloud rendering](systems/rendering.md#sky-and-cloud-rendering) describes the shared wind field, atmosphere sampling, cloud silhouettes and GPU timings.
 
 - 2026-12-19. [Foliage rendering](systems/water-and-vegetation.md#foliage-rendering) covers visible grass cells, spatial ordering, distant shrub stems and GPU timings.

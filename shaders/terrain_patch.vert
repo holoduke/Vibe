@@ -23,7 +23,7 @@ layout(set=1,binding=1,std430) readonly buffer Patches { PatchData patches[]; };
 // far plane), which the terrain's full-screen pass reads in place of marching.
 
 layout(location = 0) in vec4 inPatch;   // corner x, corner z, vertex spacing (m), level
-layout(location = 1) in vec4 inView;    // the camera's height above the ground under it (m); spare
+layout(location = 1) in vec4 inView;    // camera height, low, high, tile base vertex (zero for a full patch)
 
 #endif
 // Same block as terrain_raymarch.frag (the height formula reads the plateau, the octave count
@@ -74,7 +74,8 @@ void main() {
     vec4 inPatch = instanceData.pat, inView = instanceData.view;
 #else
     const int row = kPatchN + 3;
-    ivec2 ij = ivec2(gl_VertexIndex % row, gl_VertexIndex / row) - 1;
+    int vertex = gl_VertexIndex + int(inView.w);
+    ivec2 ij = ivec2(vertex % row, vertex / row) - 1;
 #endif
     g_far_chart = scene.globe_info.x > 0.5;
     foot_bounds_init();                 // (the snow amount and the footprints: both are in the height)

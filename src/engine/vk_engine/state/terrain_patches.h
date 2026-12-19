@@ -21,6 +21,8 @@ struct VulkanEngine::TerrainPatchState {
     static constexpr float    kSpacing0   = 0.25f;
     static constexpr int      kLevels     = 8;
     static constexpr uint32_t kMaxPatches = 1024;
+    static constexpr uint32_t kTileAxis = 3;   // terrain_patch_tiles.glsl
+    static constexpr uint32_t kTiles = kTileAxis * kTileAxis;
     // The patches' own projection: reversed depth from this near plane, no far plane
     // (terrain_rm_heightfield.glsl kPatchNear - keep the two the same).
     static constexpr float    kNear       = 0.05f;
@@ -34,7 +36,7 @@ struct VulkanEngine::TerrainPatchState {
 
     struct Instance {
         glm::vec4 patch;        // corner x, corner z, vertex spacing, level
-        glm::vec4 view;         // the camera's height above the ground under it; the node box's lowest (skirt included) and highest ground (terrain_patch_cull.comp); spare
+        glm::vec4 view;         // camera height, low (including skirt), high, tile base vertex
     };
 
     // The grid's index buffer (the vertices are made from gl_VertexIndex: no vertex buffer).

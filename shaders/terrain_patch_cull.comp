@@ -5,8 +5,8 @@
 // patch's box - its square x its lowest .. highest ground (the CPU's bounds, with their margin,
 // and the skirt below) - is tested against LAST frame's depth pyramid (hiz_test.glsl), the
 // reference game's recipe for its terrain patches. The patches that may be seen are written
-// out in the same order (one work group: a prefix sum over 4 patches a thread), and the
-// indexed draw's instance count with them: the depth pass draws them with one indirect draw.
+// out in the same order. Only the on-screen tiles of each indexed patch
+// are emitted. One prefix sum keeps them in a single indirect draw.
 layout(local_size_x = 256) in;
 
 struct Inst { vec4 pat; vec4 view; };     // corner x, z, spacing, level; cam height, box low, box high, -
@@ -15,12 +15,13 @@ layout(std430, set = 0, binding = 1) writeonly buffer Out { Inst dst[]; };
 layout(std430, set = 0, binding = 2) writeonly buffer Cmd { uint cmd[]; };
 layout(set = 0, binding = 3) uniform sampler2DArray u_hiz;
 #include "hiz_test.glsl"
+#include "terrain_patch_tiles.glsl"
 
 layout(push_constant) uniform PC {
     vec4  planes[6];
     vec4  cam;        // .xyz eye, .w occlusion mode (hiz_test.glsl; HIZ_TERR is never set here)
     mat4  prev_vp;
-    uvec4 info;       // .x patch count, .y first patch of this frame's slice (in and out), .z indices a patch, .w where this frame's command starts (uints)
+    uvec4 info;       // .x patch count, .y first input patch, .z indices per patch or mesh groups, .w command offset (uints)
 } pc;
 
 shared uint s_sum[256];
@@ -29,18 +30,29 @@ void main() {
     uint t = gl_LocalInvocationID.x;
     uint n = pc.info.x;
     int mode = int(pc.cam.w + 0.5) & HIZ_PREV;
-    bool keep[4];
+    bool mesh = pc.info.z == 121u;
+    uint start = pc.info.y * (mesh ? 1u : kTileCount);
+    // Keep consecutive patches per lane, using all lanes for small lists.
+    uint batch = (n + 255u) / 256u;
+    uint masks[4];
     uint cnt = 0u;
-    for (int j = 0; j < 4; ++j) {
-        uint i = t * 4u + uint(j);
-        keep[j] = false;
+    for (uint j = 0u; j < batch; ++j) {
+        uint i = t * batch + j;
+        masks[j] = 0u;
         if (i >= n) continue;
         Inst I = src[pc.info.y + i];
         float side = I.pat.z * 64.0;                     // (kN quads a side)
         vec3 bmin = vec3(I.pat.x, I.view.y, I.pat.y);
         vec3 bmax = vec3(I.pat.x + side, I.view.z, I.pat.y + side);
-        keep[j] = mode == 0 || !hiz_box_hidden(u_hiz, mode, bmin, bmax, pc.prev_vp, pc.planes, pc.cam.xyz);
-        if (keep[j]) ++cnt;
+        if (mode != 0 && hiz_box_hidden(u_hiz, mode, bmin, bmax, pc.prev_vp, pc.planes, pc.cam.xyz)) continue;
+        uint mask = 1u;
+        if (!mesh) {
+            mask = (1u << kTileCount) - 1u;
+            for (int p = 0; p < 4; ++p)
+                mask &= patch_tile_plane(pc.planes[p], bmin, bmax.y, I.pat.z);
+        }
+        masks[j] = mask;
+        cnt += uint(bitCount(mask));
     }
     // Exclusive prefix sum of the counts (Hillis-Steele over 256 threads).
     s_sum[t] = cnt;
@@ -52,16 +64,21 @@ void main() {
         barrier();
     }
     uint at = s_sum[t] - cnt;
-    for (int j = 0; j < 4; ++j) {
-        if (!keep[j]) continue;
-        dst[pc.info.y + at] = src[pc.info.y + t * 4u + uint(j)];
-        ++at;
+    for (uint j = 0u; j < batch; ++j) {
+        uint mask = masks[j];
+        if (mask == 0u) continue;
+        Inst I = src[pc.info.y + t * batch + j];
+        while (mask != 0u) {
+            I.view.w = float(patch_tile_base(uint(findLSB(mask))));
+            dst[start + at++] = I;
+            mask &= mask - 1u;
+        }
     }
     if (t == 255u) {
         uint c = pc.info.w;
-        cmd[c] = pc.info.z;          // index count
+        cmd[c] = mesh ? pc.info.z : pc.info.z / kTileCount;
         cmd[c + 1u] = s_sum[255];    // instance count
-        cmd[c + 2u] = pc.info.z == 121u ? 1u : 0u; // mesh dispatch Z or indexed firstIndex
+        cmd[c + 2u] = mesh ? 1u : pc.info.z; // mesh dispatch Z or indexed firstIndex
         cmd[c + 3u] = 0u; cmd[c + 4u] = 0u;
     }
 }
