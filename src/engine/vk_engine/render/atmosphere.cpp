@@ -24,6 +24,7 @@
 #include "engine/vk_pipelines.h"
 #include "engine/log.h"
 #include "engine/globe.h"
+#include <glm/gtc/quaternion.hpp>
 
 #include <GLFW/glfw3.h>
 
@@ -505,13 +506,9 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
     pc.inv_vp = fv.inv_vp;
     // eye.w = wind travel in metres.
     pc.eye = glm::vec4(fv.eye_pos, float(cloud_->travel));
-    const float cl_top = glm::clamp(rt_.cloud_base_m, 400.0f, 8000.0f) + glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f);
-    // (from above the layer the clouds lie over the land below. The march is made for clouds within some
-    // tens of km: from much higher they turn to blocks, so they fade out between 4 and 14 km above the
-    // layer's top; the planet has its own painted weather, compose.frag planet_surface)
-    const float cl_space = 1.0f - glm::smoothstep(cl_top + 4000.0f, cl_top + 14000.0f, fv.eye_pos.y);
-    pc.params = glm::vec4(glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f) * cl_space,
-                          std::max(0.0f, rt_.cloud_density) * cl_space,
+    // Coverage and optical depth belong to the weather at every altitude.
+    pc.params = glm::vec4(glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f),
+                          std::max(0.0f, rt_.cloud_density),
                           cloud_->lab_available ? float(glm::clamp(rt_.cloud_lab, 0, 8)) : 0.0f,
                           (env_->applied ? env_->base.atmosphere_intensity * sky_level : rt_.atmosphere_intensity) * 3.14159265f);
     pc.params2 = glm::vec4(float(frame_number_ % 64), kBottomRadiusKm + std::max(fv.eye_pos.y, 1.0f) * 0.001f,
@@ -521,8 +518,8 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
     pc.light_col = glm::vec4(rt_.sun_color, wx_cur_.overcast);   // w: how grey the deck is (rain clouds are grey, not sky-blue)
     {
         // The cloud field is a function of home coordinates (m east / south of home) plus the
-        // wind's travel - the same on every chart, and the same field compose.frag paints from
-        // orbit. Worked out here in double precision for the camera's ground point and handed
+        // wind's travel, the same on every chart and in orbit.
+        // Worked out here in double precision for the camera's ground point and handed
         // over in pieces that are exact in a float; the shader adds the offset from the camera.
         const globe::Chart& ch = globe::current();
         const double ex = double(fv.eye_pos.x), ez = double(fv.eye_pos.z);
@@ -549,9 +546,9 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         const float cov = glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f);
         float amount = (0.40f + 0.50f * glm::smoothstep(0.10f, 0.55f, cov)) * (1.0f - 0.7f * glm::smoothstep(0.6f, 1.0f, wx_cur_.rain));
         static const float kCirrus = std::getenv("VIBE_CIRRUS") ? float(std::atof(std::getenv("VIBE_CIRRUS"))) : -1.0f;
-        if (pc.params.z > 0.0f) amount *= glm::smoothstep(0.0f, 0.10f, cov);
+        amount *= glm::smoothstep(0.0f, 0.10f, cov);
         if (kCirrus >= 0.0f) amount = kCirrus;
-        pc.cirrus = glm::vec4(amount * cl_space, float(cf.x - std::floor(cf.x)), float(cf.y - std::floor(cf.y)),
+        pc.cirrus = glm::vec4(amount, float(cf.x - std::floor(cf.x)), float(cf.y - std::floor(cf.y)),
                               float(std::fmod(cloud_->travel / 240000.0, 1.0)));
         {
             const glm::vec3 st = clock_sun ? env_->sun_dir : sun;
@@ -634,6 +631,15 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         case 1: run(1,kDetailN/8,kDetailN/8,kDetailN); break;
         case 2:
             if (update.history) pc.params2.x += 64.f;
+            // Above the layer there is no terrain inside the march. Use
+            // the four columns for three direction vectors and the planet
+            // frame, avoiding far-plane subtraction at orbital distances.
+            if (pc.eye.y > pc.params3.x + pc.params3.y) {
+                const auto rotation = glm::quat_cast(globe::frame_at(globe::current(), pc.eye.x, pc.eye.z));
+                pc.inv_vp = glm::inverse(fv.proj * glm::mat4(glm::mat3(fv.view)));
+                pc.inv_vp[2] = pc.inv_vp[3];
+                pc.inv_vp[3] = glm::vec4(rotation.x, rotation.y, rotation.z, rotation.w);
+            }
             run(2,gx,gy,1); break;
         case 3:
             if (update.partial_shadow) pc.params2.x += 64.f;

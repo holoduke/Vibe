@@ -142,7 +142,7 @@ const float kSigma = 0.008;            // extinction per metre at density 1 (x d
 
 // The weather's value noise on a lattice of whole cells: `cell0` + `p` (p: the camera's place
 // in its cell plus the offset from the camera, in cells - small numbers, whatever the cell's
-// number is). The same hash as compose.frag wm_hash: the painted weather is this field.
+// number is). The view, lighting and ground shadows share this field.
 float wx_hash(ivec2 c) {
     uvec3 q = uvec3(ivec3(c, 7)) * uvec3(1597334673u, 3812015801u, 2798796415u);
     q = (q.x ^ q.y ^ q.z) * uvec3(1597334673u, 3812015801u, 2798796415u);
@@ -156,18 +156,67 @@ float hvalue(ivec2 cell0, vec2 p) {
     float c = wx_hash(i + ivec2(0, 1)), d = wx_hash(i + ivec2(1, 1));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-// Home metres from the camera's ground point to p's (the engine's axes turned into home's).
+// Above the layer the view pass receives a camera-relative ray basis
+// and the rotation from the eye's ground frame to the planet frame.
+bool above_clouds() { return pc.eye.y > pc.params3.x + pc.params3.y; }
+vec3 cloud_ray(vec2 uv) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    if (above_clouds()) return normalize(mat3(pc.inv_vp) * vec3(ndc, 1.0));
+    vec4 wf = pc.inv_vp * vec4(ndc, dz_buf(1.0), 1.0);
+    return normalize(wf.xyz / wf.w - pc.eye.xyz);
+}
+vec3 planet_frame(vec3 v) {
+    vec4 q = pc.inv_vp[3];
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+// Home metres from the camera's ground point to p's. The local derivative
+// keeps centimetre precision nearby. At orbital ranges project the hit on
+// the same sphere and in the same frame as the land in compose_planet.
 vec2 home_off(vec3 p) {
     vec2 l = p.xz - pc.eye.xz;
-    return vec2(dot(pc.jmat.xy, l), dot(pc.jmat.zw, l));
+    vec2 local = vec2(dot(pc.jmat.xy, l), dot(pc.jmat.zw, l));
+    if (pc.sun.w == 2.0 && above_clouds() && dot(l,l) > 1e8) {
+        vec3 n = normalize(vec3(l.x, kPlanetR + p.y, l.y));
+        vec3 hit = planet_frame(n), eye = planet_frame(vec3(0,1,0));
+        vec2 global = cloud_home(hit.xz, hit.y, kPlanetR) - cloud_home(eye.xz, eye.y, kPlanetR);
+        float w = smoothstep(0.,3000.,pc.eye.y - pc.params3.x - pc.params3.y);
+        local = mix(local,global,w * smoothstep(10000.,50000.,length(l)));
+    }
+    return local;
 }
 // Altitude above the ground sphere: y plus the planet's drop-off with distance FROM THE CAMERA
 // (the engine's ground is the planet unrolled - y is the height over the sea everywhere - and a
 // straight line of sight leaves it by d^2 / 2R). It used to be taken from the engine's origin,
 // which is kilometres from the player in every chart but home's.
-float altitude(vec3 p) { vec2 l = p.xz - pc.eye.xz; return p.y + dot(l, l) / (2.0 * kPlanetR); }
+float altitude(vec3 p) {
+    vec2 l = p.xz - pc.eye.xz;
+    // Rationalize the radial distance so a shallow cloud stays accurate
+    // above the horizon as well as right underneath the camera.
+    float r = kPlanetR + p.y;
+    float d2 = dot(l,l);
+    if (pc.sun.w == 2.0 && above_clouds()) return p.y + d2 / (sqrt(d2+r*r)+r);
+    return p.y + d2 / (2.0 * kPlanetR);
+}
 
 #include "cloud_lab.glsl"
+
+// Broad fronts organise the same cells that cast shadows. Both scales
+// travel in the weather frame, so climbing never changes the forecast.
+float regional_cover(vec2 cells, out float humidity) {
+    float cov = clamp(pc.params.x, 0., 1.);
+    vec2 p = cells * vec2(.006, .010);
+    float bend = hvalue(ivec2(391,-5), p * 1.8) - .5;
+    p += vec2(-.42, .78) * bend;
+    // Sample the continuous noise volume at an angle to the weather
+    // lattice. Its smaller scales fray the edges of a regional front.
+    vec3 q = vec3(p.x, p.y, dot(p,vec2(.31,-.42)));
+    float front = hvalue(ivec2(192,-5), p);
+    float bands = textureLod(u_shape, q*.63 + .23, 0.).r;
+    float broken = textureLod(u_shape, q*3.1 + .67, 0.).r;
+    humidity = .48*(front-.5) + .56*(bands-.40) + .34*(broken-.40);
+    float strength = 4.*cov*(1.-cov)*(1.-smoothstep(.65,.92,cov));
+    return clamp(cov + humidity * strength, 0., 1.);
+}
 
 // Density 0..1 at world point p (sampleCloud). `detail`: erode the edges.
 float sample_cloud(vec3 p, bool detail) {
@@ -186,9 +235,11 @@ float sample_cloud(vec3 p, bool detail) {
     // a cloud crosses the sky.)
     vec2 wl = ho / (kWeatherCell * size);
     float wn = hvalue(ivec2(pc.wx_a.xy), pc.wx_a.zw + wl) * 0.7 + hvalue(ivec2(pc.wx_b.xy), pc.wx_b.zw + wl * 2.17) * 0.3;
-    float cov = clamp(pc.params.x, 0.0, 1.0);
+    vec2 cells = pc.wx_a.xy + (pc.wx_a.zw + wl);
+    float humidity;
+    float cov = regional_cover(cells, humidity);
     float map_cov = smoothstep(0.2, 0.8, clamp(smoothstep(0.2, 0.8, wn) + (cov - 0.5) * 1.5, 0.0, 1.0));
-    if (pc.params.z > 0.) map_cov *= smoothstep(0.,.10,cov);
+    map_cov *= smoothstep(0.,.10,cov);
     if (map_cov <= 0.01) return -1.0;        // (no weather here at any height: the march strides on)
 
     // Coverage sets the height the clouds reach there: towers where the
@@ -200,7 +251,13 @@ float sample_cloud(vec3 p, bool detail) {
     if (hp > 1.0) return 0.0;
 
     // 2. Base shape (wind also carries it slowly downward: the layer boils).
-    vec3 nc = pc.shape0.xyz + vec3(ho.x, p.y, ho.y) / (kShapePeriod * size);
+    // Bend both families continuously across cell edges. Independent
+    // displacements per tile leave straight gaps in orbit.
+    vec2 shear = mat2(.8,.6,-.6,.8) * cells;
+    vec2 drift = vec2(hvalue(ivec2(192,-5),shear*vec2(.21,.32)),
+                      hvalue(ivec2(454,-5),shear*vec2(.34,.18))) - .5;
+    vec3 nc = pc.shape0.xyz + vec3(ho.x, alt, ho.y) / (kShapePeriod * size);
+    if (pc.params.z == 0.) nc.xz += drift * 1.35;
     // Sample cumulus humidity in the moving weather lattice. Its period
     // differs from the formation's, so the same holes do not repeat.
     if (pc.params.z == 1.) nc.xz = pc.wx_a.zw + wl;
@@ -209,10 +266,10 @@ float sample_cloud(vec3 p, bool detail) {
     // Bad weather closes the sky: a stratus sheet fills the lower part of
     // the layer once the coverage is high (the shape noise alone always
     // leaves holes), the towers rising out of it.
-    float deck = smoothstep(0.68, 0.92, cov) * (1.0 - smoothstep(0.05, 0.40, hp)) * (0.45 + 0.35 * base);
+    float deck = smoothstep(0.68, 0.92, cov) * (1.0 - smoothstep(0.05, 0.40 + .28*humidity, hp)) * (0.45 + 0.35 * base);
     if (pc.params.z > 0.) {
         float detailWeight = detail ? 1. - smoothstep(9500., 18000., length(p - pc.eye.xyz)) : 0.;
-        float formation = lab_shape(ho,hp,map_cov,base,detailWeight);
+        float formation = lab_shape(ho + drift * (kShapePeriod*size*1.35),hp,map_cov,base,detailWeight);
         // Keep the continuous bad-weather deck even with isolated tower presets.
         float fade = smoothstep(0.,.04,hp)*(1.-smoothstep(.93,1.,hp));
         return max(formation,deck)*fade;
@@ -251,7 +308,7 @@ vec2 hit_shell(vec3 ro, vec3 rd, float a) {
 }
 
 bool clear_layer() {
-    return pc.params.y <= 0. || (pc.params.z > 0. && pc.params.x <= 0.);
+    return pc.params.y <= 0. || pc.params.x <= 0.;
 }
 
 vec4 cumulus(ivec2 px, float far_depth) {
@@ -267,8 +324,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
     bool from_above = altitude(ro) > pc.params3.x;
     float dmax = dz_std(far_depth);
     if (dmax < 0.9995) { return vec4(0.0); }
-    vec4 wf = pc.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf(1.0), 1.0);
-    vec3 rd = normalize(wf.xyz / wf.w - ro);
+    vec3 rd = cloud_ray(uv);
     // From below the layer, land is in front of the clouds - unless it stands up into them: a
     // mountain whose flank is above the cloud base has cloud between the eye and itself. The
     // march then ends at the land (t_land). It used to be "sky pixels only": a cloud drifting
@@ -283,14 +339,14 @@ vec4 cumulus(ivec2 px, float far_depth) {
 
     // The layer between two spherical shells: it curves down to the horizon.
     float base_alt = pc.params3.x, top_alt = pc.params3.x + pc.params3.y;
-    float cam_alt = altitude(ro);
+    float cam_alt = ro.y;
     vec2 h_top = hit_shell(ro, rd, top_alt);
     vec2 h_base = hit_shell(ro, rd, base_alt);
     float t_near = 0.0, t_far = 0.0;
     if (cam_alt < base_alt) {                       // below the layer (the usual case)
         if (rd.y < -0.02 || h_base.y <= 0.0) { return vec4(0.0); }
         t_near = h_base.y; t_far = h_top.y;
-    } else if (cam_alt < top_alt) {                 // inside it
+    } else if (cam_alt <= top_alt) {                // inside it
         t_near = 0.0; t_far = (h_base.x > 0.0) ? h_base.x : h_top.y;
     } else {                                        // above
         if (h_top.x <= 0.0) { return vec4(0.0); }
@@ -304,18 +360,27 @@ vec4 cumulus(ivec2 px, float far_depth) {
     // made narrow wisps alternate between opaque and empty.
     float noise = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));
     float jit = pc.params.z > 0. ? mix(.23, .77, noise) : mix(.32, .68, noise);
+    float above = max(cam_alt - top_alt, 0.0);
+    float orbital = smoothstep(0.0, 32000.0, above);
+    vec3 up = normalize(vec3(0.0, kPlanetR + cam_alt, 0.0) + rd * t_near);
     vec3 sun = normalize(pc.sun.xyz);
+    float solar = mix(sun.y, dot(up,sun), orbital);
     float cth = dot(rd, sun);
     // Dual phase (forward lobe g = 0.6 + a weak back lobe), original gain 3.
     float phase = mix(hg(cth, 0.6), hg(cth, -0.2), 0.5) * 3.0;
-    vec3 sun_t = textureLod(u_trans, trans_uv(pc.params2.y + 2.5, max(sun.y, 0.0)), 0.0).rgb;
+    float light_radius = mix(pc.params2.y + 2.5, (kPlanetR + top_alt)*.001, orbital);
+    vec3 sun_t = textureLod(u_trans, trans_uv(light_radius, max(solar, 0.0)), 0.0).rgb;
     vec3 sun_l = sun_t * pc.light_col.rgb * pc.params.w * pc.params2.z;
     // The planet's shadow climbs through the cloud layer at dusk. The thin
     // horizon band softens the transition from the shaded base to the lit crown.
-    float depression = min(sun.y, 0.0);
+    float depression = min(solar, 0.0);
     float shadowHeight = 0.5 * kPlanetR * depression * depression;
     // Ambient: sky radiance toward the zenith (unit-sun LUT * intensity).
     vec3 amb = textureLod(u_skyview, skyview_uv(1.2, 0.0), 0.0).rgb * pc.params.w * 1.6;
+    // The zenith seen by a camera above the atmosphere is black. The
+    // clouds below it still receive skylight on the lit face of the planet.
+    vec3 sky_fill = vec3(.068,.095,.135) * pc.params.w * smoothstep(-.08,.32,solar);
+    amb = mix(amb, sky_fill, orbital);
     // An overcast or rain deck is lit from above through cloud: grey, not the blue of open sky.
     amb = mix(amb, vec3(dot(amb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.02, 1.0, 0.98), 0.9 * clamp(pc.light_col.a, 0.0, 1.0));
     // What far clouds fade into: the sky in this direction.
@@ -329,8 +394,34 @@ vec4 cumulus(ivec2 px, float far_depth) {
     vec3 L = vec3(0.0);
     float T = 1.0;
     float t = t_near;
+    float incidence = max(dot(up,-rd),0.);
+    float unresolved = 0.;
+    vec4 meanCloud = vec4(0.);
+    if (above > 0.) {
+        // The direction basis includes field of view and aspect ratio.
+        // Measure metres per ray at the layer, independent of eye height.
+        float cone = 2. * length(pc.inv_vp[1].xyz) / (float(sz.y) * length(pc.inv_vp[2].xyz));
+        unresolved = cloud_unresolved(t_near*cone, incidence, kShapePeriod*pc.params2.w);
+        if (unresolved > 0.) {
+            // Integrate unresolved cells using the same drifting humidity
+            // and deck thresholds as sample_cloud, at the shell intersection.
+            vec3 centre = ro + rd * (.5 * (t_near + t_far));
+            vec2 cells = pc.wx_a.xy + pc.wx_a.zw + home_off(centre) / (kWeatherCell * pc.params2.w);
+            float humidity;
+            float cover = regional_cover(cells, humidity);
+            float sheet = smoothstep(.68,.92,cover);
+            float fraction = mix(.16 * smoothstep(.20,.80,cover), .91, sheet);
+            float depth = dens_k * kSigma * min(pc.params3.y,t_far-t_near) * (.20+.14*humidity);
+            float a = fraction * (1. - exp(-depth));
+            float lit = smoothstep(-.05,.05,solar);
+            vec3 col = sun_l * (.09 + .12 * max(solar,0.)) * lit + amb * .55;
+            col *= 1. + sheet * humidity;
+            meanCloud = vec4(col*a,a);
+            if (unresolved >= 1.) t = t_far;
+        }
+    }
     // Sample the near field more finely while retaining the distant horizon.
-    float step_len = pc.params.z > 0. ? 56.0 : 70.0;
+    float step_len = cloud_step(pc.params.z > 0. ? 56.0 : 70.0, above, t_far - t_near);
     float growth = pc.params.z > 0. ? 1.014 : 1.012;
     int hits = 0;
     float first_hit = -1.0;
@@ -373,6 +464,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
                     // from alternating between sunlit and fully shaded.
                     float jl = pc.params.z > 0. ? mix(.24,.76,fract(noise + .618034 * float(k + 1)))
                                                : fract(jit + .618034 * float(k + 1));
+                    if (pc.params.z == 0.) jl = mix(jl,.5,orbital);
                     float tap = sample_cloud(lp + sun * (ls * jl), k < 2);
                     sd += (pc.params.z > 0. ? soft_edge(tap) : max(tap, 0.)) * (ls / 110.);
                     lp += sun * ls;
@@ -380,7 +472,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
                 }
             }
             vec3 beamLight = sun_l;
-            if (sun.y < 0.0)
+            if (solar < 0.0)
                 beamLight *= smoothstep(0.8 * shadowHeight, 1.6 * shadowHeight + 350.0, altitude(p));
             vec3 radiance;
             if (pc.params.z > 0.) {
@@ -411,11 +503,15 @@ vec4 cumulus(ivec2 px, float far_depth) {
         }
         step_len = min(step_len * growth, 900.0);     // resolution falls off with distance
     }
-    float alpha = 1.0 - T;
+    float alpha = mix(1.0 - T, meanCloud.a, unresolved);
+    L = mix(L, meanCloud.rgb, unresolved);
+    if (unresolved > 0. && first_hit < 0.) first_hit = t_near;
     // Distant clouds sink into the atmosphere (they take on the sky colour
     // in front of them), instead of a hard fade above the horizon.
     if (alpha > 0.0 && first_hit > 0.0) {
-        float haze = 1.0 - exp(-first_hit / 42000.0);
+        float air = cloud_air_path(first_hit, above, incidence);
+        float haze = 1.0 - exp(-air / 42000.0);
+        sky_dir = mix(sky_dir, sky_fill, orbital);
         L = mix(L, sky_dir * alpha, haze);
         alpha *= 1.0 - haze * haze * 0.85;
         L *= 1.0 - haze * haze * 0.85;
@@ -423,7 +519,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
     return vec4(L, alpha);
 }
 
-// Cirrus: a thin sheet of ice cloud on a shell well above the cumulus, drawn behind them.
+// Cirrus is the same windblown sheet seen from either face of its shell.
 // Its pattern is the shape noise read as a 2D field on a lattice turned by a 3-4-5 triangle
 // and stretched across (whole factors only: the field stays a function of the place on the
 // planet whatever the chart - see shape0), so it lies in streaks; the detail noise frays
@@ -434,13 +530,13 @@ vec4 cirrus(ivec2 px) {
     ivec2 sz = imageSize(o_clouds);
     vec2 uv = (vec2(px) + 0.5) / vec2(sz);
     vec3 ro = pc.eye.xyz;
-    vec4 wf = pc.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf(1.0), 1.0);
-    vec3 rd = normalize(wf.xyz / wf.w - ro);
+    vec3 rd = cloud_ray(uv);
     float hc = max(8500.0, pc.params3.x + pc.params3.y + 1500.0);
     float cam_alt = altitude(ro);
-    if (cam_alt > hc - 200.0 || rd.y <= 0.03) return vec4(0.0);
+    bool overhead = cam_alt > hc;
+    if ((!overhead && rd.y <= .03) || (overhead && rd.y >= 0.)) return vec4(0.0);
     vec2 hs = hit_shell(ro, rd, hc);
-    float t = hs.y;
+    float t = overhead ? hs.x : hs.y;
     if (t <= 0.0) return vec4(0.0);
     vec3 p = ro + rd * t;
     float per = kShapePeriod * max(pc.params2.w, 0.2);
@@ -455,7 +551,10 @@ vec4 cirrus(ivec2 px) {
     float amt = clamp(pc.cirrus.x, 0.0, 1.0);
     float d = smoothstep(0.58 - 0.30 * amt, 0.98 - 0.30 * amt, n);      // (a wide band: soft edges, low contrast)
     d *= 0.12 + 0.28 * amt;
-    d *= smoothstep(0.03, 0.16, rd.y);                         // (thins into the haze at the horizon)
+    vec3 up = normalize(vec3(0., kPlanetR + cam_alt, 0.) + rd*t);
+    float incidence = overhead ? -dot(up, rd) : rd.y;
+    d *= smoothstep(0.03, 0.16, incidence) * smoothstep(0.,200.,abs(cam_alt-hc));
+    if (overhead) d *= .48 * (1. - smoothstep(550., 2800., t / float(sz.y)));
     if (d <= 0.001) return vec4(0.0);
     // Light: the REAL sun (pc.sun_true - at dusk the scene's light is the glow under the
     // horizon), which still reaches the sheet a little after sunset at the ground; ice
@@ -482,7 +581,7 @@ vec4 cirrus(ivec2 px) {
     if (dot(rd.xz, rd.xz) > 1e-8 && dot(sun.xz, sun.xz) > 1e-8)
         az = acos(clamp(dot(normalize(rd.xz), normalize(sun.xz)), -1.0, 1.0));
     vec3 sky_dir = textureLod(u_skyview, skyview_uv(elev, az), 0.0).rgb * pc.params.w;
-    float haze = 1.0 - exp(-t / 90000.0);
+    float haze = 1.0 - exp(-cloud_air_path(t, cam_alt-hc, incidence) / 90000.0);
     L = mix(L, sky_dir * d, haze);
     return vec4(L, d);
 }
@@ -518,7 +617,12 @@ void render(ivec2 px) {
     vec4 old = vec4(-1.);
     if (sky && pc.params2.x>=64.) old=imageLoad(previous_clouds,px);
     vec4 c = cumulus(px,farDepth);
-    if (sky && c.a < 0.995) c += (1.0 - c.a) * cirrus(px);           // (behind the cumulus, premultiplied)
+    if (pc.eye.y > max(8500., pc.params3.x + pc.params3.y + 1500.)) {
+        if (dz_std(farDepth) > .9995) {
+            vec4 ice = cirrus(px);
+            c = ice + (1.0 - ice.a) * c;
+        }
+    } else if (sky && c.a < 0.995) c += (1.0 - c.a) * cirrus(px);
     // Every visible ray gets a fresh sample. History damps fine variations
     // but loses influence smoothly at moving silhouettes and lighting changes.
     if (old.a > .001 && c.a > .001) {

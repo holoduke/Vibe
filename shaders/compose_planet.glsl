@@ -81,42 +81,6 @@ float pl_terrain(vec2 hp, vec3 Nf, vec3 D, float octf) {
     return dh < 100000.0 ? wm_height(a, hp, u_exposure.planet.z) : wm_height_globe(a, hp, Nf, u_exposure.planet.z);
 }
 vec4 atmo_aerial(vec2 uv, float d_km);
-// ---- One weather map for every view of the clouds ---------------------
-// The volumetric clouds (clouds.comp) grow where a 2D weather field says
-// so. This is that same field (same hash, same cells, same wind drift), so
-// the clouds painted on the land from high up and on the planet from space
-// stand where the real ones are found on the way down.
-float wm_hash(vec2 i) {
-    uvec3 q = uvec3(ivec3(vec3(i, 7.0))) * uvec3(1597334673u, 3812015801u, 2798796415u);
-    q = (q.x ^ q.y ^ q.z) * uvec3(1597334673u, 3812015801u, 2798796415u);
-    return float(q.x) * (1.0 / 4294967295.0);
-}
-float wm_value(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(wm_hash(i), wm_hash(i + vec2(1, 0)), f.x), mix(wm_hash(i + vec2(0, 1)), wm_hash(i + vec2(1, 1)), f.x), f.y);
-}
-// How much cloud there is over world point `wxz` (m), 0..1, seen from above; `foot`: metres under a pixel.
-float weather_cloud(vec2 wxz, float foot) {
-    float size = max(u_exposure.misc.z, 0.2), cov = clamp(u_exposure.misc.y, 0.0, 1.0);
-    vec2 wp = (wxz + vec2(1.0, 0.35) * u_exposure.misc.w) / (6500.0 * size);
-    float wn = wm_value(wp) * 0.7 + wm_value(wp * 2.17 + 13.0) * 0.3;
-    float map_cov = smoothstep(0.2, 0.8, clamp(smoothstep(0.2, 0.8, wn) + (cov - 0.5) * 1.5, 0.0, 1.0));
-    if (map_cov <= 0.01) return 0.0;
-    // The cloud shapes inside a weather cell (the volumetric ones come from a 3D noise): broken into
-    // clumps while the view resolves them, their average beyond.
-    float lump = wm_value(wp * 6.3 + 3.1) * 0.6 + wm_value(wp * 14.7 + 9.0) * 0.4;
-    float res = 1.0 - smoothstep(0.15, 0.6, foot / (6500.0 * size / 6.3));
-    float shape = mix(0.55, smoothstep(0.62 - 0.45 * map_cov, 0.80 - 0.30 * map_cov, lump), res);
-    float deck = smoothstep(0.68, 0.92, cov);                 // bad weather: a closed sheet
-    return clamp(max(map_cov * shape, deck * (0.70 + 0.28 * mix(0.5, lump, res))), 0.0, 1.0);   // (a deck has thicker and thinner parts)
-}
-// 0 while the volumetric clouds are what is drawn, 1 once they have faded (atmosphere.cpp: 4 - 14 km above their top).
-float weather_paint_w() {
-    float alt_m = (pc.atmo.z - 6360.0) * 1000.0;
-    return smoothstep(u_exposure.misc.x + 4000.0, u_exposure.misc.x + 14000.0, alt_m);
-}
-
 // Returns the planet's contribution in rgb and how much it replaces the sky's below-horizon colour in a.
 vec4 planet_surface(vec3 dir, vec3 sun) {
     const float Rg = 6360.0;                                   // km
@@ -238,21 +202,8 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         }
         site_glow = max(site_glow, exp(-dot(m, m) / (lamp_km * lamp_km)));       // home: the castle and its road
     }
-    // Weather systems: broad swirls of cloud over it.
-    float cl = smoothstep(0.56, 0.76, pl_fbm(Nf * 7.0 + vec3(0.0, 0.0, 0.31 * pl_fbm(Nf * 3.0))) * 0.65 + pl_fbm(Nf * 38.0 + 5.0) * 0.35);
-    // (...while the local layer is what you see: from 25 km up, where the raymarched land and its
-    // clouds hand over to this far field, the painted weather lies over home as well)
-    cl *= 1.0 - 0.9 * exp(-dot(m, m) / (350.0 * 350.0));
-    {
-        // Over the home country: the same clouds as the ones found on the way down (where the
-        // ray passes the layer, about half its top's height above the ground).
-        float lay_km = 0.0005 * u_exposure.misc.x;
-        vec2 mc_km = m - dir.xz * (lay_km / max(dot(N, -dir), 0.08));
-        float home_cl = weather_cloud(mc_km * 1000.0, foot) * weather_paint_w();
-        cl = max(cl, home_cl * (1.0 - smoothstep(250.0, 700.0, md)));
-    }           // fair weather over home (the local cloud layer is drawn separately)
-    col = mix(col, vec3(0.86), cl * 0.8);
-    nl = normalize(mix(nl, N, cl * 0.8));
+    // The cloud pass composites the same moving volume over terrain and
+    // this surface. Keep the land, glints and lamps underneath it.
     // Sunlight on the ground, through the atmosphere above that spot.
     float ndl = dot(N, sun);
     vec3 t_sun = textureLod(u_atmo_trans, trans_uv(Rg + 0.02, clamp(ndl, -0.15, 1.0)), 0.0).rgb;
@@ -268,10 +219,10 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
                       pc.sky_color.rgb * (0.75 * (0.5 + 0.5 * dot(nl, N)) * day_rel)) * 0.74;
     // (the sites' lanterns: lit where it is night at that spot, hidden by cloud)
     // (pc.sun_dir is the moon at night: go by how much light there is)
-    lit += vec3(1.0, 0.62, 0.28) * (site_glow * (1.0 - smoothstep(0.05, 0.6, dot(atmo_sun_illum(), vec3(0.2126, 0.7152, 0.0722)))) * (1.0 - cl) * 0.9);
+    lit += vec3(1.0, 0.62, 0.28) * (site_glow * (1.0 - smoothstep(0.05, 0.6, dot(atmo_sun_illum(), vec3(0.2126, 0.7152, 0.0722)))) * 0.9);
     // Sea glint.
     vec3 hv = normalize(sun - dir);
-    lit += (1.0 - land) * (1.0 - cl) * t_sun * pow(max(dot(N, hv), 0.0), 220.0) * 0.05 * atmo_sun_illum();
+    lit += (1.0 - land) * t_sun * pow(max(dot(N, hv), 0.0), 220.0) * 0.05 * atmo_sun_illum();
     // What of it reaches the eye: T(eye -> ground) = T(ground -> space, back along the ray) / T(eye -> space, the same way).
     vec3 t_g = textureLod(u_atmo_trans, trans_uv(Rg + 0.02, max(dot(N, -dir), 0.02)), 0.0).rgb;
     vec3 t_c = textureLod(u_atmo_trans, trans_uv(r, max(-dir.y, 0.02)), 0.0).rgb;

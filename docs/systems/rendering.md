@@ -497,6 +497,16 @@ So the "close-up detail" of the shading test is one thing: the relief (`rm_groun
 
 For the remaining 3.7 ms the next step is finding it: `RMDBG` bits on the sections that follow the normal (the blades' shadow march, the stones, the sand and its ripples, the cavity term) with bit 1048576 set and unset.
 
+## Clouds from the ground to orbit
+
+[The atmosphere pass](../../src/engine/vk_engine/render/atmosphere.cpp) keeps the weather, wind displacement, cloud family and density independent of camera height. Above the layer the view pass receives a camera-relative ray basis and the planet rotation in the existing matrix slot. The other passes retain their original matrices.
+
+[The cloud shader](../../shaders/clouds.comp) intersects each ray with the top and base of the layer. The nearby weather coordinates use the local derivative of the terrain chart. Distant hits use the planet frame and the same azimuthal projection as the land. The view and ground shadows share the moving regional humidity and the deformation of each formation. Cirrus lies in front of lower clouds when seen from above.
+
+[Sky math](../../shaders/sky_math.glsl) limits haze to the air along the view ray. When individual formations become smaller than the cloud image can resolve, the renderer gradually estimates their average opacity from the same regional cover and density. The weight depends on the projected footprint, including the viewing angle. [Compose](../../shaders/compose.frag) keeps clouds on both sides of the terrain fade and the [planet surface](../../shaders/compose_planet.glsl) supplies the land underneath.
+
+The [cloudlight tests](../../tests/test_renderer_budget.cpp) trace fixed cloud positions from 10 km to 10,600 km and check filtering, atmospheric path length and sampling of thin layers. For a moving view, use `VIBE_TEST_HOLD=1` with `VIBE_TEST_FLIGHT=750,10600000,1300,0,0,160` and look down over the coast.
+
 ## Sky and cloud rendering
 
 The sky-view table places 30 samples along each ray. [Sky math](../../shaders/sky_math.glsl)
@@ -548,7 +558,7 @@ The night run used moon brightness 0.68. A separate moving stratocumulus run wit
 
 Asked: "the cloud system is a little broken; our world is so big, make it right for it, and fast". What was read and seen (`shaders/clouds.comp`, `atmosphere.cpp dispatch_clouds`):
 
-1. *The cloud field was sampled in the engine's coordinates.* Those are re-centred as the player travels (near charts shift by whole 6400 m tiles, far charts are turned): the weather cells (6500 m x size) and the shape texture (11000 m x size) are not periods of that, so every re-centring put other clouds in the sky. The painted clouds seen from orbit (`compose.frag weather_cloud`) use home coordinates - the two only agreed in home's chart.
+1. *The cloud field was sampled in the engine's coordinates.* Those are re-centred as the player travels (near charts shift by whole 6400 m tiles, far charts are turned): the weather cells (6500 m x size) and the shape texture (11000 m x size) are not periods of that, so every re-centring put other clouds in the sky. The former orbital overlay used home coordinates, so the two only agreed in home's chart.
 2. *The layer's curve to the horizon was taken from the engine's origin*, which is 12 km from the player in a near chart: the sky's "top" stood over a point kilometres away.
 3. *The cloud shadow map covered 6144 m round the engine's origin.* Beyond 3 km from home, and everywhere in a near chart (the player stands at local (0, 12288)), there were no cloud shadows at all.
 4. *Clouds were drawn on sky pixels only* (from below the layer): a cloud in front of a mountain that stands above the cloud base was cut out along the mountain's outline.
@@ -557,7 +567,7 @@ Asked: "the cloud system is a little broken; our world is so big, make it right 
 
 What was changed:
 
-- **The field is a function of the place on the planet.** `atmosphere.cpp` works out the camera's home coordinates (`globe::home_az(globe::to_planet(chart, x, z))`, double precision) plus the wind's travel, and hands the shader pieces that are exact in a float: the weather lattice's cell and the place in it (`wx_a`, `wx_b` for the second octave), the shape texture's coordinate at the camera (`shape0`), and how the engine's axes lie in home's (`jmat`, from differences of the same map). `clouds.comp` adds the small offset from the camera (`home_off`). The weather hash takes whole cells (`wx_hash`, the same numbers as `compose.frag wm_hash`). Checked: the same place from home's chart and from a near chart (`VIBE_TEST_NEAR_CHART=1`, 4.2 km out, wind 0) - the same clouds, cloud for cloud.
+- **The field is a function of the place on the planet.** `atmosphere.cpp` works out the camera's home coordinates (`globe::home_az(globe::to_planet(chart, x, z))`, double precision) plus the wind's travel, and hands the shader pieces that are exact in a float: the weather lattice's cell and the place in it (`wx_a`, `wx_b` for the second octave), the shape texture's coordinate at the camera (`shape0`), and how the engine's axes lie in home's (`jmat`, from differences of the same map). `clouds.comp` adds the small offset from the camera (`home_off`). The weather hash takes whole cells (`wx_hash`). Checked: the same place from home's chart and from a near chart (`VIBE_TEST_NEAR_CHART=1`, 4.2 km out, wind 0) - the same clouds, cloud for cloud.
 - **Curvature round the camera**: `altitude()` and `hit_shell()` take the planet's drop-off from the camera's ground point.
 - **The cloud shadow map wraps and follows the camera**: 16384 m (was 6144), texel (i, j) holds the point congruent to it modulo the extent that is nearest the camera (`shadow_map()`); `scene_ubo.glsl cloud_shadow()` reads it with a repeating sampler at `g / kCloudShadowExtent` and fades the shadows out toward the map's edge (keep `kCloudShadowExtent` in step in `scene_ubo.glsl` and `atmosphere.cpp`). No origin has to be passed: a point keeps its texel while the camera moves.
 - **Clouds in front of high ground**: from below the layer, a land pixel whose point lies above the cloud base is marched too, up to the land (`t_land`); the clouds-over-land pass (`frame.cpp`, `compose.frag CLOUDS_OVER`) now runs from below the layer as well and discards every pixel the cloud pass left empty.

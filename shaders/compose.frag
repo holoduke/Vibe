@@ -987,20 +987,6 @@ void main() {
         bool in_air = obj_depth < 0.99998 && view_ray(uvp).y < -1e-4 &&
                       obj_dist < 0.6 * max(alt_m - 220.0, 0.0) / max(-view_ray(uvp).y, 1e-4);
         in_air = in_air || (obj_depth < 0.99998 && view_ray(uvp).y >= -1e-4 && alt_m > 3000.0);
-        // Higher still the volumetric clouds have faded: the same weather map, painted on
-        // the land (planet_surface does the same for the far field behind it).
-        if (!uw && !in_air && pc.atmo.x > 0.5 && alt_m > u_exposure.misc.x && obj_w > 0.0 && obj_depth > 0.9995) {
-            float pw = weather_paint_w();
-            vec3 cdir = view_ray(uvp);
-            if (pw > 0.0 && cdir.y < -1e-4) {
-                float tc = (alt_m - 0.5 * u_exposure.misc.x) / (-cdir.y);
-                vec2 cxz = u_exposure.planet.xy * 1000.0 + cdir.xz * tc;
-                float ca = weather_cloud(cxz, tc * 0.0012 / max(-cdir.y, 0.08)) * pw * 0.8;
-                vec3 csun = normalize(pc.sun_dir.xyz);
-                vec3 ccol = vec3(0.86) * (u_exposure.sun_land.rgb * max(csun.y, 0.0) + pc.sky_color.rgb * 0.75) * 0.74;   // (lit as planet_surface lights its clouds)
-                hdr_obj = mix(hdr_obj, ccol * obj_w, ca);
-            }
-        }
         if (!uw && !in_air && pc.atmo.x > 0.5 && alt_m > 100.0 && obj_w > 0.0 && obj_depth > 0.9995) {
             vec3 pdir = view_ray(uvp);
             if (pdir.y < -1e-4) {
@@ -1023,6 +1009,12 @@ void main() {
                     // colour from one frame to the next - a sudden blue haze on the way up.)
                     vec3 tgt = plc.rgb;
                     if (plc.a >= 0.999) tgt = mix(plc.rgb, atmo_sky(pdir), smoothstep(220.0, 700.0, alt_m));
+                    // The near side of the terrain fade already contains
+                    // clouds. Carry them on the far side at the same UV.
+                    if (pc.atmo.x > 1.5 && alt_m > u_exposure.misc2.x) {
+                        vec4 cl = sky_cloud(uvp);
+                        tgt = tgt * (1.0 - cl.a) + cl.rgb;
+                    }
                     hdr_obj = mix(hdr_obj, tgt * obj_w, wf * plc.a);
                 }
             }

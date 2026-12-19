@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Clouds from the ground to orbit](systems/rendering.md#clouds-from-the-ground-to-orbit) follows a formation across the cloud layer, the terrain fade and the planetary view.
+
 - 2026-12-19. [Woodland light and detail](systems/water-and-vegetation.md#woodland-light-and-detail) covers leaf shading, stand colour and how distant trees share the geometry budget.
 
 - 2026-12-19. [Highway wear and dirt tracks](systems/roads.md#highway-wear-and-dirt-tracks) covers shoulder grooves, tyre wear, close asphalt grain and the material used for unpaved ruts.

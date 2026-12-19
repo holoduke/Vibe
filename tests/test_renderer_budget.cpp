@@ -302,6 +302,40 @@ TEST_CASE("Cloud shell entry stays precise within centimetres of the layer", "[r
     CHECK(sky_math::cloud_shell(R, 1800.f, 0.f, 1800.f) == glm::vec2(0.f));
 }
 
+TEST_CASE("A cloud hit keeps its weather coordinates from an aircraft to orbit", "[renderer][cloudlight]") {
+    constexpr float R = 6360000.f, layer = 6150.f;
+    for (glm::vec2 cell : {glm::vec2(0), glm::vec2(7000,-3000), glm::vec2(-82000,42000)}) {
+        const double arc = glm::length(glm::dvec2(cell)) / R;
+        const double k = arc > 0. ? std::sin(arc) / (R * arc) : 0.;
+        const glm::dvec3 target = glm::dvec3(cell.x*k,std::cos(arc),cell.y*k) * double(R+layer);
+        for (float height : {10000.f, 16000.f, 24300.f, 100000.f, 620000.f, 10600000.f}) {
+            const glm::dvec3 camera(0., R+height, 0.);
+            const glm::vec3 ray(glm::normalize(target-camera));
+            const auto shell = sky_math::cloud_shell(R,height,ray.y,layer);
+            REQUIRE(shell.x > 0.f);
+            const glm::vec3 n = glm::normalize(glm::vec3(camera) + ray*shell.x);
+            const auto hit = sky_math::cloud_home({n.x,n.z}, n.y, R);
+            CHECK(glm::length(hit-cell) < 3.f);
+        }
+    }
+}
+
+TEST_CASE("Orbital clouds retain their opacity and are filtered by projected size", "[renderer][cloudlight]") {
+    using namespace sky_math;
+    CHECK(cloud_air_path(45000.f,-500.f,.2f) == 45000.f);
+    CHECK(cloud_air_path(9000000.f,9000000.f,1.f) == 8000.f);
+    CHECK(cloud_air_path(9000000.f,9000000.f,.25f) == 32000.f);
+    CHECK(cloud_unresolved(300.f,1.f,11000.f) == 0.f);
+    CHECK(cloud_unresolved(10000.f,1.f,11000.f) == 1.f);
+    CHECK(cloud_unresolved(1500.f,.2f,11000.f) > cloud_unresolved(1500.f,1.f,11000.f));
+    for (float path : {300.f, 2500.f, 6984.f, 12000.f}) {
+        CHECK(cloud_step(56.f,0.f,path) == 56.f);
+        const float step = cloud_step(56.f,300000.f,path);
+        CHECK(step > 0.f);
+        CHECK(step <= path/13.f + .001f);
+    }
+}
+
 TEST_CASE("Sky quadrature follows the dense air and preserves the full path", "[renderer][cloudlight]") {
     for (float bend : {-1.f, -.5f, 0.f, .5f, 1.f}) {
         float start = 0.f;

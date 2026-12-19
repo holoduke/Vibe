@@ -7,6 +7,9 @@ using glm::vec2;
 using glm::sqrt;
 using glm::smoothstep;
 using glm::max;
+using glm::min;
+using glm::atan;
+using glm::length;
 #define SKY_FN inline
 #else
 #define SKY_FN
@@ -23,6 +26,37 @@ SKY_FN vec2 cloud_shell(float radius, float eye, float vertical, float layer) {
     float q = -b - (b < 0.f ? -h : h);
     if (q == 0.f) return vec2(0.f);
     return b < 0.f ? vec2(c / q, q) : vec2(q, c / q);
+}
+
+// The azimuthal chart used by globe::home_az. 'radial' is the horizontal
+// part of the unit direction in the planet frame.
+SKY_FN vec2 cloud_home(vec2 radial, float up, float radius) {
+    float s = length(radial);
+    return radial * (radius * atan(s, up) / max(s, 1.e-8f));
+}
+
+// Only the part of the view ray inside the air can obscure a cloud.
+// The upper atmosphere approaches one scale height on a vertical ray.
+SKY_FN float cloud_air_path(float distance_m, float above_top, float incidence) {
+    float column = 8000.f / max(incidence, .04f);
+    float w = smoothstep(0.f, 18000.f, above_top);
+    return distance_m * (1.f-w) + min(distance_m, column) * w;
+}
+
+// Average a field only when one cloud texel spans a sizeable fraction
+// of a formation. Grazing angles stretch the footprint along the ground.
+SKY_FN float cloud_unresolved(float footprint, float incidence, float cell) {
+    float ratio = footprint / (cell * sqrt(max(.04f, incidence)));
+    return smoothstep(.10f, .72f, ratio);
+}
+
+// Keep a minimum number of samples across thin layers. Increase the step
+// gradually as a cloud shrinks and the footprint of each ray grows.
+SKY_FN float cloud_step(float base, float above_top, float path) {
+    float far_step = min(650.f, path / 13.f);
+    float medium = min(215.f, path / 30.f);
+    float s = base + (medium - base) * smoothstep(0.f, 34000.f, above_top);
+    return s + (far_step - s) * smoothstep(34000.f, 180000.f, above_top);
 }
 
 // At low altitude most extinction is in the first few kilometres of
