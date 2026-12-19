@@ -36,7 +36,9 @@ float wm_fbm3(vec2 p) {
 
 // > 0: land, < 0: sea. The size says how far inland / out to sea, in
 // "continent units" (0.01 is roughly a kilometre near a coast).
-float wm_continent(vec2 mk) {
+// detail.xy weights bays and coves respectively. Physical terrain always
+// uses both bands at full weight. Only the distant colour filters them.
+float wm_continent(vec2 mk, vec2 detail) {
     // Continents: a fractal with its coordinates bent by a second noise, which
     // is what gives coastlines their peninsulas and gulfs instead of blobs.
     vec2 q = mk * 0.00042;
@@ -68,11 +70,12 @@ float wm_continent(vec2 mk) {
     // is read from this value (everything saturates by 0.25): skip its eight noise lookups.
     if (abs(v) > 0.37) return v;
     // Coasts: bays, capes, islands (90 km down to 5 km).
-    v += (wm_fbm(mk * 0.011 + 8.9) - 0.5) * 0.16;
+    if (detail.x > 0.) v += (wm_fbm(mk * 0.011 + 8.9) - 0.5) * (0.16 * detail.x);
     // The shoreline itself: coves and points (3 km down to 700 m).
-    v += (wm_fbm3(mk * 0.35 + 61.0) - 0.5) * 0.05;
+    if (detail.y > 0.) v += (wm_fbm3(mk * 0.35 + 61.0) - 0.5) * (0.05 * detail.y);
     return v;
 }
+float wm_continent(vec2 mk) { return wm_continent(mk,vec2(1.)); }
 
 // Where the high ranges stand (0 = low country, 1 = a range), at map position mk (km).
 float wm_ranges(vec2 mk) {
@@ -484,14 +487,14 @@ float wm_fbm3d(vec3 p) {
     return s / 0.96875;
 }
 // Land (> 0) and sea (< 0) on the sphere, as wm_continent has them on the map.
-float wm_continent3(vec3 G) {
+float wm_continent3(vec3 G, vec2 detail) {
     vec3 q = G * 2.6712;                                                   // (the map's 0.00042 per km)
     vec3 bend = vec3(wm_noise3(q * 2.3 + 5.2), wm_noise3(q * 2.3 + 91.7), wm_noise3(q * 2.3 + 33.1)) - 0.5;
     float v = (wm_fbm3d(q + bend * 0.55 + 21.3) - 0.5) * 1.25;             // (3D value noise is a little flatter than 2D)
     if (abs(v) > 0.37) return v;
     vec3 k = G * 6360.0;                                                   // km
-    v += (wm_fbm3d(k * 0.011 + 8.9) - 0.5) * 0.16;
-    v += ((0.5 * wm_noise3(k * 0.35 + 61.0) + 0.25 * wm_noise3(k * 0.71 + 78.1) + 0.125 * wm_noise3(k * 1.435 - 9.4)) / 0.875 - 0.5) * 0.05;
+    if (detail.x > 0.) v += (wm_fbm3d(k * 0.011 + 8.9) - 0.5) * (0.16 * detail.x);
+    if (detail.y > 0.) v += ((0.5 * wm_noise3(k * 0.35 + 61.0) + 0.25 * wm_noise3(k * 0.71 + 78.1) + 0.125 * wm_noise3(k * 1.435 - 9.4)) / 0.875 - 0.5) * (0.05 * detail.y);
     return v;
 }
 float wm_ranges3(vec3 G) {
@@ -500,12 +503,13 @@ float wm_ranges3(vec3 G) {
 }
 // Land / sea and ranges anywhere: the map's near home, the sphere's far away.
 // (`mk`: home coordinates in km)
-float wm_continent_globe(vec2 mk, vec3 G) {
+float wm_continent_globe(vec2 mk, vec3 G, vec2 detail) {
     float wC = smoothstep(1800.0, 3200.0, length(mk));
-    float v = wC < 1.0 ? wm_continent(mk) : 0.0;
-    if (wC > 0.0) v = mix(v, wm_continent3(G), wC);
+    float v = wC < 1.0 ? wm_continent(mk, detail) : 0.0;
+    if (wC > 0.0) v = mix(v, wm_continent3(G, detail), wC);
     return v;
 }
+float wm_continent_globe(vec2 mk, vec3 G) { return wm_continent_globe(mk,G,vec2(1.)); }
 float wm_ranges_globe(vec2 mk, vec3 G) {
     float wC = smoothstep(1800.0, 3200.0, length(mk));
     float v = wC < 1.0 ? wm_ranges(mk) : 0.0;

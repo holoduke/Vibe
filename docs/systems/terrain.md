@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Distant land and sea
+
+The sky pass and the terrain fade use the same projected pixel size. `render/frame.cpp` passes the vertical width of a render pixel at one metre in `u_exposure.misc.y`. `planet_detail.glsl` scales it by distance and accounts for the area a grazing ray covers. The final pass can run at a different resolution and still choose the same amount of detail.
+
+`compose_planet.glsl` samples the terrain height and the shared summer snow line while the hills are visible. As they shrink, regional fields take over. Their gradients give the slopes a sunward and a shaded side. Summer snow concentrates on crests. The map controls the shelf around the coast and inland lakes keep their seasonal colour. Only distant colour uses the filtered coastline in `world_map.glsl`. Ground heights still use every bay and cove. The [cloud pass](rendering.md#clouds-from-the-ground-to-orbit) measures the width of its own rays and blends small towers into the coverage of their weather front.
+
+Local exposure measures the scene before the final terrain blend. To avoid a bright arc at the end of the terrain draw distance, `compose.frag` uses global exposure across that join and eases local contrast back in on both sides. At the geometric horizon the surface fades into the sky as seen from an aircraft. In orbit the atmosphere on both sides of the limb shares a tangent colour and optical depth. The star pass skips rays below that horizon before evaluating sky brightness.
+
+For visual checks use a coastal view at 13.5 km, a downward view from 36 to 100 km, an oblique view at 620 km and a full globe at dusk. Keep the camera, clock and wind fixed between captures. The renderer tests in `tests/test_renderer_budget.cpp` cover resolution, grazing rays, the horizon and the cloud transition.
+
 ## Landscape colour and plant placement
 
 The ground and grass share the palette in `scene_ubo.glsl`. Two rotated fields carry the dry and wet colours across the meadow and its blades. Above 42 m the upland palette gradually takes over. The two existing noise samples that control bare ground and snow also vary the mix of moss, straw and exposed rock. Their product still sets the snow line. The grass mask, the snow mask and the shape of the land stay unchanged. Outside the central grass map, the same fields that warp the turf patches also vary their green cover and brightness.

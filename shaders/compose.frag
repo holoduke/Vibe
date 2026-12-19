@@ -23,7 +23,7 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     vec4 planet;         // xy: the camera's place on the map (km), z: water level (m), w: snow on the ground 0..1 (written by the CPU every frame)
     vec4 hl0;            // the landscape's height layers (m): sand->grass start, end, grass->dirt start, end
     vec4 hl1;            // dirt->rock start, end, rock->snow start, end
-    vec4 misc;           // x: top of the local cloud layer (m), y: cloud coverage, z: cloud size, w: metres the wind has carried the clouds
+    vec4 misc;           // x: top of the local cloud layer (m), y: render pixel width at 1 m
     vec4 misc2;          // x: base of the local cloud layer (m), y: the hour angle (radians, 0 at noon): how far the sky has turned (stars); z, w and sun_land.w: the second site's place on the planet (unit vector x, y, z; all 0 = none)
     vec4 sun_land;       // rgb: the sunlight on the landscape (scene.sun_color.rgb x intensity)
     // The globe (engine/globe.h): the frame at the camera's ground point - the planet-frame
@@ -185,24 +185,29 @@ vec3 atmo_sky(vec3 dir) {
     float space = smoothstep(40.0, 110.0, pc.atmo.z - 6360.0);
     // (rays that reach the ground get the same treatment from a few km up: the LUT's
     // below-horizon value is a generic lit ground under haze, which hid the surface)
-    float w_hit = max(space, pl.a);
     if (space > 0.0 || pl.a > 0.0) {
         const float Rg = 6360.0;
         float r = pc.atmo.z;
         float bq = r * dir.y;
-        float d_min = sqrt(max(r * r - bq * bq, 0.0));            // closest the ray comes to the centre
-        vec3  air = vec3(0.20, 0.42, 1.0) * atmo_sun_illum();
-        vec3  veil = vec3(0.0);
-        if (pl.a > 0.0) {
-            // looking at the ground: more air toward the limb
-            vec3 Pn = normalize(vec3(0.0, r, 0.0) + dir * (-bq - sqrt(max(bq * bq - (r * r - Rg * Rg), 0.0))));
-            float slant = 1.0 / max(dot(Pn, -dir), 0.08);
-            veil = air * 0.010 * min(slant, 9.0) * smoothstep(-0.12, 0.25, dot(Pn, sun)) * (1.0 - exp(-(r - Rg) / 8.0));   // only the air below the eye
-        } else if (bq < 0.0) {
-            vec3 Pl = normalize(vec3(0.0, r, 0.0) - dir * bq);
-            veil = air * 0.11 * exp(-max(d_min - Rg, 0.0) / 14.0) * smoothstep(-0.25, 0.2, dot(Pl, sun));
+        vec3 veil = vec3(0.0);
+        if (bq < 0.) {
+            // Use the surface normal below the limb and the closest point
+            // on a grazing ray above it. Both have the same colour, solar
+            // elevation and optical depth at the tangent.
+            float disc_km2 = bq*bq - (r-Rg)*(r+Rg);
+            float chord = sqrt(max(disc_km2,0.));
+            float mu = chord / Rg;
+            vec3 normal = normalize(vec3(0.,r,0.) - dir*(bq+chord));
+            float solar = dot(normal,sun);
+            float height = max(sqrt(max(r*r-bq*bq,0.))-Rg,0.);
+            float column = inversesqrt(mu*mu+.0081) * exp(-height/12.) * (1.-exp(-(r-Rg)/8.));
+            vec3 air = mix(vec3(.18,.39,1.),vec3(.35,.63,1.),smoothstep(3.,11.,column));
+            float dusk = 1.-smoothstep(.0,.125,abs(solar+.018));
+            air = mix(air,vec3(1.,.34,.105),dusk*(.64*space)*exp(-height/9.));
+            veil = air * atmo_sun_illum() * (.0095 * column * smoothstep(-.19,.22,solar));
+            pl.a *= planet_horizon(mu,r-Rg,space);
         }
-        sky = mix(sky, veil, pl.a > 0.0 ? w_hit : space);
+        sky = mix(sky, veil, max(space,pl.a));
     }
     if (pl.a > 0.0) sky += pl.rgb * pl.a;
     return sky;
@@ -237,7 +242,7 @@ vec3 star_sky_dir(vec3 ldir) {
     float c = cos(H), s = sin(H);
     return normalize(pd * c + cross(P, pd) * s + P * (dot(P, pd) * (1.0 - c)));
 }
-vec3 star_field(vec3 ldir, vec3 dir, float px, float t, float cover) {
+vec3 star_field(vec3 ldir, vec3 dir, float px, float t, float cover, float y_rel) {
     // (below the REAL horizon only - see the end of this function)
     if (ldir.y < -0.01 - sqrt(max(1.0 - (6360.0 * 6360.0) / (pc.atmo.z * pc.atmo.z), 0.0))) return vec3(0.0);
     // The star map covers the upper half of the sky. Below the horizontal (seen from high up: the
@@ -278,9 +283,7 @@ vec3 star_field(vec3 ldir, vec3 dir, float px, float t, float cover) {
     // Extinction: dimmer near the horizon, but visible right down to it.
     // (measured from the real horizon: from high up it lies well below the horizontal, and with a
     // fixed cut at the horizontal there was a ring without stars around the planet)
-    float y_hor = -sqrt(max(1.0 - (6360.0 * 6360.0) / (pc.atmo.z * pc.atmo.z), 0.0));
-    float y_rel = ldir.y - y_hor;
-    return sum * mix(0.40, 1.0, smoothstep(0.0, 0.35, y_rel)) * smoothstep(-0.01, 0.015, y_rel);
+    return sum * mix(0.40, 1.0, smoothstep(0.0, 0.35, y_rel)) * smoothstep(0.0, 0.015, y_rel);
 }
 // Aerial perspective at world distance d_km: rgb in-scatter (unit sun),
 // a = transmittance. Slices are quadratic in distance (atmosphere.comp).
@@ -954,6 +957,8 @@ void main() {
     vec3 hdr_sky = (edge_w >= 1.0) ? hdr : edge_sky;
     vec3 hdr_obj = (edge_w >= 1.0) ? vec3(0.0) : hdr - edge_sky;
     float obj_w  = 1.0 - edge_w;
+    float planet_w = 0.0;
+    float ltm_strength = pfx.d.ltm.x;
 
     // Aerial perspective (physical sky): in-scatter + extinction between
     // the camera and every geometry pixel - the distance haze that ties
@@ -987,7 +992,7 @@ void main() {
         bool in_air = obj_depth < 0.99998 && view_ray(uvp).y < -1e-4 &&
                       obj_dist < 0.6 * max(alt_m - 220.0, 0.0) / max(-view_ray(uvp).y, 1e-4);
         in_air = in_air || (obj_depth < 0.99998 && view_ray(uvp).y >= -1e-4 && alt_m > 3000.0);
-        if (!uw && !in_air && pc.atmo.x > 0.5 && alt_m > 100.0 && obj_w > 0.0 && obj_depth > 0.9995) {
+        if (!uw && !in_air && pc.atmo.x > 0.5 && alt_m > 100.0 && alt_m < 60000.0 && obj_depth > 0.9995) {
             vec3 pdir = view_ray(uvp);
             if (pdir.y < -1e-4) {
                 float fl = clamp(1500.0 + alt_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, alt_m));
@@ -997,25 +1002,43 @@ void main() {
                 // plain tens of km away, and was faded out as if it were that far (a white band
                 // for a distance between 100 and 300 m up).
                 float tp = max(alt_m - 220.0, 0.0) / (-pdir.y);
-                float wf = smoothstep(0.45 * fl, 0.92 * fl, tp);
-                if (wf > 0.0) {
+                float range = tp / max(fl, 1.);
+                float wf = smoothstep(0.45, 0.92, range);
+                // The local exposure map was metered before this blend. On
+                // one side it saw dark terrain, on the other the bright
+                // atmosphere. Use the common global curve across the join
+                // and restore local contrast gradually on either side.
+                float join = wf * (1.-smoothstep(1.05,1.85,range)) * smoothstep(220.,1200.,alt_m);
+                ltm_strength *= 1.-join;
+                // At the last terrain texel, upscaled coverage can say
+                // pure sky while one depth tap still belongs to the dark
+                // terrain underneath. Resolve both shares with the same
+                // radiance there. Leave silhouettes in front of it alone.
+                float nearest = min(min(center_depth.x,center_depth.y),min(center_depth.z,center_depth.w));
+                bool rim = edge_w > 0. && nearest >= .99998 && nearest < .9999999 && alt_m > 1200.;
+                if (wf > 0.0 && (obj_w > 0. || rim)) {
                     // Into the far field's LAND, and only as far as that has come in (100 - 220 m: on the
                     // ground the landscape ends as it always did). Not into atmo_sky() while it is coming
                     // in: the rest of that is the sky model's below-horizon value, a bright white - the
                     // distance washed out to a white band between 100 and 300 m.
-                    vec4 plc = planet_surface(pdir, normalize(pc.sun_dir.xyz));
-                    // (blended in over the next few hundred metres of climb. This was a switch the
-                    // moment the far field had fully come in, at ~220 m: the far distance changed
-                    // colour from one frame to the next - a sudden blue haze on the way up.)
-                    vec3 tgt = plc.rgb;
-                    if (plc.a >= 0.999) tgt = mix(plc.rgb, atmo_sky(pdir), smoothstep(220.0, 700.0, alt_m));
+                    vec3 tgt;
+                    if (alt_m < 700.) {
+                        vec4 plc = planet_surface(pdir, normalize(pc.sun_dir.xyz));
+                        wf *= plc.a;
+                        tgt = plc.rgb;
+                        if (plc.a >= .999) tgt = mix(plc.rgb,atmo_sky(pdir),smoothstep(220.,700.,alt_m));
+                    } else {
+                        tgt = atmo_sky(pdir);
+                    }
                     // The near side of the terrain fade already contains
                     // clouds. Carry them on the far side at the same UV.
                     if (pc.atmo.x > 1.5 && alt_m > u_exposure.misc2.x) {
                         vec4 cl = sky_cloud(uvp);
                         tgt = tgt * (1.0 - cl.a) + cl.rgb;
                     }
-                    hdr_obj = mix(hdr_obj, tgt * obj_w, wf * plc.a);
+                    hdr_obj = mix(hdr_obj, tgt * obj_w, wf);
+                    if (rim) hdr_sky = mix(hdr_sky,tgt * edge_w,wf);
+                    planet_w = wf * obj_w;
                 }
             }
         }
@@ -1030,14 +1053,17 @@ void main() {
         float star_k = fract(pc.flare_params2.w) / 0.45;
         if (star_k > 0.002) {
             vec3 sdir = view_ray(uvp);
-            float sky_l = dot(atmo_sky(sdir), vec3(0.2126, 0.7152, 0.0722));
+            // Test the geometric horizon first. The planet already fills
+            // those pixels, and sampling the sky there shades it again.
+            float y_rel = sdir.y - planet_skyline(pc.atmo.z,6360.);
+            float sky_l = y_rel > 0. ? dot(atmo_sky(sdir), vec3(0.2126, 0.7152, 0.0722)) : 1.;
             float night_k = 1.0 - smoothstep(0.004, 0.05, sky_l);
             if (night_k > 0.0) {
                 float cla = pc.atmo.x > 1.5 ? textureLod(u_clouds, sample_uv, 0.0).a : 0.0;
                 float px = length(view_ray(uvp + vec2(pc.viewport.z, 0.0)) - sdir);
                 float cover = clamp((pc.atmo.x - 2.0) / 0.4, 0.0, 1.0);
                 float tclock = fract(pc.sky_color.w) / 0.49 * 64.0;
-                vec3 st = star_field(sdir, star_sky_dir(sdir), px, tclock, cover);
+                vec3 st = star_field(sdir, star_sky_dir(sdir), px, tclock, cover, y_rel);
                 hdr_sky += st * (0.11 * star_k * night_k * edge_w * (1.0 - cla) * (1.0 - cla));
             }
         }
@@ -1262,7 +1288,7 @@ void main() {
     // hard-edged rectangles of gain wherever the picture is bright and flat (lamp halos in fog
     // at night). Four bilinear taps one texel out on the diagonals = a 4x4 tent mean; the
     // slope is kept >= 0 (a negative one would invert local contrast).
-    if (pfx.d.ltm.x > 0.0 && pfx.d.ltm2.y > 0.5) {
+    if (ltm_strength > 0.0 && pfx.d.ltm2.y > 0.5) {
         // (2026-12-07, the edge-aware path: ltm_base.comp) the gain of the 4 x 4 nearest low-resolution texels, each by a tent
         // two texels wide and by how near its luma is to this pixel's - a sky pixel beside a dark roof takes the sky's gain.
         // (2 x 2 was too few: where all four held some of the edge, a sky pixel took their gain - darker squares by the twigs)
@@ -1283,14 +1309,14 @@ void main() {
             float wq = dd.x * dd.y * (exp(-0.5 * dl * dl) + 1e-4);
             gs += wq * q.x; ws += wq;
         }
-        mapped = pfx_ltm_apply_gain(mapped, gs / max(ws, 1e-6), pfx.d.ltm.x);
-    } else if (pfx.d.ltm.x > 0.0) {
+        mapped = pfx_ltm_apply_gain(mapped, gs / max(ws, 1e-6), ltm_strength);
+    } else if (ltm_strength > 0.0) {
         vec2 luv = gl_FragCoord.xy * pc.viewport.zw;
         vec2 lt = 1.0 / vec2(textureSize(u_ltm, 0));
         vec2 lab = 0.25 * (textureLod(u_ltm, luv + vec2(-lt.x, -lt.y), 0.0).xy + textureLod(u_ltm, luv + vec2(lt.x, -lt.y), 0.0).xy
                          + textureLod(u_ltm, luv + vec2(-lt.x,  lt.y), 0.0).xy + textureLod(u_ltm, luv + vec2(lt.x,  lt.y), 0.0).xy);
         lab.x = max(lab.x, 0.0);
-        mapped = pfx_ltm_apply(mapped, lab, pfx.d.ltm.x);
+        mapped = pfx_ltm_apply(mapped, lab, ltm_strength);
     }
     // Tone controls applied post-tonemap, pre-sRGB. Order: brightness
     // (linear scale) -> contrast (pivot around 0.5) -> gamma curve.
@@ -1429,9 +1455,9 @@ void main() {
         // band at several hundred nits - in the picture (and the screenshots, which clip above paper white) the same white.
         // The sky's share of a pixel keeps the SDR grading (paper-relative: a bright, graded haze); only the sun and the glow
         // round it (about 6 degrees) are still expanded. Geometry is untouched.
-        if (edge_w > 0.0) {
+        if (edge_w + planet_w > 0.0) {
             float sun_k = smoothstep(0.995, 0.99996, dot(view_ray(gl_FragCoord.xy * pc.viewport.zw), normalize(pc.sun_dir.xyz)));
-            P = mix(P, mix(1.0, P, sun_k), clamp(edge_w, 0.0, 1.0));
+            P = mix(P, mix(1.0, P, sun_k), clamp(edge_w + planet_w, 0.0, 1.0));
         }
         float Y = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
         float y = clamp(Y, 0.0, 1.0);

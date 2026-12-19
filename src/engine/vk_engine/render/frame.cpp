@@ -459,8 +459,9 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
                                rt_.terrain_h_dirt_rock_start, rt_.terrain_h_dirt_rock_end, rt_.terrain_h_rock_snow_start, rt_.terrain_h_rock_snow_end,
                                // the local cloud layer's top (m): above it the clouds are composited over the land too
                                (rt_.clouds_enabled && rt_.sky_mode == 1) ? glm::clamp(rt_.cloud_base_m, 400.0f, 8000.0f) + glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f) : 1.0e9f,
-                               // ... and the weather field of clouds.comp (coverage, cloud size, metres the wind has carried it)
-                               glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f), glm::clamp(rt_.cloud_scale, 0.3f, 4.0f), float(cloud_->travel),
+                               // Width of one render pixel at a metre. Keep the sky and terrain fade
+                               // in step when the last composition pass runs at output resolution.
+                               2.f / std::max(1.f, float(render_extent_.height) * std::abs(current_frame_view_.proj[1][1])), 0.f, 0.f,
                                // the layer's base (m): from above it the clouds are in front of the land
                                (rt_.clouds_enabled && rt_.sky_mode == 1) ? glm::clamp(rt_.cloud_base_m, 400.0f, 8000.0f) : 1.0e9f, 
                                // the hour angle: how far the sky has turned (the stars, compose.frag star_sky_dir)

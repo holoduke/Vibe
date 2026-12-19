@@ -8,16 +8,42 @@
 // This is the far field only - the landscape you walk on is still the
 // 2 km tile; see docs/ARCHITECTURE.md "Leaving the planet".
 float pl_hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float pl_noise(vec3 x) {
-    vec3 i = floor(x), f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(pl_hash(i), pl_hash(i + vec3(1, 0, 0)), f.x), mix(pl_hash(i + vec3(0, 1, 0)), pl_hash(i + vec3(1, 1, 0)), f.x), f.y),
-               mix(mix(pl_hash(i + vec3(0, 0, 1)), pl_hash(i + vec3(1, 0, 1)), f.x), mix(pl_hash(i + vec3(0, 1, 1)), pl_hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+#include "planet_detail.glsl"
+#include "snow_line.glsl"
+
+// Value and analytic gradient from the same eight corners. Derivatives
+// follow the planet instead of the camera or the current map chart.
+vec4 pl_noise_gradient(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    vec4 a = vec4(pl_hash(i), pl_hash(i + vec3(1,0,0)), pl_hash(i + vec3(0,1,0)), pl_hash(i + vec3(1,1,0)));
+    vec4 b = vec4(pl_hash(i + vec3(0,0,1)), pl_hash(i + vec3(1,0,1)), pl_hash(i + vec3(0,1,1)), pl_hash(i + 1.0));
+    vec4 c = mix(a,b,u.z);
+    vec2 y = mix(c.xz,c.yw,u.x);
+    vec4 dz = b - a;
+    vec2 z = mix(dz.xz,dz.yw,u.x);
+    vec3 g = vec3(mix(c.y-c.x,c.w-c.z,u.y), y.y-y.x, mix(z.x,z.y,u.y));
+    return vec4(mix(y.x,y.y,u.y), g * (6.0*f*(1.0-f)));
 }
-float pl_fbm(vec3 p) {
-    float a = 0.5, s = 0.0;
-    for (int i = 0; i < 6; ++i) { s += a * pl_noise(p); p = p * 2.03 + 11.7; a *= 0.5; }
-    return s;
+float pl_noise(vec3 p) { return pl_noise_gradient(p).x; }
+
+// Sample in planet kilometres. Each disappearing octave tends to its
+// mean colour and a flat normal, so the land stays the same brightness.
+vec4 pl_bands(vec3 p, float footprint, int octaves) {
+    vec4 h = vec4(.5,0,0,0);
+    float amplitude = .54, slope = .55;
+    for (int i = 0; i < octaves; ++i) {
+        float w = planet_resolve(footprint,1.0);
+        if (w <= 0.) break;
+        vec4 n = pl_noise_gradient(p);
+        h.x += (n.x - .5) * (amplitude * w);
+        h.yzw += n.yzw * (slope * w);
+        p = p * 2.03 + 11.7;
+        footprint *= 2.03;
+        amplitude *= .5;
+        slope *= .86;
+    }
+    return h;
 }
 // The landscape's own height formula (terrain_rm_heightfield.glsl terrainM,
 // without the castle plateau and the editor's sculpting), with as many
@@ -108,34 +134,58 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     vec2 m = Rg * Nf.xz * (sth > 1e-5 ? th / sth : 1.0);
     vec3 Pf = Nf * Rg;
     // The map: continents from noise on the sphere; the place we stand on is land.
-    float wm_v = wm_continent_globe(m, Nf);                      // the world map: > 0 land, < 0 sea
-    float land = smoothstep(-0.012, 0.012, wm_v);
-    land = mix(1.0, land, smoothstep(1.45, 1.9, length(m)));     // (home itself is the landscape, lakes and all)
-    float high = wm_ranges_globe(m, Nf) * smoothstep(2.6, 6.0, length(m));    // the world map's high ranges (home's own mountains: the landscape)
-    float lat = abs(Nf.z);                                     // a pole along z: ice caps
-    float detail = pl_fbm(Nf * 60.0);
-    vec3 forest = mix(vec3(0.045, 0.085, 0.030), vec3(0.090, 0.110, 0.045), detail);
-    vec3 dry    = vec3(0.21, 0.17, 0.10);
-    vec3 rock   = vec3(0.16, 0.15, 0.14);
-    // Country-sized and field-sized variation (visible from an aircraft's height).
-    float region = pl_fbm(Pf * 0.045 + 3.0), field = pl_fbm(Pf * 0.55 + 9.0);
-    forest *= 0.70 + 0.75 * field;
-    vec3 col = mix(forest, dry * (0.75 + 0.5 * field), smoothstep(0.42, 0.70, 0.5 * pl_noise(Nf * 9.0 + 3.0) + 0.5 * region) * (1.0 - high));
-    col = mix(col, rock, high * 0.8);
-    float snow = max(high * high * 0.55 * smoothstep(0.40, 0.80, detail + 0.3 * high), smoothstep(0.80, 0.90, lat + 0.08 * detail));   // on the ranges; and the polar caps
-    col = mix(col, vec3(0.80, 0.83, 0.88), snow);
-    vec3 sea = mix(vec3(0.010, 0.035, 0.075), vec3(0.030, 0.105, 0.120), smoothstep(-0.07, 0.0, wm_v));   // deep; shallows along the coast
-    // The middle distance: the country around home, from the landscape's own
-    // heights (out to some 50 km, and only while the view resolves them).
-    vec3 nl = N;                                               // the ground's normal for the sunlight
     float md = length(m);
-    float foot = t * 1.2 / max(dot(N, -dir), 0.08);            // metres of ground under one pixel
+    float foot = planet_footprint(t*1000., u_exposure.misc.y, dot(N,-dir));
+    vec2 detail = vec2(planet_resolve(foot,38000.),planet_resolve(foot,1750.));
+    float wm_v = wm_continent_globe(m, Nf, detail);             // > 0 land, < 0 sea
+    float pixel_km = foot * .001;
+    float shore = .012 + .027 * smoothstep(.5,12.,pixel_km);
+    float land = smoothstep(-shore,shore,wm_v);
+    land = mix(1.0, land, smoothstep(1.45, 1.9, md));
     float octf = clamp(log2(333.0 / max(2.0 * foot, 1e-3)) + 1.0, 0.0, 6.0);
-    // (the home country reaches far: from the heights where its edge would be in view the
-    // raymarched landscape must not end in a different-looking planet)
-    float w_home = 1.0 - smoothstep(350.0, 900.0, md);
-    // (anywhere on the planet: the land's own heights wherever the view resolves them)
     float w_mid = smoothstep(0.3, 2.0, octf);
+
+    // Climate, highland relief and local cover each have their own scale.
+    // Once individual peaks are smaller than a pixel, keep their regional
+    // colour and ridges instead of lighting a single summit per pixel.
+    float lat = abs(Nf.z);
+    float climate = pl_bands(Pf / 850. + 5.2, pixel_km / 850., 5).x;
+    vec4 relief = pl_bands(Pf / 105. + 3., pixel_km / 105., 5);
+    float field = pl_bands(Pf / 3.2 + 9., pixel_km / 3.2, 4).x;
+    // Narrow folds run across the broader ranges. Rotate their lattice
+    // and transform its gradient back before projecting to the surface.
+    const mat3 turn = mat3(.8,0.,.6, 0.,1.,0., -.6,0.,.8);
+    vec4 folds = pl_bands((turn * Pf) / 17. + 13.2, pixel_km / 17., 4);
+    float resolved = planet_resolve(foot, 3200.);
+    float ranges = resolved > 0. ? wm_ranges_globe(m, Nf) * smoothstep(2.6,6.,md) : 0.;
+    float highland = smoothstep(.39,.75,relief.x*.67 + climate*.33);
+    float high = mix(highland, .78*ranges + .22*highland, resolved);
+    float ridge = 1. - smoothstep(.0,.20,abs(folds.x-.52));
+    float arid = smoothstep(.43,.71,climate + .18*(relief.x-.5) + .09*(field-.5))
+               * smoothstep(.005,.15,wm_v) * (1.-smoothstep(.55,.82,lat));
+    vec3 forest = mix(vec3(.021,.055,.022),vec3(.078,.132,.047),smoothstep(.2,.8,field + .32*(relief.x-.5)));
+    vec3 soil = mix(vec3(.147,.104,.057),vec3(.33,.222,.122),field);
+    vec3 col = mix(forest,soil,arid);
+    col = mix(col,mix(vec3(.065,.060,.046),vec3(.142,.126,.100),ridge),high*(.29+.39*ridge));
+    float ice = smoothstep(.795,.915,lat + (climate-.5)*.16 + (relief.x-.5)*.052);
+    // Only the crests carry summer snow. The range mask alone covers
+    // entire valleys and used to paint a white patch on every highland.
+    float peaks = high * high * ridge * ridge * (.014 + .10*highland);
+    float snow = max(ice, mix(peaks, .87, clamp(u_exposure.planet.w,0.,1.)));
+    col = mix(col, vec3(.79,.84,.9), snow);
+    // Deeper water absorbs red first. Keep broad changes in water colour
+    // at orbital distances and let the existing coastline define the shelf.
+    float shelf = smoothstep(-.097,-.003,wm_v + .038*(relief.x-.5));
+    float shoal = smoothstep(-.033,.002,wm_v + .010*(field-.5));
+    vec3 deep = mix(vec3(.004,.012,.038),vec3(.006,.034,.077),smoothstep(.19,.81,climate + .33*(relief.x-.5)));
+    vec3 sea = mix(deep, vec3(.009,.077,.113), shelf*.86);
+    sea = mix(sea, vec3(.032,.174,.165), shoal*.76);
+    sea = mix(sea,vec3(.66,.77,.84), smoothstep(.85, .96, lat + .12*(climate-.5) + .06*(relief.x-.5)));
+    // Project the regional gradient into the local tangent plane. The
+    // true terrain normal takes over as its height samples become visible.
+    vec3 grad = relief.yzw + (folds.yzw * turn) * clamp((.52-folds.x)*22.,-1.,1.);
+    grad -= Nf * dot(grad,Nf);
+    vec3 nl = normalize(N - (grad * gF) * ((.085 + .37*high) * land * (1.-w_mid)));
     vec3 tXc = vec3(1.0, 0.0, 0.0), tZc = vec3(0.0, 0.0, 1.0);    // the map's east and south at the point, in the view's frame
     if (w_mid > 0.0) {
         vec2 wp = m * 1000.0;
@@ -147,39 +197,37 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         float h0 = pl_terrain(wp, Nf, Dp, octf);
         float hx = pl_terrain(wp + vec2(e, 0.0), Nf, Dp + tXp * e, octf), hz = pl_terrain(wp + vec2(0.0, e), Nf, Dp + tZp * e, octf);
         vec3 tn = normalize(vec3(h0 - hx, e, h0 - hz));
-        // Away from home the country varies by region: lowlands (greener, more water) and highlands (more snow).
-        // (Nothing within 120 km of home: that is where the raymarched landscape is seen and cross-fades into this -
-        // with other heights here the two did not line up, and hollows and snow hopped as the fade band moved.)
         float wl = u_exposure.planet.z, gsnow = u_exposure.planet.w;
-        float patchn = pl_noise(vec3(wp * 0.004, 1.3)), fine = pl_noise(vec3(wp * 0.05, 4.1));
+        float patchn = .5, fine = .5;
+        if (foot < 130.) patchn += (pl_noise(vec3(wp*.005,1.3))-.5) * planet_resolve(foot,200.);
+        if (foot < 16.25) fine += (pl_noise(vec3(wp*.04,4.1))-.5) * planet_resolve(foot,25.);
         // The landscape's own height layers: sand, grass (wooded), dirt, rock, snow.
         vec4 ha = u_exposure.hl0, hb = u_exposure.hl1;
         float hn = h0 + (fine - 0.5) * 5.0;                                                 // ragged borders
         vec3 g = mix(vec3(0.030, 0.055, 0.026), vec3(0.070, 0.092, 0.040), patchn) * (0.75 + 0.5 * fine);
+        g = mix(g, forest, .27 + .50*smoothstep(12.,145.,foot));
         vec3 rockc = vec3(0.17, 0.16, 0.145) * (0.8 + 0.4 * fine);
         vec3 mc = mix(vec3(0.30, 0.26, 0.18), g, smoothstep(ha.x, ha.y, hn));
         mc = mix(mc, mix(g, vec3(0.16, 0.125, 0.085), 0.30), smoothstep(ha.z, ha.w, hn));    // (the dirt band is wooded too)
         mc = mix(mc, rockc, max(smoothstep(hb.x, hb.y, hn), smoothstep(0.16, 0.40, 1.0 - tn.y)));
-        mc = mix(mc, vec3(0.80, 0.83, 0.88), smoothstep(hb.z, hb.w, hn) * smoothstep(0.45, 0.75, tn.y));
+        // The summer line and slope mask are shared with the walkable
+        // ground. Each noise band tends to .5 when no longer resolved.
+        float summit = snow_summer(h0, fine * patchn, tn.z) * smoothstep(.3,.7,tn.y);
+        mc = mix(mc, vec3(0.80, 0.83, 0.88), summit);
         mc = mix(vec3(0.30, 0.26, 0.18), mc, smoothstep(wl + 0.4, wl + 2.5, h0));          // the sand at the water's edge
         mc = mix(mc, vec3(0.80, 0.83, 0.88), gsnow * smoothstep(0.55, 0.85, tn.y));         // snow lying on it
         float wet = 1.0 - smoothstep(wl - 0.3, wl + 0.3, h0);
         vec3 lake = mix(vec3(0.012, 0.045, 0.060), vec3(0.62, 0.70, 0.76), smoothstep(0.5, 0.9, gsnow));   // frozen in winter
         mc = mix(mc, lake, wet);
+        // Inland water follows the seasonal lake colour. In the ocean the
+        // actual depth of the seabed separates shallows from deep water.
+        float inland = smoothstep(.008,.045,wm_v);
+        float bank = smoothstep(wl-16.,wl-.2,h0);
+        vec3 coast = mix(sea,vec3(.039,.178,.152),bank*.68);
         col = mix(col, mc, w_mid);
-        sea = mix(sea, lake, w_mid);
+        sea = mix(sea, mix(coast, lake, inland), w_mid);
         land = mix(land, 1.0 - wet * (1.0 - smoothstep(0.5, 0.9, gsnow)), w_mid);
-        nl = normalize(N + (tXc * tn.x + tZc * tn.z) * (w_mid * (1.0 - wet)));
-    }
-    // Where the view no longer resolves those heights (shallow, far): the same country's average look, not the generic map.
-    {
-        float w_avg = w_home * (1.0 - smoothstep(0.3, 2.0, octf));
-        // how much of it lies above the snow line: most of home, little of the low country beyond
-        float snow_share = mix(smoothstep(160.0, 40.0, u_exposure.hl1.z) * mix(1.0, 0.18, smoothstep(1.5, 4.0, md)), 1.0, u_exposure.planet.w);
-        // (the land's own colours from above, with the share of snow it has - not a flat grey: from
-        // orbit the home country stood out as a pale block against the rest of the continent)
-        vec3 avg = mix(col, vec3(0.80, 0.83, 0.88), snow_share * 0.92);
-        col = mix(col, avg, w_avg);               // (the land's colour; where there is sea is the sea map's to say)
+        nl = normalize(nl + (tXc * tn.x + tZc * tn.z) * (w_mid * (1.0 - wet)));
     }
     col = mix(sea, col, land);
     // The sites (engine/globe.h Site), so that they can be told from high up and from orbit.
@@ -220,9 +268,12 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     // (the sites' lanterns: lit where it is night at that spot, hidden by cloud)
     // (pc.sun_dir is the moon at night: go by how much light there is)
     lit += vec3(1.0, 0.62, 0.28) * (site_glow * (1.0 - smoothstep(0.05, 0.6, dot(atmo_sun_illum(), vec3(0.2126, 0.7152, 0.0722)))) * 0.9);
-    // Sea glint.
+    // Break up the reflection with the broad water pattern and let a
+    // rough outer lobe surround the much smaller specular core.
     vec3 hv = normalize(sun - dir);
-    lit += (1.0 - land) * t_sun * pow(max(dot(N, hv), 0.0), 220.0) * 0.05 * atmo_sun_illum();
+    float spec = max(dot(N,hv),0.);
+    float glint = .024*pow(spec,88.) + .085*pow(spec,560.);
+    lit += (1. - land) * t_sun * glint * (.60 + .8*field) * smoothstep(-.02,.08,ndl) * atmo_sun_illum();
     // What of it reaches the eye: T(eye -> ground) = T(ground -> space, back along the ray) / T(eye -> space, the same way).
     vec3 t_g = textureLod(u_atmo_trans, trans_uv(Rg + 0.02, max(dot(N, -dir), 0.02)), 0.0).rgb;
     vec3 t_c = textureLod(u_atmo_trans, trans_uv(r, max(-dir.y, 0.02)), 0.0).rgb;

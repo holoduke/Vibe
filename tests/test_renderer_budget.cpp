@@ -6,6 +6,7 @@
 #include "engine/render_budget.h"
 #include "engine/cloud_light.h"
 #include "../shaders/sky_math.glsl"
+#include "../shaders/planet_detail.glsl"
 #include "../shaders/foliage_occlusion.glsl"
 #include "../shaders/terrain_patch_tiles.glsl"
 #include "engine/overlay_center.h"
@@ -280,6 +281,36 @@ TEST_CASE("Render dependencies order producers first and reject ambiguous work",
     cycle.add({"b",1,2,1});
     REQUIRE_THROWS(cycle.record(0,[](auto){}));
 }
+
+TEST_CASE("Planet detail follows the projected pixel size through the terrain fade", "[renderer][planet]") {
+    using namespace planet_detail;
+    constexpr float ray = .001f;
+    CHECK(std::abs(planet_footprint(40000.f,ray,1.f)-40.f) < .001f);
+    CHECK(planet_footprint(40000.f,ray,.25f) == planet_footprint(80000.f,ray,1.f));
+    CHECK(planet_footprint(40000.f,ray,0.f) == planet_footprint(40000.f,ray,.04f));
+    CHECK(planet_footprint(40000.f,ray,1.f) == planet_footprint(80000.f,ray*.5f,1.f));
+    CHECK(planet_horizon(0.f,.2f,0.f) == 1.f);
+    CHECK(planet_horizon(0.f,12.f,0.f) == 0.f);
+    CHECK(planet_horizon(.14f,12.f,0.f) == 1.f);
+    CHECK(planet_horizon(0.f,110.f,1.f) == 1.f);
+    CHECK(planet_skyline(6360.f,6360.f) == 0.f);
+    CHECK(std::abs(planet_skyline(12720.f,6360.f) + std::sqrt(.75f)) < 1e-6f);
+    for (int i=0; i<=20; ++i) {
+        float space = float(i) * .05f;
+        CHECK(std::abs(planet_horizon(0.f,70.f,space) - space) < 1e-6f);
+    }
+    for (float period : {20.f, 250.f, 1800.f, 9000.f, 120000.f}) {
+        float last = 1.f;
+        for (int i=0; i<=100; ++i) {
+            const float w = planet_resolve(period * float(i) * .01f, period);
+            REQUIRE(w <= last);
+            REQUIRE(last - w < .036f);
+            last = w;
+        }
+        CHECK(last == 0.f);
+    }
+}
+
 TEST_CASE("Cloud shell entry stays precise within centimetres of the layer", "[renderer][cloudlight]") {
     constexpr float R = 6360000.f;
     for (float layer : {400.f, 1397.f, 8381.f, 20000.f}) {
@@ -326,6 +357,8 @@ TEST_CASE("Orbital clouds retain their opacity and are filtered by projected siz
     CHECK(cloud_air_path(9000000.f,9000000.f,1.f) == 8000.f);
     CHECK(cloud_air_path(9000000.f,9000000.f,.25f) == 32000.f);
     CHECK(cloud_unresolved(300.f,1.f,11000.f) == 0.f);
+    CHECK(cloud_unresolved(1400.f,1.f,11000.f) > .5f);
+    CHECK(cloud_unresolved(2400.f,1.f,11000.f) == 1.f);
     CHECK(cloud_unresolved(10000.f,1.f,11000.f) == 1.f);
     CHECK(cloud_unresolved(1500.f,.2f,11000.f) > cloud_unresolved(1500.f,1.f,11000.f));
     for (float path : {300.f, 2500.f, 6984.f, 12000.f}) {

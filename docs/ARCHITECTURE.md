@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Distant land and sea](systems/terrain.md#distant-land-and-sea) describes how terrain, clouds, coastlines and the atmosphere change with the size of a pixel during ascent.
+
 - 2026-12-19. [Clouds from the ground to orbit](systems/rendering.md#clouds-from-the-ground-to-orbit) follows a formation across the cloud layer, the terrain fade and the planetary view.
 
 - 2026-12-19. [Woodland light and detail](systems/water-and-vegetation.md#woodland-light-and-detail) covers leaf shading, stand colour and how distant trees share the geometry budget.

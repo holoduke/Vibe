@@ -43,11 +43,12 @@ SKY_FN float cloud_air_path(float distance_m, float above_top, float incidence) 
     return distance_m * (1.f-w) + min(distance_m, column) * w;
 }
 
-// Average a field only when one cloud texel spans a sizeable fraction
-// of a formation. Grazing angles stretch the footprint along the ground.
+// One shape tile holds several towers. Blend to their mean coverage
+// while a tower is still a few cloud texels wide, before isolated bright
+// samples start drawing the regular spacing of the atlas from orbit.
 SKY_FN float cloud_unresolved(float footprint, float incidence, float cell) {
     float ratio = footprint / (cell * sqrt(max(.04f, incidence)));
-    return smoothstep(.10f, .72f, ratio);
+    return smoothstep(.04f, .21f, ratio);
 }
 
 // Keep a minimum number of samples across thin layers. Increase the step
