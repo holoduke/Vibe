@@ -1,6 +1,8 @@
 #include "engine/world_places.h"
 #include "npc/gallery.h"
 #include "engine/gallery_targets.h"
+#include "engine/gallery_weapons.h"
+#include "game/resume.h"
 #include "engine/vk_engine/people/cat_mesh.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
@@ -530,6 +532,38 @@ TEST_CASE("street cat skin is valid at each detail level", "[cats][places]") {
             CHECK(high<.68f);
         }
     }
+}
+
+TEST_CASE("Gulls Eye issues two independent guns from the arrivals side", "[places][gallery]") {
+    using namespace vibe::gallery_weapons;
+    vibe::game::Resume player;
+    player.inventory.starter = false;
+    REQUIRE(player.inventory.empty());
+    CHECK_FALSE(player.inventory.take(4, true));
+    for (const int slot : {2,3}) {
+        const auto target = pad(slot);
+        const auto eye = centre + glm::vec3(0,.42f,-1.23f);
+        CHECK(aimed_weapon(eye,glm::normalize(target-eye)) == slot);
+        for (const float z : {-3.f, 1.f}) {
+            const auto outside = centre + glm::vec3(0,.42f,z);
+            CHECK(aimed_weapon(outside,glm::normalize(target-outside)) == 0);
+        }
+        REQUIRE(player.inventory.take(slot,true));
+        CHECK_FALSE(player.inventory.take(slot,true));
+        CHECK(player.inventory.has(slot));
+        CHECK(player.inventory.available(slot));
+    }
+    std::stringstream save;
+    player.write(save);
+    auto inventory = vibe::game::Resume::read(save).inventory;
+    CHECK(inventory.slots() == ((1u<<2) | (1u<<3)));
+    CHECK_FALSE(inventory.available(2,true));
+    CHECK_FALSE(inventory.available(3,true));
+    CHECK(inventory.take(3));
+    inventory = {false};
+    CHECK(inventory.empty());
+    CHECK(inventory.available(2,true));
+    CHECK(inventory.available(3,true));
 }
 
 TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", "[places][gallery]") {

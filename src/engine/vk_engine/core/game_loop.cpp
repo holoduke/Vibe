@@ -82,7 +82,7 @@ void VulkanEngine::reset_inventory(game::Inventory inventory) {
     // Continue with the guns put away. Key 0 must bring back an owned gun.
     for (int w = 2; w <= 4; ++w) if (inventory.has(w)) { weapon_ = w; break; }
     gunfx_reset_player_ammo(inventory);
-    log::infof("[inventory] %s, station guns %u", inventory.starter ? "starter equipment" : "no kit", inventory.taken);
+    log::infof("[inventory] %s, collected weapons %u", inventory.starter ? "starter equipment" : "no kit", inventory.taken);
 }
 
 // Key presses and empty magazines can start a reload before the pose catches up to a gun switch.
@@ -140,7 +140,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
     if (ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
-    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || station_weapon_use() || talk_use() || seat_use() || spot_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
+    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || talk_use() || seat_use() || spot_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",
                    terrain_edit_mode_ ? "ON" : "OFF");

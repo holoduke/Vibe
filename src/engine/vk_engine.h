@@ -1397,10 +1397,10 @@ private:
     bool holstered_ = false;
     game::Inventory inventory_;
     void reset_inventory(game::Inventory inventory);
-    bool station_weapon_use();
-    int station_weapon_focus() const;
+    bool weapon_pickup_use();
+    game::WeaponPickup weapon_pickup_focus() const;
     bool station_weapon_origin(glm::vec3& origin) const;
-    void draw_station_weapons(VkCommandBuffer cmd, const glm::mat4& vp);
+    void draw_weapon_stands(VkCommandBuffer cmd, const glm::mat4& vp);
     bool gun_in_hand() const { return (weapon_ == 0 || weapon_ == 2 || weapon_ == 3 || weapon_ == 4) && !flashlight_on_ && !holstered_; }
     bool tablet_in_hand() const { return weapon_ == 1 && !flashlight_on_ && !holstered_; }
     // SLEEP in a bed (2026-12-05; vk_engine/player/sleep.cpp, the rules: game/sleep.h): E at a bed of a house.

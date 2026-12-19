@@ -379,7 +379,7 @@ void VulkanEngine::draw_game_hud() {
     }
     // ---------------- weapon bar (bottom centre) ----------------
     if (hs.weapon) {
-        if (const int w = station_weapon_focus()) {
+        if (const int w = weapon_pickup_focus().slot) {
             for (const auto& stand : police_station::stands) if (stand.slot == w) {
                 char prompt[80];
                 std::snprintf(prompt, sizeof(prompt), "PICK UP %s", stand.name);

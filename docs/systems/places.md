@@ -98,6 +98,17 @@ The tracked far mesh omits close details such as sandbag seams and table setting
 `home.roadnet` with `vibe_roadbake` after changing the footprint in `gallery.places`. The
 `[places][gallery]` tests check the physical sightlines and hit materials against the lane table.
 
+### Range equipment
+
+The counter behind lane 01 faces arrivals. Aim at the MR-7 or service pistol from the aisle and
+press Use (default E) to equip it with a full magazine. The range and station each issue their own
+guns. The solo checkpoint remembers empty stands independently. Arrest and death restock both sites.
+
+[The Blender kit](../../tools/gallery/line_kit.py) builds the worktop, drawers, rack, sign and lamp.
+The game draws the two gun models and their pads at [the counter coordinates](../../src/engine/gallery_weapons.h).
+Keep these together if moving the counter. Three bays have tripod scopes and the other three have
+brass trays. The small fittings, hearing protectors and target chains use distance groups.
+
 ## Airfield departure hall
 
 [The hall exporter](../../tools/airfield/departure_hall.py) runs inside [make_airfield.py](../../tools/airfield/make_airfield.py). The shared apron entrance occupies local X 150–172, Y 41–63. The corridor walls, low ceiling and roof slab all stop at `HALL_END`. The two sides of the timber ceiling follow `wing_soffit` and leave the central skylight clear. The apron doors slide open on the Y axis at X 150.18, Y 51.5. Keep the centre path clear all the way to Operations.

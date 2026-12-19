@@ -41,11 +41,12 @@ def label(body, x, y, z, size, mat='ivory'):
 
 
 fonts = {}
+exec((ROOT/'tools/gallery/line_kit.py').read_text(encoding='utf8'))
 
 
-def badge(name, x, y, z, w, h, size, mat='ink'):
+def badge(name, x, y, z, w, h, size, mat='ink', lettering='ivory'):
     cbox(mat, (x-w/2, y, z-h/2), (x+w/2, y+.05, z+h/2), .012)
-    label(name, x, y-.004, z, size)
+    label(name, x, y-.004, z, size, lettering)
 
 
 def disk(mat, x, y, z, r, sides=24):
@@ -63,7 +64,7 @@ def stand(x, distance, steel):
             u = side*half
             cbox('iron', (u-.082,-.36,-.24), (u+.082,.52,-.14), .008)
             post = 'iron' if steel else 'oak'
-            box(post, (u-.042,.09,-.14), (u+.042,.18,2.13), along=(0,0,1))
+            cbox(post, (u-.042,.09,-.14), (u+.042,.18,2.13), .006, along=(0,0,1))
             BOX((u-.042,.09,-.14), (u+.042,.18,2.13))
             beam('steel', (u,.14,.42), (u,.49,-.13), .044,.048,.004)
             cbox('steel', (u-.053,.079,-.14), (u+.053,.19,.075), .008)
@@ -80,12 +81,15 @@ def stand(x, distance, steel):
             BOX((-.685,.035,2.035), (.685,.2,2.16))
             for u in (-.21,.21):
                 tube('chrome',(u,.04,1.56),(u,.04,2.045),.024)
-                for k in range(6):
-                    tube('steel',(u,.04,1.69+k*.055),(u,.04,1.715+k*.055),.038,seg=8)
+                with zone('d54_hangers'):
+                    for k in range(6):
+                        with at(u,.04,1.706+k*.055,90*(k%2)):
+                            rope('steel',[(.023*math.cos(TAU*i/16),0,.039*math.sin(TAU*i/16))
+                                          for i in range(17)],.006,6)
             block('steel', (-.29,0,.98),(.29,.06,1.68),.018)
             box('orange',(-.272,-.002,1),(.272,0,1.66))
-            disk('ivory',0,-.004,1.32,.204,32)
-            disk('ink',0,-.006,1.32,.116)
+            disk('ivory',0,-.004,1.32,.204,64)
+            disk('ink',0,-.006,1.32,.116,48)
             for u in (-.21,.21):
                 tube('iron',(u,-.003,1.60),(u,-.03,1.60),.035,seg=6)
             with zone('d60_wear'):
@@ -325,6 +329,7 @@ def line_house():
                     tube('orange',(-u+v-.026,2.202,1.123),(-u+v+.026,2.202,1.123),.077,seg=16)
                     tube('rubber',(-u+v-.032,2.202,1.123),(-u+v+.032,2.202,1.123),.054,seg=16)
                 rope('iron',[(-u+.111*math.cos(k*math.pi/10),2.202,1.123+.157*math.sin(k*math.pi/10)) for k in range(11)],.014)
+            bay_details(u,card in (25,50,100))
         LIGHT((x,-1.2,3.21))
     # Sound barrier between the last bay and the terrace.
     solid('stone',(1.52,-4.36,-.71),(1.98,4.23,3.28))
@@ -510,6 +515,7 @@ def arrivals():
 
 arrivals()
 line_house()
+issue_counter()
 cafe()
 field()
 signage()
@@ -535,6 +541,7 @@ with (out/'gallery.col').open('w',newline='\n') as f:
         f.write('lightin %.2f 3.36 1.31 .34 spot 0 -.5 1 34 71 wash\n'%x)
     for x,_,_ in lanes:
         f.write('lightin %d 2.95 -3.64 .43 spot 0 -.54 1 39 73 sky\n'%x)
+    f.write('lightin -2 1.84 -3.27 .30 spot 0 -.94 -.34 49 76 wash\n')
     for x in bays: f.write('bay %.3f 0 -21.65 3.14159 0\n'%x)
     for x,y,w,d in beds:
         if w>1 and abs(x)>19:

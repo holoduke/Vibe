@@ -30,6 +30,7 @@
 #include "engine/net/net.h"
 #include "engine/place_package.h"
 #include "engine/police_station.h"
+#include "engine/gallery_weapons.h"
 #include "engine/resource.h"
 #include "engine/world_places.h"
 #include "engine/vk_engine/people/police_voice.h"
@@ -143,25 +144,32 @@ bool VulkanEngine::station_weapon_origin(glm::vec3& origin) const {
     return true;
 }
 
-int VulkanEngine::station_weapon_focus() const {
+game::WeaponPickup VulkanEngine::weapon_pickup_focus() const {
+    if (state_ != State::Playing || terrain_edit_mode_ || fly_mode_ || cs().own.active()) return {};
+    const auto eye = player_.eye_position(), look = player_.forward();
+    game::WeaponPickup pick;
+    if (const auto* gallery = places::home().find("gallery"); gallery && gallery->has_at) {
+        pick.slot = gallery_weapons::aimed_weapon(eye - gallery->at, look);
+        pick.range = pick.slot != 0;
+    }
     glm::vec3 origin;
-    if (state_ != State::Playing || terrain_edit_mode_ || fly_mode_ ||
-        !station_weapon_origin(origin) || cs().own.active()) return 0;
-    const int w = ps::aimed_weapon(player_.eye_position() - origin, player_.forward());
-    if (!inventory_.available(w) || story_active() || talk_active() || seat_busy() ||
-        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying()) return 0;
-    return w;
+    if (!pick.range && station_weapon_origin(origin)) pick.slot = ps::aimed_weapon(eye-origin, look);
+    if (!inventory_.available(pick.slot, pick.range) || story_active() || talk_active() || seat_busy() ||
+        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying()) return {};
+    return pick;
 }
 
-bool VulkanEngine::station_weapon_use() {
-    const int w = station_weapon_focus();
-    if (!inventory_.take(w)) return false;
+bool VulkanEngine::weapon_pickup_use() {
+    const auto pick = weapon_pickup_focus();
+    const int w = pick.slot;
+    if (!inventory_.take(w, pick.range)) return false;
     weapon_ = w;
     holstered_ = flashlight_on_ = airstrike_click_ = false;
     body_reload_left_ = fire_cooldown_ = recoil_timer_ = muzzle_flash_timer_ = 0.f;
     auto& ammo = gunfx_player_ammo(gunfx::player_slot(w));
     ammo.left = ammo.size;
-    log::infof("[station] picked up slot %d, %d rounds, inventory %u", w, int(ammo.left), inventory_.slots());
+    log::infof("[%s] picked up slot %d, %d rounds, inventory %u", pick.range ? "gallery" : "station",
+               w, int(ammo.left), inventory_.slots());
     return true;
 }
 

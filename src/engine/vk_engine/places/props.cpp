@@ -21,6 +21,8 @@
 #include "engine/world_sound.h"
 #include "engine/gltf_loader.h"
 #include "engine/police_station.h"
+#include "engine/gallery_weapons.h"
+#include "engine/world_places.h"
 #include "engine/grass.h"
 #include "engine/skybox.h"
 #include "engine/terrain.h"
@@ -404,14 +406,18 @@ void VulkanEngine::destroy_viewmodel() {
     viewmodel_proc_parts_.clear();
 }
 
-void VulkanEngine::draw_station_weapons(VkCommandBuffer cmd, const glm::mat4& vp) {
-    glm::vec3 origin;
-    if (!station_weapon_origin(origin)) return;
-    const glm::vec3 centre = origin + police_station::stands[1].centre();
+void VulkanEngine::draw_weapon_stands(VkCommandBuffer cmd, const glm::mat4& vp) {
     const auto& view = current_frame_view_;
+    glm::vec3 origin;
+    const auto* gallery = places::home().find("gallery");
+    const bool range = gallery && gallery->has_at &&
+        glm::distance(view.eye_pos, gallery->at + gallery_weapons::centre) < 28.f;
+    if (range) origin = gallery->at;
+    else if (!station_weapon_origin(origin)) return;
+    const auto centre = origin + (range ? gallery_weapons::centre : police_station::stands[1].centre());
     const glm::vec3 d = view.eye_pos - centre;
-    const glm::vec3 extent(.35f,.3f,2.f);
-    if (glm::dot(d,d) > 18.f*18.f || !aabb_visible(view.frustum, centre-extent, centre+extent)) return;
+    const auto extent = range ? glm::vec3(1.2f,.3f,.35f) : glm::vec3(.35f,.3f,2.f);
+    if ((!range && glm::dot(d,d) > 18.f*18.f) || !aabb_visible(view.frustum, centre-extent, centre+extent)) return;
     auto draw = [&](const Mesh& mesh, glm::mat4 model, glm::vec4 colour, float finish = 0.f) {
         VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &mesh.vertex_buffer, &offset);
@@ -427,7 +433,9 @@ void VulkanEngine::draw_station_weapons(VkCommandBuffer cmd, const glm::mat4& vp
     };
     const glm::vec4 metal(.062f,.085f,.115f,1.f), pad(.30f,.35f,.38f,1.f), brass(.70f,.45f,.14f,1.f);
     for (const auto& stand : police_station::stands) {
-        const auto base = glm::translate(glm::mat4(1.f), origin + stand.centre());
+        if (range && stand.slot == 4) continue;
+        auto base = glm::translate(glm::mat4(1.f), origin + (range ? gallery_weapons::pad(stand.slot) : stand.centre()));
+        if (range) base = glm::rotate(base,-1.57079633f,glm::vec3(0,1,0));
         const auto frame = glm::rotate(base,-.65f,glm::vec3(0,0,1));
         const float width = stand.width;
         auto box = [&](glm::mat4 m, glm::vec3 pos, glm::vec3 size, glm::vec4 colour) {
@@ -445,7 +453,7 @@ void VulkanEngine::draw_station_weapons(VkCommandBuffer cmd, const glm::mat4& vp
             box(frame,{-reach*.5f,hook.y,hook.x},{reach,.012f,.018f},metal);
             box(frame,{-reach,hook.y+.012f,hook.x},{.010f,.034f,.018f},metal);
         }
-        if (!inventory_.available(stand.slot)) continue;
+        if (!inventory_.available(stand.slot, range)) continue;
         if (stand.slot == 4) {
             for (const auto& p : rook_parts)
                 if (p.joint != 'S') draw(p.mesh,frame*stand_root[4],p.colour,p.finish);

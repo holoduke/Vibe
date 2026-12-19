@@ -25,7 +25,7 @@ struct Resume {
         return result;
     }
     bool valid() const {
-        return !(inventory.taken & ~Inventory::guns) && cash>=-1 && cash<=1000000000000LL && health>0 && health<=100 && slot>=-1 && slot<65536 &&
+        return !(inventory.taken & ~Inventory::stands) && cash>=-1 && cash<=1000000000000LL && health>0 && health<=100 && slot>=-1 && slot<65536 &&
             (slot>=0 ? model!=0 : !driving) && std::abs(x)<1000000 && std::abs(z)<1000000 &&
             std::abs(y)<100000 && std::abs(yaw)<=3.142f;
     }
