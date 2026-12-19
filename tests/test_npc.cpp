@@ -617,6 +617,143 @@ TEST_CASE("npc traffic: a faster car follows a slower one at a distance, and sto
     REQUIRE(w.sane());
 }
 
+TEST_CASE("Traffic gives a stationary player a smooth arc with room for both bumpers", "[traffic][walkerpass]") {
+    for (int dir : {1, -1}) {
+        npc::VehicleSpace space;
+        npc::World w;
+        w.set_road(oval_road());
+        w.populate(3, 0);
+        w.set_space(&space);
+        const int id = w.add_car(400.f - dir * 130.f, dir, dir > 0 ? 20.f : 13.f);
+        REQUIRE(id >= 0);
+        const glm::vec3 p(-1.9f * dir, 0.f, 400.f);
+        const auto walker = npc::vs_box(npc::vs_key(npc::VSys::Walker, 0), p, 0.f, .35f, .35f, 0.f, npc::kVsPerson);
+        space.put(walker);
+        w.set_walkers({p});
+        w.set_eyes({p});
+        float min_gap = 100.f, peak_yaw_rate = 0.f, peak_side = 0.f, start = 0.f, end = 0.f;
+        float last_yaw = w.state()[id].yaw, last_x = p.x;
+        for (int tick = 0; tick < 350; ++tick) {
+            w.update(npc::kStep);
+            const auto& car = w.state()[id];
+            const auto& kind = npc::kCarKind[npc::car_kind(car.look)];
+            const auto box = npc::vs_box(1, car.pos, car.yaw, kind.half_l, kind.half_w);
+            // vs_gap uses a bounding circle for disjoint cars. Measure from
+            // the actual rotated body to the player's radius throughout.
+            const auto delta = walker.c - box.c;
+            const float dx = std::max(0.f, std::abs(glm::dot(delta, box.right())) - box.hw);
+            const float dz = std::max(0.f, std::abs(glm::dot(delta, box.fwd())) - box.hl);
+            min_gap = std::min(min_gap, std::hypot(dx, dz) - walker.hw);
+            const float yaw_rate = std::abs(std::remainder(car.yaw - last_yaw, 6.2831853f)) / npc::kStep;
+            peak_yaw_rate = std::max(peak_yaw_rate, yaw_rate);
+            peak_side = std::max(peak_side, std::abs(car.pos.x - last_x) / npc::kStep);
+            last_yaw = car.yaw;
+            last_x = car.pos.x;
+            end = (car.pos.z - p.z) * dir;
+            if (start == 0.f && std::abs(car.pos.x - p.x) > .1f) start = -end;
+            if (end > 42.f) break;
+        }
+        std::printf("[walkerpass] direction %d starts %.1f m out, gap %.2f m, peak turn %.3f rad/s, sideways %.2f m/s\n",
+                    dir, start, min_gap, peak_yaw_rate, peak_side);
+        CAPTURE(dir, start, end, min_gap, peak_yaw_rate, peak_side, last_x);
+        REQUIRE(end > 42.f);
+        CHECK(start > 18.f);
+        CHECK(min_gap > .8f);
+        CHECK(peak_yaw_rate < .36f);
+        CHECK(peak_side < 1.9f);
+        CHECK(std::abs(last_x - p.x) < .15f);
+    }
+}
+
+TEST_CASE("Traffic yields to a crossing player and waits for passing room", "[traffic][walkerpass]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    w.set_space(&space);
+    const int id = w.add_car(250.f, 1, 16.f);
+    REQUIRE(id >= 0);
+    const glm::vec3 p(-1.9f, 0.f, 400.f);
+    const auto block = npc::vs_key(npc::VSys::Player, 1);
+    space.put(npc::vs_box(block, {1.9f, 0.f, 400.f}, 0.f, 2.4f, 1.f));
+    w.set_eyes({p});
+    for (int i = 0; i < 160; ++i) {
+        const auto at = p + glm::vec3(std::clamp(7.f - i * .1f, 0.f, 5.f), 0.f, 0.f);
+        w.set_walkers({at});
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Walker, 0), at, 0.f, .35f, .35f, 0.f, npc::kVsPerson));
+        w.update(npc::kStep);
+        CHECK(std::abs(w.state()[id].pos.x - p.x) < .1f);
+    }
+    CHECK(w.state()[id].speed < .1f);
+    CHECK(w.state()[id].pos.z < p.z - 10.f);
+    space.drop(block);
+    run(w, 25.f);
+    CHECK(w.state()[id].pos.z > p.z + 20.f);
+}
+
+TEST_CASE("A last-second crossing makes a driver brake without swinging across the road", "[traffic][walkerpass]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    w.set_space(&space);
+    const int id = w.add_car(370.f, 1, 10.f);
+    REQUIRE(id >= 0);
+    const auto key = npc::vs_key(npc::VSys::Walker, 0);
+    const glm::vec3 p(-1.9f, 0.f, 400.f);
+    w.set_eyes({p});
+    for (int i = 0; i < 80; ++i) {
+        const auto at = p + glm::vec3(std::max(0.f, 2.8f - i * .12f), 0.f, 0.f);
+        w.set_walkers({at});
+        space.put(npc::vs_box(key, at, 0.f, .35f, .35f, 0.f, npc::kVsPerson));
+        w.update(npc::kStep);
+        REQUIRE(std::abs(w.state()[id].pos.x - p.x) < .1f);
+    }
+    CHECK(w.state()[id].speed < .1f);
+    CHECK(w.state()[id].pos.z < p.z - 3.f);
+    w.set_walkers({});
+    space.drop(key);
+    run(w, 8.f);
+    CHECK(w.state()[id].pos.z > p.z + 15.f);
+}
+
+TEST_CASE("A pass waits for an approaching car and holds its line if the player steps away", "[traffic][walkerpass]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    w.set_space(&space);
+    const int id = w.add_car(270.f, 1, 16.f);
+    const int other = w.add_car(535.f, -1, 14.f);
+    REQUIRE(id >= 0);
+    REQUIRE(other >= 0);
+    const glm::vec3 p(-1.9f, 0.f, 400.f);
+    w.set_eyes({p});
+    const auto key = npc::vs_key(npc::VSys::Walker, 0);
+    bool moved = false;
+    float yaw = w.state()[id].yaw, peak = 0.f;
+    for (int i = 0; i < 400; ++i) {
+        const auto at = p - glm::vec3(moved ? 3.f : 0.f, 0.f, 0.f);
+        w.set_walkers({at});
+        space.put(npc::vs_box(key, at, 0.f, .35f, .35f, 0.f, npc::kVsPerson));
+        w.update(npc::kStep);
+        const auto& car = w.state()[id];
+        const auto& oncoming = w.state()[other];
+        peak = std::max(peak, std::abs(std::remainder(car.yaw - yaw, 6.2831853f)) / npc::kStep);
+        yaw = car.yaw;
+        if (oncoming.pos.z > car.pos.z - 5.f) REQUIRE(std::abs(car.pos.x - p.x) < .15f);
+        if (car.pos.z >= p.z - 6.f && car.pos.z <= p.z + 2.5f) {
+            moved = true;
+            REQUIRE(car.pos.x - p.x > 2.f);
+        }
+        if (car.pos.z > p.z + 45.f) break;
+    }
+    CHECK(moved);
+    CHECK(peak < .45f);
+    CHECK(w.state()[id].pos.z > p.z + 40.f);
+    CHECK(std::abs(w.state()[id].pos.x - p.x) < .15f);
+}
+
 TEST_CASE("npc traffic: a car left on a straight road is gone round when nothing comes", "[npc][traffic]") {
     npc::World w;
     w.set_road(oval_road());
@@ -1620,6 +1757,49 @@ float commuters_near(const npc::World& w, glm::vec3 at, int* standing = nullptr)
     return best;
 }
 }  // namespace
+
+TEST_CASE("Commuters follow a curved lane around a stationary player", "[commute][walkerpass]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    commute_world(w, 4, 0);
+    glm::vec3 p;
+    glm::vec2 f;
+    ring_road().at(250.f, p, f);
+    p += glm::vec3(-f.y, 0.f, f.x) * 1.9f;
+    w.set_walkers({p});
+    w.set_eyes({p});
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Walker, 0), p, 0.f, .35f, .35f, 0.f, npc::kVsPerson));
+    int id = -1;
+    float closest = 1e9f, along = -1e9f, peak_turn = 0.f, yaw = 0.f;
+    for (int i = 0; i < 7000 && along < 35.f; ++i) {
+        w.update(npc::kStep);
+        const auto& cars = w.state();
+        if (id < 0) {
+            for (int j = npc::kMaxAgents; j < int(cars.size()); ++j) {
+                const auto& car = cars[j];
+                if (car.hidden || car.kind != npc::Kind::Car || glm::distance(car.pos, p) > 48.f) continue;
+                if (glm::dot(f, glm::vec2(std::sin(car.yaw), -std::cos(car.yaw))) < .9f) continue;
+                id = j;
+                yaw = car.yaw;
+                break;
+            }
+        }
+        if (id < 0) continue;
+        const auto& car = cars[id];
+        const glm::vec2 rel(car.pos.x - p.x, car.pos.z - p.z);
+        along = glm::dot(rel, f);
+        closest = std::min(closest, glm::length(rel));
+        peak_turn = std::max(peak_turn, std::abs(std::remainder(car.yaw - yaw, 6.2831853f)) / npc::kStep);
+        yaw = car.yaw;
+    }
+    CAPTURE(id, along, closest, peak_turn);
+    REQUIRE(id >= 0);
+    CHECK(along >= 35.f);
+    CHECK(closest > 2.1f);
+    CHECK(closest < 3.4f);
+    CHECK(peak_turn < .45f);
+}
 
 TEST_CASE("npc: commuters go round a hole in their lane, and still get to work and home", "[npc][commute][hole]") {
     npc::VehicleSpace space;                                // (going round asks the one space of all vehicles what is beside)

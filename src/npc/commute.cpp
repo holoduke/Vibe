@@ -14,6 +14,7 @@
 #include "npc/car_kinds.h"
 #include "npc/car_slide.h"
 #include "npc/vehicle_space.h"
+#include "npc/walker_pass.h"
 #include "npc/escape_path.h"
 
 #include <algorithm>
@@ -244,6 +245,7 @@ struct Car {
     float crash_hold = 0.0f;             // (crashes round 5: pushed by the driven car's cage - the guard does not stop its slide at a players' car; World::push_car crash)
     bool own_none = false;                           // (it found no way round for ITSELF where the road is not closed: it may turn - note_block)
     float ppl_look = 0.0f, ppl_cap = 1e9f, ppl_held = 0.0f;           // (PEOPLE FIRST: step_drive)
+    WalkerPass walker_pass;
     float re_look = 0.0f, early_cool = 0.0f, early_t = 0.0f; bool turn_early = false; int early_fail = 0; glm::vec3 early_at{0.0f};      // (A ROAD CLOSED FURTHER ON: step_drive)
     int trace_held = 0; float man_look = 0.0f, man_held = 0.0f; int man_fail = 0; bool man_rev = false, man_blocked = false, man_brake = false, man_said = false;
     float stuck_look = 0.0f; uint8_t stuck_said = 0;
@@ -963,16 +965,16 @@ struct Commute::Impl {
     // way's whole rules (step_drive); a second at once - carried along if it is a case for that (far_drive), else
     // the rules in fifths of a second (the rules were written for short steps: a second's move in one piece would
     // carry a car past a stop line).
-    bool drive_lod(Car& c, int k, float dt) {
+    bool drive_lod(Car& c, int k, float dt, std::span<const glm::vec3> walkers) {
         c.far_hold = std::max(0.0f, c.far_hold - dt);
-        if (dt <= 0.25f) return step_drive(c, k, dt);
+        if (dt <= 0.25f) return step_drive(c, k, dt, walkers);
         if (far_plain(c) && far_drive(c, dt)) { ++n_carried; return false; }
         ++n_ruled;
         // (a car that is FAR and has only somebody before it or a junction ahead: twice a second - moved along its path,
         //  the guard every three metres of the way; anything more than that and it is no longer FAR: brain_place)
         const int n = int(std::ceil(dt / (far_plain(c) ? 0.5f : 0.2f) - 1e-3f));
         bool end = false;
-        for (int i = 0; i < n && !end && c.path && (c.phase == ToWork || c.phase == ToHome || c.phase == BackOut); ++i) end = step_drive(c, k, dt / float(n));
+        for (int i = 0; i < n && !end && c.path && (c.phase == ToWork || c.phase == ToHome || c.phase == BackOut); ++i) end = step_drive(c, k, dt / float(n), walkers);
         return end;
     }
 
@@ -1252,6 +1254,7 @@ struct Commute::Impl {
         if (count_trip) ++n_trips;
     }
     void start_path(Car& c, std::shared_ptr<Path> P, float s = 0.0f) {
+        c.walker_pass.reset();
         if (man) { if (c.man_ticket) man->cancel(c.man_ticket); if (c.man.on) man->show(key_of(c), nullptr); }
         c.man_ticket = 0; c.man_pend.reset(); c.man_roll = false; c.man.end(); c.man_again = 0; c.man_rev = false; c.man_fail = 0; c.still_t = 0.0f;
         c.path = std::move(P); c.s = s; c.ev = 0; c.committed = false; c.stand = 0.0f; c.off_logged = c.wrong_logged = false; c.wrong_t = 0.0f;
@@ -1347,7 +1350,7 @@ struct Commute::Impl {
     }
 
     // ------------------------------------------------------------ DRIVING
-    struct Body { glm::vec3 p; glm::vec2 vel; float hl, hw; int car; bool walker; bool hole = false; };
+    struct Body { glm::vec3 p; glm::vec2 vel; float hl, hw; int car; bool walker; bool hole = false; int player = -1; };
     std::function<bool(glm::vec3, float)> solid;      // (set_solid)
     std::vector<Body> bodies;
     std::unordered_map<int64_t, std::vector<int>> grid;
@@ -2346,7 +2349,7 @@ struct Commute::Impl {
         else std::snprintf(b, sizeof(b), "[trace] car %d t %.1f at (%.1f, %.1f) %.1f m/s: %s%s", k, double(clock), double(c.pos.x), double(c.pos.z), double(c.v), kWhat[st], c.man.on && c.man.plan ? (c.man.plan->cusps ? " (a plan with changes of gear)" : " (a plan in one sweep)") : "");
         log << b << '\n';
     }
-    bool step_drive(Car& c, int k, float dt) {
+    bool step_drive(Car& c, int k, float dt, std::span<const glm::vec3> walkers) {
         if (kTraceCar != -1) trace(c, k);
         if (c.abandoned) { step_on_foot(c, k, dt); return false; }      // (THE JAM LADDER's last rung: parked off the lane, the driver walks)
         if (plans() && (c.turning || (c.man_ticket && c.man_kind == kManTurn) || (c.man.on && (c.man_kind == kManTurn || c.man_kind == kManBack || c.man_kind == kManPark)))) man->turns().hold(key_of(c), man->now());      // (its turn token, while it turns)
@@ -2465,6 +2468,19 @@ struct Commute::Impl {
             if (pc < vt) vt = pc < 0.1f ? 0.0f : pc;
         }
         const float v_path = vt;
+        WalkerPass::Aim pass;
+        if (space && (!walkers.empty() || c.walker_pass.active()) && !P.rev && !c.dead && !c.passing &&
+            !c.turning && !c.man_ticket && !c.man.on && c.back_left <= 0.f && hl <= 3.2f) {
+            const auto lane = [&](float ds, glm::vec3& p, glm::vec2& d) {
+                if (c.s + ds > P.len) return false;
+                const auto& pt = P.pts[path_idx(P, c.s + ds)];
+                if (pt.lane < 0 || pt.v <= kParkV + 1.5f) return false;
+                p = path_at(P, c.s + ds, &d);
+                return true;
+            };
+            pass = c.walker_pass.step(*space, box_of(c), walkers, dt, std::clamp(.75f*c.v, 3.f, 25.f), lane, solid);
+            vt = std::min(vt, pass.speed);
+        } else c.walker_pass.reset();
         // A ROAD CLOSED FURTHER ON (2026-12-03, round 4; the owner's wish for fewer arrivals at a closed road). A car on
         // its way whose route passes a closed place more than 120 m ahead does not drive up to the queue: every two
         // seconds it asks for ANOTHER way from the lane it is on (the routes know the closed places: plan) - found, it
@@ -2616,7 +2632,8 @@ struct Commute::Impl {
                     //  from as far as the room it asks for.)
                     const float range_b = range + (b.hole ? 38.0f : 0.0f);
                     if (glm::distance(xz(b.p), xz(c.pos)) > range_b + 6.0f) continue;
-                    if (b.walker && space && c.stand > 5.0f) continue;      // (waited 5 s for somebody on foot - who may be waiting for it: it creeps on, the guard stops it at him and he goes round)
+                    if (b.player >= 0 && b.player == pass.clear) continue;
+                    if (b.walker && b.player < 0 && space && c.stand > 5.0f) continue;  // NPCs can step aside for a creeping car
                     const float thr = b.walker ? 1.6f : (slow_pt ? 1.45f : hw + b.hw + 0.3f);
                     float along = on_path(c, b.p, thr, range_b);
                     if (c.passing) {
@@ -2699,7 +2716,7 @@ struct Commute::Impl {
         // out of a bay, nor where the path is slow: the car park.) It does not STOP while it is still in the siren's
         // way (the ambulance's look met it: in_way) - it rolls on, moving over - nor for a siren that stands itself
         // (held up somewhere): everybody stopped round a stopped ambulance was a jam nobody could leave.
-        float yl_to = 0.0f;
+        float yl_to = pass.shift;
         if (space && !c.dead && !P.rev && v_path > 4.0f) {
             float ss = 0.0f;
             const float sd = space->siren_for(box_of(c), 120.0f, 6.0f, nullptr, &ss);
@@ -3033,8 +3050,9 @@ struct Commute::Impl {
         const bool hard = vt < c.v - 3.0f;
         // move (THE GUARD after it: npc/vehicle_space.h - a move into anything is undone, the car stands)
         const glm::vec3 g_pos = c.pos, g_rear = c.rear; const float g_yaw = c.yaw, g_s = c.s, g_steer = c.steer, g_yl = c.yl;
-        { const float yr = (c.passing && c.pass_hole ? 2.2f : c.passing || c.yl < 0.0f ? 1.3f : 0.6f) * dt; if (c.v > 0.2f || yl_to < c.yl) c.yl += std::clamp(yl_to - c.yl, -yr, yr); }
-        bool near_now = car_like(c);
+        const float yr = (pass.steering ? WalkerPass::shift_rate : c.passing && c.pass_hole ? 2.2f : c.passing || c.yl < 0.0f ? 1.3f : 0.6f) * dt;
+        if (c.v > 0.2f || yl_to < c.yl) c.yl += std::clamp(yl_to - c.yl, -yr, yr);
+        bool near_now = pass.steering || car_like(c);
         // (2026-12-11: the coarse step below PUTS the car on its way. One off its way - slid there by a blow - with a
         //  player near drives back onto it instead: nothing near a player is put anywhere)
         if (!near_now && watched(c.pos, kPutAway)) {
@@ -3203,7 +3221,8 @@ struct Commute::Impl {
             if (moving) { const PathPt& q = c.path->pts[path_idx(*c.path, c.s)]; if (q.lane >= 0) occ[size_t(q.lane)].push_back({ q.lu + (c.s - q.s), c.v }); }
         }
         for (const Commute::Other& o : oth) bodies.push_back({ o.pos, fwd_of(o.yaw) * o.speed, o.hl, o.hw, -1, false, o.hole });
-        for (const glm::vec3& w : walkers) bodies.push_back({ w, glm::vec2(0.0f), 0.3f, 0.3f, -1, true });
+        for (int i = 0; i < int(walkers.size()); ++i)
+            bodies.push_back({ walkers[i], glm::vec2(0.0f), 0.3f, 0.3f, -1, true, false, i });
         if (space)                                     // (and their own people on foot - the car park's walks cross its aisles: braked for, not met by the guard)
             for (const Car& c : cars) if ((c.phase == WalkIn || c.phase == WalkOut) && !c.p_hidden && !c.pdead) bodies.push_back({ c.p_pos, glm::vec2(0.0f), 0.3f, 0.3f, -1, true });
         for (size_t i = 0; i < bodies.size(); ++i) grid[gkey(int(std::floor(bodies[i].p.x / kCell)), int(std::floor(bodies[i].p.z / kCell)))].push_back(int(i));
@@ -3283,11 +3302,13 @@ struct Commute::Impl {
         // THE BRAIN (npc/brain.h): each commuter when it is due, with the time since its own last step
         for (size_t ki = 0; ki < cars.size(); ++ki) {
             Car& c = cars[ki];
-            if (brain && c.slot >= 0) { if (!brain->due(c.slot)) continue; c.stepped = true; step_one(c, int(ki), brain->dt(c.slot)); }
-            else { c.stepped = true; step_one(c, int(ki), dt); }
+            const bool scheduled = brain && c.slot >= 0;
+            if (scheduled && !brain->due(c.slot)) continue;
+            c.stepped = true;
+            step_one(c, int(ki), scheduled ? brain->dt(c.slot) : dt, walkers);
         }
     }
-    void step_one(Car& c, int k, float dt) {
+    void step_one(Car& c, int k, float dt, std::span<const glm::vec3> walkers) {
         if (c.fallen) return;
         {
             if (c.act != Act::None) c.act_t += dt;
@@ -3334,7 +3355,7 @@ struct Commute::Impl {
                 break; }
             case ToWork: case ToHome: case BackOut: {
                 if (!c.path) { go_home(c, false); break; }
-                const bool end = drive_lod(c, k, dt);
+                const bool end = drive_lod(c, k, dt, walkers);
                 if (c.stand > 40.0f && !c.dead && !seen(c.pos, 300.0f)) { go_home(c, false); break; }      // (stood 40 s, nobody sees it: off the road - never through what holds it)
                 if (c.dead) {
                     c.gone_t += dt;

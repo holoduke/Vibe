@@ -20,6 +20,7 @@
 #include "npc/crossing.h"
 #include "npc/cost.h"
 #include "npc/vehicle_space.h"
+#include "npc/walker_pass.h"
 #include "npc/hazard.h"
 #include "npc/nav_query.h"
 #include "npc/manoeuvre.h"
@@ -216,6 +217,7 @@ struct Agent {
     // THE TURN AS A PLAN (turn_planned; npc/manoeuvre.h): 0 none yet, 1 asked, 2 driving it, 3 no plan here - the drill;
     // the lane it ends in (metres right of the road's middle, the way it will drive)
     float ppl_held = 0.0f;
+    WalkerPass walker_pass;
     float ppl_look = 0.0f, ppl_cap = 1e9f;             // (PEOPLE FIRST while it only drives: npc/manoeuvre.h people_cap, five times a second)
     float turn_held = 0.0f;                            // (seconds its planned turn has stood at something that stands on it)
     int round_key = -1; float round_at_s = 0.0f;       // (what it plans its way round, and where along the road that is)

@@ -329,8 +329,24 @@ void World::Impl::step_car(Agent& c, float dt) {
             if (c.cs == Approach) v = std::min(v, std::sqrt(49.0f + 2.0f * 1.9f * to_in));
         }
         if (c.cs == Approach && !c.driverless && (to_in <= std::abs(c.speed) * dt + 0.5f || to_in > road.length - 20.0f)) { begin_leg(c); break; }
-        // (nor into a player who stands on its lane: it brakes in good time, and waits)
-        for (const glm::vec3& wk : all_w) {
+        const float look = std::clamp(std::abs(c.speed) * 0.75f, 5.0f, 30.0f);
+        WalkerPass::Aim pass;
+        if (space && (!walkers.empty() || c.walker_pass.active()) && c.cs == Cruise &&
+            !c.driverless && !c.bus && !c.call && !c.turning && !c.ov && !c.round_on &&
+            c.shaken <= 0.f && lat_want == kLane && kCarKind[car_kind(c.look)].half_l <= 3.2f) {
+            const auto lane = [&](float ds, glm::vec3& p, glm::vec2& d) {
+                const float s = wrap_s(c.s + ds * float(c.dir));
+                if (site && (std::abs(sdiff(s, s_in)) < 12.f || std::abs(sdiff(s, s_out)) < 12.f)) return false;
+                return (islands.empty() || island_push(s) <= 0.f) && lane_at(c, s, p, d);
+            };
+            pass = c.walker_pass.step(*space, vs_box_of(c), walkers, dt, look, lane, solid);
+            lat_want += pass.shift;
+            v = std::min(v, pass.speed);
+        } else c.walker_pass.reset();
+        // Keep stopping for everyone except a player already clear of our flank.
+        for (int i = 0; i < int(all_w.size()); ++i) {
+            if (i == pass.clear) continue;
+            const glm::vec3& wk = all_w[i];
             if (std::abs(wk.x - c.pos.x) > 95.0f || std::abs(wk.z - c.pos.z) > 95.0f || std::abs(wk.y - c.pos.y) > 4.0f) continue;
             for (float a = 0.0f; a <= 90.0f; a += 3.0f) {
                 glm::vec3 q; glm::vec2 qf;
@@ -358,11 +374,11 @@ void World::Impl::step_car(Agent& c, float dt) {
         {
             const float rate = (c.ov == 1 && c.ov_hole) ? 2.2f : c.ov ? std::clamp(0.6f + 0.07f * std::abs(c.speed), 1.0f, 1.7f) : std::clamp(0.3f + 0.06f * std::abs(c.speed), 0.4f, 1.3f);
             // (a bus into or out of its bay steers across as briskly as a bus does: the bay is only so long)
-            const float rate_b = (c.bus && std::abs(lat_want - c.lat_cmd) > 1.2f) ? std::max(rate, 1.2f) : rate;
+            const float rate_b = pass.steering ? WalkerPass::shift_rate :
+                (c.bus && std::abs(lat_want - c.lat_cmd) > 1.2f) ? std::max(rate, 1.2f) : rate;
             c.lat_cmd += std::clamp(lat_want - c.lat_cmd, -rate_b * dt, rate_b * dt);
         }
         // (it looks further ahead the faster it goes: at 40 m/s seventeen metres is under half a second)
-        const float look = std::clamp(std::abs(c.speed) * 0.75f, 5.0f, 30.0f);
         glm::vec3 tp; glm::vec2 tf;
         if (!lane_at(c, c.s + look * float(c.dir), tp, tf, c.lat_cmd)) break;
         c.reverse = false;

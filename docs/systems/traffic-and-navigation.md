@@ -2,6 +2,22 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Passing a stationary player
+
+On open stretches of road, highway traffic and commuters use [WalkerPass](../../src/npc/walker_pass.h)
+to plan a path around a player who has stood still for at least 0.6 seconds. A moving player or a
+late crossing keeps the normal braking rule. The driver checks the full path out and back against
+roadside obstacles and traffic, including seven seconds of projected motion. If the way is blocked,
+the driver leaves room to start again.
+
+The steering target follows a curve measured in metres along the lane. Its slope and curvature
+reach zero at both ends. The driver holds the offset until the rear bumper is two metres past
+the player, then returns over 21 metres. The car still steers on its wheels. The shared collision
+check runs on every move. Buses, long trucks, parking manoeuvres and emergency calls keep their own rules.
+
+Run `bash tools/dev/bld.sh --tests=walkerpass` for clearance, turn rate, crossing, oncoming
+traffic, a blocked lane and a commuter on a bend.
+
 ## Westvale waste collection
 
 | Westvale departure (game time) | Stops | Bins |
