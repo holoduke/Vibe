@@ -97,7 +97,151 @@ def hydrant(x,z):
     solid(x,.5,z,.45,1,.62)
 
 
+def watch_deck(near):
+    # Projecting service balcony around the radio room.
+    box('fascia',5.5,16.9,-14.5,10.28,.22,10.86)
+    for side in (-1,1):
+        x,z=5.5+side*5,-14.5+side*5.31
+        for y in (17.18,17.57,18.05):
+            tube('steel',(x,y,-19.81),(x,y,-9.19),.038,8)
+            tube('steel',(.5,y,z),(10.5,y,z),.038,8)
+        for j in range(9):
+            tube('fascia',(x,17,-19.81+1.3275*j),(x,18.09,-19.81+1.3275*j),.051,8)
+            tube('fascia',(.5+1.25*j,17,z),(.5+1.25*j,18.09,z),.051,8)
+            if near and j%2:
+                tube('fascia',(5.5+side*3.93,15.46,-19.81+1.3275*j),(x,16.86,-19.81+1.3275*j),.093,8)
+                tube('fascia',(.5+1.25*j,15.46,-14.5+side*4.22),(.5+1.25*j,16.86,z),.093,8)
+        for i in range(3):
+            tube('steel',(5.5,21+i*1.3,-14.5),(5.5+1.17*side,21+i*1.3,-14.5),.041,8)
+            tube('steel',(5.5+1.17*side,20.56+i*1.3,-14.5),(5.5+1.17*side,21.44+i*1.3,-14.5),.028,8)
+        tube('steel',(5.5,23.72,-14.5),(5.5+3.9*side,20.06,-14.5+3.82*side),.019,6)
+    if not near:
+        return
+    for y in (1.42,3.98,6.54,9.1,11.66,14.22):
+        for z in (-17.64,-11.36):
+            box('fascia',1.17,y,z,.11,1.29,.98)
+            for j in range(9):
+                box('steel',1.08,y-.55+j*.133,z,.18,.059,.91)
+    # A caged service ladder. Stand-off hoops stop below the balcony.
+    for i in range(9):
+        y=2.66+i*1.69
+        def hoop(a): return (9.85+.65*sin(a),y,-15.655+.508*cos(a))
+        for j in range(12):
+            tube('steel',hoop(j*pi/12),hoop((j+1)*pi/12),.027,6)
+        if i==0:
+            for j in (1,3,6,9,11):
+                x,_,z=hoop(pi*j/12)
+                tube('steel',(x,y,z),(x,16.68,z),.019,6)
+
+
+def bay_equipment(z):
+    # Suspended exhaust reels run along the walls clear of the engine envelope.
+    for side in (-1,1):
+        a=z+side*3.47
+        for h in (3.77,4.14):
+            tube('paint',(1.66,h,a),(20.5,h,a),.077,12)
+            for j in range(7):
+                x=2.44+j*2.85
+                tube('steel',(x,h,a),(x+.078,h,a),.101,12)
+                box('fascia',x,h,a+side*.11,.045,.36,.25)
+        box('steel',10.8,5.67,z+side*3.03,18.8,.164,.179)
+        for i in range(4):
+            x=3.33+i*4.55
+            tube('steel',(x,5.54,a),(x,6.4,a-side*.73),.061,8)
+            box('fascia',x,4.87,a,.93,.58,.082)
+            box('gold',x,4.87,a-side*.05,.82,.039,.037)
+        x=15.64
+        for dz in (-.166,.166):
+            tube('paint',(x,4.86,a+dz),(x,4.86,a+dz+.05),.543,32)
+        tube('joint',(x,4.86,a-.164),(x,4.86,a+.162),.482,32)
+        tube('steel',(x,4.86,a-.215),(x,4.86,a+.241),.106,16)
+        for j in range(15):
+            p=4.83-j*.196
+            tube('joint',(x-.429,p,a),(x-.429,p-.196,a),.105,12)
+            tube('gold',(x-.429,p,a),(x-.429,p-.028,a),.114,12)
+        tube('steel',(x-.429,1.89,a),(x-.429,1.66,a),.145,16)
+        # Roller guides, open door panels, stops, traffic lamps.
+        t=z+side*3.38
+        for j in range(10):
+            box('fascia',.575,.28+j*.52,t,.18,.153,.17)
+            tube('steel',(.462,.28+j*.52,t),(.535,.28+j*.52,t),.041,8)
+        for j in range(2):
+            box('joint',.103,4.42+j*.31,z+side*3.76,.21,.33,.352)
+            tube('beacon' if j else 'amber',(-.061,4.42+j*.31,z+side*3.76),
+                 (.034,4.42+j*.31,z+side*3.76),.113,20)
+    for j in range(5):
+        box('steel',2.52+j*.62,5.405,z,.57,.036,6.63)
+    for j in (1,3,5):
+        # Open turnout racks with jackets, shoulder reflectors, helmets and boots.
+        a=z-3+j
+        box('joint',19.49,1.13,a,.055,2.095,.84)
+        for h in (.155,1.727,2.124):
+            box('steel',19.352,h,a,.287,.04,.858)
+        box('fascia',19.341,1.157,a,.221,.885,.428)
+        for side in (-1,1):
+            for m,y0,y1 in (('fascia',1.52,1.14),('gold',1.14,1.067),('joint',1.067,.82)):
+                def sleeve(y): return (19.338,y,a+side*(.21+.125*(1.52-y)))
+                tube(m,sleeve(y0),sleeve(y1),.101,12)
+            tube('joint',(19.324,.182,a+side*.12),(19.324,.555,a+side*.12),.098,12)
+            box('joint',19.252,.242,a+side*.12,.301,.127,.192)
+            tube('gold',(19.324,.491,a+side*.12),(19.324,.535,a+side*.12),.103,12)
+        for h in (.799,1.231):
+            box('gold',19.224,h,a,.02,.078,.426)
+            box('white',19.211,h,a,.011,.029,.426)
+        box('joint',19.19,1.16,a,.022,.871,.033)
+        tube('gold',(19.337,1.753,a),(19.337,1.778,a),.191,24)
+        for i in range(6):
+            tube('gold',(19.337,1.778+i*.024,a),(19.337,1.802+i*.024,a),.15*cos(i*.212),20)
+        box('glass',19.207,1.82,a,.052,.086,.214)
+
+
+def operations(near):
+    # Rooftop air handlers with paired fan cowls.
+    for z in (9.4,16.65):
+        box('fascia',14.1,8.994,z,4.62,.29,2.62)
+        box('steel',14.1,9.568,z,4.49,.89,2.48)
+        for x in (13.04,15.16):
+            tube('fascia',(x,9.985,z),(x,10.114,z),.944,24)
+            if near:
+                tube('steel',(x,10.106,z),(x,10.209,z),.241,16)
+                for i in range(12):
+                    a=i*pi/6
+                    tube('steel',(x,10.184,z),(x+.956*cos(a),10.184,z+.956*sin(a)),.026,6)
+        if near:
+            for i in range(9):
+                box('joint',11.846,9.205+.087*i,z,.062,.047,2.28)
+    if not near:
+        return
+    # Dispatcher consoles, wall maps and a station status board.
+    for z in (11.4,14.6):
+        box('glass',10.128,1.61,z,.017,.436,.79)
+        box('fascia',10.45,1.208,z,.223,.037,.578)
+        for j in range(5):
+            box('steel',10.381+.038*j,1.231,z,.016,.018,.481)
+        tube('joint',(10.16,1.19,z-.735),(10.16,1.29,z-.735),.093)
+        tube('joint',(10.16,1.29,z-.735),(10.16,1.653,z-.735),.016)
+        box('paint',10.16,1.676,z-.735,.073,.105,.061)
+    for z in (8.85,17.17):
+        box('fascia',13.79,1.951,z,.159,1.82,3.198)
+        box('glass',13.701,1.951,z,.03,1.651,3.022)
+        for i in range(7):
+            box('steel',13.666,1.316+i*.178,z,.012,.018,2.697)
+            box('gold' if i%3 else 'paint',13.661,1.386+i*.178,z-1.153,.016,.071,.282)
+            for j in range(3):
+                box('white',13.661,1.386+i*.178,z-.637+.731*j,.016,.036,.34+.146*((i+j)%2))
+    for x in (1.18,2.25,3.32):
+        for j in range(15):
+            box('steel',x,3.585,6.74+.894*j,.725,.046,.09)
+    for z in (6.98,19.02):
+        box('paint',3.971,1.46,z,.292,.97,.664)
+        box('glass',3.815,1.46,z,.036,.76,.519)
+        tube('steel',(3.773,1.35,z+.271),(3.773,1.57,z+.271),.021,10)
+        sign('+',3.775,1.46,z,.476)
+
+
 def build(near):
+    watch_deck(near)
+    operations(near)
     box("floor",0,-.4,0,48,.8,48,True)
     # The box supports the simulated car. Traffic and feet sample the pad
     # instead of the lowered landscape under the apron. No second collider.
@@ -134,6 +278,7 @@ def build(near):
                      'light -1 5.0 %d'%z,'bay 9 0 %d -1.570796'%z])
         if near:
             sign('0%d'%(i+1),.408,5.87,z,1.03)
+            bay_equipment(z)
             for x in (1.7,5.4,9.1,12.8,16.5,20.2):
                 arch(x,z,7.5,.16,6.01,1.06,'steel',.12)
                 for side in (-1,1):
@@ -204,7 +349,8 @@ def build(near):
     box("pier",14,1.89,13,.26,3.82,14,True)
     cols.extend(['shelter 4 6 21 20 3.8 10','lightin 8 3.1 13 1.2','light 0 3.4 13','light 0 6 -14'])
     if near:
-        sign("FIRE  +  RESCUE",3.671,3.18,13,.84)
+        box("fascia",.366,3.947,13,.19,.813,9.82)
+        sign("FIRE  +  RESCUE",.244,3.963,13,.791)
         for j in range(21):
             z=6.3+j*.67
             box("ochre" if j%3 else "clay",3.95,6.68,z,.87,3.42,.15)

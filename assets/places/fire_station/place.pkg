@@ -8,7 +8,7 @@ stream main station.mesh read 720 free 980
 level near in 625 out 815 draw main:*
 level far draw far:*
 col station.col
-roomlights 120 175 night
+roomlights 85 120
 material fd_pier 24 0.95 0.91 0.82 tile 2.4
 material fd_floor 24 0.65 0.66 0.65 tile 3.2
 material fd_joint -1 0.09 0.10 0.11

@@ -48,6 +48,10 @@ Run `bash tools/dev/bld.sh --tests=passjam` for the late patrol, reverse, siren,
 
 ## South Highway fire and rescue
 
+The watch deck and roof plant are present at both viewing distances. The close model adds open turnout lockers, extraction reels, roller guides, the service ladder cage and dispatch equipment. Daylight room lighting reaches into the bays. The existing collision slab and two departure paths stay clear.
+
+The six-wheel tender uses [the Blender vehicle generator](../../tools/airfield/make_vehicles.py). Run it with `-- --crash-only --blend build/trshot/rescue03.blend` to rebuild only this truck and save an editable copy with separate wheels and steering. The pump outlets, roof equipment, cab trim and lighting use the existing material groups. The [response planner](../../src/npc/fire_response.h) and the drivable vehicle share the original wheelbase and body dimensions.
+
 The [fire station](../../assets/places/fire_station/place.pkg) is a streamed two-bay building at (1551.133, 65.90, 1827.129). The west apron meets the south highway via `fire_station/access`. Rebuild both levels and the collision sidecar with `tools/fire_station/make_station.py` in Blender. The concrete slab has an open driving pad at deck height for pedestrians and NPC vehicles. Its existing box supports physics bodies. The crew shares the emergency service's road graph and the NPC vehicle space.
 
 [FireService](../../src/npc/fire_response.h) ranks reachable calls by urgency and distance. Each engine reserves one incident and carries 4,300 litres. It slows before turns, checks its swept path for stopped vehicles, and checks its body against traffic and people before moving. It returns and backs into its own bay after a call. The game scans vehicle damage and persistent ground fires five times per second. A truck needs a road within 39 metres of a fire and a clear arc for its monitor.

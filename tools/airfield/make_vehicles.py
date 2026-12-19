@@ -31,7 +31,7 @@
 # A wheel's lowest point is put exactly there.
 #
 # Helpers: the primitives of tools/truck/make_truck.py (transform stack, lathe, prism, pipe ...).
-import bpy, math, os, json
+import bpy, math, os, json, sys
 from mathutils import Vector, Matrix
 from mathutils.geometry import tessellate_polygon
 
@@ -572,6 +572,94 @@ def stripe(x, y0, y1, z0, z1, side, g):
 
 
 # ================================================================== the crash tender
+def rescue_equipment():
+    # Glazing seals, visor, paired pantograph wipers and a recessed grille.
+    cbox(BLACK, (-1.43,5.24,2.966),(1.43,5.46,3.04),.028)
+    cbox(RED, (-1.48,5.27,3.032),(1.48,5.51,3.127),.035)
+    cbox(BLACK, (-1.39,5.445,1.58),(1.39,5.483,1.859),.014)
+    for k in range(5):
+        z=1.61+k*.05
+        cbox(METAL,(-1.35,5.479,z),(1.35,5.518,z+.018),.007)
+    cbox(RED_D,(-.58,5.51,1.57),(.58,5.538,1.88),.012)
+    text(WHITE,'RESCUE',.236,T(0,5.542,1.644) @ RZ(math.pi),.004)
+    for side in (-1,1):
+        with xf(MIR if side<0 else IDN):
+            pipe(RUBBER,[(.06,5.396,1.97),(1.375,5.396,1.97),(1.375,5.29,2.99),(.05,5.29,2.99)],.026,10)
+            for x in (.88,.98):
+                cyl(METAL,(x,5.44,1.928),(x,5.49,1.928),.036,16)
+                pipe(BLACK,[(x,5.49,1.928),(x-.08,5.47,2.005),(x-.35,5.409,2.167)],.015)
+            pipe(RUBBER,[(.106,5.385,2.08),(.575,5.384,2.159),(1.14,5.374,2.23)],.018)
+            # Caged headlights and a recessed tow eye.
+            pipe(CHROME,[(.54,5.45,1.115),(.567,5.565,1.116),(1.37,5.565,1.116),
+                         (1.398,5.545,1.36),(1.36,5.45,1.39)],.022,12)
+            for x in (.605,.87,1.216):
+                pipe(BLACK,[(x,5.552,1.113),(x,5.55,1.38),(x,5.445,1.402)],.013)
+            cbox(METAL,(.91,5.605,.48),(1.16,5.666,.74),.025)
+            pipe(YEL,[(.973,5.661,.655),(.959,5.765,.625),(1.033,5.811,.596),
+                      (1.109,5.765,.625),(1.097,5.661,.655)],.025,12)
+            # Serrated entry steps, grab rail, hinges, curved wheel arch trims.
+            pipe(CHROME,[(1.47,3.227,1.5),(1.57,3.227,1.594),(1.57,3.227,2.515),
+                         (1.47,3.227,2.608)],.024,14)
+            for z in (.457,.857):
+                for j in range(12):
+                    y=3.72+.082*j
+                    box(BLACK,(1.455,y,z),(1.608,y+.029,z+.009))
+            for y in (4.,-1.45,-3.05):
+                arc=[(1.43,y+.757*math.cos(i*math.pi/24),.64+.757*math.sin(i*math.pi/24)) for i in range(25)]
+                pipe(RUBBER,arc,.055,10)
+                pipe(ALU,[(x+.052,y1,z) for x,y1,z in arc],.012,8)
+                for x,y1,z in arc[2::4]:
+                    cyl(CHROME,(x+.05,y1,z),(x+.071,y1,z),.018,6)
+            # Side scene lights, shutter catches and retroreflective squares.
+            for j in range(6):
+                y=2.35-1.3*j
+                cbox(BLACK,(1.44,y-.207,3.06),(1.50,y+.207,3.169),.016)
+                cbox(L_W,(1.498,y-.177,3.082),(1.508,y+.177,3.143),.005)
+                cbox(METAL,(1.459,y-.095,1.683),(1.477,y+.095,1.791),.008)
+                cyl(CHROME,(1.476,y,1.735),(1.495,y,1.735),.036,16)
+                cbox(L_A,(1.457,y-.048,1.459),(1.494,y+.048,1.524),.014)
+            for j in range(31):
+                y=-4.89+j*.253
+                box(WHITE if j%2 else YEL,(1.461,y,1.84),(1.464,y+.24,1.99))
+            # Branch pipes clipped to the roof, with flanged couplings.
+            for y in (-4.65,-1.02):
+                for j,r in enumerate((.105,.124,.111,.117)):
+                    cyl(CHROME if j%2 else ALU,(.25,y+j*.032,3.31),(.25,y+(j+1)*.032,3.31),r,24)
+            # Handrails and four-way controlled outlets at the rear.
+            pipe(ALU,[(1.329,-5.015,1.75),(1.329,-5.16,1.84),
+                      (1.329,-5.16,2.87),(1.329,-5.015,2.96)],.022,12)
+            for x in (.25,.75):
+                for j,r in enumerate((.104,.126,.112,.12)):
+                    cyl(CHROME if j%2 else METAL,(x,-5.164-.042*j,2.05),(x,-5.206-.042*j,2.05),r,24)
+                cyl(RUBBER,(x,-5.334,2.05),(x,-5.335,2.05),.091,24)
+                for i in range(6):
+                    a=i*TAU/6
+                    with xf(T(x,-5.314,2.05) @ RY(a)):
+                        cbox(ALU,(.10,-.027,-.023),(.146,.026,.023),.008)
+                for i in range(11):
+                    a=(i-5)*.4
+                    with xf(T(x+.05,-5.049,2.55) @ RY(a)):
+                        box(BLACK,(-.002,0,.044),(.002,.003,.057))
+            # Cab air horns with a flared bell and dark bore.
+            for x,y in ((1.142,3.51),(1.319,3.639)):
+                cyl(BLACK,(x,y+.2,3.163),(x,y+.2,3.285),.035)
+                cyl(CHROME,(x,y,3.278),(x,y+.56,3.278),.034,20,True,.047)
+                cyl(CHROME,(x,y+.56,3.278),(x,y+.71,3.278),.047,24,True,.086)
+                cyl(BLACK,(x,y+.71,3.278),(x,y+.712,3.278),.074,24)
+    # Strapped foam tank filler and a coiled length of attack hose.
+    for j in range(8):
+        z=3.216+.055*j
+        pipe(HOSE,[(-.86+.372*math.cos(i*TAU/32),-3.815+.49*math.sin(i*TAU/32),z)
+                   for i in range(32)],.027,8,closed=True)
+    for y in (-4.11,-3.52):
+        pipe(RUBBER,[(-1.193,y,3.18),(-1.193,y,3.634),(-.536,y,3.634),(-.536,y,3.18)],.023)
+    cyl(METAL,(-.833,-2.16,3.17),(-.833,-2.16,3.286),.34,32)
+    cyl(RED_D,(-.833,-2.16,3.286),(-.833,-2.16,3.335),.377,32)
+    for j in range(12):
+        x,y=-.833+.318*math.cos(j*TAU/12),-2.16+.318*math.sin(j*TAU/12)
+        cyl(CHROME,(x,y,3.333),(x,y,3.355),.021,6)
+
+
 def crash_tender():
     """An airport crash tender, 6x6. Frame: X right, Y forward, Z up, origin on the ground under
     its middle. 11 m long, 2.9 m wide, 3.6 m high."""
@@ -667,7 +755,7 @@ def crash_tender():
         quad(GLASS, (-W + 0.05, CAB1 - 0.02, 1.95), (W - 0.05, CAB1 - 0.02, 1.95), (W - 0.05, CAB1 - 0.12, CR - 0.05), (-W + 0.05, CAB1 - 0.12, CR - 0.05))
         quad(GLASS, (W - 0.05, CAB1 - 0.02, 1.95), (-W + 0.05, CAB1 - 0.02, 1.95), (-W + 0.05, CAB1 - 0.12, CR - 0.05), (W - 0.05, CAB1 - 0.12, CR - 0.05))
         box(RED, (-0.05, CAB1 - 0.13, 1.95), (0.05, CAB1 - 0.01, CR - 0.05))
-        for s in (-1, 1): pipe(BLACK, [(s * 0.1, CAB1 + 0.0, 2.0), (s * 0.7, CAB1 + 0.02, 2.05)], 0.01, 4)        # wipers
+        rescue_equipment()
         # the light bar and the beacons, work lights
         cbox(BLACK, (-1.0, 4.55, CR + 0.12), (1.0, 4.85, CR + 0.20), 0.02)
         for k in range(8):
@@ -990,6 +1078,54 @@ def gbox(lo, hi, yo):       # a Blender box (x, y, z) -> the car's json box (cen
     return {'center': [round(v, 3) for v in c], 'half_extents': [round(v, 3) for v in h]}
 
 
+def save_tender(path,body,tyre,steering,axles):
+    """Optional editable Blender source, metres, wheels on their own hubs."""
+    colours={RED:(.67,.012,.007), RED_D:(.32,.006,.003), YEL:(1,.68,.02), WHITE:(.91,.92,.89),
+             GLASS:(.064,.16,.21), CHROME:(.75,.8,.82), ALU:(.49,.53,.56), METAL:(.23,.25,.27),
+             RIM:(.4,.42,.46), HUB:(.16,.19,.2), HOSE:(.72,.21,.03), SEAT:(.055,.061,.071),
+             L_R:(1,.015,.006), BEACON_R:(1,.015,.006), L_B:(.013,.09,1), L_W:(1,.94,.86),
+             L_A:(1,.34,.005), GAUGE:(.77,.8,.84), 'v_screen':(.022,.38,.54)}
+    def part(name,data):
+        mesh=bpy.data.meshes.new(name)
+        obj=bpy.data.objects.new(name,mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        verts,indices,faces,slots=[],{},[],[]
+        for g,rows in data.items():
+            mat=bpy.data.materials.get(g)
+            if not mat:
+                mat=bpy.data.materials.new(g)
+                mat.diffuse_color=(*colours.get(g,(.014,.016,.018)),.3 if g==GLASS else 1)
+                mat.metallic=.83 if g in (CHROME,ALU,METAL,HUB,RIM) else .08
+                mat.roughness=.15 if g in (GLASS,CHROME) else .32 if g in (RED,RED_D) else .58
+            mesh.materials.append(mat)
+            for i in range(0,len(rows),3):
+                f=[]
+                for p,n,uv in rows[i:i+3]:
+                    key=tuple(p)
+                    if key not in indices:
+                        indices[key]=len(verts)
+                        verts.append(key)
+                    f.append(indices[key])
+                faces.append(f)
+                slots.append(len(mesh.materials)-1)
+        mesh.from_pydata(verts,[],faces)
+        mesh.polygons.foreach_set('material_index',slots)
+        mesh.update()
+        return obj
+    part('Rescue 03 | Body',body)
+    part('Steering',steering)
+    for i,(x,y,r,w,side,dual) in enumerate(axles):
+        ob=part('Wheel %d'%(i+1),tyre)
+        ob.location=(x,y,r)
+        ob.scale.x=side
+    for area in bpy.context.screen.areas:
+        if area.type=='VIEW_3D':
+            area.spaces.active.shading.color_type='MATERIAL'
+            area.spaces.active.region_3d.view_distance=14
+            area.spaces.active.region_3d.view_location=(0,0,1.9)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(path),compress=True)
+
+
 def export_car(kind, fn, paint, rear_y, seat, steer_y_fix, boxes, lamps_head, lamps_tail, extra=None, floor=None):
     """Builds `fn`'s vehicle in its own frame as a car folder assets/<kind>/. paint: its material names that are
     the livery (-> s_paint); rear_y: the rear axle the physics has (the others behind it are drawn: axles_extra);
@@ -1010,8 +1146,12 @@ def export_car(kind, fn, paint, rear_y, seat, steer_y_fix, boxes, lamps_head, la
     # the wheels: one front wheel at the origin (axle x, outer face +x), the rear's - a pair when they are twins
     fw = [w for w in cap['wheels'] if abs(w[1] - fy) < 1e-3 and w[4] > 0][0]
     rw = [w for w in cap['wheels'] if abs(w[1] - rear_y) < 1e-3 and w[4] > 0][0]
-    wheel(fw[2], fw[3])
-    write_groups(os.path.join(out, 'wheel.mesh'), take(), lambda g: VMAT.get(g, g), 0.0)
+    if kind=='crashtender':
+        wheel(fw[2],fw[3],lugs=34,seg=64)
+    else:
+        wheel(fw[2], fw[3])
+    tyre=take()
+    write_groups(os.path.join(out, 'wheel.mesh'), tyre, lambda g: VMAT.get(g, g), 0.0)
     dual = rw[5]
     rear_x = rw[0]
     rear_w = rw[3]
@@ -1042,7 +1182,10 @@ def export_car(kind, fn, paint, rear_y, seat, steer_y_fix, boxes, lamps_head, la
     def to_mesh(q, normal=False):
         x, y, z = (q[0], q[1], q[2]) if normal else (q[0] - hub[0], q[1] - hub[1], q[2] - hub[2])
         return (x, y * ct - z * st, y * st + z * ct)
-    write_groups(os.path.join(out, 'steering.mesh'), take(), lambda g: VMAT.get(g, g), yo, to_mesh)
+    steering=take()
+    write_groups(os.path.join(out, 'steering.mesh'), steering, lambda g: VMAT.get(g, g), yo, to_mesh)
+    if kind=='crashtender' and '--blend' in sys.argv:
+        save_tender(sys.argv[sys.argv.index('--blend')+1],body,tyre,steering,cap['wheels'])
     # car.json
     r = fw[2]
     def w3(x, y): return [round(x, 3), round(r, 3), round(-(y - yo), 3)]
@@ -1088,6 +1231,8 @@ export_car('crashtender', crash_tender, {'v_red', 'v_red_d'}, -1.45, (-0.72, 4.2
            [('body', (-1.45, -5.0, 0.55), (1.45, 3.05, 3.15)), ('cab', (-1.45, 3.15, 0.9), (1.45, 5.40, 3.17)),
             ('bumper', (-1.47, 5.45, 0.45), (1.47, 5.62, 0.82)), ('rear', (-1.35, -5.6, 0.48), (1.35, -5.0, 1.9))],
            [(-1.05, 5.45, 1.25), (1.05, 5.45, 1.25)], [(-1.2, -5.03, 0.75), (1.2, -5.03, 0.75)], {'toughness': 2.6})
+if '--crash-only' in sys.argv:
+    raise SystemExit(0)
 export_car('refueller', refueller, {'v_olive', 'v_olive_d'}, -2.3, (-0.6, 3.95, 1.20 + 0.35), 0.0,
            [('cab', (-1.25, 3.35, 0.55), (1.25, 5.15, 3.22)), ('tank', (-1.2, -4.92, 0.86), (1.2, 3.37, 3.25)),
             ('cabinet', (-1.25, -5.9, 0.5), (1.25, -4.95, 1.85)), ('bumper', (-1.27, 5.2, 0.42), (1.27, 5.35, 0.75))],
