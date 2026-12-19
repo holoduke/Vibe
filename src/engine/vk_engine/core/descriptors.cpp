@@ -10,6 +10,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/highway.h"
@@ -99,8 +100,7 @@ void VulkanEngine::init_descriptors() {
     // built. The call at its usual place then makes everything else and keeps this layout.
     const bool early = vkpipe::early_pass();
     if (!early) {
-    // Scene UBO buffer.
-    {
+        // Scene UBO buffer.
         VkBufferCreateInfo bci{
             .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
@@ -116,49 +116,6 @@ void VulkanEngine::init_descriptors() {
         vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
                                  &scene_ubo_buffer_, &scene_ubo_alloc_, nullptr),
                  "scene ubo buffer");
-    }
-
-    // Descriptor pool: 1 UBO + 1 AS + 2 SSBO (materials, prev_transforms) +
-    // 2 sampler arrays (albedo[N], normal[N]).
-    VkDescriptorPoolSize sizes[] = {
-        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 },             // the scene block; the regions' table (49)
-        { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 },
-        // 2 originals (materials, prev_transforms) + 2 ReSTIR reservoirs
-        // + 2 voxel SSBOs (brick atlas + shape directory, bindings 24/25).
-        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 },     // (+1: the level's ground shapes, 78 - ground_shapes.cpp)     // (+1: the face shapes' output, 77 - face_morph.cpp)     // (+1: the soil's tracks' tile table, 73 - post_fx.cpp)     // (+3: the bounce-light cache's buffers for the ground pass, 69..71 - radiance_cache.cpp)
-        //     // + the bone palette (33), the post-effects block (59), the ground effects block (60), the light list (65)
-        // Two forward history slots and the water hit buffer.
-        { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 },
-        // +1 for the heightmap shadow texture at binding 6.
-        // +1 for the sun shadow map at binding 7 (sampler2DShadow).
-        // +1 for the raw heightmap texture at binding 8 (R32_SFLOAT) —
-        // sampled by terrain_raymarch.frag so the procedural raymarched
-        // terrain follows the gameplay heightmap shape.
-        // +3 for the low-res raymarch upscale targets (bindings 9..11):
-        // color, motion vector, depth — sampled by the compose pass
-        // when terrain_raymarch_scale < 1.0.
-        // +kSpomMaterialCount for the SPOM height-map array (binding 12).
-        // +1 for the grass-density mask R8 texture (binding 13).
-        // +1 for the fog wisp R8 texture (binding 14).
-        // +1 (now 9) for the FULL terrain-height R32F texture at
-        // binding 17 — the water path samples the real mesh surface.
-        // +1 (now 10) for the half-rate shadow R8 image at binding 18
-        // — cube.frag's bilateral upsample consumer (roadmap item #4
-        // Phase 3) samples it in place of the inline PCSS trace.
-        // +1 (now 11) for the terrain aux bake (curvature + sky-vis)
-        // at binding 26 — AAA terrain Phases 4/5.
-        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            kTextureCount * 3 + 34 + 4 + 3 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + kSpomMaterialCount },      // (+1: the story's atlas, 79 - story/story_atlas.cpp)      // (+1: the half-size rock kits' bakes, 76 - rock_bake.cpp)      // (+1: the stop depth, 75 - state/plants_first.h)      // (+1: the soil's tracks in the world, 72 - post_fx.cpp)      // (+1: the equipment kit's atlas, 68 - kit_atlas.cpp)      // (+1: the ground's cached sun visibility, 67 - ground_sun.cpp)      // (+1: the weather's shelter map, 66)      // (+1: the sea's projected grid, 62)     // (+1: the shallow-water solver, 54)      // (+1: the ground effects' capture, 61)      // + the water's cascades and ripple field (51..53, water_sim.cpp), the tracks (55), the fog volumes for the FX (56..58), the terrain's low-resolution march (34), its second low-resolution picture (36, 37)
-    };
-    VkDescriptorPoolCreateInfo pci{
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .pNext = nullptr, .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,      // (the texture arrays: tex_stream_gpu.cpp)
-        .maxSets = 1,
-        .poolSizeCount = 5,
-        .pPoolSizes = sizes,
-    };
-    vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &scene_desc_pool_),
-             "scene desc pool");
     }
 
     // Bindings: 0=UBO, 1=TLAS, 2=materials, 3=albedo[N], 4=normal[N],
@@ -369,7 +326,7 @@ void VulkanEngine::init_descriptors() {
     // Binding 29: the FULL scene depth (depth_view_), read by the FX volume
     // pass while the same image is its DEPTH_READ_ONLY attachment - the
     // prepass copy (27) lacks the gun, props and dynamic objects.
-    bindings[29].binding = 29;
+    bindings[29].binding = descriptors::kEffectsDepth;
     bindings[29].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[29].descriptorCount = 1;
     bindings[29].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;      // (vertex: rain.vert finds where a drop lands)
@@ -543,7 +500,7 @@ void VulkanEngine::init_descriptors() {
     // map - what is over the ground round the player. Written by its first dispatch, before any draw.
     {
         VkDescriptorSetLayoutBinding x{};
-        x.binding = 66;
+        x.binding = descriptors::kWeatherShelter;
         x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         x.descriptorCount = 1;
         x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;  // weather_shelter_dispatch publishes to fragment readers
@@ -579,6 +536,14 @@ void VulkanEngine::init_descriptors() {
         x.descriptorCount = 1;
         x.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         all_bindings.push_back(x);
+    }
+    // The full-resolution wire overlay runs after FX has returned depth
+    // to the layout used by post processing (setup.cpp).
+    {
+        auto depth = bindings[29];
+        depth.binding = descriptors::kPostDepth;
+        depth.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        all_bindings.push_back(depth);
     }
     // Binding 75 (state/plants_first.h; setup.cpp write_depth_copy_binding): the stop depth - the pre-pass depth
     // and the small plants drawn before the ground. The terrain's hit pass reads it.
@@ -673,6 +638,15 @@ void VulkanEngine::init_descriptors() {
                                          &scene_desc_set_layout_),
              "scene desc set layout");
     if (early) return;
+
+    const auto sizes = descriptors::pool_sizes(all_bindings);
+    VkDescriptorPoolCreateInfo pci{
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .pNext = nullptr, .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
+        .maxSets = 1,
+        .poolSizeCount = uint32_t(sizes.size()), .pPoolSizes = sizes.data(),
+    };
+    vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &scene_desc_pool_), "scene desc pool");
 
     VkDescriptorSetAllocateInfo ai{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,

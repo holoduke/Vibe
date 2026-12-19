@@ -23,7 +23,7 @@
 #include "engine/vk_initializers.h"
 #include "engine/log.h"
 #include "engine/cpu_prof.h"
-#include "engine/jobs.h"
+#include "engine/frame_jobs.h"
 #include "engine/terrain.h"
 
 #include <algorithm>
@@ -666,9 +666,9 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         const int SB = ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams;
         // Only this job owns the hard-ground rows. The frame thread fills
         // sea, crater, flora and vehicle rows until the buffer upload.
-        jobs::Group hard;
+        jobs::FrameJobs hard;
         const bool at_home = globe::current().home;
-        jobs::run(hard, [&, at_home] {
+        jobs::run(hard.group, [&, at_home] {
             CPU_SCOPE("+pl-hard");
             const glm::vec2 e2(fv.eye_pos.x, fv.eye_pos.z);
             constexpr float kReach = scarpet::kRange + 2.0f;
@@ -1015,7 +1015,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 P[15].z = heath_near ? 1.0f : 0.0f;
             }
         }
-        { CPU_SCOPE("+pl-hard-wait"); jobs::wait(hard); }
+        { CPU_SCOPE("+pl-hard-wait"); jobs::wait(hard.group); }
         // The uploads and reset reuse buffers from the previous frame. Order them
         // before overwriting even when the separate tree cull did not run.
         VkMemoryBarrier2 reuse{};

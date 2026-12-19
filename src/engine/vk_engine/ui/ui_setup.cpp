@@ -23,14 +23,16 @@ namespace vibe {
 
 
 void VulkanEngine::init_imgui() {
+    constexpr uint32_t textures = 1000;
     VkDescriptorPoolSize sizes[] = {
-        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1000 },
+        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, textures },
+        { VK_DESCRIPTOR_TYPE_SAMPLER, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE },
     };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    pci.maxSets = 1000;
-    pci.poolSizeCount = 1;
+    pci.maxSets = textures + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE;
+    pci.poolSizeCount = uint32_t(std::size(sizes));
     pci.pPoolSizes = sizes;
     vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &imgui_pool_),
              "imgui pool");

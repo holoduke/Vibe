@@ -133,6 +133,8 @@ add_executable(vibe_tests
     test_river_bank.cpp
     test_jobs.cpp
     test_veg_rt_slots.cpp
+    test_tlas_parts.cpp
+    test_descriptor_layout.cpp
     test_world_places.cpp
     test_residential.cpp
     test_package_levels.cpp

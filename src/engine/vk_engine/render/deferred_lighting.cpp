@@ -2,6 +2,8 @@
 // target and shades directly into the scene target consumed by FX and TAA.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/environment.h"
+#include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/state/clutter_shadow.h"
@@ -45,103 +47,11 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
     if (deferred_lighting_pipeline_layout_) return;
     // Visibility, lighting and both indirect filters share this layout.
     {
-        // Binding 8 contains indirect dispatch commands, tile lists and pixel masks.
-        VkDescriptorSetLayoutBinding b[52]{};
-        b[0].binding = 0;
-        b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        b[0].descriptorCount = 1;
-        b[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[1].binding = 1;
-        b[1].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-        b[1].descriptorCount = 1;
-        b[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        for (int i = 2; i < 8; ++i) {
-            b[i].binding = i;
-            b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            b[i].descriptorCount = 1;
-            b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        // 9/10: GI temporal-denoise history ping-pong (storage images,
-        // GENERAL layout — read prev parity, write current parity).
-        for (int i = 9; i < 11; ++i) {
-            b[i].binding = i;
-            b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            b[i].descriptorCount = 1;
-            b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        // 11: per-pixel motion vectors (written by the world pass,
-        // SHADER_READ_ONLY by the time deferred lighting runs). The GI
-        // accumulator uses dilated motion magnitude to shorten history
-        // on and around MOVING OBJECTS — camera reprojection alone
-        // can't see them and their stale GI ghosted.
-        b[11].binding = 11;
-        b[11].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[11].descriptorCount = 1;
-        b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // 12/13: fast (3-frame) GI luminance history ping-pong — the
-        // fast/slow divergence detector that kills lighting-change
-        // ghosts (moving crate shadows) the slow accumulator drags.
-        for (int i = 12; i < 14; ++i) {
-            b[i].binding = i;
-            b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            b[i].descriptorCount = 1;
-            b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        // 14: small-object (flowers / ferns / clutter) sun shadow map.
-        b[14].binding = 14;
-        b[14].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[14].descriptorCount = 1;
-        b[14].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // 15: terrain aux bake (curvature, sky-vis) - horizon AO on terrain.
-        b[15].binding = 15;
-        b[15].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[15].descriptorCount = 1;
-        b[15].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        for (int i = 16; i < 19; ++i) {   // radiance cache keys / acc / res
-            b[i].binding = uint32_t(i);
-            b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            b[i].descriptorCount = 1;
-            b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        b[19] = b[15];            // foliage atlas (leaf cut-outs for shadow rays)
-        b[19].binding = 19;
-        b[20] = b[15];            // whole-map terrain sun shadow (sun_horizon.cpp)
-        b[20].binding = 20;
-        b[21] = b[15];            // baked terrain height (lawn blade roots)
-        b[21].binding = 21;
-        b[22] = b[15];            // grass mask
-        b[22].binding = 22;
-        b[23] = b[15];            // sunlight through the cloud layer
-        b[23].binding = 23;
-        b[24] = b[15];            // the sky-view LUT: what the haze of distance fades into (ground_haze.glsl)
-        b[24].binding = 24;
-        // 25: the TLAS instances' materials table, 26: the lamp list, 27: the albedo textures
-        // (the lighting ports: light_port.cpp)
-        b[25] = b[16]; b[25].binding = 25;
-        b[26] = b[16]; b[26].binding = 26;
-        b[27] = b[15]; b[27].binding = 27; b[27].descriptorCount = uint32_t(kTextureCount);
-        b[28] = b[15]; b[28].binding = 28;     // last frame's lit picture (the screen march)
-        b[29] = b[15]; b[29].binding = 29;     // the wind sea's FFT cascades (water_sim.cpp): the reflected caustics
-        b[30] = b[16]; b[30].binding = 30;     // the ground effects' block: the decals (ground_fx.cpp, shaders/ground_decals.glsl)
-        b[31] = b[16]; b[31].binding = 31;     // the light list's neighbour reuse: last frame's picks (lights.cpp light_reuse_buffer)
-        b[32] = b[9]; b[32].binding = 32;      // the terrain hit record: the water over an object in it (terrain_water_pass.cpp, 2026-12-01)
-        // 33..42: the visibility pass (light_vis.cpp): its pictures (33..36 and 39..40 read here, 37..38 and 42 its own) and its tile list (41).
-        // Its compute passes use this set and this layout, so every binding is open to the compute stage too.
-        for (int i = 33; i < 41; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
-        b[41] = b[16]; b[41].binding = 41;
-        b[42] = b[9]; b[42].binding = 42;
-        b[43] = b[9]; b[43].binding = 43;      // (the lamps' pick of each 2 x 2's traced pixel, rgba32ui, and its sprites' sum: light_vis_pick.comp)
-        b[44] = b[9]; b[44].binding = 44;
-        // 45..48: the lamps' shadow filter (lamp_denoise.cpp): the lighting pass's record, the two histories, the lit picture
-        for (int i = 45; i < 49; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
-        // 49..51: the glossy reflection filter (refl_denoise.cpp): the lighting pass's record, the two histories
-        for (int i = 49; i < 52; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
-        for (auto& e : b) e.stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-        b[8] = b[41]; b[8].binding = 8;
+        const auto bindings = descriptors::deferred_bindings(kTextureCount);
         VkDescriptorSetLayoutCreateInfo dlci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 52, .pBindings = b,
+            .bindingCount = uint32_t(bindings.size()), .pBindings = bindings.data(),
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &dlci, nullptr,
                                               &deferred_lighting_desc_layout_),
@@ -204,18 +114,13 @@ void VulkanEngine::init_deferred_lighting() {
     prepare_deferred_lighting_pipelines();
     // Descriptor pool + set.
     {
-        VkDescriptorPoolSize sizes[] = {
-            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,             1 },
-            { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 },
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     23 + uint32_t(kTextureCount) },
-            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              24 },
-            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,             9 },
-        };
+        const auto bindings = descriptors::deferred_bindings(kTextureCount);
+        const auto sizes = descriptors::pool_sizes(bindings);
         VkDescriptorPoolCreateInfo pci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
             .maxSets = 1,
-            .poolSizeCount = 5, .pPoolSizes = sizes,
+            .poolSizeCount = uint32_t(sizes.size()), .pPoolSizes = sizes.data(),
         };
         vk_check(vkCreateDescriptorPool(device_, &pci, nullptr,
                                          &deferred_lighting_desc_pool_),
@@ -356,8 +261,9 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
         // Binding 30 is owned by ground_fx.cpp. The others are submitted together.
-        constexpr uint32_t base_writes = 31, visibility_writes = 12, filter_writes = 8;
+        constexpr uint32_t base_writes = 32, visibility_writes = 12, filter_writes = 8;
         constexpr uint32_t write_count = base_writes + visibility_writes + filter_writes;
+        static_assert(write_count + 1 == descriptors::deferred_bindings(1).size());  // ground_fx owns binding 30
         VkWriteDescriptorSet w[write_count]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w[0].dstSet = deferred_lighting_desc_set_; w[0].dstBinding = 0;
@@ -468,6 +374,10 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         water_sim_grad_view(wv, ws);      // (the reflected caustics: water_sim.cpp)
         VkDescriptorImageInfo wgrad_ii{ ws ? ws : linear_sampler_, wv ? wv : cs_ii.imageView, wv ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         w[29] = w[14]; w[29].dstBinding = 29; w[29].pImageInfo = &wgrad_ii;
+        // wx_mesh_snow reads the same shelter map as the scene shaders.
+        const auto& shelter = env_->shelter;
+        VkDescriptorImageInfo shelter_ii{ shelter.sampler, shelter.view, VK_IMAGE_LAYOUT_GENERAL };
+        w[31] = w[14]; w[31].dstBinding = descriptors::kWeatherShelter; w[31].pImageInfo = &shelter_ii;
         // (32: the terrain hit record - the water pass leaves its light over an object in the water there; any
         //  storage image until the terrain passes exist: the shader checks a frame stamp before using it)
         VkImageView hitv = terrain_hit_view();

@@ -18,7 +18,7 @@ src/server/                  the world decided in one place, replication by dist
 src/engine/                  engine modules that are NOT the VulkanEngine class: terrain and its CPU twins, roads
                              (highway.cpp), places as data (world_places, place_package, site_store, sector, region_tile; every file by name: resource; far stand-ins: far_model), physics
                              (physics_world.cpp - its plain structs that other headers name: physics_types.h -, cage_car, tyre_brush, flight_model), sound (audio.cpp, world_sound,
-                             sound_*.h, *_synth.h), textures and packs, jobs.h, log.h
+                             sound_*.h, *_synth.h), textures and packs, jobs.h, frame_jobs.h, log.h
   net/                         LAN: discovery, snapshots, what is replicated (net_state.h; a player's state alone: player_state.h)
   voxel/                       the voxel tower's world
 src/engine/vk_engine.h       the one big class: every member + method declaration
@@ -76,7 +76,9 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Frame: order of passes, submit, present | `frame.cpp`, `frame_upload.cpp` |
 | Drawing the world (depth pre-pass + colour pass) | `world_render.cpp` |
 | Vulkan setup, pipelines, descriptors, scene UBO | `setup.cpp`, `pipelines_setup.cpp`, `descriptors.cpp`, `helpers.cpp` |
-| Ray tracing (BLAS / TLAS, instance masks) | `rt.cpp` |
+| Ray-tracing buffers, terrain refits and static geometry | `rt_setup.cpp` |
+| Per-frame ray-tracing scene, instance masks and capacity | `rt.cpp`, `tlas_parts.h` |
+| Mesh visibility, shared geometry uploads and retirement | `mesh_part_cull.cpp`, `../state/mesh_part_cull.h` |
 | Deferred lighting, GI caches, denoise | `deferred_lighting.cpp`, `radiance_cache.cpp`, `restir.cpp`, `svgf.cpp`, `rr_guides.cpp` |
 | Upscaling / frame generation | `dlss.cpp`, `fsr2.cpp`, `fsr3.cpp`, `taa.cpp` |
 | Post: bloom, exposure, compose | `bloom.cpp`, `post.cpp`; metering, AgX look, local tone mapping, glare, motion blur, depth of field, colour-blind view, smoke from the fog volume, tracks in snow: `post_fx.cpp` ("Post effects" below) |

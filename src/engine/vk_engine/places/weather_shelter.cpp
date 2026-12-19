@@ -19,6 +19,7 @@
 // VIBE_NO_SHELTER_MAP=1: off (the listed shelter boxes only, as before).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/descriptor_layout.h"
 #include "engine/shelter_refresh.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_initializers.h"
@@ -80,7 +81,7 @@ void VulkanEngine::weather_shelter_init() {
         VkDescriptorImageInfo ii{ S.sampler, S.view, VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet = scene_desc_set_; w.dstBinding = 66; w.descriptorCount = 1;
+        w.dstSet = scene_desc_set_; w.dstBinding = descriptors::kWeatherShelter; w.descriptorCount = 1;
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
     }

@@ -62,6 +62,7 @@
 #include "engine/frustum.h"
 #include "engine/log.h"
 #include "engine/cpu_prof.h"
+#include "engine/frame_jobs.h"
 
 #include <algorithm>
 #include <chrono>
@@ -128,19 +129,84 @@ bool g_have_cfg = false;
 const bool kNoBatch = std::getenv("VIBE_NO_PART_BATCH") != nullptr;
 const bool kNoShadowOccl = std::getenv("VIBE_NO_SHADOW_OCCL") != nullptr;
 
-// destroy_mesh's hook: the state (PartCullState) whose arena holds copies, while there is one.
-void* g_hook_state = nullptr;
-
-// (templates: the state's type is private to VulkanEngine, named only by its members)
-template <class PS>
-void arena_forget(PS& S, VkBuffer vb, VkBuffer ib) {
-    auto it = S.arena.find(typename PS::ArenaKey{ vb, ib });
-    if (it == S.arena.end()) return;
-    // (frames in flight may still draw from its ranges: free them only after those have finished)
-    S.arena_dead.push_back({ S.now + kFrameOverlap + 2, it->second });
-    S.arena.erase(it);
-}
 }  // namespace
+
+// The hook and the draw paths refer to the same arena. A range is reusable
+// only after every frame that could have submitted its old address retires.
+void VulkanEngine::PartCullState::forget_mesh(const Mesh& mesh) {
+    auto it = arena.find({mesh.vertex_buffer, mesh.index_buffer});
+    if (it == arena.end()) return;
+    arena_dead.push_back({now + kFrameOverlap + 2, it->second});
+    arena.erase(it);
+}
+
+void VulkanEngine::PartCullState::trim_arena() {
+    // All entries age on the same frame clock. A second failure in this
+    // frame cannot release anything else, even in a dense object field.
+    if (last_trim == now) return;
+    last_trim = now;
+    if (!arena_full_logged) {
+        log::warnf("[part-cull] shared buffers full (%u / %u vertices, %u / %u indices), retiring meshes unseen for 600 frames",
+                   vtx.used(), vtx.capacity(), idx.used(), idx.capacity());
+        arena_full_logged = true;
+    }
+    for (auto it = arena.begin(); it != arena.end();) {
+        if (it->second.used + 600 < now) {
+            arena_dead.push_back({now + kFrameOverlap + 2, it->second});
+            it = arena.erase(it);
+        } else ++it;
+    }
+}
+
+// Both individual parts and repeated object prototypes share this upload
+// path. A pending upload or failed reservation leaves the mesh unbatched.
+const VulkanEngine::PartCullState::ArenaEntry*
+VulkanEngine::PartCullState::cache_mesh(VmaAllocator allocator, const Mesh& mesh) {
+    if (!mesh.vertex_count) return nullptr;
+    const ArenaKey key{mesh.vertex_buffer, mesh.index_buffer};
+    if (auto it = arena.find(key); it != arena.end()) {
+        it->second.used = now;
+        return &it->second;
+    }
+    if (gpu_async_as_pending((uint64_t)key.vb) || gpu_async_as_pending((uint64_t)key.ib)) return nullptr;
+
+    // A replacement mesh can have shorter buffers than its previous LOD table.
+    const uint32_t indices = mesh_index_capacity(mesh);
+    const VkDeviceSize vb_bytes = VkDeviceSize(mesh.vertex_count) * sizeof(Vertex);
+    const VkDeviceSize ib_bytes = VkDeviceSize(indices) * sizeof(uint32_t);
+    if (!indices) return nullptr;
+    if (mesh.vertex_alloc && mesh.index_alloc) {
+        VmaAllocationInfo va{}, ia{};
+        vmaGetAllocationInfo(allocator, mesh.vertex_alloc, &va);
+        vmaGetAllocationInfo(allocator, mesh.index_alloc, &ia);
+        if (vb_bytes > va.size || ib_bytes > ia.size) {
+            if (size_warnings++ < 4)
+                log::warnf("[part-cull] mesh requests %u vertices / %u indices but its buffers hold %llu / %llu bytes",
+                           mesh.vertex_count, indices, (unsigned long long)va.size, (unsigned long long)ia.size);
+            return nullptr;
+        }
+    }
+
+    auto reserve = [&](RangeAlloc& ranges, uint32_t count, bool vertices) {
+        uint32_t offset = ranges.alloc(count);
+        if (offset == RangeAlloc::kFail && arena_grow(*this, allocator, now, vertices, count))
+            offset = ranges.alloc(count);
+        return offset;
+    };
+    const uint32_t vf = reserve(vtx, mesh.vertex_count, true);
+    if (vf == RangeAlloc::kFail) { trim_arena(); return nullptr; }
+    const uint32_t first = reserve(idx, indices, false);
+    if (first == RangeAlloc::kFail) {
+        vtx.release(vf, mesh.vertex_count);
+        trim_arena();
+        return nullptr;
+    }
+    auto it = arena.emplace(key, ArenaEntry{vf, mesh.vertex_count, first, indices, now}).first;
+    copies.push_back({key.vb, key.ib,
+                      {0, VkDeviceSize(vf) * sizeof(Vertex), vb_bytes},
+                      {0, VkDeviceSize(first) * sizeof(uint32_t), ib_bytes}});
+    return &it->second;
+}
 
 void part_batch_keep_configs(const vkpipe::GraphicsPipelineConfig& colour, const vkpipe::GraphicsPipelineConfig& depth) {
     g_colour_cfg = colour;
@@ -234,7 +300,7 @@ static bool part_cull_init(VkDevice dev, VmaAllocator al, PS& S) {
 void VulkanEngine::destroy_part_cull() {
     if (!pcull_) return;
     PartCullState& S = *pcull_;
-    if (g_hook_state == pcull_) { g_hook_state = nullptr; g_destroy_mesh_hook = nullptr; }
+    if (PartCullState::hook_owner == pcull_) { PartCullState::hook_owner = nullptr; g_destroy_mesh_hook = nullptr; }
     for (auto& F : S.fr) {
         if (F.in) vmaDestroyBuffer(allocator_, F.in, F.in_alloc);
         if (F.cmd) vmaDestroyBuffer(allocator_, F.cmd, F.cmd_alloc);
@@ -266,7 +332,7 @@ void VulkanEngine::destroy_part_cull() {
 
 // A part's vertices were rewritten in place (craters.cpp): its copy is made again when next drawn.
 void VulkanEngine::part_geometry_changed(const CastleMeshGpu& g) {
-    if (pcull_) arena_forget(*pcull_, g.mesh.vertex_buffer, g.mesh.index_buffer);
+    if (pcull_) pcull_->forget_mesh(g.mesh);
 }
 
 // Each frame after cull_static_clusters (the depth pyramid is built by cull_vegetation, and the
@@ -282,9 +348,9 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             S.failed = true;
             log::warnf("[part-cull] could not set up (shader missing?): mesh parts drawn from the CPU");
         } else if (S.arena_ok) {
-            g_hook_state = &S;
+            PartCullState::hook_owner = &S;
             g_destroy_mesh_hook = [](const Mesh& m) {
-                if (g_hook_state) arena_forget(*static_cast<PartCullState*>(g_hook_state), m.vertex_buffer, m.index_buffer);
+                if (PartCullState::hook_owner) PartCullState::hook_owner->forget_mesh(m);
             };
         }
     }
@@ -391,9 +457,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         for (int k = 9; k > at; --k) top[k] = top[k - 1];
         top[at] = { tg, tris, tl };
     };
-    struct Copy { VkBuffer src_v, src_i; VkBufferCopy v, i; };
-    static std::vector<Copy> copies;
-    copies.clear();
+    S.copies.clear();
     uint32_t n = 0, nb = 0, nfade = 0;
     // LEVEL CROSS-FADE (2026-12-01): a part whose level changes draws both levels for kLodFadeFrames, each
     // keeping the pixels the other drops (part_batch.glsl part_lod_dither_drop), in both camera passes.
@@ -442,10 +506,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         }
         }
     };
-    struct SunJob {
-        jobs::Group group;
-        ~SunJob() { jobs::wait(group); }  // also join on an allocation failure below
-    } sun_job;
+    jobs::FrameJobs sun_job;
     if (shadow_frame) {
         if (parts.size() >= 1024) jobs::run(sun_job.group, [&] { prepare_sun(); });
         else prepare_sun();
@@ -525,57 +586,9 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         // Batched: its geometry in the arena (copied now if it is not there yet).
         // (cars too: the live flex reads tex_params.w from the record; a dented car's meshes are
         //  let go when car_damage.cpp writes them again - part_geometry_changed)
-        if (batch_on && g.mesh.vertex_count > 0) {
-            const PartCullState::ArenaKey key{ g.mesh.vertex_buffer, g.mesh.index_buffer };
-            auto it = S.arena.find(key);
-            if (it == S.arena.end() && !gpu_async_as_pending((uint64_t)g.mesh.vertex_buffer) && !gpu_async_as_pending((uint64_t)g.mesh.index_buffer)) {
-                // (what the buffers really hold - not the level table, which a swapped mesh - a dented
-                //  car's - does not match: part_lod.h part_lod_levels)
-                uint32_t icount = mesh_index_capacity(g.mesh);
-                // (and never more than the buffers' memory: a mesh made some other way that says more
-                //  than it holds is drawn one by one, with one warning)
-                bool fits = true;
-                if (g.mesh.vertex_alloc && g.mesh.index_alloc) {
-                    VmaAllocationInfo va{}, ia{};
-                    vmaGetAllocationInfo(allocator_, g.mesh.vertex_alloc, &va);
-                    vmaGetAllocationInfo(allocator_, g.mesh.index_alloc, &ia);
-                    fits = VkDeviceSize(g.mesh.vertex_count) * sizeof(Vertex) <= va.size && VkDeviceSize(icount) * sizeof(uint32_t) <= ia.size;
-                    if (!fits) {
-                        static int warned = 0;
-                        if (warned++ < 4)
-                            log::warnf("[part-cull] a part says it has %u vertices / %u indices but its buffers hold %llu / %llu bytes: drawn one by one",
-                                       g.mesh.vertex_count, icount, (unsigned long long)va.size, (unsigned long long)ia.size);
-                    }
-                }
-                uint32_t vf = fits ? S.vtx.alloc(g.mesh.vertex_count) : RangeAlloc::kFail;
-                if (fits && vf == RangeAlloc::kFail && arena_grow(S, allocator_, frame_number_, true, g.mesh.vertex_count))
-                    vf = S.vtx.alloc(g.mesh.vertex_count);
-                uint32_t ifs = vf == RangeAlloc::kFail ? RangeAlloc::kFail : S.idx.alloc(icount);
-                if (vf != RangeAlloc::kFail && ifs == RangeAlloc::kFail && arena_grow(S, allocator_, frame_number_, false, icount))
-                    ifs = S.idx.alloc(icount);
-                if (vf != RangeAlloc::kFail && ifs != RangeAlloc::kFail) {
-                    PartCullState::ArenaEntry e{ vf, g.mesh.vertex_count, ifs, icount, frame_number_ };
-                    it = S.arena.emplace(key, e).first;
-                    copies.push_back({ g.mesh.vertex_buffer, g.mesh.index_buffer,
-                                       VkBufferCopy{ 0, VkDeviceSize(vf) * sizeof(Vertex), VkDeviceSize(g.mesh.vertex_count) * sizeof(Vertex) },
-                                       VkBufferCopy{ 0, VkDeviceSize(ifs) * sizeof(uint32_t), VkDeviceSize(icount) * sizeof(uint32_t) } });
-                } else if (fits) {
-                    if (vf != RangeAlloc::kFail) S.vtx.release(vf, g.mesh.vertex_count);
-                    if (!S.arena_full_logged) {
-                        S.arena_full_logged = true;
-                        log::warnf("[part-cull] the batched draws' shared buffers are full (%u / %u vertices, %u / %u indices): parts beyond drawn one by one; the parts not seen for 600 frames are let go",
-                                   S.vtx.used(), S.vtx.capacity(), S.idx.used(), S.idx.capacity());
-                    }
-                    // (let go of what has not been in view for a while: their room is free in a few frames)
-                    for (auto jt = S.arena.begin(); jt != S.arena.end();) {
-                        if (jt->second.used + 600 < frame_number_) { S.arena_dead.push_back({ frame_number_ + kFrameOverlap + 2, jt->second }); jt = S.arena.erase(jt); }
-                        else ++jt;
-                    }
-                }
-            }
-            if (it != S.arena.end()) {
-                it->second.used = frame_number_;
-                P.c = glm::uvec4(it->second.ifirst, it->second.vfirst, 0u, 0u);
+        if (batch_on) {
+            if (const auto* entry = S.cache_mesh(allocator_, g.mesh)) {
+                P.c = glm::uvec4(entry->ifirst, entry->vfirst, 0u, 0u);
                 flags |= 8u;
                 if (relief_out_of_prepass && (g.tex_albedo == 1 || g.tex_albedo == 4)) flags |= 16u;
                 P.b.w = flags;
@@ -619,23 +632,9 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             if (n + nfade + 2 >= PartCullState::kCap) break;
             const CastleMeshGpu& g = *od.proto;
             if (od.proto != last) {
-                last = od.proto; le = nullptr;
+                last = od.proto;
                 last_cap = mesh_index_capacity(g.mesh);
-                const PartCullState::ArenaKey key{ g.mesh.vertex_buffer, g.mesh.index_buffer };
-                auto it = S.arena.find(key);
-                if (it == S.arena.end() && g.mesh.vertex_count > 0 && !gpu_async_as_pending((uint64_t)g.mesh.vertex_buffer) && !gpu_async_as_pending((uint64_t)g.mesh.index_buffer)) {
-                    uint32_t vf = S.vtx.alloc(g.mesh.vertex_count);
-                    if (vf == RangeAlloc::kFail && arena_grow(S, allocator_, frame_number_, true, g.mesh.vertex_count)) vf = S.vtx.alloc(g.mesh.vertex_count);
-                    uint32_t ifs = vf == RangeAlloc::kFail ? RangeAlloc::kFail : S.idx.alloc(last_cap);
-                    if (vf != RangeAlloc::kFail && ifs == RangeAlloc::kFail && arena_grow(S, allocator_, frame_number_, false, last_cap)) ifs = S.idx.alloc(last_cap);
-                    if (vf != RangeAlloc::kFail && ifs != RangeAlloc::kFail) {
-                        it = S.arena.emplace(key, PartCullState::ArenaEntry{ vf, g.mesh.vertex_count, ifs, last_cap, frame_number_ }).first;
-                        copies.push_back({ g.mesh.vertex_buffer, g.mesh.index_buffer,
-                                           VkBufferCopy{ 0, VkDeviceSize(vf) * sizeof(Vertex), VkDeviceSize(g.mesh.vertex_count) * sizeof(Vertex) },
-                                           VkBufferCopy{ 0, VkDeviceSize(ifs) * sizeof(uint32_t), VkDeviceSize(last_cap) * sizeof(uint32_t) } });
-                    } else if (vf != RangeAlloc::kFail) S.vtx.release(vf, g.mesh.vertex_count);
-                }
-                if (it != S.arena.end()) { it->second.used = frame_number_; le = &it->second; }
+                le = S.cache_mesh(allocator_, g.mesh);
             }
             if (!le) continue;
             uint32_t lf = od.lod >= 0 ? g.lod_first[od.lod] : 0u, lc = od.lod >= 0 ? g.lod_count[od.lod] : g.mesh.index_count;
@@ -713,7 +712,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         vkCmdPipelineBarrier2(cmd, &gd);
         S.arena_grow_copies.clear();
     }
-    for (const Copy& c : copies) {
+    for (const auto& c : S.copies) {
         vkCmdCopyBuffer(cmd, c.src_v, S.arena_vb, 1, &c.v);
         vkCmdCopyBuffer(cmd, c.src_i, S.arena_ib, 1, &c.i);
     }

@@ -340,7 +340,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_PAD` | `engine/vk_engine/player/aim_assist.cpp`, `engine/window.cpp` | VIBE_LOG_PAD=1: what the controller's table of the mode made of the pad, twice a second | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_LOG_PAINT` | `engine/vk_engine/render/paint.cpp` |  | Painted markings (2026-12-11) |
 | `VIBE_LOG_PARTICLES` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
-| `VIBE_LOG_PART_CULL` | `engine/vk_engine/render/mesh_part_cull.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_LOG_PART_CULL` | `engine/vk_engine/render/mesh_part_cull.cpp` |  | Shoreside measurement on 18 December 2026 |
 | `VIBE_LOG_PART_IMP` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_PART_RECORD` | `engine/vk_engine/places/castle_mesh.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_LOG_PEBBLES=1: once a second - live, thrown, hits, CPU time | Pebbles off the wheels (2026-12-13, agent "pebbles") |
@@ -1304,7 +1304,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEX_STREAM_BUDGET` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
 | `VIBE_TEX_STREAM_NO_FADE` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
 | `VIBE_TEX_STREAM_TAIL` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
-| `VIBE_TLAS_MAX` | `engine/vk_engine/render/rt.cpp` |  | The aircraft: exhaust and afterburner, wheels and struts, shadows (2026-11-27, night) |
+| `VIBE_TLAS_MAX` | `engine/vk_engine/render/rt_setup.cpp` |  | Shoreside measurement on 18 December 2026 |
 | `VIBE_TOW_AWAY` | `engine/vk_engine/places/tow_yard.cpp` | VIBE_TOW_AWAY=<m>: ... with every player that far from it (default 150 m; tests) |  |
 | `VIBE_TOW_LEFT` | `engine/vk_engine/places/tow_yard.cpp` | VIBE_TOW_LEFT=<s>: a players' car left in a lane is towed after that long (default 120 s; tests) |  |
 | `VIBE_TP_SYNC_BOUNDS` | `engine/vk_engine/terrain/terrain_patches.cpp` | VIBE_TP_SYNC_BOUNDS=1: every box sampled on the frame thread when first looked at (the old way, to compare) | Video memory and RAM, and loading stalls (2026-12-05) |
@@ -1334,7 +1334,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_VEG_RT_OLD_PICK` | `engine/vk_engine/render/rt.cpp` | VIBE_VEG_RT_OLD_PICK=1: every pick of the traced trees is a new list and a full build, as before 2026-12-10 (to compare) | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_VEG_TRI_PX` | `engine/vk_engine/nature/vegetation.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_VK_13` | `engine/vk_engine/core/setup.cpp` |  | Build setup: a daily build and a ship build; Vulkan 1.4 (2026-12-03) |
-| `VIBE_VK_VALIDATION` | `engine/vk_engine/internal.h` |  | The second machine (AMD): revalidation and the checklist (2026-12-04) |
+| `VIBE_VK_VALIDATION` | `engine/vk_engine/core/setup.cpp`, `engine/vk_engine/internal.h` | VIBE_VK_VALIDATION=sync keeps the CPU checks without instrumenting shaders. | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_WALK_OLD` | `engine/vk_engine/places/props.cpp`, `engine/vk_engine/core/game_loop.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_WALK_STEP` | `engine/vk_engine/core/game_loop.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_WANTED_GOD` | `engine/vk_engine/people/wanted_world.cpp` | VIBE_WANTED_GOD=1: the NPCs' hits are logged, not taken | Wanted: stars, the police hunt, armed people who fire (2026-12-10, agent "wanted") |

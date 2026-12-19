@@ -93,6 +93,15 @@ struct VulkanEngine::PartCullState {
     uint64_t arena_grown_frame[2] = { ~0ull, ~0ull };         // (one growth a frame of each buffer)
     std::unordered_map<ArenaKey, ArenaEntry, ArenaKeyHash> arena;
     std::vector<std::pair<uint64_t, ArenaEntry>> arena_dead;  // (frame from which its ranges are free, ranges)
+    struct Copy { VkBuffer src_v, src_i; VkBufferCopy v, i; };
+    std::vector<Copy> copies;
+    inline static PartCullState* hook_owner = nullptr;
+    uint64_t last_trim = ~0ull;
+    uint32_t size_warnings = 0;
+    const ArenaEntry* cache_mesh(VmaAllocator allocator, const Mesh& mesh);
+    void forget_mesh(const Mesh& mesh);
+    void trim_arena();
+
     RangeAlloc vtx, idx;
     VkBuffer arena_vb = VK_NULL_HANDLE, arena_ib = VK_NULL_HANDLE;
     VmaAllocation arena_vb_alloc = nullptr, arena_ib_alloc = nullptr;

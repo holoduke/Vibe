@@ -2,7 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
 #include "scene_ubo.glsl"
-layout(set = 0, binding = 29) uniform sampler2D u_scene_depth;
+// Post processing samples full depth in SHADER_READ_ONLY_OPTIMAL.
+layout(set = 0, binding = 80) uniform sampler2D u_scene_depth;
 #include "fx_fog.glsl"
 
 layout(push_constant) uniform PC {

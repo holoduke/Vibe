@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Ray tracing and mesh uploads
+
+`render/rt_setup.cpp` owns buffer allocation, destruction, terrain refits and static brush baking. `render/rt.cpp` assembles the current scene and records its build or refit. The CPU rules for available slots, ranking and far masks live in `render/tlas_parts.h`. The ranking step runs only on overflow and compacts pointers in source order. The unit tests in `tests/test_tlas_parts.cpp` cover these boundaries without a graphics device.
+
+`PartCullState::cache_mesh` in `render/mesh_part_cull.cpp` serves both single parts and repeated object prototypes. Each vertex/index buffer pair has one entry and one queued copy. Failed index reservations return the vertex range. Under pressure, the first failure in a frame schedules retirement of stale entries. Ranges stay unavailable until in-flight draws have finished. The frame thread owns this state while workers prepare the independent sun visibility list.
+
+## Vulkan descriptors and validation
+
+`descriptor_layout.h` defines the deferred lighting bindings and counts the descriptors each pool needs, including all elements of texture arrays. Scene and deferred lighting share the weather shelter map at binding 66. Effects read depth at binding 29 in the depth read-only layout. After the layout transition, the wire overlay samples the same view at binding 80 in the shader read-only layout. Keep both writes together in `write_depth_copy_binding` when recreating the depth buffer.
+
+The story atlas, terrain kit atlas and smoke volume use `vkinit::transition_image` to make transfer writes visible to shader reads across the uploaded mip levels and layers. Use `VIBE_VK_VALIDATION=sync` for core, synchronization and best-practices checks. Use `VIBE_VK_VALIDATION=1` to also instrument shaders when the frame fits the GPU validator's command limit.
+
 ## Wheel motion blur
 
 Vehicle placement measures wheel rotation relative to the hub carrier in

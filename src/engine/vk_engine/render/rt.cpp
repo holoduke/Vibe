@@ -1,26 +1,20 @@
-// Ray tracing acceleration structures + per-frame TLAS rebuild. The cube
-// and cylinder BLAS are built once at init from their meshes; the TLAS is
-// host-mapped (768 instances) and rewritten every frame from the static
-// brush bake + DynRender cache + particles + projectiles. UPDATE mode is
-// used when the instance count is unchanged (the common case); a full
-// BUILD only happens on count changes (spawn / despawn).
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+// Rebuild or refit the frame's ray-tracing scene. Resource setup, terrain
+// refits and static brush baking live in rt_setup.cpp.
 #include "engine/veg_lod.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/render/tlas_parts.h"
 #include "engine/cpu_prof.h"
 #include "engine/jobs.h"
-#include <atomic>
 #include "engine/thread_prio.h"
 #include "engine/terrain.h"
-#include "engine/vk_engine/state/jeep.h"      // (the NPC cars that stand: JeepState - below)
+#include "engine/vk_engine/state/jeep.h"
 #include "engine/fn_part.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -30,873 +24,23 @@ namespace {
 using uint = std::uint32_t;
 #include "../../../../shaders/ray_tags.glsl"
 static_assert(kLeafRayTag > kBodyRayTag);
+
+// Vulkan expects three transform rows. The custom index looks up the
+// dynamic material, while the shader record offset carries the ray tag.
+VkAccelerationStructureInstanceKHR instance(const glm::mat4& m, VkDeviceAddress blas,
+                                             uint32_t material, uint32_t mask, uint32_t tag) {
+    VkAccelerationStructureInstanceKHR result{};
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 4; ++col)
+            result.transform.matrix[row][col] = m[col][row];
+    result.instanceCustomIndex = material;
+    result.mask = mask;
+    result.instanceShaderBindingTableRecordOffset = tag;
+    result.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+    result.accelerationStructureReference = blas;
+    return result;
+}
 } // namespace
-
-// Sentinel instanceCustomIndex for the merged-static-BLAS TLAS instance.
-// cube.frag's GI loop sees this and switches to per-primitive material
-// lookup (`materials[gl_PrimitiveID / 12]`) instead of per-instance
-// (`materials[customIndex]`). Picked at the top of the 24-bit range so it
-// never collides with a legitimate materials-buffer slot.
-inline constexpr uint32_t kStaticBlasInstSentinel = 0xFFFFFFu;
-
-// Tris per cube — shader does `prim_id / kCubeTrisPerBox` to recover the
-// brush index inside the merged BLAS. Mirrored as `12` in cube.frag.
-inline constexpr uint32_t kCubeTrisPerBox = 12;
-
-void VulkanEngine::init_rt() {
-    // RT buffers (BLAS/TLAS storage, instance buffer, scratch) are touched
-    // by both the graphics queue (cube.frag's ray queries) and the compute
-    // queue (per-frame TLAS rebuild). When those queues live in different
-    // families we use SHARING_MODE_CONCURRENT to avoid emitting queue-family
-    // ownership-transfer barriers around every cross-queue access. The cost
-    // is a small driver-level overhead vs. EXCLUSIVE on some hardware.
-    const uint32_t shared_families[2] = { graphics_queue_family_, compute_queue_family_ };
-    const VkSharingMode rt_sharing = compute_queue_distinct_
-        ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
-    const uint32_t rt_share_count = compute_queue_distinct_ ? 2u : 0u;
-    const uint32_t* rt_share_indices = compute_queue_distinct_ ? shared_families : nullptr;
-
-    // Build a BLAS for an arbitrary vibe::Mesh. Reused for cube + cylinder.
-    auto build_mesh_blas = [&](const Mesh& mesh, const char* tag,
-                               VkBuffer& out_buffer, VmaAllocation& out_alloc,
-                               VkAccelerationStructureKHR& out_as,
-                               VkDeviceAddress& out_addr, bool allow_update = false) {
-        const uint32_t tri_count = mesh.index_count / 3;
-        VkDeviceAddress vbo_addr = buffer_device_address(device_, mesh.vertex_buffer);
-        VkDeviceAddress ibo_addr = buffer_device_address(device_, mesh.index_buffer);
-
-        VkAccelerationStructureGeometryTrianglesDataKHR tri{};
-        tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-        tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-        tri.vertexData.deviceAddress = vbo_addr;
-        tri.vertexStride = sizeof(Vertex);
-        tri.maxVertex = mesh.vertex_count - 1;
-        tri.indexType = VK_INDEX_TYPE_UINT32;
-        tri.indexData.deviceAddress = ibo_addr;
-
-        VkAccelerationStructureGeometryKHR geom{};
-        geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-        geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-        geom.geometry.triangles = tri;
-        // NO_DUPLICATE: the wall relief counts surface crossings along a ray
-
-        // (cube.frag br_open_air); a triangle reported twice breaks the count.
-        geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR |
-                     VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
-
-        VkAccelerationStructureBuildGeometryInfoKHR bgi{};
-        bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-        bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
-                    (allow_update ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR : 0u);
-        bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-        bgi.geometryCount = 1;
-        bgi.pGeometries = &geom;
-
-        uint32_t prim_count = tri_count;
-        VkAccelerationStructureBuildSizesInfoKHR sizes{};
-        sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-        g_rt.get_as_build_sizes(device_,
-            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &prim_count, &sizes);
-
-        {
-            VkBufferCreateInfo bci{
-                .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-                .pNext = nullptr, .flags = 0,
-                .size = sizes.accelerationStructureSize,
-                .usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                .sharingMode = rt_sharing,
-                .queueFamilyIndexCount = rt_share_count,
-                .pQueueFamilyIndices = rt_share_indices,
-            };
-            VmaAllocationCreateInfo aci{};
-            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                     &out_buffer, &out_alloc, nullptr),
-                     "blas buffer");
-        }
-        VkAccelerationStructureCreateInfoKHR aci_blas{};
-        aci_blas.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-        aci_blas.buffer = out_buffer;
-        aci_blas.size = sizes.accelerationStructureSize;
-        aci_blas.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        vk_check(g_rt.create_as(device_, &aci_blas, nullptr, &out_as),
-                 "vkCreateAccelerationStructureKHR blas");
-        bgi.dstAccelerationStructure = out_as;
-
-        VkBuffer scratch = VK_NULL_HANDLE;
-        VmaAllocation scratch_alloc = nullptr;
-        {
-            VkBufferCreateInfo bci{
-                .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-                .pNext = nullptr, .flags = 0,
-                .size = sizes.buildScratchSize + kAsScratchPad,
-                .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-                .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
-            };
-            VmaAllocationCreateInfo aci{};
-            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                     &scratch, &scratch_alloc, nullptr),
-                     "blas scratch");
-        }
-        bgi.scratchData.deviceAddress = scratch_device_address(device_, scratch);
-
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
-                                [&](VkCommandBuffer cb) {
-            VkAccelerationStructureBuildRangeInfoKHR range{};
-            range.primitiveCount = tri_count;
-            const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
-            g_rt.cmd_build_as(cb, 1, &bgi, &p_range);
-        });
-
-        vmaDestroyBuffer(allocator_, scratch, scratch_alloc);
-        out_addr = as_device_address(device_, out_as);
-        log::infof("BLAS (%s) built: %u tris", tag, tri_count);
-    };
-
-    build_mesh_blas(cube_mesh_, "cube",
-                    blas_buffer_, blas_alloc_, blas_, blas_device_address_);
-    build_mesh_blas(cylinder_mesh_, "cylinder",
-                    cylinder_blas_buffer_, cylinder_blas_alloc_,
-                    cylinder_blas_, cylinder_blas_device_address_);
-    // Terrain BLAS — same lambda, since the terrain mesh is just a
-    // standard Vertex/uint32 indexed mesh (built in init_world via
-    // build_terrain_mesh).
-    if (terrain_mesh_.index_count > 0) {
-        build_mesh_blas(terrain_mesh_, "terrain",
-                        terrain_blas_buffer_, terrain_blas_alloc_,
-                        terrain_blas_, terrain_blas_device_address_, true);   // refittable (craters)
-    }
-    // Single big BLAS over the entire static castle. Replaces ~190 small
-    // per-brush TLAS instances with one — drops top-level traversal cost
-    // and (more importantly) keeps RT load below the GPU TDR threshold
-    // when many dyn props + projectiles + particles share the TLAS.
-    bake_merged_static_blas();
-    build_castle_mesh_blas();
-    build_veg_blas();
-    // The launcher, missiles and rocket went out with their world uploads.
-    // Reap completed staging and BLAS scratch before allocating TLAS storage.
-    gpu_async_reap(device_,false);
-
-    // --- Allocate TLAS storage + scratch + instance buffer (rebuilt each frame) ---
-    // Sized for the FIFO box cap (200) + ~32 static brushes/lanterns +
-    // ~80 in-flight projectiles + ~256 hit particles + headroom.
-    // (2026-11-27: 16384 - at 8192 it was full every frame: some 7000 trees and rocks took all but
-    //  1024, and of some 6000 mesh parts - the rock formations' among them - only the first few hundred
-    //  got in; the rest had no traced shadow. VIBE_TLAS_MAX=<n> to measure another size.)
-    // (2026-12-10: 32768 - the shopping centre's food court wanted ~16.6 k (7 k trees and rocks, 9.8 k mesh parts);
-    //  the instance buffers are 64 B an instance, the structure ~350 B: ~15 MB more in all.)
-    tlas_max_instances_ = [] { const char* e = std::getenv("VIBE_TLAS_MAX"); const long v = e ? std::atol(e) : 32768L; return uint32_t(std::clamp(v, 4096L, 65536L)); }();
-
-    {
-        VkDeviceSize ibuf_size = sizeof(VkAccelerationStructureInstanceKHR) *
-                                 tlas_max_instances_;
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0, .size = ibuf_size,
-            .usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
-                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            .sharingMode = rt_sharing,
-            .queueFamilyIndexCount = rt_share_count,
-            .pQueueFamilyIndices = rt_share_indices,
-        };
-        // Device-local with BAR-mapped host write. The AS-build reads
-        // this every frame on the compute queue; over PCIe it would
-        // burn 1-3 ms per frame on large TLAS rebuilds. AUTO_PREFER_DEVICE
-        // + HOST_ACCESS_SEQUENTIAL_WRITE asks VMA for the resizable BAR
-        // path on supported GPUs, falling back to internal staging.
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                    VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        for (uint32_t s = 0; s < kFrameOverlap; ++s) {   // one per frame slot
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                     &instances_buffer_[s], &instances_alloc_[s], nullptr),
-                     "tlas instance buffer");
-            VmaAllocationInfo ai{};
-            vmaGetAllocationInfo(allocator_, instances_alloc_[s], &ai);
-            instances_mapped_[s] = ai.pMappedData;
-            instances_buffer_address_[s] = buffer_device_address(device_, instances_buffer_[s]);
-        }
-    }
-
-    // Per-instance material buffer. Read by every cube.frag fragment as
-    // an SSBO — placing it in DEVICE_LOCAL memory keeps that read off
-    // PCIe. AUTO_PREFER_DEVICE + HOST_ACCESS_SEQUENTIAL_WRITE asks VMA
-    // to use BAR-mapped device memory if the GPU supports it, falling
-    // back to internal staging otherwise. Three vec4 per entry: color
-    // (rgb)+full_emissive(a); emissive(rgb)+reserved; tex_params
-    // (albedo idx, normal idx, uv scale, reserved).
-    //
-    // After the static-brush BLAS merge, customIndex ranges from 0
-    // (per-brush material via gl_PrimitiveID/12 — the merged-BLAS
-    // instance itself uses the sentinel custom_index) up to
-    // M + tlas_max_instances_ for dynamic entries. Size accordingly so
-    // dynamic slot writes never overflow.
-    const uint32_t kStaticMatSlots = static_cast<uint32_t>(world_.brushes.size());
-    // +1 reserves a slot for the terrain instance (Phase 1 single
-    // heightmap mesh) right after the per-brush materials.
-    const uint32_t kTotalMatSlots  = kStaticMatSlots + 1u + tlas_max_instances_;
-    {
-        VkDeviceSize size = static_cast<VkDeviceSize>(kTotalMatSlots) *
-                            (3u * sizeof(glm::vec4));
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0, .size = size,
-            .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-            .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
-        };
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                    VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &materials_buffer_, &materials_alloc_, nullptr),
-                 "materials buffer");
-        VmaAllocationInfo ai{};
-        vmaGetAllocationInfo(allocator_, materials_alloc_, &ai);
-        materials_mapped_ = ai.pMappedData;
-    }
-
-    // Per-instance previous-frame transforms (mat4 per slot). cube.frag's
-    // motion-vector output uses prev_mvp passed via push constants today;
-    // this SSBO stays around for a future compute-shader motion-vec pass
-    // that can read prev_world via gl_InstanceCustomIndex without needing
-    // the engine to re-emit prev_mvp on every draw.
-    //
-    // Sized to match the materials buffer's customIndex range so dynamic
-    // entries with customIndex = M + i can write without overflow.
-    {
-        VkDeviceSize size = static_cast<VkDeviceSize>(kTotalMatSlots) *
-                            sizeof(glm::mat4);
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0, .size = size,
-            .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-            .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
-        };
-        // Device-local with BAR-mapped host write — same rationale as
-        // materials_buffer_ above (read by every cube.frag fragment).
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                    VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &prev_transforms_buffer_,
-                                 &prev_transforms_alloc_, nullptr),
-                 "prev transforms buffer");
-        VmaAllocationInfo ai{};
-        vmaGetAllocationInfo(allocator_, prev_transforms_alloc_, &ai);
-        prev_transforms_mapped_ = ai.pMappedData;
-    }
-
-    // Query TLAS size at max instance count.
-    VkAccelerationStructureGeometryInstancesDataKHR inst_data{};
-    inst_data.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
-    inst_data.arrayOfPointers = VK_FALSE;
-    inst_data.data.deviceAddress = instances_buffer_address_[frame_number_ % kFrameOverlap];
-
-    VkAccelerationStructureGeometryKHR tlas_geom{};
-    tlas_geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-    tlas_geom.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
-    tlas_geom.geometry.instances = inst_data;
-    tlas_geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
-
-    VkAccelerationStructureBuildGeometryInfoKHR tlas_bgi{};
-    tlas_bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-    tlas_bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-    // ALLOW_UPDATE lets rebuild_tlas() pick UPDATE mode (vs full BUILD) for
-    // frames where instance count is unchanged. Update is far cheaper than
-    // build for moving instances.
-    tlas_bgi.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
-                     VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
-    tlas_bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-    tlas_bgi.geometryCount = 1;
-    tlas_bgi.pGeometries = &tlas_geom;
-
-    VkAccelerationStructureBuildSizesInfoKHR tlas_sizes{};
-    tlas_sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-    g_rt.get_as_build_sizes(device_,
-        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &tlas_bgi,
-        &tlas_max_instances_, &tlas_sizes);
-
-    tlas_buffer_size_ = tlas_sizes.accelerationStructureSize;
-    {
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .size = tlas_buffer_size_,
-            .usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            .sharingMode = rt_sharing,
-            .queueFamilyIndexCount = rt_share_count,
-            .pQueueFamilyIndices = rt_share_indices,
-        };
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &tlas_buffer_, &tlas_alloc_, nullptr),
-                 "tlas buffer");
-    }
-    VkAccelerationStructureCreateInfoKHR aci_tlas{};
-    aci_tlas.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-    aci_tlas.buffer = tlas_buffer_;
-    aci_tlas.size = tlas_buffer_size_;
-    aci_tlas.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-    vk_check(g_rt.create_as(device_, &aci_tlas, nullptr, &tlas_),
-             "vkCreateAccelerationStructureKHR tlas");
-    // Per-slot build targets (frames in flight). Same size as tlas_ so a
-    // CLONE copy into tlas_ is always legal.
-    for (uint32_t s = 0; s < kFrameOverlap; ++s) {
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .size = tlas_buffer_size_,
-            .usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            .sharingMode = rt_sharing,
-            .queueFamilyIndexCount = rt_share_count,
-            .pQueueFamilyIndices = rt_share_indices,
-        };
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &tlas_stage_buffer_[s], &tlas_stage_alloc_[s], nullptr),
-                 "tlas stage buffer");
-        VkAccelerationStructureCreateInfoKHR ci = aci_tlas;
-        ci.buffer = tlas_stage_buffer_[s];
-        vk_check(g_rt.create_as(device_, &ci, nullptr, &tlas_stage_[s]),
-                 "vkCreateAccelerationStructureKHR tlas stage");
-    }
-    tlas_last_built_slot_ = -1;
-    tlas_publish_pending_ = false;
-
-    {
-        // Scratch must hold whichever of {build, update} is bigger — the same
-        // buffer is reused for both modes in rebuild_tlas().
-        VkDeviceSize scratch_size = tlas_sizes.buildScratchSize + kAsScratchPad;
-        if (tlas_sizes.updateScratchSize > scratch_size) {
-            scratch_size = tlas_sizes.updateScratchSize + kAsScratchPad;
-        }
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .size = scratch_size,
-            .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            // Scratch is only touched by the compute queue's AS build, but
-            // we include CONCURRENT here for symmetry — the BLAS build at
-            // init time uses one_time_submit on the graphics queue, which
-            // means the FIRST scratch use is on graphics. CONCURRENT avoids
-            // the implicit ownership claim getting "stuck" on graphics
-            // family when the per-frame TLAS build then runs on compute.
-            .sharingMode = rt_sharing,
-            .queueFamilyIndexCount = rt_share_count,
-            .pQueueFamilyIndices = rt_share_indices,
-        };
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &tlas_scratch_buffer_, &tlas_scratch_alloc_, nullptr),
-                 "tlas scratch");
-        tlas_scratch_address_ = scratch_device_address(device_, tlas_scratch_buffer_);
-    }
-
-    rt_initialized_ = true;
-    log::infof("RT initialized: max %u instances, TLAS buffer %llu B",
-               tlas_max_instances_,
-               static_cast<unsigned long long>(tlas_buffer_size_));
-}
-
-// Refit (UPDATE) the terrain BLAS in place after crater edits rewrote some
-// of its vertices. Records into cb; the caller destroys *scratch after the
-// submission completes. Built with ALLOW_UPDATE in init_rt.
-void VulkanEngine::record_terrain_blas_refit(VkCommandBuffer cb, VkBuffer* scratch,
-                                             VmaAllocation* scratch_alloc) {
-    *scratch = VK_NULL_HANDLE; *scratch_alloc = nullptr;
-    if (!terrain_blas_ || terrain_mesh_.index_count == 0) return;
-    VkAccelerationStructureGeometryTrianglesDataKHR tri{};
-    tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-    tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-    tri.vertexData.deviceAddress = buffer_device_address(device_, terrain_mesh_.vertex_buffer);
-    tri.vertexStride = sizeof(Vertex);
-    tri.maxVertex = terrain_mesh_.vertex_count - 1;
-    tri.indexType = VK_INDEX_TYPE_UINT32;
-    tri.indexData.deviceAddress = buffer_device_address(device_, terrain_mesh_.index_buffer);
-    VkAccelerationStructureGeometryKHR geom{};
-    geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-    geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-    geom.geometry.triangles = tri;
-    // NO_DUPLICATE: the wall relief counts surface crossings along a ray
-
-    // (cube.frag br_open_air); a triangle reported twice breaks the count.
-    geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR |
-                 VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
-    VkAccelerationStructureBuildGeometryInfoKHR bgi{};
-    bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-    bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-    bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
-                VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
-    bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
-    bgi.srcAccelerationStructure = terrain_blas_;
-    bgi.dstAccelerationStructure = terrain_blas_;
-    bgi.geometryCount = 1;
-    bgi.pGeometries = &geom;
-    uint32_t prim_count = terrain_mesh_.index_count / 3;
-    VkAccelerationStructureBuildSizesInfoKHR sizes{};
-    sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-    g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &prim_count, &sizes);
-    VkBufferCreateInfo bci{};
-    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bci.size = std::max<VkDeviceSize>(sizes.updateScratchSize, 256) + kAsScratchPad;
-    bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-    VmaAllocationCreateInfo aci{};
-    aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateBuffer(allocator_, &bci, &aci, scratch, scratch_alloc, nullptr), "terrain refit scratch");
-    bgi.scratchData.deviceAddress = scratch_device_address(device_, *scratch);
-    VkAccelerationStructureBuildRangeInfoKHR range{};
-    range.primitiveCount = prim_count;
-    const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
-    g_rt.cmd_build_as(cb, 1, &bgi, &p_range);
-}
-
-void VulkanEngine::destroy_rt() {
-    if (tlas_)               g_rt.destroy_as(device_, tlas_, nullptr);
-    if (blas_)               g_rt.destroy_as(device_, blas_, nullptr);
-    if (cylinder_blas_)      g_rt.destroy_as(device_, cylinder_blas_, nullptr);
-    if (merged_static_blas_) g_rt.destroy_as(device_, merged_static_blas_, nullptr);
-    if (terrain_blas_)       g_rt.destroy_as(device_, terrain_blas_, nullptr);
-    if (tlas_scratch_buffer_) vmaDestroyBuffer(allocator_, tlas_scratch_buffer_, tlas_scratch_alloc_);
-    for (uint32_t s = 0; s < kFrameOverlap; ++s) {
-        if (tlas_stage_[s]) g_rt.destroy_as(device_, tlas_stage_[s], nullptr);
-        if (tlas_stage_buffer_[s]) vmaDestroyBuffer(allocator_, tlas_stage_buffer_[s], tlas_stage_alloc_[s]);
-        tlas_stage_[s] = VK_NULL_HANDLE; tlas_stage_buffer_[s] = VK_NULL_HANDLE; tlas_stage_alloc_[s] = nullptr;
-        if (instances_buffer_[s]) vmaDestroyBuffer(allocator_, instances_buffer_[s], instances_alloc_[s]);
-        instances_buffer_[s] = VK_NULL_HANDLE; instances_alloc_[s] = nullptr;
-        instances_mapped_[s] = nullptr; instances_buffer_address_[s] = 0;
-    }
-    if (materials_buffer_)    vmaDestroyBuffer(allocator_, materials_buffer_, materials_alloc_);
-    if (prev_transforms_buffer_) vmaDestroyBuffer(allocator_, prev_transforms_buffer_, prev_transforms_alloc_);
-    if (tlas_buffer_)         vmaDestroyBuffer(allocator_, tlas_buffer_, tlas_alloc_);
-    if (blas_buffer_)         vmaDestroyBuffer(allocator_, blas_buffer_, blas_alloc_);
-    if (cylinder_blas_buffer_) vmaDestroyBuffer(allocator_, cylinder_blas_buffer_, cylinder_blas_alloc_);
-    if (merged_static_blas_buffer_) vmaDestroyBuffer(allocator_, merged_static_blas_buffer_, merged_static_blas_alloc_);
-    if (merged_static_mesh_.vertex_buffer) destroy_mesh(allocator_, merged_static_mesh_);
-    if (terrain_blas_buffer_) vmaDestroyBuffer(allocator_, terrain_blas_buffer_, terrain_blas_alloc_);
-    if (terrain_mesh_.vertex_buffer) destroy_mesh(allocator_, terrain_mesh_);
-    destroy_terrain_clod();
-    tlas_ = blas_ = cylinder_blas_ = merged_static_blas_ = terrain_blas_ = VK_NULL_HANDLE;
-    tlas_buffer_ = blas_buffer_ = cylinder_blas_buffer_ = merged_static_blas_buffer_ =
-        terrain_blas_buffer_ =
-        tlas_scratch_buffer_ = materials_buffer_ =
-        prev_transforms_buffer_ = VK_NULL_HANDLE;
-    tlas_alloc_ = blas_alloc_ = cylinder_blas_alloc_ = merged_static_blas_alloc_ =
-        terrain_blas_alloc_ =
-        tlas_scratch_alloc_ = materials_alloc_ =
-        prev_transforms_alloc_ = nullptr;
-    cylinder_blas_device_address_ = 0;
-    merged_static_blas_device_address_ = 0;
-    merged_static_brush_count_ = 0;
-    terrain_blas_device_address_ = 0;
-    materials_mapped_ = nullptr;
-    prev_transforms_mapped_ = nullptr;
-    rt_initialized_ = false;
-}
-
-void VulkanEngine::bake_merged_static_blas() {
-    // Concatenate every world_.brush's cube into one world-space triangle
-    // soup. The unit-cube vertex template lives in cube_mesh_ but we need
-    // *positions only* in world space — normals and UVs are unused for RT
-    // (cube.frag's primary shading reads from raster, RT only sees triangle
-    // intersections). We still pack the full Vertex struct because that's
-    // the only path our `create_mesh_from_data` upload helper takes.
-    //
-    // 24 verts × N brushes; 36 indices × N brushes (12 tris × N brushes).
-    // For a 200-brush castle that's 4800 verts / 7200 indices — trivial.
-    const uint32_t M = static_cast<uint32_t>(world_.brushes.size());
-    if (M == 0) {
-        merged_static_brush_count_ = 0;
-        return;
-    }
-
-    // Cube template (positions only — normals/UVs zeroed since RT ignores).
-    constexpr float h = 0.5f;
-    static const glm::vec3 kCubePos[24] = {
-        // +X
-        { h,-h,-h}, { h, h,-h}, { h, h, h}, { h,-h, h},
-        // -X
-        {-h,-h, h}, {-h, h, h}, {-h, h,-h}, {-h,-h,-h},
-        // +Y
-        {-h, h,-h}, {-h, h, h}, { h, h, h}, { h, h,-h},
-        // -Y
-        {-h,-h, h}, {-h,-h,-h}, { h,-h,-h}, { h,-h, h},
-        // +Z
-        {-h,-h, h}, { h,-h, h}, { h, h, h}, {-h, h, h},
-        // -Z
-        { h,-h,-h}, {-h,-h,-h}, {-h, h,-h}, { h, h,-h},
-    };
-    static const uint32_t kCubeIdx[36] = {
-        0, 1, 2,    0, 2, 3,
-        4, 5, 6,    4, 6, 7,
-        8, 9,10,    8,10,11,
-       12,13,14,   12,14,15,
-       16,17,18,   16,18,19,
-       20,21,22,   20,22,23,
-    };
-
-    std::vector<Vertex>   verts;
-    std::vector<uint32_t> indices;
-    verts.reserve(M * 24);
-    indices.reserve(M * 36);
-    // CRITICAL: brush ordering in the merged buffer must match the order the
-    // shader recovers via `gl_PrimitiveID / 12`. We push in `world_.brushes`
-    // order so brush[i] occupies primitive range [i*12, i*12 + 12).
-    for (uint32_t bi = 0; bi < M; ++bi) {
-        const auto& b = world_.brushes[bi];
-        const uint32_t v_off = bi * 24;
-        for (int v = 0; v < 24; ++v) {
-            glm::vec3 wp = b.center + kCubePos[v] * b.size;
-            verts.push_back({wp, glm::vec3(0.0f), glm::vec2(0.0f)});
-        }
-        for (int k = 0; k < 36; ++k) {
-            indices.push_back(v_off + kCubeIdx[k]);
-        }
-    }
-
-    merged_static_mesh_ = create_mesh_from_data(
-        device_, allocator_, graphics_queue_, graphics_queue_family_,
-        verts.data(), static_cast<uint32_t>(verts.size()),
-        indices.data(), static_cast<uint32_t>(indices.size()));
-    merged_static_brush_count_ = M;
-
-    // Build a BLAS over the merged triangle soup. PREFER_FAST_TRACE +
-    // single-build (no UPDATE flag) — this geometry never changes after
-    // level load.
-    const uint32_t tri_count = merged_static_mesh_.index_count / 3;
-    VkDeviceAddress vbo_addr = buffer_device_address(device_, merged_static_mesh_.vertex_buffer);
-    VkDeviceAddress ibo_addr = buffer_device_address(device_, merged_static_mesh_.index_buffer);
-
-    VkAccelerationStructureGeometryTrianglesDataKHR tri{};
-    tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-    tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-    tri.vertexData.deviceAddress = vbo_addr;
-    tri.vertexStride = sizeof(Vertex);
-    tri.maxVertex = merged_static_mesh_.vertex_count - 1;
-    tri.indexType = VK_INDEX_TYPE_UINT32;
-    tri.indexData.deviceAddress = ibo_addr;
-
-    VkAccelerationStructureGeometryKHR geom{};
-    geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-    geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-    geom.geometry.triangles = tri;
-    // NO_DUPLICATE: the wall relief counts surface crossings along a ray
-
-    // (cube.frag br_open_air); a triangle reported twice breaks the count.
-    geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR |
-                 VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
-
-    VkAccelerationStructureBuildGeometryInfoKHR bgi{};
-    bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-    bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-    // ALLOW_COMPACTION lets us re-create the AS at its actual minimum size
-    // after the initial build. NVIDIA's BVH builder typically over-allocates
-    // by 30-50% for worst-case fits; compacting reclaims that VRAM AND tends
-    // to give a slightly faster traversal because the post-compact tree fits
-    // tighter in cache. Required because the merged BLAS for ~1800 tris is
-    // permanent — we'd carry the over-allocation forever otherwise.
-    bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
-                VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
-    bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-    bgi.geometryCount = 1;
-    bgi.pGeometries = &geom;
-
-    uint32_t prim_count = tri_count;
-    VkAccelerationStructureBuildSizesInfoKHR sizes{};
-    sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-    g_rt.get_as_build_sizes(device_,
-        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &prim_count, &sizes);
-
-    // Mirror init_rt()'s rt_sharing decision so the BLAS storage is visible
-    // from BOTH the graphics queue (during cube.frag ray traversal) and the
-    // compute queue (during the per-frame TLAS rebuild that references this
-    // BLAS by device address). Without this, NVIDIA's driver eventually
-    // surfaces the EXCLUSIVE-with-cross-queue-access as a DEVICE_LOST.
-    const uint32_t shared_families[2] = {
-        graphics_queue_family_, compute_queue_family_
-    };
-    const VkSharingMode rt_sharing = compute_queue_distinct_
-        ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
-    const uint32_t rt_share_count = compute_queue_distinct_ ? 2u : 0u;
-    const uint32_t* rt_share_indices = compute_queue_distinct_ ? shared_families : nullptr;
-    {
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .size = sizes.accelerationStructureSize,
-            .usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            .sharingMode = rt_sharing,
-            .queueFamilyIndexCount = rt_share_count,
-            .pQueueFamilyIndices = rt_share_indices,
-        };
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &merged_static_blas_buffer_,
-                                 &merged_static_blas_alloc_, nullptr),
-                 "merged static blas buffer");
-    }
-    VkAccelerationStructureCreateInfoKHR aci_blas{};
-    aci_blas.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-    aci_blas.buffer = merged_static_blas_buffer_;
-    aci_blas.size = sizes.accelerationStructureSize;
-    aci_blas.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-    vk_check(g_rt.create_as(device_, &aci_blas, nullptr, &merged_static_blas_),
-             "vkCreateAccelerationStructureKHR merged static blas");
-    bgi.dstAccelerationStructure = merged_static_blas_;
-
-    VkBuffer scratch = VK_NULL_HANDLE;
-    VmaAllocation scratch_alloc = nullptr;
-    {
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .size = sizes.buildScratchSize + kAsScratchPad,
-            .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-            .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
-        };
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                 &scratch, &scratch_alloc, nullptr),
-                 "merged static blas scratch");
-    }
-    bgi.scratchData.deviceAddress = scratch_device_address(device_, scratch);
-
-    // Single-shot query pool to read back the post-build compacted size.
-    VkQueryPoolCreateInfo qpci{};
-    qpci.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
-    qpci.queryType = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
-    qpci.queryCount = 1;
-    VkQueryPool qpool = VK_NULL_HANDLE;
-    vk_check(vkCreateQueryPool(device_, &qpci, nullptr, &qpool),
-             "compaction query pool");
-
-    // Build + write compacted-size query in one submit. The barrier between
-    // the build and the query is mandatory: writeProperties needs the build
-    // result fully visible.
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
-                            [&](VkCommandBuffer cb) {
-        vkCmdResetQueryPool(cb, qpool, 0, 1);
-        VkAccelerationStructureBuildRangeInfoKHR range{};
-        range.primitiveCount = tri_count;
-        const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
-        g_rt.cmd_build_as(cb, 1, &bgi, &p_range);
-
-        VkMemoryBarrier2 mb{};
-        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-        mb.srcStageMask  = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
-        mb.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-        mb.dstStageMask  = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
-        mb.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-        VkDependencyInfo dep{};
-        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-        dep.memoryBarrierCount = 1;
-        dep.pMemoryBarriers = &mb;
-        vkCmdPipelineBarrier2(cb, &dep);
-
-        g_rt.cmd_write_as_props(cb, 1, &merged_static_blas_,
-            VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
-            qpool, 0);
-    });
-
-    VkDeviceSize compacted_size = 0;
-    vk_check(vkGetQueryPoolResults(device_, qpool, 0, 1,
-                                   sizeof(VkDeviceSize), &compacted_size,
-                                   sizeof(VkDeviceSize),
-                                   VK_QUERY_RESULT_WAIT_BIT |
-                                   VK_QUERY_RESULT_64_BIT),
-             "compaction size query result");
-    vkDestroyQueryPool(device_, qpool, nullptr);
-
-    if (compacted_size > 0 && compacted_size < sizes.accelerationStructureSize) {
-        // Allocate a new tighter buffer + AS, copy with COMPACT mode, swap in.
-        VkBuffer compact_buf = VK_NULL_HANDLE;
-        VmaAllocation compact_alloc = nullptr;
-        {
-            VkBufferCreateInfo bci{
-                .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-                .pNext = nullptr, .flags = 0,
-                .size = compacted_size,
-                .usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-                         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                .sharingMode = rt_sharing,
-                .queueFamilyIndexCount = rt_share_count,
-                .pQueueFamilyIndices = rt_share_indices,
-            };
-            VmaAllocationCreateInfo aci{};
-            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci,
-                                     &compact_buf, &compact_alloc, nullptr),
-                     "merged static blas compact buffer");
-        }
-        VkAccelerationStructureKHR compact_as = VK_NULL_HANDLE;
-        VkAccelerationStructureCreateInfoKHR aci_c{};
-        aci_c.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-        aci_c.buffer = compact_buf;
-        aci_c.size = compacted_size;
-        aci_c.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        vk_check(g_rt.create_as(device_, &aci_c, nullptr, &compact_as),
-                 "compact AS");
-
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
-                                [&](VkCommandBuffer cb) {
-            VkCopyAccelerationStructureInfoKHR cinfo{};
-            cinfo.sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR;
-            cinfo.src = merged_static_blas_;
-            cinfo.dst = compact_as;
-            cinfo.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
-            g_rt.cmd_copy_as(cb, &cinfo);
-        });
-
-        const VkDeviceSize before = sizes.accelerationStructureSize;
-        // Swap and free the original. Safe to do here because the
-        // one_time_submit above already returned with vkQueueWaitIdle.
-        g_rt.destroy_as(device_, merged_static_blas_, nullptr);
-        vmaDestroyBuffer(allocator_, merged_static_blas_buffer_, merged_static_blas_alloc_);
-        merged_static_blas_ = compact_as;
-        merged_static_blas_buffer_ = compact_buf;
-        merged_static_blas_alloc_ = compact_alloc;
-        log::infof("BLAS (merged-static) compacted: %llu -> %llu bytes (%.0f%%)",
-                   static_cast<unsigned long long>(before),
-                   static_cast<unsigned long long>(compacted_size),
-                   100.0 * static_cast<double>(compacted_size) /
-                          static_cast<double>(before));
-    }
-
-    vmaDestroyBuffer(allocator_, scratch, scratch_alloc);
-    merged_static_blas_device_address_ = as_device_address(device_, merged_static_blas_);
-    log::infof("BLAS (merged-static): %u brushes, %u tris", M, tri_count);
-}
-
-void VulkanEngine::bake_static_brushes() {
-    constexpr glm::vec4 kNoTex(-1.0f, -1.0f, 1.0f, 0.0f);
-    const bool tex_on = rt_.textures_enabled;
-    const bool merged = rt_.use_merged_static_blas &&
-                        merged_static_blas_device_address_ != 0;
-
-    static_brush_instances_.clear();
-    static_brush_materials_.clear();
-    static_brush_worlds_.clear();
-    static_brush_materials_.reserve(world_.brushes.size() * 3);
-    static_brush_worlds_.reserve(world_.brushes.size());
-
-    if (merged && !world_.brushes.empty()) {
-        // Merged path: one TLAS instance covering the whole castle. Material
-        // lookup in cube.frag is routed through gl_PrimitiveID/12 by the
-        // sentinel custom index.
-        static_brush_instances_.reserve(1);
-        VkAccelerationStructureInstanceKHR inst{};
-        inst.transform.matrix[0][0] = 1.0f;
-        inst.transform.matrix[1][1] = 1.0f;
-        inst.transform.matrix[2][2] = 1.0f;
-        inst.instanceCustomIndex = kStaticBlasInstSentinel;
-        inst.mask = 0xFF;
-        inst.instanceShaderBindingTableRecordOffset = 0;
-        inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-        inst.accelerationStructureReference = merged_static_blas_device_address_;
-        static_brush_instances_.push_back(inst);
-    } else {
-        // Legacy path: one TLAS instance per brush, all pointing at the
-        // shared cube BLAS. customIndex matches the brush index so the
-        // shader's `materials[customIndex]` keeps working.
-        static_brush_instances_.reserve(world_.brushes.size());
-        uint32_t i = 0;
-        for (const auto& b : world_.brushes) {
-            glm::mat4 m = glm::translate(glm::mat4(1.0f), b.center) *
-                          glm::scale(glm::mat4(1.0f), b.size);
-            VkAccelerationStructureInstanceKHR inst{};
-            for (int row = 0; row < 3; ++row) {
-                for (int col = 0; col < 4; ++col) {
-                    inst.transform.matrix[row][col] = m[col][row];
-                }
-            }
-            inst.instanceCustomIndex = i;
-            inst.mask = 0xFF;
-            inst.instanceShaderBindingTableRecordOffset = 0;
-            inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-            inst.accelerationStructureReference = blas_device_address_;
-            static_brush_instances_.push_back(inst);
-            ++i;
-        }
-    }
-
-    // Per-brush material table — populated identically for both paths so
-    // the materials[brush_idx] layout is consistent.
-    for (const auto& b : world_.brushes) {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), b.center) *
-                      glm::scale(glm::mat4(1.0f), b.size);
-        static_brush_worlds_.push_back(m);
-        glm::vec4 base = tex_on ? b.color : b.fallback_color;
-        glm::vec4 tex = tex_on
-            ? glm::vec4(static_cast<float>(b.tex_albedo),
-                        static_cast<float>(b.tex_normal),
-                        b.uv_scale, 0.0f)
-            : kNoTex;
-        static_brush_materials_.push_back(
-            glm::vec4(glm::vec3(base), b.full_emissive ? 1.0f : 0.0f));
-        static_brush_materials_.push_back(glm::vec4(b.emissive, 0.0f));
-        static_brush_materials_.push_back(tex);
-    }
-    // Terrain instance + material — appended at slot M (one entry per
-    // call to bake_static_brushes). cube.frag's GI hit recovers the
-    // terrain material via materials[customIndex] just like dynamic
-    // instances. customIndex == M (= world_.brushes.size()).
-    if (tlas_includes_terrain_blas()) {
-        VkAccelerationStructureInstanceKHR tinst{};
-        tinst.transform.matrix[0][0] = 1.0f;
-        tinst.transform.matrix[1][1] = 1.0f;
-        tinst.transform.matrix[2][2] = 1.0f;
-        tinst.instanceCustomIndex = static_cast<uint32_t>(world_.brushes.size());
-        // Mask convention extended for the terrain receiver case:
-        //   bit 0 = "shadow caster, ray-mask 0x01 sees it" (legacy)
-        //   bit 1 = "non-terrain shadow caster" — terrain receivers
-        //           use ray mask 0x02 to fire RT shadow rays that
-        //           skip the terrain BLAS (so the BLAS-vs-LOD-raster
-        //           mismatch can't false-hit per triangle), but still
-        //           hit castle / dyn-props for box-shadow-on-ground.
-        // Terrain BLAS keeps bit 0 (non-terrain receivers still see it
-        // for mountain-shadow-on-castle) but clears bit 1.
-        // bit 2 (0x04) = "GI occluder" — terrain must bounce GI (the green
-        // ground bounce), so it's set here. Dynamic crates clear bit 2 so
-        // moving crates inject no GI; the GI ray uses cull-mask 0x04.
-        // bit 3 (0x08) = "seen by the deferred reflection rays" (they used 0x01 before the far
-        // mask: the terrain keeps being seen by them). See kRtMaskGiRefl in rebuild_tlas.
-        tinst.mask = 0x0D;
-        tinst.instanceShaderBindingTableRecordOffset = 0;
-        tinst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-        tinst.accelerationStructureReference = terrain_blas_device_address_;
-        static_brush_instances_.push_back(tinst);
-        // Material table slot for terrain.
-        static_brush_materials_.push_back(glm::vec4(terrain_color_, 0.0f));
-        static_brush_materials_.push_back(glm::vec4(0.0f));
-        static_brush_materials_.push_back(kNoTex);
-        static_brush_worlds_.push_back(glm::mat4(1.0f));
-    }
-    static_brush_tex_on_ = tex_on;
-    static_brush_dirty_ = false;
-    terrain_in_tlas_baked_ = tlas_includes_terrain_blas();
-}
-
 // The traced trees and rocks, each in a slot it keeps (engine/veg_rt_slots.h); veg_rt_list_ is its list.
 static vegrt::Slots g_veg_rt_slots;
 static uint32_t g_veg_rt_picks = 0, g_veg_rt_picks_same = 0, g_veg_rt_moved = 0;      // (VIBE_LOG_TLAS: picks, picks that changed no slot, trees that came or left)
@@ -1047,7 +191,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // Detect a flipped use_merged_static_blas toggle: the cached static
     // instances were emitted under the OLD value, so re-bake to match.
     const bool merged_active = !static_brush_instances_.empty() &&
-        static_brush_instances_.front().instanceCustomIndex == kStaticBlasInstSentinel;
+        static_brush_instances_.front().instanceCustomIndex == tlas::kMergedBrushIndex;
     const bool merged_wanted = rt_.use_merged_static_blas &&
                                merged_static_blas_device_address_ != 0 &&
                                !world_.brushes.empty();
@@ -1111,36 +255,6 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // Dynamic customIndex starts past the static-mat block (brushes+terrain).
     uint32_t mat_idx = static_mats;
 
-    auto instance = [](const glm::mat4& m, VkDeviceAddress blas_ref, uint32_t material,
-                       uint32_t mask, uint32_t sbt_off) {
-        VkAccelerationStructureInstanceKHR inst{};
-        for (int row = 0; row < 3; ++row) {
-            for (int col = 0; col < 4; ++col) {
-                inst.transform.matrix[row][col] = m[col][row];
-            }
-        }
-        // customIndex is the materials buffer slot, NOT the TLAS slot. The
-        // shader reads materials[customIndex] for dynamic hits. The merged
-        // static BLAS uses kStaticBlasInstSentinel and is handled separately.
-        inst.instanceCustomIndex = material;
-        // Mask convention:
-        //   bit 0 = "shadow caster / AO occluder"
-        //   bit 1 = "visible to GI / reflection"
-        //   bit 7 = "castle masonry" (static blocks + castle meshes only): the
-        //           wall relief asks it whether a point lies inside stone
-        // Shadow + AO rays use cull-mask 0x01 (excludes anything without
-        // bit 0 set — sparks + bullets are mask 0xFE so they're skipped);
-        // GI + reflection rays use 0xFF and see everything.
-        // (2026-11-30: no longer so - the masks by ray type are listed at kRtMaskGiRefl below.)
-        inst.mask = mask;
-        // (no hit shaders are used - ray queries only - so the record offset is free as a tag: 1 = a person's
-        //  traced copy, which the lighting's rays look through near their start: deferred_lighting.frag g_rq_body)
-        inst.instanceShaderBindingTableRecordOffset = sbt_off;
-        inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-        inst.accelerationStructureReference = blas_ref;
-        return inst;
-    };
-
     auto write_instance = [&](const glm::mat4& m, const glm::mat4& prev_m,
                               const glm::vec4& color,
                               const glm::vec3& emissive, bool full_emissive,
@@ -1186,18 +300,12 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // ~2100 of ~6000 instances masked, the lighting pass was within run-to-run noise - fewer
     // instances for the bounce and reflection rays to walk). VIBE_NO_RT_FAR_MASK=1: off.
     static const bool kFarMaskOn = std::getenv("VIBE_NO_RT_FAR_MASK") == nullptr;
-    constexpr float kFarMaskD = 150.0f, kFarMaskDiag = 2.0f;
-    constexpr uint32_t kRtMaskGiRefl = 0x04u | 0x08u | 0x10u;
+    using tlas::kFarMaskD;
+    using tlas::kFarMaskDiag;
+    using tlas::kRtMaskGiRefl;
     const glm::vec3 mask_eye = player_.eye_position();
+    const tlas::FarMask far_mask{mask_eye, kFarMaskOn};
     uint32_t n_far_masked = 0;
-    auto far_mask = [&](uint32_t mask, const glm::vec3& mn, const glm::vec3& mx, uint32_t& masked) -> uint32_t {
-        if (!kFarMaskOn) return mask;
-        if (glm::length(mx - mn) >= kFarMaskDiag) return mask;
-        const glm::vec3 q = glm::clamp(mask_eye, mn, mx);
-        if (glm::dot(q - mask_eye, q - mask_eye) <= kFarMaskD * kFarMaskD) return mask;
-        ++masked;
-        return mask & ~kRtMaskGiRefl;
-    };
 
     // Vegetation / rocks near the camera (per-archetype LOD1 BLAS) - the
     // first dynamic block, so their material slots [static_mats,
@@ -1472,14 +580,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         }
     }
 
-    // Castle mesh parts (round towers, roofs, gate arch): static, world-
-    // space BLAS each, identity transform, full mask like the brushes.
-    // GI hits shade them with world triplanar (tex .w = 0); .z = repeat
-    // scale for that hit lookup.
-    // BY PRIORITY when they do not all fit (2026-11-27): what is left after the trees and the rest,
-    // less 256 for what comes after, goes to the parts that look biggest from the camera (bounding
-    // radius / distance) - the near ones always get in, the far small ones are left out first. The
-    // aircraft near the eye come first in mesh_parts_now and are always kept.
+    // Mesh parts follow the dynamic props. Select by apparent size only
+    // when the remaining capacity would force some parts out of the scene.
     // PARKED NPC CARS (2026-12-01, the commuters fill the tower's car park: npc/commute.h, jeep.cpp npc_cars_place
     // "the cars that stand"): a hundred cars of some twenty overlapping parts each, side by side, made every ray that
     // crossed the car park walk through two thousand instances - deferred lighting 0.36 -> 2 ms, the ground 0.5 ->
@@ -1501,59 +603,32 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         if (jeep_draw_.empty() || gp < jeep_draw_.data() || gp >= jeep_draw_.data() + jeep_draw_.size()) return 0;
         return parked[size_t(gp - jeep_draw_.data())];
     };
-    static std::vector<const CastleMeshGpu*> parts_f;
-    parts_f.clear();
-    CPU_SCOPE("+tlas-parts");      // (to the end of the function: the mesh parts, objects, the build)
-    cpuprof::Lap tp_lap;           // (its steps: +tp-pick which parts, +tp-write their instances, +tp-rest the others and the upload)
-    {
-        const glm::vec3 eye = player_.eye_position();
-        for (const CastleMeshGpu* gp : mesh_parts_now()) {
-            if (!gp->blas_addr || gp->tex_albedo == -3) continue;  // glass lets rays through
-            const uint8_t pk = parked_of(gp);
-            if (pk == 2) continue;
-            if (pk == 1 && glm::distance(eye, 0.5f * (gp->bmin + gp->bmax)) > kParkedRt) continue;
-            parts_f.push_back(gp);
-        }
-    }
-    const std::vector<const CastleMeshGpu*>& parts_all = parts_f;
+    CPU_SCOPE("+tlas-parts");
+    cpuprof::Lap tp_lap;
     static std::vector<const CastleMeshGpu*> parts_pick;
+    static tlas::PartSelection selection;
     parts_pick.clear();
-    vibe::fn_part([&] {
-    {
-        const uint32_t room = tlas_max_instances_ > n + 256u ? tlas_max_instances_ - n - 256u : 0u;
-        const size_t cand = parts_all.size();
-        if (cand <= room) {
-            parts_pick.swap(parts_f);
-        } else {
-            static std::vector<std::pair<float, uint32_t>> pr;      // (-size over distance, index in parts_all)
-            pr.clear();
-            const glm::vec3 eye = player_.eye_position();
-            for (size_t i = 0; i < parts_all.size(); ++i) {
-                const CastleMeshGpu* gp = parts_all[i];
-                const float r = 0.5f * glm::length(gp->bmax - gp->bmin);
-                const float d = std::max(glm::distance(eye, glm::clamp(eye, gp->bmin, gp->bmax)), 1.0f);
-                pr.push_back({ -(r / d), uint32_t(i) });
-            }
-            const size_t keep = std::min<size_t>(pr.size(), room);
-            std::nth_element(pr.begin(), pr.begin() + ptrdiff_t(keep), pr.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-            // The picked ones in the parts list's order, not nth_element's: the same set gives the same slots, so the
-            // structure can be refitted (ref_hash above) instead of being built anew because the order moved.
-            std::sort(pr.begin(), pr.begin() + ptrdiff_t(keep), [](const auto& a, const auto& b) { return a.second < b.second; });
-            for (size_t i = 0; i < keep; ++i) parts_pick.push_back(parts_all[pr[i].second]);
-            // Full: say so (every 10 s at most) - the far small parts have no traced shadow or bounce light now.
-            static uint64_t warned_frame = 0;
-            if (warned_frame == 0 || frame_number_ >= warned_frame + 600u) {
-                warned_frame = frame_number_ + 1u;
-                log::warnf("[rt] TLAS full: %zu of %zu mesh parts taken (room %u of %u instances; %u trees and rocks) - the far small ones are left out (VIBE_TLAS_MAX=<n> for a bigger structure)",
-                           keep, cand, room, tlas_max_instances_, uint32_t(veg_tlas_inst_.size()));
-            }
-        }
-        static const bool lg = std::getenv("VIBE_LOG_TLAS") != nullptr;
-        if (lg && frame_number_ % 120 == 0)
-            log::infof("[rt] TLAS: %u static, %u trees and rocks, %u up to the mesh parts; mesh parts %zu of %zu taken (room %u) - capacity %u",
-                       static_n, uint32_t(veg_tlas_inst_.size()), n, parts_pick.size(), cand, room, tlas_max_instances_);
+    for (const CastleMeshGpu* gp : mesh_parts_now()) {
+        if (!gp->blas_addr || gp->tex_albedo == -3) continue;  // glass lets rays through
+        const uint8_t pk = parked_of(gp);
+        if (pk == 2) continue;
+        if (pk == 1 && glm::distance(mask_eye, .5f * (gp->bmin + gp->bmax)) > kParkedRt) continue;
+        parts_pick.push_back(gp);
     }
-    });
+    const uint32_t room = tlas::part_room(tlas_max_instances_, n);
+    const size_t candidates = parts_pick.size();
+    selection.limit(parts_pick, room, mask_eye);
+    if (parts_pick.size() < candidates) {
+        static uint64_t warned_frame = 0;
+        if (warned_frame == 0 || frame_number_ >= warned_frame + 600u) {
+            warned_frame = frame_number_ + 1u;
+            log::warnf("[rt] TLAS full: %zu of %zu mesh parts taken (room %u of %u instances; %u trees and rocks) - the far small ones are left out (VIBE_TLAS_MAX=<n> for a bigger structure)",
+                       parts_pick.size(), candidates, room, tlas_max_instances_, uint32_t(veg_tlas_inst_.size()));
+        }
+    }
+    if (static const bool lg = std::getenv("VIBE_LOG_TLAS") != nullptr; lg && frame_number_ % 120 == 0)
+        log::infof("[rt] TLAS: %u static, %u trees and rocks, %u up to the mesh parts; mesh parts %zu of %zu taken (room %u) - capacity %u",
+                   static_n, uint32_t(veg_tlas_inst_.size()), n, parts_pick.size(), candidates, room, tlas_max_instances_);
     const uint32_t n_before_parts = n;       // (VIBE_CHECK_TLAS)
     CPU_LAP(tp_lap, "+tp-pick");
     vibe::fn_part([&] {

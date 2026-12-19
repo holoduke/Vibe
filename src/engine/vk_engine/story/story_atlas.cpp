@@ -90,16 +90,7 @@ void make(VkDevice device, VmaAllocator alloc, VkQueue queue, uint32_t family, V
     std::memcpy(info.pMappedData, all.data(), all.size());
     vmaFlushAllocation(alloc, stage_alloc, 0, VK_WHOLE_SIZE);
     vkinit::one_time_submit(device, queue, family, [&](VkCommandBuffer cb) {
-        auto move = [&](VkImageLayout from, VkImageLayout to) {
-            VkImageMemoryBarrier b{};
-            b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            b.oldLayout = from; b.newLayout = to;
-            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            b.image = out.image; b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, nl };
-            b.srcAccessMask = 0; b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
-            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-        };
-        move(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        vkinit::transition_image(cb, out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         std::vector<VkBufferImageCopy> cp;
         for (size_t m = 0; m < lv.size(); ++m)
             for (uint32_t l = 0; l < nl; ++l) {
@@ -110,7 +101,7 @@ void make(VkDevice device, VmaAllocator alloc, VkQueue queue, uint32_t family, V
                 cp.push_back(r);
             }
         vkCmdCopyBufferToImage(cb, stage, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(cp.size()), cp.data());
-        move(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vkinit::transition_image(cb, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     });
     vmaDestroyBuffer(alloc, stage, stage_alloc);
     VkDescriptorImageInfo ii{ g_sampler, out.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };

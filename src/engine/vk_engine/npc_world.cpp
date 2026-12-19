@@ -49,7 +49,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/terrain.h"
 #include "engine/log.h"
 #include "engine/cpu_prof.h"
-#include "engine/jobs.h"
+#include "engine/frame_jobs.h"
 #include "engine/fn_part.h"      // (npc_pose is cut into parts: it was 250 s of the optimiser as one function)
 #include "anim/anim_lod.h"
 #include "engine/vk_engine/state/people.h"
@@ -1502,15 +1502,15 @@ void VulkanEngine::npc_tick(float dt) {
     auto& simulation = srv();
     simulation.attach(npc_.get());
     simulation.set_time_of_day(npc_hours);
-    jobs::Group traffic;
-    jobs::run(traffic, [&simulation, seconds = dt * kFast] {
+    jobs::FrameJobs traffic;
+    jobs::run(traffic.group, [&simulation, seconds = dt * kFast] {
         CPU_SCOPE("+npc-sim");
         simulation.step_npc(seconds);
     });
     { glm::vec3 sp(0.0f); const bool there = beach_sound_place(sp) && globe::current().home; const double ses = net_ && net_->role() != net::Role::Off && net_->clock_known() ? net_->session_ms() * 0.001 : -1.0;
       beach_music_tick(world_sound_.get(), there, sp, player_.eye_position(), npc_hours, npc_fair, ses, dt); }      // (the bar's music: places/beach_music.cpp)
     for (float& t : npc_nodriver_) t = std::max(0.0f, t - dt);
-    { CPU_SCOPE("+npc-sim-wait"); jobs::wait(traffic); }
+    { CPU_SCOPE("+npc-sim-wait"); jobs::wait(traffic.group); }
     beach_party_tick(dt);
     // VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census
     if (static const bool lc = std::getenv("VIBE_LOG_COMMUTE") != nullptr; !npc_->replica()) {

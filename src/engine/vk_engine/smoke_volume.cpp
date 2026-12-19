@@ -366,32 +366,23 @@ void VulkanEngine::smoke_volume_init() {
         std::memcpy(static_cast<uint8_t*>(info.pMappedData) + px.size(), noise.data(), noise.size());
         vmaFlushAllocation(allocator_, stage_alloc, 0, VK_WHOLE_SIZE);
         vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
-            auto move = [&](VkImage img, VkImageLayout from, VkImageLayout to, uint32_t layers) {
-                VkImageMemoryBarrier b{};
-                b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-                b.oldLayout = from; b.newLayout = to;
-                b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                b.image = img; b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, layers };
-                b.srcAccessMask = 0; b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-                vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-            };
-            move(G.book_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 3);
+            vkinit::transition_image(cb, G.book_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             VkBufferImageCopy r{};
             r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 3 };
             r.imageExtent = { hd[0], hd[1], 1 };
             vkCmdCopyBufferToImage(cb, stage, G.book_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
-            move(G.book_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 3);
-            move(G.noise_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1);
+            vkinit::transition_image(cb, G.book_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            vkinit::transition_image(cb, G.noise_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             VkBufferImageCopy n{};
             n.bufferOffset = px.size();
             n.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
             n.imageExtent = { uint32_t(kNoise), uint32_t(kNoise), uint32_t(kNoise) };
             vkCmdCopyBufferToImage(cb, stage, G.noise_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &n);
-            move(G.noise_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1);
+            vkinit::transition_image(cb, G.noise_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             VkClearColorValue zero{};
             VkImageSubresourceRange all{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             for (int g = 0; g < kLevels; ++g) for (int l = 0; l < kImages; ++l) {
-                move(G.image[g][l], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 1);
+                vkinit::transition_image(cb, G.image[g][l], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
                 vkCmdClearColorImage(cb, G.image[g][l], VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &all);
             }
         });

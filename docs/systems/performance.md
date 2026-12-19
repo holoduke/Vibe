@@ -4,6 +4,8 @@
 
 ## Multicore frame preparation
 
+For frame work that borrows local data, declare `jobs::FrameJobs` from `engine/frame_jobs.h` after the borrowed variables. Submit to its `group` and wait before reading results. Leaving scope also joins any outstanding work. Traffic, hard-ground preparation, the sun visibility list and parallel loops use this pattern. Long-lived background work keeps its own `jobs::Group`.
+
 `engine/jobs.cpp` publishes a parallel loop with one queue lock. The caller handles the first range and the remaining work is shared through a range counter. A batch has at most one queued helper per worker and up to four ranges per participant, each respecting the requested minimum grain. After a waiter finds no work from its own group, it checks the submission counter before searching the queue again. Streaming and long jobs retain their separate limits.
 
 - `engine/npc_feet.h` collects only nearby walkers and standing people. Workers query the world between physics steps, with exclusive access to each person's position and contact history. Fewer than eight probes run inline.
@@ -25,6 +27,8 @@ Fixed view at (1903.5, 50.3, 2690.2) facing yaw -0.25, pitch -0.028 at 13:00. Ei
 | Slowest 1% threshold | 8.05 | 7.85 |
 
 Earlier CPU completion left more time waiting for the GPU. Whole-frame results are specific to this scene and small differences can vary between runs. A separate check with `VIBE_TLAS_MAX=11500 VIBE_CHECK_TLAS=1` exercised capacity selection. Keep the expensive reference checks out of timing runs.
+
+On 19 December the [renderer refactor](rendering.md#ray-tracing-and-mesh-uploads) was checked with the same camera and a warm shader cache. The mean frame time was 6.19 ms compared with 6.11 ms above. The 99th percentile was 8.35 ms compared with 7.85 ms. None of the 1,750 measured frames exceeded 16.7 ms. This single comparison showed no speedup.
 
 ## Stone placement and local wind
 

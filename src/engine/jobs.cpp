@@ -1,4 +1,4 @@
-#include "engine/jobs.h"
+#include "engine/frame_jobs.h"
 #include "engine/log.h"
 
 #include <algorithm>
@@ -125,6 +125,28 @@ void push(Lane& lane, Group& g, std::function<void()>&& fn) {
     lane.cv.notify_one();
 }
 
+// Queue publication and wakeups belong to the lane. The range partition
+// below only determines how many helpers to request and what they run.
+void enqueue_helpers(Group& group, int helpers, const std::function<void()>& run_ranges) {
+    {
+        std::lock_guard<std::mutex> lk(g_frame.mutex);
+        // Publish the whole batch together. Nothing can consume a partial
+        // batch or keep a reference to this stack if allocation fails.
+        const auto before = g_frame.queue.size();
+        try {
+            for (int i = 0; i < helpers; ++i)
+                g_frame.queue.push_back(Job{ run_ranges, &group });
+        } catch (...) {
+            while (g_frame.queue.size() > before) g_frame.queue.pop_back();
+            throw;
+        }
+        group.pending.store(helpers, std::memory_order_relaxed);
+        g_frame.submitted.fetch_add(1, std::memory_order_release);
+    }
+    if (helpers == worker_count()) g_frame.cv.notify_all();
+    else for (int i = 0; i < helpers; ++i) g_frame.cv.notify_one();
+}
+
 }  // namespace
 
 void init() {
@@ -229,35 +251,11 @@ void parallel_for(int count, int grain, const std::function<void(int, int)>& fn)
         }
     };
 
-    Group g;
-    {
-        std::lock_guard<std::mutex> lk(g_frame.mutex);
-        // Publish the whole batch together. Nothing can consume a partial
-        // batch or keep a reference to this stack if allocation fails.
-        const auto before = g_frame.queue.size();
-        try {
-            for (int i = 0; i < helpers; ++i)
-                g_frame.queue.push_back(Job{ [&drain] { drain(); }, &g });
-        } catch (...) {
-            while (g_frame.queue.size() > before) g_frame.queue.pop_back();
-            throw;
-        }
-        g.pending.store(helpers, std::memory_order_relaxed);
-        g_frame.submitted.fetch_add(1, std::memory_order_release);
-    }
-    if (helpers == participants - 1) g_frame.cv.notify_all();
-    else for (int i = 0; i < helpers; ++i) g_frame.cv.notify_one();
-
-    // The calling range can throw too. Join before the callback or the
-    // shared range cursor goes out of scope, even on that path.
-    try {
-        fn(0, width + (extra != 0));
-        drain();
-    } catch (...) {
-        wait(g);
-        throw;
-    }
-    wait(g);
+    FrameJobs batch;
+    enqueue_helpers(batch.group, helpers, [&drain] { drain(); });
+    fn(0, width + (extra != 0));
+    drain();
+    // batch joins before drain and the range cursor leave scope.
 }
 
 LowPriority::LowPriority() {

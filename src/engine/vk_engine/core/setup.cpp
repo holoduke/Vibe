@@ -4,6 +4,7 @@
 // used to live here moved to pipelines_setup.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/crash_handler.h"
 #include "engine/vk_engine/state/streamline.h"
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
@@ -112,8 +114,11 @@ void VulkanEngine::init_vulkan() {
         // validation injects checks for shader-side OOB / NaN producers.
         b.add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT);
         b.add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT);
-        b.add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT);
-        log::info("vk validation features: SYNC + BEST_PRACTICES + GPU_ASSISTED");
+        // VIBE_VK_VALIDATION=sync keeps the CPU checks without instrumenting shaders.
+        const char* mode = std::getenv("VIBE_VK_VALIDATION");
+        const bool gpu = !mode || std::strcmp(mode, "sync") != 0;
+        if (gpu) b.add_validation_feature_enable(VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT);
+        log::infof("vk validation features: SYNC + BEST_PRACTICES%s", gpu ? " + GPU_ASSISTED" : "");
     }
     auto inst_ret = b.build();
     if (!inst_ret) throw std::runtime_error("vkb::InstanceBuilder: " +
@@ -789,8 +794,12 @@ void VulkanEngine::write_depth_copy_binding() {
     if (depth_view_) {
         VkDescriptorImageInfo fi{ depth_copy_sampler_, depth_view_,
                                   VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL };
-        w.dstBinding = 29;
+        w.dstBinding = descriptors::kEffectsDepth;
         w.pImageInfo = &fi;
+        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        // Same pixels and sampler, different layout after the effects pass.
+        fi.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        w.dstBinding = descriptors::kPostDepth;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
     }
 }

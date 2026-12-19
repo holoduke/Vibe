@@ -762,6 +762,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/core/settings.cpp
     src/engine/vk_engine/core/descriptors.cpp
     src/engine/vk_engine/render/rt.cpp
+    src/engine/vk_engine/render/rt_setup.cpp
     src/engine/vk_engine/places/castle_mesh.cpp
     src/engine/vk_engine/places/landmarks.cpp
     src/engine/vk_engine/fx.cpp
