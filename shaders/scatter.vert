@@ -15,6 +15,7 @@ layout(location = 4) in vec4 inRotTint;    // .x rotY, .yzw tint
 
 #include "scene_ubo.glsl"
 #include "rock_sdf.glsl"
+#include "strand_place.glsl"
 
 layout(push_constant) uniform PC {
     mat4 mvp;
@@ -224,17 +225,19 @@ void main() {
     if (debris) {
         // turned onto the ground's normal (the home tile's height map; upright beyond it)
         vec3 gn = vec3(0.0, 1.0, 0.0);
-        if (max(abs(base.x), abs(base.z)) < 1020.0) {
+        bool strand = strand_piece(inUv.x, tint.gb);
+        if (strand) {
+            gn = strand_up(tint.gb);
+            tint.gb = fract(tint.gb);
+        } else if (max(abs(base.x), abs(base.z)) < 1020.0) {
             vec2 gu = base.xz / 2048.0 + 0.5;
             const float ge = 1.0 / 2048.0;
             float hx = textureLod(u_heightmap_full, gu + vec2(ge, 0.0), 0.0).r - textureLod(u_heightmap_full, gu - vec2(ge, 0.0), 0.0).r;
             float hz = textureLod(u_heightmap_full, gu + vec2(0.0, ge), 0.0).r - textureLod(u_heightmap_full, gu - vec2(0.0, ge), 0.0).r;
             gn = normalize(vec3(-hx, 2.0, -hz));
         }
-        vec3 gt = normalize(cross(gn, vec3(0.0, 0.0, 1.0)));
-        vec3 gb = cross(gt, gn);
-        mat3 G = mat3(gt, gn, gb);               // (local x, y = up, z)
-        world = G * (R * (lpos * scale)) + base + gn * 0.012;          // (a little over the ground's close relief)
+        mat3 G = strand_frame(gn);
+        world = G * (R * (lpos * scale)) + base + gn * (strand ? kStrandLift : 0.012);
         wnormal = G * (R * inNormal);
     }
     // THE STONE CARPET: the record's up axis (octahedral, 2 x 11 bits), colour (3 x 8 bits, 1/128), buried share and moss

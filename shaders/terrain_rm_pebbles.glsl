@@ -144,6 +144,17 @@ float peb_vnoise(vec2 wp, float k, vec2 off) {
 int g_peb_mode = 0;
 // The stone under the pixel being shaded (left by calcNormal's centre tap).
 float g_pebN_h = 0.0, g_pebN_id = 0.0, g_pebN_k = 0.0, g_pebN_sz = 0.0, g_pebN_ao = 0.0;      // (_ao: g_peb_ao there)
+// Loose sand buries most of the gravel. Use the same distribution in
+// the surface intersection, shadows and shading, including the big stones.
+#include "sandstone_region.glsl" // beach_sand for the patch and water grid vertices as well
+vec3 peb_density(vec2 wp, float bay) {
+    float dens = smoothstep(0.30, 0.75, peb_vnoise(wp, 0.45, vec2(7.1)));
+    vec3 count = vec3(0.05, 0.10, 0.45) + vec3(0.38, 0.45, 0.40) * dens;
+    return count * mix(vec3(1.0), vec3(0.22, 0.28, 0.42), bay);
+}
+float peb_cobble_density(vec2 wp, float bay) {
+    return (0.03 + 0.30 * smoothstep(0.45, 0.80, peb_vnoise(wp, 0.30, vec2(31.7)))) * (1.0 - 0.88 * bay);
+}
 // Height of the stones at wp (metres). t = distance along the view ray.
 float rm_pebbles(vec2 wp, float t) {
     g_peb_k = 0.0; g_peb_sz = 0.0;
@@ -162,18 +173,19 @@ float rm_pebbles(vec2 wp, float t) {
         wB *= 1.0 - smoothstep(2.0, 3.5, t);
     }
     float best = 0.0, h = 0.0;
+    float bay = beach_sand(wp);
     if (wA + wB + wC > 0.0) {
         // Stones lie in drifts: dense patches, thin scatter, bare soil.
-        float dens = smoothstep(0.30, 0.75, peb_vnoise(wp, 0.45, vec2(7.1)));
-        if (wA > 0.0) h = max(h, wA * peb_layer(wp, 0.110, 0.05 + 0.38 * dens, 1.0, 1.0, best));
-        if (wB > 0.0) h = max(h, wB * peb_layer(wp + 3.7, 0.034, 0.10 + 0.45 * dens, 2.0, 1.0, best));
-        if (wC > 0.0) h = max(h, wC * peb_layer(wp + 9.1, 0.010, 0.45 + 0.40 * dens, 3.0, 1.0, best));
+        vec3 dens = peb_density(wp, bay);
+        if (wA > 0.0) h = max(h, wA * peb_layer(wp, 0.110, dens.x, 1.0, 1.0, best));
+        if (wB > 0.0) h = max(h, wB * peb_layer(wp + 3.7, 0.034, dens.y, 2.0, 1.0, best));
+        if (wC > 0.0) h = max(h, wC * peb_layer(wp + 9.1, 0.010, dens.z, 3.0, 1.0, best));
     }
     // Big cobbles: fist- to head-sized stones, few, and in OTHER places
     // than the pebble drifts (their own patch pattern) - singles and
     // small groups half sunk in the soil.
     if (wD > 0.0) {
-        float d2 = 0.03 + 0.30 * smoothstep(0.45, 0.80, peb_vnoise(wp, 0.30, vec2(31.7)));
+        float d2 = peb_cobble_density(wp, bay);
         float sid = g_peb_id, sk = g_peb_k, ssz = g_peb_sz, bb = 0.0;
         // (0.78, was 0.5: the largest stand 17 cm out of the soil - at 10 the ground's relief was hard to see)
         float hb = wD * peb_layer(wp + 17.3, 0.420, d2, 4.0, 0.78, bb);
@@ -234,15 +246,16 @@ float rm_pebbles_g(vec2 wp, float t, out vec2 grad) {
     float wC = smoothstep(2.5, 6.0, 0.010 / fp);
     float best = 0.0, h = 0.0;
     vec2 g;
+    float bay = beach_sand(wp);
     if (wA + wB + wC > 0.0) {
-        float dens = smoothstep(0.30, 0.75, peb_vnoise(wp, 0.45, vec2(7.1)));
-        if (wA > 0.0) { float l = wA * peb_layer_g(wp, 0.110, 0.05 + 0.38 * dens, 1.0, 1.0, best, g); if (l > h) { h = l; grad = wA * g; } g_peb_ao = max(g_peb_ao, wA * g_peb_ao_l); }
-        if (wB > 0.0) { float l = wB * peb_layer_g(wp + 3.7, 0.034, 0.10 + 0.45 * dens, 2.0, 1.0, best, g); if (l > h) { h = l; grad = wB * g; } g_peb_ao = max(g_peb_ao, wB * 0.8 * g_peb_ao_l); }
-        if (wC > 0.0) { float l = wC * peb_layer_g(wp + 9.1, 0.010, 0.45 + 0.40 * dens, 3.0, 1.0, best, g); if (l > h) { h = l; grad = wC * g; } }
+        vec3 dens = peb_density(wp, bay);
+        if (wA > 0.0) { float l = wA * peb_layer_g(wp, 0.110, dens.x, 1.0, 1.0, best, g); if (l > h) { h = l; grad = wA * g; } g_peb_ao = max(g_peb_ao, wA * g_peb_ao_l); }
+        if (wB > 0.0) { float l = wB * peb_layer_g(wp + 3.7, 0.034, dens.y, 2.0, 1.0, best, g); if (l > h) { h = l; grad = wB * g; } g_peb_ao = max(g_peb_ao, wB * 0.8 * g_peb_ao_l); }
+        if (wC > 0.0) { float l = wC * peb_layer_g(wp + 9.1, 0.010, dens.z, 3.0, 1.0, best, g); if (l > h) { h = l; grad = wC * g; } }
         // (grit, the third size: too small for a ring of its own)
     }
     {
-        float d2 = 0.03 + 0.30 * smoothstep(0.45, 0.80, peb_vnoise(wp, 0.30, vec2(31.7)));
+        float d2 = peb_cobble_density(wp, bay);
         float sid = g_peb_id, sk = g_peb_k, ssz = g_peb_sz, bb = 0.0;
         float hb = peb_layer_g(wp + 17.3, 0.420, d2, 4.0, 0.78, bb, g);
         g_peb_ao = max(g_peb_ao, g_peb_ao_l);

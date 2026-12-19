@@ -137,7 +137,8 @@ float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge,
                 float pockets = tile_noise2(p.xz, 0.57, vec2(2.1, 5.3)) - 0.5;
                 // Draining water reflects the sky for a few seconds. Damp
                 // sand remains dark longer, even after the film has gone.
-                wash_film = S.film * sk * (1.0 - smoothstep(0.10, 0.28, length(g))) *
+                float porous = sk * (1.0 - smoothstep(0.10, 0.28, length(g)));
+                wash_film = S.film * porous *
                             smoothstep(0.0, 0.14, S.film + 0.16 * pockets);
                 float dry = wl + (0.4 + 0.12 * pockets) * su_h0(Ws) * sk;
                 line = max(line, max(wl + sk * max(S.edge, S.peak), dry));
@@ -145,7 +146,9 @@ float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge,
                 swash_edge = sk * max((1.0 - smoothstep(0.0, 0.03, abs(z - S.edge - 0.01))) * step(0.02, S.edge),
                                       S.film * smoothstep(-0.26, 0.30, pockets) *
                                       (1.0 - smoothstep(0.0, 0.032, abs(z - S.peak + pockets * 0.035))));
-                return max(wash_film, sw_band(p.y, line, W, p.xz));
+                // Moisture wicks into the sand ahead of the reflective film.
+                float damp = beach_damp(p.y - line, W, pockets);
+                return max(wash_film, mix(sw_band(p.y, line, W, p.xz), damp, porous));
             }
             float R =0.12 + 0.48 * clamp(max(scene.water_wind.z, scene.water_sun.z) / 20.0, 0.0, 1.0);      // (the open sea's wind: environment.cpp sea_wind)
             float sw = sw_swash(p.xz, scene.water_params.w) * sk;

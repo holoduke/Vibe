@@ -1,6 +1,7 @@
 #version 460
 #include "depth_conv.glsl"
 #include "soil_relief.glsl"
+#include "strand_place.glsl"
 // Grass, placed on the GPU every frame - the reference game's automatic placement (its
 // placement shader placement pass, read from the compiled shader; this is
 // our own code for it). vk_engine/plant_gpu.cpp runs it right after plant_cull.comp, once for
@@ -1066,7 +1067,8 @@ void main() {
                 float lower = smoothstep(-0.25, 0.2, z) * (1.0 - smoothstep(mark - 0.1, mark + 0.3, z));
                 float gentle = 1.0 - smoothstep(0.3, 0.6, length(gr));
                 float clump = smoothstep(-0.35, 0.35, crowd_noise(xz * 0.35 + 3.0));
-                float p_wr = 0.8 * band * gentle * clump, p_dw = 0.035 * band * gentle, p_sh = (0.05 * lower + 0.04 * band) * gentle;
+                float p_wr = 0.36 * band * gentle * clump, p_dw = 0.009 * band * gentle;
+                float p_sh = (0.085 * lower + 0.07 * band) * gentle * (0.5 + clump);
                 if (r < p_wr) strand = 8;
                 else if (r < p_wr + p_dw) strand = 10;
                 else if (r < p_wr + p_dw + p_sh) strand = 9;
@@ -1295,6 +1297,7 @@ void main() {
     size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);       // (a mown lawn: the same clumps a third as high, all much alike)
     if (far_ring) size *= P_FAR.x;                                 // (the far ring: the near kind's kept share, grown as it is there)
     if (timber) size *= 2.85;
+    else if (dkind == 10) size *= mix(0.38, 0.92, h_sqrt(f + 23.0));
     if (dkind == 3) size *= 1.9;                                   // (the needle mats: larger, they carpet the floor)
     else if (dkind == 4) size *= 1.3;
     if (P_FADE.z > 0.0) {
@@ -1452,10 +1455,10 @@ void main() {
         else if (dkind == 3) col = vec3(0.30, 0.20, 0.11) * (0.8 + 0.3 * c0);
         else if (dkind == 4) col = vec3(0.27, 0.17, 0.09) * (0.85 + 0.3 * c0);
         else if (dkind == 5) col = c0 < 0.33 ? vec3(0.55, 0.06, 0.05) : (c0 < 0.66 ? vec3(0.08, 0.20, 0.50) : vec3(0.62, 0.62, 0.60));
-        else if (dkind == 8) col = mix(vec3(0.075, 0.060, 0.030), vec3(0.11, 0.085, 0.035), c0) * (0.8 + 0.4 * c1);      // wrack: dark olive-brown, near black
+        else if (dkind == 8) col = mix(vec3(0.057, 0.067, 0.016), vec3(0.155, 0.077, 0.020), c0) * (0.8 + 0.4 * c1);
         else if (dkind == 9) col = mix(vec3(0.78, 0.74, 0.66), vec3(0.80, 0.66, 0.60), c0) * (0.85 + 0.2 * c1);          // shells: chalk white, a pinkish one
         else if (timber) col = mix(vec3(0.10,0.055,0.029),vec3(0.235,0.156,0.084),c0);
-        else if (dkind == 10) col = mix(vec3(0.52, 0.49, 0.44), vec3(0.62, 0.60, 0.56), c0) * (0.9 + 0.2 * c1);          // driftwood: bleached silver-grey
+        else if (dkind == 10) col = mix(vec3(0.22, 0.135, 0.070), vec3(0.47, 0.38, 0.27), c0) * (0.85 + 0.3 * c1);
         else                 col = vec3(0.36, 0.34, 0.31) * (0.75 + 0.45 * c0) * (dkind == 6 ? 1.08 : 1.0);
         // (the white sandstone country - sandstone_region.glsl: its pebbles, gravel and stones are
         //  bits of the sandstone - cream, buff, pink, ochre; no litter out there)
@@ -1481,5 +1484,6 @@ void main() {
     // that - the same number the ground under it is coloured by. Not the debris (its colour is plain).
     float gpack = dkind < 0 && P_CAP.w < 2.5 ? min(col.g, 0.98) * 0.99 + (line > 0.0 ? floor(clamp(line - 40.0, 1.0, 150.0) + 0.5) : 0.0) : col.g;      // (0: under any dryness - the line was not worked out there)
     I.rot_tint  = vec4(yaw + 6.2831853 * lift, min(col.r, 0.98) * 0.99 + (255.0 - fbyte), gpack, col.b);
+    if (dkind == 8 || dkind == 9 || (dkind == 10 && !timber)) I.rot_tint.zw = strand_pack(col.gb, Nn);
     packed[cmd[b + 4u] + slot] = I;
 }

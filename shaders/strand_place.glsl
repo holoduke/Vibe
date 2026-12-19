@@ -1,0 +1,20 @@
+// Shoreside is outside the vertex shaders' fine height map. Carry the
+// placement pass's ground normal in the unused whole parts of green and
+// blue, leaving the instance layout and the fractional tint unchanged.
+bool strand_piece(float part, vec2 gb) {
+    int id = int(part + 0.5);
+    // Part 30 also serves inland deadwood, with an unpacked tint.
+    return id == 28 || id == 29 || (id == 30 && gb.x > 1.0);
+}
+vec2 strand_pack(vec2 gb, vec3 n) {
+    return min(gb, vec2(0.99)) + round(n.xz * 512.0) + 512.0;
+}
+vec3 strand_up(vec2 gb) {
+    vec2 h = (floor(gb) - 512.0) / 512.0;
+    return normalize(vec3(h.x, sqrt(max(1.0 - dot(h,h), 0.001)), h.y));
+}
+mat3 strand_frame(vec3 n) {
+    vec3 x = normalize(vec3(n.y, -n.x, 0.0));
+    return mat3(x, n, cross(x, n));
+}
+const float kStrandLift = 0.002;

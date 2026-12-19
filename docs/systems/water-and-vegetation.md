@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Beach sand and strand line
+
+The [sand profile](../../shaders/beach_profile.glsl) combines two sets of wind ripples. Each returns a height and two slopes. The [ground material](../../shaders/terrain_rm_main_ground.glsl) uses those values for displacement and lighting, fading the ridges on packed sand. The [colour pass](../../shaders/terrain_rm_main_light.glsl) gives the upper beach pale drifts, collects darker minerals in hollows and resolves the finest grains after the terrain cache lookup. Their contrast fades as the area covered by a pixel grows.
+
+The [wet band](../../shaders/shore_wet.glsl) follows the local sea level and the furthest reach of the swash. The sand darkens gradually above that line. The thin sheet of water left by a breaker drains separately, so a reflection can disappear while the sand stays damp. The [inland grit layer](../../shaders/terrain_rm_main_gi.glsl) fades out at sea to preserve the sand, footprints and stones underneath.
+
+At Shoreside the [pebble distribution](../../shaders/terrain_rm_pebbles.glsl) leaves scattered patches of shingle. The surface intersection, shadows and shading use the same densities. The [strand line](../../shaders/tuft_place.comp) uses the mean high-water mark to scatter clumps of wrack and occasional driftwood. Shells extend down the exposed beach.
+
+The [meshes](../../src/engine/scatter_debris_meshes.inl) use parts 28 through 30. The whole parts of the instance's green and blue channels [carry the ground normal](../../shaders/strand_place.glsl) to both the colour and shadow passes beyond the home height map. The fractional parts retain the tint. Inland deadwood shares part 30 and keeps its original unpacked colour. The [beach tests](../../tests/test_beach.cpp) check the ripple slopes against the height and the moisture gradient through the swash.
+
 ## Breaking waves and foam drift
 
 The [wind wave simulation](../../shaders/water_sim.comp) uses a positive spatial phase in its inverse transform. A negative time phase makes the dominant waves run with the wind, and a quarter-cycle offset moves neighbouring parcels towards each crest. Wave frequencies use whole cycles per hour to match the animation clock. The same transform supplies the smaller ripples on other bodies of water.

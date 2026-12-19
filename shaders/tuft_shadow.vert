@@ -32,6 +32,7 @@ layout(set = 0, binding = 43) uniform sampler2D u_trail_h;
 layout(set = 0, binding = 45) uniform sampler3D u_wind;
 
 #include "tuft_cd.glsl"
+#include "strand_place.glsl"
 
 void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -63,6 +64,10 @@ void main() {
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
         vec3 lp = inPos * -inPosScale.w;
         vec3 w = base + vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
+        if (strand_piece(inUv.x, inRotTint.zw)) {
+            vec3 up = strand_up(inRotTint.zw);
+            w = base + strand_frame(up) * (w - base) + up * kStrandLift;
+        }
         if (pc.grass_params.w > 0.5) w.y += floor(inRotTint.x / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, distance(base, scene.camera_pos.xyz)));
         gl_Position = pc.mvp * vec4(w, 1.0);
         return;

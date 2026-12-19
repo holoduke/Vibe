@@ -20,6 +20,46 @@
 using namespace vibe;
 namespace bd = vibe::npc::beachday;
 
+namespace beach_surface {
+using glm::cos;
+using glm::dot;
+using glm::max;
+using glm::mix;
+using glm::sin;
+using glm::smoothstep;
+using glm::vec2;
+using glm::vec3;
+#include "../shaders/beach_profile.glsl"
+
+TEST_CASE("beach ripple normals follow the sand height and flatten on packed sand", "[beach]") {
+    constexpr float e = 0.0001f;
+    for (float fork : {0.f, 0.4f, 1.f}) for (int i = 0; i < 32; ++i) {
+        vec2 p(0.031f * i, -0.02f * i);
+        auto h = [&](vec2 x) { return beach_relief(x, 0.7f, fork, 1.f).x; };
+        vec3 r = beach_relief(p, 0.7f, fork, 1.f);
+        CHECK(std::abs(r.x) < 0.005f);
+        CHECK(std::abs(r.y - (h(p + vec2(e,0)) - h(p - vec2(e,0))) / (2.f * e)) < 0.0003f);
+        CHECK(std::abs(r.z - (h(p + vec2(0,e)) - h(p - vec2(0,e))) / (2.f * e)) < 0.0003f);
+        CHECK(beach_relief(p, 0.7f, fork, 0.f) == vec3(0.f));
+    }
+}
+
+TEST_CASE("sand stays saturated up to the swash and dries gradually uphill", "[beach]") {
+    for (float pocket : {-0.5f, 0.f, 0.5f}) {
+        float prev = beach_damp(-0.2f, 0.30f, pocket);
+        CHECK(prev == 1.f);
+        for (int i = 0; i <= 50; ++i) {
+            float m = beach_damp(i * 0.01f, 0.30f, pocket);
+            CHECK(m <= prev);
+            CHECK(prev - m < 0.05f);
+            prev = m;
+        }
+        CHECK(prev == 0.f);
+    }
+    CHECK(beach_damp(0.3f, 0.30f, 0.5f) > beach_damp(0.3f, 0.30f, -0.5f));
+}
+}  // namespace beach_surface
+
 namespace {
 int there(bd::Who who, int n, int first, float hours, float fair) {
     int c = 0;
