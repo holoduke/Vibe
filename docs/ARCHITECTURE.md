@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Forest stands](systems/water-and-vegetation.md#forest-stands) group conifers and broadleaves by aspect, damp ground and a stand noise, in the streamed woods and on the home tile.
+
 - 2026-12-19. [Physics streaming cost](systems/places.md#physics-streaming-cost) now follows nearby collision demand. The physics step reuses unchanged requests, and fast travel can reclaim unused bodies when the pool fills.
 
 - 2026-12-19. [Local solar time and planetary night](systems/terrain.md#local-solar-time-and-planetary-night) keeps the world clock shared while the HUD and sunlight follow the player's position around the globe.

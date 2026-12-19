@@ -1095,7 +1095,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_FLASHLIGHT` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/player/flashlight.cpp` |  |  |
 | `VIBE_TEST_FLASHSIDE` | `engine/vk_engine/player/flashlight.cpp` | Test hook: VIBE_TEST_FLASHSIDE=<m> moves the lamp that far to the right (shadow check). |  |
 | `VIBE_TEST_FLASHVIEW` | `engine/vk_engine/player/flashlight.cpp` | Test hook: VIBE_TEST_FLASHVIEW=<deg> holds the lamp in front of the eye, turned by that angle (model inspection). |  |
-| `VIBE_TEST_FLIGHT` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  | Leaving the planet (state: 2026-11-18) |
+| `VIBE_TEST_FLIGHT` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  | Clouds from the ground to orbit |
 | `VIBE_TEST_FLOAT_BOX` | `engine/vk_engine/water/water_fx.cpp` |  |  |
 | `VIBE_TEST_FLOAT_STONE` | `engine/vk_engine/water/water_fx.cpp` |  |  |
 | `VIBE_TEST_FLORA` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_TEST_FLORA=<0..6>: the wild flora's community forced everywhere (0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch) - to look at one | The wild flora: plant communities over the procedural world (2026-12-13, agent "flora") |

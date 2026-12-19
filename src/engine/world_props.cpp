@@ -1,6 +1,7 @@
 #include "engine/startup_cache.h"
 #include "engine/world_props.h"
 #include "engine/veg_paint.h"
+#include "engine/forest_stand.h"
 
 #include "engine/road.h"
 #include "engine/terrain.h"
@@ -793,7 +794,9 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         tree_skip[a] = 0;
         if (excluded(x, z) || road_d(x, z) < road_clear + 4.5f) return false;
         if (tt_on && x > tt_x - 30.0f && x < tt_x + 110.0f && z > tt_z - 40.0f && z < tt_z + 100.0f) return false;
-        bool pine = u() < std::clamp((h - 28.0f) / 30.0f, 0.15f, 0.95f);
+        // (stands, not an even mix: forest_stand.h - the same rule as the streamed woods beyond the tile)
+        const float st_dx = h_at(x + 3.0f, z) - h_at(x - 3.0f, z), st_dz = h_at(x, z + 3.0f) - h_at(x, z - 3.0f);
+        bool pine = u() < stand::pine_share(x, z, h, P.water_level, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
         if (pt) pine = u() < pt->pine_share;
         float scale = 0.75f + 0.55f * u();
         if (pt) scale *= std::clamp(pt->tree_size, 0.3f, 2.5f);

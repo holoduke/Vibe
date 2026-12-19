@@ -42,6 +42,30 @@ The `[water]` tests compile the same optical functions as the shader and check t
 
 On 2026-12-19 the median of the final four `w_terrain_water` GPU reports in 480-frame captures at 1280 × 720 went from 1.71 to 2.12 ms by the beach and 1.06 to 1.10 ms offshore. The beach camera was at (2063, 26.8, 2693) at 11:00 with 7.5 m/s wind. The offshore camera was at (2230, 24, 2728) at 08:00 with 11 m/s wind. These short captures include changing wave coverage and overlap with other GPU work.
 
+## Forest stands
+
+Until 2026-12-19 a tree was a conifer by one die against its height, so every wood was the same even mix of conifers and broadleaves at a given altitude. `engine/forest_stand.h` now gives the share of conifers at a spot. The streamed woods in `nature/veg_stream.cpp` and the home tile's planting in `world_props.cpp` both ask it.
+
+The share comes from:
+
+- the height, which is the earlier rule kept as the trend;
+- the aspect, taken from the ground normal's z as in the flora rule: shaded faces lean to conifers and sunny ones to broadleaves;
+- damp ground within 3 to 9 m of the local water level, which leans to broadleaves;
+- a 300 m stand noise in home coordinates.
+
+The sum is sharpened so that most ground belongs to one kind of tree. Two stands meet in a mixed belt.
+
+Rules:
+
+- It changes which tree stands on a spot and never where a tree stands. Both planters draw the same dice in the same order as before.
+- The noise hashes integer lattice points of home coordinates, so a wood is the same from every chart and on every machine.
+- Painted ground on the home tile keeps the preset's own share.
+- Over a wide area the mix at each height stays within 0.12 of the earlier rule. `tests/test_forest_stand.cpp` (`[forest]`) checks this, the aspect and water leanings, and that spots 15 m apart agree far more often than spots 2 km apart.
+
+Cost: two noise lookups for each kept tree on the worker that builds a cell. GPU pass totals on the RX 9070 XT at 1280 × 720 were unchanged within run-to-run spread at four fixed views. Before and after pictures: `build/trshot/procgen_wb_*.png` and `procgen_wp1_*.png`.
+
+Open: the far canopy colour on the ground beyond 980 m does not know the stands.
+
 ## Foliage rendering
 
 [`grass_dispatch.h`](../../src/engine/grass_dispatch.h) sends one dispatch row per visible

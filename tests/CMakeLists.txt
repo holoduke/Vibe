@@ -166,6 +166,7 @@ add_executable(vibe_tests
     test_meadow_dry.cpp
     test_heath.cpp
     test_flora.cpp
+    test_forest_stand.cpp
     test_grass_colour.cpp
     test_ragdoll_joints.cpp
     test_garden.cpp

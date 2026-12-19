@@ -26,6 +26,7 @@
 #define NOMINMAX
 #endif
 #include "engine/veg_lod.h"
+#include "engine/forest_stand.h"
 #include "engine/rain_runoff.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -427,7 +428,10 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             if (pick > dens * S.tree_density * area) continue;
             const float h = world_drawn_ground_height(x, z, wl, S.octaves);
             if (h < wl + 2.0f) continue;
-            const bool pine = kind < std::clamp((h - 28.0f) / 30.0f, 0.15f, 0.95f);
+            // (stands, not an even mix: forest_stand.h - in home coordinates, so the same wood from every chart;
+            //  the aspect from the cell's own height grid, whose axes are the home axes)
+            const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
+            const bool pine = kind < stand::pine_share(x0 + lx, z0 + lz, h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
             // Old-growth stands: patches a few hundred metres across where the veterans stand.
             const float og = world_forest_flat((x0 + lx) * 0.37f + 5100.0f, (z0 + lz) * 0.37f - 3300.0f, wl + 20.0f, 1.0f, wl);
             const auto& oldp_pool = pine ? S.old_pines : S.old_broads;
