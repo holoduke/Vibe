@@ -13,6 +13,194 @@ bool visible(const Session& session,uint32_t id) {
 }
 }
 
+TEST_CASE("A rapid arrival receives an unseen crash after the striker has left", "[netint][transport]") {
+    namespace damage = vibe::car_damage;
+    Session host,driver,observer,late;
+    const Session::Loopback h{1,nullptr,40,5}, d{2,&host,40,5}, o{3,&host,40,5}, l{4,&host,40,5};
+    REQUIRE(host.start("host",&h));
+    REQUIRE(driver.start("driver",&d));
+    REQUIRE(observer.start("observer",&o));
+    PlayerState farAway,atSite,watch;
+    atSite.px=4270.f;
+    watch=farAway;
+    bool present=true;
+    int rolled=0;
+    double now=0;
+    auto pump=[&](int steps) {
+        for (int i=0;i<steps;++i) {
+            now+=.01;
+            host.update(now,farAway);
+            driver.update(now,atSite);
+            observer.update(now,watch);
+            late.update(now,atSite);
+            if (i%10==0) {
+                host.traffic().follow([&](uint16_t id,uint8_t look,glm::vec3& at){
+                    at={4270,0,0};
+                    return present && id==17 && look==28;
+                },[&](int id){ CHECK(id==17); ++rolled; });
+                for (const auto& p:host.players()) if (p.fresh)
+                    host.send_traffic(p.id,{p.state.px,p.state.py,p.state.pz});
+            }
+            std::this_thread::yield();
+        }
+    };
+    pump(200);
+    REQUIRE(visible(host,driver.id()));
+    const auto cage=damage::build_cage(nullptr,0,{-1,0,-2},{1,1.5f,2});
+    damage::State wreck;
+    wreck.reset(cage);
+    wreck.cage.pos[0].z+=.36f;
+    wreck.lost=1u<<damage::kGrille;
+    wreck.windows=3;
+    TrafficDamage::Shape s;
+    s.at={4270,0,0}; s.id=17; s.look=28;
+    s.lying=true; s.roll=1.56f; s.bytes=damage::encode(wreck,0);
+    Event impact{};
+    impact.kind=Event::CarImpact; impact.to=17; impact.b[0]=1; impact.v=24;
+    driver.send_event(impact);
+    driver.report_traffic(s);
+    pump(50);
+    REQUIRE(host.traffic().find(17,28));
+    CHECK_FALSE(observer.traffic().find(17,28));
+    const auto host_events=host.take_events();
+    CHECK(std::any_of(host_events.begin(),host_events.end(),[](auto& e){ return e.kind==Event::CarImpact; }));
+    driver.stop();
+    pump(50);
+    REQUIRE(host.players().size()==1);
+    watch=atSite;
+    pump(45);
+    auto* entry=observer.traffic().find(17,28);
+    REQUIRE(entry);
+    CHECK(entry->shape.lying);
+    CHECK(entry->shape.elapsed(uint32_t(observer.session_ms())) > 1.f);
+    CHECK(entry->shape.roll==s.roll);
+    damage::State copy;
+    copy.reset(cage);
+    uint8_t ignored=0;
+    REQUIRE(damage::decode(entry->shape.bytes.data(),entry->shape.bytes.size(),ignored,copy));
+    CHECK(copy.windows==3);
+    CHECK(copy.lost==wreck.lost);
+    CHECK(std::abs(copy.cage.pos[0].z-wreck.cage.pos[0].z)<.011f);
+    for (const auto& event:observer.take_events()) CHECK(event.kind!=Event::CarImpact);
+    REQUIRE(late.start("late",&l));
+    pump(100);
+    REQUIRE(late.traffic().find(17,28));
+    CHECK(rolled==1);
+    // A new impact at the site is still delivered to the witnesses.
+    late.send_event(impact);
+    pump(50);
+    const auto live=observer.take_events();
+    CHECK(std::count_if(live.begin(),live.end(),[](auto& e){return e.kind==Event::CarImpact;})==1);
+    watch=farAway;
+    pump(50);
+    present=false;
+    pump(50);
+    CHECK(host.traffic().empty());
+    CHECK(late.traffic().empty());
+    CHECK(observer.traffic().empty());
+    present=true;
+    watch=atSite;
+    pump(50);
+    CHECK(observer.traffic().empty());
+}
+
+TEST_CASE("A pooled crash survives re-entry, follows a slide and retires on reuse", "[netint][transport]") {
+    TrafficDamage cache;
+    TrafficDamage::Shape s;
+    s.id=vibe::npc::kMaxAgents+4;
+    s.stamp=0xfffffff0u;
+    CHECK(s.elapsed(84u)>.099f);
+    CHECK(s.elapsed(s.stamp-10)==0.f);
+    s.at={2000,0,0};
+    s.look=4;
+    s.bytes.resize(32,1);
+    auto position=s.at;
+    auto lookup=[&](uint16_t id,uint8_t look,glm::vec3& at){
+        at=position;
+        return id==s.id && look==s.look;
+    };
+    auto follow=[&]{cache.follow(lookup,[](int){});};
+    TrafficDamage::Viewer nearViewer,farViewer;
+    int restores=0,clears=0;
+    auto sent=[&](const auto& shape){ if(shape.bytes.empty()) ++clears; else ++restores; };
+    auto bad=s;
+    bad.at.x+=500;
+    cache.submit(bad);
+    follow();
+    CHECK(cache.empty());
+    cache.submit(s);
+    follow();
+    auto* entry=cache.find(s.id,s.look);
+    REQUIRE(entry);
+    entry->applied=&entry;
+    cache.release(s.id);
+    CHECK_FALSE(entry->applied);
+    cache.deliver(nearViewer,position,sent);
+    cache.deliver(farViewer,{},sent);
+    CHECK(restores==1);
+    position.x+=15;
+    cache.submit(s);
+    follow();
+    cache.deliver(nearViewer,position,sent);
+    CHECK(restores==1);
+    CHECK(cache.find(s.id,s.look)->shape.at.x==position.x);
+    s.bytes[5]++;
+    cache.submit(s);
+    follow();
+    cache.deliver(nearViewer,position,sent);
+    cache.deliver(farViewer,position,sent);
+    CHECK(restores==3);
+    position.x+=2000;
+    follow();
+    cache.deliver(nearViewer,position,sent);
+    cache.deliver(farViewer,{},sent);
+    CHECK(clears==2);
+    CHECK(cache.empty());
+    CHECK(nearViewer.sent.empty());
+}
+
+TEST_CASE("Arriving by a stopped player's wreck does not wait for a parked heartbeat", "[netint][transport]") {
+    Session host,observer;
+    const Session::Loopback h{1,nullptr},o{2,&host};
+    REQUIRE(host.start("host",&h));
+    REQUIRE(observer.start("observer",&o));
+    double now=0;
+    PlayerState farAway,watch;
+    auto pump=[&](int frames) {
+        for (int i=0;i<frames;++i) {
+            now+=.01;
+            host.update(now,farAway);
+            observer.update(now,watch);
+            std::this_thread::yield();
+        }
+    };
+    pump(120);
+    CarState car;
+    car.car=1; car.key=142; car.p[0]=4200.f;
+    host.queue_car(car,now);
+    pump(20);
+    REQUIRE(observer.cars().size()==1);
+    // Both positions are inside a single far-view send interval.
+    car.p[0]=4230.f;
+    host.queue_car(car,now);
+    const uint8_t shell[]={6,1,7,0,8,0,3};
+    host.send_car_damage(142,shell,sizeof(shell));
+    pump(18);
+    CHECK(observer.cars().front().state.p[0]==4200.f);
+    std::vector<uint8_t> data;
+    uint16_t key=0;
+    REQUIRE(observer.take_car_damage(data,key));
+    watch.px=4220.f;
+    pump(30);
+    REQUIRE(observer.cars().size()==1);
+    CHECK(observer.cars().front().state.p[0]==4230.f);
+    REQUIRE(observer.take_car_damage(data,key));
+    CHECK(key==142);
+    CHECK(data==std::vector<uint8_t>(shell,shell+sizeof(shell)));
+    pump(30);
+    CHECK_FALSE(observer.take_car_damage(data,key));
+}
+
 TEST_CASE("ENet keeps an observer in sync through driver replacement, departure and host loss", "[netint][transport]") {
     Session host,observer,driver,replacement;
     const Session::Loopback h{1,nullptr,60,8}, o{3,&host,60,8}, d{2,&host,60,8};

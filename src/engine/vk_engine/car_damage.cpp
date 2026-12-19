@@ -41,6 +41,8 @@
 #include "engine/crash_synth.h"
 #include "engine/world_sound.h"
 #include "engine/net/net.h"
+#include "npc/npc.h"
+#include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_initializers.h"
 #include "engine/globe.h"
 #include "engine/fn_part.h"
@@ -957,6 +959,32 @@ void VulkanEngine::car_damage_tick(float dt) {
         std::vector<uint8_t> buf;
         uint16_t key = 0;
         while (net_->take_car_damage(buf, key)) car_damage_receive(buf.data(), buf.size(), key);
+        // Publish the shell actually produced by the physics solver, even
+        // for a soft contact which produced no discrete impact event.
+        auto& traffic = net_->traffic();
+        if (traffic.recording()) for (const auto& c : npc_cars_) {
+            if (c.agent < 0 || !traffic.due(c.agent,frame_clock_s_) || !c.car ||
+                size_t(c.agent) >= npc_views_.size() || !c.car->posed) continue;
+            const auto& v = npc_views_[c.agent];
+            if (v.hidden || v.kind != npc::Kind::Car || (v.style & npc::kCarCarried)) continue;
+            if (net_->role() != net::Role::Client && net_->role() != net::Role::Host) continue;
+            auto* damage = X.car(*c.car,true);
+            if (!damage) continue;
+            net::TrafficDamage::Shape shape;
+            shape.id = uint16_t(c.agent);
+            shape.at = v.pos;
+            shape.look = v.look;
+            shape.bytes = car_damage::encode(damage->st,0);
+            if (cars_x_) {
+                auto it = cars_x_->tilt.find(c.car);
+                if (it != cars_x_->tilt.end() && it->second.s.lying) {
+                    shape.lying = true;
+                    shape.pitch = it->second.s.pitch;
+                    shape.roll = it->second.s.roll;
+                }
+            }
+            net_->report_traffic(std::move(shape));
+        }
     }
     // ---- 3. each damaged car: pieces that fell, the debris, the meshes, its place, the network
     // The driving camera can leave the on-foot player far behind. Both cars
@@ -1965,6 +1993,7 @@ void VulkanEngine::car_npc_impact(int agent, glm::vec3 p, glm::vec3 n_out, float
         if (tell && net_) {
             net::Event e{};
             e.kind = net::Event::CarImpact; e.from = net_->id(); e.to = uint32_t(agent);
+            net_->traffic().touch(agent,frame_clock_s_);
             e.a[0] = lp.x; e.a[1] = lp.y; e.a[2] = lp.z; e.b[0] = ln.x; e.b[1] = ln.y; e.b[2] = ln.z; e.v = closing;
             net_->send_event(e);
         }

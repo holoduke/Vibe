@@ -50,7 +50,7 @@ int number(const char* text) {
     return result.ec == std::errc{} && result.ptr == end ? n : -1;
 }
 
-net::PlayerState walker(int i, double now, bool spread) {
+net::PlayerState walker(int i, double now, bool spread, bool away) {
     net::PlayerState p{};
     p.health = 100;
     p.flags = net::kFlagGround;
@@ -62,10 +62,10 @@ net::PlayerState walker(int i, double now, bool spread) {
     p.vx = .38f * .85f * std::cos(t);
     p.vz = -.45f * .85f * std::sin(t);
     p.yaw = std::atan2(p.vx, -p.vz);
-    if (spread) {
+    if (spread || away) {
         // Small groups at the filling station, the airfield, the quarry and the town.
         constexpr float hubs[][3] = {{1623,42.925f,568},{1200,67,-450},{-420,93,390},{1916,49.5f,2715}};
-        const auto& hub = hubs[i % 4];
+        const auto& hub = hubs[away ? 3 : i % 4];
         p.px += hub[0] - 1623; p.py = hub[1]; p.pz += hub[2] - 568;
     }
     return p;
@@ -79,15 +79,20 @@ int run_crowd(int argc, char** argv) {
     const int count = argc > 3 ? number(argv[3]) : 200;
     const int seconds = argc > 4 ? number(argv[4]) : 20;
     const bool spread = argc == 6 && std::strcmp(argv[5], "spread") == 0;
+    const bool arrival = argc == 6 && std::strcmp(argv[5], "arrival") == 0;
     if (port < 1 || port > 65535 || count < 1 || count >= net::kMaxPlayers || seconds < 6 ||
-        seconds > 3600 || argc > 6 || (argc == 6 && !spread)) {
-        std::puts("vibe_server --crowd <loopback port> [clients=200] [seconds=20] [spread]");
+        seconds > 3600 || argc > 6 || (argc == 6 && !spread && !arrival) ||
+        (arrival && (count<2 || seconds<15))) {
+        std::puts("vibe_server --crowd <loopback port> [clients=200] [seconds=20] [spread|arrival]");
         return 2;
     }
     const net::Session::Direct target{false, "127.0.0.1:" + std::to_string(port)};
     std::vector<std::unique_ptr<Observer>> peers;
     const auto start = Clock::now();
     int tick = 0, good = 0, samples = 0;
+    int struck=-1, matching=0;
+    uint8_t paint=0;
+    bool separated=false, leaked=false;
     double next_report = 1.;
     uint64_t prior_rx = 0, prior_tx = 0;
     for (;;) {
@@ -97,7 +102,11 @@ int run_crowd(int argc, char** argv) {
             auto& peer = peers.emplace_back(std::make_unique<Observer>());
             if (!peer->net.start("Visitor" + std::to_string(peers.size()), nullptr, &target)) return 3;
         }
-        for (int i = 0; i < int(peers.size()); ++i) peers[i]->pump(now, walker(i, now, spread));
+        // Move the distant witnesses just after a report, without
+        // reconnecting them or resetting any observer's world history.
+        const bool apart = arrival && next_report <= 10.;
+        for (int i = 0; i < int(peers.size()); ++i)
+            peers[i]->pump(now, walker(i,now,spread,apart && i>=count/2));
         if (now >= next_report) {
             ++next_report;
             int live = 0, rosters = 0, fresh_min = count, snapshots = 0, bad = 0, observers = 0, reconnects = 0;
@@ -125,15 +134,37 @@ int run_crowd(int argc, char** argv) {
                 for (const auto& s : shown) {
                     npc::View view;
                     if (!server::unpack_view(s, view)) { ++bad; continue; }
+                    if (arrival && i==0 && struck<0 && view.kind==npc::Kind::Car &&
+                        !view.hidden && p.net.traffic().find(s.id,view.look)) {
+                        struck=s.id;
+                        paint=view.look;
+                    }
                     if (view.kind != npc::Kind::Person || view.hidden) continue;
                     saw_person = true;
-                    auto& seen = people[spread ? i % 4 : 0][(uint32_t(s.id) << 8) | view.look];
+                    const size_t group = spread ? i%4 : size_t(apart && int(i)>=count/2);
+                    auto& seen = people[group][(uint32_t(s.id) << 8) | view.look];
                     if (!seen.n++) seen.first = view.pos;
                     seen.drift = std::max(seen.drift, glm::distance(seen.first, view.pos));
                 }
                 observers += saw_person && now - p.last_snapshot < 1.2;
             }
             int shared = 0;
+            if (arrival) {
+                const auto* ref = peers.front()->net.traffic().find(struck,paint);
+                int same=0, distant=0;
+                for (size_t i=0; i<peers.size(); ++i) {
+                    const auto* e=peers[i]->net.traffic().find(struck,paint);
+                    if (e && int(i)>=count/2) ++distant;
+                    if (e && ref && ref->shape.bytes==e->shape.bytes &&
+                        ref->shape.lying==e->shape.lying && ref->shape.roll==e->shape.roll &&
+                        ref->shape.pitch==e->shape.pitch) ++same;
+                }
+                if (apart && distant) leaked=true;
+                if (apart && same==count/2 && !distant) separated=true;
+                if (!apart) matching = same==count ? matching+1 : 0;
+                std::printf("[crowd] crash view=%d matching=%d arrivals=%d apart=%d\n",
+                            struck,same,distant,int(apart));
+            }
             for (const auto& district : people) {
                 int agreement = 0;
                 for (const auto& [id, seen] : district)
@@ -164,5 +195,6 @@ int run_crowd(int argc, char** argv) {
         sum_bytes / peers.size(), max_bytes, max_bytes / server::Replica::history_stride(),
         size_t(server::Cls::Count) * server::kIdMax);
     std::printf("[crowd] complete samples=%d/%d clients=%d ticks=%d\n", good, samples, count, tick);
+    if (arrival && (!separated || leaked || matching<3)) return 1;
     return samples >= 2 && good == samples ? 0 : 1;
 }

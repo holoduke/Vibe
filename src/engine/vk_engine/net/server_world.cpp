@@ -93,6 +93,22 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
     const double now = net.session_ms();
     g.ents.clear();
     g.server.entities(g.ents, uint32_t(now));
+    if (npc && !npc->replica()) {
+        const auto& views = npc->state();
+        net.traffic().follow([&](uint16_t id,uint8_t look,glm::vec3& at) {
+            if (id >= views.size()) return false;
+            const auto& car = views[id];
+            if (car.hidden || car.kind != npc::Kind::Car || car.look != look ||
+                (car.style & npc::kCarCarried)) return false;
+            at = car.pos;
+            return true;
+        },[&](int id) {
+            // A remote rollover still displaces its driver when the host
+            // has no rendering slot for this car.
+            npc->kill(id);
+        });
+        for (const auto& [id,viewer] : clients) net.send_traffic(id,viewer.eye);
+    }
     const uint32_t stamp = g.server.stamp_ms(uint32_t(now));
     // VIBE_NET_TRACE_VIEW=<n>[,<n>..]: the host logs those views every step of the world's packets - as the world has them and as the clients are told them (a car that leaps on a client: which of the two leaps)
     static const std::vector<int> trace = [] { std::vector<int> v; if (const char* e = std::getenv("VIBE_NET_TRACE_VIEW")) for (const char* q = e; q && *q;) { v.push_back(std::atoi(q)); q = std::strchr(q, ','); if (q) ++q; } return v; }();

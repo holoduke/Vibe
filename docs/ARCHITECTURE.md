@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Arriving after a collision](systems/networking.md#arriving-after-a-collision) covers traffic damage, overturned cars, vehicle positions, recovery and the 200-client arrival test.
+
 - 2026-12-19. [Large multiplayer sessions](systems/networking.md#large-multiplayer-sessions) covers direct connections, shared NPCs, player detail, and a repeatable 200-client game test.
 
 - 2026-12-19. [Landscape colour and plant placement](systems/terrain.md#landscape-colour-and-plant-placement) describes the ground palette, the grass visibility test and GPU timings at three viewpoints.

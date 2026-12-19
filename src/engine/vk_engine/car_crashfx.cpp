@@ -219,8 +219,9 @@ void VulkanEngine::car_crashfx_event(const net::Event& e) {
         const uint16_t bit=uint16_t(1u<<p);
         glm::vec3 centre;
         glm::quat rotation;
-        if (!(s.lost&bit) || !physics_ || !net::read_pose(e.a,e.b,e.v,centre,rotation) ||
-            glm::distance(centre,cam_eye())>250.f) return;
+        // A resting transform needs no simulated body. Retain it even
+        // outside the debris physics radius for a later approach.
+        if (!(s.lost&bit) || !physics_ || !net::read_pose(e.a,e.b,e.v,centre,rotation)) return;
         const bool wheel=p>=car_damage::kWheelBit;
         const int w=p-car_damage::kWheelBit;
         auto& body=wheel ? C->wdebris[w]:C->debris[p];

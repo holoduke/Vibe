@@ -1,13 +1,16 @@
 #!/bin/bash
 # One rendered game and 200 local ENet observers. Use the same build for both.
-# bash tools/dev/net_crowd.sh [cluster|spread] [build-name]
+# bash tools/dev/net_crowd.sh [cluster|spread|arrival] [build-name]
 set -eu
 cd "$(dirname "$0")/../.."
 mode=${1:-cluster}
+scenario=()
 case "$mode" in
     cluster) layout=(); expected=200 ;;
     spread) layout=(spread); expected=50 ;;
-    *) echo "Use cluster or spread"; exit 2 ;;
+    # The impact camera follows the car, so crowd visibility varies.
+    arrival) layout=(arrival); expected=0; scenario=(VIBE_TEST_CAR_NPC_HIT=450,95) ;;
+    *) echo "Use cluster, spread or arrival"; exit 2 ;;
 esac
 dir=build
 if [ -n "${2:-}" ]; then dir="build_$2"; fi
@@ -32,7 +35,7 @@ render_scale = 0.74
 CFG
 echo "Game and client logs in $base.log and $base.visitors"
 # Port zero asks the OS for a free loopback port. run.sh owns the game lock.
-bash tools/dev/run.sh "$name" 3200 BUILD="${2:-}" VIBE_TEST_NET_HOST=0 VIBE_LOG_NET=1 \
+bash tools/dev/run.sh "$name" 3200 BUILD="${2:-}" "${scenario[@]}" VIBE_TEST_NET_HOST=0 VIBE_LOG_NET=1 \
     VIBE_TEST_HIDE=1 VIBE_TEST_SIZE=1920x1080 VIBE_TEST_REALTIME=1 VIBE_SHOT_NO_HUD=1 \
     VIBE_SHOT_WAIT_FULL=1 VIBE_PROF_ALWAYS=1 VIBE_PROF_DETAIL=1 VIBE_SHOT_AT_MS=26000 &
 game=$!
@@ -50,6 +53,6 @@ grep '\[netcrowd\]' "$base.log" | tail -4
 # Fail if a full room never reached the renderer or lost a visible palette.
 awk -v expected="$expected" '/\[netcrowd\]/ {
     split($4,p,"="); split($5,v,"="); split($6,d,"=");
-    if (p[2]==200) { if (v[2]==expected) seen=1; if (v[2]!=d[2]) lost=1 }
+    if (p[2]==200) { if (!expected || v[2]==expected) seen=1; if (v[2]!=d[2]) lost=1 }
 } END {exit (!seen || lost)}' "$base.log" || { echo "Check the rendered crowd"; rc=1; }
 exit "$rc"

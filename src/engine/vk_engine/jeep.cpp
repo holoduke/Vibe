@@ -55,6 +55,7 @@
 #include "engine/tyre_synth.h"
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/car_tilt_net.h"
+#include "engine/car_crashfx.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_hub.h"
 #include "engine/platform_carry.h"
@@ -6012,6 +6013,8 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
         }
         if (c.agent >= 0 && (changed || !(c.agent < int(views.size()) && wanted(c.agent)) || (c.still && !standing(views[size_t(c.agent)]) && !(views[size_t(c.agent)].style & npc::kCarCarried)))) {      // (a wreck's model goes up onto the truck with it: works_world.cpp)
             if (!changed) live_release_car(*c.car,c.agent);
+            if (net_) net_->traffic().release(c.agent);
+            if (cars_x_) cars_x_->tilt.erase(c.car);
             c.agent = -1;
             if (c.car->shuttle_slot >= 0) {
                 c.car->shuttle_hit = false;
@@ -6072,6 +6075,8 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
         if (pick < 0) continue;                                // (all of its sort lent: the far ones are not shown)
         NpcCar& c = npc_cars_[size_t(pick)];
         c.car->shuttle_slot = w.shuttle_slot;
+        if (net_) net_->traffic().release(w.agent);
+        if (cars_x_) cars_x_->tilt.erase(c.car);
         c.agent = w.agent; c.roll = 0.0f; c.pitch = 0.0f; c.steer = 0.0f; c.last = v.pos; c.last_yaw = v.yaw; c.last_speed = v.speed;
         car_damage_reset(*c.car);                              // (the model lent to another car: the last one's shot damage is not its - car_shot.cpp)
         c.car->snow = (v.pose == npc::Pose::Drive && std::abs(v.speed) > 2.0f) ? 0.0f : 1.0f;      // (one that is under way has driven its snow off)
@@ -6081,6 +6086,58 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
             shuttle ? glm::vec3(.93f,.94f,.95f) : npc_paint_of(v.look, (v.style & npc::kCarPolice) != 0, (v.style & npc::kCarAmbulance) != 0, ptex);
         paint_car(jeep_draw_, *c.car, paint, ptex);
     }
+    });
+    // The local model can be absent for the entire crash. Restore the
+    // current shell once per assignment or revision without a new impact.
+    if (net_ && cdmg_ && !net_->traffic().empty()) vibe::fn_part([&] {
+        auto& traffic = net_->traffic();
+        for (const NpcCar& c : npc_cars_) {
+            if (c.agent < 0 || !c.car || size_t(c.agent) >= views.size()) continue;
+            const auto& v = views[c.agent];
+            auto* entry = traffic.find(c.agent,v.look);
+            if (!entry || entry->applied == c.car || (v.style & npc::kCarCarried)) continue;
+            if (traffic.recording(c.agent)) { entry->applied = c.car; continue; }
+            auto* damage = cdmg_->car(*c.car,true);
+            if (!damage) continue;
+            const auto& s = entry->shape;
+            auto next = damage->st;
+            uint8_t ignored = 0;
+            if (!car_damage::decode(s.bytes.data(),s.bytes.size(),ignored,next)) {
+                entry->applied = c.car;
+                continue;
+            }
+            const float age = s.elapsed(uint32_t(net_->session_ms()));
+            if (next.fire != crashfx::kNoFire) {
+                next.fire_age += age;
+                next.fire = uint8_t(crashfx::fire_look(next.fire_age,next.fire_total).stage);
+            }
+            if (!c.car->posed || age > .35f) {
+                damage->lost_seen = next.lost;
+                damage->windows_seen = next.windows;
+                damage->exploded_seen = next.exploded;
+                damage->fire_decided = true;
+            }
+            if (!damage->st.same_body_mesh(next)) ++damage->changes;
+            damage->st = std::move(next);
+            damage->placed_dirty = true;
+            if (cars_x_ && s.lying) {
+                auto& tilt = cars_x_->tilt[c.car];
+                float hx,z0,z1;
+                c.car->body_box(hx,z0,z1);
+                tilt.zmid = .5f*(z0+z1);
+                tilt.c.mass = c.car->tune.mass;
+                tilt.c.com_h = c.car->tune.com_height;
+                tilt.c.half_track = .85f*hx;
+                tilt.c.half_wb = .31f*(z1-z0);
+                tilt.handoff = {};
+                tilt.s = {};
+                tilt.s.pitch = s.pitch;
+                tilt.s.roll = s.roll;
+                tilt.s.lying = tilt.told = true;
+                tilt.sent = -2.f;
+            }
+            entry->applied = c.car;
+        }
     });
     // ---- where they are
     const bool dark = cars_need_lights();
@@ -7152,6 +7209,8 @@ void VulkanEngine::cars_collide(float dt) {
                             }
                         }
                         NJ.body_prev = was.body;
+                        if (net_ && p.key >= 1000u && (p.contacts > 0 || (p.soft && !p.soft->impacts.empty())))
+                            net_->traffic().touch(int(p.key-1000u),frame_clock_s_);
                         if (NJ.shuttle_slot < 0 || NJ.shuttle_hit || p.contacts > 0 || (p.soft && !p.soft->impacts.empty()))
                             jeep_place(NJ, was, dt);
                     }
@@ -7270,6 +7329,7 @@ void VulkanEngine::cars_collide(float dt) {
                     net::Event e{};
                     e.kind = net::Event::NpcCarPush; e.from = net_->id(); e.to = uint32_t(agent);
                     e.a[0] = p.dv.x; e.a[2] = p.dv.z; e.b[0] = -p.dw;
+                    e.v = 1.f; // Part of a crush. Transfer the moving driver's speed on the first piece.
                     net_->send_event(e);
                 }
             } else if (p.key < jeep_all_.size()) {
@@ -7310,6 +7370,7 @@ void VulkanEngine::cars_collide(float dt) {
                 net::Event e{};
                 e.kind = net::Event::CarTilt; e.from = net_->id(); e.to = uint32_t(agent);
                 car_tilt_net::pack(T.s, e.a, e.b);
+                if (T.s.lying) net_->traffic().touch(agent,frame_clock_s_);
                 net_->send_event(e);
                 T.sent = done7 ? -2.0f : 0.0f;
             }
@@ -7646,12 +7707,13 @@ void VulkanEngine::cars_collide(float dt) {
 
 // (the host's) a client's car struck an NPC car.
 void VulkanEngine::npc_car_push(const net::Event& e) {
-    if (!npc_ || npc_->replica() || e.to >= uint32_t(npc::kMaxAgents)) return;      // (was 100: the world has kMaxAgents)
+    if (!npc_ || npc_->replica() || e.to >= uint32_t(npc::kMaxViews)) return;
+    if (e.to >= npc::kMaxAgents && ((e.to-npc::kMaxAgents)&1u)) return; // the commuter, not the car
     glm::vec3 dv(e.a[0], 0.0f, e.a[2]);
     if (!std::isfinite(dv.x + dv.z + e.b[0])) return;
     const float l = glm::length(dv);
     if (l > 30.0f) dv *= 30.0f / l;
-    npc_->push_car(int(e.to), dv, std::clamp(e.b[0], -2.5f, 2.5f));
+    npc_->push_car(int(e.to), dv, std::clamp(e.b[0], -2.5f, 2.5f),e.v==1.f);
 }
 
 // The players' cars on or by the road, for the NPC engine's traffic (the machine that steps it).

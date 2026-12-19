@@ -24,6 +24,7 @@
 
 #include "engine/net/net_state.h"
 #include "engine/net/player_interest.h"
+#include "engine/net/traffic_damage.h"
 
 #include <glm/vec3.hpp>
 
@@ -191,6 +192,9 @@ public:
     // (protocol 37: the car is named by its key - net_state.h car_key_* - beside the bytes; the host's "who drives
     //  it" is kept by key too)
     void send_car_damage(uint16_t key, const uint8_t* data, size_t size);
+    TrafficDamage& traffic();
+    void report_traffic(TrafficDamage::Shape shape);
+    void send_traffic(uint32_t to, glm::vec3 eye);
     bool take_car_damage(std::vector<uint8_t>& out, uint16_t& key);          // one at a time, oldest first
     // THE AIRCRAFT PLAYERS FLY (net_state.h PlaneState): the machine that flies one sends its state (unreliable;
     // the caller decides how often); the host passes a client's on. take_plane: one received state at a time,

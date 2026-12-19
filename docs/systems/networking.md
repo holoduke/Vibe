@@ -51,6 +51,18 @@ Neither run recorded a reconnect or an invalid world snapshot. In the filling st
 
 Only the host rendered the scene. The test clients walk and decode world state. Real internet links, extended sessions, concurrent vehicle damage, combat and 200 separate rendering machines still need field tests. Actual upload requirements include transport headers and retransmissions.
 
+## Arriving after a collision
+
+The host runs traffic even when its camera is elsewhere. The machine simulating contact reports the damaged shell, missing parts, windows and settled tilt. The host checks the report against the traffic view, appearance and position. Only the host applies traffic impulses. Live impacts and tilt updates go to nearby witnesses. Each viewer gets the latest damage reliably within 900 m, before the 700 m model pool is needed. The ordinary world snapshots continue to place the car while it slides.
+
+`TrafficDamage` keeps a record per damaged traffic view independent of the model borrowed for drawing. A new model can take the same shape after a trip away. Applying old damage skips the impact sound, glass burst and physics impulse. Fire age includes elapsed session time. The host withdraws records when the car leaves traffic, changes appearance, is picked up for recovery or jumps more than 60 m between world ticks. A disconnect by the driver who caused the collision leaves the traffic record intact.
+
+For player vehicles, entering the area triggers a reliable copy of the last accepted pose and available damage using the original timestamp. A newer live pose takes precedence. Final panel and wheel transforms can be retained outside the 250 m debris physics radius.
+
+Run `bash tools/dev/net_crowd.sh arrival` to strike a traffic car with the game's test hook. Half the clients start in town. Ten seconds into the run they move to the filling station. The test checks that the distant clients receive no early shell and that all clients agree on the same encoded damage and orientation for at least the last three samples. It also runs the usual player and NPC checks. The `[transport]` tests exercise a disconnected striker, late join, streaming the same model again and retiring a wreck.
+
+On 2026-12-19 the arrival run hit a traffic sports car at 95 km/h. At second ten, 100 nearby clients agreed on the shell and none of the 100 clients in town had received it. At second eleven all 200 agreed. Both the local run and the repeat with 40 ms simulated delay each way and 2% unreliable message loss passed all 16 checks. The host rendered the collision. The observers compared replicated data.
+
 ## Connection lifetime
 
 The wire version is defined in `src/engine/net/net_state.h`. Use matching builds. The changes from 2026-12-18
