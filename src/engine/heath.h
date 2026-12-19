@@ -109,7 +109,7 @@ inline float race_clear(float x, float z) {
 // and the valley's far side - kept off the airfield's terrace (all its paving and floors lie on it) and the plane
 // spotters' viewpoint, fading toward the box's sides; on up to the snow line (not capped at 76 - 86 m).
 constexpr float kAirTerrace[3][4] = { { 100.0f, -410.0f, 1455.0f, -250.0f }, { 1030.0f, -625.0f, 1455.0f, -410.0f }, { 1455.0f, -444.0f, 1510.0f, -420.0f } };   // engine/airfield.h kTerrace
-constexpr float kSpot[4] = { 1052.5f, -198.0f, 1088.0f, -165.5f };                                     // assets/places/spotting/spotting.places
+constexpr float kSpot[4] = { 1048.5f, -199.0f, 1092.0f, -161.5f };                                     // assets/places/spotting/spotting.places
 constexpr int kAirNN = 9, kAirSN = 6;
 constexpr float kAirN[kAirNN][2] = { { 60.0f, -465.0f }, { 300.0f, -470.0f }, { 560.0f, -465.0f }, { 800.0f, -470.0f }, { 990.0f, -500.0f },
                                      { 1000.0f, -650.0f }, { 1150.0f, -665.0f }, { 1300.0f, -670.0f }, { 1420.0f, -655.0f } };

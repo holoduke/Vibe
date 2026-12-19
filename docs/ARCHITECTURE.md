@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. Dirt racers in `game/race.h` check bends up to 36 m beyond a jump before choosing their speed. The lap benchmark drives through the same controller. The CPU and shader heath masks follow the widened airfield lookout terrace.
+
 - 2026-12-19. [Terrain and foliage culling](systems/performance.md#terrain-and-foliage-culling) explains terrain tile masks, plant bounds, camera motion and GPU measurements.
 
 - 2026-12-19. [Sky and cloud rendering](systems/rendering.md#sky-and-cloud-rendering) describes the shared wind field, atmosphere sampling, cloud silhouettes and GPU timings.

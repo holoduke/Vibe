@@ -5,6 +5,7 @@
 #include "engine/race_track.h"
 #include "engine/cage_car.h"
 #include "engine/car_damage.h"
+#include "game/race.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -242,12 +243,9 @@ TEST_CASE("the bench: a car round the lap - its jumps' take-off speeds, flights 
     const float grip[4] = { 0.86f, 0.86f, 0.86f, 0.86f }, drag[4] = { 0.012f, 0.012f, 0.012f, 0.012f };
     car.set_surface(grip, drag);
     const float hw = race_track::half_width(T);
-    const float a_lat = 0.86f * 14.2f * 0.62f, a_brake = 0.86f * 14.2f * 0.45f;
+    game::race::Driver driver;
+    const game::race::DriverTune tune{"Bench", 0.62f, 0.45f, 0.f, 0.5f, glm::vec3(1.f)};
     const auto lip = race_track::lips(T);
-    auto corner_v = [&](float s) {
-        const float k = std::abs(T.curv[std::min(T.curv.size() - 1, size_t(std::fmod(s + 4.0f * T.length, T.length) / race_track::kStep))]);
-        return std::sqrt(a_lat / std::max(k, 1e-4f));
-    };
     const float dt = 1.0f / 120.0f;
     float gone = 0.0f, last_s = -1.0f, worst_d = 0.0f, worst_s = 0.0f, top_v = 0.0f, lap_t = 0.0f;
     bool air = false; int ground_steps = 0, on_ramp = 0;
@@ -273,21 +271,14 @@ TEST_CASE("the bench: a car round the lap - its jumps' take-off speeds, flights 
         const glm::vec3 v = car.velocity();
         const float speed = glm::length(glm::vec2(v.x, v.z));
         top_v = std::max(top_v, speed);
-        // the driver: a point ahead on the line; the speed the bends ahead allow (flat out over a jump's run)
-        const float look = std::max(7.0f, 0.55f * speed);
-        // (2026-12-06: the way round the half-width ramps - the centre line + race_track::way_round)
-        glm::vec2 ad; glm::vec3 tgt = race_track::at(T, nr.s + look, &ad);
-        { const float wr = race_track::way_round(T, nr.s + look); tgt.x += -ad.y * wr; tgt.z += ad.x * wr; }
+        // Exercise the same braking, ramp avoidance and airborne steering
+        // as the live dirt drivers, with the original benchmark pace.
         const glm::mat3 R = car.rotation();
-        const glm::vec3 fw = -R[2], rt = R[0];
-        const glm::vec2 to = glm::normalize(glm::vec2(tgt.x - c.x, tgt.z - c.z));
-        const float err = std::atan2(glm::dot(to, glm::vec2(rt.x, rt.z)), glm::dot(to, glm::vec2(fw.x, fw.z)));
-        float vt = 1e9f;
-        for (float a = 0.0f; a < 90.0f; a += 2.0f) vt = std::min(vt, std::sqrt(corner_v(nr.s + a) * corner_v(nr.s + a) + 2.0f * a_brake * a));
-        bool run_up = false;
-        for (const auto& l : lip) { float x = l.s - nr.s; if (x < 0.0f) x += T.length; if (x < 45.0f) run_up = true; }
-        const float fwd = (speed < vt || run_up) ? 1.0f : 0.0f, brk = (!run_up && speed > vt + 1.5f) ? 0.7f : 0.0f;
-        car.input(fwd, std::clamp(err * 2.2f, -1.0f, 1.0f), brk, 0.0f, fwd);
+        game::race::DriverIn in{c, -R[2], R[0], v, R[1].y, 0};
+        for (int w = 0; w < 4; ++w) in.wheels_down += car.wheel(w).contact ? 1 : 0;
+        const auto controls = game::race::drive(driver, T, tune, in, {}, grip[0] * 14.2f, 1.f, dt);
+        REQUIRE_FALSE(driver.wants_reset);
+        car.input(controls.throttle, controls.steer, controls.brake, controls.hand, controls.throttle);
         car.step(dt, W);
         lap_t += dt;
         if (step % 600 == 0) speeds.push_back(glm::vec2(nr.s, speed));

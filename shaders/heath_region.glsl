@@ -90,7 +90,7 @@ float heath_race_clear(vec2 p) {
 // viewpoint's package).
 const vec4 kHeathAirBox = vec4(-80.0, -800.0, 1530.0, -20.0);             // x0, z0, x1, z1
 const vec4 kHeathAirTerrace[3] = vec4[3](vec4(100.0, -410.0, 1455.0, -250.0), vec4(1030.0, -625.0, 1455.0, -410.0), vec4(1455.0, -444.0, 1510.0, -420.0));
-const vec4 kHeathSpot = vec4(1052.5, -198.0, 1088.0, -165.5);             // assets/places/spotting/spotting.places
+const vec4 kHeathSpot = vec4(1048.5, -199.0, 1092.0, -161.5);             // assets/places/spotting/spotting.places
 const int  kHeathAirNN = 9;                                               // the foot of the northern hills
 const vec2 kHeathAirN[9] = vec2[9](vec2(60.0, -465.0), vec2(300.0, -470.0), vec2(560.0, -465.0), vec2(800.0, -470.0), vec2(990.0, -500.0),
                                    vec2(1000.0, -650.0), vec2(1150.0, -665.0), vec2(1300.0, -670.0), vec2(1420.0, -655.0));

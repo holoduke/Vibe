@@ -383,9 +383,22 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         const float work=std::max(0.f,a_brake*a+9.81f*dh);
         vt=std::min(vt,std::sqrt(cv*cv+2.f*work));
     }
-    // (flat out over a jump's run-up: the kicker and the tabletop are made for it)
-    bool run_up = false;
-    for (const race_track::Lip& l : race_track::lips(T)) { const float x = wrap(l.s - nr.s, T.length); if (x < 45.0f) run_up = true; }
+    // Keep speed over a jump with a straight landing. Where a bend begins
+    // on the landing, set the take-off speed while the tyres still have
+    // grip. At the landing use at most 85% of the available lateral
+    // acceleration so the car can settle while it starts to turn.
+    if (!asphalt && cap_v > 1e8f) {
+        for (const auto& lip : race_track::lips(T)) {
+            const float distance = wrap(lip.s - nr.s, T.length);
+            if (distance >= 45.f) continue;
+            float launch = 1e9f;
+            for (float a = 0.f; a <= 36.f; a += 2.f)
+                launch = std::min(launch, corner_speed(T, lip.s + a, 0.85f * grip_g));
+            // Finish slowing before the suspension loads on the ramp.
+            vt = std::sqrt(launch * launch + 2.f * a_brake * std::max(0.f, distance - 12.f));
+            break;
+        }
+    }
     vt = std::min(vt, cap_v);
     // (far off its line, or pointing away from it: gently)
     if (std::abs(err) > 0.9f) vt = std::min(vt, 7.0f);
@@ -403,9 +416,8 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         if (++D.tries > 3) { D.wants_reset = true; o.brake = 1.0f; return o; }
         D.back_t = 1.5f;
     }
-    const bool go = speed < vt || (run_up && cap_v > 1e8f);
-    o.throttle = go ? 1.0f : 0.0f;
-    o.brake = (!(run_up && cap_v > 1e8f) && speed > vt + 1.5f) ? std::clamp((speed - vt) * 0.25f, 0.35f, 1.0f) : 0.0f;
+    o.throttle = speed < vt ? 1.0f : 0.0f;
+    o.brake = speed > vt + 1.5f ? std::clamp((speed - vt) * 0.25f, 0.35f, 1.0f) : 0.0f;
     if (D.pit_lane && cap_v<.1f) { o.throttle=0.f; o.brake=1.f; }
     o.steer = std::clamp(err * 2.2f, -1.0f, 1.0f);
     // (in the air: hands off, level)
