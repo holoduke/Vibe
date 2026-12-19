@@ -332,20 +332,61 @@ struct PhysicsWorld::Impl {
         std::vector<PhysicsWorld::StaticMesh> m;
         std::vector<glm::vec3> t[PhysicsWorld::kStaticGroups];       // (triangles, three corners each: static_set_triangles)
         JPH::BodyID body;
-        uint32_t gen = 1, built = 0, queued = 0, pieces_at = 0;
+        uint64_t gen = 0, built = 0, queued = 0;
+        uint32_t pieces_at = 0;
         bool missing = false;
-        double needed_t = 0.0;            // (when something last needed it: a cell is let go 10 s after that)
         size_t boxes() const { size_t n = m.size(); for (const auto& v : g) n += v.size(); for (const auto& v : t) n += v.size() / 3; return n; }
     };
     static constexpr int kSets = 2;
     std::unordered_map<int64_t, SCell> scells_[kSets];
     std::unordered_map<int64_t, SCell>& scells = scells_[0];
+    static_cells::Residents residents[kSets];
+    // A key can be erased and re-created while its old shape is being
+    // built. Revisions belong to the world, so the two never compare equal.
+    uint64_t revision = 0, checked_revision = 0;
+    uint32_t checked_pieces = 0;
+    bool waiting_for_space = false;
+    void changed(SCell& c) { c.gen = ++revision; c.queued = 0; }
+    std::vector<static_cells::Centre> centres, previous_centres;
+    JPH::BodyIDVector active;
+    std::vector<int64_t> box_keys[PhysicsWorld::kStaticGroups], triangle_keys[PhysicsWorld::kStaticGroups], mesh_keys;
+
+    // A place update touches only its old and new cells. Leave unchanged
+    // cells and their in-flight jobs alone, even when a group is re-sent.
+    template<class Item, class Get, class Same>
+    void replace_group(int set, std::vector<int64_t>& keys,
+                       std::unordered_map<int64_t, std::vector<Item>>& fresh, Get get, Same same) {
+        auto& cells = scells_[set];
+        for (int64_t key : keys) {
+            if (fresh.count(key)) continue;
+            auto it = cells.find(key);
+            if (it == cells.end()) continue;
+            SCell& c = it->second;
+            auto& data = get(c);
+            if (!data.empty()) { data.clear(); changed(c); }
+            if (!c.boxes()) {
+                scell_free(c);
+                residents[set].removed(key);
+                cells.erase(it);
+            }
+        }
+        keys.clear();
+        keys.reserve(fresh.size());
+        for (auto& [key, items] : fresh) {
+            keys.push_back(key);
+            SCell& c = cells[key];
+            auto& data = get(c);
+            if (same(data,items)) continue;
+            data = std::move(items);
+            changed(c);
+        }
+    }
     float scell = 128.0f;
     std::atomic<uint32_t> pieces_ready{0};          // (the mesh thread counts each piece it finishes)
     std::unordered_map<int64_t, static_cells::CellNeed> sneed;      // (last static_stream's)
     std::vector<PhysicsWorld::StreamPlace> places;                  // (the last places given: step() looks again with them before each step)
-    struct SJob { int set; int64_t key; uint32_t gen; std::vector<PhysicsWorld::StaticBox> boxes; std::vector<PhysicsWorld::StaticMesh> meshes; uint32_t pieces_at; std::vector<glm::vec3> tris; };
-    struct SDone { int set; int64_t key; uint32_t gen; JPH::RefConst<JPH::Shape> shape; JPH::RVec3 org; bool missing; uint32_t pieces_at; };
+    struct SJob { int set; int64_t key; uint64_t gen; std::vector<PhysicsWorld::StaticBox> boxes; std::vector<PhysicsWorld::StaticMesh> meshes; uint32_t pieces_at; std::vector<glm::vec3> tris; };
+    struct SDone { int set; int64_t key; uint64_t gen; JPH::RefConst<JPH::Shape> shape; JPH::RVec3 org; bool missing; uint32_t pieces_at; };
     std::thread sc_thread;
     std::mutex sc_m;
     std::condition_variable sc_cv;
@@ -366,8 +407,15 @@ struct PhysicsWorld::Impl {
         out.clear();
         for (const auto& v : c.t) out.insert(out.end(), v.begin(), v.end());
     }
-    void scell_install(int set, int64_t key, SCell& c, uint32_t gen, JPH::RefConst<JPH::Shape> shape, JPH::RVec3 org, bool missing, uint32_t pieces_at);
+    void scell_install(int set, int64_t key, SCell& c, uint64_t gen, JPH::RefConst<JPH::Shape> shape, JPH::RVec3 org, bool missing, uint32_t pieces_at);
     void scell_free(SCell& c);
+    void trim_cells(int set, double now_s, bool at_capacity = false) {
+        auto& cells = scells_[set];
+        residents[set].update(now_s, sneed, [&](int64_t key) {
+            auto it = cells.find(key);
+            if (it != cells.end()) scell_free(it->second);
+        }, at_capacity);
+    }
     void scell_build_now(int set, int64_t key, SCell& c);
     void sc_worker();
 };
@@ -671,8 +719,9 @@ bool PhysicsWorld::remove_static_box(glm::vec3 c, glm::vec3 he) {
                 const StaticBox& b = v[i];
                 if (glm::any(glm::greaterThan(glm::abs(b.center - c), glm::vec3(0.01f))) || glm::any(glm::greaterThan(glm::abs(b.half_extents - he), glm::vec3(0.01f)))) continue;
                 v.erase(v.begin() + std::ptrdiff_t(i));
-                ++it->second.gen;
+                impl_->changed(it->second);
                 if (!it->second.body.IsInvalid()) impl_->scell_build_now(0, key, it->second);
+                if (!it->second.boxes()) impl_->scells.erase(it);
                 return true;
             }
     return false;
@@ -860,12 +909,17 @@ void PhysicsWorld::Impl::scell_free(SCell& c) {
     ++sc_freed;
 }
 
-void PhysicsWorld::Impl::scell_install(int set, int64_t key, SCell& c, uint32_t gen, JPH::RefConst<JPH::Shape> shape, JPH::RVec3 org, bool missing, uint32_t pieces_at) {
+void PhysicsWorld::Impl::scell_install(int set, int64_t key, SCell& c, uint64_t gen, JPH::RefConst<JPH::Shape> shape, JPH::RVec3 org, bool missing, uint32_t pieces_at) {
     // (the old body goes in the same breath as the new one comes: no step sees the cell empty)
     if (!c.body.IsInvalid()) { --sc_freed; scell_free(c); }
     c.built = gen;
+    c.queued = 0;
     c.missing = missing; c.pieces_at = pieces_at;
-    if (!shape) return;                      // (no boxes left: nothing to stand)
+    if (!shape) { residents[set].removed(key); return; }
+    // Rapid travel can fill the body pool with cells still in their
+    // grace period. Reclaim only cells outside every keep radius.
+    if (system.GetNumBodies() >= system.GetMaxBodies())
+        for (int s = 0; s < kSets; ++s) trim_cells(s, 0., true);
     JPH::BodyInterface& bi = system.GetBodyInterface();
     JPH::BodyCreationSettings bcs(shape, org, JPH::Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
     if (set == 1) { bcs.mFriction = 0.8f; bcs.mRestitution = 0.05f; }      // (rough rock: as add_mesh_instance)
@@ -875,10 +929,13 @@ void PhysicsWorld::Impl::scell_install(int set, int64_t key, SCell& c, uint32_t 
             log::errorf("[jolt] static cell (%d, %d): no body (%u of %u in use)", static_cells::key_x(key), static_cells::key_z(key),
                         system.GetNumBodies(), system.GetMaxBodies());
         c.built = 0;
+        residents[set].removed(key);
+        waiting_for_space = true;
         return;
     }
     bi.AddBody(b->GetID(), JPH::EActivation::DontActivate);
     c.body = b->GetID();
+    residents[set].installed(key);
     ++sc_made;
 }
 
@@ -915,18 +972,18 @@ void PhysicsWorld::Impl::sc_worker() {
 void PhysicsWorld::static_set_group(int group, const StaticBox* boxes, size_t count) {
     if (group < 0 || group >= kStaticGroups) return;
     Impl& I = *impl_;
-    for (auto& kv : I.scells)
-        if (!kv.second.g[group].empty()) { kv.second.g[group].clear(); ++kv.second.gen; }
+    std::unordered_map<int64_t, std::vector<StaticBox>> fresh;
     for (size_t i = 0; i < count; ++i) {
         const StaticBox& b = boxes[i];
         const int64_t k = static_cells::key_of(static_cells::cell_of(b.center.x, I.scell), static_cells::cell_of(b.center.z, I.scell));
-        Impl::SCell& c = I.scells[k];
-        if (c.g[group].empty()) ++c.gen;
-        c.g[group].push_back(b);
+        fresh[k].push_back(b);
     }
-    // (cells with nothing left and no body are forgotten; one with a body goes when its rebuild - empty - lands)
-    for (auto it = I.scells.begin(); it != I.scells.end();)
-        if (it->second.boxes() == 0 && it->second.body.IsInvalid()) it = I.scells.erase(it); else ++it;
+    auto same = [](const auto& a, const auto& b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const StaticBox& l, const StaticBox& r) {
+            return l.center == r.center && l.half_extents == r.half_extents;
+        });
+    };
+    I.replace_group(0, I.box_keys[group], fresh, [group](Impl::SCell& c) -> auto& { return c.g[group]; }, same);
 }
 
 size_t PhysicsWorld::static_remove_at(int group, const glm::vec2* xz, size_t n, float tol) {
@@ -949,13 +1006,16 @@ size_t PhysicsWorld::static_remove_at(int group, const glm::vec2* xz, size_t n, 
                             const float dx = b.center.x - xz[k].x, dz = b.center.z - xz[k].y;
                             return dx * dx + dz * dz < tol * tol;
                         }), v.end());
-                if (v.size() != before) { removed += before - v.size(); ++it->second.gen; dirty.push_back(key); }
+                if (v.size() != before) { removed += before - v.size(); I.changed(it->second); dirty.push_back(key); }
             }
     }
     // (what was there is gone NOW: a bolt flies through where the tree stood)
     for (int64_t key : dirty) {
-        Impl::SCell& c = I.scells[key];
+        auto it = I.scells.find(key);
+        if (it == I.scells.end()) continue; // multiple removals in the same cell
+        Impl::SCell& c = it->second;
         if (!c.body.IsInvalid() && c.built != c.gen) I.scell_build_now(0, key, c);
+        if (!c.boxes()) I.scells.erase(it);
     }
     return removed;
 }
@@ -963,21 +1023,18 @@ size_t PhysicsWorld::static_remove_at(int group, const glm::vec2* xz, size_t n, 
 void PhysicsWorld::static_set_triangles(int group, const glm::vec3* corners, size_t count) {
     if (group < 0 || group >= kStaticGroups) return;
     Impl& I = *impl_;
-    for (auto& kv : I.scells)
-        if (!kv.second.t[group].empty()) { kv.second.t[group].clear(); ++kv.second.gen; }
+    std::unordered_map<int64_t, std::vector<glm::vec3>> fresh;
     for (size_t i = 0; i + 2 < count; i += 3) {
-        const glm::vec3 c = (corners[i] + corners[i + 1] + corners[i + 2]) / 3.0f;       // (a triangle goes to the cell of its middle)
-        Impl::SCell& cell = I.scells[static_cells::key_of(static_cells::cell_of(c.x, I.scell), static_cells::cell_of(c.z, I.scell))];
-        if (cell.t[group].empty()) ++cell.gen;
-        cell.t[group].insert(cell.t[group].end(), corners + i, corners + i + 3);
+        const glm::vec3 c = (corners[i] + corners[i + 1] + corners[i + 2]) / 3.0f;
+        auto& cell = fresh[static_cells::key_of(static_cells::cell_of(c.x, I.scell), static_cells::cell_of(c.z, I.scell))];
+        cell.insert(cell.end(), corners + i, corners + i + 3);
     }
-    for (auto it = I.scells.begin(); it != I.scells.end();)
-        if (it->second.boxes() == 0 && it->second.body.IsInvalid()) it = I.scells.erase(it); else ++it;
+    I.replace_group(0, I.triangle_keys[group], fresh, [group](Impl::SCell& c) -> auto& { return c.t[group]; },
+                    [](const auto& a, const auto& b) { return a == b; });
 }
 
 void PhysicsWorld::static_set_meshes(const StaticMesh* meshes, size_t count) {
     Impl& I = *impl_;
-    auto& cells = I.scells_[1];
     std::unordered_map<int64_t, std::vector<StaticMesh>> fresh;
     for (size_t i = 0; i < count; ++i) {
         const StaticMesh& m = meshes[i];
@@ -991,105 +1048,140 @@ void PhysicsWorld::static_set_meshes(const StaticMesh* meshes, size_t count) {
             if (a[i].piece != b[i].piece || a[i].pos != b[i].pos || a[i].yaw != b[i].yaw || a[i].scale != b[i].scale || a[i].tilt != b[i].tilt) return false;
         return true;
     };
-    for (auto& kv : cells)
-        if (!fresh.count(kv.first) && !kv.second.m.empty()) { kv.second.m.clear(); ++kv.second.gen; }
-    for (auto& kv : fresh) {
-        Impl::SCell& c = cells[kv.first];
-        if (same(c.m, kv.second)) continue;
-        c.m = std::move(kv.second);
-        ++c.gen;
-    }
-    for (auto it = cells.begin(); it != cells.end();)
-        if (it->second.boxes() == 0 && it->second.body.IsInvalid()) it = cells.erase(it); else ++it;
+    I.replace_group(1, I.mesh_keys, fresh, [](Impl::SCell& c) -> auto& { return c.m; }, same);
 }
 
 void PhysicsWorld::static_stream(const StreamPlace* places, size_t n) {
     Impl& I = *impl_;
-    if (I.scells_[0].empty() && I.scells_[1].empty()) return;
-    if (places != I.places.data()) I.places.assign(places, places + n);
+    if (!n) I.places.clear();
+    else if (places != I.places.data()) I.places.assign(places, places + n);
+    if (I.scells_[0].empty() && I.scells_[1].empty() && !I.sc_thread.joinable()) return;
+
     const auto t0 = std::chrono::steady_clock::now();
-    if (!I.sc_thread.joinable()) I.sc_thread = std::thread([this] { impl_->sc_worker(); });
-    // Where the static world is needed: the places given, and every body here that moves.
-    std::vector<static_cells::Centre> cs;
+    const double now_s = std::chrono::duration<double>(t0.time_since_epoch()).count();
+    auto record_time = [&] {
+        I.sc_ms_max = std::max(I.sc_ms_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    };
+
+    // Get each awake body once (including vehicles and limbs). Keep the
+    // extra support under sleeping props and ragdolls until they wake.
+    auto& cs = I.centres;
+    cs.clear();
     cs.reserve(n + I.ids.size() + 16);
-    for (size_t i = 0; i < n; ++i) cs.push_back({ places[i].pos.x, places[i].pos.z, places[i].want, places[i].urgent });
+    for (const auto& p : I.places) cs.push_back({ p.pos.x, p.pos.z, p.want, p.urgent });
     const JPH::BodyInterface& bi = I.system.GetBodyInterfaceNoLock();
     auto body = [&](const JPH::BodyID& id) {
-        if (id.IsInvalid() || !bi.IsAdded(id)) return;
         const JPH::RVec3 p = bi.GetPosition(id);
         const float sp = bi.GetLinearVelocity(id).Length();
         static_cells::Centre c{ float(p.GetX()), float(p.GetZ()), 0.0f, 0.0f };
         static_cells::body_radii(sp, c.want, c.urgent);
         cs.push_back(c);
     };
-    for (const auto& kv : I.ids) body(kv.second);
-    for (const auto& kv : I.ragdolls) if (!kv.second.bodies.empty()) body(kv.second.bodies[0]);
-    {   // (and whatever else is awake: the vehicle, the cage car's body, a ragdoll's limbs)
-        JPH::BodyIDVector act;
-        I.system.GetActiveBodies(JPH::EBodyType::RigidBody, act);
-        for (const JPH::BodyID& id : act) body(id);
-    }
-    static_cells::needs(cs.data(), cs.size(), I.scell, 64.0f, I.sneed);
+    auto sleeping = [&](const JPH::BodyID& id) {
+        if (!id.IsInvalid() && bi.IsAdded(id) && !bi.IsActive(id)) body(id);
+    };
+    for (const auto& kv : I.ids) sleeping(kv.second);
+    for (const auto& kv : I.ragdolls) if (!kv.second.bodies.empty()) sleeping(kv.second.bodies[0]);
+    I.active.clear();
+    I.system.GetActiveBodies(JPH::EBodyType::RigidBody, I.active);
+    for (const auto& id : I.active) body(id);
 
-    // What the worker finished: put in where it is still wanted and still current.
+    // step() often follows a render-frame request at exactly the same
+    // positions. Include both speed-derived radii in the comparison.
+    bool demand_changed = false;
+    if (cs != I.previous_centres) {
+        demand_changed = static_cells::needs(cs.data(), cs.size(), I.scell, 64.0f, I.sneed);
+        cs.swap(I.previous_centres);
+    }
+    const uint32_t pieces_now = I.pieces_ready.load();
     std::vector<Impl::SDone> done;
     { std::lock_guard<std::mutex> lk(I.sc_m); done.swap(I.sc_done); }
+    const bool changed = I.revision != I.checked_revision;
+    // When all slots really are in use, avoid rebuilding a rejected
+    // shape each step. A free slot or a change of demand resumes work.
+    const bool retry = I.waiting_for_space && I.system.GetNumBodies() < I.system.GetMaxBodies();
+    if (!demand_changed && !changed && !retry && done.empty() && pieces_now == I.checked_pieces &&
+        !I.residents[0].due(now_s) && !I.residents[1].due(now_s)) {
+        record_time();
+        return;
+    }
+    I.waiting_for_space = false;
+    for (int set = 0; set < Impl::kSets; ++set) {
+        if (!demand_changed && !changed && !I.residents[set].due(now_s)) continue;
+        I.trim_cells(set, now_s);
+    }
+
+    // Only the outstanding request for this exact revision can install a shape.
     for (Impl::SDone& d : done) {
         auto& cells = I.scells_[d.set];
         auto it = cells.find(d.key);
-        if (it == cells.end() || it->second.gen != d.gen || it->second.built == d.gen) continue;
-        if (it->second.queued == d.gen) it->second.queued = 0;
-        auto nd = I.sneed.find(d.key);
-        if (nd == I.sneed.end() || nd->second.need < static_cells::kKeep) continue;
-        I.scell_install(d.set, d.key, it->second, d.gen, d.shape, d.org, d.missing, d.pieces_at);
-    }
-    // Out of reach: freed. Not current and wanted: built (at once when needed now, else on the worker, nearest first).
-    const uint32_t pieces_now = I.pieces_ready.load();
-    const double now_s = std::chrono::duration<double>(t0.time_since_epoch()).count();
-    std::vector<std::pair<float, std::pair<int, int64_t>>> ask;
-    for (int set = 0; set < Impl::kSets; ++set) {
-    auto& cells = I.scells_[set];
-    for (auto it = cells.begin(); it != cells.end();) {
+        if (it == cells.end()) continue;
         Impl::SCell& c = it->second;
-        auto nd = I.sneed.find(it->first);
-        const uint8_t need = nd == I.sneed.end() ? static_cells::kNone : nd->second.need;
-        // (built while one of its rocks' shapes was not there, and more have come since: made again)
-        if (c.missing && c.built == c.gen && c.pieces_at != pieces_now) { ++c.gen; c.missing = false; }
-        // (let go only after 10 s unneeded: a parked car that wakes and sleeps again made its cell come and go each time)
-        if (need != static_cells::kNone) c.needed_t = now_s;
-        if (need == static_cells::kNone && now_s - c.needed_t < 10.0) { ++it; continue; }
-        if (need == static_cells::kNone) {
-            I.scell_free(c);
-            if (c.boxes() == 0) { it = cells.erase(it); continue; }
-        } else if (c.built != c.gen && need >= static_cells::kWant) {
-            if (need == static_cells::kUrgent) {
-                // (VIBE_LOG_PHYS: each cell that had to be made on the spot, and how near the nearest that needed it was -
-                //  0 m: something was already over it, i.e. the cell came late)
+        if (c.gen != d.gen || c.queued != d.gen) continue;
+        c.queued = 0;
+        if (!I.sneed.count(d.key)) continue;
+        I.scell_install(d.set, d.key, c, d.gen, d.shape, d.org, d.missing, d.pieces_at);
+    }
+
+    // Probe the local footprint in each catalogue. Distant, unloaded
+    // scenery costs no work here, even on a change of map chart.
+    std::vector<std::pair<float, std::pair<int, int64_t>>> ask;
+    for (const auto& [key, nd] : I.sneed) {
+        if (nd.need < static_cells::kWant) continue;
+        for (int set = 0; set < Impl::kSets; ++set) {
+            auto& cells = I.scells_[set];
+            auto it = cells.find(key);
+            if (it == cells.end()) continue;
+            Impl::SCell& c = it->second;
+            if (c.missing && c.built == c.gen && c.pieces_at != pieces_now) I.changed(c);
+            if (c.built == c.gen || !c.boxes()) continue;
+            if (I.waiting_for_space && c.body.IsInvalid()) continue;
+            if (nd.need == static_cells::kUrgent) {
                 static const bool lg = std::getenv("VIBE_LOG_PHYS") != nullptr;
-                if (lg) log::infof("[phys] %s cell (%d, %d) made at once (%zu items), nearest need %.1f m%s", set ? "rock" : "static", static_cells::key_x(it->first), static_cells::key_z(it->first),
-                                   c.boxes(), double(nd->second.dist), c.queued == c.gen ? ", the worker had it queued" : "");
-                I.scell_build_now(set, it->first, c);
+                if (lg) log::infof("[phys] %s cell (%d, %d) made at once (%zu items), nearest need %.1f m%s", set ? "rock" : "static",
+                                   static_cells::key_x(key), static_cells::key_z(key), c.boxes(), double(nd.dist),
+                                   c.queued == c.gen ? ", the worker had it queued" : "");
+                I.scell_build_now(set, key, c);
+            } else if (c.queued != c.gen) {
+                ask.push_back({ nd.dist, { set, key } });
             }
-            else if (c.queued != c.gen) ask.push_back({ nd->second.dist, { set, it->first } });
-        } else if (c.built != c.gen && c.boxes() == 0) I.scell_free(c);    // (emptied: nothing to wait for)
-        ++it;
-    }
-    }
-    if (!ask.empty()) {
-        std::sort(ask.begin(), ask.end());
-        std::vector<Impl::SJob> jobs;
-        for (const auto& a : ask) {
-            Impl::SCell& c = I.scells_[a.second.first][a.second.second];
-            Impl::SJob j{ a.second.first, a.second.second, c.gen, {}, c.m, pieces_now };
-            Impl::scell_gather(c, j.boxes);
-            Impl::scell_gather_tris(c, j.tris);
-            c.queued = c.gen;
-            jobs.push_back(std::move(j));
         }
-        { std::lock_guard<std::mutex> lk(I.sc_m); for (auto& j : jobs) I.sc_jobs.push_back(std::move(j)); }
+    }
+    I.checked_revision = I.revision;
+    I.checked_pieces = pieces_now;
+
+    std::sort(ask.begin(), ask.end());
+    std::vector<Impl::SJob> jobs;
+    jobs.reserve(ask.size());
+    for (const auto& a : ask) {
+        const auto [set, key] = a.second;
+        Impl::SCell& c = I.scells_[set].at(key);
+        Impl::SJob j{ set, key, c.gen, {}, c.m, pieces_now, {} };
+        Impl::scell_gather(c, j.boxes);
+        Impl::scell_gather_tris(c, j.tris);
+        c.queued = c.gen;
+        jobs.push_back(std::move(j));
+    }
+    if (demand_changed || changed || !jobs.empty()) {
+        // A teleport or a synchronous build can obsolete work still in
+        // the queue. The worker's current job is checked on delivery.
+        std::lock_guard<std::mutex> lk(I.sc_m);
+        auto obsolete = [&](const Impl::SJob& j) {
+            auto& cells = I.scells_[j.set];
+            auto it = cells.find(j.key);
+            if (it == cells.end() || it->second.queued != j.gen) return true;
+            if (I.sneed.count(j.key)) return false;
+            it->second.queued = 0;
+            return true;
+        };
+        I.sc_jobs.erase(std::remove_if(I.sc_jobs.begin(), I.sc_jobs.end(), obsolete), I.sc_jobs.end());
+        for (auto& j : jobs) I.sc_jobs.push_back(std::move(j));
+    }
+    if (!jobs.empty()) {
+        if (!I.sc_thread.joinable()) I.sc_thread = std::thread([this] { impl_->sc_worker(); });
         I.sc_cv.notify_one();
     }
-    I.sc_ms_max = std::max(I.sc_ms_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    record_time();
 }
 
 void PhysicsWorld::set_voxel_collision(const StaticBox* boxes, size_t count) {

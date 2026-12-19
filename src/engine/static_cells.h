@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <unordered_map>
 
 namespace vibe::static_cells {
@@ -34,10 +35,45 @@ inline float dist_to_cell(float px, float pz, int cx, int cz, float cell) {
     return std::sqrt(dx * dx + dz * dz);
 }
 
-struct Centre { float x = 0.0f, z = 0.0f, want = 0.0f, urgent = 0.0f; };
+struct Centre {
+    float x = 0.0f, z = 0.0f, want = 0.0f, urgent = 0.0f;
+    bool operator==(const Centre& c) const {
+        return x == c.x && z == c.z && want == c.want && urgent == c.urgent;
+    }
+};
 
 enum Need : uint8_t { kNone = 0, kKeep = 1, kWant = 2, kUrgent = 3 };
-struct CellNeed { uint8_t need = kNone; float dist = 1e30f; };
+struct CellNeed { uint8_t need = kNone, previous = kNone; float dist = 1e30f; };
+
+// Only installed cells participate in eviction. A sleeping vehicle
+// waking briefly should not churn the surrounding collision bodies.
+class Residents {
+    static constexpr double never = std::numeric_limits<double>::max();
+    std::unordered_map<int64_t, double> release_;
+    double next_ = never;
+public:
+    void installed(int64_t key) { release_[key] = never; }
+    void removed(int64_t key) { release_.erase(key); }
+    bool due(double now) const { return now >= next_; }
+
+    // Called after a change of demand or at the next expiration. Start
+    // the grace period when a cell leaves the outermost keep radius.
+    template<class Release>
+    void update(double now, const std::unordered_map<int64_t,CellNeed>& needs, Release release, bool at_capacity = false) {
+        next_ = never;
+        for (auto it = release_.begin(); it != release_.end();) {
+            double& deadline = it->second;
+            if (needs.count(it->first)) deadline = never;
+            else if (at_capacity || now >= deadline) {
+                release(it->first);
+                it = release_.erase(it);
+                continue;
+            } else if (deadline == never) deadline = now + 10.;
+            if (deadline < next_) next_ = deadline;
+            ++it;
+        }
+    }
+};
 
 // What a body moving at `speed` m/s asks for: the cells it can reach in about a second (built on
 // the worker), and the ones it can reach in a tenth (needed now).
@@ -53,8 +89,14 @@ inline void body_radii(float speed, float& want, float& urgent) {
 
 // Every cell within want + hysteresis of a centre, with the strongest need any centre gives it
 // and its distance to the nearest (the worker builds the nearest first).
-inline void needs(const Centre* c, size_t n, float cell, float hysteresis, std::unordered_map<int64_t, CellNeed>& out) {
-    out.clear();
+// Reuse the map nodes across steps. Changing only a distance doesn't
+// require revisiting either catalogue. Crossing any radius does.
+inline bool needs(const Centre* c, size_t n, float cell, float hysteresis, std::unordered_map<int64_t, CellNeed>& out) {
+    for (auto& [key, o] : out) {
+        o.previous = o.need;
+        o.need = kNone;
+        o.dist = 1e30f;
+    }
     for (size_t i = 0; i < n; ++i) {
         const Centre& C = c[i];
         const float reach = C.want + hysteresis;
@@ -70,6 +112,13 @@ inline void needs(const Centre* c, size_t n, float cell, float hysteresis, std::
                 if (d < o.dist) o.dist = d;
             }
     }
+    bool changed = false;
+    for (auto it = out.begin(); it != out.end();) {
+        if (it->second.previous != it->second.need) changed = true;
+        if (it->second.need == kNone) it = out.erase(it);
+        else ++it;
+    }
+    return changed;
 }
 
 } // namespace vibe::static_cells

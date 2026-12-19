@@ -1051,6 +1051,32 @@ The owner: "make a more realistic exhaust in the plane. much nicer flame with af
 - **The ground under the buildings' floors lies 40 cm down** like the ground under the paving (`airfield.h kPaved` rows 8..10 = `world_map.glsl wm_af_p` - keep in step): a floor is 20 cm over the terrace and the ground's close relief (stones to 17 cm) and its plants came up through it.
 - (2026-11-29, later) **Tools in the hands** (`npc_world.cpp carry::kBroom / kRake / kWand`, `Shown::tool`): a broom, a rake - a shaft through both posed hands down to the ground - and a marshaller's two wands along the forearms; chosen by the clip that plays (`wk_sweep_b`, `wk_rake`, `st_signals` on style 11), placed from `animator->model()` after the pose, drawn after the carried things. Spot kinds `sweep` / `rake` / `marshal` / `drill` (styles 9 / 10 / 11 / 8; `npc.cpp spot_manner`, the ground crew's plan; `make_airfield.py nav()`). **The hangar** (`hangar_tech()`): a glossy sealed floor (`a_hfloor`, the car paint's gloss), scanning gantries, floor lights, consoles, avionics racks, a robot arm, a light table, power carts, drones, cable trays. **The service station's ceiling** (`make_gasstation.py services()`): a dark deck (`g_ceiling` on the plaster texture) with ducts, sprinkler lines, a cable tray and conduits under it; its walls and seats and the pavilion's walls use the room textures (48, 50).
 
+## Physics streaming cost
+
+On 2026-12-19 the physics step stopped walking the full static and rock catalogues.
+`PhysicsWorld::static_stream` gathers the player, awake bodies, sleeping props and sleeping
+ragdoll roots before the step. It reuses the previous grid for identical positions and radii.
+When something moves, `static_cells::needs` refreshes distances and reports changes to the
+strongest request for each 128 m cell. Only changes to that footprint, edited geometry,
+worker completions, newly available mesh pieces, expiry or a freed body slot require another
+pass over the local keys. Keep the synchronous urgent path for new and fast bodies.
+
+Each group records its own keys. Replacing a group preserves equal lists and invalidates
+changed cells with a unique revision, including when a key is erased and reused. The worker
+queue drops obsolete requests. A result can install only while its revision is outstanding
+and the cell is still within reach. A cell emptied by an edit loses its body immediately.
+
+The two resident sets track only installed bodies. Leaving the 64 m keep band starts a
+10 second grace period. Re-entry cancels it. At the body limit the streamer can reclaim
+cells outside all keep bands early. If every slot is still needed, it waits for space or a
+change in demand before retrying. The 2,048 body limit and simulation rate are unchanged.
+
+Run `--tests=static_cells` for correctness and `--tests=static_scaling` for timings.
+The benchmark holds 25 live cells while increasing the remote catalogue from 256 to 32,768
+total cells. On the development PC the moving request went from 4.70–490.90 µs per call
+before this change to 0.53–0.55 µs after it (medians). A 96 m jump changing the footprint
+on every call took 1.05–1.10 µs. These timings exclude shape construction and warm-up.
+
 ## Static colliders by cell (2026-12-01)
 
 `src/engine/static_cells.h` (the arithmetic, tests in `tests/test_static_cells.cpp`), `PhysicsWorld::static_set_group /

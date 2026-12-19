@@ -6,6 +6,53 @@
 
 using namespace vibe::static_cells;
 
+TEST_CASE("static cells: moving within a band updates distance, crossing it changes demand", "[static_cells]") {
+    std::unordered_map<int64_t, CellNeed> out;
+    Centre c{64.f,64.f,80.f,60.f};
+    const auto east = key_of(1,0);
+    auto update = [&] { return needs(&c, 1, 128.f, 64.f, out); };
+    REQUIRE(update());
+    CHECK_FALSE(update());
+    CHECK(out.at(east).need == kWant);
+    c.x += 1.f;
+    CHECK_FALSE(update());
+    CHECK(out.at(east).dist == 63.f);
+    c.urgent = 63.f;
+    CHECK(update());
+    CHECK(out.at(east).need == kUrgent);
+    c.want = c.urgent = 50.f;
+    CHECK(update());
+    CHECK(out.at(east).need == kKeep);
+    CHECK(needs(nullptr, 0, 128.f, 64.f, out));
+    CHECK(out.empty());
+    CHECK_FALSE(needs(nullptr, 0, 128.f, 64.f, out));
+}
+
+TEST_CASE("static cells: returning during grace cancels eviction, even in the keep band", "[static_cells]") {
+    Residents r;
+    const auto west = key_of(-1234,-5), east = key_of(800,2);
+    std::unordered_map<int64_t, CellNeed> demand;
+    r.installed(west);
+    r.installed(east);
+    int releases = 0;
+    auto release = [&](int64_t key) { CHECK(key == west); ++releases; };
+    r.update(1., demand, release);
+    CHECK_FALSE(r.due(10.99));
+    demand[west].need = kKeep;
+    r.removed(east);
+    r.update(10.99, demand, release);
+    CHECK_FALSE(r.due(11.));
+    r.update(12., demand, release, true);
+    CHECK(releases == 0);
+    demand.clear();
+    r.update(13., demand, release);
+    CHECK_FALSE(r.due(22.99));
+    CHECK(r.due(23.));
+    r.update(23., demand, release);
+    CHECK(releases == 1);
+    CHECK_FALSE(r.due(30.));
+}
+
 TEST_CASE("static cells: keys round-trip, negative cells included", "[static_cells]") {
     for (int x : { -70000, -1, 0, 1, 12345 })
         for (int z : { -90000, -1, 0, 7, 65535 }) {
