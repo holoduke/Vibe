@@ -104,6 +104,32 @@ TEST_CASE("nav: a moving obstacle closes the gap and opens it again", "[nav]") {
     REQUIRE(m.find_path(a, b, p) == PathStatus::Ok);
 }
 
+TEST_CASE("nav: a crowded tile keeps every lane connected through obstacle rebuilds", "[nav]") {
+    NavMesh m;
+    REQUIRE(m.init(64, 32));
+    REQUIRE(m.add_tile(built({small_level().front()})));
+    // Both ends of the aisle meet 20 separate lanes, beyond the old 16-neighbour array.
+    const glm::vec3 start(16.f, 0.f, 5.f);
+    std::vector<uint32_t> walls;
+    for (int i = 1; i < 20; ++i) {
+        const auto ref = m.add_box({1.f + i*1.5f, 1.f, 16.f}, {.17f, 1.f, 6.f}, 0.f);
+        REQUIRE(ref != 0);
+        walls.push_back(ref);
+    }
+    while (!m.update(50.f)) {}
+    REQUIRE_FALSE(m.raycast(start, {16.f, 0.f, 27.f}));
+    for (int i = 0; i < 20; ++i) {
+        CAPTURE(i);
+        const float x = 1.75f + i*1.5f;
+        std::vector<glm::vec3> path;
+        REQUIRE(m.find_path(start, {x, 0.f, 16.f}, path) == PathStatus::Ok);
+        REQUIRE(m.raycast({x, 0.f, 16.f}, {x, 0.f, 27.f}));
+    }
+    for (auto ref : walls) REQUIRE(m.remove_obstacle(ref));
+    while (!m.update(50.f)) {}
+    REQUIRE(m.raycast(start, {16.f, 0.f, 27.f}));
+}
+
 TEST_CASE("nav: two crowd agents pass each other without touching", "[nav]") {
     NavMesh m;
     REQUIRE(m.init(64, 32));

@@ -293,6 +293,19 @@ Levels in that scene: 38 - 44 FULL, 41 - 53 MEDIUM, 356 - 365 FAR, 7 sites aslee
 
 **Not done.** The ambulances, the lorries, the road works' teams, the aircraft that taxi and the sharks are not stepped by the brain: fleets of a dozen with fixed steps and no dt in their code (under 10 us a frame together; the sharks have their own streaming radius); they only share its rule for "seen". The doors' look at who is near is still five times a second for every door. The commuters' step still makes its lists of bodies and publishes all 220 cars every step (50 us a step). A planner's square asked by a car that stands wedged is 5 ms in one frame, as before (the car AI round's cost; it is the worst frame now). Clients: the levels follow the nearest of all players by construction and the tests give two players - NOT looked at with two instances. Nobody watched a promotion happen in motion on the screen (stills, the tests' bound on what is shown, and counts).
 
+## Crowded navigation tiles
+
+The tile cache builds regions on the navigation worker. A wide strip can touch many narrow
+lanes on either side. The original 16 entries overflowed in the area around world tile (109, 25).
+One captured layer had 21 neighbours on the final region. A later tile build could fail while
+freeing an unrelated allocation.
+
+[The build fix](../../tools/cmake/detour_tile_cache.cmake) compiles a private copy of the
+pinned tile builder. It allows up to two rows of neighbours and sizes the temporary edge and
+vertex arrays for their actual strides. Revisit these substitutions on a dependency update.
+The crowded tile test in [test_nav.cpp](../../tests/test_nav.cpp) splits an open floor into
+20 lanes, checks passage through all of them and removes the barriers.
+
 ## Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`)
 
 **What it is.** One navigation foundation for everybody on foot - pedestrians, shop staff, police and guards in a fight,

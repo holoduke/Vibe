@@ -327,6 +327,7 @@ vibe_dep(recastnavigation
     GIT_SHALLOW TRUE)
 
 FetchContent_MakeAvailable(glfw glm vk_bootstrap vma Catch2 JoltPhysics imgui stb tinygltf tinyexr miniaudio fastnoiselite enet meshoptimizer ozz recastnavigation)
+include(tools/cmake/detour_tile_cache.cmake)
 enable_language(C)
 add_library(miniz STATIC ${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c)
 target_include_directories(miniz PUBLIC ${tinyexr_SOURCE_DIR}/deps/miniz)
