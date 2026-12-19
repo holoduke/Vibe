@@ -22,6 +22,8 @@ import bpy, math, os, random, sys
 bpy.ops.wm.read_factory_settings(use_empty=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, 'assets', 'places', 'power_station')
+if '--output-dir' in sys.argv:
+    OUT = os.path.abspath(sys.argv[sys.argv.index('--output-dir') + 1])
 os.makedirs(OUT, exist_ok=True)
 exec(open(os.path.join(ROOT, 'tools', 'power', 'power_lib.py')).read())
 # THE INSIDES (2026-12-19): the turbine hall and the annex's rooms -> station_in.mesh (zones ih_* / ia_*), streamed near only
@@ -289,20 +291,9 @@ def cooling_tower(cx, cy, name, H=150.0, far=False):
         for k in range(8):
             a = TAU * (k + 0.5) / 8
             collide((cx + r2 * math.cos(a) - 5.0, cy + r2 * math.sin(a) - 5.0, z0), (cx + r2 * math.cos(a) + 5.0, cy + r2 * math.sin(a) + 5.0, z1))
-    # weather: dark streaks down from the mouth and from the throat, pale lime runs low on the shell
-    for k in range(90):
-        a = RNG.uniform(0, TAU); w = RNG.uniform(0.5, 2.6)
-        if k < 55: zt, ln, g = H - 0.6, RNG.uniform(8.0, 55.0), 'p_streak'
-        elif k < 75: zt, ln, g = RNG.uniform(70.0, 110.0), RNG.uniform(10.0, 40.0), 'p_streak'
-        else: zt, ln, g = RNG.uniform(22.0, 45.0), RNG.uniform(8.0, 22.0), 'p_lime'
-        n = max(2, int(ln / 5.0))
-        for j in range(n):
-            za, zb = zt - ln * j / n, zt - ln * (j + 1) / n
-            if zb < lint + 0.5: break
-            wa, wb = w * (1.0 - 0.75 * j / n), w * (1.0 - 0.75 * (j + 1) / n)
-            ra, rb2 = ct_radius(za, H) + 0.04, ct_radius(zb, H) + 0.04
-            def P(r, z, off): return (cx + r * math.cos(a + off / r), cy + r * math.sin(a + off / r), z)
-            quad(g, P(rb2, zb, -wb / 2), P(rb2, zb, wb / 2), P(ra, za, wa / 2), P(ra, za, -wa / 2), None, 1500)
+    # Rain and lime are shaded on the shell in nuke_finish.glsl. Advance
+    # the original seeded sequence to keep the rest of the site identical.
+    for _ in range(55 * 3 + 35 * 4): RNG.random()
     # a stair tower up the shell to a door, the ladder cage on to the rim; aviation lights
     a = math.radians(205.0)
     for z in (H + 0.5, 0.5 * H, 0.75 * H):
@@ -433,12 +424,8 @@ def reactor(cx, cy, name, far=False):
             a2, b2 = p[e], p[(e + 1) % 4]
             quad('p_conc', (a2[0], a2[1], 0.0), (b2[0], b2[1], 0.0), (b2[0], b2[1], HW + 0.2), (a2[0], a2[1], HW + 0.2))
         quad('p_conc', (p[0][0], p[0][1], HW + 0.2), (p[1][0], p[1][1], HW + 0.2), (p[2][0], p[2][1], HW + 0.2), (p[3][0], p[3][1], HW + 0.2))
-    # rain streaks under the ring beam and down the dome
-    for k in range(40):
-        a = RNG.uniform(0, TAU); w = RNG.uniform(0.3, 1.2); ln = RNG.uniform(4.0, 22.0)
-        zt = HW - 2.3
-        def P(z_, off): return (cx + (R + 0.035) * math.cos(a + off / R), cy + (R + 0.035) * math.sin(a + off / R), z_)
-        quad('p_streak', P(zt - ln, -w * 0.15), P(zt - ln, w * 0.15), P(zt, w / 2), P(zt, -w / 2), None, 900)
+    # Preserve the sequence after removing the 40 opaque rain strips.
+    for _ in range(40 * 3): RNG.random()
     # the equipment hatch (east: toward the sea road) with its platform, the personnel lock, a lightning rod, a beacon
     hx, hy = cx + R + 0.25, cy
     for i in range(20):

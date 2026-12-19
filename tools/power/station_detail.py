@@ -225,12 +225,8 @@ def detail_reactors():
         for (off, r, g) in ((-1.2, 0.4, 'p_alu'), (0.0, 0.3, 'p_paint_g'), (1.2, 0.25, 'p_pipe')):
             cyl(g, (cx - R - 2.0, cy - 7.0, 16.3 + off * 0.3), (cx - R - 2.0, cy + 7.0, 16.3 + off * 0.3), r, 10, show=500) if False else None
         box('p_steel', (cx - R - 2.6, cy - 7.0, 15.9), (cx - R - 1.4, cy + 7.0, 16.1), show=500)
-        # weathering: more streaks from the ring beam and from the hatch, moss low on the north
-        for k in range(60):
-            a = RNG.uniform(0, TAU); w = RNG.uniform(0.2, 0.9); ln = RNG.uniform(2.0, 14.0)
-            zt = RNG.uniform(6.0, 40.0) if k % 3 else 41.6
-            def P(z_, off): return (cx + (R + 0.04) * math.cos(a + off / R), cy + (R + 0.04) * math.sin(a + off / R), z_)
-            quad('p_streak', P(zt - ln, -w * 0.12), P(zt - ln, w * 0.12), P(zt, w / 2), P(zt, -w / 2), None, 900)
+        # Weathering lives on the surface. Keep the sequence for the next unit.
+        for _ in range(60 * 3 + 40): RNG.random()
         lathe('p_conc_d', cx, cy, [(R + 0.035, 0.0), (R + 0.035, 1.4)], 64, show=500)          # the splash band
 
 

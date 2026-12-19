@@ -950,7 +950,9 @@
                 groove = depth * sin(row);
             }
             float color_grad = exp2(0.35 * floor_bias);
-            albedo = textureGrad(u_albedo[ai], muv, du1 * color_grad, du2 * color_grad).rgb * vColor * mesh_pom_shade;
+            vec3 sampled = textureGrad(u_albedo[ai], muv, du1 * color_grad, du2 * color_grad).rgb;
+            if (nk_any(ai)) sampled = nk_detail(ai,muv,max(length(du1),length(du2)),sampled);
+            albedo = sampled * vColor * mesh_pom_shade;
             if (rake > 0.0) {
                 // A second grain size breaks up the repeated bright clusters.
                 mat2 turn = mat2(0.78, 1.04, -1.04, 0.78);
@@ -999,6 +1001,7 @@
                 int  ni = clamp(normal_idx_raw, 0, kTextureCount - 1);
                 float normal_grad = exp2(0.68 * floor_bias);
                 vec3 nt = nm_unpack(textureGrad(u_normal[ni], muv, du1 * normal_grad, du2 * normal_grad).xyz);
+                if (nk_any(ni)) nt.xy *= 1.0 - 0.85*smoothstep(0.005,0.050,max(length(du1),length(du2)));
                 if (rake > 0.0) {
                     nt.xy *= 1.0 - 0.54 * rut.x;
                     nt.y -= 0.24 * groove;
