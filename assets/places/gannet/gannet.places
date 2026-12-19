@@ -66,3 +66,14 @@ place gannet_channel
   order 299
   shape rect 3355 801 3448 859
   ground flat 11 blend 3
+
+# East of the quay, a stone stair rises 22 m to the walled residence.
+place gannet_residence
+  order 300
+  shape rect 3514 805 3566 855
+  ground flat 44 blend 10
+
+place gannet_ascent
+  order 301
+  shape rect 3474 826 3514 834
+  ground slope 22 at 3474 830 to 44 at 3514 830 blend 8

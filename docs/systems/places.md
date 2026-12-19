@@ -8,10 +8,22 @@ The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Ent
 between the two harbour lights or choose **Gannet Rock** in the Location menu to arrive on the quay.
 The steps on its north side lead up to the lighthouse. The two fishing vessels are moored scenery.
 
+The stairs east of the quay lead to the General's villa. Passing the warning signs and crossing the
+lower checkpoint or entering the walled estate from another direction sets a minimum of three wanted
+stars. The docks and lighthouse stay public. The approach follows the slope in
+`src/engine/restricted_areas.h`. Keep that height check aligned with the two residence stamps.
+
+`gannet.nav` places eleven soldiers at the docks, checkpoint, upper gate, courtyard and rear wall.
+Each `spot sentry` makes one armed guard with a permanent post. The NPC world activates the site
+near a player and the wanted system controls the soldiers in combat. The server loads the same
+posts from `assets/world/home.server.level`. The current capacity of 640 agents leaves slots for
+the other sites, hikers and airport passengers. Both peers must agree on the first commuter's ID.
+
 `assets/places/gannet/gannet.places` raises the headlands, grades the lighthouse path and cuts
-the approach through the seabed. The last stamp keeps the waterway clear between the piers.
+the approach through the seabed. The channel stamp keeps the waterway clear between the piers.
 Run `blender -b -t 4 --python tools/gannet/make_gannet.py` from the repository root to regenerate
-the distant silhouette, the island, the close harbour details and their shared collision file.
+the distant silhouette, the island, the close details and their shared collision file.
+The generator loads `tools/gannet/residence.py` for the villa, its furnishings and its perimeter.
 Keep the quay, lighthouse and steps aligned with the terrain stamps when changing either file.
 
 ## Westvale Recycling

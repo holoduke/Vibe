@@ -61,7 +61,7 @@ void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
     else if (pl.kind == "roof") st.style = 6;                                 // (... talking under the thatch)
     else if (pl.kind == "queue") st.style = 0;                                // (... waiting for a drink)
     else if (pl.kind == "lifeguard") st.style = 4;                             // (... looking out over the water)
-    else if (pl.kind == "guard") { (void)r.chance(0.5f); st.style = kStyleGuard; }          // (a checkpoint's post: at alert, the rifle at low ready - npc.h ARMED GUARDS; arms crossed or looking down the road until 2026-12-09)
+    else if (pl.kind == "guard" || pl.kind == "sentry") { (void)r.chance(0.5f); st.style = kStyleGuard; }
     else if (pl.kind == "spotter" || pl.kind == "spotter_hi") st.style = 4;      // (the spotters' viewpoint: looking far, at the runway)
     else if (pl.kind == "vendor") st.style = 12;                               // (... the caravan's vendor: at the machine, slicing, at the till)
     else if (pl.kind == "counter") st.style = 0;                               // (... waiting at the hatch)

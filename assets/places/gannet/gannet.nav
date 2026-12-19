@@ -1,0 +1,50 @@
+# Gannet sentry posts and the connecting routes. X east, Y up, Z south.
+node quay -45 0 0
+node northpier -45 0 -12
+node southpier -45 0 12
+node checkpoint -30 0 0
+node sill -26 0 0
+node rise1 -16 5.5 0
+node rise2 -6 11 0
+node rise3 4 16.5 0
+node gate 14 22 0
+node entry 20 22 0
+node court 28 22 0
+node portico 34 22 0
+node nw 23 22 -17
+node sw 23 22 17
+node westn 28 22 -20
+node wests 28 22 20
+node eastn 61 22 -20
+node easts 61 22 20
+node rear 61 22 0
+link northpier quay
+link southpier quay
+link quay checkpoint
+link checkpoint sill
+link sill rise1
+link rise1 rise2
+link rise2 rise3
+link rise3 gate
+link gate entry
+link entry court
+link court portico
+link entry nw
+link entry sw
+link nw westn
+link sw wests
+link westn eastn
+link wests easts
+link eastn rear
+link easts rear
+spot sentry -46 0 -12 -1.89
+spot sentry -46 0 12 -1.23
+spot sentry -30 0 -3.2 -1.91
+spot sentry -30 0 3.2 -1.25
+spot sentry 17 22 -3.1 -1.97
+spot sentry 17 22 3.1 -1.17
+spot sentry 23 22 -17 -0.72
+spot sentry 23 22 17 -2.52
+spot sentry 34 22 -5 -1.96
+spot sentry 34 22 5 -1.18
+spot sentry 61 22 0 1.57

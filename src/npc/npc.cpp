@@ -490,6 +490,9 @@ void World::populate(uint32_t seed, int traffic) {
         // the airfield: a guard at each of the gate's posts but one; pilots in a third of the
         // briefing room's seats (a briefing on); two more on the way between the buildings
         for (size_t i = 0; i + 1 < guard.size(); ++i) add(Guard, -1, guard[i]);
+        // A dedicated sentry post is always staffed. Unlike the airfield's
+        // guard spots it needs neither an off-duty slot nor visiting staff.
+        for (int spot : of_kind(w.spots, "sentry")) add(Guard, -1, spot);
         const std::vector<int> brief = shuffled(of_kind(w.seats, "brief"));
         for (size_t i = 0; i < brief.size() && i < brief.size() / 3; ++i) add(Pilot, brief[i], -1);
         if (base) for (int i = 0; i < 2; ++i) add(Floater, -1, -1);

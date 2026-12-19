@@ -2461,6 +2461,29 @@ TEST_CASE("npc: whoever the views show in a car can be shot - in a car that stan
     REQUIRE(w.sane());
 }
 
+TEST_CASE("Gannet Rock wakes its eleven armed posts together and releases them at distance", "[npc][gannet]") {
+    npc::World w;
+    const glm::vec3 at(3500,22.2f,830);
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/gannet/gannet.nav", at));
+    w.populate(71);
+    w.set_eyes({ at + glm::vec3(-44,1,0) });
+    run(w, 2.f);
+    int quay = 0, estate = 0;
+    for (const npc::View& v : w.state()) {
+        if (v.hidden || glm::distance(v.pos,at)>120.f) continue;
+        REQUIRE(npc::role_of(v).armed);
+        CHECK(v.style == npc::kStyleGuard);
+        if (v.pos.y < 30.f) ++quay;
+        else ++estate;
+    }
+    CHECK(quay == 4);
+    CHECK(estate == 7);
+    w.set_eyes({ glm::vec3(0) });
+    run(w, 2.f);
+    CHECK(w.census().asleep == 11);
+}
+
 TEST_CASE("npc: who is armed - the guards at their posts and the soldiers on the run, from what every machine has", "[npc][guard]") {
     // (2026-12-09, agent cast2: npc.h ARMED GUARDS - role_of reads Kind, pose, the look's dress and the crowd's mood: no byte on the wire)
     using namespace vibe::npc;

@@ -691,6 +691,10 @@ TEST_CASE("places: Gannet Rock shelters a deep channel two km east of the pad", 
         CHECK(height(0,0) > 25.f);
         CHECK(height(-37,0) == 22.f);
         CHECK(height(-28,65) == 43.5f);
+        for (int x = -26; x <= 14; ++x)
+            CHECK(std::abs(height(float(x),0) - (22.f + .55f * (x+26))) < .001f);
+        for (float x : {14.f, 44.f, 66.f})
+            for (float z : {-25.f, 0.f, 25.f}) CHECK(height(x,z) == 44.f);
         CHECK(height(230,0) == bed);
         for (int x = -145; x <= -52; ++x)
             for (float y : {-11.f, 0.f, 11.f}) CHECK(height(float(x), y) == 11.f);
@@ -1073,8 +1077,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(34.f,1551.133f,1827.129f)-65.32f)<.001f);
     CHECK(std::abs(R.ground(36.f,1527.17f,1827.129f)-65.72f)<.001f);
     // The wider lookout bank and the gravel recess are checked above in [spotting].
-    // Includes Gannet Rock's coastal shelves, lighthouse path and channel (see [gannet]).
-    CHECK(print == 17644267672161394227ull);
+    // Includes Gannet Rock's coastal shelves, lighthouse path, channel and villa terrace (see [gannet]).
+    CHECK(print == 4559978133286154099ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

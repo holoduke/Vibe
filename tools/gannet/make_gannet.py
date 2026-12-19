@@ -45,6 +45,13 @@ def crag(x,y,base,top,rx,ry,angle,seed,large=True,collide=True):
                 dz = slope*dx*q*min(rx,h)*.83 + (.093*stone+.049*sin(2*t+phi))*min(rx,ry,h)
                 ring.append(Vector((rx*(dx*q+lean*(u-.5)),ry*dy*q,h*u+dz)))
             rows.append(ring)
+        # Keep the SAME formations in both streams. Leave room for the
+        # residence and stair before writing either triangles or collision.
+        if large or top > 0:
+            dx = rx*abs(math.cos(math.radians(angle))) + ry*abs(math.sin(math.radians(angle)))
+            dy = ry*abs(math.cos(math.radians(angle))) + rx*abs(math.sin(math.radians(angle)))
+            if x+dx*1.3 > -26 and x-dx*1.3 < 14 and abs(y) < 5+dy*1.25: return
+            if top+rx*.48 > 21.7 and x+dx*1.25 > 14 and x-dx*1.25 < 66 and abs(y) < 25+dy*1.23: return
         # Shared vertex normals softened on the broad faces, flat at faults.
         def normal(j,i):
             s = rows[j][(i+1)%n]-rows[j][(i-1)%n]
@@ -67,7 +74,10 @@ def crag(x,y,base,top,rx,ry,angle,seed,large=True,collide=True):
                 for ids in ((0,1,2),(0,2,3)):
                     a,b,c = (pts[f] for f in ids)
                     fn=(b-a).cross(c-a).normalized()
-                    tri(m,a,b,c,[fn.lerp(ns[f],.49) for f in ids],[uv[f] for f in ids])
+                    # Near-horizontal fractured shelves need plan UVs. Mapping
+                    # by height here stretched the strata into radial lines.
+                    tex = None if abs(fn.z) > .63 else [uv[f] for f in ids]
+                    tri(m,a,b,c,[fn.lerp(ns[f],.49) for f in ids],tex)
         for i in range(n):
             k=(i+1)%n
             tri(cap,(0,0,h*1.02),rows[-1][i],rows[-1][k])
@@ -87,10 +97,10 @@ def geology():
     # the broken foot of each sea stack below the lowest trough.
     ridges=[
         # crown and east escarpment
-        (57,38,25,57,15,12,22),(43,40,21,48,13,16,12),(69,29,17,50,12,19,30),
+        (57,47,19,57,15,12,22),(43,49,15,48,13,16,12),(74,55,12,43,12,19,30),
         (77,47,10,42,12,14,26),(86,26,8,35,15,13,22),(85,6,0,29,15,18,24),
-        (37,20,10,40,14,13,28),(22,18,6,33,12,10,20),(11,12,1,24,11,14,32),
-        (52,9,9,38,19,12,10),(68,-8,3,33,17,16,12),(60,-24,3,26,17,13,24),
+        (32,39,4,36,11,7,9),(16,37,4,31,9,7,11),(2,26,0,18,7,8,26),
+        (87,10,6,36,11,9,10),(87,-8,3,33,12,12,12),(64,-38,3,26,11,8,8),
         (106,-18,-9,21,17,18,25),(110,-47,-10,11,17,10,19),(96,66,-10,14,13,16,28),
         # north coast and the two detached stacks
         (60,78,-7,31,20,15,14),(37,96,-10,22,18,13,18),(14,87,-8,24,16,14,12),
@@ -281,7 +291,7 @@ def lighthouse():
                     box('ivory',(-.39,y-.14,z-.07),(.39,y-.12,z+.01))
 
 def chandlery():
-    with zone('shed'), at(-37,-9,0,-90):
+    with zone('shed'), at(-37,-10.85,0,-90):
         solid('claret',(-7,-4,0),(7,4,4.7))
         for s in (-1,1):
             tri2('claret',(7*s,-4,4.7),(7*s,4,4.7),(7*s,0,6.62))
@@ -465,6 +475,7 @@ def details():
                         with at(turn=j*360/14):
                             rope('oak',[(.52,0,z),(.52,0,z+.46),(.23,0,z+.46),(.17,0,z+.21)],.024)
 
+exec((ROOT/'tools/gannet/residence.py').read_text(encoding='utf8'))
 for far,name in ((True,'headland'),(False,'island')):
     G.clear()
     BOXES.clear()
@@ -473,6 +484,7 @@ for far,name in ((True,'headland'),(False,'island')):
     stonework()
     lighthouse()
     chandlery()
+    residence()
     with zone('jetty'):
         pier(16,32)
         pier(-16,36)
@@ -486,9 +498,11 @@ for far,name in ((True,'headland'),(False,'island')):
 # Near trim extends the main collision and light list.
 G.clear()
 details()
+estate_detail()
 print('harbour',write_mesh(str(out/'harbour.mesh')),'triangles')
 with (out/'island.col').open('w',newline='\n') as f:
     f.write('nograss -52 -20 -25 20\nnograss -31 -66 -25 -18\n')
+    f.write('nograss -26 -4 14 4\nnograss 14 -25 66 25\n')
     for x,y,z,a,b,c in BOXES:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
     for x,y,z,_ in LIGHTS:

@@ -143,6 +143,18 @@ TEST_CASE("speeding requires sustained speed near the lights", "[wanted][roadlaw
     CHECK_FALSE(s.check(.1f,35,true));
 }
 
+TEST_CASE("Gannet Rock restricts the guarded ascent and villa, including the back wall", "[wanted][gannet]") {
+    using vibe::restricted_areas::stars;
+    CHECK(stars({3456,23.8f,830}) == 0);
+    CHECK(stars({3472,45,765}) == 0);
+    CHECK(stars({3473,23.8f,830}) == 0);
+    CHECK(stars({3476,25,830}) == 3);
+    CHECK(stars({3494,34.8f,830}) == 3);
+    CHECK(stars({3517,45.8f,830}) == 3);
+    CHECK(stars({3564,45.8f,850}) == 3);
+    CHECK(stars({3540,82,830}) == 0);
+}
+
 TEST_CASE("restricted areas leave visitors, released players and overflights alone", "[wanted]") {
     using vibe::restricted_areas::stars;
     const auto at=vibe::police_station::kAt;
