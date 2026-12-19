@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Multiplayer map and radar](systems/gameplay.md#multiplayer-map-and-radar) show headings, off-screen bearings and player names with distances on the map.
+
 - 2026-12-19. [South Highway fire and rescue](systems/traffic-and-navigation.md#south-highway-fire-and-rescue) has new Blender models for the station, apparatus bays and six-wheel pump truck.
 
 - 2026-12-19. [Fire engines in stopped traffic](systems/traffic-and-navigation.md#south-highway-fire-and-rescue) can take a connecting road or reverse and steer around an obstruction on the way to a call and back.

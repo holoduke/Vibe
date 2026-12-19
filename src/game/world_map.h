@@ -20,6 +20,23 @@
 
 namespace vibe::game::worldmap {
 
+struct Contact {
+    glm::vec2 offset, direction;
+    bool beyond;
+};
+// The radar rotates with the camera. The full map uses the same
+// bearings with north up and a rectangular viewing area.
+inline Contact contact(glm::vec2 delta, float yaw, glm::vec2 forward, float pixels,
+                       glm::vec2 limits, bool round) {
+    const glm::vec2 right(-forward.y,forward.x);
+    auto rotate=[&](glm::vec2 v){return glm::vec2(glm::dot(v,right),-glm::dot(v,forward));};
+    glm::vec2 offset=rotate(delta)*pixels;
+    const glm::vec2 f=glm::abs(offset)/glm::max(limits,glm::vec2(1.f));
+    const float ratio=round ? glm::length(f) : std::max(f.x,f.y);
+    if (ratio>1) return {offset/ratio,glm::normalize(offset),true};
+    return {offset,rotate({std::sin(yaw),-std::cos(yaw)}),false};
+}
+
 // ---- the full map's view ------------------------------------------------------------------------
 struct View {
     glm::vec2 centre{0.0f};     // world x, z in the middle of the screen

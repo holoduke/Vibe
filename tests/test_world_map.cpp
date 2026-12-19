@@ -8,6 +8,20 @@
 using namespace vibe::game::worldmap;
 using Catch::Matchers::WithinAbs;
 
+TEST_CASE("Other players retain their bearing at the rim and show heading in range", "[map]") {
+    const auto near=contact({4,3},0,{1,0},2,{90,90},true);
+    CHECK_FALSE(near.beyond);
+    CHECK(near.offset==glm::vec2(6,-8));
+    CHECK(near.direction==glm::vec2(-1,0));
+    const auto far=contact({-300,400},0,{0,-1},1,{100,100},true);
+    CHECK(far.beyond);
+    CHECK(glm::distance(far.offset,glm::vec2(-60,80))<.001f);
+    const auto map=contact({300,300},0,{0,-1},1,{160,90},false);
+    CHECK(map.beyond);
+    CHECK(glm::distance(map.offset,glm::vec2(90,90))<.001f);
+    CHECK_FALSE(contact({0,0},0,{0,-1},1,{50,50},true).beyond);
+}
+
 TEST_CASE("map: zooming about the cursor keeps the world point under it", "[map]") {
     View v; v.centre = glm::vec2(500.0f, -200.0f); v.mpp = 4.0f;
     const glm::vec2 cursor(130.0f, -70.0f);

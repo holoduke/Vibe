@@ -159,6 +159,17 @@ ImU32 col_a(ImU32 c, float a) {
     return (c & ~IM_COL32_A_MASK) | (ImU32(al) << IM_COL32_A_SHIFT);
 }
 
+void player_marker(ImDrawList* dl, ImVec2 q, const wm::Contact& marker, float u, float opacity) {
+    const auto d=marker.direction;
+    auto p=[&](float x,float y){return ImVec2(q.x+u*(d.x*x-d.y*y),q.y+u*(d.y*x+d.x*y));};
+    const ImU32 dark=col_a(IM_COL32(6,23,31,245),opacity), mint=col_a(IM_COL32(87,255,190,255),opacity);
+    dl->AddCircleFilled(q,u*6.8f,dark,20);
+    dl->AddTriangleFilled(p(12,0),p(1,6),p(1,-6),dark);
+    dl->AddTriangleFilled(p(10,0),p(2,4),p(2,-4),mint);
+    if (marker.beyond) dl->AddCircle(q,u*4.f,mint,16,1.8f*u);
+    else dl->AddCircleFilled(q,u*4.6f,mint,16);
+}
+
 // The world's signature: what the map is made from. A new road, a place moved or added, a spot more: it changes.
 uint64_t world_signature(float sea) {
     uint64_t h = 1469598103934665603ull;
@@ -812,11 +823,11 @@ void VulkanEngine::draw_minimap() {
     }
     // other players
     if (net_) for (const net::RemotePlayer& rp : net_->players()) {
-        if (!rp.fresh) continue;
-        const ImVec2 q = to(glm::vec2(rp.state.px, rp.state.pz));
-        if ((q.x - o.x) * (q.x - o.x) + (q.y - o.y) * (q.y - o.y) > R * R) continue;
-        dl->AddCircleFilled(q, 5.5f * s, IM_COL32(10, 12, 16, 230), 16);
-        dl->AddCircleFilled(q, 4.0f * s, IM_COL32(90, 220, 140, 255), 16);
+        if (!rp.fresh || rp.id==net_->id()) continue;
+        const auto m=wm::contact(glm::vec2(rp.state.px,rp.state.pz)-me,rp.state.yaw,f,k,glm::vec2(R-12*s),true);
+        const float d=glm::length(m.offset);
+        const auto offset=d<.001f ? glm::vec2(0,-16*s) : m.offset*std::max(1.f,16*s/d);
+        player_marker(dl,{o.x+offset.x,o.y+offset.y},m,.98f*s,1.f);
     }
     if (pursuit_visible(net_ ? net_->id() : 0u, !npc_ || !npc_->replica())) {
         dl->AddCircleFilled(o, R * 0.52f, IM_COL32(226, 43, 52, 48), 64);
@@ -1014,13 +1025,37 @@ void VulkanEngine::build_map_ui() {
         for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) if (dx || dy) dl->AddText(fs, lpx, ImVec2(pa.x + float(dx) * 1.3f * s, pa.y + float(dy) * 1.3f * s), halo, up.c_str());
         dl->AddText(fs, lpx, pa, ink, up.c_str());
     }
-    // other players
+    // Keep party tags separate even when everybody rides in the same car.
+    std::vector<glm::vec4> tags;
     if (net_) for (const net::RemotePlayer& rp : net_->players()) {
-        if (!rp.fresh) continue;
-        const ImVec2 q = to(glm::vec2(rp.state.px, rp.state.pz));
-        dl->AddCircleFilled(q, 7.0f * s, col_a(IM_COL32(10, 12, 16, 230), A), 16);
-        dl->AddCircleFilled(q, 5.0f * s, col_a(IM_COL32(90, 220, 140, 255), A), 16);
-        if (!rp.name.empty()) dl->AddText(fs, 15.0f * s, ImVec2(q.x + 9.0f * s, q.y - 8.0f * s), col_a(IM_COL32(20, 90, 50, 255), A), rp.name.c_str());
+        if (!rp.fresh || rp.id==net_->id()) continue;
+        const glm::vec2 w(rp.state.px,rp.state.pz);
+        const auto m=wm::contact(w-V.centre,rp.state.yaw,{0,-1},1.f/V.mpp,{mid.x-24*s,mid.y-72*s},false);
+        const ImVec2 q(mid.x+m.offset.x,mid.y+m.offset.y);
+        const std::string name=rp.name.empty() ? "Player "+std::to_string(rp.id) : rp.name;
+        const float range=glm::distance(w,me);
+        char distance[32]="";
+        if (home) {
+            if (range<1000) std::snprintf(distance,sizeof distance,"   %.0f m",range);
+            else std::snprintf(distance,sizeof distance,"   %.1f km",range*.001f);
+        }
+        const auto label=name+distance;
+        const float width=fs->CalcTextSizeA(16*s,1e9f,0.f,label.c_str()).x+16*s;
+        const float x=q.x+width+28*s<W ? q.x+18*s : q.x-18*s-width;
+        float y=q.y-13*s;
+        for (size_t j=0;j<=2*tags.size();++j) {
+            y=q.y-13*s+float((j+1)/2)*(j%2 ? 28*s : -28*s);
+            if (y<4*s || y>H-64*s) continue;
+            if (std::none_of(tags.begin(),tags.end(),[&](glm::vec4 t) {
+                return x<t.z && x+width>t.x && y<t.w && y+26*s>t.y;
+            })) break;
+        }
+        tags.emplace_back(x,y,x+width,y+26*s);
+        const auto ink=col_a(IM_COL32(6,23,31,232),A);
+        dl->AddLine(q,{x>q.x ? x : x+width,y+13*s},ink,1.8f*s);
+        dl->AddRectFilled({x,y},{x+width,y+26*s},ink,6*s);
+        dl->AddText(fs,16*s,{x+8*s,y+5*s},col_a(IM_COL32(126,255,211,255),A),label.c_str());
+        player_marker(dl,q,m,1.35f*s,A);
     }
     // the player: an arrow the way he looks
     if (home) {

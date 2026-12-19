@@ -2,6 +2,10 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Multiplayer map and radar
+
+The full map and the rotating radar use fresh interpolated remote positions. A filled mint marker shows heading. A hollow marker points to someone beyond the edge. The full map includes player names or fallback numbers and horizontal distances on the home island. [Contact projection](../../src/game/world_map.h) is shared by the two views. The radar leaves space around the local arrow for people standing nearby.
+
 ## Player parachute
 
 Press Use (E by default) during a fall. The on-foot prompt appears above a drop of more than 4.5 m once descent exceeds 2 m/s, or during a faster fall over 9 m/s. A normal jump on flat ground leaves Use free. The pilot can jump out at any altitude once airborne. The aircraft HUD shows the exit binding throughout the flight. Release Use and press again to deploy. Opening takes time and a late deployment can still end in a hard landing.
