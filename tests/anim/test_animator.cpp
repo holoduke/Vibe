@@ -2592,6 +2592,130 @@ TEST_CASE("real asset: repeated upper-body contacts settle without rotating plan
     }
 }
 
+TEST_CASE("A hit transfers weight before the hands brace at every update rate","[anim][animator][contact]") {
+    using Z=bodyhit::Zone;
+    CHECK(struck_joint(Z::LeftShin)==Role::LeftLeg);
+    CHECK(struck_joint(Z::RightHand)==Role::RightHand);
+    CHECK(struck_joint(Z::Abdomen)==Role::Spine);
+    CHECK(struck_joint(Z::Head)==Role::Head);
+    CHECK(struck_joint(Z::None)==Role::Count);
+    glm::vec4 reference[15]{};
+    for (int fps:{120,60,30,10}) {
+        HitReaction h;
+        h.start({Z::RightArm},false,{0,1},-.2f,1.f,41,1);
+        float early=0.f;
+        for (int frame=1;frame<=fps*2;++frame) {
+            if (frame==fps/5+1) {
+                early=h.guard(1);
+                h.start({Z::LeftShin},false,{0,1},.2f,1.f,41,2);
+                CHECK(h.guard(1)==early);
+            }
+            h.advance(1.f/fps);
+            if (frame==fps/10) {
+                CHECK(h.guard(1)>3*h.guard(0));
+                CHECK(h.shift()<0.f);
+            }
+            if (frame==fps*4/10) {
+                CHECK(h.shift()>.04f);
+                CHECK(h.sink()>.06f);
+            }
+            if (frame%(fps/10) || frame>fps*3/2) continue;
+            const int sample=frame/(fps/10)-1;
+            const glm::vec4 value(h.sink(),h.shift(),h.guard(0),h.guard(1));
+            if (fps==120) reference[sample]=value;
+            CHECK(glm::length(reference[sample]-value)<.0001f);
+        }
+        CHECK_FALSE(h.active());
+    }
+}
+
+TEST_CASE("real asset: knee buckles under a leg hit with the supporting foot fixed","[anim][animator][contact]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const auto& rig=set.runtime->rig();
+    for (float side:{-1.f,1.f}) for (bool bump:{false,true}) {
+        CharacterAnimator a(set),control(set);
+        CharacterAnimationInput in;
+        in.dt=1.f/60;
+        in.held=HeldItem::None;
+        in.ground_height=flat_ground;
+        float sink=0.f,transfer=0.f,feet=0.f,knee=0.f,remaining=0.f;
+        for (int i=0;i<180;++i) {
+            control.update(in);
+            auto struck=in;
+            auto pos=[&](Role r) { return glm::vec3(control.model()[size_t(rig[r])][3]); };
+            const Role leg=side<0 ? Role::LeftLeg : Role::RightLeg;
+            if (i>=60) {
+                struck.hit_seq=struck.impact_seq=1;
+                struck.vehicle_bump=bump;
+                if (!bump) struck.impact_site.zone=side<0 ? bodyhit::Zone::LeftShin : bodyhit::Zone::RightShin;
+                struck.impact_point=glm::mix(pos(leg),pos(side<0 ? Role::LeftFoot : Role::RightFoot),.5f);
+                struck.hit_dir=struck.impact_dir=bump ? glm::vec3(-side,0,0) : glm::vec3(0,0,1);
+                struck.hit_power=bump ? .7f : 1.f;
+                struck.impact_power=.65f*struck.hit_power;
+            }
+            a.update(struck);
+            REQUIRE(pose_is_valid(a.model()));
+            auto delta=[&](Role r) { return glm::vec3(a.model()[size_t(rig[r])][3])-pos(r); };
+            sink=std::max(sink,-delta(Role::Hips).y);
+            transfer=std::max(transfer,-side*delta(Role::Hips).x);
+            feet=std::max({feet,glm::length(delta(Role::LeftFoot)),glm::length(delta(Role::RightFoot))});
+            knee=std::max(knee,glm::length(delta(leg)));
+            remaining=glm::length(delta(Role::Head));
+        }
+        std::printf("[brace] side %.0f car %d dip %.4f shift %.4f knee %.4f feet %.4f residual %.4f\n",
+                    side,int(bump),sink,transfer,knee,feet,remaining);
+        CHECK(sink>(bump ? .03f : .07f));
+        CHECK(sink<.14f);
+        CHECK(transfer>(bump ? .03f : .05f));
+        CHECK(knee>.04f);
+        CHECK(feet<.015f);
+        CHECK(remaining<.002f);
+    }
+}
+
+TEST_CASE("real asset: a moving character protects the struck arm then releases it","[anim][animator][contact]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const auto& rig=set.runtime->rig();
+    for (int side:{-1,1}) {
+        CharacterAnimator a(set),control(set);
+        CharacterAnimationInput in;
+        in.dt=1.f/60;
+        in.held=HeldItem::None;
+        in.ground_height=flat_ground;
+        in.velocity=in.desired_velocity={0,0,-1.45f};
+        const auto shoulder=rig[side<0 ? Role::LeftArm : Role::RightArm];
+        const auto elbow=rig[side<0 ? Role::LeftForeArm : Role::RightForeArm];
+        const auto hand=rig[side<0 ? Role::LeftHand : Role::RightHand];
+        const auto other=rig[side<0 ? Role::RightHand : Role::LeftHand];
+        float guard=0.f,opposite=0.f,remaining=0.f;
+        for (int i=0;i<200;++i) {
+            in.position+=in.velocity*in.dt;
+            control.update(in);
+            auto struck=in;
+            if (i>=60) {
+                struck.hit_seq=struck.impact_seq=1u+unsigned(i>=68);
+                struck.impact_site.zone=side<0 ? bodyhit::Zone::LeftArm : bodyhit::Zone::RightArm;
+                struck.impact_point=glm::vec3((control.model()[shoulder][3]+control.model()[elbow][3])*.5f);
+                struck.impact_power=.65f;
+            }
+            a.update(struck);
+            REQUIRE(pose_is_valid(a.model()));
+            auto delta=[&](int j) { return glm::length(glm::vec3(a.model()[j][3]-control.model()[j][3])); };
+            remaining=delta(hand);
+            if (i>=65 && i<90) {
+                guard=std::max(guard,remaining);
+                opposite=std::max(opposite,delta(other));
+            }
+        }
+        std::printf("[brace] arm %d near %.4f far %.4f residual %.4f\n",side,guard,opposite,remaining);
+        CHECK(guard>.12f);
+        CHECK(guard>opposite+.05f);
+        CHECK(remaining<.005f);
+    }
+}
+
 TEST_CASE("contact: same elapsed time gives the same joint recovery","[anim][animator][contact]") {
     fx::SetFixture f;
     const auto head=size_t(f.set.runtime->rig()[Role::Head]);

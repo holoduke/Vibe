@@ -150,6 +150,7 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
                 // One event drives both the directional flinch and the
                 // local joint response. Repeated contacts restart neither clip nor gait.
                 av.hit_pos=hit;
+                av.shot_site=site;
                 av.hit_dir=dir;
                 av.hit_power=1.f;
                 av.hit_age=0.f;

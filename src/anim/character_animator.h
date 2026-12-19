@@ -27,6 +27,7 @@
 // and only then what fits the body to the world (feet, the seat's hips, hands on a weapon).
 #include "anim/airborne.h"
 #include "anim/finger_wrap.h"
+#include "anim/hit_reaction.h"
 #include "anim/inertializer.h"
 #include "anim/motion_matcher.h"
 #include "anim/person_style.h"
@@ -514,6 +515,8 @@ struct CharacterAnimationInput {
     // impact_seq gives the struck bone and the ones above it a turn, r x J over each one's reach
     // (impact_layer). Every mode - on foot, seated, in a clip (a death reaction) - takes it.
     uint32_t  impact_seq = 0;
+    bodyhit::Site impact_site{};
+    bool      vehicle_bump = false;         // low-speed contact while still on foot
     glm::vec3 impact_point{0.0f};
     glm::vec3 impact_dir{0.0f, 0.0f, 1.0f};
     float     impact_power = 0.0f;           // 1 = a rifle bullet; 0 = none
@@ -1095,6 +1098,7 @@ private:
     float     sit_w_ = -1.0f;                          // how much the weight's shift is a seated one (eased; -1: not yet)
     uint32_t  hit_seq_ = 0;
     uint32_t  impact_seq_ = 0;
+    HitReaction reaction_;
     struct JointResponse {
         int joint;
         glm::vec3 angle{0.f}, velocity{0.f};

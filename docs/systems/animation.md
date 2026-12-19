@@ -2,6 +2,31 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Hit reactions
+
+The NPC hit test passes the struck body part and side through to the animator.
+The same information selects the joint for a fall. A slow vehicle bump clears
+the previous wound location and pushes the walker in the direction of contact.
+
+`anim/hit_reaction.h` adds two responses to the immediate directional flinch.
+The hips and trunk react first, then the chin tucks and free hands brace. A leg
+hit shifts the hips towards the supporting side after the animator records both
+ankle targets. The knee solver can then absorb the drop without twisting either
+foot. An arm hit draws that side in more strongly. A hit to the abdomen produces
+a deeper forward bend. The response fades as the crawl or fall takes over.
+
+Each response follows a normalized squared-time exponential pulse. Repeated
+impulses add to the current motion. The animator advances the pulses even when
+hidden and clears them when the character slot changes owner. Weapon and prop
+grips follow the shoulders. Bags and toolboxes follow the fitted hand as the
+walker starts running.
+
+The `[contact]` tests exercise overlapping impulses from 10 to 120 Hz, planted
+feet, low-speed bumps and left and right arm reactions during a walk. To watch
+the right shin test, use `VIBE_NPC_CAM=walk,3.3,27,1.02,.85` with
+`VIBE_TEST_NPC_INJURY=300,-1,.52,13`. To repeat an upper arm hit, use
+`VIBE_NPC_CAM=w-walk,3.2,-28,1,.95` with `VIBE_TEST_NPC_INJURY=300,314,.52,4`.
+
 ## Character transitions
 
 The animator samples the new clip at the current tick. `Inertializer::transition` uses

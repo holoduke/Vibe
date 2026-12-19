@@ -190,6 +190,7 @@ void VulkanEngine::npc_bumped(int agent, glm::vec3 dir) {
     npc_reaction(world_sound_.get(),v,reactions::Cue::Wince,v.pos+glm::vec3(0,1.5f,0));
     for (MpAvatar& av : npc_bodies_)
         if (av.id == uint32_t(v.id) + 1u && av.present) {
+            av.shot_site = {};
             av.hit_pos = v.pos + glm::vec3(0.0f, 0.75f, 0.0f) - dir * 0.2f; av.hit_dir = dir; av.hit_power = 0.7f; av.hit_age = 0.0f; ++av.hit_seq;
         }
 }

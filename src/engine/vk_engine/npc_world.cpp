@@ -789,6 +789,9 @@ constexpr Piece kCamera[] = { { 0, { 0.0f, 0.0f, 0.0f }, { 0.14f, 0.075f, 0.10f 
                               { 0, { 0.035f, 0.0f, 0.062f }, { 0.05f, 0.05f, 0.025f }, { 0.04f, 0.04f, 0.042f }, 0.0f },
                               { 1, { 0.0f, 0.10f, 0.0f }, { 0.036f, 0.065f, 0.036f }, { 0.06f, 0.06f, 0.065f }, 0.0f },
                               { 1, { 0.0f, 0.168f, 0.0f }, { 0.038f, 0.004f, 0.038f }, { 0.02f, 0.03f, 0.06f }, 0.2f } };
+inline bool has_handle(uint8_t item) {
+    return npc::Item(item)==npc::Item::Bag || npc::Item(item)==npc::Item::Toolbox;
+}
 inline Thing thing(uint8_t item) {
     switch (npc::Item(item)) {
     case npc::Item::Box: return { kBox, 2 };
@@ -852,8 +855,9 @@ inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
         grip(h,1,{0,0,0},{0,-1,0},{-1,0,0},.86f);
         break;
     case npc::Item::Bag:
-        h.M = frame(C + glm::vec3(0.235f, -0.78f, 0.03f), 0.0f);
-        grip(h, 1, { 0.0f, 0.255f, 0.0f }, { -0.35f, -0.25f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 1.0f);
+        // The narrow edge faces forward, leaving space for the knee to bend.
+        h.M = glm::rotate(frame(C+glm::vec3(.31f,-.78f,.03f),0.f),glm::radians(90.f),glm::vec3(0,1,0));
+        grip(h, 1, {0,.255f,0}, {0,-1,-.28f}, {0,0,-1}, 1.f);
         break;
     case npc::Item::Toolbox:
         h.M = frame(C + glm::vec3(0.255f, -0.79f, 0.0f), 0.0f);
@@ -3301,7 +3305,9 @@ void VulkanEngine::npc_pose(float dt) {
             // (the ways of walking and standing that are at a phone: the phone)
             const bool phone_clip = v.act == npc::Act::None && ((v.pose == npc::Pose::Walk && v.look % 8 == 4) || (v.pose == npc::Pose::Stand && v.style == 3));
             if (!item && near_[k].car < 0 && phone_clip) item = uint8_t(npc::Item::Phone);
-            if (run || a.seated || v.pose == npc::Pose::Sit) item = 0;
+            // A wounded walker switches briefly to a run as they recoil.
+            // Keep a carried handle in the hand until that hand has to plant.
+            if ((run && !carry::has_handle(item)) || crawling || a.seated || v.pose == npc::Pose::Sit) item = 0;
             if (!a.unarmed) item = 0;                                        // (a guard at his post: the rifle - ARMED GUARDS)
             if (sh.tool) item = 0;                                           // (the hands are the tool's)
             const bool act_item = near_[k].car < 0 && (v.act == npc::Act::PutDown || v.act == npc::Act::PickUp);
@@ -3424,6 +3430,8 @@ void VulkanEngine::npc_pose(float dt) {
             const glm::mat4 inv=glm::inverse(rf.model);
             in.hit_dir=in.impact_dir=glm::mat3(inv)*a.hit_dir;
             in.impact_point=glm::vec3(inv*glm::vec4(a.hit_pos,1.f));
+            in.impact_site=a.shot_site;
+            in.vehicle_bump=a.shot_site.zone==bodyhit::Zone::None;
             in.hit_power=a.hit_power*(near_[k].car>=0 ? .45f : 1.f);
             in.impact_power=in.hit_power*.65f;
             a.hit_age+=dt;
@@ -4224,13 +4232,17 @@ void VulkanEngine::npc_pose(float dt) {
             }
             {   // (where the chest is: what is carried is held from it next frame)
                 carry::Shown& sh = g_carry_shown[size_t(&a - npc_bodies_.data())];
-                // Resolve the glass after the seat fit and arm limits, from the drawn hand.
-                if (sh.cup_lift > 0 && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
+                // A flinch can move the drawn hand well away from the original
+                // grip. Follow it through the final body fit. During pickup and
+                // set-down hold_lean is zero and the authored path owns the item.
+                const bool handle = r.in.hold_hands==2 && r.in.hold_lean!=0.f && carry::has_handle(sh.item);
+                const float follow = handle ? 1.f : sh.cup_lift;
+                if (follow > 0 && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
                     const int wrist=body_bone("RightHand"), knuckle=body_bone("RightHandMiddle1");
                     if (wrist >= 0 && knuckle >= 0 && size_t(std::max(wrist,knuckle)) < body_Pb_.size()) {
                         const glm::vec3 palm=glm::mix(body_Pb_[size_t(wrist)],body_Pb_[size_t(knuckle)],.8f);
                         const glm::vec3 target=palm+r.in.hold_palm[1]*.028f;
-                        sh.M[3] += glm::vec4((target-r.in.hold_grip[1])*sh.cup_lift,0);
+                        sh.M[3] += glm::vec4((target-r.in.hold_grip[1])*follow,0);
                     }
                 }
                 const int sp2 = anim_set_.runtime->rig()[anim::Role::Spine2];
@@ -4505,6 +4517,7 @@ void VulkanEngine::npc_pose(float dt) {
             {   // the bullet's own push where it struck, on top of the reaction (CharacterAnimator::impact_layer)
                 const glm::mat4 inv = glm::inverse(r.rf.model);
                 d.in.impact_seq = r.in.impact_seq + 1u;
+                d.in.impact_site = site;
                 d.in.impact_point = glm::vec3(inv * glm::vec4(a.hit_pos, 1.0f));
                 d.in.impact_dir = glm::mat3(inv) * a.hit_dir;
                 d.in.impact_power = std::max(a.hit_power, 1.0f);

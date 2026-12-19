@@ -212,6 +212,7 @@ void CharacterAnimator::reset() {
     gun_init_ = l_roll_init_ = false; pole_prev_ok_[0] = pole_prev_ok_[1] = false; stow_w_ = stow_v_ = 0.0f;      // (the weapon holds' eased choices: arms())
     gun_mov_s_ = gun_mov_v_ = gun_rot_s_ = gun_rot_v_ = glm::vec3(0.0f); l_roll_s_ = l_roll_v_ = 0.0f;
     responses_.clear();
+    reaction_ = {};
     yaw_rate_ = prev_yaw_ = time_ = reload_u_ = 0.0f;
     prev_vel_ = glm::vec3(0.0f);
     shot_seq_ = reload_seq_ = 0;
@@ -535,6 +536,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         recovery_time_=effort_=0.f;
         lost_support_=false;
         responses_.clear();
+        reaction_ = {};
         hit_seq_ = in.hit_seq;
         impact_seq_ = in.impact_seq;
         flinch_pitch_ = flinch_pitch_v_ = flinch_roll_ = flinch_roll_v_ = 0.f;
@@ -632,6 +634,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         hit_seq_ = in.hit_seq;
         impact_seq_ = in.impact_seq;
         if (!responses_.empty()) impact_layer(in, dt);
+        reaction_.advance(dt);
         if (flinch_pitch_ || flinch_pitch_v_) decay_spring(flinch_pitch_, flinch_pitch_v_, .09f, dt);
         if (flinch_roll_ || flinch_roll_v_) decay_spring(flinch_roll_, flinch_roll_v_, .09f, dt);
         if (post_lod_ != 3) {
@@ -673,18 +676,22 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     // reach clamp held each foot 0.55 m to the side of his hips all the walk, the figure 18 - 25 degrees over.
     if (authored || !tuning.foot_ik || in.lod > 1)
         for (Lock& l : lock_) l = Lock{};
-    if (in.seated) seated(in);
-    else if (in.action_clip >= 0 && in.action_clip < rt.num_clips()) {
+    if (authored) {
         const bool continuous = have_good_ && !in.teleported && last_mode_==2 &&
             action_clip_==in.action_clip && std::abs(in.action_time-action_last_t_)<.1f;
-        action(in);
+        if (in.seated) seated(in);
+        else action(in);
+        // Keep the response running through clip changes. Resolve the weapon
+        // and any held props against the displaced shoulders on this tick.
+        const bool fit_arms = !in.seated && in.arms_over_clip && in.held!=HeldItem::None && !in.first_person;
+        if (fit_arms) aim_spread(in,true);
+        if (flinch_layer(in) || fit_arms) rt.local_to_model(*ctx_,pose_,model_);
+        impact_layer(in,dt);
         // THE HELD WEAPON'S ARMS OVER THE CLIP (in.arms_over_clip; 2026-12-13, agent "pistol"). The root cause of "the pistol
         // floats under a walk clip": this branch made the whole pose and the weapon chain below (upper_body, arms) ran for
         // locomotion only - no weapon frame was made (the gun was drawn with last frame's or the identity), no hand was
         // fitted. Now the same chain runs on the clip's pose: the aim's upper body as far as the aim is up, then arms().
-        if (in.arms_over_clip && in.held != HeldItem::None && !in.first_person) {
-            aim_spread(in, true);
-            rt.local_to_model(*ctx_, pose_, model_);
+        if (fit_arms) {
             arms(in);
             // A generated torso can cross the wrist solver's branch boundary
             // several times in one turn. Filter the entire chain together
@@ -733,18 +740,14 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         rt.local_to_model(*ctx_, pose_, model_);
     }
     if (tuning.foot_ik && in.lod <= 1) feet(in, v_local, speed, glm::length(a_local));
+    impact_layer(in,dt);
     arms(in);
     if (can_traverse && !stepping) traversal_layer(in, dt);
     rt.local_to_model(*ctx_, pose_, model_);
     if (tuning.debug_head) dbg_.head_stage[3] = head_pitch_on_chest();      // (+ the shouldered pose)
     }
-    // Seated and authored poses bypass upper_body(). Keep the same spring
-    // running across mode changes, without replaying a hit on returning to gait.
-    if (authored && flinch_layer(in))
-        rt.local_to_model(*ctx_,pose_,model_);
     rest_layer(in);                       // (forearms on a counter in front: hold_layer.cpp)
     hold_layer(in, dt);                   // (hands on what is carried: hold_layer.cpp)
-    impact_layer(in, dt);                 // (a bullet's push: below)
     if (in.traffic.weight>0 && !in.seated && !in.first_person && !in.swimming && in.dying<=0 && in.injury.low<.1f)
         traffic_layer(in);
     if (in.injury.weight > 0.f && !in.seated && !in.first_person && !in.swimming && in.dying <= 0.f)
@@ -2202,15 +2205,22 @@ bool CharacterAnimator::flinch_layer(const CharacterAnimationInput& in) {
         hit_seq_=in.hit_seq;
         if (changed && in.hit_power>0.f) {
             const float kHalf = 0.09f;
-            const float peak = tuning.flinch * std::clamp(in.hit_power, 0.2f, 2.0f);
-            const float kickv = peak * (4.0f * 0.69314718f / kHalf * 0.5f) * 2.7182818f;
             glm::vec2 d(in.hit_dir.x, in.hit_dir.z);
             const float dl = glm::length(d);
             d = dl > 1e-4f ? d / dl : glm::vec2(0.0f, 1.0f);
+            float peak = tuning.flinch * std::clamp(in.hit_power, 0.2f, 2.0f);
+            if (!in.first_person && !in.impact_limp && (in.vehicle_bump || in.impact_site.zone!=bodyhit::Zone::None)) {
+                peak *= reaction_.start(in.impact_site,in.vehicle_bump,d,in.impact_point.x,
+                                        peak/.22f,in.variation,in.hit_seq);
+            } else {
+                dip_v_ += 0.03f * (4.0f * 0.69314718f / kDipHalflife * 0.5f) * 2.7182818f;
+            }
+            const float kickv = peak * (4.0f * 0.69314718f / kHalf * 0.5f) * 2.7182818f;
             flinch_pitch_v_ = std::clamp(flinch_pitch_v_ + d.y * kickv, -3.0f * kickv, 3.0f * kickv);
             flinch_roll_v_ = std::clamp(flinch_roll_v_ + d.x * kickv, -3.0f * kickv, 3.0f * kickv);
-            dip_v_ += 0.03f * (4.0f * 0.69314718f / kDipHalflife * 0.5f) * 2.7182818f;
         }
+        reaction_.advance(dt);
+        const bool catch_weight = reaction_.active() && !in.first_person;
         decay_spring(flinch_pitch_, flinch_pitch_v_, 0.09f, dt);
         decay_spring(flinch_roll_, flinch_roll_v_, 0.09f, dt);
         if (std::abs(flinch_pitch_) + std::abs(flinch_roll_) > 1e-4f) {
@@ -2221,7 +2231,35 @@ bool CharacterAnimator::flinch_layer(const CharacterAnimationInput& in) {
             const float share=(in.first_person ? .35f : 1.f)*limit;
             const glm::quat q = glm::angleAxis(-flinch_roll_ * share, glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(flinch_pitch_ * share);
             rotate_in_model(rig[Role::Spine1], q);
-            if (!in.first_person) rotate_in_model(rig[Role::Head], glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), q, 0.6f));
+            // The head initially trails the shoulders, then the chin tucks.
+            if (!in.first_person) rotate_in_model(rig[Role::Head], glm::slerp(glm::quat(1,0,0,0), q, catch_weight ? -.36f : .6f));
+            if (!catch_weight) return true;
+        }
+        if (catch_weight) {
+            const auto roll=[](float angle) { return glm::angleAxis(angle,glm::vec3(0,0,1)); };
+            const auto bend=[&](Role role,glm::quat delta) {
+                if (rig[role]>=0) rotate_in_model(rig[role],delta);
+            };
+            // Yield through the lower back first. A low crawl or the release
+            // into a fall takes over progressively from this standing response.
+            const float w = (1.f-smooth01(in.injury.low))*(1.f-smooth01(in.fall_phase));
+            const float fold=w*reaction_.fold(), twist=w*reaction_.twist(), lean=w*reaction_.lean();
+            bend(Role::Spine, roll(lean*.53f)*rot_x(-fold*.58f));
+            bend(Role::Spine1, quat_yaw(twist*.45f)*rot_x(-fold*.42f));
+            bend(Role::Spine2, roll(lean*.47f)*quat_yaw(twist*.55f));
+            bend(Role::Neck, quat_yaw(-twist*.42f)*rot_x(-w*reaction_.tuck()+fold*.21f));
+            // Let the later hand constraints own a prop or a wheel. Leave
+            // the opposite hand free to brace even if one hand is occupied.
+            if (!in.seated && in.held==HeldItem::None && in.traffic.weight<=0.f) {
+                for (int i=0;i<2;++i) {
+                    if ((in.hold_hands|in.rest_hands)&(1<<i)) continue;
+                    const float arm=w*reaction_.guard(i);
+                    const float side=i ? 1.f : -1.f;
+                    bend(i ? Role::RightShoulder : Role::LeftShoulder,roll(side*.16f*arm));
+                    bend(i ? Role::RightArm : Role::LeftArm,roll(side*.13f*arm)*rot_x(.24f*arm));
+                    bend(i ? Role::RightForeArm : Role::LeftForeArm,quat_yaw(side*.42f*arm)*rot_x(.86f*arm));
+                }
+            }
             return true;
         }
     }
@@ -2298,7 +2336,7 @@ void CharacterAnimator::fall_layer(const CharacterAnimationInput& in) {
 // to the head snaps it back, one to a shoulder twists the trunk, one low on a leg buckles the
 // knee, one in the chest bends the spine at every vertebra a little. Then each springs back as
 // muscles hold it - quickly, a little past and back - or, dying, hardly: the blow goes on into
-// the fall (npc_dying_pose hands the parts' motion on to the ragdoll). In every mode, last of all.
+// the fall (npc_dying_pose hands the parts' motion on to the ragdoll). Resolve hand targets afterwards.
 void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt) {
     const IAnimationRuntime& rt = *set_.runtime;
     const SkeletonDef& sk = rt.skeleton();
@@ -2308,12 +2346,15 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
         const float dl = glm::length(in.impact_dir);
         if (in.impact_power > 0.0f && dl > 1e-4f && model_.size() == nb) {
             const glm::vec3 P = in.impact_point, d = in.impact_dir / dl;
-            // the bone struck: the one whose span (its joint to a child's) passes nearest
-            int best = -1;
+            const auto role = struck_joint(in.impact_site.zone);
+            int best = role==Role::Count ? -1 : rt.rig()[role];
+            // Only unclassified events need a search. The root-to-hips
+            // transform spans empty space between the legs.
+            const bool search = best<0 && !in.vehicle_bump;
             float bd = 1e9f;
-            for (size_t c = 0; c < nb; ++c) {
+            for (size_t c = 0; search && c < nb; ++c) {
                 const int p = sk.parents[c];
-                if (p < 0) continue;
+                if (p < 0 || p==rt.rig()[Role::Root]) continue;
                 const glm::vec3 a(model_[size_t(p)][3]), ab = glm::vec3(model_[c][3]) - a;
                 const float l2 = glm::dot(ab, ab);
                 if (l2 < 0.03f * 0.03f) continue;                       // (fingers, the face's small bones)
@@ -2322,7 +2363,12 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
                 const float dd = glm::dot(delta, delta);
                 if (dd < bd) { bd = dd; best = p; }
             }
-            if (best >= 0) {
+            // Let the weight shift and flinch take the blow on constrained
+            // limbs. Local torque would pull the foot or wrist off its target.
+            const bool constrained = !in.impact_limp && (in.impact_site.leg() ||
+                (in.impact_site.arm() && (in.seated || in.held!=HeldItem::None ||
+                    ((in.hold_hands|in.rest_hands)&(in.impact_site.side()>0 ? 2 : 1)))));
+            if (best >= 0 && !constrained) {
                 // (J: a rifle bullet's push, as a game shows it - the momentum itself, 3.6 N s,
                 //  would hardly be seen; the bones' "reach" is in m^2 plus a stiffness at the joint)
                 const glm::vec3 J = d * (3.0f * std::min(in.impact_power, 3.0f));
@@ -2330,7 +2376,7 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
                 for (int j = best, depth = 0; j >= 0 && depth < 6; j = sk.parents[size_t(j)], ++depth) {
                     // Preserve the stance of a living character. Rotating
                     // the pelvis after foot IK would drag both feet sideways.
-                    if (!in.impact_limp && j==rt.rig()[Role::Hips]) break;
+                    if (j==rt.rig()[Role::Root] || (!in.impact_limp && j==rt.rig()[Role::Hips])) break;
                     const glm::vec3 r = P - glm::vec3(model_[size_t(j)][3]);
                     auto it = std::find_if(responses_.begin(), responses_.end(),
                         [j](const JointResponse& response) { return response.joint == j; });
@@ -2791,9 +2837,24 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     spring_to(pelvis_ik_, pelvis_ik_v_, lowest, 0.08f, dt);
     // Compress after computing locks so the extra knee bend cannot change
     // the stride limit and force a planted foot to release early.
-    const float offset = pelvis_ik_ - balance_.load.x;
-    if (std::abs(offset) > 1e-4f) {
+    float offset = pelvis_ik_ - balance_.load.x;
+    float shift = 0.f;
+    if (reaction_.active() && on_ground && !in.first_person && air_.phase==AirPhase::Ground) {
+        // Move the hips only after capturing both ankle targets. The other
+        // leg takes the weight while the original stride continues.
+        const float amount=w*(1.f-smooth01(in.injury.low))*(1.f-smooth01(in.fall_phase))*
+                           (1.f-.52f*smooth01(speed/5.f));
+        const float sink=std::min(amount*reaction_.sink(),std::max(0.f,hipP.y+offset-.42f));
+        shift=amount*reaction_.shift()*smooth01(sink/.022f);
+        offset-=sink;
+    }
+    if (std::abs(offset)+std::abs(shift) > 1e-4f) {
         pose_[size_t(hips)].t.y += offset;
+        if (shift!=0.f) {
+            const int parent=rt.skeleton().parents[hips];
+            const glm::vec3 delta(shift,0,0);
+            pose_[size_t(hips)].t += parent<0 ? delta : glm::transpose(glm::mat3(model_[parent]))*delta;
+        }
         rt.local_to_model(*ctx_, pose_, model_, hips);
     }
     for (int side = 0; side < 2; ++side) {
