@@ -8,6 +8,24 @@
 using namespace vibe::game::worldmap;
 using Catch::Matchers::WithinAbs;
 
+TEST_CASE("The map handles an absent pointer, odd legend counts and shared player positions", "[map]") {
+    const glm::vec2 size(960,540);
+    CHECK_FALSE(pointer_on_map({-3.4e38f,-3.4e38f},size));
+    CHECK_FALSE(pointer_on_map({960,400},size));
+    CHECK(pointer_on_map({480,270},size));
+    CHECK(legend_rows(17)==9);
+    CHECK(legend_rows(4)==2);
+    std::vector<glm::vec4> occupied{{0,300,256,540}};
+    for (int i=0;i<6;++i) {
+        const auto tag=player_tag({25,465},106,size,.6f,occupied);
+        CHECK(tag.y>=0);
+        CHECK(tag.y+16<540);
+        for (auto r:occupied)
+            REQUIRE((tag.x>=r.z || tag.x+106<=r.x || tag.y>=r.w || tag.y+15.6f<=r.y));
+        occupied.emplace_back(tag.x,tag.y,tag.x+106,tag.y+15.6f);
+    }
+}
+
 TEST_CASE("Other players retain their bearing at the rim and show heading in range", "[map]") {
     const auto near=contact({4,3},0,{1,0},2,{90,90},true);
     CHECK_FALSE(near.beyond);

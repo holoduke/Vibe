@@ -20,6 +20,32 @@
 
 namespace vibe::game::worldmap {
 
+constexpr int legend_rows(int count) { return (count+1)/2; }
+
+inline bool pointer_on_map(glm::vec2 p,glm::vec2 size) {
+    // The UI can send a large negative position while the cursor is absent.
+    return p.x>=0 && p.y>=0 && p.x<size.x && p.y<size.y;
+}
+
+// Each side has a column of possible labels. Try both sides before
+// moving down or up so names sharing one vehicle remain grouped.
+inline glm::vec2 player_tag(glm::vec2 at,float width,glm::vec2 size,float s,
+                            const std::vector<glm::vec4>& occupied) {
+    const float top=4*s, bottom=std::max(top,size.y-64*s);
+    const float right=at.x+18*s, left=at.x-18*s-width;
+    for (int j=0;j<=int(size.y/(14*s))+2;++j) {
+        const float y=at.y-13*s+float((j+1)/2)*(j%2 ? 28*s : -28*s);
+        if (y<top || y>bottom) continue;
+        for (const float x:{right,left}) {
+            if (x<4*s || x+width>size.x-4*s) continue;
+            if (std::none_of(occupied.begin(),occupied.end(),[&](glm::vec4 t) {
+                return x<t.z && x+width>t.x && y<t.w && y+26*s>t.y;
+            })) return {x,y};
+        }
+    }
+    return {std::clamp(right,0.f,std::max(0.f,size.x-width)),std::clamp(at.y-13*s,top,bottom)};
+}
+
 struct Contact {
     glm::vec2 offset, direction;
     bool beyond;

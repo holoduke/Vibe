@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Player markers](systems/gameplay.md#multiplayer-map-and-radar) keep names clear of map controls and the legend gives waypoints a separate row.
+
 - 2026-12-19. The [GH-08](systems/places.md#gh-08-regional-jet) carries a passenger through departure. The [parachute](systems/gameplay.md#player-parachute) has a denser canopy and repeated release and deployment.
 
 - 2026-12-19. [Rocket exhaust](systems/rendering.md#rocket-exhaust) drives near-pad fluid flow and a separate trail shader. [Lamp selection](systems/rendering.md#lamp-selection) shares render scratch storage and a single room-light ordering pass.

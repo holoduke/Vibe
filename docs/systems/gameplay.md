@@ -4,6 +4,8 @@
 
 ## Multiplayer map and radar
 
+The map uses its centre for the coordinates while the pointer is unavailable. Each legend section starts on its own row. Player labels try both sides before moving vertically to avoid the local arrow, other names and the map panels.
+
 The full map and the rotating radar use fresh interpolated remote positions. A filled mint marker shows heading. A hollow marker points to someone beyond the edge. The full map includes player names or fallback numbers and horizontal distances on the home island. [Contact projection](../../src/game/world_map.h) is shared by the two views. The radar leaves space around the local arrow for people standing nearby.
 
 ## Player parachute

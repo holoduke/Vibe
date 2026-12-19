@@ -891,7 +891,8 @@ void VulkanEngine::build_map_ui() {
     const auto& spots = pause_spots();
     int hover_poi = -1;
     const bool pad = in_using_pad_;
-    const ImVec2 cursor = pad ? mid : io.MousePos;
+    const bool mouse=wm::pointer_on_map({io.MousePos.x,io.MousePos.y},{W,H});
+    const ImVec2 cursor = pad || !mouse ? mid : io.MousePos;
     if (M.open) {
         const glm::vec2 rel(cursor.x - mid.x, cursor.y - mid.y);
         // wheel: zoom to the cursor, smooth
@@ -919,7 +920,8 @@ void VulkanEngine::build_map_ui() {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) M.wp_on = false;
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadBack, false)) { map_set_open(false); }
         // mouse: drag pans
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { M.pressed = true; M.dragging = false; M.press_at = io.MousePos; }
+        if (!mouse) M.pressed=M.dragging=false;
+        if (mouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { M.pressed = true; M.dragging = false; M.press_at = io.MousePos; }
         if (M.pressed && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             if (!M.dragging && (std::abs(io.MousePos.x - M.press_at.x) + std::abs(io.MousePos.y - M.press_at.y)) > 5.0f) M.dragging = true;
             if (M.dragging) M.view.centre -= glm::vec2(io.MouseDelta.x, io.MouseDelta.y) * M.view.mpp;
@@ -985,7 +987,7 @@ void VulkanEngine::build_map_ui() {
     const int show_rank = V.mpp > 10.0f ? 0 : V.mpp > 5.0f ? 1 : V.mpp > 2.5f ? 3 : 9;
     const float ir = 11.0f * s;
     // hover: the nearest within reach of the cursor
-    {
+    if (pad || mouse) {
         float best = (pad ? 26.0f : 18.0f) * s;
         for (size_t i = 0; i < pts.size(); ++i) {
             if (pts[i].kind == wm::Poi::Travel && V.mpp > 8.0f) continue;
@@ -1041,15 +1043,19 @@ void VulkanEngine::build_map_ui() {
         }
         const auto label=name+distance;
         const float width=fs->CalcTextSizeA(16*s,1e9f,0.f,label.c_str()).x+16*s;
-        const float x=q.x+width+28*s<W ? q.x+18*s : q.x-18*s-width;
-        float y=q.y-13*s;
-        for (size_t j=0;j<=2*tags.size();++j) {
-            y=q.y-13*s+float((j+1)/2)*(j%2 ? 28*s : -28*s);
-            if (y<4*s || y>H-64*s) continue;
-            if (std::none_of(tags.begin(),tags.end(),[&](glm::vec4 t) {
-                return x<t.z && x+width>t.x && y<t.w && y+26*s>t.y;
-            })) break;
+        if (tags.empty()) {
+            tags.reserve(4+net_->players().size());
+            tags.emplace_back(0,0,365*s,145*s);
+            tags.emplace_back(0,H-365*s,425*s,H);
+            tags.emplace_back(W-120*s,0,W,110*s);
+            tags.emplace_back(W-255*s,H-185*s,W,H-125*s);
+            if (home) {
+                const ImVec2 local=to(me);
+                tags.emplace_back(local.x-16*s,local.y-16*s,local.x+16*s,local.y+16*s);
+            }
         }
+        const auto tag=wm::player_tag({q.x,q.y},width,{W,H},s,tags);
+        const float x=tag.x,y=tag.y;
         tags.emplace_back(x,y,x+width,y+26*s);
         const auto ink=col_a(IM_COL32(6,23,31,232),A);
         dl->AddLine(q,{x>q.x ? x : x+width,y+13*s},ink,1.8f*s);
@@ -1105,7 +1111,7 @@ void VulkanEngine::build_map_ui() {
             const int sp = pts[size_t(hover_poi)].spot;
             map_set_open(false);
             if (menu_travel_to(sp)) log::infof("[map] travel to %s", spots[size_t(sp)].name.c_str());
-        } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || (pad && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false))) {
+        } else if ((mouse && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || (pad && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false))) {
             const glm::vec2 w = wm::to_world(V, glm::vec2(cursor.x - mid.x, cursor.y - mid.y));
             if (M.wp_on && glm::length(glm::vec2(to(M.wp).x - cursor.x, to(M.wp).y - cursor.y)) < 18.0f * s) M.wp_on = false;
             else { M.wp_on = true; M.wp = w; log::infof("[map] waypoint at (%.0f, %.0f)", double(w.x), double(w.y)); }
@@ -1159,7 +1165,8 @@ void VulkanEngine::build_map_ui() {
                                                                         { wm::RoadClass::Dirt, "Dirt road" }, { wm::RoadClass::RaceTrack, "Race track" } };
         const float row = 25.0f * s, x0 = 40.0f * s;
         const int n = int(sizeof(kinds) / sizeof(kinds[0])), nr = int(sizeof(roads) / sizeof(roads[0]));
-        const float h = row * float(n / 2 + nr / 2 + 1) + 40.0f * s, w = 380.0f * s;
+        const int poi_rows=wm::legend_rows(n);
+        const float h = row * float(poi_rows + wm::legend_rows(nr)) + 50.0f * s, w = 380.0f * s;
         const float y0 = H - 40.0f * s - h;
         chrome(ImVec2(x0 - 16.0f * s, y0), ImVec2(x0 + w, y0 + h));
         hud::spaced(dl, fs, 15.0f * s, ImVec2(x0, y0 + 11.0f * s), dim, "LEGEND", A);
@@ -1169,7 +1176,7 @@ void VulkanEngine::build_map_ui() {
             dl->AddText(fs, 16.0f * s, ImVec2(x + 28.0f * s, y), white, wm::poi_legend(kinds[i]));
         }
         for (int i = 0; i < nr; ++i) {
-            const float x = x0 + float(i % 2) * 190.0f * s, y = y0 + 40.0f * s + row * float(n / 2 + i / 2);
+            const float x = x0 + float(i % 2) * 190.0f * s, y = y0 + 40.0f * s + row * float(poi_rows + i / 2);
             const Style st = road_style(roads[i].first);
             dl->AddLine(ImVec2(x, y + 9.0f * s), ImVec2(x + 22.0f * s, y + 9.0f * s), col_a(st.casing, A), 7.0f * s);
             dl->AddLine(ImVec2(x + 1.0f * s, y + 9.0f * s), ImVec2(x + 21.0f * s, y + 9.0f * s), col_a(st.fill, A), 4.5f * s);
