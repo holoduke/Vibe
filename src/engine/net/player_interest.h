@@ -40,8 +40,15 @@ class PlayerInterest {
     uint32_t cursor_ = 0;
     bool wrap_ = false;
     std::array<uint32_t,kPsSlots> previous_{};
+    std::array<uint32_t,2*kPsSlots> retry_{};
+    int pending_ = 0;
     struct Rank { float score; int index; };
 public:
+    void missed(uint32_t id) {
+        if (id && pending_ < int(retry_.size()) &&
+            std::find(retry_.begin(),retry_.begin()+pending_,id) == retry_.begin()+pending_)
+            retry_[pending_++] = id;
+    }
     struct Selection {
         PsView eye{};
         PlayerFeed::Subject subjects[kPsSlots]{};
@@ -56,6 +63,7 @@ public:
         }
         const int n = list.size() - (me>=0);
         if (n <= kPsSlots) {
+            pending_ = 0;
             for (int i=0; i<list.size(); ++i)
                 if (i!=me) out.subjects[out.count++] = list[i].subject;
             return;
@@ -97,6 +105,30 @@ public:
             chosen[i]=true;
             out.subjects[out.count++]=list[i].subject;
             previous_[j]=list[i].subject.id;
+        }
+        // Repair from the current roster, after the close group. Reserve at
+        // least half of the rotation for new arrivals even on a bad link.
+        if (pending_) {
+            const int limit = fast + std::min(3, (kPsSlots-fast)/2);
+            int used = 0;
+            while (used < pending_ && out.count < limit) {
+                const uint32_t id = retry_[used++];
+                int lo = 0, hi = list.size();
+                while (lo < hi) {
+                    int mid = (lo + hi) / 2;
+                    if (list[mid].subject.id < id) lo = mid + 1;
+                    else hi = mid;
+                }
+                if (lo == list.size() || list[lo].subject.id != id || lo == me || chosen[lo]) continue;
+                chosen[lo] = true;
+                auto& s = out.subjects[out.count++];
+                s = list[lo].subject;
+                s.rotating = true;
+            }
+            if (used) {
+                pending_ -= used;
+                for (int i=0; i<pending_; ++i) retry_[i] = retry_[i+used];
+            }
         }
         for (int j=0; j<list.size() && out.count<kPsSlots; ++j) {
             const int i=(start+j)%list.size();

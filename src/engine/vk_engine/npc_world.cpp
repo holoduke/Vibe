@@ -4,8 +4,7 @@
 // it). This file gives it its site and its road, steps it, and shows what it says:
 //   * people as the soldiers other players are - the same animator, skinned mesh and draw
 //     (multiplayer.cpp mp_pose_avatars is the pattern) - walking, standing, or sitting with the
-//     animator's seat pose. Only the nearest are posed and drawn: the frame has a bone palette
-//     for 48 bodies in all (kSkinCharacters), shared with the players and the fallen.
+//     animator's seat pose. The frame reserves space for these NPCs alongside a full player roster.
 //   * cars as cars without physics (jeep.cpp npc_cars_place: a body matrix and rolling wheels,
 //     as another machine's car is shown).
 #include "game/showcase.h"
@@ -227,7 +226,7 @@ namespace vibe {
 std::vector<std::vector<glm::vec3>> mall_bus_routes();                                  // (places/crossings.cpp)
 
 namespace {
-constexpr int   kNpcBodies = 40;           // posed and drawn at most (of the 48 a frame can skin; 28 until the pavilion and the pad had people)
+constexpr int   kNpcBodies = 40;           // nearest NPC bodies posed and drawn
 constexpr float kNpcBodyReach = 150.0f;    // metres from the eye
 constexpr float kNpcCarBodyReach = 90.0f; // ... for those who sit in a car
 

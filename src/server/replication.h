@@ -197,6 +197,9 @@ class ClientRep {
     ClientRep();
     // His rate in bits a second (the packets' bytes; kBudgetBps unless set). A packet is never over kBudget bytes.
     void set_budget(uint32_t bits_per_s) { bps_ = bits_per_s < 8000u ? 8000u : bits_per_s; }
+    // At 10 Hz an idle region can skip two ticks. Keep the next heartbeat
+    // clear of the 1.2 s prediction limit even if two beats are dropped.
+    void set_large_session(bool large) { beat_interval_ = large ? 250u : kBeatMs; }
     // One packet for this client: `ents` is the whole world, `who` the client, `t_ms` the server's time the
     // entities are as of, `now_ms` the server's time now. False: nothing to tell (out is empty). `budget`: this
     // packet's size at most, whatever the rate has saved up (0: the rate decides).
@@ -241,11 +244,18 @@ class ClientRep {
     std::vector<uint16_t> slot_of_;                  // by key: its slot (0xFFFF: none)
     std::vector<Rec> rec_;                           // by slot
     std::vector<uint16_t> active_, removes_;         // slots
+    // Reused by this connection only. A host builds different connections
+    // concurrently from one immutable snapshot.
+    struct Cand { float pri; uint32_t i; uint16_t slot; bool dyn, slow; float tol; uint8_t why; };
+    std::vector<Cand> candidates_;
+    std::vector<uint16_t> next_active_;
+    std::vector<uint8_t> body_, record_;
     int      low_free_ = 0, high_ = 0;               // (no free slot below low_free_; no slot in use at or above high_)
     Sent     ring_[64];
     uint16_t seq_ = 0;
     uint32_t epoch_ = 0;
     uint32_t bps_ = kBudgetBps;
+    uint32_t beat_interval_ = kBeatMs;
     double   tokens_ = double(kBudget), last_ms_ = -1.0, beat_ms_ = -1e12;
     Stats    stats_{};
 };
@@ -277,6 +287,9 @@ class Replica {
     void sample(double now_ms, Cls cls, std::vector<Shown>& out) const;
     size_t known() const { return live_.size(); }
     uint32_t packets() const { return packets_; }
+    // History storage actually allocated, for the headless capacity run.
+    size_t history_bytes() const { return e_.capacity() * sizeof(E); }
+    static constexpr size_t history_stride() { return sizeof(E); }
     double newest_ms() const { return newest_; }      // the stamp of the newest packet taken in
 
    private:
@@ -284,15 +297,16 @@ class Replica {
     struct Snap { double t = 0.0, from = 0.0; Motion m{}; uint8_t dyn[2] = { 0, 0 }; bool cut = false; float blend = float(kBlendMs); };
     struct Slow { uint8_t b[kSlowMax] = {}; uint8_t n = 0, tick = 0; double t = 0.0; bool have = false; };
     struct E {
-        bool live = false;
         Snap s[kSnaps]; int n = 0;        // oldest first
         Slow cur, prev;
         uint8_t sub = 0;
         bool rolls = false;
-        uint16_t slot = 0xFFFF;
     };
     void drop(uint16_t key);
-    std::vector<E> e_;                    // by key
+    // The full key space is sparse. Only allocate six poses and both slow
+    // states for slots actually reached by this connection.
+    std::vector<E> e_;                    // by slot
+    std::vector<uint16_t> key_slot_;      // by key, kNone when absent
     std::vector<uint16_t> slot_key_;      // by slot: the entity it names (0xFFFF: none)
     std::vector<uint16_t> live_;
     uint16_t last_seq_ = 0;

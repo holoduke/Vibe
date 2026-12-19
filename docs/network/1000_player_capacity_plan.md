@@ -1,6 +1,8 @@
 # 1,000 players in one world — capacity audit (Phase S0)
 
-Status: **audit only.** Nothing in this document makes the game support 1,000 players. It records
+**Historical audit.** For current limits, measurements and the 200-client test, see
+[Large multiplayer sessions](../systems/networking.md#large-multiplayer-sessions).
+The following describes the earlier eight-player design. It records
 what the netcode is, what was measured, what follows by arithmetic from the code, what cannot be
 known yet, and the order in which it would have to be built. 1,000-player support is not complete
 and is not claimed.

@@ -2,9 +2,58 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Large multiplayer sessions
+
+The game host runs the shared world. A room has 240 places including its host. The host must stay in the game. Use the same build and world data on all machines. For a trusted LAN, set one of these environment variables in the PowerShell window that starts each game. Substitute the host computer's LAN IPv4 address. Leave both unset for normal discovery.
+
+On the host, from the project root, run
+
+```powershell
+$env:VIBE_NET_LISTEN = '192.168.1.50:47778'
+& .\build\vibe.exe
+```
+
+On each joining computer, from the project root, run
+
+```powershell
+$env:VIBE_NET_JOIN = '192.168.1.50:47778'
+& .\build\vibe.exe
+```
+
+Use a shared free-roam session. Solo events can delay joining. Direct sessions skip beacons and elections. A direct client takes one ephemeral socket and retries only its configured host. The listener checks the direct handshake and the build's protocol version. Movement and some hit decisions still come from the client. The game has no public matchmaking or account verification. Keep this mode on a trusted network.
+
+Every 100 ms the host captures one world. For 16 or more viewers the frame workers encode independent snapshots in batches of eight. Each viewer keeps a separate budget, history and acknowledgements. ENet sends them on the owning thread after the workers finish. Clients allocate interpolation history by the highest slot used, with a small index for the full key space. A slot change clears both pose history and appearance. NPCs, vehicles and objects outside a viewer's interest area can be absent until they are relevant again.
+
+Direct hosts send compact player snapshots. A new slot occupant uses the ordinary state delta against a known zero state, so a dropped packet cannot leave the new player using the old occupant's fields. The normal discovered session retains its original packet type. The 16 slots are reused per packet. See [Player interest and social cues](#player-interest-and-social-cues) for the rotation rule.
+
+Direct clients add a two-byte receipt mask to their own player update. The host can distinguish a lost rotation from a missing acknowledgement, even across a sequence wrap. It selects the latest state of the affected players again, keeping the close group and at least half the rotating slots for regular updates. Up to 32 missing players can wait for a retry. A slow connection cannot grow this queue indefinitely. In rooms with at least 16 viewers, an idle area with active entities sends an eight-byte heartbeat after 250 ms, normally on the third world tick.
+
+The bone buffer holds 320 characters per frame. Visible network players are ranked by distance and recent interactions. The first 12 can use the full solver, the next 24 use at most the middle solver, and other visible players use cheaper poses. Close reactions keep priority. Distant players reuse poses for one or two frames on staggered schedules while the root transform continues moving. NPCs retain their own selection of up to 40 nearby animated bodies.
+
+### Reproduce the load test
+
+Build the game and server with `bash tools/dev/bld.sh --tests=transport,interest,server,netint`. From the project root run `bash tools/dev/net_crowd.sh cluster` for the filling station and `bash tools/dev/net_crowd.sh spread` for four districts. Each starts one hidden game through the usual lock. `VIBE_TEST_NET_HOST=0` binds only an ephemeral loopback port for this automated run. `vibe_server --crowd` runs the 200 moving client sessions on the same PC. The script prints the two log paths in `build/trshot`.
+
+The game reports present, visible and drawn players. Each client owns a real ENet connection and a separate replica. Once per second from second five, the runner checks membership, fresh player states, receipt of NPC snapshots and agreement on at least one nearby person's ID, appearance and position within 75 cm per district. It reports invalid snapshots, reconnections and the longest interval between snapshots. A test failure returns a nonzero exit code.
+
+To simulate a worse link in both directions, run `VIBE_NET_LAG=40 VIBE_NET_LOSS=2 bash tools/dev/net_crowd.sh spread` in Git Bash. This delays outgoing messages by 40 ms on each end and drops 2% of unreliable messages. It does not simulate congestion on a shared uplink.
+
+### Measurements on 2026-12-19
+
+One game at 1920 × 1080 with a 0.74 render scale hosted 200 clients for 20 seconds on the same PC. The two runs below used identical checks. Each client had 200 other players including the host. A fresh player has a decoded state and a presence update less than two seconds old.
+
+| Test | Passed samples | Visible players drawn on host | World packets decoded | Longest world packet gap | Median GPU frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Filling station | 16/16 | 200/200 | 37,218 | 301 ms | 13.35 ms |
+| Four districts, 40 ms each way, 2% loss | 16/16 | 50/50 | 29,146 | 734 ms | 12.22 ms |
+
+Neither run recorded a reconnect or an invalid world snapshot. In the filling station run the host sent about 2.5 MB/s of game payload. The player stream alone went from roughly 3.58 MB/s in the first crowded run to 2.28 MB/s with compact names. The largest client interpolation history in either final run was 162 KiB for 384 slots. This excludes the key index and the rest of the client. The previous history allocated all 24,576 keys at startup.
+
+Only the host rendered the scene. The test clients walk and decode world state. Real internet links, extended sessions, concurrent vehicle damage, combat and 200 separate rendering machines still need field tests. Actual upload requirements include transport headers and retransmissions.
+
 ## Connection lifetime
 
-The current wire version is 64. Use matching builds. The changes from 2026-12-18
+The wire version is defined in `src/engine/net/net_state.h`. Use matching builds. The changes from 2026-12-18
 keep the packet formats and the existing 16-slot player stream.
 
 The reliable hello assigns a local generation to each player. A new connection

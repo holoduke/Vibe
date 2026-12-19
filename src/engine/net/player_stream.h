@@ -258,7 +258,7 @@ inline bool ps_carry_right(const PackedState& sent, const PackedState& cur, doub
 constexpr int kPsSlots = 16;              // players one receiver is told of (a slot is 4 bits)
 constexpr int kPsRing = 32;               // packets back a difference may reach
 struct PsEntry { uint32_t id = 0; uint32_t t = 0; PackedState s{}; };      // (id 0: nobody)
-struct PsSnap { bool have = false; uint8_t seq = 0; uint16_t alive = 0; PsEntry e[kPsSlots]; };
+struct PsSnap { bool have = false; uint8_t seq = 0; uint16_t alive = 0, rotating = 0; PsEntry e[kPsSlots]; };
 
 // THE SENDER'S SIDE, one per receiver (the host: one per client, every other player in it; a client: one, itself).
 class PlayerFeed {
@@ -269,11 +269,12 @@ class PlayerFeed {
     // due. `now_ms`: this machine's clock; `head_t`: the session's time the packet is stamped with (a state's own
     // time goes as milliseconds before it); `him`: the receiver; `peer_ack`: the newest packet of HIS stream this
     // machine has taken in (PlayerRx::ack), which rides along.
-    bool build(double now_ms, uint32_t head_t, const PsView& him, const Subject* subj, int n, bool peer_ack_ok, uint8_t peer_ack, std::vector<uint8_t>& out) {
+    bool build(double now_ms, uint32_t head_t, const PsView& him, const Subject* subj, int n, bool peer_ack_ok, uint8_t peer_ack, std::vector<uint8_t>& out, bool compact_names = false) {
         out.clear();
         const PsSnap* base = nullptr;
         if (acked_ok_ && uint8_t(seq_ + 1 - acked_) <= kPsRing - 2) { const PsSnap& b = ring_[acked_ % kPsRing]; if (b.have && b.seq == acked_) base = &b; }
         PsSnap next = base ? *base : PsSnap();
+        next.rotating = 0;
         struct Rec { int slot; bool named; uint32_t back; bool thin; const PackedState* b; StateDelta d; const Subject* s; int band; };
         Rec recs[kPsSlots];
         int n_rec = 0;
@@ -285,6 +286,7 @@ class PlayerFeed {
             if (slot < 0 || (used & (1u << slot))) continue;
             used |= uint16_t(1u << slot);
             if (S.alive) alive |= uint16_t(1u << slot);
+            if (S.rotating) next.rotating |= uint16_t(1u << slot);
             Slot& L = slot_[slot];
             const bool named = !base || base->e[slot].id != S.id;
             const PackedState* b = named ? nullptr : &base->e[slot].s;
@@ -328,17 +330,24 @@ class PlayerFeed {
         w.flag(alive_ch);
         if (alive_ch) w.put(alive, kPsSlots);
         w.put(uint32_t(n_rec), 5);
+        const PackedState empty{};
         for (int k = 0; k < n_rec; ++k) {
-            const Rec& r = recs[k];
+            Rec& r = recs[k];
             w.put(uint32_t(r.slot), 4);
             w.flag(r.named);
             if (r.named) w.put(r.s->id, 32);
             w.flag(r.thin);
             w.flag(r.back != 0);
             if (r.back) w.put(r.back, 11);
-            state_write(w, r.b, r.s->s, r.named ? nullptr : &r.d);
+            // Rotating slots rarely have a usable baseline. Encode a new name
+            // against a known zero state, independent of any previous occupant.
+            if (r.named && compact_names) {
+                r.b = &empty;
+                r.d = state_delta(empty, r.s->s);
+            }
+            state_write(w, r.b, r.s->s, r.b ? &r.d : nullptr);
             PsEntry& e = next.e[r.slot];
-            e.id = r.s->id; e.t = r.s->t; e.s = r.named ? r.s->s : r.d.as_read;
+            e.id = r.s->id; e.t = r.s->t; e.s = r.b ? r.d.as_read : r.s->s;
             Slot& L = slot_[r.slot];
             L.last = e; L.have = true; L.sent_ms = now_ms;
             ++stats_.records; ++stats_.by_band[r.band & 3];
@@ -358,6 +367,25 @@ class PlayerFeed {
         if (acked_ok_ && int8_t(uint8_t(seq - acked_)) <= 0) return;      // (an older word)
         if (int8_t(uint8_t(seq_ - seq)) < 0) return;                       // (of a packet not sent yet)
         acked_ = seq; acked_ok_ = true;
+    }
+    // The highest ACK alone cannot distinguish a lost snapshot from a lost
+    // reply. The receiver also reports the preceding fifteen arrivals. Only
+    // request fresh states for gaps crossed by this ACK, never replay old poses.
+    template<class Retry>
+    void acked(uint8_t seq, uint16_t received, Retry retry) {
+        const bool first = !acked_ok_;
+        const uint8_t gap = uint8_t(seq - acked_);
+        acked(seq);
+        if (!acked_ok_ || acked_ != seq || !gap || !(received & 1u)) return;
+        const int limit = first ? 16 : std::min(16, int(gap));
+        for (int i = limit - 1; i > 0; --i) {
+            if (received & (1u << i)) continue;
+            const uint8_t lost = uint8_t(seq - i);
+            const auto& s = ring_[lost % kPsRing];
+            if (!s.have || s.seq != lost) continue;
+            for (int j = 0; j < kPsSlots; ++j)
+                if ((s.alive & s.rotating & (1u << j)) && s.e[j].id) retry(s.e[j].id);
+        }
     }
     // Even an ACK still in flight can refer to the old occupant. Name the
     // returning player in full until a packet carrying the new state is ACKed.
@@ -397,7 +425,7 @@ class PlayerRx {
     // the sender still hears from. False: damaged, or a difference to a packet this side does not hold - nothing is
     // taken (and nothing acknowledged: the sender falls back to whole states). A packet that comes after a newer
     // one is left alone (true, nothing out).
-    bool read(const uint8_t* data, size_t n, uint32_t head_t, std::vector<Got>& out, std::vector<uint32_t>& alive) {
+    bool read(const uint8_t* data, size_t n, uint32_t head_t, std::vector<Got>& out, std::vector<uint32_t>& alive, bool compact_names = false) {
         out.clear(); alive.clear();
         if (!data || n < 3) return false;
         server::BitReader r(data, n);
@@ -416,7 +444,8 @@ class PlayerRx {
         const PsSnap* base = nullptr;
         if (has_base) { const PsSnap& b = ring_[base_seq % kPsRing]; if (!b.have || b.seq != base_seq) return false; base = &b; }
         PsSnap next = base ? *base : PsSnap();
-        std::vector<Got> got;
+        const PackedState empty{};
+        Got got[kPsSlots];
         for (int k = 0; k < n_rec; ++k) {
             const int slot = int(r.get(4));
             const bool named = r.flag();
@@ -426,15 +455,18 @@ class PlayerRx {
             g.thin = r.flag();
             const uint32_t back = r.flag() ? r.get(11) : 0u;
             g.t = head_t > back ? head_t - back : 0u;
-            if (!state_read(r, named ? nullptr : &base->e[slot].s, g.s) || !g.id) return false;
+            const auto* prior = named ? (compact_names ? &empty : nullptr) : &base->e[slot].s;
+            if (!state_read(r, prior, g.s) || !g.id) return false;
             next.e[slot].id = g.id; next.e[slot].t = g.t; next.e[slot].s = g.s;
-            got.push_back(g);
+            got[k] = g;
         }
         if (!r.ok() || r.left() >= 8) return false;
         next.have = true; next.seq = seq; next.alive = alive_ch ? alive_m : (base ? base->alive : uint16_t(0));
         ring_[seq % kPsRing] = next;
+        const int shift = any_ ? int(uint8_t(seq - last_)) : 16;
+        arrivals_ = uint16_t(1u | (shift < 16 ? uint32_t(arrivals_) << shift : 0u));
         last_ = seq; any_ = true;
-        out.swap(got);
+        out.assign(got, got + n_rec);
         for (int k = 0; k < kPsSlots; ++k) if ((next.alive & (1u << k)) && next.e[k].id) alive.push_back(next.e[k].id);
         return true;
     }
@@ -449,12 +481,14 @@ class PlayerRx {
     }
     bool    ack_ok() const { return any_; }               // ... and what to tell the sender: the newest packet taken in
     uint8_t ack() const { return last_; }
+    uint16_t arrivals() const { return arrivals_; }
     bool    peer_ack_ok() const { return peer_ack_ok_; }  // the sender's word about THIS side's stream to it
     uint8_t peer_ack() const { return peer_ack_; }
 
    private:
     PsSnap  ring_[kPsRing];
     uint8_t last_ = 0, peer_ack_ = 0;
+    uint16_t arrivals_ = 0;
     bool    any_ = false, peer_ack_ok_ = false;
 };
 

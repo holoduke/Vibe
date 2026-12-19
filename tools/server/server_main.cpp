@@ -80,7 +80,10 @@ struct Client {
 };
 }  // namespace
 
+int run_crowd(int argc, char** argv);
+
 int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--crowd") == 0) return run_crowd(argc, argv);
     // (a first argument that names a level file: the game's own level - server/level.h)
     const char* level_path = argc > 1 && std::strstr(argv[1], ".level") ? argv[1] : nullptr;
     const int a0 = level_path ? 2 : 1;

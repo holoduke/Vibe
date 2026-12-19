@@ -539,9 +539,11 @@ add_library(vibe_server_core STATIC
     src/server/level.cpp
 )
 target_link_libraries(vibe_server_core PUBLIC vibe_core)
-# The server module without a game round it (tools/server/server_main.cpp): no window, no Vulkan, no socket.
-add_executable(vibe_server tools/server/server_main.cpp)
-target_link_libraries(vibe_server PRIVATE vibe_server_core)
+# Windowless server tools. Only --crowd opens loopback sockets to the game.
+add_executable(vibe_server tools/server/server_main.cpp tools/server/crowd.cpp
+    src/engine/net/net.cpp src/engine/log.cpp)
+target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include)
+target_link_libraries(vibe_server PRIVATE vibe_server_core enet ws2_32 winmm iphlpapi)
 target_compile_definitions(vibe_core PUBLIC
     GLM_FORCE_RADIANS
     GLM_FORCE_DEPTH_ZERO_TO_ONE

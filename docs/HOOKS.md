@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1338 hooks.
+1341 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -467,8 +467,10 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NET` | `engine/vk_engine/net/multiplayer.cpp` |  | Multiplayer (LAN) |
 | `VIBE_NET_CAR_DELAYED` | `engine/net/net.cpp` | VIBE_NET_CAR_DELAYED=1: remote cars shown in the past, between two states, as before 2026-12-05 (to compare) | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_NET_ID` | `engine/net/net.cpp` | VIBE_NET_ID=<n>: this id - tests: of two instances the lower one hosts | Sound in space (2026-11-25; car sound, fifth pass) |
+| `VIBE_NET_JOIN` | `engine/vk_engine/net/multiplayer.cpp` | Join this LAN IPv4 address and UDP port without discovery or election. | Large multiplayer sessions |
 | `VIBE_NET_KBIT` | `engine/vk_engine/net/server_world.cpp` | VIBE_NET_KBIT=<n>: each client's rate for the world's packets in kbit/s (64 unless set; server/replication.h set_budget) | LAN: what each player is told (2026-12-13, agent "netint"; protocol 57 - and 60: "The second round" at its end) |
 | `VIBE_NET_LAG` | `engine/net/net.cpp` |  | The server module: one world for every player (2026-12-03) |
+| `VIBE_NET_LISTEN` | `engine/vk_engine/net/multiplayer.cpp` | Host the world on this LAN IPv4 address and UDP port without discovery. | Large multiplayer sessions |
 | `VIBE_NET_LOSS` | `engine/net/net.cpp` |  | The server module: one world for every player (2026-12-03) |
 | `VIBE_NET_PLAYER_DELAYED` | `engine/net/net.cpp` | VIBE_NET_PLAYER_DELAYED=1: remote players on foot shown in the past, between two states, as before 2026-12-05 (to compare) | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_NET_PORT` | `engine/net/net.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
@@ -1165,6 +1167,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_MOON_SIZE` | `engine/vk_engine/render/lens_fx.cpp` | tests: a bigger disc to see its phase | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_MOVE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  | The player's uniform; a held look (2026-12-11, agent "uniform"; protocol 54) |
 | `VIBE_TEST_NEAR_CHART` | `engine/vk_engine/places/rocket.cpp` | VIBE_TEST_NEAR_CHART=1: leave home's chart 3 km out already (the same place in both kinds of chart, for comparing). | The clouds in a big world (2026-11-24) |
+| `VIBE_TEST_NET_HOST` | `engine/vk_engine/net/multiplayer.cpp` | Loopback listener for net_crowd.sh. Zero chooses a free UDP port. | Reproduce the load test |
 | `VIBE_TEST_NET_NOTICE` | `engine/net/net.cpp` | VIBE_TEST_NET_NOTICE=1: as if a game of a newer version were on the network (a picture of the notice with one copy) | The second round: the players' states, the acceleration, haze, the notice (2026-12-13, agent "netint2"; protocol 60) |
 | `VIBE_TEST_NF_REBAKE` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_TEST_NF_REBAKE=1: bake again every few seconds (the in-frame upload path, without having to move). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_NO_CLOSE` | `engine/window.cpp` |  | Build setup: a daily build and a ship build; Vulkan 1.4 (2026-12-03) |

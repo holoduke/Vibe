@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/car_damage.h"
 #include "engine/net/net.h"
+#include "engine/net/crowd_lod.h"
 #include <thread>
 
 using namespace vibe::net;
@@ -137,6 +138,157 @@ TEST_CASE("ENet keeps an observer in sync through driver replacement, departure 
     CHECK(observer.server_epoch()!=server);
     CHECK(visible(observer,1));
     CHECK(visible(host,3));
+}
+
+TEST_CASE("Direct sessions join only the configured host and keep an intact roster after a middle slot leaves", "[transport]") {
+    Session host, a, b, c;
+    for (const char* invalid : {"127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:35x", "0.0.0.0:1234"}) {
+        const Session::Direct dest{false, invalid};
+        REQUIRE_FALSE(a.start("invalid", nullptr, &dest));
+    }
+    const Session::Direct bind{true, "127.0.0.1:0"};
+    REQUIRE(host.start("host", nullptr, &bind));
+    REQUIRE(host.port() != 0);
+    const Session::Direct join{false, "127.0.0.1:" + std::to_string(host.port())};
+    REQUIRE(a.start("a", nullptr, &join));
+    REQUIRE(b.start("b", nullptr, &join));
+    REQUIRE(c.start("c", nullptr, &join));
+    double now = 0;
+    auto run = [&] {
+        for (int i = 0; i < 160; ++i) {
+            now += .01;
+            host.update(now, {});
+            a.update(now, {});
+            b.update(now, {});
+            c.update(now, {});
+        }
+    };
+    run();
+    REQUIRE(host.players().size() == 3);
+    REQUIRE(a.players().size() == 3);
+    REQUIRE(visible(c, b.id()));
+    b.stop();
+    run();
+    REQUIRE(host.players().size() == 2);
+    REQUIRE(visible(a, c.id()));
+    const uint8_t bytes[] = {7, 8, 9};
+    host.send_snapshot(c.id(), bytes, sizeof(bytes));
+    run();
+    std::vector<uint8_t> payload;
+    REQUIRE(c.take_snapshot(payload));
+    CHECK(payload == std::vector<uint8_t>{7, 8, 9});
+    CHECK_FALSE(a.take_snapshot(payload));
+    host.stop();
+    run();
+    CHECK(a.role() != Role::Host);
+    CHECK(c.role() != Role::Host);
+    CHECK(a.players().empty());
+    CHECK(c.players().empty());
+}
+
+TEST_CASE("Crowd detail limits full cost without removing any of 200 visible players", "[transport][interest]") {
+    int counts[4]{}, updates[3]{};
+    for (int i = 0; i < 200; ++i) {
+        auto d = crowd_detail(0, i, 30.f, false);
+        ++counts[d.lod];
+        int skips = 0, refreshed = 0;
+        for (int frame = 0; frame < 3; ++frame) {
+            if (reuse_pose(d.period, i + 1, frame, skips, .016f * (skips + 1))) ++skips;
+            else { skips = 0; ++refreshed; ++updates[frame]; }
+        }
+        CHECK(refreshed >= 1);
+    }
+    CHECK(counts[0] == 12);
+    CHECK(counts[1] == 24);
+    CHECK(counts[2] == 164);
+    CHECK(counts[3] == 0);
+    for (int u : updates) CHECK(u < 110);
+    CHECK(crowd_detail(3, 0, 3.f, false).lod == 3);
+    CHECK(crowd_detail(0, 199, 6.f, true).lod == 0);
+    CHECK_FALSE(reuse_pose(3, 2, 0, 0, .08f));
+}
+
+TEST_CASE("Direct rotating names decode without a previous occupant after loss and sequence wrap", "[transport][interest]") {
+    PlayerFeed feed, ordinary;
+    PlayerRx rx;
+    std::vector<uint8_t> bytes, full;
+    std::vector<PlayerRx::Got> got;
+    std::vector<uint32_t> alive;
+    size_t wire = 0, legacy = 0;
+    for (uint32_t t = 0; t < 540; ++t) {
+        PlayerFeed::Subject subjects[kPsSlots]{};
+        for (int j = 0; j < kPsSlots; ++j) {
+            PlayerState p;
+            p.px = 1600.f + j * 2.f;
+            p.py = 42.925f;
+            p.pz = 520.f + .01f * float(t);
+            p.vx = j == 3 ? 250.f : .154f;
+            p.vz = .30f;
+            p.weapon = uint8_t(j % 4);
+            p.body = uint8_t(j % 5);
+            p.shot_seq = uint16_t(t);
+            p.flags = kFlagGround;
+            subjects[j] = {1 + (t * kPsSlots + j) % 200, t * 33, pack_state(p), true, true};
+        }
+        REQUIRE(feed.build(t * 33., t * 33, {}, subjects, kPsSlots, false, 0, bytes, true));
+        REQUIRE(ordinary.build(t * 33., t * 33, {}, subjects, kPsSlots, false, 0, full));
+        wire += bytes.size(); legacy += full.size();
+        if (t % 9 == 0) continue;
+        REQUIRE(rx.read(bytes.data(), bytes.size(), t * 33, got, alive, true));
+        REQUIRE(got.size() == kPsSlots);
+        for (int j = 0; j < kPsSlots; ++j) {
+            const auto& s = subjects[j];
+            CHECK(got[j].id == s.id);
+            CHECK(got[j].s.shot_seq == t);
+            CHECK(got[j].s.body == s.s.body);
+            CHECK(std::abs(got[j].s.p[2] - s.s.p[2]) < .001f);
+            CHECK(std::abs(got[j].s.v[0] - s.s.v[0]) < .002f);
+        }
+        feed.acked(rx.ack());
+        ordinary.acked(rx.ack());
+    }
+    CHECK(wire < legacy * .8);
+}
+
+TEST_CASE("A lost rotation is refreshed once without mistaking missing ACKs for lost states", "[transport][interest]") {
+    PlayerFeed feed;
+    PlayerRx rx;
+    PlayerInterest interest;
+    PlayerRoster roster;
+    for (uint32_t i = 1; i <= 201; ++i) {
+        PlayerState p;
+        p.px = float(i);
+        roster.add({i, 1, pack_state(p)});
+    }
+    roster.finish();
+    std::vector<uint8_t> bytes;
+    std::vector<PlayerRx::Got> got;
+    std::vector<uint32_t> alive, lost, requested;
+    auto repair = [&](uint32_t id) { requested.push_back(id); interest.missed(id); };
+    for (int tick = 0; tick < 264; ++tick) {
+        PlayerInterest::Selection selection;
+        interest.select(roster, 1, selection);
+        REQUIRE(selection.count == kPsSlots);
+        for (int j = 0; j < selection.count; ++j) {
+            const auto& s = selection.subjects[j];
+            if (tick == 255 && s.rotating) lost.push_back(s.id);
+            if (tick > 257) std::erase(lost, s.id);
+        }
+        REQUIRE(feed.build(33. * tick, 33 * tick, selection.eye, selection.subjects,
+                           selection.count, false, 0, bytes, true));
+        if (tick == 255) continue;  // packet 0 after sequence wrap
+        REQUIRE(rx.read(bytes.data(), bytes.size(), 33 * tick, got, alive, true));
+        if (tick == 254 || tick == 256) continue;  // only the ACK was lost
+        feed.acked(rx.ack(), rx.arrivals(), repair);
+        feed.acked(rx.ack(), rx.arrivals(), repair);
+        if (tick == 257) {
+            REQUIRE_FALSE(lost.empty());
+            std::sort(lost.begin(), lost.end());
+            std::sort(requested.begin(), requested.end());
+            CHECK(requested == lost);
+        }
+    }
+    CHECK(lost.empty());
 }
 
 TEST_CASE("A solo event can defer joining and simultaneous drivers agree on one car", "[netint][transport]") {

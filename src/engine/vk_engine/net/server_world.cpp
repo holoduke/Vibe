@@ -14,6 +14,7 @@
 #include "engine/vk_engine/server_world.h"
 
 #include "engine/log.h"
+#include "engine/jobs.h"
 #include "engine/net/net.h"
 #include "engine/net/car_interest.h"
 #include "server/wire.h"
@@ -34,6 +35,8 @@ struct Glue {
     server::Server  server{world};
     server::Replica replica;
     std::map<uint32_t, server::ClientRep> reps;
+    struct Delivery { server::ClientRep* rep = nullptr; std::vector<uint8_t> packet; };
+    std::vector<Delivery> deliveries;
     net::JoinEpochs epochs;
     std::vector<std::pair<uint32_t, server::Viewer>> clients;
     double rep_us = 0.0; uint64_t rep_n = 0; double a_us = 0.0; uint64_t a_n = 0;      // (what the clients' packets cost to make)
@@ -103,17 +106,31 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
         }
     }
     static const uint32_t kbit = [] { const char* e = std::getenv("VIBE_NET_KBIT"); return e ? uint32_t(std::max(8, std::atoi(e))) : 0u; }();      // VIBE_NET_KBIT=<n>: each client's rate for the world's packets in kbit/s (64 unless set; server/replication.h set_budget)
-    for (const auto& c : clients) {
-        const bool fresh = g.reps.find(c.first) == g.reps.end();
-        server::ClientRep& rep = g.reps[c.first];
-        if (fresh && kbit) rep.set_budget(kbit * 1000u);
-        m.clear();
-        const auto t0 = std::chrono::steady_clock::now();
-        const bool any = rep.build(g.ents, c.second, stamp, now, m);
-        g.rep_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(); ++g.rep_n;
-        if (!any || m.empty()) continue;
-        net.send_snapshot(c.first, m.data(), m.size());
-        g.tx_bytes += m.size(); ++g.tx_packets;
+    // Each viewer has one independent ACK history. Resolve the map on the
+    // owning thread before workers read the world. ENet also stays here.
+    const auto t0 = std::chrono::steady_clock::now();
+    g.deliveries.resize(clients.size());
+    for (size_t i = 0; i < clients.size(); ++i) {
+        auto [it, fresh] = g.reps.try_emplace(clients[i].first);
+        if (fresh && kbit) it->second.set_budget(kbit * 1000u);
+        it->second.set_large_session(clients.size() >= 16);
+        g.deliveries[i].rep = &it->second;
+    }
+    auto encode = [&](int first, int end) {
+        for (int i = first; i < end; ++i) {
+            auto& d = g.deliveries[i];
+            if (!d.rep->build(g.ents, clients[i].second, stamp, now, d.packet)) d.packet.clear();
+        }
+    };
+    if (clients.size() >= 16) jobs::parallel_for(int(clients.size()), 8, encode);
+    else encode(0, int(clients.size()));
+    g.rep_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    g.rep_n += clients.size();
+    for (size_t i = 0; i < clients.size(); ++i) {
+        const auto& pkt = g.deliveries[i].packet;
+        if (pkt.empty()) continue;
+        net.send_snapshot(clients[i].first, pkt.data(), pkt.size());
+        g.tx_bytes += pkt.size(); ++g.tx_packets;
     }
 }
 

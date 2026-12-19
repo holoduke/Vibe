@@ -140,6 +140,32 @@ TEST_CASE("a band is entered at its radius and left only a little beyond it", "[
     CHECK(rule(Cls::View, 0).far_r < rule(Cls::View, 1).far_r);
 }
 
+TEST_CASE("Large sessions keep idle NPC history small and bridge two missed heartbeats", "[net][server]") {
+    Link l;
+    l.rep.set_large_session(true);
+    const glm::vec3 eye(0.f);
+    const uint16_t key = kIdMax - 1;
+    const std::vector<Ent> ents{car_ent(key, eye)};
+    REQUIRE(l.tick(ents, eye, 1000));
+    CHECK(l.rx.history_bytes() < 8 * Replica::history_stride());
+    l.drop = 1;
+    for (uint32_t t = 1100; t <= 1600; t += 100) l.tick(ents, eye, t);
+    CHECK(l.n == 2);
+    l.drop = 0;
+    REQUIRE(l.tick(ents, eye, 1900));
+    REQUIRE(l.tick({}, eye, 2000));
+    CHECK(l.rx.known() == 0);
+    REQUIRE(l.tick({car_ent(7, {3.f,0.f,0.f})}, eye, 2100));
+    std::vector<Shown> shown;
+    l.rx.advance(2300.);
+    l.rx.sample(2300., Cls::View, shown);
+    REQUIRE(shown.size() == 1);
+    CHECK(shown[0].id == 7);
+    CHECK(shown[0].pos.x == Catch::Approx(3.0).margin(.02));
+    l.rx.clear();
+    CHECK(l.rx.known() == 0);
+}
+
 TEST_CASE("what stands is told once; what is far is not told; who goes away is told to forget", "[net]") {
     std::vector<Ent> ents;
     for (uint16_t i = 0; i < 30; ++i) ents.push_back(car_ent(i, glm::vec3(float(i) * 8.0f, 0.0f, 0.0f)));          // 0 .. 232 m: one packet's worth

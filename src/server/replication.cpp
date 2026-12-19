@@ -251,9 +251,10 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
     last_ms_ = now_ms;
     const float see = std::clamp(who.see, kSeeMin, kSeeMax);
     const Origin O = origin_of(who.eye, rule(Cls::View, 1).far_r * kHyst * std::max(1.0f, see));
-    struct Cand { float pri; uint32_t i; uint16_t slot; bool dyn, slow; float tol; uint8_t why; };
-    std::vector<Cand> cand;
-    std::vector<uint16_t> now_active;
+    auto& cand = candidates_;
+    auto& now_active = next_active_;
+    cand.clear();
+    now_active.clear();
     now_active.reserve(active_.size() + 16);
     stats_.relevant = stats_.known = 0;
     stats_.band[0] = stats_.band[1] = stats_.band[2] = 0;
@@ -340,7 +341,7 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
     const size_t cap = budget ? budget : std::min(kBudget, size_t(std::max(0.0, tokens_)));
     if (cand.empty() && removes_.empty()) {
         // nothing to say: a beat now and then, so the client knows it may carry on
-        if (active_.empty() || now_ms - beat_ms_ < double(kBeatMs) || cap < size_t(kBeatBits + 7) / 8) return false;
+        if (active_.empty() || now_ms - beat_ms_ < double(beat_interval_) || cap < size_t(kBeatBits + 7) / 8) return false;
         const uint16_t seq = ++seq_;
         ring_[seq & 63].live = false;
         BitWriter w(out);
@@ -362,7 +363,10 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
     const uint16_t seq = ++seq_;
     Sent& S = ring_[seq & 63];
     S.seq = seq; S.live = true; S.items.clear(); S.removed.clear();
-    std::vector<uint8_t> body, one;
+    auto& body = body_;
+    auto& one = record_;
+    body.clear();
+    one.clear();
     size_t body_bits = 0;
     uint32_t n_rec = 0;
     {
@@ -476,18 +480,20 @@ bool ClientRep::ack(const uint8_t* data, size_t n) {
 }
 
 // ---------------------------------------------------------------------------------------------
-Replica::Replica() : e_(kKeys), slot_key_(size_t(kSlotMax), kNone) {}
+Replica::Replica() : key_slot_(kKeys, kNone), slot_key_(size_t(kSlotMax), kNone) {}
 
 void Replica::clear() {
-    for (uint16_t k : live_) e_[k] = E();
+    e_.clear();
+    std::fill(key_slot_.begin(), key_slot_.end(), kNone);
     live_.clear();
     std::fill(slot_key_.begin(), slot_key_.end(), kNone);
     any_ = false; mask_ = 0; last_seq_ = 0; packets_ = 0; newest_ = 0.0; last_now_ = -1.0;
 }
 
 void Replica::drop(uint16_t key) {
-    if (!e_[key].live) return;
-    e_[key] = E();
+    if (key_slot_[key] == kNone) return;
+    slot_key_[key_slot_[key]] = kNone;
+    key_slot_[key] = kNone;
     live_.erase(std::remove(live_.begin(), live_.end(), key), live_.end());
 }
 
@@ -530,30 +536,31 @@ bool Replica::receive(const uint8_t* data, size_t n, std::vector<uint8_t>& ack_o
     for (uint16_t slot : rm) {
         const uint16_t key = slot_key_[slot];
         if (key == kNone) continue;
-        if (e_[key].live && e_[key].slot == slot) drop(key);
-        slot_key_[slot] = kNone;
+        drop(key);
     }
     for (const Up& u : ups) {
         const RecOut& r = u.r;
         uint16_t key = kNone;
         if (r.named) {
             key = r.key;
-            E& e = e_[key];
-            if (!e.live || e.slot != u.slot) {
-                // (new to this client, or told anew under another slot: nothing of what was is kept)
-                if (e.live && e.slot != kNone && slot_key_[e.slot] == key) slot_key_[e.slot] = kNone;
+            const uint16_t previous = key_slot_[key];
+            if (previous != u.slot) {
+                if (previous != kNone) slot_key_[previous] = kNone;
                 const uint16_t old = slot_key_[size_t(u.slot)];
-                if (old != kNone && old != key) drop(old);
-                if (!e.live) live_.push_back(key);
-                e = E(); e.live = true; e.slot = uint16_t(u.slot);
+                if (old != kNone) drop(old);
+                if (previous == kNone) live_.push_back(key);
+                if (size_t(u.slot) >= e_.size()) e_.resize(size_t(u.slot) + 1);
+                else e_[u.slot] = E();
+                key_slot_[key] = uint16_t(u.slot);
                 slot_key_[size_t(u.slot)] = key;
             }
-            e.sub = r.sub ? 1 : 0; e.rolls = r.rolls;
+            e_[u.slot].sub = r.sub ? 1 : 0;
+            e_[u.slot].rolls = r.rolls;
         } else {
             key = slot_key_[size_t(u.slot)];
-            if (key == kNone || !e_[key].live) continue;
+            if (key == kNone) continue;
         }
-        E& e = e_[key];
+        E& e = e_[u.slot];
         if (r.dyn) {
             Snap s;
             s.t = t; s.cut = r.cut;
@@ -619,7 +626,7 @@ void Replica::sample(double now_ms, Cls cls, std::vector<Shown>& out) const {
     const double t = std::min(now_ms - double(kDelayMs), newest_ + double(kHoldMs));
     for (uint16_t key : live_) {
         if (cls_of(key) != cls) continue;
-        const E& e = e_[key];
+        const E& e = e_[key_slot_[key]];
         if (!e.cur.have) continue;                            // (what it is has not arrived yet)
         Shown o;
         o.id = id_of(key); o.cls = cls;

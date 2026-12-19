@@ -126,7 +126,10 @@ public:
 
     // Transport tests use independent ephemeral loopback ports and no LAN beacons.
     struct Loopback { uint32_t id; const Session* host; int lag_ms = 0, loss_pct = 0; };
-    bool start(const std::string& player_name, const Loopback* local = nullptr);
+    // Explicit IPv4:port connections bypass LAN discovery and election.
+    struct Direct { bool listen; std::string address; };
+    bool start(const std::string& player_name, const Loopback* local = nullptr, const Direct* direct = nullptr);
+    uint16_t port() const;
     void stop();
 
     // Once per frame. `now` = monotonic seconds. Sends the local state at
@@ -150,7 +153,7 @@ public:
     double car_time_ms() const;
     void queue_car(const CarState& c, double now);
     const std::vector<RemoteCar>& cars() const { return cars_; }
-    void send_world(const WorldState& w);     // host: to all clients; client: request to the host
+    void send_world(const WorldState& w, uint32_t to = 0); // host sends a new arrival its own copy
     bool take_world(WorldState& out);         // the newest world state received since the last call
     // THE SERVER MODULE'S PACKETS (src/server/replication.h; protocol 26): the people and cars that live their
     // own life, the traffic lights, the booms, the sharks. The host tells EACH client its own packet - what is

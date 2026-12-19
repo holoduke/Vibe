@@ -21,6 +21,7 @@
 #include "engine/vk_engine/state/jeep.h"      // (the cars' keys: a passenger's car by its key)
 #include "engine/vk_engine/state/people.h"    // (a player on a MetaHuman body: kBuildMh)
 #include "engine/net/net.h"
+#include "engine/net/crowd_lod.h"
 #include "engine/net/net_anim.h"
 #include "engine/net/join_state.h"
 #include "anim/anim_lod.h"
@@ -69,10 +70,21 @@ void VulkanEngine::mp_init() {
         if (!showcase::active && (!resume.inventory.starter || resume.inventory.taken)) reset_inventory(resume.inventory);
         if (resume.cash>=0) player_cash()=resume.cash;
     }
-    if (std::getenv("VIBE_NO_NET") || (automated && !std::getenv("VIBE_NET"))) return;
+    // The local crowd test can only listen on loopback. Normal automated
+    // captures remain offline, including machines with LAN settings saved.
+    const char* test_port = automated ? std::getenv("VIBE_TEST_NET_HOST") : nullptr; // Loopback listener for net_crowd.sh. Zero chooses a free UDP port.
+    if (!test_port && (std::getenv("VIBE_NO_NET") || (automated && !std::getenv("VIBE_NET")))) return;
+    const char* bind = std::getenv("VIBE_NET_LISTEN"); // Host the world on this LAN IPv4 address and UDP port without discovery.
+    const char* join = std::getenv("VIBE_NET_JOIN"); // Join this LAN IPv4 address and UDP port without discovery or election.
+    net::Session::Direct direct{};
+    if (test_port) direct = {true, std::string("127.0.0.1:") + test_port};
+    else if (bind && join) { log::warn("[net] choose either VIBE_NET_LISTEN or VIBE_NET_JOIN"); return; }
+    else if (bind || join) direct = {bind != nullptr, bind ? bind : join};
     const char* cn = std::getenv("COMPUTERNAME");
     net_ = new net::Session();
-    if (!net_->start(cn && *cn ? cn : "player")) { delete net_; net_ = nullptr; return; }
+    if (!net_->start(cn && *cn ? cn : "player", nullptr, test_port || bind || join ? &direct : nullptr)) {
+        delete net_; net_ = nullptr; return;
+    }
 }
 
 void VulkanEngine::mp_shutdown() {
@@ -212,7 +224,8 @@ void VulkanEngine::mp_update(float dt) {
         mp_->presence.emplace(p.id, MultiplayerState::Member{net_->player_epoch(p.id), size_t(slot - mp_->avatars.begin())});
         mp_feed(net_->name_of(p.id) + " joined");
         if (!host) continue;
-        mp_->world_timer = 0;
+        if (mp_->world_init) net_->send_world(mp_->world_last, p.id);
+        else mp_->world_timer = 0;
         if (!npc_taken_.empty() && npc_taken_resend_ < 0) npc_taken_resend_ = 1.0f;
         if (join.empty()) {
             srv_join_bytes(join);
@@ -396,7 +409,11 @@ void VulkanEngine::mp_pose_avatars(float dt) {
     dt = glm::clamp(dt, 0.0f, 0.1f);
     const glm::vec3 cam = current_frame_view_.eye_pos;
     const float tan_half = current_frame_view_.proj[1][1] != 0.0f ? 1.0f / std::abs(current_frame_view_.proj[1][1]) : 0.7f;
-    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; };
+    static_assert(kSkinCharacters >= net::kMaxPlayers + 40);
+    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; float distance; int mesh_floor; };
+    net::CrowdRank visible[net::kMaxPlayers];
+    int n_visible = 0;
+    static const int kForceLod = std::getenv("VIBE_ANIM_LOD") ? std::atoi(std::getenv("VIBE_ANIM_LOD")) : -1;
     // Keep animation inputs off the frame stack, sized to actual occupants.
     static thread_local std::vector<Posed> posed;
     posed.clear();
@@ -548,8 +565,9 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         }
         li.combat = a.combat_t < 4.0f;
         li.previous = a.lod;
-        static const int kForceLod = std::getenv("VIBE_ANIM_LOD") ? std::atoi(std::getenv("VIBE_ANIM_LOD")) : -1;
         a.lod = kForceLod >= 0 ? glm::clamp(kForceLod, 0, 3) : anim::select_lod(li);
+        if (a.lod < 3)
+            visible[n_visible++] = {net::crowd_priority(li.distance, li.combat || dying, li.previous), a.id, n_posed};
 
         in.dt = dt;
         const bool reloading = in.reloading;
@@ -557,7 +575,7 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         a.was_reloading = reloading;
         in.reload_seq = a.reload_seq;
         in.variation = a.id;
-        {   // somebody worth a look: the nearest other soldier, us included
+        if (a.lod <= 1 && li.distance < 30.f) {   // the nearest other soldier, us included
             glm::vec3 best(0.0f);
             float best_d2 = 30.0f * 30.0f;
             auto consider = [&](glm::vec3 p) { const glm::vec3 d = p - eye; const float d2 = glm::dot(d, d); if (d2 > 0.25f && d2 < best_d2) { best_d2 = d2; best = p; in.has_look_at = true; } };
@@ -582,26 +600,36 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         a.teleported = false;
         in.lod = a.lod;
 
-        // Level 2 is posed every other frame; in between, the last pose is sent again.
-        // (Level 3 is not posed at all; its animator only keeps time.)
-        const bool skip = a.lod == 2 && !a.fresh_pose && !a.die && a.skipped == 0 && (frame_number_ & 1u) && !a.pose_rows.empty();
-        if (skip) {
-            a.skipped = 1;
-            a.skip_dt = dt;
-        } else {
-            in.dt = dt + a.skip_dt;
-            a.skipped = 0;
-            a.skip_dt = 0.0f;
-            if (a.lod >= 3) a.pose_rows.clear();
-        }
         Posed& r = posed.emplace_back();
         ++n_posed;
         r.a = &a;
         r.in = in;
         r.rf = rf;
-        r.skip = skip;
+        r.distance = li.distance;
+        r.mesh_floor = 0;
+        r.skip = false;
+        if (a.lod >= 3) {
+            a.pose_rows.clear();
+            r.in.dt += a.skip_dt;
+            a.skipped = 0;
+            a.skip_dt = 0.f;
+        }
     }
     });
+    std::sort(visible, visible + n_visible);
+    int reused = 0;
+    for (int i = 0; i < n_visible; ++i) {
+        auto& r = posed[visible[i].index];
+        auto& a = *r.a;
+        const bool reacting = a.combat_t < 4.f || a.dying_t >= 0.f || a.hit_age < .5f || a.die;
+        const auto detail = net::crowd_detail(a.lod, kForceLod >= 0 ? 0 : i, r.distance, reacting);
+        r.in.lod = a.lod = detail.lod;
+        r.mesh_floor = detail.mesh_floor;
+        r.skip = !a.fresh_pose && !r.in.teleported && !a.pose_rows.empty() &&
+                 net::reuse_pose(detail.period, a.id, frame_number_, a.skipped, a.skip_dt + dt);
+        if (r.skip) { ++a.skipped; a.skip_dt += dt; ++reused; }
+        else { r.in.dt += a.skip_dt; a.skipped = 0; a.skip_dt = 0.f; }
+    }
     // Every animator that has a pose to make this frame, at once (job threads), ...
     {
         PoseJob jobs[net::kMaxPlayers];
@@ -653,10 +681,16 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         }
         a.view_inv = rf.view_inv;          // their camera: where their gun and head are drawn from
         a.eye = eye;
-        a.mesh_lod = body_mesh_lod(eye, a.mesh_lod);
+        a.mesh_lod = std::max(r.mesh_floor, body_mesh_lod(eye, a.mesh_lod));
         a.drawn = a.lod < 3 && a.palette >= 0;
     }
     });
+    static const bool net_log = std::getenv("VIBE_LOG_NET") != nullptr;
+    if (net_log && n_posed && frame_number_ % 60 == 0) {
+        int drawn = 0;
+        for (const auto& r : posed) drawn += r.a->drawn;
+        log::infof("[netcrowd] present=%d visible=%d drawn=%d reused=%d palettes=%u", n_posed, n_visible, drawn, reused, body_palette_used_);
+    }
     static const bool anim_log = std::getenv("VIBE_ANIM_LOG") != nullptr;     // (read once: this runs every frame)
     if (anim_log && frame_number_ % 20 == 0) {
         // (what each remote animator is doing: the evidence for a two-instance run)

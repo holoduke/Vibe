@@ -1643,7 +1643,8 @@ private:
     // The bone palette: three rows (a 3x4 matrix, rest -> posed, model space) per bone, for every
     // character drawn this frame, one region per frame in flight. Binding 33 of the scene set.
     // (a character's region of the palette: 62 bones, the look block (6 rows), its wounds (6 rows) - people.h)
-    static constexpr uint32_t kSkinBones = 152, kSkinCharacters = 48;     // (rows 96 .. 151: the chain bones of loose cloth and long hair - engine/sway.h kRows; bones: the 62 + the look block and wounds (rows 62..65) + a MetaHuman build's extra joints from 66: engine/mh_people.h)
+    // 240 players plus 40 nearby NPCs and headroom for story characters and ragdolls.
+    static constexpr uint32_t kSkinBones = 152, kSkinCharacters = 320;     // (rows 96 .. 151: the chain bones of loose cloth and long hair - engine/sway.h kRows; bones: the 62 + the look block and wounds (rows 62..65) + a MetaHuman build's extra joints from 66: engine/mh_people.h)
     // Regions of the palette: a frame reads its own and the one before (motion vectors) while the
     // next frame's is being written - one more than the frames in flight.
     static constexpr uint32_t kPaletteSlots = kFrameOverlap + 1;
