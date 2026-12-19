@@ -2,6 +2,19 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Number plates
+
+The front is white and the rear amber. The road vehicle loader mounts each plate on a single body
+panel after the damage cuts. [Mount coordinates](../../src/engine/car_plate.h) use the local body
+frame, with positive Z at the rear. Add both mounts when adding a road vehicle. The shuttle uses
+the same geometry. The circuit entrants, demolition racers and dedicated racing models have no
+plates. The yellow course car and the road version of the sports car keep theirs.
+
+The registration comes from the network vehicle key or the traffic agent ID, including on takeover.
+The draw slot can therefore change without changing the plate. The plate material carries its serial
+in the UV scale field and uses a separate UV strip for the rear. [The shader](../../shaders/car_plate.glsl)
+draws the lettering and emblem, then filters them to the average face colour at a distance.
+
 ## Bus rear lamps
 
 Both bus bodies have a raised rear window, a louvered motor hatch, vertical red tail lamps and a high stop light. Regenerate just the two bodies and lamp anchors with `blender -b --python tools/bus/make_bus.py -- --body-only`. The shelter and door assets stay untouched.

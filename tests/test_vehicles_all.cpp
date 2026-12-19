@@ -18,6 +18,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "engine/machine_drive.h"
+#include "engine/car_plate.h"
 #include "engine/net/net_state.h"
 #include "engine/soil_tracks.h"
 #include "npc/car_kinds.h"
@@ -107,6 +108,69 @@ TEST_CASE("the new drivable vehicles: their files, the seat inside, the ways out
         CHECK(v3(js, "exit_left").x < lo.x); CHECK(v3(js, "exit_right").x > hi.x);         // (the ways out beside it)
         CHECK(nums(js, "doors").at(0) == 0.0f);                                              // (no hinged doors of the cars' kind)
         CHECK(nums(js, "toughness").at(0) > 1.0f);
+    }
+}
+
+TEST_CASE("Road cars get outward-facing registrations at both ends, including service variants", "[vehicles]") {
+    auto verify = [](std::string_view model) {
+        CAPTURE(model);
+        const auto p = car_plate::mounts(model);
+        REQUIRE(p.front.z < 0.f);
+        REQUIRE(p.rear.z > 0.f);
+        for (auto mount : {p.front, p.rear}) {
+            const auto part = car_plate::make(mount);
+            const auto& m = part.mesh;
+            REQUIRE(m.tex_normal == car_plate::material);
+            REQUIRE(m.bmin.y > .15f);
+            REQUIRE(m.bmax.x - m.bmin.x > .29f);
+            for (size_t t = 0; t < m.idx.size(); t += 3) {
+                const auto& a = m.verts.at(m.idx[t]);
+                const auto& b = m.verts.at(m.idx[t+1]);
+                const auto& c = m.verts.at(m.idx[t+2]);
+                REQUIRE(glm::dot(glm::cross(b.p-a.p,c.p-a.p),a.n) > 0.f);
+                if (a.u < 0) continue;
+                CHECK((a.u > 1.5f) == (mount.z > 0.f));
+                CHECK(a.n.z * mount.z > 0.f);
+                CHECK((b.u-a.u)*(c.v-a.v) > (b.v-a.v)*(c.u-a.u));
+            }
+        }
+    };
+    for (const auto& k : npc::kCarKind) verify(k.dir);
+    for (auto model : {"jeep","muscle","police","towtruck","tug","crashtender","refueller",
+                       "assets/fleet/armoured/van","assets/fleet/military_police/suv"}) verify(model);
+    for (auto racer : {"assets/apex8","assets/comet27","assets/banger"}) {
+        CHECK(car_plate::mounts(racer).front.z == 0.f);
+        CHECK(car_plate::mounts(racer).rear.z == 0.f);
+    }
+    CHECK_FALSE(car_plate::entrant(-1));
+    CHECK_FALSE(car_plate::entrant(6));
+    for (int bay : {0,1,2,3,4,5,7,8}) CHECK(car_plate::entrant(bay));
+}
+
+TEST_CASE("Registrations follow the car through pool reuse and a change of driver", "[vehicles]") {
+    struct Part { int tex_normal; float uv_scale = 1.f; };
+    struct Car { size_t draw_first; size_t n_parts() const { return 3; } };
+    const Car car{1};
+    std::vector<Part> draws{{-20},{-20},{-6},{-20},{-20}};
+    car_plate::assign(draws, car, 72, true);
+    const float code = draws[1].uv_scale;
+    CHECK(draws[3].uv_scale == code);
+    CHECK(draws[0].uv_scale == 1.f);
+    CHECK(draws[2].uv_scale == 1.f);
+    CHECK(draws[4].uv_scale == 1.f);
+    car_plate::assign(draws, car, 71, true);
+    CHECK(draws[1].uv_scale != code);
+    net::NpcCarTaken t{};
+    t.agent = 72;
+    car_plate::assign(draws, car, t.agent, true);
+    CHECK(draws[1].uv_scale == code);
+    CHECK(draws[3].uv_scale == code);
+    std::vector<bool> used(2560000);
+    for (unsigned id = 0; id < 131072; ++id) {
+        const auto value = car_plate::serial(uint16_t(id), id >= 65536);
+        if (value >= used.size() || used[value] || uint32_t(float(value)) != value)
+            FAIL("Invalid or repeated plate for key " << id);
+        used[value] = true;
     }
 }
 

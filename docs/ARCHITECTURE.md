@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Number plates](systems/vehicles.md#number-plates) covers vehicle identity, mounting plates on damaged panels and race exclusions.
+
 - 2026-12-19. [Distant terrain and tree branches](systems/performance.md#distant-terrain-and-tree-branches) covers tile distance tests, branch visibility at different resolutions and measured savings.
 
 - 2026-12-19. Dirt racers in `game/race.h` check bends up to 36 m beyond a jump before choosing their speed. The lap benchmark drives through the same controller. The CPU and shader heath masks follow the widened airfield lookout terrace.

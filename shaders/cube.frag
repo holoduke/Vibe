@@ -301,6 +301,7 @@ layout(push_constant) uniform PC {
 #include "interior_window.glsl"   // the room behind a window, by arithmetic (the tower's panes)
 #include "people.glsl"         // skinned characters: regions, the look block, skin / hair materials (people_surface; the skinned branch of cube_main_surfaces.glsl)
 #include "shark_skin.glsl"     // the shark's skin (normal index -17; vk_engine/sharks.cpp)
+#include "car_plate.glsl"
 #include "metal_finish.glsl"   // brushed steel, a vessel's jacket and paint (texture index -21 .. -25), the launch apron's soot
 #include "gse_kit.glsl"         // the launch site's instruments and fittings: their atlas (binding 68), painted steel, fasteners (texture index -26 .. -29)
 #include "thatch_finish.glsl"   // a straw roof: stalks, cut ends, the eave's hanging stalks (texture index -30 .. -32)
@@ -889,6 +890,7 @@ void main() {
     vec3 albedo = vColor;
     if (int(vTexParams.y - 0.5) == -7) albedo = army_paint(vObjectPos, normalize(vObjectNormal), albedo);
     else if (int(vTexParams.y - 0.5) == -17) albedo = shark_skin(vUv, albedo);
+    else if (normal_idx_raw == -20 && albedo_idx_raw == -19) albedo = registrationPlate(vUv, uint(vTexParams.z));
     else if (int(vTexParams.y - 0.5) == -9) albedo = jet_livery(vObjectPos, normalize(vObjectNormal), albedo);      // (the aircraft's paint: cube_surface_helpers.glsl)
     // Baked sky visibility for terrain pixels (set in the is_terrain
     // block, multiplied into the ambient terms downstream — Phase 5).

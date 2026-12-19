@@ -19,6 +19,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/rocket_vent.h"
+#include "engine/car_plate.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -499,6 +500,16 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
             }
         };
         load("assets/bus/bus.mesh", bus_proto_);
+        if (!bus_proto_.empty()) {
+            const auto mounts = car_plate::mounts("bus");
+            std::vector<CastleMeshGpu> pair;
+            for (auto at : {mounts.front, mounts.rear}) {
+                auto plate = car_plate::make(at);
+                pair.push_back(make_mesh_part(plate.mesh));
+            }
+            build_mesh_part_blas(pair);
+            bus_proto_.insert(bus_proto_.end(), pair.begin(), pair.end());
+        }
         load("assets/bus/stop.mesh", stop_proto_);
         load("assets/bus/wheel.mesh", wheel_proto_);
         load("assets/bus/door_open.mesh", door_open_proto_);
@@ -561,6 +572,8 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
         const bool was = bus_shown_[n] != 0;
         bus_shown_[n] = !v.hidden && glm::distance(v.pos, eye) < 1200.0f;
         for (CastleMeshGpu& g : bus_inst_[n]) {
+            if (g.tex_normal == car_plate::material)
+                g.uv_scale = float(car_plate::serial(uint16_t(&v - views.data()), true));
             g.xf_prev = was ? g.xf : M; g.xf = M;
             g.bmin = v.pos - glm::vec3(6.0f); g.bmax = v.pos + glm::vec3(6.0f);
         }

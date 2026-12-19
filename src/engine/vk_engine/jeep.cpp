@@ -58,6 +58,7 @@
 #include "engine/car_crashfx.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_hub.h"
+#include "engine/car_plate.h"
 #include "engine/platform_carry.h"
 #include "npc/car_level.h"
 #include "npc/car_body.h"
@@ -606,7 +607,8 @@ void VulkanEngine::resolve_vehicle_part(CastleMeshGpu& g) {
     const auto& src=jeep_owned_[task.owner];
     g.mesh=src.mesh;
     g.blas=src.blas; g.blas_buf=src.blas_buf; g.blas_alloc=src.blas_alloc; g.blas_addr=src.blas_addr;
-    g.relief=src.relief; g.uv_scale=src.uv_scale; g.uv_per_m=src.uv_per_m;
+    g.relief=src.relief; g.uv_per_m=src.uv_per_m;
+    if (g.tex_normal != car_plate::material) g.uv_scale=src.uv_scale;
     g.triplanar=src.triplanar; g.sway=src.sway; g.clean=src.clean; g.ssdm=src.ssdm;
     g.show_m=src.show_m; g.point_lamp=src.point_lamp;
     g.lod_levels=src.lod_levels;
@@ -1301,6 +1303,7 @@ void VulkanEngine::init_jeep() {
         for (size_t i = 0; i < jeep_all_.size(); ++i) {
             const int nth = int(std::count(base.begin(), base.begin() + ptrdiff_t(i), base[i]));
             jeep_all_[i]->net_key = net::car_key_nth(base[i], nth);
+            car_plate::assign(jeep_draw_, *jeep_all_[i], jeep_all_[i]->net_key, false);
             char b[8]; std::snprintf(b, sizeof(b), " %04X", unsigned(jeep_all_[i]->net_key)); keys += b;
         }
         log::infof("[jeep] the players' cars' keys (%zu):%s", jeep_all_.size(), keys.c_str());
@@ -1570,6 +1573,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         std::vector<uint8_t> paints;
         for (auto& g : groups) {
             if (g.mesh.idx.empty()) continue;
+            if (g.mesh.tex_normal == car_plate::material) continue; // already finished, preserve the plate UVs
             const JMat* m = jmat(g.name);
             game::LevelMesh& lm = g.mesh;
             lm.tex_albedo = lm.tex_normal = m->tex;
@@ -1688,6 +1692,13 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     // Classify each triangle once. Preserve the previous piece, material
     // and first-use vertex ordering, including vertices shared across cuts.
     auto pieces = game::partition_mesh_groups<car_damage::kPieces>(std::move(body_groups),piece_of);
+    // Keep the entire plate on one panel even when a seam runs across it.
+    const auto plates = car_plate::mounts(dir);
+    for (auto mount : {plates.front, plates.rear}) {
+        if (mount.z == 0.f) continue;
+        const int host = piece_of(glm::vec3(mount.x, mount.y, mount.z));
+        pieces[host].push_back(car_plate::make(mount));
+    }
     if (fitted) {
         auto kit = car_mesh_groups(dir.substr(0, slash) + ".mesh");
         if (kit.empty()) {
@@ -3188,6 +3199,12 @@ void VulkanEngine::jeep_place(JeepState& J, const PhysicsWorld::VehicleState& pr
     // -- the parts --
     auto place = [&](size_t i, const glm::mat4& m, const glm::mat4& m_prev, bool rolling = false) {
         CastleMeshGpu& g = jeep_draw_[i];
+        // Circuit GT entries share the road coupe's geometry and damage
+        // layout. Keep their plate parts outside all visible passes.
+        if (g.tex_normal == car_plate::material && car_plate::entrant(J.cup_bay)) {
+            g.bmin = g.bmax = glm::vec3(0.f,-20000.f,0.f);
+            return;
+        }
         g.rolling_wheel = rolling;
         g.xf_prev = m_prev; g.xf = m;
         // (lamps: lit when they are on - emissive.a = 2: by day as by night)
@@ -5564,6 +5581,7 @@ bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
     J->door_want[0] = J->door_want[1] = 0.0f; J->door_hold = 0.0f;
     // (upright where it stands: the lean and dip it was shown with are the NPC engine's)
     const glm::vec3 p(t.p[0], t.p[1], t.p[2]);
+    car_plate::assign(jeep_draw_, *J, t.agent, true);
     car_settle(*J, p, t.yaw);                                  // (on its four wheels where it stands: not at the NPC engine's height, which is the lane's)
     J->net_key = net::car_key_taken(t);
     jeep_all_.push_back(J);
@@ -6101,6 +6119,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
         if (cars_x_) cars_x_->tilt.erase(c.car);
         c.agent = w.agent; c.roll = 0.0f; c.pitch = 0.0f; c.steer = 0.0f; c.last = v.pos; c.last_yaw = v.yaw; c.last_speed = v.speed;
         car_damage_reset(*c.car);                              // (the model lent to another car: the last one's shot damage is not its - car_shot.cpp)
+        car_plate::assign(jeep_draw_, *c.car, uint16_t(w.agent), true);
         c.car->snow = (v.pose == npc::Pose::Drive && std::abs(v.speed) > 2.0f) ? 0.0f : 1.0f;      // (one that is under way has driven its snow off)
         c.car->posed = false;                                  // (it jumps there: no motion from where it was)
         int ptex = -6;      // (the military police: olive drab, matte; an ambulance white; the finish: car_kinds.h car_finish)

@@ -10,6 +10,7 @@
 // SPOM, corner softening, shell extrusion).
 
 #include "engine/vk_engine.h"
+#include "engine/car_plate.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rel_view.h"
@@ -586,7 +587,7 @@ void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     out[1] = emissive;
     // (w -1: the cars are kept clean of the ground paste - cube.frag, ground_paste.glsl)
     const bool car = (!jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size()) || shop_owns(gp);       // (and the mart's goods)
-    out[2] = tex_on
+    out[2] = (tex_on || g.tex_normal == car_plate::material)
         ? glm::vec4(static_cast<float>(g.tex_albedo),
                     static_cast<float>(g.tex_normal), g.uv_scale, car ? jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f)
         : glm::vec4(-1.0f, -1.0f, 1.0f, car ? jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f);      // (w -1 too: a part on a slab - LevelMesh::clean)
