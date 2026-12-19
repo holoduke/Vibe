@@ -10,6 +10,7 @@ using glm::abs;
 using glm::dot;
 using glm::vec2;
 using glm::vec4;
+using uint = unsigned;
 #define GRASS_FN inline
 #else
 #define GRASS_FN
@@ -32,6 +33,19 @@ GRASS_FN bool grass_column_outside(vec4 pl, vec2 xz, float eye_y, float radius, 
     float reach = (abs(pl.x) + abs(pl.z)) * half_side;
     return abs(pl.y) < 0.2f && dot(vec2(pl.x, pl.z), xz) + pl.y * eye_y + pl.w
         < -radius - abs(pl.y) * 60.0f - reach;
+}
+
+// Consecutive R2 points are deliberately far apart. These strides move
+// both coordinates almost a whole number of turns, so nearby lanes now
+// tend to hit the same terrain and take the same early exits. Transpose
+// only a complete rectangle, leaving the tail in its original order.
+GRASS_FN uint grass_parent(uint point, uint count) {
+    uint stride = count >= 32u * 1897u ? 1897u :
+                  count >= 32u * 1432u ? 1432u :
+                  count >= 32u * 616u ? 616u :
+                  count >= 32u * 465u ? 465u :
+                  count >= 32u * 200u ? 200u : 0u;
+    return point < 32u * stride ? (point & 31u) * stride + (point >> 5u) : point;
 }
 
 GRASS_FN int grass_mesh_level(float distance_m, float pick) {

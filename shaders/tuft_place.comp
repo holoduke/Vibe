@@ -65,7 +65,7 @@ layout(push_constant) uniform PC {
 } pc;
 
 // This kind of grass (plant_gpu.cpp fills these in).
-#define P_CELL  par[PB + 0]   // .x a cell's half side (m), .yz the camera's cell (whole numbers), .w points a cell
+#define P_CELL  par[PB + 0]   // .x a cell's half side (m), .yz the stone carpet's camera cell, .w points a cell
 #define P_FADE  par[PB + 1]   // .x where the shrinking starts, .y where it ends, .z share that keeps its size, .w seed
 #define P_OBJ   par[PB + 2]   // .x density, .y clustering noise size (1/m), .z cluster size, .w steepest slope (degrees)
 #define P_OBJ2  par[PB + 3]   // .x smallest size, .y largest, .z growth with distance, .w turn variability 0..1
@@ -870,28 +870,21 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
 void main() {
     const uint PB = uint(pc.misc.x);
     if (P_CAP.w == 9.0) { carpet_place(PB, gl_GlobalInvocationID.x); return; }
-    // ---- 1. Which candidate: cell (0..15), point of the cell, child (0..4) ----
+    // ---- 1. One row per visible cell (grass_dispatch.h). All noise, LOD
+    // and fades use the original candidate number, never its dispatch lane.
     const uint N   = uint(P_CELL.w);
-    const uint idx = gl_GlobalInvocationID.x;
-    if (idx >= N * 80u) return;
-    const uint  c16    = idx / (N * 5u);
-    const uint  parent = (idx / 5u) % N;
-    const float f      = float(idx % 5u + parent * 5u);                     // the candidate's number within its cell
+    const uint lane = gl_GlobalInvocationID.x;
+    if (lane >= N * 5u) return;
+    const uint parent = grass_parent(lane / 5u, N);
+    const uint candidate = parent * 5u + lane % 5u;
+    const float f = float(candidate);
     const float cs     = P_CELL.x;
     const float seed   = P_FADE.w;
-    // (the cells' middles: +-1, +-3 half sides from the block's middle)
-    vec2 cell_mid = (2.0 * P_CELL.yz + vec2(float(c16 & 3u), float(c16 >> 2)) * 2.0 - 3.0) * cs;
+    vec4 cell = par[PB + 17u + gl_WorkGroupID.y];
+    vec2 cell_mid = cell.xy;
     const bool far_ring = P_FAR.z > P_FAR.y;
     const float range = min(P_SHAPE.z, far_ring ? 3.0 * cs : min(600.0, 3.0 * cs));
-    // Adjacent lanes share a cell. Cull the square before the five children
-    // of every point pay for hashes, a disc rotation and a terrain sample.
-    float pad = grass_child_pad(cell_mid);
-    if (grass_cell_beyond_range(cell_mid - pc.cam.xz, cs, pad, range)) return;
     float rr = 2.5 * max(P_OBJ2.y, 1.0);
-    if (P_CAP.w < 3.5) {
-        if (grass_column_outside(pc.planes[0], cell_mid, pc.cam.y, rr + pad, cs) ||
-            grass_column_outside(pc.planes[1], cell_mid, pc.cam.y, rr + pad, cs)) return;
-    }
     // NO ROWS (2026-12-05, the owner: "the grass looks like it's planted in straight lines"). Every per-clump
     // choice below is an integer hash (cl_hash: PCG) of the clump's world cell, its number in the cell and the
     // kind - not of its position through a linear formula. The kept-share pick was fract(0.57 z + 0.75 x):
@@ -903,23 +896,29 @@ void main() {
     const ivec2 cell_id = ivec2(round(cell_mid / cs));
     const uint  kind_k  = uint(seed + 0.5);
     float fp = float(parent);
-    vec2  rot = vec2(cl_hash01(cell_id, 0x7F4A7C15u, kind_k), cl_hash01(cell_id, 0x9E3779B9u, kind_k));
+    vec2  rot = cell.zw;
     const bool old_pick = P_PICK.x > 0.5;       // (VIBE_GRASS_OLD_PICK=1: as before, to compare)
     vec2 base_pt = (fract(vec2(fp * 0.7548776, fp * 0.5698403) + 0.5 + rot) * 2.0 - 1.0) * cs;
     // Reject distant turf before jitter, disc rotation and terrain reads. Jitter moves a
     // point at most sqrt(0.5) m and a child at most 1 m. Include float rounding far from
     // the origin. The legacy layout uses a different parent and skips this shortcut.
     if (far_ring && !old_pick) {
-        float nearest = max(distance(cell_mid + base_pt, pc.cam.xz) - pad, 0.0);
+        float pad = grass_child_pad(cell_mid);
+        vec2 centre = cell_mid + base_pt;
+        float nearest = max(distance(centre, pc.cam.xz) - pad, 0.0);
         if (nearest >= range) return;
+        if (grass_column_outside(pc.planes[0], centre, pc.cam.y, rr + pad, 0.0) ||
+            grass_column_outside(pc.planes[1], centre, pc.cam.y, rr + pad, 0.0)) return;
         if (P_PICK.w > 0.5 && P_PIX.y > 0.0) {
             // The pixel limit only increases and d3 >= nearest. The greatest possible
             // cut_fade threshold is 1.4 times the share (1.2 below a share of 0.6).
             float limit = P_PIX.y * mix(1.0, P_FAR.w, smoothstep(P_FAR.z, 2.5 * P_FAR.z, nearest));
-            float ratio = P_SHAPE.x * P_OBJ2.y * P_FAR.x * P_PIX.x / (max(nearest, 0.1) * limit);
+            // Snow, mowing and the fade can only reduce the far clump's own size.
+            float maxSize = mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f)) * P_FAR.x;
+            float ratio = P_SHAPE.x * maxSize * P_PIX.x / (max(nearest, 0.1) * limit);
             float share = ratio * ratio;
             float upper = (share < 0.6 ? 1.2 : 1.4) * share + 1e-4;
-            if (cl_hash01(cell_id, 0x60000000u + idx % (N * 5u), kind_k) >= upper) return;
+            if (cl_hash01(cell_id, 0x60000000u + candidate, kind_k) >= upper) return;
         }
     }
     vec2 pt = base_pt + vec2(cl_hash01(cell_id, parent * 4u + 1u, kind_k), cl_hash01(cell_id, parent * 4u + 2u, kind_k)) - 0.5;
@@ -934,7 +933,7 @@ void main() {
 
     // ---- 2. Range, and the shrinking of a share of them toward its end ----
     float d2  = distance(xz, pc.cam.xz);
-    float hsh = cl_hash01(cell_id, 0x40000000u + idx % (N * 5u), kind_k);      // (the clump's own number: the kept share, the crater's frayed rim)
+    float hsh = cl_hash01(cell_id, 0x40000000u + candidate, kind_k);      // (the clump's own number: the kept share, the crater's frayed rim)
     if (old_pick) { hsh = fract(abs(xz.y) * 0.5698403 + abs(xz.x) * 0.7548776); hsh = hsh < 0.5 ? hsh * 2.0 : 2.0 - hsh * 2.0; }
     float tri = hsh;
     float fade = tri < P_FADE.z ? 1.0
@@ -942,7 +941,7 @@ void main() {
     if (d2 >= range || fade <= 0.2) return;
     // (a far ring - plant_gpu.cpp "THE FAR TURF": nothing inside where it starts to dissolve in, the near kind stands
     //  there. The test is on d3, as the near kind's dissolve is, once the ground's height is known - step 3)
-    if (P_CAP.w > 9.5) { flora_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2, fade, tri); return; }      // (THE WILD FLORA above)
+    if (P_CAP.w > 9.5) { flora_place(PB, cell_id, candidate, kind_k, xz, d2, fade, tri); return; }      // (THE WILD FLORA above)
     if (P_CAP.w > 3.5) { sea_place(PB, f, seed, xz, range, fade); return; }       // (the sea's kinds: THE SEA above; their motion reaches beyond the column test below)
     // A BOMB'S CRATER (2026-12-03, "bomb craters should [not] have grass remaining. show only dirt"; plant_gpu.cpp sends
     // the craters near the eye: P_PIX.zw). Nothing grows or lies in the bowl, on its rim or on the earth thrown round it:
@@ -1199,7 +1198,7 @@ void main() {
     // stone along a stream - a hashed share by its weight, so its edge is ragged, not a line.
     if (P_CAP.w < 2.5 && home) {
         float sb = rb_at(xz, h, Nn.y).x;
-        if (sb > 0.01 && cl_hash01(cell_id, 0x5E000000u + idx % (N * 5u), kind_k) < sb * 1.15) return;
+        if (sb > 0.01 && cl_hash01(cell_id, 0x5E000000u + candidate, kind_k) < sb * 1.15) return;
     }
     // THE HEATH, on the ground as it is here: its drifts (denser on slopes and sunny faces, none by the water, on steep
     // ground or in the snow's country). Its own kinds grow by it; the turf and the long tufts in it give way and turn
@@ -1224,13 +1223,13 @@ void main() {
         }
     }
     if (hkind > 0) {
-        if (heath_k <= 0.01 || cl_hash01(cell_id, 0x70000000u + idx % (N * 5u), kind_k) > heath_want(hkind, heath_k)) return;
+        if (heath_k <= 0.01 || cl_hash01(cell_id, 0x70000000u + candidate, kind_k) > heath_want(hkind, heath_k)) return;
     } else if (heath_k > 0.0 && P_CAP.w > 0.5) {
         // Reuse the far turf's low-detail mesh and instance pool. Keep sparse
         // flowering tips past the last individual heather cushions.
         float cut = far_ring ? heath_ground(heath_k) * (1.0 - 0.12 * smoothstep(90.0, 145.0, d2))
                              : heath_turf_drop(heath_k);
-        if (cl_hash01(cell_id, 0x58000000u + idx % (N * 5u), kind_k) < cut) return;
+        if (cl_hash01(cell_id, 0x58000000u + candidate, kind_k) < cut) return;
     }
     vec3  pos = vec3(xz.x, h - 0.02, xz.y);
     if (dkind == 5 && surf_y > -1e8) pos.y = surf_y + 0.005;      // (litter on the car park's slab, not under it)
@@ -1249,13 +1248,13 @@ void main() {
         float dry = grc_dry(xz, Nn.y);
         float gb = dry * grc_clay_fade(d3);
         if (d3 < 80.0) gb = mix(grc_bare(xz, Nn.y, dry), dry, smoothstep(60.0, 80.0, d3));
-        if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + idx % (N * 5u), kind_k) < gb) return;
+        if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + candidate, kind_k) < gb) return;
     }
     // THE STONE CARPET (2026-12-13; pc.misc.w > 2.5 while it is drawn): the grass gives way where the stones lie thick -
     // the same rule and clumps (stone_carpet.glsl). Only the dense near layer needs to displace grass.
     if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
         float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3));
-        if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + idx % (N * 5u), kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)
+        if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + candidate, kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)
     }
     // under water (the debris: the water's own level there - the sea stands under the datum, THE SEA)
     if (h < (P_CAP.w > 2.5 ? pc.misc.z + sea_at(PB, xz).y : pc.misc.z) + 0.15) return;
@@ -1327,7 +1326,7 @@ void main() {
         if (hpx < lim) {
             float share = max(hpx / lim, 0.0); share *= share;
             if (soft) {
-                float u = cl_hash01(cell_id, 0x60000000u + idx % (N * 5u), kind_k);
+                float u = cl_hash01(cell_id, 0x60000000u + candidate, kind_k);
                 // (veg_lod.h cut_fade - keep in step: a ramp 0.4 share wide round the share, moving up to 1.2 by a
                 //  share of 1 so that every clump is whole where the cut begins)
                 float cc = share * (1.0 + 0.2 * smoothstep(0.6, 1.0, share));
@@ -1379,7 +1378,7 @@ void main() {
     // ---- 7. The record ----
     uint lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
     if (P_CAP.w < 2.5 && d3 > 15.0 && d3 < 60.0)
-        lod = uint(grass_mesh_level(d3, cl_hash01(cell_id, 0x7c000000u + idx % (N * 5u), kind_k)));
+        lod = uint(grass_mesh_level(d3, cl_hash01(cell_id, 0x7c000000u + candidate, kind_k)));
     uint b = (uint(P_CAP.y + float(max(dkind, 0))) * 3u + lod) * 5u;      // (the debris: one species per kind)
     uint slot = atomicAdd(cmd[b + 1u], 1u);
     if (slot >= uint(P_CAP.z)) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }        // the list is full
@@ -1403,7 +1402,7 @@ void main() {
         FlGround G = fl_ground(PB, xz, h, Nn, home);
         vec4 season = vec4(0.0, 1.0, 0.0, 0.0) * (1.0 - par[1].w - par[2].w) + vec4(0.0, 0.0, par[1].w, par[2].w);
         int  comm;
-        uint cand = idx % (N * 5u);
+        uint cand = candidate;
         int  s = fl_pick(G, season, cl_hash01(cell_id, 0x73000000u + cand, kind_k), cl_hash01(cell_id, 0x74000000u + cand, kind_k),
                          cl_hash01(cell_id, 0x75000000u + cand, kind_k), comm);
         if (s >= 0 && (s == kFlPurpleGrass || (kFlFlag[s] & 1) != 0) && comm != 3 && G.forest < 0.15) {

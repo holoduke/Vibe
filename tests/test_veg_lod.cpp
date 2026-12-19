@@ -9,7 +9,8 @@
 #include "engine/forest_depth.h"
 #include "engine/veg_groups.h"
 #include "../shaders/shoreside_meadow.glsl"
-#include "../shaders/grass_lod.glsl"
+#include "engine/grass_dispatch.h"
+#include "../shaders/veg_stem_lod.glsl"
 
 #include <vector>
 
@@ -167,6 +168,29 @@ TEST_CASE("veglod: detail falls smoothly with size and never under its floor", "
     CHECK(veglod::tree_detail(25.0f, true, 0.0f, 1.0f) == Approx(1.0f));                         // a bush is whole from 25 px
     // The triangle budget: a 20 000-triangle tree at 30 px may show 1 triangle a pixel of its disc.
     CHECK(veglod::tree_detail(30.0f, false, 1.0f, 20000.0f) == Approx(3.14159f * 900.0f / 20000.0f).margin(1e-3f));
+}
+
+TEST_CASE("veglod: a shrub only omits stems after their width has faded to zero", "[veglod]") {
+    using veglod::shrub_stem_level;
+    CHECK(shrub_stem_level(8, 1.f, 1.f, 1080.f) == 6);
+    CHECK(shrub_stem_level(8, 75.f, 1.f, 1080.f) == 7);
+    CHECK(shrub_stem_level(8, 150.f, 1.f, 1080.f) == 8);
+    CHECK(shrub_stem_level(8, 150.f, 1.f, 0.f) == 6);
+    for (unsigned h : {359u, 540u, 799u, 1080u, 2160u, 4320u}) {
+        for (float scale : {.1f, 1.f, 2.7f, 10.f}) {
+            for (unsigned target = 0; target < 9; ++target) {
+                unsigned prev = std::min(target, 6u);
+                for (float d = .1f; d < 3800.f; d *= 1.075f) {
+                    unsigned lod = shrub_stem_level(target, d, scale, float(2 * ((h + 1) / 2)));
+                    REQUIRE(lod >= prev);
+                    REQUIRE(lod <= target);
+                    const float radius = veglod::shrub_stem_radius(lod);
+                    REQUIRE(2.f * radius * scale / (2.f * d / float(h)) < 0.45f);
+                    prev = lod;
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("veglod: the levels are ordered and cover every detail", "[veglod]") {
@@ -864,6 +888,28 @@ TEST_CASE("veglod: the far turf carries the turf on past 75 m by the quality's g
     for (float d = 75.0f; d < 300.0f; d += 0.5f) CHECK(veglod::far_turf_limit(d + 0.5f, 75.0f, 9.0f) - veglod::far_turf_limit(d, 75.0f, 9.0f) < 0.08f);
 }
 
+TEST_CASE("veglod: spatial dispatch keeps each grass point once across quality changes", "[veglod][grassfar]") {
+    using namespace grass_lod;
+    for (unsigned stride : {200u, 465u, 616u, 1432u, 1897u, 2500u}) {
+        for (unsigned count : {32 * stride - 1, 32 * stride, 32 * stride + 1}) {
+            std::vector<bool> seen(count);
+            unsigned unique = 0;
+            float travel = 0.f;
+            glm::vec2 last(0.f);
+            for (unsigned i = 0; i < count; ++i) {
+                unsigned p = grass_parent(i, count);
+                if (p < count && !seen[p]) { seen[p] = true; ++unique; }
+                const auto point = glm::fract(glm::vec2(.7548776f, .5698403f) * float(p));
+                if (i % 32 != 0) travel += glm::length(point - last);
+                last = point;
+            }
+            CAPTURE(count);
+            CHECK(unique == count);
+            if (count >= 6400u) CHECK(travel / float(count) < 0.42f);
+        }
+    }
+}
+
 TEST_CASE("veglod: a rejected grass cell cannot contribute a visible child", "[veglod][grassfar]") {
     using namespace grass_lod;
     for (float range : {45.0f, 200.0f, 700.0f}) {
@@ -875,6 +921,10 @@ TEST_CASE("veglod: a rejected grass cell cannot contribute a visible child", "[v
             for (float pitch : {0.0f, 0.18f, -0.19f, 0.4f}) {
                 glm::vec3 normal = glm::normalize(glm::vec3(-0.6f, pitch, 0.8f));
                 vec4 side(normal, -dot(normal, glm::vec3(eye.x, y, eye.y)));
+                vec4 rows[kCells];
+                glm::vec3 camera(eye.x, y, eye.y);
+                const auto sent = visible_cells(rows, camera, side, vec4(0.f), cs, range, radius, true, 977u);
+                unsigned row = 0;
                 for (int i = 0; i < 16; ++i) {
                     vec2 mid = vec2(origin + 2 * (i % 4) - 3, -origin + 2 * (i / 4) - 3) * cs;
                     float pad = grass_child_pad(mid);
@@ -882,6 +932,14 @@ TEST_CASE("veglod: a rejected grass cell cannot contribute a visible child", "[v
                     bool hidden = grass_column_outside(side, mid, y, radius + pad, cs);
                     beyond += far_cell;
                     behind += hidden && !far_cell;
+                    if (!far_cell && !hidden) {
+                        REQUIRE(row < sent);
+                        int x = origin + 2 * (i % 4) - 3, z = -origin + 2 * (i / 4) - 3;
+                        const vec4 expected(mid, veglod::cl_hash01(x, z, 0x7F4A7C15u, 977u),
+                                                 veglod::cl_hash01(x, z, 0x9E3779B9u, 977u));
+                        CHECK(rows[row] == expected);
+                        ++row;
+                    }
                     // Compare with the individual range and column tests, including
                     // all five children and the extreme corners of the padded cell.
                     for (int n = -4; n < 500; ++n) {
@@ -893,6 +951,10 @@ TEST_CASE("veglod: a rejected grass cell cannot contribute a visible child", "[v
                         lost += far_cell || hidden;
                     }
                 }
+                CHECK(row == sent);
+                // Drifting sea life retains the full distance-only selection.
+                CHECK(visible_cells(rows, camera, side, -side, cs, range, radius, false, 977u) ==
+                      visible_cells(rows, camera, vec4(0.f), vec4(0.f), cs, range, radius, true, 977u));
             }
         }
         CAPTURE(range, beyond, behind, retained);
@@ -924,8 +986,9 @@ TEST_CASE("veglod: rejecting far turf before jitter retains every visible child"
                     float bz = mz + (fract(fp * 0.5698403f + 0.5f + rz) * 2 - 1) * cs;
                     float pad = 2.0f + 1e-6f * std::max(std::abs(mx), std::abs(mz));
                     float nearest = std::max(0.0f, std::hypot(bx - eyeX, bz - eyeZ) - pad);
-                    auto share = [](float d) {
-                        return veglod::size_cut_kept(0.36f * 1.05f, veglod::far_turf_growth(), d,
+                    const float height = .36f * glm::mix(.65f, 1.05f, fract(std::sqrt(float(n)) * 3734.422f));
+                    auto share = [height](float d) {
+                        return veglod::size_cut_kept(height, veglod::far_turf_growth(), d,
                             veglod::pixels_per_radian(1440.0f), veglod::far_turf_limit(d, 75.0f, 9.0f));
                     };
                     float u = veglod::cl_hash01(cx, cz, 0x60000000u + n, kind);

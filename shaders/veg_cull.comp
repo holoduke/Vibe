@@ -8,6 +8,7 @@
 #endif
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
+#include "veg_stem_lod.glsl"
 #include "forest_depth.glsl"
 // GPU-driven vegetation culling + LOD selection (vegetation.cpp).
 // One thread per instance:
@@ -221,6 +222,10 @@ void main() {
             d > r + pc.cam.w * s * dither / 16.0) lod = 1u;
         if (kLods < 10u || (uint(pc.lod2.z) & 16u) != 0u) lod = min(lod, 6u);      // (VIBE_VEG_OLD_BUCKETS=7)
         if ((uint(pc.lod2.z) & 4u) != 0u) lod = min(lod, 6u) & 6u;
+        // Use the foot distance and actual render pixels as in veg.vert,
+        // independent of the detail bias and crown's bounding sphere.
+        if (ai.w > 1.5 && lod >= 7u)
+            lod = shrub_stem_level(lod, distance(I.pos_scale.xyz, pc.cam.xyz), s, 2.0 * pc.hiz.y);
         // (VIBE_VEG_FORCE_LOD: one level for all - 0 .. 3 the built meshes, 4 the card, for the trees that have one)
         if (pc.lod2.y > 0.5) {
             uint fl = uint(pc.lod2.y - 0.5);

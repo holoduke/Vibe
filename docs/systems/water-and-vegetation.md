@@ -2,6 +2,38 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Foliage rendering
+
+[`grass_dispatch.h`](../../src/engine/grass_dispatch.h) sends one dispatch row per visible
+cell. Its centre and two random offsets travel in the existing plant parameter buffer.
+[`grass_lod.glsl`](../../shaders/grass_lod.glsl) groups nearby points of the R2 sequence by
+transposing a complete rectangle of point IDs. The remaining points keep their original
+order. Placement, thinning, mesh choice and wind still use the original IDs.
+`tuft_place.comp` can reject a whole disc outside a side plane and uses the clump's own
+maximum height for the distant pixel test. The stone carpet keeps its separate schedule.
+
+The two coarsest shrub index lists skip stem triangles with all three radii at or below
+25 and 50 mm respectively. [The cull shader](../../shaders/veg_stem_lod.glsl) falls back
+to a fuller list unless every omitted stem is already closed by the vertex shader.
+The test uses the plant base, scale and internal render height. Leaf geometry and ray
+tracing keep their existing rules. The colour pass reads local wind and trail fields once
+per vertex for both motion samples. Gusts and leaf rotation still use each sample's time.
+
+GPU timings on 2026-12-19, in milliseconds before → after. Each value is the median of
+the last 12 reports from 1,330 frames in a stationary daylight view at 1920 × 1080
+output, 960 × 540 internal, with grass distance set to 400 m. Both runs enabled
+`VIBE_LOG_GRASS`, `VIBE_LOG_VEGLOD` and `VIBE_LOG_PRIMS`.
+
+| Eye position (x, y, z) | Distant grass placement | Vegetation depth + colour | Whole GPU frame |
+|---|---:|---:|---:|
+| Forest (139.4, 38, −3.2) | 0.43 → 0.11 | 1.22 → 1.20 | 10.00 → 9.67 |
+| River (948, 39.6, 492) | 0.51 → 0.15 | 0.46 → 0.44 | 9.145 → 8.835 |
+
+Overlapping GPU work can shift time between passes. In the forest, the shrub estimate
+before occlusion fell from 1.86 to 1.32 million triangles. Actual vegetation submissions
+after occlusion stayed near 3.52 million. Most of the measured gain came from grass.
+The `[veglod]` tests exercise cell selection, point order and the stem cutoff.
+
 ## Skidding through grass
 
 The local and remote cars use the same slip calculation in `jeep_marks`. It combines

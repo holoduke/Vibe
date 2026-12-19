@@ -258,12 +258,13 @@ void main() {
         bool  lf = matRaw == 7 || matRaw >= 9;
         vec3  ol = card_org * vec3(s, s * ysq, s);
         vec3  pv = vec3(c * ol.x - sn * ol.z, ol.y, sn * ol.x + c * ol.z) + I.pos_scale.xyz;
-        vec3  rest = wp, n0 = N, n1 = N;
-        wp      = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, scene.grass_rm_params.z, pc.emissive, n0);
+        vec3 n0 = N;
+        vec2 clocks = vec2(scene.grass_rm_params.z, pc.model[0].w);
+        veg_wind(wp, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, clocks,
+                 pc.emissive, !depth_only && clocks.x != clocks.y, n0, wp_prev);
         // The wind solver rotates the leaf normal along with its position.
         // Leave the broad crown shape in place under the moving highlight.
         if (!depth_only && lf && outdoor_tree) N = normalize(mix(N, n0, 0.65));
-        if (!depth_only) wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, pc.model[0].w, pc.emissive, n1);
     }
 
     gl_Position = pc.mvp * vec4(wp, 1.0);

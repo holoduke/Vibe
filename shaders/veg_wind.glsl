@@ -36,37 +36,13 @@ float vw_acos(float c) { return 1.570796 + (-0.8726646 - 0.6981317 * c * c) * c;
 vec3  vw_qrot(vec3 v, vec4 q) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec4  vw_qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
 
-// wp: the vertex at rest (world). base: the plant's foot. H: its height (m). w01: the vertex's
-// wind weight 0 (trunk) .. 1 (the crown's outside). leaf: a leaf card, growing from `pivot`
-// (world). phase: the plant's own. t: time. trail: the trail window (xy corner, z 1 / side,
-// w on). n: the normal, turned with the leaf.
-vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, vec3 pivot, float phase, float t, vec4 trail,
-              inout vec3 n) {
-    float dist = distance(base, scene.camera_pos.xyz);
-    // Beyond the wind cutoff the trail is also out of range (48 m).
-    // Avoid both gust evaluations per vertex in each pass.
-    float rH = clamp(1.0 / max(H, 0.05), 0.0, 1.0);
-    if (dist >= 256.0 - 192.0 * rH) return wp;
-    vec3  rel  = wp - base;
-    // 1. The wind here.
-    vec3  Wd = normalize(vec3(0.871, 0.0, 0.490));
-    float S  = clamp(scene.grass_rm_params.y * 12.5, 0.0, 1.0);
-    S = min(S * wind_gust(base.xz, Wd.xz, t), 1.0);                       // (gust fronts travelling down the wind: wind_gust.glsl)
-    if (dist < 64.0 + H) {
-        vec3  centre = (floor(scene.camera_pos.xyz / kVegWindCell) + 0.5) * kVegWindCell;
-        vec3  uvw = ((wp - centre) / kVegWindCell + 0.5 * kVegWindN) / kVegWindN;
-        if (all(greaterThan(uvw, vec3(0.0))) && all(lessThan(uvw, vec3(1.0)))) {
-            vec3  v  = textureLod(u_wind, uvw, 0.0).xyz;
-            float lv = length(v);
-            if (lv >= 0.001) {
-                float f = clamp(lv, 0.0, 1.0);
-                Wd = normalize(mix(Wd, v / lv, f) + vec3(1e-5, 0.0, 0.0));
-                S  = mix(S, 1.0, f);
-            }
-        }
-    }
-    // 2. Its fade.
-    float wfade = 1.0 - clamp(rH * 12.0 - 15.0 + dist / 16.0, 0.0, 1.0);
+// Bend from the rest pose at one wind clock. The two clocks share the
+// local flow, but their gust strengths and leaf rotations differ.
+vec3 vw_bend(vec3 rel, vec3 base, float H, float w01, bool leaf, bool needles, vec3 pivot,
+             float phase, float t, vec3 Wd, float flow, float wfade, inout vec3 n) {
+    float S = clamp(scene.grass_rm_params.y * 12.5, 0.0, 1.0);
+    S = min(S * wind_gust(base.xz, normalize(vec2(0.871, 0.490)), t), 1.0);
+    S = mix(S, 1.0, flow);
     if (S > 0.0 && wfade > 0.0) {
         // 3. the whole plant
         float osc = vw_s2(vw_tri(t * 0.8 + base.y + 0.5)); osc = osc * osc + vw_s2(vw_tri(t + 0.5 + base.x));
@@ -108,29 +84,71 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, v
         }
         rel += off * wfade;
     }
+    return rel;
+}
+
+vec3 vw_trample(vec3 rel, float H, float t, vec4 s, bool hit) {
+    float amt = clamp(s.w, 0.0, 1.0);
+    vec3 stem = rel;
+    if (hit && amt > 0.0 && dot(s.xy, s.xy) > 1e-4) {
+        vec3  D   = normalize(vec3(s.x, 0.0, s.y));
+        vec3  ax  = normalize(cross(D, vec3(0.0, 1.0, 0.0)));
+        float ang = amt * kVegLeafK * mix(sin(t * 7.0), 1.0, amt)
+                  * clamp(abs(rel.y) * 0.25 - H * 0.03, 0.0, 1.0) / pow(max(H - 1.5, 1.0), 1.8);
+        vec3  c = ax * dot(ax, rel);
+        vec3  d = rel - c;
+        rel = c + d * cos(ang) + cross(d, ax) * sin(ang);
+    }
+    if (s.z > 0.001 && H < 1.6) {
+        float crush = smoothstep(0.04, 0.74, s.z) * (1.0 - smoothstep(0.55, 1.60, H));
+        rel = mix(rel, crushed_stem(stem, vec3(0,1,0), s.xy), crush);
+    }
+    return rel;
+}
+
+// Sample the local wind and two trail textures once per vertex. The
+// previous pose uses the same fields as the current pose, even for
+// moving plants. The depth pass only needs the current wind clock.
+void veg_wind(inout vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, vec3 pivot,
+              float phase, vec2 time, vec4 trail, bool motion, inout vec3 n, out vec3 previous) {
+    previous = wp;
+    float dist = distance(base, scene.camera_pos.xyz);
+    float rH = clamp(1.0 / max(H, 0.05), 0.0, 1.0);
+    if (dist >= 256.0 - 192.0 * rH) return;
+    vec3 rest = wp - base;
+    vec3 Wd = normalize(vec3(0.871, 0.0, 0.490));
+    float flow = 0.0;
+    if (dist < 64.0 + H) {
+        vec3  centre = (floor(scene.camera_pos.xyz / kVegWindCell) + 0.5) * kVegWindCell;
+        vec3  uvw = ((wp - centre) / kVegWindCell + 0.5 * kVegWindN) / kVegWindN;
+        if (all(greaterThan(uvw, vec3(0.0))) && all(lessThan(uvw, vec3(1.0)))) {
+            vec3  v  = textureLod(u_wind, uvw, 0.0).xyz;
+            float lv = length(v);
+            if (lv >= 0.001) {
+                flow = clamp(lv, 0.0, 1.0);
+                Wd = normalize(mix(Wd, v / lv, flow) + vec3(1e-5, 0.0, 0.0));
+            }
+        }
+    }
+    // 2. Its fade.
+    float wfade = 1.0 - clamp(rH * 12.0 - 15.0 + dist / 16.0, 0.0, 1.0);
+    vec3 prev_n = n;
+    vec3 rel = vw_bend(rest, base, H, w01, leaf, needles, pivot, phase, time.x, Wd, flow, wfade, n);
+    vec3 last = rest;
+    if (motion)
+        last = vw_bend(rest, base, H, w01, leaf, needles, pivot, phase, time.y, Wd, flow, wfade, prev_n);
+
     // 6. What walked through it.
     if (trail.w > 0.5 && dist < 48.0 && H < 8.0) {
         vec2 tuv = (base.xz - trail.xy) * trail.z;
         if (all(greaterThan(tuv, vec2(0.0))) && all(lessThan(tuv, vec2(1.0)))) {
             vec2  hh  = textureLod(u_trail_h, tuv, 0.0).xy;
             vec4  s   = textureLod(u_trail, tuv, 0.0);
-            float amt = clamp(s.w, 0.0, 1.0);
-            bool  hit = hh.x - 1.0 < base.y && hh.y + 0.2 > base.y;
-            vec3 stem = rel;
-            if (hit && amt > 0.0 && dot(s.xy, s.xy) > 1e-4) {
-                vec3  D   = normalize(vec3(s.x, 0.0, s.y));
-                vec3  ax  = normalize(cross(D, vec3(0.0, 1.0, 0.0)));
-                float ang = amt * kVegLeafK * mix(sin(t * 7.0), 1.0, amt)
-                          * clamp(abs(rel.y) * 0.25 - H * 0.03, 0.0, 1.0) / pow(max(H - 1.5, 1.0), 1.8);
-                vec3  c = ax * dot(ax, rel);
-                vec3  d = rel - c;
-                rel = c + d * cos(ang) + cross(d, ax) * sin(ang);
-            }
-            if (s.z > 0.001 && H < 1.6) {
-                float crush = smoothstep(0.04, 0.74, s.z) * (1.0 - smoothstep(0.55, 1.60, H));
-                rel = mix(rel, crushed_stem(stem, vec3(0,1,0), s.xy), crush);
-            }
+            bool hit = hh.x - 1.0 < base.y && hh.y + 0.2 > base.y;
+            rel = vw_trample(rel, H, time.x, s, hit);
+            if (motion) last = vw_trample(last, H, time.y, s, hit);
         }
     }
-    return base + rel;
+    wp = base + rel;
+    previous = motion ? base + last : wp;
 }

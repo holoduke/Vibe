@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Foliage rendering](systems/water-and-vegetation.md#foliage-rendering) covers visible grass cells, spatial ordering, distant shrub stems and GPU timings.
+
 - 2026-12-19. [Crawling and recovery](systems/characters.md#crawling-and-recovery) describes eight movement patterns and 20 exertion and breathing recordings tied to the injured person.
 
 - 2026-12-19. [Hit reactions](systems/animation.md#hit-reactions) covers the initial flinch, bracing with a free hand and shifting weight off an injured leg.

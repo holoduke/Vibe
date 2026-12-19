@@ -14,6 +14,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/veg_lod.h"
+#include "engine/grass_dispatch.h"
 #include "engine/ground_cover.h"
 #include "../../../../shaders/shoreside_meadow.glsl"
 #include "engine/vk_engine/state/plant_gpu.h"
@@ -55,7 +56,7 @@ constexpr int kGrassKinds = 15;          // 0 = long tufts (species 15), 1 = tur
                                          // 10..12 = THE HEATH (engine/heath.h): plume grass (species 35), heather (36), rusty tussocks (the long tuft's mesh, 15)
                                          // 13 = THE STONE CARPET (engine/stone_carpet.h): stones on rocky ground (species 37..44, one per shape)
                                          // 14 = THE WILD FLORA (engine/flora_community.h): the plant communities - species 0..14, 45..48 (+ 15, 36), one per slot
-constexpr int kGrassParams = 17;      // (= tuft_place.comp P_* rows; 14: the projected-size cut; 15: P_PICK; 16: P_FAR)
+constexpr int kGrassParams = 17 + grass_lod::kCells; // P_* rows through P_FAR, then the visible cell centres and rotations
 constexpr uint32_t kTuftRoom = 60000u, kTurfRoom = 150000u, kMeadowRoom = 120000u, kDebrisRoom = 16000u, kPlumeRoom = 30000u, kHeatherRoom = 90000u;      // room in each list of the species
 constexpr uint32_t kSeaRoom[5] = { 40000u, 12000u, 2000u, 256u, 512u };      // sea grass, kelp, fish shoals, gulls, kelp rafts
 // (the debris' "mesh": 5 cm high at size 1, 0.5 m across - the culling sphere; tuft_place.comp P_SHAPE)
@@ -545,6 +546,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     // Per species: where its plants lie and how far it is drawn (a setting). After them: the
     // numbers of each kind of grass tuft_place.comp places.
     uint32_t placement_threads[kGrassKinds] = {};
+    uint32_t placement_rows[kGrassKinds] = {};
     static const scarpet::Schedule stone_schedule;
     {
         PlantTable spec{};
@@ -912,13 +914,17 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             glm::vec4* P = &spec[ScatterSet::kPlantSpecies + k * kGrassParams];
             if (k == kStoneKind) {
                 placement_threads[k] = stone_schedule.threads;
+                placement_rows[k] = 1;
                 P[0] = glm::vec4(scarpet::kCell, std::floor(fv.eye_pos.x / scarpet::kCell),
                                  std::floor(fv.eye_pos.z / scarpet::kCell), float(stone_schedule.threads));
             } else {
                 const float cs = std::max(K.range / 3.0f, 4.0f);
                 const auto points = uint32_t(std::clamp(K.candidates * 4.0f * cs * cs / 5.0f, 64.0f, k == kFarTurf ? 80000.0f : 40000.0f));
-                placement_threads[k] = points * 80u;     // 16 cells, five children per point
-                P[0] = glm::vec4(cs, std::floor(fv.eye_pos.x / (2.0f * cs) + 0.5f), std::floor(fv.eye_pos.z / (2.0f * cs) + 0.5f), float(points));
+                const float range = std::min(K.range, k == kFarTurf ? 3.f * cs : std::min(600.f, 3.f * cs));
+                placement_rows[k] = grass_lod::visible_cells(P + 17, fv.eye_pos, fv.frustum.planes[0],
+                    fv.frustum.planes[1], cs, range, 2.5f * std::max(K.size1, 1.f), K.lawn < 4, k * 977u);
+                placement_threads[k] = points * 5u;
+                P[0] = glm::vec4(cs, 0.f, 0.f, float(points));
             }
             P[1] = glm::vec4(K.fade0 * K.range, K.fade1 * K.range, K.share, float(k) * 977.0f);
             P[2] = glm::vec4(K.density, K.noise, K.cluster, K.slope);
@@ -1084,7 +1090,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pg_->layout, 0, 1, &pg_->set, 0, nullptr);
         if (log_grass) prof_mark(cmd, "c_plants_cull");
         for (int k = 0; k < kGrassKinds; ++k) {
-            if (placement_threads[k] == 0) continue;
+            if (placement_threads[k] == 0 || placement_rows[k] == 0) continue;
             // (.y: 1 = the raymarched ground, + 2 = with the open ground's relief - its bare features, where the grass gives
             //  way: tuft_place.comp, terrain_rm_ground_relief.glsl; the same switch as descriptors.cpp's rm_perf bit 4096)
             static const bool relief_off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr;
@@ -1093,7 +1099,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             const bool carpet = placement_threads[kStoneKind] > 0;
             tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies + k * kGrassParams), (rt_.terrain_raymarch_enabled ? 1.0f : 0.0f) + (relief ? 2.0f : 0.0f), rt_.water_level, carpet ? 3.0f : 1.0f);
             vkCmdPushConstants(cmd, pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tp), &tp);
-            vkCmdDispatch(cmd, (placement_threads[k] + 127u) / 128u, 1, 1);
+            vkCmdDispatch(cmd, (placement_threads[k] + 127u) / 128u, placement_rows[k], 1);
             if (log_grass) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == kStoneKind ? "c_place_stones" : k == 14 ? "c_place_flora" : k >= 10 ? "c_place_heath" : "c_place_other");
         }
     }
