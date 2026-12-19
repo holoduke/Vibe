@@ -8,6 +8,7 @@
 #endif
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
+#include "veg_draw.glsl"
 #include "veg_stem_lod.glsl"
 #include "forest_depth.glsl"
 // GPU-driven vegetation culling + LOD selection (vegetation.cpp).
@@ -35,7 +36,7 @@ layout(std430, set = 1, binding = 2) buffer Indirect { uint cmd[]; };
 layout(std430, set = 1, binding = 3) readonly buffer ArchInfo { vec4 arch[]; };
 layout(set = 1, binding = 4) uniform sampler2DArray u_hiz;    // max-depth pyramids (hiz_test.glsl)
 #include "foliage_occlusion.glsl"
-layout(std430, set = 1, binding = 5) buffer Fade { float fade[]; };  // per visible slot
+layout(std430, set = 1, binding = 5) buffer Fade { uint fade[]; };  // per visible slot
 
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Groups {
     uint count, y, z, group[];
@@ -63,14 +64,22 @@ layout(push_constant) uniform PC {
 #define kLods (((uint(pc.lod2.z) & 8u) != 0u) ? 10u : 8u)
 #define kCard (kLods - 1u)
 
-// `fd` packs the instance's continuous detail (integer part, 0..1023) and
-// the LOD cross-fade factor (fraction): see veg.vert.
-// ... and, x 1024, how much of the plant is hidden (0 .. 32 of 32: the wood thinning with
-// distance, the far end, the last pixel) - the pixel shaders drop that share of its pixels
-// (veg_leaf.glsl veg_fade_cut).
+// Sample both scales of woodland colour once per surviving plant. Mesh and
+// billboard get the same sample, even during their overlap.
+float veg_vn(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    #define VH(q) fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453)
+    float v = mix(mix(VH(i), VH(i + vec2(1.0, 0.0)), f.x), mix(VH(i + vec2(0.0, 1.0)), VH(i + vec2(1.0, 1.0)), f.x), f.y);
+    #undef VH
+    return v;
+}
+float g_stand = 0.0;
 float g_hide = 0.0;
-float pack_fd(float detail, float f) { return floor(clamp(detail, 0.0, 1.0) * 1023.0) + clamp(f, 0.0, 1.0) * 0.99 + 1024.0 * g_hide; }
-void emit_at(uint b, uint lod, uint id, float f) {
+uint pack_fd(float detail, float f) {
+    return veg_draw_pack(detail, clamp(f, 0.0, 1.0), uint(g_hide), g_stand);
+}
+void emit_at(uint b, uint lod, uint id, uint f) {
     uint slot;
 #ifdef VIBE_VEG_VOTE
     // Divergent emit sites include only currently active lanes. Reserve a
@@ -85,14 +94,14 @@ void emit_at(uint b, uint lod, uint id, float f) {
     slot = atomicAdd(cmd[b * 5u + 1u], 1u);
     uint at = cmd[b * 5u + 4u] + slot;
     // (the colours of VIBE_VEG_LOD_COLOURS: 1 .. 5 the level, 6 two levels blending, 7 fading in or out)
-    if ((uint(pc.lod2.z) & 1u) != 0u) id |= (g_hide > 0.5 ? 7u : (fract(f) > 0.001 ? 6u : (lod >= kCard ? 5u : min(lod, 6u) / 2u + 1u))) << 28;
+    if ((uint(pc.lod2.z) & 1u) != 0u) id |= (g_hide > 0.5 ? 7u : (veg_draw_blend(f) > 0.0 ? 6u : (lod >= kCard ? 5u : min(lod, 6u) / 2u + 1u))) << 28;
     visible[at] = id;
     fade[at] = f;
 }
-void emit(uint a, uint lod, uint id, float f) {
+void emit(uint a, uint lod, uint id, uint f) {
     emit_at(a * kLods + lod, lod, id, f);
 }
-void emit_card(uint a, uint id, float f, vec3 centre) {
+void emit_card(uint a, uint id, uint f, vec3 centre) {
     // The centre includes far growth and vertical scale just like veg.vert.
     vec3 v = centre - pc.cam.xyz;
     bool flat_depth = (uint(pc.lod2.z) & 64u) != 0u && dot(v, v) >= kVegFlatDistance * kVegFlatDistance;
@@ -191,9 +200,14 @@ void main() {
     px *= dither;
     // Apply after frustum, Hi-Z, reach and pixel presence. This can only
     // simplify a tree, never reject it or change its size on screen.
-    if (tree && I.rot_arch_phase.z >= -0.5 && any(notEqual(pc.forest_cover,uvec4(0u))))
-        px *= forest_lod_scale(pc.forest_cover,c-pc.cam.xyz,d,r);
+    float shelter = 0.0;
+    if (tree && I.rot_arch_phase.z >= -0.5 && any(notEqual(pc.forest_cover,uvec4(0u)))) {
+        shelter = forest_shelter(pc.forest_cover,c-pc.cam.xyz,d,r);
+        px *= forest_lod_scale(shelter,d-r);
+    }
     if (ai.w < 2.5) {
+        vec2 at = I.pos_scale.xz;
+        g_stand = veg_vn(at / 180.0) * 0.65 + veg_vn(at / 47.0 + 9.3) * 0.35;
         // Trees and bushes: CONTINUOUS detail. `detail` (0..1) is the fraction of the
         // tree's branches / leaves that is drawn; the vertex shader fades
         // elements in and out around it, so nothing pops. The bucket only
@@ -213,6 +227,7 @@ void main() {
             float full = max(float(cmd[(a * kLods) * 5u]) / 3.0, 1.0);
             detail = min(detail, max(pc.lod2.x * 3.14159 * px * px / full, 0.03));
         }
+        if (tree && I.rot_arch_phase.z >= -0.5) detail = forest_mesh_detail(detail,shelter,d-r,px);
         // (seven ranges since 2026-12-03 - veg_lod.h kDrawDetail: 1, 0.7, 0.5, 0.33, 0.22, 0.14, 0.09 -
         //  the range that holds the tree's detail with the least left over; VIBE_VEG_OLD_BUCKETS: the four built ones)
         uint lod = detail > 0.7 ? 0u : (detail > 0.5 ? 1u : (detail > 0.33 ? 2u : (detail > 0.22 ? 3u : (detail > 0.14 ? 4u : (detail > 0.09 ? 5u : (detail > 0.055 ? 6u : (detail > 0.03 ? 7u : 8u)))))));      // (7, 8: the coarsest mesh without what is collapsed anyway - second round)
@@ -260,10 +275,10 @@ void main() {
                 f = smoothstep(0.0, 1.0, f);
                 overlap = 0.4 * f * (1.0 - f);
             }
-            float mesh_fd = pack_fd(detail, f + overlap);
+            uint mesh_fd = pack_fd(detail, f + overlap);
             emit_card(a, i, pack_fd(detail, f - overlap), c);
             // A stored zero means an unblended draw, including after rounding.
-            if (fract(mesh_fd) > 0.0) emit(a, lod, i | 0x80000000u, mesh_fd);
+            if (veg_draw_blend(mesh_fd) > 0.0) emit(a, lod, i | 0x80000000u, mesh_fd);
             return;
         }
         emit(a, lod, i, pack_fd(detail, 0.0));
@@ -280,8 +295,8 @@ void main() {
     if (lod > 0) {
         float t = th[lod - 1];
         float f = clamp((px - t * 0.85) / (t * 0.15), 0.0, 1.0);
-        float fd = pack_fd(1.0, f);
-        if (fract(fd) > 0.0) {
+        uint fd = pack_fd(1.0, f);
+        if (veg_draw_blend(fd) > 0.0) {
             emit(a, lod == 4 ? kCard : uint(lod) * 2u, i, fd);                 // draws where noise >= f   (a rock's four meshes are the even ranges)
             emit(a, uint(lod - 1) * 2u, i | 0x80000000u, fd); // draws where noise <  f
             return;

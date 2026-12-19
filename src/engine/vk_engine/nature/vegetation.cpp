@@ -273,7 +273,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, VK_WHOLE_SIZE);
     veg_vis_buf_ = make_buffer(allocator_, sizeof(uint32_t) * veg_vis_capacity_, ssbo, false,
                                veg_vis_alloc_, nullptr);
-    veg_fade_buf_ = make_buffer(allocator_, sizeof(float) * veg_vis_capacity_, ssbo, false,
+    veg_fade_buf_ = make_buffer(allocator_, sizeof(uint32_t) * veg_vis_capacity_, ssbo, false,
                                 veg_fade_alloc_, nullptr);
     create_veg_hiz();
     veg_ind_buf_ = make_buffer(allocator_, sizeof(VkDrawIndexedIndirectCommand) * veg_cmd_template_.size(),
@@ -680,10 +680,13 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                         if (veglod::hook_no_fade()) pres = (px0 < 0.9f + 0.7f * keep || keep < veglod::smoothstep(0.8f * far_m, far_m, d)) ? 0.0f : 1.0f;
                         if (veglod::hide_steps(pres) < 32) {
                             float px = px0 * veglod::inst_dither(v.rot_arch_phase.z);
-                            if (tree && v.rot_arch_phase.z >= -.5f)
-                                px *= forest::forest_lod_scale(pc.forest_cover,c-fv.eye_pos,d,r);
+                            const float shelter = tree && v.rot_arch_phase.z >= -.5f
+                                ? forest::forest_shelter(pc.forest_cover,c-fv.eye_pos,d,r) : 0.f;
+                            px *= forest::forest_lod_scale(shelter,d-r);
                             const float full = float(veg_cmd_template_[a * kVegDrawLods].indexCount) / 3.0f;
-                            const float detail = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);
+                            const float raw = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);
+                            const float detail = tree && v.rot_arch_phase.z >= -.5f
+                                ? forest::forest_mesh_detail(raw,shelter,d-r,px) : raw;
                             const int lvl = veglod::detail_bucket(detail);
                             const veglod::CardBlend b = veglod::card_blend(px, pc.hiz.w, veg_has_imp_[a] != 0, tree, detail);
                             code = uint8_t(b.card && !b.mesh ? veglod::kCardLevel : lvl);

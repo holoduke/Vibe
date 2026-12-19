@@ -2782,6 +2782,13 @@ void dl_main(ivec2 frag, float z_buf) {
         spec_ambient *= 1.0 - dry * shade * (bark ? 0.50 : 0.35);
         float bounce = shade * ao_floored * (0.42 + 0.58 * up) * (bark ? 0.14 : 0.045);
         ambient_term += diff_albedo * vec3(1.0, 0.97, 0.85) * bounce * ambient_strength;
+        // A shaded leaf also sees sky through the gaps between its neighbours.
+        // Keep this diffuse light at low sun angles. It follows the sky at dusk
+        // and falls away under a roof and at the edge of the near canopy.
+        if (leafy && material_id == 2) {
+            float skylight = woodland * (1.0 - direct) * open_k * mix(0.38, 1.0, ao_floored);
+            ambient_term += diff_albedo * scene.sky_color.rgb * (skylight * (0.34 + 0.28 * up));
+        }
     }
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)

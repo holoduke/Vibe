@@ -1,5 +1,6 @@
 #version 460
 #include "depth_conv.glsl"
+#include "veg_draw.glsl"
 // Cluster LOD selection (engine/cluster_lod.h, vk_engine/cluster_draw.cpp).
 //
 // One thread per clustered instance (the rocks): frustum / distance cull the
@@ -14,7 +15,7 @@ struct Cluster { vec4 bounds; vec4 self; vec4 parent; float self_error; float pa
 
 layout(std430, set = 0, binding = 0) readonly buffer Instances { VegInstance inst[]; };
 layout(std430, set = 0, binding = 1) writeonly buffer Visible  { uint visible[]; };
-layout(std430, set = 0, binding = 2) writeonly buffer Fade     { float fade[]; };
+layout(std430, set = 0, binding = 2) writeonly buffer Fade     { uint fade[]; };
 layout(std430, set = 0, binding = 3) readonly buffer ArchInfo  { vec4 arch[]; };     // radius, half height, -, species
 layout(std430, set = 0, binding = 4) readonly buffer Clusters  { Cluster cl[]; };
 layout(std430, set = 0, binding = 5) readonly buffer Table     { uvec4 tab[]; };     // per archetype: first cluster, count, index base, vertex base
@@ -75,7 +76,7 @@ void main() {
 
     uint slot = pc.range.z + k;                        // veg.vert finds the instance through this slot
     visible[slot] = i;
-    fade[slot] = 1023.0;                               // full detail, no cross-fade
+    fade[slot] = veg_draw_pack(1.0, 0.0, 0u, 0.0);
 
     uvec4 t = tab[a];
     float cs = cos(I.rot_arch_phase.x), sn = sin(I.rot_arch_phase.x);

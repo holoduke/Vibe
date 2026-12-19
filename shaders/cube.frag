@@ -958,7 +958,10 @@ void main() {
         float detail = 1.0 - smoothstep(18.0, 80.0, cam_dist);
         float base = mix(0.42, 0.66, smoothstep(0.08, 0.40, lum));
         // Expose the warm grain on raised bark and keep the fissures matte. Rain modifies this finish below.
-        albedo *= mix(vec3(base), vec3(1.07, 1.0, 0.93) * mix(0.46, 0.84, ridges), detail);
+        albedo *= mix(vec3(base), vec3(1.07, 1.02, 0.97) * mix(0.61, 1.03, ridges), detail);
+        // Dark crevices already carry the bark photo's occlusion. Preserve
+        // the raised grain in shade, including under the first branches.
+        albedo += detail * (1.0 - ridges) * vec3(0.025, 0.020, 0.015);
         bark_roughness = mix(0.55, mix(0.93, 0.78, ridges), detail);
     }
     // Where a trunk or a boulder meets the ground: no clean cut-out line.
@@ -1103,7 +1106,10 @@ void main() {
             float gaps = smoothstep(0.30, 0.62, n1 * 0.50 + n2 * 0.35 + n3 * 0.15);
             float under = clamp(N.y * 0.5 + 0.55, 0.0, 1.0);
             float sunny = clamp(dot(N, normalize(scene.sun_direction.xyz)) * 0.5 + 0.6, 0.0, 1.0);
-            crown = mix(0.36, 1.16, gaps) * mix(0.68, 1.0, under) * mix(0.82, 1.0, sunny);
+            // Photo, crown depth and ambient occlusion already shade the
+            // interior. Keep some scattered skylight between the sprays.
+            float scatter = 1.0 - smoothstep(45.0, 130.0, cd);
+            crown = mix(0.36 + 0.15 * scatter, 1.16, gaps) * mix(0.68 + 0.11 * scatter, 1.0, under) * mix(0.82, 1.0, sunny);
             // Shaded foliage is bluer and less saturated; sunlit tips yellower.
             crown_tint = mix(vec3(0.72, 0.88, 1.05), vec3(1.06, 1.02, 0.86), gaps * sunny);
         }
@@ -1121,6 +1127,10 @@ void main() {
                 float resolved = 1.0 - smoothstep(0.04, 0.20, max(span.x, span.y));
                 float curl = (lit_leaf - 0.5) * 0.32 + (vObjectNormal.y - 0.5) * 0.16;
                 N = normalize(N + vec3(0.0, resolved * curl, 0.0));
+                // Soften the green cast on sunlit growth without bleaching
+                // autumn colours or changing the distant baked silhouette.
+                float green = max(0.0, albedo.g - albedo.b) * smoothstep(0.0, 0.04, albedo.g - albedo.r);
+                albedo += vec3(0.065, -0.095, 0.18) * green * resolved;
             }
             // Where the card is thinly covered (needle tips, the fringe of a spray) less of it is
             // leaf: darker there, so the twig's own structure shows inside its outline.

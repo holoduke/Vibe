@@ -22,12 +22,30 @@ float forest_bin(uvec4 cover, uint i) {
 #ifdef __cplusplus
 inline
 #endif
-float forest_lod_scale(uvec4 cover, vec3 delta, float d, float radius) {
-    if (d <= radius + 56.f || abs(delta.y) >= d * .30f) return 1.f;
+float forest_shelter(uvec4 cover, vec3 delta, float d, float radius) {
+    if (d <= radius + 32.f || abs(delta.y) >= d * .30f) return 0.f;
     float a = forest_sector(delta.x,delta.z);
     uint i = uint(a);
     float shade = mix(forest_bin(cover,i),forest_bin(cover,i+1u),fract(a));
-    float behind = smoothstep(56.f,142.f,d-radius);
     float level = 1.f - smoothstep(.12f,.30f,abs(delta.y)/d);
-    return 1.f - .39f * shade * behind * level;
+    return shade * level;
+}
+
+#ifdef __cplusplus
+inline
+#endif
+float forest_lod_scale(float shelter, float gap) {
+    return 1.f - .39f * shelter * smoothstep(56.f,142.f,gap);
+}
+
+// The disc used for the triangle budget includes the bare lower trunk
+// and the sky either side of it. Discount that area on small projections.
+// Use the stronger discount in shelter, never multiply them together.
+#ifdef __cplusplus
+inline
+#endif
+float forest_mesh_detail(float detail, float shelter, float gap, float px) {
+    float projected = .32f * (1.f - smoothstep(30.f,85.f,px)) * smoothstep(48.f,112.f,gap);
+    float hidden = .42f * shelter * smoothstep(32.f,94.f,gap);
+    return max(.03f, detail * (1.f - max(projected,hidden)));
 }

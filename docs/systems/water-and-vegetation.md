@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Woodland light and detail
+
+[Vegetation culling](../../shaders/veg_cull.comp) samples the two scales of woodland colour once per visible plant. Its mesh and baked image share the same [32-bit word](../../shaders/veg_draw.glsl). From low to high, it holds 10 bits of mesh detail, 9 bits of blend, 5 bits of thinning and 8 bits of colour variation. A fully hidden plant exits before packing. The [rock cluster path](../../shaders/cluster_cull.comp) writes full detail and leaves the other fields clear.
+
+[Forest detail](../../shaders/forest_depth.glsl) uses the distance to the bounding sphere. In sheltered directions, the extra reduction in branches and leaf sprays starts at 32 m. On small projected trees it starts at 48 m and fades out as their screen radius grows to 85 detail pixels. The stronger reduction wins. Neither rule removes a tree or shortens its draw distance. The [CPU diagnostics](../../src/engine/vk_engine/nature/vegetation.cpp) use the same functions. The [vegetation tests](../../tests/test_veg_lod.cpp) cover the packed fields, distance ramps and mesh overlap.
+
+The [vertex shader](../../shaders/veg.vert) curves each spray's normals around its attachment after wind deformation. [Surface shading](../../shaders/cube.frag) preserves bark grain and softens the green cast on individual leaves. [Deferred lighting](../../shaders/deferred_lighting.frag) lets the sky illuminate nearby shaded foliage as the sun drops.
+
 ## Beach sand and strand line
 
 The [sand profile](../../shaders/beach_profile.glsl) combines two sets of wind ripples. Each returns a height and two slopes. The [ground material](../../shaders/terrain_rm_main_ground.glsl) uses those values for displacement and lighting, fading the ridges on packed sand. The [colour pass](../../shaders/terrain_rm_main_light.glsl) gives the upper beach pale drifts, collects darker minerals in hollows and resolves the finest grains after the terrain cache lookup. Their contrast fades as the area covered by a pixel grows.

@@ -11,11 +11,29 @@
 #include "../shaders/shoreside_meadow.glsl"
 #include "engine/grass_dispatch.h"
 #include "../shaders/veg_stem_lod.glsl"
+#include "../shaders/veg_draw.glsl"
 
 #include <vector>
 
 using namespace vibe;
 using Catch::Approx;
+
+TEST_CASE("visible plant colour, thinning and cross-fade occupy independent fields", "[veglod]") {
+    using namespace veglod;
+    CHECK(veg_draw_pack(1.f, 0.f, 0u, 0.f) == 1023u); // solid rock cluster
+    CHECK(veg_draw_pack(1.f, 1.f, 31u, 1.f) == 0xffffffffu);
+    for (unsigned i = 0; i <= 1023; ++i) {
+        const float detail = i / 1023.f;
+        const float blend = 1.f - detail;
+        const unsigned hide = i % 32;
+        const float stand = ((i * 43) % 256) / 255.f;
+        const unsigned word = veg_draw_pack(detail, blend, hide, stand);
+        REQUIRE(veg_draw_detail(word) == detail);
+        REQUIRE(veg_draw_blend(word) == Approx(blend).margin(.5f / 511.f));
+        REQUIRE(veg_draw_hide(word) == float(hide));
+        REQUIRE(veg_draw_stand(word) == stand);
+    }
+}
 
 TEST_CASE("forest detail follows nearby cover and leaves openings, close trees and overhead views alone", "[veglod]") {
     forest::Shelter s;
@@ -25,7 +43,18 @@ TEST_CASE("forest detail follows nearby cover and leaves openings, close trees a
     }
     REQUIRE(s.local >= 10.f);
     const auto cover = s.pack(-1.2f);
-    const auto scale = [&](glm::vec3 d) { return forest::forest_lod_scale(cover,d,glm::length(d),8.f); };
+    const auto shelter = [&](glm::vec3 d) { return forest::forest_shelter(cover,d,glm::length(d),8.f); };
+    const auto scale = [&](glm::vec3 d) { return forest::forest_lod_scale(shelter(d),glm::length(d)-8.f); };
+    const auto mesh = [&](glm::vec3 d) { return forest::forest_mesh_detail(1.f,shelter(d),glm::length(d)-8.f,90.f); };
+    CHECK(mesh({40.f,0,0}) == 1.f);
+    CHECK(mesh({-180.f,0,0}) == 1.f);
+    CHECK(mesh({180.f,90.f,0}) == 1.f);
+    CHECK(mesh({180.f,0,0}) == Approx(.58f));
+    CHECK(forest::forest_mesh_detail(.03f,1.f,150.f,25.f) == .03f);
+    CHECK(forest::forest_mesh_detail(.5f,0.f,48.f,25.f) == .5f);
+    CHECK(forest::forest_mesh_detail(.5f,0.f,150.f,25.f) == Approx(.34f));
+    CHECK(forest::forest_mesh_detail(.5f,1.f,150.f,25.f) == Approx(.29f));
+    CHECK(forest::forest_mesh_detail(.5f,0.f,150.f,85.f) == .5f);
     CHECK(scale({180.f,0,0}) == Approx(.61f));
     CHECK(scale({-180.f,0,0}) == 1.f);
     CHECK(scale({0,0,180.f}) == 1.f);
@@ -33,8 +62,12 @@ TEST_CASE("forest detail follows nearby cover and leaves openings, close trees a
     CHECK(scale({180.f,90.f,0}) == 1.f);
     CHECK(scale({180.f,0,-.01f}) == Approx(scale({180.f,0,.01f})).margin(.001));
     CHECK(s.pack(2.5f) == glm::uvec4(0));
-    float last = 1.f;
+    float last = 1.f, last_mesh = 1.f;
     for (int d=1; d<240; ++d) {
+        const float m = mesh({float(d),0,0});
+        REQUIRE(m <= last_mesh+.00001f);
+        REQUIRE(last_mesh-m < .011f);
+        last_mesh=m;
         const float k = scale({float(d),0,0});
         REQUIRE(k <= last+.00001f);
         REQUIRE(last-k < .008f);
@@ -448,6 +481,13 @@ TEST_CASE("veglod: both sides of the mesh transition keep a continuous silhouett
         const auto pair = veglod::card_blend(24.0f * (0.6f + 0.0004f * i), 24.0f, true);
         const float overlap = veglod::card_overlap(pair.f);
         const float fine = pair.f + overlap, card = 1.0f - pair.f + overlap;
+        // A zero mesh blend must suppress the draw. Otherwise the fragment
+        // shader treats zero as a solid tree. Check coverage after rounding.
+        const auto stored = [](float f) {
+            return veglod::veg_draw_blend(veglod::veg_draw_pack(.25f, f, 31u, 1.f));
+        };
+        CHECK(stored(fine) >= stored(pair.f - overlap));
+        if (stored(fine) == 0.f) CHECK(stored(pair.f - overlap) == 0.f);
         CHECK(fine >= last_fine);
         CHECK(card <= last_card);
         CHECK(fine + card >= 0.99999f);

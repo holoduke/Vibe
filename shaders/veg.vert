@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
+#include "veg_draw.glsl"
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
 // vkCmdDrawIndexedIndirect buckets (archetype x LOD) written by
 // veg_cull.comp; gl_InstanceIndex (incl. firstInstance) indexes the
@@ -30,7 +31,7 @@ struct VegInstance { vec4 pos_scale; vec4 rot_arch_phase; };
 layout(std430, set = 1, binding = 0) readonly buffer Instances { VegInstance inst[]; };
 layout(std430, set = 1, binding = 1) readonly buffer Visible   { uint visible[]; };
 layout(std430, set = 1, binding = 3) readonly buffer ArchInfo  { vec4 arch[]; };   // radius, half height, impostor, species
-layout(std430, set = 1, binding = 5) readonly buffer Fade      { float fade[]; };
+layout(std430, set = 1, binding = 5) readonly buffer Fade      { uint fade[]; };
 
 layout(set = 0, binding = 41) uniform sampler2D u_trail;       // where people and cars have just been (grass_trail.cpp)
 layout(set = 0, binding = 43) uniform sampler2D u_trail_h;     // ... and between which heights they stood
@@ -60,19 +61,10 @@ invariant gl_Position;      // the depth pre-pass and the colour pass must agree
 //     (a 180 m pattern over the land: the same species grow together), each tree a little off it;
 //   * now and then (6 in 100) one that is dry or turning: yellowed, a little brown.
 // `needles`: conifers keep to the dark, blue end and are never yellow-green.
-float veg_vn(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    #define VH(q) fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453)
-    float v = mix(mix(VH(i), VH(i + vec2(1.0, 0.0)), f.x), mix(VH(i + vec2(0.0, 1.0)), VH(i + vec2(1.0, 1.0)), f.x), f.y);
-    #undef VH
-    return v;
-}
-vec3 veg_tree_tint(float hj, vec2 at, bool needles) {
+vec3 veg_tree_tint(float hj, float stand, bool needles) {
     float h2 = fract(hj * 7.31 + 0.17), h3 = fract(hj * 13.73 + 0.61);
     vec3 t = mix(vec3(0.85, 1.05, 0.8), vec3(1.15, 0.95, 1.1), hj);
     t *= mix(0.74, 1.20, h2);
-    float stand = veg_vn(at / 180.0) * 0.65 + veg_vn(at / 47.0 + 9.3) * 0.35;
     float k = clamp(stand + (h3 - 0.5) * 0.8, 0.0, 1.0);
     t *= needles ? mix(vec3(0.82, 0.94, 1.08), vec3(1.08, 1.04, 0.86), k)
                  : mix(vec3(0.78, 0.93, 1.10), vec3(1.24, 1.08, 0.60), k);
@@ -90,13 +82,10 @@ float tree_ramp(float priority) {
 void main() {
     uint  ve = visible[gl_InstanceIndex];
     VegInstance I = inst[ve & 0x0FFFFFFFu];
-    float fdp = fade[gl_InstanceIndex];
-    // (x 1024: the share of the plant that is hidden, in 32 steps - veg_cull.comp; the pixel shaders
-    //  drop that share of its pixels: veg_leaf.glsl veg_fade_cut)
-    float hide = floor(fdp / 1024.0);
-    fdp -= hide * 1024.0;
-    float detail = floor(fdp) / 1023.0;          // continuous LOD: fraction of the tree drawn
-    float fd = fract(fdp) / 0.99;                // mesh <-> billboard cross-fade
+    uint draw_word = fade[gl_InstanceIndex];
+    float hide = veg_draw_hide(draw_word);
+    float detail = veg_draw_detail(draw_word);
+    float fd = veg_draw_blend(draw_word);
     int   matRaw = int(inUv.y + 0.5);
     int   mat0 = matRaw;
     vec3  Pl = inPosition, Nl = inNormal;
@@ -262,9 +251,14 @@ void main() {
         vec2 clocks = vec2(scene.grass_rm_params.z, pc.model[0].w);
         veg_wind(wp, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, clocks,
                  pc.emissive, !depth_only && clocks.x != clocks.y, n0, wp_prev);
-        // The wind solver rotates the leaf normal along with its position.
-        // Leave the broad crown shape in place under the moving highlight.
-        if (!depth_only && lf && outdoor_tree) N = normalize(mix(N, n0, 0.65));
+        if (!depth_only && lf && outdoor_tree) {
+            // Bow each spray out from its attachment. Keep the larger crown
+            // shape underneath and flatten the curl as the mesh thins.
+            vec3 offset = rest_wp - pv;
+            vec3 tangent = offset - N * dot(offset, N);
+            float curl = (needleCard ? 0.18 : 0.30) * detail;
+            N = normalize(mix(N, n0, 0.65) + tangent * (curl * inversesqrt(max(dot(offset, offset), 0.015))));
+        }
     }
 
     gl_Position = pc.mvp * vec4(wp, 1.0);
@@ -317,7 +311,8 @@ void main() {
                 float cy = Hc * (species.w > 1.5 ? 0.45 : 0.66);
                 rr = length(vec3(rel.x, (rel.y - cy) * 1.25, rel.z)) / max(0.36 * Hc, 0.3);
             }
-            inner_k = mix(0.42, 1.0, smoothstep(0.15, 0.85, rr));
+            float inner = outdoor_tree ? 0.42 + 0.18 * smoothstep(0.03, 0.45, detail) : 0.42;
+            inner_k = mix(inner, 1.0, smoothstep(0.15, 0.85, rr));
         }
         col = (mod(floor(card_uvk.z), 2.0) > 0.5 ? (card_uvk.z >= 4.0 ? vec3(0.52, 0.62, 0.46) : vec3(0.62, 0.80, 0.63)) : (floor(card_uvk.z) == 2.0 ? vec3(0.46, 0.52, 0.40) : card_uvk.z >= 4.0 ? vec3(0.50, 0.54, 0.44) : vec3(0.60, 0.64, 0.50))) * (0.80 + 0.40 * tone) * inner_k;   // tint over the atlas
     }
@@ -329,7 +324,7 @@ void main() {
     // Per-instance hue jitter so a forest isn't one green.
     float hj = fract(I.rot_arch_phase.z * 0.6180339);
     bool needles = mat == 1 || (mat == 7 && mod(floor(card_uvk.z), 2.0) > 0.5) || (mat0 == 5 && species.w < 0.5);
-    vec3 tree_tint = veg_tree_tint(hj, I.pos_scale.xz, needles);
+    vec3 tree_tint = veg_tree_tint(hj, veg_draw_stand(draw_word), needles);
     if ((mat >= 1 && mat <= 3) || mat == 6 || mat == 7) col *= tree_tint;
 
     vColor      = col;
