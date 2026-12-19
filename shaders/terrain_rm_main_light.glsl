@@ -904,7 +904,7 @@
         // tufts (hw_* from terrain_rm_main_ground.glsl).
         vec3 earth = vec3(0.150, 0.118, 0.084) * mix(0.80, 1.18, tile_noise2(pos.xz, 0.22, vec2(41.0)));
         vec3 shoulder = mix(grav, earth * (0.75 + 0.5 * hw_hgt), 0.50 * smoothstep(0.36, 0.62, tile_noise2(pos.xz, 0.31, vec2(77.0))));
-        shoulder = mix(shoulder, earth * (0.55 + 0.25 * hw_hgt), hw_wear);
+        shoulder = mix(shoulder, mix(earth * 0.68, grav, 0.34), hw_wear);
         shoulder = mix(shoulder, vec3(0.185, 0.178, 0.165) * mix(0.60, 1.25, tile_noise2(pos.xz, 5.0, vec2(5.0))), hw_stone);
         // (the land's own cover comes back through it toward its outer edge)
         float grav_w = hw_verge * (1.0 - 0.55 * smoothstep(hw_vout - 1.0, hw_vout + 0.6, hw_ad) * tile_noise2(pos.xz, 1.9, vec2(0.0)));
@@ -922,9 +922,10 @@
             body = mix(body, grav * 1.15, 0.5 * smoothstep(1.5, 2.5, dm));
             // (the ruts: fine earth pressed dark - and what the wheels push out lies pale and stony beside them)
             body *= 1.0 + 0.16 * smoothstep(0.05, 0.5, hw_rut) * (1.0 - smoothstep(0.5, 0.95, hw_rut));
-            body = mix(body, earth * (0.60 + 0.20 * hw_hgt), smoothstep(0.35, 0.95, hw_rut));
-            body = mix(body, earth * 0.50, hw_hole);
-            body = mix(body, vec3(0.060, 0.074, 0.034) * (0.8 + 0.5 * tile_noise2(pos.xz, 3.0, vec2(9.0))), 0.8 * hw_crg * smoothstep(0.80, 0.40, hw_hgt));     // (between the stones)
+            vec3 compact = mix(earth * (0.52 + 0.43 * hw_hgt), grav * 0.84, 0.29);
+            body = mix(body, compact, smoothstep(0.16, 0.92, hw_rut));
+            body = mix(body, compact * vec3(0.63,0.65,0.70), hw_hole);
+            body = mix(body, vec3(0.060, 0.074, 0.034) * (0.8 + 0.5 * tile_noise2(pos.xz, 3.0, vec2(9.0))), 0.8 * hw_crg * (1.0 - smoothstep(0.40, 0.80, hw_hgt)));
             // [roads 2026-12-05] the loose stones on it (terrain_rm_main_ground.glsl), grey-brown, each its own shade
             body = mix(body, vec3(0.200, 0.188, 0.170) * mix(0.60, 1.25, tile_noise2(pos.xz, 5.0, vec2(5.0))), hw_stone);
             mate = mix(mate, body, hw_dbody);
@@ -1003,6 +1004,8 @@
     trk_rock = max(max(gnd_rockw, rm_cliff), peb_cover);
     }   // (!rm_baked: opened in terrain_rm_main_ground.glsl)
 #if !defined(VIBE_BAKE)
+    if (hw_pave > 0.001 && t < 24.0 && !water_only && g_snow < 0.3)
+        rm_hw_grain(pos.xz, t, dot(nor, -rd), hw_pave, mate);
     // Resolve grains after the cache (a near texel is already several grains
     // wide). Fade each band by the pixel footprint before it can sparkle.
     if (t < 13.0 && !water_only && g_snow < 0.3 && scene.water_params.x > 0.5 &&

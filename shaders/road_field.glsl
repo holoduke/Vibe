@@ -272,11 +272,13 @@ float g_hw_apron = -1.0, g_hw_spill = 0.0;
 // across every mouth as a pale band (the airfield's), and on over the mouth's paving and the mesh beyond it: a
 // mouth a sixth brighter than the road it leaves (the launch site's).
 float g_hw_dust = 1.0;
+float g_hw_bay = 0.0;
 void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout float wk, out vec2 mk) {
     mk = vec2(1.0, 0.0);
     g_hw_apron = -1.0; g_hw_spill = 0.0; g_hw_dust = 1.0;
     {   // a bus bay (kind 4): the paving runs on outward; the edge line in dashes along it, a line along its kerb
         float bw = rm_bay_w(wp);
+        g_hw_bay = bw;
         if (bw > 0.0 && wk > 0.9) {
             float adp = rm_bay_ad(abs(d), bw), pw = max(t * 0.0022, 0.01);
             float dash = clamp((0.25 - abs(fract(s * 0.5) - 0.5)) * 2.0 / pw + 0.5, 0.0, 1.0);        // (1 m of every 2)
@@ -395,20 +397,26 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
     if (one) lane = 1.0;
     float near = 1.0 - smoothstep(4.0, 30.0, t), mid = 1.0 - smoothstep(60.0, 220.0, t);
     float fw = max(t * 0.0022, 0.004);                    // what a pixel covers, about
-    vec3 a = tex * 0.60;
+    vec3 a = tex * vec3(0.584, 0.561, 0.531);
     a *= mix(0.84, 1.14, noise2(vec2(s * 0.011, d * 0.06 + lane * 3.0) + 3.0));
     a *= mix(0.93, 1.06, tile_noise2(wp, 0.9, vec2(0.0)));
-    gloss = 0.22;
-    float track = 1.0 - smoothstep(0.20, 0.62, one ? abs(ar - 0.80) : abs(abs(ad - 1.95) - 0.85));
-    float oil = (1.0 - smoothstep(0.10, 0.50, one ? ar : abs(ad - 1.95))) * smoothstep(0.25, 0.7, noise2(vec2(s * 0.05, lane * 5.0)));
-    a *= 1.0 + 0.11 * track - 0.20 * oil * mid;
-    gloss += 0.16 * track + 0.10 * oil;
-    lvl = 1.0 - 0.30 * track;
+    // Both tyres follow the same gentle wander. The polish spreads across a
+    // wider band than the darker rubber left by the contact patch.
+    float wander = noise2(vec2(s * 0.053, lane * 7.0 + 1.7)) - 0.5;
+    float lateral = (one ? d * wk : ad - 1.95) + 0.26 * wander;
+    float axle = abs(lateral) - (one ? 0.80 : 0.85);
+    float run = noise2(vec2(s * 0.071, lateral * 1.4 + lane * 4.1));
+    float track = (1.0 - smoothstep(0.08, 0.69, abs(axle))) * (0.62 + 0.38 * run);
+    float rubber = (1.0 - smoothstep(0.04, 0.34, abs(axle))) * run * track;
+    float oil = (1.0 - smoothstep(0.07, 0.58, abs(lateral))) * smoothstep(0.25, 0.7, noise2(vec2(s * 0.05, lane * 5.0)));
+    a *= 1.0 - 0.14 * rubber - 0.12 * oil * mid;
+    gloss = 0.18 + 0.095 * track + 0.06 * oil;
+    lvl = 1.0 - 0.21 * track;
     // Aggregate tops and warm, oxidised binder in the shoulders. The scan's
     // height controls the exposed stone on both ground and bridge decks.
     float aged = smoothstep(0.24,0.78,tile_noise2(wp,0.039,vec2(17.0,41.0)));
     float bleach = aged * (1.0-0.64*track);
-    a *= mix(vec3(0.92,0.95,1.0),vec3(1.19,1.12,1.03),bleach);
+    a *= mix(vec3(0.99,0.98,0.97),vec3(1.18,1.12,1.04),bleach);
     gloss *= 1.0 - 0.23*bleach;
     if (near > 0.001) {
         float grit = tile_noise2(wp,36.0,vec2(13.0,9.0));
@@ -417,6 +425,7 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         a *= 1.0 + micro * ((grit-0.5)*0.28 + (aggregate-0.3)*0.38);
         gloss += micro * 0.072 * aggregate;
     }
+    float original = 1.0;
     {   // a patch: a rectangle of newer asphalt, in some 37 m stretches of a lane
         float cell = floor(s / 37.0), r = rm_hw_hash(cell * 1.7 + lane * 31.0);
         if (r > 0.70) {
@@ -434,7 +443,9 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
                 float endCut = local.x * (r2 < 0.5 ? 1.0 : -1.0) - hs.x * (0.6*r4-0.3);
                 sd = max(sd, min(inset, endCut));
             }
+            sd += 0.044 * near * (tile_noise2(wp, 8.0, vec2(32.0)) - 0.5);
             float in_p = 1.0 - smoothstep(-fw, fw, sd);
+            original = 1.0 - in_p;
             float cured = fract(11.0*r + 2.0*r3);
             vec3 binder = mix(vec3(0.30,0.315,0.34), vec3(0.535,0.515,0.49), cured);
             a = mix(a, tex * binder * (1.0 + 0.13*track), in_p);
@@ -451,7 +462,8 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         if (r > 0.45) {
             float x = s - cell * per + (noise2(vec2(ar * 0.9, cell)) - 0.5) * 1.1 + (r - 0.7) * 6.0;
             float ext = 1.0 - smoothstep(3.2 + 2.0 * r, 3.6 + 2.0 * r, ad);
-            float cr = (1.0 - smoothstep(0.016, 0.016 + fw, abs(x))) * min(1.0, 0.04 / fw) * ext;
+            x += near * 0.10 * (noise2(vec2(ar * 5.5, cell + 9.0)) - 0.5);
+            float cr = (1.0 - smoothstep(0.012, 0.012 + fw, abs(x))) * min(1.0, 0.03 / fw) * ext * original;
             a = mix(a, vec3(0.013), cr * 0.9);
             gloss = mix(gloss, 0.8, cr);
             lvl *= 1.0 - cr;
@@ -460,7 +472,7 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
     {   // a crack along the lane, wandering, in stretches
         float y = ad - (2.95 + 0.30 * (noise2(vec2(s * 0.045, lane * 9.0)) - 0.5) + 0.05 * (noise2(vec2(s * 0.9, lane)) - 0.5));
         float gate = smoothstep(0.55, 0.7, noise2(vec2(s * 0.013, lane * 4.0 + 8.0)));
-        float cr = (1.0 - smoothstep(0.006, 0.006 + fw, abs(y))) * min(1.0, 0.02 / fw) * gate;
+        float cr = (1.0 - smoothstep(0.006, 0.006 + fw, abs(y))) * min(1.0, 0.02 / fw) * gate * original;
         a = mix(a, a * 0.25, cr);
         lvl *= 1.0 - cr;
     }
@@ -468,17 +480,21 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
     // the screen-space displacement gives it depth): the sheet broken into plates where the
     // wheels run, and potholes.
     if (t < 40.0) {
-        float cl = 1.0 - smoothstep(25.0, 40.0, t);
+        float cl = original * (1.0 - smoothstep(25.0, 40.0, t));
         vec2 p = vec2(s, d * wk);                          // metres along, metres across
-        float gate = smoothstep(0.62, 0.78, noise2(vec2(s * 0.021, lane * 6.0 + 13.0))) * (0.35 + 0.65 * track) * cl;
+        // Fatigue starts in isolated lengths of a wheel path. Stretch and
+        // interrupt the fractures along the road so they never tile the lane.
+        float gate = smoothstep(0.56, 0.81, noise2(vec2(s * 0.021, lane * 6.0 + 13.0))) * track * cl;
         if (gate > 0.01) {
+            float stress = noise2(p * vec2(0.55, 1.9) + 6.8);
+            gate *= smoothstep(0.24, 0.73, stress);
             float id;
-            float e = rm_hw_plates(p * 5.5 + (noise2(p * 2.3) - 0.5) * 0.6, id);      // plates a hand or two across
+            vec2 bend = vec2(noise2(p * 2.3), noise2(p * 4.8 + 4.1)) - 0.5;
+            float e = rm_hw_plates(p * vec2(2.6, 5.5) + bend * vec2(0.45, 0.62), id);
             float w = 0.05 + fw * 5.5;
-            float cr = (1.0 - smoothstep(w * 0.4, w, e)) * gate * min(1.0, 0.012 / fw);
-            a *= mix(1.0, mix(0.86, 1.06, id), gate);       // (each plate its own shade, and settled its own way)
-            a = mix(a, a * 0.22, cr);
-            lvl = mix(lvl, lvl * mix(0.55, 1.05, id), gate) * (1.0 - cr);
+            float cr = (1.0 - smoothstep(w * 0.25, w, e)) * gate * min(1.0, 0.009 / fw);
+            a *= mix(1.0, mix(0.92, 1.04, id), gate) * (1.0 - 0.67 * cr);
+            lvl *= mix(1.0, mix(0.79, 1.03, id), gate) * (1.0 - 0.65 * cr);
             gloss *= 1.0 - 0.5 * cr;
         }
         float cell = floor(s / 53.0), r = rm_hw_hash(cell * 4.7 + lane * 17.0);
@@ -502,8 +518,27 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
     //  a car park, an access road and a mouth's apron a tenth to a sixth brighter than the road's lanes - the
     //  "albedo gap" of 2026-12-04. In a junction's mouth: g_hw_dust.)
     float dusty = smoothstep(4.2, 5.4, ad) * (1.0 - (mk.x < 0.0 ? 1.0 : 0.8) * smoothstep(5.6, 7.6, ad)) * (0.45 + 0.55 * noise2(vec2(s * 0.08, lane * 2.0 + 1.0))) * g_hw_dust;
-    a = mix(a, vec3(0.21, 0.19, 0.16) * (1.25 - 0.6 * hgt), dusty * 0.55);
+    if (dusty > 0.0) {
+        float scatter = tile_noise2(wp, 1.63, vec2(42.0));
+        float pores = clamp(0.76 + 0.74 * scatter - 0.63 * hgt, 0.0, 1.0);
+        dusty *= mix(0.72, pores, near);
+        a = mix(a, vec3(0.152, 0.129, 0.099) * (0.78 + 0.42 * scatter), dusty * 0.48);
+    }
     gloss *= 1.0 - 0.6 * dusty;
+    // Milled shoulders on full-width highways only. A 36 cm band outside
+    // the edge line, with a crossing gap in every 12 m. Keep the entrance
+    // to a junction clear even between dashes, and stop at a bay's taper.
+    if (wk > 0.996 && ad > 3.92 && ad < 4.52 && t < 32.0 && mk.x >= 0.0 && g_hw_bay <= 0.0) {
+        float width = 1.0 - smoothstep(0.14 - fw, 0.18 + fw, abs(ad - 4.22));
+        float along = abs(fract(s * 2.5 + 0.5) - 0.5) * 0.40;
+        float cut = 1.0 - smoothstep(0.024 - fw, 0.083 + fw, along);
+        float gap = smoothstep(0.94, 1.26, abs(mod(s, 12.0) - 6.0));
+        float strip = width * gap * g_hw_dust * original * (1.0 - smoothstep(12.0, 32.0, t));
+        // The rough recess holds dust. A narrow, exposed lip catches light.
+        a *= 1.0 + strip * cut * (0.32 - 0.64 * cut);
+        gloss *= 1.0 - 0.52 * cut * strip;
+        lvl *= 1.0 - 0.24 * cut * strip;
+    }
     {   // Markings: thermoplastic, 15 cm - a solid line 3.75 m out on each side, a broken one
         // (3 m of every 12) down the middle; ragged at the edge, chipped off the stone tops and
         // worn where the wheels cross.
@@ -518,11 +553,30 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         // Northbank circuit and pit lane. Solid white edges, no centre dashes.
         if (mk.x >= 0.0 && abs(wk - 0.98) < 0.003)
             paint = clamp((0.093 + jit - abs(ad - 5.12)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.186 / pw);
-        paint *= 1.0 - mix(0.22, 0.80 * wear, near);
-        a = mix(a, vec3(0.50, 0.50, 0.47) * mix(0.85, 1.0, tile_noise2(wp, 0.8, vec2(0.0))), paint);
-        gloss = mix(gloss, 0.38, paint);
+        paint *= 1.0 - mix(0.22, 0.56 * wear, near);
+        a = mix(a, vec3(0.415, 0.406, 0.368) * mix(0.85, 1.0, tile_noise2(wp, 0.8, vec2(0.0))), paint);
+        gloss = mix(gloss, 0.29, paint);
     }
     return a;
+}
+
+// The terrain cache averages several stones into a texel. Resolve the last
+// centimetres in the camera pass on both sides of a bridge or apron seam.
+// Filter by the footprint along the road as well as across it at grazing angles.
+void rm_hw_grain(vec2 wp, float t, float facing, float cover, inout vec3 colour) {
+    float px = t * 1.5 * scene.viewport.w * inversesqrt(max(facing, 0.12));
+    float stone = cover * (1.0 - smoothstep(0.007, 0.026, px)) * (1.0 - smoothstep(16.0, 24.0, t));
+    if (stone < 0.001) return;
+    float grain = tile_noise2_rot(wp, vec3(3, 4, 5), vec2(48.0), vec2(37.0));
+    float fine = 1.0 - smoothstep(0.003, 0.012, px);
+    float chip = tile_noise2(wp, 118.0, vec2(11.0));
+    float grit = grain + (chip - 0.5) * 0.56 * fine;
+    float pores = 1.0 - smoothstep(0.12, 0.38, grit);
+    float fleck = smoothstep(0.67, 0.95, grit);
+    // Exposed aggregate catches light. In thermoplastic it shows through
+    // as small chips in the paint instead, including inside the solid lines.
+    float paint = smoothstep(0.15, 0.29, colour.g);
+    colour *= 1.0 + stone * mix(0.34 * fleck - 0.29 * pores, -0.46 * fleck - 0.12 * pores, paint);
 }
 
 #include "road_sheen.glsl"

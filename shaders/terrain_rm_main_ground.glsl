@@ -690,18 +690,17 @@
             gv_at = rm_at(pos.xz / TILE_CELL(1.7), hw_lod + 0.6);
             vec4 na = rm_at_normal(kRmMatAsphalt, hw_at, hw_lod);
             vec4 ng = rm_at_normal(kRmMatGravel, gv_at, hw_lod + 0.6);
-            vec3 rn = mix(ng.xyz, na.xyz, hw_pave) * 2.0 - 1.0;
             // Close by the asphalt's edge is a broken edge, not a line: over a hand's width the sheet
             // and the gravel are laid over each other by height - the gravel's stones show where they
             // stand higher than the thinning sheet (rm_height_blend).
             if (t < 45.0) {
-                float soft = 1.0 - smoothstep(edge - 0.07, edge + 0.07, ad);
+                float soft = 1.0 - smoothstep(edge - 0.14, edge + 0.12, ad);
                 hw_pave = mix(rm_height_blend(ng.a, 0.55 + 0.35 * na.a, soft), hw_pave, smoothstep(20.0, 45.0, t));
             }
             // [road 2026-12-03] Gravel kicked up onto the asphalt's last hand's width, in patches - and at a dirt
             // road's mouth the earth the lorries carry out (hw_spill): single stones, by the gravel's height.
             if (t < 45.0) {
-                float sp = (1.0 - smoothstep(0.05, 0.50, edge - ad)) * smoothstep(0.50, 0.78, tile_noise2(pos.xz, 2.1, vec2(63.0)));
+                float sp = (1.0 - smoothstep(0.04, 0.65, edge - ad)) * smoothstep(0.43, 0.78, tile_noise2(pos.xz, 2.1, vec2(63.0)));
                 sp = max(sp, hw_spill * smoothstep(0.30, 0.72, tile_noise2(pos.xz, 1.3, vec2(27.0))));
                 hw_pave = min(hw_pave, 1.0 - sp * smoothstep(0.52, 0.70, ng.a) * (1.0 - smoothstep(20.0, 45.0, t)));
             }
@@ -719,8 +718,12 @@
                     // (metres across, the ruts wandering together over some 14 m; nothing here is laid out along
                     //  the road's metres - the mouth and the field count them differently)
                     float x = hw_d * hw_wk + (tile_noise2(pos.xz, 0.07, vec2(9.0)) - 0.5) * 0.55;
-                    float rj = (tile_noise2(pos.xz, 0.9, vec2(3.0)) - 0.5) * 0.14;
-                    hw_rut = (1.0 - smoothstep(0.17, 0.52, abs(abs(x) - 0.95) + rj)) * mix(0.70, 1.0, tile_noise2(pos.xz, 0.05, vec2(71.0)));
+                    float rj = (tile_noise2(pos.xz, 0.9, vec2(3.0)) - 0.5) * 0.20;
+                    float rut_dist = abs(abs(x) - 0.95) + rj;
+                    float packed = tile_noise2(pos.xz, 0.05, vec2(71.0));
+                    hw_rut = (1.0 - smoothstep(0.06, 0.53, rut_dist)) * mix(0.62, 1.0, packed);
+                    // Coarser stones still poke through the edges of a rut.
+                    hw_rut *= 1.0 - smoothstep(0.52, 0.83, ng.a) * smoothstep(0.06, 0.42, rut_dist) * 0.54;
                     // (hollows: where a rut has worn through - half a metre to a metre long, wider than the rut)
                     float hn = tile_noise2(pos.xz, 0.17, vec2(51.0)) * 0.70 + tile_noise2(pos.xz, 0.9, vec2(7.0)) * 0.30;
                     hw_hole = smoothstep(0.60, 0.70, hn - 0.22 * smoothstep(0.25, 0.80, abs(abs(x) - 0.95) + (tile_noise2(pos.xz, 2.3, vec2(13.0)) - 0.5) * 0.3));      // (its rim is not a ruled line)
@@ -749,12 +752,21 @@
             if (hw_verge > 0.001) {
                 hw_wear = smoothstep(0.52, 0.70, tile_noise2(pos.xz, 0.055, vec2(87.0))) * (1.0 - smoothstep(edge + 0.25, edge + 1.15, ad)) * (1.0 - hw_dbody);
                 // (a stone is 4 - 8 cm: at 7 cells a metre they were pale blots a foot across)
-                if (t < 16.0) hw_stone = smoothstep(0.84, 0.88, tile_noise2(pos.xz, 16.0, vec2(55.0))) * smoothstep(0.40, 0.62, tile_noise2(pos.xz, 0.8, vec2(15.0))) * (1.0 - smoothstep(9.0, 16.0, t)) * (1.0 - 0.7 * hw_wear);
+                if (t < 16.0 && hw_dbody < 1.0) {
+                    float stones = smoothstep(0.82, 0.89, tile_noise2(pos.xz, 16.0, vec2(55.0))) * smoothstep(0.40, 0.62, tile_noise2(pos.xz, 0.8, vec2(15.0)));
+                    stones *= (1.0 - smoothstep(9.0, 16.0, t)) * (1.0 - 0.7 * hw_wear);
+                    // The verge extends under the road. Keep the ruts clear and the
+                    // stones already placed on the dirt crown and outside its ruts.
+                    hw_stone = mix(stones, hw_stone, hw_dbody);
+                }
                 float tn = mix(tile_noise2(pos.xz, 1.6, vec2(19.0)) * 0.7 + tile_noise2(pos.xz, 5.0, vec2(3.0)) * 0.3, 0.5, smoothstep(30.0, 90.0, t));
                 hw_tuft = smoothstep(0.50, 0.62, tn + 0.30 * (smoothstep(hw_vout - 2.6, hw_vout - 0.2, ad) - 0.5)) * smoothstep(edge + 0.15, edge + 0.9, ad);
                 // [roads 2026-12-05] a dirt road has no laid gravel shoulder: past its loose edge the land's grass comes back soft
                 if (hw_dirt > 0.001) hw_tuft = max(hw_tuft, hw_dirt * smoothstep(0.30, 0.50, tn + 0.35 * smoothstep(edge + 0.2, edge + 1.6, ad)) * smoothstep(edge - 0.2, edge + 0.8, ad));
             }
+            // Use the finished coverage for both height and lighting, after the
+            // dirt road, its apron and gravel across the asphalt have been resolved.
+            vec3 rn = mix(ng.xyz, na.xyz, hw_pave) * 2.0 - 1.0;
             hw_hgt = mix(ng.a, na.a, hw_pave);
             // (the ground plan is the texture's plane: x east, y north)
             float k = mix(1.5, 1.0, hw_pave) * (1.0 - 0.55 * hw_rut * hw_dbody) * (1.0 - 0.4 * hw_wear);      // (pressed earth is smooth)

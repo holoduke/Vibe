@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Highway wear and dirt tracks](systems/roads.md#highway-wear-and-dirt-tracks) covers shoulder grooves, tyre wear, close asphalt grain and the material used for unpaved ruts.
+
 - 2026-12-19. [Island geology](systems/places.md#island-geology) covers the fractured cliffs on Gannet Rock and the `bedrock` material for world-space rock grain on place meshes.
 
 - 2026-12-19. [Beach sand and strand line](systems/water-and-vegetation.md#beach-sand-and-strand-line) covers wind ripples, damp sand, shells and washed-up seaweed.

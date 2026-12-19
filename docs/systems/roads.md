@@ -2,6 +2,28 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Highway wear and dirt tracks
+
+The highway and bridge deck share `rm_hw_asphalt` in [road_field.glsl](../../shaders/road_field.glsl).
+Each tyre pair follows the same gentle drift. Fatigue cracks form in short sections of a
+wheel path. A repair masks the older cracks and potholes underneath. The smoother wheel
+paths and tar seals reflect more sky than dry aggregate. Rain still supplies its own film.
+
+On a full-width highway a 36 cm band of milled grooves starts outside the white edge line.
+The cuts repeat every 40 cm with a crossing gap every 12 m. They stop at bus bays and fade
+out at junctions. The shader changes colour, gloss and displacement only. Driving, grip and
+collision still follow the existing road surface. Narrow lanes, tracks and separately marked
+mesh decks keep their own edges.
+
+The camera pass calls `rm_hw_grain` after reading the terrain cache and on mesh asphalt
+using the same world coordinates. It fades fine aggregate and chips in the paint as they
+become smaller than a pixel. On dirt roads, the final paving mask selects both the normal
+and height. The verge keeps the loose stones on the crown and out of the compressed ruts.
+
+For comparison, use `VIBE_SHOT_WAIT_FULL=1` with
+`VIBE_TEST_VIEWS=305:-434.38,68.95,-1859.13,-1.53,-0.25,13/-433,69.2,-1864.23,1.77,-0.72,10/-305,49.9,1900,0,-0.30,13/-296,53.5,1903,3.68,-0.42,15`.
+The views cover the highway, shoulder, dirt road and its junction.
+
 ## Close-up road surfaces
 
 The terrain hit pass and the surface shader share `rm_ground_relief_keep` in [terrain_rm_heightfield.glsl](../../shaders/terrain_rm_heightfield.glsl). The mask follows road width, bays and junction corners. Loose ground relief stays at zero through 5.8 road units to cover the uneven asphalt edge, then fades in across the shoulder. The circuit gravel beds keep their wider exclusion.

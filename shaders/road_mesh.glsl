@@ -115,6 +115,8 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, out vec3 n, out float gloss) {
     }
     vec3 rn = na.xyz * 2.0 - 1.0;
     n = normalize(ng + vec3(rn.x, 0.0, -rn.y));
+    if (t < 24.0)
+        rm_hw_grain(wp, t, dot(n, scene.camera_pos.xyz - pos) / max(t, 0.001), 1.0, a);
     return a;
 }
 #endif
