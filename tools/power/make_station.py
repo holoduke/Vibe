@@ -39,6 +39,7 @@ HX, HY = 140.0, 300.0     # the plot's half sizes
 TOP = 0.06                # the paving's top
 SPOTS = []; NODES = []; LINKS = []; SEATS = []
 TOWERS = []               # (x, y, mouth radius, height)
+DOOR_NO = [100]           # (round 3) the doors' numbers on their signs, counted as they are made
 NAME = 'CAPE VIBE NUCLEAR POWER STATION'
 OPERATOR = 'COASTAL GRID AUTHORITY'
 
@@ -363,6 +364,9 @@ def building(name, x0, y0, x1, y1, h, wall='p_clad', plinth=1.2, roof='p_roof', 
         box('p_galv', (min(a[0], b[0]) - 0.12, min(a[1], b[1]) - 0.12, h - 0.3), (max(a[0], b[0]) + 0.12, max(a[1], b[1]) + 0.12, h + parapet - 0.3))
     if col: collide((x0, y0, 0.0), (x1, y1, h))
     SHELTERS.append((x0, y0, x1, y1, h))
+    # (round 3) moss and splash dirt at the foot of the north face, lightning rods on the roof's corners
+    quad('p_moss', (x1, y1 + 0.17, TOP), (x0, y1 + 0.17, TOP), (x0, y1 + 0.17, TOP + 0.35), (x1, y1 + 0.17, TOP + 0.35), None, 200)
+    for (cx, cy) in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)): cyl('p_galv', (cx, cy, h + parapet - 0.3), (cx, cy, h + parapet + 1.2), 0.012, 4, show=200)
 
 
 def door(g, x, y, face, w=1.1, h=2.2, lamp=True):
@@ -374,6 +378,17 @@ def door(g, x, y, face, w=1.1, h=2.2, lamp=True):
     if lamp:
         box('p_lamp_w', (x + fx * 0.1 - 0.12, y + fy * 0.1 - 0.12, h + 0.35), (x + fx * 0.22 + 0.12, y + fy * 0.22 + 0.12, h + 0.5), bottom=True, show=500)
         LIGHTS_IN.append((x + fx * 1.2, y + fy * 1.2, h + 0.2, 0.6))
+    # (round 3) a canopy over it, the card reader and intercom beside it, the building's door number
+    DOOR_NO[0] += 1
+    c0 = o + Vector((0, 0, h - TOP + 0.55))
+    a_ = c0 - r * (w / 2 + 0.35); b_ = c0 + r * (w / 2 + 0.35)
+    box('p_galv', (min(a_.x, b_.x, a_.x + fx * 1.1) - 0.0, min(a_.y, b_.y, a_.y + fy * 1.1), c0.z), (max(a_.x, b_.x, b_.x + fx * 1.1), max(a_.y, b_.y, b_.y + fy * 1.1), c0.z + 0.12), bottom=True, show=500)
+    rd = o + r * (w / 2 + 0.25) + Vector((0, 0, 1.2 - TOP))
+    box('p_paint_k', (rd.x - 0.05 - abs(fx) * 0.02, rd.y - 0.05 - abs(fy) * 0.02, rd.z), (rd.x + 0.05 + abs(fx) * 0.02, rd.y + 0.05 + abs(fy) * 0.02, rd.z + 0.14), show=80)
+    box('p_led_g', (rd.x - 0.015 + fx * 0.03, rd.y - 0.015 + fy * 0.03, rd.z + 0.1), (rd.x + 0.015 + fx * 0.03, rd.y + 0.015 + fy * 0.03, rd.z + 0.12), show=80)
+    box('p_alu', (rd.x - 0.06 - abs(fx) * 0.02, rd.y - 0.06 - abs(fy) * 0.02, rd.z + 0.25), (rd.x + 0.06 + abs(fx) * 0.02, rd.y + 0.06 + abs(fy) * 0.02, rd.z + 0.45), show=80)
+    tp = o - r * (w / 2 + 0.3) + Vector((0, 0, h - TOP - 0.1)) + Vector((fx * 0.02, fy * 0.02, 0))
+    text('p_paint_k', '%d' % DOOR_NO[0], tuple(tp), tuple(r), (0, 0, 1), 0.16, show=80, out=(fx, fy, 0))
 
 
 def louvre(x, y, z0, z1, face, w, g='p_galv', show=350):
@@ -385,6 +400,9 @@ def louvre(x, y, z0, z1, face, w, g='p_galv', show=350):
         quad2(g, o - r * w / 2 + f * 0.03 + Vector((0, 0, z)), o + r * w / 2 + f * 0.03 + Vector((0, 0, z)), o + r * w / 2 + f * 0.14 + Vector((0, 0, z + 0.16)), o - r * w / 2 + f * 0.14 + Vector((0, 0, z + 0.16)), show)
     for s in (-1, 1): beam(g, o + r * s * w / 2 + f * 0.08 + Vector((0, 0, z0)), o + r * s * w / 2 + f * 0.08 + Vector((0, 0, z1)), 0.08, 0.16, show=show)
     quad('p_paint_k', o - r * w / 2 + f * 0.02 + Vector((0, 0, z0)), o + r * w / 2 + f * 0.02 + Vector((0, 0, z0)), o + r * w / 2 + f * 0.02 + Vector((0, 0, z1)), o - r * w / 2 + f * 0.02 + Vector((0, 0, z1)))
+    # (round 3) the dirt the air leaves below it
+    zb = max(TOP + 0.2, z0 - 2.2)
+    quad('p_streak', o - r * w * 0.45 + f * 0.015 + Vector((0, 0, zb)), o + r * w * 0.45 + f * 0.015 + Vector((0, 0, zb)), o + r * w / 2 + f * 0.015 + Vector((0, 0, z0)), o - r * w / 2 + f * 0.015 + Vector((0, 0, z0)), None, 500)
 
 
 def reactor(cx, cy, name, far=False):
@@ -590,6 +608,14 @@ def pipe_rack(a, b, h=6.0, name='rack', pipes=((-1.4, 0.35, 'p_pipe'), (-0.5, 0.
                 beam('p_steel', (x + nx * sg, y + ny * sg, h), (x2 + nx * sg, y2 + ny * sg, h), 0.16)
     for (off, r, g) in pipes:
         cyl(g, (xa + nx * off, ya + ny * off, h + 0.12 + r), (xb + nx * off, yb + ny * off, h + 0.12 + r), r, 10)
+    # (round 3) colour bands and flow arrows on the pipes every 6 m, insulation jacket seams
+    for (off, r, g) in pipes:
+        for k in range(1, int(L / 6.0)):
+            sx_, sy_ = xa + ux * k * 6.0 + nx * off, ya + uy * k * 6.0 + ny * off
+            band = 'p_paint_g' if g == 'p_pipe' else 'p_paint_b' if g == 'p_galv' else 'p_paint_r'
+            cyl(band, (sx_ - ux * 0.15, sy_ - uy * 0.15, h + 0.12 + r), (sx_ + ux * 0.15, sy_ + uy * 0.15, h + 0.12 + r), r * 1.03, 10, caps=False, show=200)
+            tip = (sx_ + ux * 0.75, sy_ + uy * 0.75, h + 0.12 + r * 2.04)
+            tri('p_paint_w', (sx_ + ux * 0.3 - nx * r * 0.5, sy_ + uy * 0.3 - ny * r * 0.5, h + 0.12 + r * 2.04), tip, (sx_ + ux * 0.3 + nx * r * 0.5, sy_ + uy * 0.3 + ny * r * 0.5, h + 0.12 + r * 2.04), None, 80)
     for (off, r, g) in pipes[:2]:
         cyl(g, (xa + nx * off, ya + ny * off, h + 1.35 + r * 0.7), (xb + nx * off, yb + ny * off, h + 1.35 + r * 0.7), r * 0.7, 8)
 
@@ -1161,6 +1187,9 @@ def people():
 
 # THE EXTERIOR'S DETAIL AND THE INSTANCED FITTINGS (2026-12-19, round 2): redefines light_mast and cctv as plots of designs
 exec(open(os.path.join(ROOT, 'tools', 'power', 'station_detail.py'), encoding='utf-8').read())
+# ROUND 3 (2026-12-19): the yard's, the buildings' and the rooms' objects, wear, the night lighting
+exec(open(os.path.join(ROOT, 'tools', 'power', 'station_props.py'), encoding='utf-8').read())
+exec(open(os.path.join(ROOT, 'tools', 'power', 'station_inside3.py'), encoding='utf-8').read())
 
 # ================================================================== BUILD
 ground()
@@ -1171,6 +1200,7 @@ reactor(60.0, 85.0, 'unit1')
 reactor(60.0, 5.0, 'unit2')
 turbine_hall()
 build_insides()
+round3_insides()
 detail_hall_glass()
 stack(106.0, 52.0)
 small_plant()
@@ -1182,6 +1212,7 @@ security()
 sea_works()
 people()
 detail_all()
+props_all()
 
 INSIDE = {g: v for g, v in G.items() if g.startswith(('ih_', 'ia_'))}
 in_tris = write_mesh(os.path.join(OUT, 'station_in.mesh'), INSIDE)

@@ -787,6 +787,13 @@
             // (Schueler 2013). NormalGL green = image-up = -dP/dv.
             int  ai  = clamp(albedo_idx_raw, 0, kTextureCount - 1);
             vec2 muv = vUv * scale;
+            // THE POWER STATION'S GRATING (texture slot 65, 2026-12-19 agent "nuclear"): its picture's alpha is the bars - the
+            // holes are cut here, so a walkway is seen through. (Only this pass: its shadow and the traced scene keep the
+            // plate whole - a grating's shadow is a soft grey anyway.)
+            //  Only while a bar is wider than about a pixel (1024 texels a metre): further off the mips' alpha averages to
+            //  the bars' share (0.2) and every hole would open - there the plate stays, dark between its bars.
+            if (albedo_idx_raw == 65 && max(length(dFdx(muv)), length(dFdy(muv))) * 1024.0 < 3.0 &&
+                textureGrad(u_albedo[65], muv, dFdx(muv), dFdy(muv)).a < 0.5) discard;
             // 2:1 masonry textures: same stone proportions as on the wall blocks.
             { int hq = height_idx_for_albedo(albedo_idx_raw); if (hq == 0 || hq == 2) muv.x *= 0.5; }
             // Cotangent frame (Schueler 2013) - needed for the normal map AND

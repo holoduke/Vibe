@@ -25,13 +25,14 @@ os.makedirs(OUT, exist_ok=True)
 def log(*a): print('[stationtex]', *a, flush=True)
 
 
-def save(name, rgb, h=None):
+def save(name, rgb, h=None, alpha=None):
     """rgb: (H, W, 3) 0..1 sRGB, row 0 the top; h: (H, W) or None."""
     H, W = rgb.shape[:2]
     for nm, data in ((name, rgb), (name + '_h', h)):
         if data is None: continue
         img = bpy.data.images.new(nm, W, H, alpha=True)
         px = np.ones((H, W, 4), np.float32)
+        if alpha is not None and nm == name: px[:, :, 3] = alpha          # (the grating: its bars - cut by cube_main_surfaces.glsl)
         if data.ndim == 2: px[:, :, 0] = px[:, :, 1] = px[:, :, 2] = data
         else: px[:, :, :3] = data
         img.pixels.foreach_set(np.ascontiguousarray(np.clip(px[::-1], 0, 1)).ravel())
@@ -137,7 +138,7 @@ def grating():
     tone = metal * g + (1 - metal) * 0.05
     h = metal * (0.8 + 0.2 * bear) + (1 - metal) * 0.0
     rgb = np.stack([tone, tone * 1.01, tone * 1.02], -1)
-    save('grating', np.clip(rgb, 0, 1), np.clip(h, 0, 1))
+    save('grating', np.clip(rgb, 0, 1), np.clip(h, 0, 1), metal)
 
 
 # ------------------------------------------------------------------ the screens' atlas

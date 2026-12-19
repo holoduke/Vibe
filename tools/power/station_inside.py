@@ -24,7 +24,9 @@ HALL_DOOR_W = (50.0, 2.0, 2.5)                    # hall <-> annex corridor: y, 
 ANNEX_DOOR = (-23.0, 1.4, 2.4)                    # the annex's west door into the change room: y, width, height
 CORR_X = -47.4                                    # the corridor's west wall (the corridor: CORR_X .. -45)
 # the annex's rooms along y (y0, y1, name, door y on the corridor)
-ROOMS = [(-29.0, -6.0, 'change', -10.0), (-6.0, 30.0, 'switch', 0.0), (30.0, 70.0, 'control', 40.0), (70.0, 119.0, 'battery', 80.0)]
+ROOMS = [(-29.0, -6.0, 'change', -10.0), (-6.0, 30.0, 'switch', 0.0), (30.0, 70.0, 'control', 40.0), (70.0, 95.0, 'battery', 80.0), (95.0, 119.0, 'break', 99.0)]
+UP_Y = 103.8                                     # (round 3) the upper lobby: y UP_Y .. the north wall, over 3.6 m; the stair in the corridor y STAIR_Y0 .. UP_STAIR_TOP
+STAIR_Y0, UP_STAIR_TOP, UP_CEIL = 103.8, 113.9, 6.8
 WALL_T = 0.3
 
 
@@ -417,15 +419,15 @@ def hall_inside():
     #   - a SKY PORTAL at the foot of every window (`spot .. sky`: the sky's light and hue, as strong as the day) aimed
     #     across the hall and down - the daylight the glazing gives.
     # The high-bays up in the roof stay as what is seen (their glow). Game axes in the extra words: x east, y up, z south.
-    for yy in cols_y:
+    for yy in cols_y[::2]:            # (round 3: every other column, stronger - fewer shadowed lights, the frame budget)
         for (xc, s) in ((X0 + 0.7, 1), (X1 - 0.7, -1)):
             box('p_paint_k', (xc - 0.18 + s * 0.1, yy - 0.3, 9.0), (xc + 0.18 + s * 0.1, yy + 0.3, 9.25), bottom=True, show=200)
             box('p_lamp_in', (xc - 0.15 + s * 0.1, yy - 0.27, 8.98), (xc + 0.15 + s * 0.1, yy + 0.27, 9.0), bottom=True, show=200)
-            LIGHTS_IN.append((xc + s * 0.3, yy, 8.9, 5.0, 'spot', s * 0.7, -1, 0, 50, 85))
+            LIGHTS_IN.append((xc + s * 0.3, yy, 8.9, 8.0, 'spot', s * 0.7, -1, 0, 50, 85))
     for (k, yy) in enumerate(cols_y[:-1]):
         ym = yy + bay / 2
-        for xx in (-39.0, -11.0):
-            LIGHTS_IN.append((xx, ym, 10.0, 5.0, 'spot', 0, -1, 0, 60, 88, 'wash'))
+        for xx in (-38.0, -12.0):
+            LIGHTS_IN.append((xx, ym, 10.0, 8.0, 'spot', 0, -1, 0, 60, 88, 'wash'))
         LIGHTS_IN.append((-25.0, ym, 15.5, 5.0, 'spot', 0, -1, 0, 60, 88, 'wash'))      # (over the set: its casings and the deck)
         for (xw, s) in ((x0 + 0.6, 1), (x1 - 0.6, -1)):
             LIGHTS_IN.append((xw, ym, 10.0, 1.5, 'spot', s, -0.6, 0, 45, 85, 'sky'))
@@ -466,13 +468,16 @@ def annex_inside():
         quad('p_wall_i', (cw - 0.1, ya + 0.1, 0.0), (X0, ya + 0.1, 0.0), (X0, ya + 0.1, c), (cw - 0.1, ya + 0.1, c))
     for (ya, yb, nm, d) in ROOMS:                                    # doors' frames and the rooms' names by them
         doorway(cw, d, (1, 0), 1.2, 2.2, 'p_steel', 80)
-        sign('p_paint_w', 'p_paint_k', {'change': 'CHANGE ROOM', 'switch': 'SWITCHGEAR', 'control': 'MAIN CONTROL ROOM', 'battery': 'BATTERY ROOM'}[nm],
+        sign('p_paint_w', 'p_paint_k', {'change': 'CHANGE ROOM', 'switch': 'SWITCHGEAR', 'control': 'MAIN CONTROL ROOM', 'battery': 'BATTERY ROOM', 'break': 'BREAK ROOM'}[nm],
              (cw + 0.12, d + 1.8, 2.25), (1, 0), 0.11, show=80)
     # floors and ceilings: vinyl in the corridor, carpet in the control room, sealed concrete elsewhere; tiles overhead
     rect('p_vinyl', cw, Y0, X1, Y1, TOP + 0.02)
     for (ya, yb, nm, d) in ROOMS:
         rect('p_carpet' if nm == 'control' else 'p_floor' if nm != 'change' else 'p_vinyl', X0, ya + 0.1, cw, yb - 0.1, TOP + 0.02)
-    quad('p_ceil', (X0, Y0, c), (X0, Y1, c), (X1, Y1, c), (X1, Y0, c))
+    # (round 3: the ceiling has the stair's opening over the corridor, y STAIR_Y0 .. UP_STAIR_TOP)
+    quad('p_ceil', (X0, Y0, c), (X0, STAIR_Y0, c), (X1, STAIR_Y0, c), (X1, Y0, c))
+    quad('p_ceil', (X0, STAIR_Y0, c), (X0, Y1, c), (CORR_X - 0.1, Y1, c), (CORR_X - 0.1, STAIR_Y0, c))
+    quad('p_ceil', (CORR_X - 0.1, UP_STAIR_TOP, c), (CORR_X - 0.1, Y1, c), (X1, Y1, c), (X1, UP_STAIR_TOP, c))
     # ceiling lights: a panel every 4 m in the corridor, a grid in the rooms (glowing panels; lamps below them)
     zone('ia_lamps')
     y = Y0 + 2.0
@@ -726,7 +731,11 @@ def hall_colliders():
     col_wall((ax0, ay0), (ax0, ay1), 0.0, ah, [(ANNEX_DOOR[0] - ANNEX_DOOR[1] / 2 - ay0, ANNEX_DOOR[0] + ANNEX_DOOR[1] / 2 - ay0)])
     col_wall((CORR_X, ay0), (CORR_X, ay1), 0.0, ANNEX_CEIL, [(d - 0.6 - ay0, d + 0.6 - ay0) for (_, _, _, d) in ROOMS], 0.2)
     for (ya, yb, nm, d) in ROOMS[1:]: col_wall((ax0, ya), (CORR_X, ya), 0.0, ANNEX_CEIL, (), 0.2)
-    collide((ax0, ay0, ANNEX_CEIL), (ax1, ay1, ah))
+    # (round 3) the upper floor solid but for the upper lobby (y UP_Y .. north, 3.6 .. 6.8) and the stair's opening
+    collide((ax0, ay0, ANNEX_CEIL), (ax1, UP_Y, ah))
+    collide((ax0, UP_Y, UP_CEIL), (ax1, ay1, ah))
+    collide((ax0, UP_Y, ANNEX_CEIL - 0.2), (CORR_X - 0.1, ay1, ANNEX_CEIL))
+    collide((CORR_X - 0.1, UP_STAIR_TOP, ANNEX_CEIL - 0.2), (ax1, ay1, ANNEX_CEIL))
 
 
 def build_insides():

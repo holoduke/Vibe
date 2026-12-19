@@ -1547,6 +1547,40 @@ The owner: "much more high detailed: textures, objects, etc., buildings, interio
   portal at the foot of every window at 10 m (the daylight, 1.5). The high-bays in the roof are what is seen. The floor
   is a neutral light grey (`p_floor` 0.90 0.90 0.87, was green-grey). Pictures `nuclear2_c_hall` (before the fix),
   `nuclear2_f_hall` (after). Rule for any tall interior here: no room lamp higher than ~10 m over what it must light.
+- **Round 3 (2026-12-19): density, stairs, rooms, wear, night.** Scripts `tools/power/station_props.py` (yard,
+  buildings, wear, night) and `tools/power/station_inside3.py` (the hall's and the annex's things), both exec'd by
+  `make_station.py`; everything small in the 80 / 200 m groups of its area's zone.
+  - *Yard*: the workshop's yard (forklift, pallets with boxes / sacks / drums, a drum store, the gas-bottle cage, two
+    cable drums, a skip, a tube scaffold on the workshop's north wall); two site cabins, a bike rack with bikes, a
+    smoking shelter, benches and bins south of the hall; eight hydrants; a fire-water tank; a 30 m met mast (anemometers,
+    vanes, guys, a beacon); the emergency siren pole; a heavy-haul trailer with a spent-fuel cask by the fuel store; six
+    more staff bays (game cars) by the diesel houses.
+  - *Buildings*: every `door()` now has a canopy, a card reader with its lamp, an intercom and a door number (from 101);
+    every `building()` lightning rods on its corners and moss / splash dirt at its north foot; every `louvre()` the dirt
+    the air leaves below it; pipe racks colour bands and flow arrows every 6 m; roof plant (air handlers, ducts, cable
+    ladder, antenna) on the annex, the administration and the pump house; a walkable external stair to the
+    administration's first floor; controlled-area and PPE signs; big building numbers.
+  - *Hall*: a WALKABLE stair (0.19 m risers, colliders) to the valve gallery, which is solid now (grating, rail, a
+    landing); tool cabinets, instrument racks with gauges, hose coils, the laydown area (crates, a spare LP blade set on
+    a stand, chain barriers), a workshop corner (benches with vices, a pillar drill, a cabinet), the lube oil skid,
+    drip trays under the feed pumps, tags on the valves, insulation jacket bands on the main steam lines.
+  - *Annex*: the battery room is y 70 - 95; a BREAK ROOM y 95 - 119 (tables, chairs, a counter with sink and coffee
+    machine, a fridge, a vending machine, a notice board, a clock); a WALKABLE stair in the corridor to an UPPER LOBBY
+    over the break room (3.6 m, its own floor, walls, ceiling, lamp, the door to the offices, a guard rail round the
+    opening; `UP_Y`, `STAIR_Y0`, `UP_STAIR_TOP`, `UP_CEIL` in `station_inside.py`, the upper floor's colliders cut to
+    match); the HEALTH-PHYSICS CHECKPOINT in the change room (two portal monitors, two turnstiles); in the control room
+    binders on a shelf, mugs, procedures, a status board of alarm tiles, a whiteboard, a kitchenette.
+  - *Wear*: oil spots, asphalt patches, tyre wear in the gate's lanes, worn walkways and oil in the hall (decals 4 - 5 mm
+    over the ground).
+  - *Night*: the outdoor lamps' glass is a warm white (`p_lamp_w`); four floodlights round each dome (`light` lines,
+    their housings on the ground); the lit windows and the aviation lights as before. Picture `nuclear2_g_nightwide`.
+  - *The grating has alpha*: `grating.png`'s alpha is the bars; `cube_main_surfaces.glsl` cuts the holes for texture
+    slot 65 while a bar is wider than ~1/3 pixel (further off the plate stays whole: the mips' alpha would open every
+    hole). Its shadow and the traced scene keep the plate whole.
+  - *Hall light, round 3*: wall luminaires on every OTHER column (8.0), the side washes 8.0 at x -38 / -12; the blue
+    cast gone - the steel (`p_steel_b`) and the turbine casings (`p_tg`, `p_tg_d`) are grey-green now.
+  - *Navtiles rebaked* (`build_nuclear/vibe_navbake assets/places/power_station`: 966 boxes, 202 tiles): the hall and
+    the annex are walkable for the NPC world's navmesh now.
 - **Walls with holes**: `wall_holes` / `wall_in` / `shell_faces` draw a face with rectangular openings (a face looks to the right of a -> b; outer shells counter-clockwise, inner skins clockwise seen from above). The hall's inner skin keeps the tall windows open (no glass from inside: the view out).
 - **What is inside**. The hall: inner cladding with a dado, a lined roof, blue steel columns, runway girders and rails, roof trusses, cable trays with cables, an overhead crane (two box girders, end carriages, crab, hoist, ropes, hook, SWL plates); the turbine-generator set on its pedestal (front standard, stop and control valves with actuators, a double-shell HP casing with its joint flange and bolts, three double-flow LP casings with ribs, bolts and labels, crossover pipes with flanges, bearing pedestals with oil feeds, the generator with ribs and coolers, the exciter, the phase busbars into the floor), four main steam lines in through the east wall, feed pumps (motor, coupling guard, pump, discharge with a valve), wall pipe runs (feed water, cooling water, fire main) with stands, flanges and gate valves with hand-wheels, a valve gallery grating with rails and two caged ladders, local control cabinets with indicators and danger plates, extinguishers and hose reels, floor markings (walkways, hazard stripes at the rotor door and the laydown area, drains), signs (hearing protection, hot surfaces, exit, authorised persons), 32 high-bay lamps. The annex: a corridor (vinyl, ceiling tiles, light panels, notice boards, fire points, exit signs), the change room (rows of lockers with vents, handles and name cards, benches, basins, a mirror, hard hats and coveralls), the switchgear room (three rows of cubicles with indicators, yellow keep-out lines, trays), the MAIN CONTROL ROOM (panel walls on two sides - desk-boards, mimic lines, indicator lamps, meters, large displays -, six operator desks with three screens each and chairs, the shift supervisor's desk on a step with four screens, lit ceiling coffers, a clock, the unit's state board), the battery room (two-tier racks of cells).
 - **Light**: lamps are `lightin` lines; `roomlights` became `60 90` (by day too, each lamp fading 60 - 90 m; was `110 150 night`), so the rooms are lit by day. Panels, screens and indicators are `glow .. day` materials (`p_lamp_in`, `p_panel_lt`, `p_screen*`, `p_led_*`, `p_exit`).
