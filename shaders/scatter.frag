@@ -347,13 +347,22 @@ void main() {
             // The strand line (tuft_place.comp THE STRAND LINE): wrack - each frond its own shade, the
             // air bladders a paler yellow-brown; shells - fine growth rings, the mussel blue-black;
             // driftwood - the grain running along it, cracks darker.
-            if (part == 28) albedo = vUv.y > 0.9 ? vColor * vec3(1.9, 1.7, 1.2) : vColor * (0.7 + 0.6 * fract(vUv.y * 1.43));
+            if (part == 28) {
+                float rib = 1.0 - smoothstep(0.0, 0.10, abs(vUv.x - 28.0));
+                albedo = vUv.y > 0.9 ? vColor * vec3(1.9, 1.7, 1.2)
+                    : vColor * (0.55 + vUv.y + 0.37 * rib);
+            }
             if (part == 29) {
-                float rings = 0.88 + 0.12 * sin(length(vObj.xz) * 900.0);
-                albedo = vUv.y > 0.85 ? vec3(0.035, 0.040, 0.060) : vColor * rings * (0.85 + 0.3 * fract(vUv.y * 5.3));
+                float radius = (vUv.x - 29.0) / 0.38;
+                float rings = 0.93 + 0.07 * sin(radius * 29.0);
+                vec3 nacre = mix(vec3(0.66,0.42,0.29), vec3(1.0,0.97,0.91), smoothstep(0.0,0.8,radius));
+                albedo = vUv.y > 0.85 ? mix(vec3(0.022,0.024,0.046),vec3(0.09,0.11,0.15),radius)
+                    : vColor * nacre * rings * (0.70 + 0.48 * vUv.y);
             }
             if (part == 30) {
                 float grain = 0.82 + 0.18 * sin(dot(vObj, vec3(9.0, 40.0, 63.0)) + 3.0 * sin(dot(vObj, vec3(31.0, 0.0, 17.0))));
+                float fibre = sin(dot(vObj, vec3(11.0, 240.0, 390.0)) + 2.0 * sin(vObj.x * 17.0));
+                grain *= 1.0 - 0.33 * smoothstep(0.65, 1.0, fibre) * smoothstep(0.21, 0.32, vColor.r);
                 albedo = vColor * grain;
             }
             if (gfx.lsd_fade.z > 0.5) albedo = vec3(1.0, 0.0, 1.0);       // (VIBE_TEST_DEBRIS=1: where it lies)

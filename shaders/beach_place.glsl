@@ -11,6 +11,9 @@ const vec4 kBeachSandBox = vec4(2009.0, 2616.0, 2175.0, 2804.0);     // min x, m
 float beach_sand(vec2 p) {
     if (p.x < kBeachSandBox.x - 9.0 || p.x > kBeachSandBox.z + 9.0 || p.y < kBeachSandBox.y - 9.0 || p.y > kBeachSandBox.w + 9.0) return 0.0;
     float d = max(max(kBeachSandBox.x - p.x, p.x - kBeachSandBox.z), max(kBeachSandBox.y - p.y, p.y - kBeachSandBox.w));
+    // The edge noise moves the boundary by at most 4.5 m. The stone
+    // intersection samples this several times per ray inside the bay.
+    if (d <= -7.5) return 1.0;
     d += 7.0 * (sg_vn(p * (1.0 / 7.0) + vec2(3.1, 8.7)) - 0.5) + 2.0 * (sg_vn(p * (1.0 / 1.3)) - 0.5);      // (a ragged edge: tongues of sand into the bluff's grass)
     return 1.0 - smoothstep(-3.0, 1.5, d);
 }

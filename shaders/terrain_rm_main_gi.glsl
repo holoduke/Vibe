@@ -481,11 +481,13 @@
         // The beach where the water laps: the sand is soaked (darker, a
         // thin mirror of water on it) up to a waterline that moves in and
         // out with the wavelets.
-        float shore = 0.0, shore_foam = 0.0;
+        float shore = 0.0, shore_foam = 0.0, sk_f = 0.0;
         if (scene.water_params.x > 0.5) {
             float tw = scene.water_params.w;
             float lap = 0.045 * sin(tw * 0.8 + pos.x * 0.31 + pos.z * 0.23) + 0.03 * sin(tw * 1.37 + pos.x * 0.83 - pos.z * 0.57);
-            float above = pos.y - scene.water_params.y - lap;
+            sk_f = wt_sea_k(pos.xz);
+            float local_wl = rm_baked && !SW_ON(1) ? wl_at(pos.xz) : rm_bank.level;
+            float above = pos.y - mix(scene.water_params.y, local_wl, sk_f) - lap;
             float flat_w = smoothstep(0.55, 0.85, nor.y);
             shore = (1.0 - smoothstep(0.03, 0.50, above)) * flat_w;
             shore_foam = (1.0 - smoothstep(0.0, 0.022, abs(above - 0.010))) * flat_w;
@@ -495,7 +497,6 @@
                 shore = sw_w;
                 // (a lake's and the river's foam line on the bank: as their lace on the water - half in a
                 //  breeze, broken, none on still water; it drew a thin white line along every bank)
-                float sk_f = wt_sea_k(pos.xz);
                 shore_foam *= mix(0.5 * smoothstep(0.2, 0.8, wt_lake()) * smoothstep(0.35, 0.75, tile_noise2(pos.xz, 0.6, vec2(11.0))), 1.0, sk_f);
                 if (su_on() && sk_f > 0.0) {
                     // Drop the lake's oscillating stripe even between sea waves.
@@ -504,9 +505,9 @@
                     shore_foam = max(shore_foam, 0.34 * wash_film * wash_film * flat_w);
                 } else if (sw_swash_edge > 0.0) shore_foam = max(shore_foam * (1.0 - sk_f), sw_swash_edge * flat_w);
             }
-            // The beach itself: bare sand with darker grit and pebbles from
-            // the waterline up to about 70 cm above it (also under water).
-            float beach = (1.0 - smoothstep(0.30, 0.75, above + 0.10 * tile_noise2(pos.xz, 0.9, vec2(0.0)))) * flat_w;
+            // Only inland banks need this grit. Coastal sand, stones and
+            // footprints have already been shaded with their own normals.
+            float beach = (1.0 - smoothstep(0.30, 0.75, above + 0.10 * tile_noise2(pos.xz, 0.9, vec2(0.0)))) * flat_w * (1.0 - sk_f);
             if (beach > 0.01) {
                 float grit = tile_noise2(pos.xz, 6.0, vec2(0.0)) * 0.6 + tile_noise2(pos.xz, 19.0, vec2(0.0)) * 0.4;
                 float peb = smoothstep(0.62, 0.72, tile_noise2(pos.xz, 11.0, vec2(3.7))) * smoothstep(0.35, 0.6, tile_noise2(pos.xz, 2.3, vec2(0.0)));
@@ -595,7 +596,9 @@
             if (SW_ON(1)) {
                 // (the band's roughness (1 - w') r: a mirror at the waterline fading up the bank;
                 //  its darkening is already in the albedo, above)
-                film = max(film, mix(0.4 * shore * shore, 0.94, wash_film));      // (x 0.4: at full mirror the line glinted as a white strip along the bank)
+                // Drained sand stays dark with a soft sheen. Only the mobile
+                // sheet of water left behind by a breaker mirrors the sky.
+                film = max(film, mix(mix(0.40, 0.21, sk_f) * shore * shore, 0.94, wash_film));
             } else {
             film = max(film, 0.40 * shore);                          // the glassy sheet on wet sand
             col *= mix(1.0, 0.70, shore * (1.0 - puddle));           // soaked sand is darker
@@ -632,7 +635,7 @@
             if (shore_foam > 0.01) {
                 float fb = tile_noise2(pos.xz, 9.0, vec2(scene.water_params.w * 0.4, 0.0)) * 0.6 + tile_noise2(pos.xz, 23.0, vec2(0.0)) * 0.4;
                 col = mix(col, (scene.sun_color.rgb * scene.sun_color.a * (0.25 + 0.75 * sha) + scene.sky_color.rgb * 0.6) * 0.55,
-                          shore_foam * smoothstep(0.48, 0.74, fb) * 0.5);
+                          shore_foam * mix(smoothstep(0.48, 0.74, fb) * 0.5, smoothstep(0.39, 0.81, fb) * 0.33, sk_f));
             }
         }
     }

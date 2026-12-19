@@ -97,6 +97,8 @@
             float lawn = far_e > 0.0 ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) : 0.0;
             float st   = smoothstep(0.15, 0.6, rockw);
             float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
+            // Loose earth's scanned clods shouldn't reappear on top of a cached beach.
+            if (w_so > 0.0) w_so *= 1.0 - smoothstep(0.12, 0.45, beach_sand(pos.xz));
             // (2026-12-10, agent "polish": the two-levels-up read below only as far as the grain gives the detail
             //  back - where it gave back little (a lawn's edge, earth beyond 9 m) the slope was left soft and smooth:
             //  the "glassy" patch on a sunlit steep slope seen from 1 - 2 m)
@@ -795,7 +797,16 @@
     if (t < 24.0 && !water_only && nor.y > 0.5 && (pos.y < 2.5 || beach_up < 1.2 || rm_sandw > 0.05) && g_snow < 0.3) {
         beach_w = max(max(1.0 - smoothstep(1.0, 2.5, pos.y), 1.0 - smoothstep(0.7, 1.2, beach_up)), smoothstep(0.25, 0.65, rm_sandw)) * smoothstep(0.5, 0.9, nor.y) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
         float rip_f = (1.0 - smoothstep(6.0, 18.0, t)) * beach_w * smoothstep(0.30, 0.55, tile_noise2(pos.xz, 0.9, vec2(31.0)));
-        if (rip_f > 0.01) {
+        if (beach_w > 0.01 && scene.water_params.x > 0.5 && rm_home_dist(pos.xz) > 1350.0 && beach_up < 9.0) {
+            // Compacted at the water's edge. Farther up, only the loose patches
+            // carry ripples. Rotate the drift across them so the ridges wander.
+            float drift = tile_noise2_rot(pos.xz, vec3(12,-5,13), vec2(0.37,0.83), vec2(19.0));
+            float bend = 6.8 * (drift - 0.5) + 1.7 * tile_noise2(pos.xz, 1.9, vec2(5.0));
+            float fork = smoothstep(0.27, 0.77, tile_noise2(pos.xz, 0.62, vec2(41.0)));
+            vec3 relief = beach_relief(pos.xz, bend, fork, rip_f * dry_beach);
+            nor = normalize(nor - vec3(relief.y, 0.0, relief.z));
+            beach_rip += relief.x / 0.006;
+        } else if (rip_f > 0.01) {
             float wn = tile_noise2(pos.xz, 0.6, vec2(3.0));
             const float re = 0.008;
             float r0 = sand_fine_ripple(pos.xz, wn);
@@ -803,8 +814,6 @@
             nor = normalize(nor + vec3(r0 - rx, 0.0, r0 - rz) * (0.0022 / re) * rip_f);
             beach_rip = mix(0.5, r0, rip_f);
         }
-        if (beach_w > .01 && dry_beach > .0 && t < 14.0 && scene.water_params.x > .5 && rm_home_dist(pos.xz) > 1350.0)
-            nor = normalize(nor + sand_grain_normal(pos.xz, t) * (beach_w * dry_beach));
     }
     // ---- THE OPEN GROUND CLOSE UP (2026-12-12, agent "ground"; terrain_rm_ground_relief.glsl) ----
     // Hummocks, worn earth, dried mud with its cracks, mole hills, burrows and outcrops by formula: the height joins

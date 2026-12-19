@@ -427,18 +427,14 @@
             float wl = rm_wl_here;
             float edge = wl + 0.5 + 1.0 * tile_noise2(pos.xz, 0.045, vec2(0.0)) + 0.35 * tile_noise2(pos.xz, 0.31, vec2(0.0));
             float sand = sea_k * max(1.0 - smoothstep(edge - 0.5, edge + 0.6, pos.y), bay_k);
-            // (a little lighter than the lake shore's sand, no more: at 0.56 the beach burnt out
-            // in the sun and bloomed into a glowing patch)
-            vec3 sandc = vec3(0.29, 0.245, 0.17) * (0.90 + 0.20 * tile_noise2(pos.xz, 0.35, vec2(0.0))) * (0.94 + 0.12 * tile_noise2(pos.xz, 3.1, vec2(0.0))) *
-                         mix(1.0, 0.72, smoothstep(wl + 0.25, wl - 0.15, pos.y));          // wet at the water's edge
-            // (the bay: dry sand paler up the beach, in soft drifts; a darker damp band the last swash left, its
-            //  upper edge ragged. The wrack along the high-water mark is the plant scatter's: tuft_place.comp)
-            if (bay_k > 0.0) {
-                float up = pos.y - wl;
-                float n1 = tile_noise2(pos.xz, 0.12, vec2(7.0));
-                sandc *= mix(1.0, 1.22, bay_k * smoothstep(0.7, 1.6, up + 0.3 * n1));
-                sandc *= mix(1.0, 0.80, bay_k * (1.0 - smoothstep(0.22, 0.62, up + 0.2 * n1)));
-            }
+            // Streaks of heavier grains settle in the hollows. The pale upper
+            // drifts keep their colour as the camera crosses a cache boundary.
+            float patches = tile_noise2(pos.xz, 0.31, vec2(7.0));
+            float lo = tile_noise2_rot(pos.xz, vec3(5,12,13), vec2(0.55,3.8), vec2(23.0));
+            float dry = smoothstep(0.20, 1.36, pos.y - wl + 0.38 * (patches - 0.5) + 0.10 * (lo - 0.5));
+            vec3 sandc = mix(vec3(0.232,0.172,0.107), vec3(0.357,0.280,0.176), dry);
+            sandc *= 0.86 + 0.19 * patches + 0.09 * lo;
+            sandc *= 1.0 + 0.115 * (beach_rip - 0.5) - 0.12 * smoothstep(0.63,0.88,lo) * (1.0 - dry);
             shoreline_sand = sand * beach_w;
             mate = mix(mate, sandc, sand);
         }
@@ -766,6 +762,15 @@
                 pc0 = mix(pc0, ps, smoothstep(0.1, 0.5, peb_sw));
             }
             pc0 *= mix(0.85, 1.15, tile_noise2(pos.xz, 140.0, vec2(id * 50.0)));                    // speckle
+            // Salt-worn flint, warm shingle and an occasional milky stone.
+            // Keep the rock's fine structure, lose the bright lichen on top.
+            float shingle = beach_sand(pos.xz);
+            if (shingle > 0.0) {
+                vec3 worn = mix(vec3(0.105, 0.097, 0.086), vec3(0.31, 0.225, 0.15), fract(id * 5.3));
+                worn = mix(worn, vec3(0.43, 0.37, 0.28), step(0.88, fract(id * 9.7)));
+                pc0 = mix(pc0, mix(worn, min(pc0, vec3(0.42)), 0.17), shingle);
+                nor = normalize(mix(nor, g_nrm_plain, shingle * 0.38));
+            }
             // IN THE SOIL (2026-12-09, agent "stones"; terrain_rm_pebbles.glsl "A STONE IN THE SOIL"): k is the stone's
             // height over the soil here (0 where it goes in, < 0 on the soil banked round it). Its lower part wears
             // the soil it lies in - the colour of the ground under it, a little darker, fading out up its side - and
@@ -822,12 +827,11 @@
         }
         mate = mix(mate, cob, rm_road_wx);       // (by height at the paving's edge: terrain_rm_main_ground.glsl)
     }
-    // Share the road's loose sand with the dry beach. Fade into the broad
-    // beach palette before the near-field ripple and footprint pass ends.
+    // Wind-blown sand on the paving has its own colour and coverage.
     float coast = shoreline_sand * (1.0 - smoothstep(15.0, 24.0, t));
-    float drift = max(sand_cov, coast * dry_beach);
+    float drift = sand_cov;
     if (drift > .001) {
-        float ripple = sand_cov >= coast * dry_beach ? sand_rip : beach_rip;
+        float ripple = sand_rip;
         float sv = tile_noise2(pos.xz, 3.1, vec2(40.0)) * 0.6 + tile_noise2(pos.xz, 23.0, vec2(0.0)) * 0.4;
         vec3 sand = vec3(0.265, 0.215, 0.145) * mix(0.84, 1.12, sv) * mix(0.80, 1.0, drift);
         // The grains themselves: pale quartz and dark mineral specks, coarser and darker in
@@ -985,6 +989,28 @@
     trk_rock = max(max(gnd_rockw, rm_cliff), peb_cover);
     }   // (!rm_baked: opened in terrain_rm_main_ground.glsl)
 #if !defined(VIBE_BAKE)
+    // Resolve grains after the cache (a near texel is already several grains
+    // wide). Fade each band by the pixel footprint before it can sparkle.
+    if (t < 13.0 && !water_only && g_snow < 0.3 && scene.water_params.x > 0.5 &&
+        pos.y < scene.water_params.y + 8.0 && nor.y > 0.70 && rm_home_dist(pos.xz) > 1350.0) {
+        float tide = rm_baked ? wl_at(pos.xz) : rm_bank.level;
+        float up = pos.y - tide;
+        float base = max(smoothstep(0.12, 0.45, beach_sand(pos.xz)), 1.0 - smoothstep(0.45, 1.12, up));
+        float cover = base * smoothstep(0.70,0.93,nor.y) * (1.0 - max(hw_pave, sand_cov));
+        float px = t * 1.5 * scene.viewport.w;
+        float coarse = cover * (1.0 - smoothstep(0.007,0.021,px));
+        if (coarse > 0.01) {
+            float g = tile_noise2_rot(pos.xz, vec3(3,4,5), vec2(67.0), vec2(9.0));
+            float f = tile_noise2(pos.xz, 208.0, vec2(37.0));
+            float fine = 1.0 - smoothstep(0.002,0.007,px);
+            float packed = mix(0.40,1.0,smoothstep(0.16,0.96,up));
+            // Dark mineral grains and flecks of crushed shell.
+            float tint = (g - 0.5) * 0.34 - 0.37 * smoothstep(0.78,0.92,g);
+            tint += fine * ((f - 0.5) * 0.56 + 0.44 * smoothstep(0.81,0.94,f));
+            mate *= 1.0 + coarse * tint;
+            nor = normalize(nor + vec3(g - 0.5, 0.0, fine * (f - 0.5)) * (0.24 * packed * coarse));
+        }
+    }
     // (VIBE_RM_SKIP=134217728: red where the material was worked out per pixel, not read from the
     //  baked ground texture - terrain_rm_bake.glsl)
     //  by reason: red not usable (steep, water, castle), magenta beyond the last level, yellow tracks,
