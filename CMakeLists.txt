@@ -482,6 +482,7 @@ add_library(vibe_core STATIC
     src/npc/npc_crowd.cpp
     src/npc/commute.cpp
     src/npc/road_graph.cpp
+    src/npc/fire_response.cpp
     src/npc/medic.cpp
     src/npc/quarry.cpp
     src/npc/works.cpp

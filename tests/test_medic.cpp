@@ -77,6 +77,136 @@ TEST_CASE("The engines reserve separate calls, stop for people, pump and return 
         CHECK(t.tank==FireService::capacity);
     }
 }
+TEST_CASE("Fire engines recover behind a stationary car and rejoin the road", "[fire]") {
+    using namespace vibe::npc;
+    RoadGraph::LineIn road;
+    road.half_w=5.5f;
+    for (int x=-300;x<=-24;x+=4) road.pts.push_back({float(x),0,0});
+    RoadGraph graph;
+    graph.build({road});
+    VehicleSpace space;
+    FireService f;
+    f.init({0,0,0});
+    auto& t=f.trucks[0];
+    std::vector<FireCall> jobs={{8,{-245,1,-5},1,true}};
+    Manoeuvre planner;
+    planner.set_space(&space);
+    int frame=0;
+    auto step=[&] {
+        const auto old=t.p;
+        if(frame++%3==0)planner.tick();
+        f.update(1.f/30,graph,&space,jobs,glm::vec3(0),[](auto,auto){return false;},[](auto,float){},&planner);
+        REQUIRE(FireService::distance(t.p,old)<1.1f);
+        REQUIRE(space.overlaps(nullptr,.001f)==0);
+    };
+    for(int n=0;n<600 && t.p.x>-80;++n)step();
+    REQUIRE(t.p.x<=-80);
+    const auto car=vs_key(VSys::Traffic,7);
+    bool reverse=false, passed=false;
+    SECTION("a car stops across the lane just in front of the bumper") {
+        const float stop=t.p.x;
+        space.put(vs_box(car,{stop-6,0,-1.8f},0,2.4f,1.f));
+        for(int n=0;n<1500 && t.jet.wet==0;++n) {
+            step();
+            reverse |= t.speed<-.1f;
+            passed |= t.p.x<stop-32 && std::abs(t.p.z+1.8f)<.4f;
+        }
+        CAPTURE(t.p.x,t.p.z,t.blocked);
+        CHECK(reverse);
+        CHECK(passed);
+        CHECK(t.jet.wet>0);
+    }
+    SECTION("a second parked car closes the usual passing lane") {
+        space.put(vs_box(car,{-145,0,-1.8f},t.yaw,2.4f,1.f,0,kVsParked));
+        space.put(vs_box(vs_key(VSys::Player,3),{-145,0,2.f},t.yaw,2.4f,1.f,0,kVsPhysical));
+        for(int n=0;n<1500 && t.jet.wet==0;++n) {
+            step();
+            passed |= std::abs(t.p.x+145)<1 && t.p.z<-4.6f;
+        }
+        CAPTURE(t.p.x,t.p.z,t.blocked);
+        CHECK(passed);
+        REQUIRE(t.jet.wet>0);
+        jobs.clear();
+        for(int n=0;n<1800 && t.phase!=FireService::Ready;++n)step();
+        CHECK(t.phase==FireService::Ready);
+        CHECK(glm::distance(t.p,t.bay)<.2f);
+    }
+    SECTION("solid barriers prevent a pass until traffic clears") {
+        PlanLand land;
+        land.boxes=[](auto,float,std::vector<LandBox>& boxes) {
+            for(float z:{-5.f,5.f})boxes.push_back({{-145,z},0,.5f,8.f});
+        };
+        planner.set_land(land);
+        space.put(vs_box(car,{-145,0,0},t.yaw,2.4f,1.f));
+        for(int n=0;n<360;++n)step();
+        CHECK(t.p.x>-139);
+        CHECK(t.blocked>0);
+        CHECK(t.call==8);
+        CHECK(planner.stats().asked>0);
+        CHECK(planner.stats().asked<5);
+        space.drop(car);
+        for(int n=0;n<600 && t.jet.wet==0;++n)step();
+        CHECK(t.jet.wet>0);
+    }
+    SECTION("a stopped car near the incident leaves little road for merging back") {
+        space.put(vs_box(car,{-216,0,-1.8f},0,2.4f,1.f));
+        for(int n=0;n<1000 && t.jet.wet==0;++n)step();
+        CAPTURE(t.p.x,t.p.z,t.blocked);
+        CHECK(t.jet.wet>0);
+    }
+    SECTION("a cleared call cancels an outstanding plan") {
+        space.put(vs_box(car,{-145,0,-1.8f},0,2.4f,1.f));
+        for(int n=0;n<500 && !t.detour.ticket;++n)step();
+        REQUIRE(t.detour.ticket!=0);
+        const int ticket=t.detour.ticket;
+        jobs.clear();
+        step();
+        CHECK(t.phase==FireService::Return);
+        CHECK(t.detour.ticket==0);
+        std::shared_ptr<const Plan> result;
+        CHECK(planner.poll(ticket,result)==Manoeuvre::St::Unknown);
+    }
+    CHECK(planner.shown().empty());
+}
+
+TEST_CASE("A fire engine takes a connecting road around a blocked section", "[fire]") {
+    using namespace vibe::npc;
+    RoadGraph::LineIn road, bypass;
+    for(int x=-324;x<=-24;x+=4)road.pts.push_back({float(x),0,0});
+    bypass.pts={{-104,0,3},{-104,0,28},{-116,0,40},{-192,0,40},{-204,0,28},{-204,0,3}};
+    bypass.oneway=true;
+    bypass.lane=0;
+    RoadGraph graph;
+    graph.build({road,bypass});
+    VehicleSpace space;
+    for(int i=-2;i<=2;++i)
+        space.put(vs_box(vs_key(VSys::Traffic,10+i),{-146,0,float(i*4)},-1.57f,2.4f,1.f,0,kVsParked));
+    FireService f;
+    f.init({0,0,0});
+    std::vector<FireCall> jobs={{11,{-280,1,-4},1,false}};
+    auto& t=f.trucks[0];
+    bool detour=false;
+    for(int n=0;n<1200 && t.jet.wet==0;++n) {
+        f.update(1.f/30,graph,&space,jobs,glm::vec3(0),[](auto,auto){return false;},[](auto,float){});
+        REQUIRE(space.overlaps()==0);
+        detour |= t.p.z>35 && std::abs(t.p.x+146)<2;
+    }
+    CAPTURE(t.p.x,t.p.z,t.blocked);
+    CHECK(detour);
+    CHECK(graph.backwards_steps()==0);
+    CHECK(t.jet.wet>0);
+
+    // The bypass goes only towards the incident. Probing a closure on
+    // the way back must leave the road available for other drivers.
+    const int from=graph.nearest(jobs.front().at), to=graph.nearest(f.gate);
+    std::vector<int> nodes;
+    RoadGraph::Obstruction obstruction{{-146,0,0},1.f}; // between graph nodes
+    CHECK_FALSE(graph.route(from,to,nodes,nullptr,&obstruction));
+    CHECK(graph.route(from,to,nodes));
+    obstruction.at.y=7.f;
+    CHECK(graph.route(from,to,nodes,nullptr,&obstruction));
+}
+
 #include "npc/medic_rejoin.h"
 #include "npc/manoeuvre.h"
 #include "npc/road_graph.h"

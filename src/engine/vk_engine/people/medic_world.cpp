@@ -36,6 +36,7 @@
 #include "engine/log.h"
 #include "engine/net/net.h"
 #include "npc/car_kinds.h"
+#include "npc/npc.h"
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -360,7 +361,8 @@ void VulkanEngine::medic_tick(float dt, float fast) {
                 if (total!=s.fire_total) { ++s.gen; ++damage.changes; }
             }
         };
-        brigade.update(delta,M.roads(),vspace_ptr(),S.alarms,fire_plume::road_wind(wind_vel_),obstructed,cool);
+        brigade.update(delta,M.roads(),vspace_ptr(),S.alarms,fire_plume::road_wind(wind_vel_),obstructed,cool,
+                       npc_ ? &npc_->planner() : nullptr);
         for (auto& truck:brigade.trucks) {
             const auto& jet=truck.jet;
             if (!gpup::on() || !jet.count || glm::distance(truck.p,player_.eye_position())>320.f) continue;

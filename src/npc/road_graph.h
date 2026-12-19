@@ -48,7 +48,10 @@ public:
     // The node nearest to p (on the ground plan); -1 when there are none. `d`: how far.
     int  nearest(glm::vec3 p, float* d = nullptr) const;
     // The shortest way from node `from` to node `to` (both in it); false when there is none.
-    bool route(int from, int to, std::vector<int>& path, float* length = nullptr) const;
+    // An optional obstruction excludes road segments within its radius for this search only.
+    struct Obstruction { glm::vec3 at; float radius; };
+    bool route(int from, int to, std::vector<int>& path, float* length = nullptr,
+               const Obstruction* avoid = nullptr) const;
     // The same, but when `to` cannot be reached by legal edges, the way to the reachable road point nearest to it
     // (`partial` true; logged). Never a step off the roads: a vehicle with no legal way stops at the end of this
     // and waits / gives its job on (medic.cpp, quarry.cpp) - it does not drive across the land. False only for bad nodes.

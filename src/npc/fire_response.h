@@ -1,4 +1,5 @@
 #pragma once
+#include "npc/manoeuvre.h"
 #include "npc/road_graph.h"
 #include "npc/vehicle_space.h"
 #include <algorithm>
@@ -82,10 +83,20 @@ public:
     enum Phase { Ready, Respond, Pump, Return, Reverse, Refill };
     static constexpr int fleet=2;
     static constexpr float capacity=4300.f;
+    static constexpr float bodyOffset=1.22f; // axle midpoint ahead of the centre of the body
+    struct Detour {
+        uint32_t obstacle=0;
+        float look=0, stopped=0, gap=0, retry=0, wait=0, steer=0;
+        bool checked=false;
+        int ticket=0;
+        size_t rejoin=0;
+        ManFollow drive;
+    };
     struct Truck {
         glm::vec3 p{}, bay{}, goal{};
         float yaw=-1.57079633f, speed=0, tank=capacity, blocked=0, elapsed=0, repath=0;
-        float spray_time=0, look=0;
+        float spray_time=0;
+        Detour detour;
         uint64_t call=0;
         Phase phase=Ready;
         std::vector<glm::vec3> way;
@@ -98,6 +109,9 @@ public:
         }
     };
     Truck trucks[fleet];
+    // Standalone simulations have no world planner. In game the two engines
+    // use the same search budget and terrain as the other emergency vehicles.
+    Manoeuvre standalone;
     glm::vec3 base{}, gate{};
     bool placed=false;
     size_t first=0;
@@ -116,25 +130,44 @@ public:
         b.key=vs_key(VSys::Fire,i);
         b.y=t.p.y; b.yaw=t.yaw; b.hl=5.84f; b.hw=1.81f;
         const glm::vec2 f(std::sin(t.yaw),-std::cos(t.yaw));
-        b.c=glm::vec2(t.p.x,t.p.z)-1.22f*f;
+        b.c=glm::vec2(t.p.x,t.p.z)-bodyOffset*f;
         b.vel=t.speed*f;
         b.flags=t.phase==Respond ? kVsSiren : t.speed==0 ? kVsParked : 0;
         return b;
     }
     static float distance(glm::vec3 a,glm::vec3 b){return glm::length(glm::vec2(a.x-b.x,a.z-b.z));}
-    static void state(Truck& t,Phase p) {
+    void clear_detour(Truck& t,Manoeuvre& planner) {
+        if(t.detour.ticket)planner.cancel(t.detour.ticket);
+        if(t.detour.drive.plan)planner.show(vs_key(VSys::Fire,uint32_t(&t-trucks)),nullptr);
+        t.detour={};
+    }
+    void state(Truck& t,Phase p,Manoeuvre& planner) {
+        clear_detour(t,planner);
         t.phase=p; t.elapsed=t.blocked=0;
         if(p!=Respond && p!=Return && p!=Reverse)t.speed=0;
     }
-    bool route(Truck& t,const RoadGraph& roads,const FireCall* call) {
+    bool route(Truck& t,const RoadGraph& roads,Manoeuvre& planner,uint64_t id=0,glm::vec3 dest={},
+               const RoadGraph::Obstruction* avoid=nullptr) {
         const bool depart=t.phase==Ready;
-        const auto dest=call ? call->at:gate;
+        if(!id)dest=gate;
         float off=0;
         const int to=roads.nearest(dest,&off),from=roads.nearest(depart?gate:t.p);
         if(to<0||from<0||off>39.f)return false;
         std::vector<int> nodes;
-        if(!roads.route(from,to,nodes))return false;
+        float length=0;
+        if(!roads.route(from,to,nodes,&length,avoid))return false;
         auto lane=roads.lane_points(nodes);
+        if(avoid) {
+            // Do not turn around in place, or send an engine on a long tour
+            // of the highway for a car it could pass locally.
+            float remaining=0;
+            for(size_t j=t.next;j<t.way.size();++j)
+                remaining+=distance(j==t.next?t.p:t.way[j-1],t.way[j]);
+            if(length>remaining+180.f)return false;
+            const auto start=std::find_if(lane.begin(),lane.end(),[&](auto p){return distance(t.p,p)>=5.f;});
+            if(start==lane.end() || glm::dot(*start-t.p,t.forward())<0.f)return false;
+            lane.erase(lane.begin(),start);
+        }
         t.way.clear();
         t.next=0;
         if(depart) {
@@ -145,73 +178,42 @@ public:
         for(const auto& p:lane) {
             if(distance(t.way.empty()?t.p:t.way.back(),p)>.9f)t.way.push_back(p);
         }
-        if(call) {
+        if(id) {
             // Stop short of the hazard, leaving room for the second engine.
             while(t.way.size()>1&&distance(t.way[t.way.size()-2],dest)<20.f)t.way.pop_back();
             t.goal=dest;
-            t.call=call->id;
-            state(t,Respond);
+            t.call=id;
+            state(t,Respond,planner);
         } else {
             t.call=0;
             t.way.push_back(gate+glm::vec3(0,0,1.6f));
             t.way.push_back({base.x-12,base.y,t.bay.z});
-            state(t,Return);
+            state(t,Return,planner);
         }
         t.repath=2;
         return true;
     }
 
-    void move(Truck& t,int i,float dt,VehicleSpace* space) {
+    bool traffic(Truck& t,int i,float dt,const RoadGraph& roads,VehicleSpace& space,Manoeuvre& planner);
+    void move(Truck& t,int i,float dt,const RoadGraph& roads,VehicleSpace* space,Manoeuvre& planner) {
+        if(space && t.phase!=Reverse && traffic(t,i,dt,roads,*space,planner))return;
         const bool reverse=t.phase==Reverse;
         while(t.next<t.way.size()&&distance(t.way[t.next],t.p)<.15f)++t.next;
         if(t.next==t.way.size()){
             t.speed=0;
-            if(t.phase==Respond) state(t,Pump);
+            if(t.phase==Respond) state(t,Pump,planner);
             else if(t.phase==Return){
-                state(t,Reverse);
+                state(t,Reverse,planner);
                 t.way={t.bay}; t.next=0;
-            } else state(t,Refill);
+            } else state(t,Refill,planner);
             return;
-        }
-        // A stopped engine can occupy most of one lane. Reserve a passing
-        // path before getting nose-to-tail. The normal guard still checks
-        // every step, including traffic that arrives during the pass.
-        if (space && !reverse && distance(t.p,base)>40 && (t.look-=dt)<=0) {
-            t.look=.22f;
-            const auto self=box(t,i);
-            const auto ahead=self.fwd();
-            const auto left=-self.right();
-            const auto hit=space->sweep(self,[&](float d,glm::vec2& c,float& a) {
-                c=self.c+ahead*d; a=t.yaw; return true;
-            },32.f,1.5f,.2f);
-            if(hit.hit && !(hit.flags&kVsPerson) && std::abs(hit.v_along)<.8f && hit.d>11.f) {
-                const auto* obstacle=space->get(hit.key);
-                if(obstacle && std::abs(glm::dot(obstacle->fwd(),ahead))>.94f) {
-                    std::vector<glm::vec3> pass;
-                    for(size_t j=t.next;j<t.way.size();++j) {
-                        auto p=t.way[j];
-                        const glm::vec2 c(p.x,p.z);
-                        const float along=glm::dot(c-obstacle->c,ahead);
-                        if(along>32) break;
-                        if(std::abs(glm::dot(c-self.c,left))>4.5f) {pass.clear();break;}
-                        const float side=glm::dot(c-obstacle->c,left);
-                        const float shift=std::max(0.f,4.18f-side)*(1.f-glm::smoothstep(12.f,31.f,std::abs(along)));
-                        p+=glm::vec3(left.x,0,left.y)*shift;
-                        auto probe=self;
-                        probe.c=c+left*shift;
-                        probe.y=p.y;
-                        if(!space->may_move(probe)){pass.clear();break;}
-                        pass.push_back(p);
-                    }
-                    std::copy(pass.begin(),pass.end(),t.way.begin()+t.next);
-                }
-            }
         }
         glm::vec3 target=t.way[t.next];
         const float d=distance(target,t.p);
         auto delta=target-t.p;
         const bool yard=distance(t.p,base)<34;
         float limit=reverse ? 2.8f : yard ? 6.f : t.phase==Respond ? 31.f : 19.f;
+        if(t.detour.obstacle)limit=std::min(limit,std::sqrt(13.f*std::max(0.f,t.detour.gap-12.f)));
         // Look through the next two bends. Slow down before changing lanes
         // or turning into a junction, and brake to a stop on the final leg.
         float left=d;
@@ -245,6 +247,7 @@ public:
                 t.yaw=oldYaw; t.p=old; t.speed=0;
                 t.blocked+=dt;
             }else t.blocked=0;
+            if(t.detour.obstacle)t.detour.gap-=distance(t.p,old);
             space->note_blocked(b.key,t.blocked>0,dt);
             space->put(box(t,i));
         }
@@ -252,9 +255,11 @@ public:
 
     template<class Blocked,class Cool>
     void update(float dt,const RoadGraph& roads,VehicleSpace* space,const std::vector<FireCall>& calls,
-                glm::vec3 wind,Blocked blocked,Cool cool) {
+                glm::vec3 wind,Blocked blocked,Cool cool,Manoeuvre* shared=nullptr) {
         if(!placed||roads.empty()||dt<=0)return;
         dt=std::min(dt,.25f);
+        auto& planner=shared?*shared:standalone;
+        if(!shared && space)planner.tick();
         dispatch-=dt;
         const bool page=dispatch<=0;
         if(page)dispatch=.45f;
@@ -265,7 +270,7 @@ public:
             if(space)space->put(box(t,i));
             if(t.phase==Refill) {
                 t.tank=std::min(capacity,t.tank+dt*76.f);
-                if(t.elapsed>=4 && t.tank>=capacity) state(t,Ready);
+                if(t.elapsed>=4 && t.tank>=capacity) state(t,Ready,planner);
             }
             if(t.phase==Ready && page && !calls.empty()) {
                 const auto& other=trucks[1-i];
@@ -277,21 +282,21 @@ public:
                 for(auto& c:calls)if(c.id && c.id!=other.call)queue.push_back(&c);
                 auto score=[&](const FireCall* c){return distance(t.p,c->at)/(1+c->intensity+(c->vehicle?.5f:0.f));};
                 std::stable_sort(queue.begin(),queue.end(),[&](auto a,auto b){return score(a)<score(b);});
-                for(auto c:queue)if(route(t,roads,c))break;
+                for(auto c:queue)if(route(t,roads,planner,c->id,c->at))break;
             }
             if(t.phase==Respond || t.phase==Pump){
                 const FireCall* call=nullptr;
                 for(auto& c:calls)if(t.call==c.id){call=&c;break;}
                 if(!call || t.tank<1 || (t.phase==Pump&&t.elapsed>22.f)){
                     t.jet={};
-                    route(t,roads,nullptr);
+                    route(t,roads,planner);
                 } else {
                     if(t.repath<=0 && distance(t.goal,call->at)>9.f) {
                         t.jet={};
-                        if(!route(t,roads,call))route(t,roads,nullptr);
+                        if(!route(t,roads,planner,call->id,call->at))route(t,roads,planner);
                     }
                     const float range=glm::distance(t.nozzle(),call->at);
-                    if(t.phase==Respond && (range<18.f || (t.blocked>.65f&&range<38.f)))state(t,Pump);
+                    if(t.phase==Respond && (range<18.f || (t.blocked>.65f&&range<38.f)))state(t,Pump,planner);
                     if(t.phase==Pump){
                         const auto water=t.jet.advance(dt,t.nozzle(),call->at,wind,t.tank,blocked);
                         if(water>0)cool(*call,water);
@@ -299,10 +304,10 @@ public:
                             // No impact through a wall. Move towards a closer
                             // stop, then release the unit if it still cannot hit.
                             if(distance(t.p,call->at)>10.f && t.next<t.way.size()){
-                                state(t,Respond);
+                                state(t,Respond,planner);
                                 t.repath=3;
                                 t.jet={};
-                            }else route(t,roads,nullptr);
+                            }else route(t,roads,planner);
                         }
                     }
                 }
@@ -310,7 +315,7 @@ public:
             if(t.phase==Respond || t.phase==Return || t.phase==Reverse) {
                 const int steps=std::max(1,int(std::ceil(dt*30.f)));
                 for(int s=0;s<steps;++s) {
-                    move(t,i,dt/steps,space);
+                    move(t,i,dt/steps,roads,space,planner);
                     if(t.phase!=Respond && t.phase!=Return && t.phase!=Reverse)break;
                 }
             }

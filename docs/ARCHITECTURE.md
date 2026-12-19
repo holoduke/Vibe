@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Fire engines in stopped traffic](systems/traffic-and-navigation.md#south-highway-fire-and-rescue) can take a connecting road or reverse and steer around an obstruction on the way to a call and back.
+
 - 2026-12-19. [Range equipment](systems/places.md#range-equipment) covers the MR-7 and pistol counter, saving empty stands and the close-up equipment on the firing line.
 
 - 2026-12-19. [Crowded navigation tiles](systems/traffic-and-navigation.md#crowded-navigation-tiles) describes the tile cache memory fix and the obstacle regression test.

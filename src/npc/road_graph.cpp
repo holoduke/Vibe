@@ -246,7 +246,7 @@ int RoadGraph::nearest(glm::vec3 p, float* d) const {
     return best;
 }
 
-bool RoadGraph::route(int from, int to, std::vector<int>& path, float* length) const {
+bool RoadGraph::route(int from, int to, std::vector<int>& path, float* length, const Obstruction* avoid) const {
     path.clear();
     const int n = int(nodes_.size());
     if (from < 0 || to < 0 || from >= n || to >= n) return false;
@@ -260,12 +260,21 @@ bool RoadGraph::route(int from, int to, std::vector<int>& path, float* length) c
         if (d > dist[size_t(u)]) continue;
         if (u == to) break;
         for (const Edge& e : adj_[size_t(u)]) {
+            if (avoid) {
+                const auto a = nodes_[size_t(u)].p;
+                const auto ab = nodes_[size_t(e.to)].p - a;
+                const float f = std::clamp(glm::dot(xz(avoid->at - a), xz(ab)) /
+                                           std::max(1e-6f, glm::dot(xz(ab), xz(ab))), 0.f, 1.f);
+                const auto delta = a + ab*f - avoid->at;
+                if (std::abs(delta.y) <= 3.f && glm::dot(xz(delta), xz(delta)) < avoid->radius*avoid->radius) continue;
+            }
             const float nd = d + e.len;
             if (nd < dist[size_t(e.to)]) { dist[size_t(e.to)] = nd; prev[size_t(e.to)] = u; q.push({ nd, e.to }); }
         }
     }
     ++routes_;
     if (from != to && prev[size_t(to)] < 0) {
+        if (avoid) return false; // No bypass is normal on a single access road.
         ++no_route_;
         char b[200];
         std::snprintf(b, sizeof(b), "no legal route from road point %d (%.0f, %.0f) to %d (%.0f, %.0f) - one-way roads respected\n", from, double(nodes_[size_t(from)].p.x), double(nodes_[size_t(from)].p.z),
