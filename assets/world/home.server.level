@@ -4894,6 +4894,7 @@ site assets/police/station_people.nav 1857.000 55.000 2355.000
 site assets/places/gallery/gallery.nav 532.000 61.000 1918.000
 site assets/places/recycling/recycling.nav -930.000 59.000 1360.000
 site assets/places/gannet/gannet.nav 3500.000 22.200 830.000
+site assets/places/sports/sports.nav 1606.000 66.200 4096.000
 run 960
 1689.114 35.948 836.722
 1689.364 35.948 832.776

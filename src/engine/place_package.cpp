@@ -425,6 +425,12 @@ bool parse_lightin(std::string_view line_v, RoomLamp& out) {
     if (!std::strncmp(r, "night", 5) && (r[5] == '\0' || r[5] == ' ' || r[5] == '\t' || r[5] == '\r' || r[5] == '#')) {      // (off by day)
         L.night_only = true; r += 5;
         while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+        if (!std::strncmp(r, "reach", 5) && (r[5] == ' ' || r[5] == '\t')) {
+            if (!L.spot() || std::sscanf(r, "reach %f%n", &L.reach, &m) != 1 ||
+                !(L.reach > 0.f && L.reach <= 96.f)) return false;
+            r += m;
+            while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+        }
     }
     if (!std::strncmp(r, "sky", 3) && (r[3] == '\0' || r[3] == ' ' || r[3] == '\t' || r[3] == '\r' || r[3] == '#')) {      // (a window's sky light: by day, a spot - RoomLamp)
         if (!L.spot() || L.night_only) return false;

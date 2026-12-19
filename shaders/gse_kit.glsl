@@ -16,7 +16,9 @@
 
 layout(set = 0, binding = 68) uniform sampler2DArray u_kit;
 
-bool kit_any(int i) { return i <= -26 && i >= -29; }
+// -68 cut turf, -69 acrylic court, -70 maple. These three share two more layers.
+bool kit_sport(int i) { return i <= -68 && i >= -70; }
+bool kit_any(int i) { return (i <= -26 && i >= -29) || kit_sport(i); }
 
 vec2 g_kit_rm = vec2(-1.0);
 
@@ -26,9 +28,40 @@ float kit_n3(vec3 p) {
 }
 
 void kit_surface(int idx, vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
-    if (idx == -26) {
-        vec4 c = texture(u_kit, vec3(uv, 0.0));
-        vec4 n = texture(u_kit, vec3(uv, 1.0));
+    if (idx == -26 || kit_sport(idx)) {
+        vec4 c, n;
+        if (idx == -26) {
+            c = texture(u_kit, vec3(uv, 0.0));
+            n = texture(u_kit, vec3(uv, 1.0));
+        } else {
+            vec4 base = idx == -68 ? vec4(.30,.49,.21,.9) :
+                        idx == -69 ? vec4(.81,.81,.81,.79) : vec4(.78,.60,.39,.33);
+            if (textureSize(u_kit, 0).z < 4) {
+                albedo *= pow(base.rgb, vec3(2.2));
+                g_kit_rm = vec2(base.a, 0);
+                return;
+            }
+            // Repeat within one padded cell. Take derivatives before wrapping to keep the
+            // grain continuous across joins, limiting the largest footprint to the gutter.
+            vec2 size = idx == -68 ? vec2(1024) : vec2(1024, 512);
+            vec2 origin = idx == -68 ? vec2(0) : vec2(1024, idx == -69 ? 0 : 512);
+            vec2 scale = (size - 64.0) / vec2(2048, 1024);
+            vec2 tc = (origin + 32.0) / vec2(2048, 1024) + fract(uv) * scale;
+            vec2 dx = dFdx(uv) * scale, dy = dFdy(uv) * scale;
+            float footprint = max(length(dx), length(dy));
+            float limit = min(1.0, 0.012 / max(footprint, 1e-6));
+            c = textureGrad(u_kit, vec3(tc, 2.0), dx * limit, dy * limit);
+            n = textureGrad(u_kit, vec3(tc, 3.0), dx * limit, dy * limit);
+            float farMix = smoothstep(0.012, 0.055, footprint);
+            c = mix(c, base, farMix);
+            if (idx == -68) {
+                // Keep larger patches of dry turf visible as the individual fibres filter out.
+                float dry = 0.68 * mf_noise(wp.xz * .19) + 0.32 * mf_noise(wp.xz * .85);
+                c.rgb *= .93 + .14 * dry;
+                c.rgb += vec3(.058, .009, .004) * smoothstep(.54, .89, dry);
+            }
+            n = mix(n, vec4(.5,.5,0,1), farMix);
+        }
         albedo *= pow(c.rgb, vec3(2.2)) * mix(0.55, 1.0, n.a);
         g_kit_rm = vec2(clamp(c.a, 0.05, 1.0), step(0.5, n.b));
         // the normal map, in the frame of the uv as it lies on the surface

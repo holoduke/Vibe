@@ -107,6 +107,8 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    // West Court and the 34 m transition from the hotel terrace to the west slope.
+    if (x >= 1492 && x <= 1720 && z >= 3990 && z <= 4202) return true;
     // Gannet Rock and the surrounding 166 m vegetation clearance, added after the legacy rules.
     if (glm::distance(glm::vec2(x,z), glm::vec2(3500.f,830.f)) < 192.f) return true;
     // Westvale yard, including its 38 m terrace blend.
@@ -673,6 +675,50 @@ TEST_CASE("Westvale keeps the entrance level and the forest outside the working 
     }
 }
 
+TEST_CASE("places: West Court opens onto the hotel and both training rooms", "[places][sports][package]") {
+    place_package::Package pkg;
+    std::string err;
+    INFO(err);
+    REQUIRE(place_package::load(VIBE_SOURCE_DIR "/assets/places/sports", pkg, &err, true));
+    CHECK(pkg.streamed());
+    CHECK(pkg.levels.size() == 3);
+    for (auto [name, slot] : {std::pair{"turf",-68}, {"lagoon",-69}, {"floor",-70}}) {
+        const auto* mat = pkg.material(name);
+        REQUIRE(mat);
+        CHECK(mat->tex == slot);
+    }
+    Registry R;
+    REQUIRE(R.parse(test::home_level_text(), &err));
+    const glm::vec3 p = R.origin("sports", glm::vec3(0.f));
+    REQUIRE(p == glm::vec3(1606.f,66.2f,4096.f));
+    for (glm::vec2 pt : {glm::vec2{-44,-12}, {-44,55.5f}, {29,-27}, {15,27}, {79,27}}) {
+        const float x = p.x + pt.x, z = p.z + pt.y;
+        CHECK(R.woods(x,z) == 0.f);
+        for (auto layer : {"rocks","trees","props"}) CHECK(R.blocked(R.layer(layer),x,z,0.f));
+        for (float bed : {37.f,71.f}) CHECK(std::abs(R.ground(bed,x,z) - 65.55f) < .001f);
+    }
+    // At the west edge the field blends back into the existing hillside over 34 metres.
+    CHECK(std::abs(R.ground(40.f,1509.f,p.z) - 52.775f) < .001f);
+    CHECK(R.ground(40.f,1492.f,p.z) == 40.f);
+    CHECK_FALSE(R.blocked(R.layer("rocks"),1517.f,p.z,0.f));
+    // Keep an adult-width path through the glass walls, desks and structural columns.
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/sports/club.col");
+    REQUIRE(file.good());
+    int boxes = 0;
+    for (std::string line; std::getline(file,line);) {
+        if (line.rfind("box ",0) != 0) continue;
+        INFO(line);
+        std::istringstream in(line.substr(4));
+        float x,y,z,X,Y,Z;
+        REQUIRE(bool(in >> x >> y >> z >> X >> Y >> Z));
+        ++boxes;
+        if (y >= 1.9f || Y < .1f) continue;
+        CHECK_FALSE((x < 80 && X > -5 && z < 27.4f && Z > 26.6f));
+        CHECK_FALSE((x < 44.4f && X > 43.6f && z < 38 && Z > 12));
+    }
+    CHECK(boxes > 0);
+}
+
 TEST_CASE("places: Gannet Rock shelters a deep channel two km east of the pad", "[places][gannet][package]") {
     place_package::Package pkg;
     std::string err;
@@ -1078,7 +1124,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(36.f,1527.17f,1827.129f)-65.72f)<.001f);
     // The wider lookout bank and the gravel recess are checked above in [spotting].
     // Includes Gannet Rock's coastal shelves, lighthouse path, channel and villa terrace (see [gannet]).
-    CHECK(print == 4559978133286154099ull);
+    // West Court extends the hotel's terrace to the west (see [sports]).
+    CHECK(print == 7875525027460699171ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

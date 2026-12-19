@@ -232,7 +232,7 @@ struct Package {
 
 // A SIDECAR'S LAMP INSIDE (2026-12-10, agent "mallnight"; the owner: the shopping centre's black granite showed no
 // pools of light at night - an all-round lamp lights a floor evenly):
-//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night | sky | wash]
+//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night [reach <m>] | sky | wash]
 // `night`: the lamp is off by day (a room whose glass is seen from outside - Ritler's apartment in the tower glowed at noon).
 // `spot`: a SPOT LAMP - its axis (any length, made unit) and the half angles of its cone in degrees: full within
 // <inner>, nothing beyond <outer> (0 < inner <= outer < 90). The lamp list's spot law (light_list.glsl vl_at: a
@@ -244,7 +244,8 @@ struct RoomLamp {
     float     strength = 0.8f;                       // (no number, or <= 0: 0.8)
     glm::vec3 dir{0.0f, -1.0f, 0.0f};                // the spot's axis (unit)
     float     cos_inner = 1.0f, cos_outer = -2.0f;   // cos of the half angles; cos_outer < -1: all round
-    bool      night_only = false;                    // `night` (last word): off by day - a room seen through glass from outside (2026-12-13)
+    bool      night_only = false;                    // Off by day.
+    float     reach = 0.f;                           // Optional floodlight range in metres for night spots. Zero keeps the indoor default.
     bool      sky = false;                           // `sky` (last word, a spot only): A WINDOW'S SKY LIGHT - on by day only, as strong as the day, the sky's
                                                      // hue, a soft source half a metre round (package_stream.cpp; state/lights.h sky_portal_tint)
     bool      wash = false;                          // `wash` (last word, a spot only): A COVE'S WASH - a light sprite (unshadowed, diffuse, summed

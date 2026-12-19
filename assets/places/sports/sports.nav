@@ -1,0 +1,61 @@
+# Reception, training rooms and spectator aisles. All coordinates relative to the plaza.
+shoppers 6
+node hotel 78 0 27
+node plaza 67 0 27
+node entry 58 0 27
+node lobby 49 0 27
+node junction 44 0 27
+node desk 39.5 0 27
+node tunnel 32 0 27
+node rail 25 0 27
+node north 25 0 16
+node south 25 0 38
+node cardio 44 0 18
+node cardio2 44 0 12
+node strength 44 0 37
+node weights 44 0 37.9
+node path 67 0 0
+node east 67 0 -26
+node sprint 67 0 -50
+node terrace 18 0 0
+node end -6 0 0
+node pitch -6 0 27
+node pitch2 -6 0 54
+node garden -6 0 60
+node arcade 67 0 60
+link hotel plaza
+link plaza entry
+link entry lobby
+link lobby junction
+link junction desk
+link desk tunnel
+link tunnel rail
+link rail north
+link rail south
+link junction cardio
+link cardio cardio2
+link junction strength
+link strength weights
+link plaza path
+link path east
+link east sprint
+link path terrace
+link terrace end
+link end pitch
+link pitch pitch2
+link pitch2 garden
+link garden arcade
+link arcade plaza
+spot clerk 36.75 0 30.6 1.57 38 1.18 30.6
+spot queue 39.5 0 30.6 -1.57 38 1.18 30.6
+spot group 49 0 24.7 1.57
+spot group 50.25 0 24.7 -1.57
+spot window 25 0 16 -1.57
+spot window 25 0 38 -1.57
+spot window 64.9 0 -27 -1.57
+spot window -6 0 25 -1.57
+spot window -6 0 54 -1.57
+spot window 67 0 -50 -1.57
+spot window 18 0 0 0
+spot window 44 0 12 0
+spot window 44 0 37.9 3.14

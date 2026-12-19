@@ -12,10 +12,12 @@
 //   layer 1: the normal's x, y (tangent space, 0.5 = flat), b = metal, a = occlusion
 // Files: assets/rocket/kit_c.png (colour), kit_n.png (normal x, y; b occlusion), kit_m.png (r
 // roughness, g metal). Missing: a grey 4 x 4 picture - the binding must be valid.
-// Not streamed: 2048 x 1024, two layers with their mip chain = 21 MB.
+// The sports centre adds another colour/normal pair to this binding when present.
+// Each 2048 x 1024 pair with its mip chain takes 21.3 MiB.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_initializers.h"
 #include "engine/log.h"
+#include "engine/resource.h"
 #include <cstring>
 #include <vector>
 
@@ -68,19 +70,36 @@ void VulkanEngine::init_kit_atlas() {
     if (pc) ::stbi_image_free(pc);
     if (pn) ::stbi_image_free(pn);
     if (pm) ::stbi_image_free(pm);
-    // the levels, both layers, in one staging buffer
-    struct Lv { uint32_t w, h; size_t off[2]; };
+    // Both sports maps already use the channel layout above. Keep the two-layer fallback
+    // for installations without this package. The shader checks the layer count.
+    std::vector<std::vector<uint8_t>> layers;
+    layers.emplace_back(std::move(L0));
+    layers.emplace_back(std::move(L1));
+    for (const char* uri : {"pkg:sports/surface.png", "pkg:sports/surface_n.png"}) {
+        const auto path = res::resolve(uri);
+        if (path.empty()) break;
+        int sw = 0, sh = 0;
+        auto* data = ::stbi_load(path.c_str(), &sw, &sh, &c, 4);
+        if (data && sw == w && sh == h) layers.emplace_back(data, data + size_t(w) * h * 4);
+        if (data) ::stbi_image_free(data);
+    }
+    if (layers.size() != 4) layers.resize(2);
+    const uint32_t count = uint32_t(layers.size());
+    struct Lv { uint32_t w, h; size_t off[4]; };
     std::vector<Lv> lv;
     std::vector<uint8_t> all;
     {
-        std::vector<uint8_t> a = std::move(L0), b = std::move(L1);
         uint32_t lw = uint32_t(w), lh = uint32_t(h);
+        all.reserve(size_t(w) * h * 4 * count * 4 / 3 + 1024);
         for (;;) {
-            Lv l{ lw, lh, { all.size(), all.size() + a.size() } };
-            all.insert(all.end(), a.begin(), a.end()); all.insert(all.end(), b.begin(), b.end());
+            Lv l{ lw, lh, {} };
+            for (uint32_t i = 0; i < count; ++i) {
+                l.off[i] = all.size();
+                all.insert(all.end(), layers[i].begin(), layers[i].end());
+            }
             lv.push_back(l);
             if (lw == 1 && lh == 1) break;
-            a = half(a, lw, lh); b = half(b, lw, lh);
+            for (auto& image : layers) image = half(image, lw, lh);
             lw = std::max(lw / 2, 1u); lh = std::max(lh / 2, 1u);
         }
     }
@@ -88,7 +107,7 @@ void VulkanEngine::init_kit_atlas() {
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R8G8B8A8_UNORM;
     ici.extent = { uint32_t(w), uint32_t(h), 1 };
-    ici.mipLevels = uint32_t(lv.size()); ici.arrayLayers = 2; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.mipLevels = uint32_t(lv.size()); ici.arrayLayers = count; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
     ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE; ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo aci{};
@@ -97,7 +116,7 @@ void VulkanEngine::init_kit_atlas() {
     VkImageViewCreateInfo vci{};
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = K.image; vci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY; vci.format = VK_FORMAT_R8G8B8A8_UNORM;
-    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(lv.size()), 0, 2 };
+    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(lv.size()), 0, count };
     vk_check(vkCreateImageView(device_, &vci, nullptr, &K.view), "kit atlas view");
     VkSamplerCreateInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -119,7 +138,7 @@ void VulkanEngine::init_kit_atlas() {
         vkinit::transition_image(cb, K.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         std::vector<VkBufferImageCopy> cp;
         for (size_t m = 0; m < lv.size(); ++m)
-            for (uint32_t l = 0; l < 2; ++l) {
+            for (uint32_t l = 0; l < count; ++l) {
                 VkBufferImageCopy r{};
                 r.bufferOffset = lv[m].off[l];
                 r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, uint32_t(m), l, 1 };
@@ -140,7 +159,7 @@ void VulkanEngine::init_kit_atlas() {
     wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     wr.pImageInfo = &ii;
     vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
-    if (ok) log::infof("[kit] the equipment's atlas: %d x %d, 2 layers, %zu levels, %.1f MB", w, h, lv.size(), double(all.size()) / 1048576.0);
+    if (ok) log::infof("[kit] mesh atlas: %d x %d, %u layers, %zu levels, %.1f MB", w, h, count, lv.size(), double(all.size()) / 1048576.0);
 }
 
 void VulkanEngine::destroy_kit_atlas() {

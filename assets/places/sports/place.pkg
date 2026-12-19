@@ -1,0 +1,64 @@
+vibe-place 2
+id sports
+version 1
+slab
+places sports.places
+stream distant skyline.mesh read 4300 free 5200
+stream main club.mesh read 1100 free 1350
+stream close equipment.mesh read 355 free 460
+level near in 205 out 270 draw main:* close:*
+level middle in 740 out 900 draw main:*
+level far draw distant:*
+col club.col
+roomlights 126 186
+tex surface.png
+tex surface_n.png
+nav sports.nav
+navmesh sports.navtiles
+
+# Pitches, acrylic and maple use periodic colour, roughness, normal and occlusion maps.
+material stripe -68 0.81 0.91 0.80 nolod
+material turf -68 0.59 0.68 0.65 nolod
+material practice -68 0.60 0.81 0.90 nolod
+material edge -68 0.46 0.59 0.52 nolod
+material aqua -69 0.045 0.37 0.32 nolod
+material lagoon -69 0.023 0.21 0.52 nolod
+material redclay -69 0.70 0.19 0.070 nolod
+material sprint -69 0.53 0.103 0.055 nolod
+material floor -70 1.1 1.08 1.10 own 0.048 0.029 0.013 nolod
+material key -70 0.065 0.50 0.63 own 0.002 0.018 0.022 nolod
+material paint -1 0.95 0.94 0.83 nolod
+material lines -1 1 0.94 0.79 own 0.16 0.13 0.096 nolod
+material lemon -1 1 0.84 0.13
+material net -1 0.48 0.52 0.48 nolod
+material wire -2 0.078 0.105 0.115 nolod
+material cord -1 0.025 0.040 0.044 nolod
+material oak 26 1.10 0.82 0.55 tile 2.45 own 0.032 0.014 0.005
+material cedar 26 0.74 0.44 0.27 tile 1.65
+material honey 17 1.31 0.96 0.60 tile 1.9
+material plaster 48 0.84 0.85 0.76 tile 1.9 own 0.042 0.039 0.035
+material basalt 57 0.84 0.92 1.02 tile 1.2
+material stone 27 1.09 1.0 0.88 tile 2.1
+material pave 41 0.82 0.78 0.70 tile 2
+material limestone 28 1.02 0.91 0.76 tile 2.7
+material tile 42 0.92 1 1 tile 1.9
+material soil 9 0.48 0.37 0.26 tile 1.3
+material rubber 29 0.086 0.105 0.118 tile 1.1 own 0.006 0.007 0.009
+material green 51 0.050 0.235 0.212 tile 1.6 own 0.004 0.015 0.012
+material blue 50 0.038 0.27 0.41 tile 0.7
+material seat 50 0.8 0.2 0.056 tile 0.8
+material orange -1 0.89 0.155 0.033
+material teal -1 0.018 0.194 0.189
+material ink -1 0.012 0.026 0.034
+material steel -2 0.55 0.62 0.64
+material bronze -2 0.79 0.43 0.109
+material copper -2 0.20 0.365 0.325
+material iron -2 0.059 0.084 0.096
+material glass -3 0.062 0.127 0.14
+material farpane -4 0.11 0.18 0.21 night window 0.46 0.31 0.16
+material letters -1 1 0.89 0.59 glow 1.25 0.83 0.45 day
+material led -1 1 0.88 0.67 glow 3.40 2.65 1.85 day
+material screen -1 0.52 0.90 1 glow 0.36 1.25 1.39 day
+material timer -1 1 0.33 0.08 glow 1.8 0.30 0.05 day
+material lamp -1 1 0.95 0.84 glow 3.6 3.55 3.1 night lamp 0.12 2.5
+material beacon -1 1 0.82 0.44 glow 2.7 1.64 0.60 night lamp 0.16 2.1

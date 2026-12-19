@@ -118,7 +118,8 @@ void light_list_add(const LightIn& l);
 constexpr float kRoomSpotReach = 12.0f;     // (m: a room spot's reach - lights.cpp; mount one no higher than ~10 m over what it lights)
 constexpr float kRoomLampPower = 2.1f;      // (a room lamp's strength 1 -> its light; 3.0 bleached the white walls)
 void light_list_add_room_spot(glm::vec3 pos, float power, glm::vec3 dir, float cos_inner, float cos_outer,
-                              glm::vec3 tint = glm::vec3(1.0f), float size = -1.0f, bool wash = false);      // (tint x the room white; size: the source radius, < 0 the spot's 8 cm; wash: a light sprite - unshadowed, diffuse, summed exactly)
+                              glm::vec3 tint = glm::vec3(1.0f), float size = -1.0f, bool wash = false,
+                              float reach = kRoomSpotReach);
 // A WINDOW'S SKY LIGHT (`lightin .. sky`, "towerlight" 2026-12-14): a sky portal is a big soft source - half a metre round, so
 // the shadows it lays on the floor (a chair, a sofa) are as soft as a window's - and its colour is the sky's HUE at the room
 // lamp's brightness (the luminance stays the strength's: the sky's level is the day's, given by the package's night factor).

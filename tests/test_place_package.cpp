@@ -197,6 +197,13 @@ TEST_CASE("packages: a sidecar's lamp inside - all round, or a spot with its axi
     REQUIRE(place_package::parse_lightin("lightin 1 2 3", L)); CHECK(!L.night_only);
     REQUIRE(place_package::parse_lightin("lightin 1 2 3 0.9 night", L)); CHECK(L.night_only); CHECK(L.strength == 0.9f);
     REQUIRE(place_package::parse_lightin("lightin 1 2 3 night", L)); CHECK(L.night_only); CHECK(L.strength == 0.8f);
+    CHECK(L.reach == 0.f);
+    REQUIRE(place_package::parse_lightin("lightin 1 14 3 2 spot 8 -4 0 18 42 night reach 57", L));
+    CHECK(L.night_only);
+    CHECK(L.reach == 57.f);
+    CHECK_FALSE(place_package::parse_lightin("lightin 0 12 0 night reach 57", L));
+    CHECK_FALSE(place_package::parse_lightin("lightin 0 12 0 spot 1 -1 0 15 38 night reach -4", L));
+    CHECK_FALSE(place_package::parse_lightin("lightin 0 12 0 spot 1 -1 0 15 38 night reach 999", L));
     REQUIRE(place_package::parse_lightin("lightin 1 2 3 1 spot 0 -1 0 20 40 night", L)); CHECK(L.night_only); CHECK(L.spot());
     CHECK(!place_package::parse_lightin("lightin 1 2 3 1 nightly", L));
     CHECK(!place_package::parse_lightin("lightin 1 2 3 1 night x", L));

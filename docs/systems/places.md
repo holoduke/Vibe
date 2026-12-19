@@ -2,6 +2,30 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## West Court Sports Centre
+
+`assets/places/sports` occupies the west side of the hotel terrace. The 160 by 144 m deck
+meets the hotel at x=1686. The Location menu drops the player on the east approach, facing
+the public entrance. Reception connects to the basketball arena and the cardio and strength
+rooms. The outdoor paths serve three tennis courts, two football pitches and a 60 m straight.
+`sports.nav` supplies visitors and a receptionist to the local game and the server level.
+
+Run `tools/sports/surfaces.py` with NumPy to regenerate the two 2048 by 1024 maps. Material
+slots -68 to -70 select turf, acrylic and maple. The maps share the equipment texture binding
+and add 21.3 MiB including mipmaps. Each cell has a 32-pixel wrapped margin. The shader
+limits the filter footprint and fades to the average surface as the weave becomes subpixel.
+
+Run `tools/sports/make_club.py` in the headless modeller to regenerate the meshes and
+`club.col`, then run `build/vibe_navbake.exe assets/places/sports`. World coordinates use
+east, up and south. The generator uses east, north and up. The far mesh has 600 triangles.
+The main structure appears within 740 m and equipment, fine nets and trim within 205 m.
+Collision stays active across those transitions.
+
+The package uses `lightin … spot … night reach 60` for the main pitch. Night spotlights
+accept a positive range of up to 96 m and scale the attenuation with that range. The default
+stays at 12 m. The smaller pitch uses 42 m and tennis uses 30 m. Aim each cone inward
+and place the source just beyond the fixture so its own housing cannot block it.
+
 ## Gannet Rock
 
 The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Enter from the west

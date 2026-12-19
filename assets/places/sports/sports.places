@@ -1,0 +1,10 @@
+# West Court shares the western edge of the hotel plaza.
+place sports
+  order 149
+  shape rect 1526 4024 1686 4168
+  clear rocks 8
+  clear trees 6
+  clear props 4
+  at 1606 66.2 4096
+  ground flat 65.55 blend 34
+  woods 7 28
