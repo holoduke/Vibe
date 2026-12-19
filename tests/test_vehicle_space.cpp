@@ -2,10 +2,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <vector>
 
 #include "npc/vehicle_space.h"
+#include "npc/foot_traffic.h"
+#include "npc/walk_path.h"
 
 using namespace vibe;
 using npc::VBox;
@@ -22,6 +26,89 @@ auto along_x(float x0, float lat) {
     return [x0, lat](float d, glm::vec2& c, float& yaw) { c = glm::vec2(x0 + d, lat); yaw = 1.5707963f; return true; };
 }
 }  // namespace
+
+TEST_CASE("A fleeing pedestrian clears a bonnet or flank before resuming the escape line", "[vehicle_space][crowd]") {
+    using namespace npc::foot_traffic;
+    for (float yaw:{0.f,.67f,1.57f,-1.23f}) for (float offset:{-.51f,0.f,.62f}) {
+        const auto body=npc::vs_box(npc::vs_key(VSys::Player,1),{0,0,0},yaw,2.4f,1.05f);
+        std::vector<Outline> obs{Outline(body)};
+        Choice prior;
+        glm::vec2 p(offset,9), goal(0,-10);
+        int stopped=0;
+        float heading=0, rate=0, speed=4;
+        for (int i=0;i<240 && glm::distance(goal,p)>1;++i) {
+            const auto dir=steer(obs,p,goal,glm::normalize(goal-p),4,prior,[](glm::vec2){return true;});
+            const float err=std::remainder(std::atan2(dir.x,-dir.y)-heading,6.2831853f);
+            heading=npc::walkpath::steer_yaw(heading,rate,heading+err,.05f,3,10);
+            const float pace=4.f*std::clamp(1.f-(std::abs(err)-.25f)/1.1f,.1f,1.f);
+            speed+=std::clamp(pace-speed,-.4f,.25f);
+            const glm::vec2 facing(std::sin(heading),-std::cos(heading));
+            const float step=stride(obs,p,facing,speed*.05f,.05f);
+            p+=facing*step;
+            speed=step/.05f;
+            if (step<.001f) ++stopped;
+            const auto gap=glm::abs(obs[0].local(p))-obs[0].half;
+            REQUIRE(std::max(gap.x,gap.y)>.335f);
+        }
+        CAPTURE(yaw,offset,p.x,p.y,stopped);
+        CHECK(glm::distance(p,goal)<=1);
+        CHECK(stopped<20);
+    }
+}
+
+TEST_CASE("Escape corners respect the ground mask and swept traffic", "[vehicle_space][crowd]") {
+    using namespace npc::foot_traffic;
+    const auto body=car(VSys::Commute,2,0);
+    std::vector<Outline> obs{Outline(body)};
+    Choice prior;
+    const auto turn=steer(obs,{0,4},{0,-7},{0,-1},4,prior,[](glm::vec2 p){return p.x<0;});
+    CHECK(turn.x<0);
+    CHECK(stride(obs,{0,1.9f},{0,-1},1.f,.2f)<.6f);
+    CHECK(stride(obs,{0,1.3f},{0,1},1.f,.2f)==1.f);
+    obs[0].velocity={0,4};
+    CHECK(stride(obs,{0,2.5f},{0,-1},1.f,.2f)<.7f);
+}
+
+TEST_CASE("Vehicle clearances agree with all four separating axes at every orientation", "[vehicle_space]") {
+    auto reference=[](const VBox& a,const VBox& b) {
+        const auto d=b.c-a.c;
+        const float reach=std::sqrt(a.hl*a.hl+a.hw*a.hw)+std::sqrt(b.hl*b.hl+b.hw*b.hw);
+        const float dl=glm::length(d);
+        if (dl>reach) return dl-reach;
+        const auto af=a.fwd(),ar=a.right(),bf=b.fwd(),br=b.right();
+        float best=-1e9f;
+        for (auto axis:{af,ar,bf,br}) {
+            const float ra=a.hl*std::abs(glm::dot(af,axis))+a.hw*std::abs(glm::dot(ar,axis));
+            const float rb=b.hl*std::abs(glm::dot(bf,axis))+b.hw*std::abs(glm::dot(br,axis));
+            best=std::max(best,std::abs(glm::dot(d,axis))-ra-rb);
+        }
+        return best;
+    };
+    std::vector<std::pair<VBox,VBox>> pairs;
+    for (int i=0;i<4096;++i) {
+        VBox a=car(VSys::Player,1,0),b=car(VSys::Traffic,2,float(i%61-30)*.135f,float(i%43-21)*.162f);
+        a.yaw=i*.075f; b.yaw=i*.177f;
+        a.hl=1.f+float(i%25)*.21f;
+        b.hw=.3f+float(i%18)*.1f;
+        pairs.emplace_back(a,b);
+    }
+    float error=0;
+    for (const auto& [a,b]:pairs) error=std::max(error,std::abs(reference(a,b)-npc::vs_gap(a,b)));
+    REQUIRE(error<.000005f);
+    auto measure=[&](auto gap) {
+        using Clock=std::chrono::steady_clock;
+        double best=1.e9, sum=0;
+        for (int round=0;round<5;++round) {
+            const auto t=Clock::now();
+            for (const auto& [a,b]:pairs) sum+=gap(a,b);
+            best=std::min(best,std::chrono::duration<double,std::nano>(Clock::now()-t).count()/pairs.size());
+        }
+        REQUIRE(std::isfinite(sum));
+        return best;
+    };
+    const double old=measure(reference), current=measure(npc::vs_gap);
+    std::printf("Vehicle clearance, best of five over 4096 pairs: reference %.1f ns, current %.1f ns\n",old,current);
+}
 
 TEST_CASE("outlines: apart, touching, in each other; heights apart never touch", "[vehicle_space]") {
     const VBox a = car(VSys::Traffic, 1, 0.0f);

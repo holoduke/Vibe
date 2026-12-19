@@ -110,12 +110,14 @@ bool World::Impl::crowd_run_free(Agent& a, glm::vec3 to, float dt, float v) {
     if (dl < (v > 2.0f ? 1.5f : 0.35f)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
     glm::vec2 dir;
     if (!free_heading(p,{to.x,to.z},6.f,dir)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
-    a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(dir) - a.yaw), -4.0f * dt, 4.0f * dt));
-    a.walk_v += std::clamp(std::min(v, 0.4f + dl * 1.5f) - a.walk_v, -4.0f * dt, 5.0f * dt);
-    a.walk_v = a.foot_speed(a.walk_v);
-    p += glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * (a.walk_v * dt);
-    a.pos = glm::vec3(p.x, ground_h ? stop_floor(p, ground_h(p.x, p.y)) : a.pos.y, p.y);
-    a.speed = a.walk_v; a.pose = a.walk_v > 2.0f ? Pose::Run : Pose::Walk; a.style = 0;
+    // Use the same avoidance, turn acceleration and stride feedback
+    // off the path as on it. The terrain still owns the final foot height.
+    bool arrived=false;
+    walk_toward(a,a.pos+glm::vec3(dir.x,0,dir.y)*std::min(6.f,dl),dt,arrived,-1.f,
+                std::min(v,.4f+dl*1.5f));
+    p={a.pos.x,a.pos.z};
+    if (ground_h) a.pos.y=stop_floor(p,ground_h(p.x,p.y));
+    a.style=0;
     { a.ped = true; a.ped_at = a.pos; }                            // (the traffic brakes for somebody running near the road)
     return false;
 }

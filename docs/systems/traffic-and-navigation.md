@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Pedestrians around vehicles
+
+Paths and free escapes now use `World::Impl::walk_toward` for acceleration, foot speed, crowd separation, turning and pose transitions. A free escape still chooses its destination from the terrain and checks the ground height after the step. The motion matcher predicts the new turn from the runner's movement and directs the gaze through the bend.
+
+[Foot traffic](../../src/npc/foot_traffic.h) takes oriented vehicle outlines from the shared [vehicle space](../../src/npc/vehicle_space.h). One nearby query supplies the corner choices and the swept stride check. Approach tests use relative velocity, reject blocked land and discourage switching sides. The final stride measures forward progress after separation. A runner slows down or plants their feet when blocked.
+
+The vehicle guard shares the two relative axis projections across its four separating axes. [Vehicle tests](../../tests/test_vehicle_space.cpp) compare the result with the four-axis reference over 4,096 pairs and measure both paths. They also exercise the approach and departure around angled cars, terrain exclusions and closing traffic.
+
 ## Passing a stationary player
 
 On open stretches of road, highway traffic and commuters use [WalkerPass](../../src/npc/walker_pass.h)

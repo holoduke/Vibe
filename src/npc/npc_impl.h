@@ -9,6 +9,7 @@
 #pragma once
 #include "npc/npc.h"
 #include "npc/people_grid.h"
+#include "npc/foot_traffic.h"
 #include "npc/social_walk.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
@@ -284,6 +285,7 @@ struct Agent {
     float social_until=0, social_start=0, social_cool=0, recognition=0, queue_since=-1;
     int queue_rank=0;
     float pass_time = 0.f;               // time left to rejoin the path after avoiding somebody
+    foot_traffic::Choice foot_pass;
     glm::vec3 threat{0.0f};                            // where that was
     glm::vec3 safe{0.0f}; bool free_run = false;       // fleeing: where to (along `route` first, or straight over the land)
     uint32_t body = 0; int ring = -1; float stay = 0.0f;      // gathering: round which body, at which place of its ring, how long yet
@@ -415,6 +417,8 @@ struct World::Impl {
     // ONE SPACE FOR EVERY VEHICLE (npc/vehicle_space.h; set_space): this world's cars in it, the guard in drive()
     VehicleSpace* space = nullptr;
     std::vector<glm::vec3> vs_prev;          // (people's places before the step: keep_out_of_vehicles)
+    std::vector<foot_traffic::Outline> foot_obstacles;
+    std::vector<const VBox*> foot_near;
     uint32_t vs_key_of(const Agent& c) const { return vs_key(VSys::Traffic, uint32_t(&c - agents.data())); }
     VBox vs_box_of(const Agent& c) const;
     void vs_publish(const Agent& c);

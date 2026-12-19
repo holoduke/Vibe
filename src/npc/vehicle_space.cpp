@@ -32,14 +32,15 @@ float vs_gap(const VBox& a, const VBox& b) {
     const float reach = std::sqrt(a.hl * a.hl + a.hw * a.hw) + std::sqrt(b.hl * b.hl + b.hw * b.hw);
     const float dl = glm::length(d);
     if (dl > reach) return dl - reach;
-    const glm::vec2 af = a.fwd(), ar = a.right(), bf = b.fwd(), br = b.right();
-    float best = -1e9f;
-    for (const glm::vec2& ax : { af, ar, bf, br }) {
-        const float ra = a.hl * std::abs(glm::dot(af, ax)) + a.hw * std::abs(glm::dot(ar, ax));
-        const float rb = b.hl * std::abs(glm::dot(bf, ax)) + b.hw * std::abs(glm::dot(br, ax));
-        best = std::max(best, std::abs(glm::dot(d, ax)) - ra - rb);
-    }
-    return best;
+    // Both frames are orthonormal. The four projected radii share
+    // just two absolute dot products, even for perpendicular vehicles.
+    const glm::vec2 af=a.fwd(), ar(-af.y,af.x), bf=b.fwd(), br(-bf.y,bf.x);
+    const float c=std::abs(glm::dot(af,bf)), s=std::abs(glm::dot(af,br));
+    const float da=std::max(std::abs(glm::dot(d,af))-a.hl-(b.hl*c+b.hw*s),
+                            std::abs(glm::dot(d,ar))-a.hw-(b.hl*s+b.hw*c));
+    const float db=std::max(std::abs(glm::dot(d,bf))-b.hl-(a.hl*c+a.hw*s),
+                            std::abs(glm::dot(d,br))-b.hw-(a.hl*s+a.hw*c));
+    return std::max(da,db);
 }
 
 float follow_speed(float gap, float v_lead, float time_gap, float decel, float stand_off) {
@@ -143,9 +144,11 @@ void VehicleSpace::around(glm::vec2 p, float r, std::vector<const VBox*>& out) c
 template<class Visit>
 bool VehicleSpace::visit_near(glm::vec2 p,float r,Visit visit) const {
     if (!(r>=0.f) || !live_n_ || !std::isfinite(p.x) || !std::isfinite(p.y)) return true;
+    const float r2=r*r;
+    auto inside=[&](glm::vec2 c){const auto d=c-p; return glm::dot(d,d)<=r2;};
     auto scan_all=[&] {
         for (size_t s=0;s<box_.size();++s)
-            if (live_[s] && glm::distance(box_[s].c,p)<=r && !visit(&box_[s])) return false;
+            if (live_[s] && inside(box_[s].c) && !visit(&box_[s])) return false;
         return true;
     };
     // Avoid overflowing grid coordinates or the cell count on world-wide queries.
@@ -157,7 +160,7 @@ bool VehicleSpace::visit_near(glm::vec2 p,float r,Visit visit) const {
         for (int x = x0; x <= x1; ++x) {
             auto it = grid_.find((int64_t(int32_t(x)) << 32) ^ int64_t(uint32_t(int32_t(z))));
             if (it == grid_.end()) continue;
-            for (int s : it->second) if (glm::distance(box_[size_t(s)].c, p) <= r && !visit(&box_[size_t(s)])) return false;
+            for (int s : it->second) if (inside(box_[size_t(s)].c) && !visit(&box_[size_t(s)])) return false;
         }
     return true;
 }

@@ -2482,6 +2482,8 @@ void VulkanEngine::npc_pose(float dt) {
         static const bool kOldTurnAnim = std::getenv("VIBE_OLD_TURN_ANIM") != nullptr;      // VIBE_OLD_TURN_ANIM=1: the NPC bodies' motion matching without their way ahead (as before 2026-12-11, to compare)
         anim::Future fut;
         bool has_fut = false;
+        const bool escaping=npc::mood_of(v.mood)==npc::Mood::Flee && v.pose!=npc::Pose::Sit;
+        float escape_turn=0.f;
         { vibe::fn_part([&] {
             static float tr_yaw[kNpcBodies], tr_speed[kNpcBodies], tr_rate[kNpcBodies], tr_acc[kNpcBodies];
             static uint32_t tr_of[kNpcBodies] = {};
@@ -2493,6 +2495,7 @@ void VulkanEngine::npc_pose(float dt) {
                 tr_acc[tb] += (std::clamp((std::abs(v.speed) - std::abs(tr_speed[tb])) / dt, -6.0f, 6.0f) - tr_acc[tb]) * e;
             }
             tr_yaw[tb] = v.yaw; tr_speed[tb] = v.speed;
+            if (escaping) escape_turn=std::clamp(tr_rate[tb]*.24f,-.58f,.58f);
             const bool on_foot = near_[k].car < 0 && v.kind == npc::Kind::Person && v.act == npc::Act::None &&
                                  (v.pose == npc::Pose::Walk || v.pose == npc::Pose::Run || v.pose == npc::Pose::Stand);
             if (!kOldTurnAnim && on_foot && a.lod <= 1 && anim_set_.db.ok()) {
@@ -2505,7 +2508,7 @@ void VulkanEngine::npc_pose(float dt) {
                 mn.yaw_rate = tr_rate[tb];
                 mn.accel = tr_acc[tb];
                 npc::WalkAhead wa{}; npc::WalkStop ws; float lag = 0.0f;
-                if (npc_->walk_ahead(v.id, wa, &ws, &lag)) {
+                if (!escaping && npc_->walk_ahead(v.id, wa, &ws, &lag)) {
                     const float age = float(std::max(npc_->step_count() - 1 - int(ws.step), 0)) * npc::kStep;
                     has_fut = npcfuture::from_walk(wa, ws, lag, age, mn, hz, fut);
                 }
@@ -3079,7 +3082,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.has_future = true;
             in.future = fut.traj;
             in.stop_in = fut.stop_in;
-            in.turn_start = 0.30f;
+            in.turn_start = escaping ? .14f : .30f;
             glm::vec2 w = fut.wish;
             if (std::abs(v.speed) < 0.3f && glm::length(w) > 0.05f && std::abs(std::remainder(std::atan2(w.x, -w.y) - v.yaw, 6.2831853f)) > 0.5f) w = glm::vec2(0.0f);
             in.desired_velocity = glm::vec3(w.x, 0.0f, w.y);
@@ -3605,6 +3608,14 @@ void VulkanEngine::npc_pose(float dt) {
                         at = glm::vec3(wa.pos[4].x, v.pos.y + 1.45f, wa.pos[4].y); wt = 4.0f; what = 40;
                     }
                 }
+            }
+            if (escaping && outside && !in_car && !aims) {
+                // Look through a bend before the hips finish turning.
+                // A bystander or a parked car no longer grabs the gaze.
+                const float yaw=v.yaw+escape_turn;
+                at=head+glm::vec3(3.f*std::sin(yaw),-.21f-.32f*std::abs(escape_turn),-3.f*std::cos(yaw));
+                wt=3.6f;
+                what=41;
             }
             if (wt > 0.0f) {
                 in.has_look_at = true;

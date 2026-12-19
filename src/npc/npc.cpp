@@ -42,7 +42,8 @@ void World::Impl::keep_out_of_vehicles(Agent& a) {
     // Both the push and fallback checks ignore people and our own vehicle.
     // Keep traffic here: walkers still need the final overlap check.
     std::erase_if(nb,[&](const VBox* o) {
-        return (o->flags & kVsPerson) || o->key==car || (a.cm_bus>=0 && o->key==bus);
+        return (o->flags & kVsPerson) || o->key==car || (a.cm_bus>=0 && o->key==bus) ||
+               std::abs(o->y-a.pos.y)>kVsHeight;
     });
     if (nb.empty()) return;
     // (out of one can be into the next: two cars a metre apart, or nose to tail with a hand's breadth between - out of
@@ -50,8 +51,11 @@ void World::Impl::keep_out_of_vehicles(Agent& a) {
     for (int pass = 0; pass < 6; ++pass) {
         bool moved=false;
         for (const VBox* o : nb) {
-            if ((vs_sys(o->key)==VSys::Traffic && a.pose==Pose::Walk) || std::abs(o->y-a.pos.y)>kVsHeight) continue;
-            const glm::vec2 f = o->fwd(), r = o->right(), d = glm::vec2(a.pos.x, a.pos.z) - o->c;
+            if (vs_sys(o->key)==VSys::Traffic && a.pose==Pose::Walk) continue;
+            const glm::vec2 d = glm::vec2(a.pos.x, a.pos.z) - o->c;
+            const float reach=o->hl+o->hw+.6f;
+            if (glm::dot(d,d)>reach*reach) continue;
+            const glm::vec2 f = o->fwd(), r(-f.y,f.x);
             const float lx = glm::dot(d, r), lz = glm::dot(d, f), hw = o->hw + 0.30f, hl = o->hl + 0.30f;      // (his half width 0.22 and a little: between two cars parked 2.8 m apart there is room for him)
             if (std::abs(lx) >= hw || std::abs(lz) >= hl) continue;
             const glm::vec2 out = (pass >= 3 || hw - std::abs(lx) < hl - std::abs(lz)) ? r * ((lx < 0.0f ? -1.0f : 1.0f) * (hw - std::abs(lx)))

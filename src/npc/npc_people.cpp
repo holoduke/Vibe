@@ -955,6 +955,26 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     }
     // THE HEADING (2026-12-11): turned at a bounded rate with a bounded change of rate (walkpath::steer_yaw). Before, it swung
     // at up to 3 rad/s from the first step of a turn and stopped turning dead at its end.
+    foot_obstacles.clear();
+    if (space && run>0.f && dist>.1f) {
+        const glm::vec2 p(a.pos.x,a.pos.z);
+        space->around(p,16.f,foot_near);
+        for (const auto* box:foot_near) {
+            if ((box->flags & kVsPerson) || std::abs(box->y-a.pos.y)>kVsHeight ||
+                (vs_sys(box->key)==VSys::Traffic &&
+                 (int(vs_index(box->key))==a.car || int(vs_index(box->key))==a.cm_bus))) continue;
+            const float r=std::max(box->hl,box->hw)+std::min(7.f,pace*1.35f)+2.f;
+            if (glm::dot(box->c-p,box->c-p)>r*r) continue;
+            foot_obstacles.emplace_back(*box);
+        }
+        auto land=[&](glm::vec2 q) {
+            return (!ground_ok || ground_ok(q.x,q.y)) &&
+                std::none_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.crosses(p,q);});
+        };
+        auto steer=foot_traffic::steer(foot_obstacles,p,p+d,want,pace,a.foot_pass,land);
+        if (glm::dot(steer,steer)<.01f) v_cap=0;
+        else want=steer;
+    } else a.foot_pass={};
     const float err = wrap_pi(yaw_of(want) - a.yaw);
     static const bool kOldTurns = std::getenv("VIBE_OLD_TURNS") != nullptr;      // VIBE_OLD_TURNS=1: as before 2026-12-11 (to compare)
     if (kOldTurns) a.yaw = wrap_pi(a.yaw + std::clamp(err * 5.0f, -3.0f, 3.0f) * dt); else
@@ -968,7 +988,8 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     if (a.civic.resident && run<=0 && a.walk_v<.18f && std::abs(err)>1.55f && dist>.6f)
         v=0.f;
     v = std::min(v, v_cap);
-    a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, (run > 0.0f ? 5.0f : 2.2f) * dt);
+    const float brake=run>0.f && (std::abs(err)>.55f || v_cap<.1f) ? 8.f : 3.f;
+    a.walk_v += std::clamp(v - a.walk_v, -brake * dt, (run > 0.0f ? 5.0f : 2.2f) * dt);
     a.walk_v = a.foot_speed(a.walk_v);
     // (the last steps: straight to the place - it need not circle it)
     const glm::vec2 dir = (!along && dist < 0.45f) ? d / dist : glm::vec2(std::sin(a.yaw), -std::cos(a.yaw));
@@ -980,12 +1001,13 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
         if (crossings->on_road(a.pos) && !a.injury_limit) { a.walk_v = std::max(a.walk_v, std::min(kCxWalk, dist / std::max(dt, 1e-3f))); stepd = std::min(a.walk_v * dt, dist); }
     }
     const glm::vec2 before(a.pos.x,a.pos.z);
+    if (!foot_obstacles.empty()) stepd=foot_traffic::stride(foot_obstacles,before,dir,stepd,dt);
     a.pos.x += dir.x * stepd; a.pos.z += dir.y * stepd;
     a.pos.y += (target.y - a.pos.y) * std::min(1.0f, stepd / std::max(dist, 1e-3f));
     keep_apart(a);
     // If contact cancelled the step, do not report a full stride to the
     // renderer or to the next walker predicting our velocity.
-    if (a.crowd && dt>1e-4f) {
+    if ((a.crowd || run>0.f) && dt>1e-4f) {
         const float progress=glm::dot(glm::vec2(a.pos.x,a.pos.z)-before,dir);
         a.walk_v=std::min(a.walk_v,std::max(0.f,progress/dt));
     }
@@ -994,7 +1016,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     const float stand = a.pose == Pose::Stand ? .095f : .035f;
     const float jog = a.pose == Pose::Run ? 1.85f : 2.05f;
     a.pose = run > 0.f && a.speed > jog ? Pose::Run : Pose::Walk;
-    if (a.crowd && a.speed < (a.civic.resident ? stand : .04f)) a.pose = Pose::Stand;
+    if ((a.crowd || run>0.f) && a.speed < (a.civic.resident ? stand : .04f)) a.pose = Pose::Stand;
 }
 
 bool World::Impl::turn_to(Agent& a, float yaw, float dt) {
