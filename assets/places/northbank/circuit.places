@@ -3,6 +3,7 @@ place northbank
   at 680 60 -3600
   order 181
   shape rect 40 -4510 1230 -3490
+  clear trees 20
   clear rocks 40
   clear props 12
   ground flat 60 blend 130

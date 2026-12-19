@@ -163,7 +163,7 @@ struct VulkanEngine::CarDamageState {
     std::vector<Bang> bangs;
     struct FxHit { glm::vec3 p, n_out; float closing; };      // (hit(): the hard blows of this frame - their spark showers: car_crashfx.cpp)
     std::vector<FxHit> fx_hits;
-    float bang_wait = 0.0f, scrape_wait = 0.0f;
+    float bang_wait = 0.0f, crash_wait = 0.0f, scrape_wait = 0.0f;
     int   sounds = 0;                             // 0 not asked for yet, 1 there, -1 none
     uint32_t sound_rng = 0x3C6EF372u;
     // (the simulated car's own blows: its velocity a frame ago and whose it was; no second deal within struck_t seconds of a blow dealt - car_damage_tick, cars_collide)

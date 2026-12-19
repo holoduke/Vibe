@@ -649,11 +649,7 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
         // see-through (cube.frag), and what is behind it must be there to see.
         // Nor here at all: the panes are drawn after the lighting (fx.cpp, glass.frag).
         if (g.tex_albedo == -3) continue;
-        // Depth PRE-pass: skip the relief stone parts. cube.frag discards
-        // their silhouette pixels (parallax relief clipping on curved
-        // towers); the flat pre-pass depth would hide those cut-outs.
-        if (depth_only && !shadow_layout && rt_.spom_strength > 0.01f &&
-            (g.tex_albedo == 1 || g.tex_albedo == 4)) continue;
+        if (depth_only && !shadow_layout && part_relief_depth(g, rt_.spom_strength > 0.01f)) continue;
         // The clusters picked for this frame (cull_static_clusters): one selection for the camera, one for the sun.
         const bool clustered = scl_->ready && g.cl_part >= 0 && size_t(g.cl_part) < scl_->parts.size();
         if (!shadow_layout) ++rec_calls;

@@ -28,9 +28,6 @@ void assign(Draws& draws, const Car& car, uint16_t key, bool traffic) {
         if (draw.tex_normal == material) draw.uv_scale = code;
     }
 }
-constexpr bool entrant(int cup_bay) {
-    return cup_bay >= 0 && cup_bay != 6; // bay 6 is the yellow course car
-}
 
 struct Mount {
     float y, z, width = .52f, height = .122f, x = 0.f;

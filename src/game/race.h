@@ -244,6 +244,9 @@ struct DriverIn {
     float up_y = 1.0f;                 // the car's up axis' height: under 0.3 it lies on its side or roof
     int   wheels_down = 4;
     float nose = 2.2f;
+    float wheel_damage = 0.f;         // worst running gear or tyre fault, 0..1
+    float caution_limit = 0.f;        // m/s under a local yellow or safety car
+    bool cooling_down = false;
 };
 struct Other { float s = 0.0f, d = 0.0f, speed = 0.0f, tail = 2.2f; };
 struct DriverOut { float throttle = 0.0f, steer = 0.0f, brake = 0.0f, hand = 0.0f; };
@@ -294,6 +297,13 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
     if (D.wants_reset) { o.brake = 1.0f; return o; }
     if (D.hold_t > 0.0f) { D.hold_t -= dt; o.brake = 1.0f; o.hand = 1.0f; return o; }       // (just put back: the time lost)
     // THE LINE: the way round the ramps, the driver's own line, a step aside
+    // Account for damaged running gear when planning braking and turn-in.
+    // The car itself still has to make the stop on its remaining grip.
+    const float damage=std::clamp(in.wheel_damage,0.f,1.f);
+    grip_g*=1.f-.48f*damage;
+    const bool follow=damage>.45f || in.caution_limit>0 || in.cooling_down;
+    if (in.cooling_down) pace_k=std::min(pace_k,.92f);
+    if (follow) D.pass_left=0;
     D.pass_left=std::max(0.f,D.pass_left-dt);
     float want_lane = D.pass_left>0 ? D.pass_lane : 0.f, cap_v = 1e9f, nearest=1e9f;
     if (D.pit_lane) {
@@ -320,6 +330,13 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         if (ahead > 1.0f && ahead < 10.0f + 0.9f * speed) {
             const float closing = speed - ot.speed;
             if (std::abs(side) < 2.5f && closing > -1.0f) {
+                if (follow && ot.speed>2.f && gap>=0) {
+                    // Follow a moving rival with extra stopping room. Keep
+                    // the escape route around a stopped car available.
+                    const float room=2.f+std::max(.4f,damage*.55f)*speed;
+                    cap_v=std::min(cap_v,std::max(2.f,ot.speed+.55f*(gap-room)));
+                    continue;
+                }
                 // (round it on the side with more room; not yet clear and close: no faster than it)
                 float to=ot.d>0 ? ot.d-3 : ot.d+3;
                 if (asphalt) {
@@ -400,6 +417,8 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         }
     }
     vt = std::min(vt, cap_v);
+    if (in.caution_limit>0) vt=std::min(vt,in.caution_limit);
+    if (damage>.45f) vt=std::min(vt,16.f+65.f*(1.f-damage));
     // (far off its line, or pointing away from it: gently)
     if (std::abs(err) > 0.9f) vt = std::min(vt, 7.0f);
     if (!D.on_track) vt = std::min(vt, 11.0f);

@@ -7,6 +7,7 @@
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
+#include "engine/northbank_surface.h"
 #include "engine/northbank_rails.h"
 #include "engine/northbank_parking.h"
 #include "engine/road_paint.h"
@@ -218,6 +219,18 @@ void check_northbank() {
             const auto inside=glm::normalize(glm::vec3(before.z-after.z,0,after.x-before.x))*float(k.side);
             const auto a=pos+5.8f*inside, b=pos-5.8f*inside;
             CHECK(highway::ground(pos.y,a.x,a.z)>highway::ground(pos.y,b.x,b.z)+.035f);
+            // Both sides are beyond the usual asphalt width. Only the
+            // inside of this turn has concrete. Check the actual bake,
+            // including the grade and the road's width scaling.
+            REQUIRE(northbank::on_kerb(a.x,a.z));
+            CHECK_FALSE(northbank::on_kerb(b.x,b.z));
+            float h;
+            glm::vec3 normal;
+            REQUIRE(northbank::support(a,h,normal));
+            CHECK(std::abs(h-highway::ground(pos.y,a.x,a.z))<.001f);
+            CHECK(normal.y>.96f);
+            CHECK_FALSE(northbank::support(b,h,normal));
+            CHECK_FALSE(northbank::support(a+glm::vec3(0,1,0),h,normal));
         }
     }
 
@@ -225,6 +238,30 @@ void check_northbank() {
     // raises loose field stones. Width class 250 identifies the circuit
     // in the renderer's 8-bit road field.
     REQUIRE(std::lround(highway::road_width("northbank/loop")*255.f)==250);
+    for (const auto& k:northbank::traps) {
+        CAPTURE(k.first,k.last,k.side);
+        const float mid=.5f*(k.first+k.last);
+        CHECK(northbank::gravel(k.first,11.f*k.side)==0.f);
+        CHECK(northbank::gravel(k.first+1.f,11.f*k.side)==.5f);
+        CHECK(northbank::gravel(k.last,11.f*k.side)==0.f);
+        for (float lap:{k.first+5.f,mid,k.last-5.f}) {
+            CAPTURE(lap);
+            REQUIRE(highway::road_point("northbank/loop",northbank::start+lap,pos,along));
+            const auto across=glm::vec3(-along.y,0,along.x)*float(k.side);
+            auto bed=[&](float d) { return northbank::gravel_at(pos.x+d*across.x,pos.z+d*across.z); };
+            const auto& home=places::home();
+            for (float d:{-15.f,11.f,15.f}) {
+                const auto p=pos+d*across;
+                CHECK(home.blocked(home.layer("trees"),p.x,p.z,0.f));
+                CHECK(home.blocked(home.layer("rocks"),p.x,p.z,0.f));
+            }
+            CHECK(bed(-11.f)==0.f);
+            CHECK(bed(6.6f)==0.f);
+            CHECK(bed(8.5f)==1.f);
+            CHECK(bed(14.f)==1.f);
+            CHECK(bed(16.2f)==0.f);
+        }
+    }
     for (int station:{480,-1100,1720,2200,-2460,2960,-3700,4300}) {
         CAPTURE(station);
         REQUIRE(highway::road_point("northbank/loop",northbank::start+std::abs(station),pos,along));

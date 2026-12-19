@@ -28,6 +28,17 @@ inline WheelFault wheel_fault(const State& s,int w) {
     return fault;
 }
 
+inline float driving_damage(const State& s) {
+    float worst=0;
+    for (int w=0;w<4;++w) {
+        const auto& h=s.history[w];
+        const bool punctured=(s.flat&(1u<<w)) || (h.failures&WheelHistory::burst);
+        worst=std::max({worst,wheel_fault(s,w).severity,1.f-s.axle_grip(w),
+                        punctured ? .85f:0.f});
+    }
+    return worst;
+}
+
 // Rebuilding the suspension restores the links, hoses and shafts.
 // The discs stay hot. A repair without new tyres keeps every tread
 // sector and any puncture, including one caused by the tyre itself.

@@ -5,6 +5,8 @@
 // cage is built from the body as the game builds it); else a box of a saloon's size.
 #include "engine/cage_car.h"
 #include "engine/northbank_cars.h"
+#include "engine/northbank.h"
+#include "engine/ramp_wall.h"
 #include "engine/car_crash.h"
 #include "engine/net/crash_sync.h"
 #include "engine/car_engine.h"
@@ -19,6 +21,7 @@
 #include "engine/car_measure.h"
 #include "engine/car_wheelhouse.h"
 #include "engine/car_edge_sweep.h"
+#include "engine/race_field.h"
 #include "crash_compare.h"
 #include <filesystem>
 #include <chrono>
@@ -30,6 +33,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -170,6 +174,33 @@ Built build(const char* dir, int tyre_model = 0, const Kind* model = nullptr, st
     return B;
 }
 
+// Straighten the first Northbank bend while preserving its bevel,
+// corrugation, run-in and run-out under each wheel and body point.
+struct NorthbankStrip final : cage_car::World {
+    float height(glm::vec3 p) const { return northbank::kerb(378.f-p.z,p.x); }
+    glm::vec3 normal(glm::vec3 p) const {
+        const glm::vec3 x(.02f,0,0),z(0,0,.02f);
+        return glm::normalize(glm::vec3(height(p-x)-height(p+x),.04f,height(p-z)-height(p+z)));
+    }
+    bool ray(glm::vec3 from,glm::vec3 dir,float len,float& t,glm::vec3& n) override {
+        if (dir.y>=-.01f) return false;
+        t=0;
+        for (int i=0;i<4;++i) t=(height(from+dir*t)-from.y)/dir.y;
+        if (t<0 || t>len) return false;
+        n=normal(from+dir*t);
+        return true;
+    }
+    void collide(const cage_car::Car& car,std::vector<cage_car::Contact>& out) override {
+        for (auto p:car.contact_points_world()) {
+            const auto h=height(p);
+            if (p.y>h+.03f) continue;
+            cage_car::Contact hit;
+            hit.p=p; hit.q={p.x,h,p.z}; hit.n=normal(p); hit.depth=h-p.y;
+            out.push_back(hit);
+        }
+    }
+};
+
 struct Run {
     cage_car::Car car;
     Scene world;
@@ -309,6 +340,20 @@ TEST_CASE("Repeated shell contact scuffs paint without a second structural crush
     CHECK(state.marks.size()==1);
     CHECK(state.marks.front().dent==first.dent);
     CHECK(state.cage.pos.empty());
+}
+
+TEST_CASE("A fast brush leaves less paint damage than a loaded side scrape", "[impactpulse][car_damage]") {
+    auto scrape=[](float load,float speed) {
+        car_damage::State st;
+        REQUIRE(car_damage::contact_mark(st,{1,.5f,0},{-1,0,0},load,speed));
+        return st.marks.front();
+    };
+    const auto brush=scrape(5.f,27.f),drag=scrape(40.f,27.f),press=scrape(40.f,0.f);
+    CHECK(brush.scratch<.1f);
+    CHECK(brush.dent<.001f);
+    CHECK(drag.scratch>press.scratch);
+    CHECK(drag.scratch>.7f);
+    CHECK(drag.dent==press.dent);
 }
 
 TEST_CASE("A flat hood gains shared vertices for buckling without holes or flipped triangles", "[softpair]") {
@@ -770,15 +815,94 @@ static std::vector<Kind> tuned_fleet() {
     return fleet;
 }
 
-TEST_CASE("Northbank specials launch on slicks and brake with their own cage and gearbox", "[racecars]") {
+TEST_CASE("Northbank fields six distinct race cars in the player's class and keeps race control separate", "[racecars]") {
+    using namespace northbank;
+    CHECK_FALSE(entrant(-1));
+    CHECK_FALSE(entrant(course_bay));
+    CHECK_FALSE(entrant(bay_count));
+    CHECK(field(formula_bay)[2]==formula_bay);
+    CHECK(field(coupe_bay)[2]==coupe_bay);
+    for (int bay=0;bay<bay_count;++bay) {
+        CAPTURE(bay);
+        const auto& car=entries[bay];
+        CHECK(std::string(car.model())==(car.formula ? "assets/apex8":"assets/comet27"));
+        CHECK(car.number>0);
+        CHECK(car.number<=(car.formula ? 9:99));
+        for (int other=0;other<bay;++other) {
+            CHECK(car.number!=entries[other].number);
+            CHECK(glm::distance(garage(bay),garage(other))>5.5f);
+        }
+        if (bay==course_bay) continue;
+        REQUIRE(entrant(bay));
+        CHECK(glm::distance(garage(bay),glm::vec2(-46,24))<51.f);
+        const auto grid=field(bay);
+        REQUIRE(grid.back()==course_bay);
+        CHECK(std::count(grid.begin(),grid.end(),bay)==1);
+        for (int i=0;i<6;++i) {
+            REQUIRE(entrant(grid[i]));
+            CHECK(entries[grid[i]].formula==car.formula);
+            CHECK(std::count(grid.begin(),grid.end(),grid[i])==1);
+        }
+    }
+}
+
+TEST_CASE("Hard braking across a slippery shoulder leaves room to steer", "[splitbrake]") {
+    Scene floor;
+    for (const Kind model : {kKinds[1],kKinds[3],kKinds[6],Kind{"apex8","car.json",825.f},Kind{"comet27","car.json",1325.f}}) {
+        const std::string kind(model.dir);
+        auto b=build(model.dir,1,&model);
+        REQUIRE(b.real);
+        if (kind=="apex8" || kind=="comet27") northbank::race_tune(b.p.d,kind=="apex8");
+        b.p.d.stability=tyre::kind_stability(model.dir);
+        auto stop=[&](float low,bool mirror,float steering=0.f) {
+            CAPTURE(kind,low,mirror,steering);
+            cage_car::Car car;
+            car.init(b.p,glm::mat4(1));
+            for (int i=0;i<60;++i) car.step(kDt,floor);
+            const float l=mirror ? 1.f:low,r=mirror ? low:1.f;
+            const float grip[]{l,r,l,r},drag[4]{};
+            car.set_surface(grip,drag);
+            car.start_motion({0,0,-28},0);
+            car.input(0,steering,1,0,0);
+            float peak=0,lateral=0,turn=0;
+            for (int i=0;i<180;++i) {
+                car.step(kDt,floor);
+                peak=std::max(peak,std::abs(car.angular_velocity().y));
+                turn=std::max(turn,std::abs(std::atan2(car.rotation()[2].x,car.rotation()[2].z)));
+                lateral=std::max(lateral,std::abs(car.com().x));
+            }
+            std::printf("[splitbrake] %s grip %.2f/%.2f steer %.2f speed %.3f yaw %.3f angle %.3f drift %.3f\n",
+                        model.dir,l,r,steering,glm::length(car.velocity()),peak,turn,lateral);
+            REQUIRE(car.finite());
+            REQUIRE(car.resets()==0);
+            if (steering==0) {
+                CHECK(turn<(low==1.f ? .02f:.23f));
+                CHECK(peak<.30f);
+                CHECK(lateral<(low==1.f ? .05f:1.95f));
+                CHECK(glm::length(car.velocity())<(low==1.f ? 13.f:low>.25f ? 19.f:21.2f));
+            }
+            return car.com().x;
+        };
+        stop(1.f,false);
+        const auto right=stop(.38f,false);
+        const auto left=stop(.38f,true);
+        CHECK(right>0);
+        CHECK(left<0);
+        CHECK(std::abs(left+right)<.25f);
+        stop(.16f,false);
+        if (kind=="saloon") {
+            const float corrected=stop(.38f,false,-.18f);
+            CHECK(corrected<0);
+        }
+    }
+}
+
+TEST_CASE("Northbank racers launch on slicks and brake with their own cage and gearbox", "[racecars]") {
     for (const auto& spec:tuned_fleet()) {
         const auto model=std::string(spec.dir);
         if (model!="apex8" && model!="comet27") continue;
         CAPTURE(model);
         const bool open=model=="apex8";
-        const int bay=open ? northbank::formula_bay:northbank::coupe_bay;
-        for (int other=0;other<=northbank::coupe_bay;++other)
-            if (other!=bay) CHECK(glm::distance(northbank::garage(bay),northbank::garage(other))>5.5f);
         CHECK(std::filesystem::exists(northbank::sound_set(model)));
         const auto dir=std::filesystem::path("assets")/model;
         for (const char* file:{"wheel.mesh","wheel_rear.mesh","steering.mesh"})
@@ -2153,6 +2277,265 @@ TEST_CASE("A wheel-first strike can move one hub and flex the opposing door", "[
         a.init(m.p,glm::mat4(1));
         CHECK(a.corner(side).severity==0);
     }
+}
+
+TEST_CASE("The Apex 8 can put two wheels on the Northbank rumble strip at speed", "[racecars][racekerb]") {
+    const Kind spec{"apex8","car.json",825.f};
+    auto model=build(spec.dir,1,&spec);
+    REQUIRE(model.real);
+    northbank::race_tune(model.p.d,true);
+    NorthbankStrip road;
+    for (float speed:{35.f,60.f,75.f}) {
+        CAPTURE(speed);
+        cage_car::Car car;
+        car.init(model.p,glm::translate(glm::mat4(1),{-4.93f,0.f,0.f}));
+        TrackSetup setup; setup.active=true;
+        car.track_setup(setup,0);
+        for (int i=0;i<100;++i) car.step(kDt,road);
+        car.start_motion({0,0,-speed},0);
+        float lift=0, stop=0, bend=0;
+        int samples=0;
+        for (int i=0;i<120;++i) {
+            car.step(kDt,road);
+            REQUIRE(car.finite());
+            const float top=road.height(glm::vec3(car.wheel(0).xf[3]));
+            lift=std::max(lift,top);
+            if (top>.03f) ++samples;
+            for (int w=0;w<4;++w) {
+                stop=std::max(stop,car.corner(w).strut);
+                bend=std::max(bend,car.corner(w).severity);
+            }
+        }
+        std::printf("[racekerb] %.0f m/s lift %.1f mm samples %d exit %.2f strut %.3f bend %.3f\n",
+                    speed,lift*1000,samples,-car.velocity().z,stop,bend);
+        CHECK(lift>.06f);
+        CHECK(samples>10);
+        CHECK(car.resets()==0);
+        CHECK(-car.velocity().z>speed*.75f);
+        CHECK(car.rotation()[1].y>.96f);
+        CHECK(stop<.1f);
+        CHECK(bend<.1f);
+        for (int w=0;w<4;++w) CHECK(car.corner(w).failures==0);
+    }
+}
+
+TEST_CASE("A light rub can become a second strike without separating the cars", "[racefield][impactpulse]") {
+    cage_car::ImpactPulse pulse;
+    auto sample=[&](float closing,float impulse) {
+        pulse.advance(kDt);
+        return pulse.load(closing,{impulse,0,0},1000,2000);
+    };
+    const auto brush=sample(8,20);
+    CHECK_FALSE(brush.bang);
+    CHECK_FALSE(brush.debris);
+    for (int tick=0;tick<60;++tick) {
+        const auto rub=sample(.15f,3.f);
+        REQUIRE_FALSE(rub.bang);
+        REQUIRE_FALSE(rub.debris);
+    }
+    const auto hit=sample(18.f,1200);
+    CHECK(hit.bang);
+    CHECK_FALSE(hit.debris);
+    CHECK(hit.closing==18.f);
+    const auto crush=sample(12.f,4200);
+    CHECK_FALSE(crush.bang);
+    CHECK(crush.debris);
+    CHECK(crush.caution);
+    CHECK_FALSE(crush.severe);
+    CHECK(crush.delta_v==Catch::Approx(5.4f));
+    const auto hard=sample(9.f,6000);
+    CHECK(hard.severe);
+    CHECK_FALSE(hard.caution);
+    CHECK_FALSE(hard.debris);
+    for (int tick=0;tick<90;++tick) {
+        const auto push=sample(.1f,15.f);
+        REQUIRE_FALSE((push.bang || push.debris || push.caution || push.severe));
+    }
+    const auto tap=sample(2.f,380);
+    CHECK(tap.bang);
+    CHECK(tap.closing==2.f);
+    CHECK_FALSE(tap.debris);
+    CHECK_FALSE(tap.caution);
+    for (int i=0;i<15;++i) pulse.advance(kDt);
+    CHECK(sample(3,400).bang);
+}
+
+TEST_CASE("A traffic collision gives one sound and one debris event across frame rates", "[impactpulse]") {
+    const auto model=build("saloon",1);
+    auto d=model.p.d;
+    d.cage=true;
+    d.cage_nodes=model.p.nodes;
+    d.cage_beams=model.p.beams;
+    const PhysicsWorld::StaticBox box{.5f*(model.hi+model.lo),.5f*(model.hi-model.lo)};
+    d.boxes.push_back(box);
+    auto run=[&](int ticks) {
+        PhysicsWorld world;
+        const PhysicsWorld::StaticBox floor{{0,-1,0},{24,1,24}};
+        world.add_static_boxes(&floor,1);
+        world.vehicle_create(d);
+        world.vehicle_teleport({0,0,0},0);
+        const auto start=glm::translate(glm::mat4(1),{.2f,0,model.hi.z-model.lo.z+.4f});
+        const PhysicsWorld::CarBody other{73,start,&box,1};
+        world.vehicle_set_cars(&other,1,kDt);
+        REQUIRE(world.vehicle_start_pair(73,d,start,{0,0,-18},0,nullptr));
+        std::vector<PhysicsWorld::CarPush> pushes;
+        int bangs=0,debris=0;
+        float speed=0;
+        for (int i=0;i<48;i+=ticks) {
+            for (int k=0;k<ticks;++k) world.step(kDt);
+            world.vehicle_take_car_pushes(pushes);
+            for (const auto& push:pushes) if (push.soft) {
+                bangs+=push.soft->bang_speed>0;
+                debris+=push.soft->debris_speed>0;
+                speed=std::max(speed,push.soft->bang_speed);
+            }
+        }
+        CHECK(bangs==1);
+        CHECK(debris==1);
+        CHECK(speed>14.f);
+        return speed;
+    };
+    const auto fine=run(1);
+    const auto coarse=run(4);
+    CHECK(coarse==Catch::Approx(fine));
+}
+
+TEST_CASE("Race entrants hit the driven chassis on the same physics tick", "[racefield][racecars]") {
+    const auto body=build("sportscar",1);
+    REQUIRE(body.real);
+    auto d=body.p.d;
+    d.cage=true;
+    d.cage_nodes=body.p.nodes;
+    d.cage_beams=body.p.beams;
+    d.boxes.push_back({.5f*(body.hi+body.lo),.5f*(body.hi-body.lo)});
+    PhysicsWorld world;
+    const PhysicsWorld::StaticBox floor{{0,-1,0},{80,1,80}};
+    world.add_static_boxes(&floor,1);
+    world.vehicle_create(d);
+    REQUIRE(world.vehicle_is_cage());
+    world.vehicle_teleport({0,0,0},0);
+    Scene road;
+    cage_car::Car rival;
+    rival.init(body.p,glm::translate(glm::mat4(1),{.55f,0,body.hi.z-body.lo.z+.35f}));
+    for (int i=0;i<60;++i) {
+        world.step(kDt);
+        rival.step(kDt,road);
+    }
+    rival.start_motion({0,0,-24},0);
+    cage_car::RaceField field;
+    field.begin(&world);
+    REQUIRE(field.add(&rival,rival,road));
+    CHECK_FALSE(field.add(&world,rival,road));
+    CHECK_FALSE(field.add(&road,rival,road));
+    world.vehicle_race_field(&field);
+    for (int tick=0;tick<36;++tick) world.step(kDt);
+    world.vehicle_race_field(nullptr);
+    const auto& hit=field.impacts[0][1];
+    REQUIRE(field.ticks==36);
+    CHECK(field.coupled>0);
+    CHECK(hit.closing>15.f);
+    CHECK(hit.impulse>5000);
+    CHECK(hit.bang);
+    CHECK(hit.caution);
+    CHECK(hit.delta_v>5.f);
+    CHECK(hit.depth>0);
+    CHECK(hit.depth<.09f);
+    CHECK(hit.normal.z>.7f);
+    CHECK(hit.local_a.z>0);
+    CHECK(hit.local_b.z<0);
+    PhysicsWorld::VehicleState player;
+    REQUIRE(world.vehicle_state(player));
+    CHECK(player.velocity.z< -4.f);
+    CHECK(rival.velocity().z> -20.f);
+    CHECK(!world.vehicle_has_pair());
+    std::vector<glm::vec3> nodes;
+    std::vector<float> rest;
+    CHECK(world.vehicle_take_cage_bent(nodes,rest));
+    CHECK(rival.take_bent(nodes,rest));
+    CHECK_FALSE(rival.take_bent(nodes,rest));
+    const auto left=rival.com();
+    world.step(kDt);
+    CHECK(glm::distance(rival.com(),left)==0.f);
+    field.begin(&world);
+    CHECK_FALSE(field.contains(&rival));
+    REQUIRE(field.add(&rival,rival,road));
+    CHECK(field.impacts[0][1].impulse==0.f);
+    CHECK(field.entries[1].dents.empty());
+}
+
+TEST_CASE("Two rivals can hit each other without advancing a distant driver twice", "[racefield][racecars]") {
+    const auto body=build("banger",1);
+    REQUIRE(body.real);
+    Scene road;
+    cage_car::Car player,a,b,control;
+    const auto far=glm::translate(glm::mat4(1),{30,0,0});
+    player.init(body.p,far);
+    control.init(body.p,far);
+    a.init(body.p,glm::translate(glm::mat4(1),{0,0,body.hi.z-body.lo.z+.25f}));
+    b.init(body.p,glm::mat4(1));
+    a.start_motion({0,0,-20},0);
+    for (auto* c:{&player,&control}) c->start_motion({0,0,-12},0);
+    cage_car::RaceField field;
+    field.begin(&player);
+    REQUIRE(field.add(&a,a,road));
+    REQUIRE(field.add(&b,b,road));
+    for (int i=0;i<60;++i) {
+        field.step(kDt,player,road);
+        control.step(kDt,road);
+        REQUIRE(a.finite());
+        REQUIRE(b.finite());
+    }
+    CHECK(field.impacts[1][2].impulse>3000);
+    CHECK(field.impacts[0][1].impulse==0);
+    CHECK(field.impacts[0][2].impulse==0);
+    CHECK(field.entries[0].dents.empty());
+    CHECK(glm::distance(player.com(),control.com())<1.e-5f);
+    CHECK(glm::distance(player.velocity(),control.velocity())<1.e-5f);
+    CHECK(b.velocity().z< -3.f);
+}
+
+TEST_CASE("A race pile-up transfers the hit down the queue once across render frames", "[racefield][racecars]") {
+    const auto body=build("banger",1);
+    REQUIRE(body.real);
+    Scene road;
+    const float spacing=body.hi.z-body.lo.z+.18f;
+    auto run=[&](int ticks) {
+        cage_car::Car front,middle,rear;
+        front.init(body.p,glm::mat4(1));
+        middle.init(body.p,glm::translate(glm::mat4(1),{0,0,spacing}));
+        rear.init(body.p,glm::translate(glm::mat4(1),{0,0,2*spacing}));
+        rear.start_motion({0,0,-29},0);
+        cage_car::RaceField field;
+        int bangs=0,flags=0;
+        float push=0,peak=0;
+        for (int t=0;t<36;t+=ticks) {
+            field.begin(&front);
+            // Put the connecting car last to exercise transitive grouping.
+            REQUIRE(field.add(&rear,rear,road));
+            REQUIRE(field.add(&middle,middle,road));
+            field.step(0,front,road);
+            CHECK(field.ticks==0);
+            CHECK_FALSE(field.impacts[1][2].bang);
+            for (int k=0;k<ticks;++k) field.step(kDt,front,road);
+            const auto& hit=field.impacts[1][2];
+            bangs+=hit.bang;
+            flags+=hit.caution;
+            peak=std::max(peak,hit.delta_v);
+            push+=field.impacts[0][2].impulse;
+            CHECK(field.impacts[0][1].impulse==0);
+        }
+        CHECK(bangs==1);
+        CHECK(flags==1);
+        CHECK(peak>5.f);
+        CHECK(push>1000);
+        CHECK(front.velocity().z< -2.f);
+        REQUIRE(front.finite());
+        REQUIRE(middle.finite());
+        REQUIRE(rear.finite());
+        return glm::vec3(front.velocity().z,middle.velocity().z,peak);
+    };
+    const auto fine=run(1);
+    CHECK(glm::distance(fine,run(4))<1.e-4f);
 }
 
 TEST_CASE("Physics world delivers each struck wheel to its own vehicle", "[softpair][hubstrike]") {
@@ -3686,6 +4069,95 @@ TEST_CASE("the cars' mass against their measures: centre of mass, inertia, when 
                     double(I[2][2]), double(I[0][0]), double(I[1][1]), double(box.x), double(box.z), double(box.y), double(ssf), double(ssf * d.gravity));
         CHECK(std::abs(c.y - d.com_height) < 0.06f);
         CHECK(std::abs(front - d.front_weight) < 0.04f);
+    }
+}
+
+TEST_CASE("A car slides down the concrete parapet and stops against its end", "[rampwall][wallslide]") {
+    const std::string kind=GENERATE("jeep","saloon","sportscar","pickup","apex8","comet27");
+    const Kind racer{kind.c_str(),"car.json",kind=="apex8" ? 825.f:1325.f};
+    const bool circuit=kind=="apex8" || kind=="comet27";
+    const auto model=build(kind.c_str(),1,circuit ? &racer:nullptr);
+    REQUIRE(model.real);
+    auto d=model.p.d;
+    if (circuit) northbank::race_tune(d,kind=="apex8");
+    d.cage=true;
+    d.cage_nodes=model.p.nodes;
+    d.cage_beams=model.p.beams;
+    d.boxes.push_back({.5f*(model.hi+model.lo),.5f*(model.hi-model.lo)});
+    // The diagonal runs across two static cells. At their boundary
+    // adjacent triangles are in different meshes.
+    const glm::vec3 along(.6f,0,-.8f), normal(-.8f,0,-.6f);
+    const bool end=GENERATE(false,true);
+    CAPTURE(kind,end);
+    std::vector<glm::vec3> wall;
+    auto quad=[&](glm::vec3 a,glm::vec3 b,glm::vec3 c,glm::vec3 e,glm::vec3 out) {
+        if (glm::dot(glm::cross(b-a,e-a),out)<0) std::swap(b,e);
+        wall.insert(wall.end(),{a,b,c,a,c,e});
+    };
+    auto section=[&](int i) {
+        const auto face=float(i)*2.f*along;
+        return ramp_wall::Section{face+.52f*normal,face,face-ramp_wall::kParapetW*normal,-.5f,0.f};
+    };
+    const int first=end ? 0:-12;
+    section(first).cap(-along,quad);
+    for (int i=first;i<16;++i) section(i).join(section(i+1),-normal,quad);
+    PhysicsWorld world;
+    const PhysicsWorld::StaticBox floor{{0,-1,0},{48,1,48}};
+    world.add_static_boxes(&floor,1);
+    world.static_set_triangles(PhysicsWorld::kStaticWorld,wall.data(),wall.size());
+    const PhysicsWorld::StreamPlace here{{0,0,0},96,96};
+    world.static_stream(&here,1);
+    world.vehicle_create(d);
+    REQUIRE(world.vehicle_is_cage());
+    const float a=glm::radians(end ? 0.f:6.f);
+    const auto direction=along*std::cos(a)-normal*std::sin(a);
+    const auto start=-10.f*along+normal*(end ? -.18f:1.75f)-12.f*direction;
+    world.vehicle_teleport(start,std::atan2(-direction.x,-direction.z));
+    for (int i=0;i<80;++i) world.step(kDt);
+    const float speed=100.f/3.6f;
+    std::vector<PhysicsWorld::VehicleContact> contacts;
+    PhysicsWorld::VehicleState state;
+    // Let the tyres spin up on the approach. Release the car well
+    // before contact so no drive impulse can hide a snag.
+    for (int i=0;i<52;++i) {
+        REQUIRE(world.vehicle_state(state));
+        const auto v=glm::vec3(state.velocity.x,0,state.velocity.z);
+        world.vehicle_push(d.mass*(speed*direction-v));
+        world.step(kDt);
+    }
+    float closing=0, slide=0;
+    for (int i=0;i<100;++i) {
+        world.step(kDt);
+        world.vehicle_take_contacts(contacts);
+        REQUIRE(world.vehicle_state(state));
+        for (const auto& c:contacts) if (std::abs(c.normal.y)<.5f) {
+            closing=std::max(closing,c.closing);
+            slide=std::max(slide,c.slide);
+        }
+    }
+    const float remaining=glm::dot(state.velocity,along);
+    const auto p=glm::vec3(state.body[3]);
+    std::vector<glm::vec3> nodes;
+    std::vector<float> rest;
+    float crush=0;
+    if (world.vehicle_take_cage_bent(nodes,rest)) {
+        REQUIRE(nodes.size()==model.p.nodes.size());
+        for (size_t i=0;i<nodes.size();++i)
+            crush=std::max(crush,glm::distance(nodes[i],model.p.nodes[i]));
+    }
+    std::printf("[wallslide] %s end %d closing %.2f slide %.2f left %.2f along %.2f offset %.2f crush %.3f\n",
+                kind.c_str(),int(end),closing,slide,remaining,glm::dot(p,along),glm::dot(p,normal),crush);
+    if (end) {
+        CHECK(crush>.08f);
+        CHECK(remaining<.4f*speed);
+        CHECK(glm::dot(p,along)<1.f);
+    } else {
+        CHECK(slide>.75f*speed);
+        CHECK(closing<6.f);
+        CHECK(crush<.06f);
+        CHECK(remaining>.75f*speed);
+        CHECK(glm::dot(p,along)>7.f);
+        CHECK(glm::dot(p,normal)>.6f);
     }
 }
 

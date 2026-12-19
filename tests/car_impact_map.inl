@@ -98,6 +98,14 @@ Result drive(const Built& A,const Built& B,Trial t,float speed,float pace=0) {
     r.resets=a.resets()+b.resets();
     return r;
 }
+
+Built model(const std::vector<Kind>& fleet,std::string_view name,int tyre) {
+    const auto it=std::find_if(fleet.begin(),fleet.end(),[&](const auto& k){return k.dir==name;});
+    REQUIRE(it!=fleet.end());
+    const auto body=build(it->dir,tyre,&*it);
+    REQUIRE(body.real);
+    return body;
+}
 }
 
 TEST_CASE("A rolling chassis stays in contact on a second crossing", "[softpair][tilted]") {
@@ -112,16 +120,9 @@ TEST_CASE("A rolling chassis stays in contact on a second crossing", "[softpair]
         {"hatchback","roller",1,36},{"apex8","bus",9,36},{"apex8","tipper",0,36},
         {"hatchback","roadster",10,36},{"roadster","jeep",10,36},{"jeep","muscle",2,36}
     };
-    auto model=[&](std::string_view name,int tyre) {
-        const auto it=std::find_if(fleet.begin(),fleet.end(),[&](const auto& k){return k.dir==name;});
-        REQUIRE(it!=fleet.end());
-        const auto body=build(it->dir,tyre,&*it);
-        REQUIRE(body.real);
-        return body;
-    };
     for (auto p:cases) for (int tyre:{0,1}) {
         CAPTURE(p.a,p.b,p.trial,p.speed,tyre);
-        const auto r=drive(model(p.a,tyre),model(p.b,tyre),trials[p.trial],float(p.speed));
+        const auto r=drive(model(fleet,p.a,tyre),model(fleet,p.b,tyre),trials[p.trial],float(p.speed));
         std::printf("[tilt] %s %s %.5f m %.5f energy %.3f up\n",p.a,p.b,r.depth,r.peak,r.up);
         REQUIRE(r.finite);
         CHECK(r.resets==0);
@@ -133,13 +134,96 @@ TEST_CASE("A rolling chassis stays in contact on a second crossing", "[softpair]
     // The tipper's upper corner catches the roller again as it falls
     // on its side. A ray shifted off that vertex missed four ticks and
     // forced the shells apart by more than 20 cm without an impulse.
-    const auto tipped=drive(model("roller",1),model("tipper",1),{180,-.70f},36.f,9.f);
+    const auto tipped=drive(model(fleet,"roller",1),model(fleet,"tipper",1),{180,-.70f},36.f,9.f);
     CHECK(tipped.finite);
     CHECK(tipped.resets==0);
     CHECK(tipped.up<.50f);
     CHECK(tipped.depth<.09f);
     CHECK(tipped.correction<.16f);
     CHECK(tipped.peak<1.01f);
+
+    // As the roller comes upright the two headings are still changing.
+    // A projected end guard used to appear 154 mm inside the other car
+    // after a gap as the tilted corners passed each other.
+    const auto rebound=drive(model(fleet,"refueller",0),model(fleet,"roller",0),{120,0},36.f);
+    CHECK(rebound.finite);
+    CHECK(rebound.resets==0);
+    CHECK(rebound.up<.85f);
+    CHECK(rebound.dvB>15.f);
+    CHECK(rebound.depth<.09f);
+    CHECK(rebound.peak<1.01f);
+}
+
+TEST_CASE("A folded side keeps its separating plane between angular samples", "[softpair][outline]") {
+    // Two long sides only 8 mm apart. A 5 degree grid sees overlap on
+    // every axis. Upper and lower rows project onto the same corners.
+    const glm::vec3 u(1,0,0),v=glm::normalize(glm::vec3(0,.15f,1));
+    const auto up=glm::cross(u,v);
+    const auto side=glm::normalize(v-.061f*u);
+    const auto along=glm::normalize(u+.061f*v);
+    glm::vec3 points[32];
+    for (int i=0;i<32;++i) {
+        const float reach=(i<4 || i>=28) ? 1.f:.89f;
+        points[i]=along*(1.5f*(i/4)-5.25f)+side*((i&1) ? reach:-reach)+up*float(i&2);
+    }
+    const auto shift=2.008f*side;
+    auto overlaps=[&](glm::vec3 axis) {
+        CHECK(glm::length(axis)==Catch::Approx(1.f).margin(1.e-5));
+        float lo=1.e6f,hi=-1.e6f;
+        for (auto p:points) {
+            lo=std::min(lo,glm::dot(p,axis));
+            hi=std::max(hi,glm::dot(p,axis));
+        }
+        return hi-lo>=std::abs(glm::dot(shift,axis));
+    };
+    for (int i=0;i<180;i+=5) {
+        const float t=glm::radians(float(i));
+        CHECK(overlaps(u*std::cos(t)+v*std::sin(t)));
+    }
+    CHECK_FALSE(car_edge::outline_axes(points,32,u,v,overlaps));
+    std::reverse(std::begin(points),std::end(points));
+    CHECK_FALSE(car_edge::outline_axes(points,32,u,v,overlaps));
+}
+
+TEST_CASE("A glancing blow stays on the loaded rails through rebound", "[softpair][outline]") {
+    using namespace impact_map;
+    struct Hit {
+        const char *a,*b;
+        Trial approach;
+        int tyre;
+        float speed,target,maxDepth,maxCorrection;
+    };
+    const Hit cases[]{
+        {"apex8","muscle",{165,-.75f},1,14,9,.060f,.04f},
+        {"apex8","estate",{165,-.75f},1,14,9,.065f,.05f},
+        {"ambulance","comet27",{165,-.75f},0,24,9,.075f,.10f},
+        {"towtruck","refueller",{135,.70f},1,14,9,.060f,.13f},
+        {"muscle","refueller",{120,0},0,36,0,.065f,.18f},
+        {"refueller","estate",{0,.80f},0,36,0,.065f,.19f},
+        {"pickup","apex8",{60,0},1,36,0,.075f,.22f},
+        {"bus","apex8",{90,-.90f},0,36,9,.085f,.48f},
+        {"refueller","apex8",{90,0},0,36,0,.085f,.40f},
+        {"roller","apex8",{90,-.90f},0,36,0,.085f,.42f}
+    };
+    const auto fleet=tuned_fleet();
+    for (const auto& c:cases) {
+        const auto a=model(fleet,c.a,c.tyre),b=model(fleet,c.b,c.tyre);
+        // The original failures sat on grid headings. Also approach
+        // from either side of each heading, between the sampled axes.
+        for (int delta:{0,-2,2}) {
+            const Trial t{c.approach.yaw+delta,c.approach.offset};
+            CAPTURE(c.a,c.b,t.yaw,t.offset,c.tyre,c.speed,c.target);
+            const auto r=drive(a,b,t,c.speed,c.target);
+            REQUIRE(r.finite);
+            CHECK(r.resets==0);
+            CHECK(r.impulse>5000);
+            CHECK(r.peak<1.01f);
+            CHECK(r.dvA>1.f);
+            CHECK(r.dvB>1.f);
+            CHECK(r.depth<(delta==0 ? c.maxDepth:.090f));
+            if (delta==0) CHECK(r.correction<c.maxCorrection);
+        }
+    }
 }
 
 TEST_CASE("Impact map of fleet crossings, offsets and mass ratios", "[.impactmap]") {
@@ -161,32 +245,85 @@ TEST_CASE("Impact map of fleet crossings, offsets and mass ratios", "[.impactmap
     REQUIRE(count>0);
     REQUIRE(count<=int(std::size(speeds)*std::size(trials))-begin);
     const auto fleet=tuned_fleet();
-    std::vector<Built> models;
-    for (auto& k:fleet) {
-        models.push_back(build(k.dir,tyre,&k));
-        REQUIRE(models.back().real);
-        REQUIRE(models.back().p.nodes.size()==32);
+    std::vector<Built> bodies[2];
+    auto run=[&](int mode,int i,int j,float target,int compound) {
+        CAPTURE(mode,i,j,compound,target);
+        REQUIRE(mode>=0);
+        REQUIRE(mode<int(std::size(speeds)*std::size(trials)));
+        const auto trial=trials[mode%std::size(trials)];
+        const float speed=speeds[mode/std::size(trials)];
+        REQUIRE(target>=0);
+        REQUIRE(target<speed);
+        REQUIRE(compound>=0);
+        REQUIRE(compound<=1);
+        auto& models=bodies[compound];
+        if (models.empty()) for (auto& k:fleet) {
+            models.push_back(build(k.dir,compound,&k));
+            REQUIRE(models.back().real);
+            REQUIRE(models.back().p.nodes.size()==32);
+        }
+        CAPTURE(fleet[i].dir,fleet[j].dir);
+        const auto r=drive(models[i],models[j],trial,speed,target);
+        std::printf("[impact] %d %d %d %s %s %.0f %d %.2f %.5f %.5f %.5f %.4f %.4f %.1f %.3f %.3f %.4f %.4f %.4f %.4f %d %d %.3f %d\n",
+            mode,i,j,fleet[i].dir,fleet[j].dir,speed,trial.yaw,trial.offset,
+            r.depth,r.correction,r.peak,r.up,r.lift,r.impulse,r.dvA,r.dvB,
+            r.a.cabin,r.b.cabin,r.a.base,r.b.base,r.resets,int(r.finite),target,compound);
+        CHECK(r.finite);
+        CHECK(r.resets==0);
+        CHECK(r.impulse>0);
+    };
+    // A selection of prior output rows can mix both tyres and target speeds.
+    // Verify the vehicle names and approach so a changed fleet or trial order
+    // cannot quietly replay a different crash.
+    if (const char* path=std::getenv("VIBE_IMPACT_REPLAY")) {
+        std::ifstream log(path,std::ios::binary);
+        REQUIRE(log.is_open());
+        // Windows PowerShell redirects stdout as UTF-16LE. The impact
+        // records use only ASCII characters, even in a wide log.
+        const bool wide=log.peek()==0xff;
+        int replayed=0;
+        std::string line;
+        while (std::getline(log,line)) {
+            if (wide) {
+                line.erase(std::remove(line.begin(),line.end(),'\0'),line.end());
+                if (line.rfind("\xff\xfe",0)==0) line.erase(0,2);
+            } else if (line.rfind("\xef\xbb\xbf",0)==0) line.erase(0,3);
+            if (line.rfind("[impact] ",0)!=0) continue;
+            CAPTURE(line);
+            std::istringstream row(line);
+            std::string tag,a,b;
+            int mode,i,j,yaw,compound;
+            float speed,offset,target;
+            row>>tag>>mode>>i>>j>>a>>b>>speed>>yaw>>offset;
+            // The fourteen measurements belong to the previous run.
+            float metric;
+            for (int k=0;k<14;++k) row>>metric;
+            row>>target>>compound;
+            REQUIRE(!row.fail());
+            REQUIRE((row>>std::ws).eof());
+            REQUIRE(size_t(i)<fleet.size());
+            REQUIRE(size_t(j)<fleet.size());
+            REQUIRE(a==fleet[i].dir);
+            REQUIRE(b==fleet[j].dir);
+            REQUIRE(size_t(mode)<std::size(speeds)*std::size(trials));
+            REQUIRE(speed==speeds[mode/std::size(trials)]);
+            REQUIRE(yaw==trials[mode%std::size(trials)].yaw);
+            REQUIRE(offset==trials[mode%std::size(trials)].offset);
+            run(mode,i,j,target,compound);
+            ++replayed;
+        }
+        REQUIRE(log.eof());
+        REQUIRE(replayed>0);
+        return;
     }
     REQUIRE(onlyA>=-1);
     REQUIRE(onlyB>=-1);
     REQUIRE(onlyA<int(fleet.size()));
     REQUIRE(onlyB<int(fleet.size()));
     for (int mode=begin;mode<begin+count;++mode) {
-        const auto trial=trials[mode%std::size(trials)];
-        const float speed=speeds[mode/std::size(trials)];
-        REQUIRE(pace<speed);
         for (int i=0;i<int(fleet.size());++i) if (onlyA<0 || onlyA==i) {
-            for (int j=0;j<int(fleet.size());++j) if (onlyB<0 || onlyB==j) {
-                CAPTURE(mode,i,j,fleet[i].dir,fleet[j].dir,tyre,pace);
-                const auto r=drive(models[i],models[j],trial,speed,pace);
-                std::printf("[impact] %d %d %d %s %s %.0f %d %.2f %.5f %.5f %.5f %.4f %.4f %.1f %.3f %.3f %.4f %.4f %.4f %.4f %d %d %.3f %d\n",
-                    mode,i,j,fleet[i].dir,fleet[j].dir,speed,trial.yaw,trial.offset,
-                    r.depth,r.correction,r.peak,r.up,r.lift,r.impulse,r.dvA,r.dvB,
-                    r.a.cabin,r.b.cabin,r.a.base,r.b.base,r.resets,int(r.finite),pace,tyre);
-                CHECK(r.finite);
-                CHECK(r.resets==0);
-                CHECK(r.impulse>0);
-            }
+            for (int j=0;j<int(fleet.size());++j) if (onlyB<0 || onlyB==j)
+                run(mode,i,j,pace,tyre);
             std::fflush(stdout);
         }
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -6,17 +7,49 @@
 #include <glm/vec3.hpp>
 
 namespace vibe::northbank {
-// Garage numbers are independent of grid slots. The two special entries
-// can take the player's place on a six-car grid without retiring any GT.
-constexpr int formula_bay=7, coupe_bay=8;
+// Bay IDs stay with the parked vehicle, even when the grid is reordered.
+constexpr int course_bay=6, formula_bay=7, coupe_bay=8, apron_bay=9;
+struct Entry {
+    bool formula;
+    int number;
+    glm::vec3 paint, stripe;
+    glm::vec2 parking;
+    bool nose_out=false;
+    const char* model() const { return formula ? "assets/apex8" : "assets/comet27"; }
+};
+inline const Entry entries[] = {
+    // Comet GTs on the apron, followed by race control in yellow.
+    {false,12,{.81f,.82f,.83f},   {.035f,.25f,.94f}, {-87,24}},
+    {false,24,{.025f,.14f,.72f},  {.12f,.93f,1.f},  {-75,24}},
+    {false,36,{.81f,.028f,.014f}, {.99f,.85f,.68f}, {-63,24}},
+    {false,45,{.98f,.57f,.017f},  {.79f,.04f,.012f},{-51,24}},
+    {false,56,{.012f,.45f,.34f},  {.96f,.72f,.08f}, {-15,24}},
+    {false,69,{.31f,.06f,.56f},   {1.f,.17f,.51f},  { -3,24}},
+    {false,99,{1.f,.92f,.025f},   {.015f,.02f,.03f},{  9,24}},
+    // The works cars in 06 and 07, then the remaining Apex single-seaters.
+    {true,  8,{.008f,.63f,.50f},  {.71f,.98f,.012f},{-44,28.6f},true},
+    {false,27,{.87f,.91f,.96f},   {1.f,.115f,.008f},{-32,28.6f},true},
+    {true,  4,{.94f,.19f,.018f},  {.05f,.82f,1.f},  {-39,24}},
+    {true,  2,{.09f,.18f,.86f},   {1.f,.66f,.02f},  {-78,30},true},
+    {true,  3,{.75f,.025f,.05f},  {1.f,.91f,.7f},   {-66,30},true},
+    {true,  5,{.85f,.89f,.96f},   {1.f,.06f,.22f},  {-54,30},true},
+    {true,  6,{.14f,.035f,.32f},  {.16f,.92f,.98f}, {-18,30},true}
+};
+constexpr int bay_count=int(std::size(entries));
+inline bool entrant(int bay) { return bay>=0 && bay<bay_count && bay!=course_bay; }
+inline glm::vec2 garage(int bay) { return entries[bay].parking; }
+inline float garage_yaw(int bay) { return entries[bay].nose_out ? 0.f:1.57079633f; }
+
+// Six starters and one dedicated course car. Keep the two works entries
+// in slot three and retain the original GT slots for the other choices.
+inline std::array<int,7> field(int bay) {
+    if (entrant(bay) && entries[bay].formula)
+        return {10,11,formula_bay,apron_bay,12,13,course_bay};
+    return {0,1,bay==coupe_bay ? coupe_bay:2,3,4,5,course_bay};
+}
 constexpr float formula_redline = 12000.f;
 inline bool is_formula(std::string_view path) {
     return path.substr(path.find_last_of("/\\")+1) == "apex8";
-}
-inline bool special(int bay) { return bay==formula_bay || bay==coupe_bay; }
-inline glm::vec2 garage(int bay) {
-    if (special(bay)) return {-44.f+12.f*(bay-formula_bay),28.6f};
-    return {-87.f+12.f*(bay<4 ? bay:bay+2),24.f};
 }
 inline std::string sound_set(const std::string& path) {
     auto kind=path.substr(path.find_last_of("/\\")+1);

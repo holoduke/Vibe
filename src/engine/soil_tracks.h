@@ -41,7 +41,7 @@ inline float wear_for_depth(float depth) { return -kWearScale * std::log(1.0f - 
 //   Field  grass, earth, the open land: 1.6 cm a pass, 3.5 cm pressed at most (4.5 cm berm to floor)
 // Wet ground (the weather's standing water, weather_surface.h puddle) is MUD: a pass presses up to 1.6 x as much and
 // the rut can get 1.3 x as deep (the race track in rain: 4 cm the first pass, 11 cm pressed at most).
-enum class Ground : int { Hard = 0, Firm = 1, Loose = 2, Field = 3 };
+enum class Ground : int { Hard = 0, Firm = 1, Loose = 2, Field = 3, Gravel = 4 };
 struct Press { float press = 0.0f, cap = 0.0f; };          // wear a pass, the most wear (track_coarse.comp: par.z, par.w)
 inline float smooth01(float e0, float e1, float x) { const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 inline Press press_of(Ground g, float puddle) {
@@ -51,6 +51,9 @@ inline Press press_of(Ground g, float puddle) {
         case Ground::Firm:  p = 0.30f; d = 0.030f; break;
         case Ground::Loose: p = 0.80f; d = 0.085f; break;      // (pressed 8.5 cm: drawn berm to floor ~10 cm - the berm of a rut worn wide stands higher)
         case Ground::Field: p = 0.50f; d = 0.035f; break;
+        // Free-draining escape beds. A rolling tyre presses 35 mm on
+        // its first pass, a sliding one ploughs a wider, deeper groove.
+        case Ground::Gravel: return {1.15f,wear_for_depth(.095f)};
     }
     const float wet = smooth01(0.1f, 0.6f, puddle);
     return { p * (1.0f + 0.6f * wet), wear_for_depth(d * (1.0f + 0.3f * wet)) };

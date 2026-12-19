@@ -49,6 +49,8 @@ size_t g_hw_bridge_col_begin = 0, g_hw_bridge_col_end = 0;
 // box. They go to the static world with the stone bridge's deck (world.cpp static_set_triangles). Sheets (a ramp's
 // slab on the ground) keep none: the car's patch has them (jeep.cpp deck_of).
 std::vector<glm::vec3> g_hw_deck_tris;
+ramp_wall::WalkBoxes ramp_wall::walk_boxes;
+ramp_wall::SlideLine ramp_wall::slide_line;
 // THE PAVEMENTS' FLOOR (engine/road_walk.h Floor; filled by place_road_walks): what people_ground, the player's floor and
 // his feet ask - and its triangles are in g_hw_deck_tris too, for the physics.
 road_walk::Floor g_road_walk_floor;
@@ -329,15 +331,16 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
 // ramp where it lies on the ground (not on a flyover's deck), each side every 2 m: the ground as drawn across it; where
 // it falls steeply from the ramp's level to a lower road's shelf, a concrete block from the asphalt's edge out to the
 // wall's face, level with the ramp, a parapet on its outer edge, its face down into the lower ground. Built once with
-// the bridges (a few hundred metres of wall, in home's chart). Solid: boxes for walkers and bolts, triangles (top and
-// face) for the cars (g_hw_deck_tris).
+// the bridges. Walkers keep the bounds. Cars and other Jolt bodies meet the mesh, including its ends.
 // VIBE_NO_RAMP_WALLS=1: none (the bank as the ground draws it, to compare).
 template <class Boxes, class Box>
 void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                       game::LevelMesh& steel, game::LevelMesh& paint, Box&& obox) {
+    ramp_wall::slide_line={};
     if (std::getenv("VIBE_NO_RAMP_WALLS")) return;      // VIBE_NO_RAMP_WALLS=1: no retaining walls along the interchange's ramps (the bank the ground draws, to compare)
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
-    auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 out, float tile, bool solid) {
+    auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 out, bool solid=true) {
+        constexpr float tile=4.f;
         glm::vec3 n = glm::cross(b - a, d - a);
         if (glm::dot(n, n) < 1e-10f) return;
         n = glm::normalize(n);
@@ -373,14 +376,25 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                     for (size_t i = 0; i < run.size(); ++i) {
                         const St& A = run[i];
                         const glm::vec3 in_a = A.p + A.rr * (edge - 0.05f), out_a = A.p + A.rr * A.w.face, par_a = A.p + A.rr * (A.w.face - ramp_wall::kParapetW);
-                        if (i == 0 || i + 1 == run.size()) {       // an end: closed across
-                            const glm::vec3 o = i == 0 ? -A.t : A.t;
-                            quad(glm::vec3(in_a.x, A.w.foot, in_a.z), glm::vec3(out_a.x, A.w.foot, out_a.z), glm::vec3(out_a.x, A.w.top + ramp_wall::kParapet, out_a.z), glm::vec3(in_a.x, A.w.top, in_a.z), o, 4.0f, false);
+                        // Prefer a long diagonal with room to approach and slide.
+                        // Use the very same face as the drawn concrete.
+                        if (i>=11 && i+11<run.size()) {
+                            float drift=0;
+                            for (size_t j=i-11;j<=i+11;++j) {
+                                const auto& s=run[j];
+                                const auto q=s.p+s.rr*(s.w.face-ramp_wall::kParapetW);
+                                drift=std::max(drift,std::abs(glm::dot(q-par_a,A.rr)));
+                            }
+                            const float score=std::min(std::abs(A.t.x),std::abs(A.t.z))-.25f*drift;
+                            if (score>ramp_wall::slide_line.score)
+                                ramp_wall::slide_line={par_a,A.t,-A.rr,score};
                         }
+                        const ramp_wall::Section section{in_a,par_a,out_a,A.w.foot,A.w.top};
                         // A recessed marker plate faces traffic at each terminal.
                         // Follow the local tangent so the bars lean away from the lane.
                         if (i==0 || i+1==run.size()) {
                             const glm::vec3 o=i==0 ? -A.t : A.t;
+                            section.cap(o,quad);
                             glm::vec3 c=(par_a+out_a)*.5f;
                             c.y=A.w.top+.46f;
                             obox(steel,c+o*.016f,A.rr*.154f,up*.349f,o*.020f,1.f);
@@ -396,12 +410,12 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                         if (i + 1 == run.size()) break;
                         const St& B = run[i + 1];
                         const glm::vec3 in_b = B.p + B.rr * (edge - 0.05f), out_b = B.p + B.rr * B.w.face, par_b = B.p + B.rr * (B.w.face - ramp_wall::kParapetW);
-                        auto at = [](glm::vec3 q, float y) { return glm::vec3(q.x, y, q.z); };
-                        quad(at(in_a, A.w.top), at(in_b, B.w.top), at(par_b, B.w.top), at(par_a, A.w.top), up, 4.0f, true);                                  // the top
-                        quad(at(par_a, A.w.top), at(par_b, B.w.top), at(par_b, B.w.top + ramp_wall::kParapet), at(par_a, A.w.top + ramp_wall::kParapet), -A.rr, 4.0f, true);      // the parapet's inner face
-                        quad(at(par_a, A.w.top + ramp_wall::kParapet), at(par_b, B.w.top + ramp_wall::kParapet), at(out_b, B.w.top + ramp_wall::kParapet), at(out_a, A.w.top + ramp_wall::kParapet), up, 4.0f, false);   // its top
-                        quad(at(out_a, A.w.foot), at(out_b, B.w.foot), at(out_b, B.w.top + ramp_wall::kParapet), at(out_a, A.w.top + ramp_wall::kParapet), A.rr, 4.0f, true);    // the face
-                        quad(at(in_a, A.w.foot), at(in_b, B.w.foot), at(in_b, B.w.top), at(in_a, A.w.top), -A.rr, 4.0f, false);                          // the inner side, under the sheet's skirt
+                        section.join({in_b,par_b,out_b,B.w.foot,B.w.top},A.rr,quad);
+                        // The buried skirt is behind the asphalt. Its exposed
+                        // edge in a collision mesh catches the car on the shoulder.
+                        using Cross=ramp_wall::Section;
+                        quad(Cross::at(in_a,A.w.foot),Cross::at(in_b,B.w.foot),
+                             Cross::at(in_b,B.w.top),Cross::at(in_a,A.w.top),-A.rr,false);
                         glm::vec3 lo = glm::min(glm::min(in_a, in_b), glm::min(out_a, out_b)), hi = glm::max(glm::max(in_a, in_b), glm::max(out_a, out_b));
                         boxes.push_back({ glm::vec3(lo.x, std::min(A.w.foot, B.w.foot), lo.z), glm::vec3(hi.x, std::min(A.w.top, B.w.top) - 0.03f, hi.z) });
                         // (the parapet: its own thin box, so a walker on the ramp is held by it and not by the whole block's box)
@@ -459,6 +473,7 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
 
 void VulkanEngine::place_bridges() {
     g_hw_deck_tris.clear();
+    ramp_wall::walk_boxes={};
     g_hw_bridge_col_begin = g_hw_bridge_col_end = world_.aabbs.size();
     struct ColEnd { decltype(world_.aabbs)* v; ~ColEnd() { g_hw_bridge_col_end = v->size(); } };
     const int nb = highway::span_count();
@@ -788,7 +803,9 @@ void VulkanEngine::place_bridges() {
         log::infof("[bridge] %d: %.0f m long, from (%.0f, %.1f, %.0f) to (%.0f, %.1f, %.0f), %d piers", b, double(len),
                    double(st.front().p.x), double(st.front().p.y), double(st.front().p.z), double(st.back().p.x), double(st.back().p.y), double(st.back().p.z), n_piers);
     }
+    ramp_wall::walk_boxes.begin=world_.aabbs.size();
     place_ramp_walls(concrete, world_.aabbs, rt_.water_level, steel, paint, obox);
+    ramp_wall::walk_boxes.end=world_.aabbs.size();
     place_ramp_gores(sheet_asphalt, rt_.water_level);
     game::LevelMesh paver = start(41, glm::vec3(1.0f));      // (the tower's paving: its package's g_paver)
     game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));

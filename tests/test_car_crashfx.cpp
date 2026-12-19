@@ -155,6 +155,12 @@ TEST_CASE("sparks: none under the slide speed, more by speed and pressure, a cap
     CHECK(crashfx::spark_rate(5.0f, 0.5f) > crashfx::spark_rate(3.0f, 0.5f));
     CHECK(crashfx::spark_rate(5.0f, 1.0f) > crashfx::spark_rate(5.0f, 0.1f));
     CHECK(crashfx::spark_rate(60.0f, 1.0f) == Catch::Approx(crashfx::kSparksMax));
+    CHECK(crashfx::road_scrape_rate(50.f,.036f)==0.f);
+    CHECK(crashfx::road_scrape_rate(75.f,.001f)==0.f);
+    CHECK(crashfx::road_scrape_rate(75.f,0.f)==0.f);
+    CHECK(crashfx::road_scrape_rate(75.f,-.001f)<20.f);
+    CHECK(crashfx::road_scrape_rate(50.f,-.02f)>100.f);
+    CHECK(crashfx::road_scrape_rate(1.f,-.03f)==0.f);
     CHECK(crashfx::shower_count(4.0f) == 0);
     CHECK(crashfx::shower_count(10.0f) == 30);
     CHECK(crashfx::shower_count(60.0f) == 90);

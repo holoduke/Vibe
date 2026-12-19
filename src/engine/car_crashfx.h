@@ -120,6 +120,12 @@ inline float spark_rate(float slide, float press) {
     if (!(slide > kScrapeMin)) return 0.0f;
     return std::min(kSparksMax, 9.0f * (slide - 1.0f) * (0.4f + 1.6f * clamp01(press)));
 }
+// A road probe is a clearance measurement. Fade in as metal starts
+// dragging so a millimetre of surface noise cannot light the whole car.
+inline float road_scrape_rate(float slide,float gap) {
+    if (!(gap<0.f && gap>=-.6f)) return 0.f;
+    return clamp01(-gap/.015f)*spark_rate(slide,-gap/.07f);
+}
 // A hard blow of steel on steel or stone (`closing` m/s): the sparks of the shower (none under 5 m/s).
 inline int shower_count(float closing) { return closing <= 5.0f ? 0 : std::min(90, int((closing - 5.0f) * 6.0f)); }
 // The light a scrape throws on what is round it, by its sparks a second (0 .. 1; the caller flickers it).

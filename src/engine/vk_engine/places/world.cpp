@@ -21,6 +21,7 @@
 #include "engine/terrain.h"
 #include "engine/water_course.h"
 #include "engine/highway.h"
+#include "engine/ramp_wall.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
 #include "engine/texture.h"
@@ -1019,6 +1020,7 @@ void VulkanEngine::init_world() {
         wb.reserve(veg_begin);
         for (const auto& b : world_.brushes) wb.push_back({b.center, b.size * 0.5f});
         for (size_t i = world_.brushes.size(); i < veg_begin; ++i) {
+            if (ramp_wall::walk_boxes.contains(i)) continue;
             const auto& a = world_.aabbs[i];
             wb.push_back({(a.min + a.max) * 0.5f, (a.max - a.min) * 0.5f});
         }
@@ -1026,6 +1028,7 @@ void VulkanEngine::init_world() {
         std::vector<PhysicsWorld::StaticBox> vb;
         vb.reserve(world_.aabbs.size() - veg_begin);
         for (size_t i = veg_begin; i < world_.aabbs.size(); ++i) {
+            if (ramp_wall::walk_boxes.contains(i)) continue;
             const auto& a = world_.aabbs[i];
             vb.push_back({(a.min + a.max) * 0.5f, (a.max - a.min) * 0.5f});
         }

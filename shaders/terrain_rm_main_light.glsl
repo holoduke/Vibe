@@ -944,6 +944,20 @@
             }
         }
     }
+    // A close-cut grass apron between the white line, beds and rail.
+    // Follow the turn with alternating mower passes. Leave the road
+    // edge, rain, snow and subsequent wheel marks intact.
+    if (circuit_bounds(pos.xz) && hw_ad < 22.0 && hw_ad > 5.4 &&
+        abs(rm_hw_width(pos.xz) - 250.0 / 255.0) < 0.0015) {
+        float band = abs(hw_d) * 0.98;
+        float turf = (1.0 - hw_pave) * smoothstep(5.40, 5.82, band) *
+                     (1.0 - smoothstep(15.8, 21.0, band));
+        float stripe = smoothstep(-0.4, 0.4, sin(band * 1.72)) - 0.5;
+        float blade = tile_noise2(pos.xz, 6.7, vec2(12.0)) - 0.5;
+        float clump = tile_noise2(pos.xz, 0.55, vec2(3.0));
+        vec3 lawn = mix(vec3(0.055, 0.105, 0.029), vec3(0.112, 0.157, 0.047), clump);
+        mate = mix(mate, lawn * (1.0 + 0.16 * stripe + 0.36 * blade), 0.87 * turf);
+    }
     // Winter: snow lies on the road in patches (thicker toward the verges),
     // and feet leave prints in the snow - pressed in, with depth: the print
     // is looked up where the line of sight meets its floor (parallax), its

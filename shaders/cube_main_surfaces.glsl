@@ -897,15 +897,25 @@
             // Gravel with relief has a lengthwise UV frame. The first
             // coordinate follows the turn. Stagger the scan and soften the
             // shallow rake furrows as soon as the pixel spans several grains.
-            float rake = ai == 33 ? clamp(1.0 + pc.grass_params.x, 0.0, 1.0) : 0.0;
+            float rake = ai == 33 && pc.grass_params.x > -0.5 && circuit_bounds(vWorldPos.xz) ? 1.0 : 0.0;
             float furrow = 0.0, groove = 0.0, pile = 0.0;
+            vec2 rut = vec2(0.0), bank = vec2(0.0);
             if (rake > 0.0) {
+                vec3 shift;
+                float shell = max(vWorldPos.y - vShellBase.y, 0.0);
+                rut = gravel_trace(vWorldPos, N, shell, shift, bank);
+                // Northbank's static world meshes only translate. Work in
+                // clip deltas so centimetre relief survives at world z=-4400.
+                vec4 dc = pc.mvp * vec4(shift, 0.0) * gl_FragCoord.w;
+                CUBE_SET_DEPTH(dz_farther(gl_FragCoord.z, (gl_FragCoord.z + dc.z) / (1.0 + dc.w)));
+                muv += gravel_uv(shift.xz, dp1, dp2, du1, du2);
                 vec2 bed = muv;
                 vec2 bend = sin(mat2(1.13, 0.74, -1.81, 1.68) * bed);
                 muv += 0.115 * bend + 0.045 * sin(bed.yx * 3.17 + bend);
                 pile = sin(1.7 * bed.y + bend.x) * sin(0.67 * bed.x + bend.y);
                 float close = 1.0 - smoothstep(0.008, 0.047, max(length(du1), length(du2)));
-                float depth = rake * close * (0.62 + 0.35 * sin(1.37 * bed.x + 3.7 * bed.y));
+                float depth = close * (0.78 + 0.22 * sin(1.37 * bed.x + 3.7 * bed.y)) *
+                              (1.0 - max(rut.x, rut.y));
                 float row = 57.0 * bed.y + 1.15 * bend.y + 0.30 * sin(5.3 * bed.x);
                 furrow = depth * cos(row);
                 groove = depth * sin(row);
@@ -917,7 +927,11 @@
                 mat2 turn = mat2(0.78, 1.04, -1.04, 0.78);
                 vec3 finer = textureGrad(u_albedo[ai], turn * muv, turn * du1 * color_grad, turn * du2 * color_grad).rgb;
                 albedo = mix(albedo, finer * vColor, 0.34 + 0.26 * pile);
-                albedo *= 1.0 + rake * 0.105 * pile + 0.115 * furrow;
+                albedo *= vec3(1.09, 1.025, 0.94) * (1.0 + 0.095 * pile + 0.18 * furrow);
+                // The freshly exposed compacted layer is darker. Loose
+                // pale chips accumulate on the lips of both wheel paths.
+                albedo *= mix(vec3(1.0), vec3(0.50, 0.45, 0.39), rut.x) * (1.0 + 0.24 * rut.y);
+                g_rf_rough *= 1.0 - 0.19 * rut.x;
             }
             // Plain surfaces (asphalt, concrete) from a distance: a texture a few metres wide,
             // repeated over a forecourt or a 40 m wall, shows as a grid of the same stains. Once
@@ -956,7 +970,10 @@
                 int  ni = clamp(normal_idx_raw, 0, kTextureCount - 1);
                 float normal_grad = exp2(0.68 * floor_bias);
                 vec3 nt = nm_unpack(textureGrad(u_normal[ni], muv, du1 * normal_grad, du2 * normal_grad).xyz);
-                if (rake > 0.0) nt.y -= 0.18 * groove;
+                if (rake > 0.0) {
+                    nt.xy *= 1.0 - 0.54 * rut.x;
+                    nt.y -= 0.24 * groove;
+                }
                 N = normalize(Tm * (im * nt.x) - Bm * (im * nt.y) + N * nt.z);
                 if (m_hs > 0.0) {
                     // The stones are really that deep: their flanks turn
@@ -972,6 +989,19 @@
                     vec2  slope = clamp(vec2(hx, hy) / (2.0 * e) * m_hs, vec2(-2.5), vec2(2.5));
                     N = normalize(N - (normalize(Tm) * slope.x + normalize(Bm) * slope.y) * 0.7);
                 }
+            }
+            if (rake > 0.0) {
+                float size = max(length(du1), length(du2));
+                float fine = 1.0 - smoothstep(0.003, 0.013, size);
+                vec3 dn = vec3(bank.x, 0.0, bank.y);
+                if (fine > 0.0) {
+                    float tone;
+                    vec3 chip = gravel_grain(muv * vec2(46.0, 53.0), tone);
+                    albedo *= mix(vec3(1.0), tone * mix(vec3(1.05, 0.96, 0.85),
+                                                         vec3(0.92, 0.98, 1.07), chip.z), fine);
+                    dn += (Tm * chip.x + Bm * chip.y) * (im * fine * (1.0 - 0.62 * rut.x));
+                }
+                N = normalize(N + dn);
             }
             // Soft shadow toward the ground the tower stands on.
             { float g01 = clamp(m_ground / 0.7, 0.0, 1.0); g01 = 0.5 * g01 + 0.5 * g01 * g01 * (3.0 - 2.0 * g01);

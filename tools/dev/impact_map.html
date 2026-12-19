@@ -16,6 +16,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 select,button{color:inherit;font:inherit;cursor:pointer;background:#162229;border:1px solid #35454f;border-radius:4px;padding:7px}
 select:focus-visible,button:focus-visible,.load label:focus-within{outline:2px solid white;outline-offset:1px}
 button:hover,.load label:hover{color:white;border-color:var(--hi)}
+button:disabled{opacity:.55;cursor:default}
 .row{justify-content:flex-start;gap:16px;margin:20px 0}
 .row select{margin-left:7px}button#reset{margin-left:auto;color:var(--hi)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;gap:18px}
@@ -66,7 +67,26 @@ footer{border-top:1px solid var(--edge);margin-top:20px;padding:16px 0 8px;max-w
 <p class="muted">Rows show the striking vehicle. Columns use the same numbers for the target. Speeds are shown in that order.</p>
 <div class="scroll"><div id="map"></div></div>
 <div id="scale" class="scale"></div>
-<div id="changes"></div></section>
+<div id="changes"></div>
+<details>
+<summary>Save a set of impacts to run again</summary>
+<div class="row">
+<label>Cases<select id="subset">
+<option value="flag">Overlap above 120 mm in either run</option>
+<option value="pair">Highest current reading per pair</option>
+<option value="all">All filtered impacts</option>
+</select></label>
+<button id="save" type="button"></button>
+</div>
+<p>Uses the current tyre, speeds and angles. Save the log as <code>build/impact-cases.log</code>, then run this in PowerShell from the project root.</p>
+<pre>$previous = $env:VIBE_IMPACT_REPLAY
+try {
+    $env:VIBE_IMPACT_REPLAY = './build/impact-cases.log'
+    &amp; ./build/tests/vibe_tests.exe '[.impactmap]' &gt; ./build/impact-rerun.log
+} finally {
+    $env:VIBE_IMPACT_REPLAY = $previous
+}</pre>
+</details></section>
 <aside>
 <div class="eyebrow">IMPACT DETAIL</div>
 <div class="pair"><select id="a" aria-label="Striking vehicle"></select><span aria-hidden="true">→</span><select id="b" aria-label="Target vehicle"></select></div>
@@ -150,6 +170,25 @@ function prepare(){
     choice('yaw',[['','All angles'],...trials.map(s=>[s,s])]);
     refresh(true);
 }
+function prepareDownload(selected){
+    const subset=byId('subset'),save=byId('save');
+    subset.onchange=()=>{
+        let cases=selected;
+        if(subset.value==='pair') cases=Array.from(pairs.values(),items=>items[0]);
+        if(subset.value==='flag') cases=selected.filter(r=>r[9]>.12 || reference.get(key(r))?.[9]>.12);
+        save.disabled=!cases.length;
+        save.textContent=cases.length?'Download '+num(cases.length)+(cases.length===1?' case':' cases'):'No matching cases';
+        save.onclick=()=>{
+            const log=cases.map(r=>r.join(' ')).join('\n')+'\n';
+            const link=document.createElement('a');
+            link.download='impact-cases.log';
+            link.href=URL.createObjectURL(new Blob([log],{type:'text/plain'}));
+            link.click();
+            setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+        };
+    };
+    subset.onchange();
+}
 function refresh(reset=false){
     metric=metrics[Number(byId('metric').value)];
     const speed=byId('speed').value,angle=byId('yaw').value;
@@ -162,6 +201,7 @@ function refresh(reset=false){
         if(!pairs.has(id)) pairs.set(id,[]);
         pairs.get(id).push(r);
     }
+    prepareDownload(selected);
     const before=selected.map(r=>reference.get(key(r))).filter(Boolean);
     before.sort((a,b)=>reading(b,metric)-reading(a,metric));
     const matched=before.length===selected.length && before.length;
@@ -255,15 +295,16 @@ function show(id,index){
         byId('rank').append(btn);
     });
     byId('replay').textContent=[
-        '$old = $env:VIBE_IMPACT_RANGE,$env:VIBE_IMPACT_PAIR,$env:VIBE_IMPACT_PACE,$env:VIBE_IMPACT_TYRE',
+        '$old = $env:VIBE_IMPACT_RANGE,$env:VIBE_IMPACT_PAIR,$env:VIBE_IMPACT_PACE,$env:VIBE_IMPACT_TYRE,$env:VIBE_IMPACT_REPLAY',
         'try {',
+        '    $env:VIBE_IMPACT_REPLAY=$null',
         "    $env:VIBE_IMPACT_RANGE='"+r[1]+",1'",
         "    $env:VIBE_IMPACT_PAIR='"+r[2]+","+r[3]+"'",
         "    $env:VIBE_IMPACT_PACE='"+r[23]+"'",
         "    $env:VIBE_IMPACT_TYRE='"+r[24]+"'",
         "    & ./build/tests/vibe_tests.exe '[.impactmap]'",
         '} finally {',
-        '    $env:VIBE_IMPACT_RANGE,$env:VIBE_IMPACT_PAIR,$env:VIBE_IMPACT_PACE,$env:VIBE_IMPACT_TYRE = $old',
+        '    $env:VIBE_IMPACT_RANGE,$env:VIBE_IMPACT_PAIR,$env:VIBE_IMPACT_PACE,$env:VIBE_IMPACT_TYRE,$env:VIBE_IMPACT_REPLAY = $old',
         '}'
     ].join('\n');
 }

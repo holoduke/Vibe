@@ -110,9 +110,7 @@ float rm_ground_detail_raw(vec2 wp, float t, float h);
 // The circuit's prepared shoulders run out to the guard posts. Width
 // class .98 in northbank.track is 250 in the road field's alpha channel.
 // Leave the turf outside the rail alone. See raymarch_ground_relief.
-bool circuit_bounds(vec2 p) {
-    return p.x >= 40.0 && p.x <= 1230.0 && p.y >= -4510.0 && p.y <= -3490.0;
-}
+#include "northbank_bounds.glsl"
 float circuit_relief(vec2 p, float ad) {
     if (ad < 17.5 && abs(rm_hw_width(p) - 250.0 / 255.0) < 0.0015)
         return smoothstep(15.9, 17.5, ad);

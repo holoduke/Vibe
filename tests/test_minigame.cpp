@@ -590,6 +590,51 @@ TEST_CASE("Northbank uses line crossings for sector records and race order", "[m
     CHECK_FALSE(tick(10));
 }
 
+TEST_CASE("Damaged drivers slow down behind traffic and can still go around a wreck", "[race][racefield]") {
+    race_track::Track track;
+    std::string err;
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    const auto start=race_track::start_s(track);
+    glm::vec2 along;
+    race::DriverIn in;
+    in.pos=race_track::at(track,start,&along);
+    in.fwd={along.x,0,along.y};
+    in.right={-along.y,0,along.x};
+    in.vel=in.fwd*25.f;
+    auto follow=[&](race::Driver& driver,float speed) {
+        return race::drive(driver,track,race::driver_tune(0),in,{{start+16,0,speed}},
+                           14.2f,1.f,1.f/60.f,true);
+    };
+    race::Driver healthy,damaged,blocked;
+    follow(healthy,21);
+    REQUIRE(healthy.pass_left>0);
+    in.wheel_damage=.85f;
+    damaged.pass_left=1.f;
+    auto out=follow(damaged,21);
+    CHECK(damaged.pass_left==0);
+    CHECK(damaged.target_v<healthy.target_v);
+    CHECK(out.throttle==0);
+    CHECK(out.brake>0);
+    follow(blocked,0);
+    CHECK(blocked.pass_left>0);
+    in.wheel_damage=0;
+    in.caution_limit=21;
+    race::Driver under_yellow;
+    follow(under_yellow,20);
+    CHECK(under_yellow.target_v<=21);
+    CHECK(under_yellow.pass_left==0);
+    in.caution_limit=0;
+    follow(under_yellow,20);
+    CHECK(under_yellow.pass_left>0);
+    in.cooling_down=true;
+    follow(under_yellow,20);
+    CHECK(under_yellow.pass_left==0);
+    race::Driver clear;
+    const auto rolling=race::drive(clear,track,race::driver_tune(0),in,{},14.2f,1.f,1.f/60.f,true);
+    CHECK(rolling.brake==0);
+    CHECK(clear.target_v>25.f);
+}
+
 TEST_CASE("Northbank drivers leave the apron along the pit lane and clear the wall before merging", "[race][pitexit]") {
     race_track::Track track;
     std::string err;

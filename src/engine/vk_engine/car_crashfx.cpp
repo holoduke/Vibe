@@ -41,6 +41,7 @@
 #include "engine/gpu_particles.h"
 #include "engine/fire_plume.h"
 #include "engine/highway.h"
+#include "engine/northbank_surface.h"
 #include "engine/terrain.h"
 #include "engine/net/net.h"
 #include "engine/log.h"
@@ -560,7 +561,7 @@ void VulkanEngine::car_crashfx_tick(float dt) {
         // (the ground is hard where the wheels find it so: jeep.cpp "THE GROUND UNDER EACH WHEEL" - the road, paving, a deck)
         auto hard_at = [&](float x, float z, float g) {
             if (highway::on_dirt(x, z)) return false;
-            return highway::distance(x, z) < 5.7f || g > world_ground_height(x, z, rt_.water_level, 9) + 0.15f;
+            return northbank::on_pavement(x,z) || g > world_ground_height(x, z, rt_.water_level, 9) + 0.15f;
         };
         for (JeepState* jp : jeep_all_) {
             if (!jp || !jp->posed) continue;
@@ -587,13 +588,13 @@ void VulkanEngine::car_crashfx_tick(float dt) {
             if (C) for (int w = 0; w < 4; ++w)
                 if (C->st.lost & (1u << (car_damage::kWheelBit + w))) pts[np++] = J.wheel_pos[w] - glm::vec3(0.0f, 0.13f, 0.0f);      // (a hub with no wheel on it)
             float total = 0.0f; glm::vec3 lit(0.0f); float lit_w = 0.0f;
+            float closest=100.f;
             for (int i = 0; i < np; ++i) {
                 const glm::vec3 wp(B * glm::vec4(pts[i], 1.0f));
                 const float g = car_ground(wp.x, wp.z);
                 const float gap = wp.y - g;
-                if (gap > 0.05f || gap < -0.6f) continue;
-                const float press = std::clamp((0.05f - gap) / 0.12f, 0.15f, 1.0f);
-                const float rate = crashfx::spark_rate(speed, press);
+                closest=std::min(closest,gap);
+                const float rate = crashfx::road_scrape_rate(speed,gap);
                 if (rate <= 0.0f) continue;
                 const glm::vec3 at(wp.x, g + 0.02f, wp.z);
                 if (!C) C = X.car(J, true);
@@ -617,6 +618,9 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                     gpup::emit(d);
                 }
             }
+            if (fx_log() && &J==jeep_ && frame_number_%12==0)
+                log::infof("[scrape] %s speed %.1f ylo %.3f gap %.3f rate %.1f contacts %zu",
+                    J.dir.c_str(),speed,ylo,closest,total,X.contacts.size());
             // the simulated car's own contacts with what stands: walls, rails, other cars
             if (&J == jeep_ && J.spawned)
                 for (const auto& c : X.contacts) {

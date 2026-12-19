@@ -13,6 +13,7 @@
 // painted area changes.
 
 #include "engine/vk_engine.h"
+#include "engine/ramp_wall.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
@@ -273,6 +274,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
             vb.push_back({ (a.min + a.max) * 0.5f, (a.max - a.min) * 0.5f });
         }
         for (size_t i = g_hw_bridge_col_begin; i < g_hw_bridge_col_end && i < world_.aabbs.size(); ++i) {      // (and the highway bridges': bridges.cpp)
+            if (ramp_wall::walk_boxes.contains(i)) continue;
             const auto& a = world_.aabbs[i];
             vb.push_back({ (a.min + a.max) * 0.5f, (a.max - a.min) * 0.5f });
         }

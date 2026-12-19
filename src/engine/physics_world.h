@@ -25,6 +25,7 @@ struct TrackSetup;
 struct Stint;
 
 namespace car_response { struct SteeringInput; }
+namespace cage_car { struct RaceField; }
 
 // Thin Jolt wrapper. Owns a PhysicsSystem ready for non-player rigid bodies
 // (dynamic crates, projectiles, ragdolls). The player movement is *not* run
@@ -477,6 +478,7 @@ public:
     bool     vehicle_take_cage_bent(std::vector<glm::vec3>& local, std::vector<float>& rest);      // the cage bent for good since the last call: its shape (the car's frame) and rest lengths
     bool     vehicle_take_cage_overload(std::vector<float>& per_point, std::vector<glm::vec3>& local, std::vector<float>* per_beam = nullptr);      // the beams' overload per point since the last call (pieces lose hit points by it)
     bool     vehicle_is_cage() const;
+    void     vehicle_race_field(cage_car::RaceField* field);
     float    vehicle_cage_yaw_inertia() const;      // the cage-driven car's inertia about its up axis (kg m2; 0: not a cage) - car_crash's blows (2026-12-04)
     double   vehicle_take_cage_ms();
     bool     vehicle_cage_nodes(std::vector<glm::vec3>& out) const;
@@ -534,6 +536,7 @@ public:
                           std::vector<float> rest, point_load, beam_load;
                           glm::vec3 skin_a{0.0f}, skin_b{0.0f};
                           float strongest = 0.0f, slip = 0.0f;
+                          float bang_speed=0, debris_speed=0;
                       };
                       std::shared_ptr<SoftState> soft;
                       float pitch = 0.0f, roll = 0.0f, wp = 0.0f, wr = 0.0f; bool lying = false;

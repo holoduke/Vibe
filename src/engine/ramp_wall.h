@@ -13,8 +13,24 @@
 #include <algorithm>
 #include <cstddef>
 #include <vector>
+#include <glm/vec3.hpp>
 
 namespace vibe::ramp_wall {
+
+// Indices in world_.aabbs. Walkers use these bounds, while Jolt has
+// the actual wall faces. A diagonal run of boxes forms a staircase.
+struct WalkBoxes {
+    size_t begin=0,end=0;
+    bool contains(size_t index) const { return index>=begin && index<end; }
+};
+extern WalkBoxes walk_boxes;
+
+// A stretch of the generated parapet for the live wall slide test.
+struct SlideLine {
+    glm::vec3 face{}, along{}, normal{};
+    float score=-1.f;
+};
+extern SlideLine slide_line;
 
 constexpr float kStep      = 0.5f;     // the samples across, metres apart, from the ramp's asphalt edge outward
 constexpr float kWindow    = 2.0f;     // a fall is measured over this much ground across ...
@@ -24,6 +40,27 @@ constexpr float kBury      = 0.5f;     // the face goes this far into the lower 
 constexpr float kParapet   = 0.85f;    // the parapet's height over the wall's top ...
 constexpr float kParapetW  = 0.35f;    // ... and its width
 constexpr float kRoadClear = 6.2f;     // the face stands this far from the other road's centre line (a highway's asphalt ends at 5.5)
+
+// Each pair of stations shares exactly the same vertices at the join.
+// Only the two terminals have faces perpendicular to the road.
+struct Section {
+    glm::vec3 inner, parapet, outer;
+    float foot, top;
+    static glm::vec3 at(glm::vec3 q,float y) { return {q.x,y,q.z}; }
+    template<class Quad> void cap(glm::vec3 end,Quad&& quad) const {
+        // A diagonal across both parts would block the shoulder at bumper height.
+        quad(at(inner,foot),at(outer,foot),at(outer,top),at(inner,top),end);
+        quad(at(parapet,top),at(outer,top),at(outer,top+kParapet),at(parapet,top+kParapet),end);
+    }
+    template<class Quad> void join(const Section& b,glm::vec3 outward,Quad&& quad) const {
+        const glm::vec3 up(0,1,0);
+        const float h=top+kParapet, bh=b.top+kParapet;
+        quad(at(inner,top),at(b.inner,b.top),at(b.parapet,b.top),at(parapet,top),up);
+        quad(at(parapet,top),at(b.parapet,b.top),at(b.parapet,bh),at(parapet,h),-outward);
+        quad(at(parapet,h),at(b.parapet,bh),at(b.outer,bh),at(outer,h),up);
+        quad(at(outer,foot),at(b.outer,b.foot),at(b.outer,bh),at(outer,h),outward);
+    }
+};
 
 struct Wall {
     bool  on = false;

@@ -369,7 +369,10 @@ bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse
         panel=glm::smoothstep(0.8f,1.65f,span);
     }
     const float radius = 0.18f+(0.32f+0.26f*panel)*std::sqrt(load);
-    const float paint = std::clamp(0.8f*load+0.07f*slip,0.0f,1.0f);
+    // Sliding work scales with both the tangential speed and the
+    // normal impulse. A passing brush leaves a faint scuff even at speed.
+    const float rub=load*std::clamp(slip,0.f,25.f);
+    const float paint = std::clamp(0.8f*load+0.10f*rub,0.0f,1.0f);
     const float fold = (0.028f+0.052f*panel)*load*load;
     Mark* mark = nullptr;
     for (auto& m : state.marks)

@@ -590,7 +590,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             if (const auto* entry = S.cache_mesh(allocator_, g.mesh)) {
                 P.c = glm::uvec4(entry->ifirst, entry->vfirst, 0u, 0u);
                 flags |= 8u;
-                if (relief_out_of_prepass && (g.tex_albedo == 1 || g.tex_albedo == 4)) flags |= 16u;
+                if (part_relief_depth(g, relief_out_of_prepass)) flags |= 16u;
                 P.b.w = flags;
                 PartCullState::PartInst& I = inst[n];
                 I.model = g.xf;

@@ -674,9 +674,9 @@ Car::GroupStats Car::step_group(float dt, Car* const* cars, World* const* worlds
             if (!a || !b) continue;
             result.edge[j][i].glancing=a->glancing;
             result.edge[j][i].spatial=a->spatial;
+            result.edge[j][i].centred=a->centred;
             if (glm::dot(a->normal,a->normal)<.9f) continue;
             result.edge[j][i].staggered=a->staggered;
-            result.edge[j][i].centred=a->centred;
             const auto p=cars[j]->com()+cars[j]->R_*a->here;
             const auto q=cars[i]->com()+cars[i]->R_*b->here;
             if (glm::distance(p,q)>.08f) continue;
@@ -762,6 +762,7 @@ Car::GroupStats Car::step_group(float dt, Car* const* cars, World* const* worlds
                 glm::any(glm::lessThan(box[j].outer_hi+shift,box[i].outer_lo))) {
                 result.edge[i][j].glancing=false;
                 result.edge[i][j].spatial=false;
+                result.edge[i][j].centred=false;
                 continue;
             }
             auto& stats=result.edge[i][j];
@@ -802,11 +803,13 @@ Car::GroupStats Car::step_group(float dt, Car* const* cars, World* const* worlds
                 patch.peer = cars[there]->contact_id_;
                 patch.glancing = stats.glancing;
                 patch.spatial = stats.spatial;
+                // A folded nose can rebound without impulse for a tick.
+                // Keep its paired rails while the same outlines overlap.
+                patch.centred = stats.centred;
                 if (!stats.contacts) return;
                 patch.here = glm::transpose(c.R_)*(stats.anchor-c.com());
                 patch.normal = normal;
                 patch.staggered = stats.staggered;
-                patch.centred = stats.centred;
             };
             remember(i,j,stats.anchor_normal);
             remember(j,i,-stats.anchor_normal);
@@ -1123,6 +1126,14 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
                 if (!axis_test(glm::normalize(base+tangent)) || !axis_test(glm::normalize(base-tangent))) return;
             }
         }
+        // A long flank can rotate through the gap between sampled
+        // axes. Before separating the chassis, check both actual outlines.
+        if (level && least>.045f && (flank() || yawCos<.95f)) {
+            const auto across=glm::cross(road_up,n);
+            const auto forward=n;
+            for (const Car* car : {this,&b})
+                if (!car_edge::outline_axes(car->x_.data(),car->ns_,across,forward,axis_test)) return;
+        }
     }
 
     // When a body climbs or rolls, two crossing edges can have their
@@ -1136,8 +1147,14 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
     // A pitched corner can also clear the sill on rebound without
     // reaching the roll threshold. Check the actual surfaces before
     // pushing already separating vehicles apart a second time.
-    else if (level && least>.085f && (yawCos<.95f || (yawCos<.985f && !stats.centred)) &&
-             glm::dot(v_cm_-b.v_cm_,n)<=0)
+    // A recovering roll can bring the centres slowly together even
+    // while the corners are moving apart. If the end rails were never
+    // loaded, don't introduce a guard behind that tilted corner.
+    // Paired front rails protect an aligned nose only while that nose
+    // is still the contact face. The departing flank can clear it.
+    else if (level && least>.085f && (yawCos<.95f || (yawCos<.985f && (!stats.centred || flank()))) &&
+             (glm::dot(v_cm_-b.v_cm_,n)<=0 ||
+              (!offsetEnds && !stats.centred && !approach && glm::dot(R_[1],b.R_[1])<.98f)))
         stats.spatial=true;
     if (stats.spatial && least>.035f) {
         if (glm::dot(stats.anchor_normal,stats.anchor_normal)>.99f &&
@@ -1433,7 +1450,12 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
                     // A long chassis can flex several centimetres between
                     // pillars. Keep the point on its exposed support line
                     // when the leading pillar alone would apply a long lever.
-                    const float band=offsetEnds ? .015f:std::max(M_,b.M_)>=10000.f && best>.35f ? .045f:.012f;
+                    // Once the guard bottoms out, its leading pillar
+                    // must carry the load. Otherwise each side can give
+                    // away another 45 mm and then snap back in one step.
+                    float band=offsetEnds ? .015f:.012f;
+                    if (!offsetEnds && std::max(M_,b.M_)>=10000.f && best>.35f)
+                        band+=.033f*(1.f-glm::smoothstep(.030f,.065f,least));
                     for (size_t j=i&2u;j<c.ns_;j+=4) for (size_t k : {j,j+1}) {
                         const auto d=c.x_[k]-c.x_[i];
                         const float width=glm::dot(d,u);
@@ -1661,7 +1683,9 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
         // A corner skating across the opposing bumper can slide before
         // the metal folds together. Keep the vertical bite of the rails,
         // including a nose riding up under a trapped car.
-        float mu = end_contact ? .25f : car_response::friction(slip,depth,guard);
+        // A flexible skin can overlap the original outline without
+        // hooking the rails. Only the loaded part of the travel grips.
+        float mu = end_contact ? .25f : car_response::friction(slip,depth-clearance,guard);
         if (end_contact && offsetEnds && !squeeze && !hooked && s.ramp == 0) {
             const float across = std::abs(glm::dot(tangent,u));
             const float scrape = std::min(mu,car_response::friction(across,depth,guard));
@@ -2066,6 +2090,14 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
          k.other = c.other; k.ground = c.ground; k.touching = c.depth > -0.03f;
         const glm::vec3 v = v_at(c.p - org_) - vo;
         const float closing = -glm::dot(v, k.n);
+        const float slide=glm::length(v+k.n*closing);
+        // A panel running along a wall has less bite than a corner
+        // digging into it. Preserve the normal reaction and the grip
+        // of a square hit, a low-speed rub or a tyre tripping on a kerb.
+        if (shove_ && !c.other && std::abs(k.n.y)<.5f && slide>2.f) {
+            const float skim=glm::smoothstep(3.f,7.f,slide/std::max(1.f,std::abs(closing)));
+            k.mu=glm::mix(k.mu,std::min(k.mu,car_response::friction(slide,0,false)),skim);
+        }
         // THE BODY'S OWN GRIP (2026-12-07, cage_car.h body_grip_mu): on the ground (not a standing face) the
         // surface's, less on a panel lying flat, more where the point struck hard (it digs in and levers the car
         // over it). Before: the tyres' surface share x the ground's 0.5 everywhere (car_body_grip 0).
@@ -2085,7 +2117,7 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
             k.body_mu = true;
         }
         cc_.push_back(k);
-        Hit h; h.point = c.p; h.normal = -k.n; h.closing = closing; h.slide = glm::length(v + k.n * closing); h.fresh = closing > 1.0f;
+        Hit h; h.point = c.p; h.normal = -k.n; h.closing = closing; h.slide = slide; h.fresh = closing > 1.0f;
         {   // (a blow only where the body did not touch last step: a car that lies against something, or
             //  rocks in a wedge, is not dented again and again by its own contact - the damage bent the cage
             //  at every step of such a contact before)
@@ -2379,6 +2411,9 @@ void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
                     B.w += dyaw * fraction / h;
                 }
             }
+            // With no penetration this pass moved neither car. Repeating
+            // the same face and node tests cannot change the measured gap.
+            if (worst == 0.f || !apply) break;
             // (round 8: the other car's crushed face's corners against the cage's own box were tried too - the two passes fought, pushed each
             //  other in turn and pumped speed in: a 60 % offset threw the struck car off at 50 m/s. The cage's points against its box alone.)
         }
@@ -2672,6 +2707,21 @@ void Car::substep(float h, bool first) {
     // Measure both axes. Both ends of a whole axle can collapse together.
     const auto [low,high]=std::minmax_element(std::begin(scale_),std::end(scale_));
     const float transfer=glm::smoothstep(.04f,.25f,*high-*low);
+    static const bool no_abs = std::getenv("VIBE_CAR_ABS") != nullptr && std::getenv("VIBE_CAR_ABS")[0] == '0';
+    const bool abs_on=P_.abs>0 && !no_abs && (!tune_.active || tune_.abs_level>0) && brake_>.01f && !burnout_;
+    // On split grip the stronger brake can yaw the car before either
+    // wheel locks. Ease pressure only on the side driving that rotation.
+    // Account for the driver's turn and reverse travel.
+    float brake_yaw=0,split_braking=0;
+    if (abs_on && hand_<.01f && d.stability>0 && std::abs(v_fwd)>4.f && tyre::stability_on() &&
+        (std::abs(surf_grip_[0]-surf_grip_[1])>.1f || std::abs(surf_grip_[2]-surf_grip_[3])>.1f)) {
+        const float base=std::max(.8f,std::abs(d.wheel_pos[2].z-d.wheel_pos[0].z));
+        const float error=glm::dot(w_,up)-steer_*v_fwd/base;
+        brake_yaw=v_fwd>0 ? error:-error;
+        const float split=std::max(std::abs(surf_grip_[0]-surf_grip_[1]),std::abs(surf_grip_[2]-surf_grip_[3]));
+        split_braking=glm::smoothstep(.1f,.45f,split)*glm::smoothstep(4.f,10.f,std::abs(v_fwd))*
+            glm::smoothstep(.1f,.6f,brake_);
+    }
     for (int wi = 0; wi < 4; ++wi) {
         Wheel& W = wheel_[wi];
         W.contact = on[wi]; W.len = len[wi]; W.load = F[wi];
@@ -2705,7 +2755,15 @@ void Car::substep(float h, bool first) {
         // its dent. The brakes can hold it against that torque.
         wspin_[wi] += (drive_[wi]+F[wi]*rim[wi].arm) / Iw * h;
         const float circuit=std::min(corner_[wi].fluid,corner_[3-wi].fluid);
-        float tb=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear)*brake_*abs_[wi]*(1.f-corner_[wi].brake)*circuit;
+        const float request=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear)*brake_;
+        const int opposite=wi^1;
+        const float pull=(wi%2 ? -brake_yaw:brake_yaw);
+        if (pull>.025f && request>0 && on[wi] && on[opposite] && surf_grip_[wi]>surf_grip_[opposite]+.1f) {
+            const float relief=split_braking*glm::smoothstep(.025f,.115f,pull);
+            const float balanced=mu_*glm::mix(surf_grip_[opposite],surf_grip_[wi],.45f)*F[wi]*radius;
+            abs_[wi]=std::min(abs_[wi],glm::mix(1.f,std::clamp(balanced/request,.05f,1.f),relief));
+        }
+        float tb=request*abs_[wi]*(1.f-corner_[wi].brake)*circuit;
         if (burnout_) tb = wi < 2 ? d.brake_torque : 0.0f;
         tb*=corner_[wi].brake_factor();
         if (wi >= 2) tb += (old_hand ? d.handbrake_torque : std::min(d.handbrake_torque, hand_max_)) * hand_;
@@ -2865,8 +2923,7 @@ void Car::substep(float h, bool first) {
         // the brake is eased (fast), under it given back (slower) - the wheel is held about its best slip, never
         // locked. Off under 2 m/s (the car is let stop) and with the brake off.
         {
-            static const bool no_abs = std::getenv("VIBE_CAR_ABS") != nullptr && std::getenv("VIBE_CAR_ABS")[0] == '0';
-            if (P_.abs > 0.0f && !no_abs && (!tune_.active || tune_.abs_level>0) && brake_ > 0.01f && std::abs(vl) > 2.0f && !burnout_) {
+            if (abs_on && std::abs(vl) > 2.0f) {
                 const float kap = (wspin_[wi] * radius - vl) / std::abs(vl) * (vl > 0.0f ? 1.0f : -1.0f);      // (under 0: the wheel turns slower than the road)
                 const float tgt = -std::max(P_.abs_slip*(tune_.active ? 1.36f-.12f*tune_.abs_level:1.f), 0.02f);
                 abs_[wi] = std::clamp(abs_[wi] + h * P_.abs * 30.0f * (kap - tgt) / -tgt * (kap < tgt ? 1.0f : 0.25f), 0.05f, 1.0f);
@@ -2974,6 +3031,10 @@ void Car::substep(float h, bool first) {
         static const bool old_feel = std::getenv("VIBE_OLD_TYRE_FEEL") != nullptr;
         if (old_feel) { st.band = 0.2f; st.linear = 8.0f; }
         else { st.band = 1.0f; st.linear = 5.0f; st.cap = 5.0f; }
+        // Use the remaining lateral grip before a brake pull turns
+        // into a spin. The same combined-slip limit still applies.
+        st.band=glm::mix(st.band,.04f,split_braking);
+        st.linear=glm::mix(st.linear,12.f,split_braking);
         const float yaw = glm::dot(w_, up);
         stab_now_ = tyre::stability_yaw(st, v_rear, v_front, yaw, glm::length(v_cm_), thr, support);
         if (stab_now_ != 0.0f) {

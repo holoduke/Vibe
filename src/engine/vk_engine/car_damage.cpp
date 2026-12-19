@@ -228,7 +228,7 @@ bool VulkanEngine::CarDamageState::hit(const JeepState& J, glm::vec3 p, glm::vec
 // scrape's 0.6 s again every 0.3 s while it lasts, as loud as it is fast. The clips are made in code
 // (engine/crash_synth.h) the first time. VIBE_NO_CRASH_SOUND=1: none. VIBE_LOG_CAR_DAMAGE=1 tells.
 void VulkanEngine::CarDamageState::sound(WorldSound& world, AudioEngine& audio, float dt) {
-    bang_wait -= dt; scrape_wait -= dt;
+    bang_wait -= dt; crash_wait -= dt; scrape_wait -= dt;
     if (bangs.empty()) return;
     static const bool off = std::getenv("VIBE_NO_CRASH_SOUND") != nullptr;
     Bang hard{ glm::vec3(0.0f), 0.0f, 0.0f }, slid = hard;
@@ -256,12 +256,14 @@ void VulkanEngine::CarDamageState::sound(WorldSound& world, AudioEngine& audio, 
     }
     if (sounds < 0) return;
     auto rnd = [&]() { sound_rng ^= sound_rng << 13; sound_rng ^= sound_rng >> 17; sound_rng ^= sound_rng << 5; return sound_rng; };
-    if (hard.closing > 1.0f && bang_wait <= 0.0f) {
-        const bool crash = hard.closing > 4.0f;
+    // A light knock should not mute a harder impact that follows it.
+    const bool crash = hard.closing > 4.0f;
+    if (hard.closing > 1.0f && (crash ? crash_wait:bang_wait) <= 0.0f) {
         const ClipID id = crash ? ClipID(int(ClipID::CarCrash1) + int(rnd() % 3u)) : ClipID(int(ClipID::CarKnock1) + int(rnd() % 2u));
         const float vol = crash ? glm::clamp(0.35f + 0.65f * (hard.closing - 4.0f) / 12.0f, 0.35f, 1.0f) : glm::clamp(0.25f + 0.15f * hard.closing, 0.25f, 0.85f);
         world.play_at(id, hard.p, vol, 0.10f, 0.05f);
         bang_wait = crash ? 0.15f : 0.4f;       // (a car held against a wall knocks, it does not rattle)
+        if (crash) crash_wait=bang_wait;
         if (crash) { ++crash_seq; crash_p = hard.p; }      // (THE CROWD: people near look - npc_world.cpp)
         if (g_log()) log::infof("[car damage] sound: a %s at %.1f m/s, volume %.2f", crash ? "crash" : "knock", double(hard.closing), double(vol));
     }

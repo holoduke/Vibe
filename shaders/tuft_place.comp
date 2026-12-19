@@ -48,6 +48,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "heath_region.glsl"       // THE HEATH: where the plume grass, the heather and the rusty tussocks grow (heath_cover), their colours
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
 #include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
+#include "northbank_bounds.glsl"
 #include "river_bank.glsl"         // THE STONY STREAM BANKS (src/engine/river_bank.h is its C++ twin): no grass on them, river stones
 #include "flora_community.glsl"     // THE WILD FLORA: the plant communities (src/engine/flora_community.h is its C++ twin)
 layout(set = 0, binding = 5) uniform sampler2D u_rules;                            // long grass: density (0 = none), dryness, -, -
@@ -516,6 +517,7 @@ void carpet_place(uint PB, uint idx) {
     nf_setup();
     const bool home = on_tile(xz);
     if (!home && !nf_inside(xz)) return;
+    if (circuit_bounds(xz)) return;
     // the near-field bake's alpha 0 = cut out (a road, its verge, a building, paving, a deck): none there
     float nfa = g_nf_ok && nf_inside(xz) ? texelFetch(u_near, ivec2(floor(xz - g_nf_org + 0.5)), 0).a : 1.0;
     if (nfa < 0.5 / 255.0) return;
@@ -1126,6 +1128,7 @@ void main() {
             dkind = r < p_sto ? 7 : (r < p_sto + p_peb ? 2 : (r < p_sto + p_peb + p_grit ? 6 : (r < p_sto + p_peb + p_grit + 0.05 * autumn ? 1 : -1)));
         }
         if (dkind < 0) return;
+        if ((dkind == 2 || dkind == 6 || dkind == 7) && circuit_bounds(xz)) return;
         grows = 1.0;
     } else
     if (P_CAP.w > 0.5 && home) {

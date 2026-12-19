@@ -161,23 +161,22 @@ def sticker(mat,fn,x0,y0,x1,y1,out,n=1,m=1):
 
 
 def number(digits,fn,out,height,mat):
-    # Inclined block numerals laid out on the actual curved surface.
-    paths = {'8':'abcdefg','2':'abged','7':'abc'}
+    # Keep every car's mesh identical. The game paints the seven segments
+    # per digit (0 tens, 1 units) and Blender previews the works livery.
+    paths = {'8':'abcdefg','2':'abdeg','7':'abc'}
     segs = [(0,.46,.51,.46),(.47,.46,.47,0),(.47,0,.47,-.46),
             (0,-.46,.51,-.46),(.04,0,.04,-.46),(.04,.46,.04,0),(0,0,.51,0)]
     for i,d in enumerate(digits):
-        for ch in paths[d]:
-            x,y,a,b = segs[ord(ch)-97]
+        for ch,(x,y,a,b) in zip('abcdefg',segs):
+            slot = 'seg'+str(i+2-len(digits))+ch
+            palette[slot] = palette[mat if ch in paths[d] else D]
             w,h = (.055,0) if x==a else (0,.056)
             if x==a:
                 # Meet the horizontal strokes without coplanar overlap.
                 y-=.055
-                b+=.055 if b==0 or d!='7' else -.055
-                if d=='7':
-                    if y<0: y=0
-                    else: b=0
+                b+=.055
             base = .63*(i-(len(digits)-1)/2)-.255
-            sticker(mat,lambda s,t:fn(height*(s+base+.14*t),height*t),x-w,y-h,a+w,b+h,out,2,2)
+            sticker(slot,lambda s,t:fn(height*(s+base+.14*t),height*t),x-w,y-h,a+w,b+h,out,2,2)
 
 
 def wing(y,z,half,chord,lift,mat=C,sweep=.06):
@@ -309,7 +308,8 @@ def formula():
         for mat,u,v in [(D,.09,.38),(L,.4,.48)]:
             grid(mat,3,36,lambda i,j:(s*mix(u,v,i)*section(.55+1.79*j)[0],
                  .55+1.79*j,crown(.55+1.79*j)+.003),Z)
-    number('8',lambda x,u:(x,1.8-u,crown(1.8-u)+.009),Z,.38,W)
+    grid(D,2,12,lambda i,j:(.28*(i-.5),1.58+.44*j,crown(1.58+.44*j)+.006),Z)
+    number('8',lambda x,u:(-x,1.8-u,crown(1.8-u)+.010),Z,.38,W)
     box(C,(0,.02,.132),(.63,1.15,.064))
     seat(0,-.077,.218)
     beam(T,(0,.602,.487),(0,.421,.636),.074)
@@ -606,6 +606,7 @@ def coupe():
         for j in range(3):
             tube(T,[front(s*(.61+.247*i/7),.222+.069*j)+Y*.025 for i in range(8)],.009,8)
         tube('light_lens',[front(s*(.571+.282*i/8),.486-.045*i/8)+Y*.022 for i in range(9)],.012)
+    grid(D,10,8,lambda i,j:lift(.412*(i-.5),1.62+.33*j,.012),Z)
     number('27',lambda u,v:lift(-u,1.785-v,.017),Z,.28,W)
     part('Radiator and splitter')
     def grille(u,v):

@@ -162,7 +162,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-18. [Transport tests](../tests/test_net_session.cpp) run a host, a driver and an observer over local ENet sockets with packet loss and delay. They cover driver replacement, conflicting claims, loss of the host and the return to discovery after a solo event.
 
-- 2026-12-18. [Northbank race formats and controls](systems/racing-and-flight.md#northbank-cup) cover six GTs, qualifying, three rounds of points, pit service and a safety car. The [weekend rules](../src/game/race_weekend.h) keep drivers separate from grid slots.
+- 2026-12-19. [Northbank race formats and controls](systems/racing-and-flight.md#northbank-cup) cover six-car Formula and GT grids, qualifying, three rounds of points, pit service and a safety car. The [weekend rules](../src/game/race_weekend.h) keep drivers separate from grid slots.
 
 - 2026-12-18. [Crash damage and replay](systems/racing-and-flight.md#crash-damage) cover offset bonnet folds, detachable grilles, damaged differentials, tyre flat spots and three replay cameras. [Wall tests](../tests/test_cage_crash.cpp) compare permanent distortion at 30, 80 and 180 km/h.
 

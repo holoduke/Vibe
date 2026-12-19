@@ -16,6 +16,12 @@ Each driven car stores the latest steering request. At the start of every 120 Hz
 
 [Corner damage](../src/engine/car_corner.h) tracks the upper and lower arms, steering link and damper separately. A pulled shaft removes its torque path. A torn hose drains the diagonal brake circuit. A pinched gearbox loses upper ratios before it loses all drive. The motor's existing share of the core mass moves against the remaining mounts within a travel stop. Spring and damping impulses return to the cradle.
 
+## Braking across a shoulder
+
+When the tyres on one side find less grip under braking, the [solver](../src/engine/cage_car.cpp) compares the car's turn rate with the turn requested at the rack. If the higher-grip side pulls the car around, ABS eases that side's service brake. The brush tyre stability controller responds earlier to a developing slide, subject to the existing grip limit. The intervention fades at low speed and requires both ABS and stability assistance. Pulling the handbrake disables it.
+
+Run `--tests=splitbrake` for the saloon, hatchback, pickup, Apex and Comet. The test begins at 28 m/s and measures lateral displacement, heading, peak turn rate and remaining speed after 1.5 seconds of full braking. It compares uniform grip, a slippery strip under either side and a very slippery strip under the left wheels.
+
 ## Shifting and wheel damage
 
 The automatic gearbox compares driven wheel speed with road speed before an upshift. Each connected shaft contributes according to its tyre's rolling radius. Wheelspin alone cannot trigger a shift. An automatic change starts on a physics tick boundary. Opening the clutch lets the flywheel coast independently. As the clutch closes, a limited torque brings the wheels and crank back into sync.
@@ -52,6 +58,32 @@ On Northbank the tyre rows show the [most serious mechanical fault](../src/engin
 
 The [circuit driver](../src/game/race.h) follows the pit lane past the wall, aims for 16 m/s on a clear exit and queues behind slower cars. It rejoins the racing line at the end of the taper. This affects computer steering only.
 
+## Sliding along concrete walls
+
+The interchange [retaining walls](../src/engine/ramp_wall.h) use the same vertices for drawing and vehicle contact. Walkers still use bounds around each two-metre section. Those bounds stay out of both the streamed physics cells and the car's nearby obstacle list. The shelf and upright have separate end faces, leaving room on the shoulder. The inner skirt under the asphalt is visual only.
+
+The driven car collects neighboring static triangles in one Jolt query. It checks shared edges after all nearby cells have reported their faces. This keeps the joints between sections from catching a sliding bumper, including where a wall crosses a cell boundary. Exposed ends, posts and other vehicles retain their collisions.
+
+A fast shallow scrape reduces friction along a vertical wall while preserving the force across it. Between two cars, a flexible panel can deflect before the structures interlock. Paint abrasion depends on both sliding speed and the impulse pressing the surfaces together.
+
+Run `--tests=wallslide,rampwall,car_wall,cage_crash` to compare glancing and end impacts. The slide test brings six cars up to 100 km/h and releases them before the wall. It checks contact speed, forward motion and permanent deformation. For a live run use `VIBE_TEST_JEEP=0,0 VIBE_TEST_BREAK=270,100,wall@6 VIBE_LOG_CAR_DAMAGE=1` for 800 frames. The angle is measured from the wall. The test reports speed along the wall and away from it after 0.6 seconds.
+
+## Race contacts
+
+The driven car uses the [Northbank road profile](../src/engine/northbank_surface.h) for wheel and body contacts on the circuit. The terrain grid samples every 2 m, the same distance as one ripple of the rumble strip. A wheel uses the strip height and the slope across 32 cm of pavement. The chassis checks the road under each candidate contact so an internal edge of a terrain triangle cannot catch the front wing. Concrete carries tyre grip right to the end of the bevel. Gravel, guardrails and other cars retain their own responses. Road sparks start when an underside probe passes into a hard surface and fade in over the first 15 mm.
+
+Run `--tests=racekerb,crashfx,roadbake` for the Apex 8 at 35, 60 and 75 m/s, spark onset and the geometry of all 16 strips. For the live check, run 4,000 frames with `VIBE_TEST_RACE=northbank-kerb VIBE_LOG_RACE=1 VIBE_LOG_CRASHFX=1`. The Apex 8 starts ahead of traffic, takes two left curbs and moves across for the right. The race log records wheel lift, engine health, strut damage, chassis deformation and lost parts. The scrape log records the closest probe clearance and road spark rate.
+
+The [race field](../src/engine/race_field.h) advances the player's car and occupied rivals on the 120 Hz physics clock during the countdown, the race and the finish. Before each tick it groups cars close enough to meet, including a third car within reach of either of the first two. Each group shares the solver's smaller collision steps. Distant cars advance independently. A pair of active racers has no extra traffic box or scripted shove. The player keeps scene queries and each rival keeps its track heights and guardrails. Leaving the driver's seat or disabling soft pairs restores the separate simulations.
+
+The solver transfers momentum through the actual points of contact. The race keeps each car's panel dents, bent chassis, broken attachments and wheel faults. Computer drivers budget more braking distance for damaged running gear, back off behind moving traffic and leave a path around a stopped car. Passing also pauses under a local speed restriction or the safety car.
+
+For each pair the game sums the transferred impulse during the first 180 ms of a collision. Dividing the magnitude by the lighter car's mass gives the larger change in speed attributable to that exchange. On the Northbank racing surface, over 5 m/s calls a local yellow and over 11 m/s calls the safety car. Those are gameplay thresholds. Spins, rollovers and stranded cars still use the existing race control checks.
+
+[Road and race contacts](../src/engine/car_impact_pulse.h) use the velocity at the contact point and the pair's impulse to trigger sounds and debris. A gap over 100 ms separates impacts. A new approach after 50 ms of light rubbing can also register a second blow while the panels remain in contact. Run `--tests=impactpulse` for a light brush, a hard secondary hit and a road collision sampled at different frame rates.
+
+Run `--tests=racefield` for player and rival impacts, three cars in a queue at different render cadences, and passing decisions. With `VIBE_LOG_RACE=1`, set `VIBE_TEST_RACE` to `northbank-contact` or `contact` for an offset rear hit on asphalt or dirt. Use `northbank-pileup` for a stopped car ahead of two moving cars. These runs set the approach positions and speeds four seconds after the start. The log reports contact speed, change in velocity, maximum cage displacement and the mask of lost parts. Allow 4,000 frames to see the safety car return.
+
 ## Shape and contact
 
 The four longitudinal rails have six [bending joints](../src/engine/car_crash_members.h) each. A joint measures the change in direction between neighbouring sections relative to the factory shape. It resists further bending under load and weakens the adjacent sections in compression as a kink develops. The resistance falls away as the bay packs solid. A parked or reloaded car retains its bends through the saved node positions.
@@ -64,7 +96,9 @@ For offset rear impacts, the contact normal turns outward by up to 15 degrees to
 
 Each impact distributes work between adjacent panel points. An oblique corner strike can span two faces. A diagonal door strike reaches the bumper only in the end bay. The solver reads panel depth with the same weights that distribute the work. On a roof landing the upper sheet can cave in against its supports. At a crossing, the sill limits overlap once a striking nose has pushed past the recessed door.
 
-When a car tilts or slides across a second rail, the [edge tests](../src/engine/car_edge_sweep.h) include crossings between projected edges. The solver retains the direction of the contact on both cars through a short gap. The overlap in the test report is the largest depth measured by the collision solver before its position correction. It does not measure rendered mesh overlap or cabin crush.
+During a side or oblique impact the initial angular search can miss the direction of a long bent side. If that search reports more than 45 mm of overlap between level bodies, the [edge tests](../src/engine/car_edge_sweep.h) also check the normals of both deformed convex outlines in the road plane. A separating edge can rule out contact. On heavy equipment, a flexing guard shares a shallow strike between pillars. As the guard compresses, the leading pillar takes more of the load. During frontal rebound the solver remembers which rails met through a brief pause in force, so an already folded corner cannot suddenly strike again at full depth.
+
+When a car tilts or slides across a second rail, the edge tests include crossings between projected edges. While a tilted car recovers, its centre may still be approaching slowly even though the corners have cleared. If the end rails have no established contact, the solver checks the tilted surfaces in three dimensions before applying a deep contact. The overlap in the test report is the largest depth measured by the collision solver before its position correction. Rendered panels and cabin crush have separate measurements.
 
 ## Saves and multiplayer
 
@@ -88,7 +122,7 @@ The `[squeeze]` and `[offsetimpact]` checks cover rear lift and repeated impacts
 
 ## Comparing fleet impacts
 
-Run `--tests=tilted,kerbroll,runout,wheelhouse,shapeexport,handover,carreview` for focused checks. The longer tests are opt-in. The [impact map](../tests/car_impact_map.inl) runs each ordered pairing through 18 headings and offsets at each of 24, 36 and 14 m/s. Set `VIBE_IMPACT_PACE=9` to move the target along its heading at 9 m/s. The run-up compensates for that motion. Both vehicles use brush tyres by default. Set `VIBE_IMPACT_TYRE=0` for the original tyre model. With no range setting only the first crossing runs.
+Run `--tests=outline,tilted,kerbroll,runout,wheelhouse,shapeexport,handover,carreview` for focused checks. The longer tests are opt-in. The [impact map](../tests/car_impact_map.inl) runs each ordered pairing through 18 headings and offsets at each of 24, 36 and 14 m/s. Set `VIBE_IMPACT_PACE=9` to move the target along its heading at 9 m/s. The run-up compensates for that motion. Both vehicles use brush tyres by default. Set `VIBE_IMPACT_TYRE=0` for the original tyre model. With no range setting only the first crossing runs.
 
 In PowerShell, from the repository root with a built test executable, use
 
@@ -99,6 +133,8 @@ $env:VIBE_IMPACT_RANGE='0,54'
 ```
 
 Add `-Baseline ./build/previous.log` to compare matching cases or open [the template](../tools/dev/impact_map.html) and select the logs. Each square shows the largest selected reading for one ordered pair. The buttons below the map compare individual cases with the same speed, tyre, heading and offset. The 120 mm flag helps find unusual overlaps. The focused tests have their own limits. Select a cell to reproduce one combination with `VIBE_IMPACT_PAIR` and `VIBE_IMPACT_RANGE`. Add `VIBE_IMPACT_TRACE=1` for per-tick contact details. Clear these variables before a new full run.
+
+To repeat a selection, open **Save a set of impacts to run again** below the map. The download can include the cases above 120 mm in either run, the current peak per pair or everything matching the filters. Set `VIBE_IMPACT_REPLAY` to the downloaded log path when running `[.impactmap]`. This takes precedence over the range and pair filters. The test checks the vehicle names and approach against the fleet and uses each record's own tyre and target speed. Clear the variable after replay. A log can also contain complete `[impact]` lines selected directly from multiple runs.
 
 | Test filter | What it exercises |
 | --- | --- |
@@ -111,7 +147,9 @@ Add `-Baseline ./build/previous.log` to compare matching cases or open [the temp
 
 These are repeatable game scenarios. The structure, tyre and failure thresholds have no calibration against instrumented crash tests.
 
-The collision sweep crossed all 529 ordered vehicle pairs with 54 configurations per tyre and target speed. Each of the 114,264 current runs registered a collision impulse, stayed finite and completed without a solver reset. The original build was measured with stationary targets and the original tyres only. Use that row for a direct comparison.
+In the Northbank pile-up, two rivals made contact at 32.83 m/s closing speed. Their exchange crossed the local yellow and safety-car thresholds on consecutive frames. The player reached the second car at 16.07 m/s relative speed. The maximum permanent displacement measured 0.45 seconds after staging was 321 mm on the first car, 515 mm on the middle car and 420 mm on the player's car. The other three cars still measured zero at that sample. The safety car deployed and withdrew without a physics reset.
+
+The collision sweep crossed all 529 ordered vehicle pairs with 54 configurations per tyre and target speed. Each of the 114,264 runs in the first sweep registered a collision impulse, stayed finite and completed without a solver reset. The original build was measured with stationary targets and the original tyres only. Use that row for a direct comparison.
 
 | Tyres and target speed | Impacts | 95th percentile overlap | Largest overlap | Above 120 mm |
 | --- | ---: | ---: | ---: | ---: |
@@ -121,7 +159,36 @@ The collision sweep crossed all 529 ordered vehicle pairs with 54 configurations
 | Original, 9 m/s | 28,566 | 73.1 mm | 127.1 mm | 15 |
 | Brush, 9 m/s | 28,566 | 72.9 mm | 137.4 mm | 17 |
 
-The largest remaining overlap was the Apex8 striking the muscle car at 14 m/s, with the target moving at 9 m/s on a 165° heading and a −0.75 m offset. Reproduce it with brush tyres, `VIBE_IMPACT_PACE=9`, `VIBE_IMPACT_RANGE=51,1` and `VIBE_IMPACT_PAIR=21,2`. Some individual cases deteriorated even as the fleet totals improved. Replaying all 48 current cases above 120 mm with the shared test executable reproduced every reported field.
+In that first sweep, the largest overlap was the Apex8 striking the muscle car at 14 m/s, with the target moving at 9 m/s on a 165° heading and a −0.75 m offset. Reproduce it with brush tyres, `VIBE_IMPACT_PACE=9`, `VIBE_IMPACT_RANGE=51,1` and `VIBE_IMPACT_PAIR=21,2`.
+
+### Follow-up on glancing impacts
+
+The repeat covered all 114,264 combinations on the revised solver. Every collision produced a positive impulse, remained finite and finished without a solver reset. The highest energy ratio was 0.99969. Each comparison matches the vehicles, their order, approach angle, offset, speeds and tyre model.
+
+| Tyres and target speed | Impacts | 95th percentile overlap | Largest overlap | Above 120 mm |
+| --- | ---: | ---: | ---: | ---: |
+| Original, stationary | 28,566 | 66.50 mm | 105.82 mm | 0 |
+| Brush, stationary | 28,566 | 66.51 mm | 106.64 mm | 0 |
+| Original, 9 m/s | 28,566 | 70.43 mm | 108.37 mm | 0 |
+| Brush, 9 m/s | 28,566 | 70.30 mm | 107.68 mm | 0 |
+
+Peak overlap decreased by more than 0.5 mm in 25,492 cases and increased by more than 0.5 mm in 9,724. The other 79,048 changed by at most 0.5 mm. The largest increase was an estate striking a stationary sports car at 14 m/s, 165° and −0.75 m on brush tyres. It went from 38.96 to 82.65 mm. The largest current overlap was the crash tender hitting a moving sports car at 36 m/s, 180° and −0.70 m on original tyres.
+
+Mean total correction fell from 82.00 to 76.66 mm against stationary targets and from 61.96 to 57.30 mm against moving targets. Six heavy collisions still accumulated over a metre of adjustments across the entire contact. The moving roller pair at 36 and 9 m/s reached 1.32 m of summed corrections with a peak instantaneous overlap of 62.94 mm.
+
+Of the original 48 cases above 120 mm, 42 involved the refueller and six involved the Apex8. After the changes to the projected outlines, guard flex and contact history, their mean peak overlap fell from 122.91 to 44.97 mm. Their worst overlap fell from 137.35 to 64.79 mm. The mean total position correction fell from 125.83 to 79.22 mm per collision. The Apex8 and muscle car retained their respective velocity changes of 15.67 and 8.14 m/s in the first 100 ms. Their peak overlap fell to 45.04 mm.
+
+The `[outline]` checks include ten pairs at the original angles and two degrees either side. One intermediate revision gave 134.64 mm when the ambulance and Comet27 turned away from each other. Releasing the paired front rails when contact moved to the flank brought it back to 46.44 mm. The `[tilted]` checks include the refueller hitting the roller at 36 m/s and 120°. Following the tilted surfaces through the second encounter reduced the peak from 154.36 to 47.29 mm.
+
+Across the separate 69 Jeep crossings the maximum was 59 mm. The 529 frontal pairs in `[.crashlab]` all produced a single host decision and reached at most 86.79 mm. All 368 rear impacts in `[.drivexfleet]` passed. The 184 with deformable panels averaged 39.15 mm and peaked at 71.77 mm.
+
+### Follow-up on performance and live racing
+
+Three runs of `[.skinbench]` on each build measured 840 ticks per group. With eight active cars the median of the three 95th percentiles was 2.61 ms before and 2.58 ms after. The revised solver ranged from 1.99 to 3.28 ms across the three runs. This spread is larger than the difference between medians. These figures cover physics alone.
+
+All six drivers completed two laps at Northbank with live engine sound. An earlier run during the background collision sweep logged 22 missed audio blocks for the player's engine. The run after the sweep finished logged none.
+
+### Earlier performance and damage checks
 
 One local `[.skinbench]` run timed 840 physics ticks per group. With one, two, four and eight active cars the respective 95th percentiles were 0.116, 0.405, 0.957 and 2.002 ms. The 99th percentiles were 0.130, 0.444, 1.270 and 2.215 ms. These timings exclude the renderer, audio and networking.
 

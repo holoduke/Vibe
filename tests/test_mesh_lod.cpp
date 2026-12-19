@@ -152,6 +152,17 @@ TEST_CASE("mesh_lod: levels prepared beforehand are taken once, by the same arra
 namespace {
 struct ShowPart { glm::vec3 bmin{0.0f}, bmax{1.0f}; glm::vec4 emissive{0.0f}; float show_m = 0.0f; };
 }
+TEST_CASE("Northbank gravel writes the displaced depth even with wall relief off", "[mesh_lod][ruts]") {
+    struct Part { glm::vec3 bmin, bmax; int tex_albedo; };
+    Part p{{1150,60,-3650},{1190,65,-3600},33};
+    CHECK(vibe::part_relief_depth(p,false));
+    CHECK(vibe::part_relief_depth(p,true));
+    p.tex_albedo=1;
+    CHECK_FALSE(vibe::part_relief_depth(p,false));
+    CHECK(vibe::part_relief_depth(p,true));
+    p={{0,0,0},{10,2,10},33};
+    CHECK_FALSE(vibe::part_relief_depth(p,true));
+}
 TEST_CASE("a part marked as fine detail is cut beyond its distance", "[mesh_lod][show]") {
     ShowPart p;
     p.bmin = glm::vec3(-4.0f, 0.0f, -4.0f); p.bmax = glm::vec3(4.0f, 2.0f, 4.0f);

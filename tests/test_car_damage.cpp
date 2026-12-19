@@ -48,6 +48,7 @@ TEST_CASE("Wheel repairs keep disc heat and only a tyre change clears punctures"
     h.spot.seed(3); h.spot.phase=2.2f;
     h.failures=WheelHistory::burst;
     CHECK(wheel_fault(s,0).severity==0);
+    CHECK(driving_damage(s)>.8f);
     h.strut=.55f; h.rod=.25f; h.track_shift=.06f;
     CHECK(wheel_fault(s,0).severity==h.strut);
     CHECK(std::string_view(wheel_fault(s,0).part)=="STRUT");
@@ -78,7 +79,9 @@ TEST_CASE("Wheel repairs keep disc heat and only a tyre change clears punctures"
     CHECK(full.tread==24);
     h=full;
     CHECK(wheel_fault(s,0).severity==0);
+    CHECK(driving_damage(s)==0);
     s.lost=1u<<kWheelBit;
+    CHECK(driving_damage(s)==1);
     CHECK(std::string_view(wheel_fault(s,0).part)=="OFF");
 }
 

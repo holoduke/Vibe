@@ -83,7 +83,10 @@ def banner(p,u,label,width,height,bg="navy",fg="white"):
 
 # Kerbs as cast, with a low bevel on the driver's side, an outer chamfer and a dipped joint every 2 m.
 spec=(ROOT/"src/engine/northbank.h").read_text()
-strips = [tuple(map(int,m)) for m in re.findall(r"\{(\d+),(\d+),(-?1)\}",spec)]
+def lap_strips(name):
+    rows = spec.split("constexpr Strip "+name+"[]={",1)[1].split("};",1)[0]
+    return [tuple(map(int,m)) for m in re.findall(r"\{(\d+),(\d+),(-?1)\}",rows)]
+strips = lap_strips("kerbs")
 assert len(strips)>10
 # A lap edit can move a change of direction through a strip. Check every
 # metre against the horizontal centreline before writing any meshes.
@@ -114,8 +117,7 @@ def heights():
 rails=[(330,820,1),(858,1194,-1),(1290,1520,-1),(1550,1910,1),
        (2090,2310,1),(2340,2630,-1),(2690,3040,1),(3040,3430,1),
        (3500,3840,-1),(3880,4070,1),(4160,4550,1)]
-traps=[(445,610,1),(1050,1170,-1),(1640,1800,1),(2160,2320,1),
-       (2390,2550,-1),(2900,3020,1),(3590,3810,-1),(4220,4380,1)]
+traps=lap_strips("traps")
 boards=[(232,1,150),(282,1,100),(332,1,50),(898,1,100),(948,1,50),
         (1500,1,100),(1550,1,50),(2050,1,100),(2100,1,50),(3410,-1,200),
         (3460,-1,150),(3510,-1,100),(3560,-1,50),(4060,1,100),(4110,1,50)]

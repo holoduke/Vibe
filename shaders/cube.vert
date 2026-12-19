@@ -38,6 +38,7 @@ layout(push_constant) uniform PC {
 // std140 ABI matches the C++ SceneUBO header up to .spom_params (~ offset
 // 784 / 49 vec4). Binding 0 is already flagged VERTEX|FRAGMENT|TESS_EVAL.
 #include "scene_ubo.glsl"
+#include "northbank_gravel.glsl"
 
 layout(location = 0) out vec3 vNormal;
 // vColor/vEmissive/vTexParams come from push-constant — identical at all 3
@@ -180,6 +181,15 @@ void main() {
     float obj_normal_push = (do_extrude && world_norm_len > 0.001)
                               ? (shell_world_t / world_norm_len) : 0.0;
     vec3 inPos_ext = inPosition + obj_normal_push * inNormal;
+    if (albedo_idx == 33 && pc.grass_params.w < -0.5) {
+        vec3 p = (pc.model * vec4(inPosition, 1.0)).xyz;
+        if (circuit_bounds(p.xz)) {
+            // Raise the envelope of the bed. The individual chips ride
+            // the actual displaced surface instead of floating above it.
+            float lift = pc.grass_params.x > -0.5 ? gravel_lift : gravel_height(track_soil(p.xz));
+            inPos_ext.y += lift * gravel_near(p);
+        }
+    }
 
     // Lateral push: extend each side face's in-plane footprint outward
     // by lateral_world_t toward the vert's own corner.

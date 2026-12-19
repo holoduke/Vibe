@@ -57,6 +57,7 @@
 #include "engine/net/join_state.h"
 #include "engine/physics_world.h"
 #include "engine/highway.h"
+#include "engine/ramp_wall.h"
 #include "engine/region_tile.h"
 #include "engine/jobs.h"
 #include "engine/cpu_prof.h"
@@ -664,9 +665,12 @@ void VulkanEngine::rbreak_tick(float dt) {
                 const glm::vec3 fw(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
                 // ("rail@<degrees>": the guard rail - the nearest straight run of it (its boxes in line 14 m round) - met with
                 //  the car's front corner at that angle, as a rail's crash test; the speed 0.3 s and 0.6 s after the first touch)
-                rail = want == "rail";
+                // "wall@<degrees>" uses the concrete on an interchange ramp.
+                const bool wall=want=="wall";
+                rail = want == "rail" || wall;
                 if (rail) {
-                    std::vector<PhysicsWorld::OrientedBox> rb; hw_rail_boxes(eye, 150.0f, rb);
+                    std::vector<PhysicsWorld::OrientedBox> rb;
+                    if (!wall) hw_rail_boxes(eye, 150.0f, rb);
                     auto is_rail = [](const PhysicsWorld::OrientedBox& b) { return std::abs(b.half_extents.x - 0.20f) < 0.01f && std::abs(b.half_extents.y - 0.46f) < 0.01f && b.half_extents.z > 1.0f; };
                     float bd = 1e9f; int bi = -1;
                     for (size_t i = 0; i < rb.size(); ++i) {
@@ -679,12 +683,17 @@ void VulkanEngine::rbreak_tick(float dt) {
                         if (inline_n >= 5 && dd < bd) { bd = dd; bi = int(i); }
                     }
                     stage = 1;
-                    if (bi >= 0) {
+                    if (wall && ramp_wall::slide_line.score>-1.f) {
+                        const auto& test=ramp_wall::slide_line;
+                        rail_ax=test.along; rail_n=test.normal; rail_p=test.face;
+                    } else if (bi >= 0) {
                         const PhysicsWorld::OrientedBox& b = rb[size_t(bi)];
                         rail_ax = glm::vec3(std::sin(b.yaw), 0.0f, std::cos(b.yaw)); if (glm::dot(rail_ax, fw) < 0.0f) rail_ax = -rail_ax;
                         rail_n = glm::vec3(rail_ax.z, 0.0f, -rail_ax.x);      // (its face toward the road: the side nearer the centre line)
                         if (highway::distance(b.center.x + rail_n.x * 2.0f, b.center.z + rail_n.z * 2.0f) > highway::distance(b.center.x - rail_n.x * 2.0f, b.center.z - rail_n.z * 2.0f)) rail_n = -rail_n;
                         rail_p = b.center + rail_n * b.half_extents.x;
+                    } else { log::infof("[break] test: no suitable %s",want.c_str()); stage=next ? 0:3; start=int(frame_number_)+30; }
+                    if (stage==1) {
                         const float a = glm::radians(clip_deg);
                         run_dir = glm::normalize(rail_ax * std::cos(a) - rail_n * std::sin(a));
                         glm::vec3 sv(-run_dir.z, 0.0f, run_dir.x); if (glm::dot(sv, -rail_n) < 0.0f) sv = -sv;
@@ -702,9 +711,9 @@ void VulkanEngine::rbreak_tick(float dt) {
                         J.body_prev = J.st.body; J.patch_valid = false; J.patch_centre = glm::vec2(1e9f); J.obst_centre = glm::vec2(1e9f);
                         if (cdmg_) cdmg_->blow_skip = 3;
                         stage = 2;
-                        log::infof("[break] test: the car (%s, %.0f kg) put %.0f m before the guard rail at (%.1f, %.1f, %.1f), face normal (%.2f, %.2f), driven at it at %.0f km/h, %.0f deg (%d rail boxes in line)", J.dir.c_str(), double(J.tune.mass),
-                                   double(clip_run), double(rail_p.x), double(rail_p.y), double(rail_p.z), double(rail_n.x), double(rail_n.z), double(kmh), double(clip_deg), int(rb.size()));
-                    } else { log::infof("[break] test: no straight guard rail within 150 m of the eye"); stage = next ? 0 : 3; start = int(frame_number_) + 30; }
+                        log::infof("[break] test: the car (%s, %.0f kg) put %.0f m before the %s at (%.1f, %.1f, %.1f), face normal (%.2f, %.2f), driven at it at %.0f km/h, %.0f deg", J.dir.c_str(), double(J.tune.mass),
+                                   double(clip_run), wall ? "ramp wall":"guard rail", double(rail_p.x), double(rail_p.y), double(rail_p.z), double(rail_n.x), double(rail_n.z), double(kmh), double(clip_deg));
+                    }
                 }
                 if (!rail) {
                 R.scratch.clear();
@@ -787,7 +796,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                 float hx, z0, z1; J.body_box(hx, z0, z1);
                 float gap = 1e9f;
                 for (float cx : { -hx, hx }) for (float cz : { z0, z1 }) gap = std::min(gap, glm::dot(glm::vec3(J.st.body * glm::vec4(cx, 0.0f, cz, 1.0f)) - rail_p, rail_n));
-                if (after_t < 0.0f && gap < 0.02f) { after_t = 0.0f; v_before = v_last; v_low = v; v_soon = -1.0f; }
+                if (after_t < 0.0f && (gap < 0.02f || (want=="wall" && gone>=clip_run))) { after_t = 0.0f; v_before = v_last; v_low = v; v_soon = -1.0f; }
                 std::vector<std::string> walls; physics_->vehicle_debug_walls(walls);
                 bool done = false;
                 if (after_t >= 0.0f) {
@@ -798,8 +807,8 @@ void VulkanEngine::rbreak_tick(float dt) {
                     }
                     if (v_soon < 0.0f && after_t >= 0.3f) v_soon = v;
                     if (after_t >= 0.6f) {
-                        log::infof("[break] test result: guard rail at %.0f km/h, %.0f deg: before %.1f km/h, 0.3 s after %.1f km/h, 0.6 s after %.1f km/h (lost %.0f %%), lowest %.1f km/h; along it %.1f km/h, away from it %.1f km/h, the body %.2f m off its face",
-                                   double(kmh), double(clip_deg), double(v_before * 3.6f), double(v_soon * 3.6f), double(v * 3.6f), double(100.0f * (1.0f - v / std::max(v_before, 0.1f))), double(v_low * 3.6f),
+                        log::infof("[break] test result: %s at %.0f km/h, %.0f deg: before %.1f km/h, 0.3 s after %.1f km/h, 0.6 s after %.1f km/h (lost %.0f %%), lowest %.1f km/h; along it %.1f km/h, away from it %.1f km/h, the body %.2f m off its face",
+                                   want=="wall" ? "ramp wall":"guard rail",double(kmh), double(clip_deg), double(v_before * 3.6f), double(v_soon * 3.6f), double(v * 3.6f), double(100.0f * (1.0f - v / std::max(v_before, 0.1f))), double(v_low * 3.6f),
                                    double(glm::dot(vh, rail_ax) * 3.6f), double(glm::dot(vh, rail_n) * 3.6f), double(gap));
                         done = true;
                     }

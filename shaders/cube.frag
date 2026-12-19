@@ -287,6 +287,8 @@ layout(push_constant) uniform PC {
 
 #include "cube_surface_helpers.glsl"   // Texturing helpers: triplanar sampling, terrain / mesh parallax (tpom_*, pom_*), grass blade shadow, army paint, roughness table
 #include "road_mesh.glsl"     // asphalt on a mesh: the ground's road surface, in world space (material 16)
+#define GRAVEL_FRAGMENT
+#include "northbank_gravel.glsl"
 #include "road_paving.glsl"   // the castle road's paving colour: the stone bridge's deck (cube_main_surfaces.glsl), as the ground's road
 #include "cube_noise_rays.glsl"   // Noise + random, ray-query helpers (any_hit*), sky sampling, voxel tower DDA
 #include "cube_wall_relief.glsl"   // Castle wall box relief (br_*): solidity margin, exit, open-air probe, silhouette clip

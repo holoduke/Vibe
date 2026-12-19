@@ -31,6 +31,7 @@
 #include "game/resume.h"
 #include "game/wanted.h"
 #include "engine/race_seat.h"
+#include "engine/race_field.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -75,6 +76,8 @@
 #include "npc/car_handling.h"
 #include "engine/tyre_brush.h"
 #include "engine/northbank_cars.h"
+#include "engine/northbank_surface.h"
+#include "engine/ramp_wall.h"
 #include "engine/driving_wheel.h"
 namespace vibe { bool circuit_driver_controls(); }
 #include "engine/car_steering.h"
@@ -669,8 +672,11 @@ void VulkanEngine::init_jeep() {
     // (`finish`: the paint's material - -6 gloss over solid paint, -13 gloss over metallic flakes, -14 matte,
     //  -15 a work vehicle's dulled coat: THE PAINT'S FINISH, below at kNpcPaint)
     auto add = [&](const char* dir, glm::vec3 paint, const std::function<void(PhysicsWorld::VehicleDesc&)>& tune, float legs, int finish = -6,
-                   car_access::Mode lock = car_access::Mode::Open) {
-        JeepState* c = jeep_load(dir, "car.json", &paint, [&](JeepState& j){ tune(j.tune); });
+                   car_access::Mode lock = car_access::Mode::Open, int cup_bay = -1) {
+        JeepState* c = jeep_load(dir, "car.json", &paint, [&](JeepState& j){
+            j.cup_bay=cup_bay;
+            tune(j.tune);
+        });
         if (!c) return;
         for (size_t i = 0; i < c->painted.size(); ++i)
             if (c->painted[i]) { CastleMeshGpu& g = jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = finish; }
@@ -1116,42 +1122,28 @@ void VulkanEngine::init_jeep() {
         fleet("assets/fleet/utility/van", {0.03f,0.29f,0.43f}, 160, 32.25f, true);
         fleet("assets/fleet/broadcast/van", {0.78f,0.80f,0.84f}, 280, 37.25f, true);
     }
-    // Two unlocked cars on the Northbank garage apron, at the end of the fleet
-    // so the numbers of existing cars in saves and on the network stay stable.
+    // Keep the apron pair and original bays in save order. Append the
+    // additional single-seaters after the works cars.
     if (places::home().find("northbank")) {
         const auto at=places::home().origin("northbank");
-        for (int bay=0;bay<2;++bay) {
+        auto racer = [&](int bay) {
+            const auto& entry=northbank::entries[bay];
             const size_t before=jeep_all_.size();
-            if (bay==0) add("assets/sportscar",{.94f,.19f,.018f},sports,1.f,-6);
-            else add("assets/roadster",{.022f,.36f,.42f},roadster,-1.f,-13);
-            if (jeep_all_.size()>before)
-                g_spot_cars.push_back({jeep_all_.back(),{at.x-39.f+12.f*bay,at.z+24.f,-1.5707963f}});
-        }
-        // Garages 02-05 and 08-09 race. The yellow course car lives in 10.
-        const glm::vec3 colours[]={{.81f,.82f,.83f},{.025f,.14f,.72f},{.81f,.028f,.014f},{.98f,.57f,.017f},
-                                   {.012f,.45f,.34f},{.31f,.06f,.56f},{1.f,.92f,.025f}};
-        // Keep the original pigments (also part of the network keys).
-        constexpr int finishes[] = {-14, -13, -6, -13}; // satin white, metallic blue, gloss red, metallic gold
-        for (int bay=0;bay<7;++bay) {
-            const size_t before=jeep_all_.size();
-            add("assets/sportscar",colours[bay],sports,1.f,bay<4 ? finishes[bay] : -13);
-            if (jeep_all_.size()==before) continue;
-            jeep_all_.back()->cup_bay=bay;
+            constexpr int finishes[]={-14,-13,-6,-13,-13,-13,-13}; // Original GT and course car finishes.
+            const int finish=bay<=northbank::course_bay ? finishes[bay]:-6;
+            add(entry.model(),entry.paint,[&](auto& t){ northbank::race_tune(t,entry.formula); },
+                1.f,finish,car_access::Mode::Open,bay);
+            if (jeep_all_.size()==before) return;
             const auto p=northbank::garage(bay);
-            g_spot_cars.push_back({jeep_all_.back(),{at.x+p.x,at.z+p.y,-1.5707963f}});
-        }
-        // Append after the course car to preserve every existing save index.
-        for (int bay:{northbank::formula_bay,northbank::coupe_bay}) {
-            const bool open=bay==northbank::formula_bay;
-            const auto count=jeep_all_.size();
-            add(open ? "assets/apex8":"assets/comet27",
-                open ? glm::vec3(.008f,.63f,.50f):glm::vec3(.87f,.91f,.96f),
-                [open](auto& t){ northbank::race_tune(t,open); },1.f);
-            if (jeep_all_.size()==count) continue;
-            jeep_all_.back()->cup_bay=bay;
-            const auto p=northbank::garage(bay);
-            g_spot_cars.push_back({jeep_all_.back(),{at.x+p.x,at.z+p.y,0.f}});
-        }
+            g_spot_cars.push_back({jeep_all_.back(),{at.x+p.x,at.z+p.y,-northbank::garage_yaw(bay)}});
+        };
+        racer(northbank::apron_bay);
+        const auto count=jeep_all_.size();
+        add("assets/roadster",{.022f,.36f,.42f},roadster,-1.f,-13);
+        if (jeep_all_.size()>count)
+            g_spot_cars.push_back({jeep_all_.back(),{at.x-27.f,at.z+24.f,-1.5707963f}});
+        for (int bay=0;bay<northbank::bay_count;++bay)
+            if (bay!=northbank::apron_bay) racer(bay);
     }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();
@@ -1557,7 +1549,16 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             if (const auto tv = json_nums(js, "toughness"); !tv.empty() && tv[0] > 0.0f) dmodel->toughness = tv[0];      // (2026-12-05: the machines' own, car.json)
         }
     } JTM();
-    const int race_number = [&] { const auto v = json_nums(js, "race_number"); return v.empty() ? 0 : int(v[0]); }();      // (the banger's livery: engine/banger.h)
+    // Set the bay before uploading materials. Different numbers and team
+    // colours share the same body, damage parts and GPU vertex buffers.
+    if (configure) configure(J);
+    const auto* entry = J.cup_bay>=0 ? &northbank::entries[J.cup_bay] : nullptr;
+    const int race_number = [&] {
+        if (entry) return entry->number;
+        if (open_wing || gt_wing) return open_wing ? 8:27;
+        const auto v = json_nums(js, "race_number");
+        return v.empty() ? 0 : int(v[0]);
+    }();
     // These are templates parked underground until traffic needs a copy.
     // VIBE_FULL_FLEET=1: upload all traffic and hidden damage meshes before play.
     const bool full = std::getenv("VIBE_RELEASE_COOK") || std::getenv("VIBE_FULL_FLEET");
@@ -1574,18 +1575,17 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         for (auto& g : groups) {
             if (g.mesh.idx.empty()) continue;
             if (g.mesh.tex_normal == car_plate::material) continue; // already finished, preserve the plate UVs
-            const JMat* m = jmat(g.name);
+            int sp = 0; char sc = 0;
+            const bool digit=banger::segment_of(g.name, sp, sc);
+            const bool lit=digit && banger::segment_on(race_number, sp, sc);
+            const JMat* m = digit && (open_wing || gt_wing) ? jmat(lit ? "s_ice":"s_ink") : jmat(g.name);
             game::LevelMesh& lm = g.mesh;
             lm.tex_albedo = lm.tex_normal = m->tex;
             lm.tint = m->tint; lm.fallback = m->tex >= 0 ? m->tint * 0.5f : m->tint;
             if (paint && g.name == "s_paint") lm.tint = lm.fallback = *paint;
-            // THE RACE NUMBER (2026-12-04, the banger - engine/banger.h): each segment of its two digits painted
-            // black or the roundel's white by the json's "race_number" (one model, a number a livery)
-            {
-                int sp = 0; char sc = 0;
-                if (banger::segment_of(g.name, sp, sc))
-                    lm.tint = lm.fallback = banger::segment_on(race_number, sp, sc) ? glm::vec3(0.018f, 0.018f, 0.02f) : jmat("s_gauge")->tint;
-            }
+            if (entry && g.name==(entry->formula ? "s_lime":"s_ember")) lm.tint = lm.fallback = entry->stripe;
+            if (digit && !open_wing && !gt_wing)
+                lm.tint = lm.fallback = lit ? glm::vec3(0.018f, 0.018f, 0.02f) : jmat("s_gauge")->tint;
             lm.emissive = m->emissive; lm.full_emissive = m->full;
             lm.relief = 0.0f;
             lm.bmin = glm::vec3(1e9f); lm.bmax = glm::vec3(-1e9f);
@@ -1781,7 +1781,6 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     // the strut in a wing, the sill and pillars of a door, the spare wheel in the boot - plain dark metal, never out of
     // the car's outline (engine/car_inner_parts.h; before: one dark box each, which stuck out). Drawn only once the
     // piece is gone (car_cap_m). In jeep_draw_ after the pieces: one part each, doors first.
-    if (configure) configure(J);
     // Slot zero precedes the panel caps. Four independent wheel wells,
     // ordered FL, FR, RL, RR. No suspension geometry on intact wheels.
     const bool corners=J.wheel_radius>=.08f && J.wheel_width>0 &&
@@ -2161,7 +2160,8 @@ void VulkanEngine::jeep_feed_world() {
             ob.push_back({ c, h, 0.0f });
         };
         for (const auto& a : wv_cols_) take(a);
-        for (const auto& a : world_.aabbs) take(a);
+        for (size_t i=0;i<world_.aabbs.size();++i)
+            if (!ramp_wall::walk_boxes.contains(i)) take(world_.aabbs[i]);
         for (const auto& a : pkg_colliders()) take(a);             // (the place packages': package_stream.cpp)
         for (const auto& a : obj_cols_) take(a);                   // (object fields: objects.cpp)
         hw_rail_boxes(pos, reach, ob);
@@ -3007,6 +3007,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         if (wheel_damage && cage_wheels) car_engine_health(J);
         for (int w = 0; w < 4; ++w) {
             int kind = 0;
+            float gravel=0.f;
             if (on) {
                 const glm::vec3 c(J.st.wheel[w][3]);
                 const glm::vec3 g = c - glm::normalize(glm::vec3(J.st.body[1])) * rolling_radius(J.st,w,J.wheel_radius);
@@ -3014,19 +3015,22 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 // (a DIRT road - highway::on_dirt, the quarry's haul road - is compacted earth: it grips and rolls as
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
                 const bool dirt = highway::on_dirt(g.x, g.z);
-                const bool hard = !dirt && (highway::distance(g.x, g.z) < 5.7f || g.y > nat + 0.15f);
+                const bool hard = !dirt && (northbank::on_pavement(g.x,g.z) || g.y > nat + 0.15f);
                 if (dirt) kind = 4;
                 else if (!hard) {
+                    gravel=northbank::gravel_at(g.x,g.z);
                     const float hx = world_ground_height(g.x + 1.0f, g.z, rt_.water_level, 9) - nat;
                     const float hz = world_ground_height(g.x, g.z + 1.0f, rt_.water_level, 9) - nat;
                     const float ny = 1.0f / std::sqrt(1.0f + hx * hx + hz * hz);
                     kind = (nat < rt_.water_level + 1.8f) ? 2 : season_w_[3] > 0.5f ? 3 : ny < 0.80f ? 4 : 1;
                 }
             }
-            J.surf_kind[w] = kind;
+            // Use the grit sound and loose chips on gravel. Its own
+            // rolling resistance and grip are blended independently.
+            J.surf_kind[w] = gravel>.5f ? 4:kind;
             const float k = std::min(1.0f, dt * 7.0f);
-            J.surf_grip[w] += (kGrip[kind] - J.surf_grip[w]) * k;
-            J.surf_drag[w] += (kDrag[kind] - J.surf_drag[w]) * k;
+            J.surf_grip[w] += (std::lerp(kGrip[kind],northbank::gravel_grip,gravel) - J.surf_grip[w]) * k;
+            J.surf_drag[w] += (std::lerp(kDrag[kind],northbank::gravel_drag,gravel) - J.surf_drag[w]) * k;
             grip[w] = J.surf_grip[w]; drag[w] = J.surf_drag[w];
             fit[w].flat=car_tyre_flat(J,w);
             if (kind==0 && env_)
@@ -3199,12 +3203,6 @@ void VulkanEngine::jeep_place(JeepState& J, const PhysicsWorld::VehicleState& pr
     // -- the parts --
     auto place = [&](size_t i, const glm::mat4& m, const glm::mat4& m_prev, bool rolling = false) {
         CastleMeshGpu& g = jeep_draw_[i];
-        // Circuit GT entries share the road coupe's geometry and damage
-        // layout. Keep their plate parts outside all visible passes.
-        if (g.tex_normal == car_plate::material && car_plate::entrant(J.cup_bay)) {
-            g.bmin = g.bmax = glm::vec3(0.f,-20000.f,0.f);
-            return;
-        }
         g.rolling_wheel = rolling;
         g.xf_prev = m_prev; g.xf = m;
         // (lamps: lit when they are on - emissive.a = 2: by day as by night)
@@ -3844,7 +3842,7 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         if (J.st.wheel_contact[w]) k = std::max(glm::smoothstep(0.19f, 0.34f, ang) * glm::smoothstep(1.2f, 2.5f, v_lat), glm::smoothstep(2.2f, 7.0f, slip));
         J.tyre_scrub[w] = k;
         const glm::vec3 g = c - up * (radius - 0.035f);
-        const bool hard = !highway::on_dirt(g.x, g.z) && (highway::distance(g.x, g.z) < 5.7f || g.y > world_ground_height(g.x, g.z, rt_.water_level, 9) + 0.15f);      // (a dirt road is not hard: dust)
+        const bool hard = !highway::on_dirt(g.x, g.z) && (northbank::on_pavement(g.x,g.z) || g.y > world_ground_height(g.x, g.z, rt_.water_level, 9) + 0.15f);
         if (hard) J.squeal = std::max(J.squeal, glm::smoothstep(0.12f, 0.7f, k));
         // (the GPU decal store's tyre marks - gpu_decals.cpp: rubber on a hard surface, a rut off it;
         //  while it draws them the strips below are not drawn - jeep_fx)
@@ -6895,8 +6893,13 @@ void VulkanEngine::cars_collide(float dt) {
     const auto role=net_ ? net_->role() : net::Role::Off;
     const bool local_world=role==net::Role::Off || role==net::Role::Solo || role==net::Role::Host;
     const bool allow_pair=local_world && (!pair_mode || pair_mode[0]!='0');
+    // The race owns these live chassis. Do not also create a rigid
+    // proxy, promote a copy or deliver the old box impulse for a pair.
+    auto* race_field=sim && me.driving && allow_pair && physics_->vehicle_is_cage() &&
+        !physics_->vehicle_has_pair() ? prepare_race_field(&me) : nullptr;
+    physics_->vehicle_race_field(race_field);
     auto pair_target=[&](const Car& o) {
-        return allow_pair && (o.agent>=0 ? npc_ && !npc_->replica() : !o.race && o.target);
+        return allow_pair && !race_field && (o.agent>=0 ? npc_ && !npc_->replica() : !o.race && o.target);
     };
     const bool soft_pair = sim && physics_->vehicle_is_cage() && (allow_pair || physics_->vehicle_has_pair());
     auto sync_wheels = [&](uint32_t key,const JeepState& vehicle,const CarDamageState::Car& damage) {
@@ -6973,6 +6976,7 @@ void VulkanEngine::cars_collide(float dt) {
         std::vector<PhysicsWorld::CarBody> bodies;
         for (const Car& k : cars) {
             if (k.J == jeep_ || k.J->boxes.empty()) continue;
+            if (race_field && race_field->contains(k.J)) continue;
             const glm::vec3 p(k.J->st.body[3]);
             if (std::abs(p.x - at.x) > 70.0f || std::abs(p.z - at.z) > 70.0f || std::abs(p.y - at.y) > 30.0f) continue;
             PhysicsWorld::CarBody b;
@@ -7172,20 +7176,17 @@ void VulkanEngine::cars_collide(float dt) {
                             NJ.st = p.soft->motion;
                             // The shell already carries the structural crush. Add only
                             // sheet-metal detail and abrasion at the loaded material.
-                            if (cdmg_ && p.soft->strongest > 3.0f) {
-                                // A soft pair bypasses hit(). Queue one sound and shower
-                                // at the shared contact, not one per damaged vehicle.
-                                const float blow=std::max(p.peak,std::abs(glm::dot(p.dv,p.n_in)));
-                                if (blow>1.f && cdmg_->bangs.size()<32)
-                                    cdmg_->bangs.push_back({p.at,blow,p.soft->slip});
-                                if (blow>4.f && cdmg_->fx_hits.size()<16)
-                                    cdmg_->fx_hits.push_back({p.at,-p.n_in,blow});
+                            if (cdmg_ && (p.soft->strongest>3.f || p.soft->bang_speed>0 || p.soft->debris_speed>0)) {
+                                if ((p.soft->bang_speed>0 || p.soft->slip>1.2f) && cdmg_->bangs.size()<32)
+                                    cdmg_->bangs.push_back({p.at,p.soft->bang_speed,p.soft->slip});
+                                if (p.soft->debris_speed>0 && cdmg_->fx_hits.size()<16)
+                                    cdmg_->fx_hits.push_back({p.at,-p.n_in,p.soft->debris_speed});
                                 auto finish = [&](JeepState& owner,glm::vec3 point,glm::vec3 inward) {
                                     auto* damage = cdmg_->car(owner,true);
-                                    // Soft contacts bypass the rigid damage hit. Use the
-                                    // measured velocity change for the release of debris.
+                                    // A downstream impact or a landing can change the
+                                    // other car's speed without loading this contact.
                                     if (damage) damage->last_closing=std::max(damage->last_closing,
-                                        std::abs(glm::dot(p.dv,p.n_in)));
+                                        p.soft->debris_speed);
                                     if (damage && car_damage::contact_mark(damage->st,point,
                                             glm::transpose(glm::mat3(owner.st.body))*inward,
                                             p.soft->strongest,p.soft->slip)) ++damage->changes;
@@ -7459,6 +7460,7 @@ void VulkanEngine::cars_collide(float dt) {
             Car& T = cars[b];
             const bool t_npc = T.agent >= 0;
             const bool t_mine = T.J == jeep_ && sim;
+            if (race_field && race_field->contains(A.J) && race_field->contains(T.J)) continue;
             // Traffic inside the group already exchanged its impulse and
             // material damage in the shared solve.
             if (soft_pair && !a_mine && !t_mine &&

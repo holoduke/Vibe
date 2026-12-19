@@ -12,9 +12,12 @@ Use `VIBE_TEST_PILOT=50,3,4` with `VIBE_TEST_PILOT_CAM=0` for the cockpit, `2` f
 
 ## Northbank Cup
 
-Select **Location → Northbank Circuit** in single player. For free driving, enter the car directly. To race, press **Use** (default E) on foot in the yellow circle outside the garages before getting in. Six GTs are available at garages 02–05 and 08–09. The yellow car at garage 10 is reserved for race control. The [event definition](../../assets/world/home.minigames) sets two racing laps and awards $1,200, $650 and $300 to the first three finishers.
+Select **Location → Northbank Circuit** in single player. For free driving, enter a car directly. To race, press **Use** (default E) on foot in the yellow circle outside the garages, then get in a race car. Your choice sets the class for all six starters. The yellow and black #99 Comet at garage 10 is reserved for race control. The [event definition](../../assets/world/home.minigames) sets two racing laps and awards $1,200, $650 and $300 to the first three finishers.
 
-Garage **06** holds the 825 kg Apex 8, a single-seater with a rear engine, halo and seven-speed gearbox. Garage **07** holds the 1,325 kg Comet 27 GT, a front-engine coupé with a roll cage and six gears. Either car takes the third grid slot and races five opponents. The [setups](../../src/engine/northbank_cars.h) include individual suspension, gearing, grip and downforce. The Comet uses the muscle car sound set.
+- **Formula** — Start in the teal #8 at garage **06**, the orange #4 on the apron or one of four other Apex single-seaters at garages 03–05 and 08. Each weighs 825 kg and has a rear engine, halo and seven-speed gearbox.
+- **GT** — Start in the white #27 at garage **07** or one of the six Comets outside garages 02–05 and 08–09. These 1,325 kg front-engine coupés have roll cages, six gears and the muscle car sound set.
+
+The #8 and #27 start third in a quick race. Each [entry](../../src/engine/northbank_cars.h) has its own colours, number and parking spot. The [Blender generator](../../tools/racecars/make_racecars.py) exports seven segments per digit so the cars in each class can share geometry and damage parts.
 
 The Apex has a naturally aspirated [3.0 litre V12](../../assets/engine_sim/apex8.mr). The engine idles at 1,950 rpm and cuts ignition at 12,000 rpm. The gearbox requests an upshift at 11,760 rpm under full throttle. The 4.54 final drive keeps the previous road speed range. The driver sees the engine speed in place of the boost gauge. Neither keyboard nor controller can apply turbo boost.
 
@@ -37,7 +40,19 @@ The brake readout shows the hottest disc in degrees Celsius. The [wheel model](.
 
 For an automated run use `VIBE_TEST_RACE=northbank VIBE_LOG_RACE=1` with the game test runner. Allow about 22,000 frames at 60 Hz. The driver takes the third car and the result board remains open. Set `VIBE_TEST_RACE` to `northbank-apex` or `northbank-comet` to drive the new cars. Use `northbank-qual` for a championship round with qualifying (about 31,000 frames), `northbank-pit` for service, `northbank-safety` for a caution, or `northbank-review` for playback. See [race tests](../../tests/test_minigame.cpp) and [corner tests](../../tests/test_cage_car.cpp).
 
+### Gravel traps
+
+The eight [escape beds](../../src/engine/northbank.h) sit outside bends. The mesh generator and wheel queries use the same lap distances and sides. Each wheel loses grip and picks up rolling resistance as it crosses the grass and sinks into the gravel. A car with just one side in the trap can pull toward that side.
+
+A rolling tyre presses about 3.5 cm into fresh gravel in the [soil model](../../src/engine/soil_tracks.h). A sideways slide moves a wider strip. Successive passes deepen the groove up to 9.5 cm. The [gravel shader](../../shaders/northbank_gravel.glsl) splits that relief between a packed floor and loose ridges, keeping the floor above the underlying terrain. Marks fade with the other soil tracks during the session.
+
+Use `VIBE_TEST_RACE=northbank-gravel VIBE_LOG_RACE=1 VIBE_LOG_TRACKS=1` for a repeatable run into the first bed. The test sets the initial position and speed, then the Formula car steers across the verge and coasts. Check the wheel count, speed, grip and drag in the race log. At 1,570 frames the chase view shows the two wheel paths behind the car.
+
 ## Crash damage
+
+On Northbank and the dirt circuit, each car in the race can crumple, deflect another car into a third or lose a wheel. A driver with damaged running gear brakes earlier and leaves a longer gap to moving traffic. On Northbank a hard impact on the racing surface can bring out a local yellow or the safety car. The [vehicle dynamics notes](../vehicle_dynamics.md#race-contacts) cover the measurements and the automated crash runs.
+
+After crossing the Northbank finish line, computer drivers stay on the circuit and ease off for the next bends. This leaves the straight clear for later finishers. The automated test driver does the same. In a normal race you retain control of your car while the results are displayed.
 
 The [damage mesh](../../src/engine/panel_mesh.h) separates painted roof rails, wheel arches, nose and tail sections, roof, pillars, sills and quarters along their seams. The arches can peel outwards. A shortened bonnet folds across its width, with more lift on the side struck. On vehicles with a suitable front opening the grille has three clips and can come away from the bumper to expose cooling fins. The GT has two side ducts and uses this attachment for its carbon splitter. Both use damage bit 11. The ten original panel health bytes are unchanged. Partial clip wear stays local. A standard passenger car targets a 72 mm edge length in the damage mesh. Long vehicles use 125 mm to bound the cost.
 
@@ -148,7 +163,8 @@ afterwards; the crew puts the four cars in position again and repairs the broken
 |---|---|
 | `src/game/minigame.h` | A mini game without the engine: its line in a level file (`parse`, `resolve`), the phases `Idle -> Armed -> Countdown -> Running -> Finished -> Resetting -> Idle` as `Machine::step(In, Def, Config, dt) -> Out` (a beep a second, go, aborted, pay), `prize_for`, `cash_text`. |
 | `src/game/race.h` | The race's rules: `Course` (gates every ~110 m, the last one is the line), `Progress` + `advance` (a lap counts when every gate was driven through in order, within 13 m of the centre line; a gate passed by a short cut holds the lap until the car is back before it; `wrong_way`), `places`, `time_text`. The AI: `DriverTune` (four named drivers: pace, braking, own line, nerve), `drive()` (pure pursuit of a point ahead on its line, `race_track::way_round` at the ramps, a speed from the bends ahead with braking counted in, flat out on a jump's run-up, round a slower car on the side with more room, backs off when held up, asks to be put back after 3 s on its roof / 5 s off the track / three failed tries), `rubber_band` (at most 6 % slower when 150 m ahead of the player, 5 % quicker when 150 m behind). |
-| `src/game/race_cars.h` | An AI car's world for `cage_car::Car`: `HeightGrid` (the ground, 2 m cells), `Solid` (another car as a box that moves) and `car_contacts` (a cage point in a box is pushed out through its nearest face, the face moved on by that car's speed), `CarWorld`, `plan_gap` (two outlines' distance: the tests' "never through each other"). |
+| `src/game/race_cars.h` | Each rival's `CarWorld` supplies ground heights, fixed barriers and moving boxes for traffic outside the group. The driving tests also use `plan_gap` to measure the distance between two outlines. |
+| `src/engine/race_field.h` | Connects nearby race cars on the player's physics clock and records the impulse and location of each contact. |
 | `src/engine/vk_engine/places/race_game.cpp` | The engine's side: `minigame_place` (the ring, the pit), `minigame_drive` (after `jeep_tick`), `minigame_tick` (after `jeep_after_sim`), `minigame_views` (`npc_tick`, after the works' views), `minigame_hud` (after `jeep_hud`). All its state is one file-static struct. |
 | `assets/world/home.minigames` | `minigame <id> "<Name>" kind <kind> at <x> <z> \| place <id> [offset dx dz] [radius] [laps] [countdown] [prize a b c d] [note "..."]` - the circle's place, the laps, the count, the prizes. |
 | `tools/track/make_pit.py` -> `assets/track/pit.mesh`, `pit.col` | The pit (Blender, `blender -b --python tools/track/make_pit.py`): 33,900 triangles in the yards' materials (`q_*`, `t_orange`), 80 collider boxes and 16 named spots (`bay1..4`, `crew0..3`, `driver0..2`, `pickup`, `lane_in`, `lane_out`, `stool`) in the piece's frame. |
@@ -175,14 +191,11 @@ with 2 s lost. Finished when the player crosses the line after his last lap, or 
 finish). The board: place, name, time, best lap, prize; the prize of his place is added to the cash (a number of
 this file's state, shown top right at the track; it is not saved and nothing spends it yet).
 
-**The AI cars are physics, not rails.** The physics world simulates one car - the player's. An AI's car is one of
-`jeep_all_` whose `st` is written every frame from a `cage_car::Car` stepped here at 120 Hz in a `CarWorld`: the
-grid of heights (filled once, 6 rows a frame, from the same ground sum as above: at the grid it equals `car_ground`
-to the centimetre) and the other three cars as `Solid`s. While somebody of this file sits in it the car has
-`net_owner = 0x7ACE0000, net_driven = true`: `cars_collide` then gives it to the driven car's physics as a moving
-body (no hunk there), its engine sounds and its brake lights work, the player cannot take it but can ride along.
-Blows between cars reach `CarDamageState::hit`. An AI that asks is put back on the track 6 m before where it last
-drove, never into another car; one whose engine died is mended on the spot and loses 6 s.
+**Opponent cars.** While the player drives, the race advances all active chassis together at 120 Hz.
+Each rival keeps its own terrain grid. The game copies the resulting motion and permanent damage into that
+car's state before drawing it. The `net_driven` flag keeps its engine and lights working and reserves its seat.
+When the player gets out, opponents keep driving on their own clock and use the moving boxes for contact.
+The crew returns a stranded driver to a clear spot behind the last good position. Repairing a dead engine costs six seconds.
 
 **After the flag: no ghosting, nothing teleported across the lap.** A finished AI drives on round the lap (its
 cool-down lap, 86 % pace) to the grid; within 32 m of the first free slot it claims it - who comes home first stands

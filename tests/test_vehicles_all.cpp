@@ -142,9 +142,21 @@ TEST_CASE("Road cars get outward-facing registrations at both ends, including se
         CHECK(car_plate::mounts(racer).front.z == 0.f);
         CHECK(car_plate::mounts(racer).rear.z == 0.f);
     }
-    CHECK_FALSE(car_plate::entrant(-1));
-    CHECK_FALSE(car_plate::entrant(6));
-    for (int bay : {0,1,2,3,4,5,7,8}) CHECK(car_plate::entrant(bay));
+}
+
+TEST_CASE("Northbank models carry the number strokes and team stripes for every livery", "[racecars][vehicles]") {
+    for (const bool formula:{false,true}) {
+        const auto mesh=read_file(formula ? "assets/apex8/body.mesh":"assets/comet27/body.mesh");
+        REQUIRE(mesh.find("mesh s_paint ")!=std::string::npos);
+        REQUIRE(mesh.find(formula ? "mesh s_lime ":"mesh s_ember ")!=std::string::npos);
+        for (int digit=formula ? 1:0;digit<2;++digit) {
+            for (char stroke='a';stroke<='g';++stroke) {
+                const auto group="mesh s_seg"+std::to_string(digit)+stroke+" ";
+                CAPTURE(formula,group);
+                CHECK(mesh.find(group)!=std::string::npos);
+            }
+        }
+    }
 }
 
 TEST_CASE("Registrations follow the car through pool reuse and a change of driver", "[vehicles]") {

@@ -2,9 +2,44 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <glm/glm.hpp>
 
 namespace vibe::car_edge {
+
+// Project a deformed shell into the road plane. Each monotone chain
+// supplies the normals of its supporting edges, including chords across
+// recessed pillars. Return early if the caller finds a separating axis.
+template<class Test>
+bool outline_axes(const glm::vec3* x,size_t nodes,glm::vec3 u,glm::vec3 v,Test test) {
+    glm::vec2 p[32],chain[32];
+    if (nodes<2 || nodes>std::size(p)) return true;
+    for (size_t i=0;i<nodes;++i) {
+        p[i]={glm::dot(x[i],u),glm::dot(x[i],v)};
+        if (!std::isfinite(p[i].x) || !std::isfinite(p[i].y)) return true;
+    }
+    std::sort(p,p+nodes,[](auto a,auto b) {
+        return a.x<b.x || (a.x==b.x && a.y<b.y);
+    });
+    for (bool reverse : {false,true}) {
+        size_t used=0;
+        for (size_t i=0;i<nodes;++i) {
+            const auto q=p[reverse ? nodes-1-i:i];
+            while (used>1) {
+                const auto a=chain[used-1]-chain[used-2],b=q-chain[used-1];
+                if (a.x*b.y>a.y*b.x) break;
+                --used;
+            }
+            chain[used++]=q;
+        }
+        for (size_t i=1;i<used;++i) {
+            const auto edge=chain[i]-chain[i-1];
+            const float length2=glm::dot(edge,edge);
+            if (length2>1.e-10f && !test((u*edge.y-v*edge.x)/std::sqrt(length2))) return false;
+        }
+    }
+    return true;
+}
 
 // Where a rolling shell meets a second shell the deepest point can
 // be at a projected edge crossing, between all the surface rays. Clip

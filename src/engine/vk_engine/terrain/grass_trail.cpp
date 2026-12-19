@@ -44,6 +44,7 @@
 #include "engine/vk_pipelines.h"
 #include "npc/npc.h"
 #include "engine/soil_tracks.h"
+#include "engine/northbank_surface.h"
 #include "engine/highway.h"
 #include <algorithm>
 #include <array>
@@ -367,6 +368,9 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
             paving_n[0] = drive_pads_.size(); paving_n[1] = home_grass_cuts_.size();
         }
         auto ground_at = [&](float x, float z) {
+            // The vegetation cut under the gravel bed also covers the
+            // raked top. Only the concrete strips are hard here.
+            if (northbank::gravel_at(x,z)>0.f) return soil_tracks::Ground::Gravel;
             bool hard = false, dirt = false, deck = false;
             float wk = 1.0f, road_d = 1e30f;
             if (highway::ready()) {

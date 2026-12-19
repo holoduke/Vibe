@@ -118,7 +118,7 @@ TEST_CASE("skids tear turf only on soft ground and keep each road's depth limit"
     REQUIRE(tyre_pass(Ground::Field, 1.f, .15f, 1.f, .79f).soil.press == 0.f);
     REQUIRE(tyre_pass(Ground::Field, 1.f, .15f, 1.f, 1.f, .24f).soil.press == 0.f);
     REQUIRE(tyre_pass(Ground::Field, 0.f, .15f, 1.f, .85f).soil.press < skid.soil.press);
-    for (Ground g : { Ground::Firm, Ground::Loose })
+    for (Ground g : { Ground::Firm, Ground::Loose, Ground::Gravel })
         REQUIRE(tyre_pass(g, 0.f, .15f, 1.f).soil.cap == press_of(g, 0.f).cap);
 }
 
@@ -149,6 +149,7 @@ TEST_CASE("skid wear persists across window changes, then the grass recovers", "
 TEST_CASE("ruts: depth by the kind of ground after 1, 3 and 10 passes", "[ruts]") {
     struct K { Ground g; const char* name; float one_lo, one_hi, ten_lo, ten_hi; };
     const K ks[] = { { Ground::Loose, "loose (race track)", 0.020f, 0.030f, 0.080f, 0.090f },
+                     { Ground::Gravel, "escape gravel",     0.033f, 0.037f, 0.094f, 0.096f },
                      { Ground::Firm,  "firm (haul road)",   0.007f, 0.013f, 0.025f, 0.032f },
                      { Ground::Field, "field (grass)",      0.012f, 0.020f, 0.033f, 0.036f } };
     for (const K& k : ks) {

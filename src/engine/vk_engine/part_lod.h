@@ -24,6 +24,16 @@
 
 namespace vibe {
 
+// The colour pass can cut a silhouette or put a rut below the initial
+// surface. A flat depth pre-pass would occlude those pixels. Both the
+// one-part and batched draw lists must make the same choice.
+template<class Part>
+bool part_relief_depth(const Part& g, bool spom) {
+    if (spom && (g.tex_albedo == 1 || g.tex_albedo == 4)) return true;
+    return g.tex_albedo == 33 && g.bmax.x >= 40.f && g.bmin.x <= 1230.f &&
+           g.bmax.z >= -4510.f && g.bmin.z <= -3490.f;
+}
+
 // The default of the setting mesh_lod_px and the "high" level of its quality row; the sun map's multiple.
 // (How they were chosen: docs/ARCHITECTURE.md, the 2026-12-05 bullet under the mesh levels.)
 constexpr float kMeshLodPxDefault = 1.0f;

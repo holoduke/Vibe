@@ -2,6 +2,8 @@
 #include "engine/car_reconcile.h"
 #include "engine/crash_budget.h"
 #include "engine/cage_car.h"
+#include "engine/race_field.h"
+#include "engine/northbank_surface.h"
 #include "engine/static_cells.h"
 #include "engine/cpu_prof.h"
 #include "engine/thread_prio.h"
@@ -54,6 +56,7 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/InternalEdgeRemovingCollector.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/CollisionCollector.h>
@@ -1997,6 +2000,7 @@ struct PhysicsWorld::VehicleImpl {
         JPH::RefConst<JPH::Shape> shape;
         JPH::BodyID proxy;
         float separated = 0.0f;
+        cage_car::ImpactPulse pulse;
         CarPush pending;
         bool ready = false;
     };
@@ -2170,6 +2174,7 @@ struct PhysicsWorld::VehicleImpl {
     // meet the car - and answers the cage's questions: what the boxes touch (one query a step),
     // where the ground is under each wheel (a ray each).
     std::unique_ptr<cage_car::Car> cage;
+    cage_car::RaceField* race_field=nullptr;
     JPH::RefConst<JPH::Shape> cage_shape;
     double cage_ms = 0.0;
     struct CageWorld : cage_car::World {
@@ -2212,8 +2217,26 @@ struct PhysicsWorld::VehicleImpl {
             Layers2 lf;
             NotSelf bf; bf.self = v->body;
             bf.owner=v;
-            impl->system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sReplicate(1.0f), com, s, JPH::RVec3::sZero(), col,
+            // A concrete face can cross a static cell boundary. Both cells
+            // must submit their triangles before we decide which edges are
+            // exposed. Keep boxes and moving bodies out of the mesh weld.
+            struct SurfaceHits final : JPH::InternalEdgeRemovingCollector {
+                JPH::CollideShapeCollector& out;
+                bool fixed=false;
+                explicit SurfaceHits(JPH::CollideShapeCollector& c)
+                    : InternalEdgeRemovingCollector(c, .001f*.001f),out(c) {}
+                void OnBody(const JPH::Body& b) override { fixed=b.IsStatic(); }
+                void AddHit(const JPH::CollideShapeResult& hit) override {
+                    if (fixed && hit.mShape2Face.size()==3) InternalEdgeRemovingCollector::AddHit(hit);
+                    else out.AddHit(hit);
+                }
+                void OnBodyEnd() override {} // flush once for the complete query
+            } surfaces(col);
+            s.mActiveEdgeMode=JPH::EActiveEdgeMode::CollideWithAll;
+            s.mCollectFacesMode=JPH::ECollectFacesMode::CollectFaces;
+            impl->system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sReplicate(1.0f), com, s, JPH::RVec3::sZero(), surfaces,
                                                             JPH::BroadPhaseLayerFilter(), lf, bf);
+            surfaces.Flush();
             // (the deepest few)
             std::sort(col.mHits.begin(), col.mHits.end(), [](const JPH::CollideShapeResult& a, const JPH::CollideShapeResult& b) { return a.mPenetrationDepth > b.mPenetrationDepth; });
             // A FLOOR IS GROUND, NOT A WALL (2026-12-05; the owner: "signs when hitting it makes the car almost stop" - beside
@@ -2327,6 +2350,16 @@ struct PhysicsWorld::VehicleImpl {
                 c.friction = r.mBodyID2 == v->obstacles ? 0.05f : 0.5f;
                 c.depth = r.mPenetrationDepth;
                 c.ground = r.mBodyID2 != v->obstacles;
+                // A separated hull can see the edge of a terrain triangle
+                // as a standing face. Use the actual track below the hull,
+                // keeping speculative contacts for landings and all rails.
+                if (r.mBodyID2==v->patch) {
+                    float h;
+                    if (northbank::support({c.p.x,c.q.y,c.p.z},h,c.n)) {
+                        c.q={c.p.x,h,c.p.z};
+                        c.depth=glm::dot(c.q-c.p,c.n);
+                    }
+                }
                 for (const auto& kv : v->cars) if (kv.second.id == r.mBodyID2) { c.other = kv.first + 1u; c.friction = 0.10f; c.ground = false; break; }   // (painted steel on steel slides: 0.25 held a scraping car to the other, 2026-12-04)
                 out.push_back(c);
             }
@@ -2338,6 +2371,16 @@ struct PhysicsWorld::VehicleImpl {
             if (!impl->system.GetNarrowPhaseQuery().CastRay(rc, hit, JPH::BroadPhaseLayerFilter(), lf, v->wheel_ground)) return false;
             t = hit.mFraction * len;
             const JPH::RVec3 at = rc.GetPointOnRay(hit.mFraction);
+            if (hit.mBodyID==v->patch && dir.y<-.5f) {
+                float h;
+                const glm::vec3 p=from+dir*t;
+                if (northbank::support(p,h,n)) {
+                    // Meet the tangent along the suspension ray. Concrete
+                    // carries no soil relief, even beside a gravel bed.
+                    t+=(h-p.y)*n.y/glm::dot(dir,n);
+                    return t>=0.f && t<=len;
+                }
+            }
             JPH::BodyLockRead lock(impl->system.GetBodyLockInterfaceNoLock(), hit.mBodyID);
             if (lock.Succeeded()) { const JPH::Vec3 nn = lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, at); n = glm::vec3(nn.GetX(), nn.GetY(), nn.GetZ()); }
             else n = glm::vec3(0.0f, 1.0f, 0.0f);
@@ -3244,6 +3287,9 @@ void PhysicsWorld::vehicle_set_cage_shape(const std::vector<float>& rest, const 
 bool PhysicsWorld::vehicle_pending_hit() const { return vehicle_ && vehicle_->trial; }
 
 bool PhysicsWorld::vehicle_is_cage() const { return vehicle_ && vehicle_->cage; }
+void PhysicsWorld::vehicle_race_field(cage_car::RaceField* field) {
+    if (vehicle_) vehicle_->race_field=field;
+}
 float PhysicsWorld::vehicle_cage_yaw_inertia() const {
     if (!vehicle_ || !vehicle_->cage) return 0.0f;
     const glm::vec3 up = vehicle_->cage->rotation()[1];
@@ -3343,15 +3389,15 @@ void PhysicsWorld::cage_step(float dt) {
         const size_t count=1+vehicle_->partners.size();
         Car* group[Car::kMaxGroup]{vehicle_->cage.get()};
         cage_car::World* worlds[Car::kMaxGroup]{&w};
-        glm::vec3 previous[Car::kMaxGroup]{};
-        float yaw[Car::kMaxGroup]{};
-        for (size_t i=1;i<count;++i) {
-            group[i]=&vehicle_->partners[i-1]->car;
+        glm::vec3 previous[Car::kMaxGroup]{},spin[Car::kMaxGroup]{},centre[Car::kMaxGroup]{};
+        for (size_t i=0;i<count;++i) {
+            if (i) group[i]=&vehicle_->partners[i-1]->car;
             worlds[i]=&w;
             previous[i]=group[i]->velocity();
-            yaw[i]=group[i]->angular_velocity().y;
+            spin[i]=group[i]->angular_velocity();
+            centre[i]=group[i]->com();
         }
-        const auto incoming=group[0]->velocity();
+        const auto incoming=previous[0];
         const auto result=Car::step_group(dt,group,worlds,count);
         if (vehicle_->trial && !vehicle_->step_trial(dt,w,result)) vehicle_->trial.reset();
         // Keep the first four slots guaranteed. Admit one more connected
@@ -3363,7 +3409,7 @@ void PhysicsWorld::cage_step(float dt) {
             auto& pair=vehicle_->partners[i-1];
             auto& car=pair->car;
             const auto v0=previous[i];
-            const float w0=yaw[i];
+            const float w0=spin[i].y;
             auto s=result.edge[0][i];
             if (pair->driver) {
                 // Both cages take part in the same solve, including contacts
@@ -3389,6 +3435,18 @@ void PhysicsWorld::cage_step(float dt) {
             p.contacts += s.contacts;
             p.overlap = std::max(p.overlap,s.penetration);
             if (!p.soft) p.soft = std::make_shared<CarPush::SoftState>();
+            // Only the two cars' exchange contributes to this impact.
+            // Vehicle dv also includes gravity, tyres and other neighbours.
+            pair->pulse.advance(dt);
+            if (s.strongest>0) {
+                const auto velocity=[&](size_t k) {
+                    return previous[k]+glm::cross(spin[k],s.point-centre[k]);
+                };
+                const auto event=pair->pulse.load(glm::dot(velocity(0)-velocity(i),s.normal),
+                    s.transfer,group[0]->params().d.mass,car.params().d.mass);
+                if (event.bang) p.soft->bang_speed=event.closing;
+                if (event.debris) p.soft->debris_speed=event.closing;
+            }
             // Per-car dents already include all neighbours in the group.
             // Carry the driver's samples once, even in a pile-up.
             if (i==1) for (const auto& d:group[0]->skin().fresh)
@@ -3474,7 +3532,11 @@ void PhysicsWorld::cage_step(float dt) {
             if (impulse>0) log::infof("[pileup] %zu chassis, %.1f Ns, %.4f m, %.3f ms",
                 count,impulse,depth,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
         }
-    } else { vehicle_->budget={}; vehicle_->cage->step(dt, w); }
+    } else {
+        vehicle_->budget={};
+        if (vehicle_->race_field) vehicle_->race_field->step(dt,*vehicle_->cage,w);
+        else vehicle_->cage->step(dt,w);
+    }
     for (auto it=vehicle_->predictions.begin();it!=vehicle_->predictions.end();) {
         if (!vehicle_->cars.count(it->first) || it->second.idle()) {
             it=vehicle_->predictions.erase(it);
