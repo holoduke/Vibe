@@ -30,8 +30,10 @@
 //
 // pc.sun.w: 0 = generate shape noise (128^3), 1 = detail noise (64^3),
 //          2 = render, 3 = shadow map, 4 = bake formation,
-//          5 = moving density volume, 6 = light cache, 7 = reproject history.
+//          5 = moving density volume, 6 = light cache, 7 = reproject history,
+//          8 = advection of the cloud formation.
 #include "atmosphere.glsl"
+#include "sky_math.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -199,15 +201,11 @@ float sample_cloud(vec3 p, bool detail) {
 
     // 2. Base shape (wind also carries it slowly downward: the layer boils).
     vec3 nc = pc.shape0.xyz + vec3(ho.x, p.y, ho.y) / (kShapePeriod * size);
+    // Sample cumulus humidity in the moving weather lattice. Its period
+    // differs from the formation's, so the same holes do not repeat.
+    if (pc.params.z == 1.) nc.xz = pc.wx_a.zw + wl;
     float base = textureLod(u_shape, nc, 0.0).r;
 
-    // 3. Vertical shaping and coverage (original defaults: shapeBase 0.2,
-    // shapeBaseCurve 0.1, fadeCoverage 0.06 .. 1).
-    float shape_bottom = pow(smoothstep(0.0, 0.2, hp), 0.1);
-    float fade_out = 1.0 - smoothstep(0.06, 1.0, hp);
-    float dyn_cov = map_cov * mix(0.80, 1.0, cov) * fade_out * shape_bottom;
-    // "Smart remap": the coverage edge becomes density 0 (no hard cut).
-    float d = remap(base, 1.0 - dyn_cov, 1.0, 0.0, 1.0);
     // Bad weather closes the sky: a stratus sheet fills the lower part of
     // the layer once the coverage is high (the shape noise alone always
     // leaves holes), the towers rising out of it.
@@ -219,7 +217,11 @@ float sample_cloud(vec3 p, bool detail) {
         float fade = smoothstep(0.,.04,hp)*(1.-smoothstep(.93,1.,hp));
         return max(formation,deck)*fade;
     }
-    d = max(d, deck);
+    // The classic profile alone uses the height remap.
+    float shape_bottom = pow(smoothstep(0.0, 0.2, hp), 0.1);
+    float fade_out = 1.0 - smoothstep(0.06, 1.0, hp);
+    float dyn_cov = map_cov * mix(0.80, 1.0, cov) * fade_out * shape_bottom;
+    float d = max(remap(base, 1.0 - dyn_cov, 1.0, 0.0, 1.0), deck);
     if (d <= 0.0) return 0.0;
 
     // 4. Detail erosion, popcorn mode (round bulges instead of dug holes).
@@ -245,17 +247,15 @@ float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (4.0 * kAtmoP
 
 // Distance along the ray to the shell at altitude `a` (far side), < 0 = none.
 vec2 hit_shell(vec3 ro, vec3 rd, float a) {
-    vec3 oc = vec3(0.0, ro.y + kPlanetR, 0.0);          // (the sphere's centre is under the camera - see altitude())
-    float r = kPlanetR + a;
-    float b = dot(oc, rd);
-    float c = dot(oc, oc) - r * r;
-    float h = b * b - c;
-    if (h < 0.0) return vec2(-1.0);
-    h = sqrt(h);
-    return vec2(-b - h, -b + h);
+    return cloud_shell(kPlanetR, ro.y, rd.y, a);
+}
+
+bool clear_layer() {
+    return pc.params.y <= 0. || (pc.params.z > 0. && pc.params.x <= 0.);
 }
 
 vec4 cumulus(ivec2 px, float far_depth) {
+    if (clear_layer()) return vec4(0.);
     ivec2 sz = imageSize(o_clouds);
     vec2 uv = (vec2(px) + 0.5) / vec2(sz);
     // Only sky pixels: the layer sits above all terrain. Seen from above the layer it is
@@ -303,7 +303,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
     // Anchor the march to each ray. A full random stride each frame
     // made narrow wisps alternate between opaque and empty.
     float noise = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));
-    float jit = pc.params.z > 0. ? mix(.08, .92, noise) : mix(.32, .68, noise);
+    float jit = pc.params.z > 0. ? mix(.23, .77, noise) : mix(.32, .68, noise);
     vec3 sun = normalize(pc.sun.xyz);
     float cth = dot(rd, sun);
     // Dual phase (forward lobe g = 0.6 + a weak back lobe), original gain 3.
@@ -369,7 +369,10 @@ vec4 cumulus(ivec2 px, float far_depth) {
                 float ls = max(step_len, 80.);
                 vec3 lp = p;
                 for (int k = 0; k < 4; ++k) {
-                    float jl = fract(jit + .618034 * float(k + 1));
+                    // A narrower stratum keeps neighbouring distant rays
+                    // from alternating between sunlit and fully shaded.
+                    float jl = pc.params.z > 0. ? mix(.24,.76,fract(noise + .618034 * float(k + 1)))
+                                               : fract(jit + .618034 * float(k + 1));
                     float tap = sample_cloud(lp + sun * (ls * jl), k < 2);
                     sd += (pc.params.z > 0. ? soft_edge(tap) : max(tap, 0.)) * (ls / 110.);
                     lp += sun * ls;
@@ -435,7 +438,7 @@ vec4 cirrus(ivec2 px) {
     vec3 rd = normalize(wf.xyz / wf.w - ro);
     float hc = max(8500.0, pc.params3.x + pc.params3.y + 1500.0);
     float cam_alt = altitude(ro);
-    if (cam_alt > hc - 200.0 || rd.y < 0.0) return vec4(0.0);
+    if (cam_alt > hc - 200.0 || rd.y <= 0.03) return vec4(0.0);
     vec2 hs = hit_shell(ro, rd, hc);
     float t = hs.y;
     if (t <= 0.0) return vec4(0.0);
@@ -458,7 +461,10 @@ vec4 cirrus(ivec2 px) {
     // horizon), which still reaches the sheet a little after sunset at the ground; ice
     // crystals throw it forward. Its colour is mostly the one it has through the air down here
     // (warm and dim at sunset) - through the thin air at the sheet's height it stays white.
-    vec3 sun = normalize(pc.sun_true.xyz);
+    // The sky-view table follows the moon on moonlit nights. Use its
+    // direction for both the haze and the faint ice-cloud highlight.
+    bool moon = pc.sun_true.y < -0.07 && pc.sun.y > 0.0 && pc.params2.z > 0.0;
+    vec3 sun = normalize(moon ? pc.sun.xyz : pc.sun_true.xyz);
     float cth = dot(rd, sun);
     float phase = mix(hg(cth, 0.7), hg(cth, -0.15), 0.6) * 1.4;
     float mu = max(sun.y, 0.0);
@@ -466,7 +472,8 @@ vec4 cirrus(ivec2 px) {
     vec3 t_lo = textureLod(u_trans, trans_uv(pc.params2.y, mu), 0.0).rgb;
     float lit = smoothstep(-0.060, -0.015, sun.y);               // (the sun under the sheet's horizon: none)
     float lowSun = 1.0 - smoothstep(0.0, 0.15, sun.y);
-    vec3 sun_l = mix(t_hi, t_lo, 0.45 + 0.32 * lowSun) * (pc.sun_true.w * lit * (0.75 + 0.25 * smoothstep(0.05, 0.35, sun.y)));
+    vec3 source = moon ? pc.light_col.rgb * pc.params.w * pc.params2.z : vec3(pc.sun_true.w);
+    vec3 sun_l = mix(t_hi, t_lo, 0.45 + 0.32 * lowSun) * source * (lit * (0.75 + 0.25 * smoothstep(0.05, 0.35, sun.y)));
     vec3 amb = textureLod(u_skyview, skyview_uv(1.2, 0.0), 0.0).rgb * pc.params.w * 1.0;
     vec3 L = d * (sun_l * phase + amb);
     // Far off it takes on the sky's colour (as the cumulus do).
@@ -531,6 +538,7 @@ void render(ivec2 px) {
 // is, and a point keeps its texel while the camera moves (scene_ubo.glsl cloud_shadow reads it
 // with a repeating sampler and the same extent - kCloudShadowExtent there).
 void shadow_map(ivec2 px) {
+    if (clear_layer()) { imageStore(o_shadow,px,vec4(1.)); return; }
     if (pc.params2.x>=64. && ((px.x/8+px.y/8+int(pc.params2.x))&1)==1) return;
     float ext = pc.shape0.w;
     vec2 xz = (vec2(px) + 0.5) / vec2(imageSize(o_shadow)) * ext;
@@ -557,8 +565,10 @@ void main() {
     lab_setup();
     ivec3 id = ivec3(gl_GlobalInvocationID);
     if (mode == 7) { reproject(id.xy); return; }
+    if (mode == 8) { lab_advect(id); return; }
     if (mode == 4) { lab_bake(id); return; }
     if (mode == 5) {
+        if (clear_layer()) { imageStore(out_density,id,vec4(0.)); return; }
         vec3 uv = (vec3(id)+.5)/vec3(imageSize(out_density));
         vec3 p = vec3(pc.eye.x,pc.params3.x,pc.eye.z) + (uv-vec3(.5,0,.5))*lab_extent();
         p.y -= altitude(p)-p.y;

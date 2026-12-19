@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "engine/render_budget.h"
 #include "engine/cloud_light.h"
+#include "../shaders/sky_math.glsl"
 #include "engine/overlay_center.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/render_graph.h"
@@ -277,6 +278,63 @@ TEST_CASE("Render dependencies order producers first and reject ambiguous work",
     cycle.add({"b",1,2,1});
     REQUIRE_THROWS(cycle.record(0,[](auto){}));
 }
+TEST_CASE("Cloud shell entry stays precise within centimetres of the layer", "[renderer][cloudlight]") {
+    constexpr float R = 6360000.f;
+    for (float layer : {400.f, 1397.f, 8381.f, 20000.f}) {
+        for (float offset : {-.02f, .02f, -100.f, 100.f}) {
+            float eye = layer + offset;
+            for (float vertical : {.02f, .23f, .91f, 1.f}) {
+                float v = offset < 0.f ? vertical : -vertical;
+                auto roots = sky_math::cloud_shell(R, eye, v, layer);
+                double b = (double(R) + eye) * v;
+                double c = (double(eye) - layer) * (2. * R + eye + layer);
+                double delta = std::sqrt(b*b-c);
+                double expected = offset < 0.f ? -b + delta : -b - delta;
+                CHECK(roots.x <= roots.y);
+                float entry = offset < 0.f ? roots.y : roots.x;
+                CHECK(std::abs(entry - expected) < .00001 + .000002 * expected);
+            }
+        }
+    }
+    CHECK(sky_math::cloud_shell(R, 2100.f, 0.f, 1800.f) == glm::vec2(-1.f));
+    CHECK(sky_math::cloud_shell(R, 1800.f, 0.f, 1800.f) == glm::vec2(0.f));
+}
+
+TEST_CASE("Sky quadrature follows the dense air and preserves the full path", "[renderer][cloudlight]") {
+    for (float bend : {-1.f, -.5f, 0.f, .5f, 1.f}) {
+        float start = 0.f;
+        double depth = 0.;
+        for (int i = 1; i <= 30; ++i) {
+            float end = 100.f * sky_math::sky_slice(float(i)/30.f, bend);
+            REQUIRE(end > start);
+            double h = .5 * (start + end);
+            depth += (end - start) * std::exp(-(bend < 0.f ? 100. - h : h) / 1.2);
+            start = end;
+        }
+        CHECK(start == 100.f);
+        // The integral of the Mie profile over 100 km is almost 1.2 km.
+        if (std::abs(bend) == 1.f) CHECK(std::abs(depth - 1.2) < .02);
+    }
+}
+
+TEST_CASE("The horizon penumbra follows altitude and stays continuous at sunset", "[renderer][cloudlight]") {
+    constexpr float ground = 6360.f;
+    for (float h : {0.f, .1f, 1.4f, 11.f, 80.f}) {
+        float r = ground + h;
+        float horizon = -float(std::sqrt(1. - double(ground)*ground / (double(r)*r)));
+        CHECK(sky_math::sky_sun_visibility(r, ground, horizon - .005f) == 0.f);
+        CHECK(std::abs(sky_math::sky_sun_visibility(r, ground, horizon) - .5f) < .0001f);
+        CHECK(sky_math::sky_sun_visibility(r, ground, horizon + .005f) == 1.f);
+        float previous = 0.f;
+        for (int i = -50; i <= 50; ++i) {
+            float lit = sky_math::sky_sun_visibility(r, ground, horizon + .0001f*i);
+            CHECK(lit >= previous);
+            CHECK(lit - previous < .017f);
+            previous = lit;
+        }
+    }
+}
+
 TEST_CASE("Cloud lighting follows the solar horizon through the ground light change", "[renderer][cloudlight]") {
     const glm::vec3 moon(0.f, 1.f, 0.f);
     auto sun = [](float e) { return glm::vec3(std::cos(glm::radians(e)), std::sin(glm::radians(e)), 0.f); };

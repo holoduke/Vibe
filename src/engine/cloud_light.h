@@ -23,7 +23,7 @@ inline CloudLight cloud_light(float elevation, glm::vec3 sun, glm::vec3 moon, fl
         // Restore a little of the blue skylight on a clear moonlit night. It
         // reveals the shaded faces without a strong forward-scattering halo.
         const float visible = moonlight * rise * night * glm::smoothstep(0.0f, 1.0f, sky_ease);
-        return {moon, 0.18f * deck * visible, 1.0f + 0.75f * visible * (1.0f - overcast)};
+        return {moon, 0.18f * deck * visible, 1.0f + 1.45f * visible * (1.0f - overcast)};
     }
     const float twilight = glm::smoothstep(end, 0.6f, elevation);
     const float limit = glm::mix(1.0f / glm::max(1.0f, sky_level), 1.0f, glm::smoothstep(0.0f, 2.0f, elevation));

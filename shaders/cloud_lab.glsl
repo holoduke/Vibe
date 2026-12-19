@@ -9,6 +9,8 @@ layout(binding=13) uniform sampler3D lighting;
 layout(binding=14, r16f) uniform writeonly image3D out_field;
 layout(binding=15, r16f) uniform writeonly image3D out_density;
 layout(binding=16, rgba16f) uniform writeonly image3D out_light;
+layout(binding=18) uniform sampler3D advection;
+layout(binding=19, rgba16f) uniform writeonly image3D out_advection;
 
 const vec4 families[8] = vec4[](
     vec4(11.6,7.5,11.6,2), vec4(21,14,17,5), vec4(24,9,17,3), vec4(16,8,12,2),
@@ -18,12 +20,16 @@ const vec3 flow = vec3(.36,.55,.32);
 int kind;
 vec3 span, origin;
 float erosion, seconds;
+ivec2 shapeCell;
 void lab_setup() {
     kind = clamp(int(pc.params.z)-1,0,7);
     span = families[kind].xyz;
     origin = vec3(0,families[kind].w,0);
     erosion = pc.params3.w * (1.38/.54);
     seconds = pc.eye.w / 28.6;
+    // Both lattices travel with the same wind. Subtract the fractional
+    // tile before rounding so the key stays put across camera cell edges.
+    shapeCell = ivec2(round((pc.wx_a.xy+pc.wx_a.zw)*(kWeatherCell/kShapePeriod)-pc.shape0.xz));
 }
 bool blanket(){return kind==5||kind==7;}
 float textureStrength(){
@@ -102,8 +108,8 @@ float structure(vec3 p){
   vec3 axis=vec3(.48+.27*sin(1.8*p.z+offset.y*5.),
                  1.99+.24*sin(1.47*p.z+.3)+.15*p.x,0.);
   vec2 gap=(p.xy-axis.xy)+.57*(m.br-.5)+.33*(a.rb-.5);
-  float ch=length(gap*vec2(.91,1.24))-.54-.18*sin(p.z*2.1+offset.x*6.);
-  float cleft=length(vec2(p.y-axis.y+.26*(a.g-.5),p.z-.6*p.x+.34*(m.r-.5)))-.48;
+  float ch=length(gap*vec2(.91,1.24))-.32-.17*sin(p.z*2.1+offset.x*6.);
+  float cleft=length(vec2(p.y-axis.y+.26*(a.g-.5),p.z-.6*p.x+.34*(m.r-.5)))-.31;
   d=min(d,min(ch,cleft)+.56*(a.r-.5)+.31*cell(b)+.17*cell(c));
   // The condensation level flattens only the underside.
   d=min(d,p.y+.095+.18*(m.g-.5)+.11*cell(b));
@@ -160,34 +166,69 @@ void lab_bake(ivec3 id) {
     imageStore(out_field,id,vec4(clamp(mix(f,-.5,smoothstep(.456,.498,wall)),-.5,.5)));
 }
 
+float lab_field(vec3 q) {
+    vec3 halfCell=.5/vec3(textureSize(field,0));
+    return textureLod(field,clamp(coord(q),halfCell,1.-halfCell),0.).r;
+}
+
+// Evaluate the slow shear, rotation and billows once per atlas node.
+// Store displacement instead of absolute position to preserve precision.
+// The outermost nodes lie on the walls where advection vanishes.
+void lab_advect(ivec3 id) {
+    vec3 p=world(vec3(id)/vec3(imageSize(out_advection)-1));
+    vec3 q=advect(p);
+    imageStore(out_advection,id,vec4(q-p,lab_field(q)));
+}
+
 // Position a formation with one transform for the entire cell. Distorting
 // the horizontal lattice per sample can fold it over itself and turn a
 // single lobe into many parallel streaks. Detail belongs in the 3D field.
 float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
     vec2 grid = pc.shape0.xz + ho/(kShapePeriod*pc.params2.w);
     vec2 uv = fract(grid);
+    ivec2 tile = ivec2(floor(grid)) + shapeCell;
     float stretch = 1.;
+    float rise = 1.;
     if (blanket()) {
         // Each tile spans a full deck, mirrored across its shared edge.
-        vec2 cellIndex = floor(grid) + floor((pc.wx_a.xy+pc.wx_a.zw)*(kWeatherCell/kShapePeriod));
-        uv = mix(uv, 1.-uv, greaterThan(mod(cellIndex,2.),vec2(.5)));
+        uv = mix(uv, 1.-uv, notEqual(tile & 1,ivec2(0)));
     } else {
-        vec2 center = (floor(grid)+.5-pc.shape0.xz)*(kShapePeriod/kWeatherCell);
-        float r = hvalue(ivec2(pc.wx_a.xy),pc.wx_a.zw+center);
-        if (r<.5) uv.x=1.-uv.x;
-        if (r>.66) uv=uv.yx;
-        stretch = mix(1.,1.22,r);
+        // Eight rigid orientations with an independent variation in size.
+        // Rotating the whole cell keeps the sides of each tower together.
+        float r = wx_hash(tile + ivec2(73,-131)) * 8.;
+        int orientation = int(r);
+        if ((orientation & 1) != 0) uv.x=1.-uv.x;
+        if ((orientation & 2) != 0) uv.y=1.-uv.y;
+        if ((orientation & 4) != 0) uv=uv.yx;
+        stretch = mix(1.,1.22,fract(r));
+        if (kind == 0) {
+            // Mix lower and taller plumes above the same condensation
+            // level. The lee side leans with height inside the cell.
+            float plume=wx_hash(tile+ivec2(-43,71));
+            rise=mix(1.,1.48,plume);
+            // Shift the whole formation inside its unused margin so
+            // neighbours are not spaced like a row of tiles. The wall
+            // still reaches the empty part of the atlas on both sides.
+            vec2 shift=fract(vec2(r*7.31,plume*13.21))-.5;
+            uv+=(1.-1./stretch)*shift;
+            float margin=1.-smoothstep(.30,.49,max(abs(uv.x-.5),abs(uv.y-.5)));
+            uv.x+=margin*(plume-.5)*.24*hp;
+        }
         uv = .5+(uv-.5)*stretch*max(span.x,span.z)/span.xz;
         if (any(greaterThan(abs(uv-.5),vec2(.5)))) return 0.;
     }
     float y = .5-origin.y/span.y-.035;
-    vec3 q = advect(world(vec3(uv.x,mix(y,.98,hp*stretch),uv.y)));
-    vec3 halfCell = .5/vec3(textureSize(field,0));
-    vec3 st = clamp(coord(q),halfCell,1.-halfCell);
-    float d = textureLod(field,st,0.).r;
+    vec3 st=vec3(uv.x,mix(y,.98,hp*stretch*rise),uv.y);
+    vec3 n=vec3(textureSize(advection,0));
+    vec4 flowSample=textureLod(advection,(clamp(st,0.,1.)*(n-1.)+.5)/n,0.);
+    vec3 q=world(st)+flowSample.xyz;
+    // Preserve the full erosion field close up. Fade to its filtered
+    // sample over the same distance as the fine boundary noise.
+    float d=flowSample.w;
+    if (detail>0.) d=mix(d,lab_field(q),detail);
     if (d<-.33) return 0.;
     if (detail>0. && d<.39) d=mix(d,boundary(q,d,true),detail);
-    d += .15*(base-.5)-.16*(1.-mapCov);
+    d += (kind==0?.33:.15)*(base-.5)-.16*(1.-mapCov);
     return mask(d)*mapCov;
 }
 

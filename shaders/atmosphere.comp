@@ -7,6 +7,7 @@
 //   2 sky-view LUT        (per frame, needs 0 + 1)
 //   3 aerial-perspective froxel volume (per frame, needs 0 + 1)
 #include "atmosphere.glsl"
+#include "sky_math.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -28,27 +29,31 @@ vec3 trans_lookup(float r, float mu) { return textureLod(u_trans, trans_uv(r, mu
 vec3 ms_lookup(float r, float mu_s)  { return textureLod(u_ms, ms_uv(r, mu_s), 0.0).rgb; }
 
 // Single + multiple scattering source at point p (planet space, km).
-vec3 scatter_source(vec3 p, vec3 rd, vec3 sun, Medium m) {
-    float r = length(p);
+vec3 scatter_source(vec3 p, float r, vec2 phase, vec3 sun, Medium m) {
     vec3  up = p / r;
     float mu_s = dot(up, sun);
     vec3  ts = trans_lookup(r, mu_s);
-    float shadow = (ray_sphere(p, sun, kBottomRadius) > 0.0) ? 0.0 : 1.0;   // planet shadow
-    float c = dot(rd, sun);
-    vec3 single = (m.scat_r * phase_rayleigh(c) + m.scat_m * phase_mie(c)) * ts * shadow;
+    float shadow = sky_sun_visibility(r, kBottomRadius, mu_s);
+    vec3 single = (m.scat_r * phase.x + m.scat_m * phase.y) * ts * shadow;
     vec3 multi  = (m.scat_r + m.scat_m) * ms_lookup(r, mu_s);
     return single + multi;
 }
 
 // Integrate in-scattered radiance (unit sun illuminance) + transmittance
 // along [0, t_max] with Hillaire's energy-conserving step integration.
-void integrate(vec3 ro, vec3 rd, vec3 sun, float t_max, int steps,
+void integrate(vec3 ro, vec3 rd, vec3 sun, float t_max, int steps, float bend,
                inout vec3 L, inout vec3 T) {
-    float dt = t_max / float(steps);
+    float c = dot(rd, sun);
+    vec2 phase = vec2(phase_rayleigh(c), phase_mie(c));
+    float start = 0.0;
     for (int i = 0; i < steps; ++i) {
-        vec3 p = ro + rd * ((float(i) + 0.3) * dt);
-        Medium m = sample_medium(length(p) - kBottomRadius);
-        vec3 S  = scatter_source(p, rd, sun, m);
+        float end = t_max * sky_slice(float(i+1) / float(steps), bend);
+        float dt = end - start;
+        vec3 p = ro + rd * (0.5 * (start + end));
+        start = end;
+        float r = length(p);
+        Medium m = sample_medium(r - kBottomRadius);
+        vec3 S  = scatter_source(p, r, phase, sun, m);
         vec3 st = exp(-m.ext * dt);
         vec3 Sint = (S - S * st) / max(m.ext, vec3(1e-7));
         L += T * Sint;
@@ -150,7 +155,8 @@ void pass_skyview(ivec2 px) {
     vec3 rd = up * sin(elev) + (fwd * cos(az) + side * sin(az)) * cos(elev);
     float tmax = ray_length(ro, rd);
     vec3 L = vec3(0.0), T = vec3(1.0);
-    integrate(ro, rd, sun, tmax, 30, L, T);
+    float closest = clamp(-dot(ro,rd) / max(tmax, 0.001), 0.0, 1.0);
+    integrate(ro, rd, sun, tmax, 30, 1.0 - 2.0 * closest, L, T);
     imageStore(o_sky, px, vec4(L, 1.0));
 }
 
@@ -169,7 +175,7 @@ void pass_aerial(ivec2 px) {
     for (int k = 0; k < 32; ++k) {
         float s = (float(k) + 1.0) / 32.0;
         float d = pc.eye.w * s * s * pc.cam.w;          // km, scaled
-        integrate(ro + rd * prev, rd, sun, d - prev, 2, L, T);
+        integrate(ro + rd * prev, rd, sun, d - prev, 2, 0.0, L, T);
         prev = d;
         imageStore(o_ap, ivec3(px, k), vec4(L, dot(T, vec3(1.0 / 3.0))));
     }

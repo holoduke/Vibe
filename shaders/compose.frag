@@ -643,11 +643,27 @@ float uw_caustic(vec2 uv, float t) {
     return clamp(pow(abs(c), 8.0), 0.0, 1.5);
 }
 
+// A cloud edge can have an isolated bright or dark ray. Smooth along
+// the contour where opposite neighbours agree, leaving broad shading
+// and the silhouette across a sharp edge alone. Keep RGB premultiplied.
+vec4 sky_cloud(vec2 uv) {
+    vec4 c = textureLod(u_clouds, uv, 0.0);
+    vec2 h = 1.0 / vec2(textureSize(u_clouds, 0));
+    if (any(lessThan(uv, h)) || any(greaterThan(uv, 1.0-h))) return c;
+    vec4 l = textureLodOffset(u_clouds, uv, 0.0, ivec2(-1,0));
+    vec4 r = textureLodOffset(u_clouds, uv, 0.0, ivec2( 1,0));
+    vec4 u = textureLodOffset(u_clouds, uv, 0.0, ivec2(0,-1));
+    vec4 d = textureLodOffset(u_clouds, uv, 0.0, ivec2(0, 1));
+    vec2 w = 1.0 - smoothstep(vec2(.06),vec2(.38),abs(vec2(l.a-r.a,u.a-d.a)));
+    vec4 avg = (c + .5*w.x*(l+r) + .5*w.y*(u+d)) / (1.0+w.x+w.y);
+    return mix(c,avg,smoothstep(.018,.15,abs(avg.a-c.a)));
+}
+
 vec3 scene_sky(vec3 dir, vec2 uv) {
     if (pc.atmo.x < 0.5) return sample_sky(dir);
     vec3 sky = atmo_sky(dir);
     if (pc.atmo.x > 1.5) {
-        vec4 cl = textureLod(u_clouds, uv, 0.0);
+        vec4 cl = sky_cloud(uv);
         sky = sky * (1.0 - cl.a) + cl.rgb;
     }
     return sky;

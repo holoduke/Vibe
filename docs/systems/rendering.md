@@ -487,6 +487,47 @@ So the "close-up detail" of the shading test is one thing: the relief (`rm_groun
 
 For the remaining 3.7 ms the next step is finding it: `RMDBG` bits on the sections that follow the normal (the blades' shadow march, the stones, the sand and its ripples, the cavity term) with bit 1048576 set and unset.
 
+## Sky and cloud rendering
+
+The sky-view table places 30 samples along each ray. [Sky math](../../shaders/sky_math.glsl)
+concentrates them at the dense end of the path and fades sunlight over the apparent width
+of the sun as it crosses the local horizon. Aerial perspective keeps its existing slice
+distances. Both passes evaluate scattering at the midpoint of each segment.
+The same file computes the crossings of the cloud shells without subtracting nearly equal
+squared radii. The `[renderer]` tests include a vertical extinction integral, the horizon
+at five altitudes and cloud entry within centimetres of the camera.
+
+[Cloud Lab](../../shaders/cloud_lab.glsl) shares one 112 × 80 × 112 RGBA16F volume
+across the view, ground shadows and local lighting. It costs 7.66 MiB. The RGB channels
+hold wind displacement in formation space and alpha holds the filtered shape. Near
+clouds retain the finer 160 × 112 × 160 erosion field and boundary noise.
+[The render graph](../../src/engine/vk_engine/render/atmosphere.cpp) schedules
+`cloud_advect` after a change of wind travel, formation or erosion. The volume is
+independent of camera position. Zero coverage skips the Cloud Lab volume and clears
+the shadow map to full transmission. The classic renderer keeps its own coverage rule.
+
+Isolated formations have eight possible orientations keyed to their moving world tile.
+Cumulus also varies in height and position within each tile. Continuous layers mirror
+across their boundaries. [Sky composition](../../shaders/compose.frag) filters isolated
+opacity spikes along directions where the neighbouring rays agree.
+
+GPU timings from 2026-12-19, in milliseconds before → after. Each number is the median
+of the final ten reports over 940 frames with `VIBE_PROF_DETAIL=1`. The eye was at
+(1074.85, 165.2, 669.55) with 1920 × 1080 output, 960 × 540 internal and a 960 × 540
+cloud layer. The sky column includes the atmosphere, cloud passes, shadows and sky fill.
+The clock and wind were held still. These comparisons include the changed shapes,
+so different amounts of the view are covered even at the same coverage setting.
+
+| Time, coverage, yaw and pitch | Cloud view | Sky total | GPU frame |
+|---|---:|---:|---:|
+| 13.50 h, 0.53, 2.95, 0.36 | 1.447 → 1.188 | 1.688 → 1.467 | 6.475 → 6.215 |
+| 19.32 h, 0.39, −0.87, 0.205 | 1.157 → 0.955 | 1.383 → 1.176 | 7.155 → 6.930 |
+| 0.60 h, 0.27, −2.80, 0.56 | 1.299 → 1.082 | 1.562 → 1.333 | 4.955 → 4.720 |
+
+The night run used moon brightness 0.68. A separate moving stratocumulus run with
+0.83 coverage and cloud speed 28.6 spent 0.036 ms on the advection pass and
+1.415 ms on all sky passes combined.
+
 ## Cloud lighting at dusk
 
 [Cloud lighting](../../src/engine/cloud_light.h) uses solar elevation at the camera's location. The atmosphere can lift twilight exposure while the direct beam fades. Below 0.6 degrees the land switches to a higher fill light. Only the ground shadow map follows that change. The visible volumes and their light cache follow the sun, then the moon when its phase, height and brightness allow it.
