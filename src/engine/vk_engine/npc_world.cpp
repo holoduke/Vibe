@@ -37,6 +37,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/resource.h"
 #include "engine/spotting.h"
 #include "engine/vk_engine/people/gallery_pose.h"
+#include "engine/vk_engine/people/eye_contact.h"
 #include "engine/vk_engine/people/sports_kit.h"
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
@@ -2213,6 +2214,7 @@ void VulkanEngine::npc_pose(float dt) {
     if (npc_views_.empty() || body_bones_.empty() || !anim_set_.ok()) return;
     dt = glm::clamp(dt, 0.0f, 0.1f);
     const glm::vec3 cam = current_frame_view_.eye_pos;
+    const glm::vec3 player_eye = player_eye_drawn_;
     const float tan_half = current_frame_view_.proj[1][1] != 0.0f ? 1.0f / std::abs(current_frame_view_.proj[1][1]) : 0.7f;
 
     // ---- who is shown: the nearest people on foot, and those in the cars that are shown - the
@@ -3502,17 +3504,11 @@ void VulkanEngine::npc_pose(float dt) {
         // time is the weight - the head still glances away, and rests.
         const bool in_car = near_[k].car >= 0;
         const bool stays = v.act == npc::Act::None && !(in_car && near_[k].seat == 0);
-        // (the wave's count: per body, cleared when somebody new has it, and told to the animator
-        //  EVERY frame - a frame without it read as a new wave when it came back)
-        static bool seen[kNpcBodies] = {};
-        static uint32_t waves[kNpcBodies] = {};
-        const size_t bi = size_t(body_of[k]);
-        if (a.fresh_pose) { seen[bi] = true; waves[bi] = 0; }      // (not at the moment the body appears)
         // (NO WAVES, 2026-12-07: the owner found the one-armed wave "super bad". The count stays at 0, so the
         //  animator never starts the Wave gesture: not to the player, not on leaving the bar's groups.)
         (void)bc_leave[k];
         in.gesture = anim::Gesture::None;      // (was Wave: "NO WAVES" above)
-        in.gesture_seq = waves[bi];
+        in.gesture_seq = 0;
         // Keep the walker's build and habitual posture through a change
         // of pace. Running still suppresses conversational gestures.
         if (!kNoLife && (!run || a.unarmed)) in.individuality = 1.0f;
@@ -3557,9 +3553,8 @@ void VulkanEngine::npc_pose(float dt) {
             const bool outside = !sits && v.pose != npc::Pose::Work;
             const glm::vec3 head = in_car ? rf.eye : v.pos + glm::vec3(0.0f, sits ? 0.62f : 1.62f, 0.0f);
             glm::vec3 at(0.0f); float wt = 0.0f; uint32_t what = 0;
-            const float dp = glm::distance(head, cam);
-            if (dp < (sits ? 3.5f : 4.5f)) { at = cam; wt = 1.6f; what = 1; }
-            if (v.style == npc::kStyleGuard && !sits && dp < 25.0f) { at = cam; wt = 3.0f; what = 1; }      // (a guard watches the player who comes near: ARMED GUARDS)
+            const auto glance=eye_contact::player(head,player_eye,sits,v.style==npc::kStyleGuard);
+            if (!glance.fallback) { at=glance.target; wt=glance.weight; what=1; }
             // The pavilion's and the pad's people. At a desk: the screen (a hand behind the
             // keyboard, 30 cm over it) most of the time, or the neighbour talked to, all of the
             // time. Standing: what is pointed at, mostly; what is looked at - the rocket, the
@@ -3608,7 +3603,7 @@ void VulkanEngine::npc_pose(float dt) {
                 // (the plate on the table, the glass on the counter: in front of the seat, 30 cm over it)
                 at = v.pos + fwd * 0.42f + glm::vec3(0.0f, 0.30f, 0.0f); wt = v.style == 2 ? 1.6f : 0.8f; what = 2;
             }
-            if (wt == 0.0f && dp < 9.0f) { at = cam; wt = 1.0f; what = 1; }
+            if (wt==0.f && glance.weight>0.f) { at=glance.target; wt=glance.weight; what=1; }
             // THE HEAD LEADS THE TURN (2026-12-11; npc/walk_ahead.h): somebody on his planned way whose way bends within the
             // next second looks where he will be a second on - before the body turns (the gaze's own spring brings the head
             // round over about half a second). Over a glance at the player or a passing car; not over a guard's watch or a talk.
@@ -3637,12 +3632,6 @@ void VulkanEngine::npc_pose(float dt) {
                 in.look_weight = wt;
                 in.look_id = what;
             }
-            // A WAVE: somebody on foot who sees the player come close lifts a hand - once, and
-            // not everybody (the more curious half). `seen`: was the player near last frame.
-            const glm::vec3 to_cam = cam - head;
-            const bool near_now = outside && dp < 6.0f && glm::dot(glm::vec2(to_cam.x, to_cam.z), glm::vec2(fwd.x, fwd.z)) > 0.35f * dp;
-            (void)free_hands;      // (the wave at the player is gone - see "NO WAVES" above)
-            if (near_now) seen[bi] = true; else if (dp > 9.0f) seen[bi] = false;
             // (VIBE_NPC_GESTURE=<n>: everybody does gesture n - 1 a hand to the head, 2 to the neck,
             //  3 a look at the wrist, 4 a shift of weight, 5 a wave - every five seconds: to see them)
             // An arm that points (style 5: every six seconds or so, at what `aim` is), a hand
@@ -3658,9 +3647,9 @@ void VulkanEngine::npc_pose(float dt) {
             }
             if (kGesture > 0) { in.gesture = anim::Gesture(kGesture); in.gesture_seq = uint32_t(life_now / 5.0 + double(a.id) * 0.37); }
         });
-        } else if (near_[k].d < 7.0f && !a.seated && !run && !loop_seat && v.act == npc::Act::None) {
+        } else if (!a.seated && !run && !loop_seat && v.act == npc::Act::None && glm::distance(rf.eye,player_eye)<7.f) {
             // (the soldiers on their run, and with VIBE_NPC_NO_LIFE everybody: somebody near looks at the player)
-            in.has_look_at = true; in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(cam, 1.0f));
+            in.has_look_at = true; in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(player_eye, 1.0f));
         }
         if (!kNoLife && !tp && !dances && !a.seated && !run && a.unarmed &&
             v.act==npc::Act::None && v.civic.resident && !in_car) {
@@ -3672,7 +3661,7 @@ void VulkanEngine::npc_pose(float dt) {
                 const bool passer=cue.reaction==Reaction::Greet && cue.partner>=0;
                 const bool partnerValid=cue.partner>=0 && size_t(cue.partner)<npc_views_.size() &&
                     !npc_views_[cue.partner].hidden;
-                const auto target=cue.reaction==Reaction::Greet && !passer ? cam :
+                const auto target=cue.reaction==Reaction::Greet && !passer ? player_eye :
                     partnerValid ? npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0) : v.pos;
                 const float glance=cue.reaction==Reaction::Pair ?
                     glm::smoothstep(.42f,.89f,float(std::sin(life_now*1.1+v.id))) : 1.f;
@@ -3976,7 +3965,7 @@ void VulkanEngine::npc_pose(float dt) {
         }
         // the face's expression (kEmotions above): near enough to be seen (40 m), else none
         if (near_[k].d < 40.0f) {
-            int emo = tp ? std::clamp(tp->emotion, 0, kEmotionN - 1) : npc_emotion(v, a.id, double(frame_number_) / 60.0, near_[k].d < 6.0f);
+            int emo = tp ? std::clamp(tp->emotion, 0, kEmotionN - 1) : npc_emotion(v, a.id, double(frame_number_) / 60.0, glm::distance(rf.eye,player_eye)<6.f);
             const auto& socialCue=v.civic;
             const bool ambient=!tp && !a.die && socialCue.resident && v.act==npc::Act::None;
             if (ambient) {

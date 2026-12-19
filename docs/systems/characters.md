@@ -7,6 +7,16 @@
   Full-detail poses keep their previous rule. The normal 0.35 s blend handles
   the transition back to skinning. See `tests/test_sway.cpp`.
 
+## Eye contact in third person
+
+`compute_frame_view` stores the player's interpolated eye position in `player_eye_drawn_`
+before switching to the shoulder camera. Use that position for glances, greetings, guard
+attention and multiplayer eye contact. Measure distance from the observer to the same
+position. Moving the camera alone must leave the target and its priority unchanged.
+Conversations keep their own smoothed eye targets. Visibility and animation detail still
+depend on the camera. The explicit `VIBE_TEST_LOOK_CAM` override remains available for
+face captures. See `people/eye_contact.h` and `tests/anim/test_look_split.cpp`.
+
 ## People who look like people; what people carry (2026-11-27)
 
 **Everybody is somebody.** Until now every person the NPC engine showed was the one soldier.

@@ -6,6 +6,7 @@
 // (player_body.cpp): for each of them the solver is run with THEIR state
 // swapped in, writing into their own vertex buffer.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/people/eye_contact.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -575,13 +576,11 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         a.was_reloading = reloading;
         in.reload_seq = a.reload_seq;
         in.variation = a.id;
-        if (a.lod <= 1 && li.distance < 30.f) {   // the nearest other soldier, us included
-            glm::vec3 best(0.0f);
-            float best_d2 = 30.0f * 30.0f;
-            auto consider = [&](glm::vec3 p) { const glm::vec3 d = p - eye; const float d2 = glm::dot(d, d); if (d2 > 0.25f && d2 < best_d2) { best_d2 = d2; best = p; in.has_look_at = true; } };
-            consider(cam);
-            for (const auto& o : mp_->avatars) if (o.id && o.id != a.id && o.present) consider(o.eye);
-            if (in.has_look_at) in.look_at = glm::vec3(glm::inverse(model) * glm::vec4(best, 1.0f));
+        if (a.lod <= 1) {
+            if (auto target=eye_contact::nearest(eye,a.id,player_eye_drawn_,mp_->avatars)) {
+                in.has_look_at=true;
+                in.look_at=glm::vec3(glm::inverse(model)*glm::vec4(*target,1.f));
+            }
         }
         in.hit_seq = a.hit_seq;
         in.hit_power = a.hit_power;

@@ -6,6 +6,8 @@
 
 #include "anim/character_animator.h"
 #include "anim/look_split.h"
+#include "engine/vk_engine/people/eye_contact.h"
+#include "game/player.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +16,46 @@
 using namespace vibe;
 using namespace vibe::anim;
 using Catch::Matchers::WithinAbs;
+
+TEST_CASE("Eye contact follows the player through shoulder changes and crouching", "[anim][look]") {
+    game::Player player;
+    player.position={12.f,.9f,8.f};
+    const glm::vec3 head{12.f,1.62f,10.f};
+    for (float crouch:{0.f,1.f}) {
+        player.crouch_factor=crouch;
+        const auto eye=player.eye_position();
+        const auto glance=eye_contact::player(head,eye,false,false);
+        CHECK(glance.weight==1.6f);
+        CHECK_FALSE(glance.fallback);
+        CHECK(glance.target==eye);
+        CHECK((glance.target.y<head.y)==(crouch>0.f));
+        for (float side:{-1.f,1.f}) {
+            const auto shoulder=eye+glm::vec3(side*.7f,.5f,-3.f);
+            CHECK(eye_contact::player(head,shoulder,false,false).fallback);
+            CHECK(glm::distance(glance.target,shoulder)>3.f);
+        }
+    }
+    const auto at=player.eye_position();
+    CHECK(eye_contact::player(at+glm::vec3(4,0,0),at,true,false).fallback);
+    CHECK(eye_contact::player(at+glm::vec3(10,0,0),at,false,false).weight==0.f);
+    CHECK(eye_contact::player(at+glm::vec3(24,0,0),at,false,true).weight==3.f);
+    CHECK(eye_contact::player(at+glm::vec3(26,0,0),at,false,true).weight==0.f);
+}
+
+TEST_CASE("Multiplayer glances choose the nearest present person's eyes", "[anim][look]") {
+    struct Person { unsigned id; bool present; glm::vec3 eye; };
+    const glm::vec3 head(0,1.62f,0), player(0,1.68f,-2);
+    Person others[]={{7,true,{0,1,-1}},{9,false,{0,1,-1}},{3,true,{1,1.6f,-3}}};
+    auto target=eye_contact::nearest(head,7,player,others);
+    REQUIRE(target);
+    CHECK(*target==player);
+    others[1].present=true;
+    target=eye_contact::nearest(head,7,player,others);
+    REQUIRE(target);
+    CHECK(*target==others[1].eye);
+    others[1].present=others[2].present=false;
+    CHECK_FALSE(eye_contact::nearest(head,7,glm::vec3(0,1,-31),others));
+}
 
 TEST_CASE("look split: the parts add up to the turn asked, none past its limit, none jumps or shrinks", "[anim][look]") {
     using namespace look;

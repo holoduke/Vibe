@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Eye contact in third person](systems/characters.md#eye-contact-in-third-person) covers how pedestrians, guards and multiplayer avatars follow the player's eyes as the camera moves.
+
 - 2026-12-19. [Gannet Rock moorings](systems/places.md#gannet-rock-moorings) covers wave-driven hulls, line tension, fenders and moving deck contacts.
 
 - 2026-12-19. [West Court athletes](systems/places.md#west-court-athletes) covers treadmill strides, strength training and synchronized tennis rallies.
