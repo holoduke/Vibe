@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Stone contact on dry ground](systems/terrain.md#stone-contact-on-dry-ground) covers outcrop collars, moss and the soil sampled beneath loose stones.
+
 - 2026-12-19. [Power station surface finish](systems/places.md#power-station-surface-finish) suppresses repeated stains and removes the opaque vertical strips from the cooling towers and reactor buildings.
 
 - 2026-12-19. [Bus shelters and timber fences](systems/places.md#bus-shelters-and-timber-fences) use separate supports, panes and fence sections. Broken parts leave the standing collision set.

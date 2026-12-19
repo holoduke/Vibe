@@ -58,6 +58,14 @@ Near the camera, the contact follows the rock relief and noise fixed in world sp
 
 For a repeatable hillside check, use `VIBE_TEST_ROCKS=300,100` with `VIBE_TEST_VIEWS=230:333.1,132.7,-111.5,0,-.54,14/250.4,108.65,36.4,0,-.38,14`. Check the diagonal contact on the left of the sunlit boulder and the right edge of the large formation on the bank.
 
+## Stone contact on dry ground
+
+The terrain bake includes the open ground's clay and worn patches. In `terrain_rm_ground_relief.glsl`, only the turf left after those two layers can form an outcrop collar. The collar keeps the plate's shade and leaves its cracks and the worn tracks exposed. The remaining moss follows the same green-to-brown test as the grass blades in `ground_cover.glsl`.
+
+The rocks in `cube.frag` and the scree, carpet stones and gravel in `scatter.frag` sample the bake below each fragment through `ground_sample.glsl`. They use the sampled colour directly. The stain on bare ground takes that colour all the way up the contact band. If the bake is unavailable, the mesh soil uses the terrain's dry and worn fields with their slope, shore and distance fades. Rock grain and contact shade stay on the mesh.
+
+Run `--tests=ground_cells` for the shared colour and coverage rules. For a visual check, look across an outcrop that straddles the boundary of a clay patch. The cracks should reach the rock and moss should taper away on the dry side. `VIBE_TEST_GROUND_RELIEF=1` marks the clay blue and active collars red.
+
 ## Terrain compilation and ID limits
 
 terrain_raymarch.frag includes the sun, march, hit and bake modules. The existing passes retain their own defines. The game, [standalone shader builds](../SHADERS.md) and hot reload use tools/cmake/shaders.cmake. Ground, summer, lite and water use terrain_opt.cmake for compaction after inlining and again after optimization. The remaining terrain variants use terrain_shader.cmake to compact and validate the final SPIR-V, with a cache keyed on raw input, optimizer version and passes. The build needs glslc, spirv-opt and spirv-val from the Vulkan SDK.

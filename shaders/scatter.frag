@@ -59,9 +59,9 @@ layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight th
 #include "heath_cards_cut.glsl"   // the heath's cards: the cut that keeps a mip's cover (written by tools/foliage/make_heath_cards.py)
 #include "sea_life.glsl"       // the sea's life (parts 31..35): sl_sea_level
 
-// The baked ground texture (terrain_bake.cpp; ground_paste.glsl gp_bake reads it the same way): streamed
-// scree takes its tone from the ground it lies on.
-layout(set = 0, binding = 46) uniform sampler2DArray u_sc_bake_a;
+#include "ground_sample.glsl"
+
+// Plants only need the base colour at the centre of the clump.
 bool sc_ground_colour(vec2 xz, float dist, out vec3 alb) {
     alb = vec3(0.0);
     float t0 = gfx.paste.y;
@@ -70,7 +70,7 @@ bool sc_ground_colour(vec2 xz, float dist, out vec3 alb) {
     if (l0 > 6.0) return false;
     float span0 = 2048.0 * 0.0075 * exp2(l0);
     if (max(abs(xz.x - scene.camera_pos.x), abs(xz.y - scene.camera_pos.z)) > 0.47 * span0) return false;
-    vec4 a = textureLod(u_sc_bake_a, vec3(xz / span0, l0), 0.0);
+    vec4 a = textureLod(u_gp_bake_a, vec3(xz / span0, l0), 0.0);
     alb = a.rgb * a.rgb;
     return true;
 }
@@ -89,7 +89,9 @@ void main() {
 
     vec3 N = normalize(vNormal);
     bool plant = pc.grass_params.y > 0.5;
-    bool carpet = plant && int(vUv.x + 0.5) == 40;      // (THE STONE CARPET: below)
+    int part = plant ? int(vUv.x + 0.5) : -1;
+    bool carpet = part == 40;
+    bool gravel = part == 22 || part == 26 || part == 27;
     vec3 wpos = vWorldPos;
     gl_FragDepth = gl_FragCoord.z;
     float stone_cav = 0.0, stone_ground = 0.0, stone_acc = 0.0, stone_rough = 1.0;
@@ -134,28 +136,35 @@ void main() {
     vec3 tex = (texture(u_albedo[7], uvA).rgb * wA +
                 texture(u_albedo[7], uvB).rgb * wB) / max(wA + wB, 1e-3);
     vec3 albedo = tex * vColor;
-    if (!plant && vRotSeed.x > 25.0) {
+    // Sample directly below the fragment. A single stone can span the edge of a
+    // clay patch. The scree's overall tone and its foot share this lookup.
+    bool hasg = false;
+    vec3 gcl = vec3(0.0);
+    float damp = vGround.x;
+    if (carpet || gravel || (!plant && (stone_ground > 0.001 || vRotSeed.x > 25.0))) {
+        float h, land;
+        vec3 n;
+        hasg = gp_bake(wpos, vDistToCam, false, true, gcl, h, n, land);
+        if (carpet) damp *= hasg ? 1.0 - grass_ground_dead(gcl) : 0.0;
+    }
+    if (!plant && vRotSeed.x > 25.0 && hasg) {
         // Streamed scree: the tone of the ground it lies on (the baked ground texture under its
         // base), the rock scan for the grain - a stone fallen from the cliff above wears the
         // cliff's and the slope's colour, not a fixed grey.
-        vec3 gc;
-        if (sc_ground_colour(vInst.xz, vDistToCam, gc)) {
-            vec3 tm = textureLod(u_albedo[7], vec2(0.5), 12.0).rgb;
-            vec3 grain = tex / max(tm, vec3(0.02));
-            float gl = dot(gc, vec3(0.333));
-            vec3 tone = mix(vec3(gl), gc, 0.55) * 0.95;          // (the hue toned down: green turf under a stone does not make it green; 0.95, was 1.15 - on the quarry's pale floor the stones stood out chalk-white)
-            albedo = mix(albedo, clamp(grain, vec3(0.5), vec3(1.6)) * tone * vColor, 0.7);
-        }
+        vec3 tm = textureLod(u_albedo[7], vec2(0.5), 12.0).rgb;
+        vec3 grain = tex / max(tm, vec3(0.02));
+        float gl = dot(gcl, vec3(0.333));
+        vec3 tone = mix(vec3(gl), gcl, 0.55) * 0.95;
+        albedo = mix(albedo, clamp(grain, vec3(0.5), vec3(1.6)) * tone * vColor, 0.7);
     }
     if (!plant) {
         albedo *= 1.0 - 0.5 * clamp(stone_cav, 0.0, 1.0);
         // (the stain is the ground's own colour where the baked ground texture is read - the soil the stone
         //  lies in, with the stone's grain - a fixed brown beyond it: grey sand, green turf and red earth each
         //  leave their own on a stone)
-        vec3 gsoil;
-        if (stone_ground > 0.001 && sc_ground_colour(vInst.xz, vDistToCam, gsoil)) {
+        if (stone_ground > 0.001 && hasg) {
             vec3 grain = clamp(tex / max(textureLod(u_albedo[7], vec2(0.5), 12.0).rgb, vec3(0.02)), vec3(0.6), vec3(1.5));
-            albedo = mix(albedo, gsoil * mix(vec3(1.0), grain, 0.5) * 0.85, stone_soil * 0.9);
+            albedo = mix(albedo, gcl * mix(vec3(1.0), grain, 0.5) * 0.85, stone_soil * 0.9);
             albedo *= 1.0 - 0.35 * smoothstep(0.75, 1.0, stone_ground);      // (and darker in the crease where it goes into the ground: the contact the ground cannot shade)
         } else {
             albedo = mix(albedo, albedo * vec3(0.52, 0.47, 0.38), stone_ground * 0.85);
@@ -174,7 +183,6 @@ void main() {
             stone_rough = mix(1.0, mix(1.22, 0.74, smoothstep(0.25, 0.75, hgt)), 1.0 - clamp((vDistToCam - 3.0) / 10.0, 0.0, 1.0));
         }
     }
-    int part = plant ? int(vUv.x + 0.5) : -1;
     // THE STONE CARPET (part 40, 2026-12-13; engine/stone_carpet.h, tuft_place.comp carpet_place): a stone's own material at
     // ITS scale - the rock scan (slot 45) laid three ways in the world at kScpTex a metre (a stone's worth of grain, not a
     // boulder's texture shrunk: that read glassy), its light and dark round the scan's mean, and its normal map; the tone of
@@ -218,8 +226,6 @@ void main() {
             }
         }
         N = normalize(mix(N, vStoneN, blend));
-        vec3 gcl;
-        bool hasg = sc_ground_colour(vInst.xz, vDistToCam, gcl);
         // (a stone is the rock of the place - greyer and lighter than the soil it lies in, as cobbles are lighter than their
         //  joints: that is what makes them read; in the sandstone country its cream - the baked floor there is a duller buff)
         // (round 2, "blend better with nature": nearer the ground's own colour - more of its hue, a little less lift)
@@ -229,7 +235,7 @@ void main() {
         // moss on its top (vGround.x: how damp and green the place is), in patches over the stone
         float mn = fract(sin(dot(floor(vWorldPos * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 0.35
                  + 0.65 * (0.5 + 0.5 * sin(dot(vWorldPos, vec3(7.1, 5.3, 6.7)) + 6.2831 * fract(vInst.x * 0.13)));
-        float mz = vGround.x * smoothstep(0.30, 0.85, N.y) * smoothstep(0.40, 0.70, mn);
+        float mz = damp * smoothstep(0.30, 0.85, N.y) * smoothstep(0.40, 0.70, mn);
         albedo = mix(albedo, vec3(0.062, 0.072, 0.036) * mix(1.0, grain, 0.5), mz * 0.6);
         // its foot: the soil it lies in, a crease where it goes in, and the lower part in the shade of the ground round it
         float hg = vUv.y;                                            // (metres over the ground line: scatter.vert)
@@ -240,7 +246,7 @@ void main() {
         float dirt = (1.0 - smoothstep(0.0, 2.2 * band, hg)) * (0.55 + 0.45 * mn);
         if (hasg) albedo = mix(albedo, gcl * 0.82 * mix(1.0, grain, 0.4), max(foot * foot * 0.92, dirt * 0.45));
         // (moss creeps up from the soil on the damp side too: the lower band, where the place is damp)
-        albedo = mix(albedo, vec3(0.06, 0.075, 0.03), vGround.x * dirt * smoothstep(0.55, 0.8, mn) * 0.5);
+        albedo = mix(albedo, vec3(0.06, 0.075, 0.03), damp * dirt * smoothstep(0.55, 0.8, mn) * 0.5);
         // (the crease and the shade toward the ground fade out once the stone is a few pixels: far off they made dark dots)
         float near_k = 1.0 - smoothstep(0.35, 1.2, vDistToCam / max(vInst.w * 60.0, 0.1));
         albedo *= 1.0 - 0.42 * smoothstep(0.55, 1.0, foot) * near_k;
@@ -248,7 +254,7 @@ void main() {
         c_rough = mix(0.92, 0.78, smoothstep(0.6, 1.0, hgt)) * mix(1.0, 1.05, mz);      // (as matt as the ground round it; the worn rims a little smoother)
         // (stoneblend: in dry places the ground's dust lies on its up faces - the same colour as the ground round it, so from
         //  afar a stone fades into the ground's tone instead of standing out lighter; damp places keep the moss)
-        if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - vGround.x) * (1.0 - mz) * 0.35);
+        if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - damp) * (1.0 - mz) * 0.35);
         if (sb_on) {
             // STONEBLEND ROUND 2 (2026-12-14): what makes a stone sit IN the ground, at every distance.
             float vis_h = max(2.0 * vGround.z * (1.0 - vGround.y), 0.01);       // (how much of it stands out of the ground, m)
@@ -261,7 +267,7 @@ void main() {
             // (3) moss on the north side (-z) and in the grain's pits where the place is damp; lichen on old exposed tops
             float north = smoothstep(-0.1, 0.7, -N.z) * (1.0 - smoothstep(0.6, 0.95, N.y));
             float pits  = 1.0 - smoothstep(0.25, 0.55, hgt);
-            float mossk = clamp(vGround.x * 1.4, 0.0, 1.0) * max(north * smoothstep(0.35, 0.65, mn), pits * 0.6) * (1.0 - low * 0.5);
+            float mossk = clamp(damp * 1.4, 0.0, 1.0) * max(north * smoothstep(0.35, 0.65, mn), pits * 0.6) * (1.0 - low * 0.5);
             albedo = mix(albedo, vec3(0.055, 0.070, 0.030) * mix(1.0, grain, 0.5), mossk * 0.75);
             // (lichen spots were tried - hashed cells read as flat facets, a sine pattern as rows of dots: left out)
             // (4) from 15 m out the stone is the ground's tone (the ground's own pebble texture beside it): no lift, no
@@ -689,9 +695,8 @@ void main() {
     // foot. Now a piece is the rock of the ground it lies on (the baked ground under it, as the streamed scree's tone:
     // the piece's own grey kept as its variation, the hue toned down), its lower part takes the soil, and the crease
     // where it goes into the ground is darker (the contact the ground cannot shade: the pieces are not in the TLAS).
-    if (plant && (part == 22 || part == 26 || part == 27)) {
-        vec3 gcl;
-        if (sc_ground_colour(vInst.xz, vDistToCam, gcl)) {
+    if (gravel) {
+        if (hasg) {
             float hgt  = max(wpos.y - vInst.y, 0.0);                          // (over the piece's base, metres)
             float foot = 1.0 - smoothstep(0.004, part == 27 ? 0.06 : 0.018, hgt);
             vec3  tone = mix(vec3(dot(gcl, vec3(0.333))), gcl, 0.55);

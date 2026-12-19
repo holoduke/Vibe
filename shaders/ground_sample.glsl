@@ -1,0 +1,49 @@
+// Ground under a mesh. Shared by large formations, vegetation and scattered stones.
+#ifndef GROUND_SAMPLE_GLSL
+#define GROUND_SAMPLE_GLSL
+#include "ground_cover.glsl"
+
+layout(set = 0, binding = 46) uniform sampler2DArray u_gp_bake_a;    // (terrain_rm_bake.glsl u_bake_a / _n / _m)
+layout(set = 0, binding = 47) uniform sampler2DArray u_gp_bake_n;
+layout(set = 0, binding = 48) uniform sampler2DArray u_gp_bake_m;
+
+// The baked ground's material at the ground point under `wp`, `dist` from the eye (the level
+// goes by the distance, as terrain_rm_bake.glsl rm_bake_fetch). False: not readable there.
+bool gp_bake(vec3 wp, float dist, bool detail, bool rock, out vec3 alb, out float h, out vec3 n, out float land) {
+    land = 1.0;
+    alb = vec3(0.0); h = 0.5; n = vec3(0.0, 1.0, 0.0);
+    float t0 = gfx.paste.y;
+    if (t0 <= 0.0) return false;
+    float lf = max(log2(max(dist / t0, 1.0)), gfx.paste.z);
+    if (lf > 6.0) return false;
+    float l0 = floor(lf), f = lf - l0;
+    float span0 = 2048.0 * 0.0075 * exp2(l0);              // (kBakeSize x kBakeTexel0, terrain_rm_bake.glsl)
+    // The textures repeat. Fade to the coarser tile before the fine one wraps.
+    float edge = max(abs(wp.x - scene.camera_pos.x), abs(wp.z - scene.camera_pos.z)) / span0;
+    if (edge > 0.94 || (edge > 0.47 && l0 >= 6.0)) return false;
+    if (l0 < 6.0) f = max(f, smoothstep(0.43, 0.47, edge));
+    vec3 u0 = vec3(wp.xz / span0, l0);
+    vec3 u1 = vec3(u0.xy * 0.5, l0 + 1.0);
+    if (f >= 1.0) { u0 = u1; f = 0.0; }
+    bool dual = f > 0.02;
+    // The red channel is the asphalt share. Keep paving and paint off roadside rocks.
+    vec3 surface = textureLod(u_gp_bake_m, u0, 0.0).rga;
+    if (dual) surface = mix(surface, textureLod(u_gp_bake_m, u1, 0.0).rga, f);
+    if (rock && surface.x > 0.02) { land = 0.0; return false; }
+    // At a partially invalid texel, keep the known sand fraction out of the fallback.
+    land = 1.0 - surface.y * surface.z;
+    if (surface.z < 0.995) return false;
+    vec4 a = textureLod(u_gp_bake_a, u0, 0.0);
+    if (dual) a = mix(a, textureLod(u_gp_bake_a, u1, 0.0), f);
+    alb = a.rgb * a.rgb;
+    h = a.a;
+    if (detail) {
+        vec2 nn = textureLod(u_gp_bake_n, u0, 0.0).rg;
+        if (dual) nn = mix(nn, textureLod(u_gp_bake_n, u1, 0.0).rg, f);
+        nn = nn * 2.0 - 1.0;
+        n = normalize(vec3(nn.x, sqrt(max(1.0 - dot(nn, nn), 0.04)), nn.y));
+    }
+    return true;
+}
+
+#endif

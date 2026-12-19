@@ -836,7 +836,7 @@
     vec2  gr_g = vec2(0.0);
     GrSite gr_S; GrPt gr_P;
     if (GND_RELIEF && t < kClayReach && !water_only && nor.y > 0.5) {
-        float detail = 1.0 - smoothstep(0.75 * kGrColReach, kGrColReach, t);
+        float detail = gr_detail(t);
         gr_wc = smoothstep(0.5, 0.65, nor.y)
              * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0)) * (1.0 - clamp(max(max(hw_pave, hw_verge), hw_dbody), 0.0, 1.0))
              * (1.0 - clamp(max(beach_w, max(rm_sandw, sand_cov)), 0.0, 1.0));
@@ -844,9 +844,7 @@
             gr_clay = grc_dry(pos.xz, g_nb_ok ? inversesqrt(1.0 + dot(g_nb, g_nb)) : nor.y) * grc_clay_fade(t);
             if (detail <= 0.0 && gr_clay < 0.01) gr_wc = 0.0;
         }
-        if (gr_wc > 0.01) gr_wc *= (1.0 - smoothstep(0.05, 0.35, sand_ground(pos.xz))) * (1.0 - smoothstep(0.05, 0.4, heath_open(pos.xz)))
-                              * (1.0 - clamp(qr_haul(pos.xz), 0.0, 1.0)) * (1.0 - scene_cleared(pos))
-                              * (scene.water_params.x > 0.5 ? smoothstep(0.25, 0.6, pos.y - scene.water_params.y) : 1.0);
+        if (gr_wc > 0.01) gr_wc *= gr_open(pos);
         // (a tree's foot is forest floor: no hummocks, no turf - the B of the cover picture, world_textures.cpp; roots round 2)
         if (gr_wc > 0.01) gr_wc *= 1.0 - rm_tree_foot(pos.xz);
         gr_clay *= gr_wc * (1.0 - detail);

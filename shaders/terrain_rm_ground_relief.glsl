@@ -35,10 +35,8 @@
 // Switch: scene rm_perf.flags bit 4096 (VIBE_NO_GROUND_RELIEF=1 off; in the bake's key). The placement's side has its own
 // (P_COL1.w ... see tuft_place.comp "THE OPEN GROUND'S BARE FEATURES").
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
-#include "ground_relief_cells.glsl"   // where the bare features are (shared with the plants' placement)
-#define GND_RELIEF ((scene.rm_perf.flags & 4096) != 0)
+#include "ground_relief_colour.glsl"
 const float kGrReach = 40.0;            // the height and the normal (the displacement reaches 48 m)
-const float kGrColReach = 80.0;         // the bare features' colour (where the grass gives way: tuft_place.comp fades its cut out by then)
 const int   kGrEarth = 44;              // the bare earth's scan: dry silt with grit and grass bits (Ground083, the water bed's silt set - loaded already)
 const float kGrEarthK = 0.9;            // its repeats a metre
 const float kGrHumLight = 2.0;          // the hummocks' slope in the light, against their height (gr_slope)
@@ -180,9 +178,12 @@ float gr_height_k(vec2 p, GrSite S, out GrPt P, bool full) {
         float R = grc_outcrop(p, S.ny, c, rr, a, H);
         if (R > 0.0) {
             float d = length(p - c) / R;
-            float col = smoothstep(1.35, 1.0, d);
+            // Only bank up the turf. Preserve dry plates, their cracks and worn ruts
+            // right to the stone, even where a single outcrop straddles the boundary.
+            float turf = stone_turf(P.plate, P.worn);
+            float col = (1.0 - smoothstep(1.0, 1.35, d)) * turf;
             h = max(h, 0.022 * col * (0.6 + 0.4 * grc_noise(p, 5.0, vec2(19.0))));
-            P.rock = col; P.rk_id = rr.y;
+            P.rock = col; // P.rk_id is the clay plate's shade, including under this collar.
             P.hum *= 1.0 - col;
         }
     }
@@ -259,8 +260,7 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     // the bare features: the hue (no clump stands there - grc_bare). The earth: the silt scan's grain (its light and
     // dark and its specks round its own mean) in a brown loam's tone - the reference's way of a scan under the land's
     // colour; the tone a little toward the palette's dry earth, so the region's palette still says what soil it is.
-    vec3 dry  = scene.rm_ground_dry.rgb;
-    vec3 loam = mix(vec3(0.128, 0.090, 0.058), dry * vec3(0.80, 0.66, 0.52), 0.25);      // (round 2: darker - it read pale)
+    vec3 loam = gr_loam();
     vec4 nE; vec3 aE;
     float lodE = log2(max(S.fpx * kGrEarthK * float(textureSize(u_albedo[kGrEarth], 0).x), 1.0));
     lodE = max(0.0, lodE - 0.65 * P.plate);
@@ -270,11 +270,11 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     vec3 earth = loam * grain * mix(0.85, 1.12, tile_noise2(pos.xz, 0.7, vec2(7.0)));
     // worn patches: the loam through a broken sward, ragged (grc_worn_fray: the clumps thin by the same); darker and damp
     // down the ruts, a little paler on the clods' tops (round 2: it read pale and flat)
-    col = mix(col, earth * mix(1.0, 0.62, P.rut), P.worn * 0.92);
+    col = mix(col, earth * mix(1.0, 0.62, P.rut), P.worn * kGrCover);
     // dried mud: pale grey-brown plates with the scan's grain, dark cracks
     if (P.plate > 0.001) {
-        vec3 mud = vec3(0.255, 0.212, 0.160) * mix(vec3(1.0), grain, 0.6) * mix(0.80, 1.10, P.rk_id) * mix(0.90, 1.06, tile_noise2(pos.xz, 4.0, vec2(23.0)));      // (each plate its own tone: dried at its own pace)
-        col = mix(col, mud, P.plate * 0.92);
+        vec3 mud = kGrClay * mix(vec3(1.0), grain, 0.6) * mix(0.80, 1.10, P.rk_id) * mix(0.90, 1.06, tile_noise2(pos.xz, 4.0, vec2(23.0)));      // (each plate its own tone: dried at its own pace)
+        col = mix(col, mud, P.plate * kGrCover);
         col = mix(col, earth * 0.22, P.crack);
     }
     // fresh earth on a mole hill (darker, damp, its crumbs catching the light) and round a burrow; the burrow's dark
@@ -286,7 +286,8 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     // an outcrop's collar: earth with moss in it where the rock (a mesh) meets the ground
     if (P.rock > 0.001) {
         vec3 moss = vec3(0.060, 0.080, 0.030) * mix(0.8, 1.3, grc_noise(pos.xz, 6.0, vec2(51.0)));
-        col = mix(col, mix(earth * 0.8, moss, smoothstep(0.35, 0.65, grc_noise(pos.xz, 2.2, vec2(5.0)))), P.rock * 0.9);
+        float turf = 1.0 - grass_ground_dead(col);
+        col = mix(col, mix(earth * 0.8, moss, smoothstep(0.35, 0.65, grc_noise(pos.xz, 2.2, vec2(5.0)))), P.rock * 0.9 * turf);
     }
     }
     if (GR_DEBUG) {      // (VIBE_TEST_GROUND_RELIEF=1: worn yellow, mud blue, cracks dark blue, mole hills / burrows magenta, outcrops' collars red, ruts dark)

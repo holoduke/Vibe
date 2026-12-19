@@ -26,9 +26,10 @@ float grc_cell_size(float c) { return kGrcTile / max(round(kGrcTile / c), 1.0); 
 float grc_cells(float c) { return max(round(kGrcTile / c), 1.0); }
 
 // DRIED MUD: level patches of clay of a few metres (ny = the ground's normal's y), 0..1
+float grc_clay_slope(float ny) { return smoothstep(0.88, 0.97, ny); }
 float grc_dry(vec2 xz, float ny) {
     float dn = grc_noise(xz, 0.09, vec2(13.0)) * 0.7 + grc_noise(xz, 0.31, vec2(5.0)) * 0.3;
-    return smoothstep(0.73, 0.79, dn) * smoothstep(0.88, 0.97, ny);
+    return smoothstep(0.73, 0.79, dn) * grc_clay_slope(ny);
 }
 // WORN EARTH: where the sward is broken and the soil shows, 0..1 (ragged at its edge: grc_worn_fray)
 float grc_worn(vec2 xz) {

@@ -4,8 +4,47 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <glm/common.hpp>
+#include <glm/vec3.hpp>
 
 using namespace vibe::gcell;
+
+namespace stone_contact {
+using glm::max;
+using glm::mix;
+using glm::smoothstep;
+using glm::vec3;
+#include "../shaders/ground_cover.glsl"
+
+TEST_CASE("outcrop collars leave the dry part of a mixed footprint exposed", "[ground_cells]") {
+    REQUIRE(stone_turf(0.f, 0.f) == 1.f);
+    REQUIRE(stone_turf(1.f, 0.f) == 0.f);
+    REQUIRE(stone_turf(0.f, 1.f) == 0.f);
+    REQUIRE(stone_turf(0.5f, 0.25f) == Catch::Approx(0.25f));
+    REQUIRE(stone_turf(0.95f, 0.1f) == 0.f);
+}
+
+TEST_CASE("stone stains take the sampled clay and keep moss on green turf", "[ground_cells]") {
+    const vec3 turf(0.060f, 0.100f, 0.036f);
+    const vec3 moss(0.070f, 0.105f, 0.038f);
+    const vec3 clay(0.242f, 0.201f, 0.152f);
+    const vec3 loam(0.128f, 0.090f, 0.058f);
+    REQUIRE(grass_ground_dead(turf) == 0.f);
+    REQUIRE(stone_stain(moss, turf, grass_ground_dead(turf)) == mix(moss, turf, 0.6f));
+    for (vec3 soil : {clay, loam, clay * 0.25f}) {
+        REQUIRE(grass_ground_dead(soil) == 1.f);
+        REQUIRE(stone_stain(moss, soil, grass_ground_dead(soil)) == soil);
+    }
+    float last = 0.f;
+    for (int i = 0; i <= 32; ++i) {
+        const vec3 sample = mix(turf, clay, float(i) / 32.f);
+        float bare = grass_ground_dead(sample);
+        REQUIRE(bare >= last);
+        REQUIRE(bare <= 1.f);
+        last = bare;
+    }
+}
+} // namespace stone_contact
 
 TEST_CASE("ground cells: an outcrop lies inside its own 5 m cell, at its sizes", "[ground_cells]") {
     const float kR = cell_size(5.0f);

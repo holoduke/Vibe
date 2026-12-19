@@ -562,10 +562,10 @@
     //  changes only on the bare features, where no clump stands (grc_bare), so the blades' colour at their foot -
     //  grass_ground.glsl - stays the ground's under them.)
     //  Not on the shore, the banks and the beach above: from where the turf grows, 1.2 - 2.6 m over the water here.)
-    if (gr_wc + gr_clay > 0.01) { float gr_shore = smoothstep(rm_wl_here + 1.2, rm_wl_here + 2.6, pos.y); gr_wc *= gr_shore; gr_w *= gr_shore; gr_clay *= gr_shore; }
+    if (gr_wc + gr_clay > 0.01) { float gr_shore = gr_above_shore(pos.y, rm_wl_here); gr_wc *= gr_shore; gr_w *= gr_shore; gr_clay *= gr_shore; }
     vec3 gr_base = mate;
     if (gr_wc > 0.01) mate = mix(mate, gr_colour(mate, pos, gr_S, gr_P), gr_wc);
-    mate += (vec3(0.242, 0.201, 0.152) - gr_base) * (0.92 * gr_clay);
+    mate += (kGrClayMean - gr_base) * (kGrCover * gr_clay);
 #endif
     // A flower field from far off: the ground carries the colour of what stands on it (the
     // reference game paints a top-down picture of its placed plants onto the far terrain, as

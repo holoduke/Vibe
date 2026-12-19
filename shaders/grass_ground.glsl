@@ -58,8 +58,4 @@ vec3 grass_ground_colour(vec3 p, float cam_d, float alt_dry) {
     return max(mix(vec3(lum), col, scene.rm_rock.w), vec3(0.0));
 }
 
-// How dead the grass on that ground is, 0..1: by the ground's hue - green ground (red / green ~0.6) none, the olive
-// dry earth showing through some, the red sand's brown wholly.
-float grass_ground_dead(vec3 g) {
-    return smoothstep(0.66, 0.95, g.r / max(g.g, 1e-4));
-}
+#include "ground_cover.glsl"

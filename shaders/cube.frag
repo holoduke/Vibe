@@ -485,18 +485,31 @@ void main() {
             float lic = smoothstep(0.60, 0.78, rk_fbm(po * 5.2 + seed * 2.0, 3)) * smoothstep(0.1, 0.6, no.y) * (1.0 - edge);
             alb = mix(alb, mix(vec3(0.36, 0.38, 0.30), vec3(0.42, 0.34, 0.16), step(0.5, rk_vnoise(po * 1.7 - seed))), lic * 0.45);
         }
+        GpGround ground = gp_ground(wposr, 1e9);
+        float band = clamp(rs * rysq * 0.19, 0.055, 0.32);
+        float lift = gp_rock_relief(cam_d, 1.0, band);
+        float near_k = 1.0 - smoothstep(18.0, 52.0, cam_d);
+        vec3 col, n;
+        float h, land = 1.0, bare = 0.0;
+        vec4 fallback = vec4(0.0);
+        bool have_soil = false;
+        if (ground.above < 1.70 * band + lift && cam_d < kClayReach) {
+            have_soil = gp_bake(wposr, cam_d, near_k > 0.0, true, col, h, n, land);
+            if (have_soil) bare = grass_ground_dead(col) * grc_clay_fade(cam_d);
+            else {
+                fallback = stone_fallback(wposr, ground, -1.0, cam_d, land);
+                bare = fallback.a;
+            }
+        }
         float moss = smoothstep(0.55, 0.9, Nr.y) * smoothstep(0.45, 0.75, rk_fbm(po * 2.6 - seed, 3)) * 0.55;
+        moss *= 1.0 - bare * (1.0 - smoothstep(band, 1.70 * band, ground.above - lift));
         alb = mix(alb, vec3(0.10, 0.17, 0.05), moss);
         float snr = snow_summer(wposr.y, 0.5, Nr.z) * smoothstep(0.55, 0.85, Nr.y);      // (snow on what faces up only: none along the beds' edges)
         alb = mix(alb, vec3(0.88, 0.9, 0.95), clamp(snr, 0.0, 1.0));
         // Loose boulders have a shallower contact than formations. Limit terrain
         // material reads to their feet and keep the exposed tops of flat slabs.
-        GpGround ground = gp_ground(wposr, 1e9);
-        float band = clamp(rs * rysq * 0.19, 0.055, 0.32);
         float soil_share = 0.0;
-        float lift = gp_rock_relief(cam_d, 1.0, band);
         if (ground.above < 1.70 * band + lift) {
-            float near_k = 1.0 - smoothstep(18.0, 52.0, cam_d);
             float relief = clamp(bk_curv - 0.40 * cav, 0.0, 1.0);
             float patches = rk_vnoise(wposr * 3.1) - 0.5;
             float t = (ground.above - lift) / (band * gp_rock_scale(wposr, near_k, patches, relief));
@@ -505,13 +518,11 @@ void main() {
             if (cover > 0.0) {
                 vec3 soil = textureGrad(u_albedo[9], wposr.xz * 0.45, gp_dx, gp_dy).rgb * vec3(0.95, 0.85, 0.68);
                 vec3 up = vec3(0.0, 1.0, 0.0);
-                vec3 col, n;
-                float h;
-                if (near_k > 0.0 && gp_bake(wposr, cam_d, true, true, col, h, n)) {
-                    soil = mix(soil, col, near_k);
+                if (have_soil) {
+                    soil = mix(soil, col, max(near_k, bare));
                     up = normalize(mix(up, n, near_k));
                     cover = mix(cover, gp_height_blend(relief, h, cover), 0.32 * near_k);
-                }
+                } else soil = stone_coat(soil, fallback);
                 soil_share = cover * mix(0.15, 1.0, side);
                 alb = mix(alb, soil, soil_share * mix(0.70, 1.0, near_k));
                 alb *= mix(1.0, 0.80, (1.0 - smoothstep(0.0, 0.42, t)) * side);
@@ -983,10 +994,11 @@ void main() {
                 float n1 = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
                 float n3 = tnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3 + 4.0);
                 float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-                g_gp_share = gp_paste(albedo, N, vWorldPos, n1, clamp(lum * 3.0, 0.0, 1.0), cam_dist, zone, gg, rock, 0.55);
+                float bare;
+                g_gp_share = gp_paste(albedo, N, vWorldPos, n1, clamp(lum * 3.0, 0.0, 1.0), cam_dist, zone, gg, rock, 0.55, bare);
                 float moss_w = (1.0 - smoothstep(0.10, rock ? 0.95 : 1.50, above)) * smoothstep(0.42, 0.74, n3) *
                                (rock ? smoothstep(0.15, 0.80, N.y) : 0.65);
-                albedo = mix(albedo, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, n1), moss_w * 0.62 * (1.0 - g_gp_share));
+                albedo = mix(albedo, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, n1), moss_w * 0.62 * (1.0 - g_gp_share) * (1.0 - bare));
             }
         } else
         if (above < 1.8) {
@@ -996,10 +1008,12 @@ void main() {
             float n3 = tnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3 + 4.0);
             float soil_w = 1.0 - smoothstep(0.02, rock ? 0.30 : 0.40, above - 0.14 * n1 + 0.07);
             vec3  soil = mix(vec3(0.085, 0.070, 0.050), vec3(0.060, 0.082, 0.036), smoothstep(0.35, 0.70, n2));
+            // With terrain sampling disabled, use plain soil on rock.
+            if (rock) soil = gr_loam();
             albedo = mix(albedo, soil, soil_w * 0.72);
             float moss_w = (1.0 - smoothstep(0.10, rock ? 0.95 : 1.50, above)) * smoothstep(0.42, 0.74, n3) *
                            (rock ? smoothstep(0.15, 0.80, N.y) : 0.65);
-            albedo = mix(albedo, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, n1), moss_w * 0.62);
+            if (!rock) albedo = mix(albedo, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, n1), moss_w * 0.62);
             albedo *= mix(0.55, 1.0, smoothstep(0.0, 0.20, above));
             // Ease the shading normal toward the ground's at the very foot.
             N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.35 * (1.0 - smoothstep(0.0, 0.25, above))));
@@ -1050,7 +1064,8 @@ void main() {
                     mh = clamp(0.5 * dot(albedo, vec3(0.333)) / max(dot(ref, vec3(0.333)), 1e-3), 0.0, 1.0);
                 }
                 float fine = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
-                g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, mh, cam_dist, zone, gg, g_gp_self_rock, built ? 0.78 : 0.62));
+                float bare;
+                g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, mh, cam_dist, zone, gg, g_gp_self_rock, built ? 0.78 : 0.62, bare));
             }
         }
     }
