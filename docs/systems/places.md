@@ -48,7 +48,7 @@ to check placement, interruptions, multiplayer timing, ball flight and racket co
 
 The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Enter from the west
 between the two harbour lights or choose **Gannet Rock** in the Location menu to arrive on the quay.
-The steps on its north side lead up to the lighthouse. The two fishing vessels are moored scenery.
+The steps on its north side lead up to the lighthouse. Two fishing vessels ride the swell beside the piers.
 
 The stairs east of the quay lead to the General's villa. Passing the warning signs and crossing the
 lower checkpoint or entering the walled estate from another direction sets a minimum of three wanted
@@ -67,6 +67,25 @@ Run `blender -b -t 4 --python tools/gannet/make_gannet.py` from the repository r
 the distant silhouette, the island, the close details and their shared collision file.
 The generator loads `tools/gannet/residence.py` for the villa, its furnishings and its perimeter.
 Keep the quay, lighthouse and steps aligned with the terrain stamps when changing either file.
+
+### Gannet Rock moorings
+
+Package version 4 separates the trawler and launch in both island meshes. Keep the vessels
+out of `island.col`. The hull, bow and wheelhouse belong to the moving physics bodies in
+`src/engine/gannet_boats.h`. The player walks on short sections of the same decks and
+inherits their motion. The bodies wake within 540 m of the berths and unload beyond 620 m.
+
+The fixed simulation step applies buoyancy at eight points per boat using the live sea
+surface and current. Local immersion, drag, wind and differences in water height produce
+the forces and turning moments. The vessels compensate locally for the game's higher
+gravity. Fenders compress against the pier when the wind or current pushes a boat in.
+
+Both lines on each boat run from fixed piles to hull stations 1 and 5. Slack lines use
+twelve constrained segments under gravity. Once taut, each line resists extension and
+applies tension at its hull fitting. The renderer instances one twisted rope mesh along
+those segments. Keep the fitting positions and quarter-metre mesh length in
+`tools/gannet/make_gannet.py` aligned with the physics. Run `--tests=gannet` to check
+tide response, wave motion, mooring loads, deck travel, pier clearance and unloading.
 
 ### Island geology
 

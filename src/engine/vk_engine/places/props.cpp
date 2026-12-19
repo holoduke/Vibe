@@ -6,6 +6,8 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/stop_parts.h"
 #include "engine/vk_engine/state/quarry.h"
+#include "engine/gannet_boats.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
@@ -933,6 +935,9 @@ void VulkanEngine::rebuild_tick_aabbs() {
             tick_aabbs_.push_back({g.bmin,g.bmax});
     }
     jeep_player_colliders(tick_aabbs_);          // the cars (not the one the player sits in)
+    if (env_->fleet && env_->fleet->active)
+        env_->fleet->walk(tick_aabbs_,player_.position,player_.position+glm::vec3(0,player_.shape().min.y,0),
+                          player_.on_ground && !fly_mode_,platform::pending());
     wdoor_player_colliders(tick_aabbs_);         // the doors' leaves as they stand now (doors.cpp)
     glass_player_colliders(tick_aabbs_);         // the panes still standing in a sheet of glass that has lost one (glass.cpp)
     if (globe::current().home) roadside::stops::walk(player_.position,tick_aabbs_);

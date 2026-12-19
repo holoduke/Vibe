@@ -124,6 +124,7 @@ add_executable(vibe_tests
     test_aa_sight.cpp
     test_static_cells.cpp
     test_static_remove.cpp
+    test_gannet_boats.cpp
     test_mesh_lod.cpp
     test_veg_lod.cpp
     test_plants_first.cpp

@@ -34,6 +34,8 @@
 #include "engine/jobs.h"
 #include "engine/frame_budget.h"
 #include "engine/harbor_crane.h"
+#include "engine/gannet_boats.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/ar_focus.h"
 #include "npc/car_kinds.h"
 #include "engine/blast_solids.h"
@@ -411,7 +413,8 @@ struct SideData {
 struct VulkanEngine::PackageStreamState {
     enum Stage { Out, Reading, Building, In };
     // mask: bit i = drawn at level i; bit 8 + j = drawn with detail j; bit 16 = the plots' one far model (a level's `merged`)
-    struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed; };
+    struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed;
+                  int vessel=-1; bool hawser=false; };
     // A ZONE of the sidecar: the groups of that set are drawn only within `show` of its box (out 15 % beyond).
     struct Zone { std::string set; glm::vec3 lo{0.0f}, hi{0.0f}; float show = 60.0f; bool on = false; };
     // DESIGNS ON PLOTS. A plot's copy of a part of its design: the design's buffers, its own matrix, colours and
@@ -433,6 +436,8 @@ struct VulkanEngine::PackageStreamState {
         std::vector<PItem> items;
         size_t next = 0;
         std::vector<Part> parts, building;
+        std::vector<CastleMeshGpu> moorings; // instances of the stream's single rope segment
+        bool floating=false;
         // Only directly drawn parts have a mask. Plot and vehicle templates
         // are drawn through their instances and can outnumber these by thousands.
         std::vector<uint32_t> direct;
@@ -756,6 +761,8 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
     if (!D.pk) { P.side = PackageStreamState::kSideFailed; return; }
     const Package& pk = *D.pk;
     P.p = D.pk;
+    if (pk.id=="gannet" && pk.version>=4 && !env_->fleet)
+        env_->fleet=std::make_shared<gannet::Fleet>(P.base);
     P.log = p_log(pk); P.no_detail = p_no_detail(pk);
     if (P.force >= int(pk.levels.size())) P.force = int(pk.levels.size()) - 1;
     const glm::vec3 b = P.base;
@@ -1092,7 +1099,8 @@ void VulkanEngine::pkg_stream_poll() {
         const size_t index = home ? (first+ai)%n_active : 0;
         const uint32_t slot = home ? S.active[index] : S.was_active[ai - n_active];
         PackageStreamState::Pkg& P = S.pkgs[slot];
-        if (P.serial != serial) PackageStreamState::frame(P);       // (the chart changed: placed again)
+        const bool reframed=P.serial!=serial;
+        if (reframed) PackageStreamState::frame(P);       // (the chart changed: placed again)
         const glm::vec3 pe = P.to_home(eye);                        // (the eye in the package's own terms: home coordinates near it)
         if (P.side != PackageStreamState::kSideIn) {
             // ITS SIDECAR FIRST: asked for when the package is first within reach, applied when the worker is done
@@ -1246,6 +1254,13 @@ void VulkanEngine::pkg_stream_poll() {
                     if (it.glass) T.glass_wait.push_back({ T.building.size(), std::move(it.glass) });
                     if (it.car < 0 && near_file(si)) light_static_from_mesh(it.mesh, it.mat, glm::vec3(0.0f), P.slot);      // (a lit window's, a sign's, a glazing's light at night, kept in the model's own terms and carried by the package's frame: render/lights.cpp)
                     T.building.push_back({ {}, mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(gpu.emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
+                    if (pk.id=="gannet" && env_->fleet) {
+                        auto& part=T.building.back();
+                        if (it.set=="trawler") part.vessel=0;
+                        if (it.set=="launch") part.vessel=1;
+                        part.hawser=it.set=="hawser";
+                        gpu.articulated=part.vessel>=0 || part.hawser;
+                    }
                     if (pk.id == "harbor" && M.name == "main") {
                         auto& rig = T.building.back().rig;
                         using Rig = harbor_crane::Part;
@@ -1294,7 +1309,7 @@ void VulkanEngine::pkg_stream_poll() {
                     std::vector<CastleMeshGpu> g;
                     g.reserve(T.parts.size());
                     for (auto& part : T.parts) g.push_back(std::move(part.g));
-                    T.parts.clear(); T.direct.clear();
+                    T.parts.clear(); T.direct.clear(); T.moorings.clear();
                     if (!g.empty()) S.retired.emplace_back(12, std::move(g));
                     T.stage = Stage::Out;
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
@@ -1312,6 +1327,25 @@ void VulkanEngine::pkg_stream_poll() {
             if (M.below > 0.0f && home) dist = pkg_levels::read_distance(dist, pe.y - (P.base.y + pk.boxes[size_t(M.box)].top), M.below, M.read);      // (not read from the air: `below`)
             if (M.after >= 0 && (P.streams[size_t(M.after)].stage != Stage::In || P.no_detail || P.force > 0)) dist = 1e9f;
             const bool ch = step(si, dist);
+            if (pk.id=="gannet" && env_->fleet && P.streams[si].stage==Stage::In &&
+                (ch || reframed || P.streams[si].floating || env_->fleet->active)) {
+                auto& stream=P.streams[si];
+                auto& fleet=*env_->fleet;
+                stream.floating=fleet.active;
+                for (auto& part:stream.parts) {
+                    if (part.vessel<0 && !part.hawser) continue;
+                    auto move=[&](CastleMeshGpu& g,const glm::mat4& local) {
+                        const auto previous=g.xf;
+                        const auto xf=P.X*local;
+                        PackageStreamState::place_part(g,xf,xf,part.lmin,part.lmax);
+                        if (!ch && !reframed && fleet.active) g.xf_prev=previous;
+                    };
+                    if (part.hawser) {
+                        if (stream.moorings.empty()) stream.moorings.assign(4*gannet::links,part.g);
+                        for (int i=0;i<4*gannet::links;++i) move(stream.moorings[i],fleet.rope(i));
+                    } else move(part.g,fleet.hull(part.vessel));
+                }
+            }
             if (pk.id == "harbor" && M.name == "main" && P.streams[si].stage == Stage::In) {
                 using Rig = harbor_crane::Part;
                 const auto pose = harbor_crane::pose(anim_time_);
@@ -1499,7 +1533,9 @@ void VulkanEngine::pkg_stream_poll() {
                 for (const auto& T : P.streams)
                     if (T.stage == Stage::In) for (const uint32_t j : T.direct) {
                         const auto& p=T.parts[j];
-                        if ((p.mask & want) && (p.zone < 0 || P.zones[size_t(p.zone)].on)) P.now.push_back(&p.g);
+                        if (!(p.mask & want) || (p.zone>=0 && !P.zones[size_t(p.zone)].on)) continue;
+                        if (p.hawser) for (const auto& link:T.moorings) P.now.push_back(&link);
+                        else P.now.push_back(&p.g);
                     }
                 for (const auto& c : P.cars)
                     if (c.on) for (uint32_t i = 0; i < c.count && c.first + i < P.car_insts.size(); ++i) P.now.push_back(&P.car_insts[c.first + i]);
@@ -1854,6 +1890,10 @@ void VulkanEngine::pkg_arrive_poll() {
 void VulkanEngine::pkg_stream_destroy() {
 
     if (!pkgs_) return;
+    if (env_ && env_->fleet) {
+        if (physics_) env_->fleet->release(*physics_);
+        env_->fleet.reset();
+    }
     PackageStreamState& S = *pkgs_;
     place_fetch::cancel();      // (a fetch under way stops between two files; a request ends by its timeouts)
     if (S.arrival.valid()) S.arrival.wait();

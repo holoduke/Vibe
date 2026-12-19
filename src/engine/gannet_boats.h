@@ -1,0 +1,291 @@
+#pragma once
+// Gannet Rock. The two vessels use world-space rigid bodies. Each line is
+// solved relative to its pile so a centimetre of stretch stays measurable.
+#include "engine/physics_world.h"
+#include "engine/platform_carry.h"
+#include "game/collision.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <array>
+#include <algorithm>
+#include <cmath>
+
+namespace vibe::gannet {
+using glm::vec2;
+using glm::vec3;
+using glm::mat4;
+constexpr float gravity=9.81f;
+constexpr int links=12;
+constexpr float segment=.25f; // hawser.rope in tools/gannet/make_gannet.py
+inline vec3 point(const mat4& m,vec3 p) { return vec3(m*glm::vec4(p,1)); }
+
+struct Line {
+    vec3 pile{}, eye{}; // pile in world space, eye in vessel space
+    float length=0, tension=0;
+    std::array<vec3,links+1> p{},v{};
+
+    void tie(vec3 dock,vec3 fitting,const mat4& body) {
+        pile=dock; eye=fitting;
+        const vec3 d=point(body,eye)-pile;
+        // A little more scope on the short stern line. Measure the actual
+        // paid-out length along the initial droop and keep it through tides.
+        length=tension=0;
+        for (int i=0;i<=links;++i) {
+            const float u=float(i)/links;
+            p[i]=d*u-vec3(0,4*u*(1-u)*.34f,0);
+            v[i]={};
+            if (i) length+=glm::distance(p[i],p[i-1]);
+        }
+    }
+
+    // The rope has negligible inertia next to the boat. Solve a heavy,
+    // flexible chain while slack, then its axial strain and strain rate
+    // when taut. The returned force acts on the hull at the actual eye.
+    vec3 step(float dt,vec3 end,vec3 speed,float surface,vec2 flow) {
+        const vec3 d=end-pile;
+        const float span=glm::length(d);
+        const vec3 axis=d/std::max(.0001f,span);
+        if (span>=length) {
+            for (int i=1;i<=links;++i) {
+                const float u=float(i)/links;
+                p[i]=u*d;
+                v[i]=u*speed;
+            }
+            const float stretch=span-length;
+            const float damping=18000.f*std::min(1.f,stretch/.025f);
+            tension=std::clamp(380000.f*stretch/length+damping*glm::dot(speed,axis),0.f,240000.f);
+            return -axis*tension;
+        }
+        const auto old=p;
+        p.back()=d;
+        for (int i=1;i<links;++i) {
+            const float wet=std::clamp((surface-pile.y-p[i].y)/.075f,0.f,1.f);
+            const vec3 current(flow.x,0,flow.y);
+            v[i]+=dt*(vec3(0,-gravity*(1-.82f*wet),0)-1.8f*v[i]+wet*5.f*(current-v[i]));
+            p[i]+=dt*v[i];
+        }
+        float reaction=0;
+        for (int pass=0;pass<14;++pass) {
+            // Alternating sweeps give both pinned ends equal treatment.
+            for (int j=0;j<links;++j) {
+                const int i=pass&1?links-j:j+1;
+                const vec3 delta=p[i]-p[i-1];
+                const float r=glm::length(delta);
+                if (r<1.e-6f) continue;
+                const float err=r-length/links;
+                const vec3 move=delta*((i==1 || i==links ? 1.f:.5f)*err/r);
+                if (i>1) p[i-1]+=move;
+                if (i<links) p[i]-=move;
+                else reaction+=err;
+            }
+        }
+        for (int i=1;i<links;++i) v[i]=(p[i]-old[i])/dt;
+        // Mass per metre of wet rope times the endpoint constraint impulse.
+        tension=std::max(0.f,reaction)*1.25f*(length/links)/(dt*dt);
+        const vec3 dir=p[links-1]-d;
+        return dir*(tension/std::max(.0001f,glm::length(dir)));
+    }
+
+    mat4 piece(int index,vec3 end,vec3 base) const {
+        const vec3 a=p[index], b=index+1==links?end-pile:p[index+1];
+        const vec3 along=b-a;
+        vec3 side=glm::cross(along,vec3(0,1,0));
+        if (glm::dot(side,side)<1.e-9f) side={1,0,0};
+        side=glm::normalize(side);
+        const vec3 up=glm::cross(side,along)/std::max(glm::length(along),.00001f);
+        return mat4(glm::vec4(side,0),glm::vec4(along/segment,0),glm::vec4(up,0),glm::vec4(pile-base+a,1));
+    }
+};
+
+struct Surface { float y; vec2 current; };
+struct Vessel {
+    vec3 berth{}, centre{};
+    mat4 body{1}, previous{1};
+    std::array<PhysicsWorld::StaticBox,4> boxes{};
+    std::array<Line,2> lines{};
+    uint32_t id=0;
+    PhysicsWorld::BodyHandle handle=0;
+    float scale=1, mass=0, draft=0, towardPier=1;
+    std::array<Surface,8> water{};
+
+    void setup(vec3 base,bool work) {
+        scale=work?1.f:.76f;
+        const float sign=towardPier=work?-1.f:1.f;
+        const float s=sign*scale;
+        berth=work?vec3(-71,-2.30f,-10.8f):vec3(-76,-2.30f,11.2f);
+        const vec3 origin=base+berth;
+        body=previous=glm::translate(mat4(1),origin);
+        const float deck=1.35f*scale;
+        const float wheelhouse=work?-1.f:.5f, a=work?1.87f:1.42f, b=work?1.62f:1.27f;
+        auto box=[&](int i,float x,float r,float w,float y0,float y1) {
+            boxes[i]={{x,(y0+y1)*.5f,0},{r,(y1-y0)*.5f,w}};
+        };
+        box(0,-1.30f*s,5.10f*scale,1.82f*scale,-1.27f,deck);
+        box(1,4.815f*s,1.015f*scale,1.05f*scale,-1.04f,1.68f*scale);
+        box(2,wheelhouse,a,b,deck,deck+1.17f);
+        box(3,wheelhouse,a-.09f,b-.08f,deck+1.17f,deck+2.49f);
+        // Same volume-weighted mass centre as the compound shape.
+        centre={};
+        float total=0;
+        for (auto& q:boxes) {
+            auto h=q.half_extents;
+            float weight=h.x*h.y*h.z;
+            total+=weight; centre+=q.center*weight;
+        }
+        centre/=total;
+        // Effective submerged volume of the tapered hull, salt water kg/m3.
+        draft=.78f*scale;
+        mass=1025.f*36.f*scale*scale*draft;
+        lines[0].tie(base+vec3(work?-66.f:-82.f,-.404f,sign*14.24f),{-5.3f*s,1.36f*scale+.015f,2.01f*s},body);
+        lines[1].tie(base+vec3(work?-78.f:-70.f,-.404f,sign*14.24f),{5.4f*s,1.87f*scale+.015f,1.15f*s},body);
+    }
+    void spawn(PhysicsWorld& world,float surface) {
+        body[3].y=surface;
+        previous=body;
+        id=world.add_debris_compound(boxes.data(),boxes.size(),vec3(body[3]),glm::quat(1,0,0,0),mass,{},{});
+        handle=id?world.handle_of(id):0;
+    }
+
+    template<class Sample>
+    void forces(PhysicsWorld& world,float dt,bool sample,Sample& sea,vec2 wind) {
+        vec3 v,w;
+        if (!world.body_motion_h(handle,v,w)) return;
+        previous=body;
+        world.get_body_world_matrix_h(handle,body);
+        const vec3 com=point(body,centre);
+        auto velocity=[&](vec3 at) { return v+glm::cross(w,at-com); };
+        auto apply=[&](vec3 force,vec3 at) { world.apply_impulse_at_h(handle,dt*force,at); };
+        // The game uses a stronger gravity for jumps. Keep nautical forces
+        // in SI units, including the pendulum motion of the mooring lines.
+        apply({0,mass*(world.gravity()-gravity),0},com);
+        std::array<vec3,8> at;
+        constexpr float stations[]{-4.65f,-1.55f,1.55f,4.65f};
+        for (int i=0;i<8;++i) {
+            const float beam=i<2 || i>=6?1.02f:1.48f;
+            at[i]=point(body,{centre.x+scale*stations[i/2],0,(i&1?beam:-beam)*scale});
+            if (sample) water[i]=sea(at[i].x,at[i].z);
+        }
+        // Integrate water pressure on four pairs of columns. Opposite
+        // columns provide pitch/roll moments. Slope drives drift, and drag
+        // depends on the local point velocity relative to flowing water.
+        for (int i=0;i<8;++i) {
+            const vec3 p=at[i], vel=velocity(p);
+            float wet=std::clamp(1.f+(water[i].y-p.y)/draft,0.f,2.3f);
+            const vec3 rel=vec3(water[i].current.x,0,water[i].current.y)-vel;
+            const float slopeX=(water[6+i%2].y-water[i%2].y)/(9.3f*scale);
+            const float slopeZ=(water[i|1].y-water[i&~1].y)/((i<2 || i>=6?2.04f:2.96f)*scale);
+            const vec3 accel=gravity*vec3(-slopeX,1,-slopeZ)+rel*vec3(.54f,3.8f,1.12f)
+                +.42f*rel*glm::abs(rel);
+            apply((mass/8.f)*wet*accel,p);
+        }
+        const vec3 air=vec3(wind.x,0,wind.y)-vec3(v.x,0,v.z);
+        apply(.61f*scale*scale*vec3(8,0,21)*air*glm::abs(air),point(body,boxes[3].center));
+        // The three hanging fenders on the pier side compress against the
+        // timber before the rigid collision shape reaches the pilings.
+        constexpr vec3 fenders[]={{-5.3f,1.36f,2.01f},{-2.3f,1.31f,2.24f},{1.6f,1.39f,2.21f}};
+        for (auto f:fenders) {
+            const vec3 local(towardPier*f.x*scale,f.y*scale-.69f,towardPier*(f.z*scale+.13f));
+            const vec3 p=point(body,local);
+            const float compression=towardPier*(p.z-lines[0].pile.z)+.23f;
+            if (compression<=0) continue;
+            const float speed=towardPier*velocity(p).z;
+            const float push=std::max(0.f,190000.f*compression+36000.f*speed);
+            apply({0,0,-towardPier*push},p);
+        }
+        for (int i=0;i<2;++i) {
+            Line& l=lines[i];
+            const vec3 eye=point(body,l.eye);
+            const Surface& surface=water[(l.eye.x>0?6:0)+(l.eye.z>0?1:0)];
+            apply(l.step(dt,eye,velocity(eye),surface.y,surface.current),eye);
+        }
+    }
+};
+
+struct Fleet {
+    vec3 base;
+    Vessel boats[2];
+    bool active=false;
+    int tick=0;
+    int rider=-1;
+    vec3 carried{};
+    explicit Fleet(vec3 origin):base(origin) { reset(); }
+    void reset() {
+        for (int i=0;i<2;++i) {
+            boats[i]=Vessel{};
+            boats[i].setup(base,i==0);
+        }
+        active=false; tick=0; rider=-1; carried={};
+    }
+    void release(PhysicsWorld& world) {
+        if (!active) return;
+        for (auto& b:boats) if (b.id) world.remove_body(b.id);
+        reset();
+    }
+    template<class Sample>
+    void advance(PhysicsWorld& world,float dt,vec3 eye,bool enabled,Sample sea,vec2 wind) {
+        const float distance=glm::distance(eye,base+vec3(-73,0,0));
+        if (!enabled || distance>(active?620.f:540.f)) { release(world); return; }
+        if (!active) {
+            active=true;
+            for (auto& b:boats) {
+                auto p=base+b.berth;
+                b.spawn(world,sea(p.x,p.z).y);
+                if (!b.handle) { release(world); return; }
+            }
+        }
+        // Sample at 30 Hz nearby and 10 Hz beyond the jetty. Integrate
+        // forces and constraints every 120 Hz physics tick.
+        const bool sample=tick%(distance<110.f?4:12)==0;
+        tick=(tick+1)%120;
+        for (auto& b:boats) b.forces(world,dt,sample,sea,wind);
+    }
+    mat4 hull(int i) const {
+        auto body=boats[i].body;
+        body[3]-=glm::vec4(base,0);
+        return glm::translate(body,-boats[i].berth);
+    }
+    mat4 rope(int index) const {
+        const auto& b=boats[index/(2*links)];
+        const auto& l=b.lines[(index/links)%2];
+        return l.piece(index%links,point(b.body,l.eye),base);
+    }
+
+    // Player movement uses axis-aligned boxes. Cut the long deck into
+    // short sections and evaluate its inclined top at the walker's feet.
+    void walk(std::vector<collision::AABB>& out,vec3 player,vec3 feet,bool grounded,platform::Pending& ride) {
+        int next=-1;
+        for (int i=0;i<2;++i) {
+            const auto& b=boats[i];
+            if (glm::distance(player,vec3(b.body[3]))>15.f) continue;
+            const vec3 normal=b.body[1];
+            const auto local=point(glm::inverse(b.body),feet);
+            for (const auto& box:b.boxes) {
+                if (grounded && !ride.carry.on &&
+                    platform::stands_on(b.previous,box.center,box.half_extents,feet,.26f)) {
+                    next=i;
+                    ride.carry=platform::carry(b.previous,b.body,feet);
+                    ride.got_on=rider!=i;
+                    carried=glm::mix(carried,ride.carry.move*120.f,.18f);
+                    ride.vel=carried;
+                }
+                const int count=int(std::ceil(2*box.half_extents.x));
+                vec3 h=box.half_extents;
+                h.x/=count;
+                const vec3 half=glm::abs(vec3(b.body[0]))*h.x+glm::abs(normal)*h.y+glm::abs(vec3(b.body[2]))*h.z;
+                for (int j=0;j<count;++j) {
+                    const vec3 c=box.center+vec3((2*j+1-count)*h.x,0,0);
+                    const vec3 p=point(b.body,c);
+                    vec3 hi=p+half;
+                    vec3 top=glm::clamp(local,c-h,c+h);
+                    top.y=c.y+h.y;
+                    if (normal.y>.7f) hi.y=point(b.body,top).y;
+                    out.push_back({p-half,hi});
+                }
+            }
+        }
+        if (next<0 && rider>=0 && !ride.carry.on) {
+            ride.got_off=true; ride.vel=carried; carried={};
+        }
+        rider=next;
+    }
+};
+} // namespace vibe::gannet

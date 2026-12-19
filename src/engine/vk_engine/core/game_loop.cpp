@@ -15,6 +15,8 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/road_walk.h"
 #include "engine/platform_carry.h"
+#include "engine/gannet_boats.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/tps.h"
 #include "engine/vk_engine/state/airfield.h"
@@ -523,6 +525,12 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
         while (physics_accumulator_ >= kFixedDt &&
                last_physics_ticks_ < kMaxTicksPerFrame) {
             prev_player_position_ = player_.position;
+            if (env_->fleet && physics_) {
+                const auto wind=env_->water_wind;
+                env_->fleet->advance(*physics_,kFixedDt,player_.position,globe::current().home && rt_.water_enabled,
+                    [&](float x,float z) { return gannet::Surface{water_surface_live(x,z),water_flow_at(x,z)}; },
+                    glm::vec2(wind)*wind.z);
+            }
             player_.step_smooth_prev = player_.step_smooth_offset;      // (drawn between the ticks as the position is: compute_frame_view)
             game::PlayerInput pin{};
             pin.fwd = in.fwd; pin.back = in.back;
