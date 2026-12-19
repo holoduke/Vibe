@@ -10,25 +10,38 @@ id power_station
 version 1
 places station.places
 roads station.roads
+# THE INSIDES (2026-12-19; tools/power/station_inside.py): the turbine hall and its annex (corridor, change room,
+# switchgear, the main control room, batteries) - station_in.mesh, read within 160 m of the hall and not from the air.
+box hall -57 -125 -5 35 top 33
 stream far  station_far.mesh read 14000 free 16000
+stream mid  station_mid.mesh read 5500 free 6500
 stream main station.mesh     read 1500  free 1900
-level near in 1400 out 1700 draw main:* cars
+stream inside station_in.mesh read 160 free 220 below 60 from hall after main
+# THREE LEVELS (2026-12-19): near = the whole model in 112 zones (each zone culled and thinned by its own index-list
+# levels, small detail in `@80/@200/@500` groups dropped first); mid = the big shapes as the near model has them, the
+# rest as blocks (65 000 triangles); far = the author's proxy (2 100 triangles). The insides are a detail on near.
+level near in 1400 out 1700 draw main:* plots cars
+level mid  in 4500 out 5000 draw mid:*
 level far                   draw far:*
+detail inside in 110 out 130 from hall with near draw inside:*
 col station.col
 # THE FORECOURT'S CARS (2026-12-10): parking.col holds its bays (`bay x y z yaw toward`; the script writes it); a parked
 # car in three bays in ten of the row at the plot's edge, in half of those by the visitor centre, each drawn within 200 m.
 col parking.col
 parked take 0.30 0.50 with main within 200 240
 nav station.nav
-roomlights 110 150 night
-# slots: 24 concrete, 40 profiled cladding; -1 painted, -2 bare steel, -4 a mirror (still water)
-material p_conc         24 0.98 0.97 0.93 tile 4.0
-material p_conc_b       24 0.90 0.89 0.85 tile 4.0
-material p_conc_d       24 0.62 0.62 0.59 tile 4.0
-material p_conc_in      24 0.34 0.34 0.33 tile 5.0
-material p_conc_w       24 1.18 1.16 1.10 tile 5.0
-material p_conc_w2      24 1.10 1.08 1.03 tile 5.0
-material p_form         24 0.66 0.65 0.62 tile 2.0
+# (2026-12-19: by day too, each lamp fading out between 60 and 90 m - the hall's and the rooms' lamps light them by day;
+#  was `110 150 night`, lanterns only)
+roomlights 60 90
+# slots: 63 weathered concrete, 64 profiled steel, 65 grating, 66 screens (the station's own, 2026-12-19: tex/), 24 concrete, 40 cladding; -1 painted, -2 bare steel, -4 a mirror (still water)
+material p_conc         63 1.08 1.07 1.03 tile 4.0
+material p_apron        24 0.98 0.97 0.93 tile 4.0
+material p_conc_b       63 0.90 0.89 0.85 tile 4.0
+material p_conc_d       63 0.62 0.62 0.59 tile 4.0
+material p_conc_in      63 0.34 0.34 0.33 tile 4.0
+material p_conc_w       63 1.38 1.36 1.30 tile 4.0
+material p_conc_w2      63 1.30 1.28 1.22 tile 4.0
+material p_form         24 0.80 0.79 0.76 tile 2.0
 material p_streak       24 0.46 0.44 0.40 tile 2.0
 material p_lime         24 1.30 1.30 1.24 tile 2.0
 material p_fill         -1 0.035 0.035 0.035
@@ -38,17 +51,17 @@ material p_sand         24 1.30 1.16 0.88 tile 1.2
 material p_asphalt      24 0.30 0.30 0.31 tile 3.0
 material p_line_w       -1 0.85 0.85 0.80
 material p_line_y       -1 0.86 0.66 0.08
-material p_clad         40 0.74 0.77 0.79 tile 2.0
-material p_clad_b       40 0.10 0.27 0.50 tile 2.0
-material p_clad_d       40 0.38 0.41 0.44 tile 2.0
+material p_clad         64 0.74 0.77 0.79 tile 2.0
+material p_clad_b       64 0.10 0.27 0.50 tile 2.0
+material p_clad_d       64 0.38 0.41 0.44 tile 2.0
 material p_render       24 1.25 1.20 1.08 tile 3.0
-material p_cabin        40 0.86 0.86 0.82 tile 2.0
-material p_roof         -1 0.19 0.20 0.22
+material p_cabin        64 0.86 0.86 0.82 tile 2.0
+material p_roof         64 0.26 0.27 0.29 tile 2.0
 material p_steel        -2 0.38 0.39 0.41
 material p_galv         -2 0.60 0.61 0.62
 material p_sil          -1 0.36 0.37 0.38
 material p_wire         -2 0.50 0.51 0.52
-material p_grate        -2 0.34 0.35 0.36
+material p_grate        65 0.62 0.63 0.64 tile 1.0
 material p_alu          -2 0.78 0.79 0.80
 material p_pipe         -2 0.66 0.68 0.69
 material p_pipe_y       -1 0.84 0.62 0.06
@@ -69,6 +82,141 @@ material p_foam         -1 0.62 0.72 0.72
 material p_lamp_w       -1 1.0 0.97 0.90 glow 3.4 3.3 3.0 night lamp 4 4
 material p_lamp_r       -1 1.0 0.10 0.06 glow 3.4 0.30 0.20 day point 0.6
 material p_lamp_a       -1 1.0 0.55 0.05 glow 3.0 1.6 0.15 day
+# THE INSIDES' materials (station_inside.py). Slots: 24 concrete, 26 oak, 29 fabric, 40 cladding, 48 plaster, 49 ceiling
+# tile, 51 painted metal; -1 painted, -4 mirror. `glow .. day`: lamps, panels, screens and indicators light by day.
+material p_clad_i       64 0.62 0.64 0.64 tile 2.0
+material p_dado         -1 0.30 0.36 0.34
+material p_roof_i       64 0.52 0.53 0.54 tile 2.0
+material p_floor        24 0.90 0.90 0.87 tile 3.0
+material p_steel_b      -1 0.16 0.30 0.42
+material p_cable        -1 0.05 0.05 0.05
+material p_tg           -1 0.20 0.34 0.48
+material p_tg_d         -1 0.12 0.20 0.28
+material p_gen          -1 0.22 0.40 0.30
+material p_gen_d        -1 0.14 0.26 0.20
+material p_cab          51 0.78 0.78 0.74 tile 1.0
+material p_panel        51 0.72 0.73 0.70 tile 1.0
+material p_panel_d      51 0.42 0.44 0.45 tile 1.0
+material p_mimic_w      -1 0.90 0.90 0.88 nolod
+material p_mimic_g      -1 0.10 0.55 0.20 nolod
+material p_mimic_r      -1 0.70 0.10 0.08 nolod
+material p_led_g        -1 0.1 1.0 0.2 glow 0.2 2.0 0.4 day nolod
+material p_led_r        -1 1.0 0.1 0.1 glow 2.0 0.15 0.1 day nolod
+material p_led_w        -1 1.0 1.0 1.0 glow 2.0 2.0 1.8 day nolod
+material p_led_a        -1 1.0 0.6 0.1 glow 2.0 1.2 0.1 day nolod
+material p_lamp_in      -1 1.0 0.97 0.90 glow 3.0 2.9 2.6 day
+material p_panel_lt     -1 1.0 0.97 0.92 glow 1.6 1.55 1.45 day
+material p_screen       66 1.0 1.0 1.0 tile 1.0 glow 0.6 0.6 0.6 day
+material p_screen_big   66 1.0 1.0 1.0 tile 1.0 glow 0.45 0.45 0.45 day
+material p_exit         -1 0.05 0.60 0.25 glow 0.08 0.90 0.35 day
+material p_wall_i       48 0.92 0.91 0.86 tile 3.0
+material p_vinyl        -1 0.55 0.56 0.54
+material p_carpet       29 0.25 0.27 0.30 tile 1.0
+material p_ceil         49 0.95 0.95 0.93 tile 1.2
+material p_cork         -1 0.55 0.40 0.25
+material p_locker       51 0.40 0.50 0.62 tile 1.0
+material p_locker_b     51 0.75 0.62 0.12 tile 1.0
+material p_wood         26 0.90 0.80 0.65 tile 1.0
+material p_mirror       -4 0.90 0.90 0.90
+material p_cover        -1 0.85 0.40 0.05
+material p_desk         -1 0.75 0.74 0.70
+material p_phone        -1 0.10 0.10 0.10
+material p_fabric       29 0.12 0.13 0.15 tile 0.5
+material p_cell         -1 0.70 0.72 0.68
+# ROUND 2 (2026-12-19): the roller doors, the hall's glass seen from inside, the containers; the control room's mimic
+# boards on the screens' atlas (slot 66, no glow).
+material p_door         64 0.55 0.58 0.60 tile 2.0
+material p_glass_in     -3 0.85 0.90 0.93
+material p_cont_b       64 0.16 0.30 0.52 tile 2.0
+material p_cont_r       64 0.55 0.13 0.08 tile 2.0
+material p_cont_g       64 0.22 0.38 0.26 tile 2.0
+material p_board        66 1.0 1.0 1.0 tile 1.0
+material p_tilejoint    -1 0.10 0.10 0.11 nolod
+# THE INSTANCED FITTINGS (2026-12-19, round 2): designs on plots (engine/place_plots.h) - one model each, a plot per copy.
+# PLOTS BEGIN (written by tools/power/station_detail.py - do not edit by hand)
+design mast model mast.mesh col mast.col
+design cctv model cctv.mesh col cctv.col
+design lamp model lamp.mesh col lamp.col
+plots read 1500 free 1900 shell s 450 500 props p 160 190 plain l1 1300 1400 box l2
+plot mast 0 0 2 30.000 0.000 272.000 1
+plot mast 0 0 2 74.000 0.000 272.000 2
+plot mast 0 0 2 100.000 0.000 272.000 3
+plot mast 0 0 2 128.000 0.000 272.000 4
+plot mast 0 0 3 -112.000 0.000 250.000 5
+plot mast 0 0 1 112.000 0.000 250.000 6
+plot mast 0 0 3 -112.000 0.000 184.000 7
+plot mast 0 0 1 112.000 0.000 184.000 8
+plot mast 0 0 3 -112.000 0.000 118.000 9
+plot mast 0 0 1 112.000 0.000 118.000 10
+plot mast 0 0 3 -112.000 0.000 52.000 11
+plot mast 0 0 1 112.000 0.000 52.000 12
+plot mast 0 0 3 -112.000 0.000 -14.000 13
+plot mast 0 0 1 112.000 0.000 -14.000 14
+plot mast 0 0 3 -112.000 0.000 -80.000 15
+plot mast 0 0 1 112.000 0.000 -80.000 16
+plot mast 0 0 3 -112.000 0.000 -146.000 17
+plot mast 0 0 1 112.000 0.000 -146.000 18
+plot mast 0 0 3 -112.000 0.000 -212.000 19
+plot mast 0 0 1 112.000 0.000 -212.000 20
+plot mast 0 0 3 -112.000 0.000 -278.000 21
+plot mast 0 0 1 112.000 0.000 -278.000 22
+plot mast 0 0 2 -70.000 0.000 -270.000 23
+plot mast 0 0 2 -10.000 0.000 -270.000 24
+plot mast 0 0 2 60.000 0.000 -270.000 25
+plot mast 0 0 0 -90.000 0.000 284.500 26
+plot mast 0 0 0 -45.000 0.000 284.500 27
+plot mast 0 0 0 -60.000 0.000 -150.000 28
+plot mast 0 0 0 30.000 0.000 -150.000 29
+plot mast 0 0 0 25.000 0.000 -45.000 30
+plot mast 0 0 0 -92.000 0.000 -45.000 31
+plot mast 0 0 0 25.000 0.000 50.000 32
+plot mast 0 0 0 -60.000 0.000 72.000 33
+plot mast 0 0 0 90.000 0.000 70.000 34
+plot mast 0 0 0 40.000 0.000 150.000 35
+plot mast 0 0 0 100.000 0.000 160.000 36
+plot cctv 0 0 2 -94.000 0.000 292.000 37
+plot cctv 0 0 2 -26.000 0.000 292.000 38
+plot cctv 0 0 3 12.000 0.000 255.500 39
+plot cctv 0 0 2 38.000 0.000 227.000 40
+plot cctv 0 0 2 98.000 0.000 227.000 41
+plot cctv 0 0 3 132.000 0.000 197.450 42
+plot cctv 0 0 3 132.000 0.000 146.350 43
+plot cctv 0 0 3 132.000 0.000 95.250 44
+plot cctv 0 0 3 132.000 0.000 44.150 45
+plot cctv 0 0 3 132.000 0.000 -6.950 46
+plot cctv 0 0 3 132.000 0.000 -58.050 47
+plot cctv 0 0 3 132.000 0.000 -109.150 48
+plot cctv 0 0 3 132.000 0.000 -160.250 49
+plot cctv 0 0 3 132.000 0.000 -211.350 50
+plot cctv 0 0 3 132.000 0.000 -262.450 51
+plot cctv 0 0 0 102.400 0.000 -292.000 52
+plot cctv 0 0 0 51.200 0.000 -292.000 53
+plot cctv 0 0 0 0.000 0.000 -292.000 54
+plot cctv 0 0 0 -51.200 0.000 -292.000 55
+plot cctv 0 0 0 -102.400 0.000 -292.000 56
+plot cctv 0 0 1 -132.000 0.000 -264.000 57
+plot cctv 0 0 1 -132.000 0.000 -216.000 58
+plot cctv 0 0 1 -132.000 0.000 -168.000 59
+plot cctv 0 0 1 -132.000 0.000 -120.000 60
+plot cctv 0 0 1 -132.000 0.000 -72.000 61
+plot cctv 0 0 1 -132.000 0.000 -24.000 62
+plot cctv 0 0 1 -132.000 0.000 24.000 63
+plot cctv 0 0 1 -132.000 0.000 72.000 64
+plot cctv 0 0 1 -132.000 0.000 120.000 65
+plot cctv 0 0 1 -132.000 0.000 168.000 66
+plot cctv 0 0 1 -132.000 0.000 216.000 67
+plot cctv 0 0 1 -132.000 0.000 264.000 68
+plot lamp 0 0 3 64.600 0.000 200.000 69
+plot lamp 0 0 3 64.600 0.000 170.000 70
+plot lamp 0 0 3 64.600 0.000 140.000 71
+plot lamp 0 0 3 64.600 0.000 110.000 72
+plot lamp 0 0 3 64.600 0.000 80.000 73
+plot lamp 0 0 2 -100.000 0.000 64.600 74
+plot lamp 0 0 2 -60.000 0.000 64.600 75
+plot lamp 0 0 2 -20.000 0.000 64.600 76
+plot lamp 0 0 2 20.000 0.000 64.600 77
+plot lamp 0 0 2 100.000 0.000 64.600 78
+# PLOTS END
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh power_station.navtiles
 # Its painted markings (engine/paint.h; written by make_station.py): the roads' edge lines and dashes, the car park's bays,

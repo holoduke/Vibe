@@ -1,0 +1,3 @@
+# the lamp design (station_detail.py): game space, its own frame (the origin on the ground, the front south)
+box -0.250 0.000 -0.250 0.250 8.000 0.250
+light 0.000 7.000 3.000

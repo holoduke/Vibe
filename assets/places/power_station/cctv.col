@@ -1,0 +1,2 @@
+# the cctv design (station_detail.py): game space, its own frame (the origin on the ground, the front south)
+box -0.120 0.000 -0.120 0.120 6.500 0.120

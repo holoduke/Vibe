@@ -1217,6 +1217,43 @@ void VulkanEngine::load_foliage_textures() {
         if (px) stbi_image_free(px);
         if (hx) stbi_image_free(hx);
     }
+    // THE POWER STATION (2026-12-19, agent "nuclear"; tools/power/make_station_tex.py): kTexNuclear + 0 concrete, + 1 steel
+    // cladding, + 2 grating (tiled: their relief from <name>_h.png, wrapped at the edges), + 3 the control room's screens'
+    // atlas (a self-lit picture: no relief, its normal slot keeps the flat placeholder).
+    for (int k = 0; k < 4; ++k) {
+        const char* name = k == 0 ? "concrete" : k == 1 ? "steel" : k == 2 ? "grating" : "screens";
+        const std::string p = resolve(std::string("../places/power_station/tex/") + name + ".png"), ph = resolve(std::string("../places/power_station/tex/") + name + "_h.png");
+        int w = 0, h = 0, c = 0, hw = 0, hh = 0, hc = 0;
+        unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
+        unsigned char* hx = (k == 3 || ph.empty()) ? nullptr : early_img_load(ph.c_str(), &hw, &hh, &hc, 1);
+        if (!px) { log::warnf("[nuclear] missing texture %s", name); if (hx) stbi_image_free(hx); continue; }
+        put(albedo_textures_[kTexNuclear + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, k == 3 ? "power/screens" : "power/albedo");
+        if (hx && hw == w && hh == h) {
+            std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
+            const float st = k == 1 ? 3.0f : 1.5f;
+            auto Hh = [&](int x, int y) { x = (x + w) % w; y = (y + h) % h; return float(hx[size_t(y) * size_t(w) + size_t(x)]) / 255.0f; };
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const float dx = (Hh(x + 1, y) - Hh(x - 1, y)) * st, dy = (Hh(x, y + 1) - Hh(x, y - 1)) * st;
+                    const float il = 1.0f / std::sqrt(dx * dx + dy * dy + 1.0f);
+                    unsigned char* o = &nrm[(size_t(y) * size_t(w) + size_t(x)) * 4];
+                    o[0] = static_cast<unsigned char>(std::clamp((-dx * il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                    o[1] = static_cast<unsigned char>(std::clamp((dy * il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                    o[2] = static_cast<unsigned char>(std::clamp((il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                    o[3] = static_cast<unsigned char>(std::clamp(Hh(x, y) * 255.0f, 0.0f, 255.0f));
+                }
+            put_nh(kTexNuclear + k, nrm.data(), w, h, "power/normal");
+        } else {
+            // (the screens' atlas: a FLAT normal map - the slot's stand-in is a rock's, which read as speckled stone
+            //  on the panel boards in the first picture)
+            std::vector<unsigned char> flat(size_t(4) * 4 * 4);
+            for (size_t i = 0; i < flat.size(); i += 4) { flat[i] = 128; flat[i + 1] = 128; flat[i + 2] = 255; flat[i + 3] = 128; }
+            put_nh(kTexNuclear + k, flat.data(), 4, 4, "power/normal_flat");
+        }
+        ++loaded;
+        stbi_image_free(px);
+        if (hx) stbi_image_free(hx);
+    }
     const char* port_maps[] = {"harbor/cargo", "quayside/art", "quayside/shelves"};
     for (int k = 0; k < 3; ++k) {
         const auto p = resolve(std::string("../places/") + port_maps[k] + ".png");
@@ -1950,6 +1987,10 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_ROCK,  kTexPort + 1, "port/placeholder" },
         { TM_ROCK,  kTexPort + 2, "port/placeholder" },
         { TM_ROCK,  kTexMall + 2, "mall/placeholder" },          // (the brand atlas: 2026-12-10, agent "brand")
+        { TM_ROCK,  kTexNuclear + 0, "power/placeholder" },      // (the power station's: load_foliage_textures, 2026-12-19)
+        { TM_ROCK,  kTexNuclear + 1, "power/placeholder" },
+        { TM_ROCK,  kTexNuclear + 2, "power/placeholder" },
+        { TM_ROCK,  kTexNuclear + 3, "power/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).
