@@ -19,6 +19,7 @@ struct VulkanEngine::RoadBreakState {
         roadside::Item it;
         bool     fallen = false;
         uint32_t body = 0, ground = 0;           // the physics' body while it moves, and the ground patch under it
+        glm::vec2 ground_center{};
         float    t = 0.0f;                       // seconds since it fell
         glm::mat4 xf{1.0f}, xf_prev{1.0f};
         std::vector<CastleMeshGpu> parts;
@@ -29,6 +30,12 @@ struct VulkanEngine::RoadBreakState {
         float    knock_t = 0.0f;                 // (a lying piece a car knocked on: not again for this long)
     };
     std::vector<Piece> pieces;
+    void release_ground(Piece& p, PhysicsWorld* physics) {
+        const auto ground=std::exchange(p.ground,0u);
+        if (!ground || !physics) return;
+        for (const auto& other:pieces) if (other.ground==ground) return;
+        physics->remove_body(ground);
+    }
     std::vector<std::pair<int, std::vector<CastleMeshGpu>>> retired;     // frames left, parts waiting to be destroyed
     std::vector<int> remake;                     // roadside chunks to make again (something in them broke)
     std::vector<int> remake_slow;                // (chunks whose things were put on the ground again: made again one a frame - track_seat)
@@ -42,7 +49,9 @@ struct VulkanEngine::RoadBreakState {
     // (roadside_break.cpp; members of this struct so that they may use the engine's own parts)
     static Piece* piece_of(RoadBreakState& R, uint32_t id, bool make);
     static void piece_mesh(Piece& P, std::vector<game::LevelMesh>& lms);
-    static void fall(VulkanEngine& E, uint32_t id, glm::vec3 v, glm::vec3 spin, uint8_t why, bool tell, const char* what);
+    static void shatter(VulkanEngine& E, const roadside::Item& pane, glm::vec3 impulse, glm::vec3 impact);
+    static void fall(VulkanEngine& E, uint32_t id, glm::vec3 v, glm::vec3 spin, uint8_t why, bool tell, const char* what,
+                     glm::vec3 impact = {}, bool cascade = true);
     static void launch(VulkanEngine& E, Piece& P, glm::vec3 v, glm::vec3 spin);      // (its body of the physics, where it is drawn now, and its ground)
     static void track_seat(VulkanEngine& E);                                         // (the track's things on the ground as drawn)
 

@@ -4,6 +4,7 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/stop_parts.h"
 #include "engine/vk_engine/state/quarry.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -934,6 +935,7 @@ void VulkanEngine::rebuild_tick_aabbs() {
     jeep_player_colliders(tick_aabbs_);          // the cars (not the one the player sits in)
     wdoor_player_colliders(tick_aabbs_);         // the doors' leaves as they stand now (doors.cpp)
     glass_player_colliders(tick_aabbs_);         // the panes still standing in a sheet of glass that has lost one (glass.cpp)
+    if (globe::current().home) roadside::stops::walk(player_.position,tick_aabbs_);
     if (kWalkOld && globe::current().home)         // the castle lane's stones near the player
         for (const collision::AABB& a : lane_rock_cols_)
             if (std::abs(0.5f * (a.min.x + a.max.x) - player_.position.x) < 12.0f && std::abs(0.5f * (a.min.z + a.max.z) - player_.position.z) < 12.0f) tick_aabbs_.push_back(a);

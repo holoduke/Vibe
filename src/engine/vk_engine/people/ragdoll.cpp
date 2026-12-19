@@ -7,6 +7,7 @@
 // physics: it folds, spins and falls as its weight and the ground decide. Every frame the
 // capsules' positions are read back into the skeleton and the mesh is skinned from them.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/stop_parts.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -725,33 +726,7 @@ void VulkanEngine::corpse_obstacles(float dt) {
         read("assets/places/office/office.nav", office_pos_);
         if (!props.empty()) physics_->corpse_props_add(props.data(), props.size());
     }
-    // THE BUS STOPS' SHELTERS (2026-12-01): the bench, the glass back and ends and the bin
-    // (tools/bus/make_bus.py stop(): x along the kerb, y back from it, z up; the strip itself is
-    // ground: people_ground). Nothing else had them: a body fell through the bench and the glass.
-    // Once per stop, when the NPC world has laid them out (four stops: twenty boxes).
-    if (static int stops_done = 0; npc_) {
-        glm::vec3 kerb; float yaw = 0.0f;
-        std::vector<PhysicsWorld::CorpseProp> props;
-        int i = stops_done;
-        for (; npc_->bus_stop(i, kerb, yaw); ++i) {
-            const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
-            auto box = [&](float x0, float y0, float z0, float x1, float y1, float z1) {
-                const glm::vec3 m = kerb - fwd * (0.5f * (x0 + x1)) + right * (0.5f * (y0 + y1)) + glm::vec3(0.0f, 0.5f * (z0 + z1), 0.0f);
-                // (a box turned by -yaw: its x along `right` - the stop's depth - its z along the kerb)
-                props.push_back({ m, glm::vec3(0.5f * (y1 - y0), 0.5f * (z1 - z0), 0.5f * (x1 - x0)), -yaw });
-            };
-            box(-1.5f, 2.30f, 0.14f, 1.5f, 2.70f, 0.57f);         // the bench (slats, legs; 4 cm under its top: one shot sitting on it is not inside it)
-            box(-2.0f, 2.86f, 0.14f, 2.0f, 2.94f, 2.45f);         // the glass back and its posts
-            box(-2.04f, 1.85f, 0.34f, -1.96f, 2.90f, 2.35f);      // the glass ends
-            box(1.96f, 1.85f, 0.34f, 2.04f, 2.90f, 2.35f);
-            box(-3.1f, 2.0f, 0.14f, -2.7f, 2.4f, 1.0f);           // the bin
-        }
-        if (i > stops_done) {
-            physics_->corpse_props_add(props.data(), props.size());
-            log::infof("[ragdoll] %d bus stop shelter(s) are something a fallen body lies on", i - stops_done);
-            stops_done = i;
-        }
-    }
+    // The shelter parts still standing are gathered beside each ragdoll below.
     // The cars near any body that lies or falls.
     static std::vector<PhysicsWorld::CorpseCar> cars;
     cars.clear();
@@ -768,6 +743,7 @@ void VulkanEngine::corpse_obstacles(float dt) {
         // A pedestrian crossing a cabin bound during a roll remains outside.
         // Never replace the exterior by the seat or attach the pelvis.
         corpse_car_bodies(pel, 9.0f, cars, c.blow==1);
+        roadside::stops::ragdoll(pel,cars);
         for (size_t i = before; i < cars.size(); ++i) if (cars[i].key & 0x40000000u) inside_of[ci] = cars[i].key;
         // (one car near two bodies: once)
         for (size_t i = before; i < cars.size();) {

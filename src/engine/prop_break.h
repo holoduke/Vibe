@@ -36,7 +36,8 @@ namespace vibe::prop_break {
 
 enum class Kind : uint8_t { MarkerPost = 0, ReflectorPost, SignPlate, SignBoard, LampPost, CornerBoard, Bale,
                             // (2026-12-06: what stands round the dirt race track - engine/track_dress.h)
-                            Cone, Barrel, StrawBale, Hoarding, FencePanel, Crate, Pallet, FlagPole, LightPole, kCount };
+                            Cone, Barrel, StrawBale, Hoarding, FencePanel, Crate, Pallet, FlagPole, LightPole,
+                            StopGlass, StopPost, StopRoof, StopBench, StopBin, StopSign, StopMap, Pickets, kCount };
 
 struct Spec {
     const char* name;
@@ -79,6 +80,14 @@ inline const Spec& spec(Kind k) {
         { "pallet",        20.0f,     0.0f, 0.10f,  0, 0.0f, 0.0f, 1.00f,   0.0f, 0.0f,  0.05f },
         { "flag pole",      6.0f,   300.0f, 0.20f,  4, 0.0f, 0.0f, 1.00f,   0.0f, 0.0f,  0.0f },
         { "light pole",    45.0f,  5000.0f, 0.15f,  0, 0.0f, 0.0f, 1.00f,   0.0f, 0.0f,  0.4f },
+        { "shelter glass", 12.f,    90.f, .03f, 1, 0,0,1,0,0,0 },
+        { "shelter post",  24.f,  4500.f, .10f, 0, 0,0,1,0,0,0 },
+        { "shelter roof", 118.f, 12000.f, .06f, 0, 0,0,1,0,0,0 },
+        { "bench",         46.f,  2100.f, .12f, 0, 0,0,1,0,0,0 },
+        { "litter bin",    17.f,   380.f, .14f, 0, 0,0,1,0,0,0 },
+        { "timetable",     19.f,  1600.f, .12f, 0, 0,0,1,0,0,0 },
+        { "route map",     22.f,   490.f, .08f, 4, 0,0,1,0,0,0 },
+        { "pickets",        9.5f,  540.f, .12f, 4, 0,0,1,0,0,0 },
     };
     return S[std::clamp(int(k), 0, int(Kind::kCount) - 1)];
 }
@@ -230,13 +239,18 @@ inline ShotOut shot(State& st, Kind k, bool on_post, bool on_head = false) {
     // (the track's dressing, 2026-12-06: a light loose thing is knocked over by one bullet; a hoarding's or a fence
     //  panel's wood is weakened by each as a post is - no steel plate's hole in them)
     if (shot_knocks(k)) { o.falls = true; return o; }
-    if (k == Kind::Hoarding || k == Kind::FencePanel) { st.post += 1.0f; if (st.post >= float(s.post_hits)) o.falls = true; return o; }
+    if (k == Kind::Hoarding || k == Kind::FencePanel || k == Kind::Pickets || k == Kind::StopGlass || k == Kind::StopMap) {
+        st.post += 1.0f;
+        o.falls = st.post >= float(s.post_hits);
+        return o;
+    }
     o.hole = int(k) < int(Kind::Bale) && k != Kind::LampPost;
     return o;
 }
 
 // ---- ids: where a thing comes from and its number there - the same on every machine
-enum class Source : uint8_t { RoadSign = 1, StopSign = 2, Lamp = 3, Reflector = 4, TrackPost = 5, TrackBoard = 6, TrackBale = 7 };
+enum class Source : uint8_t { RoadSign = 1, StopSign = 2, Lamp = 3, Reflector = 4, TrackPost = 5, TrackBoard = 6, TrackBale = 7, Shelter = 11 };
+constexpr bool known_source(Source s) { return (uint8_t(s) >= 1 && uint8_t(s) <= 7) || s == Source::Shelter; }
 constexpr uint32_t make_id(Source s, uint32_t index) { return (uint32_t(s) << 24) | (index & 0xFFFFFFu); }
 constexpr Source source_of(uint32_t id) { return Source(id >> 24); }
 constexpr uint32_t index_of(uint32_t id) { return id & 0xFFFFFFu; }
@@ -362,7 +376,7 @@ inline void pack(const Told& t, uint32_t& to, float a[3], float b[3], float& v) 
 }
 inline bool unpack(uint32_t to, const float a[3], const float b[3], float v, Told& t) {
     const Source s = source_of(to);
-    if (uint8_t(s) < 1 || uint8_t(s) > 7 || !(v >= 0.0f && v <= 3.0f)) return false;
+    if (!known_source(s) || !(v >= 0.0f && v <= 3.0f)) return false;
     for (int k = 0; k < 3; ++k) if (!(std::abs(a[k]) < 200.0f) || !(std::abs(b[k]) < 200.0f)) return false;
     t.id = to; t.v = glm::vec3(a[0], a[1], a[2]); t.spin = glm::vec3(b[0], b[1], b[2]); t.why = uint8_t(v);
     return true;

@@ -9,7 +9,7 @@
 # a bin; a lamp. All lettering is geometry (tools/signs/sign_lib.py).
 # Origin: the middle of the kerb edge; the road toward -Y, the shelter behind (+Y); along X; Z up.
 # Game coordinates: x = X, y = Z, z = -Y (as every model here).
-import bpy, bmesh, math, os
+import bpy, bmesh, math, os, sys
 
 _here = os.path.dirname(os.path.abspath(__file__))
 _src = open(os.path.join(_here, 'make_bus.py')).read()
@@ -29,6 +29,17 @@ def lay(g, tris, O, U, V, lift=0.0):
         tri(g, p[0], p[1], p[2], (N, N, N))
 
 
+# Keep the material name before the suffix. Each suffix is one removable
+# assembly, named in engine/stop_damage.h. The paving has no suffix.
+class Assemblies(dict):
+    part = ''
+    def setdefault(self, name, default):
+        return super().setdefault(name + ('__' + self.part if self.part else ''), default)
+
+
+G = Assemblies()
+
+
 def stop():
     # ---- the platform: pavers, a kerb all round (higher toward the road), the tactile strip at the kerb
     box(PAVER, (-4.5, 0.0, -0.4), (4.5, 3.4, 0.14))
@@ -42,15 +53,27 @@ def stop():
     # ---- the shelter: steel posts and rails, glass back and ends, a roof that reaches forward
     sx0, sx1, sy0, sy1, sh = -2.0, 2.0, 1.5, 2.9, 2.45
     for (x, y) in ((sx0, sy1), (sx1, sy1), (sx0, sy0), (sx1, sy0)):
+        G.part = ('rear' if y == sy1 else 'front') + ('L' if x < 0 else 'R')
         rbox(BLACK, (x - 0.04, y - 0.04, 0.14), (x + 0.04, y + 0.04, sh), 0.012)
-    quad2(GLASS, (sx0 + 0.05, sy1, 0.34), (sx1 - 0.05, sy1, 0.34), (sx1 - 0.05, sy1, sh - 0.1), (sx0 + 0.05, sy1, sh - 0.1))
-    for x in (sx0, sx1): quad2(GLASS, (x, sy0 + 0.35, 0.34), (x, sy1 - 0.05, 0.34), (x, sy1 - 0.05, sh - 0.1), (x, sy0 + 0.35, sh - 0.1))
-    for x in (-0.67, 0.67): rbox(BLACK, (x - 0.02, sy1 - 0.02, 0.14), (x + 0.02, sy1 + 0.02, sh), 0.008)
+    for i, (a, b) in enumerate(((-1.95,-.69),(-.65,.65),(.69,1.95))):
+        G.part = 'pane' + str(i)
+        quad2(GLASS, (a, sy1, .34), (b, sy1, .34), (b, sy1, sh-.1), (a, sy1, sh-.1))
+    for x in (sx0, sx1):
+        G.part = 'endL' if x < 0 else 'endR'
+        quad2(GLASS, (x, sy0 + 0.35, 0.34), (x, sy1 - 0.05, 0.34), (x, sy1 - 0.05, sh - 0.1), (x, sy0 + 0.35, sh - 0.1))
+    for x in (-0.67, 0.67):
+        G.part = 'rearL' if x < 0 else 'rearR'
+        rbox(BLACK, (x - 0.02, sy1 - 0.02, 0.14), (x + 0.02, sy1 + 0.02, sh), 0.008)
     for z in (0.30, sh - 0.12):                                # (the rails the panes stand in)
-        box(BLACK, (sx0, sy1 - 0.025, z), (sx1, sy1 + 0.025, z + 0.05))
-        for x in (sx0, sx1): box(BLACK, (x - 0.025, sy0 + 0.33, z), (x + 0.025, sy1, z + 0.05))
+        for x in (sx0, sx1):
+            G.part = 'rearL' if x < 0 else 'rearR'
+            box(BLACK, (min(0,x), sy1-.025,z), (max(0,x),sy1+.025,z+.05))
+            G.part = 'frontL' if x < 0 else 'frontR'
+            box(BLACK, (x - 0.025, sy0 + 0.33, z), (x + 0.025, sy1, z + 0.05))
     for k in range(9):                                         # (a row of dots on the glass at eye height: a pane is seen)
+        G.part = 'pane' + str(k // 3)
         box('g_white', (sx0 + 0.3 + 0.42 * k, sy1 - 0.004, 1.48), (sx0 + 0.42 + 0.42 * k, sy1 + 0.004, 1.54))
+    G.part = 'roof'
     rbox(BLACK, (sx0 - 0.25, sy0 - 0.7, sh), (sx1 + 0.25, sy1 + 0.2, sh + 0.10), 0.03)
     box(WHITE, (sx0 - 0.2, sy0 - 0.65, sh - 0.012), (sx1 + 0.2, sy1 + 0.15, sh))
     box(LIGHT, (-1.2, sy0 + 0.3, sh - 0.03), (1.2, sy0 + 0.5, sh - 0.012))
@@ -60,9 +83,11 @@ def stop():
     # Slim raised roof, rain channel and downpipe along the outside post.
     for x in (-2,2):
         for y in (sy0,sy1):
+            G.part = ''
             box(STEEL,(x-.092,y-.092,.142),(x+.092,y+.092,.17))
             for side in (-1,1):
                 cyl(STEEL,(x+side*.063,y-.059,.17),(x+side*.063,y-.059,.185),.014,6)
+            G.part = 'roof'
             cyl(STEEL,(x,y,2.1),(x,y-.45,sh-.02),.023,8)
         box(STEEL,(x-.033,.86,sh-.056),(x+.033,3.04,sh-.012))
     for k in range(10):
@@ -71,10 +96,12 @@ def stop():
     for y in (3.085,3.18):
         box(BLACK,(-2.2,y,2.475),(2.2,y+.015,2.57))
     box(STEEL,(-2.2,3.086,2.466),(2.2,3.19,2.48))
+    G.part = 'rearL'
     cyl(STEEL,(-2,3.132,.20),(-2,3.132,2.47),.038,12)
     for z in (.35,1.51,2.23):
         box(BLACK,(-2.02,2.9,z),(-1.98,3.13,z+.036))
         cyl(BLACK,(-2,3.132,z),(-2,3.132,z+.036),.044,10)
+    G.part = 'bench'
     # The bench bears on a pair of steel cradles. Its seat height and
     # footprint match the stop's seats and the existing passenger poses.
     for k in range(4):
@@ -100,6 +127,7 @@ def stop():
         cyl(BLACK,(x,2.7,.60),(x,2.7,.79),.017,10)
         rbox(STEEL,(x-.028,2.324,.772),(x+.028,2.765,.807),.015,2)
     # ---- the route panel on the east end: a lit case, the four stops along the line, read from inside the shelter
+    G.part = 'map'
     rbox(BLACK, (sx1 - 0.06, sy0 + 0.4, 0.5), (sx1 + 0.02, sy1 - 0.1, 2.1), 0.015)
     box(PANEL, (sx1 - 0.065, sy0 + 0.5, 0.6), (sx1 - 0.06, sy1 - 0.2, 2.0))
     O, U, V = (sx1 - 0.066, sy1 - 0.2, 0.6), (0, -1, 0), (0, 0, 1)          # (u from the panel's left as read, 0 .. 0.7; v up, 0 .. 1.4)
@@ -113,6 +141,7 @@ def stop():
     lay(INK, text('Both ways round the coast road', 0.35, 0.20, 0.026, 0.5) + text('Day and night, about every 5 minutes', 0.35, 0.14, 0.026, 0.5), O, U, V)
     # Slatted litter bin with a recessed liner and rain bonnet. The dark
     # inside remains visible through the gaps between the wood strips.
+    G.part = 'bin'
     bx,by=-2.9,2.2
     for g,a,b,r in ((BLACK,.14,.238,.166),(BLACK,.224,.848,.181),
                     (STEEL,.226,.261,.209),(STEEL,.803,.843,.209)):
@@ -129,6 +158,7 @@ def stop():
     cyl(BLACK,(bx,by,.991),(bx,by,1.014),.232,24)
     cyl(STEEL,(bx,by,1.014),(bx,by,1.044),.218,24)
     # ---- the pole at the kerb: the flag across the road's direction (read by who drives or walks up, both ways)
+    G.part = 'sign'
     px, py = 3.2, 0.55
     cyl(STEEL, (px, py, 0.14), (px, py, 3.05), 0.04, 10)
     cyl(BLACK,(px,py,.14),(px,py,.19),.126,12)
@@ -161,6 +191,7 @@ def stop():
         y -= (h if h > 0.0 else 0.012) + 0.022
     lay(INK, rect(0.03, 0.045, 0.57, 0.049), O, U, V)
     # ---- a lamp at the platform's west end: a post, an arm toward the road, a lit head
+    G.part = 'lamp'
     lx, ly = -4.1, 3.0
     cyl(STEEL, (lx, ly, 0.14), (lx, ly, 4.6), 0.055, 10)
     cyl(STEEL, (lx, ly, 4.55), (lx, ly - 1.5, 4.75), 0.035, 8)
@@ -170,7 +201,8 @@ def stop():
 
 def write(name):
     with open(os.path.join(OUT, name), 'w') as f:
-        for g, v in G.items():
+        materials = list(dict.fromkeys(k.split('__')[0] for k in G))
+        for g, v in sorted(G.items(), key=lambda p: materials.index(p[0].split('__')[0])):
             f.write('mesh %s %d\n' % (g, len(v) // 3))
             for p, n, uv in v:
                 f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
@@ -189,5 +221,6 @@ stop()
 n = write('stop.mesh')
 print('stop.mesh %d triangles' % n)
 for g, v in sorted(G.items(), key=lambda kv: -len(kv[1])): print('   %-10s %6d' % (g, len(v) // 3))
-to_blend('stop')
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'stop.blend'))
+if '--mesh-only' not in sys.argv:
+    to_blend('stop')
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'stop.blend'))

@@ -10,11 +10,163 @@
 #include <set>
 
 #include "engine/prop_break.h"
+#include "engine/stop_damage.h"
+#include "engine/vk_engine/stop_parts.h"
 
 using namespace vibe;
 using prop_break::Kind;
 using prop_break::Phase;
 using prop_break::Source;
+
+TEST_CASE("Bus shelter components have stable IDs and match the rendered model", "[break]") {
+    using namespace stop_damage;
+    std::ifstream file("assets/bus/stop.mesh");
+    REQUIRE(file.good());
+    uint32_t found=0;
+    int panes=0;
+    for (std::string line;std::getline(file,line);) {
+        if (line.rfind("mesh ",0)!=0) continue;
+        std::istringstream input(line);
+        std::string mesh,name;
+        int n=0;
+        REQUIRE(bool(input>>mesh>>name>>n));
+        const auto sep=name.find("__");
+        if (sep==std::string::npos) continue;
+        Part p=named(name.substr(sep+2));
+        REQUIRE(p!=Base);
+        found|=bit(p);
+        if (name.substr(0,sep)!="g_glass") continue;
+        REQUIRE(n==4);
+        ++panes;
+        REQUIRE(mounts[p].kind==Kind::StopGlass);
+        for (int i=0;i<3*n;++i) {
+            REQUIRE(bool(std::getline(file,line)));
+            std::istringstream vertex(line);
+            glm::vec3 v;
+            REQUIRE(bool(vertex>>v.x>>v.y>>v.z));
+            const auto& a=mounts[p];
+            v-=a.foot;
+            if (a.side) v={-v.z,v.y,v.x};
+            CHECK(std::abs(v.x)<=a.half.x+.001f);
+            CHECK(std::abs(v.y-a.half.y)<=a.half.y+.001f);
+            CHECK(std::abs(v.z)<=a.half.z);
+        }
+    }
+    CHECK(panes==5);
+    CHECK(found==bit(Count)-1u-bit(Base));
+    for (unsigned i=1;i<Count;++i) {
+        const auto key=id(7,Part(i));
+        CHECK(index(key)==7);
+        CHECK(part(key)==Part(i));
+        CHECK(prop_break::source_of(key)==Source::Shelter);
+        prop_break::Told t;
+        float zero[3]{};
+        REQUIRE(prop_break::unpack(key,zero,zero,2.f,t));
+        CHECK(t.id==key);
+    }
+}
+
+TEST_CASE("Shelter glazing fails locally and a second corner releases the canopy", "[break]") {
+    using namespace stop_damage;
+    prop_break::State glass,steel;
+    CHECK(prop_break::shot(glass,Kind::StopGlass,false).falls);
+    CHECK_FALSE(prop_break::shot(steel,Kind::StopPost,false).falls);
+    CHECK(released(bit(PaneC))==0);
+    CHECK(released(bit(FrontL))==bit(EndL));
+    CHECK(released(bit(RearR))==(bit(EndR)|bit(Map)|bit(PaneC)|bit(PaneR)));
+    CHECK(prop_break::car_strike(Kind::StopGlass,1450,1.2f).breaks);
+    CHECK_FALSE(prop_break::car_strike(Kind::StopPost,1450,1.2f).breaks);
+    CHECK(prop_break::car_strike(Kind::StopPost,1450,12.f).breaks);
+    CHECK_FALSE(overlaps(Roof,2.42f,0.f,1.9f));
+    CHECK(overlaps(Roof,2.42f,0.f,3.2f));
+    CHECK_FALSE(overlaps(Bin,.14f,1.4f,3.2f));
+    for (unsigned a=FrontL;a<=RearR;++a) for (unsigned b=a+1;b<=RearR;++b) {
+        const uint32_t lost=bit(Part(a))|bit(Part(b));
+        const uint32_t more=released(lost);
+        CHECK((more&bit(Roof))!=0);
+        CHECK((more&(bit(Bench)|bit(Bin)|bit(Sign)|bit(Lamp)))==0);
+        CHECK(released(more|lost)==0);
+    }
+}
+
+TEST_CASE("A broken section of pickets leaves the adjoining fence standing", "[break]") {
+    prop_break::State hit;
+    for (int i=0;i<3;++i) CHECK_FALSE(prop_break::shot(hit,Kind::Pickets,false).falls);
+    CHECK(prop_break::shot(hit,Kind::Pickets,false).falls);
+    CHECK_FALSE(prop_break::car_strike(Kind::Pickets,1450,.4f).breaks);
+    CHECK(prop_break::car_strike(Kind::Pickets,1450,2.f).breaks);
+    prop_break::Session session;
+    const uint32_t id=prop_break::make_id(Source::TrackBoard,12);
+    REQUIRE(session.fall(id));
+    CHECK_FALSE(session.solid_for_cars(id));
+    CHECK(session.solid_for_cars(id+1));
+    CHECK(session.solid_for_cars(id-1));
+}
+
+TEST_CASE("A rotated shelter loses only the broken pane for walking and ragdolls", "[break][physics]") {
+    namespace stops=roadside::stops;
+    namespace sd=stop_damage;
+    auto& session=prop_break::session();
+    const auto saved=session;
+    stops::reset();
+    glm::mat4 m(1.f);
+    m[0]={.6f,0,.8f,0}; m[2]={-.8f,0,.6f,0}; m[3]={1640.f,36.f,-500.f,1.f};
+    stops::place(0,m);
+    const auto key=sd::id(0,sd::PaneC);
+    const auto* pane=stops::find(key);
+    REQUIRE(pane);
+    const glm::vec3 at=pane->o+glm::vec3(0,1.3f,0);
+    auto blocked=[&]() {
+        std::vector<collision::AABB> boxes;
+        stops::walk(at,boxes);
+        for (const auto& b:boxes)
+            if (glm::all(glm::greaterThanEqual(at,b.min)) && glm::all(glm::lessThanEqual(at,b.max))) return true;
+        return false;
+    };
+    auto present=[&](uint32_t id) {
+        std::vector<PhysicsWorld::CorpseCar> bodies;
+        stops::ragdoll(at,bodies);
+        for (const auto& b:bodies) if (b.key==id) return true;
+        return false;
+    };
+    CHECK(blocked());
+    CHECK(present(key));
+    CHECK(session.fall(key));
+    CHECK_FALSE(blocked());
+    CHECK_FALSE(present(key));
+    CHECK(present(sd::id(0,sd::PaneR)));
+    CHECK(present(sd::id(0,sd::Bench)));
+    CHECK_FALSE(stops::find(sd::id(1,sd::PaneC)));
+    session=saved;
+    stops::reset();
+}
+
+TEST_CASE("A released canopy falls from its mounts onto the ground under gravity", "[break][physics]") {
+    namespace stops=roadside::stops;
+    namespace sd=stop_damage;
+    stops::reset();
+    stops::place(0,glm::mat4(1.f));
+    const auto& boxes=stops::kit[sd::Roof].boxes;
+    REQUIRE(boxes.size()==1);
+    PhysicsWorld world;
+    const PhysicsWorld::StaticBox floor{{0,-.5f,0},{12,.5f,12}};
+    world.add_static_boxes(&floor,1);
+    const auto body=world.add_debris_compound(boxes.data(),boxes.size(),sd::mounts[sd::Roof].foot,
+        {1,0,0,0},prop_break::spec(Kind::StopRoof).mass,{.4f,-.35f,0},{0,0,-.5f});
+    REQUIRE(body!=0);
+    glm::mat4 pose(1.f);
+    REQUIRE(world.get_body_world_matrix(body,pose));
+    CHECK(pose[3].y==Catch::Approx(2.42f).margin(.001));
+    for (int i=0;i<12;++i) world.step(1.f/60.f);
+    REQUIRE(world.get_body_world_matrix(body,pose));
+    CHECK(pose[3].y<2.1f);
+    CHECK(std::abs(pose[0].y)>.025f);
+    for (int i=0;i<180;++i) world.step(1.f/60.f);
+    REQUIRE(world.get_body_world_matrix(body,pose));
+    CHECK(std::abs(pose[3].y)<.08f);
+    CHECK(glm::length(world.get_linear_velocity(body))<.2f);
+    stops::reset();
+}
 
 TEST_CASE("a car snaps a post only above the speed that pays its energy", "[break]") {
     const float M = 1450.0f;

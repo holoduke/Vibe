@@ -72,7 +72,7 @@ void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBo
 
 // Both (roadside_break.cpp).
 inline void items_near(glm::vec3 at, float reach, std::vector<Item>& out) { road_items_near(at, reach, out); track_items_near(at, reach, out); }
-inline bool is_track(uint32_t id) { const auto s = prop_break::source_of(id); return s == prop_break::Source::TrackPost || s == prop_break::Source::TrackBoard || s == prop_break::Source::TrackBale; }
+inline bool is_track(uint32_t id) { const auto s = prop_break::source_of(id); return s == prop_break::Source::TrackPost || s == prop_break::Source::TrackBoard || s == prop_break::Source::TrackBale || s == prop_break::Source::Shelter; }
 inline bool item(uint32_t id, Item& out) { return is_track(id) ? track_item(id, out) : road_item(id, out); }
 inline void piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& m, std::vector<PhysicsWorld::StaticBox>& b) { if (is_track(id)) track_piece(id, whole, m, b); else road_piece(id, whole, m, b); }
 

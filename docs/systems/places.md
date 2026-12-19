@@ -1051,6 +1051,29 @@ The owner: "make a more realistic exhaust in the plane. much nicer flame with af
 - **The ground under the buildings' floors lies 40 cm down** like the ground under the paving (`airfield.h kPaved` rows 8..10 = `world_map.glsl wm_af_p` - keep in step): a floor is 20 cm over the terrace and the ground's close relief (stones to 17 cm) and its plants came up through it.
 - (2026-11-29, later) **Tools in the hands** (`npc_world.cpp carry::kBroom / kRake / kWand`, `Shown::tool`): a broom, a rake - a shaft through both posed hands down to the ground - and a marshaller's two wands along the forearms; chosen by the clip that plays (`wk_sweep_b`, `wk_rake`, `st_signals` on style 11), placed from `animator->model()` after the pose, drawn after the carried things. Spot kinds `sweep` / `rake` / `marshal` / `drill` (styles 9 / 10 / 11 / 8; `npc.cpp spot_manner`, the ground crew's plan; `make_airfield.py nav()`). **The hangar** (`hangar_tech()`): a glossy sealed floor (`a_hfloor`, the car paint's gloss), scanning gantries, floor lights, consoles, avionics racks, a robot arm, a light table, power carts, drones, cable trays. **The service station's ceiling** (`make_gasstation.py services()`): a dark deck (`g_ceiling` on the plaster texture) with ducts, sprinkler lines, a cable tray and conduits under it; its walls and seats and the pavilion's walls use the room textures (48, 50).
 
+## Bus shelters and timber fences
+
+`tools/bus/make_stop.py` exports the kerb, paving and anchor plates as permanent geometry.
+Each detachable mesh group has a material and an assembly name separated by `__`.
+`engine/stop_damage.h` maps those names to local contact boxes. `bus_place` registers
+both served stops and the other stops in road packages. Each stop has a stable block of
+32 IDs under `Source::Shelter`. The draw list, player collision, ragdoll proxies and
+vehicle obstacles all check the same break state. Events and late joins use PropBreak.
+
+The five toughened panes share the glass fragment budget and shatter sound. Losing a
+corner releases its attached glazing. Two failed corners release the remaining frame
+and canopy. A bench, bin, timetable or lamp can come loose independently. The larger
+parts use gravity, angular velocity and continuous collision detection. Pieces share
+a temporary terrain patch when their paths fit inside it.
+
+The 484 Shoreside garden panels use three sections of five pickets per span. The rails
+split at the board seams and the end sections keep the posts. Losing both ends releases
+the centre. The standing layout still supplies the navigation bake. The simulation
+removes the individual walking and physics boxes as each section breaks.
+
+Run `--tests=break,physics` for assembly names, pane bounds, support failure, car clearance,
+rotated walking and ragdoll collisions, and a released roof settling under gravity.
+
 ## Physics streaming cost
 
 On 2026-12-19 the physics step stopped walking the full static and rock catalogues.

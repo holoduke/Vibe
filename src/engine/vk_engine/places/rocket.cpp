@@ -22,6 +22,7 @@
 #include "engine/rocket_exhaust.h"
 #include "engine/car_plate.h"
 #include "engine/vk_engine/roadside_props.h"
+#include "engine/vk_engine/stop_parts.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/environment.h"
@@ -482,8 +483,16 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
     if (!bus_tried_) {
         bus_tried_ = true;
         cars_x_->shuttle_lamps.clear();
+        roadside::stops::reset();
         auto load = [&](const char* file, std::vector<CastleMeshGpu>& out) {
             for (auto& g : game::load_mesh_groups(file)) {
+                auto part = stop_damage::Base;
+                if (&out==&stop_proto_) {
+                    if (const auto sep=g.name.find("__"); sep!=std::string::npos) {
+                        part = stop_damage::named(g.name.substr(sep+2));
+                        g.name.resize(sep);
+                    }
+                }
                 const auto lamp=car_lamps::section_of(g.name);
                 if (&out==&bus_proto_ && (lamp==car_lamps::Tail || lamp==car_lamps::Brake || lamp==car_lamps::Rev)) {
                     cars_x_->shuttle_lamps.push_back({out.size(),lamp});
@@ -495,6 +504,7 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
                 if (g.name == "g_neon_b" || g.name == "g_lcd") m.emissive *= 0.3f;
                 m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
                 for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
+                if (&out==&stop_proto_) roadside::stops::remember(part,m);
                 std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
                 build_mesh_part_blas(one);
                 out.push_back(one[0]);
@@ -528,7 +538,7 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
             const glm::mat4 M(glm::vec4(-fwd, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-right, 0.0f), glm::vec4(kerb, 1.0f));
             stop_inst_.push_back(stop_proto_);
             for (CastleMeshGpu& g : stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = kerb - glm::vec3(6.0f); g.bmax = kerb + glm::vec3(6.0f); }
-            world_.aabbs.push_back({ kerb + right * 2.0f - glm::vec3(2.1f, 0.0f, 2.1f) * 0.0f - glm::vec3(0.6f, 0.0f, 0.6f), kerb + right * 2.0f + glm::vec3(0.6f, 2.4f, 0.6f) });
+            roadside::stops::place(unsigned(stop_inst_.size()-1), M);
             log::infof("[bus] stop %d at (%.0f, %.1f, %.0f)", i, kerb.x, kerb.y, kerb.z);
         }
         // ... and the stops of the packages' bus places (highway::bus_places - a roads file's `busstop`) that the NPC world
@@ -552,7 +562,7 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
                 const glm::mat4 M(glm::vec4(-fwd, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-right, 0.0f), glm::vec4(k, 1.0f));
                 stop_inst_.push_back(stop_proto_);
                 for (CastleMeshGpu& g : stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = k - glm::vec3(6.0f); g.bmax = k + glm::vec3(6.0f); }
-                world_.aabbs.push_back({ k + right * 2.0f - glm::vec3(0.6f, 0.0f, 0.6f), k + right * 2.0f + glm::vec3(0.6f, 2.4f, 0.6f) });
+                roadside::stops::place(unsigned(stop_inst_.size()-1), M);
                 log::infof("[bus] stop of %s (not served by a bus yet) at (%.0f, %.1f, %.0f), yaw %.3f", P.id.c_str(), k.x, k.y, k.z, yw);
             }
         }
@@ -660,8 +670,15 @@ void VulkanEngine::bus_parts(std::vector<const CastleMeshGpu*>& out) const {
         else for (const CastleMeshGpu& g : (L.doors ? L.door_open : L.door_shut)) out.push_back(&g);      // (no leaves: the two states)
     }
     const glm::vec3 eye = player_.eye_position();
-    for (const auto& st : stop_inst_)
-        if (!st.empty() && glm::distance(glm::vec3(st[0].xf[3]), eye) < 1200.0f) for (const CastleMeshGpu& g : st) out.push_back(&g);
+    for (size_t i=0; i<stop_inst_.size(); ++i) {
+        const auto& st = stop_inst_[i];
+        if (st.empty() || glm::distance(glm::vec3(st[0].xf[3]), eye) >= 1200.f) continue;
+        for (size_t k=0; k<st.size(); ++k) {
+            const auto part = roadside::stops::groups[k];
+            if (part==stop_damage::Base || roadside::stops::standing(stop_damage::id(unsigned(i),part)))
+                out.push_back(&st[k]);
+        }
+    }
 }
 
 // After dusk a bus lights the road ahead of it: a glow light 7 m in front, for the two nearest
