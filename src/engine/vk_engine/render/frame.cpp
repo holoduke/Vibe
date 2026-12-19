@@ -473,11 +473,27 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
         vkCmdUpdateBuffer(frame.command_buffer, exposure_buf_, 16, sizeof(pl), pl);
         // The globe: the frame at the camera's ground point and the FBM lattice there.
         {
-            struct { float f[12]; int32_t cells[globe::kOctaves][4]; float fracs[globe::kOctaves][4]; } gb{};
+            struct {
+                float f[12];
+                int32_t cells[globe::kOctaves][4];
+                float fracs[globe::kOctaves][4];
+                glm::vec4 solar, daylight, skylight;
+            } gb{};
             const globe::Chart& gc = globe::current();
             const glm::dmat3 fc = globe::frame_at(gc, double(current_frame_view_.eye_pos.x), double(current_frame_view_.eye_pos.z));
             for (int c = 0; c < 3; ++c) { gb.f[c * 4 + 0] = float(fc[c].x); gb.f[c * 4 + 1] = float(fc[c].y); gb.f[c * 4 + 2] = float(fc[c].z); }
             globe::lattice(fc[1] * globe::kR, gb.cells, gb.fracs);
+            // The camera can be over night while half the visible globe
+            // is still in daylight. Send light before local attenuation.
+            const auto& base = env_->base;
+            const auto sun = env_->applied ? base.sun_color : rt_.sun_color;
+            const auto sky = env_->applied ? base.sky_color : rt_.sky_color;
+            const float intensity = env_->applied ? base.sun_intensity : rt_.sun_intensity;
+            const float air = env_->applied ? base.atmosphere_intensity : rt_.atmosphere_intensity;
+            const float yaw = env_->applied ? base.sun_yaw_deg : rt_.sun_yaw_deg;
+            gb.solar = glm::vec4(glm::vec3(glm::transpose(fc) * env_->planet_sun),glm::radians(yaw));
+            gb.daylight = glm::vec4(sun * intensity, air * rt_.sun_glare_strength * 3.14159265f);
+            gb.skylight = glm::vec4(sky,0.f);
             static_assert(112 + sizeof(gb) == river_data::compose_offset);
             vkCmdUpdateBuffer(frame.command_buffer, exposure_buf_, 112, sizeof(gb), &gb);
         }

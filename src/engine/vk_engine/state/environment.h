@@ -13,6 +13,8 @@ namespace vibe {
 
 struct VulkanEngine::EnvState {
     EnvBase base{};              // the user's values while the driver overrides rt_
+    glm::dvec3 planet_sun{0.,1.,0.};  // true solar direction before the local dusk or moon substitution
+    int local_minute = 0;             // solar time at the player, home clock stays shared
     bool  applied = false;
     float rain = 0.0f;           // rain intensity 0..1
     float snow = 0.0f;           // snow lying on the ground 0..1

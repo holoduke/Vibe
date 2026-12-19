@@ -332,7 +332,10 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         if (ImGui::CollapsingHeader("Time of day", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::Checkbox("Day / night cycle", &rt_.day_night_enabled);
             if (rt_.day_night_enabled) {
-                ImGui::SliderFloat("Time of day (h)", &rt_.time_of_day, 0.0f, 24.0f, "%.2f");
+                ImGui::Text("Local solar time  %02d:%02d", env_->local_minute / 60, env_->local_minute % 60);
+                ImGui::SliderFloat("Home time (h)", &rt_.time_of_day, 0.0f, 24.0f, "%.2f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("The world clock and presets use home time. Local time follows your longitude.");
                 ImGui::SliderFloat("Clock speed: minutes per day", &rt_.day_length_minutes, 0.0f, 120.0f, "%.1f");
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Real minutes one full 24 h day takes. 24 = one game hour per minute.\n"

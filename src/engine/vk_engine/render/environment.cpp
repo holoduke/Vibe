@@ -31,6 +31,7 @@
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_engine/state/sound_env.h"
 #include "engine/globe.h"
+#include "engine/planet_sun.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
 
@@ -193,6 +194,8 @@ void VulkanEngine::apply_environment(float dt) {
     const bool want = rt_.day_night_enabled || rt_.weather_enabled;
     // Back to the user's own values first; everything below derives from them.
     if (env_->applied) { env_swap_base(); env_->applied = false; }
+    if (!rt_.day_night_enabled)
+        env_->planet_sun = solar::manual_sun(rt_.sun_pitch_deg,rt_.sun_yaw_deg);
     env_->water_wind = water_wind_now(rt_.weather_enabled, wx_cur_.wind, anim_time_, &env_->sea_wind);
     // (held with the animation clock by VIBE_TEST_ANIM_TIME: with the clock held and the drift running
     //  on, the water's patterns still moved and two test frames could not be compared)
@@ -413,21 +416,14 @@ void VulkanEngine::apply_environment(float dt) {
             rt_.time_of_day += dt * 24.0f / (rt_.day_length_minutes * 60.0f);
         rt_.time_of_day = std::fmod(std::fmod(rt_.time_of_day, 24.0f) + 24.0f, 24.0f);
         const float H = (rt_.time_of_day - 12.0f) / 24.0f * 6.2831853f;
-        const float lat = glm::radians(47.0f), dec = glm::radians(16.0f);
-        float up    = std::sin(lat) * std::sin(dec) + std::cos(lat) * std::cos(dec) * std::cos(H);
-        float east  = -std::cos(dec) * std::sin(H);
-        float north = std::cos(lat) * std::sin(dec) - std::sin(lat) * std::cos(dec) * std::cos(H);
-        // The clock is home's. The sun stands where it stands over the planet (engine/globe.h):
-        // elsewhere it is seen from that place's own east / up / north - so it is another time
-        // of day there, and on the far side it is night.
-        const glm::dmat3 gfp = globe::frame_at(globe::current(), double(player_.position.x), double(player_.position.z));
-        auto from_here = [&](float& u, float& e_, float& n) {
-            const glm::dvec3 v(double(e_), double(u), -double(n));          // (home's frame is the planet's)
-            u = float(glm::dot(v, gfp[1])); e_ = float(glm::dot(v, gfp[0])); n = float(-glm::dot(v, gfp[2]));
-        };
-        from_here(up, east, north);
-        const float e = glm::degrees(std::asin(glm::clamp(up, -1.0f, 1.0f)));       // sun elevation
-        const float az = glm::degrees(std::atan2(east, -north));                     // 0 = due south at noon
+        const float dec = glm::radians(16.f);
+        const solar::Frame sky(base.sun_yaw_deg);
+        const auto gfp = globe::frame_at(globe::current(),player_.position.x,player_.position.z);
+        env_->planet_sun = sky.direction(H,dec);
+        env_->local_minute = sky.local_minute(rt_.time_of_day,gfp[1]);
+        env_->sun_dir = glm::vec3(glm::transpose(gfp) * env_->planet_sun);
+        const float e = glm::degrees(std::asin(glm::clamp(env_->sun_dir.y,-1.f,1.f)));
+        const float az = glm::degrees(std::atan2(env_->sun_dir.x,env_->sun_dir.z));
         // The moon: a body of its own. Its phase (0 new .. 0.5 full .. 1 new)
         // is how far it trails the sun around the sky, so a full moon rises at
         // sunset and a new moon is up by day only; the lit fraction follows
@@ -439,12 +435,9 @@ void VulkanEngine::apply_environment(float dt) {
         const float mph = 6.2831853f * rt_.moon_phase;
         const float Hm = H - mph;
         const float decm = dec * std::cos(mph);
-        float upm    = std::sin(lat) * std::sin(decm) + std::cos(lat) * std::cos(decm) * std::cos(Hm);
-        float eastm  = -std::cos(decm) * std::sin(Hm);
-        float northm = std::cos(lat) * std::sin(decm) - std::sin(lat) * std::cos(decm) * std::cos(Hm);
-        from_here(upm, eastm, northm);
-        const float em  = glm::degrees(std::asin(glm::clamp(upm, -1.0f, 1.0f)));   // moon elevation
-        const float azm = glm::degrees(std::atan2(eastm, -northm));
+        env_->moon_dir = glm::vec3(glm::transpose(gfp) * sky.direction(Hm,decm));
+        const float em = glm::degrees(std::asin(glm::clamp(env_->moon_dir.y,-1.f,1.f)));
+        const float azm = glm::degrees(std::atan2(env_->moon_dir.x,env_->moon_dir.z));
         const float illum = 0.5f - 0.5f * std::cos(mph);                           // lit fraction of the disc
         // Moonlight reaching the sky: a half moon gives about a tenth of a
         // full one; nothing while it is below the horizon.
@@ -452,20 +445,12 @@ void VulkanEngine::apply_environment(float dt) {
                                glm::smoothstep(-1.0f, 10.0f, em);
         env_->moon = moon_sky;
         env_->sun_elev = e;
-        {   // (the same yaw convention as the light's below: base yaw + azimuth)
-            auto dir_of = [](float pitch_deg, float yaw_deg) {
-                const float p_ = glm::radians(pitch_deg), y_ = glm::radians(yaw_deg);
-                return glm::vec3(std::sin(y_) * std::cos(p_), std::sin(p_), std::cos(y_) * std::cos(p_));
-            };
-            env_->sun_dir = dir_of(e, base.sun_yaw_deg + az);
-            env_->moon_dir = dir_of(em, base.sun_yaw_deg + azm);
-        }
         env_->light_is_sun = e > 0.6f;
         if (e > 0.6f) {
             // Day and twilight: the real sun, also below the horizon - the
             // atmosphere LUT then renders dusk on its own. Direct light dies
             // at the horizon; the sky fades out toward the end of twilight.
-            pitch = e; yaw = base.sun_yaw_deg + az;
+            pitch = e; yaw = az;
             // The sun dims the way it does through a thickening atmosphere:
             // gently from mid afternoon, half at ~8 degrees, a quarter at 4,
             // gone at the horizon. (Was full strength down to 4 degrees and
@@ -523,11 +508,11 @@ void VulkanEngine::apply_environment(float dt) {
             const float glow = 0.8f * twi;
             if (moon_is_light) {
                 pitch = std::max(em, 3.0f);
-                yaw = base.sun_yaw_deg + azm;
+                yaw = azm;
                 sun_k = 0.045f * moon_sky * (1.0f + 1.6f * twi);
             } else {
                 pitch = 16.0f;
-                yaw = base.sun_yaw_deg + az;
+                yaw = az;
                 // (fades in below the horizon: no step where the sun's own light ends)
                 sun_k = 0.045f * glow * glm::smoothstep(0.6f, -2.5f, e);
                 // Dusk and dawn: the sky itself is still lit by the real sun,

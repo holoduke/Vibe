@@ -551,9 +551,18 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
         pc.cirrus = glm::vec4(amount, float(cf.x - std::floor(cf.x)), float(cf.y - std::floor(cf.y)),
                               float(std::fmod(cloud_->travel / 240000.0, 1.0)));
         {
-            const glm::vec3 st = clock_sun ? env_->sun_dir : sun;
+            const auto frame = globe::frame_at(globe::current(),fv.eye_pos.x,fv.eye_pos.z);
+            const glm::vec3 st = glm::vec3(glm::transpose(frame) * env_->planet_sun);
             const float ai = env_->applied ? env_->base.atmosphere_intensity : rt_.atmosphere_intensity;
             pc.sun_true = glm::vec4(glm::normalize(st), std::max(0.0f, ai) * 3.14159265f * 0.8f);   // (as the cumulus' sun light, without the night dimming)
+            // Above the local deck use daylight before the ground's
+            // twilight and moon adjustments. The shader casts the
+            // planet's shadow at each cloud, including the high sheet.
+            const float orbital = glm::smoothstep(0.f,32000.f,fv.eye_pos.y-pc.params3.x-pc.params3.y);
+            if (orbital > 0.f) {
+                const glm::vec3 tint = env_->applied ? env_->base.sun_color : rt_.sun_color;
+                pc.light_col = glm::mix(pc.light_col,glm::vec4(tint,pc.light_col.w),orbital);
+            }
         }
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloud_->pipeline);

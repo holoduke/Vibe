@@ -537,8 +537,8 @@ void VulkanEngine::draw_game_hud() {
             char w[40] = "";
             if (rt_.weather_enabled) { std::snprintf(w, sizeof(w), "%s", weather_name()); for (char* c = w; *c; ++c) *c = char(std::toupper(static_cast<unsigned char>(*c))); }
             if (rt_.day_night_enabled) {
-                const int hh = int(rt_.time_of_day) % 24, mm = int((rt_.time_of_day - std::floor(rt_.time_of_day)) * 60.0f);
-                std::snprintf(buf, sizeof(buf), "%02d:%02d   %s", hh, mm, w);
+                const int minute = env_->local_minute;
+                std::snprintf(buf, sizeof(buf), "%02d:%02d LOCAL   %s", minute / 60, minute % 60, w);
             } else std::snprintf(buf, sizeof(buf), "%s", w);
             label(ImVec2(x0, y), kDim, buf);
         }

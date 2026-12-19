@@ -32,6 +32,7 @@
 #include "engine/vk_engine/state/place_stream.h"
 
 #include "engine/globe.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/highway.h"
 #include "engine/log.h"
 #include "engine/physics_world.h"
@@ -587,8 +588,8 @@ void VulkanEngine::build_menu_ui() {
                 const float d = glm::distance(G.spots[size_t(i)].xz, glm::vec2(player_.position.x, player_.position.z));
                 if (d < bd) { bd = d; best = i; }
             }
-            const float hours = std::fmod(std::max(rt_.time_of_day, 0.0f), 24.0f);
-            std::snprintf(buf, sizeof(buf), "%02d:%02d", int(hours), int((hours - std::floor(hours)) * 60.0f));
+            const int minute = rt_.day_night_enabled ? env_->local_minute : int(rt_.time_of_day * 60.f) % 1440;
+            std::snprintf(buf, sizeof(buf), "%02d:%02d%s", minute / 60, minute % 60, rt_.day_night_enabled ? " LOCAL" : "");
             float lx = x0 + 6.0f * s; const float ly = uy + 34.0f * s;
             lx += label(ImVec2(lx, ly), 17.0f * s, kDim, buf, 0.9f) + 22.0f * s;
             if (best >= 0) {

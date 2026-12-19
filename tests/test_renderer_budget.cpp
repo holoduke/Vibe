@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "engine/render_budget.h"
 #include "engine/cloud_light.h"
+#include "engine/planet_sun.h"
 #include "../shaders/sky_math.glsl"
 #include "../shaders/planet_detail.glsl"
 #include "../shaders/foliage_occlusion.glsl"
@@ -282,6 +283,31 @@ TEST_CASE("Render dependencies order producers first and reject ambiguous work",
     REQUIRE_THROWS(cycle.record(0,[](auto){}));
 }
 
+TEST_CASE("One solar direction and a local clock follow a complete orbit", "[renderer][planet]") {
+    const glm::dvec3 home(0.,1.,0.);
+    for (double yaw : {0., -16., 85., 180.}) {
+        const solar::Frame sky(yaw);
+        const auto sun = sky.direction(0.,glm::radians(16.));
+        CHECK(glm::length(sun - solar::manual_sun(59.,yaw)) < 1e-10);
+        CHECK(sky.local_minute(12.,home) == 720);
+        CHECK(sky.local_minute(12.,-home) == 0);
+        CHECK(sky.local_minute(12.,sky.pole) == 720);
+        CHECK(sky.local_minute(23.,sky.east) == 300);
+        CHECK(sky.local_minute(1.,-sky.east) == 1140);
+        for (int degree = -180; degree <= 180; degree += 3) {
+            double a = glm::radians(double(degree));
+            const auto up = sky.noon * std::cos(a) + sky.east * std::sin(a);
+            const auto east = sky.east * std::cos(a) - sky.noon * std::sin(a);
+            const glm::dmat3 observer(east,up,-sky.pole);
+            const auto local = glm::transpose(observer) * sun;
+            CHECK(sky.local_minute(12.,up) == (720+4*degree)%1440);
+            CHECK(std::abs(local.y - std::cos(a)*std::cos(glm::radians(16.))) < 1e-10);
+            CHECK(glm::length(observer * local - sun) < 1e-10);
+            CHECK(std::abs(glm::dot(-up,sun) + local.y) < 1e-10);
+        }
+    }
+}
+
 TEST_CASE("Planet detail follows the projected pixel size through the terrain fade", "[renderer][planet]") {
     using namespace planet_detail;
     constexpr float ray = .001f;
@@ -358,6 +384,14 @@ TEST_CASE("Orbital clouds retain their opacity and are filtered by projected siz
     CHECK(cloud_air_path(9000000.f,9000000.f,.25f) == 32000.f);
     CHECK(cloud_unresolved(300.f,1.f,11000.f) == 0.f);
     CHECK(cloud_unresolved(1400.f,1.f,11000.f) > .5f);
+    CHECK(cloud_far_weight(1.57f) == 0.f);
+    CHECK(cloud_far_weight(2.4f) == 1.f);
+    for (float a : {1.6f,2.f,2.5f,3.1f,3.14159265f}) {
+        glm::vec2 p = glm::vec2(.6f,-.8f)*a;
+        const auto far = cloud_far_chart(p,a);
+        CHECK(std::abs(glm::length(far)+a-3.14159265f) < 1e-6f);
+        CHECK(glm::length(cloud_far_chart(-p,a)+far) < 1e-6f);
+    }
     CHECK(cloud_unresolved(2400.f,1.f,11000.f) == 1.f);
     CHECK(cloud_unresolved(10000.f,1.f,11000.f) == 1.f);
     CHECK(cloud_unresolved(1500.f,.2f,11000.f) > cloud_unresolved(1500.f,1.f,11000.f));

@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Local solar time and planetary night](systems/terrain.md#local-solar-time-and-planetary-night) keeps the world clock shared while the HUD and sunlight follow the player's position around the globe.
+
 - 2026-12-19. [Distant land and sea](systems/terrain.md#distant-land-and-sea) describes how terrain, clouds, coastlines and the atmosphere change with the size of a pixel during ascent.
 
 - 2026-12-19. [Clouds from the ground to orbit](systems/rendering.md#clouds-from-the-ground-to-orbit) follows a formation across the cloud layer, the terrain fade and the planetary view.

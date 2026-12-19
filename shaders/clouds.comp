@@ -202,8 +202,7 @@ float altitude(vec3 p) {
 
 // Broad fronts organise the same cells that cast shadows. Both scales
 // travel in the weather frame, so climbing never changes the forecast.
-float regional_cover(vec2 cells, out float humidity) {
-    float cov = clamp(pc.params.x, 0., 1.);
+float front_humidity(vec2 cells) {
     vec2 p = cells * vec2(.006, .010);
     float bend = hvalue(ivec2(391,-5), p * 1.8) - .5;
     p += vec2(-.42, .78) * bend;
@@ -213,7 +212,20 @@ float regional_cover(vec2 cells, out float humidity) {
     float front = hvalue(ivec2(192,-5), p);
     float bands = textureLod(u_shape, q*.63 + .23, 0.).r;
     float broken = textureLod(u_shape, q*3.1 + .67, 0.).r;
-    humidity = .48*(front-.5) + .56*(bands-.40) + .34*(broken-.40);
+    return .48*(front-.5) + .56*(bands-.40) + .34*(broken-.40);
+}
+float regional_cover(vec2 cells, out float humidity) {
+    float cov = clamp(pc.params.x, 0., 1.);
+    float scale = kWeatherCell * pc.params2.w;
+    vec2 wind = vec2(1.,.35) * pc.eye.w / scale;
+    vec2 radial = cells - wind;
+    float arc = length(radial) * (scale / kPlanetR);
+    float w = cloud_far_weight(arc);
+    humidity = w < 1. ? front_humidity(cells) : 0.;
+    if (w > 0.) {
+        vec2 farCells = cloud_far_chart(radial,arc) + wind + vec2(1327.,-578.);
+        humidity = mix(humidity,front_humidity(farCells),w);
+    }
     float strength = 4.*cov*(1.-cov)*(1.-smoothstep(.65,.92,cov));
     return clamp(cov + humidity * strength, 0., 1.);
 }
@@ -302,6 +314,12 @@ float soft_edge(float raw) {
 
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (4.0 * kAtmoPI * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
 
+// View-independent ambient light on the cloud shell. Keep some cool
+// diffuse light in shadow, where the direct beam is fully occluded.
+vec3 cloud_sky_fill(float elevation, float daylight) {
+    return mix(vec3(.002,.004,.008), vec3(.068,.095,.135), smoothstep(-.08,.32,elevation)) * daylight;
+}
+
 // Distance along the ray to the shell at altitude `a` (far side), < 0 = none.
 vec2 hit_shell(vec3 ro, vec3 rd, float a) {
     return cloud_shell(kPlanetR, ro.y, rd.y, a);
@@ -363,14 +381,21 @@ vec4 cumulus(ivec2 px, float far_depth) {
     float above = max(cam_alt - top_alt, 0.0);
     float orbital = smoothstep(0.0, 32000.0, above);
     vec3 up = normalize(vec3(0.0, kPlanetR + cam_alt, 0.0) + rd * t_near);
-    vec3 sun = normalize(pc.sun.xyz);
-    float solar = mix(sun.y, dot(up,sun), orbital);
+    // Let moonlight fade before changing the shadow march to the sun.
+    // Interpolating opposite directions would pass through a false dawn.
+    bool moon = dot(pc.sun_true.xyz,pc.sun.xyz) < .999;
+    vec3 sun = normalize(orbital > .5 ? pc.sun_true.xyz : pc.sun.xyz);
+    float elevation = dot(up,pc.sun_true.xyz);
+    float solar = moon && orbital <= .5 ? pc.sun.y : mix(pc.sun_true.y,elevation,orbital);
     float cth = dot(rd, sun);
     // Dual phase (forward lobe g = 0.6 + a weak back lobe), original gain 3.
     float phase = mix(hg(cth, 0.6), hg(cth, -0.2), 0.5) * 3.0;
     float light_radius = mix(pc.params2.y + 2.5, (kPlanetR + top_alt)*.001, orbital);
     vec3 sun_t = textureLod(u_trans, trans_uv(light_radius, max(solar, 0.0)), 0.0).rgb;
-    vec3 sun_l = sun_t * pc.light_col.rgb * pc.params.w * pc.params2.z;
+    float local = moon ? 1.-smoothstep(0.,.5,orbital) : 1.-orbital;
+    float global = moon ? smoothstep(.5,1.,orbital) : orbital;
+    float daylight = pc.sun_true.w * 1.25;
+    vec3 sun_l = sun_t * pc.light_col.rgb * (local*pc.params.w*pc.params2.z + global*daylight);
     // The planet's shadow climbs through the cloud layer at dusk. The thin
     // horizon band softens the transition from the shaded base to the lit crown.
     float depression = min(solar, 0.0);
@@ -379,7 +404,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
     vec3 amb = textureLod(u_skyview, skyview_uv(1.2, 0.0), 0.0).rgb * pc.params.w * 1.6;
     // The zenith seen by a camera above the atmosphere is black. The
     // clouds below it still receive skylight on the lit face of the planet.
-    vec3 sky_fill = vec3(.068,.095,.135) * pc.params.w * smoothstep(-.08,.32,solar);
+    vec3 sky_fill = cloud_sky_fill(elevation,daylight);
     amb = mix(amb, sky_fill, orbital);
     // An overcast or rain deck is lit from above through cloud: grey, not the blue of open sky.
     amb = mix(amb, vec3(dot(amb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.02, 1.0, 0.98), 0.9 * clamp(pc.light_col.a, 0.0, 1.0));
@@ -406,7 +431,8 @@ vec4 cumulus(ivec2 px, float far_depth) {
             // Integrate unresolved cells using the same drifting humidity
             // and deck thresholds as sample_cloud, at the shell intersection.
             vec3 centre = ro + rd * (.5 * (t_near + t_far));
-            vec2 cells = pc.wx_a.xy + pc.wx_a.zw + home_off(centre) / (kWeatherCell * pc.params2.w);
+            vec3 hit = planet_frame(normalize(vec3(centre.x-pc.eye.x,kPlanetR+centre.y,centre.z-pc.eye.z)));
+            vec2 cells = (cloud_home(hit.xz,hit.y,kPlanetR) + vec2(1.,.35)*pc.eye.w) / (kWeatherCell * pc.params2.w);
             float humidity;
             float cover = regional_cover(cells, humidity);
             float sheet = smoothstep(.68,.92,cover);
@@ -562,18 +588,25 @@ vec4 cirrus(ivec2 px) {
     // (warm and dim at sunset) - through the thin air at the sheet's height it stays white.
     // The sky-view table follows the moon on moonlit nights. Use its
     // direction for both the haze and the faint ice-cloud highlight.
+    float orbital = smoothstep(0.,32000.,cam_alt-pc.params3.x-pc.params3.y);
     bool moon = pc.sun_true.y < -0.07 && pc.sun.y > 0.0 && pc.params2.z > 0.0;
-    vec3 sun = normalize(moon ? pc.sun.xyz : pc.sun_true.xyz);
+    vec3 sun = normalize(moon && orbital <= .5 ? pc.sun.xyz : pc.sun_true.xyz);
     float cth = dot(rd, sun);
     float phase = mix(hg(cth, 0.7), hg(cth, -0.15), 0.6) * 1.4;
-    float mu = max(sun.y, 0.0);
+    float elevation = dot(up,pc.sun_true.xyz);
+    float solar = moon && orbital <= .5 ? sun.y : mix(pc.sun_true.y,elevation,orbital);
+    float mu = max(solar, 0.0);
     vec3 t_hi = textureLod(u_trans, trans_uv(pc.params2.y + (hc - cam_alt) * 0.001, mu), 0.0).rgb;
     vec3 t_lo = textureLod(u_trans, trans_uv(pc.params2.y, mu), 0.0).rgb;
-    float lit = smoothstep(-0.060, -0.015, sun.y);               // (the sun under the sheet's horizon: none)
-    float lowSun = 1.0 - smoothstep(0.0, 0.15, sun.y);
-    vec3 source = moon ? pc.light_col.rgb * pc.params.w * pc.params2.z : vec3(pc.sun_true.w);
-    vec3 sun_l = mix(t_hi, t_lo, 0.45 + 0.32 * lowSun) * source * (lit * (0.75 + 0.25 * smoothstep(0.05, 0.35, sun.y)));
+    float lit = smoothstep(-0.060, -0.015, solar);
+    float lowSun = 1.0 - smoothstep(0.0, 0.15, solar);
+    vec3 source = vec3(pc.sun_true.w);
+    if (moon) source = pc.light_col.rgb * pc.params.w * pc.params2.z * (1.-smoothstep(0.,.5,orbital))
+                     + source * smoothstep(.5,1.,orbital);
+    vec3 sun_l = mix(t_hi, t_lo, (0.45 + 0.32 * lowSun)*(1.-orbital)) * source * (lit * (0.75 + 0.25 * smoothstep(0.05, 0.35, solar)));
     vec3 amb = textureLod(u_skyview, skyview_uv(1.2, 0.0), 0.0).rgb * pc.params.w * 1.0;
+    vec3 daylight = cloud_sky_fill(elevation,pc.sun_true.w*1.25);
+    amb = mix(amb,daylight,orbital);
     vec3 L = d * (sun_l * phase + amb);
     // Far off it takes on the sky's colour (as the cumulus do).
     float elev = asin(clamp(rd.y, -1.0, 1.0));
@@ -582,7 +615,7 @@ vec4 cirrus(ivec2 px) {
         az = acos(clamp(dot(normalize(rd.xz), normalize(sun.xz)), -1.0, 1.0));
     vec3 sky_dir = textureLod(u_skyview, skyview_uv(elev, az), 0.0).rgb * pc.params.w;
     float haze = 1.0 - exp(-cloud_air_path(t, cam_alt-hc, incidence) / 90000.0);
-    L = mix(L, sky_dir * d, haze);
+    L = mix(L, mix(sky_dir,daylight,orbital) * d, haze);
     return vec4(L, d);
 }
 

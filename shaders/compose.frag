@@ -32,6 +32,9 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     vec4 gf0; vec4 gf1; vec4 gf2;
     ivec4 gcell[12];
     vec4  gfrac[12];
+    vec4 solar;        // xyz real sun in the camera chart, w rotation of the home meridian
+    vec4 daylight;     // rgb sunlight before local attenuation, w conversion to sky illuminance
+    vec4 skylight;     // daytime sky fill before local twilight and weather
     RiverTable river;
 } u_exposure;
 // Mip 0 of the bloom chain (Karis-prefiltered downsample → upsample). The
@@ -198,18 +201,32 @@ vec3 atmo_sky(vec3 dir) {
             float chord = sqrt(max(disc_km2,0.));
             float mu = chord / Rg;
             vec3 normal = normalize(vec3(0.,r,0.) - dir*(bq+chord));
-            float solar = dot(normal,sun);
+            float solar = dot(normal,u_exposure.solar.xyz);
             float height = max(sqrt(max(r*r-bq*bq,0.))-Rg,0.);
             float column = inversesqrt(mu*mu+.0081) * exp(-height/12.) * (1.-exp(-(r-Rg)/8.));
             vec3 air = mix(vec3(.18,.39,1.),vec3(.35,.63,1.),smoothstep(3.,11.,column));
             float dusk = 1.-smoothstep(.0,.125,abs(solar+.018));
             air = mix(air,vec3(1.,.34,.105),dusk*(.64*space)*exp(-height/9.));
-            veil = air * atmo_sun_illum() * (.0095 * column * smoothstep(-.19,.22,solar));
+            // The air above a sunlit coast stays bright even if the
+            // ground beneath the camera is in darkness.
+            vec3 local = atmo_sun_illum() * smoothstep(-.19,.22,dot(normal,sun));
+            vec3 daylight = planet_illum() * smoothstep(-.14,.20,solar);
+            veil = air * mix(local,daylight,planet_orbit(r-Rg)) * (.0095 * column);
+            // A thin airglow keeps the unlit limb visible against space.
+            veil += vec3(.0015,.0048,.0095) * column * space * (1.-smoothstep(-.16,.0,solar));
             pl.a *= planet_horizon(mu,r-Rg,space);
         }
         sky = mix(sky, veil, max(space,pl.a));
     }
     if (pl.a > 0.0) sky += pl.rgb * pl.a;
+    // Outside the atmosphere the real sun can be below the local
+    // horizontal and still clear the planet. Occlude it at the limb.
+    if (space > 0.) {
+        float c_sun = dot(dir,u_exposure.solar.xyz);
+        float clearance = dir.y - planet_skyline(pc.atmo.z,6360.);
+        sky += planet_illum() * (60. * space * smoothstep(.99996,.999985,c_sun) *
+                                smoothstep(0.,max(.0001,u_exposure.misc.y),clearance));
+    }
     return sky;
 }
 
@@ -237,7 +254,8 @@ vec3 st_oct_dir(vec2 e) { return normalize(vec3(e.x, 1.0 - abs(e.x) - abs(e.y), 
 vec3 star_sky_dir(vec3 ldir) {
     mat3 gF = mat3(u_exposure.gf0.xyz, u_exposure.gf1.xyz, u_exposure.gf2.xyz);
     vec3 pd = gF * ldir;
-    const vec3 P = vec3(0.0, 0.731354, -0.681998);       // the pole: 47 deg north at home (x east, y up, z south)
+    float yaw = u_exposure.solar.w;
+    vec3 P = vec3(-.681998*sin(yaw), .731354, -.681998*cos(yaw));
     float H = u_exposure.misc2.y;
     float c = cos(H), s = sin(H);
     return normalize(pd * c + cross(P, pd) * s + P * (dot(P, pd) * (1.0 - c)));

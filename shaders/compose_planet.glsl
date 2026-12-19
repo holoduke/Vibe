@@ -107,6 +107,16 @@ float pl_terrain(vec2 hp, vec3 Nf, vec3 D, float octf) {
     return dh < 100000.0 ? wm_height(a, hp, u_exposure.planet.z) : wm_height_globe(a, hp, Nf, u_exposure.planet.z);
 }
 vec4 atmo_aerial(vec2 uv, float d_km);
+// Local lighting includes weather and a substitute light after sunset.
+// In orbit, every visible point has its own sunrise and sunset.
+float planet_orbit(float alt_km) { return smoothstep(18.,80.,alt_km); }
+vec3 planet_illum() { return u_exposure.daylight.rgb * u_exposure.daylight.w; }
+
+float pl_glint(vec3 dir, vec3 sun, vec3 N) {
+    vec3 h = sun - dir;
+    float spec = max(dot(N,h) * inversesqrt(max(1e-8,dot(h,h))),0.);
+    return .024*pow(spec,88.) + .085*pow(spec,560.);
+}
 // Returns the planet's contribution in rgb and how much it replaces the sky's below-horizon colour in a.
 vec4 planet_surface(vec3 dir, vec3 sun) {
     const float Rg = 6360.0;                                   // km
@@ -252,28 +262,36 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     }
     // The cloud pass composites the same moving volume over terrain and
     // this surface. Keep the land, glints and lamps underneath it.
-    // Sunlight on the ground, through the atmosphere above that spot.
-    float ndl = dot(N, sun);
-    vec3 t_sun = textureLod(u_atmo_trans, trans_uv(Rg + 0.02, clamp(ndl, -0.15, 1.0)), 0.0).rgb;
-    // The land is lit exactly as the raymarched landscape is (terrain_raymarch.frag), at every
-    // altitude: the same sunlight (scene.sun_color), the same sky fill (scene.sky_color x 0.75 x
-    // (0.5 + 0.5 up)), and the share the far ground keeps without its occlusion terms (0.74).
-    // Around the planet the sun's light changes with the local sun height, RELATIVE to home
-    // (that light already has home's atmosphere in it); so does the sky fill.
-    vec3 t_home = textureLod(u_atmo_trans, trans_uv(Rg + 0.02, clamp(sun.y, -0.15, 1.0)), 0.0).rgb;
-    vec3 t_rel = clamp(t_sun / max(t_home, vec3(2e-3)), 0.0, 1.6);
-    float day_rel = clamp(smoothstep(-0.15, 0.10, ndl) / max(smoothstep(-0.15, 0.10, sun.y), 0.06), 0.0, 1.0);
-    vec3 lit = col * (u_exposure.sun_land.rgb * t_rel * max(dot(nl, sun), 0.0) +
-                      pc.sky_color.rgb * (0.75 * (0.5 + 0.5 * dot(nl, N)) * day_rel)) * 0.74;
-    // (the sites' lanterns: lit where it is night at that spot, hidden by cloud)
-    // (pc.sun_dir is the moon at night: go by how much light there is)
-    lit += vec3(1.0, 0.62, 0.28) * (site_glow * (1.0 - smoothstep(0.05, 0.6, dot(atmo_sun_illum(), vec3(0.2126, 0.7152, 0.0722)))) * 0.9);
-    // Break up the reflection with the broad water pattern and let a
-    // rough outer lobe surround the much smaller specular core.
-    vec3 hv = normalize(sun - dir);
-    float spec = max(dot(N,hv),0.);
-    float glint = .024*pow(spec,88.) + .085*pow(spec,560.);
-    lit += (1. - land) * t_sun * glint * (.60 + .8*field) * smoothstep(-.02,.08,ndl) * atmo_sun_illum();
+    float orbit = planet_orbit(alt);
+    vec3 solar = u_exposure.solar.xyz;
+    float elevation = dot(N,solar);
+    float fill = .75 * (.5 + .5 * dot(nl,N));
+    float water = (1.-land) * (.60+.8*field);
+    vec3 lit = vec3(0.);
+    if (orbit < 1.) {
+        // Match the nearby raymarched landscape during the handover.
+        float ndl = dot(N,sun);
+        vec3 ts = textureLod(u_atmo_trans,trans_uv(Rg+.02,max(ndl,-.15)),0.).rgb;
+        vec3 local = textureLod(u_atmo_trans,trans_uv(Rg+.02,max(sun.y,-.15)),0.).rgb;
+        vec3 relative = clamp(ts / max(local,vec3(2e-3)),0.,1.6);
+        float day = min(smoothstep(-.15,.10,ndl) / max(smoothstep(-.15,.10,sun.y),.06),1.);
+        lit = col * (u_exposure.sun_land.rgb * relative * max(dot(nl,sun),0.) +
+                     pc.sky_color.rgb * (fill*day)) * .74;
+        lit += water * ts * pl_glint(dir,sun,N) * smoothstep(-.02,.08,ndl) * atmo_sun_illum();
+    }
+    if (orbit > 0.) {
+        // Attenuate once at the surface. Clip the light at the tangent
+        // even on steep slopes and on a reflective ocean.
+        vec3 ts = textureLod(u_atmo_trans,trans_uv(Rg+.02,max(elevation,0.)),0.).rgb;
+        ts *= smoothstep(-.005,.014,elevation);
+        float sky = smoothstep(-.105,.22,elevation);
+        vec3 ambient = u_exposure.skylight.rgb * mix(vec3(.050,.105,.205),vec3(1.),sky);
+        vec3 radiance = col * (u_exposure.daylight.rgb * ts * (1.16*max(dot(nl,solar),0.)) +
+                               ambient * fill) * .74;
+        radiance += water * ts * pl_glint(dir,solar,N) * smoothstep(0.,.08,elevation) * planet_illum();
+        lit = mix(lit,radiance,orbit);
+    }
+    lit += vec3(1.,.62,.28) * (site_glow * .9 * (1.-smoothstep(-.12,.02,elevation)));
     // What of it reaches the eye: T(eye -> ground) = T(ground -> space, back along the ray) / T(eye -> space, the same way).
     vec3 t_g = textureLod(u_atmo_trans, trans_uv(Rg + 0.02, max(dot(N, -dir), 0.02)), 0.0).rgb;
     vec3 t_c = textureLod(u_atmo_trans, trans_uv(r, max(-dir.y, 0.02)), 0.0).rgb;
@@ -304,6 +322,6 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
     float tm = t * 1000.0 * min(1.0, 2.5 / max(alt, 0.001));         // the part of the ray in the hazy air near the ground
     vec3 ext = exp(-((tm > 1500.0) ? 1500.0 + (tm - 1500.0) * 0.004 : tm) * vec3(0.00019, 0.000213, 0.000247));      // (ground_haze.glsl kGroundHazeClear: keep in step; clear weather - compose has not the weather's haze_k)
     ext = mix(ext, vec3(1.0), smoothstep(20.0, 80.0, alt));          // from space: the veil in atmo_sky is the air
-    vec3 seen = lit * T * ap.a + ap.rgb * atmo_sun_illum();
+    vec3 seen = mix(lit * T * ap.a + ap.rgb * atmo_sun_illum(), lit * T, orbit);
     return vec4(seen * ext + hazed * (1.0 - ext), k);
 }

@@ -51,6 +51,16 @@ SKY_FN float cloud_unresolved(float footprint, float incidence, float cell) {
     return smoothstep(.04f, .21f, ratio);
 }
 
+// The home chart stretches to a whole circle at the opposite point.
+// Take weather fronts there from a chart centred on that point. The
+// two charts measure complementary arcs along the same great circle.
+SKY_FN float cloud_far_weight(float arc) {
+    return smoothstep(1.6f,2.25f,arc);
+}
+SKY_FN vec2 cloud_far_chart(vec2 radial, float arc) {
+    return radial * (max(0.f,3.14159265f-arc) / max(arc,1.e-6f));
+}
+
 // Keep a minimum number of samples across thin layers. Increase the step
 // gradually as a cloud shrinks and the footprint of each ray grows.
 SKY_FN float cloud_step(float base, float above_top, float path) {
