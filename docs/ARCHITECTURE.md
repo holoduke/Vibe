@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Gannet Rock](systems/places.md#gannet-rock) adds a rocky island 2 km east of the launch pad, with a fishing harbour, lighthouse and Location menu stop.
+
 - 2026-12-19. [Passing a stationary player](systems/traffic-and-navigation.md#passing-a-stationary-player) gives traffic and commuters room to steer out gradually and return after the rear bumper clears.
 
 - 2026-12-18. [Renderer structure](systems/rendering.md#ray-tracing-and-mesh-uploads) separates GPU setup from frame updates and gives individual meshes and object fields a shared upload path.

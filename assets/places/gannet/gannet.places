@@ -1,0 +1,68 @@
+# Gannet Rock. The centre of the island is 2 km due east of the launch pad.
+# All of the dry slopes are terrain, including the path up to the lantern.
+place gannet
+  order 290
+  at 3500 22.2 830
+  shape disc 3500 830 166
+  clear trees 5
+  clear props 5
+  clear rocks 5
+  woods 1 10
+
+place gannet_shelf
+  order 291
+  shape disc 3519 826 63
+  shape disc 3535 780 53
+  shape disc 3579 848 42
+  shape disc 3522 884 49
+  shape disc 3475 768 32
+  shape disc 3476 892 26
+  ground slope 25 at 3450 830 to 32 at 3595 830 blend 25 rough 12
+
+place gannet_spine
+  order 292
+  shape disc 3513 815 27
+  shape disc 3556 788 31
+  shape disc 3573 819 24
+  shape disc 3554 847 18
+  ground slope 30 at 3485 850 to 57 at 3570 785 blend 30 rough 12
+
+place gannet_summit
+  order 293
+  shape disc 3551 792 12
+  shape disc 3560 797 10
+  ground slope 60 at 3535 803 to 73 at 3563 785 blend 17 rough 7
+
+place gannet_south
+  order 294
+  shape disc 3521 887 20
+  shape disc 3492 894 19
+  shape disc 3472 889 13
+  ground slope 33 at 3458 895 to 48 at 3538 890 blend 22 rough 9
+
+place gannet_head
+  order 295
+  shape disc 3474 766 17
+  shape disc 3505 763 16
+  ground slope 43.5 at 3471 769 to 38 at 3517 765 blend 19 rough 7
+
+place gannet_lantern
+  order 296
+  shape disc 3472 765 8
+  ground flat 43.5 blend 6
+
+place gannet_path
+  order 297
+  shape rect 3468 773 3476 811
+  ground slope 22.2 at 3472 811 to 43.5 at 3472 773 blend 12
+
+place gannet_quay
+  order 298
+  shape rect 3449 811 3474 849
+  ground flat 22 blend 7
+
+# Keep the approach clear even where the rough coast would form a shoal.
+place gannet_channel
+  order 299
+  shape rect 3355 801 3448 859
+  ground flat 11 blend 3

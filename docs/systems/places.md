@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Gannet Rock
+
+The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Enter from the west
+between the two harbour lights or choose **Gannet Rock** in the Location menu to arrive on the quay.
+The steps on its north side lead up to the lighthouse. The two fishing vessels are moored scenery.
+
+`assets/places/gannet/gannet.places` raises the headlands, grades the lighthouse path and cuts
+the approach through the seabed. The last stamp keeps the waterway clear between the piers.
+Run `blender -b -t 4 --python tools/gannet/make_gannet.py` from the repository root to regenerate
+the distant silhouette, the island, the close harbour details and their shared collision file.
+Keep the quay, lighthouse and steps aligned with the terrain stamps when changing either file.
+
 ## Westvale Recycling
 
 Take the signed junction near (-1010, 1784) on the southwestern ring road or choose Westvale Recycling in

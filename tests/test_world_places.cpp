@@ -107,6 +107,8 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    // Gannet Rock and the surrounding 166 m vegetation clearance, added after the legacy rules.
+    if (glm::distance(glm::vec2(x,z), glm::vec2(3500.f,830.f)) < 192.f) return true;
     // Westvale yard, including its 38 m terrace blend.
     if (x >= -1066 && x <= -794 && z >= 1242 && z <= 1478) return true;
     if (x>1502 && x<1601 && z>1778 && z<1877) return true; // fire station terrace, planting and apron
@@ -671,6 +673,36 @@ TEST_CASE("Westvale keeps the entrance level and the forest outside the working 
     }
 }
 
+TEST_CASE("places: Gannet Rock shelters a deep channel two km east of the pad", "[places][gannet][package]") {
+    place_package::Package pkg;
+    std::string err;
+    const bool loaded = place_package::load(VIBE_SOURCE_DIR "/assets/places/gannet", pkg, &err, true);
+    INFO(err);
+    REQUIRE(loaded);
+    CHECK(pkg.streamed());
+    CHECK(pkg.levels.size() == 3);
+    Registry R;
+    REQUIRE(R.parse(test::home_level_text(), &err));
+    const glm::vec3 p = R.origin("gannet", glm::vec3(0.f));
+    REQUIRE(p == glm::vec3(kLaunchSiteX + 2000.f, 22.2f, kLaunchSiteZ));
+    for (float bed : {-24.f, 0.f, 14.f}) {
+        auto height = [&](float east, float north) { return R.ground(bed, p.x + east, p.z - north); };
+        CHECK(height(57,39) > 63.f);
+        CHECK(height(0,0) > 25.f);
+        CHECK(height(-37,0) == 22.f);
+        CHECK(height(-28,65) == 43.5f);
+        CHECK(height(230,0) == bed);
+        for (int x = -145; x <= -52; ++x)
+            for (float y : {-11.f, 0.f, 11.f}) CHECK(height(float(x), y) == 11.f);
+        // The coastal slope must stay beneath the stairs and meet the landing.
+        for (int y = 19; y <= 57; ++y) {
+            const float top = p.y + (y - 19) * (21.3f / 38.f);
+            CHECK(height(-28,float(y)) < top + .01f);
+            CHECK(height(-28,float(y)) > top - 2.f);
+        }
+    }
+}
+
 TEST_CASE("places: harbor raises the quay without filling the basin or entrance", "[places][harbor]") {
     Registry R;
     std::string err;
@@ -1041,7 +1073,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(34.f,1551.133f,1827.129f)-65.32f)<.001f);
     CHECK(std::abs(R.ground(36.f,1527.17f,1827.129f)-65.72f)<.001f);
     // The wider lookout bank and the gravel recess are checked above in [spotting].
-    CHECK(print == 4359608627743912007ull);
+    // Includes Gannet Rock's coastal shelves, lighthouse path and channel (see [gannet]).
+    CHECK(print == 17644267672161394227ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

@@ -25,3 +25,4 @@ spot shoreside "Shoreside"           at 1905 2682      yaw 3.14   note "The resi
 spot beach     "The beach"           at 2030 2672      yaw 1.9    note "The bay below Shoreside: sand, the sea and the beach bar"
 spot hospital  "Hospital"            place hospital    offset -45 35  yaw 0.6   note "North of the tower's plot"
 spot tower     "The tower"           place tower       offset -40 40  yaw 0.6   note "3.3 km south of the launch site"
+spot gannet    "Gannet Rock"         place gannet offset -44 3.8 yaw -1.42 note "Fishing harbour and lighthouse on a rocky island 2 km east of the launch site"
