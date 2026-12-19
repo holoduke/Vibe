@@ -38,6 +38,29 @@ TEST_CASE("all fifty vocal takes match the person's voice and cue", "[reactions]
     for (bool used : found) CHECK(used);
 }
 
+TEST_CASE("All twenty crawl takes share the actor's voice and cooldown with impacts","[reactions]") {
+    std::array<bool,20> found{};
+    for (bool female:{false,true}) for (unsigned id=1; id<100; ++id) {
+        rx::Bank bank;
+        const int voice=rx::performer(id,female);
+        const auto pull=bank.pick(id,female,rx::Cue::Pull,3.f);
+        REQUIRE(pull.index==50+2*voice);
+        CHECK(bank.pick(id,female,rx::Cue::Pull,28.f).index==-1);
+        CHECK(bank.pick(id,female,rx::Cue::Breath,19.f).index==-1);
+        bank.started(id,pull,1.5f);
+        CHECK(bank.pick(id,female,rx::Cue::Groan,2.f).index==-1);
+        CHECK(bank.pick(id,female,rx::Cue::Breath,2.f).index==-1);
+        bank.tick(2.f);
+        const auto second=bank.pick(id,female,rx::Cue::Pull,3.f);
+        REQUIRE(second.index==pull.index+1);
+        CHECK(second.rate==pull.rate);
+        CHECK(second.gain<pull.gain);
+        CHECK(second.index==bank.pick(id,female,rx::Cue::Breath,3.f).index);
+        found[pull.index-50]=found[second.index-50]=true;
+    }
+    for (bool used:found) CHECK(used);
+}
+
 TEST_CASE("a wound has one voice, time to breathe, and a different second take", "[reactions]") {
     rx::Bank bank;
     const auto cry = bank.pick(17,true,rx::Cue::Cry,4.f);

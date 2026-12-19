@@ -49,3 +49,23 @@ file	voice	cue	prompt	job_id
 47.wav	Helena	Grunt	[grunts, winded] Unh!	380f5b80-fa65-4629-a5a4-796148efc597
 48.wav	Helena	Groan	[low groan of pain] Urgh...	8ea8aa3e-ebb3-4ef7-b2a3-68d503a04fe0
 49.wav	Helena	Alarm	[startled cry] Aah!	51b492c3-bd91-4ad5-adca-788d88a7caa1
+50.wav	Grady	Pull	[grunts with effort] Hrrgh!	9938af18-0287-4cdd-b0f8-539be339f6a1
+51.wav	Grady	Breath	[breathing heavily] Hah... [exhales shakily]	c9c8826a-c0fd-46b8-9ae6-1717d53d5487
+52.wav	Holden	Pull	[straining] Ngh... ah!	ff606693-5eb8-4ad9-ab66-1b165d1b4f8d
+53.wav	Holden	Breath	[winded] Huh... [pants] haa...	a8c95701-6b29-40cb-a6ba-322a2fcfd4a2
+54.wav	Fraser	Pull	[grits teeth] Nnngh!	637e822f-2eb6-4b2a-bd9d-bdfd2fffccba
+55.wav	Fraser	Breath	[sharp intake of breath] Ah... [sighs]	f50fd54d-91bb-4b58-b420-b1467e17fa44
+56.wav	Dylan	Pull	[effortful grunt] Hmph!	98bd15de-89e1-4529-ad36-425482c94cc9
+57.wav	Dylan	Breath	[panting] Hah... hah...	c84e9bd2-494e-49fa-9579-3e10ce9e1b29
+58.wav	Arthur	Pull	[groans with effort] Urrgh...	d953fd44-0ba3-46ab-887f-d94f2738e21f
+59.wav	Arthur	Breath	[out of breath] Hhh... [exhales]	c2bc6abf-0d93-42d8-9c3a-90fd171c550d
+60.wav	Brielle	Pull	[grunts in pain] Ngh!	8af1a6e6-1616-4201-b8ba-edb689b23055
+61.wav	Brielle	Breath	[short breath] Hah... [panting]	59665a64-fc70-4717-8e43-22f86e292573
+62.wav	Celine	Pull	[strained] Mmph... ah!	d6f5d13d-0464-415c-bbed-66590e4f99bc
+63.wav	Celine	Breath	[shaky breath] Ahh... [exhales]	5bcf798e-239e-4a47-8674-d0e23fd54177
+64.wav	Faye	Pull	[short grunt] Hngh!	e82f4b2e-0ee0-4cc5-9e2b-406855d58647
+65.wav	Faye	Breath	[breathless] Hah... hhh...	0e391cd8-14ad-4be5-b26f-bfabb2b88d19
+66.wav	Ainsley	Pull	[grunting with effort] Ugh...	6ae61d8a-a6ca-42cf-a640-3c5674c40412
+67.wav	Ainsley	Breath	[gasps softly] Ah... [breathes out]	249a4861-fbd7-4fc9-ab77-064842d5918b
+68.wav	Helena	Pull	[straining] Nnnh... ah!	e4a804bb-884e-4c2a-a0b1-1d2f53cf0df4
+69.wav	Helena	Breath	[weary panting] Huh... hah...	3cc0b253-8165-4abb-a618-57c98cec6869

@@ -16,7 +16,10 @@ Stroke stroke(float phase, float stride, float contact) {
     phase -= std::floor(phase);
     if (phase < contact) return {(phase - .5f*contact)*stride, 0.f};
     const float s = (phase-contact)/(1.f-contact);
-    return {(.5f-smooth(s))*contact*stride, std::sin(s*3.14159265f)};
+    // Keep the planted velocity at both ends of the return. The toe and
+    // palm clear the floor with zero vertical speed at liftoff and landing.
+    const float arch=std::sin(s*3.14159265f);
+    return {(phase-.5f*contact-smooth(s))*stride, arch*arch};
 }
 }
 
@@ -252,38 +255,48 @@ void CharacterAnimator::injury_layer(const CharacterAnimationInput& in) {
     const auto& c = g.crawl();
     rt.rest_pose(pose_);
     fk();
-    const float roll = std::sin(angle)*effort;
-    const float bob = std::cos(2.f*angle)*effort;
+    // The sound, travel speed and push through the shoulders follow the
+    // leading hand. A paired pull has one surge per stride instead of two.
+    const float cycle = c.single_pull() ? angle : 2.f*angle;
+    const float roll = -g.side*std::sin(angle)*effort;
+    const float load = std::sin(cycle-.45f)*effort;
+    const float bob = std::cos(cycle)*effort;
+    const float low = smooth((.40f-c.chest)/.16f);
+    const float bank = g.side*c.bank*(.65f+.35f*load);
     const float drag = c.drag*(leg ? 1.f : .76f);
     const float back = .11f + .035f*drag;
-    const float hipY = floor({0,0,back}) + c.hips + .012f*bob + .008f*breath;
-    const float chestY = floor({0,0,back-.48f}) + c.chest - .014f*bob + .012f*breath;
+    const float hipY = floor({0,0,back}) + c.hips + c.push*bob + .008f*breath;
+    const float chestY = floor({0,0,back-.48f}) + c.chest + c.push*load + .012f*breath;
     const float incline = std::clamp((chestY-hipY)/.48f,-.58f,.58f);
-    shift(glm::vec3(.033f*roll-g.side*.023f*drag,hipY,back)-pos(hips));
+    shift(glm::vec3(c.sway*roll-.22f*bank,hipY,back-c.push*load)-pos(hips));
     bend(Role::Hips,-.25f*tau+incline,X);
-    bend(Role::Hips,-.105f*roll,Y);
-    bend(Role::Spine,.13f*roll,Y);
-    bend(Role::Spine1,.08f*roll + g.side*.065f*drag,Z);
-    bend(Role::Spine2,.14f*roll,Y);
+    bend(Role::Hips,-2.3f*c.sway*roll,Y);
+    bend(Role::Hips,bank,Z);
+    bend(Role::Spine,2.7f*c.sway*roll,Y);
+    bend(Role::Spine1,.08f*roll-.48f*bank,Z);
+    bend(Role::Spine2,(.09f+.12f*low)*roll,Y);
     bend(Role::Neck,.47f-.28f*incline,X);
-    bend(Role::Head,.40f+.035f*breath-.32f*incline,X);
-    bend(Role::Head,.1f*roll-g.side*.09f,Y);
+    bend(Role::Head,.40f+.035f*breath-.32f*incline+.092f*load,X);
+    bend(Role::Head,.1f*roll-g.side*.09f+.045f*std::sin(g.breath*.6f),Y);
     fk();
 
     for (int i=0; i<2; ++i) {
         const float side = i ? 1.f : -1.f;
-        const float phase = g.phase + .5f*i;
+        const float phase = g.phase - (i==hurt ? c.lag : 0.f);
         const float trail = i == hurt ? drag : .04f;
-        const float reach = (upper ? i==hurt : i!=hurt) ? c.reach : 1.f;
-        const Stroke palm = stroke(phase,c.stride*g.build,.58f+.13f*(1.f-reach));
-        const Stroke step = stroke(phase+.5f-.09f*trail,c.stride*g.build,.62f+.14f*trail);
+        const float reach = upper && i==hurt ? std::min(c.reach,.54f) :
+                            !upper && i!=hurt ? c.reach : 1.f;
+        const Stroke palm = stroke(phase,c.stride*g.build,c.plant+.13f*(1.f-reach));
+        // The knees alternate even when both elbows pull together.
+        const float knee_phase=g.phase-(i==hurt ? .5f : 0.f)+c.knee-.09f*trail;
+        const Stroke step = stroke(knee_phase,c.stride*g.build,.62f+.14f*trail);
         const float lift = effort*step.lift*(1.f-trail);
         const glm::vec3 hip = pos(thigh[i]);
         const float femur = glm::length(sk.rest_local(knee[i]));
         const float shin = glm::length(sk.rest_local(foot[i]));
         // A working knee moves underneath the pelvis, the injured knee
         // trails and skims the ground. Solve the lateral splay on its arc.
-        glm::vec3 pad(hip.x+side*.1f, 0, hip.z+.16f+step.back*(1.f-trail)+.22f*trail);
+        glm::vec3 pad(hip.x+side*.1f, 0, hip.z+.14f+.065f*low+step.back*(1.f-trail)+.24f*trail);
         pad.y = floor(pad)+.083f+.084f*lift;
         const float dy = std::clamp(pad.y-hip.y,-.98f*femur,.98f*femur);
         const float radius = std::sqrt(std::max(.0001f,femur*femur-dy*dy));
@@ -298,12 +311,15 @@ void CharacterAnimator::injury_layer(const CharacterAnimationInput& in) {
         const glm::quat tucked = glm::angleAxis(-2.39f+.24f*lift,X);
         rotate_in_model(foot[i],tucked*glm::inverse(model_rotation(foot[i])));
 
-        const float up = effort*palm.lift*(.052f+.055f*reach);
-        const float low = smooth((.40f-c.chest)/.16f);
-        glm::vec3 wrist(side*(c.width+.035f*palm.lift),0,
-                        back-.57f-.17f*low+.14f*(1.f-reach)+palm.back*reach);
-        wrist.y = floor(wrist)+.067f+up;
-        const glm::vec3 pole(side*(.55f+low),-.64f*low,.96f-low*.59f);
+        // A low pull slides the forearm forward. A higher crawl clears
+        // the whole palm. Keep the bracing hand low on the paired return.
+        const float brace = c.single_pull() && i==hurt ? .38f : 1.f;
+        const float up = effort*palm.lift*(.052f+.055f*reach)*(1.f-.68f*low)*brace;
+        glm::vec3 wrist(side*(c.width+(.034f+.04f*low)*palm.lift*effort)-.13f*bank,0,
+                        back-.57f-.17f*low+.20f*(1.f-reach)+palm.back*reach);
+        const float support=floor(wrist);
+        wrist.y = support+.048f+up;
+        const glm::vec3 pole(side*(.55f+low),-.72f*low,.96f-low*.59f);
         fit_limb(arm[i],elbow[i],hand[i],wrist,&pole,true,.03f);
         // Roll the elbow out when the forearm contacts a rising surface.
         const glm::vec3 joint = pos(elbow[i]);
@@ -312,9 +328,23 @@ void CharacterAnimator::injury_layer(const CharacterAnimationInput& in) {
             fit_limb(arm[i],elbow[i],hand[i],wrist,&out,true,.03f);
         }
         const auto& h = set_.hand[i];
-        const glm::vec3 rest = h.ok ? h.a0 : X*side;
-        const glm::vec3 fingers = glm::normalize(glm::vec3(side*.12f,-.12f+up,-1.f));
-        const glm::quat palmDown = quat_from_to(rest,fingers);
+        // Aiming the fingers alone leaves the wrist free to roll onto its
+        // edge. Align the palm as well, using a hand-sized patch of ground.
+        const auto slope=[&](glm::vec3 axis) {
+            return std::clamp((floor(wrist+.16f*axis)-support)/.16f,-.45f,.45f);
+        };
+        const float slope_x=in.lod<2 ? slope(X) : 0.f;
+        const float slope_z=in.lod<2 ? slope(Z) : 0.f;
+        const float spread_fingers=side*(.10f+.12f*low);
+        const glm::vec3 fingers=glm::normalize(glm::vec3(spread_fingers,
+            slope_x*spread_fingers-slope_z-.15f+up,-1.f));
+        glm::quat palmDown;
+        if (h.ok) {
+            const glm::vec3 normal(slope_x,-1.f,slope_z);
+            const auto palm=glm::normalize(normal-fingers*glm::dot(fingers,normal));
+            const glm::mat3 target(fingers,palm,glm::cross(fingers,palm));
+            palmDown=glm::quat_cast(target*glm::transpose(glm::mat3(h.a0,h.n0,h.b0)));
+        } else palmDown=quat_from_to(X*side,fingers);
         rotate_in_model(hand[i],palmDown*glm::inverse(model_rotation(hand[i])));
     }
     fk();

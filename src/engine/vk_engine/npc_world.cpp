@@ -1694,7 +1694,7 @@ void VulkanEngine::npc_tick(float dt) {
             if (person.kind == npc::Kind::Person) {
                 if (!wound.person(person.id,person.look)) wound = {};
                 const bool on_foot = wound.active() && !person.hidden && person.pose != npc::Pose::Sit;
-                if (on_foot && wound.hits && previous_quiet > 15.f && wound.quiet <= 15.f)
+                if (on_foot && wound.hits==1 && previous_quiet > 15.f && wound.quiet <= 15.f)
                     npc_reaction(world_sound_.get(),person,reactions::Cue::Groan,
                                  person.pos+glm::vec3(0,glm::mix(1.48f,.4f,wound.prone()),0));
                 if (on_foot) wound.travel(person.pos.x,person.pos.z,dt);
@@ -2121,7 +2121,7 @@ void VulkanEngine::npc_tick(float dt) {
                         const glm::vec3 hit = v.pos + glm::vec3(.12f*std::cos(v.yaw),height,.12f*std::sin(v.yaw));
                         npc_hit(held,hit,glm::normalize(hit-eye),true);
                     }
-                    log::infof("[npc] injury test %d: style %d, hit %d",held,int(npc_injury_[held].gait.style),npc_injury_[held].hits);
+                    log::infof("[npc] injury test %d: style %d, hit %d, crawl %d",held,int(npc_injury_[held].gait.style),npc_injury_[held].hits,int(npc_injury_[held].gait.crawl_style));
                 }
             }
             const bool sits = v.kind == npc::Kind::Person && v.pose == npc::Pose::Sit;
@@ -2932,10 +2932,10 @@ void VulkanEngine::npc_pose(float dt) {
         }
         const size_t wound_slot = size_t(near_[k].view);
         const int crew = medic_ && wound_slot >= npc::kMaxViews ? medic_->slot(v) : -1;
-        const auto* wound = crew >= 0 ? &medic_->crew[crew].injury :
+        auto* wound = crew >= 0 ? &medic_->crew[crew].injury :
             hotel_cast::member(int(wound_slot)) ? &solstice::room.cast.at(int(wound_slot)).injury :
             wound_slot < npc::kMaxViews ? &npc_injury_[wound_slot] : nullptr;
-        const auto* injury = wound && near_[k].car < 0 && v.kind == npc::Kind::Person &&
+        auto* injury = wound && near_[k].car < 0 && v.kind == npc::Kind::Person &&
             v.pose != npc::Pose::Sit && !v.hidden && wound->person(v.id,v.look) ? wound : nullptr;
         const bool crawling = injury && injury->gait.low > .1f;
         const bool performing = !injury && !aims_w && near_[k].car < 0 && v.style==npc::gallery::style &&
@@ -3439,6 +3439,12 @@ void VulkanEngine::npc_pose(float dt) {
         if (injury && !in.seated && !in.swimming && !in.action_warp) {
             in.injury = injury->gait;
             if (in.injury.rise.active()) in.landing=&injury->landing;
+            using Voice=game::NpcInjury::CrawlVoice;
+            const auto voice=a.die ? Voice::None : injury->crawl_voice();
+            if (voice!=Voice::None) {
+                const glm::vec3 mouth=glm::vec3(rf.model*glm::vec4(0,in.injury.crawl().chest+.105f,-.48f,1));
+                npc_reaction(world_sound_.get(),v,voice==Voice::Pull ? reactions::Cue::Pull : reactions::Cue::Breath,mouth);
+            }
         }
         // Once the live injury/rise has finished the host can keep a mild limp
         // for the rest of the resident's recovery, including after a reload.

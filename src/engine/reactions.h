@@ -7,9 +7,13 @@
 
 namespace vibe::reactions {
 
-// Five recordings by each of ten performers, in asset order.
-enum class Cue { Wince, Cry, Grunt, Groan, Alarm };
-constexpr int takes = 5, voices = 10, files = takes*voices;
+// Preserve the original bank's file numbers. Each performer has two
+// additional takes for a pull and a pause in the crawl.
+enum class Cue { Wince, Cry, Grunt, Groan, Alarm, Pull, Breath };
+constexpr int takes = 5, voices = 10, first_crawl = takes*voices, files = first_crawl+2*voices;
+constexpr int recording(int voice, int cue) {
+    return cue<takes ? voice*takes+cue : first_crawl+voice*2+(cue-takes);
+}
 constexpr uint32_t player = 0xffffffffu;
 constexpr int performer(uint32_t person, bool female) {
     // Appearance codes carry dress in the low bits. Mix the full ID
@@ -51,25 +55,27 @@ public:
         return damage;
     }
     Take pick(uint32_t who, bool female, Cue cue, float metres) {
-        constexpr float range[] = {42, 105, 50, 36, 110};
-        constexpr float level[] = {.74f, 1.f, .82f, .58f, .78f};
+        constexpr float range[] = {42, 105, 50, 36, 110, 28, 19};
+        constexpr float level[] = {.74f, 1.f, .82f, .58f, .78f, .52f, .38f};
         const bool local = who == player;
         if (!std::isfinite(metres) || metres < 0 || metres >= range[int(cue)]) return {};
         const int voice = performer(who,female);
         // Keep one slot free for a direct hit while a crowd scatters.
-        const float minimum = cue == Cue::Alarm || cue == Cue::Groan ? 2.f : 1.f;
+        const float minimum = cue >= Cue::Groan ? 2.f : 1.f;
         if (!local && (budget_ < minimum || busy_[voice] > now_)) return {};
         auto* actor = slot(who);
         const bool same = actor->last >= 0 && actor->key == who;
         if (same && actor->until > now_) return {};
-        if (same && actor->last == int(cue) && cue != Cue::Alarm && metres < 36.f)
-            cue = cue == Cue::Grunt ? Cue::Wince : Cue::Grunt;
+        if (same && actor->last == int(cue) && cue != Cue::Alarm && metres < 36.f) {
+            if (cue>=Cue::Pull) cue = cue==Cue::Pull ? Cue::Breath : Cue::Pull;
+            else cue = cue == Cue::Grunt ? Cue::Wince : Cue::Grunt;
+        }
         const int k = int(cue);
         if (metres >= range[k]) return {};
         const float rangeK = metres/range[k];
         const float fade = 1.f-rangeK*rangeK;
         const float rate = .96f+.08f*float((who*0x85ebca6bu)>>24)/255.f;
-        return {voice*takes+k,level[k]*fade,rate,metres/343.f,18000.f-14000.f*rangeK};
+        return {recording(voice,k),level[k]*fade,rate,metres/343.f,18000.f-14000.f*rangeK};
     }
     // Only reserve a voice after the clip has been found. The lock
     // follows the recording's duration, including delayed propagation.
@@ -77,8 +83,11 @@ public:
         if (take.index < 0 || take.index >= files) return;
         auto* actor = slot(who);
         const float end = now_+take.delay+seconds/take.rate;
-        *actor = {who,end+.26f,take.index%takes};
-        busy_[take.index/takes] = end+.08f;
+        const bool crawl = take.index>=first_crawl;
+        const int voice = crawl ? (take.index-first_crawl)/2 : take.index/takes;
+        const int cue = crawl ? takes+(take.index-first_crawl)%2 : take.index%takes;
+        *actor = {who,end+.26f,cue};
+        busy_[voice] = end+.08f;
         if (who != player) budget_ -= 1.f;
     }
 };

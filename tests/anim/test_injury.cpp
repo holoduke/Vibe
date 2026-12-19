@@ -312,6 +312,104 @@ TEST_CASE("Injured locomotion follows distance, recovers in stages and belongs t
     CHECK(a.gait.weight == 0.f);
 }
 
+TEST_CASE("Crawl choices survive different frame rates and an arm injury does not force one crawl","[anim][injury]") {
+    using Voice=game::NpcInjury::CrawlVoice;
+    constexpr bodyhit::Site arm{bodyhit::Zone::LeftArm};
+    unsigned seen=0;
+    for (unsigned id=1; id<128; ++id) {
+        game::NpcInjury a;
+        const unsigned who=(id<<8)|22;
+        REQUIRE_FALSE(a.fatal(who,false,1.f,0.f,arm));
+        CHECK(a.gait.style==5);
+        const auto choice=a.gait.crawl_style;
+        REQUIRE(choice<8);
+        seen|=1u<<choice;
+        a.tick(3.f);
+        a.travel(0,0,.1f);
+        CHECK(a.crawl_voice()==Voice::None);
+        REQUIRE_FALSE(a.fatal(who,false,1.f,0.f,arm));
+        CHECK(a.gait.crawl_style==choice);
+    }
+    CHECK(seen==255);
+    for (int fps:{30,60,120}) for (bool moving:{true,false}) {
+        game::NpcInjury a;
+        for (int i=0;i<2;++i) REQUIRE_FALSE(a.fatal(137,false,1.f,0.f,arm));
+        float prev=0.f;
+        int calls=0;
+        for (int i=0; i<19*fps; ++i) {
+            const float dt=1.f/fps;
+            a.tick(dt);
+            a.travel(0,moving ? -.45f*i*dt : 0.f,dt);
+            auto voice=a.crawl_voice();
+            if (voice==Voice::None) continue;
+            REQUIRE(a.gait.low==1.f);
+            CHECK(voice==(moving && calls!=1 ? Voice::Pull : Voice::Breath));
+            const float t=(i+1)*dt;
+            CHECK(t-prev>2.25f);
+            prev=t;
+            ++calls;
+            CHECK(a.crawl_voice()==Voice::None);
+        }
+        CHECK(calls==3);
+    }
+}
+
+TEST_CASE("Game rig: crawlers use different hand timing and maintain support over a cycle","[anim][injury][asset]") {
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR)+"/assets/character/soldier.qanim").c_str(),&why))
+        SKIP("Game rig unavailable: " << why);
+    const auto& rig=set.runtime->rig();
+    int widest=0,narrowest=60;
+    for (float slope:{-.12f,0.f,.12f}) for (int style=0; style<8; ++style) {
+        CharacterAnimator a(set);
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.held=HeldItem::None;
+        in.injury.low=in.injury.weight=1.f;
+        in.injury.site=game::WoundSite::Leg;
+        in.injury.crawl_style=static_cast<unsigned char>(style);
+        in.ground_height=[](void* u,float,float z){return z * *static_cast<float*>(u);};
+        in.ground_user=&slope;
+        in.velocity=in.desired_velocity=glm::vec3(0,0,-in.injury.crawl().speed);
+        float low=1.f,unsupported=0.f,peak[2]{};
+        int raised[2]{};
+        for (int frame=0;frame<60;++frame) {
+            in.injury.phase=frame/60.f;
+            a.update(in);
+            REQUIRE(a.debug().invalid_poses==0);
+            auto height=[&](Role role) {
+                const glm::vec3 p(a.model()[rig[role]][3]);
+                return p.y-p.z*slope;
+            };
+            const float palms[2]={height(Role::LeftHand),height(Role::RightHand)};
+            for (int i=0;i<2;++i) {
+                const auto& hand=set.hand[i];
+                REQUIRE(hand.ok);
+                const auto j=rig[i ? Role::RightHand : Role::LeftHand];
+                const auto normal=glm::mat3(a.model()[j])*hand.n0;
+                CHECK(glm::dot(normal,glm::normalize(glm::vec3(0,-1,slope)))>.95f);
+            }
+            for (int i=0;i<2;++i) if (palms[i]>peak[i]) { peak[i]=palms[i]; raised[i]=frame; }
+            unsupported=std::max(unsupported,std::min(palms[0],palms[1]));
+            low=std::min({low,palms[0],palms[1],height(Role::LeftLeg),height(Role::RightLeg),
+                          height(Role::LeftForeArm),height(Role::RightForeArm)});
+        }
+        const int gap=std::abs(raised[0]-raised[1]);
+        const int lag=std::min(gap,60-gap);
+        CAPTURE(slope,style,lag,low,unsupported);
+        CHECK(low>-.02f);
+        CHECK(unsupported<.16f);
+        if (slope==0.f) {
+            widest=std::max(widest,lag);
+            narrowest=std::min(narrowest,lag);
+            std::printf("[crawl] style %d peak separation %d frames, support %.3f m\n",style,lag,unsupported);
+        }
+    }
+    CHECK(widest>=27);
+    CHECK(narrowest<=7);
+}
+
 TEST_CASE("Game rig: a resting crawler supports its weight on sloping ground", "[anim][injury][asset]") {
     AnimationSet set;
     std::string why;

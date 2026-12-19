@@ -15,6 +15,9 @@ struct NpcInjury {
     InjuryMotion gait{};
     float last_x = 0.f, last_z = 0.f;
     bool tracking = false;
+    enum class CrawlVoice { None, Pull, Breath };
+    unsigned char calls = 0;
+    bool advancing = false;
 
     uint16_t recovery_serial = 0;
     LandingPose landing{};
@@ -58,10 +61,12 @@ struct NpcInjury {
     float prone() const { return gait.low*gait.low*(3.f-2.f*gait.low); }
 
     void travel(float x, float z, float dt) {
+        advancing = false;
         if (tracking) {
             const float dx = x-last_x, dz = z-last_z;
             const float distance = std::sqrt(dx*dx + dz*dz);
             if (distance < .25f + 6.f*dt) {
+                advancing = distance > .07f*dt;
                 gait.phase += distance / gait.stride();
                 gait.phase -= std::floor(gait.phase);
             }
@@ -69,6 +74,24 @@ struct NpcInjury {
         tracking = true;
         last_x = x;
         last_z = z;
+    }
+
+    // At most three vocal efforts during a crawl. Wait a little for the
+    // supporting hand to load, or for an exhale when the person has stopped.
+    CrawlVoice crawl_voice() {
+        if (hits<2 || calls>=3 || !tracking || gait.low<.92f || quiet<=4.1f) return CrawlVoice::None;
+        const unsigned n=(identity*0x9e3779b9u+unsigned(calls)*0x85ebca6bu)>>24;
+        const float elapsed=18.f-quiet;
+        const float due=2.45f+4.18f*calls+.96f*float(n)/255.f;
+        if (elapsed<due) return CrawlVoice::None;
+        if (elapsed>due+1.f) { ++calls; return CrawlVoice::None; }
+        const bool pull=advancing && calls!=1;
+        const auto& c=gait.crawl();
+        const float phase=gait.phase*(c.single_pull() ? 1.f : 2.f);
+        const bool ready=pull ? std::abs(phase-std::floor(phase)-.26f)<.12f : std::cos(gait.breath)<-.2f;
+        if (!ready && elapsed<due+.74f) return CrawlVoice::None;
+        ++calls;
+        return pull ? CrawlVoice::Pull : CrawlVoice::Breath;
     }
 
     void tick(float dt) {
@@ -99,6 +122,7 @@ struct NpcInjury {
             seed = (seed ^ (seed >> 16)) * 0x85ebca6bu;
             seed ^= seed >> 13;
             gait.style = static_cast<unsigned char>(seed & 7);
+            gait.crawl_style = static_cast<unsigned char>((seed>>20)&7);
             gait.side = std::abs(lateral) < .035f ? (seed & 8 ? 1.f : -1.f) : (lateral > 0.f ? 1.f : -1.f);
             if (site.arm()) gait.style = 5; // guarded upper limb
             gait.site = site.leg() ? WoundSite::Leg :
@@ -109,6 +133,7 @@ struct NpcInjury {
         }
         identity = who;
         quiet = 18.0f;
+        calls = 0;
         if (site.side() && (!hits || (site.leg() && gait.site != WoundSite::Leg)))
             gait.side = float(site.side());
         if (site.leg()) gait.site = WoundSite::Leg;

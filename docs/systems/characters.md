@@ -85,12 +85,31 @@ Up to three wound channels follow their bones through animation and ragdoll moti
 
 Run `[bodyhit]` for geometry, outcome and event tests. For an in-game sweep use `VIBE_LOG_NPC=1 VIBE_LOG_MEDIC=1 VIBE_NPC_CAM=id0,2,20,1.4 VIBE_TEST_NPC_INJURY=235,-1,.52,1`. The fourth number selects a target by zone, with 1 for the head, 2 for the chest, 4 for the left upper arm and 14 for the left foot. The log shows the first surface reached, which can differ from the target when an arm crosses the torso.
 
+## Crawling and recovery
+
+`game/npc_injury.h` picks the crawl independently of the limp from the person's
+identity. A wounded arm still shortens the reach on that side. The stride in
+`game/injury_motion.h` drives movement speed, shoulder loading and hand placement.
+Travel advances the pose by distance. Stopping settles the hands and knees on the
+ground while breathing and head movement continue.
+
+The eight patterns are a diagonal crawl, low elbow pull, trailing leg, short reach,
+belly drag, quick scramble, double pull with a pause and lateral hitch. Even when
+both forearms pull together, the knees work in sequence. The contact tests in
+`tests/anim/test_injury.cpp` sample a complete stride on level ground and slopes.
+
+After a second injury the first vocal effort waits at least 2.45 seconds.
+Up to three cues follow the pull or breathing rhythm, with a different delay per
+person. A missed window expires. Standing up, crawling to a stop and taking a new
+hit cannot start a backlog of sounds. To inspect the sequence use
+`VIBE_TEST_NPC_INJURY=270,370,.52,13 VIBE_NPC_CAM=walk,2.58,72,.72,.36 VIBE_LOG_WORLD_SOUND=1`.
+
 ## Injury and alarm voices
 
-The [recording list](reaction-voices.tsv) gives the voice, cue, prompt and generation job for each of the 50 edited takes. The game preloads `assets/sounds/reactions/00.wav` through `49.wav` as 32 kHz mono PCM. Each voice has five takes in the order defined by `engine/reactions.h`.
+The [recording list](reaction-voices.tsv) gives the voice, cue, prompt and generation job for each of the 70 edited takes. The game preloads `assets/sounds/reactions/00.wav` through `69.wav` as 32 kHz mono PCM. Files 00–49 contain five reactions per performer. Files 50–69 add a pull and a breath for each of those same ten voices, generated in Higgsfield. A pull carries up to 28 metres and breathing up to 19 metres.
 
 - `people/npc_reaction.h` uses the appearance key of the rendered person or driver to keep the same voice across events. A first limb hit gets a wince. A torso hit or repeated hit gets a cry. A nonfatal car strike draws a grunt and a glancing bump a wince.
-- A wounded person on foot can groan once three seconds after the last hit. Someone who starts fleeing can call out in alarm. These cues leave room for an impact. An actor waits for their last recording to end before speaking again.
+- A person with a single wound can groan once three seconds after the hit. A crawling person uses the exertion cues. Someone who starts fleeing can call out in alarm. These cues leave room for an impact. An actor waits for their last recording to end before speaking again.
 - `WorldSound::react` places the sound at head height, with propagation delay, obstruction and distance filtering. Nonfatal damage to the local player plays a quieter, centred reaction outside the crowd budget. Respawning is silent.
 - To check timing, use `VIBE_LOG_WORLD_SOUND=1 VIBE_NPC_CAM=w-walk,3,155,1.3 VIBE_TEST_NPC_INJURY=235,380,0.52`. The `[reaction]` lines give the person, take, duration and distance. Unit tests use the `[reactions]` tag.
 
