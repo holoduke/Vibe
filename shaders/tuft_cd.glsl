@@ -49,6 +49,7 @@ const float kWindCell    = 2.0;       // ... and metres a cell (wind_fluid.cpp)
 
 #include "wind_gust.glsl"
 #include "grass_lod.glsl"
+#include "grass_crush.glsl"
 
 float tw_tri(float x)  { return abs(fract(x) * 2.0 - 1.0); }
 float tw_sm(float x)   { return x * x * (3.0 - 2.0 * x) - 0.5; }            // -0.5 .. 0.5
@@ -207,6 +208,7 @@ vec3 tuft_cd(vec3 p, inout vec3 n, vec3 base, float size, float yaw, float sway0
             vec4  s   = textureLod(u_trail, tuv, 0.0);
             float amt = clamp(s.w, 0.0, 1.0);
             bool  hit = hh.x - 1.0 < pivot.y && hh.y + 0.2 > pivot.y;
+            vec3 stem = rel - relP;
             if (hit && amt > 0.0 && dot(s.xy, s.xy) > 1e-4) {
                 vec3 D  = normalize(vec3(s.x, 0.0, s.y));
                 vec3 Aw = normalize(X * axl.x + Y * axl.y + Z * axl.z);
@@ -220,6 +222,13 @@ vec3 tuft_cd(vec3 p, inout vec3 n, vec3 base, float size, float yaw, float sway0
                     rel += (turned - rel) * wfade;
                     n = tw_rot(n, ax, -ang * wfade);
                 }
+            }
+            // Soil wear survives the pusher's height history. The same pivot and slope are used
+            // by the shadow pass, even if a plant's wind animation is already faded out.
+            if (s.z > 0.001) {
+                float crush = smoothstep(0.04, 0.74, s.z);
+                rel = mix(rel, relP + crushed_stem(stem, Y, s.xy), crush);
+                n = normalize(mix(n, Y, 0.72 * crush));
             }
         }
     }

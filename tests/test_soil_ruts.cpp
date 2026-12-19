@@ -100,6 +100,52 @@ struct GpuEmu {
 
 }  // namespace
 
+TEST_CASE("skids tear turf only on soft ground and keep each road's depth limit", "[ruts][tracks]") {
+    const auto roll = tyre_pass(Ground::Field, 0.f, .15f, .05f);
+    const auto turn = tyre_pass(Ground::Field, 0.f, .15f, .45f);
+    const auto skid = tyre_pass(Ground::Field, 0.f, .15f, 1.f);
+    const auto mud = tyre_pass(Ground::Field, 1.f, .15f, 1.f);
+    REQUIRE(roll.radius == .15f);
+    REQUIRE(roll.soil.press == press_of(Ground::Field, 0.f).press);
+    REQUIRE(grass_crush(press_of(Ground::Field, 1.f).cap) == 0.f);
+    REQUIRE(turn.radius > roll.radius);
+    REQUIRE(turn.radius < skid.radius);
+    REQUIRE(turn.soil.press > roll.soil.press);
+    REQUIRE(turn.soil.press < skid.soil.press);
+    REQUIRE(soil_depth(skid.soil.cap) == Catch::Approx(.065f));
+    REQUIRE(soil_depth(mud.soil.cap) == Catch::Approx(.080f));
+    REQUIRE(tyre_pass(Ground::Hard, 1.f, .15f, 1.f).soil.press == 0.f);
+    REQUIRE(tyre_pass(Ground::Field, 1.f, .15f, 1.f, .79f).soil.press == 0.f);
+    REQUIRE(tyre_pass(Ground::Field, 1.f, .15f, 1.f, 1.f, .24f).soil.press == 0.f);
+    REQUIRE(tyre_pass(Ground::Field, 0.f, .15f, 1.f, .85f).soil.press < skid.soil.press);
+    for (Ground g : { Ground::Firm, Ground::Loose })
+        REQUIRE(tyre_pass(g, 0.f, .15f, 1.f).soil.cap == press_of(g, 0.f).cap);
+}
+
+TEST_CASE("skid wear persists across window changes, then the grass recovers", "[ruts][tracks]") {
+    const auto skid = tyre_pass(Ground::Field, 0.f, .15f, 1.f);
+    for (int steps : {4, 53}) {
+        Field field;
+        const float dz = 4.f / steps;
+        for (int i = 1; i <= steps; ++i) {
+            const StampIn s{{.5f * kFineTexel, (i - steps * .5f) * dz, 0.f, dz},
+                            {skid.radius, .10f, skid.soil.press, skid.soil.cap}};
+            field.stamp(&s, 1, double(i) / steps);
+        }
+        REQUIRE(grass_crush(field.wear(0, 0)) == 1.f);
+        REQUIRE(field.wear(3, 0) > 0.f); // out past the ordinary tyre edge
+        REQUIRE(field.wear(4, 0) == 0.f);
+        uint16_t texels[16 * 16]{};
+        field.sync_window(texels, 16, -8, -8);
+        field.sync_window(texels, 16, 2000, 2000);
+        REQUIRE(texels[0] == 0);
+        field.sync_window(texels, 16, -8, -8);
+        REQUIRE(grass_crush(glm::unpackHalf1x16(texels[0])) == 1.f);
+        field.fade(wear_fade(1.f, 600.f), 601.);
+        REQUIRE(grass_crush(field.wear(0, 0)) == 0.f);
+    }
+}
+
 TEST_CASE("ruts: depth by the kind of ground after 1, 3 and 10 passes", "[ruts]") {
     struct K { Ground g; const char* name; float one_lo, one_hi, ten_lo, ten_hi; };
     const K ks[] = { { Ground::Loose, "loose (race track)", 0.020f, 0.030f, 0.080f, 0.090f },

@@ -24,6 +24,7 @@ const float kVegWindN    = 48.0;      // the wind field: cells a side ...
 const float kVegWindCell = 2.0;       // ... and metres a cell (wind_fluid.cpp)
 const float kVegBranchW  = 0.06;      // branch weight of the crown's outside, per metre of the plant's height
 const float kVegLeafW    = 0.5;       // the tumble's strength
+#include "grass_crush.glsl"
 const float kVegLeafK    = 0.9424779; // the lean when walked through: 0.3 pi
 
 #include "wind_gust.glsl"
@@ -115,6 +116,7 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, v
             vec4  s   = textureLod(u_trail, tuv, 0.0);
             float amt = clamp(s.w, 0.0, 1.0);
             bool  hit = hh.x - 1.0 < base.y && hh.y + 0.2 > base.y;
+            vec3 stem = rel;
             if (hit && amt > 0.0 && dot(s.xy, s.xy) > 1e-4) {
                 vec3  D   = normalize(vec3(s.x, 0.0, s.y));
                 vec3  ax  = normalize(cross(D, vec3(0.0, 1.0, 0.0)));
@@ -123,6 +125,10 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, v
                 vec3  c = ax * dot(ax, rel);
                 vec3  d = rel - c;
                 rel = c + d * cos(ang) + cross(d, ax) * sin(ang);
+            }
+            if (s.z > 0.001 && H < 1.6) {
+                float crush = smoothstep(0.04, 0.74, s.z) * (1.0 - smoothstep(0.55, 1.60, H));
+                rel = mix(rel, crushed_stem(stem, vec3(0,1,0), s.xy), crush);
             }
         }
     }

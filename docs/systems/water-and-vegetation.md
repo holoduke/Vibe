@@ -2,6 +2,25 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Skidding through grass
+
+The local and remote cars use the same slip calculation in `jeep_marks`. It combines
+sideways motion at each steered wheel with the difference between rolling speed and
+forward speed. `grass_trail.cpp` uses that value and the wheel contacts when it stamps
+the path. A landing starts a new path. A stationary wheel adds no wear.
+
+`soil_tracks.h` limits ordinary field ruts to 3.5 cm on dry ground. A fully sliding tyre
+can shear the turf up to 9 cm beyond each edge and press down 6.5 cm in dry ground
+or 8 cm in mud. The extra wear falls off on rocky slopes and wheels raised above the
+soil. Paving, road decks and asphalt reject soil wear. Dirt roads keep their own caps.
+
+The fine and distant tracks store the same wear. Above the wet field's normal rolling
+limit, `track_soil_crush` exposes earth and drives the blue channel of the existing
+vegetation trail. Grass, flowers and low shrubs fold around their roots. Grass shadows
+use the same deformation. Returning to a rut restores the flattened strip from the
+soil field even after the vehicle has left the local window. The stems recover as
+the wear fades. The `[ruts]` tests exercise the limits and window changes.
+
 ## Grass detail at distance
 
 The GPU places one mesh per clump. In `tuft_place.comp` each clump has a stable world-space

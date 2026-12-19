@@ -3,11 +3,11 @@
 // frame's step of it. See vk_engine/grass_trail.cpp for what it is and who reads it.
 //
 //   out .xy  direction things were pushed in (world x, z)
-//       .z   how fast what pushed went (0 slow .. 1 a run or a car)
+//       .z   crushed vegetation in a torn rut (0 intact .. 1 flat)
 //       .w   how much the plants here are down (0 standing .. 1 pushed over)
 //
 // The numbers are the reference game's (interaction shader GenerateTrailInteractionCS, read from
-// the compiled shader): .z and .w fall off by exp2(-1.784658 dt); under a body .w climbs by
+// the compiled shader): .w falls off by exp2(-1.784658 dt); under a body .w climbs by
 // dt * (3.03 + 30.3 a * 2a * (3 - 2a)), a from its speed - a third of a second to lie down
 // under somebody standing, a tenth under somebody walking; the direction is the old one plus
 // 0.1 .. 0.3 of the new. (The game finds the bodies in a top-down picture of everything that
@@ -25,14 +25,24 @@ layout(set = 0, binding = 42) uniform sampler2D u_trail_prev;
 #include "track_soil.glsl"
 layout(set = 0, binding = 55) uniform sampler2D u_tracks;
 layout(std430, set = 0, binding = 59) readonly buffer PfxTrkB { PostFxData d; } pfx_trk;
-float soil_grass_down(vec2 w, float tex) {
+float soil_wear(vec2 w, float tex, inout vec2 dir) {
     if (pfx_trk.d.trk_on < 0.5) return 0.0;
-    float wr = 0.0;
+    vec2 uv = (w - vec2(pfx_trk.d.trk_x, pfx_trk.d.trk_z)) * (1.0 / 64.0);
+    if (any(greaterThan(abs(uv - 0.5), vec2(0.498)))) return 0.0;
+    vec4 wear;
     for (int k = 0; k < 4; ++k) {      // (the four quarters of this 25 cm texel: a 30 cm tyre's line is caught wherever it lies)
-        vec2 uv = (w + (vec2(k & 1, k >> 1) - 0.5) * 0.5 * tex - vec2(pfx_trk.d.trk_x, pfx_trk.d.trk_z)) * (1.0 / 64.0);
-        if (all(greaterThan(uv, vec2(0.004))) && all(lessThan(uv, vec2(0.996)))) wr = max(wr, textureLod(u_tracks, uv, 0.0).z);
+        vec2 offset = (vec2(k & 1, k >> 1) - 0.5) * (tex / 128.0);
+        wear[k] = textureLod(u_tracks, uv + offset, 0.0).z;
     }
-    return 0.85 * track_soil_mark(wr);      // (soil_tracks.h kGrassDownMax; [ruts] the mark by the wear)
+    float wr = max(max(wear.x, wear.y), max(wear.z, wear.w));
+    if (wr > 1.60 && dot(dir, dir) < 1e-6) {
+        // On returning to the field the moving car is long gone. Reconstruct the rut's tangent
+        // from the same taps, choosing the same orientation on opposite sides of its centre.
+        vec2 d = vec2(wear.x + wear.y - wear.z - wear.w, wear.y + wear.w - wear.x - wear.z);
+        if (d.x < 0.0) d = -d;
+        dir = dot(d, d) > 1e-5 ? normalize(d) : vec2(1.0, 0.0);
+    }
+    return wr;
 }
 
 // (the engine's one push-constant block, read as what grass_trail.cpp puts in it)
@@ -61,9 +71,8 @@ void main() {
     vec2  dir = prev.xy;
     // Coming back up: half of it in 0.56 s.
     float decay = exp2(-1.784658 * dt);
-    float fast = prev.z * decay;
     float down = prev.w * decay;
-    if (down < 0.004) { down = 0.0; fast = 0.0; dir = vec2(0.0); }
+    if (down < 0.004) { down = 0.0; dir = vec2(0.0); }
 
     int n = int(pc.par.y + 0.5);
     for (int i = 0; i < n; ++i) {
@@ -80,15 +89,15 @@ void main() {
         vec2  mixd = dir + (0.1 + 0.2 * clamp(sp * dt * 30.303, 0.0, 1.0)) * nd;
         dir = dot(mixd, mixd) > 1e-8 ? normalize(mixd) : nd;
         float speed = sp / 30.303 - 0.03;
-        float zs = clamp(speed * 5.882, 0.0, 1.0);
-        fast = max(fast, zs * zs * (3.0 - 2.0 * zs));
         float a = clamp(speed * 2.7027, 0.0, 1.0);
         // (ours: a person standing still presses the grass only part of the way - the game lays
         // it flat under any body, which here left a bare disc round the feet; a car lays it flat)
         float cap = r > 1.0 ? 1.0 : mix(0.4, 1.0, clamp(sp * 0.7, 0.0, 1.0));
         down = max(down, min(cap, down + dt * 3.0303 + a * dt * 30.303 * (2.0 * a) * (3.0 - 2.0 * a)));
     }
-    // [marks 2026-12-05] held down along the wheels' lines while their wear lasts (above); the way it was laid stays
-    if (down > 0.004 || dot(dir, dir) > 1e-6) down = max(down, soil_grass_down(w, pc.par.z));
-    outTrail = vec4(dir, fast, down);
+    // Sample even if the body missed the twelve nearest pushers or the window has just returned.
+    float wear = soil_wear(w, pc.par.z, dir);
+    float crush = track_soil_crush(wear);
+    if (down > 0.004 || crush > 0.0) down = max(down, 0.85 * track_soil_mark(wear));
+    outTrail = vec4(dir, crush, down);
 }

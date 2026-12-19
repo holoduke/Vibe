@@ -10,7 +10,7 @@
 //   256 x 256 texels of 25 cm (a 64 m square).
 //   The trail, RGBA16F (scene binding 41; last frame's at 42):
 //     .xy  the direction things were pushed in (world x, z; unit length where .w > 0)
-//     .z   how fast what pushed went (0 slow .. 1 a run or a car)
+//     .z   crushed vegetation in the worn soil (0 intact .. 1 laid flat)
 //     .w   how much the plants here are down (0 = standing, 1 = fully pushed over)
 //   The heights, RG32F (scene binding 43; last frame's at 44):
 //     .x   the underside of the body that pushed here (world y), .y its top
@@ -19,7 +19,7 @@
 //   Every frame (grass_trail_update, before the world is drawn; shaders/grass_trail.frag and
 //   grass_trail_h.frag):
 //     - the old pictures are shifted by however many whole texels the window moved,
-//     - .z and .w fall off with a half-life of 0.56 s (exp2(-1.7847 dt), the game's rate),
+//     - .w falls off with a half-life of 0.56 s, .z follows the soil's much slower recovery,
 //     - every "pusher" (the player on foot, cars, the world's people and their cars: the
 //       nearest twelve, a person 0.6 m, a car 2.1 m) stamps a disc: .w climbs under it at the
 //       game's rate (faster the faster it moves), direction outward from its middle, turned
@@ -32,9 +32,10 @@
 // away from the push). The window's place goes to it in the plant draws' push constants
 // (grass_trail_window).
 //
-// VIBE_NO_GRASS_TRAIL=1: nothing is stamped (the textures stay empty: plants stand).
+// VIBE_NO_GRASS_TRAIL=1: plants stand even above a stored tyre rut.
 // VIBE_TEST_TRAIL_R=<m>: the player's disc that wide (test shots with a standing camera).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -59,6 +60,11 @@ constexpr float    kTrailTexel = 0.25f;     // metres a texel
 constexpr VkFormat kTrailFormat  = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat kHeightFormat = VK_FORMAT_R32G32_SFLOAT;
 constexpr int      kTrailPushers = 12;      // (three matrices of the push-constant block)
+
+bool trail_enabled() {
+    static const bool off = std::getenv("VIBE_NO_GRASS_TRAIL") != nullptr;
+    return !off && globe::current().home;
+}
 
 // The heights' own objects (the engine has one trail; the trail's are members of the engine).
 struct TrailHeights {
@@ -177,13 +183,12 @@ void VulkanEngine::destroy_grass_trail() {
 // in metres, w = 1 when there is a trail to read.
 glm::vec4 VulkanEngine::grass_trail_window() const {
     return glm::vec4(grass_trail_org_.x, grass_trail_org_.y, 1.0f / (float(kTrailN) * kTrailTexel),
-                     grass_trail_pipeline_ && g_th.pipeline ? 1.0f : 0.0f);
+                     grass_trail_pipeline_ && g_th.pipeline && trail_enabled() ? 1.0f : 0.0f);
 }
 
 // Once a frame, before anything that reads the trail is drawn.
 void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
     if (grass_trail_pipeline_ == VK_NULL_HANDLE || g_th.pipeline == VK_NULL_HANDLE) return;
-    static const bool off = std::getenv("VIBE_NO_GRASS_TRAIL") != nullptr;
     const float dt = std::clamp(anim_time_ - grass_trail_time_, 0.0f, 0.25f);
     grass_trail_time_ = anim_time_;
 
@@ -205,7 +210,7 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
         all.push_back({ glm::vec4(p.x, p.z, vel.x, vel.y), glm::vec2(bottom, top), r, dx * dx + dz * dz });
     };
     constexpr float kPerson = 0.6f, kCar = 2.1f;        // (0.6 m: the game's radius for its player)
-    if (!off && globe::current().home) {
+    if (trail_enabled()) {
         // The player on foot (not in a car's seat).
         if (!body_seated_) {
             // (VIBE_TEST_TRAIL_R=<m>: a wider disc, to see the plants round a standing camera go down)
@@ -361,7 +366,7 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
             for (const glm::vec4& c : home_grass_cuts_) paving.cuts.push_back({ std::min(c.x, c.z), std::min(c.y, c.w), std::max(c.x, c.z), std::max(c.y, c.w) });
             paving_n[0] = drive_pads_.size(); paving_n[1] = home_grass_cuts_.size();
         }
-        auto press_at = [&](float x, float z) -> soil_tracks::Press {
+        auto ground_at = [&](float x, float z) {
             bool hard = false, dirt = false, deck = false;
             float wk = 1.0f, road_d = 1e30f;
             if (highway::ready()) {
@@ -383,7 +388,7 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
                 }
                 hard = best < R.half_width + 0.2f;
             }
-            return soil_tracks::press_of(soil_tracks::ground_kind(hard, dirt, wk), puddle);
+            return soil_tracks::ground_kind(hard, dirt, wk);
         };
         // [ruts 2026-12-05] THE PLAYERS' CARS: each wheel where it is on the car (its body and wheel_pos - the place the physics
         // has it, the same on every machine from the car's replicated pose), at any distance (the other player's ruts must be
@@ -397,21 +402,37 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
                 if (!J.posed) { wok[c] = 0; continue; }
                 std::array<glm::vec2, 4> now{};
                 const float r = std::clamp(0.5f * J.wheel_width, 0.10f, 0.22f);
+                const bool live = J.driving || J.net_driven;
+                uint8_t contacts = 0;
                 bool moved = false;
                 for (int k = 0; k < 4; ++k) {
-                    const glm::vec3 w = glm::vec3(J.st.body * glm::vec4(J.wheel_pos[k], 1.0f));
+                    if (live && !J.st.wheel_contact[k]) continue;
+                    const glm::vec3 w = live ? glm::vec3(J.st.wheel[k][3])
+                                            : glm::vec3(J.st.body * glm::vec4(J.wheel_pos[k], 1.0f));
+                    contacts |= uint8_t(1u << k);
                     now[size_t(k)] = glm::vec2(w.x, w.z);
                     const glm::vec2 back = now[size_t(k)] - wprev[c][size_t(k)];
                     const float bl = glm::length(back);
-                    if (!wok[c] || bl < 1e-4f || bl > 3.0f) continue;      // (standing; or put somewhere else, not driven there)
+                    if (!(wok[c] & (1u << k)) || bl < 1e-4f || bl > 3.0f) continue;  // landing, standing or teleport
                     moved = true;
                     if (w.y - J.wheel_radius - car_ground(w.x, w.z) > 0.25f) continue;      // (in the air over a jump: no rut)
-                    const soil_tracks::Press pr = press_at(w.x, w.z);
-                    hard_n += pr.press <= 0.0f ? 1 : 0;
-                    stamp(now[size_t(k)], back, r, 0.10f, pr.press, pr.cap);      // (on a hard road: the snow's rut only)
+                    const auto ground = ground_at(w.x, w.z);
+                    const float slip = live ? J.tyre_scrub[k] : 0.f;
+                    float up = 1.f, lift = 0.f;
+                    if (slip > 0.08f && ground == soil_tracks::Ground::Field) {
+                        // Only sliding on open land needs the rock test. Use the same slope as tyre grip.
+                        const float h = world_ground_height(w.x, w.z, rt_.water_level, 9);
+                        const float dx = world_ground_height(w.x + 1.f, w.z, rt_.water_level, 9) - h;
+                        const float dz = world_ground_height(w.x, w.z + 1.f, rt_.water_level, 9) - h;
+                        up = 1.f / std::sqrt(1.f + dx * dx + dz * dz);
+                        lift = w.y - J.wheel_radius - h;
+                    }
+                    const auto pass = soil_tracks::tyre_pass(ground, puddle, r, slip, up, lift);
+                    hard_n += pass.soil.press <= 0.0f ? 1 : 0;
+                    stamp(now[size_t(k)], back, pass.radius, 0.10f, pass.soil.press, pass.soil.cap);
                 }
                 asked_n += moved ? 1 : 0;
-                wprev[c] = now; wok[c] = 1;
+                wprev[c] = now; wok[c] = contacts;
             }
         }
         int n_fine = -1;      // ([marks2] the stamps for the fine window: those of the bodies within it - the nearest come first)
@@ -424,11 +445,11 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
             const glm::vec2 back = vel * dt;
             // [marks3 2026-12-05] a body on a hard road (asphalt, its paving, a ramp, a bridge's deck) claims no tile of the
             // soil's tracks in the world: the highway's traffic had the 64 slots full in seconds (soil_tracks.h claims_tile).
-            // [ruts 2026-12-05] and wears no soil: the kind of ground under the car says how much a pass presses (press_at).
+            // [ruts 2026-12-05] and wears no soil: the kind of ground under the car says how much a pass presses.
             soil_tracks::Press pr{ 0.0f, 0.0f };
             if (B.r > 1.0f && sp >= 0.3f) {
                 const auto q0 = std::chrono::steady_clock::now();
-                pr = press_at(pos.x, pos.y);
+                pr = soil_tracks::press_of(ground_at(pos.x, pos.y), puddle);
                 hard_n += pr.press <= 0.0f ? 1 : 0; ++asked_n;
                 hard_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - q0).count();
             }

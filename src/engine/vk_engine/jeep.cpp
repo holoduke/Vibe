@@ -3804,6 +3804,7 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         //  moves 2 - 3 m/s sideways, and every turn of the wheel at speed drew marks and smoke)
         const float ang = std::atan2(v_lat, std::max(v_long, 2.5f));
         if (J.st.wheel_contact[w]) k = std::max(glm::smoothstep(0.19f, 0.34f, ang) * glm::smoothstep(1.2f, 2.5f, v_lat), glm::smoothstep(2.2f, 7.0f, slip));
+        J.tyre_scrub[w] = k;
         const glm::vec3 g = c - up * (radius - 0.035f);
         const bool hard = !highway::on_dirt(g.x, g.z) && (highway::distance(g.x, g.z) < 5.7f || g.y > world_ground_height(g.x, g.z, rt_.water_level, 9) + 0.15f);      // (a dirt road is not hard: dust)
         if (hard) J.squeal = std::max(J.squeal, glm::smoothstep(0.12f, 0.7f, k));

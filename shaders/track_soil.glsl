@@ -9,6 +9,8 @@ float track_soil_depth(float wear) { return 0.14 * (1.0 - exp(-max(wear, 0.0) * 
 // grass_trail.frag): one pass of a car 0.9 - 1, a walker's 0.2; it fades with the wear (engine/soil_tracks.h mark, the CPU's
 // twin, tested). [ruts] by the wear itself, not the depth: a compacted road's shallow rut must mark it as clearly.
 float track_soil_mark(float wear) { float x = clamp(wear / 0.35, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+// Beyond the wet field's rolling limit the root mat is torn. Same thresholds as soil_tracks.h.
+float track_soil_crush(float wear) { return smoothstep(1.60, 2.30, wear); }
 // [ruts 2026-12-05] THE BERM (soil_tracks.h "THE SHAPE THAT IS DRAWN AND FELT"): relief = kBermGain x max(blur - depth, 0),
 // the blur a Gaussian of kBermSigma over 2 kBermR + 1 fine texels each way (track_stamp.comp across, track_rim.comp along).
 const float kTrkBermSigma = 0.25, kTrkBermGain = 4.9, kTrkFineTexel = 0.0625;

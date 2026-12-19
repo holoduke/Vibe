@@ -59,6 +59,7 @@
     bool  lo_ok = false;
     vec2  lo_sh = vec2(0.0);
     float peb0_h = -1.0, rm_road_vis = 1.0, sand_cov = 0.0, hw_pave = 0.0, hw_gloss = 0.0;
+    float trk_rock = 0.0;
     bool  rm_baked = false;
     SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
     float sw_line = -1e9, sw_swash_edge = 0.0, wash_film = 0.0, sw_w = -1.0;
@@ -88,6 +89,7 @@
             // slope: there its colour and normal are read two levels up (a patch of colour, no streak left in it)
             // and the scan gives back all that is finer.
             float rockw = 1.0 - smoothstep(0.5, 0.8, gm.y);
+            trk_rock = rockw;
             float far_s = 1.0 - smoothstep(20.0, 30.0, t), far_e = 1.0 - smoothstep(5.0, 9.0, t);
             float sm = smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw));
             if (sm > 0.01) sm *= smoothstep(0.34, 0.60, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);

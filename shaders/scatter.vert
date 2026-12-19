@@ -299,6 +299,7 @@ void main() {
         if (all(greaterThan(uv,vec2(0))) && all(lessThan(uv,vec2(1)))) {
             vec4 trail = textureLod(u_trail,uv,0.0);
             if (trail.w > 0.002) {
+                vec3 stem = world - base;
                 vec2 span = textureLod(u_trail_h,uv,0.0).xy;
                 if (base.y > span.x-1.0 && base.y < span.y+0.2) {
                     vec2 dir = trail.xy / max(length(trail.xy),0.001);
@@ -308,6 +309,9 @@ void main() {
                     world.y -= h*(1.0-cos(angle));
                     wnormal = normalize(wnormal + vec3(dir.x,0.0,dir.y)*sin(angle)*0.45);
                 }
+                if (trail.z > 0.001)
+                    world = mix(world, base + crushed_stem(stem, vec3(0,1,0), trail.xy),
+                                smoothstep(0.04, 0.74, trail.z));
             }
         }
     }

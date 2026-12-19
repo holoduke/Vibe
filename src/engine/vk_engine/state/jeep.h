@@ -54,6 +54,7 @@ struct VulkanEngine::JeepState {
     // rear wheels spin. Held until the handbrake is let go - then it launches.
     bool  burnout = false;
     float squeal = 0.0f;               // how hard its tyres slide on a hard surface now (jeep_marks): the squeal's level
+    float tyre_scrub[4]{};             // per-contact slip before the hard-road filter, also for the soil under remote cars
     // The view widens a few degrees with speed and with the boost (jeep_fov_extra), and shakes a
     // little while boosting.
     float fov_extra = 0.0f, boost_k = 0.0f;

@@ -982,6 +982,7 @@
     if (gr_w > 0.01) nor = normalize(nor - vec3(gr_g.x, 0.0, gr_g.y) * (nor.y * gr_w * (1.0 - snow_cov)));
 #endif
 
+    trk_rock = max(max(gnd_rockw, rm_cliff), peb_cover);
     }   // (!rm_baked: opened in terrain_rm_main_ground.glsl)
 #if !defined(VIBE_BAKE)
     // (VIBE_RM_SKIP=134217728: red where the material was worked out per pixel, not read from the
@@ -1031,7 +1032,7 @@
         vec2 ts = track_soil(pos.xz);      // (the wear, the height the ruts give the ground: m)
         if (ts.x > 0.002 || abs(ts.y) > 0.0005) {
             // ([ruts] a mask now, 1 on any soil: steep only past 45 degrees - the race track's banks and kickers keep their ruts)
-            float soft = soil_weight;
+            float soft = soil_weight * (1.0 - clamp(trk_rock, 0.0, 1.0));
             if (soft > 0.01) {
                 vec2 ruv, rdir;
                 vec2 rw = roadWeights(pos.xz, ruv, rdir);
@@ -1048,6 +1049,15 @@
                 //  and damp; the berm's loose crumbs paler)
                 float lum = dot(mate, vec3(0.30, 0.55, 0.15));
                 mate = mix(mate, lum * vec3(1.05, 0.92, 0.74), 0.55 * pk) * (1.0 - 0.40 * pk);
+                // A sliding tread cuts through the turf. Break up the strip with fixed clods of
+                // exposed earth and fade their grain before it can shimmer in the distance.
+                if (ts.x > 1.60) {
+                    float torn = track_soil_crush(ts.x) * soft;
+                    float clod = 0.5;
+                    if (t < 26.0)
+                        clod = mix(tile_noise2(pos.xz, 14.0, vec2(17.0)), 0.5, smoothstep(9.0, 26.0, t));
+                    mate = mix(mate, lum * vec3(0.61, 0.37, 0.20) * (0.72 + 0.56 * clod), torn);
+                }
                 mate *= 1.0 + 1.8 * clamp(max(hgt, 0.0) * (1.0 - pk) * 12.0, 0.0, 0.12);
                 // ([ruts] the displacement: the material's own relief pressed flat in the rut, the rut's height on it - divided by
                 //  the pass's growth with distance (ssdm_displace.glsl: a height is drawn 1 + 4 d/100 times), so a rut is drawn as

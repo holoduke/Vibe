@@ -55,6 +55,30 @@ inline Press press_of(Ground g, float puddle) {
     const float wet = smooth01(0.1f, 0.6f, puddle);
     return { p * (1.0f + 0.6f * wet), wear_for_depth(d * (1.0f + 0.3f * wet)) };
 }
+
+// A sliding tread shears a wider strip and can tear through the root mat. Keep a single wear
+// field so the tyre, the plants and the distant terrain all see the same groove when revisiting it.
+struct TyrePass { float radius; Press soil; };
+inline TyrePass tyre_pass(Ground ground, float puddle, float radius, float slip,
+                          float ground_up = 1.f, float above_ground = 0.f) {
+    Press soil = press_of(ground, puddle);
+    if (ground == Ground::Hard || slip <= 0.08f) return {radius, soil};
+    float scrub = smooth01(0.08f, 0.95f, slip);
+    if (ground == Ground::Field) {
+        // Same rock cutoff as tyre grip. A wheel riding a boulder cannot plough the soil below it.
+        const float soft = smooth01(0.80f, 0.91f, ground_up) * (1.f - smooth01(0.10f, 0.22f, above_ground));
+        if (soft <= 0.f) return {radius, {}};
+        scrub *= soft;
+        const float wet = smooth01(0.1f, 0.6f, puddle);
+        const float torn = wear_for_depth(0.065f + 0.015f * wet);
+        soil.press = soft * (soil.press + scrub * torn);
+        soil.cap = soft * (soil.cap + scrub * (torn - soil.cap));
+    } else {
+        // Dirt roads retain their own compaction limits.
+        soil.press *= 1.f + 1.4f * scrub;
+    }
+    return {radius + 0.09f * scrub, soil};
+}
 // Which kind (grass_trail.cpp asks with what it knows of the place): on a bridge's deck or a paved place, on the castle
 // road's paving, or on a road's asphalt (within kHardRoadD of its line, not a dirt road) - Hard; on a dirt road by its
 // width class; else the open land.
@@ -99,6 +123,8 @@ inline float mark(float wear) { return smooth01(0.0f, 0.35f, wear); }
 // while the wear lasts - without it the blades stood up again in a second and hid the ruts in a field).
 constexpr float kGrassDownMax = 0.85f;
 inline float grass_down(float wear) { return kGrassDownMax * mark(wear); }
+// Even repeated ordinary passes on wet grass stay below 1.60. See track_soil.glsl.
+inline float grass_crush(float wear) { return smooth01(1.60f, 2.30f, wear); }
 
 // [ruts 2026-12-05] THE SHAPE THAT IS DRAWN AND FELT. The screen-space displacement can only RAISE the ground (ssdm.cpp:
 // heights 0 .. kGndSsdmMax over the marched surface), so a rut is drawn the way the earth moves: its floor at the old
