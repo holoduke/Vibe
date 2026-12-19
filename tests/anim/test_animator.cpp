@@ -598,6 +598,51 @@ TEST_CASE("real asset: crouched, the knees take the hips' drop and the feet stay
     CHECK(lowest > rest - 0.05f);                      // (the crawl had them 0.45 - 0.52 m under the ground)
 }
 
+TEST_CASE("real asset: crouch transitions carry the pelvis and spine through the clip change", "[anim][asset][transitions]") {
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why)) {
+        WARN(why);
+        return;
+    }
+    const auto& rig = set.runtime->rig();
+    for (int hz : {30,60,120}) {
+        Sim sim;
+        CharacterAnimator a(set);
+        const float dt = 1.f/hz;
+        float hip_rate = 0, trunk_rate = 0, down = 0, up = 0;
+        glm::vec3 old_hip{}, old_trunk{};
+        int samples = 0;
+        for (int frame=0; frame<4*hz; ++frame) {
+            game::PlayerInput keys{};
+            const float t = frame*dt;
+            keys.crawl = (t>=.5f && t<1.6f) || (t>=2.15f && t<2.32f) || (t>=2.42f && t<2.85f);
+            for (int tick=0; tick<120/hz; ++tick) sim.tick(keys,1.f/120);
+            auto in = make_input(sim,keys,dt);
+            in.held = HeldItem::None;
+            a.update(in);
+            const glm::vec3 hip(a.model()[rig[Role::Hips]][3]);
+            const glm::vec3 trunk = glm::vec3(a.model()[rig[Role::Neck]][3])-hip;
+            if (in.crouch>.32f && in.crouch<.71f) {
+                hip_rate = std::max(hip_rate, std::abs(hip.y-old_hip.y)/dt);
+                trunk_rate = std::max(trunk_rate, glm::length(trunk-old_trunk)/dt);
+                ++samples;
+            }
+            if (frame == hz) down = hip.y;
+            up = hip.y;
+            old_hip = hip;
+            old_trunk = trunk;
+        }
+        CAPTURE(hz,hip_rate,trunk_rate,down,up);
+        // A step change in the procedural correction previously reached 7.1 m/s at 120 Hz.
+        CHECK(trunk_rate < 1.65f);
+        CHECK(hip_rate < 2.7f);
+        CHECK(samples>4);
+        CHECK(up-down>.25f);
+        CHECK(a.debug().invalid_poses==0);
+    }
+}
+
 TEST_CASE("real asset: first person, the camera bobs with the foot plants and is still when standing", "[anim][animator][asset]") {
     AnimationSet set;
     std::string why;
@@ -2636,6 +2681,29 @@ TEST_CASE("Distant samples are shared without carrying over local edits","[anim]
     REQUIRE(f.set.distant->sample(rt,*context,0,.201f,second));
     CHECK(glm::distance(t,second[1].t)<1e-6f);
     CHECK_FALSE(f.set.distant->sample(rt,*context,0,.3f,second));
+}
+
+TEST_CASE("A jump within one action blends from the last shown pose in either direction","[anim][crowd][transitions]") {
+    fx::SetFixture f;
+    CharacterAnimator a(f.set);
+    CharacterAnimationInput in;
+    in.action_clip = f.set.runtime->find_clip("run_f");
+    REQUIRE(in.action_clip >= 0);
+    in.held = HeldItem::None;
+    in.action_in_place = true;
+    in.dt = 1.f/60;
+    const int leg = f.set.runtime->rig()[Role::LeftUpLeg];
+    REQUIRE(leg > 0);
+    for (float time : {1.f/6.f,.5f,1.f/6.f}) {
+        const bool cut = in.action_time > 0.f;
+        const glm::quat previous = cut ? a.local()[leg].r : glm::quat(1,0,0,0);
+        in.action_time = time;
+        a.update(in);
+        auto delta = [&] { return glm::length(quat_to_scaled_axis(a.local()[leg].r*glm::inverse(previous))); };
+        if (cut) CHECK(delta() < .065f);
+        for (int i=0; i<50; ++i) a.update(in);
+        if (cut) CHECK(delta() > .65f);
+    }
 }
 
 TEST_CASE("Real crowd loops remain finite during switches and brief occlusions","[anim][crowd]") {

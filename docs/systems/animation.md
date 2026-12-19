@@ -2,6 +2,27 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Character transitions
+
+The animator samples the new clip at the current tick. `Inertializer::transition` uses
+the elapsed time to estimate where that motion was when the previous pose was drawn.
+It rotates the incoming angular velocity through the pose correction before comparing
+it with the outgoing velocity. Repeated changes between equivalent moving clips then
+preserve the stride even when the frame time changes.
+
+A large jump in the action clock can trigger a blend within one clip. The seated hip
+correction carries across that jump. Leaving an idle action for a run clears the slow
+blend used during conversation.
+
+The hips and spine share one estimate of the crouch already supplied by the capture.
+The controller still owns eye height and movement. A standing adjustment lifts the toe
+before transferring weight, and an interrupted step carries the remaining height into
+the next stride. A trailing knee eases through extension as its foot leaves the ground.
+
+The `[transitions]` tests exercise changes of swing axis, variable frame times, action
+clock jumps, interrupted crouches and reversals. On the shipped rig at 120 Hz, peak
+neck speed relative to the hips during the crouch change fell from 7.10 to 1.28 m/s.
+
 ## Relaxed movement
 
 In `life_layers.cpp`, the character's smoothed pace blends standing weight shifts into walking. The chest follows the head into a glance. A person's breathing rhythm and posture persist as they start running.

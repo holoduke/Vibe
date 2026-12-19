@@ -75,7 +75,7 @@ void Inertializer::release_arm(int upper,int lower,int wrist) {
     }
 }
 
-void Inertializer::transition(std::span<const Transform> dst, std::span<const Transform> dst_next, float dst_dt) {
+void Inertializer::transition(std::span<const Transform> dst, std::span<const Transform> dst_next, float dst_dt, float elapsed) {
     std::fill(release_.begin(),release_.end(),0);
     if (have_ == 0) return;                               // nothing was shown yet: start on the new motion as it is
     const size_t n = std::min(rx_.size(), dst.size());
@@ -95,9 +95,16 @@ void Inertializer::transition(std::span<const Transform> dst, std::span<const Tr
             dst_w = clamp_len(quat_to_scaled_axis(dst_next[j].r * glm::inverse(dst[j].r)) / dst_dt, kMaxAngVel);
             dst_v = clamp_len((dst_next[j].t - dst[j].t) / dst_dt, kMaxLinVel);
         }
-        rx_[j] = quat_to_scaled_axis(cur * glm::inverse(dst[j].r));
-        rv_[j] = rotvec_rate(rx_[j], cur_w - dst_w);
-        tx_[j] = L.t - dst[j].t;
+        // The spring starts on the last displayed frame. A matcher already sampled at
+        // this tick, so take the new motion back one step before integrating forward.
+        glm::quat correction = cur * glm::inverse(dst[j].r);
+        if (dvel_ok && elapsed > 0.f) correction *= quat_from_scaled_axis(dst_w * elapsed);
+        correction = glm::normalize(correction);
+        rx_[j] = quat_to_scaled_axis(correction);
+        // shown = correction * destination. Rotate the incoming swing into the
+        // displayed joint's frame before subtracting it from the outgoing swing.
+        rv_[j] = rotvec_rate(rx_[j], cur_w - correction * dst_w);
+        tx_[j] = L.t - dst[j].t + elapsed * dst_v;
         tv_[j] = cur_v - dst_v;
     }
 }

@@ -202,6 +202,10 @@ void CharacterAnimator::reset() {
     post_.reset(rt.skeleton().size()); post_lod_ = -1; warp_had_ = false; warp_carry_ = glm::vec3(0.0f);
     inert_.set_fold(root_children_); post_.set_fold(root_children_);
     match_ = MatcherState{};
+    crouch_capture_ = crouch_capture_v_ = 0.f;
+    last_mode_ = 0;
+    action_clip_ = kNoClip;
+    calm_blend_ = 0.f;
     air_ = AirborneState{};
     cur_ = MatcherOutput{};
     started_ = have_good_ = false;
@@ -1049,7 +1053,12 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
         const float k = smooth01(u);
         src_[0].t.x -= (in.action_mirror ? -all.t.x : all.t.x) * k; src_[0].t.z -= all.t.z * k;
     }
-    const bool looped = last_mode_ == 2 && action_clip_ == in.action_clip && t < action_last_t_ - 0.25f;
+    const bool from_action = last_mode_ == 2;
+    const bool new_clip = !from_action || action_clip_ != in.action_clip || action_mirror_ != in.action_mirror;
+    const float advance = t - action_last_t_;
+    // A replay, a short loop or a skipped section can change the pose without changing the clip ID.
+    const bool seek = !new_clip && (advance < -std::max(.08f,2.f*dt) || advance > std::max(.25f,3.f*dt));
+    const bool cut = new_clip || frame_jump_ || seek;
     action_last_t_ = t;
     // (2026-12-01, the owner: "still people weirdly waving their arms when waiting". Measured
     //  (VIBE_LOG_NPC_ARMS): at each change of a waiting person's clip - every 13 s - and at each loop
@@ -1057,17 +1066,17 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     //  the motion-matched walk snapped the arms over. Somebody who stays (life_on_clip) changes over
     //  a 0.3 s half-life for 1.5 s - the hands at under 2 m/s.)
     const bool calm = in.life_on_clip;
-    if (looped && started_) { inert_.transition(src_, src_, 0.0f); if (calm) calm_blend_ = 1.5f; }
-    const bool from_action = last_mode_ == 2;
-    const bool new_clip = last_mode_ != 2 || action_clip_ != in.action_clip || action_mirror_ != in.action_mirror;
-    if (new_clip || frame_jump_) {
+    if (cut) {
         action_mirror_ = in.action_mirror;
-        const float h = 1.0f / 30.0f;
-        sample_at(1, std::min(t + h, last), next_);
-        if (started_ && !in.teleported) { inert_.transition(src_, next_, h); if (calm) calm_blend_ = 1.5f; }
+        if (started_ && !in.teleported) {
+            const float next_t = std::min(t + 1.f/30.f,last);
+            sample_at(1, next_t, next_);
+            inert_.transition(src_, next_, next_t-t, dt);
+            calm_blend_ = calm ? 1.5f : 0.f;
+        }
         action_clip_ = in.action_clip;
         last_mode_ = 2;
-        if (hips >= 0) {
+        if (hips >= 0 && (new_clip || frame_jump_)) {
             sample_at(1, in.action_warp_from_start ? lead : last, next_);
             rt.local_to_model(*ctx_, next_, model_);
             action_ref_hips_ = glm::vec3(model_[size_t(hips)][3]);
@@ -1136,7 +1145,7 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
         // It is let go as a critically damped spring from rest, x0 (1 + w t) e^(-w t) (half at the halflife):
         // let go at once (x0 e^(-t/T)) the hips set off at their fastest in the first frame - 1.3 m/s from
         // standing still on the seat as getting up began (2026-12-02).
-        if ((new_clip || frame_jump_) && from_action && warp_had_ && started_) { warp_carry_ = warp_last_ - delta; warp_carry_t_ = 0.0f; }
+        if (cut && from_action && warp_had_ && started_) { warp_carry_ = warp_last_ - delta; warp_carry_t_ = 0.0f; }
         else warp_carry_t_ += dt;
         {
             const float x = warp_carry_t_ * 1.6783f / std::max(calm ? 0.3f : tuning.inertial_halflife, 1e-3f);
@@ -1468,14 +1477,20 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     const bool interrupted=last_mode_==1 || last_mode_==2;
     const bool from_warp = last_mode_ == 2 && warp_had_;
     if (frame_jump_) switched = true;
-    if (last_mode_ != 0) { switched = true; if (last_mode_ == 2 && in.life_on_clip) calm_blend_ = 1.5f; last_mode_ = 0; action_clip_ = kNoClip; }      // (back from a seat or an action; somebody who stays: slowly - action())
+    if (interrupted) {
+        switched = true;
+        // A slow conversation blend must not hold back the first stride of a run.
+        calm_blend_ = last_mode_ == 2 && in.life_on_clip ? 1.5f : 0.f;
+        last_mode_ = 0;
+        action_clip_ = kNoClip;
+    }
     if (switched && started_) {
         const float h = 1.0f / db.sample_rate();
         if (ao.active) inert_.transition(src_, src_, 0.0f);     // (a scrubbed flight has no pace of its own)
         else {
             rt.sample(*ctx_, 1, cur_.clip, cur_.time + h, next_);
             prepare(next_);
-            inert_.transition(src_, next_, h / std::max(rate_, 0.1f));
+            inert_.transition(src_, next_, h / std::max(rate_, 0.1f), dt);
         }
         if (interrupted && !in.teleported && in.held==HeldItem::None) {
             const auto& rig=rt.rig();
@@ -1486,6 +1501,15 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         if (from_warp && hips >= 0) inert_.add_offset(size_t(hips), glm::inverse(src_[0].r) * warp_last_);
     }
     if (from_warp) { warp_had_ = false; warp_carry_ = glm::vec3(0.0f); }
+    // The crouched take contributes part of the bend. Its procedural complement
+    // follows the same spring through the cut, including a reversal halfway down.
+    const float crouched = match_.frame >= 0 && (db.range_of(uint32_t(match_.frame)).tags & kTagCrouch) ? 1.f : 0.f;
+    if (!started_ || in.teleported) {
+        crouch_capture_ = crouched;
+        crouch_capture_v_ = 0.f;
+    } else {
+        spring_to(crouch_capture_,crouch_capture_v_,crouched,tuning.inertial_halflife,dt);
+    }
     // Give planted walking turns longer to settle. At a run that extra
     // delay pulls the trailing foot behind the capsule during reversals.
     const float turn = in.face_travel && in.grounded && !in.swimming && !in.pace && level_ &&
@@ -1577,7 +1601,6 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
     const int hips = rig[Role::Hips];
     const bool airborne = !in.grounded && !in.swimming;
-    const bool crouch_clip = match_.frame >= 0 && (set_.db.range_of(uint32_t(match_.frame)).tags & kTagCrouch) != 0;
 
     const bool balance = tuning.balance_walk && !in.first_person && !in.swimming &&
         !airborne && !in.base_override && in.dying<=0.f && in.lod==0 && in.crouch<.5f;
@@ -1590,7 +1613,7 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     }
 
     // Crouch depth beyond what the capture has, and the dip of a landing.
-    const float drop = std::max(in.stand_eye_height - in.eye_local.y, 0.0f) * (crouch_clip ? 0.50f : 0.62f);
+    const float drop = std::max(in.stand_eye_height - in.eye_local.y, 0.0f) * glm::mix(.62f,.50f,crouch_capture_);
     decay_spring(dip_, dip_v_, kDipHalflife, dt);
     // (2026-12-01) The hips go down by bending the knees: feet() puts the feet back on the ground by
     // this much (pelvis_drop_). Never lower than a deep squat (hips 0.42 m up) - the legs cannot fold
@@ -2097,7 +2120,6 @@ void CharacterAnimator::upper_body(const CharacterAnimationInput& in) {
 void CharacterAnimator::aim_spread(const CharacterAnimationInput& in, bool on_clip) {
     const Rig& rig = set_.runtime->rig();
     const float clip_k = on_clip ? smooth01(aim_w_) : 1.0f;
-    const bool crouch_clip = !on_clip && match_.frame >= 0 && (set_.db.range_of(uint32_t(match_.frame)).tags & kTagCrouch) != 0;
     const float pitch_all = std::clamp(in.aim_pitch, -tuning.aim_pitch_down, tuning.aim_pitch_up) * clip_k;
     const float share = in.first_person ? tuning.spine_pitch_share_fp : tuning.spine_pitch_share;
     // The aim's pitch over the spine (and neck and head for those who see the character from
@@ -2128,7 +2150,7 @@ void CharacterAnimator::aim_spread(const CharacterAnimationInput& in, bool on_cl
     const glm::vec3 ax = quat_yaw(-yaw_all) * glm::vec3(1.0f, 0.0f, 0.0f), az = quat_yaw(-yaw_all) * glm::vec3(0.0f, 0.0f, 1.0f);
     auto pitch_q = [&](float a) { return glm::angleAxis(a, ax); };
     const float kick = recoil_curve(recoil_t_, weapon.recoil_duration);
-    const float crouch_bend = on_clip ? 0.0f : (crouch_clip ? 0.25f : 0.55f) * std::clamp(in.crouch, 0.0f, 1.0f);
+    const float crouch_bend = on_clip ? 0.f : glm::mix(.55f,.25f,crouch_capture_) * std::clamp(in.crouch, 0.f, 1.f);
     {
         const Role spine[3] = { Role::Spine, Role::Spine1, Role::Spine2 };
         const float* w = tuning.spine_aim_weights;
@@ -2568,8 +2590,16 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             hold.y = 0.0f;
             lk.off = hold * (1.0f - smooth01((s - 0.12f) / 0.72f));
             lk.off_v = glm::vec3(0.0f);
-            lift = std::min(tuning.step_height, 0.025f + 0.45f * glm::length(lk.step_from)) * std::sin(kPi * s);
-            if (lk.step >= 1.0f || (!standing && !lk.quick) || !on_ground) { lk.step = -1.0f; lk.quick = false; }      // (done; or the body moves off: the offset eases away below)
+            // A stance adjustment needs clearance before the foot moves across the
+            // ground. Ease the toe off, carry it clear, then lower it onto the plant.
+            const float arc = lk.quick || !lk.from_rest ? std::sin(kPi*s) :
+                smooth01(s/.29f) * smooth01((1.f-s)/.34f);
+            lift = std::min(tuning.step_height, .025f + .45f*glm::length(lk.step_from)) * arc;
+            if (lk.step >= 1.f || (!standing && !lk.quick) || !on_ground) {
+                if (on_ground) lk.landing_lift = lift;
+                lk.step = -1.f;
+                lk.quick = lk.from_rest = false;
+            }
         } else {
         // (a lock given up because the body turned or was pushed away is taken up again where the
         // foot now stands, once the body is at rest)
@@ -2655,7 +2685,9 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         dbg_.lock_lag[side] = glm::length(lk.off);
         lk.have_drawn = true;
         t += world_to_model_vec(lk.off, in.facing_yaw) * w;
-        if (!on_ground || lk.step>=0.f) lk.landing_lift=0.f;
+        // A new stride can interrupt a weight shift while the toe is still up.
+        // Carry the remaining height into the stride, even if it takes a quick step.
+        if (!on_ground) lk.landing_lift=0.f;
         lk.landing_lift=std::max(0.f,lk.landing_lift-1.6f*dt);
         lk.last_lift=std::max(lift,lk.landing_lift);
         t.y += lk.last_lift * w;
@@ -2783,7 +2815,12 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         // final part of that reach without changing walking or running.
         const float sprint = smooth01((speed-4.5f)/2.f);
         const float step = in.traversal.move==game::Traverse::Step ? smooth01(in.traversal.weight) : 0.f;
-        const float soft = tuning.leg_soft + std::max(sprint,step)*std::min(.035f,1.75f*tuning.leg_soft);
+        // A trailing ankle can still be well behind the hip at toe-off.
+        // Ease the free knee through extension while that offset fades.
+        const float release = !lock_[side].on && !cur_.contact[side] && full && on_ground
+            ? smooth01((glm::length(lock_[side].off)-.04f)/.14f) : 0.f;
+        const float soft = tuning.leg_soft + std::max(std::max(sprint,step)*std::min(.035f,1.75f*tuning.leg_soft),
+                                                       release*std::min(.06f,3.f*tuning.leg_soft));
         fit_limb(up, lo, ft, target[side], &knee, false, soft);
         if (std::abs(slope[side]) + std::abs(roll[side]) > 1e-3f) {      // the sole follows the slope
             rotate_in_model(ft, rot_x(slope[side] * w) * glm::angleAxis(roll[side] * w, glm::vec3(0.0f, 0.0f, 1.0f)));

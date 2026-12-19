@@ -913,6 +913,23 @@ TEST_CASE("An object approach brakes the motion query and preserves an earlier s
     CHECK(f.stop_in==Catch::Approx(.3f));
 }
 
+TEST_CASE("Changes of direction ease the free knee and preserve foot contact", "[anim][gait][transitions]") {
+    const auto* set = shipped();
+    if (!set) { WARN("no shipped set"); return; }
+    struct Limit { const char* name; float slide, pop, turn; };
+    for (const auto& limit : {Limit{"lab_start_stop",1.9f,17.f,32.f}, Limit{"lab_strafe",1.5f,22.f,26.f},
+                              Limit{"lab_aim_walk",1.f,12.f,28.f}}) {
+        INFO(limit.name);
+        const auto* route = gait::find_scenario(limit.name);
+        REQUIRE(route);
+        const auto m = gait::run(*set,*route);
+        CHECK(m.slide_pairs>75);
+        CHECK(m.slide<limit.slide);
+        CHECK(m.pop_cm<limit.pop);
+        CHECK(m.turn_pop<limit.turn);
+    }
+}
+
 TEST_CASE("Gait keeps the support during a reversing start without a bigger swing pop","[anim][gait]") {
     const auto* set=shipped();
     if (!set) { WARN("no shipped set"); return; }

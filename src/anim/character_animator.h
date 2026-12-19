@@ -960,6 +960,7 @@ private:
     float  hips_warp_ = 0.0f, foot_warp_ = 0.0f;   // the orientation warp split: the hips' share (<= max_hips_warp) and the feet's rest
     float  pelvis_ik_target_ = 0.0f;    // the hips' ground offset last asked for by a standing foot
     float  pelvis_drop_ = 0.0f;         // metres the hips were lowered for a crouch or a landing this frame (feet() keeps the feet on the ground)
+    float  crouch_capture_ = 0.f, crouch_capture_v_ = 0.f; // how much of the crouch the sampled motion already supplies
     float  pelvis_yaw_lp_ = 0.0f;       // (counter_rotation: the hips' slow yaw)
     float  chest_yaw_lp_ = 0.0f, swing_hh_ = 0.0f, swing_ch_ = 0.0f;   // (counter_rotation: chest slow yaw, running hips-hips / chest-hips swing moments)
     float  warp_rate_ = 0.0f;           // radians a second the legs are being turned by the orientation warp (a held foot lets go while they swing)

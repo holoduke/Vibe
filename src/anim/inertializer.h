@@ -18,7 +18,8 @@ public:
     void release_arm(int upper,int lower,int wrist);
     // Playback is about to continue from `dst` instead of what apply() last produced.
     // `dst_next` is the new motion `dst_dt` seconds later (its rate of change).
-    void transition(std::span<const Transform> dst, std::span<const Transform> dst_next, float dst_dt);
+    // elapsed is the time from the previous output to dst. Pass zero when dst is at the cut.
+    void transition(std::span<const Transform> dst, std::span<const Transform> dst_next, float dst_dt, float elapsed = 0.f);
     // The same motion goes on, only drawn differently from now (a level of detail that adds or drops a
     // layer): what was shown is carried over as an offset with NO rate of its own - the motion's own
     // speed is already in the new pose, and carrying it again would overshoot.

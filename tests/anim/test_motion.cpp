@@ -469,6 +469,50 @@ TEST_CASE("anim inertializer: a transition is continuous in pose and in rate", "
     CHECK_FALSE(in.active());
 }
 
+TEST_CASE("anim inertializer: a moving destination keeps the outgoing swing axis", "[anim][inertializer][transitions]") {
+    std::vector<Transform> a(2), b(2), next(2), out(2);
+    Inertializer in;
+    in.reset(2);
+    constexpr float dt = 1.f/60, h = 1.f/30, tiny = .0002f;
+    const glm::vec3 previous(1.7f,.5f,-.2f), incoming(.1f,4.f,2.f);
+    a[1].r = quat_from_scaled_axis(-dt*previous);
+    in.apply(a,dt,.1f,out);
+    a[1].r = glm::quat(1,0,0,0);
+    in.apply(a,dt,.1f,out);
+    b[1].r = quat_from_scaled_axis({1.2f,0.f,.3f});
+    next[1].r = quat_from_scaled_axis(h*incoming)*b[1].r;
+    in.transition(b,next,h);
+    b[1].r = quat_from_scaled_axis(tiny*incoming)*b[1].r;
+    in.apply(b,tiny,.1f,out);
+    const auto velocity = quat_to_scaled_axis(out[1].r)/tiny;
+    CHECK(glm::length(velocity-previous) < .07f);
+}
+
+TEST_CASE("anim inertializer: matching moving takes lose no time across repeated cuts", "[anim][inertializer][transitions]") {
+    std::vector<Transform> dst(2), next(2), shown(2);
+    Inertializer in;
+    in.reset(2);
+    constexpr float sample_step = 1.f/30;
+    auto motion = [](float t) {
+        Transform p;
+        p.r = quat_from_scaled_axis(t*glm::vec3(2.4f,-1.f,1.3f));
+        p.t = {t*.25f,t*.7f,-.2f*t};
+        return p;
+    };
+    float t = 0.f;
+    in.apply(dst,0.f,.085f,shown);
+    for (int i=0; i<36; ++i) {
+        const float dt = 1.f/(i%3==0 ? 30.f : i%3==1 ? 60.f : 120.f);
+        t += dt;
+        dst[1] = motion(t);
+        next[1] = motion(t+sample_step);
+        if (i%2) in.transition(dst,next,sample_step,dt);
+        in.apply(dst,dt,.085f,shown);
+        CHECK(glm::distance(shown[1].t,dst[1].t)<.0001f);
+        CHECK(glm::length(quat_to_scaled_axis(shown[1].r*glm::inverse(dst[1].r)))<.0002f);
+    }
+}
+
 TEST_CASE("anim inertializer: quaternion double cover and odd steps are harmless", "[anim][inertializer]") {
     const int n = 4;
     std::vector<Transform> a(n), b(n), out(n);
