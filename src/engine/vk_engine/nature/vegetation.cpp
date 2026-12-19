@@ -151,7 +151,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                 // Reserve bucket 1 until both remapped vertex ranges are available.
                 if (sp <= 2 && !pm.idx.empty() && !(split_roots && l == 1)) {
                     const float thr = veglod::kDrawDetail[l];
-                    const float stem = sp == 2 ? veglod::shrub_stem_radius(l) : 0.f;
+                    const float stem = sp == 2 ? veglod::shrub_stem_radius(l) : veglod::tree_stem_radius(l, sp == 0);
                     const size_t n_par = pm.idx.size();
                     for (size_t t = 0; t + 2 < n_par; t += 3) {
                         if (t == par_split && par_split < n_par) card_start = uint32_t(idx.size()) - c.firstIndex;
@@ -633,7 +633,7 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     }
     pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), glm::clamp(rt_.tree_impostor_px, 7.0f, 64.0f) * pc.params.z);   // .w: the size at which a tree becomes its card - in pixels of the OUTPUT, whatever the detail setting (the shader's measure carries that factor)
     // The first depth level rounds up to half resolution. With no pyramid
-    // (e.g. at startup), still supply the bound for the shrub stem test.
+    // (e.g. at startup), still supply the bound for the stem test.
     if (occl_mode_ == 0) pc.hiz.y = float((render_extent_.height + 1u) / 2u);
     // VIBE_LOG_VEGLOD=1: once a second, what the cull shader decides - counted here with the same
     // numbers (engine/veg_lod.h; the frustum, not the occlusion test): trees and bushes per level,
@@ -694,9 +694,12 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                             if (veglod::root_lod_enabled() && !veglod::hook_old_buckets() && veg_arch_[a].species < 2 && v.rot_arch_phase.z >= -0.5f)
                                 db = veglod::root_bucket(db, d, r, v.pos_scale.w, ppr, veglod::inst_dither(v.rot_arch_phase.z));
                             if (veglod::hook_seven_buckets()) db = std::min(db, veglod::kLastBuilt);
-                            if (db >= 7 && veg_arch_[a].species == 2)
-                                db = int(veglod::shrub_stem_level(db, glm::distance(glm::vec3(v.pos_scale), fv.eye_pos),
-                                                                  v.pos_scale.w, 2.f * pc.hiz.y));
+                            if (db >= 3 && veglod::bucket_filtered(db)) {
+                                const float foot = glm::distance(glm::vec3(v.pos_scale), fv.eye_pos);
+                                db = int(veg_arch_[a].species == 2
+                                    ? veglod::shrub_stem_level(db, foot, v.pos_scale.w, 2.f * pc.hiz.y)
+                                    : veglod::tree_stem_level(db, veg_arch_[a].species == 0, foot, v.pos_scale.w, 2.f * pc.hiz.y));
+                            }
                             const double submitted = (b.mesh ? double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
                                                    + (b.card ? 2.0 : 0.0);
                             tris += submitted;

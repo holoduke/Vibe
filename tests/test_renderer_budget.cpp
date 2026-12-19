@@ -540,6 +540,36 @@ TEST_CASE("Terrain tile masks keep grazing corners and the entire lowered skirt"
     }
 }
 
+TEST_CASE("Terrain tile range keeps interior tangencies and the extended height chart", "[renderer]") {
+    using namespace vibe::patch_tiles;
+    CHECK(patch_tile_range(vec3(1499.f, 0.f, -32.f), 1.f, 1500.f) == 0b001001001u);
+    CHECK(patch_tile_range(vec3(-32.f, 0.f, -1564.f), 1.f, 1500.f) == 0b111000000u);
+    CHECK(patch_tile_range(vec3(1502.f, 0.f, -32.f), 1.f, 1500.f) == 0u);
+    CHECK(patch_tile_range(vec3(1502.f, 0.f, -32.f), 1.f, 6144.f) == 0x1ffu);
+    std::mt19937 rng(919);
+    std::uniform_real_distribution<float> sample(-1.f, 1.f);
+    for (float reach : {1500.f, 6144.f}) {
+        for (int level = 0; level < 8; ++level) {
+            const float s = .25f * float(1 << level);
+            for (int i = 0; i < 80; ++i) {
+                const float a = sample(rng) * 3.141593f;
+                const vec3 lo(reach * std::cos(a) - 32.f*s, 0.f, reach * std::sin(a) - 32.f*s);
+                const auto mask = patch_tile_range(lo, s, reach);
+                for (unsigned t = 0; t < kTileCount; ++t) {
+                    if (mask & (1u << t)) continue;
+                    auto nearest = [&](float origin, int col) {
+                        const float l = origin + s * float(std::max(0, 22 * col - 1));
+                        const float h = origin + s * float(std::min(64, 22 * col + 21));
+                        return std::clamp(0.f, l, h);
+                    };
+                    const float x = nearest(lo.x, t % 3), z = nearest(lo.z, t / 3);
+                    REQUIRE(x*x + z*z > reach*reach);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("Foliage depth and screen bounds enclose moving crowns across the frustum", "[renderer]") {
     using namespace vibe::foliage_occlusion;
     std::mt19937 rng(756);

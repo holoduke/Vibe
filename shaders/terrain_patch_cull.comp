@@ -9,7 +9,7 @@
 // are emitted. One prefix sum keeps them in a single indirect draw.
 layout(local_size_x = 256) in;
 
-struct Inst { vec4 pat; vec4 view; };     // corner x, z, spacing, level; cam height, box low, box high, -
+struct Inst { vec4 pat; vec4 view; };     // corner x, z, spacing, depth range; cam height, box low, box high, -
 layout(std430, set = 0, binding = 0) readonly buffer In   { Inst src[]; };
 layout(std430, set = 0, binding = 1) writeonly buffer Out { Inst dst[]; };
 layout(std430, set = 0, binding = 2) writeonly buffer Cmd { uint cmd[]; };
@@ -47,7 +47,7 @@ void main() {
         if (mode != 0 && hiz_box_hidden(u_hiz, mode, bmin, bmax, pc.prev_vp, pc.planes, pc.cam.xyz)) continue;
         uint mask = 1u;
         if (!mesh) {
-            mask = (1u << kTileCount) - 1u;
+            mask = patch_tile_range(bmin - pc.cam.xyz, I.pat.z, I.pat.w);
             for (int p = 0; p < 4; ++p)
                 mask &= patch_tile_plane(pc.planes[p], bmin, bmax.y, I.pat.z);
         }

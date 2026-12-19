@@ -193,6 +193,34 @@ TEST_CASE("veglod: a shrub only omits stems after their width has faded to zero"
     }
 }
 
+TEST_CASE("veglod: tree branch culling preserves every visible tube and the parent mesh", "[veglod]") {
+    using veglod::tree_stem_level;
+    using veglod::tree_stem_radius;
+    for (bool pine : {false, true}) {
+        for (unsigned target = 0; target < veglod::kDrawBuckets; ++target) {
+            const float r = tree_stem_radius(target, pine);
+            const auto parent = target < 3 ? target : unsigned(2 * veglod::bucket_mesh(target));
+            CHECK(tree_stem_level(target, pine, 200.f, 1.f, 0.f) == parent);
+            CHECK((r > 0.f) == (parent != target));
+            for (unsigned h : {359u, 540u, 1080u, 2161u, 4320u}) {
+                for (float scale : {.15f, 1.f, 3.5f}) {
+                    unsigned prev = parent;
+                    const float bound = float(2 * ((h + 1) / 2));
+                    for (float d = .25f; d < 8500.f; d *= 1.19f) {
+                        unsigned lod = tree_stem_level(target, pine, d, scale, bound);
+                        REQUIRE((lod >= prev && lod <= target));
+                        REQUIRE(veglod::bucket_mesh(lod) == veglod::bucket_mesh(target));
+                        const float diameter = 2.f * tree_stem_radius(lod, pine) * scale / (2.f * d / float(h));
+                        REQUIRE(diameter < (pine ? .12f : .45f));
+                        prev = lod;
+                    }
+                    CHECK(prev == target);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("veglod: the levels are ordered and cover every detail", "[veglod]") {
     CHECK(veglod::detail_bucket(1.0f) == 0);
     CHECK(veglod::detail_bucket(0.51f) == 0);

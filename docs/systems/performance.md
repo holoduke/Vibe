@@ -34,6 +34,36 @@ for trees and shrubs (`c_veg`). Frame totals include other GPU work.
 | River (948, 40, 492) | 0.584 → 0.487 | 1238 → 1222 | 8.89 → 8.70 |
 | Hills (829, 183, 1247) | 0.400 → 0.369 | 3092 → 3062 | 8.07 → 8.05 |
 
+### Distant terrain and tree branches
+
+The indexed terrain pass also tests each tile against the active depth
+range (1,500 or 6,144 metres). It uses the closest horizontal point of
+the tile, including the duplicated edge of the skirt. A metre of overlap
+keeps the handover to the distant terrain pass conservative. The range
+travels in the fourth component of the patch data alongside grid spacing.
+
+[`veg_stem_lod.glsl`](../../shaders/veg_stem_lod.glsl) selects filtered
+index lists for trees as well as shrubs. Tree buckets 3, 5, 7 and 8 omit
+a branch triangle only if all three radii fit the list's threshold.
+The cull shader checks that threshold against the actual camera distance
+to the trunk base, plant scale and internal render height. It picks a
+more complete list over the same vertices if a tube could still be
+visible (0.12 pixels for pines, 0.45 for broadleaf trees). Leaf placement,
+root geometry, continuous detail and ray tracing meshes stay unchanged.
+
+Follow-up measurements on 19 December 2026 use the same three views and
+resolution as above. Tile counts are medians of the last ten terrain
+reports. Mesh times combine the vegetation depth and colour passes.
+
+| View | Terrain tiles | Vegetation triangles (k) | Vegetation mesh (ms) | GPU pass total (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Forest | 702 → 688 | 3284 → 3179 | 1.124 → 1.106 | 9.60 → 9.53 |
+| River | 1208 → 1190 | 1222 → 1175 | 0.417 → 0.409 | 8.77 → 8.71 |
+| Hills | 935 → 904 | 3062 → 2632 | 0.934 → 0.827 | 8.07 → 7.97 |
+
+The hilltop terrain depth pass stayed close to 0.36 ms across runs.
+Frame times include unrelated GPU work and vary across runs.
+
 ## Multicore frame preparation
 
 For frame work that borrows local data, declare `jobs::FrameJobs` from `engine/frame_jobs.h` after the borrowed variables. Submit to its `group` and wait before reading results. Leaving scope also joins any outstanding work. Traffic, hard-ground preparation, the sun visibility list and parallel loops use this pattern. Long-lived background work keeps its own `jobs::Group`.

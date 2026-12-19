@@ -6,6 +6,7 @@
 namespace vibe::patch_tiles {
 using glm::vec3;
 using glm::vec4;
+using glm::max;
 using uint = unsigned int;
 #define PATCH_FN inline
 #else
@@ -15,6 +16,29 @@ using uint = unsigned int;
 const uint kTileCount = 9u;
 PATCH_FN uint patch_tile_base(uint tile) {
     return 22u * (tile % 3u + 67u * (tile / 3u));
+}
+
+// The farthest patches span 2048 m. A single corner in range used to
+// keep the entire square. Test the closest point of each tile in xz,
+// which also bounds every possible height, including the skirt. The
+// skirt duplicates the patch edge, so tile edges are 0, 21, 43 and 64.
+PATCH_FN vec3 patch_tile_distances(float lo, float spacing) {
+    vec3 e = lo + vec3(21.f, 43.f, 64.f) * spacing;
+    return max(vec3(0.f), max(vec3(lo, e.x, e.y), -e));
+}
+
+PATCH_FN uint patch_tile_range(vec3 relative, float spacing, float reach) {
+    float r = reach + 1.f; // leave a metre at the depth-to-march handover
+    vec3 dx = patch_tile_distances(relative.x, spacing);
+    vec3 dz = patch_tile_distances(relative.z, spacing);
+    vec3 x2 = dx * dx;
+    uint mask = 0u;
+    for (uint j = 0u; j < 3u; ++j) {
+        float lim = r * r - dz[j] * dz[j];
+        uint row = (x2.x <= lim ? 1u : 0u) | (x2.y <= lim ? 2u : 0u) | (x2.z <= lim ? 4u : 0u);
+        mask |= row << (3u * j);
+    }
+    return mask;
 }
 
 // For one inward plane, keep tiles with at least one corner inside.

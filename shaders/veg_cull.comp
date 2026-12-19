@@ -224,8 +224,11 @@ void main() {
         if ((uint(pc.lod2.z) & 4u) != 0u) lod = min(lod, 6u) & 6u;
         // Use the foot distance and actual render pixels as in veg.vert,
         // independent of the detail bias and crown's bounding sphere.
-        if (ai.w > 1.5 && lod >= 7u)
-            lod = shrub_stem_level(lod, distance(I.pos_scale.xyz, pc.cam.xyz), s, 2.0 * pc.hiz.y);
+        if (lod >= 3u && ((lod & 1u) != 0u || lod == 8u)) {
+            float foot = distance(I.pos_scale.xyz, pc.cam.xyz);
+            lod = ai.w > 1.5 ? shrub_stem_level(lod, foot, s, 2.0 * pc.hiz.y)
+                             : tree_stem_level(lod, ai.w < 0.5, foot, s, 2.0 * pc.hiz.y);
+        }
         // (VIBE_VEG_FORCE_LOD: one level for all - 0 .. 3 the built meshes, 4 the card, for the trees that have one)
         if (pc.lod2.y > 0.5) {
             uint fl = uint(pc.lod2.y - 0.5);

@@ -395,7 +395,7 @@ void VulkanEngine::update_terrain_patches() {
             continue;
         }
         TerrainPatchState::Instance in{};
-        in.patch = glm::vec4(mn.x, mn.z, TerrainPatchState::kSpacing0 * float(1 << n.level), float(n.level));
+        in.patch = glm::vec4(mn.x, mn.z, TerrainPatchState::kSpacing0 * float(1 << n.level), range);
         // (.yz: the box terrain_patch_cull.comp tests - down to the skirt's foot at the patch's far side)
         in.view = glm::vec4(S.cam_h, b.lo - skirt, b.hi, 0.0f);
         S.list.push_back(in);

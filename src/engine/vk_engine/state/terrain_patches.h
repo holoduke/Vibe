@@ -35,7 +35,7 @@ struct VulkanEngine::TerrainPatchState {
     float range = kRange;
 
     struct Instance {
-        glm::vec4 patch;        // corner x, corner z, vertex spacing, level
+        glm::vec4 patch;        // corner x, corner z, vertex spacing, depth range (metres)
         glm::vec4 view;         // camera height, low (including skirt), high, tile base vertex
     };
 

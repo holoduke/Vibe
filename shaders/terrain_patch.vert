@@ -22,7 +22,7 @@ layout(set=1,binding=1,std430) readonly buffer Patches { PatchData patches[]; };
 // Depth only: the patches are rasterised into a depth picture of their own (reversed depth, no
 // far plane), which the terrain's full-screen pass reads in place of marching.
 
-layout(location = 0) in vec4 inPatch;   // corner x, corner z, vertex spacing (m), level
+layout(location = 0) in vec4 inPatch;   // corner x, corner z, vertex spacing (m), depth range (m)
 layout(location = 1) in vec4 inView;    // camera height, low, high, tile base vertex (zero for a full patch)
 
 #endif
