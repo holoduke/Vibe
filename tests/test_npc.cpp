@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "npc/escape_plan.h"
 #include "npc/gallery.h"
 #include "game/resume.h"
 #include "game/live_archive.h"
@@ -2111,6 +2112,114 @@ TEST_CASE("server: a crater exactly where the commuters turn off the highway - e
 }
 
 // THE CROWD (npc/crowd.h): the rules by themselves.
+TEST_CASE("Frightened pedestrians share exits, prefer nearby cover and can change branch", "[npc][crowd]") {
+    std::vector<npc::Node> links{
+        {"junction",{0,0,0},{1,2,3,4}},
+        {"straight",{0,0,-34},{0}},
+        {"wall",{-8,0,-8},{0}},
+        {"right",{11,0,-12},{0}},
+        {"toward",{0,0,6},{0,5}},
+        {"beyond",{0,0,-40},{4}},
+        {"isolated",{0,0,-12},{}}
+    };
+    npc::escape::Choice plan({0,0,0},{0,0,8},0,7,1);
+    plan.preferred=plan.away;
+    auto cover=[](int i) {return (i==2 || i==5 || i==6) ? 29.f:0.f;};
+    auto choose=[&](int blocked) {
+        auto path=npc::escape::route(links,0,plan,cover,blocked);
+        REQUIRE(path.size()==1);
+        return path.front();
+    };
+    CHECK(choose(-1)==2);
+    CHECK(choose(2)==1);
+    plan.claim(links[2].p,{-8,-8});
+    CHECK(choose(-1)==1);
+    plan.claim(links[1].p,{0,-34});
+    CHECK(choose(-1)==3);
+    int exits[4]{};
+    for (uint32_t id=0;id<30;++id) {
+        npc::escape::Choice runner({0,0,0},{0,0,8},0,id,1);
+        for (int j=1;j<=3;++j) for (int n=0;n<exits[j];++n)
+            runner.claim(links[j].p,npc::escape::flat(links[j].p));
+        auto path=npc::escape::route(links,0,runner,cover);
+        REQUIRE(path.size()==1);
+        REQUIRE(path.front()>=1);
+        REQUIRE(path.front()<=3);
+        ++exits[path.front()];
+    }
+    for (int j=1;j<=3;++j) CHECK(exits[j]>=5);
+}
+
+TEST_CASE("Bus passengers can exit either end of a shelter inside the highway buffer", "[npc][crowd]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    w.set_ground([](float,float){return 0.f;},[](float x,float){return std::abs(x-40.f)>9.f;});
+    w.set_bus({{40,0,0},{675,0,0}},{{0,0,0},{725,0,0}},1);
+    w.populate(11);
+    run(w,.5f);
+    glm::vec3 kerb(0);
+    float yaw=0;
+    std::vector<int> riders;
+    for (int i=0;i<2 && riders.size()<2;++i) {
+        REQUIRE(w.bus_stop(i,kerb,yaw));
+        riders.clear();
+        for (auto& v:w.state())
+            if (!v.hidden && v.kind==npc::Kind::Person && glm::distance(v.pos,kerb)<3.5f)
+                riders.push_back(v.id);
+    }
+    REQUIRE(riders.size()>=2);
+    npc::escape::Platform platform(kerb,{std::sin(yaw),-std::cos(yaw)});
+    const auto source=platform.world(0,-12);
+    npc::Threat t;
+    t.kind=npc::ThreatKind::Shot; t.loud=npc::crowd::kShotDb; t.pos={source.x,1.5f,source.y};
+    w.threat(t);
+    for (int tick=0;tick<76;++tick) {
+        w.update(.05f);
+        for (int id:riders) {
+            const auto q=platform.local(npc::escape::flat(w.state()[id].pos));
+            CAPTURE(id,tick,q.x,q.y);
+            CHECK(q.y>=-.01f);
+        }
+    }
+    int left=0,right=0;
+    for (int id:riders) {
+        const auto q=platform.local(npc::escape::flat(w.state()[id].pos));
+        CAPTURE(id,q.x,q.y);
+        if (q.x>3.f) ++right;
+        if (q.x<-3.f) ++left;
+    }
+    INFO(w.crowd_log());
+    CHECK(left>=1);
+    CHECK(right>=1);
+}
+
+TEST_CASE("People stay behind cover on hearing another shot", "[npc][crowd]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    w.populate(7);
+    run(w,9.f);
+    npc::Threat t;
+    t.kind=npc::ThreatKind::Shot; t.loud=npc::crowd::kShotDb; t.pos={0,1.5f,-17.f};
+    w.threat(t);
+    run(w,12.f);
+    const auto hiding=w.crowd_count().hiding;
+    REQUIRE(hiding>=2);
+    int sheltered=0;
+    w.set_cover([&](glm::vec3 from,glm::vec3 head){
+        CHECK(from==t.pos);
+        CHECK(std::abs(head.y-1.08f)<.2f);
+        ++sheltered;
+        return true;
+    });
+    w.threat(t);
+    run(w,.2f);
+    CHECK(sheltered>=2);
+    CHECK(w.crowd_count().hiding>=hiding);
+    CHECK(sheltered<=48);
+}
+
 TEST_CASE("crowd rules: fear by distance and by what is between, the moods it asks for, decay, spread", "[npc][crowd]") {
     using namespace npc::crowd;
     using npc::Mood; using npc::ThreatKind;

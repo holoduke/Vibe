@@ -1486,6 +1486,8 @@ void World::views(std::vector<View>& out) const {
         //  warp follow the act. Blended, a body that had just sat down slid from where it stood on to the seat with
         //  the seat's clip on it, hips at 10 - 28 m/s - 2026-12-02, VIBE_LOG_NPC_ANIM)
         if (b.kind == Kind::Person && (a.act != b.act || (a.pose == Pose::Sit) != (b.pose == Pose::Sit))) continue;
+        if (b.kind==Kind::Person && (a.traffic.weight>0 || b.traffic.weight>0))
+            b.traffic=game::TrafficPose::blend(a.traffic,b.traffic,t);
         b.pos = glm::mix(a.pos, b.pos, t);
         b.yaw = wrap_pi(a.yaw + wrap_pi(b.yaw - a.yaw) * t);
         b.speed = a.speed + (b.speed - a.speed) * t;
@@ -1714,6 +1716,7 @@ void World::threat(const Threat& t) {
     if (d_->is_replica || !std::isfinite(t.pos.x + t.pos.y + t.pos.z + t.loud)) return;
     d_->threats_in.push_back(t);
 }
+void World::set_cover(std::function<bool(glm::vec3,glm::vec3)> obscured) { d_->cover=std::move(obscured); }
 void World::set_hearing(std::function<float(glm::vec3, glm::vec3)> loss_db) { d_->hearing = std::move(loss_db); }
 void World::set_bodies(const std::vector<Body>& in) {
     Impl& w = *d_;

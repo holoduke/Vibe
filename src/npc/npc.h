@@ -567,6 +567,7 @@ public:
     // What is between a threat and somebody's ear: the dB it takes (the game: the sound environment's
     // probe, engine/sound_occlusion.h). Without it every line is clear.
     void set_hearing(std::function<float(glm::vec3 from, glm::vec3 ear)> loss_db);
+    void set_cover(std::function<bool(glm::vec3 threat,glm::vec3 head)> obscured);
     // The bodies lying in the world now (the game's ragdolls; the same id for the same body): a new one
     // is somebody fallen - after a while the curious gather round it; one no longer there is taken away
     // - they go back to their day.

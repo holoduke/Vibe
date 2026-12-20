@@ -690,6 +690,15 @@ void VulkanEngine::npc_tick(float dt) {
             if (r.what & sound_occl::kInRoom) { lo -= sound_occl::kRoom.lo_db; hi -= sound_occl::kRoom.hi_db; }
             return std::max(0.0f, 0.5f * (lo + hi));
         });
+        npc_->set_cover([this](glm::vec3 threat,glm::vec3 head) {
+            const auto ray=threat-head;
+            const float length=glm::length(ray);
+            // Leave both ends clear. A muzzle or impact resting against a
+            // wall should not make every point on its own side count as cover.
+            if (!physics_ || length<1.f) return false;
+            const auto dir=ray/length;
+            return physics_->raycast_static(head+dir*.1f,dir,length-.45f).hit;
+        });
         if (!npc_->load_site("assets/places/service_station/gasstation.nav", station_pos_))
             log::warnf("[npc] assets/places/service_station/gasstation.nav missing - no people at the station (blender -b --python tools/gasstation/make_gasstation.py)");
         npc::Road road;
@@ -2509,7 +2518,7 @@ void VulkanEngine::npc_pose(float dt) {
         }
         if (crawling) armed = holstering = false;
         const bool hiding = npc::mood_of(v.mood) == npc::Mood::Hide && v.pose == npc::Pose::Stand && v.act == npc::Act::None;
-        if (armed) {
+        {
             // Blend down and rise without leaking the previous occupant's pose
             // when a visible body slot is reassigned.
             static float duck[kNpcBodies]{};
@@ -2518,9 +2527,10 @@ void VulkanEngine::npc_pose(float dt) {
             const float target = hiding ? 1.0f : 0.0f;
             if (a.fresh_pose || owner[slot] != int(a.id)) duck[slot] = target;
             owner[slot] = int(a.id);
-            duck[slot] += std::clamp(target - duck[slot], -4.5f * dt, 6.0f * dt);
-            in.crouch = duck[slot];
-        } else if (hiding) in.crouch = 1.0f;
+            const float down = armed ? 6.f : 3.8f + 1.55f * npc::crowd::hash01(v.id,29u);
+            duck[slot] += std::clamp(target - duck[slot], -4.5f * dt, down * dt);
+            in.crouch = std::max(in.crouch,duck[slot]);
+        }
         a.unarmed = !armed;
         g_holster[size_t(body_of[k])] = (npc::is_police(v.look) && !pistol_gltf_[0].empty()) ? ((armed && npc::Item(v.item & 15) != npc::Item::Rifle) ? uint8_t(2) : uint8_t(1)) : uint8_t(0);
         if (!armed) in.held = anim::HeldItem::None;     // (nothing in the hands)
@@ -3113,9 +3123,20 @@ void VulkanEngine::npc_pose(float dt) {
                     }
                 }
             }
-            if (escaping && outside && !in_car && !aims) {
+            if (in.traffic.prepare>0 && in.traffic.weight>0 && !in_car && !aims) {
+                // Pick up the oncoming car before planting, then find the
+                // landing as the shoulders turn through the evasive step.
+                const float seek=std::clamp((in.traffic.time-in.traffic.prepare)/.32f,0.f,1.f);
+                const auto look=glm::mix(in.traffic.danger,glm::vec2(std::sin(v.yaw),-std::cos(v.yaw)),seek);
+                at=head+glm::vec3(look.x*3.f,-.35f-.36f*seek,look.y*3.f);
+                wt=3.5f*in.traffic.weight;
+                what=42;
+            } else if (escaping && outside && !in_car && !aims) {
                 // Look through a bend before the hips finish turning.
                 // A bystander or a parked car no longer grabs the gaze.
+                const auto glance=npc::manner_of(v.mood);
+                if (std::abs(escape_turn)<.23f && (glance==2 || glance==3))
+                    escape_turn=glance==2 ? 1.08f : -1.08f;
                 const float yaw=v.yaw+escape_turn;
                 at=head+glm::vec3(3.f*std::sin(yaw),-.21f-.32f*std::abs(escape_turn),-3.f*std::cos(yaw));
                 wt=3.6f;

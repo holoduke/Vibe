@@ -49,10 +49,37 @@ void CharacterAnimator::traffic_layer(const CharacterAnimationInput& in) {
     const glm::vec2 right(std::cos(in.facing_yaw),std::sin(in.facing_yaw));
     const glm::vec2 push=p.impulse/std::max(.01f,glm::length(p.impulse));
     const float across=glm::dot(push,right), ahead=glm::dot(push,glm::vec2(right.y,-right.x));
-    bend(Role::Spine,side*g.roll+.20f*across*recoil,Z);
-    bend(Role::Spine1,-w*(p.struck ? g.pitch-.22f:g.pitch)+.23f*ahead*recoil,X);
+    // Compress onto the outside leg before pushing across the lane.
+    // Keep both animated ankle positions and orientations through the dip.
+    const bool avoiding=!p.struck && p.prepare>0;
+    const float plant=avoiding ? w*(1.f-smooth((t-p.prepare)/.19f)) : 0.f;
+    const float launch=avoiding ? w*smooth((t-p.prepare)/.13f)*(1.f-smooth((t-p.prepare-.14f)/.28f)) : 0.f;
+    const float lean=p.side*glm::dot(right,glm::vec2(p.danger.y,-p.danger.x));
+    if (plant>.001f && in.grounded && in.injury.weight<=0.f) {
+        const auto& sk=set_.runtime->skeleton();
+        const int hips=rig[Role::Hips];
+        const int thighs[]={rig[Role::LeftUpLeg],rig[Role::RightUpLeg]};
+        const int knees[]={rig[Role::LeftLeg],rig[Role::RightLeg]};
+        const int feet[]={rig[Role::LeftFoot],rig[Role::RightFoot]};
+        if (std::min({hips,thighs[0],thighs[1],knees[0],knees[1],feet[0],feet[1]})>=0) {
+            const glm::vec3 ankles[]={glm::vec3(model_[feet[0]][3]),glm::vec3(model_[feet[1]][3])};
+            const glm::quat rotations[]={model_rotation(feet[0]),model_rotation(feet[1])};
+            const auto shift=plant*glm::vec3(-.042f*lean,-.068f-.032f*p.urgency,.021f);
+            const int parent=sk.parents[hips];
+            pose_[hips].t+=parent<0 ? shift : glm::inverse(model_rotation(parent))*shift;
+            fk();
+            for (int i=0;i<2;++i) {
+                const glm::vec3 pole(i ? .15f:-.15f,.03f,-1.f);
+                fit_limb(thighs[i],knees[i],feet[i],ankles[i],&pole);
+                rotate_in_model(feet[i],rotations[i]*glm::inverse(model_rotation(feet[i])));
+            }
+            fk();
+        }
+    }
+    bend(Role::Spine,side*g.roll+.20f*across*recoil+lean*(.10f*plant-.11f*launch),Z);
+    bend(Role::Spine1,-w*(p.struck ? g.pitch-.22f:g.pitch)+.23f*ahead*recoil-.13f*plant-.07f*launch,X);
     bend(Role::Spine2,side*g.turn*(1.f-.4f*load*(1.f-catch_up)),Y);
-    bend(Role::Neck,-side*(g.turn+.22f),Y);
+    bend(Role::Neck,-side*(g.turn+.22f)+.16f*side*launch,Y);
     bend(Role::Head,-w*.10f-.11f*load*catch_up,X);
     fk();
     if (in.held!=HeldItem::None || in.hold_hands || in.rest_hands) return;
@@ -66,6 +93,13 @@ void CharacterAnimator::traffic_layer(const CharacterAnimationInput& in) {
         glm::vec3 goal=glm::vec3(model_[arm][3])+(guard
             ? glm::vec3(sign*.09f,g.guard-.25f,-.33f)
             : glm::vec3(sign*g.reach,-.27f,p.struck ? .06f:-.13f));
+        if (avoiding) {
+            // Forearm up on the side of the car, other arm swings wide as
+            // the takeoff leg unloads, then both return to the running pose.
+            const float shield=plant+.62f*launch;
+            if (guard) goal+=glm::vec3(-sign*.09f,.18f,-.08f)*shield;
+            else goal+=glm::vec3(sign*.16f,.12f,.25f)*launch;
+        }
         if (p.struck) {
             const float open=load*smooth((t-.035f)/.14f)*(1.f-smooth((t-.23f)/.32f));
             goal+=open*(guard ? glm::vec3(-sign*.08f,.095f,-.06f)

@@ -12,6 +12,16 @@ An ordinary cruising car asks the road graph for a way past the stopped vehicle 
 
 The `[trafficjamfix]` simulations cover a blocked road, three drivers in sequence, a vehicle detected only by the guard, an ambulance ahead of a commuter, a short stop and a signal. The `[vehicle_space]` tests check that a stationary siren cannot hide a moving one.
 
+## Escapes and evasive steps
+
+A frightened civilian weighs the first turn and the hiding place together. [Escape planning](../../src/npc/escape_plan.h) searches up to 256 reachable nodes within 92 metres of travel, penalises approaches to danger and discounts routes and destinations already chosen by nearby people. [Crowd movement](../../src/npc/npc_crowd.cpp) samples both flanks on open ground. Bus passengers can leave along the front of the shelter and round either end of the glass, even inside the highway buffer used for hikers. A blocked runner tries a different branch after one second.
+
+The authority checks the line from a crouching head to the danger against static geometry. Walkers share the result for a given node and threat during a step. Each route can use up to six new checks from the shared budget of 48 for hearing and cover. If the danger persists behind a wall, a person already crouched can stay there. A safe route or a clear line out may be unavailable.
+
+[Vehicle approach](../../src/engine/vk_engine/car_hits.cpp) predicts contact along the actual direction of travel. For a driven vehicle, [the evasive step](../../src/game/traffic_step.h) uses the warning time to plan a weight shift, checks both sides when the nearer exit is blocked, then brakes at the landing. The host and single-player renderer interpolate the pose and [fit the knees and arms](../../src/anim/injury_layer.cpp) over the current stride. Network peers receive the existing locomotion and mood stream. The short vehicle reaction has no dedicated network message.
+
+The `[crowd]`, `[pedestrian]` and `[hit]` tests exercise route choice, shelter, highway stops and both blocked and open exits. The animation suite checks planted ankles, joint lengths and both directions of the manoeuvre.
+
 ## Pedestrians around vehicles
 
 Paths and free escapes now use `World::Impl::walk_toward` for acceleration, foot speed, crowd separation, turning and pose transitions. A free escape still chooses its destination from the terrain and checks the ground height after the step. The motion matcher predicts the new turn from the runner's movement and directs the gaze through the bend.

@@ -464,6 +464,7 @@ struct World::Impl {
     struct Src { glm::vec3 p; float t0, full, last; };      // where threats came from lately (crowd_threats: a burst, a gun that goes on)
     std::vector<Src> srcs;
     int n_threats = 0, n_probes = 0;
+    std::function<bool(glm::vec3,glm::vec3)> cover; // static obstruction between a threat and a crouching head
     // (crowd_flee: what is between the threat and a hiding place, asked once a step per place - all who flee the same
     //  blast share it; it was asked again for each of them: 70 people at the station, 4 places each, a 25 - 33 ms frame)
     std::vector<float> flee_heard;
