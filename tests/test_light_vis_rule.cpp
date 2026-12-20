@@ -387,6 +387,47 @@ TEST_CASE("Distant search reuse always alternates on the next visit to a traced 
                     CHECK(clear_cone_turn(x,y,f) != clear_cone_turn(x,y,f+4));
 }
 
+TEST_CASE("A carried blocker distance is searched afresh on one visit in four", "[lightvis]") {
+    using namespace lighting_policy;
+    for (int x = 0; x < 40; x += 3)
+        for (int y = 0; y < 40; y += 5)
+            for (int f = 0; f < 64; ++f) {
+                if (!traced({x,y}, f)) continue;
+                // (a traced pixel comes round every four frames: of four visits in a row exactly one searches)
+                int fresh = 0;
+                for (int v = 0; v < 4; ++v) fresh += blocker_reuse_turn(x, y, f + 4 * v) ? 0 : 1;
+                CHECK(fresh == 1);
+            }
+    // (a block keeps one answer over the four frames in which its pixels are traced once each)
+    for (int f = 0; f < 64; f += 4)
+        for (int k = 1; k < 4; ++k) CHECK(blocker_reuse_turn(9, 17, f) == blocker_reuse_turn(15, 23, f + k));
+    // (neighbouring blocks do not all search in the same frames)
+    CHECK(blocker_reuse_turn(0, 0, 0) != blocker_reuse_turn(8, 0, 0));
+    CHECK(blocker_reuse_turn(0, 0, 0) != blocker_reuse_turn(0, 8, 0));
+}
+
+TEST_CASE("A carried blocker distance waits 16 frames after a camera cut or a sun move", "[lightvis]") {
+    const int budget = 7 | kBlockerReuse;
+    for (std::uint64_t f = 0; f < 16; ++f) CHECK(settle_blocker_reuse(budget, f) == 7);
+    CHECK(settle_blocker_reuse(budget, 16) == budget);
+    CHECK(settle_blocker_reuse(budget, 1000) == budget);
+    // (the engine's own bits never come from VIBE_LIGHT_BUDGET: the lamp pick is added, so a second 128 would carry)
+    const int env = 511 & ~kEngineBudgetBits;
+    CHECK((env & kLampPick) == 0);
+    CHECK(((env + kLampPick) & kBlockerReuse) == kBlockerReuse);
+    CHECK(((env + kLampPick) & kLampPick) == kLampPick);
+}
+
+TEST_CASE("Only a real blocker distance is carried", "[lightvis]") {
+    using namespace lighting_policy;
+    CHECK(blocker_reusable(0.4f, 12.f, 200.f));
+    CHECK(blocker_reusable(0.f, 200.f, 200.f));
+    CHECK_FALSE(blocker_reusable(-1.f, 12.f, 200.f));        // the sun was not asked there
+    CHECK_FALSE(blocker_reusable(0.f, 6.0e4f, 200.f));       // nothing was found
+    CHECK_FALSE(blocker_reusable(0.5f, 3.0e4f, 200.f));      // a join of a hit and "nothing found"
+    CHECK_FALSE(blocker_reusable(0.5f, 0.f, 200.f));         // no record
+}
+
 TEST_CASE("Only calm distant cells extend their feed period within the cache lifetime", "[lightvis][gicache]") {
     using namespace lighting_policy;
     const int flags = (65 << 24) | 8192;

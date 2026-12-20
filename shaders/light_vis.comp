@@ -45,13 +45,13 @@ layout(set = 0, binding = 41, std430) readonly buffer LvTiles {
 #include "dl_rays.glsl"
 #include "dl_vis.glsl"
 
-// Validate once for empty blocker searches and fully open distant AO.
-// Alternate whole 8x8 blocks every four phases, so every traced position
-// gets a fresh search on the next visit. The join keeps the other phases.
+// Validate once for empty blocker searches, fully open distant AO and a carried
+// blocker distance. The callers alternate whole 8x8 blocks (clear_cone_turn,
+// blocker_reuse_turn), so every traced position gets a fresh search in turn.
+// The join keeps the other phases.
 bool lv_stable_history(ivec2 px, vec2 uv, vec3 world, vec3 normal, out vec4 a, out vec4 b,
                        out float previous_depth, out bool tight) {
     int frame = scene.rt_flags.w;
-    if (!clear_cone_turn(px.x, px.y, frame)) return false;
     vec4 clip = pc.prev_vp * vec4(world, 1.0);
     if (clip.w <= 0.0) return false;
     vec2 prev = clip.xy / clip.w * 0.5 + 0.5;
@@ -134,9 +134,15 @@ void main() {
     vec4 lastA, lastB;
     float previous_depth;
     bool tight;
-    bool stable = quarter && (int(scene.render_budget.z) & 4) != 0 &&
-        foliage && !person && rq_leaf_mode() == 3 && S.cam_dist > 100.0 &&
+    int  frame = scene.rt_flags.w;
+    bool want_clear = quarter && (int(scene.render_budget.z) & 4) != 0 &&
+        foliage && !person && rq_leaf_mode() == 3 && S.cam_dist > 100.0 && clear_cone_turn(px.x, px.y, frame);
+    // (the blocker distance of an earlier visit: not under Ray Reconstruction, whose search changes every frame)
+    bool want_block = quarter && (int(scene.render_budget.z) & 256) != 0 && !person &&
+        (scene.rt_flags.x & 2) == 0 && blocker_reuse_turn(px.x, px.y, frame);
+    bool history = (want_clear || want_block) &&
         lv_stable_history(px, uv, world_pos, N, lastA, lastB, previous_depth, tight);
+    bool stable = want_clear && history;
 
     // The sun (the lighting pass's rule for asking: its shadow_on).
     vec3  L = normalize(scene.sun_direction.xyz);
@@ -151,7 +157,10 @@ void main() {
                       S.cam_dist > 180.0 && tight && lastA.yzw == vec3(1.0) &&
                       lv_clear_patch(px, previous_depth, N);
         if (coarse) shadow = 0.0;
-        else dl_sun_trace(S, ndl_raw, reuse_clear, shadow, sun_tint);
+        else {
+            float reuse_t = want_block && history && !reuse_clear && blocker_reusable(lastA.x, lastB.w, 200.0) ? lastB.w : -1.0;
+            dl_sun_trace(S, ndl_raw, reuse_clear, reuse_t, shadow, sun_tint);
+        }
     }
 
     float ao = 1.0;

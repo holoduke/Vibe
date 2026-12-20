@@ -4393,6 +4393,7 @@ private:
     glm::vec4 previous_lamps_[24]{};
     glm::vec3 previous_budget_sun_{};
     uint64_t previous_budget_frame_ = ~uint64_t(0);
+    uint64_t budget_reset_frame_ = 0;      // (the last camera cut or sun move: budget bit 256 waits 16 frames after it - light_vis_rule.h)
     // Previous frame's jitter (NDC-half-extent units, same convention
     // as FrameView::jitter). Used to compute (cur_jitter − prev_jitter)
     // in the shader so motion vec output excludes the per-frame jitter

@@ -665,6 +665,7 @@ struct RtSettings {
         bool  terrain_height_cache = true;
         bool  terrain_water_grid = true;
         bool  adaptive_lighting = true;
+        int   light_budget_off = 0;      // (not saved: budget bits left out for a measurement - gfx_quality.cpp VIBE_PROF_SWEEP "cost:")
         // The baked ground texture (vk_engine/terrain_bake.cpp): the ground's material read from
         // pictures kept round the camera instead of worked out per pixel. With the patches only.
         bool  terrain_bake               = true;

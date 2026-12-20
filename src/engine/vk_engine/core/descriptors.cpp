@@ -35,6 +35,7 @@
 #include "engine/spirv_layout.h"
 #include "engine/vk_pipelines.h"
 #include "engine/log.h"
+#include "engine/light_vis_rule.h"
 
 #include "engine/vk_engine/state/terrain_patches.h"
 #include "engine/terrain.h"
@@ -1447,12 +1448,17 @@ void VulkanEngine::update_scene_ubo() {
     // scene slots, never indices in the light tree (those reorder every frame).
     static const int budget_mask = [] {
         const char* e = std::getenv("VIBE_LIGHT_BUDGET");
-        return e ? std::clamp(std::atoi(e), 0, 31) : 7;
+        // (the engine's own bits are left out: the lamp pick is added to the float below, so 128 + 128 would carry)
+        return e ? std::clamp(std::atoi(e), 0, 511) & ~vibe::lv::kEngineBudgetBits
+                 : 7 | vibe::lv::kBlockerReuse;      // (256: a carried blocker distance, light_vis.comp - docs/LIGHTING_PERFORMANCE.md)
     }();
-    int budget = rt_.adaptive_lighting ? budget_mask : 0;
+    int budget = rt_.adaptive_lighting ? (budget_mask & ~rt_.light_budget_off) : 0;
     const bool continuous = prev_view_proj_valid_ && frame_number_ > 0 && previous_budget_frame_ == frame_number_ - 1;
-    if (!continuous || glm::distance(previous_budget_sun_, glm::vec3(data.sun_direction)) > 0.001f)
+    if (!continuous || glm::distance(previous_budget_sun_, glm::vec3(data.sun_direction)) > 0.001f) {
         budget &= ~4;
+        budget_reset_frame_ = frame_number_;
+    }
+    budget = vibe::lv::settle_blocker_reuse(budget, frame_number_ - budget_reset_frame_);
     previous_budget_frame_ = frame_number_;
     previous_budget_sun_ = glm::vec3(data.sun_direction);
     uint32_t stable = 0;

@@ -15,6 +15,22 @@ int canopy_indirect(int n, float range) {
 bool clear_cone_turn(int x, int y, int frame) {
     return (((x >> 3) ^ (y >> 3) ^ (frame >> 2)) & 1) == 0;
 }
+// A blocker distance found on an earlier visit stands in for the wide search
+// on three visits in four. A traced pixel is visited every four frames, so
+// each 8x8 block searches afresh every sixteen. Without Ray Reconstruction the
+// search's rays are tied to the place, so a new search of a still scene finds
+// the same distance; only a moving caster's penumbra width can lag. The
+// carried distance never shortens the shadow rays (dl_vis.glsl kShadowTMax),
+// and after a camera cut or a sun move the engine holds the bit off for 16
+// frames (light_vis_rule.h settle_blocker_reuse).
+bool blocker_reuse_turn(int x, int y, int frame) {
+    return ((((x >> 3) + 2 * (y >> 3)) + (frame >> 2)) & 3) != 0;
+}
+// A carried distance is used only when it is a real one. The record holds
+// 60 km for "nothing found", and a join of that with a hit is neither.
+bool blocker_reusable(float shadow, float distance, float reach) {
+    return shadow >= 0.0 && distance > 0.0 && distance <= reach;
+}
 
 // Only calm cells can lengthen their refresh interval. Leave short user
 // periods alone. Odd periods visit every direction in the 32-frame sequence.

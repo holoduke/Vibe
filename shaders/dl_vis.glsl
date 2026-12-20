@@ -106,7 +106,9 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 rel_pos, vec3 N, int ma
 // The sun's shadow: `shadow` 0 = in the sun .. 1 = blocked, `sun_tint` the hue the leaves on the way let
 // through (luminance 1), and g_sun_blocker_t (dl_rays.glsl) the distance to what blocks it.
 // Called only where the caller's rule says the sun can reach (N.L > 0.04, or a leaf).
-void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, out vec3 sun_tint) {
+// `reuse_t` > 0: the blocker distance a visibility pass found for this surface a few frames ago; the wide
+// search is left out and that distance sets the penumbra (light_vis.comp, lighting_budget.glsl blocker_reuse_turn).
+void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out float shadow, out vec3 sun_tint) {
     vec3  world_pos = S.world_pos, wp_safe = S.wp_safe, N = S.N, Ng = S.Ng;
     float cam_dist = S.cam_dist;
     int   material_id = S.material_id;
@@ -219,6 +221,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
         // For a point sun every disk sample is the same ray.
         if (base_softness == 0.0) n_block = 1;
         if (reuse_clear) n_block = 0;
+        if (reuse_t > 0.0) { n_block = 0; sum_t = reuse_t; hits = 1; }
         // A single ranging ray at the rim of a nearby awning used to
         // alternate between a close hit and a 50 m fallback. Keep its
         // direction fixed. Visibility still samples the disc every frame.
@@ -251,7 +254,9 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
         // unconditionally, never gated on a blocker hit).
         {
             float avg_t = (hits > 0) ? (sum_t / float(hits)) : 50.0;
-            float kShadowTMax = max(towerReach, clamp(avg_t * 4.0, 20.0, 200.0));
+            // (a carried distance sets the penumbra only: the rays reach as far as after an empty search - a stale
+            //  near blocker that has moved away must not cut them short of the building or crown behind it)
+            float kShadowTMax = max(towerReach, clamp((reuse_t > 0.0 ? 50.0 : avg_t) * 4.0, 20.0, 200.0));
             float t_norm = avg_t * 0.1;
             float curve_exp = mix(1.0, 3.0,
                                   clamp(scene.rt_params2.w, 0.0, 1.0));

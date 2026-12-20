@@ -877,7 +877,7 @@ void dl_main(ivec2 frag, float z_buf) {
             shadow = lv_a.x;
             sun_tint = lv_tint_unpack(lv_a.zw);
             g_sun_blocker_t = lv_b.w >= 5.9e4 ? 1e9 : lv_b.w;
-        } else dl_sun_trace(dls, ndl_raw, false, shadow, sun_tint);      // (dl_vis.glsl: the blocker search and the shadow rays)
+        } else dl_sun_trace(dls, ndl_raw, false, -1.0, shadow, sun_tint);      // (dl_vis.glsl: the blocker search and the shadow rays)
     }
 
     // Terrain receivers: sample the baked terrain shadow texture (covers

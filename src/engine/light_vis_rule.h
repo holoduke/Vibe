@@ -18,6 +18,16 @@ constexpr int kLampPick = 128;
 constexpr int terrain_shadow_flags(bool capable, bool share, bool lone) {
     return capable ? (share ? kTerrainShare : 0) | (lone ? kTerrainLone : 0) : 0;
 }
+// The render_budget.z bits the engine sets itself, never VIBE_LIGHT_BUDGET (the lamp pick is ADDED to the float).
+constexpr int kEngineBudgetBits = kTerrainShare | kTerrainLone | kLampPick;
+// Budget bit 256: a carried blocker distance (light_vis.comp, lighting_budget.glsl blocker_reuse_turn). A record
+// is only worth carrying if it was searched under this sun from this view: after a camera cut or a sun move every
+// visit searches afresh for 16 frames (by then each traced pixel has searched four times), not only on the one frame.
+constexpr int kBlockerReuse = 256;
+constexpr std::uint64_t kBlockerReuseSettle = 16;
+constexpr int settle_blocker_reuse(int budget, std::uint64_t frames_since_reset) {
+    return frames_since_reset < kBlockerReuseSettle ? budget & ~kBlockerReuse : budget;
+}
 constexpr int gi_period_bits(int period) {
     return ((period < 5 ? 5 : period > 127 ? 127 : period) | 1) << 24;
 }
