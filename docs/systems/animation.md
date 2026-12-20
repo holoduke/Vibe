@@ -48,6 +48,35 @@ The `[transitions]` tests exercise changes of swing axis, variable frame times, 
 clock jumps, interrupted crouches and reversals. On the shipped rig at 120 Hz, peak
 neck speed relative to the hips during the crouch change fell from 7.10 to 1.28 m/s.
 
+## Pedestrian walks
+
+Ordinary pedestrians have four extra walks selected by their persistent
+identity. The choice lives in `person_style.h` alongside posture and breathing.
+In `npc_world.cpp`, looks 0, 5, 6 and 7 use it. The brisk, relaxed, pockets
+and phone loops keep their own poses. Player characters, escorts, injured
+walkers, armed characters and people fleeing use their existing animations.
+
+| Walk | Visible movement |
+| --- | --- |
+| Stroll | Slower cadence, longer strides and low hands that trail the shoulders |
+| Purposeful | Shoulder drive, higher steps and more bend at the leading elbow |
+| Compact | Shorter steps, softer knees and a smaller arm swing |
+| Loose | More weight over the supporting hip, with a delayed forearm swing |
+
+`anim/walk_style.h` defines the profiles. The matcher still picks the steps.
+Playback rate and stride length change together so walkers stay on their
+planned path. The effect eases through acceleration, corners and arrivals.
+The foot solver adds clearance to the swinging leg, then shifts the pelvis
+after both ankle targets are fixed. The upper body follows ankle separation
+and contact, with the neck countering shoulder rotation. The existing hand
+constraints and wall response still apply. The two nearest animation detail
+levels evaluate the walks. No extra clip sampling or ground queries are needed.
+
+Run the `[walkstyle]` tests for cadence, sway, arm travel, planted feet,
+turns, stops and busy hands. In the game, use
+`VIBE_NPC_CAM=walk5,3.15,-47,1.14,.95` with `VIBE_LOG_NPC=1` to see the
+selected gait in the log.
+
 ## Relaxed movement
 
 In `life_layers.cpp`, the character's smoothed pace blends standing weight shifts into walking. The chest follows the head into a glance. A person's breathing rhythm and posture persist as they start running.

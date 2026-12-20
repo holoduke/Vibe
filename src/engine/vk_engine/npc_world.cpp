@@ -2047,7 +2047,7 @@ void VulkanEngine::npc_pose(float dt) {
         }
         // WHAT IT PLAYS. Most of what the station's people do is a clip made for it, round and
         // round (docs/animation/actions.md): at the bar, eating or talking at a table, a
-        // cashier, somebody standing about some way of his own, and four ways of walking
+        // cashier, somebody standing about some way of his own, and four walking loops
         // besides the plain one. `loop_nm`: that clip, or null (the plain walk and stand, the
         // plain seat).
         const anim::IAnimationRuntime& rtm0 = *anim_set_.runtime;
@@ -2065,6 +2065,11 @@ void VulkanEngine::npc_pose(float dt) {
         // restlessness of its own. All from the body's number: the same person every time.
         const uint32_t who_id = a.id * 7919u;
         const anim::PersonStyle who = anim::person_style(who_id);
+        // Keep the four authored loops, including both occupied-hand poses.
+        // Ordinary walkers and the former second relaxed slot use the matcher.
+        static const char* kWalkClip[8] = { nullptr, "walk_brisk", "walk_relaxed", "walk_pockets",
+                                            "walk_phone", nullptr, nullptr, nullptr };
+        const char* walk_loop = kWalkClip[v.look % 8];
         // A second clip over part of the body (the animator's clip layer), and which hands are
         // free for a fidget (1 left, 2 right).
         const char* layer_nm = nullptr;
@@ -2150,10 +2155,6 @@ void VulkanEngine::npc_pose(float dt) {
             static const char* kTalk[3] = { "table_talk", "table_idle", "table_drink" };
             static const char* kTill[3] = { "cashier", "cashier_take", "cashier_idle" };
             static const char* kLook[5][2] = { { nullptr, nullptr }, { "look_crossed", "look_around" }, { "look_hips", "look_hips" }, { "look_phone", "look_watch" }, { "look_far", "look_far" } };
-            // (2 was "walk_tired" and 6 "walk_swagger" until 2026-11-26: a shuffle at 0.57 m/s with the
-            //  body hanging, and a walk with the arms held wide of the body - the two that read as
-            //  the walking dead. Both clips are still in the set; nobody walks them.)
-            static const char* kWalkClip[8] = { nullptr, "walk_brisk", "walk_relaxed", "walk_pockets", "walk_phone", "walk_relaxed", nullptr, nullptr };
             auto have = [&](const char* nm) { return nm && rtm0.find_clip(nm) >= 0; };
             vibe::fn_part([&] {
             if (v.pose == npc::Pose::Sit) {
@@ -2266,7 +2267,7 @@ void VulkanEngine::npc_pose(float dt) {
                 // (a way of walking of its own once it is under way: its first and last steps are
                 //  the plain walk's, which has starts and stops - a walking clip slowed to a
                 //  third of its pace is a body wading)
-                loop_nm = kWalkClip[v.look % 8]; loop_walk = loop_nm != nullptr;
+                loop_nm = walk_loop; loop_walk = loop_nm != nullptr;
             }
             });
             if (kShow && v.pose != npc::Pose::Walk && v.pose != npc::Pose::Run && !loop_seat) loop_nm = kShow;
@@ -2990,12 +2991,22 @@ void VulkanEngine::npc_pose(float dt) {
         if ((a.dress & (kDressGeneral | kDressEscort)) && near_[k].d < 26.f) a.lod = 0;
         else if (a.lod < 2 && chr_occl_hidden(a.id)) a.lod = 2;
         in.dt = dt;
-        in.variation = a.id * 7919u;
+        in.variation = who_id;
+        // A loop also owns its transitions through turns and arrivals.
+        if (!walk_loop && !kNoLife && a.unarmed && !escaping && !wounded && !reacting && !a.die &&
+            near_[k].car < 0 && v.kind == npc::Kind::Person && v.pose == npc::Pose::Walk &&
+            v.act == npc::Act::None && !(a.dress & kDressEscort))
+            in.walk_style = who.walk;
         // (VIBE_LOG_NPC: what each body that is shown plays - a clip by its name, or which of the animator's own poses)
         if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg && frame_number_ % 300 == 0) {
             const char* plays = in.seated ? (near_[k].car >= 0 ? (near_[k].seat == 0 ? "the driver's pose" : "the passenger's pose") : "the seat pose")
                               : in.action_clip >= 0 ? rtm.clip(in.action_clip).name.c_str()
-                              : run ? "the motion-matched run" : v.pose == npc::Pose::Walk ? "the motion-matched walk" : "the motion-matched stand";
+                              : run ? "the motion-matched run"
+                              : in.walk_style == anim::WalkStyle::Stroll ? "stroll"
+                              : in.walk_style == anim::WalkStyle::Purposeful ? "purposeful walk"
+                              : in.walk_style == anim::WalkStyle::Compact ? "compact walk"
+                              : in.walk_style == anim::WalkStyle::Loose ? "loose walk"
+                              : v.pose == npc::Pose::Walk ? "the motion-matched walk" : "the motion-matched stand";
             log::infof("[npc]   plays: %s %d (pose %d style %d look %d, %.0f m off) - %s at %.2f s%s%s%s; gesture %d (%.2f), head %.2f / %.2f rad (mode %d)", near_[k].car >= 0 ? "in car" : "person", near_[k].car >= 0 ? near_[k].car : int(v.id),
                        int(v.pose), int(v.style), int(v.look), double(near_[k].d), plays, in.action_clip >= 0 ? double(in.action_time) : 0.0,
                        in.action_mirror ? ", mirrored" : "", layer_nm ? ", over part of the body: " : "", layer_nm ? layer_nm : "",

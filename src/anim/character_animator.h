@@ -623,6 +623,7 @@ struct CharacterAnimationInput {
     //   round and round and let go for a moment where it wraps.
     // action_mirror: the action clip is played left for right.
     float     individuality = 0.0f;
+    WalkStyle walk_style = WalkStyle::Natural;  // civilian locomotion only
     // presence 0 .. 1: standing tall (posture.h upright_turns) - a straight back, an open chest, the shoulders back, the
     //   chin level - on top of whatever is played. The local player in a talk; 0 = as the takes stand.
     float     presence = 0.0f;
@@ -1006,6 +1007,8 @@ private:
         glm::quat arm[2][4]{};           // before the hands are fitted to carried objects
         float pace=-1.f, chest=0.f, chest_v=0.f;
         bool following=false;
+        WalkStyle walk=WalkStyle::Natural;
+        float weight=0.f, support=0.f, support_v=0.f;
     } motion_;
     float wall_[2]{}, bump_=0.f, bump_v_=0.f, queue_=0.f;
     int recovery_side_=0;

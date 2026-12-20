@@ -234,6 +234,19 @@ void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt,
     const float own=std::clamp(in.individuality,0.f,1.f);
     const float style=(style_.phase-.5f)*own;
     const float step=motion_.step.x;
+    const WalkProfile gait=walk_profile(motion_.walk);
+    const float personal=motion_.walk==WalkStyle::Natural ? 0.f : motion_.weight;
+    if (personal>0.f) {
+        // Counter the leading leg with the opposite shoulder. The neck
+        // absorbs most of the turn so the eyes keep their target.
+        const float w=personal*relaxed;
+        const float twist=gait.twist*step*w;
+        const float roll=-gait.roll*motion_.support*w;
+        const float pitch=gait.pitch*w;
+        rotate_in_model(rig[Role::Spine],rot_z(roll)*rot_x(.6f*pitch));
+        rotate_in_model(rig[Role::Spine2],glm::angleAxis(twist,kY)*rot_x(.4f*pitch));
+        rotate_in_model(rig[Role::Neck],rot_x(-.82f*pitch)*rot_z(-.75f*roll)*glm::angleAxis(-.83f*twist,kY));
+    }
     const auto response=[&](float tau) {
         return continuous && relaxed>1e-3f ? std::exp(-dt/(tau*relaxed)) : 0.f;
     };
@@ -251,8 +264,17 @@ void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt,
         const float room=s*(at(hand).x-at(Role::Hips).x)-.24f;
         const float excess=std::min(room,s*d.x-.055f);
         const float spread=std::clamp(excess*1.65f,0.f,.32f);
-        const float swing=s*step*(.11f+.045f*style*s);
-        const float bend=.085f+.09f*std::max(0.f,s*step)+.035f*style*s;
+        const float forward=std::max(0.f,s*step);
+        float swing=s*step*(.11f+.045f*style*s);
+        float bend=.085f+.09f*forward+.035f*style*s;
+        if (personal>0.f) {
+            // The forearm trails through the passing pose, then folds as
+            // the wrist comes forward. Leave room for a wall or a passerby.
+            const float space=1.f-std::max(wall_[i],std::max(0.f,s*balance_.squeeze));
+            const float trail=std::clamp(motion_.rate.x*gait.lag,-.42f,.42f);
+            swing+=personal*space*s*gait.swing*(step-trail);
+            bend+=personal*space*(gait.elbow+gait.flex*forward-.22f*s*trail);
+        }
         rotate_in_model(rig[arm],rot_z(-s*spread*w)*rot_x(w*(swing-.36f*bend+s*turn*.63f)));
         rotate_in_model(rig[elbow],rot_x(w*bend));
         rotate_in_model(rig[hand],rot_x(-w*(bend*.34f+.004f*s*motion_.rate.x)));

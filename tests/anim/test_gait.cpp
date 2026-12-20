@@ -953,3 +953,133 @@ TEST_CASE("Gait keeps the support during a reversing start without a bigger swin
         }
     }
 }
+
+TEST_CASE("Pedestrians keep individual walks when they return", "[anim][pedestrian][walkstyle]") {
+    CHECK(person_style(0).walk==WalkStyle::Natural);
+    int seen[5]{};
+    for (uint32_t id=1; id<=256; ++id) {
+        const auto who=person_style(id*7919u);
+        REQUIRE(int(who.walk)>=1);
+        REQUIRE(int(who.walk)<=4);
+        CHECK(who.walk==person_style(id*7919u).walk);
+        ++seen[int(who.walk)];
+    }
+    for (int i=1;i<=4;++i) CHECK(seen[i]>30);
+}
+
+TEST_CASE("Civilian walks change rhythm and upper body while the feet support the stride", "[anim][pedestrian][walkstyle]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    const auto& rig=set->runtime->rig();
+    float rate[5]{}, reach[5]{}, sway[5]{};
+    for (auto style : {WalkStyle::Natural, WalkStyle::Stroll, WalkStyle::Purposeful, WalkStyle::Compact, WalkStyle::Loose}) {
+        INFO("Walk style " << int(style));
+        CharacterAnimator an(*set);
+        an.tuning.balance_walk=true;
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.variation=7919;
+        in.individuality=1.f;
+        in.walk_style=style;
+        in.velocity=in.desired_velocity={0,0,-1.35f};
+        in.has_future=true;
+        in.future.vel_end={0,-1.35f};
+        for (int i=0;i<MotionSchema::kHorizons;++i) {
+            in.future.pos[i]=in.future.vel_end*set->db.horizon(i);
+            in.future.dir[i]={0,-1};
+        }
+        gait::GaitMeter meter(*set->runtime);
+        gait::Wobble arm;
+        for (int i=-60;i<240;++i) {
+            in.position+=in.velocity*in.dt;
+            an.update(in);
+            const auto& d=an.debug();
+            meter.frame(an.model(),an.local(),in.position,0.f,d,1.35f,in.dt,i>=0);
+            if (i<0) continue;
+            rate[int(style)]+=d.rate/240.f;
+            const auto hand=an.model()[rig[Role::RightHand]][3];
+            const auto shoulder=an.model()[rig[Role::RightArm]][3];
+            arm.add(hand.z-shoulder.z);
+        }
+        const auto m=meter.result();
+        reach[int(style)]=arm.rms_cm();
+        sway[int(style)]=m.hip_rms;
+        CHECK(an.debug().invalid_poses==0);
+        CHECK(m.slide_pairs>150);
+        CHECK(m.slide<1.f);
+        CHECK(m.trunk_lean_max<10.f);
+        CHECK(m.pop_cm<10.f);
+    }
+    CHECK(rate[int(WalkStyle::Compact)]>1.06f*rate[int(WalkStyle::Stroll)]);
+    CHECK(reach[int(WalkStyle::Purposeful)]>reach[int(WalkStyle::Compact)]+2.f);
+    CHECK(sway[int(WalkStyle::Loose)]>sway[int(WalkStyle::Compact)]+.3f);
+}
+
+TEST_CASE("A civilian walk eases into a corner, stops and settles at rest", "[anim][pedestrian][walkstyle]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    const auto& rig=set->runtime->rig();
+    for (int hz : {30,60,120}) {
+        INFO("Update rate " << hz);
+        CharacterAnimator an(*set);
+        an.tuning.balance_walk=true;
+        CharacterAnimationInput in;
+        in.dt=1.f/hz;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.variation=7919;
+        in.individuality=1.f;
+        in.walk_style=WalkStyle::Purposeful;
+        float peak_hand_speed=0.f;
+        glm::vec3 previous{};
+        for (int frame=0;frame<4*hz;++frame) {
+            const float t=frame*in.dt;
+            in.facing_yaw=1.25f*glm::smoothstep(1.f,2.1f,t);
+            const float pace=1.35f*glm::smoothstep(0.f,.5f,t)*(1.f-glm::smoothstep(2.3f,3.f,t));
+            in.velocity=in.desired_velocity=pace*glm::vec3(std::sin(in.facing_yaw),0,-std::cos(in.facing_yaw));
+            in.position+=in.velocity*in.dt;
+            if (t>2.f) in.stop_in=std::max(0.f,3.f-t);
+            if (t>=3.f) in.walk_style=WalkStyle::Natural;
+            an.update(in);
+            const auto hand=glm::vec3(an.model()[rig[Role::LeftHand]][3]);
+            if (frame>0) peak_hand_speed=std::max(peak_hand_speed,glm::length(hand-previous)/in.dt);
+            previous=hand;
+        }
+        CHECK(an.debug().invalid_poses==0);
+        CHECK(peak_hand_speed<8.f);
+        CHECK(std::abs(an.debug().rate-1.f)<.01f);
+    }
+}
+
+TEST_CASE("Occupied hands keep the capture even with a walk request", "[anim][pedestrian][walkstyle]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    const auto& rig=set->runtime->rig();
+    for (const char* name : {"walk_phone","walk_pockets"}) {
+        const auto clip=set->runtime->find_clip(name);
+        REQUIRE(clip>=0);
+        CharacterAnimator reference(*set), styled(*set);
+        reference.tuning.balance_walk=styled.tuning.balance_walk=true;
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.action_clip=clip;
+        in.action_in_place=in.life_on_clip=true;
+        in.velocity=in.desired_velocity={0,0,-1.1f};
+        float error=0.f;
+        for (int frame=0;frame<60;++frame) {
+            in.action_time=frame*in.dt;
+            in.position+=in.velocity*in.dt;
+            in.walk_style=WalkStyle::Natural;
+            reference.update(in);
+            in.walk_style=WalkStyle::Loose;
+            styled.update(in);
+            for (Role role : {Role::LeftFoot,Role::RightFoot,Role::RightHand,Role::LeftHand,Role::Head})
+                error=std::max(error,glm::length(glm::vec3(reference.model()[rig[role]][3]-styled.model()[rig[role]][3])));
+        }
+        CHECK(error<1e-5f);
+    }
+}

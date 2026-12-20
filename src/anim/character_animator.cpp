@@ -677,6 +677,8 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     if (authored || !tuning.foot_ik || in.lod > 1)
         for (Lock& l : lock_) l = Lock{};
     if (authored) {
+        motion_.walk=WalkStyle::Natural;
+        motion_.weight=motion_.support=motion_.support_v=0.f;
         const bool continuous = have_good_ && !in.teleported && last_mode_==2 &&
             action_clip_==in.action_clip && std::abs(in.action_time-action_last_t_)<.1f;
         if (in.seated) seated(in);
@@ -1461,7 +1463,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     dbg_.switches = match_.switches;
     dbg_.contact[0] = cur_.contact[0];
     dbg_.contact[1] = cur_.contact[1];
-    if (cur_.clip < 0) { rt.rest_pose(pose_); return; }
+    if (cur_.clip < 0) { rt.rest_pose(pose_); motion_={}; return; }
 
     const int hips = rt.rig()[Role::Hips];
     const bool jump_clip = match_.frame >= 0 && (db.range_of(uint32_t(match_.frame)).tags & kTagJump) != 0;
@@ -1524,11 +1526,37 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     calm_blend_ = std::max(0.0f, calm_blend_ - dt);
     started_ = true;
 
+    // A personal walk follows the matched feet. Fade it through an arrival
+    // or acceleration, but never carry it into somebody else's pose or IK.
+    if (in.walk_style!=WalkStyle::Natural || motion_.walk!=WalkStyle::Natural) {
+        const bool available = in.lod<=1 && tuning.foot_ik && tuning.stride_warp &&
+            in.grounded && !in.first_person && !in.swimming && !in.aiming && !in.base_override &&
+            in.held==HeldItem::None && in.crouch<.25f && in.dying<=0.f &&
+            in.traffic.weight<=0.f && in.injury.weight<=0.f && in.fall_take<0 &&
+            in.traversal.move==game::Traverse::None && !ao.active;
+        if (available && in.walk_style!=WalkStyle::Natural) motion_.walk=in.walk_style;
+        const float target = in.walk_style==WalkStyle::Natural ? 0.f :
+            smooth01((-v_local.y-.27f)/.66f) * (1.f-smooth01((speed-1.6f)/.72f)) *
+            (1.f-smooth01((std::abs(yaw_rate_)-.75f)/1.9f)) *
+            (in.stop_in<0.f ? 1.f : smooth01(in.stop_in/.7f));
+        motion_.weight+=(target-motion_.weight)*(1.f-std::exp(-dt/.105f));
+        if (!available || (target==0.f && motion_.weight<.001f)) {
+            motion_.walk=WalkStyle::Natural;
+            motion_.weight=motion_.support=motion_.support_v=0.f;
+        } else {
+            const float support=float(cur_.contact[1])-float(cur_.contact[0]);
+            spring_to(motion_.support,motion_.support_v,support,.065f,dt);
+        }
+    }
+
     // ---- how the capture is fitted to the real speed and direction ----
     const float as = glm::length(cur_.root_vel);
     float rate_t = 1.0f, stride_t = 1.0f, warp_t = 0.0f;
     if (!ao.active && speed > 0.3f && as > 0.3f) {
         rate_t = std::clamp(speed / as, tuning.min_rate, tuning.max_rate);
+        if (motion_.walk!=WalkStyle::Natural)
+            rate_t=std::clamp(rate_t*glm::mix(1.f,walk_profile(motion_.walk).cadence,motion_.weight),
+                              tuning.min_rate,tuning.max_rate);
         // Divide the remaining approach between two shorter steps. Preserve
         // horizontal speed by changing cadence and stride together.
         if (in.has_future && speed>.45f && speed<3.f && in.grounded) {
@@ -2510,6 +2538,8 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             recovery_time_=.23f;
         lost_support_=false;
     }
+    const WalkProfile gait=walk_profile(motion_.walk);
+    const float personal=motion_.walk==WalkStyle::Natural ? 0.f : motion_.weight;
     bool  any_planted = false;
     for (int side = 0; side < 2; ++side) {
         const int ft = rig[side == 0 ? Role::LeftFoot : Role::RightFoot];
@@ -2550,7 +2580,18 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             const glm::vec2 right(-mdir.y,mdir.x);
             const float sign=side ? 1.f : -1.f;
             const float inward=std::clamp(.065f-sign*glm::dot(rel,right),0.f,.10f);
-            rel+=swing*(right*(sign*inward*reversing)-mdir*(glm::dot(rel,mdir)*std::min(.2f,std::max(0.f,1.f-stride_))));
+            const float shorten=std::clamp(1.f-stride_,0.f,.2f)*(1.f-personal);
+            rel+=swing*(right*(sign*inward*reversing)-mdir*(glm::dot(rel,mdir)*shorten));
+        }
+        if (personal>0.f) {
+            // Shorten the path along travel only. The stance width and
+            // world lock are independent of how quickly this person steps.
+            rel-=mdir*(glm::dot(rel,mdir)*std::max(0.f,1.f-stride_)*personal);
+            if (!cur_.contact[side]) {
+                // Add clearance in mid-swing. Ease off before heel strike.
+                const float arc=smooth01((base.y-.095f)/.080f);
+                t.y+=gait.lift*arc*personal;
+            }
         }
         if (stride_ > 1.0f) {
             const int up = rig[side == 0 ? Role::LeftUpLeg : Role::RightUpLeg], lo = rig[side == 0 ? Role::LeftLeg : Role::RightLeg];
@@ -2838,7 +2879,10 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     // Compress after computing locks so the extra knee bend cannot change
     // the stride limit and force a planted foot to release early.
     float offset = pelvis_ik_ - balance_.load.x;
-    float shift = 0.f;
+    // Both ankle targets are fixed now. Settle into heel strike and
+    // travel over the planted leg during single support.
+    float shift = gait.sway*motion_.support*personal;
+    offset-=gait.sink*(1.f-.7f*motion_.support*motion_.support)*personal;
     if (reaction_.active() && on_ground && !in.first_person && air_.phase==AirPhase::Ground) {
         // Move the hips only after capturing both ankle targets. The other
         // leg takes the weight while the original stride continues.

@@ -6,6 +6,7 @@
 // Used by the animator's life layers (life_layers.cpp, docs/animation/actions.md "Life layers")
 // and by whoever chooses the clips (where in a loop this person starts, how fast it is played,
 // whether it is played mirrored).
+#include "anim/walk_style.h"
 #include <cstdint>
 
 namespace vibe::anim {
@@ -32,6 +33,7 @@ struct PersonStyle {
     float fidget = 1.0f;         // how restless: 0.6 .. 1.6 times as often
     float curious = 1.0f;        // how readily the head goes to what passes: 0.7 .. 1.4
     float clock = 0.0f;          // seconds this person's clocks are ahead of everybody else's
+    WalkStyle walk = WalkStyle::Natural;
 };
 
 // id 0 is nobody in particular: every offset zero.
@@ -64,6 +66,7 @@ inline PersonStyle person_style(uint32_t id) {
     s.fidget = 0.6f + 1.0f * u(16);
     s.curious = 0.7f + 0.7f * u(17);
     s.clock = 40.0f * u(18);
+    s.walk = WalkStyle(1 + int(4.f * u(19)));
     return s;
 }
 
