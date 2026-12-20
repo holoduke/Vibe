@@ -94,7 +94,6 @@ std::condition_variable g_cv;
 std::deque<Job> g_jobs;
 size_t g_queued_bytes = 0;
 bool g_worker_started = false;
-constexpr size_t kMaxQueued = size_t(768) << 20;   // pixel copies waiting (RAM); beyond it, a later start
 
 // VIBE_NO_VTEX_WRITE=1: a file texture's copy is kept in the cache folder like any other, never written
 // next to its source (a test with VIBE_CACHE_DIR then leaves the tree's own packed files alone).
@@ -254,8 +253,8 @@ bool find(const char* label, const unsigned char* rgba, int& w, int& h, bool srg
     return true;
 }
 
-void schedule(const char* label, const unsigned char* rgba, int w, int h, bool srgb, const char* source) {
-    if (!enabled() || w < 16 || h < 16) return;
+bool schedule(const char* label, const unsigned char* rgba, int w, int h, bool srgb, const char* source) {
+    if (!enabled() || w < 16 || h < 16) return false;
     const size_t bytes = size_t(w) * h * 4;
     const uint64_t hh = pixel_hash(rgba, bytes, w, h, srgb);
     bool rgba_only = false;
@@ -269,7 +268,7 @@ void schedule(const char* label, const unsigned char* rgba, int w, int h, bool s
             if (known && was < min_psnr_for(label, srgb)) {
                 // (its plain levels, when they are not there yet: made once, without the encoder)
                 if ((std::max)(w, h) < kRgbaCopyMinSide || std::filesystem::exists(cache_path(label, hh, ".vtex"), ec) ||
-                    (source && !texpack::usable_packed(source).empty())) return;
+                    (source && !texpack::usable_packed(source).empty())) return false;
                 rgba_only = true;
             } else std::filesystem::remove(kp, ec);   // (an empty marker - an older build - is tried again)
         }
@@ -283,11 +282,12 @@ void schedule(const char* label, const unsigned char* rgba, int w, int h, bool s
         j.w = w; j.h = h; j.srgb = srgb; j.hash = hh;
         j.rgba_only = rgba_only;
         run_job(j);
-        return;
+        return true;
     }
     std::lock_guard<std::mutex> lk(g_mx);
-    if (g_queued_bytes + bytes > kMaxQueued) return;
-    for (const Job& j : g_jobs) if (j.hash == hh) return;
+    // (over the limit: made on a later start - but an empty queue always takes it, so each start makes at least one)
+    if (!queue_admits(g_queued_bytes, bytes)) return false;
+    for (const Job& j : g_jobs) if (j.hash == hh) return false;
     Job j;
     j.label = label ? label : "tex";
     if (source) j.source = source;
@@ -298,6 +298,7 @@ void schedule(const char* label, const unsigned char* rgba, int w, int h, bool s
     g_jobs.push_back(std::move(j));
     if (!g_worker_started) { g_worker_started = true; std::thread(worker).detach(); }
     g_cv.notify_one();
+    return false;
 }
 
 }  // namespace vibe::texcache

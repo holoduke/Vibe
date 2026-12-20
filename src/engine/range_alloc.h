@@ -72,4 +72,17 @@ private:
     uint32_t cap_ = 0, used_ = 0;
 };
 
+// The capacity a full buffer of `cap` elements grows to when `need` more do not fit: a quarter more,
+// or twice the need when that is larger, never past `max_cap`. Doubling left up to half of the buffer
+// unused for good (the batched parts' vertex buffer held 4.2 M vertices for 2.4 M in use: 55 MB of
+// video memory with nothing in it); a quarter bounds that at a fifth of the buffer, for a few more
+// copies while it grows. Returns `cap` itself when it is already at the maximum.
+inline uint32_t range_grow_capacity(uint32_t cap, uint32_t need, uint32_t max_cap) {
+    if (cap >= max_cap) return cap;
+    const uint64_t quarter = cap / 4u, twice = 2ull * need;
+    const uint64_t step = quarter > twice ? quarter : twice;
+    const uint64_t ncap = uint64_t(cap) + (step > 0 ? step : 1u);
+    return ncap > max_cap ? max_cap : uint32_t(ncap);
+}
+
 } // namespace vibe

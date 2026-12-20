@@ -140,6 +140,13 @@ TEST_CASE("texformat: the bars", "[texformat]") {
     CHECK(texfmt::passes(texpack::kFormatBC1, q, "office/albedo", true));            // hardly any smooth block: nothing to band
     q.worst = 33.0;
     CHECK_FALSE(texfmt::passes(texpack::kFormatBC1, q, "office/albedo", true));
+    // BC7: a far card's colour passes from 32 dB, anything else from 35
+    q = texfmt::Quality{}; q.worst = 33.5;
+    CHECK(texfmt::passes(texpack::kFormatBC7, q, "tree impostor colour", true));
+    CHECK_FALSE(texfmt::passes(texpack::kFormatBC7, q, "office/albedo", true));
+    q.worst = 31.5;
+    CHECK_FALSE(texfmt::passes(texpack::kFormatBC7, q, "tree impostor colour", true));
+    CHECK(texfmt::min_psnr_for("part impostor height", false) == 46.0);              // (a height keeps its own bar)
 }
 
 TEST_CASE("texformat: sizes of the block formats", "[texformat]") {
@@ -278,6 +285,25 @@ TEST_CASE("texformat: an older cook's packed file is stale next to its source, a
 
 // The cache's start-up clean-up (2026-12-06): which copies of an older cook go.
 #include "engine/tex_cache.h"
+TEST_CASE("texformat: a big texture without its packed copy goes up at half its size", "[texformat]") {
+    using namespace vibe::texcache;
+    CHECK(cold_upload_cap(2048, 2048) == 0);               // small ones whole
+    CHECK(cold_upload_cap(4095, 1024) == 0);
+    CHECK(cold_upload_cap(4096, 2048) == 2048);
+    CHECK(cold_upload_cap(8192, 12288) == 6144);           // (the people atlas: 512 MB as RGBA8 -> 128)
+    CHECK(cold_upload_cap(1024, 8192) == 4096);
+    // a quarter of the texels at four bytes = the texels at one byte: what a BC7 / BC5 copy takes
+    const uint64_t whole_bc = 8192ull * 12288ull, half_rgba = (8192ull / 2) * (12288ull / 2) * 4ull;
+    CHECK(half_rgba == whole_bc);
+}
+TEST_CASE("texformat: the packed-copy queue always takes a job when it is empty", "[texformat]") {
+    using namespace vibe::texcache;
+    const size_t atlas = 8192ull * 12288ull * 4ull;        // a people atlas as RGBA8: 384 MiB
+    CHECK(queue_admits(0, atlas));
+    CHECK(queue_admits(atlas, atlas));                     // two fit the 768 MiB
+    CHECK_FALSE(queue_admits(2 * atlas, 1));               // a third waits for a later start ...
+    CHECK(queue_admits(0, kMaxQueuedBytes * 2));           // ... and one over the limit is still taken by an empty queue
+}
 TEST_CASE("texformat: an older cook's cached copies go, this cook's stay", "[texformat]") {
     using namespace vibe::texcache;
     NameParts n;

@@ -517,7 +517,7 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
     // BC7 from the run-time cache (engine/tex_cache.h) when these pixels were seen before;
     // else uploaded as they are and their BC7 copy made in the background for the next start.
     const bool bc_able = compress && (format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_R8G8B8A8_UNORM);
-    const uint32_t cap = texture_budget_cap(alloc, w, h);
+    uint32_t cap = texture_budget_cap(alloc, w, h);
     if (bc_able && texcache::enabled()) {
         int cw = w, ch = h, mips = 0;
         uint32_t pf = 0;
@@ -533,7 +533,26 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
             r = upload_packed_core(device, alloc, queue, qf, data, cw, ch, mips, pf, format, label, &found);
             if (r.ok) return r;
         } else {
-            texcache::schedule(label, pixels, w, h, srgb, src_file);   // (a file: its copy goes next to it, <file>.vtex)
+            // (a file: its copy goes next to it, <file>.vtex; true = made already - VIBE_TEX_CACHE_SYNC)
+            const bool made_now = texcache::schedule(label, pixels, w, h, srgb, src_file);
+            if (made_now) {      // VIBE_TEX_CACHE_SYNC: the copy exists now - take it this run (a file's copy next to it is read on the next start)
+                cw = w; ch = h; mips = 0; pf = 0; found.clear();
+                if (texcache::find(label, pixels, cw, ch, srgb, data, mips, pf, lim, &found)) {
+                    r = upload_packed_core(device, alloc, queue, qf, data, cw, ch, mips, pf, format, label, &found);
+                    if (r.ok) return r;
+                }
+            }
+            // No packed copy yet: a big one at half its size this run - the video memory its copy will take, not
+            // four times that (engine/tex_cache.h cold_upload_cap). VIBE_TEX_COLD_FULL=1: whole, as before.
+            // (Made synchronously but not found - next to its file, or kept as RGBA8: whole, as before.)
+            static const bool cold_full = std::getenv("VIBE_TEX_COLD_FULL") != nullptr;      // VIBE_TEX_COLD_FULL=1: a big texture without its packed copy goes up whole as RGBA8, as before 2026-12-20 (not at half its size for that run)
+            if (const uint32_t cold = cold_full || made_now ? 0u : texcache::cold_upload_cap(w, h); cold && (cap == 0 || cold < cap)) {
+                cap = cold;
+                static int said = 0;
+                if (said++ < 4)
+                    log::infof("[texture] %s %dx%d has no packed copy yet: uploaded at half its size this run (it is being made; the next start shows it whole)%s",
+                               label ? label : "a texture", w, h, said == 4 ? " - and so on for the others" : "");
+            }
         }
     }
     unsigned char* capped = nullptr;

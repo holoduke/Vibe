@@ -17,6 +17,8 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/static_clusters.h"
 #include "engine/vk_engine/state/place_stream.h"
+#include "engine/vk_engine/state/part_blas.h"
+#include "engine/part_blas_rule.h"
 #include "engine/world_places.h"
 #include "engine/globe.h"
 #include "engine/jobs.h"
@@ -180,11 +182,11 @@ void VulkanEngine::init_castle_meshes() {
 
 void VulkanEngine::build_castle_mesh_blas() {
     PlaceStreamState::prime(*this);          // (the places round where the player stands: whole before the first frame)
-    build_mesh_part_blas(castle_meshes_);
-    if (pstream_) build_mesh_part_blas(pstream_->far_ver);
+    build_mesh_part_blas(castle_meshes_, true);
+    if (pstream_) build_mesh_part_blas(pstream_->far_ver, true);
 }
 
-void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts) {
+void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool compact, const std::vector<char>* compact_only) {
     const uint32_t shared_families[2] = { graphics_queue_family_, compute_queue_family_ };
     const VkSharingMode rt_sharing = compute_queue_distinct_
         ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
@@ -195,6 +197,10 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts) {
     // slice of it, so they need no barrier between them), all their structures pending until its one fence.
     // VIBE_BLAS_PER_PART=1: one submit per part, as before (to compare).
     static const bool per_part = std::getenv("VIBE_BLAS_PER_PART") != nullptr;
+    // COMPACTED AFTERWARDS when the caller says so (state/part_blas.h): the build allows it, its size is asked in the
+    // same command buffer, and the copy takes over some frames later. Not with one submit a part.
+    const bool ask_compact = compact && !per_part && partblas::enabled();
+    std::vector<partblas::Built> to_compact;
     struct Build {
         VkAccelerationStructureGeometryKHR geom{};
         VkAccelerationStructureBuildGeometryInfoKHR bgi{};
@@ -206,6 +212,9 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts) {
     VkDeviceSize scratch_total = 0;
     for (auto& g : parts) {
         if (g.blas || !g.mesh.vertex_buffer) continue;      // (no buffers: a place's part that is not in - state/place_stream.h)
+        // (compacted: asked for by the caller, and for this part - a record built here starts without a number)
+        const bool ask_this = ask_compact && (!compact_only || (size_t(&g - parts.data()) < compact_only->size() && (*compact_only)[size_t(&g - parts.data())]));
+        g.blas_id = 0; g.blas_live_gen = 0;
         const uint32_t tri_count = g.mesh.index_count / 3;
         VkAccelerationStructureGeometryTrianglesDataKHR tri{};
         tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
@@ -227,6 +236,7 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts) {
         bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
         bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
         bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        if (ask_this) bgi.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
         bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         bgi.geometryCount = 1;
         bgi.pGeometries = &geom;
@@ -235,6 +245,11 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts) {
         sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
         g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
                                 &bgi, &tri_count, &sizes);
+        if (ask_this && !partblas::worth_asking(sizes.accelerationStructureSize)) {
+            // (a small one stays as built - engine/part_blas_rule.h; sized again without the flag)
+            bgi.flags &= ~VkBuildAccelerationStructureFlagsKHR(VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR);
+            g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &tri_count, &sizes);
+        }
 
         {
             VkBufferCreateInfo bci{};
@@ -267,6 +282,8 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts) {
             b.scratch_off = scratch_total;
             scratch_total += (sizes.buildScratchSize + kAsScratchPad - 1) & ~(kAsScratchPad - 1);
             builds.push_back(b);
+            if (bgi.flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR)
+                { g.blas_id = partblas::new_id(); to_compact.push_back({ g.blas_id, g.blas, g.blas_buf, g.blas_alloc, sizes.accelerationStructureSize }); }
             continue;
         }
 
@@ -336,6 +353,9 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts) {
                 for (size_t k = 0; k < n; ++k) { infos.push_back(builds[i + k].bgi); ranges.push_back(&builds[i + k].range); }
                 g_rt.cmd_build_as(cb, uint32_t(n), infos.data(), ranges.data());
             }
+            if (!to_compact.empty()) {
+                partblas::record_queries(device_, cb, to_compact);      // (their compacted sizes, read once this submit is over)
+            }
         },
         [al, scratch, scratch_alloc]() { vmaDestroyBuffer(al, scratch, scratch_alloc); },
         first, std::move(pending));
@@ -356,6 +376,13 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
     CPU_SCOPE("+parts-list");      // (the first call of a frame - in the TLAS build - makes the list: places stream in here)
     PlaceStreamState::tick(*this);           // (places come in and are given back here, once a frame, before the list is made)
     { std::vector<CastleMeshGpu> none; destroy_mesh_parts(none); }      // (frees the given-back parts whose frames are over: destroy_mesh_parts)
+    {   // (the parts' compacted ray-tracing structures: answers read, copies started and switched to, old buffers freed - state/part_blas.h)
+        partblas::Ctx pc;
+        pc.device = device_; pc.allocator = allocator_; pc.queue = graphics_queue_; pc.family = graphics_queue_family_;
+        pc.shared = compute_queue_distinct_; pc.families[0] = graphics_queue_family_; pc.families[1] = compute_queue_family_;
+        pc.frame = frame_number_; pc.frames_in_flight = kFrameOverlap;
+        partblas::tick(pc);
+    }
     // (VIBE_LOG_TLAS: where each source's parts end in the list, for the line "mesh parts' geometry by source")
     static const bool src_log = std::getenv("VIBE_LOG_TLAS") != nullptr;
     struct SrcEnd { const char* name; size_t end; };
@@ -532,11 +559,10 @@ void VulkanEngine::destroy_mesh_parts(std::vector<CastleMeshGpu>& parts) {
         //  first - nothing to wait for unless something was submitted in the last frame or so)
         bool busy = false;
         for (const auto& g : dead)
-            busy = busy || gpu_async_as_pending((uint64_t)g.blas) || gpu_async_as_pending((uint64_t)g.mesh.vertex_buffer) || gpu_async_as_pending((uint64_t)g.mesh.index_buffer);
+            busy = busy || partblas::pending(g) || gpu_async_as_pending((uint64_t)g.mesh.vertex_buffer) || gpu_async_as_pending((uint64_t)g.mesh.index_buffer);
         if (busy) gpu_async_reap(device_, true);      // (only when one of THESE is still being written: other uploads of this frame are not waited for)
         for (auto& g : dead) {
-            if (g.blas) g_rt.destroy_as(device_, g.blas, nullptr);
-            if (g.blas_buf) vmaDestroyBuffer(allocator_, g.blas_buf, g.blas_alloc);
+            partblas::destroy(device_, allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy: state/part_blas.h)
             if (g.mesh.vertex_buffer) destroy_mesh(allocator_, g.mesh);
         }
     }
@@ -837,7 +863,7 @@ VulkanEngine::CastleMeshGpu VulkanEngine::PlaceStreamState::make_far(VulkanEngin
     shell.mesh = Mesh{};
     shell.mesh.vertex_count = uint32_t(lm.verts.size());
     shell.mesh.index_count = uint32_t(lm.idx.size());
-    shell.blas = VK_NULL_HANDLE; shell.blas_buf = VK_NULL_HANDLE; shell.blas_alloc = nullptr; shell.blas_addr = 0;
+    shell.blas = VK_NULL_HANDLE; shell.blas_buf = VK_NULL_HANDLE; shell.blas_alloc = nullptr; shell.blas_addr = 0; shell.blas_id = 0;
     shell.lod_levels = 0;
     shell.bmin = lm.bmin; shell.bmax = lm.bmax;
     Place& P = S.places[size_t(place)];
@@ -858,7 +884,7 @@ bool VulkanEngine::PlaceStreamState::load_part(VulkanEngine& E, Place& P, size_t
         stash_mesh_lods(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size(), std::move(P.lods[k]));
     std::vector<CastleMeshGpu> one{ E.make_mesh_part(lm) };
     one[0].cl_part = g.cl_part; one[0].cl_count = g.cl_count; one[0].cl_cmd_base = g.cl_cmd_base;      // (its clusters: their lists are over these same corners)
-    E.build_mesh_part_blas(one);
+    E.build_mesh_part_blas(one, true);      // (compacted once built: state/part_blas.h)
     g = one[0];
     S.fresh[slot] = 1;
     return true;
@@ -873,7 +899,7 @@ void VulkanEngine::PlaceStreamState::give_back(VulkanEngine& E, Place& P) {
         gone.push_back(g);
         const uint32_t nv = g.mesh.vertex_count, ni = g.mesh.index_count;
         g.mesh = Mesh{}; g.mesh.vertex_count = nv; g.mesh.index_count = ni;
-        g.blas = VK_NULL_HANDLE; g.blas_buf = VK_NULL_HANDLE; g.blas_alloc = nullptr; g.blas_addr = 0;
+        g.blas = VK_NULL_HANDLE; g.blas_buf = VK_NULL_HANDLE; g.blas_alloc = nullptr; g.blas_addr = 0; g.blas_id = 0;
         g.lod_levels = 0; g.lod_shown = -2; g.lod_from = -2;
         S.fresh[size_t(slot)] = 0;
     }
@@ -1015,7 +1041,7 @@ const VulkanEngine::CastleMeshGpu* VulkanEngine::PlaceStreamState::shown(VulkanE
     const CastleMeshGpu& f = S->far_ver[slot];
     if (g.mesh.vertex_buffer) {
         // (made a moment ago: its far version stands until its ray-tracing structure is built - no frame without its shadow)
-        if (S->fresh[slot] && f.mesh.vertex_buffer && g.blas && gpu_async_as_pending(uint64_t(g.blas))) return &f;
+        if (S->fresh[slot] && f.mesh.vertex_buffer && g.blas && partblas::pending(g)) return &f;
         S->fresh[slot] = 0;
         return &g;
     }

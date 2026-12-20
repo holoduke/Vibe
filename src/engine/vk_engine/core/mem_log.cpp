@@ -25,6 +25,10 @@
 
 namespace vibe {
 
+#ifdef _WIN32
+std::string stack_owner(void* const* frames, int n, int want);      // (big_alloc_log.cpp)
+#endif
+
 unsigned free_memory_mib() {
 #ifdef _WIN32
     MEMORYSTATUSEX m{};
@@ -126,13 +130,48 @@ std::mutex g_img_mx;
 std::unordered_map<VkImage, ImgInfo> g_imgs;
 VkDevice g_track_dev = VK_NULL_HANDLE;
 
+// WHO MADE IT (VIBE_LOG_VRAM only): the calling functions of every image and of every buffer of
+// kWhoBufferBytes or more, kept as return addresses and turned into names when the report is
+// written - most of the big allocations have no name of their own (vmaSetAllocationName), and
+// the report used to end in "(no name)" for them.
+constexpr VkDeviceSize kWhoBufferBytes = 4ull << 20;
+struct Who { void* f[12]; int n = 0; };
+std::unordered_map<uint64_t, Who> g_who;       // by handle (under g_img_mx)
+void who_note(uint64_t handle) {
+#ifdef _WIN32
+    Who w;
+    w.n = int(CaptureStackBackTrace(2, 12, w.f, nullptr));
+    std::lock_guard<std::mutex> lk(g_img_mx);
+    g_who[handle] = w;
+#else
+    (void)handle;
+#endif
+}
+std::string who_text(uint64_t handle) {
+    Who w;
+    {
+        std::lock_guard<std::mutex> lk(g_img_mx);
+        auto it = g_who.find(handle);
+        if (it == g_who.end()) return {};
+        w = it->second;
+    }
+#ifdef _WIN32
+    return stack_owner(w.f, w.n, 3);
+#else
+    return {};
+#endif
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL track_create_image(VkDevice d, const VkImageCreateInfo* ci, const VkAllocationCallbacks* ac, VkImage* out) {
     const VkResult r = vkCreateImage(d, ci, ac, out);
     if (r == VK_SUCCESS) {
         VkMemoryRequirements mr{};
         vkGetImageMemoryRequirements(d, *out, &mr);
-        std::lock_guard<std::mutex> lk(g_img_mx);
-        g_imgs[*out] = { ci->extent, ci->format, ci->usage, ci->arrayLayers, ci->mipLevels, mr.size };
+        {
+            std::lock_guard<std::mutex> lk(g_img_mx);
+            g_imgs[*out] = { ci->extent, ci->format, ci->usage, ci->arrayLayers, ci->mipLevels, mr.size };
+        }
+        who_note(uint64_t(*out));
     }
     return r;
 }
@@ -140,6 +179,7 @@ VKAPI_ATTR void VKAPI_CALL track_destroy_image(VkDevice d, VkImage img, const Vk
     {
         std::lock_guard<std::mutex> lk(g_img_mx);
         g_imgs.erase(img);
+        g_who.erase(uint64_t(img));
     }
     vkDestroyImage(d, img, ac);
 }
@@ -209,12 +249,16 @@ VKAPI_ATTR VkResult VKAPI_CALL gm_create_buffer(VkDevice d, const VkBufferCreate
     if (r == VK_SUCCESS) {
         GmRes g;
         g.handle = uint64_t(*out); g.size = ci->size; g.usage = ci->usage; g.born = g_gm_frame.load(std::memory_order_relaxed);
-        std::lock_guard<std::mutex> lk(g_gm_mx);
-        g_gm_buf[g.handle] = g;
+        {
+            std::lock_guard<std::mutex> lk(g_gm_mx);
+            g_gm_buf[g.handle] = g;
+        }
+        if (g_gm_vram && ci->size >= kWhoBufferBytes) who_note(g.handle);
     }
     return r;
 }
 VKAPI_ATTR void VKAPI_CALL gm_destroy_buffer(VkDevice d, VkBuffer b, const VkAllocationCallbacks* ac) {
+    if (g_gm_vram) { std::lock_guard<std::mutex> lk(g_img_mx); g_who.erase(uint64_t(b)); }
     gm_retire(g_gm_buf, uint64_t(b));
     vkDestroyBuffer(d, b, ac);
 }
@@ -423,11 +467,45 @@ void vram_report_targets() {
     double tot = 0.0;
     for (const auto& e : v) tot += double(e.second.bytes);
     log::infof("[vram-report] render targets and storage images: %zu, %.1f MB", v.size(), tot / 1048576.0);
-    for (size_t i = 0; i < v.size() && i < 60; ++i) {
+    // (all of them down to 0.2 MB, each with the functions that made it: the screen-sized ones are many and small)
+    for (size_t i = 0; i < v.size() && i < 400 && v[i].second.bytes >= 200000; ++i) {
         const ImgInfo& m = v[i].second;
-        log::infof("[vram-report]   rt %6.1f MB  %5ux%-5u x%-3u layers %-3u mips %-2u format %-4d usage 0x%03x", double(m.bytes) / 1048576.0,
-                   m.ext.width, m.ext.height, m.ext.depth, m.layers, m.mips, int(m.fmt), unsigned(m.usage));
+        log::infof("[vram-report]   rt %6.1f MB  %5ux%-5u x%-3u layers %-3u mips %-2u format %-4d usage 0x%03x  %s", double(m.bytes) / 1048576.0,
+                   m.ext.width, m.ext.height, m.ext.depth, m.layers, m.mips, int(m.fmt), unsigned(m.usage), who_text(uint64_t(v[i].first)).c_str());
     }
+    // The sampled-only images (textures) of 16 MB and more: the same, for the ones without a name.
+    {
+        std::vector<std::pair<VkImage, ImgInfo>> t;
+        {
+            std::lock_guard<std::mutex> lk(g_img_mx);
+            for (const auto& e : g_imgs)
+                if (!(e.second.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) &&
+                    e.second.bytes >= (16u << 20))
+                    t.push_back(e);
+        }
+        std::sort(t.begin(), t.end(), [](const auto& a, const auto& b) { return a.second.bytes > b.second.bytes; });
+        log::infof("[vram-report] sampled-only images of 16 MB and more: %zu", t.size());
+        for (size_t i = 0; i < t.size() && i < 80; ++i) {
+            const ImgInfo& m = t[i].second;
+            log::infof("[vram-report]   tex %6.1f MB  %5ux%-5u x%-3u layers %-3u mips %-2u format %-4d  %s", double(m.bytes) / 1048576.0,
+                       m.ext.width, m.ext.height, m.ext.depth, m.layers, m.mips, int(m.fmt), who_text(uint64_t(t[i].first)).c_str());
+        }
+    }
+    // The buffers of kWhoBufferBytes and more, the largest first, with who made each.
+    struct B { uint64_t h, size, usage; };
+    std::vector<B> bufs;
+    {
+        std::lock_guard<std::mutex> lk(g_gm_mx);
+        for (const auto& e : g_gm_buf)
+            if (e.second.size >= kWhoBufferBytes) bufs.push_back({ e.first, e.second.size, e.second.usage });
+    }
+    std::sort(bufs.begin(), bufs.end(), [](const B& a, const B& b) { return a.size > b.size; });
+    double btot = 0.0;
+    for (const B& b : bufs) btot += double(b.size);
+    log::infof("[vram-report] buffers of %.0f MB and more: %zu, %.1f MB", double(kWhoBufferBytes) / 1048576.0, bufs.size(), btot / 1048576.0);
+    for (size_t i = 0; i < bufs.size() && i < 80; ++i)
+        log::infof("[vram-report]   buf %6.1f MB  usage 0x%06llx  %s", double(bufs[i].size) / 1048576.0,
+                   static_cast<unsigned long long>(bufs[i].usage), who_text(bufs[i].h).c_str());
 }
 
 // Once: video memory by kind (from what each allocation was created for), the biggest

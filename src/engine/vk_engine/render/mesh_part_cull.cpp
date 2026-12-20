@@ -93,7 +93,7 @@ VkBuffer pc_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, 
 constexpr VkBufferUsageFlags kArenaVbUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 constexpr VkBufferUsageFlags kArenaIbUsage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 
-// The arena's vertex (`vertices`) or index buffer doubles (at least to hold `need` more), up to
+// The arena's vertex (`vertices`) or index buffer grows by a quarter (at least to hold `need` more), up to
 // its largest size: a new buffer, the old contents copied into it on the GPU this frame (before
 // the parts' copies), the old one freed once no frame in flight reads it. Once a frame.
 template <class PS>
@@ -103,9 +103,8 @@ bool arena_grow(PS& S, VmaAllocator al, uint64_t frame, bool vertices, uint32_t 
     const uint32_t max_cap = vertices ? PS::kArenaVerts : PS::kArenaIdx;
     const uint32_t cap = R.capacity();
     if (cap >= max_cap) return false;
-    uint32_t ncap = cap * 2;
-    while (ncap < max_cap && ncap - R.used() < need * 2u) ncap *= 2;
-    ncap = std::min(ncap, max_cap);
+    // (a quarter at a time, not double: range_alloc.h range_grow_capacity)
+    const uint32_t ncap = range_grow_capacity(cap, need, max_cap);
     const VkDeviceSize elem = vertices ? sizeof(Vertex) : sizeof(uint32_t);
     VkBuffer& buf = vertices ? S.arena_vb : S.arena_ib;
     VmaAllocation& alloc = vertices ? S.arena_vb_alloc : S.arena_ib_alloc;

@@ -230,6 +230,11 @@ double min_psnr_for(const char* label, bool /*srgb*/) {
     const std::string l = lower(label);
     for (const char* k : { "height", "displacement", "ssdm", "_disp", "depth" })
         if (l.find(k) != std::string::npos) return 46.0;
+    // A far card (the trees' impostor atlas) is only ever shown small and from a distance: its colour
+    // missed the 35 dB below by a decibel or two and stayed RGBA8 - 108 MB of video memory for 27 in BC7.
+    // (Only for colour: a map whose channels carry depth or masks - the trees' second impostor atlas - is never
+    //  handed to the cache at all; world_textures.cpp uploads it uncompressed.)
+    if (l.find("impostor") != std::string::npos) return kMinPsnrImpostor;
     return 35.0;   // (what the release packer keeps: tools/texpack --min-psnr)
 }
 

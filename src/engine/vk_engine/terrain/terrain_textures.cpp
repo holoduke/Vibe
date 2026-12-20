@@ -18,6 +18,7 @@
 #include "engine/skybox.h"
 #include "engine/terrain.h"
 #include "engine/texture.h"
+#include "engine/face_morph_data.h"     // (half floats: the delta map's error as halves, with VIBE_LOG_VRAM)
 #include "engine/water_course.h"
 #include "engine/water_work.h"
 #include "engine/river_bank.h"
@@ -160,6 +161,23 @@ void VulkanEngine::upload_terrain_height_payload(VkImageLayout src_layout) {
         std::vector<float> delta(n);
         for (size_t i = 0; i < n; ++i) {
             delta[i] = terrain_data_.heights[i] - terrain_baseline_heights_[i];
+        }
+        // With the video memory report (VIBE_LOG_VRAM): what this map would lose as half floats (64 -> 32 MB) -
+        // the largest and the mean error over the texels that are not zero. Measured, not done: see
+        // docs/systems/performance.md "Video memory, December 2026".
+        if (static const bool lg = std::getenv("VIBE_LOG_VRAM") != nullptr; lg) {
+            double worst = 0.0, sum = 0.0, big = 0.0;
+            size_t nz = 0, over_mm = 0;
+            for (size_t i = 0; i < n; ++i) {
+                if (delta[i] == 0.0f) continue;
+                ++nz;
+                const double e = std::abs(double(facemorph::half_to_float(facemorph::float_to_half(delta[i]))) - double(delta[i]));
+                worst = std::max(worst, e); sum += e;
+                big = std::max(big, double(std::abs(delta[i])));
+                if (e > 0.001) ++over_mm;
+            }
+            log::infof("[terrain] height delta map as half floats: %zu of %zu texels not zero, largest |delta| %.2f m; error worst %.2f mm, mean %.3f mm, %zu texels over 1 mm",
+                       nz, n, big, worst * 1000.0, nz ? sum / double(nz) * 1000.0 : 0.0, over_mm);
         }
         // VIBE_DUMP_DELTA=<x>,<z>: the land's height above its baseline round that place, 3 m apart (cm), to the log.
         if (const char* dd = std::getenv("VIBE_DUMP_DELTA")) {

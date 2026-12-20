@@ -7,6 +7,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
@@ -134,8 +135,7 @@ void VulkanEngine::init_aa_meshes() {
 void VulkanEngine::destroy_aa() {
     for (auto* list : { &aa_parts_, &sam_missile_parts_ }) {
         for (auto& g : *list) {
-            if (g.blas) g_rt.destroy_as(device_, g.blas, nullptr);
-            if (g.blas_buf) vmaDestroyBuffer(allocator_, g.blas_buf, g.blas_alloc);
+            partblas::destroy(device_, allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy, if it has one: state/part_blas.h)
             if (g.mesh.vertex_buffer) destroy_mesh(allocator_, g.mesh);
         }
         list->clear();

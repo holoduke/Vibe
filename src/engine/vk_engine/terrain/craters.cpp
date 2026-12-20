@@ -366,12 +366,15 @@ void VulkanEngine::drop_loose_objects(glm::vec3 pos, float radius) {
     }
     near_static_src_[0] = SIZE_MAX;             // the player's colliders: taken again
     // The touched meshes' ray-tracing structures: built again from the new vertices.
+    // The old structures go through the parts' grave (castle_mesh.cpp destroy_mesh_parts): a frame in flight may
+    // still trace them. Each goes as a whole copy of its record (state/part_blas.h) without its mesh, which stays.
+    std::vector<CastleMeshGpu> old_blas;
     for (int gi : touched) {
         CastleMeshGpu& g = castle_meshes_[size_t(gi)];
-        if (g.blas) g_rt.destroy_as(device_, g.blas, nullptr);
-        if (g.blas_buf) vmaDestroyBuffer(allocator_, g.blas_buf, g.blas_alloc);
-        g.blas = VK_NULL_HANDLE; g.blas_buf = VK_NULL_HANDLE; g.blas_alloc = nullptr; g.blas_addr = 0;
+        if (g.blas || g.blas_id) { old_blas.push_back(g); old_blas.back().mesh = Mesh{}; }
+        g.blas = VK_NULL_HANDLE; g.blas_buf = VK_NULL_HANDLE; g.blas_alloc = nullptr; g.blas_addr = 0; g.blas_id = 0;
     }
+    if (!old_blas.empty()) destroy_mesh_parts(old_blas);
     if (!touched.empty()) build_mesh_part_blas(castle_meshes_);
     log::infof("[crater] %zu loose object(s) lost their ground and fell", hit.size());
 }

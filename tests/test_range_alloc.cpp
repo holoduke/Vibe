@@ -50,3 +50,18 @@ TEST_CASE("RangeAlloc: grow adds room at the end, joined to a free tail", "[rang
     REQUIRE(a.used() == 0);
     REQUIRE(a.free_ranges() == 1);
 }
+
+TEST_CASE("range_grow_capacity: a quarter more, room for the need, never past the maximum", "[range_alloc]") {
+    using vibe::range_grow_capacity;
+    REQUIRE(range_grow_capacity(1000, 10, 4000) == 1250);       // a quarter
+    REQUIRE(range_grow_capacity(1000, 400, 4000) == 1800);      // twice the need when that is more
+    REQUIRE(range_grow_capacity(3800, 10, 4000) == 4000);       // the maximum
+    REQUIRE(range_grow_capacity(4000, 10, 4000) == 4000);       // already there: no growth
+    REQUIRE(range_grow_capacity(2, 0, 100) == 3);               // always grows while it may
+    REQUIRE(range_grow_capacity(0xF0000000u, 0x40000000u, 0xFFFFFFFFu) == 0xFFFFFFFFu);   // no 32-bit wrap
+    // from the start size to what a forest view needed: never more than a quarter over the use
+    uint32_t cap = 512u << 10, grows = 0;
+    while (cap < 2412559u) { cap = range_grow_capacity(cap, 2000, 4u << 20); ++grows; }
+    REQUIRE(cap <= 2412559u + 2412559u / 4u);
+    REQUIRE(grows <= 8);
+}

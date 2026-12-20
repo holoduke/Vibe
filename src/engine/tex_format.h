@@ -41,6 +41,7 @@ namespace vibe::texfmt {
 constexpr double kMinPsnrNormal = 35.0;     // (the limit BC7 has always had here: a noisy scan BC7 kept at 23 - 32 dB comes out of BC5 at 39 - 44)
 constexpr double kMaxNormalDev = 24.0;     // levels: how far blue may lie from a unit normal's z, on average (Traits::unit_normal)
 constexpr double kMinPsnrBc1 = 40.0;
+constexpr double kMinPsnrImpostor = 32.0;  // BC7 / BC4 for a label with "impostor" in it: far cards, never seen at full size (min_psnr_for). Measured 2026-12-20: the trees' colour 33.5 dB. (Their second atlas - normal, depth, leaf mark - is uploaded uncompressed: world_textures.cpp)
 constexpr int    kSmoothRange = 12;        // a block is smooth when max - min of every channel is at most this
 constexpr double kMaxSmoothRms = 1.0;      // levels of 255
 constexpr double kSmoothShare = 0.02;

@@ -9,6 +9,7 @@
 
 #include "engine/clipmap_scroll.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/shadow_map_format.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_pipelines.h"
@@ -71,7 +72,7 @@ struct CasterCut {
 // default everything is drawn every time, as before, and the cache picture is not made. VIBE_LOG_SHADOW_CACHE=1: counts.
 const bool kNoShadowCache = [] { const char* e = std::getenv("VIBE_SHADOW_CACHE"); return !(e && std::atoi(e) != 0); }();
 const float kCacheDeg = [] { const char* e = std::getenv("VIBE_SHADOW_CACHE_DEG"); return e ? float(std::atof(e)) : 0.05f; }();
-constexpr float kDepthBack = 600.0f, kDepthFront = 400.0f;
+constexpr float kDepthBack = shadowfmt::kSunDepthBack, kDepthFront = shadowfmt::kSunDepthFront;     // (engine/shadow_map_format.h: the 16-bit map's error is worked out from them)
 // The light's matrix for the world texel rectangle columns [c0, c0 + nc) x rows [r0, r0 + nr) of a
 // held frame (R across, U up the picture, D toward the sun, d0 the origin along it): column =
 // dot(R, p) / texel, row = -dot(U, p) / texel, depth 0 at d0 + kDepthBack toward the sun. The
@@ -144,7 +145,7 @@ void VulkanEngine::init_sun_shadow_pipeline() {
     cfg.frag = VK_NULL_HANDLE;          // depth-only
     cfg.layout = sun_->shadow_pipeline_layout;
     cfg.color_attachment_count = 0;
-    cfg.depth_format = VK_FORMAT_D32_SFLOAT;
+    cfg.depth_format = shadowfmt::format();
     // CULL_NONE on shadow casters: at a ground-contact line (cube on
     // terrain) the bottom face is back-facing the light and equals the
     // ground depth, so CULL_FRONT would let the ground test as lit at
@@ -210,7 +211,7 @@ void VulkanEngine::init_sun_shadow_resources() {
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_2D;
-    ici.format = VK_FORMAT_D32_SFLOAT;
+    ici.format = shadowfmt::format();
     ici.extent = { W, W, 1 };
     ici.mipLevels = 1; ici.arrayLayers = 1;
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -238,7 +239,7 @@ void VulkanEngine::init_sun_shadow_resources() {
         cv.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         cv.image = sun_->cache_image;
         cv.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        cv.format = VK_FORMAT_D32_SFLOAT;
+        cv.format = shadowfmt::format();
         cv.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
         vk_check(vkCreateImageView(device_, &cv, nullptr, &sun_->cache_view), "sun shadow cache view");
     }
@@ -247,7 +248,7 @@ void VulkanEngine::init_sun_shadow_resources() {
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = sun_->shadow_image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vci.format = VK_FORMAT_D32_SFLOAT;
+    vci.format = shadowfmt::format();
     vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
     vci.subresourceRange.baseMipLevel = 0;
     vci.subresourceRange.levelCount = 1;

@@ -25,6 +25,7 @@
 #include "engine/vk_engine/stop_parts.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -763,8 +764,7 @@ void VulkanEngine::init_rocket_meshes() {
 
 void VulkanEngine::destroy_rocket() {
     for (auto& g : rocket_parts_) {
-        if (g.blas) g_rt.destroy_as(device_, g.blas, nullptr);
-        if (g.blas_buf) vmaDestroyBuffer(allocator_, g.blas_buf, g.blas_alloc);
+        partblas::destroy(device_, allocator_, g.blas_id, g.blas, g.blas_buf, g.blas_alloc);      // (and its compacted copy, if it has one: state/part_blas.h)
         if (g.mesh.vertex_buffer) destroy_mesh(allocator_, g.mesh);
     }
     rocket_parts_.clear();

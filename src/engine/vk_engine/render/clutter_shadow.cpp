@@ -8,6 +8,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/shadow_map_format.h"
 #include "engine/vk_engine/state/clutter_shadow.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
@@ -32,7 +33,7 @@ namespace vibe {
 namespace {
 constexpr uint32_t kClutterDim  = 2048;
 constexpr float    kClutterHalf = 32.0f;   // metres (layer 0: 3.1 cm texels)
-constexpr float    kClutterDepth = 60.0f;  // +- along the sun axis
+constexpr float    kClutterDepth = shadowfmt::kClutterDepth;  // +- along the sun axis (engine/shadow_map_format.h)
 // Layer 1: near cascade, same centre and depth range, 4x finer (0.78 cm
 // texels over 16 m) - thin stems and petals survive the 3x3 PCF. The
 // ratio is an exact power of two so the far map's texel snap (3.125 cm)
@@ -45,7 +46,7 @@ void VulkanEngine::init_clutter_shadow() {
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_2D;
-    ici.format = VK_FORMAT_D32_SFLOAT;
+    ici.format = shadowfmt::format();
     ici.extent = { kClutterDim, kClutterDim, 1 };
     ici.mipLevels = 1; ici.arrayLayers = 5;   // + 3, 4 = lantern atlas (4 lanterns each)
     //   // + 2 = flashlight view (small plants)
@@ -61,7 +62,7 @@ void VulkanEngine::init_clutter_shadow() {
     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = clutter_->shadow_image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vci.format = VK_FORMAT_D32_SFLOAT;
+    vci.format = shadowfmt::format();
     vci.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
     vk_check(vkCreateImageView(device_, &vci, nullptr, &clutter_->shadow_view), "clutter shadow view");
     vci.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 1, 1 };
@@ -102,7 +103,7 @@ void VulkanEngine::init_clutter_shadow() {
     cfg.frag = VK_NULL_HANDLE;
     cfg.layout = clutter_->shadow_layout;
     cfg.color_attachment_count = 0;
-    cfg.depth_format = VK_FORMAT_D32_SFLOAT;
+    cfg.depth_format = shadowfmt::format();
     cfg.cull = VK_CULL_MODE_NONE;
     cfg.depth_test = true;
     cfg.depth_write = true;

@@ -5,6 +5,7 @@
 // Split out of setup.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/shadow_map_format.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/cache_dir.h"
 #include "engine/jobs.h"
@@ -254,7 +255,7 @@ void VulkanEngine::init_terrain_pipelines() {
         cfg.frag = VK_NULL_HANDLE;          // depth-only
         cfg.layout = pipeline_layout_;
         cfg.color_attachment_count = 0;
-        cfg.depth_format = VK_FORMAT_D32_SFLOAT;
+        cfg.depth_format = shadowfmt::format();
         cfg.cull = VK_CULL_MODE_NONE;
         cfg.depth_test = true;
         cfg.depth_write = true;

@@ -1226,6 +1226,7 @@ void VulkanEngine::pkg_stream_poll() {
                 constexpr int batch_limit=6;
                 const size_t first_part=T.building.size();
                 std::vector<CastleMeshGpu> batch;
+                std::vector<char> batch_compact;      // (which of them may have their ray-tracing structure compacted: not a car kind's template - cars take a template's structure field by field, state/part_blas.h)
                 batch.reserve(batch_limit);
                 for (int k = 0; k < batch_limit && T.next < T.items.size() && (k == 0 || !fb.spent()); ++k, ++T.next) {
                     PItem& it = T.items[T.next];
@@ -1237,6 +1238,7 @@ void VulkanEngine::pkg_stream_poll() {
                     }
                     if (it.has_lods) stash_mesh_lods(reinterpret_cast<const Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size(), std::move(it.lods));
                     auto& gpu=batch.emplace_back(make_mesh_part(it.mesh));
+                    batch_compact.push_back(it.car < 0);
                     if (it.design < 0 && it.car < 0) PackageStreamState::place_part(gpu, P.X, P.X, it.mesh.bmin, it.mesh.bmax);      // (a design's and a car kind's parts are templates: their copies are placed)
                     uint32_t mask = 0;
                     if (it.merged) mask = 1u << 16;
@@ -1286,7 +1288,7 @@ void VulkanEngine::pkg_stream_poll() {
                     if (it.car < 0) T.tris += it.mesh.idx.size() / 3;
                 }
                 if (!batch.empty()) {
-                    build_mesh_part_blas(batch);
+                    build_mesh_part_blas(batch, true, &batch_compact);      // (compacted once built: state/part_blas.h)
                     for (size_t j=0;j<batch.size();++j)
                         T.building[first_part+j].g=std::move(batch[j]);
                 }

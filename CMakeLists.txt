@@ -845,6 +845,7 @@ add_library(vibe_engine STATIC
     src/engine/far_model.cpp
     src/engine/vk_engine/render/cluster_draw.cpp
     src/engine/vk_engine/render/mesh_part_cull.cpp
+    src/engine/vk_engine/render/part_blas.cpp
     src/engine/vk_engine/render/gpu_decals.cpp
     src/engine/vk_engine/render/paint.cpp
     src/engine/vk_engine/core/prim_stats.cpp

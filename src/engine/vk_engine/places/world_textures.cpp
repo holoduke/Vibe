@@ -1018,9 +1018,9 @@ void VulkanEngine::load_foliage_textures() {
         return std::string();
     };
     std::vector<TextureSlot> retired;
-    auto put = [&](TextureSlot& slot, const unsigned char* px, int w, int h, VkFormat fmt, const char* label) {
+    auto put = [&](TextureSlot& slot, const unsigned char* px, int w, int h, VkFormat fmt, const char* label, bool compress = true) {
         Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
-                                                 px, w, h, fmt, label);
+                                                 px, w, h, fmt, label, compress);
         if (!t.ok) return;
         if (slot.image) retired.push_back(slot);
         slot = { t.image, t.alloc, t.view };
@@ -1394,8 +1394,11 @@ void VulkanEngine::load_foliage_textures() {
     if (!veg_arch_.empty()) {
         const VegImpostorAtlas& ia = lp.ia;
         if (ia.rows > 0) {
-            put(normal_textures_[kTexLeaf], ia.color.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_SRGB, "tree impostors (colour)");
-            put(normal_textures_[kTexPlant], ia.normal.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_UNORM, "tree impostors (normal)");
+            put(normal_textures_[kTexLeaf], ia.color.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_SRGB, "tree impostor colour");      // (the label changed 2026-12-20 with its bar - tex_format.cpp min_psnr_for: a cache's RGBA8 copy under the old label is not taken again)
+            // The second atlas is not only normals: blue is the view's depth (veg_leaf.glsl moves the pixel by (b - 0.5) x 2R),
+            // alpha the leaf mark (terrain_canopy.glsl reads .ba). In BC7 the depth came out 30 - 40 cm off and blocks bled
+            // across the 96 px tiles in the mips: it stays RGBA8, never block-compressed.
+            put(normal_textures_[kTexPlant], ia.normal.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_UNORM, "tree impostors (normal)", /*compress=*/false);
             log::infof("[veg] tree impostors: %d archetypes x 64 views baked in %.0f ms on a worker (%d x %d)", ia.rows, lp.bake_ms, ia.w, ia.h);
             if (const char* dump = std::getenv("VIBE_DUMP_IMPOSTORS")) {       // (test hook: the colour atlas as a raw RGBA file)
                 if (FILE* fp = std::fopen(dump, "wb")) { std::fwrite(ia.color.data(), 1, ia.color.size(), fp); std::fclose(fp); }

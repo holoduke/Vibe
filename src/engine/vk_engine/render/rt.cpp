@@ -5,6 +5,7 @@
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/state/veg_blas_bank.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/render/tlas_parts.h"
 #include "engine/cpu_prof.h"
 #include "engine/jobs.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
@@ -86,7 +88,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         CPU_SCOPE("+tlas-parts-sig");
         const auto& parts = mesh_parts_now();
         uint64_t ph = parts.size();
-        for (const CastleMeshGpu* gp : parts) ph = ph * 0x100000001B3ULL ^ uint64_t(gp->blas_addr);
+        for (const CastleMeshGpu* gp : parts) ph = ph * 0x100000001B3ULL ^ uint64_t(partblas::addr(*gp));      // (the compacted copy's once it took over: state/part_blas.h)
         sig = mix64(sig, ph);
     }
     sig = mix64(sig, jeep_signature());
@@ -555,9 +557,9 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         if (glm::length(reye) < 20000.0f && rocket_view(rocket_.pos, rocket_.axis, reye, rm, rsc) && rsc >= 1.0f) {
             if (!rocket_view(rocket_.prev_pos, rocket_.prev_axis, reye, rpm, rpsc) || rpsc < 1.0f) rpm = rm;
             for (const auto& g : rocket_parts_) {
-                if (!g.blas_addr || gpu_async_as_pending((uint64_t)g.blas)) continue;
+                if (!g.blas_addr || partblas::pending(g)) continue;
                 const glm::vec4 tex = (tex_on && g.tex_albedo >= 0) ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), 1.0f, 0.0f) : kNoTex;
-                write_instance(rm, rpm, glm::vec4(tex_on ? g.tint : g.fallback, 1.0f), glm::vec3(0.0f), false, g.blas_addr, tex);
+                write_instance(rm, rpm, glm::vec4(tex_on ? g.tint : g.fallback, 1.0f), glm::vec3(0.0f), false, partblas::addr(g), tex);
             }
         }
     }
@@ -569,19 +571,19 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         for (size_t i = 0; i < aa_parts_.size(); ++i) {
             const auto& g = aa_parts_[i];
             const int p = aa_part_kind_[i];
-            if (!g.blas_addr || gpu_async_as_pending((uint64_t)g.blas) || p == 3 || aa_part_vtype_[i] != v.kind) continue;
+            if (!g.blas_addr || partblas::pending(g) || p == 3 || aa_part_vtype_[i] != v.kind) continue;
             glm::vec4 tex = (tex_on && g.tex_albedo >= 0)
                 ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), 0.6f, 0.0f) : kNoTex;
             write_instance(m[p], pm[p], glm::vec4(tex_on ? g.tint : g.fallback, 1.0f),
-                           glm::vec3(0.0f), false, g.blas_addr, tex);
+                           glm::vec3(0.0f), false, partblas::addr(g), tex);
         }
         if (v.kind == 1) {      // missiles on their rails (shadows / reflections)
             for (int k = 0; k < 4; ++k) {
                 if (!(v.rails & (1u << k))) continue;
                 const glm::mat4 t = glm::translate(glm::mat4(1.0f), sam_rail_[k]);
                 for (const auto& g : sam_missile_parts_)
-                    if (g.blas_addr && !gpu_async_as_pending((uint64_t)g.blas))
-                        write_instance(m[2] * t, pm[2] * t, glm::vec4(g.tint, 1.0f), glm::vec3(0.0f), false, g.blas_addr, kNoTex);
+                    if (g.blas_addr && !partblas::pending(g))
+                        write_instance(m[2] * t, pm[2] * t, glm::vec4(g.tint, 1.0f), glm::vec3(0.0f), false, partblas::addr(g), kNoTex);
             }
         }
     }
@@ -647,7 +649,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     tlas_dyn_prevs_.resize(base + parts_pick.size());
     auto put = [&](uint32_t slot, const CastleMeshGpu& g, uint32_t mask,
                    glm::vec4 color, glm::vec4 emissive, glm::vec4 tex) {
-        dst[n + slot] = instance(g.xf, g.blas_addr, mat_idx + slot, mask, 0);
+        dst[n + slot] = instance(g.xf, partblas::addr(g), mat_idx + slot, mask, 0);
         auto* m = tlas_dyn_mats_.data() + 3 * (base + slot);
         m[0] = color;
         m[1] = emissive;
@@ -657,7 +659,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     uint32_t kept = 0;
     for (const CastleMeshGpu* gp : parts_pick) {
         const CastleMeshGpu& g = *gp;
-        if (gpu_async_as_pending((uint64_t)g.blas)) continue;
+        if (partblas::pending(g)) continue;
         if (g.emissive.a > 0.5f) {
             // A lamp reflects its daytime colour without blocking the sun.
             glm::vec4 k[4];
@@ -668,12 +670,15 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 glm::vec4(glm::vec3(k[0]), 1.0f), glm::vec4(glm::vec3(k[1]), 0.0f), etex);
             gp = nullptr;  // this slot is already complete
         }
-        ref_hash = ref_hash * 0x100000001B3ULL ^ uint64_t(g.blas_addr);
+        ref_hash = ref_hash * 0x100000001B3ULL ^ uint64_t(partblas::addr(g));
         parts_pick[kept++] = gp;
     }
     parts_pick.resize(kept);
     // Disjoint ranges of the mapped instances and both CPU staging arrays.
     // No resize, mapped reads, or per-part synchronization on the workers.
+    // partblas::addr() (in `put`) writes its answer into the record on a miss: the loop above asked it for
+    // every part kept, on this thread, so on the workers below it only reads (state/part_blas.h). Keep that
+    // loop's addr() call before this parallel_for.
     std::atomic<uint32_t> masked_parts{0};
     jobs::parallel_for(int(kept), 768, [&](int first, int end) {
         uint32_t masked = 0;
@@ -681,6 +686,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             const CastleMeshGpu* gp = parts_pick[i];
             if (!gp) continue;
             const CastleMeshGpu& g = *gp;
+            assert(!g.blas_id || !g.blas_addr || g.blas_live_gen == partblas::g_gen.load(std::memory_order_relaxed));      // (filled on the frame thread above)
             glm::vec4 tex = tex_on
                 ? glm::vec4(float(g.tex_albedo), float(g.tex_normal),
                             g.triplanar ? g.uv_scale : (g.tex_albedo == 1 ? 0.12f : 0.55f), 0.0f)
@@ -706,9 +712,9 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // Object fields (objects.cpp): the ones that look biggest from the eye, each an instance of its kind's ONE structure.
     for (const ObjDraw& od : objects_near_rt()) {
         const CastleMeshGpu& g = *od.proto;
-        if (!g.blas_addr || gpu_async_as_pending((uint64_t)g.blas) || g.tex_albedo == -3 || g.emissive.a > 0.5f) continue;
+        if (!g.blas_addr || partblas::pending(g) || g.tex_albedo == -3 || g.emissive.a > 0.5f) continue;
         const glm::vec4 otex = tex_on ? glm::vec4(float(g.tex_albedo), float(g.tex_normal), g.triplanar ? g.uv_scale : 0.55f, 0.0f) : kNoTex;
-        write_instance(od.xf, od.xf, glm::vec4(tex_on ? g.tint : g.fallback, 1.0f), glm::vec3(0.0f), false, g.blas_addr, otex, far_mask(0xFFu, od.lo, od.hi, n_far_masked));
+        write_instance(od.xf, od.xf, glm::vec4(tex_on ? g.tint : g.fallback, 1.0f), glm::vec3(0.0f), false, partblas::addr(g), otex, far_mask(0xFFu, od.lo, od.hi, n_far_masked));
     }
     CPU_LAP(tp_lap, "+tp-write");
     { static const bool lg = std::getenv("VIBE_LOG_TLAS") != nullptr;

@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "engine/log.h"
 
@@ -142,6 +143,35 @@ void log_call_stack_impl(const char* tag) {
 
 // Called once at start-up (VulkanEngine::init) after the log is open.
 void log_call_stack(const char* tag) { log_call_stack_impl(tag); }
+
+// The game's own functions at the top of a captured stack, as "a <- b <- c" (the video memory report,
+// mem_log.cpp: who made a buffer or an image). The allocator's and the trackers' own frames are left out.
+std::string stack_owner(void* const* frames, int n, int want) {
+    std::string out;
+    AcquireSRWLockExclusive(&g_sym_lock);
+    if (!g_sym.exchange(true)) {
+        SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
+        SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+    }
+    alignas(SYMBOL_INFO) char buf[sizeof(SYMBOL_INFO) + 256];
+    int shown = 0;
+    for (int i = 0; i < n && shown < want; ++i) {
+        auto* sym = reinterpret_cast<SYMBOL_INFO*>(buf);
+        std::memset(buf, 0, sizeof(buf));
+        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+        sym->MaxNameLen = 255;
+        DWORD64 disp = 0;
+        if (!SymFromAddr(GetCurrentProcess(), DWORD64(frames[i]), &disp, sym)) continue;
+        const char* nm = sym->Name;
+        if (std::strncmp(nm, "Vma", 3) == 0 || std::strncmp(nm, "vma", 3) == 0 || std::strstr(nm, "track_create") ||
+            std::strstr(nm, "gm_create") || std::strstr(nm, "std::") == nm) continue;
+        if (shown) out += " <- ";
+        out.append(nm, (std::min)(std::strlen(nm), size_t(70)));
+        ++shown;
+    }
+    ReleaseSRWLockExclusive(&g_sym_lock);
+    return out;
+}
 
 void install_big_alloc_log() {
         const char* e = std::getenv("VIBE_LOG_BIG_ALLOC");

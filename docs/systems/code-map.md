@@ -78,13 +78,14 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Vulkan setup, pipelines, descriptors, scene UBO | `setup.cpp`, `pipelines_setup.cpp`, `descriptors.cpp`, `helpers.cpp` |
 | Ray-tracing buffers, terrain refits and static geometry | `rt_setup.cpp` |
 | Per-frame ray-tracing scene, instance masks and capacity | `rt.cpp`, `tlas_parts.h` |
+| Compacted ray-tracing structures of the mesh parts (a number per structure, a table to its copy) | `part_blas.cpp`, `../state/part_blas.h`, rule `engine/part_blas_rule.h` (tests `[part_blas]`) |
 | Mesh visibility, shared geometry uploads and retirement | `mesh_part_cull.cpp`, `../state/mesh_part_cull.h` |
 | Deferred lighting, GI caches, denoise | `deferred_lighting.cpp`, `radiance_cache.cpp`, `restir.cpp`, `svgf.cpp`, `rr_guides.cpp` |
 | Upscaling / frame generation | `dlss.cpp`, `fsr2.cpp`, `fsr3.cpp`, `taa.cpp` |
 | Post: bloom, exposure, compose | `bloom.cpp`, `post.cpp`; metering, AgX look, local tone mapping, glare, motion blur, depth of field, colour-blind view, smoke from the fog volume, tracks in snow: `post_fx.cpp` ("Post effects" below) |
 | Sky, clouds, froxel fog (incl. lake mist) | `atmosphere.cpp` |
 | Day / night, weather, rain, lightning | `environment.cpp` |
-| Sun shadows | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached) |
+| Sun shadows (16-bit depth maps: `engine/shadow_map_format.h`, tests `[shadow][format]`) | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached) |
 | Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp` |
 | Trees and bushes (GPU culled) | `vegetation.cpp` |
 | Stones on rocky ground (the stone carpet, GPU-placed round the eye) | rules + meshes `engine/stone_carpet.h` (tests `[stone_carpet]`), `shaders/stone_carpet.glsl`, `tuft_place.comp carpet_place`, `plant_gpu.cpp` kind 13 (species 37..44); drawn by `scatter.vert/.frag` part 40 ("round 7: the stone carpet") |

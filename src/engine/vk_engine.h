@@ -2470,6 +2470,12 @@ private:
         VkBuffer blas_buf = VK_NULL_HANDLE;
         VmaAllocation blas_alloc = nullptr;
         VkDeviceAddress blas_addr = 0;
+        // A structure that may be exchanged for a compacted copy has a number (state/part_blas.h; 0: never). Then the
+        // four fields above may name things that are gone: ask `partblas::addr` for the address rays trace and
+        // `partblas::pending` whether it can be traced, free with `partblas::destroy` - and copy the record whole.
+        uint64_t blas_id = 0;
+        mutable VkDeviceAddress blas_live = 0;      // (partblas::addr's answer, kept while the table's generation is blas_live_gen)
+        mutable uint32_t blas_live_gen = 0;
         int      cl_part = -1;                 // static cluster LOD (cluster_draw.cpp): part number, -1 = drawn whole
         // Where the part is: its vertices are in the coordinates it was made in, and this
         // carries them to the engine's coordinates now. Identity for what is made where it
@@ -3617,7 +3623,9 @@ private:
     float plant_max_d(int species) const;
     void init_castle_meshes();       // GPU upload (init_world)
     void build_castle_mesh_blas();   // BLAS per part (init_rt)
-    void build_mesh_part_blas(std::vector<CastleMeshGpu>& parts);
+    // `compact`: the structures are exchanged for compacted copies once built (state/part_blas.h) - only for parts
+    // whose geometry never changes and that are freed through destroy_mesh_parts / partblas::destroy.
+    void build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool compact = false, const std::vector<char>* compact_only = nullptr);      // (compact_only: per part, when not all of them may be)
     void destroy_castle_meshes();
     // Draws every visible castle mesh with the bound pipeline. `depth_only`
     // pushes the depth-prepass constants; `shadow_layout` != null pushes

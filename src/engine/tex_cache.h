@@ -36,13 +36,34 @@ bool find(const char* label, const unsigned char* rgba, int& w, int& h, bool srg
           bool* stale = nullptr);
 
 // Queues the BC7 encoding of these pixels (copied) for the next start. Skipped when the queue holds
-// too much already (it is then made on a later start) or the texture was found to keep badly.
+// too much already (it is then made on a later start) or the texture was found to keep badly - but
+// a job is always taken when nothing is queued or being made (queue_admits), so every start makes at
+// least one missing copy and a texture larger than the limit still gets one.
 // `source`: the file the pixels are (unchanged) - its copy is then written next to it as
 // <source>.vtex (engine/tex_pack.h, keyed by the file's size and time), which the loader reads
 // without decoding the file at all.
-void schedule(const char* label, const unsigned char* rgba, int w, int h, bool srgb, const char* source = nullptr);
+// Returns true when the copy was made before returning (VIBE_TEX_CACHE_SYNC): the caller can find() it now.
+bool schedule(const char* label, const unsigned char* rgba, int w, int h, bool srgb, const char* source = nullptr);
+
+// The queue's limit (RAM held by pixel copies waiting): a job is taken when it fits, or when the queue is empty.
+constexpr size_t kMaxQueuedBytes = size_t(768) << 20;
+constexpr bool queue_admits(size_t queued, size_t bytes) { return queued == 0 || queued + bytes <= kMaxQueuedBytes; }
 
 bool enabled();
+
+// A TEXTURE WITHOUT ITS PACKED COPY YET (the first start, or the first after its pixels changed) used
+// to go up whole as RGBA8 - four bytes a texel where its block-compressed copy takes one. Measured
+// 2026-12-20 on a fresh cache: textures 5.9 GB of video memory against 1.7 GB with the copies there
+// (three 8192-wide people atlases alone 1.49 GB against 0.39). A big one now goes up at HALF its size
+// for that run: a quarter of the texels at four bytes - what its packed copy will take. The copy is
+// made from the full pixels as before, so the next start shows it whole.
+// Returns the largest side to upload (0 = whole): half, for a texture of kColdHalfFrom or more.
+// VIBE_TEX_COLD_FULL=1: whole, as before (texture.cpp).
+constexpr int kColdHalfFrom = 4096;
+constexpr uint32_t cold_upload_cap(int w, int h) {
+    const int big = w > h ? w : h;
+    return big >= kColdHalfFrom ? uint32_t(big / 2) : 0u;
+}
 
 // For the unit test: BC7 mips of an RGBA8 image (`srgb`: mips averaged in linear light), and the
 // worst channel's PSNR of the largest mip in dB.
