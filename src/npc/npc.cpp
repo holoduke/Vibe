@@ -1001,7 +1001,18 @@ bool World::can_take_car(int id) const {
     return c.kind == Kind::Car && c.gone <= 0.0f && std::abs(c.speed) <= kTakeSpeed;
 }
 
-void World::set_walkers(const std::vector<glm::vec3>& feet) { d_->walkers = feet; }
+void World::set_walkers(const std::vector<glm::vec3>& feet, const std::vector<WalkerMotion>& motion) {
+    d_->walkers = feet;
+    auto& out=d_->walker_motion;
+    out.resize(feet.size());
+    for (size_t i=0;i<feet.size();++i) {
+        out[i]=motion.size()==feet.size() ? motion[i] : WalkerMotion{uint32_t(i),{}};
+        auto& v=out[i].velocity;
+        const float speed=glm::length(v);
+        if (!std::isfinite(speed)) v={};
+        else if (speed>10.f) v*=10.f/speed;
+    }
+}
 void World::set_obstacles(const std::vector<Obstacle>& obs) { d_->obstacles = obs; }
 void World::set_scene_clear(const std::vector<SceneClear>& boxes) { d_->scene_clear = boxes; }
 void World::set_nav(NavQuery* nav) { d_->nav = nav; }

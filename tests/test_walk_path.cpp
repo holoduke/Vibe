@@ -46,6 +46,75 @@ float dist_to_plan(const wp::Plan& P, glm::vec2 p) {
 
 }  // namespace
 
+TEST_CASE("Pedestrians and players share the nearest neighbour budget on one floor", "[npc][walkpath]") {
+    WalkNeighbours nb;
+    for (int i=0;i<kAvoidNb+4;++i)
+        nb.add({}, {3.8f-.1f*i,0,0}, {}, .34f, i);
+    nb.player({}, {0,2,0}, {}, 11);
+    nb.player({}, {0,0,4.1f}, {}, 12);
+    nb.player({}, {1,0,0}, {0,1.3f}, 37);
+    REQUIRE(nb.count==kAvoidNb);
+    CHECK(nb.items[0].player());
+    CHECK(nb.items[0].v.y==1.3f);
+    CHECK(nb.items[1].id==kAvoidNb+3);
+    CHECK(nb.items[kAvoidNb-1].id==5);
+    WalkNeighbours reordered;
+    reordered.player({}, {1,0,0}, {}, 37);
+    reordered.player({}, {2,0,0}, {}, 13);
+    CHECK(nb.items[0].id==reordered.items[0].id);
+    CHECK(nb.items[0].id!=reordered.items[1].id);
+}
+
+TEST_CASE("Walkers give crossing players room from either side and then resume", "[npc][walkpath]") {
+    const glm::vec2 wish(1.35f,0.f);
+    for (float side : {1.f,-1.f}) {
+        WalkNeighbours nb;
+        nb.player({}, {1.65f,0,1.6f*side}, {0,-1.35f*side}, 5);
+        const auto& player=nb.items[0];
+        social::Mind mind;
+        const auto style=social::traits(3,5);
+        const float pace=social::decide(mind,style,0,{},wish,nb.items,nb.count);
+        CHECK(mind.cue.intent==social::Intent::Yield);
+        CHECK(mind.cue.peer==player.id);
+        CHECK(pace>0.f);
+        CHECK(pace<1.f);
+        const auto v=avoid_velocity({},wish,{pace,0},.34f,1.55f,nb.items,nb.count);
+        CHECK(avoid_sweep(-player.p,v-player.v,.69f)>2.f);
+        nb.items[0].p.y=-1.2f*side;
+        CHECK(social::decide(mind,style,1.f,{},wish,nb.items,nb.count)==wish.x);
+        CHECK(mind.cue.intent==social::Intent::Travel);
+        CHECK(avoid_velocity({},v,wish,.34f,1.55f,nb.items,nb.count)==wish);
+        // Parallel travel with a player cannot form a town relationship.
+        nb.items[0].p={0,1.f};
+        nb.items[0].v=wish;
+        for (int i=0;i<20;++i)
+            social::decide(mind,{1,1,1},2.f+.1f*i,{},wish,nb.items,nb.count);
+        CHECK(mind.cue.intent==social::Intent::Travel);
+        for (const auto& seen:mind.recent) CHECK(seen.id==-1);
+    }
+}
+
+TEST_CASE("A walker can step around a player who stops suddenly even next to a wall", "[npc][walkpath]") {
+    const glm::vec2 wish(1.35f,0);
+    for (float gap : {1.25f,.8f,.55f}) {
+        WalkNeighbours nb;
+        nb.player({}, {gap,0,0}, {}, 9);
+        social::Mind mind;
+        CHECK(social::decide(mind,social::traits(3,5),0,{},wish,nb.items,1)==wish.x);
+        CHECK(mind.cue.intent==social::Intent::Pass);
+        CHECK(mind.cue.queue==0.f);
+        for (int wall : {-1,1}) {
+            CAPTURE(gap,wall);
+            AvoidParams params;
+            params.blocked_side=wall;
+            auto v=avoid_velocity({},wish,wish,.34f,1.55f,nb.items,1,params);
+            CHECK(v.y*wall<-.3f);
+            if (gap<.69f) CHECK(v.x<=0.f);
+            else CHECK(avoid_sweep(-nb.items[0].p,v,.69f)>2.f);
+        }
+    }
+}
+
 TEST_CASE("walk path: a corner's arc stays on the walkable area", "[npc][walkpath]") {
     wp::Params prm; prm.v_cruise = 1.35f; prm.shift = 1.0f;
     wp::Plan P;

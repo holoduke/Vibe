@@ -935,6 +935,21 @@ void World::Impl::keep_apart(Agent& a) {
     }
 }
 
+// The hips can still be turning, or a crossing may set a minimum pace.
+// Limit only the actual stride toward the player. A sidestep or a step
+// out of an existing overlap must remain possible.
+float World::Impl::player_stride(const Agent& a, glm::vec2 dir, float distance) const {
+    if (!a.crowd || distance<=0.f) return distance;
+    constexpr float radius=kBody+kPlayerRadius;
+    for (const auto& feet:walkers) {
+        const glm::vec2 rel(a.pos.x-feet.x,a.pos.z-feet.z);
+        const float reach=distance+radius;
+        if (glm::dot(rel,rel)>reach*reach || std::abs(feet.y-a.pos.y)>1.5f) continue;
+        if (glm::dot(rel,dir)<0.f) distance=std::min(distance,avoid_sweep(rel,dir,radius));
+    }
+    return distance;
+}
+
 void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrived, float near_, float run, float v_plan) {
     dt = std::min(dt, 0.2f);               // (how it turns is written for short steps: somebody who rested and sets off within a second's step - THE BRAIN)
     const glm::vec2 d(target.x - a.pos.x, target.z - a.pos.z);
@@ -1014,6 +1029,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     }
     const glm::vec2 before(a.pos.x,a.pos.z);
     if (!foot_obstacles.empty()) stepd=foot_traffic::stride(foot_obstacles,before,dir,stepd,dt);
+    stepd=player_stride(a,dir,stepd);
     a.pos.x += dir.x * stepd; a.pos.z += dir.y * stepd;
     a.pos.y += (target.y - a.pos.y) * std::min(1.0f, stepd / std::max(dist, 1e-3f));
     keep_apart(a);
@@ -1534,13 +1550,27 @@ void World::Impl::step_hiker(Agent& a, float dt) {
         a.hk_wait = 2.f;
         return;
     }
+    // Hikers keep their cross-country goal and terrain checks. In a close
+    // encounter use the same predicted pass or yield as a town pedestrian.
+    float v = 1.25f * (0.9f + 0.2f * float(a.look & 7u) / 7.0f);
+    if (a.crowd) {
+        const auto desired=crowd_avoid(a,d*v,v*1.15f);
+        v=glm::length(desired);
+        if (v>.05f) d=desired/v;
+    }
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -2.5f * dt, 2.5f * dt));
-    const float v = 1.25f * (0.9f + 0.2f * float(a.look & 7u) / 7.0f);
     a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, 2.2f * dt);
     a.walk_v = a.foot_speed(a.walk_v);
-    p += glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * (a.walk_v * dt);
-    a.pos = glm::vec3(p.x, ground_h(p.x, p.y), p.y);
-    a.speed = a.walk_v; a.pose = Pose::Walk; a.style = 0;
+    const glm::vec2 dir(std::sin(a.yaw),-std::cos(a.yaw));
+    const float stride=player_stride(a,dir,a.walk_v*dt);
+    const auto next=p+dir*stride;
+    if (a.crowd && ((ground_ok && !ground_ok(next.x,next.y)) || excluded(next)))
+        a.walk_v=0.f;
+    else {
+        if (dt>1e-4f) a.walk_v=stride/dt;
+        a.pos = glm::vec3(next.x, ground_h(next.x,next.y), next.y);
+    }
+    a.speed = a.walk_v; a.pose = a.speed<.04f ? Pose::Stand : Pose::Walk; a.style = 0;
     if (hrng.chance(dt / 90.0f)) a.hk_wait = hrng.range(5.0f, 18.0f);
 }
 
@@ -2213,6 +2243,7 @@ void World::Impl::crowd_pick() {
         if (a.kind!=Kind::Person || a.hidden || a.gone>0.f || a.asleep || a.regional ||
             a.pose==Pose::Sit || a.act!=0) continue;
         const bool moving=a.wp_on || a.walk_v>.01f || a.pose==Pose::Walk || a.pose==Pose::Run ||
+            (a.role==Hiker && a.hk_on && a.hk_wait<=0.f) ||
             !a.route.empty() || (!a.tasks.empty() && (a.tasks.back().type==GoPoint || a.tasks.back().type==GoNode));
         if (!moving) continue;
         // The observers include drivers and passengers. Rank by view and
@@ -2229,21 +2260,23 @@ void World::Impl::crowd_pick() {
 
 glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
     const auto t0 = std::chrono::steady_clock::now();
-    AvoidNb nb[kAvoidNb]; float nd[kAvoidNb]; int n = 0;
+    WalkNeighbours near_people;
     const glm::vec2 p(a.pos.x, a.pos.z);
     for (int id : nearby(a.pos)) {
         const Agent& o=agents[id];
         if (&o == &a || o.kind != Kind::Person || o.hidden || o.gone > 0.0f) continue;
-        const glm::vec2 q(o.pos.x, o.pos.z);
-        const float d = glm::length(q - p);
-        if (d > kAvoidRange || std::abs(o.pos.y - a.pos.y) > 1.5f) continue;
-        AvoidNb b;
-        b.id=id; b.p = q; b.r = o.pose == Pose::Sit ? 0.30f : kBody;
-        if (o.pose == Pose::Walk || o.pose == Pose::Run) b.v = glm::vec2(std::sin(o.yaw), -std::cos(o.yaw)) * o.speed;
-        int k = n < kAvoidNb ? n++ : (nd[kAvoidNb - 1] > d ? kAvoidNb - 1 : -1);     // (the nearest kAvoidNb, kept in order)
-        if (k < 0) continue;
-        while (k > 0 && nd[k - 1] > d) { nb[k] = nb[k - 1]; nd[k] = nd[k - 1]; --k; }
-        nb[k] = b; nd[k] = d;
+        near_people.add(a.pos,o.pos,{},o.pose==Pose::Sit ? .30f : kBody,id);
+    }
+    for (size_t i=0;i<walkers.size();++i)
+        near_people.player(a.pos,walkers[i],walker_motion[i].velocity,walker_motion[i].id);
+    // Resolve headings only for the NPCs that made the nearest ten.
+    auto* nb=near_people.items;
+    const int n=near_people.count;
+    for (int i=0;i<n;++i) {
+        if (nb[i].player()) continue;
+        const auto& o=agents[nb[i].id];
+        if (o.pose==Pose::Walk || o.pose==Pose::Run)
+            nb[i].v=glm::vec2(std::sin(o.yaw),-std::cos(o.yaw))*o.speed;
     }
     const glm::vec2 v_cur = glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * a.walk_v;
     const bool casual=a.mood==Mood::Calm && !a.taken && a.act==0 && v_max<2.6f;
@@ -2281,10 +2314,14 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
     }
     // A clear gap between people can still lead into a wall. Retry once
     // on the other side, then yield. No mesh checks for unobstructed paths.
-    if (nav && a.wp_on && glm::distance(v,v_des)>.1f) {
+    if (((nav && a.wp_on) || a.role==Hiker) && glm::distance(v,v_des)>.1f) {
         const auto open = [&](glm::vec2 d) {
-            return glm::length(d)<.05f || nav->raycast_walkable(a.pos,
-                a.pos+glm::vec3(d.x,0.f,d.y)*std::min(.55f,.85f/glm::length(d)));
+            if (glm::length(d)<.05f) return true;
+            const auto end=p+d*std::min(.55f,.85f/glm::length(d));
+            if (a.role==Hiker)
+                return (!ground_ok || ground_ok(end.x,end.y)) &&
+                    std::none_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.crosses(p,end);});
+            return nav->raycast_walkable(a.pos,{end.x,a.pos.y,end.y});
         };
         if (!open(v)) {
             a.mind.pass_side=0;

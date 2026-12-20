@@ -417,7 +417,8 @@ struct World::Impl {
     std::vector<View> handoff;
     Rng rng;
     std::vector<glm::vec3> run_path; float run_len = 0.0f;
-    std::vector<glm::vec3> walkers;          // the players on foot (set_walkers): cars do not drive into them
+    std::vector<glm::vec3> walkers;          // players on foot, shared with traffic
+    std::vector<WalkerMotion> walker_motion; // horizontal movement for crowd prediction
     std::vector<Obstacle> obstacles;         // the players' cars (set_obstacles)
     std::vector<World::SceneClear> scene_clear;      // a story scene's clear boxes (set_scene_clear): hidden in views()
     // ONE SPACE FOR EVERY VEHICLE (npc/vehicle_space.h; set_space): this world's cars in it, the guard in drive()
@@ -591,7 +592,7 @@ struct World::Impl {
     // outline and half a metre from everybody else - whatever the steering did. Its own car is
     // not in its way (it has to reach the door). (Until 2026-11-26 neither existed: a walker
     // went straight along the site's graph, through a car parked across it.)
-    static constexpr float kCarHalfW = 1.02f, kCarHalfL = 2.35f, kBody = 0.34f;
+    static constexpr float kCarHalfW = 1.02f, kCarHalfL = 2.35f, kBody = kPedestrianRadius;
     // From a car's outline to a point: the way out (unit, world) and how far outside it is
     // (negative: inside by so much).
     float car_gap(const Agent& car, glm::vec2 p, glm::vec2& out) const;
@@ -599,6 +600,7 @@ struct World::Impl {
     // CROWD AVOIDANCE (npc_people.cpp; npc/avoid.h): who are the nearest kCrowdAgents people to a player (every few steps),
     // and the velocity one of them walks at among the people round him. What it costs: crowd_ns over crowd_steps.
     void crowd_pick();
+    float player_stride(const Agent& a, glm::vec2 dir, float distance) const;
     glm::vec2 crowd_avoid(Agent& a, glm::vec2 v_des, float v_max);
     float puddles=0;
     std::vector<glm::vec3> work_sites;

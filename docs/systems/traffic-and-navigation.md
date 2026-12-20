@@ -827,6 +827,15 @@ In a local or host game, press **Ctrl+Shift+I** or launch with `VIBE_AI_DEBUG=1`
 
 For regression checks run the `[brain]`, `[walkpath]`, `[nav]` and `[anim][gait][pedestrian]` Catch2 cases. Check two people passing a stationary third person, opposing streams, a right-angle crossing, a small group converging and a driver observing a crowd. At the edge of a busy site check that seated guests do not occupy detailed walking slots and that a second snapshot in one tick leaves the displayed position unchanged.
 
+### Walking around players
+
+The host and the dedicated server supply on-foot positions to traffic and pass the same positions, player IDs and horizontal velocities to the pedestrian simulation through `World::set_walkers`. Position-only callers describe stationary players. The simulation treats nonfinite velocities as zero and limits prediction to 10 m/s. Replicas use the existing movement snapshots.
+
+* The 64 detailed walkers share a limit of ten neighbours per walker across NPCs and players. `WalkNeighbours` filters by a four-metre horizontal radius and a 1.5 m height difference. An NPC may share avoidance with another moving NPC. The solver gives the full responsibility for avoiding a player to the walker.
+* In an isolated crossing a calm pedestrian estimates when the player will clear the route and adjusts pace to go behind. A stationary player can be passed immediately. The solver tries the tangents around the player's personal space and a short outward sidestep at close range. It can retry on the other side of a blocked path. The final stride respects the player's physical radius during the turn. Players can still move into the walker.
+* Town pedestrians retain their itinerary. Hikers check a detour against terrain and exclusion zones and keep their original destination. Scripted movement such as track running uses its own path.
+* A negative cue peer below −1 identifies a player for a brief passing-side preference. This value never indexes a town resident. Ctrl+Shift+I shows the active decision and labels the player. The `[walkpath]` cases cover both crossing directions, a stationary player, a late stop, a head-on encounter, blocked sides, a hiker and the shared neighbour limit.
+
 ### Resident schedules and local encounters
 
 The host calls `World::configure_town` before `populate`. The home map requests a housing census by passing zero. Explicit simulation counts range from 512 to 100,000. The 512 agent slots still include vehicles and special roles. An inactive resident has no skeleton, path or physics body. Each eligible visitor slot draws from its own disjoint pool on site wake. A site cannot swap an identity while it stays awake.

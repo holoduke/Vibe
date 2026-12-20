@@ -74,10 +74,10 @@ inline void pedestrian_debug(const npc::World* world, const std::vector<npc::Vie
         const float distance=glm::distance(p,me);
         if (distance>15.f) continue;
         const auto& cue=v.pedestrian;
-        const float priority=distance+(cue.neighbours?0.f:20.f)+(cue.peer>=0?0.f:10.f);
+        const float priority=distance+(cue.neighbours?0.f:20.f)+(cue.peer!=-1?0.f:10.f);
         if (priority<best) { best=priority; focus=&v; }
         const auto pt=map(p);
-        const auto color=cue.peer>=0 ? IM_COL32(255,185,84,255) : cue.neighbours ? mint : IM_COL32(159,178,192,220);
+        const auto color=cue.peer!=-1 ? IM_COL32(255,185,84,255) : cue.neighbours ? mint : IM_COL32(159,178,192,220);
         npc::WalkAhead ahead{};
         if (!back && world->walk_ahead(v.id,ahead)) {
             auto last=pt;
@@ -88,7 +88,7 @@ inline void pedestrian_debug(const npc::World* world, const std::vector<npc::Vie
             }
         }
         dl->AddCircleFilled(pt,3.5f,color);
-        if (cue.peer>=0) dl->AddText({pt.x+5,pt.y-13},color,npc::social::name(cue.intent));
+        if (cue.peer!=-1) dl->AddText({pt.x+5,pt.y-13},color,npc::social::name(cue.intent));
     }
     if (focus) {
         const auto& v=*focus;
@@ -104,8 +104,12 @@ inline void pedestrian_debug(const npc::World* world, const std::vector<npc::Vie
                       npc::social::name(cue.intent),double(v.speed),double(cue.score));
         dl->PopClipRect();
         dl->AddText(at(12,size+37),white,text);
-        std::snprintf(text,sizeof(text),"Nearby %d   peer %d   shoulder %+.2f",
-                      int(cue.neighbours),int(cue.peer),double(cue.shoulder));
+        if (cue.peer<-1)
+            std::snprintf(text,sizeof(text),"Nearby %d   player   shoulder %+.2f",
+                          int(cue.neighbours),double(cue.shoulder));
+        else
+            std::snprintf(text,sizeof(text),"Nearby %d   peer %d   shoulder %+.2f",
+                          int(cue.neighbours),int(cue.peer),double(cue.shoulder));
         dl->AddText(at(12,size+56),mint,text);
     } else {
         dl->PopClipRect();

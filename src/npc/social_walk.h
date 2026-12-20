@@ -68,7 +68,7 @@ inline float decide(Mind& mind,Traits style,float now,glm::vec2 p,glm::vec2 want
         const float forward=glm::dot(f,d), side=glm::dot(right,d);
         const float along=glm::dot(f,o.v), across=glm::dot(right,o.v);
         if (forward<-.8f || glm::dot(d,d)>10.24f) continue;
-        const float known=mind.remember(o.id,o.p,now);
+        const float known=o.player() ? 0.f : mind.remember(o.id,o.p,now);
         auto offer=[&](Intent plan,float score,float target) {
             if (mind.cue.peer==o.id && mind.cue.intent==plan && now-mind.updated<.45f) score+=.09f;
             if (score<=next.score) return;
@@ -85,6 +85,22 @@ inline float decide(Mind& mind,Traits style,float now,glm::vec2 p,glm::vec2 want
         if (now>=mind.bump_until && glm::dot(d,d)<.76f*.76f && closing>.55f &&
             std::abs(side)>.08f && closing>std::abs(next.bump)*2.5f)
             next.bump=std::copysign(std::min(1.f,closing/2.5f),side);
+        if (o.player()) {
+            // A stationary player is not the head of a queue. Pass them
+            // immediately. For a crossing from either side, make room to
+            // walk behind them instead of racing them to the intersection.
+            const float clearance=kPedestrianRadius+o.r+kPlayerSpace;
+            if (forward>0.f && closing>0.f && avoid_sweep(-d,wanted-o.v,clearance)<2.1f) {
+                if (std::abs(across)>.5f && std::abs(across)>.65f*std::abs(along)) {
+                    const float clear=(clearance-side*std::copysign(1.f,across))/std::abs(across);
+                    if (clear>0.f) {
+                        const float gap=forward-.32f+std::min(0.f,along)*clear;
+                        offer(Intent::Yield,1.35f+.1f*closeness,gap/clear);
+                    }
+                } else offer(Intent::Pass,1.f+.25f*closeness,speed);
+            }
+            continue;
+        }
         if (forward>0.f && forward<1.6f && std::abs(side)<.43f && glm::length(o.v)<.28f &&
             speed<2.1f && speed>.05f && conflicts<=1 && known<1.6f) {
             const float gap=forward-.88f;

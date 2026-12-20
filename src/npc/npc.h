@@ -430,10 +430,10 @@ public:
     bool avoid_car(int id, const game::TrafficStep& move);
     void injury_pace(int id, float metres_per_second);  // zero releases the limit
     bool fight(int id, bool on, glm::vec3 to = glm::vec3(0.0f), float speed = 0.0f, bool crouch = false, glm::vec3 face = glm::vec3(0.0f));
-    // The players on foot (where their feet are; the authority's, given every frame): a car
-    // does not drive into them - on the road it brakes in good time and waits while one stands
-    // on its lane, on the site it waits as it does for its own people.
-    void set_walkers(const std::vector<glm::vec3>& feet);
+    // The authority supplies the same feet to traffic and pedestrians. Motion
+    // entries follow feet in order. Position-only callers describe stationary players.
+    struct WalkerMotion { uint32_t id; glm::vec2 velocity; };
+    void set_walkers(const std::vector<glm::vec3>& feet, const std::vector<WalkerMotion>& motion = {});
     // The players' cars near the road (the authority's, given every frame): see Obstacle.
     void set_obstacles(const std::vector<Obstacle>& obs);
     // A STORY SCENE'S CLEAR BOXES (2026-12-13; engine/scene_clear.h): while the list is not empty, the people (`people`)

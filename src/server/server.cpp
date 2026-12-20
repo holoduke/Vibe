@@ -144,14 +144,18 @@ void Server::step_roads(float dt, float fast) {
     ++steps_;
     npc::VehicleSpace* S = space_ptr();
     std::vector<glm::vec3> feet, eyes;
+    std::vector<npc::World::WalkerMotion> motion;
     std::vector<glm::vec2> dirs;
     for (const PlayerIn& p : players_) {
         eyes.push_back(p.eye); dirs.push_back(p.look);
-        if (p.on_foot) feet.push_back(p.feet);
+        if (p.on_foot) {
+            feet.push_back(p.feet);
+            motion.push_back({p.id,{p.vel.x,p.vel.z}});
+        }
     }
     const bool mine = npc_ && !npc_->replica();
     if (mine) {
-        npc_->set_walkers(feet);
+        npc_->set_walkers(feet,motion);
         npc_->set_eyes(eyes);
         npc_->set_eye_dirs(dirs);
         npc_->set_space(S);

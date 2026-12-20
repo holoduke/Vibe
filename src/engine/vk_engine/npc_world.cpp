@@ -912,15 +912,22 @@ void VulkanEngine::npc_tick(float dt) {
     if (!npc_->replica()) {
         static const bool kNoWalkers = std::getenv("VIBE_NPC_NO_WALKERS") != nullptr;
         std::vector<glm::vec3> feet;
+        std::vector<npc::World::WalkerMotion> motion;
         const float half = game::Player::kHalfExtents.y;
         if (!kNoWalkers) {
             // (who stands ON a vehicle and goes with it - engine/platform_carry.h - is not somebody in the road: the car
             //  under him braked for him, and crawled at 1.2 m/s for as long as he stood on its roof; 2026-12-04)
-            if (!jeep_driving() && jeep_ride_ < 0 && !fly_mode_ && !platform::pending().carry.on) feet.push_back(player_.position - glm::vec3(0.0f, half, 0.0f));
+            if (!jeep_driving() && jeep_ride_ < 0 && !fly_mode_ && !platform::pending().carry.on) {
+                feet.push_back(player_.position - glm::vec3(0.0f, half, 0.0f));
+                motion.push_back({net_ ? net_->id() : 0u,{player_.velocity.x,player_.velocity.z}});
+            }
             if (mp_) for (const MpAvatar& a : mp_->avatars)
-                if (a.id && a.present && !a.seated && a.ride == 0 && !a.corpse) feet.push_back(glm::vec3(a.st.px, a.st.py - half, a.st.pz));
+                if (a.id && a.present && !a.seated && a.ride == 0 && !a.corpse) {
+                    feet.push_back(glm::vec3(a.st.px, a.st.py - half, a.st.pz));
+                    motion.push_back({a.id,{a.st.vx,a.st.vz}});
+                }
         }
-        npc_->set_walkers(feet);
+        npc_->set_walkers(feet,motion);
         // (and where every player is, on foot or not: the people of the pavilion and the pad are
         //  there while one of them is near)
         std::vector<glm::vec3> eyes;

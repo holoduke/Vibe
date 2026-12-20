@@ -6,9 +6,10 @@
 // On a clear path keep the desired pace. Otherwise score a stop, a slower
 // step, four shallow turns and two rings of twelve directions. The score
 // combines travel error, continuity, predicted contact and a right bias.
-// Moving neighbours share the effort. A stationary neighbour does not.
+// Only moving NPCs share the steering effort. Players can keep their course.
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include <glm/glm.hpp>
 
@@ -17,7 +18,47 @@ namespace vibe::npc {
 constexpr int kAvoidNb = 10;                     // neighbours looked at (the nearest)
 constexpr float kAvoidRange = 4.0f;              // m: who is nearer than this is a neighbour
 
-struct AvoidNb { glm::vec2 p{0.0f}, v{0.0f}; float r = 0.34f; int id = -1; };
+constexpr float kPedestrianRadius = .34f;
+constexpr float kPlayerRadius = .35f;
+constexpr float kPlayerSpace = .17f;             // extra clearance while planning, outside the body
+
+struct AvoidNb {
+    glm::vec2 p{0.0f}, v{0.0f};
+    float r = kPedestrianRadius;
+    int id = -1;
+    bool player() const { return id < -1; }  // -1 is unassigned, NPC slots start at zero
+};
+
+// Merge both kinds of walkers into the same bounded steering budget.
+struct WalkNeighbours {
+    AvoidNb items[kAvoidNb];
+    float distance2[kAvoidNb];
+    int count=0;
+
+    void add(glm::vec3 origin, glm::vec3 feet, glm::vec2 velocity, float radius, int id) {
+        const glm::vec2 delta(feet.x-origin.x,feet.z-origin.z);
+        const float d2=glm::dot(delta,delta);
+        if (!(d2<=kAvoidRange*kAvoidRange && std::abs(feet.y-origin.y)<=1.5f)) return;
+        int k=count;
+        if (count==kAvoidNb) {
+            if (d2>=distance2[kAvoidNb-1]) return;
+            --k;
+        } else ++count;
+        while (k>0 && distance2[k-1]>d2) {
+            items[k]=items[k-1];
+            distance2[k]=distance2[k-1];
+            --k;
+        }
+        items[k]={{feet.x,feet.z},velocity,radius,id};
+        distance2[k]=d2;
+    }
+
+    void player(glm::vec3 origin, glm::vec3 feet, glm::vec2 velocity, uint32_t id) {
+        // Only a passing-side hint, never a town partner or an agent index.
+        // Keep it stable when another player enters a car or leaves the server.
+        add(origin,feet,velocity,kPlayerRadius,-2-int(id%32767u));
+    }
+};
 struct AvoidParams { float horizon = 2.2f, w_des = 2.0f, w_cur = 0.6f, w_side = 0.6f, w_toi = 2.5f; int blocked_side = 0, preferred_side = 0; };
 
 // The first time (>= 0) at which a point at `rel` moving at `v` comes within R of the origin; 1e9 never. Inside already: 0.
@@ -64,17 +105,23 @@ inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, f
     float share[kAvoidNb], radius[kAvoidNb];
     n = std::min(n, kAvoidNb);
     bool blocked = false;
+    int pass = -1;
     for (int i=0; i<n; ++i) {
         const glm::vec2 rel=p-nb[i].p;
-        share[i]=std::clamp(glm::length(nb[i].v)*2.f,0.f,1.f);
+        // A player can keep their course. Never assume they take half
+        // the sidestep as a reciprocal NPC would.
+        share[i]=nb[i].player() ? 0.f : std::clamp(glm::length(nb[i].v)*2.f,0.f,1.f);
         // Crossing traffic from the right gets priority. The yielding
         // walker plans around the other person's actual course.
         const float approach=std::clamp(-glm::dot(nb[i].v,fwd)+.5f,0.f,1.f);
-        radius[i]=r+nb[i].r+.05f+.09f*share[i]*approach;
+        radius[i]=r+nb[i].r+(nb[i].player() ? kPlayerSpace : .05f+.09f*share[i]*approach);
         if (glm::dot(nb[i].v,right)<-.45f && glm::dot(rel,right)<0.f)
             share[i]*=.5f;
         if (glm::dot(rel,v_des-nb[i].v)<0.f &&
-            avoid_sweep(rel,v_des-nb[i].v,radius[i])<P.horizon) blocked=true;
+            avoid_sweep(rel,v_des-nb[i].v,radius[i])<P.horizon) {
+            blocked=true;
+            if (pass<0 && nb[i].player() && glm::dot(nb[i].v,nb[i].v)<.09f) pass=i;
+        }
     }
     if (!blocked) return v_des;
     glm::vec2 best = v_des; float best_pen = 1e30f;
@@ -84,6 +131,9 @@ inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, f
         if (pen >= best_pen) return;
         float tmin = P.horizon;
         const float lc = glm::length(vc);
+        // Waiting for a stationary player to move can deadlock a walker.
+        // Prefer a short sidestep when the usual arcs are already too tight.
+        if (pass>=0) pen+=1.35f*std::max(0.f,1.f-lc/(.55f*ld));
         for (int i = 0; i < n; ++i) {
             const glm::vec2 rel = p - nb[i].p;                          // (me, seen from him)
             const glm::vec2 vab = vc - nb[i].v + share[i]*(vc-v_cur);
@@ -105,6 +155,23 @@ inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, f
     score(glm::vec2(0.0f));
     // Keep a normal stride for shallow passes, or ease off for a crossing.
     score(v_des*.78f);
+    if (pass>=0) {
+        const auto rel=p-nb[pass].p;
+        const float distance=std::max(.001f,glm::length(rel));
+        const auto away=rel/distance;
+        const glm::vec2 tangent(-away.y,away.x);
+        // Fit a tangent to each side of the player's personal space.
+        // This lets a normal stride clear a gap between the sampled angles.
+        const float sine=(radius[pass]+.035f)/distance;
+        if (sine<1.f) {
+            const auto along=-away*std::sqrt(1.f-sine*sine);
+            score((along+tangent*sine)*ld);
+            score((along-tangent*sine)*ld);
+        } else {
+            for (float side : {1.f,-1.f})
+                score((away*.08f+tangent*side)*(.6f*ld));
+        }
+    }
     for (float lateral : {.208f,.342f}) {
         const glm::vec2 along = fwd*std::sqrt(1.f-lateral*lateral);
         score((along+right*lateral)*ld);

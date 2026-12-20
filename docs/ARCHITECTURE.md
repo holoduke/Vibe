@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Walking around players](systems/traffic-and-navigation.md#walking-around-players) covers crossing paths, close passes and hikers on open ground.
 - 2026-12-20. [Pedestrian walks](systems/animation.md#pedestrian-walks) vary in timing, foot clearance, weight shifts and arm swing.
 - 2026-12-20. [Lava on Bruna](systems/terrain.md#lava-on-bruna) covers the raised lake, downhill channel, moving crust, spatter and hot air.
 - 2026-12-20. [Bruna pass](systems/terrain.md#bruna-pass) reaches the 1,000 m volcano's upper turnaround via 17 hairpins on the sea-facing slope. The approach preserves the west ring junction.

@@ -2949,6 +2949,145 @@ TEST_CASE("npc: a kept stool - who sits on it gets up, nobody sits there until i
     CHECK(on_stool());
 }
 
+TEST_CASE("A hiker goes around the player on open ground", "[npc][walkpath]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_ground([](float,float){return 61.f;},[](float,float){return true;});
+    w.set_time_of_day(14.f);
+    w.populate(10,0);
+    w.set_eyes({{695.f,62.f,-329.f}});
+    run(w,2.f);
+    int id=-1;
+    for (const auto& person:w.state())
+        if (!person.hidden && person.kind==npc::Kind::Person && person.pos.y>60 &&
+            person.pose==npc::Pose::Walk && person.speed>.7f) { id=person.id; break; }
+    REQUIRE(id>=0);
+    w.set_eyes({w.state()[id].pos+glm::vec3(0,1,0)});
+    run(w,1.f);
+    const auto start=w.state()[id];
+    const glm::vec3 f(std::sin(start.yaw),0,-std::cos(start.yaw));
+    const auto player=start.pos+f*2.7f;
+    w.set_walkers({player});
+    bool passed=false;
+    float closest=10.f;
+    for (int tick=0;tick<55;++tick) {
+        w.update(npc::kStep);
+        const auto& v=w.state()[id];
+        closest=std::min(closest,glm::distance(v.pos,player));
+        if (v.pedestrian.peer<-1 && v.pedestrian.intent==npc::social::Intent::Pass) passed=true;
+    }
+    CAPTURE(id,closest);
+    CHECK(passed);
+    CHECK(closest>=.68f);
+    CHECK(glm::dot(w.state()[id].pos-player,f)>1.f);
+}
+
+static int begin_straight_walk(npc::World& w) {
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    w.populate(7);
+    w.set_eyes({{0,1,0}});
+    // Wait for a clear, straight stretch of a planned walk.
+    for (int tick=0;tick<1200;++tick) {
+        w.update(npc::kStep);
+        for (const auto& v:w.state()) {
+            if (v.kind!=npc::Kind::Person || v.pose!=npc::Pose::Walk || v.speed<1.f) continue;
+            npc::WalkAhead wa; npc::WalkStop st;
+            if (!w.walk_ahead(v.id,wa,&st) || wa.n!=6 || (st.stop && st.in>=0 && st.in<4.f)) continue;
+            const glm::vec3 f(std::sin(v.yaw),0,-std::cos(v.yaw));
+            if (glm::dot(wa.dir[5],glm::vec2(f.x,f.z))<.995f || wa.speed[5]<1.f) continue;
+            bool clear=true;
+            for (const auto& other:w.state())
+                if (other.id!=v.id && glm::distance(other.pos,v.pos+f*2.f)<3.f) clear=false;
+            if (clear) return v.id;
+        }
+    }
+    return -1;
+}
+
+TEST_CASE("Server uses a crossing player's velocity until they enter a vehicle", "[npc][server][walkpath]") {
+    npc::World w;
+    const int id=begin_straight_walk(w);
+    REQUIRE(id>=0);
+    const auto start=w.state()[id].pos;
+    const float yaw=w.state()[id].yaw;
+    const glm::vec3 f(std::sin(yaw),0,-std::cos(yaw));
+    const glm::vec3 right(-f.z,0,f.x);
+    server::World sw;
+    server::Server srv(sw);
+    srv.attach(&w);
+    server::PlayerIn passenger,walker;
+    passenger.id=4;
+    passenger.feet=start+f*.75f;
+    passenger.eye=passenger.feet+glm::vec3(0,1,0);
+    walker.id=37;
+    walker.on_foot=true;
+    walker.vel=-right*1.35f;
+    bool yielding=false;
+    for (int tick=0;tick<10;++tick) {
+        walker.feet=start+f*2.35f+right*2.35f+walker.vel*(tick*npc::kStep);
+        walker.eye=walker.feet+glm::vec3(0,1,0);
+        srv.set_players({passenger,walker});
+        srv.step_roads(npc::kStep,1.f);
+        const auto& cue=w.state()[id].pedestrian;
+        if (cue.peer<-1 && cue.intent==npc::social::Intent::Yield) yielding=true;
+    }
+    CHECK(yielding);
+    CHECK(glm::dot(w.state()[id].pos-start,f)>.5f);
+    walker.on_foot=false;
+    srv.set_players({passenger,walker});
+    for (int i=0;i<5;++i) srv.step_roads(npc::kStep,1.f);
+    CHECK(w.state()[id].pedestrian.peer>=-1);
+    CHECK(w.state()[id].speed>1.f);
+}
+
+TEST_CASE("A pedestrian detours around a player and continues the same trip", "[npc][walkpath]") {
+    npc::World w;
+    const int id=begin_straight_walk(w);
+    REQUIRE(id>=0);
+    const auto start=w.state()[id].pos;
+    const float yaw=w.state()[id].yaw;
+    const glm::vec3 f(std::sin(yaw),0,-std::cos(yaw));
+    const glm::vec3 right(-f.z,0,f.x);
+    float gap=2.35f;
+    glm::vec3 offset{},velocity{};
+    SECTION("standing in the way") {}
+    SECTION("a late stop") { gap=.8f; }
+    SECTION("crossing from the left") { offset=-right*2.35f; velocity=right*1.35f; }
+    SECTION("crossing from the right") { offset=right*2.35f; velocity=-right*1.35f; }
+    SECTION("walking straight towards the pedestrian") { gap=3.8f; velocity=-f*1.35f; }
+    const auto at=start+f*gap+offset;
+    float closest=10.f,progress=0.f,slowest=10.f;
+    bool passed=false,yielded=false;
+    for (int tick=0;tick<75;++tick) {
+        const auto player=at+velocity*(float(tick)*npc::kStep);
+        if (glm::length(velocity)>0.f)
+            w.set_walkers({player},{{37,{velocity.x,velocity.z}}});
+        else w.set_walkers({player});
+        w.update(npc::kStep);
+        const auto& v=w.state()[id];
+        const float dist=glm::distance(v.pos,player);
+        closest=std::min(closest,dist);
+        slowest=std::min(slowest,v.speed);
+        progress=std::max(progress,glm::dot(v.pos-start,f));
+        if (v.pedestrian.peer<-1) {
+            if (v.pedestrian.intent==npc::social::Intent::Pass) passed=true;
+            if (v.pedestrian.intent==npc::social::Intent::Yield) yielded=true;
+        }
+        if (progress>3.7f) break;
+    }
+    CAPTURE(id,start.x,start.z,f.x,f.z,closest,progress);
+    if (glm::length(offset)>0.f) CHECK(yielded);
+    else CHECK(passed);
+    CHECK(closest>=.68f);
+    if (gap>1.f && glm::length(velocity)==0.f) {
+        CHECK(closest>.80f);
+        CHECK(slowest>.90f);
+    }
+    CHECK(progress>3.7f);
+    CHECK(w.sane());
+}
+
 TEST_CASE("npc: walkers on their planned way turn at a bounded rate, and what lies ahead goes on along it", "[npc][walkpath]") {
     // (2026-12-11, the owner: "when they make a turn it looks very robotic" - npc/walk_path.h, npc/walk_ahead.h)
     npc::World w;
