@@ -7,6 +7,7 @@
 #include "engine/globe.h"
 #include "engine/region_tile.h"
 #include "engine/volcano.h"
+#include "engine/bruna_trees.h"
 #include "engine/water_course.h"
 #include "engine/world_places.h"
 
@@ -508,12 +509,16 @@ float world_forest(float x, float z, float h, float ny, float water_level) {
     const globe::Chart& C = globe::current();
     glm::dvec2 hpd;
     const bool at_home = home_coords(x, z, hpd);
-    if (at_home && volcano::bare(float(hpd.x), float(hpd.y))) return 0;
+    const auto mountain = at_home ? volcano::sample(float(hpd.x),float(hpd.y)) : volcano::Sample{};
+    if (mountain.road < 9.f) return 0;
     if (at_home && highway::ready() && highway::distance(float(hpd.x), float(hpd.y)) < highway::kVerge + 12.0f) return 0.0f;      // (no woods on a highway)
     if (at_home && highway::ready() && highway::in_track_works(float(hpd.x), float(hpd.y), 2.0f)) return 0.0f;      // (nor on a cut track's banks)
     if (at_home && glm::dot(hpd, hpd) < globe::kBlend0 * globe::kBlend0) {
         if (!C.home && site_clearing(globe::to_planet(C, x, z))) return 0.0f;
-        return wm::forest(glm::vec2(hpd), h, ny, water_level);
+        const float low = wm::forest(glm::vec2(hpd), h, ny, water_level);
+        if (mountain.weight <= .10f) return low;
+        const float u=float(hpd.x), v=float(hpd.y);
+        return std::max(low,volcano::woodland::cover(u,v,h-water_level,ny,mountain)*places::home().woods(u,v));
     }
     const glm::dvec3 G = globe::to_planet(C, x, z);
     if (site_clearing(G)) return 0.0f;        // (a site's own ground: what grows there is placed by hand)

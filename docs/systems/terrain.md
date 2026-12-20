@@ -45,9 +45,15 @@ The [outcrop stream](../../src/engine/vk_engine/places/objects.cpp) uses [Brunaâ
 
 Each block checks the ground under its own footprint, the road survey, built surfaces and rock exclusions. The placement samples the full drawn height plus relief at the centre and four points around the foot. The lowest probe limits the base height. Medium and large rocks use the object fieldâ€™s nearby collision boxes. Small fragments are visual detail. The [rock shader](../../shaders/rock_form.glsl) shades fresh fractures charcoal, varies oxidation across the weathered faces and collects pale ash on top. The `[volcano]` tests check clearance, burial and the distribution of sizes across three elevation bands.
 
+## Bruna windward woods
+
+The eastern switchbacks climb through mixed woodland. The western lava fields remain exposed. The [forest mask](../../src/engine/bruna_trees.h) uses the direction from the crater, grade and distance to the pass. Two fields of patches, 210 m and 53 m across, break up the stands. The canopy thins above about 310 m and ends by 645 m above sea level. The [stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the same tree positions for live and dead stands, reducing the dead share in dense woods. Smaller trees and scattered shrubs take over uphill. The map uses the same forest mask.
+
+The [ground shader](../../shaders/volcanic_ground.glsl) matches those patches in home coordinates. Turf reaches above the trees and breaks up around gullies and steep cuts. A 54 m layer of fractured stone fills the gap between the broad weather bands and the chips. With ground layers enabled, the terrain pass adds the fine contrast and normals of the loose stone scan after reading the ground cache. It fades with pixel footprint and distance and leaves the paved road and lookout clear. Patches of green ground use the turf scan to break up the scree. The [atmosphere blend](../../shaders/compose.frag) checks the direction to the cone in the planet frame so that the distant plain cannot fade out the rim at eye level.
+
 ## Standing dead trees on Bruna
 
-The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the leafless spruce and oak models on Mount Bruna. Each spot can hold one tree. [The slope rule](../../src/engine/bruna_trees.h) favours gentler ledges and varies the density in patches roughly 32 and 128 metres across. Trees become smaller and sparser uphill, disappearing by 715 m above sea level. The pass has at least 12 m of clearance from its centreline. The live forest mask and undergrowth keep their normal treeline.
+The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the leafless spruce and oak models on Mount Bruna. Each spot can hold one tree. [The slope rule](../../src/engine/bruna_trees.h) favours gentler ledges and varies the density in patches roughly 32 and 128 metres across. Trees become smaller and sparser uphill, disappearing by 715 m above sea level. The pass has at least 12 m of clearance from its centreline.
 
 The stream, tree shadows and rendering measure the camera height against the mountain surface, capped at the upper limit of the dead stands. That keeps trunk collision active near a driver on the pass. The `[volcano]` tests sample the survey, compare three elevation bands and check the height used for collision and detail.
 

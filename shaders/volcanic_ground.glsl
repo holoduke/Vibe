@@ -12,10 +12,76 @@ void brunaFace(vec2 uv,float w,float t,inout vec4 chip,inout vec4 grain,out vec2
     vec4 c=brunaRock(uv,9.7,t);
     chip+=w*c;
     grain+=w*brunaRock(mat2(.8,.6,-.6,.8)*uv,2.14,t);
-    if (t<95.) {
-        vec2 delta=vec2(.017,0.);
+    if (t<190.) {
+        vec2 delta=vec2(min(.11,.017+t*.0009),0.);
         slope=w*(vec2(brunaRock(uv+delta,9.7,t).r,brunaRock(uv+delta.yx,9.7,t).r)-c.rr);
     }
+}
+// Four corners of stand::vnoise, in the same home frame as the live trees.
+float brunaGrove(vec2 p) {
+    uvec2 ij=uvec2(ivec2(floor(p)));
+    uvec4 h=(ij.x+uvec4(0,1,0,1))*0x9E3779B1u ^
+            ((ij.y+uvec4(0,0,1,1))*0x85EBCA77u+0xC2B2AE3Du);
+    h^=h>>15u; h*=0x2C1B3C6Du; h^=h>>12u; h*=0x297A2D39u; h^=h>>15u;
+    vec4 v=vec4(h>>8u)*(1./16777216.);
+    vec2 q=fract(p);
+    q=q*q*(3.-2.*q);
+    return mix(mix(v.x,v.y,q.x),mix(v.z,v.w,q.x),q.y);
+}
+// Mirror woodland::cover (bruna_trees.h). Turf reaches a little higher
+// than the canopy, broken by runoff, fresh cinder and the road cut.
+vec3 brunaMeadow(vec3 p,float aspect,float up,float road,float channel,
+                 vec4 midRock,vec4 chip,vec4 grain,vec3 stone) {
+    float altitude=p.y-scene.water_params.y;
+    if (altitude>=721. || aspect<=-.47 || road<=6.7 || up<=.66) return stone;
+    float grove=brunaGrove(p.xz/210.+vec2(17.,-9.));
+    float clump=brunaGrove(p.xz/53.+vec2(-12.,32.));
+    float rain=smoothstep(-.24,.61,aspect+.44*(grove-.5));
+    float band=1.-smoothstep(385.,650.,altitude+142.*(.5-grove));
+    float lush=.64*grove+.36*clump+.23*(midRock.g-.5)+.28*(chip.g-.5)+.19*(grain.g-.5);
+    float cover=rain*band*smoothstep(.66,.93,up)*smoothstep(6.7,12.,road)*
+                (.25+.75*smoothstep(.17,.55,lush))*(1.-.85*channel);
+    vec3 turf=mix(vec3(.145,.141,.054),vec3(.051,.098,.026),smoothstep(.24,.56,lush));
+    turf=mix(turf,vec3(.026,.054,.021),smoothstep(.54,.78,lush));
+    turf*=.38+.45*midRock.r+.44*chip.r+.33*grain.g;
+    return mix(stone,turf,.96*cover);
+}
+
+// Resolve loose scree at pixel scale after filtering the ground cache.
+// Keep the low-frequency colour of the underlying ash, moss or basalt.
+void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) {
+    vec3 f=brunaField(p.xz);
+    if (f.z<.05 || f.y<=5.4) return;
+    float px=t*1.45*scene.viewport.w*inversesqrt(max(.15,abs(dot(gm,rd))));
+    float gain=smoothstep(.05,.46,f.z)*smoothstep(5.4,8.,f.y)*
+               (1.-smoothstep(.035,.145,px))*(1.-smoothstep(70.,120.,t));
+    if (gain<.01) return;
+    vec2 uv,uv1; vec4 k,k1; float w1;
+    rm_slope_proj(p,gm,uv,uv1,w1,k,k1);
+    const int scree=43;
+    const float scale=.48;
+    float lod=log2(max(1.,px*scale*float(textureSize(u_albedo[scree],0).x)));
+    RmAt tile=rm_at(uv*scale+vec2(4.3,1.8),lod);
+    vec4 rock=rm_slope_turn(rm_at_normal(scree,tile,lod),k);
+    const vec3 luma=vec3(.2126,.7152,.0722);
+    float fine=dot(luma,rm_at_albedo(scree,tile,lod));
+    float base=dot(luma,rm_at_albedo(scree,tile,lod+2.5));
+    // The meadow is the only green material in the baked cone. Follow
+    // its actual edge, including the little patches between boulders.
+    float green=max(.025,albedo.g);
+    float turf=smoothstep(-.105,.18,(albedo.g-albedo.r)/green)*
+               smoothstep(.16,.47,(albedo.g-albedo.b)/green);
+    float detail=.72*clamp(fine/max(.02,base)-1.,-.46,.66);
+    if (turf>.01) {
+        const int grass=8;
+        float grassLod=log2(max(1.,px*scale*float(textureSize(u_albedo[grass],0).x)));
+        float grassFine=dot(luma,rm_at_albedo(grass,tile,grassLod));
+        float grassBase=dot(luma,rm_at_albedo(grass,tile,grassLod+2.5));
+        detail=mix(detail,clamp(grassFine/max(.02,grassBase)-1.,-.36,.4),turf);
+    }
+    albedo*=1.+detail*gain;
+    vec3 tangent=abs(gm.x)<.9999 ? normalize(vec3(1.,0.,0.)-gm*gm.x) : vec3(0.,0.,1.);
+    n=normalize(n+1.38*gain*(1.-.77*turf)*(tangent*(rock.x-.5)+cross(gm,tangent)*(rock.y-.5)));
 }
 void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     if (rm_far_chart()) return;
@@ -25,6 +91,8 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     mat2 rot = mat2(.8,.6,-.6,.8);
     vec4 farRock = brunaRock(d,1670.,t);
     vec4 midRock = brunaRock(rot*d + farRock.rg*31.,277.,t);
+    // Fractured outcrops between the broad weather bands and the loose chips.
+    vec4 crag=brunaRock(transpose(rot)*d+4.*(midRock.rg-.5),54.,t);
     vec4 chip=vec4(0.), grain=vec4(0.);
     vec3 weights=n*n;
     weights*=weights;
@@ -53,6 +121,8 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     stone=mix(stone,vec3(.023,.026,.032)*(.68+.74*midRock.g),channel*.86);
     stone*=(.48+.65*midRock.r+.47*farRock.r+face*(strata.g-.46)*.51)*
            (.39+.66*chip.r+.39*grain.g+.38*grain.r);
+    stone*=clamp(1.+.56*(crag.r-.54)+.33*(chip.r-.54)+.27*(midRock.r-.54)-
+                 .24*(crag.a-.12),.54,1.46);
     // Fissure shadows and bright chipped edges fade with the mip level.
     stone *= 1.+(.085*grain.r-.21*chip.a-.11*grain.a)*(1.-smoothstep(24.,145.,t));
     float r = length(d);
@@ -65,6 +135,7 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     float deposit = smoothstep(.57,.81,.50*midRock.g+.26*chip.g+.24*midRock.r);
     stone = mix(stone,vec3(.39,.241,.069)*(.48+chip.r),
         .78*deposit*(1.-smoothstep(22.,105.,vent))*smoothstep(21.,37.,vent));
+    stone=brunaMeadow(p,(d.x-.23*d.y)/max(1.,r),n.y,f.y,channel,midRock,chip,grain,stone);
     // Cover the old summer snow line at the toe. The weather layer
     // can still lay fresh snow on top during a winter storm.
     float barren = smoothstep(83.,142.,p.y+35.*(farRock.g-.55));
@@ -87,10 +158,10 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     }
     float w = max(smoothstep(0.,.44,f.z)*barren,f.z*edge);
     albedo = mix(albedo,mix(stone,tar,paved),w);
-    if (t<95.) {
+    if (t<190.) {
         vec3 grad=vec3(sy.x+sz.x,sx.y+sz.y,sx.x+sy.y);
         grad-=n*dot(n,grad);
-        n=normalize(n-grad*w*(1.-.89*paved)*(1.-smoothstep(38.,95.,t)));
+        n=normalize(n-1.22*grad*w*(1.-.91*paved)*(1.-smoothstep(60.,190.,t)));
     }
 }
 

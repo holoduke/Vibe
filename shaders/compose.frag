@@ -1051,6 +1051,23 @@ void main() {
                 float tp = max(alt_m - 220.0, 0.0) / (-pdir.y);
                 float range = tp / max(fl, 1.);
                 float wf = smoothstep(0.45, 0.92, range);
+                // At eye level the 220 m plain can be beyond the horizon
+                // while Bruna is right in front of it. Keep the local hit
+                // along rays crossing the cone before the far fade begins.
+                // Project the camera's planet frame onto the home tangent
+                // plane so a distant chart cannot inherit this exception.
+                if (wf>0. && obj_w>0. && u_exposure.gf1.y>.9999 && alt_m<2100.) {
+                    vec2 summit=vec2(-3064.635,2984.268)-6360000.*u_exposure.gf1.xz;
+                    vec2 ray=pdir.x*u_exposure.gf0.xz+pdir.z*u_exposure.gf2.xz;
+                    // A stored depth is a lower bound even where the terrain
+                    // caps it. Leave the distant horizon behind the rim alone.
+                    float first=min(.98*obj_dist,.45*fl);
+                    float t=clamp(dot(summit,ray)/max(.001,dot(ray,ray)),first,.45*fl);
+                    float h=alt_m+t*pdir.y;
+                    float radius=560.+2.65*clamp(1021.-h,0.,810.);
+                    float flank=1.-smoothstep(radius,radius+320.,length(summit-t*ray));
+                    wf*=1.-flank*(1.-smoothstep(1050.,1150.,h))*(1.-smoothstep(1700.,2100.,alt_m));
+                }
                 // The local exposure map was metered before this blend. On
                 // one side it saw dark terrain, on the other the bright
                 // atmosphere. Use the common global curve across the join

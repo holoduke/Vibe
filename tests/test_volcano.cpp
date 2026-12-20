@@ -272,6 +272,51 @@ TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", 
     CHECK(open>cells[0]/20);
 }
 
+TEST_CASE("Bruna: living woods climb the eastern pass and leave the lava flank open", "[volcano][forest]") {
+    using namespace volcano;
+    int cells[3]{}, open=0, dense=0, mapped=0, blocked=0;
+    float sum[3]{};
+    for (int j=0;j<side;j+=8) for (int i=0;i<side;i+=8) {
+        const float u=left+spacing*i, v=top+spacing*j;
+        const auto s=sample(u,v);
+        const float alt=s.height-20.9f;
+        if (s.weight<.95f || alt<105.f) continue;
+        const float dx=sample(u+3,v).height-sample(u-3,v).height;
+        const float dz=sample(u,v+3).height-sample(u,v-3).height;
+        const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
+        const float f=woodland::cover(u,v,alt,ny,s);
+        if (s.road<12.f || alt>=woodland::treeline || ny<=.70f) {
+            if (f!=0.f) ++blocked;
+            continue;
+        }
+        if (std::abs(u-x)<.8f*std::abs(v-z)) continue;
+        // Low east and west at the same elevations, then the upper east.
+        if (alt>320.f && (alt<490.f || u<x)) continue;
+        const int band=u<x ? 1 : alt>320.f ? 2 : 0;
+        ++cells[band]; sum[band]+=f;
+        if (!band && f<.045f) ++open;
+        if (!band && f>.42f) {
+            ++dense;
+            if (world_forest(u,v,s.height,ny,20.9f)>.42f) ++mapped;
+        }
+    }
+    for (int k=0;k<3;++k) {
+        REQUIRE(cells[k]>100);
+        sum[k]/=cells[k];
+    }
+    CAPTURE(sum[0],sum[1],sum[2],open,dense,mapped);
+    CHECK(blocked==0);
+    CHECK(sum[0]>.15f);
+    CHECK(sum[1]==0.f);
+    CHECK(sum[2]>0.f);
+    CHECK(sum[2]<.5f*sum[0]);
+    CHECK(open>cells[0]/20);
+    CHECK(dense>cells[0]/10);
+    CHECK(mapped>dense/2);
+    CHECK(woodland::dead_share(0.f)==1.f);
+    CHECK(woodland::dead_share(woodland::max_cover)<.1f);
+}
+
 TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the rim", "[volcano][places]") {
     constexpr float x=-2520, z=3195, deck=851.03125f;
     const auto& survey=volcano::route();

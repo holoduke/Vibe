@@ -413,6 +413,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
     std::vector<Ranked> trees;
     const float ts = kCell / float(kTreeGrid);
     const float density=S.tree_density*area;
+    constexpr float max_slope_density=std::max(volcano::woodland::max_density,volcano::snags::max_density);
     for (int j = 0; j < kTreeGrid; ++j)
         for (int i = 0; i < kTreeGrid; ++i) {
             uint32_t rs = hash3(uint32_t(key.x), uint32_t(key.z), uint32_t(j * kTreeGrid + i));
@@ -424,37 +425,49 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             if (in_home(x0 + lx, z0 + lz)) continue;
             // (lite: its rank is at least rank / (1.3 * 1.8), whatever tree it turns out to be)
             if (lite && rank >= kFarRank[0] * 2.34f) continue;
-            if (above_woods && pick>=volcano::snags::max_density*density) continue;
             const float hc = h_at(lx, lz);
             if (hc < wl + 2.0f) continue;
+            // A cell can straddle the lowland limit. Use each tree's height
+            // so that no square of lowland species shows up along the edge.
+            const bool high=hc>wl+64.f;
+            if (high && (!on_bruna || pick>=max_slope_density*density)) continue;
             const float ny=ny_at(lx,lz);
-            const float f=above_woods ? 0.f : world_forest(x,z,hc,ny,wl);
-            // The dead stands occupy gaps or replace a live tree at the
-            // treeline. Never put two trunks on one candidate.
-            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f);
+            float f=high ? 0.f : world_forest(x,z,hc,ny,wl);
             volcano::snags::Stand grove;
-            if (on_bruna && pick<volcano::snags::max_density*density) {
+            if (on_bruna && pick<max_slope_density*density) {
                 const float hx=x0+lx, hz=z0+lz;
-                grove=volcano::snags::at(hx,hz,hc-wl,ny,volcano::sample(hx,hz));
-                if (grove.density>0) grove.density*=PL.woods(hx,hz);
+                const auto ground=volcano::sample(hx,hz);
+                if (ground.weight>.02f) {
+                    const float allowed=PL.woods(hx,hz);
+                    const float live=volcano::woodland::cover(hx,hz,hc-wl,ny,ground)*allowed;
+                    if (high) f=live;
+                    if (pick<volcano::snags::max_density*density) {
+                        grove=volcano::snags::at(hx,hz,hc-wl,ny,ground);
+                        grove.density*=allowed*volcano::woodland::dead_share(live);
+                    }
+                }
             }
+            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f);
             const bool snag=pick<grove.density*density;
-            if (!snag && (above_woods || pick>dens*S.tree_density*area)) continue;
+            if (!snag && pick>=dens*density) continue;
             if (world_highway_distance(x, z) < 12.0f || world_site_clearing(x, z) || world_track_works(x, z, 2.0f)) continue;
             const float h = world_drawn_ground_height(x, z, wl, S.octaves);
             if (h < wl + 2.0f) continue;
             // (stands, not an even mix: forest_stand.h - in home coordinates, so the same wood from every chart;
             //  the aspect from the cell's own height grid, whose axes are the home axes)
             const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
-            const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
+            // Use the entire slope for succession from mixed trees to pine.
+            const float upland = stand::smoothstep(65.f,535.f,h-wl);
+            const float forest_h = high ? 32.f+23.f*upland : h;
+            const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, forest_h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
             // Old-growth stands: patches a few hundred metres across where the veterans stand.
-            const float og = snag ? 0.f : world_forest_flat((x0 + lx) * 0.37f + 5100.0f, (z0 + lz) * 0.37f - 3300.0f, wl + 20.0f, 1.0f, wl);
+            const float og = (snag || high) ? 0.f : world_forest_flat((x0 + lx) * 0.37f + 5100.0f, (z0 + lz) * 0.37f - 3300.0f, wl + 20.0f, 1.0f, wl);
             const auto& oldp_pool = pine ? S.old_pines : S.old_broads;
             const bool old_tree = og > 0.75f && f > 0.6f && !oldp_pool.empty() && oldp < 0.55f;
             const auto& pool = old_tree ? oldp_pool : (pine ? S.pines : S.broads);
             if (pool.empty()) continue;
             const float scale = snag ? (.58f+.72f*size)*grove.size :
-                                old_tree ? 0.95f + 0.35f * size : 0.75f + 0.55f * size;
+                                old_tree ? 0.95f + 0.35f * size : (0.75f + 0.55f * size)*(1.f-.32f*upland);
             int ai = pool[size_t(which * float(pool.size())) % pool.size()];
             if (snag || (!old_tree && glm::fract(which * 977.0f + rot * 31.0f) < 0.025f)) {
                 const int dead=S.dead_tree[pine ? 0 : 1];
@@ -465,7 +478,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             // Big trees outlast small ones as the wood thins with distance.
             r.rank = rank / (scale * (old_tree ? 1.8f : 1.0f));
             if (lite && r.rank >= kFarRank[0]) continue;
-            const float bury=snag ? .05f+.32f*(1.f-ny)*scale : .05f;
+            const float bury=(snag || high) ? .05f+.32f*(1.f-ny)*scale : .05f;
             r.vi.pos_scale = glm::vec4(x, h - bury, z, scale);
             r.vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, float(ai), phase * 6.2831853f, 0.0f);
             const float tr = 0.38f * scale;
@@ -496,7 +509,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         glm::vec4& r = out->items[i].rot_arch_phase;
         r.y = veglod::encode_reach(veglod::decode_arch(r.y), veglod::tree_reach(i, out->trees, out->n_far));
     }
-    if (lite || above_woods) return out;
+    if (lite || (above_woods && hmin>=wl+volcano::woodland::treeline)) return out;
 
     // Bushes: undergrowth inside the woods and thickets along their edges.
     if (!S.bushes.empty()) {
@@ -508,24 +521,29 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 const float lx = (float(i) + u()) * bs, lz = (float(j) + u()) * bs;
                 const float x = cx_of(lx, lz), z = cz_of(lx, lz);
                 const float pick = u(), size = u(), rot = u(), phase = u(), which = u();
+                // Upper scrub uses a smaller, sparser subset of the near bush grid.
+                const float hc = h_at(lx, lz);
+                const bool high=hc>wl+64.f;
+                if (high && (!on_bruna || pick>=.13f*S.bush_density*area)) continue;
                 if (in_home(x0 + lx, z0 + lz)) continue;
                 if (world_highway_distance(x, z) < 11.0f || world_site_clearing(x, z) || world_track_works(x, z, 1.0f)) continue;          // (nothing grows on a highway or its verge, nor on a cut track's banks)
-                const float hc = h_at(lx, lz);
                 if (hc < wl + 1.2f) continue;
                 const float ny = ny_at(lx, lz);
                 if (ny < 0.75f) continue;
                 const float f = world_forest(x, z, hc, ny, wl);
-                const float dens = std::clamp(f * 0.45f + (1.0f - std::abs(f - 0.4f) * 3.0f) * 0.5f, 0.0f, 1.0f) * 0.42f * (f > 0.02f ? 1.0f : 0.0f);
+                const float dens = high ? .13f*stand::smoothstep(.025f,.43f,f) :
+                                   std::clamp(f * 0.45f + (1.0f - std::abs(f - 0.4f) * 3.0f) * 0.5f, 0.0f, 1.0f) * 0.42f * (f > 0.02f ? 1.0f : 0.0f);
                 if (pick > dens * S.bush_density * area) continue;
                 const float h = world_drawn_ground_height(x, z, wl, S.octaves);
                 if (h < wl + 1.0f) continue;
                 const int ai = S.bushes[size_t(which * float(S.bushes.size())) % S.bushes.size()];
                 VegInstance vi{};
-                vi.pos_scale = glm::vec4(x, h, z, 0.6f + 0.9f * size);
+                vi.pos_scale = glm::vec4(x, h, z, high ? .47f+.58f*size : .6f+.9f*size);
                 vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, veglod::encode_reach(ai, veglod::bush_reach(glm::fract(phase * 5.37f + which))), phase * 6.2831853f, 0.0f);
                 out->items.push_back(vi);
             }
     }
+    if (above_woods) return out;
     // River-bank scrub, where the river crosses this cell (the same rule as on the home tile).
     if (!S.river_shrubs.empty() && x0 + kCell > -85.0f && x0 < 2095.0f && z0 + kCell > -110.0f && z0 < 780.0f) {
         constexpr int kRiverGrid = 40;                              // 3.2 m cells: one try each

@@ -1003,6 +1003,14 @@
     trk_rock = max(max(gnd_rockw, rm_cliff), peb_cover);
     }   // (!rm_baked: opened in terrain_rm_main_ground.glsl)
 #if !defined(VIBE_BAKE)
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_MARCH_ONLY)
+    if (GND_LAYERS && t < 120. && !water_only && hw_pave < .1 && g_snow < .3 &&
+        pos.y > 68. && !rm_far_chart() && distance(pos.xz,brunaCentre) < 3300. && !RMDBG(1)) {
+        vec3 gm;
+        if (!rm_baked || !rm_bake_macro_n(pos,t,gm)) gm = nor;
+        brunaDetail(pos,t,rd,gm,mate,nor);
+    }
+#endif
     if (hw_pave > 0.001 && t < 24.0 && !water_only && g_snow < 0.3)
         rm_hw_grain(pos.xz, t, dot(nor, -rd), hw_pave, mate);
     // Resolve grains after the cache (a near texel is already several grains
