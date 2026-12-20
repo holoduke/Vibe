@@ -17,6 +17,9 @@
 #   sea      the open sea and a beach from the coast road
 #   hill_bridge   the dirt track's river crossing from above the west bank
 #   hill_channel  the gap below the same bridge, looking east just above the water
+#   power_ridge  the station from the south, with the hills in front
+#   power_bruna  both cooling towers fully hidden by the volcano (use VIBE_NO_HIZ=1 to force the depth test)
+#   power_clear  both cooling towers visible across the bay
 #   burn     a standing burnout on the runway road, the view going round the car: NOT held, 1500 frames
 #            (25 s of game time: a frame is 1/60 s in a test run), the smoke passes read from the 14th
 #            gpu-passes line (about 8 s in), the picture at frame 700.
@@ -40,6 +43,9 @@ pose() { case $1 in
   sea)     echo "1700 44 640 1.5708 -0.1 14" ;;
   hill_bridge)  echo "923 34 457 1.57 -0.25 14" ;;
   hill_channel) echo "925 21.5 455 1.52 0.07 14" ;;
+  power_ridge) echo "160 84 2900 0.22105 0.00454 13" ;;
+  power_bruna) echo "-5580.363 835 6654.91 0.60084 -0.05504 13" ;;
+  power_clear) echo "2350 100 400 -0.14637 0.00362 13" ;;
   burn)    echo "1689.5 40 845 3.14159 -0.1 8" ;;
 esac; }
 take_lock() {
@@ -52,9 +58,9 @@ take_lock() {
 }
 for v in $views; do
   n=views_${v}_$tag
-  # Snapping the river cameras to the bed would hide obstructions under the deck.
+  # Keep the river and station sightlines at their surveyed heights.
   camera=(VIBE_TEST_GROUND=1)
-  case $v in hill_bridge|hill_channel) camera=(VIBE_SHOT_WAIT_FULL=1) ;; esac
+  case $v in hill_bridge|hill_channel|power_ridge|power_bruna|power_clear) camera=(VIBE_SHOT_WAIT_FULL=1) ;; esac
   set -- $(pose $v) "$@"; x=$1; y=$2; z=$3; yaw=$4; pitch=$5; tod=$6; shift 6
   sed -e "s/^player_pos_x = .*/player_pos_x = $x/" -e "s/^player_pos_y = .*/player_pos_y = $y/" -e "s/^player_pos_z = .*/player_pos_z = $z/" \
       -e "s/^player_yaw = .*/player_yaw = $yaw/" -e "s/^player_pitch = .*/player_pitch = $pitch/" -e "s/^time_of_day = .*/time_of_day = $tod/" \

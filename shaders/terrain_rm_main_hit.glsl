@@ -81,7 +81,7 @@
     // the water are seen through it).
     float t_stop = t_water_plane;
     bool  obj_stop = false;
-    float t_obj_end = -1.0;     // (the object's own distance, unpadded: the stream's search ends there)
+    float t_obj_end = -1.0;     // Unpadded distance to the nearest solid or depth-writing plant.
     if (pc.emissive.x < 0.0 && !water_only) {
         float zpre = texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r;
         if (dz_std(zpre) < 0.9999999) {
@@ -108,7 +108,8 @@
         float zstop = (int(pc.grass_params.w) & 4) != 0
                     ? texelFetch(u_stop_depth, ivec2(gl_FragCoord.xy), 0).r : zpre;
         if (dz_std(zstop) < dz_std(zpre)) {
-            float t_plant = length(rm_relative_from_depth(zstop)) * 1.003 + 0.04;
+            t_obj_end = length(rm_relative_from_depth(zstop));
+            float t_plant = t_obj_end * 1.003 + 0.04;
             if ((t_water_plane < 0.0 || t_plant < t_water_plane) && (!obj_stop || t_plant < t_stop)) { t_stop = t_plant; obj_stop = true; }
         }
     }
@@ -171,6 +172,22 @@
     float t = water_only ? raymarchMesh(ro, rd, t_water_plane)
                          : (air ? -1.0 : patch_mode ? rm_patch_hit(ro, rd, t_stop)
                                 : (t_start > 1e8 ? -1.0 : raymarch(ro, rd, t_stop, t_start)));
+    // The near pass only covers the first 1500 m. A more distant object
+    // (e.g. the cooling towers behind Bruna) still has terrain in front
+    // of it to test, even when the camera is close to the ground.
+    if (t < 0.0 && !water_only && (air || !obj_stop || t_obj_end > 1500.0)) {
+        float fl = rm_far_limit(ro.y);
+        if (fl < 10500. && ro.y < brunaCeiling && brunaRay(ro,rd,10500.)) fl = 10500.;
+        float end_t = t_stop > 0.0 ? min(fl,t_stop) : fl;
+        // The near pass pads the stop for raster precision. At long range
+        // that margin can put the ground hundreds of metres behind the
+        // object, where the terrain depth cap would pull it in front.
+        if (t_obj_end > 0.0) end_t = min(end_t,t_obj_end);
+        if (patch_mode) t=rm_distant_hit(ro,rd,end_t,air);
+        if (t<0.) t = raymarch_far(ro,rd,end_t,air);
+        if (t_obj_end > 0.0 && t >= t_obj_end) t = -1.0;
+        if (air && obj_stop && t < 0.0) RM_NO_SURFACE;
+    }
     // An object owns this pixel - unless it stands in the stream with its seen point under the
     // stream's surface (2026-11-28, the owner: "the rocks in the little river are completely visible
     // even when the water is in front of it"). The stream lies above the sea's plane, so the plane
@@ -187,15 +204,6 @@
         }
 #endif
         if (!obj_stream) RM_NO_SURFACE;
-    }
-    // From the air (above 1 km): the landscape beyond the normal march's reach.
-    if (t < 0.0 && !water_only && (air || !obj_stop)) {
-        float fl = rm_far_limit(ro.y);
-        if (fl < 10500. && ro.y < brunaCeiling && brunaRay(ro,rd,10500.)) fl = 10500.;
-        float end_t = t_stop > 0.0 ? min(fl,t_stop) : fl;
-        if (patch_mode) t=rm_distant_hit(ro,rd,end_t,air);
-        if (t<0.) t = raymarch_far(ro, rd, end_t, air);     // (t_stop: the water plane or an object in front)
-        if (obj_stop && t < 0.0) RM_NO_SURFACE;
     }
 
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_HIT)

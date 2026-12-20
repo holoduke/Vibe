@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Distant object occlusion](systems/terrain.md#distant-object-occlusion) covers terrain between the 1.5 km near limit and distant landmarks, with cooling tower views for regression checks.
 - 2026-12-21. [Bruna windward woods](systems/terrain.md#bruna-windward-woods) describes the wooded eastern pass, dry western flank and finer volcanic ground.
 - 2026-12-21. [Pedestrian faces and fabrics](systems/characters.md#pedestrian-faces-and-fabrics) covers personal facial features, fitted shirts and the indexed wardrobe.
 - 2026-12-20. [Player movement](systems/animation.md#player-movement) connects starts, braking and lateral weight shifts with sprint and aim transitions in both views.

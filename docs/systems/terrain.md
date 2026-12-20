@@ -73,6 +73,12 @@ The ground light can become twilight or moonlight while a large part of the visi
 
 To check a full circuit, hold home at noon, set the sun yaw to zero and move east in home coordinates. At 9,990 km the clock reads 18:00 and the day and night boundary crosses the centre of the disc. At 19,981 km the clock reads midnight. The opposite arc returns through dawn. Regional cloud humidity blends into a second chart centred opposite home, where the original chart stretches into radial streaks. `tests/test_renderer_budget.cpp` checks the observer transforms, local minute, rollover and complementary arcs of the weather charts.
 
+## Distant object occlusion
+
+The [terrain hit pass](../../shaders/terrain_rm_main_hit.glsl) checks for land between the end of the near pass at 1,500 m and the nearest object in the depth buffer. A miss in the near pass alone used to let the distant cooling towers show through ridges. The distant search stops at the actual depth of the object or vegetation. Extending the near pass’s tolerance to that range could let a surface behind a visible tower cover it when the terrain depth is capped. The stream check still runs for objects in the water.
+
+The [fixed views](../../tools/perf/views.sh) include `power_ridge` looking north over the hills, `power_bruna` looking through the volcano towards the station and `power_clear` looking across the bay. Run them with `VIBE_NO_HIZ=1` to check the terrain even when the previous frame would have culled the station. The ridge must hide the parts below its skyline, Bruna must hide the entire station and the bay must show both towers.
+
 ## Distant land and sea
 
 The sky pass and the terrain fade use the same projected pixel size. `render/frame.cpp` passes the vertical width of a render pixel at one metre in `u_exposure.misc.y`. `planet_detail.glsl` scales it by distance and accounts for the area a grazing ray covers. The final pass can run at a different resolution and still choose the same amount of detail.
