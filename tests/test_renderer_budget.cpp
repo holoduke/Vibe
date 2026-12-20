@@ -7,6 +7,7 @@
 #include "engine/cloud_light.h"
 #include "engine/planet_sun.h"
 #include "../shaders/sky_math.glsl"
+#include "../shaders/cloud_sampling.glsl"
 #include "../shaders/planet_detail.glsl"
 #include "../shaders/foliage_occlusion.glsl"
 #include "../shaders/terrain_patch_tiles.glsl"
@@ -386,6 +387,43 @@ TEST_CASE("A cloud hit keeps its weather coordinates from an aircraft to orbit",
             const auto hit = sky_math::cloud_home({n.x,n.z}, n.y, R);
             CHECK(glm::length(hit-cell) < 3.f);
         }
+    }
+}
+
+TEST_CASE("The cloud weather map stays anchored across wind and chart motion", "[renderer][cloudlight]") {
+    using namespace cloud_sampling;
+    constexpr float side=cloud_weather_side;
+    const auto sample=[&](glm::vec2 p) { return cloud_weather_uv(p)*side-.5f; };
+    for (float a : {-7.37f,-3.33f,0.f,.3f,3.8f,7.37f}) for (float eye : {0.f,.9999f}) {
+        const glm::vec2 fromEye{a,-a*.5f};
+        const glm::vec2 p=fromEye+eye;
+        REQUIRE(cloud_weather_weight(fromEye)>0.f);
+        const auto texel=sample(p);
+        REQUIRE(glm::length(cloud_weather_offset(texel)-p)<1.e-5f);
+        REQUIRE(glm::all(glm::greaterThanEqual(texel,glm::vec2(0))));
+        REQUIRE(glm::all(glm::lessThan(texel,glm::vec2(side-1))));
+        // A re-centre by one cell shifts by a whole number of texels.
+        const glm::vec2 delta=sample(p-glm::vec2(1,0))-texel;
+        CHECK(glm::length(delta-glm::round(delta))<1.e-4f);
+    }
+    CHECK(cloud_weather_weight({0,0})==1.f);
+    CHECK(cloud_weather_weight({7.f,0})==.5f);
+    CHECK(cloud_weather_weight({0,-8})==0.f);
+    CHECK(cloud_weather_weight({1000,0})==0.f);
+}
+
+TEST_CASE("A cloud ray ends at the visible surface even inside a march step", "[renderer][cloudlight]") {
+    using cloud_sampling::cloud_segment;
+    // The camera uses scene depth until it leaves the top of the layer.
+    for (float altitude : {67.f,1397.f,2280.f,8381.f})
+        CHECK_FALSE(cloud_sampling::cloud_above_layer(altitude,1397.f,6984.f));
+    CHECK(cloud_sampling::cloud_above_layer(8382.f,1397.f,6984.f));
+    CHECK(std::exp(-cloud_sampling::cloud_shadow_limit)<1.f/4096.f);
+    for (float length : {0.f,1.f,55.f,56.f,57.f,1000.f}) {
+        float sum=0;
+        for (float t=0;t<length;t+=56.f) sum+=cloud_segment(t,length,56.f);
+        CHECK(sum==length);
+        CHECK(cloud_segment(length+1,length,56.f)==0.f);
     }
 }
 

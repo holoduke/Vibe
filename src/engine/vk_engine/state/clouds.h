@@ -22,7 +22,8 @@ struct VulkanEngine::CloudState {
     VkSampler              shadow_sampler = VK_NULL_HANDLE;
     bool                   shadow_bound = false;
     // Volumetric clouds (clouds.comp): 960x540 cloud layer + tileable noise.
-    AtmoImage              img, shape, detail;
+    AtmoImage              img, shape, detail, weather;
+    glm::ivec2             weather_cell{};
     AtmoImage              cells, forms, field, density, lighting, history, advection;
     uint64_t               last_frame = ~uint64_t(0);
     uint32_t               last_chart = ~0u;

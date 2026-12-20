@@ -568,6 +568,24 @@ So the "close-up detail" of the shading test is one thing: the relief (`rm_groun
 
 For the remaining 3.7 ms the next step is finding it: `RMDBG` bits on the sections that follow the normal (the blades' shadow march, the stones, the sand and its ripples, the cavity term) with bit 1048576 set and unset.
 
+## Cloud weather map
+
+On 20 December 2026 the [atmosphere pass](../../src/engine/vk_engine/render/atmosphere.cpp) gained a 512 × 512 RGBA16F weather map (2 MiB). The cloud graph runs `cloud_weather` after shape noise on first use and whenever the camera plus wind enters another weather cell. The 16 cells on each axis have 32 texels each, so a change of origin moves the samples by whole texels.
+
+[Clouds](../../shaders/clouds.comp) stores coverage noise centred on zero, humidity and two components of horizontal drift. The view, local lighting and ground shadows read these together. At the edge the samples blend into the procedural field before filtering can wrap. The current forecast, the far side of the planet and the vertical density profile still apply at each sample. Shadow rays can stop at optical depth 8.5, where less than 1/4096 of direct light remains.
+
+When flying inside the cloud layer, the view now uses scene depth to stop at the visible slope. Only above the top does it switch to an orbital ray basis. The last sample uses the remaining distance for both jitter and absorption. The [shared math](../../shaders/cloud_sampling.glsl) has [cloudlight tests](../../tests/test_renderer_budget.cpp) for the switch, cell shifts, filtering margins, beam cutoff and partial steps.
+
+In an offscreen comparison with the previous shader at `0b50398a`, the full 512 × 512 shadow pass took the following median GPU times over 20 alternating runs per shader. The test used the first cloud family, density 1.09, scale 1.27 and fixed lighting. Times exclude map generation and partial shadow updates.
+
+| Coverage | Previous | With weather map and early exit |
+| --- | ---: | ---: |
+| 0.15 | 0.165 ms | 0.106 ms |
+| 0.55 | 0.240 ms | 0.178 ms |
+| 0.86 | 0.295 ms | 0.049 ms |
+
+At 384 × 216 without history, the three sky views had mean absolute opacity changes below 0.00009. Individual edges could differ more. With the eye at 2,280 m and an opaque test surface at 1,100 m in front of it, mean opacity fell from 0.0443 to zero in a gap in the clouds. A concurrent game made view timings variable, so these measurements establish no whole-frame speedup.
+
 ## Clouds from the ground to orbit
 
 [The atmosphere pass](../../src/engine/vk_engine/render/atmosphere.cpp) keeps the weather, wind displacement, cloud family and density independent of camera height. Above the layer the view pass receives a camera-relative ray basis and the planet rotation in the existing matrix slot. The other passes retain their original matrices.

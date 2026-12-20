@@ -34,9 +34,10 @@
 // pc.sun.w: 0 = generate shape noise (128^3), 1 = detail noise (64^3),
 //          2 = render, 3 = shadow map, 4 = bake formation,
 //          5 = moving density volume, 6 = light cache, 7 = reproject history,
-//          8 = advection of the cloud formation.
+//          8 = advection of the cloud formation, 9 = horizontal weather field.
 #include "atmosphere.glsl"
 #include "sky_math.glsl"
+#include "cloud_sampling.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -47,6 +48,8 @@ layout(set = 0, binding = 3) uniform sampler3D u_shape;
 layout(set = 0, binding = 4) uniform sampler3D u_detail;
 layout(set = 0, binding = 5, rgba16f) uniform image2D o_clouds;
 layout(set=0, binding=17, rgba16f) uniform image2D previous_clouds;
+layout(binding=20) uniform sampler2D weather_map;
+layout(binding=21, rgba16f) uniform writeonly image2D out_weather;
 layout(set = 0, binding = 6, r16f) uniform writeonly image3D o_shape;
 layout(set = 0, binding = 7, r16f) uniform writeonly image3D o_detail;
 // Mode 3: how much direct sunlight the cloud layer lets through to the
@@ -161,7 +164,7 @@ float hvalue(ivec2 cell0, vec2 p) {
 }
 // Above the layer the view pass receives a camera-relative ray basis
 // and the rotation from the eye's ground frame to the planet frame.
-bool above_clouds() { return pc.eye.y > pc.params3.x + pc.params3.y; }
+bool above_clouds() { return cloud_above_layer(pc.eye.y,pc.params3.x,pc.params3.y); }
 vec3 cloud_ray(vec2 uv) {
     vec2 ndc = uv * 2.0 - 1.0;
     if (above_clouds()) return normalize(mat3(pc.inv_vp) * vec3(ndc, 1.0));
@@ -217,14 +220,33 @@ float front_humidity(vec2 cells) {
     float broken = textureLod(u_shape, q*3.1 + .67, 0.).r;
     return .48*(front-.5) + .56*(bands-.40) + .34*(broken-.40);
 }
-float regional_cover(vec2 cells, out float humidity) {
+// Coverage noise, front humidity and horizontal shear are invariant with
+// altitude. Keep them in the moving weather lattice, before applying the
+// current forecast or blending the opposite side of the planet.
+vec4 weather_at(vec2 offsetCell) {
+    vec2 cells = pc.wx_a.xy + offsetCell;
+    vec2 b = pc.wx_b.zw + (offsetCell - pc.wx_a.zw)*2.17;
+    float wn = .7*hvalue(ivec2(pc.wx_a.xy),offsetCell) + .3*hvalue(ivec2(pc.wx_b.xy),b);
+    vec2 shear = mat2(.8,.6,-.6,.8) * cells;
+    vec2 drift = vec2(hvalue(ivec2(192,-5),shear*vec2(.21,.32)),
+                      hvalue(ivec2(454,-5),shear*vec2(.34,.18))) - .5;
+    // Centre coverage around zero for more half precision at the edge.
+    return vec4(wn-.5,front_humidity(cells),drift);
+}
+vec4 read_weather(vec2 offsetCell, vec2 fromEye) {
+    float w = cloud_weather_weight(fromEye);
+    vec4 local = vec4(0.);
+    if (w > 0.) local = textureLod(weather_map,cloud_weather_uv(offsetCell),0.);
+    if (w < 1.) local = mix(weather_at(offsetCell),local,w);
+    return local;
+}
+float regional_cover(vec2 cells, inout float humidity) {
     float cov = clamp(pc.params.x, 0., 1.);
     float scale = kWeatherCell * pc.params2.w;
     vec2 wind = vec2(1.,.35) * pc.eye.w / scale;
     vec2 radial = cells - wind;
     float arc = length(radial) * (scale / kPlanetR);
     float w = cloud_far_weight(arc);
-    humidity = w < 1. ? front_humidity(cells) : 0.;
     if (w > 0.) {
         vec2 farCells = cloud_far_chart(radial,arc) + wind + vec2(1327.,-578.);
         humidity = mix(humidity,front_humidity(farCells),w);
@@ -249,9 +271,11 @@ float sample_cloud(vec3 p, bool detail) {
     // seemed to move as fast as near ones. Now distance alone sets how fast
     // a cloud crosses the sky.)
     vec2 wl = ho / (kWeatherCell * size);
-    float wn = hvalue(ivec2(pc.wx_a.xy), pc.wx_a.zw + wl) * 0.7 + hvalue(ivec2(pc.wx_b.xy), pc.wx_b.zw + wl * 2.17) * 0.3;
-    vec2 cells = pc.wx_a.xy + (pc.wx_a.zw + wl);
-    float humidity;
+    vec2 offsetCell = pc.wx_a.zw + wl;
+    vec4 weather = read_weather(offsetCell,wl);
+    float wn = weather.x+.5;
+    vec2 cells = pc.wx_a.xy + offsetCell;
+    float humidity = weather.y;
     float cov = regional_cover(cells, humidity);
     float map_cov = smoothstep(0.2, 0.8, clamp(smoothstep(0.2, 0.8, wn) + (cov - 0.5) * 1.5, 0.0, 1.0));
     map_cov *= smoothstep(0.,.10,cov);
@@ -268,9 +292,7 @@ float sample_cloud(vec3 p, bool detail) {
     // 2. Base shape (wind also carries it slowly downward: the layer boils).
     // Bend both families continuously across cell edges. Independent
     // displacements per tile leave straight gaps in orbit.
-    vec2 shear = mat2(.8,.6,-.6,.8) * cells;
-    vec2 drift = vec2(hvalue(ivec2(192,-5),shear*vec2(.21,.32)),
-                      hvalue(ivec2(454,-5),shear*vec2(.34,.18))) - .5;
+    vec2 drift = weather.zw;
     vec3 nc = pc.shape0.xyz + vec3(ho.x, alt, ho.y) / (kShapePeriod * size);
     if (pc.params.z == 0.) nc.xz += drift * 1.35;
     // Sample cumulus humidity in the moving weather lattice. Its period
@@ -336,13 +358,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
     if (clear_layer()) return vec4(0.);
     ivec2 sz = imageSize(o_clouds);
     vec2 uv = (vec2(px) + 0.5) / vec2(sz);
-    // Only sky pixels: the layer sits above all terrain. Seen from above the layer it is
-    // the other way round - the ground is behind the clouds - so then also over the
-    // landscape (everything but what is close to the eye: the weapon in the hand).
     vec3 ro = pc.eye.xyz;
-    // (the same from inside the layer: the land lies below the layer's base, so the march to
-    // that base is always in front of it)
-    bool from_above = altitude(ro) > pc.params3.x;
     float dmax = dz_std(far_depth);
     if (dmax < 0.9995) { return vec4(0.0); }
     vec3 rd = cloud_ray(uv);
@@ -351,10 +367,12 @@ vec4 cumulus(ivec2 px, float far_depth) {
     // march then ends at the land (t_land). It used to be "sky pixels only": a cloud drifting
     // in front of a far peak was cut out along the peak's outline.
     float t_land = 1e9;
-    if (!from_above && dmax < 0.9999999) {
+    // Inside the cloud layer the far side of the mountain must not add
+    // opacity in front of it. Only the orbital ray basis lacks depth.
+    if (!above_clouds() && dmax < 0.9999999) {
         vec4 wl4 = pc.inv_vp * vec4(uv * 2.0 - 1.0, far_depth, 1.0);
         vec3 wl = wl4.xyz / wl4.w;
-        if (altitude(wl) < pc.params3.x + 20.0) { return vec4(0.0); }
+        if (ro.y < pc.params3.x && altitude(wl) < pc.params3.x + 20.0) return vec4(0.);
         t_land = distance(wl, ro);
     }
 
@@ -436,7 +454,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
             vec3 centre = ro + rd * (.5 * (t_near + t_far));
             vec3 hit = planet_frame(normalize(vec3(centre.x-pc.eye.x,kPlanetR+centre.y,centre.z-pc.eye.z)));
             vec2 cells = (cloud_home(hit.xz,hit.y,kPlanetR) + vec2(1.,.35)*pc.eye.w) / (kWeatherCell * pc.params2.w);
-            float humidity;
+            float humidity = front_humidity(cells);
             float cover = regional_cover(cells, humidity);
             float sheet = smoothstep(.68,.92,cover);
             float fraction = mix(.16 * smoothstep(.20,.80,cover), .91, sheet);
@@ -461,8 +479,8 @@ vec4 cumulus(ivec2 px, float far_depth) {
     float stride_back = 0.0, walk_until = -1.0;
     for (int i = 0; i < 176; ++i) {
         if (t >= t_far || T < 0.01) break;
-        float ts = t + step_len * jit;
-        if (ts >= t_far) break;
+        float segment = cloud_segment(t,t_far,step_len);
+        float ts = t + segment * jit;
         vec3 p = ro + rd * ts;
         float raw = sample_cloud(p, pc.params.z == 0. || ts < 18000.);
         if (raw >= 0.0 && stride_back > 0.0) { walk_until = t; t -= stride_back; stride_back = 0.0; continue; }
@@ -521,7 +539,7 @@ vec4 cumulus(ivec2 px, float far_depth) {
                 vec3 ambient = amb * mix(0.35, 1.0, alt_f) * exp(-sd * 0.35) * (1.0 + dens * 0.5) * 0.8;
                 radiance = direct + ambient;
             }
-            float od = dens * dens_k * kSigma * step_len;
+            float od = dens * dens_k * kSigma * segment;
             float a_step = 1.0 - exp(-od);
             L += T * radiance * a_step;
             T *= 1.0 - a_step;
@@ -688,6 +706,7 @@ void shadow_map(ivec2 px) {
     float base_alt = pc.params3.x, tallest = pc.params3.y;
     const int N = 32;
     float od = 0.0;
+    float extinction = pc.params.y * kSigma * (tallest / float(N)) / ly;
     for (int i = 0; i < N; ++i) {
         float h = base_alt + tallest * (float(i) + 0.5) / float(N);
         vec3 p = vec3(xz.x + L.x / ly * h, h, xz.y + L.z / ly * h);
@@ -695,15 +714,21 @@ void shadow_map(ivec2 px) {
         // (with the detail, as the sky is drawn: without the erosion of the edges every wisp of the
         //  base shape counted as cloud, and a shadow was the size of its whole weather cell)
         od += soft_edge(sample_cloud(p, true));
+        // Later segments can only darken the shadow. Stop when less
+        // than 1/4096 of the direct beam can still get through.
+        if (od * extinction >= cloud_shadow_limit) break;
     }
-    od *= max(pc.params.y, 0.0) * kSigma * (tallest / float(N)) / ly;
-    imageStore(o_shadow, px, vec4(exp(-od)));
+    imageStore(o_shadow, px, vec4(exp(-od * extinction)));
 }
 
 void main() {
     int mode = int(pc.sun.w + 0.5);
     lab_setup();
     ivec3 id = ivec3(gl_GlobalInvocationID);
+    if (mode == 9) {
+        imageStore(out_weather,id.xy,weather_at(cloud_weather_offset(vec2(id.xy))));
+        return;
+    }
     if (mode == 7) { reproject(id.xy); return; }
     if (mode == 8) { lab_advect(id); return; }
     if (mode == 4) { lab_bake(id); return; }
