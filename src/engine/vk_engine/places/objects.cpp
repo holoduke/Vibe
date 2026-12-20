@@ -42,6 +42,7 @@
 #include "engine/log.h"
 #include "engine/terrain.h"
 #include "engine/ground_cells.h"
+#include "engine/bruna_rocks.h"
 #include "engine/stone_carpet.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "game/level.h"
@@ -316,7 +317,7 @@ void VulkanEngine::objects_poll() {
         O.outcrops_tried = true;
         static const bool off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr || std::getenv("VIBE_NO_OUTCROP_ROCKS") != nullptr;      // VIBE_NO_OUTCROP_ROCKS=1: the open ground's outcrops without their rock meshes (the earth collars, the grass's gaps and the stone rings stay)
         if (!off && rt_.terrain_raymarch_enabled && rt_.textures_enabled) {
-            struct OcKind { int kind; float rxz, top, lo; };
+            struct OcKind { int kind; float rxz, top, lo, reach; };
             std::vector<OcKind> fam[3];
             static const char* kNames[3][4] = { { "boulder_s1", "boulder_s2", "boulder_s3", "boulder_s4" },
                                                 { "boulder_m1", "boulder_m2", "boulder_m3", "boulder_m4" },
@@ -332,7 +333,10 @@ void VulkanEngine::objects_poll() {
                         if (k < 0) break;
                         for (CastleMeshGpu& g : O.kinds[size_t(k)].parts) g.rock_piece = int(p);      // (the piece's bake: rock_bake.cpp)
                         const glm::vec3 lo = kit[p].lod[0].bmin, hi = kit[p].lod[0].bmax;
-                        fam[f].push_back({ k, 0.5f * std::max(hi.x - lo.x, hi.z - lo.z), hi.y, lo.y });
+                        float reach=0.f;
+                        for (const auto& v : kit[p].lod[0].verts)
+                            reach=std::max(reach,v.p.x*v.p.x+v.p.z*v.p.z);
+                        fam[f].push_back({ k, 0.5f * std::max(hi.x - lo.x, hi.z - lo.z), hi.y, lo.y, std::sqrt(reach) });
                         break;
                     }
                 }
@@ -496,7 +500,35 @@ void VulkanEngine::objects_poll() {
                     out.push_back({glm::vec3(x,y,z),yaw,scale,uint32_t(bed.kind)});
                     if (std::getenv("VIBE_LOG_SHELVES")) log::infof("[shelf] %.2f %.2f %.2f exposure %.3f", x,y,z,y+bed.top*scale-low);
                 });
-                objects_add_layer(32.0f, 200.0f, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                objects_add_layer(32.0f, 200.0f, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built, octaves=std::clamp(rt_.terrain_raymarch_octaves,4,24)](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                    // Use the full close-up surface to seat the blocks and the chips
+                    // independently. Check the rotated footprint of every piece.
+                    const auto surface=[&](float x,float z) {
+                        const float h=world_drawn_ground_height(x,z,wl,octaves);
+                        return h+raymarch_ground_relief(x,z,h,wl);
+                    };
+                    const auto place_lava=[&](const volcano::lava::Block& b) {
+                        const auto& family=b.radius<.75f ? fam0 : (b.radius<1.15f ? fam1 : fam2);
+                        const OcKind& kind=family[size_t(b.variant*float(family.size()))];
+                        const float scale=b.radius/kind.rxz, extent=scale*kind.reach;
+                        if (!volcano::lava::clear(b,extent,volcano::sample(b.x,b.z)) ||
+                            road_clear::on_road(b.x,b.z,extent) || built(b.x,b.z,extent) ||
+                            places::home().blocked(rocks_layer,b.x,b.z,extent)) return;
+                        const float h=surface(b.x,b.z);
+                        if (h<wl+2.6f) return;
+                        float low=h,high=h;
+                        for (int k=0;k<4;++k) {
+                            const float a=b.yaw+k*1.5707963f;
+                            const float g=surface(b.x+.8f*b.radius*std::cos(a),b.z+.8f*b.radius*std::sin(a));
+                            low=std::min(low,g);
+                            high=std::max(high,g);
+                        }
+                        if (high-low>2.25f*b.radius) return;
+                        const float top=kind.top*scale;
+                        const float y=volcano::lava::base(h,low,top,kind.lo*scale,b.burial);
+                        if (y+top<h+.08f*b.radius) return;
+                        out.push_back({glm::vec3(b.x,y,b.z),b.yaw,scale,uint32_t(kind.kind)});
+                    };
                     const float kR = gcell::cell_size(5.0f);
                     const float x0 = float(c.x) * cell_m, z0 = float(c.y) * cell_m, x1 = x0 + cell_m, z1 = z0 + cell_m;
                     for (float iz = std::floor(z0 / kR) - 1.0f; iz <= std::floor(z1 / kR); iz += 1.0f)
@@ -507,8 +539,16 @@ void VulkanEngine::objects_poll() {
                             const glm::vec3 n = glm::normalize(glm::vec3(hxn - hxp, 4.0f, hzn - hzp));
                             // (the loose stones on rocky ground are the stone carpet's: engine/stone_carpet.h)
                             const gcell::Outcrop oc = gcell::outcrop_of_cell(ix, iz, n.y);
-                            if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
                             if (n.y < 0.6f) continue;
+                            const float lava=volcano::lava::cover(mx,mz,n.y,volcano::sample(mx,mz));
+                            if (lava>0.f) {
+                                if (mx>=x0 && mx<x1 && mz>=z0 && mz<z1) {
+                                    const auto group=volcano::lava::group(ix,iz,lava,oc);
+                                    for (int i=0;i<group.count;++i) place_lava(group.rocks[i]);
+                                }
+                                continue;
+                            }
+                            if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
                             if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r) || built(oc.cx, oc.cz, oc.r)) continue;
                             // (stood on the lowest ground under it, so no edge hangs in the air on a slope)
                             float gy = ground(oc.cx, oc.cz);

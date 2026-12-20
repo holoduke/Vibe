@@ -172,7 +172,17 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
     c = mix(c, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, n2), clamp(moss, 0.0, 1.0) * 0.72);
     // (the ground's own snow line - terrain_rm_shading_helpers.glsl getMaterial: 70 - 90 m, lower
     //  on a north face, higher on a south one, on what is not steep; keep the two in step)
-    c *= mix(vec3(1.),vec3(.68,.46,.39),brunaBare(wp));
+    // On the cone the fresh fractures are charcoal. Rust favours the
+    // weathered skin and the hollows collect a thin layer of pale ash.
+    float lava = brunaBare(wp);
+    if (lava > 0.) {
+        float rust = smoothstep(.44,.77,.62*n3+.25*n1+.13*n2) * (1.-.72*edge);
+        float grit = clamp(dot(aK,vec3(.333)),.55,1.56) * mix(.79,1.12,m.h);
+        vec3 basalt = mix(vec3(.053,.051,.056),vec3(.145,.065,.037),rust);
+        basalt = mix(basalt,vec3(.188,.156,.129),up*.46*smoothstep(.35,.76,n2+.27*occ));
+        basalt *= grit * (1.-.31*occ) * (1.+.38*edge);
+        c = mix(c,basalt,lava);
+    }
     float snow = brunaSnow(wp,Nd.z) * smoothstep(0.5, 0.8, Nd.y) * (wp.y > kSnowLowest ? stream_snow_clear(wp.xz) : 1.0);
     return mix(c, vec3(0.62, 0.65, 0.70), clamp(snow * (0.85 + 0.15 * n2), 0.0, 1.0));
 }
