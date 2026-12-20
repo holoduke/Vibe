@@ -2102,11 +2102,18 @@ void VulkanEngine::npc_pose(float dt) {
         vibe::fn_part([&] {
         {
             const size_t hb = size_t(body_of[k]);
+            static npcfuture::WalkSurface surface[kNpcBodies];
+            const bool probe=walk_loop && v.pose==npc::Pose::Walk && v.act==npc::Act::None &&
+                near_[k].car<0 && near_[k].d<14.f;
+            if (!probe || a.fresh_pose || hold_of[hb]!=a.id) surface[hb]={};
+            const bool uneven=probe && surface[hb].update(v.pos,v.yaw,dt,[&](float x,float z) {
+                return anim_ground_height(x,z,v.pos.y);
+            });
             if (a.fresh_pose || hold_of[hb] != a.id) { hold_of[hb] = a.id; stand_for[hb] = 10.0f; walk_dwell[hb] = 10.0f; walk_low[hb] = 0.0f; walk_own[hb] = 0; walk_straight[hb] = 10.0f; }
             stand_for[hb] = (v.pose == npc::Pose::Stand && v.act == npc::Act::None) ? stand_for[hb] + dt : 0.0f;
             stood_a_while = stand_for[hb] > 0.8f;
             const float pace = 1.35f * npc::kPace[v.look % 8], sp = std::abs(v.speed);
-            const bool bend = has_fut && (fut.bend > kBendOwn || (fut.stop_in >= 0.0f && fut.stop_in < 1.5f));
+            const bool bend = uneven || (has_fut && (fut.bend > kBendOwn || (fut.stop_in >= 0.0f && fut.stop_in < 1.5f)));
             walk_straight[hb] = bend ? 0.0f : walk_straight[hb] + dt;
             walk_dwell[hb] += dt;
             if (v.pose != npc::Pose::Walk || v.act != npc::Act::None) { walk_own[hb] = 0; }

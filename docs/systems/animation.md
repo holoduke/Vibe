@@ -72,9 +72,17 @@ advance the selected clock at the actual walking rate. The final pose blend
 carries the foot correction across changes between matched and looped steps.
 The slower idle blend remains available for stationary conversations.
 
+Within 14 m, a walker eligible for an in-place loop samples the floor 43 cm
+ahead and behind every 0.18 s. A step or steep grade hands the feet to
+motion matching and ground placement. Changes in the walker's height also
+reveal stairs when the collision surface is coarse. Three level samples
+confirm a landing. The usual 0.5 s of straight walking then lets the loop
+resume on the matching foot. The minimum dwell of 0.6 s still applies.
+
 The `[pedestrian][transitions]` tests exercise both mirror states, a restart
 during braking and full changes of pace on the shipped rig at 30, 60 and
-120 Hz. The tests also check that the hand and hip offsets settle to rest.
+120 Hz. They check that the hand and hip offsets settle to rest and that the
+floor probes recognise stairs in both directions and clear on a landing.
 
 ## Pedestrian walks
 

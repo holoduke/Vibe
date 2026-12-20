@@ -46,6 +46,44 @@ anim::MotionNow drawn(glm::vec2 pos, float yaw, float speed) {
 }
 }  // namespace
 
+TEST_CASE("Walk loops yield the feet on stairs and recover after the landing", "[anim][pedestrian][transitions]") {
+    for (float direction:{1.f,-1.f}) {
+        vibe::npcfuture::WalkSurface surface;
+        int calls=0;
+        auto stairs=[&](float,float z) {
+            ++calls;
+            return 10.f+direction*.16f*std::clamp(std::floor((-z+.3f)/.3f),0.f,6.f);
+        };
+        for (int i=0;i<226;++i) {
+            const float z=1.f-i/60.f;
+            const glm::vec3 p(0,stairs(0,z),z);
+            --calls;
+            const bool uneven=surface.update(p,0.f,1.f/60.f,stairs);
+            if (z>.6f) CHECK_FALSE(uneven);
+            if (z<.16f && z> -1.6f) CHECK(uneven);
+            if (z< -2.55f) CHECK_FALSE(uneven);
+        }
+        CHECK(calls<=42);
+        // Flat terrain far below a deck is not a step. The motion of
+        // the deck's path still identifies a descent between samples.
+        surface={};
+        auto land=[](float,float){return -20.f;};
+        CHECK_FALSE(surface.update({0,10,0},0.f,.2f,land));
+        CHECK(surface.update({0,9.87f,-.2f},0.f,.2f,land));
+        CHECK(surface.update({0,9.87f,-.4f},0.f,.2f,land));
+        CHECK(surface.update({0,9.87f,-.6f},0.f,.2f,land));
+        CHECK_FALSE(surface.update({0,9.87f,-.8f},0.f,.2f,land));
+
+        // The gentle boardwalk uses level boxes two metres long.
+        surface={};
+        auto deck=[&](float,float z){return 10.f+direction*.10f*std::floor(-z*.5f);};
+        for (int i=0;i<60;++i) {
+            const float z=-.2f*i;
+            CHECK_FALSE(surface.update({0,deck(0,z),z},0.f,.2f,deck));
+        }
+    }
+}
+
 TEST_CASE("npc way ahead: sample timing against the drawn moment (lag and age)", "[anim][future]") {
     const float v = 1.4f;
     npc::WalkStop ws;

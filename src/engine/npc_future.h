@@ -12,10 +12,50 @@
 #include "npc/walk_ahead.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace vibe::npcfuture {
 
 constexpr float kMaxAge = 0.8f;
+
+// An in-place walk assumes a level floor. Check a short step on each
+// side of the root before handing the feet back to the motion matcher.
+// Also watch the drawn height on decks whose collision surface is coarse.
+struct WalkSurface {
+    glm::vec3 previous{};
+    float delay=0.f;
+    int settle=0;
+    bool valid=false;
+
+    template<class Floor>
+    bool update(glm::vec3 feet, float yaw, float dt, Floor floor) {
+        delay-=dt;
+        if (delay>0.f) return settle>0;
+        delay=.18f;
+        const glm::vec2 step(.43f*std::sin(yaw),-.43f*std::cos(yaw));
+        const auto rise=[&](glm::vec2 d) {
+            const float h=floor(feet.x+d.x,feet.z+d.y)-feet.y;
+            return std::abs(h)<.5f ? h : 0.f;
+        };
+        const float front=rise(step), back=rise(-step);
+        bool uneven=std::abs(front-back)>.13f;
+        const glm::vec2 delta(feet.x-previous.x,feet.z-previous.z);
+        const float travel=glm::length(delta);
+        if (!valid || travel>.45f) previous=feet;
+        else if (travel>.16f) {
+            const float height=std::abs(feet.y-previous.y);
+            // A boardwalk can drop 10 cm at a single collision seam.
+            // Accumulate smaller changes over most of a step.
+            uneven|=height>.105f && height>.24f*travel && height<.45f;
+            if (travel>.28f || height>.105f) previous=feet;
+        }
+        valid=true;
+        // A short flat patch within a flight must not restart the loop.
+        // Confirm the landing before the usual straight-walk timer starts.
+        settle=uneven ? 3 : std::max(0,settle-1);
+        return settle>0;
+    }
+};
 
 inline anim::PathAhead path_of(const npc::WalkAhead& wa, const npc::WalkStop& ws) {
     anim::PathAhead p;
