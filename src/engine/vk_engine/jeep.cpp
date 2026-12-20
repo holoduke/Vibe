@@ -32,6 +32,7 @@
 #include "game/wanted.h"
 #include "engine/race_seat.h"
 #include "engine/race_field.h"
+#include "engine/vehicle_pose.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -357,15 +358,6 @@ template <class C> float car_reach(const C& c, glm::vec3 eye) {
 
 float hash_f(float v) { return std::floor(v * 4.0f); }
 float rnd01() { static uint32_t s = 0x9E3779B9u; s = s * 1664525u + 1013904223u; return float(s >> 8) / 16777216.0f; }
-
-// A place between two places (rigid: turned the short way, moved in a straight line).
-glm::mat4 mix_pose(const glm::mat4& a, const glm::mat4& b, float t) {
-    const glm::mat3 ra(a), rb(b);
-    if (glm::determinant(ra) <= 0.0f || glm::determinant(rb) <= 0.0f) return t < 0.5f ? a : b;
-    glm::mat4 m = glm::mat4_cast(glm::slerp(glm::quat_cast(ra), glm::quat_cast(rb), t));
-    m[3] = glm::vec4(glm::mix(glm::vec3(a[3]), glm::vec3(b[3]), t), 1.0f);
-    return m;
-}
 
 }  // namespace
 
@@ -3380,13 +3372,7 @@ void VulkanEngine::jeep_after_sim(float dt) {
         J.st = cur;
         static const bool kRaw = std::getenv("VIBE_TEST_JEEP_RAW") != nullptr;      // (tests: as it was, the last step's place)
         if (!kRaw && physics_->vehicle_state_prev(old)) {
-            const float a = glm::clamp(physics_accumulator_ * 120.0f, 0.0f, 1.0f);
-            J.st.body = mix_pose(old.body, cur.body, a);
-            for (int w=0;w<4;++w) {
-                J.st.wheel[w]=mix_pose(old.wheel[w],cur.wheel[w],a);
-                if (old.rolling_scale[w]>0 && cur.rolling_scale[w]>0)
-                    J.st.rolling_scale[w]=glm::mix(old.rolling_scale[w],cur.rolling_scale[w],a);
-            }
+            vehicle_pose::interpolate(J.st, old, physics_accumulator_ * 120.0f);
         }
     }
     const glm::mat4& B = J.st.body;

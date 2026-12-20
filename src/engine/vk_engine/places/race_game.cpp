@@ -127,7 +127,8 @@ struct RaceCar {
     std::unique_ptr<cage_car::Car> sim;      // its own physics, while it is not the car the physics simulates
     std::vector<race::Solid> obstacles;
     race::CarWorld world;
-    PhysicsWorld::VehicleState previous;
+    PhysicsWorld::VehicleState previous{};  // last frame drawn, distinct from the last physics tick
+    cage_car::RaceMotion motion;
     bool shared=false;
     float acc = 0.0f;
     race::Driver drv;
@@ -480,7 +481,7 @@ cage_car::RaceField* prepare_race_field(const void* player) {
     auto& field=g.field;
     field.begin(player);
     for (auto& c:g.car)
-        c.shared=c.J!=player && c.sim && c.who>=0 && c.who<kPeople && field.add(c.J,*c.sim,c.world);
+        c.shared=c.J!=player && c.sim && c.who>=0 && c.who<kPeople && field.add(c.J,*c.sim,c.world,&c.motion);
     if (field.count<2) { field.count=0; return nullptr; }
     for (auto& c:g.car) if (c.shared) {
         std::erase_if(c.obstacles,[&](const race::Solid& s) {
@@ -651,6 +652,14 @@ void VulkanEngine::minigame_tick(float dt) {
         }
     }
     if (away > 1500.0f && g.M.phase == mg::Phase::Idle && !test_mode()) return;
+
+    // Independent cars also keep their last drawn pose until it is time
+    // to drive again. Restore the solver state before measuring the lap.
+    for (auto& c:g.car) if (!c.shared && c.sim && c.J && !(c.J==jeep_ && jeep_->spawned)) {
+        auto& J=JS(c);
+        c.previous=J.st;
+        c.sim->read_motion(J.st);
+    }
 
     // ---- where everything is
     auto place_p = [&](Person& P) { const float y = people_ground(P.pos.x, P.pos.z); P.pos.y = in_pit(xz(P.pos)) ? std::max(y, g.pit_y + g.pit_slab) : y; };
@@ -1273,7 +1282,6 @@ void VulkanEngine::minigame_tick(float dt) {
         c.out = o;
         if (phys) continue;            // (minigame_drive hands it to the physics next frame)
         // ITS OWN PHYSICS
-        const PhysicsWorld::VehicleState prev = c.shared ? c.previous : J.st;
         if (g.paved) {
             const auto body=glm::vec3(J.st.body[3]);
             northbank::rails().nearby(body,10.f,prop_break::session(),[&](const PhysOrientedBox& box) {
@@ -1327,12 +1335,13 @@ void VulkanEngine::minigame_tick(float dt) {
         }
         c.obstacles=std::move(walls);
         c.sim->input(o.throttle, o.steer, o.brake, o.hand, std::max(o.throttle, 0.0f));
-        if (c.shared) c.acc=0;
+        if (c.shared) c.acc=physics_accumulator_;
         else {
             c.acc = std::min(c.acc + dt, 8.0f * kStep);
             race::CarWorld W; W.G = &g.G; W.solids = c.obstacles.data(); W.n_solids = c.obstacles.size(); W.dt = kStep;
             while (c.acc >= kStep) {
                 c.acc -= kStep;
+                c.motion.capture(*c.sim);
                 c.sim->step(kStep, W);
             }
         }
@@ -1377,23 +1386,6 @@ void VulkanEngine::minigame_tick(float dt) {
                     damage->placed_dirty=true;
             }
         }
-        J.posed = true; J.brake_in = o.brake;
-        // WHERE IT WAS DRAWN LAST FRAME (2026-12-08, the owner: "AI of dirt cars are ghosting, especially in the
-        // beginning"): the parts' motion is drawn from body_prev to body (castle_mesh.cpp prev_mvp: the motion vectors
-        // the upscaler and frame generation follow). Nothing set it for these cars - it stayed where car_settle had put
-        // the car on the grid, so every frame of the race said "it came here from its slot": the history was fetched
-        // from the grid and the cars were smeared and doubled, the worst near the start. Last frame's pose, as the
-        // shoved cars do (jeep.cpp cars_collide); none across a jump (made, put back on the track).
-        J.body_prev = c.jumped ? J.st.body : prev.body;
-        jeep_place(J, c.jumped ? J.st : prev, dt);
-        // The player car goes through jeep_tick. Opponents have separate
-        // physics, so feed their actual wheel contacts to the same effects.
-        J.throttle_in=o.throttle;
-        if (!c.jumped && glm::distance(player_.position,glm::vec3(J.st.body[3]))<220.f)
-            jeep_marks(J,dt);
-        if (log_on() && g.M.phase == mg::Phase::Running && g.race_t < 8.0f && frame_number_ % 30 == 0)
-            say("  %s's car drawn moving %.2f m this frame at %.1f m/s (its step: %.2f m)", who_name(i), double(glm::distance(glm::vec3(J.st.body[3]), glm::vec3(J.body_prev[3]))), double(glm::length(J.st.velocity)), double(glm::length(J.st.velocity) * dt));
-        c.jumped = false;
         // (blows dent it as they dent the player's)
         // A spinning car can hit the same rail with its nose, then its tail.
         // Suppress repeated samples at one end while allowing the other hit.
@@ -1422,6 +1414,23 @@ void VulkanEngine::minigame_tick(float dt) {
         // Car::step accumulates up to 64 hits across all physics steps.
         // Drain it once per rendered frame so later crashes still register.
         c.sim->hits().clear();
+
+        // Interpolate only once the physics and damage work is finished.
+        // Match the player's fraction on the shared clock, or the remaining
+        // time in this car's local accumulator while it drives independently.
+        J.posed = true; J.brake_in = o.brake;
+        c.motion.present(J.st, c.acc / kStep, c.jumped);
+        const auto& prev = c.jumped ? J.st : c.previous;
+        J.body_prev = prev.body;
+        jeep_place(J, prev, dt);
+        // The player car goes through jeep_tick. Opponents have separate
+        // physics, so feed their actual wheel contacts to the same effects.
+        J.throttle_in=o.throttle;
+        if (!c.jumped && glm::distance(player_.position,glm::vec3(J.st.body[3]))<220.f)
+            jeep_marks(J,dt);
+        if (log_on() && g.M.phase == mg::Phase::Running && g.race_t < 8.0f && frame_number_ % 30 == 0)
+            say("  %s's car drawn moving %.2f m this frame at %.1f m/s (its step: %.2f m)", who_name(i), double(glm::distance(glm::vec3(J.st.body[3]), glm::vec3(J.body_prev[3]))), double(glm::length(J.st.velocity)), double(glm::length(J.st.velocity) * dt));
+        c.jumped = false;
     }
     });
 

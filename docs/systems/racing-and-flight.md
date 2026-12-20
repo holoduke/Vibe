@@ -40,6 +40,14 @@ The brake readout shows the hottest disc in degrees Celsius. The [wheel model](.
 
 For an automated run use `VIBE_TEST_RACE=northbank VIBE_LOG_RACE=1` with the game test runner. Allow about 22,000 frames at 60 Hz. The driver takes the third car and the result board remains open. Set `VIBE_TEST_RACE` to `northbank-apex` or `northbank-comet` to drive the new cars. Use `northbank-qual` for a championship round with qualifying (about 31,000 frames), `northbank-pit` for service, `northbank-safety` for a caution, or `northbank-review` for playback. See [race tests](../../tests/test_minigame.cpp) and [corner tests](../../tests/test_cage_car.cpp).
 
+### Opponent motion between frames
+
+The [race field](../../src/engine/race_field.h) records each rival's chassis and wheel transforms just before every 120 Hz physics step. The car keeps that history when the game draws several frames during one step. If several steps happen in one frame, only the last interval is needed. The [independent simulation](../../src/engine/vk_engine/places/race_game.cpp) keeps the same history when the player leaves the shared field.
+
+The [vehicle pose helper](../../src/engine/vehicle_pose.h) interpolates the player and rivals over that interval using the time left on the relevant simulation clock. Lap timing, driver input and damage use the solver state. Motion vectors use the last displayed pose. Returning a car to the grid clears the interval so no trail crosses the track.
+
+The `[raceframes]` tests exercise both Northbank classes at 60, 90, 144 and 240 Hz and at uneven intervals. They compare repeated positions and apparent speed, check the wheel offsets, switch between shared and independent steps and verify rotation across the yaw wrap and the first frames after a reset.
+
 ### Gravel traps
 
 The eight [escape beds](../../src/engine/northbank.h) sit outside bends. The mesh generator and wheel queries use the same lap distances and sides. Each wheel loses grip and picks up rolling resistance as it crosses the grass and sinks into the gravel. A car with just one side in the trap can pull toward that side.

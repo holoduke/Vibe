@@ -2400,6 +2400,100 @@ TEST_CASE("A traffic collision gives one sound and one debris event across frame
     CHECK(coarse==Catch::Approx(fine));
 }
 
+TEST_CASE("Northbank rivals move on display frames between physics ticks", "[racefield][racecars][raceframes]") {
+    bool formula=true;
+    SECTION("Formula") {}
+    SECTION("GT") { formula=false; }
+    const Kind spec=formula ? Kind{"apex8","car.json",825.f} : Kind{"comet27","car.json",1325.f};
+    auto model=build(spec.dir,1,&spec);
+    REQUIRE(model.real);
+    northbank::race_tune(model.p.d,formula);
+    Scene road;
+    for (int hz : {60,90,144,240,0}) {
+        CAPTURE(hz);
+        cage_car::Car player,rival;
+        player.init(model.p,glm::translate(glm::mat4(1),{20,0,0}));
+        rival.init(model.p,glm::mat4(1));
+        for (int i=0;i<80;++i) rival.step(kDt,road);
+        rival.start_motion({0,0,-45.f},0);
+        cage_car::RaceField field;
+        cage_car::RaceMotion motion;
+        PhysVehicleState drawn{};
+        float acc=0, last=0, last_raw=0, worst=0, worst_raw=0;
+        int raw_holds=0, holds=0;
+        for (int frame=0;frame<250;++frame) {
+            // The mixed cadence includes several consecutive no-step frames
+            // and frames with three ticks. Rebuild the field as the game does.
+            constexpr float ms[]{3,3,14,25,5,10};
+            const float dt=hz ? 1.f/hz : .001f*ms[frame%6];
+            field.begin(&player);
+            REQUIRE(field.add(&rival,rival,road,&motion));
+            acc+=dt;
+            while (acc>=kDt) {
+                // The driver can leave the shared field and rejoin it.
+                if (frame>=80 && frame<160) {
+                    motion.capture(rival);
+                    rival.step(kDt,road);
+                    player.step(kDt,road);
+                } else field.step(kDt,player,road);
+                acc-=kDt;
+            }
+            rival.read_motion(drawn);
+            const float raw=drawn.body[3].z;
+            motion.present(drawn,acc/kDt,false);
+            const float z=drawn.body[3].z;
+            if (frame>=5) {
+                if (raw==last_raw) ++raw_holds;
+                if (z==last) ++holds;
+                const float speed=(last-z)/dt;
+                worst=std::max(worst,std::abs(speed+drawn.velocity.z));
+                worst_raw=std::max(worst_raw,std::abs((last_raw-raw)/dt+drawn.velocity.z));
+                CHECK(z<last);
+                CHECK(rival.pose()[3].z==raw);
+                for (int w=0;w<4;++w) {
+                    const float offset=drawn.wheel[w][3].z-z;
+                    const float physical=rival.wheel(w).xf[3].z-raw;
+                    REQUIRE(std::abs(offset-physical)<.02f);
+                }
+            }
+            last_raw=raw; last=z;
+        }
+        std::printf("[raceframes] %s %d Hz, repeated frames %d -> %d, peak speed error %.3f -> %.3f m/s\n",
+                    formula ? "Formula":"GT",hz,raw_holds,holds,worst_raw,worst);
+        if (hz==90) CHECK(worst_raw>10.f);
+        if (hz>120 || !hz) CHECK(raw_holds>0);
+        CHECK(holds==0);
+        CHECK(worst<1.f);
+        // Returning a car to the grid breaks history, including when
+        // the next frame is too short to advance physics.
+        rival.teleport(glm::translate(glm::mat4(1),{125,0,100}));
+        rival.read_motion(drawn);
+        motion.present(drawn,.5f,true);
+        CHECK(drawn.body==rival.pose());
+        motion.present(drawn,.75f,false);
+        CHECK(drawn.body==rival.pose());
+    }
+}
+
+TEST_CASE("Race poses follow the shortest rotation across the yaw wrap", "[racefield][raceframes]") {
+    PhysVehicleState past{},now{};
+    const glm::vec3 up(0,1,0);
+    past.body=glm::rotate(glm::mat4(1),glm::radians(179.f),up);
+    now.body=glm::rotate(glm::mat4(1),glm::radians(-179.f),up);
+    now.velocity={1,0,40};
+    for (int w=0;w<4;++w) {
+        past.wheel[w]=past.body;
+        now.wheel[w]=now.body;
+        past.rolling_scale[w]=.96f;
+        now.rolling_scale[w]=1.f;
+    }
+    vehicle_pose::interpolate(now,past,.5f);
+    CHECK(now.body[2].z<-.9999f);
+    CHECK(now.wheel[0][2].z<-.9999f);
+    CHECK(std::abs(now.rolling_scale[3]-.98f)<1e-5f);
+    CHECK(now.velocity.z==40.f);
+}
+
 TEST_CASE("Race entrants hit the driven chassis on the same physics tick", "[racefield][racecars]") {
     const auto body=build("sportscar",1);
     REQUIRE(body.real);
