@@ -294,3 +294,43 @@ TEST_CASE("the first display-sized colour pass handles spatial scaling exactly o
         }
     }
 }
+
+// FSR 3's masks (shaders/upscale_mask.glsl, compiled here as it stands): what counts as "drawn without
+// motion" by comparing the picture before and after the effects pass, and how strongly water is marked.
+#include <glm/glm.hpp>
+namespace upscale_mask_glsl {
+using glm::abs;
+using glm::clamp;
+using glm::max;
+using glm::vec3;
+#include "../shaders/upscale_mask.glsl"
+}
+
+TEST_CASE("upscale masks: an effect marks its pixel by how much of it changed, never fully", "[upscale]") {
+    using namespace upscale_mask_glsl;
+    const float scale = 2.0f, cap = 0.9f;
+    const glm::vec3 wall(0.2f, 0.18f, 0.15f);
+    // nothing drawn: nothing marked - on a dark, a bright and a black pixel
+    CHECK(upscale_mask_reactive(wall, wall, scale, cap) == 0.0f);
+    CHECK(upscale_mask_reactive(glm::vec3(30.0f), glm::vec3(30.0f), scale, cap) == 0.0f);
+    CHECK(upscale_mask_reactive(glm::vec3(0.0f), glm::vec3(0.0f), scale, cap) == 0.0f);
+    // a flame of 40 and thick smoke over the wall are both at the cap, and the cap is under 1
+    CHECK(upscale_mask_reactive(wall, glm::vec3(40.0f, 20.0f, 5.0f), scale, cap) == cap);
+    CHECK(upscale_mask_reactive(wall, glm::vec3(0.02f), scale, cap) == cap);
+    CHECK(cap < 1.0f);
+    // thin smoke (a tenth of the way to grey 0.5) marks a little; more smoke marks more
+    auto smoke = [&](float a) { return upscale_mask_reactive(wall, glm::mix(wall, glm::vec3(0.5f), a), scale, cap); };
+    CHECK(smoke(0.1f) > 0.02f);
+    CHECK(smoke(0.1f) < 0.35f);
+    for (float a = 0.0f; a < 0.95f; a += 0.05f) CHECK(smoke(a + 0.05f) >= smoke(a));
+    // the same effect over a pixel 50 times brighter marks about as much (the colours are brought under 1 first)
+    CHECK(upscale_mask_reactive(glm::vec3(0.5f), glm::vec3(1.0f), scale, cap) > 0.3f);
+    CHECK(upscale_mask_reactive(glm::vec3(25.0f), glm::vec3(50.0f), scale, cap) < 0.1f);      // (both are "white": hardly a change to see)
+    // a black pixel's rounding noise marks nothing worth the name
+    CHECK(upscale_mask_reactive(glm::vec3(0.0f), glm::vec3(0.0005f), scale, cap) < 0.03f);
+    // water: strongest at the eye, falling with distance, never above the strength, off at 0
+    CHECK(upscale_mask_water(0.0f, 0.5f) == 0.5f);
+    CHECK(upscale_mask_water(30.0f, 0.5f) < upscale_mask_water(10.0f, 0.5f));
+    CHECK(upscale_mask_water(300.0f, 0.5f) < 0.01f);
+    CHECK(upscale_mask_water(5.0f, 0.0f) == 0.0f);
+}

@@ -158,6 +158,7 @@ void VulkanEngine::recreate_taa_targets() {
     if (scene_copy_view_)   vkDestroyImageView(device_, scene_copy_view_, nullptr);
     if (scene_copy_image_)  vmaDestroyImage(allocator_, scene_copy_image_, scene_copy_alloc_);
     scene_copy_image_ = VK_NULL_HANDLE; scene_copy_view_ = VK_NULL_HANDLE; scene_copy_alloc_ = nullptr;
+    fsr3_mask_free_targets();      // (they are this size and their set names the views freed here)
     scene_color_image_ = VK_NULL_HANDLE; scene_color_view_ = VK_NULL_HANDLE;
     scene_color_alloc_ = nullptr;
     if (motion_vec_view_)   vkDestroyImageView(device_, motion_vec_view_, nullptr);
@@ -399,6 +400,7 @@ void VulkanEngine::destroy_taa() {
     if (scene_copy_view_)   vkDestroyImageView(device_, scene_copy_view_, nullptr);
     if (scene_copy_image_)  vmaDestroyImage(allocator_, scene_copy_image_, scene_copy_alloc_);
     scene_copy_image_ = VK_NULL_HANDLE; scene_copy_view_ = VK_NULL_HANDLE; scene_copy_alloc_ = nullptr;
+    fsr3_mask_free_targets();
     if (motion_vec_view_)   vkDestroyImageView(device_, motion_vec_view_, nullptr);
     if (motion_vec_image_)  vmaDestroyImage(allocator_, motion_vec_image_, motion_vec_alloc_);
     if (gbuffer0_view_)     vkDestroyImageView(device_, gbuffer0_view_, nullptr);

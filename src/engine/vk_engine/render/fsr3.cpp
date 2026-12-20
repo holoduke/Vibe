@@ -373,6 +373,16 @@ void VulkanEngine::destroy_fsr3() {
         fsr3_->upscaler_context = nullptr;
     }
     fsr3_->context_valid = false;
+    {   // (the masks' pass: the device is idle here - shutdown, or the upscaler was switched)
+        if (device_) vkDeviceWaitIdle(device_);
+        fsr3_mask_free_targets();
+        Fsr3Mask& M = fsr3_->mask;
+        if (M.pipe)   vkDestroyPipeline(device_, M.pipe, nullptr);
+        if (M.layout) vkDestroyPipelineLayout(device_, M.layout, nullptr);
+        if (M.dsl)    vkDestroyDescriptorSetLayout(device_, M.dsl, nullptr);
+        if (M.pool)   vkDestroyDescriptorPool(device_, M.pool, nullptr);
+        M = Fsr3Mask{};
+    }
     if (fsr3_->output_view)  { vkDestroyImageView(device_, fsr3_->output_view, nullptr); fsr3_->output_view = VK_NULL_HANDLE; }
     if (fsr3_->output_image) { vmaDestroyImage(allocator_, fsr3_->output_image, fsr3_->output_alloc); fsr3_->output_image = VK_NULL_HANDLE; fsr3_->output_alloc = nullptr; }
 #endif
@@ -405,8 +415,15 @@ void VulkanEngine::dispatch_fsr3(VkCommandBuffer cmd) {
                                     vk_to_ffx_format(motion_vec_format_),
                                     FFX_API_RESOURCE_STATE_COMPUTE_READ);
     d.exposure = FfxApiResource{};
+    // The masks (fsr3_mask_record below wrote them this frame, or the switch is off: none, as before 2026-12-20).
     d.reactive = FfxApiResource{};
     d.transparencyAndComposition = FfxApiResource{};
+    if (const Fsr3Mask& M = fsr3_->mask; M.frame == frame_number_ && M.image[0] && M.image[1]) {
+        d.reactive = make_resource(M.image[0], render_extent_.width, render_extent_.height,
+                                   FFX_API_SURFACE_FORMAT_R8_UNORM, FFX_API_RESOURCE_STATE_COMPUTE_READ);
+        d.transparencyAndComposition = make_resource(M.image[1], render_extent_.width, render_extent_.height,
+                                                     FFX_API_SURFACE_FORMAT_R8_UNORM, FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    }
     d.output = make_resource(fsr3_->output_image,
                              swapchain_extent_.width, swapchain_extent_.height,
                              vk_to_ffx_format(VK_FORMAT_R16G16B16A16_SFLOAT),
@@ -459,6 +476,145 @@ void VulkanEngine::dispatch_fsr3(VkCommandBuffer cmd) {
     vkinit::transition_image(cmd, fsr3_->output_image,
                              VK_IMAGE_LAYOUT_GENERAL,
                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+#else
+    (void)cmd;
+#endif
+}
+
+// ============================================================================
+// THE MASKS FSR 3 IS GIVEN (2026-12-20; the rules and why: shaders/upscale_mask.glsl)
+// ============================================================================
+// Reactive: what the effects pass drew without depth and motion (particles, smoke, flames, beams, rain,
+// spray, mist) - found by comparing the scene colour with the copy render_fx makes after its
+// surface-attached draws (decals, blood fluid and stains, glass, tyre marks: those stay unmarked).
+// Composition: water, by the G-buffer's mark. Two R8 pictures at render size, written by one compute
+// pass right after render_fx and BEFORE the sky fill. Until this the upscaler got neither: an effect in
+// front of a moving background was held by the background's motion (it trailed, or was rubbed thin).
+// `fsr_reactive_mask = 0`: none, as before. VIBE_FSR_MASK_K=<scale>,<cap>,<water>: the three numbers.
+bool VulkanEngine::fsr3_mask_wanted() const {
+#ifdef VIBE_HAVE_FSR3
+    return rt_.fsr_reactive_mask && compose_->source == ComposeState::Source::Fsr3 && fsr3_->context_valid &&
+           deferred_lighting_active_ && !fsr3_->mask.failed;
+#else
+    return false;
+#endif
+}
+
+void VulkanEngine::fsr3_mask_free_targets() {
+    if (!fsr3_) return;
+    Fsr3Mask& M = fsr3_->mask;
+    for (int i = 0; i < 2; ++i) {
+        if (M.view[i])  vkDestroyImageView(device_, M.view[i], nullptr);
+        if (M.image[i]) vmaDestroyImage(allocator_, M.image[i], M.alloc[i]);
+        M.view[i] = VK_NULL_HANDLE; M.image[i] = VK_NULL_HANDLE; M.alloc[i] = nullptr;
+    }
+    M.extent = {};
+    M.frame = ~0ull;
+}
+
+void VulkanEngine::fsr3_mask_record(VkCommandBuffer cmd) {
+#ifdef VIBE_HAVE_FSR3
+    if (!fsr3_mask_wanted()) return;
+    Fsr3Mask& M = fsr3_->mask;
+    const VkDescriptorType S = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, I = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    struct MaskPC { glm::mat4 inv_vp; glm::vec4 eye, k, size; };
+    if (!M.pipe) {
+        const VkDescriptorType types[7] = { S, S, S, S, S, I, I };      // == upscale_mask.comp
+        VkDescriptorSetLayoutBinding b[7]{};
+        for (uint32_t i = 0; i < 7; ++i) { b[i].binding = i; b[i].descriptorType = types[i]; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
+        VkDescriptorSetLayoutCreateInfo lci{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+        lci.bindingCount = 7; lci.pBindings = b;
+        VkPushConstantRange pcr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MaskPC) };
+        VkPipelineLayoutCreateInfo plci{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        plci.setLayoutCount = 1; plci.pSetLayouts = &M.dsl;
+        plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
+        const VkDescriptorPoolSize sizes[2] = { { S, 10 }, { I, 4 } };
+        VkDescriptorPoolCreateInfo pci{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+        pci.maxSets = 2; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
+        VkShaderModule sm = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/upscale_mask.comp.spv");
+        bool ok = sm != VK_NULL_HANDLE &&
+                  vkCreateDescriptorSetLayout(device_, &lci, nullptr, &M.dsl) == VK_SUCCESS &&
+                  vkCreatePipelineLayout(device_, &plci, nullptr, &M.layout) == VK_SUCCESS &&
+                  vkCreateDescriptorPool(device_, &pci, nullptr, &M.pool) == VK_SUCCESS;
+        if (ok) {
+            const VkDescriptorSetLayout two[2] = { M.dsl, M.dsl };
+            VkDescriptorSetAllocateInfo dai{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+            dai.descriptorPool = M.pool; dai.descriptorSetCount = 2; dai.pSetLayouts = two;
+            VkComputePipelineCreateInfo cci{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+            cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+            cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cci.stage.module = sm; cci.stage.pName = "main";
+            cci.layout = M.layout;
+            ok = vkAllocateDescriptorSets(device_, &dai, M.sets) == VK_SUCCESS &&
+                 vkCreateComputePipelines(device_, pipeline_cache_, 1, &cci, nullptr, &M.pipe) == VK_SUCCESS;
+        }
+        if (sm) vkDestroyShaderModule(device_, sm, nullptr);
+        if (!ok) { log::warnf("[fsr3] the masks' pass could not be made: FSR 3 runs without masks"); M.failed = true; return; }
+    }
+    if (!M.image[0] || M.extent.width != render_extent_.width || M.extent.height != render_extent_.height) {
+        // (only ever the first use at a size: a change of the render size goes through recreate_taa_targets,
+        //  which freed these with the device idle)
+        if (M.image[0]) { M.failed = true; log::warnf("[fsr3] the masks' size changed outside a target rebuild: masks off"); return; }
+        for (int i = 0; i < 2; ++i) {
+            VkImageCreateInfo ici{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+            ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R8_UNORM;
+            ici.extent = { render_extent_.width, render_extent_.height, 1 };
+            ici.mipLevels = 1; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT;
+            ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+            ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+            ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            VmaAllocationCreateInfo aci{};
+            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+            VkImageViewCreateInfo vci{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+            vci.viewType = VK_IMAGE_VIEW_TYPE_2D; vci.format = VK_FORMAT_R8_UNORM;
+            vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            if (vmaCreateImage(allocator_, &ici, &aci, &M.image[i], &M.alloc[i], nullptr) != VK_SUCCESS) { fsr3_mask_free_targets(); M.failed = true; return; }
+            vci.image = M.image[i];
+            if (vkCreateImageView(device_, &vci, nullptr, &M.view[i]) != VK_SUCCESS) { fsr3_mask_free_targets(); M.failed = true; return; }
+        }
+        M.extent = render_extent_;
+        log::infof("[fsr3] reactive and composition masks on (%ux%u)", render_extent_.width, render_extent_.height);
+        // set 0: before = the copy; set 1: before = the scene colour itself (a frame whose effects pass drew
+        // nothing made no copy: nothing is reactive, and the copy may never have been written)
+        for (int s = 0; s < 2; ++s) {
+            const VkImageLayout RO = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            const VkDescriptorImageInfo ii[7] = {
+                { linear_sampler_, scene_color_view_, RO },
+                { linear_sampler_, s == 0 ? scene_copy_view_ : scene_color_view_, RO },
+                { linear_sampler_, gbuffer0_view_, RO },
+                { linear_sampler_, gbuffer1_view_, RO },
+                { linear_sampler_, depth_view_, RO },
+                { VK_NULL_HANDLE, M.view[0], VK_IMAGE_LAYOUT_GENERAL },
+                { VK_NULL_HANDLE, M.view[1], VK_IMAGE_LAYOUT_GENERAL },
+            };
+            VkWriteDescriptorSet w[7]{};
+            for (uint32_t i = 0; i < 7; ++i) {
+                w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                w[i].dstSet = M.sets[s]; w[i].dstBinding = i; w[i].descriptorCount = 1;
+                w[i].descriptorType = i < 5 ? S : I; w[i].pImageInfo = &ii[i];
+            }
+            vkUpdateDescriptorSets(device_, 7, w, 0, nullptr);
+        }
+    }
+    // (scale 2: half the pixel changed = fully reactive; cap 0.9; water 0.5 at the eye - upscale_mask.glsl)
+    static const glm::vec3 kK = [] {
+        glm::vec3 k(2.0f, 0.9f, 0.5f);
+        if (const char* e = std::getenv("VIBE_FSR_MASK_K")) std::sscanf(e, "%f,%f,%f", &k.x, &k.y, &k.z);      // VIBE_FSR_MASK_K=<scale>,<cap>,<water>: FSR 3's masks - the reactive scale and cap, the water's strength (upscale_mask.glsl)
+        return k;
+    }();
+    for (int i = 0; i < 2; ++i) vkinit::transition_image(cmd, M.image[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    MaskPC pc{};
+    pc.inv_vp = current_frame_view_.inv_vp;
+    pc.eye = glm::vec4(current_frame_view_.eye_pos, 0.0f);
+    pc.k = glm::vec4(kK, 0.0f);
+    pc.size = glm::vec4(float(render_extent_.width), float(render_extent_.height), 0.0f, 0.0f);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, M.pipe);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, M.layout, 0, 1,
+                            &M.sets[scene_copy_frame_ == frame_number_ ? 0 : 1], 0, nullptr);
+    vkCmdPushConstants(cmd, M.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+    vkCmdDispatch(cmd, (render_extent_.width + 7) / 8, (render_extent_.height + 7) / 8, 1);
+    for (int i = 0; i < 2; ++i) vkinit::transition_image(cmd, M.image[i], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    M.frame = frame_number_;
+    prof_mark(cmd, "fsr_mask");
 #else
     (void)cmd;
 #endif

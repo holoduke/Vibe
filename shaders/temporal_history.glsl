@@ -16,6 +16,13 @@ float history_base_weight(float base, float in_box, vec3 history, vec3 clipped, 
     return mix(max(in_box, base), base, smoothstep(0.0f, 0.5f, gap));
 }
 
+// ... and only while the picture all but stands (seen moving, 2026-12-20: at 0.9 a slow strafe went soft
+// and thin bars kept a copy of themselves behind them): all of `in_box` under a quarter pixel of motion
+// a frame, none of it from 1.25 pixels - from there the weight is the plain one.
+float history_in_box_weight(float in_box, float motion_px) {
+    return in_box * (1.0f - smoothstep(0.25f, 1.25f, motion_px));
+}
+
 // The motion fade both weights go through in taa.frag: all of the history under half a pixel of
 // motion a frame, none from 3.5 pixels.
 float history_motion_fade(float motion_px) { return 1.0f - smoothstep(0.5f, 3.5f, motion_px); }

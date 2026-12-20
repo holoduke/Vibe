@@ -21,6 +21,7 @@ layout(location = 1) out vec2 outMotion;
 layout(location = 2) out vec4 outGBuffer0;
 layout(location = 3) out vec4 outGBuffer1;
 #include "scene_ubo.glsl"
+#include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
 #include "part_imp.glsl"
 #include "interior_window.glsl"
 layout(push_constant) uniform PC {
@@ -78,7 +79,7 @@ void main() {
     }
     vec3 L = normalize(scene.sun_direction.xyz);
     outColor = vec4(col * (scene.sun_color.rgb * scene.sun_color.a * max(dot(nrm, L), 0.0) +
-                           scene.sky_color.rgb * 0.35 * (0.5 + 0.5 * nrm.y)), 1.0);
+                           sky_irradiance(nrm) + land_light(nrm)), 1.0);      // (sky_light.glsl; the lighting pass lights it again)
     outGBuffer0 = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0 / 255.0);
     // (.a 1/3: "solid vegetation" to the lighting - lit as a solid surface, but its shadow and
     //  ambient rays start well outside it, as a far tree card's do: the card's surface lies within a

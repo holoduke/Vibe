@@ -4,13 +4,18 @@
 // fades into the same air as the hill it stands on. Needs scene_ubo.glsl before it, and a
 // `sampler2D u_skyview` (the atmosphere's sky-view LUT) declared by the file that includes it.
 
-// The haze is tuned for the 1500 m seen from the ground. Beyond that (only reached from
-// the air, looking down through thinner air) it grows slowly. And only the part of the ray
+// The haze is tuned for the 1500 m seen from the ground. Beyond that it grows at 0.3 of its rate
+// (2026-12-20, "rsky": it was 0.004 - the haze all but stopped at 1500 m, and a ridge 10 km off stood as
+// crisp and as saturated as one at 1.5 km. At 0.3 a ridge at 5 km keeps 0.61 of its light, at 10 km 0.46,
+// at 20 km 0.26 - the clear day's 20 km of sight would be 0.15, 0.02 and less: too pale for a land this small). And only the part of the ray
 // inside the hazy air near the ground (2.5 km) counts: from high up most of the way down
 // is through clear air.
+// (UNDER A CLOUD DECK the old 0.004: the haze's colour is the CLEAR sky's (ground_haze_air), and with the faster growth
+//  a far ridge under a grey deck became a bright sky-blue cut-out - a hole into a clear sky. scene.sky_sh[3].a: how
+//  overcast, engine/sky_light.h)
 float ground_haze_dist(float t) {
     float tl = t * min(1.0, 2500.0 / max(scene.camera_pos.y, 1.0));
-    return (tl > 1500.0) ? 1500.0 + (tl - 1500.0) * 0.004 : tl;
+    return (tl > 1500.0) ? 1500.0 + (tl - 1500.0) * mix(0.3, 0.004, clamp(scene.sky_sh[3].a, 0.0, 1.0)) : tl;
 }
 
 // The colour of fully hazed air along rd: the sky that is seen just over the horizon that way.
@@ -95,8 +100,11 @@ vec3 ground_haze_ext(float t) {
 // that way (ground_haze_air), the sky that is drawn behind it.
 vec3 ground_haze_colour(vec3 rd, vec3 sun_dir) {
     // (a quarter of the way to grey: aerosol haze is paler than the clear sky over the horizon - 2026-12-01)
+    // (and toward the deck's grey under cloud: the sky behind a far thing is the deck then, not the clear sky's blue -
+    //  the 0.85 and the tint of the deck's light, core/descriptors.cpp / environment.cpp - "rsky")
     vec3 air = ground_haze_air(rd, sun_dir);
-    return mix(air, vec3(dot(air, vec3(0.2126, 0.7152, 0.0722))), 0.25);
+    float ov = clamp(scene.sky_sh[3].a, 0.0, 1.0);
+    return mix(air, vec3(dot(air, vec3(0.2126, 0.7152, 0.0722))) * mix(vec3(1.0), vec3(0.92, 0.96, 1.04), ov), mix(0.25, 0.85, ov));
 }
 vec3 ground_haze(vec3 col, float t, vec3 rd, vec3 sun_dir) {
     vec3 extinction = ground_haze_ext(t);

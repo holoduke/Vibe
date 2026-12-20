@@ -453,7 +453,8 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         }
 
         if (ImGui::CollapsingHeader("Sky and ambient colours", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::ColorEdit3("sky colour (fill light)", &sky_color.x);
+            ImGui::ColorEdit3("sky light tint", &sky_color.x);
+            ImGui::SliderFloat("sky light gain (1 = as the atmosphere)", &rt_.sky_light_gain, 0.0f, 4.0f, "%.2f");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Colour of the light the sky throws on everything that is not in direct sun.");
             ImGui::ColorEdit3("ground ambient", &rt_.ground_ambient.x);
             ImGui::SliderFloat("ambient strength", &rt_.ambient_strength, 0.0f, 3.0f);

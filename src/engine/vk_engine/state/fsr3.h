@@ -12,7 +12,23 @@ namespace vibe {
 // FSR 3 can run in this exe: built in, and its loader DLL is next to the exe and loads (fsr3.cpp).
 bool fsr3_dll_usable();
 
+// The two masks FSR 3 is given and the pass that writes them (fsr3.cpp fsr3_mask_record).
+struct Fsr3Mask {
+    VkDescriptorSetLayout dsl    = VK_NULL_HANDLE;
+    VkPipelineLayout      layout = VK_NULL_HANDLE;
+    VkPipeline            pipe   = VK_NULL_HANDLE;
+    VkDescriptorPool      pool   = VK_NULL_HANDLE;
+    VkDescriptorSet       sets[2] = {};       // [0]: compared with the copy from before the effects; [1]: no copy this frame
+    VkImage               image[2] = {};      // reactive, composition: R8 at render size
+    VmaAllocation         alloc[2] = {};
+    VkImageView           view[2]  = {};
+    VkExtent2D            extent{};
+    uint64_t              frame = ~0ull;      // the frame they were written: the dispatch hands them over only then
+    bool                  failed = false;     // could not be made: FSR 3 runs without masks
+};
+
 struct VulkanEngine::Fsr3State {
+    Fsr3Mask mask;
     char upscale_provider[128]{}, generation_provider[128]{}, swapchain_provider[128]{};
     bool immediate = false;
     bool anti_lag_on = false;

@@ -423,6 +423,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("sun_intensity", s.rt_.sun_intensity);
     f("sun_color", s.rt_.sun_color);
     f("sky_color", s.rt_.sky_color);
+    f("sky_light_gain", s.rt_.sky_light_gain);
     f("ground_ambient", s.rt_.ground_ambient);
     f("ambient_strength", s.rt_.ambient_strength);
     f("shadow_strength", s.rt_.shadow_strength);
@@ -662,6 +663,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("bloom_radius", s.rt_.bloom_radius);
     f("spark_bloom", s.rt_.spark_bloom);
     f("taa_jitter_enabled", s.rt_.taa_jitter_enabled);
+    f("fsr_reactive_mask", s.rt_.fsr_reactive_mask);
     f("textures_enabled", s.rt_.textures_enabled);
     f("lens_flare_enabled", s.rt_.lens_flare_enabled);
     f("lens_rain", s.rt_.lens_rain);

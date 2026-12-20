@@ -34,7 +34,7 @@ layout(set = 0, binding = 3) uniform TaaUBO {
 // taa.eye.w: 1 = water keeps less history, 2 = VIBE_NAN_SHOW, 4 = the projection carries the sub-pixel
 // offset AND the sky is already in the colour (the sky is resolved like everything else, and a
 // history inside the box weighs kInBoxHistory).
-const float kInBoxHistory = 0.9;
+const float kInBoxHistory = 0.95;     // (0.9 until it was seen: standing in fine grass the picture still crawled, a tenth of each new sample showing)
 
 // Per-pixel screen-space motion vector written by cube.frag at location=1
 // of the world pass. Encodes current_uv - prev_uv: dynamic surfaces get
@@ -81,8 +81,10 @@ vec4 history_catmull_rom(sampler2D tex, vec2 uv, vec2 size) {
 // Accumulate both from one fetch per neighbour. Seed the centre explicitly
 // so it contributes exactly once even along a clamped image boundary.
 vec3 neighbourhood(ivec2 ip, vec3 center, float center_d, bool spatial, bool temporal,
-                   out vec3 mn_out, out vec3 mx_out) {
+                   out vec3 mn_out, out vec3 mx_out, out vec3 mn3_out, out vec3 mx3_out) {
     vec3 mean = center, mean_sq = center * center;
+    // (the least and the most of the 3x3 round the pixel: the box the heavy in-box history is tested against)
+    mn3_out = center; mx3_out = center;
     float center_l = lum(center);
     float wsum = kAtrousKernel[2] * kAtrousKernel[2];
     vec3 sum = center * wsum;
@@ -95,6 +97,7 @@ vec3 neighbourhood(ivec2 ip, vec3 center, float center_d, bool spatial, bool tem
             if (temporal) {
                 mean += c;
                 mean_sq += c * c;
+                if (abs(i) <= 1 && abs(j) <= 1) { mn3_out = min(mn3_out, c); mx3_out = max(mx3_out, c); }
             }
             if (spatial) {
                 float d = texelFetch(current_depth, q, 0).r;
@@ -125,7 +128,7 @@ void main() {
     int  switches = int(taa.eye.w + 0.5);
     bool water_fresh = (switches & 1) != 0, nan_show = (switches & 2) != 0, jittered = (switches & 4) != 0;
 
-    vec3 mn, mx;
+    vec3 mn, mx, mn3, mx3;
     vec4 current = texelFetch(current_color, ip, 0);
     vec3 cur_raw = finite_clamp(current.rgb, 16.0);
     // Alpha = sky transmittance left by the FX pass (1 = untouched sky);
@@ -198,7 +201,7 @@ void main() {
                     && all(greaterThanEqual(prev_uv, vec2(0.0))) && all(lessThanEqual(prev_uv, vec2(1.0)));
     vec3 cur = cur_raw;
     if (spatial || temporal) {
-        vec3 filtered = neighbourhood(ip, cur_raw, z_buf, spatial, temporal, mn, mx);
+        vec3 filtered = neighbourhood(ip, cur_raw, z_buf, spatial, temporal, mn, mx, mn3, mx3);
         if (spatial) cur = mix(cur_raw, filtered, strength);
     }
     if (!temporal) {
@@ -237,7 +240,15 @@ void main() {
     // inside the box cannot show as a ghost, it is a colour this frame has there. Outside the box
     // the weight is the plain one and every rejection below applies unchanged; the motion fade is
     // the same too (no history from 3.5 px a frame).
-    if (jittered) base_alpha = history_base_weight(base_alpha, kInBoxHistory, hist, hist_clamped, mn, mx);
+    // SEEN MOVING (2026-12-20, a strafe past the substation's lattice and wires): with the 5x5 box and
+    // 0.9 at any speed under the fade, a thin dark bar kept a second copy of itself two pixels behind
+    // (the bar's colour IS inside a 5x5 box that still holds the bar) and everything in slow motion
+    // went soft. So the heavy weight is for the standing picture only: all of it under a quarter pixel
+    // of motion a frame, none from 1.25 (history_in_box_weight), and the box it is tested against is
+    // the least and the most of the 3x3 - a trail can be no longer than one pixel, where it is the
+    // edge's own anti-aliasing. In motion the weight is the plain one, as it was before the offset.
+    if (jittered) base_alpha = history_base_weight(base_alpha, history_in_box_weight(kInBoxHistory, motion_pix),
+                                                   hist, clamp(hist, mn3, mx3), mn3, mx3);
     float alpha = mix(base_alpha, 0.0, motion_factor);
     // Stale-history rejection (colour disocclusion). The velocity-adaptive
     // alpha above only protects pixels that carry MOTION VECTORS; it is

@@ -171,7 +171,11 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     // taa_jitter_enabled (the default since 2026-12-19: without it the history only smooths noise
     // and no edge is ever anti-aliased). TAAU keeps an unjittered picture (frame.cpp `prefill`).
     const bool taa_jitter = upscale_inputs::taa_jitter_on(rt_.taa_jitter_enabled, rt_.taa_jitter_strength,
-                                                         compose_->source == ComposeState::Source::Taa);
+                                                         compose_->source == ComposeState::Source::Taa &&
+                                                         // (... and only when the sky can be put into the colour before the
+                                                         //  resolve - frame.cpp `prefill`: without the sky fill compose rebuilds
+                                                         //  the sky from this frame's moved depth and every outline flickers)
+                                                         deferred_lighting_active_ && sky_fill_pipeline_ != VK_NULL_HANDLE);
     if (taa_jitter || compose_->external()) {
         const float rw = static_cast<float>(render_extent_.width), rh = static_cast<float>(render_extent_.height);
         const int phases = compose_->external()
@@ -503,7 +507,9 @@ void VulkanEngine::render_grass_raymarch(VkCommandBuffer cmd) {
                  (rt_.terrain_raymarch_lod_far_m * rm_air_lod_k_)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
     pc.tex_params = glm::vec4(-1.0f, -1.0f, 1.0f, 0.0f);
-    static const bool wind_motion = std::getenv("VIBE_GRASS_WIND_MOTION") != nullptr;
+    // VIBE_GRASS_WIND_MOTION=<0|1>: the blades' motion vectors carry the wind's sway (grass_raymarch.frag) - off / on,
+    // whatever the default below says (to compare).
+    static const bool wind_motion = std::getenv("VIBE_GRASS_WIND_MOTION") ? std::atoi(std::getenv("VIBE_GRASS_WIND_MOTION")) != 0 : false;
     float elapsed = anim_time_ - grass_previous_time_;
     if (wind_motion && grass_previous_time_ >= 0 && elapsed > 0 && elapsed <= 0.1f)
         pc.tex_params.w = elapsed;

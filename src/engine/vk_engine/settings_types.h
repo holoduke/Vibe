@@ -31,7 +31,8 @@ struct RtSettings {
         bool  svgf_enabled = false;
         float sun_intensity = 1.839f;
         glm::vec3 sun_color  = glm::vec3(1.0f, 0.9345f, 0.86f);
-        glm::vec3 sky_color  = glm::vec3(0.55f, 0.72f, 0.95f);
+        glm::vec3 sky_color  = glm::vec3(0.55f, 0.72f, 0.95f);     // the TINT of the sky's fill light (this default: none - core/descriptors.cpp "ONE SKY LIGHT")
+        float sky_light_gain = 2.4f;      // the sky's fill light against the sun: 1 = as the atmosphere model gives it (very clear air: the sun on level ground 11 x the sky at 42 degrees); 2.4 = 4.5 x, a hazy summer day's (6 x read too dark on screen: engine/sky_light.h)
         glm::vec3 ground_ambient = glm::vec3(0.18f, 0.20f, 0.24f);
         float ambient_strength = 0.36f;
         float shadow_strength  = 1.0f;
@@ -629,7 +630,7 @@ struct RtSettings {
         // continues to drop samples toward 1 ray past rt_lod.y.
         float shadow_near_mult = 1.0f;
 
-        float gi_strength = 0.3f;
+        float gi_strength = 1.0f;      // (0.3 until 2026-12-20, "rsky": the bounce was thinned and a flat ambient made up for it)
         float gi_radius   = 24.0f;
         // Spatial smoothing factor on the raymarched-terrain sky-bounce GI.
         // 0 = raw per-pixel GI from the sample loop (noisiest, most accurate).
@@ -655,8 +656,8 @@ struct RtSettings {
         int   terrain_pcss_samples_cap   = 8;     // max PCSS rays per pixel
         int   terrain_gi_samples_cap     = 4;     // max GI primary rays per pixel
         int   terrain_gi_bounces_cap     = 2;     // max GI bounces per ray
-        float terrain_ao_final_strength  = 0.55f; // 0=no final-colour AO, 1=full
-        float terrain_rm_contrast        = 1.25f; // raymarched terrain: 1 = neutral
+        float terrain_ao_final_strength  = 0.0f;  // 0=no final-colour AO, 1=full (0.55 until 2026-12-20, "rsky": it darkened the sun's light too)
+        float terrain_rm_contrast        = 1.0f;  // raymarched terrain: 1 = neutral (1.25 until 2026-12-20, "rsky": a contrast curve for one kind of surface)
         // Raymarched terrain, speed (Graphics > terrain; shaders: scene.rm_perf).
         // The patch terrain (vk_engine/terrain_patches.cpp): the visible ground from a rasterised
         // mesh of instanced grid patches instead of the march. 0 = the march.
@@ -808,6 +809,9 @@ struct RtSettings {
         // Pick the upscaler + frame generation for the GPU at start-up
         // (NVIDIA: DLSS / DLSS-G, AMD / Intel: FSR 3.1 / FSR FG).
         bool  upscaler_auto      = true;
+        // FSR 3 is told which pixels its motion vectors do not describe (2026-12-20): effects and glass
+        // (reactive) and water (composition) - shaders/upscale_mask.glsl. Off: no masks, as before.
+        bool  fsr_reactive_mask  = true;
         bool  anti_lag           = true;   // AMD Anti-Lag 2 (AMD GPUs)
         float taa_spatial_strength = 0.0f;  // 0 = no à-trous, 1 = fully filtered
 
@@ -851,12 +855,11 @@ struct RtSettings {
         // 2026-12-19: the path is complete - the motion vectors are per pixel and no longer carry
         // the offset, the sky is in the colour before the resolve, a history inside the
         // neighbourhood box weighs 0.9 (taa.frag) - and without the offset the built-in TAA never
-        // anti-aliases an edge. STILL OFF: it was written while the test machine was unreachable
-        // and no picture of it exists, moving or still. The owner's rule is "no ghosting, ever":
-        // switch it on here only after a strafe / turn run was looked at (docs/systems/
-        // rendering.md "Anti-aliasing, bloom source, exposure and grade"). The strength is the full pixel so
-        // that the switch alone is enough.
-        bool  taa_jitter_enabled = false;
+        // anti-aliases an edge. ON since 2026-12-20 ("raa"): looked at standing and in a strafe past the
+        // substation's lattice and wires, by day, at night (stars, lamps) and in rain - no trail behind
+        // edges; a slow pan is softer than without the offset (docs/systems/rendering.md "Anti-aliasing,
+        // bloom source, exposure and grade"). The strength is the full pixel so that the switch alone is enough.
+        bool  taa_jitter_enabled = true;
         float taa_jitter_strength = 1.0f;
 
         // Post-TAA unsharp mask in compose.frag. Counteracts the soft look
@@ -921,7 +924,7 @@ struct RtSettings {
         // Post-processing after the reference game (post_fx.cpp; docs/ARCHITECTURE.md "Post
         // effects"). Each has an environment override VIBE_PFX_<KEY in capitals>.
         int   agx_look = 1;                // AgX path: day saturation / shadow gain, the night look
-        float exposure_comp_ev = 0.0f;     // manual exposure compensation (stops), with or without auto exposure
+        float exposure_comp_ev = 0.2f;     // manual exposure compensation (stops), with or without auto exposure (0 until 2026-12-20, "rsky": the ground's contrast curve and the sky counted twice had lifted the picture)
         float exposure_indoor = 1.0f;      // indoor term of the metering (0 off .. 1 the reference's 0.5-1.5 stops)
         // (calm, 2026-12-19 with auto exposure on by default: half of the way in 1.4 s toward brighter and
         //  in 0.7 s toward darker - a bright doorway crossing the view of a dark room does not pump)

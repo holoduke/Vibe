@@ -2,6 +2,29 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## One sky light (2026-12-20, "rsky")
+
+Every lit surface takes the sky's fill light from one place: nine spherical-harmonic coefficients in the scene block (`scene.sky_sh`, [sky_light.glsl](../../shaders/sky_light.glsl) `sky_irradiance(N)`). [sky_light.h](../../src/engine/sky_light.h) makes them on the CPU from the same atmosphere model the visible sky is drawn with (8 x 12 directions, about 0.3 ms, again only when the sun moves by a quarter of a degree). The visible sky and the shade therefore share a colour: blue at a clear noon, warm with a low sun, grey and even under a closed deck. Before, the fill was the fixed colour `sky_color` and each shader weighed it differently: the ground 0.75 of a hemisphere plus a 0.25 rim, the lawn 0.46, objects 0.45 x 0.36, plants 0.45 x 0.36, tree cards 0.35, water 0.3 to 1.1. The bounce rays of objects and ground also added the sky a second time.
+
+The rule: a shader adds the sky as `albedo * sky_light(N, vis)`, weight 1, with one visibility `vis` (its occlusion rays, the canopy over it). It never multiplies `scene.sky_color` by a factor of its own. `land_light(N)` is the open land's bounce for faces turned down (where no bounce ray is traced). `canopy_light(hidden)` is the green light that foliage passes and scatters down for the part of the sky it hides; without it the inside of a wood had only its sky share and went black. `scene.sky_color` stays for what is not a surface (particles, smoke, glass, fog) at twice the level-ground value. `scene.ambient` (the flat ground light) follows the land's level by day, with `ground_ambient`'s hue.
+
+- Level: `sky_light_gain` (default 2.4) scales the model's sky against the sun. The model's air is very clean (the sun on level ground 11 x the sky at 42 degrees); 2.4 gives about 4.5 : 1, a hazy summer day. 1.7 (6 : 1) read too dark in the forest. The model's colour is thinned to 0.6 of its chroma (`desaturated`): as it comes it is 3.4 times as blue as red and shade read steel-blue.
+- The sun's light for the sky is the sun above the air (`sun_color`, not the golden-hour colour): the model makes the dusk colours itself.
+- Overcast: an even deck sky, 0.4 of what the clear sun and sky would give level ground, so it follows the sun's height. At night the old fill colour is used as an even sky.
+- Bounce: `gi_strength` 1 (was 0.3), and the ground's traced bounce is no longer blended toward a sky estimate. With the ground's own surface in the ray structure (mesh terrain, `terrain_raymarch_enabled` 0), ground hits use the land's mean colour (0.20, 0.23, 0.14) instead of a stone grey; with the default raymarched ground the rays never hit the ground and the old guesses for low hits stay. The forward path (`--deferred 0`) was not converted: its rays still count the sky, so its bounce is held at 0.3 of the setting (`cube_main_forward_lighting.glsl`).
+- Reflections take the same sky: the specular ambient of glossy surfaces, car paint, cloth sheen and hair mirrors `sky_radiance(R)` (it was the fixed fill colour, which after this change was a third of the diffuse sky's level).
+- Lightning by day is added once: the lightning's brightening of the visible sky (`sky_dim`) is taken out of the sky light's level, and one flash is added to the coefficients.
+- Who loses sky light to a shadow: only what has a blocker CLOSE over it. The lawn's sun ray (also fired, short, where the shadow map already shades) counts a hit within 4 to 12 m across the ground as sky hidden; green light passed down by leaves (`canopy_light`) only when that hit was a leaf. A shadow from a hill or a wood far off at a low sun takes no sky. A person takes the same sky share as the world (the openness curve of PEOPLE-11 only caps it).
+- Removed by default: the ground's occlusion on the sun's light (`terrain_ao_final_strength` 0, was 0.55) and its luminance contrast curve (`terrain_rm_contrast` 1, was 1.25); the sliders still work. The mesh roads' copies follow the same settings. `exposure_comp_ev` 0.2 keeps the picture's brightness where those had it.
+- Distance haze past 1500 m grows at 0.3 of its rate instead of 0.004, so a ridge at 10 km keeps about half of its light ([ground_haze.glsl](../../shaders/ground_haze.glsl); `compose_planet.glsl` keeps in step). Under a cloud deck (`scene.sky_sh[3].a`; compose: the cloud cover) it keeps the old 0.004 and its colour goes toward grey: the haze colour is the clear sky's, and with the faster growth a far ridge under a grey deck read as a sky-blue cut-out.
+- Settings migration version 6: `gi_strength`, `terrain_ao_final_strength`, `terrain_rm_contrast`, `exposure_comp_ev`. `sky_light_gain` is a new key.
+- `VIBE_LOG_SKY_LIGHT=1` logs the sky on level ground, toward and away from the sun, the land's bounce, the sun : sky ratio, the sun's height, the old fill colour it replaces and `scene.ambient`'s level every 240 frames.
+- Tests: [test_sky_light.cpp](../../tests/test_sky_light.cpp) (`[sky_light]`).
+
+Measured on the RTX 4080 (1280 x 720, upscaler at half scale, the standard views; pictures `build/trshot/rsky_*_before.png` / `_after.png`): the GPU pass sums are unchanged (meadow 7.69 -> 7.64 ms, forest 13.05 -> 12.20, coast 8.57 -> 8.44, high flight 11.85 -> 11.96). The median display level is kept (meadow 118 -> 118, forest 46 -> 46, service station 91 -> 89); the darkest 5 % in the forest rose from 8 to 11 and the turbine hall's median from 42 to 61 with its cyan cast gone. AgX was compared with the fitted curve on the final lighting (meadow, forest, service station): it read flat and pastel, the fitted curve stays the default.
+
+Open: at dusk (18.5 h) the land's foreground is 10 - 30 % darker on screen than with the old fixed fill. The model's sky on level ground then is 0.21 (noon 0.27), the old fill 0.6 at the ground's old weight of about 1; the drawn sky (gain 3.45 x 0.565) is not brighter than the light it casts (2.4), so it is not a mismatch of the two, and the exposure is held by the bright sky. White daisies and a light sweater read bright against the dark lawn by their albedo. Buildings and landmarks do not cast into the far tree-shadow grid yet. No screen-space occlusion pass was added: the crowns already darken toward their inside (`veg.vert` `inner_k`) and the ground and lawn under trees take the canopy terms above.
+
 ## Reflections under glare
 
 Local exposure fusion meters the image before bloom and lens flare. Applying that full correction to the light added later could brighten the shadow side of a reflection more than the sunlit side. In [compose](../../shaders/compose.frag), the correction now scales with the square of the fraction of light present before those effects. A constant bright veil then receives less local correction. The setting keeps its full effect without glare. The calculation reuses the existing colours and introduces no texture reads.
@@ -1330,7 +1353,7 @@ says how it is switched, so that a look can be taken before it is relied on.
   - the offset is Halton (2, 3) over 16 frames at `taa_jitter_strength` (1 = the full pixel; `upscale_inputs::jitter_ndc`,
     one function for the TAA and the upscalers), and `FrameView::motion_jitter` is set on every path: no motion vector
     carries it, the TAA's own reprojection of the sky included;
-  - a history that lies INSIDE the box of this frame's 5x5 neighbourhood weighs 0.9 (`history_base_weight`,
+  - a history that lies INSIDE the box of this frame's neighbourhood weighs 0.9 (0.95 and the 3x3 box since 2026-12-20, below; `history_base_weight`,
     `kInBoxHistory`); half a box diagonal outside it is back at `taa_history_blend` (0.306), and every rejection that was
     there applies unchanged on top: the motion fade (none from 3.5 px a frame, `history_motion_fade`), the confidence
     term, the depth disocclusion test, the water term. Inside the box a history cannot show as a ghost - it is a colour
@@ -1339,11 +1362,26 @@ says how it is switched, so that a look can be taken before it is relied on.
     blurs a slow pan more each frame. At a texel centre it is that texel exactly;
   - the sky is in the colour before the resolve (`prefill`) and is resolved like every other pixel (stars and cloud edges
     would hop with the offset otherwise).
-  **It is OFF by default** (`taa_jitter_enabled = 0`): the owner's rule is "no ghosting, ever", and a temporal change
-  needs a strafe / turn run looked at, which could not be made. With the switch off the built-in TAA's picture is the
-  one it was. To judge it: upscaler off (`fsr2_enabled = 0`), `render_scale = 1`, `taa_jitter_enabled = 1`; stand still
-  (edges of roofs, wires, the horizon), then strafe and turn past a near object in front of a far one and past the
-  weapon in the hand. Only the built-in TAA reads these keys; the owner's machines resolve with DLSS / FSR 3.
+  **Seen and changed (2026-12-20, "raa"; RTX 4080, upscaler off - the stills at render scale 1, the strafes at the 640 x 360 the graphics preset `gfx_resolution = 2` set although `render_scale = 1`).** Standing, the offset anti-aliases
+  every edge the plain TAA left stepped (the substation's lattice, the wires, the fence, grass; `build/trshot/
+  raa_1_still_jitter_off_on.png`). Moving, the first version (0.9 inside the 5x5 box at any speed under the fade) left a
+  thin dark bar a second copy of itself two pixels behind and made a slow strafe soft. So:
+  - the heavy weight is for the standing picture only: `history_in_box_weight` (temporal_history.glsl) gives all of it
+    under a quarter pixel of motion a frame and none from 1.25 pixels - from there the weight is the plain one;
+  - the box it is tested against is the least and the most of the 3x3 round the pixel (`neighbourhood` `mn3` / `mx3`),
+    not the 5x5 variance box: a trail can then be no longer than one pixel, where it is the edge's own coverage;
+  - `kInBoxHistory` 0.9 -> 0.95 (standing in fine grass the picture still crawled at 0.9);
+  - the offset is only put on when the sky can be filled before the resolve (`world_render.cpp`: deferred lighting on
+    and the sky-fill pipeline made). Without it compose rebuilds the sky from the moved depth and every outline flickers.
+  Looked at after these (strafes at ~1.35 m/s with `VIBE_TEST_DOLLY`, the views of `build/trshot/raa_*`): no trail behind
+  near or far edges, the character included; stars, street lamps and their bloom at night and rain streaks are
+  resolved without hopping. What is left: in a slow strafe the distant picture is softer than without the offset (sub-pixel
+  lattice bars fade to their coverage instead of stepping) - softness, not a ghost. **ON by default since then**
+  (`taa_jitter_enabled = 1`, `settings_version` 6 carries it to existing files). Only the built-in TAA reads these keys -
+  the path with the upscaler off; the owner's machines resolve with DLSS / FSR 3.
+  The sky of this path is the sky fill's (as on the DLSS / FSR paths), a little deeper blue near the horizon than the sky
+  compose rebuilds when the offset is off; and compose's rebuilt sky (offset off) showed a few stars by day - neither was
+  changed here.
   Tests: `tests/test_render_streaming.cpp` "TAA history weighs 0.9 only inside the neighbourhood box ..." (the shader's
   own functions, compiled as C++), `tests/test_upscale_inputs.cpp` "the sub-pixel sequence ...".
 - **Auto exposure is on at 0.5** (`auto_exposure_strength`; the metering is the histogram of "Post effects after the
@@ -1369,12 +1407,55 @@ says how it is switched, so that a look can be taken before it is relied on.
   fill does not use. `pc.viewport.xy` is the size again. Checked: the block's reflected offsets in `compose.frag.spv` /
   `sky_fill.frag.spv` (grade 592, grade2 608, sky_prev 624 / 640 / 656, river 672) against the C++ struct's
   `static_assert`.
+- **FSR 3 gets a reactive and a composition mask** (2026-12-20, "raa"; `fsr3.cpp` `fsr3_mask_record`,
+  `shaders/upscale_mask.comp` / `upscale_mask.glsl`, setting `fsr_reactive_mask`, on). Before, `reactive` and
+  `transparencyAndComposition` were empty: an effect drawn without depth and motion (rain, smoke, flames, beams) was
+  held by the motion of the surface behind it. Now one compute pass right after `render_fx` and BEFORE the sky fill (after
+  it every sky pixel would count as changed) writes two R8 pictures at render size:
+  - *reactive*: how much the effects pass changed the pixel - the scene colour against a copy `render_fx` takes part-way
+    through its pass, after the draws that lie on or are a surface (burn decals, blood fluid and stains, the glass, tyre
+    marks) and before the floating ones. A first version copied before the whole pass: those surface draws were then
+    marked at the 0.9 cap (a dark tyre mark on grey asphalt is a large relative change) and shimmered with the sub-pixel
+    offset, standing still; they move with their surface and its motion vectors hold them, as before the masks. Seen
+    (RTX 4080, FSR 3 forced, a blood pool on the beach bar's deck, standing): the pool's edge was stair-stepped with the
+    early copy and smooth with the late one, and its change between two pictures 2500 frames apart fell from 2.2 to 1.4
+    (8-bit mean) - the same as with no mask (`build/trshot/raafix_fsr3_blood_still_x3_before_after_maskoff`). The second
+    copy and the split of the pass cost about 0.04 ms at 960x540. The tyre marks and stains now draw before the cloth and
+    the smoke (smoke lies over a mark; before, a mark could be drawn over a flag in front of it). Both colours are brought under 1
+    first (`c / (1 + max)`), the change is taken relative to the brighter of the two (floor 0.04), times 2, capped at 0.9
+    (a pixel that keeps no history flickers with the sub-pixel offset). A frame whose effects pass drew nothing made no
+    copy: its descriptor set compares the colour with itself (nothing reactive);
+  - *composition*: water (material 8, `gbuffer1.b` 0.66 - the mark the built-in TAA uses), `0.5 / (1 + 0.001 d^2)`.
+  `VIBE_FSR_MASK_K=<scale>,<cap>,<water>` sets the three numbers. Size changes go through `recreate_taa_targets` /
+  `destroy_depth_image`, which free the two images (the next frame makes them at the new size; the log says
+  "[fsr3] reactive and composition masks on (WxH)"). Seen (RTX 4080, FSR 3 forced: `upscaler_auto = 0`, `fsr_backend = 1`,
+  frame generation on, a strafe at night in the Rain type): without the mask the rain streaks broke into sparkling
+  fragments and left diagonal smears behind; with it they are whole drops (`build/trshot/raa_2_fsr3_rain_strafe_mask_off_on`).
+  The diner's glass in a strafe: the same with and without (`raa_2_fsr3_glass_strafe_mask_off_on`). Cost: within the noise
+  of two runs (GPU pass sums 5.81 / 6.28 / 9.93 / 9.81 / 7.20 ms without, 5.83 / 6.31 / 9.90 / 9.77 / 7.28 with). One run
+  with `VIBE_VK_VALIDATION=1`: no message from the mask pass or the upscaler's dispatch; the messages there were all in
+  FSR's frame generation callback (`fg_generate_cb`: the proxy back buffer's layout, a copy from an image without
+  TRANSFER_SRC, a 3-component write to an RGB10A2 view) and in the SDK's own threads - they were there before and are not
+  touched here. Not looked at: water under FSR 3 in motion (the composition term), smoke and flames.
 - **Not done, and why**:
-  - *A reactive / transparency mask for FSR 3* (`fsr3.cpp` passes none). The plan: copy the scene colour before
-    `render_fx`, let the SDK's `ffxDispatchDescUpscaleGenerateReactiveMask` compare it with the colour after the effects
-    and glass (before the sky fill, or the whole sky counts as "changed"), hand the result to `reactive`; water needs a
-    pass of its own from the G-buffer's water mark for `transparencyAndComposition`. Not written: it is a new SDK call
-    and two new images on the path the AMD machine uses by default, that machine is strict about resource states (a wrong
-    depth view lost the device there before), and it could not be run once.
-  - *Grass wind motion vectors as the default* (`VIBE_GRASS_WIND_MOTION`): the item asks for a look under the temporal
-    upscaler first; none could be taken. Still opt-in.
+  - *Grass wind motion vectors as the default* (`VIBE_GRASS_WIND_MOTION`, now `=0` / `=1`). The variable only reaches the
+    RAYMARCHED lawn (`grass_raymarch.frag`), and that lawn is not drawn at home: the short grass there is turf and tufts
+    (`turf_on()`, `scatter.vert` + `tuft_cd.glsl`), drawn whenever the GPU placement runs in the home chart. The tufts'
+    motion vectors carry no wind at all (`vPrevClip` is this frame's sway), and their sway reads the wind FIELD
+    (`u_wind`, wind_fluid.cpp) that is rebuilt every frame - a previous position would need last frame's field kept and a
+    second evaluation of `tuft_cd` per vertex (the tufts are millions of triangles). Larger than the item; left. The
+    raymarched lawn's switch stays opt-in (it was not looked at in the charts where that lawn is drawn).
+  - *Soft-shadow grain under trees* (`dl_vis.glsl`, the frozen world-anchored seed on the accumulating paths). Looked at
+    under DLSS without Ray Reconstruction (the owner's setting), a crown's shadow on a trunk in the sun
+    (`raa_4_dlss_canopy_shadow_trunk_x3`, three times enlarged): the edges of the sunlit patches are slightly blocky at
+    that enlargement, at 1:1 they read as the bark. Not changed: a seed that cycles would be averaged by the upscaler
+    only, not by the visibility join (it holds values, it does not average them - `light_vis_join.comp`), which is the
+    boiling the frozen seed was made against; a spatial filter in the join would soften every shadow edge.
+  - *Bloom from the resolved picture* (the item: look at it). At night under DLSS with frame generation and on the
+    plain TAA path, both in a strafe: every lamp's glow sits on its lamp, no lag or offset in motion
+    (`raa_5_bloom_night_dlss_fg`, `raa_5_bloom_lamp_plain_vs_dlss_fg`). Nothing changed.
+- **Test runs from a git worktree and the upscalers**: a worktree has neither `external/FidelityFX-SDK` (an
+  uninitialised submodule) nor `external/streamline` (not tracked), so its build has NO upscaler and every "DLSS" or
+  "FSR 3" run silently falls back to the internal anti-aliasing (the log says "THIS BUILD HAS NO UPSCALER"). Junctions to
+  the main tree's folders (`mklink /J external\FidelityFX-SDK ...`, `... external\streamline ...`; then touch
+  `CMakeLists.txt` so CMake configures again) give the worktree's build the SDKs without a copy.

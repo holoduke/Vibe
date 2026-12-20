@@ -38,6 +38,7 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
 #include "tree_shadow.glsl"
 #include "road_sheen.glsl"      // what asphalt mirrors: the ground's road and a mesh's asphalt (material 16) alike
 float road_rough_to_gloss_d(float r) { return clamp((0.70 - r) / 0.45, 0.0, 1.0); }      // (road_mesh.glsl road_gloss_to_rough, back)
@@ -177,6 +178,13 @@ vec3 lp_hit_albedo(vec3 guess) {
 vec3 lp_hit_normal(vec3 dir) {
     return ((scene.lp_flags.x & 8) != 0 && g_rq_ng_ok) ? g_rq_ng : -dir;
 }
+// The hit is the GROUND (its colour is the terrain shader's, not in the table): the bounce takes the land's mean
+// colour - the same the land's flat bounce is made with (engine/sky_light.h ground_bounce). It was one of two
+// guesses: a stone grey of albedo 0.5 for any ground above the castle's moat - a meadow threw as much light as a
+// white wall, and grey. (Only with the ground's surface in the ray structure - mesh terrain: scene.lp_flags.z is -1
+// with the default raymarched ground, which no ray hits; the guesses for low hits stay then.)
+const vec3 kLandAlbedo = vec3(0.20, 0.23, 0.14);
+bool lp_hit_ground() { return (scene.lp_flags.x & 8) != 0 && g_rq_inst == scene.lp_flags.z; }
 // A self-lit hit (the table's colour.a: rt.cpp's full_emissive - a sign, a lamp's lens, a lit window band):
 // its light as cube.frag draws it, colour x its texture's mean + emissive, unlit. False: a lit surface.
 bool lp_hit_glow(out vec3 rad) {
@@ -1350,6 +1358,7 @@ void dl_main(ivec2 frag, float z_buf) {
                     vec3 hit_alb = (dir.y < -0.3 && hit_pos.y < 23.5)
                                        ? vec3(0.33, 0.45, 0.27)
                                        : vec3(0.55, 0.50, 0.44);
+                    if (lp_hit_ground()) hit_alb = kLandAlbedo;
                     if (lp_alb.x >= 0.0) hit_alb = lp_alb;
                     // (the ground in the white sandstone country is cream sand and pale rock, not the
                     //  green / stone guess: the light it throws onto the formations' shaded faces is warm.
@@ -1440,7 +1449,7 @@ void dl_main(ivec2 frag, float z_buf) {
                         if (closest_hit_m(bro, bdir, gi_radius, 0x04u, bt)) {
                             vec3 b_pos = bro + bdir * bt;
                             vec3 b_n   = lp_hit_normal(bdir);
-                            vec3 b_alb = lp_hit_albedo(vec3(0.5));
+                            vec3 b_alb = lp_hit_ground() ? kLandAlbedo : lp_hit_albedo(vec3(0.5));
                             vec3 b_light = vec3(0.0);      // (no flat ambient: see hit_light)
                             float b_ndl = max(dot(b_n, L), 0.0);
                             if (b_ndl > 0.0 &&
@@ -1450,9 +1459,7 @@ void dl_main(ivec2 frag, float z_buf) {
                             }
                             b_rad = b_alb * b_light;
                         } else {
-                            float bw = clamp(bdir.y, 0.0, 1.0);
-                            b_rad = scene.sky_color.rgb *
-                                    (0.4 + 0.6 * bw);
+                            b_rad = sky_radiance(bdir);
                         }
                         hit_light += b_rad * (rr_gi ? 0.5 : 1.0);
                     }
@@ -1464,8 +1471,9 @@ void dl_main(ivec2 frag, float z_buf) {
             } else {
                 // Miss → sky. Use sky_color tinted by direction.up so
                 // overhead rays brighten more than horizon ones.
-                float up_w = clamp(dir.y, 0.0, 1.0);
-                gi_indirect += scene.sky_color.rgb * (0.4 + 0.6 * up_w);
+                // (2026-12-20, "rsky": the ray only COUNTS the open sky. Its light is sky_irradiance(N) times that
+                //  share, added once below - it was added here as well, at the bounce's strength, on top of the flat
+                //  sky term: the sky twice, in two colours. gi_indirect is the light off surfaces alone now.)
                 ++sky_hits;
             }
         }
@@ -1785,7 +1793,9 @@ void dl_main(ivec2 frag, float z_buf) {
         {
             const vec3  kLumO = vec3(0.2126, 0.7152, 0.0722);
             const float kOpenLo = 1e-4, kOpenHi = 1e-3;      // (shut keep: < 5e-5; its open door lights the far walls 2e-4 .. 1e-3; outdoors > 0.1)
-            float o_ratio = dot(gi_indirect, kLumO) / max(dot(scene.sky_color.rgb, kLumO), 1e-6);
+            // (the sky's own share counts as light that arrives: the rays no longer carry it - "rsky". 1.6: scene.sky_color
+            //  is 0.63 of what it was by day, and kOpenLo / kOpenHi were measured against the old one)
+            float o_ratio = (dot(gi_indirect, kLumO) + sky_vis * dot(sky_up(), kLumO)) / max(1.6 * dot(scene.sky_color.rgb, kLumO), 1e-6);
             open_k = smoothstep(0.0, 1.0, log2(max(o_ratio, 1e-8) / kOpenLo) / log2(kOpenHi / kOpenLo));      // (on a log scale: a doorway's little light already counts)
         }
         // PEOPLE-11b: THE BOUNCE ON PEOPLE. The bounce strength (0.3 as shipped) thins the traced bounce for every surface and the
@@ -1893,7 +1903,9 @@ void dl_main(ivec2 frag, float z_buf) {
     // (as the earlier port did) zeroed the entire ambient term whenever
     // terrain_ao_punch was 0, producing literal black on castle walls.
     vec3 ambient_ground = scene.ambient.rgb * ambient_strength;
-    vec3 ambient_sky    = sky_tint * 0.45 * ambient_strength;
+    // (the sky: sky_light.glsl - at weight 1, not times ambient_strength, which is the flat land light's alone now;
+    //  open_k: a closed room gets none. Its visibility: sky_share below.)
+    vec3 ambient_sky    = sky_irradiance(ao_bent) * open_k;
     if (material_id == 3) {   // baked horizon AO, as cube.frag (was missing here)
         vec2 aux_uv = clamp(world_pos.xz / 2048.0 + 0.5, vec2(0.0), vec2(1.0));
         // Baked terrain horizon visibility (hills / gullies / slopes
@@ -1944,8 +1956,16 @@ void dl_main(ivec2 frag, float z_buf) {
     float face_down = 1.0 - smoothstep(-0.25, 0.3, N.y);
     float ground_atten = (material_id == 3) ? 1.0
                                             : mix(mix(0.18, 0.40, face_down), 1.0, sky_factor);
-    vec3 ambient_combined = mix(ambient_ground * ground_atten,
-                                 ambient_sky    * sky_factor, up);
+    // ONE SKY LIGHT (sky_light.glsl): the sky's light at full weight times the share of the sky the place sees.
+    // The bounce rays count the share of the hemisphere round N that is open; the part of that hemisphere under
+    // the horizon is never sky and sky_irradiance(N) has it out already - so the share is taken of the part
+    // above it (an open wall: half its rays end on the ground, and it sees ALL of its half sky).
+    // (a person takes the same share as the rest of the world - the openness curve of PEOPLE-11 (sky_factor) only
+    //  caps it: with that curve, or 1.5 x the world's share, a man in a wood or on a road at dusk stood out lit
+    //  against the bushes and the asphalt round him - pasted on; 0.05: a crack's leak, never plain black)
+    float sky_share = max(clamp(sky_vis / (0.5 + 0.5 * clamp(N.y, -0.6, 1.0)), 0.0, 1.0), 0.05);
+    if (person) sky_share = min(sky_factor, sky_share);
+    vec3 ambient_combined = ambient_ground * ground_atten * (1.0 - up) + ambient_sky * sky_share;
     // THE LIGHT IN A CROWN IS NOT THE SKY'S BLUE (2026-11-30, "blue tint on distant forest"): the shaded side of
     // a wood, lit by the sky alone, came out teal - blue light on green leaves. What reaches a leaf in shade has
     // mostly come through and off other leaves, which take the blue out of it and put green in: the same
@@ -2005,7 +2025,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // gets (ground albedo ~0.25 - 0.35), not occluded further (the neck and chest it faces are lit skin themselves).
     if (pfx) {
         float below = 1.0 - smoothstep(-0.6, 0.05, N.y);
-        vec3  level = mix(ambient_ground * mix(0.18, 1.0, sky_factor), ambient_sky * sky_factor, 0.5);
+        vec3  level = mix(ambient_ground * mix(0.18, 1.0, sky_factor), ambient_sky * sky_share, 0.5);      // (sky_share: as the rest of the person - "rsky")
         ambient_term = max(ambient_term, diff_albedo * (1.0 - F_env) * level * (0.28 * below));
     }
     // The bounce rays' share of the flat ambient (A CLOSED ROOM IS DARK, above), as it was traced before - a hit
@@ -2021,7 +2041,9 @@ void dl_main(ivec2 frag, float z_buf) {
     {
         vec3  Rr   = reflect(-Vv, N);
         float up_r = smoothstep(-0.15, 0.35, Rr.y);
-        vec3  env  = mix(ambient_ground * ground_atten, sky_tint * ambient_strength * sky_factor, up_r);
+        // (the sky it mirrors: the same sky light as the diffuse term - sky_light.glsl sky_radiance in the mirrored
+        //  direction - "rsky"; it was the fixed fill colour x ambient_strength, two thirds of the diffuse sky's level)
+        vec3  env  = mix(ambient_ground * ground_atten, sky_radiance(Rr) * (open_k * sky_factor), up_r);
         float rr_r = cpaint ? cc_r : roughness, rr_a = cpaint ? cc_a : a_r;      // (the lobe the ray takes: car paint's coat)
         float so   = spec_occlusion(NoV, ao_floored * sky_factor, rr_r);
         // Specular occlusion by the bent cone (scene.lp_flags bit 2): the open cone has the
@@ -2047,7 +2069,7 @@ void dl_main(ivec2 frag, float z_buf) {
             : (1.0 - smoothstep(0.35, 0.6, rr_r)) * (1.0 - smoothstep(40.0, 60.0, cam_dist));
         bool trace_gloss = rt_w > 0.01 && (scene.rt_flags2.y & 1) != 0 && scene.rt_flags.x != 0 && !foliage && material_id != 9;
         if (cpaint && (!trace_gloss || rt_w < .999)) {
-            env = car_coat_sky(world_pos, Rr, ambient_ground * ground_atten, sky_tint * ambient_strength, cc_polish);
+            env = car_coat_sky(world_pos, Rr, ambient_ground * ground_atten, sky_radiance(Rr) * open_k, cc_polish);
             env *= sky_factor;
         }
         if (trace_gloss) {      // (hair: from the strands, below - no ray)
@@ -2116,8 +2138,8 @@ void dl_main(ivec2 frag, float z_buf) {
                         refl = halb * hl;
                     }
                 } else {
-                    if (cpaint) refl = car_coat_sky(world_pos, rd, ambient_ground, sky_tint * ambient_strength, cc_polish);
-                    else refl = mix(ambient_ground, sky_tint * ambient_strength, smoothstep(-0.15, 0.35, rd.y));
+                    if (cpaint) refl = car_coat_sky(world_pos, rd, ambient_ground, sky_radiance(rd) * open_k, cc_polish);
+                    else refl = mix(ambient_ground, sky_radiance(rd) * open_k, smoothstep(-0.15, 0.35, rd.y));
                 }
                 // THE GLOSSY RAY'S FIREFLIES (tower2): a lamp's lens or one picked lamp at the hit, met by one pixel and missed by its
                 // neighbour - the lift's steel, brass, dark polished stone were sprinkled with them on the path without ray
@@ -2164,7 +2186,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // the grazing rim (a fit of mine, 0.15 + 0.6 (1 - N.V)^3; the reference's table is not read).
     if (material_id == 11) {
         vec3  Rr  = reflect(-Vv, N);
-        vec3  env = mix(ambient_ground * ground_atten, sky_tint * ambient_strength * sky_factor, smoothstep(-0.15, 0.35, Rr.y));
+        vec3  env = mix(ambient_ground * ground_atten, sky_radiance(Rr) * (open_k * sky_factor), smoothstep(-0.15, 0.35, Rr.y));
         float x = 1.0 - NoV;
         spec_ambient = env * people_sheen_colour(diff_albedo) * (0.15 + 0.6 * x * x * x) * ao_floored;
     }
@@ -2174,7 +2196,7 @@ void dl_main(ivec2 frag, float z_buf) {
     if (material_id == 9) {
         vec3  Rc;
         float A = people_hair_env(hair_T, N, Vv, Rc);
-        vec3  env = mix(ambient_ground * ground_atten, sky_tint * ambient_strength * sky_factor, smoothstep(-0.15, 0.35, Rc.y));
+        vec3  env = mix(ambient_ground * ground_atten, sky_radiance(Rc) * (open_k * sky_factor), smoothstep(-0.15, 0.35, Rc.y));
         spec_ambient = env * A * spec_occlusion(NoV, ao_floored * sky_factor, roughness);
     }
     // sky_fill drops out as a separate term — it's been folded into
@@ -2286,7 +2308,9 @@ void dl_main(ivec2 frag, float z_buf) {
         float rao = pow(ao, max(scene.ambient.w, 0.5));
         float rfre = clamp(1.0 - dot(Vv, N), 0.0, 1.0);
         sun_term = diff_albedo * rdif * rsun + road_sheen(N, Vv, L, rgl, rsun, vec3(0.0));
-        ambient_term = diff_albedo * scene.sky_color.rgb * (rao * (0.75 * (0.5 + 0.5 * N.y) * mix(1.0, 0.30, shadow) + 0.25 * rfre * rfre));
+        // (as the ground's road: terrain_rm_main_gi.glsl. The shadow takes sky only where its blocker is close - the leaves'
+        //  4 .. 12 m rule below: at dusk the whole road lay in a hill's shadow and lost 70 % of its sky - "rsky" review)
+        ambient_term = diff_albedo * sky_light(N, rao * mix(1.0, 0.30, shadow * (1.0 - smoothstep(4.0, 12.0, g_sun_blocker_t))));
         spec_ambient = road_sheen(N, Vv, L, rgl, vec3(0.0), scene.sky_color.rgb * rao);
         prb_sun = rdif * rsun; prb_sheen = spec_ambient + road_sheen(N, Vv, L, rgl, rsun, vec3(0.0)); prb_ao = rao;
     }
@@ -2826,7 +2850,9 @@ void dl_main(ivec2 frag, float z_buf) {
     // (THE GROUND UNDER A CAR, above: the bounce light, whose rays and cache do not see a standing car, takes the near
     //  occlusion too - 0.85 of it: what the bounce brings from beyond the car is cut, its own bounce off the car is not counted)
     gi_indirect *= mix(1.0, near_occ, 0.85);
-    if (road_mesh) gi_indirect = road_sky(N) * (pow(ao, max(scene.ambient.w, 0.5)) * near_occ * scene.rt_params2.x);
+    // (2026-12-20, "rsky": the ground's bounce no longer holds the sky - its sky light is the one term above; what is
+    //  left for a road in the open is the land's bounce on its slope)
+    if (road_mesh) gi_indirect = land_light(N) * (pow(ao, max(scene.ambient.w, 0.5)) * near_occ);
     // (the mouth's inside, 17: the sky's fill, the bounce and the lamps, too, only as far as they come in through the lips)
     if (material_id == 17) { sky_fill *= eye_ao; gi_indirect *= eye_ao; point_term *= eye_ao; }
     // (people's capsules, pcap: the bounce rays and the sky's fill see no person - they are traced against what stands still)
@@ -2842,14 +2868,13 @@ void dl_main(ivec2 frag, float z_buf) {
         spec_ambient *= 1.0 - dry * shade * (bark ? 0.50 : 0.35);
         float bounce = shade * ao_floored * (0.42 + 0.58 * up) * (bark ? 0.14 : 0.045);
         ambient_term += diff_albedo * vec3(1.0, 0.97, 0.85) * bounce * ambient_strength;
-        // A shaded leaf also sees sky through the gaps between its neighbours.
-        // Keep this diffuse light at low sun angles. It follows the sky at dusk
-        // and falls away under a roof and at the edge of the near canopy.
-        if (leafy && material_id == 2) {
-            float skylight = woodland * (1.0 - direct) * open_k * mix(0.38, 1.0, ao_floored);
-            ambient_term += diff_albedo * scene.sky_color.rgb * (skylight * (0.34 + 0.28 * up));
-        }
     }
+    // THE LIGHT UNDER LEAVES (2026-12-20, "rsky"; sky_light.glsl canopy_light). The share of the sky a leaf or a
+    // trunk does not see is hidden by other leaves, and leaves are no wall: they pass and scatter the sun's and
+    // the sky's light down. Without it the inside of a wood had the sky's share alone - a twentieth of the sky -
+    // and went black. For every tree and plant at every distance (it was a term for near leaves only, a share of
+    // the old fill colour, that faded out by 80 m). Under a roof: open_k.
+    if (foliage) ambient_term += diff_albedo * canopy_light(1.0 - sky_share) * (open_k * mix(0.38, 1.0, ao_floored));
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;

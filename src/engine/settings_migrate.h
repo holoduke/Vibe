@@ -16,7 +16,7 @@
 
 namespace vibe::settings_migrate {
 
-constexpr int kVersion = 5;                       // (1: every file before this rule - no settings_version line)
+constexpr int kVersion = 6;                       // (1: every file before this rule - no settings_version line)
 struct Change { int version; const char* key; const char* was = nullptr; };
 inline constexpr Change kChanges[] = {
     { 2, "aa_enabled" },                          // off -> on (81b34e60, 2026-12-04)
@@ -30,6 +30,11 @@ inline constexpr Change kChanges[] = {
     { 5, "exposure_speed_up", "1.2" },            //   1.2 -> 0.7
     { 5, "exposure_speed_down", "3" },            //   3 -> 1.4
     { 5, "taa_jitter_strength", "0" },            //   0 -> 1: the switch taa_jitter_enabled alone is enough
+    { 6, "taa_jitter_enabled" },                  // off -> on (2026-12-20, "raa"): the built-in TAA's sub-pixel offset (only read with the upscaler off)
+    { 6, "gi_strength", "0.3" },                  // 0.3 -> 1 (2026-12-20, "rsky": one sky light - docs/systems/rendering.md)
+    { 6, "terrain_ao_final_strength", "0.55" },   //   0.55 -> 0: the occlusion no longer darkens the sun's light
+    { 6, "terrain_rm_contrast", "1.25" },         //   1.25 -> 1: no contrast curve for the ground alone
+    { 6, "exposure_comp_ev", "0" },               //   0 -> 0.2: the picture's brightness kept where the curve and the doubled sky had it
 };
 
 // The file's version (taken out of `kv`, it is no setting), then every changed key of a later version dropped

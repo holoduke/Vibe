@@ -4286,6 +4286,11 @@ private:
     void init_fsr3();
     void destroy_fsr3();
     void dispatch_fsr3(VkCommandBuffer cmd);
+    // The reactive and composition masks FSR 3 is given (fsr3.cpp; the rules: shaders/upscale_mask.glsl).
+    bool fsr3_mask_wanted() const;                          // (this frame resolves with FSR 3 and the switch is on)
+    void fsr3_mask_record(VkCommandBuffer cmd);             // (right after render_fx: compares the picture with its copy from before the effects)
+    void fsr3_mask_free_targets();                          // (the render size changed, or shutdown: the device is idle)
+    uint64_t scene_copy_frame_ = ~0ull;                     // (the frame render_fx last copied the scene colour before its pass)
 
     void init_fsr3_fg();
     void destroy_fsr3_fg();

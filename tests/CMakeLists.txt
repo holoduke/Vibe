@@ -20,6 +20,7 @@ add_executable(vibe_tests
     test_sector.cpp
     test_region_tile.cpp
     test_settings_migrate.cpp
+    test_sky_light.cpp
     test_settings_io.cpp
     test_upscale_inputs.cpp
     test_frame_safety.cpp

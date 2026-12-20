@@ -949,7 +949,10 @@
             if (parity0) imageStore(u_svgf_hist0, svPix, storeVal);
             else         imageStore(u_svgf_hist1, svPix, storeVal);
         }
-        gi_indirect = albedo * svgf_out * scene.rt_params2.x;
+        // (x 0.3: the forward path - deferred off - still counts the sky in its rays' misses and in its flat sky term; its
+        //  bounce stays where it was when gi_strength was 0.3 by default - 2026-12-20, "rsky", which set it to 1 for the
+        //  deferred path, where the rays carry the light off surfaces alone)
+        gi_indirect = albedo * svgf_out * (scene.rt_params2.x * 0.3);
         // Hard ceiling — a bounce ray happening to land on a sun-lit
         // white wall + multiple bounces can compound to 10×+ sun color
         // for a single sample. Without a cap the bright spike feeds

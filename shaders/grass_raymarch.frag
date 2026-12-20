@@ -31,6 +31,7 @@ layout(location = 3) out vec4 outGBuffer1;
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
 #include "tower_sun.glsl"
 #include "sun_horizon.glsl"
 layout(set = 0, binding = 31) uniform sampler2D u_sun_horizon;   // far-mountain sun shadow
@@ -887,14 +888,29 @@ void main() {
     // raster shadow map misses most of them). One ray per grass pixel,
     // started a little up the sun direction so the blade's own ground
     // (terrain BLAS) can't self-hit at the base.
-    if (sun_lit > 0.0 && L.y > 0.0) {
+    // THE SKY OVER THE BLADES (2026-12-20, "rsky" review): the same ray says how much of the sky a crown or a roof
+    // CLOSE OVER the place hides - a blocker within 4 .. 12 m along the ray (the leaves' rule in deferred_lighting.frag,
+    // "Leaves / flowers in shadow sit under a canopy"). A shadow alone said it before: at a low sun every blade in the long shadow of a
+    // hill or of a wood 50 m off lost the sky's light, and the lawn went near black at dusk next to lit flowers.
+    // Where the shadow map already shades it, a short ray (only that reach) asks for the blocker; leaf_hide: it was
+    // leaves, which pass a green light down (canopy_light) - a wall or a roof does not.
+    float sky_hide = 0.0;
+    bool  leaf_hide = false;
+    if (L.y > 0.0) {
         rayQueryEXT rq;
         rayQueryInitializeEXT(rq, topLevelAS,
                               gl_RayFlagsTerminateOnFirstHitEXT,
-                              0x01u, p + vec3(0.0, 0.04, 0.0), 0.3, L, max(300.0,tower_sun_reach(p,L)));
-        RQ_PROCEED_LEAVES(rq)
-        if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+                              0x01u, p + vec3(0.0, 0.04, 0.0), 0.3, L, sun_lit > 0.0 ? max(300.0,tower_sun_reach(p,L)) : 12.0);
+        while (rayQueryProceedEXT(rq)) {
+            if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT && leaf_card_hit(rq)) {
+                rayQueryConfirmIntersectionEXT(rq);
+                leaf_hide = true;
+            }
+        }
+        if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
             sun_lit = 0.0;
+            sky_hide = 1.0 - smoothstep(4.0, 12.0, rayQueryGetIntersectionTEXT(rq, true));
+        } else leaf_hide = false;
     }
 
     // Per-blade colour: lerp between bottom (base) and top (tip) by
@@ -1003,7 +1019,9 @@ void main() {
     // Sky fill. 0.18 left shaded grass about four times darker than the
     // shaded ground beside it (terrain uses 0.75 * hemisphere), so grass in
     // a tree or hill shadow went near black. A little ground bounce too.
-    vec3 sky_term = scene.sky_color.rgb * 0.46 + scene.sun_color.rgb * scene.sun_color.a * 0.02;
+    // (2026-12-20, "rsky": ONE SKY LIGHT - sky_light.glsl - the sky on the ground's facing at weight 1, as the ground
+    //  under the blades takes it; its visibility is in the line that sums the light. The bounce: the land's own.)
+    vec3 sky_term = sky_irradiance(N) + scene.sky_ground.rgb * 0.15;
     // Hand flashlight on the lawn, with a shadow ray.
     {
         vec3 fl_dir; float fl_dist;
@@ -1082,7 +1100,9 @@ void main() {
         }
     }
     // The root darkening (ao) is gentler on the sky fill than on the sun.
-    vec3 col = grassCol * (sun_term * side_tint * ao + sky_term * mix(1.0, ao, 0.6) * mix(0.55, 1.0, sun_lit));
+    // (the sky's visibility: the blades' own shade at the root, and 0.55 under something close over the place - a
+    //  crown or a roof hides that much of the sky, sky_hide above; what leaves pass down: canopy_light, sky_light.glsl)
+    vec3 col = grassCol * (sun_term * side_tint * ao + (sky_term * (1.0 - 0.45 * sky_hide) + canopy_light(leaf_hide ? 0.45 * sky_hide : 0.0)) * mix(1.0, ao, 0.6));
 
     // View-dependent backlit / translucency — sun shining THROUGH the
     // blade from behind makes the leaves glow warm. Strongest when:

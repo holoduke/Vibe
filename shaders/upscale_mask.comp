@@ -1,0 +1,43 @@
+#version 460
+#include "depth_conv.glsl"
+#include "upscale_mask.glsl"
+// The two masks FSR 3 is given (render/fsr3.cpp fsr3_mask_record; the rules: upscale_mask.glsl).
+// Runs right after the effects pass, BEFORE the sky fill: after it every sky pixel would count as
+// "changed by an effect".
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D u_after;      // the scene colour after the effects pass
+layout(set = 0, binding = 1) uniform sampler2D u_before;     // its copy from before that pass (fx.cpp)
+layout(set = 0, binding = 2) uniform sampler2D u_gbuf0;      // a: material
+layout(set = 0, binding = 3) uniform sampler2D u_gbuf1;      // b: the water mark (0.66)
+layout(set = 0, binding = 4) uniform sampler2D u_depth;
+layout(set = 0, binding = 5, r8) uniform writeonly image2D o_reactive;
+layout(set = 0, binding = 6, r8) uniform writeonly image2D o_composition;
+layout(push_constant) uniform PC {
+    mat4 inv_vp;
+    vec4 eye;       // xyz
+    vec4 k;         // x: reactive scale, y: reactive cap, z: water strength, w: unused
+    vec4 size;      // xy: the picture's size
+} pc;
+
+void main() {
+    ivec2 ip = ivec2(gl_GlobalInvocationID.xy);
+    if (ip.x >= int(pc.size.x) || ip.y >= int(pc.size.y)) return;
+    vec3 after  = texelFetch(u_after,  ip, 0).rgb;
+    vec3 before = texelFetch(u_before, ip, 0).rgb;
+    // (a colour that is no number marks nothing: comparisons with NaN are false, the clamp's result
+    //  is then its lower bound on every driver we met; made explicit all the same)
+    float r = upscale_mask_reactive(before, after, pc.k.x, pc.k.y);
+    if (!(r >= 0.0)) r = 0.0;
+    float c = 0.0;
+    float z_buf = texelFetch(u_depth, ip, 0).r;
+    if (pc.k.z > 0.0 && dz_std(z_buf) < 0.9999999) {
+        float material = texelFetch(u_gbuf0, ip, 0).a;
+        if (int(material * 255.0 + 0.5) == 8 && abs(texelFetch(u_gbuf1, ip, 0).b - 0.66) < 0.015) {
+            vec2 uv = (vec2(ip) + 0.5) / pc.size.xy;
+            vec4 wf = pc.inv_vp * vec4(uv * 2.0 - 1.0, z_buf, 1.0);
+            c = upscale_mask_water(length(wf.xyz / wf.w - pc.eye.xyz), pc.k.z);
+        }
+    }
+    imageStore(o_reactive, ip, vec4(r));
+    imageStore(o_composition, ip, vec4(c));
+}

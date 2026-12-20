@@ -31,6 +31,7 @@
     if (sw_w < 0.0) sw_w = sw_terrain_band(pos, rm_bank, sw_line, sw_swash_edge, wash_film);
     if (sw_w > 0.0) mate = sw_wet_albedo(mate, sw_wet_m(sw_w));
     vec3 gi_indirect = vec3(0.0);
+    float rm_gi_sv = 1.0;      // (the share of the bounce rays that reached the sky: the sky light's visibility below)
     // Terrain GI sample count capped (was scene.rt_flags2.x directly).
     // 17+ samples * (1 BLAS hit + bounce shadow ray) per pixel was the
     // dominant per-frame RT cost and the smoking gun for the GPU TDR
@@ -69,7 +70,7 @@
         // Soft sky fill for bounce hits that can't see the sun. Same
         // 5%-of-sky constant as cube.frag — keeps interior bounces
         // believably dark instead of glowing from a too-bright fill.
-        vec3 sky_fill = scene.sky_color.rgb * 0.05;
+        vec3 sky_fill = sky_up() * 0.25;
 
         // Bounce rays and the sun ray from where they land take leaf cards as solid cards
         // (settings 'foliage rays' below 'every leaf', and not in the leafless season - as the
@@ -163,8 +164,11 @@
                         // already carries terrain occlusion via the
                         // ambient term; GI keeps its sky-escape
                         // contribution undamped.
-                        path += throughput * sample_sky(ray_dir);
+                        // (2026-12-20, "rsky": the first ray only COUNTS the open sky - its light is sky_irradiance(N)
+                        //  times that share, added once below; here it came in a second time at the visible sky's
+                        //  display brightness. A later bounce that ends in the sky lights the surface it left.)
                         if (b == 0) ++first_bounce_misses;
+                        else path += throughput * sky_radiance(ray_dir);
                         break;
                     }
                     int mat_idx = (inst_id == kStaticBlasSentinel)
@@ -224,12 +228,10 @@
         // 1 = smooth fallback (no per-pixel variance).
         // Both terms are AO-modulated AND sky_vis-modulated so corners
         // and cavities go genuinely dark regardless of softener value.
-        float ao_p     = max(scene.ambient.w, 0.5);
-        float occl = pow(ao, ao_p) * mix(0.4, 1.0, sky_vis);
-        vec3 gi_smooth = sample_sky_atmosphere(nor) * occl;
-        float soft = clamp(scene.terrain_extra.z, 0.0, 1.0);
-        gi_indirect = mate * mix(gi_raw, gi_smooth, soft) *
-                      scene.rt_params2.x;
+        // (2026-12-20, "rsky": no blend toward a sky estimate any more - the bounce is the light off what the rays hit,
+        //  the sky is the one term below, seen by the share of rays that reached it)
+        rm_gi_sv = mix(1.0, sky_vis, rt_lod_t);
+        gi_indirect = mate * gi_raw * scene.rt_params2.x;
         // Hard ceiling to keep a single bright bounce (e.g. a sun-
         // facing white box wall) from spiking the HDR + bloom.
         gi_indirect = min(gi_indirect, vec3(4.0));
@@ -264,7 +266,13 @@
     //  hemisphere is the warm sand ground, not more sky - the fill there takes the sand's light by
     //  the share of the hemisphere the ground fills (0 flat .. 0.5 upright), the sky's brightness
     //  kept: the shaded slopes read cream, not blue-grey. The objects' bounce: deferred_lighting.frag.)
-    vec3 rm_fill = scene.sky_color.rgb;
+    // ONE SKY LIGHT (2026-12-20, "rsky"; sky_light.glsl): the sky's light for this facing at weight 1, times the
+    // share of the sky the place sees - its occlusion rays, and the smaller of what the canopy's shadow says and
+    // what the bounce rays found open (trees and walls within their reach). It was 0.75 x a fixed colour x a
+    // hemisphere factor plus a 0.25 rim, with the sky a second time inside the bounce.
+    vec3 rm_fill = sky_irradiance(nor);
+    float rm_sky_open = min(mix(1.0, 0.30, rm_canopy), mix(0.25, 1.0, rm_gi_sv));
+    float rm_sky_vis = ao_shaped * rm_sky_open;
     {
         float sfw = smoothstep(0.35, 0.5, sand_ground(pos.xz)) * 0.5 * (1.0 - clamp(nor.y, 0.0, 1.0));
         if (sfw > 0.001) {
@@ -273,10 +281,11 @@
             rm_fill = mix(rm_fill, kSandBounce * (skl / dot(kSandBounce, vec3(0.299, 0.587, 0.114))), sfw);
         }
     }
-    lin += amb * rm_fill * 0.75 * ao_shaped * mix(1.0, 0.30, rm_canopy);
-    lin += fre * scene.sky_color.rgb * 0.25 * ao_shaped;
+    // (land_light: a slope's share of the open land below its horizon - the ground's bounce rays skip the ground)
+    // (canopy_light: what the leaves over the place pass down, for the share of the sky they hide)
+    vec3 prb_fill = rm_fill * rm_sky_vis + (land_light(nor) + canopy_light(1.0 - rm_sky_open)) * ao_shaped;
+    lin += prb_fill;
     vec3 prb_sun = dif * sha * cl_sh * scene.sun_color.rgb * scene.sun_color.a * g_rm_sun_tint;      // (road_probe.glsl)
-    vec3 prb_fill = amb * rm_fill * 0.75 * ao_shaped * mix(1.0, 0.30, rm_canopy) + fre * scene.sky_color.rgb * 0.25 * ao_shaped;
     vec3 prb_sheen = vec3(0.0);
 
     // Dynamic point light (muzzle flash or the brightest explosion, same UBO
@@ -674,7 +683,9 @@
     // From the air: beyond the range of the occlusion and shadow terms above the ground
     // was fully lit, a step brighter than the land near the camera (snow went to plain
     // white). The average of what those terms take, faded in past their range.
-    col *= mix(1.0, 0.74, rm_air_look(t));
+    // (2026-12-20, "rsky": 0.74 when the occlusion darkened the sun's light too; what is left out there is the
+    //  shade of trees and stones too small to trace)
+    col *= mix(1.0, 0.90, rm_air_look(t));
 
     // Contrast ('contrast (raymarch terrain)' slider): a power curve on
     // luminance around the brightness of average ground under the current

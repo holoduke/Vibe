@@ -290,6 +290,11 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   pier_domain;
     uvec4  pier_cells[128];
     uvec4  water_history; // optional buffer address, 8x8 blocks per row, flags and stride
+    // THE SKY'S LIGHT (sky_light.glsl; engine/sky_light.h): rgb = the nine coefficients of sky_irradiance(N);
+    // [0].a, [1].a, [2].a = the sky's light on level ground (r, g, b); [3].a = how overcast (0..1).
+    vec4   sky_sh[9];
+    vec4   sky_ground;   // rgb = the open land's bounce (sky_light.glsl land_light), a = the sky's gain (settings sky_light_gain)
+    vec4   sky_canopy;   // rgb = the light under a closed canopy of leaves (sky_light.glsl canopy_light)
     vec4   layout_end;
 } scene;
 

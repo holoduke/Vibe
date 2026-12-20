@@ -764,6 +764,7 @@ void VulkanEngine::init_depth_image() {
 }
 
 void VulkanEngine::destroy_depth_image() {
+    fsr3_mask_free_targets();      // (its set names the depth view)
     if (depth_view_) vkDestroyImageView(device_, depth_view_, nullptr);
     if (depth_image_) vmaDestroyImage(allocator_, depth_image_, depth_alloc_);
     depth_view_ = VK_NULL_HANDLE;

@@ -627,6 +627,7 @@ void VulkanEngine::apply_environment(float dt) {
     const float sky_lum = glm::dot(base.sky_color, glm::vec3(0.2126f, 0.7152f, 0.0722f));
     rt_.sky_color = glm::mix(base.sky_color, glm::vec3(0.92f, 0.96f, 1.04f) * sky_lum, overcast * 0.85f) * amb_k;
     env_->amb_k = amb_k;
+    env_->overcast = overcast;
     // Lightning: for the length of the flash the whole landscape is lit
     // blue-white from the sky (strongest at night, a flicker by day).
     if (env_->lightning > 0.01f) {

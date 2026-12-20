@@ -1488,6 +1488,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     water_fall_curtains(curtain.v, eye);
     // Blood (npc_world.cpp): mist and drops face the eye, stains lie on what they landed on.
     static RibbonBuilder blood; blood.v.clear(); blood.eye = eye;
+    // (the stains apart: they lie on a surface and move with it, so they are drawn with the decals - before the
+    //  copy FSR 3's reactive mask compares with; render_fx "SURFACE-ATTACHED")
+    static RibbonBuilder bstain; bstain.v.clear(); bstain.eye = eye;
     fn_part([&] {
     for (const Blood& d : blood_) {
         if (glm::distance(d.pos, eye) > 120.0f) continue;
@@ -1508,12 +1511,12 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             const float stretch = 1.0f + 2.5f * glm::smoothstep(0.15f, 0.95f, slant);
             const float fade = glm::clamp((d.life - d.t) / 20.0f, 0.0f, 1.0f);
             const float dry = glm::clamp(d.t / 90.0f, 0.0f, 0.98f);
-            blood.billboard(d.pos + nrm * 0.004f, d.size * 1.5f, t1 * stretch, glm::cross(nrm, t1), glm::vec3(0.95f * fade, 2.0f + std::min(stretch, 7.0f), std::floor(d.seed) + dry));
+            bstain.billboard(d.pos + nrm * 0.004f, d.size * 1.5f, t1 * stretch, glm::cross(nrm, t1), glm::vec3(0.95f * fade, 2.0f + std::min(stretch, 7.0f), std::floor(d.seed) + dry));
             // (it ran down the wall: a trail from where it struck to a bead where it stopped - kind 7, y = 10 + length / width)
             if (d.run_len > 0.01f) {
                 const float w = std::max(d.size * 0.32f, 0.004f), hl = 0.5f * d.run_len + w;
                 const glm::vec3 side = glm::normalize(glm::cross(nrm, d.run_dir));
-                blood.billboard(d.pos + nrm * 0.0045f + d.run_dir * (hl - w), 1.0f, d.run_dir * hl, side * w,
+                bstain.billboard(d.pos + nrm * 0.0045f + d.run_dir * (hl - w), 1.0f, d.run_dir * hl, side * w,
                                 glm::vec3(0.95f * fade, 10.0f + std::min(hl / w, 80.0f), std::floor(d.seed) + dry));
             }
         } else {
@@ -1710,7 +1713,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
     const size_t n_smoke = smoke.v.size()+rocketSmoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
     if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
-        n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
+        n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.size() + cloth.v.size() + spray.v.size() + mist.v.size() + marks.v.size() + blood.v.size() + bstain.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
     // Upload ribbon vertices.
     const uint32_t slot = static_cast<uint32_t>(frame_number_ & 1);
@@ -1744,6 +1747,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     auto r_spray = put(spray.v);
     auto r_marks = put(marks.v);
     auto r_blood = put(blood.v);
+    auto r_bstain = put(bstain.v);
     auto r_shard = put(shard_v);
     auto r_wmist = put(wmist.v);
     auto r_curtain = put(curtain.v);
@@ -1751,6 +1755,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
 
     // ---- Pass ----
     // For the glass a copy of the frame as it is now (what is seen through).
+    // (FSR 3's reactive mask takes its own copy further down, after the surface-attached draws.)
+    const bool mask_copy = fsr3_mask_wanted();
     if (any_glass) {
         vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         vkinit::transition_image(cmd, scene_copy_image_, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -1871,6 +1877,46 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         if (!glass_lens_hr_target()) glass_draw_lenses(cmd);
     }
 
+    // SURFACE-ATTACHED (2026-12-20): the tyre marks and the blood stains lie on a surface and move with it,
+    // like the decals and the blood fluid above - drawn here, before anything that floats (smoke over a
+    // mark, not a mark over smoke), and after the glass (a mark behind a pane still shows, as before).
+    if (total > 0 && (r_marks.second > 0 || r_bstain.second > 0)) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
+        VkDeviceSize off = 0;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &fx_->vbuf[slot], &off);
+        for (const auto& [r, kind] : { std::pair{ r_marks, 6.0f }, std::pair{ r_bstain, 7.0f } }) {
+            if (r.second == 0) continue;
+            PushConstants pc{};
+            pc.mvp = fv.vp;
+            pc.model = glm::mat4(1.0f);
+            pc.color = glm::vec4(kind, 1.0f, now, 0.0f);
+            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+            vkCmdDraw(cmd, r.second, 1, r.first, 0);
+        }
+    }
+    // FSR 3's REACTIVE MASK compares the frame at the end of this pass with a copy taken HERE: everything
+    // above (decals, blood fluid, glass, tyre marks, stains) moves with its surface or is the surface, and
+    // is held by the motion vectors as before; everything below (smoke, flames, beams, rain, spray, mist)
+    // floats and is marked (fsr3.cpp fsr3_mask_record, upscale_mask.glsl).
+    if (mask_copy) {
+        vkCmdEndRendering(cmd);
+        scene_copy_frame_ = frame_number_;
+        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        vkinit::transition_image(cmd, scene_copy_image_, any_glass ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageCopy rg{};
+        rg.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        rg.dstSubresource = rg.srcSubresource;
+        rg.extent = { render_extent_.width, render_extent_.height, 1 };
+        vkCmdCopyImage(cmd, scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
+        vkinit::transition_image(cmd, scene_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        vkCmdBeginRendering(cmd, &ri);
+        vkCmdSetViewport(cmd, 0, 1, &vpt);
+        vkCmdSetScissor(cmd, 0, 1, &sc);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+    }
+
     // Opaque cloth FIRST: drawn after the volumes it overwrote smoke that
     // is in front of a flag (no depth write in this pass).
     if (total > 0 && r_cloth.second > 0) {
@@ -1950,7 +1996,6 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             draw_refl(r_flash, 2.0f);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
         }
-        draw(r_marks, 6.0f, 1.0f);
         draw(r_smoke, 0.0f, 1.0f);
         if (r_exhaust.second) {
             vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,fx_->rocket_smoke_pipeline);

@@ -50,6 +50,7 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[kTextureCount];
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
 #include "volcanic_rock.glsl"
 
 #include "rock_sdf.glsl"
@@ -727,9 +728,7 @@ void main() {
     float wrap = ndl_raw * 0.5 + 0.5;
     float ndl = wrap * wrap;
     float lit_sun = ndl * (1.0 - vSunShadow * 0.7) * cloud_shadow(vWorldPos);
-    float sky_up  = N.y * 0.5 + 0.5;
-    vec3  amb = mix(scene.ambient.rgb, scene.sky_color.rgb * 0.45, sky_up) *
-                scene.rt_params.z;
+    vec3  amb = sky_irradiance(N) + land_light(N);      // (sky_light.glsl; the lighting pass lights it again)
     vec3 lit = albedo * (scene.sun_color.rgb * scene.sun_color.a * lit_sun
                           + amb);
 

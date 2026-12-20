@@ -16,6 +16,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-20. [Video memory, December 2026](systems/performance.md#video-memory-december-2026) names every holder over 50 MB, compacts the mesh parts' ray-tracing structures, puts the shadow maps in 16 bits and uploads big textures at half size until their packed copy exists.
 - 2026-12-20. [Erosion on Bruna](systems/terrain.md#erosion-on-bruna) covers the crater ledges, runoff bake and cliff textures.
+- 2026-12-20. [One sky light](systems/rendering.md#one-sky-light-2026-12-20-rsky) covers the sky's fill light from the atmosphere model (`engine/sky_light.h`, `shaders/sky_light.glsl`), its one weight in every lit shader, full-strength bounce, the canopy's light, the sun : sky ratio, overcast and distant haze.
 - 2026-12-20. [Bruna pass](systems/terrain.md#bruna-pass) describes the continuous slope between switchbacks and how the terrain bake keeps the crater and parking terrace in place.
 - 2026-12-20. [Lava rock on Bruna](systems/terrain.md#lava-rock-on-bruna) covers the broken bands of basalt, fragment placement and road clearance.
 - 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
@@ -39,6 +40,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-20. [Fleet damage](systems/vehicles.md#fleet-damage) covers tyre contact, engine location and damage marks on tall and long bodies.
 
+- 2026-12-20. [Anti-aliasing, bloom source, exposure and grade](systems/rendering.md#anti-aliasing-bloom-source-exposure-and-grade) now covers the built-in TAA's sub-pixel offset as seen moving (on by default), FSR 3's reactive and composition masks (`shaders/upscale_mask.comp`), why the grass wind motion vectors and the shadow seed were left, and how a worktree build gets the upscaler SDKs.
 - 2026-12-20. [Repeated impacts and scrapes](systems/vehicles.md#repeated-impacts-and-scrapes) covers separate wheel-arch strikes, moving contacts and how dents survive later paint damage.
 
 - 2026-12-20. [Catching a spin](vehicle_dynamics.md#catching-a-spin) covers steering reversals on a key or stick and how the fleet test checks for a second slide.

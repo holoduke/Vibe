@@ -320,7 +320,11 @@ vec4 planet_surface(vec3 dir, vec3 sun) {
         hazed = textureLod(u_atmo_sky, skyview_uv(0.03, haz), 0.0).rgb * atmo_sun_illum();
     }
     float tm = t * 1000.0 * min(1.0, 2.5 / max(alt, 0.001));         // the part of the ray in the hazy air near the ground
-    vec3 ext = exp(-((tm > 1500.0) ? 1500.0 + (tm - 1500.0) * 0.004 : tm) * vec3(0.00019, 0.000213, 0.000247));      // (ground_haze.glsl kGroundHazeClear: keep in step; clear weather - compose has not the weather's haze_k)
+    // (under a cloud deck: the old slow growth, and the haze toward grey - ground_haze.glsl, keep in step; compose has
+    //  not the scene's overcast, so it goes by the cloud cover: 0.30 is the clear weather's most, 0.97 a closed deck)
+    float ovc = pc.atmo.x > 1.5 ? smoothstep(0.30, 0.95, (pc.atmo.x - 2.0) / 0.4) : 0.0;
+    hazed = mix(hazed, vec3(dot(hazed, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.92, 0.96, 1.04), 0.85 * ovc);
+    vec3 ext = exp(-((tm > 1500.0) ? 1500.0 + (tm - 1500.0) * mix(0.3, 0.004, ovc) : tm) * vec3(0.00019, 0.000213, 0.000247));      // (ground_haze.glsl kGroundHazeClear: keep in step; clear weather - compose has not the weather's haze_k)
     ext = mix(ext, vec3(1.0), smoothstep(20.0, 80.0, alt));          // from space: the veil in atmo_sky is the air
     vec3 seen = mix(lit * T * ap.a + ap.rgb * atmo_sun_illum(), lit * T, orbit);
     return vec4(seen * ext + hazed * (1.0 - ext), k);

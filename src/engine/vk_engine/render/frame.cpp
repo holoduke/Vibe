@@ -1280,6 +1280,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     { CPU_SCOPE("+render-fx"); render_fx(frame.command_buffer); }
     smoke_volume_motion(frame.command_buffer);      // (the smoke volume's own motion vectors where it covers the picture: smoke_volume.cpp)
     prof_mark(frame.command_buffer, "fx");
+    fsr3_mask_record(frame.command_buffer);         // (FSR 3's reactive / composition masks, before the sky goes in: fsr3.cpp; its own mark "fsr_mask")
     { CPU_SCOPE("+rec-svgf"); render_svgf(frame.command_buffer); }
     prof_mark(frame.command_buffer, "svgf");
     // ONE ORDER FOR EVERY RESOLVE (2026-12-19): sky fill -> cloud layer -> sun shafts -> the resolve

@@ -172,7 +172,7 @@ TEST_CASE("TAA history weighs 0.9 only inside the neighbourhood box and never in
     auto weight = [&](float box_weight, float gap, float px) {
         const glm::vec3 clipped = hi;
         const glm::vec3 history = hi + glm::vec3(gap * 0.5f);      // (half the diagonal of the unit box is 0.866 = |(0.5, 0.5, 0.5)|)
-        const float b = box_weight > 0.f ? history_base_weight(base, box_weight, history, clipped, lo, hi) : base;
+        const float b = box_weight > 0.f ? history_base_weight(base, history_in_box_weight(box_weight, px), history, clipped, lo, hi) : base;
         return b * history_motion_fade(px) * history_confidence(history, clipped, lo, hi);
     };
     // standing still, the history inside this frame's neighbourhood: the high weight (edges add up)
@@ -184,8 +184,14 @@ TEST_CASE("TAA history weighs 0.9 only inside the neighbourhood box and never in
     for (float g = 0.51f; g < 4.f; g += 0.25f)
         CHECK(weight(in_box, g, 0.f) == Catch::Approx(weight(0.f, g, 0.f)).margin(1e-6));
     CHECK(weight(in_box, 2.1f, 0.f) == Catch::Approx(base * 0.15f).margin(1e-4));
-    // motion: all of it under half a pixel a frame, none from 3.5 pixels - in the box or not
-    CHECK(weight(in_box, 0.f, 0.4f) == Catch::Approx(0.9f));
+    // motion: the heavy weight only while the picture all but stands - all of it under a quarter pixel a
+    // frame, from 1.25 pixels exactly the weight without the rule; no history at all from 3.5 pixels
+    CHECK(weight(in_box, 0.f, 0.2f) == Catch::Approx(0.9f));
+    CHECK(weight(in_box, 0.f, 0.75f) < 0.9f);
+    CHECK(weight(in_box, 0.f, 0.75f) > weight(0.f, 0.f, 0.75f));
+    for (float m = 1.25f; m < 4.f; m += 0.25f) CHECK(weight(in_box, 0.f, m) == Catch::Approx(weight(0.f, 0.f, m)).margin(1e-6));
+    CHECK(history_in_box_weight(in_box, 0.f) == in_box);
+    CHECK(history_in_box_weight(in_box, 1.25f) == 0.f);
     CHECK(weight(in_box, 0.f, 3.5f) == 0.f);
     CHECK(weight(in_box, 0.f, 20.f) == 0.f);
     // more gap or more motion never means more history

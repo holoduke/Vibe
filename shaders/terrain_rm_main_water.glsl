@@ -1415,7 +1415,7 @@
                 }
                 vec3  r_lin = r_dif * scene.sun_color.rgb *
                                 scene.sun_color.a +
-                              r_amb * scene.sky_color.rgb * 0.75;
+                              sky_irradiance(r_nor);
                 vec3  r_col = r_mat * r_lin;
                 // Grass tint boost in reflections — getMaterial already
                 // includes a grass-eligibility tint, but reflections
@@ -1569,7 +1569,7 @@
                 }
                 vec3 r_col = albedo * (r_dif * scene.sun_color.rgb *
                                        scene.sun_color.a +
-                                       r_amb * scene.sky_color.rgb * 0.75);
+                                       sky_irradiance(r_nor));
                 // Atmospheric extinction over reflection distance.
                 vec3 r_ext = exp(-t_use * 0.00025 *
                                   vec3(1.0, 1.3, 2.0));

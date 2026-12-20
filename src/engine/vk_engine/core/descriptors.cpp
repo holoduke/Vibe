@@ -34,6 +34,7 @@
 #include "engine/voxel/voxel_world.h"
 #include "engine/spirv_layout.h"
 #include "engine/vk_pipelines.h"
+#include "engine/sky_light.h"
 #include "engine/log.h"
 #include "engine/light_vis_rule.h"
 
@@ -1014,8 +1015,73 @@ void VulkanEngine::update_scene_ubo() {
     }
     data.sun_color     = glm::vec4(sun_rgb, rt_.sun_intensity);
     last_sun_rgb_ = sun_rgb;   // volumetric fog uses the same (golden-hour) light
-    last_sky_rgb_ = sky_rgb;
     data.ambient       = glm::vec4(rt_.ground_ambient * env_->amb_k, rt_.terrain_ao_punch);   // darkens with the night fill light
+    // ONE SKY LIGHT (2026-12-20, "rsky"; engine/sky_light.h, shaders/sky_light.glsl, docs/systems/rendering.md "One sky
+    // light"). The fill light was the fixed colour `sky_color` whatever the sky looked like, weighed differently by
+    // every shader. It is now the light of the sky that is drawn: nine coefficients from the atmosphere model for
+    // where the sun stands, at the level that model gives the sky against the sun (x sky_light_gain) - not at the
+    // visible sky's display gain `atmosphere_intensity`, which is 3.45 x that and is the picture's choice, not the
+    // light's. The weather's and the dusk's factors on the visible sky (sky_k, the deck's dimming) apply as they do
+    // there. Under a closed deck: an even grey sky. At night (and with the plain gradient sky): the old fill colour,
+    // as an even sky - the night's look is the environment's own model and is left alone.
+    // `sky_color` stays the user's TINT of it (its default = none). scene.sky_color is kept for the shaders that are
+    // not surfaces of the world (particles, smoke, glass, the fog): TWICE the sky's light on level ground, because
+    // those weigh it about a half.
+    {
+        static glm::vec3 clear_dir(0.0f);
+        static sky_light::SH9 clear;
+        if (glm::dot(clear_dir, sun) < 0.99999f) { clear = sky_light::project_clear(sun); clear_dir = sun; }      // (a quarter of a degree)
+        const glm::vec3 kLumS(0.2126f, 0.7152f, 0.0722f);
+        const float base_ai = std::max(env_->applied ? env_->base.atmosphere_intensity : rt_.atmosphere_intensity, 1e-3f);
+        // (the lightning's brightening of the visible sky - environment.cpp sky_dim's (1 + 5 x lightning) - is taken
+        //  back out: the flash is added once, below; in here as well it flashed the whole sky light 6 - 9 x on top)
+        const float sky_level = rt_.sun_intensity * rt_.atmosphere_intensity / base_ai / (1.0f + 5.0f * std::max(env_->lightning, 0.0f));
+        const glm::vec3 tint = (env_->applied ? env_->base.sky_color : rt_.sky_color) / glm::vec3(0.55f, 0.72f, 0.95f);
+        sky_light::In in;
+        // (the sun as it is ABOVE the air: the configured colour, not the reddened and golden-hour sun_rgb - the model
+        //  makes the sky's own dusk colours from where the sun stands; the warm sun on top turned the sky orange twice)
+        const glm::vec3 sun_above = env_->applied ? env_->base.sun_color : rt_.sun_color;
+        in.sun_light = sun_above * sky_level * tint;
+        in.sky_gain = rt_.sky_light_gain;
+        in.sky_chroma = 0.6f;      // (the model's very clean air: engine/sky_light.h desaturated)
+        in.overcast = env_->applied ? env_->overcast : 0.0f;
+        // (a closed deck gives level ground 0.4 of what the clear sun and sky would give it - a bright overcast; at a
+        //  quarter the overcast land went a stop darker than before - so it follows the sun's height as a clear day
+        //  does; sky_level carries the deck's and the rain's dimming of the sky)
+        const float clear_global = glm::dot(sun_above, kLumS) * sky_level *
+            (std::max(sun.y, 0.0f) + rt_.sky_light_gain * glm::dot(sky_light::eval(clear, glm::vec3(0.0f, 1.0f, 0.0f)), kLumS));
+        in.deck_light = glm::vec3(0.92f, 0.96f, 1.04f) * (0.4f * clear_global) * tint;
+        in.night = rt_.sky_mode != 1 ? 1.0f : (env_->applied && env_->night >= 0.0f ? glm::clamp(env_->night, 0.0f, 1.0f) : 0.0f);
+        in.night_light = sky_rgb * 0.5f;
+        sky_light::SH9 sh = sky_light::combine(clear, in);
+        if (env_->lightning > 0.01f && in.night < 1.0f) {      // (the one flash by day; by night it is in the old fill colour already: environment.cpp)
+            const glm::vec3 fl = glm::vec3(0.78f, 0.86f, 1.0f) * (0.85f * std::min(env_->lightning, 1.4f) * (1.0f - in.night));
+            sh.c[0] += fl * 0.5f; sh.c[1] += fl * 0.5f;
+        }
+        const glm::vec3 up_l = sky_light::eval(sh, glm::vec3(0.0f, 1.0f, 0.0f));
+        for (int i = 0; i < 9; ++i) data.sky_sh[i] = glm::vec4(sh.c[size_t(i)], 0.0f);
+        data.sky_sh[0].w = up_l.r; data.sky_sh[1].w = up_l.g; data.sky_sh[2].w = up_l.b; data.sky_sh[3].w = in.overcast;
+        const glm::vec3 land = sky_light::ground_bounce(sun, sun_rgb * rt_.sun_intensity, up_l);
+        data.sky_ground = glm::vec4(land, rt_.sky_light_gain);
+        data.sky_canopy = glm::vec4(sky_light::canopy_fill(sun, sun_rgb * rt_.sun_intensity, up_l), 0.0f);
+        // (the flat light off the ground - scene.ambient - follows the same light's LEVEL by day; its hue stays
+        //  `ground_ambient`'s: with the land's green in it the inside of the concrete turbine hall went green-cyan)
+        const glm::vec3 amb_day = rt_.ground_ambient * (glm::dot(land, kLumS) / std::max(glm::dot(glm::vec3(0.18f, 0.20f, 0.24f), kLumS), 1e-4f));
+        data.ambient = glm::vec4(glm::mix(amb_day, glm::vec3(data.ambient), in.night), data.ambient.w);
+        const glm::vec3 old_fill = sky_rgb;      // (for the log: the fixed fill colour this replaces)
+        sky_rgb = up_l * 2.0f;
+        if (static const bool lg = std::getenv("VIBE_LOG_SKY_LIGHT") != nullptr; lg && frame_number_ % 240 == 0)
+            log::infof("[sky light] level ground %.3f %.3f %.3f, toward the sun's side %.3f, away %.3f, the land's bounce %.3f %.3f %.3f; the sun on level ground %.3f (ratio %.1f); overcast %.2f night %.2f; sun height %.3f, the old fill colour %.3f %.3f %.3f, scene.ambient %.3f",
+                       double(up_l.r), double(up_l.g), double(up_l.b),
+                       double(glm::dot(sky_light::eval(sh, glm::normalize(glm::vec3(sun.x, 0.0f, sun.z) + glm::vec3(1e-4f, 0.0f, 0.0f))), kLumS)),
+                       double(glm::dot(sky_light::eval(sh, -glm::normalize(glm::vec3(sun.x, 0.0f, sun.z) + glm::vec3(1e-4f, 0.0f, 0.0f))), kLumS)),
+                       double(land.r), double(land.g), double(land.b),
+                       double(glm::dot(sun_rgb, kLumS) * rt_.sun_intensity * std::max(sun.y, 0.0f)),
+                       double(glm::dot(sun_rgb, kLumS) * rt_.sun_intensity * std::max(sun.y, 0.0f) / std::max(glm::dot(up_l, kLumS), 1e-5f)),
+                       double(in.overcast), double(in.night), double(sun.y),
+                       double(old_fill.r), double(old_fill.g), double(old_fill.b), double(glm::dot(glm::vec3(data.ambient), kLumS)));
+    }
+    last_sky_rgb_ = sky_rgb;
     data.sky_color     = glm::vec4(sky_rgb, 1.0f);
     // DLSS Ray Reconstruction resolves the noise itself, so with it active
     // the ray-traced terms are traced at a low sample count: brute-force
