@@ -21,6 +21,7 @@
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/globe.h"
+#include "engine/bruna_vent.h"
 #include "engine/log.h"
 #include "engine/residential.h"
 #include "npc/npc.h"
@@ -423,6 +424,17 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     //  beach bar's lamps were added only while some car backed. A talk's lights and a story scene's fill are lit by day too)
     { void talk_lights_add(); talk_lights_add(); }      // (a talk: a soft key and fill on the face talked to - people/talk.cpp)
     { void story_lights_add(); story_lights_add(); }    // (a story scene: a soft fill on what the lens looks at - story/story.cpp)
+    if (globe::current().home) {
+        volcano::hot_sources(eye,anim_time_,[](glm::vec3 p,float radius,float heat) {
+            LightIn light;
+            light.pos=p;
+            light.reach=2.8f*radius;
+            light.size=.36f*radius;
+            light.falloff=-.70f*radius;
+            light.col=glm::vec3(2.6f,.37f,.033f)*heat;
+            light_list_add(light);
+        });
+    }
     if (night <= 0.01f) return;
     { void beach_lights_add(glm::vec3 eye, float night); if (globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
     static const bool no_cars = env_on("VIBE_LIGHTS_NO_CARS"), no_pad = env_on("VIBE_LIGHTS_NO_PAD");

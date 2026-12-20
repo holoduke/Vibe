@@ -178,7 +178,7 @@ uint64_t world_signature(float sea) {
     auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
     auto mixf = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); mix(u); };
     mixf(sea);
-    mix(0x4252554e4104ull);  // Bruna elevation, pass and eroded flanks
+    mix(0x4252554e4105ull);  // Bruna elevation, pass and eroded flanks
     const int n = highway::ready() ? int(highway::line_count()) : -1;
     mix(uint64_t(n + 7));
     int loop = -1, access = -1;

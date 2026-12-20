@@ -208,7 +208,11 @@ void main() {
             //  Its billows show as light: the denser middle of a billow a little brighter than its thin rim.
             if (g_kind == 3) lit *= (0.64 + 0.2 * smoothstep(0.1, 0.7, rho)) * mix(1.0, 0.32, clamp(g_age, 0.0, 1.0));      // (0.64: at the smoke's own strength a sunlit white cloud is far over the picture's white - the local tone mapping then presses the whole column to one flat grey)
             vec3 emit = vec3(0.0);
-            if (heat > 0.001) {
+            if (g_kind == 3) {
+                // Reflected vent light is strongest on the underside.
+                // Cooling-tower steam supplies zero incident heat.
+                emit=vec3(1.,.165,.025)*heat*(1.-smoothstep(-.82,.78,u.y));
+            } else if (heat > 0.001) {
                 // Hotter toward the core; billow tops cool first.
                 float core = clamp(1.0 - length(u) * 1.05 + rho * 0.6, 0.0, 1.0);
                 float temp = heat * core * (0.75 + 0.5 * vnoise(u * 5.0 + g_age * 2.0));

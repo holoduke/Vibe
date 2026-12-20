@@ -4,7 +4,7 @@
 
 ## Mount Bruna
 
-The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 1,000 m above the 20.9 m water datum. The steam and ejecta start at the height of the surveyed crater floor plus 10 m. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.
+The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 1,000 m above the 20.9 m water datum. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.
 
 Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Keep them together when packaging a release.
 
@@ -14,6 +14,14 @@ Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Ke
 `engine/volcano.cpp` and `shaders/volcano.glsl` apply the field before the existing highway shelf so that the ring owns the join. Scene bindings 81 and 82 hold the grid and the packed rock material. Read the grid at level zero and decode the linearly filtered height bytes together. Both tyre contact and terrain patches follow the same road cut. The rock and plant placement tests reserve the shoulders.
 
 The `[volcano]` tests check the crater, water datum, road continuity, grades and crossfall. With the vehicle test driver, `VIBE_TEST_DRIVE=road:bruna:9:2274:2298` follows a bend starting at survey point 2274. The arguments are target speed in metres per second, first station and exclusive end station.
+
+## Lava on Bruna
+
+The vent is 56 m west and 28 m north of the crater centre. The [terrain generator](../../tools/volcano/Bruna.cs) fills its lake to world height 897.25 m. A channel bends southeast through the lip to a cooling fan at 88 m along the outlet axis, about 3.7 m lower. The banks start outside the molten footprint to leave room for filtering between survey samples. The same ground supports the player and vehicles. Lava is a visual effect.
+
+[Flow coordinates](../../shaders/lava_flow.glsl) define the banks for both the shader and outcrop placement. The [lava material](../../shaders/volcanic_ground.glsl) runs after the static material bake in the full and startup renderers. It advects two scales of fractured clinker over the lake and into the spillway. Two overlapping time intervals limit texture stretching at bends. The core stays bright as the edges cool. A height check keeps the glow off displaced terrain.
+
+[Spatter](../../src/engine/bruna_vent.h) shares the surface animation clock. Each fragment keeps its launch point and follows a ballistic arc. The vent and two stretches of the spill supply local light and heat shimmer inside the crater. Steam picks up warm light from below. The [volcano tests](../../tests/test_volcano.cpp) check the elevation field, both sides of the channel, rock clearance, light placement and the flight of each fragment.
 
 ## Erosion on Bruna
 

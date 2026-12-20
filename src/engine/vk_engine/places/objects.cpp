@@ -549,6 +549,7 @@ void VulkanEngine::objects_poll() {
                                 continue;
                             }
                             if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
+                            if (volcano::touches_lava(oc.cx,oc.cz,1.f+oc.r)) continue;
                             if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r) || built(oc.cx, oc.cz, oc.r)) continue;
                             // (stood on the lowest ground under it, so no edge hangs in the air on a slope)
                             float gy = ground(oc.cx, oc.cz);

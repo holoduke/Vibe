@@ -184,19 +184,6 @@ public static class Bruna
             double rib=15*ridge+18*(Noise(x/54,z/54,170)-.5)+stone-5*flutes;
             height=Mix(baseH,crown,Mix(Ease(wall),scarp,inner))
                   +4*wall*(1-wall)*inner*rib;
-            // The young rim is broken open to the southeast. The eroded
-            // notch and the incandescent spill share a direction and width.
-            double ex=x+56, ez=z+28, radius=Math.Sqrt(ex*ex+ez*ez);
-            if(radius<64){
-                double along=.8944*ex+.4472*ez;
-                double lateral=-.4472*ex+.8944*ez+3.7*Math.Sin(.36*along);
-                double notch=Ease((14-Math.Abs(lateral))/9)*Ease((along-1)/8);
-                double scar=Noise(ex/9,ez/9,152)-.5;
-                double rx=ex+7*scar, rz=ez+9*(Noise(ex/13,ez/13,153)-.5);
-                double ejecta=Cone(rx,rz,51,30)-Cone(rx*.88,rz,23,48);
-                double rubble=9*scar+6*(Noise(ex/4.7,ez/4.7,154)-.5);
-                height+=ejecta*(1-.83*notch)+rubble*Ease((56-radius)/33)*(1-.70*notch);
-            }
         } else {
             double e=Ease(s/.14)*(1-Ease((s-.58)/.44));
             height=Profile(k)+(crown-1992)*(1-Ease(s/.11))+stone*Ease(s/.11)
@@ -218,6 +205,32 @@ public static class Bruna
             }
         }
         return height;
+    }
+    // A filled spatter cone spilling onto the crater floor. Positions are
+    // metres from the vent in the same frame as shaders/lava_flow.glsl.
+    // The survey extends under a cooled margin on each side so the liquid
+    // cannot climb the banks between adjacent 3 m terrain samples.
+    static double Vent(double x,double z,double h) {
+        double radius=Math.Sqrt(x*x+z*z);
+        if(radius>115) return h;
+        double s=(2*x+z)/Math.Sqrt(5);
+        double lateral=(2*z-x)/Math.Sqrt(5);
+        double u=Math.Min(88,Math.Max(0,s));
+        double centre=3.6*Math.Sin(.12*(u-8))+1.45*Math.Sin(.231*(u+4))+.04*u;
+        double width=4.4+.9*Math.Sin(.17*u)+.6*Math.Sin(.39*u)+4.8*Ease((u-66)/18);
+        double arc=s-u, side=lateral-centre;
+        double spill=Math.Sqrt(arc*arc+side*side)-width;
+        double pool=radius-19-1.6*Math.Sin(.27*x+.092*z)-1.2*Math.Sin(.325*z-.12*x);
+        double edge=Math.Min(pool,spill);
+        double scar=Noise(x/9,z/9,152)-.5;
+        double rubble=9*scar+6*(Noise(x/4.7,z/4.7,154)-.5);
+        double cone=Cone(x+7*scar,z+9*(Noise(x/13,z/13,153)-.5),52,13);
+        h+=(cone+rubble*.68*Ease((56-radius)/33))*Ease((spill-1)/13);
+        double run=Math.Max(0,u-17);
+        double level=897.25-.046*run*run/(run+8)-.8*Ease((u-28)/14);
+        double bank=Ease((edge-2)/4)*Ease((13-edge)/7);
+        h+=bank*(1.4+.21*rubble);
+        return Mix(level,h,Ease((edge-2.8)/5.5));
     }
     // Solve the whole road corridor together. Each free sample follows the
     // mean of its neighbours with a weak pull toward the eroded mountain.
@@ -373,6 +386,7 @@ public static class Bruna
                 double join=Ease((Dist(Junction,new P(x,z,h))-260)/300);
                 surface[idx]=(float)Mix(original,Elevation(original),join);
                 h=Mix(h,Elevation(h),join);
+                if(rimDistance<0) h=Vent(x-X+56,z-Z+28,h);
                 detail[idx]=(float)(Mix(1,.68,join)*relief);
                 if(width<Reach){
                     // Fix the pavement and rail footings. A fractional cell

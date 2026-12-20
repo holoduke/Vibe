@@ -10,6 +10,79 @@
 
 using namespace vibe;
 
+TEST_CASE("Bruna: the liquid surface drains through the notch and stays between its banks", "[volcano]") {
+    using namespace volcano;
+    using namespace volcano::flow;
+    const auto at=[](glm::vec2 p){return sample(x-56.f+p.x,z-28.f+p.y);};
+    for (int j=-3;j<=3;++j) for (int i=-3;i<=3;++i) {
+        const glm::vec2 p(3.f*i,3.f*j);
+        REQUIRE(lavaEdge(p,lavaCoord(p))<0.f);
+        CHECK(std::abs(at(p).height-lavaLevel)<.04f);
+    }
+    float last=lavaLevel;
+    for (int k=0;k<=88;++k) {
+        const float u=float(k);
+        const auto centre=u*lavaAxis+lavaCentre(u)*lavaAcross;
+        CAPTURE(u,centre.x,centre.y);
+        const auto level=at(centre).height;
+        CHECK(std::abs(level-lavaSurface(u))<.08f);
+        CHECK(level<=last+.02f);
+        last=level;
+        CHECK(touches_lava(x-56.f+centre.x,z-28.f+centre.y,0.f));
+        for (float side:{-.6f,.6f}) {
+            const glm::vec2 p=centre+lavaAcross*(side*lavaWidth(u));
+            CHECK(std::abs(at(p).height-level)<.14f);
+            CHECK_FALSE(lava::clear({x-56.f+p.x,z-28.f+p.y,.5f,0,0,0},.6f,at(p)));
+        }
+    }
+    CHECK(last<lavaLevel-3.5f);
+    CHECK_FALSE(touches_lava(x-56.f+113.f,z-28.f,2.f));
+}
+
+TEST_CASE("Bruna: local lights and shimmer stay above the lava and fade outside the crater", "[volcano]") {
+    using namespace volcano;
+    const auto energy=[](glm::vec3 eye,float seconds) {
+        float total=0.f;
+        hot_sources(eye,seconds,[&](glm::vec3 p,float radius,float heat) {
+            REQUIRE(radius>0.f);
+            REQUIRE(heat>0.f);
+            REQUIRE(touches_lava(p.x,p.z,0.f));
+            const float altitude=p.y-sample(p.x,p.z).height;
+            CHECK(altitude>0.f);
+            CHECK(altitude<radius*.44f);
+            total+=heat;
+        });
+        return total;
+    };
+    const float quiet=energy(vent,5.f);
+    CHECK(quiet>0.f);
+    CHECK(energy(vent,1.f)>quiet);
+    CHECK(energy(vent+glm::vec3(0,200,0),5.f)<quiet);
+    CHECK(energy(vent+glm::vec3(0,300,0),1.f)==0.f);
+}
+
+TEST_CASE("Bruna: the vent pulse and spatter share the same eruption", "[volcano]") {
+    using namespace volcano;
+    CHECK(flow::lavaSurge(flow::lavaPhase(30.8f))>.99f);
+    CHECK(flow::lavaSurge(flow::lavaPhase(39.8f))==0.f);
+    for (int i=0;i<48;++i) {
+        const auto a=spatter(21.9f,i);
+        const auto b=spatter(21.91f,i);
+        CHECK(a.age>0.f);
+        CHECK(a.position.y>0.f);
+        CHECK(a.flight+1.65f<10.f); // Even the last drop lands before the next surge.
+        CHECK(a.radius>=.036f);
+        CHECK(a.radius<=.145f);
+        CHECK(glm::length((b.position-a.position)-.005f*(a.velocity+b.velocity))<.0002f);
+        const auto launch=spatter(21.9f-a.age,i);
+        CHECK(std::abs(launch.position.y)<.001f);
+        CHECK(glm::length(launch.position)<4.f);
+        const auto impact=spatter(21.9f-a.age+a.flight,i);
+        CHECK(std::abs(impact.position.y)<.001f);
+        CHECK(impact.velocity.y<0.f);
+    }
+}
+
 TEST_CASE("Bruna: lava blocks leave the vent, lookout and pass clear", "[volcano]") {
     using namespace volcano;
     const Sample slope{900,50,1};
@@ -109,7 +182,7 @@ TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather int
     REQUIRE(floor.weight == 1.f);
     CHECK(floor.height > 860);
     CHECK(floor.height < 920);
-    CHECK(sample(x-56,z-28).height < floor.height);
+    CHECK(sample(x-56,z-28).height > floor.height);
     CHECK(std::abs(world_ground_height(x,z,20.9f,9)-floor.height) < .02f);
     CHECK(world_forest(x,z,floor.height,1.f,20.9f)==0.f);
     float peak=0, low=1e5f;

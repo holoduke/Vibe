@@ -28,6 +28,7 @@
 #include "engine/vk_pipelines.h"
 #include "engine/log.h"
 #include "engine/globe.h"
+#include "engine/bruna_vent.h"
 #include "engine/terrain.h"
 
 #include <GLFW/glfw3.h>
@@ -357,6 +358,12 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
             f = glm::normalize(f + glm::vec3(1e-4f));
             hot.push_back(glm::vec4(eye + f * 6.0f + glm::vec3(0.0f, -0.6f, 0.0f), 1.2f));
             hot.push_back(glm::vec4(1.6f * kTestHot, 1.5f, 1.8f, 9.0f));
+        }
+        if (globe::current().home) {
+            volcano::hot_sources(eye,anim_time_,[&](glm::vec3 p,float radius,float heat) {
+                hot.emplace_back(p,radius);
+                hot.emplace_back(.68f*heat,1.3f,.44f,2.1f);
+            });
         }
         // The rocket: its plume while it is low over the pad.
         if (launch_site_placed_ && rocket_.thr_vis > 0.01f && rocket_.alt < 700.0f && rocket_.stage != 3) {

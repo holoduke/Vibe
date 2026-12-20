@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Lava on Bruna](systems/terrain.md#lava-on-bruna) covers the raised lake, downhill channel, moving crust, spatter and hot air.
 - 2026-12-20. [Bruna pass](systems/terrain.md#bruna-pass) reaches the 1,000 m volcano's upper turnaround via 17 hairpins on the sea-facing slope. The approach preserves the west ring junction.
 - 2026-12-20. [Cloud weather map](systems/rendering.md#cloud-weather-map) shares wind and humidity samples across cloud rays, shortens shadow rays and clips cloud opacity at mountain slopes.
 - 2026-12-20. [Video memory, December 2026](systems/performance.md#video-memory-december-2026) names every holder over 50 MB, compacts the mesh parts' ray-tracing structures, puts the shadow maps in 16 bits and uploads big textures at half size until their packed copy exists.

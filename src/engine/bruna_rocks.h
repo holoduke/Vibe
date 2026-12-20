@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/ground_cells.h"
-#include "engine/volcano.h"
+#include "engine/bruna_vent.h"
 #include <algorithm>
 #include <cmath>
 
@@ -13,7 +13,7 @@ inline float cover(float px, float pz, float ny, Sample land) {
     if (land.weight<=.25f || land.height<=110.f || ny<.60f || land.road<7.f) return 0.f;
     const float dx=px-x+56.f, dz=pz-z+28.f;
     const float r=std::sqrt(dx*dx+dz*dz);
-    if (r<48.f) return 0.f; // leave the incandescent seams exposed
+    if (touches_lava(px,pz,3.f)) return 0.f; // leave the incandescent seams exposed
     const float bend=(gcell::noise(px,pz,.013f,67,13)-.5f)*22.f;
     const float d=630.f+.20f*r;
     const float flow=gcell::noise((dx*d-dz*bend)/r,(dz*d+dx*bend)/r,.034f,2,41);
@@ -62,9 +62,8 @@ inline Group group(float ix, float iz, float cover, const gcell::Outcrop& old) {
 }
 
 inline bool clear(const Block& rock, float footprint, Sample land) {
-    const float dx=rock.x-x+56.f, dz=rock.z-z+28.f;
     return land.weight>.25f && land.height>110.f && land.road>=8.f+footprint &&
-           dx*dx+dz*dz>=(44.f+footprint)*(44.f+footprint);
+           !touches_lava(rock.x,rock.z,1.f+footprint);
 }
 
 // Bury the base even on the downhill side, without burying the same

@@ -48,7 +48,9 @@
         float dif_l = max(dot(n_l, scene.sun_direction.xyz), 0.0) * sun_horizon_lit(u_sun_horizon, pos);
         vec3 lin_l = dif_l * scene.sun_color.rgb * scene.sun_color.a + (0.45 + 0.35 * up_l) * scene.sky_color.rgb * 0.75;
         if (FLAT_GROUND) lin_l = flat_light();        // ("simplest shading")
-        lite_out(pos, alb * lin_l);
+        vec3 lit_l=alb*lin_l;
+        brunaLava(pos,n_l,rd,t,lit_l);
+        lite_out(pos,lit_l);
         return;
     }
 #endif
