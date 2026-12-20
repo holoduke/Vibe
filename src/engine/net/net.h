@@ -127,7 +127,7 @@ public:
     Session& operator=(const Session&) = delete;
 
     // Transport tests use independent ephemeral loopback ports and no LAN beacons.
-    struct Loopback { uint32_t id; const Session* host; int lag_ms = 0, loss_pct = 0; };
+    struct Loopback { uint32_t id; const Session* host; int lag_ms = 0, loss_pct = 0; bool legacy_lan = false; };
     // Explicit IPv4:port connections bypass LAN discovery and election.
     struct Direct { bool listen; std::string address; bool dedicated = false; };
     bool start(const std::string& player_name, const Loopback* local = nullptr, const Direct* direct = nullptr);
@@ -149,6 +149,7 @@ public:
     std::vector<Event> take_events();         // events whose moment the picture has reached (a shot: its shooter as shown - the present)
     // Traffic since start(): payload bytes and packets, for bandwidth figures.
     struct Stats { uint64_t tx_bytes = 0, rx_bytes = 0, tx_packets = 0, rx_packets = 0; uint32_t duplicate_events = 0, dropped_states = 0, dropped_events = 0;
+                   uint64_t compact_received = 0, receipts_received = 0;
                    uint64_t tx_kind[19]{};      // bytes by message type including works, clock and crash
     };
     const Stats& stats() const { return stats_; }

@@ -724,6 +724,161 @@ TEST_CASE("Crowd detail limits full cost without removing any of 200 visible pla
     CHECK_FALSE(reuse_pose(3, 2, 0, 0, .08f));
 }
 
+TEST_CASE("A fresh pose recovers after half and full sequence wraps without borrowing a missing baseline", "[transport][interest]") {
+    for (int gap : {128,160,256,257,520}) {
+        CAPTURE(gap);
+        PlayerFeed tx;
+        PlayerRx rx;
+        std::vector<uint8_t> bytes;
+        std::vector<PlayerRx::Got> got;
+        std::vector<uint32_t> alive;
+        auto stamp=[](int i) { return uint32_t(1000+i*33); };
+        auto send=[&](int i) {
+            PlayerState p;
+            p.px=float(i);
+            PlayerFeed::Subject subject{42,stamp(i),pack_state(p)};
+            REQUIRE(tx.build(stamp(i),stamp(i),{},&subject,1,false,0,bytes,true));
+        };
+        auto receive=[&](int i) {
+            REQUIRE(rx.read(bytes.data(),bytes.size(),stamp(i),got,alive,true));
+            REQUIRE(got.size()==1);
+            REQUIRE(got.front().s.p[0]==float(i));
+        };
+        send(0);
+        receive(0);
+        auto first=bytes;
+        const auto initial=rx.ack();
+        tx.acked(initial);
+        for (int i=1;i<=gap;++i) {
+            send(i);
+            tx.acked(initial); // heartbeat ACKs keep arriving during one-way loss
+        }
+        receive(gap);
+        CHECK(rx.arrivals()==1);
+        tx.acked(rx.ack());
+        // A full wrap can make this first ACK indistinguishable from
+        // the repeated receipt. The next ACK must restore delta coding.
+        send(gap+1);
+        receive(gap+1);
+        tx.acked(rx.ack());
+        auto whole=tx.stats().full;
+        send(gap+2);
+        CHECK(tx.stats().full==whole);
+        receive(gap+2);
+        const auto current=rx.ack();
+        REQUIRE(rx.read(first.data(),first.size(),stamp(0),got,alive,true));
+        CHECK(got.empty());
+        CHECK(rx.ack()==current);
+        REQUIRE(rx.latest(42));
+        CHECK(rx.latest(42)->s.p[0]==float(gap+2));
+    }
+}
+
+TEST_CASE("A quick reversal restores the acknowledged pose even after a lost return packet", "[transport][interest]") {
+    for (bool compact : {false,true}) {
+        CAPTURE(compact);
+        PlayerFeed tx;
+        PlayerRx rx;
+        std::vector<uint8_t> bytes;
+        std::vector<PlayerRx::Got> got;
+        std::vector<uint32_t> alive;
+        PlayerState start;
+        start.px=14;
+        start.flags=kFlagGround;
+        auto moved=start;
+        moved.px+=.25f;
+        moved.vx=2;
+        moved.weapon=1;
+        auto send=[&](uint32_t t, const PlayerState& state) {
+            PlayerFeed::Subject subject{42,t,pack_state(state)};
+            return tx.build(t,t,{},&subject,1,false,0,bytes,compact);
+        };
+        auto receive=[&](uint32_t t) {
+            REQUIRE(rx.read(bytes.data(),bytes.size(),t,got,alive,compact));
+            REQUIRE(got.size()==1);
+            REQUIRE(got.front().t==t);
+        };
+        REQUIRE(send(1000,start));
+        receive(1000);
+        tx.acked(rx.ack());
+        REQUIRE(send(1033,moved));
+        receive(1033); // The viewer sees motion but the return ACK is lost.
+        CHECK(got.front().s.v[0]==2);
+        REQUIRE(send(1066,start)); // This packet never arrives.
+        REQUIRE(send(1099,start));
+        receive(1099);
+        CHECK(got.front().s.p[0]==14);
+        CHECK(got.front().s.v[0]==0);
+        CHECK(got.front().s.weapon==start.weapon);
+        auto restored=rx.ack();
+        REQUIRE(send(1132,start));
+        tx.acked(restored); // A later identical packet is still in flight.
+        CHECK_FALSE(send(1165,start));
+        REQUIRE(send(1265,start));
+        REQUIRE(rx.read(bytes.data(),bytes.size(),1265,got,alive,compact));
+        CHECK(got.empty());
+    }
+}
+
+TEST_CASE("Discovery negotiates player receipts per connection and falls back on either older endpoint", "[transport][interest]") {
+    for (bool old_host : {false,true}) {
+        CAPTURE(old_host);
+        Session host, modern, previous;
+        Session::Loopback h{11,nullptr,35,8,old_host}, a{12,&host,35,8}, b{13,&host,35,8,true};
+        REQUIRE(host.start("host",&h));
+        REQUIRE(modern.start("modern",&a));
+        REQUIRE(previous.start("previous",&b));
+        double now=0;
+        for (int i=0;i<320;++i) {
+            now+=.01;
+            PlayerState p;
+            p.px=1.f+float(now);
+            p.vx=1;
+            p.flags=kFlagGround;
+            host.update(now,p);
+            p.pz=6;
+            modern.update(now,p);
+            p.pz=12;
+            previous.update(now,p);
+            std::this_thread::yield();
+        }
+        for (auto* viewer : {&host,&modern,&previous}) {
+            CHECK(viewer->players().size()==2);
+            for (auto* peer : {&host,&modern,&previous})
+                if (viewer!=peer) CHECK(visible(*viewer,peer->id()));
+        }
+        CHECK(previous.stats().compact_received==0);
+        CHECK((modern.stats().compact_received>0)==!old_host);
+        CHECK((host.stats().receipts_received>0)==!old_host);
+    }
+}
+
+TEST_CASE("Pending player repairs are cancelled on later delivery or departure", "[transport][interest]") {
+    PlayerRoster roster;
+    for(uint32_t id=1; id<=201; ++id) {
+        PlayerState state;
+        state.px=float(id);
+        roster.add({id,1,pack_state(state)});
+    }
+    roster.finish();
+    PlayerInterest interest;
+    interest.missed(191);
+    interest.missed(192);
+    interest.missed(193);
+    interest.confirmed(191,1.);
+    interest.forget(192);
+    PlayerInterest::Selection selection;
+    interest.select(roster,1,selection,1.);
+    REQUIRE(selection.count==kPsSlots);
+    bool repaired=false;
+    for (auto& s : selection.subjects) {
+        CHECK(s.id!=191);
+        CHECK(s.id!=192);
+        if (s.id==193 && s.rotating) repaired=true;
+    }
+    CHECK(repaired);
+}
+
 TEST_CASE("Direct rotating names decode without a previous occupant after loss and sequence wrap", "[transport][interest]") {
     PlayerFeed feed, ordinary;
     PlayerRx rx;

@@ -40,7 +40,7 @@ struct Beacon     { char magic[4]; uint8_t ver; uint8_t role; uint8_t nplayers; 
 // (protocol 60, player_stream.h: kMsgState - a client's own state - and kMsgSnap - the other players' - are this head and
 //  the bits of PlayerFeed::build: differences to what the receiver acknowledged, each receiver at his own rate)
 struct MsgPsHdr   { uint8_t type; uint32_t t; };
-// Per entry: up to 50 header bits, a 17-bit change mask and 3 mode bits.
+// Per entry: up to 50 header bits, an 18-bit change mask and 3 mode bits.
 constexpr size_t kMaxPsBytes = sizeof(MsgPsHdr) + 8 + size_t(kPsSlots) * (sizeof(PackedState) + 9);
 static_assert(kMaxPsBytes <= 1200);
 constexpr uint8_t kStateWithReceipt = 0x81, kCompactSnap = 0x82;
@@ -69,6 +69,9 @@ static_assert(int(Event::NpcFire) == kEventNpcFire, "car_interest.h names the ki
 enum : uint8_t { kMsgState = 1, kMsgSnap = 2, kMsgEvent = 3, kMsgHello = 4, kMsgWorld = 5, kMsgCar = 6, kMsgNpc = 7, kMsgCarDamage = 8, kMsgPlane = 9, kMsgMedic = 10, kMsgQuarry = 11, kMsgTaxi = 12, kMsgSnapshot = 13, kMsgSnapshotAck = 14, kMsgJoin = 15, kMsgWorks = 16, kMsgCarClock = 17, kMsgCrash = 18, kMsgSky = 19, kMsgBoats = 20, kMsgAdjust = 21, kMsgStandby = 22 };      // (7 was the whole NPC world as one block: gone with protocol 26)
 constexpr uint8_t kVersion = kProtocolVersion;
 constexpr uint32_t kDirectHello = 0x56490200u | uint32_t(kVersion);
+// Discovery clients offer compact snapshots in ENet's connect data. An
+// older LAN host ignores the offer and continues to send ordinary snapshots.
+constexpr uint32_t kLanReceipts = 0x56490300u | uint32_t(kVersion);
 
 // VIBE_NET_PORT=<n>: another discovery port (game ports follow it), so test instances on a
 // machine or a network do not meet games that are being played.
@@ -82,6 +85,7 @@ uint16_t game_port() { return uint16_t(discovery_port() == kDiscoveryPort ? kGam
 
 struct Session::Impl {
     bool fixed = false, listener = false, dedicated = false;
+    bool offer_receipts = true, send_receipts = false;
     ENetAddress endpoint{};
     std::unordered_map<uint32_t, size_t> by_id;
     std::unordered_map<uint32_t, ENetPeer*> peer_by_id;
@@ -243,6 +247,7 @@ struct Session::Impl {
         PlayerFeed tx;
         PlayerRx rx;
         PlayerInterest interest;
+        bool compact = false;
         PsView eye;
         uint32_t id = 0;
         TrafficDamage::Viewer traffic;
@@ -433,6 +438,7 @@ bool Session::start(const std::string& player_name, const Loopback* local, const
     d_->enet_ok = true;
     d_->full_until = 0.0;
     d_->fixed = direct != nullptr;
+    d_->offer_receipts = !local || !local->legacy_lan;
     d_->listener = direct && direct->listen;
     d_->dedicated = d_->listener && direct->dedicated;
     if (direct) {
@@ -565,6 +571,9 @@ void Session::add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now
     if (id == 0 || id == id_) return;
     RemotePlayer& p = player(id);
     p.last_rx = now;
+    // A repeat may be older than several predicted samples. Reject it
+    // before rewinding their queue or changing the measured arrival delay.
+    if (!p.buf.snaps.empty() && t <= p.carry.t0 && p.carry.t0 - t < 5000u) return;
     ps_carry_told(p.carry, p.buf.snaps, t);      // (what was carried on for that time and after makes way for what he was told)
     if (!p.buf.add(t, s, uint32_t(std::max(0.0, d_->server_now_ms)))) { ++stats_.dropped_states; return; }
     // (carried on by the velocity he was TOLD with - not the vertical one the buffer makes of two heights on the ground: that
@@ -1068,6 +1077,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                 d_->car_clock = {};
                 d_->have_offset = false;
                 d_->up_tx = PlayerFeed(); d_->up_rx = PlayerRx();
+                d_->send_receipts = d_->fixed;
                 enet_peer_timeout(ev.peer, 0, 2000, 4000);
                 MsgHello h{ kMsgHello, id_, {} };
                 std::strncpy(h.name, name_.c_str(), sizeof(h.name) - 1);
@@ -1087,7 +1097,9 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                     d_->send(ev.peer, &h, sizeof(h), true);
                 }
                 d_->peers.push_back({ ev.peer, 0u, {}, 0.0, 0, -1e9, -1e9 });
-                d_->ps[ev.peer] = Impl::PeerStream();      // (the players' stream is the connection's: a new one begins anew on both sides)
+                auto& stream = d_->ps[ev.peer];
+                stream = Impl::PeerStream();
+                stream.compact = d_->fixed || (d_->offer_receipts && ev.data == kLanReceipts);
                 if (role_ != Role::Host) log::info("[net] now hosting");
                 role_ = Role::Host;
             } else {
@@ -1125,18 +1137,20 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                     (d_->car_clock.count==1 || std::abs(d_->car_clock.at(local_ms,d_->offset_ms)-previous) > 10.)) {
                     for (auto& c : cars_) c.buf.clock.forget();
                 }
-            } else if (type == (d_->fixed ? kStateWithReceipt : kMsgState) && len > sizeof(MsgPsHdr) &&
+            } else if ((type == kStateWithReceipt || (!d_->fixed && type == kMsgState)) && len > sizeof(MsgPsHdr) &&
                        len <= kMaxPsBytes && role_ == Role::Host) {
                 // (a client's own state, as differences to what this host acknowledged - player_stream.h; a client speaks only for itself)
                 MsgPsHdr h; std::memcpy(&h, data, sizeof(h));
-                const size_t head = sizeof(h) + (d_->fixed ? sizeof(uint16_t) : 0);
+                const bool receipt = type == kStateWithReceipt;
+                const size_t head = sizeof(h) + (receipt ? sizeof(uint16_t) : 0);
                 const auto it = d_->ps.find(ev.peer);
-                if (len > head && it != d_->ps.end() && it->second.id) {
+                if (len > head && it != d_->ps.end() && it->second.id && (!receipt || it->second.compact)) {
                     Impl::PeerStream& S = it->second;
                     auto& got = d_->got; auto& alive = d_->alive;
                     if (!S.rx.read(data + head, len - head, h.t, got, alive)) ++stats_.dropped_states;
                     else {
-                        if (S.rx.peer_ack_ok() && d_->fixed) {
+                        if (S.rx.peer_ack_ok() && receipt) {
+                            ++stats_.receipts_received;
                             uint16_t arrivals;
                             std::memcpy(&arrivals, data + sizeof(h), sizeof(arrivals));
                             S.tx.acked(S.rx.peer_ack(), arrivals,
@@ -1158,7 +1172,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                         }
                     }
                 }
-            } else if ((type == kMsgSnap || (type == kCompactSnap && d_->fixed)) &&
+            } else if ((type == kMsgSnap || (type == kCompactSnap && d_->offer_receipts)) &&
                        len > sizeof(MsgPsHdr) && len <= kMaxPsBytes && ev.peer == d_->server) {
                 MsgPsHdr h; std::memcpy(&h, data, sizeof(h));
                 {
@@ -1175,6 +1189,12 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                     // (the other players: who the host still hears from, and the states it finds worth this client's bytes)
                     auto& got = d_->got; auto& alive = d_->alive;
                     if (d_->up_rx.read(data + sizeof(h), len - sizeof(h), h.t, got, alive, type == kCompactSnap)) {
+                        // Wait for a successfully decoded compact packet before
+                        // extending the client header on a discovery connection.
+                        if (type == kCompactSnap) {
+                            d_->send_receipts = true;
+                            ++stats_.compact_received;
+                        }
                         if (d_->up_rx.peer_ack_ok()) d_->up_tx.acked(d_->up_rx.peer_ack());
                         for (const auto& g : got) if (player_epoch(g.id)) add_snap(g.id, g.t, unpack_state(g.s), now, g.thin);
                         for (uint32_t id : alive) if (player_epoch(id)) {
@@ -1487,7 +1507,8 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
         }
         if (best || d_->fixed) {
             ENetAddress a = d_->fixed ? d_->endpoint : ENetAddress{best->ip, best->port};
-            d_->server = enet_host_connect(d_->host, &a, 3, d_->fixed ? kDirectHello : 0);
+            const uint32_t offer = d_->fixed ? kDirectHello : (d_->offer_receipts ? kLanReceipts : 0u);
+            d_->server = enet_host_connect(d_->host, &a, 3, offer);
             if (d_->server) {
                 role_ = Role::Connecting;
                 d_->connect_deadline = now + 3.0;
@@ -1531,10 +1552,10 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
         auto& body = d_->player_packet;
         if (d_->up_tx.build(now * 1000.0, t, PsView{}, &me, 1, d_->up_rx.ack_ok(), d_->up_rx.ack(), body)) {
             uint8_t buf[kMaxPsBytes];
-            const MsgPsHdr h{ uint8_t(d_->fixed ? kStateWithReceipt : kMsgState), t };
+            const MsgPsHdr h{ uint8_t(d_->send_receipts ? kStateWithReceipt : kMsgState), t };
             std::memcpy(buf, &h, sizeof(h));
             size_t head = sizeof(h);
-            if (d_->fixed) {
+            if (d_->send_receipts) {
                 const uint16_t arrivals = d_->up_rx.arrivals();
                 std::memcpy(buf + head, &arrivals, sizeof(arrivals));
                 head += sizeof(arrivals);
@@ -1591,13 +1612,13 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
         for (auto& pi : d_->peers) {
             if (!pi.id) continue;
             Impl::PeerStream& S = d_->ps[pi.peer];
-            S.interest.select(roster, pi.id, selection, d_->fixed?now:-1.);
+            S.interest.select(roster, pi.id, selection, S.compact ? now : -1.);
             S.eye=selection.eye;
             d_->arrival(pi.peer,S);
             if (!S.tx.build(now * 1000.0, uint32_t(local_ms), S.eye, selection.subjects, selection.count,
-                            S.rx.ack_ok(), S.rx.ack(), body, d_->fixed)) continue;
+                            S.rx.ack_ok(), S.rx.ack(), body, S.compact)) continue;
             uint8_t buf[kMaxPsBytes];
-            const MsgPsHdr h{ uint8_t(d_->fixed ? kCompactSnap : kMsgSnap), uint32_t(local_ms) };
+            const MsgPsHdr h{ uint8_t(S.compact ? kCompactSnap : kMsgSnap), uint32_t(local_ms) };
             std::memcpy(buf, &h, sizeof(h));
             if (sizeof(h) + body.size() > sizeof(buf)) continue;
             std::memcpy(buf + sizeof(h), body.data(), body.size());

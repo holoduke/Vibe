@@ -58,9 +58,17 @@ Use a shared free-roam session. Solo events can delay joining. Direct sessions s
 
 Every 100 ms the host captures one world. For 16 or more viewers the frame workers encode independent snapshots in batches of eight. Each viewer keeps a separate budget, history and acknowledgements. ENet sends them on the owning thread after the workers finish. Clients allocate interpolation history by the highest slot used, with a small index for the full key space. A slot change clears both pose history and appearance. NPCs, vehicles and objects outside a viewer's interest area can be absent until they are relevant again.
 
-Direct hosts send compact player snapshots. A new slot occupant uses the ordinary state delta against a known zero state, so a dropped packet cannot leave the new player using the old occupant's fields. The normal discovered session retains its original packet type. The 16 slots are reused per packet. See [Player interest and social cues](#player-interest-and-social-cues) for the rotation rule.
+### Player updates under packet loss
 
-Direct clients add a two-byte receipt mask to their own player update. The host can distinguish a lost rotation from a missing acknowledgement, even across a sequence wrap. It selects the latest state of the affected players again, keeping the close group and at least half the rotating slots for regular updates. Up to 32 missing players can wait for a retry. The host tracks the latest confirmed update for each player on each direct connection. After 1.1 seconds without confirmation it queues a fresh update, then allows 230 ms for a receipt before retrying. This covers loss bursts longer than the receipt mask and missing rotations that overflow the queue. In rooms with at least 16 viewers, an idle area with active entities sends an eight-byte heartbeat after 250 ms, normally on the third world tick.
+Direct connections use compact player snapshots. In a discovery room each guest offers this format in the ENet connect data. A supporting host responds with a compact snapshot. The guest waits for a successful decode before sending receipts. Either end can use the original protocol 69 format with an older build. The choice is per connection and starts over on a host change.
+
+The host and guest both use the same pose stream. If a player moves away and returns to a previously acknowledged pose before the movement is acknowledged, the sender transmits an explicit record with no changed fields. This restores the original pose even if the other machine saw only the short movement. The sender repeats that record until a receipt covers the return. A repeated timestamp refreshes the player's presence without discarding predicted motion.
+
+The sequence number occupies one byte. Each sender keeps the full packet count locally and uses only acknowledged packets from the current history. After two seconds of silence, a newer self-contained packet restarts the receiver's history and receipt mask even if the sequence wrapped. This covers a gap in player updates while the connection itself remains alive.
+
+Compact snapshots reuse the player slots. A new slot occupant uses the ordinary state delta against a known zero state, so a dropped packet cannot leave the new player using the old occupant's fields. There are 16 slots per packet. See [Player interest and social cues](#player-interest-and-social-cues) for the rotation rule.
+
+Clients using compact snapshots add a two-byte receipt mask to their own player update. The host can distinguish a lost rotation from a missing acknowledgement, even across a sequence wrap. It selects the latest state of the affected players again, keeping the close group and at least half the rotating slots for regular updates. Up to 32 missing players can wait for a retry. A subsequent receipt or departure cancels the queued retry. The host tracks the latest confirmed update for each player on each participating connection. After 1.1 seconds without confirmation it queues a fresh update, then allows 230 ms for a receipt before retrying. This covers loss bursts longer than the receipt mask and missing rotations that overflow the queue. In rooms with at least 16 viewers, an idle area with active entities sends an eight-byte heartbeat after 250 ms, normally on the third world tick.
 
 The bone buffer holds 320 characters per frame. Visible network players are ranked by distance and recent interactions. The first 12 can use the full solver, the next 24 use at most the middle solver, and other visible players use cheaper poses. Close reactions keep priority. Distant players reuse poses for one or two frames on staggered schedules while the root transform continues moving. NPCs retain their own selection of up to 40 nearby animated bodies.
 
@@ -71,6 +79,17 @@ Build the game and server with `bash tools/dev/bld.sh --tests=transport,interest
 The game reports present, visible and drawn players. Each client owns a real ENet connection and a separate replica. Once per second from second five, the runner checks membership, fresh player states, receipt of NPC snapshots and agreement on at least one nearby person's ID, appearance and position within 75 cm per district. It reports invalid snapshots, reconnections and the longest interval between snapshots. A test failure returns a nonzero exit code.
 
 To simulate a worse link in both directions, run `VIBE_NET_LAG=40 VIBE_NET_LOSS=2 bash tools/dev/net_crowd.sh spread` in Git Bash. This delays outgoing messages by 40 ms on each end and drops 2% of unreliable messages. It does not simulate congestion on a shared uplink.
+
+### Dedicated server checks on 2026-12-20
+
+The listener and all simulated clients ran on one PC with `VIBE_NET_LAG=40` and `VIBE_NET_LOSS=2` on both ends. The commands were `vibe_server --listen 127.0.0.1:0` and `vibe_server --crowd <reported port> <clients> <seconds> dedicated`. Each check after the first five seconds required a complete roster, fresh updates for every other player, world snapshots and a common nearby NPC. Neither run had a reconnect or an invalid world snapshot.
+
+| Clients | Duration | Checks passed | World snapshots decoded | Longest world snapshot gap |
+| ---: | ---: | ---: | ---: | ---: |
+| 200 | 13 s | 9/9 | 22,073 | 400 ms |
+| 240 | 18 s | 14/14 | 37,888 | 501 ms |
+
+The two-client `--exercise` check used 35 ms each way and 3% loss. The passenger rejoined and saw the earlier aircraft damage. Both rounds received the driver's vehicle, shot and hit, the four service fleets, flight updates and moving boats and ropes. These short tests cover game traffic over loopback. Physical links and long sessions need separate measurements.
 
 ### Measurements on 2026-12-19
 

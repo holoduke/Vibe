@@ -276,7 +276,10 @@ class PlayerFeed {
     bool build(double now_ms, uint32_t head_t, const PsView& him, const Subject* subj, int n, bool peer_ack_ok, uint8_t peer_ack, std::vector<uint8_t>& out, bool compact_names = false) {
         out.clear();
         const PsSnap* base = nullptr;
-        if (acked_ok_ && uint8_t(seq_ + 1 - acked_) <= kPsRing - 2) { const PsSnap& b = ring_[acked_ % kPsRing]; if (b.have && b.seq == acked_) base = &b; }
+        // Use the full send count locally. After a long gap the same wire
+        // byte can name a different, unacknowledged packet in the ring.
+        if (ack_packet_ && stats_.packets + 1 - ack_packet_ <= kPsRing - 2)
+            base = &ring_[ack_packet_ % kPsRing];
         PsSnap next = base ? *base : PsSnap();
         next.rotating = 0;
         struct Rec { int slot; bool named; uint32_t back; bool thin; const PackedState* b; StateDelta d; const Subject* s; int band; };
@@ -300,11 +303,16 @@ class PlayerFeed {
             bool go = named;
             if (!go) {
                 r.d = state_delta(*b, S.s);
-                if (r.d.mask == 0) continue;                               // (he has exactly this: nothing)
+                // A -> B -> A before the ACK for B. An omitted record leaves
+                // the viewer showing B, even when this packet uses A as its
+                // baseline. An explicit empty delta restores A. Repeat until
+                // an ACK includes this run of identical poses.
+                if (!r.d.mask && L.have && int32_t(base->e[slot].t - L.changed_t) >= 0 &&
+                    std::memcmp(&L.last.s, b, sizeof(*b)) == 0) continue;
                 const double age = now_ms - L.sent_ms;
                 // (does he certainly have what was last sent? only when the packet he acknowledged holds that very state)
                 const bool certain = L.have && L.last.id == S.id && base->e[slot].t == L.last.t;
-                if (band == 0) go = true;
+                if (!r.d.mask || band == 0) go = true;
                 else if (!certain) go = age >= std::max(ps_interval_ms(band), kPsBeatMs);
                 else {
                     const uint32_t ch = state_delta(L.last.s, S.s).mask;
@@ -353,6 +361,7 @@ class PlayerFeed {
             PsEntry& e = next.e[r.slot];
             e.id = r.s->id; e.t = r.s->t; e.s = r.b ? r.d.as_read : r.s->s;
             Slot& L = slot_[r.slot];
+            if (!L.have || std::memcmp(&L.last.s, &e.s, sizeof(e.s)) != 0) L.changed_t = e.t;
             L.last = e; L.have = true; L.sent_ms = now_ms;
             ++stats_.records; ++stats_.by_band[r.band & 3];
             if (r.named) ++stats_.full;
@@ -366,11 +375,12 @@ class PlayerFeed {
     }
     // The receiver's word: the newest packet of this stream it has taken in.
     void acked(uint8_t seq) {
-        const PsSnap& s = ring_[seq % kPsRing];
-        if (!s.have || s.seq != seq) return;
-        if (acked_ok_ && int8_t(uint8_t(seq - acked_)) <= 0) return;      // (an older word)
-        if (int8_t(uint8_t(seq_ - seq)) < 0) return;                       // (of a packet not sent yet)
-        acked_ = seq; acked_ok_ = true;
+        // Only a packet still in our send window can be a usable baseline.
+        // Ignore a repeated ACK even if the send counter has lapped it.
+        const uint8_t behind = uint8_t(seq_ - seq);
+        if (behind >= kPsRing || behind >= stats_.packets) return;
+        if (ack_packet_ && uint8_t(ack_packet_) == seq) return;
+        ack_packet_ = std::max(ack_packet_, stats_.packets - behind);
     }
     // The highest ACK alone cannot distinguish a lost snapshot from a lost
     // reply. The receiver also reports the preceding fifteen arrivals. Only
@@ -381,11 +391,10 @@ class PlayerFeed {
     }
     template<class Retry,class Confirm>
     void acked(uint8_t seq, uint16_t received, Retry retry, Confirm confirm) {
-        const bool first = !acked_ok_;
-        const uint8_t gap = uint8_t(seq - acked_);
+        if (!(received & 1u)) return;
+        const auto previous = ack_packet_;
         acked(seq);
-        if (!acked_ok_ || acked_ != seq || !gap || !(received & 1u)) return;
-        const int limit = first ? 16 : std::min(16, int(gap));
+        const int limit = int(std::min<uint64_t>(16, ack_packet_ - previous));
         for (int i = limit - 1; i >= 0; --i) {
             const uint8_t packet = uint8_t(seq - i);
             const auto& s = ring_[packet % kPsRing];
@@ -409,7 +418,7 @@ class PlayerFeed {
     int band_of(uint32_t id) const { for (const Slot& s : slot_) if (s.id == id) return s.band; return -1; }
 
    private:
-    struct Slot { uint32_t id = 0; int8_t band = -1; bool have = false; PsEntry last{}; double sent_ms = -1e12; };
+    struct Slot { uint32_t id = 0; int8_t band = -1; bool have = false; uint32_t changed_t = 0; PsEntry last{}; double sent_ms = -1e12; };
     // (a player keeps his slot; one whose player is gone is given to the next newcomer)
     int slot_for(uint32_t id, const Subject* subj, int n) {
         for (int k = 0; k < kPsSlots; ++k) if (slot_[k].id == id) return k;
@@ -422,8 +431,8 @@ class PlayerFeed {
     }
     Slot    slot_[kPsSlots];
     PsSnap  ring_[kPsRing];
-    uint8_t seq_ = 0, acked_ = 0;
-    bool    acked_ok_ = false;
+    uint8_t seq_ = 0;
+    uint64_t ack_packet_ = 0;
     double  packet_ms_ = -1e12;
     Stats   stats_{};
 };
@@ -449,9 +458,13 @@ class PlayerRx {
         const uint16_t alive_m = alive_ch ? uint16_t(r.get(kPsSlots)) : uint16_t(0);
         const int n_rec = int(r.get(5));
         if (!r.ok() || n_rec > kPsSlots) return false;
-        // (the acknowledgement of this side's own stream rides on every packet, also one that is not taken in)
-        peer_ack_ok_ = pa_ok; peer_ack_ = pa;
-        if (any_ && int8_t(uint8_t(seq - last_)) <= 0) return true;
+        // At 30 Hz a gap of 128 packets makes a new sequence look old.
+        // After the two-second visibility lease, a newer self-contained
+        // snapshot can restart the stream. Never resume from an old delta.
+        const int32_t elapsed = int32_t(head_t - last_head_);
+        const bool resume = any_ && elapsed >= 2000 && !has_base;
+        peer_ack_ok_ = false;
+        if (any_ && (elapsed <= -2000 || (!resume && int8_t(uint8_t(seq - last_)) <= 0))) return true;
         const PsSnap* base = nullptr;
         if (has_base) { const PsSnap& b = ring_[base_seq % kPsRing]; if (!b.have || b.seq != base_seq) return false; base = &b; }
         PsSnap next = base ? *base : PsSnap();
@@ -473,8 +486,11 @@ class PlayerRx {
         }
         if (!r.ok() || r.left() >= 8) return false;
         next.have = true; next.seq = seq; next.alive = alive_ch ? alive_m : (base ? base->alive : uint16_t(0));
+        if (resume) for (auto& frame : ring_) frame.have = false;
         ring_[seq % kPsRing] = next;
-        const int shift = any_ ? int(uint8_t(seq - last_)) : 16;
+        peer_ack_ok_ = pa_ok; peer_ack_ = pa;
+        last_head_ = head_t;
+        const int shift = any_ && !resume ? int(uint8_t(seq - last_)) : 16;
         arrivals_ = uint16_t(1u | (shift < 16 ? uint32_t(arrivals_) << shift : 0u));
         last_ = seq; any_ = true;
         out.assign(got, got + n_rec);
@@ -498,6 +514,7 @@ class PlayerRx {
 
    private:
     PsSnap  ring_[kPsRing];
+    uint32_t last_head_ = 0;
     uint8_t last_ = 0, peer_ack_ = 0;
     uint16_t arrivals_ = 0;
     bool    any_ = false, peer_ack_ok_ = false;

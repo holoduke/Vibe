@@ -50,10 +50,27 @@ class PlayerInterest {
     // A burst can overflow retry_ or span the entire 16-packet receipt mask.
     // Revisit those identities while there is still time before expiry.
     std::unordered_map<uint32_t,double> repair_after_;
+    void cancel_retry(uint32_t id) {
+        if (!pending_) return;
+        auto end = retry_.begin()+pending_;
+        auto pos = std::find(retry_.begin(),end,id);
+        if (pos == end) return;
+        std::move(pos+1,end,pos);
+        --pending_;
+    }
     struct Rank { float score; int index; };
 public:
-    void confirmed(uint32_t id,double now) { repair_after_[id]=now+1.10; }
-    void forget(uint32_t id) { repair_after_.erase(id); }
+    void confirmed(uint32_t id,double now) {
+        repair_after_[id]=now+1.10;
+        // A later packet in the same receipt mask can already have
+        // refreshed a missed player. Give that slot back to the rotation.
+        cancel_retry(id);
+    }
+    void forget(uint32_t id) {
+        repair_after_.erase(id);
+        cancel_retry(id);
+        for (auto& old : previous_) if (old == id) old = 0;
+    }
     void missed(uint32_t id) {
         if (id && pending_ < int(retry_.size()) &&
             std::find(retry_.begin(),retry_.begin()+pending_,id) == retry_.begin()+pending_)
