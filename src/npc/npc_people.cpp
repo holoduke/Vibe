@@ -1026,7 +1026,9 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     a.speed = a.walk_v;
     // Hysteresis keeps a short yield from alternating stand/walk each tick.
     const float stand = a.pose == Pose::Stand ? .095f : .035f;
-    const float jog = a.pose == Pose::Run ? 1.85f : 2.05f;
+    // Keep an urgent stride through the braking steps into shelter.
+    const float jog = a.mood==Mood::Flee ? (a.pose==Pose::Run ? .78f : .98f)
+                                        : (a.pose==Pose::Run ? 1.85f : 2.05f);
     a.pose = run > 0.f && a.speed > jog ? Pose::Run : Pose::Walk;
     if ((a.crowd || run>0.f) && a.speed < (a.civic.resident ? stand : .04f)) a.pose = Pose::Stand;
 }
@@ -1634,6 +1636,8 @@ void World::Impl::step_person(Agent& a, float dt) {
                 next.y=ground_h(next.x,next.z);
                 if (!std::isfinite(next.y) || std::abs(next.y-from.y)>.36f) return false;
             }
+            for (const auto& area:no_walk)
+                if (area.crosses({from.x,from.z},{next.x,next.z})) return false;
             return (!solid || !solid(next,.26f)) && path.clear(from,next);
         });
         a.walk_v=a.speed;

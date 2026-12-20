@@ -2,6 +2,7 @@
 #include "server/server.h"
 
 #include "npc/cost.h"
+#include "game/live_archive.h"
 
 #include <algorithm>
 #include <cmath>
@@ -299,4 +300,49 @@ void Server::entities(std::vector<Ent>& out, uint32_t now_ms) {
     world_to_ents(w_, out);
 }
 
+std::vector<uint8_t> Server::checkpoint(const npc::World& world) const {
+    auto packet=world.save_handoff();
+    if(packet.empty()) return {};
+    try {
+        auto ambulances=medic_?medic_->moving():std::string{};
+        auto trucks=quarry_?quarry_->moving():std::string{};
+        auto teams=works_?works_->moving():std::string{};
+        live::Writer out;
+        out(ambulances,trucks,teams);
+        uint32_t length=uint32_t(out.bytes.size());
+        out(length);
+        packet.insert(packet.end(),out.bytes.begin(),out.bytes.end());
+        return packet;
+    } catch(const std::exception&) { return {}; }
+}
+
+bool Server::take_over(npc::World& world, std::vector<uint8_t> data) {
+    if(data.empty()) return world.resume_authority();
+    std::string ambulances,trucks,teams;
+    try {
+        live::check(data.size()>4 && data.size()<=live::limit);
+        uint32_t length;
+        std::memcpy(&length,data.data()+data.size()-4,4);
+        live::check(length<data.size()-4);
+        auto start=data.size()-length-4;
+        live::Reader in({reinterpret_cast<const char*>(data.data()+start),length});
+        in(ambulances,trucks,teams);
+        in.end();
+        data.resize(start);
+    } catch(const std::exception&) { return world.resume_authority(); }
+    if(!world.resume_authority(data)) return false;
+    if(medic_ && !ambulances.empty()) {
+        if(medic_->replica()) medic_->populate();
+        medic_->restore_moving(ambulances);
+    }
+    if(quarry_ && !trucks.empty()) {
+        if(quarry_->replica()) quarry_->populate(0x5A11Du);
+        quarry_->restore_moving(trucks);
+    }
+    if(works_ && !teams.empty()) {
+        if(works_->replica()) works_->populate();
+        works_->restore_moving(teams);
+    }
+    return true;
+}
 }  // namespace vibe::server

@@ -1256,7 +1256,7 @@ void dl_main(ivec2 frag, float z_buf) {
             }
         }
         bool ic_on = (scene.rt_flags.x & 32) != 0 && cam_dist < ((scene.lp_flags.x & kGiFar) != 0 ? 1600.0 : 400.0) &&
-                     !(person && scene.people_info.w > 0.5) && !obj_moves;
+                     !(person && scene.people_info.w > 0.5) && cache_place(obj_moves, foliage);      // (a swaying leaf keeps its cell: canopy_reuse.glsl)
         // (... with one ray a frame, the history and denoiser averaging it: the whole set on every person pixel cost 0.5 ms
         //  more at the dance seen from 3.5 m (lighting pass 0.80 -> 1.33 ms), one ray 0.3 ms; no grain seen with it)
         if (person && scene.people_info.w > 0.5) taken_gi = 1;

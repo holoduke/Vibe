@@ -377,7 +377,7 @@ void VulkanEngine::drop_loose_objects(glm::vec3 pos, float radius) {
 }
 
 void VulkanEngine::flush_pending_craters(VkCommandBuffer cb) {
-    if (pending_craters_.empty()) return;
+    if (pending_craters_.empty() && !(terrain_blas_stale_ && tlas_includes_terrain_blas())) return;
     for (PendingCrater& c : pending_craters_) {
         auto copy_tex = [&](VkImage img, VkBuffer src, VkDeviceSize off, int ox, int oz, int w, int h) {
             if (!img || !src) return;
@@ -413,24 +413,48 @@ void VulkanEngine::flush_pending_craters(VkCommandBuffer cb) {
             di.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
             di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
             vkCmdPipelineBarrier2(cb, &di);
-            VkBuffer scratch = VK_NULL_HANDLE; VmaAllocation scratch_alloc = nullptr;
-            record_terrain_blas_refit(cb, &scratch, &scratch_alloc);
-            retire_buffer(scratch, scratch_alloc);
-            mb.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
-            mb.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-            mb.dstStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
-                              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-            mb.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-            vkCmdPipelineBarrier2(cb, &di);
+            terrain_blas_stale_ = true;         // (its vertices moved: refitted below, once, when something traces it)
         }
         retire_buffer(c.stage, c.stage_alloc);
         retire_buffer(c.mask_stage, c.mask_alloc);
     }
+    const bool dug = !pending_craters_.empty();
     pending_craters_.clear();
-    // The TLAS caches the terrain BLAS bounds at build time (a crater can
-    // dig below them): force a full rebuild next frame.
-    prev_dyn_signature_ = 0;
-    prev_tlas_n_ = UINT32_MAX;
+    // The terrain's ray-tracing structure follows its vertices - ONCE for all of this frame's craters, and
+    // only while the TLAS holds it (the mesh terrain). With the raymarched terrain (the default) nothing
+    // traces it: the refit - the whole terrain's triangles and a scratch buffer, per crater - was work for
+    // nothing. It stays marked stale and is refitted in the frame the mesh terrain is switched on.
+    if (terrain_blas_stale_ && terrain_blas_ && tlas_includes_terrain_blas()) {
+        VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+        // (after the copies above, and after the rays of the frame before this one)
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+        mb.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+                           VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        VkDependencyInfo di{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+        di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
+        vkCmdPipelineBarrier2(cb, &di);
+        VkBuffer scratch = VK_NULL_HANDLE; VmaAllocation scratch_alloc = nullptr;
+        record_terrain_blas_refit(cb, &scratch, &scratch_alloc);
+        retire_buffer(scratch, scratch_alloc);
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+        mb.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        vkCmdPipelineBarrier2(cb, &di);
+        terrain_blas_stale_ = false;
+        // The TLAS caches the terrain BLAS bounds at build time (a crater can dig below them): it is built
+        // again from nothing - by the NEXT frame's build, which first waits for this frame's commands
+        // (submit_tlas_build). That build runs on the compute queue with no wait on the graphics queue:
+        // unwaited, it read the structure while this refit was still writing it, or before it had begun.
+        terrain_blas_refit_pending_ = true;
+    } else if (dug) {
+        // (as before: the next TLAS is built from nothing - what a crater changed besides the terrain)
+        prev_dyn_signature_ = 0;
+        prev_tlas_n_ = UINT32_MAX;
+    }
 }
 
 void VulkanEngine::collect_retired_buffers(bool all) {

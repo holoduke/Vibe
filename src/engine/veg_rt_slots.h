@@ -26,6 +26,11 @@ constexpr bool winter_shape(int species, uint32_t first_card, uint32_t count) {
     return species == 1 && first_card < count;
 }
 constexpr bool bare(float winter) { return winter > 0.5f; }
+// The second bank is only on the graphics card while the season can show it: asked for well before the
+// trees turn bare (its build is not waited for), given back well after, and the gap between the two keeps
+// a season that hovers from building and freeing it over and over.
+constexpr float kWinterBankIn = 0.30f, kWinterBankOut = 0.20f;
+constexpr bool winter_bank_wanted(float winter, bool have) { return winter >= (have ? kWinterBankOut : kWinterBankIn); }
 // Matches adaptive_leaves in scene_ubo.glsl. Cache geometry and policy
 // independently so a stationary camera also notices a change of season.
 constexpr bool adaptive_leaves(float winter) { return winter <= .02f || winter >= .999f; }

@@ -410,6 +410,11 @@ struct World::Impl {
     float island_push(float s) const;
 
     std::vector<Agent> agents;
+    // Keep the loaded navigation graph, tasks and vehicle identities while
+    // following another host. Fold the last visible poses back on promotion.
+    bool restore_handoff(const std::vector<uint8_t>& data);
+    std::vector<Agent> suspended;
+    std::vector<View> handoff;
     Rng rng;
     std::vector<glm::vec3> run_path; float run_len = 0.0f;
     std::vector<glm::vec3> walkers;          // the players on foot (set_walkers): cars do not drive into them
@@ -459,6 +464,7 @@ struct World::Impl {
     struct Src { glm::vec3 p; float t0, full, last; };      // where threats came from lately (crowd_threats: a burst, a gun that goes on)
     std::vector<Src> srcs;
     int n_threats = 0, n_probes = 0;
+    std::function<bool(glm::vec3,glm::vec3)> cover; // static obstruction between a threat and a crouching head
     // (crowd_flee: what is between the threat and a hiding place, asked once a step per place - all who flee the same
     //  blast share it; it was asked again for each of them: 70 people at the station, 4 places each, a 25 - 33 ms frame)
     std::vector<float> flee_heard;
@@ -874,6 +880,8 @@ struct World::Impl {
     // comes down the other lane (if its way goes there), drives the plan with its own steering (steer_move: the
     // guard as ever) and is a car of the course again at the plan's end.
     // 1: it waits for its plan or drives it; 2: round; 0: no way to be had (the jam's rule: it turns round).
+    static constexpr uint8_t kTrafficDetour = 7;  // OnRoute, back to the course past a stopped vehicle
+    bool traffic_detour(Agent& c, const VBox& block);
     static constexpr int kRecoverPass = -2;   // round_key for a temporary standoff, never a road closure
     bool pass_goal(const Agent& c, const PlanGrid& grid, PlanRequest& rq) const;
     int round_planned(Agent& c, float dt);

@@ -99,7 +99,7 @@ public:
     // Reliable delivery. A silent wreck needs no further traffic. Retire
     // only for clients that received it, even if they have since moved away.
     template<class Send>
-    void deliver(Viewer& v, glm::vec3 eye, Send send) const {
+    void deliver(Viewer& v, glm::vec3 eye, Send send, bool all=false) const {
         if (known_.empty() && v.sent.empty()) return;
         std::erase_if(v.sent, [&](const auto& pair) {
             if (known_.contains(pair.first)) return false;
@@ -110,7 +110,7 @@ public:
         });
         int left = 6;
         for (const auto& [id,e] : known_) {
-            if (glm::distance(eye,e.shape.at) > reach) continue;
+            if (!all && glm::distance(eye,e.shape.at) > reach) continue;
             auto& sent = v.sent[id];
             if (sent == e.version) continue;
             send(e.shape);

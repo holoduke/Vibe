@@ -567,6 +567,7 @@ public:
     // What is between a threat and somebody's ear: the dB it takes (the game: the sound environment's
     // probe, engine/sound_occlusion.h). Without it every line is clear.
     void set_hearing(std::function<float(glm::vec3 from, glm::vec3 ear)> loss_db);
+    void set_cover(std::function<bool(glm::vec3 threat,glm::vec3 head)> obscured);
     // The bodies lying in the world now (the game's ragdolls; the same id for the same body): a new one
     // is somebody fallen - after a while the curious gather round it; one no longer there is taken away
     // - they go back to their day.
@@ -602,6 +603,8 @@ public:
     // is at this moment; nothing is blended here). From then on a replica, as after apply().
     void show(const std::vector<View>& now);
     bool replica() const;
+    std::vector<uint8_t> save_handoff() const;
+    bool resume_authority(const std::vector<uint8_t>& checkpoint = {});
 
     int    agent_count() const;
     int    step_count() const;

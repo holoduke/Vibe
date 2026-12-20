@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/volcano.h"
 // ROCKS KEEP OFF EVERY ROAD (2026-12-11, the owner: "near fuelstation in direction of airport there are rocks on the
 // road").
 //
@@ -39,6 +40,7 @@ inline bool in_height(float y_lo, float y_hi, float road_y) { return y_hi > road
 
 // Does a rock of footprint radius r at (x, z), from y_lo to y_hi, stand on a road (as above)? Home coordinates.
 inline bool on_road(float x, float z, float r, float y_lo = -1e9f, float y_hi = 1e9f, float margin = kMargin) {
+    if (volcano::sample(x,z).road < 6.5f + margin + r) return true;
     if (!highway::ready()) return false;
     float d, h, s; int ln = 0;
     if (highway::nearest(x, z, 64.0f, d, h, s, ln) && in_height(y_lo, y_hi, h)) {

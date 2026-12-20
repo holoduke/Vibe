@@ -723,6 +723,7 @@ private:
     void init_regions();                                    // the tiles' array texture and the shaders' table
     void destroy_regions();
     void regions_update();                                  // once a frame: what is in reach, read / free, the loaded set
+    void regions_stage_table();                             // the changed table -> the frame's upload ring (draw(), before the flush)
     void record_region_uploads(VkCommandBuffer cmd, uint32_t slot);     // a read or edited tile -> its layer
     void regions_ground_changed(uint64_t tile);             // tell what stands on the ground under that tile (sector::Id::v)
     void regions_box_changed(float x0, float z0, float x1, float z1);   // ... the cheap part of it, inside a box
@@ -3911,6 +3912,8 @@ private:
     bool  terrain_edit_mode_     = false;
     bool  terrain_stroke_active_ = false;     // mouse held since stroke begin
     bool  terrain_blas_dirty_    = false;     // rebuild BLAS at next safe point
+    bool  terrain_blas_stale_    = false;     // craters moved its vertices while nothing traced it: refitted when the TLAS holds it (craters.cpp)
+    bool  terrain_blas_refit_pending_ = false; // the last frame's commands refit it in place: the next TLAS build waits for them (submit_tlas_build)
     bool  terrain_jolt_dirty_    = false;     // rebuild Jolt heightfield
     TerrainBrushMode terrain_brush_mode_ = TerrainBrushMode::Raise;
     float terrain_brush_radius_  = 6.0f;       // metres

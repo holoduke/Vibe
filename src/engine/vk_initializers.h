@@ -6,6 +6,7 @@
 #include <string>
 
 #include "engine/log.h"
+#include "engine/queue_thread.h"
 
 namespace vibe {
 
@@ -141,6 +142,7 @@ void one_time_submit(VkDevice device, VkQueue queue, uint32_t queue_family,
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cb;
+    queue_thread::check("one_time_submit");
     vk_check(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE),
              "one_time_submit: submit");
     vk_check(vkQueueWaitIdle(queue), "one_time_submit: wait");

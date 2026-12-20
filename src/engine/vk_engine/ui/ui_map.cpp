@@ -38,9 +38,11 @@
 #include "engine/cpu_prof.h"
 #include "engine/globe.h"
 #include "engine/highway.h"
+#include "engine/volcano.h"
 #include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/net/net.h"
+#include "engine/net/planet_position.h"
 #include "npc/npc.h"
 #include "engine/terrain.h"
 #include "engine/texture.h"
@@ -176,6 +178,7 @@ uint64_t world_signature(float sea) {
     auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
     auto mixf = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); mix(u); };
     mixf(sea);
+    mix(0x4252554e4102ull);  // Bruna elevation, pass and scenic turnout
     const int n = highway::ready() ? int(highway::line_count()) : -1;
     mix(uint64_t(n + 7));
     int loop = -1, access = -1;
@@ -213,6 +216,22 @@ void gather(MapState& M, float sea) {
             r.box = glm::vec4(lo, hi);
             extent.push_back(lo); extent.push_back(hi);
             M.roads.push_back(std::move(r));
+        }
+        // The summit pass is cut into the height grid. Its surveyed centreline
+        // belongs on both maps, but it is not a through route for traffic.
+        if (const auto& points = volcano::route(); points.size() >= 2) {
+            MapRoad pass;
+            pass.cls = wm::RoadClass::Lane;
+            pass.width_m = 2.f*volcano::half_width;
+            glm::vec2 lo(1e9f), hi(-1e9f);
+            for (const auto& q : points) {
+                const glm::vec2 p(q.x,q.z);
+                pass.p.push_back(p);
+                lo = glm::min(lo,p); hi = glm::max(hi,p);
+            }
+            pass.box = glm::vec4(lo,hi);
+            extent.push_back(lo); extent.push_back(hi);
+            M.roads.push_back(std::move(pass));
         }
         // highways drawn last (on top at a junction)
         std::stable_sort(M.roads.begin(), M.roads.end(), [](const MapRoad& a, const MapRoad& b) { return int(a.cls) > int(b.cls); });
@@ -824,7 +843,8 @@ void VulkanEngine::draw_minimap() {
     // other players
     if (net_) for (const net::RemotePlayer& rp : net_->players()) {
         if (!rp.fresh || rp.id==net_->id()) continue;
-        const auto m=wm::contact(glm::vec2(rp.state.px,rp.state.pz)-me,rp.state.yaw,f,k,glm::vec2(R-12*s),true);
+        const auto remote=net::local_position(rp.state);
+        const auto m=wm::contact(glm::vec2(remote.px,remote.pz)-me,remote.yaw,f,k,glm::vec2(R-12*s),true);
         const float d=glm::length(m.offset);
         const auto offset=d<.001f ? glm::vec2(0,-16*s) : m.offset*std::max(1.f,16*s/d);
         player_marker(dl,{o.x+offset.x,o.y+offset.y},m,.98f*s,1.f);
@@ -1031,8 +1051,9 @@ void VulkanEngine::build_map_ui() {
     std::vector<glm::vec4> tags;
     if (net_) for (const net::RemotePlayer& rp : net_->players()) {
         if (!rp.fresh || rp.id==net_->id()) continue;
-        const glm::vec2 w(rp.state.px,rp.state.pz);
-        const auto m=wm::contact(w-V.centre,rp.state.yaw,{0,-1},1.f/V.mpp,{mid.x-24*s,mid.y-72*s},false);
+        const auto remote=net::local_position(rp.state);
+        const glm::vec2 w(remote.px,remote.pz);
+        const auto m=wm::contact(w-V.centre,remote.yaw,{0,-1},1.f/V.mpp,{mid.x-24*s,mid.y-72*s},false);
         const ImVec2 q(mid.x+m.offset.x,mid.y+m.offset.y);
         const std::string name=rp.name.empty() ? "Player "+std::to_string(rp.id) : rp.name;
         const float range=glm::distance(w,me);
@@ -1133,7 +1154,7 @@ void VulkanEngine::build_map_ui() {
         dl->AddText(fb, 44.0f * s, p0, white, "MAP");
         char b[96];
         const glm::vec2 cw = wm::to_world(V, glm::vec2(cursor.x - mid.x, cursor.y - mid.y));
-        std::snprintf(b, sizeof(b), "%s   %.0f E  %.0f S", net_ && !net_->players().empty() ? "THE WORLD GOES ON" : "GAME PAUSED", double(cw.x), double(cw.y));
+        std::snprintf(b, sizeof(b), "%s   %.0f E  %.0f S", net_ && net_->shared() ? "THE WORLD GOES ON" : "GAME PAUSED", double(cw.x), double(cw.y));
         dl->AddText(fs, 16.0f * s, ImVec2(p0.x + 2.0f * s, p0.y + t.y + 8.0f * s), dim, b);
         if (!home) dl->AddText(fs, 16.0f * s, ImVec2(p0.x + 2.0f * s, p0.y + t.y + 30.0f * s), white, "YOU ARE FAR FROM THIS COUNTRY");
     }

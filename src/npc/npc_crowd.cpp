@@ -1,6 +1,7 @@
 // npc_crowd.cpp - The NPC engine's crowd: fear, running, hiding, gathering round a body.
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
+#include "npc/escape_plan.h"
 
 namespace vibe::npc {
 
@@ -21,7 +22,7 @@ void World::Impl::crowd_set(Agent& a, Mood m) {
     if (m == a.mood) return;
     const int me = int(&a - agents.data());
     clog << "person " << me << " (" << role_name(a.role) << ") " << mood_name(a.mood) << " -> " << mood_name(m) << " fear " << int(a.fear * 100.0f + 0.5f) << "%\n";
-    a.mood = m; a.mood_t = 0.0f; a.manner = 0;
+    a.mood = m; a.mood_t = 0.0f; a.manner = 0; a.stuck_t=0;
     if (m == Mood::Flee && a.taken) crowd_flee(a);
     if (m != Mood::Gather) { a.body = 0; a.ring = -1; }
 }
@@ -51,70 +52,141 @@ void World::Impl::crowd_resume(Agent& a) {
 }
 
 void World::Impl::crowd_flee(Agent& a) {
-    const int me = int(&a - agents.data());
-    a.route.clear(); a.free_run = false; a.safe = a.pos;
-    const glm::vec2 p(a.pos.x, a.pos.z), th(a.threat.x, a.threat.z);
-    glm::vec2 away = p - th; const float dthr = glm::length(away);
-    away = dthr > 0.1f ? away / dthr : glm::vec2(-std::sin(a.yaw), std::cos(a.yaw));
-    const float off = (crowd::hash01(uint32_t(me), uint32_t(n_threats)) - 0.5f) * 1.3f;
-    const glm::vec2 way(away.x * std::cos(off) - away.y * std::sin(off), away.x * std::sin(off) + away.y * std::cos(off));
-    const int here = nearest_node(a.pos, a.zone ? int(a.zone) : -1);
-    if (here >= 0 && glm::distance(glm::vec2(nodes[size_t(here)].p.x, nodes[size_t(here)].p.z), p) < 12.0f) {
-        const uint8_t z = nodes[size_t(here)].zone;
-        std::vector<std::pair<float, int>> cand;
-        for (size_t i = 0; i < nodes.size(); ++i) {
-            if (nodes[i].zone != z) continue;
-            const glm::vec2 q(nodes[i].p.x, nodes[i].p.z);
-            const float dn = glm::distance(q, p);
-            if (dn < 6.0f || dn > 90.0f) continue;
-            const float dq = glm::distance(q, th);
-            if (dq < dthr + 6.0f) continue;
-            const glm::vec2 dir = (q - p) / dn;
-            if (glm::dot(dir, away) < -0.1f) continue;
-            cand.push_back({ dq - 0.5f * dn + 8.0f * glm::dot(dir, way), int(i) });
-        }
-        std::sort(cand.begin(), cand.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
-        if (cand.size() > 4) cand.resize(4);
-        if (hearing) {
-            // (one probe per place and threat a step, shared: npc_impl.h flee_heard)
-            if (flee_heard_step != steps || flee_heard_from != a.threat || flee_heard.size() != nodes.size()) {
-                flee_heard.assign(nodes.size(), -1.0f); flee_heard_from = a.threat; flee_heard_step = steps;
+    const auto me=uint32_t(&a-agents.data());
+    const bool retry=a.stuck_t>=1.f;
+    escape::Choice plan(a.pos,a.threat,a.yaw,me,uint32_t(n_threats)+uint32_t(retry));
+    const auto p=plan.start;
+    const int here=nearest_node(a.pos,a.zone ? int(a.zone) : -1);
+    int blocked=-1;
+    if (retry) {
+        plan.claim(a.safe,escape::flat(a.safe)-p);
+        for (auto i=a.route.rbegin();i!=a.route.rend();++i)
+            if (*i!=here) { blocked=*i; break; }
+    }
+    a.route.clear(); a.free_run=false; a.safe=a.pos;
+    for (const Agent& other:agents) {
+        if (&other==&a || !other.taken || other.hidden || other.gone>0 ||
+            (other.mood!=Mood::Flee && other.mood!=Mood::Hide)) continue;
+        const auto d=other.pos-a.pos;
+        if (glm::dot(d,d)>30.f*30.f) continue;
+        if (other.mood==Mood::Hide) plan.claim(other.pos);
+        else {
+            glm::vec2 heading=escape::flat(other.safe)-escape::flat(other.pos);
+            for (auto i=other.route.rbegin();i!=other.route.rend();++i) {
+                const auto leg=escape::flat(nodes[*i].p)-escape::flat(other.pos);
+                if (glm::dot(leg,leg)>1.f) { heading=leg; break; }
             }
-            for (auto& c : cand) {
-                float& heard = flee_heard[size_t(c.second)];
-                if (heard < 0.0f && probes_left > 0) { heard = hearing(a.threat, nodes[size_t(c.second)].p + glm::vec3(0.0f, 1.6f, 0.0f)); ++n_probes; --probes_left; }
-                if (heard > 0.0f) c.first += 0.8f * std::min(heard, 30.0f);      // (none left this step: chosen by the way alone)
-            }
+            plan.claim(other.safe,heading);
         }
-        std::sort(cand.begin(), cand.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
-        for (const auto& c : cand) {
-            std::vector<int> r = route(here, c.second);
-            if (r.empty()) continue;
-            a.route = r;
-            if (glm::distance(a.pos, nodes[size_t(here)].p) > 0.5f) a.route.push_back(here);
-            a.safe = nodes[size_t(c.second)].p;
+        if (plan.count==int(plan.claims.size())) break;
+    }
+    // Probe at crouching head height. Sites share the result across
+    // runners from the same threat. Keep the existing per-step budget.
+    int queries=0;
+    auto shelter=[&](glm::vec3 at) {
+        if ((!cover && !hearing) || probes_left<=0 || queries>=6) return -1.f;
+        ++queries; ++n_probes; --probes_left;
+        const auto head=at+glm::vec3(0,1.08f,0);
+        if (cover) return cover(a.threat,head) ? 29.f : 0.f;
+        return std::clamp(hearing(a.threat,head),0.f,29.f);
+    };
+    if (a.role==Commuter && size_t(a.cm_stop)<bus_stops.size() && ground_h) {
+        const auto& stop=bus_stops[a.cm_stop];
+        const escape::Platform platform(stop.kerb,stop.fwd);
+        if (platform.near_stop(p)) {
+            float best=-1e9f;
+            for (float side : {-1.f,1.f}) for (float out : {6.f,10.f,15.f}) {
+                const auto goal=platform.world(side*out,4.f+out*.6f);
+                const auto turn=platform.world(side*4.f,1.f);
+                if (plan.exposure(p,turn)>1.5f || plan.exposure(turn,goal)>1.5f ||
+                    (ground_ok && !ground_ok(goal.x,goal.y))) continue;
+                if (std::any_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){
+                    return b.crosses(p,turn) || b.crosses(turn,goal);
+                })) continue;
+                const glm::vec3 at(goal.x,ground_h(goal.x,goal.y),goal.y);
+                if (!std::isfinite(at.y) || (solid && solid(at,.3f))) continue;
+                const float score=plan.score(goal,turn-p,glm::distance(p,turn)+glm::distance(turn,goal))
+                                +std::max(0.f,shelter(at));
+                if (score>best) { best=score; a.free_run=true; a.safe=at; }
+            }
             return;
         }
-        return;                                            // (nowhere: hides where it is)
+    }
+    if (here>=0 && glm::distance(escape::flat(nodes[here].p),p)<12.f) {
+        if (flee_heard_step!=steps || flee_heard_from!=a.threat || flee_heard.size()!=nodes.size()) {
+            flee_heard.assign(nodes.size(),-1.f);
+            flee_heard_from=a.threat; flee_heard_step=steps;
+        }
+        a.route=escape::route(nodes,here,plan,[&](int i) {
+            float& value=flee_heard[i];
+            if (value<0) value=shelter(nodes[i].p);
+            return std::max(0.f,value);
+        },blocked);
+        if (a.route.empty()) return;
+        a.safe=nodes[a.route.front()].p;
+        // A walker already partway along the chosen link should not first
+        // run back through the same junction as everybody else.
+        const auto anchor=escape::flat(nodes[here].p);
+        const auto edge=escape::flat(nodes[a.route.back()].p)-anchor;
+        const float u=glm::dot(p-anchor,edge)/std::max(.01f,glm::dot(edge,edge));
+        if (glm::distance(p,anchor)>.5f && !(u>0 && u<1 && glm::distance(p,anchor+edge*u)<.65f))
+            a.route.push_back(here);
+        return;
     }
     if (!ground_h) return;
-    a.free_run = true;
-    const float r = crowd::hash01(uint32_t(me), 91u) * 20.0f + 35.0f;
-    a.safe = glm::vec3(p.x + way.x * r, a.pos.y, p.y + way.y * r);
+    float best=-1e9f;
+    // Open ground has no links. Try both flanks, checking land and
+    // exclusion zones on the way as well as at the prospective refuge.
+    const float range=30.f+crowd::hash01(me,91u)*15.f;
+    for (float distance : {12.f,range}) for (float arc : {0.f,-.62f,.62f,-1.22f,1.22f}) {
+        const auto dir=escape::rotate(plan.away,arc);
+        const auto goal=p+dir*distance;
+        if (std::any_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.crosses(p,goal);})) continue;
+        bool clear=true;
+        if (ground_ok) for (float step=0;step<distance;step+=4.f) {
+            const auto sample=goal-dir*step;
+            if (!ground_ok(sample.x,sample.y)) { clear=false; break; }
+        }
+        if (!clear) continue;
+        const glm::vec3 at(goal.x,ground_h(goal.x,goal.y),goal.y);
+        if (!std::isfinite(at.y) || (solid && solid(at,.3f))) continue;
+        const float score=plan.score(goal,dir,distance)+std::max(0.f,shelter(at));
+        if (score>best) { best=score; a.free_run=true; a.safe=at; }
+    }
 }
 
 bool World::Impl::crowd_run_free(Agent& a, glm::vec3 to, float dt, float v) {
     glm::vec2 p(a.pos.x, a.pos.z);
     const glm::vec2 d = glm::vec2(to.x, to.z) - p;
     const float dl = glm::length(d);
-    if (dl < (v > 2.0f ? 1.5f : 0.35f)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
+    if (dl < (v > 2.0f ? 0.45f : 0.35f)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
     glm::vec2 dir;
-    if (!free_heading(p,{to.x,to.z},6.f,dir)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
+    float reach=std::min(6.f,dl);
+    bool on_platform=false;
+    if (a.mood==Mood::Flee && a.role==Commuter && size_t(a.cm_stop)<bus_stops.size()) {
+        const auto& stop=bus_stops[a.cm_stop];
+        const escape::Platform platform(stop.kerb,stop.fwd);
+        if (platform.near_stop(p)) {
+            const auto leg=platform.waypoint(p,escape::flat(to))-p;
+            reach=glm::length(leg);
+            dir=leg/std::max(.001f,reach);
+            on_platform=true;
+        }
+    }
+    if (!on_platform && !free_heading(p,{to.x,to.z},reach,dir)) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
     // Use the same avoidance, turn acceleration and stride feedback
     // off the path as on it. The terrain still owns the final foot height.
     bool arrived=false;
-    walk_toward(a,a.pos+glm::vec3(dir.x,0,dir.y)*std::min(6.f,dl),dt,arrived,-1.f,
+    walk_toward(a,a.pos+glm::vec3(dir.x,0,dir.y)*reach,dt,arrived,-1.f,
                 std::min(v,.4f+dl*1.5f));
+    if (on_platform) {
+        const auto& stop=bus_stops[a.cm_stop];
+        const escape::Platform platform(stop.kerb,stop.fwd);
+        const auto next=platform.constrain(p,escape::flat(a.pos));
+        a.pos.x=next.x; a.pos.z=next.y;
+        a.speed=a.walk_v=std::min(a.speed,glm::distance(p,next)/std::max(.001f,dt));
+        if (a.speed<.04f) a.pose=Pose::Stand;
+    }
     p={a.pos.x,a.pos.z};
     if (ground_h) a.pos.y=stop_floor(p,ground_h(p.x,p.y));
     a.style=0;
@@ -166,15 +238,26 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
         break;
     case Mood::Flee: {
         const float v = run_speed(a);
+        // Brief, staggered shoulder check on the side of the sound.
+        const float glance=.6f+1.4f*crowd::hash01(uint32_t(&a-agents.data()),37u);
+        a.manner=0;
+        if (a.mood_t>=glance && a.mood_t<glance+.46f && a.speed>2.f)
+            a.manner=glm::dot(to_th,glm::vec2(std::cos(a.yaw),std::sin(a.yaw)))>0 ? 2 : 3;
         bool there = false;
         if (!a.route.empty()) {
             bool arrived = false;
-            walk_toward(a, nodes[size_t(a.route.back())].p, dt, arrived, 0.8f, v);
+            const auto target=nodes[size_t(a.route.back())].p;
+            const bool final=a.route.size()==1;
+            const float remain=glm::distance(escape::flat(a.pos),escape::flat(target));
+            const float pace=final ? std::min(v,std::sqrt(std::max(0.f,10.f*(remain-.2f)))) : v;
+            walk_toward(a,target,dt,arrived,final ? .35f : .8f,pace);
             if (arrived) { a.at_node = a.route.back(); a.route.pop_back(); there = a.route.empty(); }
         } else if (a.free_run) there = crowd_run_free(a, a.safe, dt, v);
         else there = true;
         // (held up - a car, a wall, a crowd in a doorway - for kFleeStuck s: it hides where it is)
+        const float before=a.stuck_t;
         a.stuck_t = a.speed < 0.4f ? a.stuck_t + dt : 0.0f;
+        if (!there && before<1.f && a.stuck_t>=1.f) crowd_flee(a);
         if (a.stuck_t > crowd::kFleeStuck) { there = true; clog << "person " << int(&a - agents.data()) << " cannot run on: hides where it is\n"; }
         if (there) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; a.route.clear(); a.free_run = false; a.stuck_t = 0.0f; crowd_set(a, Mood::Hide); }
         break; }
@@ -267,6 +350,13 @@ void World::Impl::crowd_threats() {
             a.fear = crowd::add_fear(a.fear, f); a.since = 0.0f; a.threat = t.pos;
             if (f >= crowd::kFlee) { a.close_t = 0.0f; a.numb = 0.0f; }      // (close: it counts, used to it or not)
             const Mood m = crowd::react(a.fear, a.mood == Mood::Gather ? Mood::Calm : a.mood);
+            // Another shot from behind the same wall renews the fear
+            // without making the person abandon a good hiding place.
+            if (a.mood==Mood::Hide && m==Mood::Flee && t.kind==ThreatKind::Shot &&
+                cover && probes_left>0 && near[k].first>4.f) {
+                ++probes; --probes_left;
+                if (cover(t.pos,a.pos+glm::vec3(0,1.08f,0))) continue;
+            }
             if (m != a.mood && !(a.mood == Mood::Gather && m == Mood::Calm)) crowd_set(a, m);
             else if (a.mood == Mood::Flee && a.taken && glm::distance(was, t.pos) > 15.0f) crowd_flee(a);      // (from somewhere else now)
         }

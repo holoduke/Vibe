@@ -177,7 +177,7 @@ TEST_CASE("A banked wing survives a player delta and a change of pilot", "[parac
     net::send_wing(s,d.wing);
     REQUIRE(s.wing.active);
     const auto cur = net::pack_state(s);
-    STATIC_REQUIRE(sizeof(cur) == 48);
+    STATIC_REQUIRE(sizeof(cur) == 50);
     auto falling = cur;
     falling.seat = 0;
     CHECK_FALSE(net::ps_carry_right(falling,cur,0,180,2));

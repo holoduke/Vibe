@@ -16,6 +16,9 @@ n=$1; at=$2; shift; shift
 he=(); ce=(); late=0; again=0; exe=build/vibe.exe; hh=VIBE_TEST_HOLD=1; ch=VIBE_TEST_HOLD=1
 for a in "$@"; do
   case "$a" in
+    # Two hidden windows can block each other in the frame-generation
+    # presenter. Use native frames for paired network measurements.
+    VIBE_TEST_HIDE=1) he+=("$a" VIBE_TEST_NO_UPSCALER=1); ce+=("$a" VIBE_TEST_NO_UPSCALER=1);;
     H:*) he+=("${a#H:}");;
     C:*) ce+=("${a#C:}");;
     C+*) late=${a#C+};;

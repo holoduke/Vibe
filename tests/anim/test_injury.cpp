@@ -504,6 +504,40 @@ TEST_CASE("The near arm guards first and yields to contact and recovery", "[anim
     CHECK(reach(.55f,true,0)==glm::vec3(0));
 }
 
+TEST_CASE("Evasive loading lowers the hips without sliding the support feet", "[anim][pedestrian]") {
+    fx::SetFixture f;
+    const auto& rig=f.set.runtime->rig();
+    for (float side : {-1.f,1.f}) {
+        CharacterAnimator idle(f.set), dodging(f.set);
+        CharacterAnimationInput in;
+        in.held=HeldItem::None;
+        in.dt=1.f/60.f;
+        in.grounded=true;
+        for (int tick=0;tick<36;++tick) {
+            in.traffic={};
+            idle.update(in);
+            if (tick>=28) {
+                in.traffic.weight=float(tick-27)/8.f;
+                in.traffic.time=float(tick-27)*in.dt;
+                in.traffic.prepare=.18f;
+                in.traffic.urgency=.55f;
+                in.traffic.side=side;
+                in.traffic.danger={0,1};
+            }
+            dodging.update(in);
+        }
+        auto delta=[&](Role role) {
+            const int j=rig[role];
+            return glm::vec3(dodging.model()[j][3])-glm::vec3(idle.model()[j][3]);
+        };
+        CHECK(delta(Role::Hips).y<-.06f);
+        CHECK(delta(Role::Hips).x*side<-.025f);
+        CHECK(glm::length(delta(Role::LeftFoot))<.015f);
+        CHECK(glm::length(delta(Role::RightFoot))<.015f);
+        CHECK(dodging.debug().invalid_poses==0);
+    }
+}
+
 TEST_CASE("A walker can brace or look back in each traffic pose without stretching the rig", "[anim][pedestrian][injury]") {
     fx::SetFixture f;
     const auto& rig=f.set.runtime->rig();
@@ -520,6 +554,9 @@ TEST_CASE("A walker can brace or look back in each traffic pose without stretchi
             in.position+=in.velocity*in.dt;
             in.traffic={std::min({1.f,tick/6.f,(35-tick)/12.f}),side,uint8_t(style),contact};
             in.traffic.time=tick*in.dt;
+            in.traffic.prepare=contact ? 0.f:.16f;
+            in.traffic.urgency=.8f;
+            in.traffic.danger={0,1};
             in.traffic.impulse={side*1.3f,style%2 ? 2.f:-2.f};
             a.update(in);
             REQUIRE(a.debug().invalid_poses==0);

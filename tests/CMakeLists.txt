@@ -22,12 +22,14 @@ add_executable(vibe_tests
     test_settings_migrate.cpp
     test_settings_io.cpp
     test_upscale_inputs.cpp
+    test_frame_safety.cpp
     test_join_state.cpp
     test_spirv_layout.cpp
     test_hooks.cpp
     test_foot_height.cpp
     test_door.cpp
     test_terrain_keep.cpp
+    test_volcano.cpp
     test_npc.cpp
     test_walk_path.cpp
     test_medic.cpp

@@ -73,6 +73,9 @@ class Server {
     void attach(npc::Quarry* q) { quarry_ = q; }
     void attach(npc::TaxiSim* t) { taxi_ = t; }
     void attach(npc::Works* w) { works_ = w; }
+    // A LAN successor already has the level, road network and fleets attached.
+    std::vector<uint8_t> checkpoint(const npc::World& world) const;
+    bool take_over(npc::World& world, std::vector<uint8_t> data);
     // The height a car stands on at (x, z) (the flares are laid on it). Without: the incident's own height.
     void set_ground(std::function<float(float, float)> car_ground) { ground_ = std::move(car_ground); }
     // The sea the sharks swim in (none: no sharks).

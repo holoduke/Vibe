@@ -5,6 +5,7 @@
 #include "engine/platform_carry.h"
 #include "game/collision.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include "engine/net/shared_scene.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -205,6 +206,7 @@ struct Fleet {
     Vessel boats[2];
     bool active=false;
     int tick=0;
+    double next_send=-1.;
     int rider=-1;
     vec3 carried{};
     explicit Fleet(vec3 origin):base(origin) { reset(); }
@@ -242,6 +244,41 @@ struct Fleet {
         auto body=boats[i].body;
         body[3]-=glm::vec4(base,0);
         return glm::translate(body,-boats[i].berth);
+    }
+    net::Moorings capture(PhysicsWorld& world,double ms) const {
+        net::Moorings packet;
+        packet.stamp=uint32_t(ms);
+        static_assert(links==12);
+        for (int i=0;i<2;++i) {
+            const auto& b=boats[i]; auto& h=packet.hulls[i];
+            h.pos=vec3(b.body[3]); h.rotation=glm::normalize(glm::quat_cast(b.body));
+            world.body_motion_h(b.handle,h.velocity,h.spin);
+            for (int j=0;j<2;++j) std::copy_n(b.lines[j].p.begin(),links+1,h.rope[j]);
+        }
+        return packet;
+    }
+    void reconcile(PhysicsWorld& world,const net::Moorings& packet,double ms,float dt) {
+        const float age=net::scene_age(ms,packet.stamp);
+        if (!active || age>.5f || age<-.2f) return;
+        for (int i=0;i<2;++i) {
+            auto& b=boats[i]; const auto& h=packet.hulls[i];
+            if (glm::distance(h.pos,base+b.berth)>20.f) continue;
+            const float lead=glm::clamp(age,0.f,.2f);
+            const auto target=h.pos+lead*h.velocity;
+            const float mix=glm::distance(target,vec3(b.body[3]))>1.f?1.f:1.f-std::exp(-dt*20.f);
+            const vec3 pos=glm::mix(vec3(b.body[3]),target,mix);
+            auto rotation=h.rotation;
+            if (glm::length(h.spin)>1e-4f) rotation=glm::angleAxis(lead*glm::length(h.spin),glm::normalize(h.spin))*rotation;
+            auto q=glm::normalize(glm::slerp(glm::quat_cast(b.body),rotation,mix));
+            world.set_body_pose_h(b.handle,pos,q,true);
+            vec3 v{},w{};
+            if (world.body_motion_h(b.handle,v,w)) world.set_body_motion_h(b.handle,glm::mix(v,h.velocity,mix),glm::mix(w,h.spin,mix));
+            b.body=glm::mat4_cast(q); b.body[3]=glm::vec4(pos,1);
+            for (int j=0;j<2;++j) for (int k=1;k<=links;++k) {
+                auto& node=b.lines[j].p[k];
+                node=glm::mix(node,h.rope[j][k]+(float(k)/links)*lead*h.velocity,mix);
+            }
+        }
     }
     mat4 rope(int index) const {
         const auto& b=boats[index/(2*links)];

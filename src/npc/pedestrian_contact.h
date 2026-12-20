@@ -127,11 +127,14 @@ inline uint32_t reaction_seed(uint32_t id) {
 // Facing away reduces the available time, even at the same distance.
 inline float reaction_window(uint32_t who,float facing,float speed) {
     const uint32_t h=reaction_seed(who);
-    const float notice=.51f+.34f*float(h&255u)/255.f;
-    return notice*std::clamp(.72f+.47f*facing,.23f,1.f)*std::clamp(speed/3.f,.48f,1.f);
+    const float notice=.96f+.38f*float(h&255u)/255.f;
+    // Tyre and engine noise give some warning even when looking away.
+    const float sound=std::clamp((speed-3.f)/13.f,0.f,1.f);
+    return notice*std::clamp(.78f+.36f*facing,.34f,1.f)*std::clamp(speed/4.f,.38f,1.f)
+         + .20f*sound*std::clamp(.5f-.5f*facing,0.f,1.f);
 }
 inline game::TrafficStep avoidance(uint32_t who,glm::vec2 outward,glm::vec2 tangent,
-        float lateral,float width,float speed,bool touched) {
+        float lateral,float width,float speed,bool touched,float contact_time=-1.f) {
     const uint32_t h=reaction_seed(who);
     game::TrafficStep result;
     result.style=uint8_t((h>>8)%6);
@@ -145,7 +148,17 @@ inline game::TrafficStep avoidance(uint32_t who,glm::vec2 outward,glm::vec2 tang
     result.push=touched ? std::min(speed,3.8f)*.93f:0;
     result.pace=1.38f+variation*.86f+hurry*(touched ? 1.95f:2.68f);
     result.distance=std::clamp((width-std::abs(lateral)+.48f+variation*.48f)*std::sqrt(1+away*away),.55f,3.1f);
-    result.duration=result.distance/result.pace+.36f;
+    if (!touched && contact_time>=0.f) {
+        // Leave time for the 10 Hz pedestrian step and acceleration. A short
+        // warning compresses the wind-up instead of delaying the first step.
+        const float slack=contact_time-result.distance/result.pace-.18f;
+        result.urgency=std::clamp(1.f-2.4f*slack,0.f,1.f);
+        result.prepare=std::clamp(slack*.52f,.018f,.14f+.065f*variation);
+        result.pace+=.65f*result.urgency;
+        result.alternate=glm::normalize(-tangent*result.side+outward*away);
+        result.alternate_distance=std::clamp((width+std::abs(lateral)+.48f+variation*.48f)*std::sqrt(1+away*away),.55f,4.2f);
+    }
+    result.duration=std::max(result.prepare+result.distance/result.pace+.36f,contact_time+.22f);
     return result;
 }
 } // namespace vibe::hit

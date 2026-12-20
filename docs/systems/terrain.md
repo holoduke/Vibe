@@ -2,6 +2,33 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Mount Bruna
+
+The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 2000 m above the 20.9 m water datum. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.
+
+Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Keep them together when packaging a release.
+
+- `bruna.vgeo` contains a raw DEFLATE stream of two RGBA8 images. The 2305 × 2305 field has 3 m spacing from (−7140, 108). RG stores height in 1/32 m units, B stores the distance to the pass in eighths of a metre, widened to cover the turnaround and parking apron and A blends into the old island. The 1024 × 1024 material stores clinker relief, oxidation, grit and joint coverage.
+- `bruna.route` is the pass centreline in x, height, z order. The map, radar, streamed guardrails and test driver share this survey. The pass is a dead end for player vehicles. Commuters stay on the ring.
+
+`engine/volcano.cpp` and `shaders/volcano.glsl` apply the field before the existing highway shelf so that the ring owns the join. Scene bindings 81 and 82 hold the grid and the repeating material. Read the grid at level zero and decode the linearly filtered height bytes together. Both tyre contact and terrain patches follow the same road cut. The rock and plant placement tests reserve the shoulders.
+
+The `[volcano]` tests check the crater, water datum, road continuity, grades and crossfall. With the vehicle test driver, `VIBE_TEST_DRIVE=road:bruna:9:2387:2411` follows a bend starting at survey point 2387. The arguments are target speed in metres per second, first station and exclusive end station.
+
+## Standing dead trees on Bruna
+
+The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the leafless spruce and oak models on Mount Bruna. Each spot can hold one tree. [The slope rule](../../src/engine/bruna_trees.h) favours gentler ledges and varies the density in patches roughly 32 and 128 metres across. Trees become smaller and sparser uphill, disappearing by 1430 m above sea level. The pass has at least 12 m of clearance from its centreline. The live forest mask and undergrowth keep their normal treeline.
+
+The stream, tree shadows and rendering measure the camera height against the mountain surface, capped at the upper limit of the dead stands. That keeps trunk collision active near a driver on the pass. The `[volcano]` tests sample the survey, compare three elevation bands and check the height used for collision and detail.
+
+## Bruna Lookout
+
+The east shoulder below the rim has a level parking terrace at (−2520, 1673.125, 3195), about 1652 m above sea level. The pass continues uphill from the turnout near survey station 3527. The home map has a parking marker and the Location menu puts the visitor on the central crossing. The binocular viewers are scenery.
+
+[Bruna.cs](../../tools/volcano/Bruna.cs) shapes short gullies into the older slopes and blends the terrace into the road crown. The surveyed height, collision surface and pavement mask are baked together. Both tyre grip and tyre effects use the mask. The same guardrail segments are omitted from drawing and collision across the entrance. The [ground shader](../../shaders/volcanic_ground.glsl) exposes layers in steep faces and suppresses lane wear inside the lot.
+
+After a terrain change, run the terrain bake first. Then run Blender in background mode with [make_lookout.py](../../tools/volcano/make_lookout.py) to seat the rocks on the new survey and regenerate the meshes, sidecar and paint. Ship the whole [bruna_lookout](../../assets/places/bruna_lookout/) package with the world files. Its 14 ordinary bays can receive parked cars. The two accessible spaces face the step-free crossing.
+
 ## Local solar time and planetary night
 
 `planet_sun.h` defines the celestial pole, east and the noon meridian in the planet's frame. The sun direction setting turns all three about home's vertical. `environment.cpp` uses that basis for the sun and moon, then projects each into the player's chart. The HUD, pause screen and time controls display local solar time. It advances four minutes per degree east, wraps at midnight and uses home time at the poles. The slider, weather presets, saves and network still use the home clock. Setting the day length to zero holds that clock while travel still changes local time.

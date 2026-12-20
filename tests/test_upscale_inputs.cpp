@@ -106,6 +106,38 @@ TEST_CASE("upscale: use timed present counts across focus and mode changes", "[u
     CHECK(rate.fps == Approx(1.6f));
 }
 
+TEST_CASE("upscale inputs: the sub-pixel sequence covers the pixel and averages to its centre", "[upscale]") {
+    using namespace upscale_inputs;
+    const float w = 1280.0f, h = 720.0f;
+    double sx = 0.0, sy = 0.0;
+    int left = 0, top = 0;
+    for (uint64_t f = 0; f < 16; ++f) {
+        const V2 j = jitter_ndc(f, 16, 1.0f, w, h);
+        const V2 p = jitter_pixels(j.x, j.y, w, h);       // in render pixels
+        CHECK(std::abs(p.x) <= 0.5f);                     // never leaves the pixel
+        CHECK(std::abs(p.y) <= 0.5f);
+        sx += p.x; sy += p.y;
+        left += p.x < 0.0f; top += p.y < 0.0f;
+    }
+    CHECK(std::abs(sx / 16.0) < 0.04);                    // the resolved picture does not shift
+    CHECK(std::abs(sy / 16.0) < 0.04);
+    CHECK(left >= 7); CHECK(left <= 9);                   // both halves of the pixel are sampled
+    CHECK(top >= 6); CHECK(top <= 10);
+    // the sequence repeats, strength scales it, strength 0 is no offset at all
+    CHECK(jitter_ndc(3, 16, 1.0f, w, h).x == jitter_ndc(19, 16, 1.0f, w, h).x);
+    CHECK(jitter_ndc(3, 16, 0.5f, w, h).y == Approx(0.5f * jitter_ndc(3, 16, 1.0f, w, h).y));
+    CHECK(jitter_ndc(3, 16, 0.0f, w, h).x == 0.0f);
+    // an SDK upscaler: longer the more it enlarges
+    CHECK(jitter_phases(1280.0f, 1280.0f) == 8);
+    CHECK(jitter_phases(2560.0f, 1280.0f) == 32);
+    CHECK(jitter_phases(2560.0f, 100.0f) == 64);
+    // the built-in TAA moves the projection only as the resolving pass, and only when asked
+    CHECK(taa_jitter_on(true, 1.0f, true));
+    CHECK_FALSE(taa_jitter_on(false, 1.0f, true));
+    CHECK_FALSE(taa_jitter_on(true, 0.0f, true));
+    CHECK_FALSE(taa_jitter_on(true, 1.0f, false));        // TAAU
+}
+
 TEST_CASE("upscale inputs: FSR finds a moving pixel's history where the pixel was", "[upscale]") {
     using namespace upscale_inputs;
     const float w = 1280.0f, h = 720.0f;

@@ -254,6 +254,7 @@ using uint = uint32_t;
 using std::min;
 using std::max;
 #include "../shaders/lighting_budget.glsl"
+#include "../shaders/canopy_reuse.glsl"
 using vec2 = glm::vec2;
 using std::sqrt;
 #include "../shaders/gbuffer_material.glsl"
@@ -439,4 +440,12 @@ TEST_CASE("Distant canopy AO reuses only a fully open hemisphere", "[lighting]")
     REQUIRE(canopy_far_samples(true, true, 90, 70) == 4);
     REQUIRE(canopy_far_samples(true, true, 90, 90) == 2);
     REQUIRE(canopy_far_samples(true, false, 120, 90) == 2);
+}
+
+TEST_CASE("A swaying plant keeps its bounce-light cell, a moving object does not", "[lighting][gicache]") {
+    using namespace lighting_policy;
+    CHECK(cache_place(false, false));
+    CHECK(cache_place(false, true));
+    CHECK(cache_place(true, true));
+    CHECK_FALSE(cache_place(true, false));
 }

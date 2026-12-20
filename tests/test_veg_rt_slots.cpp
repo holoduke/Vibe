@@ -158,6 +158,20 @@ TEST_CASE("winter selects branch-only shapes only for broadleaf card meshes") {
         CHECK_FALSE(winter_shape(species, 120, 240));
 }
 
+TEST_CASE("the winter branches' structures are there before the trees turn bare and not in summer", "[tlas]") {
+    CHECK_FALSE(winter_bank_wanted(0.0f, false));       // summer: nothing held
+    CHECK_FALSE(winter_bank_wanted(0.0f, true));        // ... and given back
+    // asked for at every season weight that can show bare trees, and with room before it (the build is not waited for)
+    for (float w = 0.0f; w <= 1.0f; w += 0.01f)
+        if (bare(w)) { CHECK(winter_bank_wanted(w, false)); CHECK(winter_bank_wanted(w, true)); }
+    CHECK(winter_bank_wanted(0.5f - 0.15f, false));
+    // a season that hovers does not build and free it again and again
+    CHECK(kWinterBankOut < kWinterBankIn);
+    const float mid = 0.5f * (kWinterBankIn + kWinterBankOut);
+    CHECK_FALSE(winter_bank_wanted(mid, false));
+    CHECK(winter_bank_wanted(mid, true));
+}
+
 namespace {
 #include "../shaders/snow_exposure.glsl"
 }

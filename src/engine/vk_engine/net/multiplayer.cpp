@@ -22,6 +22,7 @@
 #include "engine/vk_engine/state/jeep.h"      // (the cars' keys: a passenger's car by its key)
 #include "engine/vk_engine/state/people.h"    // (a player on a MetaHuman body: kBuildMh)
 #include "engine/net/net.h"
+#include "engine/net/planet_position.h"
 #include "engine/net/crowd_lod.h"
 #include "engine/net/net_anim.h"
 #include "engine/net/join_state.h"
@@ -140,6 +141,7 @@ void VulkanEngine::mp_update(float dt) {
     // Laser selection was retired. Use its low-bit slot for the Rook and
     // preserve all six passenger hint bits, including cars 32 to 63.
     const int held_slot = holstered_ ? 3 : weapon_ == 4 ? 0 : std::min(weapon_,2);
+    ls.pistol = !holstered_ && weapon_ == 3;
     ls.weapon = uint8_t(held_slot | ((jeep_ride_ >= 0 ? jeep_ride_ + 1 : 0) << 2));
     ls.ride_key = jeep_ride_ >= 0 && size_t(jeep_ride_) < jeep_all_.size() ? jeep_all_[size_t(jeep_ride_)]->net_key : 0;      // (protocol 37: which car, by its key - the number above is only a hint)
     // The movement keys: what this player wants, so others can predict starts, stops and turns as the controller will make them.
@@ -168,7 +170,17 @@ void VulkanEngine::mp_update(float dt) {
     // at the frame's time, and others are drawn where they were at a time that advances by
     // exactly this frame's step: a few milliseconds of difference, changing from frame to
     // frame, moved a car at 100 km/h back and forth by 6 - 13 cm on the other screen.
+    net::change_chart(ls, globe::current(), true);
     net_->update(frame_clock_s_ > 0.0 ? frame_clock_s_ : glfwGetTime(), ls, !solo_event_active());
+    net::PlayerState adjust;
+    if (net_->take_correction(adjust) && !jumped && !ls.ride_key && player_.on_ground && !fly_mode_) {
+        adjust=net::local_position(adjust);
+        const glm::vec3 at(adjust.px,adjust.py,adjust.pz);
+        if(glm::distance(at,player_.position)<net::kTeleportDistance) {
+            player_.position=prev_player_position_=at;
+            player_.velocity={adjust.vx,adjust.vy,adjust.vz};
+        }
+    }
     // Retire the old connection before applying any replacement's first car.
     // Keep the parked pose and damage. Only the host takes over publishing it.
     const bool host = net_->role() == net::Role::Host;
@@ -214,7 +226,7 @@ void VulkanEngine::mp_update(float dt) {
     }
     // A hello can precede the first visible pose by many snapshots. Share the
     // world immediately, and encode it only once for a group joining together.
-    std::vector<uint8_t> join;
+    std::vector<std::vector<uint8_t>> join;
     for (const auto& p : net_->players()) {
         if (mp_->presence.contains(p.id)) continue;
         const auto slot = std::find_if(mp_->avatars.begin(), mp_->avatars.end(), [](const auto& a) { return !a.id; });
@@ -229,13 +241,12 @@ void VulkanEngine::mp_update(float dt) {
         else mp_->world_timer = 0;
         if (!npc_taken_.empty() && npc_taken_resend_ < 0) npc_taken_resend_ = 1.0f;
         if (join.empty()) {
-            srv_join_bytes(join);
+            std::vector<uint8_t> start;
+            srv_join_bytes(start);
             join_state::Extra x; air_join_collect(x); rbreak_join_collect(x);
-            const size_t room = net::Session::kMaxJoinBytes - std::min(join.size(), size_t(net::Session::kMaxJoinBytes));
-            const size_t told = join_state::write(x, join, room);
-            if (told < x.props.size()) log::warnf("[net] %zu of %zu fallen roadside things told to the late joiner (the block is full)", told, x.props.size());
+            join = join_state::pages(std::move(start), x, net::Session::kMaxJoinBytes);
         }
-        net_->send_join_state(p.id, join.data(), join.size());
+        for (const auto& page : join) net_->send_join_state(p.id, page.data(), page.size());
     }
     jeep_net_receive(dt);              // (and the others' are put where they are now)
 
@@ -266,18 +277,22 @@ void VulkanEngine::mp_update(float dt) {
             net_->send_event(e);
         }
     }
-    for (const net::Event& e : net_->take_events()) {
+    for (auto e : net_->take_events()) {
+        net::chart_event(e,false);
         if (e.kind == net::Event::Fire) {
             const glm::vec3 o(e.a[0], e.a[1], e.a[2]), d(e.b[0], e.b[1], e.b[2]);
             mp_->remote_shot = true;
             for (const auto& a : mp_->avatars) if (a.id == e.from && a.animator) shot_weapon_offset_ = &a.fire_offset;
             const bool rifle = e.v > 0.5f;                  // (Fire: v = 2 for the Rook, 1 for the rifle, 0 for the legacy laser)
             const bool shotgun = e.v == 2.f;
+            const bool pistol = e.v == 3.f;
+            mp_->remote_pistol = pistol;
             fire_projectile(o, d, rifle, shotgun);
+            mp_->remote_pistol = false;
             shot_weapon_offset_ = nullptr;
             mp_->remote_shot = false;
             if (audio_ && world_sound_ && shotgun) world_sound_->play_at(ClipID::RookBlast,o,1.f);
-            else if (audio_) { if (rifle) play_rifle_shot(o, false); else world_sound_->play_at(ClipID::Laser, o, 0.8f); }      // (the rifle: a machine gun, combat.cpp)
+            else if (audio_) { if (rifle) play_rifle_shot(o, false, pistol); else world_sound_->play_at(ClipID::Laser, o, 0.8f); }      // (the rifle: a machine gun, combat.cpp)
             for (auto& a : mp_->avatars) if (a.id == e.from) { a.recoil_t = kRecoilDuration; a.muzzle_t = kMuzzleFlashDuration; a.combat_t = 0.0f; }
             wanted_shot(e.from, o, d);                      // (WANTED: the host counts a client's shot near people - wanted_world.cpp)
         } else if (e.kind == net::Event::NpcFire || e.kind == net::Event::Wanted) {
@@ -379,7 +394,7 @@ void VulkanEngine::mp_update(float dt) {
         MpAvatar* av = &mp_->avatars[it->second.slot];
         av->present = p.fresh;
         if (!p.fresh) { av->drawn = false; av->fresh_pose = true; continue; }
-        av->st = p.state;
+        av->st = net::local_position(p.state);
         // (the car they ride in: by its key - net_state.h car_index_for; the sender's number is a hint. No car here
         //  with that key: not seated in another car)
         {
@@ -393,6 +408,7 @@ void VulkanEngine::mp_update(float dt) {
             const double wall = frame_clock_s_ * 1000.0 + (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count() - glfwGetTime() * 1000.0);
             log::infof("[cartruth] SH %.3f 900 %.3f %.3f %.3f %.2f 0 0", wall, double(av->st.px), double(av->st.py), double(av->st.pz), double(std::hypot(av->st.vx, av->st.vz)));
         }
+        av->pistol = av->st.pistol;
         av->st.weapon &= 3;
         if (av->st.weapon == 0) av->st.weapon = 4;
         av->teleported = av->teleported || p.teleported;
@@ -465,8 +481,9 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         in.body_rest = people_ ? people_->rest_of(player_mh_build(s.body)) : std::span<const glm::vec3>();      // (the gun is held by that body's own arms: character_animator.cpp arms)
         if (a.animator) {                   // (... and the same low ready, hip fire, recoil, sight and muzzle as the own third-person body: tps.cpp)
             const bool rifle_held = (s.weapon & 3) == 2 || s.weapon == 4;
-            if (s.weapon == 4 || a.animator->weapon.break_action) a.animator->weapon = anim::default_rifle();
+            a.animator->weapon = anim::default_rifle();  // Clear pistol grip and sight offsets, including when a seat changes.
             if (s.weapon == 4) anim::fit_rook(a.animator->weapon);
+            else if (s.pistol) held_pistol_def(a.animator->weapon);
             else held_weapon_def(a.animator->weapon, rifle_held, true);      // (2026-12-10: also the fore-end of the gun they hold - tps.cpp)
         }
         if (dying) in.dying = glm::clamp(a.dying_t / std::max(kDying, 1e-3f), 0.0f, 1.0f);
@@ -768,7 +785,7 @@ void VulkanEngine::mp_sync_world(float dt) {
     if (!client) mp_->host_tgt_valid = false;
     // (2026-12-05 late: THIS MACHINE'S OWN WORLD. A client's settings file keeps what it had before the session -
     //  mp_world_swap_own puts it in place while the file is written - and it comes back when the session ends)
-    if (!client && mp_->own_valid) {
+    if (!client && !host && mp_->own_valid) {
         const net::WorldState& o = mp_->own;
         rt_.weather_enabled = o.weather_on != 0;
         if (rt_.weather_preset != o.preset) wx_last_preset_ = -2;
@@ -851,7 +868,8 @@ void VulkanEngine::mp_on_local_fire(glm::vec3 origin, glm::vec3 dir, bool rifle)
     e.kind = net::Event::Fire; e.from = net_->id();
     e.a[0] = origin.x; e.a[1] = origin.y; e.a[2] = origin.z;
     e.b[0] = dir.x; e.b[1] = dir.y; e.b[2] = dir.z;
-    e.v = weapon_ == 4 ? 2.0f : rifle ? 1.0f : 0.0f;                     // which gun: the others draw and hear it
+    e.v = weapon_ == 3 ? 3.0f : weapon_ == 4 ? 2.0f : rifle ? 1.0f : 0.0f;                     // which gun: the others draw and hear it
+    net::chart_event(e,true);
     net_->send_event(e);
 }
 
@@ -889,6 +907,7 @@ bool VulkanEngine::mp_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
     avatar_wound(av,hit,bd,site);
     av.hit_pos = hit; av.hit_dir = bd; av.hit_power = std::min(e.v/kHitDamage,1.35f); av.hit_age = 0.f; av.combat_t = 0.f;
     ++av.hit_seq;
+    net::chart_event(e,true);
     net_->send_event(e);
     mp_->hitmark = .25f;
     return true;
@@ -922,7 +941,9 @@ void VulkanEngine::mp_hud() {
     }
     const int others = int(net_->players().size());
     char line[160];
-    if (others > 0) {
+    if (!others && net_->role()==net::Role::Client) {
+        std::snprintf(line, sizeof(line), "LAN: connected  |  1 player  |  ping %u ms", net_->ping_ms());
+    } else if (others > 0) {
         if (net_->role() == net::Role::Client)
             std::snprintf(line, sizeof(line), "LAN: %s  |  %d players  |  ping %u ms  |  kills %d", net_->role_name(), others + 1, net_->ping_ms(), mp_->kills);
         else

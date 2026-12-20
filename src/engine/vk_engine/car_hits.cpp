@@ -44,6 +44,7 @@
 #include "game/wanted.h"
 #include "npc/security.h"
 #include "engine/net/net.h"
+#include "engine/net/planet_position.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -336,6 +337,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                         e.a[0] = a.st.px; e.a[1] = a.st.py; e.a[2] = a.st.pz;
                         const glm::vec3 d = flat_dir(vel);
                         e.b[0] = d.x; e.b[1] = d.y; e.b[2] = d.z; e.v = glm::clamp(hit::car_damage(k.closing), 1.0f, net::kMaxHitDamage);
+                        net::chart_event(e,true);
                         net_->send_event(e);
                         break;
                     }
@@ -388,7 +390,10 @@ void VulkanEngine::car_hits_tick(float dt) {
             const glm::vec3 c(J.st.body * glm::vec4(0.0f, 0.0f, 0.5f * (z0 + z1), 1.0f));
             const glm::vec3 right = flat_dir(glm::vec3(J.st.body[0]), glm::vec3(1.0f, 0.0f, 0.0f)), fwd = flat_dir(-glm::vec3(J.st.body[2]));
             const Front fr = front_of_dir(J.dir, J.tune.mass);
-            const float reach=std::min(42.f,hl+hx+2.f+sp*.91f);
+            constexpr float warning=1.36f;
+            const float reach=std::min(72.f,hl+hx+2.f+(sp+7.f)*warning);
+            const glm::vec3 travel=flat_dir(cv), lateral_axis(-travel.z,0,travel.x);
+            const float span=hx*std::abs(glm::dot(right,lateral_axis))+hl*std::abs(glm::dot(fwd,lateral_axis));
             for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
                 const npc::View& v = npc_views_[i];
                 if (v.kind != npc::Kind::Person || v.hidden || v.act == npc::Act::CarEnter || v.act == npc::Act::CarExit) continue;
@@ -404,7 +409,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                 // The wheel envelope is useful for avoidance. A hit needs
                 // an actual panel at the walker's height and lateral offset.
                 const auto stance=hit::balance(v.recovery);
-                auto contact=hit::pedestrian_sweep(p,rv,{hx,hl},.9f);
+                auto contact=hit::pedestrian_sweep(p,rv,{hx,hl},warning);
                 float top=fr.edge;
                 if (contact.time>=0 && !J.boxes.empty()) {
                     contact={};
@@ -413,7 +418,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                         const float y=box.center.y-d.y;
                         if (y-half.y>stance.height || y+half.y<.03f) continue;
                         const glm::vec2 offset(box.center.x,.5f*(z0+z1)-box.center.z);
-                        auto candidate=hit::pedestrian_sweep(p-offset,rv,{half.x,half.z},.9f);
+                        auto candidate=hit::pedestrian_sweep(p-offset,rv,{half.x,half.z},warning);
                         if (candidate.time<0 || candidate.closing<=.01f ||
                             (contact.time>=0 && candidate.time>contact.time) ||
                             (candidate.time==contact.time && candidate.closing<=contact.closing)) continue;
@@ -432,8 +437,12 @@ void VulkanEngine::car_hits_tick(float dt) {
                 const bool touched=contact.time<=std::clamp(dt,0.f,.05f);
                 if (!touched) {
                     if (authority && bump_cool[i]<=0 && sp>.85f && contact.time<=hit::reaction_window(
-                        v.id,glm::dot(face,-n),sp)) {
-                        auto move=hit::avoidance(v.id,{n.x,n.z},{across.x,across.z},lateral,width,closing,false);
+                        v.id,glm::dot(face,-travel),sp)) {
+                        // Escape across the vehicle's path, including reversing
+                        // and sliding cars. A corner's contact normal can aim
+                        // the walker back under the following wheel.
+                        auto move=hit::avoidance(v.id,{travel.x,travel.z},{lateral_axis.x,lateral_axis.z},
+                            glm::dot(d,lateral_axis),span,sp,false,contact.time);
                         if (npc_->avoid_car(int(i),move)) {
                             if (log_hits()) log::infof("[hit] person %zu evades %.2f s before contact, pace %.1f, style %d",i,
                                 double(contact.time),double(move.pace),int(move.style));

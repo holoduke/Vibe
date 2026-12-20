@@ -223,7 +223,10 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## miniz in TinyEXR
+## miniz
+
+[miniz 3.1.2](https://github.com/richgel999/miniz/tree/3.1.2) supplies ZIP and deflate support
+for packed assets, multiplayer checkpoints and offline animation import.
 
 ```text
 Copyright 2013-2014 RAD Game Tools and Valve Software

@@ -2082,13 +2082,15 @@ static float material_bias(bool enabled, uint32_t render, uint32_t display) {
     return std::log2(float(render) / float(display)) - 1.0f;
 }
 
-// Compose rebinding already waited for frames in flight. Keep the startup sampler
-// alive for auxiliary descriptors that aren't material arrays.
+// Keep the startup sampler alive for auxiliary descriptors that aren't material arrays.
 void VulkanEngine::refresh_material_sampler() {
     if (!scene_desc_set_ || !texture_sampler_ || !g_texture_sampler_ci.sType) return;
     auto si = g_texture_sampler_ci;
     si.mipLodBias = material_bias(compose_->external(), render_extent_.width, swapchain_extent_.width);
     if (si.mipLodBias == g_texture_sampler_ci.mipLodBias) return;
+    // The scene set is rewritten and the old sampler destroyed below: no frame in flight may still
+    // use either. Waited here, not left to the caller (nothing to wait for when the caller already did).
+    wait_gpu_frames_idle();
     VkSampler next{};
     vk_check(vkCreateSampler(device_, &si, nullptr, &next), "resize material sampler");
     auto bind = [&](uint32_t binding, const TextureSlot* slots, uint32_t count) {

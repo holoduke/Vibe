@@ -292,6 +292,7 @@ layout(push_constant) uniform PC {
 #include "road_paving.glsl"   // the castle road's paving colour: the stone bridge's deck (cube_main_surfaces.glsl), as the ground's road
 #include "cube_noise_rays.glsl"   // Noise + random, ray-query helpers (any_hit*), sky sampling, voxel tower DDA
 #include "cube_wall_relief.glsl"   // Castle wall box relief (br_*): solidity margin, exit, open-air probe, silhouette clip
+#include "volcanic_rock.glsl"
 #include "rock_form.glsl"   // Rock formations (rf_*): the landscape's rock scan on a mesh, its colour; used in cube_main_surfaces.glsl
 #include "water_course.glsl"   // the stream's surface (wc_stream_surface): a rock standing in water is wet below its waterline
 #include "shore_wet.glsl"     // materials at the water (sw_*): the wet band, growth and tint on every mesh at the water - before the G-buffer write
@@ -505,7 +506,8 @@ void main() {
         float moss = smoothstep(0.55, 0.9, Nr.y) * smoothstep(0.45, 0.75, rk_fbm(po * 2.6 - seed, 3)) * 0.55;
         moss *= 1.0 - bare * (1.0 - smoothstep(band, 1.70 * band, ground.above - lift));
         alb = mix(alb, vec3(0.10, 0.17, 0.05), moss);
-        float snr = snow_summer(wposr.y, 0.5, Nr.z) * smoothstep(0.55, 0.85, Nr.y);      // (snow on what faces up only: none along the beds' edges)
+        alb *= mix(vec3(1.),vec3(.69,.50,.44),brunaBare(wposr));
+        float snr = brunaSnow(wposr,Nr.z) * smoothstep(0.55, 0.85, Nr.y);      // (snow on what faces up only: none along the beds' edges)
         alb = mix(alb, vec3(0.88, 0.9, 0.95), clamp(snr, 0.0, 1.0));
         // Loose boulders have a shallower contact than formations. Limit terrain
         // material reads to their feet and keep the exposed tops of flat slabs.
@@ -1072,7 +1074,7 @@ void main() {
     }
     // GPU-veg rocks: snow caps on up-facing surfaces above THE SUMMER SNOW LINE (snow_line.glsl).
     if (is_mesh_draw && DRAW_GRASS.x > 0.5 && use_albedo) {
-        float sn = snow_summer(vWorldPos.y, 0.5, N.z) *
+        float sn = brunaSnow(vWorldPos,N.z) *
                    smoothstep(0.35, 0.75, N.y);
         sn *= 0.75 + 0.25 * tnoise(vWorldPos.xz * 1.7);
         albedo = mix(albedo, vec3(0.88, 0.9, 0.95), clamp(sn, 0.0, 1.0));
@@ -1567,4 +1569,3 @@ void main() {
     outGBuffer1 = vec4(octa_encode(N), is_terrain_pre ? terrain_pom_vis : rmf.x, gbuf_flags(is_foliage_px, rmf.y));
     if (g_people_mat > 0) outGBuffer1 = people_gbuf1(N, outGBuffer1);
 }
-

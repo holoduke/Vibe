@@ -3,6 +3,7 @@
 #include "engine/veg_lod.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/veg_rt_slots.h"
+#include "engine/vk_engine/state/veg_blas_bank.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/render/tlas_parts.h"
 #include "engine/cpu_prof.h"
@@ -50,6 +51,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     thread_prio::Watch off_cpu("tlas");
     // The soldiers near the camera: skinned and rebuilt every frame (body_rt.cpp).
     { CPU_SCOPE("+tlas-body"); record_body_rt(cmd); }
+    build_veg_blas();      // (the winter branches' structures come and go with the season: vegetation.cpp)
 
     // Skip the entire build when nothing in the dynamic set moved since
     // last frame. Static brushes are baked + memcpyed once per change;
@@ -158,6 +160,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     if (rocket_.stage != 0) { sig = mix64(sig, hash_f(float(rocket_.pos.y))); sig = mix64(sig, hash_f(float(rocket_.pos.x))); sig = mix64(sig, uint64_t(rocket_.stage)); }
     const int season_sig = vegrt::season_key(season_w_[0], season_w_[2], season_w_[3]);
     sig = mix64(sig, uint64_t(season_sig));
+    sig = mix64(sig, vegbank::signature());      // (the winter branches came, became traceable or were given back)
     if (tlas_first_build_done_ && sig == prev_dyn_signature_) {
         return;   // tlas_ contents still valid — skip build + signal
     }
@@ -346,6 +349,9 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         uint64_t blas_sig = veg_blas_.size();
         VkDeviceAddress any_blas = 0;
         for (const VegBlas& b : veg_blas_) { blas_sig = blas_sig * 0x100000001B3ULL ^ uint64_t(b.addr); if (!any_blas) any_blas = b.addr; }
+        // (the winter branches are built without a wait: a bare tree is an empty slot until they can be traced)
+        const bool winter_bank = vegbank::winter_state() == 2;
+        blas_sig = blas_sig * 0x100000001B3ULL ^ uint64_t(winter_bank ? 1u : 0u);
         const bool veg_all = veg_tlas_cache_base_ != static_mats || veg_tlas_cache_tex_ != tex_on || veg_tlas_cache_season_ != season_sig ||
                              veg_cap_used != veg_cap_now || blas_sig_used != blas_sig;
         vibe::fn_part([&] {
@@ -407,7 +413,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 const auto& shape = veg_lod_ranges_[ri];
                 const bool winter = bare && vegrt::winter_shape(veg_arch_[a].species, shape.card_start, shape.index_count);
                 const size_t bq = (size_t(a) + (winter ? veg_arch_.size() : 0)) * kVegRtLevels + lvl;
-                if (bq >= veg_blas_.size() || !veg_blas_[bq].addr) { hole(); continue; }
+                if (bq >= veg_blas_.size() || !veg_blas_[bq].addr || (winter && !winter_bank)) { hole(); continue; }
                 float s = I.pos_scale.w * rim_k, ysq = I.rot_arch_phase.w > 0.0f ? I.rot_arch_phase.w : 1.0f;
                 glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(I.pos_scale)) *
                               glm::rotate(glm::mat4(1.0f), -I.rot_arch_phase.x, glm::vec3(0, 1, 0)) *

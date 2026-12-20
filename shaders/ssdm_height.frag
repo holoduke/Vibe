@@ -21,6 +21,7 @@ layout(set = 0, binding = 12) uniform sampler2D u_height[6];
 // laid on by world position: rock_form.glsl. (43 = cube.frag kTextureCount - keep the same.)
 layout(set = 0, binding = 4) uniform sampler2D u_normal[43];
 #define RF_HEIGHT_ONLY
+#include "volcanic_rock.glsl"
 #include "rock_form.glsl"
 #include "nm_height.glsl"
 

@@ -177,7 +177,10 @@ vec3 calcNormal(vec3 pos, float t) {
 // shadows. Slider 0 → k=64 (razor sharp), slider 0.15 → k=4
 // (very soft). Cubic smoothstep at the end softens the linear
 // penumbra ramp.
-float calcShadow(vec3 pos, vec3 sunDir) {
+// Land receivers follow the height bake to avoid self-intersection. A
+// water receiver already sits above it. Subtracting the depth of the
+// water from the ray here would start it on the bed and shadow the glint.
+float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // Driven by global Shadow softness slider × per-terrain
     // softness scale. Same combination the PCSS below uses so both
     // shadow types respond to the same UI controls in lock-step.
@@ -224,7 +227,7 @@ float calcShadow(vec3 pos, vec3 sunDir) {
     float nf_d0 = 0.0;
     if (any(greaterThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) {
         float n0 = nf_height(pos.xz);
-        if (n0 > -1e8) { nf_recv = true; nf_d0 = pos.y - n0; }
+        if (n0 > -1e8) { nf_recv = true; nf_d0 = waterReceiver ? 0.0 : pos.y - n0; }
     }
     // At home the baked ground casts, as the ground baked round the camera does beyond it
     // (below). The formula was asked for every step within 2.5 m of the bake - the first five
@@ -236,7 +239,7 @@ float calcShadow(vec3 pos, vec3 sunDir) {
     float hm_d0 = 0.0;
 #ifndef VIBE_WATER
     if (!nf_recv && !RMDBG(16384) && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) {
-        hm_recv = true; hm_d0 = pos.y - meshHeight(pos.xz);
+        hm_recv = true; hm_d0 = waterReceiver ? 0.0 : pos.y - meshHeight(pos.xz);
     }
 #endif
     for (int i = 0; i < 96; ++i) {

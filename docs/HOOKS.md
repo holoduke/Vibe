@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1343 hooks.
+1344 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -90,6 +90,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_CAR_TRIP` | `engine/cage_car.cpp` |  | The car in a hit: crush, kerbs, walls (2026-12-04) |
 | `VIBE_CAR_TUNE` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_JEEP_PERF (docs/ARCHITECTURE.md "Handling, 2026-11-27"). VIBE_CAR_TUNE=old: as before. | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
 | `VIBE_CFG` | `engine/vk_engine/internal.h`, `engine/vk_engine/core/live_world.cpp`, `engine/vk_engine/jeep.cpp` +2 | VIBE_CFG=<path>: another settings file (test runs use a copy, so a game the user is playing is not disturbed). | The second machine (AMD): revalidation and the checklist (2026-12-04) |
+| `VIBE_CHECK_QUEUE_THREAD` | `engine/queue_thread.h` | VIBE_CHECK_QUEUE_THREAD=1: a queue submit from another thread than the frame thread is logged (a debug build always checks, and stops) | Frame safety rules |
 | `VIBE_CHECK_TLAS` | `engine/vk_engine/core/helpers.cpp` |  | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_CIRRUS` | `engine/vk_engine/render/atmosphere.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_CLIFF_SLOPE` | `engine/vk_engine/nature/rock_cliffs.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
@@ -171,7 +172,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_GRASS_POP` | `engine/veg_lod.h` | VIBE_GRASS_POP=1: GPU grass pops at the size cut / thinning as before 2026-12-05 (no fade) | Levels of detail and shader builds |
 | `VIBE_GRASS_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` | VIBE_NO_GRASS_SHADOW=1: none; VIBE_GRASS_SHADOW=1: the long tufts only, 2: the near map only. | Levels of detail and shader builds |
 | `VIBE_GRASS_SPRITES` | `engine/vk_engine/render/world_render.cpp` |  |  |
-| `VIBE_GRASS_WIND_MOTION` | `engine/vk_engine/render/world_render.cpp` |  |  |
+| `VIBE_GRASS_WIND_MOTION` | `engine/vk_engine/render/world_render.cpp` |  | Anti-aliasing, bloom source, exposure and grade |
 | `VIBE_GROUND_SUN_CACHE` | `engine/vk_engine/render/ground_sun.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_GROUND_SUN_DEG` | `engine/vk_engine/render/ground_sun.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_GROUND_VT_RAW` | `engine/vk_engine/terrain/terrain_bake.cpp` |  | Levels of detail and shader builds |
@@ -1115,7 +1116,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_GPU_MAP` | `engine/vk_engine.cpp` | VIBE_TEST_GPU_MAP=<frame>: the fault dump's address lookup tried on a live and a destroyed buffer (mem_log.cpp) | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_TEST_GRIP` | `engine/vk_engine/player_body.cpp` | VIBE_TEST_GRIP=<frame>: held hands are kept on their grips only from that frame on (before / after pictures in one run, with VIBE_SHOT_SEQ) | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_TEST_GROUND` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  | Leaving the planet (state: 2026-11-18) |
-| `VIBE_TEST_GROUND_RELIEF` | `engine/vk_engine/core/descriptors.cpp` | VIBE_TEST_GROUND_RELIEF=1: the open ground's features in false colours - worn earth yellow, dried mud blue, cracks dark blue, mole hills / burrows magenta, o... | The open ground close up: hummocks, cracks, holes, outcrops (2026-12-12, agent "ground") |
+| `VIBE_TEST_GROUND_RELIEF` | `engine/vk_engine/core/descriptors.cpp` | VIBE_TEST_GROUND_RELIEF=1: the open ground's features in false colours - worn earth yellow, dried mud blue, cracks dark blue, mole hills / burrows magenta, o... | Stone contact on dry ground |
 | `VIBE_TEST_GROUND_SUN` | `engine/vk_engine/render/ground_sun.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_TEST_GROUND_VT` | `engine/vk_engine/terrain/terrain_bake.cpp` | VIBE_TEST_GROUND_VT=1: the far levels are baked tinted magenta, to see where they are read | Levels of detail and shader builds |
 | `VIBE_TEST_GUNSFX` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX=<frame>: the gunshot demonstration from that frame - bursts at 10, 80 and 400 m from where the player stands, then (VIBE_TEST_GUNSFX_HILLS=<... | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
@@ -1158,7 +1159,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_LIFT` | `engine/vk_engine/places/tower.cpp` |  | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
 | `VIBE_TEST_LIGHTNING` | `engine/vk_engine/render/environment.cpp` | VIBE_TEST_LIGHTNING=1: a strike every ~0.7 s, 500 m straight ahead (captures). | Working on it |
 | `VIBE_TEST_LOADER_HOLD` | `engine/vk_engine/loader_screen.cpp` |  | The loading screen (2026-12-03) |
-| `VIBE_TEST_LOOK_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_LOOK_CAM=1: everybody near keeps looking at the camera (eye and face captures) | People who look like people; what people carry (2026-11-27) |
+| `VIBE_TEST_LOOK_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_LOOK_CAM=1: everybody near keeps looking at the camera (eye and face captures) | Eye contact in third person |
 | `VIBE_TEST_LSD` | `engine/vk_engine/terrain/ground_fx.cpp` | .w: VIBE_TEST_LSD=1 shows what the capture covers, magenta, at every distance | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_TEST_MAP` | `engine/vk_engine/ui/ui_map.cpp` | VIBE_TEST_MAP=<metres a pixel>[,x,z]: the full map open at frame 5 (at x, z; else where the player is) | The HUD's look (2026-12-07) |
 | `VIBE_TEST_MBRICKS` | `engine/vk_engine/player/mbricks_player.cpp` | VIBE_TEST_MBRICKS=<frame>: the scripted walk / turn / stop / turn on the spot / sit, passes alternating motion matching and MotionBricks (player/mbricks_play... | `src/engine/vk_engine/` by topic |

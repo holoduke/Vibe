@@ -106,6 +106,7 @@
         }
         float wt_sea_var = 0.0;     // the wind sea's slope variance hidden in the pixel (the glint's width; ww_fft_slope_var)
         float wt_fold = 0.0;        // the wind sea's fold (> 0 where its surface crowds together: whitecaps)
+        float wt_patch = 0.0;       // fraction of wind wave shading anchored in world space
         vec3 wt_parcel = vec3(wpos.xz, 0.0);  // original surface coordinates and surviving bubbles
         vec3 wnor;
         float pm_foam_tex = 1.0;  // 1 = no extra foam; <1 darkens
@@ -239,19 +240,14 @@
                     // its far look; far out the gusts and slicks above still vary their strength.
                     // (They replace the analytic wave field and trains below: VIBE_NO_FFT=1 brings those back.)
                     if (wt_sea_new) {
-                        // (2026-12-01) At the undisplaced point that the choppy motion carried to this pixel
-                        // (water_waves.glsl ww_fft_parcel - the geometry's own place, so crests and their
-                        // light agree), the long cascades faded toward the coast as the surface's height is
-                        // (wt_fft_k: the slope of a wave the surface no longer has read as spikes on flat
-                        // water), and the slope variance the footprint hides kept for the glint's width.
-                        wt_parcel = ww_fft_parcel(wpos.xz, foot, wt_fft_k);
+                        // Near the eye, attach the ripples and foam to the displaced parcel.
+                        // Fade its lateral offset and foam with the physical crests. Once
+                        // fully patched, ww_fft_parcel skips both displacement lookups per band.
+                        wt_patch = SW_ON(4194304) ? sea_patch_fade(t_water) : 0.0;
+                        wt_parcel = ww_fft_parcel(wpos.xz, foot, wt_fft_k * (1.0 - wt_patch));
                         vec2 up = wt_parcel.xy;
-                        // (the long cascades' slopes are NOT faded toward the coast: v0.9.4 faded them with the height
-                        //  and the owner found "the waves are almost gone" by the beach - the reference fades only
-                        //  the displacement; its normals keep every cascade)
-                        float lk = 1.0;
-                        // (2026-12-07: far out the long cascades de-tiled and a longer octave laid over them - water_waves.glsl ww_fft_slope_var_sea)
-                        vec4  sv = SW_ON(4194304) ? ww_fft_slope_var_sea(up, wt_gx, wt_gy, vec4(lk, lk, 1.0, 1.0), t_water) : ww_fft_slope_var(up, wt_gx, wt_gy, vec4(lk, lk, 1.0, 1.0));
+                        // The coast fades displacement only. Keep every band in the normals.
+                        vec4 sv = ww_fft_slope_var_sea(up, wpos.xz, wt_gx, wt_gy, vec4(1.0), t_water, wt_patch);
                         // Wind ripples sharpen on the compressed side of a crest.
                         // Keep the unresolved part in the glint width at distance.
                         if (SW_ON(262144)) {
@@ -1729,6 +1725,7 @@
         // fully lit while the land beside it was correctly shadowed.
         float water_lit = 1.0;
         if (scene.water_color.w > 0.5 && !WSKIP(7)) {
+            bool map_edge = false;
             vec4 lc = scene.light_vp * vec4(wpos, 1.0);
             vec3 lndc = lc.xyz / lc.w;
             if (lndc.z >= 0.0 && lndc.z <= 1.0) {
@@ -1736,8 +1733,28 @@
                 if (all(greaterThanEqual(luv, vec2(0.0))) &&
                     all(lessThanEqual(luv, vec2(1.0)))) {
                     const float kRecvBias = 0.00005;
-                    water_lit = textureLod(u_sun_shadow_map,
-                                            vec3(luv, lndc.z - kRecvBias), 0.0);
+                    float ref = lndc.z - kRecvBias;
+                    water_lit = textureLod(u_sun_shadow_map, vec3(luv, ref), 0.0);
+                    // A single comparison cuts a sharp polygon out of the sun glitter.
+                    // Filter the projected shadow, keeping the wave normals and
+                    // highlights at full resolution. Limit spacing in texels so
+                    // low sun angles cannot split the filter into separate bands.
+                    float side = float(textureSize(u_sun_shadow_map, 0).x);
+                    float radius = scene.rt_params.x * 14.0 / (2.0 * max(scene.grass_extra2.z, 30.0));
+                    float r = min(radius, 2.5 / side);
+                    if (r > 0.25 / side && sunDirW.y > 0.0) {
+                        vec2 dx = vec2(r, 0.0), dy = dx.yx;
+                        float axes = textureLod(u_sun_shadow_map, vec3(luv + dx, ref), 0.0)
+                                   + textureLod(u_sun_shadow_map, vec3(luv - dx, ref), 0.0)
+                                   + textureLod(u_sun_shadow_map, vec3(luv + dy, ref), 0.0)
+                                   + textureLod(u_sun_shadow_map, vec3(luv - dy, ref), 0.0);
+                        float corners = textureLod(u_sun_shadow_map, vec3(luv + dx + dy, ref), 0.0)
+                                      + textureLod(u_sun_shadow_map, vec3(luv - dx + dy, ref), 0.0)
+                                      + textureLod(u_sun_shadow_map, vec3(luv + dx - dy, ref), 0.0)
+                                      + textureLod(u_sun_shadow_map, vec3(luv - dx - dy, ref), 0.0);
+                        water_lit = (4.0 * water_lit + 2.0 * axes + corners) * (1.0 / 16.0);
+                        map_edge = water_lit > 0.0 && water_lit < 1.0;
+                    }
                 }
             }
             // FBM self-shadow — terrain casts on the water surface.
@@ -1785,7 +1802,7 @@
                 else
 #endif
                 {
-                    self_lit = water_only ? calcShadowMesh(self_origin, sunDirW) : calcShadow(self_origin, sunDirW);
+                    self_lit = water_only ? calcShadowMesh(self_origin, sunDirW) : calcShadow(self_origin, sunDirW, true);
 #ifdef VIBE_WATER_PASS
                     // A soft edge is the part most sensitive to motion.
                     if (self_lit == 0.0 || self_lit == 1.0) water_publish(sun_slot, true, self_origin, sunDirW, vec3(self_lit));
@@ -1813,7 +1830,9 @@
                 // Preserve the original 0.05 gate after partial TLAS shadow.
                 // Elsewhere a castle hit already establishes complete darkness.
                 float blocked = water_lit * (1.0 - sh_k);
-                bool needs_ray = !castle || (blocked > 0.0 && blocked <= 0.05);
+                // The centre ray is binary. At a filtered silhouette it
+                // would cut the same sharp edge back into the penumbra.
+                bool needs_ray = !map_edge && (!castle || (blocked > 0.0 && blocked <= 0.05));
                 if (needs_ray && sh_k > 0.0 && !WSKIP(9) &&
                     any_hit_shadow_caster(origin, sunDirW, max(200.0, towerReach)))
                     water_lit = blocked;
@@ -2436,6 +2455,14 @@
         if (wt_marine > 0.01 && ww_fft_on()) {
             float spread = length(vec2(0.25 * scene.water_fft.z * wt_fft_k, 6.72 * wt_sw_k));
             float lift = sea_wave_lift(wpos.y, wt_lv0, spread);
+            // The projected grid still repeats the physical displacement.
+            // At distance let the patched crests drive the wind waves' tint,
+            // retaining the contribution of the much longer physical swell.
+            if (wt_patch > 0.0) {
+                float wind = 0.25 * scene.water_fft.z * wt_fft_k;
+                float share = wind * wind / max(spread * spread, 1e-5);
+                lift = mix(lift, clamp(wt_fold, -1.0, 1.0), wt_patch * share);
+            }
             float body = wt_marine * smoothstep(0.10, 0.85, wt_depth);
             float ridge = smoothstep(0.02, 1.0, lift) * (0.55 + 0.45 * smoothstep(0.0, 0.65, wt_fold));
             float forward = max(dot(rd.xz, sunDirW.xz), 0.0);

@@ -20,6 +20,9 @@
 #include "engine/vk_pipelines.h"
 #include "engine/upscale_plan.h"
 #include "engine/window.h"
+#include "engine/device_limits.h"
+#include "engine/vk_engine/server_world.h"
+#include "engine/net/net.h"          // (recreate_swapchain: a minimised host keeps its session alive)
 
 #include <chrono>
 #include <thread>
@@ -79,6 +82,7 @@ void VulkanEngine::detect_gpu_vendor() {
 }
 
 void VulkanEngine::init_vulkan() {
+    queue_thread::claim();      // (this thread makes the device and is the only one to submit to its queues: engine/queue_thread.h)
     detect_gpu_vendor();
     // Streamline must be initialised before the VkInstance (manual hooking).
     // NVIDIA only: DLSS / Reflex / DLSS-G need an NVIDIA GPU, and on other
@@ -240,6 +244,16 @@ void VulkanEngine::init_vulkan() {
     auto vkb_phys = phys_ret.value();
     physical_device_ = vkb_phys.physical_device;
     log::infof("vk physical device: %s", vkb_phys.properties.deviceName);
+    {
+        // The two blocks that are larger than Vulkan promises everywhere (engine/device_limits.h): said in
+        // words here, not found out later as a failed pipeline layout or descriptor write.
+        const auto& lim = vkb_phys.properties.limits;
+        const device_limits::Need need{ kSceneUboBytes, uint32_t(sizeof(PushConstants)) };
+        log::infof("[gpu] limits: uniform buffer range %u B (the scene block: %u), push constants %u B (a draw: %u)",
+                   lim.maxUniformBufferRange, need.uniform_bytes, lim.maxPushConstantsSize, need.push_bytes);
+        const std::string bad = device_limits::problem(lim.maxUniformBufferRange, lim.maxPushConstantsSize, need);
+        if (!bad.empty()) { log::errorf("[gpu] %s", bad.c_str()); throw std::runtime_error(bad); }
+    }
     {
         // Which Vulkan this run uses, and whose driver: the first thing to read in a log from another machine.
         const uint32_t dv = vkb_phys.properties.apiVersion;
@@ -823,9 +837,25 @@ void VulkanEngine::recreate_swapchain() {
     // (a run with a frame limit - a test, a screenshot - started while another program is full-screen can come
     //  up minimised and waited here for ever at no CPU: it brings its window back itself and looks again)
     const bool test_run = opts_.max_frames >= 0 || !Window::player_launch;
+    // A LAN session goes on while the window has no size. The network is serviced on this thread
+    // (mp_update, once a frame): asleep in glfwWaitEvents, a minimised host answered nobody, and its
+    // clients dropped it after their 2 - 4 s timeout (a minimised client was dropped the same way).
+    // So with a session the wait wakes 30 times a second and runs the network's frame step - the
+    // connection, the states sent and taken, and the shared world without GPU work.
+    double net_t = wait_t0;
     while (w == 0 || h == 0) {
+        const bool session = net_ && net_->role() != net::Role::Off && net_->role() != net::Role::Solo;
         if (test_run) { glfwRestoreWindow(window_->handle()); glfwWaitEventsTimeout(0.25); }
+        else if (session) glfwWaitEventsTimeout(1.0 / 30.0);
         else glfwWaitEvents();
+        if (session) {
+            const double now = glfwGetTime();
+            frame_clock_s_ = now;       // (what the network stamps and samples with: run()'s clock, which stands still here)
+            const float step=float(std::min(now-net_t,0.1));
+            mp_update(step);
+            srv_background(*net_,npc_.get(),step);
+            net_t = now;
+        }
         window_->framebuffer_size(w, h);
     }
     if (glfwGetTime() - wait_t0 > 1.0)

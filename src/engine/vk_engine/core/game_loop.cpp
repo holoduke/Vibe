@@ -527,9 +527,31 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             prev_player_position_ = player_.position;
             if (env_->fleet && physics_) {
                 const auto wind=env_->water_wind;
-                env_->fleet->advance(*physics_,kFixedDt,player_.position,globe::current().home && rt_.water_enabled,
+                auto& fleet=*env_->fleet;
+                const bool serving=net_ && net_->role()==net::Role::Host;
+                glm::vec3 observer=player_.position;
+                const auto dock=fleet.base+glm::vec3(-73,0,0);
+                if (serving && glm::distance(observer,dock)>450.f) {
+                    for (const auto& peer:net_->players()) {
+                        const auto& p=peer.state;
+                        if (peer.fresh && glm::distance(glm::vec3(p.px,p.py,p.pz),dock)<700.f) {
+                            observer=dock;
+                            break;
+                        }
+                    }
+                }
+                fleet.advance(*physics_,kFixedDt,observer,globe::current().home && rt_.water_enabled,
                     [&](float x,float z) { return gannet::Surface{water_surface_live(x,z),water_flow_at(x,z)}; },
                     glm::vec2(wind)*wind.z);
+                if (net_ && fleet.active) {
+                    const double ms=net_->session_ms();
+                    if (serving && ms>=fleet.next_send) {
+                        net_->send_moorings(fleet.capture(*physics_,ms),dock);
+                        fleet.next_send=ms+100.;
+                    } else if (net_->role()==net::Role::Client && net_->moorings()) {
+                        fleet.reconcile(*physics_,*net_->moorings(),ms,kFixedDt);
+                    }
+                }
             }
             player_.step_smooth_prev = player_.step_smooth_offset;      // (drawn between the ticks as the position is: compute_frame_view)
             game::PlayerInput pin{};

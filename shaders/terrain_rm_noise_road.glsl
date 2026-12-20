@@ -285,6 +285,7 @@ uint hydro_mask(vec2 wp) {
     if (scene.height_origin.w<.5 || any(lessThan(c,ivec2(0))) || any(greaterThanEqual(c,ivec2(64)))) return ~0u;
     return (scene.hydro_cells[c.y][c.x/16] >> uint((c.x%16)*2)) & 3u;
 }
+#include "volcano.glsl"
 float rm_world_h(float a, vec2 wp) {
     if (!rm_far_chart()) {
 #if !defined(VIBE_GROUND)
@@ -293,6 +294,8 @@ float rm_world_h(float a, vec2 wp) {
         float h = a * 120.0;
         float w = smoothstep(1450.0, 1900.0, length(wp));     // (as wm_height_land: home's own formula within)
         if (w > 0.0) { vec2 vr = rm_world_vr(wp); h = wm_height_core(h, a, w, vr.y, vr.x, RM_WATER_LEVEL); }
+        vec3 cone = brunaField(wp);
+        h = mix(h,cone.x,cone.z);
 #ifdef HSKIP
         // (1 the ground shapes, 2 the river, 3 the streams, 4 the roads, 5 all four: left out - never by an early return;
         //  6: the roads worked out in full far from them, as before 2026-12-10)
@@ -327,6 +330,10 @@ float rm_forest(vec2 wp, float h, float ny, float wl) {
     // (the level's places take their woods away: asked with the point in the ground shapes' own coordinates - home's
     //  as they are, another chart's through world_map.glsl wm_gs_chart, 2026-12-10)
     vec2 lpf = far ? wm_gs_chart(wp) : hpf;
+    if (!far) {
+        vec3 land = brunaField(hpf);
+        if (land.y < 9. || (land.z > .85 && land.x > 540.)) return 0.;
+    }
     if ((!far || rm_ring()) && dot(hpf, hpf) < wm_blend0 * wm_blend0) return wm_forest_at(hpf, lpf, h, ny, wl);
     vec3 G = rm_planet_G(wp);
     return wm_forest_globe_at((far && !rm_ring()) ? wm_az(G) : hpf, lpf, G, h, ny, wl);
@@ -486,4 +493,3 @@ float snow_road_patch(vec2 wp) {
     float pn = noise2(wp * 0.8 + 4.0) * 0.55 + noise2(wp * 2.7 + 11.0) * 0.30 + noise2(wp * 9.0) * 0.15;
     return smoothstep(0.40, 0.56, pn);
 }
-

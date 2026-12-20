@@ -21,6 +21,22 @@ The patch worker samples padded height ranges over a 4,096 m square. A missing c
 
 The optional `VIBE_GROUND_SUN_CACHE=1` stores shadows from stationary objects, including trees, on distant ground. Changing canopy mode or entering or leaving winter invalidates it. It costs about 24 MiB and stays opt-in because the earlier measurements found no gain over a single hard shadow ray. Check the cost separately from the adaptive foliage mode.
 
+## Lighting under trees
+
+A lit pixel under a crown pays for the sun's blocker search and shadow rays, the occlusion rays and its bounce light. The ray budgets live in `shaders/lighting_budget.glsl`, which the ground's shader also includes. Rules for what a pixel may reuse instead of tracing live in `shaders/canopy_reuse.glsl`, which only the object lighting includes. Both files are compiled into `tests/test_light_vis_rule.cpp`.
+
+The bounce-light cache stores places. A pixel whose motion vector differs from the camera's reprojection by more than 1.5 pixels is treated as an object passing through a place: it skips the cache and traces its own ray each frame. Vegetation is exempt (`cache_place`). A leaf that sways stays inside its own cell, so it reads and feeds that cell like a still leaf. Its history is still looked up where the motion vector points.
+
+This exemption only matters for leaves that move more than 1.5 pixels a frame, which means close to the camera in strong wind or at a low frame rate. It was built and unit-tested on 19 December 2026. Its cost and picture were not measured because the test machine was unreachable that night.
+
+Open proposals from the same review, none of them applied, each needing pictures of a moving view before it can go in:
+
+- Make mode 3 of `foliage_ray_mode` the choice of the quality rows. The struct default is 3, `vibe_settings.cfg.default` ships 2 and the "Shadows through leaves" row writes 2, 1, 1, 1 and 0. Mode 3 tests exact leaf shapes nearer than modes 1 and 2 do and thins the ray counts with distance, so its cost against mode 1 has to be measured in a wood.
+- One blocker ray instead of four near the camera on the paths without Ray Reconstruction. The sample seed is anchored to the world there, so a single ray gives each pixel a fixed, different penumbra width, which reads as grain that never averages out.
+- A seed that changes every frame on those paths. The seed was frozen on purpose: at the quarter rate a pixel is traced once in four frames, and the upscaler alone did not merge the alternating samples.
+- A centre-tap history blend for pixels that take a settled cache cell. The cache lookup picks its axis and its neighbour cell at random per pixel and frame, and the 13-tap gather is what smooths that.
+- Nearest-depth visibility for thin foliage the quarter-rate join leaves empty. `light_vis_join.comp` already falls back to the sample nearest in depth; count the pixels that still trace in the lighting pass before adding more.
+
 ## Building and benchmarking
 
 Use a Vulkan SDK with both `glslc` and `spirv-opt` available. The ground, summer, lite and water variants compact intermediate SPIR-V IDs between inlining and optimization. Shader cache misses and hot reload use the same recipe.

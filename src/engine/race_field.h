@@ -2,11 +2,33 @@
 
 #include "engine/cage_car.h"
 #include "engine/car_impact_pulse.h"
+#include "engine/vehicle_pose.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace vibe::cage_car {
+
+// The last physics interval belongs to the car, not to the borrowed
+// field entry. Preserve it across frames with zero steps and replace
+// it before every step, including the last of a multi-step frame.
+struct RaceMotion {
+    PhysVehicleState before{};
+    bool valid = false;
+
+    void capture(const Car& car) {
+        before.body = car.pose();
+        for (int w = 0; w < 4; ++w) {
+            before.wheel[w] = car.wheel(w).xf;
+            before.rolling_scale[w] = car.rolling_scale(w);
+        }
+        valid = true;
+    }
+    void present(PhysVehicleState& current, float fraction, bool jumped) {
+        if (jumped) valid = false;
+        if (valid) vehicle_pose::interpolate(current, before, fraction);
+    }
+};
 
 // Borrow the race cars for one frame. The player's world has the scene
 // queries, each rival keeps its track grid, guardrails and input state.
@@ -19,6 +41,7 @@ struct RaceField {
         const void* owner=nullptr;
         Car* car=nullptr;
         World* world=nullptr;
+        RaceMotion* motion=nullptr;
         std::vector<car_skin::Dent> dents;
     };
     struct Impact {
@@ -49,11 +72,11 @@ public:
         for (size_t i=0;i<count;++i) if (entries[i].owner==owner) return true;
         return false;
     }
-    bool add(const void* owner,Car& car,World& world) {
+    bool add(const void* owner,Car& car,World& world,RaceMotion* motion=nullptr) {
         if (!owner || count>=capacity || contains(owner)) return false;
         for (size_t i=1;i<count;++i) if (entries[i].car==&car) return false;
         auto& e=entries[count];
-        e.owner=owner; e.car=&car; e.world=&world; e.dents.clear();
+        e.owner=owner; e.car=&car; e.world=&world; e.motion=motion; e.dents.clear();
         for (size_t i=0;i<count;++i) impacts[i][count]={};
         ++count;
         return true;
@@ -70,6 +93,7 @@ public:
         glm::vec3 speed[capacity];
         for (size_t i=0;i<count;++i) {
             const auto& c=*entries[i].car;
+            if (entries[i].motion) entries[i].motion->capture(c);
             component[i]=i;
             speed[i]=c.velocity();
             for (const auto& p:c.params().nodes)

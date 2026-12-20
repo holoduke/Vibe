@@ -40,6 +40,7 @@
         vec3 alb = mix(rock_l, grass_l, smoothstep(0.52, 0.74, up_l));
         alb = mix(alb, vec3(0.27, 0.235, 0.165), (1.0 - smoothstep(wl + 0.3, wl + 1.6, pos.y)) * float(scene.water_params.x > 0.5));
         alb = mix(alb, vec3(0.80, 0.83, 0.88), smoothstep(0.55, 0.75, up_l) * max(g_snow, smoothstep(250.0, 330.0, pos.y + 40.0 * v_l)));
+        brunaGround(pos,t,alb,n_l);
         vec2 ruv_l, rdir_l;
         vec2 road_l = g_far_chart ? vec2(0.0) : roadWeights(pos.xz, ruv_l, rdir_l);
         alb = mix(alb, vec3(0.115, 0.095, 0.070), road_l.y);

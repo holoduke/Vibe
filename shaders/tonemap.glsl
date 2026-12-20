@@ -39,6 +39,8 @@ vec3 tm_pbr_neutral(vec3 color) {
     return mix(color, vec3(np), g);
 }
 
+#include "compose_response.glsl"
+
 vec3 tm_aces_fitted(vec3 x) {
     const mat3 in_m = mat3(
         0.59719, 0.07600, 0.02840,
@@ -48,10 +50,7 @@ vec3 tm_aces_fitted(vec3 x) {
          1.60475, -0.10208, -0.00327,
         -0.53108,  1.10813, -0.07276,
         -0.07367, -0.00605,  1.07602);
-    vec3 v = in_m * x;
-    vec3 a = v * (v + 0.0245786) - 0.000090537;
-    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-    return clamp(out_m * (a / b), 0.0, 1.0);
+    return clamp(out_m * fitted_response(in_m * x), 0.0, 1.0);
 }
 
 // mode: 0 ACES fitted, 1 AgX, 2 PBR Neutral.

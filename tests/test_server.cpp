@@ -291,6 +291,33 @@ TEST_CASE("a car told ten times a second moves evenly on the client, and one put
     }
 }
 
+TEST_CASE("A client resumes the last visible NPCs after the host leaves", "[server][transport]") {
+    npc::World world;
+    REQUIRE(world.load_site_text(kSite, glm::vec3(0)));
+    world.set_road(ring_road());
+    world.populate(7);
+    auto views=world.state();
+    REQUIRE_FALSE(views.empty());
+    const auto original=views;
+    for (auto& v:views) v.pos.x+=3.5f;
+    world.show(views);
+    REQUIRE(world.replica());
+    world.show({}); // an empty view during the disconnect must not erase the last positions
+    REQUIRE(world.resume_authority());
+    REQUIRE_FALSE(world.replica());
+    REQUIRE(world.state().size()==original.size());
+    for (auto& v:world.state()) {
+        REQUIRE(v.id<views.size());
+        CHECK(glm::distance(views[v.id].pos,v.pos)<.01f);
+    }
+    World w;
+    Server server(w);
+    server.attach(&world);
+    server.step(.05f);
+    CHECK_FALSE(world.state().empty());
+    CHECK_FALSE(world.resume_authority());
+}
+
 TEST_CASE("the server module steps a world alone: lights, a gate, people and cars", "[server]") {
     npc::World npcw;
     REQUIRE(npcw.load_site_text(kSite, glm::vec3(0.0f)));

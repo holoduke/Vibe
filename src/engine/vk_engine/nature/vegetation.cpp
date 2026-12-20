@@ -23,12 +23,14 @@
 #include <meshoptimizer.h>
 #include "engine/render_budget.h"
 #include "engine/veg_rt_slots.h"
+#include "engine/vk_engine/state/veg_blas_bank.h"
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/prim_stats.h"
 #include "engine/veg_lod.h"
+#include "engine/bruna_trees.h"
 #include "../../../../shaders/veg_stem_lod.glsl"
 #include "engine/veg_root_lod.h"
 #include "engine/forest_depth.h"
@@ -605,7 +607,7 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     //  as the streamed woods count it - veg_stream.cpp eye_h - for the trees' reach)
     pc.lod2 = glm::vec4(veg_tri_budget(), float(veglod::hook_force_lod() + 1),
                         float((veglod::hook_colours() ? 1 : 0) | (veglod::hook_no_fade() ? 2 : 0) | (veglod::hook_old_buckets() ? 4 : 0) | 8 | (veglod::hook_seven_buckets() ? 16 : 0) | (veglod::root_lod_enabled() ? 32 : 0)),      // (8: this program has veglod::kDrawBuckets = 9 ranges + the card - veg_cull.comp kLods)
-                        std::max(current_frame_view_.eye_pos.y - rt_.water_level - 60.0f, 0.0f));
+                        volcano::snags::eye_height(current_frame_view_.eye_pos,rt_.water_level));
     for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
     // Detail is chosen for the OUTPUT resolution (the upscaler reconstructs
     // to it), not the internal render resolution.
@@ -832,111 +834,308 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
                             &scene_desc_set_, 0, nullptr);
 }
 
+// ---- The trees' ray-tracing shapes (engine/vk_engine/state/veg_blas_bank.h) ----
+// TWO BANKS over the one vertex / index buffer: the shapes as they are drawn, and the broadleaves' bare
+// branches for winter. The first is built once, at start-up, and COMPACTED (the driver sizes a structure
+// for the worst case; the copy keeps what the build used). The winter bank is only there while the season
+// can show it (vegrt::winter_bank_wanted): built without a wait on the frame thread when winter comes -
+// one command buffer, one scratch buffer, the TLAS leaves its trees out until the fence has signalled -
+// and given back when it is over, freed once the frames that may still trace it are done.
+namespace {
+struct VegBlasBuild {
+    size_t q = 0;
+    VkAccelerationStructureGeometryKHR geoms[2]{};
+    VkAccelerationStructureBuildRangeInfoKHR ranges[2]{};
+    uint32_t prim_counts[2]{};
+    VkAccelerationStructureBuildGeometryInfoKHR bgi{};
+    VkAccelerationStructureBuildSizesInfoKHR sizes{};
+    VkDeviceSize scratch_off = 0;
+};
+struct DeadBlas { VkAccelerationStructureKHR as; VkBuffer buf; VmaAllocation alloc; uint64_t frame; uint64_t pending; };
+struct VegBankState {
+    bool winter = false;             // the winter bank is there (or being built)
+    uint64_t winter_first = 0;       // the handle its build is pending under (mesh.h gpu_async_as_pending); 0: no shape needed one
+    uint32_t gen = 0;                // a bank came or went
+    std::vector<DeadBlas> grave;
+} g_veg_bank;
+
+void veg_bank_shutdown(VkDevice device, VmaAllocator alloc, bool wait) {
+    VegBankState& S = g_veg_bank;
+    bool busy = S.winter && gpu_async_as_pending(S.winter_first);
+    for (const DeadBlas& d : S.grave) busy = busy || gpu_async_as_pending(d.pending);
+    if (busy) gpu_async_reap(device, wait);
+    for (const DeadBlas& d : S.grave) {
+        if (d.as) g_rt.destroy_as(device, d.as, nullptr);
+        if (d.buf) vmaDestroyBuffer(alloc, d.buf, d.alloc);
+    }
+    S.grave.clear();
+    S.winter = false; S.winter_first = 0; ++S.gen;
+}
+} // namespace
+
+namespace vegbank {
+int winter_state() {
+    const VegBankState& S = g_veg_bank;
+    return !S.winter ? 0 : gpu_async_as_pending(S.winter_first) ? 1 : 2;
+}
+uint64_t signature() { return uint64_t(g_veg_bank.gen) * 4u + uint64_t(winter_state()); }
+} // namespace vegbank
+
 void VulkanEngine::build_veg_blas() {
     if (veg_arch_.empty() || !veg_mesh_.vertex_buffer) return;
+    VegBankState& S = g_veg_bank;
+    // (winter shapes given back: freed when no frame in flight can trace them and their build is over)
+    for (size_t i = 0; i < S.grave.size();) {
+        const DeadBlas d = S.grave[i];
+        if (frame_number_ < d.frame + kFrameOverlap + 2 || gpu_async_as_pending(d.pending)) { ++i; continue; }
+        if (d.as) g_rt.destroy_as(device_, d.as, nullptr);
+        if (d.buf) vmaDestroyBuffer(allocator_, d.buf, d.alloc);
+        S.grave[i] = S.grave.back();
+        S.grave.pop_back();
+    }
+    const size_t bank = veg_arch_.size() * kVegRtLevels;
+    const bool first = veg_blas_.empty();
+    const bool want_winter = vegrt::winter_bank_wanted(season_w_[3], S.winter);
+    if (!first && want_winter == S.winter) return;
+    if (first) veg_blas_.resize(2 * bank);
+    if (!first && !want_winter) {
+        size_t n = 0;
+        for (size_t q = bank; q < veg_blas_.size(); ++q) {
+            VegBlas& B = veg_blas_[q];
+            if (B.as) { S.grave.push_back({ B.as, B.buf, B.alloc, frame_number_, S.winter_first }); ++n; }
+            B = {};
+        }
+        S.winter = false; S.winter_first = 0; ++S.gen;
+        log::infof("[veg] winter branches given back (%zu structures)", n);
+        return;
+    }
+
     const uint32_t shared_families[2] = { graphics_queue_family_, compute_queue_family_ };
     const VkDeviceAddress vbo = buffer_device_address(device_, veg_mesh_.vertex_buffer);
     const VkDeviceAddress ibo = buffer_device_address(device_, veg_mesh_.index_buffer);
     // One RT shape per mesh LOD, so the shape a shadow ray meets is the
     // one that is drawn (see collect_veg_rt_instances).
     static constexpr int kRtLod[kVegRtLevels] = { 0, 2, 4, 6 };      // (the built meshes' draw buckets: veg_lod.h bucket_of_level)
-    const size_t bank = veg_arch_.size() * kVegRtLevels;
-    veg_blas_.resize(2 * bank);
-    uint64_t winter_bytes = 0, skipped_cards = 0;
-    for (size_t q = 0; q < veg_blas_.size(); ++q) {
-        const bool winter = q >= bank;
-        const size_t a = (q % bank) / kVegRtLevels;
-        const auto& r = veg_lod_ranges_[a * kVegDrawLods + kRtLod[q % kVegRtLevels]];
-        if (winter) {
-            if (!vegrt::winter_shape(veg_arch_[a].species, r.card_start, r.index_count)) continue;
-            skipped_cards += (r.index_count - r.card_start) / 3;
-            if (r.card_start <= r.rt_start) continue;
+    // What one bank is built from. (pGeometries is set by the caller: the list may still move.)
+    auto collect = [&](bool winter, VkBuildAccelerationStructureFlagsKHR extra, uint64_t& skipped_cards) {
+        std::vector<VegBlasBuild> out;
+        out.reserve(bank);
+        for (size_t q = winter ? bank : 0; q < (winter ? 2 * bank : bank); ++q) {
+            const size_t a = (q % bank) / kVegRtLevels;
+            const auto& r = veg_lod_ranges_[a * kVegDrawLods + kRtLod[q % kVegRtLevels]];
+            if (winter) {
+                if (!vegrt::winter_shape(veg_arch_[a].species, r.card_start, r.index_count)) continue;
+                skipped_cards += (r.index_count - r.card_start) / 3;
+                if (r.card_start <= r.rt_start) continue;
+            }
+            VegBlasBuild b;
+            b.q = q;
+            VkAccelerationStructureGeometryTrianglesDataKHR tri{};
+            tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+            tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+            tri.vertexData.deviceAddress = vbo + VkDeviceAddress(r.first_vertex) * sizeof(Vertex);
+            tri.vertexStride = sizeof(Vertex);
+            tri.maxVertex = r.vertex_count - 1;
+            tri.indexType = VK_INDEX_TYPE_UINT32;
+            tri.indexData.deviceAddress = ibo + VkDeviceAddress(r.first_index) * sizeof(uint32_t);
+            VkAccelerationStructureGeometryKHR geom{};
+            geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+            geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+            geom.geometry.triangles = tri;
+            geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+            b.bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+            b.bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+            b.bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | extra;
+            b.bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+            // Leaf cards go in a second, NON-opaque geometry: shadow rays then
+            // run the leaf cut-out test on them (see any_hit_m in the shaders)
+            // instead of treating every card as a solid rectangle.
+            b.geoms[0] = b.geoms[1] = geom;
+            b.prim_counts[0] = r.index_count / 3;
+            uint32_t ngeo = 1;
+            if (r.card_start != 0xFFFFFFFFu && r.card_start > 0 && r.card_start < r.index_count) {
+                b.prim_counts[0] = r.card_start / 3;
+                b.prim_counts[1] = (r.index_count - r.card_start) / 3;
+                b.geoms[1].flags = 0;
+                b.ranges[1].primitiveOffset = r.card_start * uint32_t(sizeof(uint32_t));
+                ngeo = winter ? 1 : 2;
+            }
+            // (a tree's far roots lie in front of the traced part and are left out: engine/tree_roots.h)
+            const uint32_t rt0 = std::min(r.rt_start / 3u, b.prim_counts[0]);
+            b.prim_counts[0] -= rt0;
+            b.ranges[0].primitiveOffset = rt0 * 3u * uint32_t(sizeof(uint32_t));
+            b.ranges[0].primitiveCount = b.prim_counts[0];
+            b.ranges[1].primitiveCount = b.prim_counts[1];
+            b.bgi.geometryCount = ngeo;
+            b.bgi.pGeometries = b.geoms;
+            b.sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+            g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b.bgi, b.prim_counts, &b.sizes);
+            b.bgi.pGeometries = nullptr;
+            out.push_back(b);
         }
-        VkAccelerationStructureGeometryTrianglesDataKHR tri{};
-        tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-        tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-        tri.vertexData.deviceAddress = vbo + VkDeviceAddress(r.first_vertex) * sizeof(Vertex);
-        tri.vertexStride = sizeof(Vertex);
-        tri.maxVertex = r.vertex_count - 1;
-        tri.indexType = VK_INDEX_TYPE_UINT32;
-        tri.indexData.deviceAddress = ibo + VkDeviceAddress(r.first_index) * sizeof(uint32_t);
-        VkAccelerationStructureGeometryKHR geom{};
-        geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-        geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-        geom.geometry.triangles = tri;
-        geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
-        VkAccelerationStructureBuildGeometryInfoKHR bgi{};
-        bgi.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-        bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        bgi.flags = blas_data_access_flag() | VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
-        bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-        // Leaf cards go in a second, NON-opaque geometry: shadow rays then
-        // run the leaf cut-out test on them (see any_hit_m in the shaders)
-        // instead of treating every card as a solid rectangle.
-        VkAccelerationStructureGeometryKHR geoms[2] = { geom, geom };
-        VkAccelerationStructureBuildRangeInfoKHR ranges[2]{};
-        uint32_t prim_counts[2] = { r.index_count / 3, 0 };
-        uint32_t ngeo = 1;
-        if (r.card_start != 0xFFFFFFFFu && r.card_start > 0 && r.card_start < r.index_count) {
-            prim_counts[0] = r.card_start / 3;
-            prim_counts[1] = (r.index_count - r.card_start) / 3;
-            geoms[1].flags = 0;
-            ranges[1].primitiveOffset = r.card_start * uint32_t(sizeof(uint32_t));
-            ngeo = winter ? 1 : 2;
-        }
-        // (a tree's far roots lie in front of the traced part and are left out: engine/tree_roots.h)
-        const uint32_t rt0 = std::min(r.rt_start / 3u, prim_counts[0]);
-        prim_counts[0] -= rt0;
-        ranges[0].primitiveOffset = rt0 * 3u * uint32_t(sizeof(uint32_t));
-        ranges[0].primitiveCount = prim_counts[0];
-        ranges[1].primitiveCount = prim_counts[1];
-        bgi.geometryCount = ngeo; bgi.pGeometries = geoms;
-
-        VkAccelerationStructureBuildSizesInfoKHR sizes{};
-        sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-        g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, prim_counts, &sizes);
-        if (winter) winter_bytes += sizes.accelerationStructureSize;
-        auto& B = veg_blas_[q];
-        {
-            VkBufferCreateInfo bci{};
-            bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-            bci.size = sizes.accelerationStructureSize;
-            bci.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-            bci.sharingMode = compute_queue_distinct_ ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
-            bci.queueFamilyIndexCount = compute_queue_distinct_ ? 2u : 0u;
-            bci.pQueueFamilyIndices = compute_queue_distinct_ ? shared_families : nullptr;
-            VmaAllocationCreateInfo aci{};
-            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-            vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &B.buf, &B.alloc, nullptr), "veg blas buf");
-        }
+        return out;
+    };
+    auto make_as = [&](VkDeviceSize size, VegBlas& B) {
+        VkBufferCreateInfo bci{};
+        bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bci.size = size;
+        bci.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
+                    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        bci.sharingMode = compute_queue_distinct_ ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE;
+        bci.queueFamilyIndexCount = compute_queue_distinct_ ? 2u : 0u;
+        bci.pQueueFamilyIndices = compute_queue_distinct_ ? shared_families : nullptr;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &B.buf, &B.alloc, nullptr), "veg blas buf");
+        vmaSetAllocationName(allocator_, B.alloc, "tree ray shapes");
         VkAccelerationStructureCreateInfoKHR ci{};
         ci.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-        ci.buffer = B.buf; ci.size = sizes.accelerationStructureSize;
+        ci.buffer = B.buf; ci.size = size;
         ci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
         vk_check(g_rt.create_as(device_, &ci, nullptr, &B.as), "veg blas");
-        bgi.dstAccelerationStructure = B.as;
-        VmaAllocation salloc = nullptr;
-        VkBuffer scratch = make_buffer(allocator_, sizes.buildScratchSize + kAsScratchPad,
-                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                                       false, salloc, nullptr);
-        bgi.scratchData.deviceAddress = scratch_device_address(device_, scratch);
-        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
-            VkAccelerationStructureBuildRangeInfoKHR range{};
-            (void)range;
-            const VkAccelerationStructureBuildRangeInfoKHR* pr = ranges;
-            g_rt.cmd_build_as(cb, 1, &bgi, &pr);
-        });
-        vmaDestroyBuffer(allocator_, scratch, salloc);
-        B.addr = as_device_address(device_, B.as);
+    };
+
+    if (first) {
+        // THE FIRST BANK, at start-up: a build and its compacted-size query per shape (each waited for, as
+        // before), then every structure that came out smaller is copied into one of its real size.
+        uint64_t none = 0;
+        std::vector<VegBlasBuild> builds = collect(false, VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR, none);
+        VkQueryPool qpool = VK_NULL_HANDLE;
+        if (!builds.empty()) {
+            VkQueryPoolCreateInfo qpci{};
+            qpci.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+            qpci.queryType = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
+            qpci.queryCount = uint32_t(builds.size());
+            vk_check(vkCreateQueryPool(device_, &qpci, nullptr, &qpool), "veg blas compaction queries");
+        }
+        VkDeviceSize bytes_built = 0;
+        for (size_t i = 0; i < builds.size(); ++i) {
+            VegBlasBuild& b = builds[i];
+            VegBlas& B = veg_blas_[b.q];
+            make_as(b.sizes.accelerationStructureSize, B);
+            bytes_built += b.sizes.accelerationStructureSize;
+            b.bgi.pGeometries = b.geoms;
+            b.bgi.dstAccelerationStructure = B.as;
+            VmaAllocation salloc = nullptr;
+            VkBuffer scratch = make_buffer(allocator_, b.sizes.buildScratchSize + kAsScratchPad,
+                                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                           false, salloc, nullptr);
+            b.bgi.scratchData.deviceAddress = scratch_device_address(device_, scratch);
+            vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+                if (qpool) vkCmdResetQueryPool(cb, qpool, uint32_t(i), 1);
+                const VkAccelerationStructureBuildRangeInfoKHR* pr = b.ranges;
+                g_rt.cmd_build_as(cb, 1, &b.bgi, &pr);
+                if (!qpool) return;
+                // (the query reads the finished build: rt_setup.cpp bake_merged_static_blas)
+                VkMemoryBarrier2 mb{};
+                mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+                mb.srcStageMask  = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+                mb.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+                mb.dstStageMask  = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+                mb.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+                VkDependencyInfo dep{};
+                dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                dep.memoryBarrierCount = 1;
+                dep.pMemoryBarriers = &mb;
+                vkCmdPipelineBarrier2(cb, &dep);
+                g_rt.cmd_write_as_props(cb, 1, &B.as, VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, qpool, uint32_t(i));
+            });
+            vmaDestroyBuffer(allocator_, scratch, salloc);
+        }
+        VkDeviceSize bytes_kept = bytes_built;
+        if (qpool) {
+            std::vector<VkDeviceSize> tsize(builds.size(), 0);
+            const VkResult qr = vkGetQueryPoolResults(device_, qpool, 0, uint32_t(builds.size()), tsize.size() * sizeof(VkDeviceSize),
+                                                      tsize.data(), sizeof(VkDeviceSize), VK_QUERY_RESULT_WAIT_BIT | VK_QUERY_RESULT_64_BIT);
+            vkDestroyQueryPool(device_, qpool, nullptr);
+            std::vector<VegBlas> tight(builds.size());
+            bool any = false;
+            if (qr == VK_SUCCESS)
+                for (size_t i = 0; i < builds.size(); ++i)
+                    if (tsize[i] > 0 && tsize[i] < builds[i].sizes.accelerationStructureSize) { make_as(tsize[i], tight[i]); any = true; }
+            if (any) {
+                vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+                    for (size_t i = 0; i < builds.size(); ++i) {
+                        if (!tight[i].as) continue;
+                        VkCopyAccelerationStructureInfoKHR ci{};
+                        ci.sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR;
+                        ci.src = veg_blas_[builds[i].q].as;
+                        ci.dst = tight[i].as;
+                        ci.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
+                        g_rt.cmd_copy_as(cb, &ci);
+                    }
+                });
+                // (waited for above, and no TLAS has been built yet: the originals go at once)
+                for (size_t i = 0; i < builds.size(); ++i) {
+                    if (!tight[i].as) continue;
+                    VegBlas& B = veg_blas_[builds[i].q];
+                    g_rt.destroy_as(device_, B.as, nullptr);
+                    vmaDestroyBuffer(allocator_, B.buf, B.alloc);
+                    B = tight[i];
+                    bytes_kept -= builds[i].sizes.accelerationStructureSize - tsize[i];
+                }
+            }
+        }
+        for (const VegBlasBuild& b : builds) veg_blas_[b.q].addr = as_device_address(device_, veg_blas_[b.q].as);
+        ++S.gen;
+        log::infof("[veg] tree ray shapes: %zu structures, %.2f MiB as built, %.2f MiB kept after compaction",
+                   builds.size(), double(bytes_built) / 1048576.0, double(bytes_kept) / 1048576.0);
     }
-    log::infof("[veg] winter branches %.2f MiB, %llu leaf triangles omitted across shapes",
-               double(winter_bytes) / 1048576.0, (unsigned long long)skipped_cards);
+    if (!want_winter) return;
+
+    // THE WINTER BANK, not waited for: every build in one command buffer, each with its own aligned slice
+    // of one scratch buffer (so they need no barrier between them - castle_mesh.cpp build_castle_mesh_blas).
+    uint64_t skipped_cards = 0;
+    std::vector<VegBlasBuild> builds = collect(true, 0u, skipped_cards);
+    VkDeviceSize scratch_total = 0, bytes = 0;
+    for (VegBlasBuild& b : builds) {
+        VegBlas& B = veg_blas_[b.q];
+        make_as(b.sizes.accelerationStructureSize, B);
+        B.addr = as_device_address(device_, B.as);
+        bytes += b.sizes.accelerationStructureSize;
+        b.bgi.dstAccelerationStructure = B.as;
+        b.scratch_off = scratch_total;
+        scratch_total += (b.sizes.buildScratchSize + kAsScratchPad - 1) & ~(kAsScratchPad - 1);
+    }
+    S.winter = true; S.winter_first = 0; ++S.gen;
+    log::infof("[veg] winter branches %.2f MiB in %zu structures, %llu leaf triangles omitted across shapes",
+               double(bytes) / 1048576.0, builds.size(), (unsigned long long)skipped_cards);
+    if (builds.empty()) return;
+    VmaAllocation salloc = nullptr;
+    VkBuffer scratch = make_buffer(allocator_, scratch_total + kAsScratchPad,
+                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                   false, salloc, nullptr);
+    const VkDeviceAddress base = scratch_device_address(device_, scratch);
+    std::vector<uint64_t> pending;
+    pending.reserve(builds.size());
+    for (VegBlasBuild& b : builds) {
+        b.bgi.pGeometries = b.geoms;
+        b.bgi.scratchData.deviceAddress = base + b.scratch_off;
+        pending.push_back(uint64_t(b.bgi.dstAccelerationStructure));
+    }
+    S.winter_first = pending.front();
+    pending.erase(pending.begin());
+    VmaAllocator al = allocator_;
+    gpu_async_submit(device_, graphics_queue_, graphics_queue_family_,
+        [&](VkCommandBuffer cb) {
+            constexpr size_t kGroup = 64;      // (in groups: the driver takes the infos as arrays)
+            std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos;
+            std::vector<const VkAccelerationStructureBuildRangeInfoKHR*> ranges;
+            for (size_t i = 0; i < builds.size(); i += kGroup) {
+                const size_t n = std::min(kGroup, builds.size() - i);
+                infos.clear(); ranges.clear();
+                for (size_t k = 0; k < n; ++k) { infos.push_back(builds[i + k].bgi); ranges.push_back(builds[i + k].ranges); }
+                g_rt.cmd_build_as(cb, uint32_t(n), infos.data(), ranges.data());
+            }
+        },
+        [al, scratch, salloc]() { vmaDestroyBuffer(al, scratch, salloc); },
+        S.winter_first, std::move(pending));
 }
 
 void VulkanEngine::destroy_vegetation() {
     destroy_tree_shadows();
     wv_shutdown();
+    veg_bank_shutdown(device_, allocator_, !device_lost_);      // (the winter shapes given back and not yet freed)
     for (auto& B : veg_blas_) {
         if (B.as) g_rt.destroy_as(device_, B.as, nullptr);
         if (B.buf) vmaDestroyBuffer(allocator_, B.buf, B.alloc);

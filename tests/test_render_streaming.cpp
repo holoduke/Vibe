@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include "engine/clipmap_scroll.h"
 #include "engine/face_morph_cache.h"
@@ -11,18 +12,129 @@
 #include "engine/veg_groups.h"
 
 #include <algorithm>
+#include <cmath>
 #include <random>
 #include <vector>
 
 using namespace vibe;
+
+// Compile the same pure functions used in compose and exposure fusion.
+namespace display_response {
+using glm::abs;
+using glm::clamp;
+using glm::dot;
+using glm::max;
+using glm::min;
+using glm::smoothstep;
+using glm::vec3;
+using glm::mat3;
+using glm::pow;
+#include "../shaders/compose_response.glsl"
+#include "../shaders/compose_hdr.glsl"
+
+// A flat, neutral patch has identical average and centre luma. Evaluate
+// the three exposures of ltm_lum.comp and their weights in ltm_base.comp
+// with the standard settings, then add a constant veil across the ramp.
+TEST_CASE("A shadow crossing a bright reflection keeps its tonal order", "[renderer]") {
+    auto luma = [](float light) {
+        return std::pow(glm::clamp(fitted_response(vec3(light)).x, 0.f, 1.f), 1.f / 2.2f);
+    };
+    REQUIRE(local_tone_weight(.3f, .3f) == 1.f);
+    REQUIRE(local_tone_weight(0.f, .8f) == 0.f);
+    for (float glow : {0.f, .3f, .75f, 1.f, 2.f}) {
+        float previous = 0.f;
+        for (float light = .01f; light < 16.f; light *= 1.05f) {
+            float sum = 0.f, weight = 0.f;
+            for (float ev : {-1.5f, 0.f, 1.5f}) {
+                float y = luma(light * std::exp2(ev));
+                float w = std::exp(-12.5f * (y - .5f) * (y - .5f)) + 1e-5f;
+                sum += w * y;
+                weight += w;
+            }
+            float gain = sum / (weight * luma(light));
+            float strength = .5f * local_tone_weight(light, light + glow);
+            float pixel = luma(light + glow) * std::pow(gain, strength);
+            REQUIRE(pixel >= previous - 1e-5f);
+            previous = pixel;
+        }
+    }
+}
+
+TEST_CASE("HDR10 preserves shadow steps, sky paper white and the display peak", "[renderer]") {
+    auto encode10 = [](float nits) {
+        return int(std::round(1023.f * hdr_encode_pq(vec3(nits)).x));
+    };
+    REQUIRE(encode10(0.f) == 0);
+    REQUIRE(encode10(100.f) == 520);
+    REQUIRE(encode10(1000.f) == 769);
+    REQUIRE(encode10(10000.f) == 1023);
+    REQUIRE(hdr_display_nits(vec3(1.f), 200.f, 1.f).x == Catch::Approx(200.f).margin(.01f));
+    REQUIRE(hdr_display_nits(vec3(1.f), 200.f, 5.f).x == Catch::Approx(1000.f).margin(.01f));
+    int previous = 0;
+    for (float light : {.0001f, .001f, .002f, .01f, .18f, 1.f, 5.f, 16.f}) {
+        auto nits = hdr_display_nits(fitted_response(vec3(light)), 200.f, 5.f);
+        REQUIRE(glm::length(nits - vec3(nits.x)) < .001f);
+        int code = encode10(nits.x);
+        REQUIRE(code > previous);
+        REQUIRE(code <= 769);
+        previous = code;
+    }
+}
+
+TEST_CASE("Fitted tone response resolves near-black stops and keeps the shoulder", "[renderer]") {
+    REQUIRE(fitted_response(vec3(0.f)).x == 0.f);
+    float previous = 0.f;
+    for (float x = .00001f; x < 64.f; x *= 1.12f) {
+        float value = fitted_response(vec3(x)).x;
+        REQUIRE(value > previous);
+        previous = value;
+    }
+    REQUIRE(fitted_response(vec3(.002f)).x > .0005f);
+    REQUIRE(fitted_response(vec3(1.f)).x == Catch::Approx(.619f).margin(.005f));
+    REQUIRE(fitted_response(vec3(4.f)).x == Catch::Approx(.91f).margin(.005f));
+}
+
+TEST_CASE("Colour grading preserves luma and hue as saturated channels approach the display limits", "[renderer]") {
+    const vec3 luma(.2126f, .7152f, .0722f);
+    const vec3 mild(.31f, .4f, .37f);
+    REQUIRE(glm::length(grade_to_gamut(mild, dot(mild, luma)) - mild) < 1e-6f);
+    for (vec3 rgb : {vec3(1.3f, .8f, .1f), vec3(.1f, .8f, -.34f), vec3(.04f, -.01f, .01f),
+                     vec3(1.03f, .99f, .96f), vec3(0.f), vec3(1.f)}) {
+        float y = dot(rgb, luma);
+        vec3 out_rgb = grade_to_gamut(rgb, y);
+        REQUIRE(min(out_rgb.r, min(out_rgb.g, out_rgb.b)) >= 0.f);
+        REQUIRE(max(out_rgb.r, max(out_rgb.g, out_rgb.b)) <= 1.f);
+        REQUIRE(dot(out_rgb, luma) == Catch::Approx(y).margin(2e-6f));
+        REQUIRE(glm::length(glm::cross(rgb - y, out_rgb - y)) < 2e-6f);
+        REQUIRE(dot(rgb - y, out_rgb - y) >= 0.f);
+    }
+}
+
+TEST_CASE("Sharpening leaves fine ramps intact and attenuates isolated bright and dark pixels", "[renderer]") {
+    REQUIRE(sharpen_gain(vec3(.2f), vec3(.8f), vec3(.15f), vec3(.25f)) == 1.f);
+    REQUIRE(sharpen_gain(vec3(.9f), vec3(.4f), vec3(.1f), vec3(.9f)) < .05f);
+    REQUIRE(sharpen_gain(vec3(.1f), vec3(3.6f), vec3(.1f), vec3(.9f)) < .05f);
+}
+
+TEST_CASE("Sun shafts grow monotonically as openings widen and account for volumetric fog", "[renderer]") {
+    for (bool fog : {false, true}) {
+        REQUIRE(shaft_scatter(0.f, fog) == 0.f);
+        for (int i = 1; i <= 24; ++i)
+            REQUIRE(shaft_scatter(i / 24.f, fog) > shaft_scatter((i - 1) / 24.f, fog));
+    }
+    REQUIRE(shaft_scatter(1.f, true) < shaft_scatter(1.f, false));
+}
+} // namespace display_response
 
 // Exercise the actual temporal shader helpers with both depth conventions.
 namespace temporal {
 using glm::abs;
 using glm::length;
 using glm::max;
+using glm::mix;
 using glm::smoothstep;
 using glm::vec3;
+using glm::vec4;
 namespace reversed {
 constexpr float DZ_CLEAR = 0.f;
 #include "../shaders/temporal_history.glsl"
@@ -48,6 +160,52 @@ TEST_CASE("Temporal history distinguishes silhouettes from distant coplanar surf
     CHECK(reversed::history_confidence(hi, hi, hi, hi) == 1.f);
     CHECK(reversed::history_confidence(hi, lo, lo, lo) < .16f);
     CHECK(reversed::history_confidence(hi, lo, lo, hi * 8.f) == 1.f);
+}
+
+// The built-in TAA with the sub-pixel offset on (taa.frag): the weight of the history as the shader
+// multiplies it together - base (0.9 inside the box) x motion fade x confidence.
+TEST_CASE("TAA history weighs 0.9 only inside the neighbourhood box and never in fast motion", "[renderer][taa]") {
+    using namespace temporal::reversed;
+    const glm::vec3 lo(0.f), hi(1.f);
+    const float base = 0.306f, in_box = 0.9f;
+    // a history `gap` half box diagonals outside the box (0 = inside), moving `px` pixels a frame
+    auto weight = [&](float box_weight, float gap, float px) {
+        const glm::vec3 clipped = hi;
+        const glm::vec3 history = hi + glm::vec3(gap * 0.5f);      // (half the diagonal of the unit box is 0.866 = |(0.5, 0.5, 0.5)|)
+        const float b = box_weight > 0.f ? history_base_weight(base, box_weight, history, clipped, lo, hi) : base;
+        return b * history_motion_fade(px) * history_confidence(history, clipped, lo, hi);
+    };
+    // standing still, the history inside this frame's neighbourhood: the high weight (edges add up)
+    CHECK(weight(in_box, 0.f, 0.f) == Catch::Approx(0.9f));
+    CHECK(history_base_weight(base, in_box, glm::vec3(0.4f), glm::vec3(0.4f), lo, hi) == Catch::Approx(0.9f));
+    // half a box diagonal outside: no more than the plain weight ...
+    CHECK(weight(in_box, 0.51f, 0.f) <= base + 1e-6f);
+    // ... and from there on exactly what it was before the rule (a shadow that moved, the weapon in the hand)
+    for (float g = 0.51f; g < 4.f; g += 0.25f)
+        CHECK(weight(in_box, g, 0.f) == Catch::Approx(weight(0.f, g, 0.f)).margin(1e-6));
+    CHECK(weight(in_box, 2.1f, 0.f) == Catch::Approx(base * 0.15f).margin(1e-4));
+    // motion: all of it under half a pixel a frame, none from 3.5 pixels - in the box or not
+    CHECK(weight(in_box, 0.f, 0.4f) == Catch::Approx(0.9f));
+    CHECK(weight(in_box, 0.f, 3.5f) == 0.f);
+    CHECK(weight(in_box, 0.f, 20.f) == 0.f);
+    // more gap or more motion never means more history
+    float last = 1.f;
+    for (float g = 0.f; g < 3.f; g += 0.1f) { const float a = weight(in_box, g, 0.f); CHECK(a <= last + 1e-6f); last = a; }
+    last = 1.f;
+    for (float m = 0.f; m < 5.f; m += 0.25f) { const float a = weight(in_box, 0.f, m); CHECK(a <= last + 1e-6f); last = a; }
+    // a base above the box weight is never lowered by the rule
+    CHECK(history_base_weight(0.95f, in_box, hi, hi, lo, hi) == Catch::Approx(0.95f));
+    // The Catmull-Rom read of the history: at a texel centre it is that texel (a still picture is
+    // not filtered at all), the weights always add up to 1, and half-way it is the symmetric cubic.
+    const glm::vec4 w0 = history_cubic_weights(0.f);
+    CHECK(w0.x == 0.f); CHECK(w0.y == 1.f); CHECK(w0.z == 0.f); CHECK(w0.w == 0.f);
+    for (float f = 0.f; f <= 1.f; f += 0.125f) {
+        const glm::vec4 w = history_cubic_weights(f);
+        CHECK(w.x + w.y + w.z + w.w == Catch::Approx(1.f).margin(1e-6));
+    }
+    const glm::vec4 wh = history_cubic_weights(0.5f);
+    CHECK(wh.x == Catch::Approx(-0.0625f)); CHECK(wh.y == Catch::Approx(0.5625f));
+    CHECK(wh.z == Catch::Approx(0.5625f)); CHECK(wh.w == Catch::Approx(-0.0625f));
 }
 
 TEST_CASE("Shelter scrolling reuses the same physical cell and never leaves old stripes", "[renderer][terrain]") {

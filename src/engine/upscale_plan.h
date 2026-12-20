@@ -24,10 +24,6 @@ constexpr int kNone = -1;
 constexpr int automatic_backend(bool nvidia, bool dlss_supported) {
     return nvidia && dlss_supported ? 2 : 1;
 }
-constexpr bool request_dlss_fg(bool automatic, bool nvidia, bool enabled, int backend, int frames) {
-    return frames > 0 && (automatic ? nvidia : (enabled && backend == 2));
-}
-
 // Streamline reports presents since the previous state query. Discard the
 // first delta after a mode switch or a missed query, then time full intervals.
 struct PresentRate {
@@ -60,6 +56,16 @@ constexpr Source frame_source(bool enabled, int backend, bool dlss, bool fsr3, b
 }
 constexpr bool external(Source s) {
     return s == Source::Fsr2 || s == Source::Fsr3 || s == Source::Dlss;
+}
+
+// Streamline chooses its plugins before the device exists. Auto selection on
+// NVIDIA will enable DLSS even if the last session saved an FSR fallback.
+constexpr bool preload_dlss_fg(int frames, bool auto_dlss, int saved_backend, bool saved_enabled) {
+    return frames > 0 && (auto_dlss || (saved_backend == 2 && saved_enabled));
+}
+
+constexpr bool request_dlss_fg(bool automatic, bool nvidia, bool enabled, int backend, int frames) {
+    return preload_dlss_fg(frames, automatic && nvidia, backend, !automatic && enabled);
 }
 
 // Pick a backend the device and this build can run before sizing the scene.

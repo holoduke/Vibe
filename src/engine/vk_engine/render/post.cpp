@@ -291,6 +291,21 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
         // Post effects: the parameter block (compose 10, exposure 3), the local tone mapping
         // fit (compose 11), and post_fx's own copies of this set (post_fx.cpp).
         post_fx_bind_compose(s, hist_src);
+        // Bloom's first level reads the RESOLVED picture: the built-in TAA's history, or the SDK
+        // upscaler's output (2026-12-19). Until then an upscaler's frame ran the whole TAA pass
+        // only to feed bloom - and before the sky fill, the cloud layer and the sun shafts, so
+        // bloom saw the placeholder sky. (recreate_bloom_targets writes the history view; every
+        // caller of it comes here afterwards. The pass still steps in render texels - bloom.cpp -
+        // so a display-sized source is covered without holes.)
+        if (bloom_->image && bloom_->down_sets[s][0]) {
+            VkDescriptorImageInfo i_src{ linear_sampler_, upscale_plan::external(next) ? hist_src : history_view_[s],
+                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            VkWriteDescriptorSet wbl = w[0];
+            wbl.dstSet = bloom_->down_sets[s][0];
+            wbl.dstBinding = 0;
+            wbl.pImageInfo = &i_src;
+            vkUpdateDescriptorSets(device_, 1, &wbl, 0, nullptr);
+        }
     }
 }
 

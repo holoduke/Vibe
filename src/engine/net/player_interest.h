@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <unordered_map>
 
 namespace vibe::net {
 
@@ -11,6 +12,10 @@ namespace vibe::net {
 // addresses players by 32-bit id. The four-bit delta dictionary is per link.
 constexpr int kMaxPlayers = 240;
 static_assert(kMaxPlayers <= 255 && kPsSlots == 16);
+
+inline bool available_room(uint8_t role, unsigned occupants, uint32_t candidate, uint32_t me) {
+    return occupants < kMaxPlayers && (role == 1 || (role == 0 && candidate < me));
+}
 
 // Assemble once per server tick. Sorted ids keep a receiver's round-robin
 // cursor meaningful after join/leave and independent of vector order.
@@ -42,8 +47,30 @@ class PlayerInterest {
     std::array<uint32_t,kPsSlots> previous_{};
     std::array<uint32_t,2*kPsSlots> retry_{};
     int pending_ = 0;
+    // A burst can overflow retry_ or span the entire 16-packet receipt mask.
+    // Revisit those identities while there is still time before expiry.
+    std::unordered_map<uint32_t,double> repair_after_;
+    void cancel_retry(uint32_t id) {
+        if (!pending_) return;
+        auto end = retry_.begin()+pending_;
+        auto pos = std::find(retry_.begin(),end,id);
+        if (pos == end) return;
+        std::move(pos+1,end,pos);
+        --pending_;
+    }
     struct Rank { float score; int index; };
 public:
+    void confirmed(uint32_t id,double now) {
+        repair_after_[id]=now+1.10;
+        // A later packet in the same receipt mask can already have
+        // refreshed a missed player. Give that slot back to the rotation.
+        cancel_retry(id);
+    }
+    void forget(uint32_t id) {
+        repair_after_.erase(id);
+        cancel_retry(id);
+        for (auto& old : previous_) if (old == id) old = 0;
+    }
     void missed(uint32_t id) {
         if (id && pending_ < int(retry_.size()) &&
             std::find(retry_.begin(),retry_.begin()+pending_,id) == retry_.begin()+pending_)
@@ -54,7 +81,7 @@ public:
         PlayerFeed::Subject subjects[kPsSlots]{};
         int count = 0;
     };
-    void select(const PlayerRoster& list, uint32_t self, Selection& out) {
+    void select(const PlayerRoster& list, uint32_t self, Selection& out, double receipt_time=-1) {
         out.count = 0;
         out.eye = {};
         int me = -1;
@@ -71,7 +98,9 @@ public:
         const auto& eye = out.eye;
         // Slip one position after each sweep. Periodic packet loss must
         // not hit exactly the same group on every pass.
-        const int fast = kPsSlots - std::max(2, (n+23)/24) + int(wrap_);
+        // Leave margin for a second sweep after a dropped rotation, even in
+        // a full room. At capacity at least four close contacts stay hot.
+        const int fast = kPsSlots - std::max(2, (n+19)/20) + int(wrap_);
         wrap_=false;
         Rank ranks[kMaxPlayers];
         int nr = 0, start = 0;
@@ -81,6 +110,13 @@ public:
             const auto& s = list[i].subject;
             if (s.id<=cursor_) start=i+1;
             if (i==me) continue;
+            if(receipt_time>=0) {
+                auto& due=repair_after_.try_emplace(s.id,receipt_time+1.10).first->second;
+                if(receipt_time>=due) {
+                    missed(s.id);
+                    due=receipt_time+.23;
+                }
+            }
             float d2=0, next2=0, aim=0;
             for (int j=0; j<3; ++j) {
                 const float d=s.s.p[j]-eye.p[j], ahead=d+1.5f*(s.s.v[j]-eye.v[j]);

@@ -1,6 +1,7 @@
 #include "engine/mesh.h"
 
 #include "engine/log.h"
+#include "engine/queue_thread.h"
 
 #include <atomic>
 #include <cmath>
@@ -121,6 +122,7 @@ GpuAsyncBatch::~GpuAsyncBatch() {
         si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         si.commandBufferCount = 1;
         si.pCommandBuffers = &b->cmd;
+        queue_thread::check("async batch submit");
         vk_check(vkQueueSubmit(b->queue, 1, &si, op.fence), "async batch submit");
         std::lock_guard<std::mutex> lk(g_async_mu);
         g_async.push_back(std::move(op));          // (its handles went into the pending set as they were recorded)
@@ -184,6 +186,7 @@ void gpu_async_submit(VkDevice device, VkQueue queue, uint32_t queue_family,
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cmd;
+    queue_thread::check("async submit");
     vk_check(vkQueueSubmit(queue, 1, &si, op.fence), "async submit");
     std::lock_guard<std::mutex> lk(g_async_mu);
     if (op.as) g_async_as.insert(op.as);

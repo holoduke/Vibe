@@ -231,7 +231,7 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
 void VulkanEngine::game_restart() {
     PauseState& G = g_pm;
     spots_read();
-    const bool shared = net_ && !net_->players().empty();
+    const bool shared = net_ && net_->shared();
     if (jeep_ && (jeep_driving() || car_entry_busy() || jeep_ride_ >= 0)) jeep_use(true);
     if (jeep_ride_ >= 0) jeep_use(true);
     fly_mode_ = false;
@@ -394,7 +394,7 @@ void VulkanEngine::build_menu_ui() {
 
     spots_read();
     const int n_spots = int(G.spots.size());
-    const bool shared = net_ && !net_->players().empty();
+    const bool shared = net_ && net_->shared();
     const bool pad = in_using_pad_;
 
     // ---- the layout (all of it a share of the height) ----

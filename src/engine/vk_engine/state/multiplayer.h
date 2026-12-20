@@ -29,6 +29,7 @@ struct VulkanEngine::MultiplayerState {
     std::vector<MpFeed> feed;
     const MpAvatar* draw = nullptr;                // set while a remote player's body + gun are drawn
     bool      remote_shot = false;                 // fire_projectile is replaying someone else's shot
+    bool remote_pistol = false;
     glm::vec3 spawn{0.0f}, last_sent_pos{0.0f};
     float     health = 100.0f, hurt = 0.0f, hitmark = 0.0f, teleport_hold = 0.0f;
     int       kills = 0;

@@ -866,6 +866,7 @@ VkResult VulkanEngine::acquire_next_image(uint64_t timeout, VkSemaphore sem,
 
 VkResult VulkanEngine::queue_present_image(uint32_t image_index,
                                            VkSemaphore wait_sem) {
+    queue_thread::check("present");
     VkPresentInfoKHR present{};
     present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     present.swapchainCount = 1;

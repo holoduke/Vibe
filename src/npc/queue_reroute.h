@@ -9,8 +9,21 @@
 // is added here (the turn in the road stays the jam ladder's rung), nothing passes through anything.
 // Pure numbers: tests/test_queue_reroute.cpp "[reroute]".
 #include <algorithm>
+#include "npc/vehicle_space.h"
 
 namespace vibe::npc {
+
+// A collision guard may stop us for objects outside our own traffic list.
+// Signal bars, pedestrians, cones and road damage have separate rules.
+inline bool stopped_vehicle(const VBox& box) {
+    if ((box.flags & kVsPerson) || glm::dot(box.vel, box.vel) >= 0.25f) return false;
+    switch (vs_sys(box.key)) {
+    case VSys::Traffic: case VSys::Commute: case VSys::Player:
+    case VSys::Medic: case VSys::Quarry: case VSys::Fire: return true;
+    case VSys::Works: return vs_index(box.key) < 1000;
+    default: return false;
+    }
+}
 
 struct RerouteSeen {
     float stood = 0.0f;          // seconds since it last made two metres

@@ -329,8 +329,7 @@ vibe_dep(recastnavigation
 FetchContent_MakeAvailable(glfw glm vk_bootstrap vma Catch2 JoltPhysics imgui stb tinygltf tinyexr miniaudio fastnoiselite enet meshoptimizer ozz recastnavigation)
 include(tools/cmake/detour_tile_cache.cmake)
 enable_language(C)
-add_library(miniz STATIC ${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c)
-target_include_directories(miniz PUBLIC ${tinyexr_SOURCE_DIR}/deps/miniz)
+include(tools/cmake/miniz.cmake)
 add_library(vibe_gltf STATIC ${tinygltf_SOURCE_DIR}/tiny_gltf_v3.c)
 target_compile_definitions(vibe_gltf PRIVATE TINYGLTF3_ENABLE_FS)
 target_include_directories(vibe_gltf PUBLIC ${tinygltf_SOURCE_DIR})
@@ -468,6 +467,7 @@ add_library(vibe_core STATIC
     src/engine/race_track.cpp
     src/engine/track_dress.cpp
     src/npc/npc.cpp
+    src/npc/npc_handoff.cpp
     src/npc/community.cpp
     src/npc/town.cpp
     src/npc/daily_life.cpp
@@ -505,6 +505,8 @@ add_library(vibe_core STATIC
     src/engine/globe.cpp
     src/engine/sector.cpp
     src/engine/region_tile.cpp
+    src/engine/volcano.cpp
+    src/engine/net/handoff.cpp
     src/game/physics.cpp
     src/game/collision.cpp
     src/game/tri_collision.cpp
@@ -541,11 +543,16 @@ add_library(vibe_server_core STATIC
     src/server/level.cpp
 )
 target_link_libraries(vibe_server_core PUBLIC vibe_core)
-# Windowless server tools. Only --crowd opens loopback sockets to the game.
-add_executable(vibe_server tools/server/server_main.cpp tools/server/crowd.cpp
-    src/engine/net/net.cpp src/engine/log.cpp)
-target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include)
-target_link_libraries(vibe_server PRIVATE vibe_server_core enet ws2_32 winmm iphlpapi)
+# Windowless listener, scripted clients and replication benchmarks.
+add_executable(vibe_server tools/server/exercise.cpp tools/server/server_main.cpp tools/server/crowd.cpp tools/server/listener.cpp
+    src/engine/vk_engine/net/server_world.cpp src/engine/jobs.cpp src/engine/island_traffic.cpp
+    src/engine/net/net.cpp src/engine/log.cpp
+    src/engine/physics_world.cpp src/engine/thread_prio.cpp src/engine/cpu_prof.cpp
+    src/engine/highway.cpp src/engine/terrain.cpp src/engine/road.cpp src/engine/road_paint.cpp
+    src/engine/road_joins.cpp src/engine/water_course.cpp)
+target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include ${Vulkan_INCLUDE_DIRS})
+target_compile_definitions(vibe_server PRIVATE VIBE_TERRAIN_CPU_ONLY)
+target_link_libraries(vibe_server PRIVATE vibe_server_core Jolt GPUOpen::VulkanMemoryAllocator enet ws2_32 winmm iphlpapi)
 target_compile_definitions(vibe_core PUBLIC
     GLM_FORCE_RADIANS
     GLM_FORCE_DEPTH_ZERO_TO_ONE
@@ -849,6 +856,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/net/net_audit.cpp
     src/engine/vk_engine/net/server_world.cpp
     src/engine/vk_engine/npc_world.cpp
+    src/engine/island_traffic.cpp
     src/engine/vk_engine/people/medic_world.cpp
     src/engine/vk_engine/people/people_caps.cpp
     src/engine/vk_engine/people/limb_guard.cpp

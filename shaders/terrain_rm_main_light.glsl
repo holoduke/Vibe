@@ -963,6 +963,7 @@
         vec3 lawn = mix(vec3(0.055, 0.105, 0.029), vec3(0.112, 0.157, 0.047), clump);
         mate = mix(mate, lawn * (1.0 + 0.16 * stripe + 0.36 * blade), 0.87 * turf);
     }
+    if (hw_pave < .1) brunaGround(pos,t,mate,nor);
     // Winter: snow lies on the road in patches (thicker toward the verges),
     // and feet leave prints in the snow - pressed in, with depth: the print
     // is looked up where the line of sight meets its floor (parallax), its

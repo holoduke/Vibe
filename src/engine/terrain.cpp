@@ -6,10 +6,12 @@
 #include "engine/quarry.h"        // (the sandstone quarry's pit and yard: quarry::ground - shaders/quarry_region.glsl)
 #include "engine/globe.h"
 #include "engine/region_tile.h"
+#include "engine/volcano.h"
 #include "engine/water_course.h"
 #include "engine/world_places.h"
 
 #include "engine/log.h"
+#include "engine/queue_thread.h"
 
 #include <glm/glm.hpp>
 #include <glm/geometric.hpp>
@@ -305,7 +307,7 @@ inline float height_land(float a, glm::vec2 wp, float wl) {
     float w = sstep(1450.0f, 1900.0f, glm::length(wp));
     if (w <= 0.0f) return h;
     const float rng = ranges(wp * 0.001f);
-    return height_core(h, a, w, rng, continent(wp * 0.001f), wl);
+    return volcano::sample(wp.x, wp.y).ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl));
 }
 // The globe part (shaders/world_map.glsl wm_*_globe: keep in step). hp: home coordinates (m),
 // G: the point on the sphere.
@@ -506,6 +508,7 @@ float world_forest(float x, float z, float h, float ny, float water_level) {
     const globe::Chart& C = globe::current();
     glm::dvec2 hpd;
     const bool at_home = home_coords(x, z, hpd);
+    if (at_home && volcano::bare(float(hpd.x), float(hpd.y))) return 0;
     if (at_home && highway::ready() && highway::distance(float(hpd.x), float(hpd.y)) < highway::kVerge + 12.0f) return 0.0f;      // (no woods on a highway)
     if (at_home && highway::ready() && highway::in_track_works(float(hpd.x), float(hpd.y), 2.0f)) return 0.0f;      // (nor on a cut track's banks)
     if (at_home && glm::dot(hpd, hpd) < globe::kBlend0 * globe::kBlend0) {
@@ -517,7 +520,7 @@ float world_forest(float x, float z, float h, float ny, float water_level) {
     return wm::forest_globe(C.home ? glm::vec2(x, z) : glm::vec2(globe::home_az(G)), G, h, ny, water_level);
 }
 
-float world_forest_flat(float hx, float hz, float h, float ny, float water_level) { return wm::forest(glm::vec2(hx, hz), h, ny, water_level); }
+float world_forest_flat(float hx, float hz, float h, float ny, float water_level) { return volcano::bare(hx,hz) ? 0.f : wm::forest(glm::vec2(hx, hz), h, ny, water_level); }
 
 bool world_site_clearing(float x, float z) {
     const globe::Chart& C = globe::current();
@@ -526,7 +529,9 @@ bool world_site_clearing(float x, float z) {
 
 float world_highway_distance(float x, float z) {
     glm::dvec2 hp;
-    return (highway::ready() && home_coords(x, z, hp)) ? highway::distance(float(hp.x), float(hp.y)) : 1e9f;
+    if (!home_coords(x, z, hp)) return 1e9f;
+    const auto p = glm::vec2(hp);
+    return std::min(volcano::sample(p.x,p.y).road, highway::ready() ? highway::distance(p.x,p.y) : 1e9f);
 }
 bool world_track_works(float x, float z, float margin) {
     glm::dvec2 hp;
@@ -1020,6 +1025,7 @@ std::vector<uint8_t> bake_heightmap_shadow(const Heightmap& hm,
     return out;
 }
 
+#ifndef VIBE_TERRAIN_CPU_ONLY
 Mesh build_terrain_mesh(VkDevice device, VmaAllocator alloc, VkQueue queue,
                         uint32_t queue_family, const Heightmap& hm) {
     std::vector<Vertex>   verts;
@@ -1107,11 +1113,13 @@ void rebuild_chunk_vertices(VkDevice device, VmaAllocator alloc, VkQueue queue,
         .commandBufferCount = 1, .pCommandBuffers = &cb,
         .signalSemaphoreCount = 0, .pSignalSemaphores = nullptr,
     };
+    queue_thread::check("terrain chunk submit");
     vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE);
     vkQueueWaitIdle(queue);
     vkDestroyCommandPool(device, pool, nullptr);
     vmaDestroyBuffer(alloc, stage, stage_alloc);
 }
+#endif
 
 } // namespace vibe
 
@@ -1123,6 +1131,7 @@ float road_edge_jitter(float x, float z) {
     return (rm_noised(q * 1.7f, d) - 0.5f) * 0.45f + (rm_noised(q * 0.31f + glm::vec2(17.0f), d) - 0.5f) * 0.6f;
 }
 float raymarch_ground_relief(float x, float z, float h, float water_level) {
+    if (globe::current().home && volcano::sample(x,z).road < 6.5f) return 0;
     float hw_keep = 1.0f;                // (a highway: none on the asphalt, growing over the verge - as the shader)
     glm::dvec2 hw_hp;
     if (highway::ready() && home_coords(x, z, hw_hp)) {

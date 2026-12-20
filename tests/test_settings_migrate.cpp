@@ -21,6 +21,28 @@ TEST_CASE("settings: a file of before the version takes a changed default, a new
     for (const auto& c : settings_migrate::kChanges) CHECK(c.version <= settings_migrate::kVersion);
 }
 
+TEST_CASE("settings: a row with the old default drops only a value that still is that default", "[settings]") {
+    // the owner's file of 2026-12-19 (version 4): auto exposure off, vibrance 0.931, the old speeds - all saved defaults
+    std::unordered_map<std::string, std::string> f{ { "settings_version", "4" }, { "auto_exposure_strength", "0" },
+        { "grade_vibrance", "0.931" }, { "exposure_speed_up", "1.2" }, { "exposure_speed_down", "3" },
+        { "taa_jitter_strength", "0" }, { "grade_saturation", "1.005" } };
+    CHECK(settings_migrate::apply(f) == 4);
+    CHECK(f.size() == 1);                                  // the five are gone: the new defaults hold
+    CHECK(f.count("grade_saturation") == 1);
+    // a vibrance and a speed set by hand in an old file are choices: kept; the untouched ones still go
+    std::unordered_map<std::string, std::string> g{ { "settings_version", "4" }, { "auto_exposure_strength", "0.000" },
+        { "grade_vibrance", "0.6" }, { "exposure_speed_down", "3.0" }, { "exposure_speed_up", "2" } };
+    settings_migrate::apply(g);
+    CHECK(g.at("grade_vibrance") == "0.6");
+    CHECK(g.at("exposure_speed_up") == "2");
+    CHECK(g.count("auto_exposure_strength") == 0);
+    CHECK(g.count("exposure_speed_down") == 0);
+    // written by this version: everything is kept, also a value equal to an old default (chosen back in the menu)
+    std::unordered_map<std::string, std::string> h{ { "settings_version", "5" }, { "auto_exposure_strength", "0" }, { "grade_vibrance", "0.931" } };
+    CHECK(settings_migrate::apply(h) == 5);
+    CHECK(h.size() == 2);
+}
+
 // Which upscaler runs and at what size the world is drawn for it (engine/upscale_plan.h). The AMD machine got an exe
 // built without the upscaler SDK on 2026-12-06: 77 % of the window, enlarged by filtering - "very blocky".
 #include "engine/upscale_plan.h"
@@ -34,6 +56,17 @@ TEST_CASE("upscale: what is asked for against what the exe can run", "[upscale][
     CHECK(resolve(2, true, true, true) == 2);
     CHECK(resolve(2, true, true, false) == 0);             // DLSS that cannot run lands on FSR 2 (frame.cpp)
     CHECK(resolve(2, false, false, false) == kNone);
+}
+
+TEST_CASE("upscale: auto selection restores frame generation after an FSR fallback", "[upscale][settings]") {
+    using upscale_plan::preload_dlss_fg;
+    CHECK(preload_dlss_fg(1, true, 1, true));   // last run saved FSR on a build without DLSS
+    CHECK(preload_dlss_fg(1, true, 0, false));  // auto also restores the master switch
+    CHECK_FALSE(preload_dlss_fg(0, true, 1, true));
+    CHECK_FALSE(preload_dlss_fg(1, false, 1, true));
+    CHECK_FALSE(preload_dlss_fg(1, false, 2, false));
+    CHECK(preload_dlss_fg(1, false, 2, true));
+    CHECK_FALSE(preload_dlss_fg(0, false, 2, true));
 }
 
 TEST_CASE("upscale: the render size", "[upscale][settings]") {

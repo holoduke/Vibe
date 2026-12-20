@@ -1393,6 +1393,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             vkEndCommandBuffer(C.cb);
             VkSubmitInfo si{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
             si.commandBufferCount = 1; si.pCommandBuffers = &C.cb;
+            queue_thread::check("car damage submit");
             vk_check(vkQueueSubmit(graphics_queue_, 1, &si, C.fence), "car damage submit");
             C.pending_set = w; C.pending_changes = C.bending_changes;
             ++X.n_upload;

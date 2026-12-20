@@ -159,6 +159,33 @@ TEST_CASE("A walker is swept against the moving panel, including rounded corners
     CHECK(hit::pedestrian_sweep({1.20f,0},{-1,15},half,.1f).closing<0);
 }
 
+TEST_CASE("A walker sees a car before contact, plants and chooses a clear landing", "[hit][pedestrian]") {
+    for (float lateral : {-.28f,.28f}) {
+        const float window=hit::reaction_window(8,1,16);
+        CHECK(window>.9f);
+        const auto initial=hit::avoidance(8,{0,1},{1,0},lateral,1,16,false,window);
+        auto urgent=hit::avoidance(8,{0,1},{1,0},lateral,1,16,false,.25f);
+        CHECK(urgent.prepare<initial.prepare);
+        CHECK(urgent.pace>initial.pace);
+        auto step=initial;
+        glm::vec3 at(lateral,0,0);
+        float yaw=0,speed=0;
+        auto allowed=[&](glm::vec3,glm::vec3& next){return next.x*initial.side<.7f;};
+        step.advance(.05f,at,yaw,speed,0,allowed);
+        CHECK(step.side==-initial.side);
+        CHECK(at.x==lateral);
+        auto mid=game::TrafficPose::blend({},step.pose(),.5f);
+        CHECK(mid.weight>0.f);
+        CHECK(mid.weight<step.pose().weight);
+        CHECK(std::abs(mid.time-.025f)<1.e-6f);
+        for (float t=.05f;t<window-.01f;t+=.01f) step.advance(.01f,at,yaw,speed,0,allowed);
+        CHECK(at.x*step.side>1.3f);
+        CHECK(step.active());
+        while (step.active()) step.advance(.1f,at,yaw,speed,0,allowed);
+        CHECK(step.pose().weight==0.f);
+    }
+}
+
 TEST_CASE("A low-speed contact has a finite push, reversible steps and a safe exit", "[hit][pedestrian]") {
     int styles=0, left=0, right=0;
     for (uint32_t id=0;id<128;++id) {

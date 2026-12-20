@@ -8,6 +8,7 @@
 #include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/compose.h"
+#include "engine/upscale_inputs.h"
 #include "engine/vk_engine/prim_stats.h"
 #include "engine/cpu_prof.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
@@ -165,39 +166,22 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     fv.proj = glm::perspective(glm::radians(view_fov_deg_), aspect, 0.05f, view_far_);
 #endif
     fv.proj[1][1] *= -1.0f;
-    if (rt_.taa_jitter_enabled || compose_->external()) {
-        auto halton = [](int b, int i) {
-            float f = 1.0f, r = 0.0f;
-            while (i > 0) { f /= float(b); r += f * float(i % b); i /= b; }
-            return r;
-        };
-        // FSR2 path: phase length scales with the upscale ratio so the
-        // jitter fully covers each output pixel over `phase_count`
-        // frames. Default formula: ceil(8 * (display / render)^2).
-        // For 1.0x = 8 samples, 0.67x = 18, 0.5x = 32.
-        // TAA path: keeps the original 16-sample loop.
-        int phase_count;
-        float strength;
-        if (compose_->external()) {
-            float ratio = static_cast<float>(swapchain_extent_.width) /
-                          static_cast<float>(std::max(1u, render_extent_.width));
-            phase_count = static_cast<int>(std::ceil(8.0f * ratio * ratio));
-            phase_count = std::max(8, std::min(64, phase_count));
-            strength    = 1.0f;   // full sub-pixel for FSR2
-        } else {
-            phase_count = 16;
-            strength    = rt_.taa_jitter_strength;
-        }
-        int idx = static_cast<int>(frame_number_ % phase_count) + 1;
-        float jx = (halton(2, idx) - 0.5f) * 2.0f * strength /
-                   static_cast<float>(render_extent_.width);
-        float jy = (halton(3, idx) - 0.5f) * 2.0f * strength /
-                   static_cast<float>(render_extent_.height);
-        fv.proj[2][0] += jx;
-        fv.proj[2][1] += jy;
-        // Stash for fsr2 dispatch (Phase 3 needs it for the
-        // jitter-cancel reproject).
-        fv.jitter = glm::vec2(jx, jy);
+    // The sub-pixel offset of this frame's projection (engine/upscale_inputs.h: one place for the
+    // sequence and its length). An SDK upscaler always gets it; the built-in TAA gets it when
+    // taa_jitter_enabled (the default since 2026-12-19: without it the history only smooths noise
+    // and no edge is ever anti-aliased). TAAU keeps an unjittered picture (frame.cpp `prefill`).
+    const bool taa_jitter = upscale_inputs::taa_jitter_on(rt_.taa_jitter_enabled, rt_.taa_jitter_strength,
+                                                         compose_->source == ComposeState::Source::Taa);
+    if (taa_jitter || compose_->external()) {
+        const float rw = static_cast<float>(render_extent_.width), rh = static_cast<float>(render_extent_.height);
+        const int phases = compose_->external()
+            ? upscale_inputs::jitter_phases(static_cast<float>(swapchain_extent_.width), rw) : 16;
+        const upscale_inputs::V2 j = upscale_inputs::jitter_ndc(frame_number_, phases,
+            compose_->external() ? 1.0f : rt_.taa_jitter_strength, rw, rh);
+        fv.proj[2][0] += j.x;
+        fv.proj[2][1] += j.y;
+        // Stash for the upscaler dispatch and the jitter-cancel of the motion vectors.
+        fv.jitter = glm::vec2(j.x, j.y);
     }
     fv.vp = fv.proj * fv.view;
     // (inverted in double precision: with the far plane out at tens of km the matrix is too
@@ -207,7 +191,10 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     // render passes used to each call extract_frustum on the same vp).
     fv.inv_view = glm::inverse(fv.view);
     fv.frustum = extract_frustum(fv.vp);
-    if (compose_->external()) fv.motion_jitter = fv.jitter - prev_jitter_;
+    // Motion vectors never carry the offset, whoever resolves the frame (it was taken out for the SDK
+    // upscalers only: with the built-in TAA a standing pixel "moved" up to a pixel a frame, which
+    // dropped its history - the reason the jitter was off). No jitter on both frames: zero, as before.
+    fv.motion_jitter = fv.jitter - prev_jitter_;
     return fv;
 }
 

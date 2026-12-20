@@ -121,6 +121,7 @@ float circuit_relief(vec2 p, float ad) {
 // the road's shelf beside the gravel, full again from about 20 m (2026-11-30, the owner: the dirt
 // next to the main road had a little too much displacement).
 float rm_ground_relief_keep(vec2 wp, float t) {
+    if (t < 26. && !rm_far_chart() && brunaField(wp).y < 6.5) return 0.;
     float keep = 1.0;
     if (t < 26.0 && rm_hw_in(wp)) {
         // The rough edge of the paving can wander past 5.5 road units.
@@ -550,7 +551,11 @@ vec2 rm_detail_slope(vec2 wp, float t, float e, float tpl) {
 // a per-cell max sampled ALONG the ray (proper maximum-mipmap), not a
 // single camera-vicinity value. terrain_local_info stays wired on the
 // C++ side for when that lands; it is intentionally unused here.
-float terrainMaxHeight() { return max(TERRAIN_HEIGHT, pc.color.w) + 80.0; }
+float terrainBaseCap() { return max(TERRAIN_HEIGHT, pc.color.w) + 80.0; }
+float terrainMaxHeight() {
+    // Stay on the near renderer when driving above the normal terrain ceiling.
+    return !rm_far_chart() && distance(scene.camera_pos.xz,brunaCentre)<5450. ? 2100. : terrainBaseCap();
+}
 
 // Shadow-march FBM. Identical to terrainM_lod (same user octave
 // count + LOD ramp) EXCEPT the sampleHeightDelta texture tap is
@@ -674,7 +679,7 @@ float rm_step_budget(float kStep) { return clamp(0.55 / max(kStep, 0.05), 1.0, 8
 // terrain_raymarch.frag main), 0 = none.
 float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
     g_rm_steps = 0;
-    float maxH = terrainMaxHeight();
+    float maxH = brunaRay(ro,rd,1500.) ? 2100. : terrainBaseCap();
     float t = 0.0;
     if (ro.y > maxH && rd.y >= 0.0) return -1.0;
     if (ro.y > maxH) {
@@ -707,7 +712,7 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
     // Tiny initial offset; max half-cell so the surface hit shifts
     // sub-pixel only.
     t += jitter * 0.5;
-    float maxH_cap = terrainMaxHeight();
+    float maxH_cap = maxH;
 #ifndef VIBE_WATER
     // Eye at or under the marched surface. The full FBM sits up to ~0.5 m
     // above the baked heightmap the player stands on (plus the close-range
@@ -962,7 +967,7 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
 // size of this march's blocks.)
 float raymarch_lo(vec3 ro, vec3 rd, float t_max, float cone, out float t_grass) {
     t_grass = 0.0;
-    float maxH = terrainMaxHeight();
+    float maxH = brunaRay(ro,rd,1500.) ? 2100. : terrainBaseCap();
     float t = 0.0;
     if (ro.y > maxH && rd.y >= 0.0)  { t_grass = 1e9; return 1e9; }
     if (ro.y > maxH) t = (ro.y - maxH) / (-rd.y);
@@ -1053,8 +1058,9 @@ vec2 rm_height_bounds(vec2 wp, float footprint) {
 float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
     // (from the ground too: the land does not end 1.5 km away, it only is not marched in detail
     // beyond that. From below the highest ground a ray may also climb to it.)
-    float maxH = terrainMaxHeight();
-    if (rd.y > -1e-4 && (ro.y > maxH || rd.y > 0.35)) return -1.0;
+    bool cone = brunaRay(ro,rd,t_end);
+    float maxH = cone ? 2100. : terrainBaseCap();
+    if (rd.y > -1e-4 && (ro.y > maxH || (rd.y > 0.35 && !cone))) return -1.0;
     float t = (ro.y > maxH) ? (ro.y - maxH) / (-rd.y) : (whole ? 0.05 : 1400.0);      // (the normal march has done the near part)
     float t_prev = t;
     float h_prev = 0.0;                     // (the height above the ground at t_prev: the root search below)
@@ -1131,6 +1137,8 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
             }
         }
 #endif
+        // Keep a long stride from jumping through the rim or across a narrow spur.
+        if (cone && distance(p.xz,brunaCentre) < 4400.) stride = min(stride, max(48.,h*.46));
         t+=stride;
     }
     // Out of steps. Just above the ground: that is where it is (never a hole to the water

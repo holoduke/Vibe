@@ -2,6 +2,26 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Detours around stopped vehicles
+
+[Traffic](../../src/npc/npc_traffic.cpp) checks the lane in the shared vehicle space after a sustained stop. The first check is staggered by driver patience, with a base wait of 14 seconds. A failed search can retry every eight seconds. Cars can detect an obstruction even when it only appears in the collision guard. Pedestrians, stop lines, road hazards and cones retain their own rules.
+
+An ordinary cruising car asks the road graph for a way past the stopped vehicle that rejoins the course up to 400 m ahead. The path must start in front of the car and use a connecting road. It follows the right-hand lane with the normal collision guard, then resumes cruising on the course. A second obstruction can trigger another search on the detour. If no forward turn-off is reachable, the driver at the front can try a short local manoeuvre or turn around when safe. A temporary obstruction never closes a road for everyone. Buses retain their scheduled routes and emergency calls retain their own routing.
+
+[Commuters](../../src/npc/commute.cpp) now decide after identifying the current obstruction. A stationary external vehicle can be the head of the queue even when there are no other commuters ahead. The search excludes its position and starts at the driver's progress between path samples. A route change preserves the current vehicle pose. At a junction, a driver waiting for ten seconds continues to yield to moving sirens and checks the physical conflict lanes even when a nearby siren has stopped.
+
+The `[trafficjamfix]` simulations cover a blocked road, three drivers in sequence, a vehicle detected only by the guard, an ambulance ahead of a commuter, a short stop and a signal. The `[vehicle_space]` tests check that a stationary siren cannot hide a moving one.
+
+## Escapes and evasive steps
+
+A frightened civilian weighs the first turn and the hiding place together. [Escape planning](../../src/npc/escape_plan.h) searches up to 256 reachable nodes within 92 metres of travel, penalises approaches to danger and discounts routes and destinations already chosen by nearby people. [Crowd movement](../../src/npc/npc_crowd.cpp) samples both flanks on open ground. Bus passengers can leave along the front of the shelter and round either end of the glass, even inside the highway buffer used for hikers. A blocked runner tries a different branch after one second.
+
+The authority checks the line from a crouching head to the danger against static geometry. Walkers share the result for a given node and threat during a step. Each route can use up to six new checks from the shared budget of 48 for hearing and cover. If the danger persists behind a wall, a person already crouched can stay there. A safe route or a clear line out may be unavailable.
+
+[Vehicle approach](../../src/engine/vk_engine/car_hits.cpp) predicts contact along the actual direction of travel. For a driven vehicle, [the evasive step](../../src/game/traffic_step.h) uses the warning time to plan a weight shift, checks both sides when the nearer exit is blocked, then brakes at the landing. The host and single-player renderer interpolate the pose and [fit the knees and arms](../../src/anim/injury_layer.cpp) over the current stride. Network peers receive the existing locomotion and mood stream. The short vehicle reaction has no dedicated network message.
+
+The `[crowd]`, `[pedestrian]` and `[hit]` tests exercise route choice, shelter, highway stops and both blocked and open exits. The animation suite checks planted ankles, joint lengths and both directions of the manoeuvre.
+
 ## Pedestrians around vehicles
 
 Paths and free escapes now use `World::Impl::walk_toward` for acceleration, foot speed, crowd separation, turning and pose transitions. A free escape still chooses its destination from the terrain and checks the ground height after the step. The motion matcher predicts the new turn from the runner's movement and directs the gaze through the bend.

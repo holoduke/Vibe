@@ -1,0 +1,196 @@
+#include "engine/volcano.h"
+#include "engine/bruna_trees.h"
+#include "engine/terrain.h"
+#include "engine/paint.h"
+#include "engine/resource.h"
+#include <catch2/catch_test_macros.hpp>
+#include <algorithm>
+#include <cmath>
+
+using namespace vibe;
+
+TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather into the island", "[volcano]") {
+    using namespace volcano;
+    REQUIRE(textures().size() == field_bytes + 4*tile*tile);
+    const auto floor = sample(x,z);
+    REQUIRE(floor.weight == 1.f);
+    CHECK(floor.height > 1700);
+    CHECK(floor.height < 1810);
+    CHECK(sample(x-56,z-28).height < floor.height);
+    CHECK(std::abs(world_ground_height(x,z,20.9f,9)-floor.height) < .02f);
+    CHECK(world_forest(x,z,floor.height,1.f,20.9f)==0.f);
+    float peak=0, low=1e5f;
+    for (int i=0;i<180;i++) {
+        const float a=i*0.034906585f, dx=std::cos(a), dz=std::sin(a);
+        float crest=0;
+        for (int r=150;r<280;r+=3) crest=std::max(crest,sample(x+r*dx,z+r*dz).height);
+        peak=std::max(peak,crest); low=std::min(low,crest);
+        REQUIRE(sample(x+3900*dx,z+3900*dz).weight==0.f);
+    }
+    CAPTURE(peak,low);
+    // The highest sampled point is two kilometres over the island's water datum.
+    const float top = world_ground_height(-2961,3153,20.9f,9);
+    CHECK(std::abs(top-20.9f-2000.f)<.1f);
+    CHECK(peak>2010.f);
+    CHECK(peak<=top+.01f);
+    CHECK(low>1900);
+    CHECK(sample(-930,1360).weight==0.f); // Westvale yard
+    CHECK(sample(0,0).weight==0.f);
+}
+
+TEST_CASE("Bruna: dead stands fade uphill, skip cliffs and leave the pass open", "[volcano][forest]") {
+    using namespace volcano;
+    const Sample slope{400,50,1};
+    const auto foot=snags::at(-2680,5270,30,1,slope);
+    const auto low=snags::at(-2680,5270,180,1,slope);
+    const auto mid=snags::at(-2680,5270,730,1,slope);
+    const auto high=snags::at(-2680,5270,1270,1,slope);
+    CHECK(foot.density<low.density);
+    CHECK(low.density>mid.density);
+    CHECK(mid.density>high.density);
+    CHECK(high.density>0);
+    CHECK(high.density<.13f*low.density);
+    CHECK(high.size<mid.size);
+    CHECK(mid.size<low.size);
+    CHECK(snags::at(-2680,5270,180,.55f,slope).density==0);
+    CHECK(snags::at(0,0,180,1,{}).density==0);
+    CHECK(snags::at(x,z,1730,1,sample(x,z)).density==0);
+    CHECK(snags::at(-2520,3195,1652,1,sample(-2520,3195)).density==0);
+    REQUIRE(!route().empty());
+    for (auto p:route()) {
+        const auto ground=sample(p.x,p.z);
+        REQUIRE(snags::at(p.x,p.z,p.y-20.9f,1,ground).density==0);
+    }
+    // Bruna's road is hundreds of metres above the lowland treeline.
+    // Nearby trunk collision and detail must stay active up the pass.
+    const auto& p=route().at(2100);
+    CHECK(snags::eye_height(p+glm::vec3(0,2,0),20.9f)<3.f);
+    CHECK(snags::eye_height(p+glm::vec3(0,230,0),20.9f)>225.f);
+    CHECK(std::abs(snags::eye_height({0,300,0},20.9f)-219.1f)<.01f);
+}
+
+TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", "[volcano][forest]") {
+    using namespace volcano;
+    int cells[3]{}, open=0, dense=0;
+    float sum[3]{};
+    // Sample the crater and flanks on a 24 m grid. Include natural
+    // differences in grade as well as the loss of trees by altitude.
+    for (int j=0;j<side;j+=8) for (int i=0;i<side;i+=8) {
+        const float u=left+spacing*i, v=top+spacing*j;
+        const auto s=sample(u,v);
+        const float alt=s.height-20.9f;
+        if (s.weight<.95f || alt<175.f) continue;
+        const float dx=sample(u+3,v).height-sample(u-3,v).height;
+        const float dz=sample(u,v+3).height-sample(u,v-3).height;
+        const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
+        const float d=snags::at(u,v,alt,ny,s).density;
+        REQUIRE(d<=snags::max_density);
+        if (alt>=snags::top_altitude) {
+            REQUIRE(d==0);
+            continue;
+        }
+        const int band=alt<530.f ? 0 : alt<945.f ? 1 : 2;
+        ++cells[band]; sum[band]+=d;
+        if (!band && d<.01f) ++open;
+        if (!band && d>.10f) ++dense;
+    }
+    for (int k=0;k<3;++k) {
+        REQUIRE(cells[k]>100);
+        sum[k]/=cells[k];
+    }
+    CAPTURE(sum[0],sum[1],sum[2],dense,open);
+    CHECK(sum[0]>sum[1]);
+    CHECK(sum[1]>sum[2]);
+    CHECK(sum[2]>0.f);
+    CHECK(dense>cells[0]/20);
+    CHECK(open>cells[0]/20);
+}
+
+TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the rim", "[volcano][places]") {
+    constexpr float x=-2520, z=3195, deck=1673.125f;
+    const auto& survey=volcano::route();
+    REQUIRE(survey.size()>3528);
+    CHECK(survey.back().y>deck+200.f);
+    CHECK(std::abs(survey[3527].x-(x-24.f))<1.f);
+    // Both sides of the entry, including the space swept by the tyres.
+    for (float v : {-3.6f,-1.8f,0.f,1.8f,3.6f}) {
+        float prev=world_ground_height(x-24,z+v,20.9f,9);
+        for (int i=1;i<=48;++i) {
+            const float px=x-24.f+i*.5f;
+            const auto s=volcano::sample(px,z+v);
+            CAPTURE(px,v,s.road,s.height);
+            REQUIRE(s.road<volcano::half_width);
+            const float h=world_ground_height(px,z+v,20.9f,9);
+            REQUIRE(std::abs(h-prev)<.067f);
+            prev=h;
+        }
+    }
+    for (int v=-20;v<=20;++v) for (int u=-9;u<=13;++u) {
+        const auto s=volcano::sample(x+u,z+v);
+        CAPTURE(u,v,s.height,s.road);
+        REQUIRE(std::abs(s.height-deck)<.025f);
+        REQUIRE(s.weight==1.f);
+        if (std::abs(v)<=17 && u<=9) REQUIRE(s.road<volcano::half_width);
+    }
+}
+
+TEST_CASE("Bruna Lookout: the parking paint includes accessible bays and both directions", "[volcano][places]") {
+    const auto src=res::read("asset:places/bruna_lookout/lookout.paint");
+    REQUIRE(src.ok);
+    paint::File file;
+    std::string err;
+    const bool valid=paint::parse(src.text(),file,&err);
+    INFO(err);
+    REQUIRE(valid);
+    int arrows=0,accessible=0;
+    float east=0;
+    for (const auto& item:file.items) {
+        if (item.kind==paint::Kind::kArrow) {
+            ++arrows;
+            east+=std::sin(item.yaw);
+            CHECK(std::abs(std::sin(item.yaw))>.99f);
+        }
+        if (item.kind==paint::Kind::kSymbol && item.sub==int(paint::Symbol::kWheelchair)) ++accessible;
+    }
+    CHECK(arrows==2);
+    CHECK(std::abs(east)<.001f);
+    CHECK(accessible==2);
+}
+
+TEST_CASE("Bruna: asphalt is continuous from the ring road to the summit turnaround", "[volcano]") {
+    REQUIRE(!volcano::route().empty());
+    float px=0,pz=0,prev=0,length=0,max_grade=0,max_error=0,edge_error=0;
+    int count=0;
+    for (const auto& point : volcano::route()) {
+        const float x=point.x,y=point.y,z=point.z;
+        const auto p=volcano::sample(x,z);
+        REQUIRE(p.weight==1.f);
+        REQUIRE(p.road<1.6f);
+        // The ring owns the first few metres. Beyond the tie-in, the
+        // final ground including river cuts and place stamps must agree.
+        if (count >= 6) {
+            CAPTURE(count,x,y,z);
+            REQUIRE(std::abs(world_ground_height(x,z,20.9f,9)-y)<.10f);
+        }
+        max_error=std::max(max_error,std::abs(p.height-y));
+        if (count++) {
+            const float dx=x-px,dz=z-pz,d=std::hypot(dx,dz);
+            REQUIRE(d>.1f);
+            REQUIRE(d<13.f);
+            length+=d;
+            max_grade=std::max(max_grade,std::abs(p.height-prev)/d);
+            for(float q : {-3.5f,3.5f}) {
+                auto side=volcano::sample(x+dz*q/d,z-dx*q/d);
+                edge_error=std::max(edge_error,std::abs(side.height-p.height));
+                REQUIRE(side.road<volcano::half_width);
+            }
+        }
+        px=x; pz=z; prev=p.height;
+    }
+    CAPTURE(length,prev,max_grade,max_error,edge_error);
+    CHECK(length>30000.f);
+    CHECK(prev>1890.f);
+    CHECK(max_grade<.16f);
+    CHECK(max_error<.10f);
+    CHECK(edge_error<.28f);
+}

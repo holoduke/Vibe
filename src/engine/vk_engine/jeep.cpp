@@ -32,6 +32,7 @@
 #include "game/wanted.h"
 #include "engine/race_seat.h"
 #include "engine/race_field.h"
+#include "engine/vehicle_pose.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -78,6 +79,7 @@
 #include "engine/tyre_brush.h"
 #include "engine/northbank_cars.h"
 #include "engine/northbank_surface.h"
+#include "engine/volcano.h"
 #include "engine/ramp_wall.h"
 #include "engine/driving_wheel.h"
 namespace vibe { bool circuit_driver_controls(); }
@@ -359,15 +361,6 @@ template <class C> float car_reach(const C& c, glm::vec3 eye) {
 float hash_f(float v) { return std::floor(v * 4.0f); }
 float rnd01() { static uint32_t s = 0x9E3779B9u; s = s * 1664525u + 1013904223u; return float(s >> 8) / 16777216.0f; }
 
-// A place between two places (rigid: turned the short way, moved in a straight line).
-glm::mat4 mix_pose(const glm::mat4& a, const glm::mat4& b, float t) {
-    const glm::mat3 ra(a), rb(b);
-    if (glm::determinant(ra) <= 0.0f || glm::determinant(rb) <= 0.0f) return t < 0.5f ? a : b;
-    glm::mat4 m = glm::mat4_cast(glm::slerp(glm::quat_cast(ra), glm::quat_cast(rb), t));
-    m[3] = glm::vec4(glm::mix(glm::vec3(a[3]), glm::vec3(b[3]), t), 1.0f);
-    return m;
-}
-
 }  // namespace
 
 // (the players' cars that stand in the hill track's pull-out: init_jeep, jeep_tick "THE HILL TRACK'S CARS")
@@ -434,6 +427,24 @@ static bool line_route(const std::string& spec, std::vector<glm::vec4>& route) {
 // tower, hospital, shoreside/access, power_station/access, track/access ...): its centre line from its first point, the
 // whole of it or its first <metres>, at <m/s> (default 10). Needs no line number or chainage: it follows a rebake.
 static bool road_route(const std::string& spec, std::vector<glm::vec4>& route) {
+    // VIBE_TEST_DRIVE=road:bruna:<m/s>:<start station>:<end station>
+    if (spec.rfind("road:bruna",0)==0) {
+        const auto& road=volcano::route();
+        unsigned first=4, last=unsigned(road.size());
+        float speed=10;
+        std::sscanf(spec.c_str(),"road:bruna:%f:%u:%u",&speed,&first,&last);
+        route.clear();
+        // The driver measures braking and look-ahead in 3 m intervals.
+        // Survey stations are about 8 m apart. Carry the remainder across bends.
+        float next=0;
+        for (size_t i=first;i+1<road.size() && i+1<last;++i) {
+            const float length=glm::distance(road[i],road[i+1]);
+            for (;next<length;next+=3.f)
+                route.emplace_back(glm::mix(road[i],road[i+1],next/length),speed);
+            next-=length;
+        }
+        return route.size()>=4;
+    }
     if (spec.rfind("road:", 0) != 0) return false;
     const size_t c = spec.find(':', 5);
     const std::string id = spec.substr(5, c == std::string::npos ? std::string::npos : c - 5);
@@ -2274,6 +2285,13 @@ bool VulkanEngine::jeep_enter(int selected) {
     return true;
 }
 
+// Grip, skid marks and tyre spray must agree on ground-level asphalt.
+// Bruna's road and parking apron are baked into the natural height.
+static bool paved_contact(glm::vec3 g, float ground) {
+    return northbank::on_pavement(g.x,g.z) || g.y>ground+.15f ||
+           (globe::current().home && volcano::sample(g.x,g.z).road<volcano::half_width);
+}
+
 // Before the physics ticks: the driver's controls to the vehicle.
 void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     cage_car::set_body_grip(rt_.car_body_grip);      // (the settings key car_body_grip, read live: the car body's own grip on the ground - engine/cage_car.h)
@@ -3049,7 +3067,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 // (a DIRT road - highway::on_dirt, the quarry's haul road - is compacted earth: it grips and rolls as
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
                 const bool dirt = highway::on_dirt(g.x, g.z);
-                const bool hard = !dirt && (northbank::on_pavement(g.x,g.z) || g.y > nat + 0.15f);
+                const bool hard = !dirt && paved_contact(g,nat);
                 if (dirt) kind = 4;
                 else if (!hard) {
                     gravel=northbank::gravel_at(g.x,g.z);
@@ -3416,13 +3434,7 @@ void VulkanEngine::jeep_after_sim(float dt) {
         J.st = cur;
         static const bool kRaw = std::getenv("VIBE_TEST_JEEP_RAW") != nullptr;      // (tests: as it was, the last step's place)
         if (!kRaw && physics_->vehicle_state_prev(old)) {
-            const float a = glm::clamp(physics_accumulator_ * 120.0f, 0.0f, 1.0f);
-            J.st.body = mix_pose(old.body, cur.body, a);
-            for (int w=0;w<4;++w) {
-                J.st.wheel[w]=mix_pose(old.wheel[w],cur.wheel[w],a);
-                if (old.rolling_scale[w]>0 && cur.rolling_scale[w]>0)
-                    J.st.rolling_scale[w]=glm::mix(old.rolling_scale[w],cur.rolling_scale[w],a);
-            }
+            vehicle_pose::interpolate(J.st, old, physics_accumulator_ * 120.0f);
         }
     }
     const glm::mat4& B = J.st.body;
@@ -3881,7 +3893,8 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         if (J.st.wheel_contact[w]) k = std::max(glm::smoothstep(0.19f, 0.34f, ang) * glm::smoothstep(1.2f, 2.5f, v_lat), glm::smoothstep(2.2f, 7.0f, slip));
         J.tyre_scrub[w] = k;
         const glm::vec3 g = c - up * (radius - 0.035f);
-        const bool hard = !highway::on_dirt(g.x, g.z) && (northbank::on_pavement(g.x,g.z) || g.y > world_ground_height(g.x, g.z, rt_.water_level, 9) + 0.15f);
+        const bool hard = !highway::on_dirt(g.x,g.z) &&
+                          paved_contact(g,world_ground_height(g.x,g.z,rt_.water_level,9));
         if (own_tread && J.st.wheel_contact[w]) {
             const auto rubber=tyre::Scrub::contact(hard && J.surf_kind[w]==0,ang,v_lat,v_long,
                                                    std::abs(J.st.wheel_spin[w])*radius);

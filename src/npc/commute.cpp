@@ -2239,8 +2239,13 @@ struct Commute::Impl {
     static constexpr float kOneGo = 14.0f;
     struct GiveWhy { float d = 0.0f, v = 0.0f; uint8_t who = 0; };
     bool clear(const Car& c, const Event& e, GiveWhy* why = nullptr) const {
-        // (a siren near the place: it holds at the line until the emergency vehicle is through - npc/vehicle_space.h)
-        if (space && c.path && !space->in_way(key_of(c)) && space->siren_near(xz(path_at(*c.path, e.s_conf)), 90.0f, key_of(c))) { if (why) why->who = 4; return false; }
+        // Yield first. A stopped siren cannot hold every nearby junction
+        // indefinitely. The conflict and physical clearance checks still apply.
+        if (space && c.path && !space->in_way(key_of(c)) &&
+            space->siren_near(xz(path_at(*c.path, e.s_conf)), 90.f, key_of(c), c.still_t >= 10.f ? 0.5f : 0.f)) {
+            if (why) why->who = 4;
+            return false;
+        }
         const Lane& O = lanes[size_t(e.lane)];
         const float d_me = std::max(e.s_conf - c.s, 0.0f);
         // (until its TAIL is across, 2026-12-02: its own length on top - at "until its nose is there" a car crawling
@@ -2541,68 +2546,6 @@ struct Commute::Impl {
                 }
             }
         } else c.turn_early = false;
-        // ANOTHER ROUTE OUT OF A LONG QUEUE (2026-12-09, npc/queue_reroute.h; the owner: "cars waiting in a long queue still
-        // don't plan an alternative route"). Above, a car takes another way only round a place KNOWN closed or busy. Here a
-        // car that has stood 25 s (x its driver's patience) in a queue of any cause - or crawled 40 s behind six or more -
-        // looks every 15 s for a route to its goal that does not pass where the queue is held: the head of the chain of
-        // commuters it follows (q_by), else 30 m before itself. The road graph's plan with that place banned (plan's
-        // ban_lane / ban_u) leaves at a junction before it - a legal turn-off, given way at as any join; no U-turn here
-        // (the turn in the road is the jam ladder's). Taken when the detour is quicker than the wait (reroute_take), at
-        // most three times a trip. The cars before it still stand where they stand: it follows them to the junction.
-        // VIBE_NO_REROUTE=1: off.
-        static const bool kNoReroute = std::getenv("VIBE_NO_REROUTE") != nullptr;      // VIBE_NO_REROUTE=1: commuters in a long queue never look for another route (the behaviour before 2026-12-09)
-        if (!kNoReroute && space && !c.dead && !P.rev && !c.passing && !c.turning && !c.man.on && !c.man_ticket && !c.man_again && !c.turn_early && !c.waiting &&
-            (c.phase == ToWork || c.phase == ToHome)) {
-            const PathPt& me_pt = P.pts[path_idx(P, c.s)];
-            const bool on_road = me_pt.lane >= 0 && me_pt.v > kParkV + 1.5f;
-            c.rr_slow = (on_road && c.v < 3.0f && v_path > 5.0f) ? c.rr_slow + dt : 0.0f;
-            c.rr_cool = std::max(0.0f, c.rr_cool - dt);
-            if (on_road && c.rr_cool <= 0.0f) {
-                RerouteSeen rs;
-                int head = -1;
-                for (int h = c.q_by, n = 0, was = k; h >= 0 && size_t(h) < cars.size() && h != k && n < 60; ++n) {
-                    const Car& o = cars[size_t(h)];
-                    if (!o.present || o.v > 3.0f) break;
-                    ++rs.queue; head = h;
-                    if (o.q_by == was) break;      // (two that hold each other - tow_rule.h's mutual hold: counted once each, not thirty times round, which made the wait eight minutes and any detour worth it)
-                    was = h; h = o.q_by;
-                }
-                rs.stood = c.still_t; rs.slow = c.rr_slow; rs.tries = c.rr_n;
-                rs.patience = jam_patience(uint32_t(k) * 7919u + 13u);
-                if (reroute_look(rs)) {
-                    c.rr_cool = 15.0f;
-                    // (where the queue is held: the head's place on its own path ahead; nobody before it - 30 m before itself)
-                    const glm::vec3 hp = head >= 0 ? cars[size_t(head)].pos : path_at(P, std::min(c.s + 30.0f, P.len));
-                    float hs = c.s, hd = 1e9f;
-                    for (float s = c.s; s <= std::min(c.s + 800.0f, P.len); s += 3.0f) { const float d = glm::distance(xz(path_at(P, s)), xz(hp)); if (d < hd) { hd = d; hs = s; } }
-                    hs = std::min(hs + 4.0f, P.len);
-                    const PathPt& at = P.pts[path_idx(P, hs)];
-                    std::shared_ptr<Path> np;
-                    if (at.lane >= 0 && hd < 12.0f) {
-                        ban_lane = at.lane; ban_u = at.lu;
-                        if (c.phase == ToWork && c.bay >= 0) np = path_to_bay(c, c.bay, me_pt.lu, me_pt.lane);
-                        else if (c.phase == ToHome && home_bay(c.bay)) np = path_to_bay(c, c.bay, me_pt.lu, me_pt.lane);
-                        else if (c.phase == ToHome) { const int il = setup.homes[size_t(c.home)].in_lane + 2; std::vector<Seg> segs; if (plan(me_pt.lane, me_pt.lu, il, lanes[size_t(il)].len, segs)) np = make_path(segs, {}, c.factor); }
-                        ban_lane = -1;
-                    }
-                    glm::vec2 nd(0.0f); if (np && np->pts.size() >= 2) path_at(*np, 0.0f, &nd);
-                    const bool joins = np && np->pts.size() >= 2 && glm::distance(xz(np->pts[0].p), xz(c.pos)) < 1.2f + std::abs(c.yl) && glm::dot(nd, fwd_of(c.yaw)) > 0.95f;
-                    rs.detour_s = joins ? std::max(0.0f, (np->len - (P.len - c.s)) / 13.0f) : -1.0f;
-                    rs.head_moves = head < 0 || cars[size_t(head)].still_t < 20.0f;
-                    const bool take = reroute_take(rs);
-                    char b[300]; std::snprintf(b, sizeof(b), "[reroute] commuter %d at (%.0f, %.0f), stood %.0f s, crawled %.0f s, %d before it (head at (%.0f, %.0f)%s): %s", k, double(c.pos.x), double(c.pos.z), double(c.still_t), double(c.rr_slow), rs.queue, double(hp.x), double(hp.z), rs.head_moves ? "" : ", not moving",
-                                                   !np ? "no other route from here" : !joins ? "the other route does not begin where it stands" : take ? "takes another route" : "waits - the queue is the quicker");
-                    if (take || c.rr_said != uint8_t(np ? (joins ? 3 : 2) : 1)) { c.rr_said = uint8_t(np ? (joins ? 3 : 2) : 1); log << b << '\n'; }
-                    if (take) {
-                        char d[120]; std::snprintf(d, sizeof(d), "[reroute]   %.0f s more by the new way (%.0f m), the wait %.0f s", double(rs.detour_s), double(np->len), double(reroute_wait(rs))); log << d << '\n';
-                        const float v0 = c.v, st0 = c.steer;
-                        ++n_queue_reroute; ++c.rr_n; c.rr_cool = 60.0f; c.rr_slow = 0.0f;
-                        start_path(c, np); c.v = v0; c.steer = st0;
-                        return false;
-                    }
-                }
-            }
-        }
         if (c.back_hold > 0.0f) c.back_hold -= dt;
         if (c.dead || c.back_left > 0.0f || c.back_hold > 0.0f || (c.man_ticket && !c.man_roll) || c.man_again) vt = 0.0f;      // (... or it waits for its plan - standing; one asked while it rolls up is driven up to)
         // (how long since it last made two metres: what "a long while in a queue" is measured by - c.stand runs down
@@ -2612,7 +2555,7 @@ struct Commute::Impl {
         glm::vec3 first_at(0.0f);
         if (P.rev && c.yield_t > 0.0f) vt = 0.0f;      // (back into its bay for a moment: see BACKING OUT MAKES WAY)
         // what is on the path ahead
-        bool held_wreck = false, held_hole = false; float held_hl = 0.0f, held_hw = 0.0f, held_along = 0.0f;
+        bool held_still = false, held_wreck = false, held_hole = false; float held_hl = 0.0f, held_hw = 0.0f, held_along = 0.0f;
         int held_by = -1; float held_gap = 0.0f; int held_kind = 0; glm::vec3 held_at(0.0f);      // (held_kind: 1 a commuter, 2 another vehicle - the world's, a player's -, 3 somebody on foot)
         c.q_by = -1;      // (set below to the commuter it follows: ANOTHER ROUTE OUT OF A LONG QUEUE walks the chain)
         if (c.ghost <= 0.0f) {
@@ -2667,10 +2610,14 @@ struct Commute::Impl {
                     // (HEADWAY IN A QUEUE THAT STANDS, 2026-12-03: behind a car that has not moved for 6 s on the open
                     //  road it stops a metre and a half further back - room for either to pull out and turn round)
                     else if (plans() && b.car >= 0 && !slow_pt && cars[size_t(b.car)].still_t > 6.0f && !cars[size_t(b.car)].waiting) gap -= 1.5f;
+                    // Leave steering room in front of a stopped external vehicle.
+                    // Another subsystem's live driver may not be able to move.
+                    else if (space && b.car < 0 && !b.walker && !slow_pt && !c.passing && v_path > 6.5f &&
+                             gap < 34.f && glm::dot(b.vel, b.vel) < 0.25f && !bar_at(b.p)) gap -= 5.5f;
                     glm::vec2 pd; path_at(P, c.s + along, &pd);
                     const float vl = std::max(0.0f, glm::dot(b.vel, P.rev ? -pd : pd));
                     const float v1 = follow(c, gap, vl);
-                    if (v1 < vt) { vt = v1; held_by = b.car; held_gap = gap; held_kind = b.walker ? 3 : b.car >= 0 ? 1 : 2; held_at = b.p; held_wreck = wreck; held_hl = b.hl; held_hw = b.hw; held_along = along; held_hole = b.hole; }
+                    if (v1 < vt) { vt = v1; held_by = b.car; held_gap = gap; held_kind = b.walker ? 3 : b.car >= 0 ? 1 : 2; held_at = b.p; held_still = glm::dot(b.vel, b.vel) < 0.25f; held_wreck = wreck; held_hl = b.hl; held_hw = b.hw; held_along = along; held_hole = b.hole; }
                 }
             }
             // where it gives way
@@ -2711,6 +2658,72 @@ struct Commute::Impl {
         //  car by car - the whole queue stood holding for one another.)
         c.at_hole = held_hole && held_wreck && !c.passing && !P.rev;
         c.q_by = held_kind == 1 ? held_by : -1;
+        // Make the decision after seeing this step's traffic. An ambulance
+        // or a car from another system ends the commuter chain just as a
+        // stopped commuter does. Exclude lights, crossings and pedestrians.
+        static const bool kNoReroute = std::getenv("VIBE_NO_REROUTE") != nullptr;      // VIBE_NO_REROUTE=1: commuters in a long queue never look for another route (the behaviour before 2026-12-09)
+        if (!kNoReroute && space && !c.dead && !P.rev && !c.passing && !c.turning && !c.man.on && !c.man_ticket && !c.man_again && !c.turn_early && !c.waiting &&
+            (c.phase == ToWork || c.phase == ToHome)) {
+            const PathPt& me_pt = P.pts[path_idx(P, c.s)];
+            const bool on_road = me_pt.lane >= 0 && me_pt.v > kParkV + 1.5f;
+            c.rr_slow = (on_road && c.v < 3.0f && v_path > 5.0f) ? c.rr_slow + dt : 0.0f;
+            c.rr_cool = std::max(0.0f, c.rr_cool - dt);
+            if (on_road && c.rr_cool <= 0.0f) {
+                RerouteSeen rs;
+                int head = -1;
+                for (int h = c.q_by, n = 0, was = k; h >= 0 && size_t(h) < cars.size() && h != k && n < 60; ++n) {
+                    const Car& o = cars[size_t(h)];
+                    if (!o.present || o.v > 3.0f) break;
+                    ++rs.queue; head = h;
+                    if (o.q_by == was) break;      // (two that hold each other - tow_rule.h's mutual hold: counted once each, not thirty times round, which made the wait eight minutes and any detour worth it)
+                    was = h; h = o.q_by;
+                }
+                rs.stood = c.still_t; rs.slow = c.rr_slow; rs.tries = c.rr_n;
+                rs.patience = jam_patience(uint32_t(k) * 7919u + 13u);
+                const bool look = reroute_look(rs);
+                const VBox* guard = look && head < 0 && !held_kind && space->blocked_for(key_of(c)) > 1.f
+                    ? space->get(c.gblock) : nullptr;
+                if (look && (head >= 0 || (guard && stopped_vehicle(*guard)) ||
+                             (held_kind == 2 && held_still && !bar_at(held_at)))) {
+                    c.rr_cool = 15.0f;
+                    const glm::vec3 hp = head >= 0 ? cars[size_t(head)].pos :
+                        guard ? glm::vec3(guard->c.x, guard->y, guard->c.y) : held_at;
+                    float hs = c.s, hd = 1e9f;
+                    for (float s = c.s; s <= std::min(c.s + 800.0f, P.len); s += 3.0f) { const float d = glm::distance(xz(path_at(P, s)), xz(hp)); if (d < hd) { hd = d; hs = s; } }
+                    if (head >= 0) hs = std::min(hs + 4.0f, P.len);
+                    const PathPt& at = P.pts[path_idx(P, hs)];
+                    std::shared_ptr<Path> np;
+                    if (at.lane >= 0 && hd < 12.0f) {
+                        // The path samples are up to three metres apart. Start
+                        // at the car's actual progress between those samples.
+                        const float u = lwrap(lanes[size_t(me_pt.lane)], me_pt.lu + c.s - me_pt.s);
+                        ban_lane = at.lane; ban_u = at.lu;
+                        if (c.phase == ToWork && c.bay >= 0) np = path_to_bay(c, c.bay, u, me_pt.lane);
+                        else if (c.phase == ToHome && home_bay(c.bay)) np = path_to_bay(c, c.bay, u, me_pt.lane);
+                        else if (c.phase == ToHome) { const int il = setup.homes[size_t(c.home)].in_lane + 2; std::vector<Seg> segs; if (plan(me_pt.lane, u, il, lanes[size_t(il)].len, segs)) np = make_path(segs, {}, c.factor); }
+                        ban_lane = -1;
+                    }
+                    glm::vec2 nd(0.0f); if (np && np->pts.size() >= 2) path_at(*np, 0.0f, &nd);
+                    const bool joins = np && np->pts.size() >= 2 && glm::distance(xz(np->pts[0].p), xz(c.pos)) < 1.2f + std::abs(c.yl) && glm::dot(nd, fwd_of(c.yaw)) > 0.95f;
+                    rs.detour_s = joins ? std::max(0.0f, (np->len - (P.len - c.s)) / 13.0f) : -1.0f;
+                    rs.head_moves = head >= 0 && cars[size_t(head)].still_t < 20.0f;
+                    const bool take = reroute_take(rs);
+                    char b[300]; std::snprintf(b, sizeof(b), "[reroute] commuter %d at (%.0f, %.0f), stood %.0f s, crawled %.0f s, %d before it (head at (%.0f, %.0f)%s): %s", k, double(c.pos.x), double(c.pos.z), double(c.still_t), double(c.rr_slow), rs.queue, double(hp.x), double(hp.z), rs.head_moves ? "" : ", not moving",
+                                                   !np ? "no other route from here" : !joins ? "the other route does not begin where it stands" : take ? "takes another route" : "waits - the queue is the quicker");
+                    if (take || c.rr_said != uint8_t(np ? (joins ? 3 : 2) : 1)) { c.rr_said = uint8_t(np ? (joins ? 3 : 2) : 1); log << b << '\n'; }
+                    if (take) {
+                        char d[120]; std::snprintf(d, sizeof(d), "[reroute]   %.0f s more by the new way (%.0f m), the wait %.0f s", double(rs.detour_s), double(np->len), double(reroute_wait(rs))); log << d << '\n';
+                        const float v0 = c.v, st0 = c.steer;
+                        ++n_queue_reroute; ++c.rr_n; c.rr_cool = 60.0f; c.rr_slow = 0.0f;
+                        const auto pos = c.pos, rear = c.rear;
+                        const float yaw = c.yaw;
+                        start_path(c, np); c.v = v0; c.steer = st0;
+                        c.pos = pos; c.rear = rear; c.yaw = yaw;
+                        return false;
+                    }
+                }
+            }
+        }
         // A SIREN (npc/vehicle_space.h): an emergency vehicle behind it on its way, or coming toward it - over to
         // the right (c.yl) and slowly, stopped once it is close and the car is over; then on again. (Not backing
         // out of a bay, nor where the path is slow: the car park.) It does not STOP while it is still in the siren's
@@ -3142,12 +3155,24 @@ struct Commute::Impl {
         // log: the car park's jam). The one backing out gives way: held 1.5 s by a vehicle, it drives back into its
         // bay for 3 s (as far as it had come), the other passes, and it backs out again.
         // (BACKING UP FOR ROOM before a hole: slowly along its way, as far as asked and as the car behind lets it)
+        // A driver pushed off the route must back from the actual pose.
+        // Moving straight to the previous path sample can jump across a
+        // parked vehicle even when the destination box itself is clear.
+        const auto back_step = [&](float ds, float& yaw) {
+            glm::vec2 dir;
+            const auto p = path_at(P, c.s - ds, &dir);
+            yaw = yaw_of(P.rev ? -dir : dir);
+            if (glm::distance(xz(p), xz(c.pos)) <= ds + 0.05f &&
+                std::abs(std::remainder(yaw - c.yaw, 6.2831853f)) <= 0.06f) return p;
+            yaw = c.yaw;
+            const glm::vec2 step = fwd_of(yaw) * (P.rev ? ds : -ds);
+            return c.pos + glm::vec3(step.x, 0.f, step.y);
+        };
         if (space && !P.rev && c.back_left > 0.0f) {
             const float ds = std::min(c.s, 1.2f * dt);
             bool moved = false;
             if (ds > 1e-4f && c.v < 0.3f) {
-                glm::vec2 d; const glm::vec3 bp = path_at(P, c.s - ds, &d);
-                const float by = yaw_of(d);
+                float by; const glm::vec3 bp = back_step(ds, by);
                 uint32_t blk = 0;
                 if (space->may_move(vs_box(key_of(c), bp, by, kCarKind[car_kind(c.look)].half_l * kVsBodyL, kCarKind[car_kind(c.look)].half_w * kVsBodyW, 0.0f), &blk)) {
                     c.pos = bp; c.yaw = by; c.s -= ds; const glm::vec2 f = fwd_of(c.yaw); c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f); c.steer = 0.0f; c.v = 0.0f; c.yl = 0.0f;
@@ -3161,8 +3186,7 @@ struct Commute::Impl {
             c.yield_t -= dt;
             const float ds = std::min(c.s, 1.2f * dt);
             if (ds > 1e-4f) {
-                glm::vec2 d; const glm::vec3 bp = path_at(P, c.s - ds, &d);
-                const float by = yaw_of(-d);
+                float by; const glm::vec3 bp = back_step(ds, by);
                 if (space->may_move(vs_box(key_of(c), bp, by, kCarKind[car_kind(c.look)].half_l * kVsBodyL, kCarKind[car_kind(c.look)].half_w * kVsBodyW, 0.0f))) {
                     c.pos = bp; c.yaw = by; c.s -= ds; const glm::vec2 f = fwd_of(c.yaw); c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f); c.steer = 0.0f; c.v = 0.0f;
                 }
@@ -3181,8 +3205,7 @@ struct Commute::Impl {
                 // (somebody on foot who cannot get past it - in an aisle between parked rows, at the door it waits by: after
                 //  3 s it backs up along its way, slowly, up to 4 m, to give him room; then on again)
                 if (vs_sys(c.gblock) == VSys::People && space->blocked_for(key_of(c)) > 3.0f && !P.rev && c.backed < 4.0f && c.s > 0.2f) {
-                    glm::vec2 d; const glm::vec3 bp = path_at(P, c.s - 0.1f, &d);
-                    const float by = yaw_of(d);
+                    float by; const glm::vec3 bp = back_step(0.1f, by);
                     if (space->may_move(vs_box(key_of(c), bp, by, kCarKind[car_kind(c.look)].half_l * kVsBodyL, kCarKind[car_kind(c.look)].half_w * kVsBodyW, 0.0f))) {
                         c.pos = bp; c.yaw = by; c.s -= 0.1f; c.backed += 0.1f; const glm::vec2 f = fwd_of(c.yaw); c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f); c.steer = 0.0f;
                     }

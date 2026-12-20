@@ -405,6 +405,7 @@ Skybox load_skybox(VkDevice device, VmaAllocator alloc, VkQueue queue,
                          .pWaitDstStageMask = nullptr,
                          .commandBufferCount = 1, .pCommandBuffers = &cb,
                          .signalSemaphoreCount = 0, .pSignalSemaphores = nullptr };
+        queue_thread::check("skybox-hdr submit");
         vk_check(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE), "skybox-hdr submit");
         vk_check(vkQueueWaitIdle(queue), "skybox-hdr wait");
         vkDestroyCommandPool(device, pool, nullptr);
@@ -558,6 +559,7 @@ Skybox load_skybox(VkDevice device, VmaAllocator alloc, VkQueue queue,
                      .pWaitDstStageMask = nullptr,
                      .commandBufferCount = 1, .pCommandBuffers = &cb,
                      .signalSemaphoreCount = 0, .pSignalSemaphores = nullptr };
+    queue_thread::check("skybox submit");
     vk_check(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE), "skybox submit");
     vk_check(vkQueueWaitIdle(queue), "skybox wait");
     vkDestroyCommandPool(device, pool, nullptr);

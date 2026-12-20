@@ -8,6 +8,7 @@
 #include "engine/vk_engine.h"
 #include "engine/region_tile.h"
 #include "engine/sector.h"
+#include "engine/texture.h"
 #include "engine/vehicle_ground_patch.h"
 
 #include <chrono>
@@ -23,6 +24,8 @@ struct VulkanEngine::RegionState {
     vehicle_ground::CachedSource<DrivePad> vehicle, prefetch; // ground sampled for the active car and the next one
     // (how near a tile is loaded and how far it is freed: per level of detail - region::kLoadM, kFreeM)
 
+    Texture2D volcano_field{}, volcano_crust{};
+    VkSampler volcano_sampler = VK_NULL_HANDLE;
     region::Store store;
     bool off = false, log = false, started = false;
 
@@ -35,6 +38,10 @@ struct VulkanEngine::RegionState {
     VkBuffer       ubo = VK_NULL_HANDLE;
     VmaAllocation  ubo_alloc = nullptr;
     void*          ubo_map = nullptr;
+    // The table as the CPU last made it. regions_update() runs before the frame's upload ring is open, and the
+    // frame still on the GPU reads the buffer: it is staged with the frame's other uploads (regions_stage_table).
+    region::GpuTable table;
+    bool           table_dirty = false;
     // One tile is copied to its layer per frame, through a staging buffer per frame in flight.
     VkBuffer       stage[kFrameOverlap]{};
     VmaAllocation  stage_alloc[kFrameOverlap]{};
@@ -107,4 +114,3 @@ void region_crater_request(const glm::dvec3& G, double bowl_radius, double depth
 uint32_t region_ground_rev();
 
 } // namespace vibe
-

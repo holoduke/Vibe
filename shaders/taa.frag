@@ -28,9 +28,13 @@ layout(set = 0, binding = 3) uniform TaaUBO {
     vec4 params;            // x: history_blend, y: depth_reject_threshold,
                             // z: history_valid (0/1), w: spatial_strength
     mat4 inv_vp;            // current frame
-    mat4 prev_vp;           // previous frame
-    vec4 eye;
+    mat4 prev_vp;           // previous frame (the difference of the two sub-pixel offsets taken out)
+    vec4 eye;               // xyz: the eye, w: switches (frame.cpp write_pass_ubos), bits below
 } taa;
+// taa.eye.w: 1 = water keeps less history, 2 = VIBE_NAN_SHOW, 4 = the projection carries the sub-pixel
+// offset AND the sky is already in the colour (the sky is resolved like everything else, and a
+// history inside the box weighs kInBoxHistory).
+const float kInBoxHistory = 0.9;
 
 // Per-pixel screen-space motion vector written by cube.frag at location=1
 // of the world pass. Encodes current_uv - prev_uv: dynamic surfaces get
@@ -49,6 +53,29 @@ layout(set = 0, binding = 6) uniform sampler2D gbuf1;
 const float kAtrousKernel[5] = float[](0.0625, 0.25, 0.375, 0.25, 0.0625);
 
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+// The history read with a Catmull-Rom filter (five bilinear taps: the nine of the optimised
+// form without its corners). A history that is read between texels every frame - a slow pan -
+// loses sharpness with every plain bilinear read, the more the heavier it weighs; this filter
+// keeps it. At a texel centre it returns that texel exactly (temporal_history.glsl
+// history_cubic_weights). Its negative lobes can ring: the caller clips the result to the
+// neighbourhood box as it does anyway.
+vec4 history_catmull_rom(sampler2D tex, vec2 uv, vec2 size) {
+    vec2 p = uv * size;
+    vec2 c = floor(p - 0.5) + 0.5;
+    vec2 f = p - c;
+    vec4 wx = history_cubic_weights(f.x), wy = history_cubic_weights(f.y);
+    vec2 w0 = vec2(wx.x, wy.x), w1 = vec2(wx.y, wy.y), w2 = vec2(wx.z, wy.z), w3 = vec2(wx.w, wy.w);
+    vec2 w12 = w1 + w2;
+    vec2 t0 = (c - 1.0) / size, t3 = (c + 2.0) / size, t12 = (c + w2 / w12) / size;
+    vec4 r = textureLod(tex, vec2(t12.x, t0.y), 0.0) * (w12.x * w0.y)
+           + textureLod(tex, vec2(t0.x, t12.y), 0.0) * (w0.x * w12.y)
+           + textureLod(tex, vec2(t12.x, t12.y), 0.0) * (w12.x * w12.y)
+           + textureLod(tex, vec2(t3.x, t12.y), 0.0) * (w3.x * w12.y)
+           + textureLod(tex, vec2(t12.x, t3.y), 0.0) * (w12.x * w3.y);
+    float wsum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(r / wsum, vec4(0.0));
+}
 
 // The edge-aware filter and variance clip use the same 5x5 neighbourhood.
 // Accumulate both from one fetch per neighbour. Seed the centre explicitly
@@ -95,6 +122,8 @@ vec3 neighbourhood(ivec2 ip, vec3 center, float center_d, bool spatial, bool tem
 void main() {
     ivec2 ip = ivec2(gl_FragCoord.xy);
     vec2 uv = gl_FragCoord.xy * taa.viewport.zw;
+    int  switches = int(taa.eye.w + 0.5);
+    bool water_fresh = (switches & 1) != 0, nan_show = (switches & 2) != 0, jittered = (switches & 4) != 0;
 
     vec3 mn, mx;
     vec4 current = texelFetch(current_color, ip, 0);
@@ -122,7 +151,10 @@ void main() {
                 a_mn = min(a_mn, a);
                 a_mx = max(a_mx, a);
             }
-        if (a_mn > 0.999 && taa.eye.w < 1.5) {
+        // (clean sky needs no history - unless the picture is jittered: then the sky's stars and
+        //  clouds are in the colour at a different sub-pixel position every frame and must be
+        //  resolved like any other pixel, or they hop)
+        if (a_mn > 0.999 && !nan_show && !jittered) {
             outColor = vec4(cur_raw, cur_a);
             return;
         }
@@ -157,12 +189,12 @@ void main() {
     // moving features for ~10+ frames (the ghosting). Tighter = sharper
     // and ghost-free in motion at the cost of a little RT noise that the
     // eye doesn't track while the camera moves anyway.
-    float motion_factor = smoothstep(0.5, 3.5, motion_pix);
+    float motion_factor = 1.0 - history_motion_fade(motion_pix);
     float spatial_falloff = mix(1.0, 0.25, motion_factor);
     float strength = clamp(taa.params.w, 0.0, 1.0) * spatial_falloff;
     bool spatial = strength > 0.02;
     vec2 prev_uv = uv - motion;
-    bool temporal = taa.params.z >= 0.5 && ((motion_factor < 1.0 && taa.params.x > 0.0) || taa.eye.w > 1.5)
+    bool temporal = taa.params.z >= 0.5 && ((motion_factor < 1.0 && taa.params.x > 0.0) || nan_show)
                     && all(greaterThanEqual(prev_uv, vec2(0.0))) && all(lessThanEqual(prev_uv, vec2(1.0)));
     vec3 cur = cur_raw;
     if (spatial || temporal) {
@@ -174,7 +206,9 @@ void main() {
         return;
     }
 
-    vec4 history = textureLod(history_color, prev_uv, 0.0);
+    // (jittered: the history weighs up to 0.9, so a read between texels must not blur it - temporal_history.glsl)
+    vec4 history = jittered ? history_catmull_rom(history_color, prev_uv, taa.viewport.xy)
+                            : textureLod(history_color, prev_uv, 0.0);
     vec3 hist = history.rgb;
     // Match the neighbourhood input cap so a corrupt history value can
     // never re-poison the next frame (the filter already caps the
@@ -195,6 +229,15 @@ void main() {
     // can't blur the current frame. The cost is a tiny pop of RT noise
     // when you start moving — much less objectionable than smear.
     float base_alpha = clamp(taa.params.x, 0.0, 0.98);
+    // ANTI-ALIASING (2026-12-19). The comment above is from the time the projection stood still: then
+    // the history only smoothed ray-tracing noise and 0.3 was plenty. With the sub-pixel offset on
+    // (there ARE per-pixel motion vectors, and they no longer carry the offset) every frame samples
+    // each pixel at another position, and only a heavy history adds those up to an anti-aliased
+    // edge: 0.9, but ONLY for a history that lies inside this frame's neighbourhood box - what is
+    // inside the box cannot show as a ghost, it is a colour this frame has there. Outside the box
+    // the weight is the plain one and every rejection below applies unchanged; the motion fade is
+    // the same too (no history from 3.5 px a frame).
+    if (jittered) base_alpha = history_base_weight(base_alpha, kInBoxHistory, hist, hist_clamped, mn, mx);
     float alpha = mix(base_alpha, 0.0, motion_factor);
     // Stale-history rejection (colour disocclusion). The velocity-adaptive
     // alpha above only protects pixels that carry MOTION VECTORS; it is
@@ -230,8 +273,8 @@ void main() {
     float reject_t = clamp(taa.params.y, 0.55, 0.91);   // depth_reject_threshold
     float disoccl  = smoothstep(reject_t, 0.92, dgap);
     alpha *= (1.0 - disoccl);
-    // Water: the fresh-sample term (above, at the G-buffer bindings). mod(taa.eye.w, 2) < 0.5: off (VIBE_NO_WATER_TAA).
-    if (mod(taa.eye.w, 2.0) > 0.5) {
+    // Water: the fresh-sample term (above, at the G-buffer bindings). Switch bit 1 of taa.eye.w clear: off (VIBE_NO_WATER_TAA).
+    if (water_fresh) {
         float material = texelFetch(gbuf0, ip, 0).a;
         if (int(material * 255.0 + 0.5) == 8 && abs(texelFetch(gbuf1, ip, 0).b - 0.66) < 0.015) {
             vec4  wf = taa.inv_vp * vec4(uv * 2.0 - 1.0, z_buf, 1.0);
@@ -256,7 +299,7 @@ void main() {
     // the raw centre) would otherwise live forever in history + bloom.
     // (by its bits: isnan() may be folded away by a compiler that assumes finite maths - finite.glsl)
     blended = finite_clamp(blended, 64.0);
-    // VIBE_NAN_SHOW (taa.eye.w >= 2): where this frame's lit picture is not a finite number, red.
-    if (taa.eye.w > 1.5 && non_finite(current.rgb)) blended = vec3(16.0, 0.0, 0.0);
+    // VIBE_NAN_SHOW (switch bit 2 of taa.eye.w): where this frame's lit picture is not a finite number, red.
+    if (nan_show && non_finite(current.rgb)) blended = vec3(16.0, 0.0, 0.0);
     outColor = vec4(blended, mix(cur_a, hist_a, alpha));
 }

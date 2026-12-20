@@ -7,8 +7,8 @@
 //     no key, the castle's are placed again when the chart comes back; a dead one fires no more),
 //   * the flown aircraft's damage (their hit points as the host knows them).
 // No engine types: the engine's sides are roadside_break.cpp rbreak_join_* and air_combat.cpp air_join_*; tests:
-// tests/test_join_state.cpp. Everything is cut to `budget` bytes (net.h kMaxJoinBytes for the whole block): the
-// small parts first, then the fallen things as many as fit.
+// tests/test_join_state.cpp. pages() keeps each reliable block under kMaxJoinBytes and continues
+// the prop list in order until all entries have been written.
 #include "server/wire.h"
 
 #include <glm/glm.hpp>
@@ -59,6 +59,28 @@ inline size_t write(const Extra& x, std::vector<uint8_t>& out, size_t budget) {
         }
     }
     return nprops;
+}
+
+// Each continuation has an empty crater section and its own prop count.
+// All pages use the same reliable channel, so later live changes follow them.
+inline std::vector<std::vector<uint8_t>> pages(std::vector<uint8_t> first, const Extra& x, size_t limit) {
+    std::vector<std::vector<uint8_t>> result;
+    if (first.size() > limit || limit < 4 + 6 + kMaxAa*9 + kMaxPlanes*2 + 22) return result;
+    const auto sent = write(x, first, limit-first.size());
+    if (first.size() > limit) return result;
+    result.push_back(std::move(first));
+    size_t i = sent;
+    while (i < x.props.size()) {
+        auto& next = result.emplace_back(std::initializer_list<uint8_t>{'J',2,0,0});
+        Extra page;
+        size_t used = 10;
+        while (i < x.props.size() && used + prop_bytes(x.props[i]) <= limit) {
+            used += prop_bytes(x.props[i]);
+            page.props.push_back(x.props[i++]);
+        }
+        write(page,next,limit-4);
+    }
+    return result;
 }
 
 // Reads what write() made (and nothing else: false, `x` left empty).

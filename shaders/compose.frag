@@ -35,6 +35,12 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     vec4 solar;        // xyz real sun in the camera chart, w rotation of the home meridian
     vec4 daylight;     // rgb sunlight before local attenuation, w conversion to sky illuminance
     vec4 skylight;     // daytime sky fill before local twilight and weather
+    // The per-frame parameters that do not fit the push constants (both blocks are full at 256
+    // bytes; until 2026-12-19 the grade rode in pc.viewport.xy six bits a value and the sky's
+    // motion in three fields the sky fill does not use). Written with the rest (frame.cpp).
+    vec4 grade;        // x: white balance -1 cool .. +1 warm, y: saturation 0 .. 2, z: vibrance 0 .. 1, w: frame number mod 64 (grain, dither)
+    vec4 grade2;       // x: split toning 0 .. 1, y: film grain 0 .. 1, z: vignette 0 .. 1
+    vec4 sky_prev0; vec4 sky_prev1; vec4 sky_prev2;   // last frame's view-projection, columns 0 .. 2, the two frames' sub-pixel offsets taken out (the sky's motion: sky fill)
     RiverTable river;
 } u_exposure;
 // Mip 0 of the bloom chain (Karis-prefiltered downsample → upsample). The
@@ -92,6 +98,7 @@ layout(std430, set = 0, binding = 10) readonly buffer PostFxB { PostFxData d; } 
 // Local tone mapping: the guided fit (a, b) of the fused luma against the luma, low resolution (ltm_guide.comp).
 layout(set = 0, binding = 11) uniform sampler2D u_ltm;
 #include "tonemap.glsl"
+#include "compose_hdr.glsl"
 // Camera weather, heat and the moon (vk_engine/lens_fx.cpp, shaders/lens_fx.comp): the water
 // on the lens (r thickness), the heat-shimmer offsets (uv), and their block.
 layout(set = 0, binding = 12) uniform sampler2D u_lens;
@@ -572,11 +579,15 @@ vec3 view_ray(vec2 uv) {
     return normalize(world_far - world_near);
 }
 
-// Eye distance (m) of NDC depth d at screen uv.
-float eye_dist(vec2 uv, float d) {
+// Path from the near plane to NDC depth d at screen uv, in metres.
+vec3 eye_path(vec2 uv, float d) {
     vec4 wp = pc.inv_view_proj * vec4(uv * 2.0 - 1.0, dz_buf(d), 1.0);
     vec4 ep = pc.inv_view_proj * vec4(uv * 2.0 - 1.0, dz_buf(0.0), 1.0);
-    return distance(wp.xyz / wp.w, ep.xyz / ep.w);
+    return wp.xyz / wp.w - ep.xyz / ep.w;
+}
+
+float eye_dist(vec2 uv, float d) {
+    return length(eye_path(uv, d));
 }
 
 // Froxel fog (in-scatter rgb, transmittance a) between the eye and dm
@@ -694,20 +705,38 @@ vec3 scene_sky(vec3 dir, vec2 uv) {
 // silhouettes should not receive the full column of scattered sunlight.
 vec3 sun_shafts(vec2 uv, float depth, float phase) {
     vec2 delta = uv - pc.sun_screen.xy;
+    // A clamped sample outside the screen used to repeat the last
+    // visible strip of sky for the entire rest of the light path.
+    // Fade as the solar disc leaves the image. Full scattering in
+    // open air is already integrated by the volumetric fog pass.
+    vec2 border = min(pc.sun_screen.xy, 1.0 - pc.sun_screen.xy);
+    float visibility = smoothstep(-.075, .035, min(border.x, border.y));
+    if (visibility <= 0.0) return vec3(0.0);
+    if (pc.atmo.x > 1.5) {
+        float cloud = clamp(textureLod(u_clouds, clamp(pc.sun_screen.xy, 0.0, 1.0), 0.0).a, 0.0, 1.0);
+        visibility *= 1.0 - cloud;
+    }
     const int taps = 24;
     const float decay = 0.94;
     vec2 step_uv = delta / float(taps);
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.61803399 * phase);
-    vec2 q = uv - step_uv * jitter;
+    vec2 q = uv + step_uv * (1.0 - jitter);
     float w = 1.0, occ = 0.0;
     for (int i = 0; i < taps; ++i) {
         q -= step_uv;
+        if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) break;
         if (dz_std(textureLod(history_depth, q, 0.0).r) >= 0.9999999) occ += w;
         w *= decay;
     }
     const float norm = (1.0 - pow(decay, float(taps))) / (1.0 - decay);
-    float fade = exp(-length(delta) * 1.8) * (1.0 - exp(-eye_dist(uv, depth) / 140.0));
-    return pc.sun_color.rgb * pc.sun_color.a * (occ / norm) * fade * pc.sun_dir.w;
+    vec3 ray = eye_path(uv, depth);
+    float dist = length(ray);
+    float cosTheta = clamp(dot(ray, pc.sun_dir.xyz) / max(dist, 1e-4), 0.0, 1.0);
+    float forward = 1.0 / (1.0 + 14.0 * (1.0 - cosTheta));
+    float path = 1.0 - exp(-dist / 140.0);
+    float scatter = shaft_scatter(occ / norm, pc.tone.y > 0.0);
+    return pc.sun_color.rgb * pc.sun_color.a * pc.sun_dir.w *
+           (visibility * forward * path * scatter);
 }
 
 #ifdef SKY_FILL
@@ -724,10 +753,10 @@ void main() {
     vec2 uv = gl_FragCoord.xy * pc.viewport.zw;
     vec3 dir = view_ray(uv);
     // Where this piece of sky was on screen last frame (the camera turned):
-    // last frame's view-projection applied to the direction (frame.cpp packs
-    // its columns 0..2 into three fields this variant does not use).
+    // last frame's view-projection applied to the direction (its columns 0..2,
+    // in the per-frame block: u_exposure.sky_prev*).
     {
-        vec4 pclip = pc.bloom_params * dir.x + pc.sharpen_params * dir.y + pc.brush_indicator * dir.z;
+        vec4 pclip = u_exposure.sky_prev0 * dir.x + u_exposure.sky_prev1 * dir.y + u_exposure.sky_prev2 * dir.z;
         outSkyMotion = pclip.w > 1e-6 ? uv - (pclip.xy / pclip.w * 0.5 + 0.5) : vec2(0.0);
     }
     vec3 sky_rad = scene_sky(dir, uv);
@@ -1215,7 +1244,7 @@ void main() {
     // tap contributes the sun colour iff the tap is a sky pixel (depth
     // sentinel ≥ 0.99999). Geometry occluders along the line silhouette
     // the rays — the classic god-ray look. Cheap: 24 sky-gated depth
-    // fetches, no extra colour samples. Gated on the user's sun_shaft
+    // fetches, one cloud sample. Gated on the user's sun_shaft
     // intensity slider (pc.sun_dir.w) and the sun being in front of the
     // camera (pc.sun_screen.z > 0.5 — same flag the lens-flare uses).
     // Runs BEFORE bloom so the brightened shaft pixels pick up bloom's
@@ -1232,6 +1261,8 @@ void main() {
         hdr += shaft_col;
     }
 
+    const vec3 luma709 = vec3(0.2126, 0.7152, 0.0722);
+    float before_glow = dot(hdr, luma709);
     // Bloom and lens flare apply on every pixel — including sky. Bloom is
     // one texture() fetch (no more 24-tap spiral); lens-flare early-outs on
     // "sun behind camera" so most non-flare frames exit cheap. Gating on
@@ -1270,6 +1301,8 @@ void main() {
         vec2 flare_uv = gl_FragCoord.xy * pc.viewport.zw;
         hdr += lens_flare(flare_uv);
     }
+
+    ltm_strength *= local_tone_weight(before_glow, dot(hdr, luma709));
 
     // Auto-exposure (eye adaptation). The smallest bloom mip is
     // textureLod-sampled at uv=(0.5, 0.5) — that pixel is roughly the
@@ -1345,19 +1378,13 @@ void main() {
     mapped = clamp((mapped - 0.5) * contrast + 0.5, 0.0, 1.0);
     mapped = pow(mapped, vec3(1.0 / gamma_v));
 
-    // ---- Colour grading (display-linear). Controls are packed four 6-bit
-    // values per float in pc.viewport.xy (see frame.cpp). ----
-    vec4 gA, gB;
-    {
-        float a = pc.viewport.x, b = pc.viewport.y;
-        gA = vec4(mod(a, 64.0), mod(floor(a / 64.0), 64.0), mod(floor(a / 4096.0), 64.0), floor(a / 262144.0));
-        gB = vec4(mod(b, 64.0), mod(floor(b / 64.0), 64.0), mod(floor(b / 4096.0), 64.0), floor(b / 262144.0));
-    }
-    float g_temp  = gA.x / 62.0 * 2.0 - 1.0;
-    float g_sat   = gA.y / 62.0 * 2.0;
-    float g_vib   = gA.z / 62.0;
-    float g_frame = gA.w;
-    float g_split = gB.x / 62.0, g_grain = gB.y / 62.0, g_vig = gB.z / 62.0;
+    // ---- Colour grading (display-linear). The controls are in the per-frame block
+    // (u_exposure.grade / grade2, frame.cpp), as the numbers they are. ----
+    float g_temp  = u_exposure.grade.x;
+    float g_sat   = u_exposure.grade.y;
+    float g_vib   = u_exposure.grade.z;
+    float g_frame = u_exposure.grade.w;
+    float g_split = u_exposure.grade2.x, g_grain = u_exposure.grade2.y, g_vig = u_exposure.grade2.z;
     {
         const vec3 kL = vec3(0.2126, 0.7152, 0.0722);
         // White balance: scale red against blue, luminance preserved.
@@ -1374,7 +1401,7 @@ void main() {
         float mx = max(mapped.r, max(mapped.g, mapped.b)), mn = min(mapped.r, min(mapped.g, mapped.b));
         float cs = (mx - mn) / max(mx, 1e-4);
         mapped = mix(vec3(Y), mapped, 1.0 + g_vib * (1.0 - cs) * 0.8);
-        mapped = clamp(mapped, 0.0, 1.0);
+        mapped = grade_to_gamut(mapped, Y);
     }
 
     // Brush size indicator. Drawn in tonemapped LDR (post-aces) so the
@@ -1477,18 +1504,7 @@ void main() {
             float sun_k = smoothstep(0.995, 0.99996, dot(view_ray(gl_FragCoord.xy * pc.viewport.zw), normalize(pc.sun_dir.xyz)));
             P = mix(P, mix(1.0, P, sun_k), clamp(edge_w + planet_w, 0.0, 1.0));
         }
-        float Y = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-        float y = clamp(Y, 0.0, 1.0);
-        float y4 = y * y; y4 *= y4;
-        float Yh = y / max(1.0 - (1.0 - 1.0 / P) * y4, 1.0 / P);
-        vec3 lin = mapped * (Yh / max(Y, 1e-5));
-        const mat3 to2020 = mat3(0.6274, 0.0691, 0.0164,
-                                 0.3293, 0.9195, 0.0880,
-                                 0.0433, 0.0114, 0.8956);
-        vec3 nits = max(to2020 * lin, vec3(0.0)) * pc.tone.z;
-        vec3 Lp = pow(clamp(nits / 10000.0, 0.0, 1.0), vec3(0.1593017578125));
-        vec3 pq = pow((0.8359375 + 18.8515625 * Lp) / (1.0 + 18.6875 * Lp),
-                      vec3(78.84375));
+        vec3 pq = hdr_encode_pq(hdr_display_nits(mapped, pc.tone.z, P));
         outColor = vec4(pq + dith / 1023.0, 1.0);
         return;
     }

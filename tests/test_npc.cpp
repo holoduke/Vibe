@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "npc/escape_plan.h"
 #include "npc/gallery.h"
 #include "game/resume.h"
 #include "game/live_archive.h"
@@ -65,6 +66,37 @@ void run(npc::World& w, float seconds) {
 }
 
 }  // namespace
+
+TEST_CASE("A standby resumes active plans and reservations beyond the observer radius","[transport][handoff]") {
+    npc::World owner, standby, interrupted;
+    for(auto* w:{&owner,&standby,&interrupted}) {
+        REQUIRE(w->load_site_text(kSite,glm::vec3(0)));
+        w->set_road(ring_road());
+        w->populate(7);
+    }
+    run(owner,43.f);
+    auto image=owner.save_handoff();
+    REQUIRE(!image.empty());
+    standby.show({});
+    REQUIRE(standby.resume_authority(image));
+    REQUIRE(standby.step_count()==owner.step_count());
+    REQUIRE(standby.state().size()==owner.state().size());
+    for(size_t i=0;i<owner.state().size();++i) {
+        auto& a=owner.state()[i];
+        auto& b=standby.state()[i];
+        CHECK(a.kind==b.kind);
+        CHECK(a.act==b.act);
+        CHECK(a.car==b.car);
+        CHECK(glm::distance(a.pos,b.pos)<.5f);
+    }
+    run(standby,5.f);
+    CHECK(standby.sane());
+    interrupted.show({});
+    image.pop_back();
+    REQUIRE(interrupted.resume_authority(image));
+    CHECK(interrupted.step_count()!=owner.step_count());
+    CHECK(interrupted.sane());
+}
 
 TEST_CASE("live world preserves moving lanes, headings and speeds", "[npc][live]") {
     npc::World w,copy;
@@ -1367,6 +1399,82 @@ float nearest_obstacle(const std::vector<npc::View>& v, const std::vector<npc::O
 }
 }  // namespace
 
+TEST_CASE("Ordinary traffic takes a connecting road past a stopped ambulance", "[traffic][jam][trafficjamfix]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    const auto oval = oval_road();
+    w.set_space(&space);
+    w.set_road(oval);
+    npc::RoadGraph::LineIn course, side;
+    course.closed = true;
+    for (float s = 0.f; s < oval.length; s += 4.f) {
+        glm::vec3 p; glm::vec2 f;
+        oval.at(s, p, f);
+        course.pts.push_back(p);
+    }
+    side.pts = {{0,0,492}, {-12,0,504}, {-25,0,523}, {-25,0,595}, {-12,0,618}, {0,0,630}};
+    w.set_road_lines({course, side});
+    w.set_eyes({{0,0,500}});
+    w.populate(3, 0);
+    const int id = w.add_car(460.f, 1, 8.f);
+    REQUIRE(id >= 0);
+    std::vector<int> drivers{id};
+    bool signal = false, brief = false, guard_only = false;
+    SECTION("drivers farther back also find their way through") {
+        drivers.push_back(w.add_car(430.f, 1, 8.f));
+        drivers.push_back(w.add_car(400.f, 1, 8.f));
+        REQUIRE(drivers[1] >= 0);
+        REQUIRE(drivers[2] >= 0);
+    }
+    SECTION("both lanes occupied") {}
+    SECTION("the shared collision space is the only warning") { guard_only = true; }
+    SECTION("a signal holds the car until green") { signal = true; }
+    SECTION("a brief stop clears without a detour") { brief = true; }
+    const auto sys = signal ? npc::VSys::None : npc::VSys::Medic;
+    std::vector<npc::Obstacle> stopped;
+    for (int i = 0; i < 2; ++i) {
+        auto o = jam_block(60000u + i, i ? 1.9f : -1.9f, 502.f);
+        o.half_l = 3.1f;
+        stopped.push_back(o);
+        space.put(npc::vs_box(npc::vs_key(sys, 50+i), o.pos, o.yaw, o.half_l, o.half_w, 0.f, 0));
+    }
+    float lateral = 0.f, closest = 1e5f, farthest = 0.f;
+    bool waited = false;
+    std::vector<bool> passed(drivers.size()), detoured(drivers.size());
+    for (int tick = 0; tick < 1300; ++tick) {
+        if ((signal && tick == 390) || (brief && tick == 90)) {
+            REQUIRE(w.state()[size_t(id)].pos.z < 498.f);
+            stopped.clear();
+            for (int i = 0; i < 2; ++i) space.drop(npc::vs_key(sys, 50+i));
+        }
+        if (!guard_only) w.set_obstacles(stopped);
+        w.update(npc::kStep);
+        for (size_t j = 0; j < drivers.size(); ++j) {
+            if (passed[j]) continue;
+            const auto& car = w.state()[size_t(drivers[j])];
+            REQUIRE_FALSE(car.hidden);
+            waited |= std::abs(car.speed) < .3f;
+            lateral = std::max(lateral, -car.pos.x);
+            farthest = std::max(farthest, car.pos.z);
+            const auto* body = space.get(npc::vs_key(npc::VSys::Traffic, uint32_t(drivers[j])));
+            REQUIRE(body);
+            for (int i = 0; i < int(stopped.size()); ++i)
+                closest = std::min(closest, npc::vs_gap(*body, *space.get(npc::vs_key(sys, 50+i))));
+            if (car.pos.x < -20.f) detoured[j] = true;
+            if (car.pos.z > 730.f && std::abs(car.pos.x + 1.9f) < 1.f) passed[j] = true;
+        }
+        if (std::all_of(passed.begin(), passed.end(), [](bool p) { return p; })) break;
+    }
+    CAPTURE(waited, closest, lateral, farthest);
+    REQUIRE(waited);
+    REQUIRE(closest >= 0.f);
+    if (guard_only) REQUIRE(lateral > 4.f); // already past the turn-off, takes the free shoulder
+    else if (signal || brief) REQUIRE(lateral < 3.f);
+    else for (bool used_road : detoured) REQUIRE(used_road);
+    for (bool reached : passed) REQUIRE(reached);
+    REQUIRE(w.sane());
+}
+
 TEST_CASE("npc traffic jam: a late patrol and a blocked overtaker resolve the standoff", "[npc][traffic][jam][passjam]") {
     // A patrol appears after the driver has committed to the pass. Vary how much room
     // remains before the parked car and whether the driver can back into the queue.
@@ -1719,7 +1827,7 @@ TEST_CASE("npc: commuters whose home has a car park of its own park there and wa
 
 namespace {
 // The commuters' test world again (the case above), for what stands in their way.
-void commute_world(npc::World& w, int n, int traffic = -1) {
+void commute_world(npc::World& w, int n, int traffic = -1, bool side_road = false) {
     REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
     w.set_road(ring_road());
     const npc::Road r = ring_road();
@@ -1740,6 +1848,13 @@ void commute_world(npc::World& w, int n, int traffic = -1) {
         S.bays.push_back({ p, std::atan2(left.x, -left.y), 2 });
     }
     for (int k = 0; k < 6; ++k) S.walk.push_back(lane_pt(600.0f, 1.9f - 25.0f - 4.0f * float(k), d));
+    if (side_road) {
+        npc::CommuteLane exit;
+        exit.name = "bypass"; exit.v_max = 10.f;
+        for (float s = 239.f; s <= 342.f; s += 1.f)
+            exit.pts.push_back(lane_pt(s, 1.9f + 14.f * sst(239.f, 257.f, s) * (1.f - sst(315.f, 342.f, s)), d));
+        S.lanes.push_back(exit);
+    }
     REQUIRE(w.set_commute(S, n));
     if (traffic < 0) w.populate(3); else w.populate(3, traffic);
 }
@@ -1757,6 +1872,50 @@ float commuters_near(const npc::World& w, glm::vec3 at, int* standing = nullptr)
     return best;
 }
 }  // namespace
+
+TEST_CASE("A commuter alone behind a stopped ambulance uses the side road", "[commute][reroute][trafficjamfix]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    commute_world(w, 4, 0, true);
+    glm::vec3 p; glm::vec2 f;
+    ring_road().at(250.f, p, f);
+    p += glm::vec3(-f.y, 0.f, f.x) * 1.9f;
+    auto ambulance = jam_block(60001, p.x, p.z);
+    ambulance.yaw = std::atan2(f.x, -f.y);
+    ambulance.half_l = 3.1f;
+    w.set_eyes({p});
+    w.set_obstacles({ambulance});
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Medic, 1), p, ambulance.yaw, 3.1f, 1.02f, 0.f));
+    int id = -1;
+    float nearest = 100.f, outside = 0.f, progress = -100.f;
+    std::string log;
+    for (int tick = 0; tick < 6500 && progress < 110.f; ++tick) {
+        w.update(npc::kStep);
+        if (tick % 20 == 0) log += w.commute_log();
+        const auto& cars = w.state();
+        if (id < 0) {
+            for (int j = npc::kMaxAgents; j < int(cars.size()); ++j) {
+                if (!cars[j].hidden && cars[j].kind == npc::Kind::Car &&
+                    glm::distance(cars[j].pos, p) < 18.f && cars[j].speed < .3f) { id = j; break; }
+            }
+        }
+        if (id < 0) continue;
+        const auto& car = cars[size_t(id)];
+        REQUIRE_FALSE(car.hidden);
+        const glm::vec2 d(car.pos.x - p.x, car.pos.z - p.z);
+        nearest = std::min(nearest, glm::length(d));
+        progress = glm::dot(d, f);
+        outside = std::max(outside, glm::dot(d, glm::vec2(-f.y, f.x)));
+    }
+    CAPTURE(id, nearest, outside, progress);
+    INFO(log.substr(log.size() > 900 ? log.size() - 900 : 0));
+    REQUIRE(id >= 0);
+    REQUIRE(log.find("takes another route") != std::string::npos);
+    REQUIRE(nearest > 3.f);
+    REQUIRE(outside > 9.f);
+    REQUIRE(progress >= 110.f);
+}
 
 TEST_CASE("Commuters follow a curved lane around a stationary player", "[commute][walkerpass]") {
     npc::VehicleSpace space;
@@ -1953,6 +2112,114 @@ TEST_CASE("server: a crater exactly where the commuters turn off the highway - e
 }
 
 // THE CROWD (npc/crowd.h): the rules by themselves.
+TEST_CASE("Frightened pedestrians share exits, prefer nearby cover and can change branch", "[npc][crowd]") {
+    std::vector<npc::Node> links{
+        {"junction",{0,0,0},{1,2,3,4}},
+        {"straight",{0,0,-34},{0}},
+        {"wall",{-8,0,-8},{0}},
+        {"right",{11,0,-12},{0}},
+        {"toward",{0,0,6},{0,5}},
+        {"beyond",{0,0,-40},{4}},
+        {"isolated",{0,0,-12},{}}
+    };
+    npc::escape::Choice plan({0,0,0},{0,0,8},0,7,1);
+    plan.preferred=plan.away;
+    auto cover=[](int i) {return (i==2 || i==5 || i==6) ? 29.f:0.f;};
+    auto choose=[&](int blocked) {
+        auto path=npc::escape::route(links,0,plan,cover,blocked);
+        REQUIRE(path.size()==1);
+        return path.front();
+    };
+    CHECK(choose(-1)==2);
+    CHECK(choose(2)==1);
+    plan.claim(links[2].p,{-8,-8});
+    CHECK(choose(-1)==1);
+    plan.claim(links[1].p,{0,-34});
+    CHECK(choose(-1)==3);
+    int exits[4]{};
+    for (uint32_t id=0;id<30;++id) {
+        npc::escape::Choice runner({0,0,0},{0,0,8},0,id,1);
+        for (int j=1;j<=3;++j) for (int n=0;n<exits[j];++n)
+            runner.claim(links[j].p,npc::escape::flat(links[j].p));
+        auto path=npc::escape::route(links,0,runner,cover);
+        REQUIRE(path.size()==1);
+        REQUIRE(path.front()>=1);
+        REQUIRE(path.front()<=3);
+        ++exits[path.front()];
+    }
+    for (int j=1;j<=3;++j) CHECK(exits[j]>=5);
+}
+
+TEST_CASE("Bus passengers can exit either end of a shelter inside the highway buffer", "[npc][crowd]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    w.set_ground([](float,float){return 0.f;},[](float x,float){return std::abs(x-40.f)>9.f;});
+    w.set_bus({{40,0,0},{675,0,0}},{{0,0,0},{725,0,0}},1);
+    w.populate(11);
+    run(w,.5f);
+    glm::vec3 kerb(0);
+    float yaw=0;
+    std::vector<int> riders;
+    for (int i=0;i<2 && riders.size()<2;++i) {
+        REQUIRE(w.bus_stop(i,kerb,yaw));
+        riders.clear();
+        for (auto& v:w.state())
+            if (!v.hidden && v.kind==npc::Kind::Person && glm::distance(v.pos,kerb)<3.5f)
+                riders.push_back(v.id);
+    }
+    REQUIRE(riders.size()>=2);
+    npc::escape::Platform platform(kerb,{std::sin(yaw),-std::cos(yaw)});
+    const auto source=platform.world(0,-12);
+    npc::Threat t;
+    t.kind=npc::ThreatKind::Shot; t.loud=npc::crowd::kShotDb; t.pos={source.x,1.5f,source.y};
+    w.threat(t);
+    for (int tick=0;tick<76;++tick) {
+        w.update(.05f);
+        for (int id:riders) {
+            const auto q=platform.local(npc::escape::flat(w.state()[id].pos));
+            CAPTURE(id,tick,q.x,q.y);
+            CHECK(q.y>=-.01f);
+        }
+    }
+    int left=0,right=0;
+    for (int id:riders) {
+        const auto q=platform.local(npc::escape::flat(w.state()[id].pos));
+        CAPTURE(id,q.x,q.y);
+        if (q.x>3.f) ++right;
+        if (q.x<-3.f) ++left;
+    }
+    INFO(w.crowd_log());
+    CHECK(left>=1);
+    CHECK(right>=1);
+}
+
+TEST_CASE("People stay behind cover on hearing another shot", "[npc][crowd]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    w.populate(7);
+    run(w,9.f);
+    npc::Threat t;
+    t.kind=npc::ThreatKind::Shot; t.loud=npc::crowd::kShotDb; t.pos={0,1.5f,-17.f};
+    w.threat(t);
+    run(w,12.f);
+    const auto hiding=w.crowd_count().hiding;
+    REQUIRE(hiding>=2);
+    int sheltered=0;
+    w.set_cover([&](glm::vec3 from,glm::vec3 head){
+        CHECK(from==t.pos);
+        CHECK(std::abs(head.y-1.08f)<.2f);
+        ++sheltered;
+        return true;
+    });
+    w.threat(t);
+    run(w,.2f);
+    CHECK(sheltered>=2);
+    CHECK(w.crowd_count().hiding>=hiding);
+    CHECK(sheltered<=48);
+}
+
 TEST_CASE("crowd rules: fear by distance and by what is between, the moods it asks for, decay, spread", "[npc][crowd]") {
     using namespace npc::crowd;
     using npc::Mood; using npc::ThreatKind;

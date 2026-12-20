@@ -25,6 +25,64 @@ using glm::vec3;
 using glm::vec4;
 #include "../shaders/sea_breakers.glsl"
 #include "../shaders/sea_optics.glsl"
+using glm::floor;
+using glm::normalize;
+using uint = unsigned int;
+#include "../shaders/sea_patches.glsl"
+}
+
+TEST_CASE("Distant sea patches share samples across all three edges", "[water]") {
+    using namespace sea_test;
+    const auto sample = [](vec2 lattice) {
+        SeaPatch tri = sea_patch(sea_patch_centre(lattice));
+        CHECK_THAT(dot(tri.weights, tri.weights), WithinAbs(1.f, 1e-5f));
+        CHECK(glm::all(glm::greaterThanEqual(tri.weights, vec3(0.f))));
+        vec4 value(0.f);
+        for (int j = 0; j < 3; ++j)
+            value += tri.weights[j] * sea_patch_key(sea_patch_vertex(tri, j), 1729u);
+        return value;
+    };
+    for (vec2 cell : {vec2(-7.f, 2.f), vec2(0.f), vec2(4.f, -5.f)}) {
+        for (float t : {0.f, 0.21f, 0.5f, 0.83f, 1.f}) {
+            for (vec2 edge : {vec2(t, 0.f), vec2(0.f, t), vec2(t, 1.f - t)}) {
+                vec2 p = cell + edge;
+                CHECK(length(sample(p - 1e-5f) - sample(p + 1e-5f)) < 0.001f);
+            }
+        }
+    }
+}
+
+TEST_CASE("Distant sea phases change at each former tile interval", "[water]") {
+    using namespace sea_test;
+    CHECK(sea_patch_fade(60.f) == 0.f);
+    CHECK_THAT(sea_patch_fade(140.f), WithinAbs(0.5f, 1e-6f));
+    CHECK(sea_patch_fade(220.f) == 1.f);
+    // Even a single periodic wave should lose its repeat at one tile
+    // along either world axis. Use each band's offsets and blend weights.
+    for (auto seed : {1729u, 1729u + 65537u, 277803737u}) {
+        const auto wave = [seed](vec2 p) {
+            SeaPatch tri = sea_patch(p);
+            vec2 slope(0.f);
+            for (int j = 0; j < 3; ++j) {
+                vec4 key = sea_patch_key(sea_patch_vertex(tri, j), seed);
+                slope += tri.weights[j] * cos(6.2831853f * (p + vec2(key)));
+            }
+            return slope;
+        };
+        for (vec2 step : {vec2(1.f, 0.f), vec2(0.f, 1.f)}) {
+            float cross = 0.f, energy = 0.f;
+            for (int y = -48; y < 48; ++y) {
+                for (int x = -48; x < 48; ++x) {
+                    vec2 p = vec2(x, y) * 0.37f;
+                    vec2 a = wave(p), b = wave(p + step);
+                    cross += dot(a, b);
+                    energy += 0.5f * (dot(a, a) + dot(b, b));
+                }
+            }
+            REQUIRE(energy > 0.f);
+            CHECK(glm::abs(cross / energy) < 0.15f);
+        }
+    }
 }
 
 TEST_CASE("A wind wave travels downwind and crowds particles toward its crest", "[water]") {

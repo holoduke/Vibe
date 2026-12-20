@@ -25,6 +25,7 @@
 #include "engine/net/net_state.h"
 #include "engine/net/player_interest.h"
 #include "engine/net/traffic_damage.h"
+#include "engine/net/shared_scene.h"
 
 #include <glm/vec3.hpp>
 
@@ -61,7 +62,7 @@ struct WorldState {
 inline bool world_is_sane(const WorldState& w) {
     auto fin = [](float f, float lo, float hi) { return std::isfinite(f) && f >= lo && f <= hi; };
     if (!fin(w.time_of_day, 0.0f, 24.0f) || !fin(w.transition_s, 0.0f, 1e4f) || !fin(w.manual, -1e3f, 1e3f) ||
-        !fin(w.day_len_min, 0.05f, 1e5f) || !fin(w.change_min, 0.0f, 1e5f)) return false;
+        !fin(w.day_len_min, 0.0f, 1e5f) || !fin(w.change_min, 0.0f, 1e5f)) return false;
     if (w.season < 0 || w.season > 3 || w.preset < -1 || w.preset > 63) return false;
     for (int i = 0; i < 9; ++i) if (!fin(w.tgt[i], -10.0f, 10.0f) || !fin(w.cur[i], -10.0f, 10.0f)) return false;
     return true;
@@ -126,9 +127,9 @@ public:
     Session& operator=(const Session&) = delete;
 
     // Transport tests use independent ephemeral loopback ports and no LAN beacons.
-    struct Loopback { uint32_t id; const Session* host; int lag_ms = 0, loss_pct = 0; };
+    struct Loopback { uint32_t id; const Session* host; int lag_ms = 0, loss_pct = 0; bool legacy_lan = false; };
     // Explicit IPv4:port connections bypass LAN discovery and election.
-    struct Direct { bool listen; std::string address; };
+    struct Direct { bool listen; std::string address; bool dedicated = false; };
     bool start(const std::string& player_name, const Loopback* local = nullptr, const Direct* direct = nullptr);
     uint16_t port() const;
     void stop();
@@ -138,10 +139,17 @@ public:
     // every remote player to the current render time.
     void update(double now, const PlayerState& local, bool allow_join = true);
 
+    // Discovery rooms keep a standby. Explicit listeners keep their fixed endpoint.
+    uint32_t standby() const;
+    bool checkpoint_due() const;
+    void send_checkpoint(std::vector<uint8_t> state);
+    std::vector<uint8_t> take_checkpoint();
+    bool take_correction(PlayerState& state);
     void send_event(Event e);                 // reliable, to everybody else; stamped with the session clock and a sequence number
     std::vector<Event> take_events();         // events whose moment the picture has reached (a shot: its shooter as shown - the present)
     // Traffic since start(): payload bytes and packets, for bandwidth figures.
     struct Stats { uint64_t tx_bytes = 0, rx_bytes = 0, tx_packets = 0, rx_packets = 0; uint32_t duplicate_events = 0, dropped_states = 0, dropped_events = 0;
+                   uint64_t compact_received = 0, receipts_received = 0;
                    uint64_t tx_kind[19]{};      // bytes by message type including works, clock and crash
     };
     const Stats& stats() const { return stats_; }
@@ -200,6 +208,10 @@ public:
     // the caller decides how often); the host passes a client's on. take_plane: one received state at a time,
     // oldest first, with the machine it is about (its flyer).
     void send_plane(const PlaneState& s);
+    void send_traffic(const AirTraffic&);
+    void send_moorings(const Moorings&, glm::vec3 harbour);
+    const AirTraffic* traffic_sky() const { return have_sky_ ? &sky_ : nullptr; }
+    const Moorings* moorings() const { return have_boats_ ? &boats_ : nullptr; }
     bool take_plane(PlaneState& out, uint32_t& from);
 
     // THE PLAYERS' STATES PER RECEIVER (player_stream.h, protocol 60). The host: how far client `id` sees, of the plain
@@ -215,6 +227,7 @@ public:
     std::string version_notice() const;
     const std::vector<RemotePlayer>& players() const { return players_; }
     Role        role() const { return role_; }
+    bool shared() const { return role_ == Role::Client || !players_.empty(); }
     uint32_t    id() const { return id_; }
     const char* role_name() const;
     std::string name_of(uint32_t id) const;
@@ -232,6 +245,9 @@ private:
     std::vector<QueuedCar> car_queue_;
     bool add_car(uint32_t sender, double t, const CarState& s, double now);
     EventGate gate_;
+    AirTraffic sky_{};
+    Moorings boats_{};
+    bool have_sky_=false, have_boats_=false;
     Stats stats_{};
     uint32_t render_t_ = 0;
     uint16_t event_seq_ = 0;

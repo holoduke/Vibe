@@ -267,6 +267,7 @@ void VulkanEngine::draw(uint32_t img_index) {
 
     sl_marker(2);   // PCL render submit start
     { CPU_SCOPE("submit");
+    queue_thread::check("frame submit");
     vk_check(vkQueueSubmit2(graphics_queue_, 1, &submit, frame.render_fence),
              "vkQueueSubmit2"); }
     sl_marker(3);   // PCL render submit end
@@ -334,6 +335,16 @@ void VulkanEngine::pose_characters_for_frame() {
 }
 
 void VulkanEngine::submit_tlas_build(FrameData& frame) {
+    // The terrain BLAS was refitted in place by the last frame's GRAPHICS commands (a crater in the mesh
+    // terrain: flush_pending_craters). The build below runs on the compute queue and waits for nothing
+    // there: let those commands finish, then build the TLAS from nothing (it caches the BLAS's bounds).
+    // One short wait per crater, in that terrain mode only.
+    if (terrain_blas_refit_pending_) {
+        terrain_blas_refit_pending_ = false;
+        wait_gpu_frames_idle();
+        prev_dyn_signature_ = 0;
+        prev_tlas_n_ = UINT32_MAX;
+    }
     // The slot owns its compute outputs until the graphics fence retires.
     // Wait at the first consumers of whichever outputs were generated.
     {
@@ -388,6 +399,7 @@ void VulkanEngine::submit_tlas_build(FrameData& frame) {
             .signalSemaphoreInfoCount = 1, .pSignalSemaphoreInfos = &signal_info,
         };
         CPU_SCOPE("+tlas-submit");
+        queue_thread::check("TLAS build submit");
         vk_check(vkQueueSubmit2(compute_queue_, 1, &csubmit, VK_NULL_HANDLE),
                  "vkQueueSubmit2 compute (TLAS build)");
     }
@@ -430,6 +442,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
         scatter_set_raymarch_surface(scatter_, rt_.terrain_raymarch_enabled);
     }
     { CPU_SCOPE("+scene-ubo"); update_scene_ubo(); write_pass_ubos(); }
+    regions_stage_table();        // (regions.cpp: the region table, when the loaded set changed - staged like the scene block)
     {
         CPU_SCOPE("+frame-uploads");
         // Stage the indirect reset alongside instance updates. The frame
@@ -478,7 +491,23 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
                 int32_t cells[globe::kOctaves][4];
                 float fracs[globe::kOctaves][4];
                 glm::vec4 solar, daylight, skylight;
+                glm::vec4 grade, grade2, sky_prev[3];
             } gb{};
+            // The grade, as numbers (compose.frag u_exposure.grade; they rode in the push constants'
+            // viewport.xy six bits each while that block was full).
+            gb.grade = glm::vec4(glm::clamp(rt_.grade_temperature, -1.0f, 1.0f), glm::clamp(rt_.grade_saturation, 0.0f, 2.0f),
+                                 glm::clamp(rt_.grade_vibrance, 0.0f, 1.0f), float(frame_number_ % 64u));
+            gb.grade2 = glm::vec4(glm::clamp(rt_.grade_split_tone, 0.0f, 1.0f), glm::clamp(rt_.film_grain, 0.0f, 1.0f),
+                                  glm::clamp(rt_.vignette_strength, 0.0f, 1.0f), 0.0f);
+            // Sky motion: last frame's view-projection (columns 0..2: a direction has w = 0), with the
+            // jitter difference folded in like every other motion vector (the sky fill reads it).
+            if (prev_view_proj_valid_) {
+                glm::mat4 T(1.0f);
+                T[3][0] = -current_frame_view_.motion_jitter.x;
+                T[3][1] = -current_frame_view_.motion_jitter.y;
+                const glm::mat4 P = T * prev_view_proj_;
+                gb.sky_prev[0] = P[0]; gb.sky_prev[1] = P[1]; gb.sky_prev[2] = P[2];
+            }
             const globe::Chart& gc = globe::current();
             const glm::dmat3 fc = globe::frame_at(gc, double(current_frame_view_.eye_pos.x), double(current_frame_view_.eye_pos.z));
             for (int c = 0; c < 3; ++c) { gb.f[c * 4 + 0] = float(fc[c].x); gb.f[c * 4 + 1] = float(fc[c].y); gb.f[c * 4 + 2] = float(fc[c].z); }
@@ -1253,9 +1282,18 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     prof_mark(frame.command_buffer, "fx");
     { CPU_SCOPE("+rec-svgf"); render_svgf(frame.command_buffer); }
     prof_mark(frame.command_buffer, "svgf");
-    // TAA consumes scene colour here. SDK upscalers consume it after sky fill.
-    // Draw the current cloud layer once, before the selected consumer.
+    // ONE ORDER FOR EVERY RESOLVE (2026-12-19): sky fill -> cloud layer -> sun shafts -> the resolve
+    // (the built-in TAA or an SDK upscaler) -> bloom from the resolved picture. Before, the built-in
+    // TAA ran first, on a scene colour whose sky was still the placeholder, and compose rebuilt the
+    // sky afterwards from this frame's depth: with the sub-pixel jitter on, that depth moves from
+    // frame to frame while the resolved colour stands still - every outline against the sky would
+    // flicker. `prefill` = the finished picture goes into the resolve: for an SDK upscaler always, for
+    // the built-in TAA when this frame's projection carries the offset (taa_jitter_enabled). Without
+    // the offset the TAA keeps its old order, and so does TAAU (its compose branch works with a
+    // weighted transmittance of its own).
     const bool external = compose_->external();
+    const bool prefill = external || (compose_->source == ComposeState::Source::Taa &&
+                                      current_frame_view_.jitter != glm::vec2(0.0f));
     if (rt_.sky_mode == 1) dispatch_atmosphere(frame.command_buffer);
     const glm::mat4 sky_inverse = glm::mat4(glm::inverse(glm::dmat4(current_frame_view_.proj) *
                                                          glm::dmat4(glm::dmat3(current_frame_view_.view))));
@@ -1305,11 +1343,13 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
         }
         prof_mark(frame.command_buffer, "clouds_over");
     };
-    if (!external) draw_cloud_layer();
+    if (!prefill) draw_cloud_layer();
 
-    // External upscalers read scene colour directly. Without bloom there
-    // is no consumer of TAA, and a later restart needs fresh history.
-    taa_->history_valid = !external || bloom_active();
+    // The built-in TAA (also TAAU's input). External upscalers read the scene colour themselves and
+    // bloom reads THEIR output (post.cpp rewrite_compose_image_bindings), so on those paths this pass is not run
+    // at all (it used to run in full only to feed bloom - with the placeholder sky in it).
+    auto run_taa = [&] {
+    taa_->history_valid = !external;
     if (taa_->history_valid) {
         // Both history slots end the previous frame in SHADER_READ_ONLY (write slot
         // exited at frame end; read slot wasn't touched). Read slot needs no
@@ -1356,6 +1396,8 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
+    };
+    if (!prefill) run_taa();
     prof_mark(frame.command_buffer, "taa");
 
     // ---------- Pass 2.15: sky fill (DLSS and FSR 3 paths) ----------
@@ -1371,7 +1413,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     // (first: the block the sky fill and compose read - the moon, rain on the lens, heat shimmer)
     dispatch_lens_fx(frame.command_buffer);
     sky_filled_this_frame_ = false;
-    if (external && deferred_lighting_active_ && sky_fill_pipeline_ != VK_NULL_HANDLE) {
+    if (prefill && deferred_lighting_active_ && sky_fill_pipeline_ != VK_NULL_HANDLE) {
         sky_filled_this_frame_ = true;
         VkCommandBuffer cmd = frame.command_buffer;
         vkinit::transition_image(cmd, scene_color_image_,
@@ -1419,19 +1461,8 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
         // (Always: the loss is there at any height, only smaller - from a few hundred metres up
         // the sky already showed horizontal bands. This pass only needs directions.)
         sp.inv_view_proj = sky_inverse;
-        // Sky motion: last frame's view-projection (columns 0..2: a direction has w = 0),
-        // with the jitter difference folded in like every other motion vector.
-        // Carried in three fields the sky-fill shader does not use otherwise.
-        {
-            glm::mat4 P(0.0f);
-            if (prev_view_proj_valid_) {
-                glm::mat4 T(1.0f);
-                T[3][0] = -current_frame_view_.motion_jitter.x;
-                T[3][1] = -current_frame_view_.motion_jitter.y;
-                P = T * prev_view_proj_;
-            }
-            sp.bloom_params = P[0]; sp.sharpen_params = P[1]; sp.brush_indicator = P[2];
-        }
+        // (Sky motion: last frame's view-projection is in the per-frame block - begin_frame_commands,
+        //  compose.frag u_exposure.sky_prev*.)
         sp.atmo = glm::vec4(compose_sky_mode(),
                             std::max(0.0f, rt_.atmosphere_intensity),
                             6360.0f + std::max(current_frame_view_.eye_pos.y, 1.0f) * 0.001f,
@@ -1450,9 +1481,9 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     }
     // Sun shafts into the render-resolution scene colour, before the upscaler
     // (any temporal upscaler: DLSS or FSR). See compose.frag SUN_SHAFTS.
-    if (external) draw_cloud_layer();
+    if (prefill) draw_cloud_layer();
     sun_->shafts_prepass_ran = false;
-    if (external && sun_->shafts_pipeline != VK_NULL_HANDLE && rt_.sun_shaft_intensity > 0.001f &&
+    if (prefill && sun_->shafts_pipeline != VK_NULL_HANDLE && rt_.sun_shaft_intensity > 0.001f &&
         !std::getenv("VIBE_SHAFTS_LATE")) {
         const float pitch = glm::radians(rt_.sun_pitch_deg), yaw = glm::radians(rt_.sun_yaw_deg);
         const glm::vec3 sun = glm::normalize(glm::vec3(std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)));
@@ -1482,6 +1513,8 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
             const float rw = float(render_extent_.width), rh = float(render_extent_.height);
             hp.viewport = glm::vec4(rw, rh, 1.0f / rw, 1.0f / rh);
             hp.inv_view_proj = sky_inverse;
+            hp.atmo.x = compose_sky_mode();
+            hp.tone.y = (rt_.fog_volumetric && fog_->pipeline) ? std::max(20.0f, rt_.fog_max_dist) : 0.0f;
             hp.sun_dir = glm::vec4(sun, rt_.sun_shaft_intensity * sun_horizon_visibility(current_frame_view_.eye_pos));
             hp.sun_color = glm::vec4(rt_.sun_color, rt_.sun_intensity * rt_.sun_glare_strength);
             hp.sun_screen = glm::vec4(sun_clip.x / sun_clip.w * 0.5f + 0.5f, sun_clip.y / sun_clip.w * 0.5f + 0.5f, 1.0f, 0.0f);
@@ -1496,9 +1529,11 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     }
 
     prof_mark(frame.command_buffer, "sun_shafts");
+    if (prefill && !external) { run_taa(); prof_mark(frame.command_buffer, "taa_resolve"); }
+    if (external) taa_->history_valid = false;     // (a later switch back starts from a fresh history)
     // ---------- Pass 2.2: FSR2 dispatch (optional, replaces TAAU) ----------
     // The same source drives dispatch, jitter and the compose descriptor.
-    // TAA still supplies bloom on the external paths.
+    // (Bloom reads the upscaler's output: the built-in TAA does not run on these paths.)
     if (compose_->source == ComposeState::Source::Dlss) {
         dispatch_dlss(frame.command_buffer);
     } else if (compose_->source == ComposeState::Source::Fsr3) {
@@ -1703,17 +1738,8 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
         ComposePC pc_data{};
         float w = static_cast<float>(swapchain_extent_.width);
         float h = static_cast<float>(swapchain_extent_.height);
+        // (the colour grade is in the per-frame block: compose.frag u_exposure.grade)
         pc_data.viewport = glm::vec4(w, h, 1.0f / w, 1.0f / h);
-        {
-            // The push-constant block is full (256 B), so the colour-grading
-            // controls ride in viewport.xy (unused by the shader): four 6-bit
-            // values per float.
-            auto q6 = [](float v01) { return std::floor(glm::clamp(v01, 0.0f, 1.0f) * 62.0f + 0.5f); };   // 31 = exact middle
-            auto pack4 = [](float a, float b, float c, float d) { return a + 64.0f * (b + 64.0f * (c + 64.0f * d)); };
-            pc_data.viewport.x = pack4(q6(rt_.grade_temperature * 0.5f + 0.5f), q6(rt_.grade_saturation * 0.5f),
-                                       q6(rt_.grade_vibrance), float(frame_number_ % 64u));
-            pc_data.viewport.y = pack4(q6(rt_.grade_split_tone), q6(rt_.film_grain), q6(rt_.vignette_strength), 0.0f);
-        }
         pc_data.bloom_params = glm::vec4(rt_.bloom_strength,
                                          rt_.bloom_threshold,
                                          rt_.bloom_radius,
@@ -1909,7 +1935,7 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
 // Per-pass UBOs (TAA, TAAU, voxel camera): their inputs are all known
 // at frame start, so they are staged here, before flush_frame_uploads().
 void VulkanEngine::write_pass_ubos() {
-    if (!compose_->external() || bloom_active()) {
+    if (!compose_->external()) {
         struct TaaUBO {
             glm::vec4 viewport;
             glm::vec4 params;
@@ -1919,9 +1945,20 @@ void VulkanEngine::write_pass_ubos() {
         } u{};
         u.inv_vp  = current_frame_view_.inv_vp;
         u.prev_vp = prev_view_proj_valid_ ? prev_view_proj_ : current_frame_view_.vp;
+        if (prev_view_proj_valid_) {
+            // (the sky's reprojection without the difference of the two frames' sub-pixel offsets,
+            //  like every other motion vector: a standing camera gives exactly zero)
+            glm::mat4 T(1.0f);
+            T[3][0] = -current_frame_view_.motion_jitter.x;
+            T[3][1] = -current_frame_view_.motion_jitter.y;
+            u.prev_vp = T * prev_view_proj_;
+        }
         { static const bool no_wtaa = std::getenv("VIBE_NO_WATER_TAA") != nullptr;
         static const bool nan_show = std::getenv("VIBE_NAN_SHOW") != nullptr;      // (+2: VIBE_NAN_SHOW, bloom.cpp)
-          u.eye   = glm::vec4(current_frame_view_.eye_pos, (no_wtaa ? 0.0f : 1.0f) + (nan_show ? 2.0f : 0.0f)); }      // (w: water keeps less history, taa.frag)
+          // (+4: this frame's projection carries the sub-pixel offset - the sky is resolved too and a
+          //  history inside the neighbourhood box weighs 0.9: taa.frag)
+          const bool jittered = !compose_->external() && current_frame_view_.jitter != glm::vec2(0.0f);
+          u.eye   = glm::vec4(current_frame_view_.eye_pos, (no_wtaa ? 0.0f : 1.0f) + (nan_show ? 2.0f : 0.0f) + (jittered ? 4.0f : 0.0f)); }      // (w: water keeps less history, taa.frag)
         // TAA reads + writes at render_extent_, so the viewport vec it uses
         // for `gl_FragCoord → uv` conversion must reflect that.
         float w = static_cast<float>(render_extent_.width);

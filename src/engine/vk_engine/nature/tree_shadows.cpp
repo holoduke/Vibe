@@ -6,6 +6,7 @@
 #include "engine/globe.h"
 #include "engine/log.h"
 #include "engine/veg_lod.h"
+#include "engine/bruna_trees.h"
 
 #include <bit>
 #include <cstdlib>
@@ -77,7 +78,7 @@ void VulkanEngine::prepare_tree_shadows(SceneUBO& data) {
     const float bias = std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale();
     const float pixels = veglod::tree_pixels(float(swapchain_extent_.height), current_frame_view_.proj[1][1], bias, veglod::hook_no_fade());
     const treesun::Key next{eye, glm::vec3(data.sun_direction), range, data.season.w, pixels, rim,
-        std::max(eye.y - rt_.water_level - 60.0f, 0.0f), globe::chart_serial(), count, tree_shadow_revision_, frame_number_};
+        volcano::snags::eye_height(eye,rt_.water_level), globe::chart_serial(), count, tree_shadow_revision_, frame_number_};
     if (treesun::refresh(cache.key, next)) {
         cache.key = next;
         cache.planes = treesun::project(next.sun, next.eye);
