@@ -207,7 +207,7 @@ for z in (-8.8, 8.8):
         face=(0, 0, s)
         label("P", (px, base+1.93, z+.105*s), .58, .81, face)
         label("BRUNA", (x+.56*s, base+2.15, z+.09*s), 1.91, .42, face)
-        label("1652 m", (x+.56*s, base+1.60, z+.09*s), 1.24, .25, face, "gold")
+        label("830 m", (x+.56*s, base+1.60, z+.09*s), 1.24, .25, face, "gold")
 
 # Two low cut-off luminaires at the turning heads.
 for z in (-20.14, 20.14):
@@ -230,7 +230,7 @@ def shoulders():
         j, v = divmod((3087+z)/3, 1)
         def h(dx, dz):
             k = 4*((int(j)+dz)*2305+int(i)+dx)
-            return (pixels[k]*256+pixels[k+1])/32-1673.125
+            return (pixels[k]*256+pixels[k+1])/32-851.03125
         return ((1-u)*h(0, 0)+u*h(1, 0))*(1-v)+((1-u)*h(0, 1)+u*h(1, 1))*v
 
     def fragment(x, z, span):
@@ -306,7 +306,7 @@ for z in (-.94,.94):
 box("oak", 12.25, .48, -1.32, 12.43, 1.15, 1.32, .034, True)
 box("pine", 12.226, .516, -1.28, 12.25, 1.114, 1.28)
 label("MONTE BRUNA", (12.213, 1.004, -.59), 1.15, .111, (-1, 0, 0))
-label("1652 m", (12.20, 1.004, .835), .64, .11, (-1, 0, 0))
+label("830 m", (12.20, 1.004, .835), .64, .11, (-1, 0, 0))
 profile=[.60,.64,.65,.71,.69,.74,.759,.845,.803,.822,.74,.702,.716,.645,.655,.622,.682,.607]
 for i in range(len(profile)-1):
     a=-1.18+2.36*i/(len(profile)-1)

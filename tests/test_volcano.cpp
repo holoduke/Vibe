@@ -38,13 +38,13 @@ TEST_CASE("Bruna: broken lava flows add blocks and smaller fragments on all thre
     for (int j=80;j<1390;j+=5) for (int i=-1420;i<-72;i+=5) {
         const float u=5.f*i+2.5f, v=5.f*j+2.5f;
         const auto ground=sample(u,v);
-        if (ground.weight<.95f || ground.height<250.f || ground.road<15.f) continue;
+        if (ground.weight<.95f || ground.height<155.f || ground.road<15.f) continue;
         const float dx=sample(u+2,v).height-sample(u-2,v).height;
         const float dz=sample(u,v+2).height-sample(u,v-2).height;
         const float ny=4.f/std::sqrt(dx*dx+dz*dz+16.f);
         const float cover=lava::cover(u,v,ny,ground);
         if (cover==0) continue;
-        const int band=ground.height<700.f ? 0 : ground.height<1430.f ? 1 : 2;
+        const int band=ground.height<375.f ? 0 : ground.height<735.f ? 1 : 2;
         const auto old=gcell::outcrop_of_cell(float(i),float(j),ny);
         const auto field=lava::group(float(i),float(j),cover,old);
         before[band]+=old.r>0.f;
@@ -86,7 +86,7 @@ TEST_CASE("Bruna: exposed basalt follows the eroded channels", "[volcano]") {
     for (int j=0;j<tile;j+=3) for (int i=0;i<tile;i+=3) {
         const float u=left+(i+.5f)*pitch, v=top+(j+.5f)*pitch;
         const auto p=sample(u,v);
-        if (p.weight<1 || p.height<280 || p.height>1750 || p.road<31) continue;
+        if (p.weight<1 || p.height<170 || p.height>890 || p.road<31) continue;
         // A straight slope cancels. A gully sits below the mean elevation
         // of points one channel width away, even on a steep face.
         const float w=4*pitch;
@@ -107,8 +107,8 @@ TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather int
     REQUIRE(textures().size() == field_bytes + 4*tile*tile);
     const auto floor = sample(x,z);
     REQUIRE(floor.weight == 1.f);
-    CHECK(floor.height > 1700);
-    CHECK(floor.height < 1810);
+    CHECK(floor.height > 860);
+    CHECK(floor.height < 920);
     CHECK(sample(x-56,z-28).height < floor.height);
     CHECK(std::abs(world_ground_height(x,z,20.9f,9)-floor.height) < .02f);
     CHECK(world_forest(x,z,floor.height,1.f,20.9f)==0.f);
@@ -121,12 +121,12 @@ TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather int
         REQUIRE(sample(x+3900*dx,z+3900*dz).weight==0.f);
     }
     CAPTURE(peak,low);
-    // The highest sampled point is two kilometres over the island's water datum.
+    // The highest sampled point is one kilometre over the island's water datum.
     const float top = world_ground_height(-2961,3153,20.9f,9);
-    CHECK(std::abs(top-20.9f-2000.f)<.1f);
-    CHECK(peak>2010.f);
+    CHECK(std::abs(top-20.9f-1000.f)<.1f);
+    CHECK(peak>1015.f);
     CHECK(peak<=top+.01f);
-    CHECK(low>1900);
+    CHECK(low>960);
     CHECK(sample(-930,1360).weight==0.f); // Westvale yard
     CHECK(sample(0,0).weight==0.f);
 }
@@ -136,8 +136,8 @@ TEST_CASE("Bruna: dead stands fade uphill, skip cliffs and leave the pass open",
     const Sample slope{400,50,1};
     const auto foot=snags::at(-2680,5270,30,1,slope);
     const auto low=snags::at(-2680,5270,180,1,slope);
-    const auto mid=snags::at(-2680,5270,730,1,slope);
-    const auto high=snags::at(-2680,5270,1270,1,slope);
+    const auto mid=snags::at(-2680,5270,365,1,slope);
+    const auto high=snags::at(-2680,5270,635,1,slope);
     CHECK(foot.density<low.density);
     CHECK(low.density>mid.density);
     CHECK(mid.density>high.density);
@@ -147,8 +147,8 @@ TEST_CASE("Bruna: dead stands fade uphill, skip cliffs and leave the pass open",
     CHECK(mid.size<low.size);
     CHECK(snags::at(-2680,5270,180,.55f,slope).density==0);
     CHECK(snags::at(0,0,180,1,{}).density==0);
-    CHECK(snags::at(x,z,1730,1,sample(x,z)).density==0);
-    CHECK(snags::at(-2520,3195,1652,1,sample(-2520,3195)).density==0);
+    CHECK(snags::at(x,z,sample(x,z).height-20.9f,1,sample(x,z)).density==0);
+    CHECK(snags::at(-2520,3195,830,1,sample(-2520,3195)).density==0);
     REQUIRE(!route().empty());
     for (auto p:route()) {
         const auto ground=sample(p.x,p.z);
@@ -172,7 +172,7 @@ TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", 
         const float u=left+spacing*i, v=top+spacing*j;
         const auto s=sample(u,v);
         const float alt=s.height-20.9f;
-        if (s.weight<.95f || alt<175.f) continue;
+        if (s.weight<.95f || alt<105.f) continue;
         const float dx=sample(u+3,v).height-sample(u-3,v).height;
         const float dz=sample(u,v+3).height-sample(u,v-3).height;
         const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
@@ -182,7 +182,7 @@ TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", 
             REQUIRE(d==0);
             continue;
         }
-        const int band=alt<530.f ? 0 : alt<945.f ? 1 : 2;
+        const int band=alt<265.f ? 0 : alt<473.f ? 1 : 2;
         ++cells[band]; sum[band]+=d;
         if (!band && d<.01f) ++open;
         if (!band && d>.10f) ++dense;
@@ -200,11 +200,14 @@ TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", 
 }
 
 TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the rim", "[volcano][places]") {
-    constexpr float x=-2520, z=3195, deck=1673.125f;
+    constexpr float x=-2520, z=3195, deck=851.03125f;
     const auto& survey=volcano::route();
-    REQUIRE(survey.size()>3528);
-    CHECK(survey.back().y>deck+200.f);
-    CHECK(std::abs(survey[3527].x-(x-24.f))<1.f);
+    REQUIRE(!survey.empty());
+    CHECK(survey.back().y>deck+100.f);
+    const auto entry=[](const glm::vec3& p) { return std::hypot(p.x-(x-24.f),p.z-z); };
+    const auto nearest=std::min_element(survey.begin(),survey.end(),[&](auto a,auto b){return entry(a)<entry(b);});
+    CHECK(entry(*nearest)<4.1f);
+    CHECK(std::abs(nearest->y-deck)<.35f);
     // Both sides of the entry, including the space swept by the tyres.
     for (float v : {-3.6f,-1.8f,0.f,1.8f,3.6f}) {
         float prev=world_ground_height(x-24,z+v,20.9f,9);
@@ -248,6 +251,28 @@ TEST_CASE("Bruna Lookout: the parking paint includes accessible bays and both di
     CHECK(arrows==2);
     CHECK(std::abs(east)<.001f);
     CHECK(accessible==2);
+}
+
+TEST_CASE("Bruna: the switchbacks climb the sea-facing side", "[volcano]") {
+    int climb=0, east=0, bends=0, direction=0;
+    for (const auto& p:volcano::route()) {
+        if (p.y<110.f || p.y>835.f) continue;
+        ++climb;
+        const float dx=p.x-volcano::x, dz=p.z-volcano::z;
+        REQUIRE(dx>0.f);
+        // The coast lies to the east. Count complete north/south
+        // traverses, ignoring tiny reversals inside the hairpins.
+        if (dx>std::abs(dz)) ++east;
+        if (std::abs(dz)<150.f) continue;
+        const int next=dz>0.f ? 1 : -1;
+        if (direction && direction!=next) ++bends;
+        direction=next;
+    }
+    REQUIRE(climb>0);
+    CHECK(east>climb*.9f);
+    CHECK(bends>=12);
+    const auto& end=volcano::route().back();
+    CHECK(std::hypot(end.x+2838.f,end.z-2836.f)<1.f);
 }
 
 TEST_CASE("Bruna: the pass is cut into a continuous hillside", "[volcano]") {
@@ -310,8 +335,10 @@ TEST_CASE("Bruna: asphalt is continuous from the ring road to the summit turnaro
         px=x; pz=z; prev=p.height;
     }
     CAPTURE(length,prev,max_grade,max_error,edge_error);
-    CHECK(length>30000.f);
-    CHECK(prev>1890.f);
+    CHECK(length>24000.f);
+    CHECK(length<26000.f);
+    CHECK(prev>960.f);
+    CHECK(prev<980.f);
     CHECK(max_grade<.16f);
     CHECK(max_error<.10f);
     CHECK(edge_error<.28f);

@@ -14,11 +14,11 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Bruna pass](systems/terrain.md#bruna-pass) reaches the 1,000 m volcano's upper turnaround via 17 hairpins on the sea-facing slope. The approach preserves the west ring junction.
 - 2026-12-20. [Cloud weather map](systems/rendering.md#cloud-weather-map) shares wind and humidity samples across cloud rays, shortens shadow rays and clips cloud opacity at mountain slopes.
 - 2026-12-20. [Video memory, December 2026](systems/performance.md#video-memory-december-2026) names every holder over 50 MB, compacts the mesh parts' ray-tracing structures, puts the shadow maps in 16 bits and uploads big textures at half size until their packed copy exists.
 - 2026-12-20. [Erosion on Bruna](systems/terrain.md#erosion-on-bruna) covers the crater ledges, runoff bake and cliff textures.
 - 2026-12-20. [One sky light](systems/rendering.md#one-sky-light-2026-12-20-rsky) covers the sky's fill light from the atmosphere model (`engine/sky_light.h`, `shaders/sky_light.glsl`), its one weight in every lit shader, full-strength bounce, the canopy's light, the sun : sky ratio, overcast and distant haze.
-- 2026-12-20. [Bruna pass](systems/terrain.md#bruna-pass) describes the continuous slope between switchbacks and how the terrain bake keeps the crater and parking terrace in place.
 - 2026-12-20. [Lava rock on Bruna](systems/terrain.md#lava-rock-on-bruna) covers the broken bands of basalt, fragment placement and road clearance.
 - 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
 - 2026-12-20. [Bruna Lookout](systems/terrain.md#bruna-lookout) covers the east hairpin, parking terrace, volcanic beds and tyre effects on the pass.

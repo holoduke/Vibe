@@ -8,7 +8,7 @@ namespace vibe::volcano::snags {
 
 // The live forest ends before the ash fields do. Retain the same jittered
 // candidates on both sides of the treeline, including in the far stream.
-constexpr float top_altitude = 1430.f;
+constexpr float top_altitude = 715.f;
 constexpr float max_density = .22f;
 inline bool intersects(float x0, float z0, float side) {
     const float dx = std::clamp(x,x0,x0+side)-x;

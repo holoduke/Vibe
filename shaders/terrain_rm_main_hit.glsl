@@ -191,7 +191,7 @@
     // From the air (above 1 km): the landscape beyond the normal march's reach.
     if (t < 0.0 && !water_only && (air || !obj_stop)) {
         float fl = rm_far_limit(ro.y);
-        if (fl < 10500. && ro.y < 2100. && brunaRay(ro,rd,10500.)) fl = 10500.;
+        if (fl < 10500. && ro.y < brunaCeiling && brunaRay(ro,rd,10500.)) fl = 10500.;
         float end_t = t_stop > 0.0 ? min(fl,t_stop) : fl;
         if (patch_mode) t=rm_distant_hit(ro,rd,end_t,air);
         if (t<0.) t = raymarch_far(ro, rd, end_t, air);     // (t_stop: the water plane or an object in front)

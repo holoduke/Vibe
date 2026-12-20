@@ -2,6 +2,8 @@
 // B is distance to the pass in eighths of a metre and A feathers the apron.
 // Decode *after* filtering: the height is a linear combination of R and G.
 layout(set=0, binding=81) uniform sampler2D u_bruna;
+// The rim reaches 1020.9 m in world coordinates. Leave room for relief.
+const float brunaCeiling = 1100.;
 const vec2 brunaCentre = vec2(-3064.635, 2984.268);
 vec3 brunaField(vec2 p) {
     if (p.x >= -360. || p.y <= 340. || p.x <= -7100. || p.y >= 6960.) return vec3(0.,32.,0.);
@@ -14,7 +16,7 @@ vec3 brunaField(vec2 p) {
 bool brunaRay(vec3 ro, vec3 rd, float reach) {
     if (rm_far_chart()) return false;
     vec2 v = brunaCentre - ro.xz;
-    float end = min(reach, max(0.,2100.-ro.y)/max(rd.y,1.e-6));
+    float end = min(reach, max(0.,brunaCeiling-ro.y)/max(rd.y,1.e-6));
     if (rd.y <= 0.) end = reach;
     float t = clamp(dot(v,rd.xz)/max(1.e-6,dot(rd.xz,rd.xz)),0.,end);
     vec2 q = v-t*rd.xz;

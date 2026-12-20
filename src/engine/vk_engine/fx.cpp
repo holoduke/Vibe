@@ -853,7 +853,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
 
     // The vent seeps continuously. Individual steam volumes accelerate out
     // of the throat, spread, then drift downwind. No persistent emitters.
-    const glm::vec3 vent(volcano::x-56.f,1770.f,volcano::z-28.f);
+    // Anchor the steam and ejecta to the surveyed crater floor.
+    static const glm::vec3 vent(volcano::x-56.f,volcano::sample(volcano::x,volcano::z).height+10.f,volcano::z-28.f);
     if (globe::current().home && glm::distance(eye,vent)<11000.f && !volcano::textures().empty()) {
         const float night = env_->night >= 0.f ? env_->night : 1.f-glm::smoothstep(-2.f,14.f,rt_.sun_pitch_deg);
         const float range = glm::distance(eye,vent);

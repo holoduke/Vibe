@@ -42,7 +42,7 @@ place home_tile               # the 2 km round the castle: it has its own planti
 
 place bruna_lookout           # upper east hairpin, ground baked into bruna.vgeo
   shape rect -2540 3172 -2505 3218
-  at -2520 1673.125 3195
+  at -2520 851.03125 3195
   clear rocks 5
   clear props 2
 

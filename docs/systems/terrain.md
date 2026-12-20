@@ -4,7 +4,7 @@
 
 ## Mount Bruna
 
-The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 2000 m above the 20.9 m water datum. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.
+The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 1,000 m above the 20.9 m water datum. The steam and ejecta start at the height of the surveyed crater floor plus 10 m. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.
 
 Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Keep them together when packaging a release.
 
@@ -13,7 +13,7 @@ Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Ke
 
 `engine/volcano.cpp` and `shaders/volcano.glsl` apply the field before the existing highway shelf so that the ring owns the join. Scene bindings 81 and 82 hold the grid and the packed rock material. Read the grid at level zero and decode the linearly filtered height bytes together. Both tyre contact and terrain patches follow the same road cut. The rock and plant placement tests reserve the shoulders.
 
-The `[volcano]` tests check the crater, water datum, road continuity, grades and crossfall. With the vehicle test driver, `VIBE_TEST_DRIVE=road:bruna:9:2387:2411` follows a bend starting at survey point 2387. The arguments are target speed in metres per second, first station and exclusive end station.
+The `[volcano]` tests check the crater, water datum, road continuity, grades and crossfall. With the vehicle test driver, `VIBE_TEST_DRIVE=road:bruna:9:2274:2298` follows a bend starting at survey point 2274. The arguments are target speed in metres per second, first station and exclusive end station.
 
 ## Erosion on Bruna
 
@@ -23,7 +23,9 @@ The [ground shader](../../shaders/volcanic_ground.glsl) samples the blue channel
 
 ## Bruna pass
 
-The [terrain generator](../../tools/volcano/Bruna.cs) narrows the middle of the cone while holding the summit, ring road and lookout at their original elevations. The pass follows the same bends, recessed by up to 8 m below the new contour profile. The 1.8% crossfall drains toward both shoulders.
+The [terrain generator](../../tools/volcano/Bruna.cs) scales the relief above the apron before cutting the road. The 24.63 km pass climbs the eastern, sea-facing slope. The traverses follow the broad spurs between 17 hairpins and reach a maximum grade of 10.9%. The carriageway sits up to 5 m below the contour profile, with 1.8% crossfall towards both shoulders. The upper turnaround is at (−2838, 2836), about 952 m above the sea.
+
+The first 260 m around the west ring junction keep the original approach and crossfall. The new profile blends in over the following 300 m. Even small height changes at the junction can move the route the island road planner finds. After a bake run `vibe_roadbake` from the project root and check `--junctions --strict` and `--check` to verify the whole network.
 
 During the bake, the pavement, rail footings, parking terrace and turnaround fix the height of the ground. Between them a screened Laplace solve balances the surrounding terrain against the four neighbouring heights at each grid point. This gives adjacent switchbacks a continuous slope. The influence fades toward the crater lip and the outer edge of the grading area. Small gullies and rock ridges return beyond the shoulders. The game loads the finished field.
 
@@ -37,13 +39,13 @@ Each block checks the ground under its own footprint, the road survey, built sur
 
 ## Standing dead trees on Bruna
 
-The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the leafless spruce and oak models on Mount Bruna. Each spot can hold one tree. [The slope rule](../../src/engine/bruna_trees.h) favours gentler ledges and varies the density in patches roughly 32 and 128 metres across. Trees become smaller and sparser uphill, disappearing by 1430 m above sea level. The pass has at least 12 m of clearance from its centreline. The live forest mask and undergrowth keep their normal treeline.
+The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the leafless spruce and oak models on Mount Bruna. Each spot can hold one tree. [The slope rule](../../src/engine/bruna_trees.h) favours gentler ledges and varies the density in patches roughly 32 and 128 metres across. Trees become smaller and sparser uphill, disappearing by 715 m above sea level. The pass has at least 12 m of clearance from its centreline. The live forest mask and undergrowth keep their normal treeline.
 
 The stream, tree shadows and rendering measure the camera height against the mountain surface, capped at the upper limit of the dead stands. That keeps trunk collision active near a driver on the pass. The `[volcano]` tests sample the survey, compare three elevation bands and check the height used for collision and detail.
 
 ## Bruna Lookout
 
-The east shoulder below the rim has a level parking terrace at (−2520, 1673.125, 3195), about 1652 m above sea level. The pass continues uphill from the turnout near survey station 3527. The home map has a parking marker and the Location menu puts the visitor on the central crossing. The binocular viewers are scenery.
+The east shoulder below the rim has a level parking terrace at (−2520, 851.03125, 3195), about 830 m above sea level. The pass continues uphill from the turnout near survey station 2863. The home map has a parking marker and the Location menu puts the visitor on the central crossing. The binocular viewers are scenery.
 
 [Bruna.cs](../../tools/volcano/Bruna.cs) shapes short gullies into the older slopes and blends the terrace into the road crown. The surveyed height, collision surface and pavement mask are baked together. Both tyre grip and tyre effects use the mask. The same guardrail segments are omitted from drawing and collision across the entrance. The [ground shader](../../shaders/volcanic_ground.glsl) exposes layers in steep faces and suppresses lane wear inside the lot.
 

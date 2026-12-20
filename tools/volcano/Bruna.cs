@@ -12,6 +12,11 @@ public static class Bruna
     const int N = 2305, Step = 3, Tile = 1024;
     const double X = -3064.635, Z = 2984.268, Left = -7140, Top = 108;
     const int Legs = 17, LookoutTurn = 15;
+    // The source relief spans the apron to the surveyed high point.
+    // Scale it before grading so pavement drainage and kerbs stay full size.
+    const double Apron=66, Peak=20.9+1000, Rise=(Peak-Apron)/(2020.9-Apron);
+    const double Terrace=851.03125, BendRise=1.5;
+    static double Elevation(double h) { return h == 0 ? 0 : Apron+(h-Apron)*Rise; }
     static double Sat(double t) { return Math.Max(0, Math.Min(1,t)); }
     static double Ease(double t) { t = Sat(t); return t*t*(3-2*t); }
     static double Mix(double x,double y,double t) { return x+(y-x)*t; }
@@ -42,7 +47,7 @@ public static class Bruna
     static double RoadBed(int turn) {
         double s=S(turn);
         // Recess the carriageway into the flank. Ease to the fixed tie-ins.
-        return Profile(s)-8*Ease((S(0)-s)/.14)*Ease((s-S(LookoutTurn))/.11);
+        return Elevation(Profile(s))-5*Ease((S(0)-s)/.14)*Ease((s-S(LookoutTurn))/.11);
     }
     struct P {
         public double x,z,h;
@@ -54,14 +59,29 @@ public static class Bruna
         route.Add(new P(X+r*Math.Cos(a), Z+r*Math.Sin(a), h));
     }
     static double S(int i) { return .934 - .904*i/Legs; }
-    static double Turn(int i) {
-        double s=S(i);
-        double half=Math.Min(1.47, (650+70*Math.Sin(1.77*i))/(215+2760*s));
-        return 1.24+.48*(1-s)+.07*Math.Sin(i*1.6) + (i%2==0?half:-half);
+    // Bearings from east, positive towards the south. The lower traverses
+    // face the sea. Widen them as the cone narrows to hold the grade, and
+    // meet the fixed parking entrance on the outside of turn 15.
+    static readonly double[] Turns = new double[Legs+1] {
+        0.405, -0.215, 0.48, -0.357, 0.385, -0.44,
+        0.515, -0.26, 0.68, -0.414, 0.57, -0.31,
+        0.88, -0.46, 1.435, 0.374966895382407, 1.746, -0.58
+    };
+    // Follow the broad spurs used by Mountain, leaving the finer ribs
+    // for the cut banks. Fade out at the surveyed ends of each bend.
+    static double Traverse(double a,double s,double t) {
+        double r=Mix(220,Radius(a),s);
+        double x=r*Math.Cos(a), z=r*Math.Sin(a);
+        double spur=Noise(x*.0029,z*.0029,84)-.5;
+        double fold=Noise(x/215,z/215,147)-.5;
+        double taper=Math.Sin(Math.PI*t);
+        double shift=.031*spur+.009*Math.Sin(9*a+2*s)+.011*fold;
+        return s-.021*Math.Tanh(shift/.021)*taper*taper*Ease(s/.32);
     }
+    static readonly P Junction=new P(-1481,1476.609,67.676);
     static void Road() {
         // The middle of the outside lane is reached before the existing shelf takes over.
-        P p=new P(-1481,1476.609,67.676);
+        P p=Junction;
         double a0=-.48, s0=.984, r=Mix(220,Radius(a0),s0);
         P q=new P(X+r*Math.Cos(a0),Z+r*Math.Sin(a0),74);
         for(int i=0;i<200;i++){
@@ -72,27 +92,27 @@ public static class Bruna
         // Each bend spans 2 * dr in the radial direction. Stagger the
         // bends so that the retaining cuts do not sit one over another.
         const double dr=.010;
-        double aEnd=Turn(0), h0=Profile(S(0));
+        double aEnd=Turns[0], h0=RoadBed(0);
         for(int i=0;i<1400;i++){
             double t=i/1400.0;
-            Polar(Mix(a0,aEnd,t),Mix(s0,S(0)+dr,t)+.012*Math.Sin(t*Math.PI*3),Mix(q.h,h0-3,Ease(t)));
+            Polar(Mix(a0,aEnd,t),Mix(s0,S(0)+dr,t)+.012*Math.Sin(t*Math.PI*3),Mix(q.h,h0-BendRise,Ease(t)));
         }
         for(int i=0;i<=Legs;i++){
-            double a=Turn(i), s=S(i), sign=i%2==0?1:-1;
+            double a=Turns[i], s=S(i), sign=i%2==0?1:-1;
             double da=dr*(Radius(a)-220)/Mix(220,Radius(a),s);
             double bed=RoadBed(i);
             if(i==Legs) { Polar(a,s,bed);break; }
             for(int j=0;j<52;j++){
                 double w=j*Math.PI/52;
-                Polar(a+sign*da*Math.Sin(w),s+dr*Math.Cos(w),bed-3*Math.Cos(w));
+                Polar(a+sign*da*Math.Sin(w),s+dr*Math.Cos(w),bed-BendRise*Math.Cos(w));
             }
-            double a1=Turn(i+1), s1=S(i+1), last=i+1==Legs?0:dr, nextBed=RoadBed(i+1);
+            double a1=Turns[i+1], s1=S(i+1), last=i+1==Legs?0:dr, nextBed=RoadBed(i+1);
             // Keep the rise per metre even on the changing radius.
             int start=route.Count;
             double len=0;
             for(int j=0;j<=640;j++){
-                double t=j/640.0;
-                Polar(Mix(a,a1,t),Mix(s-dr,s1+last,t)+.003*Math.Sin(2*Math.PI*t)*Math.Sin(Math.PI*t),0);
+                double t=j/640.0, bearing=Mix(a,a1,t);
+                Polar(bearing,Traverse(bearing,Mix(s-dr,s1+last,t),t),0);
                 if(j>0) len+=Dist(route[start+j],route[start+j-1]);
             }
             double d=0;
@@ -101,7 +121,7 @@ public static class Bruna
                 P b=route[start+j];
                 double t=d/len;
                 // Shallow entry and exit on the tight bends.
-                b.h=Mix(bed+3,nextBed-(last>0?3:0),t-.048*Math.Sin(2*Math.PI*t));
+                b.h=Mix(bed+BendRise,nextBed-(last>0?BendRise:0),t-.048*Math.Sin(2*Math.PI*t));
                 if(i==Legs-1) b.h=Mix(b.h,nextBed,Ease((96-(len-d))/80));
                 route[start+j]=b;
             }
@@ -259,7 +279,7 @@ public static class Bruna
         int[] dir={-1,1,-Tile,Tile,-Tile-1,-Tile+1,Tile-1,Tile+1};
         var share=new float[8];
         foreach(int i in order){
-            if(i<Tile || i>=n-Tile || i%Tile==0 || i%Tile==Tile-1 || bed[i]<95) continue;
+            if(i<Tile || i>=n-Tile || i%Tile==0 || i%Tile==Tile-1 || bed[i]<80) continue;
             float sum=0;
             for(int k=0;k<8;k++){
                 float drop=Math.Max(0,bed[i]-bed[i+dir[k]]);
@@ -272,7 +292,7 @@ public static class Bruna
         for(int i=0;i<n;i++){
             // Keep the sulphur deposits on the crater floor exposed.
             double dx=Left+Step*step*(i%Tile+.5)-X, dz=Top+Step*step*(i/Tile+.5)-Z;
-            double mask=Ease((bed[i]-100)/130)*Ease((Math.Sqrt(dx*dx+dz*dz)-105)/65);
+            double mask=Ease((bed[i]-83)/64)*Ease((Math.Sqrt(dx*dx+dz*dz)-105)/65);
             // Old flows vary in hardness. Erosion exposes more basalt on
             // the friable stretches and leaves breaks on the welded parts.
             double exposure=.53+.34*Noise(dx/123,dz/123,166)+.21*Noise(dx/29,dz/29,167);
@@ -343,12 +363,17 @@ public static class Bruna
                     double mouth=Math.Max(Math.Max(-24-east,east+6),south-5-3*Ease((-east-12)/8));
                     double apron=Math.Min(edge,mouth);
                     double blend=Ease((34-edge)/31)*Ease((m-5.3)/5.5)*Ease((east+26)/12);
-                    deck=Mix(deck,1673.125,blend);
+                    deck=Mix(deck,Terrace,blend);
                     width=Math.Min(width,Math.Max(0,apron+4.625));
                 }
                 double relief,rimDistance;
-                surface[idx]=(float)Mountain(x-X,z-Z,width,out h,out w,out relief,out rimDistance);
-                detail[idx]=(float)relief;
+                double original=Mountain(x-X,z-Z,width,out h,out w,out relief,out rimDistance);
+                // Retain the ring junction and its surveyed approach. The ring
+                // planner measures crossfall here before laying out the island.
+                double join=Ease((Dist(Junction,new P(x,z,h))-260)/300);
+                surface[idx]=(float)Mix(original,Elevation(original),join);
+                h=Mix(h,Elevation(h),join);
+                detail[idx]=(float)(Mix(1,.68,join)*relief);
                 if(width<Reach){
                     // Fix the pavement and rail footings. A fractional cell
                     // at the shoulder rounds the break into the cut bank.
@@ -356,7 +381,7 @@ public static class Bruna
                     // Broaden the spur supporting the lookout. Let the
                     // last switchback cut right up to the irregular rim.
                     double spur=Math.Sqrt((east-45)*(east-45)+1.4*south*south);
-                    h+=64*Ease((170-spur)/108);
+                    h+=64*Rise*Ease((170-spur)/108);
                     double scale=44*Ease((Reach-width)/(Reach-76))*Ease(rimDistance/24);
                     double a=4*scale*scale/(4*scale*scale+Step*Step);
                     influence[idx]=(float)(free*a);
@@ -374,18 +399,18 @@ public static class Bruna
         const double texels=(double)Tile/(N-1);
         for(int i=0;i<ground.Length;i++){
             double h=ground[i]+detail[i];
-            if(h>110 && h<1970 && d[i]>33){
+            if(h>90 && h<Elevation(1970) && d[i]>33){
                 double flow=Sample(runoff,Tile,(i%N)*texels-.5,(i/N)*texels-.5);
                 // Channels deepen on the exposed flanks. Leave the graded
                 // banks, parking terrace, crater and island transition alone.
                 double dx=Left+Step*(i%N)-X, dz=Top+Step*(i/N)-Z;
-                double clear=Ease((d[i]-33)/55)*Ease((h-110)/220)*Ease((1970-h)/180);
+                double clear=Ease((d[i]-33)/55)*Ease((h-90)/108)*Ease((Elevation(1970)-h)/88);
                 clear*=Ease((Math.Sqrt(dx*dx+dz*dz)-250)/95)*field[4*i+3]/255;
                 // Broken, dipping beds intersect the fall line. Thin ledges
                 // remain where harder layers resist the cut.
                 double tilt=.13*dx-.084*dz+53*Noise(dx/155,dz/155,168);
                 double beds=Noise((h+tilt)/26,(dx+.62*dz)/94,169);
-                h-=clear*((20+8*beds)*flow+7*(beds-.5));
+                h-=clear*((13+5*beds)*flow+5*(beds-.5));
             }
             int elev=(int)Math.Round(Math.Max(0,Math.Min(2047,h))*32);
             field[4*i]=(byte)(elev>>8); field[4*i+1]=(byte)elev;

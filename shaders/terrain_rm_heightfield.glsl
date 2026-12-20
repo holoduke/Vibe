@@ -554,7 +554,7 @@ vec2 rm_detail_slope(vec2 wp, float t, float e, float tpl) {
 float terrainBaseCap() { return max(TERRAIN_HEIGHT, pc.color.w) + 80.0; }
 float terrainMaxHeight() {
     // Stay on the near renderer when driving above the normal terrain ceiling.
-    return !rm_far_chart() && distance(scene.camera_pos.xz,brunaCentre)<5450. ? 2100. : terrainBaseCap();
+    return !rm_far_chart() && distance(scene.camera_pos.xz,brunaCentre)<5450. ? brunaCeiling : terrainBaseCap();
 }
 
 // Shadow-march FBM. Identical to terrainM_lod (same user octave
@@ -679,7 +679,7 @@ float rm_step_budget(float kStep) { return clamp(0.55 / max(kStep, 0.05), 1.0, 8
 // terrain_raymarch.frag main), 0 = none.
 float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
     g_rm_steps = 0;
-    float maxH = brunaRay(ro,rd,1500.) ? 2100. : terrainBaseCap();
+    float maxH = brunaRay(ro,rd,1500.) ? brunaCeiling : terrainBaseCap();
     float t = 0.0;
     if (ro.y > maxH && rd.y >= 0.0) return -1.0;
     if (ro.y > maxH) {
@@ -967,7 +967,7 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
 // size of this march's blocks.)
 float raymarch_lo(vec3 ro, vec3 rd, float t_max, float cone, out float t_grass) {
     t_grass = 0.0;
-    float maxH = brunaRay(ro,rd,1500.) ? 2100. : terrainBaseCap();
+    float maxH = brunaRay(ro,rd,1500.) ? brunaCeiling : terrainBaseCap();
     float t = 0.0;
     if (ro.y > maxH && rd.y >= 0.0)  { t_grass = 1e9; return 1e9; }
     if (ro.y > maxH) t = (ro.y - maxH) / (-rd.y);
@@ -1059,7 +1059,7 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
     // (from the ground too: the land does not end 1.5 km away, it only is not marched in detail
     // beyond that. From below the highest ground a ray may also climb to it.)
     bool cone = brunaRay(ro,rd,t_end);
-    float maxH = cone ? 2100. : terrainBaseCap();
+    float maxH = cone ? brunaCeiling : terrainBaseCap();
     if (rd.y > -1e-4 && (ro.y > maxH || (rd.y > 0.35 && !cone))) return -1.0;
     float t = (ro.y > maxH) ? (ro.y - maxH) / (-rd.y) : (whole ? 0.05 : 1400.0);      // (the normal march has done the near part)
     float t_prev = t;
