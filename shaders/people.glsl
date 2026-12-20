@@ -397,6 +397,85 @@ vec3 people_mh_micro(vec2 uv, vec3 N, vec3 gu, vec3 gv, vec2 du1, vec2 du2) {
     vec2  n = textureGrad(u_normal[kPeopleMhSlot + 1], muv, g1 * mr.zw, g2 * mr.zw).rg;
     return people_tangent_normal(mix(vec2(0.5), n, fade), N, gu, gv, kMhMicroK);
 }
+// The box average of a repeating stripe over a pixel footprint. Small checks
+// and threads converge on their weave colour instead of flickering in motion.
+float fabric_stripe(float x, float width, float footprint) {
+    if (footprint >= 1.0) return width;
+    float w = max(footprint, 0.001);
+    vec2 ends = x + 0.5 * (width + vec2(-w, w));
+    vec2 area = floor(ends) * width + min(fract(ends), vec2(width));
+    return mix((area.y - area.x) / w, width, smoothstep(0.55, 1.0, w));
+}
+
+vec3 fabric_dye(int style, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
+    // mhp::Fabric. Striped knits match at the side seams in bind space.
+    // The other fabrics follow the garment's cut panels, including sleeves,
+    // pockets, cuffs and collars. cloth is in the cook's 1024-texel squares.
+    if (style == 1) {
+        float y = g_people_rest.y;
+        float stripe = fabric_stripe(y * 28.0, .34, fwidth(y) * 28.0);
+        return mix(base, accent, stripe * (1.0 - smoothstep(1.307, 1.320, y)));
+    }
+    if (style == 5) {
+        float y = g_people_rest.y;
+        float aa = max(.001, .5 * fwidth(y));
+        float band = abs(y - 1.234);
+        float trim = abs(band - .074);
+        vec3 dye = mix(base, accent, 1.0 - smoothstep(.052-aa,.052+aa,band));
+        return mix(dye, vec3(.70,.65,.52), 1.0 - smoothstep(.005-aa,.005+aa,trim));
+    }
+    if (style == 4) {
+        return mix(base, accent, fabric_stripe(cloth.x * 91.0, .21, fw.x * 91.0));
+    }
+    if (style == 6) {
+        // Staggered five-petal flowers. Vary orientation and size per motif.
+        vec2 st = cloth * 22.0;
+        float px = max(fw.x, fw.y) * 22.0;
+        if (px > .65) return mix(base, accent, .13);
+        st.x += .5 * mod(floor(st.y),2.0);
+        float seed = people_hash(floor(st));
+        vec2 q = fract(st) - .5 + vec2(.15,-.12) * (seed - .5);
+        float r = length(q);
+        vec2 v = q / max(r, .0001);
+        vec2 v2 = vec2(v.x*v.x - v.y*v.y, 2.0*v.x*v.y);
+        vec2 v4 = vec2(v2.x*v2.x - v2.y*v2.y, 2.0*v2.x*v2.y);
+        float petal = dot(v4, vec2(v.x,-v.y)) * (seed < .5 ? 1.0 : -1.0);
+        float edge = .17 + .065 * seed + .072 * petal;
+        float aa = max(.01, px * .62);
+        vec3 dye = mix(base, accent, 1.0 - smoothstep(edge-aa,edge+aa,r));
+        dye = mix(dye, vec3(.73,.38,.08), 1.0 - smoothstep(.059-aa,.059+aa,r));
+        return mix(dye, mix(base,accent,.13), smoothstep(.18,.65,px));
+    }
+    // Gingham or brushed plaid, with a pair of narrow overcheck threads.
+    float rep = style == 2 ? 42.0 : 14.0;
+    vec2 st = cloth * rep, px = fw * rep;
+    float a = fabric_stripe(st.x,.46,px.x), b = fabric_stripe(st.y,.46,px.y);
+    vec3 dye = mix(base, accent, .5 * (a + b));
+    if (style == 3) {
+        float line = max(fabric_stripe(st.x + .33,.043,px.x), fabric_stripe(st.y + .33,.043,px.y));
+        dye = mix(dye, vec3(.54,.42,.24), line * .61);
+        dye *= 1.0 - .46 * max(fabric_stripe(st.x * 2.0,.13,px.x * 2.0), fabric_stripe(st.y * 2.0,.13,px.y * 2.0));
+    }
+    return dye;
+}
+
+// Pigment sits in the head UVs so it follows the smile. Use the canonical
+// cheek and nose area as a soft mask. Keep the specular and pores intact.
+vec3 portrait_skin(vec3 skin, float warmth, float freckles, vec2 uv, float pixel, float scale) {
+    skin *= 1.0 + vec3(.074,.027,-.045) * warmth;
+    if (freckles <= 0.0 || pixel >= .006) return skin;
+    vec3 p = g_people_rest / scale;
+    float mask = smoothstep(.065,.098,-p.z) * (1.0 - smoothstep(.009,.025,abs(p.y - 1.748)));
+    if (mask <= 0.0) return skin;
+    vec2 cell = uv * vec2(126.0,63.0);
+    float h = people_hash(floor(cell));
+    vec2 q = fract(cell) - .5 + .55 * (fract(vec2(37.0,17.0)*h) - .5);
+    float aa = max(.025, pixel * 40.0);
+    float dot_mask = 1.0 - smoothstep(.123-aa, .123+aa, length(q));
+    float speck = dot_mask * smoothstep(.24,.76,h) * (1.0 - smoothstep(.001,.006,pixel));
+    return skin * (1.0 - vec3(.31,.44,.49) * (mask * freckles * speck));
+}
+
 vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, vec3 pgv, vec3 pTu, vec3 pTv, vec2 pdu1, vec2 pdu2, vec3 p) {
     int  part = region - 16;
     vec4 L0 = people_rows[base + kPeopleLookRow + 0], L1 = people_rows[base + kPeopleLookRow + 1], L2 = people_rows[base + kPeopleLookRow + 2],
@@ -430,8 +509,14 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  pass and the denoiser's guides read the same lifted colour from the G-buffer.)
         float sl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
         float lt = clamp((sl - 0.02) / 0.10, 0.0, 1.0);
-        return c.rgb * (1.0 + 1.2 * pow(1.0 - lt, 1.5));
+        vec3 skin = c.rgb * (1.0 + 1.2 * pow(1.0 - lt, 1.5));
+        if (L4.a > 0.0 && any(notEqual(L0.xyz, vec3(0)))) {
+            float freckles = part == 0 ? people_rows[base + kPeopleLookRow + 5].a : 0.0;
+            skin = portrait_skin(skin, L1.a - 1.0, freckles, uv, max(length(pdu1),length(pdu2)), L4.a);
+        }
+        return skin;
     }
+    vec2 cloth = uv * 8.0, cloth_fw = (abs(pdu1) + abs(pdu2)) * 8.0;
     // THE WARDROBE'S SECOND PAGE (2026-12-09, agent cast2): a file's wardrobe v counts in the atlas' WIDTH (8192 texels = 1), so the
     // atlas can grow downward past its first square (make_mh_people.py WAT_H) without a single file cooked again: v is
     // scaled here by width / height (1 for a square atlas, as before).
@@ -494,7 +579,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
                 return chk < 0.5 ? vec3(0.80, 0.66, 0.03) : vec3(0.015, 0.035, 0.20);
             }
         }
-        return mix(c.rgb, c.r * 2.0 * (part == 2 ? L3.rgb : part == 3 ? L4.rgb : L2.rgb), c.a);
+        vec3 dye = part == 2 ? L3.rgb : part == 3 ? L4.rgb : L2.rgb;
+        if (part == 2 && L2.a > .5) {
+            vec3 accent = people_rows[base + kPeopleLookRow + 5].rgb;
+            dye = fabric_dye(int(L2.a + .5), dye, accent, cloth, cloth_fw);
+        }
+        return mix(c.rgb, c.r * 2.0 * dye, c.a);
     }
     float k = people_hash(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 3.17, 0.0));
     if (part == 4 || part == 5 || part == 8) {     // cards: the coverage dithered (the temporal filter softens it), kept as the mip shrinks

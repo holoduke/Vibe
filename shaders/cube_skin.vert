@@ -50,6 +50,34 @@ layout(location = 8) out vec4 vPrevClip;
 layout(location = 9) out vec3 vShellBase;
 layout(location = 10) flat out vec4 vVegInfo;
 
+// A soft volume in canonical head metres. Transport the normal with the
+// first-order inverse transpose of the displacement gradient, including
+// the transition at the edge of each volume. Normals carry mouth depth in
+// their length, restored separately below.
+void sculpt(vec3 p, vec3 centre, vec3 radius, vec3 push, vec3 n, inout vec3 dp, inout vec3 dn) {
+    vec3 q = (p - centre) / radius;
+    float w = max(1.0 - dot(q, q), 0.0);
+    dp += push * (w * w);
+    dn += (4.0 * w * dot(push, n)) * (q / radius);
+}
+
+// All cast heads share the eye line (1.775 m). Keep eye sockets, skull
+// and neck joint fixed. The same field moves lips, teeth and beard cards.
+vec3 portrait_shift(vec3 p, vec3 shape, inout vec3 n) {
+    float side = sign(p.x);
+    vec3 d = vec3(0), dn = vec3(0);
+    sculpt(p, vec3(side*.059, 1.690,-.067), vec3(.057,.066,.094),
+           vec3(side*.008,-.001, .001) * shape.x, n,d,dn);
+    sculpt(p, vec3(0, 1.655,-.110), vec3(.060,.049,.075),
+           vec3(0,-.005,-.004) * shape.x, n,d,dn);
+    sculpt(p, vec3(side*.051, 1.736,-.087), vec3(.050,.034,.060),
+           vec3(side*.004,.001,-.004) * shape.y, n,d,dn);
+    sculpt(p, vec3(0, 1.738,-.145), vec3(.025,.034,.050),
+           vec3(0,.001,-.005) * shape.z, n,d,dn);
+    n += dn;
+    return d;
+}
+
 void main() {
     const int base = int(pc.grass_params.y + 0.5);
     const float bone[4] = float[4](inSkinA.x, inSkinA.y, inSkinA.z, inSkinB.x);
@@ -90,9 +118,20 @@ void main() {
         rest_n += face_morph[b + 1].xyz;
         rest_prev.xyz += face_morph[b + 2].xyz;
     }
-    // (The two reshapings below are written in the MODEL's metres - make_people.py's. The mesh
-    //  is drawn at the soldier's scale, player_body.cpp body_scale_ = the player's eye height /
-    //  the model's = 0.904: into the model's metres here, back after them. Keep in step.)
+    // Add the same identity delta alongside both frames' expressions before
+    // skinning. Use the immutable position to avoid sliding on a smile.
+    // MH skin, hair, eyes and teeth only. Other skinned models have no look rows.
+    if (pc.tex_params.y == -8.0 && ((inUv.x >= 64.0 && inUv.x < 68.0) || (inUv.x >= 80.0 && inUv.x < 104.0))) {
+        const int look = base + 62 * 3;    // kPeopleLookRow
+        const vec3 shape = bone_rows[look].xyz;
+        const float scale = bone_rows[look + 4].w;
+        if (inPosition.y > 1.59 * scale && inPosition.y < 1.78 * scale && any(notEqual(shape, vec3(0)))) {
+            vec3 delta = portrait_shift(inPosition / scale, shape, rest_n) * scale;
+            rest.xyz += delta;
+            rest_prev.xyz += delta;
+        }
+    }
+    // Legacy expression and hair pushes retain their original reference scale.
     const float kBodyScale = 0.904;
     rest.xyz /= kBodyScale;
     // (A woman's build was the men's outfits reshaped here until 2026-11-30; women are bodies of

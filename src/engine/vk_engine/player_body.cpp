@@ -1805,6 +1805,9 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     const int mh = people_ ? mh_of_build(pbuild) : -1;
     if (mh >= 0 && people_->mh_ok[mh]) {
         if (!person) look = people_mh_player_look(mh, mp_->draw ? int(mp_->draw->outfit) : player_outfit_now());      // (a player: drawn at the soldier's size - the eyes at the camera; in the outfit he chose)
+        // The portrait landmarks are in the export's metres. Send the actual
+        // vertex scale to both shaders. Negative values identify special kit.
+        if (look.row[4].w >= 0.f) look.row[4].w = body_scale_;
         // Request only the worn outfit. Its default body is a fallback.
         const int outfit=look.mh==mh ? look.outfit : kOutfitTee;
         const SkinMesh* worn=level(people_->bodies[pbuild][outfit]);
@@ -2263,12 +2266,12 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
         int wear = -1;
         if (ctx && pick) {
             uint32_t hw = person * 0x27d4eb2fu; hw ^= hw >> 15; hw *= 0x85EBCA6Bu; hw ^= hw >> 13; hw *= 0xC2B2AE35u; hw ^= hw >> 16;
-            wear = mhp::pick_wear(g_mh_wear, g_mh_cast, ctx, L.female, hw);
+            wear = mhp::pick_wear(g_mh_wear, ctx, L.female, hw);
             if (wear >= 0) { k = g_mh_wear.rows[size_t(wear)].id; L.female = g_mh_cast[k].female; }
             // (DRESSED FOR THE WAY HOME, engine/beach_dress.h: who she was on the sand, in her street row - or her bar row, or, with
             //  neither, somebody of the street; the change is made only out of sight)
             if (homeward && k >= 0) {
-                if (const int hm = mhp::pick_home_wear(g_mh_wear, g_mh_cast, k, L.female, hw); hm >= 0) {
+                if (const int hm = mhp::pick_home_wear(g_mh_wear, k, L.female, hw); hm >= 0) {
                     wear = hm; k = g_mh_wear.rows[size_t(hm)].id; L.female = g_mh_cast[k].female;
                 }
             }
@@ -2350,7 +2353,7 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
             L.mh_fit = int8_t(oi);
             // (for the self-check, people_check: a context the table rules, drawn as a pair the table has not got - a forced identity or
             //  outfit, a job's uniform is no fault of the table's)
-            L.off_rule = L.ctx && !job && !mhp::wear_allows(g_mh_wear, L.ctx, k, oi);
+            L.off_rule = L.ctx && wear < 0 && !job && !mhp::wear_allows(g_mh_wear, L.ctx, k, oi);
             L.gear = 0;
             L.hair = true;
             // (on the player's ruler, an adult: engine/mh_people.h drawn_scale - was eye / 1.73, 7.5 % bigger than the player)
@@ -2381,6 +2384,11 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
                 const mhp::Wear& wr = g_mh_wear.rows[size_t(wear)];
                 for (int s = 0; s < 3; ++s) if (wr.has_tint[s]) { glm::vec4& row = L.row[s == 0 ? 3 : s == 1 ? 4 : 2]; row = glm::vec4(wr.tint[s] * v.range(0.95f, 1.05f), row.w); }
                 if (wr.bands) L.row[3].w = wr.bands == 1 ? -1.0f : -2.0f;
+                const auto face = mhp::portrait(person, glm::vec3(L.row[1]));
+                L.row[0] = glm::vec4(face.shape, L.row[0].w);
+                L.row[1] = glm::vec4(face.hair, 1.f + face.warmth);
+                L.row[2].w = float(wr.fabric);
+                L.row[5] = glm::vec4(wr.accent, face.freckles);
             }
             if (general) {
                 L.row[2] = glm::vec4(.036f, .053f, .085f, 0.f);

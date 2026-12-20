@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -293,8 +294,34 @@ const char* ctx_name(uint32_t ctx) {
     return "none";
 }
 
+Portrait portrait(uint32_t person, glm::vec3 hair) {
+    // Avalanche the whole person key, including the high bits that distinguish
+    // neighbours sharing a look byte. Separate streams from the wardrobe draw.
+    auto sample = [person](uint32_t salt) {
+        uint32_t h = person ^ salt;
+        h ^= h >> 16; h *= 0x7feb352du;
+        h ^= h >> 15; h *= 0x846ca68bu;
+        return h ^ (h >> 16);
+    };
+    const uint32_t f = sample(0x59d21685u), g = sample(0xd94e38c7u);
+    auto signed_byte = [](uint32_t b) { return float(b & 255u) * (2.f / 255.f) - 1.f; };
+    Portrait p;
+    p.shape = {signed_byte(f), signed_byte(f >> 8), signed_byte(f >> 16)};
+    p.warmth = signed_byte(f >> 24);
+    p.freckles = glm::clamp(signed_byte(g) * 1.65f - .35f, 0.f, 1.f);
+    // Keep roots, brows and distant hair related to the original groom.
+    // Less pigment can reveal a warm chestnut or cooler silver strands.
+    const float tone = signed_byte(g >> 8);
+    const float grey = glm::clamp((signed_byte(g >> 16) - .74f) * 2.8f, 0.f, .68f);
+    const glm::vec3 dye = tone > 0 ? glm::vec3(.18f,.064f,.028f) : glm::vec3(.014f,.010f,.008f);
+    p.hair = glm::mix(glm::mix(hair, dye, .53f * std::abs(tone)), glm::vec3(.28f,.255f,.228f), grey);
+    return p;
+}
+
 void parse_wear(std::string_view text, std::span<const std::string> names, std::span<const Rig> rigs, std::span<const bool> ok, Wardrobe& out) {
     out = Wardrobe{};
+    out.home.resize(rigs.size());
+    uint32_t remaining = UINT32_MAX;  // keep every cumulative weight representable
     std::istringstream in{ std::string(text) };
     std::string line;
     int n = 0;
@@ -327,6 +354,17 @@ void parse_wear(std::string_view text, std::span<const std::string> names, std::
                 glm::vec3 c;
                 if (!(l >> c.r >> c.g >> c.b)) { bad = true; break; }
                 r.tint[slot] = glm::clamp(c, glm::vec3(0.0f), glm::vec3(1.0f)); r.has_tint[slot] = true;
+            } else if (f == "fabric") {
+                std::string name;
+                if (!(l >> name >> r.accent.r >> r.accent.g >> r.accent.b)) { bad = true; break; }
+                if (name == "breton") r.fabric = Fabric::Breton;
+                else if (name == "check") r.fabric = Fabric::Check;
+                else if (name == "flannel") r.fabric = Fabric::Flannel;
+                else if (name == "oxford") r.fabric = Fabric::Oxford;
+                else if (name == "alpine") r.fabric = Fabric::Alpine;
+                else if (name == "blossom") r.fabric = Fabric::Blossom;
+                else { bad = true; break; }
+                r.accent = glm::clamp(r.accent, glm::vec3(0.f), glm::vec3(1.f));
             } else if (f == "bands") {
                 std::string b; l >> b;
                 r.bands = b == "medic" ? 1 : b == "worker" ? 2 : 0;
@@ -334,51 +372,52 @@ void parse_wear(std::string_view text, std::span<const std::string> names, std::
             } else {
                 char* end = nullptr;
                 const float x = std::strtof(f.c_str(), &end);
-                if (end == f.c_str() || *end) { bad = true; break; }
+                if (end == f.c_str() || *end || !std::isfinite(x)) { bad = true; break; }
                 r.weight = std::max(x, 0.0f);
             }
         }
         if (bad) { fault("bad words after the outfit"); continue; }
         if (r.weight <= 0.0f) continue;
+        // Build cumulative weights once. Appearance is queried several times for
+        // each visible pedestrian. Keep file order and the original 1/64 weights.
+        const double scaled = double(r.weight) * 64.0 + .5;
+        if (scaled >= double(remaining) + 1.0) { fault("outfit weights exceed table capacity"); continue; }
+        const uint32_t units = uint32_t(scaled);
+        if (!units) continue;
+        remaining -= units;
+        const size_t i = out.rows.size();
         out.ruled |= r.ctx;
         out.rows.push_back(r);
+        auto append = [&](Wardrobe::Pool& pool) {
+            pool.push_back({int(i), (pool.empty() ? 0u : pool.back().end) + units});
+        };
+        const size_t id = size_t(r.id);
+        append(out.by_context[std::countr_zero(r.ctx)][rigs[id].female]);
+        if (r.ctx == kCtxStreet) append(out.home[id].street);
+        if (r.ctx == kCtxBar) append(out.home[id].bar);
     }
 }
 
-int pick_wear(const Wardrobe& w, std::span<const Rig> rigs, uint32_t ctx, bool female, uint32_t h) {
-    if (!(w.ruled & ctx)) return -1;
-    for (int pass = 0; pass < 2; ++pass) {          // (the sex asked; then the other - the cast decides)
-        const bool sex = pass == 0 ? female : !female;
-        uint32_t total = 0;
-        for (const Wear& r : w.rows) if (r.ctx == ctx && size_t(r.id) < rigs.size() && rigs[size_t(r.id)].female == sex) total += uint32_t(r.weight * 64.0f + 0.5f);
-        if (!total) continue;
-        uint32_t x = h % total;
-        for (size_t i = 0; i < w.rows.size(); ++i) {
-            const Wear& r = w.rows[i];
-            if (r.ctx != ctx || size_t(r.id) >= rigs.size() || rigs[size_t(r.id)].female != sex) continue;
-            const uint32_t s = uint32_t(r.weight * 64.0f + 0.5f);
-            if (x < s) return int(i);
-            x -= s;
-        }
-    }
-    return -1;
+static int choose(const Wardrobe::Pool& pool, uint32_t h) {
+    if (pool.empty()) return -1;
+    const uint32_t x = h % pool.back().end;
+    return std::upper_bound(pool.begin(), pool.end(), x,
+        [](uint32_t value, const Wardrobe::Choice& c) { return value < c.end; })->row;
 }
 
-int pick_home_wear(const Wardrobe& w, std::span<const Rig> rigs, int id, bool female, uint32_t h) {
-    for (const uint32_t ctx : { uint32_t(kCtxStreet), uint32_t(kCtxBar) }) {       // (his own rows: the street's, then the bar's)
-        uint32_t total = 0;
-        for (const Wear& r : w.rows) if (r.ctx == ctx && r.id == id) total += uint32_t(r.weight * 64.0f + 0.5f);
-        if (!total) continue;
-        uint32_t x = h % total;
-        for (size_t i = 0; i < w.rows.size(); ++i) {
-            const Wear& r = w.rows[i];
-            if (r.ctx != ctx || r.id != id) continue;
-            const uint32_t s = uint32_t(r.weight * 64.0f + 0.5f);
-            if (x < s) return int(i);
-            x -= s;
-        }
+int pick_wear(const Wardrobe& w, uint32_t ctx, bool female, uint32_t h) {
+    if (!(w.ruled & ctx) || !std::has_single_bit(ctx)) return -1;
+    const auto& group = w.by_context[std::countr_zero(ctx)];
+    return choose(group[female].empty() ? group[!female] : group[female], h);
+}
+
+int pick_home_wear(const Wardrobe& w, int id, bool female, uint32_t h) {
+    if (id >= 0 && size_t(id) < w.home.size()) {
+        const auto& own = w.home[size_t(id)];
+        if (!own.street.empty()) return choose(own.street, h);
+        if (!own.bar.empty()) return choose(own.bar, h);
     }
-    return pick_wear(w, rigs, kCtxStreet, female, h);
+    return pick_wear(w, kCtxStreet, female, h);
 }
 
 bool wear_allows(const Wardrobe& w, uint32_t ctx, int id, int outfit) {

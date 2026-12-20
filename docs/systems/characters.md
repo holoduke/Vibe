@@ -7,6 +7,42 @@
   Full-detail poses keep their previous rule. The normal 0.35 s blend handles
   the transition back to skinning. See `tests/test_sway.cpp`.
 
+## Pedestrian faces and fabrics
+
+The street has 28 base identities, 39 identity and outfit pairings, and 55 weighted
+choices including different fabrics and colours. Five shirts were draped for
+specific bodies in `tools/character/garments/wardrobe.json`. Etta and the
+`woman` build use short sleeves. Ilse, Lukas and Marta have rolled sleeves.
+Each has three mesh levels and uses an existing plain cloth tile. Keep the
+original bodies in the cast. The street uses the fitted shirts on the two
+builds whose loose top can fold through the waist.
+
+- In `assets/people_mh/wear.txt`, append `fabric name r g b` to an outfit
+  with a tintable top. The three numbers are the second dye in linear RGB.
+  Use `breton` and `alpine` for stripes matched at the sides. Use `check`,
+  `flannel`, `oxford` and `blossom` for patterns that follow the cut panels.
+  The shader filters narrow lines over the pixel footprint and keeps the
+  original trim mask. Shop and work uniforms keep their own markings.
+- `mhp::parse_wear` builds cumulative weights per context and sex, and per
+  identity for the walk home. Lookup keeps file order and the original
+  units of 1/64. A beach guest prefers their own street or bar clothes.
+  If neither exists, the usual street fallback can still change the base head.
+- `mhp::portrait` derives jaw, cheek, nose, pigment and hair variation
+  from the person key independently of the clothing draw. Only a selected
+  wardrobe row supplies a portrait. Player bodies and named roles keep their
+  original features. In the six existing look rows, L0.rgb holds shape, L1.a
+  warmth plus one, L2.a the fabric number, L4.a the positive vertex scale
+  or a negative kit flag, and L5 the accent RGB and freckle amount.
+- `cube_skin.vert` evaluates the offset from the original mesh position
+  and adds it to both motion samples alongside facial animation. The same
+  volumes reach beard cards and teeth. The coarser shadow model keeps
+  the base head as it does for talking. `people.glsl` anchors freckles to
+  the face UVs and keeps pigmentation consistent on the neck and hands.
+
+Run `--tests=mhpeople` for portrait stability, outfit selection, missing
+meshes and coverage across distances. Use `VIBE_LOG_CAST=2` and
+`VIBE_NPC_CAM_AT` to inspect individual residents in motion.
+
 ## Eye contact in third person
 
 `compute_frame_view` stores the player's interpolated eye position in `player_eye_drawn_`

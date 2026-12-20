@@ -133,7 +133,7 @@ inline float drawn_scale(float eye_m, float player_eye_m, float player_scale, fl
 // clerks without staff clothes: an identity's "places" say where its FACE belongs, not whether what it wears fits there, and
 // its first outfit was worn everywhere. So a hand-written table, assets/people_mh/wear.txt (not the cook's: it is about the
 // game's places, not about a body), lists for each CONTEXT - a place and time of the NPC world - the (identity, outfit) pairs
-// seen there: "wear <context> <who> <outfit|own> [<weight>] [top r g b] [bottom r g b] [third r g b] [bands worker|medic]".
+// seen there: "wear <context> <who> <outfit|own> [<weight>] [top r g b] [bottom r g b] [third r g b] [fabric name r g b] [bands worker|medic]".
 // A context with rows is ruled by them alone (pick_wear); one without rows is as before (places, weights, scenes).
 enum Ctx : uint32_t { kCtxBeach = 1u,      // the beach by day: swimwear, bare feet or flip-flops
                       kCtxBar = 2u,        // the beach bar's evening guests
@@ -143,15 +143,34 @@ enum Ctx : uint32_t { kCtxBeach = 1u,      // the beach by day: swimwear, bare f
                       kCtxShop = 32u };    // the shops' staff (npc.h is_shop_staff): one staff outfit
 uint32_t ctx_bit(std::string_view word);           // "beach" -> kCtxBeach; 0 unknown
 const char* ctx_name(uint32_t ctx);
+// Signed adjustments in canonical head space (cube_skin.vert). Only residents
+// picked from a dress row use these. A change of clothes keeps the same face.
+struct Portrait {
+    glm::vec3 shape{};      // jaw, cheekbones, nose
+    glm::vec3 hair{};
+    float warmth = 0, freckles = 0;
+};
+Portrait portrait(uint32_t person, glm::vec3 hair);
+
+// The numeric values are also used by people.glsl. Accent is a second dye
+// for the top only. The garment's trim mask and the third garment stay intact.
+enum class Fabric : uint8_t { Plain, Breton, Check, Flannel, Oxford, Alpine, Blossom };
 struct Wear {
     uint32_t ctx = 0;
     int   id = -1, outfit = 0;                     // the identity (the cast's number) and its outfit (0 its first, k = more[k - 1])
     float weight = 1.0f;
     bool  has_tint[3] = { false, false, false };   // top, bottom, third: this colour instead of the outfit's own lists
     glm::vec3 tint[3]{};
+    Fabric fabric = Fabric::Plain;
+    glm::vec3 accent{};
     int   bands = 0;                               // 0 none, 1 a paramedic's reflective bands, 2 a worker's (and the hard hat)
 };
 struct Wardrobe {
+    struct Choice { int row; uint32_t end; };
+    using Pool = std::vector<Choice>;
+    Pool by_context[6][2];                        // one per Ctx bit and sex
+    struct Home { Pool street, bar; };
+    std::vector<Home> home;                       // indexed by cast identity
     std::vector<Wear> rows;
     std::vector<std::string> faults;               // lines that name nobody of the cast, an outfit the identity has not got, an unknown context
     uint32_t ruled = 0;                            // the contexts that have rows
@@ -162,11 +181,11 @@ void parse_wear(std::string_view text, std::span<const std::string> names, std::
 // Who somebody of a context is and what he wears: a row's index by the weights and the hash h, among the rows of the sex
 // asked - of the other when the context has none of it (a woman technician: the cast has no woman in work clothes). -1: the
 // context has no rows.
-int pick_wear(const Wardrobe& w, std::span<const Rig> rigs, uint32_t ctx, bool female, uint32_t h);
+int pick_wear(const Wardrobe& w, uint32_t ctx, bool female, uint32_t h);
 // A BEACH GUEST ON HIS WAY HOME (engine/beach_dress.h): who was identity `id` on the sand, in the street's clothes - one of
 // `id`'s own street rows (by the weights and h); none: one of its bar rows (no swimwear there either); none: any street row
 // of the sex (pick_wear - another face; the change is made only out of sight). -1: no street rows at all.
-int pick_home_wear(const Wardrobe& w, std::span<const Rig> rigs, int id, bool female, uint32_t h);
+int pick_home_wear(const Wardrobe& w, int id, bool female, uint32_t h);
 // Does the table let identity `id` be seen in context `ctx` in outfit `outfit`? (true for a context without rows)
 bool wear_allows(const Wardrobe& w, uint32_t ctx, int id, int outfit);
 

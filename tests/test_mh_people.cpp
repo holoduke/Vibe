@@ -284,6 +284,58 @@ TEST_CASE("mh people: uniforms and scenes - outfits for a job, outfits for a pla
     CHECK(mhp::pick_uniform(cast, ok, mhp::kMedic, false, 3).id == -1);
 }
 
+TEST_CASE("mh people: a resident carries one portrait across outfit changes", "[mhpeople]") {
+    const glm::vec3 hair(.08f,.041f,.022f);
+    const auto first = mhp::portrait(0x71u, hair);
+    glm::vec3 low(1), high(-1);
+    float faint = 1, strong = 0;
+    for (uint32_t i = 0; i < 128; ++i) {
+        const uint32_t person = (i << 8) | 0x71u;
+        const auto p = mhp::portrait(person, hair);
+        const auto again = mhp::portrait(person, hair);
+        CHECK(p.shape == again.shape);
+        CHECK(p.hair == again.hair);
+        CHECK(p.freckles == again.freckles);
+        CHECK(p.warmth == again.warmth);
+        if (i) CHECK(p.shape != first.shape);
+        CHECK(glm::all(glm::lessThanEqual(glm::abs(p.shape), glm::vec3(1))));
+        CHECK(std::abs(p.warmth) <= 1.f);
+        CHECK(glm::all(glm::greaterThan(p.hair, glm::vec3(0))));
+        low = glm::min(low, p.shape); high = glm::max(high, p.shape);
+        faint = std::min(faint,p.freckles); strong = std::max(strong,p.freckles);
+    }
+    CHECK(glm::all(glm::lessThan(low,glm::vec3(-.85f))));
+    CHECK(glm::all(glm::greaterThan(high,glm::vec3(.85f))));
+    CHECK(faint == 0.f);
+    CHECK(strong == 1.f);
+}
+
+TEST_CASE("mh people: indexed fabric choices keep file order, weight and the home outfit", "[mhpeople]") {
+    const std::string names[] = {"first", "second"};
+    mhp::Rig cast[2];
+    cast[0].ok = cast[1].ok = true;
+    const bool live[] = {true,true};
+    mhp::Wardrobe w;
+    mhp::parse_wear("wear street first own 0.5 fabric flannel 0.12 0.32 0.11\n"
+                    "wear bar first own 1\n"
+                    "wear street second own 1\n"
+                    "wear street first own 0.25 fabric oxford 1 1 1\n"
+                    "wear street second own 2 fabric other 1 0 0\n"
+                    "wear street first own fabric check 0.4 0.5\n"
+                    "wear street first own nan\n", names,cast,live,w);
+    REQUIRE(w.rows.size() == 4);
+    CHECK(w.faults.size() == 3);
+    CHECK(w.rows[0].fabric == mhp::Fabric::Flannel);
+    CHECK(w.rows[0].accent == glm::vec3(.12f,.32f,.11f));
+    CHECK(w.rows[2].fabric == mhp::Fabric::Plain);
+    CHECK(w.rows[3].fabric == mhp::Fabric::Oxford);
+    for (uint32_t h = 0; h < 224; ++h) {
+        const int row = h % 112 < 32 ? 0 : h % 112 < 96 ? 2 : 3;
+        CHECK(mhp::pick_wear(w, mhp::kCtxStreet, false, h) == row);
+        CHECK(mhp::pick_home_wear(w, 0, false, h) == (h % 48 < 32 ? 0 : 3));
+    }
+}
+
 TEST_CASE("mh people: the dress rules - who is seen where in what", "[mhpeople]") {
     // (2026-12-10, agent castfix: assets/people_mh/wear.txt - a context's rows alone decide who is seen there and in which outfit)
     std::vector<mhp::Rig> cast(4);
@@ -312,22 +364,22 @@ TEST_CASE("mh people: the dress rules - who is seen where in what", "[mhpeople]"
     CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxTech));
     for (uint32_t h = 0; h < 4096; h += 5) {
         // the beach by day: she in the bikini, he as he was made - never her long sleeves (sanne is not in the rows)
-        const int f = mhp::pick_wear(w, cast, mhp::kCtxBeach, true, h), m = mhp::pick_wear(w, cast, mhp::kCtxBeach, false, h);
+        const int f = mhp::pick_wear(w, mhp::kCtxBeach, true, h), m = mhp::pick_wear(w, mhp::kCtxBeach, false, h);
         REQUIRE(f >= 0); REQUIRE(m >= 0);
         CHECK(w.rows[size_t(f)].id == 1); CHECK(w.rows[size_t(f)].outfit == 1);
         CHECK(w.rows[size_t(m)].id == 0); CHECK(w.rows[size_t(m)].outfit == 0);
         // the bar at night: the dress, the shirt
-        const int bf = mhp::pick_wear(w, cast, mhp::kCtxBar, true, h), bm = mhp::pick_wear(w, cast, mhp::kCtxBar, false, h);
+        const int bf = mhp::pick_wear(w, mhp::kCtxBar, true, h), bm = mhp::pick_wear(w, mhp::kCtxBar, false, h);
         CHECK(w.rows[size_t(bf)].outfit == 2);
         CHECK(w.rows[size_t(bm)].outfit == 1);
         // a woman technician: the cast has no woman in work clothes - the man
-        const int t = mhp::pick_wear(w, cast, mhp::kCtxTech, true, h);
+        const int t = mhp::pick_wear(w, mhp::kCtxTech, true, h);
         REQUIRE(t >= 0);
         CHECK(w.rows[size_t(t)].id == 2);
         CHECK(w.rows[size_t(t)].bands == 2);
         CHECK(w.rows[size_t(t)].has_tint[0]); CHECK_FALSE(w.rows[size_t(t)].has_tint[1]); CHECK(w.rows[size_t(t)].has_tint[2]);
-        CHECK(mhp::pick_wear(w, cast, mhp::kCtxStreet, true, h) == -1);      // (no rows: as before)
-        CHECK(mhp::pick_wear(w, cast, mhp::kCtxBeach, true, h) == f);        // (the same for the same hash)
+        CHECK(mhp::pick_wear(w, mhp::kCtxStreet, true, h) == -1);      // (no rows: as before)
+        CHECK(mhp::pick_wear(w, mhp::kCtxBeach, true, h) == f);        // (the same for the same hash)
     }
     CHECK(mhp::wear_allows(w, mhp::kCtxBeach, 1, 1));
     CHECK_FALSE(mhp::wear_allows(w, mhp::kCtxBeach, 1, 0));               // (her own top and shorts: not on the beach's list)
@@ -353,15 +405,15 @@ TEST_CASE("mh people: a beach guest on the way home - her own street row, else h
                     "wear street mateo shirt 2\nwear street grace own\n", names, cast, ok, w);
     REQUIRE(w.faults.empty());
     for (uint32_t h = 0; h < 4096; h += 7) {
-        const int m = mhp::pick_home_wear(w, cast, 0, false, h);            // mateo: his street row (the shirt), not the bar's
+        const int m = mhp::pick_home_wear(w, 0, false, h);            // mateo: his street row (the shirt), not the bar's
         REQUIRE(m >= 0); CHECK(w.rows[size_t(m)].ctx == mhp::kCtxStreet); CHECK(w.rows[size_t(m)].id == 0); CHECK(w.rows[size_t(m)].outfit == 1);
-        const int f = mhp::pick_home_wear(w, cast, 1, true, h);             // mila: no street row - her summer dress
+        const int f = mhp::pick_home_wear(w, 1, true, h);             // mila: no street row - her summer dress
         REQUIRE(f >= 0); CHECK(w.rows[size_t(f)].ctx == mhp::kCtxBar); CHECK(w.rows[size_t(f)].id == 1);
-        const int t = mhp::pick_home_wear(w, cast, 3, true, h);             // tessa: neither - a woman of the street (grace)
+        const int t = mhp::pick_home_wear(w, 3, true, h);             // tessa: neither - a woman of the street (grace)
         REQUIRE(t >= 0); CHECK(w.rows[size_t(t)].ctx == mhp::kCtxStreet); CHECK(w.rows[size_t(t)].id == 4);
-        const int b = mhp::pick_home_wear(w, cast, 2, false, h);            // trey (bare-chested in swim shorts, nothing else): a man of the street
+        const int b = mhp::pick_home_wear(w, 2, false, h);            // trey (bare-chested in swim shorts, nothing else): a man of the street
         REQUIRE(b >= 0); CHECK(w.rows[size_t(b)].ctx == mhp::kCtxStreet); CHECK(w.rows[size_t(b)].id == 0);
-        CHECK(mhp::pick_home_wear(w, cast, 1, true, h) == f);               // (the same for the same hash)
+        CHECK(mhp::pick_home_wear(w, 1, true, h) == f);               // (the same for the same hash)
     }
 }
 
@@ -392,6 +444,19 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     mhp::parse_wear(wear_txt, names, cast, ok, w);
     for (const std::string& f : w.faults) FAIL_CHECK("wear.txt " << f);
     CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop));
+    bool street[mhp::kMaxIds]{};
+    uint32_t fabrics = 0;
+    for (const auto& r : w.rows) {
+        if (r.ctx == mhp::kCtxStreet) street[r.id] = true;
+        if (r.fabric == mhp::Fabric::Plain) continue;
+        fabrics |= 1u << unsigned(r.fabric);
+        CHECK(r.bands == 0);
+        CHECK(r.has_tint[0]);
+        CHECK(r.ctx != mhp::kCtxShop);
+        CHECK(r.ctx != mhp::kCtxTech);
+    }
+    CHECK(std::count(std::begin(street), std::end(street), true) >= 28);
+    CHECK((fabrics & 0x7eu) == 0x7eu); // all six fabrics
     // every context has somebody of both sexes
     for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop }) {
         int n[2] = {};
@@ -411,7 +476,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     for (const mhp::Wear& r : w.rows) {
         if (r.ctx != mhp::kCtxBeach) continue;
         for (uint32_t h = 0; h < 2048; h += 13) {
-            const int k = mhp::pick_home_wear(w, cast, r.id, cast[size_t(r.id)].female, h);
+            const int k = mhp::pick_home_wear(w, r.id, cast[size_t(r.id)].female, h);
             INFO(names[size_t(r.id)]);
             REQUIRE(k >= 0);
             const mhp::Wear& o = w.rows[size_t(k)];

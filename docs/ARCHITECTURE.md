@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Pedestrian faces and fabrics](systems/characters.md#pedestrian-faces-and-fabrics) covers personal facial features, fitted shirts and the indexed wardrobe.
 - 2026-12-20. [Player movement](systems/animation.md#player-movement) connects starts, braking and lateral weight shifts with sprint and aim transitions in both views.
 - 2026-12-20. [Pedestrian changes of pace](systems/animation.md#pedestrian-changes-of-pace) covers starts, accelerating, slowing down and the last step before standing.
 - 2026-12-20. [Sky and pre-lit pixels skip the lighting shader](systems/rendering.md#sky-and-pre-lit-pixels-skip-the-lighting-shader-2026-12-20-rplay): the deferred lighting pass is two draws (`deferred_lighting_pass.frag` marks a D16 mask, the lighting pipeline is depth-tested against it). The [GPU cost at 3440 x 1440](LIGHTING_PERFORMANCE.md#the-owners-resolution-3440-x-1440-on-both-upscaler-paths-2026-12-20-rplay) on the DLSS and FSR 3 paths, ranked by pass.

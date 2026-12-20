@@ -1,6 +1,8 @@
 # THE DRESS RULES: who of the cast is seen where, in which of his outfits (engine/mh_people.h Ctx, parse_wear / pick_wear;
 # docs/ARCHITECTURE.md "The dress rules"). Written by hand - NOT the cook's: it is about the game's places, not about a body.
-#   wear <context> <who> <outfit|own> [<weight>] [top r g b] [bottom r g b] [third r g b] [bands worker|medic]
+#   wear <context> <who> <outfit|own> [<weight>] [top r g b] [bottom r g b] [third r g b] [fabric name r g b] [bands worker|medic]
+# fabric adds a second dye to the top's tint mask. breton and alpine match across the chest.
+# check, flannel, oxford and blossom follow the panels in the garment's own UVs.
 # context: beach (the beach by day)  bar (the beach bar's evening guests)  street (civilians anywhere else: the service
 # station, the shopping centre, Shoreside, visitors)  office  tech (technicians and ground crews)  shop (the shops' staff).
 # A context with rows is ruled by them alone: somebody seen there is one of its rows, by a hash of the person and the weights,
@@ -38,6 +40,10 @@ wear beach finn own 2
 wear beach magnus own 2
 wear beach dario own 1.5
 
+wear beach finn own 0.8 top 0.047 0.118 0.185 bottom 0.27 0.22 0.17 fabric breton 0.56 0.55 0.49
+wear beach rosa own 0.8 top 0.145 0.040 0.066 bottom 0.14 0.12 0.10 fabric blossom 0.74 0.54 0.39
+wear beach tessa own 0.8 top 0.62 0.53 0.45 bottom 0.12 0.18 0.20 fabric breton 0.094 0.23 0.30
+
 # ---- the beach bar's evening guests: the summer dresses, shirts, jeans - nobody bare-chested or in a bikini
 wear bar mila sundress 2
 wear bar mila sundress 0.6 top 0.38 0.08 0.09
@@ -50,7 +56,7 @@ wear bar nina sundress 2
 wear bar kaia sundress 1
 wear bar ilse shirt 1 top 0.35 0.09 0.12 bottom 0.055 0.034 0.04
 wear bar jelena own 1
-wear bar marta shirt 0.7 top 0.45 0.34 0.19 bottom 0.035 0.025 0.05
+wear bar marta shirt_rolled 1.1 top 0.45 0.34 0.19 bottom 0.035 0.025 0.05 fabric blossom 0.24 0.042 0.032
 wear bar zuri shirt 0.7
 wear bar ava sundress 0.6 top 0.12 0.29 0.32
 wear bar mateo shirt 2.5
@@ -72,13 +78,24 @@ wear bar lukas shirt 2
 wear bar henrik shirt_rolled 1
 wear bar ruben own 0.7
 
+# Printed cotton, washed checks and linen for the evening crowd.
+wear bar mila sundress 1.3 top 0.063 0.107 0.143 fabric blossom 0.69 0.53 0.41
+wear bar sofia sundress 1.3 top 0.58 0.49 0.33 fabric blossom 0.40 0.052 0.029
+wear bar nina sundress 1.3 top 0.54 0.54 0.49 fabric check 0.07 0.22 0.27
+wear bar freya sundress 1.3 top 0.205 0.028 0.055 fabric blossom 0.69 0.44 0.25
+wear bar kaia sundress 1.3 top 0.038 0.165 0.14 fabric blossom 0.68 0.60 0.40
+wear bar marta shirt 1.3 top 0.45 0.48 0.44 bottom 0.093 0.076 0.049 fabric oxford 0.15 0.25 0.27
+wear bar ruben shirt 1.5 top 0.029 0.055 0.076 fabric blossom 0.38 0.33 0.18
+wear bar harper_off shirt 1.4 top 0.48 0.36 0.23 fabric check 0.17 0.049 0.027
+wear bar lukas shirt_rolled 1.4 top 0.035 0.14 0.185 fabric blossom 0.64 0.44 0.31
+
 # ---- the street, the shopping centre, the service station, Shoreside: everyday clothes - no vests over shorts and flip-flops
 wear street ava own 2 top 0.06 0.19 0.11 bottom 0.075 0.065 0.05
 wear street jelena own 2
 wear street grace own 1.5
 wear street vivian own 1.5
 wear street ilse shirt 1.5 top 0.18 0.26 0.35 bottom 0.025 0.03 0.06
-wear street marta shirt 1.5 top 0.24 0.085 0.055 bottom 0.038 0.040 0.055
+wear street marta shirt_rolled 1.5 top 0.24 0.045 0.035 bottom 0.038 0.040 0.055 fabric flannel 0.038 0.026 0.03
 wear street zuri shirt 1
 # Extra civilian outfits use the cooked hem and sleeve chains.
 wear street finn shirt 0.7 top 0.08 0.13 0.21 bottom 0.29 0.24 0.19
@@ -107,6 +124,33 @@ wear street marta own 2
 wear street ava own 2
 wear street yara own 1.5
 
+# Everyday separates. The fitted shirts also let regulars from the beach, shops
+# and workshops appear here without their swimwear, name tapes or hard hats.
+wear street woman shirt 1.5 top 0.67 0.61 0.49 fabric check 0.026 0.055 0.12
+wear street woman shirt 0.8 top 0.38 0.085 0.06
+wear street etta shirt 1.6 top 0.05 0.16 0.145 bottom 0.045 0.048 0.063 fabric blossom 0.65 0.45 0.21
+wear street etta shirt 1.0 top 0.50 0.32 0.21 bottom 0.09 0.08 0.07
+wear street sanne own 1.4 top 0.10 0.059 0.155 bottom 0.068 0.063 0.081 fabric breton 0.60 0.48 0.36
+wear street sanne own 0.9 top 0.22 0.32 0.19 bottom 0.052 0.068 0.11
+wear street harper_off shirt 1.5 top 0.52 0.48 0.40 bottom 0.065 0.084 0.115 fabric check 0.10 0.18 0.26
+wear street harper_off shirt 0.8 top 0.10 0.19 0.125 bottom 0.21 0.17 0.115
+wear street cole_off shirt 1.6 top 0.06 0.17 0.15 bottom 0.042 0.045 0.059 fabric flannel 0.012 0.026 0.043
+wear street cole_off shirt 0.8 top 0.50 0.39 0.25 bottom 0.065 0.082 0.115
+wear street mateo shirt 1.5 top 0.09 0.21 0.31 bottom 0.026 0.051 0.095
+wear street mateo shirt 0.8 top 0.36 0.125 0.078 bottom 0.055 0.080 0.12
+wear street walter shirt_long 1.2 top 0.34 0.048 0.039 bottom 0.048 0.055 0.068 fabric flannel 0.029 0.021 0.021
+wear street henrik shirt_rolled 1.2 top 0.042 0.105 0.16 bottom 0.18 0.135 0.094 fabric flannel 0.012 0.025 0.045
+wear street lukas shirt_rolled 1.1 top 0.42 0.38 0.32 bottom 0.025 0.044 0.05 fabric check 0.08 0.11 0.073
+wear street ruben shirt 1.0 top 0.49 0.45 0.42 bottom 0.070 0.08 0.10 fabric oxford 0.12 0.21 0.36
+wear street lukas own 1.0 top 0.53 0.53 0.49 fabric breton 0.023 0.058 0.13
+wear street finn own 1.3 top 0.03 0.054 0.104 bottom 0.29 0.24 0.17 fabric alpine 0.33 0.083 0.045
+wear street jurgen own 1.1 top 0.16 0.072 0.038 bottom 0.09 0.093 0.09 fabric alpine 0.041 0.048 0.072
+wear street ilse shirt 1.1 top 0.058 0.12 0.17 bottom 0.073 0.075 0.088 fabric blossom 0.69 0.47 0.31
+wear street marta own 1.1 top 0.54 0.46 0.37 fabric breton 0.245 0.046 0.047
+wear street vivian own 1.2 top 0.042 0.08 0.12 bottom 0.173 0.12 0.09 fabric alpine 0.415 0.166 0.07
+wear street ilse shirt_rolled 1.4 top 0.33 0.071 0.036 bottom 0.042 0.042 0.042 fabric blossom 0.73 0.59 0.34
+wear street yara own 1.1 top 0.075 0.175 0.235 fabric breton 0.59 0.53 0.42
+
 # ---- the offices
 wear office vivian own 2
 wear office grace own 2
@@ -123,7 +167,14 @@ wear office man own 0.7
 wear office ilse own 2
 wear office yara own 1
 wear office ruben shirt 1
-wear office lukas shirt 1
+wear office lukas shirt_rolled 1
+
+wear office harper_off shirt 1.5 top 0.54 0.54 0.52 bottom 0.04 0.047 0.08 fabric oxford 0.12 0.17 0.29
+wear office cole_off shirt 1.4 top 0.44 0.51 0.52 bottom 0.055 0.048 0.04 fabric check 0.18 0.23 0.25
+wear office marta shirt_rolled 1.4 top 0.58 0.53 0.45 bottom 0.044 0.048 0.10 fabric oxford 0.22 0.115 0.056
+wear office theo shirt_rolled 1.3 top 0.29 0.34 0.42 bottom 0.035 0.04 0.05
+wear office ilse shirt_rolled 1.1 top 0.40 0.46 0.54 bottom 0.10 0.078 0.051 fabric oxford 0.04 0.09 0.17
+wear office walter shirt_long 1.2 top 0.38 0.51 0.61 bottom 0.035 0.04 0.05 fabric oxford 0.045 0.088 0.18
 
 # ---- technicians (the launch pad's crew, the airfield's ground crews): work clothes - the worker's outfit in overall blue or
 # grey with the reflective bands and a white or yellow hard hat (the women: worker_f); cargo trousers, a hoodie and boots.
@@ -147,4 +198,6 @@ wear shop zuri shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop ilse shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop marta shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop lukas shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
+wear shop theo shirt_rolled 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
+wear shop henrik shirt_rolled 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop ruben shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
