@@ -214,6 +214,8 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     in.eye_local = glm::vec3(0.0f, d.eye_h, -back) / scale;      // (model space: the model's units)
     in.stand_eye_height = game::Player::kBodyEyeHeight;
     in.first_person = !third_person;
+    in.player_motion = true;
+    in.sprint_requested = d.sprint && !d.crawl;
     in.desired_velocity = glm::dot(d.wish, d.wish) > 1e-6f ? d.wish : glm::vec3(0.0f);
     // (seen from outside, not aiming: the body turns to its travel; the prediction turns it so, and the wish with the view)
     in.face_travel = third_person && !faces_view;
@@ -238,6 +240,7 @@ inline void scene(anim::CharacterAnimationInput& in, glm::vec3 feet, float yaw, 
     in.held = anim::HeldItem::None;
     in.aiming = false; in.aim_yaw = 0.0f; in.aim_pitch = 0.0f; in.has_aim_point = false; in.aim_point_always = false;
     in.sight_aim = false; in.first_person = false;
+    in.player_motion = in.sprint_requested = false;
     in.face_travel = false;            // (the scene turns him: `stand ... yaw`)
     in.view_yaw_rate = 0.0f;           // (the film's camera is not his view)
     in.reloading = false;

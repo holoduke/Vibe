@@ -48,6 +48,33 @@ The `[transitions]` tests exercise changes of swing axis, variable frame times, 
 clock jumps, interrupted crouches and reversals. On the shipped rig at 120 Hz, peak
 neck speed relative to the hips during the crouch change fell from 7.10 to 1.28 m/s.
 
+## Player movement
+
+`body_drive::fill` marks both local and remote players and passes their
+sprint input to the animator. Scene control clears that input. The existing
+network movement flags carry the request. The controller still owns the
+player's position, facing and speed.
+
+`anim/player_motion.h` tracks changes in horizontal speed and acceleration
+across the body. The torso follows the push into a run and the last step
+into a stop. A sideways cut loads the opposite hip while the shoulders turn
+into the new direction. The animator applies the knee bend and hip shift
+after computing the foot targets. On release the stride target is capped at
+116% of the capture so a braking step stays compact as the controller slows.
+In first person the forearms take the load
+without adding camera movement.
+
+The sprint pose builds with actual speed above a normal run. A stocked
+weapon blends from the low ready position into a diagonal carry. Aiming,
+firing and reloading release the carry. A spring preserves hand velocity
+when the player cancels or resumes aiming. A camera change clears the old
+first-person sway, landing and footfall offsets. Teleporting also resets
+the speed history.
+
+The `[player][momentum]` tests exercise the shipped skeleton, interrupted
+aiming, sprint posture, foot placement and switching views. The body drive
+tests compare local and remote input after a network round trip.
+
 ## Pedestrian changes of pace
 
 Nearby unarmed NPCs use four short movements from `anim/pedestrian_motion.h`.

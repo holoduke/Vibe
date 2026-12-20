@@ -104,7 +104,8 @@ Gap gap(const CharacterAnimationInput& a, const CharacterAnimationInput& b) {
     g.flags = a.has_aim_point == b.has_aim_point && a.sight_aim == b.sight_aim && a.grounded == b.grounded && a.swimming == b.swimming &&
               a.first_person == b.first_person && a.face_travel == b.face_travel && a.held == b.held && a.aiming == b.aiming &&
               a.reloading == b.reloading && a.aim_point_always == b.aim_point_always && uint16_t(a.shot_seq) == uint16_t(b.shot_seq) &&
-              a.carry == b.carry && a.wants_jump == b.wants_jump;
+              a.carry == b.carry && a.wants_jump == b.wants_jump && a.player_motion && b.player_motion &&
+              a.sprint_requested == b.sprint_requested;
     if (a.has_aim_point && b.has_aim_point) {
         const glm::vec3 da = a.aim_point - a.eye_local, db = b.aim_point - b.eye_local;
         g.aim_dir = std::acos(glm::clamp(glm::dot(glm::normalize(da), glm::normalize(db)), -1.0f, 1.0f));

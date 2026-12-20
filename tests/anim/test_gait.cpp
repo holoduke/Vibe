@@ -1097,6 +1097,243 @@ TEST_CASE("A pedestrian changes pace with a continuous pose on the shipped rig",
     }
 }
 
+TEST_CASE("A released sprint does not stretch a slower braking step to running speed", "[anim][player][momentum]") {
+    REQUIRE(shipped());
+    for (const AnimationSet* set:{shipped(),lafan()}) {
+        if (!set) continue;
+        const auto& rig=set->runtime->rig();
+        CharacterAnimator a(*set);
+        body_drive::tune_new(a,set->db);
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.player_motion=true;
+        in.aiming=false;
+        in.face_travel=true;
+        in.eye_local={0,1.66f,-.11f};
+        for (int i=0;i<120;++i) {
+            in.sprint_requested=i>=48;
+            in.velocity=in.desired_velocity={0,0,i<48 ? -4.f : -6.72f};
+            in.position+=in.velocity*in.dt;
+            a.update(in);
+        }
+        const float initial=a.debug().stride;
+        in.sprint_requested=false;
+        in.desired_velocity={};
+        float peak=0.f, spread=0.f;
+        for (int i=0;i<48;++i) {
+            for (int tick=0;tick<2;++tick) {
+                const float speed=-in.velocity.z;
+                in.velocity.z=-std::max(0.f,speed-.05f*std::max(speed,1.5f));
+                in.position+=in.velocity*(in.dt*.5f);
+            }
+            a.update(in);
+            peak=std::max(peak,a.debug().stride);
+            auto foot=[&](Role r){return a.model()[rig[r]][3].z;};
+            spread=std::max(spread,std::abs(foot(Role::LeftFoot)-foot(Role::RightFoot)));
+        }
+        CAPTURE(initial,peak,spread);
+        CHECK(peak<=std::max(1.16f,initial)+.001f);
+        CHECK(spread<1.24f);
+        CHECK(std::abs(a.debug().stride-1.f)<.001f);
+        CHECK(a.debug().invalid_poses==0);
+    }
+}
+
+TEST_CASE("A player absorbs a stop over planted feet and recovers after a cut", "[anim][player][momentum]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    const auto& rig=set->runtime->rig();
+    for (int hz:{30,60,120}) {
+        CharacterAnimator a(*set), base(*set);
+        for (auto* an:{&a,&base}) body_drive::tune_new(*an,set->db);
+        CharacterAnimationInput in;
+        in.dt=1.f/hz;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.eye_local={0,1.66f,-.11f};
+        const auto diff=[&](Role role) {
+            return glm::vec3(a.model()[rig[role]][3]-base.model()[rig[role]][3]);
+        };
+        float depth=0, move=0, ankle=0, head=0;
+        for (int i=0;i<3*hz;++i) {
+            const float t=i*in.dt;
+            in.velocity=in.desired_velocity=t<.3f || t>=1.55f ? glm::vec3(0.f) :
+                t<1.f ? glm::vec3(0,0,-4) : glm::vec3(3,0,-2.65f);
+            in.position+=in.velocity*in.dt;
+            in.player_motion=false;
+            base.update(in);
+            in.player_motion=true;
+            a.update(in);
+            if (t>1.f && t<1.4f) move=std::max(move,std::abs(diff(Role::Hips).x));
+            if (t>=1.55f) depth=std::max(depth,-diff(Role::Hips).y);
+            for (Role role:{Role::LeftFoot,Role::RightFoot}) ankle=std::max(ankle,glm::length(diff(role)));
+            head=std::max(head,glm::length(diff(Role::Head)));
+        }
+        CAPTURE(hz,depth,move,ankle,head);
+        CHECK(depth>.012f);
+        CHECK(depth<.037f);
+        CHECK(move>.006f);
+        CHECK(ankle<.025f);
+        CHECK(head<.085f);
+        CHECK(glm::length(diff(Role::Hips))<.001f);
+        CHECK(a.debug().invalid_poses==0);
+    }
+}
+
+TEST_CASE("Player weight transfer responds to stops, starts and cuts at different update rates", "[anim][player][momentum]") {
+    for (int hz:{30,60,120}) {
+        CAPTURE(hz);
+        const float dt=1.f/hz;
+        PlayerMotion m;
+        auto move=[&](float speed,float x,bool sprint,bool ready=true) {
+            m.update(speed,{x,0.f},1.f,sprint,ready,dt);
+        };
+        move(0,0,true);
+        CHECK(m.tuck==0.f);
+        float start=0, stop=0, right=0, left=0, delta=0;
+        for (int i=0;i<hz;++i) {
+            move(6.7f,0,true);
+            start=std::max(start,m.load.y);
+        }
+        CHECK(m.tuck>.98f);
+        CHECK(m.load.y<.001f);
+        for (int i=0;i<hz;++i) {
+            const float previous=m.tuck;
+            move(i%2==0 ? 6.05f : 5.95f,0,true);
+            if (i>hz/2) delta=std::max(delta,std::abs(m.tuck-previous));
+        }
+        CHECK(m.tuck>.72f);
+        CHECK(delta<.003f);
+        for (int i=0;i<hz/5;++i) {
+            move(5.f,30,true,false);
+            right=std::max(right,m.load.x);
+        }
+        CHECK(m.tuck<.02f);
+        for (int i=0;i<hz/5;++i) {
+            move(5.f,-30,false);
+            left=std::min(left,m.load.x);
+        }
+        for (int i=0;i<hz;++i) {
+            move(0,0,false);
+            stop=std::max(stop,m.load.z);
+        }
+        CAPTURE(start,stop,right,left);
+        CHECK(start>.72f);
+        CHECK(stop>.60f);
+        CHECK(right>.90f);
+        CHECK(left<-.90f);
+        CHECK(glm::length(m.load)<.001f);
+        CHECK(m.tuck<.001f);
+    }
+}
+
+TEST_CASE("Player aiming carries hand velocity through a quick release and settles on the sight", "[anim][player][momentum]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    for (int hz:{30,60,120}) {
+        CharacterAnimator a(*set);
+        CharacterAnimationInput in;
+        in.dt=1.f/hz;
+        in.first_person=in.player_motion=true;
+        in.held=HeldItem::Rifle;
+        in.aiming=false;
+        in.eye_local={0,1.66f,-.11f};
+        for (int i=0;i<hz;++i) a.update(in);
+        const auto sight=[&]() {return glm::vec3(a.weapon_offset()*glm::vec4(a.weapon.sight,1));};
+        const auto low=sight();
+        in.aiming=true;
+        for (int i=0;i<hz/15;++i) a.update(in);
+        const auto interrupted=sight();
+        in.aiming=false;
+        a.update(in);
+        const auto after=sight();
+        CAPTURE(hz,low.x,interrupted.x,after.x);
+        CHECK(interrupted.x<low.x-.03f);
+        CHECK(after.x<interrupted.x);
+        in.aiming=true;
+        for (int i=0;i<hz/2;++i) a.update(in);
+        CHECK(std::abs(sight().x)<.001f);
+        CHECK(std::abs(sight().y)<.001f);
+        CHECK(a.debug().invalid_poses==0);
+    }
+}
+
+TEST_CASE("Player sprint lowers the rifle, recovers to aim and clears the old view", "[anim][player][momentum]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    for (bool first:{false,true}) {
+        CharacterAnimator a(*set), regular(*set);
+        body_drive::tune_new(a,set->db);
+        body_drive::tune_new(regular,set->db);
+        // Match the third-person stance of tps_weapon_style in the game.
+        if (!first) for (auto* an:{&a,&regular}) {
+            an->weapon.ready_pitch=-.52f;
+            an->weapon.ready_yaw=.22f;
+            an->weapon.ready_shift={0.f,-.20f,-.08f};
+        }
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.first_person=first;
+        in.sight_aim=!first;
+        in.player_motion=true;
+        in.held=HeldItem::Rifle;
+        in.aiming=false;
+        in.eye_local={0,1.66f,-.11f};
+        in.velocity=in.desired_velocity={0,0,-6.7f};
+        float peak=0.f;
+        const auto grip=[&]() {return glm::vec3(a.weapon_offset()*glm::vec4(a.weapon.grip_r,1));};
+        for (int i=0;i<120;++i) {
+            in.position+=in.velocity*in.dt;
+            in.sprint_requested=i>=30;
+            const auto before=grip();
+            a.update(in);
+            if (i>=30) peak=std::max(peak,glm::length(grip()-before));
+            in.sprint_requested=false;
+            regular.update(in);
+        }
+        const float shift=glm::length(a.muzzle_position()-regular.muzzle_position());
+        CAPTURE(first,shift,peak);
+        CHECK(shift>.06f);
+        if (!first) {
+            const float angle=a.muzzle_direction().y;
+            CAPTURE(angle);
+            CHECK(angle>-.76f);
+            CHECK(angle<-.20f);
+        }
+        CHECK(peak<.08f);
+        // A curb changes the feet, not the sprinting hands.
+        const auto before_step=grip();
+        in.traversal.move=game::Traverse::Step;
+        in.sprint_requested=true;
+        in.position+=in.velocity*in.dt;
+        a.update(in);
+        in.sprint_requested=false;
+        regular.update(in);
+        CHECK(glm::length(grip()-before_step)<.075f);
+        CHECK(glm::length(a.muzzle_position()-regular.muzzle_position())>.06f);
+        in.traversal={};
+        in.aiming=true;
+        in.velocity=in.desired_velocity={};
+        for (int i=0;i<55;++i) { a.update(in); regular.update(in); }
+        CHECK(glm::length(a.muzzle_position()-regular.muzzle_position())<.003f);
+        CHECK(a.debug().invalid_poses==0);
+        // Turn quickly, switch away, then return to the same still view.
+        in.first_person=true;
+        in.aiming=false;
+        in.sight_aim=false;
+        for (int i=0;i<30;++i) {in.facing_yaw+=.12f; a.update(in);}
+        in.first_person=false;
+        for (int i=0;i<90;++i) a.update(in);
+        in.first_person=true;
+        a.update(in);
+        CharacterAnimator still(*set);
+        body_drive::tune_new(still,set->db);
+        still.update(in);
+        CHECK(glm::length(glm::vec3(a.weapon_offset()[2]-still.weapon_offset()[2]))<.001f);
+        CHECK(glm::length(a.fp_camera_bob())<.001f);
+    }
+}
+
 TEST_CASE("A walker changes between planted steps and loops without snapping", "[anim][pedestrian][transitions]") {
     const auto* set=shipped();
     REQUIRE(set);

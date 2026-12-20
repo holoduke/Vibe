@@ -34,6 +34,7 @@
 #include "anim/posture.h"
 #include "anim/locomotion_balance.h"
 #include "anim/pedestrian_motion.h"
+#include "anim/player_motion.h"
 #include "anim/runtime.h"
 #include "anim/distant_pose.h"
 #include "anim/seat_extras.h"
@@ -625,6 +626,7 @@ struct CharacterAnimationInput {
     //   round and round and let go for a moment where it wraps.
     // action_mirror: the action clip is played left for right.
     float     individuality = 0.0f;
+    bool player_motion = false, sprint_requested = false;  // local and network player controllers
     bool pedestrian_motion = false;
     float walk_rate = 0.f; // positive for a speed-driven in-place walking loop
     WalkStyle walk_style = WalkStyle::Natural;  // civilian locomotion only
@@ -1000,6 +1002,7 @@ private:
     float  snap_axis_ = 0.0f;            // the captured direction (a multiple of 90 degrees) a diagonal request is turned onto
     bool   snap_on_ = false, strafe_run_ = false;
     LocomotionBalance balance_;
+    PlayerMotion player_;
     GroundProfile terrain_{};
     float  lean_roll_ = 0.0f, lean_roll_v_ = 0.0f, lean_pitch_ = 0.0f, lean_pitch_v_ = 0.0f;
     float  dip_ = 0.0f, dip_v_ = 0.0f, pelvis_ik_ = 0.0f, pelvis_ik_v_ = 0.0f;
@@ -1043,7 +1046,8 @@ private:
     float  prev_pitch_ = 0.0f, pitch_rate_ = 0.0f;
     glm::vec2 fp_sway_{0.0f}, fp_sway_v_{0.0f};
     glm::vec3 fp_lag_{0.0f}, fp_lag_v_{0.0f}, fp_hips_mean_{0.0f};
-    float  fp_sprint_ = 0.0f, fp_sprint_v_ = 0.0f, fp_air_ = 0.0f, fp_air_v_ = 0.0f, fp_land_ = 0.0f, fp_land_v_ = 0.0f;
+    void reset_view_motion();
+    float  fp_air_ = 0.0f, fp_air_v_ = 0.0f, fp_land_ = 0.0f, fp_land_v_ = 0.0f;
     bool   fp_init_ = false;
     glm::vec4 cam_bob_{0.0f}, cam_bob_v_{0.0f};       // (view x right, y up, z back; w roll)
     bool   cam_contact_[2] = { false, false };

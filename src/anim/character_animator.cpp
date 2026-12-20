@@ -219,6 +219,15 @@ CharacterAnimator::CharacterAnimator(const AnimationSet& set) : set_(set) {
     reset();
 }
 
+void CharacterAnimator::reset_view_motion() {
+    fp_sway_ = fp_sway_v_ = glm::vec2(0.f);
+    fp_lag_ = fp_lag_v_ = fp_hips_mean_ = glm::vec3(0.f);
+    fp_air_ = fp_air_v_ = fp_land_ = fp_land_v_ = 0.f;
+    fp_init_ = false;
+    cam_bob_ = cam_bob_v_ = glm::vec4(0.f);
+    cam_contact_[0] = cam_contact_[1] = false;
+}
+
 void CharacterAnimator::reset() {
     const IAnimationRuntime& rt = *set_.runtime;
     rt.rest_pose(pose_);
@@ -259,8 +268,8 @@ void CharacterAnimator::reset() {
     legs_yaw_ = dyaw_ = still_t_ = 0.0f; legs_turning_ = false;
     posture_init_ = false; chest_swing_ = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     prev_pitch_ = pitch_rate_ = 0.0f;
-    fp_sway_ = fp_sway_v_ = glm::vec2(0.0f); fp_lag_ = fp_lag_v_ = fp_hips_mean_ = glm::vec3(0.0f);
-    fp_sprint_ = fp_sprint_v_ = fp_air_ = fp_air_v_ = 0.0f; fp_land_ = fp_land_v_ = 0.0f; fp_init_ = false; cam_bob_ = cam_bob_v_ = glm::vec4(0.0f); cam_contact_[0] = cam_contact_[1] = false;
+    player_ = {};
+    reset_view_motion();
     recoil_t_ = 0.0f; reload_t_ = -1.0f; reload_w_ = 0.0f; equip_t_ = 1.0f;
     palm_reach_[0] = palm_reach_[1] = 0.f;
     travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
@@ -524,6 +533,11 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     time_ += dt;
     dbg_.lod = in.lod;
     dbg_.shared_sample=false;
+    // A view change, respawn or equipment swap must not replay old hand
+    // motion when the player next brings the weapon into the picture.
+    if (in.teleported || (fp_init_ && (!in.first_person || in.seated || in.swimming ||
+        in.held!=held_ || tuning.fp_motion<=0.f)))
+        reset_view_motion();
     if (in.teleported || in.seated || in.swimming || in.action_clip >= 0 || in.dying > 0.f || in.first_person) {
         palm_reach_[0] = palm_reach_[1] = 0.f;
         travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
@@ -606,16 +620,13 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     since_shot_ += dt;
     const float pose_target = in.aiming ? 1.f : 0.f;
     if (!started_ || in.teleported) { aim_w_ = pose_target; aim_velocity_ = 0.f; }
-    if (in.first_person) {
-        aim_velocity_ = 0.f;
-        aim_w_ += (pose_target-aim_w_)*(1.f-std::exp(-dt/(in.aiming ? .07f : .14f)));
-    } else {
-        // Preserve the upper body's velocity through interrupted transitions.
-        spring_to(aim_w_, aim_velocity_, pose_target, in.aiming ? .085f : .12f, dt);
-        if (aim_w_<0.f || aim_w_>1.f) {
-            aim_w_=std::clamp(aim_w_,0.f,1.f);
-            aim_velocity_=0.f;
-        }
+    // Keep velocity through a cancelled or repeated aim. The hands in
+    // the player's own view travel a shorter distance than the shoulders.
+    const float aim_half = in.first_person ? (in.aiming ? .045f : .082f) : (in.aiming ? .085f : .12f);
+    spring_to(aim_w_, aim_velocity_, pose_target, aim_half, dt);
+    if (aim_w_<0.f || aim_w_>1.f) {
+        aim_w_=std::clamp(aim_w_,0.f,1.f);
+        aim_velocity_=0.f;
     }
     {   // the low carry: wanted, not aiming, no fresh shot from the hip, no reload
         const float want = in.held == HeldItem::Rifle && !in.aiming && since_shot_ > weapon.hip_fire_hold && reload_t_ < 0.0f
@@ -651,6 +662,17 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     const float exertion=std::clamp(std::max(climb,(speed-3.f)*.2f),0.f,1.f);
     effort_+=(exertion-effort_)*(1.f-std::exp(-dt*(exertion>effort_ ? .55f : .19f)));
     const bool authored = in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips());
+    const bool controlled=(in.player_motion || in.first_person) && in.lod<=1 && !authored &&
+        !in.swimming && in.dying<=0.f && in.injury.weight<=0.f && in.fall_take<0 &&
+        (in.traversal.move==game::Traverse::None || in.traversal.move==game::Traverse::Step) &&
+        !in.action_warp;
+    if (player_.pace>=0.f && (!controlled || in.teleported)) player_={};
+    if (controlled) {
+        const float standing=in.grounded ? 1.f-smooth01(in.crouch*2.f) : 0.f;
+        const bool ready=in.held==HeldItem::Rifle && !in.aiming && !in.holstered && !in.stow &&
+            !in.reloading && reload_t_<0.f && since_shot_>weapon.hip_fire_hold;
+        player_.update(speed,a_local,standing,!in.player_motion || in.sprint_requested,ready,dt);
+    }
     const bool walk_loop=authored && in.action_in_place && in.walk_rate>0.f && !in.seated;
     const bool pedestrian=in.pedestrian_motion && (!authored || walk_loop) &&
         in.lod<=1 && in.grounded && !in.first_person && !in.swimming && !in.aiming &&
@@ -1319,7 +1341,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         const float peak = std::min(ao.impact * tuning.land_dip, tuning.max_land_dip);
         const float y = 4.0f * 0.69314718f / kDipHalflife * 0.5f;
         dip_v_ += peak * y * 2.7182818f;
-        fp_land_v_ -= std::min(ao.impact * 0.11f, 2.0f);            // (the first-person weapon drops with the landing: fp_weapon_motion)
+        if (in.first_person && fp_init_) fp_land_v_ -= std::min(ao.impact * .11f, 2.f);
         dbg_.impact = ao.impact;
     }
     if (ao.active) {
@@ -1628,6 +1650,12 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
             rate_t=std::min(tuning.max_rate,rate_t*(1.f+.16f*stop+.20f*cut));
         }
         stride_t = std::clamp(speed / (as * rate_t), tuning.min_stride, tuning.max_stride);
+        // After release the matcher can already be in the catch step
+        // while the controller is still coasting at a run. Scaling that
+        // slow footfall by the remaining speed stretches both legs apart.
+        // Ease to a short final step using the normal stride filter below.
+        if (in.player_motion && in.grounded && glm::dot(wish,wish)<.01f)
+            stride_t=std::min(stride_t,1.16f);
         warp_t = std::clamp(wrap_angle(std::atan2(v_local.x, v_local.y) - std::atan2(cur_.root_vel.x, cur_.root_vel.y)),
                             -tuning.max_orient_warp, tuning.max_orient_warp);
     }
@@ -1827,6 +1855,18 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
         rotate_in_model(base, glm::angleAxis(std::clamp(ex * k, -0.6f, 0.6f), glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(fwd_turn));
     }
     if (tp) put_lean();
+    // The upper chest follows the planted step into a start or a cut.
+    // Carry a little forward momentum into a stop as the knees take it.
+    if (in.player_motion && !in.first_person && !in.base_override && in.grounded) {
+        const glm::vec3 load=player_.load*(1.f-smooth01(aim_w_));
+        const float pitch=-.048f*load.y-.043f*load.z;
+        if (std::abs(pitch)+std::abs(load.x)>1e-4f) {
+            rotate_in_model(rig[Role::Spine1],rot_x(pitch)*glm::angleAxis(-.042f*load.x,glm::vec3(0,0,1)));
+            rotate_in_model(rig[Role::Spine2],quat_yaw(-.064f*load.x));
+            if (rig[Role::Neck]>=0) rotate_in_model(rig[Role::Neck],rot_x(-.55f*pitch)*quat_yaw(.038f*load.x));
+        }
+    }
+
     // THE TRUNK NO FURTHER BACK THAN trunk_back_max (2026-12-13, agent "leanback"; the owner, third person: "often the character is
     // almost falling backwards"). Hips -> neck against the vertical, less the rest pose's own, in the body's frame: what leans
     // back past it is turned forward at the base of the spine (the legs keep theirs). The data had it - a generated sprint
@@ -2945,6 +2985,11 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     // travel over the planted leg during single support.
     float shift = gait.sway*motion_.support*personal + motion_.change.body.y*w;
     offset-=motion_.change.body.x*w;
+    if (in.player_motion && !in.first_person && !in.base_override && on_ground) {
+        const glm::vec3 load=player_.load*w*(1.f-.8f*smooth01(aim_w_));
+        shift-=.017f*load.x;
+        offset-=.014f*load.y+.034f*load.z+.012f*std::abs(load.x);
+    }
     offset-=gait.sink*(1.f-.7f*motion_.support*motion_.support)*personal;
     if (reaction_.active() && on_ground && !in.first_person && air_.phase==AirPhase::Ground) {
         // Move the hips only after capturing both ankle targets. The other
@@ -3029,10 +3074,9 @@ glm::mat4 CharacterAnimator::fp_weapon_motion(const CharacterAnimationInput& in)
     lag_t = glm::clamp(lag_t, glm::vec3(-0.025f), glm::vec3(0.025f));
     spring_to(fp_lag_, fp_lag_v_, lag_t, 0.09f, dt);
     spring_to(fp_air_, fp_air_v_, ground ? 0.0f : std::clamp(-in.velocity.y * 0.0030f, -0.025f, 0.025f), 0.10f, dt);
-    // sprint: fast on the ground, not aiming, not firing or reloading, a rifle in the hands
-    const bool sprint = ground && speed > 6.0f && !in.aiming && held_ == HeldItem::Rifle && since_shot_ > 0.4f && reload_t_ < 0.0f;
-    spring_to(fp_sprint_, fp_sprint_v_, sprint ? 1.0f : 0.0f, sprint ? 0.12f : 0.06f, dt);
-    const float sp = std::clamp(fp_sprint_, 0.0f, 1.0f);
+    const float free=(1.f-smooth01(aim_w_))*(1.f-reload_w_)*(1.f-smooth01(stow_w_));
+    const float sp=held_==HeldItem::Rifle ? player_.tuck*free : 0.f;
+    const glm::vec3 load=held_==HeldItem::Rifle ? player_.load*free : glm::vec3(0.f);
     // CAMERA BOB from the foot plants: a foot the capture sets down (its contact flag rises) on the
     // ground, at a pace, kicks the camera down, toward that foot and into a hair of roll; critically
     // damped springs (0.12 s) bring it back. About 1 cm down at the run (4 m/s), 2 at the sprint.
@@ -3060,8 +3104,11 @@ glm::mat4 CharacterAnimator::fp_weapon_motion(const CharacterAnimationInput& in)
     tr.x += (bob.x * 0.30f) * steady * ground_w;
     tr.y += (bob.y * 0.35f * ground_w - dip * 1.0f + fp_air_) * steady;
     tr += glm::vec3(-0.035f, -0.030f, 0.025f) * sp;
+    // The forearms absorb a change of pace. Leave the camera alone.
+    tr.y-=.009f*load.y+.017f*load.z;
+    tr.z+=.009f*load.y-.011f*load.z;
     // rotation about the right hand's grip
-    const float roll = std::clamp(-v.x * 0.0055f, -0.06f, 0.06f) * steady + bob.x * 0.6f * steady * ground_w - 0.30f * sp;
+    const float roll = std::clamp(-v.x * 0.0055f, -0.06f, 0.06f) * steady + bob.x * 0.6f * steady * ground_w - 0.30f * sp - .038f*load.x;
     const float yaw = fp_sway_.x * steady + 0.38f * sp;                     // (+ = muzzle to the left)
     const float pitch = -fp_sway_.y * steady - dip * 1.2f * steady - 0.16f * sp;
     const glm::vec3 pv = weapon.grip_r;
@@ -3294,6 +3341,11 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     // (the player's own view, aiming: to the middle of the screen)
     const float ads = in.first_person && held_ == HeldItem::Rifle ? smooth01(aim_w_) * (1.0f - lowered) * (1.0f - reload_w_) : 0.0f;
     if (ads > 1e-4f) off = glm::translate(glm::mat4(1.0f), weapon.ads_shift_fp * ads) * off;
+    // Blend between the two weapon poses. Adding both downward angles
+    // would send the barrel into the player's legs. The pistol already
+    // has its own two-handed ready pose.
+    const float tuck=in.player_motion && !in.first_person ?
+        .82f*player_.tuck*sunk*std::clamp(weapon.stock,0.f,1.f) : 0.f;
     if (ready > 1e-4f) {
         if (in.first_person) {
             off = glm::translate(glm::mat4(1.0f), weapon.ready_shift_fp * ready) * off *
@@ -3304,7 +3356,8 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             //  or down, between 52 degrees down and 14 up - it followed all of it, and with a look down stood on
             //  its muzzle inside the belly; crouched it hangs less, clear of the thighs)
             const float hang = std::clamp(0.5f * in.aim_pitch + weapon.ready_pitch * (1.0f - 0.8f * std::clamp(in.crouch, 0.0f, 1.0f)), -0.9f, 0.25f) - in.aim_pitch;
-            off = off * about(weapon.butt, glm::angleAxis(weapon.ready_yaw * sunk, kUp) * rot_x(hang * sunk));
+            const float low=std::max(0.f,sunk-tuck);
+            off = off * about(weapon.butt, glm::angleAxis(weapon.ready_yaw * low, kUp) * rot_x(hang * low));
         }
     }
     dbg_.recoil = kick;
@@ -3312,7 +3365,8 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     dbg_.equip = lowered;
 
     // (carried low: across the body whatever the head does - the view's pitch is not followed)
-    const float carry = held_ == HeldItem::Rifle && !in.first_person ? smooth01(carry_w_) * (1.0f - lowered) : 0.0f;
+    const float carry = held_ == HeldItem::Rifle && !in.first_person ?
+        std::max(smooth01(carry_w_) * (1.f - lowered),tuck) : 0.f;
     if (carry > 1e-4f)
         off = off * about(weapon.butt, glm::angleAxis(weapon.carry_yaw * carry, kUp) * rot_x(weapon.carry_pitch * carry) *
                                        glm::angleAxis(weapon.carry_roll * carry, kBack));
