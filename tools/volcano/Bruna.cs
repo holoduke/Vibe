@@ -113,7 +113,9 @@ public static class Bruna
         double u=Math.Sqrt(x*x+z*z)/r;
         return h*Ease((1-u)/.86)*(1-.32*Ease((.23-u)/.13));
     }
-    static void Mountain(double x,double z,double distance,out double height,out double weight,
+    // Return the intact surface as well as the elevations used to grade
+    // the pass, so catchments are independent of road construction.
+    static double Mountain(double x,double z,double distance,out double height,out double weight,
                          out double relief,out double rimDistance){
         relief=0;
         double r=Math.Sqrt(x*x+z*z), a=Math.Atan2(z,x);
@@ -125,7 +127,7 @@ public static class Bruna
         weight = Ease((1-k)/.19);
         // Continue the toe under the approach where the road extends
         // past the original survey. Zero outside the grading stencil.
-        if(weight<=0){height=distance<Reach+Step*2?66:0;return;}
+        if(weight<=0){height=distance<Reach+Step*2?66:0;return 0;}
         double stone=0, amp=6.0;
         for(int j=0;j<5;j++){
             double f=(1<<j)/56.0;
@@ -146,10 +148,22 @@ public static class Bruna
         double ravine=Noise((x+102*u+40*v)/95,(z+86*fan)/95,148);
         double channel=Ease((.21-Math.Abs(ravine-.47))/.18);
         double crown=1990+13*Math.Sin(3*a-1.8)+10*Math.Sin(7*a+.3)+6*Math.Cos(13*a)+stone;
+        // Differential collapse of the rim, strongest above the western
+        // slide. The highest surviving rock remains at the surveyed summit.
+        double flutes=Ease((.14-ridge-.25*stone)/1.2);
+        double breach=Ease((Math.Cos(a-3.05)-.936)/.064);
+        crown-=(16*flutes+31*breach)*Ease((2015-crown)/30);
         if(s<0){
-            // A broken crater rim, a talus bench and a younger vent on the northwestern floor.
+            // The crater wall breaks into radial ribs and two dipping ledges.
+            // Keep the new talus outside the vent and spillway.
             double baseH=1760+14*u+stone*.55+3*v;
-            height=Mix(baseH,crown,Ease((r-73)/(lip-73)));
+            double wall=Sat((r-73)/(lip-73));
+            double ledge=wall+.046*Math.Sin(4*a+wall)+.04*v;
+            double scarp=.81*Ease(wall)+.10*Ease((ledge-.29)/.13)+.09*Ease((ledge-.69)/.11);
+            double inner=Ease((1-wall)/.15);
+            double rib=15*ridge+18*(Noise(x/54,z/54,170)-.5)+stone-5*flutes;
+            height=Mix(baseH,crown,Mix(Ease(wall),scarp,inner))
+                  +4*wall*(1-wall)*inner*rib;
             // The young rim is broken open to the southeast. The eroded
             // notch and the incandescent spill share a direction and width.
             double ex=x+56, ez=z+28, radius=Math.Sqrt(ex*ex+ez*ez);
@@ -173,13 +187,17 @@ public static class Bruna
             // The pass follows the older cone. Keep the big post-eruption
             // spurs off it and restore the small ribs and gullies after grading.
             if(distance<Reach){
+                double uncut=height;
                 double flank=Ease(rimDistance/60)*Ease((Reach-distance)/(Reach-65));
                 double contour=Profile((r-220)/(Radius(a)-220));
                 height=Mix(height,contour,.86*flank);
+                double exposed=Ease((distance-16)/20);
                 relief=flank*Ease((distance-8)/(23+16*fan))*
-                       (.43*stone+e*(13*ridge-channel*(1.6+3*fan)));
+                       ((.43+.21*exposed)*stone+e*(Mix(13,5+6*fan,exposed)*ridge-channel*(1.6+3*fan)));
+                return uncut;
             }
         }
+        return height;
     }
     // Solve the whole road corridor together. Each free sample follows the
     // mean of its neighbours with a weak pull toward the eroded mountain.
@@ -201,9 +219,72 @@ public static class Bruna
             if(change<.001f) break;
         }
     }
+    static double Sample(float[] map,int n,double x,double z){
+        int i=Math.Max(0,Math.Min(n-2,(int)x)), j=Math.Max(0,Math.Min(n-2,(int)z));
+        int p=i+n*j;
+        double u=Sat(x-i),v=Sat(z-j);
+        return Mix(Mix(map[p],map[p+1],u),Mix(map[p+n],map[p+n+1],u),v);
+    }
+
+    // Diffuse on the material grid (6.75 m per cell). A zero border lies
+    // outside the survey. Smooth before routing so small pits don't trap
+    // all the runoff, and again after routing to widen the stream beds.
+    static void Blur(float[] map,int passes){
+        var tmp=new float[map.Length];
+        for(int pass=0;pass<passes;pass++){
+            for(int row=0;row<map.Length;row+=Tile)
+            for(int i=row+1;i<row+Tile-1;i++)
+                tmp[i]=.25f*(map[i-1]+2*map[i]+map[i+1]);
+            for(int i=Tile;i<map.Length-Tile;i++)
+                map[i]=.25f*(tmp[i-Tile]+2*tmp[i]+tmp[i+Tile]);
+        }
+    }
+
+    static float[] Drainage(float[] surface){
+        const double step=(N-1.0)/Tile;
+        int n=Tile*Tile;
+        var bed=new float[n];
+        var flow=new float[n];
+        var order=new int[n];
+        for(int i=0;i<n;i++){
+            bed[i]=(float)Sample(surface,N,(i%Tile+.5)*step,(i/Tile+.5)*step);
+            order[i]=i;
+            flow[i]=1;
+        }
+        Blur(bed,12);
+        // Accumulate in descending elevation order on the pre-road terrain.
+        // Split the catchment among downhill neighbours by the fourth power
+        // of grade, correcting for the longer diagonal step.
+        Array.Sort(order,(a,b)=>bed[a]==bed[b]?a.CompareTo(b):bed[b].CompareTo(bed[a]));
+        int[] dir={-1,1,-Tile,Tile,-Tile-1,-Tile+1,Tile-1,Tile+1};
+        var share=new float[8];
+        foreach(int i in order){
+            if(i<Tile || i>=n-Tile || i%Tile==0 || i%Tile==Tile-1 || bed[i]<95) continue;
+            float sum=0;
+            for(int k=0;k<8;k++){
+                float drop=Math.Max(0,bed[i]-bed[i+dir[k]]);
+                float slope2=drop*drop*(k<4?1:.5f);
+                share[k]=slope2*slope2;
+                sum+=share[k];
+            }
+            if(sum>0) for(int k=0;k<8;k++)flow[i+dir[k]]+=flow[i]*(share[k]/sum);
+        }
+        for(int i=0;i<n;i++){
+            // Keep the sulphur deposits on the crater floor exposed.
+            double dx=Left+Step*step*(i%Tile+.5)-X, dz=Top+Step*step*(i/Tile+.5)-Z;
+            double mask=Ease((bed[i]-100)/130)*Ease((Math.Sqrt(dx*dx+dz*dz)-105)/65);
+            // Old flows vary in hardness. Erosion exposes more basalt on
+            // the friable stretches and leaves breaks on the welded parts.
+            double exposure=.53+.34*Noise(dx/123,dz/123,166)+.21*Noise(dx/29,dz/29,167);
+            flow[i]=(float)(Ease((Math.Log(flow[i])-2.4)/3.8)*mask*exposure);
+        }
+        Blur(flow,2);
+        return flow;
+    }
+
     // R,G: big-endian height in 1/32 m, B: distance to the centreline
     // in eighth metres, A: replacement weight over the existing landscape.
-    static byte[] Field(string folder){
+    static byte[] Field(string folder,out float[] runoff){
         Road();
         double len=0,grade=0,next=0;
         var d=new float[N*N]; var road=new float[N*N];
@@ -237,6 +318,7 @@ public static class Bruna
         P last=route[route.Count-1];
         Console.WriteLine("Road {0:F0} m. Max grade {1:F3}. Ends {2:F1} {3:F1} {4:F1}",len,grade,last.x,last.h,last.z);
         byte[] field=new byte[N*N*4];
+        var surface=new float[N*N];
         var ground=new float[N*N];
         var detail=new float[N*N];
         var influence=new float[N*N];
@@ -265,7 +347,7 @@ public static class Bruna
                     width=Math.Min(width,Math.Max(0,apron+4.625));
                 }
                 double relief,rimDistance;
-                Mountain(x-X,z-Z,width,out h,out w,out relief,out rimDistance);
+                surface[idx]=(float)Mountain(x-X,z-Z,width,out h,out w,out relief,out rimDistance);
                 detail[idx]=(float)relief;
                 if(width<Reach){
                     // Fix the pavement and rail footings. A fractional cell
@@ -281,21 +363,38 @@ public static class Bruna
                     h=Mix(deck,h,free*(1-a)/(1-free*a));
                     w=Mix(w,1,Ease((150-width)/126));
                 }
+                d[idx]=(float)width;
                 ground[idx]=(float)h;
                 field[4*idx+2]=(byte)Math.Min(255,Math.Round(8*width));
                 field[4*idx+3]=Byte(w);
             }
         });
+        runoff=Drainage(surface);
         Grade(ground,influence);
+        const double texels=(double)Tile/(N-1);
         for(int i=0;i<ground.Length;i++){
-            int elev=(int)Math.Round(Math.Max(0,Math.Min(2047,ground[i]+detail[i]))*32);
+            double h=ground[i]+detail[i];
+            if(h>110 && h<1970 && d[i]>33){
+                double flow=Sample(runoff,Tile,(i%N)*texels-.5,(i/N)*texels-.5);
+                // Channels deepen on the exposed flanks. Leave the graded
+                // banks, parking terrace, crater and island transition alone.
+                double dx=Left+Step*(i%N)-X, dz=Top+Step*(i/N)-Z;
+                double clear=Ease((d[i]-33)/55)*Ease((h-110)/220)*Ease((1970-h)/180);
+                clear*=Ease((Math.Sqrt(dx*dx+dz*dz)-250)/95)*field[4*i+3]/255;
+                // Broken, dipping beds intersect the fall line. Thin ledges
+                // remain where harder layers resist the cut.
+                double tilt=.13*dx-.084*dz+53*Noise(dx/155,dz/155,168);
+                double beds=Noise((h+tilt)/26,(dx+.62*dz)/94,169);
+                h-=clear*((20+8*beds)*flow+7*(beds-.5));
+            }
+            int elev=(int)Math.Round(Math.Max(0,Math.Min(2047,h))*32);
             field[4*i]=(byte)(elev>>8); field[4*i+1]=(byte)elev;
         }
         return field;
     }
-    // Tileable lava clinker. Warped Voronoi joint distance,
-    // a vesicular crust, red oxidised clasts and ash fines are independent layers.
-    static byte[] Crust(){
+    // The blue channel covers the survey once. The other channels tile
+    // independently to give fine joints, oxidation and broken clinker.
+    static byte[] Crust(float[] runoff){
         byte[] tile=new byte[Tile*Tile*4];
         Parallel.For(0,Tile,j=>{
             for(int i=0;i<Tile;i++){
@@ -317,7 +416,7 @@ public static class Bruna
                 int k=4*(j*Tile+i);
                 tile[k]=Byte(clinker);
                 tile[k+1]=Byte(.53*oxide+.28*shade+.19*grain);
-                tile[k+2]=Byte(.42*grain+.38*fines+.2*Hash(i,j,73));
+                tile[k+2]=Byte(runoff[j*Tile+i]);
                 tile[k+3]=Byte(fissure);
             }
         });
@@ -326,8 +425,9 @@ public static class Bruna
     public static void Bake(string folder){
         using(var file=File.Create(Path.Combine(folder,"bruna.vgeo")))
         using(var raw=new DeflateStream(file,CompressionLevel.Optimal)){
-            var field=Field(folder); raw.Write(field,0,field.Length);
-            var crust=Crust(); raw.Write(crust,0,crust.Length);
+            float[] runoff;
+            var field=Field(folder,out runoff); raw.Write(field,0,field.Length);
+            var crust=Crust(runoff); raw.Write(crust,0,crust.Length);
         }
     }
 }

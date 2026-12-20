@@ -8,16 +8,22 @@ The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its
 
 Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Keep them together when packaging a release.
 
-- `bruna.vgeo` contains a raw DEFLATE stream of two RGBA8 images. The 2305 × 2305 field has 3 m spacing from (−7140, 108). RG stores height in 1/32 m units, B stores the distance to the pass in eighths of a metre, widened to cover the turnaround and parking apron and A blends into the old island. The 1024 × 1024 material stores clinker relief, oxidation, grit and joint coverage.
+- `bruna.vgeo` contains a raw DEFLATE stream of two RGBA8 images. The 2305 × 2305 field has 3 m spacing from (−7140, 108). RG stores height in 1/32 m units, B stores the distance to the pass in eighths of a metre, widened to cover the turnaround and parking apron and A blends into the old island. The 1024 × 1024 material stores clinker relief, oxidation, drainage and joint coverage.
 - `bruna.route` is the pass centreline in x, height, z order. The map, radar, streamed guardrails and test driver share this survey. The pass is a dead end for player vehicles. Commuters stay on the ring.
 
-`engine/volcano.cpp` and `shaders/volcano.glsl` apply the field before the existing highway shelf so that the ring owns the join. Scene bindings 81 and 82 hold the grid and the repeating material. Read the grid at level zero and decode the linearly filtered height bytes together. Both tyre contact and terrain patches follow the same road cut. The rock and plant placement tests reserve the shoulders.
+`engine/volcano.cpp` and `shaders/volcano.glsl` apply the field before the existing highway shelf so that the ring owns the join. Scene bindings 81 and 82 hold the grid and the packed rock material. Read the grid at level zero and decode the linearly filtered height bytes together. Both tyre contact and terrain patches follow the same road cut. The rock and plant placement tests reserve the shoulders.
 
 The `[volcano]` tests check the crater, water datum, road continuity, grades and crossfall. With the vehicle test driver, `VIBE_TEST_DRIVE=road:bruna:9:2387:2411` follows a bend starting at survey point 2387. The arguments are target speed in metres per second, first station and exclusive end station.
 
+## Erosion on Bruna
+
+The [bake](../../tools/volcano/Bruna.cs) traces runoff on the cone before the road cuts. Each cell passes its accumulated water to lower neighbours in proportion to the fourth power of the downhill grade. Variations in rock hardness interrupt the channels. The bake lowers the exposed ground along them, preserving the shoulders, lookout and summit. The inner crater has a broken rim, two ledges and fans of loose rock above the vent.
+
+The [ground shader](../../shaders/volcanic_ground.glsl) samples the blue channel once across the 6912 m survey. Each texel covers 6.75 m. It uses this map to darken exposed basalt in the gullies. The other three channels repeat at several scales. The fine detail blends three projections using the surface normal so it follows steep rock faces. Rebuild terrain shaders when updating the channel layout. Bump the Bruna key in `ui_map.cpp` after a change to the elevation survey so cached relief is regenerated.
+
 ## Bruna pass
 
-The [terrain generator](../../tools/volcano/Bruna.cs) narrows the middle of the cone while holding the rim, ring road and lookout at their original elevations. The pass follows the same bends, recessed by up to 8 m below the new contour profile. The 1.8% crossfall drains toward both shoulders.
+The [terrain generator](../../tools/volcano/Bruna.cs) narrows the middle of the cone while holding the summit, ring road and lookout at their original elevations. The pass follows the same bends, recessed by up to 8 m below the new contour profile. The 1.8% crossfall drains toward both shoulders.
 
 During the bake, the pavement, rail footings, parking terrace and turnaround fix the height of the ground. Between them a screened Laplace solve balances the surrounding terrain against the four neighbouring heights at each grid point. This gives adjacent switchbacks a continuous slope. The influence fades toward the crater lip and the outer edge of the grading area. Small gullies and rock ridges return beyond the shoulders. The game loads the finished field.
 

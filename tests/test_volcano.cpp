@@ -73,6 +73,35 @@ TEST_CASE("Bruna: broken lava flows add blocks and smaller fragments on all thre
     CHECK(boulders>100);
 }
 
+TEST_CASE("Bruna: exposed basalt follows the eroded channels", "[volcano]") {
+    using namespace volcano;
+    const auto& pixels=textures();
+    REQUIRE(pixels.size()==field_bytes+4*tile*tile);
+    const auto runoff=[&](int i,int j) {
+        return pixels[field_bytes+4*(j*tile+i)+2];
+    };
+    constexpr float pitch=spacing*(side-1)/tile;
+    float channel_depth=0, divide_depth=0;
+    int channels=0, divides=0;
+    for (int j=0;j<tile;j+=3) for (int i=0;i<tile;i+=3) {
+        const float u=left+(i+.5f)*pitch, v=top+(j+.5f)*pitch;
+        const auto p=sample(u,v);
+        if (p.weight<1 || p.height<280 || p.height>1750 || p.road<31) continue;
+        // A straight slope cancels. A gully sits below the mean elevation
+        // of points one channel width away, even on a steep face.
+        const float w=4*pitch;
+        const float depth=.25f*(sample(u-w,v).height+sample(u+w,v).height+
+                                  sample(u,v-w).height+sample(u,v+w).height)-p.height;
+        if (runoff(i,j)>190) { channel_depth+=depth; ++channels; }
+        if (runoff(i,j)<32) { divide_depth+=depth; ++divides; }
+    }
+    REQUIRE(channels>1000);
+    REQUIRE(divides>1000);
+    CAPTURE(channels,divides,channel_depth,divide_depth);
+    CHECK(channel_depth/channels>divide_depth/divides+3.f);
+    CHECK(runoff(int((x-left)/pitch),int((z-top)/pitch))==0);
+}
+
 TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather into the island", "[volcano]") {
     using namespace volcano;
     REQUIRE(textures().size() == field_bytes + 4*tile*tile);
