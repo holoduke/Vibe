@@ -13,6 +13,7 @@
 #include "engine/render_plan.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/bloom.h"
+#include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_pipelines.h"
 
@@ -296,7 +297,7 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
         pc_data.dst_extent = glm::vec4(dst_ext.width, dst_ext.height,
                                        1.0f / float(dst_ext.width),
                                        1.0f / float(dst_ext.height));
-        // VIBE_NAN_SHOW=1: a pixel that is not a finite number (NaN, inf) is shown red instead of being dropped - in the lit picture before the TAA (taa.frag) and in the bloom's source (bloom_down.frag).
+        // VIBE_NAN_SHOW=1: a pixel that is not a finite number (NaN, inf) is shown red instead of being dropped - in the lit picture before the TAA (taa.frag) and in the bloom's source (bloom_down.frag). Since 2026-12-19 the TAA pass does not run with an SDK upscaler and bloom reads the upscaler's output there: hunt a NaN of the lit picture with fsr2_enabled = 0.
         static const float nan_show = std::getenv("VIBE_NAN_SHOW") ? 1.0f : 0.0f;
         pc_data.params = glm::vec4(param_x, param_y, nan_show, 0.0f);
         vkCmdPushConstants(cmd, bloom_->pipeline_layout,
@@ -314,8 +315,17 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
 
     // 1. Downsample chain. Mip 0 reads from history at render_extent_;
     // subsequent mips read the previous bloom mip.
+    // (With an SDK upscaler mip 0's source is the upscaler's OUTPUT, at the display's size: post.cpp
+    //  rewrite_compose_image_bindings. The taps keep stepping in render texels, and each is a bilinear
+    //  read of 2x2 display pixels: down to 50 % render scale they are at most 2 display pixels apart
+    //  and no display pixel is skipped. Below it - FSR 2 goes down to 40 % - the step is held at 2
+    //  display pixels (ext0), or a one-pixel light would fall between the taps on some frames and its
+    //  glow flicker.)
+    const VkExtent2D ext0 = !compose_->external() ? render_extent_
+        : VkExtent2D{ std::max(render_extent_.width, swapchain_extent_.width / 2u),
+                      std::max(render_extent_.height, swapchain_extent_.height / 2u) };
     for (int m = 0; m < levels; ++m) {
-        VkExtent2D src_ext = (m == 0) ? render_extent_ : bloom_->mip_extents[m - 1];
+        VkExtent2D src_ext = (m == 0) ? ext0 : bloom_->mip_extents[m - 1];
         if (m > 0) {
             vkinit::transition_image_mip(cmd, bloom_->image,
                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,

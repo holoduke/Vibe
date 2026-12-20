@@ -18,6 +18,22 @@ The render thread reuses lamp scratch buffers and skips the night list during da
 
 `PartCullState::cache_mesh` in `render/mesh_part_cull.cpp` serves both single parts and repeated object prototypes. Each vertex/index buffer pair has one entry and one queued copy. Failed index reservations return the vertex range. Under pressure, the first failure in a frame schedules retirement of stale entries. Ranges stay unavailable until in-flight draws have finished. The frame thread owns this state while workers prepare the independent sun visibility list.
 
+## Frame safety rules
+
+Two frames overlap on the GPU, so the CPU never writes a buffer that the previous frame may still read. These rules follow from that.
+
+- **Uniform data goes through the upload ring.** `upload()` in `render/frame_upload.cpp` stages a write in the current frame slot and the GPU copies it at the start of the frame, after the previous frame's readers. The ring is open only inside `draw()`, between `begin_frame_uploads` and `flush_frame_uploads`. Code that runs in the game update keeps a CPU copy and a dirty flag and stages it from `draw()`. The region table at scene binding 49 does this: `regions_update` fills `RegionState::table` and `regions_stage_table` uploads it. A buffer that receives such copies needs `TRANSFER_DST` usage.
+- **The terrain BLAS is refitted once a frame and only when traced.** `flush_pending_craters` copies each crater's vertices and marks the structure stale. It refits once after the loop, and only while `tlas_includes_terrain_blas()` holds (mesh terrain). With the raymarched terrain nothing traces the structure, so it stays stale and is refitted in the frame mesh terrain is switched on.
+- **A TLAS build after an in-place BLAS refit waits for the refit.** The TLAS is built on the compute queue with no wait on the graphics queue. After a refit recorded in a frame's graphics commands, `submit_tlas_build` waits for submitted graphics frames and then builds the TLAS from nothing. That is one short wait per crater in mesh terrain mode.
+- **A function that rewrites the scene set or destroys something it references waits itself.** `refresh_material_sampler` calls `wait_gpu_frames_idle()` before rewriting the material arrays and destroying the old sampler. The wait costs nothing when the caller already waited.
+- **Only the frame thread submits.** `engine/queue_thread.h` records the thread that makes the device. `queue_thread::check` sits at every queue submit and present: `one_time_submit`, both frame submits, the loader frame, async mesh uploads, textures, sky, terrain chunks and car damage. A debug build asserts. Other builds, when `VIBE_CHECK_QUEUE_THREAD=1` is set, write the first offenders to the log file as `[queue-thread] ...` warnings and end the run with one line `[queue-thread-sum] wrong-thread submits: N`; a clean run shows N = 0.
+- **Device limits are checked at start-up.** `engine/device_limits.h` compares `maxUniformBufferRange` with the size of the scene block and `maxPushConstantsSize` with the 256-byte push blocks. `init_vulkan` logs both numbers and stops with a worded message on a device that is too small.
+- **The patch terrain's depth picture is its own.** `terrain_patches.cpp` draws with its own projection, where depth is `kNear / distance` and the clear value is 0, in reversed and standard depth builds alike. Its readers divide `kPatchNear` by the stored value. The `VIBE_REVZ` and `dz_std` rule applies to the scene's depth buffer only.
+
+A minimised window has no size, and `recreate_swapchain` waits for one. While a LAN session is live the wait wakes 30 times a second and runs `mp_update`, so a minimised host or client keeps its connection. The world itself stands still until the window returns.
+
+`tests/test_frame_safety.cpp` covers the limit check and the thread rule.
+
 ## Vulkan descriptors and validation
 
 `descriptor_layout.h` defines the deferred lighting bindings and counts the descriptors each pool needs, including all elements of texture arrays. Scene and deferred lighting share the weather shelter map at binding 66. Effects read depth at binding 29 in the depth read-only layout. After the layout transition, the wire overlay samples the same view at binding 80 in the shader read-only layout. Keep both writes together in `write_depth_copy_binding` when recreating the depth buffer.
@@ -781,6 +797,8 @@ waiting for the CPU: not done.
 4. trail_wind 0.25 to 0.3 in every view, also where nothing moves the air or the grass: a skip when no force has been
    near for a while, about 0.2 ms; it needs a "the field is at rest" test, so only with care.
 5. On the upscaler paths the TAA pass still runs for the bloom's input: 0.11 ms, left.
+   (2026-12-19: gone - bloom reads the upscaler's output, see "Anti-aliasing, bloom source, exposure and grade"
+   at the end of this page.)
 
 ## Levels of detail, grouping, streaming and the woods' culling: measured, one cause fixed (2026-12-07)
 
@@ -1249,3 +1267,82 @@ of round 2 (no geometry). Dusk in rain, close up: after, the stones duller and n
   pre-pass and the world pass (world_render.cpp `gunfx_bits`); not in the shadows or the ray tracing. A casing tinkles at
   its first two touches within 18 m. (4) Soldiers fire `Gun::Soldier`: three long prongs (a flash hider), a shorter tongue,
   a tracer every 3rd round.
+
+## Anti-aliasing, bloom source, exposure and grade
+
+From a read-only review of the last passes of the frame. **Nothing of this round was seen running**: the AMD test
+machine was unreachable all session and the game may not be started on the main PC. What stands here is built, passes
+the unit tests and was checked by reading and by the shaders' reflected layouts - no picture, no GPU time. Every item
+says how it is switched, so that a look can be taken before it is relied on.
+
+- **The frame's order is one order for every resolve** (`frame.cpp` `record_lighting_and_upscale`, "ONE ORDER FOR EVERY
+  RESOLVE"): sky fill -> cloud layer -> sun shafts -> the resolve (built-in TAA or an SDK upscaler) -> bloom from the
+  resolved picture. `prefill` = the finished picture goes into the resolve: always for FSR 2 / FSR 3 / DLSS (as before),
+  and for the built-in TAA when its projection carries the sub-pixel offset. Without the offset the TAA keeps its old
+  order (TAA first, compose rebuilds the sky from depth), and so does TAAU.
+- **Bloom reads the resolved picture** (`post.cpp` `rewrite_compose_image_bindings`, the write of
+  `bloom_->down_sets[s][0]`): with an SDK upscaler bloom's first level samples the upscaler's output - the picture compose
+  shows, with the real sky, the cloud layer and the shafts in it. Before, the whole TAA pass ran on those paths only to
+  feed bloom (0.11 ms measured on 2026-12-06), and it ran before the sky fill, so bloom saw the placeholder sky colour.
+  The TAA pass and its parameter upload are not run at all on those paths now. The first level still steps in render
+  texels, each tap a bilinear read of 2x2 display pixels: down to 50 % render scale no display pixel is skipped; below it
+  (FSR 2 goes down to 40 %) the step is held at 2 display pixels (`run_bloom_chain` `ext0`), or a one-pixel light would
+  fall between the taps on some frames. `VIBE_NAN_SHOW` lost its TAA half on those paths (the pass does not run): hunt a
+  NaN of the lit picture with `fsr2_enabled = 0`. **To look at**: the glow round the sun and bright cloud edges - the sun's disc and the sky are in bloom's source
+  for the first time (each tap is capped at 6 and `bloom_threshold` applies as before).
+- **The built-in TAA can anti-alias** (`taa.frag`, `temporal_history.glsl`, `world_render.cpp` `compute_frame_view`,
+  `engine/upscale_inputs.h`). What was wrong: the projection's sub-pixel offset was off by default, and when switched on the
+  motion vectors still carried the difference of two frames' offsets (it was taken out for the SDK upscalers only), so a
+  standing pixel "moved" up to a pixel a frame and lost its history; the history weight was 0.306 whatever the history
+  held; and compose rebuilt the sky from the jittered depth. Now, with `taa_jitter_enabled = 1`:
+  - the offset is Halton (2, 3) over 16 frames at `taa_jitter_strength` (1 = the full pixel; `upscale_inputs::jitter_ndc`,
+    one function for the TAA and the upscalers), and `FrameView::motion_jitter` is set on every path: no motion vector
+    carries it, the TAA's own reprojection of the sky included;
+  - a history that lies INSIDE the box of this frame's 5x5 neighbourhood weighs 0.9 (`history_base_weight`,
+    `kInBoxHistory`); half a box diagonal outside it is back at `taa_history_blend` (0.306), and every rejection that was
+    there applies unchanged on top: the motion fade (none from 3.5 px a frame, `history_motion_fade`), the confidence
+    term, the depth disocclusion test, the water term. Inside the box a history cannot show as a ghost - it is a colour
+    this frame has there;
+  - the history is read with a Catmull-Rom filter (five bilinear taps): at 0.9 a plain bilinear read between texels
+    blurs a slow pan more each frame. At a texel centre it is that texel exactly;
+  - the sky is in the colour before the resolve (`prefill`) and is resolved like every other pixel (stars and cloud edges
+    would hop with the offset otherwise).
+  **It is OFF by default** (`taa_jitter_enabled = 0`): the owner's rule is "no ghosting, ever", and a temporal change
+  needs a strafe / turn run looked at, which could not be made. With the switch off the built-in TAA's picture is the
+  one it was. To judge it: upscaler off (`fsr2_enabled = 0`), `render_scale = 1`, `taa_jitter_enabled = 1`; stand still
+  (edges of roofs, wires, the horizon), then strafe and turn past a near object in front of a far one and past the
+  weapon in the hand. Only the built-in TAA reads these keys; the owner's machines resolve with DLSS / FSR 3.
+  Tests: `tests/test_render_streaming.cpp` "TAA history weighs 0.9 only inside the neighbourhood box ..." (the shader's
+  own functions, compiled as C++), `tests/test_upscale_inputs.cpp` "the sub-pixel sequence ...".
+- **Auto exposure is on at 0.5** (`auto_exposure_strength`; the metering is the histogram of "Post effects after the
+  reference game" above, unchanged). What the target does, from `exposure.comp`: the castle by day meters exposure 1; a
+  view twice as bright gets target 0.5, applied 0.5^0.5 = 0.71; a dark scene is lifted by at most one stop (applied 1.41),
+  and the scenes between the day and the deep dark are held slightly under 1 by the dark-scene curve (0.7 at half the
+  day's average, applied 0.84) - night stays night; indoors the indoor term lowers it further (`exposure_indoor`). New:
+  what is applied (target ^ strength) never passes two stops either way, whatever the slider says. Adaptation is calmer:
+  `exposure_speed_up` 0.7 (half-way in 1.4 s), `exposure_speed_down` 1.4 (0.7 s) - were 1.2 / 3.0. `VIBE_LOG_EXPOSURE=<s>`
+  logs avg / target / exposure. An existing settings file gets these defaults too: `settings_version` 5
+  (`engine/settings_migrate.h`) drops `auto_exposure_strength`, `grade_vibrance`, `exposure_speed_up`, `exposure_speed_down`
+  and `taa_jitter_strength` from an older file - but only where the file still holds the old default (the rows' `was`), so a
+  slider set by hand is kept. **To look at**: a bright doorway seen from a dark room (pumping), sunlit snow and the
+  open sea (how much darker), night away from lamps.
+- **Vibrance 0.3** (`grade_vibrance`, was 0.931): the grade's last step is `mix(grey, colour, 1 + vibrance x (1 - chroma)
+  x 0.8)` - at 0.931 every muted colour got up to 74 % more saturation on top of the fitted curve, at 0.3 up to 24 %.
+  The AgX curve (`tonemap_mode = 1`) was to be compared side by side; without pictures that was not done and the default
+  curve is unchanged.
+- **The grade's numbers and the sky's motion are in the per-frame block** (`compose.frag` `u_exposure.grade`, `grade2`,
+  `sky_prev0..2`; written in `frame.cpp` `begin_frame_commands` with the rest of that block; `river_data::compose_offset`
+  592 -> 672). Both push-constant blocks are full at 256 bytes: the grade rode in `pc.viewport.xy` six bits a value
+  (vibrance in steps of 0.016, saturation 1.005 became 1.0) and the sky's last view-projection in three fields the sky
+  fill does not use. `pc.viewport.xy` is the size again. Checked: the block's reflected offsets in `compose.frag.spv` /
+  `sky_fill.frag.spv` (grade 592, grade2 608, sky_prev 624 / 640 / 656, river 672) against the C++ struct's
+  `static_assert`.
+- **Not done, and why**:
+  - *A reactive / transparency mask for FSR 3* (`fsr3.cpp` passes none). The plan: copy the scene colour before
+    `render_fx`, let the SDK's `ffxDispatchDescUpscaleGenerateReactiveMask` compare it with the colour after the effects
+    and glass (before the sky fill, or the whole sky counts as "changed"), hand the result to `reactive`; water needs a
+    pass of its own from the G-buffer's water mark for `transparencyAndComposition`. Not written: it is a new SDK call
+    and two new images on the path the AMD machine uses by default, that machine is strict about resource states (a wrong
+    depth view lost the device there before), and it could not be run once.
+  - *Grass wind motion vectors as the default* (`VIBE_GRASS_WIND_MOTION`): the item asks for a look under the temporal
+    upscaler first; none could be taken. Still opt-in.

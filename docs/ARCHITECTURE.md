@@ -12,6 +12,11 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-19. [Frame safety rules](systems/rendering.md#frame-safety-rules) cover staged uniform writes, the terrain BLAS refit after craters, the frame thread's ownership of the queues, start-up device limits and a minimised LAN host.
+- 2026-12-19. [Lighting under trees](renderer_acceleration.md#lighting-under-trees) lets wind-swayed vegetation keep its bounce-light cache cell and lists the ray savings that still need measuring.
+- 2026-12-19. [Tree ray shapes in video memory](systems/performance.md#tree-ray-shapes-in-video-memory) covers compacting the vegetation's ray-tracing structures and holding the bare-branch shapes only in winter.
+- 2026-12-19. [Anti-aliasing, bloom source, exposure and grade](systems/rendering.md#anti-aliasing-bloom-source-exposure-and-grade) covers the one frame order for every resolve, bloom from the upscaler's output, the built-in TAA's sub-pixel offset (off until it was seen moving), auto exposure at 0.5, vibrance 0.3 and the grade in the per-frame block. Not seen running: the test machine was unreachable.
+
 - 2026-12-19. [Eye contact in third person](systems/characters.md#eye-contact-in-third-person) covers how pedestrians, guards and multiplayer avatars follow the player's eyes as the camera moves.
 
 - 2026-12-19. [Gannet Rock moorings](systems/places.md#gannet-rock-moorings) covers wave-driven hulls, line tension, fenders and moving deck contacts.

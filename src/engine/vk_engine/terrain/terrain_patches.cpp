@@ -185,8 +185,13 @@ void VulkanEngine::init_terrain_patches() {
         cfg.cull = VK_CULL_MODE_BACK_BIT;
         cfg.depth_test = true;
         cfg.depth_write = true;
-        cfg.own_depth = true;                       // (its own projection, reversed since it was made)
-        cfg.depth_compare = VK_COMPARE_OP_GREATER;  // reversed depth: see render_terrain_patch_depth
+        // NOT the scene's depth, and not subject to VIBE_REVZ / dz_std: this pass has a depth picture and a
+        // projection of its own (update_terrain_patches: rel_proj, depth = kNear / distance - the far end at 0
+        // with no far plane), in a reversed AND in a standard-depth build alike. Its readers undo exactly
+        // that (kPatchNear / z in terrain_rm_heightfield.glsl, terrain_rm_main_water.glsl, hiz_build.comp
+        // mode 2), so GREATER here and the 0 clear below are right in both builds. Do not turn them round.
+        cfg.own_depth = true;
+        cfg.depth_compare = VK_COMPARE_OP_GREATER;
         cfg.vbindings = { b0 };
         cfg.vattrs = { a0, a1 };
         tp_->pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
@@ -549,7 +554,7 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
     vkinit::transition_image_aspect(cmd, tr_->lr_depth_image, VK_IMAGE_LAYOUT_UNDEFINED,
                                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     VkClearValue clear{};
-    clear.depthStencil.depth = 0.0f;                // reversed depth: 0 = nothing
+    clear.depthStencil.depth = 0.0f;                // 0 = nothing: the pass's own depth (kNear / distance), in every build - see its pipeline
     VkRenderingAttachmentInfo depth_att{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .pNext = nullptr,

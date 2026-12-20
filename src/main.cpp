@@ -1,5 +1,6 @@
 #include "engine/crash_handler.h"
 #include "engine/log.h"
+#include "engine/queue_thread.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/player/animlab.h"
 #include "game/mesh_pack.h"
@@ -174,6 +175,7 @@ int main(int argc, char** argv) {
     }
 
     if (rc != 0 && vibe::crash::start_again()) return 3;      // (the driver was not back yet: a new copy has been started - crash_handler.h)
+    vibe::queue_thread::report_at_end();      // (only with the check on: engine/queue_thread.h)
     vibe::log::info("Vibe shutdown");
     vibe::log::close();
     return rc;

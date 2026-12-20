@@ -10,6 +10,7 @@
 #include "engine/world_places.h"
 
 #include "engine/log.h"
+#include "engine/queue_thread.h"
 
 #include <glm/glm.hpp>
 #include <glm/geometric.hpp>
@@ -1107,6 +1108,7 @@ void rebuild_chunk_vertices(VkDevice device, VmaAllocator alloc, VkQueue queue,
         .commandBufferCount = 1, .pCommandBuffers = &cb,
         .signalSemaphoreCount = 0, .pSignalSemaphores = nullptr,
     };
+    queue_thread::check("terrain chunk submit");
     vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE);
     vkQueueWaitIdle(queue);
     vkDestroyCommandPool(device, pool, nullptr);

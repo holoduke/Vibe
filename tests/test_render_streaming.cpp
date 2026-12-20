@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include "engine/clipmap_scroll.h"
 #include "engine/face_morph_cache.h"
@@ -21,8 +22,10 @@ namespace temporal {
 using glm::abs;
 using glm::length;
 using glm::max;
+using glm::mix;
 using glm::smoothstep;
 using glm::vec3;
+using glm::vec4;
 namespace reversed {
 constexpr float DZ_CLEAR = 0.f;
 #include "../shaders/temporal_history.glsl"
@@ -48,6 +51,52 @@ TEST_CASE("Temporal history distinguishes silhouettes from distant coplanar surf
     CHECK(reversed::history_confidence(hi, hi, hi, hi) == 1.f);
     CHECK(reversed::history_confidence(hi, lo, lo, lo) < .16f);
     CHECK(reversed::history_confidence(hi, lo, lo, hi * 8.f) == 1.f);
+}
+
+// The built-in TAA with the sub-pixel offset on (taa.frag): the weight of the history as the shader
+// multiplies it together - base (0.9 inside the box) x motion fade x confidence.
+TEST_CASE("TAA history weighs 0.9 only inside the neighbourhood box and never in fast motion", "[renderer][taa]") {
+    using namespace temporal::reversed;
+    const glm::vec3 lo(0.f), hi(1.f);
+    const float base = 0.306f, in_box = 0.9f;
+    // a history `gap` half box diagonals outside the box (0 = inside), moving `px` pixels a frame
+    auto weight = [&](float box_weight, float gap, float px) {
+        const glm::vec3 clipped = hi;
+        const glm::vec3 history = hi + glm::vec3(gap * 0.5f);      // (half the diagonal of the unit box is 0.866 = |(0.5, 0.5, 0.5)|)
+        const float b = box_weight > 0.f ? history_base_weight(base, box_weight, history, clipped, lo, hi) : base;
+        return b * history_motion_fade(px) * history_confidence(history, clipped, lo, hi);
+    };
+    // standing still, the history inside this frame's neighbourhood: the high weight (edges add up)
+    CHECK(weight(in_box, 0.f, 0.f) == Catch::Approx(0.9f));
+    CHECK(history_base_weight(base, in_box, glm::vec3(0.4f), glm::vec3(0.4f), lo, hi) == Catch::Approx(0.9f));
+    // half a box diagonal outside: no more than the plain weight ...
+    CHECK(weight(in_box, 0.51f, 0.f) <= base + 1e-6f);
+    // ... and from there on exactly what it was before the rule (a shadow that moved, the weapon in the hand)
+    for (float g = 0.51f; g < 4.f; g += 0.25f)
+        CHECK(weight(in_box, g, 0.f) == Catch::Approx(weight(0.f, g, 0.f)).margin(1e-6));
+    CHECK(weight(in_box, 2.1f, 0.f) == Catch::Approx(base * 0.15f).margin(1e-4));
+    // motion: all of it under half a pixel a frame, none from 3.5 pixels - in the box or not
+    CHECK(weight(in_box, 0.f, 0.4f) == Catch::Approx(0.9f));
+    CHECK(weight(in_box, 0.f, 3.5f) == 0.f);
+    CHECK(weight(in_box, 0.f, 20.f) == 0.f);
+    // more gap or more motion never means more history
+    float last = 1.f;
+    for (float g = 0.f; g < 3.f; g += 0.1f) { const float a = weight(in_box, g, 0.f); CHECK(a <= last + 1e-6f); last = a; }
+    last = 1.f;
+    for (float m = 0.f; m < 5.f; m += 0.25f) { const float a = weight(in_box, 0.f, m); CHECK(a <= last + 1e-6f); last = a; }
+    // a base above the box weight is never lowered by the rule
+    CHECK(history_base_weight(0.95f, in_box, hi, hi, lo, hi) == Catch::Approx(0.95f));
+    // The Catmull-Rom read of the history: at a texel centre it is that texel (a still picture is
+    // not filtered at all), the weights always add up to 1, and half-way it is the symmetric cubic.
+    const glm::vec4 w0 = history_cubic_weights(0.f);
+    CHECK(w0.x == 0.f); CHECK(w0.y == 1.f); CHECK(w0.z == 0.f); CHECK(w0.w == 0.f);
+    for (float f = 0.f; f <= 1.f; f += 0.125f) {
+        const glm::vec4 w = history_cubic_weights(f);
+        CHECK(w.x + w.y + w.z + w.w == Catch::Approx(1.f).margin(1e-6));
+    }
+    const glm::vec4 wh = history_cubic_weights(0.5f);
+    CHECK(wh.x == Catch::Approx(-0.0625f)); CHECK(wh.y == Catch::Approx(0.5625f));
+    CHECK(wh.z == Catch::Approx(0.5625f)); CHECK(wh.w == Catch::Approx(-0.0625f));
 }
 
 TEST_CASE("Shelter scrolling reuses the same physical cell and never leaves old stripes", "[renderer][terrain]") {

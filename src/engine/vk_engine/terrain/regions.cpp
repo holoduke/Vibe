@@ -6,6 +6,7 @@
 //   regions_update()            once a frame: which tiles the index files list within reach,
 //                               one file read at a time on a worker, slots freed out of reach,
 //                               the loaded set published (CPU: region::set_active; GPU: the table)
+//   regions_stage_table()       the table -> the GPU, with the frame's uploads (never written in place)
 //   record_region_uploads()     a read (or edited) tile -> its layer, one a frame
 //   regions_ground_changed()    tells what stands on the ground that a tile came, went or changed
 //   regions_brush* / _menu      the terrain brush on region tiles; new tile; the test shapes
@@ -114,7 +115,7 @@ void VulkanEngine::init_regions() {
     VkBufferCreateInfo bci{};
     bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bci.size = sizeof(region::GpuTable);
-    bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;     // (a copy's target: regions_stage_table)
     VmaAllocationCreateInfo bac{};
     bac.usage = VMA_MEMORY_USAGE_AUTO;
     bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
@@ -158,6 +159,17 @@ void VulkanEngine::destroy_regions() {
     if (S.image) vmaDestroyImage(allocator_, S.image, S.alloc);
     S.ubo = VK_NULL_HANDLE; S.sampler = VK_NULL_HANDLE; S.view = VK_NULL_HANDLE; S.image = VK_NULL_HANDLE;
     S.ubo_map = nullptr;
+}
+
+// The table the shaders read (scene binding 49), when the loaded set changed: through the frame's upload
+// ring, as the scene block goes (frame_upload.cpp) - the copy runs on the GPU after the frame before this
+// one has finished reading. Called in draw() while the ring is open, before flush_frame_uploads.
+void VulkanEngine::regions_stage_table() {
+    if (!rg_ || !rg_->ubo || !rg_->table_dirty) return;
+    RegionState& S = *rg_;
+    upload(S.ubo, 0, &S.table, sizeof(S.table), S.ubo_map);
+    vmaFlushAllocation(allocator_, S.ubo_alloc, 0, VK_WHOLE_SIZE);      // (for the direct write of a ring that is not open; nothing to do otherwise)
+    S.table_dirty = false;
 }
 
 // A read or edited tile goes into its layer: one a frame (526 KB), with the frame's other uploads.
@@ -468,10 +480,10 @@ void VulkanEngine::regions_update() {
         }
         S.cur.place_windows(chart, serial, cam);
         region::set_active(std::make_shared<region::ActiveSet>(S.cur));
-        region::GpuTable T;
-        region::fill_gpu(S.cur, T);
-        std::memcpy(S.ubo_map, &T, sizeof(T));
-        vmaFlushAllocation(allocator_, S.ubo_alloc, 0, VK_WHOLE_SIZE);
+        // (the GPU's copy: with this frame's uploads - regions_stage_table. Written here, into the mapped buffer,
+        //  the frame still on the GPU could read a table half of the old set and half of the new.)
+        region::fill_gpu(S.cur, S.table);
+        S.table_dirty = true;
         S.rebuild = false;
     }
     // 5. Tell what stands on the ground.

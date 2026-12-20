@@ -35,6 +35,10 @@ struct VulkanEngine::RegionState {
     VkBuffer       ubo = VK_NULL_HANDLE;
     VmaAllocation  ubo_alloc = nullptr;
     void*          ubo_map = nullptr;
+    // The table as the CPU last made it. regions_update() runs before the frame's upload ring is open, and the
+    // frame still on the GPU reads the buffer: it is staged with the frame's other uploads (regions_stage_table).
+    region::GpuTable table;
+    bool           table_dirty = false;
     // One tile is copied to its layer per frame, through a staging buffer per frame in flight.
     VkBuffer       stage[kFrameOverlap]{};
     VmaAllocation  stage_alloc[kFrameOverlap]{};

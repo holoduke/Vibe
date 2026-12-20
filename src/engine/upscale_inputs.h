@@ -16,6 +16,7 @@
 //   - the sub-pixel offset in render pixels: -jitter * 0.5 * size on both axes, for all of them.
 //     (FSR 2 had +: it never settled.)
 #include <cmath>
+#include <cstdint>
 
 namespace vibe::upscale_inputs {
 
@@ -33,6 +34,35 @@ constexpr V2 jitter_pixels(float jitter_x, float jitter_y, float render_w, float
 constexpr V2 fsr_history_uv(V2 uv, V2 engine_motion, V2 scale, float render_w, float render_h) {
     return { uv.x + engine_motion.x * scale.x / render_w, uv.y + engine_motion.y * scale.y / render_h };
 }
+
+// THE SUB-PIXEL OFFSET ITSELF (2026-12-19: moved here from compute_frame_view so it can be tested).
+// Halton (2, 3), centred: every frame the projection is moved by up to half a render pixel, `phases`
+// frames long, then again. In NDC, to add to proj[2][0] and proj[2][1]; strength 1 = the full pixel.
+constexpr float halton(int base, int index) {
+    float f = 1.0f, r = 0.0f;
+    while (index > 0) { f /= float(base); r += f * float(index % base); index /= base; }
+    return r;
+}
+constexpr V2 jitter_ndc(uint64_t frame, int phases, float strength, float render_w, float render_h) {
+    const int idx = int(frame % uint64_t(phases > 0 ? phases : 1)) + 1;
+    return { (halton(2, idx) - 0.5f) * 2.0f * strength / render_w,
+             (halton(3, idx) - 0.5f) * 2.0f * strength / render_h };
+}
+// How long the sequence is for an SDK upscaler: 8 x (display / render)^2, so that every OUTPUT pixel is
+// covered (1.0x = 8 frames, 0.67x = 18, 0.5x = 32), within 8 .. 64. The built-in TAA uses 16.
+inline int jitter_phases(float display_w, float render_w) {
+    const float ratio = display_w / (render_w > 1.0f ? render_w : 1.0f);
+    const int n = int(std::ceil(8.0f * ratio * ratio));
+    return n < 8 ? 8 : (n > 64 ? 64 : n);
+}
+// The built-in TAA moves the projection only when it is the pass that resolves the frame (`plain_taa`:
+// the compose source is TAA - not TAAU, whose compose branch rebuilds the sky from this frame's depth).
+constexpr bool taa_jitter_on(bool enabled, float strength, bool plain_taa) {
+    return enabled && strength > 0.0f && plain_taa;
+}
+
+// (How much the built-in TAA's history weighs once the offset is on: shaders/temporal_history.glsl
+//  history_base_weight, tested as GLSL in tests/test_render_streaming.cpp.)
 
 // A CAMERA CUT: the eye is somewhere else altogether this frame (travel to another site, a respawn, the
 // launch into another chart) - the upscaler must start its history again (`reset`) instead of blending

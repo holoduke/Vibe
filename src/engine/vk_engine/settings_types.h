@@ -77,7 +77,11 @@ struct RtSettings {
         // ratio so dark interiors lift while bright outdoor pixels seen
         // through a doorway over-expose into bloom. Strength 0 = off,
         // 1 = full eye-adaptation, ~0.5 = stylised (the default).
-        float auto_exposure_strength = 0.0f;
+        // (2026-12-19: on, 0.5. The metering is exposure.comp's histogram: the day's target is
+        //  exposure 1 by calibration, a dark scene is lifted by at most one stop and lowered by at
+        //  most three, and what is APPLIED is that to the power of this strength and never more
+        //  than two stops either way - at 0.5: -1.5 .. +0.5 stops. Night stays night.)
+        float auto_exposure_strength = 0.5f;
         // Physical sky (Hillaire 2020): 1 = atmosphere LUT sky + aerial
         // perspective, 0 = HDRI panorama. intensity scales sky radiance,
         // aerial_scale stretches haze distances (game scale vs real km).
@@ -716,6 +720,8 @@ struct RtSettings {
         // ZERO-motion-vector ones (camera-attached viewmodel; shadows/GI on
         // static floor pixels). 0.3 keeps light still-frame denoising while
         // cutting the ghost trail dramatically.
+        // (2026-12-19, jitter on: this stays the weight of a history that lies OUTSIDE this
+        //  frame's neighbourhood box; inside the box it weighs 0.9 - taa.frag kInBoxHistory.)
         // Temporal upsample (TAAU). When true, a second temporal pass runs
         // after TAA: samples LR history bilinearly, reprojects a native-
         // resolution prev frame, neighborhood-clamps to kill ghosts.
@@ -840,12 +846,17 @@ struct RtSettings {
 
         // Sub-pixel Halton jitter on the projection matrix → TAA accumulates
         // sub-pixel samples → supersampled/SSAA-quality edges over ~16 frames.
-        // Default OFF: without per-pixel motion vectors, jitter inherently
-        // causes mild edge-flicker that variance clipping can only mostly
-        // hide. Toggle on if you want the smoother-edge supersampled look
-        // and accept some shimmer in exchange.
+        // Only the built-in TAA reads these (an SDK upscaler always gets the full offset).
+        // 2026-12-19: the path is complete - the motion vectors are per pixel and no longer carry
+        // the offset, the sky is in the colour before the resolve, a history inside the
+        // neighbourhood box weighs 0.9 (taa.frag) - and without the offset the built-in TAA never
+        // anti-aliases an edge. STILL OFF: it was written while the test machine was unreachable
+        // and no picture of it exists, moving or still. The owner's rule is "no ghosting, ever":
+        // switch it on here only after a strafe / turn run was looked at (docs/systems/
+        // rendering.md "Anti-aliasing, bloom source, exposure and grade"). The strength is the full pixel so
+        // that the switch alone is enough.
         bool  taa_jitter_enabled = false;
-        float taa_jitter_strength = 0.0f;
+        float taa_jitter_strength = 1.0f;
 
         // Post-TAA unsharp mask in compose.frag. Counteracts the soft look
         // taa.frag's à-trous spatial filter introduces. 0 disables; 0.55 is
@@ -899,7 +910,8 @@ struct RtSettings {
         // Colour grading (compose.frag, after the tonemap).
         float grade_temperature = 0.003f;   // -1 cool .. +1 warm
         float grade_saturation  = 1.005f;   // 0 grey .. 2
-        float grade_vibrance    = 0.931f;   // boosts muted colours only
+        float grade_vibrance    = 0.3f;     // boosts muted colours only (was 0.931: on top of the fitted curve's own
+                                            // saturation every muted green and blue went up by up to 74 % - now 24 %)
         float grade_split_tone  = 0.333f;   // teal shadows / warm highlights
         float film_grain        = 0.166f;
         float vignette_strength = 0.346f;
@@ -910,8 +922,10 @@ struct RtSettings {
         int   agx_look = 1;                // AgX path: day saturation / shadow gain, the night look
         float exposure_comp_ev = 0.0f;     // manual exposure compensation (stops), with or without auto exposure
         float exposure_indoor = 1.0f;      // indoor term of the metering (0 off .. 1 the reference's 0.5-1.5 stops)
-        float exposure_speed_up = 1.2f;    // adaptation toward a brighter picture (1/s, exp2)
-        float exposure_speed_down = 3.0f;  // toward a darker picture
+        // (calm, 2026-12-19 with auto exposure on by default: half of the way in 1.4 s toward brighter and
+        //  in 0.7 s toward darker - a bright doorway crossing the view of a dark room does not pump)
+        float exposure_speed_up = 0.7f;    // adaptation toward a brighter picture (1/s, exp2)
+        float exposure_speed_down = 1.4f;  // toward a darker picture
         float ltm_strength = 0.5f;         // local tone mapping (exposure fusion), 0 = off
         float glare_strength = 1.0f;       // star / streak sprites on very bright pixels, 0 = off
         float motion_blur = 0.25f;          // translation / object motion blur strength, 0 = off

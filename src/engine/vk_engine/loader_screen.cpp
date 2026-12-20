@@ -562,6 +562,7 @@ void VulkanEngine::loader_frame_() {
         .commandBufferInfoCount = 1, .pCommandBufferInfos = &cmd_info,
         .signalSemaphoreInfoCount = 1, .pSignalSemaphoreInfos = &signal,
     };
+    queue_thread::check("loader frame submit");
     VIBE_VK_CHECK(vkQueueSubmit2(graphics_queue_, 1, &submit, frame.render_fence), "loader: vkQueueSubmit2");
 
     // Loader-frame present — same proxy-aware path as the gameplay one.

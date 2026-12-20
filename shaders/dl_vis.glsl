@@ -11,6 +11,7 @@
 #define DL_VIS_GLSL
 #include "tower_sun.glsl"
 #include "lighting_budget.glsl"
+#include "canopy_reuse.glsl"
 #include "people_quality.glsl"
 
 // A lit pixel's surface, as the rays need it.

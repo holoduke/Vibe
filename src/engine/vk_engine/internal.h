@@ -136,6 +136,7 @@ struct PushConstants {
 
 // (struct SceneUBO, the per-frame scene block: vk_engine/scene_ubo.h - included only by the files that name its fields)
 struct SceneUBO;
+extern const uint32_t kSceneUboBytes;      // sizeof(SceneUBO), for who does not include it (helpers.cpp; the start-up check of the device's limits)
 // Materials at the water and the sea's surface switches (water_wet.cpp): fills water_wet / water_grid.
 void water_wet_fill(SceneUBO& d);
 const glm::vec4* hw_junction_scene();      // (highway_field.cpp: four vec4 a junction, highway::kJnMax of them, in the chart's coordinates)

@@ -179,6 +179,7 @@ VkFence submit_texture(VkDevice device, VkQueue queue, const VkCommandBuffer* co
     VkFence fence{};
     VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     vk_check(vkCreateFence(device,&ci,nullptr,&fence),"texture fence");
+    queue_thread::check("texture submit");
     const auto rc=vkQueueSubmit(queue,1,&si,fence);
     if (rc!=VK_SUCCESS) {
         vkDestroyFence(device,fence,nullptr);

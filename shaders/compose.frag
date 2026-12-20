@@ -35,6 +35,12 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     vec4 solar;        // xyz real sun in the camera chart, w rotation of the home meridian
     vec4 daylight;     // rgb sunlight before local attenuation, w conversion to sky illuminance
     vec4 skylight;     // daytime sky fill before local twilight and weather
+    // The per-frame parameters that do not fit the push constants (both blocks are full at 256
+    // bytes; until 2026-12-19 the grade rode in pc.viewport.xy six bits a value and the sky's
+    // motion in three fields the sky fill does not use). Written with the rest (frame.cpp).
+    vec4 grade;        // x: white balance -1 cool .. +1 warm, y: saturation 0 .. 2, z: vibrance 0 .. 1, w: frame number mod 64 (grain, dither)
+    vec4 grade2;       // x: split toning 0 .. 1, y: film grain 0 .. 1, z: vignette 0 .. 1
+    vec4 sky_prev0; vec4 sky_prev1; vec4 sky_prev2;   // last frame's view-projection, columns 0 .. 2, the two frames' sub-pixel offsets taken out (the sky's motion: sky fill)
     RiverTable river;
 } u_exposure;
 // Mip 0 of the bloom chain (Karis-prefiltered downsample → upsample). The
@@ -724,10 +730,10 @@ void main() {
     vec2 uv = gl_FragCoord.xy * pc.viewport.zw;
     vec3 dir = view_ray(uv);
     // Where this piece of sky was on screen last frame (the camera turned):
-    // last frame's view-projection applied to the direction (frame.cpp packs
-    // its columns 0..2 into three fields this variant does not use).
+    // last frame's view-projection applied to the direction (its columns 0..2,
+    // in the per-frame block: u_exposure.sky_prev*).
     {
-        vec4 pclip = pc.bloom_params * dir.x + pc.sharpen_params * dir.y + pc.brush_indicator * dir.z;
+        vec4 pclip = u_exposure.sky_prev0 * dir.x + u_exposure.sky_prev1 * dir.y + u_exposure.sky_prev2 * dir.z;
         outSkyMotion = pclip.w > 1e-6 ? uv - (pclip.xy / pclip.w * 0.5 + 0.5) : vec2(0.0);
     }
     vec3 sky_rad = scene_sky(dir, uv);
@@ -1345,19 +1351,13 @@ void main() {
     mapped = clamp((mapped - 0.5) * contrast + 0.5, 0.0, 1.0);
     mapped = pow(mapped, vec3(1.0 / gamma_v));
 
-    // ---- Colour grading (display-linear). Controls are packed four 6-bit
-    // values per float in pc.viewport.xy (see frame.cpp). ----
-    vec4 gA, gB;
-    {
-        float a = pc.viewport.x, b = pc.viewport.y;
-        gA = vec4(mod(a, 64.0), mod(floor(a / 64.0), 64.0), mod(floor(a / 4096.0), 64.0), floor(a / 262144.0));
-        gB = vec4(mod(b, 64.0), mod(floor(b / 64.0), 64.0), mod(floor(b / 4096.0), 64.0), floor(b / 262144.0));
-    }
-    float g_temp  = gA.x / 62.0 * 2.0 - 1.0;
-    float g_sat   = gA.y / 62.0 * 2.0;
-    float g_vib   = gA.z / 62.0;
-    float g_frame = gA.w;
-    float g_split = gB.x / 62.0, g_grain = gB.y / 62.0, g_vig = gB.z / 62.0;
+    // ---- Colour grading (display-linear). The controls are in the per-frame block
+    // (u_exposure.grade / grade2, frame.cpp), as the numbers they are. ----
+    float g_temp  = u_exposure.grade.x;
+    float g_sat   = u_exposure.grade.y;
+    float g_vib   = u_exposure.grade.z;
+    float g_frame = u_exposure.grade.w;
+    float g_split = u_exposure.grade2.x, g_grain = u_exposure.grade2.y, g_vig = u_exposure.grade2.z;
     {
         const vec3 kL = vec3(0.2126, 0.7152, 0.0722);
         // White balance: scale red against blue, luminance preserved.

@@ -94,6 +94,11 @@ void main() {
         // lift: Vibe's nights and rooms are lit to be seen; the reference's are physically dark)
         float target = pfx.d.expo3.w * 0.104 * exp2(stops) / ar;
         target = clamp(target, 1.0 / 8.0, 2.0);
+        // What compose applies is target ^ strength (post_fx.glsl pfx_exposure): never more than two
+        // stops either way, whatever the strength slider says (at the default 0.5 the clamp above
+        // is the tighter one: -1.5 .. +0.5 stops).
+        float lim = exp2(2.0 / max(pfx.d.expo.x, 0.05));
+        target = clamp(target, 1.0 / lim, lim);
         float e = pfx.d.exposure;
         if (pfx.d.valid < 0.5 || !(e == e) || e <= 0.0) {
             e = target;
