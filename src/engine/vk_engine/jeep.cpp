@@ -78,6 +78,7 @@
 #include "engine/tyre_brush.h"
 #include "engine/northbank_cars.h"
 #include "engine/northbank_surface.h"
+#include "engine/volcano.h"
 #include "engine/ramp_wall.h"
 #include "engine/driving_wheel.h"
 namespace vibe { bool circuit_driver_controls(); }
@@ -425,6 +426,24 @@ static bool line_route(const std::string& spec, std::vector<glm::vec4>& route) {
 // tower, hospital, shoreside/access, power_station/access, track/access ...): its centre line from its first point, the
 // whole of it or its first <metres>, at <m/s> (default 10). Needs no line number or chainage: it follows a rebake.
 static bool road_route(const std::string& spec, std::vector<glm::vec4>& route) {
+    // VIBE_TEST_DRIVE=road:bruna:<m/s>:<start station>:<end station>
+    if (spec.rfind("road:bruna",0)==0) {
+        const auto& road=volcano::route();
+        unsigned first=4, last=unsigned(road.size());
+        float speed=10;
+        std::sscanf(spec.c_str(),"road:bruna:%f:%u:%u",&speed,&first,&last);
+        route.clear();
+        // The driver measures braking and look-ahead in 3 m intervals.
+        // Survey stations are about 8 m apart. Carry the remainder across bends.
+        float next=0;
+        for (size_t i=first;i+1<road.size() && i+1<last;++i) {
+            const float length=glm::distance(road[i],road[i+1]);
+            for (;next<length;next+=3.f)
+                route.emplace_back(glm::mix(road[i],road[i+1],next/length),speed);
+            next-=length;
+        }
+        return route.size()>=4;
+    }
     if (spec.rfind("road:", 0) != 0) return false;
     const size_t c = spec.find(':', 5);
     const std::string id = spec.substr(5, c == std::string::npos ? std::string::npos : c - 5);
@@ -3007,7 +3026,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 // (a DIRT road - highway::on_dirt, the quarry's haul road - is compacted earth: it grips and rolls as
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
                 const bool dirt = highway::on_dirt(g.x, g.z);
-                const bool hard = !dirt && (northbank::on_pavement(g.x,g.z) || g.y > nat + 0.15f);
+                const bool hard = !dirt && (northbank::on_pavement(g.x,g.z) || g.y > nat + 0.15f ||
+                    (globe::current().home && volcano::sample(g.x,g.z).road < volcano::half_width));
                 if (dirt) kind = 4;
                 else if (!hard) {
                     gravel=northbank::gravel_at(g.x,g.z);

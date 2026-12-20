@@ -684,6 +684,7 @@ vec3 sample_sky(vec3 dir) {
 #include "water_history.glsl"
 #endif
 #include "terrain_rm_shading_helpers.glsl"   // Normal, terrain / grass shadows, road weights, ground material, reflection marches
+#include "volcanic_ground.glsl"
 #include "terrain_rm_ground_relief.glsl"   // the open ground close up: hummocks, worn earth, dry mud, mole hills, burrows, outcrops
 #include "terrain_rm_water.glsl"   // Water: flow, normals, foam pattern, ripples
 #include "water_level.glsl"   // the water's level: the datum, the sea 1 m under it, the river falling between (wl_at)
@@ -966,6 +967,7 @@ void main() {
 #include "terrain_rm_main_light.glsl"   // main(), continued: direct light: the sun's shadows (terrain, objects, clutter), ambient occlusion, sky light
 #undef RM_PART
 #include "terrain_rm_main_gi.glsl"   // main(), continued: bounce light (path-traced GI), the lamps and other local lights, the final colour
+    if (!water_only) col += brunaHeat(pos,t);
 #include "terrain_rm_main_fog.glsl"   // main(), continued: the ground fog (ray-marched) and the haze of distance
     // The castle floor brushes are 0.5 m thin slabs sitting ~5 cm above
     // plateau height. terrain_raymarch traces the FBM (which is mixed

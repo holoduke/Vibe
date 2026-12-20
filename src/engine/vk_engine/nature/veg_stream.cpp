@@ -34,6 +34,7 @@
 #include "engine/world_places.h"
 #include "engine/vk_initializers.h"
 #include "engine/highway.h"
+#include "engine/volcano.h"
 #include "engine/road_surface.h"
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
@@ -737,7 +738,8 @@ void VulkanEngine::wv_nf_poll() {
                         float hwd = 1e9f;
                         if (hw_cut) {
                             const glm::dvec2 hh = hw_rg.on ? hw_rg.to_home(glm::dvec2(double(ox + float(i)), double(oz + float(j)))) : glm::dvec2(double(ox + float(i)), double(oz + float(j)));
-                            hwd = highway::distance(float(hh.x), float(hh.y));
+                            hwd = std::min(highway::distance(float(hh.x), float(hh.y)),
+                                           volcano::sample(float(hh.x),float(hh.y)).road);
                         }
                         if (!cut_road.empty() || !cut_boxes.empty() || hwd < 12.0f) {
                             const float x = ox + float(i), z = oz + float(j);
@@ -753,6 +755,9 @@ void VulkanEngine::wv_nf_poll() {
                             }
                             p[3] = (unsigned char)(keep * 255.0f + 0.5f);
                         }
+                        // The grass texture packs elevations up to 192 m.
+                        // A blade rooted any higher would appear inside a cliff.
+                        if (h >= 191.99f) p[3] = 0;
                         if (p[3] == 255 && !mown_boxes.empty()) {
                             const float x = ox + float(i), z = oz + float(j);
                             for (const glm::vec4& b : mown_boxes)

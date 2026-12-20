@@ -29,6 +29,7 @@ add_executable(vibe_tests
     test_foot_height.cpp
     test_door.cpp
     test_terrain_keep.cpp
+    test_volcano.cpp
     test_npc.cpp
     test_walk_path.cpp
     test_medic.cpp

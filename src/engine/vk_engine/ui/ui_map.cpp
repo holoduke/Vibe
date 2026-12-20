@@ -38,6 +38,7 @@
 #include "engine/cpu_prof.h"
 #include "engine/globe.h"
 #include "engine/highway.h"
+#include "engine/volcano.h"
 #include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/net/net.h"
@@ -177,6 +178,7 @@ uint64_t world_signature(float sea) {
     auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
     auto mixf = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); mix(u); };
     mixf(sea);
+    mix(0x4252554e4101ull);  // Bruna elevation and pass
     const int n = highway::ready() ? int(highway::line_count()) : -1;
     mix(uint64_t(n + 7));
     int loop = -1, access = -1;
@@ -214,6 +216,22 @@ void gather(MapState& M, float sea) {
             r.box = glm::vec4(lo, hi);
             extent.push_back(lo); extent.push_back(hi);
             M.roads.push_back(std::move(r));
+        }
+        // The summit pass is cut into the height grid. Its surveyed centreline
+        // belongs on both maps, but it is not a through route for traffic.
+        if (const auto& points = volcano::route(); points.size() >= 2) {
+            MapRoad pass;
+            pass.cls = wm::RoadClass::Lane;
+            pass.width_m = 2.f*volcano::half_width;
+            glm::vec2 lo(1e9f), hi(-1e9f);
+            for (const auto& q : points) {
+                const glm::vec2 p(q.x,q.z);
+                pass.p.push_back(p);
+                lo = glm::min(lo,p); hi = glm::max(hi,p);
+            }
+            pass.box = glm::vec4(lo,hi);
+            extent.push_back(lo); extent.push_back(hi);
+            M.roads.push_back(std::move(pass));
         }
         // highways drawn last (on top at a junction)
         std::stable_sort(M.roads.begin(), M.roads.end(), [](const MapRoad& a, const MapRoad& b) { return int(a.cls) > int(b.cls); });

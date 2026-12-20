@@ -50,6 +50,7 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[kTextureCount];
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "volcanic_rock.glsl"
 
 #include "rock_sdf.glsl"
 #include "ground_fx.glsl"      // (VIBE_TEST_DEBRIS: gfx.lsd_fade.z)
@@ -159,6 +160,7 @@ void main() {
     }
     if (!plant) {
         albedo *= 1.0 - 0.5 * clamp(stone_cav, 0.0, 1.0);
+        albedo *= mix(vec3(1.),vec3(.70,.52,.45),brunaBare(wpos));
         // (the stain is the ground's own colour where the baked ground texture is read - the soil the stone
         //  lies in, with the stone's grain - a fixed brown beyond it: grey sand, green turf and red earth each
         //  leave their own on a stone)
@@ -174,7 +176,7 @@ void main() {
         // slope, its edge broken by the detail normal, kept off the raised grain's flanks).
         if ((int(gfx.rock.y + 0.5) & 8) != 0) {
             float hgt  = clamp(0.5 * dot(tex, vec3(0.333)) / max(dot(textureLod(u_albedo[7], vec2(0.5), 12.0).rgb, vec3(0.333)), 0.02), 0.0, 1.0);
-            float snow = 0.8 * smoothstep(0.5, 1.0, snow_summer(wpos.y, 0.5, N.z)) * (wpos.y > kSnowLowest ? stream_snow_clear(wpos.xz) : 1.0);      // (none along the stream: scene_ubo.glsl)
+            float snow = 0.8 * smoothstep(0.5, 1.0, brunaSnow(wpos,N.z)) * (wpos.y > kSnowLowest ? stream_snow_clear(wpos.xz) : 1.0);      // (none along the stream: scene_ubo.glsl)
             float rate = max(vRotSeed.x > 12.5 ? 0.17 : 0.0, snow);
             float dn   = (N.x - tex_n.x) + (N.z - tex_n.z);
             stone_acc  = ceil(clamp(rate - 1.0 + N.y - 4.0 * dn * dn * (1.0 - hgt), 0.0, 1.0));

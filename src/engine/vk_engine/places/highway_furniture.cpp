@@ -15,6 +15,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/highway.h"
+#include "engine/volcano.h"
 #include "engine/vk_engine/lane_edge.h"
 #include "engine/terrain.h"
 #include "engine/globe.h"
@@ -545,6 +546,10 @@ void make_stations(glm::vec3 base, float wl) {
     // The junction: the stations across the lane's mouth (the lane and its two rounded corners,
     // and a little more), and the stop sign.
     g_mouth.assign(g_st.size(), 0);
+    if (!volcano::route().empty()) {
+        for (size_t i=0;i<g_st.size();++i)
+            if (glm::distance(g_st[i].p,volcano::route().front()) < 15.f) g_mouth[i] = 3;
+    }
     g_signs.clear(); g_bays.clear();
     for (const highway::Junction& jn : highway::junctions()) {
         if (!jn.on || jn.kind == highway::Junction::kGap || jn.kind == highway::Junction::kEnd) continue;
@@ -798,6 +803,79 @@ void finish_piece(std::vector<game::LevelMesh>& out, game::LevelMesh& m, int tex
     if (m.idx.empty()) return;
     finish(m, tex, tint); m.emissive = glow;
     out.push_back(std::move(m));
+}
+
+// The outer shoulder of exposed sections on Mount Bruna. Each chunk
+// indexes a few hundred metres of survey. Draw and collide from exactly
+// the same endpoints, including before the mesh worker delivers a chunk.
+constexpr int kPassId = 5 << 20;
+constexpr size_t kPassSteps = 32;
+struct PassEdge { glm::vec3 a,b,out; bool marker; };
+struct PassRun {
+    glm::vec3 lo{1e8f}, hi{-1e8f};
+    std::vector<PassEdge> edges;
+    float distance(glm::vec3 p) const { return glm::length(p-glm::clamp(p,lo,hi)); }
+};
+const std::vector<PassRun>& pass_runs() {
+    static const auto runs = [] {
+        std::vector<PassRun> all;
+        const auto& road=volcano::route();
+        const glm::vec3 up(0,1,0);
+        // Keep the junction and turnaround open. Sample both verges to
+        // put the steel on drops and outside the sharper hairpins.
+        for (size_t i=6;i+6<road.size();i+=kPassSteps) {
+            PassRun r;
+            for (size_t j=i;j<i+kPassSteps && j+6<road.size();++j) {
+                const auto normal = [&](size_t k) {
+                    return glm::normalize(glm::cross(road[k+1]-road[k-1],up));
+                };
+                for (float side : {-1.f,1.f}) {
+                    const auto n0=normal(j)*side,n1=normal(j+1)*side;
+                    const auto n=glm::normalize(n0+n1);
+                    const auto mid=.5f*(road[j]+road[j+1]);
+                    const auto drop=mid+26.f*n;
+                    if (volcano::sample(drop.x,drop.z).height>mid.y-3.f &&
+                        glm::dot(normal(j+2)-normal(j-2),glm::normalize(road[j+1]-road[j]))*side<.38f) continue;
+                    const auto foot=[](glm::vec3 p) {
+                        p.y=volcano::sample(p.x,p.z).height;
+                        return p;
+                    };
+                    const auto a=foot(road[j]+5.47f*n0),b=foot(road[j+1]+5.47f*n1);
+                    r.lo=glm::min(r.lo,glm::min(a,b));
+                    r.hi=glm::max(r.hi,glm::max(a,b));
+                    r.edges.push_back({a,b,n,j%3==0});
+                }
+            }
+            if (!r.edges.empty()) all.push_back(std::move(r));
+        }
+        return all;
+    }();
+    return runs;
+}
+
+void build_pass_rail(size_t run, std::vector<game::LevelMesh>& meshes) {
+    game::LevelMesh metal, backing, amber;
+    const glm::vec3 up(0,1,0);
+    constexpr glm::vec2 rib[]={{.34f,.03f},{.4f,-.08f},{.47f,-.08f},{.54f,.01f},
+        {.61f,-.08f},{.68f,-.08f},{.74f,.03f}};
+    for (const auto& e : pass_runs()[run].edges) {
+        const auto along=glm::cross(up,e.out);
+        for (float f : {0.f,.5f}) {
+            const auto p=glm::mix(e.a,e.b,f)+.083f*e.out;
+            post(backing,p,along,e.out,.065f,.052f,-.28f,.79f);
+            if (e.marker && f==0.f) post(amber,p,along,e.out,.035f,.09f,.76f,.89f);
+        }
+        for (size_t i=1;i<std::size(rib);++i) {
+            const auto p=up*rib[i-1].x+e.out*rib[i-1].y,q=up*rib[i].x+e.out*rib[i].y;
+            const auto n=glm::normalize(glm::cross(e.b-e.a,q-p));
+            const auto face=glm::dot(n,e.out)>0.f?-n:n;
+            quad(metal,e.a+p,e.b+p,e.b+q,e.a+q,face);
+            quad(backing,e.a+p,e.b+p,e.b+q,e.a+q,-face);
+        }
+    }
+    finish_piece(meshes,metal,-2,{.54f,.555f,.55f});
+    finish_piece(meshes,backing,-2,{.24f,.27f,.27f});
+    finish_piece(meshes,amber,-1,{.99f,.41f,.04f},{.15f,.045f,.004f});
 }
 
 // Northbank's steel is streamed one continuous run at a time. Both sides
@@ -1056,7 +1134,8 @@ void road_probe_log(const std::function<float(float, float)>& drawn, const std::
 
 // The meshes of roadside chunk `id` (a stretch, a lane's wall, a cell of signs, a cell of the track's pieces).
 static void hw_build_chunk(int id, std::vector<game::LevelMesh>& lms, const globe::Ring& rg, const lane_edge::Ground& lane_ground) {
-    if (id >= kCircuitId) build_circuit_rail(size_t(id-kCircuitId),lms);
+    if (id >= kPassId) build_pass_rail(size_t(id-kPassId),lms);
+    else if (id >= kCircuitId) build_circuit_rail(size_t(id-kCircuitId),lms);
     else if (id >= kTrackId) roadside::track_cell_meshes(id - kTrackId, lms);
     else if (id >= kSignId) build_sign_cell(size_t(id - kSignId), lms, rg);
     else if (id >= kLaneId) lane_edge::build_stretch(size_t(id - kLaneId), lane_ground, lms);
@@ -1225,7 +1304,9 @@ void VulkanEngine::hw_objects_poll() {
     // Free: everything when home is left, otherwise what is beyond kFree.
     for (size_t k = 0; k < hw_chunks_.size();) {
         const int id = hw_chunks_[k].first;
-        if (id>=kCircuitId) {
+        if (id>=kPassId) {
+            if (!rechart && globe::current().home && pass_runs()[size_t(id-kPassId)].distance(eye)<860.f) { ++k; continue; }
+        } else if (id>=kCircuitId) {
             const auto& run=northbank::rails().runs[size_t(id-kCircuitId)];
             if (!rechart && globe::current().home && run.near_xz(eye,1150.f) && eye.y-run.hi.y<1400.f) { ++k; continue; }
         } else {
@@ -1261,6 +1342,16 @@ void VulkanEngine::hw_objects_poll() {
         if (!have) { want = int(c); best = d; }
     }
     if (globe::current().home) {
+        if (volcano::sample(eye.x,eye.z).weight>0.f || glm::distance(eye,glm::vec3(volcano::x,920.f,volcano::z))<3900.f) {
+            const auto& pass=pass_runs();
+            for(size_t i=0;i<pass.size();++i) {
+                const float d=pass[i].distance(eye);
+                if (d>=std::min(best,640.f)) continue;
+                const int id=kPassId+int(i);
+                if (std::any_of(hw_chunks_.begin(),hw_chunks_.end(),[&](const auto& ch){return ch.first==id;})) continue;
+                want=id; best=d;
+            }
+        }
         const auto& runs=northbank::rails().runs;
         for (size_t i=0;i<runs.size();++i) {
             const auto& run=runs[i];
@@ -1383,6 +1474,19 @@ void VulkanEngine::hw_chunk_remake(int want) {
 // 4 m of rail, turned along the road.
 void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) const {
     if (!globe::current().home) return;
+    if (glm::distance(at,glm::vec3(volcano::x,920.f,volcano::z))<3900.f+reach) {
+        for (const auto& run : pass_runs()) if (run.distance(at)<reach+2.f) {
+            for (const auto& e : run.edges) {
+                if (glm::distance(at,e.a)>reach+16.f) continue;
+                const auto d=.5f*(e.b-e.a);
+                for (float t : {.25f,.75f}) {
+                    const auto c=glm::mix(e.a,e.b,t)+glm::vec3(0,.48f,0)+.08f*e.out;
+                    out.push_back({c,glm::vec3(.18f,.46f+.5f*std::abs(d.y),.5f*glm::length(glm::vec2(d.x,d.z))+.06f),
+                                   std::atan2(d.x,d.z)});
+                }
+            }
+        }
+    }
     northbank::gate_boxes(at, reach, out);
     northbank::rails().nearby(at,reach,prop_break::session(),[&](const auto& box){out.push_back(box);});
     lane_edge::car_boxes(at, reach, out);          // (a narrow road's dry-stone wall: lane_edge.cpp)

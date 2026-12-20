@@ -505,6 +505,7 @@ add_library(vibe_core STATIC
     src/engine/globe.cpp
     src/engine/sector.cpp
     src/engine/region_tile.cpp
+    src/engine/volcano.cpp
     src/game/physics.cpp
     src/game/collision.cpp
     src/game/tri_collision.cpp

@@ -20,6 +20,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/tps.h"
+#include "engine/volcano.h"
 #include "engine/vk_engine/player/parachute_mesh.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include <span>
@@ -849,6 +850,41 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         if (fall < 0.004f) return;
         flash.billboard(p, std::max(r_world, d * px_ang * kGlowMinPx), cam_right, cam_up, tint * fall);
     };
+
+    // The vent seeps continuously. Individual steam volumes accelerate out
+    // of the throat, spread, then drift downwind. No persistent emitters.
+    const glm::vec3 vent(volcano::x-56.f,1770.f,volcano::z-28.f);
+    if (globe::current().home && glm::distance(eye,vent)<11000.f && !volcano::textures().empty()) {
+        const float night = env_->night >= 0.f ? env_->night : 1.f-glm::smoothstep(-2.f,14.f,rt_.sun_pitch_deg);
+        const float range = glm::distance(eye,vent);
+        const float vis = 1.f-glm::smoothstep(8000.f,11000.f,range);
+        // Long-term prevailing wind plus the local eddies near the vent.
+        const glm::vec3 drift = glm::vec3(235,0,131)*env_->wind_scale;
+        for (int i=0; i<17; ++i) {
+            const float phase = now/74.f+float(i)/17.f;
+            const float u = glm::fract(phase);
+            const float seed = 12.3f*i+4.1f*std::floor(phase);
+            const float w = u*u;
+            const float r = (18.f+121.f*u)*(.96f+.13f*std::sin(seed));
+            glm::vec3 p = vent + glm::vec3(13.f*u*std::sin(seed),574.f*(.44f*u+.56f*w),11.f*u*std::cos(seed))
+                             + drift*w + wind_vel_*(.55f*u*(1.f-u));
+            const float fade = vis*glm::smoothstep(0.f,.06f,u)*(1.f-glm::smoothstep(.59f,1.f,u));
+            psteam.push_back({p,r,1.14f,night,seed,(1.24f-.73f*u)*(.85f+.15f*std::cos(seed)),fade,u*10.f});
+        }
+        // Small intermittent bursts of hot ejecta following ballistic arcs.
+        if (range < 1800.f) {
+            for (int i=0; i<28; ++i) {
+                const float f = float(i);
+                const float cycle = now-9.f*std::floor(now/9.f);
+                const float dt = cycle-.05f*f;
+                const float speed = 16.f+13.f*glm::fract(f*.618034f);
+                if (dt<=0.f || dt>2.f*speed/9.81f) continue;
+                const float angle = 2.4f*f+std::floor(now/9.f);
+                glm::vec3 p = vent+glm::vec3(5.f*std::sin(angle),speed-4.905f*dt,5.f*std::cos(angle))*dt;
+                point_glow(p,.29f,1.f,370.f,glm::vec3(3.9f,.63f,.043f)*(1.f-glm::smoothstep(1.7f,4.7f,dt)));
+            }
+        }
+    }
 
     // Subpixel runway lenses need a stable screen footprint. Use the same
     // positions exported by Blender and let the existing depth test hide them.
