@@ -20,6 +20,7 @@
 #include "engine/net/net.h"
 #include "engine/world_places.h"
 #include "game/air_traffic.h"
+#include "engine/flight_coast.h"
 #include "engine/fn_part.h"
 
 #include <algorithm>
@@ -263,36 +264,9 @@ void VulkanEngine::tick_spacejet(float dt) {
     vibe::fn_part([&] {
     if (!Z.coast_ready) {
         Z.coast_ready = true;
-        std::vector<glm::vec2> pts;
-        for (const places::Place& p : places::home().all()) {
-            if (p.id == "home_tile") continue;
-            glm::vec2 c(0.0f);
-            if (p.has_at) c = glm::vec2(p.at.x, p.at.z);
-            else if (p.shape == places::Shape::Rect) c = glm::vec2(0.5f * (p.a.x + p.a.z), 0.5f * (p.a.y + p.a.w));
-            else if (p.shape == places::Shape::Disc) c = glm::vec2(p.a.x, p.a.y);
-            else continue;
-            pts.push_back(c);
-        }
-        pts.push_back(glm::vec2(0.5f * (airfield::kRwyX0 + airfield::kRwyX1), airfield::kRwyZ));
-        pts.push_back(glm::vec2(0.0f));                      // (the castle)
-        glm::vec2 lo(1e9f), hi(-1e9f);
-        for (const glm::vec2& p : pts) { lo = glm::min(lo, p); hi = glm::max(hi, p); }
-        game::air::Coast& C = Z.coast;
-        C.mid = 0.5f * (lo + hi);
-        float r = 0.0f;
-        for (const glm::vec2& p : pts) r = std::max(r, glm::distance(p, C.mid));
-        C.area_r = std::clamp(r, 1500.0f, 8000.0f);
-        C.d.assign(24, -1.0f);
-        int seas = 0;
-        for (int i = 0; i < 24; ++i) {
-            const glm::vec2 d = C.dir(i);
-            int wet = 0;
-            for (float s = 100.0f; s < 20000.0f; s += 50.0f) {
-                const glm::vec2 p = C.mid + d * s;
-                if (sample_terrain_height(p.x, p.y) < rt_.water_level - 1.0f) { if (++wet >= 8) { C.d[size_t(i)] = s - 350.0f; ++seas; break; } }
-                else wet = 0;
-            }
-        }
+        auto& C = Z.coast;
+        C = flight_coast(rt_.water_level,[&](float x,float z){return sample_terrain_height(x,z);});
+        const int seas = int(std::count_if(C.d.begin(), C.d.end(), [](float d){return d>=0.f;}));
         std::string sea_list;
         for (int i = 0; i < 24; ++i) if (C.d[size_t(i)] >= 0.0f) { char b[32]; std::snprintf(b, sizeof(b), " %d:%.0f", i * 15, double(C.d[size_t(i)])); sea_list += b; }
         log::infof("[jets] air traffic: the area's middle (%.0f, %.0f), radius %.0f m; the sea on %d of 24 bearings (deg:m)%s",
@@ -422,7 +396,22 @@ void VulkanEngine::tick_spacejet(float dt) {
     } else if (!sky && Z.following_sky) {
         Z.following_sky=false;
         Z.air_clock={};
-        for (auto& f:Z.flights) if (f.id & replica_id) f.dead=true;
+        // Continue from the last streamed transform. Keep the runway controller
+        // for aircraft at the field. En-route aircraft fly out along their
+        // present heading until the normal scheduler replaces the flight.
+        for (auto& f:Z.flights) if ((f.id & replica_id) && !f.dead) {
+            f.id=++Z.next_id;
+            if (f.home_base) continue;
+            glm::vec2 dir(f.fwd.x,f.fwd.z);
+            dir=glm::length(dir)>.01f ? glm::normalize(dir) : glm::vec2(1,0);
+            SpacejetState::Route r{};
+            r.id=f.id; r.kind=game::air::Kind::Patrol; r.speed=std::max(f.speed,90.f);
+            r.exit_dir=dir;
+            Z.routes.push_back(r);
+            f.cruise_alt=glm::clamp(f.pos.y-ground_h(f.pos.x,f.pos.z),180.f,2200.f);
+            choose_next(f);
+        }
+        Z.next_air_send=0;
     }
     const double now=net_ ? net_->session_ms() : 0.;
     if (sky) {

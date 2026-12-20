@@ -1,6 +1,7 @@
 // vibe_server: THE SERVER MODULE WITHOUT A GAME ROUND IT (src/server/server.h). No window, no Vulkan, no
 // sound or renderer. Use --listen for the live world and --crowd for loopback observers.
 //   vibe_server --listen <IPv4:port> [seconds]
+//   vibe_server --exercise <IPv4:port>
 //
 //   vibe_server [level file] [seconds=60] [clients=2] [realtime|mix]
 //
@@ -18,9 +19,11 @@
 // lights, one gate), steps it twenty times a second and makes every pretended client - each walks its own
 // circle - its packets exactly as the game's host does (ClientRep), takes them in on a Replica and prints
 // once a simulated second what each was told and the bytes. `realtime`: a second takes a second.
-// NOT YET IN THE LEVEL FILE (docs/ARCHITECTURE.md "The server module" says what each needs): the commuters'
-// lanes, the open land for the hikers, the ambulances', the lorries' and the aircraft's ways, the security
-// centre's roads, what people hear. They are still put together by the engine at start-up.
+// The live listener also assembles the island's traffic, fleets, aircraft and
+// harbour from the game assets. The offline benchmark uses just the level.
+#include "engine/island_traffic.h"
+#include "engine/highway.h"
+#include "engine/terrain.h"
 #include "server/level.h"
 #include "engine/vk_engine/server_world.h"
 #include "server/server.h"
@@ -81,10 +84,12 @@ struct Client {
 };
 }  // namespace
 
+int run_exercise(int argc,char** argv);
 int run_crowd(int argc, char** argv);
 int run_listener(int argc, char** argv, npc::World& world);
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--exercise") == 0) return run_exercise(argc,argv);
     if (argc > 1 && std::strcmp(argv[1], "--crowd") == 0) return run_crowd(argc, argv);
     // (a first argument that names a level file: the game's own level - server/level.h)
     const bool live = argc>1 && std::strcmp(argv[1],"--listen")==0;
@@ -104,6 +109,18 @@ int main(int argc, char** argv) {
         Level l; std::string why;
         if (!load_level(l, level_path)) { std::printf("%s is not a level of this version (write it again: VIBE_DUMP_LEVEL=%s with the game)\n", level_path, level_path); return 1; }
         if (!build_level(l, npcw, w, &why)) { std::printf("the level could not be built: %s (run from the game's folder)\n", why.c_str()); return 1; }
+        if (live) {
+            highway::build(l.water_level);
+            auto height=[water=l.water_level](float x,float z){return world_ground_height(x,z,water,9);};
+            npcw.set_ground(height,[height,water=l.water_level](float x,float z) {
+                if(height(x,z)<water+.35f || world_highway_distance(x,z)<9.f) return false;
+                const float dx=height(x+1.5f,z)-height(x-1.5f,z);
+                const float dz=height(x,z+1.5f)-height(x,z-1.5f);
+                return dx*dx+dz*dz<4.41f;
+            });
+            npc_commute_set(npcw,l.water_level);
+            npc_beach_cars_set(npcw);
+        }
         npcw.configure_town("",{},0); // Match the game census without writing a player save.
         npcw.populate(20261124u);          // (the game's own seed)
         course = level_road(l);

@@ -57,6 +57,7 @@
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/net/join_state.h"
+#include "engine/net/air_events.h"
 #include "engine/air_weapons.h"
 #include "engine/flight_model.h"
 #include <array>
@@ -90,7 +91,7 @@ using namespace airw;
 bool a_log() { static const bool b = std::getenv("VIBE_LOG_AIR") != nullptr; return b; }      // VIBE_LOG_AIR=1: the gun, bombs, flares, missiles, damage, the AA sites
 bool aa_hunt() { static const bool b = std::getenv("VIBE_AA_HUNT") != nullptr; return b; }    // VIBE_AA_HUNT=1: every players' aircraft in the air is the AA's target
 constexpr int kPlanes = aircraft::kCount;
-enum AirEv : uint32_t { EvGun = 1, EvBomb, EvFlares, EvMslLaunch, EvMslEnd, EvMslDecoy, EvPlaneHit, EvPlaneHp, EvHostile, EvAaDown };
+using enum net::AirEv;
 enum MslEnd : int { EndHit = 0, EndDecoyed = 1, EndLost = 2, EndGround = 3 };
 constexpr uint32_t kMslMark = 0xFFFE0000u;       // a SamMissile's target_id: ours (the low 16 bits: its key)
 constexpr float kAaHp = 45.0f;                   // an AA vehicle: 15 rounds of the gun, or a bomb within 18 m

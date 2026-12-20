@@ -80,6 +80,7 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
     }
     g.clients = clients;
     g.server.attach(npc);
+    if(npc && !npc->replica() && net.checkpoint_due()) net.send_checkpoint(srv().checkpoint(*npc));
     uint32_t from = 0;
     std::vector<uint8_t> m;
     while (net.take_snapshot_ack(from, m)) {
@@ -182,7 +183,7 @@ void srv_background(net::Session& net,npc::World* npc,float dt) {
     } else if (net.role()==net::Role::Host) {
         if (npc->replica()) {
             srv_host_gone();
-            if (!npc->resume_authority()) return;
+            if (!srv().take_over(*npc,net.take_checkpoint())) return;
         }
         std::vector<std::pair<uint32_t,server::Viewer>> clients;
         std::vector<server::PlayerIn> players;

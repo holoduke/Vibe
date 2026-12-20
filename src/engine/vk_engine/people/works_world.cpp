@@ -33,6 +33,7 @@
 #include "engine/vk_engine/state/regions.h"
 #include "engine/crater_shape.h"
 #include "engine/works_depot.h"
+#include "engine/service_sites.h"
 #include "engine/terrain.h"
 #include "engine/log.h"
 #include "engine/cpu_prof.h"
@@ -117,23 +118,8 @@ void VulkanEngine::works_tick(float dt, float fast) {
         npc::WorksSite S;
         S.bays = W.bays;
         S.gate = W.gate;
-        const auto& RP = highway::line_points(road);
-        S.road = RP[RP.size() > 5 ? RP.size() - 5 : 0];                  // (on the depot's road, 16 m outside the gate)
-        S.yard = glm::vec4(W.base.x - works_depot::kHalfX, W.base.z - works_depot::kHalfZ, W.base.x + works_depot::kHalfX, W.base.z + works_depot::kHalfZ);
-        // (2026-12-05: the recovery trucks' two bays - the free strip by the gate, facing the yard's far end: npc/works.h Tow)
-        for (const glm::vec2 o : { glm::vec2(-30.5f, 9.0f), glm::vec2(-26.0f, 9.0f) }) { const float x = W.base.x + o.x, z = W.base.z + o.y; S.tow_bays.push_back(glm::vec4(x, people_ground(x, z), z, 0.0f)); }
-        // (the roads: as the quarry's lorries are given them - quarry.cpp)
-        std::vector<npc::RoadGraph::LineIn> lines;
-        for (int li = 0; li < highway::line_count(); ++li) {
-            npc::RoadGraph::LineIn L;
-            L.pts = highway::line_points(li);
-            L.closed = li == 0;
-            const float w = highway::line_width(li);
-            L.lane = highway::line_is_ramp(li) ? 0.0f : w < 0.45f ? 1.5f : (w < 0.9f ? 1.4f : 1.9f);
-            L.half_w = 5.5f * w;
-            for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) { L.oneway = true; if (r >= 2) std::reverse(L.pts.begin(), L.pts.end()); }
-            lines.push_back(std::move(L));
-        }
+        service_sites::depot(S,W.base,road,[this](float x,float z){return people_ground(x,z);});
+        auto lines = service_sites::roads();
         auto sim = std::make_unique<npc::Works>();
         if (!sim->set_site(S)) { log::warnf("[works] the depot's bays are incomplete - no repair teams"); return; }
         sim->set_ground([this](float x, float z) { return people_ground(x, z); });

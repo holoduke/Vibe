@@ -139,6 +139,12 @@ public:
     // every remote player to the current render time.
     void update(double now, const PlayerState& local, bool allow_join = true);
 
+    // Discovery rooms keep a standby. Explicit listeners keep their fixed endpoint.
+    uint32_t standby() const;
+    bool checkpoint_due() const;
+    void send_checkpoint(std::vector<uint8_t> state);
+    std::vector<uint8_t> take_checkpoint();
+    bool take_correction(PlayerState& state);
     void send_event(Event e);                 // reliable, to everybody else; stamped with the session clock and a sequence number
     std::vector<Event> take_events();         // events whose moment the picture has reached (a shot: its shooter as shown - the present)
     // Traffic since start(): payload bytes and packets, for bandwidth figures.

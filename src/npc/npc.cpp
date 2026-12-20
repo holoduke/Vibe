@@ -1611,13 +1611,14 @@ bool World::walk_ahead(uint16_t id, WalkAhead& out, WalkStop* stop, float* lag) 
 }
 bool World::replica() const { return d_->is_replica; }
 
-bool World::resume_authority() {
+bool World::resume_authority(const std::vector<uint8_t>& checkpoint) {
     auto& w=*d_;
     if (!w.is_replica || w.suspended.empty()) return false;
+    const bool restored=!checkpoint.empty() && w.restore_handoff(checkpoint);
     w.agents.swap(w.suspended);
     w.is_replica=false;
     const auto& states=w.handoff.empty()?w.cur:w.handoff;
-    for (const auto& v:states) {
+    if(!restored) for (const auto& v:states) {
         if (v.id>=w.agents.size() || v.pos.y<=-19000.f || w.agents[v.id].kind!=v.kind) continue;
         auto& a=w.agents[v.id];
         a.pos=v.pos; a.yaw=v.yaw; a.speed=v.speed; a.pose=v.pose;

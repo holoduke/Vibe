@@ -172,6 +172,15 @@ void VulkanEngine::mp_update(float dt) {
     // frame, moved a car at 100 km/h back and forth by 6 - 13 cm on the other screen.
     net::change_chart(ls, globe::current(), true);
     net_->update(frame_clock_s_ > 0.0 ? frame_clock_s_ : glfwGetTime(), ls, !solo_event_active());
+    net::PlayerState adjust;
+    if (net_->take_correction(adjust) && !jumped && !ls.ride_key && player_.on_ground && !fly_mode_) {
+        adjust=net::local_position(adjust);
+        const glm::vec3 at(adjust.px,adjust.py,adjust.pz);
+        if(glm::distance(at,player_.position)<net::kTeleportDistance) {
+            player_.position=prev_player_position_=at;
+            player_.velocity={adjust.vx,adjust.vy,adjust.vz};
+        }
+    }
     // Retire the old connection before applying any replacement's first car.
     // Keep the parked pose and damage. Only the host takes over publishing it.
     const bool host = net_->role() == net::Role::Host;
@@ -776,7 +785,7 @@ void VulkanEngine::mp_sync_world(float dt) {
     if (!client) mp_->host_tgt_valid = false;
     // (2026-12-05 late: THIS MACHINE'S OWN WORLD. A client's settings file keeps what it had before the session -
     //  mp_world_swap_own puts it in place while the file is written - and it comes back when the session ends)
-    if (!client && mp_->own_valid) {
+    if (!client && !host && mp_->own_valid) {
         const net::WorldState& o = mp_->own;
         rt_.weather_enabled = o.weather_on != 0;
         if (rt_.weather_preset != o.preset) wx_last_preset_ = -2;

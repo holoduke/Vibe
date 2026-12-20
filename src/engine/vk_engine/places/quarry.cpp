@@ -25,6 +25,7 @@
 #include "engine/vk_engine/state/quarry.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/quarry.h"
+#include "engine/service_sites.h"
 #include "engine/terrain.h"
 #include "engine/log.h"
 #include "engine/cpu_prof.h"
@@ -231,40 +232,9 @@ void VulkanEngine::quarry_tick(float dt, float fast) {
         const int road = highway::quarry_road_line();
         if (road < 0) { log::warnf("[quarry] no haul road (highway.cpp build_quarry_road) - no lorries"); return; }
         auto G = [this](float x, float z) { return glm::vec3(x, people_ground(x, z), z); };
-        npc::QuarrySite S;
-        // THE YARD'S WAYS (engine/quarry.h; the model leaves them clear: tools/quarry/make_quarry.py LOAD,
-        // WEIGH, LANES): in along z 388 from the gate, round at the west end, east along z 400 to the
-        // loading bay at x -445; on over the weighbridge at x -363; out of the gate onto the road's out-lane.
-        for (glm::vec2 p : { glm::vec2(-343.0f, 388.6f), glm::vec2(-352.0f, 388.2f), glm::vec2(-420.0f, 388.0f), glm::vec2(-458.0f, 388.0f), glm::vec2(-466.0f, 389.5f),
-                             glm::vec2(-470.5f, 394.0f), glm::vec2(-466.0f, 398.5f), glm::vec2(-458.0f, 400.0f), glm::vec2(-450.0f, 400.0f), glm::vec2(-445.0f, 400.0f) })
-            S.in.push_back(G(p.x, p.y));
-        for (glm::vec2 p : { glm::vec2(-430.0f, 400.0f), glm::vec2(-400.0f, 400.0f), glm::vec2(-363.0f, 400.0f) }) S.out.push_back(G(p.x, p.y));
-        for (glm::vec2 p : { glm::vec2(-354.0f, 400.0f), glm::vec2(-347.0f, 398.5f), glm::vec2(-342.5f, 393.5f), glm::vec2(-341.5f, 391.4f) }) S.exit.push_back(G(p.x, p.y));
-        S.yard = glm::vec4(quarry::kYard[0], quarry::kYard[1], quarry::kYard[2], quarry::kYard[3]);
-        // THE DROPS: building works at the far end of the south highway, and a lay-by far out on the course
-        float len = 0.0f, lo = 0.0f, hi = 0.0f, st = 0.0f; int south = -1;
-        if (highway::south_highway(len, lo, hi, st, south) && south >= 0) S.drops.push_back(highway::line_points(south)[highway::line_points(south).size() - 12]);
-        // (2026-12-01: NOT the tower's side road any more - the owner: "lots of mine trucks near the four luxury
-        //  buildings, why is that?" - ten lorries queued and tipped sand in front of the houses. The second drop is a
-        //  lay-by far out on the course, 55 % of the way round from its start: open country.)
-        { const auto& P = highway::line_points(0); if (P.size() > 100) S.drops.push_back(P[size_t(double(P.size()) * 0.55)]); }
-        if (S.drops.empty()) S.drops.push_back(highway::line_points(0).front());
-        std::vector<npc::RoadGraph::LineIn> lines;
+        auto S = service_sites::quarry_site(G);
         int lane_li = -1;
-        for (int li = 0; li < highway::line_count(); ++li) {
-            npc::RoadGraph::LineIn L;
-            L.pts = highway::line_points(li);
-            L.closed = li == 0;
-            const float w = highway::line_width(li);
-            L.lane = highway::line_is_ramp(li) ? 0.0f : w < 0.45f ? 1.5f : (w < 0.9f ? 1.4f : 1.9f);
-            L.half_w = 5.5f * w;                                 // (the asphalt: 5.5 in a road's own measure - highway.h)
-            // (2026-12-01: a ramp is ONE-WAY, in its driving order - R4 and R3 are stored against it: highway.h ramp_line)
-            for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) { L.oneway = true; if (r >= 2) std::reverse(L.pts.begin(), L.pts.end()); }
-            // (a ONE-LANE road - the castle lane: the lorries keep 1.5 m right of its middle, on its shoulder, and
-            //  where two meet the empty one waits: npc/quarry.h QuarrySite::narrow)
-            if (!highway::line_is_ramp(li) && w < 0.45f) { S.narrow.push_back(L.pts); lane_li = li; }
-            lines.push_back(std::move(L));
-        }
+        auto lines = service_sites::roads(&S,&lane_li);
         // VIBE_QUARRY_TEST_TIP=1: the only drop is on the castle lane's verge 300 m from the haul road's T, and lorry 4
         // is put 45 m short of it (a lorry tips near home within a few seconds: test shots, VIBE_QUARRY_CAM=tip)
         static const bool test_tip = std::getenv("VIBE_QUARRY_TEST_TIP") != nullptr;

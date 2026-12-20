@@ -8,6 +8,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/place_marks.h"
+#include "engine/island_traffic.h"
 #include "engine/place_package.h"
 #include "engine/resource.h"
 #include "engine/world_places.h"
@@ -27,17 +28,7 @@
 namespace vibe {
 
 // The marks of a place's sidecar, carried to `base` (the place's origin in the world).
-std::vector<place_marks::Mark> place_marks_read(const char* uri, glm::vec3 base) {
-    std::vector<place_marks::Mark> out;
-    const std::string path = res::resolve(uri);
-    if (path.empty()) return out;
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return out;
-    std::string text; char buf[65536]; size_t n = 0;
-    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, n);
-    std::fclose(f);
-    return place_marks::parse(text, base);
-}
+
 
 // THE FOURTH ARM of the shopping centre's crossroads on the south highway (2026-12-11, agent "mallx"): the road works
 // depot's road leaves the highway's east side where mall/main leaves its west side. Its marks (`access*`: the way out's

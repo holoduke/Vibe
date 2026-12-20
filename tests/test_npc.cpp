@@ -66,6 +66,37 @@ void run(npc::World& w, float seconds) {
 
 }  // namespace
 
+TEST_CASE("A standby resumes active plans and reservations beyond the observer radius","[transport][handoff]") {
+    npc::World owner, standby, interrupted;
+    for(auto* w:{&owner,&standby,&interrupted}) {
+        REQUIRE(w->load_site_text(kSite,glm::vec3(0)));
+        w->set_road(ring_road());
+        w->populate(7);
+    }
+    run(owner,43.f);
+    auto image=owner.save_handoff();
+    REQUIRE(!image.empty());
+    standby.show({});
+    REQUIRE(standby.resume_authority(image));
+    REQUIRE(standby.step_count()==owner.step_count());
+    REQUIRE(standby.state().size()==owner.state().size());
+    for(size_t i=0;i<owner.state().size();++i) {
+        auto& a=owner.state()[i];
+        auto& b=standby.state()[i];
+        CHECK(a.kind==b.kind);
+        CHECK(a.act==b.act);
+        CHECK(a.car==b.car);
+        CHECK(glm::distance(a.pos,b.pos)<.5f);
+    }
+    run(standby,5.f);
+    CHECK(standby.sane());
+    interrupted.show({});
+    image.pop_back();
+    REQUIRE(interrupted.resume_authority(image));
+    CHECK(interrupted.step_count()!=owner.step_count());
+    CHECK(interrupted.sane());
+}
+
 TEST_CASE("live world preserves moving lanes, headings and speeds", "[npc][live]") {
     npc::World w,copy;
     for (auto* p:{&w,&copy}) {

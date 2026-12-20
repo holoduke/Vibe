@@ -9,6 +9,8 @@
 #include <iphlpapi.h>
 
 #include "engine/net/net.h"
+#include "engine/net/player_authority.h"
+#include "engine/net/handoff.h"
 #include "engine/net/car_interest.h"
 #include "engine/net/debris_rest.h"
 #include "engine/net/block_delta.h"
@@ -17,6 +19,7 @@
 #include "engine/net/crash_sync.h"
 
 #include <map>
+#include <future>
 #include "engine/log.h"
 
 #include <algorithm>
@@ -63,7 +66,7 @@ static bool car_for_peer(CarInterest& ci, const PsView& eye, uint32_t peer, cons
 
 static_assert(int(Event::NpcFire) == kEventNpcFire, "car_interest.h names the kind of an armed NPC's shot");
 
-enum : uint8_t { kMsgState = 1, kMsgSnap = 2, kMsgEvent = 3, kMsgHello = 4, kMsgWorld = 5, kMsgCar = 6, kMsgNpc = 7, kMsgCarDamage = 8, kMsgPlane = 9, kMsgMedic = 10, kMsgQuarry = 11, kMsgTaxi = 12, kMsgSnapshot = 13, kMsgSnapshotAck = 14, kMsgJoin = 15, kMsgWorks = 16, kMsgCarClock = 17, kMsgCrash = 18, kMsgSky = 19, kMsgBoats = 20 };      // (7 was the whole NPC world as one block: gone with protocol 26)
+enum : uint8_t { kMsgState = 1, kMsgSnap = 2, kMsgEvent = 3, kMsgHello = 4, kMsgWorld = 5, kMsgCar = 6, kMsgNpc = 7, kMsgCarDamage = 8, kMsgPlane = 9, kMsgMedic = 10, kMsgQuarry = 11, kMsgTaxi = 12, kMsgSnapshot = 13, kMsgSnapshotAck = 14, kMsgJoin = 15, kMsgWorks = 16, kMsgCarClock = 17, kMsgCrash = 18, kMsgSky = 19, kMsgBoats = 20, kMsgAdjust = 21, kMsgStandby = 22 };      // (7 was the whole NPC world as one block: gone with protocol 26)
 constexpr uint8_t kVersion = kProtocolVersion;
 constexpr uint32_t kDirectHello = 0x56490200u | uint32_t(kVersion);
 
@@ -112,6 +115,51 @@ struct Session::Impl {
     ClockOffset clock;
     CarClock car_clock;
     CrashAuthority authority;
+    PlayerAuthority players;
+    Handoff standby;
+    uint32_t standby_id=0, generation=0;
+    double next_checkpoint=0;
+    uint32_t standby_epoch=0;
+    std::shared_ptr<const Handoff::Bytes> base;
+    std::future<Handoff::Bytes> encoding;
+    Handoff::Bytes sending;
+    size_t cursor=0;
+    void reset_transfer() {
+        standby_id=standby_epoch=0;
+        base.reset(); sending.clear(); cursor=0;
+        next_checkpoint=0;
+    }
+    void pump_transfer(double now) {
+        if(encoding.valid() && encoding.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+            auto bytes=encoding.get();
+            if(!standby_id) return;
+            sending=std::move(bytes); cursor=0;
+            if(sending.empty()) {reset_transfer();return;}
+            if(++generation==0) ++generation;
+            if(generation==1 || std::getenv("VIBE_LOG_NET"))
+                log::infof("[net] standby %08X: %zu bytes from %zu",standby_id,sending.size(),base->size());
+        }
+        if(sending.empty()) return;
+        auto peer=peer_of(standby_id);
+        if(!peer || connections.epoch(standby_id)!=standby_epoch) {reset_transfer();return;}
+        // Separate reliable sequence from shots and doors. Pace the initial
+        // route archive across frames instead of flooding the receiver.
+        for(int i=0;i<6 && peer->reliableDataInTransit<60000;++i) {
+            Handoff::Header h{generation,uint32_t(cursor),uint32_t(sending.size())};
+            uint8_t buf[sizeof(h)+Handoff::page];
+            auto n=std::min(Handoff::page,sending.size()-cursor);
+            std::memcpy(buf,&h,sizeof(h));
+            std::memcpy(buf+sizeof(h),sending.data()+cursor,n);
+            send_block(kMsgStandby,buf,sizeof(h)+n,standby_id,true);
+            cursor+=n;
+            if(cursor==sending.size()) {
+                sending.clear(); next_checkpoint=std::max(next_checkpoint,now+.1); break;
+            }
+        }
+    }
+    std::vector<uint8_t> promoted;
+    PlayerState correction{};
+    bool corrected=false;
     std::deque<CrashDecision> crashes;
     uint32_t last_crash=0;
     void reset_crashes() { authority={}; crashes.clear(); last_crash=0; }
@@ -211,6 +259,7 @@ struct Session::Impl {
     uint32_t server_epoch = 0;
     PlayerState local{};
     double    server_now_ms = 0.0;
+    double    inherited_ms = 0.0;
     Session::Stats* stats = nullptr;
 
     // A BAD LINK, FOR TESTS: VIBE_NET_LAG=<ms> - everything this machine sends leaves that much later;
@@ -231,7 +280,7 @@ struct Session::Impl {
     }
     void send_now(ENetPeer* p, const void* data, size_t len, bool reliable) {
         ENetPacket* pk = enet_packet_create(data, len, reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
-        if (pk && enet_peer_send(p, reliable ? 1 : 0, pk) < 0) { enet_packet_destroy(pk); return; }
+        if (pk && enet_peer_send(p, reliable ? (len && *static_cast<const uint8_t*>(data)==kMsgStandby ? 2 : 1) : 0, pk) < 0) { enet_packet_destroy(pk); return; }
     }
     void send(ENetPeer* p, const void* data, size_t len, bool reliable) {
         if (!p) return;
@@ -295,17 +344,17 @@ struct Session::Impl {
     }
     // First sight or a rapid approach. Do not wait for the next parked
     // heartbeat. Keep original timestamps so newer live motion always wins.
-    void arrival(ENetPeer* peer, PeerStream& viewer) {
-        if (!viewer.eye.known || poses.empty()) return;
+    void arrival(ENetPeer* peer, PeerStream& viewer, bool all=false) {
+        if ((!all && !viewer.eye.known) || poses.empty()) return;
         const auto& xyz = viewer.eye.p;
         const glm::vec3 at(xyz[0],xyz[1],xyz[2]);
-        if (viewer.probed && glm::distance(at,viewer.last_probe) < 40.f) return;
+        if (!all && viewer.probed && glm::distance(at,viewer.last_probe) < 40.f) return;
         for (const auto& [key,pose] : poses) {
             if (pose.id == viewer.id) continue;
             const auto& p = pose.c.p;
             const glm::vec3 pos(p[0],p[1],p[2]);
-            if (glm::distance(pos,at) > TrafficDamage::reach ||
-                (viewer.probed && glm::distance(pos,viewer.last_probe) <= TrafficDamage::reach)) continue;
+            if (!all && (glm::distance(pos,at) > TrafficDamage::reach ||
+                (viewer.probed && glm::distance(pos,viewer.last_probe) <= TrafficDamage::reach))) continue;
             MsgCar current = pose;
             current.c.flags |= kCarTeleport;
             send(peer,&current,sizeof(current),true);
@@ -415,7 +464,7 @@ bool Session::start(const std::string& player_name, const Loopback* local, const
         if (direct) a = direct->listen ? d_->endpoint : ENetAddress{ENET_HOST_ANY, 0};
         // Reserve one transport slot for a full-room reply, even when
         // all 240 players are remote.
-        d_->host = enet_host_create(&a, client_only ? 1 : kMaxPlayers + int(d_->dedicated), 2, 0, 0);
+        d_->host = enet_host_create(&a, client_only ? 1 : kMaxPlayers + int(d_->dedicated), 3, 0, 0);
         if (d_->host) d_->port = d_->host->address.port;
         if (d_->host) {
             // (enet allows 32 MB packets and 32 MB queued per peer by default: one peer could make us
@@ -449,7 +498,7 @@ bool Session::start(const std::string& player_name, const Loopback* local, const
         }
     }
     role_ = d_->dedicated ? Role::Host : Role::Solo;
-    d_->t0 = -1.0;
+    d_->t0 = -1.0; d_->inherited_ms=0;
     if (const char* e = std::getenv("VIBE_NET_LAG")) d_->lag_s = std::clamp(std::atof(e), 0.0, 2000.0) * 0.001;
     if (const char* e = std::getenv("VIBE_NET_LOSS")) d_->loss_pct = std::clamp(std::atoi(e), 0, 90);
     if (local) {
@@ -475,6 +524,7 @@ void Session::stop() {
     if (d_->enet_ok) { enet_deinitialize(); d_->enet_ok = false; }
     d_->peers.clear(); d_->other_version = VersionNotice();
     to_solo("session closed");
+    d_->promoted.clear();
     role_ = Role::Off;
 }
 
@@ -502,8 +552,10 @@ void Session::remove_player(uint32_t id) {
     std::erase_if(acks_in_, [id](const InAck& a) { return a.from == id; });
     std::erase_if(d_->crashes, [id](const CrashDecision& c) { return c.driver[0] == id || c.driver[1] == id; });
     for (auto& owner : d_->car_owner) if (owner.id == id) owner = {};
-    for (auto& peer : d_->ps) peer.second.tx.forget(id);
+    for (auto& peer : d_->ps) { peer.second.tx.forget(id); peer.second.interest.forget(id); }
     d_->authority.forget(id);
+    d_->players.forget(id);
+    if(id==d_->standby_id) d_->reset_transfer();
     d_->see.erase(id);
     d_->car_interest.forget(id);
     d_->fleet_forget(id);
@@ -582,7 +634,7 @@ bool Session::add_car(uint32_t sender, double t, const CarState& s, double now) 
     // Arrival age must use the same clock as presentation. Measuring
     // against the old offset here adds its entire skew as a second lead.
     const double car_now = role_ == Role::Client
-        ? d_->car_clock.at((now - d_->t0)*1000., d_->offset_ms) : d_->server_now_ms;
+        ? d_->car_clock.at((now - d_->t0)*1000.+d_->inherited_ms, d_->offset_ms) : d_->server_now_ms;
     if (rc->buf.add(t, s, std::max(0.0, car_now))) {
         rc->car = s.car;
         rc->last_rx = now;
@@ -645,6 +697,8 @@ static void carry_players(std::vector<RemotePlayer>& players, uint32_t session_n
 void Session::to_solo(const char* why) {
     if (role_ != Role::Solo && role_ != Role::Off) log::infof("[net] back to searching (%s)", why);
     d_->server = nullptr;
+    d_->standby={}; d_->reset_transfer();
+    d_->corrected=false; d_->players={};
     d_->have_offset = false;
     d_->offset_ms = d_->clock_last_ms = 0;
     d_->clock.reset(); d_->car_clock = {};
@@ -667,6 +721,50 @@ void Session::to_solo(const char* why) {
     d_->ps.clear(); d_->up_tx = PlayerFeed(); d_->up_rx = PlayerRx();      // (the next host's stream begins anew)
     car_dmg_in_.clear(); planes_in_.clear(); snaps_in_.clear(); acks_in_.clear(); joins_in_.clear(); world_new_ = false;      // (the old host's damage, people and world are not applied after a rejoin)
     role_ = Role::Solo;
+}
+
+uint32_t Session::standby() const {
+    if(role_!=Role::Host || d_->fixed) return 0;
+    uint32_t id=0;
+    for(const auto& p:d_->peers) if(p.id && (!id || p.id<id)) id=p.id;
+    return id;
+}
+bool Session::checkpoint_due() const {
+    auto id=standby();
+    auto peer=d_->peer_of(id);
+    return id && peer && !d_->encoding.valid() && d_->sending.empty() &&
+        (id!=d_->standby_id || player_epoch(id)!=d_->standby_epoch || d_->now_s>=d_->next_checkpoint)
+        && peer->reliableDataInTransit<16384;
+}
+void Session::send_checkpoint(std::vector<uint8_t> state) {
+    auto id=standby();
+    if(!checkpoint_due() || state.empty() || state.size()>Handoff::limit) return;
+    if(id!=d_->standby_id || player_epoch(id)!=d_->standby_epoch) {
+        if(auto* former=d_->peer_of(d_->standby_id)) {
+            const uint8_t revoke=kMsgStandby;
+            d_->send(former,&revoke,1,true);
+        }
+        d_->reset_transfer();
+        auto* peer=d_->peer_of(id);
+        d_->arrival(peer,d_->ps[peer],true);
+    }
+    d_->standby_id=id;
+    d_->standby_epoch=player_epoch(id);
+    d_->next_checkpoint=d_->now_s+1.;
+    auto next=std::make_shared<const Handoff::Bytes>(std::move(state));
+    d_->encoding=std::async(std::launch::async,[prev=d_->base,next] {
+        static const Handoff::Bytes first;
+        return Handoff::encode(*next,prev?*prev:first);
+    });
+    d_->base=next;
+}
+std::vector<uint8_t> Session::take_checkpoint() {
+    std::vector<uint8_t> out;
+    out.swap(d_->promoted); return out;
+}
+bool Session::take_correction(PlayerState& s) {
+    if(!d_->corrected) return false;
+    s=d_->correction; d_->corrected=false; return true;
 }
 
 void Session::send_event(Event e) {
@@ -704,12 +802,12 @@ bool Session::take_crash(CrashDecision& out) {
     return true;
 }
 double Session::car_time_ms() const {
-    return role_==Role::Client ? d_->car_clock.at((d_->now_s-d_->t0)*1000., d_->offset_ms) : d_->server_now_ms;
+    return role_==Role::Client ? d_->car_clock.at((d_->now_s-d_->t0)*1000.+d_->inherited_ms, d_->offset_ms) : d_->server_now_ms;
 }
 void Session::queue_car(const CarState& c, double now) {
     if (!d_->host || d_->t0 < 0.0) return;
     if (role_ == Role::Client && !d_->have_offset) return;
-    const double local_ms = (now - d_->t0) * 1000.0;
+    const double local_ms = (now - d_->t0) * 1000.0 + d_->inherited_ms;
     const bool driving = (c.flags & kCarDriven) != 0;
     if (role_==Role::Host) {
         if (d_->car_taken_by_other(c.key,id_,now,driving)) return;
@@ -863,7 +961,7 @@ void Session::send_traffic(uint32_t to, glm::vec3 eye) {
         uint8_t packet[1 + TrafficDamage::header + TrafficDamage::max_bytes]{kTrafficShape};
         const auto n = TrafficDamage::write(s,packet+1);
         d_->send(peer,packet,n+1,true);
-    });
+    },to==d_->standby_id);
 }
 
 void Session::send_car_damage(uint16_t key, const uint8_t* data, size_t size) {
@@ -943,8 +1041,11 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
     d_->local = local;
     d_->now_s = now;
     d_->flush_held();
-    const double local_ms = (now - d_->t0) * 1000.0;
+    if(!d_->standby.finish(false)) ++stats_.dropped_states;
+    if(d_->encoding.valid() || !d_->sending.empty()) d_->pump_transfer(now);
+    double local_ms = (now - d_->t0) * 1000.0 + d_->inherited_ms;
     d_->server_now_ms = role_ == Role::Client ? local_ms + d_->offset_ms : local_ms;
+    if(role_==Role::Host && !d_->dedicated) d_->players.local(id_,local,now);
 
     // ---- transport ----
     ENetEvent ev;
@@ -962,6 +1063,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
             if (ev.peer == d_->server) {
                 d_->full_until = 0.0;
                 role_ = Role::Client;
+                d_->promoted.clear(); d_->standby={};
                 ++d_->server_epoch;
                 d_->car_clock = {};
                 d_->have_offset = false;
@@ -1037,10 +1139,23 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                         if (S.rx.peer_ack_ok() && d_->fixed) {
                             uint16_t arrivals;
                             std::memcpy(&arrivals, data + sizeof(h), sizeof(arrivals));
-                            S.tx.acked(S.rx.peer_ack(), arrivals, [&](uint32_t id) { S.interest.missed(id); });
+                            S.tx.acked(S.rx.peer_ack(), arrivals,
+                                [&](uint32_t id) { S.interest.missed(id); },
+                                [&](uint32_t id) { S.interest.confirmed(id,now); });
                         } else if (S.rx.peer_ack_ok()) S.tx.acked(S.rx.peer_ack());
                         player(S.id).last_rx = now;
-                        for (const auto& g : got) if (g.id == S.id) add_snap(g.id, g.t, unpack_state(g.s), now);
+                        if(got.empty()) d_->players.heartbeat(S.id,now);
+                        for (const auto& g : got) if (g.id == S.id) {
+                            auto s=unpack_state(g.s);
+                            const auto& buf=player(g.id).buf.snaps;
+                            if(!buf.empty() && int32_t(g.t-buf.back().t)<=0) continue;
+                            if(!state_is_sane(s)) {++stats_.dropped_states; continue;}
+                            if(d_->players.move(g.id,s,now)) {
+                                auto adjusted=pack_state(s);
+                                d_->send_block(kMsgAdjust,reinterpret_cast<const uint8_t*>(&adjusted),sizeof(adjusted),g.id,true);
+                            }
+                            add_snap(g.id,g.t,s,now);
+                        }
                     }
                 }
             } else if ((type == kMsgSnap || (type == kCompactSnap && d_->fixed)) &&
@@ -1080,7 +1195,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                             if (!add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now)) break;
                             d_->car_seen(m.c.key, m.id, (m.c.flags & kCarDriven) != 0, now);
                             d_->remember_car(m);
-                            for (auto& po : d_->peers) if (po.peer != ev.peer && car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false);
+                            for (auto& po : d_->peers) if (po.peer != ev.peer && (po.id==d_->standby_id || car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now))) d_->send(po.peer, &m, sizeof(m), false);
                         }
                 } else if (ev.peer == d_->server) {
                     const double stamp = double(m.t) + double(m.t_frac) / 256.0;
@@ -1089,7 +1204,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                     const bool old = ev.channelID == 1 && std::any_of(cars_.begin(),cars_.end(),
                         [&](const RemoteCar& c) { return c.key == m.c.key && !c.buf.snaps.empty() &&
                             c.buf.snaps.back().t >= stamp; });
-                    if (!old) add_car(m.id,stamp,unpack_car(m.c),now);
+                    if (!old && add_car(m.id,stamp,unpack_car(m.c),now) && !d_->fixed) d_->remember_car(m);
                 }
             } else if (type == kMsgEvent && len == sizeof(MsgEvent)) {
                 MsgEvent m; std::memcpy(&m, data, sizeof(m));
@@ -1109,8 +1224,22 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                         if (heavy) { if (now - *heavy < 0.4) ok = false; else *heavy = now; }
                         m.e.from = src->id;
                         if (m.e.kind==Event::PropBreak && prop_rest(m.e.to)) ok=false;
-                        if (m.e.kind == Event::NpcFire || m.e.kind == Event::Wanted || m.e.kind == Event::Custody) ok = false;      // (the host's own word - a client could give anybody stars and a fine)
+                        if (m.e.kind == Event::NpcCarTaken || m.e.kind == Event::NpcFire || m.e.kind == Event::Wanted || m.e.kind == Event::Custody) ok = false;      // (the host's own word - a client could give anybody stars and a fine)
                         if (m.e.kind == Event::CarFx && d_->car_taken_by_other(uint16_t(m.e.to >> 16), src->id, now)) ok = false;      // (a car's crash spectacle: told by the one who drives it)
+                    }
+                    if(ok) {
+                        float closing=0;
+                        if(m.e.kind==Event::Hit) {
+                            const glm::vec3 at(m.e.a[0],m.e.a[1],m.e.a[2]);
+                            for(const auto& c:cars_) if(c.sender==m.e.from && c.fresh && (c.state.flags&kCarDriven)) {
+                                const auto& car=c.state;
+                                glm::vec3 point(car.p[0],car.p[1],car.p[2]), v(car.v[0],car.v[1],car.v[2]);
+                                float age=std::clamp(glm::dot(at-point,v)/std::max(1.f,glm::dot(v,v)),0.f,.3f);
+                                if(glm::distance(point+age*v,at)<4.f)
+                                    closing=std::max(closing,glm::dot(v,glm::vec3(m.e.b[0],m.e.b[1],m.e.b[2])));
+                            }
+                        }
+                        ok=d_->players.accept(m.e,now,closing);
                     }
                 } else if (ev.peer != d_->server) ok = false;
                 if (!ok) { ++stats_.dropped_events; enet_packet_destroy(ev.packet); break; }
@@ -1153,8 +1282,20 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                         }
                         d_->send_all(data, len, true, ev.peer);
                     }
-                } else dmg_ok = ev.peer == d_->server && len > 3;
+                } else {
+                    dmg_ok = ev.peer == d_->server && len > 3;
+                    const auto key=uint16_t(data[1]|(data[2]<<8));
+                    if(dmg_ok && !d_->fixed && d_->poses.contains(key)) d_->damage[key].bytes.assign(data+3,data+len);
+                }
                 if (dmg_ok && car_dmg_in_.size() < 256) car_dmg_in_.emplace_back(data + 1, data + len);
+            } else if (ev.peer==d_->server && type==kMsgAdjust && len==1+sizeof(PackedState)) {
+                PackedState p;
+                std::memcpy(&p,data+1,sizeof(p));
+                auto s=unpack_state(p);
+                if(state_is_sane(s)) {d_->corrected=true;d_->correction=s;}
+            } else if (ev.peer==d_->server && type==kMsgStandby && !d_->fixed) {
+                if(len==1) d_->standby={};
+                else if(!d_->standby.append(data+1,len-1,now,true)) ++stats_.dropped_states;
             } else if (ev.peer == d_->server && type == kMsgSky && len>1 && len<=1+sizeof(AirTraffic)) {
                 AirTraffic a{};
                 std::memcpy(&a,data+1,len-1);
@@ -1256,8 +1397,30 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                 if (ev.data == 1) d_->full_until = now + 5.0;
                 if (d_->fixed && (ev.data & 0xFFFFFF00u)==(kDirectHello & 0xFFFFFF00u) && ev.data!=kDirectHello)
                     d_->other_version.seen(1,int(ev.data & 255),now);
+                d_->standby.finish(true);
+                const bool promote=role_==Role::Client && !d_->fixed && now-d_->standby.received<8.0 && !d_->standby.complete.empty();
+                if(promote) {
+                    d_->promoted=std::move(d_->standby.complete);
+                    // Preserve session time across machines with different uptimes.
+                    d_->inherited_ms+=d_->offset_ms;
+                    local_ms+=d_->offset_ms;
+                }
+                auto traffic=promote?std::move(d_->traffic):TrafficDamage{};
+                auto poses=promote?std::move(d_->poses):decltype(d_->poses){};
+                auto damage=promote?std::move(d_->damage):decltype(d_->damage){};
                 to_solo(role_ == Role::Connecting ? "could not join" : "host left");
-                d_->retry_after = now + 1.0;
+                if(promote) {
+                    role_=Role::Host;
+                    d_->next_beacon=0;
+                    d_->traffic=std::move(traffic); d_->damage=std::move(damage);
+                    for(auto& [key,m]:poses) {
+                        m.id=id_; m.t=uint32_t(local_ms); m.t_frac=0;
+                        m.c.flags=uint8_t((m.c.flags&~kCarDriven)|kCarTeleport);
+                        d_->remember_car(m);
+                    }
+                    log::infof("[net] taking over %zu bytes and %zu vehicles",d_->promoted.size(),poses.size());
+                }
+                d_->retry_after = now + (promote?.15:1.0);
             } else {
                 for (size_t i = 0; i < d_->peers.size(); ++i) {
                     if (d_->peers[i].peer != ev.peer) continue;
@@ -1324,7 +1487,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
         }
         if (best || d_->fixed) {
             ENetAddress a = d_->fixed ? d_->endpoint : ENetAddress{best->ip, best->port};
-            d_->server = enet_host_connect(d_->host, &a, 2, d_->fixed ? kDirectHello : 0);
+            d_->server = enet_host_connect(d_->host, &a, 3, d_->fixed ? kDirectHello : 0);
             if (d_->server) {
                 role_ = Role::Connecting;
                 d_->connect_deadline = now + 3.0;
@@ -1393,7 +1556,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                 d_->car_seen(m.c.key, id_, driving, now);
                 d_->remember_car(m);
             }
-            if (role_ == Role::Host) { for (auto& po : d_->peers) if (car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false); }
+            if (role_ == Role::Host) { for (auto& po : d_->peers) if ((po.id==d_->standby_id || car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now))) d_->send(po.peer, &m, sizeof(m), false); }
             else d_->send(d_->server, &m, sizeof(m), false);
         }
     }
@@ -1428,7 +1591,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
         for (auto& pi : d_->peers) {
             if (!pi.id) continue;
             Impl::PeerStream& S = d_->ps[pi.peer];
-            S.interest.select(roster, pi.id, selection);
+            S.interest.select(roster, pi.id, selection, d_->fixed?now:-1.);
             S.eye=selection.eye;
             d_->arrival(pi.peer,S);
             if (!S.tx.build(now * 1000.0, uint32_t(local_ms), S.eye, selection.subjects, selection.count,

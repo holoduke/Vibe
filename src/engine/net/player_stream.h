@@ -377,18 +377,25 @@ class PlayerFeed {
     // request fresh states for gaps crossed by this ACK, never replay old poses.
     template<class Retry>
     void acked(uint8_t seq, uint16_t received, Retry retry) {
+        acked(seq,received,retry,[](uint32_t){});
+    }
+    template<class Retry,class Confirm>
+    void acked(uint8_t seq, uint16_t received, Retry retry, Confirm confirm) {
         const bool first = !acked_ok_;
         const uint8_t gap = uint8_t(seq - acked_);
         acked(seq);
         if (!acked_ok_ || acked_ != seq || !gap || !(received & 1u)) return;
         const int limit = first ? 16 : std::min(16, int(gap));
-        for (int i = limit - 1; i > 0; --i) {
-            if (received & (1u << i)) continue;
-            const uint8_t lost = uint8_t(seq - i);
-            const auto& s = ring_[lost % kPsRing];
-            if (!s.have || s.seq != lost) continue;
-            for (int j = 0; j < kPsSlots; ++j)
-                if ((s.alive & s.rotating & (1u << j)) && s.e[j].id) retry(s.e[j].id);
+        for (int i = limit - 1; i >= 0; --i) {
+            const uint8_t packet = uint8_t(seq - i);
+            const auto& s = ring_[packet % kPsRing];
+            if (!s.have || s.seq != packet) continue;
+            const bool arrived=(received & (1u << i))!=0;
+            for (int j=0; j<kPsSlots; ++j) {
+                if (!(s.alive & (1u << j)) || !s.e[j].id) continue;
+                if (arrived) confirm(s.e[j].id);
+                else if (s.rotating & (1u << j)) retry(s.e[j].id);
+            }
         }
     }
     // Even an ACK still in flight can refer to the old occupant. Name the

@@ -32,6 +32,7 @@
 #include "engine/world_places.h"
 #include "engine/terrain.h"
 #include "engine/tower_access.h"
+#include "engine/service_sites.h"
 #include "engine/globe.h"
 #include "engine/log.h"
 #include "engine/net/net.h"
@@ -97,23 +98,8 @@ void add_box(game::LevelMesh& lm, glm::vec3 c, glm::vec3 h) {
 // `bay x y z yaw`, `out x y z`, `in x y z`, `stop x y z yaw`, `apron x y z`, `door x y z` - from its origin.
 bool VulkanEngine::medic_hospital_line(const char* line, glm::vec3 base) {
     if (!medic_) return false;
-    char kind[16] = {};
-    float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
-    const int n = std::sscanf(line, "%15s %f %f %f %f", kind, &x, &y, &z, &w);
-    if (n < 4) return false;
-    const glm::vec3 p = base + glm::vec3(x, y, z);
-    npc::MedicSite& S = medic_->site;
-    const std::string k = kind;
-    if (k == "bay" && n == 5) S.bays.push_back(glm::vec4(p, w));
-    else if (k == "out") S.out.push_back(p);
-    else if (k == "in") S.in.push_back(p);
-    else if (k == "apron") S.apron.push_back(p);
-    else if (k == "stop" && n == 5) S.stop = glm::vec4(p, w);
-    else if (k == "door") S.door = p;
-    else if (k == "triage") S.triage = p;
-    else return false;
+    if (!service_sites::hospital_line(medic_->site,line,base)) return false;
     medic_->placed = true; medic_->base = base;
-    S.plot = glm::vec4(kHospitalRect[0], kHospitalRect[1], kHospitalRect[2], kHospitalRect[3]);
     return true;
 }
 
@@ -192,21 +178,7 @@ void VulkanEngine::medic_tick(float dt, float fast) {
         const int tower_road = highway::tower_road_line();
         if (tower_road >= 0) tower::add_ambulance_access(S.site,{kTowerX,kTowerH,kTowerZ});
         if (!sim->set_site(S.site)) { log::warnf("[medic] the hospital's ways are incomplete (%zu bays, %zu out, %zu in) - no ambulances", S.site.bays.size(), S.site.out.size(), S.site.in.size()); return; }
-        std::vector<npc::RoadGraph::LineIn> lines;
-        for (int li = 0; li < highway::line_count(); ++li) {
-            npc::RoadGraph::LineIn L;
-            L.pts = li == tower_road ? highway::tower_road_to_gate() : highway::line_points(li);
-            L.closed = li == 0;                                   // (the course)
-            const float w = highway::line_width(li);
-            // (a ramp and the one-lane castle lane are driven on their middle; the side roads' two
-            //  narrow lanes 1.4 m out; the highways' 1.9 m.)
-            L.lane = highway::line_is_ramp(li) || w < 0.45f ? 0.0f : (w < 0.9f ? 1.4f : 1.9f);
-            L.half_w = 5.5f * w;                                 // (the asphalt: 5.5 in a road's own measure - highway.h)
-            // (2026-12-01: a ramp is ONE-WAY, in its driving order - R4 and R3 are stored against it: highway.h ramp_line.
-            //  The ambulances drove them both ways.)
-            for (int r = 0; r < 4; ++r) if (highway::ramp_line(r) == li) { L.oneway = true; if (r >= 2) std::reverse(L.pts.begin(), L.pts.end()); }
-            lines.push_back(std::move(L));
-        }
+        auto lines = service_sites::roads(nullptr,nullptr,true);
         const auto t0 = std::chrono::steady_clock::now();
         sim->set_roads(lines);
         sim->set_ground([this](float x, float z) { return people_ground(x, z); });

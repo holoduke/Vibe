@@ -1025,6 +1025,7 @@ std::vector<uint8_t> bake_heightmap_shadow(const Heightmap& hm,
     return out;
 }
 
+#ifndef VIBE_TERRAIN_CPU_ONLY
 Mesh build_terrain_mesh(VkDevice device, VmaAllocator alloc, VkQueue queue,
                         uint32_t queue_family, const Heightmap& hm) {
     std::vector<Vertex>   verts;
@@ -1118,6 +1119,7 @@ void rebuild_chunk_vertices(VkDevice device, VmaAllocator alloc, VkQueue queue,
     vkDestroyCommandPool(device, pool, nullptr);
     vmaDestroyBuffer(alloc, stage, stage_alloc);
 }
+#endif
 
 } // namespace vibe
 

@@ -44,6 +44,7 @@
 #include "game/wanted.h"
 #include "npc/security.h"
 #include "engine/net/net.h"
+#include "engine/net/planet_position.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -336,6 +337,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                         e.a[0] = a.st.px; e.a[1] = a.st.py; e.a[2] = a.st.pz;
                         const glm::vec3 d = flat_dir(vel);
                         e.b[0] = d.x; e.b[1] = d.y; e.b[2] = d.z; e.v = glm::clamp(hit::car_damage(k.closing), 1.0f, net::kMaxHitDamage);
+                        net::chart_event(e,true);
                         net_->send_event(e);
                         break;
                     }

@@ -4,11 +4,15 @@
 
 ## Shared world and headless hosting
 
-Protocol 68 requires matching builds on every machine. A normal game host has 239 guest places. The headless host has 240 guest places and no player avatar. Discovery skips rooms whose beacon reports a full roster. A direct client retries its configured endpoint after a disconnect.
+Protocol 69 requires matching builds on every machine. A normal game host has 239 guest places. The headless host has 240 guest places and no player avatar. Discovery skips rooms whose beacon reports a full roster. A direct client retries its configured endpoint after a disconnect.
 
 From the game folder, run `build\vibe_server.exe --listen 192.168.1.50:47778` with the host's LAN address. Use the same `VIBE_NET_JOIN` setting below on every client. Stop the server with Ctrl+C or supply a final argument giving the run length in seconds. The server keeps running between groups of players. Session changes live in memory and end with the process.
 
-The headless host loads `assets/world/home.server.level` and the navigation assets. It runs the server simulation at 20 Hz and uses the same world snapshots, acknowledgments and player transport as a game host. It supports the exported sites, roads, NPCs, signals and gates, weather and clock requests, door use, car traffic, and late-join crater and broken prop records. Use a game host for the full scene. The level export lacks several engine-built routes and services. The standalone executable has no renderer, player combat simulation, flight scheduler or physical harbour fleet.
+The headless host loads `assets/world/home.server.level` and the navigation assets. It runs the server simulation at 20 Hz and uses the same world snapshots, acknowledgments and player transport as a game host. It supports the exported sites, roads, NPCs, signals and gates, weather and clock requests, door use, car traffic, and late-join crater, aircraft damage and broken prop records.
+
+The listener builds the commuter routes and beach car park from the same road network as the game. It runs ambulance dispatch, quarry trucks, repair crews, apron traffic and sharks. It schedules ambient flights and sends the actual aircraft transforms. Two harbour boats and their four lines use the game's rigid bodies and buoyancy at 120 Hz. A CPU swell model supplies the water surface. The dedicated flight controller tracks waypoints. A graphical host still supplies the full flight controller, local wave wakes, detailed scene collision and player interactions such as taking over an NPC vehicle.
+
+For a two-machine check use an isolated listener and run `build\vibe_server.exe --exercise 192.168.1.50:47778` on a second PC. Two scripted clients drive, fire and send aircraft poses. The passenger reconnects to check the world state. The test also checks for all four service fleets, ambient aircraft, moving hulls and rope motion. It exits with a nonzero code if any required observation fails.
 
 For a local test start the listener on `127.0.0.1:47778` and run `build\vibe_server.exe --crowd 47778 48 10 dedicated` in another terminal. The test checks each observer for 47 other players, live NPC snapshots and agreement about a nearby person. The ordinary `--crowd` modes count the game host as another player.
 
@@ -18,7 +22,19 @@ For a local test start the listener on `127.0.0.1:47778` and run `build\vibe_ser
 - A zero-minute day freezes the clock. Weather and season changes still travel. A pistol has its own pose bit and fire tag, independent of the passenger slot.
 - The host broadcasts the ambient flight seed and complete active flight list, up to 20 flights. Near the harbour it also sends both hull poses, motion and four mooring lines at 10 Hz. Clients keep running their local physics between corrections.
 - Late arrivals receive the crater and aircraft data followed by as many ordered reliable prop pages as needed, including bus shelter pieces. Each page stays within 8 KiB.
-- While the window has zero size, the session and island simulation continue. A host in another chart also keeps serving players on the island. On host loss the client retains its local agents and resumes matching agents at their last visible positions. Private AI plans, vehicles outside the client's interest area and unsent actions cannot be reconstructed from snapshots.
+- While the window has zero size, the session and island simulation continue. A host in another chart also keeps serving players on the island.
+
+### LAN host migration
+
+The host selects the lowest connected guest ID in a discovery room. It sends a checkpoint roughly once a second when the previous transfer has drained. Compression and decompression run on workers. A separate reliable channel carries an initial image followed by changes against the last image. A partial transfer leaves the previous complete image available. The standby also receives distant car poses and damage outside its ordinary view radius.
+
+When the host disconnects, a standby with a complete image received within eight seconds advertises the room, keeps session time and weather, and takes over the simulation. The checkpoint includes pedestrian plans and reservations, commuter journeys, the town, ambulances, quarry trucks and road crews. Aircraft in transit can fly out on their last heading. Remaining clients rediscover the room. Vehicles, craters and broken objects use the replicated state already on the successor.
+
+Changes since the last complete transfer can be lost. Incompatible island data or an early disconnect can leave only the last visible poses. A direct connection always retries its configured endpoint. Hosting with `--listen` keeps the world in one server process.
+
+### Player authority
+
+Both hosts retain short histories of player poses in the planet's home chart. They check walking steps and swept player contacts, send position corrections, and check reported damage against shots, recent target positions or vehicle movement. Receipt-only heartbeats keep a stationary target current. Clients still predict their own motion and determine world intersections. Flights, explicit teleports and respawns have separate movement rules.
 
 ## Large multiplayer sessions
 
@@ -44,7 +60,7 @@ Every 100 ms the host captures one world. For 16 or more viewers the frame worke
 
 Direct hosts send compact player snapshots. A new slot occupant uses the ordinary state delta against a known zero state, so a dropped packet cannot leave the new player using the old occupant's fields. The normal discovered session retains its original packet type. The 16 slots are reused per packet. See [Player interest and social cues](#player-interest-and-social-cues) for the rotation rule.
 
-Direct clients add a two-byte receipt mask to their own player update. The host can distinguish a lost rotation from a missing acknowledgement, even across a sequence wrap. It selects the latest state of the affected players again, keeping the close group and at least half the rotating slots for regular updates. Up to 32 missing players can wait for a retry. A slow connection cannot grow this queue indefinitely. In rooms with at least 16 viewers, an idle area with active entities sends an eight-byte heartbeat after 250 ms, normally on the third world tick.
+Direct clients add a two-byte receipt mask to their own player update. The host can distinguish a lost rotation from a missing acknowledgement, even across a sequence wrap. It selects the latest state of the affected players again, keeping the close group and at least half the rotating slots for regular updates. Up to 32 missing players can wait for a retry. The host tracks the latest confirmed update for each player on each direct connection. After 1.1 seconds without confirmation it queues a fresh update, then allows 230 ms for a receipt before retrying. This covers loss bursts longer than the receipt mask and missing rotations that overflow the queue. In rooms with at least 16 viewers, an idle area with active entities sends an eight-byte heartbeat after 250 ms, normally on the third world tick.
 
 The bone buffer holds 320 characters per frame. Visible network players are ranked by distance and recent interactions. The first 12 can use the full solver, the next 24 use at most the middle solver, and other visible players use cheaper poses. Close reactions keep priority. Distant players reuse poses for one or two frames on staggered schedules while the root transform continues moving. NPCs retain their own selection of up to 40 nearby animated bodies.
 

@@ -412,6 +412,7 @@ struct World::Impl {
     std::vector<Agent> agents;
     // Keep the loaded navigation graph, tasks and vehicle identities while
     // following another host. Fold the last visible poses back on promotion.
+    bool restore_handoff(const std::vector<uint8_t>& data);
     std::vector<Agent> suspended;
     std::vector<View> handoff;
     Rng rng;

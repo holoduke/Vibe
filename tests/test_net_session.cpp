@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/car_damage.h"
 #include "engine/net/net.h"
+#include "engine/net/player_authority.h"
+#include "engine/net/handoff.h"
 #include "engine/net/crowd_lod.h"
 #include <thread>
 #include "server/level.h"
@@ -9,6 +11,144 @@
 #include "engine/net/planet_position.h"
 
 using namespace vibe::net;
+
+TEST_CASE("A standby can apply changed paths and survive a partial next archive","[transport][handoff]") {
+    Handoff receiver;
+    Handoff::Bytes old(200000);
+    for(size_t i=0;i<old.size();++i) old[i]=uint8_t(i*i+17*i);
+    auto next=old;
+    next.insert(next.begin()+125,73,31);
+    next[600]=77;
+    auto first=Handoff::encode(old,{});
+    auto diff=Handoff::encode(next,old);
+    REQUIRE(!diff.empty());
+    CHECK(diff.size()<next.size()/8);
+    auto page=[&](uint32_t rev,const auto& bytes,size_t offset,size_t n) {
+        Handoff::Header h{rev,uint32_t(offset),uint32_t(bytes.size())};
+        Handoff::Bytes buffer(sizeof(h)+n);
+        std::memcpy(buffer.data(),&h,sizeof(h));
+        std::memcpy(buffer.data()+sizeof(h),bytes.data()+offset,n);
+        return receiver.append(buffer.data(),buffer.size(),1.);
+    };
+    REQUIRE(!first.empty());
+    for(size_t i=0;i<first.size();i+=500) REQUIRE(page(1,first,i,std::min<size_t>(500,first.size()-i)));
+    CHECK(receiver.complete==old);
+    REQUIRE(page(2,diff,0,2));
+    CHECK_FALSE(page(2,diff,3,1));
+    CHECK(receiver.complete==old);
+    for(size_t i=2;i<diff.size();i+=500) REQUIRE(page(2,diff,i,std::min<size_t>(500,diff.size()-i)));
+    CHECK(receiver.complete==next);
+    diff[diff.size()-1]^=1;
+    CHECK(Handoff::decode(diff,old).empty());
+}
+
+TEST_CASE("Standby election targets one peer, survives loss and does not leak to a new session","[transport][handoff]") {
+    Session host, other, next;
+    Session::Loopback a{17,nullptr},b{19,&host},c{12,&host};
+    REQUIRE(host.start("host",&a));
+    REQUIRE(other.start("other",&b));
+    REQUIRE(next.start("standby",&c));
+    double now=0;
+    auto tick=[&](int n,bool up=true) {
+        for(int i=0;i<n;++i) {
+            now+=.005;
+            if(up) host.update(now,{});
+            other.update(now,{});next.update(now,{});
+            if(i%10==0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    tick(150);
+    REQUIRE(host.standby()==12);
+    REQUIRE(host.checkpoint_due());
+    Handoff::Bytes bytes(45000);
+    uint32_t v=1;
+    for(auto& u:bytes) { v=1664525u*v+1013904223u; u=uint8_t(v>>24); }
+    host.send_checkpoint(bytes);
+    tick(375);
+    REQUIRE(host.checkpoint_due());
+    CarState car;
+    car.key=142; car.car=1; car.p[0]=4200;
+    host.queue_car(car,now);
+    tick(20);
+    car.p[0]=4230;
+    host.queue_car(car,now);
+    const uint8_t shell[]={6,1,7,0,8,0,3};
+    host.send_car_damage(car.key,shell,sizeof(shell));
+    bytes[404]=19;
+    host.send_checkpoint(bytes);
+    tick(300);
+    host.stop();
+    tick(60,false);
+    CHECK(other.take_checkpoint().empty());
+    CHECK(next.role()==Role::Host);
+    CHECK(next.take_checkpoint()==bytes);
+    CHECK(next.take_checkpoint().empty());
+    // A survivor that joins the replacement near this remote car must get
+    // its actual position and damage even without another driver heartbeat.
+    Session late;
+    const Session::Loopback peer{23,&next};
+    REQUIRE(late.start("late",&peer));
+    PlayerState viewer{};
+    viewer.px=4220;
+    for(int i=0;i<200;++i) {
+        now+=.005;
+        next.update(now,{});
+        late.update(now,viewer);
+        if(i%10==0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(late.role()==Role::Client);
+    REQUIRE(late.cars().size()==1);
+    CHECK(late.cars().front().state.p[0]==4230.f);
+    std::vector<uint8_t> data;
+    uint16_t key=0;
+    REQUIRE(late.take_car_damage(data,key));
+    CHECK(key==142);
+    CHECK(data==std::vector<uint8_t>(shell,shell+sizeof(shell)));
+}
+
+TEST_CASE("Ground motion, shot history and vehicle contact have a single referee","[transport][authority]") {
+    PlayerAuthority a;
+    PlayerState p,q;
+    p.flags=q.flags=kFlagGround;
+    q.pz=-3;
+    CHECK_FALSE(a.move(3,p,0));
+    CHECK_FALSE(a.move(4,q,0));
+    p.px=5;
+    REQUIRE(a.move(3,p,.03));
+    CHECK(p.px==0);
+    p.flags|=kFlagTeleport;p.px=70;
+    CHECK_FALSE(a.move(3,p,.04));
+    CHECK(p.px==70);
+    p.px=0;
+    a.move(3,p,.06);
+    p.flags=kFlagGround;
+    CHECK_FALSE(a.move(4,q,.26)); // peer is still present
+    p.pz=-2.9f;
+    CHECK(a.move(3,p,.28));
+    CHECK(p.pz>=-2.471f);
+    Event fire{};
+    fire.from=3; fire.kind=Event::Fire;fire.b[2]=-1;
+    Event report=fire;
+    report.to=4; report.a[2]=-3;report.kind=Event::Hit;report.v=100;
+    CHECK_FALSE(a.accept(report,.29));
+    CHECK(a.accept(fire,.30));
+    auto other=report;other.a[0]=10;
+    CHECK_FALSE(a.accept(other,.31));
+    CHECK(a.accept(report,.32));
+    CHECK(report.v==32.f);
+    CHECK_FALSE(a.accept(report,.33));
+    CHECK_FALSE(a.move(4,q,.35));
+    CHECK(q.health==68);
+    CHECK(a.accept(report,.4,7.f));
+    CHECK_FALSE(a.accept(report,.41,7.f));
+    a.heartbeat(3,.8);
+    a.heartbeat(4,.8);
+    CHECK(a.accept(fire,.83));
+    CHECK(a.accept(report,.84));
+    a.forget(4);
+    CHECK_FALSE(a.accept(report,.42,7.f));
+}
+
 
 TEST_CASE("Planet travel uses one position across an origin shift and an orbital trip", "[transport]") {
     using namespace vibe;
@@ -624,6 +764,28 @@ TEST_CASE("Direct rotating names decode without a previous occupant after loss a
         ordinary.acked(rx.ack());
     }
     CHECK(wire < legacy * .8);
+}
+
+TEST_CASE("An unconfirmed player gets another slot after a gap longer than the receipt mask","[transport][interest]") {
+    PlayerInterest interest;
+    PlayerRoster roster;
+    for(uint32_t id=1;id<=240;++id) {
+        PlayerState s{};
+        s.px=float(id);
+        roster.add({id,1,pack_state(s)});
+    }
+    roster.finish();
+    PlayerInterest::Selection selection;
+    interest.select(roster,1,selection,0.);
+    for(uint32_t id=2;id<=240;++id) if(id!=235) interest.confirmed(id,1.);
+    interest.select(roster,1,selection,1.12);
+    REQUIRE(selection.count==kPsSlots);
+    int overdue=0;
+    for(auto& subject:selection.subjects) if(subject.id==235 && subject.rotating) ++overdue;
+    CHECK(overdue==1);
+    interest.confirmed(235,1.18);
+    interest.select(roster,1,selection,1.4);
+    for(auto& subject:selection.subjects) CHECK(subject.id!=235);
 }
 
 TEST_CASE("A lost rotation is refreshed once without mistaking missing ACKs for lost states", "[transport][interest]") {

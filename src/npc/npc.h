@@ -602,7 +602,8 @@ public:
     // is at this moment; nothing is blended here). From then on a replica, as after apply().
     void show(const std::vector<View>& now);
     bool replica() const;
-    bool resume_authority();
+    std::vector<uint8_t> save_handoff() const;
+    bool resume_authority(const std::vector<uint8_t>& checkpoint = {});
 
     int    agent_count() const;
     int    step_count() const;
