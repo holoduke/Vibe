@@ -98,6 +98,7 @@ layout(std430, set = 0, binding = 10) readonly buffer PostFxB { PostFxData d; } 
 // Local tone mapping: the guided fit (a, b) of the fused luma against the luma, low resolution (ltm_guide.comp).
 layout(set = 0, binding = 11) uniform sampler2D u_ltm;
 #include "tonemap.glsl"
+#include "compose_hdr.glsl"
 // Camera weather, heat and the moon (vk_engine/lens_fx.cpp, shaders/lens_fx.comp): the water
 // on the lens (r thickness), the heat-shimmer offsets (uv), and their block.
 layout(set = 0, binding = 12) uniform sampler2D u_lens;
@@ -1260,6 +1261,8 @@ void main() {
         hdr += shaft_col;
     }
 
+    const vec3 luma709 = vec3(0.2126, 0.7152, 0.0722);
+    float before_glow = dot(hdr, luma709);
     // Bloom and lens flare apply on every pixel — including sky. Bloom is
     // one texture() fetch (no more 24-tap spiral); lens-flare early-outs on
     // "sun behind camera" so most non-flare frames exit cheap. Gating on
@@ -1298,6 +1301,8 @@ void main() {
         vec2 flare_uv = gl_FragCoord.xy * pc.viewport.zw;
         hdr += lens_flare(flare_uv);
     }
+
+    ltm_strength *= local_tone_weight(before_glow, dot(hdr, luma709));
 
     // Auto-exposure (eye adaptation). The smallest bloom mip is
     // textureLod-sampled at uv=(0.5, 0.5) — that pixel is roughly the
@@ -1499,18 +1504,7 @@ void main() {
             float sun_k = smoothstep(0.995, 0.99996, dot(view_ray(gl_FragCoord.xy * pc.viewport.zw), normalize(pc.sun_dir.xyz)));
             P = mix(P, mix(1.0, P, sun_k), clamp(edge_w + planet_w, 0.0, 1.0));
         }
-        float Y = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-        float y = clamp(Y, 0.0, 1.0);
-        float y4 = y * y; y4 *= y4;
-        float Yh = y / max(1.0 - (1.0 - 1.0 / P) * y4, 1.0 / P);
-        vec3 lin = mapped * (Yh / max(Y, 1e-5));
-        const mat3 to2020 = mat3(0.6274, 0.0691, 0.0164,
-                                 0.3293, 0.9195, 0.0880,
-                                 0.0433, 0.0114, 0.8956);
-        vec3 nits = max(to2020 * lin, vec3(0.0)) * pc.tone.z;
-        vec3 Lp = pow(clamp(nits / 10000.0, 0.0, 1.0), vec3(0.1593017578125));
-        vec3 pq = pow((0.8359375 + 18.8515625 * Lp) / (1.0 + 18.6875 * Lp),
-                      vec3(78.84375));
+        vec3 pq = hdr_encode_pq(hdr_display_nits(mapped, pc.tone.z, P));
         outColor = vec4(pq + dith / 1023.0, 1.0);
         return;
     }

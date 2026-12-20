@@ -12,6 +12,7 @@
 #include "engine/veg_groups.h"
 
 #include <algorithm>
+#include <cmath>
 #include <random>
 #include <vector>
 
@@ -26,7 +27,59 @@ using glm::max;
 using glm::min;
 using glm::smoothstep;
 using glm::vec3;
+using glm::mat3;
+using glm::pow;
 #include "../shaders/compose_response.glsl"
+#include "../shaders/compose_hdr.glsl"
+
+// A flat, neutral patch has identical average and centre luma. Evaluate
+// the three exposures of ltm_lum.comp and their weights in ltm_base.comp
+// with the standard settings, then add a constant veil across the ramp.
+TEST_CASE("A shadow crossing a bright reflection keeps its tonal order", "[renderer]") {
+    auto luma = [](float light) {
+        return std::pow(glm::clamp(fitted_response(vec3(light)).x, 0.f, 1.f), 1.f / 2.2f);
+    };
+    REQUIRE(local_tone_weight(.3f, .3f) == 1.f);
+    REQUIRE(local_tone_weight(0.f, .8f) == 0.f);
+    for (float glow : {0.f, .3f, .75f, 1.f, 2.f}) {
+        float previous = 0.f;
+        for (float light = .01f; light < 16.f; light *= 1.05f) {
+            float sum = 0.f, weight = 0.f;
+            for (float ev : {-1.5f, 0.f, 1.5f}) {
+                float y = luma(light * std::exp2(ev));
+                float w = std::exp(-12.5f * (y - .5f) * (y - .5f)) + 1e-5f;
+                sum += w * y;
+                weight += w;
+            }
+            float gain = sum / (weight * luma(light));
+            float strength = .5f * local_tone_weight(light, light + glow);
+            float pixel = luma(light + glow) * std::pow(gain, strength);
+            REQUIRE(pixel >= previous - 1e-5f);
+            previous = pixel;
+        }
+    }
+}
+
+TEST_CASE("HDR10 preserves shadow steps, sky paper white and the display peak", "[renderer]") {
+    auto encode10 = [](float nits) {
+        return int(std::round(1023.f * hdr_encode_pq(vec3(nits)).x));
+    };
+    REQUIRE(encode10(0.f) == 0);
+    REQUIRE(encode10(100.f) == 520);
+    REQUIRE(encode10(1000.f) == 769);
+    REQUIRE(encode10(10000.f) == 1023);
+    REQUIRE(hdr_display_nits(vec3(1.f), 200.f, 1.f).x == Catch::Approx(200.f).margin(.01f));
+    REQUIRE(hdr_display_nits(vec3(1.f), 200.f, 5.f).x == Catch::Approx(1000.f).margin(.01f));
+    int previous = 0;
+    for (float light : {.0001f, .001f, .002f, .01f, .18f, 1.f, 5.f, 16.f}) {
+        auto nits = hdr_display_nits(fitted_response(vec3(light)), 200.f, 5.f);
+        REQUIRE(glm::length(nits - vec3(nits.x)) < .001f);
+        int code = encode10(nits.x);
+        REQUIRE(code > previous);
+        REQUIRE(code <= 769);
+        previous = code;
+    }
+}
 
 TEST_CASE("Fitted tone response resolves near-black stops and keeps the shoulder", "[renderer]") {
     REQUIRE(fitted_response(vec3(0.f)).x == 0.f);

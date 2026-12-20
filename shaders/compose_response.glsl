@@ -13,6 +13,15 @@ vec3 fitted_response(vec3 v) {
     return a / b;
 }
 
+// Exposure fusion meters the scene before bloom and flare. Transferring
+// its shadow boost and highlight cut to the same bright veil on both
+// sides of a shadow can make the brighter side look darker. Fade that
+// correction as glare takes over. Keep full strength without added light.
+float local_tone_weight(float sceneLuma, float combinedLuma) {
+    float fraction = clamp(sceneLuma / max(combinedLuma, 1e-6f), 0.0f, 1.0f);
+    return fraction * fraction;
+}
+
 // Compress the saturation of highly coloured pixels towards the display
 // boundary along a constant-luminance line. The first 72% of the distance
 // to the boundary is unchanged. The slope at the join is one.

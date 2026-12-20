@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Reflections under glare
+
+Local exposure fusion meters the image before bloom and lens flare. Applying that full correction to the light added later could brighten the shadow side of a reflection more than the sunlit side. In [compose](../../shaders/compose.frag), the correction now scales with the square of the fraction of light present before those effects. A constant bright veil then receives less local correction. The setting keeps its full effect without glare. The calculation reuses the existing colours and introduces no texture reads.
+
+[Renderer tests](../../tests/test_render_streaming.cpp) run a rising neutral ramp through three exposures at five levels of added light, and check [HDR10 output](../../shaders/compose_hdr.glsl) at black, paper white and peak. A separate GPU check on December 20 used 256 samples per ramp with paper white at 200 nits and peak brightness at 1,000 nits. Both cards showed the same result. The largest drop below an earlier sample fell from 203 to 0 HDR10 code values. This measures a smooth, neutral input. In the beach scene, check the edge of the low sun's reflection separately for a dark line as the waves move. A screenshot converted to SDR clips at paper white and cannot verify peak luminance.
+
 ## Sun shafts, water shadows and display response
 
 The [composition pass](../../shaders/compose.frag) adds light through visible gaps between the eye and the projected sun. Samples stop at the edge of the frame. The contribution fades as the sun leaves the frame, falls with angular separation from the light and scales with cloud transmission. The early pass before temporal upscaling and the late pass use the same cloud and fog settings. When volumetric fog is active, the extra light saturates earlier to keep open vistas from washing out.
