@@ -49,11 +49,10 @@ plain mannequin on the canonical skeleton, not the hero's mesh. Driving a MetaHu
   inference - NVIDIA GPUs only. It cannot run inside our C++/Vulkan engine as shipped. Its ONNX files are documented
   for "another inference library" (docs/onnx_inference.md), but the feature encoding, decoding, endpoint correction
   and the controller/primitives around them are Python in the repo.
-- **motion-bricks.cpp** (C API, GGML, CPU + Vulkan; SOMA supported, parity-tested by its authors against the
-  official PyTorch/ONNX): built with MSVC + Vulkan SDK after two local fixes (a missing `#include <span>` in
-  `src/soma.hpp`; its pinned GGML commit no longer exists upstream - built on ggml 076861cd, the last commit before
-  `ggml_mul_mat_set_prec` was pruned). Weights fetched by its `reference/fetch_soma.py` (sha256-checked) and
-  converted with `scripts/convert_soma_to_gguf.py`.
+- **motion-bricks.cpp** runs the SOMA model through GGML 1.3.0 on the CPU. The build supplies
+  `<span>` for MSVC and maps the port's precision setter to `ggml_prec_set_acc`.
+  Its `reference/fetch_soma.py` checks the downloaded weights and
+  `scripts/convert_soma_to_gguf.py` converts them.
 - Its request takes ANY skeleton: joints, parents, a reference pose, a 30-entry map onto the model's joints and the two
   leg joints for heading - the decode puts the result on that skeleton (rotations of the 30, reference for the rest).
 

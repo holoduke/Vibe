@@ -12,6 +12,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Build dependencies](systems/build-and-release.md#build-dependencies) covers Vulkan SDK selection, shared compression support and the upscaling SDKs.
 - 2026-12-20. [Protocol 69](systems/networking.md#lan-host-migration) covers LAN host migration, movement and hit checks, headless island traffic, harbour physics and the two-PC test.
 - 2026-12-20. [Mount Bruna](systems/terrain.md#mount-bruna) describes the southwest crater, the road from the west ring and the shared height and material data.
 - 2026-12-20. [Opponent motion between frames](systems/racing-and-flight.md#opponent-motion-between-frames) covers race car poses between 120 Hz ticks, wheel motion and reset handling.

@@ -176,7 +176,9 @@ background; the terrain looks plain for about a minute.
 
 ## Build and run
 
-Visual Studio 2022 and the Vulkan SDK 1.3. Other dependencies are fetched by CMake.
+The Windows build uses Visual Studio 2022 and was tested with Vulkan SDK 1.4.370.0.
+Shaders target Vulkan 1.3. CMake downloads the core libraries. See the
+[build dependencies](docs/systems/build-and-release.md#build-dependencies) for the optional upscaling SDKs.
 
 ```powershell
 ./build.ps1 -Config Release

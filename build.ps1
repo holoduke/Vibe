@@ -35,13 +35,32 @@ $ErrorActionPreference = "Stop"
 $vcvars = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
 
-# Pull PATH and VULKAN_SDK into this session. VULKAN_SDK: the user-level variable wins over the
-# machine-level one (an SDK installed side by side without admin rights - "copy_only=1" - sets neither;
-# point the user-level variable at it).
+# A copy-only Vulkan SDK lives alongside older versions. Select the tested
+# SDK for this build process without changing the user or system settings.
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" +
             [Environment]::GetEnvironmentVariable("Path", "User")
 $env:VULKAN_SDK = [Environment]::GetEnvironmentVariable("VULKAN_SDK", "User")
 if (-not $env:VULKAN_SDK) { $env:VULKAN_SDK = [Environment]::GetEnvironmentVariable("VULKAN_SDK", "Machine") }
+
+$sdkVersion = [version]'1.4.370.0'
+$sdkRoot = "$env:SystemDrive\VulkanSDK"
+if ($env:VULKAN_SDK) {
+    $sdkPath = $env:VULKAN_SDK.TrimEnd('\','/')
+    $current = $null
+    if ([version]::TryParse((Split-Path -Leaf $sdkPath), [ref]$current) -and $current -lt $sdkVersion) {
+        $sdkRoot = Split-Path -Parent $sdkPath
+    } else {
+        $sdkRoot = $null
+    }
+}
+if ($sdkRoot) {
+    $preferred = Join-Path $sdkRoot $sdkVersion.ToString()
+    if ((Test-Path "$preferred\Include\vulkan\vulkan_core.h") -and (Test-Path "$preferred\Lib\vulkan-1.lib") -and
+        (Test-Path "$preferred\Bin\glslc.exe") -and (Test-Path "$preferred\Bin\spirv-opt.exe")) {
+        $env:VULKAN_SDK = $preferred
+    }
+}
+if ($env:VULKAN_SDK) { $env:Path = "$env:VULKAN_SDK\Bin;$env:Path" }
 
 # vcvars64.bat needs vswhere.exe; the VS Installer dir often isn't in PATH.
 $vsInstaller = "C:\Program Files (x86)\Microsoft Visual Studio\Installer"
@@ -150,7 +169,11 @@ if ($Name -and (Get-Command sccache -ErrorAction SilentlyContinue)) {
     if (Test-Path (Join-Path $root ".git") -PathType Leaf) { $wantPch = "ON" } else { $wantPch = "OFF" }
 }
 $cachedType = Get-Cached "CMAKE_BUILD_TYPE"
-$needConfigure = ($null -eq $cachedType)
+# Invalidate the cached headers, import library and shader tools together.
+$oldInclude = Get-Cached "Vulkan_INCLUDE_DIR"
+$sdkChanged = $env:VULKAN_SDK -and $oldInclude -and
+    ([IO.Path]::GetFullPath($oldInclude) -ne [IO.Path]::GetFullPath((Join-Path $env:VULKAN_SDK 'Include')))
+$needConfigure = ($null -eq $cachedType) -or $sdkChanged
 if (-not $needConfigure) {
     if ($cachedType -ne $Config) { $needConfigure = $true }
     $cachedShip = Get-Cached "VIBE_SHIP"
@@ -212,6 +235,10 @@ if ($needConfigure) {
                    "-DCMAKE_BUILD_TYPE=$Config",
                    "-DVIBE_SHIP=$shipFlag",
                    "-DVIBE_PGO=$Pgo")
+    if ($sdkChanged) {
+        $cmakeArgs += @("-UVulkan_INCLUDE_DIR", "-UVulkan_LIBRARY", "-UVulkan_GLSLC_EXECUTABLE",
+                        "-UVulkan_GLSLANG_VALIDATOR_EXECUTABLE", "-UVIBE_SPIRV_OPT")
+    }
     if ($Clang) {
         $cmakeArgs += @("-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl", "-DCMAKE_LINKER=lld-link",
                        "-DVIBE_ENGINE_SIM_DIR=none")      # (the engine simulator's headers are not standard C++: recorded loops in this build)

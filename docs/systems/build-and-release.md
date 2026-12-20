@@ -45,7 +45,26 @@ those assets in their existing formats. Use a fresh staging directory and matchi
   Immutable procedural fallbacks share images after material overrides. Live vegetation
   and road field slots retain independent ownership.
 
-## Libraries updated (2026-11-24)
+## Build dependencies
+
+The Windows build was verified with Visual Studio 2022, [Vulkan SDK 1.4.370.0](https://vulkan.lunarg.com/sdk/home#windows)
+and vk-bootstrap 1.4.371. The game uses Vulkan 1.4 when available and supports
+Vulkan 1.3. Shaders target 1.3. On Windows,
+`build.ps1` looks for the tested SDK alongside an older versioned installation.
+If found, it uses that SDK for the current process. The script keeps a newer
+configured SDK and custom directory names. When the path changes it refreshes
+the cached headers, import library, glslc, glslangValidator and spirv-opt together.
+
+CMake pins the game libraries. TinyGLTF 3.1.0 and TinyEXR 3.5.0 use their C APIs.
+The game, server and CPU animation importer share [miniz 3.1.2](https://github.com/richgel999/miniz/releases/tag/3.1.2)
+through `tools/cmake/miniz.cmake`. The standalone importer no longer downloads TinyEXR.
+
+For AMD upscaling, initialize the two submodules with `git submodule update --init --recursive`.
+They supply FidelityFX-FSR2 2.2.1 and FidelityFX SDK 2.4.0. For NVIDIA upscaling,
+run `scripts/fetch_streamline.ps1` before configuring. It verifies the Streamline
+2.14.16 archive, which includes DLSS 310.9.16, even when reusing an older download cache.
+
+## Library history (2026-11-24)
 
 `CMakeLists.txt`, the `FetchContent` pins: glfw 3.4 -> 3.5.1, glm 1.0.1 -> 1.0.3, vk-bootstrap 1.3.295 -> 1.4.341, VulkanMemoryAllocator 3.1.0 -> 3.5.0, Catch2 3.7.1 -> 3.16.1, JoltPhysics 5.2.0 -> 5.7.0, imgui 1.91.5 -> 1.93.0, tinygltf 2.9.3 -> 2.9.7, tinyexr 1.0.8 -> 3.4.0, miniaudio 0.11.21 -> 0.11.26, meshoptimizer 1.0 -> 1.3. FastNoiseLite 1.1.1, enet 1.3.18 and ozz-animation 0.17.0 were the latest already.
 
