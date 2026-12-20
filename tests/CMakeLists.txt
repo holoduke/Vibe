@@ -21,6 +21,7 @@ add_executable(vibe_tests
     test_region_tile.cpp
     test_settings_migrate.cpp
     test_sky_light.cpp
+    test_surface_light.cpp
     test_settings_io.cpp
     test_upscale_inputs.cpp
     test_frame_safety.cpp
@@ -137,6 +138,7 @@ add_executable(vibe_tests
     test_river_bank.cpp
     test_jobs.cpp
     test_veg_rt_slots.cpp
+    test_plant_lists.cpp
     test_shadow_map_format.cpp
     test_part_blas_rule.cpp
     test_tlas_parts.cpp

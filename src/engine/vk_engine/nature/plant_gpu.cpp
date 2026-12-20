@@ -17,6 +17,8 @@
 #include "engine/grass_dispatch.h"
 #include "engine/ground_cover.h"
 #include "../../../../shaders/shoreside_meadow.glsl"
+#include "../../../../shaders/plant_lists.glsl"
+#include "engine/plant_lists.h"
 #include "engine/vk_engine/state/plant_gpu.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -115,6 +117,31 @@ VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, 
     if (mapped) *mapped = ai.pMappedData;
     return b;
 }
+static_assert(kDrawCount == PL_DRAWS, "shaders/plant_lists.glsl PL_DRAWS");
+static_assert(sizeof(VkDrawIndexedIndirectCommand) * PL_DRAWS == PL_CAP0 * sizeof(uint32_t));
+
+// The packed list for the lists' rooms now (pg.list_room): the buffer (freed first if there is one) and the template -
+// each command's firstInstance where its range starts, the rooms after the commands, the miss counts zero. The caller
+// writes binding 1 and makes sure no frame in flight reads the old buffer.
+template <class PG>
+void plant_lists_make(VmaAllocator al, PG& pg) {
+    if (pg.packed_buf) vmaDestroyBuffer(al, pg.packed_buf, pg.packed_alloc);
+    pg.packed_buf = VK_NULL_HANDLE; pg.packed_alloc = nullptr;
+    uint32_t base = 0;
+    for (int d = 0; d < kDrawCount; ++d) {
+        pg.cmds[size_t(d)].firstInstance = base;
+        base += pg.list_room[size_t(d)];
+    }
+    pg.packed_cap = std::max(base, 1u);
+    pg.packed_buf = pg_buffer(al, VkDeviceSize(pg.packed_cap) * sizeof(ScatterInstance),
+                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, pg.packed_alloc, nullptr);
+    vmaSetAllocationName(al, pg.packed_alloc, "plants' packed lists");
+    if (auto* w = static_cast<uint32_t*>(pg.tmpl_map)) {
+        std::memcpy(w, pg.cmds.data(), sizeof(VkDrawIndexedIndirectCommand) * kDrawCount);
+        for (int d = 0; d < kDrawCount; ++d) { w[PL_CAP0 + d] = pg.list_room[size_t(d)]; w[PL_MISS0 + d] = 0u; }
+    }
+    vmaFlushAllocation(al, pg.tmpl_alloc, 0, VK_WHOLE_SIZE);
+}
 }  // namespace
 
 // After build_scatter (also after a re-plant in the editor).
@@ -143,11 +170,11 @@ void VulkanEngine::init_plant_gpu() {
     pg_->total = total;
     log::infof("[plants] GPU culling: %u plants", total);
 
-    // Buckets: (species, level) -> a range of the packed list big enough for
-    // every plant of the species (near levels are capped: only so many plants
-    // fit inside their distance).
-    std::vector<VkDrawIndexedIndirectCommand> tmpl(kDrawCount);
-    uint32_t base = 0;
+    // Lists: (species, level) -> a range of the packed list. Its worst case is every plant of the species plus the
+    // GPU-placed room; it starts with a share of that and grows when the cull shaders count misses (plant_lists.h).
+    std::vector<VkDrawIndexedIndirectCommand>& tmpl = pg_->cmds;
+    tmpl.assign(kDrawCount, VkDrawIndexedIndirectCommand{});
+    pg_->list_worst.assign(kDrawCount, 0u);
     for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
         const Mesh* lods[kLevels] = { &scatter_.plant_mesh[sp], &scatter_.plant_mesh_far[sp], &scatter_.plant_mesh_far2[sp] };
         if (!lods[1]->vertex_buffer) lods[1] = lods[0];
@@ -155,13 +182,10 @@ void VulkanEngine::init_plant_gpu() {
         for (int l = 0; l < kLevels; ++l) {
             VkDrawIndexedIndirectCommand& c = tmpl[size_t(sp) * kLevels + size_t(l)];
             c.indexCount = lods[l]->index_count;
-            c.instanceCount = 0;
-            c.firstIndex = 0;
-            c.vertexOffset = 0;
-            c.firstInstance = base;
-            base += scatter_.plant_count[sp] + (sp == 15 ? pg_->tuft_room : sp == 17 ? pg_->turf_room : sp == 18 ? pg_->meadow_room :
-                                                sp == ScatterSet::kPlumeSpecies ? pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? pg_->heather_room :
-                                                (sp >= 45 || sp < 15) ? pg_->flora_room : sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
+            pg_->list_worst[size_t(sp) * kLevels + size_t(l)] =
+                scatter_.plant_count[sp] + (sp == 15 ? pg_->tuft_room : sp == 17 ? pg_->turf_room : sp == 18 ? pg_->meadow_room :
+                                            sp == ScatterSet::kPlumeSpecies ? pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? pg_->heather_room :
+                                            (sp >= 45 || sp < 15) ? pg_->flora_room : sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
         }
     }
     // Each distant mesh shares its species' level-2 vertex and index buffers.
@@ -170,22 +194,26 @@ void VulkanEngine::init_plant_gpu() {
         for (int shape = 0; shape < scarpet::kShapes; ++shape) {
             const Mesh& mesh = scatter_.plant_mesh_far2[scarpet::kSpecies0 + shape];
             if (mesh.vertex_buffer)
-                tmpl[kStoneDrawBase + shape] = {3u * scarpet::kDistantTriangles, 0, mesh.index_count, 0, base};
-            base += scarpet::kDistantRoom;
+                tmpl[kStoneDrawBase + shape] = {3u * scarpet::kDistantTriangles, 0, mesh.index_count, 0, 0};
+            pg_->list_worst[kStoneDrawBase + shape] = scarpet::kDistantRoom;
         }
     }
-    pg_->packed_cap = std::max(base, 1u);
+    // VIBE_PLANT_LISTS_FULL=1: every list its worst case, as before 2026-12-20 (to compare).
+    static const bool full_lists = std::getenv("VIBE_PLANT_LISTS_FULL") != nullptr;
+    pg_->list_room.assign(kDrawCount, 0u);
+    pg_->list_peak.assign(kDrawCount, 0u);
+    for (int d = 0; d < kDrawCount; ++d) {
+        const int level = d >= kStoneDrawBase ? 2 : d % kLevels;
+        pg_->list_room[size_t(d)] = full_lists ? pg_->list_worst[size_t(d)] : plant_lists::start_room(pg_->list_worst[size_t(d)], plant_lists::kStartShare[level]);
+    }
+    pg_->grows = 0;
 
     const VkBufferUsageFlags ssbo = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    pg_->packed_buf = pg_buffer(allocator_, VkDeviceSize(pg_->packed_cap) * sizeof(ScatterInstance),
-                               ssbo | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, pg_->packed_alloc, nullptr);
-    const VkDeviceSize cmd_bytes = tmpl.size() * sizeof(VkDrawIndexedIndirectCommand);
+    const VkDeviceSize cmd_bytes = VkDeviceSize(PL_WORDS) * sizeof(uint32_t);
     pg_->cmd_buf = pg_buffer(allocator_, cmd_bytes, ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                             false, pg_->cmd_alloc, nullptr);
-    void* mp = nullptr;
-    pg_->tmpl_buf = pg_buffer(allocator_, cmd_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, pg_->tmpl_alloc, &mp);
-    if (mp) std::memcpy(mp, tmpl.data(), size_t(cmd_bytes));
-    vmaFlushAllocation(allocator_, pg_->tmpl_alloc, 0, VK_WHOLE_SIZE);
+    pg_->tmpl_buf = pg_buffer(allocator_, cmd_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, pg_->tmpl_alloc, &pg_->tmpl_map);
+    plant_lists_make(allocator_, *pg_);
     // (in GPU memory, refreshed each frame with vkCmdUpdateBuffer: the shader reads it per plant)
     pg_->spec_buf = pg_buffer(allocator_, sizeof(PlantTable), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
     pg_->inst_buf = pg_buffer(allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->inst_alloc, nullptr);
@@ -241,8 +269,12 @@ void VulkanEngine::init_plant_gpu() {
     cci.stage.pName = "main";
     cci.layout = pg_->layout;
     vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &pg_->pipeline), "plant cull pipeline");
-    log::infof("[plants] GPU path: %u plants, %zu buckets, packed list %.1f MB", pg_->total, tmpl.size(),
-               double(pg_->packed_cap) * sizeof(ScatterInstance) / 1048576.0);
+    {
+        uint64_t worst = 0;
+        for (uint32_t w : pg_->list_worst) worst += w;
+        log::infof("[plants] GPU path: %u plants, %zu lists, packed list %.1f MB (every list at its worst case: %.1f MB)", pg_->total, tmpl.size(),
+                   double(pg_->packed_cap) * sizeof(ScatterInstance) / 1048576.0, double(worst) * sizeof(ScatterInstance) / 1048576.0);
+    }
 
     // ---- The automatic grass: the rules picture, the ground it stands on, the placement pipeline ----
     if (tufts_gpu) {
@@ -403,6 +435,105 @@ void VulkanEngine::destroy_plant_gpu() {
 void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     pg_->drawn = false;
     if (!pg_->pipeline || !pg_->hiz_bound || (pg_->total == 0 && !pg_->tuft_pipeline) || !pg_->spec_buf) return;
+    static const bool log_lists = std::getenv("VIBE_LOG_PLANT_LISTS") != nullptr;
+    // ---- THE LISTS' ROOM (plant_lists_check): the command buffer of an earlier frame, read back (its slot's fence
+    // has passed). Records that did not fit a list were counted there (plant_lists.glsl pl_full): the lists grow, once,
+    // before anything of this frame uses them - a wait for the frames in flight, logged.
+    if (frame_number_ % 30 == 0) {
+        const int slot = int(frame_number_ % kFrameOverlap);
+        if (pg_->grass_rb_map[slot] && pg_->rb_frame[slot] >= pg_->grown_frame && pg_->rb_frame[slot] < frame_number_) {
+            vmaInvalidateAllocation(allocator_, pg_->grass_rb_alloc[slot], 0, VK_WHOLE_SIZE);
+            const auto* words = static_cast<const uint32_t*>(pg_->grass_rb_map[slot]);
+            const auto* c = static_cast<const VkDrawIndexedIndirectCommand*>(pg_->grass_rb_map[slot]);
+            uint32_t lists_missed = 0, missed = 0;
+            std::vector<uint32_t> room = pg_->list_room;
+            for (int d = 0; d < kDrawCount; ++d) {
+                const uint32_t miss = words[PL_MISS0 + d];
+                pg_->list_peak[size_t(d)] = std::max(pg_->list_peak[size_t(d)], c[d].instanceCount + miss);
+                if (!miss) continue;
+                ++lists_missed; missed += miss;
+                room[size_t(d)] = plant_lists::grown_room(room[size_t(d)], miss, pg_->list_worst[size_t(d)]);
+            }
+            if (lists_missed) {
+                const uint32_t before = pg_->packed_cap;
+                pg_->list_room = room;
+                wait_gpu_frames_idle();
+                plant_lists_make(allocator_, *pg_);
+                VkDescriptorBufferInfo bi{ pg_->packed_buf, 0, VK_WHOLE_SIZE };
+                VkWriteDescriptorSet w{};
+                w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                w.dstSet = pg_->set; w.dstBinding = 1; w.descriptorCount = 1;
+                w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                w.pBufferInfo = &bi;
+                vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+                pg_->grown_frame = frame_number_;
+                ++pg_->grows;
+                log::infof("[plants] packed lists full: %u records missed in %u lists (frame %llu) - grown %.1f -> %.1f MB",
+                           missed, lists_missed, (unsigned long long)pg_->rb_frame[slot], double(before) * sizeof(ScatterInstance) / 1048576.0,
+                           double(pg_->packed_cap) * sizeof(ScatterInstance) / 1048576.0);
+            }
+            // VIBE_LOG_GRASS=1: the GPU grass's lists (every 60 frames)
+            static const bool log_grass_rb = std::getenv("VIBE_LOG_GRASS") != nullptr;
+            if (log_grass_rb && frame_number_ % 60 == 0) {
+                constexpr int species[] = {15, 16, 17, 18, ScatterSet::kPlumeSpecies, ScatterSet::kHeatherSpecies};
+                constexpr int kNsp = int(std::size(species));
+                static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather" };
+                std::string s = "[grass]";
+                for (int k = 0; k < kNsp; ++k) {
+                    if (k == 1) continue;
+                    double tris = 0.0; uint32_t n[kLevels] = {};
+                    for (int l = 0; l < kLevels; ++l) {
+                        const auto& draw = c[species[k] * kLevels + l];
+                        n[l] = draw.instanceCount;
+                        tris += double(n[l]) * double(draw.indexCount / 3u);
+                    }
+                    char b[160];
+                    std::snprintf(b, sizeof(b), " %s %u/%u/%u = %u inst %.2f M tris;", kName[k], n[0], n[1], n[2], n[0] + n[1] + n[2], tris * 1e-6);
+                    s += b;
+                }
+                uint32_t counts[4] = {}, full = 0;
+                for (int shape = 0; shape < scarpet::kShapes; ++shape) {
+                    for (int level = 0; level < 4; ++level) {
+                        const auto& draw = c[level == 3 ? kStoneDrawBase + shape : (scarpet::kSpecies0 + shape) * kLevels + level];
+                        counts[level] += draw.instanceCount;
+                        if (draw.instanceCount >= (level == 3 ? scarpet::kDistantRoom : scarpet::kRoom)) ++full;
+                    }
+                }
+                log::infof("%s stones %u/%u/%u/%u (%u full lists)", s.c_str(), counts[0], counts[1], counts[2], counts[3], full);
+            }
+        }
+    }
+    // VIBE_LOG_PLANT_LISTS=1 (every 600 frames) and with the video memory report: by level, the most the lists held
+    // against their room and their worst case.
+    {
+        static const long long vr_at = [] { const char* e = std::getenv("VIBE_LOG_VRAM"); return e ? std::atoll(e) : -1LL; }();
+        if ((log_lists && frame_number_ % 600 == 0) || (vr_at >= 0 && frame_number_ == uint64_t(vr_at))) {
+            uint64_t peak[3] = {}, room[3] = {}, worst[3] = {};
+            for (int d = 0; d < kDrawCount; ++d) {
+                const int level = d >= kStoneDrawBase ? 2 : d % kLevels;
+                peak[level] += pg_->list_peak[size_t(d)]; room[level] += pg_->list_room[size_t(d)]; worst[level] += pg_->list_worst[size_t(d)];
+            }
+            log::infof("[plants] packed lists (records, by level 0/1/2): peak %llu/%llu/%llu, room %llu/%llu/%llu, worst case %llu/%llu/%llu; %.1f MB, %u grows",
+                       (unsigned long long)peak[0], (unsigned long long)peak[1], (unsigned long long)peak[2],
+                       (unsigned long long)room[0], (unsigned long long)room[1], (unsigned long long)room[2],
+                       (unsigned long long)worst[0], (unsigned long long)worst[1], (unsigned long long)worst[2],
+                       double(pg_->packed_cap) * sizeof(ScatterInstance) / 1048576.0, pg_->grows);
+            if (log_lists) {      // (the ten fullest lists against their worst case)
+                std::vector<int> order(static_cast<size_t>(kDrawCount));
+                for (int d = 0; d < kDrawCount; ++d) order[size_t(d)] = d;
+                std::sort(order.begin(), order.end(), [&](int a, int b) { return pg_->list_peak[size_t(a)] > pg_->list_peak[size_t(b)]; });
+                std::string s;
+                for (int k = 0; k < 12; ++k) {
+                    const int d = order[size_t(k)];
+                    char b[96];
+                    std::snprintf(b, sizeof(b), " %d/%d %u of %u (worst %u);", d < kStoneDrawBase ? d / kLevels : 100 + d - kStoneDrawBase,
+                                  d < kStoneDrawBase ? d % kLevels : 3, pg_->list_peak[size_t(d)], pg_->list_room[size_t(d)], pg_->list_worst[size_t(d)]);
+                    s += b;
+                }
+                log::infof("[plants] fullest lists (species/level):%s", s.c_str());
+            }
+        }
+    }
     { CPU_SCOPE("+pl-upload");
     // A crater has changed where long grass may grow: the rules picture again, copied in this frame's command buffer
     // (2026-12-05: upload_tuft_ground's blocking one-time submit of 4 MB was a 10 - 13 ms frame each time a bomb fell -
@@ -1043,8 +1174,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         vkCmdCopyBuffer(cmd, scatter_.plant_buffer, pg_->inst_buf, 1, &ic);
         pg_->inst_gen = scatter_.plant_gen;
     }
-    // Counts back to zero: the command template over the command buffer.
-    VkBufferCopy cp{ 0, 0, VkDeviceSize(kDrawCount) * sizeof(VkDrawIndexedIndirectCommand) };
+    // Counts back to zero: the command template over the command buffer (with the lists' rooms, the miss counts zero).
+    VkBufferCopy cp{ 0, 0, VkDeviceSize(PL_WORDS) * sizeof(uint32_t) };
     vkCmdCopyBuffer(cmd, pg_->tmpl_buf, pg_->cmd_buf, 1, &cp);
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -1109,18 +1240,16 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
     mb.dstStageMask  = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT;
     mb.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
-    const bool sample = log_grass && frame_number_ % 60 == 0;
+    const bool sample = frame_number_ % 30 == 0;      // (the command buffer read back: the lists' misses - plant_lists_check)
     if (sample) {
         mb.dstStageMask |= VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
         mb.dstAccessMask |= VK_ACCESS_2_TRANSFER_READ_BIT;
     }
     vkCmdPipelineBarrier2(cmd, &dep);
-    // Sample completed command counts only on logging frames. The frame fence
-    // protects the matching host slot until its next use, including after a rebuild.
+    // The frame fence protects the matching host slot until its next use, including after a rebuild; it is read
+    // at the top of a later cull_plants (plant_lists_check).
     if (sample) {
-        constexpr int species[] = {15, 16, 17, 18, ScatterSet::kPlumeSpecies, ScatterSet::kHeatherSpecies};
-        constexpr int kNsp = int(std::size(species));
-        constexpr VkDeviceSize kBytes = VkDeviceSize(kDrawCount) * sizeof(VkDrawIndexedIndirectCommand);
+        constexpr VkDeviceSize kBytes = VkDeviceSize(PL_WORDS) * sizeof(uint32_t);
         const int slot = int(frame_number_ % kFrameOverlap);
         if (!pg_->grass_rb[slot]) {
             VkBufferCreateInfo bci{};
@@ -1133,36 +1262,11 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             VmaAllocationInfo ai{};
             if (vmaCreateBuffer(allocator_, &bci, &aci, &pg_->grass_rb[slot], &pg_->grass_rb_alloc[slot], &ai) == VK_SUCCESS)
                 pg_->grass_rb_map[slot] = ai.pMappedData;
-        } else if (pg_->grass_rb_map[slot]) {
-            vmaInvalidateAllocation(allocator_, pg_->grass_rb_alloc[slot], 0, VK_WHOLE_SIZE);
-            const auto* c = static_cast<const VkDrawIndexedIndirectCommand*>(pg_->grass_rb_map[slot]);
-            static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather" };
-            std::string s = "[grass]";
-            for (int k = 0; k < kNsp; ++k) {
-                if (k == 1) continue;
-                double tris = 0.0; uint32_t n[kLevels] = {};
-                for (int l = 0; l < kLevels; ++l) {
-                    const auto& draw = c[species[k] * kLevels + l];
-                    n[l] = draw.instanceCount;
-                    tris += double(n[l]) * double(draw.indexCount / 3u);
-                }
-                char b[160];
-                std::snprintf(b, sizeof(b), " %s %u/%u/%u = %u inst %.2f M tris;", kName[k], n[0], n[1], n[2], n[0] + n[1] + n[2], tris * 1e-6);
-                s += b;
-            }
-            uint32_t counts[4] = {}, full = 0;
-            for (int shape = 0; shape < scarpet::kShapes; ++shape) {
-                for (int level = 0; level < 4; ++level) {
-                    const auto& draw = c[level == 3 ? kStoneDrawBase + shape : (scarpet::kSpecies0 + shape) * kLevels + level];
-                    counts[level] += draw.instanceCount;
-                    if (draw.instanceCount >= (level == 3 ? scarpet::kDistantRoom : scarpet::kRoom)) ++full;
-                }
-            }
-            log::infof("%s stones %u/%u/%u/%u (%u full lists)", s.c_str(), counts[0], counts[1], counts[2], counts[3], full);
         }
         if (pg_->grass_rb[slot]) {
             const VkBufferCopy rc{0, 0, kBytes};
             vkCmdCopyBuffer(cmd, pg_->cmd_buf, pg_->grass_rb[slot], 1, &rc);
+            pg_->rb_frame[slot] = frame_number_;
             mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
             mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
             mb.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;

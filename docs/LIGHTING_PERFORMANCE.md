@@ -185,3 +185,50 @@ Mode 3 is the most exact of the three near the camera (alpha-tested leaves in th
 - *Rejecting sky and pre-lit pixels before the lighting shader*: those pixels are not free to skip - the pass writes a different image than the one it reads (`scene_color`), and the early path adds the flashlight beam, ground decals, the haze on self-lit panes and the coverage alpha. The floor this would save is at most the high-flight view's whole pass, 0.28 ms at 720p FSR and 0.79 ms at 1440p FSR; a clean form is a stencil bit written by the G-buffer pass for lit materials and a small second pipeline for the rest, which the passes do not have (no stencil attachment anywhere).
 - *2x2 shading rate for the lighting pass*: the pass stores per-pixel history (`u_gi_hist*`, `u_gi_fast*`, the lamp and reflection filters) from the fragment; at a coarse rate one invocation runs per 2x2 block and three pixels of four lose their history. It needs the history writes moved out of the fragment shader first.
 - *Purpose-built ray proxies for trees*: the ray scene uses the drawn LOD meshes (13,000 - 18,500 triangles near, `vegetation.cpp kRtLod`) with alpha-tested leaf cards. A design: per archetype an opaque proxy - the trunk and main branches as they are, the crown as a few hundred triangles of a shrink-wrapped hull with a baked per-texel coverage (a leaf-density value, used as partial transmission like `g_rq_T`, not as alpha test) - used from 25 m out where `canopy_level` already picks coarse levels. The risk is the one seen before: a ray shape that differs from the drawn one shades the near crown with its own hull (black patches), so near-field self-shadowing must keep the drawn mesh (the proxy only for rays whose origin is outside that tree's bounds). Estimate: 2 - 3 days (proxy bake in the vegetation build, a second BLAS per archetype, the instance pick, the transmission lookup in `leaf_rt.glsl`, pictures in all seasons). Not started: in the measured views the forest is not far above the others on this card.
+
+## The owner's resolution: 3440 x 1440 on both upscaler paths (2026-12-20, "rplay")
+
+RTX 4080, `VIBE_TEST_SIZE=3440x1440` (the window's client area is 3440 x 1421), the owner's settings with noon, clear weather, summer, `auto_fps 0`, `adaptive_rays 0` and frame generation off (`fg_enabled 0`: its work is not in the GPU marks); the five views of the render review; mean of the last 20 `gpu-passes` lines of a view (`build/trshot/rtab.pl`). DLSS at scale 0.5 draws 1720 x 711, FSR 3 forced (`upscaler_auto 0`, `fsr_backend 1`, `fsr_min_render_scale 0.77`) 2649 x 1094: 2.4 times the pixels.
+
+| path | meadow | forest | coast | high flight |
+|---|---:|---:|---:|---:|
+| DLSS 0.5, GPU pass sum | 12.1 | 14.7 | 12.6 | 16.0 |
+| FSR 3 0.77, GPU pass sum | 18.6 | 21.1 | 18.2 | 26.3 |
+
+The passes ranked by their milliseconds over the four views (FSR 3 path; meadow / forest / coast / high):
+
+| pass | total | per view | DLSS total |
+|---|---:|---|---:|
+| `w_terrain_ground` (the raymarched ground) | 24.3 | 6.95 / 3.37 / 2.45 / 11.49 | 11.9 |
+| `terrain_hit` (the ground's height march) | 12.8 | 2.53 / 1.02 / 1.37 / 7.90 | 7.1 |
+| `deferred_lighting_main` | 11.0 | 1.19 / 4.12 / 4.70 / 0.97 | 5.5 |
+| `w_terrain_water` | 3.8 | 0.81 / - / 1.84 / 1.19 | 2.0 |
+| `d_veg` | 3.1 | 0.59 / 2.30 / - / 0.19 | 2.2 |
+| `light_vis` | 2.9 | 0.15 / 2.15 / 0.51 / 0.12 | 1.4 |
+| `fsr_taau` (the upscaler itself, display size) | 2.6 | 0.63 each | 4.9 (DLSS: 1.21 each) |
+| `w_veg` | 2.3 | 0.81 / 1.23 / - / 0.23 | 1.7 |
+| `compose` (display size) | 2.0 | about 0.5 each | 2.3 |
+| `cloud_view` (cloud layer, display-tied) | 1.9 | 0.70 / 0.06 / 0.69 / 0.48 | 1.7 |
+| `w_scatter` | 1.9 | 0.12 / 1.75 / - / - | 1.7 |
+
+What follows from it:
+- **The ground is two thirds of the cost on open land and from the air** (high flight on FSR: 19.4 of 26.3 ms). It scales with the drawn pixels. Not touched in this round: the terrain march and its height formula belong to the Mount Bruna work going on in parallel, and `terrain_raymarch.frag` is at the shader compiler's limit. It is the first place to look for the owner's frame rate in the air.
+- **The lighting pass** is first in the forest and at the coast. The coast's 4.7 ms is the polished steel truss in front of the camera (reflections 1.1 ms, bounce light 1.1, occlusion 0.6 in a `VIBE_PROF_SWEEP_ONLY=cost` sweep there), not the trees. Its sky and pre-lit pixels now skip the big shader (below).
+- **The forest is not far above the other views** (21.1 against 26.3 in the air), and `light_vis` is 2.2 ms of it: the tree ray proxies (above) stay unstarted.
+- **Display-size passes**: the upscaler's own pass (DLSS 1.21 ms, FSR 0.63), compose about 0.5, the cloud layer 0.5 - 0.7 (its size follows the display at `cloud_res`, a quarter of it each way at the default: 860 x 355), post glare / tone mapping / motion blur / bloom 0.1 - 0.16 each. The upscaler is the SDK's. Compose is the display-resolution tail with aerial perspective, sharpening and the sky split at silhouettes, which needs the display pixel. Running the cloud layer at fewer pixels is a softness trade on the clouds. None was changed.
+- **Scatter / grass** (`w_scatter`): 1.41 ms in the forest at 1280 x 720 DLSS (640 x 360 drawn), 1.59 at 3440 x 1440 DLSS (5.3 times the pixels), 1.75 on FSR (12.6 times). It is bound by the geometry, not the pixels. Its levels of detail and fades are in metres (`plant_cull.comp`: `params.w` / `hiz.w` distances, `reach` fades; `world_render.cpp` `kPlantFarLod`), not in pixels, so the drawn size does not move them. Nothing to take here at the owner's resolution.
+
+### Sky and pre-lit pixels skip the lighting shader
+
+The pass is two draws now ([rendering](systems/rendering.md#sky-and-pre-lit-pixels-skip-the-lighting-shader-2026-12-20-rplay)): a small variant shades the sky and the pre-lit pixels and marks them in a 16-bit mask, the lighting pipeline runs after it with a depth test against the mask. `deferred_lighting_main` in ms (before -> after; the 1280 x 720 "before" is the same build with `VIBE_DL_ONE_DRAW=1`):
+
+| path | meadow | forest | coast | high flight |
+|---|---:|---:|---:|---:|
+| FSR 3 0.77, 3440 x 1440 | 1.19 -> 0.90 | 4.12 -> 4.23 | 4.70 -> 4.05 | 0.97 -> 0.61 |
+| DLSS 0.5, 3440 x 1440 | 0.58 -> 0.43 | 2.05 -> 2.06 | 2.38 -> 2.05 | 0.51 -> 0.33 |
+| FSR 3 0.77, 1280 x 720 | 0.30 -> 0.22 | 1.15 -> 1.11 | 1.25 -> 1.15 | 0.29 -> 0.18 |
+| DLSS 0.5, 1280 x 720 | 0.18 -> 0.14 | 0.61 -> 0.63 | 0.67 -> 0.61 | 0.18 -> 0.12 |
+
+The forest, where nearly every pixel is lit, pays the extra full-screen draw (0 - 0.1 ms, within the run-to-run noise); every other view gains 0.3 - 0.65 ms on the owner's FSR path. The pictures are unchanged where the lighting is concerned (`build/trshot/rplay_fsr_uw_<view>_before.png` / `_after.png`, three-times crops `rplay_fsr_uw_*_x3_before_after.png`): two runs of the new build differ by 0.05 - 0.6 (mean, 8-bit), before against after by 0.4 - 1.7. The larger forest difference is texture detail, not light: the two "before" runs were the first of a new build folder, and their leaf and skin textures were still the half-size copies a cold start uploads first (blurred leaf veins, blotchy neck) - the same in the DLSS "before" run. The sky silhouettes (wires, pier, truss against sea and sky) are identical.
+
+**2x2 shading rate for the lighting** (the other blocker wave 2 named): not done. The history writes (`u_gi_hist*`, `u_gi_fast*`) sit in the middle of the bounce-light code (the denoiser reads the history, mixes and writes it per pixel, about 300 lines), and the lamp / reflection filter records are written from the lit result. Moving them into a compute pass afterwards needs the pass's intermediate values (raw bounce light, sky visibility, motion test) stored per pixel - several new render-size images and a rewrite of the denoiser's path - for a saving that would come with a visible softening of the lighting. Far larger than this item.

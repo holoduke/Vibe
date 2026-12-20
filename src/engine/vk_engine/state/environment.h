@@ -65,6 +65,7 @@ struct VulkanEngine::EnvState {
     bool  light_is_sun = true;
     float night = -1.0f;         // lantern factor 0..1 (< 0: clock off)
     float lightning = 0.0f;      // current flash brightness
+    float flash_k = 1.0f;        // the flash's factor on the sky's brightness and its light (environment.cpp sky_dim)
     float wind_scale = 1.0f;
     // The wind on the water (apply_environment; scene_ubo.glsl water_wind): xy = the way it
     // blows (unit), z = speed m/s, w = the swell's height scale pow(saturate(z / 30), 2.2).

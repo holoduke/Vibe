@@ -723,6 +723,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/terrain_patches.cpp
     src/engine/vk_engine/terrain/terrain_bake.cpp
     src/engine/vk_engine/render/ground_sun.cpp
+    src/engine/vk_engine/render/far_object_shadow.cpp
     src/engine/vk_engine/terrain/kit_atlas.cpp
     src/engine/vk_engine/terrain/ground_fx.cpp
     src/engine/vk_engine/terrain/regions.cpp

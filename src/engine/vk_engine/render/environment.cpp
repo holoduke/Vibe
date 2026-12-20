@@ -611,7 +611,13 @@ void VulkanEngine::apply_environment(float dt) {
     // The sky's brightness is LUT x sun intensity x atmosphere intensity:
     // undo the direct-light dimming there and apply the sky's own factor.
     // (a rain deck is darker still)
-    const float sky_dim = glm::mix(1.0f, 0.62f, overcast) * glm::mix(1.0f, 0.72f, rain) * (1.0f + 5.0f * env_->lightning);
+    // A flash lights the deck from inside: by night up to 9 x its dark level (1 + 5 x up to 1.6), by DAY only up to
+    // 2.6 x (1 + 1 x 1.6) - "rlook" 2026-12-20: by day the same 9 x drew the whole horizon and the haze white for
+    // half a second (the exposure cannot follow a flash). The sky's light on the land follows this same factor
+    // (descriptors.cpp "ONE SKY LIGHT": no second flash added there).
+    const float flash_night = env_->night >= 0.0f ? glm::clamp(env_->night, 0.0f, 1.0f) : 0.0f;
+    env_->flash_k = 1.0f + glm::mix(1.0f, 5.0f, flash_night) * env_->lightning;
+    const float sky_dim = glm::mix(1.0f, 0.62f, overcast) * glm::mix(1.0f, 0.72f, rain) * env_->flash_k;
     // The cloud pass takes its light level directly (not times the sun intensity).
     env_->cloud_k = sky_k * sky_dim;
     // Under a closed deck the light is uniformly dim: no shadow pattern.

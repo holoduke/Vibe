@@ -1,0 +1,73 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "tree_shadow_grid.glsl"
+
+// THE STILL OBJECTS' FAR SHADOWS (render/far_object_shadow.cpp; docs/systems/rendering.md "Far shadows of
+// buildings"). Once per refresh of the distant tree shadows, in the same light basis: the triangles of every
+// still mesh part whose shadow reaches past the ground's own far ray (buildings, the power station, towers,
+// landmarks, crags) are drawn into the third sun-space square as a small shadow map - per texel the depth
+// nearest the sun and how much of the texel is covered (4 samples). The ground reads it in tree_shadow.glsl
+// far_object_shadow. One workgroup per chunk of up to 2048 triangles of one part.
+layout(local_size_x = 64) in;
+struct Chunk {
+    uvec4 addr;   // vertex buffer (lo, hi), index buffer (lo, hi)
+    uvec4 range;  // first index, triangles
+    vec4 row0, row1, row2;      // the part's transform, rows
+};
+layout(buffer_reference, std430, buffer_reference_align=16) readonly buffer Chunks { Chunk c[]; };
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Verts { float v[]; };      // (engine/mesh.h Vertex: 8 floats, position first)
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Indices { uint i[]; };
+layout(buffer_reference, std430, buffer_reference_align=4) buffer Grid { uint val[]; };
+layout(push_constant) uniform Params {
+    vec4 right, up, sun;
+    uvec4 grid;   // grid address (lo, hi), chunk list address (lo, hi)
+} pc;
+
+vec3 corner(Chunk ch, Verts vb, uint idx) {
+    vec4 p = vec4(vb.v[idx * 8u], vb.v[idx * 8u + 1u], vb.v[idx * 8u + 2u], 1.0);
+    vec3 w = vec3(dot(ch.row0, p), dot(ch.row1, p), dot(ch.row2, p));
+    vec3 s = tree_light_position(w, pc.right, pc.up, pc.sun);
+    return vec3(obj_grid_xy(s.xy), s.z);
+}
+float edge_fn(vec2 a, vec2 b, vec2 q) { return (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x); }
+
+void main() {
+    Chunk ch = Chunks(pc.grid.zw).c[gl_WorkGroupID.x];
+    Verts vb = Verts(ch.addr.xy);
+    Indices ib = Indices(ch.addr.zw);
+    Grid dst = Grid(pc.grid.xy);
+    for (uint t = gl_LocalInvocationID.x; t < ch.range.y; t += 64u) {
+        uint base = ch.range.x + 3u * t;
+        vec3 a = corner(ch, vb, ib.i[base]), b = corner(ch, vb, ib.i[base + 1u]), c = corner(ch, vb, ib.i[base + 2u]);
+        float area = edge_fn(a.xy, b.xy, c.xy);
+        if (abs(area) < 1e-4) continue;          // (edge-on to the sun: it covers nothing)
+        float sgn = sign(area);
+        vec2 lo2 = max(floor(min(a.xy, min(b.xy, c.xy)) - 0.25), vec2(0.0));
+        vec2 hi2 = min(ceil(max(a.xy, max(b.xy, c.xy)) + 0.25), vec2(float(OBJ_SIZE - 1)));
+        if (any(greaterThan(lo2, hi2)) || any(greaterThan(hi2 - lo2, vec2(160.0)))) continue;      // (outside, or a huge slab: not a caster)
+        // Depth over the triangle as a plane in grid space, held inside its corners' range.
+        vec2 e1 = b.xy - a.xy, e2 = c.xy - a.xy;
+        float dz1 = b.z - a.z, dz2 = c.z - a.z;
+        vec2 grad = vec2(dz1 * e2.y - dz2 * e1.y, e1.x * dz2 - e2.x * dz1) / area;
+        float zlo = min(a.z, min(b.z, c.z)), zhi = max(a.z, max(b.z, c.z));
+        ivec2 lo = ivec2(lo2), hi = ivec2(hi2);
+        for (int y = lo.y; y <= hi.y; ++y) {
+            for (int x = lo.x; x <= hi.x; ++x) {
+                vec2 q = vec2(x, y);
+                // Covered when any of four points a quarter texel round the centre is inside: whole, not a share -
+                // two triangles of one roof would each leave half a texel along their seam, a light line. The
+                // reader's filter softens the outline; thin members still catch a point now and then.
+                bool hit = false;
+                for (int s = 0; s < 4 && !hit; ++s) {
+                    vec2 o = q + vec2((s & 1) != 0 ? 0.25 : -0.25, (s & 2) != 0 ? 0.25 : -0.25);
+                    hit = edge_fn(a.xy, b.xy, o) * sgn >= 0.0 && edge_fn(b.xy, c.xy, o) * sgn >= 0.0 && edge_fn(c.xy, a.xy, o) * sgn >= 0.0;
+                }
+                if (!hit) continue;
+                float z = clamp(a.z + dot(grad, q - a.xy), zlo, zhi);
+                uint depth = uint(clamp(tree_grid_depth(z), 1.0, 65535.0)) << 16;
+                atomicMax(dst.val[obj_grid_index(ivec2(x, y))], depth | 65535u);
+            }
+        }
+    }
+}

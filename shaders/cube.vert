@@ -4,15 +4,18 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #include "depth_conv.glsl"
 
+#ifdef VIBE_PART_BATCH
+// cube_batch.vert: the batched mesh parts (part_batch.glsl) - `pc` is the part's record; the vertex is read from the
+// part's own buffer at the top of main (part_batch_vertex), no vertex input.
+#include "part_batch.glsl"
+vec3 inPosition;
+vec3 inNormal;
+vec2 inUv;
+layout(location = 11) flat out uint vPartInst;
+#else
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUv;
-
-#ifdef VIBE_PART_BATCH
-// cube_batch.vert: the batched mesh parts (part_batch.glsl) - `pc` is the part's record.
-#include "part_batch.glsl"
-layout(location = 11) flat out uint vPartInst;
-#else
 layout(push_constant) uniform PC {
     mat4 mvp;
     mat4 model;     // for world-space position + normal
@@ -127,6 +130,7 @@ void main() {
     }
 #else
     part_batch_load(uint(gl_InstanceIndex));
+    part_batch_vertex(uint(gl_VertexIndex), inPosition, inNormal, inUv);
     vPartInst = uint(gl_InstanceIndex);
 #endif
     // SPOM shell-mapping wall extrusion. Gates:

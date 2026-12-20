@@ -34,11 +34,21 @@
 
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 outColor;
+// THE PASS IN TWO DRAWS (2026-12-20, "rplay"; deferred_lighting.cpp record_deferred_lighting, docs/systems/rendering.md
+// "Sky and pre-lit pixels skip the lighting shader"): DL_PASSTHRU is a small variant of this file that runs first, over
+// the whole picture: it shades the sky and the pre-lit pixels (dl_pass_through below) and marks them in a depth mask;
+// the lighting pipeline is then drawn with a depth test against that mask and runs only on the pixels it lights. The
+// test must come BEFORE this shader (it stores history and filter records): early fragment tests. Not in the
+// pass-through variant - it discards and writes the mask, which must not happen for a discarded pixel.
+#ifndef DL_PASSTHRU
+layout(early_fragment_tests) in;
+#endif
 
 layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
 #include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
+#include "surface_light.glsl"   // the formulas shared with the raymarched ground: sun, shadow union, the ground's cosine and sky, wet film
 #include "tree_shadow.glsl"
 #include "road_sheen.glsl"      // what asphalt mirrors: the ground's road and a mesh's asphalt (material 16) alike
 float road_rough_to_gloss_d(float r) { return clamp((0.70 - r) / 0.45, 0.0, 1.0); }      // (road_mesh.glsl road_gloss_to_rough, back)
@@ -696,6 +706,10 @@ void dl_main(ivec2 frag, float z_buf) {
         outColor = vec4(pre_c + pre_beam, 0.0);
         return;
     }
+#ifdef DL_PASSTHRU
+    outColor = vec4(1.0, 0.0, 1.0, 0.0);      // (never reached: main() discarded every pixel dl_pass_through does not take)
+    return;
+#endif
 
     vec4 g1 = texelFetch(u_gbuffer1, frag, 0);
     // gbuffer1.b: terrain = POM relief sun visibility, else roughness.
@@ -2252,7 +2266,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 cs_occ *= clamp(1.0 - dot(cs_alb, vec3(0.2126, 0.7152, 0.0722)) * 0.875, 0.0, 1.0);
                 if (leafy) cs_occ *= 0.5;
             }
-            shadow = 1.0 - (1.0 - shadow) * (1.0 - cs_occ * clamp(scene.rt_params.w, 0.0, 1.0));
+            shadow = sl_shadow_union(shadow, cs_occ * clamp(scene.rt_params.w, 0.0, 1.0));
         }
     }
 
@@ -2264,7 +2278,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // one factor for EVERY direct-sun term below (Lambert, specular, and the
     // leaf wrap / transmission lobes).
     float sun_gate = cloud_shadow(world_pos) * sun_horizon_lit(u_sun_horizon, world_pos);
-    vec3 sun_rad = scene.sun_color.rgb * scene.sun_color.a * ndl * term_fade * (1.0 - shadow) * sun_gate * sun_tint;
+    vec3 sun_rad = sl_sun(ndl * term_fade * (1.0 - shadow) * sun_gate) * sun_tint;
     vec3 sun_term;
     {
         vec3  H   = normalize(L + Vv);
@@ -2285,10 +2299,9 @@ void dl_main(ivec2 frag, float z_buf) {
         }
     }
     // ASPHALT ON A MESH (16): LIT AS THE GROUND LIGHTS ITS ROAD (2026-12-04). The ground has a light of its own
-    // (terrain_rm_main_ground.glsl part 3, terrain_rm_main_gi.glsl - KEEP IN STEP): the sun by a wrapped cosine
-    // with the "terrain contrast" power, taken from the surface without its grain as the sun gets low; the sky
-    // as a fill of 0.75 (down to 0.30 of it in an object's shadow) plus a quarter of it by Fresnel; and the
-    // road's sheen (road_sheen.glsl). A mesh lit by this pass's own rules beside it was a shade darker in the
+    // (terrain_rm_main_ground.glsl part 3, terrain_rm_main_gi.glsl; the formulas are ONE text since 2026-12-20:
+    // surface_light.glsl): the sun by a wrapped cosine with the "terrain contrast" power, taken from the surface without
+    // its grain as the sun gets low; the sky with the share a near shadow hides (sl_ground_sky); and the road's sheen (road_sheen.glsl). A mesh lit by this pass's own rules beside it was a shade darker in the
     // sun and a third brighter in the shade: a line at every join. The surface without its grain: the depth
     // picture's own slope (the G-buffer's normal carries the grain).
     vec3  prb_sun = sun_term / max(diff_albedo, vec3(1e-4)), prb_sheen = spec_ambient; float prb_ao = ao_floored;      // (road_probe.glsl)
@@ -2300,17 +2313,17 @@ void dl_main(ivec2 frag, float z_buf) {
         if (nm.y < 0.0) nm = -nm;
         if (nm.y < 0.6) nm = vec3(0.0, 1.0, 0.0);              // (a pixel on the mesh's edge: its neighbour is something else)
         road_nm = nm;
-        float wf = smoothstep(0.08, 0.45, L.y) * (1.0 - smoothstep(40.0, 160.0, cam_dist));
-        vec3  ns = normalize(mix(nm, N, wf));
-        float rdif = clamp((dot(ns, L) + 0.12) / 1.12, 0.0, 1.0) * smoothstep(-0.03, 0.05, dot(nm, L));
-        rdif = pow(rdif, max(0.25, scene.terrain_extra.x));
-        vec3  rsun = scene.sun_color.rgb * (scene.sun_color.a * (1.0 - shadow) * sun_gate) * sun_tint;
+        float rdif = sl_ground_cos(N, nm, L, cam_dist);      // (surface_light.glsl: the ground's own cosine)
+        vec3  rsun = sl_sun((1.0 - shadow) * sun_gate) * sun_tint;
         float rao = pow(ao, max(scene.ambient.w, 0.5));
         float rfre = clamp(1.0 - dot(Vv, N), 0.0, 1.0);
         sun_term = diff_albedo * rdif * rsun + road_sheen(N, Vv, L, rgl, rsun, vec3(0.0));
-        // (as the ground's road: terrain_rm_main_gi.glsl. The shadow takes sky only where its blocker is close - the leaves'
-        //  4 .. 12 m rule below: at dusk the whole road lay in a hill's shadow and lost 70 % of its sky - "rsky" review)
-        ambient_term = diff_albedo * sky_light(N, rao * mix(1.0, 0.30, shadow * (1.0 - smoothstep(4.0, 12.0, g_sun_blocker_t))));
+        // (as the ground's road: terrain_rm_main_gi.glsl, the same functions - surface_light.glsl. The shadow takes sky only
+        //  where its blocker is close: at dusk the whole road lay in a hill's shadow and lost 70 % of its sky - "rsky" review.
+        //  2026-12-20 "rground": the ground's rule by facing - 10 .. 40 m facing the sun, 3 .. 10 m turned away; it was the
+        //  leaves' 4 .. 12 m. No leaves' light: what stands over asphalt is mostly a roof, a car or a wall.)
+        float r_open = sl_ground_sky_open(shadow * sl_shadow_sky_k(g_sun_blocker_t, dot(nm, L)), 1.0);
+        ambient_term = diff_albedo * sl_ground_sky(sky_irradiance(N), rao, r_open, 0.0);
         spec_ambient = road_sheen(N, Vv, L, rgl, vec3(0.0), scene.sky_color.rgb * rao);
         prb_sun = rdif * rsun; prb_sheen = spec_ambient + road_sheen(N, Vv, L, rgl, rsun, vec3(0.0)); prb_ao = rao;
     }
@@ -2324,7 +2337,7 @@ void dl_main(ivec2 frag, float z_buf) {
     //    surface is edge-on to the light. The shadow ray stands in for
     //    the thickness: more canopy between leaf and sun -> less glow.
     if (leafy) {
-        vec3  sunE  = scene.sun_color.rgb * scene.sun_color.a * sun_gate * sun_tint;
+        vec3  sunE  = sl_sun(sun_gate) * sun_tint;
         float lit   = 1.0 - shadow;
         float nw    = max(0.0, (ndl_raw + kLeafWrap) / (1.0 + kLeafWrap));
         const float kSw = 0.30;
@@ -2895,38 +2908,27 @@ void dl_main(ivec2 frag, float z_buf) {
         float rnv = clamp(dot(Vv, rpn_n), 0.0, 1.0);
         float rsky_vis = road_wet_visibility(rnv, rrr.y);
         rrr.y = max(rrr.y, 0.03); rrr = normalize(rrr);
-        float rom = 1.0 - rnv, rom2 = rom * rom;
-        float rFw = 0.02 + 0.98 * rom2 * rom2 * rom;
-        vec3  rsky = road_sky(rrr);
+        float rFw = sl_wet_fresnel(rnv);      // (surface_light.glsl: the wet film's terms, one text with the ground's)
         float rsun_vis = (1.0 - clamp(shadow, 0.0, 1.0)) * sun_gate;
-        rsky *= mix(1.0, rsun_vis, 0.9 * smoothstep(0.70, 0.97, dot(rrr, L)));
-        rsky = mix(rsky, vec3(dot(rsky, vec3(0.2126, 0.7152, 0.0722))), scene.crater_info.y);
+        vec3  rsky = sl_wet_sky(road_sky(rrr), rrr, L, rsun_vis);
         float rfilm = max(rpud, 0.11 * road_wetk * smoothstep(0.5, 0.95, N.y));
-        lit *= mix(1.0, 0.68, road_wetk) * mix(1.0, 0.55, rpud);
+        lit *= sl_wet_soak_k(road_wetk) * sl_puddle_k(rpud);
         lit += rsky * rFw * rfilm * rsky_vis * pow(ao, max(scene.ambient.w, 0.5));
         float rsg = max(dot(rrr, L), 0.0);
-        lit += scene.sun_color.rgb * (scene.sun_color.a * pow(rsg, 128.0) * rsun_vis * max(rpud, 0.12 * rfilm) * 1.5);
+        lit += sl_wet_glint(pow(rsg, 128.0), rsun_vis, max(rpud, 0.12 * rfilm));
         // (the lamps in the wet road: rain_light.glsl mode 1 - as the ground's, terrain_rm_main_gi.glsl)
         float rlw = max(rpud, 0.55 * road_wetk * smoothstep(0.6, 0.95, N.y));
         if (rlw > 0.01 && cam_dist < 150.0)
             lit += (fire_glint + rain_lights(1, world_pos + N * 0.03, -Vv, rpn_n, Vv, mix(vec2(0.09, 0.30), vec2(0.035, 0.11), rpud))) * (rlw * pow(ao, max(scene.ambient.w, 0.5)));
     }
     if (road_mesh) {
-        lit *= mix(1.0 - clamp(scene.terrain_rt_extra.z, 0.0, 1.0), 1.0, pow(ao, max(scene.ambient.w, 0.5)));
+        lit *= sl_ao_final(pow(ao, max(scene.ambient.w, 0.5)));      // (surface_light.glsl: the ground's two last steps)
 
-        float rm_con = scene.grass_rm_params2.w;
-        if (abs(rm_con - 1.0) > 0.005) {
-            const vec3 kLumR = vec3(0.2126, 0.7152, 0.0722);
-            float piv = 0.12 * dot(scene.sun_color.rgb * scene.sun_color.a * 0.45 + scene.sky_color.rgb * 0.35, kLumR);
-            // (2026-12-11, PAINT ON A MESH'S ASPHALT: the curve is about the LIGHT, measured on asphalt's own brightness.
-            //  Taken on the lit colour itself, white paint (albedo ~0.8, 6 x asphalt's) sat far above the pivot and was
-            //  raised up to 2 x more - zebras on the airfield's road glared in the sun. Above asphalt's albedo (0.15)
-            //  the brightness is counted as asphalt's under the same light: the paint gets the factor the road beside
-            //  it gets - as on the raymarched ground, where paint tints the road's finished colour.)
-            float alb_l = dot(diff_albedo, kLumR);
-            float rel = max(dot(lit, kLumR), 1e-5) * min(1.0, 0.15 / max(alb_l, 1e-4)) / max(piv, 1e-4);
-            lit *= clamp(pow(rel, (rm_con - 1.0) * (rel < 1.0 ? 0.3 : 1.0)), 0.15, 4.0);
-        }
+        // (2026-12-11, PAINT ON A MESH'S ASPHALT: the curve is about the LIGHT, measured on asphalt's own brightness - white
+        //  paint (albedo ~0.8) sat far above the pivot and glared; it gets the factor the road beside it gets, as on the
+        //  raymarched ground: surface_light.glsl sl_ground_contrast_k, one formula for both)
+        if (abs(scene.grass_rm_params2.w - 1.0) > 0.005)
+            lit *= sl_ground_contrast_k(dot(lit, vec3(0.2126, 0.7152, 0.0722)), dot(diff_albedo, vec3(0.2126, 0.7152, 0.0722)), 1.0);
     }
     if (pfx) {
         const vec3 kYp = vec3(0.2126, 0.7152, 0.0722);
@@ -2948,7 +2950,7 @@ void dl_main(ivec2 frag, float z_buf) {
             // the sun's when it stands behind the figure. It lifts a figure off what is behind it.
             float rim = pow(1.0 - NoV, 3.0) * smoothstep(-0.35, 0.45, N.y + 0.25);
             float back = clamp(dot(-Vv, L), 0.0, 1.0);
-            vec3  sun_e = scene.sun_color.rgb * scene.sun_color.a * sun_gate * sun_tint * (1.0 - shadow);
+            vec3  sun_e = sl_sun(sun_gate * (1.0 - shadow)) * sun_tint;
             vec3  tint = mix(vec3(1.0), diff_albedo * 1.6, material_id == 4 ? 0.35 : 0.6);
             // (2026-12-08, the MetaHumans' hair - "grey hair": light through hair comes out in the hair's own colour, deepened
             //  by every strand it crossed - not 40 % white. A bob's crown and sides are all edge seen face-on; with white in the
@@ -3165,9 +3167,22 @@ void dl_main(ivec2 frag, float z_buf) {
 // in the terrain hit record, stamped with the frame: y = -1 - n (x z w the light), n = (frame & 15) + 16 x T (8 bits) + 4096 x the water's distance (dm). Here the lit object
 // is seen through it - a blend, not the old per-pixel random cut-out the upscalers could not average.
 layout(set = 0, binding = 32, rgba32f) uniform readonly image2D u_terrain_hit;
+// The pixels dl_main hands on as they are (its first branches, in the same order): the sky, and - unless the
+// material picture of VIBE_RM_SKIP is asked for - every material it does not light: the pixels the visibility pass
+// does not light either (lv_lit_pixel, light_vis_common.glsl; its C++ twin and tests: light_vis_rule.h). The
+// pass-through variant (DL_PASSTHRU) shades exactly these and marks them in the mask; the lighting pipeline runs on the rest.
+bool dl_pass_through(ivec2 frag, float z_buf) {
+    float zs = dz_std(z_buf);
+    if (zs < 0.9999999 && (int(scene.globe_info.w) & 1610612736) == 536870912) return false;
+    vec4 g0 = texelFetch(u_gbuffer0, frag, 0);
+    return !lv_lit_pixel(surface_material(int(g0.a * 255.0 + 0.5)), g0.rgb, zs);
+}
 void main() {
     ivec2 px = ivec2(gl_FragCoord.xy);
     float z_buf = texelFetch(u_depth, px, 0).r;
+#ifdef DL_PASSTHRU
+    if (!dl_pass_through(px, z_buf)) discard;
+#endif
     dl_main(px, z_buf);
     ivec2 hs = imageSize(u_terrain_hit);
     if (px.x >= hs.x || px.y >= hs.y) return;

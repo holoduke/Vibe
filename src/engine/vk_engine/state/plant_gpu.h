@@ -11,6 +11,18 @@ namespace vibe {
 
 struct VulkanEngine::PlantGpuState {
     uint32_t      total = 0, packed_cap = 0;
+    // THE PACKED LISTS' ROOM (2026-12-20, engine/plant_lists.h, shaders/plant_lists.glsl): per (species, level) list its
+    // worst case (every plant of the species + the GPU-placed room) and the room it has now - sized from what the
+    // lists hold, grown when the cull shaders count records that did not fit. `cmds`: the template's commands
+    // (index counts; firstInstance follows the rooms). The miss counts come back with the command buffer every 30
+    // frames (grass_rb); `rb_frame` when each was copied, `grown_frame` when the lists were last made anew (an older
+    // read-back is not acted on). `peak`: the most each list held (+ missed) - VIBE_LOG_PLANT_LISTS.
+    std::vector<uint32_t> list_worst, list_room, list_peak;
+    std::vector<VkDrawIndexedIndirectCommand> cmds;
+    uint64_t      rb_frame[kFrameOverlap] = {};
+    uint64_t      grown_frame = 0;
+    uint32_t      grows = 0;
+    void*         tmpl_map = nullptr;                 // the template, host-visible (commands, rooms, zeroed miss counts)
     bool          hiz_bound = false, drawn = false;
     VkBuffer      packed_buf = VK_NULL_HANDLE, cmd_buf = VK_NULL_HANDLE, tmpl_buf = VK_NULL_HANDLE, spec_buf = VK_NULL_HANDLE;
     VmaAllocation packed_alloc = nullptr, cmd_alloc = nullptr, tmpl_alloc = nullptr, spec_alloc = nullptr;
@@ -58,8 +70,8 @@ struct VulkanEngine::PlantGpuState {
     VkPipeline     sea_depth_pipeline = VK_NULL_HANDLE;
     VkShaderModule sea_depth_frag = VK_NULL_HANDLE;
     bool           sea_depth_failed = false;
-    // VIBE_LOG_GRASS=1 (2026-12-05): the draw counts of the GPU grass read back, one buffer a frame in flight
-    // Sample instances and triangles per kind and level every 60 frames.
+    // The command buffer read back every 30 frames, one buffer a frame in flight: the lists' miss counts (always), and
+    // with VIBE_LOG_GRASS=1 (2026-12-05) the GPU grass's instances and triangles per kind and level every 60 frames.
     VkBuffer       grass_rb[kFrameOverlap] = {};
     VmaAllocation  grass_rb_alloc[kFrameOverlap] = {};
     void*          grass_rb_map[kFrameOverlap] = {};

@@ -48,9 +48,11 @@ void VulkanEngine::init_tree_shadows() {
         return;
     }
     cache.address = buffer_device_address(device_, cache.buffer);
+    init_far_object_shadows();      // (the third square: render/far_object_shadow.cpp)
 }
 
 void VulkanEngine::destroy_tree_shadows() {
+    destroy_far_object_shadows();
     auto& cache = tree_shadow_;
     if (cache.pipeline) vkDestroyPipeline(device_, cache.pipeline, nullptr);
     if (cache.buffer) vmaDestroyBuffer(allocator_, cache.buffer, cache.allocation);
@@ -95,6 +97,7 @@ void VulkanEngine::prepare_tree_shadows(SceneUBO& data) {
 
 void VulkanEngine::record_tree_shadows(VkCommandBuffer cmd) {
     auto& cache = tree_shadow_;
+    far_object_shadow_watch();      // (casters streamed in or out: a refresh, through the revision)
     if (!cache.pending) return;
     const auto& k = cache.key;
     struct Push {
@@ -123,6 +126,9 @@ void VulkanEngine::record_tree_shadows(VkCommandBuffer cmd) {
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_cull_layout_, 1, 1, &veg_set_, 0, nullptr);
     vkCmdPushConstants(cmd, veg_cull_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
     vkCmdDispatch(cmd, (k.count + 127u) / 128u, 1, 1);
+    prof_mark(cmd, "tree_shadow");
+    // The still objects' far shadows into the third square (cleared above; the barrier below covers it).
+    record_far_object_shadows(cmd, cache.address, cache.planes, k.eye, k.sun);
 
     mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -130,7 +136,7 @@ void VulkanEngine::record_tree_shadows(VkCommandBuffer cmd) {
     mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     vkCmdPipelineBarrier2(cmd, &dep);
     cache.pending = false;
-    prof_mark(cmd, "tree_shadow");
+    prof_mark(cmd, "far_object_shadow");      // (approximate: the two dispatches may overlap)
 }
 
 } // namespace vibe

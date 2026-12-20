@@ -45,8 +45,7 @@
     // = 1 - (1-self)*(1-grass) (union of independent occluders).
     // Was `max(...)` which under-darkens partially-lit slopes that
     // also have grass nearby — the comment was right, the code wasn't.
-    self_shadow = 1.0 - (1.0 - self_shadow) *
-                        (1.0 - grass_shadow * gcs_strength);
+    self_shadow = sl_shadow_union(self_shadow, grass_shadow * gcs_strength);
 #ifndef VIBE_WATER
     // Flowers / ferns / clutter rocks: dedicated small-caster depth map
     // around the camera (same test as deferred_lighting.frag).
@@ -66,7 +65,7 @@
                 occ = mix(clutterOcc(nndc * 0.5 + 0.5, 1, lc.z - 0.00025), occ, smoothstep(0.80, 0.97, nr));
             float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
             occ *= smoothstep(0.0, 0.08, edge) * 0.85 * smoothstep(0.045, 0.075, sunDir.y);      // (the low sun: deferred_lighting.frag, the small casters' map)
-            self_shadow = 1.0 - (1.0 - self_shadow) * (1.0 - occ);
+            self_shadow = sl_shadow_union(self_shadow, occ);
         }
     }
     // Exact blade shadows (same blade field as grass_raymarch.frag and
@@ -95,7 +94,7 @@
                 float exact = grass_blade_shadow(pos, sunDir);
                 gvis = mix(far_vis, mix(1.0, exact, gstr * 0.6 + 0.4), near_w);
             }
-            self_shadow = 1.0 - (1.0 - self_shadow) * gvis;
+            self_shadow = sl_shadow_union(self_shadow, 1.0 - gvis);
         }
     }
 #endif /* ! VIBE_WATER */
@@ -141,14 +140,13 @@
     // (low-resolution pass, cached far ground): as before.
     float rm_canopy = dyn_shadow * (1.0-smoothstep(0.70,0.98,self_shadow));
     if (!lo_ok && g_rm_block_t >= 0.0) {
-        float f_sun = smoothstep(-0.05, 0.15, dif_macro);
-        rm_canopy *= 1.0 - smoothstep(mix(3.0, 10.0, f_sun), mix(10.0, 40.0, f_sun), g_rm_block_t);
+        rm_canopy *= sl_shadow_sky_k(g_rm_block_t, dif_macro);      // (surface_light.glsl: the mesh road takes the same rule)
     }
     // After both the reduced-resolution and inline rays. Merge by maximum
     // across the fading RT rim, so a crown never shades the same light twice.
     if (!RMDBG(32) && !g_rm_dead && self_shadow < 0.98 && dif_macro > -0.03) {
-        float crown_shadow = terrain_tree_shadow(pos);
-        dyn_shadow = max(dyn_shadow, crown_shadow);
+        float crown_shadow;      // (the crowns' part: only leaves take sky with them, not a far building - tree_shadow.glsl)
+        dyn_shadow = max(dyn_shadow, terrain_tree_shadow(pos, crown_shadow));
         rm_canopy = max(rm_canopy, 0.45 * crown_shadow * (1.0 - smoothstep(0.70, 0.98, self_shadow)));
     }
     // The stones cast shadows on the soil and on each other: a short walk
@@ -184,7 +182,7 @@
         vec2  cs_uv;
         float cs_occ = contact_shadow(u_prepass_depth, pos + nor * clamp(t * 0.002, 0.005, 0.5), sunDir, cs_len,
                                       0.35 + 0.30 * rmRand(uvec3(ivec3(floor(pos*20.0))) + uvec3(0u, 211u, 7u)), cs_uv);
-        shadow = 1.0 - (1.0 - shadow) * (1.0 - cs_occ * 0.85 * clamp(scene.rt_params.w, 0.0, 1.0));
+        shadow = sl_shadow_union(shadow, cs_occ * 0.85 * clamp(scene.rt_params.w, 0.0, 1.0));
         dbg_sh_cs = cs_occ;
     }
 #endif

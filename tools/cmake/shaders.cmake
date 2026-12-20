@@ -185,6 +185,10 @@ vibe_shader(cube_depth_batch.frag cube_depth.frag STAGE frag DEFS -DVIBE_PART_BA
 vibe_shader(deferred_lighting_pf.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_LP_POSFETCH=1 NOTE "position-fetch variant")
 vibe_shader(deferred_lighting_amd.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_TRACE_MESH_SNOW=1 NOTE "AMD shelter trace")
 vibe_shader(deferred_lighting_amd_pf.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_TRACE_MESH_SNOW=1 -DVIBE_LP_POSFETCH=1 NOTE "AMD shelter trace with position fetch")
+# The sky and the pre-lit pixels of the lighting pass, drawn first; they mark a depth mask the lighting pipeline is
+# tested against (deferred_lighting.cpp, "rplay" 2026-12-20). One variant for every GPU: none of the defines above
+# reaches the pass-through branch.
+vibe_shader(deferred_lighting_pass.frag deferred_lighting.frag STAGE frag DEFS -DDL_PASSTHRU=1 NOTE "sky and pre-lit pixels")
 # Selective FP16 arithmetic, preserving geometry, depth and HDR accumulation.
 vibe_shader(clouds_half.comp clouds.comp STAGE comp DEFS -DVIBE_FP16_EFFECTS=1 NOTE "FP16 cloud weights")
 vibe_shader(deferred_lighting_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 NOTE "FP16 lighting")

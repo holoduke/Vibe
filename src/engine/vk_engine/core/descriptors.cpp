@@ -1033,9 +1033,10 @@ void VulkanEngine::update_scene_ubo() {
         if (glm::dot(clear_dir, sun) < 0.99999f) { clear = sky_light::project_clear(sun); clear_dir = sun; }      // (a quarter of a degree)
         const glm::vec3 kLumS(0.2126f, 0.7152f, 0.0722f);
         const float base_ai = std::max(env_->applied ? env_->base.atmosphere_intensity : rt_.atmosphere_intensity, 1e-3f);
-        // (the lightning's brightening of the visible sky - environment.cpp sky_dim's (1 + 5 x lightning) - is taken
-        //  back out: the flash is added once, below; in here as well it flashed the whole sky light 6 - 9 x on top)
-        const float sky_level = rt_.sun_intensity * rt_.atmosphere_intensity / base_ai / (1.0f + 5.0f * std::max(env_->lightning, 0.0f));
+        // (a lightning flash: the sky's light follows the drawn sky's brightening, environment.cpp sky_dim's flash_k -
+        //  up to 2.6 x by day. Until 2026-12-20 ("rlook") the 9 x of the drawn sky was taken out here and a fixed flash
+        //  added: as much light as the clear noon sun, five times a storm's level - the picture went white)
+        const float sky_level = rt_.sun_intensity * rt_.atmosphere_intensity / base_ai;
         const glm::vec3 tint = (env_->applied ? env_->base.sky_color : rt_.sky_color) / glm::vec3(0.55f, 0.72f, 0.95f);
         sky_light::In in;
         // (the sun as it is ABOVE the air: the configured colour, not the reddened and golden-hour sun_rgb - the model
@@ -1053,11 +1054,7 @@ void VulkanEngine::update_scene_ubo() {
         in.deck_light = glm::vec3(0.92f, 0.96f, 1.04f) * (0.4f * clear_global) * tint;
         in.night = rt_.sky_mode != 1 ? 1.0f : (env_->applied && env_->night >= 0.0f ? glm::clamp(env_->night, 0.0f, 1.0f) : 0.0f);
         in.night_light = sky_rgb * 0.5f;
-        sky_light::SH9 sh = sky_light::combine(clear, in);
-        if (env_->lightning > 0.01f && in.night < 1.0f) {      // (the one flash by day; by night it is in the old fill colour already: environment.cpp)
-            const glm::vec3 fl = glm::vec3(0.78f, 0.86f, 1.0f) * (0.85f * std::min(env_->lightning, 1.4f) * (1.0f - in.night));
-            sh.c[0] += fl * 0.5f; sh.c[1] += fl * 0.5f;
-        }
+        sky_light::SH9 sh = sky_light::combine(clear, in);      // (a flash by night: in the old fill colour - environment.cpp)
         const glm::vec3 up_l = sky_light::eval(sh, glm::vec3(0.0f, 1.0f, 0.0f));
         for (int i = 0; i < 9; ++i) data.sky_sh[i] = glm::vec4(sh.c[size_t(i)], 0.0f);
         data.sky_sh[0].w = up_l.r; data.sky_sh[1].w = up_l.g; data.sky_sh[2].w = up_l.b; data.sky_sh[3].w = in.overcast;

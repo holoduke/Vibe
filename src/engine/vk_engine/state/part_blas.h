@@ -16,10 +16,11 @@
 // ever passed to the three functions above, which know.
 //
 // RULES for a part built with `compact = true` (build_mesh_part_blas):
-//   - its record is copied WHOLE (struct assignment), never field by field - a copy without the
-//     number would trace and free the original;
-//   - its structure is never built again in place (a dented car's is: car_damage.cpp car_mesh_write
-//     - so cars are not compacted);
+//   - its record is copied WHOLE (struct assignment), or with `blas_id` among the fields copied - a copy
+//     without the number would trace and free the original (the cars: jeep.cpp resolve_vehicle_part and
+//     car_damage.cpp use_car_geometry copy a kind's structure field by field, the number with it);
+//   - its structure is never built again in place (a dented car's OWN copies are: car_damage.cpp car_mesh_write
+//     makes them with number 0 - only the kinds' shared structures are compacted, since 2026-12-20);
 //   - it is freed through `partblas::destroy`.
 //
 // VIBE_NO_BLAS_COMPACT=1: every structure stays as built (to compare).

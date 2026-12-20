@@ -574,6 +574,34 @@ TEST_CASE("veglod: shadow cache tracks streaming, teleport, ray coverage and the
     CHECK(treesun::ray_coverage(240.f, {0,0,500}, {}) == 0.f);
 }
 
+TEST_CASE("veglod: far object shadows take still parts that stand up and reach the band", "[veglod]") {
+    const glm::vec3 eye(0.f, 50.f, 0.f);
+    // the sun stands in the y-z plane, so an offset along x is the same distance in light space
+    auto sun = [](float y) { return glm::vec3(0.f, y, std::sqrt(1.f - y * y)); };
+    // a 20 m house 1 km off: in; a road slab there: out; beyond the square: out
+    CHECK(treesun::far_caster({1000.f, 0.f, 0.f}, {1010.f, 20.f, 10.f}, eye, sun(0.5f), 0.f));
+    CHECK_FALSE(treesun::far_caster({1000.f, 0.f, 0.f}, {1400.f, 0.4f, 10.f}, eye, sun(0.5f), 0.f));
+    CHECK_FALSE(treesun::far_caster({5000.f, 0.f, 0.f}, {5010.f, 20.f, 10.f}, eye, sun(0.5f), 0.f));
+    // toward the sun at a mid sun light space shortens the ground: 5 km off reads at 2.5 km, so it is in; 11 km is not
+    CHECK(treesun::far_caster({0.f, 0.f, 5000.f}, {10.f, 20.f, 5010.f}, eye, sun(0.5f), 0.f));
+    CHECK_FALSE(treesun::far_caster({0.f, 0.f, 11000.f}, {10.f, 20.f, 11010.f}, eye, sun(0.5f), 0.f));
+    // near the eye: only when its shadow reaches the band at a low sun
+    CHECK_FALSE(treesun::far_caster({200.f, 0.f, 0.f}, {210.f, 20.f, 10.f}, eye, sun(0.7f), 0.f));
+    CHECK(treesun::far_caster({200.f, 0.f, 0.f}, {210.f, 150.f, 10.f}, eye, sun(0.2f), 0.f));
+    // fine detail that is not drawn there; the sun down
+    CHECK_FALSE(treesun::far_caster({1000.f, 0.f, 0.f}, {1010.f, 20.f, 10.f}, eye, sun(0.5f), 200.f));
+    CHECK_FALSE(treesun::far_caster({1000.f, 0.f, 0.f}, {1010.f, 20.f, 10.f}, eye, sun(0.0f), 0.f));
+    // the level: the coarsest under half a texel
+    const float err[4] = {0.1f, 0.6f, 1.5f, 4.0f};
+    CHECK(treesun::far_caster_lod(err, 4) == 2);
+    CHECK(treesun::far_caster_lod(err, 0) == -1);
+    const float fine[1] = {3.0f};
+    CHECK(treesun::far_caster_lod(fine, 1) == -1);
+    // the third square follows the two, and the plane snap is a whole number of its texels
+    CHECK(treesun::grid_bytes == (treesun::obj_offset + treesun::obj_size * treesun::obj_size) * 4u);
+    CHECK(treesun::snap / treesun::obj_step == Approx(std::round(treesun::snap / treesun::obj_step)));
+}
+
 TEST_CASE("veglod: presence fades over a band, never in a step", "[veglod]") {
     // The reach: whole to 86 % of it, gone at it, monotone in between.
     CHECK(veglod::presence_reach(1000.0f, 500.0f) == 1.0f);

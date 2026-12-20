@@ -9,6 +9,7 @@
 // Before the include: dl_rays.glsl, `pc` (inv_vp), `u_depth`, depth_conv.glsl.
 #ifndef DL_VIS_GLSL
 #define DL_VIS_GLSL
+#include "surface_light.glsl"   // (sl_sun_penumbra: the sun's cone, shared with the raymarched ground)
 #include "tower_sun.glsl"
 #include "lighting_budget.glsl"
 #include "canopy_reuse.glsl"
@@ -257,20 +258,14 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
             // (a carried distance sets the penumbra only: the rays reach as far as after an empty search - a stale
             //  near blocker that has moved away must not cut them short of the building or crown behind it)
             float kShadowTMax = max(towerReach, clamp((reuse_t > 0.0 ? 50.0 : avg_t) * 4.0, 20.0, 200.0));
-            float t_norm = avg_t * 0.1;
-            float curve_exp = mix(1.0, 3.0,
-                                  clamp(scene.rt_params2.w, 0.0, 1.0));
-            float scale = pow(max(t_norm, 0.0), curve_exp);
+            // (the cone: surface_light.glsl sl_sun_penumbra - one formula with the ground's rays, terrain_rm_sun.glsl)
             // (THE FAR BLOCKER'S PENUMBRA, "towerlight3" 2026-12-14. The cone is an ANGLE: a constant one already widens the
             //  penumbra in step with the blocker's distance. The curve above widens the angle as well - right for the contact
             //  hardening of a near blocker, but from a blocker 20 - 35 m off it reached 4 - 6x the softness. The intro's
             //  morning sun (7 deg, through the lobby's glass) laid the facade's fins on the lift core 30 m in with penumbrae
             //  1 - 2 m wide: the core a field of one-ray samples, which Ray Reconstruction left as dark blotches with ragged,
             //  speckled edges. Beyond 12 m the cone eases to 1.5x the softness at 30 m - still wider than the sun's disc.)
-            float pen_hi = base_softness * mix(6.0, 1.5, smoothstep(12.0, 30.0, avg_t));
-            float penumbra = clamp(base_softness * scale * 0.6,
-                                   base_softness * 0.25,
-                                   max(pen_hi, base_softness * 0.25));
+            float penumbra = sl_sun_penumbra(base_softness, avg_t);
 
             // Stratified shadow rays — cube.frag's half-rate PCSS:
             // each frame fires only HALF the ray budget alternating via

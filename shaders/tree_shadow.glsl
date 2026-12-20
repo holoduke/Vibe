@@ -19,13 +19,30 @@ float tree_shadow_level(vec3 pos, bool outer) {
                mix(tree_shadow_tap(src.val[i+width], z), tree_shadow_tap(src.val[i+width+1], z), f.x), f.y);
 }
 
-float terrain_tree_shadow(vec3 world_pos) {
-    if (all(equal(scene.tree_shadow_map.xy, uvec2(0)))) return 0.0;
+// Still objects' far shadows (buildings, the power station, towers, landmarks, crags: far_object_shadow.comp),
+// where the ground's own far ray to them (terrain_rm_sun.glsl, 700 - 900 m) fades. engine/tree_shadow.h obj_read_*.
+float far_object_shadow(vec3 world_pos, float d) {
+    float w = smoothstep(620.0, 780.0, d);
+    if (w <= 0.0) return 0.0;
+    vec3 pos = tree_light_position(world_pos, scene.tree_shadow_right, scene.tree_shadow_up, scene.tree_shadow_sun);
+    float edge = max(abs(pos.x), abs(pos.y));
+    w *= 1.0 - smoothstep(3200.0, 3550.0, edge);
+    if (w <= 0.0) return 0.0;
+    vec2 uv = obj_grid_xy(pos.xy);
+    ivec2 cell = ivec2(floor(uv));
+    TreeRead src = TreeRead(scene.tree_shadow_map.xy);
+    int i = obj_grid_index(cell);
+    vec2 f = fract(uv);
+    float z = tree_grid_depth(pos.z + 0.6);
+    return w * mix(mix(tree_shadow_tap(src.val[i], z), tree_shadow_tap(src.val[i+1], z), f.x),
+                   mix(tree_shadow_tap(src.val[i+OBJ_SIZE], z), tree_shadow_tap(src.val[i+OBJ_SIZE+1], z), f.x), f.y);
+}
+
+// The crowns' part alone (the distant trees' shadow on the ground). See terrain_tree_shadow.
+float terrain_crown_shadow(vec3 world_pos, float d2) {
     float rim = uintBitsToFloat(scene.tree_shadow_map.w);
     // Terrain rays also fade with altitude. Looking straight down from a
     // plane must not leave a sunlit disc directly under the camera.
-    vec3 delta = world_pos - scene.camera_pos.xyz;
-    float d2 = dot(delta, delta);
     if (d2 < 0.49 * rim * rim) return 0.0;
     // At low sun a crown can shade ground beyond the last visible tree.
     // Fade that fringe before the distant landscape, avoiding four reads
@@ -44,3 +61,14 @@ float terrain_tree_shadow(vec3 world_pos) {
     float b = w > 0.0 ? tree_shadow_level(pos, true) : 0.0;
     return min(1.0, mix(a, b, w) * amount * scene.rt_params.w);
 }
+// The cached far sun shadow on the ground: the distant crowns and, past the ground's far ray, still objects.
+// `crowns`: the trees' part alone (leaves hide the sky; a far building's shadow takes none: terrain_rm_main_light.glsl).
+float terrain_tree_shadow(vec3 world_pos, out float crowns) {
+    crowns = 0.0;
+    if (all(equal(scene.tree_shadow_map.xy, uvec2(0)))) return 0.0;
+    vec3 delta = world_pos - scene.camera_pos.xyz;
+    float d2 = dot(delta, delta);
+    crowns = terrain_crown_shadow(world_pos, d2);
+    return max(crowns, min(1.0, far_object_shadow(world_pos, sqrt(d2)) * scene.rt_params.w));
+}
+float terrain_tree_shadow(vec3 world_pos) { float c; return terrain_tree_shadow(world_pos, c); }

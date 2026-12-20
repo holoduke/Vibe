@@ -248,7 +248,7 @@
 
     vec3 lin = vec3(0.0);
     float cl_sh = cloud_shadow(pos);
-    lin += dif * sha * cl_sh * scene.sun_color.rgb * scene.sun_color.a * g_rm_sun_tint;   // (g_rm_sun_tint: the hue the leaves let by - rm_rt_sun_shadow)
+    lin += sl_sun(dif * sha * cl_sh) * g_rm_sun_tint;   // (g_rm_sun_tint: the hue the leaves let by - rm_rt_sun_shadow)
     // Ambient + Fresnel rim term darkened by RTAO. ao_punch pow-curves
     // the AO so > 1 makes mid-AO drop fast (corners punch dark) while
     // 1.0 keeps the original linear behaviour. Driven by the
@@ -271,8 +271,7 @@
     // what the bounce rays found open (trees and walls within their reach). It was 0.75 x a fixed colour x a
     // hemisphere factor plus a 0.25 rim, with the sky a second time inside the bounce.
     vec3 rm_fill = sky_irradiance(nor);
-    float rm_sky_open = min(mix(1.0, 0.30, rm_canopy), mix(0.25, 1.0, rm_gi_sv));
-    float rm_sky_vis = ao_shaped * rm_sky_open;
+    float rm_sky_open = sl_ground_sky_open(rm_canopy, rm_gi_sv);      // (surface_light.glsl: one formula with asphalt on a mesh)
     {
         float sfw = smoothstep(0.35, 0.5, sand_ground(pos.xz)) * 0.5 * (1.0 - clamp(nor.y, 0.0, 1.0));
         if (sfw > 0.001) {
@@ -283,9 +282,9 @@
     }
     // (land_light: a slope's share of the open land below its horizon - the ground's bounce rays skip the ground)
     // (canopy_light: what the leaves over the place pass down, for the share of the sky they hide)
-    vec3 prb_fill = rm_fill * rm_sky_vis + (land_light(nor) + canopy_light(1.0 - rm_sky_open)) * ao_shaped;
+    vec3 prb_fill = sl_ground_sky(rm_fill, ao_shaped, rm_sky_open, 1.0) + land_light(nor) * ao_shaped;
     lin += prb_fill;
-    vec3 prb_sun = dif * sha * cl_sh * scene.sun_color.rgb * scene.sun_color.a * g_rm_sun_tint;      // (road_probe.glsl)
+    vec3 prb_sun = sl_sun(dif * sha * cl_sh) * g_rm_sun_tint;      // (road_probe.glsl)
     vec3 prb_sheen = vec3(0.0);
 
     // Dynamic point light (muzzle flash or the brightest explosion, same UBO
@@ -560,7 +559,7 @@
         //  runnels on it; the whole flat beach was one green-mirrored pond in a shower)
         { float wx_bs = 1.0 - 0.92 * smoothstep(0.12, 0.45, beach_sand(pos.xz)); wx_pl *= wx_bs; wx_st *= wx_bs; }
         float wet = max(max(wx_rain, wx_st), shore);
-        col *= mix(1.0, 0.68, max(wx_rain, wx_st) * (1.0 - shore));     // (soaked soil and stone are darker: was the palette's, descriptors.cpp)
+        col *= sl_wet_soak_k(max(wx_rain, wx_st) * (1.0 - shore));     // (soaked soil and stone are darker: was the palette's, descriptors.cpp)
         if ((wet > 0.01 || wx_pl > 0.01) && pd < 400.0) {
             float flatn = smoothstep(0.80, 0.95, nor.y);            // (was 0.90..0.985: almost no ground qualified)
             float pn = tile_noise2(pos.xz, 0.33, vec2(0.0)) * 0.65 + tile_noise2(pos.xz, 1.21, vec2(7.0)) * 0.35;
@@ -602,16 +601,12 @@
             float cv = clamp(dot(-rd, pn_n), 0.0, 1.0);
             float sky_vis = mix(1.0, road_wet_visibility(cv, rr.y), hw_pave);
             rr.y = max(rr.y, 0.03);
-            float om = 1.0 - cv; float om2 = om * om;
-            float Fw = 0.02 + 0.98 * om2 * om2 * om;
-            vec3 skyr = sample_sky_atmosphere(normalize(rr));
+            float Fw = sl_wet_fresnel(cv);      // (surface_light.glsl: the wet film's terms, one text with the wet mesh road)
             // (2026-11-29, the owner: "the river bed at the sides reflects the sun, but the sun is behind the
             //  mountains" - at sunset the wet band's mirror showed the sky's glow round the sun, orange, while
             //  the ridge hid the sun: a ray that close to the sun meets the same ridge. Dimmed by the sun's
             //  own visibility here - sha: the horizon map, the traced shadow - as it nears the sun.)
-            skyr *= mix(1.0, sha, 0.9 * smoothstep(0.70, 0.97, dot(normalize(rr), sunDir)));
-            float cov = scene.crater_info.y;
-            skyr = mix(skyr, vec3(dot(skyr, vec3(0.2126, 0.7152, 0.0722))), cov);
+            vec3 skyr = sl_wet_sky(sample_sky_atmosphere(normalize(rr)), normalize(rr), sunDir, sha);
             float film = max(max(puddle, 0.11 * wet * smoothstep(0.5, 0.95, nor.y)), 0.5 * wx_st);
             if (SW_ON(1)) {
                 // (the band's roughness (1 - w') r: a mirror at the waterline fading up the bank;
@@ -623,7 +618,7 @@
             film = max(film, 0.40 * shore);                          // the glassy sheet on wet sand
             col *= mix(1.0, 0.70, shore * (1.0 - puddle));           // soaked sand is darker
             }
-            col *= mix(1.0, 0.55, puddle);
+            col *= sl_puddle_k(puddle);
             col *= 1.0 - 0.75 * Fw * wash_film;
             col += skyr * Fw * film * ao_shaped * sky_vis;
             float sg = max(dot(normalize(rr), sunDir), 0.0);
@@ -638,7 +633,7 @@
             float sw_sh = wx_pw > 1e-3 ? clamp((shore - wx_pl) / wx_pw, 0.0, 1.0) : 0.0;
             float sg_n = mix(128.0, 20.0, sw_sh);
             float sg_lobe = mix(sg64 * sg64, pow(sg, sg_n) * (sg_n + 2.0) / 130.0, sw_sh);
-            col += scene.sun_color.rgb * scene.sun_color.a * sg_lobe * sha * cl_sh * max(puddle, 0.12 * film) * 1.5;
+            col += sl_wet_glint(sg_lobe, sha * cl_sh, max(puddle, 0.12 * film));
             // THE LAMPS IN THE WET GROUND (2026-12-13, rain_light.glsl mode 1 - KEEP IN STEP with
             // deferred_lighting.frag's wet road): each lamp and car lamp the lamp loop above found unshadowed (at most four: its exact
             // ones and its pick) mirrored as a streak drawn out toward the eye - sharp in a puddle, long and soft on the soaked asphalt. (Not a walk of its own: the
@@ -677,9 +672,7 @@
     // ao_shaped drives the AO contour, so the 'AO darkness' slider
     // tunes the curve and 'AO final strength' tunes how much that
     // curve actually shows up on screen.
-    float ao_final_str = clamp(scene.terrain_rt_extra.z, 0.0, 1.0);
-    float ao_floor     = 1.0 - ao_final_str;
-    col *= mix(ao_floor, 1.0, ao_shaped);
+    col *= sl_ao_final(ao_shaped);      // (surface_light.glsl)
     // From the air: beyond the range of the occlusion and shadow terms above the ground
     // was fully lit, a step brighter than the land near the camera (snow went to plain
     // white). The average of what those terms take, faded in past their range.
@@ -690,25 +683,10 @@
     // Contrast ('contrast (raymarch terrain)' slider): a power curve on
     // luminance around the brightness of average ground under the current
     // sun + sky, so it tracks time of day. Hue is kept (RGB scaled alike).
-    {
-        float rm_con = scene.grass_rm_params2.w;
-        if (abs(rm_con - 1.0) > 0.005) {
-            const vec3 kLum = vec3(0.2126, 0.7152, 0.0722);
-            float piv = 0.12 * dot(scene.sun_color.rgb * scene.sun_color.a * 0.45 +
-                                   scene.sky_color.rgb * 0.35, kLum);
-            float l = dot(col, kLum);
-            // Below the pivot the curve is much gentler: full strength there
-            // crushed shadowed ground to black.
-            float rel = max(l, 1e-5) / max(piv, 1e-4);
-            // Match the bridge deck. Measure lighting contrast against
-            // asphalt so bright paint gets no extra boost under a headlamp.
-            if (hw_pave > 0.001)
-                rel *= mix(1.0, 0.15 / max(dot(mate, kLum), 0.15), hw_pave);
-            // (not on the ground seen from the air, beyond the normal range: with nothing dark left in
-            // it the curve only pushed sunlit snow past white)
-            col *= mix(clamp(pow(rel, (rm_con - 1.0) * (rel < 1.0 ? 0.3 : 1.0)), 0.15, 4.0), 1.0, rm_air_look(t));
-        }
-    }
+    // (surface_light.glsl sl_ground_contrast_k: asphalt measured as asphalt - one formula with the mesh road; not on the
+    //  ground seen from the air, beyond the normal range: with nothing dark left in it the curve only pushed sunlit snow past white)
+    if (abs(scene.grass_rm_params2.w - 1.0) > 0.005)
+        col *= mix(sl_ground_contrast_k(dot(col, vec3(0.2126, 0.7152, 0.0722)), dot(mate, vec3(0.2126, 0.7152, 0.0722)), hw_pave), 1.0, rm_air_look(t));
 
     // (the light's terms as numbers, to compare a road the ground draws with asphalt on a mesh: road_probe.glsl)
     if (RMDBG(1073741824) && RMDBG(268435456)) col = road_probe(gl_FragCoord.xy, col, mate, prb_sun, prb_fill, gi_indirect / max(mate, vec3(1e-4)), prb_sheen, ao_shaped, prb_lamps);

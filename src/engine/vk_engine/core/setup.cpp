@@ -44,6 +44,7 @@ plants_first::StopDepth& plants_first::stop_depth() { static StopDepth s; return
 
 namespace vibe {
 void vram_track_functions(VmaVulkanFunctions& f);   // (mem_log.cpp)
+void dl_mask_free(VkDevice device, VmaAllocator allocator);   // (deferred_lighting.cpp: the lighting pass's pass-through mask)
 
 void VulkanEngine::detect_gpu_vendor() {
     // Throw-away instance through the plain loader: which GPU will we get?
@@ -765,6 +766,7 @@ void VulkanEngine::init_depth_image() {
 
 void VulkanEngine::destroy_depth_image() {
     fsr3_mask_free_targets();      // (its set names the depth view)
+    dl_mask_free(device_, allocator_);      // (render size: made again at the next frame)
     if (depth_view_) vkDestroyImageView(device_, depth_view_, nullptr);
     if (depth_image_) vmaDestroyImage(allocator_, depth_image_, depth_alloc_);
     depth_view_ = VK_NULL_HANDLE;

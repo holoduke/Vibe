@@ -42,6 +42,68 @@ struct DeferredLightingPC {
 static_assert(sizeof(DeferredLightingPC) == 256,
               "DeferredLightingPC layout mismatch — check std140 expectations");
 
+// THE PASS IN TWO DRAWS (2026-12-20, "rplay"; docs/systems/rendering.md "Sky and pre-lit pixels skip the lighting
+// shader"). The lighting shader is one large program: a pixel that only hands its colour on (sky, the raymarched
+// ground, self-lit panes, water - dl_main's first branches) still occupied a slot of it, and at the owner's
+// 3440 x 1440 under FSR 3 (2649 x 1094 drawn) those pixels cost the high-flight view 0.97 ms. Now a small variant of
+// the same file (DL_PASSTHRU: everything after those branches compiled out) runs first, shades exactly those pixels
+// and writes kDlMaskMarked into a D16 mask; the lighting pipeline is drawn after it with LESS against the mask,
+// early fragment tests, so a marked pixel never starts the big shader. Both draws get their depth from the
+// viewport (minDepth = maxDepth = kDlMaskMarked), the mask is cleared to 1. VIBE_DL_ONE_DRAW=1 skips the
+// pass-through draw: the cleared mask lets the lighting pipeline run on every pixel, as before.
+namespace {
+constexpr VkFormat kDlMaskFormat = VK_FORMAT_D16_UNORM;
+constexpr float kDlMaskMarked = 0.5f;
+struct DlSplit {
+    VkShaderModule frag = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;      // the pass-through draw
+    VkImage image = VK_NULL_HANDLE;            // the mask, render size (made at first use after a size change)
+    VmaAllocation alloc = nullptr;
+    VkImageView view = VK_NULL_HANDLE;
+    VkExtent2D extent{};
+};
+DlSplit& dl_split() { static DlSplit s; return s; }
+bool dl_one_draw() { static const bool on = std::getenv("VIBE_DL_ONE_DRAW") != nullptr; return on; }
+}  // namespace
+
+// (setup.cpp destroy_depth_image: a size change frees it, the next frame makes it at the new size)
+void dl_mask_free(VkDevice device, VmaAllocator allocator) {
+    DlSplit& s = dl_split();
+    if (s.view) vkDestroyImageView(device, s.view, nullptr);
+    if (s.image) vmaDestroyImage(allocator, s.image, s.alloc);
+    s.view = VK_NULL_HANDLE; s.image = VK_NULL_HANDLE; s.alloc = nullptr; s.extent = {};
+}
+
+static void dl_mask_ensure(VkDevice device, VmaAllocator allocator, VkExtent2D extent) {
+    DlSplit& s = dl_split();
+    if (s.image && s.extent.width == extent.width && s.extent.height == extent.height) return;
+    if (s.image) {      // (a size change normally frees it in destroy_depth_image, with the device idle)
+        vkDeviceWaitIdle(device);
+        dl_mask_free(device, allocator);
+    }
+    VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.format = kDlMaskFormat;
+    ici.extent = {extent.width, extent.height, 1};
+    ici.mipLevels = 1; ici.arrayLayers = 1;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    vk_check(vmaCreateImage(allocator, &ici, &aci, &s.image, &s.alloc, nullptr), "vmaCreateImage lighting mask");
+    vmaSetAllocationName(allocator, s.alloc, "lighting pass-through mask");
+    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vci.image = s.image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format = kDlMaskFormat;
+    vci.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    vk_check(vkCreateImageView(device, &vci, nullptr, &s.view), "lighting mask view");
+    s.extent = extent;
+    log::infof("[deferred] pass-through mask %ux%u (sky and pre-lit pixels skip the lighting shader)", extent.width, extent.height);
+}
+
 
 void VulkanEngine::prepare_deferred_lighting_pipelines() {
     if (deferred_lighting_pipeline_layout_) return;
@@ -94,18 +156,32 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         if (rt_.fp16_effects) variant.insert(variant.find(".frag"), "_half");
         deferred_lighting_frag_ = vkpipe::load_shader_module(device_, sd + variant);
 
+        // THE PASS IN TWO DRAWS (record_deferred_lighting below): the lighting pipeline is tested against the pass-through
+        // mask - a pixel the pass-through draw marked (depth kDlMaskMarked) fails LESS and never starts the big shader.
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = deferred_lighting_vert_;
         cfg.frag = deferred_lighting_frag_;
         cfg.layout = deferred_lighting_pipeline_layout_;
         cfg.color_formats = { scene_color_format_ };
-        cfg.depth_format  = VK_FORMAT_UNDEFINED;
-        cfg.depth_test    = false;
+        cfg.depth_format  = kDlMaskFormat;
+        cfg.depth_test    = true;
         cfg.depth_write   = false;
+        cfg.depth_compare = VK_COMPARE_OP_LESS;
+        cfg.own_depth     = true;      // (the mask is no scene depth: the reversed-depth flip must not touch it)
         cfg.cull          = VK_CULL_MODE_NONE;
         cfg.vbindings.clear();
         cfg.vattrs.clear();
         vkpipe::build_graphics_pipeline_startup(device_, cfg, &deferred_lighting_pipeline_);     // (set at the end of init: vk_pipelines.h "the start's own builds")
+        // The pass-through draw: every pixel, the sky and pre-lit ones shaded and marked, the rest discarded.
+        DlSplit& s = dl_split();
+        s.frag = vkpipe::load_shader_module(device_, sd + "/deferred_lighting_pass.frag.spv");
+        if (s.frag) {
+            vkpipe::GraphicsPipelineConfig pc = cfg;
+            pc.frag = s.frag;
+            pc.depth_write = true;
+            pc.depth_compare = VK_COMPARE_OP_ALWAYS;
+            vkpipe::build_graphics_pipeline_startup(device_, pc, &s.pipeline);
+        }
     }
 
 }
@@ -157,6 +233,13 @@ void VulkanEngine::destroy_deferred_lighting() {
     if (deferred_lighting_pipeline_) {
         vkDestroyPipeline(device_, deferred_lighting_pipeline_, nullptr);
         deferred_lighting_pipeline_ = VK_NULL_HANDLE;
+    }
+    {
+        DlSplit& s = dl_split();
+        if (s.pipeline) vkDestroyPipeline(device_, s.pipeline, nullptr);
+        if (s.frag) vkDestroyShaderModule(device_, s.frag, nullptr);
+        s.pipeline = VK_NULL_HANDLE; s.frag = VK_NULL_HANDLE;
+        dl_mask_free(device_, allocator_);
     }
     if (deferred_lighting_pipeline_layout_) {
         vkDestroyPipelineLayout(device_,
@@ -512,13 +595,36 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
     };
+    // THE PASS IN TWO DRAWS (above, DlSplit): the mask, cleared to 1 - unmarked, lit - every frame.
+    dl_mask_ensure(device_, allocator_, render_extent_);
+    {
+        VkImageMemoryBarrier2 mb{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;      // (last frame's mask)
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        mb.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        mb.newLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        mb.srcQueueFamilyIndex = mb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        mb.image = dl_split().image;
+        mb.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        VkDependencyInfo mdi{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        mdi.imageMemoryBarrierCount = 1; mdi.pImageMemoryBarriers = &mb;
+        vkCmdPipelineBarrier2(cmd, &mdi);
+    }
+    VkRenderingAttachmentInfo mask_att{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    mask_att.imageView = dl_split().view;
+    mask_att.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    mask_att.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    mask_att.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    mask_att.clearValue.depthStencil = {1.0f, 0};
     VkRenderingInfo ri{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
         .pNext = nullptr, .flags = 0,
         .renderArea = { {0, 0}, render_extent_ },
         .layerCount = 1, .viewMask = 0,
         .colorAttachmentCount = 1, .pColorAttachments = &color_att,
-        .pDepthAttachment = nullptr, .pStencilAttachment = nullptr,
+        .pDepthAttachment = &mask_att, .pStencilAttachment = nullptr,
     };
     vkCmdBeginRendering(cmd, &ri);
 
@@ -526,7 +632,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     vp.x = 0.0f; vp.y = 0.0f;
     vp.width  = static_cast<float>(render_extent_.width);
     vp.height = static_cast<float>(render_extent_.height);
-    vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
+    vp.minDepth = kDlMaskMarked; vp.maxDepth = kDlMaskMarked;      // (both draws: every fragment's depth is the mark)
     vkCmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D sc{ {0, 0}, render_extent_ };
     vkCmdSetScissor(cmd, 0, 1, &sc);
@@ -615,6 +721,11 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         vkCmdPipelineBarrier2(cmd, &dependency);
     }, [&](const render::Pass& pass) {
         if (pass.mode == 0) {
+            if (dl_split().pipeline && !dl_one_draw()) {      // the sky and pre-lit pixels, marked; then the lit ones
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dl_split().pipeline);
+                vkCmdDraw(cmd, 3, 1, 0, 0);
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, deferred_lighting_pipeline_);
+            }
             vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             return;

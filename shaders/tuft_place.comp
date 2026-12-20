@@ -41,6 +41,7 @@ layout(local_size_x = 128) in;
 struct Inst { vec4 pos_scale; vec4 rot_tint; };
 layout(std430, set = 0, binding = 1) writeonly buffer Packed { Inst packed[]; };
 layout(std430, set = 0, binding = 2) buffer Commands        { uint cmd[]; };       // 5 uints per (species, level)
+#include "plant_lists.glsl"
 layout(std430, set = 0, binding = 3) readonly buffer Params { vec4 par[]; };       // (after the species table: this pass's numbers)
 layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                              // max-depth pyramids (hiz_test.glsl)
 #include "foliage_occlusion.glsl"
@@ -390,6 +391,7 @@ void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
     uint b = (uint(P_CAP.y + 0.5) * 3u + lod) * 5u;
     uint slot = atomicAdd(cmd[b + 1u], 1u);
     if (slot >= uint(P_CAP.z)) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
+    if (pl_full(b, slot)) return;
     float c0 = h_sin(f + 5.0), c1 = h_sin(f + 6.0), c2 = h_sin(f + 7.0);
     vec3 col;
     if (kind == 4 || kind == 5) {
@@ -652,6 +654,7 @@ void carpet_place(uint PB, uint idx) {
     uint b = draw * 5u;
     uint slot = atomicAdd(cmd[b + 1u], 1u);
     if (slot >= capacity) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
+    if (pl_full(b, slot)) return;
     // colour: a factor round the ground's own tone (scatter.frag reads the baked ground under it) - each stone its own
     // lightness, a few warmer or greyer; the sandstone country's are its cream and ochre bits
     float c0 = cl_hash01(cell_id, 0x38000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x39000000u + cand, kind_k);
@@ -859,6 +862,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     uint  b = (uint(mesh) * 3u + lod) * 5u;
     uint  rslot = atomicAdd(cmd[b + 1u], 1u);
     if (rslot >= room) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
+    if (pl_full(b, rslot)) return;
     float c0 = cl_hash01(cell_id, 0x77000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x78000000u + cand, kind_k);
     vec3  col = fl_colour(slot, c0, c1, clamp(season.z / max(dot(season, vec4(1.0)), 1e-3), 0.0, 1.0));
     float rel_h = pc.misc.y > 0.5 ? ground_relief(xz, h) : 0.0;
@@ -1388,6 +1392,7 @@ void main() {
     uint b = (uint(P_CAP.y + float(max(dkind, 0))) * 3u + lod) * 5u;      // (the debris: one species per kind)
     uint slot = atomicAdd(cmd[b + 1u], 1u);
     if (slot >= uint(P_CAP.z)) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }        // the list is full
+    if (pl_full(b, slot)) return;
     float c0 = h_sin(f + 5.0), c1 = h_sin(f + 6.0);
     float dry = dryness * h_sin(f + 7.0) * 0.9;
     vec3 col = mix(P_COL0.rgb, P_COL1.rgb, c0);

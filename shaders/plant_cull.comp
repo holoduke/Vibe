@@ -15,6 +15,7 @@ struct Inst { vec4 pos_scale; vec4 rot_tint; };
 layout(std430, set = 0, binding = 0) readonly buffer Plants  { Inst inst[]; };
 layout(std430, set = 0, binding = 1) writeonly buffer Packed { Inst packed[]; };
 layout(std430, set = 0, binding = 2) buffer Commands        { uint cmd[]; };       // 5 uints per (species, level): VkDrawIndexedIndirectCommand
+#include "plant_lists.glsl"
 layout(std430, set = 0, binding = 3) readonly buffer Species { vec4 spec[]; };     // per species: first instance, count, max draw distance, -
 layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                              // max-depth pyramids (hiz_test.glsl)
 #include "foliage_occlusion.glsl"
@@ -87,5 +88,6 @@ void main() {
     uint lod = dist < pc.params.w ? 0u : (dist < pc.hiz.w ? 1u : 2u);
     uint b = (sp * 3u + lod) * 5u;
     uint slot = atomicAdd(cmd[b + 1u], 1u);
+    if (pl_full(b, slot)) return;       // (the list is full: counted, the CPU grows it - plant_lists.glsl)
     packed[cmd[b + 4u] + slot] = I;
 }

@@ -371,6 +371,7 @@ layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight th
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
 #include "sky_light.glsl"       // the sky's light on a surface: ONE source for every lit shader
+#include "surface_light.glsl"   // the formulas this ground and the deferred pass share: sun, shadow union, penumbra, sky, wet film
 #include "tower_sun.glsl"
 #include "tree_shadow.glsl"
 #define WX_SHELTER_MAP                 // (scene binding 66: what is over the ground - weather_shelter.cpp)

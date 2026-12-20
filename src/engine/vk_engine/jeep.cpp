@@ -608,7 +608,7 @@ void VulkanEngine::upload_vehicle_parts(const std::vector<uint32_t>& ids) {
         owners.push_back(task.owner);
         m={};
     }
-    build_mesh_part_blas(made);
+    build_mesh_part_blas(made, true);      // (compacted once built: state/part_blas.h - the cars that draw it copy its blas_id: resolve_vehicle_part, car_damage.cpp use_car_geometry)
     for (size_t i=0; i<made.size(); ++i) jeep_owned_[owners[i]]=made[i];
 }
 
@@ -622,6 +622,7 @@ void VulkanEngine::resolve_vehicle_part(CastleMeshGpu& g) {
     const auto& src=jeep_owned_[task.owner];
     g.mesh=src.mesh;
     g.blas=src.blas; g.blas_buf=src.blas_buf; g.blas_alloc=src.blas_alloc; g.blas_addr=src.blas_addr;
+    g.blas_id=src.blas_id; g.blas_live_gen=0;      // (the kind's structure is compacted: partblas::addr finds the copy by its number)
     g.relief=src.relief; g.uv_per_m=src.uv_per_m;
     if (g.tex_normal != car_plate::material) g.uv_scale=src.uv_scale;
     g.triplanar=src.triplanar; g.sway=src.sway; g.clean=src.clean; g.ssdm=src.ssdm;
@@ -1674,7 +1675,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             ++n;
         }
         drop_prepared_mesh_lods();
-        if (!pool_only) build_mesh_part_blas(made);
+        if (!pool_only) build_mesh_part_blas(made, true);      // (compacted once built: state/part_blas.h - the records are copied whole below, or with their blas_id)
         if (!pool_only) {
             size_t k = 0;
             for (auto& g : groups) {
@@ -1856,7 +1857,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         }
         if (full) {
             std::vector<CastleMeshGpu> made{ make_mesh_part(lm) };
-            build_mesh_part_blas(made);
+            build_mesh_part_blas(made, true);      // (compacted: state/part_blas.h)
             jeep_owned_.push_back(made[0]);
             jeep_draw_.push_back(made[0]);
         } else jeep_draw_.push_back(stage_vehicle_part(std::move(lm),-1));

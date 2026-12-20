@@ -85,7 +85,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Post: bloom, exposure, compose | `bloom.cpp`, `post.cpp`; metering, AgX look, local tone mapping, glare, motion blur, depth of field, colour-blind view, smoke from the fog volume, tracks in snow: `post_fx.cpp` ("Post effects" below) |
 | Sky, clouds, froxel fog (incl. lake mist) | `atmosphere.cpp` |
 | Day / night, weather, rain, lightning | `environment.cpp` |
-| Sun shadows (16-bit depth maps: `engine/shadow_map_format.h`, tests `[shadow][format]`) | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached) |
+| Sun shadows (16-bit depth maps: `engine/shadow_map_format.h`, tests `[shadow][format]`) | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached), `far_object_shadow.cpp` (still objects' shadows past 620 m, in the tree grid's third square: `engine/tree_shadow.h`, `shaders/far_object_shadow.comp`, `tree_shadow.glsl`) |
 | Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp` |
 | Trees and bushes (GPU culled) | `vegetation.cpp` |
 | Stones on rocky ground (the stone carpet, GPU-placed round the eye) | rules + meshes `engine/stone_carpet.h` (tests `[stone_carpet]`), `shaders/stone_carpet.glsl`, `tuft_place.comp carpet_place`, `plant_gpu.cpp` kind 13 (species 37..44); drawn by `scatter.vert/.frag` part 40 ("round 7: the stone carpet") |
@@ -125,7 +125,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 |---|---|---|
 | `cube.frag` (+ `cube.vert`) | every mesh: castle walls, towers, props, trees, mesh terrain. Built 3x: forward, `cube_gbuf` (G-buffer only, the normal case), `cube_gbuf_terrain` | `cube_surface_helpers.glsl`, `cube_noise_rays.glsl`, `cube_wall_relief.glsl`, `cube_main_terrain.glsl`, `cube_main_surfaces.glsl`, `cube_main_forward_lighting.glsl` |
 | `terrain_raymarch.frag` | the raymarched ground AND the water (built twice, `VIBE_WATER`) | `terrain_rm_noise_road.glsl`, `terrain_rm_pebbles.glsl`, `terrain_rm_heightfield.glsl`, `terrain_rm_shading_helpers.glsl`, `terrain_rm_ground_relief.glsl` (+ `ground_relief_cells.glsl`, shared with `tuft_place.comp`), `terrain_rm_water.glsl` |
-| `deferred_lighting.frag` | sun, shadows, AO, GI for everything in the G-buffer (the flat ambient only where light gets in: "A closed room is dark") | |
+| `deferred_lighting.frag` | sun, shadows, AO, GI for everything in the G-buffer (the flat ambient only where light gets in: "A closed room is dark"); its `DL_PASSTHRU` variant `deferred_lighting_pass.frag` draws first: the sky and pre-lit pixels, and the mask the lighting is depth-tested against | |
 | `grass_raymarch.frag` | the lawn (raymarched blades) | `grass_blades.glsl` |
 | `scatter.vert/.frag` | small plants, flowers, loose stones, water lilies | `rock_sdf.glsl` |
 | `veg_cull.comp` | tree culling + LOD on the GPU | |

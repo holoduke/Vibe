@@ -3532,6 +3532,14 @@ private:
     void destroy_tree_shadows();
     void prepare_tree_shadows(struct SceneUBO& data);
     void record_tree_shadows(VkCommandBuffer cmd);
+    // Still objects' far shadows in the same buffer's third square (render/far_object_shadow.cpp).
+    struct FarObjectShadowState;
+    FarObjectShadowState* farobj_ = nullptr;
+    void init_far_object_shadows();
+    void destroy_far_object_shadows();
+    void far_object_shadow_watch();
+    uint32_t record_far_object_shadows(VkCommandBuffer cmd, VkDeviceAddress grid, const treesun::Projection& planes,
+                                       glm::vec3 eye, glm::vec3 sun);
     glm::vec3 veg_rt_pick_eye_{0.0f};
     float veg_rt_pick_scale_ = 0.0f;
     bool veg_rt_pick_canopy_ = false, veg_rt_pick_medium_ = false;

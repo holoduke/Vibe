@@ -11,8 +11,59 @@ namespace vibe::treesun {
 // device buffer and a light basis. 10.5 m is exactly 7 fine or 2 coarse
 // texels. Moving the origin by that amount leaves world samples fixed.
 constexpr uint32_t near_size = 1280, far_size = 1536;
-constexpr uint32_t grid_bytes = (near_size * near_size + far_size * far_size) * sizeof(uint32_t);
+// A third square after the two: the far shadows of still objects (buildings, the power station, towers,
+// landmarks, crags - render/far_object_shadow.cpp), 3.5 m texels (3 to a snap step), +-3.6 km round the eye.
+// Its own square: what a tree writes must not be read with the objects' distance band and back.
+constexpr uint32_t obj_size = 2048;
+constexpr float obj_step = 3.5f;
+constexpr uint32_t obj_offset = near_size * near_size + far_size * far_size;      // (in uints)
+constexpr uint32_t grid_bytes = (obj_offset + obj_size * obj_size) * sizeof(uint32_t);
 constexpr float snap = 10.5f;
+// The objects' square is read where the ground's own far ray (terrain_rm_sun.glsl, out to 700 - 900 m) fades:
+// from obj_read_near to obj_read_full metres from the eye (tree_shadow.glsl far_object_shadow). The ray's weight
+// is 1 - smoothstep(700, 900, d): with this band the larger of the two never falls under 0.84 in between.
+constexpr float obj_read_near = 620.0f, obj_read_full = 780.0f;
+
+// Which still mesh parts go into the objects' square. A part must stand up (a road, a slab, a runway casts
+// nothing worth a texel and would only shade its own edges), and the far end of its shadow on flat ground
+// must reach the band where the square is read. h: the box's height; dist: the box's nearest point from the eye
+// across the ground; sun: the direction to the sun; show_m: the part's fine-detail range (0 = always drawn).
+// The square is read out to 3550 m from the eye IN LIGHT SPACE (tree_shadow.glsl: max(|right|, |up|)). At a mid
+// sun that reaches much farther across the ground toward and away from the sun, so a caster is kept when any part
+// of its box lies inside that edge (reach_max) - the reader's own test - and never past 3 x reach_max across the
+// ground (the cost bound).
+struct FarCaster { float min_height = 2.5f, reach_max = 3550.0f; };
+inline bool far_caster(glm::vec3 bmin, glm::vec3 bmax, glm::vec3 eye, glm::vec3 sun, float show_m, FarCaster rule = {}) {
+    const float h = bmax.y - bmin.y;
+    sun = glm::normalize(sun);
+    const float sun_y = sun.y;
+    if (!(h >= rule.min_height) || sun_y <= 0.02f) return false;
+    const glm::vec2 e(eye.x, eye.z);
+    const glm::vec2 nearest = glm::clamp(e, glm::vec2(bmin.x, bmin.z), glm::vec2(bmax.x, bmax.z));
+    const float dist = glm::length(e - nearest);
+    if (dist > 3.0f * rule.reach_max) return false;
+    {   // the basis of project() below (its snap moves the square by under one 10.5 m step)
+        const glm::vec3 axis = sun.y > 0.9999f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+        const glm::vec3 right = glm::normalize(glm::cross(axis, sun)), up = glm::cross(sun, right);
+        const glm::vec3 c = 0.5f * (bmin + bmax) - eye, ext = 0.5f * (bmax - bmin);
+        const float rx = std::abs(glm::dot(c, right)) - glm::dot(ext, glm::abs(right));
+        const float ry = std::abs(glm::dot(c, up)) - glm::dot(ext, glm::abs(up));
+        if (std::max(rx, ry) > rule.reach_max) return false;
+    }
+    if (show_m > 0.0f && dist > show_m) return false;      // (not drawn there either)
+    const float horiz = std::sqrt(std::max(1.0f - sun_y * sun_y, 0.0f));
+    const float shadow = h * horiz / std::max(sun_y, 0.05f);
+    const float box_r = 0.5f * glm::length(glm::vec2(bmax.x - bmin.x, bmax.z - bmin.z));
+    return dist + 2.0f * box_r + shadow >= obj_read_near;
+}
+// The index range drawn into the square: the coarsest premade level whose error stays under half a texel
+// (levels: engine/mesh_lod.h, coarser with each index; error in metres). -1 = the mesh's own list.
+inline int far_caster_lod(const float* error, int levels, float max_error = 0.5f * obj_step) {
+    int pick = -1;
+    for (int l = 0; l < levels; ++l)
+        if (error[l] <= max_error) pick = l;
+    return pick;
+}
 struct Projection {
     glm::vec4 right{}, up{}, sun{};
 };

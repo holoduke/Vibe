@@ -19,8 +19,9 @@
 //
 // BATCHED DRAWS (the reference game's stages 1-3 for these parts). Every part above has its own
 // vertex and index buffer and its own push constants, so the CPU still recorded 4-5 calls a part
-// a pass. Now a part whose geometry has a copy in two shared buffers (the "arena": copied on the
-// GPU from the part's own buffers the first time it is in view, freed when its mesh is destroyed -
+// a pass. Now a part whose index list has a copy in one shared index buffer (the "arena": copied on the
+// GPU from the part's own buffer the first time it is in view - its VERTICES are read from its own vertex
+// buffer by device address, part_batch.glsl part_batch_vertex, since 2026-12-20; freed when its mesh is destroyed -
 // g_destroy_mesh_hook - or rewritten - part_geometry_changed) is BATCHED:
 //   CPU  - writes its record (model, last frame's model, color, emissive, tex_params,
 //          grass_params: what its draw pushed) into this frame's instance buffer at its slot;
@@ -90,33 +91,30 @@ VkBuffer pc_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, 
     return b;
 }
 
-constexpr VkBufferUsageFlags kArenaVbUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 constexpr VkBufferUsageFlags kArenaIbUsage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 
-// The arena's vertex (`vertices`) or index buffer grows by a quarter (at least to hold `need` more), up to
-// its largest size: a new buffer, the old contents copied into it on the GPU this frame (before
-// the parts' copies), the old one freed once no frame in flight reads it. Once a frame.
+// The arena's index buffer grows by a quarter (at least to hold `need` more), up to its largest size: a new
+// buffer, the old contents copied into it on the GPU this frame (before the parts' copies), the old one freed
+// once no frame in flight reads it. Once a frame.
 template <class PS>
-bool arena_grow(PS& S, VmaAllocator al, uint64_t frame, bool vertices, uint32_t need) {
-    if (S.arena_grown_frame[vertices ? 0 : 1] == frame) return false;   // (a second copy into a buffer made this frame would need ordering)
-    RangeAlloc& R = vertices ? S.vtx : S.idx;
-    const uint32_t max_cap = vertices ? PS::kArenaVerts : PS::kArenaIdx;
+bool arena_grow(PS& S, VmaAllocator al, uint64_t frame, uint32_t need) {
+    if (S.arena_grown_frame == frame) return false;   // (a second copy into a buffer made this frame would need ordering)
+    RangeAlloc& R = S.idx;
+    const uint32_t max_cap = PS::kArenaIdx;
     const uint32_t cap = R.capacity();
     if (cap >= max_cap) return false;
     // (a quarter at a time, not double: range_alloc.h range_grow_capacity)
     const uint32_t ncap = range_grow_capacity(cap, need, max_cap);
-    const VkDeviceSize elem = vertices ? sizeof(Vertex) : sizeof(uint32_t);
-    VkBuffer& buf = vertices ? S.arena_vb : S.arena_ib;
-    VmaAllocation& alloc = vertices ? S.arena_vb_alloc : S.arena_ib_alloc;
+    const VkDeviceSize elem = sizeof(uint32_t);
     VmaAllocation nalloc = nullptr;
-    VkBuffer nb = pc_buffer(al, VkDeviceSize(ncap) * elem, vertices ? kArenaVbUsage : kArenaIbUsage, 0, nalloc, nullptr);
-    S.arena_grow_copies.push_back({ buf, nb, VkDeviceSize(cap) * elem });
-    S.arena_retired.push_back({ frame + kFrameOverlap + 2, buf, alloc });
-    buf = nb;
-    alloc = nalloc;
+    VkBuffer nb = pc_buffer(al, VkDeviceSize(ncap) * elem, kArenaIbUsage, 0, nalloc, nullptr);
+    S.arena_grow_copies.push_back({ S.arena_ib, nb, VkDeviceSize(cap) * elem });
+    S.arena_retired.push_back({ frame + kFrameOverlap + 2, S.arena_ib, S.arena_ib_alloc });
+    S.arena_ib = nb;
+    S.arena_ib_alloc = nalloc;
     R.grow(ncap);
-    S.arena_grown_frame[vertices ? 0 : 1] = frame;
-    log::infof("[part-cull] batched draws' shared %s buffer grew: %u -> %u (%.0f MB)", vertices ? "vertex" : "index", cap, ncap,
+    S.arena_grown_frame = frame;
+    log::infof("[part-cull] batched draws' shared index buffer grew: %u -> %u (%.0f MB)", cap, ncap,
                double(VkDeviceSize(ncap) * elem) / 1048576.0);
     return true;
 }
@@ -145,8 +143,8 @@ void VulkanEngine::PartCullState::trim_arena() {
     if (last_trim == now) return;
     last_trim = now;
     if (!arena_full_logged) {
-        log::warnf("[part-cull] shared buffers full (%u / %u vertices, %u / %u indices), retiring meshes unseen for 600 frames",
-                   vtx.used(), vtx.capacity(), idx.used(), idx.capacity());
+        log::warnf("[part-cull] shared index buffer full (%u / %u indices), retiring meshes unseen for 600 frames",
+                   idx.used(), idx.capacity());
         arena_full_logged = true;
     }
     for (auto it = arena.begin(); it != arena.end();) {
@@ -186,24 +184,17 @@ VulkanEngine::PartCullState::cache_mesh(VmaAllocator allocator, const Mesh& mesh
         }
     }
 
-    auto reserve = [&](RangeAlloc& ranges, uint32_t count, bool vertices) {
-        uint32_t offset = ranges.alloc(count);
-        if (offset == RangeAlloc::kFail && arena_grow(*this, allocator, now, vertices, count))
-            offset = ranges.alloc(count);
-        return offset;
-    };
-    const uint32_t vf = reserve(vtx, mesh.vertex_count, true);
-    if (vf == RangeAlloc::kFail) { trim_arena(); return nullptr; }
-    const uint32_t first = reserve(idx, indices, false);
-    if (first == RangeAlloc::kFail) {
-        vtx.release(vf, mesh.vertex_count);
-        trim_arena();
-        return nullptr;
-    }
-    auto it = arena.emplace(key, ArenaEntry{vf, mesh.vertex_count, first, indices, now}).first;
-    copies.push_back({key.vb, key.ib,
-                      {0, VkDeviceSize(vf) * sizeof(Vertex), vb_bytes},
-                      {0, VkDeviceSize(first) * sizeof(uint32_t), ib_bytes}});
+    // (the vertices stay in the part's own buffer: cube.vert reads them by its address - every part's vertex buffer is
+    //  made with SHADER_DEVICE_ADDRESS for its ray-tracing structure: mesh.cpp create_mesh_from_data, car_damage.cpp)
+    VmaAllocatorInfo ainfo{};
+    vmaGetAllocatorInfo(allocator, &ainfo);
+    const VkDeviceAddress vaddr = buffer_device_address(ainfo.device, key.vb);
+    if (!vaddr) return nullptr;
+    uint32_t first = idx.alloc(indices);
+    if (first == RangeAlloc::kFail && arena_grow(*this, allocator, now, indices)) first = idx.alloc(indices);
+    if (first == RangeAlloc::kFail) { trim_arena(); return nullptr; }
+    auto it = arena.emplace(key, ArenaEntry{first, indices, now, vaddr}).first;
+    copies.push_back({key.ib, {0, VkDeviceSize(first) * sizeof(uint32_t), ib_bytes}});
     return &it->second;
 }
 
@@ -286,10 +277,8 @@ static bool part_cull_init(VkDevice dev, VmaAllocator al, PS& S) {
 
     // The batched draws' shared buffers (device memory; filled by GPU copies).
     if (!kNoBatch) {
-        // (small at first: arena_grow doubles them when a part does not fit)
-        S.arena_vb = pc_buffer(al, VkDeviceSize(PS::kArenaVerts0) * sizeof(Vertex), kArenaVbUsage, 0, S.arena_vb_alloc, nullptr);
+        // (small at first: arena_grow makes it bigger when a part does not fit)
         S.arena_ib = pc_buffer(al, VkDeviceSize(PS::kArenaIdx0) * sizeof(uint32_t), kArenaIbUsage, 0, S.arena_ib_alloc, nullptr);
-        S.vtx.reset(PS::kArenaVerts0);
         S.idx.reset(PS::kArenaIdx0);
         S.arena_ok = true;
     }
@@ -307,7 +296,6 @@ void VulkanEngine::destroy_part_cull() {
         if (F.rb) vmaDestroyBuffer(allocator_, F.rb, F.rb_alloc);
         if (F.inst) vmaDestroyBuffer(allocator_, F.inst, F.inst_alloc);
     }
-    if (S.arena_vb) vmaDestroyBuffer(allocator_, S.arena_vb, S.arena_vb_alloc);
     if (S.arena_ib) vmaDestroyBuffer(allocator_, S.arena_ib, S.arena_ib_alloc);
     for (auto& r : S.arena_retired) vmaDestroyBuffer(allocator_, r.buf, r.alloc);
     S.arena_retired.clear();
@@ -365,9 +353,9 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         vmaInvalidateAllocation(allocator_, F.rb_alloc, 0, VK_WHOLE_SIZE);
         uint32_t c[32];
         std::memcpy(c, F.rb_map, sizeof(c));
-        log::infof("[part-cull] %u parts tested, %u drawn (%u at level 1, %u at 2, %u at 3); dropped: %u frustum, %u too small, %u far cut, %u hidden; %u triangles instead of %u; batched: %u in the colour list, %u in the pre-pass list (arena %u / %u vertices, %u / %u indices, %zu parts)",
+        log::infof("[part-cull] %u parts tested, %u drawn (%u at level 1, %u at 2, %u at 3); dropped: %u frustum, %u too small, %u far cut, %u hidden; %u triangles instead of %u; batched: %u in the colour list, %u in the pre-pass list (arena %u / %u indices, %zu parts)",
                    c[0], c[1], c[6], c[7], c[8], c[2], c[3], c[4], c[5], c[9], c[10], c[11], c[12],
-                   S.vtx.used(), S.vtx.capacity(), S.idx.used(), S.idx.capacity(), S.arena.size());
+                   S.idx.used(), S.idx.capacity(), S.arena.size());
         if (c[16] > 0)
             log::infof("[part-cull] sun map casters: %u tested, %u drawn; dropped: %u light box, %u covered by last time's shadow depth (%u triangles drawn)",
                        c[16], c[17], c[18], c[21], c[25]);
@@ -392,7 +380,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     {   // (with the video memory report, VIBE_LOG_VRAM=<frame>: how full the arena is)
         static const long long vr_at = [] { const char* e = std::getenv("VIBE_LOG_VRAM"); return e ? std::atoll(e) : -1LL; }();
         if (vr_at >= 0 && frame_number_ == uint64_t(vr_at))
-            log::infof("[vram-report]   batched parts' arena: %u / %u vertices, %u / %u indices in use", S.vtx.used(), S.vtx.capacity(), S.idx.used(), S.idx.capacity());
+            log::infof("[vram-report]   batched parts' shared index buffer: %u / %u indices in use, %zu meshes (their vertices are read from their own buffers)", S.idx.used(), S.idx.capacity(), S.arena.size());
     }
     for (auto it = S.arena_retired.begin(); it != S.arena_retired.end();) {   // (buffers the arena grew out of)
         if (it->frame <= frame_number_) { vmaDestroyBuffer(allocator_, it->buf, it->alloc); it = S.arena_retired.erase(it); }
@@ -400,7 +388,6 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     }
     for (auto it = S.arena_dead.begin(); it != S.arena_dead.end();) {
         if (it->first <= frame_number_) {
-            S.vtx.release(it->second.vfirst, it->second.vcount);
             S.idx.release(it->second.ifirst, it->second.icount);
             it = S.arena_dead.erase(it);
         } else ++it;
@@ -415,6 +402,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             if (S.bp[k] || S.bp_asked[k] || !S.bvert) return;
             vkpipe::GraphicsPipelineConfig c = k == 0 ? g_depth_cfg : g_colour_cfg;
             c.vert = S.bvert;
+            c.vbindings.clear(); c.vattrs.clear();      // (the vertices come from each part's own buffer: part_batch.glsl part_batch_vertex)
             if (k == 1) { if (!S.bfrag) S.bfrag = vkpipe::load_shader_module(device_, sd + "/cube_batch.frag.spv"); c.frag = S.bfrag; }
             if (k == 2) { if (!S.bfrag_gbuf) S.bfrag_gbuf = vkpipe::load_shader_module(device_, sd + "/cube_gbuf_batch.frag.spv"); c.frag = S.bfrag_gbuf; }
             // (the pre-pass: its own fragment shader for the level cross-fade's dither - the colour pass drops the same pixels)
@@ -587,7 +575,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         //  let go when car_damage.cpp writes them again - part_geometry_changed)
         if (batch_on) {
             if (const auto* entry = S.cache_mesh(allocator_, g.mesh)) {
-                P.c = glm::uvec4(entry->ifirst, entry->vfirst, 0u, 0u);
+                P.c = glm::uvec4(entry->ifirst, 0u, 0u, 0u);
                 flags |= 8u;
                 if (part_relief_depth(g, relief_out_of_prepass)) flags |= 16u;
                 P.b.w = flags;
@@ -598,6 +586,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
                 mesh_part_consts(gp, k);
                 I.color = k[0]; I.emissive = k[1]; I.tex_params = k[2]; I.grass_params = k[3];
                 I.lod_fade = glm::vec4(0.0f);
+                I.verts = glm::uvec4(uint32_t(entry->vaddr & 0xFFFFFFFFull), uint32_t(entry->vaddr >> 32), 0u, 0u);
                 if (fade_on && g.plot_direction && frame_number_-g.plot_start<CastleMeshGpu::kPlotFrames) {
                     // Authored levels have different buffers. They share the
                     // same dither in the prepass and colour pass.
@@ -644,12 +633,13 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             P.a = glm::uvec4(g.mesh.index_count, lf, lc, 0u);
             P.b = glm::uvec4(0u, 0u, 0u, 1u | (g.lod_levels > 0 ? 2u : 0u) | 8u);
             P.err = glm::vec4(float(od.lod), 0.0f, 0.0f, 0.0f);
-            P.c = glm::uvec4(le->ifirst, le->vfirst, 0u, 0u);
+            P.c = glm::uvec4(le->ifirst, 0u, 0u, 0u);
             PartCullState::PartInst& I = inst[n];
             I.model = od.xf;
             I.prev_model = od.xf;
             I.color = od.consts[0]; I.emissive = od.consts[1]; I.tex_params = od.consts[2]; I.grass_params = od.consts[3];
             I.lod_fade = glm::vec4(fade_on ? od.fade : 0.0f, 0.0f, 0.0f, 0.0f);      // (an object part fading in or out by distance: objects.cpp)
+            I.verts = glm::uvec4(uint32_t(le->vaddr & 0xFFFFFFFFull), uint32_t(le->vaddr >> 32), 0u, 0u);
             if (lg) ++lod_hist[od.lod + 1];
             ++n; ++nb;
         }
@@ -712,7 +702,6 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         S.arena_grow_copies.clear();
     }
     for (const auto& c : S.copies) {
-        vkCmdCopyBuffer(cmd, c.src_v, S.arena_vb, 1, &c.v);
         vkCmdCopyBuffer(cmd, c.src_i, S.arena_ib, 1, &c.i);
     }
     mb.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
@@ -818,8 +807,7 @@ void VulkanEngine::part_batch_draw(VkCommandBuffer cmd, bool depth_only, const g
     if (!p) return;
     const PartCullState::PerFrame& F = S.fr[frame_number_ % kFrameOverlap];
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-    VkDeviceSize off = 0;
-    vkCmdBindVertexBuffers(cmd, 0, 1, &S.arena_vb, &off);
+    // (no vertex buffer: cube_batch.vert reads each part's vertices from its own buffer - PartInst::verts)
     vkCmdBindIndexBuffer(cmd, S.arena_ib, 0, VK_INDEX_TYPE_UINT32);
     // (cam, prev_cam: the eye a part with a place of its own is drawn relative to - .w 1 when there is one; proj3: the
     //  projection's last column, which with vp's first three is projection x the view's rotation: state/rel_view.h)

@@ -1044,26 +1044,8 @@
     //  home the fine normal is kept: wrap only.)
     else if (rm_baked && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) n_macro = meshNormal(pos.xz);
 #endif
-    float w_fine  = smoothstep(0.08, 0.45, sunDir.y) * (1.0 - smoothstep(40.0, 160.0, t));
-    vec3  nor_sun = normalize(mix(n_macro, nor, w_fine));
+    // (the fade, the 0.12 wrap and the 'terrain shading contrast' power: surface_light.glsl sl_ground_cos - one formula
+    //  with asphalt on a mesh, deferred_lighting.frag)
     float dif_macro = dot(n_macro, sunDir);
-    const float kSunWrap = 0.12;
-    float dif = clamp((dot(nor_sun, sunDir) + kSunWrap) / (1.0 + kSunWrap), 0.0, 1.0) * smoothstep(-0.03, 0.05, dif_macro);
-
-    // Match cube.frag's terrain contrast power on n_dot_l. Without
-    // this, the 'Terrain shading contrast' slider only affected the
-    // chunked rasterised mesh path; raymarched terrain stayed pure
-    // linear Lambert and looked flatter / lower-contrast than castle
-    // floors with the same shadow underneath. Fast paths for the
-    // common slider values mirror cube.frag so the two paths match
-    // pixel-for-pixel where they meet.
-    {
-        float contrast = max(0.25, scene.terrain_extra.x);
-        if      (contrast == 1.0) { /* linear — no-op */ }
-        else if (contrast == 2.0) { dif = dif * dif; }
-        else if (contrast == 3.0) { dif = dif * dif * dif; }
-        else if (contrast == 0.5) { dif = sqrt(dif); }   // x^0.5 (was x^1.5)
-        else if (contrast == 4.0) { float n2 = dif * dif; dif = n2 * n2; }
-        else                      { dif = pow(dif, contrast); }
-    }
+    float dif = sl_ground_cos(nor, n_macro, sunDir, t);
 #endif /* RM_PART == 3 */

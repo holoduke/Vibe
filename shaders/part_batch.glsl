@@ -8,7 +8,7 @@
 // the slot's record instead. The rest of the shader keeps reading `pc.*` - here a global filled
 // once at the top of main() by part_batch_load.
 
-struct PartInst {                 // = PartCullState::PartInst (mesh_part_cull.h), 208 bytes
+struct PartInst {                 // = PartCullState::PartInst (mesh_part_cull.h), 224 bytes
     mat4 model;
     mat4 prev_model;
     vec4 color;
@@ -16,6 +16,7 @@ struct PartInst {                 // = PartCullState::PartInst (mesh_part_cull.h
     vec4 tex_params;
     vec4 grass_params;
     vec4 lod_fade;                // .x the cross-fade between two levels, 0..1 (0: none) - part_lod_dither_drop
+    uvec4 verts;                  // .xy the device address of the part's own vertex buffer (part_batch_vertex)
 };
 
 // LEVEL CROSS-FADE (mesh_part_cull.cpp, 2026-12-01): while a part changes its level of detail both
@@ -25,6 +26,7 @@ struct PartInst {                 // = PartCullState::PartInst (mesh_part_cull.h
 const uint kPartOldLevelBit = 0x40000u;
 const uint kPartSlotMask = 0x3FFFFu;
 float g_part_lod_fade = 0.0;
+uvec2 g_part_verts;               // (part_batch_vertex: the part's own vertex buffer)
 bool part_lod_dither_drop(uint inst, vec2 frag) {
     if (g_part_lod_fade == 0.0) return false;
     const float n = fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));     // interleaved gradient noise
@@ -56,6 +58,7 @@ PartPC pc;
 void part_batch_load(uint slot) {
     PartInst I = PartInstBuf(pcb.inst_addr.xy).d[slot & kPartSlotMask];
     g_part_lod_fade = I.lod_fade.x;
+    g_part_verts = I.verts.xy;
     pc.model = I.model;
     // (vp x identity is exact: the "model = identity" path of cube.vert keeps its precision)
     pc.mvp = pcb.vp * I.model;
@@ -77,4 +80,18 @@ void part_batch_load(uint slot) {
     pc.emissive = I.emissive;
     pc.tex_params = I.tex_params;
     pc.grass_params = I.grass_params;
+}
+
+// THE PART'S OWN VERTICES (2026-12-20, package rmem3): the batched draw binds no vertex buffer. Its index list is
+// still a copy in the shared index buffer (the indexed draws need one buffer), but each index is a vertex of the
+// part's OWN vertex buffer (the one its ray-tracing structure is built from), read here by its device address -
+// the copy of every part's vertices in a second shared buffer (95 MB) is gone. The 32-byte engine vertex
+// (mesh.h Vertex: position, normal, uv) as 8 floats.
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer PartVerts { float f[]; };
+void part_batch_vertex(uint v, out vec3 pos, out vec3 nrm, out vec2 uv) {
+    PartVerts V = PartVerts(g_part_verts);
+    uint o = v * 8u;
+    pos = vec3(V.f[o], V.f[o + 1u], V.f[o + 2u]);
+    nrm = vec3(V.f[o + 3u], V.f[o + 4u], V.f[o + 5u]);
+    uv  = vec2(V.f[o + 6u], V.f[o + 7u]);
 }

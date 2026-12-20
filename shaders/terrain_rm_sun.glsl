@@ -38,11 +38,7 @@ float rm_self_shadow_base(vec3 pos, vec3 nor, vec3 sunDir) {
 // across metres of ground, especially with just one sample under RR.
 // One reach per receiver, shared by the blocker and penumbra samples.
 float g_rm_sun_reach = 100.0;
-float rm_sun_radius(float softness, float blocker) {
-    float power = mix(1.0, 3.0, clamp(scene.rt_params2.w, 0.0, 1.0));
-    float scale = 0.6 * pow(max(blocker * 0.1, 0.0), power);
-    return softness * clamp(scale, 0.25, mix(6.0, 1.5, smoothstep(12.0, 30.0, blocker)));
-}
+float rm_sun_radius(float softness, float blocker) { return sl_sun_penumbra(softness, blocker); }      // (surface_light.glsl: one cone with dl_vis.glsl)
 #ifdef RM_QUAD_SHARE
 // [forest 2026-12-05] THE SUN'S SHADOW RAYS SHARED IN 2 x 2 QUADS (the FSR / native path; scene.render_budget.z bit
 // 32, setting `terrain_quad_share`, light_port.cpp). Without Ray Reconstruction the soft shadow below takes

@@ -24,6 +24,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/car_damage.h"
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_damage.h"
 #include "engine/northbank_cars.h"
@@ -89,6 +90,8 @@ void use_car_geometry(Part& draw, const Part& source) {
     draw.blas_buf = source.blas_buf;
     draw.blas_alloc = source.blas_alloc;
     draw.blas_addr = source.blas_addr;
+    draw.blas_id = source.blas_id;      // (a kind's structure is compacted - jeep.cpp upload_vehicle_parts; its number travels with it: state/part_blas.h)
+    draw.blas_live_gen = 0;
     draw.lod_levels = source.lod_levels;
     for (int i=0; i<source.lod_levels; ++i) {
         draw.lod_first[i] = source.lod_first[i];
@@ -324,6 +327,7 @@ void VulkanEngine::car_mesh_write(std::vector<CastleMeshGpu>& parts, const std::
             copies.push_back({ g.mesh.index_buffer, VkBufferCopy{ at, 0, ib } });
             at += ib;
             g.blas = VK_NULL_HANDLE; g.blas_buf = VK_NULL_HANDLE; g.blas_alloc = nullptr; g.blas_addr = 0;
+            g.blas_id = 0; g.blas_live_gen = 0;      // (its own structure, built again in place at every dent: never compacted - not the kind's number)
         }
         part_geometry_changed(g);       // (its vertices are written again: the batched draws' copy is out of date - mesh_part_cull.cpp)
         const VkDeviceSize vb = verts[i].size() * sizeof(Vertex);
@@ -520,6 +524,26 @@ void VulkanEngine::CarDamageState::group_normals(const Model& M, const std::vect
 }
 
 void VulkanEngine::car_damage_tick(float dt) {
+    {   // (with the video memory report, VIBE_LOG_VRAM=<frame>: the cars' ray-tracing structures - the kinds' and the
+        //  damaged cars' own sets (never compacted); a kind's whose compacted copy has taken over is counted apart - its
+        //  original allocation is freed then, its size is in the part_blas report: docs/systems/performance.md "Video memory, December 2026")
+        static const long long vr_at = [] { const char* e = std::getenv("VIBE_LOG_VRAM"); return e ? std::atoll(e) : -1LL; }();
+        if (vr_at >= 0 && frame_number_ == uint64_t(vr_at)) {
+            auto bytes = [&](VmaAllocation a) { VmaAllocationInfo i{}; if (a) vmaGetAllocationInfo(allocator_, a, &i); return uint64_t(a ? i.size : 0); };
+            uint64_t kinds = 0, own = 0; size_t nk = 0, nc = 0, no = 0, cars = 0;
+            for (const auto& g : jeep_owned_) {
+                if (!g.blas) continue;
+                if (g.blas_id && partblas::lookup(g.blas_id, g.blas_addr) != g.blas_addr) { ++nc; continue; }
+                kinds += bytes(g.blas_alloc); ++nk;
+            }
+            if (cdmg_) for (const auto& kv : cdmg_->cars) {
+                ++cars;
+                for (const auto& set : kv.second->own) for (const auto& g : set) if (g.blas) { own += bytes(g.blas_alloc); ++no; }
+            }
+            log::infof("[vram-report]   cars' ray-tracing structures: kinds as built %.1f MB (%zu; %zu more compacted), damaged cars' own %.1f MB (%zu, %zu cars); %zu car parts drawn",
+                       double(kinds) / 1048576.0, nk, nc, double(own) / 1048576.0, no, cars, jeep_draw_.size());
+        }
+    }
     if (!cdmg_ || !physics_ || g_off()) return;
     CarDamageState& X = *cdmg_;
     const auto t0 = Clock::now();

@@ -26,14 +26,15 @@ struct VulkanEngine::PartCullState {
         glm::vec4  lo, hi;
         glm::uvec4 a, b;
         glm::vec4  err;
-        glm::uvec4 c;                    // batched: first index, vertex offset in the shared buffers
+        glm::uvec4 c;                    // batched: .x first index in the shared index buffer (.y the vertex offset: 0, the vertices are the part's own)
     };
     struct PartInst {                    // = part_batch.glsl PartInst: what a part's own draw pushed
         glm::mat4 model, prev_model;
         glm::vec4 color, emissive, tex_params, grass_params;
         glm::vec4 lod_fade;              // .x the level cross-fade 0..1 (0: none)
+        glm::uvec4 verts;                // .xy the device address of the part's own vertex buffer (cube.vert reads its vertices from it)
     };
-    static_assert(sizeof(PartInst) == 208, "part_batch.glsl PartInst");
+    static_assert(sizeof(PartInst) == 224, "part_batch.glsl PartInst");
     static constexpr uint32_t kOldLevelBit = 0x40000u;       // = part_batch.glsl kPartOldLevelBit (the outgoing level's draw)
     static constexpr uint64_t kLodFadeFrames = 16;           // a level change cross-fades over this many frames
     struct PerFrame {                    // one per frame in flight: the CPU writes `in` / `inst` while the other frame runs
@@ -68,7 +69,9 @@ struct VulkanEngine::PartCullState {
     uint64_t shadow_stamp = ~0ull;
     VkBuffer cur_scmd = VK_NULL_HANDLE;
 
-    // ---- Batched draws: the parts' geometry copied into shared buffers ----
+    // ---- Batched draws: the parts' index lists copied into one shared buffer; their vertices read where they are ----
+    // (2026-12-20, package rmem3: the vertices were copied into a second shared buffer too - 95 MB beside the parts' own
+    //  buffers. The batched vertex shader now reads them from the part's own buffer by its device address, PartInst::verts.)
     struct ArenaKey {
         VkBuffer vb = VK_NULL_HANDLE, ib = VK_NULL_HANDLE;
         bool operator==(const ArenaKey& o) const { return vb == o.vb && ib == o.ib; }
@@ -78,22 +81,20 @@ struct VulkanEngine::PartCullState {
             return std::hash<const void*>()(reinterpret_cast<const void*>(k.vb)) * 31u ^ std::hash<const void*>()(reinterpret_cast<const void*>(k.ib));
         }
     };
-    struct ArenaEntry { uint32_t vfirst = 0, vcount = 0, ifirst = 0, icount = 0; uint64_t used = 0; };
-    // The arena starts small and doubles when a part does not fit (mesh_part_cull.cpp arena_grow:
+    struct ArenaEntry { uint32_t ifirst = 0, icount = 0; uint64_t used = 0; VkDeviceAddress vaddr = 0; };
+    // The arena starts small and grows when a part does not fit (mesh_part_cull.cpp arena_grow:
     // the old contents copied on the GPU, the old buffer freed when no frame in flight reads it),
-    // up to these: 4 M vertices (128 MB), 16 M indices (64 MB).
-    static constexpr uint32_t kArenaVerts = 4u << 20;
+    // up to 16 M indices (64 MB).
     static constexpr uint32_t kArenaIdx   = 16u << 20;
-    static constexpr uint32_t kArenaVerts0 = 512u << 10;     // at the start: 16 MB
-    static constexpr uint32_t kArenaIdx0   = 2u << 20;       //               8 MB
+    static constexpr uint32_t kArenaIdx0   = 2u << 20;       // at the start: 8 MB
     struct ArenaGrow { VkBuffer from = VK_NULL_HANDLE, to = VK_NULL_HANDLE; VkDeviceSize bytes = 0; };
     std::vector<ArenaGrow> arena_grow_copies;                 // this frame's: recorded before the parts' copies
     struct ArenaRetired { uint64_t frame = 0; VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; };
     std::vector<ArenaRetired> arena_retired;                 // old buffers, freed from that frame on
-    uint64_t arena_grown_frame[2] = { ~0ull, ~0ull };         // (one growth a frame of each buffer)
+    uint64_t arena_grown_frame = ~0ull;                       // (one growth a frame)
     std::unordered_map<ArenaKey, ArenaEntry, ArenaKeyHash> arena;
     std::vector<std::pair<uint64_t, ArenaEntry>> arena_dead;  // (frame from which its ranges are free, ranges)
-    struct Copy { VkBuffer src_v, src_i; VkBufferCopy v, i; };
+    struct Copy { VkBuffer src_i; VkBufferCopy i; };
     std::vector<Copy> copies;
     inline static PartCullState* hook_owner = nullptr;
     uint64_t last_trim = ~0ull;
@@ -102,9 +103,9 @@ struct VulkanEngine::PartCullState {
     void forget_mesh(const Mesh& mesh);
     void trim_arena();
 
-    RangeAlloc vtx, idx;
-    VkBuffer arena_vb = VK_NULL_HANDLE, arena_ib = VK_NULL_HANDLE;
-    VmaAllocation arena_vb_alloc = nullptr, arena_ib_alloc = nullptr;
+    RangeAlloc idx;
+    VkBuffer arena_ib = VK_NULL_HANDLE;
+    VmaAllocation arena_ib_alloc = nullptr;
     bool arena_ok = false, arena_full_logged = false;
     uint64_t now = 0;                                         // frame_number_ at the last cull (the destroy hook's clock)
     // the pipelines: 0 depth pre-pass, 1 colour (forward), 2 colour (G-buffer)
