@@ -3,6 +3,7 @@
 #include "npc/npc_impl.h"
 #include "npc/officer_scene.h"
 #include "npc/tow_rule.h"
+#include "npc/queue_reroute.h"
 
 namespace vibe::npc {
 
@@ -863,6 +864,47 @@ bool World::Impl::route_retarget(Agent& c, glm::vec3 pos, float hold_s, float st
     return true;
 }
 
+// Search from the current lane to a point back on the course past the
+// obstruction. A course-only path around the entire loop or a first step
+// backwards needs a real turn, handled separately by the turn planner.
+bool World::Impl::traffic_detour(Agent& c, const VBox& block) {
+    if (graph_course < 0 || graph.empty()) return false;
+    const bool retry = c.cs == OnRoute;
+    glm::vec3 dest; glm::vec2 dir;
+    if (retry) dest = c.path.back();
+    else if (!lane_at(c, c.s + float(c.dir) * std::min(400.f, road.length * 0.4f), dest, dir, 0.f)) return false;
+    const int from = graph.nearest(c.pos), to = graph.nearest(dest);
+    if (from < 0 || to < 0 || graph.node(to).line != graph_course) return false;
+    const RoadGraph::Obstruction avoid{{block.c.x, block.y, block.c.y}, std::max(block.hl, block.hw) + 1.5f};
+    std::vector<int> nodes;
+    float length = 0.f;
+    if (!graph.route(from, to, nodes, &length, &avoid) || nodes.size() < 3 || length > 400.f + 13.f * kRerouteMax) return false;
+    if (!retry && std::none_of(nodes.begin(), nodes.end(), [&](int i) { return graph.node(i).line != graph_course; })) return false;
+
+    const auto pts = graph.lane_points(nodes);
+    const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
+    size_t i = 0;
+    for (; i < pts.size(); ++i) {
+        const glm::vec2 d(pts[i].x - c.pos.x, pts[i].z - c.pos.z);
+        if (glm::length(d) < 3.f) continue;
+        if (glm::dot(d, f) < 0.35f * glm::length(d) || glm::length(d) > 14.f) return false;
+        break;
+    }
+    if (i + 1 >= pts.size()) return false;
+    if (!retry) c.route_home = from;
+    route_set(c, pts, i, 0.f, false);
+    c.call_route = kTrafficDetour;
+    c.route_lat = c.route_back_m = c.still_t = c.jam = c.held = 0.f;
+    c.walker_pass.reset();
+    if (planner.logging()) {
+        char b[180];
+        std::snprintf(b, sizeof(b), "[reroute] traffic %d takes a %.0f m detour around %s",
+                      int(&c - agents.data()), double(length), VehicleSpace::name(block.key).c_str());
+        planner.say(b);
+    }
+    return true;
+}
+
 void World::Impl::route_back(Agent& c) {
     c.call_walks = false; c.siren = false; c.lights = false; c.call_out = false; c.call = 0; c.siren_t = 120.0f;
     std::vector<int> path; bool partial = false;
@@ -982,6 +1024,7 @@ void World::Impl::step_route(Agent& c, float dt) {
     v = std::min(v, std::sqrt(2.0f * 2.0f * std::max(left - 0.3f, 0.0f)) + (left > 0.6f ? 0.3f : 0.0f));
     // (whatever is on its way, of any system: followed, stopped for)
     bool queued = false;                                           // ... it stands behind something on its way
+    uint32_t route_blocker = 0;
     // (a place `d` metres on along its way, `lat` metres right of its lane)
     auto route_pt = [&](float d, float lat) {
         glm::vec3 dir; poly_at(c.path, std::min(std::max(c.along + d, 0.0f), c.path_len), dir);
@@ -1003,6 +1046,7 @@ void World::Impl::step_route(Agent& c, float dt) {
         const VehicleSpace::Hit h = look_along(c.route_lat_to, range);
         if (h.hit) v = std::min(v, follow_speed(h.d, std::max(h.v_along, 0.0f), 1.2f));
         queued = h.hit;
+        if (h.hit) route_blocker = h.key;
         // PAST A QUEUE, OFF THE COURSE TOO (2026-12-03, second look). On its way to a call with the siren on, held
         // up by something slow or standing, it does what the ambulance does (medic.cpp): down the MIDDLE where the
         // others have made way, else in the OTHER LANE where nothing is in it, else over the VERGE where the ground
@@ -1085,9 +1129,19 @@ void World::Impl::step_route(Agent& c, float dt) {
         }
         return;
     }
+    if (c.call_route == kTrafficDetour && c.route_held > 12.f) {
+        // A second obstruction on the side road gets a fresh search.
+        // If it is a dead end, turn or back out to the original junction.
+        if (space && (c.route_look -= dt) <= 0.f) {
+            c.route_look = 8.f;
+            const auto* block = space->get(route_blocker);
+            if (block && stopped_vehicle(*block) && traffic_detour(c, *block)) return;
+        }
+        if (c.route_held > 45.f) { route_back(c); return; }
+    }
     if (c.call_route == 2 && c.call == 1 && there) { c.call = 2; c.call_t = 0.0f; c.siren = false; c.lights = true; c.call_route = 3; c.speed = 0.0f; if (c.route_held > 45.0f) c.call_walks = false; }
     else if (c.call_route == 6 && there) { c.reverse = false; c.speed = 0.0f; route_back(c); }
-    else if (c.call_route == 4) {
+    else if (c.call_route == 4 || c.call_route == kTrafficDetour) {
         // (back at the course: one of the traffic again, the way it now drives)
         float s = 0.0f, g = 0.0f, d = 1e9f;
         if ((left < 12.0f || c.route_held > 45.0f) && locate(c.pos, -1.0f, s, g, d) && (d < 6.5f || c.route_held > 45.0f)) {
@@ -1226,6 +1280,44 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
             if (bypass) c.round_s = wrap_s(bypass->s + (bypass->hl + kCarHalfL + 6.0f) * float(c.dir));
             lat_want = c.lat;
             return 0.0f;
+        }
+        // A live vehicle can hold us just as firmly as a wreck. Check the
+        // physical lane too: a vehicle from another system may only have
+        // stopped us at the collision guard. Stagger searches across a queue.
+        if (space && !kNoPlan && may && !c.bus && !c.siren && !c.call && !c.ov && !leave_gap && !siren_approaching &&
+            me_v < 0.3f && c.still_t >= 14.f * jam_patience(vs_key_of(c)) && (c.route_look -= dt) <= 0.f) {
+            c.route_look = 8.f;
+            const auto hit = space->sweep(vs_box_of(c), [&](float d, glm::vec2& p, float& yaw) {
+                glm::vec3 q; glm::vec2 f;
+                if (!lane_at(c, c.s + d * float(c.dir), q, f, glm::mix(c.lat, kLane, std::min(d / 10.f, 1.f)))) return false;
+                p = glm::vec2(q.x, q.z);
+                yaw = yaw_of(f);
+                return true;
+            }, 22.f, 0.75f, 0.f, {}, 0.25f);
+            const VBox* block = hit.hit ? space->get(hit.key) : nullptr;
+            if (block && stopped_vehicle(*block)) {
+                if (traffic_detour(c, *block)) return 0.f;
+                // Cars queued nose to tail try the road network from their
+                // own position. Keep the local passing space for the head.
+                if (vs_sys(block->key) == VSys::Traffic && queued(int(vs_index(block->key)))) {
+                    const Agent& front = agents[vs_index(block->key)];
+                    if (front.lead_key != -1 && front.lead_gap < 25.f) return 0.f;
+                }
+                // Too late to turn off. Try a short, collision-checked drive
+                // around this vehicle. Never publish a temporary obstruction
+                // as a permanent road closure.
+                if (c.still_t > 35.f && turn_fits(2.f * kTurnHalf, 2.f * geom_of(c).hl) && can_turn(c) && turn_token(c)) {
+                    begin_turn(c);
+                    ++n_turned;
+                    return 0.f;
+                }
+                if (c.round_cool <= 0.f && turn_token(c)) {
+                    c.round_on = true; c.round_st = 0; c.round_fail = 0;
+                    c.round_t = c.man_look = 0.f; c.round_key = kRecoverPass;
+                    c.round_s = wrap_s(c.s + (hit.d + 2.f * (block->hl + kCarHalfL) + 6.f) * float(c.dir));
+                    return 0.f;
+                }
+            }
         }
         const bool at_forgood = may && !c.ov && !leave_gap && me_v < 0.3f && lead && lead->forgood && lead_r.gap < 25.0f;
         c.round_t = at_forgood ? c.round_t + dt : 0.0f;

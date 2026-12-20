@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Detours around stopped vehicles
+
+[Traffic](../../src/npc/npc_traffic.cpp) checks the lane in the shared vehicle space after a sustained stop. The first check is staggered by driver patience, with a base wait of 14 seconds. A failed search can retry every eight seconds. Cars can detect an obstruction even when it only appears in the collision guard. Pedestrians, stop lines, road hazards and cones retain their own rules.
+
+An ordinary cruising car asks the road graph for a way past the stopped vehicle that rejoins the course up to 400 m ahead. The path must start in front of the car and use a connecting road. It follows the right-hand lane with the normal collision guard, then resumes cruising on the course. A second obstruction can trigger another search on the detour. If no forward turn-off is reachable, the driver at the front can try a short local manoeuvre or turn around when safe. A temporary obstruction never closes a road for everyone. Buses retain their scheduled routes and emergency calls retain their own routing.
+
+[Commuters](../../src/npc/commute.cpp) now decide after identifying the current obstruction. A stationary external vehicle can be the head of the queue even when there are no other commuters ahead. The search excludes its position and starts at the driver's progress between path samples. A route change preserves the current vehicle pose. At a junction, a driver waiting for ten seconds continues to yield to moving sirens and checks the physical conflict lanes even when a nearby siren has stopped.
+
+The `[trafficjamfix]` simulations cover a blocked road, three drivers in sequence, a vehicle detected only by the guard, an ambulance ahead of a commuter, a short stop and a signal. The `[vehicle_space]` tests check that a stationary siren cannot hide a moving one.
+
 ## Pedestrians around vehicles
 
 Paths and free escapes now use `World::Impl::walk_toward` for acceleration, foot speed, crowd separation, turning and pose transitions. A free escape still chooses its destination from the terrain and checks the ground height after the step. The motion matcher predicts the new turn from the runner's movement and directs the gaze through the bend.

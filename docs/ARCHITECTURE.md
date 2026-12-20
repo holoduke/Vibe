@@ -12,6 +12,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Detours around stopped vehicles](systems/traffic-and-navigation.md#detours-around-stopped-vehicles) explains how traffic leaves the course, how commuters find a connecting road and how a stopped siren affects junctions.
 - 2026-12-20. [Distant sea waves](systems/water-and-vegetation.md#distant-sea-waves) covers the blend from physical crests to varied wind waves and swell at altitude.
 - 2026-12-20. [Reflections under glare](systems/rendering.md#reflections-under-glare) explains the local tone correction near bright reflections and the HDR10 checks.
 

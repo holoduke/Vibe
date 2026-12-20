@@ -209,6 +209,13 @@ TEST_CASE("sirens: who makes way", "[vehicle_space]") {
     REQUIRE(!behind);
     REQUIRE(S.siren_near(glm::vec2(50.0f, 20.0f), 90.0f));
     REQUIRE(!S.siren_near(glm::vec2(500.0f, 20.0f), 90.0f));
+    // A stationary unit must not mask another one coming through the junction.
+    S.put(car(VSys::Medic, 0, 0.f, 0.f, 0.f, npc::kVsSiren));
+    CHECK(S.siren_near({0,0}, 90.f));
+    CHECK_FALSE(S.siren_near({0,0}, 90.f, 0, .5f));
+    S.put(car(VSys::Medic, 1, 50.f, 0.f, 12.f, npc::kVsSiren));
+    CHECK(S.siren_near({0,0}, 90.f, 0, .5f));
+    CHECK_FALSE(S.siren_near({0,0}, 90.f, npc::vs_key(VSys::Medic, 1), .5f));
 }
 
 TEST_CASE("following: never faster than it can stop, closing on the time gap", "[vehicle_space]") {

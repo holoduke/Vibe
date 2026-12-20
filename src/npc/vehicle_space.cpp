@@ -308,9 +308,11 @@ float VehicleSpace::siren_for(const VBox& me, float range, float lat, bool* behi
     }
     return best;
 }
-bool VehicleSpace::siren_near(glm::vec2 p, float r, uint32_t self) const {
-    for (int i:sirens_)
-        if (box_[i].key!=self && glm::distance(box_[i].c,p)<=r) return true;
+bool VehicleSpace::siren_near(glm::vec2 p, float r, uint32_t self, float min_speed) const {
+    for (int i : sirens_) {
+        const auto& b = box_[i];
+        if (b.key != self && glm::dot(b.vel, b.vel) >= min_speed * min_speed && glm::distance(b.c, p) <= r) return true;
+    }
     return false;
 }
 

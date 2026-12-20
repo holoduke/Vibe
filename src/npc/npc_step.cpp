@@ -301,6 +301,7 @@ void World::Impl::step_car(Agent& c, float dt) {
         }
         float lat_want = kLane;
         float v = traffic(c, dt, lat_want);
+        if (c.cs == OnRoute) break;  // a connecting road around stationary traffic
         // Keep a route change or a bus stop from taking over while the planner starts.
         if (c.round_on && c.round_key == kRecoverPass) { c.speed = 0.0f; c.pos.y = lp.y; break; }
         if (c.call) v = police_on_call(c, dt, v, lat_want);      // (THE POLICE ON A CALL)

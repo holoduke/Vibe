@@ -1367,6 +1367,82 @@ float nearest_obstacle(const std::vector<npc::View>& v, const std::vector<npc::O
 }
 }  // namespace
 
+TEST_CASE("Ordinary traffic takes a connecting road past a stopped ambulance", "[traffic][jam][trafficjamfix]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    const auto oval = oval_road();
+    w.set_space(&space);
+    w.set_road(oval);
+    npc::RoadGraph::LineIn course, side;
+    course.closed = true;
+    for (float s = 0.f; s < oval.length; s += 4.f) {
+        glm::vec3 p; glm::vec2 f;
+        oval.at(s, p, f);
+        course.pts.push_back(p);
+    }
+    side.pts = {{0,0,492}, {-12,0,504}, {-25,0,523}, {-25,0,595}, {-12,0,618}, {0,0,630}};
+    w.set_road_lines({course, side});
+    w.set_eyes({{0,0,500}});
+    w.populate(3, 0);
+    const int id = w.add_car(460.f, 1, 8.f);
+    REQUIRE(id >= 0);
+    std::vector<int> drivers{id};
+    bool signal = false, brief = false, guard_only = false;
+    SECTION("drivers farther back also find their way through") {
+        drivers.push_back(w.add_car(430.f, 1, 8.f));
+        drivers.push_back(w.add_car(400.f, 1, 8.f));
+        REQUIRE(drivers[1] >= 0);
+        REQUIRE(drivers[2] >= 0);
+    }
+    SECTION("both lanes occupied") {}
+    SECTION("the shared collision space is the only warning") { guard_only = true; }
+    SECTION("a signal holds the car until green") { signal = true; }
+    SECTION("a brief stop clears without a detour") { brief = true; }
+    const auto sys = signal ? npc::VSys::None : npc::VSys::Medic;
+    std::vector<npc::Obstacle> stopped;
+    for (int i = 0; i < 2; ++i) {
+        auto o = jam_block(60000u + i, i ? 1.9f : -1.9f, 502.f);
+        o.half_l = 3.1f;
+        stopped.push_back(o);
+        space.put(npc::vs_box(npc::vs_key(sys, 50+i), o.pos, o.yaw, o.half_l, o.half_w, 0.f, 0));
+    }
+    float lateral = 0.f, closest = 1e5f, farthest = 0.f;
+    bool waited = false;
+    std::vector<bool> passed(drivers.size()), detoured(drivers.size());
+    for (int tick = 0; tick < 1300; ++tick) {
+        if ((signal && tick == 390) || (brief && tick == 90)) {
+            REQUIRE(w.state()[size_t(id)].pos.z < 498.f);
+            stopped.clear();
+            for (int i = 0; i < 2; ++i) space.drop(npc::vs_key(sys, 50+i));
+        }
+        if (!guard_only) w.set_obstacles(stopped);
+        w.update(npc::kStep);
+        for (size_t j = 0; j < drivers.size(); ++j) {
+            if (passed[j]) continue;
+            const auto& car = w.state()[size_t(drivers[j])];
+            REQUIRE_FALSE(car.hidden);
+            waited |= std::abs(car.speed) < .3f;
+            lateral = std::max(lateral, -car.pos.x);
+            farthest = std::max(farthest, car.pos.z);
+            const auto* body = space.get(npc::vs_key(npc::VSys::Traffic, uint32_t(drivers[j])));
+            REQUIRE(body);
+            for (int i = 0; i < int(stopped.size()); ++i)
+                closest = std::min(closest, npc::vs_gap(*body, *space.get(npc::vs_key(sys, 50+i))));
+            if (car.pos.x < -20.f) detoured[j] = true;
+            if (car.pos.z > 730.f && std::abs(car.pos.x + 1.9f) < 1.f) passed[j] = true;
+        }
+        if (std::all_of(passed.begin(), passed.end(), [](bool p) { return p; })) break;
+    }
+    CAPTURE(waited, closest, lateral, farthest);
+    REQUIRE(waited);
+    REQUIRE(closest >= 0.f);
+    if (guard_only) REQUIRE(lateral > 4.f); // already past the turn-off, takes the free shoulder
+    else if (signal || brief) REQUIRE(lateral < 3.f);
+    else for (bool used_road : detoured) REQUIRE(used_road);
+    for (bool reached : passed) REQUIRE(reached);
+    REQUIRE(w.sane());
+}
+
 TEST_CASE("npc traffic jam: a late patrol and a blocked overtaker resolve the standoff", "[npc][traffic][jam][passjam]") {
     // A patrol appears after the driver has committed to the pass. Vary how much room
     // remains before the parked car and whether the driver can back into the queue.
@@ -1719,7 +1795,7 @@ TEST_CASE("npc: commuters whose home has a car park of its own park there and wa
 
 namespace {
 // The commuters' test world again (the case above), for what stands in their way.
-void commute_world(npc::World& w, int n, int traffic = -1) {
+void commute_world(npc::World& w, int n, int traffic = -1, bool side_road = false) {
     REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
     w.set_road(ring_road());
     const npc::Road r = ring_road();
@@ -1740,6 +1816,13 @@ void commute_world(npc::World& w, int n, int traffic = -1) {
         S.bays.push_back({ p, std::atan2(left.x, -left.y), 2 });
     }
     for (int k = 0; k < 6; ++k) S.walk.push_back(lane_pt(600.0f, 1.9f - 25.0f - 4.0f * float(k), d));
+    if (side_road) {
+        npc::CommuteLane exit;
+        exit.name = "bypass"; exit.v_max = 10.f;
+        for (float s = 239.f; s <= 342.f; s += 1.f)
+            exit.pts.push_back(lane_pt(s, 1.9f + 14.f * sst(239.f, 257.f, s) * (1.f - sst(315.f, 342.f, s)), d));
+        S.lanes.push_back(exit);
+    }
     REQUIRE(w.set_commute(S, n));
     if (traffic < 0) w.populate(3); else w.populate(3, traffic);
 }
@@ -1757,6 +1840,50 @@ float commuters_near(const npc::World& w, glm::vec3 at, int* standing = nullptr)
     return best;
 }
 }  // namespace
+
+TEST_CASE("A commuter alone behind a stopped ambulance uses the side road", "[commute][reroute][trafficjamfix]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    commute_world(w, 4, 0, true);
+    glm::vec3 p; glm::vec2 f;
+    ring_road().at(250.f, p, f);
+    p += glm::vec3(-f.y, 0.f, f.x) * 1.9f;
+    auto ambulance = jam_block(60001, p.x, p.z);
+    ambulance.yaw = std::atan2(f.x, -f.y);
+    ambulance.half_l = 3.1f;
+    w.set_eyes({p});
+    w.set_obstacles({ambulance});
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Medic, 1), p, ambulance.yaw, 3.1f, 1.02f, 0.f));
+    int id = -1;
+    float nearest = 100.f, outside = 0.f, progress = -100.f;
+    std::string log;
+    for (int tick = 0; tick < 6500 && progress < 110.f; ++tick) {
+        w.update(npc::kStep);
+        if (tick % 20 == 0) log += w.commute_log();
+        const auto& cars = w.state();
+        if (id < 0) {
+            for (int j = npc::kMaxAgents; j < int(cars.size()); ++j) {
+                if (!cars[j].hidden && cars[j].kind == npc::Kind::Car &&
+                    glm::distance(cars[j].pos, p) < 18.f && cars[j].speed < .3f) { id = j; break; }
+            }
+        }
+        if (id < 0) continue;
+        const auto& car = cars[size_t(id)];
+        REQUIRE_FALSE(car.hidden);
+        const glm::vec2 d(car.pos.x - p.x, car.pos.z - p.z);
+        nearest = std::min(nearest, glm::length(d));
+        progress = glm::dot(d, f);
+        outside = std::max(outside, glm::dot(d, glm::vec2(-f.y, f.x)));
+    }
+    CAPTURE(id, nearest, outside, progress);
+    INFO(log.substr(log.size() > 900 ? log.size() - 900 : 0));
+    REQUIRE(id >= 0);
+    REQUIRE(log.find("takes another route") != std::string::npos);
+    REQUIRE(nearest > 3.f);
+    REQUIRE(outside > 9.f);
+    REQUIRE(progress >= 110.f);
+}
 
 TEST_CASE("Commuters follow a curved lane around a stationary player", "[commute][walkerpass]") {
     npc::VehicleSpace space;

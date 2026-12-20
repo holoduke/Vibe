@@ -120,7 +120,7 @@ public:
     // < 0: none.
     float siren_for(const VBox& me, float range = 120.0f, float lat = 6.0f, bool* behind = nullptr, float* siren_speed = nullptr) const;
     // Any siren within r of p (a vehicle about to pull out at a junction holds).
-    bool siren_near(glm::vec2 p, float r, uint32_t self = 0) const;
+    bool siren_near(glm::vec2 p, float r, uint32_t self = 0, float min_speed = 0.f) const;
     // IN A SIREN'S WAY: an emergency vehicle marks what its look along its way met (mark_in_way); that vehicle
     // does not hold for the siren (at a junction it would hold in its way for good) but clears out. The marks
     // are made anew each step of the ambulances (clear_marks: npc/medic.cpp).
