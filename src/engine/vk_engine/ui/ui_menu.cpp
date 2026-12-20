@@ -56,15 +56,21 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         const float nw = fb->CalcTextSizeA(40.0f * s, 1e9f, 0.0f, buf).x;
         const ImVec2 p0(vp->Pos.x + vp->Size.x - 120.0f * s - nw - 100.0f * s, vp->Pos.y + 70.0f * s);
         const ImU32 fc = ema_fps_ >= 55.0f ? IM_COL32(170, 235, 90, 255) : (ema_fps_ >= 30.0f ? IM_COL32(255, 200, 70, 255) : IM_COL32(255, 80, 60, 255));
-        dl->AddRectFilled(ImVec2(p0.x - 10.0f * s, p0.y - 6.0f * s), ImVec2(p0.x + nw + 110.0f * s, p0.y + (dlss_fg_active() ? 74.0f : 50.0f) * s),
+        const bool fsr_fg = fsr3_->swapchain_active && fsr3_->fg_context_valid && rt_.fg_enabled && !fg_runtime_disabled_;
+        const bool fg = dlss_fg_active() || fsr_fg;
+        dl->AddRectFilled(ImVec2(p0.x - 10.0f * s, p0.y - 6.0f * s), ImVec2(p0.x + nw + 110.0f * s, p0.y + (fg ? 74.0f : 50.0f) * s),
                           IM_COL32(8, 10, 16, 170), 3.0f * s);
         dl->AddText(fb, 40.0f * s, p0, fc, buf);
         dl->AddText(fs, 17.0f * s, ImVec2(p0.x + nw + 8.0f * s, p0.y + 4.0f * s), IM_COL32(150, 156, 166, 230), "FPS");
         std::snprintf(buf, sizeof(buf), "%.1f MS", last_frame_dt_ * 1000.0f);
         dl->AddText(fs, 17.0f * s, ImVec2(p0.x + nw + 8.0f * s, p0.y + 23.0f * s), IM_COL32(150, 156, 166, 230), buf);
-        if (dlss_fg_active()) {
-            const float ratio = dlssg_present_ratio_ > 0.5f ? dlssg_present_ratio_ : float(dlssg_frames_sent_ + 1);
-            std::snprintf(buf, sizeof(buf), "%.0f SHOWN (FRAME GEN %.1fX)", ema_fps_ * ratio, ratio);
+        if (fg) {
+            const float ratio = fsr_fg ? fg_present_ratio_ : dlssg_present_ratio_;
+            const float shown = fsr_fg ? fsr3_->shown_fps : dlss_->present_rate.fps;
+            if (ratio > 0.0f)
+                std::snprintf(buf, sizeof(buf), "%.0f SHOWN (FRAME GEN %.1fX)", shown, ratio);
+            else
+                std::snprintf(buf, sizeof(buf), "MEASURING FRAME GEN");
             dl->AddText(fs, 15.0f * s, ImVec2(p0.x, p0.y + 50.0f * s), IM_COL32(120, 200, 255, 230), buf);
         }
     }
@@ -587,7 +593,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
             ImGui::Text("GPU: %s (%s)", gpu_name_.c_str(), kVendor[int(gpu_vendor_)]);
         bool backend_changed = ImGui::Checkbox("Upscaling on (render at the render scale, upscale to the screen size)",
                                                 &rt_.fsr2_enabled);
-        const char* fsr_backends[] = { "FSR2 (legacy static)", "FSR3 (ffx-api DLL)", "DLSS (NVIDIA Streamline)" };
+        const char* fsr_backends[] = { "FSR2 (legacy static)", "AMD FSR SDK (automatic)", "DLSS (NVIDIA Streamline)" };
         backend_changed |= ImGui::Combo("Upscaler backend", &rt_.fsr_backend, fsr_backends,
                                          IM_ARRAYSIZE(fsr_backends));
         if (backend_changed) {
@@ -621,7 +627,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
                 }
                 if (dlssg_loaded_) {
                     ImGui::TextDisabled("%s", dlss_fg_active()
-                        ? "Frame Generation running (Reflex low latency on, VSync off)."
+                        ? "Frame Generation running with Reflex low latency."
                         : "Loaded - turns on in gameplay with DLSS active.");
                 } else if (rt_.dlss_fg > 0) {
                     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Restart the game to load Frame Generation.");
@@ -632,13 +638,18 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         }
         if (fsr3_->fatal) {
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f),
-                "FSR3 unavailable on this device (CreateContext AVed in SDK DLL "
-                "— see vibe.log). Backend auto-reverted to FSR2.");
+                "FSR SDK initialization failed. Using FSR 2. See vibe.log for details.");
         }
         // FSR3 Frame Generation (FSR3 backend only): the swapchain proxy shows a generated frame
         // between every two rendered ones (fsr3.cpp).
         if (rt_.fsr_backend == 1 && !fsr3_->fatal) {
-            ImGui::Checkbox("FSR3 Frame Generation (perceived FPS ×2)",
+            if (fsr3_->context_valid && *fsr3_->upscale_provider)
+                ImGui::TextDisabled("Upscaler   %s", fsr3_->upscale_provider);
+            if (fsr3_->fg_context_valid && *fsr3_->generation_provider)
+                ImGui::TextDisabled("Frame generation   %s", fsr3_->generation_provider);
+            if (fsr3_->swapchain_active && *fsr3_->swapchain_provider)
+                ImGui::TextDisabled("Swapchain   %s", fsr3_->swapchain_provider);
+            ImGui::Checkbox("FSR Frame Generation (2x)",
                             &rt_.fg_enabled);
             if (fsr3_->fg_fatal) {
                 ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f),
@@ -653,11 +664,21 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
             }
         }
             ImGui::Checkbox("Auto-pick upscaler for this GPU (at start-up)", &rt_.upscaler_auto);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("NVIDIA: DLSS + Ray Reconstruction + DLSS Frame Generation + Reflex.\nAMD / Intel: FSR 3.1 + FSR Frame Generation (+ AMD Anti-Lag 2).");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("NVIDIA: DLSS + optional Ray Reconstruction, Frame Generation and Reflex.\nAMD / Intel: FSR SDK with frame generation. AMD Anti-Lag works on the standard swapchain.");
             ImGui::SliderFloat("FSR: least render scale", &rt_.fsr_min_render_scale, 0.5f, 1.0f, "%.2f");
             if (ImGui::IsItemDeactivatedAfterEdit() && rt_.fsr2_enabled && rt_.fsr_backend == 1)
                 apply_render_scale();
-            if (anti_lag_supported_) ImGui::Checkbox("AMD Anti-Lag 2", &rt_.anti_lag);
+            if (gpu_vendor_ == GpuVendor::Amd) {
+                ImGui::Checkbox("Allow AMD driver pacing (next FG startup)", &rt_.amd_driver_pacing);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Requests immediate presentation when available. May tear.\nDriver pacing needs a supported driver, fullscreen and variable refresh.");
+                if (fsr3_->swapchain_active)
+                    ImGui::TextDisabled("FSR presentation   %s", fsr3_->immediate ? "Immediate" : "FIFO");
+            }
+            if (anti_lag_supported_) {
+                ImGui::Checkbox("AMD Anti-Lag 2", &rt_.anti_lag);
+                if (rt_.anti_lag && fsr3_->swapchain_active)
+                    ImGui::TextDisabled("Anti-Lag resumes when the FSR frame generation swapchain closes.");
+            }
         }
 
         // Upscale presets — combine render_scale + TAAU + sharpening

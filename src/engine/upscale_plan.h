@@ -19,6 +19,34 @@ namespace vibe::upscale_plan {
 // rt_.fsr_backend: 0 = FSR 2 (static library), 1 = FSR 3 (DLLs), 2 = DLSS. kNone: nothing can resolve the frame.
 constexpr int kNone = -1;
 
+// Streamline chooses plugins before device creation. At that point DLSS
+// support is provisional. Confirm it before sizing the first render targets.
+constexpr int automatic_backend(bool nvidia, bool dlss_supported) {
+    return nvidia && dlss_supported ? 2 : 1;
+}
+constexpr bool request_dlss_fg(bool automatic, bool nvidia, bool enabled, int backend, int frames) {
+    return frames > 0 && (automatic ? nvidia : (enabled && backend == 2));
+}
+
+// Streamline reports presents since the previous state query. Discard the
+// first delta after a mode switch or a missed query, then time full intervals.
+struct PresentRate {
+    double start = -1.0;
+    uint32_t rendered = 0, presented = 0;
+    float fps = 0.0f;
+    bool sample(double now, uint32_t delta, float& ratio) {
+        if (start < 0.0) { start = now; return false; }
+        ++rendered;
+        presented += delta;
+        if (now - start < 1.0) return false;
+        fps = float(presented / (now - start));
+        ratio = float(presented) / float(rendered);
+        start = now;
+        rendered = presented = 0;
+        return true;
+    }
+};
+
 // Per-frame choice after contexts and output images have been prepared.
 // Only a ready producer may supply the compose descriptor.
 enum class Source { Taa, Taau, Fsr2, Fsr3, Dlss };

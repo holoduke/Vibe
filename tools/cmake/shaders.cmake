@@ -185,6 +185,12 @@ vibe_shader(cube_depth_batch.frag cube_depth.frag STAGE frag DEFS -DVIBE_PART_BA
 vibe_shader(deferred_lighting_pf.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_LP_POSFETCH=1 NOTE "position-fetch variant")
 vibe_shader(deferred_lighting_amd.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_TRACE_MESH_SNOW=1 NOTE "AMD shelter trace")
 vibe_shader(deferred_lighting_amd_pf.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_TRACE_MESH_SNOW=1 -DVIBE_LP_POSFETCH=1 NOTE "AMD shelter trace with position fetch")
+# Selective FP16 arithmetic, preserving geometry, depth and HDR accumulation.
+vibe_shader(clouds_half.comp clouds.comp STAGE comp DEFS -DVIBE_FP16_EFFECTS=1 NOTE "FP16 cloud weights")
+vibe_shader(deferred_lighting_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 NOTE "FP16 lighting")
+vibe_shader(deferred_lighting_pf_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_LP_POSFETCH=1 NOTE "FP16 lighting position fetch")
+vibe_shader(deferred_lighting_amd_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_TRACE_MESH_SNOW=1 NOTE "FP16 AMD lighting")
+vibe_shader(deferred_lighting_amd_pf_half.frag deferred_lighting.frag STAGE frag DEFS -DVIBE_FP16_EFFECTS=1 -DVIBE_TRACE_MESH_SNOW=1 -DVIBE_LP_POSFETCH=1 NOTE "FP16 AMD lighting position fetch")
 # compose.frag's sun shafts, added to the render-resolution scene colour BEFORE the upscaler, so their
 # edges are resolved over time with everything else.
 vibe_shader(sun_shafts.frag compose.frag STAGE frag DEFS -DSUN_SHAFTS=1 NOTE "compose sun-shaft variant")

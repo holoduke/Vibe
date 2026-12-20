@@ -359,6 +359,24 @@ TEST_CASE("Northbank guard rail contacts follow the steel through turns and afte
     REQUIRE(state.rail(i)==0.f);
     REQUIRE(glm::distance(rails.span(i,state).center,rails.span(i,remote).center)<.001f);
     REQUIRE(glm::dot(rails.span(i,state).center-p,normal)<-.6f);
+    // The splice slips and drops when its anchor comes out. The
+    // unstruck hinge stays up, then both panels move on a second hit.
+    const auto hinge=rails.face(i+1,state);
+    REQUIRE(state.bend_rail(northbank::rail_base+i,.85f));
+    const auto single=rails.panel(i,state);
+    REQUIRE(glm::distance(single.b,hinge)<.001f);
+    REQUIRE(single.a.y<rails.posts[i].foot.y-.49f);
+    REQUIRE(single.bow>.04f);
+    REQUIRE(state.bend_rail(northbank::rail_base+i+1,.85f));
+    const auto loose=rails.panel(i,state);
+    REQUIRE(loose.b.y<hinge.y-.49f);
+    CHECK_FALSE(touches(p));
+    CHECK(touches(loose.at(.5f)+glm::vec3(0,.70f,0)-normal*.09f));
+    CHECK_FALSE(touches(loose.at(.5f)+glm::vec3(0,1.18f,0)-normal*.09f));
+    prop_break::Session copy;
+    for (size_t j:{i,i+1})
+        REQUIRE(copy.apply_set(prop_break::set_id(prop_break::kRailSet,northbank::rail_base+j,.85f)));
+    CHECK(glm::distance(rails.panel(i,copy).at(.5f),loose.at(.5f))<.001f);
 }
 
 TEST_CASE("Westvale dispatches two daily collection rounds over home roads", "[collection][roadbake]") {

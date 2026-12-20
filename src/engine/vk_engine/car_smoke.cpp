@@ -33,6 +33,7 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/car_smoke.h"
+#include "engine/car_engine_damage.h"
 #include "engine/pebbles.h"
 #include "engine/car_crashfx.h"
 #include "engine/smoke_volume.h"
@@ -594,13 +595,6 @@ void VulkanEngine::car_smoke_tick(float dt) {
             if (distance > (traffic ? 400.f : fire_plume::kRange)) return;
             const float health = force >= 0.0f && c == jeep_ ? force : car_engine_health(*c);
             car_smoke::EngineSmoke es = car_smoke::engine_smoke(health);
-            // Escaping coolant flashes to steam while there is liquid left.
-            const auto& cooling=Cp->running_gear;
-            if (force<0 && cooling.leak>0 && cooling.coolant>0) {
-                auto steam=car_smoke::engine_smoke(.55f);
-                const float f=cooling.leak*glm::smoothstep(0.f,.12f,cooling.coolant);
-                if (steam.mass*f>es.mass) { es=steam; es.mass*=f; es.soot=.01f; es.bright=1.f; }
-            }
             float fire_rk = 1.0f;      // (an engine fire's smoke: thick and black, wider - car_crashfx.cpp car_fire_smoke)
             bool burning = car_fire_smoke(*c, es.mass, es.soot, es.heat, es.rise, es.rate, es.bright, fire_rk);
             if (!burning && fuel_fire) {
@@ -610,20 +604,38 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 es.rise = 2.f+1.2f*k; es.rate = 12.f+18.f*k; es.bright = .08f;
                 burning = true;
             }
+            // Use one plume per vehicle. Fire always stays at the engine,
+            // even when a leaking radiator at the opposite end is steaming.
+            bool steaming=false;
+            const auto& cooling=Cp->running_gear;
+            if (!burning && force<0 && cooling.leak>0 && cooling.coolant>0) {
+                const auto steam=car_smoke::coolant_steam(cooling.leak,cooling.coolant);
+                if (steam.mass>es.mass) { es=steam; steaming=true; }
+            }
             if (es.mass <= 0.0f || (traffic && !burning)) return;
             CarDamageState::Car& C = *Cp;
             const glm::vec3 lo = C.model ? C.model->shape.lo : glm::vec3(-0.9f, 0.2f, -2.2f);
             const glm::vec3 hi = C.model ? C.model->shape.hi : glm::vec3(0.9f, 1.4f, 2.2f);
-            const float by = C.model && C.model->shape.bonnet_y > 0.0f ? C.model->shape.bonnet_y : lo.y + 0.55f * (hi.y - lo.y);
+            static const car_damage::Pieces fallback{};
+            const auto& parts=C.model ? C.model->pieces:fallback;
+            const auto bay_z=[&](float depth){return parts.engine_z(lo.z,hi.z,depth);};
+            const float by=C.model ? parts.deck_height(C.model->shape):lo.y+.55f*(hi.y-lo.y);
             const glm::vec3 up = glm::normalize(glm::vec3(B[1])), side = glm::normalize(glm::vec3(B[0]));
-            const glm::vec3 at(B * glm::vec4(car_damage::on_crushed(C.st.cage, glm::vec3(0.0f, by + 0.03f, lo.z + 0.25f * (hi.z - lo.z))), 1.0f));        // (the front is -z: over the engine, behind the grille) (2026-12-13: on the crushed body)
+            const auto& cage=C.st.cage;
+            glm::vec3 outlet;
+            if (steaming) {
+                outlet=car_engine::radiator_outlet(cage.rest,cage.pos,{0,lo.y,lo.z});
+                const float bonnet=C.model ? C.model->shape.bonnet_y:0.f;
+                outlet.y+=glm::clamp(bonnet-outlet.y,.18f,.6f);
+            } else outlet=car_damage::on_crushed(cage,{0.f,by+.03f,bay_z(.25f)});
+            const glm::vec3 at(B*glm::vec4(outlet,1.f));
             glm::vec3 vel = c->st.velocity;
             if (traffic && C.flap_have) vel = C.flap_v;
             if (traffic) for (const auto& seen : g_seen)
                 if (seen.car == c) { vel = seen.box.vel; break; }
             const glm::vec3 wind = fire_plume::road_wind(wind_vel_);
-            const glm::vec3 back = glm::normalize(glm::vec3(B[2]));
-            const auto air = fire_plume::airflow(vel, wind).over_bonnet(back, hi.y - by, hi.z - lo.z);
+            const auto toward_cabin=glm::normalize(glm::vec3(B[2]))*(parts.rear_engine ? -1.f:1.f);
+            const auto air = fire_plume::airflow(vel, wind).over_bonnet(toward_cabin, hi.y - by, hi.z - lo.z);
             const glm::vec4 field = smokevol::field_corner();
             // The previous field may still be parked at the launch pad or
             // an extinguished fire. A new nearby fire can take over at once.
@@ -634,8 +646,8 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 g_smoke_t = 0.0f;
                 smokevol::Source q;
                 q.kind = smokevol::KEngine; q.soot = es.soot;
-                q.centre = at; q.radius = glm::clamp(0.22f * (hi.x - lo.x), 0.30f, 0.55f) * fire_rk;
-                q.axle = side; q.half_width = 0.35f * (hi.x - lo.x);
+                q.centre = at; q.radius = steaming ? .22f:glm::clamp(0.22f * (hi.x - lo.x), 0.30f, 0.55f) * fire_rk;
+                q.axle = side; q.half_width = steaming ? .12f:0.35f * (hi.x - lo.x);
                 q.car_vel = vel; q.spin = 0.0f;
                 q.patch = at; q.smoke = es.mass;
                 // (out of the gaps round the bonnet, up; on a moving car it is left behind and streams back over the roof)
@@ -649,15 +661,17 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 // the column (engine/smoke_volume.h FlameTune). car_crashfx.cpp then limits particles to the panel gaps (flame_vol_frame).
                 // its light, the shimmer and the embers stay.
                 if (cdmg_ && !fire_sprites && (Cp->st.fire != crashfx::kNoFire || fuel_fire)) {
-                    auto fl = Cp->st.fire != crashfx::kNoFire
-                        ? crashfx::fire_look(Cp->st.fire_age, Cp->st.fire_total) : crashfx::FireLook{};
-                    // A shot tank can burn before the engine ignites. Share
-                    // the bonnet vents if both sources are alight.
-                    if (fuel_fire) fl.flame = std::max(fl.flame, .30f + .70f * glm::smoothstep(.6f, .9f, Cp->st.burn));
-                    const bool bonnet_gone = (Cp->st.lost & (1u << car_damage::kBonnet)) != 0;
+                    const auto& s = Cp->st;
+                    auto fl = crashfx::fire_sources(s.fire, s.fire_age, s.fire_total, s.burn, s.exploded, Cp->since_blast);
+                    fl.flame *= fire_light::fuel(cdmg_->fire_seconds, c->net_key);
+                    fl.cabin *= fire_light::fuel(cdmg_->fire_seconds, crashfx::cabin_seed(c->net_key));
+                    const bool bonnet_gone=(Cp->st.lost & (1u<<parts.engine_cover()))!=0;
                     const float len = hi.z - lo.z, wid = hi.x - lo.x;
                     const smokevol::Box* body = nullptr;
                     for (auto& sn : g_seen) if (sn.car == c) {
+                        // The volume lowers the roof on its -Z end.
+                        // Rotate both horizontal axes to keep up unchanged.
+                        if (parts.rear_engine) { sn.box.x=-sn.box.x; sn.box.z=-sn.box.z; }
                         sn.box.bonnet_drop = smokevol::bonnet_drop(sn.box, by);
                         body = &sn.box;
                         break;
@@ -672,16 +686,16 @@ void VulkanEngine::car_smoke_tick(float dt) {
                         f.car_vel = body ? smokevol::body_velocity(*body, f.centre) : vel;
                         f.patch = f.centre; f.smoke = mass;
                         auto vent = fire_plume::airflow(f.car_vel, wind);
-                        if (!window) vent = vent.over_bonnet(back, hi.y - by, len);
+                        if (!window) vent = vent.over_bonnet(toward_cabin, hi.y - by, len);
                         vent.inject(f, up * rise);
                         f.heat = 3.0f;
                         add_src(c, f);
                     };
                     if (fl.flame > 0.01f) {
-                        if (bonnet_gone) flame(glm::vec3(0.0f, by - 0.05f, lo.z + 0.17f * len), glm::clamp(0.22f * wid, 0.30f, 0.50f), 0.9f * fl.flame, 1.4f + 1.4f * fl.flame);
+                        if (bonnet_gone) flame(glm::vec3(0.0f, by - 0.05f, bay_z(.17f)), glm::clamp(0.22f * wid, 0.30f, 0.50f), 0.9f * fl.flame, 1.4f + 1.4f * fl.flame);
                         else {
-                            flame(glm::vec3(0.0f, by + 0.02f, lo.z + 0.30f * len), 0.30f, 0.55f * fl.flame, 1.2f + 1.4f * fl.flame);      // (the bonnet's back edge, at the windscreen)
-                            flame(glm::vec3(0.0f, by - 0.05f, lo.z + 0.12f * len), 0.30f, 0.35f * fl.flame, 1.0f + 1.0f * fl.flame);      // (the grille's gap, its lump's 0.3 m inside the nose - 2026-12-13: at 0.05 it bulged out ahead of the car)
+                            flame(glm::vec3(0.0f, by + 0.02f, bay_z(.30f)), 0.30f, 0.55f * fl.flame, 1.2f + 1.4f * fl.flame);
+                            flame(glm::vec3(0.0f, by - 0.05f, bay_z(.12f)), 0.30f, 0.35f * fl.flame, 1.0f + 1.0f * fl.flame);
                         }
                     }
                     // (the flames' own smoke is the soot they burn into: the engine's black lump is then a third of what it was, or
@@ -699,7 +713,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
             } else if (const uint32_t n = gpup::take_rate(C.smoke_acc, es.rate, dt)) {
                 const float k = glm::smoothstep(car_smoke::kEngineSmokes, 0.08f, health);
                 gpup::Burst b; b.kind = gpup::Smoke; b.count = n; b.hot = true;
-                b.pos = at; b.pos_jit = glm::abs(side) * (0.25f * (hi.x - lo.x)) + glm::vec3(0.05f);
+                b.pos = at; b.pos_jit = glm::abs(side) * (steaming ? .12f:0.25f * (hi.x - lo.x)) + glm::vec3(0.05f);
                 b.vel = burning ? air.jet(up * es.rise) : vel * 0.3f + up * es.rise;
                 b.vel_jit = 0.25f;
                 b.size = 0.22f + 0.35f * k; b.size_jit = 0.3f;

@@ -246,6 +246,101 @@ TEST_CASE("Wheel lean deflects a rolling tyre without creating slip at rest", "[
     }
 }
 
+TEST_CASE("A loaded strip releases progressively under trail braking", "[tyre][fleetnext]") {
+    tyre::Params p;
+    for (auto ground:{tyre::kRoad,tyre::kGrass,tyre::kSand}) {
+        const auto surface=tyre::surface_of(ground);
+        auto sweep=[&](float k) {
+            return tyre::force(p,surface,4200,-k,.03f,25.f*k,.75f);
+        };
+        auto last=sweep(0);
+        const float lateral=std::abs(last.fy);
+        float forceJump=0,holdJump=0,momentJump=0;
+        for (int i=1;i<=2000;++i) {
+            const auto o=sweep(.0001f*i);
+            forceJump=std::max(forceJump,std::hypot(o.fx-last.fx,o.fy-last.fy));
+            holdJump=std::max(holdJump,std::abs(o.hold-last.hold));
+            momentJump=std::max(momentJump,std::abs(o.mz-last.mz));
+            REQUIRE(std::hypot(o.fx,o.fy)<=o.grip+.005f);
+            last=o;
+        }
+        CAPTURE(ground,forceJump,holdJump,momentJump);
+        CHECK(forceJump<20.f);
+        CHECK(holdJump<.012f);
+        CHECK(momentJump<.8f);
+        CHECK(std::abs(last.fy)<.35f*lateral);
+    }
+}
+
+TEST_CASE("Pressure changes the footprint and turn in at the same wheel load", "[tyre][fleetnext]") {
+    const tyre::Params p;
+    auto turn=[&](float pressure,float load,int steps) {
+        tyre::In in;
+        in.v_roll=in.v_lon=20.f;
+        in.v_lat=.24f;
+        in.pressure=pressure;
+        in.load=load;
+        in.dt=.004f/steps;
+        tyre::State st;
+        tyre::Out out;
+        for (int i=0;i<steps;++i) out=tyre::step(p,kRoadS,st,in);
+        return out;
+    };
+    const auto soft=turn(.65f,4000,8), hard=turn(1.2f,4000,8);
+    CHECK(soft.patch>hard.patch*1.1f);
+    CHECK(-soft.fy<-.85f*hard.fy);
+    CHECK(soft.mz>0);
+    CHECK(hard.mz>0);
+    CHECK(-turn(1,8000,8).fy< -2.f*turn(1,4000,8).fy);
+    CHECK(std::abs(turn(.65f,4000,1).fy-soft.fy)<.01f);
+}
+
+TEST_CASE("A smoked tyre recovers surface grip before its tread cools", "[tyre][fleetnext]") {
+    cage_car::Corner c;
+    for (int i=0;i<120;++i) c.advance(1.f/120,400,4000,20,false);
+    const auto sliding=c.traction();
+    const float warm=c.tread;
+    CHECK(sliding<.96f);
+    CHECK(warm>24.f);
+    for (int i=0;i<240;++i) c.advance(1.f/120,0,4000,20,false);
+    CHECK(c.tread>24.f+.7f*(warm-24.f));
+    CHECK(c.traction()>sliding+.04f);
+    c.surface.lift=.6f;
+    c.surface.dirt=.7f;
+    c.parked(10);
+    CHECK(c.surface.lift<.001f);
+    CHECK(c.surface.flash<.001f);
+    CHECK(c.surface.dirt==.7f);
+    c.surface.flash=.9f;
+    c.replace_tyre();
+    CHECK(c.surface.flash==0.f);
+    CHECK(c.surface.dirt==0.f);
+}
+
+TEST_CASE("Wet contact follows the wheel's ground path through a skid and loses pressure in the air", "[tyre][wetcar]") {
+    auto travel=[](float forward,float roll,float sideways,float wet) {
+        cage_car::Corner c;
+        for (int i=0;i<60;++i) c.contact_grip(1.f/120,0,wet,forward,roll,sideways,1.f);
+        return c;
+    };
+    const auto straight=travel(30,30,0,1);
+    REQUIRE(straight.surface.lift>.3f);
+    CHECK(travel(18,30,24,1).surface.lift==straight.surface.lift);
+    CHECK(travel(0,0,-30,1).surface.lift==straight.surface.lift);
+    CHECK(travel(-30,0,0,1).surface.lift==straight.surface.lift);
+    CHECK(travel(0,50,0,1).surface.lift==0);
+    CHECK(travel(0,0,30,0).surface.lift==0);
+    auto hop=straight;
+    hop.surface.dirt=.4f;
+    for (int i=0;i<30;++i) hop.contact_grip(1.f/120,0,1,30,30,0,0);
+    CHECK(hop.surface.dirt==.4f);
+    CHECK(hop.surface.lift<straight.surface.lift*.12f);
+    CHECK(hop.surface.lift>0);
+    auto single=straight;
+    single.surface.drain(.25f);
+    CHECK(std::abs(single.surface.lift-hop.surface.lift)<1.e-5f);
+}
+
 TEST_CASE("Yaw correction needs opposed grip at both axles", "[tyre][stability]") {
     tyre::WheelGrip wheels[4]{};
     const auto yaw = [&](float ask) { return tyre::limit_yaw(ask, wheels, 2.5f, .0004f); };
@@ -262,6 +357,47 @@ TEST_CASE("Yaw correction needs opposed grip at both axles", "[tyre][stability]"
     CHECK(std::abs(yaw(4.f) - 1.5f) < 1.e-5f);
     wheels[3] = {0, 3000, 1};
     CHECK(yaw(4.f) == 4.f);
+}
+
+TEST_CASE("Yaw support spends only the lateral force left in the requested direction", "[tyre][stability][gripreserve]") {
+    for (float turn : {-1.f,1.f}) {
+        tyre::WheelGrip wheels[4]{};
+        const auto yaw=[&](float sign) {return tyre::limit_yaw(sign*6.f,wheels,2.5f,.0004f);};
+        // 4 kN longitudinal leaves 3 kN lateral. Both axles are
+        // already using 2.5 kN of that to turn the same way.
+        wheels[0]={4000,5000,1,2500*turn};
+        wheels[2]={-4000,5000,1,-2500*turn};
+        CHECK(std::abs(yaw(turn)-.5f*turn)<1.e-5f);
+        CHECK(std::abs(yaw(-turn)+3.f*turn)<1.e-5f);
+        wheels[2].fy=-3000*turn;
+        CHECK(yaw(turn)==0.f);
+        wheels[3]={0,1000,-.5f,600*turn};
+        CHECK(std::abs(yaw(turn)-.2f*turn)<1.e-5f);
+        wheels[0].fy=3000*turn;
+        CHECK(yaw(turn)==0.f);
+    }
+}
+
+TEST_CASE("Selective braking shares the yaw correction's grip budget", "[tyre][stability][gripreserve]") {
+    for (float turn:{-1.f,1.f}) {
+        tyre::WheelGrip wheels[4]{};
+        tyre::BrakeReserve reserve;
+        const auto yaw=[&](float ask) {
+            return tyre::limit_yaw(ask*turn,wheels,2.5f,.0004f,&reserve);
+        };
+        wheels[0]={-3000,5000,1,1750*turn};
+        wheels[2]={-4000,5000,1,-2000*turn};
+        // Rear has 1 kN left across the tread. The same 1 kN up
+        // front leaves 2.75 kN sideways before braking is applied.
+        CHECK(std::abs(yaw(4.f)-turn)<1.e-5f);
+        CHECK(std::abs(std::hypot(3000.f+reserve.force[0],2750.f)-5000.f)<.01f);
+        CHECK(reserve.force[2]==0.f);
+        CHECK(std::abs(yaw(.5f)-turn*.5f)<1.e-5f);
+        for (auto f:reserve.force) CHECK(f==0.f);
+        wheels[2]={};
+        CHECK(yaw(4.f)==0.f);
+        for (auto f:reserve.force) CHECK(f==0.f);
+    }
 }
 
 TEST_CASE("the brush tyre: loose ground bites softer and lets go more, the peak not far lower", "[tyre]") {
@@ -587,6 +723,149 @@ void slope_hold(int kind, int tyre_model, float deg, bool across, float& moved, 
 }
 }  // namespace
 
+TEST_CASE("Countersteering unloads the old contact patch continuously", "[tyre][catchslide]") {
+    tyre::Params p;
+    for (float sign:{-1.f,1.f}) {
+        float last=0;
+        // The elastic deflection still points one way while actual
+        // slip passes through zero in the opposite direction.
+        for (int i=0;i<=250;++i) {
+            const auto o=tyre::force(p,kRoadS,p.load_ref,0,.7f*sign,0,-.001f*i*sign);
+            if (i==0) CHECK(o.fy*sign<-.8f*p.load_ref);
+            else REQUIRE(std::abs(o.fy-last)<.02f*p.load_ref);
+            if (i==125) CHECK(std::abs(o.fy)<1.f);
+            if (i==250) CHECK(o.fy*sign>.8f*p.load_ref);
+            last=o.fy;
+        }
+    }
+}
+
+TEST_CASE("The loaded shoulder contributes more of the tyre's grip", "[tyre][catchslide]") {
+    cage_car::Corner c;
+    c.tread=120;
+    c.inner=55;
+    c.outer=-55;
+    const auto hot=c.traction(.1f),flat=c.traction(0),cool=c.traction(-.1f);
+    CHECK(hot<flat);
+    CHECK(cool>flat);
+    std::swap(c.inner,c.outer);
+    CHECK(std::abs(c.traction(-.1f)-hot)<1.e-5f);
+    c.inner=c.outer=0;
+    CHECK(c.traction(.1f)==c.traction(-.1f));
+}
+
+TEST_CASE("Overrun fades continuously at maintenance throttle and idle", "[tyre][catchslide]") {
+    const auto drag=[](float pedal,float rpm) {
+        return car_response::overrun(pedal,rpm,900,6500);
+    };
+    CHECK(drag(0,900)==0);
+    CHECK(drag(0,4000)>drag(0,1200));
+    CHECK(drag(0,4000)>drag(.05f,4000));
+    CHECK(drag(.10f,4000)==0);
+    CHECK(std::abs(drag(.049f,4000)-drag(.051f,4000))<.004f);
+}
+
+TEST_CASE("Differential ramps transfer momentum without adding energy", "[tyre][catchslide]") {
+    for (float torque:{-1600.f,0.f,1600.f}) for (float dt:{.0007f,.005f,.033f})
+        for (float left:{-50.f,0.f,12.f,20.f,40.f}) for (float right:{-7.f,0.f,12.f,23.f}) {
+            const float il=1.5f,ir=2.f;
+            const auto j=car_response::diff_impulse(dt,left-right,1/il+1/ir,40,2.2f,torque,torque<0);
+            const float l=left-j/il,r=right+j/ir;
+            CAPTURE(torque,dt,left,right);
+            CHECK(std::abs((il*l+ir*r)-(il*left+ir*right))<.00002f);
+            CHECK(il*l*l+ir*r*r<=il*left*left+ir*right*right+.001f);
+            CHECK((l-r)*(left-right)>=-.0001f);
+        }
+    const auto transfer=[](float ratio,bool coast) {
+        return car_response::diff_impulse(.001f,15.f,1.f,0,ratio,1500,coast);
+    };
+    CHECK(transfer(1,false)==0);
+    CHECK(transfer(2,false)>transfer(2,true));
+    CHECK(transfer(4,false)>transfer(2,false));
+}
+
+TEST_CASE("Centre torque bias cannot shift flywheel inertia between coasting axles", "[tyre][catchslide]") {
+    auto run=[](float ratio) {
+        Driver d;
+        auto p=car_params(0,1);
+        p.d.engine_torque=0;
+        p.d.lsd_center=ratio;
+        d.car.init(p,glm::mat4(1));
+        for (int i=0;i<60;++i) d.car.step(d.dt,d.world);
+        // A shove moves the chassis before it spins the wheels up.
+        // The front axle is on tarmac and the rear is on slippery ground.
+        const float grip[]{1,1,.25f,.25f},drag[4]{};
+        d.car.set_surface(grip,drag);
+        // Keep the clutch engaged. Engine torque was set to zero above.
+        d.car.input(.1f,0,0,0,.1f);
+        d.car.impulse({0,0,-8.3f*p.d.mass},d.car.com());
+        float split=0;
+        for (int i=0;i<27;++i) {
+            d.car.step(d.dt,d.world);
+            const float f=d.car.wheel(0).spin,r=d.car.wheel(2).spin;
+            if (r>1) split=std::max(split,f/r);
+        }
+        REQUIRE(split>1.6f);
+        REQUIRE(d.car.clutch()==1);
+        return glm::vec3(d.v_fwd(),d.car.wheel(0).spin,d.car.wheel(2).spin);
+    };
+    const auto low=run(1.6f),high=run(20.f);
+    CHECK(glm::distance(low,high)<1.e-4f);
+}
+
+TEST_CASE("A shove from rest and a moving handover engage the clutch differently", "[tyre][catchslide]") {
+    Driver pushed,moving;
+    pushed.init(0,1);
+    moving.init(0,1);
+    pushed.car.impulse({0,0,-8.f*pushed.car.params().d.mass},pushed.car.com());
+    moving.car.start_motion({0,0,-8},0);
+    const auto energy=moving.car.energy();
+    moving.drive(0,0,0);
+    CHECK(moving.car.clutch()==1);
+    CHECK(moving.car.energy()<=energy*1.001f);
+    for (int i=0;i<12;++i) pushed.drive(0,0,0);
+    CHECK(pushed.car.clutch()==0);
+    CHECK(pushed.v_fwd()>7.f);
+    for (int i=0;i<72;++i) pushed.drive(0,0,0);
+    CHECK(pushed.car.clutch()==1);
+}
+
+TEST_CASE("A loaded race differential hooks up on a split surface", "[tyre][catchslide]") {
+    auto run=[](float ratio) {
+        Driver d;
+        d.init(1,1);
+        TrackSetup setup;
+        setup.active=true;
+        setup.preload=setup.tc=0;
+        setup.differential=ratio;
+        d.car.track_setup(setup,0);
+        const float grip[]{1,1,.2f,1},drag[4]{};
+        d.car.set_surface(grip,drag);
+        d.car.start_motion({0,0,-12},0);
+        float split=0;
+        Stint live;
+        for (int i=0;i<60;++i) {
+            d.drive(1,0,0,false);
+            split+=std::abs(d.car.wheel(2).spin-d.car.wheel(3).spin);
+            d.car.track_setup(setup,0,&live);
+            for (const auto& wheel:live.tyre)
+                REQUIRE(std::hypot(wheel.along,wheel.across)<=1.0001f);
+        }
+        CHECK(live.tyre[3].along>0);
+        const float speed=d.v_fwd();
+        d.car.wheel_off(2);
+        d.drive(0,0,0);
+        d.car.track_setup(setup,0,&live);
+        CHECK(live.tyre[2].along==0);
+        CHECK(live.tyre[2].across==0);
+        return glm::vec2(split/60.f,speed);
+    };
+    const auto open=run(1),plate=run(3);
+    CAPTURE(open.x,plate.x,open.y,plate.y);
+    CHECK(plate.x<open.x);
+    CHECK(plate.y>open.y);
+}
+
 TEST_CASE("Stability follows grip on the actual chassis and releases a lifted axle", "[tyre][stability]") {
     const auto correction = [](float rear, bool airborne) {
         Driver d;
@@ -607,6 +886,34 @@ TEST_CASE("Stability follows grip on the actual chassis and releases a lifted ax
     CHECK(slick < 0.f);
     CHECK(std::abs(slick) < .5f * std::abs(dry));
     CHECK(lifted == 0.f);
+}
+
+TEST_CASE("Spin recovery brakes the outside wheels through working circuits", "[tyre][stability][gripreserve]") {
+    for (float turn:{-1.f,1.f}) {
+        const auto recover=[&](bool pressure) {
+            Driver d;
+            d.init(0,1);
+            PhysicsWorld::WheelFit fit[4]{};
+            const float grip[4]{1,1,1,1},drag[4]{};
+            // Either front hose drains the diagonally opposite rear.
+            if (!pressure) fit[0].history.fluid=fit[1].history.fluid=0;
+            d.car.set_surface(grip,drag,fit);
+            d.car.start_motion({0,0,-22.f},turn*1.8f);
+            d.drive(0,0,0);
+            const int outside=turn>0 ? 1:0;
+            const auto heat=[&](int side) {
+                return d.car.corner(side).disc+d.car.corner(side+2).disc-48.f;
+            };
+            CAPTURE(turn,pressure);
+            CHECK(heat(1-outside)==0.f);
+            CHECK((heat(outside)>0.f)==pressure);
+            CHECK(d.car.stability_now()*turn<0.f);
+            return glm::vec2(d.speed(),turn*d.yaw_rate());
+        };
+        const auto failed=recover(false), working=recover(true);
+        CHECK(working.x<failed.x);
+        CHECK(working.y<failed.y);
+    }
 }
 
 TEST_CASE("Bent front wheels pull the moving chassis toward their lean", "[tyre][camber]") {

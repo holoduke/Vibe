@@ -41,6 +41,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/roadside_break.h"
+#include "engine/track_awning.h"
 #include "engine/vk_engine/state/glass.h"
 #include "engine/vk_engine/stop_parts.h"
 #include "engine/tyre_wall.h"
@@ -185,6 +186,7 @@ struct TrackCell { int cx, cz; std::vector<int> things; };
 std::vector<TrackThing> g_tt;
 // Either half post identifies the two ends of its fence span.
 std::map<uint32_t,uint32_t> garden_ends;
+std::map<uint32_t,uint32_t> awning_base;
 std::vector<TrackCell> g_tcells;
 std::map<std::string, int> g_tkit_by_name;
 std::vector<std::vector<game::LevelMesh>> g_tkit;
@@ -217,6 +219,29 @@ void track_add(Source src, Kind kind, const std::string& name, const std::vector
     if (t.cell < 0) { t.cell = int(g_tcells.size()); g_tcells.push_back({ cx, cz, {} }); }
     g_tcells[size_t(t.cell)].things.push_back(int(g_tt.size()));
     g_tt.push_back(t);
+}
+
+void add_awning(game::Level& world,const std::vector<game::LevelMesh>& source,glm::vec3 base,glm::vec3 ax,glm::vec3 az) {
+    const auto kit=track_awning::separate(source);
+    for (const auto& p:kit) if (p.meshes.empty()) {
+        log::warnf("[break] incomplete awning kit");
+        return;
+    }
+    const auto first=prop_break::make_id(Source::TrackPost,g_tcount[0]);
+    for (int i=0;i<=track_awning::roof;++i) {
+        const auto& part=kit[i];
+        const auto q=part.origin;
+        const auto at=base+q.x*ax+q.z*az+glm::vec3(0,q.y,0);
+        const bool roof=i==track_awning::roof;
+        int col=-1;
+        if (!roof) {
+            col=int(world.aabbs.size());
+            world.aabbs.push_back({at-glm::vec3(.08f,.3f,.08f),at+glm::vec3(.08f,2.3f,.08f)});
+        }
+        track_add(Source::TrackPost,roof ? Kind::AwningRoof:Kind::AwningLeg,"awning_"+std::to_string(i),
+                  part.meshes,at,ax,az,col,0.f,true);
+        awning_base[g_tt.back().id]=first;
+    }
 }
 
 // The package still bakes the standing boxes into navigation. Only this registry
@@ -306,7 +331,7 @@ static Item track_item_of(const TrackThing& t) {
         it.plate_c = 0.5f * (lo + hi); it.plate_h = glm::max(0.5f * (hi - lo), glm::vec3(0.02f));
         it.post_y0 = 0.0f; it.post_y1 = hi.y;
     }
-    it.com_h = 0.5f * hi.y; it.len = std::max(hi.y, 0.2f);
+    it.com_h = 0.5f * hi.y; it.len = std::max(hi.y, 0.04f);
     return it;
 }
 
@@ -336,7 +361,7 @@ bool track_item(uint32_t id, Item& out) {
     out = track_item_of(*t);
     return true;
 }
-void track_piece(uint32_t id, bool, std::vector<game::LevelMesh>& meshes, std::vector<PhysicsWorld::StaticBox>& boxes) {
+void track_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, std::vector<PhysicsWorld::StaticBox>& boxes) {
     if (stops::find(id)) {
         const auto& a = stops::kit[stop_damage::part(id)];
         meshes = a.meshes;
@@ -346,6 +371,15 @@ void track_piece(uint32_t id, bool, std::vector<game::LevelMesh>& meshes, std::v
     const TrackThing* t = track_thing(id);
     if (!t) return;
     for (const game::LevelMesh& m : g_tkit[size_t(t->kit)]) meshes.push_back(m);
+    if (!whole && t->kind==Kind::AwningRoof) {
+        glm::vec3 lo(1e9f),hi(-1e9f);
+        for (auto& m:meshes) {
+            prop_break::bend_mesh(m,track_awning::fold);
+            lo=glm::min(lo,m.bmin); hi=glm::max(hi,m.bmax);
+        }
+        boxes.push_back({.5f*(lo+hi),.5f*(hi-lo)});
+        return;
+    }
     const Item it = track_item_of(*t);
     if (it.posts > 0) boxes.push_back({ glm::vec3(it.post_x[0], 0.5f * it.post_y1, 0.0f), glm::vec3(it.post_r, 0.5f * it.post_y1, it.post_r) });
     else boxes.push_back({ it.plate_c, it.plate_h });
@@ -414,14 +448,37 @@ void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBo
 namespace {
 // The kinds that swing when shot (a plate on a post): the others are only holed or weakened.
 bool swings(Kind k) { return k == Kind::SignPlate || k == Kind::SignBoard || k == Kind::CornerBoard; }
+float impact_depth(const roadside::Item& it,glm::vec3 n) {
+    if (it.posts) return 2.f*it.post_r;
+    return 2.f*(it.plate_h.x*std::abs(glm::dot(it.ax,n))+it.plate_h.z*std::abs(glm::dot(it.az,n)));
+}
 }  // namespace
 
 // (the piece's parts made again from its meshes: on its first frame, after a hole, after it fell)
-void VulkanEngine::RoadBreakState::piece_mesh(Piece& P, std::vector<game::LevelMesh>& lms) {
+void VulkanEngine::RoadBreakState::piece_mesh(Piece& P, std::vector<game::LevelMesh>& lms,std::vector<game::LevelMesh>& right) {
     const prop_break::State* st = prop_break::session().find(P.id);
     std::vector<PhysicsWorld::StaticBox> boxes;
     roadside::piece(P.id, !P.fallen, lms, boxes);
     hole_meshes(P.it, st, lms);
+    const auto& damage=P.remains.damage;
+    if (damage.cut>0) {
+        boxes={prop_break::timber_box(P.it.plate_c,P.it.plate_h,damage.cut,false)};
+        const float cut=P.it.plate_c.x+(2.f*damage.cut-1.f)*P.it.plate_h.x;
+        P.right_lo=glm::vec3(1e9f); P.right_hi=-P.right_lo;
+        for (auto& m:lms) {
+            auto other=prop_break::broken_half(m,cut,true);
+            if (!other.idx.empty()) {
+                P.right_lo=glm::min(P.right_lo,other.bmin); P.right_hi=glm::max(P.right_hi,other.bmax);
+                right.push_back(std::move(other));
+            }
+            m=prop_break::broken_half(m,cut,false);
+        }
+    } else if (damage.dent>0.f) {
+        const auto bend=[&](glm::vec3 p) {
+            return prop_break::crush_prop(p,P.it.kind,damage,P.it.plate_c,P.it.plate_h);
+        };
+        for (auto& m:lms) prop_break::bend_mesh(m,bend);
+    }
     if (!boxes.empty()) P.boxes = std::move(boxes);
     P.lo = glm::vec3(1e9f); P.hi = glm::vec3(-1e9f);
     for (const game::LevelMesh& m : lms) for (const auto& v : m.verts) { P.lo = glm::min(P.lo, v.p); P.hi = glm::max(P.hi, v.p); }
@@ -435,6 +492,7 @@ void VulkanEngine::rbreak_destroy() {
     if (!rbreak_) return;
     for (auto& P : rbreak_->pieces) {
         if (physics_ && P.body) physics_->remove_body(P.body);
+        if (physics_ && P.right_body) physics_->remove_body(P.right_body);
         rbreak_->release_ground(P,physics_.get());
         destroy_mesh_parts(P.parts);
     }
@@ -461,6 +519,10 @@ VulkanEngine::RoadBreakState::Piece* VulkanEngine::RoadBreakState::piece_of(Road
     P.xf = P.xf_prev = frame_of(it);
     const prop_break::State* st = prop_break::session().find(id);
     P.fallen = st && st->phase == Phase::Fallen;
+    if (P.fallen) if (auto old=R.remains.find(id); old!=R.remains.end()) {
+        P.remains=old->second;
+        P.right_prev=P.remains.right;
+    }
     if (P.fallen && st->rest_known) P.xf = P.xf_prev = glm::translate(glm::mat4(1.0f), st->rest_p) * glm::mat4_cast(st->rest_q);
     else if (P.fallen) {
         // FALLEN, NOT SEEN COME TO REST (another machine's word while it was far, the piece cap, no body made): it lies at
@@ -524,7 +586,7 @@ void VulkanEngine::RoadBreakState::shatter(VulkanEngine& E, const roadside::Item
 
 // IT FALLS: the session is told (once), the piece becomes a body of the physics leaving with `v` and `spin`, its
 // stump stays in its chunk, a lamp goes dark; the others are told when `tell`.
-void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 v, glm::vec3 spin, uint8_t why, bool tell, const char* what, glm::vec3 impact, bool cascade) {
+void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 v, glm::vec3 spin, uint8_t why, bool tell, const char* what, glm::vec3 impact, bool cascade, float received_cut) {
     RoadBreakState& R = *E.rbreak_;
     PhysicsWorld* phys = E.physics_.get();
     net::Session* net = E.net_;
@@ -542,10 +604,18 @@ void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 
             spin.y-=glm::clamp(arm*glm::dot(v,P->it.az)*1.8f,-9.f,9.f);
         }
     }
+    if (P && P->it.plate_h.x>0.f) {
+        const auto& it=P->it;
+        const glm::vec2 speed(glm::dot(v,it.ax),glm::dot(v,it.az));
+        const float offset=glm::distance(it.o,impact)<4.f ? glm::dot(impact-it.o,it.ax)-it.plate_c.x:0.f;
+        P->remains.damage=prop_break::fracture(it.kind,it.plate_h,speed,offset);
+        if (P->remains.damage.cut && received_cut>0.f) P->remains.damage.cut=received_cut;
+    }
     const int ch = roadside::road_chunk_of(id);
     if (ch >= 0) R.remake.push_back(ch);
     if (tell && net && net->role() != net::Role::Off && net->role() != net::Role::Solo) {
         prop_break::Told t; t.id = id; t.v = v; t.spin = spin; t.why = why;
+        if (P) t.cut=P->remains.damage.cut;
         net::Event e{}; e.kind = net::Event::PropBreak; e.from = net->id();
         prop_break::pack(t, e.to, e.a, e.b, e.v);
         net->send_event(e);
@@ -583,6 +653,31 @@ void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 
             }
             P = piece_of(R,id,false);
         }
+    } else if (auto tent=awning_base.find(id);tent!=awning_base.end()) {
+        // Each lost part gets its own normal fall event. Do not cascade
+        // again on receiving those events or while releasing the braces.
+        if (tell && cascade) {
+            const auto first=tent->second;
+            int lost=0;
+            for (int i=0;i<track_awning::roof;++i)
+                lost+=prop_break::session().phase(first+i)==Phase::Fallen;
+            if (id==first+track_awning::roof || track_awning::collapses(lost,glm::length(v))) {
+                const auto* canopy=roadside::track_thing(first+track_awning::roof);
+                const auto* struck=roadside::track_thing(id);
+                const glm::vec3 lever=struck->base-canopy->base;
+                const auto tip=glm::cross(lever,glm::vec3(0,-1,0));
+                const glm::vec3 kick=glm::clamp(v,glm::vec3(-30),glm::vec3(30));
+                for (int i=0;i<=track_awning::roof;++i) {
+                    if (first+i==id) continue;
+                    const bool roof=i==track_awning::roof;
+                    const auto arm=roadside::track_thing(first+i)->base-canopy->base;
+                    fall(E,first+i,kick*(roof?.18f:.10f)+glm::vec3(0,-.55f,0),
+                         roof ? .38f*tip:glm::cross(glm::vec3(0,1,0),arm)*.95f,
+                         why,true,"awning braces folded",struck->base,false);
+                }
+                P=piece_of(R,id,false);
+            }
+        }
     } else if (P && P->it.kind==Kind::Pickets) {
         // The middle rails can cantilever from one post, but cannot
         // remain suspended when both ends have been knocked out.
@@ -606,30 +701,77 @@ void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 
     }
     if (!P || !phys) return;
     P->fallen = true;
+    P->knock_t[0]=P->knock_t[1]=.20f;
     P->rev = ~0u;           // (its mesh: from the break up)
-    launch(E, *P, v, spin);
+    if (P->it.plate_h.x>0.f) {
+        const auto& it=P->it;
+        const auto& f=P->remains.damage;
+        if (f.cut>0.f) {
+            P->remains.right=P->right_prev=P->xf;
+            const auto seam=it.plate_c+glm::vec3((2.f*f.cut-1.f)*it.plate_h.x,0,0);
+            uint32_t seed=id;
+            auto rnd=[&](){seed=1664525u*seed+1013904223u;return float(seed>>8)/16777216.f;};
+            // Thin splinters use the same bounded fragment pool as trees.
+            for (int i=0;i<10 && E.jet_debris_.size()<400;++i) {
+                JetDebris chip;
+                chip.pos=chip.prev_pos=glm::vec3(P->xf*glm::vec4(seam,1.f));
+                chip.pos.y+=it.plate_h.y*(2.f*rnd()-1.f);
+                chip.vel=v*(.12f+.45f*rnd())+it.ax*(8.f*rnd()-4.f)+glm::vec3(0,1.f+3.f*rnd(),0);
+                chip.dims={.12f+.30f*rnd(),.015f+.03f*rnd(),.025f};
+                chip.color=glm::vec3(.52f,.30f,.13f)*(.6f+.5f*rnd());
+                chip.rot=chip.prev_rot=glm::mat3(P->xf);
+                chip.spin_axis=glm::normalize(glm::vec3(rnd()-.5f,.2f,rnd()-.5f));
+                chip.spin_rate=7.f+8.f*rnd(); chip.vt=12.f; chip.id=seed;
+                E.jet_debris_.push_back(std::move(chip));
+            }
+        }
+        if (log_on() && (f.cut>0 || f.dent>0))
+            log::infof("[break] %s %u: split %.2f, dent %.2f",prop_break::spec(it.kind).name,id,double(f.cut),double(f.dent));
+    }
+    launch(E,*P,v,spin,true);
 }
 
 // The piece becomes a body of the physics where it is drawn now (a sign that swung: as it leans; one that lay at rest:
 // where it lay - a car knocked it on, 2026-12-06), leaving with `v` and `spin`; the ground under it where the physics
 // has none.
-void VulkanEngine::RoadBreakState::launch(VulkanEngine& E, Piece& Pc, glm::vec3 v, glm::vec3 spin) {
+void VulkanEngine::RoadBreakState::launch(VulkanEngine& E, Piece& Pc, glm::vec3 v, glm::vec3 spin,bool first,bool rightSide) {
     Piece* P = &Pc;
     PhysicsWorld* phys = E.physics_.get();
     if (!phys) return;
     auto ground = [&E](float x, float z) { return E.sample_terrain_height(x, z); };
     P->t = 0.0f;
-    if (P->body) { phys->remove_body(P->body); P->body = 0; }
-    E.rbreak_->release_ground(*P,phys);
-    std::vector<game::LevelMesh> lms;
-    std::vector<PhysicsWorld::StaticBox> boxes;
-    roadside::piece(P->id, false, lms, boxes);
-    if (boxes.empty()) return;
-    const glm::vec3 pos(P->xf[3]);
-    const glm::quat q = glm::normalize(glm::quat_cast(glm::mat3(P->xf)));
-    P->body = phys->add_debris_compound(boxes.data(), boxes.size(), pos, q, prop_break::spec(P->it.kind).mass, v, spin);
+    auto& active=rightSide ? P->right_body:P->body;
+    if (active) { phys->remove_body(active); active = 0; }
+    if (!P->body && !P->right_body) E.rbreak_->release_ground(*P,phys);
+    const auto& xf=rightSide ? P->remains.right:P->xf;
+    const glm::vec3 pos(xf[3]);
+    const glm::quat q = glm::normalize(glm::quat_cast(glm::mat3(xf)));
+    const float mass=prop_break::spec(P->it.kind).mass;
+    const float share=P->remains.damage.cut;
+    if (share>0.f) {
+        const auto h=P->it.plate_h;
+        const auto c=P->it.plate_c;
+        const auto left=prop_break::timber_box(c,h,share,false);
+        const auto right=prop_break::timber_box(c,h,share,true);
+        const auto ax=glm::vec3(P->xf[0]);
+        const auto separate=ax*3.2f+glm::vec3(0,1.35f,0);
+        if (first) {
+            P->right_body=phys->add_debris_compound(&right,1,pos+.025f*ax,q,mass*(1.f-share),
+                v+separate*share,spin+glm::vec3(0,3.8f,1.5f));
+            v-=separate*(1.f-share);
+            spin-=glm::vec3(0,3.8f,1.5f);
+        }
+        active=phys->add_debris_compound(rightSide ? &right:&left,1,pos,q,mass*(rightSide ? 1.f-share:share),v,spin);
+        if (log_on() && first) log::infof("[break] timber %u bodies %u and %u",P->id,P->body,P->right_body);
+    } else {
+        std::vector<game::LevelMesh> lms;
+        std::vector<PhysicsWorld::StaticBox> boxes;
+        roadside::piece(P->id, false, lms, boxes);
+        if (boxes.empty()) return;
+        P->body=phys->add_debris_compound(boxes.data(),boxes.size(),pos,q,mass,v,spin);
+    }
     // the ground where the physics has none (beyond the home tile): a patch as drawn, 31 m across, where it will go
-    if (P->body && (std::abs(pos.x) > 1000.0f || std::abs(pos.z) > 1000.0f)) {
+    if ((P->body || P->right_body) && !P->ground && (std::abs(pos.x) > 1000.0f || std::abs(pos.z) > 1000.0f)) {
         constexpr int n = 32; constexpr float cell = 1.0f;
         const glm::vec2 mid = glm::vec2(pos.x, pos.z) + glm::vec2(v.x, v.z) * 0.5f;
         // A collapsing shelter should sample the ground once. Share
@@ -723,6 +865,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                 prop_break::session().rest(P.id, glm::vec3(P.xf[3]), glm::normalize(glm::quat_cast(glm::mat3(P.xf))));
                 physics_->remove_body(P.body); P.body = 0;
             }
+            R.retire_split(P,physics_.get());
             R.release_ground(P,physics_.get());
             if (!P.parts.empty()) { R.retired.emplace_back(12, std::move(P.parts)); P.parts.clear(); }
         }
@@ -758,7 +901,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                 const glm::vec3 nb = -it.az;
                 const prop_break::Strike s = prop_break::car_strike(it.kind, M, kmh / 3.6f);
                 const glm::vec3 v = nb * s.piece_v + glm::vec3(0.0f, 0.4f + 0.05f * s.piece_v, 0.0f);
-                const glm::vec3 spin = glm::cross(nb, glm::vec3(0.0f, 1.0f, 0.0f)) * prop_break::strike_spin(it.kind, s.piece_v, it.com_h, 0.6f, it.len);
+                const glm::vec3 spin = glm::cross(nb, glm::vec3(0.0f, 1.0f, 0.0f)) * prop_break::strike_spin(it.kind, s.piece_v, it.com_h, 0.6f, it.len,impact_depth(it,nb));
                 log::infof("[break] test: %s %u knocked as by a %.0f kg car at %.0f km/h: %s, the car would keep %.0f km/h, the piece leaves at %.1f m/s",
                            prop_break::spec(it.kind).name, it.id, double(M), double(kmh), s.breaks ? "it snaps" : "it holds", double(s.car_v * 3.6f), double(s.piece_v));
                 if (s.breaks) { ++R.n_car; RoadBreakState::fall(*this, it.id, v, spin, 0, false, "knocked (test)"); changed = true; }
@@ -1156,6 +1299,9 @@ void VulkanEngine::rbreak_tick(float dt) {
             for (const roadside::Item& it : R.scratch) {
                 if (prop_break::session().phase(it.id) == Phase::Fallen) continue;
                 if (std::abs(it.o.y - c.y) > 3.5f) continue;
+                if (it.kind==Kind::AwningRoof &&
+                    (top<it.o.y+it.plate_c.y-it.plate_h.y || bottom>it.o.y+it.plate_c.y+it.plate_h.y)) continue;
+                if (it.kind==Kind::AwningLeg && bottom>it.o.y+it.post_y1) continue;
                 if (prop_break::source_of(it.id)==Source::Shelter &&
                     !stop_damage::overlaps(stop_damage::part(it.id),it.o.y,bottom,top)) continue;
                 // what of it a car meets: its posts - the round that holds the box the car is given (roadside::car_round) -
@@ -1214,7 +1360,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                     const glm::vec3 tang = glm::vec3(cv.x, 0.0f, cv.z) - n * closing;
                     const glm::vec3 v = n * s.piece_v + tang * 0.3f + glm::vec3(0.0f, 0.4f + 0.05f * s.piece_v, 0.0f);
                     const float hit_h = (c.y + 0.5f) - (it.o.y + it.post_y0);
-                    const glm::vec3 spin = glm::cross(n, glm::vec3(0.0f, 1.0f, 0.0f)) * prop_break::strike_spin(it.kind, s.piece_v, it.com_h, hit_h, it.len);
+                    const glm::vec3 spin = glm::cross(n, glm::vec3(0.0f, 1.0f, 0.0f)) * prop_break::strike_spin(it.kind, s.piece_v, it.com_h, hit_h, it.len,impact_depth(it,n));
                     // what flies off its foot: earth and splinters
                     if (gpup::on() && it.kind!=Kind::StopGlass) {
                         gpup::Burst b; b.kind = gpup::Debris; b.count = it.kind == Kind::LampPost ? 26u : it.kind == Kind::StrawBale ? 36u : 12u;      // (a straw bale bursts a cloud of straw)
@@ -1254,38 +1400,50 @@ void VulkanEngine::rbreak_tick(float dt) {
             // car_knock): the piece is knocked on from where it lies, the car pays its momentum - nothing for a cone, a
             // km/h for a drum, a real shove for a quarter-tonne bale.
             for (auto& P : R.pieces) {
-                if (!P.fallen || P.knock_t > 0.0f || P.parts.empty()) continue;
-                const glm::vec3 wc(P.xf * glm::vec4(0.5f * (P.lo + P.hi), 1.0f));
-                if (std::abs(wc.y - (c.y + 0.3f)) > 1.6f) continue;
-                const float rr = std::min(0.5f * glm::length(P.hi - P.lo), 0.8f);
-                const glm::vec3 d = wc - c;
-                const float lx = glm::dot(d, right), lz = glm::dot(d, fwd);
-                const float qx = glm::clamp(lx, -hx, hx), qz = glm::clamp(lz, -hl, hl);
-                const float gap = glm::length(glm::vec2(lx - qx, lz - qz)) - rr;
-                if (gap > touch) continue;
-                const glm::vec3 n = gap > -0.2f ? flat(right * (lx - qx) + fwd * (lz - qz), flat(cv, fwd)) : flat(cv, fwd);
-                const glm::vec3 pv = (glm::vec3(P.xf[3]) - glm::vec3(P.xf_prev[3])) / std::clamp(dt, 1.0f / 240.0f, 0.1f);
-                const float closing = glm::dot(glm::vec3(cv.x, 0.0f, cv.z) - glm::vec3(pv.x, 0.0f, pv.z), n);
-                if (closing < 0.8f) continue;
-                const prop_break::Strike s = prop_break::car_knock(P.it.kind, M, closing);
-                const glm::vec3 at = c + right * qx + fwd * qz + glm::vec3(0.0f, 0.4f, 0.0f);
-                physics_->vehicle_impulse(-n * (M * (closing - s.car_v)), at);
-                if (cdmg_) {
-                    cdmg_->struck_t = 0.3f;
-                    if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ at, std::min(s.dent_speed + 0.1f * closing, 9.0f), 0.0f });
-                    if (s.dent_speed > 1.5f) cdmg_->hit(J, at, n, s.dent_speed, 0.0f, prop_break::spec(P.it.kind).name);
+                if (!P.fallen || P.parts.empty()) continue;
+                const float cut=P.remains.damage.cut;
+                for (int i=0;i<(cut>0 ? 2:1);++i) {
+                    const bool secondary=i==1;
+                    auto& cooldown=P.knock_t[i];
+                    if (cooldown>0.f) continue;
+                    auto& xf=secondary ? P.remains.right:P.xf;
+                    const auto& prev=secondary ? P.right_prev:P.xf_prev;
+                    const auto lo=secondary ? P.right_lo:P.lo;
+                    const auto hi=secondary ? P.right_hi:P.hi;
+                    const glm::vec4 centre(.5f*(lo+hi),1.f);
+                    const glm::vec3 wc(xf*centre);
+                    if (std::abs(wc.y - (c.y + 0.3f)) > 1.6f) continue;
+                    const float rr = std::min(0.5f * glm::length(hi - lo), 0.8f);
+                    const glm::vec3 d = wc - c;
+                    const float lx = glm::dot(d, right), lz = glm::dot(d, fwd);
+                    const float qx = glm::clamp(lx, -hx, hx), qz = glm::clamp(lz, -hl, hl);
+                    const float gap = glm::length(glm::vec2(lx - qx, lz - qz)) - rr;
+                    if (gap > touch) continue;
+                    const glm::vec3 n = gap > -0.2f ? flat(right * (lx - qx) + fwd * (lz - qz), flat(cv, fwd)) : flat(cv, fwd);
+                    const glm::vec3 pv = (wc - glm::vec3(prev*centre)) / std::clamp(dt, 1.0f / 240.0f, 0.1f);
+                    const float closing = glm::dot(glm::vec3(cv.x, 0.0f, cv.z) - glm::vec3(pv.x, 0.0f, pv.z), n);
+                    if (closing < 0.8f) continue;
+                    const float share=cut<=0 ? 1.f:(secondary ? 1.f-cut:cut);
+                    const prop_break::Strike s = prop_break::car_knock(P.it.kind, M, closing,share);
+                    const glm::vec3 at = c + right * qx + fwd * qz + glm::vec3(0.0f, 0.4f, 0.0f);
+                    physics_->vehicle_impulse(-n * (M * (closing - s.car_v)), at);
+                    if (cdmg_) {
+                        cdmg_->struck_t = 0.3f;
+                        if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ at, std::min(s.dent_speed + 0.1f * closing, 9.0f), 0.0f });
+                        if (s.dent_speed > 1.5f) cdmg_->hit(J, at, n, s.dent_speed, 0.0f, prop_break::spec(P.it.kind).name);
+                    }
+                    const glm::vec3 tang = glm::vec3(cv.x, 0.0f, cv.z) - n * glm::dot(glm::vec3(cv.x, 0.0f, cv.z), n);
+                    const glm::vec3 v = glm::vec3(pv.x, 0.0f, pv.z) + n * s.piece_v + tang * 0.25f + glm::vec3(0.0f, 0.3f + 0.04f * s.piece_v, 0.0f);
+                    const float m_ = prop_break::spec(P.it.kind).mass*share;
+                    const glm::vec3 spin = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), n) * std::min(0.6f * s.piece_v / std::max(rr, 0.2f), 14.0f) * (m_ < 30.0f ? 1.0f : 0.4f);
+                    xf[3] += glm::vec4(n * std::max(0.0f, 0.15f - gap) + glm::vec3(0.0f, 0.03f, 0.0f), 0.0f);      // (clear of the car's own boxes, off the ground)
+                    RoadBreakState::launch(*this, P, v, spin,false,secondary);
+                    cooldown = 0.3f; P.moved = true;
+                    ++R.n_car;
+                    if (log_on()) log::infof("[break] the car (%.0f kg) knocked a lying %s on at %.1f m/s (%.0f km/h): the car keeps %.2f m/s less, the piece leaves at %.1f m/s",
+                                             double(M), prop_break::spec(P.it.kind).name, double(closing), double(closing * 3.6f), double(closing - s.car_v), double(s.piece_v));
+                    changed = true;
                 }
-                const glm::vec3 tang = glm::vec3(cv.x, 0.0f, cv.z) - n * glm::dot(glm::vec3(cv.x, 0.0f, cv.z), n);
-                const glm::vec3 v = glm::vec3(pv.x, 0.0f, pv.z) + n * s.piece_v + tang * 0.25f + glm::vec3(0.0f, 0.3f + 0.04f * s.piece_v, 0.0f);
-                const float m_ = prop_break::spec(P.it.kind).mass;
-                const glm::vec3 spin = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), n) * std::min(0.6f * s.piece_v / std::max(rr, 0.2f), 14.0f) * (m_ < 30.0f ? 1.0f : 0.4f);
-                P.xf[3] += glm::vec4(n * std::max(0.0f, 0.15f - gap) + glm::vec3(0.0f, 0.03f, 0.0f), 0.0f);      // (clear of the car's own boxes, off the ground)
-                RoadBreakState::launch(*this, P, v, spin);
-                P.knock_t = 0.3f; P.moved = true;
-                ++R.n_car;
-                if (log_on()) log::infof("[break] the car (%.0f kg) knocked a lying %s on at %.1f m/s (%.0f km/h): the car keeps %.2f m/s less, the piece leaves at %.1f m/s",
-                                         double(M), prop_break::spec(P.it.kind).name, double(closing), double(closing * 3.6f), double(closing - s.car_v), double(s.piece_v));
-                changed = true;
             }
         }
         });
@@ -1306,12 +1464,29 @@ void VulkanEngine::rbreak_tick(float dt) {
         RoadBreakState::Piece& P = R.pieces[i];
         P.xf_prev = P.xf;
         P.moved = false;
-        P.knock_t = std::max(0.0f, P.knock_t - dt);
+        for (auto& cooldown:P.knock_t) cooldown=std::max(0.f,cooldown-dt);
         prop_break::State& st = prop_break::session().at(P.id);
+        P.right_prev=P.remains.right;
+        if (P.right_body && physics_) {
+            glm::mat4 m(1.f);
+            if (physics_->get_body_world_matrix(P.right_body,m) && std::isfinite(m[3].x+m[3].y+m[3].z)) {
+                P.remains.right=m;
+                P.moved=true;
+            }
+            const auto p=glm::vec3(P.remains.right[3]);
+            const float floor=ground(p.x,p.z);
+            const bool below=p.y<floor-2.f;
+            if (below || P.t>20.f || (P.t>.5f && !physics_->is_body_active(P.right_body))) {
+                if (below) P.remains.right[3].y=floor+.1f;
+                physics_->remove_body(P.right_body);
+                P.right_body=0;
+                if (!P.body) R.release_ground(P,physics_.get());
+            }
+        }
+        if (P.body || P.right_body) P.t+=dt;
         if (P.body && physics_) {
             glm::mat4 m;
             if (physics_->get_body_world_matrix(P.body, m) && std::isfinite(m[3].x + m[3].y + m[3].z)) { P.xf = m; P.moved = true; }
-            P.t += dt;
             const glm::vec3 p(P.xf[3]);
             const float g = ground(p.x, p.z);
             const bool below = p.y < g - 2.0f;
@@ -1319,7 +1494,7 @@ void VulkanEngine::rbreak_tick(float dt) {
                 // come to rest (or through the ground: laid on it where it went through)
                 if (below) P.xf[3].y = g + 0.1f;
                 physics_->remove_body(P.body); P.body = 0;
-                R.release_ground(P,physics_.get());
+                if (!P.right_body) R.release_ground(P,physics_.get());
                 prop_break::session().rest(P.id, glm::vec3(P.xf[3]), glm::normalize(glm::quat_cast(glm::mat3(P.xf))));
                 if (net_ && net_->role()==net::Role::Host) {
                     net::Event e{};
@@ -1349,6 +1524,7 @@ void VulkanEngine::rbreak_tick(float dt) {
         const glm::vec3 p(P.xf[3]);
         if (glm::distance(glm::vec2(p.x, p.z), glm::vec2(eye.x, eye.z)) > kKeep) {
             if (P.body && physics_) { prop_break::session().rest(P.id, p, glm::normalize(glm::quat_cast(glm::mat3(P.xf)))); physics_->remove_body(P.body); }
+            R.retire_split(P,physics_.get());
             R.release_ground(P,physics_.get());
             if (!P.parts.empty()) R.retired.emplace_back(12, std::move(P.parts));
             R.pieces.erase(R.pieces.begin() + std::ptrdiff_t(i));
@@ -1357,15 +1533,20 @@ void VulkanEngine::rbreak_tick(float dt) {
         }
         // its parts: made when it has none or its mesh changed (a hole: at most ten times a second)
         if (P.parts.empty() || (P.rev != st.rev && (R.hole_t <= 0.0f || P.rev == ~0u))) {
-            std::vector<game::LevelMesh> lms;
-            RoadBreakState::piece_mesh(P, lms);
+            std::vector<game::LevelMesh> lms,right;
+            RoadBreakState::piece_mesh(P,lms,right);
             std::vector<CastleMeshGpu> parts;
-            for (game::LevelMesh& lm : lms) {
-                if (lm.idx.empty()) continue;
-                CastleMeshGpu g = make_mesh_part(lm);
-                g.lod_levels = 0;          // (a sign's lettering is geometry: no coarser levels - highway_furniture.cpp)
-                parts.push_back(std::move(g));
-            }
+            auto append=[&](auto& meshes) {
+                for (auto& lm:meshes) {
+                    if (lm.idx.empty()) continue;
+                    CastleMeshGpu g=make_mesh_part(lm);
+                    g.lod_levels=0;
+                    parts.push_back(std::move(g));
+                }
+            };
+            append(lms);
+            P.right_part=parts.size();
+            append(right);
             build_mesh_part_blas(parts);
             if (!P.parts.empty()) R.retired.emplace_back(12, std::move(P.parts));
             P.parts = std::move(parts);
@@ -1376,13 +1557,18 @@ void VulkanEngine::rbreak_tick(float dt) {
         }
         if (P.moved || changed) {
             // the parts' transform and their box in the world
-            glm::vec3 lo(1e9f), hi(-1e9f);
-            for (int k = 0; k < 8; ++k) {
-                const glm::vec3 q((k & 1) ? P.hi.x : P.lo.x, (k & 2) ? P.hi.y : P.lo.y, (k & 4) ? P.hi.z : P.lo.z);
-                const glm::vec3 w(P.xf * glm::vec4(q, 1.0f));
-                lo = glm::min(lo, w); hi = glm::max(hi, w);
-            }
-            for (CastleMeshGpu& g : P.parts) { g.xf = P.xf; g.xf_prev = P.xf_prev; g.bmin = lo; g.bmax = hi; }
+            auto place=[&](size_t first,size_t end,glm::vec3 lo,glm::vec3 hi,const glm::mat4& xf,const glm::mat4& prev) {
+                const glm::vec3 c(xf*glm::vec4(.5f*(lo+hi),1.f));
+                const auto h=.5f*(hi-lo);
+                const auto r=glm::abs(glm::vec3(xf[0]))*h.x+glm::abs(glm::vec3(xf[1]))*h.y+glm::abs(glm::vec3(xf[2]))*h.z;
+                for (size_t j=first;j<end;++j) {
+                    auto& g=P.parts[j];
+                    g.xf=xf; g.xf_prev=prev; g.bmin=c-r; g.bmax=c+r;
+                }
+            };
+            place(0,P.right_part,P.lo,P.hi,P.xf,P.xf_prev);
+            if (P.right_part<P.parts.size())
+                place(P.right_part,P.parts.size(),P.right_lo,P.right_hi,P.remains.right,P.right_prev);
             if (P.moved) changed = true;
         } else for (CastleMeshGpu& g : P.parts) g.xf_prev = g.xf;
         ++i;
@@ -1446,13 +1632,19 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
     // (the road's boxes the bolt was tested against first are thicker than the posts - a car's corner must not pass
     //  them between two steps: what is within 30 cm behind that is still this one's)
     float tb = std::min(t_best + 0.3f / len, 2.0f); uint32_t hid = 0; int part = -1; glm::vec3 lp(0.0f), ld(0.0f); roadside::Item hit_it;
-    auto test = [&](const roadside::Item& it, const glm::mat4& xf, bool piece_boxes, const std::vector<PhysicsWorld::StaticBox>* boxes) {
+    bool hit_right=false;
+    auto test = [&](const roadside::Item& it, const glm::mat4& xf, bool piece_boxes, const std::vector<PhysicsWorld::StaticBox>* boxes, float right_cut=0.f) {
         const glm::mat4 inv = glm::inverse(xf);
         const glm::vec3 la(inv * glm::vec4(a, 1.0f)), lsg(inv * glm::vec4(seg, 0.0f));
         auto one = [&](glm::vec3 c, glm::vec3 h, int what) {
             const float t = seg_box(la, lsg, c, h);
-            if (t < tb) { tb = t; hid = it.id; part = what; lp = la + lsg * t; ld = lsg / len; hit_it = it; }
+            if (t < tb) { tb = t; hid = it.id; part = what; lp = la + lsg * t; ld = lsg / len; hit_it = it; hit_right=right_cut>0; }
         };
+        if (right_cut>0) {
+            const auto box=prop_break::timber_box(it.plate_c,it.plate_h,right_cut,true);
+            one(box.center,box.half_extents,1);
+            return;
+        }
         if (piece_boxes && boxes) {
             for (const auto& b : *boxes) one(b.center, b.half_extents, b.half_extents.x > 0.1f || b.half_extents.z > 0.1f ? 1 : 0);
             return;
@@ -1467,9 +1659,11 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
     for (const roadside::Item& it : R.scratch)
         if (prop_break::session().phase(it.id) == Phase::Intact) test(it, frame_of(it), false, nullptr);
     for (const auto& P : R.pieces) {
-        const glm::vec3 p(P.xf[3]);
-        if (glm::distance(p, a + 0.5f * seg) > 0.5f * len + 10.0f) continue;
-        test(P.it, P.xf, !P.boxes.empty(), &P.boxes);
+        const auto mid=a+.5f*seg;
+        if (glm::distance(glm::vec3(P.xf[3]),mid)<=.5f*len+10.f)
+            test(P.it, P.xf, !P.boxes.empty(), &P.boxes);
+        if (P.remains.damage.cut>0 && glm::distance(glm::vec3(P.remains.right[3]),mid)<=.5f*len+10.f)
+            test(P.it,P.remains.right,false,nullptr,P.remains.damage.cut);
     }
     if (!hid) return false;
     t_best = tb;
@@ -1502,7 +1696,10 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
         prop_break::session().add_hole(hid, h);
     }
     if (st.phase == Phase::Fallen) {
-        if (P && P->body && physics_) physics_->apply_impulse(P->body, wdir * prop_break::kBullet);
+        if (P && physics_) {
+            const auto body=hit_right ? P->right_body:P->body;
+            if (body) physics_->apply_impulse(body,wdir*prop_break::kBullet);
+        }
         return true;
     }
     if (o.falls) {
@@ -1567,7 +1764,7 @@ void VulkanEngine::rbreak_told(uint32_t to, const float* a, const float* b, floa
             prop_break::session().phase(id)!=Phase::Fallen) return;
         if (rbreak_ && physics_) for (auto& P:rbreak_->pieces) if (P.id==id) {
             if (P.body) {physics_->remove_body(P.body); P.body=0;}
-            rbreak_->release_ground(P,physics_.get());
+            if (!P.right_body) rbreak_->release_ground(P,physics_.get());
             break;
         }
         prop_break::session().rest(id,centre,rotation);
@@ -1599,7 +1796,7 @@ void VulkanEngine::rbreak_told(uint32_t to, const float* a, const float* b, floa
         if (roadside::is_track(t.id)) for (JeepState* c : jeep_all_) if (c) c->obst_sig = ~size_t(0);
         return;
     }
-    RoadBreakState::fall(*this, t.id, t.v, t.spin, t.why, false, "told by another machine");
+    RoadBreakState::fall(*this, t.id, t.v, t.spin, t.why, false, "told by another machine",{},false,t.cut);
 }
 
 // A LATE JOINER (2026-12-05 review; engine/net/join_state.h, protocol 39): every Event PropBreak of the session was

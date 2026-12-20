@@ -10,6 +10,7 @@
 #include <set>
 
 #include "engine/prop_break.h"
+#include "engine/prop_fracture.h"
 #include "engine/stop_damage.h"
 #include "engine/vk_engine/stop_parts.h"
 
@@ -17,6 +18,65 @@ using namespace vibe;
 using prop_break::Kind;
 using prop_break::Phase;
 using prop_break::Source;
+
+TEST_CASE("Flat pallets use their full depth for inertia and loose pieces carry only their share of mass", "[break]") {
+    using namespace prop_break;
+    const float spin=strike_spin(Kind::Pallet,11,.08f,.56f,.16f,1.2f);
+    CHECK(std::abs(spin)<5.f);
+    CHECK(spin==strike_spin(Kind::Pallet,11,.08f,.16f,.16f,1.2f));
+    CHECK(std::abs(strike_spin(Kind::Pallet,60,.08f,.56f,.2f))<=24.f);
+    const auto whole=car_knock(Kind::Pallet,1200,12);
+    const auto piece=car_knock(Kind::Pallet,1200,12,.3f);
+    CHECK(piece.car_v>whole.car_v);
+    CHECK(piece.dent_speed<whole.dent_speed);
+    CHECK(1200.f*(12.f-piece.car_v)==Catch::Approx(.3f*spec(Kind::Pallet).mass*piece.piece_v).margin(.002));
+}
+
+TEST_CASE("Hard blows split timber at the contact and preserve both faces of the painted board", "[break]") {
+    using namespace prop_break;
+    const glm::vec3 h(1,.5f,.08f);
+    for (auto k:{Kind::Crate,Kind::Pallet,Kind::Hoarding,Kind::FencePanel,Kind::Pickets,Kind::CornerBoard}) {
+        CHECK(fracture(k,h,{0,2},0).cut==0);
+        CHECK(fracture(k,{.06f,.5f,.06f},{0,25},0).cut==0);
+        CHECK(fracture(k,h,{0,18},-.3f).cut<.5f);
+        CHECK(fracture(k,h,{0,18},.3f).cut>.5f);
+    }
+    game::LevelMesh mesh;
+    mesh.verts={{{-1,0,0},{0,0,1},0,0},{{1,0,0},{0,0,1},1,0},
+                {{1,1,0},{0,0,1},1,1},{{-1,1,0},{0,0,1},0,1}};
+    mesh.idx={0,1,2,0,2,3};
+    for (float cut:{.27f,.5f,.73f}) {
+        float area=0;
+        for (bool right:{false,true}) {
+            const auto part=broken_half(mesh,2.f*cut-1.f,right);
+            const auto b=timber_box({0,.5f,0},h,cut,right);
+            CHECK(part.bmin.x==Catch::Approx(b.center.x-b.half_extents.x).margin(.00001));
+            CHECK(part.bmax.x==Catch::Approx(b.center.x+b.half_extents.x).margin(.00001));
+            for (const auto& v:part.verts) CHECK(v.u==Catch::Approx(.5f+.5f*v.p.x).margin(.00001));
+            for (size_t i=0;i<part.idx.size();i+=3) {
+                const auto p=part.verts[part.idx[i]].p;
+                const auto a=glm::cross(part.verts[part.idx[i+1]].p-p,part.verts[part.idx[i+2]].p-p);
+                CHECK(a.z>0.f);
+                area+=.5f*a.z;
+            }
+        }
+        CHECK(area==Catch::Approx(2.f));
+    }
+}
+
+TEST_CASE("Roadside drums buckle on the struck face and a cone folds above its base", "[break]") {
+    using namespace prop_break;
+    const glm::vec3 h(.3f,.6f,.3f), c(0,.6f,0), front(0,.6f,-.3f), back(0,.6f,.3f);
+    for (auto k:{Kind::Barrel,Kind::StopBin,Kind::Cone}) {
+        const auto tap=fracture(k,h,{0,2},0), fast=fracture(k,h,{0,21},0);
+        CHECK(tap.dent==0.f);
+        CHECK(fast.dent==1.f);
+        CHECK(fast.cut==0.f);
+        CHECK(crush_prop(front,k,fast,c,h).z>front.z);
+        if (k!=Kind::Cone) CHECK(crush_prop(back,k,fast,c,h)==back);
+        else CHECK(crush_prop({},k,fast,c,h)==glm::vec3(0));
+    }
+}
 
 TEST_CASE("Bus shelter components have stable IDs and match the rendered model", "[break]") {
     using namespace stop_damage;
@@ -313,6 +373,13 @@ TEST_CASE("a fall on the network: packed and read back, nonsense refused", "[bre
     CHECK(r.v.x == Catch::Approx(12.0f));
     CHECK(r.spin.z == Catch::Approx(2.5f));
     CHECK(r.why == 0);
+    CHECK(r.cut==0.f);
+    t.id=prop_break::make_id(Source::TrackBoard,5);
+    t.cut=.32f;
+    prop_break::pack(t,to,a,b,v);
+    REQUIRE(prop_break::unpack(to,a,b,v,r));
+    CHECK(r.why==0);
+    CHECK(r.cut==t.cut);
     a[0] = 1e9f;
     CHECK_FALSE(prop_break::unpack(to, a, b, v, r));
     a[0] = 12.0f;

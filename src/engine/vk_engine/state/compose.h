@@ -7,6 +7,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/upscale_plan.h"
+#include "engine/performance_budget.h"
 #include <future>
 
 namespace vibe {
@@ -14,6 +15,8 @@ namespace vibe {
 struct VulkanEngine::ComposeState {
     using Source = upscale_plan::Source;
     Source source = Source::Taa;
+    int refresh = 0;
+    perf::Controller budget{};
     bool external() const { return upscale_plan::external(source); }
     // --- Compose / tonemap pass ---
     VkDescriptorPool       desc_pool = VK_NULL_HANDLE;

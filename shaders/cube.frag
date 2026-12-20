@@ -304,6 +304,7 @@ layout(push_constant) uniform PC {
 #include "people.glsl"         // skinned characters: regions, the look block, skin / hair materials (people_surface; the skinned branch of cube_main_surfaces.glsl)
 #include "shark_skin.glsl"     // the shark's skin (normal index -17; vk_engine/sharks.cpp)
 #include "car_plate.glsl"
+#include "car_rain.glsl"
 #include "metal_finish.glsl"   // brushed steel, a vessel's jacket and paint (texture index -21 .. -25), the launch apron's soot
 #include "gse_kit.glsl"         // the launch site's instruments and fittings: their atlas (binding 68), painted steel, fasteners (texture index -26 .. -29)
 #include "thatch_finish.glsl"   // a straw roof: stalks, cut ends, the eave's hanging stalks (texture index -30 .. -32)
@@ -1462,6 +1463,14 @@ void main() {
                 albedo = mix(albedo,mix(primer,steel,car_steel),car_scr);
             }
         }
+        // Nearby painted panels carry their own film, even after leaving
+        // the rain. Do not scatter beads across exposed metal and primer.
+        if (is_mesh_draw && imp_px < .014 && car_scr < .6 && g_people_mat <= 0 && vEmissive.a < .5 &&
+            (albedo_idx_raw == -6 || albedo_idx_raw == -13 || albedo_idx_raw == -14 || albedo_idx_raw == -15)) {
+            float film = car_wet_at(vWorldPos);
+            if (film > .02 && N.y > -.2)
+                car_beads(vObjectPos, vObjectNormal, mat3(pc.model), film * (1.0 - smoothstep(.1,.6,car_scr)), imp_px, N, albedo);
+        }
         int fast_mat = is_terrain_pre ? 3 : (cd_leaf ? 2 : 1);
         if (is_mesh_draw && DRAW_GRASS.y < -0.5 && fast_mat == 1) fast_mat = kRollingWheel;
         outColor    = vec4(albedo, 1.0);
@@ -1496,20 +1505,27 @@ void main() {
             // enamel has a softer reflection. Select from the draw colour
             // so all panels keep the same gloss through shadow and damage.
             float chroma = max(max(vColor.r,vColor.g),vColor.b) - min(min(vColor.r,vColor.g),vColor.b);
-            float cc_r = albedo_idx_raw == -15 ? .24 : albedo_idx_raw == -13 ? .06
+            // A race livery uses the normal slot to request a polished
+            // coat across graphics, even on white and black pigment.
+            float cc_r = albedo_idx_raw == -15 ? .24 : (albedo_idx_raw == -13 || normal_idx_raw == -13) ? .06
                        : mix(.13,.06,smoothstep(.04,.44,chroma));
             cc_r = mix(cc_r, 0.6, smoothstep(0.15, 0.6, car_scr));          // (a scratch takes the coat off)
             float glint = 0.0;
-            if (albedo_idx_raw == -13) {
-                // flakes of ~2 mm, each tilted its own way; one that turns the sun to the eye glints
+            // Unresolved flakes are represented by the broad metallic
+            // lobe. Fade individual glints as pixels span multiple cells.
+            float footprint = imp_px * 520.0;
+            if (albedo_idx_raw == -13 && footprint < 2.5) {
                 vec3  fp = vObjectPos * 520.0;
                 vec3  fc = floor(fp);
                 vec4  fh = fract(sin(vec4(dot(fc, vec3(127.1, 311.7, 74.7)), dot(fc, vec3(269.5, 183.3, 246.1)),
                                           dot(fc, vec3(113.5, 271.9, 124.6)), dot(fc, vec3(41.3, 97.1, 199.7)))) * 43758.5453);
-                vec3  Nf = normalize(N + (fh.xyz - 0.5) * 0.45);
-                vec3  Hs = normalize(normalize(scene.sun_direction.xyz) + normalize(scene.camera_pos.xyz - vWorldPos));
-                float fw = length(fwidth(fp));                               // (flakes across a pixel: they average out)
-                glint = pow(max(dot(Nf, Hs), 0.0), 700.0) * step(0.35, fh.w) / max(fw * fw, 1.0);
+                // Rotate the flake tilt with the panel as well as its position.
+                vec3 tilt = mat3(pc.model) * (fh.xyz - 0.5);
+                vec3 Nf = normalize(N + tilt * 0.45);
+                vec3 halfDir = normalize(scene.sun_direction.xyz) + normalize(scene.camera_pos.xyz - vWorldPos);
+                vec3 Hs = halfDir * inversesqrt(max(dot(halfDir,halfDir),1e-8));
+                float resolved = 1.0 - smoothstep(.65, 2.5, footprint);
+                glint = pow(clamp(dot(Nf, Hs),0.0,1.0),700.0) * step(.35,fh.w) * resolved * resolved;
             }
             int cc_code = clamp(int(cc_r * 31.0 + 0.5), 1, 31);
             int fl_code = clamp(int(glint * 31.0 + 0.5), 0, 31);

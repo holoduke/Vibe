@@ -2,6 +2,8 @@
 #include "engine/car_damage.h"
 #include "engine/car_crashfx.h"
 #include "engine/car_corner.h"
+#include "engine/crumple.h"
+#include "engine/car_engine_damage.h"
 #include "engine/car_panel_field.h"
 
 #include <glm/geometric.hpp>
@@ -212,13 +214,19 @@ Cage build_cage(const glm::vec3* p, size_t n, glm::vec3 lo, glm::vec3 hi) {
     return c;
 }
 
-void push(Cage& c, glm::vec3 at, glm::vec3 dir, float depth, float radius) {
+static glm::vec3 contact_span(glm::vec3 dir,float half_width) {
+    return std::abs(dir.x)>std::abs(dir.z) ? glm::vec3(0,0,half_width):glm::vec3(half_width,0,0);
+}
+
+void push(Cage& c, glm::vec3 at, glm::vec3 dir, float depth, float radius, float half_width) {
     if (!c.valid() || depth <= 0.0f || radius <= 0.0f) return;
     // (the distance across the blow counts 0.4: a blow spreads over the face it lands on - a bumper's beam,
     //  a door's skin - and the cage has no points in the middle of a face, only at its corners. Into the
     //  car it counts whole: the far side is not moved by it)
+    const auto span=contact_span(dir,half_width);
     for (glm::vec3& q : c.pos) {
-        const glm::vec3 v = q - at;
+        glm::vec3 v = q - at;
+        if (half_width>0) v-=glm::clamp(v,-span,span);
         const float al = glm::dot(v, dir);
         const glm::vec3 ac = v - dir * al;
         const float d = std::sqrt(al * al + 0.16f * glm::dot(ac, ac));
@@ -228,11 +236,14 @@ void push(Cage& c, glm::vec3 at, glm::vec3 dir, float depth, float radius) {
     }
 }
 
-void settle(Cage& c, glm::vec3 at, float radius, int iterations) {
+void settle(Cage& c, glm::vec3 at, float radius, int iterations, glm::vec3 half_span) {
     if (!c.valid()) return;
     const size_t N = c.pos.size();
     std::vector<uint8_t> pin(N);
-    for (size_t i = 0; i < N; ++i) pin[i] = glm::distance(c.pos[i], at) > 1.6f * radius ? 1 : 0;
+    for (size_t i = 0; i < N; ++i) {
+        const auto v=c.pos[i]-at;
+        pin[i]=glm::length(v-glm::clamp(v,-half_span,half_span))>1.6f*radius;
+    }
     // the yield: what is strained past it stays so
     for (Beam& b : c.beams) {
         const float L = glm::distance(c.pos[b.a], c.pos[b.b]);
@@ -357,6 +368,23 @@ bool skin_marks(State& state,const std::vector<car_skin::Dent>& dents) {
     return changed;
 }
 
+// The same bounded mark list is used for drawing and replication. Paint
+// wear may replace lighter scuffs, but must never erase a permanent fold.
+static bool add_mark(State& s,const Mark& incoming) {
+    if (s.marks.size()<kMaxMarks) {
+        s.marks.push_back(incoming);
+        return true;
+    }
+    const auto weight=[](const Mark& m) {
+        return m.dent>0.f ? 1.f+10.f*(m.dent+m.shortening)+.1f*m.scratch:m.scratch;
+    };
+    auto weak=std::min_element(s.marks.begin(),s.marks.end(),
+        [&](const Mark& a,const Mark& b){return weight(a)<weight(b);});
+    if (weight(incoming)<=weight(*weak)) return false;
+    *weak=incoming;
+    return true;
+}
+
 bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse, float slip) {
     if (impulse <= 3.0f || glm::dot(inward,inward)<1e-6f) return false;
     const float load = std::clamp((impulse-3.0f)/85.0f,0.0f,1.0f);
@@ -379,16 +407,22 @@ bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse
         if (glm::dot(m.dir,glm::normalize(inward))>.50f &&
             glm::distance(m.p,point)<0.65f*std::max(radius,m.r)) { mark=&m; break; }
     if (!mark) {
-        if (state.marks.size()>=kMaxMarks) return false;
-        mark=&state.marks.emplace_back();
-        mark->p=point;
-        mark->dir=glm::normalize(inward);
-        mark->seed=uint8_t(state.marks.size()*37);
-    } else if (mark->scratch>=paint && mark->dent>=fold && mark->r>=radius) return false;
-    // Holding a contact for another frame must not deepen it again.
-    mark->r=std::max(mark->r,radius);
-    mark->scratch=std::max(mark->scratch,paint);
-    mark->dent=std::max(mark->dent,fold);
+        Mark m;
+        m.p=point;
+        m.dir=glm::normalize(inward);
+        m.seed=uint8_t((state.marks.size()+1)*37);
+        m.r=std::max(m.r,radius);
+        m.scratch=paint;
+        m.dent=fold;
+        if (!add_mark(state,m)) return false;
+    } else {
+        // Holding a contact for another frame must not deepen it again.
+        const auto before=*mark;
+        if (fold>=mark->dent) mark->r=std::max(mark->r,radius);
+        mark->scratch=std::max(mark->scratch,paint);
+        mark->dent=std::max(mark->dent,fold);
+        if (*mark==before) return false;
+    }
     ++state.gen;
     return true;
 }
@@ -824,6 +858,7 @@ void shell_damage(State& s, const glm::vec3 wheel[4], float radius) {
     if (!c.valid() || c.stations<2) return;
     align_from_bend(s,wheel);
     for (auto& m:s.marks) {
+        if (m.dent<=0.f) continue;
         for (const auto& beam:c.beams) {
             if (beam.rest>=beam.rest0 || beam.rest0<0.01f) continue;
             const auto a=c.rest[beam.a], b=c.rest[beam.b];
@@ -876,19 +911,58 @@ void State::reset(const Cage& built) {
     for (auto& arm:arm_peak) arm=0;
     flat = 0; burn = 0.0f; exploded = false;
     for (int w = 0; w < kWindows; ++w) { crack[w] = 0; crack_uv[w][0] = crack_uv[w][1] = 0; crack_seed[w] = 0; }
-    fire = 0; fire_age = 0.0f; fire_total = false; tumble = 0.0f;
+    fire = 0; fire_age = 0.0f; fire_total = false; fire_saved = 0; tumble = 0.0f;
     for (car_deform::Align& a : align) a = car_deform::Align{};      // (the cell is the car's own: kept)
     given.assign(cage.pos.size(), 0.0f);
     given_beam.assign(cage.beams.size(), 0.0f);
     gen = 0;
 }
 
-uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float closing, float slide, float toughness, bool bend) {
+static bool impact_mark(State& s,glm::vec3 p,glm::vec3 inward,float radius,float scratch,float dent) {
+    Mark* near=nullptr;
+    float best=1e9f;
+    for (auto& m:s.marks) {
+        if (glm::dot(m.dir,inward)<=.50f) continue;
+        const float d=glm::distance(m.p,p);
+        const float reach=dent>0 ? .6f*std::max(m.r,radius):.75f*std::min(.5f,m.r);
+        if (d<reach && d<best) { best=d; near=&m; }
+    }
+    if (!near) {
+        Mark m;
+        m.p=p; m.dir=inward; m.r=radius; m.scratch=scratch; m.dent=std::min(dent,kMaxDent);
+        m.seed=uint8_t((int(std::lround(p.x*37.f))*73+int(std::lround(p.y*41.f))*19+
+                        int(std::lround(p.z*29.f))*131+int(s.marks.size())*7)&0xFF);
+        return add_mark(s,m);
+    }
+    const Mark before=*near;
+    if (dent>0.f) {
+        // A scuff has no structural weight. A fresh crease starts at
+        // the actual impact even if the paint there was already worn.
+        const float weight=near->dent>0.f ? std::min(.5f,dent/(near->dent+dent)):1.f;
+        near->p=glm::mix(near->p,p,weight);
+        near->dir=glm::normalize(glm::mix(near->dir,inward,weight));
+        near->r=near->dent>0.f ? std::min(1.2f,std::max(near->r,radius)+.01f):radius;
+        near->dent=std::min(kMaxDent,near->dent+(before.dent>0.f ? .7f:1.f)*dent);
+    } else if (near->dent==0.f) {
+        // Keep a trail of stationary scuffs as the contact moves.
+        near->r=std::max(near->r,radius);
+    }
+    near->scratch=std::min(1.f,near->scratch+.6f*scratch);
+    return *near!=before;
+}
+
+uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float closing, float slide, float toughness, bool bend, float half_width) {
     if (!s.cage.valid()) return 0;
     closing = std::max(closing, 0.0f); slide = std::max(slide, 0.0f);
     toughness = std::max(toughness, 0.2f);
     if (glm::length(n_in) < 1e-4f) return 0;
     n_in = glm::normalize(n_in);
+    // At a corner the contact can straddle two faces. Fade the measured
+    // span there. A roof, floor or single point retains its local response.
+    const float face=std::max(std::abs(n_in.x),std::abs(n_in.z));
+    const float width=std::max(0.f,half_width)*glm::smoothstep(.90f,.98f,face);
+    const auto span=contact_span(n_in,width);
+    auto nearest=[&](glm::vec3 site) { return p+glm::clamp(site-p,-span,span); };
     bool changed = false;
     // the cage: from a blow at more than 9 km/h
     // A BLOW FROM ABOVE ON THE ROOF (landing on it, 2026-11-28): the roof is held only by its pillars, thin
@@ -897,9 +971,23 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
     float roof_top = -1e9f;
     for (size_t i = 2; i < s.cage.rest.size(); i += 4) roof_top = std::max({ roof_top, s.cage.rest[i].y, s.cage.rest[i + 1 < s.cage.rest.size() ? i + 1 : i].y });
     const bool roof_blow = n_in.y < -0.6f && p.y > roof_top - 0.35f;
+    // Once both sides of the bumper are loaded, a severe end impact
+    // can keep folding the rails. Bound the extra travel by the car's
+    // own crumple zone. A narrow or offset strike retains a local dent.
+    float limit=.50f;
+    const float axial=closing*std::abs(n_in.z);
+    if (bend && axial>20.f && width>std::abs(p.x) && std::abs(n_in.z)>.90f) {
+        const float nose=s.cage.rest.front().z, tail=s.cage.rest.back().z;
+        const float zone=crumple::end_length(tail-nose);
+        if (n_in.z>0 ? p.z<nose+zone:p.z>tail-zone) {
+            const float overlap=smooth01(0.f,.30f,width-std::abs(p.x));
+            limit+=overlap*smooth01(20.f,32.f,axial)*(std::min(zone,.75f)-limit);
+        }
+    }
+    const float crush=std::min(limit,std::max(0.f,closing-2.5f)*.04f/toughness);
     float roof_depth = 0.0f;
     if (closing > 2.5f && bend) {
-        const float depth = std::min(roof_blow ? 0.55f : 0.50f, (closing - 2.5f) * 0.04f * (roof_blow ? kRoofCrush : 1.0f) / toughness);
+        const float depth=roof_blow ? std::min(.55f,(closing-2.5f)*.04f*kRoofCrush/toughness):crush;
         if (roof_blow) roof_depth = depth;
         // (2026-11-27, late: 1 + 0.05 x closing up to 1.8 m reached half the car - a blow at the nose moved
         //  the doors' points. Now 0.75 + 0.035 x closing, at most 1.5 m: the cage's points are 0.6 m apart)
@@ -912,8 +1000,10 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
                 const float d = 0.4f * glm::length(v - n_in * glm::dot(v, n_in)) / 2.0f;
                 if (d < 1.0f) s.cage.pos[i] += n_in * (depth * (1.0f - d) * (1.0f - d));
             }
-        } else push(s.cage, p, n_in, depth, r);
-        settle(s.cage, p, r);
+        } else {
+            push(s.cage, p, n_in, depth, r, width);
+        }
+        settle(s.cage, p, r, 40, span);
         // THE CABIN KEEPS ITS SHAPE (2026-12-03): the cage's points round the people give kCabinCage level at
         // most - a T-bone at 60 km/h pushed the door half a metre into the seat. The roof may still come down.
         if (s.cell.valid)
@@ -933,34 +1023,18 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
     const float dent = kDentShare * car_deform::crush_depth(closing, toughness);
     if (scr > 0.02f || dent > 0.002f) {
         const float mr = std::max(std::clamp(0.14f + 0.012f * slide + 0.02f * closing, 0.14f, 0.5f), dent > 0.02f ? car_deform::crush_radius(closing) : 0.0f);
-        Mark* near = nullptr;
-        float nd = 1e9f;
-        for (Mark& m : s.marks) {
-            const float d = glm::distance(m.p, p);
-            // A corner blow can crease the wing and the nose independently.
-            // Coalesce only on the same face and keep a later paint scrape
-            // from dragging a deep dent down the length of the car.
-            if (glm::dot(m.dir,n_in)>.50f && d < 0.6f * std::max(m.r, mr) && d < nd) { nd = d; near = &m; }
-        }
-        if (near) {
-            const float weight=near->dent>.01f ? std::min(.5f,dent/(near->dent+dent)):.3f;
-            near->p = glm::mix(near->p, p, weight);
-            near->r = std::min(1.2f, std::max(near->r, mr) + 0.01f);
-            near->scratch = std::min(1.0f, near->scratch + 0.6f * scr);
-            near->dent = std::min(kMaxDent, near->dent + 0.7f * dent);
-            near->dir = glm::normalize(glm::mix(near->dir,n_in,weight));
-        } else {
-            Mark m; m.p = p; m.dir = n_in; m.r = mr; m.scratch = scr; m.dent = std::min(dent, kMaxDent);
-            m.seed = uint8_t((int(std::lround(p.x * 37.0f)) * 73 + int(std::lround(p.y * 41.0f)) * 19 + int(std::lround(p.z * 29.0f)) * 131 + int(s.marks.size()) * 7) & 0xFF);      // (from where it landed: the same on every machine)
-            if (int(s.marks.size()) < kMaxMarks) s.marks.push_back(m);
-            else {
-                size_t weak = 0;
-                for (size_t i = 1; i < s.marks.size(); ++i)
-                    if (s.marks[i].scratch + 10.0f * s.marks[i].dent < s.marks[weak].scratch + 10.0f * s.marks[weak].dent) weak = i;
-                s.marks[weak] = m;
+        changed|=impact_mark(s,p,n_in,mr,scr,dent);
+        // Scuff the measured footprint without applying the blow again
+        // at each sample. A post leaves only the original local mark.
+        const float paint_radius=std::min(.5f,mr);
+        if (width>.75f*paint_radius) {
+            const int count=int(std::clamp(std::round(width/paint_radius),1.f,4.f));
+            for (int i=1;i<=count;++i) {
+                const auto offset=span*(float(i)/count);
+                for (float side:{-1.f,1.f})
+                    changed|=impact_mark(s,p+offset*side,n_in,paint_radius,scr,0.f);
             }
         }
-        changed = true;
     }
     // THE WINDOWS near the blow lose their strength (within 0.4 m of the glass's box); a crushed roof bursts the
     // glass under it - the windscreen and the side windows (the rear one too when it comes down far)
@@ -975,8 +1049,9 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
     const bool rolled = s.tumble > 0.5f;
     for (int w = 0; w < kWindows; ++w) {
         if (!pc.whas[w] || (s.windows & (1u << w))) continue;
-        const float d = box_d(p, pc.wc[w], pc.wh[w]);
-        const bool same_side = w >= kWinDoorL && (p.x < 0.0f) == (pc.wc[w].x < 0.0f) && std::abs(p.z - pc.wc[w].z) < pc.wh[w].z + 0.6f;
+        const auto touch=nearest(pc.wc[w]);
+        const float d = box_d(touch, pc.wc[w], pc.wh[w]);
+        const bool same_side = w >= kWinDoorL && (touch.x < 0.0f) == (pc.wc[w].x < 0.0f) && std::abs(touch.z - pc.wc[w].z) < pc.wh[w].z + 0.6f;
         float cost = crashfx::pane_cost(w, closing, d, same_side, p.z < zmid, rolled);
         // (a crushed roof: the toughened glass under it bursts; the windscreen cracks right across and is pushed out only
         //  when the roof comes down far; the rear window holds a little longer)
@@ -984,7 +1059,7 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
         if (cost <= 0.0f) continue;
         if (s.crack[w] == 0) {      // (the first blow: where on the pane - its box's long axes - and the web's seed)
             const glm::vec3 lo = pc.wc[w] - pc.wh[w], ext = glm::max(2.0f * pc.wh[w], glm::vec3(1e-3f));
-            const glm::vec3 q = glm::clamp((p - lo) / ext, glm::vec3(0.0f), glm::vec3(1.0f));
+            const glm::vec3 q = glm::clamp((touch - lo) / ext, glm::vec3(0.0f), glm::vec3(1.0f));
             s.crack_uv[w][0] = u8(255.0f * (w >= kWinDoorL ? q.z : q.x));
             s.crack_uv[w][1] = u8(255.0f * q.y);
             s.crack_seed[w] = uint8_t(crashfx::hash(uint32_t(std::lround(p.x * 97.0f) * 131 + std::lround(p.y * 89.0f) * 31 + std::lround(p.z * 83.0f)) + uint32_t(w)) & 0xFFu);
@@ -994,12 +1069,14 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
         if (s.win_hp[w] <= 0.0f) { s.win_hp[w] = 0.0f; s.windows |= uint8_t(1u << w); }
         s.crack[w] = std::max(s.crack[w], crashfx::crack_level(w, s.win_hp[w]));
     }
-    // THE ENGINE CATCHES FIRE (2026-12-05, crashfx): a front hit this hard always does (a dead engine sometimes: the
-    // engine's side, vk_engine/car_crashfx.cpp - it knows the engine's health)
+    // A hard blow must reach the engine end and point into the bay.
     if (closing >= crashfx::kFireFrontHit && s.fire == crashfx::kNoFire && s.cage.valid()) {
         float z0 = 1e9f, z1 = -1e9f;
         for (const glm::vec3& q : s.cage.rest) { z0 = std::min(z0, q.z); z1 = std::max(z1, q.z); }
-        if (p.z < z0 + 0.33f * (z1 - z0) && n_in.z > 0.5f) start_fire(s, crashfx::ignite_delay(uint32_t(s.gen) * 7u + uint32_t(closing * 10.0f)));
+        const float into=pc.rear_engine ? -1.f:1.f;
+        if (into*(p.z-pc.engine_z(z0,z1,.33f))<0.f && closing*into*n_in.z>=crashfx::kFireFrontHit &&
+            car_engine::reaches_block(s.cage.rest,pc.rear_engine,p,n_in,crush,span.x))
+            start_fire(s,crashfx::ignite_delay(uint32_t(s.gen)*7u+uint32_t(closing*10.f)));
     }
     // THE WHEELS: a blow over 8 m/s within 0.45 m of a wheel's tyre takes its strength (as the square of how
     // near); at none it is torn off its suspension
@@ -1008,7 +1085,7 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
         for (int w = 0; w < 4; ++w) {
             const uint16_t bit = uint16_t(1u << (kWheelBit + w));
             if (s.lost & bit) continue;
-            const float d = std::max(0.0f, glm::distance(p, pc.wheel[w]) - pc.wheel_r) / 0.45f;
+            const float d=car_deform::tyre_distance(nearest(pc.wheel[w])-pc.wheel[w],pc.tyre_radius(w),pc.tyre_width(w))/.45f;
             if (d >= 1.0f) continue;
             s.wheel_hp[w] -= (closing - 8.0f) * 14.0f * (1.0f - d * d) / toughness * crashfx::wheel_blow_factor(n_in);      // (on its face, along the axle: 1.6 x - crashfx)
             changed = true;
@@ -1017,7 +1094,8 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
     // THE WHEELS' ALIGNMENT (2026-12-03, car_deform.h knock): a blow over 18 km/h near a wheel bends what holds it
     if (pc.wheel_r > 0.0f)
         for (int w = 0; w < 4; ++w)
-            if (!(s.lost & (1u << (kWheelBit + w))) && car_deform::knock(s.align[w], pc.wheel[w], pc.wheel_r, p, n_in, closing, toughness)) changed = true;
+            if (!(s.lost & (1u << (kWheelBit + w))) && car_deform::knock(s.align[w],pc.wheel[w],pc.tyre_radius(w),
+                    nearest(pc.wheel[w]),n_in,closing,toughness,pc.tyre_width(w))) changed=true;
     // THE PIECES WHOSE HINGES, LATCH OR MOUNTS ARE NEAR IT lose hit points; at none they come off. (Until
     // 2026-11-27, late, a blow within 0.7 m of a piece's BOX cost it - and a door's box runs from the
     // wheel arch to behind the seat, sill to roof, so blows almost anywhere on the car took the doors'
@@ -1025,9 +1103,15 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
     uint16_t off = 0;
     // (the blow reaches as far in as it crushes the car: what holds a piece within kAnchorReach of the line
     //  from where it landed to where the crush stopped takes it)
-    const float crush = closing > 2.5f ? std::min(0.50f, (closing - 2.5f) * 0.04f / toughness) : 0.0f;
-    auto reach = [&](glm::vec3 a) { const float t = std::clamp(glm::dot(a - p, n_in), 0.0f, crush); return glm::distance(a, p + n_in * t); };
-    const float dmg = (10.0f * std::max(closing - 2.0f, 0.0f) + 0.05f * std::max(slide - 4.0f, 0.0f)) / toughness;
+    auto reach = [&](glm::vec3 a) {
+        const auto from=nearest(a);
+        const float t=std::clamp(glm::dot(a-from,n_in),0.f,crush);
+        return glm::distance(a,from+n_in*t);
+    };
+    // Sliding against the paint cannot tear off a sound mount by
+    // repeatedly reporting the same contact. Shear needs compression.
+    const float shear=.05f*std::max(slide-4.f,0.f)*glm::smoothstep(2.f,4.f,closing);
+    const float dmg=(10.f*std::max(closing-2.f,0.f)+shear)/toughness;
     if (dmg > 0.0f)
         for (int k = 1; k < kPieces; ++k) {
             if (!pc.has[k] || (s.lost & (1u << k))) continue;
@@ -1047,6 +1131,13 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
 
 // ---- THE WIRE: header, cage points, marks, alignment, glass, fire and optional wheel damage.
 static constexpr size_t kGlassFireTail = 11 + 4 * size_t(kWindows) + 4;
+// The six window bits leave two scale flags for tall roofs and long
+// overhangs. Keep 25 mm resolution on each axis that fits at that scale.
+static_assert(kWindows==6);
+static constexpr uint8_t kTallMarks=0x40,kLongMarks=0x80,kPaneBits=0x3f;
+static glm::vec3 mark_step(uint8_t flags) {
+    return {.025f,(flags&kTallMarks) ? .05f:.025f,(flags&kLongMarks) ? .0625f:.025f};
+}
 std::vector<uint8_t> encode(const State& s, uint8_t car) {
     std::vector<uint8_t> o;
     // Format 6 already describes intact and missing wheels. Low bits add
@@ -1065,7 +1156,13 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
     o.push_back(thermal ? 9 : history ? 8 : mask ? 7 : 6); o.push_back(car);
     o.push_back(uint8_t(s.gen & 0xFF)); o.push_back(uint8_t(s.gen >> 8));
     o.push_back(uint8_t(s.lost & 0xFF)); o.push_back(uint8_t(s.lost >> 8));
-    o.push_back(s.windows);
+    uint8_t flags=s.windows&kPaneBits;
+    for (const auto& m:s.marks) {
+        if (std::abs(m.p.y)>127.f*.025f) flags|=kTallMarks;
+        if (std::abs(m.p.z)>127.f*.025f) flags|=kLongMarks;
+    }
+    const auto step=mark_step(flags);
+    o.push_back(flags);
     // Keep the ten health bytes of versions 2-8. Grille clips wear locally,
     // and their release is carried by the previously unused lost bit 11.
     for (int k = 1; k < kGrille; ++k) o.push_back(u8(s.hp[k] / piece_hp(k) * 255.0f));
@@ -1076,14 +1173,14 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
     }
     o.push_back(uint8_t(s.marks.size()));
     for (const Mark& m : s.marks) {
-        o.push_back(uint8_t(q8(m.p.x / 0.025f))); o.push_back(uint8_t(q8(m.p.y / 0.025f))); o.push_back(uint8_t(q8(m.p.z / 0.025f)));
+        for (int axis=0;axis<3;++axis) o.push_back(uint8_t(q8(m.p[axis]/step[axis])));
         o.push_back(uint8_t(q8(m.dir.x * 127.0f))); o.push_back(uint8_t(q8(m.dir.y * 127.0f))); o.push_back(uint8_t(q8(m.dir.z * 127.0f)));
         o.push_back(u8(m.r * 100.0f)); o.push_back(u8(m.scratch * 255.0f)); o.push_back(u8(m.dent * 500.0f));      // (format 5: 2 mm steps - to 0.51 m)
         // Older receivers ignore the spare byte after the seed.
         o.push_back(m.seed); o.push_back(u8(m.shortening * 1000.f));
     }
     // (format 4: the shots' - the flat tyres, the burn, blown up)
-    o.push_back(s.flat); o.push_back(u8(s.burn * 255.0f)); o.push_back(s.exploded ? 1 : 0);
+    o.push_back(s.packed_flat()); o.push_back(u8(s.burn * 255.0f)); o.push_back(s.exploded ? 1 : 0);
     // (format 5: the wheels' alignment)
     for (const car_deform::Align& a : s.align) { o.push_back(uint8_t(q8(a.toe / car_deform::kMaxToe * 127.0f))); o.push_back(uint8_t(q8(a.camber / car_deform::kMaxCamber * 127.0f))); }
     // (format 6, 2026-12-05: the panes' cracks, where each was first struck and its seed; the fire's stage, its age in quarter
@@ -1143,7 +1240,9 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     const uint8_t id = d[at++];
     const uint16_t gen = uint16_t(d[at] | (d[at + 1] << 8)); at += 2;
     const uint16_t lost = uint16_t(d[at] | (d[at + 1] << 8)); at += 2;
-    const uint8_t windows = d[0] >= 3 ? d[at++] : 0;
+    const uint8_t flags=d[0]>=3 ? d[at++]:0;
+    const uint8_t windows=flags&kPaneBits;
+    const auto step=mark_step(flags);
     float hp[kPieces]{};
     for (int k = 1; k < kGrille; ++k) hp[k] = float(d[at++]) / 255.0f * piece_hp(k);
     hp[kGrille]=piece_hp(kGrille);
@@ -1220,7 +1319,7 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     s.marks.clear();
     for (size_t i = 0; i < nm; ++i, at += 11) {
         Mark m;
-        m.p = glm::vec3(float(int8_t(d[at])), float(int8_t(d[at + 1])), float(int8_t(d[at + 2]))) * 0.025f;
+        m.p = glm::vec3(float(int8_t(d[at])), float(int8_t(d[at + 1])), float(int8_t(d[at + 2]))) * step;
         const glm::vec3 dir = glm::vec3(float(int8_t(d[at + 3])), float(int8_t(d[at + 4])), float(int8_t(d[at + 5])));
         m.dir = glm::length(dir) > 1.0f ? glm::normalize(dir) : glm::vec3(0.0f, 0.0f, 1.0f);
         m.r = std::max(0.02f, float(d[at + 6]) * 0.01f); m.scratch = float(d[at + 7]) / 255.0f; m.dent = float(d[at + 8]) * (d[0] >= 5 ? 0.002f : 0.001f);
@@ -1228,7 +1327,7 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
         m.shortening = d[0] >= 6 ? .001f * std::min(140,int(d[at+10])) : 0.f;
         s.marks.push_back(m);
     }
-    if (tail) { s.flat = d[at]; s.burn = float(d[at + 1]) / 255.0f; s.exploded = d[at + 2] != 0; }
+    if (tail) { s.unpack_flat(d[at]); s.burn = float(d[at + 1]) / 255.0f; s.exploded = d[at + 2] != 0; }
     if (tail >= 11)
         for (int w = 0; w < 4; ++w) {
             s.align[w].toe = float(int8_t(d[at + 3 + 2 * size_t(w)])) / 127.0f * car_deform::kMaxToe;
@@ -1310,6 +1409,20 @@ uint16_t overload(State& s, const Pieces& pc, const std::vector<glm::vec3>& poin
                 for (int j = 0; j < na; ++j) {
                     const float t = std::clamp(glm::dot(a[j] - p0, d) / dd, 0.0f, 1.0f);
                     w = std::max(w, (1.0f - glm::distance(a[j], p0 + d * t) / kMountReach) * (e0 + (e1 - e0) * t));
+                    // A blow through the side peels the brackets off
+                    // the pillar. The lever is the inward displacement
+                    // of the supporting metal relative to the bracket
+                    // depth. Limit the leverage once the panel folds.
+                    if (k==kWingL || k==kWingR || k==kDoorL || k==kDoorR) {
+                        const auto r0=s.cage.rest[ca],dr=s.cage.rest[cb]-r0;
+                        const float u=std::clamp(glm::dot(a[j]-r0,dr)/std::max(1.e-8f,glm::dot(dr,dr)),0.f,1.f);
+                        const float side=a[j].x<0 ? -1.f:1.f;
+                        const auto movement=glm::mix(m0,m1,u);
+                        const float intrusion=-side*movement.x-std::abs(movement.z);
+                        const float peel=glm::smoothstep(.015f,.075f,intrusion);
+                        const float weld=std::max(0.f,1.f-glm::distance(a[j],r0+dr*u)/kMountReach);
+                        w=std::max(w,4.f*peel*weld*glm::mix(e0,e1,u));
+                    }
                 }
                 if (w <= 0.0f) continue;
                 // (a hinged piece - a door, the bonnet, the boot lid - hangs from a pillar or the cowl by hinges and
@@ -1495,18 +1608,12 @@ ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float tough
             if (d < 0.6f * std::max(m.r, mr) && d < nd) { nd = d; close_by = &m; }
         }
         if (close_by) {
-            close_by->r = std::min(0.35f, close_by->r + 0.015f);
+            if (close_by->r<.35f) close_by->r=std::min(.35f,close_by->r+.015f);
             close_by->scratch = std::min(1.0f, close_by->scratch + 0.35f);
-            close_by->dent = std::min(0.06f, close_by->dent + 0.006f / toughness);
+            if (close_by->dent<.06f) close_by->dent=std::min(.06f,close_by->dent+.006f/toughness);
         } else {
             Mark m; m.p = p; m.dir = dir; m.r = mr; m.scratch = 0.55f; m.dent = 0.008f / toughness;
-            if (int(s.marks.size()) < kMaxMarks) s.marks.push_back(m);
-            else {
-                size_t weak = 0;
-                for (size_t i = 1; i < s.marks.size(); ++i)
-                    if (s.marks[i].scratch + 10.0f * s.marks[i].dent < s.marks[weak].scratch + 10.0f * s.marks[weak].dent) weak = i;
-                s.marks[weak] = m;
-            }
+            add_mark(s,m);
         }
     }
     // a tyre: within the wheel's radius of its centre, across the tyre's width (no heat: it is not the bay or the tank)
@@ -1515,7 +1622,9 @@ ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float tough
         for (int w = 0; w < 4; ++w) {
             if (s.lost & (1u << (kWheelBit + w))) continue;
             const glm::vec3 d = p - pc.wheel[w];
-            if (std::abs(d.x) < 0.30f && glm::length(glm::vec2(d.y, d.z)) < pc.wheel_r * 1.05f) {
+            const float width=pc.tyre_width(w)>0.f ? pc.tyre_width(w):.60f;
+            const float radius=pc.tyre_radius(w);
+            if (car_deform::tyre_distance(d,radius,width)<radius*.05f) {
                 on_wheel = true;
                 if (!(s.flat & (1u << w))) { s.flat |= uint8_t(1u << w); out.tyre = w; }
                 break;
@@ -1532,12 +1641,14 @@ ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float tough
         s.hp[k] -= 14.0f * w / toughness;
         if (s.hp[k] <= 0.0f) { s.hp[k] = 0.0f; s.lost |= uint16_t(1u << k); out.off |= uint16_t(1u << k); }
     }
-    // the engine bay (the front third), the fuel tank (the rear third, low down), elsewhere the body
+    // The engine occupies its end of the chassis. Keep the low tank
+    // region separate from the power unit.
     float z0 = 1e9f, z1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
     for (const glm::vec3& q : s.cage.rest) { z0 = std::min(z0, q.z); z1 = std::max(z1, q.z); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y); }
     const float lz = std::max(z1 - z0, 0.5f);
-    out.bay = !on_wheel && p.z < z0 + 0.33f * lz;
-    out.tank = !on_wheel && !out.bay && p.z > z0 + 0.62f * lz && p.y < y0 + 0.45f * (y1 - y0);
+    const float bay_edge=pc.engine_z(z0,z0+lz,.33f);
+    out.bay=!on_wheel && (pc.rear_engine ? p.z>bay_edge:p.z<bay_edge);
+    out.tank=!on_wheel && !out.bay && p.z>z0+(pc.rear_engine ? .45f:.62f)*lz && p.y<y0+.45f*(y1-y0);
     s.burn = std::min(1.0f, s.burn + (out.bay ? kShotBay : out.tank ? kShotTank : kShotBody) / toughness);
     if (s.burn >= 1.0f) { out.off |= explode(s, pc); out.blew_up = true; return out; }
     ++s.gen;
@@ -1564,9 +1675,30 @@ uint16_t corner_landing(State& s, float vn, unsigned mask, float toughness) {
     return off;
 }
 
+float State::fire_health_limit() const {
+    if (fire==crashfx::kNoFire) return 1.f;
+    if (fire_saved) return float(fire_saved)/15.f;
+    return 1.f-crashfx::smooth(0.f,crashfx::kFireGrow,fire_age);
+}
+
+bool State::cool_engine_fire(float litres) {
+    if (litres<=0.f || (fire!=crashfx::kBurning && fire!=crashfx::kSmoulder)) return false;
+    const bool total=fire_total;
+    const auto saved=fire_saved;
+    // Only the first water application moves the fire from growth to
+    // die-down. Round up so that quantization cannot add damage.
+    if (fire_age<crashfx::kFireGrow)
+        fire_saved=uint8_t(std::ceil(15.f*fire_health_limit()));
+    crashfx::cool_fire(fire_age,fire_total,litres);
+    if (total==fire_total && saved==fire_saved) return false;
+    ++gen;
+    return true;
+}
+
 bool start_fire(State& s, float delay) {
     if (s.fire != crashfx::kNoFire) return false;
     s.fire = crashfx::kSmoulder;
+    s.fire_saved = 0;
     s.fire_age = -std::max(delay, 0.0f);
     ++s.gen;
     return true;

@@ -69,6 +69,18 @@ The [road test](../../tests/test_road_bake.cpp) checks the total climb and local
 - Blender samples the eight gravel beds every 2 m. The mesh follows the bank with a rolled edge, and the loose chips sit on its triangles within 38 m of the camera. [The mesh shader](../../shaders/cube_main_surfaces.glsl) uses positive relief on the scanned gravel material (slot 33) for shallow rake marks along the turn. The [terrain shader](../../shaders/terrain_rm_heightfield.glsl) and [CPU height query](../../src/engine/terrain.cpp) grade the circuit shoulders through the rail line. The circuit's 0.98 width class packs to 250 in the road field. The [road test](../../tests/test_road_bake.cpp) checks that encoding and the inside, middle and outside of each gravel bed.
 - After editing the layout, rebuild the road baker and run `build/vibe_roadbake.exe` from the repository root. Regenerate the three models and collision together with `blender -b --factory-startup --python-exit-code 1 --python tools/track/make_northbank.py -- build/vibe_roadbake.exe`. The script samples the baked centreline and ground. Check `vibe_roadbake --check`, `vibe_roadbake --junctions --strict` and the roadbake, places, track, package, signs and menu tests. The road test checks clearance against the shipped solids along each of the three routes.
 
+## Breakable gates and roadside objects
+
+The [gate sensor](../../src/npc/gate.h) measures speed across a lowered arm. A player car hitting it at 7 m/s or more breaks the arm in either direction. A car waiting for clearance keeps the usual check and lift sequence. Each lane stays open for at least 60 seconds after a break and resets once the approach, arm and departure area are clear. A broken arm releases the scanner interlock.
+
+The [gate renderer](../../src/engine/vk_engine/places/gates.cpp) clears Northbank's stop box on a fast approach. Contact with the arm triggers the impact. The host sends lane state, signed speed and elapsed time through [server views](../../src/server/views.cpp). Each machine simulates the loose arm locally. A late arrival sees an arm on the ground.
+
+[Roadside impacts](../../src/engine/vk_engine/places/roadside_break.cpp) use the depth in the direction of travel and limit the lever arm to the object's height. [Fracture](../../src/engine/prop_fracture.h) uses launch speed in the horizontal plane. Broad pickets split from 6 m/s, other timber from 10 m/s. The two clipped meshes keep their paint, move independently and carry mass in proportion to width. Nearby players receive the cut position with the car impact. The session keeps the second piece's resting pose locally. A distant fall can still use the single fallen model. Cones fold and barrels and bins dent visually, retaining their original rigid collision shapes.
+
+The dirt track's [paddock awnings](../../src/engine/track_awning.h) use the original tent kit. The [package author](../../tools/place_pkg/author_main.cpp) appends them after the other loose items to keep their IDs stable. Each awning has four removable leg boxes and a raised canopy. A light hit can take out a single leg. A fast strike, loss of a second leg or a direct hit on the canopy releases the remaining braces. The folded roof gets a smaller box measured from its deformed vertices.
+
+The `gate`, `break`, `track`, `package` and `server` tests cover approach direction, lane clearance, replication, fragment geometry, kit dimensions, momentum and spin. Use `VIBE_LOG_GATES=1` and `VIBE_LOG_BREAK=1` to check a drive. Leave traffic enabled for gate tests.
+
 ## Shared world objects
 
 The models below are reused across locations. Keep the rendering and physics origins together when editing them.

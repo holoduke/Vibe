@@ -15,7 +15,7 @@ Use `VIBE_TEST_PILOT=50,3,4` with `VIBE_TEST_PILOT_CAM=0` for the cockpit, `2` f
 Select **Location → Northbank Circuit** in single player. For free driving, enter a car directly. To race, press **Use** (default E) on foot in the yellow circle outside the garages, then get in a race car. Your choice sets the class for all six starters. The yellow and black #99 Comet at garage 10 is reserved for race control. The [event definition](../../assets/world/home.minigames) sets two racing laps and awards $1,200, $650 and $300 to the first three finishers.
 
 - **Formula** — Start in the teal #8 at garage **06**, the orange #4 on the apron or one of four other Apex single-seaters at garages 03–05 and 08. Each weighs 825 kg and has a rear engine, halo and seven-speed gearbox.
-- **GT** — Start in the white #27 at garage **07** or one of the six Comets outside garages 02–05 and 08–09. These 1,325 kg front-engine coupés have roll cages, six gears and the muscle car sound set.
+- **GT** — Start in the white #27 at garage **07** or one of the six Comets outside garages 02–05 and 08–09. These 1,325 kg front-engine coupés have roll cages, six gears and a [5.3 litre V8](../../assets/engine_sim/comet27.mr) with short intake runners and exhaust pipes. The GT idles at 1,250 rpm and cuts ignition at 8,100 rpm. Its [power and overrun recordings](../../assets/sounds/engines/comet27.txt) use the bake arguments `comet27 1250 8050 9 2.0`.
 
 The #8 and #27 start third in a quick race. Each [entry](../../src/engine/northbank_cars.h) has its own colours, number and parking spot. The [Blender generator](../../tools/racecars/make_racecars.py) exports seven segments per digit so the cars in each class can share geometry and damage parts.
 

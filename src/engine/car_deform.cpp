@@ -168,9 +168,18 @@ glm::vec3 hold(const Cell& c, glm::vec3 p, glm::vec3 disp) {
     return disp * (held / l);
 }
 
-bool knock(Align& a, glm::vec3 wheel, float r, glm::vec3 p, glm::vec3 dir, float closing, float toughness) {
+float tyre_distance(glm::vec3 offset,float radius,float width) {
+    if (width<=0.f) return std::max(0.f,glm::length(offset)-radius);
+    // Treat the tread as a cylinder. A wide tyre can be loaded across
+    // its full tread, while a narrow tyre sits inboard of the body.
+    const float axial=std::max(0.f,std::abs(offset.x)-.5f*width);
+    const float radial=std::max(0.f,std::sqrt(offset.y*offset.y+offset.z*offset.z)-radius);
+    return std::sqrt(axial*axial+radial*radial);
+}
+
+bool knock(Align& a, glm::vec3 wheel, float r, glm::vec3 p, glm::vec3 dir, float closing, float toughness, float width) {
     if (closing <= kWheelKnock || r <= 0.0f) return false;
-    const float d = std::max(0.0f, glm::distance(p, wheel) - r) / 0.50f;
+    const float d=tyre_distance(p-wheel,r,width)/.50f;
     if (d >= 1.0f) return false;
     const float k = (closing - kWheelKnock) * 0.011f * (1.0f - d * d) / std::max(toughness, 0.2f);      // radians: 60 km/h on the wheel 0.13
     if (k < 1e-4f) return false;

@@ -24,6 +24,7 @@
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec3 vNormal;
 layout(location = 2) in vec2 vUv;
+layout(location = 3) in vec3 vPane;
 layout(location = 0) out vec4 outColor;
 
 layout(push_constant) uniform PC {
@@ -214,6 +215,17 @@ vec3 car_crack(vec3 col, vec3 N, float px) {
     return mix(col, pale, clamp(line * 0.85 * thin + star * 0.92, 0.0, 1.0));
 }
 
+// A moving car carries the water on the outside of its glass. Use the
+// pane's own position even from inside, where the lighting normal flips.
+vec4 pane_drops(vec3 normal, float px) {
+    float wet = car_wet_at(vWorld);
+    if (wet < 0.0) return wx_glass_drops(vWorld, normal, px, wet);
+    mat3 basis = mat3(pc.model);
+    vec3 localN = normalize(transpose(basis) * vNormal);
+    vec4 drops = wx_glass_drops(vPane, localN, px, wet);
+    return vec4(basis * drops.xyz, drops.w);
+}
+
 void main() {
 #ifdef LENS_HR
     {
@@ -243,10 +255,14 @@ void main() {
     // large. A car's glass is laminated and thin and made to be driven behind: nearly clear -
     // a twentieth of a window's shift, a faint tint, the cabin mirrored only at a grazing angle.
     if (!shard && pc.grass_params.y > 0.5) {
-        // (rain drops on the outside: each bends what is seen through it and catches the sky)
-        vec4 drops = wx_glass_drops(vWorld, N, dist * 1.2 * scene.viewport.w, car_wet_at(vWorld));
+        // The driver focuses past the glass. Limit the angular deflection
+        // of a nearby bead so it cannot move a lane marking across the pane.
+        vec4 drops = pane_drops(N, dist * 1.2 * scene.viewport.w);
+        float focus = smoothstep(.9, 2.4, dist);
+        drops *= mix(.48, 1.0, focus);
         vec3 Nd = normalize(N + drops.xyz);
-        vec4 thru = glass_through_k(vWorld, N, V, pc.prev_mvp, uv, dz_std(gl_FragCoord.z), dist, -drops.xyz * dist * 0.12, 0.05);
+        vec3 bend = -drops.xyz * dist * mix(.012, .12, focus);
+        vec4 thru = glass_through_k(vWorld, N, V, pc.prev_mvp, uv, dz_std(gl_FragCoord.z), dist, bend, 0.05);
         vec3 c = thru.rgb * mix(vec3(0.965, 0.98, 0.975), vec3(0.90, 0.945, 0.935), pow(1.0 - ndv, 2.0));
         vec3 Rc = reflect(-V, Nd);
         float fc = 0.015 + 0.35 * pow(1.0 - clamp(dot(Nd, V), 0.0, 1.0), 6.0) + 0.10 * drops.w;
@@ -258,7 +274,7 @@ void main() {
 
     // ---- through it ----
     // (rain drops on it, weather_surface.glsl: lenses that bend the view behind and mirror the sky)
-    vec4 drops = shard ? vec4(0.0) : wx_glass_drops(vWorld, N, dist * 1.2 * scene.viewport.w, car_wet_at(vWorld));
+    vec4 drops = shard ? vec4(0.0) : pane_drops(N, dist * 1.2 * scene.viewport.w);
     vec4 behind = glass_through(vWorld, N, V, pc.prev_mvp, uv, dz_std(gl_FragCoord.z), dist, -drops.xyz * dist * 0.12);
     vec3 col = behind.rgb * glass_absorb(ndv);
     // Tinted (privacy) glass (grass_params.w, internal.h glass_shade; the bus's windows): lets a

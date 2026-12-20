@@ -304,7 +304,7 @@ void VulkanEngine::draw(uint32_t img_index) {
     } else if (pres != VK_SUCCESS) {
         vk_check(pres, "vkQueuePresentKHR");
     }
-    fsr3_fg_ratio_tick();   // (every ~3 s: "[fg] FSR 3: x frames presented per rendered frame")
+    fsr3_fg_ratio_tick();   // SDK presentation counts for the HUD and render budget
     {   // VIBE_TEST_FOCUS_AT=<frame>: the window brought to the front then (dlss.cpp fg_test_bring_to_front)
         static const long long focus_at = [] { const char* e = std::getenv("VIBE_TEST_FOCUS_AT"); return e ? std::atoll(e) : -1ll; }();
         if (focus_at >= 0 && frame_number_ == uint64_t(focus_at)) fg_test_bring_to_front(window_->native_handle());

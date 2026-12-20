@@ -106,7 +106,9 @@ void main() {
                         vis = !any_hit_m(S.wp_safe + N * off, ld, max(d - 0.3, 0.05), 0x01u);
                 } else if (dot(N, ld) > 0.0) {
                     float tsh;
-                    vec3 dsh = vl_shadow_ray(world_pos, Lr.pos_reach.xyz, Lr.col_size.w, vl_ign(fragc, frame, 1.0 + float(vl_pk) * 3.0),
+                    // A reuse candidate only needs the core. The shading pass integrates the flame.
+                    float rad = (lfl & VL_FLAG_FIRE) != 0 ? 0.0 : Lr.col_size.w;
+                    vec3 dsh = vl_shadow_ray(world_pos, Lr.pos_reach.xyz, rad, vl_ign(fragc, frame, 1.0 + float(vl_pk) * 3.0),
                                              vl_ign(fragc, frame * 3, 2.0 + float(vl_pk) * 3.0), tsh);
                     vis = !any_hit_m(S.wp_safe + N * off, dsh, tsh, 0x01u);
                 }

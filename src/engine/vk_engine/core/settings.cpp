@@ -65,6 +65,12 @@ void VulkanEngine::preload_boot_settings() {
         else if (key == "hdr_output") read(rt_.hdr_output);
         else if (key == "fsr_backend") read(rt_.fsr_backend);
         else if (key == "fsr2_enabled") read(rt_.fsr2_enabled);
+        else if (key == "upscaler_auto") read(rt_.upscaler_auto);
+        else if (key == "dlss_fg") read(rt_.dlss_fg);
+        else if (key == "mesh_patches") read(rt_.mesh_patches);
+        else if (key == "async_faces") read(rt_.async_faces);
+        else if (key == "async_vegetation") read(rt_.async_vegetation);
+        else if (key == "fp16_effects") read(rt_.fp16_effects);
         else if (key == "fsr_min_render_scale") { read(rt_.fsr_min_render_scale); rt_.fsr_min_render_scale = glm::clamp(rt_.fsr_min_render_scale,.5f,1.f); }
         else if (key == "terrain_patches") read(rt_.terrain_patches);
         else if (key == "terrain_raymarch_scale") read(rt_.terrain_raymarch_scale);
@@ -797,6 +803,13 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     }
     f("render_scale", s.rt_.render_scale);
     f("auto_fps", s.rt_.auto_fps);
+    f("target_display_fps", s.rt_.target_display_fps);
+    f("adaptive_rays", s.rt_.adaptive_rays);
+    f("amd_driver_pacing", s.rt_.amd_driver_pacing);
+    f("async_faces", s.rt_.async_faces);
+    f("async_vegetation", s.rt_.async_vegetation);
+    f("mesh_patches", s.rt_.mesh_patches);
+    f("fp16_effects", s.rt_.fp16_effects);
     f("fsr_min_render_scale", s.rt_.fsr_min_render_scale);
     f("quality_preset", s.rt_.quality_preset);
     f("gfx_all", s.rt_.gfx_all);
@@ -1109,6 +1122,7 @@ void VulkanEngine::load_settings() {
     for (int& c : input_.air_pad) clampi(c, -1, InputBindings::kPadRT);
     clampf(rt_.render_scale,     0.4f,    2.5f);
     clampf(rt_.fsr_min_render_scale, 0.5f, 1.0f);
+    clampi(rt_.auto_fps, 0, 360);
     clampi(rt_.quality_preset,  -1,         3);  // -1 = custom
     clampi(rt_.ao_mode,          0,         3);  // 0=off,1=fast,2=RTAO,3=HBAO
     clampi(rt_.spom_mode,        0,         3);  // 0 flat, 1 SPOM, 2 SSDM, 3 POM

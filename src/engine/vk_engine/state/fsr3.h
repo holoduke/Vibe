@@ -1,5 +1,5 @@
 #pragma once
-// FSR 3.1 upscaler and frame generation (fsr3.cpp): its state.
+// FSR SDK upscaler and frame generation (fsr3.cpp): its state.
 //
 // Private to the files that implement it - vk_engine.h only knows the name of this struct
 // and holds a pointer to it (fsr3_), so a change here rebuilds those files and not the
@@ -13,12 +13,11 @@ namespace vibe {
 bool fsr3_dll_usable();
 
 struct VulkanEngine::Fsr3State {
-    // --- FSR3 upscaler (FidelityFX SDK 1.1.4 ffx-api, prebuilt DLL) ---
-    // Parallel path to FSR2; selected via rt_.fsr_backend (0=FSR2 legacy,
-    // 1=FSR3 upscaler). FSR3 uses the new ffxContext + ffxDispatch ABI
-    // and the prebuilt amd_fidelityfx_vk.dll. Output image is the same
-    // HR R16G16B16A16 storage as fsr2_output_image_; compose's history
-    // binding flips to output_view when the backend is FSR3.
+    char upscale_provider[128]{}, generation_provider[128]{}, swapchain_provider[128]{};
+    bool immediate = false;
+    bool anti_lag_on = false;
+    float shown_fps = 0.0f;
+    // FSR SDK 2.4 Vulkan loader. The selected provider is reported per context.
     void*         upscaler_context = nullptr;  // ffxContext (opaque)
     bool          context_valid    = false;
     bool          reset_history    = true;
@@ -31,11 +30,7 @@ struct VulkanEngine::Fsr3State {
     VkImage       output_image = VK_NULL_HANDLE;
     VmaAllocation output_alloc = nullptr;
     VkImageView   output_view  = VK_NULL_HANDLE;
-    // --- FSR3 frame generation (session 3 of docs/fsr3_plan.md) ---
-    // Separate ffxContext for the FG effect — uses the same DLL +
-    // backend as the upscaler. Lazy-init when rt_.fg_enabled goes
-    // true (and fsr_backend == 1). Output is an HR image we OWN; this
-    // session does NOT integrate with the swapchain (session 4).
+    // Frame interpolation has its own effect context and frame sequence.
     void*         fg_context       = nullptr;
     bool          fg_context_valid = false;
     bool          fg_fatal         = false;
@@ -73,7 +68,7 @@ struct VulkanEngine::Fsr3State {
     void (*destroy_swapchain_fn)(VkDevice, VkSwapchainKHR, const VkAllocationCallbacks*, void*) = nullptr;
     uint64_t (*get_present_count_fn)(VkSwapchainKHR) = nullptr;   // presents on the real swapchain (real + generated)
     uint64_t ratio_presents0 = 0, ratio_frames0 = 0, ratio_generated0 = 0;   // the ratio log's window (fsr3_fg_ratio_tick)
-    double   ratio_t0 = 0.0;
+    double   ratio_t0 = 0.0, next_present_log = 0.0;
     // Frame-generation auto off/on (frame.cpp, by render frame time). It only switches
     // generation in the FG configure call; the proxy swapchain stays. It waits while the
     // background shader builds run and for a while after start (that low frame rate is the

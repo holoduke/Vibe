@@ -46,6 +46,44 @@ inline constexpr Layout layout(std::string_view name) {
     return {"",.29f,.74f,.79f,.64f,.13f};
 }
 
+// Relative stiffness of load paths at the cabin and the share of the
+// central mass concentrated at the power unit. The original axle loads,
+// centre height and roll inertia remain targets for the mass fit.
+struct Frame {
+    float bulkhead, tunnel, roof, door, tower, motor;
+    bool ladder=false;
+};
+inline constexpr Frame frame(const Layout& body) {
+    const auto id=body.model;
+    if (id=="apex8") return {1.65f,1.70f,0,0,1.30f,.44f};
+    if (id=="comet27") return {1.33f,1.19f,1.65f,1.40f,1.32f,.33f};
+    if (id=="roadster") return {.94f,1.42f,0,.81f,.96f,.32f};
+    if (id=="banger") return {1.16f,1.1f,1.52f,1.39f,1.03f,.25f};
+    if (id=="bus") return {.95f,1.11f,1.23f,.69f,.82f,.12f,true};
+    if (id=="jeep" || id=="pickup" || id=="suv")
+        return {1.f,1.34f,.80f,.91f,1.13f,.24f,true};
+    if (id=="van" || id=="ambulance") return {.91f,1.23f,.76f,.76f,1.f,.19f,true};
+    if (id=="roller" || id=="tug") return {1.26f,1.63f,.73f,.48f,1.47f,.15f,true};
+    if (id=="truck" || id=="tipper" || id=="towtruck" || id=="refueller" || id=="crashtender")
+        return {1.29f,1.52f,.89f,.72f,1.39f,.17f,true};
+    if (id=="sportscar") return {1.25f,1.13f,1.03f,.98f,1.21f,.36f};
+    if (id=="muscle") return {1.f,1.16f,.74f,.79f,1.f,.38f};
+    if (id=="hatchback") return {.89f,.81f,.93f,.83f,.93f,.28f};
+    if (id=="police") return {1.12f,1.18f,1.07f,1.21f,1.1f,.27f};
+    if (id=="estate") return {1.f,1.08f,.96f,1.f,1.02f,.23f};
+    return {1.f,1.f,1.f,1.f,1.f,id.empty() ? 0.f:.25f};
+}
+
+inline float station_mass(const Layout& body,size_t station,size_t count) {
+    if (count<5 || body.model.empty()) return 1.f;
+    const auto f=frame(body);
+    const size_t j=body.aft ? count-1-station:station;
+    const float power=j==1 ? 1.f:j==2 ? .46f:0.f;
+    // Redistribute the same central mass across stations, including
+    // the gearbox one station inboard. No extra mass is added.
+    return 1.f+f.motor*(power-1.46f/float(count));
+}
+
 // Longitudinal members outside the cell. The first bay buckles at
 // a lower load than the one against the bulkhead. Metal stacks sooner
 // at the engine. Diagonals carry only part of the axial load.
@@ -64,6 +102,10 @@ inline CrushPath crush_path(const Layout& body,bool rear_engine,size_t n,size_t 
     const size_t tail=std::max(size_t(1),last-size_t(body.back*last+.5f));
     const bool front=bay<nose;
     if (!front && bay<last-tail) return {};
+    // The roller's steel drum and fork carry longitudinal load well
+    // ahead of the cab. Only the thin outer shrouds fold freely.
+    if (front && body.model=="roller" && a%4<2 && b%4<2)
+        return {.90f,2.1f,.08f};
     const bool motor=front!=rear_engine;
     const float depth=front ? float(bay)/float(nose) : float(last-1-bay)/float(tail);
     const float share=std::min(1.f,axial*axial);

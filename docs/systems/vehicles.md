@@ -21,13 +21,152 @@ Both bus bodies have a raised rear window, a louvered motor hatch, vertical red 
 
 The drivable bus uses the normal vehicle lamp groups. The passenger shuttle uses `g_light_red`, `g_light_brake` and `g_light_rev`. Its signed speed drives the same brake filter as traffic. Opening the doors holds the stop lamps on. The white reversing lamps require backward motion with the doors closed. The [lamp tests](../../tests/test_car_lamps.cpp) check both meshes and the shuttle's light states.
 
+## Firelight at night
+
+[Firelight](../../src/engine/fire_light.h) blends slow swells with faster, irregular flares. Each source uses its own seed and elapsed seconds so a change of frame rate leaves the rhythm intact. The brightest flares shift toward yellow and lift the centre of the light. The fluid and particle emitters follow a smaller version of the same pulse. The beach torches and bowls use a gentler variation.
+
+[Vehicle fires](../../src/engine/car_crashfx.h) share one light for the engine and burning fuel at the same vents. A spreading fire adds a separate light over the cabin. [Placement](../../src/engine/vk_engine/car_crashfx.cpp) follows the crushed body, engine location and airflow. Fires on the ground follow the burning patch, even when it leaves the smoke grid. Cooling and burnout reduce the light independently of any remaining smoke.
+
+The local light list gives the fire nearby shadows and reflections on paint and pavement. With the light list disabled, the same pulse drives a diffuse glow. [Regression tests](../../tests/test_car_crashfx.cpp) cover the burn stages, brightness range, flicker smoothness and independent sources.
+
+## Moving fire on wet roads
+
+The [vehicle fire lights](../../src/engine/vk_engine/car_crashfx.cpp) follow the flow over the engine cover, including the motion of the vent as the vehicle turns. The [trail calculation](../../src/engine/fire_light.h) integrates relative wind with a 145 ms decay time. The offset is measured in world axes from the car and limited to 5.5 m. From 1 to 3.4 m of separation, up to 32% of each vent's linear RGB moves into a single, broader light under the trailing gas. This only happens while the fluid simulation carries the flames and the local light list is available.
+
+On wet ground and mesh roads the [reflection width](../../shaders/fire_reflection.glsl) combines the slope variance of the surface with the apparent size of the flame. Close flames spread across the view, especially at grazing angles. Both roads use the fractional visibility from the direct lighting pass, so a car blocking part of the flame also cuts its reflection. The [shader tests](../../tests/test_light_vis_rule.cpp) exercise this width calculation directly.
+
+## Shadows from flames
+
+The [fire shadow shader](../../shaders/fire_shadow.glsl) samples the same luminous area that broadens the highlight on paint. The ground and mesh passes each use their own usual ray mask. Samples stay fixed relative to the flame so shadow edges follow its motion. Four rays test the core and outer flame. Where they disagree, nine more resolve partial cover. The sampled area shrinks to one ray between 18 and 32 m from the camera or 7 and 11 m from the source. Rays end 5 cm before the light so nearby bodywork can still block it.
+
+The vehicle effects use a shared simulation clock with separate seeds for the engine and cabin. Changes in burn level from water, damage or network updates leave the flicker phase alone. Ground fires track [fuel removed by water](../../src/engine/gpu_particles.cpp) separately from elapsed plume time. The [particle test](../../tests/test_gpu_particles.cpp) checks the light and fuel supply through cooling and extinction.
+
+## Engine bay and radiator damage
+
+The [engine damage calculation](../../src/engine/car_engine_damage.h) measures
+how far the ends of the lower rails and the motor mounts move towards the
+support just behind the mounts.
+The block spans the central third of the frame in this model. A full-width hit
+loads both rails. A clipped corner transfers only part of its travel to the
+block. A direct side strike can squeeze the mounts together, and a collapsed
+deck can reach the block once the clearance above it runs out. The sports car,
+bus and Apex8 use their rear supports. Engine health retains the deepest damage
+as the frame springs back.
+
+The front radiator spans two thirds of the frame on every model. A corner
+impact can open a leak while the engine still runs at full power. Drips and
+steam follow the more compressed side of the front crossmember. As the coolant
+runs out, both the smoke volume and the particle fallback lose steam. Fire
+takes priority over steam and stays at the engine.
+
+When a static wall first loads the [cage](../../src/engine/cage_car.cpp) during
+a physics step, the impact uses the approach speed perpendicular to the wall.
+A predicted contact beyond the 3 cm contact margin needs a real load before
+it can count as a hit. For hits
+across the centre of either bumper, the first half metre of travel can grow
+to 75 cm between 20 and 32 m/s, limited by the vehicle's crumple zone. A
+narrow post or a clipped corner keeps the original limit. The
+`baydamage` tests cover the gap to the wall, repeated contact, mirrored corner
+hits across the fleet, mount compression, radiator location and steam.
+
+On 20 December 2026, the saloon at `VIBE_TEST_JEEP_AT=330,-331,1.5708`
+retained 100%, 42% and 0% immediate engine health for `VIBE_TEST_CAR_WALL`
+launches at 30, 90 and 120 km/h respectively. The 90 km/h offset post left
+92% health and steam at the left of the radiator. These readings precede
+any later overheating or fire damage. The 120 km/h wall test recorded
+32.3 m/s into the wall, up from 9.5 m/s when only the next step was sampled.
+
+## Suspension after damage
+
+The [wheel force calculation](../../src/engine/cage_car.cpp) retains passive resistance from the tyre, bushings and seals when a strut loses hydraulic damping. The lower limit is 20% of critical damping for the spring and its share of vehicle mass, capped at the original damper setting. A failed arm still reduces the support force. The limit applies only while a wheel is in contact. The damage itself persists.
+
+The [upright](../../src/engine/car_suspension.h) takes up slack immediately on compression. A broken joint lets the wheel extend with a 25 ms time constant. This prevents a loose wheel from repeatedly dropping to full extension and then snapping back as the suspension measures its new position.
+
+The `damagedride` tests in [test_car_hits.cpp](../../tests/test_car_hits.cpp) check a single compression across 23 vehicle models, the Apex 8 driving off Northbank's first rumble strip at 28 and 58 m/s, and a broken joint at three time steps. The existing `strut` and `runout` tests check that worn dampers still rebound harder and a bent rim still pulses.
+
+## Fleet damage
+
+The [vehicle loader](../../src/engine/vk_engine/jeep.cpp) gives each damage model the tyre
+width and radius from its vehicle file, including the muscle car's larger rear wheels
+and the refueller's twin rear tyres. Wheel strength and alignment fall off with
+distance from the tread or sidewall of a cylinder along the axle. A strike alongside a
+large wheel can now miss its sidewall even if it is close to the hub. Punctures use the
+same geometry with a small tolerance. Wheel positions are in the undeformed body frame.
+
+The [frame layout](../../src/engine/car_structure.h) puts the power unit at the rear of
+the sports car, bus and Apex8. The other models use the front. The automatic fire rule
+requires a strike in the engine end third with at least 24 m/s directed lengthwise into
+that end. The contact patch must also reach the block within the crush travel.
+A destroyed engine still carries a separate fire risk. Smoke, flames and
+light follow the crushed deck over the engine. A low fuel tank sits forward of a rear
+engine, behind the cabin on a front-engine vehicle.
+
+Smouldering alone adds no mechanical damage. Once the first flames appear, the engine
+health ceiling drops smoothly to zero over the eight seconds it takes the fire to grow.
+The motor stops below 8% health and a spent fire cannot restart it. Water during growth
+can save the engine. Because firefighting advances the visual clock to the fading stage,
+the game keeps the remaining health ceiling in the high four bits of the flat tyre byte
+in both saved cars and damage packets. Cooling cannot undo earlier mechanical damage.
+Turbo thrust scales with available motor power. When the motor dies, the speedometer
+keeps showing road speed, the rev arc empties and the display reads `ENGINE OUT`.
+
+The [damage packet](../../src/engine/car_damage.cpp) stores mark positions in 25 mm
+steps. When any mark would exceed the range, bit 6 of the window byte selects 50 mm
+steps for height and bit 7 selects 62.5 mm steps for length. Each flag applies to one
+axis across the packet. All six window bits and the packet size stay the same. Both
+peers need the updated decoder to display extended positions correctly.
+
+Run `bash tools/dev/bld.sh --tests=fleetdamage` for direct, glancing and missed wheel
+hits, shots, engine-end impacts and damage packet checks on the fleet. In a staged
+driving run, `VIBE_TEST_CRASHFX=1:engine` hits the selected vehicle's engine end.
+
+## Repeated impacts and scrapes
+
+The [impact history](../../src/engine/car_impact.h) tracks the loaded interval in the car's own frame for 0.30 seconds. On the same panel, gaps of up to 0.70 m allow for contact shifting between neighbouring cage points. A strike at the opposite wheel arch can therefore damage that wheel while the first impact is still active. When a contact widens to cover two previous strikes, the stronger peak sets the energy already absorbed. A moving contact can extend its interval without extending the timer.
+
+[Surface marks](../../src/engine/car_damage.cpp) follow the measured width of a blow. Only the original impact adds a local fold. Further samples along the bumper or door scuff the paint. Sliding alone leaves the mounts intact. When the 24 marks are full, a scrape can replace lighter paint wear while the car retains its structural dents. The existing network packet carries these marks.
+
+Run `--tests=repeatdamage,impactfaces,wallslide` to check repeated arch strikes, contact order, a travelling scrape and the visible paint after replication. For a live comparison, use the same saloon and launch speed with `VIBE_TEST_CAR_WALL=510,60,0` for the full wall and `VIBE_TEST_CAR_WALL=510,60,1` for the offset post.
+
+## Slide recovery and wall impacts
+
+[Spin recovery](../../src/engine/tyre_brush.cpp) accounts for the sideways force each tyre is already producing. Opposing forces at the two axles can correct yaw only while both axles have grip. If that leaves the car spinning, the [chassis](../../src/engine/cage_car.cpp) can brake a rolling wheel whose contact force opposes the spin. The controller checks the grip left after cornering, the driver's brake demand, ABS, heat fade and pressure in the diagonal circuit. The impulse slows the car, transfers load and heats the disc. The handbrake and burnout controls still leave the driver in charge of the slide.
+
+With two wheels on a slippery shoulder, ABS reserves some lateral grip on the side that pulls the car off course. The rear tyres reserve a larger fraction as they unload under braking. The handbrake has a separate torque limit based on rear grip and vehicle mass. Both rear brakes together can request about 0.44 g of drag at the nominal wheel radius.
+
+[Wall contacts](../../src/engine/car_impact.h) measure the loaded span across a bumper or along the side in the car's own frame. Strong contacts on the same plane set the endpoints. Repeated samples at one arch and weak scuffs farther down the side cannot move those endpoints. [Damage](../../src/engine/car_damage.cpp) uses the nearest point on that span for cage deformation, wheel damage, alignment, windows and panel mounts. A single post strike keeps a local footprint. The speed into the wall sets crush while speed along it can mark the paint.
+
+When a racing rival loses its engine, the [driver](../../src/game/race.h) lifts off and brakes progressively. The damaged car stays in the simulation for at least 1.5 seconds and until it slows to 2 m/s. Recovery starts after five seconds even if another car keeps pushing it. That time counts toward the six-second repair penalty.
+
+The `[gripreserve]` tests exercise both yaw directions and failed hydraulics. Use `[splitbrake]` for slippery shoulders on either side and `[car_hand]` for handbrake turns. The `[impactfaces]` and `[wallslide]` tests cover rotated cars, broad and narrow strikes, glancing approaches and direct stops. The `[racefield]` tests include recovery during a multi-car crash.
+
+## Cars in the rain
+
+The wheel solver uses the speed of the footprint over the road in both directions along the surface. A car that slides sideways at speed can still ride on a water film. Spinning a tyre at a standstill cannot create that lift. When the wheel leaves the ground, pressure drains at the same rate as at a dry exit. A quick hop therefore retains more lift than a long jump. The existing tyre wear, inflation, load and rain compound rules still apply. The `[wetcar]` tests exercise these transitions and the wet paint response.
+
+Each car carries its own wetness. The shaders receive the eight nearest cars within 300 m. [Paint beads](../../shaders/car_rain.glsl) use part coordinates, and glass uses the original pane coordinates on both sides. The cockpit view reduces the distortion and reflection from drops close to the eye. Fine surface detail fades with pixel size. A car that drives under a roof keeps its film while it dries. Scuffed panels retain more roughness than intact paint under that film. A splash on the car throws a small spray and skips the expanding rings used on the road.
+
 ## Vehicle finishes
 
-The finish travels with each painted part. `cube.frag` chooses the clear coat roughness from the material and the uniform paint tint before applying scratches. Polished solid colours and metallic paint start at 0.06, neutral enamel at 0.13 and dusty work vehicles at 0.24. Matte paint keeps its separate surface. The two Northbank apron cars now use gloss orange and metallic turquoise. The four race bays use satin white, metallic blue, gloss red and metallic gold. Paint colours, car order and network keys stay the same.
+The motion blur pass treats the clear-coated body and its graphics as one surface. It samples along their own velocity and checks the full filter footprint at paint and wheel edges. This prevents the road from dragging a narrow painted stripe into its blur.
+
+On 2026-12-20 the white Comet GT at 190 km/h showed 202 orange pixels outside its splitter in the old pass and zero in the new one. The check compares a 190 × 121 crop starting at (878, 538) against the same view with motion blur off, allowing two pixels around each orange pixel in the reference. Orange means red at least 25 in 8-bit display values, above 1.45 times green and 1.4 times blue. Motion blur took 0.10 and 0.11 ms respectively in one sample of each view at 1440 × 810 output. This is a local check for colour leakage.
+
+The finish travels with each painted part. `cube.frag` chooses the clear coat roughness from the material and the uniform paint tint before applying scratches. Polished solid colours and metallic paint start at 0.06, neutral enamel at 0.13 and dusty work vehicles at 0.24. Matte paint keeps its separate surface.
+
+`northbank::body_finish` selects the finish for each of the 14 Northbank cars. The white #12 is satin. The other cars have a polished coat, including the white #27. `car_paint::livery` gives the stripes, number panels and digits the body's sheen. A solid pigment with material slots `(-6,-13)` requests polished paint even for black or white. Only an albedo slot of `-13` adds metallic flakes. Fire saves each part's tint, fallback colour and both material slots once. Repair restores them separately so graphics and registration plates keep their original materials.
+
+Metallic flake positions and tilts move with the panel. Individual glints fade as a pixel covers several flakes. On curved polished panels the deferred pass estimates the change in surface normal from adjacent paint pixels and broadens the direct sun and lamp highlights. Sharp creases and trim edges are excluded. The reflection ray still uses the original coat roughness.
+
+The paint shader limits the peak of a direct highlight by adding 0.00036 to the squared GGX width. This keeps the peak below the old maximum while allowing a wider highlight to grow monotonically dimmer at its centre. Adding a constant to the denominator had removed energy from very narrow highlights, so small changes in the normal variation could make a highlight widen and brighten together. The `[carpaint]` tests compile the same functions from `car_paint.glsl`, check the peak and integrate the projected distribution over a hemisphere.
 
 `shaders/car_paint.glsl` separates pigment from the clear reflection in the deferred pass. Solid paint has a weak tinted base highlight, and polished metallic paint reflects more light from the flakes. Sun, lamps and the environment use the same coat reflectance. Wear reduces the polish. A reflection ray that misses the scene samples the atmosphere and estimates cloud cover by projecting to the cloud layer and reading the cloud shadow map. This also supplies a sky gradient when traced reflections are disabled. It adds no reflection rays. Geometry hits keep the existing scene lighting and denoising.
 
 On 2026-12-18, six matched parked views at 1920 × 1080 with a 1440 × 810 internal render averaged 1.127 ms before and 1.131 ms after for the deferred lighting pass. These are three post-startup samples per car for cars 1, 2, 4, 5, 42 and 43 on the development PC. They measure this pass in those views only.
+
+On 2026-12-19, the deferred lighting pass at Northbank took 0.82, 0.90 and 0.84 ms before the paint changes and 0.82, 0.90 and 0.85 ms afterwards for the navy saloon, #27 and #12 respectively. These are single samples at frame 182 from matched parked views at 720 × 405 internal resolution and 1440 × 810 output. They give no estimate of timing variation during a race.
+
+For the motion check, the navy saloon coasted east along the Northbank straight at 193–195 km/h. Each run captured frames 276–290 at 1440 × 810. In the boot lid rectangle x=917–968, y=425–442, sum the positive part of Rec. 709 luma minus 100 in 8-bit display values. This measures the bright spot across several pixels even when its centre clips. The standard deviation of this sum divided by its mean went from 7.55% to 3.86%. Mean intensity by this measure rose 11%. These numbers cover one camera angle and one highlight. Deferred lighting at frames 182 and 243 took 0.82 and 0.63 ms before, 0.82 and 0.62 ms after.
 
 ## Tyre smoke after a second skid
 
@@ -170,9 +309,19 @@ Tests: `tests/anim/test_net.cpp` `[car]` (wire form, even motion round a bend at
 - **Grass lies down under a car and comes up behind it** (`grass_raymarch.frag car_press`, scene block `car_press[4]`, `jeep.cpp jeep_grass_press`): the two cars nearest the camera; a blade under one is a tenth of its height, and behind the car it rises again over the stretch driven in the last 1.5 s (25 m at most), swaying as it comes up. The stretch is straight behind where the car faces now. Seen in a test drive: no blades through the car. The blades rising behind it, looked at on 2026-11-24 (straight across the meadow by the highway at 28 km/h, from above and behind: `VIBE_TEST_JEEP=0.3,0 VIBE_TEST_JEEP_AT=1697,930,3.14159 VIBE_TEST_JEEP_ORBIT=0.5,-0.55,10`): a flattened lane the car's width behind it, closing to nothing over about ten metres. One still picture - the sway as they come up was not watched.
 - Checked: a jeep placed by the test hook at `20,120` (inside the castle's colliders) is thrown about - by the build of release 0.2.0 too - and with this build ended under the ground. Placed on open ground inside the home tile (`300,300`, `-200,400`) it stands and drives. A bad place for the test, not a fault of the home tile.
 
+## Tyres and race audio
+
+The driven car has two [tyre voices](../../src/engine/tyre_voice.h). Each axle follows its hardest sliding tyre on pavement. The front has a higher resonance than the rear. A broad scrub begins before skid marks appear. A locked wheel adds a low vibration and wheelspin raises the tone. Wet pavement favours hiss. The road stream handles loose surfaces and suspension bumps. Set `VIBE_NO_TYRE_SQUEAL=1` to silence both tyre voices while keeping the road and wind.
+
+The damage system supplies impact direction, closing speed and sliding speed to the sound mixer. It also reports hard landings. Using the same events for damage and sound keeps a fast scrape from playing an extra crash because the car slowed along the wall.
+
+Local race opponents supply their own crank speed, throttle, gear and clutch. In a pack, each rival within 7 m counts as one nearby car. Its contribution to the count fades to zero by 32 m. A single rival keeps full volume. With five close rivals each engine and its rolling sound play about 4.8 dB lower. This adjustment applies while driving. The player's own sound level stays the same.
+
+Run `--tests=carsnd` to check the engine range, shift response, tyre resonances, wet grip sounds, release to silence and pack levels. For a live recording use `VIBE_TEST_RACE=northbank-comet`, `VIBE_TEST_REALTIME=1`, `VIBE_AUDIO_RECORD=build/trshot/comet.wav` and `VIBE_LOG_OWN_ENGINE=1`. The logged sample counts mark each shift in the recording.
+
 ## Live powertrain audio (2026-12-16)
 
-- The 21 sound sets map to `car_powertrain_sound.h`. In live builds the ten compression-ignition profiles bypass script loading. They schedule pilot and main injection per cylinder and release pressure into a resonant exhaust. Displacement, compression, firing order and resonance are design values. The police car shares the saloon script. Older diesel scripts and baked loops remain for offline use and distance fallback.
+- The sound sets map to `car_powertrain_sound.h`. In live builds the ten compression-ignition profiles bypass script loading. They schedule pilot and main injection per cylinder and release pressure into a resonant exhaust. Displacement, compression, firing order and resonance are design values. The police car shares the saloon script. Older diesel scripts and baked loops remain for offline use and distance fallback.
 - The physics snapshot carries clutch engagement and signed crank load. The cage reports axle torque before the differential split, divided by gearing and peak engine torque. The rigid fallback estimates it from the engine curve and damping. An open clutch lets indicated RPM coast against flywheel inertia through shifts. Above idle, sustained negative load on a closed pedal cuts fuel after 120 ms. A blip, a clutch release or a return toward idle restores firing. See `VIBE_LOG_OWN_ENGINE` for the two inputs.
 - `car_voice.h` tracks turbo speed, plenum pressure and bypass opening. The player's boost button can engage the compressor on any car. Wheel spin and final drive supply shaft frequencies. Gear changes excite the clutch and load reversals excite the casing. These effects do not change torque.
 - The exhaust stream paces the engine thread. Intake and engine bay use independent readers so Doppler differences or a muted secondary source cannot stall the simulation. The three sources use body coordinates from the wheel centres. Ridden streams keep their close gain with reduced positional panning.
@@ -225,7 +374,7 @@ Checked: `VIBE_TEST_WALK=1` (new: the forward key held, the player's place logge
 ## Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day
 
 - **Burnout** (`jeep.cpp jeep_tick` "A BURNOUT", `PhysicsWorld::vehicle_burnout`): handbrake (space) and throttle together from under 3 m/s. The brake then holds the FRONT wheels only (the rear wheels' brake torque is taken away for as long as it lasts), the handbrake is not used, traction control is off, and the rear tyres hold 0.55 of their grip along (the tyre impulse callback) - the rear wheels spin up, the engine goes to its limit, the car stays put. Smoke from the rear wheels is three times as thick, lives 1.7 times as long, bigger puffs (`jeep_marks`, up to 480 puffs). Let go of space with the throttle down: it launches. At speed space is the handbrake as before.
-- **Tyre squeal** (`car_tyre_audio`, `engine/tyre_synth.h`, `ClipID::TyreSqueal`): one source of the spatialiser at the driven car's middle, its level the hardest-sliding tyre on a hard surface (`JeepState::squeal`, from `jeep_marks`' k), pitch rising with it. The sound is made in code (noise through two drifting resonances at ~1050 / 2100 Hz, driven, with a chatter and a scrub hiss; 6 s that loop) and written to `assets/sounds/tyre_squeal.wav` the first time. `VIBE_NO_TYRE_SQUEAL=1`. Set by numbers, not by ear.
+- **Tyre squeal** originally used a single six-second recording for the entire car. See [tyres and race audio](#tyres-and-race-audio) for the current model.
 - **Speed in the view** (`jeep_fov_extra`, added in `world_render.cpp` where the FOV is set, capped at 115): +5 degrees from 54 to 198 km/h, +6 more while the boost pushes; eased in over ~0.3 s, out over ~0.7 s. While boosting the view shakes by about a centimetre (the camera only, not the car). 40 % of it in the seat view. `VIBE_CAR_FOV_SPEED=<deg>`, `VIBE_CAR_FOV_BOOST=<deg>`.
 - **The seat view** (fourth step of the middle mouse button, `cam_mode` 3; `VIBE_TEST_JEEP_VIEW=3`): the eye at the driver's hips + (0, 0.70, -0.10) in the car's frame (`VIBE_COCKPIT_EYE=x,y,z`), looking along the car with its pitch (not its roll: the horizon stays level). The right mouse button turns the head (110 degrees each way, 60 up, 45 down); let go and it comes back in ~0.2 s. The cabin sound (engine through the cabin's low-pass, the rest muffled) and "no rain on the lens" now go with this view; before there was one they went with the near chase view.
 - **The chase view in a roll** (`jeep_after_sim`): `cam_tumble` (0 on the wheels .. 1 rolling or flying: up vector under 0.55-0.85, no wheel down and moving vertically, or turning about a level axis faster than 1.2-3 rad/s; up in 0.1 s, down over 0.6 s). With it the view's heading comes from the way the car moves instead of its nose (which points anywhere in a roll), it swings round after it at 1.2 instead of 4.5 /s, closes on its place at 3.5 instead of 14 /s, and stands 0.9 m further back. The pivot is the car's centre of mass (the body's origin is on its ground line and swung a metre round the centre in a roll). The view goes up over any ground between it and the car (four points along the line), and never under the ground.

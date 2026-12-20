@@ -62,3 +62,4 @@ A rolling chassis stays in contact on a second crossing
 A glancing blow stays on the loaded rails through rebound
 Northbank can start a live V8 after the Apex V12 has produced sound
 Hard braking across a slippery shoulder leaves room to steer
+Delayed countersteer arrests a spin without a second slide across the fleet

@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/car_paint.h"
 #include <array>
 #include <string>
 #include <string_view>
@@ -37,6 +38,11 @@ inline const Entry entries[] = {
 };
 constexpr int bay_count=int(std::size(entries));
 inline bool entrant(int bay) { return bay>=0 && bay<bay_count && bay!=course_bay; }
+inline int body_finish(int bay) {
+    if (bay==0) return car_paint::satin;
+    if (bay>=1 && bay<=course_bay && bay!=2) return car_paint::metallic;
+    return car_paint::solid;
+}
 inline glm::vec2 garage(int bay) { return entries[bay].parking; }
 inline float garage_yaw(int bay) { return entries[bay].nose_out ? 0.f:1.57079633f; }
 
@@ -48,12 +54,12 @@ inline std::array<int,7> field(int bay) {
     return {0,1,bay==coupe_bay ? coupe_bay:2,3,4,5,course_bay};
 }
 constexpr float formula_redline = 12000.f;
+constexpr float gt_redline = 8100.f;
 inline bool is_formula(std::string_view path) {
     return path.substr(path.find_last_of("/\\")+1) == "apex8";
 }
 inline std::string sound_set(const std::string& path) {
-    auto kind=path.substr(path.find_last_of("/\\")+1);
-    if (kind=="comet27") kind="muscle";
+    const auto kind=path.substr(path.find_last_of("/\\")+1);
     return "assets/sounds/engines/"+kind+".txt";
 }
 
@@ -80,7 +86,7 @@ template<class Tune> void race_tune(Tune& t,bool open) {
     if (open) t.gears={3.08f,2.38f,1.92f,1.60f,1.36f,1.16f,1.00f};
     else t.gears={2.91f,2.13f,1.67f,1.36f,1.14f,.96f};
     t.engine_torque=open ? 450.f:605.f;
-    t.engine_max_rpm=open ? formula_redline:8100.f;
+    t.engine_max_rpm=open ? formula_redline:gt_redline;
     t.engine_idle_rpm=open ? 1950.f:1250.f;
     t.engine_inertia=open ? .115f:.17f;
     t.torque_peak=open ? .73f:.64f;

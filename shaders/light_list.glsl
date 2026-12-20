@@ -56,6 +56,7 @@ layout(set = VL_SET, binding = VL_BINDING, std430) readonly buffer VibeLights { 
 #define VL_FLAG_SPRITE 16
 #define VL_FLAG_FINE   32      // a set light over small things (a story's key and fill): its shadow ray starts 8 mm off the surface, not 6 cm
 #define VL_FLAG_MATTE  64      // a set light from behind its subject: no highlight (deferred_lighting.frag)
+#define VL_FLAG_FIRE  128      // the luminous part of a flame (fire_shadow.glsl)
 
 bool vl_on() { return (scene.lp_flags.x & 16) != 0 && scene.lp_flags.y > 0; }
 int  vl_region() { return scene.lp_flags.w; }

@@ -12,6 +12,7 @@
 // per wet pixel). The light tree is walked as a range query, every leaf in reach shaded exactly
 // (at most 16, 96 nodes); without it the grid cell's list; without the list the 24 lamp slots.
 // Needs scene_ubo.glsl and light_list.glsl first.
+#include "fire_reflection.glsl"
 
 float rl_hg(float c, float g) {
     float g2 = g * g;
@@ -54,6 +55,11 @@ int rl_rays = 0;
 vec3 rl_one(VlLight L, int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec3 ta, vec3 ts, vec2 aa) {
     int fl = vl_flags(L);
     if ((fl & (VL_FLAG_SKIP | VL_FLAG_SPRITE)) != 0) return vec3(0.0);      // (sprites - lit windows, signs - light no rain)
+#ifdef RL_ROAD_FIRE
+    // The mesh road uses the flame's fractional visibility from the
+    // direct pass. Do not add a second, point-sized reflection here.
+    if ((fl & VL_FLAG_FIRE) != 0) return vec3(0.0);
+#endif
     vec3 ld; float d;
     vec3 c = vl_at(L, p, ld, d);
     if (dot(c, c) <= 1e-12) return vec3(0.0);
@@ -77,9 +83,11 @@ vec3 rl_one(VlLight L, int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec3 ta, vec3 
 #ifdef RL_SHADOW
     if ((fl & VL_FLAG_SHADOW) != 0 && rl_rays < RL_SHADOW && dot(c, vec3(0.2126, 0.7152, 0.0722)) > 0.002) {
         ++rl_rays;
-        c *= rl_visible(p, L.pos_reach.xyz, L.col_size.w);
+        c *= rl_visible(p, L.pos_reach.xyz, (fl & VL_FLAG_FIRE) != 0 ? 0.0 : L.col_size.w);
     }
 #endif
+    if (mode == 1 && (fl & VL_FLAG_FIRE) != 0)
+        aa = fire_reflection_width(aa, L.col_size.w / max(0.05, d), dot(n, v));
     return c * rl_lobe(mode, ld, rd, n, v, ta, ts, aa);
 }
 

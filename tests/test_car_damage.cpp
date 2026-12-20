@@ -85,6 +85,51 @@ TEST_CASE("Wheel repairs keep disc heat and only a tyre change clears punctures"
     CHECK(std::string_view(wheel_fault(s,0).part)=="OFF");
 }
 
+TEST_CASE("Engine fires cut power as they grow and early water can save the motor", "[car_damage][fleetdamage][fire][live]") {
+    State s;
+    s.reset(make());
+    CHECK(s.fire_health_limit()==1.f);
+    REQUIRE(start_fire(s,3.f));
+    CHECK(s.fire_health_limit()==1.f);
+    CHECK_FALSE(s.cool_engine_fire(0.f));
+    auto smoke=s;
+    REQUIRE(smoke.cool_engine_fire(1.f));
+    CHECK(smoke.fire_health_limit()==1.f);
+    vibe::live::age_fire(s,7);
+    REQUIRE(s.fire_health_limit()==Catch::Approx(.5f));
+    auto rescued=s;
+    rescued.flat=0x9;
+    REQUIRE(rescued.cool_engine_fire(5.f));
+    const auto saved=rescued.fire_health_limit();
+    CHECK(saved>=.5f);
+    CHECK(saved<.57f);
+    rescued.cool_engine_fire(200.f);
+    vibe::live::age_fire(rescued,1000);
+    CHECK(rescued.fire_health_limit()==saved);
+    auto bytes=encode(rescued,6);
+    State copy;
+    copy.reset(make());
+    uint8_t id=0;
+    REQUIRE(decode(bytes.data(),bytes.size(),id,copy));
+    CHECK(copy.flat==0x9);
+    CHECK(copy.fire_health_limit()==saved);
+    copy.reset(make());
+    CHECK(copy.fire_saved==0);
+    CHECK(copy.fire_health_limit()==1.f);
+    vibe::live::Writer out;
+    vibe::live::damage_fields(out,rescued);
+    vibe::live::Reader in(out.bytes);
+    vibe::live::damage_fields(in,copy);
+    in.end();
+    CHECK(copy.flat==0x9);
+    CHECK(copy.fire_health_limit()==saved);
+    vibe::live::age_fire(s,4);
+    CHECK(s.fire_health_limit()==0.f);
+    s.cool_engine_fire(200.f);
+    vibe::live::age_fire(s,1000);
+    CHECK(s.fire_health_limit()==0.f);
+}
+
 TEST_CASE("a fuel fire can burn through offline without replaying the blast", "[car_damage][live]") {
     State s;
     s.reset(make());
@@ -276,6 +321,114 @@ TEST_CASE("a touch does not dent; a scrape scratches", "[car_damage]") {
     CHECK(s.marks.size() <= size_t(kMaxMarks));
 }
 
+TEST_CASE("A sliding wall leaves a trail without wearing through the mirror mount", "[car_damage][wallslide][repeatdamage]") {
+    State s;
+    s.reset(make());
+    const auto pc=pieces();
+    const glm::vec3 normal(1,0,0);
+    auto scrape=[&](float z) { return hit(s,pc,{-.92f,1.f,z},normal,.4f,29.f); };
+    for (int i=0;i<80;++i) CHECK(scrape(-.6f)==0);
+    CHECK(s.hp[kMirrorL]==piece_hp(kMirrorL));
+    REQUIRE(s.marks.size()==1);
+    const auto revision=s.gen;
+    scrape(-.6f);
+    CHECK(s.gen==revision);
+    for (int i=1;i<=40;++i) scrape(-.6f+.045f*i);
+    REQUIRE(s.marks.size()>2);
+    CHECK(s.marks.front().p.z==Catch::Approx(-.6f));
+    CHECK(s.marks.back().p.z>.85f);
+    CHECK(max_displacement(s.cage)==0);
+    CHECK(s.lost==0);
+    for (const auto& m:s.marks) CHECK(m.dent==0);
+    // A real strike after the rub can still snap the attachment.
+    CHECK((hit(s,pc,{-.92f,1.f,-.6f},normal,7.f,29.f)&(1u<<kMirrorL))!=0);
+}
+
+TEST_CASE("Scratches and small scorches cannot reshape an earlier fold", "[car_damage][repeatdamage]") {
+    State s;
+    s.reset(make());
+    const glm::vec3 point(.9f,.75f,.2f),inward(-1,0,0);
+    hit(s,{},point,inward,14.f,0.f);
+    REQUIRE(s.marks.size()==1);
+    const Mark crease=s.marks.front();
+    for (int i=0;i<70;++i) hit(s,{},point+glm::vec3(0,0,.1f),inward,0.f,30.f);
+    shot(s,{},point,inward);
+    REQUIRE(s.marks.size()==1);
+    CHECK(s.marks.front().p==crease.p);
+    CHECK(s.marks.front().r==crease.r);
+    CHECK(s.marks.front().dent==crease.dent);
+    CHECK(s.marks.front().scratch>crease.scratch);
+    // Reversing the order keeps the dent at the blow, too.
+    s.reset(make());
+    hit(s,{},point+glm::vec3(0,0,.1f),inward,0.f,30.f);
+    hit(s,{},point,inward,14.f,0.f);
+    REQUIRE(s.marks.size()==1);
+    CHECK(s.marks.front().p==point);
+    CHECK(s.marks.front().dent==crease.dent);
+}
+
+TEST_CASE("The paint follows the loaded span without duplicating crush", "[car_damage][repeatdamage][impactfaces]") {
+    for (bool side:{true,false}) {
+        const glm::vec3 centre=side ? glm::vec3(.9f,.6f,0):glm::vec3(0,.6f,-2.2f);
+        const glm::vec3 along=side ? glm::vec3(0,0,1):glm::vec3(1,0,0);
+        const glm::vec3 inward=side ? glm::vec3(-1,0,0):glm::vec3(0,0,1);
+        const float reach=side ? 1.4f:.8f;
+        State wall,post;
+        wall.reset(make());
+        post.reset(make());
+        hit(wall,{},centre,inward,11,6,1,true,reach);
+        hit(post,{},centre,inward,11,6);
+        REQUIRE(post.marks.size()==1);
+        REQUIRE(wall.marks.size()>1);
+        CHECK(wall.marks[0].dent==post.marks[0].dent);
+        for (size_t i=1;i<wall.marks.size();++i) CHECK(wall.marks[i].dent==0);
+        const auto packet=encode(wall,2);
+        State replica;
+        replica.reset(make());
+        uint8_t id=0;
+        REQUIRE(decode(packet.data(),packet.size(),id,replica));
+        auto paint=[&](const State& state,float offset) {
+            glm::vec3 pos,normal;
+            float scratch=0;
+            deform(state,{},{},{},centre+along*offset,-inward,pos,normal,scratch);
+            return scratch;
+        };
+        for (float end:{-reach,reach}) {
+            CHECK(paint(post,end)==0.f);
+            CHECK(paint(wall,end)>.5f);
+            CHECK(paint(replica,end)>.5f);
+        }
+        for (int i=-10;i<=10;++i) {
+            const float offset=reach*float(i)*.1f;
+            CHECK(paint(wall,offset)>.5f);
+            CHECK(paint(replica,offset)>.5f);
+        }
+    }
+}
+
+TEST_CASE("Full mark storage keeps structural dents ahead of paint wear", "[car_damage][repeatdamage]") {
+    State s;
+    s.reset(make());
+    Mark dent;
+    dent.p={0,.6f,-2};
+    dent.dent=.12f;
+    dent.r=.6f;
+    s.marks.assign(kMaxMarks,dent);
+    const auto old=s.marks;
+    hit(s,{}, {.9f,.4f,.5f},{-1,0,0},0,40);
+    CHECK(s.marks==old);
+    CHECK(s.gen==0);
+    shot(s,{}, {.9f,.4f,.5f},{-1,0,0});
+    CHECK(s.marks==old);
+    s.marks.back().dent=0;
+    s.marks.back().scratch=1;
+    hit(s,{}, {.9f,.4f,.5f},{-1,0,0},8,0);
+    REQUIRE(s.marks.size()==kMaxMarks);
+    CHECK(s.marks.back().dent>0);
+    CHECK(s.marks.back().p.x==.9f);
+    CHECK(s.marks.front()==dent);
+}
+
 TEST_CASE("pieces lose hit points by the blows near them and come off", "[car_damage]") {
     State s; s.reset(make());
     const Pieces pc = pieces();
@@ -387,6 +540,43 @@ TEST_CASE("Driver handover keeps the tyre profile and flat spot in a full damage
         CHECK(std::abs(h.lower-.56f)<.04f);
         h.parked(60);
         CHECK(h.carcass<73);
+    }
+}
+
+TEST_CASE("Long and tall vehicles keep their marks and window bits in the damage packet", "[car_damage][fleetdamage]") {
+    State a;
+    a.reset(make());
+    a.windows=0x3f;
+    a.marks.resize(kMaxMarks);
+    for (auto& m:a.marks) m.p={.875f,1.25f,2.5f};
+    const auto compact=encode(a,1);
+    REQUIRE(compact[6]==0x3f);
+    const auto first=compact.size()-11*kMaxMarks-(11+4*kWindows+4);
+    CHECK(compact[first]==35);
+    CHECK(compact[first+1]==50);
+    CHECK(compact[first+2]==100);
+    for (int axes:{0,1,2,3}) {
+        CAPTURE(axes);
+        auto& m=a.marks.front();
+        m.p={.875f,(axes&1) ? 4.12f:1.25f,(axes&2) ? -6.48f:2.5f};
+        a.marks.back().p={-.875f,m.p.y,-m.p.z};
+        const auto packet=encode(a,1);
+        CHECK(packet.size()==compact.size());
+        CHECK(packet[6]==(0x3f|(axes<<6)));
+        State copy;
+        copy.reset(make());
+        uint8_t id=0;
+        REQUIRE(decode(packet.data(),packet.size(),id,copy));
+        CHECK(copy.windows==0x3f);
+        REQUIRE(copy.marks.size()==kMaxMarks);
+        for (size_t i=0;i<copy.marks.size();++i) {
+            const auto delta=glm::abs(a.marks[i].p-copy.marks[i].p);
+            CHECK(delta.x<=.0126f);
+            CHECK(delta.y<=.0251f);
+            CHECK(delta.z<=.0313f);
+        }
+        REQUIRE(decode(compact.data(),compact.size(),id,copy));
+        CHECK(copy.marks.front().p==glm::vec3(.875f,1.25f,2.5f));
     }
 }
 

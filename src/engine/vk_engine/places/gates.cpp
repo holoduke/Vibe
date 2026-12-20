@@ -20,6 +20,9 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/jeep.h"
+#include "engine/vk_engine/state/car_damage.h"
+#include "engine/prop_break.h"
+#include "engine/gpu_particles.h"
 #include "engine/airfield.h"
 #include "engine/highway.h"
 #include "engine/northbank_parking.h"
@@ -31,6 +34,7 @@
 #include "npc/vehicle_space.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -54,13 +58,18 @@ struct Bar {
     float     yaw = 0.0f;
     bool      barred = false;
     bool      paddock = false;
-    bool stops_car() const { return paddock && g.up < .75f; }
+    bool clear = false;
+    bool stops_car() const { return paddock && !clear && g.st!=npc::GateBarrier::Broken && g.up<.75f; }
+    size_t part=0;              // scanner parts can separate two sets of arms
+    float length=3.3f;
+    uint32_t body=0, ground=0;
+    glm::mat4 loose{1.f};
     int       last = -1;
 };
 struct Scan { int first = -1, second = -1; glm::mat4 at{1.0f}; size_t parts = 0; };      // parts: ring, red, green
 struct Gates {
     bool tower = false, site = false, field = false, power = false, circuit = false;
-    std::vector<Bar> bars;       // bar k's parts: gate_parts_[3k] the boom, [3k+1] the red lamp, [3k+2] the green one
+    std::vector<Bar> bars;       // each boom is followed by its red and green lamps
     std::vector<Scan> scans;
 };
 Gates& GS() { static Gates g; return g; }
@@ -98,6 +107,11 @@ void VulkanEngine::gates_setup() {
         const glm::vec2 r(-g.dir.y, g.dir.x), bp = g.at + r * 0.3f;
         b.bar = glm::vec3(bp.x, people_ground(bp.x, bp.y), bp.y);
         b.yaw = std::atan2(g.dir.x, -g.dir.y);
+        b.part=gate_parts_.size();
+        const std::string_view path=boom;
+        if (path.ends_with("boom_long.mesh")) b.length=5.8f;
+        if (path.ends_with("boom_mid.mesh")) b.length=5.4f;
+        if (path.ends_with("boom_staff.mesh")) b.length=4.f;
         G.bars.push_back(b);
         srv_world().gates.push_back({ g, name, b.bar, b.yaw, false });      // (the same list, for the server module: boom k is boom k)
         gate_parts_.push_back(placed(load(boom), hinge, 8.0f));
@@ -238,16 +252,110 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
     for (size_t k = 0; k < G.bars.size(); ++k) {
         Bar& b = G.bars[k];
         const bool stopped = b.stops_car();
+        const float was_up=b.g.up;
         if (k < W.gates.size()) { b.g = W.gates[k].g; b.barred = W.gates[k].barred; }
+        // A fast approach needs to reach the arm before its stop box can
+        // stop the car. Only remove that box here. The server still tests
+        // the actual crossing, so braking short leaves the arm intact.
+        if (b.paddock) {
+            bool clear=false;
+            if (jeep_ && jeep_->spawned && jeep_->posed) {
+                const auto& J=*jeep_;
+                float hw,z0,z1; J.body_box(hw,z0,z1);
+                const glm::vec3 p(J.st.body*glm::vec4(0,0,.5f*(z0+z1),1));
+                const float along=glm::dot(glm::vec2(p.x,p.z)-b.g.at,b.g.dir);
+                const auto velocity=J.st.velocity;
+                const float speed=glm::dot(glm::vec2(velocity.x,velocity.z),b.g.dir);
+                const float side=std::abs(p.x-b.bar.x);
+                const float gap=std::abs(along)-.5f*(z1-z0);
+                if (side<b.g.half_w+hw+1.f)
+                    clear=(gap<2.1f && b.clear) ||
+                          (gap<3.f+prop_break::clear_reach(std::abs(speed)) && along*speed<0 &&
+                           std::abs(speed)>=npc::kGateBreakSpeed);
+            }
+            b.clear=clear;
+        }
         // The vehicle caches nearby boxes across frames. Refresh only at
         // the clearance threshold, including when a remote host opens it.
         if (b.stops_car() != stopped || (b.last < 0 && b.paddock))
             for (JeepState* car : jeep_all_) if (car) car->obst_sig = ~size_t(0);
-        b.last = int(b.g.st);
-        // the boom: 84 degrees up, eased at both ends
-        const float u = b.g.up * b.g.up * (3.0f - 2.0f * b.g.up);
-        const glm::mat4 M = b.hinge * glm::rotate(glm::mat4(1.0f), -glm::radians(84.0f) * u, glm::vec3(1.0f, 0.0f, 0.0f));
-        if (3 * k < gate_parts_.size()) for (CastleMeshGpu& p : gate_parts_[3 * k]) { p.xf_prev = p.xf; p.xf = M; }
+        const bool broken=b.g.st==npc::GateBarrier::Broken;
+        const bool just_broke=broken && b.last!=npc::GateBarrier::Broken;
+        b.last=int(b.g.st);
+        const float lift=broken ? was_up:b.g.up;
+        const float u=lift*lift*(3.f-2.f*lift);
+        glm::mat4 M=glm::rotate(b.hinge,-glm::radians(84.f)*u,glm::vec3(1,0,0));
+        if (just_broke) {
+            const auto travel=glm::vec3(b.g.dir.x,0,b.g.dir.y)*(b.g.strike<0.f ? -1.f:1.f);
+            const auto span=glm::vec3(b.hinge[2]);
+            const auto hinge=glm::vec3(b.hinge[3]);
+            const float speed=std::abs(b.g.strike);
+            const auto kind=prop_break::Kind::Boom;
+            // A late join sees the fallen arm without replaying the impact.
+            b.loose=b.hinge;
+            b.loose[3]=glm::vec4(hinge+travel*2.f,1.f);
+            b.loose[3].y=b.bar.y+.1f;
+            if (physics_ && b.g.t<.75f) {
+                const float mass=jeep_ ? std::max(300.f,jeep_->tune.mass):1500.f;
+                const auto hit=prop_break::car_strike(kind,mass,speed);
+                const float throw_speed=std::min(16.f,.68f*hit.piece_v);
+                const glm::vec3 vel=travel*throw_speed+glm::vec3(0,1.4f+.13f*throw_speed,0);
+                const auto spin=glm::cross(span,travel)*std::min(8.f,throw_speed*1.6f/b.length)+travel*2.7f;
+                const PhysicsWorld::StaticBox boxes[]={
+                    {{0,0,b.length*.5f},{.05f,.055f,b.length*.5f}},
+                    {{0,0,-.2f},{.085f,.09f,.2f}}};
+                b.body=physics_->add_debris_compound(boxes,2,hinge+travel*.24f,glm::quat_cast(glm::mat3(M)),
+                    prop_break::spec(kind).mass,vel,spin);
+                if (b.body && (std::abs(hinge.x)>1000 || std::abs(hinge.z)>1000)) {
+                    // The gate can be outside the persistent physics tile.
+                    constexpr int n=16;
+                    constexpr float cell=2.f;
+                    const auto mid=hinge+span*(.5f*b.length)+vel*.55f;
+                    const auto org=glm::vec2(mid.x,mid.z)-glm::vec2(.5f*cell*(n-1));
+                    float h[n*n];
+                    for (int z=0;z<n;++z) for (int x=0;x<n;++x)
+                        h[z*n+x]=sample_terrain_height(org.x+x*cell,org.y+z*cell);
+                    b.ground=physics_->add_ground_patch(h,n,org,cell);
+                }
+                if (b.body) b.loose=M;
+                if (jeep_ && jeep_->spawned && jeep_->posed) {
+                    const auto centre=glm::vec3(jeep_->st.body[3]);
+                    const auto point=hinge+span*std::clamp(glm::dot(centre-hinge,span),.1f,b.length);
+                    const float approach=glm::dot(jeep_->st.velocity,travel);
+                    if (glm::distance(centre,point)<8.f && approach>npc::kGateBreakSpeed*.6f &&
+                        (dt<0.f || (npc::vs_index(b.g.striker)<jeep_all_.size() && jeep_all_[npc::vs_index(b.g.striker)]==jeep_))) {
+                        physics_->vehicle_impulse(-travel*(mass*(speed-hit.car_v)),point);
+                        if (cdmg_) {
+                            cdmg_->struck_t=.2f;
+                            if (cdmg_->bangs.size()<32) cdmg_->bangs.push_back({point,std::min(8.f,2.f+.14f*speed),0.f});
+                            if (hit.dent_speed>1.5f) cdmg_->hit(*jeep_,point,travel,hit.dent_speed,0.f,"gate arm");
+                        }
+                    }
+                }
+                if (gpup::on()) {
+                    gpup::Burst bits; bits.kind=gpup::Debris; bits.count=20; bits.pos=hinge;
+                    bits.vel=vel*.45f; bits.cone=1.2f; bits.speed_jit=.7f; bits.size=.024f;
+                    bits.size_jit=.65f; bits.life=1.5f; bits.color={.72f,.66f,.55f}; bits.floor_y=b.bar.y;
+                    gpup::emit(bits);
+                }
+                if (lg) log::infof("[gates] %s arm freed at %.1f m/s, debris %u",b.name,double(speed),b.body);
+            }
+        }
+        if (b.body && physics_) {
+            glm::mat4 pose(1.f);
+            if (physics_->get_body_world_matrix(b.body,pose)) b.loose=pose;
+            if (!broken || b.g.t>10.f || (b.g.t>.5f && !physics_->is_body_active(b.body))) {
+                physics_->remove_body(b.body); b.body=0;
+                if (b.ground) { physics_->remove_body(b.ground); b.ground=0; }
+            }
+        }
+        if (broken) M=b.loose;
+        if (b.part<gate_parts_.size()) for (auto& p:gate_parts_[b.part]) {
+            p.xf_prev=p.xf; p.xf=M;
+            const auto centre=glm::vec3(M[3])+glm::vec3(M[2])*(b.length*.5f);
+            p.bmin=centre-glm::vec3(.5f*b.length+.6f);
+            p.bmax=centre+glm::vec3(.5f*b.length+.6f);
+        }
     }
     // the scanner's plane of light: along the car and back, twice, while the second boom checks it
     for (const Scan& sc : G.scans) {
@@ -274,22 +382,24 @@ void VulkanEngine::gates_obstacles(std::vector<npc::Obstacle>& obs) const {
 void VulkanEngine::gates_parts(std::vector<const CastleMeshGpu*>& out) const {
     const Gates& G = GS();
     const glm::vec3 eye = player_.eye_position();
-    for (size_t k = 0; k < G.bars.size() && 3 * k + 2 < gate_parts_.size(); ++k) {
-        const Bar& b = G.bars[k];
+    for (const Bar& b:G.bars) {
+        if (b.part+2>=gate_parts_.size()) continue;
         if (glm::distance(b.bar, eye) > 700.0f) continue;
-        for (const CastleMeshGpu& g : gate_parts_[3 * k]) out.push_back(&g);
-        for (const CastleMeshGpu& g : gate_parts_[3 * k + (b.g.green() ? 2 : 1)]) out.push_back(&g);
+        for (const auto& g:gate_parts_[b.part]) out.push_back(&g);
+        if (b.g.st!=npc::GateBarrier::Broken)
+            for (const auto& g:gate_parts_[b.part+(b.g.green() ? 2:1)]) out.push_back(&g);
     }
     for (const Scan& sc : G.scans) {
         if (sc.parts + 2 >= gate_parts_.size() || glm::distance(glm::vec3(sc.at[3]), eye) > 900.0f) continue;
         const npc::GateBarrier& g = G.bars[size_t(sc.second)].g;
+        if (g.st==npc::GateBarrier::Broken) continue;
         if (g.st == npc::GateBarrier::Check) for (const CastleMeshGpu& p : gate_parts_[sc.parts]) out.push_back(&p);
         for (const CastleMeshGpu& p : gate_parts_[sc.parts + (g.green() ? 2 : 1)]) out.push_back(&p);
     }
 }
 
 
-// (net_audit.cpp, VIBE_LOG_NET) each boom: its state (0 down, 1 checking, 2 rising, 3 up, 4 falling) and how far up
+// (net_audit.cpp, VIBE_LOG_NET) each boom: its state (0 down, 1 checking, 2 rising, 3 up, 4 falling, 5 broken) and how far up
 std::string gates_audit() {
     const Gates& G = GS();
     std::string o = std::to_string(G.bars.size()) + ":";

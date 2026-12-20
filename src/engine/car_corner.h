@@ -35,9 +35,72 @@ inline glm::vec3 hub_shift(glm::vec3 bend,float radius) {
     return glm::vec3(bend.x,0,bend.z)*(.30f*radius);
 }
 
+// Transient state on the rotating tread. A parked wheel neither packs
+// grit nor cleans itself. Use distance rather than frame count so a
+// slow run through a bed leaves the same dirt at the exit.
+struct TreadSurface {
+    float dirt=0, lift=0, flash=0;
+    // Pressure under the contact patch dissipates as soon as the tyre
+    // leaves the ground. Keep dirt and tread temperature through a hop.
+    void drain(float seconds) {
+        if (lift<=0 || seconds<=0) return;
+        lift*=std::exp(-9.f*seconds);
+        if (lift<.00001f) lift=0;
+    }
+    // Surface rubber responds to sliding power in a fraction of a
+    // second. The bulk tread and carcass cool much more slowly.
+    void scrub_heat(float dt,float work_per_load) {
+        if (dt<=0) return;
+        const float target=glm::smoothstep(1.6f,12.f,work_per_load/dt);
+        if (target==0 && flash==0) return;
+        flash+=(target-flash)*(1.f-std::exp(-dt*(target>flash ? 4.5f:1.75f)));
+        if (flash<.00001f) flash=0;
+    }
+    float step(float dt,float loose,float wet,float speed,float roll,float lateral,float load,float water_grip) {
+        if (load<=0) { drain(dt); return 1.f; }
+        if (dt<=0) return 1.f;
+        const float scrub=std::abs(lateral)+std::abs(roll-speed);
+        const float distance=dt*(std::abs(roll)+.45f*std::min(60.f,scrub));
+        if (loose>0 || dirt>0) {
+            const float target=std::clamp(loose,0.f,1.f);
+            const float clean=.032f+.018f*wet+.042f*std::min(1.f,scrub/6.f);
+            const float rate=target>dirt ? .33f:clean;
+            dirt+=(target-dirt)*(1.f-std::exp(-rate*distance*std::clamp(load,.25f,1.35f)));
+            if (dirt<.0001f) dirt=0;
+        }
+        // Water takes time to build pressure and drain from the contact
+        // patch. Keep the low-speed wet friction loss instantaneous.
+        const float damp=1.f-.09f*std::clamp(wet,0.f,1.f);
+        const float target=std::max(0.f,damp-water_grip);
+        if (target>0 || lift>0) {
+            lift+=(target-lift)*(1.f-std::exp(-dt*(target>lift ? 16.f:9.f)));
+            if (lift<.00001f) lift=0;
+        }
+        const float coating=dirt*(1.f-std::clamp(loose,0.f,1.f));
+        return std::max(.12f,damp-lift)*(1.f-coating*(.20f+.10f*wet));
+    }
+};
+
 // Normalised damage at a single hub. Common motion of both pickups
 // cancels before loading a spring, damper or steering joint.
 struct Corner : WheelHistory {
+    TreadSurface surface{};
+    float contact_grip(float dt,float loose,float depth,float forward,float roll,float lateral,float loading) {
+        // Water enters the footprint along the wheel's path over the
+        // ground, even during a broadside skid or a locked-wheel slide.
+        const float travel=depth>0 ? std::sqrt(forward*forward+lateral*lateral):0.f;
+        return surface.step(dt,loose,depth,forward,roll,lateral,loading,water_grip(depth,travel,loading));
+    }
+    void replace_tyre(float inflation=1.f) {
+        WheelHistory::replace_tyre(inflation);
+        surface={};
+    }
+    void parked(float seconds,bool punctured=false,float cold_pressure=1.f) {
+        WheelHistory::parked(seconds,punctured,cold_pressure);
+        if (seconds<=0) return;
+        surface.scrub_heat(seconds,0);
+        surface.drain(seconds);
+    }
     float spring=0,damper=0,tie=0,rim=0,brake=0;
     // Disc temperature in Celsius. Integrate the rotational work
     // actually removed by the brake, excluding rolling resistance. A locked
@@ -58,10 +121,14 @@ struct Corner : WheelHistory {
     static float spin_work(float inertia,float before,float after) {
         return .5f*inertia*std::max(0.f,before*before-after*after);
     }
+    void add_brake_work(float joules,float capacity) {
+        disc=std::clamp(disc+joules/std::max(1000.f,capacity),24.f,970.f);
+    }
     void brake_heat(float dt,float speed,float inertia,float before,float after,float share,float capacity) {
         const float work=spin_work(inertia,before,after)*std::clamp(share,0.f,1.f);
         const float cooling=dt*(.006f+.00054f*std::abs(speed));
-        disc=std::clamp(24.f+(disc-24.f)*std::max(0.f,1.f-cooling)+work/std::max(1000.f,capacity),24.f,970.f);
+        disc=24.f+(disc-24.f)*std::max(0.f,1.f-cooling);
+        add_brake_work(work,capacity);
     }
     float toe=0,toe_rate=0;
     bool seeded=false;
@@ -187,11 +254,28 @@ struct Corner : WheelHistory {
         strut=1.f-(1.f-strut)*std::exp(-work/budget);
     }
 
+    // Work removed by a sliding tyre against rubber or sheet metal.
+    // A positive side points towards the outside shoulder of this wheel.
+    // Heat the whole tread for a flat contact and concentrate the same
+    // heat in one band for a side rub. The rim takes normal work separately.
+    void contact_rub(float work,float load,float side) {
+        if (!(work>0 && load>0)) return;
+        const float scuff=work/std::max(load,500.f);
+        const float shoulder=glm::smoothstep(.20f,.90f,std::abs(side));
+        const float heat=.65f*scuff;
+        tread=std::min(235.f,tread+heat);
+        inner=std::clamp(inner+heat*shoulder*(side<0 ? 2.f:-1.f),-60.f,60.f);
+        outer=std::clamp(outer+heat*shoulder*(side>0 ? 2.f:-1.f),-60.f,60.f);
+        wear=std::min(1.f,wear+scuff*(.004f+.012f*shoulder));
+        if (wear>=1.f) failures|=burst;
+    }
+
     // Heat is generated by dissipated slip work, never by wheel rpm alone.
     // More rubber on a high-load tyre gives it greater thermal capacity.
     void advance(float dt,float work,float nominal_load,float speed,bool punctured,float inflation=1.f,
                  float lean=0,float load_ratio=0,float rub_work=0) {
         const float per_load=std::clamp(work/std::max(500.f,nominal_load),0.f,80.f*dt);
+        surface.scrub_heat(dt,per_load);
         const float flex=std::min(70.f,std::abs(speed))*std::clamp(load_ratio,0.f,2.f)*dt;
         // Arch friction heats the outer band. Its work follows wheel spin
         // even in the air, and is zero for a locked wheel sliding on the road.
@@ -217,11 +301,22 @@ struct Corner : WheelHistory {
             std::min(1.2f,inflation+.18f*glm::smoothstep(32.f,112.f,.7f*carcass+.3f*tread));
         pressure+=std::clamp(target-pressure,-5.72f*dt,.25f*dt);
     }
-    float traction() const {
-        const float warm=glm::smoothstep(50.f,80.f,tread);
-        const float fade=glm::smoothstep(100.f,185.f,.55f*tread+.45f*std::max({band(0),band(1),band(2)}));
-        const float rubber=1.f+.035f*warm-.31f*fade-.23f*glm::smoothstep(.05f,1.f,wear);
-        return rubber*(1.f-.36f*std::max(0.f,1.f-pressure)-.19f*deflation()-.085f*std::max(0.f,pressure-1.f));
+    float traction(float lean=0) const {
+        // Use the same distribution as the heat input. For example a
+        // hot outer shoulder matters most while it carries the corner.
+        const auto compound=[](float temp) {
+            return .035f*glm::smoothstep(50.f,80.f,temp)-.31f*glm::smoothstep(100.f,185.f,temp);
+        };
+        float thermal=compound(tread);
+        if (inner!=0 || outer!=0) {
+            const float bias=std::clamp(lean*6.f,-.62f,.62f);
+            const float crown=std::clamp((pressure-1.f)*.95f,-.28f,.22f);
+            thermal=((1+bias-crown)*compound(band(0))+(1+2*crown)*compound(band(1))
+                    +(1-bias-crown)*compound(band(2)))/3.f;
+        }
+        const float rubber=1.f+thermal-.23f*glm::smoothstep(.05f,1.f,wear);
+        return rubber*(1.f-.36f*std::max(0.f,1.f-pressure)-.19f*deflation()-.085f*std::max(0.f,pressure-1.f))
+                     *(1.f-.055f*surface.flash);
     }
     // A disconnected tie rod allows the knuckle to trail the local
     // direction of motion. Clamp both the stop and the speed of rotation.

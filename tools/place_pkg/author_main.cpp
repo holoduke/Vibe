@@ -690,7 +690,8 @@ void dirt_track() {
     // ---- the ground: the tiles
     {
         region::Store store;
-        store.local_dir = "assets/regions";
+        // Keep a staged track export and its height tiles together.
+        store.local_dir = (std::filesystem::path(g_out).parent_path() / "regions").generic_string();
         const glm::vec4 b = T->box;
         const glm::dvec2 c(0.5 * double(b.x + b.z), 0.5 * double(b.y + b.w));
         const double radius = 0.5 * std::sqrt(double(b.z - b.x) * double(b.z - b.x) + double(b.w - b.y) * double(b.w - b.y)) + 20.0;
@@ -900,18 +901,18 @@ void dirt_track() {
         // (a cluster of loose things - pallets, crates, drums, cones, bales - or a piece of the dressing)
         if (std::vector<track_dress::Thing> cl; track_dress::cluster(pr, cl)) { for (const auto& th : cl) place(th, along); ++props; continue; }
         if (kit.find(pr.kind) == kit.end()) continue;
-        if (pr.kind == "tent") {        // (an awning: open under its canvas - its four legs are what is solid)
-            const glm::vec3 b = put(along, pr.kind, pr.p, f, false, 0.10f);
-            const glm::vec2 r(-f.y, f.x);
-            for (float gx : { -3.0f, 3.0f }) for (float gz : { -2.0f, 2.0f }) { const glm::vec2 q = pr.p + f * gx + r * gz; P.box(glm::vec3(q.x - 0.08f, b.y - 0.3f, q.y - 0.08f), glm::vec3(q.x + 0.08f, b.y + 2.3f, q.y + 0.08f)); }
-            ++props; continue;
-        }
+        if (pr.kind == "tent") { ++props; continue; }
         if (pr.kind != "flag" && pr.kind != "catchf") guard_pts.push_back(pr.p);
         const bool in_paddock = pr.p.x >= T->paddock.x && pr.p.x <= T->paddock.z && pr.p.y >= T->paddock.y && pr.p.y <= T->paddock.w;
         const glm::vec3 b = put(in_paddock ? paddock : along, pr.kind, pr.p, f, pr.kind != "flag", pr.kind == "light" ? 0.25f : 0.10f);
         if (pr.kind == "light") { P.light(b + glm::vec3(0.0f, 11.4f, 0.0f)); ++lamps; }
         ++props;
     }
+    // Append after existing loose props so their network IDs stay stable.
+    // The game separates the four feet and roof from each kit instance.
+    for (const auto& pr:T->props) if (pr.kind=="tent")
+        put_loose(pr.kind,pr.p,{std::sin(pr.yaw),-std::cos(pr.yaw)},false,
+                  prop_break::Source::TrackPost,prop_break::Kind::AwningLeg);
     // TYRES IN FRONT OF WHAT A CAR MUST NOT HIT: a floodlight's mast, a shed, the gantry's legs within 9 m of the firm
     // dirt get a wall of two pieces between them and the track, at the edge (or just before the thing)
     {

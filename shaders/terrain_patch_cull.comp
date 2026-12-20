@@ -45,14 +45,11 @@ void main() {
         vec3 bmin = vec3(I.pat.x, I.view.y, I.pat.y);
         vec3 bmax = vec3(I.pat.x + side, I.view.z, I.pat.y + side);
         if (mode != 0 && hiz_box_hidden(u_hiz, mode, bmin, bmax, pc.prev_vp, pc.planes, pc.cam.xyz)) continue;
-        uint mask = 1u;
-        if (!mesh) {
-            mask = patch_tile_range(bmin - pc.cam.xyz, I.pat.z, I.pat.w);
-            for (int p = 0; p < 4; ++p)
-                mask &= patch_tile_plane(pc.planes[p], bmin, bmax.y, I.pat.z);
-        }
+        uint mask = patch_tile_range(bmin - pc.cam.xyz, I.pat.z, I.pat.w);
+        for (int p = 0; p < 4; ++p)
+            mask &= patch_tile_plane(pc.planes[p], bmin, bmax.y, I.pat.z);
         masks[j] = mask;
-        cnt += uint(bitCount(mask));
+        cnt += mesh ? uint(mask != 0u) : uint(bitCount(mask));
     }
     // Exclusive prefix sum of the counts (Hillis-Steele over 256 threads).
     s_sum[t] = cnt;
@@ -68,6 +65,11 @@ void main() {
         uint mask = masks[j];
         if (mask == 0u) continue;
         Inst I = src[pc.info.y + t * batch + j];
+        if (mesh) {
+            I.view.w = float(mask);
+            dst[start + at++] = I;
+            continue;
+        }
         while (mask != 0u) {
             I.view.w = float(patch_tile_base(uint(findLSB(mask))));
             dst[start + at++] = I;

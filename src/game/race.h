@@ -253,6 +253,7 @@ struct DriverOut { float throttle = 0.0f, steer = 0.0f, brake = 0.0f, hand = 0.0
 
 struct Driver {
     float pass_left=0,pass_lane=0;
+    float disabled_t=0;
     float lane = 0.0f;                 // metres aside of its own line just now (stepping round somebody)
     float stuck_t = 0.0f, off_t = 0.0f, flip_t = 0.0f, back_t = 0.0f, hold_t = 0.0f;
     int   tries = 0;
@@ -261,7 +262,18 @@ struct Driver {
     // (for logs and tests)
     float target_v = 0.0f, last_s = 0.0f, last_d = 0.0f;
     bool  on_track = true, pit_lane = false;
-    void put_back(float hold) { stuck_t = off_t = flip_t = back_t = 0.0f; tries = 0; wants_reset = pit_lane = false; hold_t = hold; lane = pass_left = 0.0f; }
+    // Keep a disabled car in the collision while it rolls to a stop.
+    // Leave time for the rest of the field to react and cap the wait
+    // if the car is sliding downhill or being pushed by another car.
+    bool slowing_for_repair(bool disabled,float speed,float dt,DriverOut& out) {
+        disabled_t=disabled ? std::min(5.f,disabled_t+dt):0.f;
+        if (!disabled) return false;
+        out={};
+        out.brake=glm::smoothstep(.25f,.75f,disabled_t);
+        return disabled_t<1.5f || (speed>2.f && disabled_t<5.f);
+    }
+    float repair_hold() const { return 6.f-disabled_t; }
+    void put_back(float hold) { disabled_t = stuck_t = off_t = flip_t = back_t = 0.0f; tries = 0; wants_reset = pit_lane = false; hold_t = hold; lane = pass_left = 0.0f; }
 };
 
 // The speed a bend of the line allows `s` metres along, for a sideways acceleration.

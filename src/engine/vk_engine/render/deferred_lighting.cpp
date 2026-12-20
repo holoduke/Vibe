@@ -90,7 +90,9 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         const char* frag = amd
             ? (g_rt.pos_fetch ? "/deferred_lighting_amd_pf.frag.spv" : "/deferred_lighting_amd.frag.spv")
             : (g_rt.pos_fetch ? "/deferred_lighting_pf.frag.spv" : "/deferred_lighting.frag.spv");
-        deferred_lighting_frag_ = vkpipe::load_shader_module(device_, sd + frag);
+        std::string variant = frag;
+        if (rt_.fp16_effects) variant.insert(variant.find(".frag"), "_half");
+        deferred_lighting_frag_ = vkpipe::load_shader_module(device_, sd + variant);
 
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = deferred_lighting_vert_;

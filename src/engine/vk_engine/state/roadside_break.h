@@ -4,6 +4,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/prop_break.h"
+#include "engine/prop_fracture.h"
 #include "engine/vk_engine/roadside_props.h"
 
 #include <utility>
@@ -12,6 +13,11 @@
 namespace vibe {
 
 struct VulkanEngine::RoadBreakState {
+    struct Remains {
+        prop_break::Fracture damage;
+        glm::mat4 right{1.f};
+    };
+    std::unordered_map<uint32_t,Remains> remains;
     // A thing that does not stand whole in its chunk: standing loose (shot - it swings on its post) or fallen
     // (a body of the physics while it moves, then still where it came to lie). Drawn as parts of its own.
     struct Piece {
@@ -27,7 +33,12 @@ struct VulkanEngine::RoadBreakState {
         std::vector<PhysicsWorld::StaticBox> boxes;      // own frame
         glm::vec3 lo{0.0f}, hi{0.0f};            // own frame bounds of its meshes
         bool     moved = false;
-        float    knock_t = 0.0f;                 // (a lying piece a car knocked on: not again for this long)
+        float    knock_t[2]{};                   // cooldown per loose body
+        Remains remains;
+        uint32_t right_body=0;
+        size_t right_part=0;
+        glm::mat4 right_prev{1.f};
+        glm::vec3 right_lo{},right_hi{};
     };
     std::vector<Piece> pieces;
     void release_ground(Piece& p, PhysicsWorld* physics) {
@@ -48,11 +59,16 @@ struct VulkanEngine::RoadBreakState {
 
     // (roadside_break.cpp; members of this struct so that they may use the engine's own parts)
     static Piece* piece_of(RoadBreakState& R, uint32_t id, bool make);
-    static void piece_mesh(Piece& P, std::vector<game::LevelMesh>& lms);
+    static void piece_mesh(Piece& P, std::vector<game::LevelMesh>& lms,std::vector<game::LevelMesh>& right);
     static void shatter(VulkanEngine& E, const roadside::Item& pane, glm::vec3 impulse, glm::vec3 impact);
     static void fall(VulkanEngine& E, uint32_t id, glm::vec3 v, glm::vec3 spin, uint8_t why, bool tell, const char* what,
-                     glm::vec3 impact = {}, bool cascade = true);
-    static void launch(VulkanEngine& E, Piece& P, glm::vec3 v, glm::vec3 spin);      // (its body of the physics, where it is drawn now, and its ground)
+                     glm::vec3 impact = {}, bool cascade = true, float received_cut = 0.f);
+    static void launch(VulkanEngine& E, Piece& P, glm::vec3 v, glm::vec3 spin,bool first=false,bool rightSide=false);
+    void retire_split(Piece& p,PhysicsWorld* physics) {
+        if (p.right_body && physics) physics->remove_body(p.right_body);
+        p.right_body=0;
+        if (p.remains.damage.cut || p.remains.damage.dent) remains[p.id]=p.remains;
+    }
     static void track_seat(VulkanEngine& E);                                         // (the track's things on the ground as drawn)
 
     // THE TYRE WALLS (places/tyre_walls.cpp, engine/tyre_wall.h; their state is that file's): called from the

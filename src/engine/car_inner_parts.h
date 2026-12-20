@@ -190,6 +190,20 @@ inline Mesh build(const In& in) {
             // (the crash cans: from the beam back to the frame rails' ends, inside the body)
             const float rx = 0.34f * d.x;
             for (float sx : { -1.0f, 1.0f }) box(m, { cx + sx * rx - 0.04f, ym - 0.045f, inner - s * 0.22f }, { cx + sx * rx + 0.04f, ym + 0.045f, z_beam0 });
+            // Stamped flanges and the torn lamp loom are visible with
+            // the fascia peeled down. Keep both inside its old envelope.
+            if (d.x>.55f && d.y>.16f && d.z>.08f) for (float sx:{-1.f,1.f}) {
+                const float x=cx+sx*rx;
+                for (float z:{inner-s*.17f,inner-s*.045f})
+                    box(m,{x-.057f,ym-.056f,z-.008f},{x+.057f,ym+.056f,z+.008f});
+                auto wire=[&](float t) {
+                    return glm::vec3(x+sx*d.x*(.030f+.081f*t),
+                        ym+d.y*(.06f-.35f*t-.16f*std::sin(3.141593f*t)),
+                        inner+s*(.042f*t-.075f*(1.f-t)));
+                };
+                tube(m,7,.006f,wire);
+                box(m,wire(1)-glm::vec3(.014f,.012f,.008f),wire(1)+glm::vec3(.014f,.012f,.008f));
+            }
             if (front) radiator(m, lo.x + 0.24f * d.x, hi.x - 0.24f * d.x, lo.y + 0.30f * d.y, hi.y - 0.02f, inner + 0.10f, inner + 0.16f);
             break;
         }

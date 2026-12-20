@@ -1,4 +1,7 @@
 #version 460
+#ifdef VIBE_FP16_EFFECTS
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#endif
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_GOOGLE_include_directive : require
@@ -155,7 +158,10 @@ layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial l
 #define VL_REUSE_BINDING 31          // (the light tree's neighbour reuse: last frame's picks - lights.cpp light_reuse_buffer)
 #define VL_SPEC_LOBE 1      // (light_list.glsl: lamps weighed by this pixel's own lobe - "towerlight")
 #include "light_list.glsl"
+#define FIRE_OCCLUDED any_hit
+#include "fire_shadow.glsl"
 #define RL_SHADOW 2                // (2026-12-14: the lamps in a wet mesh road shadowed - rl_visible below closest_hit)
+#define RL_ROAD_FIRE               // the direct pass already traces the flame area
 #include "rain_light.glsl"         // the lamps mirrored in a wet road (the wet road, below)
 #define LP_TEX_COUNT 67
 layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
@@ -788,21 +794,25 @@ void dl_main(ivec2 frag, float z_buf) {
             float up = mix(0.35, 1.0, smoothstep(-0.2, 0.6, N.y));
             wx_scale = up * (1.0 - 0.6 * canopy);                     // (less rain gets under a crown ...)
             wx_rt = wx_rate(roughness, N) * (leafy ? 1.3 : 1.0) * (metallic > 0.5 ? 0.8 : 1.0) * mix(1.0, 0.45, canopy);   // (... and it dries slower there)
-            vec3 tilt;
-            wx_st = wx_streams(world_pos, N, scene.water_params.w, wx_d * 1.2 * scene.viewport.w, tilt) * (1.0 - canopy);
-            if (wx_car >= 0.0) wx_st *= wx_car * step(0.03, scene.weather_b.w);      // (on a car: only while it rains on it)
-            if (wx_st > 0.001) N = normalize(N + tilt * wx_st);
+            // Cars carry beads in part coordinates (cube.frag). World
+            // runoff crossing a moving panel used to flicker at speed.
+            if (wx_car < 0.0 && !cpaint) {
+                vec3 tilt;
+                wx_st = wx_streams(world_pos, N, scene.water_params.w, wx_d * 1.2 * scene.viewport.w, tilt) * (1.0 - canopy);
+                if (wx_st > 0.001) N = normalize(N + tilt * wx_st);
+            }
         }
         if (material_id == 16) { wx_rt = 1.2 * mix(1.0, 0.45, canopy); road_open = wet_here ? 1.0 - canopy : 0.0; }      // (the ground's own rate for a road: terrain_rm_main_gi.glsl wx_rain)
         wx_sc = sc;
     }
     // (the look of the weather on the surface, from its dry albedo / roughness: wet k, then snow)
+    float dry_coat = cc_r;
     #define WX_LOOK(wk_) { \
         float wet_amount = max((wk_), wx_st); \
         if (material_id == 4)      { albedo *= mix(1.0, 0.94, wet_amount); roughness = mix(roughness, min(roughness, 0.22), wet_amount); } \
         else if (material_id == 9) { albedo *= mix(1.0, 0.55, wet_amount); roughness = mix(roughness, min(roughness, 0.25), wet_amount); } \
         else if (material_id == 16) { road_wetk = wet_amount; }      /* (asphalt on a mesh: the roughness channel holds the road's gloss - a lower one made the sheen BRIGHTER when wet; the wet road is made after the lighting, A WET ROAD below) */ \
-        else if (cpaint) { albedo *= mix(1.0, 0.93, wet_amount); cc_r = mix(cc_r, 0.025, wet_amount); }      /* (car paint: water on the coat makes it glossier still; the paint under it is sealed) */ \
+        else if (cpaint) { albedo *= mix(1.0, 0.93, wet_amount); cc_r = car_wet_roughness(dry_coat, wet_amount); } \
         else { if (!leafy && metallic < 0.5) albedo *= mix(1.0, 0.58, wet_amount); \
                roughness = mix(roughness, min(roughness, wx_st > 0.3 ? 0.06 : 0.16), wet_amount * 0.85); } \
         if (wx_sc > 0.001) { albedo = mix(albedo, vec3(0.86, 0.89, 0.93), wx_sc * (leafy ? 0.75 : 1.0)); roughness = mix(roughness, 0.8, wx_sc); cc_r = mix(cc_r, 0.8, wx_sc); } }
@@ -1854,6 +1864,25 @@ void dl_main(ivec2 frag, float z_buf) {
     // (CAR PAINT's coat: its share of the light from the surroundings - Fresnel cc_f0 face-on toward 1 at
     //  grazing - and what it leaves the paint under it)
     float cc_a = max(cc_r * cc_r, 0.0006);
+    // On a curved fender a direct highlight can be narrower than a pixel.
+    // Filter the light lobe only. Keep the actual gloss for the mirror ray,
+    // and reject neighbours across a trim edge or a sharp panel crease.
+    float cc_variance = 0.0;
+    if (cpaint && cc_r < .22) {
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        ivec2 edge = textureSize(u_gbuffer1,0) - 1;
+        float variance = 0.0;
+        for (int axis=0;axis<2;++axis) {
+            ivec2 q = min(pixel + ivec2(1-axis,axis),edge);
+            int neighbour = int(texelFetch(u_gbuffer0,q,0).a * 255.0 + .5);
+            if (neighbour != 12 && neighbour != 13) continue;
+            vec3 delta = octa_decode(texelFetch(u_gbuffer1,q,0).xy) - N;
+            float slope = dot(delta,delta);
+            variance += min(slope,.004) * (1.0 - smoothstep(.01,.04,slope));
+        }
+        cc_variance = variance * (.08 * (1.0 - smoothstep(.14,.22,cc_r)));
+    }
+    float cc_light_a = cpaint ? car_coat_width(cc_a, cc_variance) : cc_a;
     float cc_Fe = 0.0;
     if (cpaint) { vec2 cdfg = env_brdf_approx(NoV, cc_r); cc_Fe = (cc_f0 * cdfg.x + cdfg.y) * cc_k; }
     vec3 sky_tint = mix(scene.sky_color.rgb, scene.sun_color.rgb, 0.12);
@@ -1961,7 +1990,14 @@ void dl_main(ivec2 frag, float z_buf) {
     if (material_id == 2 || leafy) ao = mix(1.0, ao, clamp(cam_dist * 0.005, 0.0, 1.0));
     float ao_floored = mix(0.05, 1.0, mix(ao * ao, ao, 0.7 * face_down));
     // Diffuse ambient keeps the energy the specular lobe did not take.
+#ifdef VIBE_FP16_EFFECTS
+    // Only the bounded diffuse and occlusion weights can use half precision.
+    f16vec3 diffuseWeight = f16vec3(diff_albedo) * f16vec3(1.0 - F_env);
+    diffuseWeight *= float16_t(ao_floored) * float16_t(near_occ);
+    vec3 ambient_term = vec3(diffuseWeight) * ambient_combined;
+#else
     vec3 ambient_term = diff_albedo * (1.0 - F_env) * ambient_combined * ao_floored * near_occ;
+#endif
     // PEOPLE-9: THE LIGHT FROM BELOW (2026-12-09, "peoplelit"). Under a roof all light comes from above, so a face turned
     // to the ground - the chin's underside, a cheek bulging over a smile, cloth tucked in under the bust - had the floor's
     // 40 %, times the form's 0.62, times its own and the fine occlusion squared: a black line under the jaw. What lights
@@ -2218,12 +2254,10 @@ void dl_main(ivec2 frag, float z_buf) {
         vec3 spec = d_ggx(NoH, a_r) * v_smith_ggx_correlated(NoV, max(ndl, 1e-4), a_r) * F * ms_comp * kPI;
         if (material_id == 15) spec = bm_d(N, H, NoH, a_r) * v_smith_ggx_correlated(NoV, max(ndl, 1e-4), a_r) * F * ms_comp * kPI;
         sun_term = (diff_albedo * (1.0 - F) + spec) * sun_rad;
-        // (car paint: the coat's tight highlight - its lobe no narrower than the sun's disc, 0.27 degrees - over
-        //  the paint, which gets what the coat lets through; metallic flakes that face the sun's mirror glint)
+        // The clear coat reflects part of the sun. The rest reaches the pigment.
         if (cpaint) {
-            float a_s = max(cc_a, 0.0045);
             float Fc  = car_coat_fresnel(cc_f0, VoH) * cc_k;
-            float sc  = d_ggx(NoH, a_s) * v_smith_ggx_correlated(NoV, max(ndl, 1e-4), a_s) * Fc * kPI;
+            float sc  = car_coat_ggx_pi(NoH, cc_light_a) * v_smith_ggx_correlated(NoV, max(ndl, 1e-4), cc_light_a) * Fc;
             sun_term = sun_term * (1.0 - Fc) + sc * sun_rad;
             if (material_id == 13) sun_term += cc_flake * cc_polish * 5.0 * mix(albedo, vec3(dot(albedo, vec3(0.333))), 0.4) / max(dot(albedo, vec3(0.333)), 0.08) * sun_rad;
         }
@@ -2473,6 +2507,18 @@ void dl_main(ivec2 frag, float z_buf) {
     // ray each: at most K + 1 rays whatever the number of lights. The temporal filter averages
     // the picks. Off (VIBE_OLD_LIGHTS=1): the 24 slots of the scene block, all looped.
     // (ld_u / ld_e: the shadowed lamps' light - diffuse x albedo + highlight - before the shadow rays, and what they took - THE LAMPS' SHADOW, FILTERED)
+    // Evaluate the wet road's normal once. Its fire glint uses the same
+    // visibility as the lit asphalt, including partial cover by the car.
+    bool wet_road = road_mesh && (road_wetk > 0.01 || (road_open > 0.0 && wx_puddle() > 0.01)) && cam_dist < 400.0;
+    float rpud = 0.0;
+    vec3 rpn_n = N, fire_glint = vec3(0.0);
+    if (wet_road) {
+        vec3 road_slope=N;
+        float rpl = wx_ground_pool(world_pos,road_slope) * road_open;
+        float rpn = tile_noise2(world_pos.xz, 0.33, vec2(0.0)) * 0.65 + tile_noise2(world_pos.xz, 1.21, vec2(7.0)) * 0.35;
+        rpud = road_puddle(rpn, rpl, 0.18, N.y);           // the ground's asphalt sheet, 3.4 cm of 20
+        rpn_n = normalize(mix(N, vec3(0.0, 1.0, 0.0), max(0.8 * rpud, 0.5 * road_wetk)));
+    }
     vec3 ld_u = vec3(0.0), ld_e = vec3(0.0);
     int ld_tag = 0;
     bool ld_on = !pfx && !road_mesh && (ft.enabled & 1u) != 0u;
@@ -2557,8 +2603,13 @@ void dl_main(ivec2 frag, float z_buf) {
             if (pndl <= 0.0 && !(material_id == 4 && pndl_raw > -0.2)) continue;
             vec3 lpos = Lr.pos_reach.xyz;
             vec3 to = lpos - world_pos;
-            bool lamp_blk = false;      // (the shadow ray was blocked; with the filter on, its light is still worked out - for E)
-            if ((lfl & VL_FLAG_SHADOW) != 0) {
+            float lamp_vis = 1.0;
+            if ((lfl & (VL_FLAG_SHADOW | VL_FLAG_FIRE)) == (VL_FLAG_SHADOW | VL_FLAG_FIRE)) {
+                vec3 origin = skin_band ? wp_safe + N * 0.02 + ld * 0.25 : wp_safe + N * (pfx ? 0.025 : 0.06);
+                g_rq_body_faces = pfx;
+                lamp_vis = fire_visibility(origin, lpos, lrad, cam_dist);
+                g_rq_body_faces = false;
+            } else if ((lfl & VL_FLAG_SHADOW) != 0) {
                 float tsh;      // (a point on the lamp's disc, the ray ending clear of its fixture: light_list.glsl vl_shadow_ray)
                 vec3 dsh = vl_shadow_ray(world_pos, lpos, lrad, vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 1.0 + float(s) * 3.0),
                                          vl_ign(gl_FragCoord.xy, scene.rt_flags.w * 3, 2.0 + float(s) * 3.0), tsh);
@@ -2587,12 +2638,12 @@ void dl_main(ivec2 frag, float z_buf) {
                 bool lamp_hit = reused || any_hit_m(o_sh, dsh, max(tsh - (skin_band ? 0.25 : 0.0), 0.05), 0x01u);
                 if (eligible && !reused && lamp_hit) ld_tag = lamp_tag(slot, scene.rt_flags.w);
                 g_rq_body_faces = false;
-                if (lamp_hit) {
-                    if (s == vl_pk) vl_pk_vis = false;
-                    if (material_id == 11) cloth_lost += dot(lc, vec3(0.2126, 0.7152, 0.0722)) * pndl * wmul;      // (CLOTH'S SHADOW, FILTERED)
-                    if (!ld_on) continue;
-                    lamp_blk = true;
-                }
+                if (lamp_hit) lamp_vis = 0.0;
+            }
+            if (lamp_vis < 1.0) {
+                if (material_id == 11) cloth_lost += dot(lc, vec3(0.2126, 0.7152, 0.0722)) * pndl * wmul * (1.0 - lamp_vis);
+                if (lamp_vis == 0.0 && s == vl_pk) vl_pk_vis = false;
+                if (lamp_vis == 0.0 && !ld_on) continue;
             }
             // A lamp is not a point (2026-11-27): its highlight is taken from the point of the lamp
             // (a sphere of its radius - a lantern's 17 cm, a candle's 2.5) nearest the reflected ray,
@@ -2643,10 +2694,10 @@ void dl_main(ivec2 frag, float z_buf) {
             //  4000 K - the offices were lit orange -, a car's head lamp, a red tail light)
             // (car paint: the coat's own small sharp image of the lamp - the sphere light at its roughness - on top)
             if (cpaint) {
-                float a_lc = clamp(cc_a + lrad / (2.0 * max(d, 0.05)), 0.0, 1.0);
+                float a_lc = clamp(cc_light_a + lrad / (2.0 * max(d, 0.05)), 0.0, 1.0);
                 float Flc  = car_coat_fresnel(cc_f0, dot(Vv, Hl)) * cc_k;
-                vec3  slc  = vec3(d_ggx(clamp(dot(N, Hl), 0.0, 1.0), cc_a) * (cc_a / a_lc) * (cc_a / a_lc) *
-                                  v_smith_ggx_correlated(NoV, pndl, cc_a) * Flc * kPI);
+                vec3  slc  = vec3(car_coat_ggx_pi(clamp(dot(N, Hl), 0.0, 1.0), cc_light_a) * (cc_light_a / a_lc) * (cc_light_a / a_lc) *
+                                  v_smith_ggx_correlated(NoV, pndl, cc_light_a) * Flc);
                 sl = sl * (1.0 - Flc) + slc;
                 Fl = 1.0 - (1.0 - Fl) * (1.0 - Flc);
             }
@@ -2684,7 +2735,16 @@ void dl_main(ivec2 frag, float z_buf) {
             if (ld_on && (lfl & VL_FLAG_SHADOW) != 0) {
                 vec3 ld_i = ((1.0 - Fl) * skin_dw * diff_albedo + (material_id == 4 ? vec3(0.0) : sl)) * lc * (pndl * lamp_pv * wmul);
                 ld_u += ld_i;
-                if (lamp_blk) { ld_e += ld_i; continue; }
+                ld_e += ld_i * (1.0 - lamp_vis);
+                if (lamp_vis == 0.0) continue;
+            }
+            lc *= lamp_vis;
+            if (wet_road && cam_dist < 150.0 && (lfl & VL_FLAG_FIRE) != 0) {
+                vec3 ta, ts;
+                rl_frame(rpn_n, Vv, ta, ts);
+                vec2 width = fire_reflection_width(mix(vec2(0.09, 0.30), vec2(0.035, 0.11), rpud),
+                                                   lrad / max(0.05, d), dot(rpn_n, Vv));
+                fire_glint += lc * (rl_lobe(1, ld, -Vv, rpn_n, Vv, ta, ts, width) * lamp_pv * wmul);
             }
             point_term += (diff_albedo * (1.0 - Fl) * skin_dw + sl) * lc * (pndl * lamp_pv * wmul);
             if (material_id == 4) skin_spec_lit += sl * lc * (pndl * lamp_pv * wmul);
@@ -2805,12 +2865,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // horizon, a glint of the sun. A mesh's asphalt had only "darker and smoother" - and the smoothness went into
     // the channel that holds the road's gloss: wet, a mesh road was BRIGHTER than dry and the ground's road beside
     // it a dark mirror (the join tool, 2026-12-04: +85 .. +147 % at every mesh join).
-    if (road_mesh && (road_wetk > 0.01 || (road_open > 0.0 && wx_puddle() > 0.01)) && cam_dist < 400.0) {
-        vec3 road_slope=N;
-        float rpl = wx_ground_pool(world_pos,road_slope) * road_open;
-        float rpn = tile_noise2(world_pos.xz, 0.33, vec2(0.0)) * 0.65 + tile_noise2(world_pos.xz, 1.21, vec2(7.0)) * 0.35;
-        float rpud = road_puddle(rpn, rpl, 0.18, N.y);           // (0.18: the ground's asphalt sheet as the displacement has it, 3.4 cm of 20)
-        vec3  rpn_n = normalize(mix(N, vec3(0.0, 1.0, 0.0), max(0.8 * rpud, 0.5 * road_wetk)));
+    if (wet_road) {
         vec3  rrr = reflect(-Vv, rpn_n);
         float rnv = clamp(dot(Vv, rpn_n), 0.0, 1.0);
         float rsky_vis = road_wet_visibility(rnv, rrr.y);
@@ -2829,7 +2884,7 @@ void dl_main(ivec2 frag, float z_buf) {
         // (the lamps in the wet road: rain_light.glsl mode 1 - as the ground's, terrain_rm_main_gi.glsl)
         float rlw = max(rpud, 0.55 * road_wetk * smoothstep(0.6, 0.95, N.y));
         if (rlw > 0.01 && cam_dist < 150.0)
-            lit += rain_lights(1, world_pos + N * 0.03, -Vv, rpn_n, Vv, mix(vec2(0.09, 0.30), vec2(0.035, 0.11), rpud)) * (rlw * pow(ao, max(scene.ambient.w, 0.5)));
+            lit += (fire_glint + rain_lights(1, world_pos + N * 0.03, -Vv, rpn_n, Vv, mix(vec2(0.09, 0.30), vec2(0.035, 0.11), rpud))) * (rlw * pow(ao, max(scene.ambient.w, 0.5)));
     }
     if (road_mesh) {
         lit *= mix(1.0 - clamp(scene.terrain_rt_extra.z, 0.0, 1.0), 1.0, pow(ao, max(scene.ambient.w, 0.5)));

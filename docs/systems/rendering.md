@@ -24,6 +24,22 @@ The render thread reuses lamp scratch buffers and skips the night list during da
 
 The story atlas, terrain kit atlas and smoke volume use `vkinit::transition_image` to make transfer writes visible to shader reads across the uploaded mip levels and layers. Use `VIBE_VK_VALIDATION=sync` for core, synchronization and best-practices checks. Use `VIBE_VK_VALIDATION=1` to also instrument shaders when the frame fits the GPU validator's command limit.
 
+## Character motion blur
+
+The postprocessing shutter keeps characters sharp while the world moves.
+Skin, hair, eyes, clothing, mouth and plain accessories use their own
+G-buffer tags. Boots and belts use `kPeoplePlain` to distinguish them from
+the pavement. `character_blur.glsl` identifies those tags in both blur passes.
+
+The tile pass excludes character velocity from the neighbourhood maximum.
+The gather keeps the upscaled character colour and stops background taps
+where any of the four material samples touches a person. Animation, camera
+motion and the motion vectors used by temporal reconstruction stay intact.
+
+For a repeatable comparison, sprint sideways with `VIBE_TEST_TPS_WALK=rs,236`
+and the camera hold disabled. Check frame 290 with `VIBE_TEST_TPS_AIM=-15,0,0`
+for hands and boots, then compare against `VIBE_PFX_MOTION_BLUR=0`.
+
 ## Wheel motion blur
 
 Vehicle placement measures wheel rotation relative to the hub carrier in
@@ -35,7 +51,7 @@ individual draws carry the same value.
 `cube.frag` marks rolling solids with G-buffer material 19. Lighting,
 glare, decals and paint treat it as a solid. The motion vectors going to
 temporal reconstruction are unchanged. The blur tiles store the fastest
-non-wheel motion in xy and flag nearby wheels in z. On the wheel,
+eligible motion in xy and flag nearby wheels, paint and people in z. On the wheel,
 `mblur.comp` follows each pixel’s own velocity and stops sampling at a
 change in wheel coverage. The same guard protects the road and bodywork.
 When upscaling, the filter checks both sides of the shared material texel.

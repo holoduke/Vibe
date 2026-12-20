@@ -353,6 +353,46 @@ TEST_CASE("the server module steps a world alone: lights, a gate, people and car
     CHECK(n_gate == 1);
 }
 
+TEST_CASE("A client sees the broken lane, impact direction and subsequent repair", "[server][gate]") {
+    World host,client;
+    for (auto* w:{&host,&client}) {
+        GateBar b;
+        b.name="entrance";
+        b.bar=glm::vec3(3,0,0);
+        w->gates.push_back(b);
+        b.name="exit";
+        w->gates.push_back(b);
+    }
+    Link link;
+    uint32_t now=1000;
+    auto sync=[&] {
+        std::vector<Ent> ents;
+        world_to_ents(host,ents);
+        for (int i=0;i<20;++i) {
+            link.tick(ents,glm::vec3(0),now);
+            link.rx.advance(now);
+            show(client,link.rx,now,.05f);
+            now+=50;
+        }
+    };
+    auto& gate=host.gates.front().g;
+    gate.st=npc::GateBarrier::Broken;
+    gate.t=12.f;
+    gate.strike=-19.2f;
+    sync();
+    const auto& shown=client.gates.front().g;
+    REQUIRE(shown.st==npc::GateBarrier::Broken);
+    CHECK(shown.strike==-19.f);
+    CHECK(shown.t>=12.f);
+    CHECK(shown.up==1.f);
+    CHECK(client.gates[1].g.st==npc::GateBarrier::Down);
+    gate.st=npc::GateBarrier::Down;
+    sync();
+    CHECK(shown.st==npc::GateBarrier::Down);
+    CHECK(shown.up==0.f);
+    CHECK(shown.strike==0.f);
+}
+
 TEST_CASE("a client is shown what the server module decided: the same light, the same boom, the same people", "[server]") {
     npc::World npcw;
     REQUIRE(npcw.load_site_text(kSite, glm::vec3(0.0f)));

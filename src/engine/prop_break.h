@@ -37,7 +37,8 @@ namespace vibe::prop_break {
 enum class Kind : uint8_t { MarkerPost = 0, ReflectorPost, SignPlate, SignBoard, LampPost, CornerBoard, Bale,
                             // (2026-12-06: what stands round the dirt race track - engine/track_dress.h)
                             Cone, Barrel, StrawBale, Hoarding, FencePanel, Crate, Pallet, FlagPole, LightPole,
-                            StopGlass, StopPost, StopRoof, StopBench, StopBin, StopSign, StopMap, Pickets, kCount };
+                            StopGlass, StopPost, StopRoof, StopBench, StopBin, StopSign, StopMap, Pickets, Boom,
+                            AwningLeg, AwningRoof, kCount };
 
 struct Spec {
     const char* name;
@@ -88,12 +89,15 @@ inline const Spec& spec(Kind k) {
         { "timetable",     19.f,  1600.f, .12f, 0, 0,0,1,0,0,0 },
         { "route map",     22.f,   490.f, .08f, 4, 0,0,1,0,0,0 },
         { "pickets",        9.5f,  540.f, .12f, 4, 0,0,1,0,0,0 },
+        { "gate arm",      12.f,   800.f, .08f, 0, 0,0,1,0,0,.12f },
+        { "awning leg",     3.f,   190.f, .12f, 0, 0,0,1,0,0,.03f },
+        { "awning roof",   17.f,   320.f, .04f, 0, 0,0,1,0,0,.05f },
     };
     return S[std::clamp(int(k), 0, int(Kind::kCount) - 1)];
 }
 
 // A thing that is a post to a car and a bolt (the others are a box: a board, a bale, a drum).
-constexpr bool is_post(Kind k) { return k == Kind::MarkerPost || k == Kind::ReflectorPost || k == Kind::FlagPole || k == Kind::LightPole; }
+constexpr bool is_post(Kind k) { return k == Kind::MarkerPost || k == Kind::ReflectorPost || k == Kind::FlagPole || k == Kind::LightPole || k == Kind::AwningLeg; }
 // A light thing that stands free: one bullet knocks it over.
 inline bool shot_knocks(Kind k) { return int(k) > int(Kind::Bale) && spec(k).energy == 0.0f && spec(k).mass < 20.0f; }
 
@@ -143,14 +147,15 @@ inline Strike car_push_over(Kind k, float car_mass, float closing) {
 
 // A car meets a piece that LIES LOOSE (it fell before and came to rest, or still rolls): two bodies, nothing to snap -
 // the piece is knocked on, the car pays its momentum (2026-12-06: a car drove through what lay on the track).
-inline Strike car_knock(Kind k, float car_mass, float closing) {
+inline Strike car_knock(Kind k, float car_mass, float closing,float fraction=1.f) {
     Strike r;
     const Spec& s = spec(k);
     const float M = std::max(car_mass, 1.0f);
     if (!(closing > 0.0f)) return r;
     r.breaks = true;
-    r.piece_v = (1.0f + s.e) * M / (M + s.mass) * closing;
-    r.car_v = closing - (1.0f + s.e) * s.mass / (M + s.mass) * closing;
+    const float mass=s.mass*std::clamp(fraction,0.f,1.f);
+    r.piece_v = (1.0f + s.e) * M / (M + mass) * closing;
+    r.car_v = closing - (1.0f + s.e) * mass / (M + mass) * closing;
     r.absorbed = 0.5f * M * (closing * closing - r.car_v * r.car_v);
     r.dent_speed = std::sqrt(2.0f * s.dent_share * r.absorbed / M);
     return r;
@@ -175,10 +180,14 @@ inline float clear_reach(float speed) {
 // The loose part's spin when the blow lands under its middle: a pole struck at the bumper turns its top back
 // over the car. `com_h`, `hit_h` above the foot, `len` its length; a share of the free rod's spin (the post
 // is not struck in an instant). Radians a second about the axis up x n.
-inline float strike_spin(Kind k, float piece_v, float com_h, float hit_h, float len) {
-    const Spec& s = spec(k);
-    const float I = s.mass * len * len / 12.0f;
-    return I > 0.0f ? 0.5f * s.mass * piece_v * (com_h - hit_h) / I : 0.0f;
+inline float strike_spin(Kind, float piece_v, float com_h, float hit_h, float len, float depth=0.f) {
+    // A flat pallet rotates about its full depth. A bumper above its
+    // top edge cannot impart a longer lever than the pallet itself.
+    const float inertia=(len*len+depth*depth)/12.f; // per unit mass
+    if (inertia<1e-6f || piece_v<=0) return 0.f;
+    const float arm=com_h-std::clamp(hit_h,0.f,len);
+    const float limit=std::min(24.f,piece_v*std::sqrt(.35f/inertia));
+    return std::clamp(.5f*piece_v*arm/inertia,-limit,limit);
 }
 
 // ---- the swing on the post: bend (two angles about the foot, x and z of the thing's own frame) and twist
@@ -370,15 +379,19 @@ inline thread_local const Session* t_session_view = nullptr;
 inline const Session& session_read() { return t_session_view ? *t_session_view : session(); }
 
 // ---- on the network (Event PropBreak): what fell, how it left. Five floats and the id.
-struct Told { uint32_t id = 0; glm::vec3 v{0.0f}; glm::vec3 spin{0.0f}; uint8_t why = 0; };     // why: 0 a car, 1 shots, 2 a blast, 3 a lamp shot dark
+struct Told { uint32_t id = 0; glm::vec3 v{0.0f}; glm::vec3 spin{0.0f}; uint8_t why = 0; float cut=0.f; };     // why: 0 a car, 1 shots, 2 a blast, 3 a lamp shot dark
 inline void pack(const Told& t, uint32_t& to, float a[3], float b[3], float& v) {
     to = t.id; a[0] = t.v.x; a[1] = t.v.y; a[2] = t.v.z; b[0] = t.spin.x; b[1] = t.spin.y; b[2] = t.spin.z; v = float(t.why);
+    // A car strike can carry the seam as the fractional part. Old
+    // receivers read only the integer cause.
+    if (t.why==0 && t.cut>0) v=std::clamp(t.cut,.27f,.73f);
 }
 inline bool unpack(uint32_t to, const float a[3], const float b[3], float v, Told& t) {
     const Source s = source_of(to);
     if (!known_source(s) || !(v >= 0.0f && v <= 3.0f)) return false;
     for (int k = 0; k < 3; ++k) if (!(std::abs(a[k]) < 200.0f) || !(std::abs(b[k]) < 200.0f)) return false;
     t.id = to; t.v = glm::vec3(a[0], a[1], a[2]); t.spin = glm::vec3(b[0], b[1], b[2]); t.why = uint8_t(v);
+    t.cut=v>=.27f && v<=.73f ? v:0.f;
     return true;
 }
 

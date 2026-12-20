@@ -246,6 +246,17 @@ inline EngineSmoke engine_smoke(float health) {
     return o;
 }
 
+// Both the smoke volume and the particle fallback fade as the radiator empties.
+inline EngineSmoke coolant_steam(float leak,float coolant) {
+    auto steam=engine_smoke(.55f);
+    const float amount=leak*glm::smoothstep(0.f,.12f,coolant);
+    steam.mass*=amount;
+    steam.rate*=amount;
+    steam.soot=.01f;
+    steam.bright=1.f;
+    return steam;
+}
+
 // ---- the exhaust -------------------------------------------------------------------------------
 enum Engine : int { Modern = 0, Old = 1, Diesel = 2 };
 

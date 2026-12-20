@@ -4,10 +4,107 @@
 #include <catch2/catch_approx.hpp>
 #include "engine/upscale_inputs.h"
 #include "engine/upscale_plan.h"
+#include "engine/performance_budget.h"
 #include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
 
 using namespace vibe;
 using Catch::Approx;
+
+TEST_CASE("display FPS uses measured generation and respects refresh and legacy settings", "[upscale]") {
+    using namespace perf;
+    CHECK(render_budget_ms(180, true, 180, 2.f) == Approx(1000.f / 90.f));
+    CHECK(render_budget_ms(180, true, 180, 1.f) == Approx(1000.f / 180.f));
+    CHECK(render_budget_ms(180, true, 120, 2.f) == Approx(1000.f / 60.f));
+    CHECK(render_budget_ms(90, false, 180, 2.f) == Approx(1000.f / 90.f));
+    CHECK(render_budget_ms(0, true, 180, 0.f) == 0.f);
+    CHECK(render_budget_ms(60, true, 180, 10.f) == Approx(1000.f / 15.f));
+}
+
+TEST_CASE("lighting adapts before expensive resolution changes and recovers gradually", "[upscale]") {
+    using namespace perf;
+    for (int p : {0, 1, 2}) {
+        const auto off = light_samples({0, 0, 0}, p);
+        CHECK(off.sun + off.ao + off.gi == 0);
+        const auto low = light_samples({1, 1, 1}, p);
+        CHECK(low.sun + low.ao + low.gi == 3);
+    }
+    Controller c;
+    upscale_plan::ScaleSteps steps{{0.5f, 9.f}, {0.75f, 8.f}};
+    for (int i=0; i<5; ++i) CHECK(c.tick(.1f, 13.f, 11.f, true, steps) == 0.f);
+    CHECK(c.pressure == 0);
+    c.tick(.1f, 13.f, 11.f, true, steps);
+    CHECK(c.pressure == 1);
+    float changed = 0.f;
+    for (int i=0; i<50; ++i) changed += c.tick(.1f, 13.f, 11.f, true, steps);
+    CHECK(c.pressure == 2);
+    CHECK(changed == Approx(.5f));
+    for (int i=0; i<140; ++i) CHECK(c.tick(.1f, 8.f, 11.f, true, steps) == 0.f);
+    CHECK(c.pressure == 0);
+    for (int i=0; i<50; ++i) changed += c.tick(.1f, 8.f, 11.f, true, steps);
+    CHECK(changed == Approx(1.25f));
+    CHECK(light_samples({40, 8, 8}, 2).gi == 1);
+}
+
+TEST_CASE("upscale: DLSS clip history cancels both sample offsets and keeps real camera motion", "[upscale]") {
+    using namespace upscale_inputs;
+    DlssCameraHistory history;
+    const glm::mat4 proj = glm::perspective(1.0f, 2.0f, 0.05f, 50000.0f);
+    auto sample = [&](uint64_t frame, float x, glm::vec2 jitter, bool reset = false) {
+        glm::mat4 p = proj;
+        p[2][0] += jitter.x;
+        p[2][1] += jitter.y;
+        return history.advance(frame, unjittered_projection(p, jitter),
+            glm::translate(glm::mat4(1.0f), glm::vec3(-x, 0.0f, 0.0f)), reset);
+    };
+    const glm::dvec4 point = glm::dmat4(proj) * glm::dvec4(0.0, 0.0, -4.0, 1.0);
+    CHECK(sample(0, 10000.0f, {0.0005f, -0.001f}) == glm::dmat4(1.0));
+    const auto still = sample(1, 10000.0f, {-0.0004f, 0.0009f}) * point;
+    CHECK(still.x == Approx(0.0).margin(1e-8));
+    CHECK(still.y == Approx(0.0).margin(1e-8));
+    const auto moved = sample(2, 10001.0f, {0.0001f, 0.0008f}) * point;
+    CHECK(moved.x == Approx(proj[0][0]));
+    CHECK(moved.y == Approx(0.0).margin(1e-8));
+    CHECK(sample(4, 10005.0f, {0, 0}) == glm::dmat4(1.0));
+    CHECK(sample(5, 20000.0f, {0, 0}, true) == glm::dmat4(1.0));
+}
+
+TEST_CASE("upscale startup: automatic GPU selection applies before loading frame generation", "[upscale]") {
+    using namespace upscale_plan;
+    // A profile last saved with FSR must not block automatic DLSS-G.
+    CHECK(request_dlss_fg(true, true, true, 1, 1));
+    CHECK(request_dlss_fg(true, true, false, 0, 1));
+    CHECK_FALSE(request_dlss_fg(true, true, true, 2, 0));
+    CHECK_FALSE(request_dlss_fg(true, false, true, 2, 1));
+    CHECK_FALSE(request_dlss_fg(false, true, true, 1, 1));
+    CHECK_FALSE(request_dlss_fg(false, true, false, 2, 1));
+    CHECK(request_dlss_fg(false, true, true, 2, 1));
+    CHECK(automatic_backend(true, true) == 2);
+    CHECK(automatic_backend(true, false) == 1);
+    CHECK(automatic_backend(false, true) == 1);
+    CHECK(render_scale(0.5f, true, automatic_backend(true, true), 0.77f) == Approx(0.5f));
+    CHECK(render_scale(0.5f, true, automatic_backend(true, false), 0.77f) == Approx(0.77f));
+}
+
+TEST_CASE("upscale: use timed present counts across focus and mode changes", "[upscale]") {
+    upscale_plan::PresentRate rate;
+    float ratio = 0.0f;
+    CHECK_FALSE(rate.sample(0.0, 40, ratio));
+    CHECK_FALSE(rate.sample(0.5, 2, ratio));
+    CHECK(rate.fps == 0.0f);
+    CHECK(rate.sample(1.0, 2, ratio));
+    CHECK(rate.fps == Approx(4.0f));
+    CHECK(ratio == Approx(2.0f));
+    CHECK_FALSE(rate.sample(1.5, 1, ratio));
+    CHECK(rate.sample(2.0, 1, ratio));
+    CHECK(rate.fps == Approx(2.0f));
+    CHECK(ratio == Approx(1.0f));
+    rate = {};
+    CHECK_FALSE(rate.sample(20.0, 400, ratio));
+    CHECK(rate.fps == 0.0f);
+    CHECK(rate.sample(21.25, 2, ratio));
+    CHECK(rate.fps == Approx(1.6f));
+}
 
 TEST_CASE("upscale inputs: FSR finds a moving pixel's history where the pixel was", "[upscale]") {
     using namespace upscale_inputs;

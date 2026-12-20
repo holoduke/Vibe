@@ -84,7 +84,7 @@ void VulkanEngine::init_vulkan() {
     // NVIDIA only: DLSS / Reflex / DLSS-G need an NVIDIA GPU, and on other
     // vendors its instance / device / swapchain proxies only add risk.
     if (gpu_vendor_ == GpuVendor::Nvidia || gpu_vendor_ == GpuVendor::Unknown) sl_init_early();
-    else log::info("[gpu] non-NVIDIA GPU: Streamline (DLSS) skipped - FSR 3.1 path");
+    else log::info("[gpu] non-NVIDIA GPU: Streamline (DLSS) skipped");
     // With Streamline, vk-bootstrap goes through SL's vkGetInstanceProcAddr
     // proxy: SL adds its extensions / features / queues itself and sees the
     // swapchain.
@@ -384,7 +384,9 @@ void VulkanEngine::init_vulkan() {
 
     // Experimental patch path. Never make mesh shading a device requirement.
     VkPhysicalDeviceMeshShaderFeaturesEXT mesh{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT};
-    if (std::getenv("VIBE_PATCH_MESH") && vkb_phys.is_extension_present(VK_EXT_MESH_SHADER_EXTENSION_NAME)) {  // Opt into mesh shading for terrain depth patches on supported devices.
+    const char* mesh_override = std::getenv("VIBE_PATCH_MESH");
+    if ((mesh_override ? std::atoi(mesh_override) != 0 : rt_.mesh_patches) &&
+        vkb_phys.is_extension_present(VK_EXT_MESH_SHADER_EXTENSION_NAME)) {
         VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         features.pNext = &mesh;
         vkGetPhysicalDeviceFeatures2(physical_device_, &features);
@@ -471,6 +473,12 @@ void VulkanEngine::init_vulkan() {
                compute_queue_distinct_ ? "ASYNC — separate from graphics"
                                        : "shared with graphics");
     sl_set_vulkan_info();   // DLSS: hand the device to Streamline
+    // Size the first targets for this GPU even when the saved backend
+    // came from another machine. Full availability checks follow restore.
+    if (rt_.upscaler_auto) {
+        rt_.fsr2_enabled = true;
+        rt_.fsr_backend = upscale_plan::automatic_backend(gpu_vendor_ == GpuVendor::Nvidia, dlss_->supported);
+    }
     if (anti_lag_supported_)
         anti_lag_fn_ = reinterpret_cast<PFN_vkAntiLagUpdateAMD>(vkGetDeviceProcAddr(device_, "vkAntiLagUpdateAMD"));
     anti_lag_supported_ = anti_lag_fn_ != nullptr;
@@ -548,14 +556,11 @@ void VulkanEngine::init_swapchain(bool preserve_targets) {
     vkb::SwapchainBuilder sb{ physical_device_, device_, surface_ };
     return sb
         .set_desired_format(want)
-        // VIBE_PRESENT_IMMEDIATE=1: no vsync (benchmarking the GPU/CPU
-        // frame cost without the refresh-rate cap). Falls back to FIFO.
-        // DLSS Frame Generation: no VSync on Vulkan (SDK limitation) - use
-        // mailbox (tear-free, uncapped) so generated frames are not queued
-        // behind the refresh.
-        .set_desired_present_mode((std::getenv("VIBE_PRESENT_IMMEDIATE")) ? VK_PRESENT_MODE_IMMEDIATE_KHR
-                                  : dlssg_loaded_ ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR)
-        .add_fallback_present_mode(VK_PRESENT_MODE_IMMEDIATE_KHR)
+        // Streamline treats mailbox as sync interval 1 on Vulkan. Request
+        // interval 0 for DLSS-G and retain mailbox as a surface fallback.
+        .set_desired_present_mode((dlssg_loaded_ || std::getenv("VIBE_PRESENT_IMMEDIATE"))
+                                      ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR)
+        .add_fallback_present_mode(dlssg_loaded_ ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR)
         .add_fallback_present_mode(VK_PRESENT_MODE_FIFO_KHR)
         .set_desired_extent(w, h)
         .add_image_usage_flags(VK_IMAGE_USAGE_TRANSFER_DST_BIT |
@@ -623,10 +628,12 @@ void VulkanEngine::init_swapchain(bool preserve_targets) {
         vk_check(vkCreateSemaphore(device_, &sem_info, nullptr, &s),
                  "vkCreateSemaphore render (per-image)");
     }
-    log::infof("swapchain: %ux%u, %u images, format=%d",
+    log::infof("swapchain: %ux%u, %u images, format=%d, present=%s",
                swapchain_extent_.width, swapchain_extent_.height,
                static_cast<unsigned>(swapchain_images_.size()),
-               static_cast<int>(swapchain_format_));
+               static_cast<int>(swapchain_format_),
+               vkb_sc.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" :
+               vkb_sc.present_mode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "fifo");
 }
 
 void VulkanEngine::release_swapchain_views() {
@@ -805,8 +812,11 @@ void VulkanEngine::write_depth_copy_binding() {
 }
 
 void VulkanEngine::recreate_swapchain() {
-    dlssg_destroy_hudless();      // swapchain-sized; recreated on next use
+    // Streamline accepts one FG mode update per present. If we switch
+    // off here, present one real frame on the new chain before resuming.
+    if (dlssg_mode_on_) dlss_->wait_for_present = true;
     sl_update_frame_gen(false);   // FG off around window / swapchain changes (SDK rule)
+    dlssg_destroy_hudless();      // swapchain-sized; recreated on next use
     uint32_t w = 0, h = 0;
     window_->framebuffer_size(w, h);
     const double wait_t0 = glfwGetTime();
@@ -1235,17 +1245,15 @@ namespace vibe {
 void VulkanEngine::apply_vendor_upscaler_defaults(bool auto_pick) {
     const bool nv = gpu_vendor_ == GpuVendor::Nvidia;
     if (auto_pick && rt_.upscaler_auto) {
-        if (nv && dlss_->supported) {
-            rt_.fsr2_enabled = true;
-            rt_.fsr_backend = 2;          // DLSS (+ RR / DLSS-G as configured)
+        rt_.fsr2_enabled = true;
+        rt_.fsr_backend = upscale_plan::automatic_backend(nv, dlss_->supported);
+        if (rt_.fsr_backend == 2) {
             log::info("[upscaler] auto: NVIDIA -> DLSS");
         } else {
-            rt_.fsr2_enabled = true;
-            rt_.fsr_backend = 1;          // FSR 3.1 (ffx-api)
             rt_.dlss_rr = false;
             // Frame generation wish carries over between vendors.
             if (rt_.dlss_fg > 0) rt_.fg_enabled = true;
-            log::infof("[upscaler] auto: %s -> FSR 3.1%s", nv ? "NVIDIA without DLSS" : "non-NVIDIA",
+            log::infof("[upscaler] auto: %s -> FSR SDK%s", nv ? "NVIDIA without DLSS" : "non-NVIDIA",
                        rt_.fg_enabled ? " + FSR frame generation" : "");
         }
     }
@@ -1276,6 +1284,14 @@ void VulkanEngine::apply_vendor_upscaler_defaults(bool auto_pick) {
 // and right before present (PRESENT stage), with the same frame index.
 void VulkanEngine::anti_lag_mark(bool present_stage) {
     if (!anti_lag_fn_) return;
+    // Sample the menu switch once. A toggle between INPUT and PRESENT
+    // takes effect at the next INPUT. Never pace the SDK's generated presents.
+    if (!present_stage || fsr3_->swapchain_active) {
+        const bool on = rt_.anti_lag && !fsr3_->swapchain_active;
+        if (on != fsr3_->anti_lag_on)
+            log::infof("[gpu] AMD Anti-Lag 2 %s", on ? "active" : "off");
+        fsr3_->anti_lag_on = on;
+    }
     VkAntiLagPresentationInfoAMD pi{};
     pi.sType = VK_STRUCTURE_TYPE_ANTI_LAG_PRESENTATION_INFO_AMD;
     pi.stage = present_stage ? VK_ANTI_LAG_STAGE_PRESENT_AMD : VK_ANTI_LAG_STAGE_INPUT_AMD;
@@ -1285,7 +1301,7 @@ void VulkanEngine::anti_lag_mark(bool present_stage) {
     // OFF while FSR 3's frame-generation swapchain is in use: Anti-Lag paces by the presents it
     // sees, and the SDK's Vulkan swapchain does not tell it which of them are generated (its DX12
     // swapchain does) - it would pace the game against twice the frames it rendered.
-    d.mode = (rt_.anti_lag && !fsr3_->swapchain_active) ? VK_ANTI_LAG_MODE_ON_AMD : VK_ANTI_LAG_MODE_OFF_AMD;
+    d.mode = fsr3_->anti_lag_on ? VK_ANTI_LAG_MODE_ON_AMD : VK_ANTI_LAG_MODE_OFF_AMD;
     d.maxFPS = 0;
     d.pPresentationInfo = &pi;
     anti_lag_fn_(device_, &d);

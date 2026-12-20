@@ -29,8 +29,10 @@ template<class IO,class S> void damage_fields(IO& io,S& s) {
         io(m.p,m.dir,m.r,m.scratch,m.dent,m.seed,m.shortening);
         check(m.r>0 && m.r<100 && glm::length(m.p)<100);
     });
+    auto flat=s.packed_flat();
     io(s.jammed,s.hp,s.lost,s.windows,s.win_hp,s.wheel_hp,s.hub_bend,s.arm_peak,s.gen,
-       s.flat,s.burn,s.exploded,s.cell.lo,s.cell.hi,s.cell.valid,s.cell.occ_x,s.cell.occ_y0,s.cell.occ_y1);
+       flat,s.burn,s.exploded,s.cell.lo,s.cell.hi,s.cell.valid,s.cell.occ_x,s.cell.occ_y0,s.cell.occ_y1);
+    if constexpr(IO::reading) s.unpack_flat(flat);
     for (auto& a:s.align) io(a.toe,a.camber);
     io.list(s.given,16384);
     io.list(s.given_beam,65536);

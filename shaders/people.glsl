@@ -153,7 +153,11 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
 
 vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
     vec3 col = people_surface_base(atlas, vuv, base, N, p);
-    return people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
+    col = people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
+    // Keep leather boots, belts and helmet parts inside the character
+    // silhouette. They still use the plain material's roughness.
+    if (g_people_mat == 1) g_people_mat = kPeoplePlain;
+    return col;
 }
 
 // CLOSE UP (2026-12-01; after the reference game's character shaders, dev notes in

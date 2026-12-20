@@ -22,6 +22,7 @@
 // The game side: vk_engine/places/beach_music.cpp (the sound), places/beach.cpp (the rig, lights, effects),
 // npc/beach_day.h + npc_people.cpp (who comes and what they do). The tracks: tools/music/make_party_music.py ->
 // assets/music/*.ogg + beach_party.txt.
+#include "engine/fire_light.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -233,10 +234,9 @@ inline float twinkle(int g, double t) {
     const double a = std::sin(t * (1.1 + 0.37 * g) + 1.7 * g), b = std::sin(t * (2.3 + 0.21 * g) + 0.6 * g);
     return float(0.72 + 0.20 * a + 0.08 * b);
 }
-// A flame: its brightness at time t (s), about 0.7 .. 1.2, restless but never dark (three sines whose periods share nothing).
+// Sheltered flames flicker a little less than an open fire.
 inline float flicker(uint32_t seed, double t) {
-    const double p = 6.2831853 * double(hash01(seed, 3u));
-    return float(0.95 + 0.13 * std::sin(t * 9.7 + p) + 0.09 * std::sin(t * 23.3 + 2.0 * p) + 0.05 * std::sin(t * 41.0 + 3.0 * p));
+    return .94f + .60f * (vibe::fire_light::flicker(t * .72, seed) - 1.f);
 }
 
 // ------------------------------------------------------------------ the dance

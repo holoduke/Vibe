@@ -6,8 +6,9 @@
 #include "engine/cage_car.h"
 #include "engine/car_damage.h"
 #include "engine/car_deform.h"
-#include "engine/car_engine.h"
+#include "engine/car_engine_damage.h"
 #include "engine/car_landing.h"
+#include "engine/car_impact.h"
 #include "npc/car_handling.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -164,10 +165,11 @@ struct Damage {
     glm::vec3 air_v{0.0f}, prev_v{0.0f};
     bool have_prev = false;
     Result* r = nullptr;
-    void blow(const glm::mat4& pose, glm::vec3 p, glm::vec3 n_out, float closing, float slide) {
+    car_impact::History impacts;
+    void blow(const glm::mat4& pose, glm::vec3 p, glm::vec3 n_out, float closing, float slide, float half_width=0) {
         const glm::mat4 inv = glm::inverse(pose);
         const glm::vec3 lp(inv * glm::vec4(p, 1.0f)), ln(inv * glm::vec4(-n_out, 0.0f));
-        car_damage::hit(B->st, B->pc, lp, ln, closing, slide, B->toughness, true);
+        car_damage::hit(B->st, B->pc, lp, ln, closing, slide, B->toughness, true, half_width);
     }
     void step(cage_car::Car& car, Profile& world) {
         const glm::mat4 pose = car.pose();
@@ -176,6 +178,8 @@ struct Damage {
         const cage_car::Hit* scrape = nullptr;
         bool morph = false;
         const std::vector<glm::vec3> before = B->st.cage.pos;
+        impacts.advance(kDt);
+        car_impact::Contacts contacts;
         for (const cage_car::Hit& h : car.hits()) {
             if (h.fresh && (h.closing > 2.0f || h.other)) told = true;
             if (h.other || car_landing::standing_push(-h.normal)) standing = true;
@@ -183,13 +187,21 @@ struct Damage {
                 // (the landing rule: vk_engine car_damage.cpp passes every body contact through it)
                 const car_landing::Blow b = car_landing::body_blow(rule, glm::transpose(R) * -h.normal, glm::transpose(R) * (h.point - glm::vec3(pose[3])), h.closing, h.slide, B->lo, B->hi);
                 ++r->blows; r->blow_max = std::max(r->blow_max, h.closing); r->dealt_max = std::max(r->dealt_max, b.closing);
-                if (b.closing > 1.0f) blow(pose, h.point, h.normal, b.closing, b.slide);
+                if (b.closing > 1.0f) contacts.add({h.point,h.normal,b.closing,b.slide,b.floor});
                 else if (b.slide > 1.2f && (!scrape || h.slide > scrape->slide)) scrape = &h;
             } else if (h.slide > 1.2f && (!scrape || h.slide > scrape->slide)) scrape = &h;
         }
+        car_impact::Blow hit;
+        for (int face=0;face<3 && contacts.take(hit,R[0]);++face) {
+            const auto normal=glm::transpose(R)*hit.normal;
+            const float speed=impacts.absorb(normal,hit.closing);
+            if (speed<=1.f) continue;
+            const auto p=car_impact::outline(glm::transpose(R)*(hit.point-glm::vec3(pose[3])),
+                normal,B->hi.x,B->lo.z,B->hi.z);
+            blow(pose,glm::vec3(pose[3])+R*p,hit.normal,speed,hit.slide,hit.half_width);
+        }
         scrape_t -= kDt;
         if (scrape && scrape_t <= 0.0f) { blow(pose, scrape->point, scrape->normal, 0.0f, scrape->slide); scrape_t = 0.1f; }
-        car.hits().clear();
         // the speed lost at more than 3 g, not from below
         struck_t = told ? 0.3f : struck_t - kDt;
         const glm::vec3 v = car.velocity();
@@ -197,8 +209,11 @@ struct Damage {
             const glm::vec3 dv = v - prev_v;
             const float lost = glm::length(dv);
             if (lost > 1.0f && lost > 30.0f * kDt) {
-                const glm::vec3 from = -dv / lost;
-                const float closing = glm::dot(prev_v, from);
+                car_impact::Reaction reaction;
+                for (const auto& h:car.hits()) if (!h.other && car_landing::standing_push(-h.normal))
+                    reaction.consider(h.normal,-dv/lost,h.point);
+                const glm::vec3 from=rule.on ? reaction.normal:-dv/lost;
+                const float closing=rule.on ? reaction.closing(prev_v):glm::dot(prev_v,from);
                 const glm::vec3 lf = glm::transpose(R) * from;
                 if (closing > 2.5f && lf.y > -0.6f && !car_landing::ground_stop(rule, standing)) {
                     glm::vec3 lp(0.0f, 0.6f, 0.0f);
@@ -207,12 +222,16 @@ struct Damage {
                     const float tz = std::abs(d2.y) > 1e-3f ? (d2.y < 0.0f ? -B->lo.z : B->hi.z) / std::abs(d2.y) : 1e9f;
                     const float t = std::min(tx, tz);
                     lp = glm::vec3(d2.x * t, 0.6f, d2.y * t);
-                    car_damage::hit(B->st, B->pc, lp, -lf, closing, 0.0f, B->toughness, true);
+                    if (rule.on) lp=car_impact::outline(glm::transpose(R)*(reaction.point-glm::vec3(pose[3])),
+                        lf,B->hi.x,B->lo.z,B->hi.z);
+                    const float speed=impacts.absorb(lf,closing);
+                    if (speed>1.f) car_damage::hit(B->st, B->pc, lp, -lf, speed, 0.0f, B->toughness, true);
                     ++r->struck; r->struck_max = std::max(r->struck_max, closing);
                     struck_t = 0.3f;
                 }
             }
         }
+        car.hits().clear();
         prev_v = v; have_prev = true;
         // the landing on the wheels
         unsigned mask = 0;
@@ -254,14 +273,10 @@ void finish(Built& B, Result& r) {
         if (B.st.lost & (1u << k)) ++r.off;
     }
     for (int w = 0; w < 4; ++w) { r.wheel_lost += 1.0f - B.st.wheel_hp[w] / car_damage::kWheelHp; r.camber = std::max(r.camber, glm::degrees(std::abs(B.st.align[w].camber))); }
-    float z0 = 1e9f, z1 = -1e9f;
-    for (const glm::vec3& p : B.st.cage.rest) { z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); }
-    const float zf = z0 + 0.33f * (z1 - z0);
-    for (size_t i = 0; i < B.st.cage.rest.size(); ++i) {
-        const float d = glm::distance(B.st.cage.rest[i], B.st.cage.pos[i]);
-        r.crush = std::max(r.crush, d);
-        if (B.st.cage.rest[i].z < zf) r.bay = std::max(r.bay, d);
-    }
+    car_engine::RunningGear gear;
+    const auto damage=car_engine::assess(B.st.cage.rest,B.st.cage.pos,B.p.d.rear_engine,gear);
+    r.crush=damage.shell;
+    r.bay=damage.bay;
     r.engine = car_engine::health(r.bay, r.crush);
 }
 

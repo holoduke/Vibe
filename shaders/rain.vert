@@ -161,6 +161,12 @@ void main() {
     float dist = distance(p, eye);
     float fade = 1.0 - smoothstep(10.0, 14.0, dist);
     float sz = 0.6 + 0.8 * rf(s2);
+    // A bonnet can throw a small spray, but never a spreading puddle
+    // ring. The film and beads on a painted part move with that part.
+    if (car_wet_at(p) >= 0.0) {
+        if (tl >= .10) { degenerate(); return; }
+        sz *= .28;
+    }
     vec3 to_eye = normalize(eye - p);
     float across = (c4 == 0 || c4 == 3) ? -1.0 : 1.0;
     float up = (c4 == 0 || c4 == 1) ? -1.0 : 1.0;

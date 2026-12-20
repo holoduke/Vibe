@@ -939,6 +939,13 @@ struct RtSettings {
         // Hold this many rendered frames a second (0 = off): the render scale then follows the
         // GPU's load in steps between 50 % and 100 % (gfx_quality.cpp auto_scale_tick).
         int   auto_fps = 0;
+        bool  target_display_fps = false;  // older profiles target rendered FPS
+        bool  adaptive_rays = false;
+        bool  amd_driver_pacing = false;
+        bool  async_faces = false;
+        bool  async_vegetation = false;
+        bool  mesh_patches = false;
+        bool  fp16_effects = false;
 
         // Quality preset selector. -1 = custom (sliders won the last edit);
         // 0..3 = Low / Medium / High / Ultra. Switching to a non-custom

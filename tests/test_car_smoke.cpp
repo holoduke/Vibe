@@ -1209,6 +1209,18 @@ TEST_CASE("dust off unmade ground: by the wheel's speed, much more sliding, litt
     CHECK(car_smoke::dust_step(air, 0.0f).mass == 0.0f);
 }
 
+TEST_CASE("A leaking radiator runs out of steam in both smoke paths", "[baydamage][smoke]") {
+    const auto full=car_smoke::coolant_steam(1,1);
+    const auto low=car_smoke::coolant_steam(1,.06f);
+    CHECK(full.mass>low.mass);
+    CHECK(full.rate>low.rate);
+    CHECK(low.mass>0);
+    CHECK(low.rate>0);
+    CHECK(full.soot<.05f);
+    CHECK(car_smoke::coolant_steam(1,0).mass==0);
+    CHECK(car_smoke::coolant_steam(0,1).rate==0);
+}
+
 TEST_CASE("a damaged engine smokes below 75 %: pale and thin first, black and thick when it is nearly gone, hot so it climbs", "[smoke]") {
     CHECK(car_smoke::engine_smoke(1.0f).mass == 0.0f);
     CHECK(car_smoke::engine_smoke(0.8f).mass == 0.0f);

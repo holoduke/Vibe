@@ -462,7 +462,9 @@ void VulkanEngine::init_vegetation_pipelines() {
     init_tree_shadows();
 
     if (!std::getenv("VIBE_VEG_NO_GROUPS")) {  // Use direct, per-instance vegetation culling.
-        veg_groups_async_ = compute_queue_distinct_ && std::getenv("VIBE_VEG_ASYNC");  // Schedule group culling on a separate compute family when available.
+        const char* async = std::getenv("VIBE_VEG_ASYNC");
+        veg_groups_async_ = compute_queue_distinct_ && (async ? std::atoi(async) != 0 : rt_.async_vegetation);
+        log::infof("[gpu] vegetation groups on %s queue", veg_groups_async_ ? "compute" : "graphics");
         cci.stage.module = vkpipe::load_shader_module(device_, sd + (veg_groups_async_ ? "/veg_groups.comp.spv" : "/veg_groups_hiz.comp.spv"));
         if (cci.stage.module) {
             const auto result = vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_groups_pipeline_);

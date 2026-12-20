@@ -7,9 +7,8 @@
 // shaken by a slow random chatter. Six seconds that loop: the last half second is faded into
 // the first, so played end to end there is no seam.
 //
-// write_squeal_wav() writes it as a 16-bit mono WAV at 44.1 kHz. jeep.cpp (car_tyre_audio)
-// writes assets/sounds/tyre_squeal.wav the first time a squeal is to be heard and the file is
-// not there, and plays it as a source of the spatialiser (AudioEngine::source_start, looping).
+// write_squeal_wav() can still export the original 16-bit mono reference loop.
+// The driven car now uses tyre_voice.h. Other cars use the rolling loop below.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

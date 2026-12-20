@@ -39,7 +39,7 @@ struct Item {
 // the thin post itself, a car's corner met the square's edge and was stopped dead without the post ever breaking.
 constexpr float kCarPostHalf = 0.09f, kCarLampHalf = 0.12f;
 inline float car_round(const Item& it) {
-    const float half = (it.kind == prop_break::Kind::LampPost || it.kind == prop_break::Kind::LightPole) ? kCarLampHalf
+    const float half = (it.kind == prop_break::Kind::LampPost || it.kind == prop_break::Kind::LightPole || it.kind==prop_break::Kind::AwningLeg) ? kCarLampHalf
                      : (it.kind == prop_break::Kind::SignPlate || it.kind == prop_break::Kind::SignBoard) ? kCarPostHalf : 0.0f;
     return std::max(std::max(it.post_r, 0.05f), half * 1.4143f);
 }
@@ -60,6 +60,7 @@ bool apply_set(uint32_t update,std::vector<int>& remake);
 // 128 m cell (roadside chunks kTrackId + cell).
 void garden_panels(game::Level& world);
 void track_add(prop_break::Source src, prop_break::Kind kind, const std::string& piece_name, const std::vector<game::LevelMesh>& meshes, glm::vec3 base, glm::vec3 ax, glm::vec3 az, int walk_col = -1, float lift = 0.0f, bool fixed_base = false);      // (walk_col: its box in the level's colliders, -1 none; lift: what of base.y is over the ground - one that lies on another)
+void add_awning(game::Level& world,const std::vector<game::LevelMesh>& source,glm::vec3 base,glm::vec3 ax,glm::vec3 az);
 int  track_walk_col(uint32_t id);      // (that box, to be taken out when it falls; -1 none)
 void track_items_near(glm::vec3 at, float reach, std::vector<Item>& out);
 bool track_item(uint32_t id, Item& out);

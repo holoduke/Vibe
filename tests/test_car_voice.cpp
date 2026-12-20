@@ -8,6 +8,7 @@
 #include <fstream>
 #include <filesystem>
 #include "engine/road_synth.h"
+#include "engine/tyre_voice.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -75,7 +76,6 @@ TEST_CASE("The Northbank single-seater uses its own naturally aspirated engine t
     CHECK_FALSE(is_formula("assets/comet27"));
     const auto set = sound_set("assets/apex8");
     REQUIRE(set == "assets/sounds/engines/apex8.txt");
-    CHECK(sound_set("assets/comet27") == "assets/sounds/engines/muscle.txt");
     const auto* motor = cv::motor(set);
     REQUIRE(motor);
     CHECK_FALSE(motor->diesel());
@@ -103,7 +103,43 @@ TEST_CASE("The Northbank single-seater uses its own naturally aspirated engine t
     CHECK(last >= formula_redline - 100);
 }
 
-TEST_CASE("Northbank can start a live V8 after the Apex V12 has produced sound", "[carsnd][racecars]") {
+TEST_CASE("A close race pack leaves room for the driver's engine", "[carsnd]") {
+    CHECK(cv::field_gain(0)==1);
+    CHECK(cv::field_gain(1)==1);
+    CHECK(cv::field_gain(2)<cv::field_gain(1));
+    const float five=cv::field_gain(5);
+    CHECK(five<cv::field_gain(2));
+    CHECK(5*five*five>1);
+    CHECK(5*five*five<2);
+}
+
+TEST_CASE("The Northbank GT has its own V8 recordings up to the ignition cut", "[carsnd][racecars]") {
+    using namespace vibe::northbank;
+    namespace fs=std::filesystem;
+    const auto set=sound_set("assets/comet27");
+    REQUIRE(set=="assets/sounds/engines/comet27.txt");
+    const auto* motor=cv::motor(set);
+    REQUIRE(motor);
+    REQUIRE(motor->rated==gt_redline);
+    REQUIRE_FALSE(motor->diesel());
+    const auto file=fs::path(VIBE_SOURCE_DIR)/set;
+    std::ifstream loops(file);
+    int rpm,last=0;
+    std::string on,off;
+    while (loops>>rpm>>on>>off) {
+        REQUIRE(rpm>last);
+        REQUIRE(rpm-last<=(last ? 1000:1250));
+        REQUIRE(on!=off);
+        for (const auto& clip:{on,off}) {
+            CHECK(clip.starts_with("comet27_"));
+            CHECK(fs::file_size(file.parent_path()/clip)>44100);
+        }
+        last=rpm;
+    }
+    CHECK(last>=gt_redline-100);
+}
+
+TEST_CASE("Northbank can start live V8s after the Apex V12 has produced sound", "[carsnd][racecars]") {
     using namespace std::chrono_literals;
     using vibe::LiveEngine;
     if (!LiveEngine::available()) SKIP("The optional engine simulator is unavailable");
@@ -131,6 +167,76 @@ TEST_CASE("Northbank can start a live V8 after the Apex V12 has produced sound",
     };
     auto apex = start("assets/engine_sim/apex8.mr");
     auto muscle = start("assets/engine_sim/muscle.mr");
+    auto gt = start("assets/engine_sim/comet27.mr");
+    CHECK(muscle->info().find("red line 6500 rpm")!=std::string::npos);
+    CHECK(gt->info().find("red line 8100 rpm")!=std::string::npos);
+    gt->drive(7700.f,1.f);
+    std::vector<float> block(512);
+    const auto deadline=std::chrono::steady_clock::now()+2s;
+    while (gt->rpm()<7550 && std::chrono::steady_clock::now()<deadline) {
+        gt->read(block.data(),block.size());
+        std::this_thread::sleep_for(10ms);
+    }
+    CHECK(gt->rpm()>7550);
+}
+
+TEST_CASE("Tyre scrub warns before sliding and distinguishes lock-up from power", "[carsnd]") {
+    using vibe::tyre::Scrub;
+    CHECK(Scrub::contact(false,.4f,10,20,0).rub==0);
+    CHECK(Scrub::contact(true,.4f,.3f,.6f,.3f).rub==0);
+    CHECK(Scrub::contact(true,.06f,3,50,52).rub==0);
+    const auto near_limit=Scrub::contact(true,.14f,3.5f,25,25);
+    CHECK(near_limit.rub>0);
+    CHECK(near_limit.squeal==0);
+    const auto slide=Scrub::contact(true,.34f,9,25,25);
+    const auto lock=Scrub::contact(true,0,0,25,0);
+    const auto spin=Scrub::contact(true,0,0,0,25);
+    CHECK(slide.squeal==1);
+    CHECK(lock.lock==1);
+    CHECK(lock.spin==0);
+    CHECK(spin.spin==1);
+    CHECK(spin.lock==0);
+    auto axle=near_limit;
+    axle.include(lock);
+    axle.include(near_limit);
+    CHECK(axle.lock==1);
+
+    auto render=[](bool front,Scrub input,float wet=0.f) {
+        vibe::tyre::Voice voice(front);
+        std::vector<float> samples(22050);
+        voice.set(input,wet);
+        voice.read(samples.data(),samples.size());
+        for (const float x:samples) if (!std::isfinite(x) || std::abs(x)>=.75f) FAIL("invalid or clipped tyre sample");
+        return samples;
+    };
+    const auto front=render(true,slide);
+    const float warning=rms(render(true,near_limit));
+    CHECK(warning>.002f);
+    CHECK(warning<.5f*rms(front));
+    CHECK(rms(front)<.10f);
+    CHECK(rms(render(true,slide,1))<rms(front));
+    CHECK(rms(render(false,{}))==0);
+    // Measure energy in the expected resonance bands of the two axles.
+    auto band=[](const std::vector<float>& samples,float hz) {
+        cv::Biquad f;
+        f.band(hz,10,44100);
+        double sum=0;
+        for (float x:samples) { const float y=f.run(x); sum+=y*y; }
+        return sum;
+    };
+    const auto rear=render(false,slide);
+    CHECK(band(front,1050)>band(front,870));
+    CHECK(band(rear,870)>band(rear,1050));
+    CHECK(band(render(true,lock),930)>band(render(true,spin),930));
+    vibe::tyre::Voice voice(true);
+    std::vector<float> samples(front.size());
+    voice.set(slide,0);
+    voice.read(samples.data(),137);
+    voice.read(samples.data()+137,samples.size()-137);
+    CHECK(samples==front);
+    voice.set({},0);
+    voice.read(samples.data(),samples.size());
+    CHECK(rms(samples,19000)<.0002f);
 }
 
 TEST_CASE("turbo carries speed through a lift and vents under sustained load", "[carsnd]") {

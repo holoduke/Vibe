@@ -816,24 +816,29 @@ void build_circuit_rail(size_t run,std::vector<game::LevelMesh>& meshes) {
     for (size_t i=r.first;i<r.end;++i) {
         const auto& a=rail.posts[i];
         const auto along=glm::cross(up,a.out);
-        const auto x=rail.face(i,state);
-        const auto head=x+a.out*northbank::rib;
         const float shift=state.rail(northbank::rail_base+i);
-        // Keep the foot buried and kink the support below the bottom lip.
+        const float pulled=rail.pullout(shift);
+        const auto head=a.foot+a.out*shift;
+        const float lean=.64f*pulled;
+        const float top=.91f-.52f*pulled;
         post(steel,a.foot,along,a.out,.07f,.06f,-.43f,.15f,shift);
-        post(steel,head,along,a.out,.07f,.06f,.15f,.91f);
-        if (a.marker) post(red,head,along,a.out,.09f,.09f,.90f,1.04f);
-        for (float h:{.32f,.68f})
-            post(steel,head-a.out*.124f,along,a.out,.033f,.026f,h-.034f,h+.034f);
+        post(steel,head,along,a.out,.07f,.06f,.15f,top,lean);
+        if (a.marker) post(red,head+a.out*lean,along,a.out,.09f,.09f,top-.01f,top+.13f);
+        if (pulled<.1f) {
+            for (float h:{.32f,.68f})
+                post(steel,head-a.out*.124f,along,a.out,.033f,.026f,h-.034f,h+.034f);
+        }
         if (i+1==r.end) continue;
         const auto& b=rail.posts[i+1];
-        const auto y=rail.face(i+1,state);
-        for (size_t j=1;j<std::size(fold);++j) {
-            auto at=[&](glm::vec3 p,glm::vec3 out,size_t k) {
-                return p+up*fold[k][0]+out*(northbank::rib-fold[k][1]);
+        const auto panel=rail.panel(i,state);
+        const int parts=panel.parts();
+        for (int section=0;section<parts;++section) for (size_t j=1;j<std::size(fold);++j) {
+            auto at=[&](int index,size_t k) {
+                const float t=float(index)/parts;
+                return panel.at(t)+up*fold[k][0]+glm::mix(a.out,b.out,t)*(northbank::rib-fold[k][1]);
             };
-            const auto v0=at(x,a.out,j-1),v1=at(y,b.out,j-1);
-            const auto v2=at(y,b.out,j),v3=at(x,a.out,j);
+            const auto v0=at(section,j-1),v1=at(section+1,j-1);
+            const auto v2=at(section+1,j),v3=at(section,j);
             auto n=glm::normalize(glm::cross(v1-v0,v3-v0));
             if (glm::dot(n,a.out)>0) n=-n;
             quad(silver,v0,v1,v2,v3,n);
@@ -1388,6 +1393,7 @@ void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsW
     lane_edge::car_boxes(at, reach, out);          // (a narrow road's dry-stone wall: lane_edge.cpp)
     if (!g_st_made || g_st.size() < 2) return;
     // (the stop sign's post: thicker than it is, as the rail - a fast car's corner must not pass it between two steps)
+    const size_t signsStart=out.size();
     for (const StopSign& sg : g_signs)
         if (std::abs(sg.base.x - at.x) < reach && std::abs(sg.base.z - at.z) < reach && !stop_sign_fell(sg) && prop_break::session().solid_for_cars(prop_break::make_id(prop_break::Source::StopSign, uint32_t(&sg - g_signs.data()))))
             out.push_back({ sg.base + glm::vec3(0.0f, 1.25f, 0.0f), glm::vec3(roadside::kCarPostHalf, 1.30f, roadside::kCarPostHalf), 0.0f });
@@ -1399,6 +1405,7 @@ void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsW
         if (std::abs(b.x - at.x) > reach || std::abs(b.z - at.z) > reach || lamp_fell(i) || !prop_break::session().solid_for_cars(prop_break::make_id(prop_break::Source::Lamp, uint32_t(i)))) continue;
         out.push_back({ b + glm::vec3(0.0f, 0.5f * kLampHigh, 0.0f), glm::vec3(roadside::kCarLampHalf, 0.5f * kLampHigh, roadside::kCarLampHalf), 0.0f });
     }
+    for (size_t i=signsStart;i<out.size();++i) out[i].material=ObstacleMaterial::Steel;
     roadside::track_boxes(at, reach, out);           // (the race track's corner boards and bales that stand: roadside_break.cpp)
     for (size_t i = 0; i + 1 < g_st.size(); ++i) {
         const St& s = g_st[i];
@@ -1417,7 +1424,7 @@ void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsW
         //  a body leaning over it meets a face, not the top edge. Each box runs a hand's width
         //  into the next: no gap at a bend.)
         const glm::vec3 out_dir = glm::normalize(s.sea + e.sea);
-        out.push_back({ 0.5f * (a + b) + glm::vec3(0.0f, 0.50f, 0.0f) + out_dir * 0.14f, glm::vec3(0.20f, 0.46f, 0.5f * len + 0.10f), std::atan2(d.x, d.z) });
+        out.push_back({ 0.5f * (a + b) + glm::vec3(0.0f, 0.50f, 0.0f) + out_dir * 0.14f, glm::vec3(0.20f, 0.46f, 0.5f * len + 0.10f), std::atan2(d.x, d.z), ObstacleMaterial::Steel });
     }
 }
 

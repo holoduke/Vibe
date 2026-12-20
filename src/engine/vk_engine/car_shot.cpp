@@ -24,6 +24,7 @@
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_damage.h"
+#include "engine/car_crashfx.h"
 #include "engine/gpu_particles.h"
 #include "engine/fire_plume.h"
 #include "engine/net/net.h"
@@ -104,8 +105,9 @@ bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::
         }
         glm::vec3 lo(-0.9f, 0.2f, -2.2f), hi(0.9f, 1.5f, 2.2f);
         float hx = 0.9f;
-        if (auto mit = cdmg_->models.find(c->dir); mit != cdmg_->models.end() && mit->second && mit->second->shape.hi.y > mit->second->shape.lo.y) {
-            lo = mit->second->shape.lo; hi = mit->second->shape.hi; hx = mit->second->shape.hull_x;
+        const auto* body=model!=cdmg_->models.end() ? model->second.get():nullptr;
+        if (body && body->shape.hi.y>body->shape.lo.y) {
+            lo=body->shape.lo; hi=body->shape.hi; hx=body->shape.hull_x;
         } else { float z0, z1; c->body_box(hx, z0, z1); lo = { -hx, 0.2f, z0 }; hi = { hx, 1.5f, z1 }; }
         hx = std::clamp(hx, 0.3f, std::max(std::abs(lo.x), std::abs(hi.x)));
         // the windows: the belt line (the side windows' foot) and the cabin's length
@@ -130,8 +132,13 @@ bool VulkanEngine::car_shot_find(glm::vec3 a, glm::vec3 b, glm::vec3& hit, glm::
             box({ -hx, lo.y, lo.z }, { hx, belt, hi.z }, 0);
             if (belt < hi.y - 0.05f) box({ -hx * 0.92f, belt, cz0 }, { hx * 0.92f, hi.y, cz1 }, 1);
         }
+        const auto* damage=cdmg_->car(*c,false);
         for (int w = 0; w < 4; ++w) {
-            if (bullet_mark::tyre(la-c->wheel_pos[w],ld,.5f*c->wheel_width,c->wheel_radius,t_car,n_car)) which = 2;
+            if (damage && (damage->st.lost & (1u<<(car_damage::kWheelBit+w)))) continue;
+            const auto centre=body ? body->pieces.wheel[w]:c->wheel_pos[w];
+            const float width=body ? body->pieces.tyre_width(w):c->wheel_width;
+            const float radius=body ? body->pieces.tyre_radius(w):c->wheel_radius;
+            if (bullet_mark::tyre(la-centre,ld,.5f*width,radius,t_car,n_car)) which=2;
         }
         if (t_car > 1.0f || t_car >= best) return;
         // (in through a window - the cabin's face within a window's box: the glass is car_glass_ray's, whoever sits
@@ -221,15 +228,10 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     std::erase_if(decals_, [&](const Decal& d) {
         return d.panel >= J.draw_first && d.panel - J.draw_first < J.n_parts();
     });
-    if (C.st.gen == 0 && C.st.marks.empty() && !C.blackened) return;
+    if (C.st.gen == 0 && C.st.marks.empty() && C.scorch.saved.empty()) return;
     for (int p = 1; p < car_damage::kPieces; ++p) if (C.debris[p] && physics_) { physics_->remove_body(C.debris[p]); C.debris[p] = 0; }
     for (int w = 0; w < 4; ++w) if (C.wdebris[w] && physics_) { physics_->remove_body(C.wdebris[w]); C.wdebris[w] = 0; }
-    if (C.blackened)
-        for (size_t i = 0; i < C.tint0.size() && J.draw_first + i < jeep_draw_.size(); ++i) {
-            CastleMeshGpu& g = jeep_draw_[J.draw_first + i];
-            g.tint = C.tint0[i]; g.fallback = C.fallback0[i];
-            if (i < C.tex0.size()) g.tex_albedo = g.tex_normal = C.tex0[i];
-        }
+    C.scorch.restore(jeep_draw_,J.draw_first);
     const uint16_t g = C.st.gen;
     C.st.reset(C.model->cage);
     for (auto& s:C.flap) s={};
@@ -240,10 +242,11 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     C.flap_acc=glm::vec3(0);
     J.broken_heads=0; C.lens_gen=~0u; C.drip_in=0;
     C.st.gen = uint16_t(g + 1);
-    C.lost_seen = 0; C.windows_seen = 0; C.exploded_seen = false; C.blackened = false; C.blasted = 0;
+    C.lost_seen = 0; C.windows_seen = 0; C.exploded_seen = false; C.blasted = 0;
     C.running_gear = {}; C.exhaust_leak = 0;
     C.engine = 1.0f; C.engine_gen = 0xFFFFFFFFu;
     C.fire_acc = C.spark_acc = C.since_blast = 0.0f;
+    C.fire_trail = glm::vec3(0.f);
     C.morph_pending = false;       // (a blow's dent not yet handed to the simulated cage is no longer the car's shape)
     // (the crash spectacle's: car_crashfx.cpp)
     for (int w = 0; w < 4; ++w) { C.wthrow_set[w] = false; C.wbody_hh[w] = 0.0f; }
@@ -265,17 +268,7 @@ void VulkanEngine::car_explode_fx(JeepState& J) {
     spawn_explosion(centre, 0.8f, true);
     C.since_blast = 0.0f; C.blasted = 0;
     // the body charred: every part of it drawn near black (kept to be put back if the model is lent again)
-    if (!C.blackened) {
-        const size_t n = J.n_parts();
-        C.tint0.resize(n); C.fallback0.resize(n); C.tex0.resize(n);
-        for (size_t i = 0; i < n && J.draw_first + i < jeep_draw_.size(); ++i) {
-            CastleMeshGpu& g = jeep_draw_[J.draw_first + i];
-            C.tint0[i] = g.tint; C.fallback0[i] = g.fallback; C.tex0[i] = g.tex_albedo;
-            g.tint = g.tint * 0.10f + glm::vec3(0.012f); g.fallback = g.fallback * 0.10f + glm::vec3(0.012f);
-            if (g.tex_albedo == -6 || g.tex_albedo == -13 || g.tex_albedo == -14 || g.tex_albedo == -15) g.tex_albedo = g.tex_normal = -1;      // (burnt paint: no clear coat, matt)
-        }
-        C.blackened = true;
-    }
+    C.scorch.apply(jeep_draw_,J.draw_first,J.n_parts());
     // the car itself thrown: the one simulated here up and over a little; an NPC car shoved
     const float mass = std::max(J.tune.mass, 600.0f);
     if (&J == jeep_ && J.spawned && physics_ && physics_->vehicle_exists()) {
@@ -331,8 +324,8 @@ void VulkanEngine::car_shot_tick(float dt) {
                 if (auto mit = cdmg_->models.find(J->dir); mit != cdmg_->models.end() && mit->second) { lo = mit->second->shape.lo; hi = mit->second->shape.hi; }
                 const float len = hi.z - lo.z;
                 glm::vec3 l = what == 0 ? J->wheel_pos[0] + glm::vec3(-0.5f * J->wheel_width, 0.0f, 0.0f)
-                            : what == 1 ? glm::vec3(0.0f, lo.y + 0.45f * (hi.y - lo.y), lo.z + 0.04f * len)
-                                        : glm::vec3(lo.x * 0.95f, lo.y + 0.30f * (hi.y - lo.y), lo.z + 0.80f * len);
+                            : what == 1 ? glm::vec3(0.0f, lo.y + 0.45f * (hi.y - lo.y), lo.z + (J->tune.rear_engine ? .96f:.04f) * len)
+                                        : glm::vec3(lo.x * 0.95f, lo.y + 0.30f * (hi.y - lo.y), lo.z + (J->tune.rear_engine ? .55f:.80f) * len);
                 const glm::vec3 p(J->st.body * glm::vec4(l, 1.0f));
                 const glm::vec3 d = glm::normalize(p - eye);
                 if (turn) { player_.yaw = std::atan2(d.x, -d.z); player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f)); }
@@ -348,7 +341,7 @@ void VulkanEngine::car_shot_tick(float dt) {
         C.since_blast += dt;
         // a burning car burns on to the blast (~16 s from the first flames)
         if (!C.st.exploded && C.st.burn >= 0.6f) {
-            C.st.burn = std::min(1.0f, C.st.burn + dt * 0.025f);
+            C.st.burn = std::min(1.0f, C.st.burn + dt * crashfx::kTankBurnRate);
             if (C.st.burn >= 1.0f) { car_damage::explode(C.st, C.model->pieces); ++C.changes; C.placed_dirty = true; }
         }
         if (C.st.exploded && !C.exploded_seen) {
@@ -371,18 +364,21 @@ void VulkanEngine::car_shot_tick(float dt) {
                     physics_->apply_impulse(C.debris[p], (out * 7.0f + glm::vec3(0.0f, 9.0f, 0.0f)) * mass);
                 }
         // flames: from the bonnet while it burns, from the whole wreck for a minute after the blast
-        const bool burning = !C.st.exploded ? C.st.burn >= 0.6f : C.since_blast < 60.0f;
-        if (burning) {
-            const float k = C.st.exploded ? 1.0f - glm::smoothstep(40.0f, 60.0f, C.since_blast) : glm::smoothstep(0.6f, 0.9f, C.st.burn);
-            if (const uint32_t nf = gpup::take_rate(C.fire_acc, (C.st.exploded ? 70.0f : 35.0f) * (0.3f + 0.7f * k), dt)) {
+        const auto fire = crashfx::fuel_sources(C.st.burn, C.st.exploded, C.since_blast);
+        if (fire.flame > 0.f || fire.cabin > 0.f) {
+            const float rate = C.st.exploded
+                ? 70.f * fire.cabin * fire_light::fuel(cdmg_->fire_seconds, crashfx::cabin_seed(J.net_key))
+                : 35.f * fire.flame * fire_light::fuel(cdmg_->fire_seconds, J.net_key);
+            if (const uint32_t nf = gpup::take_rate(C.fire_acc, rate, dt)) {
+                const auto& parts=C.model->pieces;
                 const glm::vec3 lc = C.st.exploded ? glm::vec3(0.0f, lo.y + 0.55f * (hi.y - lo.y), 0.5f * (lo.z + hi.z))
-                                                   : glm::vec3(0.0f, lo.y + 0.60f * (hi.y - lo.y), lo.z + 0.15f * (hi.z - lo.z));
+                    : car_damage::on_crushed(C.st.cage,{0.f,parts.deck_height(C.model->shape),parts.engine_z(lo.z,hi.z,.15f)});
                 gpup::Burst b; b.kind = gpup::Flame; b.count = nf;
                 b.pos = glm::vec3(B * glm::vec4(lc, 1.0f)); b.pos_jit = glm::vec3(0.5f * (hi.x - lo.x) * 0.6f, 0.15f, C.st.exploded ? 0.35f * (hi.z - lo.z) : 0.3f);
                 const glm::vec3 vel = C.flap_have && !J.driving ? C.flap_v : J.st.velocity;
                 auto air = fire_plume::airflow(vel, fire_plume::road_wind(wind_vel_));
                 if (!C.st.exploded)
-                    air = air.over_bonnet(glm::normalize(glm::vec3(B[2])), hi.y - lc.y, hi.z - lo.z);
+                    air = air.over_bonnet(glm::normalize(glm::vec3(B[2]))*(parts.rear_engine ? -1.f:1.f), hi.y - lc.y, hi.z - lo.z);
                 const bool in_vol = C.flame_vol_frame != 0 && C.flame_vol_frame + 3 >= frame_number_;
                 air.launch(b, 1.4f, in_vol ? .32f : .7f);
                 b.vel_jit = 0.5f;

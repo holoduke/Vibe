@@ -101,7 +101,7 @@ const glm::vec3 kAway(0.0f, -20000.0f, 0.0f);
 constexpr int   kRacers = 3, kCrew = 4, kPeople = kRacers + kCrew;
 constexpr float kStep = 1.0f / 120.0f;
 constexpr float kDirtGrip = 0.86f, kDirtDrag = 0.012f, kGravity = 14.2f;      // (the track's dirt and the cars' gravity: tests/test_race_track.cpp)
-constexpr uint32_t kFakeOwner = 0x7ACE0000u;
+constexpr uint32_t kFakeOwner = cage_car::RaceField::local_owner;
 
 float yaw_of(glm::vec2 f) { return std::atan2(f.x, -f.y); }
 glm::vec2 dir_of(float yaw) { return glm::vec2(std::sin(yaw), -std::cos(yaw)); }
@@ -514,10 +514,15 @@ void VulkanEngine::minigame_drive(float dt) {
         const bool autopilot = player && test_mode() && (g.M.phase==mg::Phase::Running || cooldown) &&
             g.hold_t<=0.f && (g.paved || !c.prog.finished) && g.test_stage!=5;
         // (held: the count, or just put back on the track)
-        if (player && (g.M.phase == mg::Phase::Countdown || g.hold_t > 0.0f)) { physics_->vehicle_input(0.0f, 0.0f, 1.0f, 1.0f, dt, 0.0f); return; }
-        if (player && test_mode() && !autopilot && c.prog.finished && g.hold_t <= 0.0f) { physics_->vehicle_input(0.0f, 0.0f, 0.8f, 0.0f, dt, 0.0f); return; }
+        // The engine voice reads the same pedal the race gives the drivetrain.
+        auto drive = [&](float throttle, float steer, float brake, float hand) {
+            jeep_->throttle_in = std::abs(throttle);
+            physics_->vehicle_input(throttle, steer, brake, hand, dt, std::max(throttle, 0.0f));
+        };
+        if (player && (g.M.phase == mg::Phase::Countdown || g.hold_t > 0.0f)) { drive(0,0,1,1); return; }
+        if (player && test_mode() && !autopilot && c.prog.finished && g.hold_t <= 0.0f) { drive(0,0,.8f,0); return; }
         if (autopilot || (!player && c.who >= 0 && c.who < kPeople && (c.job == Job::Home || c.job == Job::Dock)))
-            physics_->vehicle_input(c.out.throttle, c.out.steer, c.out.brake, c.out.hand, dt, std::max(c.out.throttle, 0.0f));
+            drive(c.out.throttle, c.out.steer, c.out.brake, c.out.hand);
         return;
     }
 }
@@ -1198,14 +1203,17 @@ void VulkanEngine::minigame_tick(float dt) {
         const float speed = glm::length(glm::vec2(din.vel.x, din.vel.z));
         race::DriverOut o; o.brake = 1.0f; o.hand = 1.0f;
         const bool race_on = racing && g.M.phase != mg::Phase::Countdown && !c.prog.finished && c.job == Job::None;
+        const bool disabled=race_on && car_engine_health(J)<.08f;
+        const bool slowing=c.drv.slowing_for_repair(disabled,glm::length(din.vel),dt,o);
         if (race_on) {
             // RACING. A light rubber band on the player; put back with time lost when it asks.
             const float lead = c.prog.score(g.C) - g.car[size_t(g.player_car)].prog.score(g.C);
             auto driver=race::driver_tune(c.tune);
             if (g.paved && din.wheel_damage<=.45f && c.drv.pass_left<=0 && g.flags.yellow<=0 && g.flags.safety<=0)
                 driver.line+=c.strategy.defence;
-            o = race::drive(c.drv,T,driver,din,others,(g.paved ? 1.f:kDirtGrip)*kGravity,
-                            g.paved ? c.strategy.speed_factor : race::rubber_band(lead),dt,g.paved);
+            if (!disabled)
+                o = race::drive(c.drv,T,driver,din,others,(g.paved ? 1.f:kDirtGrip)*kGravity,
+                                g.paved ? c.strategy.speed_factor : race::rubber_band(lead),dt,g.paved);
             if (i<g.n && race::advance(c.prog, g.C, c.s, timing_d, c.on_line, dt, g.def.laps)) {
                 say("%s: lap %d in %s%s", who_name(i), c.prog.lap, race::time_text(c.prog.last_lap).c_str(), c.prog.finished ? " - finished" : "");
                 if (c.prog.finished) { c.job = Job::Home; c.slot = -1; }      // (its cool-down lap, round to the grid)
@@ -1259,15 +1267,14 @@ void VulkanEngine::minigame_tick(float dt) {
                 continue;
             }
         }
-        if (race_on && (c.drv.wants_reset || car_engine_health(J) < 0.08f)) {
-            // (a flying repair: the engine as new, six seconds lost instead of two)
-            const bool dead = car_engine_health(J) < 0.08f || (g.paved && wrecked(c));
+        if (race_on && !slowing && (c.drv.wants_reset || disabled)) {
+            const bool dead = disabled || (g.paved && wrecked(c));
             if (dead) {
                 car_damage_reset(J);
                 c.sim.reset();
             }
             put_on_track(c, race::put_back_s(c.drv, T), 0.0f, dead ? "its engine was dead: mended" : c.drv.flip_t > 3.0f ? "on its roof" : "off the track or stuck");
-            c.drv.put_back(dead ? 6.0f : 2.0f);
+            c.drv.put_back(dead ? c.drv.repair_hold() : 2.0f);
             continue;
         }
         c.out = o;
@@ -1279,6 +1286,7 @@ void VulkanEngine::minigame_tick(float dt) {
             northbank::rails().nearby(body,10.f,prop_break::session(),[&](const PhysOrientedBox& box) {
                 race::Solid wall;
                 wall.fixed=true;
+                wall.material=box.material;
                 wall.body=glm::rotate(glm::mat4(1.f),box.yaw,glm::vec3(0,1,0));
                 wall.body[3]=glm::vec4(box.center,1.f);
                 wall.lo=-box.half_extents;
@@ -1313,7 +1321,8 @@ void VulkanEngine::minigame_tick(float dt) {
                     fit[w].spoiler_loss=st.aero_damage(w>=2);
                     fit[w].arch_rub=st.arch_contact(w,J.tune.wheel_pos[w],J.wheel_radius);
                 }
-                if (g.paved && env_) fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);
+                fit[w].loose=!g.paved ? .52f:on ? 0.f:std::max(.35f,gravel);
+                if (on && env_) fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);
                 const bool lost=damage && (damage->st.lost & (1u<<(car_damage::kWheelBit+w)));
                 if (lost!=c.sim->wheel_is_off(w)) c.sim->wheel_off(w,lost);
             }
@@ -1946,8 +1955,34 @@ void VulkanEngine::minigame_hud() {
             if (g.telemetry) {
                 const auto& live=g.stint;
                 const auto& trace=g.trace;
-                const float tx=disp.x-460*s,ty=206*s;
-                hud::panel(dl,{tx,ty},{tx+426*s,ty+431*s},s);
+                const float tx=disp.x-460*s,topData=171*s;
+                const float ty=topData+125*s;
+                hud::panel(dl,{tx,topData},{tx+426*s,ty+431*s},s);
+                // In wheel coordinates, acceleration is up and braking
+                // is down. The rim is the grip available on this surface.
+                text(f0,18*s,{tx+16*s,topData+11*s},hud::kMission,"GRIP USED");
+                text(f0,16*s,{tx+162*s,topData+12*s},dim,"UP  DRIVE     DOWN  BRAKE");
+                for (int w=0;w<4;++w) {
+                    const auto& t=live.tyre[w];
+                    const float use=std::hypot(t.along,t.across);
+                    const bool loaded=t.load>1.f;
+                    const ImVec2 c(tx+(63+100*w)*s,topData+66*s);
+                    const float r=29*s;
+                    const auto colour=!loaded ? mute:t.sliding>.55f ? red:use>.86f ? hud::kMission:green;
+                    dl->AddCircleFilled(c,r,IM_COL32(0,0,0,85),32);
+                    dl->AddLine({c.x-r,c.y},{c.x+r,c.y},IM_COL32(255,255,255,65));
+                    dl->AddLine({c.x,c.y-r},{c.x,c.y+r},IM_COL32(255,255,255,65));
+                    dl->AddCircle(c,r,loaded ? dim:mute,32,1.5f*s);
+                    if (loaded) {
+                        const float k=r/std::max(1.f,use);
+                        const ImVec2 tip(c.x+t.across*k,c.y-t.along*k);
+                        dl->AddLine(c,tip,colour,3*s);
+                        dl->AddCircleFilled(tip,4.7f*s,colour,12);
+                        std::snprintf(b,sizeof(b),"%s %.0f%%",corners[w],100*std::min(use,1.f));
+                    } else std::snprintf(b,sizeof(b),"%s  --",corners[w]);
+                    text(f0,17*s,{c.x-32*s,topData+100*s},colour,b);
+                }
+                dl->AddLine({tx+16*s,ty},{tx+410*s,ty},IM_COL32(255,255,255,62));
                 auto line=[&](float y1,ImU32 colour,const char* str) {
                     text(f0,18*s,{tx+16*s,ty+y1*s},colour,str);
                 };

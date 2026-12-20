@@ -31,6 +31,7 @@ struct Wishbone {
 struct Upright {
     Wishbone lower, upper, rack;
     float offset=0, camber=0, steer=0, lateral=0, stroke=0;
+    float swing=0, swing_rate=0, drop=0;
     void step(float dt,float travel,float side,float radius,float mass,const WheelHistory& d) {
         const float span=std::clamp(1.34f*radius,.29f,.74f);
         const float knuckle=std::max(.22f,.88f*radius);
@@ -45,6 +46,27 @@ struct Upright {
         camber=side*std::clamp(std::atan2(b-a,knuckle),-.45f,.45f);
         const float rod=rack.step(dt,.94f*span,-.015f*span,travel,.12f*force,.4f*joint_mass,d.rod);
         steer=side*(1-d.rod)*std::clamp((rod-.5f*(a+b))*.50f/span,-.08f,.08f);
+        // A wheel with one failed ball joint hangs from the surviving
+        // arm. The ground takes up the slack on compression. The upright
+        // can swing under side load before it reaches the wheel well.
+        const float free=glm::smoothstep(.76f,1.f,std::max(d.lower,d.upper));
+        if (free>0 || swing!=0) {
+            const float unloaded=1.f-glm::smoothstep(-.19f*radius,.17f*radius,travel);
+            const float sign=d.lower>=d.upper ? 1.f:-1.f;
+            const float target=free*std::clamp(sign*(.12f+.45f*unloaded)+
+                .18f*std::clamp(force/(mass*18.f+1.f),-1.f,1.f),-.65f,.65f);
+            swing_rate=(swing_rate+dt*155.f*(target-swing))/(1.f+dt*(6.5f+155.f*dt));
+            swing=std::clamp(swing+dt*swing_rate,-.72f,.72f);
+            // Drop shortens the measured spring on the next step. Applying
+            // full slack instantly can then switch between hanging and
+            // compressed every step, even with a stationary chassis.
+            // The road picks the wheel up immediately. Let it fall back
+            // toward the available slack over several suspension steps.
+            const float slack=.36f*radius*free*unloaded;
+            drop=slack<=drop ? slack : drop+(slack-drop)*dt/(.025f+dt);
+            offset+=side*.28f*radius*std::sin(swing);
+            camber+=side*swing;
+        } else drop=0.f;
         stroke=travel;
         lateral=0;
     }
@@ -54,7 +76,10 @@ struct Upright {
 // throttle or steering back into the turn immediately restores it.
 inline float drift_assist(float steer,float rear,float forward,float throttle,float rear_drive) {
     if (steer*rear>=0 || forward<5) return 1;
-    return 1-.66f*rear_drive*glm::smoothstep(.20f,.75f,throttle)*
+    // Let the driver balance a power slide. Restore damping if the
+    // sideslip grows beyond the controllable part of the slide.
+    const float catch_spin=glm::smoothstep(.38f,.76f,std::abs(rear)/forward);
+    return 1-.66f*rear_drive*(1.f-catch_spin)*glm::smoothstep(.20f,.75f,throttle)*
         glm::smoothstep(.06f,.24f,std::abs(rear)/forward)*glm::smoothstep(.015f,.13f,std::abs(steer));
 }
 }

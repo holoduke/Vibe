@@ -5,6 +5,36 @@
 
 using namespace vibe;
 
+TEST_CASE("water consumes ground fire fuel without advancing the flame or smoke clock", "[fire][gpup]") {
+    gpup::set_ready(true);
+    gpup::clear_queue();
+    const glm::vec3 at(80.f, 3.f, 11.f);
+    gpup::add_fire(at, 1.f, 20.f, at.y);
+    gpup::tick_fires(.25f);
+    std::vector<gpup::FirePatch> fires;
+    gpup::fire_candidates(at, 1.f, 0, fires);
+    REQUIRE(fires.size() == 1);
+    const auto lit = fires.front();
+    gpup::cool_fire(lit.id, 76.f);
+    gpup::fire_candidates(at, 1.f, 0, fires);
+    REQUIRE(fires.size() == 1);
+    const auto wet = fires.front();
+    CHECK(wet.age == lit.age);
+    CHECK(wet.intensity > 0.f);
+    CHECK(wet.intensity < lit.intensity);
+    CHECK(std::abs(fire_plume::fuel(wet).smoke - fire_plume::fuel(lit).smoke * wet.intensity) < 1e-5f);
+    gpup::tick_fires(.25f);
+    gpup::fire_candidates(at, 1.f, 0, fires);
+    REQUIRE(fires.size() == 1);
+    CHECK(fires[0].age == .5f);
+    gpup::cool_fire(lit.id, 25.f);
+    gpup::tick_fires(.01f);
+    gpup::fire_candidates(at, 1.f, 0, fires);
+    CHECK(fires.empty());
+    gpup::clear_queue();
+    gpup::set_ready(false);
+}
+
 TEST_CASE("a vehicle fire bends into the passing air relative to each vent", "[gpup][smoke][fireflow]") {
     const glm::vec3 still(0.f), up(0.f, 3.f, 0.f);
     auto parked = fire_plume::airflow(still, still);
@@ -39,6 +69,9 @@ TEST_CASE("a vehicle fire bends into the passing air relative to each vent", "[g
     car.c = still;
     car.spin = 2.f;
     auto front = fire_plume::airflow(smokevol::body_velocity(car,{0,0,-2}), still);
+    CHECK(fire_plume::vent_airflow(car.vel, still, car.spin, {0,0,-2}).slip == front.slip);
+    CHECK(fire_plume::vent_airflow(car.vel, still, 10.f, {0,0,-2}).slip ==
+          fire_plume::vent_airflow(car.vel, still, 6.f, {0,0,-2}).slip);
     auto back = fire_plume::airflow(smokevol::body_velocity(car,{0,0,2}), still);
     CHECK(front.slip.x > 0.f);
     CHECK(back.slip.x < 0.f);

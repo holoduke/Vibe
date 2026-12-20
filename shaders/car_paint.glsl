@@ -1,5 +1,31 @@
 // Car bodywork, deferred pass. The clear resin and the pigment beneath
 // share the incoming light. Only the top layer samples a reflection ray.
+//
+// The general GGX denominator includes a constant for numerical stability.
+// On polished paint that can make the peak *rise* as the footprint widens.
+// Bound the width instead. A variance of .00036 limits the peak to about
+// the same maximum as the old curve. Leave reflection roughness alone.
+float car_coat_width(float alpha, float variance) {
+    return sqrt(alpha * alpha + variance + 0.00036f);
+}
+
+// GGX times pi, matching the engine's irradiance convention. Use sin^2
+// plus alpha^2 cos^2 to keep precision at the centre of the highlight.
+float car_coat_ggx_pi(float NoH, float width) {
+    float c = width * NoH;
+    float d = (1.0f - NoH) * (1.0f + NoH) + c * c;
+    return (width * width) / (d * d);
+}
+
+// A film can fill fine texture, but cannot replace missing clear coat.
+// Enamel, worn paint and deep scores retain progressively more roughness.
+float car_wet_roughness(float dry, float wet) {
+    float retained = .35f + .50f * clamp((dry-.13f)*3.f,0.f,1.f);
+    float coated = .025f + max(0.f,dry-.065f)*retained;
+    return dry + (coated-dry)*wet;
+}
+
+#ifndef __cplusplus
 float car_coat_fresnel(float f0, float cosine) {
     float x = 1.0 - clamp(cosine, 0.0, 1.0);
     return f0 + (1.0 - f0) * x*x*x*x*x;
@@ -51,3 +77,4 @@ vec3 car_coat_sky(vec3 pos, vec3 ray, vec3 ground, vec3 sky, float polish) {
     }
     return mix(ground, sky, above);
 }
+#endif

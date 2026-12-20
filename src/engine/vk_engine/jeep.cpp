@@ -57,6 +57,7 @@
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/car_tilt_net.h"
 #include "engine/car_crashfx.h"
+#include "engine/car_engine.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_hub.h"
 #include "engine/car_plate.h"
@@ -679,7 +680,12 @@ void VulkanEngine::init_jeep() {
         });
         if (!c) return;
         for (size_t i = 0; i < c->painted.size(); ++i)
-            if (c->painted[i]) { CastleMeshGpu& g = jeep_draw_[c->draw_first + i]; g.tex_albedo = g.tex_normal = finish; }
+            if (c->painted[i]) {
+                auto& g=jeep_draw_[c->draw_first+i];
+                const auto coat=cup_bay>=0 ? car_paint::livery(finish,true):car_paint::Finish{finish,finish};
+                g.tex_albedo=coat.albedo;
+                g.tex_normal=coat.normal;
+            }
         if (legs >= 0.0f) c->legs = legs;
         c->access = lock;
         jeep_all_.push_back(c);
@@ -1129,10 +1135,8 @@ void VulkanEngine::init_jeep() {
         auto racer = [&](int bay) {
             const auto& entry=northbank::entries[bay];
             const size_t before=jeep_all_.size();
-            constexpr int finishes[]={-14,-13,-6,-13,-13,-13,-13}; // Original GT and course car finishes.
-            const int finish=bay<=northbank::course_bay ? finishes[bay]:-6;
             add(entry.model(),entry.paint,[&](auto& t){ northbank::race_tune(t,entry.formula); },
-                1.f,finish,car_access::Mode::Open,bay);
+                1.f,northbank::body_finish(bay),car_access::Mode::Open,bay);
             if (jeep_all_.size()==before) return;
             const auto p=northbank::garage(bay);
             g_spot_cars.push_back({jeep_all_.back(),{at.x+p.x,at.z+p.y,-northbank::garage_yaw(bay)}});
@@ -1583,7 +1587,15 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             lm.tex_albedo = lm.tex_normal = m->tex;
             lm.tint = m->tint; lm.fallback = m->tex >= 0 ? m->tint * 0.5f : m->tint;
             if (paint && g.name == "s_paint") lm.tint = lm.fallback = *paint;
-            if (entry && g.name==(entry->formula ? "s_lime":"s_ember")) lm.tint = lm.fallback = entry->stripe;
+            if (entry) {
+                const bool stripe=g.name==(entry->formula ? "s_lime":"s_ember");
+                if (stripe) lm.tint=lm.fallback=entry->stripe;
+                if (stripe || digit || g.name=="s_ink") {
+                    const auto coat=car_paint::livery(northbank::body_finish(J.cup_bay),false);
+                    lm.tex_albedo=coat.albedo;
+                    lm.tex_normal=coat.normal;
+                }
+            }
             if (digit && !open_wing && !gt_wing)
                 lm.tint = lm.fallback = lit ? glm::vec3(0.018f, 0.018f, 0.02f) : jmat("s_gauge")->tint;
             lm.emissive = m->emissive; lm.full_emissive = m->full;
@@ -1868,8 +1880,17 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     } JTM();
     log::infof("[jeep] %s windows (parts): front %zu, rear %zu (on %d), doors %zu %zu, rear sides %zu %zu", dir.c_str(), J.n_win[0], J.n_win[1], J.win_host[1], J.n_win[2], J.n_win[3], J.n_win[4], J.n_win[5]);
     if (dmodel_new) {
-        for (int i = 0; i < 4; ++i) dmodel->pieces.wheel[i] = J.wheel_pos[i];
-        dmodel->pieces.wheel_r = J.wheel_radius;
+        auto& pc=dmodel->pieces;
+        pc.wheel_r=J.wheel_radius;
+        pc.wheel_width=J.wheel_width;
+        if (const auto v=json_nums(js,"wheel_radius_rear"); !v.empty()) pc.rear_r=v[0];
+        if (const auto v=json_nums(js,"wheel_width_rear"); !v.empty()) pc.rear_width=v[0];
+        for (int i=0;i<4;++i) {
+            pc.wheel[i]=J.wheel_pos[i];
+            // Undo the suspension proxy's offset to hit the visible hub.
+            if (i>=2) pc.wheel[i].y+=J.rear_lift;
+        }
+        pc.rear_engine=car_structure::layout(J.dir).aft;
     } JTM();
     for (int i = 0; i < 4; ++i) J.tune.wheel_pos[i] = J.wheel_pos[i];
     J.tune.wheel_radius = J.wheel_radius; J.tune.wheel_width = J.wheel_width;
@@ -1899,7 +1920,18 @@ void VulkanEngine::destroy_jeep() {
     g_roll.clear();
     pilot_audio_stop();
     car_voices_.clear();
-    if (cars_x_) { if (audio_) for (auto& kv : cars_x_->sirens) world_sound_->source_stop(kv.second.src); cars_x_->sirens.clear(); if (audio_ && cars_x_->squeal_src) world_sound_->source_stop(cars_x_->squeal_src); cars_x_->squeal_src = 0; if (audio_ && cars_x_->road_snd) world_sound_->stream_stop(cars_x_->road_snd); cars_x_->road_snd = 0; }
+    if (cars_x_) {
+        if (audio_) for (auto& kv : cars_x_->sirens) world_sound_->source_stop(kv.second.src);
+        cars_x_->sirens.clear();
+        for (auto& axle : cars_x_->tread) {
+            if (audio_ && axle.stream) world_sound_->stream_stop(axle.stream);
+            axle.stream=0;
+            axle.contact={};
+            axle.tail=0;
+        }
+        if (audio_ && cars_x_->road_snd) world_sound_->stream_stop(cars_x_->road_snd);
+        cars_x_->road_snd = 0;
+    }
     for (NpcCar& c : npc_cars_) delete c.car;
     npc_cars_.clear();
     jeep_all_.clear();
@@ -2152,14 +2184,14 @@ void VulkanEngine::jeep_feed_world() {
         J.obst_centre = p2; J.obst_sig = sig;
         std::vector<PhysicsWorld::OrientedBox> ob;
         const float reach = 70.0f;
-        auto take = [&](const collision::AABB& a) {
+        auto take = [&](const collision::AABB& a, ObstacleMaterial material=ObstacleMaterial::Concrete) {
             const glm::vec3 c = 0.5f * (a.min + a.max), h = 0.5f * (a.max - a.min);
             if (std::abs(c.x - pos.x) > reach + h.x || std::abs(c.z - pos.z) > reach + h.z) return;
             if (h.x > 400.0f || h.z > 400.0f) return;
             if (a.max.y < pos.y + 0.45f && (h.x > 0.24f && h.z > 0.24f) && (h.x > 2.0f || h.z > 2.0f)) return;       // (a floor under the wheels: that is the ground patch's, not a wall)
-            ob.push_back({ c, h, 0.0f });
+            ob.push_back({ c, h, 0.0f, material });
         };
-        for (const auto& a : wv_cols_) take(a);
+        for (const auto& a : wv_cols_) take(a,ObstacleMaterial::Timber);
         for (size_t i=0;i<world_.aabbs.size();++i)
             if (!ramp_wall::walk_boxes.contains(i)) take(world_.aabbs[i]);
         for (const auto& a : pkg_colliders()) take(a);             // (the place packages': package_stream.cpp)
@@ -2966,12 +2998,15 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         if (forward > 0.0f && !circuit_driver_controls()) forward *= J.tc;
     }
     });
+    // Sample damage once for both the turbo impulse and the normal motor
+    // input. This also updates the drivetrain before fitting each wheel.
+    const float epow=car_engine_power(J);
     {   // The turbo boost: a push along the car while Sprint is held and the throttle is down.
         int down = 0;
         for (int w = 0; w < 4; ++w) down += J.st.wheel_contact[w] ? 1 : 0;
         static const bool kTestTurbo = std::getenv("VIBE_TEST_JEEP_TURBO") != nullptr;      // (tests: held all the time)
         const bool want_boost = (in.sprint || kTestTurbo) && !northbank::is_formula(J.dir) &&
-                                throttle > 0.05f && !J.turbo_dry && J.turbo > 0.0f;
+                                throttle > 0.05f && epow>0.f && !J.turbo_dry && J.turbo > 0.0f;
         J.boosting = want_boost;
         if (want_boost) {
             J.turbo = std::max(0.0f, J.turbo - dt / 3.2f);
@@ -2979,7 +3014,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             if (J.turbo <= 0.0f) J.turbo_dry = true;
             if (down >= 2) {
                 const glm::vec3 com(J.st.body * glm::vec4(0.0f, J.tune.com_height, 0.0f, 1.0f));
-                physics_->vehicle_impulse(fwd * (J.tune.mass * 7.5f * dt), com);
+                physics_->vehicle_impulse(fwd * (J.tune.mass * 7.5f * dt * epow), com);
             }
             forward = std::max(forward, throttle);      // (no traction control in the way)
         } else {
@@ -3004,7 +3039,6 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         PhysicsWorld::WheelFit fit[4]{};
         const auto* wheel_damage=cdmg_ ? cdmg_->car(J,false):nullptr;
         const bool cage_wheels=physics_->vehicle_is_cage();
-        if (wheel_damage && cage_wheels) car_engine_health(J);
         for (int w = 0; w < 4; ++w) {
             int kind = 0;
             float gravel=0.f;
@@ -3033,6 +3067,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             J.surf_drag[w] += (std::lerp(kDrag[kind],northbank::gravel_drag,gravel) - J.surf_drag[w]) * k;
             grip[w] = J.surf_grip[w]; drag[w] = J.surf_drag[w];
             fit[w].flat=car_tyre_flat(J,w);
+            fit[w].loose=std::max(gravel,kind==1 ? .35f:kind==2 ? .66f:kind==4 ? .52f:0.f);
             if (kind==0 && env_)
                 fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);
             if (wheel_damage) {
@@ -3128,8 +3163,6 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             physics_->vehicle_angular_impulse(glm::normalize(R[0]) * (-throttle * k) + glm::normalize(R[1]) * (-steer_in * 0.8f * k));
         }
     }
-    // (a crushed engine bay: what of the engine's power is left - car_damage.cpp car_engine_power; 0: it has died)
-    const float epow = car_engine_power(J);
     if (epow <= 0.0f) J.burnout = false;
     physics_->vehicle_burnout(J.burnout);
     if (J.burnout) {
@@ -3306,7 +3339,7 @@ void VulkanEngine::jeep_after_sim(float dt) {
     car_damage_tick(dt);                    // (blows and scrapes of this step, fallen pieces, bent meshes: car_damage.cpp)
     car_smoke_tick(dt);                     // (exhaust puffs, NPC cars' locked wheels, the vortons smoke rolls with: car_smoke.cpp)
     car_entry_tick(dt);                     // (getting in or out: the body's plan, the door, the camera - car_entry.cpp)
-    // A DAMAGED ENGINE SMOKES (car_damage.cpp car_engine_health): from the bonnet, below 75 % - thin and pale
+    // A DAMAGED ENGINE SMOKES (car_damage.cpp car_engine_health): from its deck, below 75 % - thin and pale
     // at first, thick and black when it is nearly gone, a dark column from a dead one. For every car near
     // the eye (a crashed car left standing goes on smoking); the puffs rise from it and are not kept out of
     // the body's box as the tyres' are. (2026-12-04: only where the GPU particles are off - else car_smoke.cpp puts it into the
@@ -3323,14 +3356,17 @@ void VulkanEngine::jeep_after_sim(float dt) {
             C.smoke_acc += dt * (3.0f + 16.0f * k);
             const glm::vec3 lo = C.model ? C.model->shape.lo : glm::vec3(-0.9f, 0.2f, -2.2f);
             const glm::vec3 hi = C.model ? C.model->shape.hi : glm::vec3(0.9f, 1.4f, 2.2f);
+            static const car_damage::Pieces fallback{};
+            const auto& parts=C.model ? C.model->pieces:fallback;
+            const float deck=C.model ? parts.deck_height(C.model->shape):lo.y+.55f*(hi.y-lo.y);
             const glm::mat4& B = c->st.body;
             const glm::vec3 up = glm::normalize(glm::vec3(B[1]));
             while (C.smoke_acc >= 1.0f) {
                 C.smoke_acc -= 1.0f;
                 if (c->puffs.size() >= 480u) break;
                 JeepState::Puff p;
-                const glm::vec3 l((rnd01() - 0.5f) * 0.5f * (hi.x - lo.x), lo.y + 0.55f * (hi.y - lo.y), lo.z + (0.15f + 0.2f * rnd01()) * (hi.z - lo.z));
-                p.p = glm::vec3(B * glm::vec4(l, 1.0f));
+                const glm::vec3 l((rnd01()-.5f)*.5f*(hi.x-lo.x),deck+.03f,parts.engine_z(lo.z,hi.z,.15f+.2f*rnd01()));
+                p.p = glm::vec3(B * glm::vec4(car_damage::on_crushed(C.st.cage,l),1.f));
                 p.v = c->st.velocity * 0.3f + up * (0.7f + 1.3f * k) + glm::vec3(rnd01() - 0.5f, 0.0f, rnd01() - 0.5f) * 0.4f;
                 p.age = 0.0f; p.life = (2.2f + 2.5f * k) * (0.75f + 0.5f * rnd01());
                 p.size = 0.22f + 0.35f * k + 0.1f * rnd01(); p.seed = rnd01() * 40.0f;
@@ -3744,11 +3780,12 @@ void VulkanEngine::jeep_hud() {
             }
         }
         // revs (inner arc, red near the limit)
-        const float rv = glm::clamp(J.st.rpm / std::max(J.tune.engine_max_rpm, 1.0f), 0.0f, 1.0f);
+        const bool stopped=car_engine_health(J)<car_engine::kDead;
+        const float rv = stopped ? 0.f:glm::clamp(J.st.rpm / std::max(J.tune.engine_max_rpm, 1.0f), 0.0f, 1.0f);
         arc(R - 48.0f * s, 0.0f, 1.0f, IM_COL32(255, 255, 255, 30), 4.0f * s);
         arc(R - 48.0f * s, 0.0f, rv, rv > 0.9f ? hud::kBad : IM_COL32(230, 233, 238, 200), 4.0f * s);
         // the turbo's tank (outer arc): soft white, bright while it is in use, grey while it has run dry
-        if (!formula) {
+        if (!formula && !stopped) {
             arc(R + 13.0f * s, 0.0f, 1.0f, IM_COL32(255, 255, 255, 35), 7.0f * s);
             arc(R + 13.0f * s, 0.0f, J.turbo, J.turbo_dry ? IM_COL32(120, 124, 130, 180) : (J.boosting ? hud::kText : IM_COL32(190, 196, 205, 170)), 7.0f * s);
         }
@@ -3769,15 +3806,15 @@ void VulkanEngine::jeep_hud() {
         ts = fs->CalcTextSizeA(26.0f * s, 1e9f, 0.0f, g);
         dl->AddText(fs, 26.0f * s, ImVec2(c.x - ts.x * 0.5f, c.y - 62.0f * s), hud::kText, g);
         if (formula) std::snprintf(buf, sizeof buf, "V12   %.0f RPM", double(rv * J.tune.engine_max_rpm));
-        const char* tl = formula ? buf : J.turbo_dry ? "TURBO  recharging" : "TURBO";
+        const char* tl = stopped ? "ENGINE OUT" : formula ? buf : J.turbo_dry ? "TURBO  recharging" : "TURBO";
         ts = fs->CalcTextSizeA(14.0f * s, 1e9f, 0.0f, tl);
-        dl->AddText(fs, 14.0f * s, ImVec2(c.x - ts.x * 0.5f, c.y + R + 26.0f * s), J.boosting ? hud::kText : hud::kMute, tl);
+        dl->AddText(fs, 14.0f * s, ImVec2(c.x - ts.x * 0.5f, c.y + R + 26.0f * s), stopped ? hud::kBad : J.boosting ? hud::kText : hud::kMute, tl);
         auto cp = [&](game::CarAct a) { return std::string(pad_binding_name(input_.car_pad[static_cast<int>(a)])); };      // (the driver's pad table, game/pad_map.h)
         const std::string k = in_using_pad_
             ? cp(game::CarAct::Throttle) + "/" + cp(game::CarAct::Brake) + " drive   " + cp(game::CarAct::Handbrake) + " handbrake   " +
-              (formula ? "" : cp(game::CarAct::Boost) + " turbo   ") +
+              (formula || stopped ? "" : cp(game::CarAct::Boost) + " turbo   ") +
               cp(game::CarAct::Lights) + " lights   " + cp(game::CarAct::Camera) + " view   " + cp(game::CarAct::LookBack) + " look back   " + cp(game::CarAct::Exit) + " out"
-            : bind_label(Action::Use) + (formula ? " out   " : " out   Shift turbo   ") + "L lights   MMB view";
+            : bind_label(Action::Use) + (formula || stopped ? " out   " : " out   Shift turbo   ") + "L lights   MMB view";
         ts = fs->CalcTextSizeA(16.0f * s, 1e9f, 0.0f, k.c_str());
         dl->AddText(fs, 15.0f * s, ImVec2(std::min(c.x - ts.x * 0.47f, ds.x - ts.x - 12.0f * s), c.y + R + 46.0f * s), IM_COL32(255, 255, 255, 140), k.c_str());      // (kept on the screen: the controller's line is long)
         return;
@@ -3824,6 +3861,8 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
     const glm::vec3 up = glm::normalize(glm::vec3(B[1]));
     const glm::vec3 com(B * glm::vec4(0.0f, J.tune.com_height, 0.0f, 1.0f));
     J.squeal = 0.0f;
+    const bool own_tread = &J==jeep_ && J.driving && cars_x_;
+    if (own_tread) for (auto& axle : cars_x_->tread) axle.contact={};
     // (a burnout: the rear tyres spin on the spot - thick smoke that hangs, three times as much, bigger puffs)
     const bool burn = J.burnout && J.driving;
     for (int w = 0; w < 4; ++w) {
@@ -3843,7 +3882,12 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         J.tyre_scrub[w] = k;
         const glm::vec3 g = c - up * (radius - 0.035f);
         const bool hard = !highway::on_dirt(g.x, g.z) && (northbank::on_pavement(g.x,g.z) || g.y > world_ground_height(g.x, g.z, rt_.water_level, 9) + 0.15f);
-        if (hard) J.squeal = std::max(J.squeal, glm::smoothstep(0.12f, 0.7f, k));
+        if (own_tread && J.st.wheel_contact[w]) {
+            const auto rubber=tyre::Scrub::contact(hard && J.surf_kind[w]==0,ang,v_lat,v_long,
+                                                   std::abs(J.st.wheel_spin[w])*radius);
+            J.squeal=std::max(J.squeal,rubber.squeal);
+            cars_x_->tread[w/2].contact.include(rubber);
+        }
         // (the GPU decal store's tyre marks - gpu_decals.cpp: rubber on a hard surface, a rut off it;
         //  while it draws them the strips below are not drawn - jeep_fx)
         gpu_decal_tyre(&J, w, g, axle * (0.42f * J.wheel_width), up, J.st.wheel_contact[w] ? k : 0.0f, hard);
@@ -4123,6 +4167,11 @@ void VulkanEngine::car_audio_tick(float dt) {
     }
     // Of the others, the nearest three within 150 m are simulated live as well (kept to 200 m;
     // world_sound.h decides whether an engine is to be had), the rest play their loops.
+    float nearby=0;
+    if (jeep_ && jeep_->driving) for (const Cand& c:cand)
+        if (c.wanted && c.J!=jeep_ && c.J->net_owner==cage_car::RaceField::local_owner)
+            nearby+=1.f-glm::smoothstep(7.f,32.f,c.d);
+    const float field_gain=car_voice::field_gain(nearby);
     int live_left = 3;
     for (const Cand& c : cand) {
         JeepState& J = *c.J;
@@ -4137,6 +4186,8 @@ void VulkanEngine::car_audio_tick(float dt) {
             it = car_voices_.emplace(&J, h).first;
             J.snd_has_last = false; J.snd_rpm = 900.0f; J.snd_load = 0.0f; J.snd_vol = 0.0f; J.snd_far = false;
         }
+        const bool opponent=J.net_owner==cage_car::RaceField::local_owner && !J.driving;
+        const bool has_drive=opponent && J.st.clutch>=0 && J.st.rpm>0;
         const bool rear_motor = J.tune.rear_engine;
         const float bay_z = rear_motor ? J.wheel_pos[2].z-.3f : J.wheel_pos[0].z;
         const glm::vec3 pos = glm::vec3(J.st.body * glm::vec4(0, .7f, bay_z, 1));
@@ -4148,6 +4199,7 @@ void VulkanEngine::car_audio_tick(float dt) {
         // note and in the Doppler shift.)
         glm::vec3 vel_now = J.snd_has_last ? (pos - J.snd_last) / dt : glm::vec3(0.0f);
         if (c.npc) vel_now = -glm::normalize(glm::vec3(J.st.body[2])) * c.npc->last_speed;
+        if (has_drive) vel_now=J.st.velocity;
         const float sp_prev = glm::length(J.snd_vel);
         J.snd_vel += ((glm::length(vel_now) < 120.0f ? vel_now : glm::vec3(0.0f)) - J.snd_vel) * std::min(1.0f, dt * 8.0f);
         J.snd_last = pos; J.snd_has_last = true;
@@ -4157,6 +4209,12 @@ void VulkanEngine::car_audio_tick(float dt) {
         if (voiced) {
             rpm_t = cars_x_->own_ctl.rpm;
             load_t = cars_x_->own_ctl.throttle;
+        } else if (has_drive) {
+            // Race opponents have their own crank and gearbox. Wheelspin,
+            // clutch slip and shifts can all decouple RPM from road speed.
+            rpm_t=J.st.rpm;
+            load_t=std::clamp(std::abs(J.throttle_in),0.f,1.f);
+            if (J.st.shifting) load_t*=std::clamp(J.st.clutch,0.f,1.f);
         } else if (J.driving && &J == jeep_) {
             rpm_t = std::max(std::abs(J.st.rpm), J.tune.engine_idle_rpm);
             load_t = std::clamp(J.throttle_in, 0.0f, 1.0f);
@@ -4177,7 +4235,11 @@ void VulkanEngine::car_audio_tick(float dt) {
             load_t = std::clamp(0.24f + accel * 0.30f, 0.0f, 1.0f);
         }
         if (!voiced) rpm_t = std::min(rpm_t, limit);
-        if (voiced) { J.snd_rpm = rpm_t; J.snd_load = load_t; }      // (its live engine eases the crank from frame to frame itself: a change of gear is not smeared over 0.15 s)
+        if (voiced || has_drive) {
+            J.snd_gear=std::max(0,J.st.gear-1);
+            J.snd_rpm=rpm_t;
+            J.snd_load=load_t;
+        }
         else {
             J.snd_rpm += (rpm_t - J.snd_rpm) * std::min(1.0f, dt * 7.0f);
             J.snd_load += (load_t - J.snd_load) * std::min(1.0f, dt * 9.0f);
@@ -4196,6 +4258,7 @@ void VulkanEngine::car_audio_tick(float dt) {
         // chase views; from the seat through the cabin's low-pass. Never enclosure-muffled: ridden_hz > 0
         // skips what is between - sound_occlusion.h "ENCLOSURES")
         if (own) { level *= sound_space::kOwnEngine; ridden_hz = 12000.0f; if (cabin) ridden_hz = 2400.0f * (0.55f + 0.45f * J.tune.engine_loudness); }
+        if (opponent) level*=field_gain;
         const float health = car_engine_health(J);
         float leak = 0;
         if (cdmg_) if (auto* dc = cdmg_->car(J,false)) leak = dc->exhaust_leak;
@@ -4222,7 +4285,7 @@ void VulkanEngine::car_audio_tick(float dt) {
         if (!own && g_roll_clip >= 0) {
             CPU_SCOPE("+ca-tyres");
             auto rt = g_roll.find(&J);
-            const float want = c.wanted && sp > 5.0f ? 0.40f * std::pow(std::min(sp / 30.0f, 1.5f), 1.7f) * kGain : 0.0f;
+            const float want = c.wanted && sp > 5.0f ? 0.40f * std::pow(std::min(sp / 30.0f, 1.5f), 1.7f) * kGain * (opponent ? field_gain:1.f) : 0.0f;
             if (rt == g_roll.end() && want > 0.0f) {
                 if (g_roll_clip == 0) {
                     const char* path = "assets/sounds/tyre_roll.wav";
@@ -4851,37 +4914,18 @@ void VulkanEngine::jeep_snow_fill(glm::vec4 out[16]) const {
     }
 }
 
-// THE TYRES SQUEAL (2026-11-27): one sound for the car that is driven - a burnout, a slide, a
-// locked wheel on a hard surface (jeep_marks' `squeal`, 0..1). A source of the spatialiser at the
-// car (audio.h "SOUND IN SPACE"); its loudness follows the slide, its pitch rises with it. The
-// sound is made in code (engine/tyre_synth.h: 6 s that loop), written to
-// assets/sounds/tyre_squeal.wav the first time it is needed. VIBE_NO_TYRE_SQUEAL=1: none.
+// The driven car's tyre and road streams. Each axle has its own resonances.
 void VulkanEngine::car_tyre_audio(float dt) {
     for (auto rt = g_roll.begin(); rt != g_roll.end();)       // (a car whose voice is gone by another way: its tyres too)
         if (!car_voices_.count(static_cast<JeepState*>(const_cast<void*>(rt->first)))) { world_sound_->source_stop(rt->second); rt = g_roll.erase(rt); } else ++rt;
     if (!cars_x_ || !audio_ || !audio_->ok() || dt <= 0.0f) return;
     CarTrafficState& X = *cars_x_;
-    static const bool off = std::getenv("VIBE_NO_TYRE_SQUEAL") != nullptr;
+    static const bool off = std::getenv("VIBE_NO_TYRE_SQUEAL") != nullptr; // VIBE_NO_TYRE_SQUEAL=1: disable tyre scrub and squeal on both axles.
     const bool on = !off && jeep_ && jeep_->driving && jeep_->spawned && globe::current().home;
-    // The driven car's own blows: the physics bends its cage by itself and tells of no contact with a
-    // speed (car_damage_tick sees scrapes only), so a blow is known by what it does - speed lost at
-    // more than 3 g (brakes and tyres give 1). How hard: how fast the car went toward what stopped it.
-    // A landing after a jump is one too.
-    if (cdmg_) {
-        const bool drive = jeep_ && jeep_->driving && jeep_->spawned && jeep_->posed;
-        if (drive && X.own_v_has) {
-            const glm::vec3 dv = jeep_->st.velocity - X.own_v;
-            const float lost = glm::length(dv);
-            if (lost > 0.5f && lost > 30.0f * dt) {
-                const glm::vec3 from = -dv / lost;                                  // (toward what it struck)
-                const float closing = glm::dot(X.own_v, from);
-                if (closing > 1.5f && cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ glm::vec3(jeep_->st.body[3]) + from * 1.5f + glm::vec3(0.0f, 0.5f, 0.0f), closing, 0.0f });
-            }
-        }
-        X.own_v_has = drive;
-        if (drive) X.own_v = jeep_->st.velocity;
-        cdmg_->sound(*world_sound_, *audio_, dt);       // (blows and scrapes: car_damage.cpp)
-    }
+    // car_damage_tick already reports real blows, peer contacts, landings
+    // and missing hits recovered from the speed into a supporting face.
+    // A second estimate from total speed loss turned scrapes into crashes.
+    if (cdmg_) cdmg_->sound(*world_sound_, *audio_, dt);
     // THE ROAD AND THE WIND (2026-11-30, engine/road_synth.h): the driven car's tyres rolling - by the
     // speed of the wheels that stand on something, rougher off the road (grass, sand, snow, rock) -
     // and the air past it by its speed. A stream that rides with the listener as the engine does:
@@ -4937,30 +4981,29 @@ void VulkanEngine::car_tyre_audio(float dt) {
             }
         }
     }
-    float want = on ? jeep_->squeal : 0.0f;
-    X.squeal_level += (want - X.squeal_level) * (1.0f - std::exp(-dt * (want > X.squeal_level ? 14.0f : 6.0f)));
-    if (X.squeal_level < 0.01f && want < 0.01f) {
-        if (X.squeal_src) { world_sound_->source_stop(X.squeal_src); X.squeal_src = 0; }
-        return;
-    }
-    if (!X.squeal_src) {
-        if (X.squeal_clip == 0) {
-            const char* path = "assets/sounds/tyre_squeal.wav";
-            std::error_code ec;
-            const bool made = !std::filesystem::exists(path, ec) && tyre::write_squeal_wav(path);
-            X.squeal_clip = std::filesystem::exists(path, ec) ? 1 : -1;
-            if (X.squeal_clip > 0) audio_->load_clip(ClipID::TyreSqueal, path);
-            log::infof("[jeep] the tyres' squeal: %s%s", X.squeal_clip > 0 ? path : "could not be written - none", made ? " (made now: engine/tyre_synth.h)" : "");
+    for (int i=0;i<2;++i) {
+        auto& axle=X.tread[i];
+        const auto input=on ? axle.contact:tyre::Scrub{};
+        axle.contact={};
+        if (input.rub>.005f || input.squeal>.005f) axle.tail=.42f;
+        else axle.tail=std::max(0.f,axle.tail-dt);
+        if (axle.tail<=0 || !jeep_) {
+            if (axle.stream) { world_sound_->stream_stop(axle.stream); axle.stream=0; }
+            continue;
         }
-        if (X.squeal_clip <= 0 || !on) return;
-        X.squeal_src = world_sound_->source_start(ClipID::TyreSqueal, sound_space::Shape{ 6.0f, 9000.0f }, true, 0.0f);
-        if (!X.squeal_src) return;
+        axle.voice.set(input,env_ ? env_->wet:0.f);
+        if (!axle.stream) {
+            axle.stream=world_sound_->stream_start(i ? "rear tyres":"front tyres",
+                [](void* p,float* out,size_t n){return static_cast<tyre::Voice*>(p)->read(out,n);},
+                &axle.voice,tyre::Voice::rate,sound_space::Shape{6.f,9000.f});
+            if (!axle.stream) continue;
+        }
+        const auto& J=*jeep_;
+        const auto centre=.5f*(J.wheel_pos[2*i]+J.wheel_pos[2*i+1]);
+        const glm::vec3 pos(J.st.body*glm::vec4(centre,1));
+        const bool cabin=J.cam_mode==3;
+        world_sound_->stream_update(axle.stream,pos,J.st.velocity,cabin ? .78f:1.f,cabin ? 2800.f:9000.f);
     }
-    if (!jeep_) return;
-    const JeepState& J = *jeep_;
-    const glm::vec3 pos = glm::vec3(J.st.body * glm::vec4(0.0f, 0.3f, 0.5f * (J.wheel_pos[2].z + J.wheel_pos[0].z), 1.0f));
-    const float lvl = 0.55f * X.squeal_level;
-    world_sound_->source_update(X.squeal_src, pos, J.st.velocity, lvl, 0.92f + 0.16f * X.squeal_level);
 }
 
 // The cars as obstacles for a player on foot (props.cpp, the per-tick collision list). The

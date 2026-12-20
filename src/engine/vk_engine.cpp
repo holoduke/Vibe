@@ -238,6 +238,12 @@ void VulkanEngine::init(const RunOptions& opts) {
     const bool borderless = Window::player_launch && win_saved.mode == 1 && !std::getenv("VIBE_WINDOWED");      // VIBE_WINDOWED=1: a player's start as a window even when the game was left borderless
     window_ = std::make_unique<Window>(WindowConfig{ .width = win_w, .height = win_h,
                                                      .title = "Vibe", .player = Window::player_launch, .borderless = borderless, .saved = win_saved });
+    // VIBE_TEST_BORDERLESS=1 covers the monitor for frame pacing tests.
+    // Keep the normal test flags, including visibility and bounded duration.
+    if (!Window::player_launch && opts_.max_frames > 0) {
+        const char* cover = std::getenv("VIBE_TEST_BORDERLESS");
+        if (cover && cover[0] == '1') window_->set_borderless(true);
+    }
     log::infof("window: %s", window_->describe().c_str());
     // The loading screen's pictures are read on a thread of their own from here, and painted in
     // the window (GDI) until the swapchain exists: the device takes seconds to come up (loader_early.cpp).
@@ -670,6 +676,7 @@ void VulkanEngine::run() {
         }
     }
     if (monitor_hz <= 0) monitor_hz = 144;
+    compose_->refresh = monitor_hz;
     const auto frame_target = std::chrono::nanoseconds(1'000'000'000 / monitor_hz);
     log::infof("fps cap: %d Hz (monitor refresh)", monitor_hz);
     FramePacer pacer(frame_target);

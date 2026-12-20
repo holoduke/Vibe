@@ -140,6 +140,11 @@ void VulkanEngine::place_race_track() {
             const float y = o.y + yr;      // (the lowest ground under its footprint: the tool's)
             std::vector<game::LevelMesh> ms;
             for (const auto& [mat, src_m] : P.mats) ms.push_back(*src_m);
+            if (kind==int(prop_break::Kind::AwningLeg)) {
+                roadside::add_awning(world_,ms,{at.x,y-.1f,at.y},{fx,0,fz},{-fz,0,fx});
+                ++loose;
+                continue;
+            }
             int col = -1;
             if (solid) {
                 glm::vec2 lo(1e9f), hi(-1e9f);

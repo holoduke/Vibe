@@ -1,4 +1,7 @@
 #version 460
+#ifdef VIBE_FP16_EFFECTS
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#endif
 #include "depth_conv.glsl"
 // Volumetric clouds.
 //

@@ -20,7 +20,7 @@
 //            (spark_rate); on dirt it throws dust (the caller asks the ground). A hard blow between cars or
 //            against a wall throws a shower (shower_count).
 //   fire     an engine destroyed (health under kFireDeadHealth) catches fire with chance kFireChance - decided once
-//            from the damage itself, so the same on every machine -, a front hit at kFireFrontHit m/s or more
+//            from the damage itself, so the same on every machine -, an engine-end hit at kFireFrontHit m/s or more
 //            always. It smoulders for ignite_delay seconds (black smoke), then burns (fire_look: flames growing over
 //            kFireGrow s, a light, thick black smoke), dies down after kEngineBurn s and goes out; a total wreck
 //            (total_wreck) spreads into the cabin after kSpreadAt s and burns as a whole car until kTotalBurn s,
@@ -135,7 +135,7 @@ inline float spark_light(float rate) { return clamp01(rate / 180.0f); }
 enum FireStage : uint8_t { kNoFire = 0, kSmoulder = 1, kBurning = 2, kFireOut = 3 };
 constexpr float kFireDeadHealth = 0.02f;    // the engine destroyed (engine/car_engine.h health: a 55 km/h head-on hit)
 constexpr float kFireChance = 0.4f;         // ... catches fire this often
-constexpr float kFireFrontHit = 24.0f;      // m/s: a front hit this hard always does (86 km/h)
+constexpr float kFireFrontHit = 24.0f;      // m/s, measured into the engine bay at either end (86 km/h)
 constexpr float kFireGrow = 8.0f;           // s: the flames grow from licks at the bonnet's gaps to the whole bay
 constexpr float kEngineBurn = 75.0f;        // s: an engine fire burns this long, then dies down over kDieDown
 constexpr float kDieDown = 20.0f;
@@ -204,11 +204,30 @@ inline void cool_fire(float& age, bool& total, float litres) {
     const float rate=total ? kTotalDown/180.f : kDieDown/100.f;
     age=std::min(fire_end(total),age+litres*rate);
 }
-// The flames' light flickers: two incommensurate wobbles and a hash step (0.6 .. 1.15 of its strength).
-inline float flicker(float t, uint32_t seed) {
-    const float a = std::sin(t * 13.1f + float(seed & 63u)) * 0.5f + std::sin(t * 7.3f + 1.7f) * 0.35f;
-    const float b = hash01(uint32_t(t * 24.0f) * 977u + seed) - 0.5f;
-    return std::clamp(0.88f + 0.16f * a + 0.22f * b, 0.6f, 1.15f);
+// A shot tank and a damaged engine share one set of vents. The wreck
+// left burning after a blast and a spreading cabin fire overlap too.
+struct FireSources {
+    float flame = 0.f, cabin = 0.f;
+};
+inline constexpr uint32_t cabin_seed(uint32_t key) { return key ^ 0x89ec315bu; }
+constexpr float kTankBurnRate = .025f;
+inline FireSources fuel_sources(float burn, bool exploded, float since_blast) {
+    FireSources s;
+    if (exploded) {
+        s.cabin = 1.f - smooth(40.f, 60.f, since_blast);
+    } else if (burn >= .6f) {
+        s.flame = .30f + .70f * smooth(.6f, .9f, burn);
+    }
+    return s;
+}
+inline FireSources fire_sources(uint8_t stage, float age, bool total, float burn, bool exploded, float since_blast) {
+    auto s = fuel_sources(burn, exploded, since_blast);
+    if (stage != kNoFire) {
+        const auto f = fire_look(age, total);
+        s.flame = std::max(f.flame, s.flame);
+        s.cabin = std::max(f.cabin, s.cabin);
+    }
+    return s;
 }
 
 // ---------------------------------------------------------------------------------------------- THE WIRE (Event::CarFx)

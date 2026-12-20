@@ -97,12 +97,12 @@ constexpr int kStations = 8;
 // the body's own width low down and at its top there. 4 x kStations points.
 Cage build_cage(const glm::vec3* p, size_t n, glm::vec3 lo, glm::vec3 hi);
 // A blow at `at`, pushing `depth` metres along `dir` (into the car), reaching `radius`.
-void push(Cage& c, glm::vec3 at, glm::vec3 dir, float depth, float radius);
+void push(Cage& c, glm::vec3 at, glm::vec3 dir, float depth, float radius, float half_width = 0);
 // After a push: beams strained past `yield` (a share of their length) keep the excess, the rest
-// spring back. Points further than 1.6 x `radius` from `at` hold still (the blow does not move
+// spring back. Points further than 1.6 x `radius` from the contact span hold still (the blow does not move
 // the car's far end). No point ends up more than kMaxDisp from where it was built.
 constexpr float kYield = 0.015f, kMaxDisp = 0.90f;      // (round 6: kMaxDisp 0.6 before - car_deform::kMaxCrush)
-void settle(Cage& c, glm::vec3 at, float radius, int iterations = 40);
+void settle(Cage& c, glm::vec3 at, float radius, int iterations = 40, glm::vec3 half_span = glm::vec3(0));
 float max_displacement(const Cage& c);
 // ON THE CRUSHED BODY (2026-12-13): `p` (the car's frame, as built) moved with the cage - each station's mean
 // move, interpolated along z (held past the end stations). A front crush of d moves a point at the nose back by
@@ -228,19 +228,45 @@ struct State {
     uint8_t  fire = 0;
     float    fire_age = 0.0f;
     bool     fire_total = false;
+    // Cooling jumps to the fading part of the flame curve. Remember how
+    // much of the engine survived that jump, in fifteenths of full health.
+    uint8_t  fire_saved = 0;
+    float fire_health_limit() const;
+    bool cool_engine_fire(float litres);
+    uint8_t packed_flat() const { return uint8_t((flat&15) | (fire_saved<<4)); }
+    void unpack_flat(uint8_t value) { flat=value&15; fire_saved=value>>4; }
     float    tumble = 0.0f;
     void reset(const Cage& built);     // as new: the cage as built, full hit points, no marks
     bool loose(int p) const { return hp[p] < 0.5f * piece_hp(p); }
 };
 // Where each piece is (its middle, half its size), for the blows that reach it.
-struct Pieces { glm::vec3 c[kPieces]{}; glm::vec3 h[kPieces]{}; bool has[kPieces]{};
-                 glm::vec3 wc[kWindows]{}, wh[kWindows]{}; bool whas[kWindows]{};      // the windows' boxes (middle, half size)
-                 glm::vec3 wheel[4]{}; float wheel_r = 0.0f; };                         // the wheels' centres (wheel_r 0: none)
+struct Pieces {
+    glm::vec3 c[kPieces]{}, h[kPieces]{}; bool has[kPieces]{};
+    glm::vec3 wc[kWindows]{}, wh[kWindows]{}; bool whas[kWindows]{};
+    glm::vec3 wheel[4]{};
+    float wheel_r=0.f, wheel_width=0.f;
+    float rear_r=0.f, rear_width=0.f;
+    bool rear_engine=false;
+
+    float tyre_radius(int w) const { return w>=2 && rear_r>0.f ? rear_r:wheel_r; }
+    float tyre_width(int w) const { return w>=2 && rear_width>0.f ? rear_width:wheel_width; }
+
+    // Depth is a fraction of body length measured from the engine end.
+    float engine_z(float nose,float tail,float depth) const {
+        return rear_engine ? tail-depth*(tail-nose):nose+depth*(tail-nose);
+    }
+    float deck_height(const Shape& shape) const {
+        const float y=rear_engine ? shape.boot_y:shape.bonnet_y;
+        return y>0.f ? y:shape.lo.y+.55f*(shape.hi.y-shape.lo.y);
+    }
+    int engine_cover() const { return rear_engine ? kBoot:kBonnet; }
+};
 // One contact: at `p` (the car's frame), `n_in` the way into the car, `closing` the speed the two
 // meet at along it, `slide` the speed along the surface. `toughness`: 1 an ordinary car, more for
 // a truck. Returns the pieces that came off with this blow (bits).
 // `bend`: false when the cage is a simulated one that bends by itself (cage_car.h: its shape is read back).
-uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float closing, float slide, float toughness = 1.0f, bool bend = true);
+// Contact reach each side of the centre, along local X on a bumper or Z on a door.
+uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float closing, float slide, float toughness = 1.0f, bool bend = true, float half_width = 0);
 // (hit also: the windows near the blow lose their strength - all but the rear window when the roof is crushed; a blow
 // from above on the roof crushes it further than one elsewhere - the pillars give - kRoofCrush; a blow at a wheel
 // over 8 m/s takes its strength, and at none it comes off - the bit in `lost`.)
@@ -250,8 +276,8 @@ bool window_shot(State& s, int w);
 
 // A LASER SHOT (2026-12-01) at `p` (the car's frame), going `dir` (into the car). It scorches and dents the panel
 // there (a mark, no bend of the cage), loosens a piece whose hinge or latch it lands next to, blows a tyre it lands
-// on (within the wheel's radius of its centre), and heats the engine bay (the front third, toward -z) or the fuel
-// tank (the rear third, low): kShotBay / kShotTank a shot (elsewhere kShotBody); at a burn of 1 the car blows up -
+// on (tread or sidewall), and heats the engine bay at the power unit's end or the low fuel tank behind
+// the seats. Each shot adds kShotBay, kShotTank or kShotBody elsewhere. At a burn of 1 the car blows up -
 // every piece and window gone, two wheels off, the cage pushed out from below (`exploded`, once).
 constexpr float kShotBay = 0.09f, kShotTank = 0.12f, kShotBody = 0.012f;
 struct ShotOut { int tyre = -1; bool bay = false, tank = false, blew_up = false; uint16_t off = 0; };
@@ -312,6 +338,8 @@ bool start_fire(State& s, float delay);
 //      format 6, 2026-12-05 (protocol 41, crash spectacle): the panes' cracks, where and their seeds, the fire - 28 more
 //      format 7 adds a mask, then strength and arm strain and/or a bent mount per wheel (3-33 extra bytes).
 //      The spare byte in each mark from format 6 on carries local shortening in millimetres.
+//      Bits 6 and 7 of the pane byte select extended Y and Z mark ranges respectively.
+//      The high four bits of the flat tyre byte preserve early fire suppression.
 std::vector<uint8_t> encode(const State& s, uint8_t car);
 // Reads what encode wrote into `s` (whose cage must be the same car's, as built). False: not one.
 bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s);

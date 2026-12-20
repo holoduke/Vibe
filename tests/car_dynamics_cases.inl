@@ -1,9 +1,186 @@
 // Uses the same road, 120 Hz clock and asset loaders as test_car_hits.cpp.
 #include "engine/live_damage.h"
+#include "engine/car_engine_damage.h"
 #include "engine/net/debris_rest.h"
 #include "engine/car_steering.h"
+#include "engine/tyre_brush.h"
 #include "game/pad_map.h"
 #include <array>
+
+TEST_CASE("A wall first reached inside a step records the approach speed once","[wallslide][baydamage][impactfaces]") {
+    struct Wall : Scene {
+        float gap=.12f;
+        void collide(const cage_car::Car& car,std::vector<cage_car::Contact>& out) override {
+            cage_car::Contact c;
+            c.ground=false;
+            c.p=car.com()-glm::vec3(0,0,2);
+            c.n={0,0,1};
+            c.q=c.p-gap*c.n;
+            c.depth=-gap;
+            out.push_back(c);
+        }
+    } road;
+    const auto model=build("saloon");
+    for (float gap:{.01f,.05f,.12f,.22f,.33f}) {
+        CAPTURE(gap);
+        cage_car::Car car;
+        car.init(model.p,glm::mat4(1));
+        car.start_motion({0,0,-32},0);
+        road.gap=gap;
+        car.step(kDt,road);
+        if (gap>32*kDt) {
+            CHECK(car.hits().empty());
+            continue;
+        }
+        REQUIRE(car.hits().size()==1);
+        CHECK(car.hits().front().fresh);
+        CHECK(car.hits().front().closing==Catch::Approx(32).margin(.1));
+        car.hits().clear();
+        road.gap=0;
+        car.step(kDt,road);
+        REQUIRE(car.hits().size()==1);
+        CHECK_FALSE(car.hits().front().fresh);
+        CHECK(car.finite());
+    }
+    cage_car::Car car;
+    car.init(model.p,glm::mat4(1));
+    car.start_motion({42,0,-1.2f},0);
+    road.gap=.08f;
+    car.step(kDt,road);
+    CHECK(car.hits().empty());
+}
+
+TEST_CASE("A fast broad impact uses more rail travel after the initial fold","[baydamage][impactcurve]") {
+    const auto model=build("saloon");
+    for (bool aft:{false,true}) {
+        const auto& rest=model.cage.rest;
+        const float into=aft ? -1.f:1.f;
+        const size_t end=aft ? rest.size()-4:0;
+        auto crush=[&](float speed,float x,float width) {
+            car_damage::State s;
+            s.reset(model.cage);
+            const glm::vec3 point(x,rest[end].y,rest[end].z-.05f*into);
+            car_damage::hit(s,{},point,{0,0,into},speed,0,1,true,width);
+            car_engine::RunningGear gear;
+            const auto d=car_engine::assess(rest,s.cage.pos,aft,gear);
+            for (int i=0;i<2;++i) {
+                const auto next=(aft ? end-4:4)+i;
+                CHECK(into*(s.cage.pos[next].z-s.cage.pos[end+i].z)>0);
+            }
+            return d.bay;
+        };
+        const float fast=crush(24,.24f,.6f);
+        const float severe=crush(32,.24f,.6f);
+        CAPTURE(aft,fast,severe);
+        CHECK(fast>crush(16,.24f,.6f));
+        CHECK(severe>fast+.04f);
+        CHECK(car_engine::health(severe,severe)<car_engine::kDead);
+        CHECK(crush(32,.65f,.2f)==Catch::Approx(crush(24,.65f,.2f)));
+        CHECK(crush(32,0,0)==Catch::Approx(crush(24,0,0)));
+    }
+}
+
+TEST_CASE("A corner can tear the radiator before crushing the engine across the fleet","[baydamage][fleetdamage]") {
+    for (const auto& model:tuned_fleet()) {
+        CAPTURE(model.dir);
+        const auto m=build(model.dir,1,&model);
+        REQUIRE(m.real);
+        const auto& rest=m.cage.rest;
+        const bool aft=m.p.d.rear_engine;
+        const size_t end=aft ? rest.size()-4:0;
+        const size_t mount=aft ? end-4:4;
+        const glm::vec3 inward(0,0,aft ? -1.f:1.f);
+        struct Result { float health,leak; bool fire; };
+        // Same closing speed and toughness to isolate shape and impact location.
+        auto hit=[&](glm::vec3 p,glm::vec3 n,float span=0.f,float speed=20.f) {
+            car_damage::State s;
+            s.reset(m.cage);
+            car_damage::Pieces parts;
+            parts.rear_engine=aft;
+            car_damage::hit(s,parts,p,n,speed,0,1,true,span);
+            car_engine::RunningGear gear;
+            const auto d=car_engine::assess(rest,s.cage.pos,aft,gear);
+            return Result{car_engine::health(d.bay,d.shell),gear.leak,s.fire!=0};
+        };
+        auto face=rest[end];
+        face.x=0;
+        const auto light=hit(face,inward,1.8f,30.f/3.6f);
+        CHECK(light.health==1);
+        CHECK(light.leak==0);
+        CHECK(hit(face,inward,0,26).fire);
+        const auto wall=hit(face,inward,1.8f);
+        CHECK(wall.health<.9f);
+        if (aft) CHECK(wall.leak==0);
+        else CHECK(wall.leak>.4f);
+        for (int i=0;i<2;++i) {
+            CAPTURE(i);
+            auto offset=face;
+            offset.x=.8f*rest[mount+i].x;
+            CHECK_FALSE(hit(offset,inward,0,26).fire);
+            CHECK(hit(offset,inward,std::abs(offset.x),26).fire);
+            const auto corner=hit(rest[end+i],inward);
+            const auto high=hit(rest[end+2+i],inward);
+            CHECK(corner.health>wall.health+.1f);
+            CHECK(high.health>.9f);
+            CHECK(hit(rest[mount+i],{i ? -1.f:1.f,0,0}).health<car_engine::kSmoke);
+            if (!aft) CHECK(corner.leak>.02f);
+        }
+    }
+}
+
+TEST_CASE("Engine and radiator damage follow their own supports","[baydamage][car_engine]") {
+    const auto cage=car_damage::build_cage(nullptr,0,{-1,0,-2},{1,1.4f,2});
+    const auto& rest=cage.rest;
+    for (bool aft:{false,true}) {
+        CAPTURE(aft);
+        car_engine::RunningGear gear;
+        auto pos=rest;
+        const size_t end=aft ? rest.size()-4:0;
+        const size_t mount=aft ? end-4:4;
+        const float into=aft ? -1.f:1.f;
+        auto inspect=[&] { return car_engine::assess(rest,pos,aft,gear); };
+        for (auto& p:pos) p+=glm::vec3(.55f,.34f,-.9f);
+        CHECK(inspect().shell<1e-5f);
+        CHECK(inspect().bay<1e-5f);
+        CHECK(gear.leak==0);
+        CHECK(gear.power(0)==1);
+        pos=rest;
+        pos[end].z-=into*.5f;
+        CHECK(inspect().bay==0);
+        pos=rest;
+        // The first 40 cm of a high roof collapse clear the block.
+        for (int i=0;i<2;++i) pos[mount+i+2].y-=.4f;
+        CHECK(inspect().bay==0);
+        for (int i=0;i<2;++i) pos[mount+i+2].y-=.5f;
+        CHECK(inspect().bay>.4f);
+        pos=rest;
+        // The nose can break away while the power unit gets trapped.
+        for (int i=0;i<2;i++) pos[mount+i].z+=into*.51f;
+        const auto trapped=inspect();
+        CHECK(car_engine::health(trapped.bay,trapped.shell)<car_engine::kDead);
+        CHECK(gear.gearbox==1);
+        pos=rest;
+        CHECK(inspect().bay==0);
+        CHECK(gear.gearbox==1);
+    }
+    for (int i=0;i<2;++i) {
+        auto pos=rest;
+        pos[i].z+=.45f;
+        car_engine::RunningGear gear;
+        const auto d=car_engine::assess(rest,pos,true,gear);
+        CHECK(d.bay==0);
+        CHECK(gear.leak>.5f);
+        const auto source=car_engine::radiator_outlet(rest,pos,{});
+        CHECK(source.x*rest[i].x>0);
+        CHECK(source.z>rest[i].z);
+        CHECK(source.z<rest[4].z);
+        const float leak=gear.leak;
+        car_engine::assess(rest,rest,true,gear);
+        CHECK(gear.leak==leak);
+        gear.step(5,true,1,18);
+        CHECK(gear.coolant<.95f);
+    }
+}
 
 namespace {
 car_response::SteeringInput controller_input(float x,float dead=.16f,float keys=0) {
@@ -14,6 +191,101 @@ car_response::SteeringInput controller_input(float x,float dead=.16f,float keys=
     const auto mapped=game::car_pad(pad,bindings,dead);
     return car_response::driver_axis(keys,mapped.steer,mapped.steer);
 }
+}
+
+TEST_CASE("Delayed countersteer arrests a spin without a second slide across the fleet", "[spincatch][steering]") {
+    for (const auto& model:tuned_fleet()) {
+        auto m=build(model.dir,1,&model);
+        REQUIRE(m.real);
+        auto& d=m.p.d;
+        const std::string kind=model.dir;
+        const bool race=kind=="apex8" || kind=="comet27";
+        if (race) northbank::race_tune(d,kind=="apex8");
+        d.stability=tyre::kind_stability(model.dir);
+        const auto recover=[&](float speed,float sign,bool pad) {
+            CAPTURE(kind,speed,sign,pad);
+            Scene road;
+            cage_car::Car car;
+            car.init(m.p,glm::mat4(1));
+            for (int i=0;i<80;++i) car.step(kDt,road);
+            // The tail is already out by 11 degrees. Allow 117 ms for
+            // the driver to react, correct for 433 ms, then let go.
+            car.start_motion({sign*speed*.20f,0,-speed},sign*1.20f);
+            float peak=0,opposite=0,rotating=0;
+            for (int i=0;i<240;++i) {
+                if (i==0 || i==14 || i==66) {
+                    const float key=sign*(i==0 ? -1.f:i==14 ? 1.f:0.f);
+                    const auto axis=pad ? controller_input(.92f*key):car_response::SteeringInput{key,false};
+                    car.input(0,0,0,0,0,&axis);
+                }
+                car.step(kDt,road);
+                const auto v=glm::transpose(car.rotation())*car.velocity();
+                const float beta=sign*glm::degrees(std::atan2(v.x,-v.z));
+                peak=std::max(peak,beta);
+                opposite=std::min(opposite,beta);
+                if (i==48) rotating=sign*glm::dot(car.angular_velocity(),car.rotation()[1]);
+            }
+            CAPTURE(peak,opposite,rotating);
+            CHECK(car.finite());
+            CHECK(car.resets()==0);
+            CHECK(car.steer()==0.f);
+            CHECK(peak<(speed>30.f ? 50.f:43.f));
+            CHECK(opposite> -4.f);
+            if (kind=="saloon" && speed<30.f) {
+                CHECK(rotating<.75f);
+                CHECK(peak<35.f);
+            }
+            return peak;
+        };
+        const float speed=kind=="roller" ? 6.f:24.f;
+        recover(speed,1.f,false);
+        recover(speed,-1.f,true);
+        if (race || kind=="saloon" || kind=="sportscar" || kind=="muscle") {
+            const float left=recover(35.f,1.f,false);
+            const float right=recover(35.f,-1.f,false);
+            CAPTURE(kind,left,right);
+            CHECK(std::abs(left-right)<1.f);
+        }
+    }
+}
+
+TEST_CASE("Only a driver correcting a growing spin gets a faster rack", "[steering][spincatch]") {
+    using namespace car_response;
+    auto d=build("saloon",1).p.d;
+    for (float sign:{-1.f,1.f}) {
+        auto rate=[&](float steer,float slip,float yaw,float speed,float pedal=0.f) {
+            float held=0;
+            const auto k=steering_lock(d,{sign*steer,true},held,kDt,speed,sign*slip,cage_car::brush_peak_angle(d));
+            return recovery_rate(d,k,speed,sign*yaw,pedal);
+        };
+        const float full=rate(1,7,1.3f,30);
+        REQUIRE(full>1.5f);
+        CHECK(full<=1.90f);
+        CHECK(rate(.3f,7,1.3f,30)>1.f);
+        CHECK(rate(.3f,7,1.3f,30)<full);
+        CHECK(rate(1,7,1.3f,30,.6f)<full);
+        CHECK(rate(1,7,1.3f,30,1)==1.f);
+        CHECK(rate(0,7,1.3f,30)==1.f);
+        CHECK(rate(-1,7,1.3f,30)==1.f);
+        CHECK(rate(1,7,-1.3f,30)==1.f);
+        CHECK(rate(1,7,.3f,30)==1.f);
+        CHECK(rate(1,1,1.3f,30)==1.f);
+        CHECK(rate(1,7,1.3f,4)==1.f);
+        CHECK(rate(1,7,1.3f,-30)==1.f);
+        // A reversal across zero still integrates the angle during the
+        // tick. The driver sets the target even with the faster response.
+        const auto whole=rack_motion(-sign*.09f,sign*.15f,30,sign*.23f,1.f/30,full);
+        float current=-sign*.09f,mean=0;
+        for(int i=0;i<4;i++) {
+            const auto part=rack_motion(current,sign*.15f,30,sign*.23f,kDt,full);
+            current=part.end;
+            mean+=part.mean*.25f;
+        }
+        CHECK(sign*current>0);
+        CHECK(whole.end==Catch::Approx(current).margin(1.e-6f));
+        CHECK(whole.mean==Catch::Approx(mean).margin(1.e-6f));
+        CHECK(rack_motion(sign*.14f,sign*.15f,30,sign*.23f,kDt,full).end==Catch::Approx(sign*.15f));
+    }
 }
 
 TEST_CASE("Driver steering applies the chosen dead zone once and holds the requested angle", "[steering][pad]") {

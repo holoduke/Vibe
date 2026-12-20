@@ -5,6 +5,8 @@
 // here and costs nothing. vk_engine.h holds a pointer (private_state.cpp makes and frees it).
 #include "engine/vk_engine.h"
 #include "engine/car_damage.h"
+#include "engine/car_impact.h"
+#include "engine/car_paint.h"
 #include "engine/car_panel_hit.h"
 #include "engine/physics_world.h"      // (PhysicsWorld::VehicleContact)
 #include "engine/car_flap.h"
@@ -119,9 +121,7 @@ struct VulkanEngine::CarDamageState {
         // when an NPC car's model is lent to another), the pieces thrown by the blast
         bool      exploded_seen = false;
         float     fire_acc = 0.0f, spark_acc = 0.0f, since_blast = 0.0f;
-        bool      blackened = false;
-        std::vector<glm::vec3> tint0, fallback0;
-        std::vector<int>       tex0;              // (and the paint's material: a charred body has no clear coat - jeep.cpp THE PAINT'S FINISH)
+        car_paint::Scorch scorch;
         uint16_t  blasted = 0;
         // CRASH SPECTACLE (car_crashfx.cpp, 2026-12-05): a torn-off wheel's start as its owner told it (else worked out
         // here), its body's half width (the body's frame is at its inner face); the fire's emitters and light, the
@@ -137,6 +137,7 @@ struct VulkanEngine::CarDamageState {
         uint64_t  flame_vol_frame = 0;            // the frame its flames last went into the smoke volume (car_smoke.cpp, 2026-12-07): car_crashfx.cpp then emits no flame sprites
         float     fire_light = 0.0f, scrape_light = 0.0f;
         glm::vec3 fire_at{0.0f}, scrape_at{0.0f};
+        glm::vec3 fire_trail{0.f};          // world-space offset of the luminous gas behind the car
         bool      fire_decided = false;           // a dead engine's chance was taken (once)
         float     fire_check_t = 0.0f;
         uint16_t  fx_wheels_sent = 0;
@@ -150,13 +151,16 @@ struct VulkanEngine::CarDamageState {
         bool      flap_have = false;
     };
     std::unordered_map<const void*, std::unique_ptr<Car>> cars;
+    // Shared by the lights, flame jets and fluid vents. Each vehicle has
+    // its own seed. Cooling and incoming damage may jump the burn stage.
+    double fire_seconds = 0.0;
     uint32_t join_serial = 0;
     float join_resend = 0;
     const void* self_bending = nullptr;        // the car whose cage the physics simulates (it bends by itself: hit() does not push its cage)
     Car* car(const VulkanEngine::JeepState& J, bool make);          // its damage (made, with its kind's cage, when `make`)
     const car_damage::Cage* cage_of(const std::string& dir);      // a kind's cage as built (made now if it is not yet: cheap)
     // one contact on car J: `p` world, `n_out` the way out of J toward what it touched; true: it changed
-    bool hit(const VulkanEngine::JeepState& J, glm::vec3 p, glm::vec3 n_out, float closing, float slide, const char* what);
+    bool hit(const VulkanEngine::JeepState& J, glm::vec3 p, glm::vec3 n_out, float closing, float slide, const char* what, float half_width = 0);
     // THE SOUND of the blows (2026-11-30): what hit() was given this frame; sound() plays the hardest
     // of them (a knock, a crash by how fast they met) and a scrape while one lasts, at the place struck.
     struct Bang { glm::vec3 p; float closing, slide; };
@@ -168,7 +172,7 @@ struct VulkanEngine::CarDamageState {
     uint32_t sound_rng = 0x3C6EF372u;
     // (the simulated car's own blows: its velocity a frame ago and whose it was; no second deal within struck_t seconds of a blow dealt - car_damage_tick, cars_collide)
     glm::vec3 blow_v{0.0f}; const void* blow_car = nullptr; float struck_t = 0.0f;
-    float dealt_t = 0.0f, dealt_v = 0.0f;              // the simulated car's last blow dealt from its contacts: seconds left of that crash, its speed in (car_damage_tick)
+    car_impact::History impacts;
     int blow_skip = 0;      // (tests that throw the car: for so many ticks its change of speed is no blow - no dent, no shake)
     float air_t = 0.0f; glm::vec3 air_v{0.0f};         // the simulated car: seconds with no wheel down, its velocity then (a hard landing: car_damage_tick)
     uint32_t crash_seq = 0; glm::vec3 crash_p{0.0f};   // a crash was heard (sound()): counts up, and where - THE CROWD takes it as a threat (npc_world.cpp)

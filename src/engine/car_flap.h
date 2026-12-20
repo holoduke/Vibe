@@ -61,6 +61,13 @@ inline float bonnet_lift(float forward,float opening) {
     return .025f*v*v*std::clamp(std::sin(opening),0.f,1.f);
 }
 
+// Airflow across a front-hinged door or a fascia hanging below its
+// mounts. Resolve the velocity along the opening arc, including yaw.
+inline float air_push(float normal_speed,float opening) {
+    const float v=std::clamp(normal_speed,-55.f,55.f);
+    return -.018f*v*std::abs(v)*std::min(1.f,4.f*std::abs(opening));
+}
+
 // Work on the surviving hinge. A panel must already be hanging by
 // one bracket and moving under load. A parked, open door costs nothing.
 inline float hinge_wear(float share,float angular_speed,float push,float dt) {

@@ -318,7 +318,7 @@ void VulkanEngine::beach_party_tick(float dt) {
     const float d_eye = glm::distance(eye, R.base + glm::vec3(14.0f, 0.0f, 24.0f));
     if (R.fires > 0.05f && d_eye < 80.0f && gpup::on()) {
         for (size_t i = 0; i < R.torches.size() && i < 16; ++i) {
-            const uint32_t n = gpup::take_rate(R.acc[i], 7.0f * R.fires, dt);
+            const uint32_t n = gpup::take_rate(R.acc[i], 7.0f * R.torch_k[i], dt);
             if (!n) continue;
             gpup::Burst b; b.kind = gpup::Flame; b.count = n; b.pos = R.torches[i] + glm::vec3(0.0f, 0.05f, 0.0f); b.pos_jit = glm::vec3(0.025f, 0.02f, 0.025f);
             b.vel = glm::vec3(0.0f, 0.75f, 0.0f); b.vel_jit = 0.14f; b.size = 0.055f; b.size_jit = 0.35f; b.life = 0.42f; b.life_jit = 0.35f;
@@ -327,7 +327,7 @@ void VulkanEngine::beach_party_tick(float dt) {
         }
         for (size_t i = 0; i < R.bowls.size() && i < 4; ++i) {
             const glm::vec3 c(R.bowls[i]);
-            const uint32_t n = gpup::take_rate(R.acc[16 + i], 26.0f * R.fires, dt);
+            const uint32_t n = gpup::take_rate(R.acc[16 + i], 26.0f * R.bowl_k[i], dt);
             if (n) {
                 gpup::Burst b; b.kind = gpup::Flame; b.count = n; b.pos = c + glm::vec3(0.0f, 0.08f, 0.0f); b.pos_jit = glm::vec3(R.bowls[i].w * 0.7f, 0.04f, R.bowls[i].w * 0.7f);
                 b.vel = glm::vec3(0.0f, 1.15f, 0.0f); b.vel_jit = 0.22f; b.size = 0.13f; b.size_jit = 0.4f; b.life = 0.62f; b.life_jit = 0.35f;
@@ -463,13 +463,13 @@ static void party_lights_add(glm::vec3 eye) {
     for (size_t i = 0; i < R.torches.size() && i < 16; ++i) {
         if (R.torch_k[i] < 0.02f) continue;
         L = LightIn{}; L.pos = R.torches[i] + glm::vec3(0.0f, 0.22f, 0.0f); L.reach = 6.0f; L.falloff = -1.4f; L.size = 0.06f;
-        L.col = glm::vec3(1.0f, 0.50f, 0.17f) * (2.4f * R.torch_k[i]); L.flags = kVlSprite;
+        L.col = glm::vec3(1.0f, 0.50f, 0.17f) * ((2.4f + 2.6f * R.night) * R.torch_k[i]); L.flags = kVlSprite;
         light_list_add(L);
     }
     for (size_t i = 0; i < R.bowls.size() && i < 4; ++i) {
         if (R.bowl_k[i] < 0.02f) continue;
         L = LightIn{}; L.pos = glm::vec3(R.bowls[i]) + glm::vec3(0.0f, 0.45f, 0.0f); L.reach = 9.0f; L.falloff = -1.8f; L.size = 0.2f;
-        L.col = glm::vec3(1.0f, 0.46f, 0.14f) * (4.2f * R.bowl_k[i]); L.flags = kVlSprite;
+        L.col = glm::vec3(1.0f, 0.46f, 0.14f) * ((4.2f + 5.8f * R.night) * R.bowl_k[i]); L.flags = kVlSprite;
         light_list_add(L);
     }
 }

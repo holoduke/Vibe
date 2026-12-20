@@ -440,7 +440,7 @@ void VulkanEngine::init_clouds() {
         plci.setLayoutCount = 1; plci.pSetLayouts = &cloud_->set_layout;
         plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pc;
         vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &cloud_->pipeline_layout), "cloud layout");
-        VkShaderModule m = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/clouds.comp.spv");
+        VkShaderModule m = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + (rt_.fp16_effects ? "/clouds_half.comp.spv" : "/clouds.comp.spv"));
         VkComputePipelineCreateInfo cci{};
         cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
         cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;

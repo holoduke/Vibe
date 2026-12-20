@@ -32,6 +32,18 @@ using glm::vec3;
 #include "../shaders/ray_tags.glsl"
 }
 
+TEST_CASE("Terrain meshlets retain every visible quad and skirt across tile boundaries", "[upscale][terrain]") {
+    for (unsigned group = 0; group < 121; ++group) {
+        unsigned mask = 0;
+        for (unsigned z = 0; z < 6; ++z) for (unsigned x = 0; x < 6; ++x) {
+            const unsigned col = (group % 11 * 6 + x) / 22;
+            const unsigned row = (group / 11 * 6 + z) / 22;
+            mask |= 1u << (3 * row + col);
+        }
+        CHECK(vibe::patch_tiles::patch_meshlet_mask(group) == mask);
+    }
+}
+
 TEST_CASE("A leaf in atlas cell zero is never tagged as a person", "[renderer][forest]") {
     using namespace water_test;
     CHECK(kBodyRayTag != 0u);

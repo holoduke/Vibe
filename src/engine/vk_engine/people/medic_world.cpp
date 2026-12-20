@@ -355,11 +355,7 @@ void VulkanEngine::medic_tick(float dt, float fast) {
             auto& s=damage.st;
             if (s.exploded) damage.since_blast+=litres*.45f;
             else if (s.burn>0) s.burn=std::max(0.f,s.burn-litres*.012f);
-            if (s.fire==crashfx::kBurning || s.fire==crashfx::kSmoulder) {
-                const bool total=s.fire_total;
-                crashfx::cool_fire(s.fire_age,s.fire_total,litres);
-                if (total!=s.fire_total) { ++s.gen; ++damage.changes; }
-            }
+            if (s.cool_engine_fire(litres)) ++damage.changes;
         };
         brigade.update(delta,M.roads(),vspace_ptr(),S.alarms,fire_plume::road_wind(wind_vel_),obstructed,cool,
                        npc_ ? &npc_->planner() : nullptr);

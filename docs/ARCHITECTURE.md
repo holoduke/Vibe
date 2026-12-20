@@ -1,5 +1,7 @@
 # Vibe architecture
 
+[Graphics presets, measured frame generation and GPU experiments](systems/performance.md#graphics-presets-and-frame-pacing-20-december-2026) · 20 December 2026
+
 Start with the [code map](systems/code-map.md) for the source tree, common changes and conventions. Each system page collects the design decisions and measurements for that area. Dated notes describe the build at that time.
 
 Check [area ownership](OWNERS.md) before coordinating changes in the shared checkout. When moving a file, update the code map and the affected system page together.
@@ -11,6 +13,33 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 
 ## Systems
+
+- 2026-12-20. [Engine bay and radiator damage](systems/vehicles.md#engine-bay-and-radiator-damage) covers off-centre impacts, coolant leaks and the first contact with a wall.
+
+- 2026-12-20. [Character motion blur](systems/rendering.md#character-motion-blur) covers sprinting limbs, their silhouettes and the background visible between them.
+
+- 2026-12-20. [DLSS startup and frame counts](systems/performance.md#dlss-startup-and-frame-counts) covers GPU selection, camera history and measuring Frame Generation in play.
+
+- 2026-12-20. [Moving fire on wet roads](systems/vehicles.md#moving-fire-on-wet-roads) covers the light carried by trailing flames and the width of fire reflections in puddles.
+
+- 2026-12-20. [Shadows from flames](systems/vehicles.md#shadows-from-flames) covers partial occlusion on roads and bodywork, the distant shadow path and steady flicker during firefighting.
+
+- 2026-12-20. [Firelight at night](systems/vehicles.md#firelight-at-night) covers flickering fire on vehicles and the ground, its shadows and the beach flames.
+
+- 2026-12-20. [Suspension after damage](systems/vehicles.md#suspension-after-damage) covers rebound after failed dampers and the motion of a loose wheel.
+
+- 2026-12-20. [Breakable gates and roadside objects](systems/roads.md#breakable-gates-and-roadside-objects) covers boom impacts, split boards, bent cones and dented drums.
+
+- 2026-12-20. [Fleet damage](systems/vehicles.md#fleet-damage) covers tyre contact, engine location and damage marks on tall and long bodies.
+
+- 2026-12-20. [Repeated impacts and scrapes](systems/vehicles.md#repeated-impacts-and-scrapes) covers separate wheel-arch strikes, moving contacts and how dents survive later paint damage.
+
+- 2026-12-20. [Catching a spin](vehicle_dynamics.md#catching-a-spin) covers steering reversals on a key or stick and how the fleet test checks for a second slide.
+- 2026-12-20. [Slide recovery and wall impacts](systems/vehicles.md#slide-recovery-and-wall-impacts) explains how tyre grip and brake damage limit spin recovery and how contact width affects crash damage.
+
+- 2026-12-20. [Cars in the rain](systems/vehicles.md#cars-in-the-rain) covers sideways wet grip, pressure loss over jumps, rain on moving panels and glass, and paint at the edge of motion blur.
+
+- 2026-12-19. [Car paint in motion](systems/vehicles.md#vehicle-finishes) keeps the light in a clear coat highlight consistent as it spreads over a curved panel.
 
 - 2026-12-19. [Eye contact in third person](systems/characters.md#eye-contact-in-third-person) covers how pedestrians, guards and multiplayer avatars follow the player's eyes as the camera moves.
 
@@ -33,6 +62,9 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-19. [Distant land and sea](systems/terrain.md#distant-land-and-sea) describes how terrain, clouds, coastlines and the atmosphere change with the size of a pixel during ascent.
 
 - 2026-12-19. [Clouds from the ground to orbit](systems/rendering.md#clouds-from-the-ground-to-orbit) follows a formation across the cloud layer, the terrain fade and the planetary view.
+
+- 2026-12-19. [Car paint](systems/vehicles.md#vehicle-finishes) keeps racing graphics consistent with the body finish, filters fine highlights on curved panels and restores both material slots after fire damage.
+- 2026-12-19. [Car audio](systems/vehicles.md#tyres-and-race-audio) follows front and rear tyre slip, impact reports and each local racer's drivetrain. The Comet GT has a dedicated V8 sound set.
 
 - 2026-12-19. [Woodland light and detail](systems/water-and-vegetation.md#woodland-light-and-detail) covers leaf shading, stand colour and how distant trees share the geometry budget.
 

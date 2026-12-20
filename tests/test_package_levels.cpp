@@ -8,6 +8,8 @@
 #include "engine/place_roads.h"
 #include "engine/globe.h"
 #include "engine/race_track.h"
+#include "engine/track_awning.h"
+#include "engine/prop_break.h"
 #include "engine/region_tile.h"
 #include "engine/sector.h"
 #include "game/race.h"
@@ -831,15 +833,58 @@ TEST_CASE("places from code: an open pad is in a sidecar beside the box that is 
 // THE DIRT RACE TRACK (2026-12-13, later; docs/ARCHITECTURE.md "Step Q"): what stands along it is the package race_track,
 // what breaks and the tyre walls are marks of its sidecar in the order the code made them, the grid and the gates are
 // marks too - and they are what the track's own rules say (engine/race_track.h grid_slots, game/race.h course_of).
+TEST_CASE("The paddock kit has four separate thin legs and an open approach below the canvas", "[track][break]") {
+    std::vector<game::LevelMesh> source;
+    size_t triangles=0;
+    for (const auto& group:game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/track/dress.mesh")) {
+        if (group.name.find("tent|")!=0) continue;
+        source.push_back(group.mesh);
+        triangles+=group.mesh.idx.size()/3;
+    }
+    REQUIRE(triangles>0);
+    auto parts=track_awning::separate(source);
+    size_t split=0;
+    glm::vec3 lo(1e9f),hi(-1e9f);
+    for (int i=0;i<=track_awning::roof;++i) {
+        const auto& part=parts[i];
+        REQUIRE_FALSE(part.meshes.empty());
+        const bool roof=i==track_awning::roof;
+        if (!roof) {
+            CHECK(std::abs(part.origin.x-((i&1)?3.f:-3.f))<.01f);
+            CHECK(std::abs(part.origin.z-((i&2)?2.f:-2.f))<.01f);
+        }
+        for (const auto& mesh:part.meshes) {
+            split+=mesh.idx.size()/3;
+            if (roof) {
+                CHECK(mesh.bmin.y+part.origin.y>2.f);
+                for (const auto& v:mesh.verts) {
+                    const auto p=track_awning::fold(v.p);
+                    lo=glm::min(lo,p); hi=glm::max(hi,p);
+                }
+            }
+            else {
+                CHECK(mesh.bmax.x-mesh.bmin.x<.07f);
+                CHECK(mesh.bmax.z-mesh.bmin.z<.07f);
+            }
+        }
+    }
+    CHECK(split==triangles);
+    CHECK(hi.y-lo.y<.62f);
+    CHECK(hi.y-lo.y>.32f);
+    CHECK(hi.z-lo.z<3.1f);
+    CHECK_FALSE(track_awning::collapses(1,4.f));
+    CHECK(track_awning::collapses(1,16.f));
+    CHECK(track_awning::collapses(2,2.f));
+}
+
 TEST_CASE("places from code: the race track's package holds what the code made; its grid and gates are the track's own", "[package][pkgcode][track]") {
     const std::string dir = VIBE_SOURCE_DIR "/assets/places/race_track";
     place_package::Package p;
     std::string err;
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
-    // counted in the code on the day of the move: 49 solid boxes of what stands (the gantry's two legs, the tents' legs,
-    // sheds, masts, stands), 6 floodlights, 945 things that break, 192 pieces of tyre wall, 8 grid slots, 12 gates
+    // Both awnings moved to the loose list. Their eight legs get removable boxes at load time.
     struct Row { const char* word; int n; };
-    for (const Row& r : { Row{ "box", 49 }, Row{ "light", 6 }, Row{ "loose", 945 }, Row{ "tyres", 192 }, Row{ "slot", 8 }, Row{ "course", 1 }, Row{ "gate", 12 } }) {
+    for (const Row& r : { Row{ "box", 41 }, Row{ "light", 6 }, Row{ "loose", 947 }, Row{ "tyres", 192 }, Row{ "slot", 8 }, Row{ "course", 1 }, Row{ "gate", 12 } }) {
         INFO(r.word);
         REQUIRE(lines_of(dir + "/track.col", r.word) == r.n);
     }
@@ -851,7 +896,7 @@ TEST_CASE("places from code: the race track's package holds what the code made; 
     const game::race::Course C = game::race::course_of(T);
     std::ifstream in(dir + "/track.col");
     std::string line;
-    size_t si = 0; int gates = 0, loose_bad = 0;
+    size_t si = 0; int gates = 0, loose_bad = 0, awnings=0;
     while (std::getline(in, line)) {
         glm::vec3 q; float yaw = 0.0f, len = 0.0f, s0 = 0.0f, x = 0.0f, z = 0.0f; int n = 0, k = 0;
         int src = 0, kind = 0, solid = 0; char name[64] = {}; float yr = 0.0f, fx = 0.0f, fz = 0.0f, lift = 0.0f;
@@ -867,10 +912,13 @@ TEST_CASE("places from code: the race track's package holds what the code made; 
             ++gates;
         } else if (std::sscanf(line.c_str(), "loose %d %d %63s %f %f %f %f %f %d %f", &src, &kind, name, &x, &yr, &z, &fx, &fz, &solid, &lift) == 10) {
             // (a breakable: a source and a kind the game knows, a unit direction, inside the place's plot)
-            if (src < 5 || src > 7 || kind < 0 || kind >= 16 || std::abs(std::hypot(fx, fz) - 1.0f) > 1e-3f || std::abs(x) > 300.0f || std::abs(z) > 300.0f) ++loose_bad;
+            const bool awning=kind==int(prop_break::Kind::AwningLeg) && std::string(name)=="tent" && src==5 && !solid;
+            if (awning) ++awnings;
+            if (src < 5 || src > 7 || kind < 0 || (kind >= 16 && !awning) || std::abs(std::hypot(fx, fz) - 1.0f) > 1e-3f || std::abs(x) > 300.0f || std::abs(z) > 300.0f) ++loose_bad;
         }
     }
     REQUIRE(si == slots.size()); REQUIRE(gates == C.gates); REQUIRE(loose_bad == 0);
+    CHECK(awnings==2);
 }
 
 // THE CASTLE'S SURROUNDINGS (2026-12-13, batch 4, agent "pkg4"; docs/ARCHITECTURE.md "Step R"): the stone bridge is the

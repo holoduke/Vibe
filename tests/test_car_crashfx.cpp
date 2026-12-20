@@ -1,6 +1,7 @@
 // THE CRASH SPECTACLE's rules (2026-12-05; src/engine/car_crashfx.h, applied by src/engine/car_damage.cpp): wheels torn
 // off and the loose wheel's body, the panes' cracks and bursts, the sparks' rates, the engine fire's timeline, the wire.
 #include "engine/car_crashfx.h"
+#include "engine/fire_light.h"
 #include "engine/car_damage.h"
 #include "engine/net/net_state.h"
 
@@ -15,6 +16,108 @@
 
 using namespace vibe;
 using namespace vibe::car_damage;
+
+TEST_CASE("firelight follows the burning vents through ignition, spread and cooling", "[crashfx][fire]") {
+    using namespace crashfx;
+    CHECK(fire_sources(kNoFire, 0, false, 0, false, 0).flame == 0.f);
+    CHECK(fire_sources(kSmoulder, -1, false, 0, false, 0).flame == 0.f);
+    const auto tank = fire_sources(kNoFire, 0, false, .75f, false, 0);
+    CHECK(tank.flame == Catch::Approx(.65f));
+    CHECK(tank.cabin == 0.f);
+    const auto bay = fire_sources(kBurning, 12, true, .95f, false, 0);
+    CHECK(bay.flame == 1.f);
+    CHECK(bay.cabin == 0.f);
+    const auto spread = fire_sources(kBurning, kSpreadAt + kSpreadGrow, true, 0, false, 0);
+    CHECK(spread.flame == 1.f);
+    CHECK(spread.cabin == 1.f);
+    const auto tail = fire_sources(kFireOut, fire_end(true) + 1, true, 0, false, 0);
+    CHECK(tail.flame == 0.f);
+    CHECK(tail.cabin == 0.f);
+    const auto wreck = fire_sources(kNoFire, 0, false, 1, true, 50);
+    CHECK(wreck.flame == 0.f);
+    CHECK(wreck.cabin == Catch::Approx(.5f));
+    CHECK(fire_sources(kNoFire, 0, false, 1, true, 60).cabin == 0.f);
+}
+
+TEST_CASE("a moving fire trails the vent with the same response across frame rates", "[fire][fireflow]") {
+    auto turn = [](int hz) {
+        glm::vec3 offset(0.f);
+        for (int i = 0; i < hz; ++i)
+            offset = fire_light::advance_trail(offset, {-25.f, 3.f, 0.f}, 1.f / hz);
+        for (int i = 0; i < hz / 10; ++i)
+            offset = fire_light::advance_trail(offset, {0.f, 0.f, 25.f}, 1.f / hz);
+        return offset;
+    };
+    const auto offset = turn(60);
+    CHECK(offset.x < -1.f);
+    CHECK(offset.z > 1.f);
+    CHECK(offset.y == 0.f);
+    CHECK(glm::length(offset - turn(30)) < 1e-4f);
+    CHECK(glm::length(offset - turn(120)) < 1e-4f);
+    CHECK(glm::length(fire_light::advance_trail(offset, {}, 1.f)) < .01f);
+    CHECK(glm::length(fire_light::advance_trail({}, {180.f, 0.f, 0.f}, 2.f)) <= 5.5f);
+}
+
+TEST_CASE("gas behind a burning vehicle shares the actual light of both vents", "[fire]") {
+    auto engine = fire_light::sample(.6, 12, 1.f, 1.f);
+    auto cabin = fire_light::sample(.6, crashfx::cabin_seed(12), .6f, 1.f);
+    const auto total = engine.colour + cabin.colour;
+    fire_light::Trail stopped(.6f);
+    stopped.split({}, engine);
+    CHECK(stopped.weight == 0.f);
+    fire_light::Trail fast(4.f);
+    fast.split({0.f, 1.f, -2.f}, engine);
+    fast.split({0.f, 1.5f, 0.f}, cabin);
+    REQUIRE(fast.weight > 0.f);
+    const auto tail = fast.light({0.f, 0.f, 4.f});
+    CHECK(glm::length(engine.colour + cabin.colour + tail.colour - total) < 1e-5f);
+    CHECK(tail.colour.r < .35f * total.r);
+    const auto pos = fast.centre / fast.weight + tail.offset;
+    CHECK(pos.z > 1.8f);
+    CHECK(pos.z < 4.2f);
+}
+
+TEST_CASE("firelight swells and flares smoothly, independently at each source", "[crashfx][fire]") {
+    constexpr uint32_t key = 72;
+    float last = fire_light::flicker(0., key);
+    float peak_step = 0.f, low = last, high = last;
+    double sum = 0, squares = 0, cross = 0;
+    constexpr int frames = 60 * 60;
+    for (int i = 1; i <= frames; ++i) {
+        const double t = i / 60.;
+        const float k = fire_light::flicker(t, key);
+        const float other = fire_light::flicker(t, crashfx::cabin_seed(key));
+        low = std::min(low, k);
+        high = std::max(high, k);
+        peak_step = std::max(peak_step, std::abs(k - last));
+        last = k;
+        sum += k;
+        squares += (k - 1.f) * (k - 1.f);
+        cross += (k - 1.f) * (other - 1.f);
+    }
+    CHECK(low >= .48f);
+    CHECK(low < .65f);
+    CHECK(high > 1.4f);
+    CHECK(high <= 1.58f);
+    CHECK(std::abs(sum / frames - 1.) < .06);
+    CHECK(std::sqrt(squares / frames) > .15);
+    CHECK(std::abs(cross) < .25 * squares);
+    CHECK(peak_step < .24f);
+    const auto night = fire_light::sample(1.25, key, 1.f, 1.f);
+    const auto day = fire_light::sample(1.25, key, 1.f, 0.f);
+    const auto dying = fire_light::sample(1.25, key, .1f, 1.f);
+    CHECK(night.colour.r > day.colour.r);
+    CHECK(night.colour.r > night.colour.g);
+    CHECK(night.colour.g > night.colour.b);
+    CHECK(dying.colour.r == Catch::Approx(.1f * night.colour.r));
+    CHECK(dying.reach < night.reach);
+    CHECK(dying.radius < night.radius);
+    CHECK(night.radius > .20f);
+    CHECK(fire_light::sample(1.25, key, 3.f, 1.f).radius <= .45f);
+    CHECK(fire_light::sample(1.25, key, 0.f, 1.f).radius == 0.f);
+    CHECK(glm::length(night.offset) < .3f);
+    CHECK(fire_light::sample(1.25, key, 0.f, 1.f).colour.r == 0.f);
+}
 
 namespace {
 // a box-shaped car 1.8 x 1.4 x 4.4 m (as tests/test_car_damage.cpp), its windows and wheels where the game cuts them

@@ -502,7 +502,7 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
     S.drawn = true;
     // Occlusion (VIBE_NO_PATCH_OCCL=1: off): the patches hidden behind last frame's depth are
     // left out of the list on the GPU, and the list is drawn with one indirect draw. On a camera
-    // cut only the current frustum is used. Mesh shading keeps whole patches.
+    // cut only the current frustum is used. The mesh path passes a nine-tile mask per patch.
     static const bool no_occl = std::getenv("VIBE_NO_PATCH_OCCL") != nullptr;
     const uint32_t slot = uint32_t(S.inst_offset / (TerrainPatchState::kMaxPatches * sizeof(TerrainPatchState::Instance)));
     if (!no_occl && S.cull_pipeline && S.hiz_bound) {

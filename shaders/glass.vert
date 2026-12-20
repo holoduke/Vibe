@@ -18,10 +18,12 @@ layout(push_constant) uniform PC {
 layout(location = 0) out vec3 vWorld;
 layout(location = 1) out vec3 vNormal;
 layout(location = 2) out vec2 vUv;
+layout(location = 3) out vec3 vPane;
 
 void main() {
     vWorld  = (pc.model * vec4(inPosition, 1.0)).xyz;
     vNormal = mat3(pc.model) * inNormal;
     vUv     = inUv;
+    vPane   = inPosition;
     gl_Position = pc.mvp * vec4(inPosition, 1.0);
 }

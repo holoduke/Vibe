@@ -36,6 +36,9 @@ struct TrackSetup {
 struct TyreReadout {
     float celsius=24, psi=30, wear=0, flat_mm=0;
     float inner=24, middle=24, outer=24, carcass=24, load=0, slip=0, disc=24;
+    // Fraction of the available tyre force in the steered wheel frame.
+    // Positive along drives the car and positive across pulls to the right.
+    float along=0, across=0, sliding=0;
 };
 struct Stint {
     TyreReadout tyre[4];

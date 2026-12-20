@@ -16,6 +16,59 @@ Each driven car stores the latest steering request. At the start of every 120 Hz
 
 [Corner damage](../src/engine/car_corner.h) tracks the upper and lower arms, steering link and damper separately. A pulled shaft removes its torque path. A torn hose drains the diagonal brake circuit. A pinched gearbox loses upper ratios before it loses all drive. The motor's existing share of the core mass moves against the remaining mounts within a travel stop. Spring and damping impulses return to the cradle.
 
+### Catching a spin
+
+The steering rack responds more quickly to a key or stick correction
+when the tail is swinging out. The driver has to steer into the slide.
+The response starts above four degrees of sideslip when yaw exceeds
+the estimated steady turn rate by roughly 45%. The estimate includes
+speed, tyre grip and downforce. The rate increase fades as the car
+straightens or the driver applies power. A held handbrake, a burnout
+and direct steering wheel input bypass this change. Steering lock, the
+tyres' force limits and the available brake pressure stay the same.
+
+The [recovery test](../tests/car_dynamics_cases.inl) starts with 11.3°
+of sideslip and 1.2 rad/s of yaw on a flat road. After 117 ms the driver
+reverses the steering for 433 ms, then releases it. The test measures
+the largest slip in each direction over two seconds. At 24 m/s forward,
+the saloon's peak fell from 44.1° to 31.6° with the same keys. At 35 m/s
+the Comet fell from 47.0° to 29.8°. These are controlled chassis tests.
+A late correction can still run out of road or tyre grip.
+
+On 20 December 2026 a live keyboard replay on open ground used
+`VIBE_TEST_CAR=2`, `VIBE_TEST_JEEP=0,0`, `VIBE_TEST_JEEP_AT=330,-331,1.5708`
+and `VIBE_TEST_KEYS=0.1:WB;4.1:WD;4.45:HD;4.87:A;5.33:-;6.8:W`.
+The saloon reached 112 km/h with the handbrake on at 4.6 seconds.
+Both builds measured 10.3 m/s of lateral speed at 5.1 seconds. At 6.6
+seconds it was 15.5 m/s before and 1.4 m/s after the rack change.
+The logs are `build/trshot/alCatchOld.log` and `alCatchFaster.log`.
+
+Use `--tests=spincatch,steering,tyre` for the fleet, input timing and tyre checks.
+
+## Feeling the grip limit
+
+The [brush model](../src/engine/tyre_brush.cpp) divides the contact patch into eight strips. Each strip can be partly sliding. Braking and cornering draw from the same local force limit. Their combined effect on the steering torque follows the distribution of force along the patch. Lower pressure increases the footprint and slows the build-up of side force. A heavier load also increases the distance the tyre rolls before it takes a set.
+
+Sliding work heats the surface faster than the bulk rubber. Sustained sliding can cost up to 5.5% extra grip. Rolling cleanly restores most of that loss in two seconds. A tyre collects loose material by distance on dirt or gravel. The first stretch of asphalt cleans the tread, faster when wet or scrubbing. Standing still leaves the dirt in place. Water lift builds and drains over time. These three short-lived effects reset at tyre service or when a car is reconstructed. The existing save format retains the longer-term condition.
+
+Traction control uses the road speed under each driven wheel, including the contribution from yaw. The outside wheel can turn faster in a bend. ABS reduces target slip by up to 21% under combined braking and cornering. Countersteering still permits a power slide. As the rear swings further out, yaw damping returns. This tuning targets recoverable slides on a keyboard and progressive steering on an analogue controller. Grip curves and failure thresholds are game tuning estimates.
+
+Run `--tests=tyre,fleetnext,splitbrake,traction,response` to check force continuity, load and pressure, cooling after a skid, gravel pickup, water lift, split-surface stops and driver inputs. The tyre benchmark includes a lane change at 100 km/h and a handbrake turn at 70 km/h.
+
+### Reading the tyres on track
+
+Press **F10** in a race to see four grip circles. Each dot shows the tyre force relative to the available grip at that wheel. Acceleration moves the dot up, braking moves it down and cornering moves it sideways. A green dot turns amber above 86% use. Red means the tread is sliding substantially. An unloaded tyre has no dot. The displays use the direction each wheel is pointing, so the two front tyres can show different forces through a turn.
+
+The simulation tracks temperature across the inside, middle and outside of the tread. A hot shoulder costs the most grip while the tyre leans onto it. Cold pressure changes how much work the middle of the tread carries. When catching a slide, the old tread deflection and the new sliding direction can temporarily oppose each other. Their contributions now cancel continuously as the tyre unwinds.
+
+### Corner entry and exit
+
+Engine braking builds through the last tenth of pedal travel and fades near idle. The race setup's **Engine braking** setting scales the drag on the crank. The **Differential** setting limits the torque bias under power. A higher ratio can keep the unloaded inside wheel from spinning away the drive. The coast ramp is weaker so the car can turn in on a lift. **Diff preload** provides coupling even with no drive torque. The transfer stops when shaft speeds meet, and a disconnected shaft releases the coupling.
+
+At closed throttle the automatic clutch opens below idle. If a car gets pushed from rest, the wheels spin up before the clutch takes up drive. Pressing the accelerator brings the clutch in sooner. When a driver takes over a moving car, the engine and wheels start in sync with the selected gear. On all-wheel-drive cars the centre differential can redirect torque while the gearing still determines how much flywheel inertia each axle carries.
+
+Run `--tests=catchslide,tyre,steering,drivebreak,splitbrake,crash4` for the reversal, shoulder temperature, overrun, clutch, differential and collision tests alongside the driving benchmarks.
+
 ## Braking across a shoulder
 
 When the tyres on one side find less grip under braking, the [solver](../src/engine/cage_car.cpp) compares the car's turn rate with the turn requested at the rack. If the higher-grip side pulls the car around, ABS eases that side's service brake. The brush tyre stability controller responds earlier to a developing slide, subject to the existing grip limit. The intervention fades at low speed and requires both ABS and stability assistance. Pulling the handbrake disables it.
@@ -66,6 +119,22 @@ The driven car collects neighboring static triangles in one Jolt query. It check
 
 A fast shallow scrape reduces friction along a vertical wall while preserving the force across it. Between two cars, a flexible panel can deflect before the structures interlock. Paint abrasion depends on both sliding speed and the impulse pressing the surfaces together.
 
+The wall solver accounts for the mass attached to each rail when distributing the normal and sliding impulses. On soft ground, drag and friction together can bring a sliding panel to rest. They cannot push it back the other way.
+
+During a head-on impact with a thin wall, the bumper can fold far enough for the wall to slip behind its collision box. The solver measures penetration from the original end of the chassis. As the bumper folds, the rails take more of the load. A single impulse acts perpendicular to the wall at the midpoint of the loaded width, so an offset hit can still turn the car. This applies at both ends of the car.
+
+### Multiple impacts
+
+The [impact model](../src/engine/car_impact.h) groups contacts across a face and places the blow at their weighted centre. A bumper contacting a wall at four points gets one blow. A second wall striking the door can damage the side in the same frame. If the second face is angled, the model subtracts the approach speed already taken up by the first face. A stronger hit on the same face within 0.30 seconds adds only the increase in squared speed. A new vehicle or a different surface normal can register at the same corner while the car is still sliding.
+
+For a front or rear impact, the solver also measures how far the simultaneous contact points extend to either side of the centre of the blow. Both rails can compress under a broad strike, while a partial overlap leaves the far rail less damaged. Weak touches and points on a different plane cannot widen the contact. Damage still uses a single blow and the same maximum crush depth.
+
+If a sharp deceleration has no fresh impact report, the game checks which obstacle pushed the car. It uses the incoming speed perpendicular to that surface and the contact location along it. A fast scrape that slows the car along a wall has little speed into that wall.
+
+Sliding tyre contacts spend friction work on heat and wear at the tyre that took the hit. A side contact concentrates the heat in the inner or outer shoulder. The normal component loads the hub and suspension separately. Tyre replacement clears that wear while leaving bent suspension components in place.
+
+Run `--tests=impactfaces,rampwall,wallslide,tyreimpact,car_landing` for repeated hits, direction changes at a corner, concrete parapets, a full contact buffer, tyre rubbing and landings. The head-on parapet test uses each vehicle's separate collision boxes. A single box around the whole body can hide the gap behind a crushed bumper.
+
 Run `--tests=wallslide,rampwall,car_wall,cage_crash` to compare glancing and end impacts. The slide test brings six cars up to 100 km/h and releases them before the wall. It checks contact speed, forward motion and permanent deformation. For a live run use `VIBE_TEST_JEEP=0,0 VIBE_TEST_BREAK=270,100,wall@6 VIBE_LOG_CAR_DAMAGE=1` for 800 frames. The angle is measured from the wall. The test reports speed along the wall and away from it after 0.6 seconds.
 
 ## Race contacts
@@ -99,6 +168,14 @@ Each impact distributes work between adjacent panel points. An oblique corner st
 During a side or oblique impact the initial angular search can miss the direction of a long bent side. If that search reports more than 45 mm of overlap between level bodies, the [edge tests](../src/engine/car_edge_sweep.h) also check the normals of both deformed convex outlines in the road plane. A separating edge can rule out contact. On heavy equipment, a flexing guard shares a shallow strike between pillars. As the guard compresses, the leading pillar takes more of the load. During frontal rebound the solver remembers which rails met through a brief pause in force, so an already folded corner cannot suddenly strike again at full depth.
 
 When a car tilts or slides across a second rail, the edge tests include crossings between projected edges. While a tilted car recovers, its centre may still be approaching slowly even though the corners have cleared. If the end rails have no established contact, the solver checks the tilted surfaces in three dimensions before applying a deep contact. The overlap in the test report is the largest depth measured by the collision solver before its position correction. Rendered panels and cabin crush have separate measurements.
+
+## Structure and barriers
+
+The [frame profiles](../src/engine/car_structure.h) assign mass to the existing centre nodes and vary the braces at the suspension pickups, floor, doors and roof. The roller has a reinforced lower fork. The open cars omit the roof cross-braces. The engine can move against its stops, shear the gearbox coupling or pull a coolant hose. Bearing damage accumulates with oil starvation and load. A tyre change leaves that damage in place.
+
+The obstacle boxes carry their material into the contact solver. A tall, narrow box concentrates work along a vertical crease. A single contact on a long wall keeps the wall response. A shallow scrape reduces friction as the tangential speed rises relative to the closing speed. When vehicles of unequal mass collide, a larger share of the local panel work goes into the lighter vehicle.
+
+At Northbank, both the visible steel and the collision queries reconstruct a [bent panel](../src/engine/northbank_rails.h) from the two post offsets. An anchor begins to pull out at 56 cm of travel. When both ends let go the section drops 52 cm and moves back. The damage uses the existing replicated offsets. The panel stays constrained to that span and the coloured impact blocks remain fixed.
 
 ## Saves and multiplayer
 
@@ -146,6 +223,54 @@ To repeat a selection, open **Save a set of impacts to run again** below the map
 ## Measurements on 2026-12-19
 
 These are repeatable game scenarios. The structure, tyre and failure thresholds have no calibration against instrumented crash tests.
+
+### Concrete ramp wall
+
+The live Jeep test uses `VIBE_TEST_JEEP=0,0` and `VIBE_TEST_BREAK=270,100,wall@6`. Change the angle to `wall@90` for the head-on run. The script releases the car before impact, so the measured approach speed can differ from the requested launch speed.
+
+| Approach | Just before contact | After 0.6 seconds | Peak cage displacement | Engine health |
+|---|---:|---:|---:|---:|
+| 6° scrape | 99.9 km/h | 93.4 km/h | Under 1 cm | 100% |
+| 90° head-on with launch speed set to 30 km/h | 29.8 km/h | 0.5 km/h | 5 cm | 100% |
+| 90° head-on | 81.4 km/h | 0.5 km/h | 35 cm | 75% |
+
+The bumper came off in the faster head-on run. The original body box extended 0.83 m past the wall plane after 0.6 seconds. Before the chassis rails took the load, it extended 2.67 m past the plane at a similar approach speed of 81.8 km/h. This measurement uses the four lower corners of the undamaged box. It includes the space taken up by crush and cannot measure visible mesh overlap.
+
+### Differential and contact patch update
+
+The split-grip test starts the rear-drive muscle car at 12 m/s with traction control and differential preload off. The left rear has a grip setting of 0.2 and the other tyres have 1.0. Over the first half-second of full throttle, raising the race differential ratio from 1 to 3 reduced the mean rear wheel speed difference from 34.0 to 4.2 rad/s. Forward speed at the end rose from 13.39 to 13.44 m/s. The check measures how much the wheel speeds diverge on this surface. It does not predict lap times.
+
+At speed, easing off the accelerator and centring the steering narrows the stability controller's dead band. The controller still needs tyre grip and leaves a deliberate power slide alone. In the 100 km/h keyboard lane change, the settling time starts when the driver releases the steering. The car has settled once body sideslip stays within one degree and yaw rate stays within 0.04 rad/s.
+
+| Test car | Before the change | With earlier recovery | Peak sideslip with recovery |
+|---|---:|---:|---:|
+| All-wheel-drive saloon | 0.94 s | 0.77 s | 7.5° |
+| Rear-drive muscle car | 0.98 s | 0.83 s | 7.9° |
+| Front-drive hatchback | 0.88 s | 0.73 s | 6.9° |
+| Off-roader | 0.77 s | 0.66 s | 5.2° |
+| Rear-drive banger | 1.01 s | 0.84 s | 8.0° |
+
+With mirrored controller inputs, the displacement was 3.545 m one way and 3.517 m the other at 30, 60 and 120 Hz. The same manoeuvre averaged 3.35 m before the recovery change and 3.91 m with a stronger intervention tested during tuning.
+
+The automated Northbank Formula race with the grip display and live engine sound finished fourth out of six. The laps took 2:23.74 and 2:21.73.
+
+### Brush tyre and chassis update
+
+The 100 km/h lane change with mirrored controller inputs ended 3.364 m to one side and 3.369 m to the other. The 30, 60 and 120 Hz input runs agreed to the printed millimetre. Alternating the second constraint sweep on free chassis substeps reduced the difference between directions from 68 mm to 5 mm.
+
+The separate keyboard benchmark used five test configurations. Slip here is the maximum body sideslip during the lane change. Turn is the heading change after applying the handbrake at 70 km/h.
+
+| Test car | Braking from 100 km/h | Slip | Turn |
+|---|---:|---:|---:|
+| All-wheel-drive saloon | 35.2 m | 7.6° | 97.4° |
+| Rear-drive muscle car | 34.6 m | 8.0° | 97.7° |
+| Front-drive hatchback | 34.9 m | 7.0° | 92.4° |
+| Off-roader | 37.5 m | 5.2° | 85.4° |
+| Rear-drive banger | 37.1 m | 8.1° | 93.2° |
+
+The automated Northbank Formula run finished fourth in a field of six with live engine audio. Lap times were 2:24.25 and 2:22.14. A separate 4,000-frame kerb run recorded 465 samples over 1.45 km with full engine health, no strut or drivetrain damage and no lost parts. The gravel run put all four wheels in the runoff. In the staged GT pile-up the safety car deployed and the player had 245 mm of crush at the contact check.
+
+### Earlier fleet measurements
 
 In the Northbank pile-up, two rivals made contact at 32.83 m/s closing speed. Their exchange crossed the local yellow and safety-car thresholds on consecutive frames. The player reached the second car at 16.07 m/s relative speed. The maximum permanent displacement measured 0.45 seconds after staging was 321 mm on the first car, 515 mm on the middle car and 420 mm on the player's car. The other three cars still measured zero at that sample. The safety car deployed and withdrew without a physics reset.
 

@@ -46,10 +46,11 @@ struct CasterCut {
         //  extent seen from the sun: at a low sun a 1 m post throws a 4 m shadow - size it by that)
         const float ty = (std::abs(vp[0][1]) * s.x + std::abs(vp[1][1]) * s.y + std::abs(vp[2][1]) * s.z) * half_dim * y_stretch;
         if (tx < kMinTexels && ty < kMinTexels) return false;
-        const float diag = glm::length(s);
-        if (diag <= 1.0f) {
-            const float d = glm::distance(eye, glm::clamp(eye, mn, mx));
-            if (d >= 16.0f && diag <= 0.015f * d) return false;
+        const float diag2 = glm::dot(s, s);
+        if (diag2 <= 1.0f) {
+            const glm::vec3 nearest = eye - glm::clamp(eye, mn, mx);
+            const float distance2 = glm::dot(nearest, nearest);
+            if (distance2 >= 16.f * 16.f && diag2 <= (0.015f * 0.015f) * distance2) return false;
         }
         return true;
     }

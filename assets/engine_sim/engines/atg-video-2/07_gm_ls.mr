@@ -142,13 +142,20 @@ private node turbulence_to_flame_speed_ratio {
 }
 
 public node ls_v8 {
+    input rated_speed: 6500 * units.rpm;
+    input ignition_limit: 6800 * units.rpm;
+    input inlet_length: 12.0 * units.inch;
+    input primary: 29.0 * units.inch;
+    input left_pipe: 100 * units.inch;
+    input right_pipe: 172 * units.inch;
+    input pulse_jitter: 0.6;
     alias output __out: engine;
 
     engine engine(
         name: "GM LS",
         starter_torque: 200 * units.lb_ft,
         starter_speed: 200 * units.rpm,
-        redline: 6500 * units.rpm,
+        redline: rated_speed,
         throttle_gamma: 2.0,
         fuel: fuel(
             //max_turbulence_effect: 10.0,
@@ -159,7 +166,7 @@ public node ls_v8 {
         ),
         hf_gain: 0.01,
         noise: 1.0,
-        jitter: 0.6,
+        jitter: pulse_jitter,
         simulation_frequency: 10000
     )
 
@@ -231,7 +238,7 @@ public node ls_v8 {
         plenum_cross_section_area: 20.0 * units.cm2,
         intake_flow_rate: k_carb(700.0),
         runner_flow_rate: k_carb(100.0),
-        runner_length: 12.0 * units.inch,
+        runner_length: inlet_length,
         idle_flow_rate: k_carb(0.0),
         idle_throttle_plate_position: 0.996,
         velocity_decay: 0.5
@@ -239,7 +246,7 @@ public node ls_v8 {
 
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1000.0),
-        primary_tube_length: 29.0 * units.inch,
+        primary_tube_length: primary,
         primary_flow_rate: k_carb(500.0),
         velocity_decay: 1.0
     )
@@ -247,14 +254,14 @@ public node ls_v8 {
     exhaust_system exhaust0(
         es_params,
         audio_volume: 4.0,
-        length: 100 * units.inch,
+        length: left_pipe,
         impulse_response: ir_lib.default_0
 
     )
     exhaust_system exhaust1(
         es_params,
         audio_volume: 4.0,
-        length: 172 * units.inch,
+        length: right_pipe,
         impulse_response: ir_lib.default_0
     )
 
@@ -408,7 +415,7 @@ public node ls_v8 {
 
     ignition_module ignition_module(
         timing_curve: timing_curve,
-        rev_limit: 6800 * units.rpm,
+        rev_limit: ignition_limit,
         limiter_duration: 0.2)
     ignition_module
             .connect_wire(wires.wire1,  0 * 90 * units.deg)

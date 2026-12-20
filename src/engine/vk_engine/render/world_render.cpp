@@ -423,9 +423,16 @@ void VulkanEngine::render_terrain_march_prepass(VkCommandBuffer cmd) {
 // Far ground and outlines never: terrain_vrs.frag.
 float VulkanEngine::tr_vrs_near_m() const {
     if (static const char* e = std::getenv("VIBE_TEST_VRS_NEAR"); e) return float(std::atof(e));      // (tests: the distance itself)
-    const float speed = glm::length(player_.velocity);
+    // Vertical suspension impulses must not flash the rate map on and off.
+    const float speed = glm::length(glm::vec2(player_.velocity.x, player_.velocity.z));
     if (rt_.terrain_vrs >= 2) return std::min(8.0f + 1.6f * speed, 110.0f);
-    if (rt_.terrain_vrs == 1) return glm::clamp(1.2f * (speed - 6.0f), 0.0f, 60.0f);
+    if (rt_.terrain_vrs == 1) {
+        // At half scale a coarse block covers four display pixels per axis.
+        // Tighten the band to ground moving quickly enough in shading pixels.
+        const auto shade = tr_->grid_ready ? tr_->grid_extent : render_extent_;
+        const float scale = float(shade.height) / float(std::max(1u, swapchain_extent_.height));
+        return glm::clamp(1.2f * (speed - 6.0f), 0.0f, 60.0f) * glm::clamp(scale, 0.5f, 1.0f);
+    }
     return 0.0f;
 }
 

@@ -12,6 +12,8 @@ namespace vibe::cage_car {
 // queries, each rival keeps its track grid, guardrails and input state.
 // Accumulate the material contacts across all fixed ticks before drawing.
 struct RaceField {
+    // Locally simulated competitors use this owner in the vehicle list.
+    static constexpr uint32_t local_owner=0x7ACE0000u;
     static constexpr size_t capacity=Car::kMaxGroup;
     struct Entry {
         const void* owner=nullptr;

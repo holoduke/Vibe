@@ -36,15 +36,18 @@ struct GateBarrier {
     bool  tailgate = false;     // stays up for the next one that is already waiting (a car park's boom)
     int   after = -1;           // a lock: rises only while that barrier is down
     // its state
-    enum St { Down, Check, Rising, Up, Falling };
+    enum St { Down, Check, Rising, Up, Falling, Broken };
     St    st = Down;
     float t = 0.0f;             // seconds in Check, or since the boom was up / somebody was last under it
     float up = 0.0f;            // 0 down .. 1 up
     bool  passed = false;       // somebody has driven under it since it rose
     bool  was_under = false;    // (somebody was under it at the last step)
+    float strike = 0.f;         // signed velocity through the arm, in lane coordinates
+    uint32_t striker = 0;
     int   through = 0;          // how many vehicles have driven under it (a count for the logs: each one that came under it)
     bool  blocks() const { return st == Down || st == Check || st == Falling; }
     bool  green() const { return st == Rising || st == Up; }
+    bool  interlock_clear() const { return st==Down || st==Broken; }
 };
 
 // What a barrier sees on its lane.
@@ -53,7 +56,12 @@ struct GateSeen {
     bool standing = false;      // ... that stands, its nose within 5.5 m of the boom
     bool under = false;         // a vehicle across the boom's line
     bool beyond = false;        // a vehicle on the stretch past it
+    float strike = 0.f;
+    uint32_t striker = 0;
 };
+
+constexpr float kGateBreakSpeed = 7.f; // m/s across a lowered arm
+constexpr float kGateRepairTime = 60.f;
 
 constexpr float kGateBoomS = 1.3f;      // seconds the boom takes to rise or fall
 // THE WAY OUT of a guarded gate (2026-12-07, the airbase's third round): whoever leaves was checked on the way in - an
@@ -61,7 +69,7 @@ constexpr float kGateBoomS = 1.3f;      // seconds the boom takes to rise or fal
 // check of the way in, the airbase's way out let a car out every 7 - 8 s, and at the evening's rate that was all it could.
 constexpr float kGateOutCheckS = 0.5f;
 
-inline GateSeen gate_look(const GateBarrier& b, const VehicleSpace& V) {
+inline GateSeen gate_look(const GateBarrier& b, const VehicleSpace& V, float ground=0.f, float dt=0.f) {
     GateSeen s;
     std::vector<const VBox*> found;
     V.around(b.at, b.approach + b.beyond + 8.0f, found);
@@ -73,6 +81,17 @@ inline GateSeen gate_look(const GateBarrier& b, const VehicleSpace& V) {
         if (std::abs(w) > b.half_w) continue;                                       // (its middle is in another lane)
         const float eu = std::abs(glm::dot(v->fwd(), b.dir)) * v->hl + std::abs(glm::dot(v->right(), b.dir)) * v->hw;
         const float lo = u - eu, hi = u + eu;
+        // A fast nose can cross a thin arm between steps. Sweep back along
+        // its motion, but never catch the tail of a car already leaving.
+        const float speed=glm::dot(v->vel,b.dir);
+        const float lead=speed<0.f ? -lo:hi;
+        if (b.st!=GateBarrier::Broken && b.up<.20f && vs_sys(v->key)==VSys::Player &&
+            (v->flags&kVsPhysical) && std::abs(v->y-ground)<1.45f &&
+            std::abs(speed)>=kGateBreakSpeed && std::abs(speed)>std::abs(s.strike) &&
+            lead>=-.07f && lead<=eu+std::abs(speed)*std::clamp(dt,0.f,.12f)) {
+            s.strike=speed;
+            s.striker=v->key;
+        }
         if (hi > -0.4f && lo < 0.8f) s.under = true;
         else if (hi <= -0.4f && hi > -b.approach) {
             s.waiting = true;
@@ -87,8 +106,26 @@ inline GateSeen gate_look(const GateBarrier& b, const VehicleSpace& V) {
 inline void gate_step(GateBarrier& b, const GateSeen& s, bool lock_down, float dt) {
     if (s.under && !b.was_under) ++b.through;
     b.was_under = s.under;
+    if (b.st==GateBarrier::Broken) {
+        b.t+=dt;
+        if (b.t>=kGateRepairTime && !s.under && !s.waiting && !s.beyond) {
+            b.st=GateBarrier::Down;
+            b.t=b.up=b.strike=0.f;
+            b.striker=0;
+        }
+        return;
+    }
+    if (s.striker) {
+        b.st=GateBarrier::Broken;
+        b.t=0.f;
+        b.up=1.f;
+        b.strike=s.strike;
+        b.striker=s.striker;
+        return;
+    }
     const float rate = dt / kGateBoomS;
     switch (b.st) {
+    case GateBarrier::Broken: break;
     case GateBarrier::Down:
         b.up = 0.0f;
         if (s.under) { b.st = GateBarrier::Rising; break; }                         // (never a boom on a roof)

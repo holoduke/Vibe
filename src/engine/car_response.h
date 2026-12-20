@@ -25,14 +25,14 @@ inline float hold(float previous,float input,float dt) {
 // A frame can cover several physics steps. Use the mean angle while
 // the tyres are loaded, and the final angle to start the next frame.
 struct RackMotion { float end, mean; };
-inline RackMotion rack_motion(float current,float target,float speed,float slip,float dt) {
+inline RackMotion rack_motion(float current,float target,float speed,float slip,float dt,float rate_scale=1.f) {
     dt=std::clamp(dt,0.f,.06f);
     if (dt==0 || current==target) return {current,current};
     const float interval=dt;
     float area=0;
     const float fast=glm::smoothstep(4.f,32.f,speed);
     const float catch_slide=glm::smoothstep(.07f,.32f,std::abs(slip))*glm::smoothstep(3.f,10.f,speed);
-    const float rate=3.65f/(1.f+speed/23.f);
+    const float rate=3.65f/(1.f+speed/23.f)*rate_scale;
     const float back=rate*(1.72f+.34f*fast);
     if (current*target<0) {
         const float to_center=std::abs(current)/back;
@@ -124,6 +124,28 @@ inline TreadImpulse rub_treads(glm::vec3 relative, glm::vec3 normal, float inv_m
     out.spin_b =  j*b*inv_ib;
     out.work = j*(out.slip-.5f*j*inverse);
     return out;
+}
+
+// Fraction of peak torque absorbed by the engine on overrun. Close the
+// throttle progressively and let the idle regulator take over at low rpm.
+inline float overrun(float throttle,float rpm,float idle,float top) {
+    const float closed=1.f-glm::smoothstep(0.f,.10f,throttle);
+    const float engaged=glm::smoothstep(idle,idle+std::max(100.f,.15f*idle),rpm);
+    return .15f*closed*engaged*std::clamp(rpm/std::max(1.f,top),0.f,1.f);
+}
+
+// A plate differential transfers angular impulse from the faster shaft
+// to the slower one. Preload acts even with the clutch open. The ramps
+// add clamping force under power and a smaller amount on overrun.
+inline float diff_impulse(float dt,float delta_speed,float inv_inertia,
+                          float preload,float bias_ratio,float axle_torque,bool overrun) {
+    if (dt<=0 || inv_inertia<=0) return 0;
+    const float ratio=std::max(1.f,bias_ratio);
+    const float bias=(ratio-1.f)/(ratio+1.f);
+    const float ramp=glm::smoothstep(.5f,6.f,std::abs(delta_speed))*(overrun ? .32f:1.f);
+    const float capacity=dt*(std::max(0.f,preload)+.5f*bias*std::abs(axle_torque)*ramp);
+    // Never lock past equal shaft speeds, including on an unloaded wheel.
+    return std::clamp(delta_speed/inv_inertia,-capacity,capacity);
 }
 
 inline float friction(float slip,float depth,bool guard) {

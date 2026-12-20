@@ -5,6 +5,7 @@
 #include "engine/vk_engine.h"
 
 #include "engine/road_synth.h"
+#include "engine/tyre_voice.h"
 #include "engine/car_voice.h"
 #include "engine/car_lamps.h"
 #include "engine/live_engine.h"
@@ -64,17 +65,18 @@ struct VulkanEngine::CarTrafficState {
     std::unordered_map<int, Siren> sirens;
     int   siren_clip[2] = { 0, 0 };                      // police, ambulance (siren::Kind): 0 not asked for yet, 1 there, -1 none
     bool  siren_test_placed = false;                     // VIBE_TEST_SIREN=stay: the eye was put by the road
-    // The driven car's tyres squealing (jeep.cpp car_tyre_audio): its source, the clip (0 not asked for,
-    // 1 there, -1 none), the level it sounds at now.
-    uint32_t squeal_src = 0;
-    int      squeal_clip = 0;
-    float    squeal_level = 0.0f;
+    struct AxleSound {
+        tyre::Scrub contact;
+        tyre::Voice voice;
+        uint32_t stream=0;
+        float tail=0;
+        explicit AxleSound(bool front) : voice(front) {}
+    };
+    AxleSound tread[2]{AxleSound(true),AxleSound(false)};
     // The driven car's tyres on the ground and the air past it (engine/road_synth.h, car_tyre_audio).
     std::unique_ptr<RoadSynth> road;
     uint32_t road_snd = 0;
     float    road_log = 0.0f;
-    glm::vec3 own_v{0.0f};                               // the driven car's speed a frame ago (a blow: its speed lost at once)
-    bool     own_v_has = false;
     // THE DRIVEN CAR'S VOICE (2026-12-12, engine/car_voice.h): the rules that tell its live engine what to do
     // (start, stop, shifts, limiter, pops, turbo), the car they are for (kept through the run-down after
     // getting out), what they said this frame; each wheel's spring a frame ago (a bump: road_synth.h).

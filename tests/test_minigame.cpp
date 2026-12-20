@@ -590,6 +590,34 @@ TEST_CASE("Northbank uses line crossings for sector records and race order", "[m
     CHECK_FALSE(tick(10));
 }
 
+TEST_CASE("A disabled rival finishes the crash before repair", "[race][racefield]") {
+    for (float dt:{1.f/30,1.f/120}) {
+        race::Driver driver;
+        race::DriverOut out;
+        out.throttle=1;
+        CHECK_FALSE(driver.slowing_for_repair(false,28.f,dt,out));
+        CHECK(out.throttle==1.f);
+        REQUIRE(driver.slowing_for_repair(true,28.f,dt,out));
+        CHECK(out.throttle==0.f);
+        CHECK(out.brake==0.f);
+        // A momentary stop between two hits must not clear the damage.
+        REQUIRE(driver.slowing_for_repair(true,0.f,.5f,out));
+        CHECK(out.brake>0.f);
+        REQUIRE(driver.slowing_for_repair(true,9.f,1.5f,out));
+        CHECK(out.brake==1.f);
+        CHECK_FALSE(driver.slowing_for_repair(true,1.f,dt,out));
+        driver.put_back(driver.repair_hold());
+        CHECK(std::abs(driver.hold_t+2.f+2.f*dt-6.f)<1e-4f);
+        CHECK(driver.disabled_t==0.f);
+        float elapsed=0;
+        while (driver.slowing_for_repair(true,8.f,dt,out) && elapsed<6.f) elapsed+=dt;
+        CHECK(std::abs(elapsed-5.f)<2.f*dt);
+        CHECK(driver.repair_hold()==1.f);
+        CHECK_FALSE(driver.slowing_for_repair(false,0.f,dt,out));
+        CHECK(driver.repair_hold()==6.f);
+    }
+}
+
 TEST_CASE("Damaged drivers slow down behind traffic and can still go around a wreck", "[race][racefield]") {
     race_track::Track track;
     std::string err;

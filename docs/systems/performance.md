@@ -2,6 +2,149 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Graphics presets and frame pacing, 20 December 2026
+
+The **Maximum FPS** button selects DLSS Super Resolution or the available FSR
+provider. It requests frame generation, quarter-resolution clouds and
+motion-based terrain shading. DLSS starts at 50% per axis and FSR has a
+67% floor. **Image quality** selects a fixed 75% scale, a 77% FSR floor,
+half-resolution clouds, full-rate ground shading and Ray Reconstruction
+where supported. Both presets keep the individual scene controls.
+Frame generation may require a restart if its library was unloaded.
+
+The performance target is 180 displayed FPS capped at the detected refresh
+rate. The [controller](../../src/engine/performance_budget.h) converts measured
+presents per rendered frame into the render budget. At 180 Hz, 2x gives
+11.11 ms and 1x gives 5.56 ms. Old configurations keep their rendered FPS
+target. The controller waits for measurements when available, pauses during
+interactive focus loss and leaves time for fresh counters after returning.
+It caps sun, ambient occlusion and indirect samples at 4/3/2 and then
+2/2/1 under sustained pressure. Existing lower counts and disabled effects
+stay intact. Resolution changes have a longer delay and a six-second cooldown.
+
+The FSR SDK loader selects providers per context. Check the `[fsr]` lines
+or the menu for versions. The swapchain provider may omit its name.
+**Allow AMD driver pacing** requests immediate presentation on supported
+Radeon surfaces at the next FSR swapchain creation. This can tear. FIFO is
+the fallback. [AMD's pacing requirements](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/Kits/FidelityFX/docs/techniques/frame-interpolation-swap-chain.md)
+include an RX 9000 or newer GPU, a 4.x or newer swapchain, driver 26.10.1
+or later, full display coverage, VSync off and operation inside the VRR
+range. The menu reports the requested presentation mode. Only the driver
+knows whether assisted pacing engages. The [Vulkan Anti-Lag interface](https://docs.vulkan.org/features/latest/features/proposals/VK_AMD_anti_lag.html)
+pairs input and present markers. Anti-Lag pauses on the FSR proxy because
+it lacks the generated-frame labels described in [AMD's integration guide](https://gpuopen.com/learn/integrating-amd-radeon-anti-lag-2-sdk-in-your-game/).
+
+### GPU experiments
+
+Each experiment has a restart switch. Face animation and vegetation groups
+can use a separate compute queue. The FP16 variants reduce precision for
+ambient diffuse and cloud fill weights, retaining full precision for depth,
+motion, ray traversal and HDR accumulation. Terrain VRS uses horizontal
+speed and shading resolution so suspension movement alone cannot trigger
+a rate change. The vegetation cull rejects distant instances before tree
+growth or the six frustum planes when the existing fade guarantees zero
+coverage. Shadow caster distance checks compare squared lengths.
+
+The local RTX 4080 exposes invocation reordering. The renderer currently
+uses inline ray queries. A future [Shader Execution Reordering experiment](https://docs.vulkan.org/samples/latest/samples/extensions/ray_tracing_invocation_reorder/README.html)
+would move one divergent pass, such as glossy reflections, into a separate
+ray tracing pipeline. Compare hit-object tracing and reordering against the
+same shader without reordering, then against the inline path. Include
+pipeline setup, memory costs and image stability before enabling it.
+
+### Measurements on 20 December 2026
+
+RTX 4080, driver 621.01, 3440 by 1369 at 180 Hz. The controlled foreground
+run used a held view, 50% render scale, 25% cloud scale, Reflex and 2x
+frame generation. With adaptation off, `VIBE_TEST_RR_SEQ=700:0,1300:1,1900:0`
+switched modes twice each. The two columns of GPU times give medians
+before and after the second switch. Counts exclude startup, switch
+intervals and final screenshot stalls.
+
+| Mode | First GPU time | Repeat GPU time | Displayed FPS |
+| --- | ---: | ---: | ---: |
+| Ray Reconstruction, model D | 11.11 ms | 11.06 ms | 147–148 |
+| Super Resolution | 10.07 ms | 10.12 ms | 159–160 |
+
+The separate Maximum FPS run measured 149–150 displayed FPS at 2x.
+The 180 target was above this scene's throughput. The hidden Northbank
+start reached the straight with live Apex V12 audio and the terrain rate
+pass active. Background DLSS-G reported 1x, so that run cannot establish
+foreground race FPS.
+
+The same yaw pan with FSR generation off took a median 15.18 ms at
+67% compared with 17.81 ms at 77% across seven reports per run.
+The SDK selected 3.1.6 for upscale and frame generation on this NVIDIA
+device. A separate FSR generation run reported 2x presents.
+
+The static hidden DLSS SR baseline took 10.17 ms. FP16 took 10.14 ms
+and the combined async and mesh path took 10.19 ms. These differences
+were too small to justify enabling the experiments by default.
+Local logs under `build/trshot` include `alGpuFrontAB`, `alGpuFront`,
+`alGpuNorth`, `alGpuYaw67`, `alGpuYaw77`, `alGpuFsrAB`, `alFastBase`,
+`alGpuHalfAB` and `alGpuMesh2`.
+
+### RX 9070 XT, 20 December 2026
+
+The remote PC ran an isolated build with its existing assets and a copy
+of its settings. Driver 26.12.1 selected upscaler 4.1.2, frame generator
+4.0.2 and swapchain 4.0.0. Anti-Lag 2 activated on the plain swapchain,
+paused during generation and resumed after `VIBE_TEST_FG_TEARDOWN=1120`.
+
+The two foreground runs used Maximum FPS, 2560 by 1080 borderless at
+180 Hz, a held camera and a fixed time of day. The game rendered at
+1715 by 724. Timings use frames 400 through 1119, excluding startup
+and screenshot readback. The last column uses the SDK's present counter.
+
+| Presentation | Mean rendered FPS | Median frame | 99th percentile | Displayed FPS |
+| --- | ---: | ---: | ---: | ---: |
+| Immediate | 85.81 | 11.61 ms | 15.92 ms | 170–173 |
+| FIFO | 85.73 | 11.60 ms | 15.82 ms | 170–172 |
+
+Both modes reached approximately two presentations per render. Neither
+had a rendered frame over 20 ms during the sample. The timing trace
+measures engine frames. It cannot establish the intervals between
+interpolated images at the panel or whether the driver engaged assisted
+pacing. No consistent advantage for immediate presentation appeared here.
+
+In a separate fixed-step yaw pan through grass with generation off
+and Anti-Lag enabled, the median GPU time fell from 12.12 ms at 77%
+to 10.52 ms at 67% (19 reports each, 2560 by 1055). Both used the same
+quarter-resolution clouds and the same camera path. Logs and frame
+captures are in `build/trshot/alGpuRXYaw77.*` and `alGpuRXYaw67.*`.
+
+Logs and timings are in `build/trshot/alGpuRXDisplay.*` and
+`build/trshot/alGpuRXVSync.*`. For reproduction, use
+`VIBE_TEST_BORDERLESS=1`, `VIBE_TEST_FOCUS_AT=90`,
+`VIBE_TEST_REALTIME=1`, `VIBE_LOG_FRAME_MS=<path>` and 1230 frames.
+Set `amd_driver_pacing` to 1 or 0 before launch.
+The SDK counts update once per second. Normal play logs them every
+three seconds and bounded runs log every sample.
+
+## DLSS startup and frame counts
+
+The boot reader restores `upscaler_auto`, `dlss_fg`, the upscaler switch and
+the saved backend before Vulkan starts. Automatic selection on NVIDIA can
+request Frame Generation even if the last session used FSR. Streamline
+confirms device support before the first render targets are sized. Manual
+selection and a zero Frame Generation setting still take precedence.
+
+Streamline uses a separate history of unjittered camera matrices. A camera
+cut, skipped frame or denoiser model change resets reprojection on that
+frame. Frame Generation requires valid scene inputs, a successful upscale
+and a copy of the scene before the HUD is drawn, including on resume.
+After a swapchain rebuild, present one real frame between turning Frame
+Generation off and enabling it again. With DLSS-G loaded, Vulkan prefers
+immediate presentation because Streamline treats mailbox as VSync on this
+path. This can allow tearing. The swapchain log records the selected mode.
+
+The HUD shows rendered FPS and a separate one-second measurement of
+presents from Streamline. The first counter read after enabling the mode
+or losing a sample is discarded. For a live check, look for `[fg] DLSS-G`
+in `vibe.log` while playing with the window in front. Background windows
+can report 1.00 even with 2x selected. GPU pass timings exclude the work
+done by Frame Generation at present.
+
 ## Terrain and foliage culling
 
 The terrain picker uses the nearest depth plane for either depth convention.
@@ -11,7 +154,10 @@ the vertex shader. After whole-patch occlusion, the indexed path in
 against the current side planes. Each tile covers 22 by 22 quads, with a
 base vertex into the original 67 by 67 grid. Only the outside edges have
 skirts. The prefix sum preserves patch order in one indirect draw.
-The direct fallback and optional mesh shader still draw whole patches.
+The mesh path keeps one record per patch with a nine-bit visibility mask.
+Its 121 workgroups produce no geometry for 6 by 6 blocks that touch no
+visible tile. Blocks straddling a boundary test every tile they touch.
+The direct fallback still draws whole patches.
 `VIBE_LOG_TERRAIN_PATCHES=1` identifies the units in its occlusion counts.
 
 [`foliage_occlusion.glsl`](../../shaders/foliage_occlusion.glsl) projects
@@ -211,7 +357,7 @@ The frame thread may help its own job group. Traffic still misses the budget. Th
 
 **NaN and infinity told by their bits** (2026-12-05; the owner: "on the other PC (AMD, RX 9070 XT, FSR) many objects have a very bright glow around them, even during the day"). Every guard against a pixel that is not a finite number was `clamp(c, 0, cap)`, `min(bloom, 4)` or `any(isnan(c))` - and what clamp / min / max return for a NaN is left open by GLSL and SPIR-V, and a compiler that assumes finite maths may fold isnan() away: on one driver the guard works, on another the NaN goes through. In the bloom it turns into exactly the complaint: a NaN in the first mip is spread by the 13 taps and the upsample's tent over a disc many pixels wide, and compose's `min(bloom, 4)` hands it back as the cap - +0.9 a channel at the default strength, a bright glow round whatever made the NaN. Now `shaders/finite.glsl` (`non_finite`, `finite_clamp`: the exponent bits all ones) guards the bloom's taps (`bloom_down.frag`), the TAA's taps, its history and its result (`taa.frag`), and compose's bloom and final colour. **Not reproduced on the NVIDIA machine**: the FSR path forced there (`upscaler_auto = 0`, `fsr_backend = 1`, `dlss_rr = 0`, render scale at the FSR floor 0.77) at the station's forecourt, the station from the road with trees and lamp posts against the sky, and in the wood shows no glow next to Ray Reconstruction, and `VIBE_NAN_SHOW=1` (a non-finite pixel of the lit picture before the TAA, or of the bloom's source, shown red) shows none there - so whether the AMD's glow is this was not seen. To tell on the AMD: `VIBE_NAN_SHOW=1` (red = NaN, the glow's cause, now dropped), and `bloom_enabled = 0` (a glow that stays is not the bloom).
 
-**FSR frame generation's proxy swapchain** (`fsr3.cpp`, run() gate in `vk_engine.cpp`, the switch in `frame.cpp` "THE LOW-FRAME-RATE SWITCH"). **How a frame is generated** (since 2026-12-10): every frame the FG prepare pass (depth, motion) in the frame's command buffer and one FG configure before the present (`update_fsr3_fg_per_frame_config`: the frame's ID, the HUD-less copy, and `frameGenerationCallback` = `fg_generate_cb`); at the present the SDK's swapchain calls that callback to make the in-between frame and paces real and generated frames on its own presenter thread. **Every configure passes the same callbacks and queue choice** (`fill_fg_config`): a configure that differs from the last makes the SDK wait for all presents and restart its presenter thread. The FG context is made with the swapchain's own format (A2B10G10R10 + the HDR flag on an HDR10 display, 8-bit BGRA otherwise), `DEPTH_INFINITE` and `DEPTH_INVERTED` as the upscaler; on HDR10 the proxy is told the display's peak (`pOutSetHdrMetadataEXT`, `hdr_peak_nits`) - it maps PQ by it and starts at 0. **Teardown order**: generation off at the swapchain (`fsr3_fg_generation_off`, called by BOTH `destroy_fsr3_fg` and `destroy_fsr3_swapchain` - a resize destroys the FG context first), FG context, swapchain context, then the swapchain itself through the SDK's `pOutDestroySwapchainFFXAPI` (destroying the context alone leaves the real swapchain holding the window: every plain build then failed with `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` and the game ended, AMD 2026-11-27); a plain build that still fails is retried for 10 s. The proxy is torn down only when the switch / FSR / the backend change. **AMD Anti-Lag 2 is off while the proxy is in use** (`anti_lag_mark`): the SDK's Vulkan swapchain does not tell Anti-Lag which presents are generated (its DX12 one does). **The low-frame-rate switch** only switches generation in the configure call (the proxy stays): off when the scene's GPU cost (`gpu_timers_.scene_ms`, averaged) stays over 28.6 ms (35 fps) for 5 s, on again under 22 ms (45 fps) for 5 s, nothing decided in the first 20 s after the first frame or until 10 s after the background shader builds, 30 s at least between switches. Not the loop's dt: with generation on the loop is held to half the display's rate. **Waits**: the game's own acquire waits at most 0.5 s (`kAcquireTimeoutNs`), and an acquire or present that answers `VK_TIMEOUT` / `VK_NOT_READY` skips the frame (`swapchain_busy`, a log line at most every 5 s); inside the SDK the waits have no limit of their own, its wait callback (`fg_wait_cb`) logs `[fsr3 sc] the frame-generation swapchain has waited ...` after 2 s. **The log**: every 3 s `[fg] FSR 3: x frames presented per rendered frame (... generated ...)` (from `pOutGetLastPresentCountFFXAPI`) and `[fg] DLSS-G: ...` on the NVIDIA path, each with whether the window is in front. Hooks: `VIBE_TEST_FG_AUTO_OFF=<off>:<on>` (frames; generation off/on forced), `VIBE_TEST_FG_TEARDOWN=<off>:<on>` (the switch off/on: full teardown and a new proxy), `VIBE_TEST_FOCUS_AT=<frame>` (the window brought to the front then). Locally (NVIDIA) with `upscaler_auto = 0`, `fsr_backend = 1`, `dlss_rr = 0`, `dlss_fg = 0`, `VIBE_VK_VALIDATION=1`.
+**FSR frame generation's proxy swapchain** (`fsr3.cpp`, run() gate in `vk_engine.cpp`, the switch in `frame.cpp` "THE LOW-FRAME-RATE SWITCH"). **How a frame is generated** (since 2026-12-10): every frame the FG prepare pass (depth, motion) in the frame's command buffer and one FG configure before the present (`update_fsr3_fg_per_frame_config`: the frame's ID, the HUD-less copy, and `frameGenerationCallback` = `fg_generate_cb`); at the present the SDK's swapchain calls that callback to make the in-between frame and paces real and generated frames on its own presenter thread. **Every configure passes the same callbacks and queue choice** (`fill_fg_config`): a configure that differs from the last makes the SDK wait for all presents and restart its presenter thread. The FG context is made with the swapchain's own format (A2B10G10R10 + the HDR flag on an HDR10 display, 8-bit BGRA otherwise), `DEPTH_INFINITE` and `DEPTH_INVERTED` as the upscaler; on HDR10 the proxy is told the display's peak (`pOutSetHdrMetadataEXT`, `hdr_peak_nits`) - it maps PQ by it and starts at 0. **Teardown order**: generation off at the swapchain (`fsr3_fg_generation_off`, called by BOTH `destroy_fsr3_fg` and `destroy_fsr3_swapchain` - a resize destroys the FG context first), FG context, swapchain context, then the swapchain itself through the SDK's `pOutDestroySwapchainFFXAPI` (destroying the context alone leaves the real swapchain holding the window: every plain build then failed with `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` and the game ended, AMD 2026-11-27); a plain build that still fails is retried for 10 s. The proxy is torn down only when the switch / FSR / the backend change. **AMD Anti-Lag 2 is off while the proxy is in use** (`anti_lag_mark`): the SDK's Vulkan swapchain does not tell Anti-Lag which presents are generated (its DX12 one does). **The low-frame-rate switch** only switches generation in the configure call (the proxy stays): off when the scene's GPU cost (`gpu_timers_.scene_ms`, averaged) stays over 28.6 ms (35 fps) for 5 s, on again under 22 ms (45 fps) for 5 s, nothing decided in the first 20 s after the first frame or until 10 s after the background shader builds, 30 s at least between switches. Not the loop's dt: with generation on the loop is held to half the display's rate. **Waits**: the game's own acquire waits at most 0.5 s (`kAcquireTimeoutNs`), and an acquire or present that answers `VK_TIMEOUT` / `VK_NOT_READY` skips the frame (`swapchain_busy`, a log line at most every 5 s); inside the SDK the waits have no limit of their own, its wait callback (`fg_wait_cb`) logs `[fsr3 sc] the frame-generation swapchain has waited ...` after 2 s. **The log**: every 3 s in play `[fg] FSR <provider>: x frames presented per rendered frame (... generated ...)` (from `pOutGetLastPresentCountFFXAPI`) and `[fg] DLSS-G: ...` on the NVIDIA path, each with whether the window is in front. Hooks: `VIBE_TEST_FG_AUTO_OFF=<off>:<on>` (frames; generation off/on forced), `VIBE_TEST_FG_TEARDOWN=<off>:<on>` (the switch off/on: full teardown and a new proxy), `VIBE_TEST_FOCUS_AT=<frame>` (the window brought to the front then). Locally (NVIDIA) with `upscaler_auto = 0`, `fsr_backend = 1`, `dlss_rr = 0`, `dlss_fg = 0`, `VIBE_VK_VALIDATION=1`.
 
 **Where the terrain pass's time goes now** (2026-11-22, same machine and size, `VIBE_RM_SKIP` and setting overrides one at a time; close view 13.6 ms / far view 7.9 ms): the march alone 5.6 / 3.1 (of which the close relief 2.0 in the close view - on the sand road every near step works out the sand drift); everything the close relief costs, march, normal and shadow steps together, 4.7 / 2.5; ray-traced object shadows 2.0 / 1.2; the ground's own sun shadow 1.6 / 0.9; bounce light 1.1 / 0.7 (plus 0.4 - 0.6 in the deferred pass); the finite-difference normal 0.9 / 1.2; stones in the normal 0.7 / 0.8. Close-up textures, grass blade shadows, the small plants' shadow map, ambient occlusion and the stones in the march: under 0.3 each. Shading, not marching, is the larger half: only shading fewer pixels moves it much (`terrain_raymarch_scale`, with `terrain_rm_temporal` to win back detail).
 

@@ -8,10 +8,7 @@
 // amd_fidelityfx_loader_vk.dll on first init, resolve the 5 entry points,
 // call through function pointers from then on.
 //
-// Session 2 of docs/fsr3_plan.md (upscaler swap). Sessions 3-6
-// (frame generation context, swapchain proxy, UI mask, present
-// pacing, tuning) are NOT yet implemented — they need substantial
-// architecture work outside one session.
+// Upscaling, interpolation, presentation and pacing use separate SDK contexts.
 
 #include "engine/vk_pipelines.h"
 #include "engine/vk_engine/settings_types.h"
@@ -55,6 +52,32 @@ namespace {
 HMODULE       g_ffx_dll      = nullptr;
 ffxFunctions  g_ffx          = {};
 bool          g_ffx_loaded   = false;
+
+// The loader can choose a different implementation per device, driver and
+// effect. Copy its display name before the context is released.
+void report_provider(ffxContext ctx, const char* effect, char (&name)[128]) {
+    name[0] = 0;
+#ifdef FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION
+    ffxQueryGetProviderVersion q{};
+    q.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
+    if (g_ffx.Query && g_ffx.Query(&ctx, &q.header) == FFX_API_RETURN_OK && q.versionName && *q.versionName) {
+        std::snprintf(name, sizeof(name), "%s", q.versionName);
+        log::infof("[fsr] %s provider: %s (%llu)", effect, name, (unsigned long long)q.versionId);
+        return;
+    }
+#endif
+    log::infof("[fsr] %s provider did not report a version", effect);
+}
+
+bool immediate_supported(VkPhysicalDevice device, VkSurfaceKHR surface) {
+    VkPresentModeKHR modes[16]{};
+    uint32_t count = 16;
+    const auto r = vkGetPhysicalDeviceSurfacePresentModesKHR(device, surface, &count, modes);
+    if (r != VK_SUCCESS && r != VK_INCOMPLETE) return false;
+    for (uint32_t i = 0; i < count; ++i)
+        if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) return true;
+    return false;
+}
 
 // SDK message callback. Routes the SDK's internal diagnostics through
 // our logger. Wired into both the global verbose debug channel and
@@ -333,6 +356,7 @@ void VulkanEngine::init_fsr3() {
     }
 
     fsr3_->upscaler_context = ctx;
+    report_provider(ctx, "upscaling", fsr3_->upscale_provider);
     fsr3_->context_valid    = true;
     fsr3_->reset_history    = true;
     log::infof("[fsr3] upscaler context created (display=%ux%u, ffx-api DLL)",
@@ -468,7 +492,11 @@ void VulkanEngine::init_fsr3_swapchain() {
     sc_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     sc_info.preTransform     = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     sc_info.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    sc_info.presentMode      = VK_PRESENT_MODE_FIFO_KHR;
+    // Let the driver pace supported AMD displays. The SDK still decides
+    // eligibility from the provider, monitor, fullscreen mode and VRR.
+    const bool immediate = gpu_vendor_ == GpuVendor::Amd && rt_.amd_driver_pacing &&
+                           immediate_supported(physical_device_, surface_);
+    sc_info.presentMode = immediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
     sc_info.clipped          = VK_TRUE;
     // oldSwapchain = NULL — SDK observed to RUNTIME_ERROR-fail when
     // we hint at the existing swapchain even though docs say it's
@@ -554,6 +582,10 @@ void VulkanEngine::init_fsr3_swapchain() {
         return;
     }
 
+    report_provider(ctx, "swapchain", fsr3_->swapchain_provider);
+    fsr3_->immediate = immediate;
+    log::infof("[fsr] FG present mode %s, driver pacing %s", immediate ? "immediate" : "fifo",
+               immediate ? "requested, activation unconfirmed" : "not requested");
     // Query the function-pointer replacements. From here on, the engine
     // calls these instead of standard Vulkan.
     ffxQueryDescSwapchainReplacementFunctionsVK qfns{};
@@ -646,7 +678,9 @@ void VulkanEngine::init_fsr3_swapchain() {
     // The presents the proxy has made on the real swapchain (real + generated: the ratio log).
     fsr3_->get_present_count_fn = reinterpret_cast<uint64_t (*)(VkSwapchainKHR)>(qfns.pOutGetLastPresentCountFFXAPI);
     fsr3_->ratio_presents0 = 0; fsr3_->ratio_frames0 = frame_number_; fsr3_->ratio_t0 = glfwGetTime();
+    fg_present_ratio_ = fsr3_->shown_fps = 0.0f;
     fsr3_->ratio_generated0 = g_fg_generated.load();
+    fsr3_->next_present_log = 0.0;
     // HDR10: the generation reads the back buffer in PQ and needs the display's peak to map it
     // (the proxy's luminance range is 0 .. 0 until told; the SDK passes it to every generation).
     if (swapchain_colorspace_ != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR && qfns.pOutSetHdrMetadataEXT) {
@@ -810,6 +844,7 @@ void VulkanEngine::destroy_fsr3_swapchain() {
         swapchain_ = VK_NULL_HANDLE;
     }
     fsr3_->swapchain_active = false;
+    fg_present_ratio_ = fsr3_->shown_fps = 0.0f;
     fsr3_->acquire_fn = nullptr;
     fsr3_->present_fn = nullptr;
     fsr3_->get_images_fn = nullptr;
@@ -972,6 +1007,7 @@ void VulkanEngine::init_fsr3_fg() {
 
     fsr3_->fg_context       = ctx;
     fsr3_->fg_context_valid = true;
+    report_provider(ctx, "frame generation", fsr3_->generation_provider);
     fsr3_->fg_frame_id      = 0;
     log::infof("[fsr3 fg] context created (display=%ux%u, back buffer format %u%s)",
                swapchain_extent_.width, swapchain_extent_.height, fg.backBufferFormat, hdr ? ", HDR" : "");
@@ -1045,27 +1081,32 @@ bool VulkanEngine::dispatch_fsr3_fg_prepare(VkCommandBuffer cmd) {
 #endif
 }
 
-// Every ~3 s after a present through the proxy: frames presented on the real swapchain per frame
-// rendered (about 2 while generation runs, 1 when it is off), and how many the callback made.
+// The HUD and adaptive controller need a fresh count each second, including
+// after a focus change. Rate-limit the log separately during normal play.
 void VulkanEngine::fsr3_fg_ratio_tick() {
 #ifdef VIBE_HAVE_FSR3
     if (!fsr3_->swapchain_active || !fsr3_->get_present_count_fn || !swapchain_) return;
     const double now = glfwGetTime();
-    if (now - fsr3_->ratio_t0 < 3.0) return;
+    if (now - fsr3_->ratio_t0 < 1.0) return;
     const uint64_t presents = fsr3_->get_present_count_fn(swapchain_);
     const uint64_t gen = g_fg_generated.load();
     const uint64_t frames = frame_number_ - fsr3_->ratio_frames0;
-    if (frames > 0 && fsr3_->ratio_presents0 > 0) {
+    if (frames > 0 && fsr3_->ratio_presents0 > 0 && presents >= fsr3_->ratio_presents0) {
         const bool on = compose_->source == ComposeState::Source::Fsr3 && rt_.fg_enabled &&
                         !fg_runtime_disabled_ && fsr3_->fg_context_valid && !fsr3_->fg_fatal;
         fg_present_ratio_ = float(double(presents - fsr3_->ratio_presents0) / double(frames));
-        log::infof("[fg] FSR 3: %.2f frames presented per rendered frame (%llu rendered, %llu generated, %.0f fps shown) - generation %s, window %s",
-                   double(fg_present_ratio_), (unsigned long long)frames,
-                   (unsigned long long)(gen - fsr3_->ratio_generated0),
-                   double(presents - fsr3_->ratio_presents0) / (now - fsr3_->ratio_t0),
-                   on ? "on" : (fg_runtime_disabled_ ? "off (low frame rate)" : "off"),
-                   fg_window_state(window_->native_handle()));
+        fsr3_->shown_fps = float(double(presents - fsr3_->ratio_presents0) / (now - fsr3_->ratio_t0));
+        if (now >= fsr3_->next_present_log) {
+            log::infof("[fg] FSR %s: %.2f frames presented per rendered frame (%llu rendered, %llu generated, %.0f fps shown) - generation %s, window %s",
+                       *fsr3_->generation_provider ? fsr3_->generation_provider : "SDK",
+                       double(fg_present_ratio_), (unsigned long long)frames,
+                       (unsigned long long)(gen - fsr3_->ratio_generated0), double(fsr3_->shown_fps),
+                       on ? "on" : (fg_runtime_disabled_ ? "off (low frame rate)" : "off"),
+                       fg_window_state(window_->native_handle()));
+            fsr3_->next_present_log = now + (opts_.max_frames > 0 ? 1.0 : 3.0);
+        }
     }
+    else fg_present_ratio_ = fsr3_->shown_fps = 0.0f;
     fsr3_->ratio_presents0 = presents;
     fsr3_->ratio_generated0 = gen;
     fsr3_->ratio_frames0 = frame_number_;

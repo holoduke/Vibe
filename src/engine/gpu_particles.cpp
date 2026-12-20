@@ -1,6 +1,7 @@
 // GPU particles, the CPU's side (engine/gpu_particles.h): the frame's queue of bursts, the packing into
 // the GPU's requests, and the fires that burn on.
 #include "engine/gpu_particles.h"
+#include "engine/fire_light.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,7 @@ bool g_ready = false;
 struct Fire {
     glm::vec3 pos;
     float size, t, life, floor_y, origin_y;
+    float cooled = 0.f; // seconds of fuel removed by water, separate from elapsed plume time
     FireAnchor anchor;
     float acc_flame = 0.f, acc_smoke = 0.f, acc_spark = 0.f;
     float outside = 0.f;
@@ -93,7 +95,7 @@ void refresh_ground_fires(const std::function<float(float, float)>& height) {
 }
 
 static float intensity(const Fire& f) {
-    return f.life > 0.0f ? 1.0f - glm::smoothstep(0.66f * f.life, f.life, f.t) : 0.0f;
+    return f.life > 0.0f ? 1.0f - glm::smoothstep(0.66f * f.life, f.life, f.t + f.cooled) : 0.0f;
 }
 
 void fire_candidates(glm::vec3 eye, float range, uint64_t previous, std::vector<FirePatch>& out) {
@@ -113,7 +115,7 @@ void fire_candidates(glm::vec3 eye, float range, uint64_t previous, std::vector<
 void cool_fire(uint64_t id, float litres) {
     if (litres <= 0) return;
     for (Fire& f : g_fires) if (f.id == id) {
-        f.t = std::min(f.life, f.t + litres * f.life / std::max(64.f, 95.f * f.size));
+        f.cooled = std::min(f.life, f.cooled + litres * f.life / std::max(64.f, 95.f * f.size));
         return;
     }
 }
@@ -151,7 +153,7 @@ void tick_fires(float dt) {
         const float k = intensity(f);   // (dying down over the last third)
         const float s = f.size;
         // flames: tongues rising off the burning patch
-        if (uint32_t n = take_rate(f.acc_flame, 45.0f * s * k, particles ? dt : 0.0f)) {
+        if (uint32_t n = take_rate(f.acc_flame, 45.0f * s * k * fire_light::fuel(f.t, uint32_t(f.id)), particles ? dt : 0.0f)) {
             Burst b; b.kind = Flame; b.count = n;
             b.pos = f.pos + glm::vec3(0.0f, 0.15f * s, 0.0f); b.pos_jit = glm::vec3(0.9f, 0.2f, 0.9f) * s;
             b.vel = glm::vec3(0.0f, 1.2f, 0.0f) * std::sqrt(s); b.vel_jit = 0.5f;
@@ -184,7 +186,7 @@ void tick_fires(float dt) {
             emit(b);
         }
     }
-    g_fires.erase(std::remove_if(g_fires.begin(), g_fires.end(), [](const Fire& f) { return f.t >= f.life; }), g_fires.end());
+    g_fires.erase(std::remove_if(g_fires.begin(), g_fires.end(), [](const Fire& f) { return f.t + f.cooled >= f.life; }), g_fires.end());
 }
 
 namespace { std::vector<glm::vec4> g_vortons, g_lamps; }

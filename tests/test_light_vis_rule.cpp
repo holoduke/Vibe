@@ -257,6 +257,31 @@ using std::max;
 using vec2 = glm::vec2;
 using std::sqrt;
 #include "../shaders/gbuffer_material.glsl"
+#include "../shaders/character_blur.glsl"
+#include "../shaders/fire_reflection.glsl"
+}
+
+TEST_CASE("a fire reflected in wet asphalt broadens with its apparent size", "[fire][lightvis]") {
+    using lighting_policy::fire_reflection_width;
+    const glm::vec2 pool(.035f, .11f), film(.09f, .30f);
+    const auto point = fire_reflection_width(pool, 0.f, .2f);
+    const auto far_flame = fire_reflection_width(pool, .32f / 12.f, .2f);
+    const auto near_flame = fire_reflection_width(pool, .32f / 2.f, .2f);
+    CHECK(std::abs(point.x - pool.x) < 1e-6f);
+    CHECK(std::abs(point.y - pool.y) < 1e-6f);
+    CHECK(far_flame.x > pool.x);
+    CHECK(near_flame.x > far_flame.x);
+    CHECK(near_flame.y > far_flame.y);
+    // At a shallow viewing angle the same fire covers a wider stripe.
+    const auto overhead = fire_reflection_width(pool, .16f, 1.f);
+    CHECK(near_flame.x > overhead.x);
+    CHECK(near_flame.y == overhead.y);
+    const auto rough = fire_reflection_width(film, .16f, .2f);
+    CHECK(rough.x > near_flame.x);
+    CHECK(rough.y > near_flame.y);
+    const auto grazing = fire_reflection_width(pool, 200.f, 0.f);
+    CHECK(grazing.x < .4f);
+    CHECK(grazing.y < .3f);
 }
 
 TEST_CASE("Terrain quad flags and lamp selection leave the GI period intact", "[lightvis]") {
@@ -295,6 +320,30 @@ TEST_CASE("Rotating tires shade as solids and confine blur to the wheel", "[ligh
     for (int id = 0; id < 256; ++id) {
         if (id == kRollingWheel) continue;
         CHECK(surface_material(id) == id);
+    }
+}
+
+TEST_CASE("Motion blur excludes character surfaces and mixed silhouette taps", "[lightvis][motionblur]") {
+    using namespace lighting_policy;
+    for (int id = 0; id < 256; ++id) {
+        const bool person = id == 4 || id == 9 || id == 10 || id == 11 || id == 17 || id == 18;
+        CHECK(blur_person(id) == person);
+        CHECK(blur_touches_person(id, 1, 16, 0) == person);
+        CHECK(blur_touches_person(12, id, 13, kRollingWheel) == person);
+        CHECK(blur_touches_person(16, 2, id, 3) == person);
+        CHECK(blur_touches_person(0, 0, 0, id) == person);
+    }
+}
+
+TEST_CASE("Motion blur keeps mixed wheel, livery and road samples on their own side", "[lightvis][carpaint]") {
+    using namespace lighting_policy;
+    for (int id=0;id<256;++id) {
+        const bool wheel=id==kRollingWheel, body=id==12 || id==13;
+        CHECK(blur_compatible(id,false,false,true,true)==body);
+        CHECK(blur_compatible(id,true,true,false,false)==wheel);
+        CHECK(blur_compatible(id,false,false,false,false)==(!wheel && !body));
+        CHECK_FALSE(blur_compatible(id,false,false,true,false));
+        CHECK_FALSE(blur_compatible(id,true,false,true,false));
     }
 }
 

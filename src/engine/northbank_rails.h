@@ -66,14 +66,43 @@ struct Rails {
 
     // Only the back of the beam gets extra thickness to stop fast cars.
     // Recompute the perpendicular from the displaced endpoints at every bend.
-    PhysOrientedBox span(size_t i,const prop_break::Session& state) const {
-        const auto a=face(i,state), b=face(i+1,state);
-        const auto d=b-a;
+    // Both the mesh and the collision queries reconstruct the rail from
+    // the same two replicated post strokes. A pulled anchor drops the
+    // splice, the panel rotates about the supported end. With both
+    // anchors gone, the section slides down and away as one piece.
+    struct Panel {
+        glm::vec3 a,b,normal;
+        float bow;
+        glm::vec3 offset(float t) const {
+            return (b-a)*t+normal*(4.f*t*(1.f-t)*bow);
+        }
+        glm::vec3 at(float t) const { return a+offset(t); }
+        int parts() const {
+            return std::max(bow>.005f ? 4:1,int(std::ceil(std::abs(a.y-b.y)/.18f)));
+        }
+    };
+    static float pullout(float displacement) {
+        return glm::smoothstep(.56f,.82f,displacement);
+    }
+    Panel panel(size_t i,const prop_break::Session& state) const {
+        const float u=state.rail(rail_base+i), v=state.rail(rail_base+i+1);
+        const float left=pullout(u), right=pullout(v);
+        const auto n=posts[i].out;
+        const float detached=std::min(left,right);
+        const auto fall=n*(.10f+.28f*detached)-glm::vec3(0,.52f,0);
+        const float bend=.16f*glm::smoothstep(.38f,.76f,.5f*(u+v))*(1.f-.7f*detached);
+        return {face(i,state)+left*fall,face(i+1,state)+right*fall,n,bend};
+    }
+    PhysOrientedBox section(size_t i,glm::vec3 middle,glm::vec3 d) const {
         const float len=glm::length(glm::vec2(d.x,d.z));
         auto out=glm::vec3(d.z,0,-d.x)/std::max(.001f,len);
         if (glm::dot(out,posts[i].out)<0) out=-out;
-        return {(a+b)*.5f+out*.20f+glm::vec3(0,.50f,0),
-                {.20f,.46f,len*.5f+.06f},std::atan2(d.x,d.z)};
+        return {middle+out*.20f+glm::vec3(0,.50f,0),
+                {.20f,.46f,len*.5f+.06f},std::atan2(d.x,d.z),ObstacleMaterial::Steel};
+    }
+    PhysOrientedBox span(size_t i,const prop_break::Session& state) const {
+        const auto a=face(i,state),b=face(i+1,state);
+        return section(i,(a+b)*.5f,b-a);
     }
 
     template<class Visit>
@@ -86,16 +115,14 @@ struct Rails {
                 if (d.x>=reach+8.f || d.z>=reach+8.f) continue;
                 // The physics boxes turn about Y only. On the steeper drops,
                 // step the height along the chord to within 9 cm of the grade.
-                const float rise=posts[i+1].foot.y-posts[i].foot.y;
-                const int parts=std::max(1,int(std::ceil(std::abs(rise)/.18f)));
-                auto box=span(i,state);
-                if (parts==1) { visit(box); continue; }
-                const auto centre=box.center;
-                const auto chord=face(i+1,state)-face(i,state);
-                box.half_extents.z=(box.half_extents.z-.06f)/parts+.06f;
+                const auto steel=panel(i,state);
+                const int parts=steel.parts();
+                // Subtract in the local frame. Subtracting two rounded
+                // world positions gave adjacent straight sections slightly
+                // different normals several kilometres from the origin.
                 for (int j=0;j<parts;++j) {
-                    box.center=centre+chord*((float(j)+.5f)/parts-.5f);
-                    visit(box);
+                    const auto a=steel.offset(float(j)/parts),b=steel.offset(float(j+1)/parts);
+                    visit(section(i,steel.a+(a+b)*.5f,b-a));
                 }
             }
         }
@@ -114,10 +141,11 @@ struct Rails {
             if (!r.near_xz(p,2.f)) continue;
             for (size_t i=r.first;i+1<r.end;++i) {
                 if (glm::dot(normal,posts[i].out)>-.65f) continue;
-                const auto a=face(i,state), d=face(i+1,state)-a;
+                const auto steel=panel(i,state);
+                const auto a=steel.a, d=steel.b-a;
                 const glm::vec2 axis(d.x,d.z);
                 const float t=std::clamp(glm::dot(glm::vec2(p.x-a.x,p.z-a.z),axis)/std::max(.01f,glm::dot(axis,axis)),0.f,1.f);
-                const auto delta=p-(a+d*t);
+                const auto delta=p-steel.at(t);
                 const float gap=glm::length(glm::vec2(delta.x,delta.z));
                 if (delta.y<-.18f || delta.y>1.18f || gap>=best) continue;
                 hit=i; best=gap; along=t;

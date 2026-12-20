@@ -62,7 +62,8 @@ tyre::Params brush_tyre(const PhysicsWorld::VehicleDesc& d, bool rear, float loa
     tp.slide_ratio = std::min(1.0f, 0.94f + 0.04f * flat + (old_feel ? 0.0f : 0.05f));
     if (old_feel) tp.stiff_lat = 60.0f * (rear ? 1.32f : 1.0f);
     else tp.stiff_lat = 19.0f * 9.81f / std::clamp(d.gravity, 4.0f, 30.0f);
-    tp.mu = 1.0f; tp.mu = mu / tyre::peak_share(tp);
+    tp.mu = mu;
+    tp.mu = mu / tyre::peak_share(tp);
     return tp;
 }
 
@@ -138,6 +139,9 @@ void Car::tyre_service() {
     for (int w=0;w<4;++w) {
         fit_[w].flat=false;
         corner_[w].replace_tyre(tune_.active ? tune_.psi/30.f:1.f);
+        ts_[w]={};
+        telemetry_.tyre[w]={};
+        hold_[w]=1.f;
     }
 }
 
@@ -153,10 +157,13 @@ void Car::track_setup(const TrackSetup& setup,float draft,Stint* report) {
     for (int w=0;w<4;++w)
         report->tyre[w]={corner_[w].tread,30.f*corner_[w].pressure,corner_[w].wear,corner_[w].spot.peak,
             corner_[w].band(0),corner_[w].band(1),corner_[w].band(2),corner_[w].carcass,
-            wheel_[w].load,wheel_[w].slip,corner_[w].disc};
+            wheel_[w].load,wheel_[w].slip,corner_[w].disc,
+            telemetry_.tyre[w].along,telemetry_.tyre[w].across,telemetry_.tyre[w].sliding};
 }
 
 void Car::init(const Params& p, const glm::mat4& pose) {
+    hits_.clear();
+    prev_touch_.clear();
     bent_=shape_dirty_=false;
     morph_t_=0;
     morph_.clear();
@@ -223,6 +230,9 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     //  every weight kept within 0.25 .. 4 of its share: a centre of mass the points cannot reach is got as
     //  near as that allows - never a point of almost no mass, which a blow would throw at any speed)
     std::vector<float> w;
+    std::vector<float> density(x0_.size(),1.f);
+    for (size_t i=ns_;i<x0_.size();++i)
+        density[i]=car_structure::station_mass(d.structure,i-ns_,x0_.size()-ns_);
     const auto fit = [&](float core) {      // (core: the share of the mass in the core points; returns the roll inertia)
         const size_t N = x0_.size();
         w.assign(N, 1.0f);
@@ -232,7 +242,7 @@ void Car::init(const Params& p, const glm::mat4& pose) {
         const float bs = (N > ns_ ? 1.0f - core : 1.0f) / float(ns_), bc = N > ns_ ? core / float(N - ns_) : 0.0f;
         float ca = 0.0f, cb = 0.0f;
         for (int it = 0; it < 12; ++it) {
-            for (size_t i = 0; i < N; ++i) w[i] = (i < ns_ ? bs : bc) * std::clamp(1.0f + ca * (x0_[i].y - ym) + cb * (x0_[i].z - zm), 0.25f, 4.0f);
+            for (size_t i = 0; i < N; ++i) w[i] = density[i] * (i < ns_ ? bs : bc) * std::clamp(1.0f + ca * (x0_[i].y - ym) + cb * (x0_[i].z - zm), 0.25f, 4.0f);
             float sw = 0.0f, my = 0.0f, mz = 0.0f, vy = 0.0f, vz = 0.0f;
             for (size_t i = 0; i < N; ++i) { sw += w[i]; my += w[i] * x0_[i].y; mz += w[i] * x0_[i].z; }
             my /= sw; mz /= sw;
@@ -296,7 +306,7 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     engine_station_=core_w_.size()>=4 && d.rear_engine ? core_w_.size()-2:1;
     engine_slack_=0;
     gearbox_station_=core_w_.size()>=5 && d.rear_engine ? core_w_.size()-3:2;
-    gearbox_slack_=0;
+    gearbox_slack_=coupling_loss_=0;
     stays_=crush_ ? car_structure::reinforcements(d.structure,x0_,ns_):std::vector<car_structure::Stay>{};
     bends_.clear();
     folds_.assign(ns_,0.f);
@@ -391,10 +401,13 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     // slows at about 0.4 g, not the brakes' 1.1 - 1.4) and in a bend, where the inner rear wheel carries less, that
     // wheel locks and the tail steps out (test_car_limits [car_hand]). The reference's is about half of it.
     // VIBE_OLD_HANDBRAKE=1: the kind's own torque, the clutch in, the axles held together.
-    hand_max_ = 0.8f * mu_ * load0_[2] * d.wheel_radius;
+    // On rear-heavy cars with racing tyres, sizing only by static
+    // grip lets a handbrake turn scrub away almost all the exit speed.
+    // Limit the two rear brakes together to about 0.44 g of drag.
+    hand_max_ = std::min(.8f*mu_*load0_[2],.22f*M_*9.81f)*d.wheel_radius;
     declutched_ = false;
     wI_ = 0.5f * std::max(d.wheel_mass, 5.0f) * d.wheel_radius * d.wheel_radius;
-    clutch_ = 1; shaft_load_ = 0;
+    clutch_ = 1; shaft_load_ = 0; idle_coupling_ = 0;
     gear_ = 1; rpm_ = d.engine_idle_rpm; shift_t_ = -1.0f; over_t_ = 0.0f;
     q_ = glm::quat_cast(glm::mat3(pose));
     frame();
@@ -445,6 +458,9 @@ void Car::set_surface(const float grip[4], const float drag[4], const PhysicsWor
         }
         if (fit_[w].flat && !shape.flat && !(shape.history.failures & WheelHistory::burst)) {
             corner_[w].replace_tyre(tune_.active ? tune_.psi/30.f:1.f);
+            ts_[w]={};
+            telemetry_.tyre[w]={};
+            hold_[w]=1.f;
         }
         if (shape.hub_bend!=glm::vec3(0)) corner_[w].restore(shape.hub_bend);
         fit_[w]=shape;
@@ -537,6 +553,9 @@ void Car::update_hardpoints() {
     if (core_w_.size()>=5) {
         const auto box=4*gearbox_station_;
         const auto relative=.5f*(moved(box)+moved(box+1)-moved(j)-moved(j+1));
+        const float stretch=std::max(0.f,(P_.d.rear_engine ? -1.f:1.f)*relative.z);
+        const float shear=glm::length(glm::vec2(relative));
+        coupling_loss_=std::max(coupling_loss_,glm::smoothstep(.105f,.245f,std::hypot(shear,stretch)));
         gearbox_slack_=std::max(gearbox_slack_,.125f*glm::smoothstep(.15f,.44f,glm::length(relative)));
     }
 }
@@ -565,7 +584,7 @@ glm::vec3 Car::mount_of(int wi) const {
     const auto offset=on_nodes-rigid;
     // A folded lower arm follows its crushed attachment further inboard.
     auto mount=rigid+rail_shift(offset,arms_[wi]);
-    mount+=R_[0]*hub_[wi].offset;
+    mount+=R_[0]*hub_[wi].offset-R_[1]*hub_[wi].drop;
     const auto& corner=corner_[wi];
     if (corner.severity>0) mount+=R_*hub_shift(corner.bend,P_.d.wheel_radius);
     return mount;
@@ -597,6 +616,24 @@ bool Car::read_history(WheelHistory (&out)[4],car_lattice::Record& panels) const
     return any;
 }
 
+float Car::ratio_of(int g) const {
+    if (g<=0) return -3.4f;
+    const auto& gears=P_.d.gears;
+    if (gears.empty()) return g==1 ? 3.6f:g==2 ? 2.1f:g==3 ? 1.4f:1.f;
+    return gears[std::min(size_t(g),gears.size())-1];
+}
+
+void Car::drive_links(float (&link)[4]) const {
+    // A pulled joint stops transmitting in both directions. An open or
+    // torque-biasing diff needs reaction on both outputs. A locker can
+    // still load one shaft, limited here to its original torque share.
+    for (int w=0;w<4;++w)
+        link[w]=(off_[w] || arms_[w]>=.94f || (corner_[w].failures & WheelHistory::shaft)) ?
+            0.f:std::clamp(fit_[w].transmission,0.f,1.f-coupling_loss_);
+    if (!P_.d.locked_diff) for (int l:{0,2})
+        link[l]=link[l+1]=std::min(link[l],link[l+1]);
+}
+
 void Car::start_motion(glm::vec3 velocity, float yaw_rate, glm::vec2 pitch_roll) {
     wake();
     frame();
@@ -604,6 +641,25 @@ void Car::start_motion(glm::vec3 velocity, float yaw_rate, glm::vec2 pitch_roll)
     for (size_t i = 0; i < x_.size(); ++i) v_[i] = velocity + glm::cross(omega, x_[i] - c_);
     for (int i = 0; i < 4; ++i)
         wspin_[i] = glm::dot(velocity + glm::cross(omega, mount_of(i) - c_), -R_[2]) / std::max(rolling_radius(i), 0.01f);
+    // A moving handover brings the crank and shafts with it. Initialise
+    // their inertia now so the first physics tick cannot add a flywheel's
+    // worth of energy or apply a spurious clutch impulse to the wheels.
+    const auto& d=P_.d;
+    const float fd=burnout_ ? 0.f:std::clamp(d.front_drive,0.f,1.f);
+    const float reduction=ratio_of(gear_)*d.final_drive;
+    float share[4],connected=0,spin=0;
+    drive_links(share);
+    for (int w=0;w<4;++w) {
+        share[w]*=.5f*(w<2 ? fd:1.f-fd);
+        connected+=share[w];
+        spin+=share[w]*wspin_[w];
+    }
+    const float revs=connected>0 ? std::abs(spin*reduction)*60.f/(kTwoPi*connected):0.f;
+    idle_coupling_=revs>d.engine_idle_rpm ? 1.f:0.f;
+    clutch_=declutched_ ? 0.f:idle_coupling_*(shift_t_>=0 ? d.clutch_in(shift_t_):1.f);
+    if (clutch_==1.f) rpm_=std::min(revs,std::max(d.engine_idle_rpm,d.engine_max_rpm));
+    for (int w=0;w<4;++w)
+        Iw_[w]=wI_+std::max(d.engine_inertia,0.f)*reduction*reduction*share[w]*clutch_;
     frame();
 }
 
@@ -732,7 +788,7 @@ Car::GroupStats Car::step_group(float dt, Car* const* cars, World* const* worlds
         for (size_t i=0;i<count;++i) {
             auto& c=*cars[i];
             c.sweep_.assign(c.x_.begin(),c.x_.begin()+c.ns_);
-            c.substep(h, step == 0);
+            c.substep(h, step);
         }
         // Compute both bounds once per substep in local coordinates. A
         // wheel may reach another car well before the folded sill does.
@@ -902,6 +958,8 @@ void Car::solve_tyres(Car& b,float h,PairStats& stats,const ContactBounds& aBox,
             wspin_[i] += friction.spin_a;
             b.wspin_[j] += friction.spin_b;
             stats.tyre_work += friction.work;
+            corner_[i].contact_rub(.5f*friction.work,load0_[i],glm::dot(a0,normal)*(i%2 ? 1.f:-1.f));
+            b.corner_[j].contact_rub(.5f*friction.work,b.load0_[j],glm::dot(a1,-normal)*(j%2 ? 1.f:-1.f));
             // Each hub gets half the lost normal work, never the wheelspin.
             const float share=.5f*jn*(closing-.5f*inv*jn);
             corner_[i].strike(glm::transpose(R_)*-normal,share,closing,load0_[i],ra);
@@ -986,6 +1044,7 @@ void Car::solve_tyres(Car& b,float h,PairStats& stats,const ContactBounds& aBox,
             const auto rub=car_response::rub_treads(rel,n,inv,jn,arm,wheel.wspin_[w],
                 1.f/std::max(wheel.Iw_[w],.001f),glm::vec3(0),0,0);
             wheel.wspin_[w]+=rub.spin_a;
+            wheel.corner_[w].contact_rub(.5f*rub.work,wheel.load0_[w],glm::dot(axle,n)*(w%2 ? 1.f:-1.f));
             const auto J=jn*n+rub.impulse;
             const auto hub_arm=wheel.mount_of(w)-wheel.c_;
             const auto panel_arm=hit.point-body.c_;
@@ -1707,8 +1766,11 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
         if (jn<=0) continue;
         if (surface || !flank()) {
             const float loss=jn*std::max(0.f,closing-.5f*inv*jn);
-            panels_.strike(patch_a,.075f*loss);
-            b.panels_.strike(patch_b,.075f*loss);
+            // Share the lost work. A heavier frame transfers more of
+            // the local crush to the lighter vehicle in a mismatch.
+            const float share=std::clamp(b.M_/(M_+b.M_),.30f,.70f);
+            panels_.strike(patch_a,.15f*share*loss);
+            b.panels_.strike(patch_b,.15f*(1.f-share)*loss);
             auto buckle=[&](Car& car,Face f,car_skin::Patch patch,glm::vec3 inward) {
                 const auto local=glm::transpose(car.R_)*inward;
                 if (!surface) {
@@ -1854,8 +1916,19 @@ void Car::step(float dt, World& world) {
     prepare_step(dt, world, start);
     const int n_sub = std::clamp(int(std::ceil(dt / std::max(P_.substep, 1e-4f))), 1, 96);
     const float h = dt / float(n_sub);
-    for (int s = 0; s < n_sub; ++s) substep(h, s == 0);
+    for (int s = 0; s < n_sub; ++s) substep(h, s);
     finish_step(dt, start);
+}
+
+void Car::record_hit(const Hit& hit) {
+    if (hits_.size()<64) { hits_.push_back(hit); return; }
+    // A long scrape can fill the event buffer before the car reaches
+    // the end of the rail. Keep the strongest new impacts in that case.
+    if (!hit.fresh) return;
+    auto score=[](const Hit& h) { return h.fresh ? h.closing:0.f; };
+    auto& least=*std::min_element(hits_.begin(),hits_.end(),
+        [&](const Hit& a,const Hit& b){return score(a)<score(b);});
+    if (hit.closing>score(least)) least=hit;
 }
 
 void Car::prepare_step(float dt, World& world, StepStart& start) {
@@ -1873,10 +1946,13 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
         // All steps, including coupled cars and a replay of a disputed contact,
         // use the current chassis velocity. Sampling input alone consumes no time.
         if (rack_.peak<0) rack_.peak=brush() ? brush_peak_angle(d):0.f;
+        const float forward=-glm::dot(v_cm_,R_[2]);
         const auto lock=car_response::steering_lock(d,rack_.axis,rack_.duration,dt,
-            -glm::dot(v_cm_,R_[2]),glm::dot(v_cm_,R_[0]),rack_.peak);
+            forward,glm::dot(v_cm_,R_[0]),rack_.peak);
+        const float rate=hand_>=.5f || burnout_ ? 1.f:
+            car_response::recovery_rate(d,lock,forward,glm::dot(w_,up),pedal_);
         const auto turn=car_response::rack_motion(rack_.position,rack_.axis.value*key_lock(lock),
-                                                  lock.speed,lock.slip,dt);
+                                                  lock.speed,lock.slip,dt,rate);
         rack_.position=turn.end;
         right_=std::clamp(turn.mean+rack_.bias,-1.f,1.f);
     }
@@ -2003,7 +2079,7 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
             if (k > 0.5f && trip_pivot_) {      // (the rim is against the stone: the wheel keeps the road it stood on - above)
                 hold(wi, vs > 0.0f ? ax : -ax, rise);
             }
-            if (hits_.size() < 64) { Hit h; h.point = org_ + p; h.normal = vs > 0.0f ? ax : -ax; h.closing = k * std::abs(vs); h.fresh = true; hits_.push_back(h); }      // (the damage hears of it as of any blow)
+            record_hit({org_+p,vs>0.f ? ax:-ax,k*std::abs(vs),0.f,true});
         }
     }
     // Sample in the steered wheel plane. A tyre rolling off a step
@@ -2031,7 +2107,7 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
     for (int wi = 0; wi < 4; ++wi) { ghad_[wi] = ghit_[wi]; gwas_[wi] = gp_[wi]; gnwas_[wi] = gn_[wi]; }
     gorg_ = org_;
     // what the body touches, once a step: each held on the three points nearest it
-    std::vector<glm::vec3> touch_now;
+    touch_now_.clear();
     raw_.clear();
     world.collide(*this, raw_);
     cc_.clear();
@@ -2044,7 +2120,7 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
     for (size_t o = 0; o < others_.size(); ++o) { oc_[o] = others_[o].com - org_; ov0[o] = others_[o].v; ow0[o] = others_[o].w; }
     for (float& d : dig_) d = std::max(0.0f, d - dt / kDigFade);      // (the digging in fades: body_grip_mu)
     for (const Contact& c : raw_) {
-        if (!finite3(c.p) || !finite3(c.q) || !finite3(c.n)) continue;
+        if (!finite3(c.p) || !finite3(c.q) || !finite3(c.n) || glm::dot(c.n,c.n)<1.e-8f) continue;
         CContact k{};
         float best[3] = { 1e30f, 1e30f, 1e30f };
         int bi[3] = { 0, 0, 0 };
@@ -2059,6 +2135,8 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
         for (int j = 0; j < 3; ++j) { k.node[j] = uint8_t(bi[j]); k.w[j] = 1.0f / (std::sqrt(best[j]) + 0.05f); ws += k.w[j]; }
         for (int j = 0; j < 3; ++j) { k.w[j] /= ws; k.off[j] = glm::transpose(R_) * (c.p - org_ - x_[k.node[j]]); }
         k.q = c.q - org_; k.n = glm::normalize(c.n); k.mu = c.friction;
+        k.post=c.post;
+        k.load=c.load;
         // (2026-12-04, VIBE_CAR_SHOVE=0 off) ANOTHER CAR SHOVES, IT DOES NOT LIFT: the up-and-down part of a
         //  car-to-car contact is a quarter of what the boxes say - a bonnet's slope or a wheel arch launched
         //  the car that met it. A STANDING FACE of the world (a wall, a rock's side) is slid along: its
@@ -2095,8 +2173,9 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
         // digging into it. Preserve the normal reaction and the grip
         // of a square hit, a low-speed rub or a tyre tripping on a kerb.
         if (shove_ && !c.other && std::abs(k.n.y)<.5f && slide>2.f) {
-            const float skim=glm::smoothstep(3.f,7.f,slide/std::max(1.f,std::abs(closing)));
-            k.mu=glm::mix(k.mu,std::min(k.mu,car_response::friction(slide,0,false)),skim);
+            const float skim=glm::smoothstep(2.f,6.f,slide/std::max(1.f,std::abs(closing)));
+            const float sliding=c.post>=0 ? .38f*k.mu : car_response::friction(slide,0,false);
+            k.mu=glm::mix(k.mu,std::min(k.mu,sliding),skim);
         }
         // THE BODY'S OWN GRIP (2026-12-07, cage_car.h body_grip_mu): on the ground (not a standing face) the
         // surface's, less on a panel lying flat, more where the point struck hard (it digs in and levers the car
@@ -2116,22 +2195,76 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
             } else k.mu = old_mu;
             k.body_mu = true;
         }
-        cc_.push_back(k);
         Hit h; h.point = c.p; h.normal = -k.n; h.closing = closing; h.slide = slide; h.fresh = closing > 1.0f;
         {   // (a blow only where the body did not touch last step: a car that lies against something, or
             //  rocks in a wedge, is not dented again and again by its own contact - the damage bent the cage
             //  at every step of such a contact before)
             const glm::vec3 lp = glm::transpose(R_) * (c.p - org_ - c_);
-            for (const glm::vec3& q : prev_touch_) if (glm::distance(q, lp) < 0.35f) { h.fresh = false; break; }
+            // The end of a wall can hit the same corner sliding along
+            // its side. A new face or a different car is a separate blow.
+            const auto ln=glm::transpose(R_)*k.n;
+            if (h.fresh) for (const auto& q:prev_touch_) {
+                if (q.other==c.other && glm::dot(q.normal,ln)>.6f &&
+                    glm::distance2(q.point,lp)<.35f*.35f) { h.fresh=false; break; }
+            }
             // (2026-12-05 review: only a real touch is held. A contact found ahead - the world's speculative
             //  contacts reach 0.6 m at speed - held the spot too, so the real blow a step later came "not
             //  fresh" and the damage fell back on "known by the speed it lost".)
-            if (c.depth > -0.03f) touch_now.push_back(lp);
+            if (k.touching) touch_now_.push_back({lp,ln,c.other});
         } h.other = c.other;
-        if (hits_.size() < 64 && c.depth > -0.03f) hits_.push_back(h);      // (what is only near, found ahead, is no blow yet)
-        if (h.fresh && closing > 2.5f && c.depth > -0.03f) blow_t_ = 0.3f;
+        if (k.touching) {
+            record_hit(h);
+            if (h.fresh && closing>2.5f) blow_t_=.3f;
+        } else if (h.fresh && !c.other && std::abs(k.n.y)<.5f) {
+            // A standing face can take most of the approach speed before
+            // the next collision query. Wait for the first actual load.
+            k.pending_closing=closing;
+            k.pending_slide=slide;
+        }
+        cc_.push_back(k);
     }
-    prev_touch_.swap(touch_now);
+    prev_touch_.swap(touch_now_);
+    // Thin walls can pass through a short bumper box as it folds.
+    // While the front or rear still touches, let the rails progressively
+    // take over. Measure intrusion from the undeformed end rather than
+    // the currently deepest overlapping box (which can switch faces).
+    const CContact* wall=nullptr;
+    float intrusion=0;
+    for (const auto& k:cc_) {
+        if (!k.touching || k.ground || k.other || k.post!=0.f || std::abs(k.n.y)>.25f ||
+            std::abs(glm::dot(R_[2],k.n))<.85f || glm::dot(c_-k.q,k.n)<=0) continue;
+        const auto axis=glm::transpose(R_)*k.n;
+        const float gap=glm::dot(c_-k.q,k.n);
+        for (size_t i=0;i<ns_;++i) {
+            const float depth=glm::dot(c0_-x0_[i],axis)-gap;
+            if (depth>intrusion) { intrusion=depth; wall=&k; }
+        }
+    }
+    if (wall && intrusion>.16f*zone_end_) {
+        // One normal impulse per face, shared across the loaded width.
+        // The moment arm turns an offset hit. Never reverse closing speed
+        // or apply a second friction impulse along the parapet.
+        const auto n=wall->n;
+        const auto tangent=glm::normalize(glm::cross(glm::vec3(0,1,0),n));
+        float lo=0,hi=0;
+        for (const auto& k:cc_) {
+            if (!k.touching || k.ground || k.other || k.post!=0.f ||
+                glm::dot(k.n,n)<.98f || std::abs(glm::dot(k.q-wall->q,n))>.08f) continue;
+            const float t=glm::dot(k.q-wall->q,tangent);
+            lo=std::min(lo,t);
+            hi=std::max(hi,t);
+        }
+        const auto at=wall->q+.5f*(lo+hi)*tangent;
+        const auto arm=glm::cross(at-c_,n);
+        const float closing=-glm::dot(v_at(at),n);
+        if (closing>0) {
+            const float left=std::max(.001f,.65f*zone_end_-intrusion);
+            const float share=glm::smoothstep(.16f,.42f,intrusion/zone_end_);
+            const float dv=closing*share*std::min(1.f,2.f*dt*closing/left);
+            const float inverse=1.f/M_+glm::dot(arm,Iinv_*arm);
+            impulse((dv/inverse)*n,org_+at);
+        }
+    }
     // (round 4: each contact on a car of finite mass carries its share of that car's crush load - OtherBody)
     for (size_t o = 0; o < others_.size(); ++o) {
         int cnt = 0, live = 0;
@@ -2435,7 +2568,8 @@ void Car::set_others(const std::vector<OtherBody>& o) {
 
 void Car::take_pushes(std::vector<OtherPush>& out) { out.swap(pushes_); pushes_.clear(); }
 
-void Car::substep(float h, bool first) {
+void Car::substep(float h, int index) {
+    const bool first=index==0;
     skin_.advance(h);
     panels_.advance(h);
     const auto& d = P_.d;
@@ -2463,8 +2597,11 @@ void Car::substep(float h, bool first) {
             rate-=weights[k]*v_[base+k];
             inv+=weights[k]*weights[k]*im_[base+k];
         }
-        const float freq=glm::mix(54.f,14.f,glm::smoothstep(0.f,.19f,slack));
-        const float drag=.84f*freq+h*freq*freq;
+        const float loss=glm::smoothstep(0.f,unit ? .125f:.19f,slack);
+        // Broken mounts no longer centre the unit. It still bears on
+        // the cradle's travel stops and drags against the loose supports.
+        const float freq=54.f*(1.f-loss);
+        const float drag=.84f*freq+h*freq*freq+4.f*loss;
         const auto J=(delta*(freq*freq)+rate*drag)*(h/(inv*(1+h*drag)));
         v_[core]-=im_[core]*J;
         for (int k=0;k<4;++k) v_[base+k]+=weights[k]*im_[base+k]*J;
@@ -2495,18 +2632,11 @@ void Car::substep(float h, bool first) {
     const float box=std::max(fit_[0].gearbox,glm::smoothstep(.065f,.125f,gearbox_slack_));
     const int available=box>.70f ? 1:box>.38f ? std::max(1,n_gears-2):n_gears;
     if (gear_>available) { gear_=available; shift_t_=0; over_t_=0; }
-    auto ratio_of = [&](int g) { return g > 0 ? (d.gears.empty() ? (g == 1 ? 3.6f : g == 2 ? 2.1f : g == 3 ? 1.4f : 1.0f) : d.gears[size_t(std::min(g, n_gears) - 1)]) : -3.4f; };
     const float fd0 = burnout_ ? 0.0f : std::clamp(d.front_drive, 0.0f, 1.0f);
-    // A pulled joint stops transmitting in BOTH directions. An open or
-    // torque-biasing diff needs reaction on both outputs. A locker can
-    // still load one shaft, limited here to its original torque share.
     float link[4], speed[2], capacity[2];
+    drive_links(link);
     for (int ax=0;ax<2;++ax) {
         const int l=2*ax, r=l+1;
-        for (int w=l;w<=r;++w)
-            link[w]=(off_[w] || arms_[w]>=.94f || (corner_[w].failures & WheelHistory::shaft)) ?
-                0.f:std::clamp(fit_[w].transmission,0.f,1.f);
-        if (!d.locked_diff) link[l]=link[r]=std::min(link[l],link[r]);
         capacity[ax]=.5f*(link[l]+link[r]);
         speed[ax]=link[l]==link[r] ? .5f*(wspin_[l]+wspin_[r]) :
             (link[l]*wspin_[l]+link[r]*wspin_[r])/(link[l]+link[r]);
@@ -2518,8 +2648,13 @@ void Car::substep(float h, bool first) {
     const float idle = d.engine_idle_rpm, top = std::max(d.engine_max_rpm, idle + 100.0f);
     float spin_excess=0;
     if (tune_.active && tune_.tc>0 && v_fwd>3 && fwd_>0 && !burnout_) {
-        for (int w=0;w<4;++w) if ((w<2 ? fd0:1-fd0)>.01f && link[w]>0 && wheel_[w].contact)
-            spin_excess=std::max(spin_excess,(wspin_[w]*rolling_radius(w)-v_fwd)/v_fwd);
+        for (int w=0;w<4;++w) if ((w<2 ? fd0:1-fd0)>.01f && link[w]>0 && wheel_[w].contact) {
+            // Compare each driven wheel with its own path through a
+            // corner. The outside wheel must turn faster even at zero slip.
+            const auto forward=glm::angleAxis(wheel_angle(w),up)*fwd_car;
+            const float road=std::max(3.f,glm::dot(v_at(mount_of(w)),forward));
+            spin_excess=std::max(spin_excess,(wspin_[w]*rolling_radius(w)-road)/road);
+        }
     }
     const float cut=std::clamp((spin_excess-.23f+.024f*tune_.tc)*3.f,0.f,.82f);
     tc_cut_+=std::min(1.f,h*(cut>tc_cut_ ? 35.f:8.f))*(cut-tc_cut_);
@@ -2562,6 +2697,16 @@ void Car::substep(float h, bool first) {
             --gear_; shift_t_ = d.shift_time * 0.5f; over_t_ = 0.0f; clutch = d.clutch_in(shift_t_);
         } else over_t_ = due ? over_t_ + h : 0.0f;
     }
+    // At closed throttle the automatic clutch opens below idle. A shove
+    // can spin the wheels up long before the crank catches up. Use the
+    // normal change interval and clutch bite for that rolling start.
+    // A pedal request takes up drive immediately for a standing start.
+    const float takeup=std::max(.1f,d.shift_time);
+    const float pedal_bite=glm::smoothstep(0.f,.10f,thr);
+    if (wheel_rpm<=idle) idle_coupling_=pedal_bite;
+    else idle_coupling_=std::max(pedal_bite,std::min(1.f,idle_coupling_+h/(1.7f*takeup)));
+    if (idle_coupling_<1.f)
+        clutch=std::min(clutch,std::max(pedal_bite,d.clutch_in(1.7f*takeup*idle_coupling_)));
     const float ratio = ratio_of(gear_);
     // (below the clutch's bite the engine turns as the pedal says, the clutch slipping)
     const float rpm_e = declutch ? idle + thr * 0.42f * (top - idle) : std::max(wheel_rpm, idle + thr * 0.42f * (top - idle));
@@ -2569,31 +2714,34 @@ void Car::substep(float h, bool first) {
     if (rpm_e < top && thr > 0.0f) te = torque_curve(d.torque_peak, rpm_e / top) * d.engine_torque * thr * clutch;
     float t_axle = te * ratio * d.final_drive;
     telemetry_.fuel_flow=.00048f+te*rpm_e*(kTwoPi/60.f)/10200000.f;
-    if (thr < 0.05f && wheel_rpm > idle) t_axle -= (avg_w >= 0.0f ? 1.0f : -1.0f) * 0.15f * d.engine_torque * std::min(1.0f, wheel_rpm / top) * std::abs(ratio) * d.final_drive * clutch;      // (the engine holds back)
+    const float drag_torque=car_response::overrun(thr,wheel_rpm,idle,top)*d.engine_torque*
+                            std::abs(ratio)*d.final_drive*clutch;
+    t_axle-=std::copysign(drag_torque,avg_w)*(tune_.active ? tune_.coast:1.f);
     // Report only transmitted torque to the audio and telemetry.
     // Divide out the signed gearing so reverse under power is positive too.
-    if (tune_.active && thr<.05f && wheel_rpm>idle) t_axle*=tune_.coast;
-    const float bite = std::max(0.f, clutch - clutch_);
+    // At a standing launch te already supplies the clutch torque. Only
+    // synchronise the flywheel when picking up a moving driveline.
+    const float bite = wheel_rpm>idle ? std::max(0.f, clutch - clutch_) : 0.f;
     clutch_ = clutch;
     const float axle_peak = d.engine_torque * ratio * d.final_drive;
     shaft_load_ = std::abs(axle_peak) > .01f ? (t_axle / axle_peak)*connected : 0.f;
-    // THE DIFFERENTIALS, limited-slip as the rigid vehicle's (Jolt's): when one side turns faster than
-    // the other by more than the ratio, the torque goes over to the slower side - between the axles
-    // (lsd_center) and across each axle (lsd_ratio).
+    // The street differential sends drive to the slower wheel and drag
+    // to the faster one. Track setups apply the plate impulse below,
+    // once the reaction torque from both tyres is known.
     auto bias = [](float fast_over_slow, float lim) { return std::clamp((fast_over_slow - lim) / lim, 0.0f, 1.0f); };
     auto ratio_ws = [](float a, float b) { const float x = std::abs(a), y = std::abs(b); return (std::min(x, y) > 1.0f) ? std::max(x, y) / std::min(x, y) : 1.0f; };
     float fd = fd0;
     if (capacity[0]==1 && capacity[1]==1 && fd0 > 0.01f && fd0 < 0.99f && !d.locked_diff) {
         const float b = bias(ratio_ws(wf, wr), d.lsd_center);
-        if (std::abs(wf) > std::abs(wr)) fd = fd0 * (1.0f - b); else fd = fd0 + (1.0f - fd0) * b;
+        if ((wf-wr)*t_axle>0) fd = fd0 * (1.0f - b); else fd = fd0 + (1.0f - fd0) * b;
     }
     for (int ax = 0; ax < 2; ++ax) {
         const int l = 2 * ax, r = l + 1;
         const float share = t_axle * (ax == 0 ? fd : 1.0f - fd);
-        const float b = d.locked_diff ? 0.0f : bias(ratio_ws(wspin_[l], wspin_[r]), tune_.active ? tune_.differential:d.lsd_ratio);
-        const bool left_fast = std::abs(wspin_[l]) > std::abs(wspin_[r]);
-        drive_[l] = share * 0.5f * (left_fast ? 1.0f - b : 1.0f + b);
-        drive_[r] = share * 0.5f * (left_fast ? 1.0f + b : 1.0f - b);
+        const float b = d.locked_diff || tune_.active ? 0.0f : bias(ratio_ws(wspin_[l], wspin_[r]),d.lsd_ratio);
+        const float transfer=std::copysign(.5f*std::abs(share)*b,wspin_[l]-wspin_[r]);
+        drive_[l] = share * .5f - transfer;
+        drive_[r] = share * .5f + transfer;
         drive_[l]*=link[l];
         drive_[r]*=link[r];
     }
@@ -2620,6 +2768,13 @@ void Car::substep(float h, bool first) {
     const bool use_brush = brush();
     float rack_moment=0;
     tyre::WheelGrip grip[4]{};
+    struct YawBrake {
+        glm::vec3 dir{0},arm{0};
+        float available=0,speed=0;
+    } yaw_brake[4];
+    const auto disc_capacity=[&](int wheel) {
+        return (wheel<2 ? 3950.f:3200.f)*std::clamp(d.mass/1450.f,.65f,2.f);
+    };
     glm::vec3 mount[4];
     bool on[4] = { false, false, false, false };
     Runout rim[4];
@@ -2667,7 +2822,13 @@ void Car::substep(float h, bool first) {
         const float damper=cw*(1.f+.09f*rebound-.16f*valve)*(1.f-.38f*arms_[wi]);
         const float spring=tune_.active ? tune_.spring:1.f;
         const float compression=nat_[wi]-l-.045f*corner.spring;
-        const float damping=-damper*(1.f-std::max(.60f*corner.damper,corner.strut))*rate;
+        // A blown damper loses its hydraulic resistance, but the loaded
+        // tyre, bushes and seals still dissipate suspension motion. Scale
+        // that residual by corner mass and spring rate. Never stiffen a
+        // healthy setup or apply a force to an airborne wheel.
+        const float loss=std::max(.60f*corner.damper,corner.strut);
+        const float passive=loss>0.f ? std::min(damper,.40f*std::sqrt(kw_[wi]*load0_[wi]/grav_)):0.f;
+        const float damping=-std::max(damper*(1.f-loss),passive)*rate;
         float f=kw_[wi]*(1.f-.46f*corner.spring)*(spring*compression+(1.f-spring)*(nat_[wi]-d.suspension_rest))
             +damping;
         f*=1.f-.72f*corner.lower*corner.lower;
@@ -2695,7 +2856,9 @@ void Car::substep(float h, bool first) {
     for (int ax = 0; ax < 2; ++ax) {
         const int l = 2 * ax, r = l + 1;
         if (!on[l] || !on[r]) continue;
-        const float bar=d.antiroll*(ax==0 ? 1.f:P_.antiroll_rear)*(1.f-std::max(arms_[l],arms_[r]));
+        // Either end link coming away unloads the whole anti-roll bar.
+        const float disconnected=std::max({arms_[l],arms_[r],corner_[l].lower,corner_[r].lower});
+        const float bar=d.antiroll*(ax==0 ? 1.f:P_.antiroll_rear)*(1.f-disconnected);
         // A bar transfers load. It cannot add lift when one side goes light.
         const float k=std::clamp(bar*(comp[l]-comp[r]),-F[l],F[r]);
         F[l] = std::max(0.0f, F[l] + k); F[r] = std::max(0.0f, F[r] - k);
@@ -2736,7 +2899,10 @@ void Car::substep(float h, bool first) {
         // (THE FLYWHEEL: through the clutch the engine's inertia is on the driven wheels, by the square of the
         //  gearing - a low gear spins up slowly and the engine holds the wheels back, as the studied car's
         //  drivetrain trades its energy between the engine and the wheels)
-        const float share_w = (wi < 2 ? fd : 1.0f - fd) * 0.5f * link[wi];
+        // The centre differential biases torque, but the crank still
+        // follows the fixed axle ratios used by avg_w. Switching its
+        // reflected inertia between moving shafts loses momentum.
+        const float share_w = (wi < 2 ? fd0 : 1.0f - fd0) * 0.5f * link[wi];
         const float reduction = ratio * d.final_drive;
         const float reflected = std::max(d.engine_inertia, 0.f) * reduction * reduction * share_w;
         const float Iw = wI_ + reflected * clutch;
@@ -2755,17 +2921,22 @@ void Car::substep(float h, bool first) {
         // its dent. The brakes can hold it against that torque.
         wspin_[wi] += (drive_[wi]+F[wi]*rim[wi].arm) / Iw * h;
         const float circuit=std::min(corner_[wi].fluid,corner_[3-wi].fluid);
-        const float request=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear)*brake_;
+        const float full_brake=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear);
+        const float request=full_brake*brake_;
         const int opposite=wi^1;
         const float pull=(wi%2 ? -brake_yaw:brake_yaw);
-        if (pull>.025f && request>0 && on[wi] && on[opposite] && surf_grip_[wi]>surf_grip_[opposite]+.1f) {
+        const bool strong_side=split_braking>0.f && on[wi] && on[opposite] &&
+                               surf_grip_[wi]>surf_grip_[opposite]+.1f;
+        if (strong_side && pull>.025f && request>0) {
             const float relief=split_braking*glm::smoothstep(.025f,.115f,pull);
             const float balanced=mu_*glm::mix(surf_grip_[opposite],surf_grip_[wi],.45f)*F[wi]*radius;
             abs_[wi]=std::min(abs_[wi],glm::mix(1.f,std::clamp(balanced/request,.05f,1.f),relief));
         }
-        float tb=request*abs_[wi]*(1.f-corner_[wi].brake)*circuit;
+        const float pressure=abs_[wi]*(1.f-corner_[wi].brake)*circuit;
+        const float fade=corner_[wi].brake_factor();
+        float tb=request*pressure;
         if (burnout_) tb = wi < 2 ? d.brake_torque : 0.0f;
-        tb*=corner_[wi].brake_factor();
+        tb*=fade;
         if (wi >= 2) tb += (old_hand ? d.handbrake_torque : std::min(d.handbrake_torque, hand_max_)) * hand_;
         tb+=corner_[wi].bind_torque(load0_[wi],radius);
         const float brakes=tb,spin_before=wspin_[wi];
@@ -2794,11 +2965,12 @@ void Car::substep(float h, bool first) {
             const float dw = tb * h / Iw;
             wspin_[wi] = std::abs(wspin_[wi]) <= dw ? 0.0f : wspin_[wi] - (wspin_[wi] > 0.0f ? dw : -dw);
         }
-        corner_[wi].brake_heat(h,v_fwd,Iw,spin_before,wspin_[wi],tb>0.f ? brakes/tb:0.f,
-                              (wi<2 ? 3950.f:3200.f)*std::clamp(d.mass/1450.f,.65f,2.f));
+        corner_[wi].brake_heat(h,v_fwd,Iw,spin_before,wspin_[wi],tb>0.f ? brakes/tb:0.f,disc_capacity(wi));
         const float rub_work=rub>0.f ? Corner::spin_work(Iw,spin_before,wspin_[wi])*(rub/tb):0.f;
         if (!on[wi]) {
+            telemetry_.tyre[wi]={};
             corner.spot.rotate(h,wspin_[wi]);
+            corner.surface.drain(h);
             corner_[wi].advance(h,0,load0_[wi],v_fwd,fit_[wi].flat,tune_.active ? tune_.psi/30.f:1.f,0,0,rub_work);
             wspin_[wi] *= 1.0f - std::min(1.0f, 0.3f * h); W.slip = 0.0f; ts_[wi] = tyre::State{}; hold_[wi] = 0.0f; continue; }
         const auto slope=edge[wi].slope*kerb_[wi].toward;
@@ -2845,31 +3017,59 @@ void Car::substep(float h, bool first) {
         // THE BRUSH TYRE (2026-12-04; tyre_brush.h; docs/ARCHITECTURE.md "The brush tyre"): a force from the
         // slips, not an impulse that stops the patch - the curve with its peak, the loss of cornering under power
         // and brakes, the aligning torque and the share of the patch that holds all come from the one model.
-        // On with VIBE_TYRE_BRUSH=1 / the settings key car_tyre_brush; else the tyre before it (below).
+        // The default tyre, also used by the race entrants.
         glm::vec3 twist(0.0f);
         float roll_j = 0.0f;
+        const float wet=fit_[wi].water*(1.f-tune_.dry);
+        const float depth=wet*(tune_.active && tune_.compound==2 ? .65f:1.f);
+        const float loading=F[wi]/std::max(1.f,load0_[wi]);
+        const float film=corner_[wi].contact_grip(h,fit_[wi].loose,depth,vl,wspin_[wi]*radius,vs,loading)
+            *air::surface(tune_,wet,corner_[wi].wear);
+        const float side=d.wheel_pos[wi].x<0 ? -1.f:1.f;
+        const float camber=fit_[wi].camber+hub_[wi].camber+rim[wi].camber;
+        const float lean=(tune_.active ? .032f:0.f)-side*camber+.018f*side*vs;
+        const float condition=film*corner_[wi].traction(lean);
         if (use_brush) {
             tp_[wi].radius=radius;
             tyre::In ti;
+            ti.pressure=corner_[wi].pressure;
             ti.load = F[wi]; ti.v_lon = vl; ti.v_lat = vs; ti.v_roll = wspin_[wi] * radius; ti.dt = h;
             // The camber fit leans toward the right. On a bank measure
             // relative to the contact normal, including the steered axle.
-            const float camber = fit_[wi].camber+hub_[wi].camber+rim[wi].camber;
             const float bank = glm::dot(glm::cross(up, fw), n);
             ti.lean = camber == 0.f ? bank : bank * std::cos(camber) + glm::dot(up, n) * std::sin(camber);
             ti.inv_mass_lon = kl + radius * radius / Iw; ti.inv_mass_lat = ks;
-            const tyre::Out to = tyre::step(tp_[wi], tyre::surface_from(surf_grip_[wi], surf_drag_[wi]), ts_[wi], ti);
-            jl = to.fx * h * ((burnout_ && wi >= 2) ? 0.55f : 1.0f);      // (a burnout: the rear tyres bite less along)
+            auto surface=tyre::surface_from(surf_grip_[wi],surf_drag_[wi]);
+            // Grip loss moves the onset of sliding and the pneumatic
+            // trail as well as limiting the final force.
+            surface.grip_hold*=condition;
+            surface.grip_slide*=condition;
+            surface.stiffness*=std::sqrt(std::max(.01f,condition));
+            const tyre::Out to = tyre::step(tp_[wi],surface,ts_[wi],ti);
+            float fx=to.fx;
+            // Reserve side force before the stronger brake pulls the
+            // car around. The unloaded rear needs a larger fraction of
+            // its grip to match the correcting force at the front.
+            if (strong_side && pull>.01f && vl*fx<0.f) {
+                const float side_share=(wi<2 ? .55f:.82f)*split_braking*glm::smoothstep(.01f,.095f,pull);
+                const float limit=to.grip*std::sqrt(1.f-side_share*side_share);
+                fx=std::clamp(fx,-limit,limit);
+            }
+            jl=fx*h*((burnout_ && wi>=2) ? .55f:1.f);
             js = to.fy * h;
             twist = n * (to.mz * h);
             roll_j = to.f_roll * h;
             hold_[wi] = to.hold;
-            grip[wi] = {to.fx, to.grip, -glm::dot(sd, R_[0])};
+            grip[wi] = {fx, to.grip, -glm::dot(sd, R_[0]), to.fy};
+            if (std::abs(vl)>2.f) {
+                // A locked wheel cannot accept another brake command.
+                // Keep the driver's demand and ABS pressure reduction.
+                const float rolling=wspin_[wi]*radius;
+                const float spare=(full_brake-request)*pressure*fade/radius;
+                yaw_brake[wi]={vl>0.f ? -fl:fl,rr,spare*glm::smoothstep(.5f,.85f,rolling/vl),
+                               std::min(std::abs(rolling),std::abs(vl))};
+            }
         }
-        const float wet=fit_[wi].water*(1.f-tune_.dry);
-        const float film=corner_[wi].water_grip(wet*(tune_.active && tune_.compound==2 ? .65f:1.f),
-            vl,F[wi]/std::max(1.f,load0_[wi]))*air::surface(tune_,wet,corner_[wi].wear);
-        const float condition=film*corner_[wi].traction();
         float mu = mu_ * surf_grip_[wi]*condition;
         if (d.load_sensitivity > 0.0f) mu *= std::pow(std::clamp(F[wi] / std::max(load0_[wi], 1.0f), 0.25f, 3.0f), -d.load_sensitivity);
         // (past the grip's peak a sliding tyre holds a little less - up to slide_drop of it, by how fast the
@@ -2892,16 +3092,20 @@ void Car::substep(float h, bool first) {
         if (std::abs(jl) > jl_max) { slide = std::max(slide, 1.0f - jl_max / std::abs(jl)); jl = jl > 0.0f ? jl_max : -jl_max; }
         hold_[wi] = 1.0f;
         }
-        if (use_brush) {
-            jl*=condition; js*=condition; twist*=condition;
-            grip[wi].projection *= condition;
+        if (tune_.active) {
+            // The gauge follows tyre force in wheel coordinates and
+            // excludes rolling resistance and the chassis yaw assist.
+            auto& gauge=telemetry_.tyre[wi];
+            const float budget=use_brush ? grip[wi].limit*h:maxj;
+            const float scale=1.f/std::max(budget,1.e-5f);
+            const float blend=std::min(1.f,38.f*h);
+            gauge.along+=blend*(jl*scale-gauge.along);
+            gauge.across+=blend*(-js*scale-gauge.across);
+            gauge.sliding+=blend*(slide-gauge.sliding);
         }
         const float work=std::max(0.f,-jl*slip_l-js*vs);
         auto& tyre=corner_[wi];
         tyre.spot.step(h,wspin_[wi],vl,radius,work,load0_[wi]);
-        const float side=d.wheel_pos[wi].x<0 ? -1.f:1.f;
-        const float camber=fit_[wi].camber+hub_[wi].camber+rim[wi].camber;
-        const float lean=(tune_.active ? .032f:0.f)-side*camber+.018f*side*vs;
         const float compound=tune_.active ? (tune_.compound==1 ? 1.42f:tune_.compound==2 ? 1.65f-wet:1.f):1.f;
         tyre.advance(h,work*compound,load0_[wi],vl,fit_[wi].flat,tune_.active ? tune_.psi/30.f:1.f,
                      lean,F[wi]/std::max(1.f,load0_[wi]),rub_work);
@@ -2925,7 +3129,11 @@ void Car::substep(float h, bool first) {
         {
             if (abs_on && std::abs(vl) > 2.0f) {
                 const float kap = (wspin_[wi] * radius - vl) / std::abs(vl) * (vl > 0.0f ? 1.0f : -1.0f);      // (under 0: the wheel turns slower than the road)
-                const float tgt = -std::max(P_.abs_slip*(tune_.active ? 1.36f-.12f*tune_.abs_level:1.f), 0.02f);
+                // Under trail braking, leave some grip for steering.
+                // At a straight stop the original slip target still applies.
+                const float turn=use_brush ? glm::smoothstep(.035f,.15f,std::abs(ts_[wi].tan_a)):0.f;
+                const float tgt = -std::max(P_.abs_slip*(tune_.active ? 1.36f-.12f*tune_.abs_level:1.f)
+                                            *(1.f-.21f*turn), 0.02f);
                 abs_[wi] = std::clamp(abs_[wi] + h * P_.abs * 30.0f * (kap - tgt) / -tgt * (kap < tgt ? 1.0f : 0.25f), 0.05f, 1.0f);
             } else abs_[wi] = 1.0f;
         }
@@ -2948,7 +3156,9 @@ void Car::substep(float h, bool first) {
         const int r=l+1;
         if ((l==0 ? fd0:1-fd0)<.01f || !link[l] || !link[r]) continue;
         const float il=1.f/std::max(Iw_[l],.001f),ir=1.f/std::max(Iw_[r],.001f);
-        const float j=std::clamp((wspin_[l]-wspin_[r])/(il+ir),-h*tune_.preload,h*tune_.preload);
+        const float torque=drive_[l]+drive_[r];
+        const float j=car_response::diff_impulse(h,wspin_[l]-wspin_[r],il+ir,
+            tune_.preload*std::min(link[l],link[r]),tune_.differential,torque,torque*avg_w<0);
         wspin_[l]-=j*il; wspin_[r]+=j*ir;
     }
     if (d.locked_diff && !old_diff) {
@@ -3019,7 +3229,8 @@ void Car::substep(float h, bool first) {
         // the controller in a single step as the suspension extends.
         float support = 0.f;
         for (int wi = 0; wi < 4; ++wi)
-            support += glm::smoothstep(0.f, std::max(.15f * load0_[wi], 1.f), F[wi]);
+            support += glm::smoothstep(0.f, std::max(.15f * load0_[wi], 1.f), F[wi]) *
+                (1.f-corner_[wi].surface.lift)*(1.f-.24f*corner_[wi].surface.dirt);
         const glm::vec3 across_f = R_[0] * std::cos(steer_) - R_[2] * std::sin(steer_);
         const float v_rear = glm::dot(v_at(0.5f * (mount[2] + mount[3])), R_[0]);
         const float v_front = glm::dot(v_at(0.5f * (mount[0] + mount[1])), across_f);
@@ -3030,7 +3241,17 @@ void Car::substep(float h, bool first) {
         //  (0.2, 8, 7) were for the stiff tyre and held the soft one straight. VIBE_OLD_TYRE_FEEL=1: those.)
         static const bool old_feel = std::getenv("VIBE_OLD_TYRE_FEEL") != nullptr;
         if (old_feel) { st.band = 0.2f; st.linear = 8.0f; }
-        else { st.band = 1.0f; st.linear = 5.0f; st.cap = 5.0f; }
+        else {
+            // Once the rack returns to centre after a fast direction
+            // change, catch the residual yaw earlier. Leave the normal
+            // dead band during a turn or a deliberate power slide.
+            const float straight=1.f-glm::smoothstep(.08f,.45f,std::abs(v_fwd*steer_));
+            const float recovery=straight*glm::smoothstep(12.f,24.f,v_fwd)*
+                                 (1.f-glm::smoothstep(.65f,.95f,thr));
+            st.band=1.f-.26f*recovery;
+            st.linear=5.f;
+            st.cap=5.f;
+        }
         // Use the remaining lateral grip before a brake pull turns
         // into a spin. The same combined-slip limit still applies.
         st.band=glm::mix(st.band,.04f,split_braking);
@@ -3040,11 +3261,29 @@ void Car::substep(float h, bool first) {
         if (stab_now_ != 0.0f) {
             const float base = std::abs(glm::dot(0.5f*(mount[2]+mount[3]-mount[0]-mount[1]), fwd_car));
             const float stop = std::abs(yaw) / h;
-            stab_now_ = tyre::limit_yaw(std::clamp(stab_now_, -stop, stop), grip, base, glm::dot(up, Iinv_*up));
-        }
-        if (stab_now_ != 0.0f) {
-            const glm::vec3 dw = up * (stab_now_ * h);
-            for (size_t i = 0; i < x_.size(); ++i) v_[i] += glm::cross(dw, x_[i] - c_);
+            const float request=std::clamp(stab_now_,-stop,stop);
+            tyre::BrakeReserve reserve;
+            stab_now_=tyre::limit_yaw(request,grip,base,glm::dot(up,Iinv_*up),&reserve);
+            glm::vec3 dw=up*(stab_now_*h), dv(0);
+            // When one axle runs out of lateral grip, brake only a
+            // rolling wheel that opposes the spin. Apply the whole
+            // impulse at road height so recovery costs speed and pitches
+            // the chassis. Brake torque balances the tyre's spin torque.
+            for (int i=0;i<4;++i) {
+                const auto& brake=yaw_brake[i];
+                const float available=std::min(reserve.force[i],brake.available);
+                if (available<=0.f) continue;
+                const auto angular=Iinv_*glm::cross(brake.arm,brake.dir);
+                const float gain=glm::dot(up,angular);
+                const float need=request-stab_now_;
+                if (gain*need<=0.f) continue;
+                const float force=std::min(available,need/gain);
+                dv+=brake.dir*(force*h/M_);
+                dw+=angular*(force*h);
+                stab_now_+=gain*force;
+                corner_[i].add_brake_work(force*h*brake.speed,disc_capacity(i));
+            }
+            for (size_t i = 0; i < x_.size(); ++i) v_[i] += dv+glm::cross(dw, x_[i] - c_);
         }
     }
     const float sp = glm::length(v_cm_), vf = glm::dot(v_cm_, fwd_car);
@@ -3171,7 +3410,12 @@ void Car::substep(float h, bool first) {
             }
         }
     for (int it = 0; it < 2; ++it) {
-        for (size_t b = 0; b < P_.beams.size(); ++b) {
+        // Alternate sweeps through the unloaded frame to avoid giving the
+        // last side solved a permanent steering bias. During a crush
+        // keep the order of the plastic projections above.
+        const bool backwards=it && (index&1) && !bent_ && cc_.empty();
+        for (size_t j=0;j<P_.beams.size();++j) {
+            const size_t b=backwards ? P_.beams.size()-1-j:j;
             if (brace_[b]==2) continue;
             const size_t ia = P_.beams[b].first, ib = P_.beams[b].second;
             const glm::vec3 dd = x_[ib] - x_[ia];
@@ -3320,25 +3564,54 @@ void Car::substep(float h, bool first) {
         // A wide wall bears directly on both rails. Only an isolated
         // obstacle can enter the recess between them. Measure width
         // along the contact tangent, ignoring height and future hits.
-        bool narrow=panel && !roof;
-        if (narrow) {
+        bool narrow=panel && !roof && c.post!=0.f;
+        if (narrow && c.post<0.f) {
             const glm::vec3 tangent(c.n.z,0,-c.n.x);
             for (const auto& other:cc_) {
                 if (!other.touching || other.ground || other.other || glm::dot(other.n,c.n)<.78f) continue;
                 if (std::abs(glm::dot(other.q-c.q,tangent))>.52f) {narrow=false; break;}
             }
         }
-        const float recess=narrow ? std::clamp(panels_.depth(patch),0.f,.065f):0.f;
+        const float pole=narrow ? std::max(0.f,c.post):0.f;
+        const float recess=narrow ? std::clamp(panels_.depth(patch),0.f,.065f+.04f*pole):0.f;
         const float C0 = glm::dot(xc0 - c.q, c.n)+recess;
         const float target = std::min(0.0f, C0 + 1.5f * h);
         float here = target;
         if (C0 < 0.0f) { if (target > C0) { out_sum += c.n * (target - C0); ++out_n; } here = C0; }
         const float C = glm::dot(xc - c.q, c.n)+recess-here;
         if (C >= 0.0f) continue;
-        float den = 0.0f;
-        for (int j = 0; j < 3; ++j) den += c.w[j] * c.w[j] * im_[c.node[j]];
+        if (c.pending_closing>0) {
+            // This substep reached the face. Keep the pre-impact speed and
+            // mark the spot as held for the next step, just like a hit
+            // that was already touching at the initial collision query.
+            record_hit({org_+xc,-c.n,c.pending_closing,c.pending_slide,true});
+            prev_touch_.push_back({glm::transpose(R_)*(xc-c_),glm::transpose(R_)*c.n,0});
+            if (c.pending_closing>2.5f) blow_t_=.3f;
+            c.pending_closing=0;
+        }
+        // A wall pushes the outer nodes and their attached core mass.
+        // Use the same effective mass for the normal and friction solves
+        // so an off-centre scrape cannot over-brake a heavy corner.
+        const bool wall=!c.other && !c.ground;
+        float inv[3],den=0;
+        for (int j=0;j<3;++j) {
+            inv[j]=wall ? 1.f/tied_m(c.node[j]):im_[c.node[j]];
+            den+=c.w[j]*c.w[j]*inv[j];
+        }
         const float lam = -C / std::max(den, 1e-9f);
-        if (panel && -C>h*1.6f) panels_.strike(patch,.10f*lam*(-C)/(h*h));
+        if (panel && -C>h*1.6f) {
+            const float work=.10f*c.load*lam*(-C)/(h*h);
+            panels_.strike(patch,work*(1.f+.42f*pole));
+            if (pole>0) {
+                // Continue the crease along the post above and below
+                // the hit, leaving the shoulders of the panel proud.
+                const auto up=glm::transpose(R_)*glm::vec3(0,.19f,0);
+                glm::vec3 p(0);
+                for (int j=0;j<3;++j) p+=c.w[j]*(x0_[c.node[j]]+c.off[j]);
+                for (auto point:{p+up,p-up})
+                    panels_.strike(car_lattice::footprint(x0_,point,glm::transpose(R_)*c.n),work*.28f*pole);
+            }
+        }
         if (!c.other && !c.ground && std::abs(c.n.y)<.8f && -C>h*2.5f) {
             const float work=.5f*lam*(-C)/(h*h);
             for (int w=0;w<4;++w) if (!off_[w]) {
@@ -3349,7 +3622,7 @@ void Car::substep(float h, bool first) {
         }
         for (int j = 0; j < 3; ++j) {
             const size_t n = c.node[j];
-            const glm::vec3 d = c.n * (c.w[j] * im_[n] * lam);
+            const glm::vec3 d = c.n * (c.w[j] * inv[j] * lam);
             tie_add(n, d, x_);      // (the core goes with its corner: tied_m)
         }
         corr[k] = -C;
@@ -3365,8 +3638,7 @@ void Car::substep(float h, bool first) {
         if (corr[k] <= 0.0f) continue;
         const CContact& c = cc_[k];
         glm::vec3 vc(0.0f);
-        float w2 = 0.0f;
-        for (int j = 0; j < 3; ++j) { vc += c.w[j] * v_[c.node[j]]; w2 += c.w[j] * c.w[j]; }
+        for (int j=0;j<3;++j) vc+=c.w[j]*v_[c.node[j]];
         if (c.dyn >= 0) {
             // (two bodies, round 4: no bounce and friction on the speed of the cage's point AGAINST the other car's point; the
             //  impulse split by the inverse masses, equal and opposite)
@@ -3415,11 +3687,20 @@ void Car::substep(float h, bool first) {
         //  bleeds its sliding speed away, as sand and mud do: the studied car's ground contact per point)
         //  (2026-12-07: a contact facing up has its own, set once a step - body_grip_mu)
         const float mu_c = c.body_mu ? c.mu : c.ground ? c.mu * 0.25f *(surf_grip_[0] + surf_grip_[1] + surf_grip_[2] + surf_grip_[3]) : c.mu;
-        if (vtl > 1e-4f) dv -= vt * (std::min(vtl, mu_c * corr[k] / h) / vtl);
-        if (c.ground && vtl > 1e-4f) dv -= vt * std::min(1.0f, 20.0f * 0.25f * (surf_drag_[0] + surf_drag_[1] + surf_drag_[2] + surf_drag_[3]) * h);
+        if (vtl>1e-4f) {
+            // Friction and soil resistance share a single stop. Applying
+            // both independently could reverse the slide on a hard landing.
+            const float soil=c.ground ? 5.f*(surf_drag_[0]+surf_drag_[1]+surf_drag_[2]+surf_drag_[3])*h:0.f;
+            dv-=vt*std::clamp(mu_c*corr[k]/(h*vtl)+soil,0.f,1.f);
+        }
+        float weights[3],sum=0;
+        for (int j=0;j<3;++j) {
+            weights[j]=!c.other && !c.ground ? c.w[j]/tied_m(c.node[j]):c.w[j];
+            sum+=weights[j]*c.w[j];
+        }
         for (int j = 0; j < 3; ++j) {
             const size_t n = c.node[j];
-            const glm::vec3 dvn = dv * (c.w[j] / std::max(w2, 1e-6f));
+            const glm::vec3 dvn = dv * (weights[j] / std::max(sum, 1e-9f));
             // (the core was moved with its corner out of what it touches (tie_add): the speed of that move is taken
             //  from it as from the corner - kept, it was speed put in: 2026-12-04 round 3, test_cage_crash)
             tie_add(n, dvn, v_);
@@ -3453,6 +3734,8 @@ void Car::substep(float h, bool first) {
 }
 
 void Car::teleport(const glm::mat4& pose) {
+    hits_.clear();
+    prev_touch_.clear();
     for (auto& patch:patches_) patch={};
     frame();
     for (size_t i = 0; i < x_.size(); ++i) {
@@ -3535,7 +3818,7 @@ void Car::set_shape(const std::vector<float>& rest, const std::vector<glm::vec3>
         scale_[w]=1;
     }
     engine_slack_=0;
-    gearbox_slack_=0;
+    gearbox_slack_=coupling_loss_=0;
     for (auto& stay:stays_) {
         stay.torn=false; stay.rest=stay.original;
         stay.yield(glm::distance(local[stay.a],local[stay.b]));

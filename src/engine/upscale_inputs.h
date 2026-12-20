@@ -16,10 +16,35 @@
 //   - the sub-pixel offset in render pixels: -jitter * 0.5 * size on both axes, for all of them.
 //     (FSR 2 had +: it never settled.)
 #include <cmath>
+#include <cstdint>
+#include <glm/mat4x4.hpp>
+#include <glm/matrix.hpp>
 
 namespace vibe::upscale_inputs {
 
 struct V2 { float x, y; };
+
+// The engine's shared previous view-projection includes the previous
+// sample offset. Streamline needs both ends of this transform jitter-free.
+inline glm::mat4 unjittered_projection(glm::mat4 proj, glm::vec2 jitter) {
+    proj[2][0] -= jitter.x;
+    proj[2][1] -= jitter.y;
+    return proj;
+}
+
+struct DlssCameraHistory {
+    glm::dmat4 previous{1.0};
+    uint64_t next_frame = 0;
+    bool continuous(uint64_t frame) const { return frame != 0 && frame == next_frame; }
+    glm::dmat4 advance(uint64_t frame, const glm::mat4& projection, const glm::mat4& view, bool reset) {
+        // Keep both matrices in double precision for distant cameras.
+        const auto current = glm::dmat4(projection) * glm::dmat4(view);
+        const auto to_previous = !reset && continuous(frame) ? previous * glm::inverse(current) : glm::dmat4(1.0);
+        previous = current;
+        next_frame = frame + 1;
+        return to_previous;
+    }
+};
 
 // Motion scale for FSR 2 / FSR 3 (`motionVectorScale`): engine motion (uv) -> previous - current in render pixels.
 constexpr V2 fsr_motion_scale(float render_w, float render_h) { return { -render_w, -render_h }; }

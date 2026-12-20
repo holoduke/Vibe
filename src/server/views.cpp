@@ -292,6 +292,11 @@ void world_to_ents(const World& w, std::vector<Ent>& out) {
         e.slow_n = 1; e.slow[0] = uint8_t(b.g.st);
         // (the check's time so far, in tenths: the scanner's light runs by it. No change of the slow part.)
         e.slow_tick = b.g.st == npc::GateBarrier::Check ? uint8_t(std::clamp(std::lround(b.g.t * 10.0f), 0L, 255L)) : 0;
+        if (b.g.st==npc::GateBarrier::Broken) {
+            e.slow_n=2;
+            e.slow[1]=uint8_t(std::clamp(std::lround(b.g.strike)+128L,1L,255L));
+            e.slow_tick=uint8_t(std::clamp(std::lround(b.g.t*4.f),0L,255L));
+        }
         out.push_back(e);
     }
     // the doors: the wish and the opening in one byte, the count of tries at a locked one in a second
@@ -333,12 +338,23 @@ void show(World& w, const Replica& rep, double now_ms, float dt) {
     std::vector<uint8_t> told(w.gates.size(), 0);
     rep.sample(now_ms, Cls::Gate, sh);
     for (const Shown& s : sh) {
-        if (s.slow_n != 1 || s.slow[0] > uint8_t(npc::GateBarrier::Falling)) continue;
+        if (s.slow_n==0 || s.slow[0]>uint8_t(npc::GateBarrier::Broken)) continue;
+        const bool broken=s.slow[0]==uint8_t(npc::GateBarrier::Broken);
+        if (s.slow_n!=(broken ? 2:1)) continue;
         for (size_t k = 0; k < w.gates.size(); ++k) {
             if (name_id(w.gates[k].name) != s.id) continue;
             npc::GateBarrier& g = w.gates[k].g;
+            if (g.st==npc::GateBarrier::Broken && !broken) {
+                g.up=g.strike=g.t=0.f;
+                g.striker=0;
+            }
             g.st = npc::GateBarrier::St(s.slow[0]);
             if (g.st == npc::GateBarrier::Check) g.t = float(s.slow_tick) * 0.1f + s.slow_age;
+            if (broken) {
+                g.strike=float(s.slow[1])-128.f;
+                g.t=float(s.slow_tick)*.25f+s.slow_age;
+                w.gates[k].barred=false;
+            }
             told[k] = 1;
         }
     }
@@ -347,6 +363,7 @@ void show(World& w, const Replica& rep, double now_ms, float dt) {
         if (!told[k]) { g.st = npc::GateBarrier::Down; g.up = 0.0f; continue; }       // (too far to be told: it is not seen either)
         const float rate = dt / npc::kGateBoomS;
         switch (g.st) {
+        case npc::GateBarrier::Broken: g.up=1.f; break;
         case npc::GateBarrier::Rising:  g.up = std::min(1.0f, g.up + rate); break;
         case npc::GateBarrier::Up:      g.up = std::min(1.0f, g.up + rate * 4.0f); break;      // (joined while it was up: it is up)
         case npc::GateBarrier::Falling: g.up = std::max(0.0f, g.up - rate); break;

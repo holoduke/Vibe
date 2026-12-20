@@ -357,6 +357,7 @@
     // whatever the number of lights. Off (VIBE_OLD_LIGHTS=1): the 24 slots, all looped.
     // (the lamps that reach this point unshadowed, kept for their glint in the wet ground below: rain_light.glsl)
     vec3 rl_gc[4] = vec3[4](vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0)), rl_gd[4] = rl_gc;
+    vec4 rl_fire = vec4(0.0);
     int  rl_gn = 0;
     {
         vec2 lseed = gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 31)) * vec2(17.13, 9.71);
@@ -419,7 +420,11 @@
             ndl_f = road_graze_ndl(ndl_f, ndl_m, t);      // (road_sheen.glsl: one rule with a mesh's asphalt)
             float ndl = (lfl & VL_FLAG_GLOW) != 0 ? max(0.3 + 0.7 * ndl_f, 0.0) : max(ndl_f, 0.0);
             if (ndl <= 0.0) continue;
-            if ((lfl & VL_FLAG_SHADOW) != 0) {
+            if ((lfl & (VL_FLAG_SHADOW | VL_FLAG_FIRE)) == (VL_FLAG_SHADOW | VL_FLAG_FIRE)) {
+                float vis = fire_visibility(pos + nor * 0.08, Lr.pos_reach.xyz, lrad, t);
+                if (vis <= 0.0) continue;
+                lc *= vis;
+            } else if ((lfl & VL_FLAG_SHADOW) != 0) {
                 float tsh;      // (a point on the lamp's disc, the ray ending clear of its fixture: light_list.glsl vl_shadow_ray)
                 vec3 dsh = vl_shadow_ray(pos, Lr.pos_reach.xyz, lrad, vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 1.0 + float(li) * 3.0),
                                          vl_ign(gl_FragCoord.xy, scene.rt_flags.w * 3, 2.0 + float(li) * 3.0), tsh);
@@ -447,7 +452,12 @@
             if (slot >= 0 && slot < 24) LAMP_PLANT_VIS(u_clutter_shadow, pos + nor * 0.03, slot, lamp_pv)
 #endif
             lin += lc * (ndl * blade_vis * lamp_pv * wmul);
-            if (rl_gn < 4) { rl_gc[rl_gn] = lc * (lamp_pv * wmul); rl_gd[rl_gn] = ld; ++rl_gn; }
+            if (rl_gn < 4) {
+                rl_gc[rl_gn] = lc * (lamp_pv * wmul);
+                rl_gd[rl_gn] = ld;
+                if ((lfl & VL_FLAG_FIRE) != 0) rl_fire[rl_gn] = lrad / max(0.05, d);
+                ++rl_gn;
+            }
         }
     }
     vec3 col = mate * lin + gi_indirect;
@@ -629,8 +639,10 @@
                 vec2 la = mix(vec2(0.09, 0.30), vec2(0.035, 0.11), puddle);
                 vec3 rl_ta, rl_ts;
                 rl_frame(pn_n, -rd, rl_ta, rl_ts);
-                for (int k = 0; k < rl_gn; ++k)
-                    col += rl_gc[k] * (rl_lobe(1, rl_gd[k], rd, pn_n, -rd, rl_ta, rl_ts, la) * lw * ao_shaped);
+                for (int k = 0; k < rl_gn; ++k) {
+                    vec2 width = rl_fire[k] > 0.0 ? fire_reflection_width(la, rl_fire[k], dot(pn_n, -rd)) : la;
+                    col += rl_gc[k] * (rl_lobe(1, rl_gd[k], rd, pn_n, -rd, rl_ta, rl_ts, width) * lw * ao_shaped);
+                }
             }
             // A thin line of foam where the water runs out.
             if (shore_foam > 0.01) {

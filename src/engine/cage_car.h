@@ -121,7 +121,22 @@ struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::v
 
 // Something the body touches (World::collide): `p` the point on the car, `q` the point on what it
 // touches, `n` the way out of that toward the car, `friction`, `other` (a car's key + 1, else 0).
-struct Contact { glm::vec3 p{0.0f}, q{0.0f}, n{0.0f, 1.0f, 0.0f}; float friction = 0.5f; uint32_t other = 0; bool ground = true; float depth = 0.0f; };      // (depth under 0: not touching yet - found ahead of the step)
+struct Contact {
+    glm::vec3 p{0.0f}, q{0.0f}, n{0.0f, 1.0f, 0.0f};
+    float friction = 0.5f;
+    uint32_t other = 0;
+    bool ground = true;
+    float depth = 0.0f; // Negative for speculative contacts.
+    float post = -1.f; // Unknown until we have the shape of the obstacle.
+    float load = 1.f;
+    void obstacle(glm::vec3 half,ObstacleMaterial kind) {
+        ground=false;
+        const float width=std::max(half.x,half.z);
+        post=glm::smoothstep(.38f,.76f,half.y)*(1.f-glm::smoothstep(.14f,.38f,width));
+        friction=kind==ObstacleMaterial::Steel ? .05f : kind==ObstacleMaterial::Timber ? .23f:.14f;
+        load=kind==ObstacleMaterial::Steel ? .78f : kind==ObstacleMaterial::Timber ? .65f:1.f;
+    }
+};
 // What the car tells of what it touched (for damage): `normal` out of the car.
 struct Hit { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other = 0; };
 
@@ -243,6 +258,8 @@ public:
     const Upright& upright(int wheel) const { return hub_[wheel]; }
     float arm_damage(int wheel) const { return arms_[wheel]; }
     float engine_slack() const { return engine_slack_; }
+    float gearbox_slack() const { return gearbox_slack_; }
+    float coupling_loss() const { return coupling_loss_; }
     float engine_travel() const;
 
     struct GroupStats { PairStats edge[kMaxGroup][kMaxGroup]{}; }; // i < j, normal from i to j
@@ -323,7 +340,19 @@ public:
     glm::vec4 debug_input() const { return glm::vec4(fwd_, brake_, hand_, drive_[2]); }
 
 private:
-    struct CContact { uint8_t node[3]; float w[3]; glm::vec3 off[3]; glm::vec3 q, n; float mu; uint32_t other; bool ground; bool body_mu; int dyn = -1; glm::vec3 rq{0.0f}; glm::vec3 nd{0.0f}; float cap = 0.0f, budget = 0.0f; bool touching = true; };      // (round 7: touching - in contact at the step's start, not only found ahead: the crush force is shared by these)      // (body_mu: mu is the body's grip on the ground, final - step; dyn: an OtherBody's index, rq: q from its centre, in its own yaw)
+    struct CContact {
+        uint8_t node[3];
+        float w[3];
+        glm::vec3 off[3],q,n;
+        float mu,post,load;
+        uint32_t other;
+        bool ground,body_mu;  // body_mu includes the surface grip
+        int dyn=-1;           // index of a moving partner
+        glm::vec3 rq{0.f},nd{0.f};
+        float cap=0,budget=0;
+        bool touching=true;   // already touching at step start, shares the crush load
+        float pending_closing=0,pending_slide=0;
+    };
     std::vector<OtherBody> others_;
     std::vector<glm::vec3> oc_;                         // per other: its centre relative to org_ during a step
     std::vector<OtherPush> pushes_;
@@ -334,7 +363,9 @@ private:
     glm::vec3 mount_of(int wheel) const;
     void compute_flex();
     glm::vec4 flex_{0.0f};
-    void substep(float h, bool first);
+    void substep(float h, int index);
+    float ratio_of(int gear) const;
+    void drive_links(float (&link)[4]) const;
     struct StepStart { std::vector<glm::vec3> linear; std::vector<float> angular; };
     void prepare_step(float dt, World& world, StepStart& start);
     void finish_step(float dt, const StepStart& start);
@@ -363,6 +394,7 @@ private:
     size_t engine_station_=0;
     float engine_slack_=0;
     float gearbox_slack_=0;
+    float coupling_loss_=0;
     size_t gearbox_station_=0;
     float arms_[4]{},bent_steer_[4]{};
     PhysicsWorld::WheelFit fit_[4]{};
@@ -453,6 +485,7 @@ private:
     float abs_[4] = { 1, 1, 1, 1 };                         // ABS: the share of each wheel's brake let through
     float hand_max_ = 1e9f;                                 // the most torque the handbrake puts on a rear wheel (init: from what locks it)
     float clutch_ = 1, shaft_load_ = 0;
+    float idle_coupling_ = 0;    // automatic clutch take-up when rolling away from rest
     bool  declutched_ = false;                              // the handbrake has the clutch out (substep)
     std::vector<OutlinePoint> outline_;                     // the round outline (outline(P_.nodes); empty: VIBE_OLD_OUTLINE)
     // the driver and the drivetrain
@@ -479,7 +512,9 @@ private:
     float blow_t_ = 0.0f;                              // seconds since a blow is still under 0.3: the shaking watchdog waits
     std::vector<glm::vec3> morph_;                       // the shape being taken (morph_to), and the time left
     float morph_t_ = 0.0f;
-    std::vector<glm::vec3> prev_touch_;                 // where the body touched last step (the car's frame): a hit there again is not a fresh blow
+    struct Touch { glm::vec3 point, normal; uint32_t other; };
+    std::vector<Touch> prev_touch_,touch_now_;
+    void record_hit(const Hit& hit);
     std::vector<float> dig_;                            // per shell point: how far it has dug in after a hard blow on the ground (0..1, fades over 0.4 s; body_grip_mu)
 };
 

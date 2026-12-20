@@ -16,7 +16,12 @@ namespace vibe {
 // A solid box, axis-aligned (add_static_boxes; a car's boxes in its own frame).
 struct PhysStaticBox { glm::vec3 center; glm::vec3 half_extents; };
 // ... and one turned about the vertical (guard rails, poles: vehicle obstacles).
-struct PhysOrientedBox { glm::vec3 center; glm::vec3 half_extents; float yaw; };
+enum class ObstacleMaterial : uint8_t { Concrete, Steel, Timber };
+struct PhysOrientedBox {
+    glm::vec3 center, half_extents;
+    float yaw;
+    ObstacleMaterial material = ObstacleMaterial::Concrete;
+};
 // A car without physics of its own, for a fallen body to land on (corpse_cars_set).
 struct PhysCorpseCar { uint32_t key = 0; glm::mat4 body{1.0f}; const PhysStaticBox* boxes = nullptr; size_t n_boxes = 0; };
 // The driven vehicle as the physics has it this step.

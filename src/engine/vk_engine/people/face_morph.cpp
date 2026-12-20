@@ -27,6 +27,7 @@
 // face_morph_gp_w gives the hair mesh its value too); four pair correctives (weights 68 .. 71, facemorph::pair_weights) are the
 // products of two units' weights.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/face_morph.h"
 #include "engine/face_curve.h"
 #include "engine/vk_engine/state/people.h"
@@ -98,7 +99,8 @@ void VulkanEngine::face_morph_create_output() {
     FaceMorphState& F = *face_morph_;
     if (!F.out_buf) {
         const char* async = std::getenv("VIBE_FACE_ASYNC");  // VIBE_FACE_ASYNC=1 runs face shapes on the separate compute queue when available
-        face_morph_async_ = compute_queue_distinct_ && async && std::atoi(async) != 0;
+        face_morph_async_ = compute_queue_distinct_ && (async ? std::atoi(async) != 0 : rt_.async_faces);
+        log::infof("[gpu] face morph on %s queue", face_morph_async_ ? "compute" : "graphics");
         VkBufferCreateInfo bci{};
         const uint32_t families[] = { graphics_queue_family_, compute_queue_family_ };
         if (face_morph_async_) {

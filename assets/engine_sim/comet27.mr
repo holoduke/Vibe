@@ -1,0 +1,35 @@
+import "engine_sim.mr"
+import "engines/atg-video-2/07_gm_ls.mr"
+
+units units()
+
+// Northbank GT. Short intake runners and two side exits on the 5.3 litre V8.
+// Match the crank speed, final drive and six ratios in northbank_cars.h.
+set_engine(ls_v8(
+    rated_speed: 8100 * units.rpm,
+    ignition_limit: 8100 * units.rpm,
+    inlet_length: 8.5 * units.inch,
+    primary: 26.0 * units.inch,
+    left_pipe: 49 * units.inch,
+    right_pipe: 54 * units.inch,
+    pulse_jitter: 0.32
+))
+
+set_vehicle(vehicle(
+    mass: 1325 * units.kg,
+    drag_coefficient: 0.56,
+    cross_sectional_area: 1.9 * units.m * units.m,
+    diff_ratio: 3.58,
+    tire_radius: 340 * units.mm,
+    rolling_resistance: 170 * units.N
+))
+
+set_transmission(
+    transmission(max_clutch_torque: 650 * units.lb_ft)
+        .add_gear(2.91)
+        .add_gear(2.13)
+        .add_gear(1.67)
+        .add_gear(1.36)
+        .add_gear(1.14)
+        .add_gear(0.96)
+)

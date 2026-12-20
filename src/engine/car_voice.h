@@ -44,6 +44,12 @@ constexpr float kBlipS       = 0.18f;      // a change down's blip
 
 enum class RevStyle { Sport, Road, Commercial, Heavy };
 
+// A single pass-by keeps its full level. As several rivals come alongside,
+// share the extra sound power so the driver's own shifts remain clear.
+inline float field_gain(float nearby) {
+    return 1.f/std::sqrt(1.f+.50f*std::max(0.f,nearby-1.f));
+}
+
 struct Kind {
     float idle_rpm = 800.0f, max_rpm = 6000.0f;
     float shift_time = 0.3f;

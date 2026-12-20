@@ -1018,12 +1018,14 @@ void VulkanEngine::update_scene_ubo() {
     // densest wood, RTX 4080, 1280 x 720: lighting 6.6 -> 3.1 ms, frame 19.9 -> 15.9; setting dlss_low_rays, ON).
     const bool dlss_sr_low = dlss_active() && !dlss_rr_active() && rt_.dlss_low_rays;
     const bool fsr_low = !rr_low && (compose_->source == ComposeState::Source::Fsr3 || dlss_sr_low) && rt_.dlss_rr_low_samples;
+    const int pressure = rt_.adaptive_rays && compose_->external() ? compose_->budget.pressure : 0;
+    const auto rays = perf::light_samples({rt_.shadow_samples, rt_.ao_samples, rt_.gi_samples}, pressure);
     const int shadow_samples_eff = rr_low ? std::min(rt_.shadow_samples, 2)
-                                 : fsr_low ? std::min(rt_.shadow_samples, 6) : rt_.shadow_samples;
+                                 : fsr_low ? std::min(rays.sun, 6) : rays.sun;
     // (the ground's occlusion rays take a seed that changes every frame, so the upscaler averages them like the
     //  bounce rays: 4 instead of 8 a pixel on the accumulating paths - ground pass -0.3 ms in the densest wood,
     //  2026-12-06 forest2. The objects' occlusion (dl_vis.glsl) has fixed taps and does not read the count.)
-    const int ao_samples_eff     = rr_low ? std::min(rt_.ao_samples, 1) : fsr_low ? std::min(rt_.ao_samples, 4) : rt_.ao_samples;
+    const int ao_samples_eff = rr_low ? std::min(rt_.ao_samples, 1) : fsr_low ? std::min(rays.ao, 4) : rays.ao;
     // .x: 0 = RT shadows off, 1 = on, 3 = on + Ray Reconstruction quality
     // mode (deferred_lighting.frag: longer / rougher reflections, a second
     // GI bounce on every ray). Shaders test != 0 for "shadows on".
@@ -1044,7 +1046,7 @@ void VulkanEngine::update_scene_ubo() {
     }
     if (rr_low) gi_samples_eff = std::min(gi_samples_eff, 2);
     if (fsr_low) gi_samples_eff = std::min(gi_samples_eff, 2);   // (was 3: the third ray, with its second bounce, cost as much as the first two together - 4.7 ms of 20 in a forest on an RX 9070 XT; the accumulation over 28 frames hides the difference)
-    data.rt_flags2 = glm::ivec4(gi_samples_eff,
+    data.rt_flags2 = glm::ivec4(std::min(gi_samples_eff, rays.gi),
                                 (rt_.reflections_enabled ? 1 : 0) | shade_flat_bits_,      // (bits 1-3: the shading test - scene_ubo.glsl FLAT_*)
                                 rt_.gi_bounces,
                                 rt_.ao_mode);  // 0=off, 1=fast, 2=RTAO

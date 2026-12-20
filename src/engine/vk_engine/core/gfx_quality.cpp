@@ -11,6 +11,10 @@
 // it was last set to.
 #include "engine/vk_engine/internal.h"
 #include "engine/upscale_plan.h"
+#include "engine/window.h"
+#include "engine/vk_engine/state/compose.h"
+#include "engine/vk_engine/state/dlss.h"
+#include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
@@ -281,6 +285,36 @@ void VulkanEngine::gfx_quality_ui() {
     static const char* kLevel[5] = { "Low", "Medium", "High", "Ultra", "Insane" };
     const auto& rows = gfx_rows();
     ImGui::SeparatorText("Graphics quality");
+    auto preset = [&](bool fast) {
+        rt_.upscaler_auto = true;
+        rt_.fsr2_enabled = true;
+        rt_.dlss_fg = std::max(1, rt_.dlss_fg);
+        rt_.fg_enabled = true;
+        rt_.anti_lag = true;
+        rt_.amd_driver_pacing = fast;
+        rt_.dlss_low_rays = rt_.dlss_rr_low_samples = true;
+        rt_.dlss_rr = !fast && dlss_->rr_supported;
+        rt_.dlss_rr_model = fast ? 1 : 0;
+        rt_.fsr_min_render_scale = fast ? 0.67f : 0.77f;
+        rt_.render_scale = fast ? 0.5f : 0.75f;
+        rt_.cloud_res = fast ? 0.25f : 0.5f;
+        rt_.terrain_vrs = fast ? 1 : 0;
+        rt_.auto_fps = fast ? 180 : 0;
+        rt_.target_display_fps = rt_.adaptive_rays = fast;
+        rt_.gfx_all = rt_.quality_preset = -1;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (std::strcmp(rows[i].key, "rr_model") == 0) rt_.gfx[i] = fast ? 1 : 4;
+            if (std::strcmp(rows[i].key, "resolution") == 0) rt_.gfx[i] = fast ? 2 : 4;
+        }
+        compose_->budget = {};
+        apply_vendor_upscaler_defaults();
+        apply_render_scale();
+    };
+    if (ImGui::Button("Maximum FPS")) preset(true);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Target 180 displayed FPS with adaptive lighting, faster clouds and motion-based ground shading.\nUses DLSS Super Resolution or FSR. Restart if Frame Generation was unloaded.");
+    ImGui::SameLine();
+    if (ImGui::Button("Image quality")) preset(false);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Higher render resolution, finer clouds and Ray Reconstruction where supported.");
     ImGui::TextUnformatted("Everything");
     for (int l = 0; l < 5; ++l) {
         ImGui::SameLine();
@@ -288,14 +322,30 @@ void VulkanEngine::gfx_quality_ui() {
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sets every row below to this level. High is what the game is tuned for.");
     {
-        static const int   kFps[]     = { 0, 45, 60, 75, 90, 120 };
-        static const char* kFpsName[] = { "Off", "45", "60", "75", "90", "120" };
-        int cur = 0;
-        for (int i = 0; i < 6; ++i) if (kFps[i] == rt_.auto_fps) cur = i;
+        static const int kFps[] = {0, 45, 60, 75, 90, 120, 144, 165, 180, 240, 360};
+        const auto label = rt_.auto_fps > 0 ? std::to_string(rt_.auto_fps) : std::string("Off");
         ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::Combo("Hold frame rate", &cur, kFpsName, 6)) rt_.auto_fps = kFps[cur];
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rendered frames a second to hold (before frame generation doubles them).\nThe render resolution then follows the load: lower in heavy places, higher where there is room,\nin steps between 50 %% and 100 %%. Each step is a short hitch, so it waits a few seconds before it moves.");
-        if (rt_.auto_fps > 0) { ImGui::SameLine(); ImGui::Text("render resolution now %.0f %%", rt_.render_scale * 100.0f); }
+        if (ImGui::BeginCombo("Hold frame rate", label.c_str())) {
+            for (int fps : kFps) {
+                if (ImGui::Selectable(fps ? std::to_string(fps).c_str() : "Off", fps == rt_.auto_fps))
+                    rt_.auto_fps = fps;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("Include generated frames", &rt_.target_display_fps);
+        ImGui::Checkbox("Adaptive ray counts", &rt_.adaptive_rays);
+        if (rt_.auto_fps > 0) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("Render scale %.0f%%   Lighting reduction %d/2", effective_render_scale(rt_.render_scale) * 100.f, compose_->budget.pressure);
+        }
+        if (ImGui::TreeNode("GPU experiments (restart required)")) {
+            ImGui::Checkbox("Async face animation", &rt_.async_faces);
+            ImGui::Checkbox("Async vegetation groups", &rt_.async_vegetation);
+            ImGui::Checkbox("Mesh shaders for terrain depth", &rt_.mesh_patches);
+            ImGui::Checkbox("FP16 lighting and clouds", &rt_.fp16_effects);
+            ImGui::TreePop();
+        }
     }
     if (ImGui::TreeNodeEx("Each one by itself", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::BeginTable("##gfx_rows", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -329,37 +379,46 @@ void VulkanEngine::gfx_quality_ui() {
 namespace vibe {
 
 // ---- Settings 'hold frame rate': the render scale follows the GPU's load ----
-// The whole frame costs by the pixel (a tenth of render scale is 3 - 6 ms at 3440 x 1440), so
-// the scale is the one lever that holds a frame rate everywhere. It moves in steps: every
-// change rebuilds the render targets (a hitch of a tenth of a second, the upscaler's history
-// starts again), so it steps down only after 1.5 s over the budget, up only after 4 s with
-// room for the next step, and then waits 6 s. The load is the profiler's sum of the GPU
-// passes plus frame generation (which has no mark: about 4 ms at 3440 x 1440) - not the frame
-// time, which a frame-rate cap or v-sync holds up whatever the load is.
+// The GPU timestamps omit generated frames. Use measured presentation
+// counts and elapsed time to account for them, without guessing a fixed cost.
 // VIBE_TEST_AUTO_FPS=<n> turns it on for a test run.
 void VulkanEngine::auto_scale_tick() {
     static const int test_fps = [] { const char* e = std::getenv("VIBE_TEST_AUTO_FPS"); return e ? std::atoi(e) : 0; }();
     const int target = test_fps > 0 ? test_fps : rt_.auto_fps;
-    static double over_t = 0.0, under_t = 0.0, cool_t = 0.0;
-    if (target <= 0 || state_ != State::Playing || prof_ema_count_ == 0) { over_t = under_t = 0.0; return; }
-    const double dt = std::clamp(double(last_frame_dt_), 0.0, 0.1);
-    if (cool_t > 0.0) { cool_t -= dt; over_t = under_t = 0.0; return; }
+    auto& controller = compose_->budget;
+    if (target <= 0) { controller = {}; return; }
+    if (state_ != State::Playing || prof_ema_count_ == 0 || resize_requested_ || render_scale_pending_) return;
+    if (Window::player_launch && window_ && !window_->has_focus()) {
+        // DLSS-G drops to 1x in the background. Wait for a fresh interval
+        // after alt-tab before deciding to change lighting or rebuild targets.
+        controller.over = controller.spare = 0.f;
+        controller.cooldown = std::max(controller.cooldown, 1.25f);
+        return;
+    }
+    const bool nvidia = dlss_fg_active();
+    const bool amd = fsr3_->swapchain_active && rt_.fg_enabled && !fg_runtime_disabled_ && fsr3_->fg_context_valid;
+    const float ratio = nvidia ? dlssg_present_ratio_ : amd ? fg_present_ratio_ : 1.f;
+    if (ratio <= 0.f && (nvidia || (amd && fsr3_->get_present_count_fn))) return;
+    const bool displayed = rt_.target_display_fps && test_fps <= 0;
+    const float budget = perf::render_budget_ms(target, displayed, compose_->refresh, ratio);
     float gpu = 0.0f;
     for (uint32_t k = 0; k < prof_ema_count_; ++k) gpu += prof_ema_[k].ms;
-    if (dlssg_tagged_this_frame_)
-        gpu += 4.0f * float(swapchain_extent_.width) * float(swapchain_extent_.height) / (3440.0f * 1440.0f);
-    const float budget = 1000.0f / float(target);
+    const float shown = nvidia ? dlss_->present_rate.fps : amd ? fsr3_->shown_fps : 0.f;
+    // Allow headroom to raise resolution when presentation is refresh capped.
+    // Avoid sacrificing image quality for CPU stalls or a paused window.
+    if (ratio > 1.1f && shown > 0.f && shown < 0.98f * compose_->refresh)
+        gpu = std::max(gpu, std::min(1000.f * ratio / shown, gpu * 1.35f));
     const auto steps = upscale_plan::scale_steps({swapchain_extent_.width, swapchain_extent_.height},
         {render_extent_.width, render_extent_.height}, effective_render_scale(0.5f), gpu, budget);
-    over_t = steps.down.scale && gpu > budget * 1.06f ? over_t + dt : 0.0;
-    under_t = steps.up.scale && steps.up.ms < budget * 0.92f ? under_t + dt : 0.0;
-    const float next = over_t > 1.5 ? steps.down.scale : under_t > 4.0 ? steps.up.scale : 0.f;
-    if (!next || resize_requested_ || render_scale_pending_) return;
+    const int old = controller.pressure;
+    const float next = controller.tick(last_frame_dt_, gpu, budget, rt_.adaptive_rays && compose_->external(), steps);
+    if (controller.pressure != old)
+        log::infof("[auto-scale] lighting tier %d, %.2f ms vs %.2f ms, %.2fx measured", controller.pressure, gpu, budget, ratio);
+    if (!next) return;
     log::infof("[auto-scale] %.1f ms against %.1f (%d fps): %ux%u -> %.2f scale", gpu, budget, target,
                render_extent_.width, render_extent_.height, next);
     rt_.render_scale = next;
     apply_render_scale();
-    cool_t = 6.0; over_t = under_t = 0.0;
 }
 
 // VIBE_PROF_SWEEP=<frames per step>: with the camera held, the game steps through a list of

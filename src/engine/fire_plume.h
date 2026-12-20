@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/gpu_particles.h"
+#include "engine/fire_light.h"
 #include "engine/smoke_volume.h"
 
 namespace vibe::fire_plume {
@@ -51,6 +52,10 @@ inline Airflow airflow(glm::vec3 vent, glm::vec3 road_wind) {
     return {vent, slip, strength};
 }
 
+inline Airflow vent_airflow(glm::vec3 velocity, glm::vec3 wind, float yaw, glm::vec3 arm) {
+    return airflow(velocity + glm::clamp(yaw, -6.f, 6.f) * glm::vec3(arm.z, 0.f, -arm.x), wind);
+}
+
 inline glm::vec3 road_wind(glm::vec3 wind) {
     return smokevol::test_wind(wind) * smokevol::wind_share(1.2f);
 }
@@ -60,7 +65,7 @@ inline smokevol::Source fuel(const gpup::FirePatch& p) {
     q.kind = smokevol::KFlame;
     q.radius = glm::clamp(.36f*p.size,.30f,.68f);
     q.patch = q.centre = p.pos + glm::vec3(0,.56f*q.radius,0);
-    q.smoke = glm::clamp(.64f*p.size,.08f,1.6f)*p.intensity;
+    q.smoke = glm::clamp(.64f*p.size,.08f,1.6f)*p.intensity*fire_light::fuel(p.age, uint32_t(p.id));
     q.throw_vel.y = 2.4f*std::sqrt(p.size);
     q.heat = 3.f;
     return q;

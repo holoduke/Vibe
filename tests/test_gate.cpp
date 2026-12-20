@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "npc/gate.h"
+#include "engine/prop_break.h"
 
 using namespace vibe::npc;
 
@@ -15,6 +16,64 @@ void run(GateBarrier& b, const VehicleSpace& V, float secs, bool lock = true) {
     for (float t = 0.0f; t < secs; t += 0.05f) gate_step(b, gate_look(b, V), lock, 0.05f);
 }
 }  // namespace
+
+TEST_CASE("A fast vehicle can shear a lowered arm from either side", "[gate][break]") {
+    for (float sign:{-1.f,1.f}) {
+        VehicleSpace space;
+        auto b=boom(0);
+        auto v=vs_box(vs_key(VSys::Player,3),{0,2,-sign*2.35f},0,2.3f,.9f,0,kVsPhysical);
+        v.vel={0,sign*22.f};
+        space.put(v);
+        const auto seen=gate_look(b,space,2,.016f);
+        REQUIRE(seen.striker==v.key);
+        gate_step(b,seen,true,.016f);
+        REQUIRE(b.st==GateBarrier::Broken);
+        CHECK_FALSE(b.blocks());
+        CHECK_FALSE(b.green());
+        CHECK(b.interlock_clear());
+        CHECK(b.strike==sign*22.f);
+        // A vehicle under the broken arm prevents a repair on its roof.
+        gate_step(b,seen,true,kGateRepairTime+1.f);
+        CHECK(b.st==GateBarrier::Broken);
+        gate_step(b,{},true,.05f);
+        CHECK(b.blocks());
+        CHECK(b.up==0.f);
+        CHECK(b.striker==0);
+    }
+    for (float mass:{825.f,1450.f,16000.f}) {
+        const auto hit=vibe::prop_break::car_strike(vibe::prop_break::Kind::Boom,mass,22.f);
+        CHECK(hit.breaks);
+        CHECK(hit.car_v<22.f);
+        CHECK(hit.car_v>21.5f);
+    }
+}
+
+TEST_CASE("Gate damage respects clearance, lanes, approach speed and motion between steps", "[gate][break]") {
+    VehicleSpace space;
+    auto b=boom(0);
+    auto v=vs_box(vs_key(VSys::Player,1),{0,0,-2.3f},0,2.3f,.95f,0,kVsPhysical);
+    auto breaks=[&](){space.put(v);return gate_look(b,space,0,.08f).striker!=0;};
+    v.vel={35,2};
+    CHECK_FALSE(breaks());
+    v.vel={0,-15};
+    CHECK_FALSE(breaks());
+    v.vel={0,25};
+    v.c.x=3.2f;
+    CHECK_FALSE(breaks());
+    v.c.x=0;
+    v.y=5;
+    CHECK_FALSE(breaks());
+    v.y=0;
+    b.st=GateBarrier::Up; b.up=1.f;
+    CHECK_FALSE(breaks());
+    b.st=GateBarrier::Down; b.up=0;
+    v.c.y=-2.6f;
+    CHECK_FALSE(breaks());
+    v.c.y=.4f;
+    CHECK(breaks());
+    v.flags=kVsParked;
+    CHECK_FALSE(breaks());
+}
 
 TEST_CASE("a boom stays down until a car stands before it, checks it, rises, and falls behind it", "[gate]") {
     VehicleSpace V;

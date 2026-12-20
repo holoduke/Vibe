@@ -2,6 +2,7 @@
 #include "post_source.glsl"
 #include "depth_conv.glsl"
 #include "wheel_blur.glsl"
+#include "character_blur.glsl"
 // Motion blur, step 3 (post_fx.cpp): the gather. 8 taps along the tile's (neighbourhood-max)
 // velocity, 4 each way, jittered per pixel (interleaved-gradient noise), weighted by depth
 // order and by each sample's own velocity (McGuire et al. 2012): a sample in front blurs over
@@ -25,16 +26,20 @@ float softz(float za, float zb) { return clamp(1.0 - (za - zb) / max(0.05 * za, 
 // The HDR source is bilinear and can be larger than the material buffer.
 // Check its entire footprint. A point test leaks road colour through the
 // last fraction of a texel, especially after upscaling.
-bool compatible(vec2 uv, bool wheel) {
-    bvec4 mask = wheel_coverage(textureGather(u_material, uv, 3));
-    if (!blur_same_surface(wheel, any(mask), all(mask))) return false;
+bool compatible_tap(vec2 uv, int material) {
+    vec4 ids = textureGather(u_material, uv, 3);
+    if (blur_touches_person(ids)) return false;
+    bvec4 wheel = wheel_coverage(ids), paint = paint_coverage(ids);
+    return blur_compatible(material, any(wheel), all(wheel), any(paint), all(paint));
+}
+bool compatible(vec2 uv, int material) {
+    if (!compatible_tap(uv, material)) return false;
     // At low render scales several output pixels share one material texel.
     // Check the opposite side of that texel too, including curved shoulders.
     vec2 size = vec2(textureSize(u_material, 0));
     if (size.x >= pc.p.x) return true;
     vec2 center = (floor(uv * size) + 0.5) / size;
-    mask = wheel_coverage(textureGather(u_material, 2.0 * center - uv, 3));
-    return blur_same_surface(wheel, any(mask), all(mask));
+    return compatible_tap(2.0 * center - uv, material);
 }
 
 // A still sample's depth by the time it is where the centre is, over its depth now (1: the eye does not travel).
@@ -53,12 +58,12 @@ void main() {
     vec3 tile = texelFetch(u_neigh, ip / 16, 0).xyz;
     vec2 V = pfx_blur_vec(pfx.d, tile.xy);
     float lv = length(V);
-    bool nearWheel = tile.z > 0.5;
-    if (!nearWheel && lv < 0.5) { imageStore(o_dst, ip, c0); return; }
+    bool nearSilhouette = tile.z > 0.5;
+    if (!nearSilhouette && lv < 0.5) { imageStore(o_dst, ip, c0); return; }
     int material = int(textureLod(u_material, uv, 0.0).a * 255.0 + 0.5);
     bool wheel = material == kRollingWheel;
-    if (!wheel && lv < 0.5) { imageStore(o_dst, ip, c0); return; }
-    if (nearWheel && !compatible(uv, wheel)) { imageStore(o_dst, ip, c0); return; }
+    if (blur_person(material) || (!wheel && lv < 0.5)) { imageStore(o_dst, ip, c0); return; }
+    if (nearSilhouette && !compatible(uv, material)) { imageStore(o_dst, ip, c0); return; }
     // Thin foliage (material 2) can share a tile with a much faster
     // foreground object. Keep a short shutter on the needles without
     // changing the motion vectors used by temporal reconstruction.
@@ -69,7 +74,7 @@ void main() {
     float v0 = length(own);
     // Follow each spoke and tread block locally, including wheels surrounded
     // entirely by stationary pixels. A point on the axle has no spin.
-    if (wheel) {
+    if (wheel || blur_paint(material)) {
         V = own;
         lv = v0;
         if (lv < 0.5) { imageStore(o_dst, ip, c0); return; }
@@ -93,7 +98,7 @@ void main() {
             float t = (float(i) + noise) * 0.25 * 0.5 * lv;          // 0 .. half the length, each way
             vec2 suv = uv + dir * (t * float(sgn)) * inv;
             // A long shutter can extend past the neighbouring 16 px tile.
-            if ((nearWheel || t > 15.0) && !compatible(suv, wheel)) {
+            if ((nearSilhouette || t > 15.0) && !compatible(suv, material)) {
                 // Stop at the silhouette, including gaps between spokes.
                 blocked[side] = true;
                 continue;

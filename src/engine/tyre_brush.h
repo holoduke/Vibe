@@ -6,11 +6,9 @@
 // pressed flat by its load (a vertical spring), so a loaded tyre has a longer patch and with it more
 // cornering stiffness - no table. A bristle enters at the patch's front undeflected and is bent as it
 // travels back: along by the slip ratio, across by the slip angle, both growing with the distance from
-// the front. The load is spread over the patch as a flat-topped hump. Each bristle is tested alone:
-// its stress against what its share of the load holds (one ellipse for along and across together).
-// One that holds gives its elastic force; one that does not SLIDES, and gives the sliding friction
-// against the way the patch really slides over the ground - less than the holding friction, and less
-// again the faster it slides. Summed: the force along, the force across, the aligning torque (the
+// the front. Each sample represents a strip of tread. Its elastic and sliding fractions share
+// one force limit for braking, acceleration and cornering. The sliding fraction grows smoothly
+// with stress and opposes actual sliding velocity. Summing the strips gives the aligning torque (the
 // force's lever about the patch's middle) and the share of the patch that still holds. A curve with a
 // peak and a fall after it, the loss of cornering under power or brakes, the wheel that pulls straight:
 // all of it comes out of the one loop, nothing is a separate formula.
@@ -75,6 +73,7 @@ struct In {
     // is held under what would stop the patch within about two steps, whatever the step.
     float inv_mass_lon = 0.0f, inv_mass_lat = 0.0f;
     float lean = 0.0f;           // sine of wheel lean relative to the road, positive toward -fy
+    float pressure = 1.0f;       // relative to the reference cold pressure
 };
 
 struct Out {
@@ -94,8 +93,8 @@ float patch_length(const Params& p, float load);
 Out force(const Params& p, const Surface& s, float load, float kappa, float tan_a, float v_sx, float v_sy);
 // One step: the slips follow the speeds, then the force. No allocation.
 Out step(const Params& p, const Surface& s, State& st, const In& in);
-// The most force across the steady tyre gives at load_ref on the road, as a share of mu x load (a little
-// under 1: at the peak the last bristles already slide). A car that wants a given peak grip divides by it.
+// Estimate the share of mu times load still available at peak lateral force.
+// Set p.mu to the desired peak and divide it by this share once at setup.
 float peak_share(const Params& p);
 
 // THE STABILITY HELPER (the same study; the rule for which way it may act is ours): a turning moment on
@@ -119,9 +118,13 @@ struct Stability {
     float fade_lo = 4.0f, fade_hi = 10.0f;      // m/s: nothing under fade_lo, all of it over fade_hi (a doughnut, parking: left alone)
 };
 float stability_yaw(const Stability& s, float v_rear, float v_front, float yaw_rate, float speed, float throttle, float wheels_down);
-// Wheel forces in N. Project the lateral capacity onto the car's left axis.
-struct WheelGrip { float fx, limit, projection; };
-float limit_yaw(float request, const WheelGrip (&wheels)[4], float wheelbase, float inv_yaw_inertia);
+// Wheel forces in N. Projection maps the wheel's lateral axis onto the
+// car's left axis. Preserve its sign even when a damaged wheel folds.
+struct WheelGrip { float fx, limit, projection, fy=0.f; };
+// Maximum additional brake force in N after reserving the yaw couple.
+struct BrakeReserve { float force[4]{}; };
+float limit_yaw(float request, const WheelGrip (&wheels)[4], float wheelbase, float inv_yaw_inertia,
+                BrakeReserve* reserve=nullptr);
 
 // How much of the helper a kind of car gets (the folder's name: "muscle", "jeep" ...; unknown: 1).
 float kind_stability(const char* leaf);

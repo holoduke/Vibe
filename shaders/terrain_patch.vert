@@ -4,6 +4,7 @@
 #define VIBE_PATCH_VS 1
 #ifdef VIBE_PATCH_MESH
 #extension GL_EXT_mesh_shader : require
+#include "terrain_patch_tiles.glsl"
 layout(local_size_x=64) in;
 layout(triangles, max_vertices=49, max_primitives=72) out;
 struct PatchData { vec4 pat; vec4 view; };
@@ -61,7 +62,10 @@ invariant gl_Position;
 void main() {
 #ifdef VIBE_PATCH_MESH
     // 11 by 11 tiles of 6 by 6 quads cover the grid including its skirt.
-    SetMeshOutputsEXT(49u, 72u);
+    PatchData instanceData = patches[uint(pc.grass_params.x) + gl_WorkGroupID.y];
+    bool visible = (uint(instanceData.view.w) & patch_meshlet_mask(gl_WorkGroupID.x)) != 0u;
+    SetMeshOutputsEXT(visible ? 49u : 0u, visible ? 72u : 0u);
+    if (!visible) return;
     uint lane = gl_LocalInvocationIndex;
     for (uint t = lane; t < 72u; t += 64u) {
         uint q = t / 2u, a = q + q / 6u;
@@ -70,7 +74,6 @@ void main() {
     if (lane >= 49u) return;
     uint tile = gl_WorkGroupID.x;
     ivec2 ij = ivec2(tile % 11u, tile / 11u) * 6 + ivec2(lane % 7u, lane / 7u) - 1;
-    PatchData instanceData = patches[uint(pc.grass_params.x) + gl_WorkGroupID.y];
     vec4 inPatch = instanceData.pat, inView = instanceData.view;
 #else
     const int row = kPatchN + 3;

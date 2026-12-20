@@ -298,10 +298,19 @@ vec3 lab_scatter(vec3 p,float mu,float weight,float nearDepth,float farDepth,vec
     float beam=phase*exp(-tau);
     float multiple=(.406+.103*mu)*exp(-.32*tau)+(.221+.02*mu)*exp(-.094*tau)+.068*exp(-.034*tau);
     // Gather neighbouring illuminated mass at two radii without a mip chain.
+    float baseLight=kind==4?1.06:kind==6?.73:.24;
+#ifdef VIBE_FP16_EFFECTS
+    // Pack the sky and sun fill coefficients together. Keep radiance,
+    // transmittance and the phase function at full precision.
+    f16vec2 fillWeights = f16vec2(.038+.095*h+(.16+.34*h)*openSky, 0.);
+    fillWeights += f16vec2(.35, 0.) * float16_t(.245+.19*(1.-h));
+    fillWeights += f16vec2(.358, .041) * float16_t(mix(.5,aperture.a,weight)*baseLight);
+    vec3 fill=sky*float(fillWeights.x)+sunLight*float(fillWeights.y);
+#else
     vec3 bounce=sky*.35;
     vec3 fill=sky*(.038+.095*h+(.16+.34*h)*openSky)+bounce*(.245+.19*(1.-h));
-    float baseLight=kind==4?1.06:kind==6?.73:.24;
     fill+=mix(.5,aperture.a,weight)*baseLight*(bounce*.76+sunLight*.041+sky*.092);
+#endif
     float shoulder=mix(1.,.49*mix(.42,1.,openSky)+.06,smoothstep(.03,.91,-mu));
     return (sunLight*(beam+multiple+indirect)*.22+fill)*shoulder;
 }

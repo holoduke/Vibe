@@ -1,0 +1,9 @@
+1250 comet27_01250_on.wav comet27_01250_off.wav
+2100 comet27_02100_on.wav comet27_02100_off.wav
+2950 comet27_02950_on.wav comet27_02950_off.wav
+3800 comet27_03800_on.wav comet27_03800_off.wav
+4650 comet27_04650_on.wav comet27_04650_off.wav
+5500 comet27_05500_on.wav comet27_05500_off.wav
+6350 comet27_06350_on.wav comet27_06350_off.wav
+7200 comet27_07200_on.wav comet27_07200_off.wav
+8050 comet27_08050_on.wav comet27_08050_off.wav

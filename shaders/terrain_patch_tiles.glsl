@@ -14,6 +14,14 @@ using uint = unsigned int;
 #endif
 
 const uint kTileCount = 9u;
+
+// An 11 by 11 grid of six-quad meshlets overlaps a 3 by 3 visibility
+// grid of 22-quad tiles. Keep both sides of each straddled boundary.
+PATCH_FN uint patch_meshlet_mask(uint group) {
+    uint x = (group % 11u) * 6u, z = (group / 11u) * 6u;
+    uint row = (1u << (x / 22u)) | (1u << ((x + 5u) / 22u));
+    return (row << (3u * (z / 22u))) | (row << (3u * ((z + 5u) / 22u)));
+}
 PATCH_FN uint patch_tile_base(uint tile) {
     return 22u * (tile % 3u + 67u * (tile / 3u));
 }

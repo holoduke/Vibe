@@ -61,9 +61,10 @@ Out force_ex(const Params& p, const Surface& s, float load, float kappa, float t
     const float seg = L / float(N), half = 0.5f * L;
     // (sliding bristles push against the way the patch slides; when it hardly moves - a car held on a
     //  slope - against the way they are bent)
-    const float wv = sat(vs / 0.25f);
+    const float mix = sat(vs / 0.25f);
+    const float wv = mix*mix*(3.f-2.f*mix);
     float fx = 0.0f, fy = 0.0f, mz = 0.0f, least = 1e30f;
-    int holding = 0;
+    float holding = 0;
     for (int i = 0; i < N; ++i) {
         const float x = (float(i) + 0.5f) * seg;                       // from the front edge
         const float cap = load * w[i] / wsum;                          // this bristle's share of the load
@@ -71,22 +72,32 @@ Out force_ex(const Params& p, const Surface& s, float load, float kappa, float t
         const float e = std::sqrt(ex * ex + ey * ey);
         const float use = e / (cap * mu_h + 1e-6f);
         least = std::min(least, use);
-        if (use <= 1.0f) ++holding;
-        else {
+        // A sample represents a strip of tread. Its trailing edge can
+        // already be sliding while the leading edge is still attached.
+        // Blend the vectors, so even a fast steering reversal stays
+        // inside the strip's share of the combined force limit.
+        const float t=sat((use-.90f)/.34f);
+        const float sliding=t*t*(3.f-2.f*t);
+        holding+=1.f-sliding;
+        if (sliding>0.f) {
             float dx = ex / e, dy = ey / e;
             if (wv > 0.0f) {
+                // While catching a slide the stored deflection and the
+                // current sliding direction can oppose one another. Let
+                // their forces cancel through zero. Normalising this sum
+                // flipped the entire sliding force in a single substep.
                 dx = dx * (1.0f - wv) - v_sx / vs * wv; dy = dy * (1.0f - wv) - v_sy / vs * wv;
-                const float dl = std::sqrt(dx * dx + dy * dy);
-                if (dl > 1e-4f) { dx /= dl; dy /= dl; } else { dx = -v_sx / vs; dy = -v_sy / vs; }
             }
-            ex = cap * mu_s * dx; ey = cap * mu_s * dy;
+            const float elastic=(1.f-sliding)*std::min(e,cap*mu_h);
+            ex=elastic*(ex/e)+sliding*cap*mu_s*dx;
+            ey=elastic*(ey/e)+sliding*cap*mu_s*dy;
         }
-        o.grip += cap * (use <= 1.0f ? mu_h : mu_s);
+        o.grip += cap * (mu_h+sliding*(mu_s-mu_h));
         fx += ex; fy += ey;
         mz += ey * (half - x);
     }
     o.fx = fx; o.fy = fy; o.mz = mz;
-    o.hold = float(holding) / float(N);
+    o.hold = holding / float(N);
     o.slide_speed = vs;
     o.patch = L;
     least_use = least;
@@ -137,8 +148,20 @@ Out force(const Params& p, const Surface& s, float load, float kappa, float tan_
     return force_ex(p, s, load, kappa, tan_a, v_sx, v_sy, least);
 }
 
-Out step(const Params& p, const Surface& s, State& st, const In& in) {
+Out step(const Params& base, const Surface& s, State& st, const In& in) {
     if (!(in.load > 1.0f) || !(in.dt > 0.0f)) { st = State{}; Out o; o.hold = 0.0f; return o; }
+    // A soft carcass flattens more and stores more lateral deflection.
+    // The tread cannot gain grip without limit by running on the rim.
+    Params p=base;
+    const float soft=std::clamp(1.f-in.pressure,-.25f,.76f);
+    const float load=std::clamp(in.load/std::max(p.load_ref,1.f),.2f,2.4f);
+    const float flex=1.f+.72f*soft;
+    p.sag*=flex;
+    p.stiff_lat*=1.f-.38f*soft;
+    p.stiff_lon*=1.f-.15f*soft;
+    const float lengthScale=std::sqrt((.62f+.38f*load)*flex);
+    p.relax_lat*=lengthScale;
+    p.relax_lon*=lengthScale;
     const float u = in.v_roll, au = std::abs(u);
     const float sx = u - in.v_lon, sy = in.v_lat;
     // Integrate d(slip)/dt = (relative speed - |u| * slip) / length.
@@ -180,7 +203,7 @@ Out step(const Params& p, const Surface& s, State& st, const In& in) {
     Out o = force_ex(p, s, in.load, kx, ky, in.v_lon - u, in.v_lat, least);
     // (the whole patch slides: the slips are not wound up past where it let go - a wheel that slid to a
     //  stop is not left holding a bend that pushes the car on)
-    if (least > 1.05f) { const float k = 1.05f / least; st.kappa *= k; st.tan_a *= k; }
+    if (least > 1.24f) { const float k = 1.24f / least; st.kappa *= k; st.tan_a *= k; }
     if (s.rolling > 0.0f) o.f_roll = -(in.v_lon > 0.0f ? 1.0f : -1.0f) * s.rolling * in.load * std::min(std::abs(in.v_lon) / 1.5f, 1.0f);
     return o;
 }
@@ -188,13 +211,20 @@ Out step(const Params& p, const Surface& s, State& st, const In& in) {
 float peak_share(const Params& p) {
     Params q = p;
     const Surface road;
-    float best = 0.0f;
+    float share=1.f;
     const float v = 20.0f;
-    for (int i = 1; i <= 60; ++i) {
-        const float ta = 0.01f * float(i);
-        best = std::max(best, std::abs(force(q, road, q.load_ref, 0.0f, ta, 0.0f, v * ta).fy));
+    // Raising the friction coefficient moves the peak to a different
+    // slip speed. Re-evaluate the sliding loss at that operating point.
+    for (int pass=0;pass<2;++pass) {
+        q.mu=p.mu/share;
+        float best=0;
+        for (int i = 1; i <= 60; ++i) {
+            const float ta = 0.01f * float(i);
+            best = std::max(best, std::abs(force(q, road, q.load_ref, 0.0f, ta, 0.0f, v * ta).fy));
+        }
+        share=std::clamp(best/std::max(q.mu*q.load_ref,1.e-3f),.5f,1.f);
     }
-    return std::clamp(best / std::max(q.mu * q.load_ref, 1e-3f), 0.5f, 1.0f);
+    return share;
 }
 
 float stability_yaw(const Stability& s, float v_rear, float v_front, float yaw_rate, float speed, float throttle, float wheels_down) {
@@ -212,18 +242,38 @@ float stability_yaw(const Stability& s, float v_rear, float v_front, float yaw_r
     return d > 0.0f ? -a : a;
 }
 
-float limit_yaw(float request, const WheelGrip (&wheels)[4], float wheelbase, float inv_yaw_inertia) {
+float limit_yaw(float request, const WheelGrip (&wheels)[4], float wheelbase, float inv_yaw_inertia,
+                BrakeReserve* reserve) {
+    if (reserve) *reserve={};
     if (request == 0.0f || wheelbase <= 0.0f || inv_yaw_inertia <= 0.0f) return 0.0f;
-    // Bound the yaw damper by the weaker axle's lateral capacity after
-    // drive and braking. Sliding rubber still transmits force. Its lower
-    // coefficient is already included in the patch limit.
-    float room[2]{};
+    // Positive yaw needs a leftward force at the front and an equal
+    // rightward force at the rear. A tyre already pushing that way can
+    // only add the remainder. Unloading the opposite force is allowed,
+    // still capped at one patch's capacity to avoid a snap on reversal.
+    const float turn = request > 0.f ? 1.f : -1.f;
+    float room[2]{}, correction[4]{}, capacity[2]{};
     for (int i = 0; i < 4; ++i) {
         const auto& w = wheels[i];
         const float lateral = std::sqrt(std::max(0.0f, w.limit * w.limit - w.fx * w.fx));
-        room[i / 2] += lateral * std::abs(w.projection);
+        const float sign = (i < 2 ? turn : -turn) * (w.projection < 0.f ? -1.f : 1.f);
+        correction[i]=sign*std::max(0.f,lateral-std::max(0.f,sign*w.fy));
+        room[i/2]+=std::abs(correction[i]*w.projection);
+        capacity[i/2]+=w.limit;
     }
-    const float cap = std::min(room[0], room[1]) * wheelbase * inv_yaw_inertia;
+    const float pair=std::min(room[0],room[1]);
+    const float cap=pair*wheelbase*inv_yaw_inertia;
+    if (reserve && cap<std::abs(request)) {
+        // Share the balanced correction in proportion to each patch's
+        // spare side force. Only the unused part of its circle can brake.
+        // Taper both interventions away as either axle leaves the road.
+        const float axle_limit=.25f*std::min(capacity[0],capacity[1]);
+        for (int i=0;i<4;++i) {
+            const auto& w=wheels[i];
+            const float fy=w.fy+correction[i]*(pair/std::max(room[i/2],.001f));
+            const float along=std::sqrt(std::max(0.f,w.limit*w.limit-fy*fy));
+            reserve->force[i]=std::clamp(along-std::abs(w.fx),0.f,axle_limit);
+        }
+    }
     return std::clamp(request, -cap, cap);
 }
 

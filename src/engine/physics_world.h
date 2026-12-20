@@ -455,6 +455,7 @@ public:
         float gearbox=0;
         float spoiler_loss=0, arch_rub=0;
         car_lattice::Record impressions{}; // shared body, supplied on the first wheel only
+        float loose=0; // 0 paved, 1 deep gravel
     };
     void     vehicle_set_surface(const float grip[4], const float drag[4], const WheelFit* fit=nullptr);
     bool     vehicle_history(WheelHistory (&out)[4], car_lattice::Record& panels) const;

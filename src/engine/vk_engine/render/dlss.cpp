@@ -9,7 +9,7 @@
 // toggle, so jitter, mip bias, unjittered motion vectors and the compose
 // source routing are shared with the FSR paths.
 
-#include "engine/first_run.h"
+#include "engine/upscale_plan.h"
 #include "engine/vk_pipelines.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -44,7 +44,6 @@
 #endif
 #include <GLFW/glfw3.h>
 #include "engine/window.h"
-#include <fstream>
 #include <string>
 
 namespace vibe {
@@ -53,6 +52,21 @@ const char* fg_window_state(void* hwnd);   // (dlss.cpp: for the frame-generatio
 
 #ifdef VIBE_HAVE_STREAMLINE
 namespace {
+int requested_fg(int setting) {
+    static const int override_fg = [] {
+        const char* e = std::getenv("VIBE_DLSS_FG");
+        return e ? std::atoi(e) : -1;
+    }();
+    return override_fg >= 0 ? override_fg : setting;
+}
+
+bool sl_input_ok(sl::Result result, const char* stage) {
+    if (result == sl::Result::eOk) return true;
+    static unsigned warnings = 0;
+    if (warnings++ < 5) log::warnf("[dlss] %s failed (%d)", stage, int(result));
+    return false;
+}
+
 void sl_log(sl::LogType type, const char* msg) {
     if (type == sl::LogType::eError) log::errorf("[streamline] %s", msg);
     else if (type == sl::LogType::eWarn) log::warnf("[streamline] %s", msg);
@@ -129,22 +143,9 @@ void VulkanEngine::sl_init_early() {
     // DLSS Frame Generation is loaded only when the saved settings ask for
     // it: once loaded it owns the swapchain (off-screen back buffers + its
     // own present queue), which costs a copy even with FG switched off.
-    // load_settings() runs after the device exists, so peek the one key.
-    int want_fg = 0, backend = 0, upscale = 0;
-    {
-        std::ifstream cf(first_run::input(kSettingsPath));
-        std::string line;
-        while (std::getline(cf, line)) {
-            const auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            std::string k = line.substr(0, eq);
-            while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
-            const int v = std::atoi(line.c_str() + eq + 1);
-            if (k == "dlss_fg") want_fg = v;
-            else if (k == "fsr_backend") backend = v;
-            else if (k == "fsr2_enabled") upscale = v;
-        }
-    }
+    // preload_boot_settings already read the user's choices and kept
+    // first-run defaults for missing keys.
+    int want_fg = rt_.dlss_fg;
     // Under the validation layer frame generation stays unloaded: its pacer submits to the game's
     // queue from its own thread (the layer reports a THREADING error), waits on timeline values the
     // layer cannot follow (the layer then stalls a submit for 120 s: "timeout waiting for timeline
@@ -154,8 +155,8 @@ void VulkanEngine::sl_init_early() {
         want_fg = 0;
         log::info("[dlss-g] not loaded under the validation layer (VIBE_DLSS_FG=<n> forces it)");
     }
-    if (const char* e = std::getenv("VIBE_DLSS_FG")) want_fg = std::atoi(e);   // test override
-    const bool load_fg = want_fg > 0 && backend == 2 && upscale != 0;
+    const bool load_fg = upscale_plan::request_dlss_fg(rt_.upscaler_auto, gpu_vendor_ == GpuVendor::Nvidia,
+                                                      rt_.fsr2_enabled, rt_.fsr_backend, requested_fg(want_fg));
     static const sl::Feature kFeatures[] = { sl::kFeatureDLSS, sl::kFeatureDLSS_RR, sl::kFeatureReflex,
                                              sl::kFeaturePCL, sl::kFeatureDLSS_G };
     pref.featuresToLoad = kFeatures;
@@ -351,23 +352,11 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
 
     // Constants: unjittered matrices, jitter in pixels, motion vectors.
     const FrameView& fv = current_frame_view_;
-    glm::mat4 proj = fv.proj;
-    proj[2][0] -= fv.jitter.x;                 // remove the sub-pixel jitter
-    proj[2][1] -= fv.jitter.y;
-    // In double precision: with the eye far from the origin and the far plane tens of km out, a float
-    // inverse of the view-projection is noisy from frame to frame. DLSS and frame generation reproject
-    // with these - the generated frames put the land a little off, back and forth, the more the higher
-    // (and faster) the flight.
-    const glm::dmat4 vp_cur_d = glm::dmat4(proj) * glm::dmat4(fv.view);
-    const glm::dmat4 vp_prev_d = prev_view_proj_valid_ ? glm::dmat4(prev_view_proj_) : vp_cur_d;
-    const glm::dmat4 clip_to_prev_d = vp_prev_d * glm::inverse(vp_cur_d);
-    const glm::mat4 clip_to_prev = glm::mat4(clip_to_prev_d);
+    const glm::mat4 proj = upscale_inputs::unjittered_projection(fv.proj, fv.jitter);
     sl::Constants c{};
     c.cameraViewToClip = to_sl(proj);
     c.clipToCameraView = to_sl(glm::inverse(proj));
     c.clipToLensClip = to_sl(glm::mat4(1.0f));
-    c.clipToPrevClip = to_sl(clip_to_prev);
-    c.prevClipToClip = to_sl(glm::mat4(glm::inverse(clip_to_prev_d)));
     // The projection jitter moves the image by -j in NDC (GLM w = -z_view),
     // so the pixel-space sample offset DLSS needs is -j * 0.5 * size on both
     // axes (measured: + made the output shimmer while standing still).
@@ -392,14 +381,23 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
     c.motionVectors3D = sl::Boolean::eFalse;
     c.motionVectorsJittered = sl::Boolean::eFalse;
     {   // (a camera cut - travel, respawn, another chart: the history starts again)
-        static glm::vec3 last_eye(0.0f);
-        const glm::vec3 de = fv.eye_pos - last_eye;
-        if (upscale_inputs::camera_cut(prev_view_proj_valid_, de.x, de.y, de.z, last_frame_dt_, fv.eye_pos.y)) dlss_->reset = true;
-        last_eye = fv.eye_pos;
+        const glm::vec3 de = fv.eye_pos - dlss_->last_eye;
+        const bool valid = prev_view_proj_valid_ && dlss_->camera.continuous(frame_number_);
+        if (upscale_inputs::camera_cut(valid, de.x, de.y, de.z, last_frame_dt_, fv.eye_pos.y)) dlss_->reset = true;
+        dlss_->last_eye = fv.eye_pos;
     }
+    static const char* pe = std::getenv("VIBE_DLSS_RR_PRESET");
+    sl::DLSSDPreset preset = rt_.dlss_rr_model == 1 ? sl::DLSSDPreset::ePresetD : sl::DLSSDPreset::eDefault;
+    if (pe && pe[0] >= 'D' && pe[0] <= 'F') preset = sl::DLSSDPreset(4 + (pe[0] - 'D'));
+    if (use_rr && dlss_->rr_model != int(preset)) {
+        dlss_->rr_model = int(preset);
+        dlss_->reset = true;
+    }
+    const auto to_previous = dlss_->camera.advance(frame_number_, proj, fv.view, dlss_->reset);
+    c.clipToPrevClip = to_sl(glm::mat4(to_previous));
+    c.prevClipToClip = to_sl(glm::mat4(glm::inverse(to_previous)));
     c.reset = dlss_->reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-    dlss_->reset = false;
-    slSetConstants(c, *token, viewport);
+    bool ready = sl_input_ok(slSetConstants(c, *token, viewport), "constants");
 
     sl::DLSSOptions o{};
     // A dragged slider or queued resize belongs to a later frame.
@@ -412,7 +410,7 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
     o.useAutoExposure = sl::Boolean::eTrue;
     // Alpha carries the sky transmittance compose needs to rebuild the sky.
     o.alphaUpscalingEnabled = sl::Boolean::eTrue;
-    slDLSSSetOptions(viewport, o);
+    ready &= sl_input_ok(slDLSSSetOptions(viewport, o), "SR options");
     if (dlss_->rr_supported) {
         // RR tracks the DLSS options and adds its own; mode eOff parks it.
         sl::DLSSDOptions d{};
@@ -424,16 +422,8 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
         d.worldToCameraView = to_sl(fv.view);
         d.cameraViewToWorld = to_sl(fv.inv_view);
         d.alphaUpscalingEnabled = sl::Boolean::eTrue;   // sky transmittance, as for SR
-        // The model (settings: dlss_rr_model; VIBE_DLSS_RR_PRESET=D|E|F overrides, for measuring).
-        {
-            static const char* pe = std::getenv("VIBE_DLSS_RR_PRESET");
-            sl::DLSSDPreset p = rt_.dlss_rr_model == 1 ? sl::DLSSDPreset::ePresetD : sl::DLSSDPreset::eDefault;
-            if (pe && pe[0] >= 'D' && pe[0] <= 'F') p = sl::DLSSDPreset(4 + (pe[0] - 'D'));
-            d.dlaaPreset = d.qualityPreset = d.balancedPreset = d.performancePreset = d.ultraPerformancePreset = d.ultraQualityPreset = p;
-            static int last_model = -1;
-            if (last_model != int(p)) { if (last_model >= 0) dlss_->reset = true; last_model = int(p); }      // (another model: its history starts again)
-        }
-        slDLSSDSetOptions(viewport, d);
+        d.dlaaPreset = d.qualityPreset = d.balancedPreset = d.performancePreset = d.ultraPerformancePreset = d.ultraQualityPreset = preset;
+        ready &= sl_input_ok(slDLSSDSetOptions(viewport, d), "RR options");
     }
 
     // Resource tags (manual hooking: layouts as they are when DLSS runs).
@@ -460,10 +450,8 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
         sl::ResourceTag{ &mv,  sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &in_ext },
         sl::ResourceTag{ &out, sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilPresent, &out_ext },
     };
-    slSetTagForFrame(*token, viewport, tags, 4, reinterpret_cast<sl::CommandBuffer*>(cmd));
-    // Depth + motion vectors above are also DLSS-G's inputs (same frame,
-    // valid until present): this frame can be interpolated.
-    dlssg_tagged_this_frame_ = true;
+    auto* sl_cmd = reinterpret_cast<sl::CommandBuffer*>(cmd);
+    ready &= sl_input_ok(slSetTagForFrame(*token, viewport, tags, 4, sl_cmd), "scene tags");
     if (use_rr) {
         const VkImageUsageFlags gu = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         sl::Resource alb = vk_res(rr_->image[0], rr_->view[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -477,13 +465,15 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
             sl::ResourceTag{ &spc, sl::kBufferTypeSpecularAlbedo, sl::ResourceLifecycle::eValidUntilPresent, &in_ext },
             sl::ResourceTag{ &nrm, sl::kBufferTypeNormalRoughness, sl::ResourceLifecycle::eValidUntilPresent, &in_ext },
         };
-        slSetTagForFrame(*token, viewport, gtags, 3, reinterpret_cast<sl::CommandBuffer*>(cmd));
+        ready &= sl_input_ok(slSetTagForFrame(*token, viewport, gtags, 3, sl_cmd), "RR tags");
     }
 
     const sl::BaseStructure* inputs[] = { &viewport };
     sl::Result r = slEvaluateFeature(use_rr ? sl::kFeatureDLSS_RR : sl::kFeatureDLSS, *token, inputs, 1,
-                                     reinterpret_cast<sl::CommandBuffer*>(cmd));
+                                     sl_cmd);
     // (eWarnOutOfVRAM = 39 is a warning: the feature ran, the GPU's memory is over its budget)
+    dlssg_tagged_this_frame_ = ready && (r == sl::Result::eOk || r == sl::Result::eWarnOutOfVRAM);
+    dlss_->reset = !dlssg_tagged_this_frame_;
     static bool logged = false, logged_vram = false;
     if (r == sl::Result::eWarnOutOfVRAM) {
         if (!logged_vram) log::warn("[dlss] ran, but the GPU memory is over its budget (Streamline eWarnOutOfVRAM)");
@@ -551,6 +541,8 @@ void VulkanEngine::sl_frame_begin() {
 
 void VulkanEngine::sl_marker(int m) {
 #ifdef VIBE_HAVE_STREAMLINE
+    if (m == 5) dlss_->wait_for_present = false;
+    if (m == 4 && !sl_->frame_token && dlssg_mode_on_) sl_update_frame_gen(false);
     if (!pcl_ok_ || !sl_->frame_token || fsr3_->swapchain_active) return;
     // Frame generation: decide right before present whether this frame
     // is a real, fully tagged game frame (menus / loading / FSR paths
@@ -564,31 +556,26 @@ void VulkanEngine::sl_marker(int m) {
     //  (VIBE_TEST_FOCUS_AT); the owner's own play log: 2.00 while he played, 1.00 in 325 lines
     //  while he was away from it. The line says which, so a 1.00 is not taken for a broken
     //  integration again.)
-    static uint32_t rendered = 0, presented = 0;
-    static double t0 = 0.0;
     if (m == 5 && dlssg_mode_on_) {
-        ++rendered;
         sl::DLSSGState st{};
-        if (slDLSSGGetState(sl::ViewportHandle{ 0 }, st, nullptr) == sl::Result::eOk) {
-            presented += st.numFramesActuallyPresented;
-            if (st.status != sl::DLSSGStatus::eOk) {
-                static int warned = 0;
-                if (warned++ < 3) log::warnf("[dlss-g] status 0x%x (1 res too low, 2 no Reflex, 4 HDR fmt, 8 constants)", unsigned(st.status));
-            }
+        auto& rate = dlss_->present_rate;
+        if (slDLSSGGetState(sl::ViewportHandle{ 0 }, st, nullptr) != sl::Result::eOk) {
+            rate = {};
+            dlssg_present_ratio_ = 0.0f;
+            return;
+        }
+        if (st.status != sl::DLSSGStatus::eOk) {
+            static int warned = 0;
+            if (warned++ < 3) log::warnf("[dlss-g] status 0x%x (1 res too low, 2 no Reflex, 4 HDR fmt, 8 constants)", unsigned(st.status));
         }
         const double now = glfwGetTime();
-        if (t0 == 0.0) t0 = now;
-        if (now - t0 >= 3.0 && rendered > 0) {
-            dlssg_present_ratio_ = float(presented) / float(rendered);
+        const uint32_t rendered = rate.rendered + 1;
+        if (rate.sample(now, st.numFramesActuallyPresented, dlssg_present_ratio_) && now >= dlss_->next_present_log) {
             log::infof("[fg] DLSS-G: %.2f frames presented per rendered frame (%u rendered, %.0f fps shown) - window %s",
-                       double(dlssg_present_ratio_), rendered, double(presented) / (now - t0),
+                       double(dlssg_present_ratio_), rendered, double(rate.fps),
                        fg_window_state(window_->native_handle()));
-            rendered = presented = 0;
-            t0 = now;
+            dlss_->next_present_log = now + 3.0;
         }
-    } else if (m == 5) {
-        rendered = presented = 0;
-        t0 = 0.0;
     }
 #else
     (void)m;
@@ -598,8 +585,7 @@ void VulkanEngine::sl_marker(int m) {
 void VulkanEngine::sl_update_frame_gen(bool game_frame) {
 #ifdef VIBE_HAVE_STREAMLINE
     if (!dlssg_loaded_) return;
-    static const int env_fg = std::getenv("VIBE_DLSS_FG") ? std::atoi(std::getenv("VIBE_DLSS_FG")) : -1;   // test override
-    const int fg = env_fg >= 0 ? env_fg : rt_.dlss_fg;
+    const int fg = requested_fg(rt_.dlss_fg);
     const bool want = game_frame && fg > 0 && dlss_active();
     const int frames = std::clamp(fg, 1, int(dlssg_max_frames_));
     if (want == dlssg_mode_on_ && (!want || frames == dlssg_frames_sent_)) return;
@@ -615,11 +601,15 @@ void VulkanEngine::sl_update_frame_gen(bool game_frame) {
     o.colorWidth = swapchain_extent_.width;
     o.colorHeight = swapchain_extent_.height;
     o.colorBufferFormat = uint32_t(swapchain_format_);
+    o.hudLessBufferFormat = uint32_t(swapchain_format_);
     o.mvecBufferFormat = uint32_t(motion_vec_format_);
     o.depthBufferFormat = uint32_t(depth_format_);
     const sl::Result r = slDLSSGSetOptions(sl::ViewportHandle{ 0 }, o);
     dlssg_mode_on_ = want && r == sl::Result::eOk;
     dlssg_frames_sent_ = frames;
+    dlss_->present_rate = {};
+    dlss_->next_present_log = 0.0;
+    dlssg_present_ratio_ = 0.0f;
     log::infof("[dlss-g] %s (%dx)%s", dlssg_mode_on_ ? "ON" : "off", frames + 1,
                r == sl::Result::eOk ? "" : r == sl::Result::eWarnOutOfVRAM ? " - slDLSSGSetOptions: GPU memory over budget (39)"
                                                                          : " - slDLSSGSetOptions failed");
@@ -641,9 +631,12 @@ void VulkanEngine::dlssg_destroy_hudless() {
 
 void VulkanEngine::dlssg_capture_hudless(VkCommandBuffer cmd, uint32_t img_index) {
 #ifdef VIBE_HAVE_STREAMLINE
-    // Only while frame generation runs (mode set at the previous present).
-    if (!dlssg_mode_on_ || !sl_->frame_token || !dlssg_tagged_this_frame_ ||
-        img_index >= swapchain_images_.size()) return;
+    // Capture on the first frame after launch or resume as well. A failed
+    // capture must keep this frame out of FG at the upcoming present.
+    if (!dlssg_tagged_this_frame_) return;
+    dlssg_tagged_this_frame_ = false;
+    if (!dlssg_loaded_ || dlss_->wait_for_present || !sl_->frame_token || state_ != State::Playing ||
+        requested_fg(rt_.dlss_fg) <= 0 || !dlss_active() || img_index >= swapchain_images_.size()) return;
     if (!dlssg_hudless_image_ || dlssg_hudless_extent_.width != swapchain_extent_.width ||
         dlssg_hudless_extent_.height != swapchain_extent_.height) {
         dlssg_destroy_hudless();
@@ -668,7 +661,13 @@ void VulkanEngine::dlssg_capture_hudless(VkCommandBuffer cmd, uint32_t img_index
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
         vci.format = ici.format;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vkCreateImageView(device_, &vci, nullptr, &dlssg_hudless_view_);
+        if (vkCreateImageView(device_, &vci, nullptr, &dlssg_hudless_view_) != VK_SUCCESS) {
+            vmaDestroyImage(allocator_, dlssg_hudless_image_, dlssg_hudless_alloc_);
+            dlssg_hudless_image_ = VK_NULL_HANDLE;
+            dlssg_hudless_alloc_ = nullptr;
+            dlssg_hudless_view_ = VK_NULL_HANDLE;
+            return;
+        }
         dlssg_hudless_extent_ = swapchain_extent_;
     }
     VkImage sc = swapchain_images_[img_index];
@@ -688,8 +687,8 @@ void VulkanEngine::dlssg_capture_hudless(VkCommandBuffer cmd, uint32_t img_index
                               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     sl::Extent ext{ 0, 0, swapchain_extent_.width, swapchain_extent_.height };
     sl::ResourceTag tag{ &hud, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, &ext };
-    slSetTagForFrame(*static_cast<sl::FrameToken*>(sl_->frame_token), sl::ViewportHandle{ 0 }, &tag, 1,
-                     reinterpret_cast<sl::CommandBuffer*>(cmd));
+    dlssg_tagged_this_frame_ = sl_input_ok(slSetTagForFrame(*static_cast<sl::FrameToken*>(sl_->frame_token),
+        sl::ViewportHandle{ 0 }, &tag, 1, reinterpret_cast<sl::CommandBuffer*>(cmd)), "HUD-less tag");
 #else
     (void)cmd; (void)img_index;
 #endif

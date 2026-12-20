@@ -96,7 +96,9 @@ struct Align { float toe = 0.0f, camber = 0.0f; };          // toe + : its front
 // True when it changed. A blow from the side pushes the wheel's nearer end in (toe) and its top over
 // (camber); one from ahead or behind folds it back (toe, away from the blow's side); one from below (a
 // hard landing: knock_landing) splays it.
-bool knock(Align& a, glm::vec3 wheel, float r, glm::vec3 p, glm::vec3 dir, float closing, float toughness);
+bool knock(Align& a, glm::vec3 wheel, float r, glm::vec3 p, glm::vec3 dir, float closing, float toughness, float width=0.f);
+// Distance to the tyre envelope with the axle along local X.
+float tyre_distance(glm::vec3 offset,float radius,float width);
 // A landing that took `dv` m/s out of the car's fall, on wheel w (0 / 1 front left / right, 2 / 3 rear):
 // over kLandingKnock the wheel's top leans in (the arm bends up). True when it changed.
 constexpr float kLandingKnock = 7.0f;

@@ -2376,7 +2376,7 @@ struct PhysicsWorld::VehicleImpl {
             // behind it - a point 6 cm beyond it, at the contact, inside another box of the static world - is no surface
             // and leaves the normal; what is left is the face that is one (the rail's front). All of it covered: let by.
             Layers2 lfs; lfs.cars = false;
-            auto seam_fix = [&](const JPH::CollideShapeResult& r, JPH::Vec3& n) {
+            auto seam_fix = [&](const JPH::CollideShapeResult& r, JPH::Vec3& n, cage_car::Contact& c) {
                 JPH::Quat rot; JPH::Vec3 cen, he;
                 {
                     JPH::BodyLockRead lock(impl->system.GetBodyLockInterfaceNoLock(), r.mBodyID2);
@@ -2384,11 +2384,28 @@ struct PhysicsWorld::VehicleImpl {
                     const JPH::Body& b = lock.GetBody();
                     JPH::SubShapeID rem;
                     const JPH::Shape* leaf = b.GetShape()->GetLeafShape(r.mSubShapeID2, rem);
+                    if (leaf && leaf->GetSubType()==JPH::EShapeSubType::Mesh &&
+                        r.mShape2Face.size()==3 && std::abs(n.GetY())<.4f && r.mBodyID2!=v->patch) {
+                        // The side of a concrete parapet is a load-bearing
+                        // face. Its horizontal top and exposed edges still
+                        // use their own normals, just like a kerb.
+                        const auto& face=r.mShape2Face;
+                        const auto raw=(face[1]-face[0]).Cross(face[2]-face[0]);
+                        if (raw.LengthSq()>1.e-10f) {
+                            const auto plane=raw.Normalized();
+                            if (std::abs(plane.GetY())<.2f && std::abs(plane.Dot(n))>.98f) {
+                                c.ground=false;
+                                c.post=0;
+                            }
+                        }
+                    }
                     if (!leaf || leaf->GetSubType() != JPH::EShapeSubType::Box) return true;
                     const JPH::TransformedShape ts = b.GetTransformedShape();
                     JPH::SubShapeID rem2;
                     const JPH::TransformedShape bs = ts.mShape->GetSubShapeTransformedShape(r.mSubShapeID2, JPH::Vec3(ts.mShapePositionCOM), ts.mShapeRotation, ts.GetShapeScale(), rem2);
                     rot = bs.mShapeRotation; cen = JPH::Vec3(bs.mShapePositionCOM); he = static_cast<const JPH::BoxShape*>(leaf)->GetHalfExtent();
+                    if (r.mBodyID2==v->obstacles)
+                        c.obstacle({he.GetX(),he.GetY(),he.GetZ()},ObstacleMaterial(leaf->GetUserData()));
                 }
                 const JPH::Quat inv = rot.Conjugated();
                 const JPH::Vec3 nl = inv * n, ql = inv * (JPH::Vec3(r.mContactPointOn2) - cen);
@@ -2432,16 +2449,14 @@ struct PhysicsWorld::VehicleImpl {
                 }
                 if (floor) continue;      // (a contact from above - the car on a floor - stays: it carries it)
                 JPH::Vec3 nn = n;
-                if (!seam_fix(r, nn)) continue;
-                ++taken;
                 cage_car::Contact c;
+                c.ground=r.mBodyID2!=v->obstacles;
+                if (!seam_fix(r, nn, c)) continue;
+                ++taken;
                 c.p = glm::vec3(float(r.mContactPointOn1.GetX()), float(r.mContactPointOn1.GetY()), float(r.mContactPointOn1.GetZ()));
                 c.q = glm::vec3(float(r.mContactPointOn2.GetX()), float(r.mContactPointOn2.GetY()), float(r.mContactPointOn2.GetZ()));
                 c.n = glm::vec3(nn.GetX(), nn.GetY(), nn.GetZ());
-                // (a rail or a wall: the car slides along it - as the rigid car did, friction 0.03)
-                c.friction = r.mBodyID2 == v->obstacles ? 0.05f : 0.5f;
                 c.depth = r.mPenetrationDepth;
-                c.ground = r.mBodyID2 != v->obstacles;
                 // A separated hull can see the edge of a terrain triangle
                 // as a standing face. Use the actual track below the hull,
                 // keeping speculative contacts for landings and all rails.
@@ -3063,8 +3078,9 @@ void PhysicsWorld::vehicle_set_obstacles(const OrientedBox* boxes, size_t count)
     for (size_t i = 0; i < count; ++i) {
         const OrientedBox& b = boxes[i];
         const JPH::Vec3 he(std::max(b.half_extents.x, 0.03f), std::max(b.half_extents.y, 0.03f), std::max(b.half_extents.z, 0.03f));
-        cs.AddShape(JPH::Vec3(b.center.x, b.center.y, b.center.z), JPH::Quat::sRotation(JPH::Vec3::sAxisY(), b.yaw),
-                    new JPH::BoxShape(he, std::min(0.02f, 0.5f * std::min({ he.GetX(), he.GetY(), he.GetZ() }))));
+        auto* leaf=new JPH::BoxShape(he, std::min(0.02f, 0.5f * std::min({ he.GetX(), he.GetY(), he.GetZ() })));
+        leaf->SetUserData(uint64_t(b.material));
+        cs.AddShape(JPH::Vec3(b.center.x, b.center.y, b.center.z), JPH::Quat::sRotation(JPH::Vec3::sAxisY(), b.yaw),leaf);
     }
     JPH::ShapeSettings::ShapeResult sr = cs.Create();
     if (sr.HasError()) { log::errorf("[jolt] vehicle obstacles: %s", sr.GetError().c_str()); return; }

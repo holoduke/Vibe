@@ -121,10 +121,19 @@ void main() {
     vec4 ai = arch[a];
     vec3 c = I.pos_scale.xyz + vec3(0.0, ai.y * s * ysq, 0.0);
     float r = ai.x * s * max(ysq, 1.0) + 0.6;
-    float d = distance(c, pc.cam.xyz);
+    vec3 delta = c - pc.cam.xyz;
+    float distance2 = dot(delta, delta);
     // Far trees are drawn larger (veg.vert veg_far_grow - keep in step): each stands for the
     // ones the distance has thinned out round it (veg_stream.cpp).
     bool tree = ai.z > 0.5 && ai.w < 1.5;
+    // The soft tree fade uses the pre-growth centre and reaches zero
+    // at the far plane, even when the enlarged crown crosses it.
+    bool hard_cut = (uint(pc.lod2.z) & 2u) != 0u;
+    float limit = pc.params.y + r;
+    if (tree && !hard_cut) {
+        if (distance2 > pc.params.y * pc.params.y) return;
+    } else if (!tree && distance2 > limit * limit) return;
+    float d = sqrt(distance2);
     if (tree) {
         float g = veg_tree_growth(d);
         c.y = I.pos_scale.y + ai.y * s * ysq * g;
@@ -133,7 +142,7 @@ void main() {
 
     for (int p = 0; p < 6; ++p)
         if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
-    if (d > pc.params.y + r) return;
+    if (tree && hard_cut && d > pc.params.y + r) return;
     float px = r / max(d, 0.1) * pc.cam.w * pc.params.z;
     // No line where the trees end: every plant has its own number, and over the last fifth of
     // the draw distance, and as a plant shrinks toward a pixel, fewer and fewer of them stay
@@ -145,7 +154,7 @@ void main() {
     // the wood thins tree by tree instead of a cell's share of trees coming and going together.
     float keep = veg_keep_number(I.pos_scale, I.rot_arch_phase.z);
     float presence = 1.0;
-    if ((uint(pc.lod2.z) & 2u) != 0u) {
+    if (hard_cut) {
         if (px < 0.9 + 0.7 * keep) return;
         if (keep < smoothstep(0.8 * pc.params.y, pc.params.y, d)) return;
     } else {

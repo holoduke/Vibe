@@ -10,14 +10,14 @@ void main() {
     if (t.x >= int(pc.p.x) || t.y >= int(pc.p.y)) return;
     vec2 best = vec2(0.0);
     float bl = 0.0;
-    float wheels = 0.0;
+    float guard = 0.0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x) {
             vec3 tile = texelFetch(u_tile, clamp(t + ivec2(x, y), ivec2(0), ivec2(pc.p.xy) - 1), 0).xyz;
             vec2 v = tile.xy;
-            wheels = max(wheels, tile.z);
+            guard = max(guard, tile.z);
             float l = dot(v, v);
             if (l > bl) { bl = l; best = v; }
         }
-    imageStore(o_neigh, t, vec4(best, wheels, 0.0));
+    imageStore(o_neigh, t, vec4(best, guard, 0.0));
 }

@@ -56,6 +56,7 @@ struct Solid {
     glm::vec3 vel{0.0f};
     uint32_t  key = 0;
     bool fixed = false;
+    ObstacleMaterial material = ObstacleMaterial::Concrete;
 };
 
 // The cage's points that are inside another car's box: each is a contact with the box's nearest side face (or its
@@ -93,6 +94,7 @@ inline void car_contacts(const cage_car::Car& car, const Solid* solids, size_t n
             cage_car::Contact ct;
             ct.p = p; ct.q = o + R * ql + S.vel * dt; ct.n = R * nl;
             ct.friction = 0.2f; ct.other = S.fixed ? 0u:S.key + 1u; ct.ground = false; ct.depth = best;
+            if (S.fixed) ct.obstacle(.5f*(S.hi-S.lo),S.material);
             out.push_back(ct);
         }
     }
