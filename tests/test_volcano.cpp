@@ -221,6 +221,35 @@ TEST_CASE("Bruna Lookout: the parking paint includes accessible bays and both di
     CHECK(accessible==2);
 }
 
+TEST_CASE("Bruna: the pass is cut into a continuous hillside", "[volcano]") {
+    const auto& road=volcano::route();
+    REQUIRE(!road.empty());
+    int climbing=0, hillside=0;
+    float worst_drop=0, steepest=0;
+    for (size_t i=1;i+1<road.size();++i) {
+        const auto& p=road[i];
+        if (p.y<150.f) continue; // Below the switchbacks the pass crosses the flat apron.
+        const auto along=road[i+1]-road[i-1];
+        const float span=std::hypot(along.x,along.z);
+        REQUIRE(span>0);
+        const auto bank=[&](float d) {
+            return volcano::sample(p.x+d*along.z/span,p.z-d*along.x/span).height-p.y;
+        };
+        // Most sections have a high side and a low side. A bend can
+        // cross a spur, but the road must never stand on a narrow pedestal.
+        const float left=bank(-24), right=bank(24);
+        ++climbing;
+        if (std::max(left,right)>2.f && std::min(left,right)<-2.f) ++hillside;
+        worst_drop=std::max(worst_drop,-std::max(left,right));
+        for (int d=-33;d<=27;d+=3)
+            steepest=std::max(steepest,std::abs(bank(d+6)-bank(d))/6.f);
+    }
+    CAPTURE(climbing,hillside,worst_drop,steepest);
+    CHECK(hillside>climbing*.85f);
+    CHECK(worst_drop<5.f);
+    CHECK(steepest<2.5f);
+}
+
 TEST_CASE("Bruna: asphalt is continuous from the ring road to the summit turnaround", "[volcano]") {
     REQUIRE(!volcano::route().empty());
     float px=0,pz=0,prev=0,length=0,max_grade=0,max_error=0,edge_error=0;

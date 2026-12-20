@@ -15,6 +15,14 @@ Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Ke
 
 The `[volcano]` tests check the crater, water datum, road continuity, grades and crossfall. With the vehicle test driver, `VIBE_TEST_DRIVE=road:bruna:9:2387:2411` follows a bend starting at survey point 2387. The arguments are target speed in metres per second, first station and exclusive end station.
 
+## Bruna pass
+
+The [terrain generator](../../tools/volcano/Bruna.cs) narrows the middle of the cone while holding the rim, ring road and lookout at their original elevations. The pass follows the same bends, recessed by up to 8 m below the new contour profile. The 1.8% crossfall drains toward both shoulders.
+
+During the bake, the pavement, rail footings, parking terrace and turnaround fix the height of the ground. Between them a screened Laplace solve balances the surrounding terrain against the four neighbouring heights at each grid point. This gives adjacent switchbacks a continuous slope. The influence fades toward the crater lip and the outer edge of the grading area. Small gullies and rock ridges return beyond the shoulders. The game loads the finished field.
+
+After changing the grade, rerun `tools/volcano/make_lookout.py` in the modelling tool so the rocks and their collision boxes follow the new ground. The `[volcano]` tests sample cross-sections along the climb to catch steep banks and unsupported road edges.
+
 ## Lava rock on Bruna
 
 The [outcrop stream](../../src/engine/vk_engine/places/objects.cpp) uses [Bruna’s lava distribution](../../src/engine/bruna_rocks.h) above 110 m on the survey. Noise stretched radially from the vent concentrates blocks in broken bands down the flanks. An existing outcrop can anchor a group. Each 5 m ground cell belongs to the 32 m streaming cell containing its centre, including when a fragment lands across a boundary. The stream shares the ten boulder meshes, their detail levels and the 200 m loading radius with the ordinary outcrops.

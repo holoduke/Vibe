@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Bruna pass](systems/terrain.md#bruna-pass) describes the continuous slope between switchbacks and how the terrain bake keeps the crater and parking terrace in place.
 - 2026-12-20. [Lava rock on Bruna](systems/terrain.md#lava-rock-on-bruna) covers the broken bands of basalt, fragment placement and road clearance.
 - 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
 - 2026-12-20. [Bruna Lookout](systems/terrain.md#bruna-lookout) covers the east hairpin, parking terrace, volcanic beds and tyre effects on the pass.

@@ -11,7 +11,7 @@ public static class Bruna
 {
     const int N = 2305, Step = 3, Tile = 1024;
     const double X = -3064.635, Z = 2984.268, Left = -7140, Top = 108;
-    const int Legs = 17;
+    const int Legs = 17, LookoutTurn = 15;
     static double Sat(double t) { return Math.Max(0, Math.Min(1,t)); }
     static double Ease(double t) { t = Sat(t); return t*t*(3-2*t); }
     static double Mix(double x,double y,double t) { return x+(y-x)*t; }
@@ -34,7 +34,15 @@ public static class Bruna
     }
     static double Profile(double s) {
         // Steeper young summit above a long concave apron of older flows.
-        return 66+1926*Math.Pow(Math.Max(0,1-s),1.22);
+        // Pull the middle contours inward, keeping the crater, lookout
+        // and toe at their surveyed elevations.
+        double waist=Math.Sin(Math.PI*Sat((s-S(LookoutTurn))/(S(0)-S(LookoutTurn))));
+        return 66+1926*Math.Pow(Math.Max(0,1-s),1.22)-85*waist*waist;
+    }
+    static double RoadBed(int turn) {
+        double s=S(turn);
+        // Recess the carriageway into the flank. Ease to the fixed tie-ins.
+        return Profile(s)-8*Ease((S(0)-s)/.14)*Ease((s-S(LookoutTurn))/.11);
     }
     struct P {
         public double x,z,h;
@@ -72,12 +80,13 @@ public static class Bruna
         for(int i=0;i<=Legs;i++){
             double a=Turn(i), s=S(i), sign=i%2==0?1:-1;
             double da=dr*(Radius(a)-220)/Mix(220,Radius(a),s);
-            if(i==Legs) { Polar(a,s,Profile(s));break; }
+            double bed=RoadBed(i);
+            if(i==Legs) { Polar(a,s,bed);break; }
             for(int j=0;j<52;j++){
                 double w=j*Math.PI/52;
-                Polar(a+sign*da*Math.Sin(w),s+dr*Math.Cos(w),Profile(s)-3*Math.Cos(w));
+                Polar(a+sign*da*Math.Sin(w),s+dr*Math.Cos(w),bed-3*Math.Cos(w));
             }
-            double a1=Turn(i+1), s1=S(i+1), last=i+1==Legs?0:dr;
+            double a1=Turn(i+1), s1=S(i+1), last=i+1==Legs?0:dr, nextBed=RoadBed(i+1);
             // Keep the rise per metre even on the changing radius.
             int start=route.Count;
             double len=0;
@@ -92,8 +101,8 @@ public static class Bruna
                 P b=route[start+j];
                 double t=d/len;
                 // Shallow entry and exit on the tight bends.
-                b.h=Mix(Profile(s)+3,Profile(s1)-(last>0?3:0),t-.048*Math.Sin(2*Math.PI*t));
-                if(i==Legs-1) b.h=Mix(b.h,Profile(s1),Ease((96-(len-d))/80));
+                b.h=Mix(bed+3,nextBed-(last>0?3:0),t-.048*Math.Sin(2*Math.PI*t));
+                if(i==Legs-1) b.h=Mix(b.h,nextBed,Ease((96-(len-d))/80));
                 route[start+j]=b;
             }
         }
@@ -104,14 +113,19 @@ public static class Bruna
         double u=Math.Sqrt(x*x+z*z)/r;
         return h*Ease((1-u)/.86)*(1-.32*Ease((.23-u)/.13));
     }
-    static void Mountain(double x,double z,out double height,out double weight){
+    static void Mountain(double x,double z,double distance,out double height,out double weight,
+                         out double relief,out double rimDistance){
+        relief=0;
         double r=Math.Sqrt(x*x+z*z), a=Math.Atan2(z,x);
         double u=Noise(x*.0029,z*.0029,84)-.5, v=Noise(x*.009,z*.009,34)-.5;
         double lip=216+14*Math.Sin(3*a+.45)+12*Math.Sin(5*a)+5*Math.Sin(11*a)+v*15;
-        double s=(r-lip)/(Radius(a)-lip);
+        rimDistance=r-lip;
+        double s=rimDistance/(Radius(a)-lip);
         double k=s+Ease(s*4)*(.085*u+.025*v+.019*Math.Sin(9*a+2*s));
         weight = Ease((1-k)/.19);
-        if(weight<=0){height=0;return;}
+        // Continue the toe under the approach where the road extends
+        // past the original survey. Zero outside the grading stencil.
+        if(weight<=0){height=distance<Reach+Step*2?66:0;return;}
         double stone=0, amp=6.0;
         for(int j=0;j<5;j++){
             double f=(1<<j)/56.0;
@@ -156,6 +170,35 @@ public static class Bruna
             // Collapse scar cuts the western flank. Two remnant cones lie outside it.
             height-=e*198*Ease((Math.Cos(a-3.05)-.947)/.053)*Ease(s/.26);
             height+=Cone(x+2010,z+703,505,197)+Cone(x+1163,z-1990,439,145)+Cone(x-960,z+1128,236,64);
+            // The pass follows the older cone. Keep the big post-eruption
+            // spurs off it and restore the small ribs and gullies after grading.
+            if(distance<Reach){
+                double flank=Ease(rimDistance/60)*Ease((Reach-distance)/(Reach-65));
+                double contour=Profile((r-220)/(Radius(a)-220));
+                height=Mix(height,contour,.86*flank);
+                relief=flank*Ease((distance-8)/(23+16*fan))*
+                       (.43*stone+e*(13*ridge-channel*(1.6+3*fan)));
+            }
+        }
+    }
+    // Solve the whole road corridor together. Each free sample follows the
+    // mean of its neighbours with a weak pull toward the eroded mountain.
+    // Two nearby switchbacks thus share a slope, even at their bisector.
+    const int Reach=213;
+    static void Grade(float[] h,float[] influence){
+        var source=new float[h.Length];
+        for(int i=0;i<h.Length;i++) source[i]=h[i]*(1-influence[i]);
+        // Successive over-relaxation, in a fixed order for reproducible bakes.
+        for(int pass=0;pass<240;pass++){
+            float change=0;
+            for(int i=N+1;i<h.Length-N-1;i++){
+                if(influence[i]==0) continue;
+                float mean=.25f*(h[i-N]+h[i+N]+h[i-1]+h[i+1]);
+                float delta=source[i]+mean*influence[i]-h[i];
+                h[i]+=1.86f*delta;
+                change=Math.Max(change,Math.Abs(delta));
+            }
+            if(change<.001f) break;
         }
     }
     // R,G: big-endian height in 1/32 m, B: distance to the centreline
@@ -164,7 +207,9 @@ public static class Bruna
         Road();
         double len=0,grade=0,next=0;
         var d=new float[N*N]; var road=new float[N*N];
-        for(int i=0;i<d.Length;i++) d[i]=99;
+        // Allow for the wider turnaround at the end of the survey.
+        const int radius=(Reach+12)/Step+1;
+        for(int i=0;i<d.Length;i++) d[i]=Reach+12;
         using(var path=new StreamWriter(Path.Combine(folder,"bruna.route"))){
             for(int i=0;i<route.Count;i++){
                 P p=route[i], q=route[Math.Min(i+1,route.Count-1)];
@@ -176,8 +221,8 @@ public static class Bruna
                 if(l>.001) grade=Math.Max(grade,Math.Abs(q.h-p.h)/l);
                 len+=l;
                 int cx=(int)((p.x-Left)/Step),cz=(int)((p.z-Top)/Step);
-                for(int iz=Math.Max(0,cz-17);iz<=Math.Min(N-1,cz+17);iz++)
-                for(int ix=Math.Max(0,cx-17);ix<=Math.Min(N-1,cx+17);ix++){
+                for(int iz=Math.Max(0,cz-radius);iz<=Math.Min(N-1,cz+radius);iz++)
+                for(int ix=Math.Max(0,cx-radius);ix<=Math.Min(N-1,cx+radius);ix++){
                     int idx=iz*N+ix;
                     double dx=Left+ix*Step-p.x,dz=Top+iz*Step-p.z;
                     double t=l<.001?0:Sat((dx*(q.x-p.x)+dz*(q.z-p.z))/(l*l));
@@ -192,26 +237,22 @@ public static class Bruna
         P last=route[route.Count-1];
         Console.WriteLine("Road {0:F0} m. Max grade {1:F3}. Ends {2:F1} {3:F1} {4:F1}",len,grade,last.x,last.h,last.z);
         byte[] field=new byte[N*N*4];
+        var ground=new float[N*N];
+        var detail=new float[N*N];
+        var influence=new float[N*N];
         Parallel.For(0,N,iz=>{
             for(int ix=0;ix<N;ix++){
                 int idx=iz*N+ix;
                 double x=Left+ix*Step,z=Top+iz*Step,h,w;
-                Mountain(x-X,z-Z,out h,out w);
                 double m=d[idx];
                 // A level turnaround below the rim. Take a crown off the road to drain rain.
                 double turn=Math.Sqrt((x-last.x)*(x-last.x)+(z-last.z)*(z-last.z));
                 double width=Math.Min(m,Math.Max(0,turn-10));
-                if(width<46){
-                    double wt=Ease((46-width)/37);
-                    double deck=road[idx]-.018*Math.Min(width,6);
-                    double opacity=Mix(w,1,wt);
-                    h=Mix(h,deck,wt/Math.Max(opacity,.00001));
-                    w=opacity;
-                }
-                // Bruna Belvedere, below the eastern hairpin. Cut and fill
-                // the same surface the tyres and the ray marcher sample.
+                double deck=road[idx]-.018*Math.Min(width,6);
+                // The parking terrace and turning area are constraints on
+                // the same hillside, including the downhill side of the lot.
                 double east=x+2520, south=Math.Abs(z-3195);
-                if(east>-28 && east<58 && south<65){
+                if(Math.Abs(east)<Reach+36 && south<Reach+36){
                     double dx=Math.Abs(east-2)-9, dz=south-19;
                     double edge=Math.Sqrt(Math.Pow(Math.Max(0,dx),2)+Math.Pow(Math.Max(0,dz),2))
                                +Math.Min(Math.Max(dx,dz),0)-3;
@@ -220,15 +261,36 @@ public static class Bruna
                     double mouth=Math.Max(Math.Max(-24-east,east+6),south-5-3*Ease((-east-12)/8));
                     double apron=Math.Min(edge,mouth);
                     double blend=Ease((34-edge)/31)*Ease((m-5.3)/5.5)*Ease((east+26)/12);
-                    h=Mix(h,1673.125,blend);
+                    deck=Mix(deck,1673.125,blend);
                     width=Math.Min(width,Math.Max(0,apron+4.625));
                 }
-                int elev=(int)Math.Round(Math.Max(0,Math.Min(2047,h))*32);
-                field[4*idx]=(byte)(elev>>8); field[4*idx+1]=(byte)elev;
+                double relief,rimDistance;
+                Mountain(x-X,z-Z,width,out h,out w,out relief,out rimDistance);
+                detail[idx]=(float)relief;
+                if(width<Reach){
+                    // Fix the pavement and rail footings. A fractional cell
+                    // at the shoulder rounds the break into the cut bank.
+                    double free=Sat((width-6.8)/Step);
+                    // Broaden the spur supporting the lookout. Let the
+                    // last switchback cut right up to the irregular rim.
+                    double spur=Math.Sqrt((east-45)*(east-45)+1.4*south*south);
+                    h+=64*Ease((170-spur)/108);
+                    double scale=44*Ease((Reach-width)/(Reach-76))*Ease(rimDistance/24);
+                    double a=4*scale*scale/(4*scale*scale+Step*Step);
+                    influence[idx]=(float)(free*a);
+                    h=Mix(deck,h,free*(1-a)/(1-free*a));
+                    w=Mix(w,1,Ease((150-width)/126));
+                }
+                ground[idx]=(float)h;
                 field[4*idx+2]=(byte)Math.Min(255,Math.Round(8*width));
                 field[4*idx+3]=Byte(w);
             }
         });
+        Grade(ground,influence);
+        for(int i=0;i<ground.Length;i++){
+            int elev=(int)Math.Round(Math.Max(0,Math.Min(2047,ground[i]+detail[i]))*32);
+            field[4*i]=(byte)(elev>>8); field[4*i+1]=(byte)elev;
+        }
         return field;
     }
     // Tileable lava clinker. Warped Voronoi joint distance,
