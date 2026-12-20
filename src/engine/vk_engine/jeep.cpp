@@ -2253,6 +2253,13 @@ bool VulkanEngine::jeep_enter(int selected) {
     return true;
 }
 
+// Grip, skid marks and tyre spray must agree on ground-level asphalt.
+// Bruna's road and parking apron are baked into the natural height.
+static bool paved_contact(glm::vec3 g, float ground) {
+    return northbank::on_pavement(g.x,g.z) || g.y>ground+.15f ||
+           (globe::current().home && volcano::sample(g.x,g.z).road<volcano::half_width);
+}
+
 // Before the physics ticks: the driver's controls to the vehicle.
 void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     cage_car::set_body_grip(rt_.car_body_grip);      // (the settings key car_body_grip, read live: the car body's own grip on the ground - engine/cage_car.h)
@@ -3026,8 +3033,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 // (a DIRT road - highway::on_dirt, the quarry's haul road - is compacted earth: it grips and rolls as
                 //  rock does, kind 4, and is not "road": dust, no squeal, ruts for skid marks - below)
                 const bool dirt = highway::on_dirt(g.x, g.z);
-                const bool hard = !dirt && (northbank::on_pavement(g.x,g.z) || g.y > nat + 0.15f ||
-                    (globe::current().home && volcano::sample(g.x,g.z).road < volcano::half_width));
+                const bool hard = !dirt && paved_contact(g,nat);
                 if (dirt) kind = 4;
                 else if (!hard) {
                     gravel=northbank::gravel_at(g.x,g.z);
@@ -3848,7 +3854,8 @@ void VulkanEngine::jeep_marks(JeepState& J, float dt) {
         if (J.st.wheel_contact[w]) k = std::max(glm::smoothstep(0.19f, 0.34f, ang) * glm::smoothstep(1.2f, 2.5f, v_lat), glm::smoothstep(2.2f, 7.0f, slip));
         J.tyre_scrub[w] = k;
         const glm::vec3 g = c - up * (radius - 0.035f);
-        const bool hard = !highway::on_dirt(g.x, g.z) && (northbank::on_pavement(g.x,g.z) || g.y > world_ground_height(g.x, g.z, rt_.water_level, 9) + 0.15f);
+        const bool hard = !highway::on_dirt(g.x,g.z) &&
+                          paved_contact(g,world_ground_height(g.x,g.z,rt_.water_level,9));
         if (hard) J.squeal = std::max(J.squeal, glm::smoothstep(0.12f, 0.7f, k));
         // (the GPU decal store's tyre marks - gpu_decals.cpp: rubber on a hard surface, a rut off it;
         //  while it draws them the strips below are not drawn - jeep_fx)

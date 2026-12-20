@@ -118,12 +118,19 @@ public static class Bruna
             stone+=amp*(2*Noise(x*f,z*f,12+j)-1); amp*=.51;
         }
         double ridge=0;
+        // Broad spurs diverge from the upper cone. Break the fine radial
+        // ribs into shorter branches and scree fans on the older apron.
         double b=a+.085*Math.Sin(s*6+3*a)+u*.074+v*.028;
+        double fan=Noise((x+180*u)/185,(z+153*v)/185,147);
+        double bend=b+.085*(fan-.5)*Ease(s/.55);
         for(int j=0;j<4;j++){
             double w=(12<<j);
-            double c=Noise(Math.Cos(b)*w+s*2,Math.Sin(b)*w+s*6,j+56);
+            double az=Mix(b,bend,j/3.0);
+            double c=Noise(Math.Cos(az)*w+s*(2+3*j),Math.Sin(az)*w+s*(6+4*j),j+56);
             ridge+=(.39-Math.Abs(c*2-1))/(1<<j);
         }
+        double ravine=Noise((x+102*u+40*v)/95,(z+86*fan)/95,148);
+        double channel=Ease((.21-Math.Abs(ravine-.47))/.18);
         double crown=1990+13*Math.Sin(3*a-1.8)+10*Math.Sin(7*a+.3)+6*Math.Cos(13*a)+stone;
         if(s<0){
             // A broken crater rim, a talus bench and a younger vent on the northwestern floor.
@@ -145,7 +152,7 @@ public static class Bruna
         } else {
             double e=Ease(s/.14)*(1-Ease((s-.58)/.44));
             height=Profile(k)+(crown-1992)*(1-Ease(s/.11))+stone*Ease(s/.11)
-                +e*(ridge*47+27*Math.Sin(6*b+2*s)+13*v);
+                +e*(ridge*(23+17*fan)+27*Math.Sin(6*b+2*s)+13*v+18*(fan-.5)-channel*(5+12*fan));
             // Collapse scar cuts the western flank. Two remnant cones lie outside it.
             height-=e*198*Ease((Math.Cos(a-3.05)-.947)/.053)*Ease(s/.26);
             height+=Cone(x+2010,z+703,505,197)+Cone(x+1163,z-1990,439,145)+Cone(x-960,z+1128,236,64);
@@ -200,6 +207,21 @@ public static class Bruna
                     double opacity=Mix(w,1,wt);
                     h=Mix(h,deck,wt/Math.Max(opacity,.00001));
                     w=opacity;
+                }
+                // Bruna Belvedere, below the eastern hairpin. Cut and fill
+                // the same surface the tyres and the ray marcher sample.
+                double east=x+2520, south=Math.Abs(z-3195);
+                if(east>-28 && east<58 && south<65){
+                    double dx=Math.Abs(east-2)-9, dz=south-19;
+                    double edge=Math.Sqrt(Math.Pow(Math.Max(0,dx),2)+Math.Pow(Math.Max(0,dz),2))
+                               +Math.Min(Math.Max(dx,dz),0)-3;
+                    // Flare the throat at the bend. Preserve the surveyed
+                    // crown, then transition onto the level shelf.
+                    double mouth=Math.Max(Math.Max(-24-east,east+6),south-5-3*Ease((-east-12)/8));
+                    double apron=Math.Min(edge,mouth);
+                    double blend=Ease((34-edge)/31)*Ease((m-5.3)/5.5)*Ease((east+26)/12);
+                    h=Mix(h,1673.125,blend);
+                    width=Math.Min(width,Math.Max(0,apron+4.625));
                 }
                 int elev=(int)Math.Round(Math.Max(0,Math.Min(2047,h))*32);
                 field[4*idx]=(byte)(elev>>8); field[4*idx+1]=(byte)elev;

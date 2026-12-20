@@ -833,6 +833,10 @@ const std::vector<PassRun>& pass_runs() {
                     const auto n0=normal(j)*side,n1=normal(j+1)*side;
                     const auto n=glm::normalize(n0+n1);
                     const auto mid=.5f*(road[j]+road[j+1]);
+                    // Leave the flared entrance of the Bruna overlook open,
+                    // including the collision boxes provided before streaming.
+                    const auto rail=mid+5.47f*n;
+                    if (rail.x>-2542.f && rail.x<-2534.f && std::abs(rail.z-3195.f)<11.f) continue;
                     const auto drop=mid+26.f*n;
                     if (volcano::sample(drop.x,drop.z).height>mid.y-3.f &&
                         glm::dot(normal(j+2)-normal(j-2),glm::normalize(road[j+1]-road[j]))*side<.38f) continue;

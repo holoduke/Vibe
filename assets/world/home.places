@@ -40,6 +40,12 @@ place home_tile               # the 2 km round the castle: it has its own planti
   shape rect -1000 -1000 1000 1000
   clear trees 0
 
+place bruna_lookout           # upper east hairpin, ground baked into bruna.vgeo
+  shape rect -2540 3172 -2505 3218
+  at -2520 1673.125 3195
+  clear rocks 5
+  clear props 2
+
 place castle                  # the castle on its rock, at the origin
   shape disc 0 0 95
   clear rocks 0

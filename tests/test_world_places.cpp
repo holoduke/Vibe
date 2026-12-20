@@ -109,6 +109,8 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    // Mount Bruna's parking terrace, including the rock and query margins.
+    if (x>=-2557 && x<=-2488 && z>=3155 && z<=3235) return true;
     // West Court and the 34 m transition from the hotel terrace to the west slope.
     if (x >= 1492 && x <= 1720 && z >= 3990 && z <= 4202) return true;
     // Gannet Rock and the surrounding 166 m vegetation clearance, added after the legacy rules.

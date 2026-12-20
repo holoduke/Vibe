@@ -1,5 +1,7 @@
 #include "engine/volcano.h"
 #include "engine/terrain.h"
+#include "engine/paint.h"
+#include "engine/resource.h"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>
@@ -33,6 +35,57 @@ TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather int
     CHECK(low>1900);
     CHECK(sample(-930,1360).weight==0.f); // Westvale yard
     CHECK(sample(0,0).weight==0.f);
+}
+
+TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the rim", "[volcano][places]") {
+    constexpr float x=-2520, z=3195, deck=1673.125f;
+    const auto& survey=volcano::route();
+    REQUIRE(survey.size()>3528);
+    CHECK(survey.back().y>deck+200.f);
+    CHECK(std::abs(survey[3527].x-(x-24.f))<1.f);
+    // Both sides of the entry, including the space swept by the tyres.
+    for (float v : {-3.6f,-1.8f,0.f,1.8f,3.6f}) {
+        float prev=world_ground_height(x-24,z+v,20.9f,9);
+        for (int i=1;i<=48;++i) {
+            const float px=x-24.f+i*.5f;
+            const auto s=volcano::sample(px,z+v);
+            CAPTURE(px,v,s.road,s.height);
+            REQUIRE(s.road<volcano::half_width);
+            const float h=world_ground_height(px,z+v,20.9f,9);
+            REQUIRE(std::abs(h-prev)<.067f);
+            prev=h;
+        }
+    }
+    for (int v=-20;v<=20;++v) for (int u=-9;u<=13;++u) {
+        const auto s=volcano::sample(x+u,z+v);
+        CAPTURE(u,v,s.height,s.road);
+        REQUIRE(std::abs(s.height-deck)<.025f);
+        REQUIRE(s.weight==1.f);
+        if (std::abs(v)<=17 && u<=9) REQUIRE(s.road<volcano::half_width);
+    }
+}
+
+TEST_CASE("Bruna Lookout: the parking paint includes accessible bays and both directions", "[volcano][places]") {
+    const auto src=res::read("asset:places/bruna_lookout/lookout.paint");
+    REQUIRE(src.ok);
+    paint::File file;
+    std::string err;
+    const bool valid=paint::parse(src.text(),file,&err);
+    INFO(err);
+    REQUIRE(valid);
+    int arrows=0,accessible=0;
+    float east=0;
+    for (const auto& item:file.items) {
+        if (item.kind==paint::Kind::kArrow) {
+            ++arrows;
+            east+=std::sin(item.yaw);
+            CHECK(std::abs(std::sin(item.yaw))>.99f);
+        }
+        if (item.kind==paint::Kind::kSymbol && item.sub==int(paint::Symbol::kWheelchair)) ++accessible;
+    }
+    CHECK(arrows==2);
+    CHECK(std::abs(east)<.001f);
+    CHECK(accessible==2);
 }
 
 TEST_CASE("Bruna: asphalt is continuous from the ring road to the summit turnaround", "[volcano]") {

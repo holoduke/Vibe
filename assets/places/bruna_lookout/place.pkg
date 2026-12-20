@@ -1,0 +1,30 @@
+vibe-place 2
+id bruna_lookout
+version 1
+stream far distant.mesh read 2700 free 3000
+stream base lookout.mesh read 720 free 880
+stream detail fittings.mesh read 330 free 385
+level near in 225 out 265 draw base:* detail:* cars
+level middle in 565 out 655 draw base:* carboxes
+level far draw far:*
+parked take 0.34 0.45 with base within 165 205
+col lookout.col
+paint lookout.paint
+material ivory -1 0.87 0.83 0.71 glow 0.19 0.19 0.16 night lamp 0 1
+material gold -1 0.91 0.52 0.12 glow 0.12 0.07 0.02 night lamp 0 1
+material blue -1 0.025 0.12 0.54
+material pine -1 0.025 0.076 0.081
+material iron -5 0.095 0.108 0.117
+material zinc -5 0.52 0.53 0.52
+material lens -5 0.041 0.086 0.105
+material lamp -1 1 0.88 0.67 glow 3 2.33 1.62
+material amber -1 0.91 0.50 0.09
+material basalt 24 0.145 0.14 0.14 tile 0.52
+material lava 24 0.205 0.19 0.18 tile 0.71
+material slate 24 0.307 0.287 0.266 tile 0.83
+material mortar 24 0.105 0.096 0.091 tile 1.51
+material umber 24 0.38 0.27 0.216 tile 1.39
+material cap 24 0.64 0.586 0.50 tile 1.60
+material kerb 24 0.86 0.83 0.74 tile 1.33
+material paver 24 0.52 0.48 0.43 tile 2.64
+material oak 26 0.62 0.311 0.116 tile 1.5

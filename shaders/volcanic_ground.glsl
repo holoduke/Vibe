@@ -19,11 +19,20 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     // ravines from the vent, with fine grey ash collecting on benches.
     float oxidation = smoothstep(.39,.66,farRock.g*.56+midRock.g*.44);
     float ash = smoothstep(.63,.98,n.y)*(.24+.67*farRock.r);
-    float beds = sin(p.y*.59+9.*midRock.r+4.*sin(.037*p.y));
-    vec3 stone = mix(vec3(.053,.049,.048),vec3(.183,.082,.046),oxidation);
-    stone = mix(stone,vec3(.177,.159,.138),ash);
-    stone *= (.59+.59*midRock.r+.36*farRock.r+.08*beds)*
+    // Buried flows crop out in uneven beds across the steep faces.
+    // Sample along the beds, breaking them up on the fractured edges.
+    vec2 bedding = vec2(dot(d,vec2(.72,.39)),p.y+.031*d.x-.022*d.y);
+    vec4 strata = brunaRock(bedding*vec2(.34,1.3)+vec2(21.,8.)*midRock.rg,92.,t);
+    float face = 1.-smoothstep(.48,.91,n.y);
+    float basalt = face*smoothstep(.43,.69,strata.r+.13*midRock.a);
+    float cinder = smoothstep(.47,.73,.60*midRock.r+.40*farRock.b);
+    vec3 stone = mix(vec3(.058,.055,.057),vec3(.163,.088,.054),oxidation);
+    stone = mix(stone,vec3(.185,.16,.133),ash*(.77+.33*cinder));
+    stone = mix(stone,vec3(.050,.048,.051),basalt*.67);
+    stone *= (.56+.62*midRock.r+.38*farRock.r+face*(strata.g-.46)*.51)*
              (.39+.66*chip.r+.39*grain.b+.38*grain.r);
+    // Fissure shadows and bright chipped edges fade with the mip level.
+    stone *= 1.+(.085*grain.r-.21*chip.a-.11*grain.a)*(1.-smoothstep(24.,145.,t));
     float r = length(d);
     float tongue = dot(d/max(1.,r),vec2(-.997,.078))+.024*(midRock.g-.5);
     stone *= 1.-.53*smoothstep(.935,.999,tongue)*smoothstep(196.,485.,r);
@@ -45,6 +54,15 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     float aa = clamp(t*.00095,.025,.75);
     float stripe = 1.-smoothstep(.078,.078+aa,abs(f.y-4.08));
     tar = mix(tar,vec3(.56,.51,.405),stripe*(.46+.47*grain.b)*(.10/(aa+.075)));
+    // The survey distance inside the overlook describes the boundary
+    // of the apron. Keep lane wear and the roadside stripe out of the bays.
+    vec2 lot=p.xz-vec2(-2520.,3195.);
+    if (abs(lot.y)<26. && lot.x>-26. && lot.x<18.) {
+        float entry = smoothstep(-24.,-19.,lot.x)*(1.-smoothstep(6.,10.,abs(lot.y)));
+        float apron = max(entry,smoothstep(-17.,-11.,lot.x));
+        vec3 aggregate=vec3(.081,.082,.084)*(.54+.42*chip.r+.56*grain.b+.15*midRock.g);
+        tar=mix(tar,aggregate,apron);
+    }
     float w = max(smoothstep(0.,.44,f.z)*barren,f.z*edge);
     albedo = mix(albedo,mix(stone,tar,paved),w);
     if (t < 115.) {
