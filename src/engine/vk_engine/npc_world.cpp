@@ -2348,6 +2348,7 @@ void VulkanEngine::npc_pose(float dt) {
                 //  2026-11-26 a third of the time the head of "look_around" was laid over the walk: a
                 //  head turning on a clock of its own over a body that walks on.)
                 if (is("walk_phone")) free_hands = 1;
+                if (is("walk_pockets")) free_hands = 0;
             }
             });
             if (!have(layer_nm)) layer_nm = nullptr;
@@ -2621,7 +2622,8 @@ void VulkanEngine::npc_pose(float dt) {
         //  head back 12 - somebody leaning away from where he goes, the chin in the air. Standing
         //  it was 0.15, which is what levels the head; a walk now gets 0.26.)
         static const float kUp = std::getenv("VIBE_NPC_UPRIGHT") ? float(std::atof(std::getenv("VIBE_NPC_UPRIGHT"))) : 0.26f;
-        in.aim_pitch = run ? 0.12f : kUp * (0.56f + 0.44f * glm::clamp(std::abs(v.speed) / 1.35f, 0.0f, 1.0f));
+        in.aim_pitch = a.unarmed ? anim::pedestrian_pitch(std::abs(v.speed),kUp) :
+            run ? .12f : kUp*(.56f+.44f*glm::clamp(std::abs(v.speed)/1.35f,0.f,1.f));
         if (aims) { in.aim_pitch = s.pitch; in.carry = 0.0f; }
         a.seated = false;
         uint8_t lying_settle = 0;      // (lying: the arms whose hands rest - engine/lying_pose.h)
@@ -2788,6 +2790,11 @@ void VulkanEngine::npc_pose(float dt) {
                 if (bc_group) in.action_mirror = false;      // (a glass, a handshake: the right hand)
             }
             in.action_in_place = loop_walk;
+            if (loop_walk) {
+                in.walk_rate=rate;
+                if (!a.fresh_pose && !kNoLife && a.unarmed && a.lod<=1)
+                    in.action_time=a.npc_phase=a.animator->walk_phase(clip,in.action_mirror,in.action_time,rate,dt);
+            }
             if (loop_seat) {
                 in.action_warp = true; in.action_warp_full = true;
                 in.action_hips = glm::vec3(glm::inverse(rf.model) * glm::vec4(v.pos + glm::vec3(0.0f, 0.10f, 0.0f), 1.0f));
@@ -2999,6 +3006,12 @@ void VulkanEngine::npc_pose(float dt) {
         else if (a.lod < 2 && chr_occl_hidden(a.id)) a.lod = 2;
         in.dt = dt;
         in.variation = who_id;
+        // Keep the movement history when a walker starts, changes pace,
+        // rounds a corner on matched feet, or comes to rest.
+        in.pedestrian_motion = !kNoLife && a.unarmed && !wounded && !reacting && !a.die &&
+            near_[k].car<0 && v.kind==npc::Kind::Person && v.act==npc::Act::None &&
+            (v.pose==npc::Pose::Stand || v.pose==npc::Pose::Walk || v.pose==npc::Pose::Run) &&
+            !(a.dress & kDressEscort) && !tp && !v.item;
         // A loop also owns its transitions through turns and arrivals.
         if (!walk_loop && !kNoLife && a.unarmed && !escaping && !wounded && !reacting && !a.die &&
             near_[k].car < 0 && v.kind == npc::Kind::Person && v.pose == npc::Pose::Walk &&

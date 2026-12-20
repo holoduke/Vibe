@@ -33,6 +33,7 @@
 #include "anim/person_style.h"
 #include "anim/posture.h"
 #include "anim/locomotion_balance.h"
+#include "anim/pedestrian_motion.h"
 #include "anim/runtime.h"
 #include "anim/distant_pose.h"
 #include "anim/seat_extras.h"
@@ -79,6 +80,7 @@ struct AnimationSet {
         "", "kimodo_fall", "kimodo_recover", "kimodo_climb", "kimodo_step", "kimodo_slide"
     };
     ClipId traversal[6] = {-1,-1,-1,-1,-1,-1};
+    WalkCycle walks[4]{}; // shared samples for entering pedestrian walk loops
     ClipId moving_aim[2] = {-1, -1}; // optional player walk and run
     bool init(const AnimAsset& asset, std::string* why = nullptr);
     void build_masks();
@@ -623,6 +625,8 @@ struct CharacterAnimationInput {
     //   round and round and let go for a moment where it wraps.
     // action_mirror: the action clip is played left for right.
     float     individuality = 0.0f;
+    bool pedestrian_motion = false;
+    float walk_rate = 0.f; // positive for a speed-driven in-place walking loop
     WalkStyle walk_style = WalkStyle::Natural;  // civilian locomotion only
     // presence 0 .. 1: standing tall (posture.h upright_turns) - a straight back, an open chest, the shoulders back, the
     //   chin level - on top of whatever is played. The local player in a talk; 0 = as the takes stand.
@@ -764,6 +768,8 @@ public:
     void reset();
     // An action clip's travel from its first frame to `t` seconds (see CharacterAnimationInput::action_clip).
     Transform action_root(ClipId clip, float t) const;
+    // On entry from a matched stride, find the corresponding step of the loop.
+    float walk_phase(ClipId clip, bool mirror, float fallback, float rate, float dt) const;
     void update(const CharacterAnimationInput& in);
 
     std::span<const glm::mat4> model() const { return model_; }       // joint matrices, model space
@@ -1007,6 +1013,10 @@ private:
         glm::quat arm[2][4]{};           // before the hands are fitted to carried objects
         float pace=-1.f, chest=0.f, chest_v=0.f;
         bool following=false;
+        PedestrianMotion change;
+        glm::vec2 feet{};
+        float feet_speed=0.f;
+        bool feet_valid=false, loop=false;
         WalkStyle walk=WalkStyle::Natural;
         float weight=0.f, support=0.f, support_v=0.f;
     } motion_;

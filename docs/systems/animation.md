@@ -48,6 +48,34 @@ The `[transitions]` tests exercise changes of swing axis, variable frame times, 
 clock jumps, interrupted crouches and reversals. On the shipped rig at 120 Hz, peak
 neck speed relative to the hips during the crouch change fell from 7.10 to 1.28 m/s.
 
+## Pedestrian changes of pace
+
+Nearby unarmed NPCs use four short movements from `anim/pedestrian_motion.h`.
+The first step loads the support leg. Acceleration into a run leans the chest
+and folds the elbows. Leaving a run opens the arms to check momentum.
+On arrival the walker braces and settles over the leading heel. A planned
+stop can start the brace up to 0.32 s early. Separate speed thresholds for
+entering and leaving each gait prevent repeated starts in a slow crowd.
+
+Each movement drives spring targets for the torso and arms. An interruption
+keeps the existing offsets and velocities. The motion matcher adjusts the
+hips after fixing both foot targets. In-place walk clips keep their own lower
+body. The hands stay available to the grip solver. Scripted actions, injuries,
+seating, teleports and distant poses clear the movement. The NPC controller
+still owns world position and speed.
+
+At load time `AnimationSet` records 192 samples of fore-aft ankle separation
+and relative height for each of the brisk, relaxed, pockets and phone loops.
+On entry, `walk_phase` compares the last displayed step and its velocity
+with these samples, reversing signs for a mirrored clip. Subsequent frames
+advance the selected clock at the actual walking rate. The final pose blend
+carries the foot correction across changes between matched and looped steps.
+The slower idle blend remains available for stationary conversations.
+
+The `[pedestrian][transitions]` tests exercise both mirror states, a restart
+during braking and full changes of pace on the shipped rig at 30, 60 and
+120 Hz. The tests also check that the hand and hip offsets settle to rest.
+
 ## Pedestrian walks
 
 Ordinary pedestrians have four extra walks selected by their persistent

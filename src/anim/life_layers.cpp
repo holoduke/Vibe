@@ -224,7 +224,13 @@ void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt,
     // Let the neck take up most of the difference to keep the gaze steady.
     const float free=strength*(1.f-smooth01(gest_w_))*(1.f-smooth01(layer_eff_));
     const float turn=.082f*motion_.step.y*free;
-    const float dip=.046f*motion_.step.z*free;
+    const auto& change=motion_.change;
+    const float dip=(.046f*motion_.step.z-change.body.z)*free;
+    if (change.move!=PedestrianMotion::Move::None) {
+        const float roll=1.6f*change.body.y*free;
+        rotate_in_model(rig[Role::Spine],rot_z(roll));
+        rotate_in_model(rig[Role::Neck],rot_z(-.78f*roll));
+    }
     rotate_in_model(rig[Role::Spine1],glm::angleAxis(turn,kY)*rot_x(-dip));
     rotate_in_model(rig[Role::Neck],glm::angleAxis(-.78f*turn,kY)*rot_x(.72f*dip));
 
@@ -275,9 +281,16 @@ void CharacterAnimator::free_motion(const CharacterAnimationInput& in, float dt,
             swing+=personal*space*s*gait.swing*(step-trail);
             bend+=personal*space*(gait.elbow+gait.flex*forward-.22f*s*trail);
         }
-        rotate_in_model(rig[arm],rot_z(-s*spread*w)*rot_x(w*(swing-.36f*bend+s*turn*.63f)));
-        rotate_in_model(rig[elbow],rot_x(w*bend));
-        rotate_in_model(rig[hand],rot_x(-w*(bend*.34f+.004f*s*motion_.rate.x)));
+        // Keep the push and braking poses through a run where the
+        // relaxed swing fades out. A phone, pocket or grip owns its arm.
+        const float move=(in.fidget_arms & (1<<i)) && !(in.hold_hands & (1<<i)) ?
+            free*hang*(1.f-smooth01(hand_pin(i)))*(1.f-wall_[i]) : 0.f;
+        const float flex=move*change.arms.x;
+        const float reach=move*change.arms.y*s*step;
+        rotate_in_model(rig[arm],rot_z(s*(change.arms.z*move-spread*w)) *
+            rot_x(w*(swing-.36f*bend+s*turn*.63f)+reach-.34f*flex));
+        rotate_in_model(rig[elbow],rot_x(w*bend+flex));
+        rotate_in_model(rig[hand],rot_x(-w*(bend*.34f+.004f*s*motion_.rate.x)-.24f*flex));
         // Distal joints settle last. Filter before IK so that picking up
         // a phone never feeds its solved grip into the next arm swing.
         const Role joints[]={i ? Role::RightShoulder : Role::LeftShoulder,arm,elbow,hand};

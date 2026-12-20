@@ -18,6 +18,12 @@ namespace vibe::anim {
 
 namespace {
 
+// Model space keeps this independent of controller travel and heading.
+glm::vec2 ankle_delta(const Rig& rig, std::span<const glm::mat4> model) {
+    const auto d=model[rig[Role::RightFoot]][3]-model[rig[Role::LeftFoot]][3];
+    return {d.z,d.y};
+}
+
 constexpr float kPi = 3.14159265f;
 constexpr float kDipHalflife = 0.13f;      // seconds: how quickly the pelvis gives under a landing and comes back (0.10 until the knees took it, 2026-12-01)
 
@@ -176,6 +182,25 @@ bool AnimationSet::init(const AnimAsset& asset, std::string* why) {
             for (uint32_t f = r.first; f < r.first + r.count; f += 4) ys.push_back(db.info(f).hips_y);
     stand_hips = s.rest_pos[size_t(rt->rig()[Role::Hips])].y;
     if (!ys.empty()) { std::nth_element(ys.begin(), ys.begin() + ptrdiff_t(ys.size() / 2), ys.end()); stand_hips = ys[ys.size() / 2]; }
+    // Cache one small phase lookup per walk, once per animation set.
+    // Mirrored loops use the opposite signed separation.
+    const char* names[]={"walk_brisk","walk_relaxed","walk_pockets","walk_phone"};
+    auto context=rt->create_context(1);
+    std::vector<Transform> local(s.size());
+    std::vector<glm::mat4> model(s.size());
+    for (size_t i=0;i<std::size(walks);++i) {
+        auto& cycle=walks[i];
+        cycle.clip=rt->find_clip(names[i]);
+        if (cycle.clip<0) continue;
+        cycle.duration=rt->clip(cycle.clip).duration;
+        if (!(cycle.duration>.05f)) { cycle.clip=-1; continue; }
+        for (int j=0;j<WalkCycle::count;++j) {
+            rt->sample(*context,0,cycle.clip,cycle.duration*j/WalkCycle::count,local);
+            local[0]=Transform{};
+            rt->local_to_model(*context,local,model);
+            cycle.feet[j]=ankle_delta(rt->rig(),model);
+        }
+    }
     runtime = std::move(rt);
     build_masks();
     return true;
@@ -626,6 +651,20 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     const float exertion=std::clamp(std::max(climb,(speed-3.f)*.2f),0.f,1.f);
     effort_+=(exertion-effort_)*(1.f-std::exp(-dt*(exertion>effort_ ? .55f : .19f)));
     const bool authored = in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips());
+    const bool walk_loop=authored && in.action_in_place && in.walk_rate>0.f && !in.seated;
+    const bool pedestrian=in.pedestrian_motion && (!authored || walk_loop) &&
+        in.lod<=1 && in.grounded && !in.first_person && !in.swimming && !in.aiming &&
+        in.held==HeldItem::None && !in.base_override && in.crouch<.25f && in.dying<=0.f &&
+        in.traffic.weight<=0.f && in.injury.weight<=0.f && in.fall_take<0 &&
+        in.traversal.move==game::Traverse::None && !in.action_warp;
+    const bool change_source=pedestrian && motion_.feet_valid && walk_loop!=motion_.loop;
+    if (pedestrian && !walk_loop && speed>.25f) calm_blend_=0.f;
+    if (pedestrian) {
+        const float support=std::abs(motion_.feet.y)>.014f ? (motion_.feet.y>0.f ? -1.f : 1.f) :
+            std::abs(motion_.feet.x)>.06f ? (motion_.feet.x>0.f ? -1.f : 1.f) :
+            shift_>0.f ? 1.f : -1.f;
+        motion_.change.update(speed,in.stop_in,support,dt);
+    } else motion_.change={};
     // These modes bypass pelvis_and_warp. Do not save an old dip for the next step.
     if ((authored || in.lod >= 3) && (dip_ != 0.f || dip_v_ != 0.f))
         decay_spring(dip_, dip_v_, kDipHalflife, dt);
@@ -757,7 +796,10 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     if (in.fall_take >= 0) fall_layer(in);
     // A CHANGE OF THE LEVEL OF DETAIL (post_): carried over, not popped. (From level 3 there is nothing
     // shown to carry over from.)
-    if (started_ && post_lod_ >= 0 && post_lod_ < 3 && post_lod_ != in.lod && !in.teleported) post_.transition_still(pose_);
+    // A matched walk has foot plants and a stride warp that the loop
+    // doesn't. Carry their final correction across the change of source.
+    if (started_ && post_lod_>=0 && post_lod_<3 && (post_lod_!=in.lod || change_source) && !in.teleported)
+        post_.transition_still(pose_);
     post_.apply(pose_, dt, tuning.lod_halflife, pose_);
     if (post_.active()) rt.local_to_model(*ctx_, pose_, model_);
     post_lod_ = in.lod;
@@ -775,6 +817,14 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         good_model_ = model_;
         have_good_ = true;
     }
+    if (pedestrian) {
+        const auto feet=ankle_delta(rt.rig(),model_);
+        motion_.feet_speed=motion_.feet_valid && dt>1e-4f ?
+            std::clamp((feet.x-motion_.feet.x)/dt,-5.f,5.f) : 0.f;
+        motion_.feet=feet;
+    }
+    motion_.feet_valid=pedestrian;
+    motion_.loop=walk_loop;
     dbg_.inertial_energy = inert_.energy();
     dbg_.update_ms = float(now_ms() - t0);
 }
@@ -1070,13 +1120,15 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     //  of it the hands went from one pose to the other at 6 - 20 m/s: the 85 ms half-life made for
     //  the motion-matched walk snapped the arms over. Somebody who stays (life_on_clip) changes over
     //  a 0.3 s half-life for 1.5 s - the hands at under 2 m/s.)
-    const bool calm = in.life_on_clip;
+    const bool walk=in.action_in_place && in.walk_rate>0.f;
+    const bool calm = in.life_on_clip && !walk;
     if (cut) {
         action_mirror_ = in.action_mirror;
         if (started_ && !in.teleported) {
             const float next_t = std::min(t + 1.f/30.f,last);
             sample_at(1, next_t, next_);
-            inert_.transition(src_, next_, next_t-t, dt);
+            // The input clock advances at the walker's actual cadence.
+            inert_.transition(src_, next_, (next_t-t)/(walk ? in.walk_rate : 1.f), dt);
             calm_blend_ = calm ? 1.5f : 0.f;
         }
         action_clip_ = in.action_clip;
@@ -1194,6 +1246,15 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     dbg_.mode = "action";
     dbg_.clip = in.action_clip;
     dbg_.clip_time = t;
+}
+
+float CharacterAnimator::walk_phase(ClipId clip, bool mirror, float fallback, float rate, float dt) const {
+    // Re-enter only once. The caller integrates subsequent ticks, including wraps.
+    if (!motion_.feet_valid || rate<=0.f || clip<0 || (last_mode_==2 &&
+        action_clip_==clip && action_mirror_==mirror)) return fallback;
+    for (const auto& cycle:set_.walks)
+        if (cycle.clip==clip) return cycle.entry(motion_.feet,motion_.feet_speed,mirror,rate,dt);
+    return fallback;
 }
 
 // An action clip's travel from its first frame to `t` (for whoever places the model: how far
@@ -1484,8 +1545,9 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     if (frame_jump_) switched = true;
     if (interrupted) {
         switched = true;
-        // A slow conversation blend must not hold back the first stride of a run.
-        calm_blend_ = last_mode_ == 2 && in.life_on_clip ? 1.5f : 0.f;
+        // A slow conversation blend must not hold back the first stride.
+        const bool moving=motion_.loop || (in.pedestrian_motion && (speed>.25f || glm::length(wish)>.25f));
+        calm_blend_ = last_mode_==2 && in.life_on_clip && !moving ? 1.5f : 0.f;
         last_mode_ = 0;
         action_clip_ = kNoClip;
     }
@@ -2881,7 +2943,8 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     float offset = pelvis_ik_ - balance_.load.x;
     // Both ankle targets are fixed now. Settle into heel strike and
     // travel over the planted leg during single support.
-    float shift = gait.sway*motion_.support*personal;
+    float shift = gait.sway*motion_.support*personal + motion_.change.body.y*w;
+    offset-=motion_.change.body.x*w;
     offset-=gait.sink*(1.f-.7f*motion_.support*motion_.support)*personal;
     if (reaction_.active() && on_ground && !in.first_person && air_.phase==AirPhase::Ground) {
         // Move the hips only after capturing both ankle targets. The other

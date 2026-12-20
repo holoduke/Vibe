@@ -954,6 +954,198 @@ TEST_CASE("Gait keeps the support during a reversing start without a bigger swin
     }
 }
 
+TEST_CASE("Pedestrian starts, drives, checks and stops survive interrupted strides", "[anim][pedestrian][transitions]") {
+    using Move=PedestrianMotion::Move;
+    for (int hz:{30,60,120}) {
+        const float dt=1.f/hz;
+        PedestrianMotion motion;
+        motion.update(0.f,-1.f,1.f,dt);
+        auto advance=[&](float speed,float seconds,float support=1.f,float eta=-1.f) {
+            for (int i=0;i<int(std::round(hz*seconds));++i)
+                motion.update(speed,eta,support,dt);
+        };
+        advance(1.35f,.2f);
+        CHECK(motion.move==Move::Start);
+        CHECK(motion.body.x>.004f);
+        CHECK(motion.body.y>.005f);
+        CHECK(motion.body.z<-.018f);
+        advance(3.9f,.24f,-1.f);
+        CHECK(motion.move==Move::Push);
+        CHECK(motion.arms.x>.14f);
+        CHECK(motion.body.z<-.05f);
+        advance(1.35f,.22f);
+        CHECK(motion.move==Move::Check);
+        CHECK(motion.body.z>.015f);
+        advance(1.1f,.14f,-1.f,.25f);
+        CHECK(motion.move==Move::Stop);
+        const auto before=motion.body;
+        // A reversal preserves the old weight and velocity.
+        motion.update(0.f,0.f,1.f,dt);
+        CHECK(glm::length(before-motion.body)<.032f);
+        advance(0.f,.22f);
+        CHECK(motion.body.y<-.01f);
+        CHECK(motion.age>.32f);
+        advance(1.3f,.14f);
+        CHECK(motion.move==Move::Start);
+        advance(1.3f,1.3f);
+        CHECK(motion.move==Move::None);
+        CHECK(glm::length(motion.body)==0.f);
+        CHECK(glm::length(motion.arms)==0.f);
+        // Brief dips in walking or running speed must not restart a step.
+        advance(.22f,.3f);
+        CHECK(motion.move==Move::None);
+        advance(3.f,1.5f);
+        advance(2.f,.4f);
+        CHECK(motion.move==Move::None);
+    }
+}
+
+TEST_CASE("An incoming walk matches the outgoing feet and keeps its clock", "[anim][pedestrian][transitions]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    const auto& rig=set->runtime->rig();
+    for (const auto& cycle:set->walks) {
+        REQUIRE(cycle.clip>=0);
+        CAPTURE(cycle.clip);
+        for (bool mirror:{false,true}) {
+            CharacterAnimator an(*set);
+            CharacterAnimationInput in;
+            in.held=HeldItem::None;
+            in.aiming=false;
+            in.pedestrian_motion=true;
+            in.life_on_clip=true;
+            in.dt=1.f/60.f;
+            in.velocity=in.desired_velocity={0,0,-1.18f};
+            float aligned=0.f, arbitrary=0.f;
+            for (int i=0;i<115;++i) {
+                in.position+=in.velocity*in.dt;
+                an.update(in);
+                if (i<26) continue;
+                const auto d=an.model()[rig[Role::RightFoot]][3]-an.model()[rig[Role::LeftFoot]][3];
+                const glm::vec2 feet(d.z,d.y);
+                const auto error=[&](float t) {
+                    const int j=int(std::round(t*WalkCycle::count/cycle.duration))%WalkCycle::count;
+                    return glm::length(feet-cycle.feet[j]*(mirror ? -1.f : 1.f));
+                };
+                aligned+=error(an.walk_phase(cycle.clip,mirror,0.f,1.f,0.f));
+                arbitrary+=error(i*in.dt);
+            }
+            CAPTURE(mirror,aligned,arbitrary);
+            CHECK(aligned<.55f*arbitrary);
+            in.action_clip=cycle.clip;
+            in.action_mirror=mirror;
+            in.walk_rate=1.15f;
+            in.action_in_place=true;
+            in.action_time=an.walk_phase(cycle.clip,mirror,0.f,in.walk_rate,in.dt);
+            an.update(in);
+            CHECK(an.walk_phase(cycle.clip,mirror,.456f,in.walk_rate,in.dt)==.456f);
+            in.teleported=true;
+            in.action_clip=kNoClip;
+            in.walk_rate=0.f;
+            in.pedestrian_motion=false;
+            an.update(in);
+            CHECK(an.walk_phase(cycle.clip,mirror,.789f,1.f,in.dt)==.789f);
+        }
+    }
+}
+
+TEST_CASE("A pedestrian changes pace with a continuous pose on the shipped rig", "[anim][pedestrian][transitions]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    const auto& rig=set->runtime->rig();
+    for (int hz:{30,60,120}) {
+        CharacterAnimator an(*set),reference(*set);
+        an.tuning.balance_walk=reference.tuning.balance_walk=true;
+        CharacterAnimationInput in;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.dt=1.f/hz;
+        in.variation=7919;
+        in.individuality=1.f;
+        in.life_on_clip=true;
+        float hip_motion=0,hand_motion=0,peak_speed=0,residual=0;
+        glm::vec3 previous{};
+        for (int i=0;i<6*hz;++i) {
+            const float t=i*in.dt;
+            const float speed=1.35f*glm::smoothstep(.4f,.9f,t)+2.5f*glm::smoothstep(1.3f,1.8f,t)
+                -2.5f*glm::smoothstep(2.4f,3.0f,t)-1.35f*glm::smoothstep(3.6f,4.1f,t);
+            in.aim_pitch=pedestrian_pitch(speed);
+            in.velocity=in.desired_velocity={0,0,-speed};
+            in.position+=in.velocity*in.dt;
+            in.stop_in=t>3.f ? std::max(0.f,4.1f-t) : -1.f;
+            in.pedestrian_motion=false;
+            reference.update(in);
+            in.pedestrian_motion=true;
+            an.update(in);
+            const auto diff=[&](Role role) {
+                return glm::length(an.model()[rig[role]][3]-reference.model()[rig[role]][3]);
+            };
+            const auto hand=glm::vec3(an.model()[rig[Role::LeftHand]][3]);
+            if (i) peak_speed=std::max(peak_speed,glm::length(hand-previous)*hz);
+            previous=hand;
+            hand_motion=std::max(hand_motion,diff(Role::LeftHand));
+            hip_motion=std::max(hip_motion,diff(Role::Hips));
+            if (t>5.6f) residual=std::max(residual,diff(Role::LeftHand));
+        }
+        CAPTURE(hz,hip_motion,hand_motion,peak_speed,residual);
+        CHECK(hip_motion>.012f);
+        CHECK(hip_motion<.04f);
+        CHECK(hand_motion>.035f);
+        CHECK(peak_speed<8.f);
+        CHECK(residual<.002f);
+        CHECK(an.debug().invalid_poses==0);
+    }
+}
+
+TEST_CASE("A walker changes between planted steps and loops without snapping", "[anim][pedestrian][transitions]") {
+    const auto* set=shipped();
+    REQUIRE(set);
+    const auto& rig=set->runtime->rig();
+    for (int hz:{30,60,120}) {
+        for (const auto& cycle:set->walks) {
+            REQUIRE(cycle.clip>=0);
+            CharacterAnimator an(*set);
+            an.tuning.balance_walk=true;
+            CharacterAnimationInput in;
+            in.held=HeldItem::None;
+            in.aiming=false;
+            in.pedestrian_motion=true;
+            in.life_on_clip=true;
+            in.individuality=1.f;
+            in.dt=1.f/hz;
+            in.velocity=in.desired_velocity={0,0,-1.15f};
+            in.aim_pitch=pedestrian_pitch(1.15f);
+            float peak_foot=0.f,peak_hand=0.f,peak_head=0.f;
+            for (int i=0;i<4*hz;++i) {
+                // Both directions, both mirror states and two playback rates.
+                const bool loop=(i/hz)%2==1;
+                in.action_clip=loop ? cycle.clip : kNoClip;
+                in.action_in_place=loop;
+                in.action_mirror=i>=2*hz;
+                in.walk_rate=loop ? (in.action_mirror ? .84f : 1.15f) : 0.f;
+                if (loop) in.action_time=an.walk_phase(cycle.clip,in.action_mirror,
+                    std::fmod(in.action_time+in.walk_rate*in.dt,cycle.duration),in.walk_rate,in.dt);
+                in.position+=in.velocity*in.dt;
+                const auto point=[&](Role role){return glm::vec3(an.model()[rig[role]][3]);};
+                const auto lf=point(Role::LeftFoot),rf=point(Role::RightFoot);
+                const auto lh=point(Role::LeftHand),rh=point(Role::RightHand),head=point(Role::Head);
+                an.update(in);
+                if (i<hz || (i%hz)>hz/5) continue;
+                peak_foot=std::max({peak_foot,glm::distance(lf,point(Role::LeftFoot))*hz,
+                                   glm::distance(rf,point(Role::RightFoot))*hz});
+                peak_hand=std::max({peak_hand,glm::distance(lh,point(Role::LeftHand))*hz,
+                                   glm::distance(rh,point(Role::RightHand))*hz});
+                peak_head=std::max(peak_head,glm::distance(head,point(Role::Head))*hz);
+            }
+            CAPTURE(hz,cycle.clip,peak_foot,peak_hand,peak_head);
+            CHECK(peak_foot<5.8f);
+            CHECK(peak_hand<6.f);
+            CHECK(peak_head<1.6f);
+            CHECK(an.debug().invalid_poses==0);
+        }
+    }
+}
+
 TEST_CASE("Pedestrians keep individual walks when they return", "[anim][pedestrian][walkstyle]") {
     CHECK(person_style(0).walk==WalkStyle::Natural);
     int seen[5]{};
