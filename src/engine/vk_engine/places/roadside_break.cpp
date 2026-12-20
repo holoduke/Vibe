@@ -1606,8 +1606,7 @@ void VulkanEngine::rbreak_told(uint32_t to, const float* a, const float* b, floa
 // before he came, so the host tells him what fell (and where it lies) and which lamps went dark.
 void VulkanEngine::rbreak_join_collect(join_state::Extra& x) const {
     prop_break::session().each([&](uint32_t id, const prop_break::State& st) {
-        const uint8_t s = uint8_t(prop_break::source_of(id));
-        if (s < 1 || s > 7 || (st.phase != prop_break::Phase::Fallen && !st.dark)) return;      // (the tyre walls are the host's: tyre_walls.cpp)
+        if (!prop_break::known_source(prop_break::source_of(id)) || (st.phase != prop_break::Phase::Fallen && !st.dark)) return;      // (the tyre walls are the host's: tyre_walls.cpp)
         join_state::Prop p; p.id = id; p.fallen = st.phase == prop_break::Phase::Fallen; p.dark = st.dark;
         p.rest_known = p.fallen && st.rest_known; p.p = st.rest_p; p.q = st.rest_q;
         x.props.push_back(p);

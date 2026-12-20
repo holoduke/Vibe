@@ -173,6 +173,38 @@ void srv_client_take(net::Session& net, float dt, std::vector<npc::View>& views)
     server::show(g.world, g.replica, now, dt);
 }
 
+void srv_background(net::Session& net,npc::World* npc,float dt) {
+    if (!npc || dt<=0) return;
+    if (net.role()==net::Role::Client) {
+        std::vector<npc::View> shown;
+        srv_client_take(net,dt,shown);
+        npc->show(shown);
+    } else if (net.role()==net::Role::Host) {
+        if (npc->replica()) {
+            srv_host_gone();
+            if (!npc->resume_authority()) return;
+        }
+        std::vector<std::pair<uint32_t,server::Viewer>> clients;
+        std::vector<server::PlayerIn> players;
+        for (const auto& peer:net.players()) if (peer.fresh) {
+            const auto& s=peer.state;
+            server::Viewer v;
+            v.eye={s.px,s.py,s.pz}; v.vel={s.vx,s.vy,s.vz};
+            v.look={std::sin(s.yaw),-std::cos(s.yaw)};
+            clients.emplace_back(peer.id,v);
+            server::PlayerIn player;
+            player.id=peer.id; player.eye=v.eye; player.look=v.look; player.vel=v.vel;
+            player.on_foot=!s.ride_key; player.feet=v.eye-glm::vec3(0,.9f,0);
+            player.in_water=(s.flags & net::kFlagSwim)!=0;
+            players.push_back(player);
+        }
+        srv().attach(npc);
+        srv().set_players(std::move(players));
+        srv().step(dt);
+        srv_host_send(net,clients,npc,dt);
+    }
+}
+
 void srv_host_gone() { G().was_client = false; G().replica.clear(); }
 
 void srv_send_fleet(net::Session& net, int fleet, const std::vector<uint8_t>& bytes, const std::vector<glm::vec3>& where, float near_r) {

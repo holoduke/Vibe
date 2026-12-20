@@ -402,6 +402,57 @@ void VulkanEngine::tick_spacejet(float dt) {
         if (session && net_->clock_known()) Z.air_t = net_->session_ms() / 1000.0;
         else Z.air_t += double(dt);
     }
+    // The host schedules ambient flights. Stream their actual transforms too:
+    // replaying an old slot cannot reconstruct time spent waiting for a runway.
+    constexpr uint32_t replica_id=0x80000000u;
+    const auto* sky=net_ && net_->role()==net::Role::Client ? net_->traffic_sky() : nullptr;
+    auto ambient=[&](const SpacejetFlight& f) {
+        if (f.flyable || f.taxi>=0) return false;
+        if (f.home_base || (f.id & replica_id)) return true;
+        const auto id=f.leader_id?f.leader_id:f.id;
+        for (const auto& r:Z.routes) if (r.id==id) return !r.support && r.sortie>=0;
+        return false;
+    };
+    if (sky && (!Z.following_sky || sky->seed!=Z.air_seed)) {
+        Z.air_seed=sky->seed;
+        Z.air_clock={};
+        Z.field_moves.clear();
+        Z.following_sky=true;
+        log::infof("[jets] following host traffic seed %u",Z.air_seed);
+    } else if (!sky && Z.following_sky) {
+        Z.following_sky=false;
+        Z.air_clock={};
+        for (auto& f:Z.flights) if (f.id & replica_id) f.dead=true;
+    }
+    const double now=net_ ? net_->session_ms() : 0.;
+    if (sky) {
+        for (auto& f:Z.flights) if (ambient(f)) {
+            bool keep=false;
+            for (unsigned i=0;i<sky->count;++i) keep |= f.id==(sky->flights[i].id|replica_id);
+            if (!keep) f.dead=true;
+        }
+        for (unsigned i=0;i<sky->count;++i) {
+            const auto& a=sky->flights[i];
+            const unsigned id=a.id|replica_id;
+            auto found=std::find_if(Z.flights.begin(),Z.flights.end(),[&](const auto& f){return f.id==id;});
+            if (found!=Z.flights.end()) continue;
+            SpacejetFlight f{};
+            f.id=id; f.pos=f.prev_pos=a.pos; f.scale=a.scale;
+            f.fwd=f.prev_fwd=a.forward; f.up=f.prev_up=a.up;
+            Z.flights.push_back(f);
+        }
+    } else if (net_ && net_->role()==net::Role::Host && now>=Z.next_air_send) {
+        net::AirTraffic a;
+        a.stamp=uint32_t(now); a.seed=Z.air_seed;
+        for (const auto& f:Z.flights) if (!f.dead && ambient(f) && a.count<std::size(a.flights)) {
+            auto& m=a.flights[a.count++];
+            m.id=f.id; m.pos=f.pos; m.forward=f.fwd; m.up=f.up;
+            m.speed=f.speed; m.scale=f.scale; m.gear=glm::clamp(f.gear_up,0.f,1.f);
+            m.base=uint8_t(f.home_base); m.phase=int8_t(f.base_phase);
+        }
+        net_->send_traffic(a);
+        Z.next_air_send=now+(a.count?100.:500.);
+    }
     if (!game_.aircraft_enabled) Z.field_moves.clear();
     auto launch_patrol = [&](const game::air::Sortie& s) {
         const game::air::Route rt = game::air::patrol_route(Z.coast, s.seed, (game_.aircraft_enabled && game_.aircraft_bombs));
@@ -450,7 +501,7 @@ void VulkanEngine::tick_spacejet(float dt) {
             log::infof("[jets]   its route:%s", w.c_str());
         }
     };
-    if (Z.coast_ready) {
+    if (Z.coast_ready && !sky) {
         std::vector<game::air::Sortie> due;
         game::air::due(Z.air_seed, game_.aircraft_enabled ? std::clamp(game_.air_traffic, 1, 3) : 1, Z.air_t, Z.air_clock, due);
         // VIBE_AIR_SOON=<n>: a patrol of n aircraft (1..4) at once, 5 s in (a test of the routes and the formation)
@@ -551,7 +602,20 @@ void VulkanEngine::tick_spacejet(float dt) {
             glm::distance(f.pos, current_frame_view_.eye_pos) < 450.0f) {   // near the camera
             f.destroying = true; f.destroy_t = 0.0f; spawn_explosion(f.pos, 0.55f, false);
         }
-        if (f.destroying) {
+        if (sky && (f.id & replica_id)) {
+            for (unsigned j=0;j<sky->count;++j) {
+                const auto& a=sky->flights[j];
+                if ((a.id|replica_id)!=f.id) continue;
+                const float age=glm::clamp(net::scene_age(now,sky->stamp),0.f,.35f);
+                const auto goal=a.pos+a.forward*(age*a.speed);
+                const float mix=glm::distance(goal,f.pos)>60.f ? 1.f : 1.f-std::exp(-dt*20.f);
+                f.pos=glm::mix(f.pos+f.fwd*(dt*f.speed),goal,mix);
+                f.fwd=a.forward; f.up=a.up; f.speed=a.speed; f.scale=a.scale;
+                f.home_base=a.base!=0; f.base_phase=a.phase; f.gear_up=a.gear;
+                f.mode=f.home_base ? JetMode::Base : JetMode::Ingress;
+                break;
+            }
+        } else if (f.destroying) {
             // Shot down. Crash styles (picked once, weighted):
             //  0 power dive    - nose pitches straight down, engine still
             //                    pushing for a few seconds: accelerates

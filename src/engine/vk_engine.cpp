@@ -968,7 +968,7 @@ void VulkanEngine::run() {
         // particles, their sounds) like it already froze physics; the
         // ticks still run with dt = 0 so everything stays drawn.
         // (In a multiplayer session with others the world is shared and does not stop for one player's menu.)
-        const bool world_runs = !replay && (state_ == State::Playing || (net_ && !net_->players().empty()));
+        const bool world_runs = !replay && (state_ == State::Playing || (net_ && net_->shared()));
         const float sim_dt = world_runs ? frame_dt : 0.0f;
         { CPU_SCOPE("audio-pause"); if (audio_) audio_->set_paused(!world_runs); }
         // Aircraft and bombs keep real time at any frame rate (several small

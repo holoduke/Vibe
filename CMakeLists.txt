@@ -542,7 +542,8 @@ add_library(vibe_server_core STATIC
 )
 target_link_libraries(vibe_server_core PUBLIC vibe_core)
 # Windowless server tools. Only --crowd opens loopback sockets to the game.
-add_executable(vibe_server tools/server/server_main.cpp tools/server/crowd.cpp
+add_executable(vibe_server tools/server/server_main.cpp tools/server/crowd.cpp tools/server/listener.cpp
+    src/engine/vk_engine/net/server_world.cpp src/engine/jobs.cpp
     src/engine/net/net.cpp src/engine/log.cpp)
 target_include_directories(vibe_server PRIVATE ${enet_SOURCE_DIR}/include)
 target_link_libraries(vibe_server PRIVATE vibe_server_core enet ws2_32 winmm iphlpapi)

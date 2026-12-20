@@ -1349,12 +1349,19 @@ void VulkanEngine::npc_tick(float dt) {
         const npc::World::Census c = npc_->census();
         log::infof("[npc] %d agents: %d people (%d in cars), %d cars; road %.0f m, %d police cars in road traffic", npc_->agent_count(), c.people, c.hidden, c.cars, double(highway::course_length()), npc_->traffic().police);
     }
-    // Not in another part of the planet (the site and the road are home's).
-    if (!globe::current().home) { npc_views_.clear(); npc_cars_place(npc_views_, dt); for (MpAvatar& a : npc_bodies_) a.drawn = false; return; }
+    // The local view has left home. Keep serving the island to players
+    // who stayed behind, using their home coordinates for interest.
+    if (!globe::current().home) {
+        if (net_ && net_->shared()) srv_background(*net_,npc_.get(),dt);
+        npc_views_.clear();
+        npc_cars_place(npc_views_,dt);
+        for (MpAvatar& a : npc_bodies_) a.drawn=false;
+        return;
+    }
     // Multiplayer: the host's world is the world. A client takes in what the host sends and
     // only follows it (npc::World::apply makes it a replica); the host - and a machine that
     // plays alone - steps its own and tells the clients four times a second. A client that
-    // has to take over (the host left) starts its world anew: a replica has only the picture.
+    // has to take over resumes its agents at their most recently received poses.
     const net::Role role = net_ ? net_->role() : net::Role::Off;
     // (2026-12-03, protocol 26: THE SERVER MODULE - src/server, server_world.cpp. The host no longer sends the
     //  whole world as one block: each client gets its own packets of what is near it, with the lights, the
@@ -1370,8 +1377,9 @@ void VulkanEngine::npc_tick(float dt) {
         npc_set_ground();          // (the open land, for the hikers: before populate)
         npc_commute_set(*npc_, rt_.water_level);   // (the commuters: before populate - npc/commute.h)
         npc_beach_cars_set(*npc_);                 // (the beach guests' cars: before populate - npc/beach_cars.h)
-        npc_->populate(20261124u);
-        log::infof("[npc] the host is gone: this machine runs the world now");
+        const bool resumed=npc_->resume_authority();
+        if (!resumed) npc_->populate(20261124u);
+        log::infof("[npc] the host is gone: %s",resumed?"resumed from shared poses":"no local agents, initialized world");
     } else if (role == net::Role::Host) {
         // (2026-12-13, protocol 57: WHO each client is for the replication - server/replication.h Viewer: where he is and
         //  how he moves, where he looks, the point his crosshair is on, and how far he sees: high over the ground further)

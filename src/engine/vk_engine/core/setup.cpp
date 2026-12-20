@@ -21,6 +21,7 @@
 #include "engine/upscale_plan.h"
 #include "engine/window.h"
 #include "engine/device_limits.h"
+#include "engine/vk_engine/server_world.h"
 #include "engine/net/net.h"          // (recreate_swapchain: a minimised host keeps its session alive)
 
 #include <chrono>
@@ -830,7 +831,7 @@ void VulkanEngine::recreate_swapchain() {
     // (mp_update, once a frame): asleep in glfwWaitEvents, a minimised host answered nobody, and its
     // clients dropped it after their 2 - 4 s timeout (a minimised client was dropped the same way).
     // So with a session the wait wakes 30 times a second and runs the network's frame step - the
-    // connection, the states sent and taken. The world itself stands still until the window is back.
+    // connection, the states sent and taken, and the shared world without GPU work.
     double net_t = wait_t0;
     while (w == 0 || h == 0) {
         const bool session = net_ && net_->role() != net::Role::Off && net_->role() != net::Role::Solo;
@@ -840,7 +841,9 @@ void VulkanEngine::recreate_swapchain() {
         if (session) {
             const double now = glfwGetTime();
             frame_clock_s_ = now;       // (what the network stamps and samples with: run()'s clock, which stands still here)
-            mp_update(float(std::min(now - net_t, 0.1)));
+            const float step=float(std::min(now-net_t,0.1));
+            mp_update(step);
+            srv_background(*net_,npc_.get(),step);
             net_t = now;
         }
         window_->framebuffer_size(w, h);

@@ -602,6 +602,7 @@ public:
     // is at this moment; nothing is blended here). From then on a replica, as after apply().
     void show(const std::vector<View>& now);
     bool replica() const;
+    bool resume_authority();
 
     int    agent_count() const;
     int    step_count() const;

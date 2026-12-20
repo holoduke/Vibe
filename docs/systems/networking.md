@@ -2,9 +2,27 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Shared world and headless hosting
+
+Protocol 68 requires matching builds on every machine. A normal game host has 239 guest places. The headless host has 240 guest places and no player avatar. Discovery skips rooms whose beacon reports a full roster. A direct client retries its configured endpoint after a disconnect.
+
+From the game folder, run `build\vibe_server.exe --listen 192.168.1.50:47778` with the host's LAN address. Use the same `VIBE_NET_JOIN` setting below on every client. Stop the server with Ctrl+C or supply a final argument giving the run length in seconds. The server keeps running between groups of players. Session changes live in memory and end with the process.
+
+The headless host loads `assets/world/home.server.level` and the navigation assets. It runs the server simulation at 20 Hz and uses the same world snapshots, acknowledgments and player transport as a game host. It supports the exported sites, roads, NPCs, signals and gates, weather and clock requests, door use, car traffic, and late-join crater and broken prop records. Use a game host for the full scene. The level export lacks several engine-built routes and services. The standalone executable has no renderer, player combat simulation, flight scheduler or physical harbour fleet.
+
+For a local test start the listener on `127.0.0.1:47778` and run `build\vibe_server.exe --crowd 47778 48 10 dedicated` in another terminal. The test checks each observer for 47 other players, live NPC snapshots and agreement about a nearby person. The ordinary `--crowd` modes count the game host as another player.
+
+### Game host behaviour
+
+- Player positions use the home planet projection on the wire. The receiver transforms them into its current chart for avatars, hit tests, the map and radar. Two signed centimetre residuals preserve motion between distant float coordinates. A full reference player state is 50 bytes. Delta updates omit unchanged fields.
+- A zero-minute day freezes the clock. Weather and season changes still travel. A pistol has its own pose bit and fire tag, independent of the passenger slot.
+- The host broadcasts the ambient flight seed and complete active flight list, up to 20 flights. Near the harbour it also sends both hull poses, motion and four mooring lines at 10 Hz. Clients keep running their local physics between corrections.
+- Late arrivals receive the crater and aircraft data followed by as many ordered reliable prop pages as needed, including bus shelter pieces. Each page stays within 8 KiB.
+- While the window has zero size, the session and island simulation continue. A host in another chart also keeps serving players on the island. On host loss the client retains its local agents and resumes matching agents at their last visible positions. Private AI plans, vehicles outside the client's interest area and unsent actions cannot be reconstructed from snapshots.
+
 ## Large multiplayer sessions
 
-The game host runs the shared world. A room has 240 places including its host. The host must stay in the game. Use the same build and world data on all machines. For a trusted LAN, set one of these environment variables in the PowerShell window that starts each game. Substitute the host computer's LAN IPv4 address. Leave both unset for normal discovery.
+In a game-hosted room the host plays and runs the shared world. A room has 240 places including its host. The host must stay in the game. Use the same build and world data on all machines. For a trusted LAN, set one of these environment variables in the PowerShell window that starts each game. Substitute the host computer's LAN IPv4 address. Leave both unset for normal discovery.
 
 On the host, from the project root, run
 
@@ -107,11 +125,11 @@ road works, car clock probes and crash decisions from player traffic.
 
 ## Player interest and social cues
 
-The session ceiling is 240 including the host. A 30 Hz host tick packs each live
+The session ceiling is 240 players. A 30 Hz host tick packs each live
 state once into `PlayerRoster`. Each connection keeps a `PlayerInterest` cursor.
 Up to 16 other players fit directly. For a larger set the receiver keeps priority
 slots for fellow passengers, targets and close approaches. The rest cycle in
-stable ID order. A one-slot shift after each sweep reduces sensitivity to periodic
+stable ID order. At capacity at least four slots stay on priority players and up to twelve rotate. A one-slot shift after each sweep reduces sensitivity to periodic
 loss. Rotating subjects use the existing bounded velocity predictor. The
 four-bit slot number always refers to a local delta dictionary, never an identity.
 Vehicle and nearby sound filters reuse the receiver position from this tick.

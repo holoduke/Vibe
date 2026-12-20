@@ -319,7 +319,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         glm::vec3 up = glm::cross(right, dir);
         // ... of the weapon as it is held: at the ready it is lower than when aimed, and somebody
         // else's is in their shoulder. (Same frame the weapon is drawn in: view x offset.)
-        const glm::vec3 tip = shotgun ? rook::muzzle : !mp_->remote_shot && weapon_ == 3 ? pistol_muzzle_ : held_muzzle(rifle);
+        const glm::vec3 tip = shotgun ? rook::muzzle : (mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3) ? pistol_muzzle_ : held_muzzle(rifle);
         glm::vec3 m = tip;                // (the top barrel's tip: props.cpp)
         const glm::mat4* wo = shot_weapon_offset_ ? shot_weapon_offset_
                             : (!mp_->remote_shot && body_animator_ && game_.player_body ? &body_fire_offset_ : nullptr);
@@ -355,7 +355,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         gunfx::Gun g; uint32_t key = 0;
         gunfx_take_next(rifle, g, key);
         if (shotgun) g = gunfx::Gun::Shotgun;
-        else if (!mp_->remote_shot && weapon_ == 3) g = gunfx::Gun::Pistol;
+        else if ((mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3)) g = gunfx::Gun::Pistol;
         p.tracer_k = rifle ? gunfx_tracer(g, key) : 1.0f;
         if (!wanted_npc_firing()) {
             const bool fp = !mp_->remote_shot && !shot_weapon_offset_ && !(tps_ && tps_->on && tps_->body_ok);
@@ -370,7 +370,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     }
     p.remote = mp_->remote_shot;
     p.rifle = rifle;
-    p.heavy_bullet = rifle && !shotgun && weapon_ != 3;
+    p.heavy_bullet = rifle && !shotgun && !(mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3);
     if (hitscan) {
         // where its way ends: the first thing a bolt would stop on (the physics: level, terrain, buildings, crates),
         // or a car's body (car_shot.cpp - the players' and the NPC world's), or the range

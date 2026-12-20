@@ -152,7 +152,7 @@ TEST_CASE("lananim: what drives a body survives the wire", "[lananim][net]") {
     CHECK(pack_aim_dist(0.01f) == 1);
     CHECK(pack_aim_dist(1.0e6f) == 255);
     for (float m = 0.3f; m < 1500.0f; m *= 1.37f) CHECK(std::abs(unpack_aim_dist(pack_aim_dist(m)) / m - 1.0f) < 0.018f);
-    CHECK(sizeof(PackedState) == 48);
+    CHECK(sizeof(PackedState) == 50);
     CHECK(kProtocolVersion >= 56);
 }
 

@@ -7,7 +7,7 @@
 //     (kPsFar x his `see`: the height he flies at widens it, haze shrinks it); beyond that one in two seconds, for
 //     the map's dot. What happens to him that is no movement (a shot, his health, his weapon, a car, a seat) goes
 //     at once whatever the band.
-//   * ONLY WHAT CHANGED AGAINST WHAT THE RECEIVER ACKNOWLEDGED (state_write / state_read): a mask of 17 fields and
+//   * ONLY WHAT CHANGED AGAINST WHAT THE RECEIVER ACKNOWLEDGED (state_write / state_read): a mask of 18 fields and
 //     those that differ; the place as millimetres from the acknowledged one, the velocity in 1/256 m/s. Somebody who
 //     stands costs nothing. A lost packet delays and never breaks: every packet is a difference to one the receiver
 //     SAID it has, never to one that may be lost.
@@ -34,8 +34,8 @@ namespace vibe::net {
 // ---- one state against another -------------------------------------------------------------------------------
 enum : uint32_t { kPfPos = 1u, kPfVel = 2u, kPfYaw = 4u, kPfPitch = 8u, kPfCrouch = 16u, kPfFlags = 32u, kPfHealth = 64u, kPfWeapon = 128u,
                   kPfMove = 256u, kPfShot = 512u, kPfLean = 1024u, kPfRide = 2048u, kPfBody = 4096u, kPfSeat = 8192u, kPfAim = 16384u,
-                  kPfWishYaw = 32768u, kPfWishPush = 65536u };
-constexpr int kPfBits = 17;
+                  kPfWishYaw = 32768u, kPfWishPush = 65536u, kPfFine = 131072u };
+constexpr int kPfBits = 18;
 // (what is no movement: it goes at once, whatever the receiver's band)
 constexpr uint32_t kPfEvent = kPfFlags | kPfHealth | kPfWeapon | kPfShot | kPfRide | kPfBody | kPfSeat;
 constexpr float kPsPosUnit = 0.001f;            // a place's step against the acknowledged one (m)
@@ -89,6 +89,7 @@ inline StateDelta state_delta(const PackedState& base, const PackedState& cur) {
             if (d.vel_ch) d.mask |= kPfVel;
         }
     }
+    if (base.fine_x != cur.fine_x || base.fine_z != cur.fine_z) d.mask |= kPfFine;
     if (base.yaw != cur.yaw) d.mask |= kPfYaw;
     if (base.pitch != cur.pitch) d.mask |= kPfPitch;
     if (base.crouch != cur.crouch) d.mask |= kPfCrouch;
@@ -108,7 +109,7 @@ inline StateDelta state_delta(const PackedState& base, const PackedState& cur) {
 }
 inline void put_f32(server::BitWriter& w, float f) { uint32_t u; std::memcpy(&u, &f, 4); w.put(u, 32); }
 inline float get_f32(server::BitReader& r) { const uint32_t u = r.get(32); float f; std::memcpy(&f, &u, 4); return f; }
-// `base` null: the whole state, 48 bytes as they are.
+// `base` null: the whole state, 50 bytes as they are.
 inline void state_write(server::BitWriter& w, const PackedState* base, const PackedState& cur, const StateDelta* d) {
     if (!base || !d) {
         const uint8_t* b = reinterpret_cast<const uint8_t*>(&cur);
@@ -126,6 +127,7 @@ inline void state_write(server::BitWriter& w, const PackedState* base, const Pac
         if (d->vel_raw) { for (int k = 0; k < 3; ++k) put_f32(w, cur.v[k]); }
         else { w.put(d->vel_ch, 3); for (int k = 0; k < 3; ++k) if (d->vel_ch & (1u << k)) w.put_s(d->vq[k], 16); }
     }
+    if (d->mask & kPfFine) { w.put_s(cur.fine_x,8); w.put_s(cur.fine_z,8); }
     if (d->mask & kPfYaw) w.put(cur.yaw, 16);
     if (d->mask & kPfPitch) w.put(uint16_t(cur.pitch), 16);
     if (d->mask & kPfCrouch) w.put(cur.crouch, 8);
@@ -160,6 +162,7 @@ inline bool state_read(server::BitReader& r, const PackedState* base, PackedStat
         if (r.flag()) { for (int k = 0; k < 3; ++k) out.v[k] = get_f32(r); }
         else { const uint32_t ch = r.get(3); for (int k = 0; k < 3; ++k) if (ch & (1u << k)) out.v[k] = float(r.get_s(16)) * kPsVelUnit; }
     }
+    if (mask & kPfFine) { out.fine_x=int8_t(r.get_s(8)); out.fine_z=int8_t(r.get_s(8)); }
     if (mask & kPfYaw) out.yaw = uint16_t(r.get(16));
     if (mask & kPfPitch) out.pitch = int16_t(uint16_t(r.get(16)));
     if (mask & kPfCrouch) out.crouch = uint8_t(r.get(8));
@@ -241,7 +244,8 @@ inline bool ps_carry_right(const PackedState& sent, const PackedState& cur, doub
     const float t = float(std::min(age_ms, double(kPsCarryMs + kMaxExtrapolateMs))) * 0.001f;
     float e2 = 0.0f, dv2 = 0.0f;
     for (int k = 0; k < 3; ++k) {
-        const float e = sent.p[k] + sent.v[k] * t - cur.p[k], dv = sent.v[k] - cur.v[k];
+        const int cm = k==0 ? sent.fine_x-cur.fine_x : k==2 ? sent.fine_z-cur.fine_z : 0;
+        const float e = (sent.p[k]-cur.p[k]) + .01f*cm + sent.v[k]*t, dv = sent.v[k] - cur.v[k];
         e2 += e * e; dv2 += dv * dv;
     }
     const float tol = ps_tol(dist);
@@ -511,7 +515,7 @@ inline bool ps_carry_next(PsCarry& c, uint32_t now_ms, uint32_t guard_ms, uint32
     if (next + guard_ms > now_ms || next > c.t0 + kPsCarryMs) return false;
     const float dt = float(next - c.t0) * 0.001f;
     s = c.s0;
-    s.px += s.vx * dt; s.py += s.vy * dt; s.pz += s.vz * dt;
+    advance_position(s,dt);
     s.flags = uint8_t(s.flags & ~kFlagTeleport);
     t = next; c.fed_t = next;
     return true;

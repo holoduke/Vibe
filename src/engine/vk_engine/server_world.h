@@ -26,6 +26,7 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
 // CLIENT, every frame: the host's packets in, acknowledged; the world as it is shown now: `views` for
 // npc::World::show, and srv_world() filled (server::show).
 void srv_client_take(net::Session& net, float dt, std::vector<npc::View>& views);
+void srv_background(net::Session& net,npc::World* npc,float dt);
 void srv_host_gone();              // a client no more (the host left)
 // HOST: a fleet's own bytes (0 the ambulances, 1 the lorries, 2 the aircraft that taxi) to every client that is
 // within `near_r` of one of `where` - and once a second to the others.

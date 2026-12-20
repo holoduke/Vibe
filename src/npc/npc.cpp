@@ -316,6 +316,7 @@ void World::populate(uint32_t seed, int traffic) {
     const bool airport=std::any_of(w.spots.begin(),w.spots.end(),[](const Place& p){return p.kind=="marshal";});
     const int crowdLimit=kMaxAgents-(airport ? 1+Regional::passengers : 0);
     w.recoveries.clear();
+    w.suspended.clear(); w.handoff.clear();
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
     w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear(); w.car_shown.clear(); w.shown_step = -1; w.n_show_cut = w.n_show_held = w.n_show_real = 0;      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
     w.n_overtakes = w.n_given_up = 0; w.obs_at.clear(); w.things.clear();
@@ -1574,12 +1575,13 @@ bool World::apply(const uint8_t* data, size_t size) {
         v.aim = v.pos + glm::vec3(float(r.aim[0]), float(r.aim[1]), float(r.aim[2])) * 0.01f;
         if (!std::isfinite(v.pos.x) || !std::isfinite(v.pos.y) || !std::isfinite(v.pos.z) || uint8_t(v.pose) > uint8_t(Pose::Run)) return false;
     }
-    if (!w.is_replica) { w.town_save(true); w.is_replica = true; w.agents.clear(); w.prev = in; }
+    if (!w.is_replica) { w.town_save(true); w.is_replica = true; w.suspended.swap(w.agents); w.handoff=w.cur; w.prev = in; }
     else {
         std::vector<View> now; views(now);          // (carry on from where the blend stands)
         w.prev = now.size() == in.size() ? now : in;
         w.replica_gap = std::clamp(w.acc, 0.05f, 1.0f);
     }
+    w.handoff = in;
     w.cur = std::move(in);
     w.acc = 0.0f;
     return true;
@@ -1587,7 +1589,12 @@ bool World::apply(const uint8_t* data, size_t size) {
 
 void World::show(const std::vector<View>& now) {
     Impl& w = *d_;
-    if (!w.is_replica) { w.town_save(true); w.is_replica = true; w.agents.clear(); }
+    if (!w.is_replica) { w.town_save(true); w.is_replica = true; w.suspended.swap(w.agents); w.handoff=w.cur; }
+    for (const auto& v:now) {
+        if (v.id>=w.suspended.size() || v.id>=w.handoff.size() || v.pos.y<=-19000.f ||
+            w.suspended[v.id].kind!=v.kind) continue;
+        w.handoff[v.id]=v;
+    }
     w.cur = now; w.prev = now; w.acc = 0.0f;
 }
 
@@ -1603,6 +1610,33 @@ bool World::walk_ahead(uint16_t id, WalkAhead& out, WalkStop* stop, float* lag) 
     return true;
 }
 bool World::replica() const { return d_->is_replica; }
+
+bool World::resume_authority() {
+    auto& w=*d_;
+    if (!w.is_replica || w.suspended.empty()) return false;
+    w.agents.swap(w.suspended);
+    w.is_replica=false;
+    const auto& states=w.handoff.empty()?w.cur:w.handoff;
+    for (const auto& v:states) {
+        if (v.id>=w.agents.size() || v.pos.y<=-19000.f || w.agents[v.id].kind!=v.kind) continue;
+        auto& a=w.agents[v.id];
+        a.pos=v.pos; a.yaw=v.yaw; a.speed=v.speed; a.pose=v.pose;
+        a.look=v.look; a.hidden=v.hidden; a.style=v.style; a.show_snap=true;
+        if (a.kind==Kind::Car) {
+            a.rear=a.pos-glm::vec3(std::sin(a.yaw),0,-std::cos(a.yaw))*(Impl::kWheelbase*.5f);
+            if (w.road.at && w.road.length>1.f) a.s=w.road_s_of(a.pos);
+        } else {
+            a.item=v.item & 15; a.placed=v.item >> 4;
+            a.car=v.car<w.agents.size() && w.agents[v.car].kind==Kind::Car ? int(v.car) : -1;
+            a.car_seat=v.seat;
+        }
+    }
+    w.handoff.clear();
+    w.snapshot(w.cur);
+    w.prev=w.cur;
+    w.acc=0;
+    return true;
+}
 int World::agent_count() const { return int(d_->cur.size()); }
 int World::step_count() const { return d_->steps; }
 

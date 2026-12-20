@@ -38,6 +38,8 @@ struct VulkanEngine::SpacejetState {
     bool      coast_ready = false;
     double    air_t = 0.0;            // the schedule's clock (s): the session's clock in multiplayer, else the game's
     uint32_t  air_seed = 0;
+    double next_air_send = -1.;
+    bool following_sky = false;
     game::air::Clock air_clock;
     struct Route {
         uint32_t id = 0;              // the flight that flies it (its leader)

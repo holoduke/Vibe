@@ -704,7 +704,7 @@ TEST_CASE("a player's state against the one the receiver has: only what changed,
         if (what == 0) { bits_walk = std::max(bits_walk, bits); }
         if (what == 3 || i % 7 == 0) base = out;
     }
-    CHECK(bits_walk <= 17 + 2 + 30 + 16);      // a step and a turn of the view: the mask, the place in millimetres, the yaw
+    CHECK(bits_walk <= net::kPfBits + 2 + 30 + 16);      // a step and a turn of the view: the mask, the place in millimetres, the yaw
     // no base: the whole state, to the bit
     {
         std::vector<uint8_t> buf;

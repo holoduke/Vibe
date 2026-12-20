@@ -410,6 +410,10 @@ struct World::Impl {
     float island_push(float s) const;
 
     std::vector<Agent> agents;
+    // Keep the loaded navigation graph, tasks and vehicle identities while
+    // following another host. Fold the last visible poses back on promotion.
+    std::vector<Agent> suspended;
+    std::vector<View> handoff;
     Rng rng;
     std::vector<glm::vec3> run_path; float run_len = 0.0f;
     std::vector<glm::vec3> walkers;          // the players on foot (set_walkers): cars do not drive into them

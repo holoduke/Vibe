@@ -3,8 +3,132 @@
 #include "engine/net/net.h"
 #include "engine/net/crowd_lod.h"
 #include <thread>
+#include "server/level.h"
+#include "engine/net/join_state.h"
+#include "engine/stop_damage.h"
+#include "engine/net/planet_position.h"
 
 using namespace vibe::net;
+
+TEST_CASE("Planet travel uses one position across an origin shift and an orbital trip", "[transport]") {
+    using namespace vibe;
+    globe::Chart home{};
+    for (double km : {13.,120.,6300.,18500.}) {
+        auto chart=globe::near_chart(home,km*1000.,0.);
+        PlayerState s;
+        s.px=float(chart.org.x); s.pz=float(chart.org.y); s.vx=2; s.vz=4; s.yaw=.75f;
+        auto wire=s;
+        change_chart(wire,chart,true);
+        REQUIRE(state_is_sane(wire));
+        CHECK(std::abs(wire.px-km*1000.)<2.);
+        auto received=unpack_state(pack_state(wire));
+        change_chart(received,chart,false);
+        CHECK(std::abs(received.px-s.px)<.02f);
+        CHECK(std::abs(received.pz-s.pz)<.02f);
+        CHECK(std::abs(received.yaw-s.yaw)<.001f);
+        CHECK(std::abs(received.vx-s.vx)<.001f);
+    }
+}
+TEST_CASE("An observer keeps the same neighbour through a chart change and a weapon swap", "[transport]") {
+    using namespace vibe;
+    Session host, client;
+    const Session::Loopback h{1,nullptr,20,2}, c{2,&host,20,2};
+    REQUIRE(host.start("observer",&h));
+    REQUIRE(client.start("traveller",&c));
+    PlayerState here, there;
+    here.px=26000; here.pz=17400;
+    there=here;
+    there.px+=2.25f; there.pz-=1.5f;
+    there.weapon=2; there.yaw=.75f;
+    double now=0;
+    auto pump=[&] {
+        for (int i=0;i<180;++i) {
+            now+=.01;
+            host.update(now,here);
+            client.update(now,there);
+        }
+        REQUIRE(host.players().size()==1);
+        const auto& remote=host.players().front();
+        REQUIRE(remote.fresh);
+        CHECK(std::abs(remote.state.px-here.px-2.25f)<.03f);
+        CHECK(std::abs(remote.state.pz-here.pz+1.5f)<.03f);
+        CHECK(std::abs(remote.state.yaw-.75f)<.001f);
+        CHECK(remote.state.pistol==there.pistol);
+    };
+    pump();
+    const auto chart=globe::near_chart({},here.px,here.pz);
+    change_chart(there,chart,false);
+    REQUIRE(std::abs(there.px-here.px)>1000);
+    there.pistol=true;
+    change_chart(there,chart,true);
+    pump();
+    there.pistol=false;
+    pump();
+}
+
+TEST_CASE("Walking remains smooth across large planetary coordinates", "[transport]") {
+    PlayerState a{}, b{};
+    set_horizontal(a,18500000.25,-1230000.1);
+    set_horizontal(b,18500000.55,-1230000.2);
+    auto middle=mix_state(a,b,.5f);
+    CHECK(std::abs(exact_x(middle)-18500000.4)<.011);
+    CHECK(std::abs(exact_z(middle)+1230000.15)<.011);
+    a.vx=2;
+    SnapBuffer buffer;
+    REQUIRE(buffer.add(1000,a,1000));
+    const auto sample=buffer.sample(1080);
+    REQUIRE(sample.valid);
+    CHECK(std::abs(exact_x(sample.s)-18500000.41)<.011);
+}
+TEST_CASE("The shipped server world has its full site list", "[server]") {
+    vibe::server::Level level;
+    REQUIRE(vibe::server::load_level(level, VIBE_SOURCE_DIR "/assets/world/home.server.level"));
+    REQUIRE_FALSE(level.sites.empty());
+}
+TEST_CASE("Weather follows a stopped clock and pistol survives passenger packing", "[transport]") {
+    WorldState weather{};
+    weather.day_len_min=0;
+    REQUIRE(world_is_sane(weather));
+    weather.day_len_min=-1;
+    REQUIRE_FALSE(world_is_sane(weather));
+    for (unsigned car=0; car<64; ++car) {
+        PlayerState s{};
+        s.weapon=uint8_t(2u | car<<2); s.pistol=true; s.outfit=7; s.body=2;
+        const auto received=unpack_state(pack_state(s));
+        REQUIRE(received.pistol);
+        CHECK(received.weapon==s.weapon);
+        CHECK(received.outfit==7);
+        CHECK(received.body==2);
+    }
+    CHECK_FALSE(available_room(1,kMaxPlayers,2,1));
+    CHECK(available_room(1,kMaxPlayers-1,2,1));
+    CHECK_FALSE(available_room(2,1,1,2));
+}
+TEST_CASE("Late arrivals receive shelters and every page of a damaged road", "[transport][join]") {
+    using namespace vibe;
+    join_state::Extra x;
+    for (uint32_t i=0;i<4200;++i) {
+        join_state::Prop p{};
+        p.id=prop_break::make_id(prop_break::Source::Shelter,i);
+        REQUIRE(prop_break::known_source(prop_break::source_of(p.id)));
+        p.fallen=p.rest_known=true;
+        p.q=glm::quat(1,0,0,0);
+        x.props.push_back(p);
+    }
+    const auto pages=join_state::pages({'J',2,0,0},x,Session::kMaxJoinBytes);
+    REQUIRE(pages.size()>8);
+    size_t i=0;
+    for (const auto& page:pages) {
+        REQUIRE(page.size()<=Session::kMaxJoinBytes);
+        join_state::Extra y;
+        REQUIRE(join_state::read(page.data()+4,page.size()-4,y));
+        for (const auto& p:y.props) {
+            REQUIRE(i<x.props.size());
+            REQUIRE(p.id==x.props[i++].id);
+        }
+    }
+    REQUIRE(i==x.props.size());
+}
 
 namespace {
 bool visible(const Session& session,uint32_t id) {
@@ -326,6 +450,70 @@ TEST_CASE("ENet keeps an observer in sync through driver replacement, departure 
     CHECK(observer.server_epoch()!=server);
     CHECK(visible(observer,1));
     CHECK(visible(host,3));
+}
+
+TEST_CASE("Dedicated sessions have no phantom player and carry late world state in order", "[transport][server]") {
+    Session host, client;
+    const Session::Direct listen{true,"127.0.0.1:0",true};
+    REQUIRE(host.start("server",nullptr,&listen));
+    const Session::Direct join{false,"127.0.0.1:"+std::to_string(host.port())};
+    REQUIRE(client.start("guest",nullptr,&join));
+    double now=0;
+    auto pump=[&] {
+        host.update(now,{});
+        client.update(now,{});
+        now+=.01;
+    };
+    for (int i=0;i<200;++i) pump();
+    REQUIRE(client.role()==Role::Client);
+    CHECK(client.shared());
+    CHECK(client.players().empty());
+    REQUIRE(client.clock_known());
+    REQUIRE(host.players().size()==1);
+    REQUIRE(host.players()[0].fresh);
+    WorldState weather{};
+    weather.day_night=1; weather.day_len_min=0; weather.season=1; weather.preset=2;
+    host.send_world(weather);
+    AirTraffic sky{};
+    sky.stamp=2000; sky.seed=1234; sky.count=1;
+    auto& flight=sky.flights[0];
+    flight.id=13; flight.pos={500,300,50}; flight.forward={0,0,-1}; flight.up={0,1,0}; flight.scale=1;
+    Moorings boats{};
+    boats.stamp=2000;
+    boats.hulls[1].rope[1][12]={2,3,4};
+    host.send_traffic(sky);
+    host.send_moorings(boats,{0,0,0});
+    for (int i=0;i<80;++i) pump();
+    REQUIRE(client.traffic_sky());
+    CHECK(client.traffic_sky()->seed==sky.seed);
+    CHECK(client.traffic_sky()->flights[0].pos.x==500);
+    REQUIRE(client.moorings());
+    CHECK(client.moorings()->hulls[1].rope[1][12].z==4);
+    WorldState received{};
+    REQUIRE(client.take_world(received));
+    CHECK(received.day_len_min==0);
+    CHECK(received.season==1);
+    CHECK(received.preset==2);
+    for (int i=0;i<36;++i) {
+        std::vector<uint8_t> data(8100,uint8_t(i));
+        host.send_join_state(client.id(),data.data(),data.size());
+    }
+    int count=0;
+    std::vector<uint8_t> data;
+    for (int i=0;i<1500 && count<36;++i) {
+        pump();
+        while (client.take_join_state(data)) {
+            REQUIRE(data.size()==8100);
+            REQUIRE(data.back()==count);
+            ++count;
+        }
+        if (i%10==0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(count==36);
+    client.stop();
+    for (int i=0;i<80;++i) { host.update(now,{}); now+=.01; }
+    CHECK(host.role()==Role::Host);
+    CHECK(host.players().empty());
 }
 
 TEST_CASE("Direct sessions join only the configured host and keep an intact roster after a middle slot leaves", "[transport]") {

@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Shared world and headless hosting](systems/networking.md#shared-world-and-headless-hosting) covers protocol 68, planetary player positions, joining a changed world, host interruption, shared flights and moorings, and the standalone LAN listener.
+
 - 2026-12-19. [Frame safety rules](systems/rendering.md#frame-safety-rules) cover staged uniform writes, the terrain BLAS refit after craters, the frame thread's ownership of the queues, start-up device limits and a minimised LAN host.
 - 2026-12-19. [Lighting under trees](renderer_acceleration.md#lighting-under-trees) lets wind-swayed vegetation keep its bounce-light cache cell and lists the ray savings that still need measuring.
 - 2026-12-19. [Tree ray shapes in video memory](systems/performance.md#tree-ray-shapes-in-video-memory) covers compacting the vegetation's ray-tracing structures and holding the bare-branch shapes only in winter.

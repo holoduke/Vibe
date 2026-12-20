@@ -62,6 +62,37 @@ TEST_CASE("Gannet boats settle at their painted waterline, ride a changing tide 
     CHECK(world.body_count()==count);
 }
 
+TEST_CASE("A client corrects both hulls and ropes and ignores old harbour updates", "[transport][gannet][boats]") {
+    PhysicsWorld world;
+    Fleet fleet(quay);
+    for (int i=0;i<120;++i) {
+        fleet.advance(world,dt,quay,true,calm,{});
+        world.step(dt);
+    }
+    REQUIRE(fleet.active);
+    const auto at=fleet.capture(world,1000);
+    REQUIRE(at.valid());
+    auto next=at;
+    for (auto& h:next.hulls) {
+        h.pos.x+=.25f;
+        h.rope[0][6].y+=.1f;
+        h.rope[1][6].y-=.1f;
+    }
+    fleet.reconcile(world,next,1650,dt);
+    for (int i=0;i<2;++i) {
+        CHECK(fleet.boats[i].body[3].x==at.hulls[i].pos.x);
+        CHECK(fleet.boats[i].lines[0].p[6].y==at.hulls[i].rope[0][6].y);
+    }
+    fleet.reconcile(world,next,1000,dt);
+    for (int i=0;i<2;++i) {
+        CHECK(fleet.boats[i].body[3].x>at.hulls[i].pos.x);
+        CHECK(fleet.boats[i].body[3].x<next.hulls[i].pos.x);
+        CHECK(fleet.boats[i].lines[0].p[6].y>at.hulls[i].rope[0][6].y);
+        CHECK(fleet.boats[i].lines[1].p[6].y<at.hulls[i].rope[1][6].y);
+    }
+    fleet.release(world);
+}
+
 TEST_CASE("Gannet waves turn each boat, lines restrain drift and a passenger follows the deck", "[gannet][boats][physics]") {
     PhysicsWorld world;
     Fleet fleet(quay);

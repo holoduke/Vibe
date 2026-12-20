@@ -80,10 +80,12 @@ int run_crowd(int argc, char** argv) {
     const int seconds = argc > 4 ? number(argv[4]) : 20;
     const bool spread = argc == 6 && std::strcmp(argv[5], "spread") == 0;
     const bool arrival = argc == 6 && std::strcmp(argv[5], "arrival") == 0;
-    if (port < 1 || port > 65535 || count < 1 || count >= net::kMaxPlayers || seconds < 6 ||
-        seconds > 3600 || argc > 6 || (argc == 6 && !spread && !arrival) ||
+    const bool dedicated = argc == 6 && std::strcmp(argv[5], "dedicated") == 0;
+    const int others = dedicated ? count-1 : count;
+    if (port < 1 || port > 65535 || count < 1 || count > net::kMaxPlayers - !dedicated || seconds < 6 ||
+        seconds > 3600 || argc > 6 || (argc == 6 && !spread && !arrival && !dedicated) ||
         (arrival && (count<2 || seconds<15))) {
-        std::puts("vibe_server --crowd <loopback port> [clients=200] [seconds=20] [spread|arrival]");
+        std::puts("vibe_server --crowd <loopback port> [clients=200] [seconds=20] [spread|arrival|dedicated]");
         return 2;
     }
     const net::Session::Direct target{false, "127.0.0.1:" + std::to_string(port)};
@@ -120,7 +122,7 @@ int run_crowd(int argc, char** argv) {
             for (size_t i = 0; i < peers.size(); ++i) {
                 auto& p = *peers[i];
                 live += p.net.role() == net::Role::Client;
-                rosters += int(p.net.players().size()) == count;
+                rosters += int(p.net.players().size()) == others;
                 int fresh = 0;
                 for (auto& remote : p.net.players()) fresh += remote.fresh;
                 fresh_min = std::min(fresh_min, fresh);
@@ -178,7 +180,7 @@ int run_crowd(int argc, char** argv) {
             prior_rx = rx; prior_tx = tx;
             if (now >= 5.) {
                 ++samples;
-                if (live == count && rosters == count && fresh_min == count && observers == count &&
+                if (live == count && rosters == count && fresh_min == others && observers == count &&
                     shared == count && !bad && !reconnects) ++good;
             }
             if (now >= seconds) break;

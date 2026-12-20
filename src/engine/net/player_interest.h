@@ -12,6 +12,10 @@ namespace vibe::net {
 constexpr int kMaxPlayers = 240;
 static_assert(kMaxPlayers <= 255 && kPsSlots == 16);
 
+inline bool available_room(uint8_t role, unsigned occupants, uint32_t candidate, uint32_t me) {
+    return occupants < kMaxPlayers && (role == 1 || (role == 0 && candidate < me));
+}
+
 // Assemble once per server tick. Sorted ids keep a receiver's round-robin
 // cursor meaningful after join/leave and independent of vector order.
 class PlayerRoster {
@@ -71,7 +75,9 @@ public:
         const auto& eye = out.eye;
         // Slip one position after each sweep. Periodic packet loss must
         // not hit exactly the same group on every pass.
-        const int fast = kPsSlots - std::max(2, (n+23)/24) + int(wrap_);
+        // Leave margin for a second sweep after a dropped rotation, even in
+        // a full room. At capacity at least four close contacts stay hot.
+        const int fast = kPsSlots - std::max(2, (n+19)/20) + int(wrap_);
         wrap_=false;
         Rank ranks[kMaxPlayers];
         int nr = 0, start = 0;
