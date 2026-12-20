@@ -12,6 +12,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Distant sea waves](systems/water-and-vegetation.md#distant-sea-waves) covers the blend from physical crests to varied wind waves and swell at altitude.
 - 2026-12-20. [Reflections under glare](systems/rendering.md#reflections-under-glare) explains the local tone correction near bright reflections and the HDR10 checks.
 
 - 2026-12-20. [Sun shafts, water shadows and display response](systems/rendering.md#sun-shafts-water-shadows-and-display-response) covers off-screen light, low-sun reflections, shadow detail and sharpening.

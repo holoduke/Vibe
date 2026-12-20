@@ -80,23 +80,8 @@ vec4 ww_fft_slope_var(vec2 p, vec2 gx, vec2 gy, vec4 w) {
     }
     return s;
 }
-// THE OPEN SEA FROM AFAR WITHOUT TILES (2026-12-07; the owner: "from a large distance the sea has a tile-like pattern ... like
-// from a few hundred metres"). Each cascade repeats every L (41, 13.7, 4.4, 1.37 m); near the eye the four together hide it,
-// but from a few hundred metres the short ones have averaged away in their mips and the 41 m one stands alone - its one
-// pattern ruled across the whole sea. Far out (from 60 m, fully at 220 m) the two long cascades are therefore each read
-// twice - as they are and turned 0.31 rad and stretched 1.23 times (no common period: the sum never repeats) - and blended
-// by a slow noise (patches ~3.7 L across) with weights cos / sin, so the slopes' spread (their variance: the glint's
-// width) stays what one cascade gives; and from 150 m a longer octave is laid over them: the 41 m cascade again, turned
-// -0.27 rad and stretched 3.4 times (140 m waves, at 0.55 of its slope by 450 m) - the long, uneven swell a sea shows
-// from the air. Turned only a little, so the waves still run down the wind. Only the slopes (the light) - the height and
-// the choppy motion, which the geometry and the CPU twin share, are as they were. VIBE_OLD_SEA_TILES=1 (SW_ON 4194304 off): the old sea.
-float ww_vn(vec2 x) {
-    vec2 i = floor(x), f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)),
-                             dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7)))) * 43758.5453);
-    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
-}
+#include "sea_patches.glsl"
+
 // One cascade read at the place R p / s (turned by R, stretched s times; the heights stretched with it, so the slopes keep
 // their size): its slope back in the world's frame (R^T), the fold and the slope-square as they are.
 vec4 ww_tap_xf(vec2 p, vec2 gx, vec2 gy, int i, mat2 R, float s) {
@@ -105,31 +90,61 @@ vec4 ww_tap_xf(vec2 p, vec2 gx, vec2 gy, int i, mat2 R, float s) {
     g.xy = transpose(R) * g.xy;
     return g;
 }
-vec4 ww_fft_slope_var_sea(vec2 p, vec2 gx, vec2 gy, vec4 w, float dist) {
-    float far = smoothstep(60.0, 220.0, dist);
+// Blend independent portions of the same animated spectrum. The phase
+// is anchored to the water, with a small spread about the wind direction.
+// Transform the footprint with each sample so the horizon uses the right
+// mip, and rotate the measured slope back into the world's frame.
+vec4 ww_sea_band(vec2 p, vec2 gx, vec2 gy, int i, float stretch, uint seed) {
+    float L = scene.water_fft_L[i] * stretch;
+    vec2 q = p / L;
+    SeaPatch tri = sea_patch(q);
+    vec4 result = vec4(0.0);
+    for (int j = 0; j < 3; ++j) {
+        vec2 cell = sea_patch_vertex(tri, j);
+        vec4 key = sea_patch_key(cell, seed);
+        vec2 axis = normalize(vec2(1.0, (key.z - 0.5) * 0.64));
+        mat2 R = mat2(axis, vec2(-axis.y, axis.x));
+        float rate = mix(0.84, 1.13, key.w);
+        vec2 uv = R * (q - sea_patch_centre(cell)) * rate + key.xy;
+        vec4 g = textureGrad(WW_GRAD, vec3(uv, float(i)), R * gx * (rate / L), R * gy * (rate / L));
+        float a = tri.weights[j];
+        result.xy += a * (transpose(R) * g.xy);
+        result.zw += a * a * vec2(g.z, max(g.w - dot(g.xy, g.xy), 0.0));
+    }
+    return result;
+}
+
+// Only the appearance changes. Keep the displacement field used for the
+// water hit, boats and swimmers intact. The patch coordinates are
+// independent of the camera even during the transition from near waves.
+vec4 ww_fft_slope_var_sea(vec2 p, vec2 world, vec2 gx, vec2 gy, vec4 w, float dist, float far) {
     if (far <= 0.0) return ww_fft_slope_var(p, gx, gy, w);
-    const mat2 R1 = mat2(0.9523, 0.3051, -0.3051, 0.9523);       // (0.31 rad)
-    const mat2 R2 = mat2(0.9638, -0.2667, 0.2667, 0.9638);       // (-0.27 rad)
+    vec2 blend = normalize(vec2(1.0 - far, far));
     vec4 s = vec4(0.0);
     for (int i = 0; i < 4; ++i) {
         if (w[i] <= 0.001) continue;
-        vec4 g = ww_tap(p, gx, gy, i);
-        float v = max(g.w - dot(g.xy, g.xy), 0.0);
-        if (i < 2) {
-            vec4 g2 = ww_tap_xf(p + vec2(31.7, 17.3) * float(i + 1), gx, gy, i, R1, 1.23);
-            float th = 1.5707963 * far * ww_vn(p / (3.7 * scene.water_fft_L[i]) + vec2(7.1 * float(i), 3.3));
-            float a = cos(th), b = sin(th);
-            v = a * a * v + b * b * max(g2.w - dot(g2.xy, g2.xy), 0.0);
-            g.xyz = vec3(a * g.xy + b * g2.xy, a * a * g.z + b * b * g2.z);
+        vec4 band = vec4(0.0);
+        if (i >= 2 || far < 1.0) {
+            vec4 g = ww_tap(p, gx, gy, i);
+            float a = i >= 2 ? 1.0 : blend.x;
+            band.xy = a * g.xy;
+            band.zw = a * a * vec2(g.z, max(g.w - dot(g.xy, g.xy), 0.0));
         }
-        s.xyz += w[i] * g.xyz;
-        s.w += w[i] * w[i] * v;
+        if (i < 2) {
+            vec4 g = ww_sea_band(world, gx, gy, i, 1.0, 1729u + 65537u * uint(i));
+            band.xy += blend.y * g.xy;
+            band.zw += blend.y * blend.y * g.zw;
+        }
+        s.xyz += w[i] * band.xyz;
+        s.w += w[i] * w[i] * band.w;
     }
+    // The broad swell is the last band visible from altitude. Give it
+    // its own phases so a single enlarged wave cannot repeat every 140 m.
     float mk = 0.55 * smoothstep(150.0, 450.0, dist) * w[0];
     if (mk > 0.001) {
-        vec4 gm = ww_tap_xf(p + vec2(-113.0, 57.0), gx, gy, 0, R2, 3.4);
+        vec4 gm = ww_sea_band(world, gx, gy, 0, 3.4, 277803737u);
         s.xy += mk * gm.xy;
-        s.w += mk * mk * max(gm.w - dot(gm.xy, gm.xy), 0.0);
+        s.w += mk * mk * gm.w;
     }
     return s;
 }

@@ -106,6 +106,7 @@
         }
         float wt_sea_var = 0.0;     // the wind sea's slope variance hidden in the pixel (the glint's width; ww_fft_slope_var)
         float wt_fold = 0.0;        // the wind sea's fold (> 0 where its surface crowds together: whitecaps)
+        float wt_patch = 0.0;       // fraction of wind wave shading anchored in world space
         vec3 wt_parcel = vec3(wpos.xz, 0.0);  // original surface coordinates and surviving bubbles
         vec3 wnor;
         float pm_foam_tex = 1.0;  // 1 = no extra foam; <1 darkens
@@ -239,19 +240,14 @@
                     // its far look; far out the gusts and slicks above still vary their strength.
                     // (They replace the analytic wave field and trains below: VIBE_NO_FFT=1 brings those back.)
                     if (wt_sea_new) {
-                        // (2026-12-01) At the undisplaced point that the choppy motion carried to this pixel
-                        // (water_waves.glsl ww_fft_parcel - the geometry's own place, so crests and their
-                        // light agree), the long cascades faded toward the coast as the surface's height is
-                        // (wt_fft_k: the slope of a wave the surface no longer has read as spikes on flat
-                        // water), and the slope variance the footprint hides kept for the glint's width.
-                        wt_parcel = ww_fft_parcel(wpos.xz, foot, wt_fft_k);
+                        // Near the eye, attach the ripples and foam to the displaced parcel.
+                        // Fade its lateral offset and foam with the physical crests. Once
+                        // fully patched, ww_fft_parcel skips both displacement lookups per band.
+                        wt_patch = SW_ON(4194304) ? sea_patch_fade(t_water) : 0.0;
+                        wt_parcel = ww_fft_parcel(wpos.xz, foot, wt_fft_k * (1.0 - wt_patch));
                         vec2 up = wt_parcel.xy;
-                        // (the long cascades' slopes are NOT faded toward the coast: v0.9.4 faded them with the height
-                        //  and the owner found "the waves are almost gone" by the beach - the reference fades only
-                        //  the displacement; its normals keep every cascade)
-                        float lk = 1.0;
-                        // (2026-12-07: far out the long cascades de-tiled and a longer octave laid over them - water_waves.glsl ww_fft_slope_var_sea)
-                        vec4  sv = SW_ON(4194304) ? ww_fft_slope_var_sea(up, wt_gx, wt_gy, vec4(lk, lk, 1.0, 1.0), t_water) : ww_fft_slope_var(up, wt_gx, wt_gy, vec4(lk, lk, 1.0, 1.0));
+                        // The coast fades displacement only. Keep every band in the normals.
+                        vec4 sv = ww_fft_slope_var_sea(up, wpos.xz, wt_gx, wt_gy, vec4(1.0), t_water, wt_patch);
                         // Wind ripples sharpen on the compressed side of a crest.
                         // Keep the unresolved part in the glint width at distance.
                         if (SW_ON(262144)) {
@@ -2459,6 +2455,14 @@
         if (wt_marine > 0.01 && ww_fft_on()) {
             float spread = length(vec2(0.25 * scene.water_fft.z * wt_fft_k, 6.72 * wt_sw_k));
             float lift = sea_wave_lift(wpos.y, wt_lv0, spread);
+            // The projected grid still repeats the physical displacement.
+            // At distance let the patched crests drive the wind waves' tint,
+            // retaining the contribution of the much longer physical swell.
+            if (wt_patch > 0.0) {
+                float wind = 0.25 * scene.water_fft.z * wt_fft_k;
+                float share = wind * wind / max(spread * spread, 1e-5);
+                lift = mix(lift, clamp(wt_fold, -1.0, 1.0), wt_patch * share);
+            }
             float body = wt_marine * smoothstep(0.10, 0.85, wt_depth);
             float ridge = smoothstep(0.02, 1.0, lift) * (0.55 + 0.45 * smoothstep(0.0, 0.65, wt_fold));
             float forward = max(dot(rd.xz, sunDirW.xz), 0.0);
