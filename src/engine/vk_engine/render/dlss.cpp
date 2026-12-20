@@ -14,6 +14,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/upscale_inputs.h"
+#include "engine/upscale_plan.h"
 #include "engine/vk_engine/state/streamline.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/state/fsr3.h"
@@ -129,8 +130,10 @@ void VulkanEngine::sl_init_early() {
     // DLSS Frame Generation is loaded only when the saved settings ask for
     // it: once loaded it owns the swapchain (off-screen back buffers + its
     // own present queue), which costs a copy even with FG switched off.
-    // load_settings() runs after the device exists, so peek the one key.
-    int want_fg = 0, backend = 0, upscale = 0;
+    // Read the startup choice now. load_settings() and vendor selection run
+    // after device creation, too late to add a plugin to the swapchain.
+    int want_fg = rt_.dlss_fg, backend = rt_.fsr_backend;
+    bool upscale = rt_.fsr2_enabled, automatic = rt_.upscaler_auto;
     {
         std::ifstream cf(first_run::input(kSettingsPath));
         std::string line;
@@ -142,7 +145,8 @@ void VulkanEngine::sl_init_early() {
             const int v = std::atoi(line.c_str() + eq + 1);
             if (k == "dlss_fg") want_fg = v;
             else if (k == "fsr_backend") backend = v;
-            else if (k == "fsr2_enabled") upscale = v;
+            else if (k == "fsr2_enabled") upscale = v != 0;
+            else if (k == "upscaler_auto") automatic = v != 0;
         }
     }
     // Under the validation layer frame generation stays unloaded: its pacer submits to the game's
@@ -155,7 +159,8 @@ void VulkanEngine::sl_init_early() {
         log::info("[dlss-g] not loaded under the validation layer (VIBE_DLSS_FG=<n> forces it)");
     }
     if (const char* e = std::getenv("VIBE_DLSS_FG")) want_fg = std::atoi(e);   // test override
-    const bool load_fg = want_fg > 0 && backend == 2 && upscale != 0;
+    const bool load_fg = upscale_plan::preload_dlss_fg(
+        want_fg, automatic && gpu_vendor_ == GpuVendor::Nvidia, backend, upscale);
     static const sl::Feature kFeatures[] = { sl::kFeatureDLSS, sl::kFeatureDLSS_RR, sl::kFeatureReflex,
                                              sl::kFeaturePCL, sl::kFeatureDLSS_G };
     pref.featuresToLoad = kFeatures;

@@ -34,6 +34,12 @@ constexpr bool external(Source s) {
     return s == Source::Fsr2 || s == Source::Fsr3 || s == Source::Dlss;
 }
 
+// Streamline chooses its plugins before the device exists. Auto selection on
+// NVIDIA will enable DLSS even if the last session saved an FSR fallback.
+constexpr bool preload_dlss_fg(int frames, bool auto_dlss, int saved_backend, bool saved_enabled) {
+    return frames > 0 && (auto_dlss || (saved_backend == 2 && saved_enabled));
+}
+
 // Pick a backend the device and this build can run before sizing the scene.
 constexpr int resolve(int asked, bool fsr3_ok, bool fsr2_ok, bool dlss_ok) {
     if (asked == 2) return dlss_ok ? 2 : (fsr2_ok ? 0 : (fsr3_ok ? 1 : kNone));

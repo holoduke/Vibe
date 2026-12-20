@@ -58,6 +58,17 @@ TEST_CASE("upscale: what is asked for against what the exe can run", "[upscale][
     CHECK(resolve(2, false, false, false) == kNone);
 }
 
+TEST_CASE("upscale: auto selection restores frame generation after an FSR fallback", "[upscale][settings]") {
+    using upscale_plan::preload_dlss_fg;
+    CHECK(preload_dlss_fg(1, true, 1, true));   // last run saved FSR on a build without DLSS
+    CHECK(preload_dlss_fg(1, true, 0, false));  // auto also restores the master switch
+    CHECK_FALSE(preload_dlss_fg(0, true, 1, true));
+    CHECK_FALSE(preload_dlss_fg(1, false, 1, true));
+    CHECK_FALSE(preload_dlss_fg(1, false, 2, false));
+    CHECK(preload_dlss_fg(1, false, 2, true));
+    CHECK_FALSE(preload_dlss_fg(0, false, 2, true));
+}
+
 TEST_CASE("upscale: the render size", "[upscale][settings]") {
     using namespace upscale_plan;
     CHECK(render_scale(0.5f, true, 1, 0.77f) == 0.77f);    // FSR 3: its floor wins over a smaller wish
