@@ -2,7 +2,7 @@
 
 ![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
 
-**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://vibethegame.com/trailer/) · [Download for Windows](https://vibethegame.com/#play)
+**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/vibe/video/?play=1) · [Download for Windows](https://vibethegame.com/#play)
 
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
 Everything in this game is done via AI. 3D renderer, meshes, sounds, animations, level design. There is no asset manager, level editor or any other UI. What we have is an environment that works well with AI.
@@ -15,9 +15,10 @@ Important: This engine was written by AI for humans. No code was (and never wll 
 
 ## Trailer
 
-https://github.com/user-attachments/assets/bcc322d5-0aae-463c-b217-b2207506e9b3
+[![Play the Vibe trailer. A lizard watches a bus pass before a flight over the island and a rocket launch at dusk.](docs/video/teaser.webp)](https://holoduke.github.io/vibe/video/?play=1)
 
-**[Watch it in full quality: Vibe - Chapter 1: The Launch](https://holoduke.github.io/vibe/video/)** (1080p60, about 2 minutes).
+**[Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/vibe/video/?play=1)** · 1:49 · 1080p60 · [Open MP4](https://holoduke.github.io/vibe/video/trailer.mp4?v=bruna)
+
 ![Vibe: the loading screen - the rocket on its launch pad, the forest by the river, a waterfall and the coast highway as drawn panels](docs/screenshots/splash.jpg)
 
 ![Vibe game engine: soldiers running beside a jeep on the lane along the river (Vulkan, C++)](docs/screenshots/lane_soldiers_jeep.jpg)

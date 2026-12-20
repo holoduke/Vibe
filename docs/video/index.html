@@ -6,7 +6,11 @@
 <title>Vibe - Chapter 1: The Launch - trailer</title>
 <meta property="og:title" content="Vibe - Chapter 1: The Launch">
 <meta property="og:type" content="video.other">
-<meta property="og:image" content="https://holoduke.github.io/vibe/video/poster.png">
+<meta property="og:image" content="https://holoduke.github.io/vibe/video/poster.png?v=bruna">
+<meta property="og:video" content="https://holoduke.github.io/vibe/video/trailer.mp4?v=bruna">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="1920">
+<meta property="og:video:height" content="1080">
 <style>
   html, body { margin: 0; height: 100%; background: #0b0b0d; color: #ddd; font: 15px system-ui, sans-serif; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
@@ -15,9 +19,16 @@
 </style>
 </head>
 <body>
-<video controls playsinline preload="metadata" poster="poster.png">
-  <source src="trailer.mp4" type="video/mp4">
+<video controls playsinline preload="metadata" poster="poster.png?v=bruna" aria-label="Vibe Chapter 1 — The Launch">
+  <source src="trailer.mp4?v=bruna" type="video/mp4">
+  <a href="trailer.mp4?v=bruna">Open the trailer as an MP4</a>
 </video>
+<script>
+  if (new URLSearchParams(location.search).get("play") === "1") {
+    // Browsers that require another tap keep the first frame and native controls.
+    document.querySelector("video").play().catch(() => {});
+  }
+</script>
 <div>Vibe - Chapter 1: The Launch &middot; <a href="https://github.com/holoduke/vibe">github.com/holoduke/vibe</a></div>
 </body>
 </html>
