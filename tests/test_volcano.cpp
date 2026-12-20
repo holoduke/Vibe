@@ -1,5 +1,6 @@
 #include "engine/volcano.h"
 #include "engine/bruna_trees.h"
+#include "engine/bruna_rocks.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
 #include "engine/resource.h"
@@ -8,6 +9,69 @@
 #include <cmath>
 
 using namespace vibe;
+
+TEST_CASE("Bruna: lava blocks leave the vent, lookout and pass clear", "[volcano]") {
+    using namespace volcano;
+    const Sample slope{900,50,1};
+    CHECK(lava::cover(x,z+450,1,{})==0);
+    CHECK(lava::cover(x,z+450,.52f,slope)==0);
+    CHECK(lava::cover(x-56,z-28,1,slope)==0);
+    CHECK_FALSE(lava::clear({x-56,z-28,1,0,0,0},1,slope));
+    CHECK_FALSE(lava::clear({-2520,3195,2,0,0,0},2.4f,sample(-2520,3195)));
+    const lava::Block b{x,z+450,1,0,0,0};
+    CHECK_FALSE(lava::clear(b,1.3f,{900,9.f,1}));
+    CHECK(lava::clear(b,1.3f,{900,10.f,1}));
+    REQUIRE(!route().empty());
+    for (const auto& p:route()) {
+        const auto ground=sample(p.x,p.z);
+        REQUIRE_FALSE(lava::clear({p.x,p.z,.2f,0,0,0},.2f,ground));
+    }
+    const float bed=lava::base(901.f,900.f,1.2f,-.2f,.5f);
+    CHECK(bed-.2f<900.f);
+    CHECK(bed+1.2f>901.f);
+}
+
+TEST_CASE("Bruna: broken lava flows add blocks and smaller fragments on all three slopes", "[volcano]") {
+    using namespace volcano;
+    int before[3]{}, after[3]{}, chips=0, boulders=0, sparse=0, dense=0;
+    // Visit every fifth ground cell in each direction across the survey.
+    for (int j=80;j<1390;j+=5) for (int i=-1420;i<-72;i+=5) {
+        const float u=5.f*i+2.5f, v=5.f*j+2.5f;
+        const auto ground=sample(u,v);
+        if (ground.weight<.95f || ground.height<250.f || ground.road<15.f) continue;
+        const float dx=sample(u+2,v).height-sample(u-2,v).height;
+        const float dz=sample(u,v+2).height-sample(u,v-2).height;
+        const float ny=4.f/std::sqrt(dx*dx+dz*dz+16.f);
+        const float cover=lava::cover(u,v,ny,ground);
+        if (cover==0) continue;
+        const int band=ground.height<700.f ? 0 : ground.height<1430.f ? 1 : 2;
+        const auto old=gcell::outcrop_of_cell(float(i),float(j),ny);
+        const auto field=lava::group(float(i),float(j),cover,old);
+        before[band]+=old.r>0.f;
+        after[band]+=field.count;
+        if (cover<.24f) ++sparse;
+        if (cover>.72f) ++dense;
+        REQUIRE(field.count<=4);
+        for (int k=0;k<field.count;++k) {
+            const auto& rock=field.rocks[k];
+            REQUIRE(rock.radius>0.f);
+            REQUIRE(rock.radius<=2.13f);
+            if (k) REQUIRE(rock.radius<field.rocks[0].radius);
+            chips+=rock.radius<.42f;
+            boulders+=rock.radius>1.45f;
+        }
+    }
+    for (int k=0;k<3;++k) {
+        CAPTURE(k,before[k],after[k]);
+        REQUIRE(before[k]>100);
+        CHECK(after[k]>before[k]*1.65f);
+        CHECK(after[k]<before[k]*5.f);
+    }
+    CHECK(sparse>100);
+    CHECK(dense>100);
+    CHECK(chips>100);
+    CHECK(boulders>100);
+}
 
 TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather into the island", "[volcano]") {
     using namespace volcano;

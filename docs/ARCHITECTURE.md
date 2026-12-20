@@ -14,6 +14,10 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Lava rock on Bruna](systems/terrain.md#lava-rock-on-bruna) covers the broken bands of basalt, fragment placement and road clearance.
+- 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
+- 2026-12-20. [Bruna Lookout](systems/terrain.md#bruna-lookout) covers the east hairpin, parking terrace, volcanic beds and tyre effects on the pass.
+
 - 2026-12-20. [Engine bay and radiator damage](systems/vehicles.md#engine-bay-and-radiator-damage) covers off-centre impacts, coolant leaks and the first contact with a wall.
 
 - 2026-12-20. [Character motion blur](systems/rendering.md#character-motion-blur) covers sprinting limbs, their silhouettes and the background visible between them.
@@ -41,8 +45,6 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-19. [Car paint in motion](systems/vehicles.md#vehicle-finishes) keeps the light in a clear coat highlight consistent as it spreads over a curved panel.
 
-- 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
-- 2026-12-20. [Bruna Lookout](systems/terrain.md#bruna-lookout) covers the east hairpin, parking terrace, volcanic beds and tyre effects on the pass.
 - 2026-12-20. [Escapes and evasive steps](systems/traffic-and-navigation.md#escapes-and-evasive-steps) covers civilians splitting up, taking cover and anticipating vehicles.
 - 2026-12-20. [Player updates under packet loss](systems/networking.md#player-updates-under-packet-loss) covers LAN compatibility, quick changes of direction and recovery after a long gap.
 - 2026-12-20. [Build dependencies](systems/build-and-release.md#build-dependencies) covers Vulkan SDK selection, shared compression support and the upscaling SDKs.

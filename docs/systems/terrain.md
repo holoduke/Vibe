@@ -15,6 +15,12 @@ Run `tools/volcano/make_volcano.ps1` to rebuild both files in `assets/world`. Ke
 
 The `[volcano]` tests check the crater, water datum, road continuity, grades and crossfall. With the vehicle test driver, `VIBE_TEST_DRIVE=road:bruna:9:2387:2411` follows a bend starting at survey point 2387. The arguments are target speed in metres per second, first station and exclusive end station.
 
+## Lava rock on Bruna
+
+The [outcrop stream](../../src/engine/vk_engine/places/objects.cpp) uses [Bruna’s lava distribution](../../src/engine/bruna_rocks.h) above 110 m on the survey. Noise stretched radially from the vent concentrates blocks in broken bands down the flanks. An existing outcrop can anchor a group. Each 5 m ground cell belongs to the 32 m streaming cell containing its centre, including when a fragment lands across a boundary. The stream shares the ten boulder meshes, their detail levels and the 200 m loading radius with the ordinary outcrops.
+
+Each block checks the ground under its own footprint, the road survey, built surfaces and rock exclusions. The placement samples the full drawn height plus relief at the centre and four points around the foot. The lowest probe limits the base height. Medium and large rocks use the object field’s nearby collision boxes. Small fragments are visual detail. The [rock shader](../../shaders/rock_form.glsl) shades fresh fractures charcoal, varies oxidation across the weathered faces and collects pale ash on top. The `[volcano]` tests check clearance, burial and the distribution of sizes across three elevation bands.
+
 ## Standing dead trees on Bruna
 
 The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the leafless spruce and oak models on Mount Bruna. Each spot can hold one tree. [The slope rule](../../src/engine/bruna_trees.h) favours gentler ledges and varies the density in patches roughly 32 and 128 metres across. Trees become smaller and sparser uphill, disappearing by 1430 m above sea level. The pass has at least 12 m of clearance from its centreline. The live forest mask and undergrowth keep their normal treeline.
