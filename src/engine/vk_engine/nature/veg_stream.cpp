@@ -34,7 +34,7 @@
 #include "engine/world_places.h"
 #include "engine/vk_initializers.h"
 #include "engine/highway.h"
-#include "engine/volcano.h"
+#include "engine/bruna_trees.h"
 #include "engine/road_surface.h"
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
@@ -385,7 +385,10 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             hg[j * G + i] = h;
             hmin = std::min(hmin, h); hmax = std::max(hmax, h);
         }
-    if (hmax < wl + 1.0f || hmin > wl + 64.0f) return out;       // open water, or all above the treeline
+    const bool above_woods = hmin > wl+64.f;
+    const bool on_bruna = hmin < wl+volcano::snags::top_altitude &&
+        (C.home || globe::ring_now().on) && volcano::snags::intersects(x0,z0,kCell);
+    if (hmax < wl+1.f || (above_woods && !on_bruna)) return out;
     auto h_at = [&](float lx, float lz) {
         const float fx = std::clamp(lx / gs, 0.0f, float(G - 1) - 0.001f), fz = std::clamp(lz / gs, 0.0f, float(G - 1) - 0.001f);
         const int ix = int(fx), iz = int(fz);
@@ -409,6 +412,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
     struct Ranked { float rank; VegInstance vi; collision::AABB col; };
     std::vector<Ranked> trees;
     const float ts = kCell / float(kTreeGrid);
+    const float density=S.tree_density*area;
     for (int j = 0; j < kTreeGrid; ++j)
         for (int i = 0; i < kTreeGrid; ++i) {
             uint32_t rs = hash3(uint32_t(key.x), uint32_t(key.z), uint32_t(j * kTreeGrid + i));
@@ -420,33 +424,49 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             if (in_home(x0 + lx, z0 + lz)) continue;
             // (lite: its rank is at least rank / (1.3 * 1.8), whatever tree it turns out to be)
             if (lite && rank >= kFarRank[0] * 2.34f) continue;
-            if (world_highway_distance(x, z) < 12.0f || world_site_clearing(x, z) || world_track_works(x, z, 2.0f)) continue;              // (nor a lone tree in the road, nor on a cut track's banks)
+            if (above_woods && pick>=volcano::snags::max_density*density) continue;
             const float hc = h_at(lx, lz);
             if (hc < wl + 2.0f) continue;
-            const float f = world_forest(x, z, hc, ny_at(lx, lz), wl);
-            // Closed forest keeps nearly every spot; thin woods few; a rare lone tree in open country.
-            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny_at(lx, lz) > 0.8f) ? 0.004f : 0.0f);
-            if (pick > dens * S.tree_density * area) continue;
+            const float ny=ny_at(lx,lz);
+            const float f=above_woods ? 0.f : world_forest(x,z,hc,ny,wl);
+            // The dead stands occupy gaps or replace a live tree at the
+            // treeline. Never put two trunks on one candidate.
+            const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f);
+            volcano::snags::Stand grove;
+            if (on_bruna && pick<volcano::snags::max_density*density) {
+                const float hx=x0+lx, hz=z0+lz;
+                grove=volcano::snags::at(hx,hz,hc-wl,ny,volcano::sample(hx,hz));
+                if (grove.density>0) grove.density*=PL.woods(hx,hz);
+            }
+            const bool snag=pick<grove.density*density;
+            if (!snag && (above_woods || pick>dens*S.tree_density*area)) continue;
+            if (world_highway_distance(x, z) < 12.0f || world_site_clearing(x, z) || world_track_works(x, z, 2.0f)) continue;
             const float h = world_drawn_ground_height(x, z, wl, S.octaves);
             if (h < wl + 2.0f) continue;
             // (stands, not an even mix: forest_stand.h - in home coordinates, so the same wood from every chart;
             //  the aspect from the cell's own height grid, whose axes are the home axes)
             const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
-            const bool pine = kind < stand::pine_share(x0 + lx, z0 + lz, h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
+            const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
             // Old-growth stands: patches a few hundred metres across where the veterans stand.
-            const float og = world_forest_flat((x0 + lx) * 0.37f + 5100.0f, (z0 + lz) * 0.37f - 3300.0f, wl + 20.0f, 1.0f, wl);
+            const float og = snag ? 0.f : world_forest_flat((x0 + lx) * 0.37f + 5100.0f, (z0 + lz) * 0.37f - 3300.0f, wl + 20.0f, 1.0f, wl);
             const auto& oldp_pool = pine ? S.old_pines : S.old_broads;
             const bool old_tree = og > 0.75f && f > 0.6f && !oldp_pool.empty() && oldp < 0.55f;
             const auto& pool = old_tree ? oldp_pool : (pine ? S.pines : S.broads);
             if (pool.empty()) continue;
-            const float scale = old_tree ? 0.95f + 0.35f * size : 0.75f + 0.55f * size;
+            const float scale = snag ? (.58f+.72f*size)*grove.size :
+                                old_tree ? 0.95f + 0.35f * size : 0.75f + 0.55f * size;
             int ai = pool[size_t(which * float(pool.size())) % pool.size()];
-            if (!old_tree && S.dead_tree[pine ? 0 : 1] >= 0 && glm::fract(which * 977.0f + rot * 31.0f) < 0.025f) ai = S.dead_tree[pine ? 0 : 1];       // (one in forty is dead)
+            if (snag || (!old_tree && glm::fract(which * 977.0f + rot * 31.0f) < 0.025f)) {
+                const int dead=S.dead_tree[pine ? 0 : 1];
+                if (snag && dead<0) continue;
+                if (dead>=0) ai=dead;
+            }
             Ranked r;
             // Big trees outlast small ones as the wood thins with distance.
             r.rank = rank / (scale * (old_tree ? 1.8f : 1.0f));
             if (lite && r.rank >= kFarRank[0]) continue;
-            r.vi.pos_scale = glm::vec4(x, h - 0.05f, z, scale);
+            const float bury=snag ? .05f+.32f*(1.f-ny)*scale : .05f;
+            r.vi.pos_scale = glm::vec4(x, h - bury, z, scale);
             r.vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, float(ai), phase * 6.2831853f, 0.0f);
             const float tr = 0.38f * scale;
             r.col = { glm::vec3(x - tr, h - 0.5f, z - tr), glm::vec3(x + tr, h + S.arch_h[size_t(ai)] * scale * 0.6f, z + tr), 1 };      // (round: a trunk)
@@ -476,7 +496,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         glm::vec4& r = out->items[i].rot_arch_phase;
         r.y = veglod::encode_reach(veglod::decode_arch(r.y), veglod::tree_reach(i, out->trees, out->n_far));
     }
-    if (lite) return out;
+    if (lite || above_woods) return out;
 
     // Bushes: undergrowth inside the woods and thickets along their edges.
     if (!S.bushes.empty()) {
@@ -805,7 +825,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             S.arch_h.push_back(A.height);
             S.arch_foot.push_back(A.foot);
             if (A.garden >= 0) continue;                                         // (garden plants: only in the buildings' planters - garden.h)
-            if (A.dead && A.species < 2) S.dead_tree[A.species] = int(a);       // (the snags: one tree in forty, below)
+            if (A.dead && A.species < 2) S.dead_tree[A.species] = int(a);       // (standing dead trees, including Bruna)
             else if (A.species == 0) (A.old ? S.old_pines : S.pines).push_back(int(a));
             else if (A.species == 1) (A.old ? S.old_broads : S.broads).push_back(int(a));
             else if (A.species == 2) (A.riverside ? S.river_shrubs : S.bushes).push_back(int(a));
@@ -900,7 +920,8 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     S.last_eye = eye; S.last_t = now;
     static float fast_s = 0.0f;
     fast_s = speed > 900.0f ? fast_s + step : 0.0f;
-    const float height = eye.y - rt_.water_level;
+    const float eye_h = volcano::snags::eye_height(eye,rt_.water_level);
+    const float height = eye_h+60.f;
     if (height > far_m + 400.0f || fast_s > 0.5f) {
         if (!S.parked) {
             {
@@ -950,12 +971,11 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
 
     // (VIBE_LOG_VEGLOD counts the plants that come or go while they can be seen - "pops": with the
     //  reaches none should, veg_lod.h)
-    const float pop_eye_h = std::max(eye.y - rt_.water_level - 60.0f, 0.0f);
     const float pop_far = std::min(object_far_, rt_.tree_draw_distance);
     auto in_sight = [&](const VegInstance& vi) {
         const float d = glm::distance(glm::vec3(vi.pos_scale), eye);
         if (d > pop_far) return false;
-        return veglod::hook_no_fade() || veglod::presence_reach(veglod::decode_reach(vi.rot_arch_phase.y), std::max(d, pop_eye_h)) > 0.03f;
+        return veglod::hook_no_fade() || veglod::presence_reach(veglod::decode_reach(vi.rot_arch_phase.y), std::max(d, eye_h)) > 0.03f;
     };
     vegrt::StreamWrites writes;
     // Release every departing slot before filling holes or promoting cells.
@@ -1003,7 +1023,6 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     // ground that closed in on the spot below. Now a cell's level is the coarser of what its
     // distance along the ground and what the camera's height call for: the thinning by
     // height applies to everything in view at once.
-    const float eye_h = std::max(eye.y - rt_.water_level - 60.0f, 0.0f);
     for (int dz = -rc; dz <= rc; ++dz)
         for (int dx = -rc; dx <= rc; ++dx) {
             const CellKey k{ ccx + dx, ccz + dz };

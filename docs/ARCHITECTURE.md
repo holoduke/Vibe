@@ -12,6 +12,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
 - 2026-12-20. [Bruna Lookout](systems/terrain.md#bruna-lookout) covers the east hairpin, parking terrace, volcanic beds and tyre effects on the pass.
 - 2026-12-20. [Escapes and evasive steps](systems/traffic-and-navigation.md#escapes-and-evasive-steps) covers civilians splitting up, taking cover and anticipating vehicles.
 - 2026-12-20. [Player updates under packet loss](systems/networking.md#player-updates-under-packet-loss) covers LAN compatibility, quick changes of direction and recovery after a long gap.

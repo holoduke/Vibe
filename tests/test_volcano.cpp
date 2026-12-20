@@ -1,4 +1,5 @@
 #include "engine/volcano.h"
+#include "engine/bruna_trees.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
 #include "engine/resource.h"
@@ -35,6 +36,74 @@ TEST_CASE("Bruna: the saved site is inside the crater and the slopes feather int
     CHECK(low>1900);
     CHECK(sample(-930,1360).weight==0.f); // Westvale yard
     CHECK(sample(0,0).weight==0.f);
+}
+
+TEST_CASE("Bruna: dead stands fade uphill, skip cliffs and leave the pass open", "[volcano][forest]") {
+    using namespace volcano;
+    const Sample slope{400,50,1};
+    const auto foot=snags::at(-2680,5270,30,1,slope);
+    const auto low=snags::at(-2680,5270,180,1,slope);
+    const auto mid=snags::at(-2680,5270,730,1,slope);
+    const auto high=snags::at(-2680,5270,1270,1,slope);
+    CHECK(foot.density<low.density);
+    CHECK(low.density>mid.density);
+    CHECK(mid.density>high.density);
+    CHECK(high.density>0);
+    CHECK(high.density<.13f*low.density);
+    CHECK(high.size<mid.size);
+    CHECK(mid.size<low.size);
+    CHECK(snags::at(-2680,5270,180,.55f,slope).density==0);
+    CHECK(snags::at(0,0,180,1,{}).density==0);
+    CHECK(snags::at(x,z,1730,1,sample(x,z)).density==0);
+    CHECK(snags::at(-2520,3195,1652,1,sample(-2520,3195)).density==0);
+    REQUIRE(!route().empty());
+    for (auto p:route()) {
+        const auto ground=sample(p.x,p.z);
+        REQUIRE(snags::at(p.x,p.z,p.y-20.9f,1,ground).density==0);
+    }
+    // Bruna's road is hundreds of metres above the lowland treeline.
+    // Nearby trunk collision and detail must stay active up the pass.
+    const auto& p=route().at(2100);
+    CHECK(snags::eye_height(p+glm::vec3(0,2,0),20.9f)<3.f);
+    CHECK(snags::eye_height(p+glm::vec3(0,230,0),20.9f)>225.f);
+    CHECK(std::abs(snags::eye_height({0,300,0},20.9f)-219.1f)<.01f);
+}
+
+TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", "[volcano][forest]") {
+    using namespace volcano;
+    int cells[3]{}, open=0, dense=0;
+    float sum[3]{};
+    // Sample the crater and flanks on a 24 m grid. Include natural
+    // differences in grade as well as the loss of trees by altitude.
+    for (int j=0;j<side;j+=8) for (int i=0;i<side;i+=8) {
+        const float u=left+spacing*i, v=top+spacing*j;
+        const auto s=sample(u,v);
+        const float alt=s.height-20.9f;
+        if (s.weight<.95f || alt<175.f) continue;
+        const float dx=sample(u+3,v).height-sample(u-3,v).height;
+        const float dz=sample(u,v+3).height-sample(u,v-3).height;
+        const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
+        const float d=snags::at(u,v,alt,ny,s).density;
+        REQUIRE(d<=snags::max_density);
+        if (alt>=snags::top_altitude) {
+            REQUIRE(d==0);
+            continue;
+        }
+        const int band=alt<530.f ? 0 : alt<945.f ? 1 : 2;
+        ++cells[band]; sum[band]+=d;
+        if (!band && d<.01f) ++open;
+        if (!band && d>.10f) ++dense;
+    }
+    for (int k=0;k<3;++k) {
+        REQUIRE(cells[k]>100);
+        sum[k]/=cells[k];
+    }
+    CAPTURE(sum[0],sum[1],sum[2],dense,open);
+    CHECK(sum[0]>sum[1]);
+    CHECK(sum[1]>sum[2]);
+    CHECK(sum[2]>0.f);
+    CHECK(dense>cells[0]/20);
+    CHECK(open>cells[0]/20);
 }
 
 TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the rim", "[volcano][places]") {

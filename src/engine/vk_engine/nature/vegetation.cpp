@@ -30,6 +30,7 @@
 #include "engine/physics_world.h"
 #include "engine/vk_engine/prim_stats.h"
 #include "engine/veg_lod.h"
+#include "engine/bruna_trees.h"
 #include "../../../../shaders/veg_stem_lod.glsl"
 #include "engine/veg_root_lod.h"
 #include "engine/forest_depth.h"
@@ -604,7 +605,7 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     //  as the streamed woods count it - veg_stream.cpp eye_h - for the trees' reach)
     pc.lod2 = glm::vec4(veg_tri_budget(), float(veglod::hook_force_lod() + 1),
                         float((veglod::hook_colours() ? 1 : 0) | (veglod::hook_no_fade() ? 2 : 0) | (veglod::hook_old_buckets() ? 4 : 0) | 8 | (veglod::hook_seven_buckets() ? 16 : 0) | (veglod::root_lod_enabled() ? 32 : 0)),      // (8: this program has veglod::kDrawBuckets = 9 ranges + the card - veg_cull.comp kLods)
-                        std::max(current_frame_view_.eye_pos.y - rt_.water_level - 60.0f, 0.0f));
+                        volcano::snags::eye_height(current_frame_view_.eye_pos,rt_.water_level));
     for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
     // Detail is chosen for the OUTPUT resolution (the upscaler reconstructs
     // to it), not the internal render resolution.
