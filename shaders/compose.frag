@@ -578,11 +578,15 @@ vec3 view_ray(vec2 uv) {
     return normalize(world_far - world_near);
 }
 
-// Eye distance (m) of NDC depth d at screen uv.
-float eye_dist(vec2 uv, float d) {
+// Path from the near plane to NDC depth d at screen uv, in metres.
+vec3 eye_path(vec2 uv, float d) {
     vec4 wp = pc.inv_view_proj * vec4(uv * 2.0 - 1.0, dz_buf(d), 1.0);
     vec4 ep = pc.inv_view_proj * vec4(uv * 2.0 - 1.0, dz_buf(0.0), 1.0);
-    return distance(wp.xyz / wp.w, ep.xyz / ep.w);
+    return wp.xyz / wp.w - ep.xyz / ep.w;
+}
+
+float eye_dist(vec2 uv, float d) {
+    return length(eye_path(uv, d));
 }
 
 // Froxel fog (in-scatter rgb, transmittance a) between the eye and dm
@@ -700,20 +704,38 @@ vec3 scene_sky(vec3 dir, vec2 uv) {
 // silhouettes should not receive the full column of scattered sunlight.
 vec3 sun_shafts(vec2 uv, float depth, float phase) {
     vec2 delta = uv - pc.sun_screen.xy;
+    // A clamped sample outside the screen used to repeat the last
+    // visible strip of sky for the entire rest of the light path.
+    // Fade as the solar disc leaves the image. Full scattering in
+    // open air is already integrated by the volumetric fog pass.
+    vec2 border = min(pc.sun_screen.xy, 1.0 - pc.sun_screen.xy);
+    float visibility = smoothstep(-.075, .035, min(border.x, border.y));
+    if (visibility <= 0.0) return vec3(0.0);
+    if (pc.atmo.x > 1.5) {
+        float cloud = clamp(textureLod(u_clouds, clamp(pc.sun_screen.xy, 0.0, 1.0), 0.0).a, 0.0, 1.0);
+        visibility *= 1.0 - cloud;
+    }
     const int taps = 24;
     const float decay = 0.94;
     vec2 step_uv = delta / float(taps);
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.61803399 * phase);
-    vec2 q = uv - step_uv * jitter;
+    vec2 q = uv + step_uv * (1.0 - jitter);
     float w = 1.0, occ = 0.0;
     for (int i = 0; i < taps; ++i) {
         q -= step_uv;
+        if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) break;
         if (dz_std(textureLod(history_depth, q, 0.0).r) >= 0.9999999) occ += w;
         w *= decay;
     }
     const float norm = (1.0 - pow(decay, float(taps))) / (1.0 - decay);
-    float fade = exp(-length(delta) * 1.8) * (1.0 - exp(-eye_dist(uv, depth) / 140.0));
-    return pc.sun_color.rgb * pc.sun_color.a * (occ / norm) * fade * pc.sun_dir.w;
+    vec3 ray = eye_path(uv, depth);
+    float dist = length(ray);
+    float cosTheta = clamp(dot(ray, pc.sun_dir.xyz) / max(dist, 1e-4), 0.0, 1.0);
+    float forward = 1.0 / (1.0 + 14.0 * (1.0 - cosTheta));
+    float path = 1.0 - exp(-dist / 140.0);
+    float scatter = shaft_scatter(occ / norm, pc.tone.y > 0.0);
+    return pc.sun_color.rgb * pc.sun_color.a * pc.sun_dir.w *
+           (visibility * forward * path * scatter);
 }
 
 #ifdef SKY_FILL
@@ -1221,7 +1243,7 @@ void main() {
     // tap contributes the sun colour iff the tap is a sky pixel (depth
     // sentinel ≥ 0.99999). Geometry occluders along the line silhouette
     // the rays — the classic god-ray look. Cheap: 24 sky-gated depth
-    // fetches, no extra colour samples. Gated on the user's sun_shaft
+    // fetches, one cloud sample. Gated on the user's sun_shaft
     // intensity slider (pc.sun_dir.w) and the sun being in front of the
     // camera (pc.sun_screen.z > 0.5 — same flag the lens-flare uses).
     // Runs BEFORE bloom so the brightened shaft pixels pick up bloom's
@@ -1374,7 +1396,7 @@ void main() {
         float mx = max(mapped.r, max(mapped.g, mapped.b)), mn = min(mapped.r, min(mapped.g, mapped.b));
         float cs = (mx - mn) / max(mx, 1e-4);
         mapped = mix(vec3(Y), mapped, 1.0 + g_vib * (1.0 - cs) * 0.8);
-        mapped = clamp(mapped, 0.0, 1.0);
+        mapped = grade_to_gamut(mapped, Y);
     }
 
     // Brush size indicator. Drawn in tonemapped LDR (post-aces) so the

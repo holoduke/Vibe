@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-20. [Sun shafts, water shadows and display response](systems/rendering.md#sun-shafts-water-shadows-and-display-response) covers off-screen light, low-sun reflections, shadow detail and sharpening.
+
 - 2026-12-20. [Shared world and headless hosting](systems/networking.md#shared-world-and-headless-hosting) covers protocol 68, planetary player positions, joining a changed world, host interruption, shared flights and moorings, and the standalone LAN listener.
 
 - 2026-12-19. [Frame safety rules](systems/rendering.md#frame-safety-rules) cover staged uniform writes, the terrain BLAS refit after craters, the frame thread's ownership of the queues, start-up device limits and a minimised LAN host.

@@ -17,6 +17,62 @@
 
 using namespace vibe;
 
+// Compile the same pure functions used in compose and exposure fusion.
+namespace display_response {
+using glm::abs;
+using glm::clamp;
+using glm::dot;
+using glm::max;
+using glm::min;
+using glm::smoothstep;
+using glm::vec3;
+#include "../shaders/compose_response.glsl"
+
+TEST_CASE("Fitted tone response resolves near-black stops and keeps the shoulder", "[renderer]") {
+    REQUIRE(fitted_response(vec3(0.f)).x == 0.f);
+    float previous = 0.f;
+    for (float x = .00001f; x < 64.f; x *= 1.12f) {
+        float value = fitted_response(vec3(x)).x;
+        REQUIRE(value > previous);
+        previous = value;
+    }
+    REQUIRE(fitted_response(vec3(.002f)).x > .0005f);
+    REQUIRE(fitted_response(vec3(1.f)).x == Catch::Approx(.619f).margin(.005f));
+    REQUIRE(fitted_response(vec3(4.f)).x == Catch::Approx(.91f).margin(.005f));
+}
+
+TEST_CASE("Colour grading preserves luma and hue as saturated channels approach the display limits", "[renderer]") {
+    const vec3 luma(.2126f, .7152f, .0722f);
+    const vec3 mild(.31f, .4f, .37f);
+    REQUIRE(glm::length(grade_to_gamut(mild, dot(mild, luma)) - mild) < 1e-6f);
+    for (vec3 rgb : {vec3(1.3f, .8f, .1f), vec3(.1f, .8f, -.34f), vec3(.04f, -.01f, .01f),
+                     vec3(1.03f, .99f, .96f), vec3(0.f), vec3(1.f)}) {
+        float y = dot(rgb, luma);
+        vec3 out_rgb = grade_to_gamut(rgb, y);
+        REQUIRE(min(out_rgb.r, min(out_rgb.g, out_rgb.b)) >= 0.f);
+        REQUIRE(max(out_rgb.r, max(out_rgb.g, out_rgb.b)) <= 1.f);
+        REQUIRE(dot(out_rgb, luma) == Catch::Approx(y).margin(2e-6f));
+        REQUIRE(glm::length(glm::cross(rgb - y, out_rgb - y)) < 2e-6f);
+        REQUIRE(dot(rgb - y, out_rgb - y) >= 0.f);
+    }
+}
+
+TEST_CASE("Sharpening leaves fine ramps intact and attenuates isolated bright and dark pixels", "[renderer]") {
+    REQUIRE(sharpen_gain(vec3(.2f), vec3(.8f), vec3(.15f), vec3(.25f)) == 1.f);
+    REQUIRE(sharpen_gain(vec3(.9f), vec3(.4f), vec3(.1f), vec3(.9f)) < .05f);
+    REQUIRE(sharpen_gain(vec3(.1f), vec3(3.6f), vec3(.1f), vec3(.9f)) < .05f);
+}
+
+TEST_CASE("Sun shafts grow monotonically as openings widen and account for volumetric fog", "[renderer]") {
+    for (bool fog : {false, true}) {
+        REQUIRE(shaft_scatter(0.f, fog) == 0.f);
+        for (int i = 1; i <= 24; ++i)
+            REQUIRE(shaft_scatter(i / 24.f, fog) > shaft_scatter((i - 1) / 24.f, fog));
+    }
+    REQUIRE(shaft_scatter(1.f, true) < shaft_scatter(1.f, false));
+}
+} // namespace display_response
+
 // Exercise the actual temporal shader helpers with both depth conventions.
 namespace temporal {
 using glm::abs;

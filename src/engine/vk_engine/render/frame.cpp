@@ -1513,6 +1513,8 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
             const float rw = float(render_extent_.width), rh = float(render_extent_.height);
             hp.viewport = glm::vec4(rw, rh, 1.0f / rw, 1.0f / rh);
             hp.inv_view_proj = sky_inverse;
+            hp.atmo.x = compose_sky_mode();
+            hp.tone.y = (rt_.fog_volumetric && fog_->pipeline) ? std::max(20.0f, rt_.fog_max_dist) : 0.0f;
             hp.sun_dir = glm::vec4(sun, rt_.sun_shaft_intensity * sun_horizon_visibility(current_frame_view_.eye_pos));
             hp.sun_color = glm::vec4(rt_.sun_color, rt_.sun_intensity * rt_.sun_glare_strength);
             hp.sun_screen = glm::vec4(sun_clip.x / sun_clip.w * 0.5f + 0.5f, sun_clip.y / sun_clip.w * 0.5f + 0.5f, 1.0f, 0.0f);

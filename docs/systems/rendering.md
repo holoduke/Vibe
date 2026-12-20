@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Sun shafts, water shadows and display response
+
+The [composition pass](../../shaders/compose.frag) adds light through visible gaps between the eye and the projected sun. Samples stop at the edge of the frame. The contribution fades as the sun leaves the frame, falls with angular separation from the light and scales with cloud transmission. The early pass before temporal upscaling and the late pass use the same cloud and fog settings. When volumetric fog is active, the extra light saturates earlier to keep open vistas from washing out.
+
+The [display response functions](../../shaders/compose_response.glsl) keep black at zero and give the fitted curve a positive slope through deep shadows. Local exposure fusion uses the same curve. Final grading reduces the chroma of near-limit colours along a line of constant luminance. Sharpening reuses the four existing neighbour samples to detect isolated highlights and high-contrast edges. The [renderer tests](../../tests/test_render_streaming.cpp) compile these functions directly and check dark values, highlights, gamut limits, sharpening and monotonic light scattering.
+
+The [water pass](../../shaders/terrain_rm_main_water.glsl) traces terrain shadows from the water surface. The baked terrain height offset used to keep land from shadowing itself is only appropriate for land. The water filter uses a bounded tent kernel on the existing sun shadow map. Shadow softness controls the radius. A partially covered edge keeps its fractional visibility when checking for additional objects along the central ray. This approximates a soft edge without filtering the wave normals or the finished reflection.
+
+For visual checks keep the camera, time and exposure fixed. Look at the treeline from the beach, deep foliage, a bridge lit at night and the reflection of a low sun. The December 20 check used 1600 × 900 SDR. On the beach the hillside’s 10th to 90th percentile spread rose from 49 to 67 display levels. In the night view the median under the bridge rose from 3 to 13 out of 255. The low-sun shadow edge still shows a narrow line close to the shore. The filter has a maximum sample offset of 2.5 texels per axis.
+
 ## Rocket exhaust
 
 At ignition [rocket exhaust](../../src/engine/rocket_exhaust.h) injects eight outward jets into the existing three-level GPU fluid simulation at the foot of the launch tower. The deflector turns the exhaust into a wall jet. The solver transports heat and density under buoyancy, wind and pressure projection. The grids can coast for 12 seconds after cutoff. Vehicle smoke keeps priority. Particles cover the fast core and take over as the view passes 240 to 420 metres or the grids are busy.

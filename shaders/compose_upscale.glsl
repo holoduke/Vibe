@@ -160,6 +160,8 @@ vec4 display_sample(sampler2D tex, vec2 uv, vec2 inv_output, bool refract_native
     return c;
 }
 
+#include "compose_response.glsl"
+
 // RCAS — Robust Contrast-Adaptive Sharpening. Operates on the EASU-
 // upscaled image (or any image) and adds adaptive sharpness without
 // ringing. Algorithm: sample centre + 4 cardinals, compute min/max,
@@ -179,10 +181,12 @@ vec3 fsr1_rcas(vec3 c, vec3 n, vec3 s, vec3 e, vec3 w, float sharpness) {
     vec3 hit_max = (1.0 - mx4) / min(4.0 * mn4 - 4.0, vec3(-1e-4));
     vec3 lobe_rgb = max(-hit_min, hit_max);
     float lobe = max(-0.1875, min(max(lobe_rgb.r, max(lobe_rgb.g, lobe_rgb.b)), 0.0)) * sharpness;
-    vec3 R = (lobe * (N + S + E + W) + C) / (4.0 * lobe + 1.0);
+    vec3 lo = min(mn4, C), hi = max(mx4, C);
+    vec3 sum = N + S + E + W;
+    lobe *= sharpen_gain(C, sum, lo, hi);
+    vec3 R = (lobe * sum + C) / (4.0 * lobe + 1.0);
     // Bound the negative lobe before expanding HDR. A compressed spike
     // near one otherwise turns a single sunlit texel into a white fleck.
-    vec3 lo = min(mn4, C), hi = max(mx4, C);
     vec3 margin = min((hi - lo) * 0.125, 0.1 * (1.0 - hi));
     R = clamp(R, clamp(lo - margin, 0.0, 0.999), min(vec3(0.999), hi + margin));
     return R / (1.0 - R);

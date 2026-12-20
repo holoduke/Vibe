@@ -1729,6 +1729,7 @@
         // fully lit while the land beside it was correctly shadowed.
         float water_lit = 1.0;
         if (scene.water_color.w > 0.5 && !WSKIP(7)) {
+            bool map_edge = false;
             vec4 lc = scene.light_vp * vec4(wpos, 1.0);
             vec3 lndc = lc.xyz / lc.w;
             if (lndc.z >= 0.0 && lndc.z <= 1.0) {
@@ -1736,8 +1737,28 @@
                 if (all(greaterThanEqual(luv, vec2(0.0))) &&
                     all(lessThanEqual(luv, vec2(1.0)))) {
                     const float kRecvBias = 0.00005;
-                    water_lit = textureLod(u_sun_shadow_map,
-                                            vec3(luv, lndc.z - kRecvBias), 0.0);
+                    float ref = lndc.z - kRecvBias;
+                    water_lit = textureLod(u_sun_shadow_map, vec3(luv, ref), 0.0);
+                    // A single comparison cuts a sharp polygon out of the sun glitter.
+                    // Filter the projected shadow, keeping the wave normals and
+                    // highlights at full resolution. Limit spacing in texels so
+                    // low sun angles cannot split the filter into separate bands.
+                    float side = float(textureSize(u_sun_shadow_map, 0).x);
+                    float radius = scene.rt_params.x * 14.0 / (2.0 * max(scene.grass_extra2.z, 30.0));
+                    float r = min(radius, 2.5 / side);
+                    if (r > 0.25 / side && sunDirW.y > 0.0) {
+                        vec2 dx = vec2(r, 0.0), dy = dx.yx;
+                        float axes = textureLod(u_sun_shadow_map, vec3(luv + dx, ref), 0.0)
+                                   + textureLod(u_sun_shadow_map, vec3(luv - dx, ref), 0.0)
+                                   + textureLod(u_sun_shadow_map, vec3(luv + dy, ref), 0.0)
+                                   + textureLod(u_sun_shadow_map, vec3(luv - dy, ref), 0.0);
+                        float corners = textureLod(u_sun_shadow_map, vec3(luv + dx + dy, ref), 0.0)
+                                      + textureLod(u_sun_shadow_map, vec3(luv - dx + dy, ref), 0.0)
+                                      + textureLod(u_sun_shadow_map, vec3(luv + dx - dy, ref), 0.0)
+                                      + textureLod(u_sun_shadow_map, vec3(luv - dx - dy, ref), 0.0);
+                        water_lit = (4.0 * water_lit + 2.0 * axes + corners) * (1.0 / 16.0);
+                        map_edge = water_lit > 0.0 && water_lit < 1.0;
+                    }
                 }
             }
             // FBM self-shadow — terrain casts on the water surface.
@@ -1785,7 +1806,7 @@
                 else
 #endif
                 {
-                    self_lit = water_only ? calcShadowMesh(self_origin, sunDirW) : calcShadow(self_origin, sunDirW);
+                    self_lit = water_only ? calcShadowMesh(self_origin, sunDirW) : calcShadow(self_origin, sunDirW, true);
 #ifdef VIBE_WATER_PASS
                     // A soft edge is the part most sensitive to motion.
                     if (self_lit == 0.0 || self_lit == 1.0) water_publish(sun_slot, true, self_origin, sunDirW, vec3(self_lit));
@@ -1813,7 +1834,9 @@
                 // Preserve the original 0.05 gate after partial TLAS shadow.
                 // Elsewhere a castle hit already establishes complete darkness.
                 float blocked = water_lit * (1.0 - sh_k);
-                bool needs_ray = !castle || (blocked > 0.0 && blocked <= 0.05);
+                // The centre ray is binary. At a filtered silhouette it
+                // would cut the same sharp edge back into the penumbra.
+                bool needs_ray = !map_edge && (!castle || (blocked > 0.0 && blocked <= 0.05));
                 if (needs_ray && sh_k > 0.0 && !WSKIP(9) &&
                     any_hit_shadow_caster(origin, sunDirW, max(200.0, towerReach)))
                     water_lit = blocked;

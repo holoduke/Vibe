@@ -1,0 +1,48 @@
+#ifndef VIBE_COMPOSE_RESPONSE_GLSL
+#define VIBE_COMPOSE_RESPONSE_GLSL
+
+// Display response functions shared by the final pass and its numerical
+// tests in test_render_streaming.cpp. The exposure fusion pass also uses
+// the fitted curve, so a change to the shadows must apply in both places.
+vec3 fitted_response(vec3 v) {
+    // Replace the negative offset that crushed low values to black.
+    // The added slope decays before the shoulder.
+    vec3 t = 0.28f / (0.28f + v);
+    vec3 a = v * (v + 0.0245786f + 0.10f * t * t * t);
+    vec3 b = v * (0.983729f * v + 0.4329510f) + 0.238081f;
+    return a / b;
+}
+
+// Compress the saturation of highly coloured pixels towards the display
+// boundary along a constant-luminance line. The first 72% of the distance
+// to the boundary is unchanged. The slope at the join is one.
+vec3 grade_to_gamut(vec3 rgb, float luminance) {
+    float y = clamp(luminance, 0.0f, 1.0f);
+    vec3 chroma = rgb - vec3(luminance);
+    float upper = max(chroma.r, max(chroma.g, chroma.b)) / max(1.0f - y, 1e-6f);
+    float lower = -min(chroma.r, min(chroma.g, chroma.b)) / max(y, 1e-6f);
+    float radius = max(upper, lower);
+    const float knee = 0.72f;
+    float excess = max(radius - knee, 0.0f);
+    float compressed = knee + (1.0f - knee) * excess / (1.0f - knee + excess);
+    float scale = min(1.0f, compressed / max(radius, 1e-6f));
+    return clamp(vec3(y) + chroma * scale, 0.0f, 1.0f);
+}
+
+// A one-pixel fleck can have four mutually similar neighbours. Include
+// the centre when testing for peaks. Smooth ramps have little residual.
+float sharpen_gain(vec3 centre, vec3 sum, vec3 lo, vec3 hi) {
+    const vec3 luma = vec3(.2126f, .7152f, .0722f);
+    float span = dot(hi - lo, luma);
+    float isolated = abs(dot(centre - .25f * sum, luma)) / max(span, .015f);
+    float guard = smoothstep(.20f, .74f, isolated);
+    return (1.0f - .88f * guard) * (1.0f - .68f * smoothstep(.17f, .50f, span));
+}
+
+// Scattering grows with the fraction of unblocked samples. Give the
+// volumetric fog pass most of the light along wide-open paths.
+float shaft_scatter(float openSky, bool volumetric) {
+    return openSky / (1.0f + (volumetric ? 2.5f : .65f) * openSky);
+}
+
+#endif

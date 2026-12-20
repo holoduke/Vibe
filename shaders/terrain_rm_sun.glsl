@@ -29,7 +29,7 @@ float rm_self_shadow_base(vec3 pos, vec3 nor, vec3 sunDir) {
         // shading) only where the heightmap walk left the point lit.
         self_shadow = 1.0 - lit_g;
         if (lit_g > 0.01)
-            self_shadow = max(self_shadow, 1.0 - calcShadow(pos + nor * 0.05, sunDir));
+            self_shadow = max(self_shadow, 1.0 - calcShadow(pos + nor * 0.05, sunDir, false));
     }
     return self_shadow;
 }
