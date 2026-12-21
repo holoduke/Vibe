@@ -6,6 +6,7 @@
 #include <sstream>
 #include "engine/bruna_trees.h"
 #include "engine/bruna_rocks.h"
+#include "engine/bruna_columns.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
 #include "engine/resource.h"
@@ -117,6 +118,63 @@ TEST_CASE("Bruna: scrub colonises lava margins and pass banks but leaves bare ro
     CHECK(exposed>20);
     CHECK(empty>100);
     for (int count : rims) CHECK(count>5);
+}
+
+TEST_CASE("Bruna: exposed basalt joints are rooted in old lava and clear the pass", "[volcano][rocks]") {
+    using namespace volcano;
+    std::array<game::LevelMesh,columns::variants> meshes;
+    for (int i=0;i<columns::variants;++i) {
+        auto& m=meshes[i];
+        m=columns::mesh(i,7);
+        REQUIRE(m.idx.size()>=60);
+        int invalid=0;
+        for (const auto& v : m.verts) {
+            if (std::hypot(v.p.x,v.p.z)>(i<columns::shafts ? columns::radius : columns::fragment_radius) ||
+                !(std::abs(glm::length(v.n)-1.f)<.001f)) ++invalid;
+        }
+        CAPTURE(i);
+        CHECK(invalid==0);
+    }
+    int total=0, near_pass=0, blocked=0, floating=0, fragments=0, sectors[4]{};
+    for (int ix=-70;ix<=-4;++ix) for (int iz=3;iz<=65;++iz) {
+        int count=0;
+        columns::place(ix,iz,[&](const columns::Column& col) {
+            const auto p=col.pos;
+            const float r=col.reach();
+            const auto s=sample(p.x,p.z);
+            if (s.road<10.f+r || touches_lava(p.x,p.z,r) || cold::cover(p.x,p.z)<.39f ||
+                s.weight!=1.f || col.variant<0 || col.variant>=columns::variants) {
+                ++blocked;
+                return;
+            }
+            if (col.fallen()) {
+                ++fragments;
+                CHECK(col.scale<=.68f);
+                if (p.y+meshes[col.variant].bmin.y*col.scale>s.height) ++floating;
+                return;
+            }
+            ++count;
+            if (s.road<31.f) ++near_pass;
+            const float cs=std::cos(col.yaw), sn=std::sin(col.yaw);
+            for (const auto& v : meshes[col.variant].verts) {
+                if (v.p.y!=columns::root) continue;
+                const auto wp=p+col.scale*glm::vec3(cs*v.p.x+sn*v.p.z,v.p.y,cs*v.p.z-sn*v.p.x);
+                if (wp.y>sample(wp.x,wp.z).height) ++floating;
+            }
+        });
+        if (count<6) continue;
+        const float u=columns::cell*(ix+.5f)-x, v=columns::cell*(iz+.5f)-z;
+        ++sectors[std::abs(u)>std::abs(v) ? (u<0 ? 0:1) : (v<0 ? 2:3)];
+        total+=count;
+        if (count>57) FAIL("Too many columns in one outcrop");
+    }
+    CHECK(blocked==0);
+    CHECK(floating==0);
+    CHECK(near_pass>100);
+    CHECK(fragments>40);
+    CHECK(total>500);
+    CHECK(total<6000);
+    for (int sites : sectors) CHECK(sites>=2);
 }
 
 TEST_CASE("Bruna rockfalls start in groups on exposed slopes above the pass", "[volcano][rockfall]") {

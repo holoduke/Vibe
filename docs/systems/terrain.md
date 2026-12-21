@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Columnar basalt on Bruna
+
+[Basalt outcrops](../../src/engine/bruna_columns.h) follow the thickness of the old flows and the slope of the surveyed ground. A 96 m cell can expose one band. A site near the pass must slope toward the road, keeping the downhill view open. The tops of the columns step down where the hillside recedes behind them. A breach cuts through the rows and smaller fragments rest on their long sides across the slope.
+
+The [object stream](../../src/engine/vk_engine/places/objects.cpp) uses seven reusable shaft shapes and three broken sections. Each standing column has a box collider. The smaller fallen pieces are visual only. Every piece checks its footprint against the pass, other roads, built ground and active lava. A group with fewer than six standing columns is discarded. The `[volcano][rocks]` tests check the shape bounds, buried bases and clearances across the survey.
+
 ## Ground cover and cooled lava on the high pass
 
 The [streamed ground grid](../../src/engine/vk_engine/nature/veg_stream.cpp) follows the camera when it is within 390 m of the surveyed woodland slopes. Away from the cone this retains the previous cutoff of 450 m above water. The old grid clipped elevations at 192 m and disabled planting on higher ground.
