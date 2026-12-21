@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [High clouds and valley mist](systems/rendering.md#high-clouds-and-valley-mist) covers the strands in the ice layer, the wind shared with the water and the clear view near the driver.
+
 - 2026-12-21. [Columnar basalt on Bruna](systems/terrain.md#columnar-basalt-on-bruna) describes the cooling joints, broken ledges and fallen pieces exposed along the old flows.
 - 2026-12-21. [Ground cover and cooled lava on the high pass](systems/terrain.md#ground-cover-and-cooled-lava-on-the-high-pass) covers the streamed height range, low scrub and pressure ridges.
 - 2026-12-21. [Old lava flows and regrowth on Bruna](systems/terrain.md#old-lava-flows-and-regrowth-on-bruna) covers the raised margins of the flows, dark basalt and living woodland on every flank.

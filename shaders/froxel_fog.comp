@@ -19,6 +19,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
+#include "weather_layers.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -214,10 +215,19 @@ void inject(ivec3 c) {
     // wispy via drifting tileable Worley noise.
     float h = p.y - pc.sun_col.w;
     float dens = pc.params.x * exp(-max(h, -10.0) * pc.params.y);
-    vec3 wind = vec3(1.0, 0.1, 0.6) * pc.eye.w * 0.6;
-    float n = textureLod(u_noise, (p + wind) / 45.0, 0.0).r * 0.6 +
-              textureLod(u_noise, (p - wind * 0.7) / 13.0, 0.0).r * 0.4;
+    // Integrated wind direction in seconds, shared with the water. Subtract
+    // drift at each scale so both the banks and their fringes move downwind.
+    vec3 drift = vec3(scene.water_swell.y, 0.0, scene.water_swell.z);
+    float n = textureLod(u_noise, (p - drift * 0.70) / 45.0, 0.0).r * 0.6 +
+              textureLod(u_noise, (p - drift * 0.53) / 13.0, 0.0).r * 0.4;
     dens *= mix(0.25, 1.75, n);
+    // Broader, flatter bands among the tree crowns. They take the sky
+    // colour in shadow and share the mist's sun and cloud visibility.
+    float valley = 0.0;
+    if (h < 170.0 && d > 18.0 && pc.params.x > 0.0) {
+        float bank = textureLod(u_noise, (p - drift * 1.15) / vec3(280.0, 58.0, 280.0), 0.0).r;
+        valley = valley_extinction(pc.params.x, pc.params.y, h, d, bank, scene.water_wind.z, scene_wet());
+    }
     // Mist lying on the water: a thin layer that hugs the lake surface
     // (thickest in the first metre, gone by ~3 m), drifting in banks with
     // clear lanes between them.
@@ -225,8 +235,8 @@ void inject(ivec3 c) {
     if (pc.misc.x > 0.001) {
         float hb = p.y - (pc.sun_col.w - 1.0);              // height above the water level
         if (hb > -0.3 && hb < 9.0) {
-            vec3  mw = vec3(1.0, 0.0, 0.45) * pc.eye.w * 0.35;
-            float banks = textureLod(u_noise, (vec3(p.x, p.y * 0.3, p.z) + mw) / 70.0, 0.0).r;
+            vec3  mw = drift * 0.38;
+            float banks = textureLod(u_noise, (vec3(p.x, p.y * 0.3, p.z) - mw) / 70.0, 0.0).r;
             float wisps = textureLod(u_noise, (p * vec3(1.0, 2.5, 1.0) - mw * 1.6) / 9.0, 0.0).r;
             float m = smoothstep(0.12, 0.60, banks) * mix(0.5, 1.3, wisps);
             mist = pc.misc.x * 0.075 * m * exp(-max(hb, 0.0) / mix(1.1, 2.6, banks));
@@ -248,6 +258,9 @@ void inject(ivec3 c) {
                   + textureLod(u_noise, (p - vec3(-0.2, 2.4, 0.1) * pc.eye.w) / 1.4, 0.0).r * 0.4;
         mist += fs * 0.09 * g * mix(0.25, 1.5, wsp);
     }
+    // Keep headlights and street lamps coupled to the local medium.
+    float dens_l = min(dens + mist, 0.4) + pc.misc.y;
+    mist += valley;
     dens = min(dens + mist, 0.4);
     mist = min(mist, dens);
 
@@ -274,7 +287,6 @@ void inject(ivec3 c) {
     // The local lights: halos round lamps, a car's beam as a cone - in mist, fog and rain.
     // How much shows follows the medium (the fog here plus the rain's drops), so a clear dry
     // night shows little.
-    float dens_l = dens + pc.misc.y;
     if (pc.misc.z > 0.0 && dens_l > 1e-6)
         S += dens_l * pc.misc.z * local_lights(p, rd, ign_s(c, 1.0), ign_s(c, 3.0), vec3(ign(c, 6.0), ign(c, 7.0), ign(c, 8.0)));
 

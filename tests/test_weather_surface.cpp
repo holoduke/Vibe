@@ -1,11 +1,51 @@
 #include "engine/weather_surface.h"
 #include "engine/rain_runoff.h"
+#include <glm/glm.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 using vibe::WeatherInputs;
 using vibe::WeatherSurface;
 using vibe::weather_surface_step;
+
+namespace sky_test {
+using glm::clamp;
+using glm::exp;
+using glm::max;
+using glm::min;
+using glm::mix;
+using glm::smoothstep;
+#include "../shaders/weather_layers.glsl"
+}
+
+TEST_CASE("high ice leaves clear gaps and thickens with the weather", "[weather]") {
+    using sky_test::cirrus_opacity;
+    CHECK(cirrus_opacity(0.f, 1.f, 1.f) == 0.f);
+    CHECK(cirrus_opacity(.42f, .15f, .50f) == 0.f);
+    CHECK(cirrus_opacity(.42f, .40f, .65f) > cirrus_opacity(.42f, .40f, .35f));
+    CHECK(cirrus_opacity(.90f, .40f, .50f) > cirrus_opacity(.42f, .40f, .50f));
+    CHECK(cirrus_opacity(1.f, 1.f, 1.f) < .55f);
+}
+
+TEST_CASE("valley haze thins above the woods and leaves the near road clear", "[weather]") {
+    using sky_test::valley_extinction;
+    auto layer = [](float h, float dist, float wind, float wet) {
+        return valley_extinction(.0007f, .057f, h, dist, .6f, wind, wet);
+    };
+    CHECK(valley_extinction(0.f, .057f, 0.f, 400.f, 1.f, 0.f, 1.f) == 0.f);
+    CHECK(layer(0.f, 18.f, 0.f, 1.f) == 0.f);
+    CHECK(layer(170.f, 400.f, 0.f, 1.f) == 0.f);
+    float woods = layer(30.f, 400.f, 3.f, 0.f);
+    CHECK(woods > 0.f);
+    CHECK(woods > layer(90.f, 400.f, 3.f, 0.f));
+    CHECK(woods > layer(30.f, 400.f, 15.f, 0.f));
+    CHECK(woods < layer(30.f, 400.f, 3.f, 1.f));
+    // Even in dense fog the extra layer alone transmits over 96% at 100 m.
+    float depth = 0.f;
+    for (int i = 0; i < 100; ++i)
+        depth += valley_extinction(.01f, .057f, 0.f, float(i) + .5f, 1.f, 0.f, 1.f);
+    CHECK(glm::exp(-depth) > .96f);
+}
 
 namespace {
 // run `minutes` game minutes in steps of 6 game seconds

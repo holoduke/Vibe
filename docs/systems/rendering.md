@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## High clouds and valley mist
+
+[The cloud shader](../../shaders/clouds.comp) bends bands of ice into strands at three scales. The fine strands fade as the area covered by a pixel grows toward the horizon. Integer repeats on the moving cloud grid keep the pattern continuous when its coordinates wrap. The high layer uses six noise samples per eligible pixel and takes its light from the existing sun, moon and sky model. It works independently of ground fog.
+
+With volumetric fog enabled, [the fog shader](../../shaders/froxel_fog.comp) samples low banks, thin wisps and lake mist along the wind direction accumulated for the water. Each scale moves at its own rate. A wider layer catches sunlight between wooded slopes. Damp ground strengthens the layer in sheltered air and strong wind thins it. The extra extinction starts at 18 m from the camera, reaches full strength at 85 m and fades out by 170 m above the fog datum. The extra layer shares sun and cloud shadows while nearby lamps and headlights keep their original scattering density.
+
+[Weather tests](../../tests/test_weather_surface.cpp) use the same [opacity and extinction functions](../../shaders/weather_layers.glsl) as the shaders. They check clear gaps in the high clouds, wind and wetness response, the height cutoff and the additional light loss over the first 100 m of road.
+
 ## One sky light (2026-12-20, "rsky")
 
 Every lit surface takes the sky's fill light from one place: nine spherical-harmonic coefficients in the scene block (`scene.sky_sh`, [sky_light.glsl](../../shaders/sky_light.glsl) `sky_irradiance(N)`). [sky_light.h](../../src/engine/sky_light.h) makes them on the CPU from the same atmosphere model the visible sky is drawn with (8 x 12 directions, about 0.3 ms, again only when the sun moves by a quarter of a degree). The visible sky and the shade therefore share a colour: blue at a clear noon, warm with a low sun, grey and even under a closed deck. Before, the fill was the fixed colour `sky_color` and each shader weighed it differently: the ground 0.75 of a hemisphere plus a 0.25 rim, the lawn 0.46, objects 0.45 x 0.36, plants 0.45 x 0.36, tree cards 0.35, water 0.3 to 1.1. The bounce rays of objects and ground also added the sky a second time.
