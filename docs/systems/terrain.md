@@ -59,7 +59,23 @@ The vent is 56 m west and 28 m north of the crater centre. The [terrain generato
 
 [Flow coordinates](../../shaders/lava_flow.glsl) define the banks for both the shader and outcrop placement. The [lava material](../../shaders/volcanic_ground.glsl) runs after the static material bake in the full and startup renderers. It advects two scales of fractured clinker over the lake and into the spillway. Two overlapping time intervals limit texture stretching at bends. The core stays bright as the edges cool. A height check keeps the glow off displaced terrain.
 
-[Spatter](../../src/engine/bruna_vent.h) shares the surface animation clock. Each fragment keeps its launch point and follows a ballistic arc. The vent and two stretches of the spill supply local light and heat shimmer inside the crater. Steam picks up warm light from below. The [volcano tests](../../tests/test_volcano.cpp) check the elevation field, both sides of the channel, rock clearance, light placement and the flight of each fragment.
+[Spatter](../../src/engine/bruna_activity.h) shares the surface animation clock. Each fragment keeps its launch point and follows a ballistic arc. The vent and two stretches of the spill supply local light and heat shimmer inside the crater. Steam picks up warm light from below. The [volcano tests](../../tests/test_volcano.cpp) check the elevation field, both sides of the channel, rock clearance, light placement and the flight of each fragment.
+
+## Bruna eruptions and steam vents
+
+The [eruption clock](../../shaders/bruna_activity.glsl) varies the onset and pressure of each burst.
+Both C++ and the terrain shader read the same clock. Fragments follow ballistic arcs and cool as they fall.
+The ash column uses the local wind direction and speed. Its base picks up light from the vent.
+Cliff meshes and loose rocks check their footprints against the hot area before placement.
+
+The [steam vents](../../src/engine/bruna_activity.h) sit on the sulphur beds and the uphill banks of five bends.
+The pass survey fixes each roadside vent 18 m from the centreline. The placement check also accounts
+for the other lane of a switchback and the parking apron. The small plumes fade out at 360 m.
+
+The [rumble](../../src/engine/bruna_sound.h) reaches the listener after the sound has travelled from
+the vent at 343 m/s. The spatial mixer handles terrain, distance and the vehicle cabin. At 1,400 m
+the sound fades out. Use `VIBE_LOG_AMBIENT=1` to check the listener distance, pressure and gain.
+The `[volcano]` tests exercise terrain clearance, the animation clock, wind drift and sound timing.
 
 ## Erosion on Bruna
 
@@ -102,6 +118,12 @@ The east shoulder below the rim has a level parking terrace at (−2520, 851.031
 [Bruna.cs](../../tools/volcano/Bruna.cs) shapes short gullies into the older slopes and blends the terrace into the road crown. The surveyed height, collision surface and pavement mask are baked together. Both tyre grip and tyre effects use the mask. The same guardrail segments are omitted from drawing and collision across the entrance. The [ground shader](../../shaders/volcanic_ground.glsl) exposes layers in steep faces and suppresses lane wear inside the lot.
 
 After a terrain change, run the terrain bake first. Then run Blender in background mode with [make_lookout.py](../../tools/volcano/make_lookout.py) to seat the rocks on the new survey and regenerate the meshes, sidecar and paint. Ship the whole [bruna_lookout](../../assets/places/bruna_lookout/) package with the world files. Its 14 ordinary bays can receive parked cars. The two accessible spaces face the step-free crossing.
+
+## Parking on Mount Bruna
+
+The white saloon and black muscle car keep their fleet numbers and start in two ordinary bays at Bruna Lookout. The [parking layout](../../src/engine/bruna_parking.h) reserves both bays when the lookout streams in, keeping scenery cars and their collision boxes out of those spaces. The accessible bays and crossing stay clear.
+
+At the top, the SUV, roadster and pickup face into the turnaround. The last three survey points define the approach. The cars follow the outer arc, leaving the central 7.4 m radius clear for turning and fast travel. The `[volcano]` tests check the marked bays and the pavement under the summit cars.
 
 ## Local solar time and planetary night
 

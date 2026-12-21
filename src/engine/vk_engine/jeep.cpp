@@ -82,6 +82,7 @@
 #include "engine/northbank_cars.h"
 #include "engine/northbank_surface.h"
 #include "engine/volcano.h"
+#include "engine/bruna_parking.h"
 #include "engine/ramp_wall.h"
 #include "engine/driving_wheel.h"
 namespace vibe { bool circuit_driver_controls(); }
@@ -688,12 +689,12 @@ void VulkanEngine::init_jeep() {
     // (`finish`: the paint's material - -6 gloss over solid paint, -13 gloss over metallic flakes, -14 matte,
     //  -15 a work vehicle's dulled coat: THE PAINT'S FINISH, below at kNpcPaint)
     auto add = [&](const char* dir, glm::vec3 paint, const std::function<void(PhysicsWorld::VehicleDesc&)>& tune, float legs, int finish = -6,
-                   car_access::Mode lock = car_access::Mode::Open, int cup_bay = -1) {
+                   car_access::Mode lock = car_access::Mode::Open, int cup_bay = -1) -> JeepState* {
         JeepState* c = jeep_load(dir, "car.json", &paint, [&](JeepState& j){
             j.cup_bay=cup_bay;
             tune(j.tune);
         });
-        if (!c) return;
+        if (!c) return nullptr;
         for (size_t i = 0; i < c->painted.size(); ++i)
             if (c->painted[i]) {
                 auto& g=jeep_draw_[c->draw_first+i];
@@ -704,6 +705,7 @@ void VulkanEngine::init_jeep() {
         if (legs >= 0.0f) c->legs = legs;
         c->access = lock;
         jeep_all_.push_back(c);
+        return c;
     };
     // The sports car, hatchback and roadster have taller top gears so road load
     // brings acceleration to zero before the limiter on the flat (test_car_limits).
@@ -767,7 +769,7 @@ void VulkanEngine::init_jeep() {
     },-1.f,-13,car_access::Mode::Hackable);
     add("assets/saloon",    { 0.025f, 0.045f, 0.11f }, saloon, -1.0f, -13, car_access::Mode::Locked);
     add("assets/pickup",    { 0.045f, 0.10f, 0.065f }, pickup, -1.0f, -6, car_access::Mode::Hackable);
-    add("assets/saloon",    { 0.70f, 0.70f, 0.68f }, saloon, -1.0f);
+    auto* lookout_saloon = add("assets/saloon", { 0.70f, 0.70f, 0.68f }, saloon, -1.0f);
     // SIX MORE KINDS (2026-11-27; models by tools/<kind>/make_<kind>.py, sounds baked per kind -
     // docs/ARCHITECTURE.md "Six more kinds of car"). Each drives like what it is.
     // A compact hatchback: light, front-wheel drive, a free-revving five-cylinder; nimble.
@@ -908,7 +910,7 @@ void VulkanEngine::init_jeep() {
         t.torque_peak = 0.45f; t.shift_time = 0.75f;
     }, -1.0f, -15);
     add("assets/muscle", { 0.78f, 0.20f, 0.02f }, muscle, -1.0f);            // (orange, its two stripes off-white)
-    add("assets/muscle", { 0.030f, 0.032f, 0.036f }, muscle, -1.0f);         // (black)
+    auto* lookout_muscle = add("assets/muscle", { 0.030f, 0.032f, 0.036f }, muscle, -1.0f);
     // (2026-12-01: the shuttle bus as a players' car - tools/bus/make_bus.py writes its car folder. 12.5 t on four
     //  wheels, rear-driven, a slow long box; it sounds as the bus's engine set. Loaded here so it is tuned with the
     //  others below, then taken out of jeep_all_: the prototype for traffic collisions and taken buses - bus_model_)
@@ -1183,6 +1185,24 @@ void VulkanEngine::init_jeep() {
             g_spot_cars.push_back({jeep_all_.back(),{at.x-27.f,at.z+24.f,-1.5707963f}});
         for (int bay=0;bay<northbank::bay_count;++bay)
             if (bay!=northbank::apron_bay) racer(bay);
+    }
+    // Keep the lookout pair in their original save slots. Only the summit
+    // cars extend the fleet, after all numbered race and service vehicles.
+    if (places::home().find("bruna_lookout")) {
+        const auto origin = places::home().origin("bruna_lookout");
+        const glm::vec3 offset{origin.x, origin.z, 0.f};
+        auto park = [](JeepState* car, glm::vec3 spot) {
+            if (car) g_spot_cars.emplace_back(car, spot);
+        };
+        park(lookout_saloon, offset + volcano::parking::saloon);
+        park(lookout_muscle, offset + volcano::parking::muscle);
+        const auto& road = volcano::route();
+        if (road.size() >= 3) {
+            const auto bays = volcano::parking::summit(road[road.size() - 3], road.back());
+            park(add("assets/suv", {.035f, .16f, .39f}, suv, -1.f, -13), bays[0]);
+            park(add("assets/roadster", {.82f, .095f, .025f}, roadster, -1.f), bays[1]);
+            park(add("assets/pickup", {.58f, .47f, .29f}, pickup, -1.f, -15), bays[2]);
+        }
     }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();
@@ -5636,24 +5656,25 @@ bool VulkanEngine::npc_host_take(int agent, uint32_t taker, bool hacked) {
 // it is there afterwards (made now, or known already).
 bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
     if (!net::taken_is_sane(t, net::kMaxCars) || jeep_all_.size() < 4) return false;
+    if (size_t(t.car) > jeep_all_.size()) {                    // (the ones in front of it first: npc_taken_tick)
+        for (const net::NpcCarTaken& w : npc_taken_wait_) if (w.car == t.car) return false;
+        npc_taken_wait_.push_back(t);
+        return false;
+    }
+    const uint16_t key = net::taken_slot_key(t, [&](int i) { return jeep_all_[size_t(i)]->net_key; });
     // A CAR'S KEY (net_state.h): a number we have already is the same car only when its key is the record's. Not so: we
     // made another car of the traffic under that number while apart from the host (playing alone, the host lost for a
     // moment) - the host's word counts: its car takes the number, ours goes to the end of the list, a car of this
     // machine only (its states carry its own key, so nobody draws them on another car).
     int displaced = -1;
     if (size_t(t.car) < jeep_all_.size()) {
-        if (jeep_all_[t.car]->net_key == net::car_key_taken(t)) return true;        // (told again: we have it)
+        if (jeep_all_[t.car]->net_key == key) return true;        // (told again: we have it)
         const bool host_word = net_ && net_->role() == net::Role::Client;           // (a client hears this only from the host)
         if (!host_word || !(jeep_all_[t.car]->net_key & 0x8000u) || jeep_all_.size() >= size_t(net::kMaxCars)) {
-            log::warnf("[jeep] the taken car number %d told is another car here (key %04X, told %04X): kept", int(t.car), unsigned(jeep_all_[t.car]->net_key), unsigned(net::car_key_taken(t)));
+            log::warnf("[jeep] the taken car number %d told is another car here (key %04X, told %04X): kept", int(t.car), unsigned(jeep_all_[t.car]->net_key), unsigned(key));
             return false;
         }
         displaced = int(t.car);
-    } else
-    if (size_t(t.car) > jeep_all_.size()) {                    // (the ones in front of it first: npc_taken_tick)
-        for (const net::NpcCarTaken& w : npc_taken_wait_) if (w.car == t.car) return false;
-        npc_taken_wait_.push_back(t);
-        return false;
     }
     if (npc_cars_.empty()) return false;
     const bool roller = int(t.kind) == npc::kRoller;      // (2026-12-05: a road works' roller - a new copy of its model, as the bus)
@@ -5718,7 +5739,7 @@ bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
     const glm::vec3 p(t.p[0], t.p[1], t.p[2]);
     car_plate::assign(jeep_draw_, *J, t.agent, true);
     car_settle(*J, p, t.yaw);                                  // (on its four wheels where it stands: not at the NPC engine's height, which is the lane's)
-    J->net_key = net::car_key_taken(t);
+    J->net_key = key;
     jeep_all_.push_back(J);
     if (displaced >= 0) {
         std::swap(jeep_all_[size_t(displaced)], jeep_all_.back());

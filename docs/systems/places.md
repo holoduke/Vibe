@@ -223,6 +223,20 @@ The main hotel parking slab carries the painted bay grid and gate labels in `par
 
 tools/tower/make_tower.py builds the tower with the furnished floor in floor33.py and the close-up furniture, laptop and art in suite.py and the drive and canopy in hotel.py. Keep the through lane, passenger door, porter stations and entrance free when placing props. Regenerate the collision, mesh and package together and run `vibe_navbake.exe assets/places/tower` after layout changes.
 
+### Vibe Tower lobby
+
+The ground floor has a separate `lobby.mesh` for the Mount Bruna relief, chandelier drops, lift signs and lounge fittings. The tower package loads it after the main building near the podium. The `reception` detail draws it within 70 metres and hides it beyond 88 metres. The room lights and furniture colliders live in `lobby.col`, so the lounge table and luggage cart stay solid when the detail is hidden.
+
+Keep lift A and B visible from reception and leave the resident route to B clear. The tower tests check the anchors against both collision files, walk from the desk to each lift and check the paths past the luggage cart to the south lounge and Winter Garden.
+
+To rebuild just the lobby from `tools/tower/lobby.py`, run these commands from the repository root. Rebake the walking surface whenever furniture colliders move.
+
+```powershell
+blender -b -t 4 --python-exit-code 1 --python tools/tower/make_tower.py -- --lobby-only
+build/vibe_navbake.exe assets/places/tower
+bash tools/dev/bld.sh --tests=tower
+```
+
 ## Doors, asphalt on a mesh, feet on the drawn land (2026-12-04)
 
 **The doors of the world** (the owner: "all doors in the game should be open or closed. and with 'e' we can open doors.
@@ -996,7 +1010,7 @@ Now: a source like any other. `siren_audio_tick` (called from `car_audio_tick`) 
 **Cars with people in them, cars on the road, and people in cars (2026-11-25, protocol 8; unit-tested, NOT yet seen working in the game).**
 - **Any NPC car that stands or barely rolls can be taken** (`npc::kTakeSpeed`, 1.5 m/s), whoever sits in it: `npc::World::take_car` puts them out beside it (`put_out`: at the site they go about as locals; out on the road they stand 40 s and are gone). Before: only a standing car with nobody in it.
 - **Cars do not drive into players on foot** (`npc::World::set_walkers`, given every frame by `npc_tick` on the machine that steps the world: the local player and the other players' avatars). On the road a car brakes for somebody on its lane (within 2.3 m of the lane's middle, looked for 90 m ahead) and waits; on the site as for its own people. That is how a car in the traffic is stopped to be taken. `VIBE_NPC_NO_WALKERS=1`: as before.
-- **The pool of lent cars is refilled** (`npc_car_add`, jeep.cpp) when one becomes a players' car; the old limit of eleven taken cars is gone, `net::kMaxCars` (32 players' cars in all) remains.
+- **The pool of lent cars is refilled** (`npc_car_add`, jeep.cpp) when a player takes a car. The new car counts towards the [drivable fleet capacity](vehicles.md#drivable-fleet-capacity).
 - **People in cars can be shot** (`npc_bolt_hits`: the bodies drawn in shown cars - driver and front passenger, within 90 m). `npc::World::kill` takes a hidden rider, or a car's number for the driver nobody of the NPC world sits for (the traffic the other way; `Event::NpcHit` then carries the car's number, `npc_nodriver_` hides him on a copy of the host's world). A car whose driver is shot rolls to a stop on its lane (pose Park at once), the others get out, and 120 s later it is cleared away. The body is handed to the physics at the car's speed; the lent car has no physics, so it falls through it on to the road.
 - Hooks: `VIBE_TEST_NPC_SHOOT=<frame>[,<who>[,<skip>]]` turns the player to the nearest person the bolt can reach (who 1: in a car) and fires a real bolt (the log says when something stands right in front of the muzzle: `fire_projectile` then fires nothing); `VIBE_TEST_NPC_CAR=<frame>[,<throttle>[,<mode>]]` puts the player at the door of the nearest standing NPC car (mode 0) or on the lane 75 m ahead of the nearest driving one and waits for it to stop (mode 1), presses Use and drives (`[jeep] test:` lines; not with `VIBE_TEST_HOLD`).
 - Tests: `tests/test_npc.cpp` - a car stops for a walker on its lane without touching him and is taken with its people in it; a driver shot (his own, and by the car's number).
@@ -1487,6 +1501,34 @@ The map and radar read active jobs from the same crew snapshots as the vehicles.
 `people/works_board.h` builds a reusable portable board with the road sign alphabet and reflective panels. When the tipper comes within 90 metres of the hole, `works_world.cpp` looks along the connected road in both directions for a level verge. It tries 116 metres on a highway or 78 metres on smaller roads first, then looks nearby to clear crossings, bridges and permanent signs. Each board faces approaching drivers on their right. An approach with no suitable site gets no board. The warning lights alternate until collection ends. Placement is cached by job and needs no extra messages between machines.
 
 In `src/npc/works.cpp`, the convoy waits at stop lines and leaves the lead tipper room to turn. Drivers check the gap between yielding cars with the same swept outlines used for overtaking. On highways the tipper moves toward the centre line before easing back toward its stop. A vehicle returning to base can use the gap between stationary cars. After four seconds behind a stopped car the returning tipper can ask for space until traffic moves. This does not allow overtaking in the opposing lane. When the crew leaves, the roller gives the pickup up to eighteen seconds to finish turning. After twelve seconds at a standstill on the final approach, a driver within twelve metres of the assigned parking spot can stop there. The crew plans the next manoeuvre from the actual position. If the pickup has already parked in front of the roller, the roller can wait behind it and begin its first pass from there. The red light, occupied parking spot and two queues are covered by the `[works][pass]` cases in `tests/test_works.cpp`.
+
+## Active roadworks
+
+The repair team's tipper triggers advance warnings as it comes within 90 m of the job.
+While the crew sets up and the tipper turns, the boards show STOP. Traffic approaching
+from either end brakes to leave room for the truck. Drivers already inside can clear
+the site. For holes under 3 m in radius the STOP panels disappear as the tipper
+starts reversing. On larger repairs the roller needs both lanes, so the panels
+stay up until its last pass. The 30 km/h limit stays up until the crew has
+collected the cones and boarded the pickup.
+
+- `npc/works.cpp` uses the incoming lane to place the first five cones. The taper
+  shortens near a sharp turn. The tipper stays on its side of the road unless the
+  vehicle sweep finds room to pass a queue. The crew leaves a late roller time to
+  get past the taper before setting those cones down. The pickup follows the
+  tipper into the final junction. On the way home, vehicles leave room in
+  the depot aisle for the one ahead to reverse into its bay.
+- `npc/vehicle_space.cpp` holds one temporary restriction per team. Traffic, commuters
+  and quarry lorries use the lowest applicable speed. The approach check compares
+  direction, distance across the road and height along the grade. The player retains
+  throttle control. The zone exists only in the simulation and is rebuilt from the job.
+- `engine/vk_engine/people/works_board.h` generates the signs and amber lenses.
+  `works_world.cpp` uses the replicated crew phase for the signs and the deployed
+  cone mask for lights. The lamps pulse from the outside of each approach inward.
+- `tests/test_works.cpp` exercises both directions, stacked roads, overlapping jobs,
+  turning space, the bend before the repair and the lifetime of the restriction.
+  For a live check near the depot use `VIBE_TEST_CRATER=400,1481.5,2100,0.9`
+  with `VIBE_LOG_WORKS=1` and `VIBE_WORKS_SHOTS=build/trshot/works`.
 
 ## The road works: the depot, the repair teams (2026-12-04)
 

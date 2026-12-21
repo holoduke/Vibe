@@ -1,11 +1,13 @@
 vibe-place 2
 id quayside
-version 1
+version 2
 slab
 places quayside.places
 stream far quayside_far.mesh read 2600 free 3000
 stream main quayside.mesh read 1260 free 1400
-level near in 1120 out 1200 draw main:*
+stream goods stock.mesh read 135 free 180
+level near in 68 out 86 draw main:* goods:*
+level middle in 1120 out 1200 draw main:*
 level far draw far:*
 col quayside.col
 roomlights 38 62
@@ -34,6 +36,15 @@ material window -2 0.09 0.21 0.28
 material light -1 1 0.88 0.59 glow 1.5 1.1 0.6 night lamp 0.45 4
 material bulb -1 0.96 0.85 0.54 glow 0.58 0.38 0.17 night lamp 0 1
 material soil 9 0.29 0.23 0.17 tile 1.15
+material apricot -1 0.97 0.23 0.012 near 120
+material pear -1 0.59 0.63 0.045 near 120
+material lime -1 0.19 0.48 0.021 near 120
+material plum -1 0.21 0.027 0.084 near 120
+material crust -1 0.66 0.275 0.066 near 120
+material toast -1 0.94 0.595 0.24 near 120
+material leaf -1 0.062 0.26 0.025 near 120
+material ink -1 0.024 0.040 0.041 near 120
+material ice -1 0.57 0.83 0.89 near 120
 material signalred -1 1 0.1 0.04 glow 5 0.3 0.12 day
 material signalgreen -1 0.15 1 0.39 glow 0.4 5 1 day
 navmesh quayside.navtiles

@@ -47,9 +47,11 @@ def _exe():
 def roads_read():
     # (the package is refused whole - its roads with it - while a file its manifest names is missing: a first run on a
     #  tree without the paint file writes an empty one for the road builder to pass)
-    _pf = os.path.join(OUT, 'mall.paint')
-    if not os.path.exists(_pf):
-        with open(_pf, 'w', newline='\n') as f: f.write('vibe-paint 1\nwear_seed 5211\n')
+    for name in ('mall.paint', 'junction.mesh', 'junction.col'):
+        path = os.path.join(OUT, name)
+        if not os.path.exists(path):
+            with open(path, 'w', newline='\n') as f:
+                if name == 'mall.paint': f.write('vibe-paint 1\nwear_seed 5211\n')
     out = _sp.run([_exe(), '--print'], cwd=ROOT, capture_output=True, text=True).stdout
     cur = None
     for ln in out.splitlines():

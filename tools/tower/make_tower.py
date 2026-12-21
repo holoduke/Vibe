@@ -25,7 +25,7 @@
 #
 # Blender space: X east, Y north, Z up. Game space: x = X, y = Z, z = -Y.
 # Origin: the middle of the plot, at the level of the terrace it stands on.
-import bpy, bmesh, math, os, random
+import bpy, bmesh, math, os, random, sys
 from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -374,6 +374,22 @@ exec(open(os.path.join(HERE, 'parking.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'hotel.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'restaurant.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'atrium.py'), encoding='utf-8').read())
+
+def export_mesh(name):
+    with open(os.path.join(OUT, name), 'w', newline='\n') as f:
+        for g, v in G.items():
+            if not v: continue
+            f.write('mesh %s %d\n' % (g, len(v) // 3))
+            for p, n, uv in v:
+                f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
+
+# Lobby details stream from the podium. Build them in an empty scene before
+# the shaft so --lobby-only never rewrites the tower, apartments or doors.
+exec(open(os.path.join(HERE, 'lobby.py'), encoding='utf-8').read())
+build_lobby()
+if '--lobby-only' in sys.argv:
+    sys.exit(0)
+
 shaft()
 podium()
 atrium()
@@ -383,12 +399,7 @@ apartment_floor()
 tower_anchors()
 
 tris = sum(len(v) // 3 for v in G.values())
-with open(os.path.join(OUT, 'tower.mesh'), 'w', newline='\n') as f:
-    for g, v in G.items():
-        if not v: continue
-        f.write('mesh %s %d\n' % (g, len(v) // 3))
-        for p, n, uv in v:
-            f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
+export_mesh('tower.mesh')
 with open(os.path.join(OUT, 'tower.col'), 'w', newline='\n') as f:
     f.write('# tower.mesh: colliders, lights, shelters, no-grass rectangles, paved pads - game space (x east, y up, z south), from its origin\n')
     for lo, hi in COL:

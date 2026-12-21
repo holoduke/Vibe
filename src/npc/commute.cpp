@@ -3084,6 +3084,8 @@ struct Commute::Impl {
                 }
             }
         } else if (c.stand < 1.0f) c.stuck_said = 0;
+        if (space && space->has_slow_zones() && !P.rev)
+            vt = space->approach_speed(box_of(c), vt);
         const bool hard = vt < c.v - 3.0f;
         // move (THE GUARD after it: npc/vehicle_space.h - a move into anything is undone, the car stands)
         const glm::vec3 g_pos = c.pos, g_rear = c.rear; const float g_yaw = c.yaw, g_s = c.s, g_steer = c.steer, g_yl = c.yl;

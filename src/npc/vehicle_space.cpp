@@ -128,7 +128,47 @@ void VehicleSpace::remove_slot(int s) {
     blocked_.erase(key);
     --live_n_;
 }
+void VehicleSpace::set_slow_zone(uint32_t key, glm::vec3 start, glm::vec3 end, float mps, bool hold_entries) {
+    const glm::vec2 d(end.x-start.x, end.z-start.z);
+    const float length = glm::length(d);
+    if (length < 1.f || mps <= 0.f) { remove_slow_zone(key); return; }
+    const SlowZone zone{key, start, d/length, length, (end.y-start.y)/length, mps, hold_entries};
+    for (auto& s : slow_zones_) if (s.key == key) { s = zone; return; }
+    slow_zones_.push_back(zone);
+}
+void VehicleSpace::remove_slow_zone(uint32_t key) {
+    std::erase_if(slow_zones_, [key](const SlowZone& z) { return z.key == key; });
+}
+float VehicleSpace::approach_speed(const VBox& car, float desired) const {
+    for (const auto& z : slow_zones_) {
+        if (!z.hold_entries && desired <= z.mps) continue;
+        const auto d = car.c - glm::vec2(z.start.x, z.start.z);
+        const float reach = z.length+190.f;
+        if (glm::dot(d, d) > reach*reach) continue;
+        const float heading = glm::dot(car.fwd(), z.along);
+        if (std::abs(heading) < .74f) continue;
+        const float s = glm::dot(d, z.along);
+        const float to_entry = heading > 0.f ? -s : s - z.length;
+        // Release after the tail clears the last cone. Leave crossing
+        // streets, parallel roads and traffic above a bridge alone.
+        if (to_entry < -z.length-car.hl || to_entry > 190.f) continue;
+        if (std::abs(car.y - (z.start.y + s*z.grade)) > kVsHeight) continue;
+        const float gap = std::max(0.f, to_entry - car.hl - 6.f);
+        if (std::abs(d.x*z.along.y - d.y*z.along.x) > 7.5f+.045f*gap) continue;
+        // Hold both approaches while the crew needs the width of the
+        // road. Leave a buffer behind the cones. A car already through
+        // the line keeps moving so the truck has space to turn.
+        const float bumper = to_entry - car.hl;
+        const bool wait = z.hold_entries && bumper >= 12.f;
+        const float target = wait ? 0.f : z.mps;
+        const float braking = wait ? std::max(0.f, bumper - 22.f) : gap;
+        desired = std::min(desired, std::sqrt(target*target + 2.f*2.35f*braking));
+    }
+    return desired;
+}
+
 void VehicleSpace::drop_system(VSys sys) {
+    std::erase_if(slow_zones_,[sys](const SlowZone& z){ return vs_sys(z.key)==sys; });
     std::vector<uint32_t> keys;
     for (const auto& [k, s] : slot_) if (vs_sys(k) == sys) keys.push_back(k);
     for (uint32_t k : keys) drop(k);
@@ -138,6 +178,7 @@ const VBox* VehicleSpace::get(uint32_t key) const {
     return it == slot_.end() ? nullptr : &box_[size_t(it->second)];
 }
 void VehicleSpace::clear() {
+    slow_zones_.clear();
     sirens_.clear(); cell_index_.clear();
     box_.clear(); cell_.clear(); live_.clear(); free_.clear(); slot_.clear(); grid_.clear(); blocked_.clear(); in_way_.clear(); asides_.clear(); strikes_.clear(); struck_.clear(); live_n_ = 0;
 }

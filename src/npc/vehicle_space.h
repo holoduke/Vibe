@@ -86,6 +86,12 @@ public:
     void put(const VBox& b);
     void drop(uint32_t key);
     void drop_system(VSys s);
+    // Temporary, bidirectional speed restrictions. The owner replaces or
+    // removes its section as the closure changes. Endpoints are lane centres.
+    void set_slow_zone(uint32_t key, glm::vec3 start, glm::vec3 end, float mps, bool hold_entries = false);
+    void remove_slow_zone(uint32_t key);
+    bool has_slow_zones() const { return !slow_zones_.empty(); }
+    float approach_speed(const VBox& car, float desired) const;
     const VBox* get(uint32_t key) const;
     size_t size() const { return live_n_; }
     void clear();
@@ -182,6 +188,14 @@ public:
     void around(glm::vec2 p, float r, std::vector<const VBox*>& out) const;
 
 private:
+    struct SlowZone {
+        uint32_t key;
+        glm::vec3 start;
+        glm::vec2 along;
+        float length, grade, mps;
+        bool hold_entries;
+    };
+    std::vector<SlowZone> slow_zones_;
     // Visit in grid order. Return false to stop at the first blocker.
     template<class Visit> bool visit_near(glm::vec2 p,float r,Visit visit) const;
     static int64_t cell(glm::vec2 p);

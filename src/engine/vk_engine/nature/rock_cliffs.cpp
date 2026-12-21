@@ -39,6 +39,7 @@
 #include "engine/highway.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/sea_cliffs.h"
+#include "engine/bruna_vent.h"
 #include "engine/headland_assets.h"
 #include "engine/rock_lod.h"
 #include "engine/log.h"
@@ -261,6 +262,13 @@ bool fit(const Env& env, const Shape& S, glm::vec3 surf, glm::vec2 down, float a
         const glm::vec3 w = glm::vec3(M * glm::vec4(l, 1.0f));
         in.lo = glm::min(in.lo, w); in.hi = glm::max(in.hi, w);
     }
+    // A cliff anchored high on the crater wall can still overhang the
+    // molten surface. Check its projected bounds after fitting the mesh.
+    const auto centre=.5f*(in.lo+in.hi), half=.5f*(in.hi-in.lo);
+    if (volcano::touches_lava(centre.x,centre.z,1.f+std::hypot(half.x,half.z))) {
+        ++t_why[6];
+        return false;
+    }
     // Keep fine detail on the large silhouette for longer. Let the much
     // smaller infill use its normal bake sooner, even on the same hillside.
     in.reach = rock_lod::wall_reach(std::max(S.W, S.H) * scale);
@@ -473,7 +481,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
             bool clear = sl < 2.0f * 0.9f && gy > water_at(env, q.x, q.y) + 0.3f && !(env.blocked && env.blocked(q.x, q.y, r));      // (under ~42 degrees)
             for (const Inst& o : instances())
                 if (clear && glm::distance(glm::vec2(0.5f * (o.lo.x + o.hi.x), 0.5f * (o.lo.z + o.hi.z)), q) < r + 0.4f * std::max(o.hi.x - o.lo.x, o.hi.z - o.lo.z)) clear = false;
-            if (clear && !clear_of_roads(pi)) clear = false;
+            if (clear && (volcano::touches_lava(q.x,q.y,1.f+r) || !clear_of_roads(pi))) clear = false;
             if (clear) {
                 const glm::mat4 M = transform(pi);
                 pi.lo = glm::vec3(1e9f); pi.hi = glm::vec3(-1e9f);
