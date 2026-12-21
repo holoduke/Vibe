@@ -8,6 +8,7 @@
 //   * cars as cars without physics (jeep.cpp npc_cars_place: a body matrix and rolling wheels,
 //     as another machine's car is shown).
 #include "game/showcase.h"
+#include "npc/walking_pair.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/race_seat.h"
@@ -1511,7 +1512,7 @@ void VulkanEngine::npc_tick(float dt) {
     }
     // VIBE_NPC_CAM=<who>[,<metres>[,<degrees>[,<height>]]]: the eye is put beside somebody and
     // stays with them (tests and captures; use it with VIBE_TEST_HOLD). <who>: bar, table (eat,
-    // talk), counter, bartender, look, walk or walk<0..7> (the way of walking), run, driver (a car that
+    // talk), counter, bartender, look, pair (walking companions), walk or walk<0..7> (the way of walking), run, driver (a car that
     // drives), car<k> (a driving car of kind k, npc/car_kinds.h), mh<k> (somebody on foot drawn as the cast's identity k), bus (the shuttle bus), desk, point, group, watch, tech (the pavilion's and the pad's people), id<n>
     // (w-<who>: a woman who fits - the builds' captures, player_body.cpp people_look.) The
     // nearest to where the game started that fits. <degrees>: 0 looks them
@@ -1591,6 +1592,8 @@ void VulkanEngine::npc_tick(float dt) {
             if (w == "guard") return v.style == npc::kStyleGuard && npc::dress_of(v.look) == npc::Dress::Soldier && v.car == npc::kNoCar;      // (a guard at his post: ARMED GUARDS)
             if (w == "officer") return npc::is_police(v.look) && v.car == npc::kNoCar && v.pose != npc::Pose::Sit;      // (a police officer on foot)
             if (w == "armed") return npc::armed::armed_now(v);
+            if (w=="pair") return v.pose==npc::Pose::Walk &&
+                (v.pedestrian.intent==npc::social::Intent::Together || v.civic.reaction==npc::town::Reaction::Pair);
             if (w.rfind("walk", 0) == 0) return v.pose == npc::Pose::Walk && std::abs(v.speed) > 0.3f && (w.size() == 4 || int(v.look % 8) == std::atoi(w.c_str() + 4));
             return false;
         };
@@ -3205,24 +3208,49 @@ void VulkanEngine::npc_pose(float dt) {
             // (the soldiers on their run, and with VIBE_NPC_NO_LIFE everybody: somebody near looks at the player)
             in.has_look_at = true; in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(player_eye, 1.0f));
         }
-        if (!kNoLife && !tp && !dances && !a.seated && !run && a.unarmed &&
-            v.act==npc::Act::None && v.civic.resident && !in_car) {
+        const bool casual=!kNoLife && !tp && !dances && !a.seated && !run && a.unarmed &&
+                          v.act==npc::Act::None && !in_car;
+        if (casual && v.pose==npc::Pose::Walk && !reacting && !wounded &&
+            in.traffic.weight==0.f && in.look_weight<4.f && npc::mood_of(v.mood)==npc::Mood::Calm &&
+            (v.civic.reaction==npc::town::Reaction::None || v.civic.reaction==npc::town::Reaction::Pair)) {
+            // Crowd steering updates more often than the town, and also
+            // covers walkers without a resident record. Prefer its current
+            // decision when a companion breaks away or someone cuts across.
+            const auto partner=[](const npc::View& person) -> int {
+                if (person.pedestrian.intent==npc::social::Intent::Together) return person.pedestrian.peer;
+                if (person.pedestrian.intent==npc::social::Intent::Travel &&
+                    person.civic.reaction==npc::town::Reaction::Pair) return person.civic.partner;
+                return -1;
+            };
+            const int other=partner(v);
+            if (other>=0 && size_t(other)<npc_views_.size()) {
+                const auto& peer=npc_views_[other];
+                if (!peer.hidden && peer.pose==npc::Pose::Walk && peer.act==npc::Act::None &&
+                    npc::mood_of(peer.mood)==npc::Mood::Calm) {
+                    const auto look=npc::social::walking_look(v.id,peer.id,life_now,peer.pos-v.pos,v.yaw,peer.yaw);
+                    in.walk_glance=look.turn;
+                    if (partner(peer)==v.id) in.listen_nod=look.nod;
+                }
+            } else if (v.pedestrian.intent==npc::social::Intent::Pass ||
+                       v.pedestrian.intent==npc::social::Intent::Yield) {
+                in.walk_glance=.45f*v.pedestrian.shoulder;
+            }
+        }
+        if (casual && v.civic.resident) {
             const auto& cue=v.civic;
             using Reaction=npc::town::Reaction;
             const bool exchange=cue.reaction==Reaction::Listen || cue.reaction==Reaction::Talk;
-            if (cue.reaction==Reaction::Greet || ((exchange || cue.watching || cue.reaction==Reaction::Pair) &&
+            if (cue.reaction==Reaction::Greet || ((exchange || cue.watching) &&
                 cue.partner>=0 && size_t(cue.partner)<npc_views_.size())) {
                 const bool passer=cue.reaction==Reaction::Greet && cue.partner>=0;
                 const bool partnerValid=cue.partner>=0 && size_t(cue.partner)<npc_views_.size() &&
                     !npc_views_[cue.partner].hidden;
                 const auto target=cue.reaction==Reaction::Greet && !passer ? player_eye :
                     partnerValid ? npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0) : v.pos;
-                const float glance=cue.reaction==Reaction::Pair ?
-                    glm::smoothstep(.42f,.89f,float(std::sin(life_now*1.1+v.id))) : 1.f;
-                if (glance>.001f && (!passer || partnerValid)) {
+                if (!passer || partnerValid) {
                     in.has_look_at=true;
                     in.look_at=glm::vec3(glm::inverse(rf.model)*glm::vec4(target,1.f));
-                    in.look_weight=2.f*glance; in.look_id=74;
+                    in.look_weight=2.f; in.look_id=74;
                 }
             }
             if (cue.reaction==Reaction::Listen || cue.reaction==Reaction::Greet) {
@@ -3509,7 +3537,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (pressure>0) {
                     const float side=relative.x*std::cos(v.yaw)+relative.z*std::sin(v.yaw);
                     in.give_way=std::max(in.give_way,pressure);
-                    in.pass_side=glm::mix(in.pass_side,side>0 ? -1.f : 1.f,pressure);
+                    in.pass_side=npc::social::player_shoulder(in.pass_side,side,pressure);
                 }
             }
             if (v.civic.reaction==npc::town::Reaction::Bump && v.civic.phase<.2f)

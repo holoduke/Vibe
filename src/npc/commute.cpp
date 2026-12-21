@@ -15,6 +15,7 @@
 #include "npc/car_slide.h"
 #include "npc/vehicle_space.h"
 #include "npc/walker_pass.h"
+#include "npc/walk_path.h"
 #include "npc/escape_path.h"
 
 #include <algorithm>
@@ -1079,7 +1080,12 @@ struct Commute::Impl {
     void begin_walk(Car& c, bool in) {
         const BayGeo& g = bay_geo[size_t(c.bay)];
         c.walk = g.walk;
-        if (!in) std::reverse(c.walk.begin(), c.walk.end());
+        // The door hides the turn. Reusing the inbound heading gives a
+        // visible half turn in the first tenth of a second outside.
+        if (!in) {
+            std::reverse(c.walk.begin(), c.walk.end());
+            c.p_yaw = walkpath::departure_yaw(c.walk, c.p_yaw);
+        }
         c.yield_s=c.pass_until=0;
         c.walk_s = 0.0f; c.walk_len = 0.0f; c.p_side = 0.0f;
         for (size_t i = 1; i < c.walk.size(); ++i) c.walk_len += glm::distance(c.walk[i - 1], c.walk[i]);

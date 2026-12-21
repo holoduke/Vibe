@@ -64,6 +64,17 @@ using Walkable = std::function<bool(glm::vec3, glm::vec3)>;
 inline glm::vec2 xz(glm::vec3 p) { return glm::vec2(p.x, p.z); }
 inline float wrap(float a) { while (a > kPiW) a -= 2.0f * kPiW; while (a < -kPiW) a += 2.0f * kPiW; return a; }
 inline float yaw_of2(glm::vec2 d) { return std::atan2(d.x, -d.y); }
+// A returning resident appears at the first point of the reversed route.
+// Duplicate thresholds and changes of floor height have no bearing.
+inline float departure_yaw(const std::vector<glm::vec3>& points, float fallback) {
+    for (size_t i=1;i<points.size();++i) {
+        const auto d=points[i]-points[i-1];
+        const glm::vec2 flat(d.x,d.z);
+        if (glm::dot(flat,flat)>1e-6f) return yaw_of2(flat);
+    }
+    return fallback;
+}
+
 inline glm::vec2 dir_of_yaw(float y) { return glm::vec2(std::sin(y), -std::cos(y)); }
 
 // Tangent length of a corner's arc at pace v.

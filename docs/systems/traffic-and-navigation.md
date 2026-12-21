@@ -816,6 +816,32 @@ west junction stands 14 m past its stop line); heath.h keeps the heath off the a
   held by the guard" at the airfield, `airfield:car_park_aisle`'s longest car wait. Eyes: Shoreside's mouth from
   (1716, 88, 2550) yaw 2.356 pitch -0.55; the west ramps were NOT in view from (1050, 76, 1585) yaw 1.571.
 
+## Walking companions
+
+Nearby pedestrians use the existing neighbour list in [social_walk.h](../../src/npc/social_walk.h).
+After observing compatible travel for about a second, a sociable walker who pulls ahead
+can ease off by up to 18 percent. A small allowance for the next step keeps a pair together
+through ordinary stride variation. A projected conflict cancels that preference. Matching a
+companion's pace preserves the route through the next corner.
+
+Walkers leave their shoulders relaxed beside someone moving in parallel. On a closing
+course they can start turning a shoulder up to 0.55 seconds before a close pass.
+The early movement stays below the threshold for a physical bump.
+The nearer shoulder turns inward when a player brushes past. The response eases
+through the centre so a player directly ahead can cause a pause without a sideways lean.
+
+[Walking looks](../../src/npc/walking_pair.h) use both IDs and the local animation clock.
+One walker looks over first. The other can answer with a nod when both have chosen each
+other. Traffic, injury and scripted actions take priority. The gaze layer keeps its usual
+neck limits and leaves the feet on their walking clips.
+
+Commuters facing out of a building take their heading from the first horizontal
+segment of the return path while still behind the door. This keeps the turn
+out of sight and preserves the timing of the walk back to a parked car.
+
+Use `VIBE_NPC_CAM=pair,3.8,14,1.52,1.2` to follow a pair when one forms nearby.
+The `walkpath`, `commute` and `anim` tests cover spacing, departures, timing and foot positions.
+
 ## Pedestrian decisions and simulation budgets
 
 In a local or host game, press **Ctrl+Shift+I** or launch with `VIBE_AI_DEBUG=1` to show the pedestrian radar. It covers 15 metres around the player, with forward up and rings every five metres. Lines trace up to 1.4 seconds of planned motion. Amber marks an interaction, mint a pedestrian with neighbours and grey the remaining people. The panel selects a nearby interaction first. Its white line connects the selected pedestrian to the person influencing the decision. Scores express relative preference, not probabilities. Only the host has the local decision data. The network packet layout is unchanged.
