@@ -1,0 +1,71 @@
+#pragma once
+#include "engine/leaf_coverage.h"
+#include "engine/forest_surface.h"
+#include <glm/vec3.hpp>
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
+namespace vibe { struct VegArchetype; struct VegImpostorAtlas; }
+namespace vibe::forest_omm {
+
+void prepare_crowns(const std::vector<VegArchetype>& trees, const VegImpostorAtlas& atlas);
+
+// For a distant ray, two side views and a view from above stand in for
+// the whole crown. Each rectangle has the same two-triangle topology as
+// the leaf cards. Atlas y grows down here, unlike the leaf UVs.
+struct CrownBake {
+    static constexpr uint32_t triangles = 6;
+    std::vector<int> first;              // first proxy triangle by archetype, -1 if unavailable
+    std::vector<glm::vec3> positions;     // non-indexed, three corners per mask
+    std::vector<uint8_t> bytes;
+    CrownSurfaces surfaces;
+
+    // Fixed stochastic coverage. Never seed this with frame or instance ID:
+    // all streamed copies and both ray queues share a mask.
+    static bool occupied(unsigned alpha, uint32_t seed) {
+        seed ^= seed >> 16;
+        seed *= 0x7feb352du;
+        seed ^= seed >> 15;
+        seed *= 0x846ca68bu;
+        seed ^= seed >> 16;
+        return (seed >> 8) % 255u < alpha;
+    }
+
+    bool add_view(const glm::vec3& centre, const glm::vec3& right, const glm::vec3& up,
+                  const uint8_t* rgba, unsigned width, unsigned tile, unsigned subdivision, uint32_t seed,
+                  const uint8_t* aux = nullptr) {
+        if (!rgba || !tile || tile > width || subdivision < 2 || subdivision > 9) return false;
+        const glm::vec3 tl = centre-right+up, tr = centre+right+up;
+        const glm::vec3 bl = centre-right-up, br = centre+right-up;
+        positions.insert(positions.end(), {tl,tr,br, tl,br,bl});
+        const unsigned n = 1u << (2*subdivision);
+        const size_t start = bytes.size();
+        bytes.resize(start + 2 * (n/4));
+        std::vector<uint32_t> raster(aux ? 2*n : 0);
+        unsigned hits = 0;
+        for (unsigned i=0; i<n; ++i) {
+            float corners[3][2];
+            ommlod::micro2bary(i, subdivision, corners);
+            const float u = (corners[0][0]+corners[1][0]+corners[2][0])/3.f;
+            const float v = (corners[0][1]+corners[1][1]+corners[2][1])/3.f;
+            const uint32_t index = forest_surface_index(u,v,1u<<subdivision);
+            for (unsigned odd=0; odd<2; ++odd) {
+                unsigned x = std::min(tile-1, unsigned((odd ? u : u+v)*tile));
+                unsigned y = std::min(tile-1, unsigned((odd ? u+v : v)*tile));
+                const size_t pixel = (size_t(y)*width+x)*4;
+                if (!occupied(rgba[pixel+3], seed + i*2 + odd)) continue;
+                if (aux) raster[odd*n+index] = CrownSurfaces::encode(rgba+pixel,aux+pixel);
+                bytes[start + odd*(n/4) + i/4] |= uint8_t(1u << (2*(i%4))); // opaque
+                ++hits;
+            }
+        }
+        // Blank/missing and solid fallback tiles must never turn into ray geometry.
+        if (!hits || hits == 2*n) return false;
+        if (aux) surfaces.append(raster);
+        return true;
+    }
+};
+
+inline CrownBake crowns; // written on the leaf worker, consumed after its future joins
+} // namespace vibe::forest_omm

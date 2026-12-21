@@ -88,7 +88,8 @@ void main() {
     bool  placed = tuft && scale < 0.0;
     // Small debris (species 19..26, parts 20..27: scatter_debris_meshes.inl, placed by tuft_place.comp):
     // always GPU-placed (no fade of its own), its colour plain, laid flat on the ground below.
-    bool  debris = pc.grass_params.y > 0.5 && int(inUv.x + 0.5) >= 20 && int(inUv.x + 0.5) <= 30;      // (28..30: the strand line's wrack, shells, driftwood)
+    int part_id = int(inUv.x + 0.5);
+    bool debris = pc.grass_params.y > 0.5 && ((part_id>=20 && part_id<=27) || packed_ground_part(inUv.x));
     if (debris) { placed = true; scale = abs(scale); tint.r = tint.r / 0.99; }
     // The sea's life (parts 31..35, sea_life.glsl): always GPU-placed, no fade of its own.
     int   sea_part = int(inUv.x + 0.5);
@@ -225,7 +226,7 @@ void main() {
     if (debris) {
         // turned onto the ground's normal (the home tile's height map; upright beyond it)
         vec3 gn = vec3(0.0, 1.0, 0.0);
-        bool strand = strand_piece(inUv.x, tint.gb);
+        bool strand = packed_ground_part(inUv.x);
         if (strand) {
             gn = strand_up(tint.gb);
             tint.gb = fract(tint.gb);

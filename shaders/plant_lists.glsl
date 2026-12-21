@@ -14,7 +14,9 @@
 #ifndef PLANT_LISTS_GLSL
 #define PLANT_LISTS_GLSL
 
-#define PL_DRAWS 155
+#define PL_FLOOR_FIRST 49
+#define PL_FLOOR_COUNT 5
+#define PL_DRAWS ((PL_FLOOR_FIRST + PL_FLOOR_COUNT) * 3 + 8)
 #define PL_CAP0  (PL_DRAWS * 5)
 #define PL_MISS0 (PL_DRAWS * 6)
 #define PL_WORDS (PL_DRAWS * 7)

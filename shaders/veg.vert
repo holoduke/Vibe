@@ -3,6 +3,7 @@
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
 #include "veg_draw.glsl"
+#include "forest_material.glsl"
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
 // vkCmdDrawIndexedIndirect buckets (archetype x LOD) written by
 // veg_cull.comp; gl_InstanceIndex (incl. firstInstance) indexes the
@@ -210,7 +211,9 @@ void main() {
         wp = mid + f * fwd + (rt * inPosition.x + up * inPosition.y) * wid;
         N = f;
         imp_uv = vec2(inPosition.x, inPosition.y * 0.5 + 0.5);
-        imp_info = vec3(species.z - 1.0, inPosition.z, inNormal.x);
+        // The optional coverage curve travels in the fractional part
+        // of the flat kind, never through an interpolated UV or position.
+        imp_info = vec3(floor(species.z) - 1.0, inPosition.z, inNormal.x);
     }
 
     const vec3 rest_wp = wp;   // pre-sway position: anchors the leaf cut-out pattern
@@ -250,7 +253,8 @@ void main() {
         vec3 n0 = N;
         vec2 clocks = vec2(scene.grass_rm_params.z, pc.model[0].w);
         veg_wind(wp, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, clocks,
-                 pc.emissive, !depth_only && clocks.x != clocks.y, n0, wp_prev);
+                 pc.emissive, !depth_only && clocks.x != clocks.y,
+                 pc.model[2].w > .5 && species.w < 2.5, ve & 0x0FFFFFFFu, n0, wp_prev);
         if (!depth_only && lf && outdoor_tree) {
             // Bow each spray out from its attachment. Keep the larger crown
             // shape underneath and flatten the curl as the mesh thins.
@@ -268,6 +272,10 @@ void main() {
     vObjectNormal = (mat0 == 7) ? card_uvk : N;
     vNormal     = N;
     vUv         = vec2(windW, float(mat0));
+    // Wind has already been applied. For outdoor foliage pass the rest
+    // height in the crown so its colouring stays attached as it moves.
+    if (pc.model[2].w > 0.5 && species.w < 2.5 && I.rot_arch_phase.z >= -0.5)
+        vUv.x = Pl.y / max(2.0 * species.y, 0.01);
     if (matRaw == 4) vUv = inUv;                  // rocks: (atlas u, 4 + 0.45 * atlas v) - baked rocks only, else (0, 4)
     if (mat0 == 5) {
         vUv = imp_uv;
@@ -276,13 +284,19 @@ void main() {
         vShellBase = vec3(s, ysq, I.rot_arch_phase.x);
     }
     vVegInfo = vec4(fd, ((ve & 0x80000000u) != 0u ? 1.0 : 0.0) + 2.0 * hide,
-                    mat0 == 5 ? inNormal.y : rock_tag, mat0 == 5 ? relief : I.rot_arch_phase.z);
+                    mat0 == 5 ? inNormal.y + fract(species.z) : rock_tag, mat0 == 5 ? relief : I.rot_arch_phase.z);
     if (rock_tag < -0.5) {      // object-space surface point + the instance transform (per-pixel detail)
         vObjectPos    = Pl;
         vShellBase    = I.pos_scale.xyz;
         vObjectNormal = vec3(s, ysq, I.rot_arch_phase.x);
     }
     if (depth_only) return;
+    if (matRaw == 8 && inUv.y < 8.0 && pc.model[2].w > 0.5) {
+        // forest_bark.h. Interpolate around the wrap without a duplicate
+        // vertex at the seam. V follows the arc length of the resting stem.
+        vObjectNormal = forest_bark_ring(inUv.y, s*ysq, fract(I.rot_arch_phase.z * 0.6180339));
+        vUv.x = 2.0; // bark UVs, distinct from a wind or height weight
+    }
 
     vPrevClip = pc.prev_mvp * vec4(wp_prev, 1.0);
     int mat = mat0;
@@ -314,7 +328,7 @@ void main() {
             float inner = outdoor_tree ? 0.42 + 0.18 * smoothstep(0.03, 0.45, detail) : 0.42;
             inner_k = mix(inner, 1.0, smoothstep(0.15, 0.85, rr));
         }
-        col = (mod(floor(card_uvk.z), 2.0) > 0.5 ? (card_uvk.z >= 4.0 ? vec3(0.52, 0.62, 0.46) : vec3(0.62, 0.80, 0.63)) : (floor(card_uvk.z) == 2.0 ? vec3(0.46, 0.52, 0.40) : card_uvk.z >= 4.0 ? vec3(0.50, 0.54, 0.44) : vec3(0.60, 0.64, 0.50))) * (0.80 + 0.40 * tone) * inner_k;   // tint over the atlas
+        col = forest_card_tint(uint(card_uvk.z)) * (0.80 + 0.40 * tone) * inner_k;
     }
     else if (mat == 6) {            // leaf blade (real geometry): each leaf its own tone
         float lv = fract(sin(dot(floor(rest_wp * 2.3), vec3(12.9898, 78.233, 37.719))) * 43758.5453);

@@ -1,4 +1,5 @@
 #include "engine/scatter.h"
+#include "engine/forest_floor.h"
 #include "engine/sea_cliffs.h"
 #include "engine/veg_paint.h"
 #include "engine/jobs.h"
@@ -457,6 +458,8 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 27: case 28: case 29: build_debris(pv, pi, sp - 19); break;      // (27..29: the strand line - wrack, shells, driftwood)
             case 30: case 31: case 32: case 33: case 34: build_sea_life(pv, pi, sp - 30, 0); break;     // (scatter_sea_meshes.inl)
             case 37: case 38: case 39: case 40: case 41: case 42: case 43: case 44: build_carpet_stone(pv, pi, sp - 37, 0); break;
+            case 49: case 50: case 51: case 52: case 53:
+                forest_floor::build(pv, pi, sp - ScatterSet::kForestFloor, 0); break;
             case 45: build_thrift(pv, pi); break;      // (THE WILD FLORA: scatter_flora_meshes.inl)
             case 46: build_gorse(pv, pi); break;
             case 47: build_cushion(pv, pi); break;
@@ -515,6 +518,15 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                     (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
+                }
+            } else if (sp >= ScatterSet::kForestFloor) {
+                // Keep cap rims, broken ends and bark seams separate at every distance.
+                for (int lv=1; lv<=2; ++lv) {
+                    std::vector<Vertex> fv; std::vector<uint32_t> fi;
+                    forest_floor::build(fv, fi, sp - ScatterSet::kForestFloor, lv);
+                    (lv==1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(
+                        device, alloc, queue, queue_family, fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
+                    (lv==1 ? t1 : t2) = uint32_t(fi.size()/3);
                 }
             } else if (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) {
                 // (THE STONE CARPET: its own coarser stones from the same shape - one outline at every level)

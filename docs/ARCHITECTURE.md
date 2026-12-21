@@ -14,6 +14,13 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Woodland debris](systems/water-and-vegetation.md#woodland-debris) covers fallen timber, stumps, leaf drifts and fungi, their placement under the canopy and the ground detail setting.
+- 2026-12-21. [Secondary rays through trees](systems/forest-micromaps.md#secondary-rays-through-trees) covers branch and leaf materials in reflections and indirect light, shared crown samples and the fallback paths.
+- 2026-12-21. [Forest reference audit](systems/forest-micromaps.md#forest-reference-audit) compares the demo with the game and covers branch-aligned bark, leaf and needle finishes, measured costs and remaining gaps.
+- 2026-12-21. [Leaf relief and distant crown filtering](systems/forest-micromaps.md#leaf-relief-and-distant-crown-filtering) covers leaf shading, per-model silhouette preservation and the measured GPU cost.
+- 2026-12-21. [Moving crown shadows](systems/forest-micromaps.md#moving-crown-shadows) explains nearby wind animation in ray queries, the group budget and the lighting pass shared by classic and partitioned scenes.
+- 2026-12-21. [Advanced forest options](systems/forest-micromaps.md#advanced-forest-options) covers the experimental partitioned ray scene, shared crown clusters, adaptive terrain patches and their fallbacks.
+- 2026-12-21. [Forest micromaps and motion](systems/forest-micromaps.md) covers the optional forest renderer, the shared leaf masks, six-triangle distant trees and projected wind motion.
 - 2026-12-21. [Roadside cafés](systems/places.md#roadside-cafés) covers Poppy Cafe, Pine & Ember and Tide Club, their driveway clearances and the dining room population.
 - 2026-12-21. [Bruna Fuel](systems/places.md#bruna-fuel) documents the small roadside station at the foot of the pass.
 - 2026-12-21. [Road repair approaches](systems/places.md#road-repair-approaches) covers portable warnings, live map markers and how a crew gets through a queue.

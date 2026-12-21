@@ -32,7 +32,7 @@ struct VulkanEngine::LensFxState {
     VkDescriptorSet       set = VK_NULL_HANDLE;
     VkPipelineLayout      pipeline_layout = VK_NULL_HANDLE;
     VkPipeline            pipeline = VK_NULL_HANDLE;
-    VkAccelerationStructureKHR tlas_bound = VK_NULL_HANDLE;
+    VkBuffer tlas_bound = VK_NULL_HANDLE;
     VkImageView           depth_bound = VK_NULL_HANDLE;
     double   last_t = -1.0;
     float    drop_acc = 0.0f;          // drops owed (rain x time)

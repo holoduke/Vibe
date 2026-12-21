@@ -19,6 +19,7 @@
 // state once a second.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/lens_fx.h"
 #include "engine/vk_engine/state/compose.h"
@@ -134,7 +135,7 @@ void VulkanEngine::init_lens_fx() {
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER };
     {
         VkDescriptorSetLayoutBinding b[kLensBindings]{};
@@ -147,12 +148,12 @@ void VulkanEngine::init_lens_fx() {
         lci.bindingCount = kLensBindings; lci.pBindings = b;
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &L.set_layout), "lens fx layout");
         VkDescriptorPoolSize sizes[] = {
-            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 },
-            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 }, { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 },
+            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 },
+            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 },
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 1; pci.poolSizeCount = 5; pci.pPoolSizes = sizes;
+        pci.maxSets = 1; pci.poolSizeCount = uint32_t(std::size(sizes)); pci.pPoolSizes = sizes;
         vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &L.pool), "lens fx pool");
         VkDescriptorSetAllocateInfo dai{};
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -263,7 +264,7 @@ void VulkanEngine::write_lens_fx_compose_bindings() {
 void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
     LensFxState& L = *lens_fx_;
     if (!L.pipeline || !depth_view_) return;
-    if (L.depth_bound != depth_view_ || (tlas_ && L.tlas_bound != tlas_)) {
+    if (L.depth_bound != depth_view_ || (ptlas::binding.buffer && L.tlas_bound != ptlas::binding.buffer)) {
         wait_gpu_frames_idle();
         VkDescriptorImageInfo di{ L.sampler, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w[2]{};
@@ -271,18 +272,15 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         w[0].dstSet = L.set; w[0].dstBinding = 6; w[0].descriptorCount = 1;
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &di;
         uint32_t n = 1;
-        VkWriteDescriptorSetAccelerationStructureKHR as{};
-        if (tlas_) {
-            as.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-            as.accelerationStructureCount = 1; as.pAccelerationStructures = &tlas_;
-            w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[1].pNext = &as;
+        if (ptlas::binding.buffer) {
+            w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[1].pBufferInfo = &ptlas::binding;
             w[1].dstSet = L.set; w[1].dstBinding = 7; w[1].descriptorCount = 1;
-            w[1].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+            w[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             n = 2;
         }
         vkUpdateDescriptorSets(device_, n, w, 0, nullptr);
         L.depth_bound = depth_view_;
-        if (tlas_) L.tlas_bound = tlas_;
+        if (ptlas::binding.buffer) L.tlas_bound = ptlas::binding.buffer;
     }
     const FrameView& fv = current_frame_view_;
     const double now = glfwGetTime();
@@ -334,7 +332,7 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         for (const Shelter& s : roofs)
             if (eye.x > s.lo.x && eye.x < s.hi.x && eye.z > s.lo.y && eye.z < s.hi.y && eye.y < s.top) { open = false; break; }
     }
-    const bool lens_on = rt_.lens_rain && tlas_ != VK_NULL_HANDLE;
+    const bool lens_on = rt_.lens_rain && ptlas::binding.buffer != 0;
     if (rain > 0.01f) L.wet_left = 30.0f; else L.wet_left = std::max(0.0f, L.wet_left - dt);
     const bool lens_run = lens_on && L.wet_left > 0.0f;
     // Drops landing: up to ~25 a second in a downpour (the open-sky test on the GPU thins them

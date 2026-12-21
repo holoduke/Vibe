@@ -4,11 +4,14 @@
 // used to live here moved to pipelines_setup.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/branch_shadows.h"
+#include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/crash_handler.h"
 #include "engine/vk_engine/state/streamline.h"
 #include "engine/vk_engine/state/plants_first_gpu.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/state/bloom.h"
 #include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/taau.h"
@@ -419,7 +422,52 @@ void VulkanEngine::init_vulkan() {
             mesh.meshShader = VK_TRUE;
         }
     }
+    // Inline ray queries use EXT micromaps without a new shader variant.
+    // Probe separately from the required ray tracing device features.
+    const char* forest_mode = std::getenv("VIBE_FOREST_OMM"); // VIBE_FOREST_OMM=0/1/2: classic / projected motion plus hardware leaf masks / motion alone.
+    const int mode = forest_mode ? std::atoi(forest_mode) : int(rt_.forest_omm);
+    forest_omm::enabled = mode == 1 || mode == 2;
+    forest_omm::hardware = forest_omm::built = false;
+    VkPhysicalDeviceOpacityMicromapFeaturesEXT omm{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT};
+    if (mode == 1 && vkb_phys.is_extension_present(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME)) {
+        VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        features.pNext = &omm;
+        vkGetPhysicalDeviceFeatures2(physical_device_, &features);
+        VkPhysicalDeviceOpacityMicromapPropertiesEXT limits{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_PROPERTIES_EXT};
+        VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        props.pNext = &limits;
+        vkGetPhysicalDeviceProperties2(physical_device_, &props);
+        forest_omm::hardware = omm.micromap && limits.maxOpacity4StateSubdivisionLevel >= forest_omm::level &&
+            vkb_phys.enable_extension_if_present(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+        omm = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT};
+        omm.micromap = VK_TRUE;
+    }
+    log::infof("[forest] %s", forest_omm::hardware ? "projected motion + hardware leaf micromaps" :
+        forest_omm::enabled ? "projected motion + shader cutouts" : "classic");
+    // Each experimental component can also be measured separately.
+    const char* advanced = std::getenv("VIBE_FOREST_ADVANCED"); // VIBE_FOREST_ADVANCED=15: bits 1 partitioned scene, 2 cluster BLAS, 4 adaptive terrain, 8 moving crown shadows with forest OMM.
+    const int mask = mode == 1 ? (advanced ? std::atoi(advanced) : rt_.forest_advanced) : 0;
+    forest_omm::adaptive_ground = (mask & 4) != 0;
+    branch_shadow::enabled = (mask & 8) != 0;
+    VkPhysicalDevicePartitionedAccelerationStructureFeaturesNV pt{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PARTITIONED_ACCELERATION_STRUCTURE_FEATURES_NV};
+    VkPhysicalDeviceClusterAccelerationStructureFeaturesNV cl{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CLUSTER_ACCELERATION_STRUCTURE_FEATURES_NV};
+    auto supports = [&](const char* extension, auto& feature, VkBool32& available) {
+        if (!vkb_phys.is_extension_present(extension)) return false;
+        VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        query.pNext = &feature;
+        vkGetPhysicalDeviceFeatures2(physical_device_, &query);
+        return available && vkb_phys.enable_extension_if_present(extension);
+    };
+    const bool partitions = (mask & 1) && supports(VK_NV_PARTITIONED_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+                                                    pt, pt.partitionedAccelerationStructure);
+    forest_omm::clusters = (mask & 2) && supports(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+                                                  cl, cl.clusterAccelerationStructure);
     vkb::DeviceBuilder dev_builder{ vkb_phys };
+    if (partitions) dev_builder.add_pNext(&pt);
+    if (forest_omm::clusters) dev_builder.add_pNext(&cl);
+    if (forest_omm::hardware) dev_builder.add_pNext(&omm);
     if (mesh.meshShader) dev_builder.add_pNext(&mesh);
     if (vrs_supported_) dev_builder.add_pNext(&vrs_feat);
     if (device_fault_supported_) dev_builder.add_pNext(&fault_feat);
@@ -532,6 +580,16 @@ void VulkanEngine::init_vulkan() {
     vk_check(vmaCreateAllocator(&aci, &allocator_), "vmaCreateAllocator");
 
     load_rt_functions(device_);
+    if (partitions) {
+        VkPhysicalDevicePartitionedAccelerationStructurePropertiesNV limits{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PARTITIONED_ACCELERATION_STRUCTURE_PROPERTIES_NV};
+        VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        props.pNext = &limits;
+        vkGetPhysicalDeviceProperties2(physical_device_, &props);
+        ptlas::scene.init(device_, allocator_, kFrameOverlap, limits.maxPartitionCount);
+    }
+    if (mask) log::infof("[forest] requested %d, partitioned=%d cluster support=%d adaptive=%d wind shadows=%d",
+        mask, ptlas::active(), forest_omm::clusters, forest_omm::adaptive_ground, branch_shadow::enabled);
     log::info("RT extension function pointers loaded");
 }
 

@@ -4,8 +4,13 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/veg_lod.h"
+#include "engine/leaf_coverage.h"
+#include "engine/forest_proxy.h"
+#include "../shaders/forest_motion.glsl"
 #include "engine/tree_shadow.h"
 #include "engine/forest_canopy.h"
+#include "engine/forest_filter.h"
+#include "engine/forest_bark.h"
 #include "engine/forest_depth.h"
 #include "engine/veg_groups.h"
 #include "../shaders/shoreside_meadow.glsl"
@@ -14,10 +19,549 @@
 #include "../shaders/veg_draw.glsl"
 #include "../shaders/veg_bounds.glsl"
 
+#include <bit>
 #include <vector>
+
+#include "engine/scene_partitions.h"
+#include "engine/terrain_patch_nodes.h"
+#include "engine/branch_shadow.h"
+
+TEST_CASE("bark follows the arc of a tapered fork across the seam without changing stem LOD", "[veglod]") {
+    namespace bark = vibe::forest_bark;
+    vibe::game::LevelMesh mesh;
+    mesh.idx = {0,0,0};
+    mesh.rt_index_start = 3;
+    auto ring = [&](glm::vec3 centre, float r) {
+        for (auto n : {glm::vec3(1,0,0), glm::vec3(0,0,1), glm::vec3(-1,0,0), glm::vec3(0,0,-1)})
+            mesh.verts.push_back({centre+r*n, n, 63.f+r, 8.f});
+    };
+    auto join = [&](unsigned first) {
+        for (unsigned j=0; j<4; ++j) {
+            unsigned a=first+j, b=first+(j+1)%4;
+            mesh.idx.insert(mesh.idx.end(), {a,a+4,b,b,a+4,b+4});
+        }
+    };
+    ring({0,0,0},.50f);
+    ring({0,2,0},.25f);
+    ring({3,6,0},.10f);
+    join(0); join(4);
+    ring({0,2,0},.20f);
+    ring({1,2,0},.12f);
+    join(12);
+    mesh.card_index_start = uint32_t(mesh.idx.size());
+    mesh.idx.insert(mesh.idx.end(), {0,1,2,2,3,0});
+    std::vector<float> material(mesh.verts.size(),0);
+    auto write = [&](uint32_t i, float v) { material.at(i)=v; };
+    REQUIRE(bark::map_tubes(mesh,write) == 20);
+    const unsigned cm[] = {0,200,700,0,100};
+    for (unsigned i=0; i<material.size(); ++i) {
+        const auto v = material[i];
+        CHECK(bark::tube(v));
+        CHECK(int(v+.5f)==8);
+        CHECK(vibe::veglod::element_priority(mesh.verts[i].u,v)==vibe::veglod::element_priority(mesh.verts[i].u,8.f));
+        const auto packed = unsigned((v-7.5f)*2097152.f);
+        CHECK((packed&127u)==(i%4)*32u);
+        CHECK((packed>>7)==cm[i/4]);
+    }
+    CHECK(bark::tube(8.f));
+    CHECK_FALSE(bark::tube(7.f));
+    CHECK_FALSE(bark::tube(8.012f));
+    CHECK(bark::tag(63,64,100.f)<8.f);
+    // Geometry with ground weights and an unrelated triangle layout stays on
+    // its original material. Never reinterpret the card range as tubes.
+    mesh.verts[0].v=8.012f;
+    mesh.idx[3+24+2]=999;
+    mesh.card_index_start=3+48;
+    CHECK(bark::map_tubes(mesh,write)==0);
+}
+
+TEST_CASE("tree mip surfaces follow the visible material through gaps and octahedral seams", "[veglod]") {
+    namespace filter = vibe::forest_filter;
+    uint8_t out[4]{};
+    // A downward-facing leaf straddles the fold. The background contains
+    // unrelated normals, far depth and a bark mark from the bake's padding.
+    const uint8_t a[] = {0,0,180,255, 255,255,60,255};
+    const uint8_t b[] = {127,127,0,0, 127,127,0,0};
+    filter::surface(out,a,b,100,100,0,0);
+    CHECK(filter::decode(out[0],out[1]).y < -.999f);
+    CHECK(out[2] == 120);
+    CHECK(out[3] == 255);
+    filter::surface(out,a,b,75,25,100,0);
+    CHECK(out[2] == 75);
+    CHECK(out[3] == 128);
+    filter::surface(out,a,b,0,0,0,0);
+    CHECK(out[2] == 60);
+    CHECK(out[3] == 128);
+}
+
+TEST_CASE("baked crown cuts match area for different alpha distributions and survive the flat varying", "[veglod]") {
+    namespace filter = vibe::forest_filter;
+    filter::Coverage corner, sparse, dense;
+    corner.add(255,0,0,0);
+    corner.add(0,255,0,0);
+    corner.add(0,0,255,0);
+    corner.add(0,0,0,255);
+    CHECK(corner.histogram[143] == 1);
+    CHECK(corner.histogram[48] == 2);
+    CHECK(corner.histogram[16] == 1);
+    for (unsigned a : {250u,112u,82u,66u}) sparse.add(a,a,a,a);
+    for (unsigned a : {154u,142u,107u,107u}) dense.add(a,a,a,a);
+    CHECK(48 + 3*sparse.cut() == 111);
+    CHECK(48 + 3*dense.cut() == 141);
+    bool exact = true;
+    for (unsigned bits=0; bits<32768; ++bits) {
+        const float row = 36.f + filter::tag(bits);
+        const float kind = 1.f + (row-std::floor(row));
+        if (std::floor(row)!=36.f || kind>=1.5f || unsigned((kind-1.f)*131072.f+.5f)!=bits+1) exact = false;
+    }
+    CHECK(exact);
+}
+
+TEST_CASE("only tree blocks receive coverage weighting and the full auxiliary chain reaches 1x1", "[veglod]") {
+    namespace filter = vibe::forest_filter;
+    constexpr int h = vibe::canopy::block, w = 2*h;
+    constexpr size_t base = size_t(w)*h*4;
+    std::vector<uint8_t> rgb(base), aux(base);
+    // One leaf on each side of the tree / overhead stand boundary.
+    for (int x : {h-1,h}) {
+        rgb[x*4+3]=255;
+        aux[x*4+2]=240;
+        aux[x*4+3]=200;
+    }
+    CHECK(filter::build(w,h,2,rgb,aux).levels == 0);
+    CHECK(aux.size() == base);
+    auto chain = filter::build(w,h,1,rgb,aux);
+    REQUIRE(chain.levels == 11);
+    REQUIRE(chain.curves.size() == 1);
+    size_t bytes = 0;
+    for (int l=0; l<11; ++l) bytes += 4*std::max(1,w>>l)*std::max(1,h>>l);
+    REQUIRE(aux.size() == bytes);
+    CHECK(aux[(h-1)*4+2] == 240);
+    const auto* edge = aux.data()+base+h/2*4;
+    CHECK(edge[-2] == 240);
+    CHECK(edge[-1] == 200);
+    CHECK(edge[2] == 60);
+    CHECK(edge[3] == 50);
+    CHECK(aux[base+base/4+(h/4-1)*4+2] == 240);
+}
+
+TEST_CASE("crown groups preserve each pair of leaf triangles and its atlas parity", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    vibe::game::LevelMesh mesh;
+    mesh.card_index_start = 3;
+    mesh.idx = {0, 0, 0};
+    std::vector<uint32_t> remap;
+    std::vector<uint32_t> extra{999};
+    for (glm::vec3 centre : {glm::vec3(2,8,2), glm::vec3(-2,3,-2), glm::vec3(2,8,2)}) {
+        const auto start = uint32_t(mesh.verts.size());
+        for (auto v: {glm::vec3(-1,0,0), glm::vec3(1,0,0), glm::vec3(-1,1,0), glm::vec3(1,1,0)}) {
+            mesh.verts.push_back({centre+v, v, 0, 7});
+            remap.push_back(11u-uint32_t(remap.size()));
+        }
+        for (uint32_t i: {0u,1u,3u,0u,3u,2u}) mesh.idx.push_back(start+i);
+    }
+    const auto tree = wind::split(mesh,remap,10,extra);
+    REQUIRE(tree.parts == 2);
+    CHECK(tree.groups[0].count == 6);
+    CHECK(tree.groups[7].count == 12);
+    CHECK(tree.groups[7].centre.y == 8);
+    REQUIRE(extra.size() == 19);
+    for (uint32_t j=0; j<18; ++j) {
+        const uint32_t card[] = {1,0,2};
+        CHECK(extra[j+1] == remap[mesh.idx[3+card[j/6]*6+j%6]]);
+    }
+    mesh.idx.pop_back();
+    CHECK(wind::split(mesh,remap,10,extra).parts == 0);
+    CHECK(extra.size() == 19);
+}
+
+TEST_CASE("ray crown motion tapers at the rim and is coherent across gusts", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    const glm::vec3 base(130,20,-38), tip(2,12,2);
+    const auto at = [&](float t,float d,float s) {
+        return wind::displacement(wind::wind(base,d,s,t),tip,13.f,.4f);
+    };
+    CHECK(glm::length(at(1,5,0)) == 0.f);
+    CHECK(glm::length(at(1,38,1)) == 0.f);
+    CHECK(glm::length(at(1,29,1)) == Catch::Approx(.5f*glm::length(at(1,20,1))));
+    CHECK(glm::distance(at(1,5,1),at(1.0001f,5,1)) < .001f);
+    CHECK(glm::distance(at(1,5,1),at(2,5,1)) > .001f);
+    CHECK(glm::length(wind::displacement(wind::wind(base,1,1,1),{},13.f,.4f)) == 0.f);
+}
+
+TEST_CASE("wind splits a whole live tree or leaves its original ray shape alone", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    using I = vibe::ptlas::Instance;
+    struct Plant { glm::vec4 pos_scale, rot_arch_phase; };
+    struct Shape { uint64_t addr; };
+    struct Model { float height; };
+    const std::array<Plant,1> plants{{{{0,0,1,1},{0,0,1,1}}}};
+    const std::array<Shape,4> bank{{{256},{512},{768},{1024}}};
+    const std::array<Model,1> models{{{10.f}}};
+    wind::Tree tree{};
+    tree.wood = 1;
+    tree.parts = 2;
+    tree.groups[0] = {{1,9,1}, 0, 6, 2};
+    tree.groups[1] = {{-1,5,1}, 6, 6, 3};
+    const std::array<wind::Tree,1> layouts{tree};
+    I original{};
+    for (int i=0; i<3; ++i) original.transform.matrix[i][i] = 1.f;
+    original.transform.matrix[2][3] = 1;
+    original.accelerationStructureReference = 256;
+    original.mask = 127;
+    original.instanceCustomIndex = 42;
+    original.instanceShaderBindingTableRecordOffset = 11;
+    std::array<I,3> list{};
+    auto apply = [&](uint32_t capacity, uint32_t id, float t, float s) {
+        list[0] = original;
+        uint32_t n=1;
+        uint64_t hash=0;
+        const auto active = wind::animate(list.data(),n,capacity,hash,0,1,&original,{&id,1},layouts,plants,
+                                          bank,models,4,{},s,t);
+        CHECK(n == 1+2*active);
+        return active;
+    };
+    CHECK(apply(2,0,1,1) == 0);
+    CHECK(list[0].accelerationStructureReference == 256);
+    CHECK(apply(3,0,1,0) == 0);
+    CHECK(apply(3,~0u,1,1) == 0);
+    CHECK(apply(3,1u<<30,1,1) == 0);
+    REQUIRE(apply(3,0,1,1) == 1);
+    CHECK(list[0].accelerationStructureReference == 512);
+    CHECK(list[2].accelerationStructureReference == 1024);
+    CHECK(list[2].instanceCustomIndex == 42);
+    CHECK(list[2].instanceShaderBindingTableRecordOffset == 11);
+    CHECK(list[2].mask == 127);
+    CHECK(list[2].transform.matrix[2][3] == 1.f);
+    const float old = list[1].transform.matrix[0][1];
+    CHECK(apply(3,0,3,1) == 1);
+    CHECK(list[1].transform.matrix[0][1] != old);
+    original.accelerationStructureReference = 2048; // winter bank
+    CHECK(apply(3,0,1,1) == 0);
+    CHECK(wind::budget_fade(9.f,9.f)==0.f);
+    CHECK(wind::budget_fade(7.f,9.f)==.5f);
+    CHECK(wind::budget_fade(4.f,9.f)==1.f);
+}
+
+
+TEST_CASE("the closest 24 trees win slots regardless of input order", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    using I = vibe::ptlas::Instance;
+    struct Plant { glm::vec4 pos_scale, rot_arch_phase; };
+    struct Shape { uint64_t addr; };
+    struct Model { float height; };
+    const std::array<Shape,4> bank{{{256},{512},{768},{1024}}};
+    const std::array<Model,1> models{{{10.f}}};
+    std::array<wind::Tree,1> layouts{};
+    layouts[0].wood = 1;
+    layouts[0].parts = 2;
+    layouts[0].groups[0] = {{1,9,1}, 0, 6, 2};
+    layouts[0].groups[1] = {{-1,5,1}, 6, 6, 3};
+    constexpr uint32_t total = wind::max_trees+2;
+    std::array<I,total> original{};
+    std::array<I,total*3> dst{};
+    std::array<Plant,total> plants{};
+    std::array<uint32_t,total> selection{};
+    for (uint32_t i=0; i<total; ++i) {
+        selection[i]=i;
+        plants[i]={{0,0,float(total-i),1},{0,0,1,1}};
+        original[i].mask=127;
+        original[i].instanceCustomIndex=i;
+        original[i].accelerationStructureReference=256;
+        for (int j=0; j<3; ++j) original[i].transform.matrix[j][j]=1;
+        dst[i]=original[i];
+    }
+    uint64_t hash=0;
+    uint32_t n=total;
+    CHECK(wind::animate(dst.data(),n,uint32_t(dst.size()),hash,0,total,original.data(),selection,
+                        layouts,plants,bank,models,4,{},1,1) == wind::max_trees);
+    CHECK(n == total+2*wind::max_trees);
+    CHECK(dst[0].accelerationStructureReference == 256);
+    CHECK(dst[1].accelerationStructureReference == 256);
+    CHECK(dst[2].accelerationStructureReference == 512);
+    CHECK(dst[total-1].accelerationStructureReference == 512);
+    CHECK(dst[total].instanceCustomIndex == 2);
+    CHECK(dst[n-1].instanceCustomIndex == total-1);
+}
+
+TEST_CASE("partition edits preserve identity, refresh refits and retire disappearing slots", "[veglod]") {
+    using namespace vibe::ptlas;
+    Changes changes;
+    std::vector<Instance> items(1030);
+    std::vector<Write> edits(items.size());
+    const Ranges ranges{1, 512, 514, 1029};
+    for (uint32_t i=0; i<items.size(); ++i) {
+        auto& a = items[i];
+        a.transform.matrix[0][3] = float(i);
+        a.mask = 0x7f;
+        a.flags = 0x11;
+        a.instanceShaderBindingTableRecordOffset = 9;
+        a.instanceCustomIndex = 14000 + i;
+        a.accelerationStructureReference = 0x10000 + i*256;
+    }
+    REQUIRE(changes.collect(items, ranges, edits.data()) == items.size());
+    CHECK(edits[511].partitionIndex == 0);
+    CHECK(edits[512].partitionIndex == 3);
+    CHECK(edits[514].partitionIndex == 2);
+    CHECK(edits[1029].partitionIndex == 5);
+    CHECK(edits[514].instanceID == 14514);
+    CHECK(edits[514].instanceFlags == 1); // never enable explicit AABBs for leaf OMM flags
+    CHECK(edits[514].instanceMask == 0x7f);
+    CHECK(edits[514].instanceContributionToHitGroupIndex == 9);
+    CHECK(edits[514].transform.matrix[0][3] == 514.f);
+    REQUIRE(changes.collect(items, ranges, edits.data()) == 4);
+    CHECK(edits[0].instanceIndex == 0);
+    CHECK(edits[1].instanceIndex == 512);
+    CHECK(edits[2].instanceIndex == 513);
+    CHECK(edits[3].instanceIndex == 1029);
+    items[45].mask = 0;
+    items[168].accelerationStructureReference += 256;
+    items[889].transform.matrix[1][3] = 18.f;
+    REQUIRE(changes.collect(items, ranges, edits.data()) == 7);
+    CHECK(edits[1].accelerationStructure == 0);
+    CHECK(edits[2].accelerationStructure == items[168].accelerationStructureReference);
+    CHECK(edits[5].instanceIndex == 889);
+    items.resize(514);
+    REQUIRE(changes.collect(items, {1,514,514,514}, edits.data()) == 519);
+    CHECK(edits[1].partitionIndex == 2); // same bytes, changed category
+    CHECK(edits[3].instanceIndex == 514);
+    CHECK(edits[3].accelerationStructure == 0);
+    CHECK(edits[518].instanceIndex == 1029);
+    CHECK(edits[518].accelerationStructure == 0);
+    REQUIRE(changes.collect({}, {}, edits.data()) == 514);
+    REQUIRE(changes.collect({}, {}, edits.data()) == 0);
+    CHECK(page_count(65536) == 128);
+    CHECK(page_count(4097) == 9);
+}
+
+TEST_CASE("spatial partitions keep slot IDs and bound dense cells", "[veglod]") {
+    using namespace vibe::ptlas;
+    Changes changes;
+    std::vector<Instance> items(1030);
+    std::vector<Write> edits(items.size());
+    // Just one spatial bin. Every spill must still have a valid partition.
+    const auto count = changes.spatial.init(1030, 7);
+    REQUIRE(count == 7);
+    const Ranges ranges{0,1028,1029,1030};
+    for (auto& i: items) { i.mask = 1; i.accelerationStructureReference = 256; }
+    REQUIRE(changes.collect(items, ranges, edits.data()) == 1030);
+    std::vector<uint32_t> histogram(count);
+    for (uint32_t i=0; i<items.size(); ++i) {
+        REQUIRE(edits[i].partitionIndex < count);
+        CHECK(edits[i].instanceIndex == i);
+        ++histogram[edits[i].partitionIndex];
+    }
+    CHECK(*std::max_element(histogram.begin(),histogram.end()) == page_size);
+    CHECK(histogram[6] == 512);
+    CHECK(changes.collect(items, ranges, edits.data()) == 1);
+    CHECK(cell(-.1f, 0.f) != cell(0.f, 0.f));
+    CHECK(cell(0.f, 0.f) != cell(0.f, -.1f));
+    CHECK(changes.spatial.init(1030, 55) == 55); // physical partition limit
+    changes.spatial.part_cells[1029] = cell(260, 100);
+    changes.collect(items, ranges, edits.data());
+    CHECK(changes.partitions[0] != changes.partitions[1029]);
+    CHECK(changes.partitions[0] == changes.partitions[211]);
+    CHECK(changes.partitions[0] != changes.partitions[512]);
+}
+
+TEST_CASE("terrain spends triangles on projected curvature with a stable retreat threshold", "[veglod]") {
+    int samples = 0;
+    const auto plane = [&](float x, float z){ ++samples; return x*2.f-z; };
+    const auto slope = tpnodes::sample(plane, -2, 1, 64.f, true);
+    CHECK(samples == 25);
+    CHECK(slope.residual == 0.f);
+    const auto legacy = tpnodes::sample(plane, -2, 1, 64.f);
+    CHECK(legacy.lo == slope.lo);
+    CHECK(legacy.hi == slope.hi);
+    auto saddle = tpnodes::sample([](float x, float z){ return x*z; }, -2, 1, 64.f, true);
+    CHECK(saddle.residual == 256.f);
+    auto split = [](float d, float e, bool past=false, float focal=800.f){
+        return tpnodes::refine(d, 64.f, 2.f, e, focal, 64, past);
+    };
+    CHECK_FALSE(split(110, slope.residual));
+    CHECK(split(110, slope.residual, true));
+    CHECK(split(110, legacy.residual));
+    CHECK_FALSE(split(128, -1.f));
+    CHECK(split(145, saddle.residual));
+    CHECK_FALSE(split(145, saddle.residual, false, 300));
+    CHECK_FALSE(split(200, 1.e6f, true));
+}
 
 using namespace vibe;
 using Catch::Approx;
+
+TEST_CASE("leaf micromaps share the ray shader's atlas layout and triangle parity", "[veglod]") {
+    namespace lc = vibe::leaf_coverage;
+    constexpr int tile = 128, w = tile * 4, h = tile * 2;
+    std::vector<uint8_t> pixels(w * h * 4);
+    // Cell 5 is the top-right tile. Opaque below the atlas diagonal,
+    // i.e. (u > v) in the leaf card's up-facing texture coordinates.
+    for (int y=0; y<tile; ++y)
+        for (int x=0; x<tile; ++x)
+            if (x + y >= tile) pixels[4 * (y*w + 3*tile + x) + 3] = 255;
+    constexpr unsigned level = 5, n = 1u << (2*level);
+    const auto mask = lc::bake(pixels,w,h,level);
+    REQUIRE(mask.stride() == n/4);
+    unsigned even=0, odd=0, clear=0;
+    for (unsigned i=0; i<n; ++i) {
+        even += mask.state(10,i) == lc::test_hit;
+        odd += mask.state(11,i) == lc::test_hit;
+        clear += mask.state(11,i) == lc::clear;
+    }
+    REQUIRE(even > n * 95 / 100);
+    REQUIRE(odd < n * 5 / 100);
+    REQUIRE(clear > n * 70 / 100);
+    REQUIRE(clear + odd < n); // the near shader still samples the uncertain edge
+    REQUIRE(mask.covered == even + odd);
+    REQUIRE(mask.holes == 14*n + clear);
+    REQUIRE(lc::bake({},w,h,level).bytes.empty());
+    REQUIRE(lc::bake(pixels,w-1,h,level).bytes.empty());
+    REQUIRE(lc::bake(pixels,w,h,31).bytes.empty());
+}
+
+TEST_CASE("micromap winding covers each side of the leaf and preserves faint edge tests", "[veglod]") {
+    namespace lc = vibe::leaf_coverage;
+    constexpr int tile=64, w=tile*4, h=tile*2;
+    std::vector<uint8_t> rgba(w*h*4, 0);
+    // Each tile has a different width. Count both triangular halves to
+    // verify the tile order as well as binary coverage.
+    for (int y=0; y<h; ++y) {
+        for (int x=0; x<w; ++x) {
+            int id = (x/tile/2)*4 + (y/tile)*2 + ((x/tile)&1);
+            rgba[(y*w+x)*4+3] = x%tile < (id+1)*8 ? 255 : 0;
+        }
+    }
+    constexpr unsigned level=4, n = 1u << (2*level);
+    const auto mask = lc::bake(rgba,w,h,level);
+    for (unsigned k=0; k<lc::cells; ++k) {
+        unsigned hits=0;
+        for (unsigned i=0; i<n; ++i)
+            for (unsigned side=0; side<2; ++side)
+                hits += mask.state(k*2+side,i) == lc::test_hit;
+        REQUIRE(hits == (k+1) * 2*n/8);
+    }
+    std::fill(rgba.begin(),rgba.end(),1);
+    auto faint = lc::bake(rgba,w,h,level);
+    REQUIRE(faint.holes == 0);
+    REQUIRE(faint.covered == 0);
+    REQUIRE(faint.state(15,n-1) == lc::test_miss);
+}
+
+TEST_CASE("every hardware microtriangle maps to a unique material slot including edges", "[veglod]") {
+    for (unsigned level : {2u,4u,7u,9u}) {
+        const unsigned side=1u<<level;
+        std::vector<uint8_t> visits(side*side);
+        bool bijective = true;
+        for (unsigned i=0; i<side*side; ++i) {
+            float corners[3][2];
+            ommlod::micro2bary(i,level,corners);
+            const float u=(corners[0][0]+corners[1][0]+corners[2][0])/3.f;
+            const float v=(corners[0][1]+corners[1][1]+corners[2][1])/3.f;
+            unsigned slot=forest_omm::forest_surface_index(u,v,side);
+            if (slot>=visits.size() || visits[slot]++) bijective = false;
+        }
+        CHECK(bijective);
+        CHECK(forest_omm::forest_surface_index(0,0,side)==0u);
+        CHECK(forest_omm::forest_surface_index(0,1,side)==side*side-1u);
+        CHECK(forest_omm::forest_surface_index(1,0,side)==2*side-2u);
+        CHECK(forest_omm::forest_surface_index(.5f,.5f,side)<side*side);
+    }
+}
+
+TEST_CASE("sparse tree materials follow the exact opacity decisions in both halves of all three planes", "[veglod]") {
+    constexpr unsigned tile=16, pitch=24, level=5, side=1u<<level, count=side*side;
+    std::vector<uint8_t> color(4*pitch*tile), aux(color.size());
+    forest_omm::CrownBake tree;
+    for (unsigned view=0; view<3; ++view) {
+        for (unsigned y=0; y<tile; ++y) for (unsigned x=0; x<tile; ++x) {
+            const size_t p=(y*pitch+x)*4;
+            color[p]=uint8_t(16*x); color[p+1]=uint8_t(16*y); color[p+2]=uint8_t(view*100);
+            color[p+3]=uint8_t((x+3*y)%4*85);
+            aux[p]=uint8_t(x+20); aux[p+1]=uint8_t(y+40); aux[p+3]=uint8_t((x%2)*255);
+        }
+        REQUIRE(tree.add_view({0,0,0},{1,0,0},{0,1,0},color.data(),pitch,tile,level,view,aux.data()));
+    }
+    const auto& data=tree.surfaces;
+    REQUIRE(data.blocks.size()==6*count/32);
+    REQUIRE(data.samples.size()<6*count);
+    size_t occupied=0;
+    for (unsigned i=0; i<count; ++i) {
+        float c[3][2];
+        ommlod::micro2bary(i,level,c);
+        const float u=(c[0][0]+c[1][0]+c[2][0])/3.f, v=(c[0][1]+c[1][1]+c[2][1])/3.f;
+        for (unsigned face=0; face<6; ++face) {
+            const unsigned id=face*count+forest_omm::forest_surface_index(u,v,side);
+            const auto& block=data.blocks[id/32];
+            const unsigned bit=1u<<(id%32);
+            const unsigned omm=face*count+i;
+            const bool hit=((tree.bytes[omm/4]>>(2*(omm%4)))&3u)!=0;
+            REQUIRE(((block.mask&bit)!=0)==hit);
+            if (!hit) continue;
+            const unsigned offset=block.first+std::popcount(block.mask&(bit-1u));
+            REQUIRE(offset<data.samples.size());
+            const unsigned word=data.samples[offset];
+            const unsigned x=unsigned((face%2 ? u : u+v)*tile), y=unsigned((face%2 ? u+v : v)*tile);
+            CHECK((word>>16 & 255u)==x+20);
+            CHECK((word>>24)==y+40);
+            CHECK(((word>>15)&1u)==x%2);
+            CHECK(((word>>10)&31u)==((face/2)*100*31+127)/255);
+            ++occupied;
+        }
+    }
+    CHECK(occupied==data.samples.size());
+}
+
+TEST_CASE("a distant tree maps the upper-right part of a view onto its first triangle", "[veglod]") {
+    constexpr unsigned tile=16, pitch=32, level=4, count=1u<<(2*level);
+    std::vector<uint8_t> pixels(4*tile*pitch);
+    // Deliberately offset the input inside a wider atlas.
+    uint8_t* src = pixels.data()+tile*4;
+    for (unsigned y=0; y<tile; ++y)
+        for (unsigned x=tile/2; x<tile; ++x)
+            src[(y*pitch+x)*4+3] = y<tile/2 ? 255 : 0;
+    forest_omm::CrownBake tree;
+    for (int i=0; i<3; ++i)
+        REQUIRE(tree.add_view({0,5,0},{2,0,0},{0,5,0},src,pitch,tile,level,0));
+    REQUIRE(tree.positions.size()==18);
+    CHECK(tree.positions[0]==glm::vec3(-2,10,0));
+    CHECK(tree.positions[2]==glm::vec3(2,0,0));
+    CHECK(tree.positions[5]==glm::vec3(-2,0,0));
+    REQUIRE(tree.bytes.size()==6*count/4);
+    unsigned hits = 0;
+    for (unsigned i=0; i<6*count; ++i) {
+        const unsigned state = (tree.bytes[i/4] >> (2*(i%4))) & 3u;
+        if (state) {
+            REQUIRE(state == 1u);
+            REQUIRE((i/count)%2 == 0);
+            ++hits;
+        }
+    }
+    REQUIRE(hits==6*count/4);
+    unsigned half = 0;
+    for (unsigned i=0; i<4096; ++i) half += forest_omm::CrownBake::occupied(128,i);
+    CHECK(half > 1900);
+    CHECK(half < 2200);
+}
+
+TEST_CASE("projected plant motion keeps the wind field and resolves branches beyond leaf flutter", "[veglod]") {
+    using veg_motion::forest_motion;
+    CHECK(forest_motion(74,10,160,0,true) == 1.f);
+    CHECK(forest_motion(48,1,160,0,false) == 1.f);
+    CHECK(forest_motion(160,10,430,1,true) == 0.f);
+    CHECK(forest_motion(160,10,430,1,false) > 0.f);
+    CHECK(forest_motion(160,10,1600,1,true) == 1.f);
+    CHECK(forest_motion(160,10,1600,.05f,true) == 0.f);
+    for (bool leaf : {true,false}) {
+        float last = 1.f;
+        for (int m=0; m<256; ++m) {
+            float now = forest_motion(float(m),12,430,.4f,leaf);
+            REQUIRE(now >= 0.f);
+            REQUIRE(now <= last);
+            REQUIRE(last-now < .11f);
+            last = now;
+        }
+    }
+}
 
 TEST_CASE("forest edge tests cover leaning trees, expanding leaves and roots on a bank", "[veglod]") {
     using namespace vibe::veglod;

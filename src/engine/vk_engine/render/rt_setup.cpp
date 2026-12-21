@@ -2,6 +2,7 @@
 // The per-frame scene assembly and command recording live in rt.cpp.
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/render/tlas_parts.h"
 
 #include <algorithm>
@@ -158,9 +159,9 @@ void VulkanEngine::init_rt() {
     //  got in; the rest had no traced shadow. VIBE_TLAS_MAX=<n> to measure another size.)
     // (2026-12-10: 32768 - the shopping centre's food court wanted ~16.6 k (7 k trees and rocks, 9.8 k mesh parts);
     //  the instance buffers are 64 B an instance, the structure ~350 B: ~15 MB more in all.)
-    tlas_max_instances_ = [] { const char* e = std::getenv("VIBE_TLAS_MAX"); const long v = e ? std::atol(e) : 32768L; return uint32_t(std::clamp(v, 4096L, 65536L)); }();
+    tlas_max_instances_ = ptlas::capacity();
 
-    {
+    if (!ptlas::active()) {
         VkDeviceSize ibuf_size = sizeof(VkAccelerationStructureInstanceKHR) *
                                  tlas_max_instances_;
         VkBufferCreateInfo bci{
@@ -265,6 +266,13 @@ void VulkanEngine::init_rt() {
         prev_transforms_mapped_ = ai.pMappedData;
     }
 
+    if (ptlas::active()) {
+        tlas_last_built_slot_ = -1;
+        tlas_publish_pending_ = false;
+        ptlas::scene.bind(device_, allocator_, VK_NULL_HANDLE, veg_mesh_);
+        rt_initialized_ = true;
+        return;
+    }
     // Query TLAS size at max instance count.
     VkAccelerationStructureGeometryInstancesDataKHR inst_data{};
     inst_data.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
@@ -320,6 +328,7 @@ void VulkanEngine::init_rt() {
     aci_tlas.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
     vk_check(g_rt.create_as(device_, &aci_tlas, nullptr, &tlas_),
              "vkCreateAccelerationStructureKHR tlas");
+    ptlas::scene.bind(device_, allocator_, tlas_, veg_mesh_);
     // Per-slot build targets (frames in flight). Same size as tlas_ so a
     // CLONE copy into tlas_ is always legal.
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {
@@ -436,6 +445,7 @@ void VulkanEngine::record_terrain_blas_refit(VkCommandBuffer cb, VkBuffer* scrat
 }
 
 void VulkanEngine::destroy_rt() {
+    ptlas::scene.release(allocator_);
     if (tlas_)               g_rt.destroy_as(device_, tlas_, nullptr);
     if (blas_)               g_rt.destroy_as(device_, blas_, nullptr);
     if (cylinder_blas_)      g_rt.destroy_as(device_, cylinder_blas_, nullptr);

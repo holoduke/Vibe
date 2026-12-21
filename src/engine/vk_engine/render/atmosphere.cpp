@@ -11,6 +11,7 @@
 // storage targets here and sampled textures in compose.frag.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/atmosphere.h"
@@ -908,7 +909,7 @@ void VulkanEngine::init_fog() {
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     // 1: this frame's inject (integrate reads it)
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              // 2: integrated
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     // 3: noise
-        VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, // 4
+        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, // 4
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     // 5: leaf atlas (card cut-outs)
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     // 6: whole-map terrain sun shadow
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     // 7: cloud shadow map
@@ -930,13 +931,12 @@ void VulkanEngine::init_fog() {
         VkDescriptorPoolSize sizes[] = {
             { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 },
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12 },
-            { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 2 },
-            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 },
+            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 },
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 },
         };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 2; pci.poolSizeCount = 5; pci.pPoolSizes = sizes;
+        pci.maxSets = 2; pci.poolSizeCount = uint32_t(std::size(sizes)); pci.pPoolSizes = sizes;
         vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &fog_->pool), "fog pool");
         const VkDescriptorSetLayout lays[2] = { fog_->set_layout, fog_->set_layout };
         VkDescriptorSetAllocateInfo dai{};
@@ -1012,7 +1012,7 @@ void VulkanEngine::init_fog() {
                  "fog pipeline");
         vkDestroyShaderModule(device_, m, nullptr);
     }
-    fog_->tlas_bound = VK_NULL_HANDLE;
+    fog_->tlas_bound = 0;
     fog_->have_hist = false;
     log::info("[fog] froxel volumetric fog ready (160x90x64, RT sun visibility, cloud shadow, local lights, history)");
 }
@@ -1034,19 +1034,15 @@ void VulkanEngine::destroy_fog() {
 }
 
 void VulkanEngine::dispatch_fog(VkCommandBuffer cmd) {
-    if (!fog_->pipeline || tlas_ == VK_NULL_HANDLE) return;
-    if (fog_->tlas_bound != tlas_) {   // the TLAS handle changes when it is reallocated
+    if (!fog_->pipeline || !ptlas::binding.buffer) return;
+    if (fog_->tlas_bound != ptlas::binding.buffer) {   // the TLAS handle changes when it is reallocated
         wait_gpu_frames_idle();
         for (int k = 0; k < 2; ++k) {
-            VkWriteDescriptorSetAccelerationStructureKHR as{};
-            as.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-            as.accelerationStructureCount = 1;
-            as.pAccelerationStructures = &tlas_;
             VkWriteDescriptorSet w{};
             w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w.pNext = &as;
+            w.pBufferInfo = &ptlas::binding;
             w.dstSet = fog_->sets[k]; w.dstBinding = 4; w.descriptorCount = 1;
-            w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             // Leaf atlas (binding 5) rides along: it is loaded long before the
             // first TLAS, and the shader alpha-tests leaf cards with it.
             VkDescriptorImageInfo leaf_ii{ texture_sampler_, albedo_textures_[kTexLeaf].view,
@@ -1065,7 +1061,7 @@ void VulkanEngine::dispatch_fog(VkCommandBuffer cmd) {
             const VkWriteDescriptorSet ws[3] = { w, wl, wh };
             vkUpdateDescriptorSets(device_, 3, ws, 0, nullptr);
         }
-        fog_->tlas_bound = tlas_;
+        fog_->tlas_bound = ptlas::binding.buffer;
     }
     const FrameView& fv = current_frame_view_;
     float p = glm::radians(rt_.sun_pitch_deg), y = glm::radians(rt_.sun_yaw_deg);

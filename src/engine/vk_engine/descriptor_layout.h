@@ -40,7 +40,7 @@ constexpr auto deferred_bindings(uint32_t texture_count) {
     constexpr auto image = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     constexpr auto buffer = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     range(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-    range(1, 1, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
+    range(1, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
     range(2, 7, sampler);    // G-buffer, depth, shadows and colour
     range(8, 8, buffer);     // indirect dispatch commands and tile masks
     range(9, 10, image);     // GI temporal histories

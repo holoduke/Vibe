@@ -948,6 +948,8 @@ struct RtSettings {
         bool  async_faces = false;
         bool  async_vegetation = false;
         bool  mesh_patches = false;
+        bool  forest_omm = false;
+        int   forest_advanced = 0;  // bits 1 PTLAS, 2 CLAS, 4 adaptive patches, 8 moving crowns
         bool  fp16_effects = false;
 
         // Quality preset selector. -1 = custom (sliders won the last edit);

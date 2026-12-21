@@ -31,7 +31,8 @@ layout(push_constant) uniform PC {
 #define VL_SET 0
 #define VL_BINDING 65
 #include "light_list.glsl"
-layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 #define RL_AIR          // (rain_light.glsl: the lamps' light on the drops falls off as in the air)
 #define RL_SHADOW 2     // (rain_light.glsl: at most two shadow rays a streak, toward the lamps that cast shadows)
 #include "rain_light.glsl"

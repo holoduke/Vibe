@@ -39,7 +39,7 @@ void main() {
 #ifndef VIBE_VEG_FLAT_CARD
     need_surface = need_surface || vVegInfo.w > 0.0;
 #endif
-    if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, vObjectNormal, px,
+    if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, vObjectNormal, px, vVegInfo.z,
                         need_surface, col, nrm, leaf, surf)) discard;
     if (need_surface && veg_imp_bare(surf, leaf, vVegInfo.z, scene.season.w)) discard;
 #ifndef VIBE_VEG_FLAT_CARD

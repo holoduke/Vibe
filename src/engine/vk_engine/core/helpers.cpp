@@ -5,6 +5,7 @@
 // small math / RNG helpers reached for by multiple sections of the engine.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/scene_ubo.h"
 
 #include <cmath>
@@ -328,7 +329,7 @@ VkDeviceAddress as_device_address(VkDevice device, VkAccelerationStructureKHR as
 // albedos, binding 4 = normals); a single shared sampler is used for both.
 void write_scene_descriptors_once(
     VkDevice device, VkDescriptorSet set,
-    VkBuffer ubo, VkAccelerationStructureKHR tlas, VkBuffer materials,
+    VkBuffer ubo, VkBuffer materials,
     VkBuffer prev_transforms,
     const VkImageView* albedo_views, const VkImageView* normal_views,
     uint32_t tex_count, VkSampler tex_sampler,
@@ -341,10 +342,6 @@ void write_scene_descriptors_once(
     VkDescriptorBufferInfo ubo_bi{ ubo, 0, VK_WHOLE_SIZE };
     VkDescriptorBufferInfo mat_bi{ materials, 0, VK_WHOLE_SIZE };
     VkDescriptorBufferInfo prev_bi{ prev_transforms, 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSetAccelerationStructureKHR as_info{};
-    as_info.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-    as_info.accelerationStructureCount = 1;
-    as_info.pAccelerationStructures = &tlas;
 
     std::vector<VkDescriptorImageInfo> alb_infos(tex_count);
     std::vector<VkDescriptorImageInfo> nrm_infos(tex_count);
@@ -377,9 +374,9 @@ void write_scene_descriptors_once(
     w[0].pBufferInfo = &ubo_bi;
 
     w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w[1].pNext = &as_info;
+    w[1].pBufferInfo = &ptlas::binding;
     w[1].dstSet = set; w[1].dstBinding = 1; w[1].descriptorCount = 1;
-    w[1].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+    w[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 
     w[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     w[2].dstSet = set; w[2].dstBinding = 2; w[2].descriptorCount = 1;

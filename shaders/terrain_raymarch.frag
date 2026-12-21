@@ -202,7 +202,8 @@ layout(set = 0, binding = 7) uniform sampler2DShadow u_sun_shadow_map;
 // calcShadow() against the FBM, and the rasterised terrain mesh sits
 // below the BLAS detail anyway. With the mask, each ray only finds
 // real dynamic-occluder hits (castle, boxes).
-layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 
 // Materials buffer — same layout cube.frag reads. Path-traced GI on
 // the raymarched terrain looks up the BRDF colour at each bounce hit

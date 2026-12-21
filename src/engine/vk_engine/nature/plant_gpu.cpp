@@ -117,6 +117,7 @@ VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, 
     if (mapped) *mapped = ai.pMappedData;
     return b;
 }
+static_assert(ScatterSet::kForestFloor == PL_FLOOR_FIRST && ScatterSet::kFloorKinds == PL_FLOOR_COUNT);
 static_assert(kDrawCount == PL_DRAWS, "shaders/plant_lists.glsl PL_DRAWS");
 static_assert(sizeof(VkDrawIndexedIndirectCommand) * PL_DRAWS == PL_CAP0 * sizeof(uint32_t));
 
@@ -185,6 +186,7 @@ void VulkanEngine::init_plant_gpu() {
             pg_->list_worst[size_t(sp) * kLevels + size_t(l)] =
                 scatter_.plant_count[sp] + (sp == 15 ? pg_->tuft_room : sp == 17 ? pg_->turf_room : sp == 18 ? pg_->meadow_room :
                                             sp == ScatterSet::kPlumeSpecies ? pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? pg_->heather_room :
+                                            sp >= ScatterSet::kForestFloor ? pg_->debris_room :
                                             (sp >= 45 || sp < 15) ? pg_->flora_room : sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
         }
     }
@@ -475,9 +477,9 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // VIBE_LOG_GRASS=1: the GPU grass's lists (every 60 frames)
             static const bool log_grass_rb = std::getenv("VIBE_LOG_GRASS") != nullptr;
             if (log_grass_rb && frame_number_ % 60 == 0) {
-                constexpr int species[] = {15, 16, 17, 18, ScatterSet::kPlumeSpecies, ScatterSet::kHeatherSpecies};
+                constexpr int species[] = {15, 16, 17, 18, ScatterSet::kPlumeSpecies, ScatterSet::kHeatherSpecies, 49, 50, 51, 52, 53};
                 constexpr int kNsp = int(std::size(species));
-                static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather" };
+                static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather", "logs", "stumps", "boughs", "leafdrifts", "fungi" };
                 std::string s = "[grass]";
                 for (int k = 0; k < kNsp; ++k) {
                     if (k == 1) continue;
@@ -1071,6 +1073,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             P[4] = glm::vec4(scatter_.tuft_cap_ext, float(K.species), K.room, float(K.lawn));
             P[5] = glm::vec4(K.shape[0], 2.0f * K.shape[2] + 0.5f * K.shape[0], K.range, K.band);
             P[6] = glm::vec4(K.c0, 0.0f); P[7] = glm::vec4(K.c1, 0.0f); P[8] = glm::vec4(K.c2, 0.0f);
+            // The same switch controls the openings in the grass below the canopy.
+            if (K.lawn<=1 && !K.heath && rt_.ground_debris) P[6].w = 1.f;
             // (the turf gets the fields too - it is left out under the meadow, tuft_place.comp "THE TURF UNDER A FLOWER
             //  FIELD" - while the meadow is drawn; not with VIBE_GRASS_OLD_TURF)
             const bool fields = (K.lawn == 2 && !K.heath) || (K.lawn == 1 && pg_->meadow_room > 0 && !veglod::hook_old_turf());

@@ -1,0 +1,195 @@
+# Forest micromaps and motion
+
+## Selecting a forest renderer
+
+In Graphics, open **GPU experiments (restart required)**, enable **Forest motion LOD and leaf micromaps**, then restart. The saved setting is `forest_omm = 1`. Existing profiles use classic rendering. A change waits for the next launch so all foliage buffers, the ray structures and the device features agree.
+
+For comparison use `VIBE_FOREST_OMM` at launch. This overrides only the current run.
+
+| Value | Wind and motion | Ray geometry |
+| --- | --- | --- |
+| 0 | Classic | Original tree meshes with shader alpha tests |
+| 1 | Cached per visible plant, with distance and wind dependent detail | Hardware masks and whole-tree proxies on capable devices |
+| 2 | Same as 1 | Original ray path, also the fallback for 1 |
+
+Check `[forest]` in the game log for the selected mode and the actual number of masked shapes. The hardware path needs `VK_EXT_opacity_micromap`, the micromap feature and four-state subdivision level 7. A missing feature, invalid atlas, unavailable entry point or failed optional buffer allocation leaves the ordinary ray shapes in use. The setting is independent of the graphics preset and subgroup voting.
+
+## Implementation plan and result
+
+1. **Keep one procedural world.** Both modes consume the same archetypes, painted home zones, river shrubs, streamed slots, destruction flags and winter bank. The existing raster draws, collision and terrain masks stay in place. Zone repaint and initial setup both size the motion buffer to include streaming capacity.
+2. **Bake once per species tile.** The [leaf worker](../../src/engine/vk_engine/places/world_textures.cpp) uses the combined 4 by 2 sheet, including the second-sheet fallback. The [coverage baker](../../src/engine/leaf_coverage.h) uses the [OMMLOD indexing functions](../../third_party/ommlod/micro_index.h) and the two triangle parameterizations of [the ray shader](../../shaders/leaf_rt.glsl). Vibe already stores the twig projection as a textured card. This path converts that projection directly to coverage and retains Vibe's shading. It does not import the sample's asset library or its mesh simplifier.
+3. **Choose the ray representation.** Each tile supplies two masks to a single shared [Vulkan micromap](../../src/engine/vk_engine/nature/leaf_micromaps.h). The geometry selects the tile with a base triangle and a repeating pair of indices. An area sum over occupied blocks rules out fully empty regions with a filter margin. At levels 0 and 1 the remaining candidates still evaluate the filtered texture and any coloured transmission. At levels 2 and 3 hardware resolves the two unknown states as binary misses or hits using estimated mip-2 coverage. Faint edges and distant light transmission can therefore differ.
+4. **Reduce distant geometry.** The final ray level for eligible outdoor trees uses three crossed views from the existing 64-view [tree bake](../../src/engine/vk_engine/nature/veg_impostor.cpp). Each has two triangles. Their planes use the original bake axes, centre and radius. [Fixed stochastic coverage](../../src/engine/forest_proxy.h) keeps partial texels stable as the camera moves. Invalid views fall back to ordinary meshes. Dead trees, planters and shrubs keep their mesh shapes. The winter bank for bare branches never consumes a map. Existing level hysteresis, instance masks, transformations, and shadow fade still apply.
+5. **Share motion across passes.** The [GPU culler](../../shaders/veg_cull.comp) evaluates gusts for both animation clocks once per surviving moving plant. One packed word at the end of the fade buffer carries both strengths and the two [projected motion weights](../../shaders/forest_motion.glsl). The depth and colour passes read the same word, including during LOD overlap. Inside the local wind field both weights stay at full detail. Outside it the estimated displacement fades from full at one pixel to zero at 0.42 pixels, independently for leaf tumble and branch swing. Crown lean, nearby trampling and the original wind cutoff still apply. The leaf and branch weights use a stable gust envelope to avoid switching detail with every gust.
+6. **Compare both implementations.** Build with `bash tools/dev/bld.sh vfwalk --tests=veglod`. Test with the same camera and settings in the same build. The standard quick run uses `--tests`. Validation and timing runs are separate. The profiling query for the early plant pass now finishes before that render pass ends.
+
+The CPU atlas work runs before filtering and is joined before ray setup. The temporary input, index and scratch buffers live through all initial builds and copies. If the driver requires resident micromap data, the bank holds it until its last referencing structure is gone. Uploaded masks and tree geometry scale with the number of models. The extra motion buffer costs four bytes per placement slot.
+
+## Measurements on 21 December 2026
+
+Two ground-level views on the same RTX 4080 at 1280 × 720, summer at 14:00, render scale 1, frame generation off, yaw 0 and pitch −0.05. Each launch used 640 requested frames and the same settings, without validation or primitive counters. The table uses the median of the final six GPU samples for each view. Draw adds `d_veg` to `w_veg` before taking the median. Total is the `gpu-passes` sum across the frame. It includes other work and can vary with load.
+
+| Camera X, Z | Mode | Draw, ms | Deferred lighting, ms | Total, ms |
+| --- | --- | ---: | ---: | ---: |
+| −120, −95 | Classic | 1.20 | 1.570 | 10.405 |
+| −120, −95 | Motion and masks | 1.18 | 1.535 | 10.180 |
+| 139.4, −3.2 | Classic | 1.32 | 1.375 | 9.515 |
+| 139.4, −3.2 | Motion and masks | 1.31 | 1.300 | 9.225 |
+
+These views took 2.2% and 3.0% less GPU time respectively. One additional ground-level comparison using the motion-only override showed little change. The forest stays opt-in. Repeat on other hardware and at higher resolutions before considering a default change.
+
+The game reported 227,870 placements including streaming slots. The 16 shared leaf masks ruled out 132,494 of 262,144 microtriangles before shader testing. Another 186 masks covered 31 whole-tree variants whose last ray level previously contained 42,607 triangles in total. These counts refer to the reusable model set. There were 169 other masked shapes. The 280 tree ray structures used 75.55 MiB before compaction and 41.21 MiB after it on classic. The alternative used 93.28 MiB and 36.22 MiB respectively, plus a resident 831,744-byte map and about 0.87 MiB for motion. Startup needs additional headroom.
+
+### Repeat the checks
+
+Use a normal test profile with frame generation off and render scale 1. Set the player X and Z as above and use the same yaw and pitch. Run each camera twice with the two settings, reversing the order on the second camera. For example, with a matching `build/trshot/forest.cfg` run `bash tools/dev/run.sh forest 640 BUILD=vfwalk VIBE_TEST_HIDE=1 VIBE_TEST_GROUND=1 VIBE_SHOT_NO_BODY=1 VIBE_SHOT_NO_HUD=1 VIBE_FOREST_OMM=1`. Preserve the log before changing the final value to 0.
+
+For image checks set `VIBE_TEST_ANIM_TIME=10`, omit the ground hook and hold the eye fixed. Use `vibe_texpack --compare-shots` on the two screenshots. The canopy view at (−120, 60, −95) with pitch −0.15 returned a mean absolute RGB difference of 0.605 on the 0–255 scale. At (139.4, 38.287, −3.2) with pitch −0.05 it was 1.076. The fractions of pixels with any channel changing by more than 16 levels were 0.104% and 0.755% respectively. The comparisons include temporal rendering noise.
+
+A saved-setting run at the volcano had 38,838 live plants from 2,899 streamed cells. Synchronization validation covered the summer-to-winter transition and a separate winter run with ordinary atomics and plant counting. Both completed without validation errors. The test machine's Vulkan loader also logged an unrelated missing overlay manifest. The portable mode was forced on this GPU. Other vendors, live painting and a long-distance traversal still need field testing.
+
+## Advanced forest options
+
+Under **Forest motion LOD and leaf micromaps**, select the features individually and restart once. They start off. The saved `forest_advanced` value is the sum of the bits below. For a single run set `VIBE_FOREST_OMM=1` and `VIBE_FOREST_ADVANCED` to that sum. Use 0 for the original experiment, 6 for clusters with adaptive ground, 8 for moving shadows alone, 14 to combine those three, or 15 for everything. Unsupported hardware components fall back separately. Check the log for actual activation.
+
+| Bit | What changes | How to check |
+| ---: | --- | --- |
+| 1 | [Partitioned acceleration structure](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_partitioned_acceleration_structure.html) shared by all ray queries | `[ptlas]` reports capacity. `VIBE_LOG_TLAS=1` adds write counts. |
+| 2 | [Cluster acceleration structures](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_cluster_acceleration_structure.html) for the last ray detail level of leafy tree archetypes | `[clas]` reports crowns actually built. Requires the leaf micromap bake. |
+| 4 | Screen-error refinement for the terrain depth mesh | Requires terrain patches and the terrain ray marcher. `VIBE_LOG_TERRAIN_PATCHES=1` reports the patch distribution. |
+| 8 | **Nearby tree shadows follow wind** | Look for the number of extra ray shapes and active groups in `[forest]`. |
+
+### Scene updates
+
+1. Keep the existing scene list, slot ordering, custom IDs, visibility and hit-group offsets. Group plants by placement origin and mesh parts by the centre of their world bounds. This keeps models with identity transforms in the correct spatial cells. Bins hold at most 512 entries. Limit cell probes and reserve two fallback partitions per 512 slots for overflow and moving objects. `engine/scene_partitions.h` rewrites moving and terrain entries even when a refit kept the same address. It compares retained entries and retires the old tail on shrink. An unchanged slot still moves if its partition changes.
+2. Stage one edit stream per frame in flight. Submit the in-place build at the graphics publication barrier after earlier ray readers and the compute work that updates poses. The classic path still builds a staged TLAS on compute and publishes a clone. Both pass the ray scene's device address in a uniform block as in [NVIDIA's Vulkan tutorial](https://github.com/nvpro-samples/vk_raytracing_tutorial_KHR/blob/v2/raytrace_tutorial/22_partition_tlas/README.md). This changes the descriptor layout and shader interface together. Rebuild and ship the shaders with the executable.
+3. Preserve the distant binary decisions when using the partitioned backend. The ordinary force-two-state flag would select explicit bounding boxes in this API. A duplicate set of 16 masks stores the low bit of each two-bit state directly. Nearby material tests keep the original maps.
+
+### Crown clusters and terrain
+
+`nature/crown_clusters.h` builds one six-triangle cluster per distant tree model directly from the same three procedural projections and opacity masks. A second indirect build consumes the first build's cluster addresses. One startup readback returns the bottom-level addresses for the existing placement system. It skips building duplicate conventional structures for those levels. Clusters and maps live until the bank is retired. Near branches, rocks and winter variants retain their ordinary structures.
+
+The [adaptive tessellation sample](https://github.com/nvpro-samples/vk_tessellated_clusters) uses a different geometry pipeline. Here the existing quadtree measures midpoint error on both axes and diagonals of its cached 5 by 5 ground samples. It projects that error with the camera focal length, targeting about 0.65 pixels. The estimate assumes smooth quadratic curvature. Distance limits, 10% hysteresis and the 1,024-patch budget bound changes. Borrowed boxes use distance until the worker returns the samples. The worker prefetch walk uses the same criterion. Skirts, the final terrain hit refinement, roads and planting masks are shared.
+
+### Moving crown shadows
+
+Enable **Nearby tree shadows follow wind** for moving sun shadows, ambient occlusion and indirect light on nearby foliage. The option works with both implementations of the ray scene. In the log, `[forest] wind shadows` reports the number of placements and crown groups updated when `VIBE_LOG_TLAS=1` is set.
+
+- At mesh upload, [branch_shadow.h](../../src/engine/branch_shadow.h) groups paired leaf triangles by their attachment point, on four sides and two heights of the crown. Crossed cards stay together. The extra index ranges reuse the original vertex buffer. Neither the raster order nor the regular ray model changes. The first foliage bank also builds and compacts a trunk and up to eight leaf groups per eligible archetype. The winter bank can retire independently.
+- At scene update, select up to 24 nearest trees at the highest ray detail within 38 m. Keep their original material IDs, masks and atlas tags. Leave the trunk anchored. Use the same wind front, strength and branch phase as the raster shaders, sampled at the centre of each group. A shear makes the motion fall to zero at the root. This approximates groups of branches. Individual leaf rotation, local gust impulses and trampling stay in the raster animation.
+- Ease movement down between 20 and 38 m. When the tree or instance budget fills sooner, use the four metres before the first excluded tree for the fade. A placement must fit in full after all regular scene slots have been assigned. At zero wind, on a bare winter tree, after destruction or outside the active set, the original scene list is sufficient. The cached placement records are never deformed, so the motion cannot accumulate across frames.
+
+### Paired runs on 21 December 2026
+
+On the RTX 4080, hold the camera and animation time fixed at 1280 × 720, render scale 1, 14:00, summer. Use `VIBE_FOREST_OMM=1`, `VIBE_NO_SUMMER_SHADER=1` to hold the terrain variant constant, `VIBE_TEST_ANIM_TIME=10`, `VIBE_SHOT_NO_BODY=1`, `VIBE_SHOT_NO_HUD=1`, `VIBE_LOG_TERRAIN_PATCHES=1` and `VIBE_LOG_TLAS=1`. Record 645 frames through `tools/dev/run.sh`. Compare the median of the final six GPU pass sums. These are isolated samples, with validation off for timing.
+
+| View (X, Y, Z) | Original motion and masks | Clusters and adaptive ground (6) | Plus partitioned scene (7) | Patches before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Ground (139.4, 38.287, −3.2) | 9.02 ms | 9.03 ms | 9.13 ms | 161 → 122 |
+| Canopy (−120, 60, −95) | 10.00 ms | 9.94 ms | 10.18 ms | 160 → 119 |
+
+The 31 clusters and their bottom levels used 59,392 bytes in addition to the shared mask bank. At the default 32,768 slots the partitioned structure occupied 11,650,176 bytes. Its 24 m cells reduced overlap compared with grouping by slot alone. The final logged updates wrote 231 of 15,205 slots on the ground and 389 of 14,859 at canopy height.
+
+The first implementation gated the shared shadow and ambient occlusion pass on the classic scene handle. This disabled the pass for the partitioned backend. [light_port.cpp](../../src/engine/vk_engine/render/light_port.cpp) now checks the bound ray scene buffer. Verify that `light_vis` appears in the GPU timing log when enabled. Deferred lighting for mask 7 fell from 2.77 to 1.29 ms on the ground and 2.60 to 1.41 ms at canopy height. The original totals of 10.16 and 11.04 ms included this bug. The corrected partitioned scene still costs slightly more than mask 6 in both stationary views.
+
+Compared with the original experiment, the fraction of screenshot pixels differing by more than 16 levels was 0.000% and 0.031% for mask 6, and 0.000% and 0.032% for mask 7. The two mask 7 results had previously been 1.415% and 1.002%. Testing identical leaf masks on the classic backend and moving everything to the global partition ruled out those two explanations.
+
+Adding moving crown shadows to mask 7 brought the ground view to 9.21 ms. It moved 188 groups across 24 trees. The extra 265 shared shapes increased compacted geometry from 36.18 to 52.65 MiB. This view used a fixed wind clock for comparison. Separate validation runs with the clock advancing covered summer on the partitioned backend and winter on the conventional backend.
+
+The focused `veglod` suite exercises slot reuse, overflow, removal, refits, projected error and hysteresis. The standard `--tests` run skips slow simulations. Hidden runs with `VIBE_VK_VALIDATION=sync` and `VIBE_CHECK_TLAS=1` covered classic, summer and winter scenes. Check the log for stale references, validation messages and device loss.
+
+## Leaf relief and distant crown filtering
+
+Both experimental modes use the same foliage shading, including the shader fallback on devices without micromaps. The classic option keeps the original atlas blits and cut curve. A restart is sufficient after rebuilding the shaders and executable. There is no new cache format or additional asset to cook.
+
+- At close range, `cube.frag` uses the photo's colour and coverage to estimate relief across veins and around the edge of a leaf. Four offsets stay inside the current atlas cell. The effect fades out as the spray shrinks below about 77 pixels along its narrower projected dimension. Rest height in `veg.vert` and the reconstructed height on a baked tree give the crown a consistent colour gradient.
+- [The worker filter](../../src/engine/forest_filter.h) runs after the ray proxies and the overhead stand are prepared. In individual views it decodes the octahedral normals before averaging their directions. It weights normals, depth and the fraction of leaves by coverage at each of the four sampled mip levels. The stand has its own premultiplied data and keeps ordinary averaging. The resulting RGBA8 upload has the same number of levels as the old GPU blit. The baked colour atlas stays unchanged.
+- For each model, four bilinear samples per texel across 64 views give a coverage histogram at mip levels 2, 3 and 4. Each cutoff minimizes the difference from the area implied by the alpha values. Three five-bit cutoffs fit in the fraction of the existing block number. `veg.vert` moves that fraction to the flat kind varying. [The shared sampler](../../shaders/veg_leaf.glsl) interpolates the cutoffs using the actual mip in both the depth and colour passes. In the lighting pass, bark-dominated pixels on distant trees now receive solid shading.
+
+### Checks on 21 December 2026
+
+Build with `bash tools/dev/bld.sh vfwalk --tests=veglod`. The tests cover the normal fold, transparent neighbours, depth, leaf fraction, coverage bins, the packed curve, the stand boundary and the chain down to 1 × 1.
+
+For the atlas check, set `VIBE_DUMP_IMPOSTORS` to a writable RGBA file path. Compare each model's total covered area from its 64 tiles against the sum of its original alpha values scaled to the mip. Integrate with a separate 4 × 4 grid of bilinear samples per texel, clamped within each tile. Sum the absolute differences over all 33 models and divide by their summed reference area. The baseline uses the old global cut at the raw footprint corresponding to each sharpened mip. This measures the uncompressed atlas before view blending, compression and temporal reconstruction.
+
+| Baked tile size | Previous area error | Filtered area error |
+| --- | ---: | ---: |
+| 24 × 24 | 5.27% | 0.45% |
+| 12 × 12 | 12.22% | 0.67% |
+| 6 × 6 | 32.80% | 1.91% |
+
+Using the paired-run settings above with mask 15, the hillside at (−200, 193, −180), yaw 2.1, pitch −0.38, 15:15 took 0.60 → 0.63 ms in the two vegetation passes and 10.49 → 10.59 ms for the sum of GPU passes. The close leaf check at (139.4, 38.287, −3.2), yaw 0, pitch −0.05, 14:00 took 1.24 → 1.30 ms for vegetation and 9.21 → 9.22 ms overall, before the final distant cutoff refinement. All figures are local samples, with the same held camera and animation time within each pair. The extra filtering on the startup worker took 67–130 ms on the final two runs. A separate winter run used synchronization validation, and mode 2 exercised shader cutouts on the same GPU.
+
+## Forest reference audit
+
+Checked 21 December 2026 against the [five techniques in the article](https://github.com/NVIDIA-RTX/Whitepapers/blob/main/blogs_demos/forest_blog/README.md), the [authors' slides](https://highperformancegraphics.org/2026/_assets/slides/Dietger_slides.pdf) and the [Vulkan source at 2c1831f8](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/IMPLEMENTATION_NOTES.md). This is a source comparison and a local game test. The sample's reported frame rate and memory savings do not transfer to this game.
+
+The four advanced switches control separate experiments. Even if all four activate, the game still uses raster visibility for the main camera and ray queries for lighting. Confirm the actual device path in the startup log. An option being requested is insufficient evidence that the hardware feature ran.
+
+| Feature | Game implementation | Difference from the sample |
+| --- | --- | --- |
+| Plant geometry and motion LOD | [Procedural branch meshes](../../src/engine/eztree.cpp), filtered index buckets, thinning by projected stem size, and [separate projected movement limits](../../shaders/forest_motion.glsl) for branches and leaves | No [skeleton merge schedule or offline optimization of the LOD set](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/libs/ommlod/IMPLEMENTATION_NOTES.md). The only imported piece of that library is [microtriangle indexing](../../third_party/ommlod/micro_index.h). |
+| Opacity and geometry reuse | [Shared hardware masks](../../src/engine/vk_engine/nature/leaf_micromaps.h) from the leaf sheet and [one cluster per final crown shape](../../src/engine/vk_engine/nature/crown_clusters.h) | The engine shares the final shape across plants. Intermediate branch geometry is not recombined into new groups of clusters as bones merge. |
+| Distant groups and ground cover | Three crossed, two-triangle projections per eligible tree for rays. Camera views use the tree atlas. The [overhead canopy](../../src/engine/forest_canopy.h) extends the appearance of stands beyond the instance pool. | Six triangles per proxy versus three in the sample. Trees retain individual instances. No combined static group structures or incremental low-plant stamps that displace and shade the ground. |
+| Adaptive ground | [Error-based patch refinement](../../src/engine/terrain_patch_nodes.h) on the terrain depth mesh | No [runtime instantiation of displaced terrain clusters](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/IMPLEMENTATION_NOTES.md#c-terrain-runtime-tessellation-clas-driven) or memory controller driven by last frame's tessellation vertex count. |
+| Selective ray-scene rebuilds | [CPU change tracking](../../src/engine/scene_partitions.h) and an [indirect partitioned build](../../src/engine/vk_engine/render/partitioned_scene.h). [GPU raster culling](../../shaders/veg_cull.comp) uses depth and projected size. | No full GPU plant allocator with persistent bone slots, hit coverage feedback and adaptive quadtree partitions. |
+| Animation and shadows | A local [3D wind field](../../shaders/wind_fluid.comp), [vertex motion](../../shaders/veg_wind.glsl) and [moving crown groups](../../src/engine/branch_shadow.h) on up to 24 nearby trees | The sample [evaluates parent bones and rigidity](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/forest_6_write_instances.comp.glsl#L149-L195). Our ray geometry approximates the moving crown and keeps wood fixed. |
+| Ray-hit material data | [Sparse crown colours, leaf class and normals](../../src/engine/forest_surface.h) plus [mesh materials and branch coordinates](../../shaders/forest_hit.glsl) for deferred lighting. | The [sample payload](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/omm_sparse_data_utils.h) includes source UVs and separate occlusion. Our CPU bake uses the projected atlas colour, including some baked shading. The main camera still uses raster rendering. |
+| Material textures | The [leaf sheet](../../src/engine/vk_engine/places/world_textures.cpp) extends neighbouring colour up to 24 pixels into transparent gaps before the ordinary colour mip chain. The distant surface filter separately weights depth, normals and leaf fraction. | The sample [loads plant textures with coverage-weighted colour mipmaps](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/src/forest/forest_vk_init.cpp#L409-L419). Our edge padding and surface filter address different artifacts. |
+
+### Trunks, branches and leaves
+
+The sample [classifies wood, leaves and needles](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/src/forest/forest_vk_init.cpp#L125-L143) and [constructs a UV tangent frame](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/raytrace_forest_utils.h#L562-L588). The tree surface uses shared material functions. Its [leaf finish](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/raytrace_forest_utils.h#L2016-L2024) uses an adjustable roughness and a metallic approximation. The primary hit adds fine normal variation. Bark [blends into the terrain](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/raytrace_forest_utils.h#L2697-L2725) near its base.
+
+- In modes 1 and 2, [forest_bark.h](../../src/engine/forest_bark.h) reads the original tapered tubes and writes their coordinates to the remapped GPU vertices. Azimuth and centreline distance occupy the previously unused lower half of material 8. The upper half remains reserved for the roots. [veg.vert](../../shaders/veg.vert) transports the angle as a circle so the shared seam needs no additional geometry. [cube.frag](../../shaders/cube.frag) differentiates that circle, then transforms the bark normal using the deformed tangent. Untagged wood and roots retain their projected texture, terrain contact and moss.
+- Leaf cards and needles use different coverage-dependent roughness in the existing dielectric lighting model. The finish broadens as fewer pixels cover the spray. The two G-buffer paths share the calculation. The game retains photo-derived vein relief, [light transmission](../../shaders/deferred_lighting.frag) and stable filtered shading in place of the sample's animated coarse normal noise. No extra cuticle slider or metallic response is implied.
+- The [vegetation tests](../../tests/test_veg_lod.cpp) cover a bend, taper, an independent limb, the angular wrap, the root and card boundaries, an unrelated triangle layout and the original stem priorities.
+
+### Shader checks on 21 December 2026
+
+Use the paired-run settings above with 535 frames and advanced mask 15. For the branch view, the engine reported 261,371 wood vertices mapped across the uploaded trees and detail levels, 16 shared leaf masks, 31 clustered crowns, 24 moving trees with 188 crown groups and 406 partition writes for 14,024 slots after the initial build. Adaptive terrain reported 101 patches. Those counts describe this scene and hardware.
+
+| Camera and time | Vegetation before / after (ms) | GPU pass sum before / after (ms) |
+| --- | ---: | ---: |
+| Branch fork at (139.4, 39.7, −3.2), yaw 0, pitch 0.62, 14:00 | 1.320 / 1.310 | 7.580 / 7.615 |
+| Needles at (−120, 39.7, −95), yaw 0, pitch 0.39, 15:15 | 1.380 / 1.375 | 9.860 / 9.745 |
+| Leaves at (139.4, 38.287, −3.2), yaw 0, pitch −0.05, 14:00 | 1.280 / 1.280 | 9.260 / 9.260 |
+
+Times are medians of the last six reported samples in each run. These small differences do not establish a performance gain.
+
+The winter check enabled synchronization validation and all four advanced bits. It finished without a synchronization failure or device loss. A separate mode 2 run mapped the same 261,371 wood vertices with shader cutouts. The classic control skipped the mapping. In the matched classic control, the mean absolute pixel difference was 0.027 on a 0–255 scale. All three modes were exercised on one device.
+
+## Secondary rays through trees
+
+On 21 December 2026 the alternate renderer gained surface data for reflection and diffuse bounce hits. Enable textures and **True colour at bounce hits**. The lighting pass reads these data only for a committed surface. Sun blockers and shadow visibility still use the existing coverage tests. All modes also clear a mistaken self-illumination flag on vegetation and rocks so their reflections respond to scene lighting.
+
+For the mesh levels, [the scene binding](../../src/engine/vk_engine/render/partitioned_scene.h) exposes the existing vegetation vertex and index buffers. The material record identifies the first vertex and the first traced solid triangle after omitted roots. [The shader](../../shaders/forest_hit.glsl) reads the material ID to separate solid leaf blades from bark. Traced branch tubes use the [same ring coordinates](../../shaders/forest_material.glsl) as the raster vertex shader. Unmapped wood keeps a projected texture. The tag also identifies mixed shapes and leaf-only wind groups, so each uses its own geometry index for the atlas. Leaf cards use the original triangle parity, photo, species tint and season. The texture sample stays inside the tile at coarser mip levels. This works in both modes 1 and 2.
+
+For the last hardware level the three projections share the exact coverage decisions in [the opacity bake](../../src/engine/forest_proxy.h). Each covered microtriangle stores one word with 15 bits of sRGB, a leaf bit and two 8-bit components of an octahedral normal. Each group of 32 adds a mask and the offset of its first sample. The [shared CPU and shader index](../../shaders/forest_surface_index.glsl) turns hit barycentrics into a row and triangle. Counting earlier set bits in its mask finds the sample. The shader transforms the normal with the inverse transpose and faces it towards the ray. Only leaf samples take on autumn colours. Missing samples and allocation failures keep the per-instance colour.
+
+The [tests](../../tests/test_veg_lod.cpp) visit every microtriangle centre at four subdivision levels up to level 9 and check edge coordinates. They also compare opacity, sparse offsets, colour, material and packed normal bytes across all six triangles of a synthetic tree. Use `VIBE_LOG_TLAS=1` to see the mesh and proxy instance counts. These counters measure scene entries.
+
+### Secondary ray checks
+
+The 31 procedural tree models shared 454,500 covered samples over 3,047,424 microtriangles. The packed buffer used 2,579,872 bytes (2.46 MiB), including the header and masks. A dense buffer with the same four-byte samples would use 11.63 MiB. This comparison concerns the new surface data alone. The traversal masks and acceleration structures have their own storage.
+
+The same branch and needle views as above ran at 1280 × 720 with the four advanced bits active on the same device. The medians below use the last six reports with the landscape pipeline ready. Each pair kept the camera, season, time of day and wind clock fixed.
+
+| View | Mesh and proxy counts | Deferred lighting before / after (ms) | GPU pass sum before / after (ms) |
+| --- | ---: | ---: | ---: |
+| Branch fork | 5,432 / 865 | 1.135 / 1.145 | 7.615 / 7.610 |
+| Pine needles | 5,572 / 606 | 1.600 / 1.625 | 9.745 / 9.860 |
+
+The change is subtle under direct daylight. The mean absolute pixel differences were 0.323 and 0.128 levels on a 0–255 scale. These paired samples do not establish a general performance change.
+
+A separate autumn run used `VIBE_VEG_FORCE_LOD=3`, `VIBE_CHECK_TLAS=1` and synchronization validation. It submitted 2,236 clustered proxy instances and finished without synchronization errors or device loss. Mode 2 at the branch fork reported 6,297 mesh instances and zero proxies. These are local runs on one GPU.
+
+Further work includes the source-mesh bake for proxy UVs and separate occlusion, grouped proxies, vegetation stamps, skeleton merging and a GPU instance allocator.
+
+## Reference and scope
+
+This implements a subset of the [forest demo](https://github.com/NVIDIA-RTX/Whitepapers/tree/main/blogs_demos/forest_blog) in the existing hybrid renderer. The reference [Vulkan implementation](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/IMPLEMENTATION_NOTES.md) and [OMMLOD notes](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/libs/ommlod/INTEGRATION_NOTES.md) informed the build. The [HPG presentation](https://highperformancegraphics.org/2026/_assets/slides/Dietger_slides.pdf) describes the error-based motion model. The [paper](https://dl.acm.org/doi/10.1145/3820021) required access unavailable here. The authors' slides and sample source were used for the technical details.
+
+Outside the nearby crown groups, rays use the baked poses. The existing distant canopy atlas stamps local species from above. Separate ground-cover stamps and a full path tracer remain outside this renderer. See also the [DirectX implementation](https://github.com/nvpro-samples/dx12_forest_ray_tracing) and [API overview](https://devblogs.microsoft.com/directx/clas-ptlas-preview/).
+
+See [ray traversal](https://docs.vulkan.org/spec/latest/chapters/raytraversal.html) for the four-state and binary rules and [micromap build sizes](https://docs.vulkan.org/refpages/latest/refpages/source/VkMicromapBuildSizesInfoEXT.html) for storage lifetime.

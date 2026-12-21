@@ -11,6 +11,16 @@
 #include "ray_tags.glsl"
 // All passes use the same triangle parity, atlas inset and coverage.
 // Deferred rays can additionally use the existing distant solid-card mode.
+vec4 leaf_photo(uint cell, uint prim, vec2 b, float lod) {
+    vec2 uv = ((prim & 1) == 0) ? vec2(b.x + b.y, b.y)
+                                 : vec2(b.x, b.x + b.y);
+    vec2 tile = vec2((cell >> 2u) * 2u + (cell & 1u), (cell >> 1u) & 1u);
+    vec2 inset = vec2(0.006);
+    // Keep both trilinear footprints inside this species' atlas tile.
+    if (lod>1.5) inset = max(inset, exp2(ceil(lod)-1.0)*vec2(4,2)/vec2(textureSize(LEAF_ATLAS,0)));
+    uv = clamp(uv, inset, 1.0-inset);
+    return textureLod(LEAF_ATLAS, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), lod);
+}
 vec4 leaf_card_sample(rayQueryEXT rq) {
     uint tag = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
     if (tag < kLeafRayTag) return vec4(0.0, 0.0, 0.0, 1.0);
@@ -19,13 +29,8 @@ vec4 leaf_card_sample(rayQueryEXT rq) {
     if (((scene.rt_flags.x >> 2) & 3) == 3 && adaptive_leaves() &&
         rayQueryGetIntersectionTEXT(rq, false) > 115.0) return vec4(0.0, 0.0, 0.0, 1.0);
 #endif
-    vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
-    vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
-                                                                              : vec2(b.x, b.x + b.y);
-    uint cell = tag - kLeafRayTag;
-    vec2 tile = vec2((cell >> 2u) * 2u + (cell & 1u), (cell >> 1u) & 1u);
-    uv = clamp(uv, 0.006, 0.994);
-    return textureLod(LEAF_ATLAS, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), 1.5);
+    return leaf_photo((tag-kLeafRayTag)&7u,rayQueryGetIntersectionPrimitiveIndexEXT(rq,false),
+                      rayQueryGetIntersectionBarycentricsEXT(rq,false),1.5);
 }
 bool leaf_card_hit(rayQueryEXT rq) {
     return leaf_card_sample(rq).a > 0.33;

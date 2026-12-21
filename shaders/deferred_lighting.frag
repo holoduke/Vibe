@@ -75,7 +75,11 @@ layout(set = 0, binding = 22) uniform sampler2D u_grass_mask;    // where the la
 #include "grass_blades.glsl"
 #include "ground_decals.glsl"   // deferred box decals with height-aware blending (binding 30: ground_fx.cpp)
 
-layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1) uniform RayScene {
+    uvec2 sceneDeviceAddress, crownDeviceAddress, treeVertices, treeIndices;
+    uvec2 treeCounts;
+};
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(set = 0, binding = 2) uniform sampler2D u_gbuffer0;
 layout(set = 0, binding = 3) uniform sampler2D u_gbuffer1;
 layout(set = 0, binding = 4) uniform sampler2D u_depth;
@@ -150,18 +154,21 @@ vec3 sample_sky(vec3 dir) {
 // shadow casters (cube.frag uses 0x02 when receiver is_terrain_pre so
 // castle walls don't shadow the open terrain plateau). 0xFF = both.
 layout(set = 0, binding = 19) uniform sampler2D u_leaf_atlas;
-#define LEAF_ATLAS u_leaf_atlas
-#include "dl_rays.glsl"      // the leaf cards' cut-out, any_hit / closest_hit, pcg3d / rand, kVogel
-#define WX_SHELTER_MAP
-#define WX_RAYS
-#include "weather_surface.glsl"      // weather on surfaces over time: wetness, streams, the ray up (wx_*)
-
+#define LP_TEX_COUNT 67
+layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
 // ---- True colour at a bounce / reflection hit (scene.lp_flags bit 8; light_port.cpp) ----
 // The TLAS instances' materials table (rt.cpp: three vec4 a slot, the slot is the instance's
 // custom index; the merged static castle carries a sentinel and its brush is primitive / 12),
 // and the albedo textures, read at their smallest mip for a texture's mean colour.
 struct LpMaterial { vec4 color; vec4 emissive; vec4 tex; };
 layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial lp_mats[]; };
+#define VIBE_FOREST_SURFACES
+#define LEAF_ATLAS u_leaf_atlas
+#include "dl_rays.glsl"      // the leaf cards' cut-out, any_hit / closest_hit, pcg3d / rand, kVogel
+#define WX_SHELTER_MAP
+#define WX_RAYS
+#include "weather_surface.glsl"      // weather on surfaces over time: wetness, streams, the ray up (wx_*)
+
 // Every local light near the player and its grid of cell lists (lights.cpp; scene.lp_flags bit 16):
 // binding 26.
 #define VL_SET 0
@@ -174,12 +181,15 @@ layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial l
 #define RL_SHADOW 2                // (2026-12-14: the lamps in a wet mesh road shadowed - rl_visible below closest_hit)
 #define RL_ROAD_FIRE               // the direct pass already traces the flame area
 #include "rain_light.glsl"         // the lamps mirrored in a wet road (the wet road, below)
-#define LP_TEX_COUNT 67
-layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
 vec3 lp_hit_albedo(vec3 guess) {
     if ((scene.lp_flags.x & 8) == 0 || g_rq_inst < 0 || g_rq_inst == scene.lp_flags.z) return guess;   // (the ground: the guess - its colour is the terrain shader's)
     int idx = (g_rq_inst == 0xFFFFFF) ? g_rq_prim / 12 : g_rq_inst;
     LpMaterial m = lp_mats[idx];
+    if (forest_hit.w>=0.0) {
+        vec3 rgb = forest_hit.rgb;
+        if (forest_hit.w>0.5 && m.emissive.w>=0.0) rgb = season_leaf(rgb,m.emissive.w);
+        return clamp(rgb,vec3(0.0),vec3(0.95));
+    }
     vec3 c = m.color.rgb;
     int ti = int(m.tex.x + 0.5);
     if (m.tex.x >= 0.0 && ti < LP_TEX_COUNT) c *= textureLod(u_lp_albedo[nonuniformEXT(ti)], vec2(0.5), 14.0).rgb;

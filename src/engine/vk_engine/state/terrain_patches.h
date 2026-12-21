@@ -62,7 +62,7 @@ struct VulkanEngine::TerrainPatchState {
 
     // Lowest and highest ground of a quadtree node, from the CPU's ground function, kept:
     // key = level and cell, made again when the chart changes (bounds_serial).
-    struct Bounds { float lo, hi; };
+    struct Bounds { float lo, hi, residual = -1.f; bool split = false; };
     std::unordered_map<uint64_t, Bounds> bounds;
     uint32_t       bounds_serial = ~0u;
     int            bounds_made   = 0;              // (this frame: for the log line)

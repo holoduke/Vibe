@@ -24,6 +24,8 @@
 
 #include "engine/startup_cache.h"
 #include "engine/forest_canopy.h"
+#include "engine/forest_proxy.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/world_props.h"
 
@@ -107,6 +109,43 @@ glm::vec2 oct_enc(glm::vec3 n) {
     return glm::vec2(n.x, n.z) * 0.5f + 0.5f;
 }
 } // namespace
+
+// Reuse the exact axes, sphere and silhouettes of the raster bake. This
+// works on both fresh and cached atlases, before the edge padding pass.
+void forest_omm::prepare_crowns(const std::vector<VegArchetype>& trees, const VegImpostorAtlas& atlas) {
+    crowns = {};
+    if (atlas.row.size() != trees.size() || atlas.w != kCols*kN*kTile || atlas.h <= 0 ||
+        atlas.color.size() != size_t(atlas.w)*atlas.h*4 || atlas.normal.size()!=atlas.color.size()) return;
+    crowns.first.assign(trees.size(), -1);
+    for (size_t a=0; a<trees.size(); ++a) {
+        const auto& tree = trees[a];
+        const int row = atlas.row[a];
+        if (row < 0 || row >= atlas.rows || (row/kCols+1)*kN*kTile > atlas.h ||
+            tree.species > 1 || tree.garden >= 0 || tree.dead || tree.lods[0].verts.empty()) continue;
+        float cy, radius;
+        veg_impostor_frame(tree.lods[0], cy, radius);
+        const size_t start = crowns.positions.size(), bytes = crowns.bytes.size();
+        const size_t blocks = crowns.surfaces.blocks.size(), samples = crowns.surfaces.samples.size();
+        bool valid = true;
+        for (int view : {kN-1, kN*kN-1, (kN/2)*(kN+1)}) {
+            int i = view%kN, j = view/kN;
+            glm::vec3 right, up;
+            imp_axes(imp_dir(float(i)/(kN-1)*2.f-1.f, float(j)/(kN-1)*2.f-1.f), right, up);
+            int x = (row%kCols*kN + i)*kTile, y = (row/kCols*kN + j)*kTile;
+            const auto pixel = (size_t(y)*atlas.w+x)*4;
+            const auto* tile = &atlas.color[pixel];
+            valid &= crowns.add_view({0.f,cy,0.f}, radius*right, radius*up, tile, atlas.w, kTile, level,
+                                     uint32_t(view) * 0x9e3779b9u, &atlas.normal[pixel]);
+        }
+        if (valid) crowns.first[a] = int(start / 3);
+        else {
+            crowns.positions.resize(start);
+            crowns.bytes.resize(bytes);
+            crowns.surfaces.blocks.resize(blocks);
+            crowns.surfaces.samples.resize(samples);
+        }
+    }
+}
 
 // The sphere a tree is baked in: its middle's height and its radius, from the stored
 // positions (vegetation.cpp gives the card the same two numbers).

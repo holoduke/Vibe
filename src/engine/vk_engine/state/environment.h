@@ -39,7 +39,7 @@ struct VulkanEngine::EnvState {
         VkSampler sampler = VK_NULL_HANDLE;
         VkDescriptorSetLayout set_layout = VK_NULL_HANDLE; VkDescriptorPool pool = VK_NULL_HANDLE; VkDescriptorSet set = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE; VkPipeline pipeline = VK_NULL_HANDLE;
-        VkAccelerationStructureKHR tlas_bound = VK_NULL_HANDLE;
+        VkBuffer tlas_bound = VK_NULL_HANDLE;
         bool  failed = false;
         glm::vec2 corner{ 0.0f };    // world xz of texel (0, 0)'s corner
         float base_y = 0.0f;         // heights are stored relative to this (half floats)

@@ -10,6 +10,7 @@
 // start of frame N, after frame N-1's commands in queue order.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/render/partitioned_scene.h"
 
 #include <cstring>
 #include <cstdlib>
@@ -192,7 +193,7 @@ namespace vibe {
 // keep pointing at tlas_. The clone of an 8K-instance TLAS is a few MB of
 // device copy - microseconds.
 void VulkanEngine::record_tlas_publish(VkCommandBuffer cmd) {
-    if (!tlas_publish_pending_ || tlas_last_built_slot_ < 0 || !tlas_) return;
+    if (!tlas_publish_pending_ || tlas_last_built_slot_ < 0 || !ptlas::binding.buffer) return;
     tlas_publish_pending_ = false;
     const VkPipelineStageFlags2 readers = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
                                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
@@ -208,11 +209,15 @@ void VulkanEngine::record_tlas_publish(VkCommandBuffer cmd) {
     di.pMemoryBarriers = &mb;
     vkCmdPipelineBarrier2(cmd, &di);
 
-    VkCopyAccelerationStructureInfoKHR ci{ VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR };
-    ci.src = tlas_stage_[tlas_last_built_slot_];
-    ci.dst = tlas_;
-    ci.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR;
-    g_rt.cmd_copy_as(cmd, &ci);
+    if (ptlas::active()) {
+        ptlas::scene.publish(cmd, tlas_last_built_slot_);
+    } else {
+        VkCopyAccelerationStructureInfoKHR ci{ VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR };
+        ci.src = tlas_stage_[tlas_last_built_slot_];
+        ci.dst = tlas_;
+        ci.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR;
+        g_rt.cmd_copy_as(cmd, &ci);
+    }
 
     mb.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
     mb.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;

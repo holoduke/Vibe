@@ -4,7 +4,10 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/state/veg_blas_bank.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/branch_shadows.h"
+#include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/render/tlas_parts.h"
 #include "engine/cpu_prof.h"
@@ -71,6 +74,14 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     };
     uint64_t sig = 0xcbf29ce484222325ULL;
     sig = mix64(sig, dyn_props_.size());
+    if (branch_shadow::enabled) {
+        const auto eye = player_.eye_position();
+        sig = mix64(sig, hash_f(rt_.grass_wind));
+        sig = mix64(sig, hash_f(eye.x));
+        sig = mix64(sig, hash_f(eye.y));
+        sig = mix64(sig, hash_f(eye.z));
+        if (branch_shadow::moving) sig = mix64(sig, hash_f(anim_time_));
+    }
     sig = mix64(sig, gpu_async_as_done());      // (a mesh part left out while its BLAS was being built comes in when it is: mesh.h)
     sig = mix64(sig, body_rt_list_.size());
     if (!body_rt_list_.empty()) sig = mix64(sig, frame_number_);      // a pose is new every frame
@@ -213,7 +224,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     }
 
     const uint32_t inst_slot = uint32_t(frame_number_ % kFrameOverlap);
-    auto* dst = static_cast<VkAccelerationStructureInstanceKHR*>(instances_mapped_[inst_slot]);
+    auto* dst = ptlas::active() ? ptlas::scene.list.data() : static_cast<VkAccelerationStructureInstanceKHR*>(instances_mapped_[inst_slot]);
     // Materials / prev transforms are read by the in-flight frame's
     // shaders, so they go through the frame upload ring (static block only
     // when it changed, dynamic block every build) - see frame_upload.cpp.
@@ -426,11 +437,13 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 glm::vec4 col = sp == 3 ? glm::vec4(0.40f, 0.38f, 0.35f, 1.0f)
                               : sp == 0 ? glm::vec4(0.08f, 0.17f, 0.08f, 1.0f)
                                         : glm::vec4(0.15f, 0.27f, 0.07f, 1.0f);
+                float season_seed = -1.f;
                 if ((sp == 1 || sp == 2) && I.rot_arch_phase.z > -0.5f) {      // (not the garden plants: evergreen - garden_world.cpp)
                     // The same colours as the leaves themselves (scene_ubo.glsl season_leaf, veg.vert's per-tree number).
                     const float spw = season_w_[0], auw = season_w_[2];
                     const float hs = std::sin(I.pos_scale.x * 12.9898f + I.pos_scale.z * 78.233f) * 43758.5453f;
                     const float h1 = hs - std::floor(hs);
+                    season_seed = h1;
                     const float h2x = h1 * 7.13f + 0.37f, h2 = h2x - std::floor(h2x);
                     glm::vec3 c(col);
                     const float lum = glm::dot(c, glm::vec3(0.3f, 0.5f, 0.2f));
@@ -454,13 +467,35 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                     vradius[slot] = r;
                 }
                 inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+                // Near leaves keep filtered alpha and coloured transmission.
+                // The distant two LODs resolve coverage during traversal.
+                if (!ptlas::active() && forest_omm::built && !winter && lvl >= 2 && shape.card_start < shape.index_count)
+                    inst.flags |= VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT_EXT;
                 inst.accelerationStructureReference = veg_blas_[bq].addr;
                 // Branch-only geometry has no alpha candidates or atlas cell.
                 if (!winter && shape.card_start != 0xFFFFFFFFu)
                     inst.instanceShaderBindingTableRecordOffset = uint32_t(shape.card_cell) + kLeafRayTag;
+                if (forest_omm::enabled && tex_on && sp <= 2) {
+                    const auto& first = forest_omm::surface_first;
+                    uint32_t tag = kWoodRayTag;
+                    if (!winter && lvl == kVegRtLevels-1 && a < int(first.size()) && first[a]>=0)
+                        tag = kCrownRayTag + uint32_t(first[a]);
+                    else if (!winter && shape.card_start < shape.index_count)
+                        tag = (shape.card_start ? kTreeRayTag : kSprayRayTag) + (uint32_t(shape.card_cell)&7u);
+                    inst.instanceShaderBindingTableRecordOffset = tag;
+                    // The solid geometry starts past the untraced roots. Its
+                    // primitive ID is relative to that range, even in winter.
+                    tex.y = glm::uintBitsToFloat(shape.first_vertex);
+                    tex.z = glm::uintBitsToFloat(shape.first_index + shape.rt_start);
+                    tex.w = glm::fract(I.rot_arch_phase.z * 0.6180339f);
+                }
                 inst_out = inst;
-                vmats[3 * slot] = col;
-                vmats[3 * slot + 1] = glm::vec4(0.0f);
+                // The fourth component means fully emissive in lp_hit_glow.
+                // Vegetation and rocks need the lighting at the reflection hit.
+                vmats[3 * slot] = glm::vec4(glm::vec3(col),0.f);
+                // Unused fourth component in the emissive slot. A proxy
+                // still has its tree's season, but only on the leaf texels.
+                vmats[3 * slot + 1] = glm::vec4(0.f,0.f,0.f,season_seed);
                 vmats[3 * slot + 2] = tex;
                 vprevs[slot] = m;
             }
@@ -650,6 +685,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     auto put = [&](uint32_t slot, const CastleMeshGpu& g, uint32_t mask,
                    glm::vec4 color, glm::vec4 emissive, glm::vec4 tex) {
         dst[n + slot] = instance(g.xf, partblas::addr(g), mat_idx + slot, mask, 0);
+        if (ptlas::active() && !ptlas::scene.changes.spatial.bins.empty()) {
+            const auto center = .5f * (g.bmin + g.bmax);
+            ptlas::scene.changes.spatial.part_cells[n + slot] = ptlas::cell(center.x, center.z);
+        }
         auto* m = tlas_dyn_mats_.data() + 3 * (base + slot);
         m[0] = color;
         m[1] = emissive;
@@ -762,11 +801,45 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     for (const RtBodyInstance& b : body_rt_list_)
         write_instance(b.model, b.prev_model, glm::vec4(0.23f, 0.26f, 0.17f, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, kBodyRayTag);
 
+    if (branch_shadow::enabled) {
+        const auto before = n;
+        const auto trees = branch_shadow::animate(dst, n, tlas_max_instances_, ref_hash, static_n, n_after_veg,
+            veg_tlas_inst_.data(), veg_rt_list_, branch_shadow::models, veg_inst_cpu_, veg_blas_, veg_arch_,
+            kVegRtLevels, cam_pos, rt_.grass_wind, anim_time_);
+        // Only the appended instances have leaves in geometry zero.
+        // The original slot now holds just the wood and keeps its tag.
+        if (forest_omm::enabled) {
+            for (uint32_t i=before; i<n; ++i) {
+                const uint32_t tag = dst[i].instanceShaderBindingTableRecordOffset;
+                if (tag>=kTreeRayTag && tag<kSprayRayTag)
+                    dst[i].instanceShaderBindingTableRecordOffset = kSprayRayTag + (tag-kTreeRayTag);
+            }
+        }
+        branch_shadow::moving = trees != 0;
+        static const bool stats = std::getenv("VIBE_LOG_TLAS") != nullptr;
+        if (stats && frame_number_ % 120 == 0)
+            log::infof("[forest] wind shadows: %u trees, %u crown groups", trees, n-before);
+    }
+    static const bool log_surfaces = std::getenv("VIBE_LOG_TLAS") != nullptr;
+    if (log_surfaces && forest_omm::enabled && frame_number_ % 120 == 0) {
+        uint32_t proxies = 0, meshes = 0;
+        for (uint32_t i=static_n; i<n_after_veg; ++i) {
+            if (!dst[i].mask) continue;
+            const auto tag = dst[i].instanceShaderBindingTableRecordOffset;
+            if (tag>=kCrownRayTag) ++proxies;
+            else if (tag>=kTreeRayTag && tag<=kWoodRayTag) ++meshes;
+        }
+        log::infof("[forest] ray materials: %u mesh instances, %u crown proxies",meshes,proxies);
+    }
     if (as_check_enabled()) {      // VIBE_CHECK_TLAS=1: every reference must be a live structure's (helpers.cpp)
         static int reported = 0;
         for (uint32_t i = 0; i < n; ++i) {
             const VkDeviceAddress a = dst[i].accelerationStructureReference;
             if (a == 0 || as_address_live(a, frame_number_) || reported >= 200) continue;
+            // Cluster BLAS have device addresses but no KHR handles.
+            if (i >= static_n && i < n_after_veg && forest_omm::clusters &&
+                std::any_of(veg_blas_.begin(), veg_blas_.end(),
+                    [a](const auto& b){ return !b.as && b.addr == a; })) continue;
             ++reported;
             const char* block = i < static_n ? "static" : i < n_after_veg ? "trees and rocks" : i < n_before_parts ? "dynamic (props, doors, rocket, aa)"
                               : i < n_before_parts + uint32_t(parts_pick.size()) ? "mesh parts" : "after the mesh parts";
@@ -830,7 +903,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     bgi.scratchData.deviceAddress = tlas_scratch_address_;
     prev_tlas_n_ = n;
 
-    vmaFlushAllocation(allocator_, instances_alloc_[inst_slot], 0,
+    if (!ptlas::active()) vmaFlushAllocation(allocator_, instances_alloc_[inst_slot], 0,
                        sizeof(VkAccelerationStructureInstanceKHR) * n);
     // Per-build dynamic materials / prev transforms: slots [dyn_mat_base, mat_idx).
     if (mat_idx > dyn_mat_base) {
@@ -844,7 +917,12 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     range.primitiveCount = n;
     const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
     CPU_LAP(tp_lap, "+tp-rest");
-    { CPU_SCOPE("+tlas-cmd"); g_rt.cmd_build_as(cmd, 1, &bgi, &p_range); }
+    {
+        CPU_SCOPE("+tlas-cmd");
+        if (ptlas::active()) ptlas::scene.queue(allocator_, inst_slot, n,
+            {static_n, n_after_veg, n_before_parts, n_before_parts + uint32_t(parts_pick.size())}, frame_number_);
+        else g_rt.cmd_build_as(cmd, 1, &bgi, &p_range);
+    }
 
     last_tlas_n_ = n;
 
