@@ -192,6 +192,7 @@ def room_door(st, design, flags, x, y, z, yaw, w, h, travel, paint='door_in'):
 
 exec(open(os.path.join(HERE, 'suite.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'floor33.py'), encoding='utf-8').read())
+exec(open(os.path.join(HERE, 'bath33.py'), encoding='utf-8').read())      # (the flat's bathroom: a real room behind a door that opens)
 
 
 def corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1):
@@ -448,7 +449,7 @@ def apartment_floor():
     x0, x1 = XA0, XA1
     f0, f1 = fy(x0, FLZ), fy(x1, FLZ)
     quad2('g_a_floor', (x0, ay0, FLZ), (x1, ay0, FLZ), (x1, f1, FLZ), (x0, f0, FLZ))
-    quad2('g_a_wall', (x0, fy(x0, APT_TOP), APT_TOP), (x1, fy(x1, APT_TOP), APT_TOP), (x1, ay0, APT_TOP), (x0, ay0, APT_TOP))            # the ceiling
+    quad2('g_a_ceil', (x0, fy(x0, APT_TOP), APT_TOP), (x1, fy(x1, APT_TOP), APT_TOP), (x1, ay0, APT_TOP), (x0, ay0, APT_TOP))            # the ceiling (its own plaster: a touch cooler than the walls)
     quad2('g_a_wall', (x0, f0 + 0.15, FLZ), (x0, ay0, FLZ), (x0, ay0, APT_TOP), (x0, fy(x0, APT_TOP) + 0.15, APT_TOP))                   # west wall
     quad2('g_a_wall', (x1, ay0, FLZ), (x1, f1 + 0.15, FLZ), (x1, fy(x1, APT_TOP) + 0.15, APT_TOP), (x1, ay0, APT_TOP))                   # east wall
     dx0, dx1 = TX - 2.8, TX - 1.2                                                                    # the door's opening
@@ -475,7 +476,7 @@ def apartment_floor():
     shell = suite_edges(A, P)
     def fb(g, a, b, col=False):
         dx,dy,dz = (b[i]-a[i] for i in range(3))
-        if g in ('g_a_wood','g_t_marble','g_a_dark','g_metal','g_walnut','g_a_oven') and min(dx,dy,dz) >= .022:
+        if g in ('g_a_wood','g_t_marble','g_a_dark','g_metal','g_walnut','g_a_oven','g_a_stone','g_a_veneer','g_b_tile') and min(dx,dy,dz) >= .022:
             radius = min(.023,dx*.32,dy*.32)
             shell(g,a,b,radius,min(.004,radius*.65,dz*.18),corners=3)
             if col: collide(P(*a),P(*b))
@@ -534,10 +535,9 @@ def apartment_floor():
     for k in range(3):                                                                               # pendants over the bar
         cyl(A + 'g_black', P(1.95 + k * 0.55, 2.22, 2.2), P(1.95 + k * 0.55, 2.22, 3.58), 0.006, 28)
         cyl(A + 'g_a_lampw', P(1.95 + k * 0.55, 2.22, 2.05), P(1.95 + k * 0.55, 2.22, 2.2), 0.09, 28, r1=0.03)
-    LAMPS_IN.append(P(2.5, 2.2, 1.9) + (0.9, "night"))
-    # the bathroom: a closed room in the south-east corner, its door (locked) on its west side; a wardrobe on its north wall
-    fb('g_a_wall', (9.0, 0.0, 0.0), (12.37, 2.9, 3.58), True)
-    room_door(A, 'room', LOCKED, x0 + 8.95, ay0 + 1.0, FLZ, 90.0, 0.92, 2.05, 100.0, 'door_in')
+    LAMPS_IN.append(P(2.5, 2.2, 2.0) + (0.8, 'spot 0 -1 0 38 70', 'night'))                              # (one pool for the three pendants)
+    # THE BATHROOM (2026-12-21): a real room in the south-east corner behind a door that opens - bath33.py, called below
+    # once `soft` exists. A wardrobe stands on its north wall.
     fb('g_a_wood', (9.0, 2.9, 0.02), (12.2, 3.5, 2.3), True)
     for k in range(1, 4): fb('g_black', (9.0 + k * 0.8, 3.5, 0.1), (9.01 + k * 0.8, 3.505, 2.25))
     # FURNISHED PROPERLY (2026-12-13, "tower2": the sofa and the chairs were stacks of boxes). Upholstery is SCULPTED -
@@ -555,16 +555,8 @@ def apartment_floor():
             sx, sy = lean[0] * t, lean[1] * t
             rings.append((z0 + h * t, [(cx + sx + px, cy + sy + py) for (px, py) in rrect(max(hx - s, 0.01), max(hy - s, 0.01), e)]))
         sculpt(A + g, rings, level=level)
+    bathroom(A, P, fb, soft, shell, x1 - x0)
     def leg(x, y, z1, r=0.022, g='g_a_wood'): cyl(A + g, P(x, y, 0.0), P(x, y, z1), r * 0.7, 8, r1=r)
-    def rug(x0_, y0_, x1_, y1_, g0, g1):
-        fb(g0, (x0_, y0_, 0.0), (x1_, y1_, 0.016))                                      # (16 mm: its edge is rounded)
-        for (a, b) in (((x0_ + 0.14, y0_ + 0.14), (x1_ - 0.14, y0_ + 0.24)), ((x0_ + 0.14, y1_ - 0.24), (x1_ - 0.14, y1_ - 0.14)),
-                       ((x0_ + 0.14, y0_ + 0.24), (x0_ + 0.24, y1_ - 0.24)), ((x1_ - 0.24, y0_ + 0.24), (x1_ - 0.14, y1_ - 0.24))):
-            fb(g1, (a[0], a[1], 0.016), (b[0], b[1], 0.0175))                          # a border woven in
-        for k in range(int((y1_ - y0_) / 0.05)):                                       # fringes at the two short ends
-            yy = y0_ + 0.03 + k * 0.05
-            for xx in (x0_ - 0.05, x1_ + 0.008):
-                quad(A + 'g_a_linen', P(xx, yy, 0.004), P(xx + 0.042, yy, 0.004), P(xx + 0.042, yy + 0.012, 0.004), P(xx, yy + 0.012, 0.004))      # (a strand: its top only)
     # the bed by the east wall, its head to the wall: a frame on legs, an upholstered headboard, a mattress, a duvet that
     # hangs over the sides, a folded sheet, pillows, a throw; a night table with a drawer and a lamp
     collide(P(10.15, 5.1, 0.12), P(12.3, 6.9, 0.34))
@@ -576,16 +568,17 @@ def apartment_floor():
     soft('g_a_linen', (11.62, 5.04, 0.50), (11.86, 6.96, 0.62), rc=0.06, puff=0.015)                    # the sheet folded back over it
     for py in (5.22, 6.08): soft('g_a_linen', (11.72, py, 0.52), (12.12, py + 0.7, 0.70), rc=0.09, puff=0.035, lean=(0.04, 0.0))
     soft('g_a_cushion', (11.62, 5.75, 0.56), (11.82, 6.25, 0.82), rc=0.08, puff=0.03, lean=(0.06, 0.0))
-    collide(P(11.8, 7.1, 0.02), P(12.3, 7.6, 0.5))
+    for ny in (4.65, 7.35): collide(P(11.77, ny - 0.26, 0.15), P(12.33, ny + 0.26, 0.54))      # (the two night stands suite.py hangs on the wall)
     BEDS.append((P(11.2, 6.0, 0.56), P(12.1, 6.0, 0.56), 1.6))
-    rug(8.6, 4.6, 10.0, 7.4, 'g_a_rug', 'g_a_rug2')
+    rug(A, P, 8.75, 4.4, 11.3, 7.6)
     # the living room: a television on a low board at the west wall, a sofa facing it, a low table, a rug, an armchair,
     # a floor lamp
     fb('g_a_dark', (0.05, 3.7, 0.12), (0.5, 5.9, 0.5), True); fb('g_black', (0.06, 4.05, 0.75), (0.1, 5.55, 1.62)); fb('g_a_dark', (0.1, 4.08, 0.78), (0.105, 5.52, 1.59))
     island_print(A, lambda u,v,d: P(.107+d,4.08+u,.78+v),1.44,.81,0)
     for (lx, ly) in ((0.1, 3.75), (0.45, 3.75), (0.1, 5.85), (0.45, 5.85)): leg(lx, ly, 0.12, 0.02, 'g_black')
     for k in range(1, 3): fb('g_black', (0.5, 3.7 + k * 0.733, 0.14), (0.505, 3.704 + k * 0.733, 0.48))     # the board's doors
-    rug(0.9, 3.5, 4.6, 6.2, 'g_a_rug', 'g_a_rug2')
+    rug(A, P, 0.95, 3.45, 4.45, 6.45)
+    floor_mat(A, P, 4.0, 0.05, 5.6, 1.05)                                                     # (the entry mat, flat under the leaves' sweep)
     # THE SOFA (faces west, its back to the east): legs, a base, two arms, the backrest, two seat cushions and two back
     # cushions leaning on it, two scatter cushions
     collide(P(3.3, 3.6, 0.1), P(4.25, 6.0, 0.42))
@@ -614,7 +607,8 @@ def apartment_floor():
     soft('g_a_cushion2', (1.86, 6.78, 0.52), (2.2, 6.94, 0.82), rc=0.10, puff=0.04, lean=(0.0, 0.07))
     cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 1.55), 0.015, 28); cyl(A + 'g_a_lampw', P(4.5, 6.4, 1.5), P(4.5, 6.4, 1.8), 0.17, 28, r1=0.11)
     cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 0.02), 0.16, 28)                                      # its foot
-    LAMPS_IN.append(P(4.4, 6.3, 1.9) + (0.9, "night"))
+    LAMPS_IN.append(P(3.75, 5.6, 1.62) + (0.6, 'spot 0 -1 0 50 82', 'night'))                            # (the reading lamp over the sofa's north seat)
+    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.7, 'spot 0 -1 0 26 58', 'night'))                              # (the downlights over the low table)
     # A PLANT in the corner by the window (a pot, earth, stems and broad leaves - its own, not the gardener's)
     def plant(px, py, rs=0.2, hs=1.5, n=26):
         cyl(A + 'g_a_pot', P(px, py, 0.0), P(px, py, 0.44), rs * 0.75, 16, r1=rs)
@@ -682,26 +676,39 @@ def apartment_floor():
             tri(A + 'g_a_curtain', a, b, c, (na, nb, nb)); tri(A + 'g_a_curtain', a, c, d, (na, nb, na))
             tri(A + 'g_a_curtain', a, c, b, (-na, -nb, -nb)); tri(A + 'g_a_curtain', a, d, c, (-na, -na, -nb))
     curtain(x0 + 0.06, x0 + 1.0, 7); curtain(x1 - 1.0, x1 - 0.06, 7)
-    cyl(A + 'g_black', fx_in(x0 + 0.03, APT_TOP - 0.06, 0.44), fx_in(x1 - 0.03, APT_TOP - 0.06, 0.44), 0.014, 28)
+    # (the rail is hidden: a flat black track on the ceiling, and a plaster PELMET along the whole glass, 56 cm inside it,
+    #  that hides the curtains' heads)
+    _solid(A + 'g_black', [fx_in(xx, zz, dd) for xx in (x0 + 0.03, x1 - 0.03) for (zz, dd) in ((APT_TOP - 0.012, 0.42), (APT_TOP - 0.012, 0.46), (APT_TOP, 0.46), (APT_TOP, 0.42))])
+    _solid(A + 'g_b_ceil', [fx_in(xx, zz, dd) for xx in (x0 + 0.002, x1 - 0.002) for (zz, dd) in ((FLZ + 3.36, 0.56), (FLZ + 3.36, 0.59), (APT_TOP, 0.59), (APT_TOP, 0.56))])
     # THE DESK at the window, with its lamp, a chair, a laptop
     dyy = fy(x0 + 5.4, FLZ) - ay0 - 1.45
     fb('g_a_wood', (4.6, dyy, 0.72), (6.2, dyy + 0.75, 0.76)); collide(P(4.6, dyy, 0.0), P(6.2, dyy + 0.75, 0.76))
     for (lx, ly) in ((4.66, dyy + 0.06), (6.14, dyy + 0.06), (4.66, dyy + 0.69), (6.14, dyy + 0.69)): fb('g_black', (lx - 0.02, ly - 0.02, 0.0), (lx + 0.02, ly + 0.02, 0.72))
     cyl(A + 'g_t_brass', P(4.85, dyy + 0.55, 0.76), P(4.85, dyy + 0.55, 1.12), 0.012, 28); cyl(A + 'g_a_lampw', P(4.85, dyy + 0.55, 1.1), P(4.85, dyy + 0.55, 1.26), 0.1, 28, r1=0.05)
-    LAMPS_IN.append(P(4.95, dyy + 0.45, 1.35) + (0.7, "night"))
+    LAMPS_IN.append(P(4.85, dyy + 0.55, 1.08) + (0.5, 'spot 0.3 -1 -0.2 35 70', 'night'))
     furnish(A, P, fb, soft, dyy, door_u, x1-x0)
     workstation(A, P, fb, dyy, shell)
     suite_details(A, P, fb, dyy, shell, smx, smy, SB)
-    # Trimmed downlights. The dining table has its own pendant.
-    for (lx, ly) in ((2.0, 4.8), (5.0, 1.6), (10.6, 6.0), (7.5, 7.4)):
-        cyl(A + 'g_t_brass', P(lx, ly, 3.554), P(lx, ly, 3.58), 0.148, 20)
-        cyl(A + 'g_a_lampw', P(lx, ly, 3.55), P(lx, ly, 3.554), 0.12, 40)
-        LAMPS_IN.append(P(lx, ly, 3.3) + (.68,))      # ("towerlight" 2026-12-14: on by day too - the flat was a cave by day)
+    # THE LAMPS (2026-12-21). Every real lamp is a SPOT that makes a pool (the four all-round ceiling lamps and the three
+    # all-round night lamps are gone: they lit the whole flat evenly, which is what made it flat). By day three pools hold
+    # the deep south side - the entrance, the kitchen aisle, the wardrobe's front; at night the living corner, the island,
+    # the table, the sofa and the desk have theirs too. The fittings are trimless downlights: a black ring and a lens
+    # flush in the ceiling (the day lamps' lenses glow by day, the living corner's at night only).
+    def lens(lx, ly, g, z=3.58):
+        cyl(A + 'g_black', P(lx, ly, z - 0.004), P(lx, ly, z), 0.05, 20)
+        cyl(A + g, P(lx, ly, z - 0.006), P(lx, ly, z - 0.004), 0.038, 20)
+    for (lx, ly) in ((4.8, 1.0), (4.8, 2.4), (1.3, 1.3), (2.5, 1.3), (9.8, 4.1), (10.6, 4.1), (11.4, 4.1)): lens(lx, ly, 'g_l_ceil')
+    for lx in (1.4, 2.2, 3.0): lens(lx, 4.8, 'g_a_lampw')
+    LAMPS_IN.append(P(4.8, 1.0, 3.5) + (0.70, 'spot 0 -1 0 26 58'))                                    # the entrance
+    LAMPS_IN.append(P(1.3, 1.3, 3.5) + (0.75, 'spot 0 -1 0 26 58'))                                    # the kitchen aisle
+    LAMPS_IN.append(P(10.6, 4.1, 3.5) + (0.65, 'spot 0 -1 0.25 26 58'))                                # the wardrobe's front
+    # one soft light down the west curtain (a sprite: no shadow, no cost to speak of)
+    LAMPS_IN.append((x0 + 0.55, fy(x0 + 0.55, FLZ) - 0.55, FLZ + 3.45, 0.18, 'spot 0 -1 0 30 60', 'wash'))
     # A WINDOW'S SKY LIGHT ("towerlight" 2026-12-14): a soft spot (`sky`: by day, the sky's hue, half a metre round) 40 cm
     # inside the middle of each of the five bays, aimed into the room and down - the sky seen through the glass
     for (gx, gz) in ((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85)):      # (game axes)
         LAMPS_IN.append((gx, -gz, 135.2, 0.8, 'spot 0.25 -0.60 0.76 45 80', 'sky'))
-    fb('g_a_wood', (5.6, 0.02, 1.6), (6.8, 0.06, 1.7))
+    fb('g_a_wood', (5.80, 0.03, 1.6), (6.85, 0.07, 1.7))                                                # (the pegs' rail, on the entry panels)
     ZONES_IN.append(('apt', (x0, ay0, Z0), (x1, f1, APT_TOP), 90.0))
     # ---- the anchors of this floor
     anchor('floor_lift', CORE + 1.6, LIFT_Y[3] + 1.1, FLZ, -1.0, 0.0)
@@ -788,7 +795,9 @@ def tower_preview(out_dir):
     cam.clip_start = 0.05; cam.clip_end = 2000.0
     ax, ay = XA0, 13.8
     shots = [('apt_top', (ax + 6.0, ay + 4.5, FLZ + 3.3), (ax + 6.0, ay + 4.6, FLZ), 9.0), ('apt_in', (ax + 5.6, ay + 0.6, FLZ + 1.7), (ax + 6.5, ay + 8.0, FLZ + 1.2), 14.0),
-             ('apt_bed', (ax + 6.5, ay + 7.5, FLZ + 1.7), (ax + 11.5, ay + 5.0, FLZ + 0.6), 16.0), ('apt_kitchen', (ax + 6.5, ay + 4.0, FLZ + 1.7), (ax + 1.0, ay + 1.0, FLZ + 0.9), 16.0),
+             ('apt_bed', (ax + 6.5, ay + 7.5, FLZ + 1.7), (ax + 11.5, ay + 5.0, FLZ + 0.6), 16.0),
+             ('apt_bath', (ax + 9.35, ay + 2.45, FLZ + 1.7), (ax + 11.6, ay + 0.6, FLZ + 1.0), 12.0), ('apt_bath2', (ax + 12.0, ay + 2.5, FLZ + 1.7), (ax + 9.5, ay + 0.5, FLZ + 0.9), 12.0),
+             ('apt_bathdoor', (ax + 6.6, ay + 2.2, FLZ + 1.6), (ax + 9.0, ay + 2.2, FLZ + 1.2), 18.0), ('apt_kitchen', (ax + 6.5, ay + 4.0, FLZ + 1.7), (ax + 1.0, ay + 1.0, FLZ + 0.9), 16.0),
              ('hall', (CORE + 1.8, -12.0, FLZ + 1.7), (CORE + 1.6, 10.0, FLZ + 1.2), 16.0), ('corridor', (CORE + 1.0, 11.6, FLZ + 1.7), (TX + 6.0, 11.7, FLZ + 1.3), 16.0),
              ('lift_in', (CORE + 1.5, LIFT_Y[3] + 1.1, FL + 1.6), (CORE - 2.5, LIFT_Y[3] + 1.1, FL + 1.3), 14.0),
              ('lobby_lifts', (TX + 2.0, 4.0, 2.2), (CORE, 14.0, 2.0), 18.0), ('outside', (ax - 14.0, ay + 60.0, FLZ + 8.0), (ax + 6.0, ay + 7.0, FLZ + 1.5), 60.0)]

@@ -269,6 +269,52 @@ build/vibe_navbake.exe assets/places/tower
 bash tools/dev/bld.sh --tests=tower
 ```
 
+### Apartment 3304
+
+The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/tower_inside.py`. Joinery, floor and rugs are in `floor33.py`, close-up furniture in `suite.py` and the bathroom in `bath33.py`. Positions are written as `P(ax, ay, z)`: metres east of the flat's west wall, north of its south wall and above the finished floor. The older dated notes further down describe the flat as it was before 21 December 2026.
+
+**Layout.** The zones are unchanged: kitchen in the south-west, living area in the west, dining in the middle, desk at the glass, bed at the east wall, bathroom in the south-east corner with the wardrobe on its north wall. No anchor moved. Keep these areas free of colliders and tall objects:
+
+- The entrance and the walk north from it: ax 3.9 to 5.7 from the door to ay 3.4, and ax 4.2 to 5.4 up to ay 5.2. The entry mat lies here and has no collider.
+- The window walk: ax 7.4 to 8.6 from ay 2.7 to the glass, and the fourth bay of the glass.
+- Nothing taller than 1.3 m between ax 6.8 and 8.9, ay 0.5 and 3.0. The story's camera looks across it.
+
+**Bathroom.** A real room, 3.2 by 2.8 m with a 2.60 m ceiling, replaces the closed box. Its door is the door kit's `room` leaf in its frame, declared in `tower.doors` with flags 0, so the Use key opens it. It is hinged at the north jamb, swings into the bathroom and parks along the north wall, so it never sweeps the main room. Inside are a walk-in shower with one fixed glass pane, a rain head and a stone bench, a floating vanity with a countertop basin and a mirror, a wall-hung toilet on a tiled ledge, and a towel ladder. The pane is ordinary glass and breaks like any other pane in the game. The doorway is too narrow for the navigation baker's walker, so no NPC goes in and no anchor lies inside.
+
+**Floor, walls and ceiling.** The floor is wide oak planks that run toward the glass, each with a small bevel, in three close tones (`g_a_plank`, `g_a_plank2`, `g_a_plank3`). The ceiling has its own material, `g_a_ceil`. A plaster soffit runs along the south wall and carries a line of light. A plaster pelmet along the glass hides the heads of the curtains. Flush veneer panels cover the wall east of the entrance, and one skirting profile runs along the painted walls. The slatted walls behind the television and the bed are now plain quads, which saved about 8,000 triangles.
+
+**Lighting.** Every real lamp in the flat is a spot that makes a pool of light. The room's own glow (`own`, `night room` on `g_a_floor`, `g_a_wall`, `g_a_ceil`) is kept low so the pools read.
+
+| lamp | where (ax, ay, z) | strength | on |
+|---|---|---|---|
+| entrance | 4.8, 1.0, 3.5 | 0.70 | day and night |
+| kitchen aisle | 1.3, 1.3, 3.5 | 0.75 | day and night |
+| wardrobe front | 10.6, 4.1, 3.5 | 0.65 | day and night |
+| bathroom | 10.3, 1.45, 2.5 | 1.10 | day and night |
+| living corner | 2.2, 4.8, 3.5 | 0.70 | night |
+| kitchen island | 2.5, 2.2, 2.0 | 0.80 | night |
+| dining table | 6.75, 4.35, 2.03 | 0.69 | night |
+| sofa | 3.75, 5.6, 1.62 | 0.60 | night |
+| desk | 4.85, desk + 0.55, 1.08 | 0.50 | night |
+
+Fourteen `wash` sprites add soft light without shadows: three on the soffit, four on the slatted walls, two under the kitchen cabinets, two in the bedside lamps, two in the bathroom and one down the west curtain. A sprite shines through walls, so aim a new one up, down or at an outer wall. The five `sky` sprites at the glass are unchanged. The sofa lamp has no fitting of its own yet; the furniture round adds it.
+
+**Materials.** The new rows are in `place.pkg` under the comment "the flat made over". They use existing texture slots and material ids only. `g_b_*` rows belong to the bathroom.
+
+**Rebuild and checks.** Run the three commands from the repository root. Other sessions own `lobby.mesh`, `lobby.col` and `parking.png`; do not stage them if they change.
+
+```powershell
+blender -b -t 4 --python-exit-code 1 --python tools/tower/make_tower.py
+build_<name>/vibe_navbake.exe assets/places/tower
+bash tools/dev/bld.sh <name> --tests=tower
+```
+
+The tower test expects exactly two unlocked swing leaves at the entrance and exactly one more inside the flat's `zone apt` box. Set `TOWER_PREVIEW=<folder>` for Blender pictures of the flat, including three of the bathroom.
+
+For pictures in the game, start with `VIBE_HOME=tower` and give `VIBE_TEST_VIEWS` positions inside the flat. The view's height is the eye minus 0.75 m, so 199.12 stands at eye level on floor 33. `VIBE_TEST_DOOR=near VIBE_TEST_DOOR_HOLD=1` opens the bathroom door and the entrance. Lamps take about 1,400 frames to appear after a start, so put two throw-away views first.
+
+Measured on 21 December 2026 on the RTX 4080 at 1280 by 720 with the owner's settings, the same five views before and after: `deferred_lighting_main` 0.91 to 1.05 ms before and 0.85 to 0.96 ms after by day, 1.28 to 1.59 ms before and 1.27 to 1.52 ms after at night. `light_vis` did not change (0.16 to 0.36 ms). The `apt` set went from 164,000 to 172,500 triangles.
+
 ## Doors, asphalt on a mesh, feet on the drawn land (2026-12-04)
 
 **The doors of the world** (the owner: "all doors in the game should be open or closed. and with 'e' we can open doors.

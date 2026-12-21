@@ -259,19 +259,30 @@ TEST_CASE("tower: the doors are declared - six lift fronts, the working lifts' l
         CHECK(cars[size_t(c)].shaft == tower::kStoryShaft);
         CHECK(cars[size_t(c)].stop == (std::string(n) == "lift_car" ? 0 : 1));
     }
-    // Ritler's door: one swing door on floor 33 that is not locked, between apartment_door and apartment_inside
+    // Ritler's door: a pair of swing leaves on floor 33 that is not locked, between apartment_door and apartment_inside.
+    // Inside the flat ONE more leaf opens: the bathroom's (2026-12-21: it was a locked door on a closed box).
     const tower::Anchor* out = tower::find(A, "apartment_door"); const tower::Anchor* in = tower::find(A, "apartment_inside");
     REQUIRE(out); REQUIRE(in);
-    int open_up = 0, locked_up = 0;
+    glm::vec3 flo(0.0f), fhi(0.0f);                                  // (the flat's box: tower.col's `zone apt`)
+    { const size_t zp = col.find("\nzone apt "); REQUIRE(zp != std::string::npos);
+      REQUIRE(std::sscanf(col.c_str() + zp, "\nzone apt %f %f %f %f %f %f", &flo.x, &flo.y, &flo.z, &fhi.x, &fhi.y, &fhi.z) == 6); }
+    int open_up = 0, open_in = 0, locked_up = 0;
     for (const Leaf& l : L) {
         if (l.kind != 's' || l.mid.y < 100.0f) continue;
         if (l.flags & 1) { ++locked_up; continue; }
-        ++open_up;
-        CHECK(std::abs(l.mid.x - out->p.x) < 0.5f);                       // (a pair of leaves, 0.8 m each, about the doorway's middle)
-        CHECK(l.mid.z < out->p.z); CHECK(l.mid.z > in->p.z);              // (north of the corridor's anchor, south of the flat's)
+        if (std::abs(l.mid.x - out->p.x) < 1.0f) {
+            ++open_up;
+            CHECK(std::abs(l.mid.x - out->p.x) < 0.5f);                   // (a pair of leaves, 0.8 m each, about the doorway's middle)
+            CHECK(l.mid.z < out->p.z); CHECK(l.mid.z > in->p.z);          // (north of the corridor's anchor, south of the flat's)
+        } else {
+            ++open_in;                                                    // (the bathroom's: well inside the flat's box)
+            CHECK(l.mid.x > flo.x + 0.5f); CHECK(l.mid.x < fhi.x - 0.5f);
+            CHECK(l.mid.z > flo.z + 0.5f); CHECK(l.mid.z < fhi.z - 0.5f);
+        }
     }
     CHECK(open_up == 2);
-    CHECK(locked_up >= 6);                                       // (the neighbours', the stairs, the bathroom: locked, nothing behind is promised)
+    CHECK(open_in == 1);
+    CHECK(locked_up >= 6);                                       // (the neighbours', the stairs: locked, nothing behind is promised)
 }
 
 TEST_CASE("tower: a ride - the doors open, shut, six seconds, the other car, the doors open", "[tower]") {

@@ -87,16 +87,16 @@ material g_oak_honey     26 0.73 0.60 0.47 tile 1.6
 material g_walnut        26 0.47 0.31 0.21 tile 1.1
 material g_glaze         -1 0.055 0.20 0.20
 material g_tile          -1 0.081 0.26 0.24
-material g_a_floor       26 0.61 0.54 0.46 tile 1.6 own 0.02 0.016 0.012 night room 0.55 0.40 0.22
-material g_a_wall        48 0.90 0.87 0.80 tile 2.0 own 0.10 0.095 0.085 night room 0.55 0.40 0.22
+material g_a_floor       26 0.64 0.66 0.70 tile 1.6 night room 0.14 0.10 0.055
+material g_a_wall        48 0.88 0.84 0.77 tile 2.0 own 0.04 0.038 0.034 night room 0.22 0.16 0.09
 material g_a_wood        26 0.60 0.48 0.36 tile 1.2
 material g_a_dark        -1 0.035 0.040 0.050
 material g_a_linen       29 0.95 0.94 0.90 tile 0.8
 material g_a_blanket     29 0.20 0.26 0.36 tile 0.8
-material g_a_rug         29 0.42 0.36 0.30 tile 1.2
+material g_a_rug         29 0.72 0.68 0.60 tile 1.2
 material g_a_sofa        29 0.30 0.33 0.36 tile 0.6
 # (the apartment's lamp shades: lit at night only - its glass shows them from outside; "tower3": they glowed by day too)
-material g_a_lampw       -1 1.0 0.80 0.52 glow 2.6 1.9 1.0
+material g_a_lampw       -1 1.0 0.80 0.52 glow 1.6 1.2 0.7
 # (the furnishing's second round, 2026-12-13 "tower2": upholstery, cushions, a throw, the rugs' borders, curtains, a pot and
 #  a plant, pictures, the oven's glass)
 material g_a_head        29 0.24 0.22 0.20 tile 0.6
@@ -113,6 +113,32 @@ material g_a_art1        -1 0.70 0.26 0.10
 material g_a_art2        -1 0.10 0.22 0.40
 material g_a_art3        -1 0.85 0.66 0.30
 material g_a_oven        -1 0.012 0.012 0.014
+# (the flat made over, 2026-12-21: the room is lit by POOLS - spot lamps, coves, shades - not by its own even glow, so the
+#  shell's self-light is low (g_a_floor, g_a_wall above); a ceiling of its own; wide oak planks in three close tones;
+#  veneer, stone, boucle, leather and steel for the joinery and furniture; the bathroom's porcelain, grout, green tile,
+#  plaster and white ceramic. All on existing texture slots and material ids.)
+material g_a_ceil        48 0.93 0.92 0.90 tile 2.0 own 0.04 0.038 0.034 night room 0.22 0.16 0.09
+material g_a_plank       26 0.64 0.66 0.70 tile 1.6
+material g_a_plank2      26 0.71 0.72 0.75 tile 1.6
+material g_a_plank3      26 0.57 0.60 0.65 tile 1.6
+material g_a_panel       52 1.05 0.96 0.84 tile 1.2
+material g_a_veneer      52 0.36 0.26 0.18 tile 1.0
+material g_a_boucle      29 0.78 0.74 0.66 tile 0.35
+material g_a_leather     50 0.36 0.19 0.09 tile 0.8
+material g_a_stone       27 0.20 0.20 0.21 tile 1.6
+material g_a_lacq        -1 0.50 0.49 0.46
+material g_a_steel       -1 0.022 0.022 0.025
+material g_a_screen      -1 0.010 0.011 0.013
+material g_a_sheer       29 0.95 0.95 0.93 tile 0.5
+material g_a_jacket      29 0.10 0.12 0.10 tile 0.4
+material g_a_planter     -1 0.11 0.11 0.115
+material g_b_tile        27 0.78 0.74 0.68 tile 1.2
+material g_b_grout       -1 0.30 0.29 0.27
+material g_b_green       42 0.10 0.22 0.17 tile 0.6
+material g_b_ceil        48 0.92 0.90 0.86 tile 2.0 own 0.03 0.028 0.025
+material g_b_white       27 1.50 1.50 1.48 tile 0.4
+material g_b_towel       29 0.95 0.94 0.90 tile 0.12
+material g_b_towel2      29 0.60 0.55 0.48 tile 0.12
 # (floor 33's hall and corridor in detail, 2026-12-13 "tower3": tower_inside.py corridor_detail - oak wainscot and trim, the
 #  runner and its border, the cove's line of light, the sconces' shades, the extinguisher's red, the exit sign)
 # (the hall's own ceiling: pale plaster lit a little by its cove - the downlights shine down, so the lobby's dark ceiling

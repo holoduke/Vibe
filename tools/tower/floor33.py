@@ -1,33 +1,73 @@
 # Floor 33 joinery and fittings. Executed by tower_inside.py with the tower geometry helpers.
 def parquet(A, P, width, north0, north1):
-    # Alternate five-cell runs on a diagonal lattice. Clip each board against
-    # the sloping glass line and turn the grain with the long axis.
+    # WIDE OAK PLANKS (2026-12-21): boards 22 cm wide that run north - south, toward the glass, in random lengths
+    # with staggered butt joints. Each board is its top (3 mm over the shell's floor) and a 3 mm bevel round it, so
+    # every joint catches the light as a fine dark line. Three close tones; the grain runs along the board. Boards are
+    # cut at the sloping glass line and left out where the bathroom's tiles lie.
     rnd = random.Random(3304)
-    pitch = 0.145
+    rows = 56
+    pitch = width / rows
     slope = (north1 - north0) / width
-    for i in range(-4, math.ceil(width / pitch)):
-        for j in range(-4, math.ceil(north1 / pitch)):
-            if (i + j) % 5: continue
-            along = (i + j) % 10 == 0
-            x, y = max(0, i * pitch + .002), max(0, j * pitch + .002)
-            u = min(width, (i + (5 if along else 1)) * pitch - .002)
-            v = (j + (1 if along else 5)) * pitch - .002
-            if u <= x or v <= y or y >= north0 + slope*u: continue
-            if x >= 9 and v <= 2.9: continue
-            edge = [(x,y), (u,y), (u,v), (x,v)]
-            poly = []
-            for (a,b), (c,d) in zip(edge, edge[1:] + edge[:1]):
-                h, k = north0 + slope*a - b, north0 + slope*c - d
-                if h >= 0: poly.append((a,b))
-                if h*k < 0:
-                    t = h / (h-k)
-                    poly.append((a+t*(c-a), b+t*(d-b)))
-            shade = rnd.choice(('g_a_floor', 'g_a_floor', 'g_oak_smoke', 'g_oak_honey'))
-            s, t = rnd.random(), rnd.random()
-            for k in range(1, len(poly)-1):
-                for a,b in (poly[0], poly[k], poly[k+1]):
-                    uv = (a+s,b+t) if along else (b+s,-a+t)
-                    G.setdefault(A+shade, []).append((Vector(P(a,b,.003)), Vector((0,0,1)), uv))
+    bev, top = 0.003, 0.003
+    up = Vector((0, 0, 1))
+    def put(g, pts, nrm, s, t):
+        for k in range(1, len(pts) - 1):
+            for q in (0, k, k + 1):
+                a, b, z = pts[q]
+                G.setdefault(A + g, []).append((Vector(P(a, b, z)), nrm[q] if isinstance(nrm, list) else nrm, (b + s, -a + t)))
+    for i in range(rows):
+        x, u = i * pitch, (i + 1) * pitch
+        end = north0 + slope * u + 0.05                               # (the far end of this row: the glass line)
+        y = 2.9 if x >= 9.0 else 0.0                                  # (the bathroom's block: its own floor)
+        first = True
+        while y < end:
+            v = y + (rnd.uniform(0.3, 2.2) if first else rnd.uniform(1.2, 2.4))
+            first = False
+            shade = rnd.choice(('g_a_plank', 'g_a_plank', 'g_a_plank2', 'g_a_plank3'))
+            s, t = rnd.uniform(0.0, 7.0), rnd.uniform(0.0, 7.0)
+            lim = min(north0 + slope * x, north0 + slope * u)         # (below this the board is a plain rectangle)
+            if v <= lim:
+                x0, x1, y0, y1 = x + bev, u - bev, y + bev, v - bev
+                put(shade, [(x0, y0, top), (x1, y0, top), (x1, y1, top), (x0, y1, top)], up, s, t)
+                for (p, q, n) in (((x0, y0), (x1, y0), (0, -1)), ((x1, y0), (x1, y1), (1, 0)), ((x1, y1), (x0, y1), (0, 1)), ((x0, y1), (x0, y0), (-1, 0))):
+                    out = Vector((n[0], n[1], 1.0)).normalized()
+                    put(shade, [(p[0] + n[0] * bev, p[1] + n[1] * bev, 0.0), (q[0] + n[0] * bev, q[1] + n[1] * bev, 0.0), (q[0], q[1], top), (p[0], p[1], top)], [out, out, up, up], s, t)
+            else:                                                     # (cut by the glass line: its top only)
+                edge = [(x + bev, y + bev), (u - bev, y + bev), (u - bev, v - bev), (x + bev, v - bev)]
+                poly = []
+                for (a, b), (c, d) in zip(edge, edge[1:] + edge[:1]):
+                    h, k = north0 + slope * a - b, north0 + slope * c - d
+                    if h >= 0: poly.append((a, b, top))
+                    if h * k < 0:
+                        f = h / (h - k)
+                        poly.append((a + f * (c - a), b + f * (d - b), top))
+                if len(poly) >= 3: put(shade, poly, up, s, t)
+            y = v
+
+
+def floor_mat(A, P, x0, y0, x1, y1, g='g_a_rug2', edge='g_black', h=0.006):
+    """An entry mat lying in a slim black edge: flat, 6 mm, never a collider (the door's leaves sweep over it)."""
+    e = 0.010
+    for (g_, a, b, c, d, z) in ((edge, x0, y0, x1, y1, h - 0.001), (g, x0 + e, y0 + e, x1 - e, y1 - e, h)):
+        quad(A + g_, P(a, b, z), P(c, b, z), P(c, d, z), P(a, d, z))
+    for (a, b, c, d) in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)):
+        quad(A + edge, P(a, b, 0.0), P(c, d, 0.0), P(c, d, h - 0.001), P(a, b, h - 0.001))
+
+
+def rug(A, P, x0, y0, x1, y1, g='g_a_rug', band='g_a_rug2', h=0.012):
+    """A rug 12 mm thick: a flat field, an edge that rolls down to the floor, a bound border inside it. No fringes."""
+    r = 0.012
+    up = Vector((0, 0, 1))
+    quad(A + g, P(x0 + r, y0 + r, h), P(x1 - r, y0 + r, h), P(x1 - r, y1 - r, h), P(x0 + r, y1 - r, h))
+    for (p, q, n) in (((x0 + r, y0 + r), (x1 - r, y0 + r), (0, -1)), ((x1 - r, y0 + r), (x1 - r, y1 - r), (1, 0)),
+                      ((x1 - r, y1 - r), (x0 + r, y1 - r), (0, 1)), ((x0 + r, y1 - r), (x0 + r, y0 + r), (-1, 0))):
+        out = Vector((n[0], n[1], 0.35)).normalized()
+        a, b = P(p[0] + n[0] * r, p[1] + n[1] * r, 0.0), P(q[0] + n[0] * r, q[1] + n[1] * r, 0.0)
+        c, d = P(q[0], q[1], h), P(p[0], p[1], h)
+        tri(A + band, a, b, c, (out, out, up)); tri(A + band, a, c, d, (out, up, up))
+    i0, i1, z = 0.012, 0.055, h + 0.0008                              # (the binding: a band just inside the edge)
+    for (a, b, c, d) in ((x0 + i0, y0 + i0, x1 - i0, y0 + i1), (x0 + i0, y1 - i1, x1 - i0, y1 - i0), (x0 + i0, y0 + i1, x0 + i1, y1 - i1), (x1 - i1, y0 + i1, x1 - i0, y1 - i1)):
+        quad(A + band, P(a, b, z), P(c, b, z), P(c, d, z), P(a, d, z))
 
 
 def furnish(A, P, fb, soft, desk, door, width):
@@ -74,10 +114,7 @@ def furnish(A, P, fb, soft, desk, door, width):
         x = .06+i*.573
         fb(oak,(x,.4,1.505),(x+.565,.423,2.19))
         fb(brass,(x+.035,.423,1.536),(x+.53,.436,1.546))
-    for i in range(24):
-        for j in range(3):
-            x = .065+i*.143
-            fb(teal if (i+3*j)%7 else 'g_tile',(x,.05,.925+j*.19),(x+.139,.059,1.11+j*.19))
+    # (the stone slab behind the worktop, z 0.92 .. 1.50, is the splashback: the teal mosaic that lay on it is gone)
     for a,b in ((.4,1.4),(2.2,3.48)):
         fb('g_h_cove',(a,.34,1.485),(b,.36,1.5))
         LAMPS_IN.append(P((a+b)/2,.33,1.45)+(.16,'spot 0 -1 0.25 42 74','wash'))
@@ -172,7 +209,7 @@ def furnish(A, P, fb, soft, desk, door, width):
         x,y = 6.15+i*.3,4.35+(-1)**i*.14
         rod(brass,(x,4.35,2.19),(x,y,2.19),.014)
         ball(A+'g_a_lampw',P(x,y,2.19),.102,seg=24,rings=14)
-    LAMPS_IN.append(P(6.75,4.35,2.03)+(.69,'spot 0 -1 0 32 67'))
+    LAMPS_IN.append(P(6.75,4.35,2.03)+(.69,'spot 0 -1 0 32 67','night'))
 
     # A walnut media wall and matching headboard surround. Leave the art
     # proud of the battens and keep the window corners open for curtains.
@@ -181,7 +218,11 @@ def furnish(A, P, fb, soft, desk, door, width):
         sign = 1 if left else -1
         for i in range(count):
             y = start+i*.08
-            fb('g_walnut',(x,y,.015),(x+sign*.032,y+.061,3.19))
+            # (a slat: its face and two cheeks, plain quads - they were rolled-edge solids of 190 triangles each)
+            a, b = x, x+sign*.032
+            quad2(A+'g_walnut',P(b,y,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(b,y,3.19))
+            quad2(A+'g_walnut',P(a,y,.015),P(b,y,.015),P(b,y,3.19),P(a,y,3.19))
+            quad2(A+'g_walnut',P(a,y+.061,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(a,y+.061,3.19))
         fb(brass,(x,start,3.19),(x+sign*.105,start+count*.08,3.22))
         fb('g_h_cove',(x+sign*.07,start,3.22),(x+sign*.095,start+count*.08,3.235))
         for y in (start+.62,start+count*.08-.62):
@@ -221,15 +262,29 @@ def furnish(A, P, fb, soft, desk, door, width):
     for x in (door-.96,door+.875):
         fb('g_walnut',(x,0,.003),(x+.085,.054,2.28))
     fb('g_walnut',(door-.96,0,2.18),(door+.96,.054,2.28))
+    # THE ENTRY WALL east of the door (2026-12-21): full-height flush panels of pale veneer in two modules with
+    # shadow gaps, up to the soffit; the hat pegs and their rail stand on them.
+    pw = (6.90-(door+.96))/2
+    for k in range(2):
+        a = door+.96+k*pw
+        box(A+'g_a_panel',P(a+.003,.0,.02),P(a+pw-.003,.03,3.30))
+    box(A+'g_black',P(door+.96,.0,.0),P(6.90,.012,3.30))
     for x in (5.91,6.14,6.37,6.60):
-        rod(brass,(x,.06,1.637),(x,.145,1.69),.012,.022)
-    for lo,hi in ((3.5,door-.96),(door+.96,9.0)):
-        fb('g_walnut',(lo,0,.003),(hi,.025,.113))
-    fb('g_walnut',(width-.028,3.5,.003),(width,9.74,.113))
-    fb(oak,(0,.01,3.21),(9,.228,3.28))
-    fb('g_h_cove',(0,.189,3.28),(9,.213,3.295))
+        rod(brass,(x,.03,1.637),(x,.145,1.69),.012,.022)
+    # ONE SKIRTING PROFILE: 70 mm high, 12 mm proud, wherever a painted wall meets the floor.
+    def skirt(a,b):
+        box(A+'g_walnut',P(min(a[0],b[0]),min(a[1],b[1]),.003),P(max(a[0],b[0]),max(a[1],b[1]),.073))
+    skirt((3.5,0),(door-.96,.012))
+    skirt((9.02,0),(9.008,1.68)); skirt((9.02,2.72),(9.008,2.90))
+    skirt((0,5.99),(.012,6.50))
+    skirt((width,3.5),(width-.012,4.0)); skirt((width,7.84),(width-.012,10.50))
+    # THE SOUTH SOFFIT: a dropped plaster band over the kitchen run and the entrance, its lip carrying a line of light
+    # that washes the ceiling. It stops at the bathroom's block.
+    box(A+'g_b_ceil',P(0,0,3.30),P(9.02,.50,3.58))
+    box(A+'g_b_ceil',P(0,.50,3.30),P(9.02,.58,3.36))
+    box(A+'g_h_cove',P(.02,.51,3.36),P(9.0,.53,3.375))
     for x in (1.6,4.6,7.6):
-        LAMPS_IN.append(P(x,.22,3.32)+(.28,'spot 0 0.8 -0.6 58 84','wash'))
+        LAMPS_IN.append(P(x,.60,3.34)+(.28,'spot 0 0.8 -0.6 58 84','wash'))
 
 
 def portals(H, faces, wb, at, facing):

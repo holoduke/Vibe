@@ -45,6 +45,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-21. [Moving crown shadows](systems/forest-micromaps.md#moving-crown-shadows) explains nearby wind animation in ray queries, the group budget and the lighting pass shared by classic and partitioned scenes.
 - 2026-12-21. [Advanced forest options](systems/forest-micromaps.md#advanced-forest-options) covers the experimental partitioned ray scene, shared crown clusters, adaptive terrain patches and their fallbacks.
 - 2026-12-21. [Kestrel Court interchange](systems/roads.md#kestrel-court-interchange) covers lane signs, amber flyover markers and how opposite roads share the signalized crossing.
+- 2026-12-21. [Apartment 3304](systems/places.md#apartment-3304) covers the flat on floor 33: the walk-in bathroom and its door, the plank floor, the lamp table and the areas the story needs kept clear.
 - 2026-12-21. [Vibe Tower lobby](systems/places.md#vibe-tower-lobby) covers the Mount Bruna relief, lift signs and routes from reception to the two working lifts.
 - 2026-12-21. [Quayside markets](../tools/harbor/README.md#quayside-markets) covers the four hotel terrace counters, Port Market produce carts, nearby goods and pedestrian routes.
 - 2026-12-21. [Forest micromaps and motion](systems/forest-micromaps.md) covers the optional forest renderer, the shared leaf masks, six-triangle distant trees and projected wind motion.
