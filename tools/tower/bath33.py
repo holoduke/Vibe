@@ -86,7 +86,14 @@ def bathroom(A, P, fb, soft, shell, W):
     collide(P(9.12, 0.0, CZ), P(W, BY, 3.58))
     # the door: the kit's interior leaf in its frame. Hinged at the north jamb, the shut leaf runs south; it swings INTO
     # the bathroom and parks flat along the north wall - it never sweeps the main room. Not locked.
-    room_door(A, 'room', 0, o[0] + 9.06, o[1] + 2.66, o[2], 270.0, 0.92, 2.05, 90.0, '#dcd8cf')      # (off-white, as its frame)
+    # (2026-12-21: the leaf is painted the walls' greige and hangs in a slim flush casing of the same colour, drawn here -
+    #  the kit's white moulded frame is not used. The leaf and its casing recede into the wall.)
+    put_door('room', 's', 0, (o[0] + 9.06, o[1] + 2.66, o[2]), 270.0, 0.92, 2.05, 90.0, 0.9, 0.0, '#b1aa9e', 0)
+    for (a, b, za, zb) in ((D0, D0 + 0.056, 0.0, DH), (D1 - 0.056, D1, 0.0, DH), (D0 + 0.056, D1 - 0.056, 2.054, DH)):
+        box(A + 'g_a_trim', P(8.998, a, za), P(9.122, b, zb))
+    for (a, b, za, zb) in ((D0 + 0.056, D0 + 0.068, 0.0, 2.054), (D1 - 0.068, D1 - 0.056, 0.0, 2.054), (D0 + 0.056, D1 - 0.056, 2.042, 2.054)):
+        box(A + 'g_a_trim', P(9.022, a, za), P(9.038, b, zb))                                               # (the stop the leaf shuts against)
+    box(A + 'g_metal', P(9.005, D0 + 0.056, 0.0), P(9.115, D1 - 0.056, 0.006))                              # (the threshold)
     # ---- THE FINISHES. Porcelain 0.60 x 1.20 on the floor, 0.60 x 1.30 upright on three walls; deep green tile on the
     # shower's wall; a pale plaster ceiling that stops 10 cm short of the green wall: a slot of light runs down it.
     tiled(lambda u, v, d: (u, v, d - 0.008), (0, 0, 1), BX, E, 0.0, BY, 1.20, 0.60)
@@ -95,23 +102,27 @@ def bathroom(A, P, fb, soft, shell, W):
     tiled(lambda u, v, d: (BX + d, u, v), (1, 0, 0), 0.0, BY, 0.0, CZ, 0.60, 1.30, hole=(D0, 0.0, D1, DH))
     face('g_b_green', [(E, 0.0, 0.0), (E, BY, 0.0), (E, BY, 2.85), (E, 0.0, 2.85)], (-1, 0, 0))
     face('g_b_ceil', [(BX, 0.0, CZ), (W - 0.10, 0.0, CZ), (W - 0.10, BY, CZ), (BX, BY, CZ)], (0, 0, -1))
-    face('g_b_ceil', [(W - 0.10, 0.0, CZ), (W - 0.10, BY, CZ), (W - 0.10, BY, 2.85), (W - 0.10, 0.0, 2.85)], (1, 0, 0))
-    face('g_h_cove', [(W - 0.10, 0.0, 2.85), (E, 0.0, 2.85), (E, BY, 2.85), (W - 0.10, BY, 2.85)], (0, 0, -1))
+    # (the slot's lit diffuser lies flush in it: from the room one looked into a 25 cm deep slot and saw its dark side;
+    #  even 3 cm up it hid behind the ceiling's edge from the doorway)
+    SZ = CZ + 0.004
+    face('g_b_ceil', [(W - 0.10, 0.0, CZ), (W - 0.10, BY, CZ), (W - 0.10, BY, SZ), (W - 0.10, 0.0, SZ)], (1, 0, 0))
+    face('g_h_cove', [(W - 0.10, 0.0, SZ), (E, 0.0, SZ), (E, BY, SZ), (W - 0.10, BY, SZ)], (0, 0, -1))
     for (a, b) in ((0.0, 0.012), (BY - 0.012, BY)):      # (the slot's two ends)
-        face('g_b_ceil', [(W - 0.10, a, CZ), (E, a, CZ), (E, a, 2.85), (W - 0.10, a, 2.85)], (0, 1, 0) if a < 1.0 else (0, -1, 0))
+        face('g_b_ceil', [(W - 0.10, a, CZ), (E, a, CZ), (E, a, SZ), (W - 0.10, a, SZ)], (0, 1, 0) if a < 1.0 else (0, -1, 0))
     def lens(lx, ly):
         cyl(A + 'g_black', P(lx, ly, CZ - 0.004), P(lx, ly, CZ), 0.05, 20)
         cyl(A + 'g_l_ceil', P(lx, ly, CZ - 0.006), P(lx, ly, CZ - 0.004), 0.038, 20)
     for (lx, ly) in ((9.7, 1.45), (10.3, 1.45), (10.9, 1.45), (11.84, 1.6)): lens(lx, ly)
     # its light: ONE real lamp (a narrow pool, so that it takes nothing from the main room behind the shut door) and two
-    # sprites aimed down - at the basin from over the mirror, down the green wall from the slot
-    LAMPS_IN.append(P(10.30, 1.45, 2.50) + (1.10, 'spot 0 -1 0 38 70'))
-    LAMPS_IN.append(P(10.65, 0.30, 2.20) + (0.30, 'spot 0 -1 -0.25 35 65', 'wash'))
-    LAMPS_IN.append(P(12.15, 1.40, 2.55) + (0.36, 'spot -0.15 -1 0 40 70', 'wash'))
-    # ventilation: a louvred grille over the toilet, a slot in the shower's ceiling
+    # sprites - one grazes down the green wall from the slot, one washes the floor from under the vanity. A sprite has
+    # no shadow and the corridor lies behind the south wall: both are aimed NORTH of straight down and narrow, so that
+    # their cones end before that wall's foot.
+    LAMPS_IN.append(P(10.30, 1.45, 2.50) + (1.00, 'spot 0 -1 0 38 70'))
+    LAMPS_IN.append(P(10.65, 0.42, 0.47) + (0.22, 'spot 0 -1 -1.2 30 52', 'wash'))
+    LAMPS_IN.append(P(12.20, 0.95, 2.56) + (0.70, 'spot -0.1 -1 -0.5 30 52', 'wash'))
+    # ventilation: a louvred grille over the toilet (the black slot in the shower's ceiling is gone: it read as a fault)
     bx('g_metal', (9.495, 0.375, CZ - 0.008), (9.745, 0.625, CZ))
     for k in range(5): bx('g_black', (9.515, 0.40 + k * 0.045, CZ - 0.010), (9.725, 0.42 + k * 0.045, CZ - 0.008))
-    bx('g_black', (11.55, 2.30, CZ - 0.003), (12.10, 2.33, CZ))
 
     # ---- THE TOILET, south-west: a tiled duct ledge with a flush plate, a wall-hung pan (the floor runs on under it)
     fb('g_b_tile', (BX + 0.012, 0.012, 0.0), (10.00, 0.20, 1.15)); fb('g_a_stone', (BX + 0.012, 0.012, 1.15), (10.02, 0.22, 1.175))
@@ -149,8 +160,11 @@ def bathroom(A, P, fb, soft, shell, W):
     bx('g_l_mirror', (bcx - 0.09, 0.012, 1.085), (bcx + 0.09, 0.020, 1.145))                             # the mixer: a plate, a spout, a lever
     rod('g_l_mirror', (bcx - 0.035, 0.02, 1.115), (bcx - 0.035, 0.19, 1.115), 0.011, 14); rod('g_l_mirror', (bcx - 0.035, 0.19, 1.115), (bcx - 0.035, 0.19, 1.09), 0.011, 14)
     rod('g_l_mirror', (bcx + 0.045, 0.02, 1.115), (bcx + 0.045, 0.05, 1.115), 0.018, 16); rod('g_l_mirror', (bcx + 0.045, 0.042, 1.115), (bcx + 0.045, 0.048, 1.175), 0.005, 8)
-    bx('g_h_cove', (10.13, 0.012, 1.28), (11.17, 0.037, 2.12))
-    bx('g_l_mirror', (10.10, 0.037, 1.25), (11.20, 0.043, 2.15))
+    # the mirror: a bright silvered pane standing off the wall, a frosted band of light let into it down each side
+    bx('g_black', (10.13, 0.012, 1.28), (11.17, 0.037, 2.12))
+    bx('g_b_mirror', (10.10, 0.037, 1.25), (11.20, 0.043, 2.15))
+    for xa in (10.15, 11.12):
+        face('g_h_cove', [(xa, 0.0436, 1.30), (xa + 0.03, 0.0436, 1.30), (xa + 0.03, 0.0436, 2.10), (xa, 0.0436, 2.10)], (0, 1, 0))
     # on the top: a soap bottle, a tumbler, a folded towel
     rod('g_a_planter', (10.22, 0.20, 0.88), (10.22, 0.20, 1.0), 0.03, 16); rod('g_l_mirror', (10.22, 0.20, 1.0), (10.22, 0.20, 1.035), 0.007, 8)
     rod('g_l_mirror', (10.22, 0.20, 1.035), (10.22, 0.245, 1.03), 0.005, 8)
@@ -160,10 +174,12 @@ def bathroom(A, P, fb, soft, shell, W):
     # ---- THE WALK-IN SHOWER along the east wall, level with the floor: one fixed glass pane, a rain head, a mixer and a
     # hand shower on a rail, a shelf frame with two bottles, a stone bench, a line drain
     GX = 11.35
-    quad2(A + 'g_glass', P(GX, 0.013, 0.022), P(GX, 1.80, 0.022), P(GX, 1.80, 2.10), P(GX, 0.013, 2.10))
+    quad2(A + 'g_b_glass', P(GX, 0.013, 0.022), P(GX, 1.80, 0.022), P(GX, 1.80, 2.10), P(GX, 0.013, 2.10))
     collide(P(GX - 0.03, 0.0, 0.0), P(GX + 0.03, 1.80, 2.10))
-    bx('g_metal', (GX - 0.011, 0.012, 0.004), (GX + 0.011, 1.80, 0.022)); bx('g_metal', (GX - 0.011, 0.012, 0.022), (GX + 0.011, 0.026, 2.10))
-    rod('g_metal', (GX, 1.79, 2.085), (GX, BY - 0.012, 2.085), 0.008, 10); rod('g_metal', (GX, 1.775, 2.085), (GX, 1.805, 2.085), 0.016, 12)
+    # (a slim black channel all round it and a faint grey tint in the pane, so that it reads as glass)
+    bx('g_black', (GX - 0.011, 0.012, 0.004), (GX + 0.011, 1.80, 0.022)); bx('g_black', (GX - 0.011, 0.012, 0.022), (GX + 0.011, 0.026, 2.10))
+    bx('g_black', (GX - 0.011, 0.012, 2.10), (GX + 0.011, 1.812, 2.118)); bx('g_black', (GX - 0.008, 1.80, 0.004), (GX + 0.008, 1.812, 2.10))
+    rod('g_black', (GX, 1.81, 2.109), (GX, BY - 0.012, 2.109), 0.008, 10)
     bx('g_l_mirror', (11.69, 0.75, 2.505), (11.99, 1.05, 2.52)); rod('g_l_mirror', (11.84, 0.90, 2.52), (11.84, 0.90, CZ), 0.014, 12)
     bx('g_l_mirror', (E - 0.022, 0.78, 1.10), (E, 1.02, 1.15))
     for py in (0.84, 0.96): rod('g_l_mirror', (E - 0.022, py, 1.125), (E - 0.05, py, 1.125), 0.02, 14)
@@ -185,8 +201,8 @@ def bathroom(A, P, fb, soft, shell, W):
         for z in (0.80, 1.70): rod('g_l_mirror', (tx, ty, z), (tx, BY - 0.012, z), 0.008, 8)
     for k in range(7): rod('g_l_mirror', (10.25, ty, 0.83 + k * 0.14), (10.85, ty, 0.83 + k * 0.14), 0.009, 10)
     # (the towels are folded over the bars and hang in soft folds: apt_furniture.py `hung_towel`; they were padded slabs)
-    hung_towel(A + 'g_b_towel', Fr(Matrix.Translation(P(10.55, ty, 1.67))), 0.50, 0.46, 0.30, seed=0.4)
-    hung_towel(A + 'g_b_towel2', Fr(Matrix.Translation(P(10.55, ty, 1.11))), 0.44, 0.30, 0.20, seed=2.2)
+    hung_towel(A + 'g_b_towel', Fr(Matrix.Translation(P(10.56, ty, 1.67))), 0.44, 0.44, 0.30, seed=0.4)
+    hung_towel(A + 'g_b_towel2', Fr(Matrix.Translation(P(10.53, ty, 1.11))), 0.40, 0.30, 0.20, seed=2.2)
     # (a hand towel over a short rail on the west wall)
     rod('g_l_mirror', (wx_ + 0.06, 0.92, 1.45), (wx_ + 0.06, 1.38, 1.45), 0.009, 10)
     for hy in (0.95, 1.35): rod('g_l_mirror', (wx_, hy, 1.45), (wx_ + 0.06, hy, 1.45), 0.008, 8)
@@ -195,3 +211,4 @@ def bathroom(A, P, fb, soft, shell, W):
     rug(A, P, 10.55, 1.92, 11.25, 2.68, 'g_b_towel2', 'g_b_towel', 0.014)
     lathe(A + 'g_a_throw', [(0.15, 0.0), (0.16, 0.006), (0.185, 0.46), (0.17, 0.46)], P(9.47, 1.20, 0.004), 20)
     lathe(A + 'g_a_veneer', [(0.0, 0.455), (0.19, 0.455), (0.192, 0.49), (0.0, 0.50)], P(9.47, 1.20, 0.004), 20)
+    collide(P(9.29, 1.02, 0.0), P(9.65, 1.38, 0.5))                                                      # (the laundry basket)

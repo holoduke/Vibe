@@ -433,7 +433,7 @@ def apartment_floor():
     room_door(H, 'steel', LOCKED, cx1 + 0.1, 11.1, FLZ, 90.0, 1.0, 2.1, -100.0, 'steel')
     put_pair('room', 's', NPC, (TX - 2.0, hy1 + 0.1, FLZ), 0.0, 0.8, 2.1, 100.0, 0.9, 0.0, '#3a2a1c')              # RITLER'S: a pair that opens into the flat
     for (a, b, za, zb) in ((TX - 2.88, TX - 2.8, FLZ, FLZ + 2.18), (TX - 1.2, TX - 1.12, FLZ, FLZ + 2.18), (TX - 2.88, TX - 1.12, FLZ + 2.1, FLZ + 2.18)):
-        box(H + 'g_a_wood', (a, hy1 - 0.03, za), (b, hy1 + T + 0.03, zb), col=(zb - za > 1.0))          # its frame (the jambs collide: the wall's boxes stop at them)
+        box(H + 'g_a_veneer', (a, hy1 - 0.03, za), (b, hy1 + T + 0.03, zb), col=(zb - za > 1.0))          # its frame (the jambs collide: the wall's boxes stop at them)
     # The number plates are built with their surrounds in portals().
     text(H + 'g_t_brass', '33', 0.3, (hx1 - 0.01, 6.5, FLZ + 1.9), 'W', depth=0.015)
     # (the ceiling's lights: downlights with real spot lamps, a cove, sconces - corridor_detail below; 2026-12-13
@@ -455,7 +455,9 @@ def apartment_floor():
     quad2('g_a_wall', (x1, ay0, FLZ), (x1, f1 + 0.15, FLZ), (x1, fy(x1, APT_TOP) + 0.15, APT_TOP), (x1, ay0, APT_TOP))                   # east wall
     dx0, dx1 = TX - 2.8, TX - 1.2                                                                    # the door's opening
     for (a, b, za) in ((x0, dx0, FLZ), (dx1, x1, FLZ), (dx0, dx1, FLZ + 2.1)):
-        quad2('g_a_wall', (a, ay0, za), (b, ay0, za), (b, ay0, APT_TOP), (a, ay0, APT_TOP))
+        # (4 mm proud of the hall wall's back face, which lies in the same plane up to the hall's ceiling at 2.78 m: the two
+        #  walls' paints fought there and left a tone step along the south wall half a metre under the soffit)
+        quad2('g_a_wall', (a, ay0 + 0.004, za), (b, ay0 + 0.004, za), (b, ay0 + 0.004, APT_TOP), (a, ay0 + 0.004, APT_TOP))
     # (the inner walls are the hall's boxes south of it; west and east the neighbours': colliders only)
     collide((x0 - T, ay0 - T, FLZ), (x0, f0 + 0.3, APT_TOP)); collide((x1, ay0 - T, FLZ), (x1 + T, f1 + 0.3, APT_TOP))
     collide((x0 - T, ay0 - T, APT_TOP), (x1 + T, f1 + 0.3, APT_TOP + 0.2))
@@ -477,7 +479,7 @@ def apartment_floor():
     shell = suite_edges(A, P)
     def fb(g, a, b, col=False):
         dx,dy,dz = (b[i]-a[i] for i in range(3))
-        if g in ('g_a_wood','g_t_marble','g_a_dark','g_metal','g_walnut','g_a_oven','g_a_stone','g_a_veneer','g_b_tile') and min(dx,dy,dz) >= .022:
+        if g in ('g_a_wood','g_t_marble','g_a_dark','g_metal','g_walnut','g_a_oven','g_a_stone','g_a_veneer','g_b_tile','g_a_lacq') and min(dx,dy,dz) >= .022:
             radius = min(.023,dx*.32,dy*.32)
             shell(g,a,b,radius,min(.004,radius*.65,dz*.18),corners=3)
             if col: collide(P(*a),P(*b))
@@ -490,9 +492,12 @@ def apartment_floor():
     #  was a steel slab on the top and the tap stood at the FRONT with its spout toward the wall. Now the top is cut round
     #  a recessed basin (22 cm deep, a drain, a rim), the cabinet under it is lower, the tap stands at the back edge)
     SX0, SX1, SY0, SY1, SB = 2.62, 3.18, 0.17, 0.55, 0.70                                               # the basin's hole, its bottom
+    # (2026-12-21, the kitchen made over: near-black carcasses behind handle-less veneer fronts, tall lacquered wall
+    #  units, an integrated fridge behind lacquered doors, the island under the worktop's stone, black steel stools)
+    KC = 'g_a_steel'
     collide(P(0.05, 0.05, 0.1), P(3.5, 0.65, 0.88))
-    fb('g_a_dark', (0.05, 0.05, 0.1), (SX0 - 0.02, 0.65, 0.88)); fb('g_a_dark', (SX1 + 0.02, 0.05, 0.1), (3.5, 0.65, 0.88))
-    fb('g_a_dark', (SX0 - 0.02, 0.05, 0.1), (SX1 + 0.02, 0.65, SB - 0.04))
+    fb(KC, (0.05, 0.05, 0.1), (SX0 - 0.02, 0.65, 0.88)); fb(KC, (SX1 + 0.02, 0.05, 0.1), (3.5, 0.65, 0.88))
+    fb(KC, (SX0 - 0.02, 0.05, 0.1), (SX1 + 0.02, 0.65, SB - 0.04))
     fb('g_t_marble', (0.03, 0.03, 0.88), (SX0, 0.69, 0.92)); fb('g_t_marble', (SX1, 0.03, 0.88), (3.54, 0.69, 0.92))
     fb('g_t_marble', (SX0, 0.03, 0.88), (SX1, SY0, 0.92)); fb('g_t_marble', (SX0, SY1, 0.88), (SX1, 0.69, 0.92))
     fb('g_metal', (SX0, SY0, SB - 0.012), (SX1, SY1, SB))                                               # the basin: its bottom, four walls
@@ -506,32 +511,34 @@ def apartment_floor():
     # the tap at the back edge, its spout over the basin's middle: a base, a column, an arm forward, the outlet down, a lever
     cyl(A + 'g_metal', P(smx, 0.11, 0.92), P(smx, 0.11, 0.935), 0.03, 28)
     cyl(A + 'g_metal', P(smx, 0.11, 1.05), P(smx + 0.09, 0.11, 1.08), 0.006, 28)
-    fb('g_a_dark', (0.05, 0.65, 0.1), (0.65, 2.6, 0.88), True); fb('g_t_marble', (0.03, 0.69, 0.88), (0.69, 2.62, 0.92))
+    fb(KC, (0.05, 0.65, 0.1), (0.65, 2.6, 0.88), True); fb('g_t_marble', (0.03, 0.69, 0.88), (0.69, 2.62, 0.92))
     fb('g_black', (1.4, 0.12, 0.92), (2.2, 0.6, 0.93))
-    fb('g_a_dark', (0.05, 0.05, 1.5), (3.5, 0.4, 2.2)); fb('g_metal', (1.4, 0.05, 1.42), (2.2, 0.5, 1.5))
-    fb('g_metal', (0.05, 2.62, 0.02), (0.75, 3.34, 1.95), True); fb('g_black', (0.75, 2.7, 0.9), (0.77, 2.74, 1.5))
-    fb('g_a_wood', (1.7, 1.9, 0.9), (3.3, 2.55, 0.96)); fb('g_a_dark', (1.8, 2.0, 0.02), (3.2, 2.45, 0.9), True)
+    fb(KC, (0.05, 0.05, 1.5), (3.5, 0.4, 2.5)); fb('g_metal', (1.4, 0.05, 1.42), (2.2, 0.5, 1.5))
+    # the fridge: a tall unit as high as the wall cabinets, behind two lacquered doors with slim black pulls
+    fb(KC, (0.05, 2.62, 0.1), (0.73, 3.34, 2.5), True); fb(KC, (0.07, 2.64, 0.003), (0.70, 3.32, 0.1))
+    fb('g_a_lacq', (0.73, 2.625, 0.12), (0.752, 3.335, 0.80)); fb('g_a_lacq', (0.73, 2.625, 0.81), (0.752, 3.335, 2.495))
+    for (za, zb) in ((0.66, 0.76), (0.95, 1.65)):
+        box(A + 'g_black', P(0.766, 2.70, za), P(0.778, 2.716, zb))
+        for z_ in (za + 0.02, zb - 0.03): box(A + 'g_black', P(0.752, 2.703, z_), P(0.766, 2.713, z_ + 0.01))
+    fb('g_t_marble', (1.7, 1.9, 0.9), (3.3, 2.55, 0.94)); fb(KC, (1.8, 2.0, 0.02), (3.2, 2.45, 0.9), True)
     for sx in (2.1, 2.9):
-        cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.62), 0.025, 28)
-        cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.015), 0.17, 28)                                  # (the stool's foot)
+        cyl(A + KC, P(sx, 2.95, 0.0), P(sx, 2.95, 0.62), 0.022, 20)
+        cyl(A + KC, P(sx, 2.95, 0.0), P(sx, 2.95, 0.012), 0.17, 28)                                  # (the stool's foot)
     # (the kitchen's detail, 2026-12-13: doors and handles on the cabinets, a stone splashback, the oven under the hob,
     #  the hob's rings, a tap with a spout, the fridge's two doors and their handles, a kettle, a board, a bowl)
-    for k in range(3):                                                                                   # the west run
-        ya = 0.75 + k * 0.62
-        fb('g_black', (0.65, ya, 0.14), (0.655, ya + 0.004, 0.84)); fb('g_metal', (0.655, ya + 0.06, 0.74), (0.67, ya + 0.24, 0.755))
-    for k in range(5): fb('g_black', (0.3 + k * 0.64, 0.40, 1.52), (0.304 + k * 0.64, 0.405, 2.18))      # the wall cabinets' doors
+    for k in range(3):                                                                                   # the west run: three flat veneer fronts
+        ya = 0.66 + k * 0.647
+        fb('g_a_veneer', (0.65, ya + 0.004, 0.12), (0.672, ya + 0.643, 0.832))
+    box(A + 'g_black', P(0.65, 0.66, 0.836), P(0.664, 2.6, 0.88))                                        # (the finger groove under the worktop)
     fb('g_t_marble', (0.05, 0.02, 0.92), (3.5, 0.05, 1.5)); fb('g_t_marble', (0.02, 0.65, 0.92), (0.05, 2.62, 1.5))
     fb('g_black', (1.42, 0.65, 0.16), (2.18, 0.66, 0.80)); fb('g_a_oven', (1.48, 0.66, 0.26), (2.12, 0.664, 0.62))
     for (hx_, hy_, hr) in ((1.6, 0.26, 0.09), (2.0, 0.26, 0.07), (1.6, 0.47, 0.07), (2.0, 0.47, 0.09)):
         cyl(A + 'g_metal', P(hx_, hy_, 0.93), P(hx_, hy_, 0.934), hr, 48); cyl(A + 'g_black', P(hx_, hy_, 0.934), P(hx_, hy_, 0.936), hr * 0.6, 36)
-    fb('g_black', (0.75, 2.62, 1.24), (0.758, 3.34, 1.26))                                               # the fridge: two doors
-    for (za, zb) in ((0.30, 1.15), (1.40, 1.82)):
-        cyl(A + 'g_metal', P(0.80, 2.70, za), P(0.80, 2.70, zb), 0.012, 28)
-        for z_ in (za + 0.03, zb - 0.03): cyl(A + 'g_metal', P(0.75, 2.70, z_), P(0.80, 2.70, z_), 0.008, 28)
     cyl(A + 'g_metal', P(0.35, 1.25, 0.92), P(0.35, 1.25, 1.12), 0.08, 28, r1=0.065)                      # a kettle
     cyl(A + 'g_black', P(0.35, 1.25, 1.12), P(0.35, 1.25, 1.14), 0.03, 28)
-    fb('g_a_wood', (2.3, 0.15, 0.92), (2.62, 0.52, 0.94))                                                # a board
-    cyl(A + 'g_a_pot', P(2.5, 2.22, 0.96), P(2.5, 2.22, 1.04), 0.07, 28, r1=0.13)                        # a bowl on the bar
+    fb('g_a_veneer', (2.3, 0.15, 0.92), (2.62, 0.52, 0.944))                                             # a board
+    fb('g_a_veneer', (2.27, 2.04, 0.94), (2.73, 2.40, 0.964))                                            # a board on the island, a bowl of fruit on it
+    cyl(A + 'g_a_pot', P(2.5, 2.22, 0.964), P(2.5, 2.22, 1.04), 0.07, 28, r1=0.13)
     for (bx, by, g_) in ((2.46, 2.2, 'g_a_art3'), (2.54, 2.26, 'g_a_art1'), (2.52, 2.16, 'g_a_art3')): ball(A + g_, P(bx, by, 1.03), 0.04, seg=8, rings=5)
     LAMPS_IN.append(P(2.5, 2.2, 2.0) + (0.8, 'spot 0 -1 0 38 70', 'night'))                              # (one pool for the three pendants)
     # THE BATHROOM (2026-12-21): a real room in the south-east corner behind a door that opens - bath33.py, called below
@@ -556,7 +563,7 @@ def apartment_floor():
     rug(A, P, 8.75, 4.4, 11.3, 7.6)
     rug(A, P, 0.95, 3.45, 4.45, 6.45)
     floor_mat(A, P, 4.0, 0.05, 5.6, 1.05)                                                     # (the entry mat, flat under the leaves' sweep)
-    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.85, 'spot 0 -1 0 26 58', 'night'))                              # (the downlights over the low table)
+    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.85, 'spot 0 -1 0 26 58'))                              # (the downlights over the low table)
     door_u = 0.5 * (dx0 + dx1) - x0
     def fx_in(x, z, d): return Vector((x, fy(x, z) - d, z))
     # (the rail is hidden: a flat black track on the ceiling, and a plaster PELMET along the whole glass, 56 cm inside it,
@@ -570,17 +577,17 @@ def apartment_floor():
     suite_details(A, P, fb, dyy, shell, smx, smy, SB)
     apt_furniture(A, P, soft, dyy, x1 - x0, x0)                                                        # (the furniture and decor: apt_furniture.py)
     # THE LAMPS (2026-12-21). Every real lamp is a SPOT that makes a pool (the four all-round ceiling lamps and the three
-    # all-round night lamps are gone: they lit the whole flat evenly, which is what made it flat). By day three pools hold
-    # the deep south side - the entrance, the kitchen aisle, the wardrobe's front; at night the living corner, the island,
-    # the table, the sofa and the desk have theirs too. The fittings are trimless downlights: a black ring and a lens
+    # all-round night lamps are gone: they lit the whole flat evenly, which is what made it flat). By day six pools are
+    # on - the entrance, the kitchen aisle, the wardrobe's front, and (the finishing round) the living corner, the dining
+    # table and the bed, so that furniture casts shadows by day; at night the island, the sofa and the desk have theirs too. The fittings are trimless downlights: a black ring and a lens
     # flush in the ceiling (the day lamps' lenses glow by day, the living corner's at night only).
     def lens(lx, ly, g, z=3.58):
         cyl(A + 'g_black', P(lx, ly, z - 0.004), P(lx, ly, z), 0.05, 20)
         cyl(A + g, P(lx, ly, z - 0.006), P(lx, ly, z - 0.004), 0.038, 20)
     for (lx, ly) in ((4.8, 1.0), (4.8, 2.4), (1.3, 1.3), (2.5, 1.3), (9.8, 4.1), (10.6, 4.1), (11.4, 4.1)): lens(lx, ly, 'g_l_ceil')
-    for lx in (1.4, 2.2, 3.0): lens(lx, 4.8, 'g_a_lampw')
-    lens(11.0, 6.0, 'g_a_lampw')
-    LAMPS_IN.append(P(11.0, 6.0, 3.5) + (0.50, 'spot 0.22 -1 0 22 52', 'night'))                         # over the bed, toward the pillows (night)
+    for lx in (1.4, 2.2, 3.0): lens(lx, 4.8, 'g_l_ceil')
+    lens(11.0, 6.0, 'g_l_ceil')
+    LAMPS_IN.append(P(11.0, 6.0, 3.5) + (0.50, 'spot 0.22 -1 0 22 52'))                                  # over the bed, toward the pillows
     LAMPS_IN.append(P(4.8, 1.0, 3.5) + (0.70, 'spot 0 -1 0 26 58'))                                    # the entrance
     LAMPS_IN.append(P(1.3, 1.3, 3.5) + (0.75, 'spot 0 -1 0 26 58'))                                    # the kitchen aisle
     LAMPS_IN.append(P(10.6, 4.1, 3.5) + (0.65, 'spot 0 -1 0.25 26 58'))                                # the wardrobe's front
@@ -588,9 +595,12 @@ def apartment_floor():
     LAMPS_IN.append((x0 + 0.55, fy(x0 + 0.55, FLZ) - 0.55, FLZ + 3.45, 0.18, 'spot 0 -1 0 30 60', 'wash'))
     # A WINDOW'S SKY LIGHT ("towerlight" 2026-12-14): a soft spot (`sky`: by day, the sky's hue, half a metre round) 40 cm
     # inside the middle of each of the five bays, aimed into the room and down - the sky seen through the glass
-    for (gx, gz) in ((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85)):      # (game axes)
-        LAMPS_IN.append((gx, -gz, 135.2, 0.8, 'spot 0.25 -0.60 0.76 45 80', 'sky'))
-    fb('g_a_wood', (5.80, 0.03, 1.6), (6.85, 0.07, 1.7))                                                # (the pegs' rail, on the entry panels)
+    # (2026-12-21: narrower and steeper - 30 / 64 degrees round an axis 36 degrees off straight down, they were 45 / 80
+    #  round 52 - so the daylight FALLS OFF from the glass toward the entrance instead of filling the flat evenly; the two
+    #  east ones narrower still and turned a little west: a sprite has no shadow, and theirs reached into the bathroom)
+    for k, (gx, gz) in enumerate(((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85))):      # (game axes)
+        LAMPS_IN.append((gx, -gz, 135.2, 0.8, 'spot 0.10 -0.80 0.58 30 64' if k < 3 else 'spot -0.05 -0.80 0.56 28 52', 'sky'))
+    box(A + 'g_a_steel', P(5.80, 0.03, 1.61), P(6.85, 0.05, 1.69))                                       # (the pegs' rail, on the entry panels: black steel)
     ZONES_IN.append(('apt', (x0, ay0, Z0), (x1, f1, APT_TOP), 90.0))
     # ---- the anchors of this floor
     anchor('floor_lift', CORE + 1.6, LIFT_Y[3] + 1.1, FLZ, -1.0, 0.0)

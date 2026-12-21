@@ -275,13 +275,15 @@ The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/to
 
 **Layout.** The zones are unchanged: kitchen in the south-west, living area in the west, dining in the middle, desk at the glass, bed at the east wall, bathroom in the south-east corner with the wardrobe on its north wall. No anchor moved. Keep these areas free of colliders and tall objects:
 
-- The entrance and the walk north from it: ax 3.9 to 5.7 from the door to ay 3.4, and ax 4.2 to 5.4 up to ay 5.2. The entry mat lies here and has no collider.
+- The entrance and the walk north from it: ax 3.9 to 5.7 from the door to ay 3.4, and ax 4.4 to 5.4 up to ay 5.2. The entry mat lies here and has no collider.
 - The window walk: ax 7.4 to 8.6 from ay 2.7 to the glass, and the fourth bay of the glass.
-- Nothing taller than 1.3 m between ax 6.8 and 8.9, ay 0.5 and 3.0. The story's camera looks across it.
+- Nothing taller than 1.3 m between ax 6.8 and 8.9, ay 0.5 and 3.0. The story's camera looks across it. The console on the bathroom block (ax 8.7 to 9.0, ay 0.46 to 1.46) is 0.8 m high and its vase ends at 1.25 m.
 
-**Bathroom.** A real room, 3.2 by 2.8 m with a 2.60 m ceiling, replaces the closed box. Its door is the door kit's `room` leaf in its frame, declared in `tower.doors` with flags 0, so the Use key opens it. It is hinged at the north jamb, swings into the bathroom and parks along the north wall, so it never sweeps the main room. Inside are a walk-in shower with one fixed glass pane, a rain head and a stone bench, a floating vanity with a countertop basin and a mirror, a wall-hung toilet on a tiled ledge, and a towel ladder. The pane is ordinary glass and breaks like any other pane in the game. The doorway is too narrow for the navigation baker's walker, so no NPC goes in and no anchor lies inside.
+**Bathroom.** A real room, 3.2 by 2.8 m with a 2.60 m ceiling, replaces the closed box. Its door is the door kit's `room` leaf, declared in `tower.doors` with flags 0, so the Use key opens it. The leaf is painted the walls' greige (`#b1aa9e`) and hangs in a slim flush casing of the same colour (`g_a_trim`), which `bath33.py` draws; the kit's white moulded frame is not used. The kit has no flush interior leaf, so the leaf keeps its four fields. It is hinged at the north jamb, swings into the bathroom and parks along the north wall, so it never sweeps the main room. Inside are a walk-in shower with one fixed glass pane, a rain head and a stone bench, a floating vanity with a countertop basin and a mirror, a wall-hung toilet on a tiled ledge, a towel ladder and a laundry basket (a collider). The pane has a slim black channel all round and a faint grey tint (`g_b_glass`). The mirror is `g_b_mirror`, a brighter silver than the lifts' chrome, with a lit band let into each side. Its reflection is the engine's chrome reflection and stays soft. A flush line of light runs along the ceiling over the green wall. The pane is ordinary glass and breaks like any other pane in the game. The doorway is too narrow for the navigation baker's walker, so no NPC goes in and no anchor lies inside.
 
-**Floor, walls and ceiling.** The floor is wide oak planks that run toward the glass, each with a small bevel, in three close tones (`g_a_plank`, `g_a_plank2`, `g_a_plank3`). The ceiling has its own material, `g_a_ceil`. A plaster soffit runs along the south wall and carries a line of light. A plaster pelmet along the glass hides the heads of the curtains. Flush veneer panels cover the wall east of the entrance, and one skirting profile runs along the painted walls. The slatted walls behind the television and the bed are plain quads of dark veneer on a black backing, like an acoustic panel.
+**Kitchen.** Remade on 21 December 2026 in the finishing round. The carcasses are near-black (`g_a_steel`). Base units have flat handle-less fronts in the dark veneer under a black finger groove that runs below the worktop. Wall units are greige lacquer (`g_a_lacq`) up to 2.50 m. The fridge is a tall unit behind two lacquered doors with slim black pulls. The island has the worktop's stone on a black body with veneer slats, and black steel stools. Shelf brackets, pegs and trims are black steel; brass is left only on the bedside lamps. The pieces are spread over three files: the carcasses, tops, sink and fridge are in `tower_inside.py`, the fronts, stools, shelves and coffee machine in `floor33.py` (`furnish`), and the tap, bottles, tumblers and extractor in `suite.py` (`suite_details`).
+
+**Floor, walls and ceiling.** The floor is wide oak planks that run toward the glass, each with a small bevel, in three close tones (`g_a_plank`, `g_a_plank2`, `g_a_plank3`). The ceiling has its own material, `g_a_ceil`. A plaster soffit runs along the south wall and carries a line of light. A plaster pelmet along the glass hides the heads of the curtains. Three flush panels of the dark veneer with 5 mm shadow gaps cover the wall east of the entrance; each takes the veneer from another place of the sheet so the grain does not repeat. The entrance casing is the same veneer. One skirting profile runs along the painted walls. The south wall's paint is drawn 4 mm proud of the hall wall's back face: the two lay in one plane up to the hall's ceiling (2.78 m) and left a tone step along the wall. The slatted walls behind the television and the bed are plain quads of dark veneer on a black backing, like an acoustic panel.
 
 **Furniture and decor.** `apt_furniture.py` builds every piece in a frame of its own (`Fr`: a position and a turn), so a chair can stand at any angle. It has a small set of modelling helpers; use them for new pieces instead of plain boxes:
 
@@ -294,13 +296,13 @@ The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/to
 | `shellpad` | a surface with a thickness that rolls off at its border (chair shells, seat pads, towels) |
 | `sheet`, `drape`, `pillow`, `leafblade` | cloth, bedding, cushions and leaves from a height function, with their own smooth normals |
 
-The pieces: a boucle sofa with a chaise, cushions and a throw; a veneer lounge chair with leather pads on a swivel foot; two round low tables with magazines, a mug and a vase; a wall-hung sideboard with reeded fronts under the screen; a round dining table with two upholstered chairs and a dome pendant; a desk on steel sled frames with a task lamp and headphones; a platform bed with a channelled headboard, a draped duvet, pillows and a throw; a wardrobe with three lacquered doors and an open bay of clothes; an entry bench with a jacket and a bag on the pegs; a steel shelf unit with books, vases, boxes and a trailing plant; two large plants and three small ones; four framed prints (landscapes and abstract shapes, no people); an arc lamp over the sofa and three pendants over the island; linen curtains and sheers. Books, magazines and bottles carry no lettering.
+The pieces: a boucle sofa with a chaise and cushions; a veneer lounge chair with leather pads on a swivel foot; two round low tables with magazines, a mug and a vase; a wall-hung sideboard with reeded fronts under the screen; a round dining table with two upholstered chairs and a dome pendant; a desk on steel sled frames with a task lamp and headphones; a platform bed with one headboard of six flat channels, a draped duvet, pillows and a throw; a wardrobe with three lacquered doors with bar pulls, a filler panel to the ceiling and an open bay of clothes; an entry bench with a jacket and a bag on the pegs; a steel shelf unit with books, vases, boxes and a trailing plant; two large plants and three small ones; a slim console with a vase, books and a bowl under a wide coastal print on the bathroom block; six framed prints in all (three over the bed, one on the east wall, the wide one, a small one on the shelf: landscapes and abstract shapes, no people); books, a small plant, a candle and a vase on the window sill, clear of the desk and of the fourth bay; an arc lamp over the sofa and three pendants over the island; linen curtains and sheers. Books, magazines and bottles carry no lettering.
 
 Fabric on texture slot 29 is dark: a tint near 1.6 reads as white linen, 1.3 as ivory, 0.7 as mid grey. The oak on slot 26 is orange: the floor's tint is strongly blue (`0.60 0.68 1.05`) to bring it to a natural oak.
 
-The script prints the triangles each piece added (`APT FURNITURE`) and the total of the set (`APT`). `make_tower.py` stops above 180,000. The set now has 175,700 triangles.
+The script prints the triangles each piece added (`APT FURNITURE`) and the total of the set (`APT`). `make_tower.py` stops above 180,000. The set now has 168,600 triangles.
 
-Colliders changed with the furniture, so rebake the navmesh after any move. The sofa, lounge chair, low tables, sideboard, dining table, desk, bed, night stands, wardrobe, entry bench, shelf unit, arc lamp foot and the two large plants have boxes; chairs at the table and the desk do not.
+Colliders changed with the furniture, so rebake the navmesh after any move. The sofa, lounge chair, low tables, sideboard, dining table, desk, bed, night stands, wardrobe, entry bench, shelf unit, console, arc lamp foot, the two large plants and the bathroom's laundry basket have boxes; chairs at the table and the desk do not.
 
 **Lighting.** Every real lamp in the flat is a spot that makes a pool of light. The room's own glow (`own`, `night room` on `g_a_floor`, `g_a_wall`, `g_a_ceil`) is kept low so the pools read.
 
@@ -309,15 +311,21 @@ Colliders changed with the furniture, so rebake the navmesh after any move. The 
 | entrance | 4.8, 1.0, 3.5 | 0.70 | day and night |
 | kitchen aisle | 1.3, 1.3, 3.5 | 0.75 | day and night |
 | wardrobe front | 10.6, 4.1, 3.5 | 0.65 | day and night |
-| bathroom | 10.3, 1.45, 2.5 | 1.10 | day and night |
-| living corner | 2.2, 4.8, 3.5 | 0.85 | night |
+| bathroom | 10.3, 1.45, 2.5 | 1.00 | day and night |
+| living corner | 2.2, 4.8, 3.5 | 0.85 | day and night |
+| dining table (under the pendant's bulb) | 6.45, 4.35, 2.015 | 0.69 | day and night |
+| bed (toward the pillows) | 11.0, 6.0, 3.5 | 0.50 | day and night |
 | kitchen island | 2.5, 2.2, 2.0 | 0.80 | night |
-| dining table (under the pendant) | 6.45, 4.35, 2.0 | 0.69 | night |
-| sofa (under the arc lamp's dome) | 3.75, 5.6, 1.62 | 0.60 | night |
+| sofa (under the arc lamp's bulb) | 3.75, 5.6, 1.60 | 0.60 | night |
 | desk (under the task lamp's head) | 4.99, desk + 0.41, 1.06 | 0.50 | night |
-| bed (toward the pillows) | 11.0, 6.0, 3.5 | 0.50 | night |
 
-Fourteen `wash` sprites add soft light without shadows: three on the soffit, four on the slatted walls, two under the kitchen cabinets, two at the bedside lamps (aimed at the headboard wall and the night stand), two in the bathroom and one down the west curtain. A sprite shines through walls, so aim a new one up, down or at an outer wall. The five `sky` sprites at the glass are unchanged. Lamp domes carry a small lit disc (`g_a_lampw`, night only), and the bedside shades are `g_a_shade`, which glows at night.
+The living corner, dining and bed pools are on by day too, so the table, chairs, sofa and bed cast shadows by day. Daylight itself comes from the five `sky` sprites at the glass, which have no shadows.
+
+Fourteen `wash` sprites add soft light without shadows: three on the soffit, four on the slatted walls, two under the kitchen cabinets, two at the bedside lamps (aimed at the headboard wall and the night stand), two in the bathroom and one down the west curtain. A sprite shines through walls, so aim a new one up, down or at an outer wall. The two in the bathroom (one grazes the green wall, one washes the floor from under the vanity) are narrow and aimed north of straight down, because the corridor lies behind the bathroom's south wall.
+
+The five `sky` sprites at the glass are narrower and steeper than before: 30/64 degrees round an axis 36 degrees off straight down (they were 45/80 round 52). Daylight now falls off from the glass toward the entrance instead of filling the flat evenly. The two east ones are narrower still (28/52) and turned a little west, so little of their light reaches the bathroom, which has no window. A little still does.
+
+Every dome and shade is lined with `g_a_shade`, which glows warm at night, and holds a lit bulb that shows under its rim: `g_a_lampw` (night only) in the arc lamp, the island pendants and the desk lamp, `g_l_ceil` (day too) in the dining pendant. A real lamp must hang below its bulb, or the bulb shades it.
 
 **Materials.** The new rows are in `place.pkg` under the comment "the flat made over". They use existing texture slots and material ids only. `g_b_*` rows belong to the bathroom.
 
@@ -336,6 +344,19 @@ For pictures in the game, start with `VIBE_HOME=tower` and give `VIBE_TEST_VIEWS
 Measured on 21 December 2026 on the RTX 4080 at 1280 by 720 with the owner's settings, the same five views before and after: `deferred_lighting_main` 0.91 to 1.05 ms before and 0.85 to 0.96 ms after by day, 1.28 to 1.59 ms before and 1.27 to 1.52 ms after at night. `light_vis` did not change (0.16 to 0.36 ms). The `apt` set went from 164,000 to 172,500 triangles.
 
 After the furniture round, same day, same views: `deferred_lighting_main` 0.86 to 0.99 ms by day and 1.25 to 1.51 ms at night; `light_vis` 0.17 to 0.28 ms by day and 0.25 to 0.38 ms at night. The flat has ten real lamps (four by day), fourteen `wash` sprites and 175,700 triangles.
+
+After the finishing round, same day, same views, mean of the last twelve `gpu-passes` lines of each view: `deferred_lighting_main` 0.88 to 0.99 ms by day (0.91 to 1.05 before the makeover) and 1.23 to 1.52 ms at night (1.34 to 1.55 before); `light_vis` 0.17 to 0.29 ms by day (0.17 to 0.25 before) and 0.25 to 0.42 ms at night (0.26 to 0.36 before). The largest rise is 0.07 ms (`light_vis`, the view over the bed at night). The flat has ten real lamps (seven by day), fourteen `wash` sprites, five `sky` sprites and 168,600 triangles.
+
+Checked in the game in the finishing round:
+
+- The player's own Use key opens the bathroom door and he walks through the doorway to the far wall. Recipe: no `VIBE_HOME` and no camera hold, the settings' pose at 1717.2, 199.0, 4080.0 with yaw 1.5708, then `VIBE_TEST_DOOR=look VIBE_TEST_DOOR_AT=3 VIBE_TEST_WALK=walk`; the log's `[walk]` lines end at x 1721.2.
+- The open leaf stands at 90 degrees, 12 cm off the bathroom's north wall.
+- The intro's two flat scenes play as before: `VIBE_STORY=intro VIBE_STORY_AT=87 VIBE_STORY_SHOTS=89.6,91.4,93.5,96.6`.
+- The corridor floor behind the bathroom shows no light patch at night.
+
+`tower_far.mesh` was not made again in this round. It still holds the old flat's furniture, which nobody can see from the far model's distance of over a kilometre. Run `vibe_placepack` on the tower when its outside changes.
+
+In world coordinates the flat's frame is x = 1709.0 + ax, z = 4082.2 - ay, and the floor is at y 199.0.
 
 ## Doors, asphalt on a mesh, feet on the drawn land (2026-12-04)
 

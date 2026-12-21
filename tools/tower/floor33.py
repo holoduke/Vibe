@@ -71,7 +71,8 @@ def rug(A, P, x0, y0, x1, y1, g='g_a_rug', band='g_a_rug2', h=0.012):
 
 
 def furnish(A, P, fb, soft, desk, door, width):
-    brass, oak, ink = 'g_t_brass', 'g_a_wood', 'g_a_dark'
+    brass, oak, ink = 'g_t_brass', 'g_a_veneer', 'g_a_dark'
+    iron = 'g_a_steel'                                                # (black steel: the kitchen's and the entry's metal - it was brass)
     cream, teal, clay = 'g_a_pot', 'g_glaze', 'g_a_art1'
     def rod(g, a, b, r, end=None, n=18):
         cyl(A+g, P(*a), P(*b), r, n, r1=end)
@@ -102,18 +103,20 @@ def furnish(A, P, fb, soft, desk, door, width):
                 return (x+.038+.03*math.sin(t),y,z+.045+.026*math.cos(t))
             rod(g,handle(i),handle(i+1),.005,n=10)
 
-    # Recessed plinths, framed drawer banks, ribbed island and a lit tile wall.
-    fb(ink,(.12,.12,.003),(3.43,.58,.1))
-    fb(ink,(.12,.58,.003),(.58,2.55,.1))
+    # THE KITCHEN'S FRONTS (2026-12-21): flat and handle-less. Base units in the dark veneer under a black finger
+    # groove that runs below the worktop; wall units in greige lacquer up to 2.50 m, opened from their lower edge.
+    fb(iron,(.12,.12,.003),(3.43,.58,.1))
+    fb(iron,(.12,.58,.003),(.58,2.55,.1))
     for a,b in ((.67,1.4),(2.2,2.62),(2.62,3.49)):
-        levels = (.12,.39,.66,.87) if b <= 2.62 else (.12,.87)
+        levels = (.12,.37,.60,.84) if b <= 2.62 else (.12,.84)
         for lo,hi in zip(levels, levels[1:]):
-            fb('g_a_veneer',(a+.006,.65,lo),(b-.006,.676,hi-.008))
-            fb(brass,((a+b)/2-.09,.676,hi-.062),((a+b)/2+.09,.699,hi-.051))
+            fb('g_a_veneer',(a+.003,.65,lo),(b-.003,.672,hi-.006))
+    box(A+'g_black',P(.67,.65,.836),P(3.49,.664,.88))
+    fb('g_a_veneer',(3.5,.05,.1),(3.522,.672,.88))                    # (the run's end panel)
     for i in range(6):
         x = .06+i*.573
-        fb(oak,(x,.4,1.505),(x+.565,.423,2.19))
-        fb(brass,(x+.035,.423,1.536),(x+.53,.436,1.546))
+        fb('g_a_lacq',(x,.4,1.505),(x+.569,.422,2.495))
+    fb('g_a_lacq',(3.5,.05,1.5),(3.522,.422,2.5))
     # (the stone slab behind the worktop, z 0.92 .. 1.50, is the splashback: the teal mosaic that lay on it is gone)
     for a,b in ((.4,1.4),(2.2,3.48)):
         fb('g_h_cove',(a,.34,1.485),(b,.36,1.5))
@@ -124,29 +127,29 @@ def furnish(A, P, fb, soft, desk, door, width):
     for i in range(31):
         x = 1.815+i*.045
         fb(oak,(x,2.45,.09),(x+.026,2.462,.89))
-    fb(brass,(1.8,2.45,.067),(3.2,2.466,.081))
+    fb(iron,(1.8,2.45,.067),(3.2,2.466,.081))
     for x in (2.1,2.9):
-        arc(brass,x,2.95,.23,.145,.145,0,TAU,.009,14)
-        rod(brass,(x,2.95,.23),(x,2.805,.23),.009)
+        arc(iron,x,2.95,.23,.145,.145,0,TAU,.008,8)
+        rod(iron,(x,2.95,.23),(x,2.805,.23),.008)
         disc(ink,x,2.95,.59,.04,.034,.165)
         soft('g_t_leather',(x-.19,2.76,.62),(x+.19,3.14,.705),puff=.008)
         for side in (-.15,.15):
-            rod(brass,(x+side,3.08,.61),(x+side,3.14,.86),.012)
+            rod(iron,(x+side,3.08,.61),(x+side,3.14,.86),.010)
         soft('g_t_leather',(x-.19,3.10,.78),(x+.19,3.17,.92),lean=(0,.025))
     # Coffee station and open shelves on the return.
     fb(ink,(.1,1.72,.92),(.49,2.18,.97))
     fb('g_metal',(.1,1.72,.97),(.25,2.18,1.28))
     fb(ink,(.14,1.72,1.18),(.45,2.18,1.30))
     for y in (1.84,2.06):
-        disc(brass,.35,y,1.13,.043,.05)
+        disc('g_metal',.35,y,1.13,.043,.05)
         rod('g_metal',(.45,y,1.24),(.473,y,1.24),.029)
         cup(.35,y,.97,cream)
     for z in (1.53,1.94):
         fb(oak,(.005,.68,z),(.287,2.54,z+.035))
         for y in (.78,2.43):
-            fb(brass,(.005,y,z-.13),(.017,y+.026,z))
-            rod(brass,(.015,y,z-.12),(.23,y,z),.008)
-        for i,g in enumerate((cream,teal,cream,clay)):
+            fb(iron,(.005,y,z-.13),(.017,y+.026,z))
+            rod(iron,(.015,y,z-.12),(.23,y,z),.007)
+        for i,g in enumerate((cream,'g_a_planter',cream,'g_a_throw')):
             y = .88+i*.213
             h = (.17,.23,.19,.15)[i]
             disc(g,.145,y,z+.035,.079,h)
@@ -159,7 +162,7 @@ def furnish(A, P, fb, soft, desk, door, width):
         a = i*2.4
         tip = (6.45+.124*math.cos(a),4.35+.123*math.sin(a),1.20+.066*math.sin(3*a))
         rod('g_plant_d',(6.45,4.35,.976),tip,.003,n=5)
-        ball(A+brass,P(*tip),.014,seg=12,rings=6)
+        ball(A+'g_a_art3',P(*tip),.014,seg=8,rings=5)
         for j in range(8):
             t = a+j*TAU/8
             def petal(u,v):
@@ -186,7 +189,7 @@ def furnish(A, P, fb, soft, desk, door, width):
             quad2(A+'g_a_veneer',P(b,y,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(b,y,3.19))
             quad2(A+'g_a_veneer',P(a,y,.015),P(b,y,.015),P(b,y,3.19),P(a,y,3.19))
             quad2(A+'g_a_veneer',P(a,y+.061,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(a,y+.061,3.19))
-        fb(brass,(x,start,3.19),(x+sign*.105,start+count*.08,3.22))
+        fb(iron,(x,start,3.19),(x+sign*.105,start+count*.08,3.22))
         fb('g_h_cove',(x+sign*.07,start,3.22),(x+sign*.095,start+count*.08,3.235))
         for y in (start+.62,start+count*.08-.62):
             LAMPS_IN.append(P(x+sign*.15,y,3.27)+(.23,f'spot {sign*.45} 0.9 0 55 80','wash'))
@@ -209,15 +212,20 @@ def furnish(A, P, fb, soft, desk, door, width):
     for x in (door-.96,door+.875):
         fb('g_a_veneer',(x,0,.003),(x+.085,.054,2.28))
     fb('g_a_veneer',(door-.96,0,2.18),(door+.96,.054,2.28))
-    # THE ENTRY WALL east of the door (2026-12-21): full-height flush panels of pale veneer in two modules with
-    # shadow gaps, up to the soffit; the hat pegs and their rail stand on them.
-    pw = (6.90-(door+.96))/2
-    for k in range(2):
+    # THE ENTRY WALL east of the door (2026-12-21): full-height flush panels of the slat walls' dark veneer in three
+    # modules with 5 mm shadow gaps, up to the soffit; the hat pegs and their steel rail stand on them. (They were two
+    # sheets of pale veneer: the texture's repeat showed and the tone was the old orange.) Each module takes the
+    # veneer from another place of the sheet.
+    pw = (6.90-(door+.96))/3
+    for k in range(3):
         a = door+.96+k*pw
-        box(A+'g_a_panel',P(a+.003,.0,.02),P(a+pw-.003,.03,3.30))
+        xa, xb = a+.0025, a+pw-.0025
+        quv(A+'g_a_veneer',[P(xb,.03,.02),P(xa,.03,.02),P(xa,.03,3.30),P(xb,.03,3.30)],[(.37*k+u,.53*k+v) for (u,v) in ((pw,.02),(0,.02),(0,3.30),(pw,3.30))],(0,1,0))
+        for xx in (a+.0025,a+pw-.0025):
+            quad2(A+'g_a_veneer',P(xx,.012,.02),P(xx,.03,.02),P(xx,.03,3.30),P(xx,.012,3.30))
     box(A+'g_black',P(door+.96,.0,.0),P(6.90,.012,3.30))
     for x in (5.91,6.14,6.37,6.60):
-        rod(brass,(x,.03,1.637),(x,.145,1.69),.012,.022)
+        rod(iron,(x,.03,1.637),(x,.145,1.69),.012,.022)
     # ONE SKIRTING PROFILE: 70 mm high, 12 mm proud, wherever a painted wall meets the floor.
     def skirt(a,b):
         box(A+'g_a_veneer',P(min(a[0],b[0]),min(a[1],b[1]),.003),P(max(a[0],b[0]),max(a[1],b[1]),.073))

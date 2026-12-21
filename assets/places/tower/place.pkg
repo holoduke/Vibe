@@ -104,7 +104,7 @@ material g_a_cushion      29 1.05 0.50 0.22 tile 0.3
 material g_a_cushion2     29 0.26 0.48 0.47 tile 0.3
 material g_a_throw        29 0.95 0.80 0.60 tile 0.3
 material g_a_rug2         29 0.34 0.28 0.24 tile 0.6
-material g_a_curtain      29 1.45 1.40 1.30 tile 0.35
+material g_a_curtain      29 1.30 1.20 1.04 tile 0.35
 material g_a_pot         -1 0.62 0.60 0.56
 material g_plant         -1 0.075 0.23 0.060
 material g_plant_d       -1 0.040 0.135 0.045
@@ -121,12 +121,11 @@ material g_a_ceil        48 0.93 0.92 0.90 tile 2.0 own 0.04 0.038 0.034 night r
 material g_a_plank        26 0.60 0.68 1.05 tile 1.6
 material g_a_plank2       26 0.65 0.73 1.12 tile 1.6
 material g_a_plank3       26 0.55 0.63 0.98 tile 1.6
-material g_a_panel       52 1.05 0.96 0.84 tile 1.2
 material g_a_veneer      52 0.36 0.26 0.18 tile 1.0
 material g_a_boucle       29 1.30 1.24 1.12 tile 0.30
 material g_a_leather     50 0.36 0.19 0.09 tile 0.8
 material g_a_stone       27 0.20 0.20 0.21 tile 1.6
-material g_a_lacq         -1 0.36 0.34 0.31
+material g_a_lacq         -1 0.46 0.42 0.36
 material g_a_steel       -1 0.022 0.022 0.025
 material g_a_screen      -1 0.010 0.011 0.013
 material g_a_sheer        29 1.75 1.75 1.72 tile 0.25
@@ -134,14 +133,19 @@ material g_a_jacket      29 0.10 0.12 0.10 tile 0.4
 material g_a_planter     -1 0.11 0.11 0.115
 material g_b_tile        27 0.78 0.74 0.68 tile 1.2
 material g_b_grout       -1 0.30 0.29 0.27
-material g_b_green       42 0.10 0.22 0.17 tile 0.6
+material g_b_green       42 0.13 0.30 0.23 tile 0.6
 material g_b_ceil        48 0.92 0.90 0.86 tile 2.0 own 0.03 0.028 0.025
 material g_b_white       27 1.50 1.50 1.48 tile 0.4
 material g_b_towel       29 0.95 0.94 0.90 tile 0.12
 material g_b_towel2      29 0.60 0.55 0.48 tile 0.12
 # (the furniture round, same day: the dining chairs' and the bed cushions' grey linen)
 material g_a_chair        29 0.66 0.64 0.60 tile 0.3
-# (the bedside lamps' pleated shades: warm and lit at night only)
+# (the finishing round, same day: the bathroom door's flush casing in the leaf's paint (tower.doors #b1aa9e); the
+#  bathroom mirror, a brighter silver than the lifts' chrome; the shower pane, a faint grey tint so that it reads as glass)
+material g_a_trim         -1 0.45 0.41 0.35
+material g_b_mirror       -4 0.93 0.94 0.95
+material g_b_glass        -3 0.052 0.062 0.064
+# (the bedside lamps' pleated shades and the lining of every dome and shade: warm, lit at night only)
 material g_a_shade       -1 0.92 0.84 0.70 own 0.25 0.22 0.17 night room 1.25 0.92 0.50
 # (floor 33's hall and corridor in detail, 2026-12-13 "tower3": tower_inside.py corridor_detail - oak wainscot and trim, the
 #  runner and its border, the cove's line of light, the sconces' shades, the extinguisher's red, the exit sign)

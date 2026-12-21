@@ -148,14 +148,14 @@ def suite_details(A,P,fb,desk,shell,smx,smy,SB):
         fb(oak,(2.305,y,.94),(2.615,y+.004,.941))
     for i in range(2):
         ball(A+'g_a_art3',P(2.40+i*.107,.29+i*.068,.979),.04,sx=1.18,seg=22,rings=12)
-    for i,g in enumerate(('g_glaze','g_t_leather','g_glaze')):
+    for i,g in enumerate(('g_a_planter','g_glaze','g_a_planter')):
         x,y = 3.39,.169+i*.16
         h = .22+.038*(i%2)
         sculpt(A+g,[(P(0,0,.92+z)[2],circ(r,12)) for z,r in
                     ((0,.048),(.01,.055),(h-.025,.055),(h,.053),(h+.023,.021),
                      (h+.035,.018),(h+.105,.018))],at=P(x,y)[:2],level=1)
         ring('g_a_canvas',x,y,.971,.056,.076,.056)
-        ring(brass,x,y,1.015+h,.021,.036,.021)
+        ring('g_a_steel',x,y,1.015+h,.021,.036,.021)
     # Kettle handle and spout, oven rail, extractor baffles and island trim.
     sweep(ink,[(.35,1.25+.102*math.cos(t),1.044+.175*math.sin(t))
                for t in (math.pi*i/22 for i in range(23))],.012,(1,0,0))
@@ -169,12 +169,10 @@ def suite_details(A,P,fb,desk,shell,smx,smy,SB):
         fb(ink,(x,.096,1.416),(x+.014,.433,1.42))
     for x in (1.46,2.14):
         ring('g_a_lampw',x,.46,1.415,.025,.005,.025)
-    # Glassware on the island with flared stems and a lip.
-    for x in (2.86,3.08):
-        for z,r,h,r2 in ((.96,.053,.006,.049),(.966,.009,.099,.005),
-                         (1.065,.009,.036,.047),(1.101,.047,.061,.041)):
-            ring('g_glaze',x,2.22,z,r,h,r2)
-        ring(brass,x,2.22,1.162,.042,.003,.042)
+    # Two plain tumblers on the island (12 cm; they were tall goblets with gold rims).
+    for x,y in ((2.93,2.16),(3.04,2.29)):
+        ring('g_a_pot',x,y,.94,.031,.12,.036,20)
+        ring('g_a_planter',x,y,1.06,.031,.001,.031,20)
     # Rounded work chair arms, brass pivots and a leather spine.
     for sign in (-1,1):
         x = 5.42+sign*.252
@@ -189,7 +187,7 @@ def suite_details(A,P,fb,desk,shell,smx,smy,SB):
         shell('g_t_marble',(11.765,y-.262,.505),(12.33,y+.262,.538),.035,.007)
         for z in (.17,.33):
             shell(oak,(11.77,y-.235,z),(11.799,y+.235,z+.149),.012,.004)
-            rod(brass,(11.77,y,z+.08),(11.727,y,z+.08),.018)
+            rod('g_a_steel',(11.77,y,z+.08),(11.745,y,z+.08),.012)
         ring(brass,12.05,y,.538,.109,.024,.094)
         ring(brass,12.05,y,.562,.014,.444,.014)
         ring('g_a_lampw',12.05,y,.827,.103,.155,.077)

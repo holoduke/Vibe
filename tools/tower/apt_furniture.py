@@ -223,14 +223,15 @@ def drape(g, F, x0, x1, y0, y1, top, R, hang, nu, nv, ridge=None, wave=0.010, se
         dx, dy = px - qx, py - qy
         s = math.hypot(dx, dy)
         z = top
-        smax = max(hang) + 0.01
         if ridge:
             d_in = min(px - ax0, ax1 - px, py - ay0, ay1 - py)
             f = min(max((d_in + R) / 0.16, 0.0), 1.0); f = f * f * (3.0 - 2.0 * f)
             z += ridge(qx, qy) * f
         if s < 1e-9: return Vector((px, py, z))
         ox, oy = dx / s, dy / s
-        s = min(s, smax)                                      # (a corner hangs a little lower than the sides, not to a point)
+        if abs(dx) > 1e-9 and abs(dy) > 1e-9:                 # (AT A CORNER the cloth's square corner is drawn in to a round hem, level
+            hx_, hy_ = hang[0] if dx < 0 else hang[1], hang[2] if dy < 0 else hang[3]      # with the sides' hems: it hung to a point. Scaled, never
+            s *= (hx_ * ox * ox + hy_ * oy * oy) / max(min(hx_ / abs(ox), hy_ / abs(oy)), 1e-6)   # clamped - a clamp left a patch without a slope, its normals up)
         if s < R * TAU / 4: hh = R * math.sin(s / R); drop = R * (1.0 - math.cos(s / R))
         else: hh = R; drop = R + (s - R * TAU / 4)
         k = wave * min(1.0, max(0.0, s - R) / 0.14) * (1.0 - min(1.0, 4.0 * abs(ox * oy)))
@@ -250,20 +251,21 @@ def leafblade(g, F, L, W, droop=0.25, cup=0.2, nu=6, nv=4, point=0.6):
     sheet(g, F, fn, nu, nv, double=True)
 
 
-def hung_towel(g, F, w, front, rear, R=0.018, T=0.014, seed=0.0):
+def hung_towel(g, F, w, front, rear, R=0.022, T=0.024, seed=0.0):
     """A towel folded over a bar: the bar runs along the frame's x through its origin, the towel hangs `front` metres
     down the -y side and `rear` down the +y side, with a few soft folds and a thick rolled edge."""
     total = rear + math.pi * R + front
     def fn(u, v):
         s = total * v
         x = w * (u - 0.5)
-        k = 0.004 * (math.sin(u * 9.0 + seed) + 0.6 * math.sin(u * 17.0 + 2.0 * seed))
+        k = 0.010 * (math.sin(u * 9.0 + seed) + 0.6 * math.sin(u * 17.0 + 2.0 * seed))
+        hem = 0.012 * math.sin(u * 5.0 + seed) + 0.007 * math.sin(u * 13.0 + 3.0 * seed)      # (the hems are not level)
         if s < rear: y, z, grow = R, -(rear - s), (rear - s) / max(rear, 1e-3)
         elif s < rear + math.pi * R:
             a = (s - rear) / R; y, z, grow = R * math.cos(a), R * math.sin(a), 0.0
         else: d = s - rear - math.pi * R; y, z, grow = -R, -d, d / max(front, 1e-3)
-        return Vector((x * (1.0 - 0.03 * grow), y + (k * grow if y > 0 else -k * grow), z))
-    shellpad(g, F, fn, w, total, T, 10, 22)
+        return Vector((x * (1.0 - 0.03 * grow), y + (k * grow if y > 0 else -k * grow), z - hem * grow * grow))
+    shellpad(g, F, fn, w, total, T, 12, 22)
 
 
 def apt_furniture(A, P, soft, dyy, W, x0w):
@@ -309,7 +311,8 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
         tub(A + g, F, [(r * 0.97 + 0.028 * math.sin(t), 0.0, h * 0.5 + 0.03 * math.cos(t)) for t in (math.pi * k / 8 for k in range(9))], 0.005, 6)
     def shoe(F, g, sole='g_a_canvas'):
         """A low leather shoe pointing along the frame's +x: a pale sole, an upper that rises to the ankle's opening."""
-        rbx(A + sole, F, (-0.13, -0.045, 0.0), (0.14, 0.045, 0.018), 0.008, 1)
+        rbx(A + sole, F, (-0.13, -0.045, 0.0), (0.14, 0.045, 0.014), 0.006, 1)
+        bxf(A + 'g_black', F, (-0.128, -0.0455, 0.0), (0.138, 0.0455, 0.004))                            # (the sole's dark tread line)
         def ring(x, hw, z, z0=0.016): return [(x, -hw, z0), (x, -hw * 0.9, z0 + (z - z0) * 0.7), (x, -hw * 0.4, z), (x, hw * 0.4, z), (x, hw * 0.9, z0 + (z - z0) * 0.7), (x, hw, z0)]
         cage(A + g, F, [ring(-0.128, 0.030, 0.07), ring(-0.10, 0.042, 0.085), ring(-0.03, 0.044, 0.075), ring(0.04, 0.045, 0.06), ring(0.10, 0.040, 0.045), ring(0.136, 0.022, 0.03)], 1)
     def garment(F, L, g, wide=0.21, thick=0.045, sleeve=True):
@@ -392,19 +395,7 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     pillow(A + 'g_a_cushion', fr(3.80, 4.02, 0.635, 0.18, math.radians(-68)), 0.44, 0.44, 0.15)
     pillow(A + 'g_a_cushion2', fr(3.79, 5.66, 0.635, -0.22, math.radians(-66)), 0.44, 0.44, 0.15)
     pillow(A + 'g_a_linen', fr(3.72, 5.36, 0.60, 0.10, math.radians(-58)), 0.30, 0.50, 0.12)
-    def throw_fn(u, v):                                                                                # a throw over the arm, one end on the seat
-        x = 3.42 + 0.50 * u
-        s = -0.34 + 0.86 * v                                  # (arc length across the arm: from its outer side, over the top, down to the seat)
-        R = 0.082; cy, cz = 3.672, 0.530
-        if s < 0.0: y, z, ny, nz = cy - R, cz + s, -1.0, 0.0
-        elif s < math.pi * R:
-            a = s / R; y, z, ny, nz = cy - R * math.cos(a), cz + R * math.sin(a), -math.cos(a), math.sin(a)
-        else:
-            d = s - math.pi * R; drop = min(d, 0.075); y, z, ny, nz = cy + R + max(0.0, d - 0.075), cz - drop, (1.0 if d < 0.075 else 0.0), (0.0 if d < 0.075 else 1.0)
-        k = 0.004 + 0.007 * abs(v - 0.45) * 2.0
-        wv = k * (math.sin(u * 19.0 + v * 3.0) + 0.5 * math.sin(u * 41.0 - v * 5.0))
-        return Vector((x + 0.012 * math.sin(v * 9.0), y + ny * (0.006 + wv), z + nz * (0.006 + wv) + 0.012 * (u - 0.5) * (1.0 - v)))
-    sheet(A + 'g_a_throw', I, throw_fn, 20, 26, double=True)
+    # (the throw over the arm is gone: a sheet of stepped lumps; the bed has the flat's throw)
     collide(P(3.3, 3.6, 0.0), P(4.3, 6.0, 0.44)); collide(P(2.55, 5.3, 0.0), P(3.3, 6.0, 0.44))
     mark('sofa')
 
@@ -467,7 +458,7 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
             p = [(0.47, y), (0.476, y + pw * 0.28), (0.476, y + pw * 0.72), (0.47, y + pw)]
             for (a, b, n) in ((p[0], p[1], (0.5, -0.87, 0)), (p[1], p[2], (1, 0, 0)), (p[2], p[3], (0.5, 0.87, 0))):
                 qd(ven, (a[0], a[1], 0.225), (b[0], b[1], 0.225), (b[0], b[1], 0.555), (a[0], a[1], 0.555), n)
-    rb('g_black', (0.058, 4.075, 0.80), (0.090, 5.525, 1.62), 0.007, 2)                                # the screen
+    rb('g_a_planter', (0.058, 4.075, 0.80), (0.090, 5.525, 1.62), 0.007, 2)                            # the screen: a dark grey housing, a black pane
     qd('g_a_screen', (0.0905, 4.083, 0.808), (0.0905, 5.517, 0.808), (0.0905, 5.517, 1.612), (0.0905, 4.083, 1.612), (1, 0, 0))
     for y in (3.94, 5.66):                                                                             # the speakers
         rb(steel, (0.14, y - 0.085, 0.58), (0.36, y + 0.085, 0.86), 0.012, 2)
@@ -495,12 +486,14 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     dining_chair(TXc, 3.50, math.pi); dining_chair(TXc, 5.20, 0.0)
     # the pendant: one spun dome of black steel, pale inside, a lit disc up in it; a cord to a cup on the ceiling
     lt(steel, [(0.275, 2.05), (0.272, 2.10), (0.245, 2.17), (0.175, 2.235), (0.08, 2.268), (0.02, 2.275), (0.02, 2.275), (0.02, 2.31), (0.0, 2.31)], (TXc, TYc, 0.0), 36)
-    lt('g_a_canvas', [(0.02, 2.266), (0.08, 2.259), (0.172, 2.227), (0.24, 2.165), (0.266, 2.10), (0.269, 2.05), (0.269, 2.05), (0.275, 2.05)], (TXc, TYc, 0.0), 36)
-    lt('g_a_lampw', [(0.0, 2.215), (0.085, 2.215)], (TXc, TYc, 0.0), 24)
-    lt('g_a_canvas', [(0.085, 2.215), (0.09, 2.25)], (TXc, TYc, 0.0), 24)
+    # (every dome and shade is lined with `g_a_shade`, which glows warm at night, and holds a lit bulb one can see from
+    #  the room: the fittings were dark objects with light round them)
+    lt('g_a_shade', [(0.02, 2.266), (0.08, 2.259), (0.172, 2.227), (0.24, 2.165), (0.266, 2.10), (0.269, 2.05), (0.269, 2.05), (0.275, 2.05)], (TXc, TYc, 0.0), 36)
+    lt(steel, [(0.0, 2.268), (0.022, 2.268), (0.022, 2.268), (0.020, 2.13), (0.0, 2.13)], (TXc, TYc, 0.0), 10)
+    ball(A + 'g_l_ceil', P(TXc, TYc, 2.085), 0.05, seg=12, rings=8)                                    # (its foot shows under the rim; the real lamp hangs just under it)
     tb(steel, [(TXc, TYc, 2.31), (TXc, TYc, 3.56)], 0.004, 6)
     lt(steel, [(0.0, 3.54), (0.055, 3.545), (0.06, 3.58)], (TXc, TYc, 0.0), 18)
-    LAMPS_IN.append(P(TXc, TYc, 2.0) + (0.69, 'spot 0 -1 0 32 67', 'night'))
+    LAMPS_IN.append(P(TXc, TYc, 2.015) + (0.69, 'spot 0 -1 0 30 58'))                                      # (on by day too: the table and chairs stand in its pool and cast their shadows)
     collide(P(5.9, 3.8, 0.0), P(7.0, 4.9, 0.75))
     mark('dining')
 
@@ -520,8 +513,8 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
         lat(A + steel, aim(q[0], q[1], q[2], (0.7, 0.7, 0.0)), [(0.0, -0.012), (0.016, -0.012), (0.016, -0.012), (0.016, 0.012), (0.016, 0.012), (0.0, 0.012)], 12)
     Fh = aim(hd[0] + ldir.x * 0.025, hd[1] + ldir.y * 0.025, hd[2] + ldir.z * 0.025, -ldir)
     lat(A + steel, Fh, [(0.066, -0.105), (0.056, -0.05), (0.028, -0.005), (0.022, 0.02), (0.022, 0.02), (0.0, 0.024)], 20)
-    lat(A + 'g_a_canvas', Fh, [(0.026, -0.006), (0.053, -0.05), (0.063, -0.105), (0.063, -0.105), (0.066, -0.105)], 20)
-    lat(A + 'g_a_lampw', Fh, [(0.0, -0.045), (0.05, -0.045)], 16)
+    lat(A + 'g_a_shade', Fh, [(0.026, -0.006), (0.053, -0.05), (0.063, -0.105), (0.063, -0.105), (0.066, -0.105)], 20)
+    lat(A + 'g_a_lampw', Fh, [(0.0, -0.10), (0.022, -0.092), (0.03, -0.07), (0.022, -0.048), (0.0, -0.04)], 10)
     lp = Vector(hd) + ldir * 0.16
     LAMPS_IN.append(P(lp.x, lp.y, lp.z) + (0.5, 'spot 0.38 -1 0.38 35 70', 'night'))
     hx_, hy_ = 5.02, dyy + 0.22                                                                         # the headphones on their stand
@@ -550,7 +543,7 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     rb(ven, (10.12, 5.06, 0.20), (E, 6.94, 0.28), 0.008, 2)
     for k in range(6):
         ya = 4.35 + k * 0.55
-        soft('g_a_head', (E - 0.105, ya + 0.003, 0.30), (E, ya + 0.547, 1.40), rc=0.045, puff=0.012)
+        rb('g_a_head', (E - 0.105, ya + 0.004, 0.30), (E, ya + 0.546, 1.40), 0.028, 3)                   # (six flat channels with 8 mm seams and squared tops: ONE board - they were six round-topped pads)
     soft('g_a_linen', (10.17, 5.09, 0.28), (E - 0.10, 6.91, 0.51), rc=0.06, puff=0.01)
     def ridges(x, y):
         d1 = 0.62 * x + 0.78 * y; d2 = 0.85 * x - 0.52 * y
@@ -581,15 +574,18 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     rb(steel, (9.03, 2.92, 0.0), (12.17, 3.46, 0.08), 0.003, 1)
     rb(steel, (9.82, 2.90, 0.08), (12.18, 3.478, 2.50), 0.003, 1)
     rb('g_a_lacq', (9.0, 2.90, 2.50), (12.2, 3.50, 2.55), 0.004, 1); rb('g_a_lacq', (12.18, 2.90, 0.08), (12.2, 3.50, 2.50), 0.003, 1)
+    rb('g_a_lacq', (9.0, 2.90, 2.556), (12.2, 3.488, 3.58), 0.003, 1)                                    # (a filler panel to the ceiling, 12 mm back: a shadow line, no gap)
     for k in range(3):
         xa = 9.80 + k * 0.80
         rb('g_a_lacq', (xa + 0.0015, 3.478, 0.085), (xa + 0.7985, 3.498, 2.495), 0.003, 1)
-        bx('g_black', (xa + 0.012, 3.498, 0.085), (xa + 0.036, 3.4995, 2.495))
+        px_ = xa + (0.05 if k != 1 else 0.732)                                                           # (bar pulls 18 mm thick, standing off the door)
+        rb(steel, (px_, 3.516, 0.92), (px_ + 0.018, 3.534, 1.58), 0.004, 1)
+        for z_ in (0.98, 1.50): bx(steel, (px_ + 0.004, 3.498, z_), (px_ + 0.014, 3.517, z_ + 0.012))
     for (a, b) in (((9.0, 2.90, 0.08), (9.02, 3.50, 2.50)), ((9.78, 2.90, 0.08), (9.80, 3.50, 2.50)), ((9.02, 2.90, 0.08), (9.78, 2.915, 2.50)), ((9.02, 2.915, 0.08), (9.78, 3.49, 0.10)),
                    ((9.02, 2.915, 0.46), (9.78, 3.47, 0.48)), ((9.02, 2.915, 2.08), (9.78, 3.47, 2.10))):
         rb(ven, a, b, 0.003, 1)
     tb('g_metal', [(9.02, 3.20, 1.96), (9.78, 3.20, 1.96)], 0.011, 10)
-    for (xx, g_, L_, sl_) in ((9.14, 'g_a_linen', 0.74, True), (9.27, 'g_a_cushion2', 0.76, True), (9.41, 'g_a_canvas', 0.72, True), (9.60, 'g_a_jacket', 0.86, True)):
+    for (xx, g_, L_, sl_) in ((9.14, 'g_a_head', 0.74, True), (9.27, 'g_a_cushion2', 0.76, True), (9.41, 'g_a_chair', 0.72, True), (9.60, 'g_a_jacket', 0.86, True)):
         Fg = fr(xx, 3.20, 1.905, math.radians(90 + rnd.uniform(-5, 5)))
         hanger(Fg); garment(Fg, L_, g_, 0.20, 0.04 if g_ != 'g_a_jacket' else 0.055, sl_)
     for k, g_ in enumerate(('g_a_throw', 'g_a_cushion', 'g_a_head')):                                    # folded knitwear
@@ -597,9 +593,9 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     sb('g_a_linen', (9.46, 2.97, 0.48), (9.74, 3.38, 0.60), 0.03, 0.006, level=1); sb('g_a_linen', (9.46, 2.97, 0.61), (9.74, 3.38, 0.72), 0.03, 0.006, level=1)
     rb('g_a_throw', (9.08, 2.96, 2.10), (9.44, 3.42, 2.34), 0.01, 1); bx(leather, (9.22, 3.42, 2.19), (9.30, 3.423, 2.25))
     rb('g_a_rug2', (9.48, 2.96, 2.10), (9.74, 3.40, 2.28), 0.01, 1)
-    for (xx, yaw_) in ((9.20, 0.0), (9.33, 0.04)): shoe(fr(xx, 3.22, 0.10, math.radians(90) + yaw_), leather)
-    for (xx, yaw_) in ((9.55, -0.03), (9.67, 0.02)): shoe(fr(xx, 3.24, 0.10, math.radians(90) + yaw_), 'g_a_canvas', 'g_a_throw')
-    collide(P(9.0, 2.9, 0.0), P(12.2, 3.5, 2.55))
+    for (xx, yaw_) in ((9.20, 0.0), (9.33, 0.04)): shoe(fr(xx, 3.22, 0.10, math.radians(90) + yaw_), leather, 'g_a_rug2')
+    for (xx, yaw_) in ((9.55, -0.03), (9.67, 0.02)): shoe(fr(xx, 3.24, 0.10, math.radians(90) + yaw_), 'g_a_chair', 'g_a_throw')
+    collide(P(9.0, 2.9, 0.0), P(12.2, 3.5, 3.58))
     mark('wardrobe')
 
     # ------------------------------------------------------------------ THE ENTRY: a bench, a jacket and a bag on the pegs
@@ -608,7 +604,7 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
         for yy in (0.05, 0.362): rb(steel, (xx - 0.012, yy, 0.0), (xx + 0.012, yy + 0.008, 0.40), 0.003, 1)
     for k in range(6): rb(ven, (5.85, 0.032 + k * 0.061, 0.40), (6.85, 0.084 + k * 0.061, 0.425), 0.004, 1)
     shellpad(A + leather, fr(6.13, 0.21, 0.425), lambda u, v: Vector(((2 * u - 1) * 0.26, (2 * v - 1) * 0.165, 0.0)), 0.52, 0.33, 0.07, 10, 6, roll=0.035)
-    shoe(fr(6.52, 0.20, 0.0, math.radians(92)), 'g_a_rug2'); shoe(fr(6.64, 0.21, 0.0, math.radians(86)), 'g_a_rug2')
+    shoe(fr(6.52, 0.20, 0.0, math.radians(92)), leather, 'g_a_rug2'); shoe(fr(6.64, 0.21, 0.0, math.radians(86)), leather, 'g_a_rug2')
     Fj = fr(6.14, 0.105, 1.66, 0.0); garment(Fj, 0.80, 'g_a_jacket', 0.19, 0.05, True)
     tb('g_a_jacket', [(6.14, 0.105, 1.655), (6.14, 0.13, 1.70)], 0.012, 6)                              # (its loop over the peg)
     sb('g_a_throw', (6.46, 0.045, 1.04), (6.74, 0.125, 1.38), 0.03, 0.012, level=1)                     # a canvas tote on the fourth peg
@@ -713,9 +709,43 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     mark('plants')
 
     # ------------------------------------------------------------------ ART (landscapes and abstract fields: no people)
-    for (cy, kind) in ((5.60, 0), (6.40, 1)):                                                           # a pair over the bed
-        framed(Fr(Matrix.Translation(P(E - 0.001, cy, 1.58)) @ Matrix.Rotation(math.radians(90), 4, 'Z')), 0.56, 0.76, arches(kind), 'g_black')
-    framed(Fr(Matrix.Translation(P(9.019, 0.80, 1.28)) @ Matrix.Rotation(math.radians(90), 4, 'Z')), 0.62, 0.84, coast(1), ven, 0.022)      # on the bathroom block
+    for (cy, kind) in ((5.24, 0), (6.0, 2), (6.76, 1)):                                                 # three over the bed, as wide as the bed
+        framed(Fr(Matrix.Translation(P(E - 0.001, cy, 1.56)) @ Matrix.Rotation(math.radians(90), 4, 'Z')), 0.60, 0.86, arches(kind), 'g_black')
+    # on the bathroom block: one wide coastal print over a slim console (a vase of dry stems, books, a bowl)
+    framed(Fr(Matrix.Translation(P(9.019, 0.96, 1.22)) @ Matrix.Rotation(math.radians(90), 4, 'Z')), 1.16, 0.80, coast(1), ven, 0.022)
+    rb(ven, (8.70, 0.46, 0.775), (8.995, 1.46, 0.80), 0.005, 2)
+    for yy in (0.54, 1.38):
+        rb(steel, (8.72, yy - 0.01, 0.0), (8.98, yy + 0.01, 0.010), 0.003, 1); rb(steel, (8.72, yy - 0.01, 0.765), (8.98, yy + 0.01, 0.775), 0.003, 1)
+        for xx in (8.72, 8.97): rb(steel, (xx, yy - 0.01, 0.0), (xx + 0.01, yy + 0.01, 0.775), 0.003, 1)
+    vase(fr(8.85, 0.66, 0.80), 0.24, 0.065, 'g_a_pot', 0.34)
+    for k in range(5):
+        a = k * 2.4 + 0.6; l = 0.14 + 0.04 * (k % 3)
+        tip = (8.85 + 0.07 * math.cos(a) * 0.6, 0.66 + 0.09 * math.sin(a), 1.04 + l)
+        tb('g_a_throw', [(8.85, 0.66, 1.0), (8.85 + 0.4 * (tip[0] - 8.85), 0.66 + 0.4 * (tip[1] - 0.66), 1.04 + 0.55 * l), tip], 0.0022, 5)
+        lt('g_a_art3' if k % 2 else 'g_a_throw', [(0.0, -0.012), (0.006, -0.004), (0.007, 0.012), (0.0, 0.034)], tip, 6)
+    for k, (g_, w_) in enumerate((('g_a_rug2', 0.27), ('g_a_canvas', 0.24))):
+        book_flat(fr(8.74 + 0.01 * k, 0.98 + 0.012 * k, 0.80 + k * 0.03, 0.04 * k), 0.20, w_, 0.03, g_)
+    lt('g_a_planter', [(0.05, 0.0), (0.085, 0.03), (0.09, 0.055), (0.09, 0.055), (0.082, 0.055), (0.07, 0.022), (0.0, 0.014)], (8.85, 1.30, 0.80), 18)
+    collide(P(8.70, 0.46, 0.0), P(9.0, 1.46, 0.80))
+    # on the east wall between the slats and the glass
+    framed(Fr(Matrix.Translation(P(W - 0.002, 8.80, 1.40)) @ Matrix.Rotation(math.radians(90), 4, 'Z')), 0.56, 0.78, arches(3), 'g_black')
+    # ON THE SILL along the glass (the ledge 0.75 m up, 17 cm inside the panes), clear of the desk and of the fourth
+    # bay where he stands: books, a small plant and a candle in the west bays; a vase and books in the east one
+    oy = P(0.0, 0.0, 0.0)[1]
+    def sill(ax, d=0.17): return (ax, fy(x0w + ax, FLZ + 0.75) - oy - d, 0.752)
+    for k, (g_, w_) in enumerate((('g_a_art2', 0.26), ('g_a_throw', 0.24), ('g_a_art1', 0.21))):
+        q = sill(2.95); book_flat(fr(q[0] - 0.12 + 0.01 * k, q[1] - 0.10, q[2] + k * 0.028, 0.32 + 0.06 * k), w_, 0.18, 0.027, g_)
+    q = sill(3.55)
+    lt('g_a_pot', [(0.045, 0.0), (0.06, 0.09), (0.06, 0.09), (0.052, 0.09), (0.0, 0.078)], q, 14)
+    for k in range(12):
+        a = k * 2.4; rr_ = 0.008 + 0.002 * k
+        leafblade(A + ('g_plant' if k % 3 else 'g_plant_d'), Fr(Matrix.Translation(P(q[0] + rr_ * math.cos(a), q[1] + rr_ * math.sin(a), q[2] + 0.09)) @ Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(math.radians(-72 + 3.0 * k), 4, 'Y')), 0.09 + 0.004 * k, 0.04, 0.45, 0.35, 3, 2)
+    q = sill(4.05)
+    lt('g_a_planter', [(0.055, 0.0), (0.06, 0.012), (0.06, 0.012), (0.0, 0.012)], q, 16); lt('g_a_canvas', [(0.034, 0.012), (0.034, 0.095), (0.034, 0.095), (0.0, 0.09)], q, 14)
+    lt('g_black', [(0.0015, 0.09), (0.0015, 0.105), (0.0, 0.105)], q, 4)
+    vase(Fr(Matrix.Translation(P(*sill(11.25)))), 0.25, 0.065, 'g_glaze', 0.34)
+    for k, (g_, w_) in enumerate((('g_a_canvas', 0.25), ('g_a_cushion', 0.22))):
+        q = sill(10.75); book_flat(fr(q[0] - 0.10, q[1] - 0.10 + 0.01 * k, q[2] + k * 0.03, -0.2 + 0.1 * k), w_, 0.17, 0.03, g_)
     mark('art')
 
     # ------------------------------------------------------------------ LAMPS: the arc lamp over the sofa, the island's three pendants
@@ -727,15 +757,16 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     tb(steel, arc_pts, 0.0075, 8)
     tb(steel, [(tx_, ty_, 2.0), (tx_, ty_, 1.925)], 0.004, 6)
     lt(steel, [(0.18, 1.70), (0.178, 1.75), (0.16, 1.82), (0.11, 1.885), (0.05, 1.918), (0.012, 1.925), (0.0, 1.925)], (tx_, ty_, 0.0), 32)
-    lt('g_a_canvas', [(0.012, 1.917), (0.05, 1.91), (0.108, 1.878), (0.156, 1.815), (0.173, 1.75), (0.175, 1.70), (0.175, 1.70), (0.18, 1.70)], (tx_, ty_, 0.0), 32)
-    lt('g_a_lampw', [(0.0, 1.86), (0.06, 1.86)], (tx_, ty_, 0.0), 18)
-    LAMPS_IN.append(P(tx_, ty_, 1.62) + (0.6, 'spot 0 -1 0 50 82', 'night'))
+    lt('g_a_shade', [(0.012, 1.917), (0.05, 1.91), (0.108, 1.878), (0.156, 1.815), (0.173, 1.75), (0.175, 1.70), (0.175, 1.70), (0.18, 1.70)], (tx_, ty_, 0.0), 32)
+    lt(steel, [(0.0, 1.918), (0.018, 1.918), (0.018, 1.918), (0.016, 1.715), (0.0, 1.715)], (tx_, ty_, 0.0), 10)
+    ball(A + 'g_a_lampw', P(tx_, ty_, 1.67), 0.05, seg=12, rings=8)                                    # (half of it under the rim: seen from the room)
+    LAMPS_IN.append(P(tx_, ty_, 1.60) + (0.6, 'spot 0 -1 0 50 82', 'night'))
     collide(P(4.38, 6.28, 0.0), P(4.62, 6.52, 1.0))
     for k in range(3):                                                                                  # over the island: three slim black cylinders, brass inside
         cx_ = 1.95 + k * 0.55
         lt(steel, [(0.045, 2.05), (0.045, 2.33), (0.045, 2.33), (0.006, 2.335), (0.006, 2.36)], (cx_, 2.22, 0.0), 20)
-        lt('g_t_brass', [(0.006, 2.325), (0.041, 2.32), (0.041, 2.05), (0.041, 2.05), (0.045, 2.05)], (cx_, 2.22, 0.0), 20)
-        lt('g_a_lampw', [(0.0, 2.09), (0.041, 2.09)], (cx_, 2.22, 0.0), 16)
+        lt('g_a_shade', [(0.006, 2.325), (0.041, 2.32), (0.041, 2.05), (0.041, 2.05), (0.045, 2.05)], (cx_, 2.22, 0.0), 20)
+        lt('g_a_lampw', [(0.0, 2.058), (0.024, 2.064), (0.032, 2.085), (0.032, 2.11)], (cx_, 2.22, 0.0), 12)
         tb(steel, [(cx_, 2.22, 2.36), (cx_, 2.22, 3.56)], 0.003, 5)
         lt(steel, [(0.0, 3.545), (0.045, 3.548), (0.05, 3.58)], (cx_, 2.22, 0.0), 14)
     mark('lamps')
