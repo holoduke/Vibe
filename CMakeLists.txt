@@ -328,6 +328,10 @@ vibe_dep(recastnavigation
 
 FetchContent_MakeAvailable(glfw glm vk_bootstrap vma Catch2 JoltPhysics imgui stb tinygltf tinyexr miniaudio fastnoiselite enet meshoptimizer ozz recastnavigation)
 include(tools/cmake/detour_tile_cache.cmake)
+# A street can overlap more than 63 separate walkable regions in the
+# apartments above it. This is Recast's temporary region list, independent
+# of the number of compressed layers in a finished navigation tile.
+target_compile_definitions(Recast PRIVATE RC_MAX_LAYERS_DEF=192)
 enable_language(C)
 include(tools/cmake/miniz.cmake)
 add_library(vibe_gltf STATIC ${tinygltf_SOURCE_DIR}/tiny_gltf_v3.c)

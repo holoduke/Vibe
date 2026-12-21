@@ -840,6 +840,32 @@ west junction stands 14 m past its stop line); heath.h keeps the heath off the a
   held by the guard" at the airfield, `airfield:car_park_aisle`'s longest car wait. Eyes: Shoreside's mouth from
   (1716, 88, 2550) yaw 2.356 pitch -0.55; the west ramps were NOT in view from (1050, 76, 1585) yaw 1.571.
 
+## Walking companions
+
+Nearby pedestrians use the existing neighbour list in [social_walk.h](../../src/npc/social_walk.h).
+After observing compatible travel for about a second, a sociable walker who pulls ahead
+can ease off by up to 18 percent. A small allowance for the next step keeps a pair together
+through ordinary stride variation. A projected conflict cancels that preference. Matching a
+companion's pace preserves the route through the next corner.
+
+Walkers leave their shoulders relaxed beside someone moving in parallel. On a closing
+course they can start turning a shoulder up to 0.55 seconds before a close pass.
+The early movement stays below the threshold for a physical bump.
+The nearer shoulder turns inward when a player brushes past. The response eases
+through the centre so a player directly ahead can cause a pause without a sideways lean.
+
+[Walking looks](../../src/npc/walking_pair.h) use both IDs and the local animation clock.
+One walker looks over first. The other can answer with a nod when both have chosen each
+other. Traffic, injury and scripted actions take priority. The gaze layer keeps its usual
+neck limits and leaves the feet on their walking clips.
+
+Commuters facing out of a building take their heading from the first horizontal
+segment of the return path while still behind the door. This keeps the turn
+out of sight and preserves the timing of the walk back to a parked car.
+
+Use `VIBE_NPC_CAM=pair,3.8,14,1.52,1.2` to follow a pair when one forms nearby.
+The `walkpath`, `commute` and `anim` tests cover spacing, departures, timing and foot positions.
+
 ## Pedestrian decisions and simulation budgets
 
 In a local or host game, press **Ctrl+Shift+I** or launch with `VIBE_AI_DEBUG=1` to show the pedestrian radar. It covers 15 metres around the player, with forward up and rings every five metres. Lines trace up to 1.4 seconds of planned motion. Amber marks an interaction, mint a pedestrian with neighbours and grey the remaining people. The panel selects a nearby interaction first. Its white line connects the selected pedestrian to the person influencing the decision. Scores express relative preference, not probabilities. Only the host has the local decision data. The network packet layout is unchanged.
@@ -907,6 +933,27 @@ A delivery can prompt a market when the player is nearby. After dispersal the di
 The local frame controller smooths real frame time. Sustained pressure reduces non-urgent work in two steps. The schedule sweep processes 1,024, 768 or 512 identities per simulation tick and partner searches have limits of 24, 18 or 12. Recovery takes longer than throttling. The radar reports these budgets, tower lights, district closures, deliveries and spectators. Sampled QA flags close body overlaps, implausible position changes and repeated gaps above a solid floor. These alerts are diagnostic hints. They do not reposition people.
 
 Use the [town], [door] and [commute] Catch2 cases. For a graphical check on a compatible Vulkan host, observe the tower before sunset, after the evening arrivals and after midnight. Compare the mesh and distant card while moving away. Check the story apartment and hospital separately. Visit a staffed till and follow a van into the mall. The commuter fixture tests the supply handoff on a synthetic road loop.
+
+### Shoreside front gardens and north square
+
+[Frontages](../../tools/residential/frontages.py) builds the balcony rails, troughs,
+laundry, covered entrances and house gardens with the existing near models. The
+produce stall at (1944, 48.64, 2574.5) has a single local light. Its bulbs use
+the street lamp brightness curve and stream out with the other small props.
+The vendor faces the queue. Bench seats stand 45 cm above the paving. Each
+porch position uses its own landing or path height.
+
+Run [make_shoreside.py](../../tools/residential/make_shoreside.py) in Blender,
+then run a rebuilt `vibe_navbake assets/places/shoreside`. Rebuild the tool
+after changing the Recast settings in CMake. The tall blocks need a larger
+temporary list of overlapping regions during layer construction. A failed
+tile now stops the bake before it writes over the last good navigation file.
+
+Keep the path continuous under shallow front steps and merge adjacent paving
+at the same height before export. The ends of parking bays otherwise divide
+the sidewalk into pieces too narrow to walk on. The `resi` tests check the
+baked paths from the square to 34 porches, both dog walks, all three buyers
+and the vendor, as well as a player's walk through each house design.
 
 ### Homes and daily life
 

@@ -871,6 +871,39 @@ TEST_CASE("A close pass turns the shoulder without displacing either foot", "[an
     }
 }
 
+TEST_CASE("A walking glance follows a companion without disturbing the stride", "[anim][gait][pedestrian]") {
+    const auto* set=shipped();
+    if (!set) { WARN("no shipped animation set"); return; }
+    const auto& rig=set->runtime->rig();
+    for (bool loop : {false,true}) {
+        CharacterAnimator plain(*set), looking(*set);
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.held=HeldItem::None;
+        in.grounded=true;
+        in.aiming=false;
+        in.velocity=in.desired_velocity={0,0,-1.3f};
+        if (loop) {
+            in.action_clip=set->runtime->find_clip("walk_relaxed");
+            REQUIRE(in.action_clip>=0);
+            in.action_in_place=in.life_on_clip=true;
+        }
+        float feet=0.f, peak=0.f;
+        for (int i=0;i<270;++i) {
+            in.walk_glance=0.f;
+            plain.update(in);
+            if (i>=60 && i<140) in.walk_glance=loop ? -1.f : 1.f;
+            looking.update(in);
+            for (Role foot : {Role::LeftFoot,Role::RightFoot})
+                feet=std::max(feet,glm::length(glm::vec3(plain.model()[rig[foot]][3]-looking.model()[rig[foot]][3])));
+            if (i>=85 && i<140) peak=std::max(peak,looking.gaze_yaw()*(loop ? -1.f : 1.f));
+        }
+        CHECK(peak>.36f);
+        CHECK(feet<.001f);
+        CHECK(std::abs(plain.gaze_yaw()-looking.gaze_yaw())<.09f);
+    }
+}
+
 TEST_CASE("Listening and cold weather move the upper body without sliding feet", "[anim][gait][town]") {
     const auto* set=shipped();
     if (!set) { WARN("no shipped animation set"); return; }

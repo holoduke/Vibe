@@ -976,7 +976,11 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
         const float vp = std::max(pace, 0.2f);
         const glm::vec2 v = crowd_avoid(a, want * vp, vp * 1.15f);
         const float lv = glm::length(v);
-        if (glm::distance(v,want*vp)>.1f) a.pass_time=1.15f;
+        // Matching pace is still following our route. Only a real detour
+        // should replace the next bend with a passing trajectory.
+        const bool abreast=a.mind.cue.intent==social::Intent::Together && a.mind.updated==clock &&
+                           lv>.05f && glm::dot(v,want)>.995f*lv;
+        if (!abreast && glm::distance(v,want*vp)>.1f) a.pass_time=1.15f;
         if (lv > 0.05f) want = v / lv;
         v_cap = lv;
     }
