@@ -143,6 +143,35 @@ the far turf fades in from 58.5 m using the same smooth curve as the near turf f
   medians of the final five GPU timing samples was 8.40 ms before and 8.42 ms after.
   The turf draw averaged 1.17 and 1.22 ms. These measurements cover the tested views only.
 
+## Forest mesh culling
+
+The sphere test still handles most plants. When the sphere crosses a view plane,
+[the culler](../../shaders/veg_cull.comp) can test [tighter bounds](../../shaders/veg_bounds.glsl)
+around the wood, leaf pivots and roots. These bounds cover all four source meshes, both ends
+of tube contraction, the wind displacement and the ground offset of the roots. Blade expansion
+uses the same packed detail as the vertex shader. Planters, small plants within trampling
+range, baked trees and transitions to a baked tree keep their existing tests.
+
+A nearby tree can have its trunk in view with the entire upper crown above the screen.
+[Vegetation setup](../../src/engine/vk_engine/nature/vegetation.cpp) builds an extra index list
+over the original vertices. It keeps roots and every triangle that can cross 60% of tree height.
+Only the most detailed draw can switch to this list, and only when a single view plane
+excludes every omitted triangle, including moving leaves. Depth and colour share the decision.
+The original ray geometry and shadow paths stay intact. The extra list costs four bytes per
+retained index and eight bytes per eligible instance slot for visibility and fade. The draw
+ranges are assigned again after zone edits, before the clustered rocks.
+
+On 2026-12-21, four ground-level forest views at 1280 × 720 used 488 frames each. The figures
+are medians of the last five samples per view from `VIBE_LOG_PRIMS=1` and the GPU timings.
+The draw column sums `d_veg` and `w_veg`. The timing differences are small.
+
+| Camera X, Z | Yaw, pitch | Vegetation triangles before → after | Draw time before → after | Culling time before → after |
+|---|---|---|---|---|
+| −120, −95 | 0, −0.05 | 3.647 M → 3.492 M | 1.20 → 1.18 ms | 0.28 → 0.27 ms |
+| 139.4, −3.2 | 0, −0.05 | 3.196 M → 3.011 M | 1.35 → 1.31 ms | 0.30 → 0.30 ms |
+| 139.4, −3.2 | 2.1, −0.04 | 2.970 M → 2.813 M | 1.33 → 1.29 ms | 0.27 → 0.25 ms |
+| −120, −95 | −1.7, −0.015 | 3.345 M → 3.073 M | 1.11 → 1.05 ms | 0.26 → 0.25 ms |
+
 ## Detail inside forests
 
 The [vegetation groups](../../src/engine/veg_groups.h) keep one CPU bit per outdoor tree slot.

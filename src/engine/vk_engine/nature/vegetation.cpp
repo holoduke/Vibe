@@ -32,6 +32,7 @@
 #include "engine/veg_lod.h"
 #include "engine/bruna_trees.h"
 #include "../../../../shaders/veg_stem_lod.glsl"
+#include "../../../../shaders/veg_bounds.glsl"
 #include "engine/veg_root_lod.h"
 #include "engine/forest_depth.h"
 
@@ -55,6 +56,25 @@ static float veg_tri_budget() {
 }
 
 namespace {
+// A triangle belongs to the lower draw if any corner can cross the cut.
+// Read the final remapped indices so the lower draw shares the vertex buffer.
+VkDrawIndexedIndirectCommand lower_tree(const VkDrawIndexedIndirectCommand& full,
+                                       const std::vector<Vertex>& verts, std::vector<uint32_t>& idx, float cut) {
+    VkDrawIndexedIndirectCommand trunk{};
+    trunk.firstIndex = uint32_t(idx.size());
+    trunk.vertexOffset = full.vertexOffset;
+    auto below = [&](uint32_t i) {
+        const auto& v = verts[size_t(full.vertexOffset) + i];
+        return veglod::PlantBounds::below(cut, v.position, v.normal, v.uv.x, v.uv.y);
+    };
+    for (size_t t = full.firstIndex; t < full.firstIndex + full.indexCount; t += 3) {
+        const uint32_t a = idx[t], b = idx[t+1], c = idx[t+2];
+        if (below(a) || below(b) || below(c)) idx.insert(idx.end(), {a,b,c});
+    }
+    trunk.indexCount = uint32_t(idx.size()) - trunk.firstIndex;
+    return trunk;
+}
+
 VkBuffer make_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage,
                      bool host, VmaAllocation& alloc, void** mapped) {
     VkBufferCreateInfo bci{};
@@ -239,6 +259,24 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         }
     }
     static_assert(veglod::kDrawStride == kVegDrawLods);
+    // Extra index lists reuse the full-detail vertices. Original draw ranges
+    // (including ray geometry and the two card lists) stay in place.
+    const size_t lower = veglod::lower_first(veg_arch_.size(), veg_split_cards_);
+    veg_cmd_template_.resize(lower + veg_arch_.size());
+    std::vector<veglod::PlantBounds> bounds(veg_arch_.size());
+    for (size_t a = 0; a < veg_arch_.size(); ++a) {
+        const auto& model = veg_arch_[a];
+        if (model.species > 2) continue;
+        auto& b = bounds[a];
+        for (const auto& mesh : model.lods)
+            for (const auto& v : mesh.verts)
+                b.add(v.p, v.n, v.u, v.v);
+        if (model.species > 1 || model.garden >= 0) continue;
+        auto& trunk = veg_cmd_template_[lower + a];
+        b.wood.w = model.height * .6f;
+        trunk = lower_tree(veg_cmd_template_[a * kVegDrawLods], verts, idx, b.wood.w);
+        if (trunk.indexCount) b.roots.w = float(lower + a);
+    }
     uint32_t vis_base = veglod::layout_draws(veg_cmd_template_, per_arch, veg_split_cards_);
     veg_mesh_ = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
                                       verts.data(), uint32_t(verts.size()),
@@ -282,6 +320,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                                ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                false, veg_ind_alloc_, nullptr);
     std::vector<glm::vec4> ainfo;
+    ainfo.reserve(4 * veg_arch_.size());
     int rock_variant = 0;
     int imp_row = 0;       // (the row of tiles in the impostor atlas: in the order of bake_veg_impostors)
     for (size_t a = 0; a < veg_arch_.size(); ++a) {
@@ -293,6 +332,9 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                                   rock ? -float(++rock_variant + (veg_arch_[a].baked >= 0 ? 100 : 0)) : (veg_has_imp_[a] ? float(++imp_row) : 0.0f),
                                   float(veg_arch_[a].species)));
     }
+    // Keep the original archetype prefix for vertex, cluster and card
+    // shaders. The culler alone reads the three cylinders per archetype.
+    for (const auto& b : bounds) ainfo.insert(ainfo.end(), {b.wood,b.leaves,b.roots});
     veg_arch_buf_ = make_buffer(allocator_, sizeof(glm::vec4) * ainfo.size(), ssbo, true, veg_arch_alloc_, &mp);
     if (mp) std::memcpy(mp, ainfo.data(), sizeof(glm::vec4) * ainfo.size());
     vmaFlushAllocation(allocator_, veg_arch_alloc_, 0, VK_WHOLE_SIZE);
@@ -617,6 +659,7 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     pc.params = glm::vec4(float(regular), std::min(object_far_, rt_.tree_draw_distance), std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale(),
                           occl_mode_);
     pc.tree_pixels = veglod::tree_pixels(float(swapchain_extent_.height), fv.proj[1][1], pc.params.z, veglod::hook_no_fade());
+    pc.lod2.z += 128.f;  // ArchInfo includes the fitted plant bounds.
     if (veg_flat_cards_ready()) {
         pc.lod2.z += 64.f;
         pc.flat_first = uint32_t(veg_arch_.size()) * kVegDrawLods;
@@ -807,6 +850,9 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
                 }
                 vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
                                          uint32_t(kVegDrawLods) * sizeof(VkDrawIndexedIndirectCommand));
+                if (l == 0)
+                    vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, (veg_cmd_template_.size() - n_arch) * sizeof(VkDrawIndexedIndirectCommand),
+                                             n_arch, sizeof(VkDrawIndexedIndirectCommand));
             }
             if (veg_flat_cards_ready() && !(veglod::hook_skip() & (depth_only ? 64u : 32u))) {
                 // Relief cards are already in the depth buffer. Flat cards

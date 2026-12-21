@@ -12,11 +12,65 @@
 #include "engine/grass_dispatch.h"
 #include "../shaders/veg_stem_lod.glsl"
 #include "../shaders/veg_draw.glsl"
+#include "../shaders/veg_bounds.glsl"
 
 #include <vector>
 
 using namespace vibe;
 using Catch::Approx;
+
+TEST_CASE("forest edge tests cover leaning trees, expanding leaves and roots on a bank", "[veglod]") {
+    using namespace vibe::veglod;
+    PlantBounds b;
+    b.add({0,16,0}, {0,1,0}, 0, 0);
+    b.add({1,7,0}, {-1,0,0}, .5f, 8);
+    b.add({2,12,1}, {0,0,1}, 0, 9);
+    b.add({0,0,2}, {0,1,0}, .25f, 8.3f);
+    CHECK(b.wood.x == Approx(1.5f));  // tube axis
+    CHECK(b.leaves.x == Approx(2.f)); // pivot
+    CHECK(b.leaves.w == Approx(1.f));
+    CHECK(b.roots.y == Approx(-.25f));
+
+    for (float stretch : {.7f,1.f,1.3f}) {
+        const float s = 1.2f, h = 16.f*s*stretch;
+        const float wind = plant_wind(h);
+        CHECK(wind >= .061f*h + .03f);
+        for (float detail : {.03f,.42f,1.f}) {
+            const float quantised = veg_draw_detail(veg_draw_pack(detail,0,0,0));
+            const float blade = plant_blade(b.leaves.w,s,stretch,quantised);
+            CHECK(blade == Approx(s*glm::max(1.f,stretch)/std::sqrt(glm::max(.03f,quantised))));
+            for (float y : {-1.f,-.8f,-.5f,0.f,.5f,.8f,1.f}) {
+                const vec3 n{std::sqrt(1.f-y*y),y,0};
+                const float reach = plant_plane_reach(b.wood,b.leaves,b.roots,n,s,stretch,wind,blade);
+                CHECK(reach >= n.x*s*2.f + y*s*stretch*12.f + blade + wind - .0001f);
+                CHECK(reach >= y*h + wind - .0001f);
+                CHECK(reach >= n.x*s*2.f + glm::abs(y)*(8.4f+.04f*s) - .0001f);
+                // The old sphere extended more than eight metres sideways.
+                if (y == 0.f && detail == 1.f) CHECK(reach < 6.f);
+            }
+        }
+    }
+}
+
+TEST_CASE("a close tree can lose the offscreen crown only above the last visible triangle", "[veglod]") {
+    using namespace vibe::veglod;
+    PlantBounds b;
+    b.wood.w = 9.f;
+    b.add({2,11,0}, {0,1,0}, .4f, 8);
+    b.add({3,12,0}, {1,0,0}, 0, 7);
+    CHECK(b.below(9, {1,9,0}, {}, 0, 0));
+    CHECK(b.below(9, {1,9.3f,0}, {0,1,0}, .5f, 8));
+    CHECK(b.below(9, {1,10,0}, {0,1,0}, 0, 7));
+    CHECK(b.below(9, {1,10,0}, {0,1,0}, 0, 8.2f));
+    CHECK_FALSE(b.below(9, {3,12,0}, {1,0,0}, 0, 7));
+    CHECK_FALSE(b.below(9, {2,11,0}, {0,1,0}, .4f, 8));
+    const vec3 plane{.6f,-.8f,0};
+    const float upper = plant_upper_reach(b.wood,b.leaves,plane,1,1,1,1);
+    CHECK(upper == Approx(-4.f));
+    CHECK(3.9f + upper < 0.f);
+    CHECK(4.1f + upper > 0.f);
+    CHECK(3.9f + plant_plane_reach(b.wood,b.leaves,b.roots,plane,1,1,1,1) > 0.f);
+}
 
 TEST_CASE("visible plant colour, thinning and cross-fade occupy independent fields", "[veglod]") {
     using namespace veglod;
@@ -291,7 +345,7 @@ TEST_CASE("veglod: nine draw buckets - each holds the detail, the built meshes a
     CHECK(veglod::element_priority(0.4f, 4.0f) < 0.0f);
 }
 
-TEST_CASE("veglod: flat and relief cards share geometry and own separate draw ranges after replanting", "[veglod]") {
+TEST_CASE("veglod: whole trees, trunks and both card types have separate ranges after replanting", "[veglod]") {
     struct Draw {
         uint32_t indexCount = 0, firstIndex = 0, firstInstance = 0;
     };
@@ -301,8 +355,12 @@ TEST_CASE("veglod: flat and relief cards share geometry and own separate draw ra
     for (uint32_t a : {0u, 2u, 3u})
         draws[a * stride + veglod::kDrawBuckets] = {6, 100 + a, 0};
     const auto check = [&](bool split, const std::vector<uint32_t>& counts) {
+        const size_t lower = base + (split ? counts.size() : 0);
+        draws.resize(lower + counts.size());
+        for (uint32_t a = 0; a < counts.size(); ++a)
+            draws[lower + a] = {a == 2 ? 300u : 0u, 240 + a, 0};
         const uint32_t slots = veglod::layout_draws(draws, counts, split);
-        REQUIRE(draws.size() == base + (split ? counts.size() : 0));
+        REQUIRE(draws.size() == lower + counts.size());
         uint32_t cursor = 0;
         for (size_t a = 0; a < counts.size(); ++a) {
             for (uint32_t l = 0; l < stride; ++l) {
@@ -317,6 +375,11 @@ TEST_CASE("veglod: flat and relief cards share geometry and own separate draw ra
                 REQUIRE(flat.firstIndex == (a == 1 ? 0u : 100u + a));
                 if (a != 1) cursor += counts[a];
             }
+            const auto& trunk = draws[lower + a];
+            REQUIRE(trunk.firstInstance == cursor);
+            REQUIRE(trunk.firstIndex == 240 + a);
+            REQUIRE(trunk.indexCount == (a == 2 ? 300u : 0u));
+            if (a == 2) cursor += counts[a];
         }
         REQUIRE(slots == cursor);
     };

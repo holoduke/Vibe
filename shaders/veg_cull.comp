@@ -11,6 +11,7 @@
 #include "veg_draw.glsl"
 #include "veg_stem_lod.glsl"
 #include "forest_depth.glsl"
+#include "veg_bounds.glsl"
 // GPU-driven vegetation culling + LOD selection (vegetation.cpp).
 // One thread per instance:
 //   1. bounding-sphere frustum test;
@@ -108,6 +109,31 @@ void emit_card(uint a, uint id, uint f, vec3 centre) {
     emit_at(flat_depth ? pc.flat_first + a : a * kLods + kCard, kCard, id, f);
 }
 
+// Only meshes that straddle the sphere test need tighter bounds. Keep
+// cards, handovers, planters and plants subject to trampling on their
+// existing paths. This pass never changes detail, reach or shadow lists.
+bool plant_outside(uint a, VegInstance I, float halfHeight, float ysq, uint packed,
+                   uint lod, inout uint draw) {
+    float s = I.pos_scale.w;
+    float h = max(.3, 2.*halfHeight*s*ysq);
+    vec3 base = I.pos_scale.xyz;
+    if (h < 8. && distance(base,pc.cam.xyz) < 48.5) return false;
+    uint start = uint(arch.length())/4u + 3u*a;
+    vec4 wood = arch[start], leaves = arch[start+1u], roots = arch[start+2u];
+    // Use the same quantised leaf expansion as veg.vert.
+    float blade = plant_blade(leaves.w,s,ysq,veg_draw_detail(packed));
+    float wind = plant_wind(h);
+    for (int p=0; p<6; ++p) {
+        vec4 plane = pc.planes[p];
+        float offset = dot(plane.xyz,base)+plane.w;
+        if (offset < 0. && offset < -plant_plane_reach(wood,leaves,roots,plane.xyz,s,ysq,wind,blade)) return true;
+        if (lod == 0u && roots.w > 0. && plane.y < 0. &&
+            offset < -plant_upper_reach(wood,leaves,plane.xyz,s,ysq,wind,blade))
+            draw = uint(roots.w);
+    }
+    return false;
+}
+
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (any(notEqual(pc.groups, uvec2(0))))
@@ -140,8 +166,12 @@ void main() {
         r = (r - 0.6) * g + 0.6;
     }
 
-    for (int p = 0; p < 6; ++p)
-        if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
+    bool edge = false;
+    for (int p = 0; p < 6; ++p) {
+        float gap = dot(pc.planes[p].xyz, c) + pc.planes[p].w;
+        if (gap < -r) return;
+        edge = edge || gap < r;
+    }
     if (tree && hard_cut && d > pc.params.y + r) return;
     float px = r / max(d, 0.1) * pc.cam.w * pc.params.z;
     // No line where the trees end: every plant has its own number, and over the last fifth of
@@ -290,7 +320,11 @@ void main() {
             if (veg_draw_blend(mesh_fd) > 0.0) emit(a, lod, i | 0x80000000u, mesh_fd);
             return;
         }
-        emit(a, lod, i, pack_fd(detail, 0.0));
+        uint word = pack_fd(detail, 0.0);
+        uint draw = a * kLods + lod;
+        if (edge && I.rot_arch_phase.z >= -.5 && (uint(pc.lod2.z) & 128u) != 0u &&
+            plant_outside(a,I,ai.y,ysq,word,lod,draw)) return;
+        emit_at(draw, lod, i, word);
         return;
     }
     // Bushes / rocks: discrete LODs with a dithered cross-fade.

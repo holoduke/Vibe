@@ -80,10 +80,16 @@ constexpr int   kDrawBuckets = 9;
 // Each list can receive the entire population of an archetype. Non-trees
 // have no card geometry and never enter either list.
 constexpr uint32_t kDrawStride = kDrawBuckets + 1;
+constexpr size_t lower_first(size_t archetypes, bool split) {
+    return archetypes * (kDrawStride + (split ? 1u : 0u));
+}
 template<class Draw>
 uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& counts, bool split) {
     const size_t base = counts.size() * kDrawStride;
-    commands.resize(base + (split ? counts.size() : 0));
+    // The final list holds the lower part of nearby trees. Its geometry
+    // survives zone edits, only the instance ranges change.
+    const size_t lower = lower_first(counts.size(), split);
+    commands.resize(lower + counts.size());
     uint32_t next = 0;
     for (size_t a = 0; a < counts.size(); ++a) {
         for (size_t i = 0; i < kDrawStride; ++i) {
@@ -97,6 +103,9 @@ uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& 
             flat.firstInstance = next;
             if (flat.indexCount) next += counts[a];
         }
+        auto& trunk = commands[lower + a];
+        trunk.firstInstance = next;
+        if (trunk.indexCount) next += counts[a];
     }
     return next;
 }
