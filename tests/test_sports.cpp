@@ -24,6 +24,15 @@ TEST_CASE("Tennis playback stays on the server rally over the loop boundary", "[
     REQUIRE(unpack_view(s,result));
     CHECK(std::abs(result.act_t-.32f)<.001f);
     CHECK(glm::distance(result.pos,sp::position(player.aim,0,player.style,.32f))<.01f);
+    for (const auto style:{sp::resting,sp::court_rest}) {
+        player.style=style;
+        pack_view(player,e);
+        std::memcpy(s.slow,e.slow,kSlowMax);
+        REQUIRE(unpack_view(s,result));
+        CHECK(sp::in_kit(result.style));
+        CHECK_FALSE(sp::active(result.style));
+        CHECK(sp::court_kit(result.style)==(style==sp::court_rest));
+    }
 }
 
 TEST_CASE("West Court rallies clear the net, bounce in court and meet the return", "[sports]") {
@@ -86,6 +95,7 @@ TEST_CASE("West Court streams real gym members and three synchronized pairs", "[
     };
     for (int i=0;i<20;++i) w.update(.1f);
     CHECK(players(sp::court)==0);
+    CHECK(players(sp::court_rest)==2);
     CHECK(players(sp::court+1)==2);
     REQUIRE(w.hold(player,false));
     for (int i=0;i<120;++i) w.update(.1f);

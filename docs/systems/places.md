@@ -52,6 +52,15 @@ racket or dumbbells, and the feet follow the treadmill belt or court. The render
 one equipment mesh and draws one moving ball per active court. Run `--tests=sports,anim`
 to check placement, interruptions, multiplayer timing, ball flight and racket contact.
 
+The `gym` and `tennis` rows in `assets/people_mh/wear.txt` select sports tops, shorts
+or gym leggings, and closed athletic shoes. The third dye controls the trim. Keep
+the same outfit when a rally pauses by sending `court_rest` for both partners.
+Gym members use `resting`. Both values fit the existing five-bit style field.
+When the detailed wardrobe is unavailable, all six base builds use the `shorts`
+outfit with a T-shirt and trainers. The character exporters fit the two men's
+shirt hems to their waistbands and produce the base outfits at three detail levels.
+Run `--tests=sports,mhpeople` to check the wardrobe and the paused player states.
+
 ## Gannet Rock
 
 The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Enter from the west

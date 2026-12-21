@@ -2219,15 +2219,21 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
         if (!L.female && fo >= kOutfitSwim && L.build == 0) L.build = 6;          // (the beach outfits are made for the builds 1, 2 and 6)
     }
     // West Court uses the short-sleeve training cut on each build.
-    if (dress & kDressSport) {
+    const bool sport=(dress & kDressSport)!=0, court=sport && (dress & kDressCourt);
+    if (sport) {
+        // The base rigs have the same training shorts and shoes in every
+        // size. Keep this look if the detailed sports wardrobe is absent.
         constexpr glm::vec3 shirts[]={{.045f,.32f,.48f},{.9f,.28f,.07f},{.85f,.88f,.82f},
             {.25f,.095f,.46f},{.055f,.44f,.24f},{.82f,.085f,.18f}};
-        L.outfit=L.female?kOutfitShorts:kOutfitCivil;
+        const glm::vec3 white(.81f,.83f,.8f), navy(.025f,.055f,.13f);
+        const glm::vec3 colour=shirts[(hb>>4)%6];
+        L.outfit=kOutfitShorts;
         if (!L.female && !L.build) L.build=6;
         L.gear=0;
-        L.row[3]=glm::vec4(shirts[(hb>>4)%6],L.row[3].w);
-        L.row[4]=glm::vec4(.036f,.056f,.092f,L.row[4].w);
-        return L;
+        L.row[2]=glm::vec4(court ? colour : glm::mix(colour,white,.60f),L.row[2].w);
+        L.row[3]=glm::vec4(court ? ((hb&1) ? white : navy) : colour,L.row[3].w);
+        L.row[4]=glm::vec4(court && !(hb&1) ? white : navy,L.row[4].w);
+        L.row[5].w=court ? 3.f : 2.f;
     }
     // METAHUMANS (2026-12-08; engine/mh_people.h - stage 3: the cast). Who is one is chosen by a hash of their own, as every
     // draw above (the same on every machine that has the files and the setting); which of the cast they are by another, among
@@ -2260,13 +2266,15 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
         // beach by day, its bar at night, the street, an office, a technician's work, a shop's till - and with it who of the cast he
         // is AND which of that identity's outfits he wears: one row of the table by a hash of the person. A context the table has
         // no rows for is as before (the place's identities above, the outfits' weights below).
-        const uint32_t ctx = d == npc::Dress::Beach ? (staff ? 0u : (lk & 0x08u) ? mhp::kCtxBar : mhp::kCtxBeach)
+        const uint32_t ctx = sport ? (court ? mhp::kCtxTennis : mhp::kCtxGym)
+                           : d == npc::Dress::Beach ? (staff ? 0u : (lk & 0x08u) ? mhp::kCtxBar : mhp::kCtxBeach)
                            : d == npc::Dress::Office ? (npc::is_shop_staff(uint8_t(lk)) ? mhp::kCtxShop : mhp::kCtxOffice)
                            : d == npc::Dress::Technician ? mhp::kCtxTech : d == npc::Dress::Civilian ? mhp::kCtxStreet : 0u;
         int wear = -1;
         if (ctx && pick) {
             uint32_t hw = person * 0x27d4eb2fu; hw ^= hw >> 15; hw *= 0x85EBCA6Bu; hw ^= hw >> 13; hw *= 0xC2B2AE35u; hw ^= hw >> 16;
             wear = mhp::pick_wear(g_mh_wear, ctx, L.female, hw);
+            if (sport && wear<0) return L;
             if (wear >= 0) { k = g_mh_wear.rows[size_t(wear)].id; L.female = g_mh_cast[k].female; }
             // (DRESSED FOR THE WAY HOME, engine/beach_dress.h: who she was on the sand, in her street row - or her bar row, or, with
             //  neither, somebody of the street; the change is made only out of sight)
@@ -2389,6 +2397,7 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
                 L.row[1] = glm::vec4(face.hair, 1.f + face.warmth);
                 L.row[2].w = float(wr.fabric);
                 L.row[5] = glm::vec4(wr.accent, face.freckles);
+                if (sport) L.row[3].w=court ? 3.f : 2.f;
             }
             if (general) {
                 L.row[2] = glm::vec4(.036f, .053f, .085f, 0.f);
@@ -2734,9 +2743,9 @@ void VulkanEngine::init_people() {
             }
         }
         if (any) {
-            int rows[6] = {};
-            for (const mhp::Wear& r : g_mh_wear.rows) for (int c = 0; c < 6; ++c) if (r.ctx == (1u << c)) ++rows[c];
-            log::infof("[castcheck] the cast: %d fault(s); dress rules: beach %d, bar %d, street %d, office %d, tech %d, shop %d rows; skin atlas %d tiles", faults, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], tiles);
+            int rows[8] = {};
+            for (const mhp::Wear& r : g_mh_wear.rows) for (int c = 0; c < 8; ++c) if (r.ctx == (1u << c)) ++rows[c];
+            log::infof("[castcheck] the cast: %d fault(s); dress rules: beach %d, bar %d, street %d, office %d, tech %d, shop %d, gym %d, tennis %d rows; skin atlas %d tiles", faults, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7], tiles);
         }
     }
     // THE RAY-TRACED COPIES, one kind for each build (state/body_rt_kinds.h; body_rt.cpp): the build at its barest - what

@@ -476,6 +476,36 @@ vec3 portrait_skin(vec3 skin, float warmth, float freckles, vec2 uv, float pixel
     return skin * (1.0 - vec3(.31,.44,.49) * (mask * freckles * speck));
 }
 
+// West Court. The same cut lines travel with both character rigs, including
+// the moving sleeves. Fade narrow piping before it becomes subpixel.
+vec3 training_dye(bool court, bool top, vec3 dye, vec3 trim) {
+    vec3 q = g_people_rest;
+    float x = abs(q.x);
+    float line = top ? q.y - 1.315 : q.z + .025;
+    float aa = max(.001, .6 * fwidth(line));
+    float visible = 1.0 - smoothstep(.009, .032, aa);
+    if (top && court) {
+        float stripe = 1.0 - smoothstep(.012-aa, .012+aa, abs(line));
+        float piping = 1.0 - smoothstep(.004-aa, .004+aa, abs(line+.031));
+        return mix(dye,trim,max(stripe,piping*visible));
+    }
+    if (top) {
+        float panel = smoothstep(.11,.125,x-.18*(q.y-1.10)) * (1.0-smoothstep(1.24,1.34,q.y));
+        return mix(dye,trim,.44*panel);
+    }
+    float seam = 1.0 - smoothstep(.009-aa,.009+aa,abs(line));
+    return mix(dye,trim,seam*visible*smoothstep(.094,.135,x));
+}
+
+vec3 training_shoe(bool court, vec3 trim, float detail) {
+    float h = g_people_rest.y;
+    float aa = max(.002,.5*fwidth(h));
+    vec3 upper = court ? vec3(.77,.79,.78) : vec3(.045,.054,.072);
+    upper = mix(upper,trim,1.0-smoothstep(.006-aa,.006+aa,abs(h-.044)));
+    g_people_rough = .68;
+    return mix(vec3(.64,.66,.65),upper,smoothstep(.026-aa,.026+aa,h))*detail;
+}
+
 vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, vec3 pgv, vec3 pTu, vec3 pTv, vec2 pdu1, vec2 pdu2, vec3 p) {
     int  part = region - 16;
     vec4 L0 = people_rows[base + kPeopleLookRow + 0], L1 = people_rows[base + kPeopleLookRow + 1], L2 = people_rows[base + kPeopleLookRow + 2],
@@ -531,6 +561,8 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         g_people_mat = part == 11 ? 1 : 11;
         g_people_rough = clamp(nm.b, 0.3, 0.95);
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
+        if (L3.a>1.5 && part==11)
+            return training_shoe(L3.a>2.5,L2.rgb,clamp(.65+dot(c.rgb,vec3(.30,.74,.16)),.65,1.18));
         // The General's jacket and jeans have baked colours (part 10).
         // Keep their folds, with the shirt and lapels in rest coordinates.
         if (L4.a == -5.0 && part != 11) {
@@ -580,6 +612,10 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             }
         }
         vec3 dye = part == 2 ? L3.rgb : part == 3 ? L4.rgb : L2.rgb;
+        if (L3.a>1.5 && (part==2 || part==3)) {
+            g_people_rough=.76;
+            dye=training_dye(L3.a>2.5,part==2,dye,L2.rgb);
+        }
         if (part == 2 && L2.a > .5) {
             vec3 accent = people_rows[base + kPeopleLookRow + 5].rgb;
             dye = fabric_dye(int(L2.a + .5), dye, accent, cloth, cloth_fw);
@@ -754,6 +790,14 @@ vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3
     //  painted fold a deep crease. Now each garment's OWN normal map - MakeHuman's, in the atlas' normal maps; the
     //  vest's, the shoes' too - and nothing guessed.)
     if (((region >= 2 && region <= 4) || region == 8 || region == 9) && scene.people_info.y < 0.5) N = people_atlas_normal(uv, N, pgu, pgv, pdu1, pdu2, 1.0);
+    if (L5.a>1.5) {
+        if (region==9) return training_shoe(L5.a>2.5,L2.rgb,clamp(t.r*2.0,.48,1.18));
+        if (region==3 || region==4) {
+            g_people_mat=11; g_people_rough=.76;
+            N=people_weave(uv,N,pgu,pgv,pdu1,pdu2);
+            return t.r*2.0*training_dye(L5.a>2.5,region==3,region==3 ? L3.rgb : L4.rgb,L2.rgb);
+        }
+    }
     if (region == 2) { g_people_rough = 0.88; g_people_mat = 11; N = people_weave(uv, N, pgu, pgv, pdu1, pdu2); return t.rgb * L2.rgb; }
     if (region == 3) { g_people_rough = 0.86; g_people_mat = 11; N = people_weave(uv, N, pgu, pgv, pdu1, pdu2); return t.r * 2.0 * L3.rgb; }
     if (region == 4) { g_people_rough = 0.80; g_people_mat = 11; N = people_weave(uv, N, pgu, pgv, pdu1, pdu2); return t.r * 2.0 * L4.rgb; }

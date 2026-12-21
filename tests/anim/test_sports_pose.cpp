@@ -1,6 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/vk_engine/people/sports_pose.h"
+#include "engine/hold_probe.h"
+#include "engine/mh_people.h"
 #include "anim/skeleton_def.h"
+#include <fstream>
 
 TEST_CASE("West Court rigs keep shoes on the floor and meet the ball with the strings", "[sports][anim]") {
     namespace sp=vibe::npc::sports;
@@ -63,23 +66,41 @@ TEST_CASE("Training outfits use their own limb lengths at West Court", "[sports]
     float size=an::eye_height_scale(sk,1.66f);
     an::scale_skeleton(sk,size);
     const auto rig=an::make_rig(sk);
-    for (int build=1;build<=6;++build) {
-        an::SkeletonDef body;
-        const char* outfit=build>=3 && build<=5?"shorts":"civil";
-        auto file=std::string(VIBE_SOURCE_DIR "/assets/character/people_body_")+outfit+"_b"+std::to_string(build)+".qchar";
-        REQUIRE(an::load_qchar_skeleton(file.c_str(),body));
-        an::scale_skeleton(body,size);
+    auto check=[&](const std::string& file,float scale,bool tennis) {
+        CAPTURE(file,scale);
+        std::vector<glm::vec3> joints;
+        REQUIRE(vibe::hold_probe::read_joints(file,size,joints));
+        REQUIRE(int(joints.size())>=sk.size());
         std::vector<glm::vec3> p(sk.size());
         std::vector<glm::mat3> r(sk.size());
         pose::Gear gear;
-        pose::Body wearer{sk,rig,body.rest_pos,p,r};
+        pose::Body wearer{sk,rig,joints,p,r};
+        for (int style : {sp::treadmill,sp::curl,sp::squat}) {
+            REQUIRE(pose::solve(wearer,glm::vec3(scale),style,.4f,1.f,5,gear));
+            for (auto role : {an::Role::LeftFoot,an::Role::RightFoot}) {
+                int j=rig[role];
+                CHECK(p[j].y>=joints[j].y-.002f);
+            }
+        }
+        if (!tennis) return;
         for (int i=0;i<8;++i) {
-            REQUIRE(pose::solve(wearer,{1.f,1.f,1.f},sp::court,i*sp::shot,i&1?-1.f:1.f,5,gear));
+            REQUIRE(pose::solve(wearer,glm::vec3(scale),sp::court,i*sp::shot,i&1?-1.f:1.f,5,gear));
             auto at=glm::vec3(gear.hand[1]*glm::vec4(0,pose::sweet,0,1));
             const auto s=sp::strike(sp::court,i);
             const glm::vec3 expected(s.hand*sp::reach,s.height,-sp::forward+sp::radius);
-            CAPTURE(build,i);
+            CAPTURE(i);
             CHECK(glm::distance(at,expected)<.032f);
         }
+    };
+    for (int build=1;build<=6;++build)
+        check(std::string(VIBE_SOURCE_DIR "/assets/character/people_body_shorts_b")+std::to_string(build)+".qchar",1.f,true);
+    for (const std::string name : {"finn","trey","sanne","zuri","nina"}) {
+        const auto base=std::string(VIBE_SOURCE_DIR "/assets/people_mh/mh_")+name;
+        std::ifstream input(base+".rig");
+        std::string field;
+        float eye=0;
+        while (input>>field) if (field=="eye_m") { input>>eye; break; }
+        REQUIRE(eye>0);
+        check(base+"_body_lod0.qchar",vibe::mhp::drawn_scale(eye,vibe::mhp::kPlayerEyeMade,1.012f,1.66f),name!="sanne");
     }
 }

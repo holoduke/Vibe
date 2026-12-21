@@ -9,7 +9,7 @@ namespace vibe::npc::sports {
 // Five bits on the wire. The idle action's otherwise unused time carries a
 // 12-second loop at 20 Hz. Both players and the ball sample the same phase.
 constexpr uint8_t treadmill=22, curl=23, squat=24, court=25;
-constexpr uint8_t resting=28;
+constexpr uint8_t resting=28, court_rest=29;
 constexpr std::string_view stations[]{"treadmill","curl","squat","tennis1","tennis2","tennis3"};
 inline uint8_t station(std::string_view name) {
     for (int i=0;i<6;++i) if (name==stations[i]) return uint8_t(treadmill+i);
@@ -17,6 +17,8 @@ inline uint8_t station(std::string_view name) {
 }
 constexpr bool active(int style) { return style>=treadmill && style<court+3; }
 constexpr bool tennis(int style) { return style>=court && style<court+3; }
+constexpr bool court_kit(int style) { return tennis(style) || style==court_rest; }
+constexpr bool in_kit(int style) { return active(style) || style==resting || style==court_rest; }
 constexpr float loop=12.f, shot=1.5f, depth=12.25f, reach=.95f, forward=.43f;
 inline float phase(float t) { return t-loop*std::floor(t/loop); }
 inline float blend(float a,float b,float u) {

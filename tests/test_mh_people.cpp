@@ -417,7 +417,7 @@ TEST_CASE("mh people: a beach guest on the way home - her own street row, else h
     }
 }
 
-TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits", "[mhpeople]") {
+TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits", "[mhpeople][sports]") {
     // (assets/people_mh/wear.txt against cast.txt and each mh_<who>.outfits: a row that names nobody or an outfit nobody has
     //  is a typing fault found here, not in a picture)
     auto slurp = [](const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
@@ -443,11 +443,33 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     mhp::Wardrobe w;
     mhp::parse_wear(wear_txt, names, cast, ok, w);
     for (const std::string& f : w.faults) FAIL_CHECK("wear.txt " << f);
-    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop));
+    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis));
     bool street[mhp::kMaxIds]{};
+    bool sports_checked[mhp::kMaxIds]{};
     uint32_t fabrics = 0;
     for (const auto& r : w.rows) {
         if (r.ctx == mhp::kCtxStreet) street[r.id] = true;
+        if (r.ctx==mhp::kCtxGym || r.ctx==mhp::kCtxTennis) {
+            const auto& who=names[r.id];
+            INFO(who);
+            CHECK(r.outfit==0);
+            CHECK(r.bands==0);
+            CHECK((r.has_tint[0] && r.has_tint[1] && r.has_tint[2]));
+            CHECK((who=="trey" || who=="finn" || who=="nina" || who=="zuri" ||
+                   (who=="sanne" && r.ctx==mhp::kCtxGym)));
+            if (!sports_checked[r.id]) {
+                for (int lod=0;lod<3;++lod) {
+                    CAPTURE(lod);
+                    const auto file=slurp(dir+"mh_"+who+"_body_lod"+std::to_string(lod)+".qchar");
+                    mhp::Cover coverage;
+                    REQUIRE(mhp::worn_cover({reinterpret_cast<const uint8_t*>(file.data()),file.size()},coverage));
+                    CHECK(coverage.area[2]>.05f);  // top
+                    CHECK(coverage.area[3]>.05f);  // shorts or leggings
+                    CHECK(coverage.area[11]>.015f); // shoes
+                }
+                sports_checked[r.id]=true;
+            }
+        }
         if (r.fabric == mhp::Fabric::Plain) continue;
         fabrics |= 1u << unsigned(r.fabric);
         CHECK(r.bands == 0);
@@ -458,7 +480,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     CHECK(std::count(std::begin(street), std::end(street), true) >= 28);
     CHECK((fabrics & 0x7eu) == 0x7eu); // all six fabrics
     // every context has somebody of both sexes
-    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop }) {
+    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis }) {
         int n[2] = {};
         for (const mhp::Wear& r : w.rows) if (r.ctx == c) ++n[cast[size_t(r.id)].female ? 1 : 0];
         INFO(mhp::ctx_name(c));

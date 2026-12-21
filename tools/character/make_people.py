@@ -1142,6 +1142,12 @@ def beach_men(hm, J, files, suit, tee6_top, tee4, shoes, hips):
     files("swim", lambda r: [Part(shorts, T_SUITP, R_BOTTOM, ratio=r("suit")), piece_part(skin_a, SKIN_Y, R_SKIN, r("body"))])
     files("swimtee", lambda r: [Part(tee, T_TEE6, R_TOP, ratio=r("suit")), Part(shorts_t, T_SUITP, R_BOTTOM, ratio=r("suit")),
                                 piece_part(skin_b, SKIN_Y, R_SKIN, r("body"))])
+    # West Court uses the shorts slot on every build. Keep the exposed
+    # shins, but remove the feet covered by the shoes on all three LODs.
+    covered = sleeves | mask_verts(hm, "shoes01", LEG_BONES)
+    training = body_piece(hm, "skin_training", lambda c, dom: under_shorts(c, dom) or under_tee(c, dom), False, hide=covered)
+    files("shorts", lambda r: [Part(tee, T_TEE6, R_TOP, ratio=r("suit")), Part(shorts_t, T_SUITP, R_BOTTOM, ratio=r("suit")),
+                               Part(shoes, T_SHOES, R_SHOE, ratio=r("boots")), piece_part(training, SKIN_Y, R_SKIN, r("body"))])
     # the bartender's apron: the front of his shirt and trousers from the chest to the top of the thighs
     cx = hips.x
 

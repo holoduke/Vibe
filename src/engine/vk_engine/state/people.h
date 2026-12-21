@@ -47,12 +47,13 @@ PersonLook people_mh_player_look(int mh, int outfit = 0);
 // kDressStreet (2026-12-11, agent "dress"; engine/beach_dress.h) or'd into `dress`: a beach day guest off the sand or after dusk,
 // in the street's clothes (wear.txt's street rows) - each machine's own decision (npc_world.cpp npc_pose), not the wire's.
 constexpr uint8_t kDressSport = 0x08;
+constexpr uint8_t kDressCourt = 0x80; // tennis variant of kDressSport
 constexpr uint8_t kDressEscort = 0x10;
 constexpr uint8_t kDressGeneral = 0x20; // Story-only, never packed into a network look.
 constexpr uint8_t kDressStreet = 0x40;
 PersonLook people_look(uint32_t person, uint8_t dress);
 
-// outfits: the soldier's kit, fatigues, tee, civil, work, jacket; the women's blouse (and skirt), jeans, shorts
+// outfits: the soldier's kit, fatigues, tee, civil, work, jacket; the women's blouse (and skirt), jeans; shorts on builds 1-6
 // the beach's (2026-12-06, make_people.py "THE BEACH"): men's swim shorts bare-chested, the same with a T-shirt, the bartender's shirt and apron;
 // women's bikini and one-piece swimsuit - all barefoot but the bartender
 constexpr int kPeopleOutfits = 14;

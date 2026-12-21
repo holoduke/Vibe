@@ -1959,7 +1959,10 @@ void VulkanEngine::npc_pose(float dt) {
                 // soldier of the base off duty, in civilian clothes, until 2026-12-10).
                 a.person = ((uint32_t(v.id) + (v.kind == npc::Kind::Car ? 1000u : 0u)) << 8 | uint32_t(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) + 1u;
                 a.dress = v.kind == npc::Kind::Person ? uint8_t(npc::dress_of(v.look)) : uint8_t((v.style & npc::kCarPolice) ? npc::Dress::Garrison : npc::Dress::Civilian);
-                if (v.kind==npc::Kind::Person && (npc::sports::active(v.style) || v.style==npc::sports::resting)) a.dress |= kDressSport;
+                if (v.kind==npc::Kind::Person && npc::sports::in_kit(v.style)) {
+                    a.dress |= kDressSport;
+                    if (npc::sports::court_kit(v.style)) a.dress |= kDressCourt;
+                }
                 if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
                     a.dress |= kDressGeneral;
                 if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)

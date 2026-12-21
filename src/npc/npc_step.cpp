@@ -694,6 +694,10 @@ void World::Impl::snapshot(std::vector<View>& out) {
                 v.style=sports::resting;
         }
         if (a.role==Athlete && !v.style && !a.act) v.style=sports::resting;
+        // Pausing a rally removes the racket animation, but keeps both
+        // players in the same clothes and on the same rigs on every peer.
+        if (a.role==Athlete && a.tennis_partner>=0 && v.style==sports::resting)
+            v.style=sports::court_rest;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
         v.civic=a.civic;
         v.traffic=a.traffic_step.pose();
