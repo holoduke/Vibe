@@ -11,6 +11,50 @@
 namespace gl = vibe::game::glass;
 using Catch::Approx;
 
+namespace refraction {
+using glm::vec2;
+using glm::vec4;
+using glm::abs;
+using glm::min;
+using glm::clamp;
+#include "../shaders/glass_refraction.glsl"
+}
+
+TEST_CASE("Glass tests each filtered tap against the sloping pane at that tap", "[glass]") {
+    // The first texel centre of the 2 by 2 footprint is offset by (+3, -2).
+    const glm::vec2 slope(.002f,-.001f);
+    const glm::vec2 offset(3.35f,-1.7f);
+    const auto pane=refraction::glass_tap_depths(.86f,slope,offset);
+    const glm::vec4 expected(.867f,.869f,.870f,.868f);
+    const auto reverse=refraction::glass_tap_depths(.14f,-slope,offset);
+    for (int i=0;i<4;++i) {
+        CHECK(pane[i]==Approx(expected[i]));
+        CHECK(reverse[i]==Approx(1.f-expected[i]));
+    }
+    // A bar farther away than the original fragment still obscures tap 2.
+    glm::vec4 depth(.94f,.94f,.8695f,.94f);
+    CHECK(glm::all(glm::greaterThan(depth,glm::vec4(.86f))));
+    CHECK_FALSE(glm::all(glm::greaterThan(depth,pane)));
+}
+
+TEST_CASE("Window refraction diminishes with distance and keeps the screen border intact", "[glass]") {
+    const glm::vec2 texel(1.f/1600,1.f/900);
+    const glm::vec4 delta(.025f,-.012f,0,.001f);
+    const glm::vec2 uv(.65f,.4f);
+    auto shift=[&](glm::vec2 at,float w) { return refraction::glass_shift_uv(at,texel,delta,1.f/w); };
+    const glm::vec2 projected=(uv*2.f-1.f)*3.f+glm::vec2(delta);
+    CHECK(glm::distance(shift(uv,3.f),.5f+.5f*projected/(3.f+delta.w))<1e-6f);
+    CHECK(glm::distance(shift(uv,30.f),uv)<.11f*glm::distance(shift(uv,3.f),uv));
+    auto corner=glm::vec2(1.f-.5f*texel.x,.5f*texel.y);
+    CHECK(glm::distance(shift(corner,1.f),corner)<1e-6f);
+    for (int i=1;i<=32;++i) {
+        auto p=corner+glm::vec2(-i,i)*texel;
+        auto q=shift(p,1.f);
+        CHECK(q.x<corner.x);
+        CHECK(q.y>corner.y);
+    }
+}
+
 namespace {
 struct Soup {
     std::vector<glm::vec3> p;

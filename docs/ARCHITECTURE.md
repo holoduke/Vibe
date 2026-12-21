@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Window edges](systems/rendering.md#window-edges) covers refraction at window frames and the screen border, including the angled views at Shoreside.
+
 - 2026-12-21. [West Court football](systems/places.md#west-court-football) covers the two live matches, team decisions, player animation and multiplayer handoff.
 
 - 2026-12-21. [Tennis drills](systems/places.md#west-court-athletes) covers the baseline rallies, service practice and net exchanges, including the ball path and footwork on both sides.

@@ -373,6 +373,27 @@ a clean tire outline and a stationary brake caliper through the spokes.
 - It replaced a pattern of opaque dots in `cube.frag`, which neither upscaler blended (boiling panes, flickering monitors).
 - New glass: give a static-mesh part material `-3`. Nothing else.
 
+### Window edges
+
+At Shoreside, an oblique view through a window could show a second image
+of each upright in the glass. The old depth test checked a single point
+against the depth at the viewer's original pixel. A frame farther along
+the wall could pass that test and enter the filtered colour.
+
+Intact and cracked panes now use the same 9 mm optical path. The shift
+shrinks on screen with distance and fades at the viewport border. The
+shader checks the four sample depths against the glass plane at those
+four pixel centres. If any sample would include foreground geometry,
+the original pixel supplies the view through the glass. Rain and cracks
+still add local distortion. The driver's view retains its own refraction.
+
+`tests/test_glass.cpp` uses the maths from `shaders/glass_refraction.glsl`.
+To check the effect in game, face the bookshelves through the large window
+at (1873.15, 49.35, 2672.1) with yaw 1.08 and pitch -0.03 in a held view.
+Check the left frame against the books and the top of the sofa through
+the centre panes. In nine matching native 1600 × 900 views, the median
+GPU time for the combined FX pass was 0.12 ms before and after the change.
+
 ## Graphics quality rows (2026-11-23)
 
 `gfx_quality.cpp`: 25 rows, each low / medium / high / ultra / insane, and "Everything" that sets them all; first in the settings window's Game tab; saved as `gfx_<key>` and `gfx_all`. `VIBE_TEST_GFX="all=2,forest=4"` sets levels by key at start-up.

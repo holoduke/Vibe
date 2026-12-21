@@ -164,7 +164,7 @@ void main() {
     vec3 V = normalize(scene.camera_pos.xyz - vWorld);
     if (dot(N, V) < 0.0) N = -N;
     float ndv = clamp(dot(N, V), 0.0, 1.0);
-    float dist = distance(scene.camera_pos.xyz, vWorld);
+    vec2 slope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z)); // before any hole discards
     float px = max(max(length(dFdx(p)), length(dFdy(p))), 1e-5);          // a pixel, in metres on the pane
     float seed = pc.vaxis_s.w;
 
@@ -288,7 +288,7 @@ void main() {
 
     // ---- the glass itself ----
     vec3 extra = (T * bend.x + Bt * bend.y) * (0.035 * line + 0.012 * frost);
-    vec4 behind = glass_through(vWorld, N, V, pc.vp, uv, dz_std(gl_FragCoord.z), dist, extra);
+    vec4 behind = glass_through(N, V, pc.vp, uv, slope, extra, window_path_m);
     vec3 col = behind.rgb * glass_absorb(ndv);
     float fres = glass_fresnel(ndv);
     vec3 R = reflect(-V, N);

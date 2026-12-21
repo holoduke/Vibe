@@ -1,21 +1,25 @@
 // What a sheet of glass shows (glass.frag, glass_pane.frag). Needs before it: scene_ubo.glsl,
 // u_scene_depth (binding 29) and u_scene_copy (binding 38: the lit frame, copied before the glass).
 
-// THROUGH IT. The ray is bent on the way in and back on the way out: it leaves parallel to how
-// it came, moved sideways by the pane's thickness x a factor that grows with the angle. The
-// scene behind is therefore seen from a point shifted along the pane - drawn here as the
-// background looked up a little to the side. (Stronger than a 6 mm pane would give: glass that
-// bends nothing reads as a hole.) `extra`: a further shift (a crack's facet). `to_clip` takes
-// P's space to clip space; `uv` is the pixel's own place on the screen.
-// `k`: how strong the shift is (1 a window; a car's glass from inside much less - glass.frag).
-vec4 glass_through_k(vec3 P, vec3 N, vec3 V, mat4 to_clip, vec2 uv, float frag_z, float dist, vec3 extra, float k) {
+#include "glass_refraction.glsl"
+
+// At an angle the far mullion can lie behind this fragment but still be
+// in front of the pane at one of the four taps of the filtered colour.
+bool glass_clear_footprint(vec2 uv, vec2 slope) {
+    vec2 offset = uv * vec2(textureSize(u_scene_depth, 0)) - gl_FragCoord.xy;
+    vec4 pane = glass_tap_depths(gl_FragCoord.z, slope, offset);
+    vec4 scene_z = textureGather(u_scene_depth, uv, 0);
+    return all(greaterThan(dz_std(scene_z), dz_std(pane)));
+}
+
+// A flat window bends the ray twice, leaving a small parallel shift. The
+// path through the glass stays the same as the viewer backs away.
+const float window_path_m = 0.009;
+vec4 glass_through(vec3 N, vec3 V, mat4 to_clip, vec2 uv, vec2 slope, vec3 extra, float path_m) {
     vec3 r = refract(-V, N, 1.0 / 1.52);
-    vec3 side = (r + V);                                   // the sideways part of the bend
-    vec4 cl = to_clip * vec4(P + side * k * (0.10 + 0.012 * min(dist, 30.0)) + extra, 1.0);
-    vec2 uv_r = cl.w > 1e-4 ? (cl.xy / cl.w) * 0.5 + 0.5 : uv;
-    uv_r = clamp(uv_r, vec2(0.001), vec2(0.999));
-    // (not what stands in FRONT of the pane: there the background is taken straight)
-    if (dz_std(textureLod(u_scene_depth, uv_r, 0.0).r) < frag_z - 1e-6) uv_r = uv;
+    vec4 delta = to_clip * vec4((r + V) * path_m + extra, 0.0);
+    vec2 uv_r = glass_shift_uv(uv, scene.viewport.zw, delta, gl_FragCoord.w);
+    if (!glass_clear_footprint(uv_r, slope)) uv_r = uv;
     vec4 s = textureLod(u_scene_copy, uv_r, 0.0);
     // (2026-12-14, the bus intro: "thick grey contours around trees against the sky", seen only through a window.) Where
     // the sky lies behind, the copy holds the stand-in sky colour (deferred_lighting.frag: scene.sky_color) and its
@@ -30,9 +34,6 @@ vec4 glass_through_k(vec3 P, vec3 N, vec3 V, mat4 to_clip, vec2 uv, float frag_z
         s = vec4(max(s.rgb - scene.sky_color.rgb * s.a, vec3(0.0)) + o * s.a, 0.0);
     }
     return s;
-}
-vec4 glass_through(vec3 P, vec3 N, vec3 V, mat4 to_clip, vec2 uv, float frag_z, float dist, vec3 extra) {
-    return glass_through_k(P, N, V, to_clip, uv, frag_z, dist, extra, 1.0);
 }
 
 // THE SKY THROUGH A PANE (2026-12-13, the bus's red-orange windows): the panes are drawn before the sky
