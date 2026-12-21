@@ -24,6 +24,7 @@
 
 #include "engine/startup_cache.h"
 #include "engine/forest_canopy.h"
+#include "engine/forest_bark.h"
 #include "engine/forest_proxy.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/internal.h"
@@ -110,10 +111,35 @@ glm::vec2 oct_enc(glm::vec3 n) {
 }
 } // namespace
 
+static int proxy_view(int view) {
+    return view==kN-1?0:view==kN*kN-1?1:view==(kN/2)*(kN+1)?2:-1;
+}
+
+static uint32_t source_point(const BV& a,const BV& b,const BV& c,float u,float v,float w) {
+    using forest_omm::CrownSurfaces;
+    if (a.mat==7) {
+        const auto uv=a.cuv*u+b.cuv*v+c.cuv*w;
+        return CrownSurfaces::pack(uv.x,uv.y,1u+unsigned(a.cell),1.f);
+    }
+    const auto p=a.p*u+b.p*v+c.p*w;
+    if (a.mat!=0) return CrownSurfaces::pack(0,0,a.mat==1?10:11,1.f);
+    glm::vec2 uv=glm::vec2(p.x+.63f*p.z,p.y)*.55f;
+    if (a.cell==-1 && b.cell==-1 && c.cell==-1) {
+        // Unwrap each tube sector before interpolation at the angular seam.
+        glm::vec2 s=b.cuv-a.cuv,t=c.cuv-a.cuv;
+        s.x-=std::round(s.x); t.x-=std::round(t.x);
+        uv=a.cuv+s*v+t*w;
+    }
+    uv=glm::fract(uv);
+    return CrownSurfaces::pack(uv.x,uv.y,9u,1.f);
+}
+
 // Reuse the exact axes, sphere and silhouettes of the raster bake. This
 // works on both fresh and cached atlases, before the edge padding pass.
 void forest_omm::prepare_crowns(const std::vector<VegArchetype>& trees, const VegImpostorAtlas& atlas) {
     crowns = {};
+    auto source=std::move(source_tiles);
+    if (source.size()!=size_t(atlas.rows)*3*kTile*kTile) return;
     if (atlas.row.size() != trees.size() || atlas.w != kCols*kN*kTile || atlas.h <= 0 ||
         atlas.color.size() != size_t(atlas.w)*atlas.h*4 || atlas.normal.size()!=atlas.color.size()) return;
     crowns.first.assign(trees.size(), -1);
@@ -135,7 +161,8 @@ void forest_omm::prepare_crowns(const std::vector<VegArchetype>& trees, const Ve
             const auto pixel = (size_t(y)*atlas.w+x)*4;
             const auto* tile = &atlas.color[pixel];
             valid &= crowns.add_view({0.f,cy,0.f}, radius*right, radius*up, tile, atlas.w, kTile, level,
-                                     uint32_t(view) * 0x9e3779b9u, &atlas.normal[pixel]);
+                                     uint32_t(view) * 0x9e3779b9u, &atlas.normal[pixel],
+                                     source.data()+(size_t(row)*3+proxy_view(view))*kTile*kTile);
         }
         if (valid) crowns.first[a] = int(start / 3);
         else {
@@ -143,6 +170,7 @@ void forest_omm::prepare_crowns(const std::vector<VegArchetype>& trees, const Ve
             crowns.bytes.resize(bytes);
             crowns.surfaces.blocks.resize(blocks);
             crowns.surfaces.samples.resize(samples);
+            crowns.surfaces.materials.resize(samples);
         }
     }
 }
@@ -186,8 +214,12 @@ VegImpostorAtlas bake_veg_impostors
         stand.push_back({out.row[a],archs[a].height,archs[a].species == 1});
         key.add(out.row[a]);
     }
-    const startup::Entry atlas("trees-v3",key);
-    if (atlas.load({out.color,out.normal})) return out;
+    const bool detailed=forest_omm::hardware;
+    auto& source=forest_omm::source_tiles;
+    source.assign(detailed?size_t(out.rows)*3*kTile*kTile:0,0u);
+    const startup::Entry atlas(detailed?"trees-v4":"trees-v3",key);
+    if (detailed ? atlas.load({out.color,out.normal,source}) : atlas.load({out.color,out.normal})) return out;
+    std::fill(source.begin(),source.end(),0u);
     // Restore the transparent background if a damaged entry partially filled it.
     std::fill(out.color.begin(),out.color.end(),0);
     std::fill(out.normal.begin(),out.normal.end(),0);
@@ -232,6 +264,12 @@ VegImpostorAtlas bake_veg_impostors
             rmax = std::max(rmax, std::max(std::abs(m.verts[i].p.x), std::abs(m.verts[i].p.z)));
             ymax = std::max(ymax, m.verts[i].p.y);
         }
+        std::vector<uint32_t> attrs(detailed?size_t(R)*R:0);
+        if (detailed) forest_bark::map_tubes(m,[&](uint32_t i,float f) {
+            uint32_t bits=uint32_t((f-7.5f)*2097152.f);
+            bv[i].cuv={float(bits&127u)/128.f,float(bits>>7)*.0055f};
+            bv[i].cell=-1;
+        });
         rmax = std::max(rmax, 1e-3f); ymax = std::max(ymax, 1e-3f);
         const bool conifer = archs[a].species == 0;
         const float H = std::max(archs[a].height, 0.3f);
@@ -302,6 +340,7 @@ VegImpostorAtlas bake_veg_impostors
         };
 
         for (int view = 0; view < kN * kN; ++view) {
+            const int capture=detailed?proxy_view(view):-1;
             const int fi = view % kN, fj = view / kN;
             const glm::vec3 d = imp_dir(float(fi) / float(kN - 1) * 2.0f - 1.0f, float(fj) / float(kN - 1) * 2.0f - 1.0f);   // from the tree to the camera
             glm::vec3 rt, upv;
@@ -335,6 +374,7 @@ VegImpostorAtlas bake_veg_impostors
                         if (z <= zb[k]) continue;
                         glm::vec3 col, nrm; float leafy;
                         if (!shade(v0, v1, v2, w0, w1, w2, col, nrm, leafy)) continue;
+                        if (capture>=0) attrs[k]=source_point(v0,v1,v2,w0,w1,w2);
                         zb[k] = z; cb[k] = col; nb[k] = nrm; lb[k] = leafy;
                     }
             }
@@ -342,13 +382,20 @@ VegImpostorAtlas bake_veg_impostors
             for (int y = 0; y < kTile; ++y)
                 for (int x = 0; x < kTile; ++x) {
                     glm::vec3 c(0.0f), n(0.0f); float lf = 0.0f, zs = 0.0f; int cnt = 0;
+                    size_t nearest=0;
                     for (int sy = 0; sy < kSS; ++sy)
                         for (int sx = 0; sx < kSS; ++sx) {
                             const size_t k = size_t(y * kSS + sy) * R + size_t(x * kSS + sx);
                             if (zb[k] < -1e29f) continue;
+                            if (!cnt || zb[k]>zb[nearest]) nearest=k;
                             c += cb[k]; n += nb[k]; lf += lb[k]; zs += zb[k]; ++cnt;
                         }
                     const size_t k = size_t(y) * kTile + size_t(x);
+                    if (capture>=0 && cnt) {
+                        float ao=forest_omm::CrownSurfaces::openness(zb.data(),R,int(nearest%R),int(nearest/R),2.f*Rcap/R);
+                        const size_t at=(size_t(out.row[a])*3+capture)*kTile*kTile+k;
+                        source[at]=(attrs[nearest]&0xffffffu)|(uint32_t(ao*255.f+.5f)<<24);
+                    }
                     td[k] = cnt > 0 ? zs / float(cnt) : 0.0f;
                     if (cnt > 0) {
                         tc[k] = glm::vec4(c / float(cnt), float(cnt) / float(kSS * kSS));
@@ -429,7 +476,8 @@ VegImpostorAtlas bake_veg_impostors
                        double(sp[s].x / sp[s].w), double(sp[s].y / sp[s].w), double(sp[s].z / sp[s].w));
     }
     canopy::bake(out.w,out.h,out.color,out.normal,stand);
-    atlas.save({out.color,out.normal});
+    if (detailed) atlas.save({out.color,out.normal,source});
+    else atlas.save({out.color,out.normal});
     return out;
 }
 

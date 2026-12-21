@@ -408,6 +408,19 @@
             mate = mix(mate, canopy, canopy_weight);
         }
     }
+#if !defined(VIBE_BAKE) && !defined(VIBE_WATER)
+    if (t>90. && (scene.tree_shadow_map.w&0x80000000u)!=0u && pos.y>scene.water_params.y+.4) {
+        vec4 stamp=plant_stamp(pos,t);
+        float density=dot(stamp.yzw,vec3(1));
+        if (density>.001) {
+            vec3 tint=vec3(.038,.065,.028)*stamp.y+vec3(.076,.113,.031)*stamp.z+vec3(.09,.119,.047)*stamp.w;
+            tint/=density;
+            tint*=mix(vec3(1.),vec3(1.7,.76,.37),scene.season.z*(1.-stamp.y/density));
+            float blend=density*(1.-clamp(rm_road.x,0.,1.))*smoothstep(.32,.68,nor.y);
+            mate=mix(mate,tint*(.72+.38*min(1.,stamp.x/9.)),.82*blend);
+        }
+    }
+#endif
     float shoreline_sand = 0.0;
     // The sea's shore (beyond home's lakes): a beach of sand from just under the high-water
     // line up to a metre or so above it, with a ragged upper edge, and sand on the bed

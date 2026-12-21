@@ -40,13 +40,51 @@ struct Spatial {
     struct Bin { uint64_t cell; uint32_t count; };
     std::vector<Bin> bins;
     std::vector<uint64_t> part_cells;
+    // A compact occupancy pyramid for vegetation only. Collisions in the
+    // histogram can split a leaf early, never lose or duplicate an instance.
+    static constexpr unsigned levels=3, buckets=1024;
+    std::vector<uint16_t> occupancy;
+    static uint64_t region(float x,float z,unsigned level) {
+        const float scale=float(1u<<level)*.25f;
+        return cell(x*scale,z*scale);
+    }
+    static uint32_t bucket(uint64_t key,unsigned level) {
+        return level*buckets + (((uint32_t(key>>32)*73856093u)^(uint32_t(key)*19349663u))&(buckets-1));
+    }
+    void measure(std::span<const Instance> source,Ranges ranges) {
+        if (occupancy.empty()) return;
+        std::fill(occupancy.begin(),occupancy.end(),0);
+        for (size_t i=ranges.static_end;i<std::min<size_t>(source.size(),ranges.vegetation_end);++i) {
+            const auto& item=source[i];
+            if (!item.mask) continue;
+            const auto& m=item.transform.matrix;
+            for (unsigned l=0;l<levels;++l) {
+                auto& n=occupancy[bucket(region(m[0][3],m[2][3],l),l)];
+                if (n<128) ++n;
+            }
+        }
+    }
+    unsigned depth(float x,float z) const {
+        if (occupancy.empty()) return 2;
+        for (unsigned l=0;l<levels;++l)
+            if (occupancy[bucket(region(x,z,l),l)]<=96) return l;
+        return levels;
+    }
+    uint64_t tree_cell(float x,float z) const {
+        unsigned level=depth(x,z);
+        const auto key=region(x,z,level);
+        // Coordinates fit signed 28 bits at 12 metres or coarser.
+        return (key&0x0fffffff0fffffffull)|(uint64_t(level+1)<<60);
+    }
     uint32_t first = 0;
-    uint32_t init(uint32_t capacity, uint32_t max_partitions) {
+    uint32_t init(uint32_t capacity, uint32_t max_partitions, bool adaptive=false) {
+        occupancy.clear();
         first = 2*page_count(capacity);
         bins.clear();
         part_cells.clear();
         if (first >= max_partitions) return first;
         bins.resize(std::min(max_partitions-first, 48*page_count(capacity)));
+        if (adaptive) occupancy.resize(levels*buckets);
         part_cells.resize(capacity);
         return first + uint32_t(bins.size());
     }
@@ -54,7 +92,7 @@ struct Spatial {
         const uint32_t fallback = ranges.partition(slot);
         if (bins.empty() || ranges.moving(slot) || slot < ranges.static_end || !item.mask) return fallback;
         const auto& m = item.transform.matrix;
-        const auto key = slot < ranges.vegetation_end ? cell(m[0][3],m[2][3]) : part_cells[slot];
+        const auto key = slot < ranges.vegetation_end ? (occupancy.empty()?cell(m[0][3],m[2][3]):tree_cell(m[0][3],m[2][3])) : part_cells[slot];
         uint32_t h = (uint32_t(key >> 32)*73856093u ^ uint32_t(key)*19349663u) % uint32_t(bins.size());
         for (int probe=0; probe<12; ++probe) {
             auto& bin = bins[h];
@@ -77,6 +115,7 @@ struct Changes {
     // Distant leaf coverage is encoded in the map itself for this path.
     uint32_t collect(std::span<const Instance> source, Ranges ranges, Write* output) {
         uint32_t written = 0;
+        spatial.measure(source,ranges);
         std::fill(spatial.bins.begin(), spatial.bins.end(), Spatial::Bin{});
         if (source.size() > partitions.size()) partitions.resize(source.size());
         for (uint32_t i=0; i<source.size(); ++i) {

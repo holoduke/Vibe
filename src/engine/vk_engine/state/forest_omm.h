@@ -14,11 +14,16 @@ inline constexpr uint32_t level = 7;
 // model's last ray detail level. A missing bake keeps the instance tint.
 inline std::vector<int> surface_first;
 inline uint64_t surface_address = 0;
+inline uint64_t grove_address = 0;
 
-// The usual per-draw fade words, then one motion word per placement,
-// including streamed slots. Clustered rocks never read the tail.
+// Two placement words (gust and bone slot) after the fade array, then
+// one owner and eight two-clock bone signals per persistent GPU slot.
+inline constexpr uint32_t pose_slots=4096;
+inline bool poses=false, reset_poses=true;
 inline uint64_t draw_bytes(uint32_t slots, uint32_t placements) {
-    return sizeof(uint32_t) * (uint64_t(slots) + (enabled ? placements : 0u));
+    const uint64_t motion=enabled ? placements : 0ull;
+    const uint64_t bones=poses ? placements + 9ull*pose_slots : 0ull;
+    return sizeof(uint32_t) * (slots + motion + bones);
 }
 
 void prepare(const std::vector<unsigned char>& atlas, int width, int height);

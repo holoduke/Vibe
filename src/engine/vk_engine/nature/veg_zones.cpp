@@ -332,6 +332,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
     ++tree_shadow_revision_;
     vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, VK_WHOLE_SIZE);
     veg_vis_buf_ = make(sizeof(uint32_t) * veg_vis_capacity_, false, veg_vis_alloc_, nullptr);
+    forest_omm::reset_poses=true;
     veg_fade_buf_ = make(forest_omm::draw_bytes(veg_vis_capacity_, veg_count_), false, veg_fade_alloc_, nullptr);
 
     VkDescriptorBufferInfo bi[3] = { { veg_inst_buf_, 0, VK_WHOLE_SIZE }, { veg_vis_buf_, 0, VK_WHOLE_SIZE },

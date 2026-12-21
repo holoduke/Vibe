@@ -23,13 +23,14 @@ struct Scene {
         const bool mesh = forest_omm::enabled && plants.vertex_buffer && plants.index_buffer;
         struct RayScene {
             VkDeviceAddress scene, crowns, vertices, indices;
-            uint32_t vertex_count, index_count, padding[2];
+            uint32_t vertex_count, index_count;
+            VkDeviceAddress groves;
         };
         static_assert(sizeof(RayScene)==48);
         const RayScene rays{value, forest_omm::surface_address,
                             mesh ? buffer_device_address(device,plants.vertex_buffer) : 0,
                             mesh ? buffer_device_address(device,plants.index_buffer) : 0,
-                            plants.vertex_count, mesh_index_capacity(plants), {}};
+                            plants.vertex_count, mesh_index_capacity(plants), forest_omm::grove_address};
         if (!value || !uniform.create(device, alloc, sizeof(rays), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                       "ray scene address", true, 1))
             throw std::runtime_error("Cannot bind ray scene address");
@@ -60,7 +61,7 @@ struct Scene {
             vkGetDeviceProcAddr(device, "vkCmdBuildPartitionedAccelerationStructuresNV"));
         input.instanceCount = capacity();
         input.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
-        input.partitionCount = changes.spatial.init(input.instanceCount, max_partitions);
+        input.partitionCount = changes.spatial.init(input.instanceCount, max_partitions, forest_omm::enabled);
         input.maxInstancePerPartitionCount = page_size;
         if (!sizes || !build || input.partitionCount > max_partitions) return false;
         VkAccelerationStructureBuildSizesInfoKHR size{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};

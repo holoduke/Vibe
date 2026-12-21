@@ -25,6 +25,162 @@
 #include "engine/scene_partitions.h"
 #include "engine/terrain_patch_nodes.h"
 #include "engine/branch_shadow.h"
+#include "engine/forest_groves.h"
+#include "engine/vk_engine/state/forest_omm.h"
+
+TEST_CASE("source materials stay aligned with occupied crown samples and local depth", "[veglod]") {
+    using namespace vibe::forest_omm;
+    const auto packed=CrownSurfaces::pack(.5f,.75f,9,.25f);
+    CHECK((packed&1023u)==512u);
+    CHECK(((packed>>10)&1023u)==767u);
+    CHECK(((packed>>20)&15u)==9u);
+    CHECK((packed>>24)==64u);
+    std::array<float,25> depth{};
+    CHECK(CrownSurfaces::openness(depth.data(),5,2,2,.1f)==1.f);
+    depth[2]=.44f;
+    CHECK(CrownSurfaces::openness(depth.data(),5,2,2,.1f)<.96f);
+    depth[2]=200.f;
+    CHECK(CrownSurfaces::openness(depth.data(),5,2,2,.1f)==1.f);
+    CrownSurfaces samples;
+    samples.append({7,0,9,0},{88,0,32,0});
+    REQUIRE(samples.materials.size()==2);
+    CHECK(samples.materials[1]==32u);
+    CHECK(samples.blocks[0].mask==5u);
+    CrownBake c;
+    c.prepare_pattern(96,5);
+    REQUIRE(c.pattern.size()==1024);
+    for (const auto& p:c.pattern) {
+        REQUIRE(p.pixel[0]<96*96);
+        REQUIRE(p.pixel[1]<96*96);
+    }
+    c.prepare_pattern(32,5);
+    for (const auto& p:c.pattern) REQUIRE(p.pixel[1]<32*32);
+}
+
+TEST_CASE("motion schedule merges branches in pairs of triangles with no lost cards", "[veglod]") {
+    using namespace vibe::branch_shadow;
+    vibe::game::LevelMesh mesh;
+    mesh.card_index_start=3;
+    mesh.idx={0,0,0};
+    std::vector<uint32_t> remap, extra;
+    for (uint32_t i=0;i<8;++i) {
+        glm::vec3 origin((i&1)?2.f:-2.f,(i&4)?9.f:4.f,(i&2)?1.f:-1.f);
+        auto start=uint32_t(mesh.verts.size());
+        for (auto v: {glm::vec3(-1,0,0),glm::vec3(1,0,0),glm::vec3(-1,1,0),glm::vec3(1,1,0)}) {
+            mesh.verts.push_back({origin+v,v,0,7});
+            remap.push_back(uint32_t(remap.size()));
+        }
+        for (auto j:{0,1,3,0,3,2}) mesh.idx.push_back(start+j);
+    }
+    auto tree=split(mesh,remap,10,extra);
+    REQUIRE(tree.parts==8);
+    REQUIRE(tree.reduced.parts>0);
+    REQUIRE(tree.reduced.parts<=3);
+    REQUIRE(tree.reduced.arc>0.f);
+    CHECK(collapse(tree,1,1,750,.1f)==0.f);
+    CHECK(collapse(tree,35,1,750,.1f)==1.f);
+    CHECK(collapse(tree,20,1,300,.1f)>=collapse(tree,20,1,1500,.1f));
+    REQUIRE(extra.size()==96);
+    std::array<int,8> seen{};
+    for (auto& g:tree.reduced.groups) {
+        REQUIRE(g.count%6==0);
+        for (uint32_t i=0;i<g.count;i+=6) {
+            uint32_t first=g.first+i, card=extra[first]/4;
+            REQUIRE(card<8);
+            ++seen[card];
+            for (int j=0;j<6;++j) CHECK(extra[first+j]==mesh.idx[3+card*6+j]);
+        }
+    }
+    for (int copies:seen) CHECK(copies==1);
+}
+
+TEST_CASE("failed crown views retain aligned opacity and surface offsets", "[veglod]") {
+    vibe::forest_omm::CrownBake tree;
+    std::array<uint8_t,8*8*4> rgba{},aux{};
+    auto add=[&] { return tree.add_view({0,0,0},{1,0,0},{0,1,0},rgba.data(),8,8,3,7,aux.data()); };
+    CHECK_FALSE(add());
+    CHECK(tree.bytes.empty());
+    CHECK(tree.positions.empty());
+    std::fill_n(rgba.begin(),rgba.size()/2,uint8_t(255));
+    REQUIRE(add());
+    const auto original=tree.bytes;
+    rgba.fill(255);
+    CHECK_FALSE(add());
+    CHECK(tree.bytes==original);
+    CHECK(tree.positions.size()==6);
+}
+
+TEST_CASE("a distant grove replaces only complete unchanged sets with identical ray masks", "[veglod]") {
+    using namespace vibe::groves;
+    struct Plant {glm::vec4 pos_scale,rot_arch_phase;};
+    std::array<Plant,4> plants{};
+    for (int i=0;i<4;++i) plants[i]={{float(i),3,9,1},{.2f,0,.4f,1.1f}};
+    Forest forest;
+    const int offsets[]={0};
+    forest.prepare(plants,offsets);
+    REQUIRE(forest.cells.size()==1);
+    forest.cells[0].address=12345;
+    Selection selection;
+    std::array<vibe::ptlas::Instance,4> original{}, output{};
+    for (auto& inst:original) {
+        inst.mask=127;
+        inst.instanceShaderBindingTableRecordOffset=128;
+        inst.accelerationStructureReference=321;
+    }
+    std::array<uint32_t,4> ids{};
+    for (uint32_t i=0;i<4;++i) ids[i]=(3u<<30)|i;
+    auto run=[&] {
+        output=original;
+        uint64_t hash=0;
+        return selection.compact(forest,output.data(),4,ids,plants,hash);
+    };
+    REQUIRE(run()==1);
+    CHECK(output[0].accelerationStructureReference==12345);
+    CHECK(output[0].instanceShaderBindingTableRecordOffset==tagBase);
+    CHECK(output[0].transform.matrix[2][3]==9.f);
+    CHECK(selection.removed==3u);
+    selection.epoch=~0u;
+    original[1].mask=126;
+    CHECK(run()==4);
+    original[1].mask=127;
+    CHECK(run()==1);
+    ids[3]&=0xffffffu;
+    CHECK(run()==4);
+    ids[3]|=3u<<30;
+    original[1].mask=0;
+    CHECK(run()==4);
+    original[1].mask=127;
+    original[0].instanceShaderBindingTableRecordOffset=100;
+    CHECK(run()==4);
+    original[0].instanceShaderBindingTableRecordOffset=128;
+    plants[2].pos_scale.w=0;
+    CHECK(run()==4);
+    plants[2].pos_scale.w=1;
+    plants[2].pos_scale.z=11;
+    CHECK(run()==4);
+    plants[2].pos_scale.z=9;
+    CHECK(run()==1);
+    Record r(forest.members[0],12,true);
+    CHECK(r.matrix[1][1]==Catch::Approx(1.1));
+    CHECK(r.matrix[1][1]*r.inverseStretch==Catch::Approx(1/1.1));
+    CHECK(r.season>=0.f);
+}
+
+TEST_CASE("adaptive forest pages refine dense stands and coalesce after clearing", "[veglod]") {
+    using namespace vibe::ptlas;
+    Spatial s;
+    s.init(4096,256,true);
+    std::vector<Instance> items(250);
+    for (auto& item:items) item.mask=127;
+    s.measure(items,{0,250,250,250});
+    CHECK(s.depth(0,0)==3u);
+    CHECK(s.tree_cell(0,0)!=s.tree_cell(15,0));
+    s.measure(items,{0,3,250,250});
+    CHECK(s.depth(0,0)==0u);
+    CHECK(s.tree_cell(0,0)==s.tree_cell(15,0));
+    CHECK(s.tree_cell(-1,0)!=s.tree_cell(0,0));
+}
+
 
 TEST_CASE("bark follows the arc of a tapered fork across the seam without changing stem LOD", "[veglod]") {
     namespace bark = vibe::forest_bark;
@@ -1206,6 +1362,8 @@ TEST_CASE("veglod: far object shadows take still parts that stand up and reach t
     CHECK(treesun::far_caster_lod(fine, 1) == -1);
     // the third square follows the two, and the plane snap is a whole number of its texels
     CHECK(treesun::grid_bytes == (treesun::obj_offset + treesun::obj_size * treesun::obj_size) * 4u);
+    CHECK(treesun::stamp_bytes==16u*1024*1024+32u*1024);
+    CHECK(treesun::stamp_blocks*4u==treesun::stamp_size);
     CHECK(treesun::snap / treesun::obj_step == Approx(std::round(treesun::snap / treesun::obj_step)));
 }
 

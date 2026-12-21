@@ -64,6 +64,7 @@ layout(push_constant) uniform PC {
 // built meshes are the even ones up to 6, then two more of the coarsest) + the card. The program
 // says so in flags bit 3 - a program built before 2026-12-03's second round has 7 + the card, and
 // the two must agree or every tree lands in another tree's command.
+#include "forest_poses.glsl"
 #define kLods (((pc.flags & 8u) != 0u) ? 10u : 8u)
 #define kCard (kLods - 1u)
 
@@ -109,7 +110,7 @@ void emit_card(uint a, uint id, uint f, vec3 centre) {
     vec3 v = centre - pc.cam.xyz;
     bool flat_depth = (pc.flags & 64u) != 0u && dot(v, v) >= kVegFlatDistance * kVegFlatDistance;
     // Each archetype has its header and three fitted bounds.
-    uint flat_first = (uint(arch.length()) / 4u) * kLods;
+    uint flat_first = archCount() * kLods;
     emit_at(flat_depth ? flat_first + a : a * kLods + kCard, kCard, id, f);
 }
 
@@ -122,7 +123,7 @@ bool plant_outside(uint a, VegInstance I, float halfHeight, float ysq, uint pack
     float h = max(.3, 2.*halfHeight*s*ysq);
     vec3 base = I.pos_scale.xyz;
     if (h < 8. && distance(base,pc.cam.xyz) < 48.5) return false;
-    uint start = uint(arch.length())/4u + 3u*a;
+    uint start = archCount() + 3u*a;
     vec4 wood = arch[start], leaves = arch[start+1u], roots = arch[start+2u];
     // Use the same quantised leaf expansion as veg.vert.
     float blade = plant_blade(leaves.w,s,ysq,veg_draw_detail(packed));
@@ -140,8 +141,12 @@ bool plant_outside(uint a, VegInstance I, float halfHeight, float ysq, uint pack
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
-    if (any(notEqual(pc.groups, uvec2(0))))
-        i = Groups(pc.groups).group[gl_WorkGroupID.x] * 128u + gl_LocalInvocationIndex;
+    if ((pc.flags&4096u)!=0u) { agePose(i); return; }
+    if (any(notEqual(pc.groups, uvec2(0)))) {
+        uint word=Groups(pc.groups).group[gl_WorkGroupID.x];
+        if (((word>>28u)&(1u<<(gl_LocalInvocationIndex/32u)))==0u) return;
+        i=(word&0x0fffffffu)*128u+gl_LocalInvocationIndex;
+    }
     if (i >= uint(pc.params.x)) return;
     VegInstance I = inst[i];
     uint a = uint(I.rot_arch_phase.y + 0.5);
@@ -261,6 +266,7 @@ void main() {
                 vec2 gust = vec2(wind_gust(at,dir,pc.wind_time), wind_gust(at,dir,pc.prev_wind));
                 float leaf = forest_motion(metres,height,pc.tree_pixels,strength,true);
                 float branch = forest_motion(metres,height,pc.tree_pixels,strength,false);
+                writePose(i,a,I,ysq,metres,strength);
                 fade[uint(visible.length()) + i] = packUnorm4x8(vec4(strength * gust, leaf, branch));
             }
         }

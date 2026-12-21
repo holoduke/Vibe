@@ -18,6 +18,13 @@ constexpr uint32_t obj_size = 2048;
 constexpr float obj_step = 3.5f;
 constexpr uint32_t obj_offset = near_size * near_size + far_size * far_size;      // (in uints)
 constexpr uint32_t grid_bytes = (obj_offset + obj_size * obj_size) * sizeof(uint32_t);
+// Separate from the three receiver grids. Only the alternate forest
+// renderer allocates this world-space surface.
+constexpr uint32_t stamp_size=2048;
+// A 32 KiB occupancy mask lets the terrain shader skip empty 4x4 blocks.
+constexpr uint32_t stamp_blocks=stamp_size/4;
+constexpr uint32_t stamp_bytes=(stamp_size*stamp_size+stamp_blocks*stamp_blocks/32)*sizeof(uint32_t);
+constexpr uint32_t stamp_bit=1u<<31;
 constexpr float snap = 10.5f;
 // The objects' square is read where the ground's own far ray (terrain_rm_sun.glsl, out to 700 - 900 m) fades:
 // from obj_read_near to obj_read_full metres from the eye (tree_shadow.glsl far_object_shadow). The ray's weight

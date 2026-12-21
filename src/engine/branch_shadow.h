@@ -1,5 +1,6 @@
 #pragma once
 #include "game/level.h"
+#include "../../third_party/ommlod/ommlod.h"
 #include <glm/geometric.hpp>
 #include <algorithm>
 #include <array>
@@ -18,10 +19,111 @@ struct Sector {
     glm::vec3 centre{};
     uint32_t first = 0, count = 0, shape = 0;
 };
+// The crown is a reduced rig. Each pair of crossed cards is assigned to
+// one bone. Bind boxes include the card tips, so a long spray costs more
+// to collapse than a tuft at the same pivot.
+struct MotionCut {
+    std::array<Sector,sectors> groups{};
+    std::array<uint8_t,sectors> owner{};
+    uint32_t parts=0;
+    float arc=0.f;
+};
 struct Tree {
     std::array<Sector, sectors> groups{};
     uint32_t wood = 0, parts = 0;
+    MotionCut reduced{};
 };
+
+inline void translate(float* m, const glm::vec3& pivot) {
+    m[0]=m[5]=m[10]=m[15]=1.f;
+    m[12]=pivot.x; m[13]=pivot.y; m[14]=pivot.z;
+}
+
+inline void merge_schedule(Tree& tree, float height, const std::array<glm::vec3,sectors>& lo,
+                           const std::array<glm::vec3,sectors>& hi, std::vector<uint32_t>& out) {
+    if (tree.parts<3) return;
+    std::array<ommlod_BoneDesc,sectors+1> bones{};
+    std::array<ommlod_ElementAttachment,sectors> elements{};
+    std::array<uint32_t,sectors+1> parent{};
+    std::array<glm::vec3,sectors+1> pivots{};
+    translate(bones[0].transform,{});
+    bones[0].parentIndex=~0u;
+    bones[0].leanAmplitude=.017f;
+    size_t count=0;
+    for (unsigned i=0;i<sectors;++i) {
+        const auto& g=tree.groups[i];
+        unsigned b=i+1;
+        auto& bone=bones[b];
+        // An upper bough springs from its lower quadrant, or the trunk
+        // where the procedural generator has left that quadrant bare.
+        unsigned p=i>=4 && tree.groups[i-4].count ? b-4:0;
+        parent[b]=bone.parentIndex=p;
+        pivots[b]=g.centre*glm::vec3(.36f,.81f,.36f);
+        translate(bone.transform,pivots[b]-pivots[p]);
+        if (!g.count) continue;
+        float leverage=std::clamp(g.centre.y/height,0.f,1.f);
+        bone.swayAmplitudeA=.004f+.014f*leverage;
+        bone.swayAmplitudeB=.002f*leverage;
+        auto& e=elements[count++];
+        e.boneIndex=b;
+        translate(e.transform,g.centre);
+        for (int j=0;j<3;++j) { e.aabbMin[j]=lo[i][j]-g.centre[j]; e.aabbMax[j]=hi[i][j]-g.centre[j]; }
+    }
+    const ommlod_SkeletonDesc desc{bones.data(),bones.size(),0};
+    auto* schedule=ommlod_createBoneMergeSchedule(&desc,elements.data(),count,1.f);
+    if (!schedule) return;
+    std::array<ommlod_BoneMergeStep,sectors> steps{};
+    auto n=ommlod_getBoneMergeSteps(schedule,steps.data(),steps.size());
+    ommlod_destroyBoneMergeSchedule(schedule);
+    if (!n || n>steps.size()) return;
+    auto& cut=tree.reduced;
+    std::array<uint32_t,sectors+1> redirect{};
+    for (unsigned b=0;b<=sectors;++b) redirect[b]=b;
+    for (size_t s=0;s<n;++s) {
+        const auto step=steps[s];
+        if (!step.mergedBone || step.mergedBone>sectors || !std::isfinite(step.arcLength)) return;
+        redirect[step.mergedBone]=parent[step.mergedBone];
+        cut.arc=std::max(cut.arc,step.arcLength);
+        if (step.elementBoneCount<=3 && step.elementBoneCount<tree.parts) break;
+    }
+    // Preserve triangle parity, and gather every survivor into one
+    // contiguous BLAS range. No per-frame index or micromap writes.
+    std::array<uint8_t,sectors+1> slot{};
+    for (unsigned i=0;i<sectors;++i) {
+        auto& g=tree.groups[i];
+        if (!g.count) continue;
+        unsigned b=i+1;
+        while (redirect[b]!=b) b=redirect[b];
+        if (!slot[b]) slot[b]=uint8_t(++cut.parts);
+        cut.owner[i]=slot[b]-1;
+        auto& dst=cut.groups[cut.owner[i]];
+        dst.centre+=float(g.count)*g.centre;
+        dst.count+=g.count;
+    }
+    if (cut.parts>=tree.parts) { cut={}; return; }
+    for (unsigned k=0;k<cut.parts;++k) {
+        auto& dst=cut.groups[k];
+        dst.centre/=float(dst.count);
+        dst.first=uint32_t(out.size());
+        for (unsigned i=0;i<sectors;++i) {
+            const auto& src=tree.groups[i];
+            if (src.count && cut.owner[i]==k) for (uint32_t j=0;j<src.count;++j) {
+                uint32_t index=out[src.first+j];
+                out.push_back(index);
+            }
+        }
+    }
+}
+
+// Collapse only once the projected residual fits a small shadow footprint.
+// Blend the child shears onto the parent before changing the hit geometry.
+inline float collapse(const Tree& tree,float distance,float scale,float pixels,float setting) {
+    if (!tree.reduced.parts) return 0.f;
+    float error=tree.reduced.arc*scale*pixels*std::clamp(setting*12.5f,0.f,1.f);
+    float boundary=std::clamp(error/2.5f,8.f,33.f);
+    float t=std::clamp((distance-boundary+4.f)*.25f,0.f,1.f);
+    return t*t*(3.f-2.f*t);
+}
 
 inline Tree split(const game::LevelMesh& mesh, std::span<const uint32_t> remap, float height,
                   std::vector<uint32_t>& out) {
@@ -32,6 +134,8 @@ inline Tree split(const game::LevelMesh& mesh, std::span<const uint32_t> remap, 
     // Keep both triangles together. The cutout UV and micromap index
     // are selected by triangle parity within the geometry.
     std::vector<uint8_t> region;
+    std::array<glm::vec3,sectors> lo{},hi{};
+    lo.fill(glm::vec3(1e20f)); hi.fill(glm::vec3(-1e20f));
     region.reserve((mesh.idx.size()-start)/6);
     for (size_t i=start; i<mesh.idx.size(); i+=6) {
         for (size_t j=0; j<6; ++j) {
@@ -41,6 +145,13 @@ inline Tree split(const game::LevelMesh& mesh, std::span<const uint32_t> remap, 
         const auto& v = mesh.verts[mesh.idx[i]];
         const auto origin = v.p-v.n;
         const int group = (origin.x >= 0 ? 1 : 0) | (origin.z >= 0 ? 2 : 0) | (origin.y > .65f*height ? 4 : 0);
+        for (size_t j=0;j<6;++j) {
+            const auto& p=mesh.verts[mesh.idx[i+j]].p;
+            for (int axis=0;axis<3;++axis) {
+                lo[group][axis]=std::min(lo[group][axis],p[axis]);
+                hi[group][axis]=std::max(hi[group][axis],p[axis]);
+            }
+        }
         region.push_back(uint8_t(group));
         auto& g = tree.groups[group];
         g.centre += origin;
@@ -63,6 +174,7 @@ inline Tree split(const game::LevelMesh& mesh, std::span<const uint32_t> remap, 
         for (size_t j=0; j<6; ++j)
             out[tree.groups[k].first + used[k]++] = remap[mesh.idx[start+i*6+j]];
     }
+    merge_schedule(tree,height,lo,hi,out);
     return tree;
 }
 
@@ -120,7 +232,7 @@ template<class Instance, class Plants, class Shapes, class Models>
 uint32_t animate(Instance* dst, uint32_t& n, uint32_t capacity, uint64_t& hash,
                  uint32_t first, uint32_t end, const Instance* originals, std::span<const uint32_t> selection,
                  std::span<const Tree> models, const Plants& plants, const Shapes& bank, const Models& archetypes,
-                 uint32_t levels, glm::vec3 eye, float setting, float clock) {
+                 uint32_t levels, glm::vec3 eye, float setting, float clock, float pixels=750.f) {
     if (!(setting>0.f) || n>=capacity || first>=end) return 0;
     struct Pick { uint32_t slot, plant, model; float distance; };
     std::array<Pick,max_trees+1> picks;
@@ -152,9 +264,14 @@ uint32_t animate(Instance* dst, uint32_t& n, uint32_t capacity, uint64_t& hash,
     // The first excluded tree supplies a moving fade boundary. When two
     // neighbours trade places at the limit, both are at their rest pose.
     float limit = 38.f;
+    auto blend = [&](const Pick& pick) {
+        const auto& p=plants[pick.plant];
+        return collapse(models[pick.model],pick.distance,p.pos_scale.w*std::max(1.f,p.rot_arch_phase.w),pixels,setting);
+    };
     uint32_t room = capacity-n;
     for (uint32_t j=0; j<count; ++j) {
-        const auto parts = models[picks[j].model].parts;
+        const auto& model=models[picks[j].model];
+        const auto parts=blend(picks[j])>=1.f?model.reduced.parts:model.parts;
         if (j==max_trees || parts>room) {
             limit = picks[j].distance;
             count = j;
@@ -176,17 +293,24 @@ uint32_t animate(Instance* dst, uint32_t& n, uint32_t capacity, uint64_t& hash,
         root.accelerationStructureReference = bank[tree.wood].addr;
         dst[slot] = root;
         hash = hash*0x100000001B3ULL ^ root.accelerationStructureReference ^ slot;
-        for (const auto& group: tree.groups) {
-            if (!group.count) continue;
-            const auto& c = group.centre;
+        const float t=blend(picks[i]);
+        auto shear = [&](const glm::vec3& c) {
             glm::vec3 rel;
             for (int r=0; r<3; ++r) rel[r] = m[r][0]*c.x+m[r][1]*c.y+m[r][2]*c.z;
-            const auto offset = displacement(gust,rel,height,p.rot_arch_phase.z);
+            return displacement(gust,rel,height,p.rot_arch_phase.z)/std::max(.25f,c.y);
+        };
+        const auto& groups=t>=1.f?tree.reduced.groups:tree.groups;
+        for (unsigned k=0;k<groups.size();++k) {
+            const auto& group=groups[k];
+            if (!group.count) continue;
+            auto offset=shear(group.centre);
+            if (t>0.f && t<1.f)
+                offset+=(shear(tree.reduced.groups[tree.reduced.owner[k]].centre)-offset)*t;
             // Shear about the root. The centre gets the sampled branch
             // displacement and the movement tapers to zero at ground level.
             auto leaf = root;
             leaf.accelerationStructureReference = bank[group.shape].addr;
-            for (int r=0; r<3; ++r) leaf.transform.matrix[r][1] += offset[r]/std::max(.25f,c.y);
+            for (int r=0; r<3; ++r) leaf.transform.matrix[r][1] += offset[r];
             dst[n++] = leaf;
             hash = hash*0x100000001B3ULL ^ leaf.accelerationStructureReference;
         }

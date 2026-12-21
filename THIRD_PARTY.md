@@ -4,9 +4,9 @@ The MIT licence in `LICENSE` covers the source code and shaders written for this
 Third-party material keeps its own licence; see "Credits" in README.md. In
 particular:
 
-- Microtriangle indexing from [OMMLOD](https://github.com/nvpro-samples/vk_forest_ray_tracing/tree/2c1831f8f028f0319bb611658e59bcf6bd31ee90/libs/ommlod),
-  copyright 2026 NVIDIA CORPORATION & AFFILIATES, Apache-2.0. Extracted into a
-  standalone header in [third_party/ommlod](third_party/ommlod/LICENSE).
+- Microtriangle indexing and the motion-aware skeleton scheduler from [OMMLOD](https://github.com/nvpro-samples/vk_forest_ray_tracing/tree/2c1831f8f028f0319bb611658e59bcf6bd31ee90/libs/ommlod),
+  copyright 2026 NVIDIA CORPORATION & AFFILIATES, Apache-2.0. The indexing header is extracted. The scheduler and its headers
+  are unmodified. See the [licence](third_party/ommlod/LICENSE).
 - Motion capture data (assets/character/soldier.qanim): derived from the 100STYLE
   dataset by Ian Mason, Sebastian Starke and Taku Komura, CC BY 4.0. Every clip in
   the file carries its source take, frame range and licence.

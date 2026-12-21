@@ -77,7 +77,7 @@ layout(set = 0, binding = 22) uniform sampler2D u_grass_mask;    // where the la
 
 layout(set = 0, binding = 1) uniform RayScene {
     uvec2 sceneDeviceAddress, crownDeviceAddress, treeVertices, treeIndices;
-    uvec2 treeCounts;
+    uvec2 treeCounts, groveAddress;
 };
 #define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(set = 0, binding = 2) uniform sampler2D u_gbuffer0;
@@ -187,7 +187,8 @@ vec3 lp_hit_albedo(vec3 guess) {
     LpMaterial m = lp_mats[idx];
     if (forest_hit.w>=0.0) {
         vec3 rgb = forest_hit.rgb;
-        if (forest_hit.w>0.5 && m.emissive.w>=0.0) rgb = season_leaf(rgb,m.emissive.w);
+        float seasonSeed=forest_grove_seed>=-1.0 ? forest_grove_seed : m.emissive.w;
+        if (forest_hit.w>0.5 && seasonSeed>=0.0) rgb = season_leaf(rgb,seasonSeed);
         return clamp(rgb,vec3(0.0),vec3(0.95));
     }
     vec3 c = m.color.rgb;

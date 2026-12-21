@@ -24,26 +24,45 @@ layout(push_constant) uniform PC {
     mat4 prev_vp;
 #endif
 } pc;
-void main() {
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= pc.groups) return;
-    Box b = Bounds(pc.bounds).boxes[i];
-    if (b.lo.w == 0.0) return;
+bool box_survives(Box b) {
+    if (b.lo.w == 0.0) return false;
     vec3 delta = clamp(pc.eyeRange.xyz,b.lo.xyz,b.hi.xyz) - pc.eyeRange.xyz;
-    if (dot(delta,delta) > pc.eyeRange.w * pc.eyeRange.w) return;
+    if (dot(delta,delta) > pc.eyeRange.w * pc.eyeRange.w) return false;
     for (int j=0; j<6; ++j) {
         vec4 p = pc.planes[j];
         vec3 farthest = mix(b.lo.xyz,b.hi.xyz,greaterThanEqual(p.xyz,vec3(0)));
-        if (dot(p.xyz,farthest) + p.w < 0.0) return;
+        if (dot(p.xyz,farthest) + p.w < 0.0) return false;
     }
 #ifdef VIBE_GROUP_HIZ
     // Only the current terrain can occlude a whole group. Leave scattered
     // or near groups to the original per-instance visibility test.
     if ((int(pc.mode) & HIZ_TERR) != 0 && dot(delta,delta) > 900.0 &&
         all(lessThan(b.hi.xyz-b.lo.xyz,vec3(512))) &&
-        hiz_box_hidden(u_hiz,HIZ_TERR,b.lo.xyz,b.hi.xyz,pc.prev_vp,pc.planes,pc.eyeRange.xyz)) return;
+        hiz_box_hidden(u_hiz,HIZ_TERR,b.lo.xyz,b.hi.xyz,pc.prev_vp,pc.planes,pc.eyeRange.xyz)) return false;
 #endif
+    return true;
+}
+void main() {
+    uint i=gl_GlobalInvocationID.x;
+    if (i>=(pc.groups&0x7fffffffu)) return;
+    bool adaptive=(pc.groups&0x80000000u)!=0u;
+    uint start=adaptive?i*5u:i;
+    Box parent=Bounds(pc.bounds).boxes[start];
+    if (!box_survives(parent)) return;
+    uint mask=15u;
+    if (adaptive) {
+        vec3 span=parent.hi.xyz-parent.lo.xyz;
+        vec3 delta=pc.eyeRange.xyz-clamp(pc.eyeRange.xyz,parent.lo.xyz,parent.hi.xyz);
+        // Keep one dispatch for a compact, distant block. Refine wide
+        // blocks in units of one warp, even for the asynchronous pass.
+        if (dot(span,span)>.018*dot(delta,delta)) {
+            mask=0u;
+            for (uint k=0u;k<4u;++k)
+                if (box_survives(Bounds(pc.bounds).boxes[start+1u+k])) mask|=1u<<k;
+            if (mask==0u) return;
+        }
+    }
     Dispatch dst = Dispatch(pc.outputAddress);
     uint slot = atomicAdd(dst.count,1u);
-    dst.group[slot] = i;
+    dst.group[slot] = i | (mask<<28u);
 }

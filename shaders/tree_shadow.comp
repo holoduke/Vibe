@@ -41,6 +41,35 @@ void project_crown(vec3 pos, vec2 radii, float opacity, bool outer) {
     }
 }
 
+// The highest crown wins, independent of workgroup order. Store the
+// ground elevation too, so no foliage bleeds across a cliff or a bridge.
+void stamp_plant(vec3 base,float height,float radius,uint kind,float distanceToEye) {
+    if (distanceToEye<64. || height<.15) return;
+    vec2 q=stamp_point(base.xz,pc.right,pc.up,pc.sun);
+    float r=clamp(radius/STAMP_STEP,.72,4.0);
+    uint ground=uint(clamp(round(base.y*8.)+16384.,0.,65535.));
+    TreeGrid dst=TreeGrid(pc.grid.xy);
+    ivec2 lo=max(ivec2(0),ivec2(ceil(q-r))),hi=min(ivec2(STAMP_SIZE-1),ivec2(floor(q+r)));
+    if (any(greaterThan(lo,hi))) return;
+    // The sample footprint extends one texel to the right and up. Mark
+    // all blocks whose bilinear origin could see any texel in the box.
+    ivec2 first=max(lo-1,ivec2(0))/4,last=hi/4;
+    for (int y=first.y;y<=last.y;++y) for (int x=first.x;x<=last.x;++x) {
+        int bit=stamp_bit(ivec2(x,y));
+        atomicOr(dst.val[STAMP_MASK+(bit>>5)],1u<<(bit&31));
+    }
+    for (int y=lo.y;y<=hi.y;++y) for (int x=lo.x;x<=hi.x;++x) {
+        ivec2 p=ivec2(x,y);
+        vec2 d=(vec2(p)-q)/r;
+        float f=max(0.,1.-dot(d,d));
+        float crown=(kind==1u?f:sqrt(f));
+        uint h=uint(min(1023.,round(32.*height*crown)));
+        if (h==0u) continue;
+        uint opacity=uint(round(15.*min(1.,f*1.6)));
+        atomicMax(dst.val[stamp_index(p)],(h<<22u)|(ground<<6u)|(opacity<<2u)|kind);
+    }
+}
+
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (i >= pc.grid.z) return;
@@ -48,12 +77,17 @@ void main() {
     float s = v.pos_scale.w;
     if (s <= 0.0 || v.rot_arch_phase.z < -0.5) return;
     vec4 a = arch[uint(v.rot_arch_phase.y + 0.5)];
-    if (a.w > 1.5) return; // bushes and rocks
+    if (a.w > 2.5) return; // rocks
     vec3 base = v.pos_scale.xyz;
     float yscale = v.rot_arch_phase.w > 0.0 ? v.rot_arch_phase.w : 1.0;
     float h = 2.0 * a.y * s * yscale;
     float d = distance(base + vec3(0, 0.5 * h, 0), pc.eye.xyz);
-    if (d >= pc.eye.w || d < uintBitsToFloat(pc.grid.w) * 0.50) return;
+    if ((pc.grid.w&0x80000000u)!=0u) {
+        uint kind=uint(a.w+.5)+1u;
+        float radius=min(a.x*s*.7,h*(kind==1u?.23:kind==2u?.35:.68));
+        stamp_plant(base,h,radius,kind,d);
+    }
+    if (a.w>1.5 || d >= pc.eye.w || d < uintBitsToFloat(pc.grid.w&0x7fffffffu) * 0.50) return;
     float grow = a.z > 0.5 ? veg_tree_growth(d) : 1.0;
     float r = s * a.x * max(yscale, 1.0) * grow + 0.6;
     float px = r * pc.params.x / max(d, 0.1);

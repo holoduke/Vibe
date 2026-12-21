@@ -188,6 +188,21 @@
         if (t_obj_end > 0.0 && t >= t_obj_end) t = -1.0;
         if (air && obj_stop && t < 0.0) RM_NO_SURFACE;
     }
+#if !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
+    // Refine a confirmed terrain hit without raising the underlying
+    // collision mesh. Bound the shift on a grazing ray to avoid streaks.
+    if (!water_only && t>90. && rd.y<-.08 && (scene.tree_shadow_map.w&0x80000000u)!=0u) {
+        vec3 foot=ro+rd*t;
+        if (foot.y>scene.water_params.y+.4) {
+            float lift=plant_stamp(foot,t).x;
+            float dt=min(lift/max(-rd.y,.32),min(12.,t*.012));
+            if (dt>.01) {
+                float second=plant_stamp(foot-rd*(dt*.5),t).x;
+                t-=dt*smoothstep(.08,.72,second/max(.001,lift))*smoothstep(.08,.32,-rd.y);
+            }
+        }
+    }
+#endif
     // An object owns this pixel - unless it stands in the stream with its seen point under the
     // stream's surface (2026-11-28, the owner: "the rocks in the little river are completely visible
     // even when the water is in front of it"). The stream lies above the sea's plane, so the plane

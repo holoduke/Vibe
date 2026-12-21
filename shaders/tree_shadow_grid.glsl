@@ -19,4 +19,20 @@ int tree_grid_index(ivec2 cell, bool outer) {
 }
 vec2 obj_grid_xy(vec2 p) { return p / OBJ_STEP + (0.5 * float(OBJ_SIZE) - 0.5); }
 int obj_grid_index(ivec2 cell) { return OBJ_OFFSET + cell.y * OBJ_SIZE + cell.x; }
+
+// World-aligned relief for plants too small to draw. Tile centres stay
+// fixed across sun turns and camera motion. The cached light basis carries
+// its own snapped origin, so the reader never follows a newer camera.
+const int STAMP_BASE=OBJ_OFFSET+OBJ_SIZE*OBJ_SIZE;
+const int STAMP_SIZE=2048;
+const float STAMP_STEP=3.5;
+const int STAMP_MASK=STAMP_BASE+STAMP_SIZE*STAMP_SIZE;
+int stamp_bit(ivec2 block) { return block.y*(STAMP_SIZE/4)+block.x; }
+vec2 stamp_point(vec2 p,vec4 right,vec4 up,vec4 sun) {
+    vec2 origin=right.xz*right.w+up.xz*up.w+sun.xz*sun.w;
+    return p/STAMP_STEP-floor(origin/STAMP_STEP)+float(STAMP_SIZE/2)-.5;
+}
+int stamp_index(ivec2 p) { return STAMP_BASE+p.y*STAMP_SIZE+p.x; }
+bool stamp_contains(ivec2 p) { return all(greaterThanEqual(p,ivec2(0))) && all(lessThan(p,ivec2(STAMP_SIZE))); }
+
 float tree_grid_depth(float z) { return 32768.0 + z * 6.0; }

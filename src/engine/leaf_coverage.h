@@ -33,6 +33,10 @@ inline Bake bake(const std::vector<uint8_t>& rgba, int width, int height, unsign
     std::vector<unsigned> alpha(size_t(w) * h);
     // Area sums of occupied 4x4 blocks make the padded test constant-time.
     std::vector<unsigned> sums(size_t(w+1) * (h+1));
+    // The source tile changes. The hardware microtriangle layout does not.
+    struct Footprint { float point[3][2]; };
+    std::vector<Footprint> layout(count);
+    for (unsigned i=0;i<count;++i) ommlod::micro2bary(i,level,layout[i].point);
     for (unsigned cell = 0; cell < cells; ++cell) {
         const int ox = int((cell >> 2) * 2 + (cell & 1)) * w * 4;
         const int oy = int((cell >> 1) & 1) * h * 4;
@@ -61,8 +65,7 @@ inline Bake bake(const std::vector<uint8_t>& rgba, int width, int height, unsign
         for (unsigned odd = 0; odd < 2; ++odd) {
             const unsigned half = cell*2 + odd;
             for (unsigned i = 0; i < count; ++i) {
-                float b[3][2];
-                ommlod::micro2bary(i, level, b);
+                const auto& b=layout[i].point;
                 int x0=w, y0=h, x1=0, y1=0;
                 float u=0, v=0;
                 for (const auto& corner : b) {

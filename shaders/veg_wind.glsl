@@ -39,7 +39,7 @@ vec4  vw_qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.
 // Bend from the rest pose at one wind clock. The two clocks share the
 // local flow, but their gust strengths and leaf rotations differ.
 vec3 vw_bend(vec3 rel, vec3 base, float H, float w01, bool leaf, bool needles, vec3 pivot,
-             float phase, float t, vec3 Wd, float flow, float wfade, float S, vec2 detail, inout vec3 n) {
+             float phase, float t, vec3 Wd, float flow, float wfade, float S, vec2 detail, float boneWave, inout vec3 n) {
     if (S < 0.0) {
         S = clamp(scene.grass_rm_params.y * 12.5, 0.0, 1.0);
         S = min(S * wind_gust(base.xz, normalize(vec2(0.871, 0.490)), t), 1.0);
@@ -54,11 +54,14 @@ vec3 vw_bend(vec3 rel, vec3 base, float H, float w01, bool leaf, bool needles, v
         // 4. its branch
         if (detail.y > 0.0) {
             float bph = phase + dot(needles ? pivot - base : rel, vec3(0.9, 0.6, 1.3)) * 0.35;
-            float T   = t * 0.5 + base.x + bph;
-            float A   = vw_sm(vw_tri(T + 0.5)), B = vw_sm(vw_tri(T * 0.5 + 0.5));
-            float o   = 4.0 * A * B, sg = o < 0.0 ? -1.0 : 1.0, ab = abs(o);
+            if (boneWave>2.5) {
+                float T   = t * 0.5 + base.x + bph;
+                float A   = vw_sm(vw_tri(T + 0.5)), B = vw_sm(vw_tri(T * 0.5 + 0.5));
+                float o   = 4.0 * A * B, sg = o < 0.0 ? -1.0 : 1.0, ab = abs(o);
+                boneWave=mix(mix(o,sg,ab),sg,ab)+2.0*A;
+            }
             vec3  bd  = normalize(Wd + vec3(0.0, 0.35 * sin(bph * 1.7), 0.0));
-            off += bd * (kVegBranchW * H * w01 * w01 * 0.2) * ((mix(mix(o, sg, ab), sg, ab) + 2.0 * A) * S) * detail.y;
+            off += bd * (kVegBranchW * H * w01 * w01 * 0.2) * (boneWave * S) * detail.y;
         }
         if (leaf && detail.x > 0.0) {
             S *= detail.x;
@@ -115,7 +118,7 @@ vec3 vw_trample(vec3 rel, float H, float t, vec4 s, bool hit) {
 // previous pose uses the same fields as the current pose, even for
 // moving plants. The depth pass only needs the current wind clock.
 void veg_wind(inout vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, vec3 pivot,
-              float phase, vec2 time, vec4 trail, bool motion, bool cached, uint placement,
+              float phase, vec2 time, vec4 trail, bool motion, bool cached, uint placement, uint sector,
               inout vec3 n, out vec3 previous) {
     previous = wp;
     float dist = distance(base, scene.camera_pos.xyz);
@@ -123,6 +126,11 @@ void veg_wind(inout vec3 wp, vec3 base, float H, float w01, bool leaf, bool need
     if (dist >= 256.0 - 192.0 * rH) return;
     vec4 signal = vec4(-1., -1., 1., 1.);
     if (cached) signal = unpackUnorm4x8(fade[uint(visible.length()) + placement]);
+    vec2 wave=vec2(3.0);
+    if (cached && pc.model[2].w>1.5 && leaf && dist<62.0) {
+        uint p=fade[uint(visible.length())+uint(inst.length())+placement];
+        if (p!=0u) wave=unpackSnorm2x16(fade[p+1u+sector])*2.0;
+    }
     vec3 rest = wp - base;
     vec3 Wd = normalize(vec3(0.871, 0.0, 0.490));
     float flow = 0.0;
@@ -141,10 +149,10 @@ void veg_wind(inout vec3 wp, vec3 base, float H, float w01, bool leaf, bool need
     // 2. Its fade.
     float wfade = 1.0 - clamp(rH * 12.0 - 15.0 + dist / 16.0, 0.0, 1.0);
     vec3 prev_n = n;
-    vec3 rel = vw_bend(rest, base, H, w01, leaf, needles, pivot, phase, time.x, Wd, flow, wfade, signal.x, signal.zw, n);
+    vec3 rel = vw_bend(rest, base, H, w01, leaf, needles, pivot, phase, time.x, Wd, flow, wfade, signal.x, signal.zw, wave.x, n);
     vec3 last = rest;
     if (motion)
-        last = vw_bend(rest, base, H, w01, leaf, needles, pivot, phase, time.y, Wd, flow, wfade, signal.y, signal.zw, prev_n);
+        last = vw_bend(rest, base, H, w01, leaf, needles, pivot, phase, time.y, Wd, flow, wfade, signal.y, signal.zw, wave.y, prev_n);
 
     // 6. What walked through it.
     if (trail.w > 0.5 && dist < 48.0 && H < 8.0) {

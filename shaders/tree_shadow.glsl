@@ -1,6 +1,39 @@
 #include "tree_shadow_grid.glsl"
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer TreeRead { uint val[]; };
 
+
+// (height, pine, broadleaf, undergrowth). Interpolate contributions,
+// never categorical IDs. The stamp is rebuilt from the live placement
+// buffer, including missing trees and newly resident terrain tiles.
+vec4 plant_stamp(vec3 pos,float distanceToEye) {
+    if ((scene.tree_shadow_map.w&0x80000000u)==0u || distanceToEye<90.) return vec4(0.);
+    vec2 uv=stamp_point(pos.xz,scene.tree_shadow_right,scene.tree_shadow_up,scene.tree_shadow_sun);
+    ivec2 cell=ivec2(floor(uv));
+    if (!stamp_contains(cell)||!stamp_contains(cell+1)) return vec4(0.);
+    TreeRead src=TreeRead(scene.tree_shadow_map.xy);
+    int bit=stamp_bit(cell/4);
+    if ((src.val[STAMP_MASK+(bit>>5)]&(1u<<(bit&31)))==0u) return vec4(0.);
+    vec2 f=fract(uv);
+    vec4 result=vec4(0.);
+    float range=uintBitsToFloat(scene.tree_shadow_map.z);
+    float edge=min(min(uv.x,uv.y),float(STAMP_SIZE)-max(uv.x,uv.y));
+    for (int j=0;j<=1;++j) for (int i=0;i<=1;++i) {
+        uint word=src.val[stamp_index(cell+ivec2(i,j))];
+        if (word==0u) continue;
+        uint kind=word&3u;
+        float h=float(word>>22u)/32.;
+        float base=(float((word>>6u)&65535u)-16384.)*.125;
+        float k=kind==3u?smoothstep(90.,220.,distanceToEye):
+            max(smoothstep(range*.78,range,distanceToEye),1.-smoothstep(3.,10.,h/(distanceToEye*scene.viewport.w*2.)));
+        k*=1.-smoothstep(max(h,2.)+2.,max(h,2.)+6.,abs(base-pos.y));
+        k*=(i==0?1.-f.x:f.x)*(j==0?1.-f.y:f.y)*float((word>>2u)&15u)/15.;
+        if (kind!=1u) k*=1.-.74*smoothstep(.15,.95,scene.season.w);
+        result.x+=k*h;
+        result[kind]+=k;
+    }
+    return result*smoothstep(1.,40.,edge);
+}
+
 float tree_shadow_tap(uint packed, float receiver) {
     return float(packed >> 16) > receiver ? float(packed & 65535u) / 65535.0 : 0.0;
 }
@@ -40,7 +73,7 @@ float far_object_shadow(vec3 world_pos, float d) {
 
 // The crowns' part alone (the distant trees' shadow on the ground). See terrain_tree_shadow.
 float terrain_crown_shadow(vec3 world_pos, float d2) {
-    float rim = uintBitsToFloat(scene.tree_shadow_map.w);
+    float rim = uintBitsToFloat(scene.tree_shadow_map.w&0x7fffffffu);
     // Terrain rays also fade with altitude. Looking straight down from a
     // plane must not leave a sunlit disc directly under the camera.
     if (d2 < 0.49 * rim * rim) return 0.0;

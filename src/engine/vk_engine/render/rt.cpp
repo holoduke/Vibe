@@ -1,6 +1,7 @@
 // Rebuild or refit the frame's ray-tracing scene. Resource setup, terrain
 // refits and static brush baking live in rt_setup.cpp.
 #include "engine/veg_lod.h"
+#include "engine/forest_groves.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/state/veg_blas_bank.h"
@@ -224,7 +225,13 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     }
 
     const uint32_t inst_slot = uint32_t(frame_number_ % kFrameOverlap);
-    auto* dst = ptlas::active() ? ptlas::scene.list.data() : static_cast<VkAccelerationStructureInstanceKHR*>(instances_mapped_[inst_slot]);
+    // Grove compaction reads and moves whole ranges. Keep those reads off
+    // the write-combined upload allocation on devices without PTLAS.
+    const bool stage_groups=forest_omm::grove_address && !ptlas::active();
+    static std::vector<VkAccelerationStructureInstanceKHR> grouped;
+    if (stage_groups) grouped.resize(tlas_max_instances_);
+    auto* dst = ptlas::active() ? ptlas::scene.list.data() :
+                stage_groups ? grouped.data() : static_cast<VkAccelerationStructureInstanceKHR*>(instances_mapped_[inst_slot]);
     // Materials / prev transforms are read by the in-flight frame's
     // shaders, so they go through the frame upload ring (static block only
     // when it changed, dynamic block every build) - see frame_upload.cpp.
@@ -523,7 +530,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         mat_idx += nv;
     }
     });
-    const uint32_t n_after_veg = n;          // (VIBE_CHECK_TLAS: the blocks it names)
+    uint32_t n_after_veg = n;          // (VIBE_CHECK_TLAS: the blocks it names)
     const uint32_t dyn_mat_base = mat_idx;   // first per-build dynamic material slot
 
     // Angular-size TLAS culling (Khronos hybrid-RT best practice; Wolfenstein
@@ -672,7 +679,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     if (static const bool lg = std::getenv("VIBE_LOG_TLAS") != nullptr; lg && frame_number_ % 120 == 0)
         log::infof("[rt] TLAS: %u static, %u trees and rocks, %u up to the mesh parts; mesh parts %zu of %zu taken (room %u) - capacity %u",
                    static_n, uint32_t(veg_tlas_inst_.size()), n, parts_pick.size(), candidates, room, tlas_max_instances_);
-    const uint32_t n_before_parts = n;       // (VIBE_CHECK_TLAS)
+    uint32_t n_before_parts = n;       // (VIBE_CHECK_TLAS)
     CPU_LAP(tp_lap, "+tp-pick");
     vibe::fn_part([&] {
     // Reserve the dynamic block before publishing any pointers. The pick
@@ -805,7 +812,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         const auto before = n;
         const auto trees = branch_shadow::animate(dst, n, tlas_max_instances_, ref_hash, static_n, n_after_veg,
             veg_tlas_inst_.data(), veg_rt_list_, branch_shadow::models, veg_inst_cpu_, veg_blas_, veg_arch_,
-            kVegRtLevels, cam_pos, rt_.grass_wind, anim_time_);
+            kVegRtLevels, cam_pos, rt_.grass_wind, anim_time_, float(swapchain_extent_.height)*.74f);
         // Only the appended instances have leaves in geometry zero.
         // The original slot now holds just the wood and keeps its tag.
         if (forest_omm::enabled) {
@@ -821,6 +828,24 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             log::infof("[forest] wind shadows: %u trees, %u crown groups", trees, n-before);
     }
     static const bool log_surfaces = std::getenv("VIBE_LOG_TLAS") != nullptr;
+    // Do this after wind splits so the stable placement slots still
+    // correspond to their original tree. Material IDs are independent.
+    if (forest_omm::grove_address && n_after_veg>static_n) {
+        const uint32_t kept=groves::selection.compact(groves::forest,dst+static_n,n_after_veg-static_n,
+                                                     veg_rt_list_,veg_inst_cpu_,ref_hash);
+        const uint32_t removed=n_after_veg-static_n-kept;
+        if (removed) {
+            if (ptlas::active() && !ptlas::scene.changes.spatial.bins.empty() && !parts_pick.empty()) {
+                auto& cells=ptlas::scene.changes.spatial.part_cells;
+                std::memmove(cells.data()+n_before_parts-removed,cells.data()+n_before_parts,
+                             parts_pick.size()*sizeof(uint64_t));
+            }
+            std::memmove(dst+static_n+kept,dst+n_after_veg,(n-n_after_veg)*sizeof(*dst));
+            n_after_veg-=removed; n_before_parts-=removed; n-=removed;
+        }
+        if (log_surfaces && frame_number_%120==0)
+            log::infof("[forest] %u active groups, %u TLAS entries saved",groves::selection.active,removed);
+    }
     if (log_surfaces && forest_omm::enabled && frame_number_ % 120 == 0) {
         uint32_t proxies = 0, meshes = 0;
         for (uint32_t i=static_n; i<n_after_veg; ++i) {
@@ -903,6 +928,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     bgi.scratchData.deviceAddress = tlas_scratch_address_;
     prev_tlas_n_ = n;
 
+    if (stage_groups) std::memcpy(instances_mapped_[inst_slot],dst,sizeof(*dst)*n);
     if (!ptlas::active()) vmaFlushAllocation(allocator_, instances_alloc_[inst_slot], 0,
                        sizeof(VkAccelerationStructureInstanceKHR) * n);
     // Per-build dynamic materials / prev transforms: slots [dyn_mat_base, mat_idx).

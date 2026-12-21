@@ -225,6 +225,7 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/cpu_prof.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/garden.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/eztree.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/ommlod/ommlod_skeleton.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/tree_roots.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/physics_world.cpp      # (the static cells with a real Jolt world: test_static_remove.cpp)
     ${CMAKE_SOURCE_DIR}/src/engine/highway.cpp            # (the road builder and the land under it: test_road_bake.cpp)

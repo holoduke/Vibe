@@ -10,8 +10,19 @@ layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Forest
     uint data[];
 };
 vec4 forest_hit = vec4(-1.0);
+float forest_grove_seed=-2.0;
+struct GroveRecord {
+    vec4 x,y,z;
+    uint face;
+    float season, inverseStretch;
+    uint spare;
+};
+layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer GroveRecords {
+    GroveRecord trees[];
+};
 
-uint forest_word(uint face, vec2 bary) {
+uint forest_word(uint face, vec2 bary, out uint material) {
+    material=0u;
     if (all(equal(crownDeviceAddress,uvec2(0)))) return 0u;
     ForestSurfaces table = ForestSurfaces(crownDeviceAddress);
     if (face >= table.triangles) return 0u;
@@ -22,6 +33,7 @@ uint forest_word(uint face, vec2 bary) {
     if ((mask & bit)==0u) return 0u; // boundary ties or forced opaque
     uint sampleIndex = table.data[block+1u] + uint(bitCount(mask & (bit-1u)));
     if (sampleIndex >= table.sampleCount) return 0u;
+    material=table.data[table.sampleStart+table.sampleCount+sampleIndex];
     return table.data[table.sampleStart+sampleIndex];
 }
 
@@ -81,17 +93,40 @@ void forest_solid_hit(rayQueryEXT rq, float distanceToHit) {
 }
 
 void forest_read_hit(rayQueryEXT rq, uint tag, vec3 dir, float distanceToHit) {
+    forest_grove_seed=-2.0;
     if (tag>=kCrownRayTag) {
+        const uint groveBase=1u<<22u;
+        mat3 normalFrame=mat3(1.0);
+        if (tag>=groveBase) {
+            if (all(equal(groveAddress,uvec2(0)))) return;
+            uint at=tag-groveBase+uint(rayQueryGetIntersectionGeometryIndexEXT(rq,true));
+            GroveRecord g=GroveRecords(groveAddress).trees[at];
+            normalFrame=mat3(g.x.xyz,g.y.xyz*g.inverseStretch,g.z.xyz);
+            tag=kCrownRayTag+g.face;
+            forest_grove_seed=g.season;
+        }
         uint prim = uint(g_rq_prim);
         if (prim>=6u) return;
-        uint word = forest_word(tag-kCrownRayTag+prim,rayQueryGetIntersectionBarycentricsEXT(rq,true));
+        uint material;
+        uint word = forest_word(tag-kCrownRayTag+prim,rayQueryGetIntersectionBarycentricsEXT(rq,true),material);
         if (word==0u) return;
         vec3 rgb = vec3((uvec3(word)>>uvec3(0,5,10)) & 31u)/31.0;
         vec3 linear = mix(pow((rgb+0.055)/1.055,vec3(2.4)),rgb/12.92,lessThanEqual(rgb,vec3(0.04045)));
-        forest_hit = vec4(linear,float((word>>15)&1u));
+        uint kind=(material>>20u)&15u;
+        vec2 uv=vec2(uvec2(material,material>>10u)&1023u)/1023.0;
+        float visibility=float(material>>24u)/255.0;
+        float mip=clamp(log2(max(distanceToHit,1.0)),2.0,6.0);
+        if (kind>=1u && kind<=8u) {
+            vec4 source=leaf_photo_uv(kind-1u,uv,mip);
+            linear=mix(linear,source.rgb*forest_card_tint(kind-1u),0.38*smoothstep(0.12,0.65,source.a));
+        } else if (kind==9u) {
+            linear=mix(linear,textureLod(u_lp_albedo[16],uv,mip+1.0).rgb,0.55);
+        }
+        if (kind!=0u) linear*=mix(0.55,1.0,visibility);
+        forest_hit = vec4(linear,kind==0u?float((word>>15)&1u):float(kind!=9u));
         // Transform a normal by the inverse transpose, including height
         // variation. Hit positions remain on the actual traced triangles.
-        vec3 n = normalize(forest_local_normal(word)*mat3(rayQueryGetIntersectionWorldToObjectEXT(rq,true)));
+        vec3 n = normalize(forest_local_normal(word)*normalFrame*mat3(rayQueryGetIntersectionWorldToObjectEXT(rq,true)));
         g_rq_ng = dot(n,dir)>0.0 ? -n : n;
         g_rq_ng_ok = true;
         return;

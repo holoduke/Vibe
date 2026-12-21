@@ -11,15 +11,18 @@
 #include "ray_tags.glsl"
 // All passes use the same triangle parity, atlas inset and coverage.
 // Deferred rays can additionally use the existing distant solid-card mode.
-vec4 leaf_photo(uint cell, uint prim, vec2 b, float lod) {
-    vec2 uv = ((prim & 1) == 0) ? vec2(b.x + b.y, b.y)
-                                 : vec2(b.x, b.x + b.y);
+vec4 leaf_photo_uv(uint cell, vec2 uv, float lod) {
     vec2 tile = vec2((cell >> 2u) * 2u + (cell & 1u), (cell >> 1u) & 1u);
     vec2 inset = vec2(0.006);
     // Keep both trilinear footprints inside this species' atlas tile.
     if (lod>1.5) inset = max(inset, exp2(ceil(lod)-1.0)*vec2(4,2)/vec2(textureSize(LEAF_ATLAS,0)));
     uv = clamp(uv, inset, 1.0-inset);
     return textureLod(LEAF_ATLAS, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), lod);
+}
+vec4 leaf_photo(uint cell, uint prim, vec2 b, float lod) {
+    vec2 uv = ((prim & 1) == 0) ? vec2(b.x + b.y, b.y)
+                                 : vec2(b.x, b.x + b.y);
+    return leaf_photo_uv(cell, uv, lod);
 }
 vec4 leaf_card_sample(rayQueryEXT rq) {
     uint tag = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
