@@ -98,6 +98,28 @@ Adding moving crown shadows to mask 7 brought the ground view to 9.21 ms. It mov
 
 The focused `veglod` suite exercises slot reuse, overflow, removal, refits, projected error and hysteresis. The standard `--tests` run skips slow simulations. Hidden runs with `VIBE_VK_VALIDATION=sync` and `VIBE_CHECK_TLAS=1` covered classic, summer and winter scenes. Check the log for stale references, validation messages and device loss.
 
+## Leaf relief and distant crown filtering
+
+Both experimental modes use the same foliage shading, including the shader fallback on devices without micromaps. The classic option keeps the original atlas blits and cut curve. A restart is sufficient after rebuilding the shaders and executable. There is no new cache format or additional asset to cook.
+
+- At close range, `cube.frag` uses the photo's colour and coverage to estimate relief across veins and around the edge of a leaf. Four offsets stay inside the current atlas cell. The effect fades out as the spray shrinks below about 77 pixels along its narrower projected dimension. Rest height in `veg.vert` and the reconstructed height on a baked tree give the crown a consistent colour gradient.
+- [The worker filter](../../src/engine/forest_filter.h) runs after the ray proxies and the overhead stand are prepared. In individual views it decodes the octahedral normals before averaging their directions. It weights normals, depth and the fraction of leaves by coverage at each of the four sampled mip levels. The stand has its own premultiplied data and keeps ordinary averaging. The resulting RGBA8 upload has the same number of levels as the old GPU blit. The baked colour atlas stays unchanged.
+- For each model, four bilinear samples per texel across 64 views give a coverage histogram at mip levels 2, 3 and 4. Each cutoff minimizes the difference from the area implied by the alpha values. Three five-bit cutoffs fit in the fraction of the existing block number. `veg.vert` moves that fraction to the flat kind varying. [The shared sampler](../../shaders/veg_leaf.glsl) interpolates the cutoffs using the actual mip in both the depth and colour passes. In the lighting pass, bark-dominated pixels on distant trees now receive solid shading.
+
+### Checks on 21 December 2026
+
+Build with `bash tools/dev/bld.sh vfwalk --tests=veglod`. The tests cover the normal fold, transparent neighbours, depth, leaf fraction, coverage bins, the packed curve, the stand boundary and the chain down to 1 × 1.
+
+For the atlas check, set `VIBE_DUMP_IMPOSTORS` to a writable RGBA file path. Compare each model's total covered area from its 64 tiles against the sum of its original alpha values scaled to the mip. Integrate with a separate 4 × 4 grid of bilinear samples per texel, clamped within each tile. Sum the absolute differences over all 33 models and divide by their summed reference area. The baseline uses the old global cut at the raw footprint corresponding to each sharpened mip. This measures the uncompressed atlas before view blending, compression and temporal reconstruction.
+
+| Baked tile size | Previous area error | Filtered area error |
+| --- | ---: | ---: |
+| 24 × 24 | 5.27% | 0.45% |
+| 12 × 12 | 12.22% | 0.67% |
+| 6 × 6 | 32.80% | 1.91% |
+
+Using the paired-run settings above with mask 15, the hillside at (−200, 193, −180), yaw 2.1, pitch −0.38, 15:15 took 0.60 → 0.63 ms in the two vegetation passes and 10.49 → 10.59 ms for the sum of GPU passes. The close leaf check at (139.4, 38.287, −3.2), yaw 0, pitch −0.05, 14:00 took 1.24 → 1.30 ms for vegetation and 9.21 → 9.22 ms overall, before the final distant cutoff refinement. All figures are local samples, with the same held camera and animation time within each pair. The extra filtering on the startup worker took 67–130 ms on the final two runs. A separate winter run used synchronization validation, and mode 2 exercised shader cutouts on the same GPU.
+
 ## Reference and scope
 
 This implements a subset of the [forest demo](https://github.com/NVIDIA-RTX/Whitepapers/tree/main/blogs_demos/forest_blog) in the existing hybrid renderer. The reference [Vulkan implementation](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/IMPLEMENTATION_NOTES.md) and [OMMLOD notes](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/libs/ommlod/INTEGRATION_NOTES.md) informed the build. The [HPG presentation](https://highperformancegraphics.org/2026/_assets/slides/Dietger_slides.pdf) describes the error-based motion model. The [paper](https://dl.acm.org/doi/10.1145/3820021) required access unavailable here. The authors' slides and sample source were used for the technical details.

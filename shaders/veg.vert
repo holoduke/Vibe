@@ -210,7 +210,9 @@ void main() {
         wp = mid + f * fwd + (rt * inPosition.x + up * inPosition.y) * wid;
         N = f;
         imp_uv = vec2(inPosition.x, inPosition.y * 0.5 + 0.5);
-        imp_info = vec3(species.z - 1.0, inPosition.z, inNormal.x);
+        // The optional coverage curve travels in the fractional part
+        // of the flat kind, never through an interpolated UV or position.
+        imp_info = vec3(floor(species.z) - 1.0, inPosition.z, inNormal.x);
     }
 
     const vec3 rest_wp = wp;   // pre-sway position: anchors the leaf cut-out pattern
@@ -269,6 +271,10 @@ void main() {
     vObjectNormal = (mat0 == 7) ? card_uvk : N;
     vNormal     = N;
     vUv         = vec2(windW, float(mat0));
+    // Wind has already been applied. For outdoor foliage pass the rest
+    // height in the crown so its colouring stays attached as it moves.
+    if (pc.model[2].w > 0.5 && species.w < 2.5 && I.rot_arch_phase.z >= -0.5)
+        vUv.x = Pl.y / max(2.0 * species.y, 0.01);
     if (matRaw == 4) vUv = inUv;                  // rocks: (atlas u, 4 + 0.45 * atlas v) - baked rocks only, else (0, 4)
     if (mat0 == 5) {
         vUv = imp_uv;
@@ -277,7 +283,7 @@ void main() {
         vShellBase = vec3(s, ysq, I.rot_arch_phase.x);
     }
     vVegInfo = vec4(fd, ((ve & 0x80000000u) != 0u ? 1.0 : 0.0) + 2.0 * hide,
-                    mat0 == 5 ? inNormal.y : rock_tag, mat0 == 5 ? relief : I.rot_arch_phase.z);
+                    mat0 == 5 ? inNormal.y + fract(species.z) : rock_tag, mat0 == 5 ? relief : I.rot_arch_phase.z);
     if (rock_tag < -0.5) {      // object-space surface point + the instance transform (per-pixel detail)
         vObjectPos    = Pl;
         vShellBase    = I.pos_scale.xyz;

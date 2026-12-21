@@ -334,8 +334,42 @@ vec2 rook_finish(float id) {
     return vec2(.48,0);
 }
 
+// The same rest-height gradient on a mesh and on its baked replacement.
+// Ease the baked-in occlusion a little in dark sprays (the lighting pass
+// also traces the crown). The exposed new growth is warmer than the core.
+vec3 veg_crown_colour(vec3 rgb, float height, float sky) {
+    float exposure = smoothstep(0.35, 1.0, height + 0.14 * sky);
+    float dark = 1.0 - smoothstep(0.035, 0.25, dot(rgb, vec3(0.25,0.65,0.10)));
+    vec3 gain = mix(vec3(1.02,1.05,1.13), vec3(1.23,1.16,1.01), exposure);
+    return rgb * gain * (1.0 + 0.15 * dark);
+}
+
+// Relief from the filtered photograph. Alpha rounds the leaf rim. Inside
+// the rim, lighter veins stand proud of the blade. Offset *in the cell*
+// and reuse the coverage gradients so a neighbouring species cannot bleed in.
+float veg_card_height(vec3 uvk, vec2 dx, vec2 dy) {
+    vec4 t = veg_card_sample(u_albedo[15], uvk, dx, dy);
+    return t.a * (0.18 + dot(t.rgb, vec3(0.25,0.65,0.10)));
+}
+vec3 veg_card_relief(vec3 n, vec3 uvk, vec2 dx, vec2 dy, vec3 px, vec3 py, float width) {
+    float det = dx.x*dy.y - dx.y*dy.x;
+    float fade = 1.0 - smoothstep(0.003,0.013,width);
+    if (fade <= 0.0 || abs(det) < 1e-12) return n;
+    vec3 u = vec3(max(0.002, width*0.55),0.0,0.0);
+    vec3 v = u.yxz;
+    float du = veg_card_height(uvk+u,dx,dy) - veg_card_height(uvk-u,dx,dy);
+    float dv = veg_card_height(uvk+v,dx,dy) - veg_card_height(uvk-v,dx,dy);
+    vec3 tangent = px*dy.y - py*dx.y, bitangent = py*dx.x - px*dy.x;
+    tangent *= inversesqrt(max(dot(tangent,tangent),1e-28));
+    bitangent *= inversesqrt(max(dot(bitangent,bitangent),1e-28));
+    vec3 bump = (du*tangent + dv*bitangent) * sign(det);
+    bump -= n*dot(bump,n);
+    return normalize(n - bump * (fade * inversesqrt(0.36 + 3.0*dot(bump,bump))));
+}
+
 void main() {
-    float imp_px = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
+    vec3 world_dx = dFdx(vWorldPos), world_dy = dFdy(vWorldPos);
+    float imp_px = max(length(world_dx), length(world_dy));
     // Capture derivatives before any lanes drop out of the LOD blend.
     vec2 card_dx = dFdx(vObjectNormal.xy), card_dy = dFdy(vObjectNormal.xy);
     gp_dx = dFdx(vWorldPos.xz) * 0.45;
@@ -566,7 +600,7 @@ void main() {
         vec3 ic, inr; float ilf;
         bool covered = !fade_cut &&
             veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos,
-                           vShellBase, vObjectNormal, imp_px, true, ic, inr, ilf, imp_surf);
+                           vShellBase, vObjectNormal, imp_px, vVegInfo.z, true, ic, inr, ilf, imp_surf);
         if (covered) covered = !veg_imp_bare(imp_surf, ilf, vVegInfo.z, scene.season.w);
         // Derivatives after discard pulled normals from holes in the
         // dither. Test both neighbours before using a reconstructed slope.
@@ -1088,6 +1122,13 @@ void main() {
     // hue, the season.
     if (veg_imp) {
         albedo = imp_col.rgb * vColor;
+        if (fract(vVegInfo.z) > 0.0) {
+            // The coverage-weighted leaf fraction also distinguishes a
+            // bare branch from a translucent spray in the lighting pass.
+            g_veg_solid = imp_nrm.a < 0.5;
+            float height = (imp_surf.y - vObjectPos.y) / max(2.0*vObjectNormal.z*vShellBase.x*vShellBase.y, 0.01);
+            albedo = mix(albedo, veg_crown_colour(albedo, height, imp_nrm.y), imp_nrm.a);
+        }
         if (imp_nrm.a > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
     }
     if (is_mesh_draw && DRAW_GRASS.z > 0.5 && !use_albedo && !veg_imp) {
@@ -1144,6 +1185,8 @@ void main() {
             if (vVegInfo.w >= -0.5) {
                 vec2 span = abs(card_dx) + abs(card_dy);
                 float resolved = 1.0 - smoothstep(0.04, 0.20, max(span.x, span.y));
+                if (pc.model[2].w > 0.5)
+                    N = veg_card_relief(N, vObjectNormal, card_dx, card_dy, world_dx, world_dy, max(span.x, span.y));
                 float curl = (lit_leaf - 0.5) * 0.32 + (vObjectNormal.y - 0.5) * 0.16;
                 N = normalize(N + vec3(0.0, resolved * curl, 0.0));
                 // Soften the green cast on sunlit growth without bleaching
@@ -1168,6 +1211,8 @@ void main() {
                 albedo *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.80, 0.84, 0.62), smoothstep(0.35, 1.0, ld)), lk);
             }
         }
+        if (DRAW_GRASS.x > 0.5 && pc.model[2].w > 0.5 && !g_veg_solid && vVegInfo.w > -0.5)
+            albedo = veg_crown_colour(albedo, vUv.x, N.y);
     }
 
     // Corner softening for axis-aligned brushes. Cube meshes have one

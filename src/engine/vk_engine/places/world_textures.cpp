@@ -5,6 +5,8 @@
 
 #include "engine/forest_canopy.h"
 #include "engine/forest_proxy.h"
+#include "engine/forest_filter.h"
+#include "engine/tex_pack.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/startup_cache.h"
 #include "engine/startup_jobs.h"
@@ -778,7 +780,7 @@ std::string foliage_path(const std::string& tail) {
     return std::string();
 }
 // The leaf atlas as it is uploaded, and the tree impostors baked from it (see load_foliage_textures).
-struct LeafPrep { std::vector<unsigned char> wide; int w = 0, h = 0; VegImpostorAtlas ia; double bake_ms = 0.0; };
+struct LeafPrep { std::vector<unsigned char> wide; int w = 0, h = 0; VegImpostorAtlas ia; forest_filter::Mips mips; double bake_ms = 0.0, filter_ms = 0.0; };
 std::future<LeafPrep> g_leaf_prep;
 std::future<LeafPrep> g_leaf_sheet;      // the sheet alone, begun at the game's start (early_texture_prep)
 template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
@@ -864,6 +866,11 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
         if (forest_omm::hardware) forest_omm::prepare_crowns(*arch, r.ia);
         canopy::prepare_for_filtering(r.ia.w, r.ia.h, r.ia.color, r.ia.normal);
         r.bake_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (forest_omm::enabled) {
+            const auto start = std::chrono::steady_clock::now();
+            r.mips = forest_filter::build(r.ia.w, r.ia.h, r.ia.rows, r.ia.color, r.ia.normal);
+            r.filter_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
     }
     return r;
 }
@@ -1023,12 +1030,14 @@ void VulkanEngine::load_foliage_textures() {
         return std::string();
     };
     std::vector<TextureSlot> retired;
-    auto put = [&](TextureSlot& slot, const unsigned char* px, int w, int h, VkFormat fmt, const char* label, bool compress = true) {
-        Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
-                                                 px, w, h, fmt, label, compress);
+    auto install = [&](TextureSlot& slot, Texture2D t) {
         if (!t.ok) return;
         if (slot.image) retired.push_back(slot);
         slot = { t.image, t.alloc, t.view };
+    };
+    auto put = [&](TextureSlot& slot, const unsigned char* px, int w, int h, VkFormat fmt, const char* label, bool compress = true) {
+        install(slot, upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+                                                 px, w, h, fmt, label, compress));
     };
     // A normal map with its height in the alpha (vk_engine/nheight.h): the normal opaque into the slot (BC5 by the
     // cook), the height as a grey picture of its own (BC4) into nheight's slot. VIBE_NO_HEIGHT_SPLIT=1: as one RGBA8.
@@ -1397,13 +1406,40 @@ void VulkanEngine::load_foliage_textures() {
     // atlases take the normal-map slots of the leaf and the small-plant atlas, which nothing
     // else reads (cube.frag / veg_depth.frag: IMP_COLOR, IMP_NORMAL).
     if (!veg_arch_.empty()) {
-        const VegImpostorAtlas& ia = lp.ia;
+        VegImpostorAtlas& ia = lp.ia;
         if (ia.rows > 0) {
             put(normal_textures_[kTexLeaf], ia.color.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_SRGB, "tree impostor colour");      // (the label changed 2026-12-20 with its bar - tex_format.cpp min_psnr_for: a cache's RGBA8 copy under the old label is not taken again)
             // The second atlas is not only normals: blue is the view's depth (veg_leaf.glsl moves the pixel by (b - 0.5) x 2R),
             // alpha the leaf mark (terrain_canopy.glsl reads .ba). In BC7 the depth came out 30 - 40 cm off and blocks bled
             // across the 96 px tiles in the mips: it stays RGBA8, never block-compressed.
-            put(normal_textures_[kTexPlant], ia.normal.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_UNORM, "tree impostors (normal)", /*compress=*/false);
+            if (lp.mips.levels) {
+                TextureCpuPixels cpu;
+                cpu.width = ia.w; cpu.height = ia.h;
+                cpu.debug_path = "tree impostors (normal)";
+                cpu.packed = std::move(ia.normal);
+                cpu.packed_format = texpack::kFormatRGBA8;
+                cpu.packed_mips = lp.mips.levels;
+                Texture2D filtered = upload_decoded_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+                                                           std::move(cpu), VK_FORMAT_R8G8B8A8_UNORM);
+                install(normal_textures_[kTexPlant], filtered);
+                // The worker has joined, and no draw has used this mapped
+                // buffer yet. Keep the integer block index for the culler.
+                if (filtered.ok && veg_arch_alloc_ && ia.row.size() == veg_arch_.size()) {
+                    VmaAllocationInfo map{};
+                    vmaGetAllocationInfo(allocator_, veg_arch_alloc_, &map);
+                    if (auto* info = static_cast<glm::vec4*>(map.pMappedData)) {
+                        for (size_t a=0; a<ia.row.size(); ++a) {
+                            const int row = ia.row[a];
+                            if (row >= 0) info[a].z = float(row+1) + forest_filter::tag(lp.mips.curves[row]);
+                        }
+                        vmaFlushAllocation(allocator_, veg_arch_alloc_, 0, VK_WHOLE_SIZE);
+                        log::infof("[veg] filtered %d tree coverage curves and %d surface mips in %.0f ms on worker",
+                                   ia.rows, lp.mips.levels, lp.filter_ms);
+                    }
+                }
+            } else {
+                put(normal_textures_[kTexPlant], ia.normal.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_UNORM, "tree impostors (normal)", /*compress=*/false);
+            }
             log::infof("[veg] tree impostors: %d archetypes x 64 views baked in %.0f ms on a worker (%d x %d)", ia.rows, lp.bake_ms, ia.w, ia.h);
             if (const char* dump = std::getenv("VIBE_DUMP_IMPOSTORS")) {       // (test hook: the colour atlas as a raw RGBA file)
                 if (FILE* fp = std::fopen(dump, "wb")) { std::fwrite(ia.color.data(), 1, ia.color.size(), fp); std::fclose(fp); }

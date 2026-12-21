@@ -9,6 +9,7 @@
 #include "../shaders/forest_motion.glsl"
 #include "engine/tree_shadow.h"
 #include "engine/forest_canopy.h"
+#include "engine/forest_filter.h"
 #include "engine/forest_depth.h"
 #include "engine/veg_groups.h"
 #include "../shaders/shoreside_meadow.glsl"
@@ -22,6 +23,76 @@
 #include "engine/scene_partitions.h"
 #include "engine/terrain_patch_nodes.h"
 #include "engine/branch_shadow.h"
+
+TEST_CASE("tree mip surfaces follow the visible material through gaps and octahedral seams", "[veglod]") {
+    namespace filter = vibe::forest_filter;
+    uint8_t out[4]{};
+    // A downward-facing leaf straddles the fold. The background contains
+    // unrelated normals, far depth and a bark mark from the bake's padding.
+    const uint8_t a[] = {0,0,180,255, 255,255,60,255};
+    const uint8_t b[] = {127,127,0,0, 127,127,0,0};
+    filter::surface(out,a,b,100,100,0,0);
+    CHECK(filter::decode(out[0],out[1]).y < -.999f);
+    CHECK(out[2] == 120);
+    CHECK(out[3] == 255);
+    filter::surface(out,a,b,75,25,100,0);
+    CHECK(out[2] == 75);
+    CHECK(out[3] == 128);
+    filter::surface(out,a,b,0,0,0,0);
+    CHECK(out[2] == 60);
+    CHECK(out[3] == 128);
+}
+
+TEST_CASE("baked crown cuts match area for different alpha distributions and survive the flat varying", "[veglod]") {
+    namespace filter = vibe::forest_filter;
+    filter::Coverage corner, sparse, dense;
+    corner.add(255,0,0,0);
+    corner.add(0,255,0,0);
+    corner.add(0,0,255,0);
+    corner.add(0,0,0,255);
+    CHECK(corner.histogram[143] == 1);
+    CHECK(corner.histogram[48] == 2);
+    CHECK(corner.histogram[16] == 1);
+    for (unsigned a : {250u,112u,82u,66u}) sparse.add(a,a,a,a);
+    for (unsigned a : {154u,142u,107u,107u}) dense.add(a,a,a,a);
+    CHECK(48 + 3*sparse.cut() == 111);
+    CHECK(48 + 3*dense.cut() == 141);
+    bool exact = true;
+    for (unsigned bits=0; bits<32768; ++bits) {
+        const float row = 36.f + filter::tag(bits);
+        const float kind = 1.f + (row-std::floor(row));
+        if (std::floor(row)!=36.f || kind>=1.5f || unsigned((kind-1.f)*131072.f+.5f)!=bits+1) exact = false;
+    }
+    CHECK(exact);
+}
+
+TEST_CASE("only tree blocks receive coverage weighting and the full auxiliary chain reaches 1x1", "[veglod]") {
+    namespace filter = vibe::forest_filter;
+    constexpr int h = vibe::canopy::block, w = 2*h;
+    constexpr size_t base = size_t(w)*h*4;
+    std::vector<uint8_t> rgb(base), aux(base);
+    // One leaf on each side of the tree / overhead stand boundary.
+    for (int x : {h-1,h}) {
+        rgb[x*4+3]=255;
+        aux[x*4+2]=240;
+        aux[x*4+3]=200;
+    }
+    CHECK(filter::build(w,h,2,rgb,aux).levels == 0);
+    CHECK(aux.size() == base);
+    auto chain = filter::build(w,h,1,rgb,aux);
+    REQUIRE(chain.levels == 11);
+    REQUIRE(chain.curves.size() == 1);
+    size_t bytes = 0;
+    for (int l=0; l<11; ++l) bytes += 4*std::max(1,w>>l)*std::max(1,h>>l);
+    REQUIRE(aux.size() == bytes);
+    CHECK(aux[(h-1)*4+2] == 240);
+    const auto* edge = aux.data()+base+h/2*4;
+    CHECK(edge[-2] == 240);
+    CHECK(edge[-1] == 200);
+    CHECK(edge[2] == 60);
+    CHECK(edge[3] == 50);
+    CHECK(aux[base+base/4+(h/4-1)*4+2] == 240);
+}
 
 TEST_CASE("crown groups preserve each pair of leaf triangles and its atlas parity", "[veglod]") {
     namespace wind = vibe::branch_shadow;

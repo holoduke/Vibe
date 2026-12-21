@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Leaf relief and distant crown filtering](systems/forest-micromaps.md#leaf-relief-and-distant-crown-filtering) covers leaf shading, per-model silhouette preservation and the measured GPU cost.
 - 2026-12-21. [Moving crown shadows](systems/forest-micromaps.md#moving-crown-shadows) explains nearby wind animation in ray queries, the group budget and the lighting pass shared by classic and partitioned scenes.
 - 2026-12-21. [Advanced forest options](systems/forest-micromaps.md#advanced-forest-options) covers the experimental partitioned ray scene, shared crown clusters, adaptive terrain patches and their fallbacks.
 - 2026-12-21. [Forest micromaps and motion](systems/forest-micromaps.md) covers the optional forest renderer, the shared leaf masks, six-triangle distant trees and projected wind motion.

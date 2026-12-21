@@ -201,7 +201,7 @@ void veg_imp_axes(vec3 f, out vec3 rt, out vec3 up) {
 // For coverage alone the caller may pass need_surface=false and ignore all outputs.
 // False: nothing of the tree here. col: its colour; nrm: the baked normal, world space; leaf:
 // 1 on leaves; surf: the surface point in the world (for the depth).
-bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 base, vec3 ssy, vec3 info, float px,
+bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 base, vec3 ssy, vec3 info, float px, float kind,
                     bool need_surface, out vec3 col, out vec3 nrm, out float leaf, out vec3 surf) {
     col = vec3(0.0); nrm = vec3(0.0, 1.0, 0.0); leaf = 0.0; surf = wpos;
     float c = cos(ssy.z), sn = sin(ssy.z);
@@ -249,6 +249,15 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     // alpha test in every view as the eye moves past it.
     float split = 1.0 - dot(w, w);
     float cut = 0.5 - 0.1 * clamp(lod_raw - 2.0, 0.0, 2.0);
+    // The alternate forest stores three 5-bit cuts in the flat kind.
+    // Follow the actual sampled mip, including a lower resident base.
+    uint tag = uint(fract(kind) * 131072.0 + 0.5);
+    if (tag != 0u) {
+        uint code = tag - 1u;
+        vec3 cuts = (48.0 + 3.0 * vec3((uvec3(code) >> uvec3(0,5,10)) & 31u)) / 255.0;
+        vec3 ramp = clamp(max(lod, colBase) - vec3(1,2,3), 0.0, 1.0);
+        cut = 0.5 + dot(cuts - vec3(0.5, cuts.xy), ramp);
+    }
     cut *= 1.0 - 0.44 * split;
     // (keeps the taps inside the tile. Past mip 2 half a texel of the coarser mip in use is enough -
     //  a tile is 96 = 3 x 32 texels, so the mips up to 5 never mix two tiles - and a wider margin
