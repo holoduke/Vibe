@@ -15,6 +15,12 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 ## Systems
 
 - 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers switching between Classic and Enhanced, saved options and restart feedback.
+- 2026-12-21. [High clouds and valley mist](systems/rendering.md#high-clouds-and-valley-mist) covers the strands in the ice layer, the wind shared with the water and the clear view near the driver.
+
+- 2026-12-21. [Columnar basalt on Bruna](systems/terrain.md#columnar-basalt-on-bruna) describes the cooling joints, broken ledges and fallen pieces exposed along the old flows.
+- 2026-12-21. [Ground cover and cooled lava on the high pass](systems/terrain.md#ground-cover-and-cooled-lava-on-the-high-pass) covers the streamed height range, low scrub and pressure ridges.
+- 2026-12-21. [Old lava flows and regrowth on Bruna](systems/terrain.md#old-lava-flows-and-regrowth-on-bruna) covers the raised margins of the flows, dark basalt and living woodland on every flank.
+- 2026-12-21. [Mount Bruna rockfalls](systems/terrain.md#mount-bruna-rockfalls) covers loose basalt, its contact with the pass and the lifetime of the local collision surface.
 - 2026-12-21. [Walking companions](systems/traffic-and-navigation.md#walking-companions) covers how pedestrians keep their passing side after a sudden stop and switch when a wall blocks it.
 - 2026-12-21. [Shoreside front gardens and north square](systems/traffic-and-navigation.md#shoreside-front-gardens-and-north-square) covers residential entrances, the produce stall and continuous walking routes across apartment blocks.
 - 2026-12-21. [Walking companions](systems/traffic-and-navigation.md#walking-companions) covers matching pace, anticipating a close pass and exchanging a glance while walking.
@@ -26,6 +32,9 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-21. [Leaf relief and distant crown filtering](systems/forest-micromaps.md#leaf-relief-and-distant-crown-filtering) covers leaf shading, per-model silhouette preservation and the measured GPU cost.
 - 2026-12-21. [Moving crown shadows](systems/forest-micromaps.md#moving-crown-shadows) explains nearby wind animation in ray queries, the group budget and the lighting pass shared by classic and partitioned scenes.
 - 2026-12-21. [Advanced forest options](systems/forest-micromaps.md#advanced-forest-options) covers the experimental partitioned ray scene, shared crown clusters, adaptive terrain patches and their fallbacks.
+- 2026-12-21. [Kestrel Court interchange](systems/roads.md#kestrel-court-interchange) covers lane signs, amber flyover markers and how opposite roads share the signalized crossing.
+- 2026-12-21. [Vibe Tower lobby](systems/places.md#vibe-tower-lobby) covers the Mount Bruna relief, lift signs and routes from reception to the two working lifts.
+- 2026-12-21. [Quayside markets](../tools/harbor/README.md#quayside-markets) covers the four hotel terrace counters, Port Market produce carts, nearby goods and pedestrian routes.
 - 2026-12-21. [Forest micromaps and motion](systems/forest-micromaps.md) covers the optional forest renderer, the shared leaf masks, six-triangle distant trees and projected wind motion.
 - 2026-12-21. [Roadside cafés](systems/places.md#roadside-cafés) covers Poppy Cafe, Pine & Ember and Tide Club, their driveway clearances and the dining room population.
 - 2026-12-21. [Bruna Fuel](systems/places.md#bruna-fuel) documents the small roadside station at the foot of the pass.
@@ -50,6 +59,10 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-20. [Cloud weather map](systems/rendering.md#cloud-weather-map) shares wind and humidity samples across cloud rays, shortens shadow rays and clips cloud opacity at mountain slopes.
 - 2026-12-20. [Video memory, December 2026](systems/performance.md#video-memory-december-2026) names every holder over 50 MB, compacts the mesh parts' ray-tracing structures, puts the shadow maps in 16 bits and uploads big textures at half size until their packed copy exists.
 - 2026-12-20. [Video memory, round 3](systems/performance.md#video-memory-round-3-2026-12-20-rmem3): the plants' packed lists are sized from what they hold and grow when one fills (`engine/plant_lists.h`, `shaders/plant_lists.glsl`), the batched mesh parts read their vertices from the parts' own buffers (no vertex copy), and the cars' shared ray-tracing structures are compacted.
+- 2026-12-21. [Active roadworks](systems/places.md#active-roadworks) covers portable STOP panels, the temporary 30 km/h limit and cone lights on bends.
+- 2026-12-21. [Bruna eruptions and steam vents](systems/terrain.md#bruna-eruptions-and-steam-vents) covers ash drift, the roadside vents, hot fragments and the delay before visitors hear a burst.
+- 2026-12-21. [Drivable fleet capacity](systems/vehicles.md#drivable-fleet-capacity) covers the 255 slots, tow yard reserve and multiplayer passenger lookup.
+- 2026-12-21. [Parking on Mount Bruna](systems/terrain.md#parking-on-mount-bruna) covers the drivable cars at the lookout and summit turnaround.
 - 2026-12-20. [Erosion on Bruna](systems/terrain.md#erosion-on-bruna) covers the crater ledges, runoff bake and cliff textures.
 - 2026-12-20. [One light for the ground and everything on it](systems/rendering.md#one-light-for-the-ground-and-everything-on-it-2026-12-20-rground): `shaders/surface_light.glsl` holds the lighting formulas the raymarched ground and `deferred_lighting.frag` both use (sun, shadow union, PCSS cone, the ground's sun cosine and sky, wet film, AO and contrast finish); the map of each term and its twin, and the design for lighting the ground in the deferred pass.
 - 2026-12-20. [One sky light](systems/rendering.md#one-sky-light-2026-12-20-rsky) covers the sky's fill light from the atmosphere model (`engine/sky_light.h`, `shaders/sky_light.glsl`), its one weight in every lit shader, full-strength bounce, the canopy's light, the sun : sky ratio, overcast and distant haze.

@@ -3,26 +3,37 @@ node walk0 -27 0 2
 spot clerk -27 0 14.7 0 -27 1.17 13.55
 spot queue -27 0 12.41 3.14159 -27 1.17 13.55
 spot waiter -24 0 15 0
-node aisle0_-1_0 -32.8 0 2
+node aisle0_-1_0 -34.1 0 2
 link walk0 aisle0_-1_0
-node aisle0_-1_1 -32.8 0 12
+node aisle0_-1_1 -34.1 0 11.55
 link aisle0_-1_0 aisle0_-1_1
-node aisle0_-1_2 -32.8 0 17.8
+node aisle0_-1_2 -32.65 0 11.55
 link aisle0_-1_1 aisle0_-1_2
-node aisle0_-1_3 -32.8 0 23.1
+node aisle0_-1_3 -32.65 0 17.8
 link aisle0_-1_2 aisle0_-1_3
+node aisle0_-1_4 -34.58 0 17.8
+link aisle0_-1_3 aisle0_-1_4
+node aisle0_-1_5 -34.58 0 23.1
+link aisle0_-1_4 aisle0_-1_5
 spot browse -30 0 12.27 3.14159 -30 1 13.27
 spot browse -30 0 23.9 3.14159 -30 1 24.9
 spot window -32.8 0 15.2 3.14159
 spot group -27.81 0 7.3 1.571
-node aisle0_1_0 -21.2 0 2
+node aisle0_1_0 -19.9 0 2
 link walk0 aisle0_1_0
-node aisle0_1_1 -21.2 0 12
+node aisle0_1_1 -19.9 0 11.55
 link aisle0_1_0 aisle0_1_1
-node aisle0_1_2 -21.2 0 17.8
+node aisle0_1_2 -21.35 0 11.55
 link aisle0_1_1 aisle0_1_2
-node aisle0_1_3 -21.2 0 23.1
+link aisle0_-1_2 aisle0_1_2
+node aisle0_1_3 -21.35 0 17.8
 link aisle0_1_2 aisle0_1_3
+link aisle0_-1_3 aisle0_1_3
+node aisle0_1_4 -19.42 0 17.8
+link aisle0_1_3 aisle0_1_4
+node aisle0_1_5 -19.42 0 23.1
+link aisle0_1_4 aisle0_1_5
+link aisle0_-1_5 aisle0_1_5
 spot browse -24 0 12.27 3.14159 -24 1 13.27
 spot browse -24 0 23.9 3.14159 -24 1 24.9
 spot window -21.2 0 15.2 3.14159
@@ -45,40 +56,51 @@ spot serve -27 0 10.72 0 -27 0.87 9.4
 seat chair -24.05 0.49 9.4 1.571
 seat chair -21.55 0.49 9.4 -1.571
 spot serve -22.8 0 10.72 0 -22.8 0.87 9.4
-seat chair -33.7 0.49 20.7 1.571
-seat chair -31.2 0.49 20.7 -1.571
+seat chair -33.69 0.49 20.7 1.571
+seat chair -31.21 0.49 20.7 -1.571
 spot serve -32.45 0 22.02 0 -32.45 0.87 20.7
-seat chair -28.25 0.49 20.7 1.571
-seat chair -25.75 0.49 20.7 -1.571
+seat chair -28.24 0.49 20.7 1.571
+seat chair -25.76 0.49 20.7 -1.571
 spot serve -27 0 22.02 0 -27 0.87 20.7
-seat chair -22.8 0.49 20.7 1.571
-seat chair -20.3 0.49 20.7 -1.571
+seat chair -22.79 0.49 20.7 1.571
+seat chair -20.31 0.49 20.7 -1.571
 spot serve -21.55 0 22.02 0 -21.55 0.87 20.7
 node walk1 -9 0 2
 link walk0 walk1
 spot clerk -9 0 14.7 0 -9 1.17 13.55
 spot queue -9 0 12.41 3.14159 -9 1.17 13.55
 spot waiter -6 0 15 0
-node aisle1_-1_0 -14.8 0 2
+node aisle1_-1_0 -16.1 0 2
 link walk1 aisle1_-1_0
-node aisle1_-1_1 -14.8 0 12
+node aisle1_-1_1 -16.1 0 11.55
 link aisle1_-1_0 aisle1_-1_1
-node aisle1_-1_2 -14.8 0 17.8
+node aisle1_-1_2 -14.65 0 11.55
 link aisle1_-1_1 aisle1_-1_2
-node aisle1_-1_3 -14.8 0 23.1
+node aisle1_-1_3 -14.65 0 17.8
 link aisle1_-1_2 aisle1_-1_3
+node aisle1_-1_4 -16.58 0 17.8
+link aisle1_-1_3 aisle1_-1_4
+node aisle1_-1_5 -16.58 0 23.1
+link aisle1_-1_4 aisle1_-1_5
 spot browse -12 0 12.27 3.14159 -12 1 13.27
 spot browse -12 0 23.9 3.14159 -12 1 24.9
 spot window -14.8 0 15.2 3.14159
 spot group -9.81 0 7.3 1.571
-node aisle1_1_0 -3.2 0 2
+node aisle1_1_0 -1.9 0 2
 link walk1 aisle1_1_0
-node aisle1_1_1 -3.2 0 12
+node aisle1_1_1 -1.9 0 11.55
 link aisle1_1_0 aisle1_1_1
-node aisle1_1_2 -3.2 0 17.8
+node aisle1_1_2 -3.35 0 11.55
 link aisle1_1_1 aisle1_1_2
-node aisle1_1_3 -3.2 0 23.1
+link aisle1_-1_2 aisle1_1_2
+node aisle1_1_3 -3.35 0 17.8
 link aisle1_1_2 aisle1_1_3
+link aisle1_-1_3 aisle1_1_3
+node aisle1_1_4 -1.42 0 17.8
+link aisle1_1_3 aisle1_1_4
+node aisle1_1_5 -1.42 0 23.1
+link aisle1_1_4 aisle1_1_5
+link aisle1_-1_5 aisle1_1_5
 spot browse -6 0 12.27 3.14159 -6 1 13.27
 spot browse -6 0 23.9 3.14159 -6 1 24.9
 spot window -3.2 0 15.2 3.14159
@@ -101,40 +123,51 @@ spot serve -9 0 10.72 0 -9 0.87 9.4
 seat chair -6.05 0.49 9.4 1.571
 seat chair -3.55 0.49 9.4 -1.571
 spot serve -4.8 0 10.72 0 -4.8 0.87 9.4
-seat chair -15.7 0.49 20.7 1.571
-seat chair -13.2 0.49 20.7 -1.571
+seat chair -15.69 0.49 20.7 1.571
+seat chair -13.21 0.49 20.7 -1.571
 spot serve -14.45 0 22.02 0 -14.45 0.87 20.7
-seat chair -10.25 0.49 20.7 1.571
-seat chair -7.75 0.49 20.7 -1.571
+seat chair -10.24 0.49 20.7 1.571
+seat chair -7.76 0.49 20.7 -1.571
 spot serve -9 0 22.02 0 -9 0.87 20.7
-seat chair -4.8 0.49 20.7 1.571
-seat chair -2.3 0.49 20.7 -1.571
+seat chair -4.79 0.49 20.7 1.571
+seat chair -2.31 0.49 20.7 -1.571
 spot serve -3.55 0 22.02 0 -3.55 0.87 20.7
 node walk2 9 0 2
 link walk1 walk2
 spot clerk 9 0 14.7 0 9 1.17 13.55
 spot queue 9 0 12.41 3.14159 9 1.17 13.55
 spot waiter 12 0 15 0
-node aisle2_-1_0 3.2 0 2
+node aisle2_-1_0 1.9 0 2
 link walk2 aisle2_-1_0
-node aisle2_-1_1 3.2 0 12
+node aisle2_-1_1 1.9 0 11.55
 link aisle2_-1_0 aisle2_-1_1
-node aisle2_-1_2 3.2 0 17.8
+node aisle2_-1_2 3.35 0 11.55
 link aisle2_-1_1 aisle2_-1_2
-node aisle2_-1_3 3.2 0 23.1
+node aisle2_-1_3 3.35 0 17.8
 link aisle2_-1_2 aisle2_-1_3
+node aisle2_-1_4 1.42 0 17.8
+link aisle2_-1_3 aisle2_-1_4
+node aisle2_-1_5 1.42 0 23.1
+link aisle2_-1_4 aisle2_-1_5
 spot browse 6 0 12.27 3.14159 6 1 13.27
 spot browse 6 0 23.9 3.14159 6 1 24.9
 spot window 3.2 0 15.2 3.14159
 spot group 8.19 0 7.3 1.571
-node aisle2_1_0 14.8 0 2
+node aisle2_1_0 16.1 0 2
 link walk2 aisle2_1_0
-node aisle2_1_1 14.8 0 12
+node aisle2_1_1 16.1 0 11.55
 link aisle2_1_0 aisle2_1_1
-node aisle2_1_2 14.8 0 17.8
+node aisle2_1_2 14.65 0 11.55
 link aisle2_1_1 aisle2_1_2
-node aisle2_1_3 14.8 0 23.1
+link aisle2_-1_2 aisle2_1_2
+node aisle2_1_3 14.65 0 17.8
 link aisle2_1_2 aisle2_1_3
+link aisle2_-1_3 aisle2_1_3
+node aisle2_1_4 16.58 0 17.8
+link aisle2_1_3 aisle2_1_4
+node aisle2_1_5 16.58 0 23.1
+link aisle2_1_4 aisle2_1_5
+link aisle2_-1_5 aisle2_1_5
 spot browse 12 0 12.27 3.14159 12 1 13.27
 spot browse 12 0 23.9 3.14159 12 1 24.9
 spot window 14.8 0 15.2 3.14159
@@ -157,68 +190,67 @@ spot serve 9 0 10.72 0 9 0.87 9.4
 seat chair 11.95 0.49 9.4 1.571
 seat chair 14.45 0.49 9.4 -1.571
 spot serve 13.2 0 10.72 0 13.2 0.87 9.4
-seat chair 2.3 0.49 20.7 1.571
-seat chair 4.8 0.49 20.7 -1.571
+seat chair 2.31 0.49 20.7 1.571
+seat chair 4.79 0.49 20.7 -1.571
 spot serve 3.55 0 22.02 0 3.55 0.87 20.7
-seat chair 7.75 0.49 20.7 1.571
-seat chair 10.25 0.49 20.7 -1.571
+seat chair 7.76 0.49 20.7 1.571
+seat chair 10.24 0.49 20.7 -1.571
 spot serve 9 0 22.02 0 9 0.87 20.7
-seat chair 13.2 0.49 20.7 1.571
-seat chair 15.7 0.49 20.7 -1.571
+seat chair 13.21 0.49 20.7 1.571
+seat chair 15.69 0.49 20.7 -1.571
 spot serve 14.45 0 22.02 0 14.45 0.87 20.7
 node walk3 27 0 2
 link walk2 walk3
 spot clerk 27 0 14.7 0 27 1.17 13.55
 spot queue 27 0 12.41 3.14159 27 1.17 13.55
 spot waiter 30 0 15 0
-node aisle3_-1_0 21.2 0 2
+node aisle3_-1_0 19.9 0 2
 link walk3 aisle3_-1_0
-node aisle3_-1_1 21.2 0 12
+node aisle3_-1_1 19.9 0 11.55
 link aisle3_-1_0 aisle3_-1_1
-node aisle3_-1_2 21.2 0 17.8
+node aisle3_-1_2 21.35 0 11.55
 link aisle3_-1_1 aisle3_-1_2
-node aisle3_-1_3 21.2 0 23.1
+node aisle3_-1_3 21.35 0 17.8
 link aisle3_-1_2 aisle3_-1_3
+node aisle3_-1_4 19.42 0 17.8
+link aisle3_-1_3 aisle3_-1_4
+node aisle3_-1_5 19.42 0 23.1
+link aisle3_-1_4 aisle3_-1_5
 spot browse 24 0 12.27 3.14159 24 1 13.27
 spot browse 24 0 23.9 3.14159 24 1 24.9
 spot window 21.2 0 15.2 3.14159
-spot group 26.19 0 7.3 1.571
-node aisle3_1_0 32.8 0 2
+spot browse 22.68 0 7.98 3.14159 22.68 1.04 8.95
+spot browse 24.42 0 7.98 3.14159 24.42 1.04 8.95
+spot browse 22.68 0 19.28 3.14159 22.68 1.04 20.25
+spot browse 24.42 0 19.28 3.14159 24.42 1.04 20.25
+node aisle3_1_0 34.1 0 2
 link walk3 aisle3_1_0
-node aisle3_1_1 32.8 0 12
+node aisle3_1_1 34.1 0 11.55
 link aisle3_1_0 aisle3_1_1
-node aisle3_1_2 32.8 0 17.8
+node aisle3_1_2 32.65 0 11.55
 link aisle3_1_1 aisle3_1_2
-node aisle3_1_3 32.8 0 23.1
+node aisle3_1_3 32.65 0 17.8
 link aisle3_1_2 aisle3_1_3
+link aisle3_-1_3 aisle3_1_3
+node aisle3_1_4 34.58 0 17.8
+link aisle3_1_3 aisle3_1_4
+node aisle3_1_5 34.58 0 23.1
+link aisle3_1_4 aisle3_1_5
+link aisle3_-1_5 aisle3_1_5
 spot browse 30 0 12.27 3.14159 30 1 13.27
 spot browse 30 0 23.9 3.14159 30 1 24.9
 spot window 32.8 0 15.2 3.14159
-spot group 27.81 0 7.3 -1.571
+spot browse 29.58 0 7.98 3.14159 29.58 1.04 8.95
+spot browse 31.32 0 7.98 3.14159 31.32 1.04 8.95
+spot browse 29.58 0 19.28 3.14159 29.58 1.04 20.25
+spot browse 31.32 0 19.28 3.14159 31.32 1.04 20.25
+node till 27 0 11.55
+link walk3 till
+link till aisle3_-1_2
+link till aisle3_1_2
 seat chair 21.55 0.49 5.3 1.571
 seat chair 24.05 0.49 5.3 -1.571
 spot serve 22.8 0 6.62 0 22.8 0.87 5.3
-seat chair 25.75 0.49 5.3 1.571
-seat chair 28.25 0.49 5.3 -1.571
-spot serve 27 0 6.62 0 27 0.87 5.3
 seat chair 29.95 0.49 5.3 1.571
 seat chair 32.45 0.49 5.3 -1.571
 spot serve 31.2 0 6.62 0 31.2 0.87 5.3
-seat chair 21.55 0.49 9.4 1.571
-seat chair 24.05 0.49 9.4 -1.571
-spot serve 22.8 0 10.72 0 22.8 0.87 9.4
-seat chair 25.75 0.49 9.4 1.571
-seat chair 28.25 0.49 9.4 -1.571
-spot serve 27 0 10.72 0 27 0.87 9.4
-seat chair 29.95 0.49 9.4 1.571
-seat chair 32.45 0.49 9.4 -1.571
-spot serve 31.2 0 10.72 0 31.2 0.87 9.4
-seat chair 20.3 0.49 20.7 1.571
-seat chair 22.8 0.49 20.7 -1.571
-spot serve 21.55 0 22.02 0 21.55 0.87 20.7
-seat chair 25.75 0.49 20.7 1.571
-seat chair 28.25 0.49 20.7 -1.571
-spot serve 27 0 22.02 0 27 0.87 20.7
-seat chair 31.2 0.49 20.7 1.571
-seat chair 33.7 0.49 20.7 -1.571
-spot serve 32.45 0 22.02 0 32.45 0.87 20.7

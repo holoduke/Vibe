@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ground_cells.h"
+#include "engine/bruna_flows.h"
 #include "engine/bruna_vent.h"
 #include <algorithm>
 #include <cmath>
@@ -20,8 +21,11 @@ inline float cover(float px, float pz, float ny, Sample land) {
     const float cracks=gcell::noise(px,pz,.072f,31,14);
     const float tongue=gcell::smooth(.36f,.72f,.68f*flow+.32f*cracks);
     const float slope=1.f-gcell::smooth(.82f,.995f,ny);
+    const float bed=cold::cover(px,pz);
+    const float rubble=gcell::smooth(.06f,.28f,bed)*(1.f-gcell::smooth(.44f,.83f,bed));
+    const float broken=std::max(.20f+.80f*tongue,.51f*bed+.78f*rubble);
     return gcell::smooth(.25f,.85f,land.weight)*gcell::smooth(110.f,240.f,land.height)
-         * gcell::smooth(7.f,15.f,land.road)*(.20f+.80f*tongue)*(.76f+.24f*slope);
+         * gcell::smooth(7.f,15.f,land.road)*std::min(broken,1.f)*(.76f+.24f*slope);
 }
 
 struct Block {

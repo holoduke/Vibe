@@ -209,6 +209,7 @@ float rm_ground_detail_raw(vec2 wp, float t, float h) {
 // (veg_stream.cpp wv_nf_poll; the grass stands on it): kNfSide x kNfSide m at 1 m, 9 octaves of the
 // world formula, heights packed in RGB. The march uses it as it uses the home tile's bake: to
 // stride through the air above the ground with one texture fetch a step instead of the FBM.
+#include "near_ground.glsl"
 const float kNfSide = 1024.0;           // the window's side (m): veg_stream.cpp kNfSide - keep in step
 vec2 g_nf_org = vec2(0.0);
 bool g_nf_ok  = false;
@@ -222,13 +223,13 @@ void nf_setup() {
     vec3 b = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;
     g_nf_org = (vec2(a.r * 65536.0 + a.g * 256.0 + a.b, b.r * 65536.0 + b.g * 256.0 + b.b) - 8388608.0) * 64.0;
 }
-// Height of the bake at wp, or -1e9 where there is none (outside its window, or ground above
-// what its packing holds).
+// Keep the coarse ray shortcut on low terrain. On the cone the survey can
+// rise several metres in one texel, more than the step's safety margin.
 float nf_height(vec2 wp) {
     vec2 l = wp - g_nf_org;
     if (!g_nf_ok || any(lessThan(l, vec2(3.0))) || any(greaterThan(l, vec2(kNfSide - 4.0)))) return -1e9;
     vec3 c = textureLod(u_normal[22], (l + 0.5) / kNfSide, 0.0).rgb;
-    float h = c.r * 255.0 + c.g * (255.0 / 256.0) + c.b * (255.0 / 65536.0) - 64.0;
+    float h = near_ground_height(c);
     return h > 188.0 ? -1e9 : h;
 }
 // The same bake's height, bilinear on the DECODED texels (2026-12-05, the water pass off the home map): nf_height
@@ -242,9 +243,9 @@ float nf_height_lin(vec2 wp) {
     vec4  h;
     for (int k = 0; k < 4; ++k) {
         vec3 c = texelFetch(u_normal[22], i0 + ivec2(k & 1, k >> 1), 0).rgb;
-        h[k] = c.r * 255.0 + c.g * (255.0 / 256.0) + c.b * (255.0 / 65536.0) - 64.0;
+        h[k] = near_ground_height(c);
     }
-    if (max(max(h.x, h.y), max(h.z, h.w)) > 188.0) return -1e9;
+    if (max(max(h.x, h.y), max(h.z, h.w)) > 4030.0) return -1e9;
     return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 

@@ -492,6 +492,7 @@ void VulkanEngine::place_bridges() {
     game::LevelMesh concrete = start(24, glm::vec3(1.04f, 1.03f, 1.0f));
     game::LevelMesh paint = start(-1, glm::vec3(0.80f, 0.80f, 0.77f));
     game::LevelMesh steel = start(-5, glm::vec3(0.34f, 0.35f, 0.37f));
+    game::LevelMesh amber = start(-19, glm::vec3(.96f,.45f,.025f), glm::vec4(1.7f,.58f,.02f,0.f));
     game::LevelMesh lamp = start(-1, glm::vec3(1.0f, 0.96f, 0.86f), glm::vec4(2.6f, 2.4f, 2.0f, 1.0f));
 
     // A quad a-b-c-d whose face looks the way `out` points. uv: (ua, va) .. (ub, vb) over it.
@@ -683,7 +684,13 @@ void VulkanEngine::place_bridges() {
                     if (i%4==0) {
                         const glm::vec3 bracket=a+up*(A.w*.925f);
                         obox(steel,bracket,A.r*.086f,up*.102f,A.t*.048f,1.f);
-                        obox(paint,bracket-A.r*(sd*.087f),A.r*.005f,up*.076f,A.t*.038f,1.f);
+                        if (kind == 1) {
+                            // Unlit flyovers bend away from the headlamps. Wrap the amber lens
+                            // around both ends of the bracket so it reads along the deck too.
+                            obox(amber,bracket-A.r*(sd*.028f),A.r*.068f,up*.075f,A.t*.057f,1.f);
+                        } else {
+                            obox(paint,bracket-A.r*(sd*.087f),A.r*.005f,up*.076f,A.t*.038f,1.f);
+                        }
                     }
                 }
                 if (std::max(A.w, B.w) < 0.05f) continue;
@@ -810,7 +817,7 @@ void VulkanEngine::place_bridges() {
     game::LevelMesh paver = start(41, glm::vec3(1.0f));      // (the tower's paving: its package's g_paver)
     game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));
     place_road_walks(concrete, paver, steel, throat, rt_.water_level, obox);
-    for (game::LevelMesh* m : { &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &paver, &throat }) {
+    for (game::LevelMesh* m : { &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &amber, &paver, &throat }) {
         if (m->idx.empty()) continue;
         m->bmin = glm::vec3(1e9f); m->bmax = glm::vec3(-1e9f);
         for (const auto& v : m->verts) { m->bmin = glm::min(m->bmin, v.p); m->bmax = glm::max(m->bmax, v.p); }

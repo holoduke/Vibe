@@ -1,16 +1,279 @@
 #include "engine/volcano.h"
+#include "engine/bruna_fall.h"
+#include "engine/bruna_flows.h"
+#include "engine/physics_world.h"
 #include "engine/world_places.h"
 #include <sstream>
 #include "engine/bruna_trees.h"
+#include "engine/bruna_parking.h"
+#include "engine/bruna_activity.h"
+#include "engine/bruna_sound.h"
 #include "engine/bruna_rocks.h"
+#include "engine/bruna_columns.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
 #include "engine/resource.h"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 using namespace vibe;
+
+TEST_CASE("Bruna: old lava descends all flanks and the crust keeps its detail", "[volcano][old_lava]") {
+    using namespace volcano;
+    const auto& original=textures();
+    const auto gpu=cold::crust_for_upload();
+    REQUIRE(gpu.size()==4*tile*tile);
+    CHECK(cold::cover(x-56,z-28)==0.f);
+    CHECK(cold::cover(0,0)==0.f);
+    constexpr float pitch=spacing*(side-1)/tile;
+    int core[4]{}, edge[4]{}, mismatch=0, changed=0, dry=0;
+    float reach[4]{};
+    for (int j=1;j<tile-1;j+=2) for (int i=1;i<tile-1;i+=2) {
+        const float u=left+(i+.5f)*pitch, v=top+(j+.5f)*pitch;
+        const int offset=4*(j*tile+i);
+        const auto* src=original.data()+field_bytes+offset;
+        for (int k : {0,1,3}) if (gpu[offset+k]!=src[k]) ++changed;
+        const float bed=cold::cover(u,v);
+        const float packed=(int(gpu[offset+2])-128)/127.f;
+        if (bed==0.f) {
+            if (src[2]>190 && packed<-.72f) ++dry;
+            continue;
+        }
+        if (std::abs(packed-bed)>.005f) ++mismatch;
+        const int sector=std::abs(u-x)>std::abs(v-z) ? (u<x ? 0:1) : (v<z ? 2:3);
+        if (bed>.6f) ++core[sector];
+        if (bed>.1f && bed<.45f) ++edge[sector];
+        reach[sector]=std::max(reach[sector],std::hypot(u-x,v-z));
+    }
+    CHECK(mismatch==0);
+    CHECK(changed==0);
+    CHECK(dry>1000);
+    for (int k=0;k<4;++k) {
+        CAPTURE(k,core[k],edge[k],reach[k]);
+        CHECK(core[k]>100);
+        CHECK(edge[k]>50);
+        CHECK(reach[k]>1000.f);
+    }
+}
+
+TEST_CASE("Bruna: groves and gaps circle the mountain without planting on clinker or roads", "[volcano][forest][old_lava]") {
+    using namespace volcano;
+    int considered[4]{}, groves[4]{}, gaps[4]{}, intrusions=0, beds=0;
+    for (int j=1;j<side;j+=9) for (int i=1;i<side;i+=9) {
+        const float u=left+spacing*i, v=top+spacing*j;
+        const auto s=sample(u,v);
+        const float alt=s.height-20.9f;
+        if (s.weight<.95f || alt<100.f) continue;
+        const float dx=sample(u+3,v).height-sample(u-3,v).height;
+        const float dz=sample(u,v+3).height-sample(u,v-3).height;
+        const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
+        const float f=woodland::cover(u,v,alt,ny,s);
+        const bool bed=cold::cover(u,v)>=.35f;
+        if (bed && alt<woodland::treeline) ++beds;
+        if (bed || s.road<12.f || ny<=.70f || alt>=woodland::treeline) {
+            if (f!=0.f) ++intrusions;
+            continue;
+        }
+        if (alt>.58f*woodland::treeline) continue;
+        const int sector=std::abs(u-x)>std::abs(v-z) ? (u<x ? 0:1) : (v<z ? 2:3);
+        ++considered[sector];
+        if (f>.33f && world_forest(u,v,s.height,ny,20.9f)>.3f) ++groves[sector];
+        if (f<.09f) ++gaps[sector];
+    }
+    CHECK(intrusions==0);
+    CHECK(beds>50);
+    for (int k=0;k<4;++k) {
+        CAPTURE(k,considered[k],groves[k],gaps[k]);
+        REQUIRE(considered[k]>100);
+        CHECK(groves[k]>considered[k]/6);
+        CHECK(gaps[k]>considered[k]/30);
+    }
+}
+
+TEST_CASE("Bruna: scrub colonises lava margins and pass banks but leaves bare rock and paving", "[volcano][old_lava][forest]") {
+    using namespace volcano;
+    int banks=0, exposed=0, empty=0, invalid=0, rims[4]{};
+    for (int j=1;j<side;j+=4) for (int i=1;i<side;i+=4) {
+        const float u=left+spacing*i, v=top+spacing*j;
+        const auto s=sample(u,v);
+        const float alt=s.height-20.9f;
+        if (s.weight<=.25f || alt<=64.f) continue;
+        const float dx=sample(u+3,v).height-sample(u-3,v).height;
+        const float dz=sample(u,v+3).height-sample(u,v-3).height;
+        const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
+        const float bed=cold::cover(u,v);
+        const float p=woodland::scrub(u,v,alt,ny,s);
+        if (!(p>=0.f && p<=woodland::scrub_limit)) ++invalid;
+        if (s.road<11 || ny<=.64f || alt>=woodland::treeline || bed>=woodland::bare_bed) {
+            if (p!=0.f) ++invalid;
+            continue;
+        }
+        if (s.road<23.f && p>.08f) ++banks;
+        if (bed<.10f || bed>.45f) continue;
+        if (p<.02f) ++empty;
+        if (p<=.08f) continue;
+        ++rims[std::abs(u-x)>std::abs(v-z) ? (u<x ? 0:1) : (v<z ? 2:3)];
+        if (woodland::cover(u,v,alt,ny,s)==0.f) ++exposed;
+    }
+    CHECK(invalid==0);
+    CHECK(banks>50);
+    CHECK(exposed>20);
+    CHECK(empty>100);
+    for (int count : rims) CHECK(count>5);
+}
+
+TEST_CASE("Bruna: exposed basalt joints are rooted in old lava and clear the pass", "[volcano][rocks]") {
+    using namespace volcano;
+    std::array<game::LevelMesh,columns::variants> meshes;
+    for (int i=0;i<columns::variants;++i) {
+        auto& m=meshes[i];
+        m=columns::mesh(i,7);
+        REQUIRE(m.idx.size()>=60);
+        int invalid=0;
+        for (const auto& v : m.verts) {
+            if (std::hypot(v.p.x,v.p.z)>(i<columns::shafts ? columns::radius : columns::fragment_radius) ||
+                !(std::abs(glm::length(v.n)-1.f)<.001f)) ++invalid;
+        }
+        CAPTURE(i);
+        CHECK(invalid==0);
+    }
+    int total=0, near_pass=0, blocked=0, floating=0, fragments=0, sectors[4]{};
+    for (int ix=-70;ix<=-4;++ix) for (int iz=3;iz<=65;++iz) {
+        int count=0;
+        columns::place(ix,iz,[&](const columns::Column& col) {
+            const auto p=col.pos;
+            const float r=col.reach();
+            const auto s=sample(p.x,p.z);
+            if (s.road<10.f+r || touches_lava(p.x,p.z,r) || cold::cover(p.x,p.z)<.39f ||
+                s.weight!=1.f || col.variant<0 || col.variant>=columns::variants) {
+                ++blocked;
+                return;
+            }
+            if (col.fallen()) {
+                ++fragments;
+                CHECK(col.scale<=.68f);
+                if (p.y+meshes[col.variant].bmin.y*col.scale>s.height) ++floating;
+                return;
+            }
+            ++count;
+            if (s.road<31.f) ++near_pass;
+            const float cs=std::cos(col.yaw), sn=std::sin(col.yaw);
+            for (const auto& v : meshes[col.variant].verts) {
+                if (v.p.y!=columns::root) continue;
+                const auto wp=p+col.scale*glm::vec3(cs*v.p.x+sn*v.p.z,v.p.y,cs*v.p.z-sn*v.p.x);
+                if (wp.y>sample(wp.x,wp.z).height) ++floating;
+            }
+        });
+        if (count<6) continue;
+        const float u=columns::cell*(ix+.5f)-x, v=columns::cell*(iz+.5f)-z;
+        ++sectors[std::abs(u)>std::abs(v) ? (u<0 ? 0:1) : (v<0 ? 2:3)];
+        total+=count;
+        if (count>57) FAIL("Too many columns in one outcrop");
+    }
+    CHECK(blocked==0);
+    CHECK(floating==0);
+    CHECK(near_pass>100);
+    CHECK(fragments>40);
+    CHECK(total>500);
+    CHECK(total<6000);
+    for (int sites : sectors) CHECK(sites>=2);
+}
+
+TEST_CASE("Bruna rockfalls start in groups on exposed slopes above the pass", "[volcano][rockfall]") {
+    using namespace volcano::fall;
+    Sequence sequence;
+    CHECK_FALSE(nearby({0,22,0}));
+    CHECK_FALSE(nearby({volcano::x,3000,volcano::z}));
+    CHECK(sequence.choose({0,22,0},{1,0},0).count == 0);
+    const auto& road = volcano::route();
+    int trials = 0, events = 0;
+    for (size_t i=0; i+1<road.size(); i+=11) {
+        const auto eye = road[i] + glm::vec3(0,1.6f,0);
+        if (eye.y < 720.f) continue;
+        const auto d = road[i+1]-eye;
+        const auto f = sequence.choose(eye,glm::normalize(glm::vec2(d.x,d.z)),12.f);
+        ++trials;
+        if (!f.count) continue;
+        ++events;
+        CAPTURE(i);
+        REQUIRE(f.count >= 3);
+        REQUIRE(f.count <= capacity);
+        CHECK(f.stones[0].delay == 0.f);
+        for (int j=0; j<f.count; ++j) {
+            const auto& s = f.stones[j];
+            const auto p = s.centre;
+            REQUIRE(f.inside(p));
+            const auto ground = volcano::sample(p.x,p.z);
+            CHECK(ground.road > 8.f);
+            CHECK(ground.weight == 1.f);
+            CHECK(s.mass() > 8.f);
+            CHECK(s.mass() < 215.f);
+            CHECK(s.kind >= 0);
+            CHECK(s.kind < 4);
+            CHECK(glm::distance(p,eye) > 18.f);
+            if (j) CHECK(s.delay > f.stones[j-1].delay + .2f);
+        }
+        std::array<float,grid*grid> h;
+        REQUIRE(heights(f.middle,h.data()));
+        CHECK(h[0] == land(f.middle-half).height);
+        CHECK(h[grid] == land(f.middle-half+glm::vec2(0,cell)).height);
+    }
+    REQUIRE(trials > 12);
+    CHECK(events > trials/2);
+}
+
+TEST_CASE("Bruna loose stone tumbles, rebounds and sleeps on a debris ground patch", "[volcano][rockfall][physics]") {
+    PhysicsWorld world;
+    const auto initial = world.body_count();
+    constexpr int n = 32;
+    std::array<float,n*n> heights{};
+    heights.fill(1500.f);
+    const auto ground = world.add_ground_patch(heights.data(),n,{-3016,3484},1.f);
+    REQUIRE(ground != 0);
+    const glm::vec3 start(-3000,1504,3500);
+    const glm::quat rotation(1,0,0,0);
+    std::vector<glm::vec3> points;
+    for (float x : {-.31f,.29f}) for (float z : {-.25f,.25f}) {
+        points.emplace_back(x,-.2f,z);
+        points.emplace_back(.7f*x,.25f,.8f*z);
+    }
+    const auto id = world.add_debris_hull(points,start,rotation,74.f,{1,0,0},{0,1,-2});
+    REQUIRE(id != 0);
+    const auto handle = world.handle_of(id);
+    glm::mat4 pose;
+    float fall = 0, rebound = 0;
+    for (int i=0; i<1200; ++i) {
+        world.step(1.f/120.f);
+        const auto v = world.get_linear_velocity_h(handle);
+        fall = std::min(fall,v.y);
+        rebound = std::max(rebound,v.y);
+        REQUIRE(world.get_body_world_matrix_h(handle,pose));
+        REQUIRE(pose[3].y > 1499.99f);
+        if (i==48) CHECK(std::abs(pose[0].y) > .3f);
+        if (!world.is_body_active_h(handle)) break;
+    }
+    CHECK(fall < -7.f);
+    CHECK(rebound > .5f);
+    CHECK(rebound < -fall);
+    CHECK_FALSE(world.is_body_active_h(handle));
+    CHECK(pose[3].y < 1500.5f);
+    world.remove_body(id);
+    world.remove_body(ground);
+    CHECK(world.body_count() == initial);
+}
+
+TEST_CASE("Bruna stones glance off a walker without pulling a departing stone back", "[volcano][rockfall]") {
+    using volcano::fall::deflect;
+    const glm::vec3 offset(.4f,-.5f,0), incoming(-6,0,3);
+    const auto v = incoming + deflect(offset,incoming,.23f);
+    CHECK(v.x > 0.f);
+    CHECK(v.x < 2.f);
+    CHECK(v.z == incoming.z);
+    CHECK(glm::length(deflect(offset,v,.23f)) == 0.f);
+    CHECK(glm::length(deflect({0,1.3f,0},{0,-5,0},.2f)) == 0.f);
+}
 
 TEST_CASE("Bruna: the liquid surface drains through the notch and stays between its banks", "[volcano]") {
     using namespace volcano;
@@ -64,25 +327,105 @@ TEST_CASE("Bruna: local lights and shimmer stay above the lava and fade outside 
 }
 
 TEST_CASE("Bruna: the vent pulse and spatter share the same eruption", "[volcano]") {
-    using namespace volcano;
-    CHECK(flow::lavaSurge(flow::lavaPhase(30.8f))>.99f);
-    CHECK(flow::lavaSurge(flow::lavaPhase(39.8f))==0.f);
-    for (int i=0;i<48;++i) {
-        const auto a=spatter(21.9f,i);
-        const auto b=spatter(21.91f,i);
+    using namespace volcano::activity;
+    CHECK(brunaBurst(.5f).pulse>.99f);
+    CHECK(brunaBurst(9.8f).pulse==0.f);
+    for (int i=0;i<fragments;++i) {
+        const auto a=spatter(1.9f,i);
+        const auto b=spatter(1.91f,i);
         CHECK(a.age>0.f);
         CHECK(a.position.y>0.f);
-        CHECK(a.flight+1.65f<10.f); // Even the last drop lands before the next surge.
-        CHECK(a.radius>=.036f);
-        CHECK(a.radius<=.145f);
+        CHECK(a.flight+1.65f+2.64f<15.f);
+        CHECK(a.radius>=.12f);
+        CHECK(a.radius<=.43f);
         CHECK(glm::length((b.position-a.position)-.005f*(a.velocity+b.velocity))<.0002f);
-        const auto launch=spatter(21.9f-a.age,i);
+        const auto launch=spatter(1.9f-a.age,i);
         CHECK(std::abs(launch.position.y)<.001f);
         CHECK(glm::length(launch.position)<4.f);
-        const auto impact=spatter(21.9f-a.age+a.flight,i);
+        const auto impact=spatter(1.9f-a.age+a.flight,i);
         CHECK(std::abs(impact.position.y)<.001f);
         CHECK(impact.velocity.y<0.f);
     }
+}
+
+TEST_CASE("Bruna: ejecta start at the vent and finish before the next eruption", "[volcano]") {
+    using namespace volcano::activity;
+    const auto p=source();
+    const float ground=volcano::sample(p.x,p.z).height;
+    REQUIRE(ground>0.f);
+    CHECK(std::abs(p.y-ground-.4f)<.01f);
+    CHECK(brunaBurst(.5f).pulse>.99f);
+    CHECK(brunaBurst(6.f).pulse==0.f);
+    CHECK(brunaBurst(15.5f).pulse==0.f);
+    CHECK(brunaBurst(3600.5f).pulse==brunaBurst(.5f).pulse);
+    for (int window=0;window<240;++window) {
+        const auto b=brunaBurst(15.f*window);
+        REQUIRE(b.pressure>=.44f);
+        REQUIRE(b.pressure<=1.f);
+        for (int i=0;i<int(fragments*b.pressure);++i) {
+            const auto f=fragment(b,i);
+            const float apex=f.velocity.y/9.81f;
+            REQUIRE(f.offset(0.f)==glm::vec3(0.f));
+            REQUIRE(f.offset(apex).y>30.f);
+            REQUIRE(std::abs(f.offset(2.f*apex).y)<.001f);
+            REQUIRE(f.delay-b.age+2.f*apex<15.f);
+        }
+    }
+}
+
+TEST_CASE("Bruna: steam rises from the banks and never covers the pass", "[volcano]") {
+    using namespace volcano::activity;
+    const auto& sites=springs();
+    REQUIRE(sites.count==8);
+    int roadside=0;
+    for (const auto& vent:sites.vents) {
+        const auto p=vent.base;
+        const auto s=volcano::sample(p.x,p.z);
+        CAPTURE(p.x,p.z,s.road);
+        CHECK(p.y==s.height);
+        CHECK(s.weight>=.95f);
+        CHECK(s.road>=16.f);
+        if (s.road<24.f) ++roadside;
+        const float reach=glm::length(steam_drift(1.f,{.6f,.8f,45,0}))+4.5f*vent.scale;
+        CHECK(s.road-reach>volcano::half_width);
+    }
+    CHECK(roadside==5);
+}
+
+TEST_CASE("Bruna: the plume follows the wind and the rumble trails the light", "[volcano][sound]") {
+    using namespace volcano::activity;
+    const glm::vec4 wind{0,-1,8,0};
+    CHECK(plume_offset(0.f,wind)==glm::vec3(0.f));
+    const auto mid=plume_offset(.5f,wind), top=plume_offset(1.f,wind);
+    CHECK(mid.y>0.f);
+    CHECK(top.y>mid.y);
+    CHECK(mid.z<0.f);
+    CHECK(top.z<2.f*mid.z);
+    CHECK(top.x==0.f);
+    CHECK(plume_offset(1.f,{1,0,0,0}).x==0.f);
+    CHECK(sound_pulse(.5f,343.f)==0.f);
+    CHECK(sound_pulse(1.5f,343.f)==brunaBurst(.5f).pulse);
+    CHECK(sound_pulse(1.5f,686.f)==0.f);
+    CHECK(sound_pulse(2.5f,686.f)==brunaBurst(.5f).pulse);
+
+    volcano::VentSynth synth;
+    const auto energy=[&](float pressure) {
+        synth.pressure.store(pressure);
+        float samples[512];
+        double sum=0;
+        for (int i=0;i<32;++i) {
+            REQUIRE(synth.read(samples,512)==512);
+            for (float v:samples) {
+                REQUIRE(std::abs(v)<1.f);
+                sum+=v*v;
+            }
+        }
+        return sum;
+    };
+    const double quiet=energy(0.f), loud=energy(1.f);
+    CHECK(quiet>0.);
+    CHECK(loud>quiet*4.);
+    CHECK(energy(0.f)<loud*.3);
 }
 
 TEST_CASE("Bruna: lava blocks leave the vent, lookout and pass clear", "[volcano]") {
@@ -91,6 +434,10 @@ TEST_CASE("Bruna: lava blocks leave the vent, lookout and pass clear", "[volcano
     CHECK(lava::cover(x,z+450,1,{})==0);
     CHECK(lava::cover(x,z+450,.52f,slope)==0);
     CHECK(lava::cover(x-56,z-28,1,slope)==0);
+    CHECK(touches_lava(x-56,z-28,0.f));
+    CHECK_FALSE(touches_lava(x-56,z-82,0.f));
+    CHECK(touches_lava(x-56,z-82,40.f));
+    CHECK_FALSE(touches_lava(x-56,z-155,40.f));
     CHECK_FALSE(lava::clear({x-56,z-28,1,0,0,0},1,slope));
     CHECK_FALSE(lava::clear({-2520,3195,2,0,0,0},2.4f,sample(-2520,3195)));
     const lava::Block b{x,z+450,1,0,0,0};
@@ -274,7 +621,7 @@ TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", 
     CHECK(open>cells[0]/20);
 }
 
-TEST_CASE("Bruna: living woods climb the eastern pass and leave the lava flank open", "[volcano][forest]") {
+TEST_CASE("Bruna: living woods climb the pass and return on the western flank", "[volcano][forest]") {
     using namespace volcano;
     int cells[3]{}, open=0, dense=0, mapped=0, blocked=0;
     float sum[3]{};
@@ -309,7 +656,8 @@ TEST_CASE("Bruna: living woods climb the eastern pass and leave the lava flank o
     CAPTURE(sum[0],sum[1],sum[2],open,dense,mapped);
     CHECK(blocked==0);
     CHECK(sum[0]>.15f);
-    CHECK(sum[1]==0.f);
+    CHECK(sum[1]>.12f);
+    CHECK(sum[1]<sum[0]);
     CHECK(sum[2]>0.f);
     CHECK(sum[2]<.5f*sum[0]);
     CHECK(open>cells[0]/20);
@@ -386,6 +734,45 @@ TEST_CASE("Bruna Fuel leaves two drive-through lanes clear and joins the pass", 
     CHECK(island);
     CHECK(slab);
     CHECK(joins>0);
+}
+
+TEST_CASE("Bruna visitor cars use two marked bays and keep the summit open", "[volcano][places]") {
+    using namespace volcano::parking;
+    const auto src = res::read("asset:places/bruna_lookout/lookout.col");
+    REQUIRE(src.ok);
+    std::istringstream lines{std::string(src.text())};
+    int west = 0, east = 0;
+    for (std::string line; std::getline(lines, line);) {
+        glm::vec3 p;
+        if (std::sscanf(line.c_str(), "bay %f %f %f", &p.x, &p.y, &p.z) != 3 || !reserved(p)) continue;
+        if (p.x < 0) ++west;
+        else ++east;
+        const auto bay = p.x < 0 ? saloon : muscle;
+        CHECK(p.x * std::sin(bay.z) > 0.f);
+    }
+    CHECK(west == 1);
+    CHECK(east == 1);
+
+    const auto& road = volcano::route();
+    REQUIRE(road.size() >= 3);
+    const auto end = road.back();
+    const auto bays = summit(road[road.size() - 3], end);
+    for (size_t i = 0; i < bays.size(); ++i) {
+        const auto b = bays[i];
+        const float s = std::sin(b.z), c = std::cos(b.z);
+        CAPTURE(i, b.x, b.y, b.z);
+        CHECK((b.x - end.x) * s + (b.y - end.z) * c > 10.f);
+        for (size_t j = 0; j < i; ++j)
+            CHECK(std::hypot(b.x - bays[j].x, b.y - bays[j].y) > 4.4f);
+        // A pickup-sized footprint and the clear turning circle inside it.
+        for (float a : {-2.8f, 0.f, 2.8f}) for (float w : {-1.1f, 1.1f}) {
+            const float x = b.x + s*a + c*w, z = b.y + c*a - s*w;
+            const auto ground = volcano::sample(x, z);
+            CHECK(ground.road < volcano::half_width);
+            CHECK(std::abs(ground.height - end.y) < .12f);
+            CHECK(std::hypot(x - end.x, z - end.z) > 7.4f);
+        }
+    }
 }
 
 TEST_CASE("Bruna Lookout: the parking paint includes accessible bays and both directions", "[volcano][places]") {

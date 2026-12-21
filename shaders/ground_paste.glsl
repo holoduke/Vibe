@@ -53,10 +53,10 @@ struct GpGround {
     int source; // 0 = local rock base, 1 = home height map, 2 = streamed ground
 };
 
+#include "near_ground.glsl"
 const float kGpNfSide = 1024.0; // veg_stream.cpp kNfSide
 float gp_nf(vec2 uv) {
-    return dot(textureLod(u_normal[22], uv, 0.0).rgb,
-               vec3(255.0, 255.0 / 256.0, 255.0 / 65536.0)) - 64.0;
+    return near_ground_height(textureLod(u_normal[22], uv, 0.0).rgb);
 }
 
 // Only the centre height is needed to reject high or indoor pixels.

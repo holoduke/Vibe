@@ -11,9 +11,10 @@
 # main entrance, a road from the crossroads with the road works depot's road on the south highway.
 vibe-place 2
 id mall
-version 1
+version 2
 places mall.places
 col mall.col
+col junction.col
 roads mall.roads
 nav mall.nav
 doors mall.doors
@@ -29,6 +30,7 @@ box building -60 -72 60 -8 top 14
 # shops' dressing within 180 m of the building and only while the near model is in.
 stream far    mall_far.mesh read 7000 free 8000
 stream main   mall.mesh     read 900  free 1150
+stream junction junction.mesh read 900 free 1150 after far
 # (`below 90`, 2026-12-11: the inside - 276 parts, 405 000 triangles - is NOT READ FROM THE AIR: only while the eye is no
 #  more than 90 m over the building's top, the `out` of the `shops` detail that shows it - through the doors, the shop
 #  windows, the vault's and the lantern's glass. An aircraft passing higher over the roof read it: a 20 - 25 ms frame.)
@@ -41,8 +43,8 @@ stream inside mall_in.mesh  read 180  free 260 below 90 from building after main
 #         furniture `p` (each group with its own distance: `@<metres>` in its name), the parked cars as car models
 #   mid   `l1`: plain walls, the glazing as lit quads, the big signs, the asphalt sheet; the cars as two boxes each
 #   far   `l2`: a few boxes with the front's glass as one lit band, the pylon sign's face
-level near in 170 out 195 draw main:s,p cars
-level mid  in 650 out 720 draw main:l1 carboxes
+level near in 170 out 195 draw main:s,p junction:ix cars
+level mid  in 650 out 720 draw main:l1 junction:ix carboxes
 level far                 draw far:*
 detail shops in 75 out 90 from building with near draw inside:* frontage:*
 
@@ -75,6 +77,12 @@ material roof        -1 0.17 0.17 0.18
 material coping      -2 0.66 0.67 0.68
 material steel       -2 0.60 0.61 0.63
 material metal_d     51 0.13 0.135 0.14
+# Reflective road sheeting by day, illuminated panels above headlamp height at night.
+material ix_white -19 0.92 0.95 0.99 night window 0.60 0.64 0.66 nolod
+material ix_green -19 0.012 0.245 0.144 night window 0.002 0.048 0.017 nolod
+material ix_blue  -19 0.015 0.115 0.38 night window 0.002 0.018 0.068 nolod
+material ix_amber -19 0.98 0.58 0.025 night window 0.35 0.18 0.004 nolod
+material ix_ink    -1 0.01 0.012 0.016 nolod
 material frame       -1 0.075 0.08 0.085
 material door_g      40 0.50 0.52 0.54 tile 0.9
 material plant_g     40 0.62 0.64 0.64 tile 1.2

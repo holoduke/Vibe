@@ -40,11 +40,6 @@ LAVA_FN float lavaEdge(vec2 d,vec2 flow) {
     float stream=length(vec2(flow.x-u,flow.y))-lavaWidth(u);
     return min(pool,stream);
 }
-// Shared clock for the pressure surge, spatter and light in the vapour.
-LAVA_FN float lavaPhase(float seconds) { return 10.f*fract(seconds*.1f); }
-LAVA_FN float lavaSurge(float phase) {
-    return smoothstep(.05f,.64f,phase)*(1.f-smoothstep(1.05f,2.95f,phase));
-}
 #undef LAVA_FN
 #ifdef __cplusplus
 } // namespace vibe::volcano::flow

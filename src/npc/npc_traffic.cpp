@@ -1468,6 +1468,8 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         if (c.yield > 0.0f) { lat_want = kShoulder; v = std::min(v, want * 0.6f); }
         else if (meets) lat_want = kShoulder;
     }
+    if (space && space->has_slow_zones() && !c.siren)
+        v = space->approach_speed(vs_box_of(c), v);
     return v;
 }
 

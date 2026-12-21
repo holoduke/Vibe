@@ -154,7 +154,7 @@ static int yard_spot(const std::vector<npc::VBox>& there, bool players_car, cons
 // An NPC car made a players' car at a place of the yard (the same record and event as a car taken from the traffic).
 bool VulkanEngine::yard_make(net::NpcCarTaken t, glm::vec4 at, const char* what) {
     // (room for the players to take cars from the traffic: a car of the yard never takes the last eight numbers)
-    if (jeep_all_.size() + 8 >= size_t(net::kMaxCars)) { log::infof("[tow] %s: no car number left for the tow yard - scrapped", what); return false; }
+    if (!net::yard_has_room(jeep_all_.size())) { log::infof("[tow] %s: no car number left for the tow yard - scrapped", what); return false; }
     t.car = uint8_t(jeep_all_.size()); t.taker = 0;
     // (the wreck's view number is minutes old: another NPC car has it now - on every client that car vanished for 3 s
     //  (npc_gone_) and could lose its model to this one. A car of the yard was nobody's view: net::kNoTakeView.)

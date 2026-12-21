@@ -421,6 +421,7 @@ struct Quarry::Impl {
         }
         if (space) {
             const VBox me = box_of(L);
+            if (!D.reverse && space->has_slow_zones()) vmax = space->approach_speed(me, vmax);
             auto skip_now = [&](const VBox& o) { return vs_gap(me, o) < 0.0f; };
             const float range = std::min(18.0f + v0 * 2.0f + v0 * v0 / (2.0f * kBrake), 120.0f);
             // ROUND A HOLE (2026-12-03, npc/hazard.h; the owner: "when the hole is really big let cars drive around it, even

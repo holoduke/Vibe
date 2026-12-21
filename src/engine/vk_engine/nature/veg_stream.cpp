@@ -28,6 +28,7 @@
 #include "engine/veg_lod.h"
 #include "engine/forest_stand.h"
 #include "engine/rain_runoff.h"
+#include "engine/near_ground.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jobs.h"
@@ -443,7 +444,8 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     if (high) f=live;
                     if (pick<volcano::snags::max_density*density) {
                         grove=volcano::snags::at(hx,hz,hc-wl,ny,ground);
-                        grove.density*=allowed*volcano::woodland::dead_share(live);
+                        grove.density*=allowed*volcano::woodland::dead_share(live)*
+                            (1.f-stand::smoothstep(.01f,.35f,volcano::cold::cover(hx,hz)));
                     }
                 }
             }
@@ -457,7 +459,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             //  the aspect from the cell's own height grid, whose axes are the home axes)
             const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
             // Use the entire slope for succession from mixed trees to pine.
-            const float upland = stand::smoothstep(65.f,535.f,h-wl);
+            const float upland = stand::smoothstep(65.f,.8f*volcano::woodland::treeline,h-wl);
             const float forest_h = high ? 32.f+23.f*upland : h;
             const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, forest_h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
             // Old-growth stands: patches a few hundred metres across where the veterans stand.
@@ -519,28 +521,55 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 uint32_t rs = hash3(uint32_t(key.x) + 0x51EDu, uint32_t(key.z), uint32_t(j * kBushGrid + i));
                 auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
                 const float lx = (float(i) + u()) * bs, lz = (float(j) + u()) * bs;
-                const float x = cx_of(lx, lz), z = cz_of(lx, lz);
                 const float pick = u(), size = u(), rot = u(), phase = u(), which = u();
-                // Upper scrub uses a smaller, sparser subset of the near bush grid.
-                const float hc = h_at(lx, lz);
+                const float hc=h_at(lx,lz);
                 const bool high=hc>wl+64.f;
-                if (high && (!on_bruna || pick>=.13f*S.bush_density*area)) continue;
-                if (in_home(x0 + lx, z0 + lz)) continue;
-                if (world_highway_distance(x, z) < 11.0f || world_site_clearing(x, z) || world_track_works(x, z, 1.0f)) continue;          // (nothing grows on a highway or its verge, nor on a cut track's banks)
-                if (hc < wl + 1.2f) continue;
-                const float ny = ny_at(lx, lz);
-                if (ny < 0.75f) continue;
-                const float f = world_forest(x, z, hc, ny, wl);
-                const float dens = high ? .13f*stand::smoothstep(.025f,.43f,f) :
-                                   std::clamp(f * 0.45f + (1.0f - std::abs(f - 0.4f) * 3.0f) * 0.5f, 0.0f, 1.0f) * 0.42f * (f > 0.02f ? 1.0f : 0.0f);
-                if (pick > dens * S.bush_density * area) continue;
-                const float h = world_drawn_ground_height(x, z, wl, S.octaves);
-                if (h < wl + 1.0f) continue;
+                const float density_scale=S.bush_density*area;
+                if (hc<wl+1.2f || (high && (!on_bruna || pick>=volcano::woodland::scrub_limit*density_scale))) continue;
+                const float ny=ny_at(lx,lz);
+                if (ny<(high ? .64f : .75f)) continue;
+                const float x=cx_of(lx,lz), z=cz_of(lx,lz);
+                const float f=ny>=.75f ? world_forest(x,z,hc,ny,wl) : 0.f;
+                const float dens=high ? .18f*stand::smoothstep(.025f,.43f,f) :
+                    std::clamp(f * 0.45f + (1.0f - std::abs(f - 0.4f) * 3.0f) * 0.5f, 0.0f, 1.0f) * 0.42f * (f > 0.02f ? 1.0f : 0.0f);
+                auto scrub_at=[&](float a,float b,float h,float up) {
+                    const float hx=x0+a, hz=z0+b;
+                    return volcano::woodland::scrub(hx,hz,h-wl,up,volcano::sample(hx,hz))*PL.woods(hx,hz);
+                };
+                const float scrub=high ? scrub_at(lx,lz,hc,ny) : 0.f;
+                if (pick>=std::max(dens,scrub)*density_scale) continue;
+                const bool clump=pick<scrub*density_scale;
                 const int ai = S.bushes[size_t(which * float(S.bushes.size())) % S.bushes.size()];
-                VegInstance vi{};
-                vi.pos_scale = glm::vec4(x, h, z, high ? .47f+.58f*size : .6f+.9f*size);
-                vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, veglod::encode_reach(ai, veglod::bush_reach(glm::fract(phase * 5.37f + which))), phase * 6.2831853f, 0.0f);
-                out->items.push_back(vi);
+                const float reach=veglod::encode_reach(ai,veglod::bush_reach(glm::fract(phase*5.37f+which)));
+                auto plant=[&](float a,float b,float scale,float angle,float wind,float up) {
+                    if (in_home(x0+a,z0+b)) return false;
+                    const float px=cx_of(a,b), pz=cz_of(a,b);
+                    if (world_highway_distance(px,pz)<11.f || world_site_clearing(px,pz) || world_track_works(px,pz,1.f)) return false;
+                    const float h=world_drawn_ground_height(px,pz,wl,S.octaves);
+                    if (h<wl+1.f) return false;
+                    const float sink=clump ? scale*(.04f+.28f*(1.f-up)) : 0.f;
+                    VegInstance vi{};
+                    vi.pos_scale=glm::vec4(px,h-sink,pz,scale);
+                    vi.rot_arch_phase=glm::vec4(angle*6.2831853f,reach,wind*6.2831853f,0.f);
+                    out->items.push_back(vi);
+                    return true;
+                };
+                const float scale=clump ? (.48f+.47f*size)*(1.f-.29f*(hc-wl)/volcano::woodland::treeline) :
+                                  high ? .47f+.58f*size : .6f+.9f*size;
+                if (!plant(lx,lz,scale,rot,phase,ny) || !clump) continue;
+                // One species and fade distance per colony. Each smaller
+                // shoot still needs its own ground, clearance and slope.
+                const int shoots=u()<.56f ? 2 : 1;
+                for (int k=0;k<shoots;++k) {
+                    const float angle=rot*6.2831853f+k*(2.2f+1.8f*u());
+                    const float r=.57f+1.13f*u();
+                    const float a=lx+r*std::cos(angle), b=lz+r*std::sin(angle);
+                    if (a<0 || b<0 || a>=kCell || b>=kCell) continue;
+                    const float up=ny_at(a,b);
+                    if (scrub_at(a,b,h_at(a,b),up)<.32f*scrub) continue;
+                    const float shoot_scale=scale*(.48f+.37f*u()), turn=u(), wind=u();
+                    plant(a,b,shoot_scale,turn,wind,up);
+                }
             }
     }
     if (above_woods) return out;
@@ -693,7 +722,10 @@ void VulkanEngine::wv_nf_poll() {
         S.nf_chart = S.nf_job_chart;
         S.nf_valid = true;
     }
-    const bool want = std::max(std::abs(eye.x), std::abs(eye.z)) > 1024.0f - (kNfHalf + 4.0f) && eye.y - rt_.water_level < 450.0f;
+    // eye_height uses water + 60 m off the cone, retaining the 450 m
+    // lowland cutoff. A high switchback can still be just under our feet.
+    const bool want = std::max(std::abs(eye.x), std::abs(eye.z)) > 1024.0f - (kNfHalf + 4.0f) &&
+        volcano::snags::eye_height(eye,rt_.water_level) < 390.f;
     if (S.nf_active || !want) return;
     const glm::vec2 e2(eye.x, eye.z);
     if (S.nf_chart != &globe::current()) S.nf_valid = false;
@@ -741,6 +773,8 @@ void VulkanEngine::wv_nf_poll() {
     }
     const globe::Ring hw_rg = globe::ring_now();
     const bool hw_cut = (globe::current().home || hw_rg.on) && highway::ready();
+    const bool on_cone = hw_rg.on || (globe::current().home &&
+        volcano::snags::intersects(c.x-kNfHalf,c.y-kNfHalf,float(kNfSide)));
     const bool af_cut = globe::current().home;          // (the airfield: no grass on its paving nor under its floors - engine/airfield.h grass_free)
     // A ring of bare soil round every streamed tree's foot (roots round 2, 2026-12-12 - the home tile's lawn mask
     // has its own: vegetation.cpp veg_cut_grass_rings): the trees of the cells made so far, in this window.
@@ -758,7 +792,7 @@ void VulkanEngine::wv_nf_poll() {
             }
         }
     }
-    S.nf_job = std::async(std::launch::async, [c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings]() { jobs::Background bg;
+    S.nf_job = std::async(std::launch::async, [c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone]() { jobs::Background bg;
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
         const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
@@ -770,14 +804,18 @@ void VulkanEngine::wv_nf_poll() {
                     for (int i = 0; i < N; ++i) {
                         // (9 octaves: what the grass stands on at home too - the bake there is 9 octaves)
                         const float h = world_drawn_ground_height(ox + float(i), oz + float(j), wl, 9);
-                        const uint32_t v = uint32_t(std::clamp(h + 64.0f, 0.0f, 255.99f) * 65536.0f);
                         unsigned char* p = &px[(size_t(j) * N + size_t(i)) * 4];
-                        p[0] = (unsigned char)(v >> 16); p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)v;
+                        near_ground::pack(p,h);
                         float hwd = 1e9f;
-                        if (hw_cut) {
+                        bool bare=false;
+                        if (hw_cut || on_cone) {
                             const glm::dvec2 hh = hw_rg.on ? hw_rg.to_home(glm::dvec2(double(ox + float(i)), double(oz + float(j)))) : glm::dvec2(double(ox + float(i)), double(oz + float(j)));
-                            hwd = std::min(highway::distance(float(hh.x), float(hh.y)),
-                                           volcano::sample(float(hh.x),float(hh.y)).road);
+                            const float hx=float(hh.x), hz=float(hh.y);
+                            if (hw_cut) hwd=highway::distance(hx,hz);
+                            if (on_cone) {
+                                hwd=std::min(hwd,volcano::sample(hx,hz).road);
+                                bare=h>wl+64.f && volcano::cold::cover(hx,hz)>=volcano::woodland::bare_bed;
+                            }
                         }
                         if (!cut_road.empty() || !cut_boxes.empty() || hwd < 12.0f) {
                             const float x = ox + float(i), z = oz + float(j);
@@ -793,9 +831,10 @@ void VulkanEngine::wv_nf_poll() {
                             }
                             p[3] = (unsigned char)(keep * 255.0f + 0.5f);
                         }
-                        // The grass texture packs elevations up to 192 m.
-                        // A blade rooted any higher would appear inside a cliff.
-                        if (h >= 191.99f) p[3] = 0;
+                        // 63 excludes grass but still permits loose stones.
+                        // Preserve zero for paving, where neither can grow.
+                        if (bare && p[3]>63) p[3]=63;
+                        if (h >= near_ground::limit) p[3] = 0;
                         if (p[3] == 255 && !mown_boxes.empty()) {
                             const float x = ox + float(i), z = oz + float(j);
                             for (const glm::vec4& b : mown_boxes)

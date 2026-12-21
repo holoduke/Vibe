@@ -2,6 +2,44 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Columnar basalt on Bruna
+
+[Basalt outcrops](../../src/engine/bruna_columns.h) follow the thickness of the old flows and the slope of the surveyed ground. A 96 m cell can expose one band. A site near the pass must slope toward the road, keeping the downhill view open. The tops of the columns step down where the hillside recedes behind them. A breach cuts through the rows and smaller fragments rest on their long sides across the slope.
+
+The [object stream](../../src/engine/vk_engine/places/objects.cpp) uses seven reusable shaft shapes and three broken sections. Each standing column has a box collider. The smaller fallen pieces are visual only. Every piece checks its footprint against the pass, other roads, built ground and active lava. A group with fewer than six standing columns is discarded. The `[volcano][rocks]` tests check the shape bounds, buried bases and clearances across the survey.
+
+## Ground cover and cooled lava on the high pass
+
+The [streamed ground grid](../../src/engine/vk_engine/nature/veg_stream.cpp) follows the camera when it is within 390 m of the surveyed woodland slopes. Away from the cone this retains the previous cutoff of 450 m above water. The old grid clipped elevations at 192 m and disabled planting on higher ground.
+
+The grid still uses one RGBA8 texel per metre. [CPU packing](../../src/engine/near_ground.h) and the [shared shader decoder](../../shaders/near_ground.glsl) store heights from −64 m to just below 4032 m with a step of 1/4096 m. Row zero still holds the origin and marker. Alpha still cuts out paving and structures. The grass, stones, tree roots, contact shading and runoff all read the same heights. Only the coarse ray step keeps the lowland shortcut below 188 m, since steep terrain can rise several metres within a texel.
+
+Low scrub spreads in small groups along sheltered flow margins and road banks. Each shoot checks its own slope, clearance and height. The centre of a cooled bed permits loose stones while excluding grass and scrub. Within the bed, slower reaches develop curved ridges across the local flow direction. Overlapping ridges keep the taller crest. The same 15–31 m road clearance as the levees applies. The ground shader adds split plates, pale edges and lichen to the older stone.
+
+To check the roadside at eye level, run the game test with `VIBE_TEST_VIEWS=300:-2464,-9999,4320,.77,-.08,14.4/-5060,-9999,3092,-1.32,-.4,14.6` and `VIBE_LOG_NF=1`. The first view looks along a switchback and the second down the western flow. The negative height requests ground placement in either survey. Check the log for a new ground grid at both positions. The `[volcano]`, `[forest]` and `[runoff]` tests exercise coverage, road clearances, height packing and interpolation.
+
+## Old lava flows and regrowth on Bruna
+
+[Bruna’s survey loader](../../src/engine/volcano.cpp) traces eight old flows from breaches in the rim and vents on the flanks. The local gradient steers each flow. A broad slope sample lets it cross the more recent road cuts. The flows narrow on steep faces and spread into lobes on gentler ground. Raised levees follow the margins of the lower channels. This relief goes into the same height samples that vehicles, walkers, rolling rocks and the renderer read. It fades out between 31 and 15 m from the pass.
+
+The [ground shader](../../shaders/volcanic_ground.glsl) reads a single filtered channel in the crust texture at binding 82. The neutral value is 128. Lower values mark eroded channels and higher ones mark the old flows. The original runoff data remains available to the CPU. The cooled beds have dark fractured centres, rusty shoulders and patches of lichen. Loose blocks favour the raised margins. The hot crater keeps its own shading.
+
+The [woodland mask](../../src/engine/bruna_trees.h) favours sheltered ground on all four sides. The west stays drier than the eastern pass. Mixed woods give way to shorter pines and thickets uphill, leaving exposed rock above the treeline. The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) uses one candidate per spot for both standing dead and living trees. Both thin out over old lava. Tree centres stay at least 12 m from the pass. The `[old_lava]` tests sample all four sectors, the flow margins and cores, and the material data sent to the renderer.
+
+On Bruna the [ground flora pass](../../shaders/tuft_place.comp) uses woodland density to grow short grass, ferns and herbs above the lowland summer snow line. The near ground mask still excludes paving, and winter snow still covers the smaller plants.
+
+With the 2,000 m survey, forest density 1.8 and bush density 1.6, the western view at (−5394, 595, 2915) streamed 76,435 plants into 180,000 slots. The view along the pass at station 2387 streamed 56,370. The final vegetation scans took 0.33 and 0.31 ms respectively, with no pending cells in either view.
+
+## Mount Bruna rockfalls
+
+The [rockfall selector](../../src/engine/bruna_fall.h) looks for an exposed ledge above 500 m, away from the vent, pavement and parking apron. On foot it samples the slopes ahead of the walker. While driving it follows the car's velocity and favours banks above the road. It first checks after seven seconds at altitude, then leaves 39 to 75 seconds between falls. A failed search retries after three seconds.
+
+Each fall releases three to five stones in succession. A prop already occupying a launch point prevents that stone from spawning. [Scree streaming](../../src/engine/vk_engine/nature/scree_stream.cpp) reuses the angular meshes for drawing, motion vectors and shadows. The same vertices form the Jolt convex hulls. Each body has its own mass, spin and initial speed. A sudden change in velocity triggers spatial sound, dust and grit.
+
+Bruna lies beyond the home heightfield. One 104 by 104 patch samples the surveyed ground at 1.5 m intervals. The debris layer keeps the patch out of the car's wheel queries. Stones retire before reaching its edge. The patch retires with the last stone, after 24 seconds, on leaving the home region or when the observer moves more than 190 m away.
+
+The `[rockfall]` tests exercise source selection along the pass, a rigid body bouncing and sleeping on a patch, and deflection by a walker. `VIBE_LOG_ROCKS=1` logs the source, terrain preparation time and strong contacts. A 423 m drive through stations 3378 to 3432 on the 2,000 m survey took the car past three falling stones. The patch took 0.40 ms to prepare and cleared after 18.94 seconds.
+
 ## Mount Bruna
 
 The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 1,000 m above the 20.9 m water datum. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.
@@ -21,7 +59,23 @@ The vent is 56 m west and 28 m north of the crater centre. The [terrain generato
 
 [Flow coordinates](../../shaders/lava_flow.glsl) define the banks for both the shader and outcrop placement. The [lava material](../../shaders/volcanic_ground.glsl) runs after the static material bake in the full and startup renderers. It advects two scales of fractured clinker over the lake and into the spillway. Two overlapping time intervals limit texture stretching at bends. The core stays bright as the edges cool. A height check keeps the glow off displaced terrain.
 
-[Spatter](../../src/engine/bruna_vent.h) shares the surface animation clock. Each fragment keeps its launch point and follows a ballistic arc. The vent and two stretches of the spill supply local light and heat shimmer inside the crater. Steam picks up warm light from below. The [volcano tests](../../tests/test_volcano.cpp) check the elevation field, both sides of the channel, rock clearance, light placement and the flight of each fragment.
+[Spatter](../../src/engine/bruna_activity.h) shares the surface animation clock. Each fragment keeps its launch point and follows a ballistic arc. The vent and two stretches of the spill supply local light and heat shimmer inside the crater. Steam picks up warm light from below. The [volcano tests](../../tests/test_volcano.cpp) check the elevation field, both sides of the channel, rock clearance, light placement and the flight of each fragment.
+
+## Bruna eruptions and steam vents
+
+The [eruption clock](../../shaders/bruna_activity.glsl) varies the onset and pressure of each burst.
+Both C++ and the terrain shader read the same clock. Fragments follow ballistic arcs and cool as they fall.
+The ash column uses the local wind direction and speed. Its base picks up light from the vent.
+Cliff meshes and loose rocks check their footprints against the hot area before placement.
+
+The [steam vents](../../src/engine/bruna_activity.h) sit on the sulphur beds and the uphill banks of five bends.
+The pass survey fixes each roadside vent 18 m from the centreline. The placement check also accounts
+for the other lane of a switchback and the parking apron. The small plumes fade out at 360 m.
+
+The [rumble](../../src/engine/bruna_sound.h) reaches the listener after the sound has travelled from
+the vent at 343 m/s. The spatial mixer handles terrain, distance and the vehicle cabin. At 1,400 m
+the sound fades out. Use `VIBE_LOG_AMBIENT=1` to check the listener distance, pressure and gain.
+The `[volcano]` tests exercise terrain clearance, the animation clock, wind drift and sound timing.
 
 ## Erosion on Bruna
 
@@ -47,7 +101,7 @@ Each block checks the ground under its own footprint, the road survey, built sur
 
 ## Bruna windward woods
 
-The eastern switchbacks climb through mixed woodland. The western lava fields remain exposed. The [forest mask](../../src/engine/bruna_trees.h) uses the direction from the crater, grade and distance to the pass. Two fields of patches, 210 m and 53 m across, break up the stands. The canopy thins above about 310 m and ends by 645 m above sea level. The [stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the same tree positions for live and dead stands, reducing the dead share in dense woods. Smaller trees and scattered shrubs take over uphill. The map uses the same forest mask.
+The eastern switchbacks climb through mixed woodland. The [forest mask](../../src/engine/bruna_trees.h) blends patches 210 m and 53 m across. Canopy cover thins from roughly 350 m and ends by 715 m above sea level. The [map and tree stream](../../src/engine/terrain.cpp) share the same mask on both sides of the mountain.
 
 The [ground shader](../../shaders/volcanic_ground.glsl) matches those patches in home coordinates. Turf reaches above the trees and breaks up around gullies and steep cuts. A 54 m layer of fractured stone fills the gap between the broad weather bands and the chips. With ground layers enabled, the terrain pass adds the fine contrast and normals of the loose stone scan after reading the ground cache. It fades with pixel footprint and distance and leaves the paved road and lookout clear. Patches of green ground use the turf scan to break up the scree. The [atmosphere blend](../../shaders/compose.frag) checks the direction to the cone in the planet frame so that the distant plain cannot fade out the rim at eye level.
 
@@ -64,6 +118,12 @@ The east shoulder below the rim has a level parking terrace at (−2520, 851.031
 [Bruna.cs](../../tools/volcano/Bruna.cs) shapes short gullies into the older slopes and blends the terrace into the road crown. The surveyed height, collision surface and pavement mask are baked together. Both tyre grip and tyre effects use the mask. The same guardrail segments are omitted from drawing and collision across the entrance. The [ground shader](../../shaders/volcanic_ground.glsl) exposes layers in steep faces and suppresses lane wear inside the lot.
 
 After a terrain change, run the terrain bake first. Then run Blender in background mode with [make_lookout.py](../../tools/volcano/make_lookout.py) to seat the rocks on the new survey and regenerate the meshes, sidecar and paint. Ship the whole [bruna_lookout](../../assets/places/bruna_lookout/) package with the world files. Its 14 ordinary bays can receive parked cars. The two accessible spaces face the step-free crossing.
+
+## Parking on Mount Bruna
+
+The white saloon and black muscle car keep their fleet numbers and start in two ordinary bays at Bruna Lookout. The [parking layout](../../src/engine/bruna_parking.h) reserves both bays when the lookout streams in, keeping scenery cars and their collision boxes out of those spaces. The accessible bays and crossing stay clear.
+
+At the top, the SUV, roadster and pickup face into the turnaround. The last three survey points define the approach. The cars follow the outer arc, leaving the central 7.4 m radius clear for turning and fast travel. The `[volcano]` tests check the marked bays and the pavement under the summit cars.
 
 ## Local solar time and planetary night
 

@@ -3,36 +3,59 @@
 #include "engine/forest_stand.h"
 #include "engine/globe.h"
 #include "engine/volcano.h"
+#include "engine/bruna_flows.h"
 
 namespace vibe::volcano::woodland {
 
-// Windward slopes of the pass. Keep the two patch scales and the aspect
-// envelope in step with brunaMeadow in volcanic_ground.glsl.
-constexpr float treeline = 645.f;
-constexpr float max_cover = .64f;
+// The west is drier, but sheltered pockets support woodland on every
+// aspect. Share the patch scales with brunaMeadow in volcanic_ground.glsl.
+constexpr float treeline = 715.f;
+constexpr float max_cover = .76f;
 constexpr float max_density = .96f*max_cover*max_cover;
 
 inline float cover(float east, float south, float altitude, float normal_y, Sample ground) {
     using stand::smoothstep;
     if (ground.weight<=.10f || ground.road<12.f || altitude<=18.f ||
         altitude>=treeline || normal_y<=.70f) return 0.f;
+    const float bed=cold::cover(east,south);
+    if (bed>=.35f) return 0.f;
     const float dx=east-x, dz=south-z;
     const float aspect=(dx-.23f*dz)/std::sqrt(std::max(1.f,dx*dx+dz*dz));
-    if (aspect<=-.47f) return 0.f;
     const float grove=stand::vnoise(east/210.f+17.f,south/210.f-9.f);
     const float patch=stand::vnoise(east/53.f-12.f,south/53.f+32.f);
-    const float rain=smoothstep(-.24f,.61f,aspect+.44f*(grove-.5f));
-    const float line=altitude+142.f*(.5f-grove);
-    const float band=smoothstep(18.f,68.f,altitude)*(1.f-smoothstep(312.f,574.f,line));
-    const float slope=smoothstep(.70f,.92f,normal_y)*smoothstep(.10f,.65f,ground.weight);
-    return max_cover*rain*band*slope*smoothstep(12.f,23.f,ground.road)*
-           smoothstep(.26f,.70f,.64f*grove+.36f*patch);
+    const float rain=.79f+.21f*smoothstep(-.8f,.63f,aspect+.44f*(grove-.5f));
+    const float line=altitude/treeline+.22f*(.5f-grove);
+    const float band=smoothstep(18.f,68.f,altitude)*(1.f-smoothstep(.49f,.95f,line));
+    const float soil=smoothstep(.70f,.92f,normal_y)*smoothstep(.10f,.65f,ground.weight)*
+                     (1.f-smoothstep(.01f,.35f,bed));
+    return max_cover*rain*band*soil*smoothstep(12.f,23.f,ground.road)*
+           smoothstep(.20f,.66f,.64f*grove+.36f*patch);
 }
 
-// The stream uses one candidate for living and dead trees. Retain snags
-// in the gaps and above the live stands, with the old density on dry ash.
 inline float dead_share(float cover) {
     return 1.f-.92f*stand::smoothstep(.05f,.52f,cover);
+}
+
+// Short, spreading scrub can take hold on exposed banks where a tree
+// cannot. Keep the centre of a cooled flow clear even at maximum density.
+constexpr float scrub_limit=.32f;
+constexpr float bare_bed=.56f;
+inline float scrub(float east,float south,float altitude,float ny,Sample ground) {
+    using stand::smoothstep;
+    if (ground.weight<=.25f || ground.road<11.f || altitude<=64.f ||
+        altitude>=treeline || ny<=.64f) return 0.f;
+    const float bed=cold::cover(east,south);
+    if (bed>=bare_bed) return 0.f;
+    const float bank=1.f-smoothstep(18.f,31.f,ground.road);
+    const float rim=smoothstep(.01f,.16f,bed);
+    const float exposure=std::max(bank,rim);
+    const float pocket=stand::vnoise(east/31.f-7.f,south/31.f+23.f);
+    const float patch=stand::vnoise(east/8.f+17.f,south/8.f-41.f);
+    const float thicket=smoothstep(.36f,.72f,.59f*pocket+.41f*patch);
+    const float soil=smoothstep(.25f,.75f,ground.weight)*smoothstep(.64f,.84f,ny)*
+                     (1.f-smoothstep(.28f,bare_bed,bed));
+    const float climate=smoothstep(64.f,105.f,altitude)*(1.f-smoothstep(.64f,1.f,altitude/treeline));
+    return scrub_limit*soil*climate*(.18f+.82f*exposure)*(.1f+.9f*thicket);
 }
 } // namespace vibe::volcano::woodland
 

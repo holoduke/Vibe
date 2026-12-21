@@ -43,6 +43,8 @@
 #include "engine/terrain.h"
 #include "engine/ground_cells.h"
 #include "engine/bruna_rocks.h"
+#include "engine/bruna_columns.h"
+#include <array>
 #include "engine/stone_carpet.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "game/level.h"
@@ -361,6 +363,30 @@ void VulkanEngine::objects_poll() {
                 auto ground = [this, wl](float x, float z) {
                     return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
                 };
+                // Columnar basalt in the exposed flanks of the older flows.
+                // Each shaft has its own bounds for shadows and collision.
+                std::array<int,volcano::columns::variants> basalt;
+                for (int i=0;i<volcano::columns::variants;++i) {
+                    std::vector<game::LevelMesh> parts;
+                    parts.push_back(volcano::columns::mesh(i,kTexRock));
+                    const std::string name="bruna_basalt_"+std::to_string(i);
+                    basalt[i]=objects_add_kind(name.c_str(),parts,i<volcano::columns::shafts);
+                }
+                objects_add_layer(volcano::columns::cell,460.f,
+                    [basalt,built,rocks_layer](glm::ivec2 cell,float,std::vector<objf::Inst>& out) {
+                        const size_t start=out.size();
+                        int standing=0;
+                        volcano::columns::place(cell.x,cell.y,[&](const volcano::columns::Column& col) {
+                            const float x=col.pos.x, z=col.pos.z, r=col.reach();
+                            const int kind=basalt[col.variant];
+                            if (kind<0 || road_clear::on_road(x,z,r) || built(x,z,r) ||
+                                places::home().blocked(rocks_layer,x,z,r)) return;
+                            if (!col.fallen()) ++standing;
+                            out.push_back({col.pos,col.yaw,col.scale,uint32_t(kind)});
+                        });
+                        // A lone unbroken pillar looks like a survey post.
+                        if (standing<6) out.resize(start);
+                    });
                 // Weathered standing stones. Individual colliders keep the gaps
                 // walkable. All randomness is tied to the streaming cell.
                 std::vector<int> stones;

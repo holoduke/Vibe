@@ -1,5 +1,5 @@
 // R, G and A repeat for clinker, iron staining and joints. B is a single
-// drainage map in the coordinates of the height survey.
+// signed map of drainage and old lava in height survey coordinates.
 layout(set=0,binding=82) uniform sampler2D u_bruna_crust;
 vec4 brunaRock(vec2 m,float span,float t) {
     return textureLod(u_bruna_crust,m/span,clamp(log2(max(.001,t)*1.25/span),0.,10.));
@@ -28,23 +28,59 @@ float brunaGrove(vec2 p) {
     q=q*q*(3.-2.*q);
     return mix(mix(v.x,v.y,q.x),mix(v.z,v.w,q.x),q.y);
 }
-// Mirror woodland::cover (bruna_trees.h). Turf reaches a little higher
-// than the canopy, broken by runoff, fresh cinder and the road cut.
+// Match woodland::cover on both slopes. Low scrub and lichens extend
+// beyond the last pines onto old clinker and the margins of the flows.
+const float brunaTreeLine=715.;
 vec3 brunaMeadow(vec3 p,float aspect,float up,float road,float channel,
                  vec4 midRock,vec4 chip,vec4 grain,vec3 stone) {
-    float altitude=p.y-scene.water_params.y;
-    if (altitude>=721. || aspect<=-.47 || road<=6.7 || up<=.66) return stone;
+    float altitude=(p.y-scene.water_params.y)/brunaTreeLine;
+    if (altitude>=1.2 || road<=6.7 || up<=.66) return stone;
     float grove=brunaGrove(p.xz/210.+vec2(17.,-9.));
     float clump=brunaGrove(p.xz/53.+vec2(-12.,32.));
-    float rain=smoothstep(-.24,.61,aspect+.44*(grove-.5));
-    float band=1.-smoothstep(385.,650.,altitude+142.*(.5-grove));
+    float rain=.79+.21*smoothstep(-.8,.63,aspect+.44*(grove-.5));
+    float band=1.-smoothstep(.59,1.08,altitude+.22*(.5-grove));
     float lush=.64*grove+.36*clump+.23*(midRock.g-.5)+.28*(chip.g-.5)+.19*(grain.g-.5);
     float cover=rain*band*smoothstep(.66,.93,up)*smoothstep(6.7,12.,road)*
-                (.25+.75*smoothstep(.17,.55,lush))*(1.-.85*channel);
-    vec3 turf=mix(vec3(.145,.141,.054),vec3(.051,.098,.026),smoothstep(.24,.56,lush));
-    turf=mix(turf,vec3(.026,.054,.021),smoothstep(.54,.78,lush));
+                (.19+.81*smoothstep(.14,.57,lush))*(1.-.83*channel);
+    vec3 turf=mix(vec3(.171,.15,.058),vec3(.057,.104,.033),smoothstep(.24,.56,lush));
+    turf=mix(turf,vec3(.024,.052,.019),smoothstep(.53,.8,lush));
     turf*=.38+.45*midRock.r+.44*chip.r+.33*grain.g;
-    return mix(stone,turf,.96*cover);
+    return mix(stone,turf,.98*cover);
+}
+
+// The raised sides oxidise while dark plates and collapsed seams remain
+// in the drained bed. Break the contact with the soil at three scales.
+vec3 brunaOldFlow(vec3 p,float t,float bed,float road,vec4 midRock,vec4 chip,vec4 grain,
+                  vec3 stone,float up,inout vec2 slope) {
+    if (bed<.001 || road<6.7) return stone;
+    float edge=bed+.28*(midRock.r-.5)+.32*(chip.r-.5)+.19*(grain.r-.5);
+    float rim=smoothstep(.03,.25,edge)*(1.-smoothstep(.32,.68,edge));
+    float oxidised=smoothstep(.42,.8,midRock.g*.65+chip.g*.35+.16*rim);
+    vec3 lava=mix(vec3(.024,.026,.031),vec3(.109,.059,.038),oxidised);
+    float cracks=smoothstep(.35,.8,chip.a+.31*grain.a);
+    lava*=.52+.45*chip.r+.43*grain.r+.32*midRock.r-.48*cracks;
+    lava+=vec3(.041,.032,.022)*rim*(.4+chip.g);
+    float cover=smoothstep(.01,.26,edge)*smoothstep(6.7,12.,road);
+    // Metre-scale slabs split as the skin cools. Warp large joints apart
+    // from the finer clinker, with pale lips above the dark broken seams.
+    float joint=midRock.a;
+    float detail=smoothstep(.43,.88,up)*(1.-smoothstep(165.,360.,t));
+    if (detail>.001) {
+        vec2 uv=p.xz+1.9*midRock.rg+.13*chip.rg;
+        vec4 slab=brunaRock(uv,67.,t);
+        joint=mix(joint,slab.a,detail);
+        float lip=smoothstep(.09,.39,slab.a)*(1.-smoothstep(.39,.73,slab.a));
+        lava*=1.+detail*(.72*(slab.r-.56)+.24*lip-.27*slab.a);
+        if (t<95.) {
+            vec2 e=vec2(.074,0.);
+            vec2 grad=vec2(brunaRock(uv+e,67.,t).r,brunaRock(uv+e.yx,67.,t).r)-slab.rr;
+            slope+=grad*cover*detail*(1.-smoothstep(55.,95.,t));
+        }
+    }
+    float moss=(1.-smoothstep(.28,.65,bed))*(1.-smoothstep(.5,1.08,(p.y-scene.water_params.y)/brunaTreeLine));
+    float lichen=smoothstep(.54,.71,.46*midRock.g+.24*chip.r+.22*grain.g+.20*joint);
+    lava=mix(lava,mix(vec3(.109,.119,.047),vec3(.042,.073,.021),joint)*(.44+grain.r),moss*lichen*.91);
+    return mix(stone,lava,cover);
 }
 
 // Resolve loose scree at pixel scale after filtering the ground cache.
@@ -104,7 +140,8 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     // Concentrated runoff cuts through weathered scoria to cold basalt.
     // Fine ash collects in the shelter of the older, gentler slopes.
     vec2 survey=p.xz-vec2(-7140.,108.);
-    float drainage=brunaRock(survey,6912.,t).b;
+    float geology=(brunaRock(survey,6912.,t).b*255.-128.)/127.;
+    float drainage=max(0.,-geology);
     float channel=smoothstep(.33,.79,drainage+.22*(midRock.r-.53));
     float face=1.-smoothstep(.48,.91,n.y);
     float summit=smoothstep(735.,996.,p.y+64.*(farRock.g-.5));
@@ -126,8 +163,6 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     // Fissure shadows and bright chipped edges fade with the mip level.
     stone *= 1.+(.085*grain.r-.21*chip.a-.11*grain.a)*(1.-smoothstep(24.,145.,t));
     float r = length(d);
-    float tongue = dot(d/max(1.,r),vec2(-.997,.078))+.024*(midRock.g-.5);
-    stone *= 1.-.53*smoothstep(.935,.999,tongue)*smoothstep(196.,485.,r);
     // Sulphur and bleached ash on the inner walls near the fumaroles.
     float vent = length(d+vec2(56.,28.));
     float hotRock=1.-smoothstep(17.,62.,vent+18.*(midRock.r-.5));
@@ -136,6 +171,7 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     stone = mix(stone,vec3(.39,.241,.069)*(.48+chip.r),
         .78*deposit*(1.-smoothstep(22.,105.,vent))*smoothstep(21.,37.,vent));
     stone=brunaMeadow(p,(d.x-.23*d.y)/max(1.,r),n.y,f.y,channel,midRock,chip,grain,stone);
+    stone=brunaOldFlow(p,t,geology,f.y,midRock,chip,grain,stone,n.y,sy);
     // Cover the old summer snow line at the toe. The weather layer
     // can still lay fresh snow on top during a winter storm.
     float barren = smoothstep(83.,142.,p.y+35.*(farRock.g-.55));
@@ -166,6 +202,7 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
 }
 
 #include "lava_flow.glsl"
+#include "bruna_activity.glsl"
 
 // Radiance is in linear scene space. Cooling rapidly suppresses green
 // and blue, leaving a dim red seam long after the centre turns black.
@@ -194,7 +231,7 @@ void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
     float edge=lavaEdge(d,f);
     if (edge>32.) return;
     float sec=scene.water_params.w;
-    float surge=lavaSurge(lavaPhase(sec));
+    float surge=brunaBurst(sec).pulse;
     float pool=1.-smoothstep(11.,23.,f.x);
     float cool=smoothstep(39.,97.,f.x);
     float dy=p.y-lavaSurface(s);

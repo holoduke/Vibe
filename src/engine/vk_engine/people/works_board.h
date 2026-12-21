@@ -3,9 +3,11 @@
 #include "engine/highway.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/sign_kit.h"
+#include "npc/works.h"
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 
 namespace vibe::works_board {
@@ -32,12 +34,18 @@ inline std::vector<game::MeshGroup> make() {
         p.rrect(x < 0 ? Blue : Green, x-0.09f, 1.653f, x+0.09f, 1.833f, 0.09f, 2);
     }
     p.board(Black, Yellow, -0.99f, 0.77f, 0.99f, 1.60f, 0.036f, 0.071f);
-    const auto line = [&](const char* title, float y, float cap) {
-        const float h = std::min(cap, 1.74f / std::max(1.0f, text_width(title)));
-        p.text(title, Black, 0.0f, y - 0.5f*h, h, 0.5f, 3.0f);
+    // Same speed as the temporary restriction in VehicleSpace.
+    p.rrect(Red, -0.91f, 0.855f, -0.25f, 1.515f, 0.33f, 2);
+    p.rrect(White, -0.85f, 0.915f, -0.31f, 1.455f, 0.27f, 3);
+    const auto limit = std::to_string(npc::Works::kWorkKmh);
+    const float h = std::min(0.255f, 0.415f / std::max(1.0f, text_width(limit)));
+    p.text(limit, Black, -0.58f, 1.185f - 0.5f*h, h, 0.5f, 4);
+    const auto line = [&](const char* title, float y) {
+        const float cap = std::min(0.27f, 1.08f / std::max(1.0f, text_width(title)));
+        p.text(title, Black, 0.35f, y - 0.5f*cap, cap, 0.5f, 3);
     };
-    line("ROAD WORKS", 1.39f, 0.215f);
-    line("SLOW", 1.025f, 0.30f);
+    line("ROAD", 1.353f);
+    line("WORKS", 1.017f);
     p.rrect(White, -0.99f, 0.35f, 0.99f, 0.62f, 0.028f, 0, true);
     for (int i = 0; i < 6; ++i) {
         const float x = -0.95f + 0.315f * float(i);
@@ -51,6 +59,60 @@ inline std::vector<game::MeshGroup> make() {
     return groups;
 }
 
+
+// The red panel covers the middle of the striped rail only while traffic
+// is held. When it folds away the speed board remains visible.
+inline std::vector<game::MeshGroup> stop_panel() {
+    using namespace sign_kit;
+    game::LevelMesh parts[kCols];
+    Pen p{parts};
+    p.rrect(White, -.61f, .265f, .61f, .705f, .048f, 4, true);
+    p.rrect(Red, -.584f, .291f, .584f, .679f, .026f, 5);
+    const float h = std::min(.275f, 1.04f / std::max(1.f, text_width("STOP")));
+    p.text("STOP", White, 0.f, .485f - .5f*h, h, .5f, 6);
+    std::vector<game::MeshGroup> groups;
+    groups.push_back({"board_steel", std::move(parts[Steel])});
+    groups.push_back({"board_red", std::move(parts[Red])});
+    groups.push_back({"board_white", std::move(parts[White])});
+    return groups;
+}
+
+// A clip-on amber lens above the 75 cm cone. Merge the collar with the
+// existing rubber base, leaving only the lens as a separate draw.
+inline void add_cone_lamp(std::vector<game::MeshGroup>& groups) {
+    using namespace sign_kit;
+    auto base = std::find_if(groups.begin(), groups.end(), [](const auto& g) { return g.name == "c_base"; });
+    game::LevelMesh parts[kCols];
+    if (base != groups.end()) parts[Black] = std::move(base->mesh);
+    Pen p{parts};
+    const glm::vec3 up(0, 1, 0);
+    glm::vec3 a(1, 0, 0);
+    for (int i = 1; i <= 10; ++i) {
+        const float angle = glm::radians(36.f * float(i));
+        const glm::vec3 b(std::cos(angle), 0, std::sin(angle)), n = glm::normalize(a + b);
+        const auto band = [&](int colour, float r, float low, float high) {
+            p.quad(colour, low*up+r*a, low*up+r*b, high*up+r*b, high*up+r*a, n);
+        };
+        band(Black, .082f, .704f, .782f);
+        band(Yellow, .078f, .782f, .909f);
+        p.tri(Yellow, .935f*up, .909f*up+.078f*a, .909f*up+.078f*b, up);
+        p.tri(Black, .704f*up, .704f*up+.082f*a, .704f*up+.082f*b, -up);
+        a = b;
+    }
+    if (base != groups.end()) base->mesh = std::move(parts[Black]);
+    else groups.push_back({"c_base", std::move(parts[Black])});
+    groups.push_back({"c_lamp", std::move(parts[Yellow])});
+}
+
+// Follow the physical taper from the shoulder to the lane line. The
+// shoulder cone (4) is placed last. The far end faces oncoming traffic.
+inline float cone_light(int k, double now) {
+    constexpr int order[] = {1, 2, 3, 4, 0, 4, 3, 2, 1, 0};
+    if (k < 0 || k >= int(sizeof(order)/sizeof(*order))) return 0.f;
+    const float t = float(std::fmod(now, 1.3)) - .165f * float(order[k]);
+    const float pulse = std::max(0.f, 1.f - std::abs(std::remainder(t, 1.3f)) / .22f);
+    return .055f + .945f * pulse * pulse * (3.f - 2.f * pulse);
+}
 
 // Look upstream in each travel direction. Keep the whole rail off the
 // pavement, and skip junctions, bridges and steep drops at the road edge.

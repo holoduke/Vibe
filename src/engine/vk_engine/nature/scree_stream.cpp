@@ -13,6 +13,10 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/scree.h"
+#include "engine/vk_engine/state/jeep.h"
+#include "engine/physics_world.h"
+#include "engine/gpu_particles.h"
+#include "engine/world_sound.h"
 #include "engine/globe.h"
 #include "engine/log.h"
 
@@ -23,6 +27,144 @@
 #include <cstring>
 
 namespace vibe {
+
+namespace {
+const bool log_falls = std::getenv("VIBE_LOG_ROCKS") != nullptr;
+
+void stone_impact(WorldSound* sound, glm::vec3 at, glm::vec3 kick, float radius) {
+    const float strength = std::clamp(glm::length(kick)*radius*.48f, .15f, 1.f);
+    const auto land = volcano::sample(at.x,at.z);
+    const bool paved = land.road < volcano::half_width;
+    if (sound) sound->impact(paved ? impact_audio::Asphalt : impact_audio::Stone, at, strength);
+    if (!gpup::on() || at.y > land.height + radius*2.f + .5f) return;
+    gpup::Burst dust;
+    dust.kind = gpup::Dust;
+    dust.count = uint32_t(3 + 9*strength);
+    dust.pos = at;
+    dust.pos_jit = glm::vec3(.11f);
+    dust.vel = glm::normalize(kick)*(.45f + strength);
+    dust.vel_jit = .95f;
+    dust.size = .1f + .17f*strength;
+    dust.size_jit = .42f;
+    dust.life = 1.1f + strength;
+    dust.life_jit = .25f;
+    dust.color = {.35f,.29f,.24f};
+    dust.opacity = (paved ? .16f : .44f)*strength;
+    dust.floor_y = land.height - .04f;
+    gpup::emit(dust);
+    if (paved) return;
+    gpup::Burst grit;
+    grit.kind = gpup::Debris;
+    grit.count = uint32_t(2 + 6*strength);
+    grit.pos = at;
+    grit.vel = glm::normalize(kick)*(1.3f + 2.5f*strength);
+    grit.cone = .95f;
+    grit.speed_jit = .55f;
+    grit.size = .022f;
+    grit.size_jit = .5f;
+    grit.life = .8f;
+    grit.color = {.18f,.14f,.11f};
+    grit.floor_y = dust.floor_y;
+    gpup::emit(grit);
+}
+} // namespace
+
+void VulkanEngine::ScreeState::clear_fall(PhysicsWorld& physics) {
+    for (auto& r : loose) if (r.id) physics.remove_body(r.id);
+    if (ground) physics.remove_body(ground);
+    loose = {};
+    ground = 0;
+    released = 0;
+    age = 0;
+}
+
+void VulkanEngine::ScreeState::tick_fall(VulkanEngine& e, float dt) {
+    namespace rock = volcano::fall;
+    auto& physics = *e.physics_;
+    const bool driving = e.jeep_driving();
+    const auto eye = driving ? glm::vec3(e.jeep_->st.body[3]) : e.player_.position;
+    if (!mesh[0].vertex_buffer || !globe::current().home) {
+        if (ground) clear_fall(physics);
+        return;
+    }
+    if (!ground && (eye.y < 480.f || eye.y > 2090.f)) return;
+    sequence.wait -= dt;
+    if (!ground) {
+        if (sequence.wait > 0) return;
+        const auto velocity = driving ? e.jeep_->st.velocity : e.player_.velocity;
+        const auto v = glm::vec2(velocity.x,velocity.z);
+        const float speed = glm::length(v);
+        const auto dir = speed > 5.f ? v / speed : glm::vec2(std::sin(e.player_.yaw),-std::cos(e.player_.yaw));
+        sequence.wait = 3.f;
+        const auto start = std::chrono::steady_clock::now();
+        fall = sequence.choose(eye,dir,speed);
+        if (!fall.count) return;
+        std::array<float,rock::grid*rock::grid> heights;
+        if (!rock::heights(fall.middle, heights.data())) return;
+        ground = physics.add_ground_patch(heights.data(),rock::grid,fall.middle-rock::half,rock::cell);
+        if (!ground) return;
+        sequence.wait = 39.f + 36.f*sequence.random();
+        if (log_falls) {
+            const auto p = fall.stones[0].centre;
+            const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            log::infof("[rockfall] %d stones at %.2f %.2f %.2f, terrain %.3f ms",fall.count,p.x,p.y,p.z,ms);
+        }
+    }
+    age += dt;
+    if (age >= 24.f || glm::distance(glm::vec2(eye.x,eye.z),fall.middle) > 190.f) {
+        if (log_falls) log::infof("[rockfall] cleared after %.2f s",age);
+        clear_fall(physics);
+        return;
+    }
+    while (released < fall.count && fall.stones[released].delay <= age) {
+        const auto& s = fall.stones[released];
+        auto& r = loose[released++];
+        // A streamed outcrop or other solid prop can already occupy the lip.
+        if (physics.raycast(s.centre+glm::vec3(0,4,0),{0,-1,0},4.f+.65f*s.radius).hit) continue;
+        std::vector<glm::vec3> points = hull[s.kind];
+        for (auto& p : points) p *= s.radius;
+        r.id = physics.add_debris_hull(points,s.centre,s.rotation,s.mass(),s.velocity,s.spin);
+        if (!r.id) continue;
+        r.handle = physics.handle_of(r.id);
+        r.velocity = s.velocity;
+        if (e.world_sound_) e.world_sound_->impact(impact_audio::Stone,s.centre,.45f);
+    }
+    bool live = released < fall.count;
+    for (int i=0; i<released; ++i) {
+        auto& r = loose[i];
+        if (!r.id) continue;
+        glm::mat4 pose;
+        if (!physics.get_body_world_matrix_h(r.handle,pose) || !fall.inside(glm::vec3(pose[3]))) {
+            physics.remove_body(r.id);
+            r.id = 0;
+            continue;
+        }
+        live = true;
+        const auto v = physics.get_linear_velocity_h(r.handle);
+        const auto kick = v-r.velocity;
+        r.cooldown -= dt;
+        const auto& s = fall.stones[i];
+        if (glm::dot(kick,kick) > 3.5f*3.5f && r.cooldown <= 0) {
+            const auto at = glm::vec3(pose[3]) - glm::normalize(kick)*(.8f*s.radius);
+            stone_impact(e.world_sound_.get(),at,kick,s.radius);
+            r.cooldown = .23f;
+            if (log_falls) log::infof("[rockfall] #%d %.2fs contact %.1f %.1f %.1f, delta-v %.1f m/s",
+                                      i,age,at.x,at.y,at.z,glm::length(kick));
+        }
+        r.velocity = v;
+        if (!driving && !e.fly_mode_ && e.jeep_ride_ < 0 && !e.seat_busy()) {
+            const auto dv = rock::deflect(glm::vec3(pose[3])-eye,v-e.player_.velocity,s.radius);
+            if (glm::dot(dv,dv) > .0001f) physics.apply_impulse_h(r.handle,dv*s.mass());
+        }
+        // The scree mesh has a raised origin for bedding static stones.
+        // Undo it locally, before the rigid rotation, for all three passes.
+        if (!e.last_physics_ticks_) r.previous = r.model;
+        r.model = glm::scale(pose,glm::vec3(s.radius));
+        r.model = glm::translate(r.model,glm::vec3(0,-.3f,0));
+        if (age - s.delay <= dt) r.previous = r.model;
+    }
+    if (!live) clear_fall(physics);
+}
 
 void VulkanEngine::scree_set_params(const ScatterParams& p) {
     if (!scree_) scree_ = new ScreeState();
@@ -42,6 +184,13 @@ void VulkanEngine::scree_poll() {
         for (int k = 0; k < kScreeMeshes; ++k) {
             std::vector<Vertex> v; std::vector<uint32_t> ix;
             build_scree_mesh_data(k, v, ix);
+            // Collapse flat-shading duplicates once. Jolt builds its hull
+            // from the very same chipped corners as the draw.
+            for (const auto& vertex : v) {
+                const auto p = vertex.position - glm::vec3(0,.3f,0);
+                auto& pts = S.hull[k];
+                if (std::find(pts.begin(),pts.end(),p) == pts.end()) pts.push_back(p);
+            }
             S.mesh[k] = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, v.data(), uint32_t(v.size()), ix.data(), uint32_t(ix.size()));
         }
         for (int b = 0; b < ScreeState::kBuffers; ++b) {
@@ -170,6 +319,7 @@ void VulkanEngine::scree_draw(VkCommandBuffer cmd, const std::function<bool(cons
 void VulkanEngine::scree_destroy() {
     if (!scree_) return;
     ScreeState& S = *scree_;
+    if (physics_) S.clear_fall(*physics_);
     for (int k = 0; k < kScreeMeshes; ++k) if (S.mesh[k].vertex_buffer) destroy_mesh(allocator_, S.mesh[k]);
     for (int b = 0; b < ScreeState::kBuffers; ++b) if (S.buf[b]) vmaDestroyBuffer(allocator_, S.buf[b], S.alloc[b]);
     delete scree_;

@@ -256,6 +256,8 @@ constexpr uint64_t kLooseStaticBox = 0x5374426F78ull;     // ("StBox")
 
 struct PhysicsWorld::Impl {
     JPH::PhysicsSystem system;
+    uint32_t loose_piece(const JPH::Shape* shape, glm::vec3 pos, glm::quat rot, float mass,
+                         glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution);
     PhysicsWorld::GroundRelief relief;      // [ruts 2026-12-05] the tyre ruts the wheels feel (set_ground_relief)
     // 32 MB temp scratch — at 100 dyn props with up to 6 collision_steps
     // the constraint solver fits comfortably; previously 16 MB was tight
@@ -3911,18 +3913,35 @@ uint32_t PhysicsWorld::add_debris_compound(const StaticBox* boxes, size_t n, glm
     }
     JPH::ShapeSettings::ShapeResult sr = cs.Create();
     if (sr.HasError()) { log::errorf("[jolt] a loose piece: %s", sr.GetError().c_str()); return 0; }
-    JPH::BodyCreationSettings bcs(sr.Get(), JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), JPH::EMotionType::Dynamic, Layers::MOVING);
-    bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;      // (the shape's spread of mass, scaled to `mass`)
+    return impl_->loose_piece(sr.Get(), pos, rot, mass, linvel, angvel, 0.7f, 0.15f);
+}
+
+uint32_t PhysicsWorld::add_debris_hull(const std::vector<glm::vec3>& points, glm::vec3 pos, glm::quat rot,
+                                       float mass, glm::vec3 linvel, glm::vec3 angvel) {
+    if (points.size() < 4 || !(mass > 0.f)) return 0;
+    JPH::Array<JPH::Vec3> pts;
+    pts.reserve(points.size());
+    for (const auto& p : points) pts.emplace_back(p.x, p.y, p.z);
+    JPH::ConvexHullShapeSettings hull(pts, .015f);
+    auto sr = hull.Create();
+    if (sr.HasError()) { log::errorf("[jolt] debris hull: %s", sr.GetError().c_str()); return 0; }
+    return impl_->loose_piece(sr.Get(), pos, rot, mass, linvel, angvel, .58f, .34f);
+}
+
+uint32_t PhysicsWorld::Impl::loose_piece(const JPH::Shape* shape, glm::vec3 pos, glm::quat rot, float mass,
+                                          glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution) {
+    JPH::BodyCreationSettings bcs(shape, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), JPH::EMotionType::Dynamic, Layers::MOVING);
+    bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
     bcs.mMassPropertiesOverride.mMass = mass;
     bcs.mMotionQuality = JPH::EMotionQuality::LinearCast;        // (a thin pole thrown at 20 m/s must not pass through the ground)
     bcs.mLinearVelocity = JPH::Vec3(linvel.x, linvel.y, linvel.z);
     bcs.mAngularVelocity = JPH::Vec3(angvel.x, angvel.y, angvel.z);
-    bcs.mFriction = 0.7f; bcs.mRestitution = 0.15f;
-    const JPH::BodyID bid = impl_->system.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+    bcs.mFriction = friction; bcs.mRestitution = restitution;
+    const JPH::BodyID bid = system.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
     if (bid.IsInvalid()) return 0;
-    const uint32_t id = impl_->next_id++;
-    impl_->ids.emplace(id, bid);
-    impl_->id_by_body_index[bid.GetIndex()] = id;
+    const uint32_t id = next_id++;
+    ids.emplace(id, bid);
+    id_by_body_index[bid.GetIndex()] = id;
     return id;
 }
 

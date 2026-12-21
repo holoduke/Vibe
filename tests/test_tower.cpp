@@ -117,6 +117,11 @@ bool load_pkg(place_package::Package& p, std::string& err) {
     for (const char* r : roots) if (place_package::load(r, p, &err)) return true;
     return false;
 }
+std::string tower_sidecars(const place_package::Package& p) {
+    std::string result;
+    for (const auto& file : p.cols) result += slurp(p.root + "/" + file) + "\n";
+    return result;
+}
 std::vector<Box> boxes(const std::string& text) {
     std::vector<Box> out;
     std::istringstream in(text);
@@ -175,7 +180,7 @@ TEST_CASE("tower: the anchors exist, each on a floor and clear of every collider
     INFO(err);
     REQUIRE(ok);
     REQUIRE(p.id == tower::kId);
-    const std::string col = slurp(p.root + "/tower.col");
+    const std::string col = tower_sidecars(p);
     const std::vector<tower::Anchor> A = tower::parse_anchors(col, glm::vec3(0.0f));
     const std::vector<Box> bx = boxes(col);
     const std::vector<Pad> pd = pads(col);
@@ -402,6 +407,39 @@ TEST_CASE("Solstice guests rise and follow the baked aisles into the lobby", "[t
     }
 }
 
+TEST_CASE("Tower lobby keeps the two lift approaches, lounge and Winter Garden open", "[tower][lobby]") {
+    place_package::Package p;
+    std::string err;
+    REQUIRE(load_pkg(p, err));
+    const auto bx = boxes(tower_sidecars(p));
+    CHECK(in_box(bx, {-39.f,.48f,13.5f}));       // lounge table
+    CHECK(in_box(bx, {-46.f,1.f,9.62f}));        // parked bell cart
+    nav::NavWorld w;
+    w.start();
+    w.add_package("tower", p.root + "/tower.navtiles", glm::dmat4(1.0));
+    REQUIRE(w.wait_idle());
+    const glm::vec3 entry(-32.f, tower::kFloorOver, 0.f);
+    auto from = entry;
+    for (auto next : tower::kResidentWalk) {
+        INFO("Resident headed to lift B at " << next.x << ", " << next.z);
+        CHECK(w.raycast_walkable(from, next));
+        from = next;
+    }
+    for (glm::vec3 to : {glm::vec3(-48.f,.22f,31.f), glm::vec3(-39.f,.22f,11.82f)}) {
+        INFO("South lobby at " << to.x << ", " << to.z);
+        auto id = w.request_path(entry, to, .35f);
+        REQUIRE(w.wait_idle());
+        std::vector<glm::vec3> path;
+        REQUIRE(w.path_ready(id, path));
+        REQUIRE(path.size() >= 2);
+        CHECK(glm::distance(path.back(), to) < .35f);
+        float distance = 0;
+        for (size_t i = 1; i < path.size(); ++i) distance += glm::distance(path[i-1], path[i]);
+        CHECK(distance < glm::distance(entry, to) * 1.35f);
+    }
+    w.stop();
+}
+
 TEST_CASE("tower: on the baked navmesh one walks from the entrance into the lift, and from the lift into the apartment", "[tower][nav]") {
     place_package::Package p;
     std::string err;
@@ -435,6 +473,9 @@ TEST_CASE("tower: on the baked navmesh one walks from the entrance into the lift
     walk("dining_entry", "dining_bar", 27.0f);
     walk("dining_entry", "dining_stage", 23.0f);
     walk("lobby_inside", "lobby_lift", 45.0f);
+    walk("lobby_desk", "lobby_lift", 17.0f);
+    walk("lobby_desk", "lobby_lift_b", 15.0f);
+    walk("lobby_lift_b", "lift_car_b", 5.0f);
     walk("lobby_lift", "lift_car", 5.0f);                        // (through the lift's doorway)
     // ... the hop: floor_car is lift_car kRise higher ...
     CHECK(at("floor_car") == at("lift_car") + glm::vec3(0.0f, tower::kRise, 0.0f));

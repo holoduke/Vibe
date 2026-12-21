@@ -20,6 +20,7 @@
 // Every picture stays in the GENERAL layout.
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
+#include "near_ground.glsl"
 
 #include "scene_ubo.glsl"            // (set 0, binding 0: the scene block - the water level, the stream)
 #include "water_course.glsl"         // the stream's surface (wc_stream_surface)
@@ -56,7 +57,9 @@ layout(set = 0, binding = 12, r32ui) uniform uimage2D u_splat;  // the particles
 layout(set = 0, binding = 13) uniform sampler2D u_nf;           // the ground round the camera beyond the home tile (veg_stream.cpp near-field bake; as terrain_rm_heightfield.glsl nf_height)
 // (its origin in texels 0, 1 of row 0, a marker in texel 2; heights packed in RGB, 1 m texels, kNfSide m)
 const int kNfSide = 1024;      // veg_stream.cpp kNfSide - keep in step
-float nf_texel(ivec2 q) { vec3 c = texelFetch(u_nf, clamp(q, ivec2(0, 1), ivec2(kNfSide - 1)), 0).rgb; return c.r * 255.0 + c.g * (255.0 / 256.0) + c.b * (255.0 / 65536.0) - 64.0; }
+float nf_texel(ivec2 q) {
+    return near_ground_height(texelFetch(u_nf, clamp(q, ivec2(0, 1), ivec2(kNfSide - 1)), 0).rgb);
+}
 // (the bake's origin, or a huge one when there is none: decoded once per invocation - nf_org)
 vec2 nf_org() {
     if (scene.globe_info.z < 0.5) return vec2(1e9);
@@ -72,7 +75,7 @@ float nf_ground(vec2 wp, vec2 org) {
     ivec2 i = ivec2(floor(f));
     vec2 t = f - vec2(i);
     float h = mix(mix(nf_texel(i), nf_texel(i + ivec2(1, 0)), t.x), mix(nf_texel(i + ivec2(0, 1)), nf_texel(i + ivec2(1, 1)), t.x), t.y);
-    return h > 188.0 ? -1e9 : h;
+    return h > 4030.0 ? -1e9 : h;
 }
 
 // m: x mode, y the step within the frame (0 = first: the shift, the frame-start height), z the

@@ -1,11 +1,51 @@
 #include "engine/weather_surface.h"
 #include "engine/rain_runoff.h"
+#include <glm/glm.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 using vibe::WeatherInputs;
 using vibe::WeatherSurface;
 using vibe::weather_surface_step;
+
+namespace sky_test {
+using glm::clamp;
+using glm::exp;
+using glm::max;
+using glm::min;
+using glm::mix;
+using glm::smoothstep;
+#include "../shaders/weather_layers.glsl"
+}
+
+TEST_CASE("high ice leaves clear gaps and thickens with the weather", "[weather]") {
+    using sky_test::cirrus_opacity;
+    CHECK(cirrus_opacity(0.f, 1.f, 1.f) == 0.f);
+    CHECK(cirrus_opacity(.42f, .15f, .50f) == 0.f);
+    CHECK(cirrus_opacity(.42f, .40f, .65f) > cirrus_opacity(.42f, .40f, .35f));
+    CHECK(cirrus_opacity(.90f, .40f, .50f) > cirrus_opacity(.42f, .40f, .50f));
+    CHECK(cirrus_opacity(1.f, 1.f, 1.f) < .55f);
+}
+
+TEST_CASE("valley haze thins above the woods and leaves the near road clear", "[weather]") {
+    using sky_test::valley_extinction;
+    auto layer = [](float h, float dist, float wind, float wet) {
+        return valley_extinction(.0007f, .057f, h, dist, .6f, wind, wet);
+    };
+    CHECK(valley_extinction(0.f, .057f, 0.f, 400.f, 1.f, 0.f, 1.f) == 0.f);
+    CHECK(layer(0.f, 18.f, 0.f, 1.f) == 0.f);
+    CHECK(layer(170.f, 400.f, 0.f, 1.f) == 0.f);
+    float woods = layer(30.f, 400.f, 3.f, 0.f);
+    CHECK(woods > 0.f);
+    CHECK(woods > layer(90.f, 400.f, 3.f, 0.f));
+    CHECK(woods > layer(30.f, 400.f, 15.f, 0.f));
+    CHECK(woods < layer(30.f, 400.f, 3.f, 1.f));
+    // Even in dense fog the extra layer alone transmits over 96% at 100 m.
+    float depth = 0.f;
+    for (int i = 0; i < 100; ++i)
+        depth += valley_extinction(.01f, .057f, 0.f, float(i) + .5f, 1.f, 0.f, 1.f);
+    CHECK(glm::exp(-depth) > .96f);
+}
 
 namespace {
 // run `minutes` game minutes in steps of 6 game seconds
@@ -14,16 +54,36 @@ void run(WeatherSurface& s, const WeatherInputs& in, float minutes) {
 }
 }
 
+TEST_CASE("streamed ground keeps Bruna's summit and the lowlands in one grid", "[volcano][runoff]") {
+    using namespace vibe::near_ground;
+    unsigned char rgb[4]{0,0,0,77};
+    for (float h : {-64.f,-18.456f,20.9f,191.99f,192.f,896.25f,2047.96875f,4031.9f}) {
+        CAPTURE(h);
+        pack(rgb,h);
+        CHECK(std::abs(unpack(rgb)-h)<.0003f);
+        CHECK(rgb[3]==77);
+        // The shader reads UNORM channels, including at a byte carry.
+        const float gpu=rgb[0]*16.f+rgb[1]/16.f+rgb[2]/4096.f-64.f;
+        CHECK(gpu==unpack(rgb));
+    }
+    pack(rgb,-90.f);
+    CHECK(unpack(rgb)==-64.f);
+    pack(rgb,limit);
+    CHECK(unpack(rgb)==limit-1.f/4096.f);
+}
+
 TEST_CASE("rain reads the four centred samples of streamed ground", "[weather][runoff]") {
     std::array<unsigned char,16*16*4> map{};
     for (int j=0;j<16;++j) for (int i=0;i<16;++i) {
-        map[(j*16+i)*4]=static_cast<unsigned char>(64+i+j);
-        map[(j*16+i)*4+1]=128;
+        vibe::near_ground::pack(&map[(j*16+i)*4],float(i+j)+.5f);
     }
     vibe::RainBake b{map.data(),16,-24.f,1200.f};
     CHECK(b.contains(-16.f,1208.f,2.f));
     CHECK_FALSE(b.contains(-20.f,1208.f,2.f));
     CHECK(b.height(-16.f,1208.f)==15.5f);
+    for (int j=7;j<9;++j) for (int i=7;i<9;++i)
+        vibe::near_ground::pack(&map[(j*16+i)*4],880.875f+float(i+j));
+    CHECK(b.height(-16.f,1208.f)==895.875f);
 }
 
 TEST_CASE("rain sheet conserves water and drains into a hollow", "[weather][runoff]") {
