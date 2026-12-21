@@ -200,8 +200,7 @@ const float kNfSide = 1024.0;           // the window's side (m): veg_stream.cpp
 vec2 g_nf_org = vec2(0.0);
 bool g_nf_ok  = false;
 void nf_setup() {
-    vec3 m = texelFetch(u_normal[22], ivec2(2, 0), 0).rgb * 255.0;
-    g_nf_ok = scene.globe_info.z > 0.5 && abs(m.r - 77.0) < 0.5 && abs(m.g - 123.0) < 0.5 && abs(m.b - 201.0) < 0.5;
+    g_nf_ok = scene.globe_info.z > 0.5 && near_ground_marker(texelFetch(u_normal[22], ivec2(2, 0), 0));
     if (!g_nf_ok) return;
     vec3 a = texelFetch(u_normal[22], ivec2(0, 0), 0).rgb * 255.0;
     vec3 b = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;
@@ -526,7 +525,8 @@ float map(vec3 p, float ray_t, MapCtx ctx, out bool out_blade_hit) {
                 vec2  sg = vec2(nf_height(cw + vec2(2.0, 0.0)) - h0, nf_height(cw + vec2(0.0, 2.0)) - h0) * 0.5;
                 float wl = scene.water_params.y;
                 vec2  lc = abs(cw - g_nf_org - 0.5 * kNfSide);
-                elig = smoothstep(wl + 1.2, wl + 2.6, h0) * (1.0 - smoothstep(52.0, 70.0, h0)) *
+                float altitude = near_lawn(u_normal[22], cw - g_nf_org) ? 1.0 : 1.0 - smoothstep(52.0, 70.0, h0);
+                elig = smoothstep(wl + 1.2, wl + 2.6, h0) * altitude *
                        (1.0 - smoothstep(ctx.slope_max * 0.7, ctx.slope_max * 1.2, length(sg))) *
                        (1.0 - smoothstep(0.5 * kNfSide - 56.0, 0.5 * kNfSide - 11.0, max(lc.x, lc.y)));
                 // (a site's street and buildings, the launch site's apron, car park, buildings and

@@ -97,7 +97,7 @@
 //   stream .. joins              the model's paving is fitted at the road joins it reaches (engine/road_joins.h)
 //   parked .. within <in> <out>  each car is drawn by its own distance
 // A design's sidecar also takes `park x y z` (a bay on its drive, nose to the building), `bed`, `mown`; every sidecar `mown x0 z0 x1 z1`
-// (short grass) and `bed x y z x y z yaw` (where a player lies down).
+// (short grass), `lawn x0 z0 x1 z1` (dense planted turf) and `bed x y z x y z yaw` (where a player lies down).
 //   lamps code                   the sidecar's `light` lines are not lanterns of the loader: the place's own code (hooked
 //                                by its id) reads them and lights them its way
 //   roomlights <fade0> <fade1> [from <box>] [night | day]

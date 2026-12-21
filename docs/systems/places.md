@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## The hospital lawn
+
+The hospital and tower share a level terrace. Each package describes its part of the lawn in its own local coordinates. The north side follows the hospital kerb. Across the strip the tower plaza projects 1.7 m past the car park. Keep the two outlines in `tools/hospital/make_hospital.py` and `tools/tower/make_tower.py` in sync with their exported `.col` files.
+
+On streamed ground outside the home tile, `lawn x0 z0 x1 z1` plants dense turf. Use `mown` for short grass that follows natural soil coverage. The near ground bake in `veg_stream.cpp` gives planted cells alpha 221 and clipped grass 222. Paving and road cuts take precedence. The marker texel at (2, 0) flags windows containing planted lawns so other windows can skip the lookup.
+
+The terrain, stones and grass read the same cell without filtering. Planted turf keeps its green base beyond blade range and excludes dry mud, outcrops and loose stones. The usual weather and wheel marks still apply. When the mask arrives after the ground texture, `wv_nf_poll` requests a local redraw for newly covered plots. The `[tower]` tests sample the shared plot edge, both kerbs and the step at the plaza.
+
 ## Launch pad clearance
 
 The launch button starts the ten-second countdown and the apron evacuation together. The red perimeter, tower and tank lamps flash once per second in daylight and at night. Their visible glow and the light on nearby surfaces follow the same pulse. The rate doubles at ignition. Normal lighting and foot traffic resume twelve seconds after liftoff.

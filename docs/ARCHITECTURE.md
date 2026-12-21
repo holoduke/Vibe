@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [The hospital lawn](systems/places.md#the-hospital-lawn) covers planted grass between the hospital car park and the tower plaza.
+
 - 2026-12-21. [Finding the cars](systems/vehicles.md#finding-the-cars) covers the Northbank garage view, the dirt circuit and the road models listed under Location.
 
 - 2026-12-21. [Overlapping sun shadows](systems/rendering.md#overlapping-sun-shadows) explains the bright outline inside building shadows and the West Court check.

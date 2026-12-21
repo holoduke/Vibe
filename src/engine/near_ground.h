@@ -1,8 +1,16 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <glm/vec4.hpp>
 
 namespace vibe::near_ground {
+// A lawn is either clipped wild grass or planted turf covering the soil.
+// The two mask values both fall in the short-grass band for flowers.
+struct Lawn {
+    glm::vec4 bounds;
+    bool planted = false;
+};
+constexpr uint8_t mown = 222, planted = 221;
 // 1 m streamed ground grid. RGB holds metres above -64 in unsigned 12.12
 // fixed point. The origin in row zero and the cut mask in A are separate.
 // Keep in step with shaders/near_ground.glsl.

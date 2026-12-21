@@ -3,6 +3,7 @@
 // in one plan 132 m apart; the rule of a ride; and a way to walk from the entrance to the apartment on the baked
 // navmesh, the lift's hop apart.
 #include "engine/place_package.h"
+#include "engine/world_places.h"
 #include "engine/lift_synth.h"
 #include "engine/tower.h"
 #include "engine/solstice.h"
@@ -172,6 +173,41 @@ const char* kNames[] = { "lobby_door", "lobby_inside", "lobby_desk", "lobby_mail
                          "apartment_window", "apartment_bed", "apartment_desk", "apartment_sofa",
                          "dining_entry", "dining_bar", "dining_stage", "dining_lounge" };
 }  // namespace
+
+TEST_CASE("The hospital lawn meets both kerbs and steps back at the tower plaza", "[tower][package]") {
+    place_package::Package towerPkg;
+    std::string err;
+    REQUIRE(load_pkg(towerPkg, err));
+    struct Strip { std::string tag; float x0, z0, x1, z1; };
+    std::vector<Strip> strips;
+    for (const std::string id : {"hospital", "tower"}) {
+        const auto origin = places::home().origin(id);
+        std::istringstream file(slurp(towerPkg.root + "/../" + id + "/" + id + ".col"));
+        for (std::string line; std::getline(file, line); ) {
+            std::istringstream row(line);
+            Strip s;
+            if (row >> s.tag >> s.x0 >> s.z0 >> s.x1 >> s.z1 && (s.tag == "lawn" || s.tag == "nograss"))
+                strips.push_back({s.tag, s.x0 + origin.x, s.z0 + origin.z, s.x1 + origin.x, s.z1 + origin.z});
+        }
+    }
+    // Test the one-metre cells used by the near ground bake, including the shared plot edge.
+    const auto towerAt = places::home().origin("tower");
+    for (int dx : {-43, -1, 3, 5, 49, 98}) {
+        for (int dz = -79; dz <= -69; ++dz) {
+            const float x = towerAt.x + dx, z = towerAt.z + dz;
+            bool planted = false, cut = false;
+            for (const auto& s : strips) {
+                if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
+                planted |= s.tag == "lawn";
+                cut |= s.tag == "nograss";
+            }
+            CAPTURE(x, z);
+            const bool soil = dz >= -77 && dz <= (dx < 4 ? -73 : -71);
+            CHECK((planted && !cut) == soil);
+            CHECK(cut == !soil);
+        }
+    }
+}
 
 TEST_CASE("tower: the anchors exist, each on a floor and clear of every collider", "[tower][package]") {
     place_package::Package p;

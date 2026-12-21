@@ -398,7 +398,8 @@ struct SideData {
     std::vector<Roof> roofs;
     struct Pad { float x0, z0, x1, z1, h0, h1; };
     std::vector<Pad> pads;
-    std::vector<glm::vec4> cuts, mown;
+    std::vector<glm::vec4> cuts;
+    std::vector<near_ground::Lawn> mown;
     struct Bed { glm::vec3 a, b; float w; };
     std::vector<Bed> beds;
     std::vector<std::string> garden;        // planter / pot / plant lines, in the package's frame
@@ -477,7 +478,8 @@ struct VulkanEngine::PackageStreamState {
         // is in by pkg_lists_sync - the engine's lists of roofs, pads, grass cuts, lawns, beds and walks are the CHART's.
         std::vector<SideData::Roof> roofs;
         std::vector<SideData::Pad> pads;
-        std::vector<glm::vec4> cuts, mown;
+        std::vector<glm::vec4> cuts;
+        std::vector<near_ground::Lawn> mown;
         std::vector<SideData::Bed> beds;
         std::vector<cover::Strip> decks;
         bool far_garden = false;                        // (its planting stands in the streamed woods' cells: wv_plants_set)
@@ -528,7 +530,8 @@ struct VulkanEngine::PackageStreamState {
     size_t blk_at[4] = {}, blk_n[4] = {};
     std::vector<Shelter> keep_roofs;
     std::vector<DrivePad> keep_pads;
-    std::vector<glm::vec4> keep_cuts, keep_mown;
+    std::vector<glm::vec4> keep_cuts;
+    std::vector<near_ground::Lawn> keep_mown;
     bool away = false, lists_dirty = true, far_decks = false;
     uint32_t lists_serial = ~0u;
     uint64_t lists_gen = 1;
@@ -628,7 +631,9 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 D.room_spots.push_back(glm::vec4(rl.dir, rl.cos_outer));
                 D.room_cones.emplace_back(rl);
             }
-            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) D.mown.push_back(glm::vec4(b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z));      // (short grass: a lawn, a green - veg_stream.cpp)
+            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4 ||
+                     std::sscanf(line, "lawn %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4)
+                D.mown.push_back({{b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z}, line[0] == 'l'});
             else if (std::sscanf(line, "bed %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 7) D.beds.push_back({ b + p, b + q, h0 });      // (where a player lies down: player/sleep.cpp)
             else if (std::sscanf(line, "light %f %f %f", &p.x, &p.y, &p.z) == 3) { if (!pk.lamps_code) D.lamps.push_back(b + p); }      // (`lamps code`: the place's own code lights them - the beach's lamps are small lights of their kinds)
             else if (std::sscanf(line, "shelter %f %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &h0, &clear) >= 5) { D.roofs.push_back({ glm::vec2(b.x + p.x, b.z + p.z), glm::vec2(b.x + q.x, b.z + q.z), b.y + h0, clear }); }
@@ -690,9 +695,10 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 p.y = q.y = 0.0f; plots::box_to_site(L, p, q, s0, s1);
                 D.cuts.push_back(glm::vec4(b.x + s0.x, b.z + s0.z, b.x + s1.x, b.z + s1.z));
             }
-            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) {
+            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4 ||
+                     std::sscanf(line, "lawn %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) {
                 p.y = q.y = 0.0f; plots::box_to_site(L, p, q, s0, s1);
-                D.mown.push_back(glm::vec4(b.x + s0.x, b.z + s0.z, b.x + s1.x, b.z + s1.z));
+                D.mown.push_back({{b.x + s0.x, b.z + s0.z, b.x + s1.x, b.z + s1.z}, line[0] == 'l'});
             }
             else if (std::sscanf(line, "pad %f %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &h0, &h1) == 6) {
                 p.y = q.y = 0.0f; plots::box_to_site(L, p, q, s0, s1);
@@ -922,7 +928,10 @@ void VulkanEngine::pkg_lists_sync() {
         for (const SideData::Roof& r : P.roofs) { const glm::vec4 b = rect(r.lo.x, r.lo.y, r.hi.x, r.hi.y); shelters_.push_back({ glm::vec2(b.x, b.y), glm::vec2(b.z, b.w), r.top, r.clear }); }
         for (const SideData::Pad& p : P.pads) { const glm::vec4 b = rect(p.x0, p.z0, p.x1, p.z1); drive_pads_.push_back({ b.x, b.y, b.z, b.w, p.h0, p.h1 }); }
         for (const glm::vec4& c : P.cuts) home_grass_cuts_.push_back(rect(c.x, c.y, c.z, c.w));
-        for (const glm::vec4& c : P.mown) home_grass_mown_.push_back(rect(c.x, c.y, c.z, c.w));
+        for (const auto& lawn : P.mown) {
+            const auto& c = lawn.bounds;
+            home_grass_mown_.push_back({rect(c.x, c.y, c.z, c.w), lawn.planted});
+        }
         if (beds_free) for (const SideData::Bed& e : P.beds) { if (home) sleep_bed_add(e.a, e.b, e.w); else sleep_bed_add(P.to_chart(e.a), P.to_chart(e.b), e.w); }
         // (its walks: home's registry has them in home coordinates - pkg_side_apply; another chart asks cover::carried())
         if (!home && !P.decks.empty()) {

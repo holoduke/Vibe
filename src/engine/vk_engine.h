@@ -8,6 +8,7 @@ namespace vibe::bodyhit { struct Shape; }
 #include "engine/jobs.h"
 #include "engine/veg_rt_candidates.h"
 #include "engine/veg_groups.h"
+#include "engine/near_ground.h"
 #include "engine/render_upload.h"
 #include "engine/tree_shadow.h"
 #include "anim/walk_contact.h"
@@ -2430,7 +2431,7 @@ private:
     std::vector<DrivePad> drive_pads_;
     std::vector<glm::vec4> parking_bays_;        // the car park's bays: x, y, z of the middle, w = yaw
     void      place_bridges();                   // (bridges.cpp)
-    std::vector<glm::vec4> home_grass_mown_;     // ... and where it is MOWN: a garden's lawn, a green (the same rectangles; short turf - veg_stream.cpp, tuft_place.comp)
+    std::vector<near_ground::Lawn> home_grass_mown_;   // clipped grass and planted lawns (veg_stream.cpp)
     std::vector<glm::vec4> home_grass_cuts_;     // home's chart: where no grass may grow beyond the home tile (min x, min z, max x, max z)
     // Fields of the flowering meadow (plant_gpu.cpp, tuft_place.comp; at most four): x, z of the
     // middle, radius, how frayed the edge is (m). It grows there wherever the short grass does.

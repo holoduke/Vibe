@@ -166,6 +166,14 @@
     vec3 brunaLand = rm_far_chart() ? vec3(0.,32.,0.) : brunaField(pos.xz);
     float summerKeep = 1. - brunaLand.z * smoothstep(80.,128.,pos.y);
     float brunaLoose = smoothstep(5.4,7.,brunaLand.y);
+    // The planted soil and its blades share the place package's lawn mask.
+    // Fade back into the landscape inside the moving ground window.
+    float plantedTurf = 0.0;
+    if (g_nf_ok && g_nf_lawns && t < 400.0) {
+        vec2 cell = pos.xz - g_nf_org;
+        if (all(greaterThan(cell, vec2(3.0))) && all(lessThan(cell, vec2(kNfSide - 4.0))) &&
+            near_lawn(u_normal[22], cell)) plantedTurf = 1.0 - smoothstep(300.0, 400.0, t);
+    }
     // Castle road: cobble normal map in road space, before any lighting.
     vec2 rm_road_uv, rm_road_dir;
     vec2 rm_road = roadWeights(pos.xz, rm_road_uv, rm_road_dir);
@@ -845,7 +853,7 @@
     GrSite gr_S; GrPt gr_P;
     if (GND_RELIEF && t < kClayReach && !water_only && nor.y > 0.5) {
         float detail = gr_detail(t);
-        gr_wc = brunaLoose * smoothstep(0.5, 0.65, nor.y)
+        gr_wc = (1.0 - plantedTurf) * brunaLoose * smoothstep(0.5, 0.65, nor.y)
              * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0)) * (1.0 - clamp(max(max(hw_pave, hw_verge), hw_dbody), 0.0, 1.0))
              * (1.0 - clamp(max(beach_w, max(rm_sandw, sand_cov)), 0.0, 1.0));
         if (detail < 1.0 && gr_wc > 0.01) {
