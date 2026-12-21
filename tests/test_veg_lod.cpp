@@ -19,6 +19,7 @@
 #include "../shaders/veg_draw.glsl"
 #include "../shaders/veg_bounds.glsl"
 
+#include <bit>
 #include <vector>
 
 #include "engine/scene_partitions.h"
@@ -444,6 +445,70 @@ TEST_CASE("micromap winding covers each side of the leaf and preserves faint edg
     REQUIRE(faint.holes == 0);
     REQUIRE(faint.covered == 0);
     REQUIRE(faint.state(15,n-1) == lc::test_miss);
+}
+
+TEST_CASE("every hardware microtriangle maps to a unique material slot including edges", "[veglod]") {
+    for (unsigned level : {2u,4u,7u,9u}) {
+        const unsigned side=1u<<level;
+        std::vector<uint8_t> visits(side*side);
+        bool bijective = true;
+        for (unsigned i=0; i<side*side; ++i) {
+            float corners[3][2];
+            ommlod::micro2bary(i,level,corners);
+            const float u=(corners[0][0]+corners[1][0]+corners[2][0])/3.f;
+            const float v=(corners[0][1]+corners[1][1]+corners[2][1])/3.f;
+            unsigned slot=forest_omm::forest_surface_index(u,v,side);
+            if (slot>=visits.size() || visits[slot]++) bijective = false;
+        }
+        CHECK(bijective);
+        CHECK(forest_omm::forest_surface_index(0,0,side)==0u);
+        CHECK(forest_omm::forest_surface_index(0,1,side)==side*side-1u);
+        CHECK(forest_omm::forest_surface_index(1,0,side)==2*side-2u);
+        CHECK(forest_omm::forest_surface_index(.5f,.5f,side)<side*side);
+    }
+}
+
+TEST_CASE("sparse tree materials follow the exact opacity decisions in both halves of all three planes", "[veglod]") {
+    constexpr unsigned tile=16, pitch=24, level=5, side=1u<<level, count=side*side;
+    std::vector<uint8_t> color(4*pitch*tile), aux(color.size());
+    forest_omm::CrownBake tree;
+    for (unsigned view=0; view<3; ++view) {
+        for (unsigned y=0; y<tile; ++y) for (unsigned x=0; x<tile; ++x) {
+            const size_t p=(y*pitch+x)*4;
+            color[p]=uint8_t(16*x); color[p+1]=uint8_t(16*y); color[p+2]=uint8_t(view*100);
+            color[p+3]=uint8_t((x+3*y)%4*85);
+            aux[p]=uint8_t(x+20); aux[p+1]=uint8_t(y+40); aux[p+3]=uint8_t((x%2)*255);
+        }
+        REQUIRE(tree.add_view({0,0,0},{1,0,0},{0,1,0},color.data(),pitch,tile,level,view,aux.data()));
+    }
+    const auto& data=tree.surfaces;
+    REQUIRE(data.blocks.size()==6*count/32);
+    REQUIRE(data.samples.size()<6*count);
+    size_t occupied=0;
+    for (unsigned i=0; i<count; ++i) {
+        float c[3][2];
+        ommlod::micro2bary(i,level,c);
+        const float u=(c[0][0]+c[1][0]+c[2][0])/3.f, v=(c[0][1]+c[1][1]+c[2][1])/3.f;
+        for (unsigned face=0; face<6; ++face) {
+            const unsigned id=face*count+forest_omm::forest_surface_index(u,v,side);
+            const auto& block=data.blocks[id/32];
+            const unsigned bit=1u<<(id%32);
+            const unsigned omm=face*count+i;
+            const bool hit=((tree.bytes[omm/4]>>(2*(omm%4)))&3u)!=0;
+            REQUIRE(((block.mask&bit)!=0)==hit);
+            if (!hit) continue;
+            const unsigned offset=block.first+std::popcount(block.mask&(bit-1u));
+            REQUIRE(offset<data.samples.size());
+            const unsigned word=data.samples[offset];
+            const unsigned x=unsigned((face%2 ? u : u+v)*tile), y=unsigned((face%2 ? u+v : v)*tile);
+            CHECK((word>>16 & 255u)==x+20);
+            CHECK((word>>24)==y+40);
+            CHECK(((word>>15)&1u)==x%2);
+            CHECK(((word>>10)&31u)==((face/2)*100*31+127)/255);
+            ++occupied;
+        }
+    }
+    CHECK(occupied==data.samples.size());
 }
 
 TEST_CASE("a distant tree maps the upper-right part of a view onto its first triangle", "[veglod]") {

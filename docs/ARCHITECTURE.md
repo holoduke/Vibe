@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Secondary rays through trees](systems/forest-micromaps.md#secondary-rays-through-trees) covers branch and leaf materials in reflections and indirect light, shared crown samples and the fallback paths.
 - 2026-12-21. [Forest reference audit](systems/forest-micromaps.md#forest-reference-audit) compares the demo with the game and covers branch-aligned bark, leaf and needle finishes, measured costs and remaining gaps.
 - 2026-12-21. [Leaf relief and distant crown filtering](systems/forest-micromaps.md#leaf-relief-and-distant-crown-filtering) covers leaf shading, per-model silhouette preservation and the measured GPU cost.
 - 2026-12-21. [Moving crown shadows](systems/forest-micromaps.md#moving-crown-shadows) explains nearby wind animation in ray queries, the group budget and the lighting pass shared by classic and partitioned scenes.

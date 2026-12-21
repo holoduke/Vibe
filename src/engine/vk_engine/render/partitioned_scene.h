@@ -1,6 +1,8 @@
 #pragma once
 #include "engine/scene_partitions.h"
+#include "engine/mesh.h"
 #include "engine/vk_engine/state/ptlas.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/state/ray_buffer.h"
 
 namespace vibe::ptlas {
@@ -13,14 +15,27 @@ struct Scene {
         VK_STRUCTURE_TYPE_PARTITIONED_ACCELERATION_STRUCTURE_INSTANCES_INPUT_NV};
     PFN_vkCmdBuildPartitionedAccelerationStructuresNV build{};
     raybuf::Buffer storage, scratch, uniform;
-    void bind(VkDevice device, VmaAllocator alloc, VkAccelerationStructureKHR classic) {
+    void bind(VkDevice device, VmaAllocator alloc, VkAccelerationStructureKHR classic, const Mesh& plants) {
         const VkDeviceAddress value = active() ? address : as_device_address(device, classic);
-        if (!value || !uniform.create(device, alloc, 16, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        // Secondary forest rays use the same immutable vertices and indices
+        // as the draw and BLAS. The first eight bytes serve all other passes.
+        static_assert(sizeof(Vertex)==32 && offsetof(Vertex,uv)==24);
+        const bool mesh = forest_omm::enabled && plants.vertex_buffer && plants.index_buffer;
+        struct RayScene {
+            VkDeviceAddress scene, crowns, vertices, indices;
+            uint32_t vertex_count, index_count, padding[2];
+        };
+        static_assert(sizeof(RayScene)==48);
+        const RayScene rays{value, forest_omm::surface_address,
+                            mesh ? buffer_device_address(device,plants.vertex_buffer) : 0,
+                            mesh ? buffer_device_address(device,plants.index_buffer) : 0,
+                            plants.vertex_count, mesh_index_capacity(plants), {}};
+        if (!value || !uniform.create(device, alloc, sizeof(rays), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                       "ray scene address", true, 1))
             throw std::runtime_error("Cannot bind ray scene address");
-        std::memcpy(uniform.mapped, &value, sizeof(value));
-        uniform.flush(alloc, sizeof(value));
-        binding = {uniform.buffer, uniform.offset, 16};
+        std::memcpy(uniform.mapped, &rays, sizeof(rays));
+        uniform.flush(alloc, sizeof(rays));
+        binding = {uniform.buffer, uniform.offset, sizeof(rays)};
     }
     std::vector<raybuf::Buffer> streams;
     std::vector<Instance> list;

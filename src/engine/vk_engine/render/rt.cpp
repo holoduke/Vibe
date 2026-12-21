@@ -437,11 +437,13 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 glm::vec4 col = sp == 3 ? glm::vec4(0.40f, 0.38f, 0.35f, 1.0f)
                               : sp == 0 ? glm::vec4(0.08f, 0.17f, 0.08f, 1.0f)
                                         : glm::vec4(0.15f, 0.27f, 0.07f, 1.0f);
+                float season_seed = -1.f;
                 if ((sp == 1 || sp == 2) && I.rot_arch_phase.z > -0.5f) {      // (not the garden plants: evergreen - garden_world.cpp)
                     // The same colours as the leaves themselves (scene_ubo.glsl season_leaf, veg.vert's per-tree number).
                     const float spw = season_w_[0], auw = season_w_[2];
                     const float hs = std::sin(I.pos_scale.x * 12.9898f + I.pos_scale.z * 78.233f) * 43758.5453f;
                     const float h1 = hs - std::floor(hs);
+                    season_seed = h1;
                     const float h2x = h1 * 7.13f + 0.37f, h2 = h2x - std::floor(h2x);
                     glm::vec3 c(col);
                     const float lum = glm::dot(c, glm::vec3(0.3f, 0.5f, 0.2f));
@@ -473,9 +475,27 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 // Branch-only geometry has no alpha candidates or atlas cell.
                 if (!winter && shape.card_start != 0xFFFFFFFFu)
                     inst.instanceShaderBindingTableRecordOffset = uint32_t(shape.card_cell) + kLeafRayTag;
+                if (forest_omm::enabled && tex_on && sp <= 2) {
+                    const auto& first = forest_omm::surface_first;
+                    uint32_t tag = kWoodRayTag;
+                    if (!winter && lvl == kVegRtLevels-1 && a < int(first.size()) && first[a]>=0)
+                        tag = kCrownRayTag + uint32_t(first[a]);
+                    else if (!winter && shape.card_start < shape.index_count)
+                        tag = (shape.card_start ? kTreeRayTag : kSprayRayTag) + (uint32_t(shape.card_cell)&7u);
+                    inst.instanceShaderBindingTableRecordOffset = tag;
+                    // The solid geometry starts past the untraced roots. Its
+                    // primitive ID is relative to that range, even in winter.
+                    tex.y = glm::uintBitsToFloat(shape.first_vertex);
+                    tex.z = glm::uintBitsToFloat(shape.first_index + shape.rt_start);
+                    tex.w = glm::fract(I.rot_arch_phase.z * 0.6180339f);
+                }
                 inst_out = inst;
-                vmats[3 * slot] = col;
-                vmats[3 * slot + 1] = glm::vec4(0.0f);
+                // The fourth component means fully emissive in lp_hit_glow.
+                // Vegetation and rocks need the lighting at the reflection hit.
+                vmats[3 * slot] = glm::vec4(glm::vec3(col),0.f);
+                // Unused fourth component in the emissive slot. A proxy
+                // still has its tree's season, but only on the leaf texels.
+                vmats[3 * slot + 1] = glm::vec4(0.f,0.f,0.f,season_seed);
                 vmats[3 * slot + 2] = tex;
                 vprevs[slot] = m;
             }
@@ -786,10 +806,30 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         const auto trees = branch_shadow::animate(dst, n, tlas_max_instances_, ref_hash, static_n, n_after_veg,
             veg_tlas_inst_.data(), veg_rt_list_, branch_shadow::models, veg_inst_cpu_, veg_blas_, veg_arch_,
             kVegRtLevels, cam_pos, rt_.grass_wind, anim_time_);
+        // Only the appended instances have leaves in geometry zero.
+        // The original slot now holds just the wood and keeps its tag.
+        if (forest_omm::enabled) {
+            for (uint32_t i=before; i<n; ++i) {
+                const uint32_t tag = dst[i].instanceShaderBindingTableRecordOffset;
+                if (tag>=kTreeRayTag && tag<kSprayRayTag)
+                    dst[i].instanceShaderBindingTableRecordOffset = kSprayRayTag + (tag-kTreeRayTag);
+            }
+        }
         branch_shadow::moving = trees != 0;
         static const bool stats = std::getenv("VIBE_LOG_TLAS") != nullptr;
         if (stats && frame_number_ % 120 == 0)
             log::infof("[forest] wind shadows: %u trees, %u crown groups", trees, n-before);
+    }
+    static const bool log_surfaces = std::getenv("VIBE_LOG_TLAS") != nullptr;
+    if (log_surfaces && forest_omm::enabled && frame_number_ % 120 == 0) {
+        uint32_t proxies = 0, meshes = 0;
+        for (uint32_t i=static_n; i<n_after_veg; ++i) {
+            if (!dst[i].mask) continue;
+            const auto tag = dst[i].instanceShaderBindingTableRecordOffset;
+            if (tag>=kCrownRayTag) ++proxies;
+            else if (tag>=kTreeRayTag && tag<=kWoodRayTag) ++meshes;
+        }
+        log::infof("[forest] ray materials: %u mesh instances, %u crown proxies",meshes,proxies);
     }
     if (as_check_enabled()) {      // VIBE_CHECK_TLAS=1: every reference must be a live structure's (helpers.cpp)
         static int reported = 0;

@@ -917,6 +917,31 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
 // one command buffer, one scratch buffer, the TLAS leaves its trees out until the fence has signalled -
 // and given back when it is over, freed once the frames that may still trace it are done.
 namespace forest_omm {
+// A 16-byte header, then {coverage, rank base} per block, then packed
+// surface words. Publish only after the hardware masks have succeeded.
+static raybuf::Buffer surface_buffer;
+static void upload_surfaces(VkDevice device, VmaAllocator alloc, size_t triangles) {
+    const auto& data = crowns.surfaces;
+    constexpr uint32_t side = 1u<<level;
+    static_assert(sizeof(CrownSurfaces::Block) == 8);
+    if (!triangles || data.blocks.size() != triangles*side*side/32 || data.samples.empty()) return;
+    const uint32_t header[4] = {uint32_t(triangles), side, uint32_t(2*data.blocks.size()), uint32_t(data.samples.size())};
+    const size_t table = data.blocks.size()*sizeof(CrownSurfaces::Block);
+    const size_t bytes = sizeof(header) + table + data.samples.size()*sizeof(uint32_t);
+    if (!surface_buffer.create(device, alloc, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "forest ray surfaces", true, 16)) {
+        surface_buffer.release(alloc);
+        log::info("[forest] surface table unavailable, keeping instance colours");
+        return;
+    }
+    auto* out = surface_buffer.mapped;
+    std::memcpy(out,header,sizeof(header));
+    std::memcpy(out+sizeof(header),data.blocks.data(),table);
+    std::memcpy(out+sizeof(header)+table,data.samples.data(),data.samples.size()*sizeof(uint32_t));
+    surface_buffer.flush(alloc,bytes);
+    surface_address = surface_buffer.address;
+    log::infof("[forest] %zu of %zu crown microtriangles shaded, %zu bytes shared",data.samples.size(),
+               triangles*side*side,bytes);
+}
 static leaf_coverage::Bake masks;
 void prepare(const std::vector<unsigned char>& atlas, int width, int height) {
     masks = leaf_coverage::bake(atlas, width, height, level);
@@ -1010,6 +1035,10 @@ void VulkanEngine::build_veg_blas() {
             if (r.card_start < r.index_count) longest = std::max(longest, (r.index_count - r.card_start) / 3u);
         forest_omm::built = maps.build(forest_omm::masks, longest, graphics_queue_, graphics_queue_family_,
                                          compute_queue_distinct_ ? compute_queue_family_ : graphics_queue_family_);
+        if (forest_omm::built) {
+            forest_omm::upload_surfaces(device_,allocator_,forest_omm::crowns.positions.size()/3);
+            forest_omm::surface_first.assign(veg_arch_.size(),-1);
+        }
         forest_omm::masks = {};
         forest_omm::crowns = {};
         if (!forest_omm::built) log::info("[forest] leaf masks unavailable, using shader cutouts");
@@ -1035,6 +1064,7 @@ void VulkanEngine::build_veg_blas() {
             }
             if (!winter && q % kVegRtLevels == kVegRtLevels-1 && a < crowns.shapes.size() && crowns.shapes[a]) {
                 veg_blas_[q].addr = crowns.shapes[a];
+                forest_omm::surface_first[a] = maps.crown_offsets()[a];
                 ++crown_shapes;
                 replaced += (r.index_count - std::min(r.rt_start, r.index_count)) / 3u;
                 continue;
@@ -1081,6 +1111,7 @@ void VulkanEngine::build_veg_blas() {
             b.ranges[1].primitiveCount = b.prim_counts[1];
             if (ngeo == 2 && forest_omm::built) {
                 if (q % kVegRtLevels == kVegRtLevels-1 && maps.crown(b.leaves, b.geoms[0].geometry.triangles, a)) {
+                    forest_omm::surface_first[a] = maps.crown_offsets()[a];
                     // One whole-tree silhouette per axis. The ordinary LOD
                     // hysteresis and TLAS slot continue to own the instance.
                     ++crown_shapes;
@@ -1303,6 +1334,9 @@ void VulkanEngine::destroy_vegetation() {
     branch_shadow::models.clear();
     branch_shadow::moving = false;
     forest_omm::crown_clusters.release(allocator_);
+    forest_omm::surface_buffer.release(allocator_);
+    forest_omm::surface_first.clear();
+    forest_omm::surface_address = 0;
     g_veg_bank.resident.release(device_, allocator_);
     forest_omm::built = false;
     for (VkPipeline* p : { &veg_groups_pipeline_, &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_card_gbuf_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_,

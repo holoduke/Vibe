@@ -3,6 +3,7 @@
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
 #include "veg_draw.glsl"
+#include "forest_material.glsl"
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
 // vkCmdDrawIndexedIndirect buckets (archetype x LOD) written by
 // veg_cull.comp; gl_InstanceIndex (incl. firstInstance) indexes the
@@ -293,10 +294,7 @@ void main() {
     if (matRaw == 8 && inUv.y < 8.0 && pc.model[2].w > 0.5) {
         // forest_bark.h. Interpolate around the wrap without a duplicate
         // vertex at the seam. V follows the arc length of the resting stem.
-        uint wood = uint((inUv.y - 7.5) * 2097152.0);
-        float angle = float(wood & 127u) * (6.28318530718 / 128.0);
-        float along = float(wood >> 7) * (0.0055 * s * ysq);
-        vObjectNormal = vec3(cos(angle), sin(angle), along + fract(I.rot_arch_phase.z * 0.6180339));
+        vObjectNormal = forest_bark_ring(inUv.y, s*ysq, fract(I.rot_arch_phase.z * 0.6180339));
         vUv.x = 2.0; // bark UVs, distinct from a wind or height weight
     }
 
@@ -330,7 +328,7 @@ void main() {
             float inner = outdoor_tree ? 0.42 + 0.18 * smoothstep(0.03, 0.45, detail) : 0.42;
             inner_k = mix(inner, 1.0, smoothstep(0.15, 0.85, rr));
         }
-        col = (mod(floor(card_uvk.z), 2.0) > 0.5 ? (card_uvk.z >= 4.0 ? vec3(0.52, 0.62, 0.46) : vec3(0.62, 0.80, 0.63)) : (floor(card_uvk.z) == 2.0 ? vec3(0.46, 0.52, 0.40) : card_uvk.z >= 4.0 ? vec3(0.50, 0.54, 0.44) : vec3(0.60, 0.64, 0.50))) * (0.80 + 0.40 * tone) * inner_k;   // tint over the atlas
+        col = forest_card_tint(uint(card_uvk.z)) * (0.80 + 0.40 * tone) * inner_k;
     }
     else if (mat == 6) {            // leaf blade (real geometry): each leaf its own tone
         float lv = fract(sin(dot(floor(rest_wp * 2.3), vec3(12.9898, 78.233, 37.719))) * 43758.5453);

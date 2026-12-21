@@ -134,7 +134,7 @@ The four advanced switches control separate experiments. Even if all four activa
 | Adaptive ground | [Error-based patch refinement](../../src/engine/terrain_patch_nodes.h) on the terrain depth mesh | No [runtime instantiation of displaced terrain clusters](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/IMPLEMENTATION_NOTES.md#c-terrain-runtime-tessellation-clas-driven) or memory controller driven by last frame's tessellation vertex count. |
 | Selective ray-scene rebuilds | [CPU change tracking](../../src/engine/scene_partitions.h) and an [indirect partitioned build](../../src/engine/vk_engine/render/partitioned_scene.h). [GPU raster culling](../../shaders/veg_cull.comp) uses depth and projected size. | No full GPU plant allocator with persistent bone slots, hit coverage feedback and adaptive quadtree partitions. |
 | Animation and shadows | A local [3D wind field](../../shaders/wind_fluid.comp), [vertex motion](../../shaders/veg_wind.glsl) and [moving crown groups](../../src/engine/branch_shadow.h) on up to 24 nearby trees | The sample [evaluates parent bones and rigidity](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/forest_6_write_instances.comp.glsl#L149-L195). Our ray geometry approximates the moving crown and keeps wood fixed. |
-| Ray-hit material data | [Alpha and tint from the leaf sheet](../../shaders/leaf_rt.glsl). The raster atlas retains depth, normals and leaf share. | No [sparse per-microtriangle material, UV, occlusion and normal payload](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/omm_sparse_data_utils.h) on the ray proxies. No two-pass GPU source-mesh bake or full path-traced forest lighting. |
+| Ray-hit material data | [Sparse crown colours, leaf class and normals](../../src/engine/forest_surface.h) plus [mesh materials and branch coordinates](../../shaders/forest_hit.glsl) for deferred lighting. | The [sample payload](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/shaders/forest/omm_sparse_data_utils.h) includes source UVs and separate occlusion. Our CPU bake uses the projected atlas colour, including some baked shading. The main camera still uses raster rendering. |
 | Material textures | The [leaf sheet](../../src/engine/vk_engine/places/world_textures.cpp) extends neighbouring colour up to 24 pixels into transparent gaps before the ordinary colour mip chain. The distant surface filter separately weights depth, normals and leaf fraction. | The sample [loads plant textures with coverage-weighted colour mipmaps](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/2c1831f8f028f0319bb611658e59bcf6bd31ee90/src/forest/forest_vk_init.cpp#L409-L419). Our edge padding and surface filter address different artifacts. |
 
 ### Trunks, branches and leaves
@@ -159,7 +159,32 @@ Times are medians of the last six reported samples in each run. These small diff
 
 The winter check enabled synchronization validation and all four advanced bits. It finished without a synchronization failure or device loss. A separate mode 2 run mapped the same 261,371 wood vertices with shader cutouts. The classic control skipped the mapping. In the matched classic control, the mean absolute pixel difference was 0.027 on a 0–255 scale. All three modes were exercised on one device.
 
-For a closer match, start with the source material and normal data for ray hits. That also gives grouped proxies and vegetation stamps a common shading representation. Independent work remains on the skeleton merge schedule and the GPU instance allocator.
+## Secondary rays through trees
+
+On 21 December 2026 the alternate renderer gained surface data for reflection and diffuse bounce hits. Enable textures and **True colour at bounce hits**. The lighting pass reads these data only for a committed surface. Sun blockers and shadow visibility still use the existing coverage tests. All modes also clear a mistaken self-illumination flag on vegetation and rocks so their reflections respond to scene lighting.
+
+For the mesh levels, [the scene binding](../../src/engine/vk_engine/render/partitioned_scene.h) exposes the existing vegetation vertex and index buffers. The material record identifies the first vertex and the first traced solid triangle after omitted roots. [The shader](../../shaders/forest_hit.glsl) reads the material ID to separate solid leaf blades from bark. Traced branch tubes use the [same ring coordinates](../../shaders/forest_material.glsl) as the raster vertex shader. Unmapped wood keeps a projected texture. The tag also identifies mixed shapes and leaf-only wind groups, so each uses its own geometry index for the atlas. Leaf cards use the original triangle parity, photo, species tint and season. The texture sample stays inside the tile at coarser mip levels. This works in both modes 1 and 2.
+
+For the last hardware level the three projections share the exact coverage decisions in [the opacity bake](../../src/engine/forest_proxy.h). Each covered microtriangle stores one word with 15 bits of sRGB, a leaf bit and two 8-bit components of an octahedral normal. Each group of 32 adds a mask and the offset of its first sample. The [shared CPU and shader index](../../shaders/forest_surface_index.glsl) turns hit barycentrics into a row and triangle. Counting earlier set bits in its mask finds the sample. The shader transforms the normal with the inverse transpose and faces it towards the ray. Only leaf samples take on autumn colours. Missing samples and allocation failures keep the per-instance colour.
+
+The [tests](../../tests/test_veg_lod.cpp) visit every microtriangle centre at four subdivision levels up to level 9 and check edge coordinates. They also compare opacity, sparse offsets, colour, material and packed normal bytes across all six triangles of a synthetic tree. Use `VIBE_LOG_TLAS=1` to see the mesh and proxy instance counts. These counters measure scene entries.
+
+### Secondary ray checks
+
+The 31 procedural tree models shared 454,500 covered samples over 3,047,424 microtriangles. The packed buffer used 2,579,872 bytes (2.46 MiB), including the header and masks. A dense buffer with the same four-byte samples would use 11.63 MiB. This comparison concerns the new surface data alone. The traversal masks and acceleration structures have their own storage.
+
+The same branch and needle views as above ran at 1280 × 720 with the four advanced bits active on the same device. The medians below use the last six reports with the landscape pipeline ready. Each pair kept the camera, season, time of day and wind clock fixed.
+
+| View | Mesh and proxy counts | Deferred lighting before / after (ms) | GPU pass sum before / after (ms) |
+| --- | ---: | ---: | ---: |
+| Branch fork | 5,432 / 865 | 1.135 / 1.145 | 7.615 / 7.610 |
+| Pine needles | 5,572 / 606 | 1.600 / 1.625 | 9.745 / 9.860 |
+
+The change is subtle under direct daylight. The mean absolute pixel differences were 0.323 and 0.128 levels on a 0–255 scale. These paired samples do not establish a general performance change.
+
+A separate autumn run used `VIBE_VEG_FORCE_LOD=3`, `VIBE_CHECK_TLAS=1` and synchronization validation. It submitted 2,236 clustered proxy instances and finished without synchronization errors or device loss. Mode 2 at the branch fork reported 6,297 mesh instances and zero proxies. These are local runs on one GPU.
+
+Further work includes the source-mesh bake for proxy UVs and separate occlusion, grouped proxies, vegetation stamps, skeleton merging and a GPU instance allocator.
 
 ## Reference and scope
 

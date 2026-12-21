@@ -269,7 +269,7 @@ void VulkanEngine::init_rt() {
     if (ptlas::active()) {
         tlas_last_built_slot_ = -1;
         tlas_publish_pending_ = false;
-        ptlas::scene.bind(device_, allocator_, VK_NULL_HANDLE);
+        ptlas::scene.bind(device_, allocator_, VK_NULL_HANDLE, veg_mesh_);
         rt_initialized_ = true;
         return;
     }
@@ -328,7 +328,7 @@ void VulkanEngine::init_rt() {
     aci_tlas.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
     vk_check(g_rt.create_as(device_, &aci_tlas, nullptr, &tlas_),
              "vkCreateAccelerationStructureKHR tlas");
-    ptlas::scene.bind(device_, allocator_, tlas_);
+    ptlas::scene.bind(device_, allocator_, tlas_, veg_mesh_);
     // Per-slot build targets (frames in flight). Same size as tlas_ so a
     // CLONE copy into tlas_ is always legal.
     for (uint32_t s = 0; s < kFrameOverlap; ++s) {

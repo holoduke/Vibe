@@ -132,6 +132,9 @@ bool any_hit(vec3 origin, vec3 dir, float t_max) {
 int  g_rq_inst = -1, g_rq_prim = 0;
 vec3 g_rq_ng = vec3(0.0);
 bool g_rq_ng_ok = false;
+#ifdef VIBE_FOREST_SURFACES
+#include "forest_hit.glsl"
+#endif
 
 // Closest-hit with t-value — used by the PCSS blocker search.
 bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t, out bool from_behind, bool surface) {
@@ -144,11 +147,15 @@ bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float o
             leaf_card_hit(rq)) rayQueryConfirmIntersectionEXT(rq);
     }
     g_rq_inst = -1; g_rq_ng_ok = false;
+#ifdef VIBE_FOREST_SURFACES
+    forest_hit = vec4(-1.0);
+#endif
     if (rayQueryGetIntersectionTypeEXT(rq, true) ==
         gl_RayQueryCommittedIntersectionTriangleEXT) {
         out_t = rayQueryGetIntersectionTEXT(rq, true);
         from_behind = !rayQueryGetIntersectionFrontFaceEXT(rq, true);
-        g_rq_body = out_t < 0.30 && rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) == kBodyRayTag;
+        uint tag = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true);
+        g_rq_body = out_t < 0.30 && tag == kBodyRayTag;
         // The sun blocker search needs distance and near self-hit rejection only.
         // Leave GI/reflections to fetch material IDs and triangle positions.
         if (!surface) return true;
@@ -168,6 +175,9 @@ bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float o
                 g_rq_ng_ok = true;
             }
         }
+#endif
+#ifdef VIBE_FOREST_SURFACES
+        if (tag>=kTreeRayTag && (scene.lp_flags.x & 8)!=0) forest_read_hit(rq,tag,dir,out_t);
 #endif
         return true;
     }
