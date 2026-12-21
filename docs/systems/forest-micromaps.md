@@ -8,7 +8,7 @@ The engine selects one renderer when it creates the graphics device. The switch 
 
 After upload, the engine releases the CPU leaf sheet before preparing other materials and releases the tree colour atlas before uploading the normal atlas. For the island's 4096 × 2048 and 4608 × 4608 RGBA8 images, this shortens the lifetime of 32 MiB and 81 MiB of temporary data respectively.
 
-Classic is the default. Enhanced adds progressive branch detail, distance-based motion and hardware leaf masks where supported. The first switch from an untuned Classic profile requests all four [advanced options](#advanced-forest-options). Open **Advanced forest options** to tune them. Returning to Classic keeps those choices for the next switch, even when you turned all four off. Density, draw distance and graphics presets remain independent.
+New profiles and profiles without a saved renderer start with **Enhanced (OMMLOD)**. It adds progressive branch detail, distance-based motion and hardware leaf masks where supported. [The defaults](../../src/engine/forest_renderer.h) request all four [advanced options](#advanced-forest-options), as does the first switch from an untuned Classic profile. Open **Advanced forest options** to tune them. Returning to Classic keeps those choices for the next switch, even when you turned all four off. Density, draw distance and graphics presets remain independent.
 
 Existing profiles retain their `forest_omm` and `forest_advanced` settings. The `forest_configured` flag distinguishes a deliberately empty option set from an old Classic profile with zeroes. The [selector](../../src/engine/vk_engine/ui/forest_settings.h) compares the saved choice with the options requested at startup, so hardware fallback does not trigger a restart prompt.
 
@@ -44,7 +44,7 @@ Two ground-level views on the same RTX 4080 at 1280 × 720, summer at 14:00, ren
 | 139.4, −3.2 | Classic | 1.32 | 1.375 | 9.515 |
 | 139.4, −3.2 | Motion and masks | 1.31 | 1.300 | 9.225 |
 
-These views took 2.2% and 3.0% less GPU time respectively. One additional ground-level comparison using the motion-only override showed little change. The forest stays opt-in. Repeat on other hardware and at higher resolutions before considering a default change.
+These views took 2.2% and 3.0% less GPU time respectively. One additional ground-level comparison using the motion-only override showed little change. These measurements cover only the tested hardware, resolution and views.
 
 The game reported 227,870 placements including streaming slots. The 16 shared leaf masks ruled out 132,494 of 262,144 microtriangles before shader testing. Another 186 masks covered 31 whole-tree variants whose last ray level previously contained 42,607 triangles in total. These counts refer to the reusable model set. There were 169 other masked shapes. The 280 tree ray structures used 75.55 MiB before compaction and 41.21 MiB after it on classic. The alternative used 93.28 MiB and 36.22 MiB respectively, plus a resident 831,744-byte map and about 0.87 MiB for motion. Startup needs additional headroom.
 

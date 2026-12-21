@@ -36,8 +36,12 @@
 TEST_CASE("forest selection keeps the running renderer separate from the next launch", "[veglod]") {
     using Forest = vibe::ForestRendererSettings;
     Forest choice;
+    CHECK(choice.enhanced);
+    CHECK(choice.options == Forest::all);
+    CHECK_FALSE(choice.needs_restart(true, Forest::all));
     choice.select(false);
-    CHECK_FALSE(choice.configured);
+    CHECK(choice.configured);
+    CHECK_FALSE(choice.enhanced);
     CHECK_FALSE(choice.needs_restart(false, 0));
     choice.select(true);
     CHECK(choice.enhanced);

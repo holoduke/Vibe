@@ -155,7 +155,7 @@ the far turf fades in from 58.5 m using the same smooth curve as the near turf f
 
 ## Forest micromaps and motion
 
-The optional [second forest renderer](forest-micromaps.md) shares this placement, culling and streaming path. It adds hardware leaf cutouts, distant ray silhouettes and motion detail selection.
+The default [Enhanced renderer](forest-micromaps.md#selecting-a-forest-renderer) shares this placement, culling and streaming path. It adds hardware leaf cutouts, distant ray silhouettes and motion detail selection.
 
 ## Forest mesh culling
 

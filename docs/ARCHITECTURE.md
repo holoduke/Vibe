@@ -18,7 +18,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-21. [Tree geometry transitions](systems/forest-micromaps.md#tree-geometry-transitions) covers the root and branch fades, overlapping billboards and GPU checks.
 - 2026-12-21. [GPU forest scene updates](systems/forest-micromaps.md#gpu-forest-scene-updates) covers partition assignment, incremental ray edits, fallback and validation.
 - 2026-12-21. [Distant forest shading](systems/forest-micromaps.md#distant-forest-shading) covers crown coverage, terrain filtering and isolated GPU measurements.
-- 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers the restart confirmation, saved renderer choice and which forest resources load at startup.
+- 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers the Enhanced default, saved choices, restart confirmation and resources loaded at startup.
 - 2026-12-21. [High clouds and valley mist](systems/rendering.md#high-clouds-and-valley-mist) covers the strands in the ice layer, the wind shared with the water and the clear view near the driver.
 
 - 2026-12-21. [Columnar basalt on Bruna](systems/terrain.md#columnar-basalt-on-bruna) describes the cooling joints, broken ledges and fallen pieces exposed along the old flows.

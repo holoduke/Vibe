@@ -7,8 +7,8 @@ struct ForestRendererSettings {
     static constexpr int partitions = 1, clusters = 2, ground = 4, shadows = 8;
     static constexpr int all = partitions | clusters | ground | shadows;
 
-    bool enhanced = false;
-    int options = 0;
+    bool enhanced = true;
+    int options = all;
     bool configured = false;
 
     void select(bool use_enhanced) {
