@@ -2,6 +2,33 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Bruna descent
+
+The car carries a 2 m collision grid that moves as it drives. A grid edge
+can present a different slope to the chassis and the tyres. On Mount Bruna
+both now read the pavement height and grade from the same survey used to
+draw the pass. The suspension follows this surface along its travel axis.
+Paved contacts skip soil ruts.
+
+This correction applies only to the car's own ground grid on the home map,
+within the paved width and 20 cm of the full-weight survey. The slope is
+measured across 32 cm. Steep banks, obstacles, other vehicles and ground
+away from the pavement keep their normal collision response.
+
+The `[bruna_drive]` test coasts the estate and SUV into the bend at
+188 km/h. It replaces the ground grid during the approach, compares a
+smooth grid with a synthetic 14 cm ridge and checks that a separate solid
+barrier at the same spot still stops each car.
+
+For a downhill replay use `VIBE_TEST_CAR=9 VIBE_TEST_JEEP=1,9` with
+`VIBE_TEST_DRIVE=road:bruna:24:3071:2924 VIBE_NO_NPC=1`. A lower end
+station selects the descent. The end station is exclusive. The test driver
+holds the brake at the end so the log includes the largest change in
+vertical speed. If a car suddenly launches on the pass, look for
+`[bruna] takeoff` in the local game log. It records the car's position,
+velocities before and after the step and the fastest closing contact
+when one is available.
+
 ## Finding the cars
 
 In single player open **Location** and choose **Northbank Circuit**. You

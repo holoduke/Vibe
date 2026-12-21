@@ -5,6 +5,8 @@
 // cage is built from the body as the game builds it); else a box of a saloon's size.
 #include "engine/cage_car.h"
 #include "engine/road_rock.h"
+#include "engine/volcano.h"
+#include "engine/vehicle_ground_patch.h"
 #include "engine/northbank_cars.h"
 #include "engine/northbank.h"
 #include "engine/ramp_wall.h"
@@ -4950,6 +4952,77 @@ static void load_car_boxes(const std::string& kind,std::vector<PhysicsWorld::Sta
     while (read("\"center\"",box.center) && read("\"half_extents\"",box.half_extents))
         boxes.push_back(box);
     REQUIRE_FALSE(boxes.empty());
+}
+
+TEST_CASE("Bruna descent keeps the tyres and chassis on the surveyed asphalt across patch changes","[bruna_drive][volcano]") {
+    const std::string kind=GENERATE("suv","estate");
+    const Kind spec{kind.c_str(),"car.json",1700.f};
+    const auto model=build(kind.c_str(),1,&spec);
+    REQUIRE(model.real);
+    auto d=model.p.d;
+    d.cage=true;
+    d.cage_nodes=model.p.nodes;
+    d.cage_beams=model.p.beams;
+    load_car_boxes(kind,d.boxes);
+
+    // From 96 stations below the summit, coast across the bend at 188 km/h.
+    const auto& road=volcano::route();
+    REQUIRE(road.size()>103);
+    const auto start=road[road.size()-96],end=road[road.size()-103];
+    const auto forward=glm::normalize(end-start);
+    PhysicsWorld world;
+    world.vehicle_create(d);
+    REQUIRE(world.vehicle_is_cage());
+    auto install=[&](glm::vec3 centre,bool ridge) {
+        using namespace vehicle_ground;
+        const auto origin=glm::round(glm::vec2(centre.x,centre.z)/16.f)*16.f-half_extent;
+        std::vector<float> grid(samples*samples);
+        for (int j=0;j<samples;++j) for (int i=0;i<samples;++i) {
+            const auto p=origin+spacing*glm::vec2(i,j);
+            float h=volcano::sample(p.x,p.y).height;
+            // Deliberately give the incoming coarse grid a narrow raised seam.
+            // There is no such step in the survey and no obstacle at this point.
+            if (ridge && std::abs(glm::dot(glm::vec3(p.x,h,p.y)-start,forward)-39.f)<1.4f) h+=.14f;
+            grid[j*samples+i]=h;
+        }
+        world.vehicle_set_ground(std::move(grid),samples,origin,spacing);
+    };
+    auto descend=[&](bool ridge,bool barrier) {
+        install(start,false);
+        world.vehicle_teleport(start+glm::vec3(0,.05f,0),std::atan2(-forward.x,-forward.z));
+        for (int i=0;i<90;++i) world.step(kDt);
+        PhysicsWorld::VehicleState s;
+        REQUIRE(world.vehicle_state(s));
+        world.vehicle_push(d.mass*(52.33f*forward-s.velocity));
+        float peak=0.f;
+        for (int i=0;i<120;++i) {
+            if (i==65) install(end,ridge);
+            const float vy=s.velocity.y;
+            world.step(kDt);
+            REQUIRE(world.vehicle_state(s));
+            if (i>=65) peak=std::max(peak,std::abs(s.velocity.y-vy));
+        }
+        const float distance=glm::dot(glm::vec3(s.body[3])-start,forward);
+        if (barrier) {
+            CHECK(distance<40.f);
+            CHECK(glm::dot(s.velocity,forward)<20.f);
+        } else {
+            CHECK(distance>46.f);
+            CHECK(s.body[1].y>.96f);
+            CHECK(std::all_of(s.wheel_contact,s.wheel_contact+4,[](bool contact){return contact;}));
+        }
+        return peak;
+    };
+    const float smooth=descend(false,false),seam=descend(true,false);
+    CAPTURE(kind,smooth,seam);
+    CHECK(smooth<.35f);
+    CHECK(seam<smooth+.05f);
+
+    // At the same spot a real solid across the road must still stop the car.
+    const PhysicsWorld::OrientedBox wall{start+39.f*forward+glm::vec3(0,1,0),
+        {4.f,2.f,.4f},std::atan2(-forward.x,-forward.z)};
+    world.vehicle_set_obstacles(&wall,1);
+    descend(false,true);
 }
 
 TEST_CASE("Only loose rocks get a yielding crown and rounded outline","[roadrock]") {

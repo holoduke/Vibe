@@ -5,6 +5,8 @@
 #include "engine/cage_car.h"
 #include "engine/race_field.h"
 #include "engine/northbank_surface.h"
+#include "engine/volcano.h"
+#include "engine/globe.h"
 #include "engine/static_cells.h"
 #include "engine/cpu_prof.h"
 #include "engine/thread_prio.h"
@@ -2284,6 +2286,26 @@ struct PhysicsWorld::VehicleImpl {
     JPH::RefConst<JPH::Shape> cage_shape;
     double cage_ms = 0.0;
     struct CageWorld : cage_car::World {
+        // Only refine the car's own terrain patch. A separated hull can
+        // see an edge of the 2 m grid as a ramp. Use the same asphalt
+        // height and slope for its contact plane and the suspension rays.
+        static bool paved_support(glm::vec3 hit,float& height,glm::vec3& normal) {
+            if (northbank::support(hit,height,normal)) return true;
+            if (!globe::current().home) return false;
+            const auto s=volcano::sample(hit.x,hit.z);
+            if (s.road>=volcano::half_width || s.weight<1.f ||
+                std::abs(s.height-hit.y)>.20f) return false;
+
+            // Read the grade across a tyre footprint on the rendered survey.
+            constexpr float r=.16f;
+            const float dx=volcano::sample(hit.x-r,hit.z).height-volcano::sample(hit.x+r,hit.z).height;
+            const float dz=volcano::sample(hit.x,hit.z-r).height-volcano::sample(hit.x,hit.z+r).height;
+            if (dx*dx+dz*dz>r*r) return false; // a bank, outside road grades
+            height=s.height;
+            normal=glm::normalize(glm::vec3(dx,2*r,dz));
+            return true;
+        }
+
         PhysicsWorld::Impl* impl = nullptr;
         VehicleImpl* v = nullptr;
         float dt = 1.0f / 120.0f;
@@ -2485,7 +2507,7 @@ struct PhysicsWorld::VehicleImpl {
                 // keeping speculative contacts for landings and all rails.
                 if (r.mBodyID2==v->patch) {
                     float h;
-                    if (northbank::support({c.p.x,c.q.y,c.p.z},h,c.n)) {
+                    if (paved_support({c.p.x,c.q.y,c.p.z},h,c.n)) {
                         c.q={c.p.x,h,c.p.z};
                         c.depth=glm::dot(c.q-c.p,c.n);
                     }
@@ -2504,9 +2526,9 @@ struct PhysicsWorld::VehicleImpl {
             if (hit.mBodyID==v->patch && dir.y<-.5f) {
                 float h;
                 const glm::vec3 p=from+dir*t;
-                if (northbank::support(p,h,n)) {
-                    // Meet the tangent along the suspension ray. Concrete
-                    // carries no soil relief, even beside a gravel bed.
+                if (paved_support(p,h,n)) {
+                    // Meet the tangent along the suspension ray. Paved
+                    // surfaces carry no soil relief.
                     t+=(h-p.y)*n.y/glm::dot(dir,n);
                     return t>=0.f && t<=len;
                 }
@@ -3515,6 +3537,7 @@ void PhysicsWorld::cage_step(float dt) {
     if (!vehicle_ || !vehicle_->cage || vehicle_->body.IsInvalid()) return;
     const auto t0 = std::chrono::steady_clock::now();
     VehicleImpl::CageWorld w; w.impl = impl_.get(); w.v = vehicle_.get(); w.dt = dt;
+    const auto before_step=vehicle_->cage->velocity();
     if (!vehicle_->partners.empty()) {
         using Car=cage_car::Car;
         const size_t count=1+vehicle_->partners.size();
@@ -3682,6 +3705,20 @@ void PhysicsWorld::cage_step(float dt) {
     if (vehicle_->cage->asleep()) bi.SetPositionAndRotation(vehicle_->body, JPH::RVec3(P[3].x, P[3].y, P[3].z), JPH::Quat(q.x, q.y, q.z, q.w), JPH::EActivation::DontActivate);
     else bi.MoveKinematic(vehicle_->body, JPH::RVec3(P[3].x, P[3].y, P[3].z), JPH::Quat(q.x, q.y, q.z, q.w), dt);
     vehicle_->cage_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    // The once-a-second player log follows the chase camera and misses
+    // brief impacts. Record an abrupt takeoff at the actual car position.
+    const auto outgoing=vehicle_->cage->velocity();
+    if (outgoing.y>4.f && outgoing.y-before_step.y>3.f && globe::current().home &&
+        volcano::sample(P[3].x,P[3].z).road<volcano::half_width) {
+        const auto& hits=vehicle_->cage->hits();
+        log::infof("[bruna] takeoff at (%.2f %.2f %.2f) velocity (%.2f %.2f %.2f) to (%.2f %.2f %.2f), %zu hits",
+                   P[3].x,P[3].y,P[3].z,before_step.x,before_step.y,before_step.z,outgoing.x,outgoing.y,outgoing.z,hits.size());
+        if (!hits.empty()) {
+            const auto& h=*std::max_element(hits.begin(),hits.end(),[](const auto& a,const auto& b){return a.closing<b.closing;});
+            log::infof("[bruna] strongest approach %.2f m/s at (%.2f %.2f %.2f), normal (%.2f %.2f %.2f), other %u",
+                       h.closing,h.point.x,h.point.y,h.point.z,h.normal.x,h.normal.y,h.normal.z,h.other);
+        }
+    }
     if (static const bool lg = std::getenv("VIBE_LOG_CAGE") != nullptr; lg) {
         static int n = 0;
         if (++n % 120 == 0) {
