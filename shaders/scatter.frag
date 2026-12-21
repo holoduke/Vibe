@@ -376,6 +376,50 @@ void main() {
             }
             if (gfx.lsd_fade.z > 0.5) albedo = vec3(1.0, 0.0, 1.0);       // (VIBE_TEST_DEBRIS=1: where it lies)
         }
+        // Resting woodland debris. UV.x holds the part plus 0.4 times
+        // angular or cross-leaf position. Keep the shading in local space.
+        if (part>=41 && part<=47) {
+            float u=(vUv.x-float(part))*2.5;
+            float t=vUv.y;
+            float seed=fract(vRotSeed.y*0.39);
+            float wet=clamp(fract(scene.ripple_info.z)*1.1,0.0,1.0);
+            float mottling=0.5+0.25*sin(dot(vObj,vec3(19.0,47.0,23.0))+seed*33.0)
+                                +0.25*sin(dot(vObj,vec3(38.0,-29.0,43.0)));
+            if (part==41) {
+                vec2 uv=vec2(u,t*0.92)+vec2(seed,seed*2.7);
+                vec3 photo=texture(u_albedo[16],uv).rgb;
+                float grain=clamp(dot(photo,vec3(1.0,1.8,0.7)),0.32,1.72);
+                float moss=smoothstep(0.47,0.75,mottling+0.18*wet)*smoothstep(0.12,0.85,N.y);
+                albedo=mix(vColor,vec3(0.092,0.129,0.025),moss)*grain;
+            } else if (part==42) {
+                float rings=t*87.0+2.6*mottling;
+                float grain=1.0+0.14*cos(rings)*(1.0-smoothstep(0.4,2.4,fwidth(rings)));
+                float split=smoothstep(0.94,1.0,sin(u*44.0+seed*3.1))*smoothstep(0.42,0.89,t);
+                albedo=mix(vec3(0.31,0.16,0.069),vec3(0.48,0.31,0.15),mottling)
+                      *grain*(1.0-0.65*split)*(1.0-0.65*smoothstep(0.86,1.0,t));
+            } else if (part==43) {
+                // Concentric bands and chalky lip of a bracket fungus.
+                float band=0.5+0.5*sin(29.0*t+2.0*mottling);
+                albedo=mix(vec3(0.67,0.51,0.29),mix(vec3(0.17,0.064,0.018),vec3(0.34,0.17,0.048),band),smoothstep(0.04,0.27,t));
+            } else if (part==44) {
+                albedo=vec3(0.51,0.38,0.222)*(0.77+0.23*mottling);
+            } else if (part==45) {
+                vec3 cap=mix(vec3(0.24,0.079,0.028),vec3(0.51,0.195,0.034),seed);
+                albedo=mix(vec3(0.56,0.38,0.18),cap,smoothstep(0.02,0.26,t))*(0.78+0.34*mottling);
+            } else if (part==46) {
+                float tone=fract(floor(t*0.5)*0.63+seed);
+                float mid=1.0-smoothstep(0.0,0.048,abs(u-0.5));
+                float veins=smoothstep(0.91,1.0,cos((t-abs(u-0.5)*0.41)*37.7));
+                albedo=vColor*mix(vec3(0.56,0.47,0.4),vec3(1.62,1.47,0.83),tone)
+                    *(0.87+0.26*mottling+0.25*mid+0.093*veins);
+            } else {
+                vec3 speckle=texture(u_albedo[16],vObj.xz*2.7+seed).rgb;
+                float tips=clamp(0.63*mottling+1.86*speckle.g-0.15,0.0,1.0);
+                albedo=mix(vec3(0.033,0.046,0.011),vec3(0.176,0.216,0.038),tips)
+                      *mix(0.58,1.05,smoothstep(0.0,0.7,t));
+            }
+            albedo*=mix(0.54,1.0,smoothstep(-0.02,0.117,vObj.y))*(1.0-0.29*wet);
+        }
         if (part >= 31 && part <= 35) {
             // THE SEA'S LIFE (sea_life.glsl; meshes scatter_sea_meshes.inl). t: along the blade / frond.
             float t = clamp(vUv.y, 0.0, 1.0);
@@ -753,6 +797,7 @@ void main() {
     else if (part == 30) rough = 0.9;
     else if (part == 33) rough = 0.22;
     else if (part == 34) rough = 0.75;
+    else if (part>=41 && part<=47) rough=mix(part==45 ? 0.48 : 0.89,0.39,fract(scene.ripple_info.z));
     if (!plant) rough = mix(clamp(rough * stone_rough, 0.05, 1.0), 1.0, stone_acc);
     if (carpet) rough = c_rough;
     // (stoneblend: the debris' pebbles, grit and stones and the kit's stones and scree wet in the rain as the ground and the

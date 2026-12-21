@@ -1,3 +1,5 @@
+#include "engine/forest_floor.h"
+#include "../shaders/forest_floor.glsl"
 #include "engine/plant_lists.h"
 #include "../shaders/plant_lists.glsl"
 
@@ -37,4 +39,61 @@ TEST_CASE("plant lists: the command buffer's layout", "[plants][plant_lists]") {
     STATIC_CHECK(PL_CAP0 == PL_DRAWS * 5);                  // (the rooms right after the indirect commands)
     STATIC_CHECK(PL_MISS0 == PL_CAP0 + PL_DRAWS);
     STATIC_CHECK(PL_WORDS == PL_MISS0 + PL_DRAWS);
+}
+
+TEST_CASE("Woodland ground objects keep their material boundaries and fit the culling spheres", "[plants][plant_lists]") {
+    using namespace vibe;
+    STATIC_CHECK(PL_DRAWS == (PL_FLOOR_FIRST + PL_FLOOR_COUNT)*3+8);
+    for (int kind=0;kind<PL_FLOOR_COUNT;++kind) {
+        size_t previous=10000;
+        for (int lod=0;lod<3;++lod) {
+            CAPTURE(kind,lod);
+            std::vector<Vertex> v;
+            std::vector<uint32_t> ix;
+            forest_floor::build(v,ix,kind,lod);
+            REQUIRE(!ix.empty());
+            REQUIRE(ix.size()%3==0);
+            CHECK(ix.size()<previous);
+            previous=ix.size();
+            float bottom=1, top=-1;
+            for (const auto& vert : v) {
+                bottom=std::min(bottom,vert.position.y);
+                top=std::max(top,vert.position.y);
+                REQUIRE(glm::length(vert.position-glm::vec3(0,floor_centre(kind),0))<=floor_radius(kind));
+                REQUIRE(std::abs(glm::length(vert.normal)-1.f)<0.001f);
+                REQUIRE(vert.uv.x>=41.f);
+                REQUIRE(vert.uv.x<47.5f);
+            }
+            CHECK(bottom<0.035f);
+            CHECK(top>0.06f);
+            for (size_t t=0;t<ix.size();t+=3) {
+                for (int j=0;j<3;++j) REQUIRE(ix[t+j]<v.size());
+                const auto& a=v[ix[t]];
+                const auto& b=v[ix[t+1]];
+                const auto& c=v[ix[t+2]];
+                REQUIRE(int(a.uv.x)==int(b.uv.x));
+                REQUIRE(int(a.uv.x)==int(c.uv.x));
+                REQUIRE(glm::length(glm::cross(b.position-a.position,c.position-a.position))>1.e-9f);
+            }
+        }
+    }
+}
+
+
+TEST_CASE("Woodland placement respects canopy, trunk clearance and soil stability", "[plants][plant_lists]") {
+    auto pick=[](float cover,float root,float slope2,float bend,bool anchor) {
+        return floor_pick(cover,root,slope2,bend,1.f,0.f,false,anchor,0.02f,0.92f);
+    };
+    CHECK(pick(1,0,0,0,true)==0);
+    CHECK(pick(1,0,0,0,false)==-1);
+    CHECK(pick(0,0,0,0,true)==-1);
+    CHECK(pick(1,1,0,0,true)==-1);
+    CHECK(pick(1,0,0.4f,0,true)==-1);
+    CHECK(pick(1,0,0,0.4f,true)==-1);
+    CHECK(floor_pick(1,0,0,0,1,0,false,true,0.1f,0.4f)==1);
+    CHECK(floor_pick(1,0,0,0,1,0,false,false,0.94f,0.5f)==2);
+    CHECK(floor_pick(1,0,0,0,1,1,false,false,0.2f,0.6f)==3);
+    CHECK(floor_pick(1,0,0,0,1,0,false,false,0.2f,0.6f)==-1);
+    CHECK(floor_pick(1,0,0,0,1,1,true,false,0.2f,0.6f)==-1);
+    CHECK(floor_pick(1,0,0,0,1,0,false,false,0.2f,0.01f)==4);
 }

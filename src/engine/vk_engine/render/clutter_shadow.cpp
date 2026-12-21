@@ -354,6 +354,11 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             // The small debris (species 19..29 - 27..29 the sea's strand line -, ground_fx): small contact shadows, in the near map only.
             if (layer == 1 && rt_.ground_debris)
                 for (int sp = 19; sp <= 29; ++sp) draw_plants_gpu(cmd, sp);
+            // The broad shadows of fallen trunks and stumps also reach the outer map.
+            if (rt_.ground_debris && layer<=1) {
+                int count = layer==1 ? ScatterSet::kFloorKinds : 2;
+                for (int k=0; k<count; ++k) draw_plants_gpu(cmd, ScatterSet::kForestFloor+k);
+            }
             // THE WILD FLORA (species 0..14, 45..48, 2026-12-13): the flowers', ferns' and shrubs' shadows in the near map
             // (tuft_shadow.vert; the hand-placed ones in the same lists are drawn by the CPU cells above), not the coarsest level
             if (layer == 1 && pg_->flora_room > 0) {
@@ -427,4 +432,3 @@ void VulkanEngine::draw_skinned_shadows(VkCommandBuffer cmd, const glm::mat4& li
 }
 
 } // namespace vibe
-

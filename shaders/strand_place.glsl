@@ -1,10 +1,10 @@
 // Shoreside is outside the vertex shaders' fine height map. Carry the
 // placement pass's ground normal in the unused whole parts of green and
 // blue, leaving the instance layout and the fractional tint unchanged.
-bool strand_piece(float part, vec2 gb) {
+bool packed_ground_part(float part) {
     int id = int(part + 0.5);
-    // Part 30 also serves inland deadwood, with an unpacked tint.
-    return id == 28 || id == 29 || (id == 30 && gb.x > 1.0);
+    // Woodland debris uses the same slope frame for the visible and shadow mesh.
+    return (id>=28 && id<=30) || (id>=41 && id<=47);
 }
 vec2 strand_pack(vec2 gb, vec3 n) {
     return min(gb, vec2(0.99)) + round(n.xz * 512.0) + 512.0;

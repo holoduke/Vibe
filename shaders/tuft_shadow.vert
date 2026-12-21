@@ -64,7 +64,7 @@ void main() {
         float c = cos(inRotTint.x), s = sin(inRotTint.x);
         vec3 lp = inPos * -inPosScale.w;
         vec3 w = base + vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
-        if (strand_piece(inUv.x, inRotTint.zw)) {
+        if (packed_ground_part(inUv.x)) {
             vec3 up = strand_up(inRotTint.zw);
             w = base + strand_frame(up) * (w - base) + up * kStrandLift;
         }

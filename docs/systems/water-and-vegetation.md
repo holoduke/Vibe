@@ -10,6 +10,16 @@ The first 60 m retain the physical wave normals. [The water pass](../../shaders/
 
 The `[water]` tests check shared edges, negative coordinates, slope weights and repetition along both axes. On 2026-12-20 a separate GPU check compared the previous and current shading with the same simulated waves and an 8 m/s wind. Across a 2.8 km field, the correlation of slope vectors shifted by the old swell period fell from 0.93 and 0.92 on its two axes to 0.03 and 0.002. This measures the filtered wave fields in isolation. It excludes the sky, post-processing and frame time.
 
+## Woodland debris
+
+**Small debris on the ground** controls the [woodland meshes](../../src/engine/forest_floor.h) in both forest renderers. They are visual detail, without collision or gameplay state. Fallen logs, stumps, forked boughs, drifts of curled leaves and mushroom colonies use species 49–53. Each has three hand-built detail levels. The meshes share the existing bark texture. Their parts 41–47 distinguish bark, cut wood, shelf fungi, stems and gills, caps, leaves and moss in [the material shader](../../shaders/scatter.frag).
+
+[Placement](../../shaders/tuft_place.comp) uses the existing debris candidates. The island supplies crown cover, conifer cover and the trunk footprint. Outside it, the wild flora grid supplies forest density when available. The [selection rule](../../shaders/forest_floor.glsl) gives one candidate in each group of five a chance to become heavy wood. It tests canopy density, distance from roots, grade and changes in slope. The surrounding hard-ground test includes the size of the object. Smaller pieces gather in irregular pockets. Broadleaf litter and mushrooms become more common in autumn. Under island crowns the grass thins in these same pockets while the ground debris setting is on.
+
+All five use the existing packed ground normal for the mesh and its shadow. The nearby clutter shadow map draws all five and the wider map draws logs and stumps. Projected size selects the mesh, with the finest detail above a 47 pixel radius. Leaf drifts and mushrooms fade by 28 m. Larger objects follow the debris range of 55 m. The existing `VIBE_LOG_GRASS=1` report includes counts by type and detail level. The [plant list tests](../../tests/test_plant_lists.cpp) check the index ranges, nondegenerate triangles, materials, normals, culling bounds and placement decisions.
+
+On 21 December 2026 a matched 1280 × 720 view at (139.4, 39.55, −3.2), yaw −1.13, pitch −0.65 and 14:00 used the alternate forest renderer with all four advanced bits. The initial packed plant list grew from 12.1 to 13.0 MB. The median of the four reports after the first frame was 9.49 ms before and 9.565 ms after for the sum of GPU passes. Plant culling stayed at 0.58 ms. These are local samples from one camera.
+
 ## Woodland light and detail
 
 [Vegetation culling](../../shaders/veg_cull.comp) samples the two scales of woodland colour once per visible plant. Its mesh and baked image share the same [32-bit word](../../shaders/veg_draw.glsl). From low to high, it holds 10 bits of mesh detail, 9 bits of blend, 5 bits of thinning and 8 bits of colour variation. A fully hidden plant exits before packing. The [rock cluster path](../../shaders/cluster_cull.comp) writes full detail and leaves the other fields clear.
@@ -26,7 +36,7 @@ The [wet band](../../shaders/shore_wet.glsl) follows the local sea level and the
 
 At Shoreside the [pebble distribution](../../shaders/terrain_rm_pebbles.glsl) leaves scattered patches of shingle. The surface intersection, shadows and shading use the same densities. The [strand line](../../shaders/tuft_place.comp) uses the mean high-water mark to scatter clumps of wrack and occasional driftwood. Shells extend down the exposed beach.
 
-The [meshes](../../src/engine/scatter_debris_meshes.inl) use parts 28 through 30. The whole parts of the instance's green and blue channels [carry the ground normal](../../shaders/strand_place.glsl) to both the colour and shadow passes beyond the home height map. The fractional parts retain the tint. Inland deadwood shares part 30 and keeps its original unpacked colour. The [beach tests](../../tests/test_beach.cpp) check the ripple slopes against the height and the moisture gradient through the swash.
+The [meshes](../../src/engine/scatter_debris_meshes.inl) use parts 28 through 30. The whole parts of the instance's green and blue channels [carry the ground normal](../../shaders/strand_place.glsl) to both the colour and shadow passes beyond the home height map. The fractional parts retain the tint. Inland deadwood now has its own meshes and shares the normal encoding. The [beach tests](../../tests/test_beach.cpp) check the ripple slopes against the height and the moisture gradient through the swash.
 
 ## Breaking waves and foam drift
 
