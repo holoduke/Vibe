@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Road repair approaches](systems/places.md#road-repair-approaches) covers portable warnings, live map markers and how a crew gets through a queue.
 - 2026-12-21. [Island destinations and road signs](systems/interface-and-editor.md#island-destinations-and-road-signs) covers the Northbank race loop, new map symbols and distances on Bruna Pass.
 - 2026-12-21. [Forest mesh culling](systems/water-and-vegetation.md#forest-mesh-culling) covers moving branches and roots at screen edges, skipping offscreen crowns and four ground-level measurements.
 - 2026-12-21. [Distant object occlusion](systems/terrain.md#distant-object-occlusion) covers terrain between the 1.5 km near limit and distant landmarks, with cooling tower views for regression checks.
