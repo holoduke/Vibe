@@ -2,6 +2,26 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Overlapping sun shadows
+
+On mesh surfaces, a ray that grazes a nearby player or prop can still hit a
+building farther along the same path. Limiting visibility to four times the
+estimated blocker distance let sunlight through at the edge of a nearby
+silhouette. The shortest rays stopped at 20 m.
+
+[The shared lighting rules](../../shaders/lighting_budget.glsl) keep the
+camera-dependent search for shadow softness. The final visibility rays
+reach 200 m, extended for the tower, whether the estimate is fresh or
+reused. Opaque hits still terminate the ordinary visibility test. Forward,
+deferred and half-resolution mesh shadows use the same range.
+
+To check the overlap, set the manual sun to 14 degrees elevation and 70
+degrees yaw, with softness 0.008 and weather off. Use third person at
+West Court with `VIBE_TEST_VIEWS=127:1577,67.1,4113,-1.47,-.59/1589,67.1,4116,-1.47,-.59/1545,67.1,4115,-1.47,-.59`.
+The first two views should show uninterrupted shade in front of the player.
+The third should show a full shadow in sunlight. The `[lightvis]` tests
+cover the search and visibility distances.
+
 ## High clouds and valley mist
 
 [The cloud shader](../../shaders/clouds.comp) bends bands of ice into strands at three scales. The fine strands fade as the area covered by a pixel grows toward the horizon. Integer repeats on the moving cloud grid keep the pattern continuous when its coordinates wrap. The high layer uses six noise samples per eligible pixel and takes its light from the existing sun, moon and sky model. It works independently of ground fog.

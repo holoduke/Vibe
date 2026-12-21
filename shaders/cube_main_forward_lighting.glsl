@@ -129,14 +129,9 @@
         // Terrain receivers use the no-terrain variant so we don't get
         // false-hits from the BLAS terrain detail above the rasterised
         // LOD surface (the heightmap bake covers terrain self-shadow).
-        // P9: scale RT distances by view distance. Surfaces at ~10 m
-        // from the camera have visible occluders within ~30 m; firing
-        // 200 m blocker rays into thin air past that just burns BVH
-        // traversal. Cap blocker rays at 4× cam_dist (min 30 m for
-        // close-up); cap shadow rays at 4× avg blocker hit distance
-        // computed below.
         float towerReach = tower_sun_reach(origin, scene.sun_direction.xyz);
-        float kBlockerTMax = max(towerReach, clamp(cam_dist * 4.0, 30.0, 200.0));
+        float kBlockerTMax = mesh_blocker_reach(cam_dist, towerReach);
+        float kShadowTMax = mesh_sun_reach(towerReach);
         const int kBlockerSearch = 2;
         // Hoist the constant cone-width multiplier out of the per-iter
         // expression. base_softness is loop-invariant; kBlockerCone =
@@ -182,12 +177,6 @@
             //    very soft far away). The exponent comes from the
             //    shadow_curve slider in the menu.
             float avg_t = (hits > 0) ? (sum_t / float(hits)) : 50.0;
-            // P9: shadow rays only need to reach occluders that could
-            // contribute to the penumbra estimate — anything past 4×
-            // the average blocker hit can't possibly close the cone
-            // around this surface point. Capped to existing 200 m so
-            // we never extend the budget.
-            float kShadowTMax = max(towerReach, clamp(avg_t * 4.0, 20.0, 200.0));
             float t_norm = avg_t * 0.1;
             float curve_exp = mix(1.0, 3.0, clamp(scene.rt_params2.w, 0.0, 1.0));
             float scale = pow(max(t_norm, 0.0), curve_exp);

@@ -3,6 +3,18 @@
 
 // Pure budget rules shared by the tracing and resolving stages. Also compiled
 // in tests/test_light_vis_rule.cpp. The caller retains the user's lower cap.
+
+// Only the wide search for the penumbra can stop early. A visibility ray
+// grazing a nearby caster still has to see the building behind it. Hits
+// can terminate the ray as usual, including hits on the nearby caster.
+const float kMeshSunRange = 200.0f;
+float mesh_blocker_reach(float camera_distance, float tower_reach) {
+    return max(tower_reach, min(kMeshSunRange, max(30.0f, camera_distance * 4.0f)));
+}
+float mesh_sun_reach(float tower_reach) {
+    return max(tower_reach, kMeshSunRange);
+}
+
 int canopy_blockers(int n, float range) {
     return range > 40.0 ? min(n, range > 85.0 ? 1 : 2) : n;
 }

@@ -378,6 +378,26 @@ TEST_CASE("Canopy budgets preserve close detail and never raise requested sample
     CHECK(canopy_indirect(12, 35.f) == 2);
 }
 
+TEST_CASE("Sun samples grazing a player still reach the hall behind them", "[lightvis]") {
+    using namespace lighting_policy;
+    // At West Court a close camera sees turf, a player and a hall across
+    // the pitch. The wide search can hit the player or miss both casters.
+    const float search = mesh_blocker_reach(4.f, 0.f);
+    CHECK(search == 30.f);
+    const float reach = mesh_sun_reach(0.f);
+    for (float hall : {26.f, 45.f, 150.f}) {
+        for (bool hits_player : {false, true}) {
+            const float first_hit = hits_player ? 2.f : hall;
+            CHECK(first_hit <= reach);
+        }
+    }
+    CHECK(reach == 200.f);
+    CHECK(mesh_blocker_reach(25.f, 0.f) == 100.f);
+    CHECK(mesh_blocker_reach(95.f, 0.f) == reach);
+    CHECK(mesh_blocker_reach(4.f, 380.f) == 380.f);
+    CHECK(mesh_sun_reach(380.f) == 380.f);
+}
+
 TEST_CASE("Distant search reuse always alternates on the next visit to a traced pixel", "[lightvis]") {
     using namespace lighting_policy;
     for (int f = 0; f < 64; ++f)
