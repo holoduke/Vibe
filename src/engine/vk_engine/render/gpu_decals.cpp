@@ -155,42 +155,46 @@ void VulkanEngine::gpu_decals_shift(glm::dvec2 s) {
         S.rec[i].c.z -= float(s.y);
         S.changed[i] = ++g_seq;
     }
-    for (auto& [car, w] : S.tyre_last) for (glm::vec4& p : w) { p.x -= float(s.x); p.z -= float(s.y); }
+    for (auto& [car, w] : S.tyre_last) for (auto& stroke : w) {
+        const glm::vec3 shift(float(s.x), 0.f, float(s.y));
+        stroke.anchor -= shift;
+        stroke.tip -= shift;
+    }
 }
 
-// TYRE MARKS (jeep.cpp jeep_marks, every wheel of a simulated car every frame): where a tyre slides -
-// sideways past its grip, spinning, or locked under the brake (k: how hard, 0..1) - it lays a strip
-// of decals along its way, a piece every 0.35 m or more, each a little longer than its step so they
-// overlap. On a hard surface (the road, a slab) black rubber; on the open ground a fainter dark rut.
-void VulkanEngine::gpu_decal_tyre(const void* car, int wheel, glm::vec3 at, glm::vec3 half_across, glm::vec3 up, float k, bool hard) {
-    if (!gpu_decals_on() || wheel < 0 || wheel > 3) return;
-    GpuDecalState& S = *gd_state(gdec_);
-    if (S.tyre_last.size() > 64) S.tyre_last.clear();
-    auto& slot = S.tyre_last[car];
-    glm::vec4& last = slot[size_t(wheel)];
-    if (k < (hard ? 0.08f : 0.25f)) { last.w = 0.0f; return; }
-    if (last.w == 0.0f) { last = glm::vec4(at, 1.0f); return; }
-    const glm::vec3 d = at - glm::vec3(last);
-    const float len = glm::length(d);
-    if (len < 0.35f) return;
-    if (len > 3.0f) { last = glm::vec4(at, 1.0f); return; }       // (a jump: a new mark)
-    const glm::vec3 along = d / len;
-    const glm::vec3 across = glm::normalize(glm::cross(up, along) + glm::vec3(1e-6f)) * std::max(glm::length(half_across), 0.06f);
-    GpuDecalSpec s;
-    s.c = 0.5f * (at + glm::vec3(last));
-    s.ax = along * (0.5f * len + 0.12f);
-    s.ay = glm::normalize(up) * 0.28f;
-    s.az = across;
+template <class Spec>
+static void gd_tyre_spec(Spec& s, const tyre_mark::Segment& seg, int wheel, bool hard) {
+    s.c = seg.centre;
+    s.ax = seg.along;
+    s.ay = seg.normal * .28f;
+    s.az = seg.side;
     s.look = kLookTyre;
     s.flags = kAlbedo | kRough;
-    s.strength = std::min(1.0f, k * 1.25f) * (hard ? 0.9f : 0.45f);
-    s.ratio = 0.6f;
-    s.seed = float((wheel * 7 + int(S.added)) % 97) * 0.37f;
-    s.life = hard ? 240.0f : 120.0f;
-    s.fade_in = 0.05f;
-    s.fade_out = hard ? 60.0f : 40.0f;
+    if (!hard) s.flags |= kNormal;   // the raised sides of a rut
+    // gd_tyre uses the unused tint RGB for endpoint densities and lateral smear.
+    s.tint = glm::vec4(seg.start, seg.end, seg.sideways, 0.f);
+    s.ratio = hard ? .96f : .68f;   // bright lane paint is nearly flush with the road
+    s.seed = seg.station + float(wheel) * 13.37f;
+    s.life = hard ? 240.f : 120.f;
+    s.fade_in = seg.spot ? .32f : .025f;
+    s.fade_out = hard ? 60.f : 40.f;
+}
+
+// Each wheel has its own distance along the skid, independent of the decal ring.
+void VulkanEngine::gpu_decal_tyre(const void* car, int wheel, glm::vec3 at, glm::vec3 half_across, glm::vec3 up, float k, bool hard) {
+    if (!gpu_decals_on() || wheel < 0 || wheel > 3) return;
+    auto& tracks = gd_state(gdec_)->tyre_last;
+    auto it = tracks.find(car);
+    if (it == tracks.end()) {
+        if (k <= 0.f) return;
+        if (tracks.size() >= 64) tracks.clear();
+        it = tracks.try_emplace(car).first;
+    }
+    tyre_mark::Segment seg;
+    if (!it->second[size_t(wheel)].advance(at, half_across, up, k, hard, seg)) return;
+    GpuDecalSpec s;
+    gd_tyre_spec(s, seg, wheel, hard);
     gpu_decal_add(s);
-    last = glm::vec4(at, 1.0f);
 }
 
 void VulkanEngine::destroy_gpu_decals() {
@@ -316,17 +320,19 @@ static void gd_test_row(glm::vec3 eye, float yaw, Ground ground, Add add) {
     s.look = kLookHole; s.ax = rt * 0.09f; s.az = fw * 0.09f; s.ratio = 1.0f; add(s);
     // dried blood
     s = {}; s.c = at(5.0f, 0.0f); s.ax = rt * 0.45f; s.ay = up * 0.3f; s.az = fw * 0.38f; s.look = kLookBlood; s.flags = kAlbedo | kRough; s.ratio = 0.8f; s.seed = 1.7f; add(s);
-    // a skid: a curve of overlapping pieces, two tyres
-    for (int t = 0; t < 2; ++t)
-        for (int i = 0; i < 14; ++i) {
-            const float f0 = 3.5f + 0.45f * float(i), f1 = f0 + 0.45f;
-            const float side = 1.4f + 0.75f * float(t);
-            glm::vec3 a = at(f0, side + 0.5f * std::sin(f0 * 0.5f)), b = at(f1, side + 0.5f * std::sin(f1 * 0.5f));
-            const glm::vec3 d = b - a; const float len = glm::length(d);
-            s = {}; s.c = 0.5f * (a + b); s.ax = d / len * (0.5f * len + 0.12f); s.ay = up * 0.28f;
-            s.az = glm::normalize(glm::cross(up, d / len)) * 0.11f; s.look = kLookTyre; s.flags = kAlbedo | kRough; s.ratio = 0.6f; s.strength = 0.9f; s.seed = float(i);
+    // Exercise the same joins and tread coordinates as the cars.
+    for (int t = 0; t < 2; ++t) {
+        tyre_mark::Stroke stroke;
+        for (int i = 0; i <= 14; ++i) {
+            const float f = 3.5f + .45f * float(i);
+            const auto p = at(f, 1.4f + .75f * float(t) + .5f * std::sin(f * .5f));
+            tyre_mark::Segment seg;
+            if (!stroke.advance(p, rt * .11f, up, 1.f, true, seg)) continue;
+            s = {};
+            gd_tyre_spec(s, seg, t, true);
             add(s);
         }
+    }
     // crater earth
     s = {}; s.c = at(9.0f, -0.5f); s.ax = rt * 2.2f; s.ay = up * 1.2f; s.az = fw * 2.2f; s.look = kLookCrater; s.flags = kAlbedo | kRough | kNormal; s.ratio = 0.9f; s.seed = 4.2f; add(s);
     // a wet patch

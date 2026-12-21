@@ -14,6 +14,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/ramp_wall.h"
+#include "engine/road_rock.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
@@ -261,7 +262,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
         // (the static world by cell: only the vegetation's group is replaced - the bridges, buildings and a site stay)
         std::vector<PhysicsWorld::StaticBox> vb;
         vb.reserve(cols.size());
-        for (const auto& a : cols) vb.push_back({ (a.min + a.max) * 0.5f, (a.max - a.min) * 0.5f });
+        for (const auto& a : cols) vb.push_back(road_rock::collider(a));
         physics_->static_set_group(PhysicsWorld::kStaticVegetation, vb.data(), vb.size());
     } else if (physics_) {
         physics_->clear_static_box_compounds();

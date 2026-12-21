@@ -14,6 +14,11 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Traffic around a roadside recovery](systems/traffic-and-navigation.md#traffic-around-a-roadside-recovery) covers yielding, passing disabled cars and keeping room for a tow truck.
+- 2026-12-21. [Westvale Auto Salvage](systems/places.md#westvale-auto-salvage) covers recovery trucks delivering wrecks beside the dump and the separate impound for player cars.
+- 2026-12-21. [Southside Auto Repair](systems/vehicles.md#southside-auto-repair) covers the public garage on the South Highway, the marked bay and how service restores a driven car.
+- 2026-12-21. [Five road cars](systems/vehicles.md#five-road-cars) lists their locations, traffic classes, assets and Blender export command.
+- 2026-12-20. [Driver decisions in traffic and races](systems/traffic-and-navigation.md#driver-decisions-in-traffic-and-races) covers merging, queue spacing, passing a wreck and making room beside a ramp.
 - 2026-12-21. [Island destinations and road signs](systems/interface-and-editor.md#island-destinations-and-road-signs) covers the Northbank race loop, new map symbols and distances on Bruna Pass.
 - 2026-12-21. [Forest mesh culling](systems/water-and-vegetation.md#forest-mesh-culling) covers moving branches and roots at screen edges, skipping offscreen crowns and four ground-level measurements.
 - 2026-12-21. [Distant object occlusion](systems/terrain.md#distant-object-occlusion) covers terrain between the 1.5 km near limit and distant landmarks, with cooling tower views for regression checks.
@@ -37,6 +42,15 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
 - 2026-12-20. [Bruna Lookout](systems/terrain.md#bruna-lookout) covers the east hairpin, parking terrace, volcanic beds and tyre effects on the pass.
 
+- 2026-12-20. [Skid marks](systems/vehicles.md#skid-marks) covers tyre slip, burnout footprints, tread continuity and ruts on loose ground.
+- 2026-12-20. [Roadside rocks](systems/vehicles.md#roadside-rocks) describes rounded colliders, the response to low stones and the `roadrock` crossing tests.
+- 2026-12-20. [Suspension after damage](systems/vehicles.md#suspension-after-damage) covers coupled tyre and bump stop compression, rocking on a damaged tyre and the `wreckrest` checks.
+- 2026-12-20. [Suspension after damage](systems/vehicles.md#suspension-after-damage) covers tilted wheel contact, sidewall drag and steering with a broken tie rod.
+
+- 2026-12-20. [Head-on collisions between cars](systems/vehicles.md#head-on-collisions-between-cars) covers progressive rail collapse, the centre of pressure and offset impact replays.
+
+- 2026-12-20. [Engine overheating and repair](systems/vehicles.md#engine-overheating-and-repair) covers power recovery, oil pressure, pit warnings and saved mechanical wear.
+
 - 2026-12-20. [Engine bay and radiator damage](systems/vehicles.md#engine-bay-and-radiator-damage) covers off-centre impacts, coolant leaks and the first contact with a wall.
 
 - 2026-12-20. [Character motion blur](systems/rendering.md#character-motion-blur) covers sprinting limbs, their silhouettes and the background visible between them.
@@ -51,6 +65,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-20. [Suspension after damage](systems/vehicles.md#suspension-after-damage) covers rebound after failed dampers and the motion of a loose wheel.
 
+- 2026-12-20. [Vehicle impacts on structures](systems/crashes.md#vehicle-impacts-on-structures) covers wall marks, bending shelter frames and collisions with fallen structures.
 - 2026-12-20. [Breakable gates and roadside objects](systems/roads.md#breakable-gates-and-roadside-objects) covers boom impacts, split boards, bent cones and dented drums.
 
 - 2026-12-20. [Fleet damage](systems/vehicles.md#fleet-damage) covers tyre contact, engine location and damage marks on tall and long bodies.

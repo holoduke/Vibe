@@ -1,4 +1,5 @@
 #include "engine/physics_world.h"
+#include "engine/road_rock.h"
 #include "engine/car_reconcile.h"
 #include "engine/crash_budget.h"
 #include "engine/cage_car.h"
@@ -522,6 +523,7 @@ void PhysicsWorld::mesh_pieces_build_async(std::vector<std::vector<glm::vec3>> p
                 tl.push_back(JPH::Triangle(JPH::Float3(t[k].x, t[k].y, t[k].z), JPH::Float3(t[k + 1].x, t[k + 1].y, t[k + 1].z),
                                            JPH::Float3(t[k + 2].x, t[k + 2].y, t[k + 2].z)));
             JPH::MeshShapeSettings ms(tl);
+            ms.mUserData=road_rock::shapeTag;
             ms.mActiveEdgeCosThresholdAngle = 0.996195f;      // (5 degrees: no snagging on the seams of a smooth rock)
             JPH::ShapeSettings::ShapeResult sr = ms.Create();
             if (sr.HasError()) { log::errorf("[jolt] mesh piece %zu: %s", i, sr.GetError().c_str()); std::lock_guard<std::mutex> lk(impl_->mesh_mutex); impl_->mesh_ready[i] = 2; continue; }
@@ -871,8 +873,18 @@ JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::scell_shape(const std::vector<Stat
         if (!tri_shape) return nullptr;
         return new JPH::RotatedTranslatedShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), tri_shape);
     }
-    auto box = [](const StaticBox& b) {
+    auto box = [](const StaticBox& b) -> JPH::Shape* {
         const glm::vec3 he = b.half_extents;
+        if (b.profile!=StaticBox::Profile::Box) {
+            JPH::Shape* shape;
+            // Tall boulders need a solid flank at bumper level. A
+            // hemispherical shoulder can lift a truck over the stone.
+            if (b.profile==StaticBox::Profile::RockFlank)
+                shape=new JPH::CylinderShape(he.y,he.x,.38f*std::min(he.x,he.y));
+            else shape=new JPH::SphereShape(he.x);
+            shape->SetUserData(road_rock::shapeTag);
+            return shape;
+        }
         return new JPH::BoxShape(JPH::Vec3(he.x, he.y, he.z), calc_box_convex_radius(std::min({ he.x, he.y, he.z })));
     };
     auto turn = [](const StaticMesh& m) { return JPH::Quat::sRotation(JPH::Vec3::sAxisY(), m.yaw) * JPH::Quat::sRotation(JPH::Vec3::sAxisX(), m.tilt); };
@@ -980,7 +992,7 @@ void PhysicsWorld::static_set_group(int group, const StaticBox* boxes, size_t co
     }
     auto same = [](const auto& a, const auto& b) {
         return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const StaticBox& l, const StaticBox& r) {
-            return l.center == r.center && l.half_extents == r.half_extents;
+            return l.center == r.center && l.half_extents == r.half_extents && l.profile == r.profile;
         });
     };
     I.replace_group(0, I.box_keys[group], fresh, [group](Impl::SCell& c) -> auto& { return c.g[group]; }, same);
@@ -2384,6 +2396,15 @@ struct PhysicsWorld::VehicleImpl {
                     const JPH::Body& b = lock.GetBody();
                     JPH::SubShapeID rem;
                     const JPH::Shape* leaf = b.GetShape()->GetLeafShape(r.mSubShapeID2, rem);
+                    if (leaf && leaf->GetUserData()==road_rock::shapeTag &&
+                        (leaf->GetSubType()!=JPH::EShapeSubType::Mesh || std::abs(n.GetY())<.65f)) {
+                        // A glancing scrape follows the curved flank.
+                        // Keep the normal impulse for square impacts.
+                        c.ground=n.GetY()>.65f;
+                        c.friction=.14f;
+                        c.post=0.f;
+                        return true;
+                    }
                     if (leaf && leaf->GetSubType()==JPH::EShapeSubType::Mesh &&
                         r.mShape2Face.size()==3 && std::abs(n.GetY())<.4f && r.mBodyID2!=v->patch) {
                         // The side of a concrete parapet is a load-bearing
@@ -3370,7 +3391,7 @@ void PhysicsWorld::vehicle_take_contacts(std::vector<VehicleContact>& out,PeerDa
             V.peer_damage={};
         }
         for (const cage_car::Hit& h : V.cage->hits()) {
-            VehicleContact c; c.point = h.point; c.normal = h.normal; c.closing = h.closing; c.slide = h.slide; c.fresh = h.fresh; c.other_car = h.other;
+            VehicleContact c; c.point = h.point; c.normal = h.normal; c.closing = h.closing; c.slide = h.slide; c.fresh = h.fresh; c.other_car = h.other; c.material = h.material;
             out.push_back(c);
         }
         V.cage->hits().clear();

@@ -12,7 +12,7 @@ using namespace vibe;
 
 namespace {
 // A yard west of a straight road that runs north-south at x = 100; the drop 1000 m down it.
-void hole_site(npc::Quarry& q, npc::VehicleSpace& space) {
+void hole_site(npc::Quarry& q, npc::VehicleSpace& space, bool bend = false) {
     npc::QuarrySite s;
     s.in = { glm::vec3(101.9f, 0.0f, 40.0f), glm::vec3(60.0f, 0.0f, 40.0f), glm::vec3(20.0f, 0.0f, 40.0f) };
     s.out = { glm::vec3(20.0f, 0.0f, 40.0f), glm::vec3(20.0f, 0.0f, 20.0f) };
@@ -21,7 +21,10 @@ void hole_site(npc::Quarry& q, npc::VehicleSpace& space) {
     s.drops = { glm::vec3(100.0f, 0.0f, 1000.0f) };
     REQUIRE(q.set_site(s));
     std::vector<npc::RoadGraph::LineIn> lines(1);
-    for (float z = -100.0f; z <= 1200.0f; z += 25.0f) lines[0].pts.push_back(glm::vec3(100.0f, 0.0f, z));
+    for (float z = -100.f; z <= 1200.f; z += 25.f) {
+        const float dx = bend ? std::clamp(.5f * std::min(z - 550.f, 850.f - z), 0.f, 30.f) : 0.f;
+        lines[0].pts.push_back({100.f + dx, 0.f, z});
+    }
     lines[0].lane = 1.9f; lines[0].half_w = 5.5f;
     q.set_roads(lines);
     q.set_space(&space);
@@ -96,6 +99,74 @@ TEST_CASE("A blocked tipper clears the road after five minutes even with a playe
     CHECK(stopped<=3020);
     CHECK(cleared);
     CHECK(returned);
+}
+
+TEST_CASE("A loaded tipper steers around a disabled car on a clear road", "[quarry][drivingai]") {
+    npc::VehicleSpace space;
+    npc::Quarry q;
+    hole_site(q,space);
+    const glm::vec3 wreck(98.1f,0.f,500.f);
+    space.set_eyes({wreck},{glm::vec2(0)});
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Commute,2),wreck,0.f,2.4f,1.f,0.f,npc::kVsParked));
+    const auto r=run(q,wreck,220.f,false);
+    INFO(q.describe());
+    INFO("Max sideways rear axle speed at (" << r.slide_x << ", " << r.slide_z << ")");
+    CHECK(r.beyond);
+    CHECK(r.nearest>2.1f);
+    CHECK(r.slide<.3f);
+    CHECK(q.loads_out()>=1);
+}
+
+TEST_CASE("A tipper accounts for a driver coming around the next bend", "[quarry][drivingai]") {
+    npc::VehicleSpace space;
+    npc::Quarry q;
+    hole_site(q,space,true);
+    const glm::vec3 wreck(98.1f,0.f,500.f);
+    space.set_eyes({wreck},{glm::vec2(0)});
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Commute,2),wreck,0.f,2.4f,1.f,0.f,npc::kVsParked));
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,4),{94.5f,0.f,500.f},0.f,2.4f,1.f));
+    // Its current heading misses the wreck by 34 m. Following the bend
+    // puts it in the lane the truck would need to borrow.
+    const auto car=npc::vs_key(npc::VSys::Traffic,3);
+    space.put(npc::vs_box(car,{131.9f,0.f,675.f},0.f,2.4f,1.f,14.f));
+    const auto wait=run(q,wreck,150.f,false);
+    INFO(q.describe());
+    CHECK_FALSE(wait.beyond);
+    CHECK(wait.nearest>15.f);
+    CHECK(wait.nearest<25.f);
+    space.drop(car);
+    const auto go=run(q,wreck,100.f,false);
+    INFO(q.describe());
+    CHECK(go.beyond);
+}
+
+TEST_CASE("A tipper keeps its lane behind a queue or when the way past a wreck is blocked", "[quarry][drivingai]") {
+    npc::VehicleSpace space;
+    npc::Quarry q;
+    hole_site(q,space);
+    const glm::vec3 at(98.1f,0.f,500.f);
+    space.set_eyes({at},{glm::vec2(0)});
+    const auto car=npc::vs_key(npc::VSys::Commute,2);
+    bool blocked=false;
+    SECTION("A driver waiting in a queue is not an abandoned vehicle") {}
+    SECTION("Leave space for recovery when both sides are blocked") {
+        blocked=true;
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,3),{101.9f,0.f,500.f},0.f,2.4f,1.f));
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,4),{94.5f,0.f,500.f},0.f,2.4f,1.f));
+    }
+    SECTION("Allow for closing traffic during the slow swing into the other lane") {
+        blocked=true;
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,3),{101.9f,0.f,680.f},0.f,2.4f,1.f,14.f));
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,4),{94.5f,0.f,500.f},0.f,2.4f,1.f));
+    }
+    space.put(npc::vs_box(car,at,0.f,2.4f,1.f,0.f,blocked?npc::kVsParked:0));
+    const auto r=run(q,at,150.f,false);
+    INFO(q.describe());
+    CHECK_FALSE(r.beyond);
+    CHECK(r.nearest>(blocked?15.f:5.6f));
+    CHECK(r.nearest<25.f);
+    space.drop(car);
+    CHECK(run(q,at,100.f,false).beyond);
 }
 
 TEST_CASE("a lorry goes round a hole in the road and delivers its load", "[quarry][hole]") {

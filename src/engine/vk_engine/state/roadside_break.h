@@ -5,6 +5,7 @@
 #include "engine/vk_engine.h"
 #include "engine/prop_break.h"
 #include "engine/prop_fracture.h"
+#include "engine/structure_impact.h"
 #include "engine/vk_engine/roadside_props.h"
 
 #include <utility>
@@ -18,6 +19,7 @@ struct VulkanEngine::RoadBreakState {
         glm::mat4 right{1.f};
     };
     std::unordered_map<uint32_t,Remains> remains;
+    structure_impact::Trail wall;
     // A thing that does not stand whole in its chunk: standing loose (shot - it swings on its post) or fallen
     // (a body of the physics while it moves, then still where it came to lie). Drawn as parts of its own.
     struct Piece {

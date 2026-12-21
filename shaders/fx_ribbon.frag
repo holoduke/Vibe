@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
+#include "tyre_mark.glsl"
 // FX ribbons / billboards, premultiplied-alpha output (blend ONE,
 // ONE_MINUS_SRC_ALPHA): alpha = 0 output is purely additive (glows).
 //   pc.color.x = kind: 0 smoke trail, 1 glow beam (laser / afterburner),
@@ -251,11 +252,14 @@ void main() {
         if ((int(scene.globe_info.w) & 268435456) != 0)
             outColor = vec4(vUv.y < 0.0 ? vec3(1.0, 0.0, 0.0) : mix(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vUv.y), 1.0);
     } else if (kind == 6) {
-        // Tyre mark (jeep.cpp): rubber laid on the road - a dark band lying on the ground,
-        // soft at its edges, streaked along its length. uv = (strength, across).
-        float edge = 1.0 - smoothstep(0.55, 1.0, abs(vUv.y));
-        float streak = 0.70 + 0.30 * vnoise(vec3(vWorld.x * 7.0, vUv.y * 5.0, vWorld.z * 7.0));
-        float a = clamp(vUv.x * edge * streak * inten, 0.0, 0.92);
+        // Match the projected tread, including the lateral smear in tint.x.
+        float side = abs(vUv.y);
+        float detail = smoothstep(1.3, 5., 1. / max(.001, fwidth(vUv.y)));
+        float grain = vnoise(vec3(vWorld.x * 17., vUv.y * 11., vWorld.z * 17.));
+        float streak = vnoise(vec3(vWorld.x * 1.7, vUv.y * 7., vWorld.z * 1.7));
+        float density = vUv.x * tyre_edge(side, detail, grain) * tyre_ribs(side, detail, vTint.x);
+        density *= .70 + .60 * streak + detail * .56 * (grain - .5);
+        float a = 1. - exp2(-1.81 * density * inten);
         outColor = vec4(vec3(0.010, 0.010, 0.011) * a, a);
     } else if (kind == 4) {
 

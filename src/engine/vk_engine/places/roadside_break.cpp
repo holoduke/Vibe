@@ -455,6 +455,10 @@ float impact_depth(const roadside::Item& it,glm::vec3 n) {
 }  // namespace
 
 // (the piece's parts made again from its meshes: on its first frame, after a hole, after it fell)
+static prop_break::Fold frame_fold(const roadside::Item& it,const prop_break::Fracture& damage) {
+    return prop_break::frame_fold(it.kind,damage,it.plate_c,it.plate_h,it.post_y0);
+}
+
 void VulkanEngine::RoadBreakState::piece_mesh(Piece& P, std::vector<game::LevelMesh>& lms,std::vector<game::LevelMesh>& right) {
     const prop_break::State* st = prop_break::session().find(P.id);
     std::vector<PhysicsWorld::StaticBox> boxes;
@@ -473,6 +477,9 @@ void VulkanEngine::RoadBreakState::piece_mesh(Piece& P, std::vector<game::LevelM
             }
             m=prop_break::broken_half(m,cut,false);
         }
+    } else if (const auto fold=frame_fold(P.it,damage)) {
+        for (auto& m:lms) fold.mesh(m);
+        fold.boxes(boxes);
     } else if (damage.dent>0.f) {
         const auto bend=[&](glm::vec3 p) {
             return prop_break::crush_prop(p,P.it.kind,damage,P.it.plate_c,P.it.plate_h);
@@ -604,7 +611,7 @@ void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 
             spin.y-=glm::clamp(arm*glm::dot(v,P->it.az)*1.8f,-9.f,9.f);
         }
     }
-    if (P && P->it.plate_h.x>0.f) {
+    if (P && (P->it.plate_h.x>0.f || prop_break::folding_post(P->it.kind))) {
         const auto& it=P->it;
         const glm::vec2 speed(glm::dot(v,it.ax),glm::dot(v,it.az));
         const float offset=glm::distance(it.o,impact)<4.f ? glm::dot(impact-it.o,it.ax)-it.plate_c.x:0.f;
@@ -703,7 +710,7 @@ void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 
     P->fallen = true;
     P->knock_t[0]=P->knock_t[1]=.20f;
     P->rev = ~0u;           // (its mesh: from the break up)
-    if (P->it.plate_h.x>0.f) {
+    if (P->it.plate_h.x>0.f || prop_break::folding_post(P->it.kind)) {
         const auto& it=P->it;
         const auto& f=P->remains.damage;
         if (f.cut>0.f) {
@@ -768,6 +775,7 @@ void VulkanEngine::RoadBreakState::launch(VulkanEngine& E, Piece& Pc, glm::vec3 
         std::vector<PhysicsWorld::StaticBox> boxes;
         roadside::piece(P->id, false, lms, boxes);
         if (boxes.empty()) return;
+        frame_fold(P->it,P->remains.damage).boxes(boxes);
         P->body=phys->add_debris_compound(boxes.data(),boxes.size(),pos,q,mass,v,spin);
     }
     // the ground where the physics has none (beyond the home tile): a patch as drawn, 31 m across, where it will go
@@ -848,6 +856,7 @@ void VulkanEngine::rbreak_tick(float dt) {
     if (off()) return;
     if (!rbreak_) rbreak_ = new RoadBreakState();
     RoadBreakState& R = *rbreak_;
+    R.wall.tick(dt,jeep_);
     RoadBreakState::tyres_tick(*this, dt);         // (the race track's tyre walls: tyre_walls.cpp)
     if (globe::current().home) RoadBreakState::track_seat(*this);
     dt = std::clamp(dt, 0.0f, 0.1f);
@@ -1231,6 +1240,33 @@ void VulkanEngine::rbreak_tick(float dt) {
             }
         }
         });
+        // The world keeps the scrape while the car drives away. Reuse the
+        // projected decal ring for its lifetime, culling and chart shifts.
+        structure_impact::Mark scar;
+        if (cdmg_ && gpu_decals_on() && R.wall.sample(cdmg_->contacts,J.tune.mass,scar)) {
+            glm::vec3 paint(.13f);
+            for (size_t i=0;i<J.painted.size() && J.draw_first+i<jeep_draw_.size();++i) {
+                if (!J.painted[i]) continue;
+                paint=jeep_draw_[J.draw_first+i].tint;
+                break;
+            }
+            GpuDecalSpec mark;
+            mark.c=scar.centre;
+            mark.ax=scar.along;
+            mark.ay=scar.normal;
+            mark.az=scar.across;
+            mark.look=14+int(scar.material);  // gd_structure in gpu_decal_apply.comp
+            mark.flags=1u|2u|4u;             // albedo, normal and roughness
+            mark.tint=glm::vec4(glm::clamp(paint,0.f,1.f),0.f);
+            mark.strength=scar.strength;
+            mark.ratio=scar.crush;
+            mark.seed=float(frame_number_%317u)*.173f;
+            mark.life=300.f;
+            mark.fade_out=50.f;
+            gpu_decal_add(mark);
+            if (log_on()) log::infof("[break] wall mark material %d, crush %.2f, length %.2f m",
+                int(scar.material),double(scar.crush),double(2.f*glm::length(scar.along)));
+        }
         // Use the normal closing speed recorded at impact, before the
         // barrier slows the chassis. One deformation per fresh contact patch.
         const bool localDamage=!net_ || net_->role()==net::Role::Solo || net_->role()==net::Role::Off;
@@ -1412,36 +1448,50 @@ void VulkanEngine::rbreak_tick(float dt) {
                     const auto hi=secondary ? P.right_hi:P.hi;
                     const glm::vec4 centre(.5f*(lo+hi),1.f);
                     const glm::vec3 wc(xf*centre);
-                    if (std::abs(wc.y - (c.y + 0.3f)) > 1.6f) continue;
-                    const float rr = std::min(0.5f * glm::length(hi - lo), 0.8f);
-                    const glm::vec3 d = wc - c;
-                    const float lx = glm::dot(d, right), lz = glm::dot(d, fwd);
-                    const float qx = glm::clamp(lx, -hx, hx), qz = glm::clamp(lz, -hl, hl);
-                    const float gap = glm::length(glm::vec2(lx - qx, lz - qz)) - rr;
-                    if (gap > touch) continue;
-                    const glm::vec3 n = gap > -0.2f ? flat(right * (lx - qx) + fwd * (lz - qz), flat(cv, fwd)) : flat(cv, fwd);
-                    const glm::vec3 pv = (wc - glm::vec3(prev*centre)) / std::clamp(dt, 1.0f / 240.0f, 0.1f);
-                    const float closing = glm::dot(glm::vec3(cv.x, 0.0f, cv.z) - glm::vec3(pv.x, 0.0f, pv.z), n);
-                    if (closing < 0.8f) continue;
+                    const float radius=.5f*glm::length(hi-lo);
+                    const auto d=wc-c;
+                    const float range=radius+hx+hl+touch+2.f;
+                    if (glm::dot(d,d)>range*range) continue;
+                    const float step=std::clamp(dt,1.f/240.f,.1f);
+                    const glm::vec3 pv=(wc-glm::vec3(prev*centre))/step;
+                    const glm::vec3 relative(cv.x-pv.x,0.f,cv.z-pv.z);
+                    // A long pole can catch the car at its tip. A roof above
+                    // the bonnet must clear it until the roof actually drops.
+                    structure_impact::Sweep sweep{c,right,fwd,hx,hl,std::min(bottom,c.y-.36f),top,
+                                                   relative*std::max(step,1.f/120.f)};
+                    if (cut>0.f)
+                        sweep.test(xf,prop_break::timber_box(P.it.plate_c,P.it.plate_h,cut,secondary));
+                    else for (const auto& box:P.boxes) sweep.test(xf,box);
+                    if (sweep.time>1.f) continue;
+                    const auto n=sweep.normal;
+                    const auto at=sweep.point;
+                    const float closing=glm::dot(relative,n);
+                    if (closing<.8f) continue;
                     const float share=cut<=0 ? 1.f:(secondary ? 1.f-cut:cut);
-                    const prop_break::Strike s = prop_break::car_knock(P.it.kind, M, closing,share);
-                    const glm::vec3 at = c + right * qx + fwd * qz + glm::vec3(0.0f, 0.4f, 0.0f);
+                    // Off-centre blows turn long pieces instead of transferring
+                    // the entire impulse to the centre of mass.
+                    const glm::vec3 arm=at+sweep.time*sweep.travel-wc;
+                    const auto twist=glm::cross(arm,n);
+                    const float inertia=std::max(.08f,radius*radius/3.f);
+                    const float transfer=inertia/(inertia+glm::dot(twist,twist));
+                    const prop_break::Strike s=prop_break::car_knock(P.it.kind,M,closing,share*transfer);
                     physics_->vehicle_impulse(-n * (M * (closing - s.car_v)), at);
                     if (cdmg_) {
                         cdmg_->struck_t = 0.3f;
                         if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ at, std::min(s.dent_speed + 0.1f * closing, 9.0f), 0.0f });
                         if (s.dent_speed > 1.5f) cdmg_->hit(J, at, n, s.dent_speed, 0.0f, prop_break::spec(P.it.kind).name);
                     }
-                    const glm::vec3 tang = glm::vec3(cv.x, 0.0f, cv.z) - n * glm::dot(glm::vec3(cv.x, 0.0f, cv.z), n);
-                    const glm::vec3 v = glm::vec3(pv.x, 0.0f, pv.z) + n * s.piece_v + tang * 0.25f + glm::vec3(0.0f, 0.3f + 0.04f * s.piece_v, 0.0f);
-                    const float m_ = prop_break::spec(P.it.kind).mass*share;
-                    const glm::vec3 spin = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), n) * std::min(0.6f * s.piece_v / std::max(rr, 0.2f), 14.0f) * (m_ < 30.0f ? 1.0f : 0.4f);
-                    xf[3] += glm::vec4(n * std::max(0.0f, 0.15f - gap) + glm::vec3(0.0f, 0.03f, 0.0f), 0.0f);      // (clear of the car's own boxes, off the ground)
+                    const float shove=s.piece_v*transfer;
+                    const auto tang=relative-n*closing;
+                    const float drag=std::min(.18f,.3f*shove/std::max(.01f,glm::length(tang)));
+                    const glm::vec3 v=glm::vec3(pv.x,0.f,pv.z)+n*shove+tang*drag+glm::vec3(0,.25f+.04f*shove,0);
+                    const glm::vec3 spin=twist*std::min(shove/inertia,18.f/std::max(.01f,glm::length(twist)));
+                    xf[3]+=glm::vec4(n*.12f+glm::vec3(0,.03f,0),0.f);
                     RoadBreakState::launch(*this, P, v, spin,false,secondary);
                     cooldown = 0.3f; P.moved = true;
                     ++R.n_car;
                     if (log_on()) log::infof("[break] the car (%.0f kg) knocked a lying %s on at %.1f m/s (%.0f km/h): the car keeps %.2f m/s less, the piece leaves at %.1f m/s",
-                                             double(M), prop_break::spec(P.it.kind).name, double(closing), double(closing * 3.6f), double(closing - s.car_v), double(s.piece_v));
+                                             double(M), prop_break::spec(P.it.kind).name, double(closing), double(closing * 3.6f), double(closing - s.car_v), double(glm::length(v)));
                     changed = true;
                 }
             }

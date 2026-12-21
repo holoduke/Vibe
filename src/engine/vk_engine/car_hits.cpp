@@ -88,6 +88,11 @@ Front front_of_dir(const std::string& dir, float mass) {
     const std::string name = dir.rfind('/') == std::string::npos ? dir : dir.substr(dir.rfind('/') + 1);      // ("assets/saloon")
     for (int k = 0; k < npc::kCarKinds; ++k) if (name == npc::kCarKind[k].dir) return { mass > 100.0f ? mass : front_of_kind(k).mass, front_of_kind(k).edge };
     if (name == npc::kMuscleDir) return { mass > 100.0f ? mass : 1620.0f, hit::kBonnetEdge };
+    if (const int model=npc::road_model(name); model>=0) {
+        auto front=front_of_kind(npc::car_wire_kind(model));
+        if (mass>100.f) front.mass=mass;
+        return front;
+    }
     if (name == "banger") return { mass > 100.0f ? mass : 1380.0f, hit::kBonnetEdge };      // (2026-12-04: its push bar is at bumper height)
     return { mass > 100.0f ? mass : 1600.0f, 1.0f };      // (the jeep: a high, upright front)
 }

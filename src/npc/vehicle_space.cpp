@@ -25,13 +25,15 @@ VBox vs_box(uint32_t key, glm::vec3 pos, float yaw, float hl, float hw, float sp
     return b;
 }
 
-float vs_gap(const VBox& a, const VBox& b) {
+static inline float gap_with_margin(const VBox& a, const VBox& b, float margin) {
     if (std::abs(a.y - b.y) > kVsHeight) return 1e9f;
     const glm::vec2 d = b.c - a.c;
     // (far apart: no need for the axes)
     const float reach = std::sqrt(a.hl * a.hl + a.hw * a.hw) + std::sqrt(b.hl * b.hl + b.hw * b.hw);
     const float dl = glm::length(d);
-    if (dl > reach) return dl - reach;
+    // The circles can prove there is enough room. A smaller circle gap
+    // needs the actual body axes before it can rule a manoeuvre out.
+    if (dl > reach + margin) return dl - reach;
     // Both frames are orthonormal. The four projected radii share
     // just two absolute dot products, even for perpendicular vehicles.
     const glm::vec2 af=a.fwd(), ar(-af.y,af.x), bf=b.fwd(), br(-bf.y,bf.x);
@@ -41,6 +43,10 @@ float vs_gap(const VBox& a, const VBox& b) {
     const float db=std::max(std::abs(glm::dot(d,bf))-b.hl-(a.hl*c+a.hw*s),
                             std::abs(glm::dot(d,br))-b.hw-(a.hl*s+a.hw*c));
     return std::max(da,db);
+}
+
+float vs_gap(const VBox& a, const VBox& b) {
+    return gap_with_margin(a, b, 0.f);
 }
 
 float follow_speed(float gap, float v_lead, float time_gap, float decel, float stand_off) {
@@ -223,7 +229,7 @@ bool VehicleSpace::may_move(const VBox& to, uint32_t* blocker, const std::functi
 void VehicleSpace::unstrike(uint32_t person) { struck_.erase(person); }
 bool VehicleSpace::free(const VBox& b, float margin) const {
     return visit_near(b.c,std::max(b.hl,b.hw)+kVsMaxHalf*1.42f+margin+0.5f,[&](const VBox* o) {
-        return o->key==b.key || (o->owner && o->owner==b.key) || !(vs_gap(b,*o)<margin);
+        return o->key==b.key || (o->owner && o->owner==b.key) || !(gap_with_margin(b,*o,margin)<margin);
     });
 }
 void VehicleSpace::note_blocked(uint32_t key, bool blocked, float dt) {
@@ -285,18 +291,32 @@ VehicleSpace::Hit VehicleSpace::sweep(const VBox& self, const std::function<bool
 float VehicleSpace::siren_for(const VBox& me, float range, float lat, bool* behind, float* siren_speed) const {
     if (sirens_.empty()) return -1.f;
     float best=-1.f;
+    bool best_moving=false;
     const glm::vec2 mf=me.fwd();
     auto consider=[&](const VBox* s) {
         if (!(s->flags & kVsSiren) || s->key == me.key || std::abs(s->y - me.y) > kVsHeight) return true;
         const glm::vec2 sf = s->fwd(), rel = me.c - s->c;
         const float along = glm::dot(rel, sf);                     // (how far ahead of it along its way)
         const float side = std::abs(rel.x * sf.y - rel.y * sf.x);
-        if (along <= 0.0f || side > lat) return true;
+        if (side > lat) return true;
+        // Hold the shoulder until the rear of the emergency vehicle has
+        // cleared our bumper, including its overhang as the two roads bend.
+        const float overlap = s->hl + std::abs(glm::dot(mf,sf))*me.hl +
+                              std::abs(glm::dot(me.right(),sf))*me.hw;
+        if (along < -overlap - .75f) return true;
         const float same = glm::dot(sf, mf);
         const bool from_behind = same > 0.3f;
         if (!from_behind && same > -0.3f) return true;                  // (across its way: not on it)
         const float d = glm::length(rel);
-        if (best < 0.0f || d < best) { best = d; if (behind) *behind = from_behind; if (siren_speed) *siren_speed = glm::length(s->vel); }
+        // A stopped beacon must not mask a responder coming up the queue.
+        const float speed = glm::length(s->vel);
+        const bool moving = speed > .5f;
+        if (best < 0.f || (moving != best_moving ? moving : d < best)) {
+            best = d;
+            best_moving = moving;
+            if (behind) *behind = from_behind;
+            if (siren_speed) *siren_speed = speed;
+        }
         return true;
     };
     if (sirens_.size()==1) {

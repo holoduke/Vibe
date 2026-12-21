@@ -1,4 +1,7 @@
 #include "engine/world_places.h"
+#include "engine/car_garage.h"
+#include "engine/salvage_yard.h"
+#include "game/world_map.h"
 #include "npc/gallery.h"
 #include "engine/gallery_targets.h"
 #include "engine/gallery_weapons.h"
@@ -115,9 +118,12 @@ static bool in_shoreside(float x, float z) {
     if (x >= 1492 && x <= 1720 && z >= 3990 && z <= 4202) return true;
     // Gannet Rock and the surrounding 166 m vegetation clearance, added after the legacy rules.
     if (glm::distance(glm::vec2(x,z), glm::vec2(3500.f,830.f)) < 192.f) return true;
+    // Auto salvage terrace, driveway and woods margin.
+    if (x >= -939 && x <= -810 && z >= 1430 && z <= 1530) return true;
     // Westvale yard, including its 38 m terrace blend.
     if (x >= -1066 && x <= -794 && z >= 1242 && z <= 1478) return true;
     if (x>1502 && x<1601 && z>1778 && z<1877) return true; // fire station terrace, planting and apron
+    if (x>1505 && x<1607 && z>1876 && z<1974) return true; // Southside garage and planting margins
     // Northbank's terrace and the two hills projecting beyond its northern edge.
     if (x>-90 && x<1360 && z>-4640 && z<-3360) return true;
     if (x>440 && x<1355 && z>-4825 && z<-4640) return true;
@@ -711,6 +717,136 @@ TEST_CASE("Westvale keeps the entrance level and the forest outside the working 
     }
 }
 
+TEST_CASE("Westvale Auto Salvage has a clear intake on the way into the dump", "[places][salvage]") {
+    place_package::Package pkg;
+    std::string err;
+    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/assets/places/westvale_salvage",pkg,&err,true);
+    INFO(err);
+    REQUIRE(loaded);
+    CHECK(pkg.streamed());
+    CHECK(pkg.levels.size()==2);
+    Registry R;
+    REQUIRE(R.parse(test::home_level_text(),&err));
+    REQUIRE(R.find(salvage::place));
+    const auto at=R.origin(salvage::place);
+    const salvage::Layout s(at);
+    const auto dump=R.origin("recycling");
+    CHECK(s.top.z>dump.z+80.f);
+    CHECK(glm::distance(s.top,dump)<130.f);
+    CHECK(s.top.x<s.gate.x);
+    CHECK(s.gate.x<s.stand.x);
+    game::worldmap::PoiInfo poi{};
+    REQUIRE(game::worldmap::poi_for_place(salvage::place,poi));
+    CHECK(poi.kind==game::worldmap::Poi::Salvage);
+    for (auto b : s.bays) {
+        CHECK(b.x>s.stand.x+12.f);
+        CHECK(std::abs(b.z-at.z)<4.f);
+        for (auto p : {s.stand,glm::vec3(b)}) {
+            CHECK(std::abs(R.ground(34.f,p.x,p.z)-(p.y-.58f))<.001f);
+            CHECK(std::abs(R.ground(86.f,p.x,p.z)-(p.y-.58f))<.001f);
+            CHECK(R.blocked(R.layer("rocks"),p.x,p.z,0.f));
+            CHECK(R.woods(p.x,p.z)==0.f);
+        }
+    }
+    // Read the shipped sidecar, including the space swept by the load as
+    // it rolls off the truck and the lower clearance underneath the press.
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/westvale_salvage/yard.col");
+    REQUIRE(file.good());
+    bool floor=false, drive=false;
+    int solids=0;
+    for (std::string line; std::getline(file,line);) {
+        std::istringstream row(line);
+        std::string kind;
+        row >> kind;
+        glm::vec3 a,b;
+        if (kind=="pad") {
+            REQUIRE(bool(row >> a.x >> a.z >> b.x >> b.z >> a.y >> b.y));
+            if (a.x<=-40 && b.x>=-13 && a.z<=-6 && b.z>=6 && a.y==0 && b.y==0) floor=true;
+            if (a.x<=-57 && b.x>=-40 && a.z<=0 && b.z>=0 && std::abs(a.y)<.15f && b.y==0) drive=true;
+        }
+        if (kind!="box") continue;
+        REQUIRE(bool(row >> a.x >> a.y >> a.z >> b.x >> b.y >> b.z));
+        ++solids;
+        if (b.y<=0 || b.x<=-58 || a.x>=-13 || a.z>=6 || b.z<=-6) continue;
+        CAPTURE(line);
+        CHECK(a.y>=(a.x<-24 ? 4.f : 2.5f));
+    }
+    CHECK(floor);
+    CHECK(drive);
+    CHECK(solids>0);
+}
+
+TEST_CASE("Southside Auto Repair has its own entrance and a map marker near the fire station", "[garage][places]") {
+    place_package::Package pkg;
+    std::string err;
+    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/assets/places/south_garage",pkg,&err,true);
+    INFO(err);
+    REQUIRE(loaded);
+    CHECK(pkg.streamed());
+    CHECK(pkg.levels.size()==2);
+    Registry R;
+    REQUIRE(R.parse(test::home_level_text(), &err));
+    REQUIRE(R.find(garage::place));
+    const auto shop=R.origin(garage::place);
+    const auto fire=R.origin("fire_station");
+    CHECK(shop.z-fire.z>60.f);
+    CHECK(glm::distance(shop,fire)<125.f);
+    CHECK(pkg.file_of("roads")=="garage.roads");
+    game::worldmap::PoiInfo poi{};
+    REQUIRE(game::worldmap::poi_for_place(garage::place,poi));
+    CHECK(poi.kind==game::worldmap::Poi::Garage);
+    // A six metre wide, four metre tall route reaches the entire lift
+    // and continues to the return lane around the back of the shop.
+    std::istringstream col(test::read_text(VIBE_SOURCE_DIR "/assets/places/south_garage/garage.col"));
+    int boxes=0;
+    bool pad=false;
+    for (std::string line; std::getline(col,line);) {
+        std::istringstream row(line);
+        std::string kind;
+        row >> kind;
+        if (kind=="pad") pad=true;
+        if (kind!="box") continue;
+        glm::vec3 a,b;
+        REQUIRE(bool(row >> a.x >> a.y >> a.z >> b.x >> b.y >> b.z));
+        ++boxes;
+        if (a.y>=4.f || b.y<=0.f) continue;
+        CAPTURE(line);
+        CHECK((b.z<=-3.f || a.z>=3.f || a.x>=22.f || b.x<=-26.f));
+    }
+    REQUIRE(boxes>10);
+    REQUIRE(pad);
+}
+
+TEST_CASE("A garage visit repairs only a stopped car once, after a continuous stay", "[garage][places]") {
+    garage::Visit visit;
+    int a=0, b=1;
+    auto stop=[&](int& car,int ticks,float axis=1.f) {
+        int count=0;
+        for (int i=0;i<ticks;++i)
+            count+=visit.step(&car,glm::vec3(0.f),1.f,axis,0.f,0.f,.05f);
+        return count;
+    };
+    for (int i=0;i<120;++i) {
+        CHECK_FALSE(visit.step(&a,{0,0,0},1,1,1,0,.05f));
+        CHECK_FALSE(visit.step(&a,{0,0,0},1,1,0,.5f,.05f));
+        CHECK_FALSE(visit.step(&a,{0,0,6},1,1,0,0,.05f));
+        CHECK_FALSE(visit.step(&a,{0,3,0},1,1,0,0,.05f));
+        CHECK_FALSE(visit.step(&a,{0,0,0},0,1,0,0,.05f));
+    }
+    CHECK(stop(a,100,0.f)==0);
+    CHECK(stop(a,65)==0);
+    CHECK_FALSE(visit.step(&a,{6,0,0},1,1,0,0,.05f));
+    CHECK(stop(a,60)==0);
+    CHECK(stop(b,65)==0);
+    CHECK(stop(b,160)==1);
+    CHECK(stop(b,150)==0);
+    CHECK_FALSE(visit.step(&b,{12,0,0},1,1,0,0,.05f));
+    CHECK(visit.phase==garage::Phase::Away);
+    CHECK_FALSE(visit.step(&b,{12,0,0},1,-1,0,0,.05f));
+    CHECK(visit.phase==garage::Phase::Approach);
+    CHECK(stop(b,95,-1.f)==1);
+}
+
 TEST_CASE("places: West Court opens onto the hotel and both training rooms", "[places][sports][package]") {
     place_package::Package pkg;
     std::string err;
@@ -1175,7 +1311,11 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     // The wider lookout bank and the gravel recess are checked above in [spotting].
     // Includes Gannet Rock's coastal shelves, lighthouse path, channel and villa terrace (see [gannet]).
     // West Court extends the hotel's terrace to the west (see [sports]).
-    CHECK(print == 7875525027460699171ull);
+    // The Southside service apron is a lowered patch inside the new terrace.
+    CHECK(std::abs(R.ground(34.f,1556.f,1925.f)-61.22f)<.001f);
+    CHECK(std::abs(R.ground(34.f,1530.03f,1925.f)-61.62f)<.001f);
+    CHECK(R.blocked(R.layer("rocks"),1556.f,1925.f,0.f));
+    CHECK(print == 16039290047242639688ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

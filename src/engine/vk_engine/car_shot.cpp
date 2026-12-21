@@ -228,7 +228,8 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     std::erase_if(decals_, [&](const Decal& d) {
         return d.panel >= J.draw_first && d.panel - J.draw_first < J.n_parts();
     });
-    if (C.st.gen == 0 && C.st.marks.empty() && C.scorch.saved.empty()) return;
+    if (C.st.gen==0 && C.st.marks.empty() && C.scorch.saved.empty() &&
+        C.engine>=1.f && C.running_gear.repair_need()==0 && C.running_gear.heat==0) return;
     for (int p = 1; p < car_damage::kPieces; ++p) if (C.debris[p] && physics_) { physics_->remove_body(C.debris[p]); C.debris[p] = 0; }
     for (int w = 0; w < 4; ++w) if (C.wdebris[w] && physics_) { physics_->remove_body(C.wdebris[w]); C.wdebris[w] = 0; }
     C.scorch.restore(jeep_draw_,J.draw_first);

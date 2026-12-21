@@ -61,7 +61,8 @@ dest mall       place mall              "Kestrel Court"    turn 1280.5 1733.4  #
 dest mall_main  at 1418.5 1815.5        "Kestrel Court"                        # (its main road, off the south highway at the crossroads)
 dest depot      place works_depot       "Works Depot"
 dest fire       place fire_station      "Fire Station"
-dest track      place track_paddock     "Dirt Track"
+dest garage     place south_garage      "Auto Repair"     advance 65
+dest track      place track_paddock     "Race Track"
 dest power      place power_station     "Power Station"    name
 dest recycling  place recycling         "Westvale Recycling" advance 150
 dest northbank  at 849 -3549            "Northbank Circuit" advance 170

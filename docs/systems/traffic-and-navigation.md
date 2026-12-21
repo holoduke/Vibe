@@ -2,6 +2,30 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Traffic around a roadside recovery
+
+[VehicleSpace](../../src/npc/vehicle_space.cpp) gives moving responders priority over stationary beacons. A driver stays on the shoulder until the rear of the responder clears the driver's bumper. Vehicles on a separate level of a flyover are excluded.
+
+[Commuters](../../src/npc/commute.cpp) check their actual position before stopping on the shoulder. A car already crossing a junction continues across. When a moving responder approaches, commuters defer new passes and release any reserved passage for a pass they have yet to start. A driver already steering around an obstacle completes the manoeuvre.
+
+[Quarry trucks](../../src/npc/quarry.cpp) slow down before steering around a parked vehicle on an open road. They check the width of the obstruction and the available pavement. Before entering the opposing lane, the driver checks for approaching traffic along the road around the bend and allows time for the slow swing out. Close clearance checks use the sides of the vehicles when the gap between their bounding circles is too small to decide. They wait behind a live queue and on narrow roads.
+
+[Recovery trucks](../../src/npc/works.cpp) check the gap between two queues that have pulled over. A red light, a gate or a pedestrian cannot trigger a pass. If both lanes are blocked at the wreck, the truck brakes early to leave room to turn and reverse up to it. It waits while another vehicle occupies the loading area.
+
+The [game](../../src/engine/vk_engine/people/works_world.cpp) and [server](../../src/server/server.cpp) give drivers the same outline used by the collision check. The outline grows from 8.8 m to 9.8 m as the deck slides out. During a three-point turn, following drivers keep the start of the turn clear until the truck begins its final reverse or finishes turning with the load. The driver can shorten the last forward leg once the deck points at the wreck. A loaded truck keeps priority for the first 75 m around the wreck while merging back into traffic.
+
+The `[drivingai]` tests exercise these decisions. The `[tow]` tests also cover the route to [Westvale Auto Salvage](places.md#westvale-auto-salvage).
+
+## Driver decisions in traffic and races
+
+[Highway drivers](../../src/npc/npc_traffic.cpp) and [commuters](../../src/npc/commute.cpp) look for vehicles moving into their path. The [merge check](../../src/npc/traffic_follow.h) compares the time a vehicle will occupy the lane with the time it will take the two cars to pass each other. It looks up to 1.6 seconds ahead for lane entry. Highway drivers can also see a nearby driver's intended return from a pass. Commuters use the direction of their route at the other car, so a curve does not count as a lane change.
+
+The following distance grows with the leader's speed and the driver's preferred time gap. At a stop, highway drivers leave eight metres for manoeuvring and commuters leave three. A fast approach adds up to four metres of braking room. These adjustments happen before the vehicle collision check.
+
+[Race drivers](../../src/game/race.h) use the [projected width and velocity](../../src/game/race_cars.h) of each rival, including cars spinning across the track. They look ahead by braking distance and check both passing lanes for approaching traffic. A driver holds position in a blocked queue and checks behind before reversing out of trouble. Drivers approaching the narrow route around a dirt jump make room to merge.
+
+Run `bash tools/dev/bld.sh --tests=drivingai` for the focused checks. The Northbank simulation approaches a wreck at 44 m/s and measures clearance with and without a passing lane. The longer `[traffic]` and `[race]` runs include the half-hour traffic simulation and a four-car, three-lap dirt race.
+
 ## Detours around stopped vehicles
 
 [Traffic](../../src/npc/npc_traffic.cpp) checks the lane in the shared vehicle space after a sustained stop. The first check is staggered by driver patience, with a base wait of 14 seconds. A failed search can retry every eight seconds. Cars can detect an obstruction even when it only appears in the collision guard. Pedestrians, stop lines, road hazards and cones retain their own rules.

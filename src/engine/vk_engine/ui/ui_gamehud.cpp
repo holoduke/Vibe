@@ -7,6 +7,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/multiplayer.h"
+#include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/state/dlss.h"
 #include "engine/vk_engine/hud_mode.h"
@@ -156,7 +157,8 @@ void VulkanEngine::draw_game_hud() {
                         const auto& size = npc::kCarKind[bus ? int(npc::kBus) : npc::car_kind(v.look)];
                         const float sn=std::sin(v.yaw), cs=std::cos(v.yaw);
                         const glm::mat4 body({cs,0,sn,0},{0,1,0,0},{-sn,0,cs,0},{v.pos,1});
-                        const bool low = model==npc::kRoadster || model==npc::kSportsCar;
+                        const int chassis = npc::car_wire_kind(model);
+                        const bool low = chassis==npc::kRoadster || chassis==npc::kSportsCar;
                         point=scan.car_point(body,{0,low ? .66f : .84f,0},
                                              {size.half_w*.78f,low ? .31f : .63f,size.half_l*.78f});
                     }
@@ -172,7 +174,8 @@ void VulkanEngine::draw_game_hud() {
                 c->body_box(hx,z0,z1);
                 const int model=car_wire_kind(*c);
                 // Open roadsters have no roof above the seats.
-                const bool low=model==npc::kRoadster || model==npc::kSportsCar;
+                const int chassis=npc::car_wire_kind(model);
+                const bool low=chassis==npc::kRoadster || chassis==npc::kSportsCar;
                 const auto point=scan.car_point(c->st.body,{0,c->wheel_pos[0].y+(low ? .38f : .65f),(z0+z1)*.5f},
                                                 {hx*.8f,low ? .31f : .68f,(z1-z0)*.39f});
                 scan.consider(point,model,-1,glm::length(c->st.velocity),model==npc::kPoliceCar,-1,c->net_mine ? -2 : c->net_owner ? -3 : -1,int(slot));
@@ -195,7 +198,14 @@ void VulkanEngine::draw_game_hud() {
                     const auto& site=arhud::sites[t.place];
                     data={"PLACE",site.name,site.category,site.detail,"Island directory"};
                 } else {
-                    data=arhud::vehicle(t);
+                    auto vehicle=t;
+                    // In a full traffic pool a sibling body may have been lent to this car.
+                    if (t.vehicle_id>=0 && !t.patrol && t.model!=npc::kBus)
+                        for (const auto& c : npc_cars_) if (c.agent==t.vehicle_id && c.car) {
+                            vehicle.model=car_wire_kind(*c.car);
+                            break;
+                        }
+                    data=arhud::vehicle(vehicle);
                     const auto access = t.fleet >= 0 ? fleet_access(t.fleet) :
                                         t.vehicle_id >= 0 ? npc_access(t.vehicle_id) :
                                         car_access::Target{car_access::Mode::Locked,-1,-1,0,t.distance};
@@ -504,6 +514,23 @@ void VulkanEngine::draw_game_hud() {
         if (sub) {
             const float lw = hud::spaced_w(fs, 15.0f * s, sub);
             hud::spaced(dl, fs, 15.0f * s, ImVec2(0.5f * (W - lw), 0.5f * H + 40.0f * s), sub_col, sub);
+        }
+    }
+
+    if (cars_x_ && jeep_driving() && hud_mode()==HudMode::Driving &&
+        cars_x_->garage_visit.phase!=garage::Phase::Away) {
+        const auto& visit=cars_x_->garage_visit;
+        const bool working=visit.phase==garage::Phase::Service;
+        const bool done=visit.phase==garage::Phase::Complete;
+        const float x=W*.5f-201*s, y=H*.125f, w=402*s;
+        const ImU32 accent=working || done ? IM_COL32(95,236,202,255) : IM_COL32(255,195,65,255);
+        dl->AddRectFilled({x,y},{x+w,y+88*s},IM_COL32(9,24,29,235),9*s);
+        hud::spaced(dl,fs,15*s,{x+18*s,y+13*s},accent,"SOUTHSIDE AUTO REPAIR");
+        text(fb,22*s,{x+18*s,y+37*s},hud::kText,visit.message());
+        if (working || done) {
+            const float length=w-36*s;
+            dl->AddRectFilled({x+18*s,y+70*s},{x+w-18*s,y+75*s},IM_COL32(93,118,123,150),2*s);
+            dl->AddRectFilled({x+18*s,y+70*s},{x+18*s+length*std::min(1.f,visit.elapsed/garage::Visit::seconds),y+75*s},accent,2*s);
         }
     }
 

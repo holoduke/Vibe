@@ -133,13 +133,13 @@ inline float ease_reach(float shown, float want, float dt) {
 
 // ---- points of interest ---------------------------------------------------------------------------
 enum class Poi : int { Castle, Fuel, BeachBar, DirtTrack, Power, Launch, Airfield, Hospital, Quarry, Town, Depot, Tower,
-                       Parking, Travel, Mission, Waypoint, Police, Mountain, Fire, Harbour, Sports, Range, Shops, Recycling, Tow, Count };
+                       Parking, Travel, Mission, Waypoint, Police, Mountain, Fire, Harbour, Sports, Range, Shops, Recycling, Tow, Garage, Salvage, Count };
 struct PoiInfo { Poi kind; const char* name; int rank; };      // rank: 0 most important (kept first among labels)
 inline const char* poi_legend(Poi k) {
     static const char* const n[] = { "Castle", "Fuel", "Beach bar", "Race circuit", "Power station", "Launch site", "Airfield",
                                      "Hospital", "Quarry", "Town", "Works depot", "Tower", "Car park", "Travel spot",
                                      "Mission", "Waypoint", "Police", "Volcano", "Fire station", "Harbour", "Sports centre",
-                                     "Shooting range", "Shopping", "Recycling", "Tow yard" };
+                                     "Shooting range", "Shopping", "Recycling", "Tow yard", "Auto repair", "Wrecking yard" };
     static_assert(sizeof(n)/sizeof(n[0]) == int(Poi::Count));
     const int i = int(k);
     return i >= 0 && i < int(Poi::Count) ? n[i] : "";
@@ -169,6 +169,8 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "quarry", Poi::Quarry, "Quarry", 1 },
         { "shoreside", Poi::Town, "Shoreside", 0 },
         { "works_depot", Poi::Depot, "Works depot", 2 },
+        { "westvale_salvage", Poi::Salvage, "Westvale Auto Salvage", 1 },
+        { "south_garage", Poi::Garage, "Southside Auto Repair", 1 },
         { "tower", Poi::Tower, "The tower", 1 },
         { "castle_car_park", Poi::Parking, "Car park", 3 },
         { "bruna_lookout", Poi::Parking, "Bruna Lookout", 0 },

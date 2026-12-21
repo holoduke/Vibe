@@ -26,9 +26,17 @@ struct WheelHistory {
         const float u=std::clamp(pressure/.75f,0.f,1.f);
         return 1.f-u*u*(3.f-2.f*u);
     }
+    static float collapse(float arm) {
+        const float u=std::clamp((arm-.76f)/.24f,0.f,1.f);
+        return u*u*(3.f-2.f*u);
+    }
     float supported_scale() const {
-        const float u=std::clamp((std::max(lower,upper)-.76f)/.24f,0.f,1.f);
-        return std::min(1.f-.28f*deflation(),1.f-.36f*u*u*(3.f-2.f*u));
+        return std::min(1.f-.28f*deflation(),1.f-.36f*collapse(std::max(lower,upper)));
+    }
+    // A fallen wheel still spans its original diameter along the tread.
+    // Only the loss of air reduces that radius for contact with another car.
+    float contact_scale(float supported) const {
+        return std::max(lower,upper)>.76f ? std::max(supported,1.f-.28f*deflation()):supported;
     }
     float remote_scale(bool flat) const {
         // Older damage messages have a flat bit but no pressure sample.
@@ -38,8 +46,11 @@ struct WheelHistory {
     // Both the local suspension and the replicated wheel turn around the
     // steered hub before roll. The two broken joints fold in opposite directions.
     float fold_angle(float mount_x) const {
-        const float u=std::clamp((std::max(lower,upper)-.76f)/.24f,0.f,1.f);
-        return (mount_x<0 ? -1.f:1.f)*u*u*(3-2*u)*(lower>=upper ? -.98f:.84f);
+        // Once both joints give, the lower one carries no weight. Blend
+        // out the opposite tilt as it fails instead of flipping the axle
+        // when two almost equal damage values exchange order.
+        const float low=collapse(lower),high=collapse(upper);
+        return (mount_x<0 ? -1.f:1.f)*(.84f*std::max(0.f,high-low)-.98f*low);
     }
 
     bool changed() const {

@@ -114,7 +114,8 @@ public:
     Hit sweep(const VBox& self, const std::function<bool(float, glm::vec2&, float&)>& at, float range, float step = 1.5f,
               float horizon = 0.0f, const std::function<bool(const VBox&)>& skip = nullptr, float from = 0.0f) const;
 
-    // ---- SIRENS: the nearest emergency vehicle with its siren on that `me` should make way for - behind it
+    // ---- SIRENS: nearest moving responder, or nearest stationary beacon when none are moving.
+    // Includes vehicles still alongside until the tail clears the bumper. They must be behind
     // and going its way (on its line: within `lat` metres of its heading line), or ahead and coming toward
     // it - within `range`. Its distance, centre to centre, and (if asked) whether it comes from behind.
     // < 0: none.

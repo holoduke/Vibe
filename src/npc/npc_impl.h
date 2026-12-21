@@ -441,7 +441,13 @@ struct World::Impl {
     // Everything on the road, as the traffic sees it (build_things, once a step): metres along
     // the road, metres right of the centre line and speed along it FOR INCREASING s, half its
     // length along the road and half its width across.
-    struct Thing { float s, goff, v, hl, hw; int key; bool siren; bool hole = false; bool forgood = false; };      // (forgood: it will not move by itself - a hole, a body, a car whose driver is dead: A JAM)      // (hole: npc/hazard.h)
+    struct Thing {
+        float s, goff, v, hl, hw;
+        int key;
+        bool siren;
+        bool hole = false, forgood = false;  // immovable obstruction
+        float across = 0.f;                // velocity to the right of increasing s
+    };
     std::vector<Thing> things;
     int n_overtakes = 0, n_given_up = 0;
     int steps = 0;

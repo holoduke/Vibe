@@ -1,5 +1,6 @@
 #include "engine/startup_cache.h"
 #include "engine/world_props.h"
+#include "engine/road_rock.h"
 #include "engine/veg_paint.h"
 #include "engine/forest_stand.h"
 
@@ -597,8 +598,8 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
           if (kLog && s > 1.6f && std::abs(x) < 160.0f && std::abs(z) < 160.0f && shown++ < 12)
               log::infof("[rock] baked %d at (%.1f, %.1f, %.1f) scale %.2f", arch[size_t(ai)].baked, x, gy, z, s); }
         float he = s * 0.72f;
-        cols.push_back({ glm::vec3(x - he, gy - 1.0f, z - he),
-                         glm::vec3(x + he, gy + s * ysq * 1.1f * (kOldRocks ? 1.0f : 1.0f - sink), z + he), 1 });      // (round: the walker meets the stone, not the box)
+        cols.push_back({ glm::vec3(x - he, gy - road_rock::buried, z - he),
+                         glm::vec3(x + he, gy + s * ysq * 1.1f * (kOldRocks ? 1.0f : 1.0f - sink), z + he), road_rock::boulder });
     };
     auto add_rock = [&](float x, float z, float s, float ysq) { add_rock_ex(x, z, s, ysq, -1, 0.12f); };
 

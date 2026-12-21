@@ -663,6 +663,132 @@ TEST_CASE("Damaged drivers slow down behind traffic and can still go around a wr
     CHECK(clear.target_v>25.f);
 }
 
+TEST_CASE("Racers leave space for a spin, passing traffic and a queue", "[race][drivingai]") {
+    race_track::Track track;
+    std::string err;
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    const float s=race_track::start_s(track);
+    glm::vec2 along;
+    race::DriverIn in;
+    in.pos=race_track::at(track,s,&along);
+    in.fwd={along.x,0,along.y};
+    in.right={-along.y,0,along.x};
+    in.vel=in.fwd*25.f;
+    const auto& tune=race::driver_tune(0);
+    auto step=[&](race::Driver& driver,const std::vector<race::Other>& others) {
+        return race::drive(driver,track,tune,in,others,14.2f,1.f,.05f,true);
+    };
+    SECTION("a broadside car sliding back towards us") {
+        race::Solid body;
+        body.vel={-5.f,0.f,3.f};
+        const auto rival=race::observe(s+22.f,0.f,{1,0},body);
+        CHECK(rival.speed==-5.f);
+        CHECK(rival.across==3.f);
+        CHECK(rival.half_width==2.2f);
+        CHECK(rival.tail==.9f);
+        race::Driver driver;
+        auto out=step(driver,{rival});
+        CHECK(out.throttle==0.f);
+        CHECK(out.brake>0.f);
+        CHECK(driver.pass_lane<=0.f);
+    }
+    SECTION("a faster rival coming up the right, across the lap boundary") {
+        std::vector<race::Other> cars{{s+21,0,15},{race::wrap(s-17,track.length),3,36}};
+        race::Driver a,b;
+        step(a,cars);
+        std::reverse(cars.begin(),cars.end());
+        step(b,cars);
+        CHECK(a.pass_left>0.f);
+        CHECK(a.pass_lane < -2.5f);
+        CHECK(b.pass_lane==a.pass_lane);
+        // A slower car drifting into that same opening also rules it out.
+        race::Driver c;
+        step(c,{{s+21,0,15},{s+7,5.8f,23,2.2f,1.f,-2.f}});
+        CHECK(c.pass_left>0.f);
+        CHECK(c.pass_lane < -2.5f);
+    }
+    SECTION("an intentional stop never starts stuck recovery") {
+        in.vel={0,0,0};
+        race::Driver driver;
+        const std::vector<race::Other> stopped{{s+6,0,0},{s+6,3,0},{s+6,-3,0}};
+        for (int i=0;i<320;++i) {
+            const auto out=step(driver,stopped);
+            REQUIRE(out.throttle==0.f);
+            REQUIRE(out.brake>0.f);
+            REQUIRE_FALSE(driver.wants_reset);
+        }
+        CHECK(driver.tries==0);
+        CHECK(step(driver,{}).throttle>0.f);
+        driver.back_t=1.f;
+        CHECK(step(driver,{{race::wrap(s-6,track.length),0,3}}).throttle>=0.f);
+    }
+    SECTION("the pass timer expires with the other car still alongside") {
+        race::Driver driver;
+        driver.pass_left=.01f;
+        driver.pass_lane=3.f;
+        driver.lane=3.f-tune.line;
+        in.pos+=in.right*3.f;
+        for (int i=0;i<30;++i)
+            step(driver,{{race::wrap(s-2.f,track.length),0,25}});
+        CHECK(tune.line+driver.lane>=2.5f);
+        for (int i=0;i<30;++i)
+            step(driver,{{race::wrap(s-12.f,track.length),0,25}});
+        CHECK(tune.line+driver.lane<1.f);
+    }
+}
+
+TEST_CASE("Northbank at speed, pass a wreck or stop short of a blocked straight", "[race][drivingai]") {
+    race_track::Track track;
+    std::string err;
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",track,&err));
+    const float s=race_track::start_s(track);
+    const auto p=bench_car();
+    race::HeightGrid floor;
+    floor.fill({660,-3620},{920,-3580},1.f,[](float,float){return 60.f;});
+    race::CarWorld road;
+    road.G=&floor;
+    for (bool blocked : {false,true}) {
+        CAPTURE(blocked);
+        cage_car::Car car;
+        const auto pose=glm::translate(glm::mat4(1),{680,60,-3600});
+        car.init(p,glm::rotate(pose,-1.57079633f,{0,1,0}));
+        car.impulse({p.d.mass*44.f,0,0},car.com());
+        car.step(road.dt,road);
+        REQUIRE(car.velocity().x>42.f);
+        std::vector<race::Other> cars{{s+130,0,0}};
+        if (blocked) {
+            cars.push_back({s+130,-3,0});
+            cars.push_back({s+130,3,0});
+        }
+        race::Driver driver;
+        race::DriverIn in;
+        float nearest=1000.f;
+        for (int tick=0;tick<120*12;++tick) {
+            in.pos=car.com(); in.vel=car.velocity();
+            in.fwd=-car.rotation()[2]; in.right=car.rotation()[0];
+            const auto out=race::drive(driver,track,race::driver_tune(0),in,cars,14.2f,1.f,road.dt,true);
+            REQUIRE_FALSE(driver.wants_reset);
+            REQUIRE(out.throttle>=0.f);
+            for (const auto& other : cars) {
+                const auto rival=glm::translate(pose,{130,0,other.d});
+                const auto box=glm::rotate(rival,-1.57079633f,{0,1,0});
+                const glm::vec3 lo(-.9f,.2f,-2.2f),hi(.9f,1.6f,2.2f);
+                nearest=std::min(nearest,race::plan_gap(car.pose(),lo,hi,box,lo,hi));
+            }
+            if (in.pos.x>828.f) break;
+            car.input(out.throttle,out.steer,out.brake,out.hand,out.throttle);
+            car.step(road.dt,road);
+        }
+        CAPTURE(nearest,in.pos.x,in.pos.z,in.vel.x);
+        CHECK(nearest>.2f);
+        if (blocked) {
+            CHECK(in.pos.x<806.f);
+            CHECK(in.pos.x>797.f);
+            CHECK(std::abs(in.vel.x)<.5f);
+        } else CHECK(in.pos.x>828.f);
+    }
+}
+
 TEST_CASE("Northbank drivers leave the apron along the pit lane and clear the wall before merging", "[race][pitexit]") {
     race_track::Track track;
     std::string err;
@@ -775,7 +901,7 @@ TEST_CASE("race: four AI drivers race three laps of the home track and never pas
     const float dt = 1.0f / 120.0f;
     const glm::vec3 lo(-0.9f, 0.2f, -2.2f), hi(0.9f, 1.6f, 2.2f);
     float worst_gap = 1e9f, t = 0.0f;
-    int resets = 0, touches = 0;
+    int resets = 0, touches = 0, racing_touches = 0;
     const int laps = 3;
     for (int step = 0; step < int(420.0f / dt); ++step) {
         bool all = true;
@@ -787,12 +913,15 @@ TEST_CASE("race: four AI drivers race three laps of the home track and never pas
             solid[size_t(i)].body = car[size_t(i)].pose(); solid[size_t(i)].lo = lo; solid[size_t(i)].hi = hi;
             solid[size_t(i)].vel = car[size_t(i)].velocity(); solid[size_t(i)].key = uint32_t(i);
             race_track::Near nr; const glm::vec3 c = car[size_t(i)].com();
-            if (race_track::nearest(T, c.x, c.z, 80.0f, nr)) where[size_t(i)] = { nr.s, nr.d, glm::length(glm::vec2(solid[size_t(i)].vel.x, solid[size_t(i)].vel.z)) };
+            if (race_track::nearest(T, c.x, c.z, 80.0f, nr)) where[size_t(i)] = race::observe(nr.s,nr.d,nr.dir,solid[size_t(i)]);
         }
         for (int i = 0; i < race::kCars; ++i) for (int j = i + 1; j < race::kCars; ++j) {
             const float g = race::plan_gap(solid[size_t(i)].body, lo, hi, solid[size_t(j)].body, lo, hi);
             worst_gap = std::min(worst_gap, g);
-            if (g < 0.02f) ++touches;
+            if (g < 0.02f) {
+                ++touches;
+                if (!prog[size_t(i)].finished && !prog[size_t(j)].finished) ++racing_touches;
+            }
         }
         for (int i = 0; i < race::kCars; ++i) {
             cage_car::Car& K = car[size_t(i)];
@@ -804,8 +933,11 @@ TEST_CASE("race: four AI drivers race three laps of the home track and never pas
             std::vector<race::Solid> walls;
             for (int j = 0; j < race::kCars; ++j) if (j != i) { others.push_back(where[size_t(j)]); walls.push_back(solid[size_t(j)]); }
             const race::DriverTune& tune = race::driver_tune(i);
-            race::DriverOut o = race::drive(drv[size_t(i)], T, tune, in, others, 0.86f * 14.2f, 1.0f, dt);
-            if (prog[size_t(i)].finished) { o = race::DriverOut{}; o.brake = 1.0f; }
+            // Parked finishers remain physical obstacles. Running the
+            // stuck timer while overriding the throttle would teleport them.
+            race::DriverOut o;
+            if (prog[size_t(i)].finished) o.brake = 1.f;
+            else o = race::drive(drv[size_t(i)], T, tune, in, others, 0.86f * 14.2f, 1.0f, dt);
             if (drv[size_t(i)].wants_reset) {
                 glm::vec2 dir; glm::vec3 p = race_track::at(T, race::put_back_s(drv[size_t(i)], T), &dir);
                 p.y = G.at(p.x, p.z) + 0.25f;
@@ -835,6 +967,7 @@ TEST_CASE("race: four AI drivers race three laps of the home track and never pas
     }
     std::printf("[race bench] %d gates a lap of %.0f m; the closest two cars came: %.2f m (under 0: overlapping), steps touching %d; put back %d times in all; %.0f s\n",
                 C.gates, double(C.length), double(worst_gap), touches, resets, double(t));
+    std::printf("[race bench] %.2f s touching between active racers\n", racing_touches * dt);
     for (const auto& p : prog) { CHECK(p.finished); CHECK(p.lap == laps); }
     CHECK(worst_gap > -0.35f);                   // (a blow may press two cages a hand's breadth into each other for a step; never through)
     CHECK(resets <= 4);

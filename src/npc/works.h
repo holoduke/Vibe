@@ -211,6 +211,8 @@ class Works {
     void     set_tow_yard(glm::vec3 top, glm::vec3 gate, glm::vec3 stand);
     void     set_tow_bays(const std::vector<glm::vec4>& free_bays);
     void     tows(std::vector<Tow>& out) const;
+    // Use the physical outline, including the sliding deck, for traffic braking.
+    void     append_tow_obstacles(std::vector<Obstacle>& out) const;
     // THE PLAYERS MAY DRIVE THEM (2026-12-05, the owner: "make possible that we can drive all cars"): which = 0..
     // kTeams*2-1 a team's tipper (even) or van (odd), kTeams*2 + i recovery truck i, kTeams*2 + kTows + t team t's
     // roller (2026-12-05: "drive all cars" - assets/roller). Only one that stands in its bay

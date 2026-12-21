@@ -59,7 +59,14 @@ public:
     // What is not the commuters' (the world's cars, the players' cars): where it is, how it moves.
     // `course`: it drives the course (s: metres along it, goff: metres right of the centre line, both
     // for increasing s; v_s: its speed along increasing s).
-    struct Other { glm::vec3 pos{0.0f}; float yaw = 0.0f, speed = 0.0f, hl = 2.35f, hw = 1.02f; bool course = false; float s = 0.0f, goff = 0.0f, v_s = 0.0f; bool hole = false; };      // (hole: a hole in the road, npc/hazard.h - gone round off the asphalt too)
+    struct Other {
+        glm::vec3 pos{0.f};
+        glm::vec2 vel{0.f};   // world XZ, including sliding or reversing
+        float hl = 2.35f, hw = 1.02f;
+        bool course = false;
+        float s = 0.f, goff = 0.f, v_s = 0.f;
+        bool hole = false;
+    };
     // THE BRAIN (npc/brain.h; the world's): every commuter has a slot in it - its level of simulation (driven as a car
     // near a player, moved along its path a few times a second further off, carried along once a second far away),
     // when it is stepped and with how much time - and it knows where the players are and look (a garage lets a car

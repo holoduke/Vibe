@@ -4,6 +4,7 @@
 // it (gdec_). Made on first use, freed by destroy_gpu_decals().
 
 #include "engine/vk_engine.h"
+#include "engine/tyre_mark.h"
 
 #include <array>
 #include <cstdint>
@@ -64,8 +65,7 @@ struct VulkanEngine::GpuDecalState {
     VkShaderModule        mods[5] = {};
     bool inited = false, failed = false;
 
-    // tyre marks: each car's wheels' last laid point (xyz, w = 1 while a mark is being laid)
-    std::unordered_map<const void*, std::array<glm::vec4, 4>> tyre_last;
+    std::unordered_map<const void*, std::array<tyre_mark::Stroke, 4>> tyre_last;
 
     bool log = false;
     uint32_t added = 0;               // since the last log line

@@ -1,0 +1,25 @@
+vibe-place 2
+id westvale_salvage
+version 1
+places salvage.places
+stream far yard_far.mesh read 3500 free 4200
+stream main yard.mesh read 630 free 790
+level near in 530 out 700 draw main:*
+level far draw far:*
+col yard.col
+roomlights 90 125
+material sv_slab 24 0.44 0.41 0.37 tile 3
+material sv_wall 24 0.70 0.62 0.48 tile 1.8
+material sv_steel -2 0.40 0.43 0.42
+material sv_slate -2 0.065 0.105 0.125
+material sv_ink -1 0.022 0.031 0.039
+material sv_rubber -1 0.028 0.025 0.023
+material sv_glass -4 0.08 0.18 0.21
+material sv_yellow -1 1.00 0.53 0.025
+material sv_white -1 0.90 0.86 0.72
+material sv_red -2 0.57 0.049 0.024
+material sv_rust -2 0.39 0.105 0.033
+material sv_blue -2 0.025 0.23 0.35
+material sv_green -2 0.11 0.22 0.13
+material sv_lit -1 1.00 0.92 0.72 glow 3.2 2.5 1.8 night lamp 4 4 nolod
+material sv_amber -1 1.00 0.48 0.04 glow 3.7 1.34 0.05 night lamp 4 4 nolod

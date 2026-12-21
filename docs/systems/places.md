@@ -115,6 +115,28 @@ in `assets/places/recycling`. Rebuild the navigation tiles with `build/vibe_navb
 For a change to the terrace or access road, run `build/vibe_roadbake.exe --junctions --strict` and rebuild
 the network with `build/vibe_roadbake.exe`. Check it with `build/vibe_roadbake.exe --check`.
 
+## Westvale Auto Salvage
+
+Follow signs for Westvale Recycling off the southwestern ring road. Turn right through the striped
+gate at (-931, 57, 1480), about 40 m before the dump. The brown lifting magnet on the map marks the
+wrecking yard. The crane, parts counter and stacked cars are scenery.
+
+The recovery trucks from the road works depot collect NPC wrecks reported near their road network.
+They pass the entrance on `recycling/access`, reverse onto the apron, then roll the wreck off the bed
+into one of the two covered lanes. Each truck reserves a lane and checks again on arrival. If both
+are occupied the truck can take its load back to the depot. At Westvale the wreck is retired when it
+reaches the press. It consumes no driveable car slot. The existing distant cleanup still applies to
+wrecks out of sight of every player. Player vehicles remain recoverable at the tow yard by the depot.
+
+`src/engine/salvage_yard.h` defines the driveway and receiving lanes relative to the place origin.
+The host supplies the free lanes in `src/engine/vk_engine/places/tow_yard.cpp`. Levels without
+Westvale or its road retain the original tow yard behaviour. The `[salvage]` tests exercise the
+shipped geometry and simulate a pickup on the south highway with a lane occupied while in transit.
+
+Rebuild the models and collision data in `assets/places/westvale_salvage` with
+`blender -b --python-exit-code 1 --python tools/salvage/make_salvage.py`. Changes to the terrace
+also require a road bake as described under Westvale Recycling.
+
 ## Gull's Eye rifle range
 
 The access road enters the car park from the north at (532, 61, 1892). Fourteen bays flank the driveway.

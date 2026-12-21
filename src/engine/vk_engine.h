@@ -3278,7 +3278,7 @@ private:
     void      car_lamps_hazard(JeepState& J, float seconds);
     void      car_lamps_glare(std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 cam_right, glm::vec3 cam_up, float day_k);
     void      npc_cars_init();
-    void      npc_cars_place(const std::vector<npc::View>& views, float dt);
+    void      npc_cars_place(const std::vector<npc::View>& views, float dt, float sim_rate = 1.0f);
     // Cars among cars (jeep.cpp; state: vk_engine/state/car_traffic.h): cars strike each other, the
     // traffic is told of the players' cars, the military police's light bars and sirens.
     struct CarTrafficState;
@@ -4251,13 +4251,14 @@ private:
     void destroy_gpu_decals();
     // PAINTED MARKINGS (render/paint.cpp; state/paint.h; the file and the bake: engine/paint.h; shaders/paint.*): the
     // places' `paint` files, assets/world/home.paint and the markings code lays (stop lines), as boxes projected onto
-    // the G-buffer after the decals. VIBE_NO_PAINT=1: none; VIBE_LOG_PAINT=1: sources, boxes drawn.
+    // the G-buffer before tyre marks and other decals. VIBE_NO_PAINT=1 disables road paint.
+    // VIBE_LOG_PAINT=1 logs sources and boxes drawn.
     struct PaintState;
     PaintState* marks_paint_ = nullptr;
     struct PkgPaint { std::string id, root, file; glm::mat4 X{1.0f}; };
     void pkg_paint_list(std::vector<PkgPaint>& out) const;      // (package_stream.cpp) the packages whose sidecar is in, with a paint file
     void paint_code_set(const std::string& name, const std::vector<paint::Item>& items);      // markings laid by code, home coordinates (replaces that name's)
-    void paint_render(VkCommandBuffer cmd);            // after gpu_decals_render, before the deferred lighting (frame.cpp)
+    void paint_render(VkCommandBuffer cmd);            // before gpu_decals_render (frame.cpp)
     void destroy_paint();
     void init_post_fx();
     void destroy_post_fx();

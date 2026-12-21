@@ -2,6 +2,32 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Southside Auto Repair
+
+Take the South Highway exit about 100 metres south of Fire and Rescue, towards the works depot. The wrench on the map marks the shop. Enter the yellow box, come to a stop and release the accelerator. The handbrake holds the car for four seconds while the display tracks service. Repairs are free. Drive straight out and follow the arrows back to the highway. Leaving early cancels service. The bay accepts either direction.
+
+The package origin at (1556, 61.8, 1925) is the centre of the lift. The road `south_garage/access` serves the workshop independently of emergency vehicles. Include [the complete package](../../assets/places/south_garage/place.pkg) under `assets/places/south_garage` in releases. Rebuild the near and far meshes and collision data with `blender -b --python-exit-code 1 --python tools/south_garage/make_garage.py` from the project root.
+
+`engine/car_garage.h` checks the current driver, position, tilt, direction, pedal and speed. `jeep_tick` applies the normal damage reset and rebuilds the simulated vehicle at the same pose on completion. The car keeps its identity, paint and driver. The `garage` tests cover the approach, service interruption, repeat visits and collider clearance.
+
+## Five road cars
+
+The standard map keeps 57 player cars and seven free slots for cars taken from traffic. These five original models occupy existing bays that held duplicate cars. The Strada keeps the electronic lock on the second sports car. The Northbank race grid is unchanged.
+
+| Model | Find it | Asset folder | Traffic class and engine sound |
+| --- | --- | --- | --- |
+| Veloce Strada | Pavilion parking, slot 4 | `assets/strada` | `sportscar` |
+| Miro Faro R | Plane spotters’ viewpoint, bay 1 | `assets/faro` | `hatchback` |
+| Orlen Quill | Plane spotters’ viewpoint, bay 0 | `assets/quill` | `estate` |
+| Arden Mesa | Plane spotters’ viewpoint, bay 3 | `assets/mesa` | `suv` |
+| Veloce Luma | Northbank paddock, next to the race garages | `assets/luma` | `roadster` |
+
+For a release, include `body.mesh`, `wheel.mesh`, `steering.mesh` and `car.json` in each of the five folders. Rebuild them from the repository root with Blender 5.3 using `blender -b --python-exit-code 1 --python tools/roadcars/build.py`. Append `-- faro` for one model. Set `ROADCAR_BLEND=1` to save editable Blender scenes in `tools/roadcars`.
+
+`src/npc/car_kinds.h` maps appearance slots onto the existing twelve network classes. The moving and parked pools each lend a share of the matching class to the new body when its model is available. When a player takes a car, the transmitted appearance identifies the actual body borrowed from the pool. The handling and crash profiles use the model folder. Engine audio uses the corresponding class above.
+
+The exporter writes `bonnet_rear_z` at the base of each windscreen. The engine uses that seam to measure and separate the bonnet. On the Strada and Luma, `deck_lid_y` locates the lid below the wing or roll hoops. Cars without these measurements retain automatic panel detection. The `roadcars` tests check the exported files, panel cuts and appearance mapping.
+
 ## Number plates
 
 The front is white and the rear amber. The road vehicle loader mounts each plate on a single body
@@ -41,6 +67,58 @@ The [fire shadow shader](../../shaders/fire_shadow.glsl) samples the same lumino
 
 The vehicle effects use a shared simulation clock with separate seeds for the engine and cabin. Changes in burn level from water, damage or network updates leave the flicker phase alone. Ground fires track [fuel removed by water](../../src/engine/gpu_particles.cpp) separately from elapsed plume time. The [particle test](../../tests/test_gpu_particles.cpp) checks the light and fuel supply through cooling and extinction.
 
+## Head-on collisions between cars
+
+The [vehicle solver](../../src/engine/cage_car.cpp) resolves the panels and
+crossmembers of two opposing cars together. On a square hit it alternates
+which corner loads first on successive substeps. Each side of the nose has
+its own crush travel. As the outer section shortens by 26–48%, the next
+section on that side yields more readily, then stiffens as the metal packs
+down. This transfer only applies to a second section ahead of the vehicle's
+bulkhead. An offset hit can leave the other rail nearly straight.
+
+When the noses carry most of the normal impulse, the game places surface
+marks on the original panels at the centre of pressure. Sound and debris
+use the corresponding point on the moving cars. The strongest individual
+contact still determines peak severity. Wheel and side hits keep their own
+contact points when they dominate.
+
+The `nosepair` tests compare damage, rebound and impact positions on the
+saloon, jeep, Apex8 and Comet27. They use equal and opposite speeds, then
+shift the second car 85 cm to either side. The `headon` tests also pair the
+jeep with every vehicle at three closing speeds. The `.crashlab` test
+writes the fleet replays to `build/trshot/crashlab.html`.
+
+## Engine overheating and repair
+
+A damaged [cooling system](../../src/engine/car_engine.h) loses fluid faster
+under load. Airflow helps while coolant remains. Lifting in gear at speed
+reduces combustion heat as engine speed stays above idle. An empty radiator
+cannot keep up even at idle.
+
+The amber **ENGINE HOT** warning marks a temporary torque reduction. Coasting
+or switching off may restore that power. At **OVERHEATING** the engine starts
+taking permanent damage. **LOW OIL PRESSURE** warns that the bearings are
+wearing. Cooling leaves previous wear and crash damage in place. A parked
+leak can empty the sump. Starting the motor dry cuts it out.
+A shutdown from fluid loss alone skips the engine fire check unless oil
+is still spilling. A severe direct impact can ignite the bay independently.
+
+The speedometer and the Northbank race display share these warnings.
+Repair and full service include the cooling system and driveline. Changing
+tyres alone leaves those faults in place. Race opponents also lose torque
+to excess heat, bearing wear and broken mounts.
+
+[Live saves](../../src/engine/live_damage.h) use vehicle record version 3
+when bearing, coupling or differential damage needs saving. Earlier records
+still load. Fluids drain and the engine cools over parked time, including
+time away from the game. The multiplayer packet format is unchanged.
+
+Run the `thermaldrive` tests for lift-off recovery, sustained overheating,
+parked oil loss and save compatibility. To see the first warning in the
+saloon, use `VIBE_TEST_JEEP=0,0 VIBE_TEST_JEEP_AT=330,-331,1.5708
+VIBE_TEST_CAR=2 VIBE_TEST_CAR_WALL=340,90,1` with the HUD visible.
+
 ## Engine bay and radiator damage
 
 The [engine damage calculation](../../src/engine/car_engine_damage.h) measures
@@ -77,6 +155,52 @@ any later overheating or fire damage. The 120 km/h wall test recorded
 32.3 m/s into the wall, up from 9.5 m/s when only the next step was sampled.
 
 ## Suspension after damage
+
+When a ball joint fails, [wheel contact](../../src/engine/cage_car.cpp)
+follows the lean of the upright, steering angle and wobble of the rim. A
+tipped wheel still presents the full tread diameter to another car even
+though the hub sits lower. Loss of tyre pressure reduces that diameter.
+[Joint damage](../../src/engine/wheel_history.h) blends between the two
+possible fold directions as both arms fail. Nearly equal damage cannot
+flip the wheel from one stop to the other in one step.
+
+A car riding on a tyre's shoulder loses grip for steering and braking.
+The extra drag heats and wears the loaded shoulder in proportion to the
+rotational energy removed there. A wheel in the air receives no sidewall
+drag from the road. With a broken tie rod, the wheel trails its direction
+of travel while loaded and the response reverses when backing up.
+
+When one side of the suspension collapses, the remaining tyres carry
+more of the load along the road normal. This limits the sideways push
+from tilted struts as a damaged vehicle settles on level ground. Near
+rest, bent mounts also receive this correction even with four inflated
+tyres. When the chassis touches nothing, the frame solver preserves
+the net momentum from the wheels and gravity as it flexes the beams.
+Otherwise, rounding each node's movement on long vehicles can slowly
+accelerate a parked wreck.
+
+On a short strut, the tyre can compress farther than the bump stop.
+With a damaged joint or damper near the stop, the solver finds the
+tyre deflection and spring force together. Using the previous load
+can make the wheel alternate between full compression and no load.
+The bump stop resists motion while compressed and releases as it unloads.
+
+A failed hub slides along the road as the shell leans. This keeps
+lateral movement of the hub from pushing the tyre through the ground.
+On a loaded shoulder, rolling the shell shifts pressure across the
+tyre's width. The resulting moment opposes roll and is limited by the
+vertical load and the available angular momentum.
+
+The [wreckrest tests](../../tests/car_wheelhouse.inl) measure peak
+speed and rotation from three through eight seconds after restoring
+a wreck on level ground. They cover both tyre models, the pickup,
+the Apex 8 and a road roller with both the standard test wheels and
+the drivable model's half-drum dimensions and mass.
+
+The `foldedhub` tests cover shoulder contact between two cars, alignment,
+a loose steering joint and braking with a failed front arm. They also
+compare a damaged tow truck on level ground and an 8% grade with both
+tyre models.
 
 The [wheel force calculation](../../src/engine/cage_car.cpp) retains passive resistance from the tyre, bushings and seals when a strut loses hydraulic damping. The lower limit is 20% of critical damping for the spring and its share of vehicle mass, capped at the original damper setting. A failed arm still reduces the support force. The limit applies only while a wheel is in contact. The damage itself persists.
 
@@ -127,6 +251,57 @@ The [impact history](../../src/engine/car_impact.h) tracks the loaded interval i
 [Surface marks](../../src/engine/car_damage.cpp) follow the measured width of a blow. Only the original impact adds a local fold. Further samples along the bumper or door scuff the paint. Sliding alone leaves the mounts intact. When the 24 marks are full, a scrape can replace lighter paint wear while the car retains its structural dents. The existing network packet carries these marks.
 
 Run `--tests=repeatdamage,impactfaces,wallslide` to check repeated arch strikes, contact order, a travelling scrape and the visible paint after replication. For a live comparison, use the same saloon and launch speed with `VIBE_TEST_CAR_WALL=510,60,0` for the full wall and `VIBE_TEST_CAR_WALL=510,60,1` for the offset post.
+
+## Skid marks
+
+[Each wheel](../../src/engine/vk_engine/jeep.cpp) compares signed tread speed
+with speed along its heading. Slip angle and sideways speed add scrub.
+A rolling tyre can slip a few metres per second at high speed without
+leaving a stripe. A locked wheel still marks at low speed. Rain reduces
+rubber transfer. The rear axle uses its own tyre width where available.
+
+[Stroke](../../src/engine/tyre_mark.h) accumulates distance per wheel.
+A standing burnout leaves one footprint. A moving wheel lays a strip
+every 40 cm or more. Losing contact ends the strip at its last slipping
+point. A surface change or a step over 3 m starts another strip.
+The [GPU decal store](../../src/engine/vk_engine/render/gpu_decals.cpp)
+sends the distance at the strip centre in the seed and the two end
+densities and sideways motion in the unused RGB tint channels.
+
+[Road paint](../../src/engine/vk_engine/render/frame.cpp) goes on first
+so skid marks cross white lines. Both renderers use the same
+[tread profile](../../shaders/tyre_mark.glsl).
+[The shader](../../shaders/gpu_decal_apply.comp) blends overlapping ends
+by optical density. Its 8.5 cm margin matches `tyre_mark::kOverlap`.
+The tread fades into a smear with sideways motion or distance from the
+camera. Loose ground gets shallow ruts shaded with a raised shoulder.
+The fallback strip renderer uses the same rubber deposit and width on
+pavement. Tests are tagged `[tyremark]`.
+
+## Roadside rocks
+
+[Loose stones](../../src/engine/world_props.cpp) have their own marker
+in the vegetation list. Walkers still use the round obstacle. The
+[static cell](../../src/engine/physics_world.cpp) supplies a single shape
+to both the wheels and the car body, so the nearby obstacle list skips
+the original square bounds. The vegetation editor rebuilds the same
+shape as initial placement. Trunks retain their existing colliders.
+
+[Rock height](../../src/engine/road_rock.h) is measured above the stone's
+placement height. A loose stone up to 18 cm high presents 24% of that
+height to the physics world. The fraction increases smoothly to full
+height at 55 cm. This approximates a stone pressing into the soil.
+The mesh stays in place. Low stones have a spherical cap. A tall stone
+has a round footprint and a steep face to catch the bumper. The flanks
+of rock formations also allow a sliding scrape, while their triangle
+geometry and top surfaces stay intact.
+
+The `roadrock` cases in [test_car_hits.cpp](../../tests/test_car_hits.cpp)
+use the collision boxes of the saloon, pickup and Apex 8. The car
+coasts through contact. The checks cover a slow crossing, four stones
+in a row, a medium stone, glancing contacts on both sides and a direct
+strike. The same test can recreate the former square obstacle for
+comparison.
 
 ## Slide recovery and wall impacts
 

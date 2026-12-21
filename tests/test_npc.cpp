@@ -1917,6 +1917,102 @@ TEST_CASE("A commuter alone behind a stopped ambulance uses the side road", "[co
     REQUIRE(progress >= 110.f);
 }
 
+TEST_CASE("A commuter sees a sideways slide on a bend before the other car enters its lane", "[commute][drivingai]") {
+    auto approach = [](float drift) {
+        npc::World w;
+        commute_world(w, 4, 0);
+        glm::vec3 p;
+        glm::vec2 along;
+        ring_road().at(250.f, p, along);
+        w.set_eyes({p});
+        for (int tick = 0; tick < 7000; ++tick) {
+            w.update(npc::kStep);
+            const auto& cars = w.state();
+            for (size_t j = npc::kMaxAgents; j < cars.size(); ++j) {
+                const auto& c = cars[j];
+                if (c.hidden || c.kind != npc::Kind::Car || c.speed < 12.f) continue;
+                const float distance = glm::dot(along, glm::vec2(p.x - c.pos.x, p.z - c.pos.z));
+                if (distance < 19.f || distance > 22.f || glm::distance(p, c.pos) > 24.f) continue;
+                if (glm::dot(along, glm::vec2(std::sin(c.yaw), -std::cos(c.yaw))) < .9f) continue;
+                // Identical heading in both runs. Only the direction of slide changes.
+                const glm::vec3 right(-along.y, 0.f, along.x);
+                npc::Obstacle o;
+                o.id = 7; o.pos = p - 1.9f * right;
+                o.yaw = std::atan2(along.x, -along.y);
+                o.vel = glm::vec3(along.x, 0.f, along.y) * 5.f + drift * right;
+                for (int i = 0; i < 5; ++i) {
+                    w.set_obstacles({o});
+                    w.update(npc::kStep);
+                    o.pos += o.vel * npc::kStep;
+                }
+                return w.state()[j].speed;
+            }
+        }
+        return -1.f;
+    };
+    const float merging = approach(1.8f), leaving = approach(-1.8f);
+    CAPTURE(merging, leaving);
+    REQUIRE(merging >= 0.f);
+    CHECK(merging < leaving - 1.f);
+}
+
+TEST_CASE("Commuters leave the passing lane to an ambulance before going around a wreck", "[commute][drivingai]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    commute_world(w, 4, 0);
+    const auto road = ring_road();
+    npc::Obstacle wreck;
+    wreck.id = 7;
+    glm::vec2 f;
+    road.at(250.f, wreck.pos, f);
+    wreck.pos += glm::vec3(-f.y, 0.f, f.x) * 1.9f;
+    wreck.yaw = std::atan2(f.x, -f.y);
+    w.set_eyes({wreck.pos});
+    const auto ambulance = npc::vs_key(npc::VSys::Medic, 1);
+    int id = -1;
+    float t = 0.f, along = -100.f, min_lane = 100.f, clearance = 100.f, slowest = 100.f;
+    for (int tick = 0; tick < 7000 && t < 45.f && along < 25.f; ++tick) {
+        w.update(npc::kStep);
+        const auto& cars = w.state();
+        if (id < 0) {
+            for (int j = npc::kMaxAgents; j < int(cars.size()); ++j) {
+                const auto& c = cars[j];
+                if (c.hidden || c.kind != npc::Kind::Car || c.speed < 12.f) continue;
+                if (glm::distance(c.pos, wreck.pos) > 58.f || glm::dot(f, glm::vec2(std::sin(c.yaw), -std::cos(c.yaw))) < .9f) continue;
+                id = j;
+                space.put(npc::vs_box(npc::vs_key(npc::VSys::Player, wreck.id), wreck.pos, wreck.yaw, wreck.half_l, wreck.half_w, 0.f, npc::kVsParked));
+                break;
+            }
+        }
+        if (id < 0) continue;
+        w.set_obstacles({wreck});
+        const auto& c = cars[id];
+        along = glm::dot(f, glm::vec2(c.pos.x - wreck.pos.x, c.pos.z - wreck.pos.z));
+        if (t < 19.f) {
+            glm::vec3 p;
+            glm::vec2 d;
+            road.at(145.f + 7.5f*t, p, d);
+            p -= glm::vec3(-d.y, 0.f, d.x) * .8f;
+            space.put(npc::vs_box(ambulance, p, std::atan2(d.x, -d.y), 3.f, 1.1f, 7.5f, npc::kVsSiren));
+            if (t > 8.f && t < 11.f) {
+                // Distance from the centre line of the circular road.
+                const float radius = road.length / 6.2831853f;
+                min_lane = std::min(min_lane, std::hypot(c.pos.x - 40.f - radius, c.pos.z) - radius);
+                slowest = std::min(slowest, c.speed);
+            }
+            clearance = std::min(clearance, glm::distance(p, c.pos));
+        } else space.drop(ambulance);
+        t += npc::kStep;
+    }
+    CAPTURE(id, t, min_lane, clearance, along, slowest);
+    REQUIRE(id >= 0);
+    CHECK(min_lane > 2.6f);
+    CHECK(slowest < .2f);
+    CHECK(clearance > 2.5f);
+    CHECK(along >= 25.f);
+}
+
 TEST_CASE("Commuters follow a curved lane around a stationary player", "[commute][walkerpass]") {
     npc::VehicleSpace space;
     npc::World w;

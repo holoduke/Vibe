@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include "engine/car_smoke.h"
+#include "engine/tyre_mark.h"
 
 using namespace vibe;
 using Catch::Approx;
@@ -18,6 +19,60 @@ float run(car_smoke::Tyre& t, const car_smoke::WheelIn& w, float seconds, float*
     return smoke;
 }
 }  // namespace
+
+TEST_CASE("skid marks distinguish braking and wheelspin from rolling grip", "[tyremark]") {
+    using tyre_mark::deposit;
+    CHECK(deposit(.08f, 4.f, 50.f, 53.f) == 0.f);
+    CHECK(deposit(0, 0, -9.f, -9.f) == 0.f);
+    CHECK(deposit(0, 0, -9.f, 9.f) == 1.f);
+    CHECK(deposit(0, 0, 0, 12.f) == 1.f);
+    CHECK(deposit(0, 0, 15.f, 0) == 1.f);
+    CHECK(deposit(0, 0, 3.f, 0) > 0.f);
+    CHECK(deposit(.43f, 6.f, 13.f, 13.f) == 1.f);
+    CHECK(deposit(.22f, 4.f, 16.f, 16.f) < deposit(.32f, 4.f, 16.f, 16.f));
+}
+
+TEST_CASE("skid marks join at the same tread distance with varying frame times", "[tyremark]") {
+    tyre_mark::Stroke track;
+    tyre_mark::Segment a, b;
+    const glm::vec3 up(0,1,0), axle(.14f,0,0);
+    CHECK_FALSE(track.advance({0,0,0}, axle, up, .8f, true, a));
+    REQUIRE(track.advance({0,0,-.55f}, axle, up, 1, true, a));
+    REQUIRE(track.advance({.3f,.04f,-1.7f}, axle, up, .2f, true, b));
+    CHECK(a.station + glm::length(a.along) - tyre_mark::kOverlap ==
+          Approx(b.station - glm::length(b.along) + tyre_mark::kOverlap));
+    CHECK(a.end == b.start);
+    CHECK(b.end == Approx(.2f));
+    CHECK(glm::length(b.side) == Approx(.14f));
+    CHECK(std::abs(glm::dot(b.along,b.normal)) < 1.e-6f);
+    CHECK(b.sideways > a.sideways);
+    CHECK_FALSE(track.advance({.3f,.04f,-1.86f}, axle, up, .2f, true, b));
+    REQUIRE(track.advance({.3f,1,-2.6f}, axle, up, 0, true, b));
+    CHECK(b.end == 0);
+    CHECK(b.centre.z == Approx(-1.78f));
+    CHECK_FALSE(track.advance({.3f,0,-2.8f}, axle, up, 1, true, b));
+}
+
+TEST_CASE("a burnout stamps once and tracks break across jumps and surface changes", "[tyremark]") {
+    tyre_mark::Stroke track;
+    tyre_mark::Segment s;
+    const glm::vec3 up(0,1,0), axle(.1f,0,0);
+    int made = 0;
+    for (int i=0; i<500; ++i)
+        if (track.advance({0,0,0}, axle, up, 1, true, s)) ++made;
+    CHECK(made == 1);
+    CHECK(s.spot);
+    REQUIRE(track.advance({0,0,-.8f}, axle, up, 1, true, s));
+    CHECK_FALSE(s.spot);
+    CHECK_FALSE(track.advance({0,0,-1.5f}, axle, up, 1, false, s));
+    CHECK_FALSE(track.advance({0,0,-20.f}, axle, up, 1, false, s));
+    REQUIRE(track.advance({.6f,0,-20.f}, axle, up, 1, false, s));
+    CHECK(s.sideways == Approx(1.f));
+    CHECK(s.station == Approx(.3f));
+    CHECK_FALSE(track.advance({.6f,0,-20.f}, axle, up, 0, false, s));
+    CHECK_FALSE(track.advance({.6f,0,-21.f}, axle, up, 1, false, s));
+    CHECK_FALSE(track.advance({.6f,1,-21.f}, axle, up, 1, false, s));
+}
 
 TEST_CASE("tyre smoke: a tyre that rolls and grips makes none, at any speed", "[smoke]") {
     for (float v : { 0.0f, 8.0f, 30.0f, 55.0f }) {

@@ -1292,7 +1292,7 @@ void VulkanEngine::npc_tick(float dt) {
     works_place();
     road_fit_log(npc_views_);      // (VIBE_LOG_ROADFIT: medic_world.cpp)
     views_overlap_check(npc_views_, player_.eye_position());      // (VIBE_LOG_OVERLAP_DRAWN: vehicle_space_world.cpp)
-    { CPU_SCOPE("+npc-cars"); npc_cars_place(npc_views_, dt); }
+    { CPU_SCOPE("+npc-cars"); npc_cars_place(npc_views_, dt, kFast); }
     { CPU_SCOPE("+npc-hits"); npc::cost::Scope cs_(npc::cost::Hits); car_hits_tick(dt); }                     // (cars that strike people: car_hits.cpp)
     // VIBE_LOG_NPC_SMOOTH=1: how evenly the NPC cars' drawn bodies move (2026-12-01, "the ambulances and the
     // lorries move in steps"): per shown car that drives, the drawn speed (the body's ground-plan move over the
@@ -1501,7 +1501,8 @@ void VulkanEngine::npc_tick(float dt) {
     // is - tests of how the others get past it (npc/commute.cpp PASSING WHAT STANDS FOR GOOD).
     if (static const int ck = std::getenv("VIBE_TEST_CAR_KILL") ? std::atoi(std::getenv("VIBE_TEST_CAR_KILL")) : -1; ck >= 0 && int(frame_number_) == ck && npc_ && !npc_->replica()) {
         int best = -1; float bd = 1e9f;
-        for (size_t i = 0; i < npc_views_.size(); ++i) {
+        // The views appended for service vehicles have no World::kill target.
+        for (size_t i = 0; i < std::min(npc_views_.size(), size_t(npc::kMaxViews)); ++i) {
             const npc::View& v = npc_views_[i];
             if (v.kind != npc::Kind::Car || v.hidden || v.pose != npc::Pose::Drive) continue;
             const float d = glm::distance(v.pos, current_frame_view_.eye_pos);

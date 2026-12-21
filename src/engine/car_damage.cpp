@@ -99,7 +99,7 @@ int piece_of(const Shape& s, glm::vec3 c) {
     if (s.bonnet_y>yb && c.z<s.lo.z+.19f && c.z<zf-s.wheel_r &&
         c.y>=yb && c.y<s.bonnet_y && std::abs(c.x)<.61f*s.hull_x) return kGrille;
     if (c.z > zr + s.wheel_r + 0.12f && c.y < yb) return kBumperR;
-    if (s.bonnet_y > 0.0f && c.z > zf - s.wheel_r - 0.12f && c.z < s.steering_hub.z - 0.45f && c.y > s.bonnet_y - 0.10f &&
+    if (s.bonnet_y > 0.0f && c.z > zf - s.wheel_r - 0.12f && c.z < s.bonnet_end() && c.y > s.bonnet_y - 0.10f &&
         std::abs(c.x) < s.hull_x - 0.04f)
         return kBonnet;
     // the boot: a lid on a deck (its top, and the face behind the rear wheels above the bumper), or a
@@ -122,7 +122,7 @@ float bonnet_top(const Shape& s, const glm::vec3* p, size_t n) {
     const float zf = 0.5f * (s.wheel[0].z + s.wheel[1].z);
     float top = -1.0f;
     for (size_t i = 0; i < n; ++i)
-        if (std::abs(p[i].x) < 0.45f && p[i].z > zf - 0.10f && p[i].z < s.steering_hub.z - 0.50f) top = std::max(top, p[i].y);
+        if (std::abs(p[i].x) < 0.45f && p[i].z > zf - 0.10f && p[i].z < s.bonnet_end() - .05f) top = std::max(top, p[i].y);
     // (a bonnet is no higher than a little over the steering wheel; a flat front's "top" here is its windscreen or roof)
     return (top > 0.0f && top < s.steering_hub.y + 0.30f) ? top : -1.0f;
 }

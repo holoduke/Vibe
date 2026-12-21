@@ -1,0 +1,19 @@
+# East of the Westvale access road, before the recycling centre gate.
+place westvale_salvage
+  order 137
+  at -870 57 1480
+  shape rect -910 1450 -830 1510
+  shape rect -919 1472 -908 1488
+  clear trees 9
+  clear rocks 10
+  clear props 8
+  ground flat 56.82 blend 10
+  woods 8 20
+
+place westvale_salvage_paving
+  order 138
+  shape rect -909.8 1450.2 -830.2 1509.8
+  shape rect -925 1472.2 -908 1487.8
+  tag roadside
+  tag paving
+  ground sink 0.4 feather -0.8 -0.3

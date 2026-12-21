@@ -22,6 +22,8 @@
 #include "engine/net/net_state.h"
 #include "engine/soil_tracks.h"
 #include "npc/car_kinds.h"
+#include "npc/car_handling.h"
+#include "engine/northbank_cars.h"
 #include "npc/vehicle_space.h"
 #include "npc/works.h"
 
@@ -111,6 +113,40 @@ TEST_CASE("the new drivable vehicles: their files, the seat inside, the ways out
     }
 }
 
+TEST_CASE("Road variants keep their body when borrowed and fit the traffic protocol", "[vehicles][roadcars]") {
+    for (const auto& v : npc::kRoadVariants) {
+        const std::string dir = std::string("assets/") + v.dir + "/";
+        CAPTURE(dir);
+        const int model = npc::road_model(v.dir);
+        REQUIRE(npc::road_variant(model));
+        REQUIRE(npc::car_handling(v.dir));
+        REQUIRE(npc::car_entry_kind(v.dir));
+        REQUIRE(exists(northbank::sound_set(v.dir)));
+        REQUIRE(npc::car_wire_kind(model) == v.wire);
+        int appearances = 0;
+        for (int i=0; i<256; ++i) {
+            const auto look = npc::car_model_look(model,uint8_t(i));
+            REQUIRE(npc::car_kind(look)==v.wire);
+            REQUIRE(npc::car_show_kind(look)==model);
+            REQUIRE(npc::car_show_kind(npc::car_model_look(v.wire,look))==v.wire);
+            if (npc::car_show_kind(uint8_t(i))==model) ++appearances;
+        }
+        REQUIRE(appearances >= 5);
+        for (auto part : {"body.mesh","wheel.mesh","steering.mesh"}) REQUIRE(exists(dir+part));
+        const auto js = read_file(dir+"car.json");
+        REQUIRE(nums(js,"seat_driver").size()==3);
+        REQUIRE(nums(js,"steering_hub").size()==3);
+        REQUIRE(nums(js,"exit_left").at(0)<nums(js,"bounds_min").at(0));
+        REQUIRE(nums(js,"exit_right").at(0)>nums(js,"bounds_max").at(0));
+        for (auto wheel : {"front_left","front_right","rear_left","rear_right"}) {
+            const auto pos=nums(js,wheel);
+            REQUIRE(pos.size()==3);
+            CHECK(std::abs(pos[1]-nums(js,"wheel_radius").at(0))<.001f);
+            CHECK(std::abs(std::abs(pos[2])*2-nums(js,"wheelbase").at(0))<.001f);
+        }
+    }
+}
+
 TEST_CASE("Road cars get outward-facing registrations at both ends, including service variants", "[vehicles]") {
     auto verify = [](std::string_view model) {
         CAPTURE(model);
@@ -136,6 +172,7 @@ TEST_CASE("Road cars get outward-facing registrations at both ends, including se
         }
     };
     for (const auto& k : npc::kCarKind) verify(k.dir);
+    for (const auto& v : npc::kRoadVariants) verify(v.dir);
     for (auto model : {"jeep","muscle","police","towtruck","tug","crashtender","refueller",
                        "assets/fleet/armoured/van","assets/fleet/military_police/suv"}) verify(model);
     for (auto racer : {"assets/apex8","assets/comet27","assets/banger"}) {

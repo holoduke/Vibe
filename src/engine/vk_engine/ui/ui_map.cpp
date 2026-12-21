@@ -537,6 +537,8 @@ ImU32 poi_colour(wm::Poi k) {
     case wm::Poi::Tower:     return IM_COL32(90, 70, 150, 255);
     case wm::Poi::Parking:   return IM_COL32(40, 96, 200, 255);
     case wm::Poi::Police:    return IM_COL32(24, 52, 150, 255);
+    case wm::Poi::Salvage:   return IM_COL32(172, 70, 18, 255);
+    case wm::Poi::Garage:    return IM_COL32(0, 112, 107, 255);
     case wm::Poi::Travel:    return IM_COL32(30, 34, 42, 255);
     case wm::Poi::Mission:   return hud::kMission;      // (ui/hud_style.h: the label over the circle wears it too)
     case wm::Poi::Waypoint:  return IM_COL32(236, 52, 140, 255);
@@ -654,6 +656,19 @@ void draw_icon(ImDrawList* dl, wm::Poi k, ImVec2 c, float r, float a, ImFont* fo
         dl->AddTriangleFilled(P(-0.35f, 0.45f), P(0.35f, 0.45f), P(0, -0.55f), W);
         dl->AddLine(P(-0.2f, 0.05f), P(0.2f, 0.05f), B, t);
         dl->AddLine(P(-0.5f, 0.5f), P(0.5f, 0.5f), W, t);
+        break;
+    case wm::Poi::Salvage:           // a suspended lifting magnet
+        dl->AddLine(P(0,-.64f),P(0,-.28f),W,t);
+        dl->AddQuadFilled(P(-.25f,-.3f),P(.25f,-.3f),P(.56f,.09f),P(-.56f,.09f),W);
+        dl->AddRectFilled(P(-.56f,.06f),P(.56f,.2f),W);
+        dl->AddLine(P(-.46f,.48f),P(.45f,.40f),W,1.35f*t);
+        break;
+    case wm::Poi::Garage:            // open-ended wrench
+        dl->AddLine(P(-.44f,.44f),P(.21f,-.21f),W,2.f*t);
+        dl->AddCircleFilled(P(.26f,-.26f),r*.34f,W,16);
+        dl->AddQuadFilled(P(.11f,-.36f),P(.45f,-.70f),P(.70f,-.45f),P(.36f,-.11f),B);
+        dl->AddCircleFilled(P(-.4f,.4f),r*.19f,W,12);
+        dl->AddCircleFilled(P(-.4f,.4f),r*.07f,B,10);
         break;
     case wm::Poi::Police:            // a shield
         dl->AddRectFilled(P(-0.42f, -0.5f), P(0.42f, 0.05f), W);
@@ -1239,7 +1254,7 @@ void VulkanEngine::build_map_ui() {
         static const wm::Poi kinds[] = { wm::Poi::Castle, wm::Poi::Town, wm::Poi::Fuel, wm::Poi::BeachBar, wm::Poi::DirtTrack, wm::Poi::Airfield,
                                          wm::Poi::Launch, wm::Poi::Power, wm::Poi::Hospital, wm::Poi::Police, wm::Poi::Quarry, wm::Poi::Depot, wm::Poi::Tower,
                                          wm::Poi::Parking, wm::Poi::Mountain, wm::Poi::Harbour, wm::Poi::Fire, wm::Poi::Sports, wm::Poi::Range,
-                                         wm::Poi::Shops, wm::Poi::Recycling, wm::Poi::Tow, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };
+                                         wm::Poi::Shops, wm::Poi::Recycling, wm::Poi::Tow, wm::Poi::Garage, wm::Poi::Salvage, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };
         static_assert(sizeof(kinds)/sizeof(kinds[0]) == int(wm::Poi::Count));
         static const std::pair<wm::RoadClass, const char*> roads[] = { { wm::RoadClass::Highway, "Highway" }, { wm::RoadClass::Lane, "Lane" },
                                                                         { wm::RoadClass::Dirt, "Dirt road" }, { wm::RoadClass::RaceTrack, "Race track" } };

@@ -36,6 +36,7 @@
 #include "engine/panel_mesh.h"
 #include "engine/car_crashfx.h"
 #include "engine/car_engine_damage.h"
+#include <string_view>
 #include "engine/car_landing.h"
 #include "npc/car_slide.h"
 #include "engine/race_track.h"
@@ -1043,13 +1044,25 @@ void VulkanEngine::car_damage_tick(float dt) {
             car_engine_health(J);
         }
         if (C.running_gear.leak>0 || C.running_gear.oil_leak>0) {
-            C.running_gear.step(dt,J.posed && (J.driving || J.snd_running || J.net_driven) && C.engine>=car_engine::kDead,
-                                std::abs(J.throttle_in),glm::length(J.st.velocity));
             auto& gear=C.running_gear;
-            C.engine=std::min(C.engine,1.f-gear.heat);
-            if (gear.oil<=0 || gear.bearing>=1.f) C.engine=0;
-            C.drip_in-=dt;
+            const bool running=J.posed && (J.driving || J.snd_running || J.net_driven);
+            const float revs=J.st.gear ? J.st.rpm/std::max(1.f,J.tune.engine_max_rpm):0.f;
+            const auto prior=g_log() ? gear.alert().label:nullptr;
+            const auto health=C.engine;
+            C.engine=gear.step(dt,running,std::abs(J.throttle_in),glm::length(J.st.velocity),health,revs);
+            const bool stopped=health>=car_engine::kDead && C.engine<car_engine::kDead;
             const bool oil=gear.oil_leak>.02f && gear.oil>0;
+            // Coolant loss or a dry start alone cannot feed a fire. Skip
+            // the destroyed-engine roll, leaving direct ignition intact.
+            if (stopped && !oil) C.fire_decided=true;
+            if (g_log()) {
+                const auto message=gear.alert().label;
+                if (stopped || (C.engine>=car_engine::kDead && std::string_view(prior ? prior:"")!=(message ? message:"")))
+                    log::infof("[car damage] %s: %s, coolant %.0f %%, oil %.0f %%, heat %.0f %%, health %.0f %%",
+                        J.dir.c_str(),stopped ? "ENGINE OUT":message ? message:"cooled",
+                        100*gear.coolant,100*gear.oil,100*gear.heat,100*C.engine);
+            }
+            C.drip_in-=dt;
             const float rate=oil ? gear.oil_leak:gear.coolant>0 ? gear.leak:0;
             if (rate>.02f && J.posed && C.drip_in<=0 && glm::distance(eye,glm::vec3(J.st.body[3]))<150.f) {
                 const float speed=glm::length(J.st.velocity);

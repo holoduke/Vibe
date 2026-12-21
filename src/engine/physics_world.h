@@ -463,7 +463,7 @@ public:
     // out of the car toward what it touched, the speed the two met at along it and slid along it.
     // `fresh`: a contact that began; else one that went on. `other_car`: the other car's key + 1
     // (vehicle_set_cars), 0 anything else.
-    struct VehicleContact { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other_car = 0; };
+    struct VehicleContact { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other_car = 0; ObstacleMaterial material = ObstacleMaterial::Concrete; };
     struct PeerDamage {
         std::vector<car_skin::Dent> dents;
         glm::vec3 local{0}, inward{0}, point{0};

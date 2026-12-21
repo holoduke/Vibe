@@ -5,7 +5,7 @@
 //
 // Looks (kind): 1 moss, 2 damp streaks, 3 dirt, 4 oil, 5 leaf litter, 6 cracks, 7 mud, 8 scorch
 // (the gun's marks on the still world), 9 a bullet's hole, 10 dried blood, 11 tyre rubber (a
-// skid / brake mark: the box's x axis along the travel), 12 crater earth (scorched, thrown soil),
+// skid / brake mark, applied by gd_tyre in gpu_decal_apply.comp), 12 crater earth (scorched, thrown soil),
 // 13 a wet patch (wetness only). The box: three half axes, ax and az in the surface, ay the
 // projection axis (out of the surface); l = the point in box units (-1..1 each way).
 //
@@ -49,11 +49,8 @@ GdLook gd_look(int kind, bool omni, vec3 l, vec3 r, vec3 axn, vec3 an, vec3 azn,
     vec2 wuv = vec2(dot(r, axn), dot(r, azn));        // metres in the box's plane
     float shape = gd_fbm(wuv * 0.9 + seed * 17.0);
     // the box's edges: ragged, not square
-    // (moss and damp on a wall reach right down to its foot: their box is not faded at the bottom;
-    //  a tyre mark's strip is only faded across - its pieces overlap along the way it went)
-    float edge;
-    if (kind == kGdTyre) edge = (1.0 - smoothstep(0.62, 1.0, abs(uv.y))) * (1.0 - smoothstep(0.55, 1.0, abs(uv.x)));
-    else edge = 1.0 - smoothstep(0.55 + 0.25 * shape, 1.0, max(abs(uv.x), (kind == kGdMoss || kind == kGdDamp) ? max(uv.y, 0.0) : abs(uv.y)));
+    // Moss and damp on a wall reach right down to its foot.
+    float edge = 1.0 - smoothstep(0.55 + 0.25 * shape, 1.0, max(abs(uv.x), (kind == kGdMoss || kind == kGdDamp) ? max(uv.y, 0.0) : abs(uv.y)));
     float proj = 1.0 - smoothstep(0.7, 1.0, abs(l.y));
     float a = strength * edge * proj * facing;
     vec3  col = albedo; float rgh = rough; vec3 nn = N;
@@ -127,13 +124,6 @@ GdLook gd_look(int kind, bool omni, vec3 l, vec3 r, vec3 axn, vec3 an, vec3 azn,
         float rim = smoothstep(0.35, 0.65, rr);
         col = mix(vec3(0.115, 0.018, 0.012), vec3(0.060, 0.010, 0.008), rim) * mix(0.85, 1.1, gd_vn(wuv * 30.0 + seed));
         rgh = mix(0.45, 0.7, rim);
-    } else if (kind == kGdTyre) {   // tyre rubber: a dark strip with the tread's ribs, a little glossy
-        float across = uv.y;
-        float ribs = 0.72 + 0.28 * smoothstep(-0.2, 0.6, sin(across * 11.0 + seed * 3.0));
-        float smear = 0.75 + 0.25 * gd_vn(vec2(wuv.x * 0.7 + seed * 5.0, across * 2.0));
-        a *= ribs * smear;
-        col = albedo * 0.22 + vec3(0.008);
-        rgh = rough * 0.8;
     } else if (kind == kGdCrater) { // crater earth: burnt soil in the bowl, thrown dark earth round it
         float rr = length(uv) + 0.25 * (shape - 0.5);
         a *= 1.0 - smoothstep(0.62, 1.0, rr);

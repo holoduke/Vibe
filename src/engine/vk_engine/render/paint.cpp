@@ -11,7 +11,7 @@
 // other layer 64 tiles of ONE source's polygons (a package's own). A source's layers are sent on the next frames (at
 // most 4 a frame) and it is drawn once they are in; when it goes, its layers are free again.
 //
-// EVERY FRAME, after the GPU decals and before the deferred lighting (frame.cpp): the boxes in drawing order (a source's
+// EVERY FRAME, after the world pass and before the GPU decals (frame.cpp): the boxes in drawing order (a source's
 // own: order, then file order; between sources the one that came first), culled on the CPU (the side planes, each
 // box's own range - paint::draw_range -, its finest feature at least kMinFeaturePx), copied into this frame's buffer; the G-buffer's two images copied (the shader reads the
 // material and the normal while it writes the G-buffer); one instanced draw of the boxes' back faces

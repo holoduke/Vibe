@@ -44,6 +44,7 @@ template<class IO,class S> void damage_fields(IO& io,S& s) {
 template<class IO,class Car> void car_fields(IO& io,Car& car) {
     damage_fields(io,car.st);
     auto& g=car.running_gear;
+    if constexpr(IO::reading) g={};
     io(car.engine,car.exhaust_leak,car.fire_decided,car.fire_check_t,car.since_blast,
        g.leak,g.coolant,g.heat,g.mounts,g.shaft,g.oil,g.oil_leak,g.gearbox);
     // Each vehicle has its own length-delimited record. Old records
@@ -58,16 +59,25 @@ template<class IO,class Car> void car_fields(IO& io,Car& car) {
     uint8_t version=1;
     if constexpr(!IO::reading) for (const auto& h:car.st.history)
         if (h.detailed() || h.disc!=24) version=2;
+    // Only cars with lasting damage outside the original fields need
+    // the extended driveline record. Keep the older layouts otherwise.
+    if constexpr(!IO::reading)
+        if (g.bearing>0 || g.coupling>0 || g.differential[0]>0 || g.differential[1]>0) version=3;
     io(version);
-    check(version==1 || version==2);
+    check(version>=1 && version<=3);
     for (auto& h:car.st.history) {
         if constexpr(IO::reading) h={};
         io(h.tread,h.wear,h.pressure,h.fluid,h.lower,h.upper,h.rod,h.strut,h.track_shift,h.failures);
-        if (version==2) io(h.inner,h.outer,h.carcass,h.disc,h.spot.phase,h.spot.peak,h.spot.mm);
+        if (version>=2) io(h.inner,h.outer,h.carcass,h.disc,h.spot.phase,h.spot.peak,h.spot.mm);
         check(h.valid());
     }
     for (auto& r:car.st.impressions) io(r.node,r.mm);
     check(car_lattice::valid(car.st.impressions));
+    if (version==3) {
+        io(g.bearing,g.coupling,g.differential);
+        for (float v:{g.bearing,g.coupling,g.differential[0],g.differential[1]})
+            check(v>=0.f && v<=1.f);
+    }
 }
 inline void age_fire(car_damage::State& s,double seconds) {
     if (s.fire==crashfx::kNoFire || seconds<=0) return;

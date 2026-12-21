@@ -211,11 +211,8 @@ layout(set = 0, binding = 17) uniform sampler2D u_heightmap_full;
 // 1024² over the 2048 m world, baked at load from the heightmap.
 layout(set = 0, binding = 26) uniform sampler2D u_terrain_aux;
 
-// ReSTIR GI reservoir buffers (session 2 — see docs/restir_plan.md).
-// Layout MUST match the C++ Reservoir struct in restir.cpp (std430,
-// 48 B / pixel). Indexed as [pix.y * render_w + pix.x]. Session 2
-// only ships the write — temporal read of u_reservoir_prev lands in
-// session 3.
+// ReSTIR GI reservoirs must match the layout in render/restir.cpp
+// (std430, 48 bytes per pixel). Index by pix.y * render_w + pix.x.
 struct Reservoir {
     vec3  sample_dir;   // surface normal N of the writing pixel
     vec3  radiance;     // temporally-accumulated GI radiance

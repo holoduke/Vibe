@@ -55,24 +55,60 @@ struct RunningGear {
         oil_leak=std::max(oil_leak,smooth(.26f,.48f,mount_shear));
         shaft=std::max(shaft,smooth(.17f,.43f,tunnel));
     }
-    void step(float dt, bool running, float load, float speed) {
-        if (dt<=0) return;
-        oil=std::max(0.f,oil-dt*oil_leak*(running?.024f:.004f));
-        coolant=std::max(0.f,coolant-dt*leak*(running?.037f:.009f));
-        const float cooling=std::min(speed/25.f,1.f);
-        const float empty=1-smooth(.05f,.60f,coolant);
-        const float throttle=std::clamp(load,0.f,1.f);
-        const float input=running ? (.008f+.023f*throttle)*empty : 0;
-        heat=std::clamp(heat+dt*(input-(.018f+.015f*cooling)*coolant-(running?0.f:.012f)),0.f,1.f);
-        // Bearing wear survives cooling. Pressure falls before the sump
-        // is dry and a hot engine under load consumes the remaining film.
-        if (running) bearing=std::min(1.f,bearing+dt*(.03f+.16f*throttle)*
-            (1.f-smooth(.03f,.30f,oil))*(1.f+.65f*heat));
+    // Heat is excess temperature. A hot engine pulls torque before the
+    // head suffers permanent damage. Only return irreversible health loss
+    // to the car so lifting off can still save a partly drained system.
+    float step(float dt, bool running, float load, float speed, float health=1.f, float driven_revs=0.f) {
+        if (dt<=0) return health;
+        running=running && health>=kDead;
+        const float throttle=running ? std::clamp(load,0.f,1.f):0.f;
+        const float oil0=oil, coolant0=coolant, heat0=heat;
+        oil=std::max(0.f,oil-dt*oil_leak*(running ? .016f+.008f*throttle:.004f));
+        const float drain=leak*(running ? .022f+.015f*throttle:.009f);
+        coolant=std::max(0.f,coolant-dt*drain);
+        // Integrate the remaining cooling capacity only until the
+        // radiator empties. This also handles a long parked save interval.
+        const float wet_time=drain>0 ? std::min(dt,coolant0/drain):dt;
+        const float capacity=wet_time*(coolant0+coolant)*.5f;
+        const float air=std::clamp(std::abs(speed)/25.f,0.f,1.f);
+        const float empty=1-smooth(.05f,.60f,.5f*(coolant0+coolant));
+        // Closed-throttle overrun cuts combustion heat as the wheels
+        // drive the engine above idle. Keep some heat from friction.
+        const float overrun=smooth(.18f,.35f,driven_revs)*smooth(3.f,10.f,std::abs(speed))*
+                            (1.f-smooth(.02f,.12f,throttle));
+        const float input=running ? (.006f-.004f*overrun+.025f*throttle)*empty:-.012f;
+        heat=std::clamp(heat+dt*input-(.018f+.030f*air)*capacity,0.f,1.f);
+        if (running) {
+            const float hot=.5f*(heat0+heat);
+            health-=dt*(.012f+.040f*throttle)*smooth(.68f,.96f,hot);
+            // A starved bearing keeps its wear even after the engine cools.
+            bearing=std::min(1.f,bearing+dt*(.03f+.16f*throttle)*
+                (1.f-smooth(.03f,.30f,.5f*(oil0+oil)))*(1.f+.65f*hot));
+        }
+        // A parked sump can drain, but an engine at rest cannot seize.
+        if (bearing>=1.f || (running && (heat>=1.f || oil<=0))) return 0.f;
+        return std::max(0.f,health);
+    }
+    struct Alert { const char* label=nullptr; bool urgent=false; };
+    Alert alert() const {
+        if (oil<.30f) return {"LOW OIL PRESSURE",true};
+        if (heat>=.68f) return {"OVERHEATING",true};
+        if (heat>=.30f) return {"ENGINE HOT",false};
+        if (oil_leak>.02f) return {"OIL LEAK",false};
+        if (coolant<.30f) return {"LOW COOLANT",false};
+        if (leak>.02f) return {"COOLANT LEAK",false};
+        return {};
+    }
+    float repair_need() const {
+        return std::max({leak,oil_leak,1-coolant,1-oil,bearing,coupling,mounts,shaft,gearbox,
+                         differential[0],differential[1]});
     }
     float transmission(int wheel) const {
         return (1-gearbox)*(1-coupling)*(wheel<2 ? 1.f:1-shaft)*(1-differential[wheel/2]);
     }
-    float motor_power() const { return smooth(0.f,.18f,oil)*(1-.32f*mounts)*(1-bearing); }
+    float motor_power() const {
+        return smooth(0.f,.18f,oil)*(1-.32f*mounts)*(1-bearing)*(1-.55f*smooth(.30f,.95f,heat));
+    }
     float power(float front_drive) const {
         // Only the rear axle depends on the longitudinal prop shaft.
         return motor_power()*(1-gearbox)*(1-coupling)*(1-shaft*(1-std::clamp(front_drive,0.f,1.f)));

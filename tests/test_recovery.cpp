@@ -6,9 +6,17 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
+#include <fstream>
+#include "home_level.h"
+#include "engine/highway_roadnet.h"
+#include "engine/service_sites.h"
+#include "engine/salvage_yard.h"
+#include "engine/water_course.h"
+#include "engine/world_places.h"
 
 #include "engine/car_engine.h"
 #include "npc/car_kinds.h"
+#include "npc/car_ride.h"
 #include "npc/npc.h"
 #include "npc/works.h"
 #include "npc/vehicle_space.h"
@@ -253,7 +261,10 @@ TEST_CASE("a recovery truck brings the wreck to the tow yard and sets it down in
     const glm::vec4 bay(69.0f, 0.0f, 333.0f, 3.14159265f), bay2(72.2f, 0.0f, 333.0f, 3.14159265f);
     w.set_tow_yard(top, gate, stand);
     w.set_tow_bays({ bay, bay2 });
-    const glm::vec3 wreck(98.1f, 0.0f, 800.0f);
+    bool shoulder=false, reserved_turn=false, cleared_turn=false;
+    SECTION("Wreck in the driving lane") {}
+    SECTION("Passing a wreck on the shoulder before turning with the load") { shoulder=true; }
+    const glm::vec3 wreck(shoulder ? 95.6f : 98.1f, 0.0f, 800.0f);
     const float wyaw = 3.14159265f;
     const uint32_t wkey = npc::vs_key(npc::VSys::Commute, 5);
     space.put(npc::vs_box(wkey, wreck, wyaw, 2.35f, 1.02f, 0.0f, npc::kVsParked));
@@ -270,6 +281,12 @@ TEST_CASE("a recovery truck brings the wreck to the tow yard and sets it down in
         }
         w.tows(tows);
         for (const auto& u : tows) {
+            if (shoulder && u.phase==npc::Works::TowPhase::Yard) {
+                std::vector<npc::Obstacle> traffic;
+                w.append_tow_obstacles(traffic);
+                if (traffic.size()==2 && u.car.pos.z>790.f) reserved_turn=true;
+                if (traffic.size()==1 && u.car.pos.z<700.f) cleared_turn=true;
+            }
             if (u.phase == npc::Works::TowPhase::Set) in_yard = in_yard || glm::distance(glm::vec2(u.car.pos.x, u.car.pos.z), glm::vec2(stand.x, stand.z)) < 2.5f;
             if (set && u.wreck == 0 && u.car.parked) home = true;
         }
@@ -278,6 +295,10 @@ TEST_CASE("a recovery truck brings the wreck to the tow yard and sets it down in
     INFO(w.take_log());
     INFO(w.describe());
     CHECK(taken);
+    if (shoulder) {
+        CHECK(reserved_turn);
+        CHECK(cleared_turn);
+    }
     CHECK(in_yard);                                               // (it unloaded standing inside the gate)
     CHECK(set);
     CHECK_FALSE(gone);                                            // (not taken to the depot)
@@ -288,18 +309,330 @@ TEST_CASE("a recovery truck brings the wreck to the tow yard and sets it down in
     CHECK(ov == 0);
 }
 
-TEST_CASE("a recovery truck with no bay free in the tow yard takes the wreck home to the depot as before", "[works][tow]") {
+TEST_CASE("A tow truck waits in its own lane at a red signal", "[tow][drivingai]") {
+    npc::VehicleSpace space;
+    npc::Works w;
+    depot(w,space,0);
+    constexpr float yaw=3.14159265f;
+    const glm::vec3 wreck(98.1f,0.f,800.f);
+    const auto light=npc::vs_key(npc::VSys::None,0xfff001u);
+    space.put(npc::vs_box(light,{98.1f,0.f,670.f},yaw,.35f,1.7f,0.f,npc::kVsParked));
+    space.set_eyes({{100.f,0.f,670.f}},{glm::vec2(0)});
+    std::vector<npc::Works::Tow> tows;
+    int wait=0;
+    float offset=0.f;
+    bool ran_red=false, passed=false;
+    for (int tick=0;tick<1500 && !passed;++tick) {
+        if (tick%10==0) w.report_wreck(77u,wreck,yaw,2.35f,1.f,uint8_t(npc::kSaloon));
+        w.update(.1f);
+        w.tows(tows);
+        for (const auto& t : tows) if (t.wreck==77u && t.car.pos.z>620.f) {
+            if (wait<100) {
+                offset=std::max(offset,std::abs(t.car.pos.x-98.1f));
+                if (t.car.pos.z>667.f) ran_red=true;
+                if (t.car.pos.z>658.f && std::abs(t.car.speed)<.2f && ++wait==100) space.drop(light);
+            } else if (t.car.pos.z>700.f) passed=true;
+        }
+    }
+    INFO(w.take_log());
+    CHECK_FALSE(ran_red);
+    CHECK(offset<.3f);
+    CHECK(wait==100);
+    CHECK(passed);
+}
+
+TEST_CASE("A responding truck can use the space between two queues that have pulled over", "[tow][drivingai]") {
+    npc::VehicleSpace space;
+    npc::Works w;
+    depot(w,space,0);
+    const glm::vec3 wreck(98.1f,0.f,800.f);
+    constexpr float yaw=3.14159265f;
+    const auto key=npc::vs_key(npc::VSys::Commute,2);
+    space.put(npc::vs_box(key,wreck,yaw,2.35f,1.f,0.f,npc::kVsParked));
+    space.set_eyes({{100.f,0.f,690.f}},{glm::vec2(0)});
+    uint32_t car=1;
+    for (float x : {96.9f,103.1f})
+        for (float z=650;z<=712;z+=7.f)
+            space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,car++),{x,0.f,z},x<100.f?yaw:0.f,2.35f,1.f));
+    bool taken=false;
+    int centre=0, contacts=0;
+    float error=0.f;
+    std::vector<npc::Works::Tow> tows;
+    for (int tick=0;tick<2000 && !taken;++tick) {
+        if (tick%10==0) w.report_wreck(77u,wreck,yaw,2.35f,1.02f,uint8_t(npc::kSaloon));
+        w.update(.1f);
+        w.tows(tows);
+        for (auto e : w.take_events()) if (e.what==npc::Works::Event::WreckTaken) {
+            space.drop(key);
+            taken=true;
+        }
+        for (const auto& t : tows) if (t.wreck==77u && t.car.pos.z>651.f && t.car.pos.z<711.f) {
+            ++centre;
+            error=std::max(error,std::abs(t.car.pos.x-100.f));
+        }
+        contacts=std::max(contacts,overlaps(space,.1f*tick));
+    }
+    INFO(w.take_log());
+    CHECK(centre>30);
+    CHECK(error<.8f);
+    CHECK(contacts==0);
+    CHECK(taken);
+}
+
+TEST_CASE("A tow truck leaves turning room when a wreck and oncoming traffic fill the road", "[tow][drivingai]") {
+    npc::VehicleSpace space;
+    npc::Works w;
+    depot(w,space,0);
+    constexpr float yaw=3.14159265f;
+    const glm::vec3 wreck(98.1f,0.f,800.f);
+    const auto key=npc::vs_key(npc::VSys::Commute,2);
+    space.put(npc::vs_box(key,wreck,yaw,2.35f,1.f,0.f,npc::kVsParked));
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,1),{101.9f,0.f,800.f},0.f,2.35f,1.f));
+    space.set_eyes({wreck},{glm::vec2(0)});
+    std::vector<npc::Works::Tow> tows;
+    bool taken=false, reversed=false;
+    float alignment=-1.f, deck_length=0.f;
+    int turn_samples=0;
+    int contacts=0;
+    float furthest=0.f;
+    for (int tick=0;tick<2000 && !taken;++tick) {
+        if (tick%10==0) w.report_wreck(77u,wreck,yaw,2.35f,1.f,uint8_t(npc::kSaloon));
+        w.update(.1f);
+        w.tows(tows);
+        for (const auto& t : tows) if (t.wreck==77u) {
+            furthest=std::max(furthest,t.car.pos.z);
+            std::vector<npc::Obstacle> traffic;
+            w.append_tow_obstacles(traffic);
+            if (t.car.pos.z>750.f && std::abs(std::sin(t.car.yaw))>.7f) {
+                ++turn_samples;
+                REQUIRE(traffic.size()==2);
+                CHECK(glm::length(traffic.back().vel)==0.f);
+                CHECK(std::abs(traffic.back().pos.x-wreck.x)<1.f);
+            }
+            if (t.phase==npc::Works::TowPhase::Tilt) {
+                alignment=std::cos(t.car.yaw);
+                REQUIRE(traffic.size()==1);
+                const auto& o=traffic.front();
+                deck_length=std::max(deck_length,2.f*o.half_l);
+                const glm::vec3 f(std::sin(o.yaw),0.f,-std::cos(o.yaw));
+                CHECK(std::abs(glm::dot(o.pos-t.car.pos,f)+o.half_l-3.f)<.1f);
+            }
+            reversed |= t.car.pos.z>775.f && t.car.speed<-.1f && std::cos(t.car.yaw)>.8f;
+        }
+        for (auto e : w.take_events()) if (e.what==npc::Works::Event::WreckTaken) {
+            space.drop(key);
+            taken=true;
+        }
+        contacts=std::max(contacts,overlaps(space,.1f*tick));
+    }
+    INFO(w.take_log());
+    CHECK(furthest<795.f);
+    CHECK(turn_samples>0);
+    CHECK(alignment>.97f);
+    CHECK(deck_length>9.5f);
+    CHECK(contacts==0);
+    CHECK(reversed);
+    CHECK(taken);
+}
+
+TEST_CASE("A recovery truck waits for the pickup space to clear before reversing", "[tow][works][salvage]") {
+    npc::VehicleSpace space;
+    npc::Works w;
+    depot(w,space,0);
+    const glm::vec3 wreck(98.1f,0.f,800.f);
+    constexpr float yaw=3.14159265f;
+    const auto key=npc::vs_key(npc::VSys::Commute,5);
+    space.put(npc::vs_box(key,wreck,yaw,2.35f,1.02f,0.f,npc::kVsParked));
+    // Traffic fills both lanes up to the wreck. Keep the queue visible so
+    // this exercises the actual drive, including a wait longer than 20 s.
+    space.set_eyes({wreck},{glm::vec2(0)});
+    std::vector<uint32_t> queue;
+    bool fill_spot=false;
+    SECTION("A car is on the spot needed to lower the bed") { fill_spot=true; }
+    SECTION("The loading spot is open but the queue blocks the way to it") {}
+    for (float x : {98.1f,101.9f}) for (float z : {775.f,783.f,791.f}) {
+        if (!fill_spot && z>780.f) continue;
+        const auto car=npc::vs_key(npc::VSys::Traffic,uint32_t(queue.size()+1));
+        queue.push_back(car);
+        space.put(npc::vs_box(car,{x,0.f,z},yaw,2.35f,1.02f,0.f,npc::kVsParked));
+    }
+    bool reversed=false, sideways=false, taken=false;
+    int wait=0, contacts=0;
+    std::vector<npc::Works::Tow> tows;
+    for (int tick=0;tick<3000 && !taken;++tick) {
+        if (tick%10==0) w.report_wreck(77u,wreck,yaw,2.35f,1.02f,uint8_t(npc::kSaloon));
+        w.update(.1f);
+        w.tows(tows);
+        for (auto e : w.take_events()) if (e.what==npc::Works::Event::WreckTaken) {
+            taken=true;
+            space.drop(key);
+        }
+        for (const auto& t : tows) if (t.wreck==77u && t.car.pos.z>748.f && wait<350) {
+            reversed |= t.car.speed<-.1f;
+            sideways |= std::abs(std::sin(t.car.yaw))>.6f;
+            if (++wait==350) for (auto car : queue) space.drop(car);
+        }
+        contacts=std::max(contacts,overlaps(space,.1f*tick));
+    }
+    INFO(w.take_log());
+    CHECK(wait==350);
+    CHECK_FALSE(reversed);
+    CHECK_FALSE(sideways);
+    CHECK(contacts==0);
+    CHECK(taken);
+}
+
+TEST_CASE("An accelerated tow settles on the apron after the climb to Westvale", "[ride][salvage]") {
+    npc::RideTune tune;
+    npc::AxleRide axle;
+    constexpr float speed=14.f, grade=.08f;
+    // Climb the recycling approach at 14 m/s, then level out and reverse
+    // slowly. The height samples are one simulation step apart.
+    for (float dt : {1.f/60.f,14.f/120.f,14.f/60.f}) {
+        CAPTURE(dt);
+        npc::ride_step(axle,53.f,dt,tune,true);
+        float highest=0.f;
+        for (float t=dt;t<6.f;t+=dt) {
+            const float floor=std::min(57.f,53.f+grade*speed*t);
+            tune.throw_max=.35f*(floor<57.f ? speed : 1.5f);
+            npc::ride_step(axle,floor,dt,tune);
+            highest=std::max(highest,axle.y-floor);
+        }
+        CHECK(highest<.25f);
+        CHECK(std::abs(axle.y-57.f)<.01f);
+        CHECK_FALSE(axle.air);
+        // Missing samples across a long frame cannot define a launch ramp.
+        npc::ride_step(axle,58.f,.6f,tune);
+        CHECK(axle.y==58.f);
+        CHECK(axle.vy==0.f);
+    }
+}
+
+TEST_CASE("A recovery truck takes a disabled commuter from the south highway to Westvale and returns empty", "[tow][salvage]") {
+    constexpr float wl = highway::roadnet::kWaterLevel;
+    wc::build_streams({}, wl, [](float,float){return 0.f;}, [](float,float){return wl;});
+    highway::roadnet::reset();
+    struct Reset { ~Reset() { highway::roadnet::reset(); } } reset;
+    highway::roadnet::search(wl);
+    const int access = highway::road_line(salvage::road);
+    REQUIRE(access >= 0);
+    places::Registry level;
+    REQUIRE(level.parse(test::home_level_text()));
+    REQUIRE(level.find(salvage::place));
+    const salvage::Layout yard(level.origin(salvage::place));
+    const auto& drive=highway::line_points(access);
+    REQUIRE(drive.size() >= 2);
+    // The mouth of the driveway must stay on the recycling road at carriageway height.
+    float gap=1e6f;
+    for (size_t i=1;i<drive.size();++i) {
+        const auto d=drive[i]-drive[i-1];
+        if (std::abs(d.z)<.001f) continue;
+        const float u=glm::clamp((yard.top.z-drive[i-1].z)/d.z,0.f,1.f);
+        gap=std::min(gap,glm::distance(drive[i-1]+u*d,yard.top));
+    }
+    CHECK(gap<.25f);
+    const auto base = level.origin("works_depot");
+    npc::WorksSite site;
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/works_depot/depot.col");
+    for (std::string line; std::getline(file,line);) {
+        glm::vec3 p; float yaw;
+        if (std::sscanf(line.c_str(),"bay %f %f %f %f",&p.x,&p.y,&p.z,&yaw)==4)
+            site.bays.emplace_back(base+p,yaw);
+        else if (std::sscanf(line.c_str(),"gate %f %f %f",&p.x,&p.y,&p.z)==3) site.gate=base+p;
+    }
+    REQUIRE(highway::depot_road_line() >= 0);
+    service_sites::depot(site,base,highway::depot_road_line(),[&](float,float){ return base.y; });
+    npc::VehicleSpace space;
+    npc::Works w;
+    REQUIRE(w.set_site(site));
+    w.set_roads(service_sites::roads());
+    w.set_space(&space);
+    w.set_pace(4.f);
+    w.populate(0);
+    w.set_tow_yard(yard.top,yard.gate,yard.stand);
+    w.set_tow_bays({yard.bays[0],yard.bays[1]});
+    float len,lo,hi,st; int south;
+    REQUIRE(highway::south_highway(len,lo,hi,st,south));
+    const auto& road=highway::line_points(south);
+    REQUIRE(road.size()>=2);
+    const auto pickup=std::min_element(road.begin(),road.end()-1,[](auto a,auto b){return std::abs(a.z-2170)<std::abs(b.z-2170);});
+    const auto dir=glm::normalize(pickup[1]-pickup[0]);
+    const auto wreck=*pickup+1.9f*glm::vec3(-dir.z,0,dir.x);
+    const float yaw=std::atan2(dir.x,-dir.z);
+    const auto key=npc::vs_key(npc::VSys::Commute,5);
+    space.put(npc::vs_box(key,wreck,yaw,2.35f,1.02f,0.f,npc::kVsParked));
+    bool taken=false, backed=false, diverted=false, delivered=false, home=false;
+    bool merging=false, cruising=false, kept_priority=false;
+    int truck=-1;
+    std::vector<npc::Works::Tow> tows;
+    for (int tick=0; tick<40000 && !home; ++tick) {
+        if (!taken && tick%10==0) w.report_wreck(77u,wreck,yaw,2.35f,1.02f,uint8_t(npc::kSaloon));
+        w.update(.1f);
+        for (auto e : w.take_events()) {
+            if (e.what==npc::Works::Event::WreckTaken) { taken=true; space.drop(key); }
+            if (e.what==npc::Works::Event::WreckSet) {
+                CHECK(e.hole==77u);
+                CHECK(glm::distance(e.pos,glm::vec3(yard.bays[1]))<.01f);
+                delivered=true;
+            }
+        }
+        w.tows(tows);
+        for (size_t i=0;i<tows.size();++i) {
+            const auto& u=tows[i];
+            if (u.wreck==77u) truck=int(i);
+            if (u.phase==npc::Works::TowPhase::Yard && u.car.speed>1.f) {
+                const auto p=glm::vec2(u.car.pos.x,u.car.pos.z);
+                const float distance=glm::distance(p,glm::vec2(wreck.x,wreck.z));
+                const bool priority=space.siren_near(p,10.f);
+                std::vector<npc::Obstacle> traffic;
+                w.append_tow_obstacles(traffic);
+                if (distance<60.f && priority) merging=true;
+                if (distance>100.f) { cruising=true; kept_priority|=priority || traffic.size()>1; }
+            }
+            // Someone parked under the first press after dispatch.
+            if (u.phase==npc::Works::TowPhase::Yard && !diverted) {
+                space.put(npc::vs_box(npc::vs_key(npc::VSys::Commute,6),glm::vec3(yard.bays[0]),yard.bays[0].w,
+                                      2.35f,1.02f,0.f,npc::kVsParked));
+                w.set_tow_bays({yard.bays[1]});
+                diverted=true;
+            }
+            if (u.phase==npc::Works::TowPhase::Set && glm::distance(u.car.pos,yard.stand)<2.5f) backed=true;
+            if (int(i)==truck && taken && !u.wreck && u.car.parked) home=true;
+        }
+    }
+    INFO(w.take_log());
+    INFO(w.describe());
+    CHECK(taken);
+    CHECK(backed);
+    CHECK(merging);
+    CHECK(cruising);
+    CHECK_FALSE(kept_priority);
+    CHECK(diverted);
+    CHECK(delivered);
+    CHECK(home);
+    CHECK(w.towed()==1);
+}
+
+TEST_CASE("A full yard or a player vehicle sends the recovery truck back to the depot", "[works][tow][salvage]") {
     npc::Works w; npc::VehicleSpace space;
     depot(w, space, 0);
     w.set_tow_yard(glm::vec3(70.0f, 0.0f, 302.0f), glm::vec3(70.0f, 0.0f, 314.0f), glm::vec3(70.0f, 0.0f, 317.5f));
-    w.set_tow_bays({});
+    uint32_t id=78u;
+    SECTION("All receiving lanes are occupied") {
+        w.set_tow_bays({});
+    }
+    SECTION("A player car never goes to the press even with a free lane") {
+        id=npc::Works::kPlayersWreck+7u;
+        w.set_tow_bays({glm::vec4(69.f,0.f,333.f,3.14159265f)});
+    }
     const glm::vec3 wreck(98.1f, 0.0f, 800.0f);
     bool taken = false, set = false, gone = false; float rep = 0.0f;
     for (float t = 0.0f; t < 3000.0f && !gone; t += 0.1f) {
-        if (!taken && (rep -= 0.1f) <= 0.0f) { rep = 1.0f; REQUIRE(w.report_wreck(78u, wreck, 3.14159265f, 2.35f, 1.02f, uint8_t(npc::kSaloon)) != 0); }
+        if (!taken && (rep -= 0.1f) <= 0.0f) { rep = 1.0f; REQUIRE(w.report_wreck(id, wreck, 3.14159265f, 2.35f, 1.02f, uint8_t(npc::kSaloon)) != 0); }
         w.update(0.1f);
         for (const npc::Works::Event& e : w.take_events()) { taken = taken || e.what == npc::Works::Event::WreckTaken; gone = gone || e.what == npc::Works::Event::WreckGone; set = set || e.what == npc::Works::Event::WreckSet; }
     }
+    CHECK(taken);
     CHECK(gone);
     CHECK_FALSE(set);
 }

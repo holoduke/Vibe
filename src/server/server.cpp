@@ -161,6 +161,7 @@ void Server::step_roads(float dt, float fast) {
         npc_->set_space(S);
         // what stands on the roads: the host process's list, and the bars as the last step left them
         std::vector<npc::Obstacle> obs = obstacles_;
+        if (works_) works_->append_tow_obstacles(obs);
         for (size_t k = 0; k < w_.gates.size(); ++k) {
             const GateBar& b = w_.gates[k];
             if (!b.barred) continue;

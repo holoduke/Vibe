@@ -17,6 +17,7 @@
 #include "engine/startup_cache.h"
 #include "engine/terrain_tiles.h"
 #include "engine/world_props.h"
+#include "engine/road_rock.h"
 #include "engine/grass.h"
 #include "engine/terrain.h"
 #include "engine/water_course.h"
@@ -98,9 +99,8 @@ void VulkanEngine::init_world() {
     // below — building them here would cache un-lifted centers and the
     // castle would render 22 m under the terrain (invisible).
 
-    // Procedural terrain: generated first so the castle can be lifted to
-    // sit on the plateau height. Phase 1 is non-streaming — one big mesh
-    // (~1km²). See docs/terrain_plan.md for streaming/LOD/sculpt phases.
+    // Generate the terrain first to place the castle at plateau height.
+    // See docs/systems/terrain.md for the terrain renderer.
     {
         HeightmapParams hp{};
         // Two constraints that fight each other:
@@ -1029,8 +1029,7 @@ void VulkanEngine::init_world() {
         vb.reserve(world_.aabbs.size() - veg_begin);
         for (size_t i = veg_begin; i < world_.aabbs.size(); ++i) {
             if (ramp_wall::walk_boxes.contains(i)) continue;
-            const auto& a = world_.aabbs[i];
-            vb.push_back({(a.min + a.max) * 0.5f, (a.max - a.min) * 0.5f});
+            vb.push_back(road_rock::collider(world_.aabbs[i]));
         }
         physics_->static_set_group(PhysicsWorld::kStaticVegetation, vb.data(), vb.size());
         // THE STONE BRIDGE'S DECK (2026-12-01): it had no collider at all - level.cpp append_stone_bridge gives the walker a

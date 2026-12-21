@@ -4,6 +4,7 @@
 #include "npc/officer_scene.h"
 #include "npc/tow_rule.h"
 #include "npc/queue_reroute.h"
+#include "npc/traffic_follow.h"
 
 namespace vibe::npc {
 
@@ -78,6 +79,12 @@ void World::Impl::build_things() {
         if (a.kind != Kind::Car || a.gone > 0.0f || (a.cs != Cruise && a.cs != Approach)) continue;
         things.push_back({ a.s, a.lat * float(a.dir), a.speed * float(a.dir), kCarKind[car_kind(a.look)].half_l, kCarKind[car_kind(a.look)].half_w, int(i), a.siren });      // (each kind its own length: car_kinds.h)
         things.back().forgood = a.driverless;
+        // A driver returning after a pass can have the steering target
+        // in our lane before the car itself has gathered sideways speed.
+        if (a.ov && a.speed > .1f) {
+            const float target = a.ov == 2 ? kLane : a.ov_lat;
+            things.back().across = float(a.dir) * std::clamp((target - a.lat) / 1.6f, -1.7f, 1.7f);
+        }
     }
     // The players' cars. Finding one on a long road costs a look along all of it, so where
     // each was found is kept: one that has moved is looked for near there, one that stands
@@ -107,6 +114,7 @@ void World::Impl::build_things() {
         const float ca = std::abs(glm::dot(f, d)), sa = std::sqrt(std::max(0.0f, 1.0f - ca * ca));
         things.push_back({ at.s, at.goff, glm::dot(glm::vec2(o.vel.x, o.vel.z), d), ca * o.half_l + sa * o.half_w, ca * o.half_w + sa * o.half_l, 1000 + int(o.id % 100000u), false, o.hole });
         things.back().forgood = o.hole || (o.id >= 50000u && o.id < 60000u);      // (a hole; a body lying on the road: jeep.cpp npc_feed_obstacles)
+        things.back().across = glm::dot(glm::vec2(o.vel.x, o.vel.z), glm::vec2(-d.y, d.x));
     }
     obs_at.swap(seen);
     // (THE COURSE CLOSED AT A PLACE: open again when the thing is gone, or nobody has failed there for 90 s)
@@ -144,6 +152,7 @@ void World::Impl::build_things() {
             const glm::vec2 f(std::sin(b.yaw), -std::cos(b.yaw));
             const float ca = std::abs(glm::dot(f, dd)), sa = std::sqrt(std::max(0.0f, 1.0f - ca * ca));
             things.push_back({ s, g, glm::dot(f, dd) * b.v, ca * b.hl + sa * b.hw, ca * b.hw + sa * b.hl, b.key, false });
+            things.back().across = glm::dot(f, glm::vec2(-dd.y, dd.x)) * b.v;
         }
     }
 }
@@ -1209,13 +1218,14 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         const bool pulling_out = space && c.ov == 1 && me_v < 3.0f && t.key == c.ov_key && r.v < 1.0f && r.gap >= 6.0f;
         const float reach = c.ov ? std::clamp((pulling_out ? 0.5f : 0.35f) * std::max(r.gap, 0.0f), 0.0f, std::abs(c.lat_cmd - c.lat)) : 0.0f;
         const float lat_then = c.lat + (c.lat_cmd > c.lat ? reach : -reach);
-        if (r.lat < std::min(lat_then, c.lat_cmd) - w || r.lat > std::max(lat_then, c.lat_cmd) + w) continue;
+        if (r.lat < std::min(lat_then, c.lat_cmd) - w || r.lat > std::max(lat_then, c.lat_cmd) + w) {
+            // Ease off for a merge without treating it as a stopped car to pass.
+            if (r.v < -.5f || !merging_ahead(r.lat - c.lat_cmd, t.across * float(c.dir), w,
+                                             r.gap, r.gc - r.gap, me_v - r.v)) continue;
+        }
         if (r.v >= -0.5f) {
             // going my way, or standing: no nearer than the time gap, never too fast to stop
-            const float room = r.gap - (r.v < 1.0f ? 8.0f : 2.5f);
-            float vl = room > 0.0f ? std::sqrt(r.v * r.v + 2.0f * 2.4f * room) : 0.0f;
-            if (r.gap < 12.0f + 2.5f * me_v) vl = std::min(vl, std::max(0.0f, r.v + (room - (c.ov ? 0.5f : c.gap_t) * std::max(r.v, 0.0f)) * 0.5f));
-            v = std::min(v, vl);
+            v = std::min(v, traffic_follow(me_v, r.gap, r.v, c.ov ? .5f : c.gap_t, 8.f, 2.5f));
         } else {
             // coming at me in the strip I drive on
             const float ttc = r.gap / std::max(me_v - r.v, 0.1f);

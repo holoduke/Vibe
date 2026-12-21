@@ -69,6 +69,15 @@ TEST_CASE("Escape corners respect the ground mask and swept traffic", "[vehicle_
     CHECK(stride(obs,{0,2.5f},{0,-1},1.f,.2f)<.7f);
 }
 
+TEST_CASE("Passing clearance uses the sides when the bounding circles nearly touch", "[vehicle_space][drivingai]") {
+    VehicleSpace space;
+    space.put(car(VSys::Traffic, 2, 4.6f, 2.45f));
+    const auto me = car(VSys::Traffic, 1, 0.f);
+    // Each half width is 1.02 m. The lateral gap is 41 cm.
+    CHECK(space.free(me, .30f));
+    CHECK_FALSE(space.free(me, .45f));
+}
+
 TEST_CASE("Vehicle clearances agree with all four separating axes at every orientation", "[vehicle_space]") {
     auto reference=[](const VBox& a,const VBox& b) {
         const auto d=b.c-a.c;
@@ -284,6 +293,40 @@ TEST_CASE("the guard: what a caller may overlap is skipped, and whatever else is
     uint32_t who = 0;
     REQUIRE(!S.may_move(car(VSys::Works, 0, 3.0f), &who, skip_cones));
     REQUIRE(who == npc::vs_key(VSys::Traffic, 7));
+}
+
+TEST_CASE("A stationary beacon cannot hide a moving ambulance", "[vehicle_space][drivingai]") {
+    VehicleSpace space;
+    const auto me = car(VSys::Commute, 1, 100.f, 3.f);
+    auto stopped = car(VSys::Works, 100, 88.f, 0.f, 0.f, npc::kVsSiren);
+    const auto ambulance = car(VSys::Medic, 1, 55.f, 0.f, 14.f, npc::kVsSiren);
+    space.put(stopped);
+    space.put(ambulance);
+    float speed = 0.f;
+    CHECK(space.siren_for(me, 120.f, 6.f, nullptr, &speed) > 44.f);
+    CHECK(speed > 13.f);
+    space.drop(ambulance.key);
+    CHECK(space.siren_for(me, 120.f, 6.f, nullptr, &speed) < 13.f);
+    CHECK(speed == 0.f);
+}
+
+TEST_CASE("Drivers hold the shoulder until the tail of a passing truck clears them", "[vehicle_space][drivingai]") {
+    VehicleSpace space;
+    const auto me=car(VSys::Traffic,1,100.f,3.1f,0.f);
+    auto truck=car(VSys::Works,100,100.f,0.f,8.f,npc::kVsSiren);
+    truck.hl=4.4f;
+    space.put(truck);
+    CHECK(space.siren_for(me)>0.f);
+    truck.c.x+=6.f;
+    space.put(truck);
+    CHECK(space.siren_for(me)>0.f);
+    truck.c.x+=3.f;
+    space.put(truck);
+    CHECK(space.siren_for(me)<0.f);
+    truck.c.x=100.f;
+    truck.y+=6.f;
+    space.put(truck);
+    CHECK(space.siren_for(me)<0.f);
 }
 
 TEST_CASE("sirens follow switches, cell moves, recycled slots and resets", "[vehicle_space]") {

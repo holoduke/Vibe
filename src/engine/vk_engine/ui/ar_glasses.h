@@ -78,9 +78,11 @@ inline Card vehicle(const Target& t) {
         {"Canyon V8","Muscle car"},{"Arden Trail","Off-road vehicle"},
         {"Vale Recovery","Tow truck"},{"Vale Compact","Road roller"},{"Orlen Interceptor","Police patrol"},
         {"Arden Sentinel","Military police"},{"Vale Bastion","Armoured carrier"},
+        {"Veloce Strada","Wedge coupe"},{"Miro Faro R","Rally hatchback"},
+        {"Orlen Quill","Sport estate"},{"Arden Mesa","Trail SUV"},{"Veloce Luma","Open speedster"},
         {"Utility vehicle","Fleet vehicle"}};
-    static_assert(std::size(types)==npc::kArmourModel+2);
-    const auto& car=types[t.model>=0 && t.model<=npc::kArmourModel ? t.model : npc::kArmourModel+1];
+    static_assert(npc::kStrada==npc::kArmourModel+1 && std::size(types)==npc::kRoadModelEnd+1);
+    const auto& car=types[t.model>=0 && t.model<npc::kRoadModelEnd ? t.model : int(npc::kRoadModelEnd)];
     const float speed = std::abs(t.speed);
     const char* owner=t.model==npc::kMilitaryModel ? "Military Police" : t.model==npc::kArmourModel ? "Island Army" :
         t.patrol ? "Island Police" : t.model==npc::kBus ? "Island Transit" :

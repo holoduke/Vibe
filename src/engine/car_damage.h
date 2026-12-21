@@ -67,6 +67,8 @@ struct Shape {
     // pickup, truck). Set by the caller from the kind.
     int       boot = 0;
     float     boot_y = -1.0f;          // the deck lid's top (boot_top)
+    float     bonnet_rear_z = 0.f;     // optional model seam at the base of the windscreen
+    float bonnet_end() const { return bonnet_rear_z < 0.f ? bonnet_rear_z : steering_hub.z - .45f; }
 };
 // Which piece a triangle whose middle is `c` belongs to (kFixed: the body).
 int piece_of(const Shape& s, glm::vec3 c);

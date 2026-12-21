@@ -145,9 +145,10 @@ TEST_CASE("A tyre history cannot repair a link crushed by the restored body", "[
 
 namespace wheelhouse_map {
 struct Rest {
-    float rise=0,peak=0,slide=0,spin=0,end=0,ratio=0;
+    float rise=0,peak=0,slide=0,spin=0,end=0,ratio=0,downhill=0;
+    float lateSpeed=0,lateSpin=0;
 };
-Rest park(const Built& m,float speed,float angle,bool rear) {
+Rest park(const Built& m,float speed,float angle,bool rear,float grade=0.f,int ticks=360) {
     Scene road;
     cage_car::Car car;
     launch(car,road,m,speed,angle,rear);
@@ -167,7 +168,16 @@ Rest park(const Built& m,float speed,float angle,bool rear) {
     }
     cage_car::Car parked;
     road.wall=false;
-    parked.init(m.p,glm::mat4(1));
+    auto pose=glm::mat4(1);
+    if (grade!=0) {
+        road.step_x=-40.f;
+        road.step_w=80.f;
+        road.step_h=road.step_w*grade;
+        pose=glm::translate(pose,glm::vec3(0,road.height(0),0));
+        pose=glm::rotate(pose,std::atan(grade),glm::vec3(0,0,1));
+        pose=glm::rotate(pose,glm::radians(90.f),glm::vec3(0,1,0));
+    }
+    parked.init(m.p,pose);
     if (!saved.empty()) parked.set_shape(rest,saved);
     const float grip[4]={1,1,1,1},drag[4]{};
     parked.set_surface(grip,drag,fit);
@@ -180,9 +190,13 @@ Rest park(const Built& m,float speed,float angle,bool rear) {
     Rest r;
     const auto initial=parked.com();
     const float energy=parked.energy();
-    for (int i=0;i<360;++i) {
+    for (int i=0;i<ticks;++i) {
         parked.step(kDt,road);
         const auto pos=parked.com()-initial;
+        if (i>=360) {
+            r.lateSpeed=std::max(r.lateSpeed,glm::length(parked.velocity()));
+            r.lateSpin=std::max(r.lateSpin,glm::length(parked.angular_velocity()));
+        }
         r.slide=std::max(r.slide,glm::length(glm::vec2(pos.x,pos.z)));
         r.rise=std::max(r.rise,pos.y);
         r.peak=std::max(r.peak,glm::length(parked.velocity()));
@@ -190,10 +204,64 @@ Rest park(const Built& m,float speed,float angle,bool rear) {
         r.ratio=std::max(r.ratio,parked.energy()/energy);
     }
     r.end=glm::length(parked.velocity());
+    r.downhill=initial.x-parked.com().x;
     CHECK(parked.finite());
     CHECK(parked.resets()==0);
     return r;
 }
+}
+
+TEST_CASE("A damaged axle settles after a heavy hit","[wreckrest][damagedride]") {
+    int count=0;
+    for (const auto& model:tuned_fleet()) {
+        const std::string_view name=model.dir;
+        if (name!="pickup" && name!="roller" && name!="apex8") continue;
+        for (int tyre:{0,1}) {
+            auto m=build(model.dir,tyre,&model);
+            REQUIRE(m.real);
+            auto settle=[&](bool drum) {
+                const auto r=wheelhouse_map::park(m,name=="pickup" ? 34.f:42.f,
+                        name=="apex8" ? 24.f:0.f,name=="roller",0.f,960);
+                CAPTURE(name,tyre,drum,r.lateSpeed,r.lateSpin,r.slide);
+                std::printf("[wreckrest] %s tyre %d drum %d late peak %.5f m/s %.5f rad/s\n",
+                            model.dir,tyre,int(drum),r.lateSpeed,r.lateSpin);
+                CHECK(r.lateSpeed<.05f);
+                CHECK(r.lateSpin<.05f);
+                ++count;
+            };
+            settle(false);
+            if (name=="roller") {
+                // In addition to the fleet fixture, use the short strut
+                // and half-drum inertia of the drivable road roller.
+                auto& d=m.p.d;
+                d.wheel_mass=400.f;
+                d.wheel_width=.75f;
+                d.suspension_rest=.06f;
+                d.grip=.75f;
+                settle(true);
+            }
+        }
+    }
+    REQUIRE(count==8);
+}
+
+TEST_CASE("Bent mounts do not drive a parked vehicle but gravity still can", "[arch][handover][foldedhub]") {
+    for (const auto& model:tuned_fleet()) {
+        if (std::string_view(model.dir)!="towtruck") continue;
+        for (int tyre:{0,1}) {
+            const auto m=build(model.dir,tyre,&model);
+            REQUIRE(m.real);
+            const auto flat=wheelhouse_map::park(m,10.f,0.f,false);
+            const auto slope=wheelhouse_map::park(m,10.f,0.f,false,.08f);
+            CAPTURE(tyre,flat.slide,flat.end,slope.downhill,slope.end);
+            CHECK(flat.slide<.08f);
+            CHECK(flat.end<.05f);
+            CHECK(slope.downhill>1.f);
+            CHECK(slope.end>.5f);
+        }
+        return;
+    }
+    FAIL("No tow truck in the test fleet");
 }
 
 TEST_CASE("A toppled drum support cannot propel a parked wreck", "[arch][handover]") {

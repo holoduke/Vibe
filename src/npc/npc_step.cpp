@@ -527,13 +527,15 @@ void World::Impl::step_commute() {
     c_others.clear();
     for (const Agent& a : agents) {
         if (a.kind != Kind::Car || a.gone > 0.0f || a.hidden) continue;
-        Commute::Other o; o.pos = a.pos; o.yaw = a.yaw; o.speed = a.speed;
+        Commute::Other o; o.pos = a.pos;
+        o.vel = glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * a.speed;
         o.hl = kCarKind[car_kind(a.look)].half_l; o.hw = kCarKind[car_kind(a.look)].half_w;
         if (a.cs == Cruise || a.cs == Approach) { o.course = true; o.s = a.s; o.goff = a.lat * float(a.dir); o.v_s = a.speed * float(a.dir); }
         c_others.push_back(o);
     }
     for (const Obstacle& ob : obstacles) {
-        Commute::Other o; o.pos = ob.pos; o.yaw = ob.yaw; o.speed = glm::length(glm::vec2(ob.vel.x, ob.vel.z)); o.hl = ob.half_l; o.hw = ob.half_w; o.hole = ob.hole;
+        Commute::Other o; o.pos = ob.pos; o.vel = {ob.vel.x, ob.vel.z};
+        o.hl = ob.half_l; o.hw = ob.half_w; o.hole = ob.hole;
         c_others.push_back(o);
     }
     commute->set_brain(&brain);

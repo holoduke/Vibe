@@ -11,6 +11,7 @@
 
 #include "engine/prop_break.h"
 #include "engine/prop_fracture.h"
+#include "engine/structure_impact.h"
 #include "engine/stop_damage.h"
 #include "engine/vk_engine/stop_parts.h"
 
@@ -18,6 +19,156 @@ using namespace vibe;
 using prop_break::Kind;
 using prop_break::Phase;
 using prop_break::Source;
+
+TEST_CASE("A car leaves one mark per wall hit and a trail along a continuing scrape", "[break][structure]") {
+    structure_impact::Trail trail;
+    structure_impact::Mark mark;
+    std::vector<PhysicsWorld::VehicleContact> hits(4);
+    auto& c=hits[0];
+    c.normal={0,0,-1};
+    c.point={12,.65f,-7};
+    c.fresh=true;
+    c.material=ObstacleMaterial::Steel;
+    c.closing=2.f;
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.closing=17.f;
+    c.other_car=1;
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.other_car=0;
+    c.normal={0,-1,0};
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.normal={0,0,-1};
+    hits[1]=c;
+    hits[1].closing=6.f;
+    trail.tick(.016f,&hits);
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.material==ObstacleMaterial::Steel);
+    CHECK(mark.crush>.9f);
+    CHECK(mark.normal.z>0.f);
+    CHECK(glm::dot(mark.along,mark.normal)==Catch::Approx(0.f));
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.fresh=false;
+    c.closing=0;
+    c.slide=19.f;
+    c.point.x+=.1f;
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.point.x+=1.f;
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.centre.x==Catch::Approx(12.55f));
+    CHECK(mark.crush==0.f);
+    CHECK(glm::length(mark.along)>.55f);
+    hits[1]={};
+    trail.tick(.3f,&hits);
+    c.point.x+=1.f;
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.centre==c.point);
+    c.point.x+=1.f;
+    c.material=ObstacleMaterial::Timber;
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.centre==c.point);
+    CHECK(mark.material==ObstacleMaterial::Timber);
+}
+
+TEST_CASE("A moving car catches the tip of a fallen pole but clears a high roof", "[structure][break]") {
+    using structure_impact::Sweep;
+    const Sweep car{{0,.4f,0},{1,0,0},{0,0,1},1.f,2.f,.03f,1.52f,{0,0,1.5f}};
+    glm::mat4 pose(1.f);
+    auto sweep=car;
+    const PhysStaticBox lamp{{4.3f,.11f,3.2f},{3.6f,.07f,.07f}};
+    sweep.test(pose,lamp);
+    REQUIRE(sweep.time<1.f);
+    CHECK(sweep.time>.65f);
+    CHECK(sweep.normal.z==Catch::Approx(1.f));
+    CHECK(sweep.point.x==Catch::Approx(.7f));
+    CHECK(sweep.point.z==Catch::Approx(2.f));
+    sweep.test(pose,{{0,.25f,2.4f},{1,.1f,.1f}});
+    CHECK(sweep.time<.25f);
+    sweep=car;
+    sweep.test(pose,{{0,2.2f,3.2f},{2.25f,.1f,1.2f}});
+    CHECK(sweep.time>1.f);
+    pose[3].x=.6f;
+    sweep.test(pose,lamp);
+    CHECK(sweep.time>1.f);
+    pose[3].x=0;
+    sweep.travel.z=-2.f;
+    sweep.test(pose,lamp);
+    CHECK(sweep.time>1.f);
+    // A tilted box whose axis-aligned bounds cover the corner still misses.
+    pose[0]={.707107f,0,-.707107f,0};
+    pose[2]={.707107f,0,.707107f,0};
+    pose[3]={2.2f,.3f,3.5f,1};
+    sweep=car;
+    sweep.test(pose,{{0,0,0},{2.f,.1f,.1f}});
+    CHECK(sweep.time>1.f);
+    pose[3].x=.72f;
+    sweep.test(pose,{{0,0,0},{2.f,.1f,.1f}});
+    CHECK(sweep.time<1.f);
+    CHECK(sweep.normal.x>.6f);
+}
+
+TEST_CASE("A bent upright keeps its foot and carries its head with the folded metal", "[break][structure]") {
+    using namespace prop_break;
+    for (auto k:{Kind::StopPost,Kind::StopSign,Kind::AwningLeg,Kind::LightPole,
+                 Kind::LampPost,Kind::SignPlate,Kind::SignBoard}) {
+        auto fold=[&](float speed){return frame_fold(k,fracture(k,{}, {0,speed},0),{},{},0.f);};
+        CHECK_FALSE(bool(fold(2.f)));
+        const auto mild=fold(7.f), hard=fold(28.f);
+        const glm::vec3 head(0,2,0);
+        CHECK(hard({})==glm::vec3(0));
+        CHECK(hard(head).z>mild(head).z);
+        CHECK(hard(head).y<2.f);
+        CHECK(hard(head).z==Catch::Approx(-fold(-28.f)(head).z));
+        CHECK(glm::length(hard({0,hard.crease,0}))==Catch::Approx(hard.reach));
+        game::LevelMesh mesh;
+        mesh.verts={{{-.04f,0,0},{0,0,1},0,0},{{.04f,0,0},{0,0,1},1,0},
+                    {{.04f,2,0},{0,0,1},1,1},{{-.04f,2,0},{0,0,1},0,1}};
+        mesh.idx={0,1,2,0,2,3};
+        mesh.bmin={-.04f,0,0}; mesh.bmax={.04f,2,0};
+        hard.mesh(mesh);
+        CHECK(mesh.idx.size()>6);
+        std::vector<PhysStaticBox> boxes={{{0,1,0},{.04f,1,.04f}}};
+        hard.boxes(boxes);
+        REQUIRE(boxes.size()>1);
+        CHECK(boxes.size()<=6);
+        for (const auto& v:mesh.verts) {
+            CHECK(glm::length(v.n)==Catch::Approx(1.f));
+            bool inside=false;
+            for (const auto& box:boxes)
+                inside|=glm::all(glm::lessThanEqual(glm::abs(v.p-box.center),box.half_extents+glm::vec3(.001f)));
+            CHECK(inside);
+        }
+    }
+}
+
+TEST_CASE("Fallen canopy and bench bend across the span and come to rest on their new bounds", "[break][structure]") {
+    using namespace prop_break;
+    for (auto k:{Kind::StopRoof,Kind::StopBench}) {
+        const auto& mount=stop_damage::mounts[k==Kind::StopRoof ? stop_damage::Roof:stop_damage::Bench];
+        const glm::vec3 h=mount.half, c(0,h.y,0);
+        const auto f=fracture(k,h,{0,k==Kind::StopRoof ? .5f:20.f},0);
+        const auto fold=frame_fold(k,f,c,h,0.f);
+        CHECK(fold(c).y<c.y-.1f);
+        CHECK(fold(c+glm::vec3(h.x,0,0)).y==Catch::Approx(c.y));
+        std::vector<PhysStaticBox> boxes={{c,h}};
+        fold.boxes(boxes);
+        REQUIRE(boxes.size()==6);
+        PhysicsWorld world;
+        const PhysStaticBox floor{{0,-.5f,0},{12,.5f,12}};
+        world.add_static_boxes(&floor,1);
+        const auto id=world.add_debris_compound(boxes.data(),boxes.size(),{0,2.42f,0},
+            {1,0,0,0},spec(k).mass,{.3f,-.35f,0},{0,0,-.5f});
+        REQUIRE(id);
+        for (int i=0;i<240;++i) world.step(1.f/60.f);
+        glm::mat4 pose(1);
+        REQUIRE(world.get_body_world_matrix(id,pose));
+        float low=1e6f;
+        for (const auto& b:boxes)
+            low=std::min(low,(pose*glm::vec4(b.center,1)).y-
+                glm::dot(glm::abs(glm::vec3(pose[0].y,pose[1].y,pose[2].y)),b.half_extents));
+        CHECK(std::abs(low)<.06f);
+        CHECK(glm::length(world.get_linear_velocity(id))<.2f);
+    }
+}
 
 TEST_CASE("Flat pallets use their full depth for inertia and loose pieces carry only their share of mass", "[break]") {
     using namespace prop_break;

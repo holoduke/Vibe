@@ -147,7 +147,10 @@ void VulkanEngine::works_tick(float dt, float fast) {
         log::infof("[works] the host is gone: this machine runs the road works now");
     }
     // ---- THE REPORTS (the authority): every hole of the session that reaches a road's asphalt, once; the queue at it
-    if (!M.replica() && (W.scan -= dt) <= 0.0f) {
+    // Wreck reports expire after six simulation seconds. Refresh them on
+    // the same clock that advances the recovery trucks, even in fast runs.
+    const float sim_dt = dt * fast;
+    if (!M.replica() && (W.scan -= sim_dt) <= 0.0f) {
         W.scan = 1.0f;
         CPU_SCOPE("+wk-scan");
         const std::vector<CraterRec>& all = crater_list_home();
@@ -206,9 +209,9 @@ void VulkanEngine::works_tick(float dt, float fast) {
                 if (const uint32_t job = M.report_wreck(id, r.pos, r.yaw, r.hl, r.hw, r.look)) { now.push_back(id); if (!known) { tow_yard_note(id, r.view); log::infof("[works] a wreck on the road at (%.0f, %.0f) (view %d) is tow job %u", double(r.pos.x), double(r.pos.z), r.view, job); } }
             }
             tow_yard_scan(1.0f, M, now);      // (2026-12-09: the players' cars left in a lane - places/tow_yard.cpp)
-            tow_yard_feed(M);                 // (2026-12-10: the trucks bring wrecks to the yard itself - its gate, its free bays)
-            // (2026-12-10: wrecks taken off the road unseen, far from every player - they stand in the yard; any other that
-            //  is no longer told of went by other means - driven away, struck and rolling)
+            tow_yard_feed(M);
+            // Retire offscreen removals too. Levels without salvage keep
+            // the old impound queue for these cars.
             { std::vector<int> cl; npc_->wrecks_cleared(cl); for (const int v : cl) tow_yard_forget(uint32_t(v) + 1u, true); }
             for (uint32_t id : W.wrecks_told) if (std::find(now.begin(), now.end(), id) == now.end()) { M.cancel_wreck(id); tow_yard_forget(id, false); }
             W.wrecks_told = std::move(now);
@@ -224,7 +227,7 @@ void VulkanEngine::works_tick(float dt, float fast) {
     // ---- stepped by the server module
     const auto t0 = std::chrono::steady_clock::now();
     srv().attach(&M);
-    { CPU_SCOPE("+wk-step"); srv().step_works(dt * fast); }
+    { CPU_SCOPE("+wk-step"); srv().step_works(sim_dt); }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     W.cpu_ms += ms; W.cpu_peak = std::max(W.cpu_peak, ms); ++W.cpu_n;
     { std::istringstream ls(srv().take_log()); for (std::string ln; std::getline(ls, ln);) log::infof("%s", ln.c_str()); }
@@ -405,7 +408,9 @@ static void roller_frames(const W_::Car& c, float g_front, float g_rear, glm::ma
 
 // The teams as NPC views, after the quarry's: team t's tipper, van, the roller's driver, its three men.
 void VulkanEngine::works_views(std::vector<npc::View>& views) {
-    if (!works_ || !works_->sim || works_->units.empty() || !globe::current().home) return;
+    // The depot can run recovery trucks even with no road repair crews.
+    if (!works_ || !works_->sim || !globe::current().home) return;
+    if (works_->units.empty() && works_->tows.empty()) return;
     WorksState& W = *works_;
     npc::View none;
     none.kind = npc::Kind::Person; none.hidden = true; none.car = npc::kNoCar; none.pos = kAway;
@@ -498,6 +503,7 @@ const void* VulkanEngine::works_tipper(int team, float& tip, float& load) const 
 
 void VulkanEngine::works_obstacles(std::vector<npc::Obstacle>& obs) const {
     if (!works_) return;
+    if (works_->sim) works_->sim->append_tow_obstacles(obs);
     static const float hl[3] = { 3.20f, 2.25f, 2.70f }, hw[3] = { 1.02f, 0.92f, 1.02f };
     for (size_t t = 0; t < works_->units.size(); ++t) {
         const W_::Unit& u = works_->units[t];
