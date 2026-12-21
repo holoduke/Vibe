@@ -379,6 +379,50 @@ TEST_CASE("Northbank guard rail contacts follow the steel through turns and afte
     CHECK(glm::distance(rails.panel(i,copy).at(.5f),loose.at(.5f))<.001f);
 }
 
+TEST_CASE("Roadside cafes have a clear entrance and meet the road along the full driveway", "[cafes][places][roadbake]") {
+    const auto& home = places::home();
+    highway::roadnet::reset();
+    REQUIRE(highway::roadnet::load(read_file(VIBE_SOURCE_DIR "/assets/world/home.roadnet"), kWl));
+    struct Stop { const char* id; const char* road; float side; };
+    for (auto stop : {Stop{"poppy_cafe","course",-1}, Stop{"pine_ember","power_station/access",1},
+                      Stop{"tide_club","south",-1}}) {
+        CAPTURE(stop.id);
+        const auto base = home.origin(stop.id);
+        CHECK(std::abs(home.ground(24.f,base.x,base.z) - (base.y-.4f)) < .001f);
+        CHECK(home.blocked(home.layer("road_posts"),base.x+15.f*stop.side,base.z));
+        CHECK_FALSE(home.blocked(home.layer("road_posts"),base.x+27.f*stop.side,base.z));
+        std::ifstream file(std::string(VIBE_SOURCE_DIR "/assets/places/")+stop.id+"/cafe.col");
+        REQUIRE(file);
+        int strips=0;
+        for (std::string row; std::getline(file,row);) {
+            std::istringstream in(row);
+            std::string kind;
+            in>>kind;
+            float x0,x1,y0,y1,z0,z1;
+            if (kind=="box") {
+                REQUIRE(bool(in>>x0>>y0>>z0>>x1>>y1>>z1));
+                // A 2.5 m aisle from the road up to the counter.
+                if (y1>.2f && y0<2.35f && std::max(x0*stop.side,x1*stop.side)>-2.4f)
+                    CHECK((z0>1.25f || z1<-1.25f));
+            } else if (kind=="pad") {
+                REQUIRE(bool(in>>x0>>z0>>x1>>z1>>y0>>y1));
+                if (x0<0 && x1>0) continue;
+                ++strips;
+                const float x=base.x+(stop.side>0?x1:x0), z=base.z+.5f*(z0+z1);
+                highway::RoadAt road;
+                REQUIRE(highway::road_nearest(x,z,12.f,road));
+                CHECK(road.id==stop.road);
+                CHECK(std::abs(road.d)<=highway::kPaved);
+                CHECK(std::abs(road.d)>highway::kPaved-.55f);
+                CHECK(std::abs(base.y+(stop.side>0?y1:y0)-road.h)<.05f);
+                CHECK(std::abs(y1-y0)<.05f*(x1-x0));
+            }
+        }
+        CHECK(strips==22);
+    }
+    highway::roadnet::reset();
+}
+
 TEST_CASE("Westvale dispatches two daily collection rounds over home roads", "[collection][roadbake]") {
     using namespace npc::collection;
     wc::build_streams({}, kWl, [](float,float){return 0.f;}, [](float,float){return kWl;});

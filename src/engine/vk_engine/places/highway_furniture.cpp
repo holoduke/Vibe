@@ -402,7 +402,10 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
     in.land = [wl](float x, float z) { return world_ground_height_natural(x, z, wl, 9); };
     for (const highway::Junction& jn : highway::junctions()) if (jn.on && jn.kind == highway::Junction::kMouth) in.keep_clear.push_back(glm::vec3(jn.j.x + jn.w.x * 14.0f, jn.j.y + jn.w.y * 14.0f, 20.0f));
     in.keep_clear.push_back(glm::vec3(kStationX + 42.7f, kStationZ, 24.0f));           // (the service station's way in: terrain.h)
+    const auto& sites = places::home();
+    const int posts = sites.layer("road_posts");
     auto ground_sign = [&](const road_signs::Sign& s, SignRec& q) {
+        if (sites.blocked(posts, s.foot.x, s.foot.z, 1.f)) return false;
         q.L = sign_kit::layout(s);
         const glm::vec3 right(s.face.y, 0.0f, -s.face.x);
         float g[2]; float gmax = -1e9f, gmin = 1e9f;
@@ -564,6 +567,16 @@ void make_stations(glm::vec3 base, float wl) {
     // The junction: the stations across the lane's mouth (the lane and its two rounded corners,
     // and a little more), and the stop sign.
     g_mouth.assign(g_st.size(), 0);
+    // A package can open a driveway without adding a junction. Test the two
+    // verges independently so the opposite rail and its collision stay intact.
+    const auto& sites = places::home();
+    const int posts = sites.layer("road_posts");
+    if (posts >= 0) for (size_t i = 0; i < g_st.size(); ++i) {
+        const auto side = g_st[i].sea * 6.35f;
+        const auto a = g_st[i].p - side, b = g_st[i].p + side;
+        if (sites.blocked(posts, a.x, a.z)) g_mouth[i] |= 1;
+        if (sites.blocked(posts, b.x, b.z)) g_mouth[i] |= 2;
+    }
     if (!volcano::route().empty()) {
         for (size_t i=0;i<g_st.size();++i)
             if (glm::distance(g_st[i].p,volcano::route().front()) < 15.f) g_mouth[i] = 3;

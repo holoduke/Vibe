@@ -1,0 +1,41 @@
+cafe 2
+seat chair -4.0300 0.6600 -5.4700 3.1416
+seat chair -4.0300 0.6600 -3.4100 0.0000
+seat chair -4.0300 0.6600 3.4100 3.1416
+seat chair -4.0300 0.6600 5.4700 0.0000
+seat chair 0.4200 0.6750 -4.8900 3.1416
+seat chair 0.4200 0.6750 -2.8300 0.0000
+node poppy_cafeentry -5.7000 0.1900 0.0000
+node poppy_cafepatio -2.6100 0.1900 0.0000
+link poppy_cafeentry poppy_cafepatio
+node poppy_cafedoor -0.8000 0.1900 0.0000
+link poppy_cafepatio poppy_cafedoor
+node poppy_cafeaisle 1.7600 0.1900 0.0000
+link poppy_cafedoor poppy_cafeaisle
+node poppy_cafetill 4.5900 0.1900 0.0000
+node poppy_cafefront0 -2.6100 0.1900 -4.4400
+link poppy_cafepatio poppy_cafefront0
+node poppy_cafeinner0 1.7600 0.1900 -3.8600
+link poppy_cafeaisle poppy_cafeinner0
+node poppy_cafeend0 1.7600 0.1900 -5.3100
+link poppy_cafeinner0 poppy_cafeend0
+node poppy_cafeservice0 4.5900 0.1900 -5.3100
+link poppy_cafeend0 poppy_cafeservice0
+link poppy_cafeservice0 poppy_cafetill
+spot serve -2.6100 0.1900 -4.4400 -1.5708 -4.0300 0.9600 -4.4400
+node poppy_cafefront1 -2.6100 0.1900 4.4400
+link poppy_cafepatio poppy_cafefront1
+node poppy_cafeinner1 1.7600 0.1900 3.8600
+link poppy_cafeaisle poppy_cafeinner1
+node poppy_cafeend1 1.7600 0.1900 5.3100
+link poppy_cafeinner1 poppy_cafeend1
+node poppy_cafeservice1 4.5900 0.1900 5.3100
+link poppy_cafeend1 poppy_cafeservice1
+link poppy_cafeservice1 poppy_cafetill
+spot serve -2.6100 0.1900 4.4400 -1.5708 -4.0300 0.9600 4.4400
+spot serve 1.7600 0.1900 -3.8600 -1.5708 0.4200 0.9600 -3.8600
+spot clerk 4.5200 0.1900 0.0000 -1.5708 3.2100 1.3000 0.0000
+spot queue 1.7700 0.1900 0.0000 1.5708 3.2100 1.3000 0.0000
+spot waiter 1.7400 0.1900 4.7600 1.2818 3.2200 1.2800 4.3200
+spot window 0.2900 0.1900 5.3800 -3.1416 0.2900 1.5300 7.0000
+spot browse 1.7500 0.1900 2.5200 1.5708 3.3400 1.3600 2.5200

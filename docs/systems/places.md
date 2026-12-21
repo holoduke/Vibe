@@ -419,6 +419,29 @@ blender -b --python tools/office/make_office.py      ->  assets/office/office.me
 - Anti-air vehicles keep 45 m from the chapel (`aa.cpp`, `by_chapel`).
 - Grass: a ray that looks nearly along the ground took too-small steps above the blade tops and gave up in the middle distance (a band without grass). It now advances by its height above the tops (`grass_raymarch.frag`, `g_above_top`).
 
+## Roadside cafés
+
+The map and radar mark all three stops with a cup. Poppy Cafe is on the east side of the
+west ring at (-1827, 56, 175). Pine & Ember sits west of the power station access road at
+(1188, 61.07, -2222). Tide Club overlooks the water east of the south highway at (2029, 33.92, 4810).
+
+Each place has its own terrace, parking, collision, lighting and navigation. The paving
+claims `clear road_posts` so that sign placement and the ring road's furniture leave the
+driveway clear. The opposite verge keeps its rail and posts. Each one-metre strip across
+the driveway carries the two heights used by vehicle physics. The floor is 13 cm above the
+parking bays. The full building appears within 450 m and tableware within 125 m.
+
+The `cafe 2` line in each navigation file reserves the first two chairs for a pair of guests
+when the site wakes. Staff use the normal clerk and waiter roles. The remaining seats stay
+available to visitors. Add these sites in the same order after West Court in `npc_world.cpp`
+and `home.server.level`. The simulation assigns their IDs after the athletes to preserve
+existing IDs. The full-island test covers the population limit and all three dining rooms.
+
+Regenerate the meshes, parking paint, manifests, collision and seat locations with
+`blender -b --python tools/roadside_cafes/make_cafes.py`. Then run `vibe_navbake assets/places/<id>`
+for `poppy_cafe`, `pine_ember` and `tide_club`. After changing a terrace, run `vibe_roadbake`
+and check the driveway profiles with `--tests=cafes,places,map,package,roadbake,server`.
+
 ## Bruna Fuel
 
 The small unattended station is about 90 metres up Bruna Pass from the west ring, on the right when climbing. One double-sided dispenser sits between two drive-through lanes. The map uses the fuel symbol and `home.signs` requests an advance services sign. The prices and dispenser are scenery. Free-roam vehicles do not track fuel.

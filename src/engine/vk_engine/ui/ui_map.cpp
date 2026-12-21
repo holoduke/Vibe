@@ -527,6 +527,7 @@ ImU32 poi_colour(wm::Poi k) {
     case wm::Poi::Castle:    return IM_COL32(124, 92, 64, 255);
     case wm::Poi::Fuel:      return IM_COL32(222, 74, 52, 255);
     case wm::Poi::BeachBar:  return IM_COL32(236, 150, 32, 255);
+    case wm::Poi::Cafe:      return IM_COL32(176, 86, 46, 255);
     case wm::Poi::DirtTrack: return IM_COL32(170, 88, 36, 255);
     case wm::Poi::Power:     return IM_COL32(232, 190, 20, 255);
     case wm::Poi::Launch:    return IM_COL32(70, 92, 140, 255);
@@ -637,6 +638,11 @@ void draw_icon(ImDrawList* dl, wm::Poi k, ImVec2 c, float r, float a, ImFont* fo
         dl->AddRectFilled(P(-0.42f, -0.5f), P(0.12f, 0.55f), W);
         dl->AddRectFilled(P(-0.32f, -0.38f), P(0.02f, -0.1f), B);
         dl->AddLine(P(0.12f, -0.2f), P(0.42f, -0.05f), W, t); dl->AddLine(P(0.42f, -0.05f), P(0.42f, 0.35f), W, t);
+        break;
+    case wm::Poi::Cafe:              // cup, handle and saucer
+        dl->AddCircle(P(.28f, -.06f), .19f * r, W, 10, t);
+        dl->AddRectFilled(P(-.45f, -.32f), P(.27f, .29f), W, .12f * r);
+        dl->AddLine(P(-.51f, .48f), P(.4f, .48f), W, t);
         break;
     case wm::Poi::BeachBar:          // a glass on a stem
         dl->AddTriangleFilled(P(-0.5f, -0.45f), P(0.5f, -0.45f), P(0, 0.12f), W);
@@ -1274,7 +1280,7 @@ void VulkanEngine::build_map_ui() {
         dl->AddText(fs, 16.0f * s, ImVec2(n.x - 0.5f * ts.x, n.y - 46.0f * s), white, "N");
     }
     {   // the legend: what is on the map
-        static const wm::Poi kinds[] = { wm::Poi::Castle, wm::Poi::Town, wm::Poi::Fuel, wm::Poi::BeachBar, wm::Poi::DirtTrack, wm::Poi::Airfield,
+        static const wm::Poi kinds[] = { wm::Poi::Castle, wm::Poi::Town, wm::Poi::Fuel, wm::Poi::BeachBar, wm::Poi::Cafe, wm::Poi::DirtTrack, wm::Poi::Airfield,
                                          wm::Poi::Launch, wm::Poi::Power, wm::Poi::Hospital, wm::Poi::Police, wm::Poi::Quarry, wm::Poi::Depot, wm::Poi::Tower,
                                          wm::Poi::Parking, wm::Poi::Mountain, wm::Poi::Harbour, wm::Poi::Fire, wm::Poi::Sports, wm::Poi::Range,
                                          wm::Poi::Shops, wm::Poi::Recycling, wm::Poi::Tow, wm::Poi::Roadworks, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };

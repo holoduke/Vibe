@@ -112,6 +112,7 @@ std::vector<int> World::Impl::route(int a, int b) const {
 bool World::Impl::parse(std::istream& in, uint8_t zone) {
     if (zone == 0) { nodes.clear(); node_of.clear(); seats.clear(); spots.clear(); bays.clear(); stops.clear(); paths.clear(); zones.clear(); no_walk.clear(); worker_zones.clear(); medic_zones.clear(); zone_shoppers.clear(); }
     const size_t node0 = nodes.size();
+    int cafe_guests = -1;
     std::string line;
     std::vector<std::pair<std::string, std::string>> links;
     while (std::getline(in, line)) {
@@ -146,6 +147,8 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
         } else if (kw == "dress") {             // ("dress worker": everybody of this site in high-vis and a hard hat - the quarry)
             std::string d; ls >> d; if (d == "worker" && zone > 0) worker_zones.push_back(zone);
             if (d == "medic" && zone > 0) medic_zones.push_back(zone);      // ("dress medic": the hospital's own people, in the paramedics' uniform)
+        } else if (kw == "cafe") {
+            if (!(ls >> cafe_guests) || cafe_guests < 0 || !zone) return false;
         } else if (kw == "shoppers") {          // ("shoppers <n>": that many shoppers walk this site - the shopping centre)
             int n = 0; ls >> n; if (zone > 0 && n > 0) zone_shoppers[zone] = n;
         }
@@ -187,6 +190,7 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
     // Where it is and how far it reaches: its people are there while a player is near.
     if (nodes.size() > node0) {
         Zone z;
+        z.cafe_guests = cafe_guests;
         for (size_t i = node0; i < nodes.size(); ++i) z.centre += nodes[i].p;
         z.centre /= float(nodes.size() - node0);
         for (size_t i = node0; i < nodes.size(); ++i) z.radius = std::max(z.radius, glm::distance(nodes[i].p, z.centre));
@@ -457,7 +461,7 @@ void World::populate(uint32_t seed, int traffic) {
     //      has the number he had without them; asleep until a player comes near (wake_zones).
     w.zrng.s = (seed ? seed : 1u) * 2654435761u + 0x51ED270Bu; if (!w.zrng.s) w.zrng.s = 1u;
     for (Impl::Zone& z : w.zones) z.awake = false;
-    for (size_t zi = 0; zi < w.zones.size(); ++zi) {
+    auto populate_zone = [&](size_t zi, int limit) {
         const uint8_t zone = uint8_t(zi + 1);
         auto of_kind = [&](std::vector<Place>& v, const char* kind) {
             std::vector<int> c;
@@ -469,7 +473,7 @@ void World::populate(uint32_t seed, int traffic) {
             return c;
         };
         auto add = [&](Role role, int seat, int spot) {
-            if (int(w.agents.size()) >= crowdLimit) return;
+            if (int(w.agents.size()) >= limit) return;
             Agent a; a.kind = Kind::Person; a.role = role; a.look = dressed(uint8_t(w.zrng.pick(256)), role);
             if (std::find(w.worker_zones.begin(), w.worker_zones.end(), zone) != w.worker_zones.end()) a.look = uint8_t((a.look & 0x8F) | (uint8_t(Dress::Worker) << 4));
             if (std::find(w.medic_zones.begin(), w.medic_zones.end(), zone) != w.medic_zones.end()) a.look = uint8_t((a.look & 0x8F) | (uint8_t(Dress::Medic) << 4));
@@ -535,8 +539,12 @@ void World::populate(uint32_t seed, int traffic) {
         const auto servers=of_kind(w.spots,"waiter");
         for (int sp : servers) add(Clerk,-1,sp);
         if (!servers.empty()) {
-            const auto chairs=shuffled(of_kind(w.seats,"chair"));
-            for (size_t j=0;j<std::min<size_t>(8,chairs.size());++j) add(Shopper,chairs[j],-1);
+            // Cafe chairs come in table order so a pair arrives together.
+            auto chairs=of_kind(w.seats,"chair");
+            const int guests=w.zones[zi].cafe_guests;
+            if (guests<0) chairs=shuffled(std::move(chairs));
+            for (int j=0;j<std::min(guests<0 ? 8 : guests,int(chairs.size()));++j)
+                add(Shopper,chairs[size_t(j)],-1);
         }
         if (auto ns = w.zone_shoppers.find(zone); ns != w.zone_shoppers.end()) {
             const std::vector<int> browse = shuffled(of_kind(w.spots, "browse"));
@@ -575,7 +583,7 @@ void World::populate(uint32_t seed, int traffic) {
             for (int i = 0; i < beachday::kEveningGuests; ++i) bather(beachday::Evening, i < int(stools.size()) ? stools[size_t(i)] : -1, -1, beachday::car_of(beachday::Evening, i, n_cars));
             // (THE EVENING's DJ, after the guests: their numbers - and with them their hours - stay what they were)
             if (const std::vector<int> dj = of_kind(w.spots, "dj"); !dj.empty()) bather(beachday::Dj, -1, dj[0]);
-            for (int k = 0; k < n_cars && int(w.agents.size()) < crowdLimit; ++k) {
+            for (int k = 0; k < n_cars && int(w.agents.size()) < limit; ++k) {
                 if (riders[size_t(k)].empty()) continue;
                 Agent c; c.kind = Kind::Car; c.cs = Parked; c.pose = Pose::Park; c.hidden = true; c.zone = zone;
                 c.b_car = true; c.b_who = uint8_t(beachday::car_who(k)); c.b_num = uint16_t(beachday::kCarKey + uint32_t(k));
@@ -587,7 +595,9 @@ void World::populate(uint32_t seed, int traffic) {
                 w.agents.push_back(c);
             }
         }
-    }
+    };
+    for (size_t zi=0; zi<w.zones.size(); ++zi)
+        if (w.zones[zi].cafe_guests<0) populate_zone(zi,crowdLimit);
     // THE ISLANDS: their places along the road (the course's point nearest each)
     w.islands.clear();
     if (w.road.at && w.road.length > 200.0f)
@@ -738,6 +748,10 @@ void World::populate(uint32_t seed, int traffic) {
             other=-1;
         }
     }
+    // Append roadside dining after the court pairs. This preserves existing
+    // residents, hikers, bus passengers and athletes and their saved IDs.
+    for (size_t zi=0; zi<w.zones.size(); ++zi)
+        if (w.zones[zi].cafe_guests>=0) populate_zone(zi,kMaxAgents);
     // Stable cohorts of adjacent slots with the same site and activity set.
     for (int i=0;i<int(w.agents.size());) {
         const auto& a=w.agents[i];

@@ -223,7 +223,13 @@ TEST_CASE("Walking remains smooth across large planetary coordinates", "[transpo
 TEST_CASE("The shipped server world has its full site list", "[server]") {
     vibe::server::Level level;
     REQUIRE(vibe::server::load_level(level, VIBE_SOURCE_DIR "/assets/world/home.server.level"));
-    REQUIRE_FALSE(level.sites.empty());
+    size_t i=0;
+    for (auto file : {"sports.nav","poppy_cafe.nav","pine_ember.nav","tide_club.nav"}) {
+        while (i<level.sites.size() && !level.sites[i].first.ends_with(file)) ++i;
+        INFO(file);
+        REQUIRE(i<level.sites.size());
+        ++i;
+    }
 }
 TEST_CASE("Weather follows a stopped clock and pistol survives passenger packing", "[transport]") {
     WorldState weather{};

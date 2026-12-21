@@ -144,7 +144,7 @@ static bool in_shoreside(float x, float z) {
 // Home's own file against the rules as they were typed into the code before it (rock_formations_gpu.cpp
 // keep_out, world_props.cpp excluded): the same answer everywhere, so no rock and no tuft has moved.
 TEST_CASE("places: home's file keeps the rocks and props where the code's lists kept them", "[places]") {
-    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel"));      // (home.places and the place packages' own blocks: tests/home_level.h)
+    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel poppy_cafe pine_ember tide_club"));      // (home.places and the place packages' own blocks: tests/home_level.h)
     Registry R;
     R.code_shape("airfield", [](float x, float z, float reach) { return airfield::clear_of(x, z, reach); });
     R.code_shape("quarry", [](float x, float z, float reach) { return quarry::clear_of(x, z, reach); });
@@ -938,7 +938,7 @@ TEST_CASE("places: home's file gives the airfield the ground the code gave it", 
 // The station's terrace (terrain.cpp wm::station) and the woods' clearings (wm::forest's four
 // lines) as the code had them, against home's file.
 TEST_CASE("places: home's file gives the station its ground and every place its clearing in the woods", "[places]") {
-    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel"));      // (home.places and the place packages' own blocks: tests/home_level.h)
+    std::stringstream ss(test::home_level_text(false, "mall spotting bruna_fuel poppy_cafe pine_ember tide_club"));      // (home.places and the place packages' own blocks: tests/home_level.h)
     Registry R;
     std::string err;
     REQUIRE(R.parse(ss.str(), &err));
@@ -1180,7 +1180,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(70.f,-1543.f,1541.f,R.tag("paving")) - 67.92f) < .001f);
     CHECK(R.blocked(R.layer("rocks"),-1543.f,1541.f,0.f));
     CHECK(R.ground(70.f,-1524.f,1541.f) == 70.f);
-    CHECK(print == 5504361163410488747ull);
+    CHECK(print == 12100799930166453479ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

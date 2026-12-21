@@ -91,7 +91,7 @@ TEST_CASE("West Court streams real gym members and three synchronized pairs", "[
     for (int i=0;i<120;++i) w.update(.1f);
     CHECK(players(sp::court)==2);
 }
-TEST_CASE("West Court still fills its courts with island traffic and every site loaded", "[sports][npc]") {
+TEST_CASE("West Court and roadside dining rooms still fill with island traffic and every site loaded", "[sports][npc][cafes]") {
     npc::World w;
     w.configure_town("",{},0);
     const std::string root=VIBE_SOURCE_DIR "/assets/";
@@ -110,6 +110,10 @@ TEST_CASE("West Court still fills its courts with island traffic and every site 
     REQUIRE(w.add_site(root+"places/gannet/gannet.nav",{18000,0,0}));
     const glm::vec3 club(1606,66.2f,4096);
     REQUIRE(w.add_site(root+"places/sports/sports.nav",club));
+    const std::vector<glm::vec3> cafes{{-1827,56,175},{1188,61.07f,-2222},{2029,33.92f,4810}};
+    size_t site=0;
+    for (std::string id:{"poppy_cafe","pine_ember","tide_club"})
+        REQUIRE(w.add_site(root+"places/"+id+"/"+id+".nav",cafes[site++]));
     npc::Road road;
     road.length=12000.f;
     road.at=[](float s,glm::vec3& p,glm::vec2& d) {
@@ -140,5 +144,18 @@ TEST_CASE("West Court still fills its courts with island traffic and every site 
     CAPTURE(w.agent_count());
     CHECK(active==13);
     CHECK(w.agent_count()<npc::kMaxAgents);
+    for (auto cafe:cafes) {
+        CAPTURE(cafe.x);
+        w.set_eyes({cafe});
+        for (int i=0;i<20;++i) w.update(.1f);
+        int people=0, seated=0;
+        for (const auto& v:w.state()) {
+            if (v.hidden || v.kind!=npc::Kind::Person || glm::distance(v.pos,cafe)>10.f) continue;
+            ++people;
+            if (v.pose==npc::Pose::Sit) ++seated;
+        }
+        CHECK(people==4); // A pair of diners, one clerk and one waiter.
+        CHECK(seated==2);
+    }
 }
 } // namespace

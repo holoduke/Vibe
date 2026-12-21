@@ -353,7 +353,7 @@ struct World::Impl {
     int home_nodes = 0;                      // how many of `nodes` are the first site's (the rest: added sites')
     // THE ADDED SITES (add_site): the pavilion by the launch pad, the pad itself. Their people
     // are only there while a player is near (set_eyes): see wake_zones.
-    struct Zone { glm::vec3 centre{0.0f}; float radius = 0.0f; bool awake = false, daytime_gallery = false; };
+    struct Zone { glm::vec3 centre{0.0f}; float radius = 0.0f; bool awake = false, daytime_gallery = false; int cafe_guests = -1; };
     std::vector<Zone> zones;
     std::vector<uint8_t> worker_zones;       // (added sites whose people all wear Dress::Worker: "dress worker")
     std::vector<uint8_t> medic_zones;        // (added sites whose people all wear Dress::Medic: "dress medic" - the hospital's staff, 2026-12-10)

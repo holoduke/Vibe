@@ -1,0 +1,41 @@
+cafe 2
+seat chair 4.0300 0.6600 5.4700 0.0000
+seat chair 4.0300 0.6600 3.4100 3.1416
+seat chair 4.0300 0.6600 -3.4100 0.0000
+seat chair 4.0300 0.6600 -5.4700 3.1416
+seat chair -0.4200 0.6750 4.8900 0.0000
+seat chair -0.4200 0.6750 2.8300 3.1416
+node pine_emberentry 5.7000 0.1900 0.0000
+node pine_emberpatio 2.6100 0.1900 0.0000
+link pine_emberentry pine_emberpatio
+node pine_emberdoor 0.8000 0.1900 0.0000
+link pine_emberpatio pine_emberdoor
+node pine_emberaisle -1.7600 0.1900 0.0000
+link pine_emberdoor pine_emberaisle
+node pine_embertill -4.5900 0.1900 0.0000
+node pine_emberfront0 2.6100 0.1900 4.4400
+link pine_emberpatio pine_emberfront0
+node pine_emberinner0 -1.7600 0.1900 3.8600
+link pine_emberaisle pine_emberinner0
+node pine_emberend0 -1.7600 0.1900 5.3100
+link pine_emberinner0 pine_emberend0
+node pine_emberservice0 -4.5900 0.1900 5.3100
+link pine_emberend0 pine_emberservice0
+link pine_emberservice0 pine_embertill
+spot serve 2.6100 0.1900 4.4400 1.5708 4.0300 0.9600 4.4400
+node pine_emberfront1 2.6100 0.1900 -4.4400
+link pine_emberpatio pine_emberfront1
+node pine_emberinner1 -1.7600 0.1900 -3.8600
+link pine_emberaisle pine_emberinner1
+node pine_emberend1 -1.7600 0.1900 -5.3100
+link pine_emberinner1 pine_emberend1
+node pine_emberservice1 -4.5900 0.1900 -5.3100
+link pine_emberend1 pine_emberservice1
+link pine_emberservice1 pine_embertill
+spot serve 2.6100 0.1900 -4.4400 1.5708 4.0300 0.9600 -4.4400
+spot serve -1.7600 0.1900 3.8600 1.5708 -0.4200 0.9600 3.8600
+spot clerk -4.5200 0.1900 0.0000 1.5708 -3.2100 1.3000 0.0000
+spot queue -1.7700 0.1900 0.0000 -1.5708 -3.2100 1.3000 0.0000
+spot waiter -1.7400 0.1900 -4.7600 -1.8598 -3.2200 1.2800 -4.3200
+spot window -0.2900 0.1900 -5.3800 0.0000 -0.2900 1.5300 -7.0000
+spot browse -1.7500 0.1900 -2.5200 -1.5708 -3.3400 1.3600 -2.5200
