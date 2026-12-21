@@ -48,11 +48,11 @@ Choose a preview to watch the full clip with sound in 1080p60.
     <td width="50%" align="center">
       <a href="https://holoduke.github.io/vibe/video/?demo=water&amp;play=1">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/water.jpg">
-          <img src="docs/video/water.webp" alt="Follow the river from the castle lake through a gorge and over the falls." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/water.jpg?v=quayside">
+          <img src="docs/video/water.webp?v=quayside" alt="Pass the colorful Quayside stalls and skim the water between the fishing boats at Gannet Rock." width="544">
         </picture><br>
-        <strong>From lake to sea</strong>
-      </a> · 0:17
+        <strong>From the market to Gannet Rock</strong>
+      </a> · 0:16
     </td>
     <td width="50%" align="center">
       <a href="https://holoduke.github.io/vibe/video/?demo=flight&amp;play=1">
@@ -62,6 +62,46 @@ Choose a preview to watch the full clip with sound in 1080p60.
         </picture><br>
         <strong>Island flight</strong>
       </a> · 0:19
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=impact&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/impact.jpg">
+          <img src="docs/video/impact.webp" alt="An off-roader meets a red convertible head-on and flips above the runway." width="544">
+        </picture><br>
+        <strong>Head-on at the airstrip</strong>
+      </a> · 0:14
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=tower&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/tower.jpg">
+          <img src="docs/video/tower.webp" alt="Glide through the glass entrance to Vibe Tower’s lobby, Winter Garden and chandelier at night." width="544">
+        </picture><br>
+        <strong>Vibe Tower after hours</strong>
+      </a> · 0:16
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=bruna&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/bruna.jpg">
+          <img src="docs/video/bruna.webp" alt="Fly above the volcano road, pass the cars on the rim and descend toward the glowing vent." width="544">
+        </picture><br>
+        <strong>Inside Mount Bruna</strong>
+      </a> · 0:16
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=launch&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/launch.jpg">
+          <img src="docs/video/launch.webp" alt="Watch the rocket ignite beside the launch tower and climb through the evening sky." width="544">
+        </picture><br>
+        <strong>Liftoff at dusk</strong>
+      </a> · 0:16
     </td>
   </tr>
 </table>

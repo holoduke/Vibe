@@ -12,14 +12,24 @@
 <meta property="og:video:width" content="1920">
 <meta property="og:video:height" content="1080">
 <style>
-  body { margin: 0; min-height: 100vh; min-height: 100dvh; background: #0b0b0d; color: #ddd; font: 15px system-ui, sans-serif;
+  body { margin: 0; height: 100vh; height: 100dvh; background: #0b0b0d; color: #ddd; font: 15px system-ui, sans-serif;
          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
-  video { width: 100%; max-height: calc(100vh - 116px); max-height: calc(100dvh - 116px); aspect-ratio: 16 / 9; background: #000; }
-  nav, footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; padding: 0 8px; }
+  video { width: 100%; min-height: 0; object-fit: contain; aspect-ratio: 16 / 9; background: #000; }
+  nav, footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; padding: 0 8px; }
   nav a { color: #ddd; text-decoration: none; padding: 8px 0; border-bottom: 2px solid transparent; }
   nav a:hover, nav a[aria-current] { color: #f39a2b; border-color: currentColor; }
   footer { font-size: 14px; text-align: center; }
   a { color: #f39a2b; }
+  @media (max-width: 700px), (max-height: 480px) {
+    body { font-size: 14px; gap: 6px; }
+    nav, footer { gap: 0 12px; }
+    nav a { padding: 6px 0; }
+    footer { font-size: 13px; padding-bottom: 4px; }
+  }
+  @media (max-width: 550px) and (orientation: portrait) {
+    nav { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+    nav a { padding: 10px 0; }
+  }
 </style>
 </head>
 <body>
@@ -27,8 +37,12 @@
   <a href="?play=1" title="Chapter 1 — The Launch">Trailer</a>
   <a href="?demo=cars&amp;play=1" title="Northbank to the dirt track">Cars</a>
   <a href="?demo=walk&amp;play=1" title="Inside the diner and hotel">On foot</a>
-  <a href="?demo=water&amp;play=1" title="From lake to sea">Water</a>
+  <a href="?demo=water&amp;play=1" title="From the market to Gannet Rock">Waterfront</a>
   <a href="?demo=flight&amp;play=1" title="Island flight">Flight</a>
+  <a href="?demo=impact&amp;play=1" title="Head-on at the airstrip">Impact</a>
+  <a href="?demo=tower&amp;play=1" title="Vibe Tower after hours">Tower</a>
+  <a href="?demo=bruna&amp;play=1" title="Inside Mount Bruna">Bruna</a>
+  <a href="?demo=launch&amp;play=1" title="Liftoff at dusk">Launch</a>
 </nav>
 <video controls playsinline preload="none" aria-label="Vibe Chapter 1 — The Launch">
   <source src="trailer.mp4?v=bruna" type="video/mp4">
@@ -46,13 +60,14 @@
   const video = document.querySelector("video");
   current.setAttribute("aria-current", "page");
   const name = demo(current);
-  video.poster = name ? name + ".jpg" : "poster.png?v=bruna";
+  const version = name === "water" ? "?v=quayside" : "";
+  video.poster = name ? name + ".jpg" + version : "poster.png?v=bruna";
   if (name) {
     const title = "Vibe · " + current.title;
     document.title = title;
     document.querySelector("footer strong").textContent = title;
     video.setAttribute("aria-label", title);
-    video.src = name + ".mp4";
+    video.src = name + ".mp4" + version;
     document.getElementById("mp4").href = video.src;
   }
   if (params.get("play") === "1") {
