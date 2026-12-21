@@ -64,7 +64,7 @@ struct VegImpostorAtlas {
 };
 void veg_impostor_frame(const game::LevelMesh& m, float& cy, float& radius);     // the sphere a tree is baked in
 VegImpostorAtlas bake_veg_impostors(const std::vector<VegArchetype>& archs,
-                                    const unsigned char* leaf_px, int leaf_w, int leaf_h);
+                                    const unsigned char* leaf_px, int leaf_w, int leaf_h, bool ray_surfaces);
 
 struct WorldPropStats { int formations = 0, boulders = 0, pines = 0, broadleaf = 0, bushes = 0, old = 0, river_shrubs = 0; };
 

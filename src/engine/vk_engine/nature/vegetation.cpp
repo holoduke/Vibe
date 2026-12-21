@@ -1045,8 +1045,9 @@ static void upload_surfaces(VkDevice device, VmaAllocator alloc, size_t triangle
                triangles*side*side,bytes);
 }
 static leaf_coverage::Bake masks;
-void prepare(const std::vector<unsigned char>& atlas, int width, int height) {
+bool prepare(const std::vector<unsigned char>& atlas, int width, int height) {
     masks = leaf_coverage::bake(atlas, width, height, level);
+    return !masks.bytes.empty();
 }
 } // namespace forest_omm
 

@@ -464,8 +464,10 @@ void VulkanEngine::init_vulkan() {
     };
     const bool partitions = (mask & ForestRendererSettings::partitions) && supports(VK_NV_PARTITIONED_ACCELERATION_STRUCTURE_EXTENSION_NAME,
                                                     pt, pt.partitionedAccelerationStructure);
-    forest_omm::clusters = (mask & ForestRendererSettings::clusters) && supports(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME,
-                                                  cl, cl.clusterAccelerationStructure);
+    // Crown clusters depend on the leaf micromap bake. Keep the requested
+    // mask above intact for restart comparisons, even on fallback hardware.
+    forest_omm::clusters = forest_omm::hardware && (mask & ForestRendererSettings::clusters) &&
+        supports(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME, cl, cl.clusterAccelerationStructure);
     vkb::DeviceBuilder dev_builder{ vkb_phys };
     if (partitions) dev_builder.add_pNext(&pt);
     if (forest_omm::clusters) dev_builder.add_pNext(&cl);

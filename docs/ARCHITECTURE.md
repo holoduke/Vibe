@@ -14,7 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
-- 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers switching between Classic and Enhanced, saved options and restart feedback.
+- 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers the restart confirmation, saved renderer choice and which forest resources load at startup.
 - 2026-12-21. [High clouds and valley mist](systems/rendering.md#high-clouds-and-valley-mist) covers the strands in the ice layer, the wind shared with the water and the clear view near the driver.
 
 - 2026-12-21. [Columnar basalt on Bruna](systems/terrain.md#columnar-basalt-on-bruna) describes the cooling joints, broken ledges and fallen pieces exposed along the old flows.

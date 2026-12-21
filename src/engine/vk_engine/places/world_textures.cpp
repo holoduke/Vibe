@@ -859,11 +859,13 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
         r.w = w; r.h = h;
     }
     // The full leaf job runs after device selection. Its future is joined before init_rt.
-    if (arch && forest_omm::hardware) forest_omm::prepare(r.wide, r.w, r.h);
     if (arch && !arch->empty()) {
+        // Missing or invalid masks cannot produce a hardware proxy. Skip
+        // loading its source tiles and baking both surfaces in that case.
+        const bool ray_surfaces = forest_omm::hardware && forest_omm::prepare(r.wide, r.w, r.h);
         const auto t0 = std::chrono::steady_clock::now();
-        r.ia = bake_veg_impostors(*arch, r.wide.empty() ? nullptr : r.wide.data(), r.w, r.h);
-        if (forest_omm::hardware) forest_omm::prepare_crowns(*arch, r.ia);
+        r.ia = bake_veg_impostors(*arch, r.wide.empty() ? nullptr : r.wide.data(), r.w, r.h, ray_surfaces);
+        if (ray_surfaces) forest_omm::prepare_crowns(*arch, r.ia);
         canopy::prepare_for_filtering(r.ia.w, r.ia.h, r.ia.color, r.ia.normal);
         r.bake_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (forest_omm::enabled) {
@@ -1081,6 +1083,9 @@ void VulkanEngine::load_foliage_textures() {
     if (!lp.wide.empty()) {
         put(albedo_textures_[kTexLeaf], lp.wide.data(), lp.w, lp.h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/leaf_atlas");
         leaf_w = lp.w; leaf_h = lp.h;
+        // The worker is done and the upload owns its copy. Release the
+        // full sheet before preparing timber and the other world materials.
+        std::vector<unsigned char>().swap(lp.wide);
         ++loaded;
     }
     for (int which = 0; which < 3; ++which) {
@@ -1409,6 +1414,10 @@ void VulkanEngine::load_foliage_textures() {
         VegImpostorAtlas& ia = lp.ia;
         if (ia.rows > 0) {
             put(normal_textures_[kTexLeaf], ia.color.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_SRGB, "tree impostor colour");      // (the label changed 2026-12-20 with its bar - tex_format.cpp min_psnr_for: a cache's RGBA8 copy under the old label is not taken again)
+            if (const char* dump = std::getenv("VIBE_DUMP_IMPOSTORS")) {       // (test hook: the colour atlas as a raw RGBA file)
+                if (FILE* fp = std::fopen(dump, "wb")) { std::fwrite(ia.color.data(), 1, ia.color.size(), fp); std::fclose(fp); }
+            }
+            std::vector<unsigned char>().swap(ia.color);
             // The second atlas is not only normals: blue is the view's depth (veg_leaf.glsl moves the pixel by (b - 0.5) x 2R),
             // alpha the leaf mark (terrain_canopy.glsl reads .ba). In BC7 the depth came out 30 - 40 cm off and blocks bled
             // across the 96 px tiles in the mips: it stays RGBA8, never block-compressed.
@@ -1441,9 +1450,6 @@ void VulkanEngine::load_foliage_textures() {
                 put(normal_textures_[kTexPlant], ia.normal.data(), ia.w, ia.h, VK_FORMAT_R8G8B8A8_UNORM, "tree impostors (normal)", /*compress=*/false);
             }
             log::infof("[veg] tree impostors: %d archetypes x 64 views baked in %.0f ms on a worker (%d x %d)", ia.rows, lp.bake_ms, ia.w, ia.h);
-            if (const char* dump = std::getenv("VIBE_DUMP_IMPOSTORS")) {       // (test hook: the colour atlas as a raw RGBA file)
-                if (FILE* fp = std::fopen(dump, "wb")) { std::fwrite(ia.color.data(), 1, ia.color.size(), fp); std::fclose(fp); }
-            }
         }
     }
     if (!retired.empty()) texture_upload_batch_sync(device_, allocator_, graphics_queue_);

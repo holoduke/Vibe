@@ -131,6 +131,7 @@ add_executable(vibe_tests
     test_gannet_boats.cpp
     test_mesh_lod.cpp
     test_veg_lod.cpp
+    test_forest_settings.cpp
     test_plants_first.cpp
     test_object_field.cpp
     test_ground_cells.cpp
@@ -245,6 +246,7 @@ target_link_libraries(vibe_tests PRIVATE
     vibe_server_core
     meshoptimizer
     vibe_ommlod
+    imgui
     Vulkan::Vulkan
     GPUOpen::VulkanMemoryAllocator
     Catch2::Catch2WithMain

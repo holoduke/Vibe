@@ -436,7 +436,9 @@ void VulkanEngine::build_menu_ui() {
         in.right = G.rep_right.step(G.st.page == menu::Page::Demo && G.nav.right, dt);
         in.accept = G.nav.accept && !G.prev.accept;
         in.back = G.nav.back && !G.prev.back && G.st.page != menu::Page::Settings;     // (in the settings B is ImGui's first: settings_window_ui)
-        in.toggle = G.toggle;
+        // Escape cancels a settings dialog before it can leave the page.
+        in.toggle = G.toggle && !(G.st.page == menu::Page::Settings &&
+            ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
         in.wheel = G.wheel;
         if (rebind_action_ >= 0 || io.WantTextInput) in = menu::Input{};                // (a key being bound, a number being typed: not ours)
         const int n = menu::count(G.st, cfg);

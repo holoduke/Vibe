@@ -191,7 +191,7 @@ void veg_impostor_frame(const game::LevelMesh& m, float& cy, float& radius) {
 
 VegImpostorAtlas bake_veg_impostors
 (const std::vector<VegArchetype>& archs,
-                                    const unsigned char* leaf_px, int leaf_w, int leaf_h) {
+                                    const unsigned char* leaf_px, int leaf_w, int leaf_h, bool detailed) {
     VegImpostorAtlas out;
     out.row.assign(archs.size(), -1);
     for (size_t a = 0; a < archs.size(); ++a)
@@ -217,7 +217,6 @@ VegImpostorAtlas bake_veg_impostors
         stand.push_back({out.row[a],archs[a].height,archs[a].species == 1});
         key.add(out.row[a]);
     }
-    const bool detailed=forest_omm::hardware;
     auto& source=forest_omm::source_tiles;
     source.assign(detailed?size_t(out.rows)*3*kTile*kTile:0,forest_omm::CrownSurfaces::Source{});
     const startup::Entry atlas(detailed?"trees-v5":"trees-v3",key);
@@ -268,7 +267,10 @@ VegImpostorAtlas bake_veg_impostors
             ymax = std::max(ymax, m.verts[i].p.y);
         }
         using Surface=forest_omm::CrownSurfaces;
-        std::vector<uint32_t> attrs(detailed?size_t(R)*R:0);
+        // Only outdoor, living trees have a ray proxy in prepare_crowns.
+        // Other trees still use the common raster atlas.
+        const bool proxy = detailed && archs[a].garden < 0 && !archs[a].dead;
+        std::vector<uint32_t> attrs(proxy ? size_t(R)*R : 0);
         std::vector<float> backDepth(attrs.size());
         std::vector<Surface::Reverse> back(attrs.size());
         auto reverse_surface=[](glm::vec3 col,glm::vec3 normal,float leafy) {
@@ -278,7 +280,7 @@ VegImpostorAtlas bake_veg_impostors
             const uint8_t aux[]={byte(oct.x),byte(oct.y),0,byte(leafy)};
             return Surface::encode(rgb,aux);
         };
-        if (detailed) forest_bark::map_tubes(m,[&](uint32_t i,float f) {
+        if (proxy) forest_bark::map_tubes(m,[&](uint32_t i,float f) {
             uint32_t bits=uint32_t((f-7.5f)*2097152.f);
             bv[i].cuv={float(bits&127u)/128.f,float(bits>>7)*.0055f};
             bv[i].cell=-1;
@@ -353,7 +355,7 @@ VegImpostorAtlas bake_veg_impostors
         };
 
         for (int view = 0; view < kN * kN; ++view) {
-            const int capture=detailed?proxy_view(view):-1;
+            const int capture=proxy?proxy_view(view):-1;
             const int fi = view % kN, fj = view / kN;
             const glm::vec3 d = imp_dir(float(fi) / float(kN - 1) * 2.0f - 1.0f, float(fj) / float(kN - 1) * 2.0f - 1.0f);   // from the tree to the camera
             glm::vec3 rt, upv;
@@ -411,8 +413,10 @@ VegImpostorAtlas bake_veg_impostors
                         for (int sx = 0; sx < kSS; ++sx) {
                             const size_t k = size_t(y * kSS + sy) * R + size_t(x * kSS + sx);
                             if (zb[k] < -1e29f) continue;
-                            if (!cnt || zb[k]>zb[nearest]) nearest=k;
-                            if (capture>=0 && (!cnt || backDepth[k]>backDepth[farthest])) farthest=k;
+                            if (capture >= 0) {
+                                if (!cnt || zb[k]>zb[nearest]) nearest=k;
+                                if (!cnt || backDepth[k]>backDepth[farthest]) farthest=k;
+                            }
                             c += cb[k]; n += nb[k]; lf += lb[k]; zs += zb[k]; ++cnt;
                         }
                     const size_t k = size_t(y) * kTile + size_t(x);

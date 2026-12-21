@@ -2,7 +2,11 @@
 
 ## Selecting a forest renderer
 
-Open **Settings** and choose **Classic** or **Enhanced (OMMLOD)** under **Forest renderer**. The same control appears on both the **Game** and **Graphics** tabs. The radio buttons show the saved preference. The line underneath shows the running renderer and highlights a pending change. Restart the game to apply it. The device features, plant buffers and ray structures are created together at startup.
+Open **Settings** on either the **Game** or **Graphics** tab. Under **Forest renderer (restart required)**, choose **Classic** or **Enhanced (OMMLOD)**. Choose **Apply on restart** to save the preference and keep playing. The line below shows the active renderer and the one that will load when you quit and reopen Vibe. **Cancel**, Escape or the controller's back button leaves the preference unchanged. Selecting the running renderer again withdraws a pending switch.
+
+The engine selects one renderer when it creates the graphics device. The switch leaves the current world, tree buffers and ray structures in place. Both renderers use the same procedural trees and distant tree images. Classic skips progressive branch reduction, the extra wind buffers, coverage filtering and hardware leaf masks. Enhanced skips cluster setup on devices without the required micromap support. If the leaf mask bake fails, the worker uses the ordinary tree images and skips the two-sided surface bake.
+
+After upload, the engine releases the CPU leaf sheet before preparing other materials and releases the tree colour atlas before uploading the normal atlas. For the island's 4096 × 2048 and 4608 × 4608 RGBA8 images, this shortens the lifetime of 32 MiB and 81 MiB of temporary data respectively.
 
 Classic is the default. Enhanced adds progressive branch detail, distance-based motion and hardware leaf masks where supported. The first switch from an untuned Classic profile requests all four [advanced options](#advanced-forest-options). Open **Advanced forest options** to tune them. Returning to Classic keeps those choices for the next switch, even when you turned all four off. Density, draw distance and graphics presets remain independent.
 

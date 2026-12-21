@@ -30,5 +30,5 @@ inline uint64_t draw_bytes(uint32_t slots, uint32_t placements) {
     return sizeof(uint32_t) * (slots + motion + bones);
 }
 
-void prepare(const std::vector<unsigned char>& atlas, int width, int height);
+bool prepare(const std::vector<unsigned char>& atlas, int width, int height);
 } // namespace vibe::forest_omm
