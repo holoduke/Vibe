@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "engine/scene_partitions.h"
+#include "engine/partition_dispatch.h"
 #include "engine/terrain_patch_nodes.h"
 #include "engine/branch_shadow.h"
 #include "engine/forest_groves.h"
@@ -562,6 +563,52 @@ TEST_CASE("the closest 24 trees win slots regardless of input order", "[veglod]"
     CHECK(dst[total-1].accelerationStructureReference == 512);
     CHECK(dst[total].instanceCustomIndex == 2);
     CHECK(dst[n-1].instanceCustomIndex == total-1);
+}
+
+TEST_CASE("GPU partition inputs keep packed cells, alignments and published tail coverage", "[veglod]") {
+    using namespace vibe::ptlas;
+    PartitionFrame shortened{{12,7012,7112,3800},4000};
+    CHECK(shortened.bytes()==4000*sizeof(Instance));
+    CHECK(shortened.ranges.parts_end==4000u);
+    PartitionFrame emptyParts{{12,3800,4000,3800},4000};
+    CHECK(emptyParts.bytes()==4000*sizeof(Instance));
+    CHECK(emptyParts.ranges.parts_end==4000u);
+    PartitionFrame frame{{2,4,5,7},8};
+    Instance list[8]{};
+    list[2].instanceCustomIndex=345;
+    list[2].mask=0x9a;
+    list[7].accelerationStructureReference=1234567;
+    uint64_t cells[8]{};
+    cells[5]=cell(-1000.f,1500.f);
+    cells[6]=cell(131.f,-817.f);
+    std::vector<std::byte> packed(frame.bytes());
+    frame.pack(packed.data(),list,cells);
+    REQUIRE(packed.size()==8*64+2*8);
+    CHECK(std::memcmp(packed.data(),list,sizeof(list))==0);
+    CHECK(std::memcmp(packed.data()+sizeof(list),cells+5,16)==0);
+    for (uint32_t capacity : {4096u,32768u,65535u,65536u}) {
+        for (uint32_t bins : {1u,257u,48*page_count(capacity)}) {
+            PartitionDispatch d{capacity,bins};
+            auto p=d.params(256,4096,frame,capacity);
+            CHECK(p.parts==256+sizeof(list));
+            CHECK(p.first==2*page_count(capacity));
+            CHECK(p.history%16==0);
+            CHECK(p.history>=p.table+3072*4+8*bins);
+            CHECK(p.dst%256==0);
+            CHECK(p.dst>=p.history+80*capacity);
+            CHECK(p.writes+capacity*sizeof(Write)==p.table+d.bytes());
+            CHECK(d.groups(p)==(std::max(2u,bins)+127)/128);
+            p.phase=1;
+            CHECK(d.groups(p)==1);
+            p.phase=2;
+            CHECK(d.groups(p)==(capacity+127)/128);
+            p=d.params(256,4096,{},capacity);
+            p.phase=2;
+            CHECK(d.groups(p)*128>=capacity);
+            p.previous=0;
+            CHECK(d.groups(p)==0);
+        }
+    }
 }
 
 TEST_CASE("partition edits preserve identity, refresh refits and retire disappearing slots", "[veglod]") {

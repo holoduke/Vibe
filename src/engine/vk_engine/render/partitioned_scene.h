@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/scene_partitions.h"
+#include "partition_compute.h"
 #include "engine/mesh.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/state/forest_omm.h"
@@ -41,12 +41,15 @@ struct Scene {
     std::vector<raybuf::Buffer> streams;
     std::vector<Instance> list;
     Changes changes;
+    PartitionCompute gpu;
     bool initialized = false;
-    static constexpr uint32_t count_offset = 64, writes_offset = 256;
+    static constexpr uint32_t count_offset=PartitionDispatch::count_offset;
+    static constexpr uint32_t writes_offset=PartitionDispatch::writes_offset;
 
     void release(VmaAllocator alloc) {
         address = 0;
         binding = {};
+        gpu.release(alloc);
         uniform.release(alloc);
         for (auto& s : streams) s.release(alloc);
         storage.release(alloc);
@@ -70,18 +73,22 @@ struct Scene {
             VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, "partitioned ray scene") &&
             scratch.create(device, alloc, std::max(size.buildScratchSize, size.updateScratchSize),
                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "partition scratch");
+        if (ok && forest_omm::enabled)
+            gpu.init(device,alloc,frames,input.instanceCount,uint32_t(changes.spatial.bins.size()));
         streams.resize(frames);
+        const auto bytes=gpu.pipeline ? input.instanceCount*(sizeof(Instance)+sizeof(uint64_t))
+                                      : writes_offset+input.instanceCount*sizeof(Write);
         for (auto& s : streams) {
-            ok = ok && s.create(device, alloc, writes_offset + input.instanceCount*sizeof(Write),
+            ok = ok && s.create(device, alloc, bytes, gpu.pipeline ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT :
                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
-                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, "partition edits", true);
+                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, "partition inputs", true);
         }
         if (!ok) {
             release(alloc);
             return false;
         }
         list.resize(input.instanceCount);
-        changes.previous.reserve(input.instanceCount);
+        if (!gpu.pipeline) changes.previous.reserve(input.instanceCount);
         address = storage.address;
         log::infof("[ptlas] %u partitions, %u slots, %llu bytes", input.partitionCount, input.instanceCount,
                    static_cast<unsigned long long>(size.accelerationStructureSize));
@@ -90,6 +97,16 @@ struct Scene {
 
     void queue(VmaAllocator alloc, uint32_t slot, uint32_t n, Ranges ranges, uint64_t frame) {
         auto& s = streams[slot];
+        static const bool stats = std::getenv("VIBE_LOG_TLAS") != nullptr;
+        if (gpu.pipeline) {
+            auto& upload=gpu.frames[slot];
+            upload={ranges,n};
+            upload.pack(s.mapped,list.data(),changes.spatial.part_cells.data());
+            if (upload.bytes()) s.flush(alloc,upload.bytes());
+            if (stats && frame%120==0) log::infof("[ptlas] GPU edits for %u slots, %u input bytes",
+                                                  n,uint32_t(upload.bytes()));
+            return;
+        }
         const uint32_t written = changes.collect({list.data(), n}, ranges,
             reinterpret_cast<Write*>(s.mapped + writes_offset));
         const VkBuildPartitionedAccelerationStructureIndirectCommandNV cmd{
@@ -99,7 +116,6 @@ struct Scene {
         std::memcpy(s.mapped, &cmd, sizeof(cmd));
         std::memcpy(s.mapped + count_offset, &count, sizeof(count));
         s.flush(alloc, writes_offset + written*sizeof(Write));
-        static const bool stats = std::getenv("VIBE_LOG_TLAS") != nullptr;
         if (stats && frame%120 == 0) log::infof("[ptlas] %u writes for %u slots", written, n);
     }
 
@@ -110,7 +126,7 @@ struct Scene {
         info.srcAccelerationStructureData = initialized ? address : 0;
         info.dstAccelerationStructureData = address;
         info.scratchData = scratch.address;
-        info.srcInfos = streams[slot].address;
+        info.srcInfos = gpu.pipeline ? gpu.publish(cmd,slot,streams[slot].address) : streams[slot].address;
         info.srcInfosCount = info.srcInfos + count_offset;
         build(cmd, &info);
         initialized = true;

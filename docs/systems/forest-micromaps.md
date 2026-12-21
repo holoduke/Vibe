@@ -62,7 +62,7 @@ With **Enhanced (OMMLOD)** selected, expand **Advanced forest options** and rest
 
 | Bit | What changes | How to check |
 | ---: | --- | --- |
-| 1 | [Partitioned acceleration structure](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_partitioned_acceleration_structure.html) shared by all ray queries | `[ptlas]` reports capacity. `VIBE_LOG_TLAS=1` adds write counts. |
+| 1 | [Partitioned acceleration structure](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_partitioned_acceleration_structure.html) shared by all ray queries | `[ptlas]` reports capacity. `VIBE_LOG_TLAS=1` adds GPU input sizes or CPU write counts. |
 | 2 | [Cluster acceleration structures](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_cluster_acceleration_structure.html) for the last ray detail level of leafy tree archetypes | `[clas]` reports crowns actually built. Requires the leaf micromap bake. |
 | 4 | Screen-error refinement for the terrain depth mesh | Requires terrain patches and the terrain ray marcher. `VIBE_LOG_TERRAIN_PATCHES=1` reports the patch distribution. |
 | 8 | **Nearby tree shadows follow wind** | Look for the number of extra ray shapes and active groups in `[forest]`. |
@@ -261,7 +261,7 @@ The close mesh, mixed root draw, non-tube triangles and leaf pairs stay intact. 
 
 [Block culling](../../shaders/veg_groups.comp) reserves a dense run of 32-plant jobs per visible parent. A GPU counter stores the exact number of jobs. The indirect dispatch count rounds up to four jobs per workgroup. [The culler](../../shaders/veg_cull.comp) skips tail lanes and uses the original placement IDs for draw data, wind and motion. The same layout works on the graphics queue with depth tests and on the asynchronous compute queue with frustum tests.
 
-[Pose retirement](../../shaders/forest_poses.glsl) rebuilds a 512-byte free bitmap each frame. A placement first reclaims its last active slot by checking the owner. It then searches for a free bit starting in a hashed word. Only a full pool needs the analytic wind fallback. Replanting clears stale references. The CPU still selects ray-scene partitions and prepares their edits.
+[Pose retirement](../../shaders/forest_poses.glsl) rebuilds a 512-byte free bitmap each frame. A placement first reclaims its last active slot by checking the owner. It then searches for a free bit starting in a hashed word. Only a full pool needs the analytic wind fallback. Replanting clears stale references. The [GPU update path](#gpu-forest-scene-updates) now assigns partitions and prepares edits on supported hardware.
 
 ### Materials
 
@@ -274,6 +274,22 @@ On the test island, 454,427 of 454,500 samples have different UV, material or vi
 The updated branch passed 69 foliage tests and validation of 55 shader modules. The winter view ran with asynchronous culling. Its 13 moving trees produced 64 crown groups. Both the winter run and a woodland check on the graphics queue completed without synchronization errors or device loss.
 
 The autumn camera used the same saved profile and wind clock as the earlier timing run. The updated median GPU frame took 9.87 ms, compared with 9.76 ms before this round. Plant culling took 0.42 ms, up from 0.41 ms. The five timed reports used the compiled terrain hit and shading passes. Both runs had 13,012 ray-scene entries after grouping. This view showed no frame-time gain from the branch reductions.
+
+### GPU forest scene updates
+
+With Enhanced forests and partitioned acceleration structures active, [the compute pipeline](../../src/engine/vk_engine/render/partition_compute.h) takes over the density histogram, spatial assignment and incremental writes. The CPU still selects resident models, assembles their transforms and materials, groups distant crowns and supplies world cells for mesh parts. The conventional ray scene is unchanged. Set `VIBE_FOREST_CPU_EDITS=1` before launch to compare with the previous partitioned implementation. Missing shader support or allocation failure during compute setup also keeps CPU edits.
+
+The [upload](../../src/engine/partition_dispatch.h) contains a 64-byte instance per live slot and an extra eight bytes per mesh part. The shared GPU history advances at publication. A queued frame that never reaches publication does not become the reference for the next update. [Three dispatches](../../shaders/forest_partitions.comp) run before the in-place build on the graphics queue.
+
+1. Clear the histogram, reclaim unused bins, initialise the indirect command and count visible vegetation at 96, 48 and 24 metres.
+2. Choose the first level containing at most 96 plants, down to a final 12 m cell. Retain occupied bin fingerprints between builds and probe up to twelve bins. A hash collision can group unrelated cells. Every slot contributes to the capacity check.
+3. Put exhausted probes and entire overfull bins into reserved pages of at most 512 slots. Compare the previous bytes and final partition, always rewrite moving and refitted geometry, and explicitly retire truncated slots. The GPU packs the edits and publishes their indirect count to the acceleration structure build. No count is read back during play.
+
+At 32,768 slots and 3,072 spatial bins the GPU work buffer takes about 5.79 MiB. Each frame in flight now reserves 72 bytes per slot for inputs instead of 104 bytes plus a header for edits. Upload volume on a stationary scene can grow because all live records are sent.
+
+A local Vulkan test on 21 December 2026 submitted 43 real partitioned builds with synthetic instances and synchronization validation enabled. It checked the output records, live IDs, masks, transforms, occupancy limits and retired slots through growth to 32,768, shrinkage to zero and repopulation. An unchanged 8,173-slot forest wrote zero edits. Moving one tree wrote one. No validation errors occurred in the final run.
+
+For 31 paired updates of 13,012 slots, the median CPU edit collection took 407 µs. Packing the mapped input took 77 µs and the three GPU passes took 14 µs. Both methods emitted 313 edits. This test used a single shared box shape, other GPU work was active, and the timings exclude the acceleration structure build, tracing and frame presentation.
 
 ## Reference and scope
 

@@ -1,0 +1,144 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Three ordered dispatches on the publishing queue. Packed Vulkan records
+// are addressed as words so neither scalar layout nor shader int64 is needed.
+layout(local_size_x=128) in;
+struct Item { uvec4 row0, row1, row2, metadata; };
+struct History { Item item; uint prior, candidate, pad0, pad1; };
+struct Edit {
+    uvec2 transform[6];
+    uvec2 bounds[3];
+    uvec2 idMask, tagFlags, indices, blas;
+};
+layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Items { Item item[]; };
+layout(buffer_reference,std430,buffer_reference_align=8) readonly buffer Cells { uvec2 cell[]; };
+layout(buffer_reference,std430,buffer_reference_align=16) buffer Previous { History slot[]; };
+layout(buffer_reference,std430,buffer_reference_align=16) buffer Table {
+    uint occupancy[3072];
+    uvec2 bins[]; // retained key fingerprint, current occupancy
+};
+layout(buffer_reference,std430,buffer_reference_align=16) buffer Commands {
+    uint op, written;
+    uvec2 data, stride;
+    uint padding[10];
+    uint count; // byte 64
+    uint reserved[47];
+    Edit edits[]; // byte 256
+};
+layout(push_constant) uniform Params {
+    Items src;
+    Cells parts;
+    Previous history;
+    Table table;
+    Commands dst;
+    uvec2 writes;
+    uvec4 ends; // static, vegetation, moving props, parts
+    uint size, previous, first, bins;
+    uint phase;
+} pc;
+
+uint hashCell(uvec2 c) { return (c.y*73856093u)^(c.x*19349663u); }
+uvec2 region(vec2 xz,uint level) {
+    vec2 p=clamp(xz*(float(1u<<level)*.25),vec2(-1.e9),vec2(1.e9));
+    return uvec2(ivec2(floor(p/24.)).yx);
+}
+uint bucket(uvec2 c,uint level) { return level*1024u+(hashCell(c)&1023u); }
+vec2 position(uint i) {
+    return uintBitsToFloat(uvec2(pc.src.item[i].row0.w,pc.src.item[i].row2.w));
+}
+bool moving(uint i) { return (i>=pc.ends.y && i<pc.ends.z) || i>=pc.ends.w; }
+uint fallback(uint i) { return (i/512u)*2u+uint(moving(i)); }
+
+void measure(uint i) {
+    if (i==0u) {
+        pc.dst.op=0u;
+        pc.dst.written=0u;
+        pc.dst.data=pc.writes;
+        pc.dst.stride=uvec2(104u,0u);
+        pc.dst.count=0u;
+    }
+    if (i<pc.bins) {
+        // Keep assignments across builds. An unused bin is reclaimed on
+        // the next build. Never inspect uninitialised memory on first use.
+        if (pc.previous==0u || pc.table.bins[i].y==0u) pc.table.bins[i].x=0u;
+        pc.table.bins[i].y=0u;
+    }
+    i+=pc.ends.x;
+    if (i>=pc.ends.y || (pc.src.item[i].metadata.x>>24u)==0u) return;
+    vec2 p=position(i);
+    for (uint l=0u;l<3u;++l) atomicAdd(pc.table.occupancy[bucket(region(p,l),l)],1u);
+}
+
+uint choose(uint i) {
+    if (i<pc.ends.x || moving(i) || (pc.src.item[i].metadata.x>>24u)==0u) return fallback(i);
+    uvec2 key;
+    if (i<pc.ends.y) {
+        vec2 p=position(i);
+        uint l=0u;
+        for (;l<3u;++l)
+            if (pc.table.occupancy[bucket(region(p,l),l)]<=96u) break;
+        key=region(p,l)&0x0fffffffu;
+        key.y|=(l+1u)<<28u;
+    } else {
+        key=pc.parts.cell[i-pc.ends.z];
+    }
+    // A fingerprint collision only shares a partition. Count every slot
+    // and check the final total before accepting any assignment.
+    uint tag=hashCell(key);
+    tag^=tag>>16u;
+    tag*=0x7feb352du;
+    tag=max(tag^(tag>>15u),1u);
+    uint h=tag%pc.bins;
+    for (uint probe=0u;probe<12u;++probe) {
+        uint owner=atomicCompSwap(pc.table.bins[h].x,0u,tag);
+        if (owner==0u || owner==tag) {
+            atomicAdd(pc.table.bins[h].y,1u);
+            return pc.first+h;
+        }
+        if (++h==pc.bins) h=0u;
+    }
+    return fallback(i);
+}
+
+bool identical(Item a,Item b) {
+    return a.metadata==b.metadata && a.row0==b.row0 && a.row1==b.row1 && a.row2==b.row2;
+}
+
+void emitEdit(uint i) {
+    uint part;
+    Edit w;
+    if (i<pc.size) {
+        part=pc.history.slot[i].candidate;
+        if (part>=pc.first && pc.table.bins[part-pc.first].y>512u) part=fallback(i);
+        Item v=pc.src.item[i];
+        // Refit geometry can change shape without changing address.
+        if (i>=pc.ends.x && !moving(i) && i<pc.previous &&
+            part==pc.history.slot[i].prior && identical(v,pc.history.slot[i].item)) return;
+        pc.history.slot[i].item=v;
+        pc.history.slot[i].prior=part;
+        w.transform=uvec2[6](v.row0.xy,v.row0.zw,v.row1.xy,v.row1.zw,v.row2.xy,v.row2.zw);
+        w.idMask=uvec2(v.metadata.x&0xffffffu,v.metadata.x>>24u);
+        w.tagFlags=uvec2(v.metadata.y&0xffffffu,(v.metadata.y>>24u)&15u);
+        w.blas=w.idMask.y!=0u?v.metadata.zw:uvec2(0);
+    } else {
+        // Unmentioned slots persist. Explicitly retire every truncated slot.
+        part=pc.history.slot[i].prior;
+        for (int j=0;j<6;++j) w.transform[j]=uvec2(0);
+        w.idMask=w.tagFlags=w.blas=uvec2(0);
+    }
+    w.indices=uvec2(i,part);
+    w.bounds=uvec2[3](uvec2(0),uvec2(0),uvec2(0));
+    uint index=atomicAdd(pc.dst.written,1u);
+    if (index==0u) pc.dst.count=1u;
+    pc.dst.edits[index]=w;
+}
+
+void main() {
+    uint i=gl_GlobalInvocationID.x;
+    if (pc.phase==0u) measure(i);
+    else if (pc.phase==1u) {
+        if (i<pc.size) pc.history.slot[i].candidate=choose(i);
+    } else if (i<max(pc.size,pc.previous)) emitEdit(i);
+}
