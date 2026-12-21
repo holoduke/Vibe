@@ -4,6 +4,7 @@
 // used to live here moved to pipelines_setup.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/branch_shadows.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/settings_types.h"
@@ -444,9 +445,10 @@ void VulkanEngine::init_vulkan() {
     log::infof("[forest] %s", forest_omm::hardware ? "projected motion + hardware leaf micromaps" :
         forest_omm::enabled ? "projected motion + shader cutouts" : "classic");
     // Each experimental component can also be measured separately.
-    const char* advanced = std::getenv("VIBE_FOREST_ADVANCED"); // VIBE_FOREST_ADVANCED=7: bits 1 partitioned scene, 2 cluster BLAS, 4 adaptive terrain with forest OMM.
+    const char* advanced = std::getenv("VIBE_FOREST_ADVANCED"); // VIBE_FOREST_ADVANCED=15: bits 1 partitioned scene, 2 cluster BLAS, 4 adaptive terrain, 8 moving crown shadows with forest OMM.
     const int mask = mode == 1 ? (advanced ? std::atoi(advanced) : rt_.forest_advanced) : 0;
     forest_omm::adaptive_ground = (mask & 4) != 0;
+    branch_shadow::enabled = (mask & 8) != 0;
     VkPhysicalDevicePartitionedAccelerationStructureFeaturesNV pt{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PARTITIONED_ACCELERATION_STRUCTURE_FEATURES_NV};
     VkPhysicalDeviceClusterAccelerationStructureFeaturesNV cl{
@@ -586,8 +588,8 @@ void VulkanEngine::init_vulkan() {
         vkGetPhysicalDeviceProperties2(physical_device_, &props);
         ptlas::scene.init(device_, allocator_, kFrameOverlap, limits.maxPartitionCount);
     }
-    if (mask) log::infof("[forest] requested %d, partitioned=%d cluster support=%d adaptive=%d",
-        mask, ptlas::active(), forest_omm::clusters, forest_omm::adaptive_ground);
+    if (mask) log::infof("[forest] requested %d, partitioned=%d cluster support=%d adaptive=%d wind shadows=%d",
+        mask, ptlas::active(), forest_omm::clusters, forest_omm::adaptive_ground, branch_shadow::enabled);
     log::info("RT extension function pointers loaded");
 }
 

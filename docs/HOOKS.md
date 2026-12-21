@@ -150,7 +150,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FOG_NO_HISTORY` | `engine/vk_engine/render/atmosphere.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_FOG_PLAIN_UPSAMPLE` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_FORCE_VENDOR` | `engine/vk_engine/core/setup.cpp` |  |  |
-| `VIBE_FOREST_ADVANCED` | `engine/vk_engine/core/setup.cpp` | VIBE_FOREST_ADVANCED=7: bits 1 partitioned scene, 2 cluster BLAS, 4 adaptive terrain with forest OMM. | Advanced forest options |
+| `VIBE_FOREST_ADVANCED` | `engine/vk_engine/core/setup.cpp` | VIBE_FOREST_ADVANCED=15: bits 1 partitioned scene, 2 cluster BLAS, 4 adaptive terrain, 8 moving crown shadows with forest OMM. | Advanced forest options |
 | `VIBE_FOREST_OMM` | `engine/vk_engine/core/setup.cpp` | VIBE_FOREST_OMM=0/1/2: classic / projected motion plus hardware leaf masks / motion alone. | Selecting a forest renderer |
 | `VIBE_FP_ADS_PARALLEL` | `anim/character_animator.cpp` | VIBE_FP_ADS_PARALLEL=1: aimed in the own view, the bore parallel to the sight line (as before 2026-12-14) |  |
 | `VIBE_FP_CUFF` | `engine/vk_engine/player_body.cpp` | VIBE_FP_CUFF=<m>: in first person the own forearms are made no thicker than this near the wrist (0: as made - the default since 2026-12-10; 0.028 as before) | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |

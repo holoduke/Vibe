@@ -50,13 +50,14 @@ A saved-setting run at the volcano had 38,838 live plants from 2,899 streamed ce
 
 ## Advanced forest options
 
-Under **Forest motion LOD and leaf micromaps**, select **Shared crown clusters (NV)**, **Adaptive ground detail** or **Partitioned ray scene (NV)**. Restart once after changing the options. All three are opt-in. The saved `forest_advanced` value is the sum of the bits below. For a single run set `VIBE_FOREST_OMM=1` and `VIBE_FOREST_ADVANCED` to that sum. Use 0 for the original experiment, 6 for clusters with adaptive ground, or 7 for everything. Unsupported hardware components fall back separately. Check the log for actual activation.
+Under **Forest motion LOD and leaf micromaps**, select the features individually and restart once. They start off. The saved `forest_advanced` value is the sum of the bits below. For a single run set `VIBE_FOREST_OMM=1` and `VIBE_FOREST_ADVANCED` to that sum. Use 0 for the original experiment, 6 for clusters with adaptive ground, 8 for moving shadows alone, 14 to combine those three, or 15 for everything. Unsupported hardware components fall back separately. Check the log for actual activation.
 
 | Bit | What changes | How to check |
 | ---: | --- | --- |
 | 1 | [Partitioned acceleration structure](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_partitioned_acceleration_structure.html) shared by all ray queries | `[ptlas]` reports capacity. `VIBE_LOG_TLAS=1` adds write counts. |
 | 2 | [Cluster acceleration structures](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_cluster_acceleration_structure.html) for the last ray detail level of leafy tree archetypes | `[clas]` reports crowns actually built. Requires the leaf micromap bake. |
 | 4 | Screen-error refinement for the terrain depth mesh | Requires terrain patches and the terrain ray marcher. `VIBE_LOG_TERRAIN_PATCHES=1` reports the patch distribution. |
+| 8 | **Nearby tree shadows follow wind** | Look for the number of extra ray shapes and active groups in `[forest]`. |
 
 ### Scene updates
 
@@ -70,18 +71,30 @@ Under **Forest motion LOD and leaf micromaps**, select **Shared crown clusters (
 
 The [adaptive tessellation sample](https://github.com/nvpro-samples/vk_tessellated_clusters) uses a different geometry pipeline. Here the existing quadtree measures midpoint error on both axes and diagonals of its cached 5 by 5 ground samples. It projects that error with the camera focal length, targeting about 0.65 pixels. The estimate assumes smooth quadratic curvature. Distance limits, 10% hysteresis and the 1,024-patch budget bound changes. Borrowed boxes use distance until the worker returns the samples. The worker prefetch walk uses the same criterion. Skirts, the final terrain hit refinement, roads and planting masks are shared.
 
+### Moving crown shadows
+
+Enable **Nearby tree shadows follow wind** for moving sun shadows, ambient occlusion and indirect light on nearby foliage. The option works with both implementations of the ray scene. In the log, `[forest] wind shadows` reports the number of placements and crown groups updated when `VIBE_LOG_TLAS=1` is set.
+
+- At mesh upload, [branch_shadow.h](../../src/engine/branch_shadow.h) groups paired leaf triangles by their attachment point, on four sides and two heights of the crown. Crossed cards stay together. The extra index ranges reuse the original vertex buffer. Neither the raster order nor the regular ray model changes. The first foliage bank also builds and compacts a trunk and up to eight leaf groups per eligible archetype. The winter bank can retire independently.
+- At scene update, select up to 24 nearest trees at the highest ray detail within 38 m. Keep their original material IDs, masks and atlas tags. Leave the trunk anchored. Use the same wind front, strength and branch phase as the raster shaders, sampled at the centre of each group. A shear makes the motion fall to zero at the root. This approximates groups of branches. Individual leaf rotation, local gust impulses and trampling stay in the raster animation.
+- Ease movement down between 20 and 38 m. When the tree or instance budget fills sooner, use the four metres before the first excluded tree for the fade. A placement must fit in full after all regular scene slots have been assigned. At zero wind, on a bare winter tree, after destruction or outside the active set, the original scene list is sufficient. The cached placement records are never deformed, so the motion cannot accumulate across frames.
+
 ### Paired runs on 21 December 2026
 
 On the RTX 4080, hold the camera and animation time fixed at 1280 × 720, render scale 1, 14:00, summer. Use `VIBE_FOREST_OMM=1`, `VIBE_NO_SUMMER_SHADER=1` to hold the terrain variant constant, `VIBE_TEST_ANIM_TIME=10`, `VIBE_SHOT_NO_BODY=1`, `VIBE_SHOT_NO_HUD=1`, `VIBE_LOG_TERRAIN_PATCHES=1` and `VIBE_LOG_TLAS=1`. Record 645 frames through `tools/dev/run.sh`. Compare the median of the final six GPU pass sums. These are isolated samples, with validation off for timing.
 
-| View (X, Y, Z) | Original motion and masks | Clusters and adaptive ground (6) | All three (7) | Patches before → after |
+| View (X, Y, Z) | Original motion and masks | Clusters and adaptive ground (6) | Plus partitioned scene (7) | Patches before → after |
 | --- | ---: | ---: | ---: | ---: |
-| Ground (139.4, 38.287, −3.2) | 9.02 ms | 9.03 ms | 10.16 ms | 161 → 122 |
-| Canopy (−120, 60, −95) | 10.00 ms | 9.94 ms | 11.04 ms | 160 → 119 |
+| Ground (139.4, 38.287, −3.2) | 9.02 ms | 9.03 ms | 9.13 ms | 161 → 122 |
+| Canopy (−120, 60, −95) | 10.00 ms | 9.94 ms | 10.18 ms | 160 → 119 |
 
-The 31 clusters and their bottom levels used 59,392 bytes in addition to the shared mask bank. At the default 32,768 slots the partitioned structure occupied 11,650,176 bytes. Its 24 m cells reduced overlap compared with grouping by slot alone. The final logged updates wrote 231 of 15,205 slots on the ground and 389 of 14,859 at canopy height. Ray traversal still cost more. Deferred lighting alone rose from 1.28 to 2.77 ms on the ground and 1.40 to 2.60 ms at canopy height. Leave **Partitioned ray scene** off for these views.
+The 31 clusters and their bottom levels used 59,392 bytes in addition to the shared mask bank. At the default 32,768 slots the partitioned structure occupied 11,650,176 bytes. Its 24 m cells reduced overlap compared with grouping by slot alone. The final logged updates wrote 231 of 15,205 slots on the ground and 389 of 14,859 at canopy height.
 
-Compared with the original experiment, the fraction of screenshot pixels differing by more than 16 levels was 0.000% and 0.031% for mask 6, and 1.415% and 1.002% for mask 7. The partitioned backend is experimental and produces small lighting differences. Repeat on other hardware and moving routes before changing defaults.
+The first implementation gated the shared shadow and ambient occlusion pass on the classic scene handle. This disabled the pass for the partitioned backend. [light_port.cpp](../../src/engine/vk_engine/render/light_port.cpp) now checks the bound ray scene buffer. Verify that `light_vis` appears in the GPU timing log when enabled. Deferred lighting for mask 7 fell from 2.77 to 1.29 ms on the ground and 2.60 to 1.41 ms at canopy height. The original totals of 10.16 and 11.04 ms included this bug. The corrected partitioned scene still costs slightly more than mask 6 in both stationary views.
+
+Compared with the original experiment, the fraction of screenshot pixels differing by more than 16 levels was 0.000% and 0.031% for mask 6, and 0.000% and 0.032% for mask 7. The two mask 7 results had previously been 1.415% and 1.002%. Testing identical leaf masks on the classic backend and moving everything to the global partition ruled out those two explanations.
+
+Adding moving crown shadows to mask 7 brought the ground view to 9.21 ms. It moved 188 groups across 24 trees. The extra 265 shared shapes increased compacted geometry from 36.18 to 52.65 MiB. This view used a fixed wind clock for comparison. Separate validation runs with the clock advancing covered summer on the partitioned backend and winter on the conventional backend.
 
 The focused `veglod` suite exercises slot reuse, overflow, removal, refits, projected error and hysteresis. The standard `--tests` run skips slow simulations. Hidden runs with `VIBE_VK_VALIDATION=sync` and `VIBE_CHECK_TLAS=1` covered classic, summer and winter scenes. Check the log for stale references, validation messages and device loss.
 
@@ -89,6 +102,6 @@ The focused `veglod` suite exercises slot reuse, overflow, removal, refits, proj
 
 This implements a subset of the [forest demo](https://github.com/NVIDIA-RTX/Whitepapers/tree/main/blogs_demos/forest_blog) in the existing hybrid renderer. The reference [Vulkan implementation](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/IMPLEMENTATION_NOTES.md) and [OMMLOD notes](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/libs/ommlod/INTEGRATION_NOTES.md) informed the build. The [HPG presentation](https://highperformancegraphics.org/2026/_assets/slides/Dietger_slides.pdf) describes the error-based motion model. The [paper](https://dl.acm.org/doi/10.1145/3820021) required access unavailable here. The authors' slides and sample source were used for the technical details.
 
-The hybrid renderer keeps individual branch wind in the raster pass while ray queries use the baked poses. The existing distant canopy atlas stamps local species from above. Per-branch ray animation, a separate ground-cover stamp layer and a full path tracer are outside these three switches. See also the [DirectX implementation](https://github.com/nvpro-samples/dx12_forest_ray_tracing) and [API overview](https://devblogs.microsoft.com/directx/clas-ptlas-preview/).
+Outside the nearby crown groups, rays use the baked poses. The existing distant canopy atlas stamps local species from above. Separate ground-cover stamps and a full path tracer remain outside this renderer. See also the [DirectX implementation](https://github.com/nvpro-samples/dx12_forest_ray_tracing) and [API overview](https://devblogs.microsoft.com/directx/clas-ptlas-preview/).
 
 See [ray traversal](https://docs.vulkan.org/spec/latest/chapters/raytraversal.html) for the four-state and binary rules and [micromap build sizes](https://docs.vulkan.org/refpages/latest/refpages/source/VkMicromapBuildSizesInfoEXT.html) for storage lifetime.

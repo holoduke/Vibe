@@ -6,6 +6,7 @@
 #include "engine/vk_engine/state/veg_blas_bank.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/branch_shadows.h"
 #include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/render/tlas_parts.h"
@@ -73,6 +74,14 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     };
     uint64_t sig = 0xcbf29ce484222325ULL;
     sig = mix64(sig, dyn_props_.size());
+    if (branch_shadow::enabled) {
+        const auto eye = player_.eye_position();
+        sig = mix64(sig, hash_f(rt_.grass_wind));
+        sig = mix64(sig, hash_f(eye.x));
+        sig = mix64(sig, hash_f(eye.y));
+        sig = mix64(sig, hash_f(eye.z));
+        if (branch_shadow::moving) sig = mix64(sig, hash_f(anim_time_));
+    }
     sig = mix64(sig, gpu_async_as_done());      // (a mesh part left out while its BLAS was being built comes in when it is: mesh.h)
     sig = mix64(sig, body_rt_list_.size());
     if (!body_rt_list_.empty()) sig = mix64(sig, frame_number_);      // a pose is new every frame
@@ -772,6 +781,16 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     for (const RtBodyInstance& b : body_rt_list_)
         write_instance(b.model, b.prev_model, glm::vec4(0.23f, 0.26f, 0.17f, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, kBodyRayTag);
 
+    if (branch_shadow::enabled) {
+        const auto before = n;
+        const auto trees = branch_shadow::animate(dst, n, tlas_max_instances_, ref_hash, static_n, n_after_veg,
+            veg_tlas_inst_.data(), veg_rt_list_, branch_shadow::models, veg_inst_cpu_, veg_blas_, veg_arch_,
+            kVegRtLevels, cam_pos, rt_.grass_wind, anim_time_);
+        branch_shadow::moving = trees != 0;
+        static const bool stats = std::getenv("VIBE_LOG_TLAS") != nullptr;
+        if (stats && frame_number_ % 120 == 0)
+            log::infof("[forest] wind shadows: %u trees, %u crown groups", trees, n-before);
+    }
     if (as_check_enabled()) {      // VIBE_CHECK_TLAS=1: every reference must be a live structure's (helpers.cpp)
         static int reported = 0;
         for (uint32_t i = 0; i < n; ++i) {

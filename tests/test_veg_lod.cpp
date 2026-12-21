@@ -21,6 +21,146 @@
 
 #include "engine/scene_partitions.h"
 #include "engine/terrain_patch_nodes.h"
+#include "engine/branch_shadow.h"
+
+TEST_CASE("crown groups preserve each pair of leaf triangles and its atlas parity", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    vibe::game::LevelMesh mesh;
+    mesh.card_index_start = 3;
+    mesh.idx = {0, 0, 0};
+    std::vector<uint32_t> remap;
+    std::vector<uint32_t> extra{999};
+    for (glm::vec3 centre : {glm::vec3(2,8,2), glm::vec3(-2,3,-2), glm::vec3(2,8,2)}) {
+        const auto start = uint32_t(mesh.verts.size());
+        for (auto v: {glm::vec3(-1,0,0), glm::vec3(1,0,0), glm::vec3(-1,1,0), glm::vec3(1,1,0)}) {
+            mesh.verts.push_back({centre+v, v, 0, 7});
+            remap.push_back(11u-uint32_t(remap.size()));
+        }
+        for (uint32_t i: {0u,1u,3u,0u,3u,2u}) mesh.idx.push_back(start+i);
+    }
+    const auto tree = wind::split(mesh,remap,10,extra);
+    REQUIRE(tree.parts == 2);
+    CHECK(tree.groups[0].count == 6);
+    CHECK(tree.groups[7].count == 12);
+    CHECK(tree.groups[7].centre.y == 8);
+    REQUIRE(extra.size() == 19);
+    for (uint32_t j=0; j<18; ++j) {
+        const uint32_t card[] = {1,0,2};
+        CHECK(extra[j+1] == remap[mesh.idx[3+card[j/6]*6+j%6]]);
+    }
+    mesh.idx.pop_back();
+    CHECK(wind::split(mesh,remap,10,extra).parts == 0);
+    CHECK(extra.size() == 19);
+}
+
+TEST_CASE("ray crown motion tapers at the rim and is coherent across gusts", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    const glm::vec3 base(130,20,-38), tip(2,12,2);
+    const auto at = [&](float t,float d,float s) {
+        return wind::displacement(wind::wind(base,d,s,t),tip,13.f,.4f);
+    };
+    CHECK(glm::length(at(1,5,0)) == 0.f);
+    CHECK(glm::length(at(1,38,1)) == 0.f);
+    CHECK(glm::length(at(1,29,1)) == Catch::Approx(.5f*glm::length(at(1,20,1))));
+    CHECK(glm::distance(at(1,5,1),at(1.0001f,5,1)) < .001f);
+    CHECK(glm::distance(at(1,5,1),at(2,5,1)) > .001f);
+    CHECK(glm::length(wind::displacement(wind::wind(base,1,1,1),{},13.f,.4f)) == 0.f);
+}
+
+TEST_CASE("wind splits a whole live tree or leaves its original ray shape alone", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    using I = vibe::ptlas::Instance;
+    struct Plant { glm::vec4 pos_scale, rot_arch_phase; };
+    struct Shape { uint64_t addr; };
+    struct Model { float height; };
+    const std::array<Plant,1> plants{{{{0,0,1,1},{0,0,1,1}}}};
+    const std::array<Shape,4> bank{{{256},{512},{768},{1024}}};
+    const std::array<Model,1> models{{{10.f}}};
+    wind::Tree tree{};
+    tree.wood = 1;
+    tree.parts = 2;
+    tree.groups[0] = {{1,9,1}, 0, 6, 2};
+    tree.groups[1] = {{-1,5,1}, 6, 6, 3};
+    const std::array<wind::Tree,1> layouts{tree};
+    I original{};
+    for (int i=0; i<3; ++i) original.transform.matrix[i][i] = 1.f;
+    original.transform.matrix[2][3] = 1;
+    original.accelerationStructureReference = 256;
+    original.mask = 127;
+    original.instanceCustomIndex = 42;
+    original.instanceShaderBindingTableRecordOffset = 11;
+    std::array<I,3> list{};
+    auto apply = [&](uint32_t capacity, uint32_t id, float t, float s) {
+        list[0] = original;
+        uint32_t n=1;
+        uint64_t hash=0;
+        const auto active = wind::animate(list.data(),n,capacity,hash,0,1,&original,{&id,1},layouts,plants,
+                                          bank,models,4,{},s,t);
+        CHECK(n == 1+2*active);
+        return active;
+    };
+    CHECK(apply(2,0,1,1) == 0);
+    CHECK(list[0].accelerationStructureReference == 256);
+    CHECK(apply(3,0,1,0) == 0);
+    CHECK(apply(3,~0u,1,1) == 0);
+    CHECK(apply(3,1u<<30,1,1) == 0);
+    REQUIRE(apply(3,0,1,1) == 1);
+    CHECK(list[0].accelerationStructureReference == 512);
+    CHECK(list[2].accelerationStructureReference == 1024);
+    CHECK(list[2].instanceCustomIndex == 42);
+    CHECK(list[2].instanceShaderBindingTableRecordOffset == 11);
+    CHECK(list[2].mask == 127);
+    CHECK(list[2].transform.matrix[2][3] == 1.f);
+    const float old = list[1].transform.matrix[0][1];
+    CHECK(apply(3,0,3,1) == 1);
+    CHECK(list[1].transform.matrix[0][1] != old);
+    original.accelerationStructureReference = 2048; // winter bank
+    CHECK(apply(3,0,1,1) == 0);
+    CHECK(wind::budget_fade(9.f,9.f)==0.f);
+    CHECK(wind::budget_fade(7.f,9.f)==.5f);
+    CHECK(wind::budget_fade(4.f,9.f)==1.f);
+}
+
+
+TEST_CASE("the closest 24 trees win slots regardless of input order", "[veglod]") {
+    namespace wind = vibe::branch_shadow;
+    using I = vibe::ptlas::Instance;
+    struct Plant { glm::vec4 pos_scale, rot_arch_phase; };
+    struct Shape { uint64_t addr; };
+    struct Model { float height; };
+    const std::array<Shape,4> bank{{{256},{512},{768},{1024}}};
+    const std::array<Model,1> models{{{10.f}}};
+    std::array<wind::Tree,1> layouts{};
+    layouts[0].wood = 1;
+    layouts[0].parts = 2;
+    layouts[0].groups[0] = {{1,9,1}, 0, 6, 2};
+    layouts[0].groups[1] = {{-1,5,1}, 6, 6, 3};
+    constexpr uint32_t total = wind::max_trees+2;
+    std::array<I,total> original{};
+    std::array<I,total*3> dst{};
+    std::array<Plant,total> plants{};
+    std::array<uint32_t,total> selection{};
+    for (uint32_t i=0; i<total; ++i) {
+        selection[i]=i;
+        plants[i]={{0,0,float(total-i),1},{0,0,1,1}};
+        original[i].mask=127;
+        original[i].instanceCustomIndex=i;
+        original[i].accelerationStructureReference=256;
+        for (int j=0; j<3; ++j) original[i].transform.matrix[j][j]=1;
+        dst[i]=original[i];
+    }
+    uint64_t hash=0;
+    uint32_t n=total;
+    CHECK(wind::animate(dst.data(),n,uint32_t(dst.size()),hash,0,total,original.data(),selection,
+                        layouts,plants,bank,models,4,{},1,1) == wind::max_trees);
+    CHECK(n == total+2*wind::max_trees);
+    CHECK(dst[0].accelerationStructureReference == 256);
+    CHECK(dst[1].accelerationStructureReference == 256);
+    CHECK(dst[2].accelerationStructureReference == 512);
+    CHECK(dst[total-1].accelerationStructureReference == 512);
+    CHECK(dst[total].instanceCustomIndex == 2);
+    CHECK(dst[n-1].instanceCustomIndex == total-1);
+}
 
 TEST_CASE("partition edits preserve identity, refresh refits and retire disappearing slots", "[veglod]") {
     using namespace vibe::ptlas;

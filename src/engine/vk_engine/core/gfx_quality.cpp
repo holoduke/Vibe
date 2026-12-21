@@ -349,8 +349,10 @@ void VulkanEngine::gfx_quality_ui() {
                 ImGui::Indent();
                 ImGui::CheckboxFlags("Shared crown clusters (NV)", &rt_.forest_advanced, 2);
                 ImGui::CheckboxFlags("Adaptive ground detail", &rt_.forest_advanced, 4);
+                ImGui::CheckboxFlags("Nearby tree shadows follow wind", &rt_.forest_advanced, 8);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Moves groups of leaves in ray queries for up to 24 nearby trees. Uses extra video memory.");
                 ImGui::CheckboxFlags("Partitioned ray scene (NV)", &rt_.forest_advanced, 1);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Experimental. Can slow down lighting on dense forest views.");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Experimental. Rebuilds only the changed parts of the scene. Performance varies with the view.");
                 ImGui::Unindent();
             }
             ImGui::Checkbox("FP16 lighting and clouds", &rt_.fp16_effects);
