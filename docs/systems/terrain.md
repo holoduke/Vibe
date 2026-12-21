@@ -65,6 +65,12 @@ The east shoulder below the rim has a level parking terrace at (−2520, 851.031
 
 After a terrain change, run the terrain bake first. Then run Blender in background mode with [make_lookout.py](../../tools/volcano/make_lookout.py) to seat the rocks on the new survey and regenerate the meshes, sidecar and paint. Ship the whole [bruna_lookout](../../assets/places/bruna_lookout/) package with the world files. Its 14 ordinary bays can receive parked cars. The two accessible spaces face the step-free crossing.
 
+## Parking on Mount Bruna
+
+The white saloon and black muscle car keep their fleet numbers and start in two ordinary bays at Bruna Lookout. The [parking layout](../../src/engine/bruna_parking.h) reserves both bays when the lookout streams in, keeping scenery cars and their collision boxes out of those spaces. The accessible bays and crossing stay clear.
+
+At the top, the SUV, roadster and pickup face into the turnaround. The last three survey points define the approach. The cars follow the outer arc, leaving the central 7.4 m radius clear for turning and fast travel. The `[volcano]` tests check the marked bays and the pavement under the summit cars.
+
 ## Local solar time and planetary night
 
 `planet_sun.h` defines the celestial pole, east and the noon meridian in the planet's frame. The sun direction setting turns all three about home's vertical. `environment.cpp` uses that basis for the sun and moon, then projects each into the player's chart. The HUD, pause screen and time controls display local solar time. It advances four minutes per degree east, wraps at midnight and uses home time at the poles. The slider, weather presets, saves and network still use the home clock. Setting the day length to zero holds that clock while travel still changes local time.

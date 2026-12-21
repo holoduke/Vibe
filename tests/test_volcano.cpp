@@ -2,6 +2,7 @@
 #include "engine/world_places.h"
 #include <sstream>
 #include "engine/bruna_trees.h"
+#include "engine/bruna_parking.h"
 #include "engine/bruna_rocks.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
@@ -9,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 using namespace vibe;
 
@@ -386,6 +388,45 @@ TEST_CASE("Bruna Fuel leaves two drive-through lanes clear and joins the pass", 
     CHECK(island);
     CHECK(slab);
     CHECK(joins>0);
+}
+
+TEST_CASE("Bruna visitor cars use two marked bays and keep the summit open", "[volcano][places]") {
+    using namespace volcano::parking;
+    const auto src = res::read("asset:places/bruna_lookout/lookout.col");
+    REQUIRE(src.ok);
+    std::istringstream lines{std::string(src.text())};
+    int west = 0, east = 0;
+    for (std::string line; std::getline(lines, line);) {
+        glm::vec3 p;
+        if (std::sscanf(line.c_str(), "bay %f %f %f", &p.x, &p.y, &p.z) != 3 || !reserved(p)) continue;
+        if (p.x < 0) ++west;
+        else ++east;
+        const auto bay = p.x < 0 ? saloon : muscle;
+        CHECK(p.x * std::sin(bay.z) > 0.f);
+    }
+    CHECK(west == 1);
+    CHECK(east == 1);
+
+    const auto& road = volcano::route();
+    REQUIRE(road.size() >= 3);
+    const auto end = road.back();
+    const auto bays = summit(road[road.size() - 3], end);
+    for (size_t i = 0; i < bays.size(); ++i) {
+        const auto b = bays[i];
+        const float s = std::sin(b.z), c = std::cos(b.z);
+        CAPTURE(i, b.x, b.y, b.z);
+        CHECK((b.x - end.x) * s + (b.y - end.z) * c > 10.f);
+        for (size_t j = 0; j < i; ++j)
+            CHECK(std::hypot(b.x - bays[j].x, b.y - bays[j].y) > 4.4f);
+        // A pickup-sized footprint and the clear turning circle inside it.
+        for (float a : {-2.8f, 0.f, 2.8f}) for (float w : {-1.1f, 1.1f}) {
+            const float x = b.x + s*a + c*w, z = b.y + c*a - s*w;
+            const auto ground = volcano::sample(x, z);
+            CHECK(ground.road < volcano::half_width);
+            CHECK(std::abs(ground.height - end.y) < .12f);
+            CHECK(std::hypot(x - end.x, z - end.z) > 7.4f);
+        }
+    }
 }
 
 TEST_CASE("Bruna Lookout: the parking paint includes accessible bays and both directions", "[volcano][places]") {
