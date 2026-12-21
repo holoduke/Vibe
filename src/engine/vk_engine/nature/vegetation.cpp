@@ -18,6 +18,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/branch_shadows.h"
+#include "engine/forest_bark.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_engine/state/cluster_draw.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
@@ -123,6 +124,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     veg_lod_ranges_.clear();
     branch_shadow::models.assign(branch_shadow::enabled ? veg_arch_.size() : 0, {});
     std::vector<uint32_t> branch_indices;
+    size_t bark_vertices = 0;
     std::vector<uint32_t> per_arch(veg_arch_.size(), 0);
     for (const auto& vi : veg_inst_cpu_) per_arch[size_t(vi.rot_arch_phase.y + 0.5f)]++;
     for (size_t a = 0; a < per_arch.size(); ++a) per_arch[a] += wv_quota(a);      // room for the world's trees (veg_stream.cpp)
@@ -187,7 +189,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                         for (int k = 0; k < 3; ++k) {
                             const Vertex& v = verts[par_vb + idx[par_ib + t + size_t(k)]];
                             pr = std::max(pr, veglod::element_priority(v.uv.x, v.uv.y));
-                            collapsed = collapsed && v.uv.y == 8.f && glm::fract(v.uv.x) <= stem;
+                            collapsed = collapsed && forest_bark::tube(v.uv.y) && glm::fract(v.uv.x) <= stem;
                         }
                         if (pr > thr || collapsed) continue;
                         for (int k = 0; k < 3; ++k) { const uint32_t i = idx[par_ib + t + size_t(k)]; idx.push_back(i); }
@@ -243,6 +245,11 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                     const uint32_t dst = remap[k];
                     verts[vb + dst] = { v.p, v.n, glm::vec2(v.u, v.v) };
                 }
+                if (forest_omm::enabled && sp <= 1 && l < veglod::kDrawBuckets && veg_arch_[a].garden < 0) {
+                    bark_vertices += forest_bark::map_tubes(m, [&](uint32_t i, float material) {
+                        verts[vb + remap[i]].uv.y = material;
+                    });
+                }
             }
             if (branch_shadow::enabled && l == 0 && sp <= 1 && veg_arch_[a].garden < 0 && !veg_arch_[a].dead)
                 branch_shadow::models[a] = branch_shadow::split(m, remap, veg_arch_[a].height, branch_indices);
@@ -265,6 +272,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         }
     }
     static_assert(veglod::kDrawStride == kVegDrawLods);
+    if (forest_omm::enabled) log::infof("[forest] mapped bark along %zu trunk and branch vertices", bark_vertices);
     // Extra index lists reuse the full-detail vertices. Original draw ranges
     // (including ray geometry and the two card lists) stay in place.
     const size_t lower = veglod::lower_first(veg_arch_.size(), veg_split_cards_);

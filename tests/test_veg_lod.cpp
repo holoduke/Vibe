@@ -10,6 +10,7 @@
 #include "engine/tree_shadow.h"
 #include "engine/forest_canopy.h"
 #include "engine/forest_filter.h"
+#include "engine/forest_bark.h"
 #include "engine/forest_depth.h"
 #include "engine/veg_groups.h"
 #include "../shaders/shoreside_meadow.glsl"
@@ -23,6 +24,55 @@
 #include "engine/scene_partitions.h"
 #include "engine/terrain_patch_nodes.h"
 #include "engine/branch_shadow.h"
+
+TEST_CASE("bark follows the arc of a tapered fork across the seam without changing stem LOD", "[veglod]") {
+    namespace bark = vibe::forest_bark;
+    vibe::game::LevelMesh mesh;
+    mesh.idx = {0,0,0};
+    mesh.rt_index_start = 3;
+    auto ring = [&](glm::vec3 centre, float r) {
+        for (auto n : {glm::vec3(1,0,0), glm::vec3(0,0,1), glm::vec3(-1,0,0), glm::vec3(0,0,-1)})
+            mesh.verts.push_back({centre+r*n, n, 63.f+r, 8.f});
+    };
+    auto join = [&](unsigned first) {
+        for (unsigned j=0; j<4; ++j) {
+            unsigned a=first+j, b=first+(j+1)%4;
+            mesh.idx.insert(mesh.idx.end(), {a,a+4,b,b,a+4,b+4});
+        }
+    };
+    ring({0,0,0},.50f);
+    ring({0,2,0},.25f);
+    ring({3,6,0},.10f);
+    join(0); join(4);
+    ring({0,2,0},.20f);
+    ring({1,2,0},.12f);
+    join(12);
+    mesh.card_index_start = uint32_t(mesh.idx.size());
+    mesh.idx.insert(mesh.idx.end(), {0,1,2,2,3,0});
+    std::vector<float> material(mesh.verts.size(),0);
+    auto write = [&](uint32_t i, float v) { material.at(i)=v; };
+    REQUIRE(bark::map_tubes(mesh,write) == 20);
+    const unsigned cm[] = {0,200,700,0,100};
+    for (unsigned i=0; i<material.size(); ++i) {
+        const auto v = material[i];
+        CHECK(bark::tube(v));
+        CHECK(int(v+.5f)==8);
+        CHECK(vibe::veglod::element_priority(mesh.verts[i].u,v)==vibe::veglod::element_priority(mesh.verts[i].u,8.f));
+        const auto packed = unsigned((v-7.5f)*2097152.f);
+        CHECK((packed&127u)==(i%4)*32u);
+        CHECK((packed>>7)==cm[i/4]);
+    }
+    CHECK(bark::tube(8.f));
+    CHECK_FALSE(bark::tube(7.f));
+    CHECK_FALSE(bark::tube(8.012f));
+    CHECK(bark::tag(63,64,100.f)<8.f);
+    // Geometry with ground weights and an unrelated triangle layout stays on
+    // its original material. Never reinterpret the card range as tubes.
+    mesh.verts[0].v=8.012f;
+    mesh.idx[3+24+2]=999;
+    mesh.card_index_start=3+48;
+    CHECK(bark::map_tubes(mesh,write)==0);
+}
 
 TEST_CASE("tree mip surfaces follow the visible material through gaps and octahedral seams", "[veglod]") {
     namespace filter = vibe::forest_filter;

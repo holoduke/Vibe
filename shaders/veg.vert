@@ -290,6 +290,15 @@ void main() {
         vObjectNormal = vec3(s, ysq, I.rot_arch_phase.x);
     }
     if (depth_only) return;
+    if (matRaw == 8 && inUv.y < 8.0 && pc.model[2].w > 0.5) {
+        // forest_bark.h. Interpolate around the wrap without a duplicate
+        // vertex at the seam. V follows the arc length of the resting stem.
+        uint wood = uint((inUv.y - 7.5) * 2097152.0);
+        float angle = float(wood & 127u) * (6.28318530718 / 128.0);
+        float along = float(wood >> 7) * (0.0055 * s * ysq);
+        vObjectNormal = vec3(cos(angle), sin(angle), along + fract(I.rot_arch_phase.z * 0.6180339));
+        vUv.x = 2.0; // bark UVs, distinct from a wind or height weight
+    }
 
     vPrevClip = pc.prev_mvp * vec4(wp_prev, 1.0);
     int mat = mat0;
