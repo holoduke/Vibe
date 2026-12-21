@@ -201,6 +201,20 @@ The main hotel parking slab carries the painted bay grid and gate labels in `par
 
 tools/tower/make_tower.py builds the tower with the furnished floor in floor33.py and the close-up furniture, laptop and art in suite.py and the drive and canopy in hotel.py. Keep the through lane, passenger door, porter stations and entrance free when placing props. Regenerate the collision, mesh and package together and run `vibe_navbake.exe assets/places/tower` after layout changes.
 
+### Vibe Tower lobby
+
+The ground floor has a separate `lobby.mesh` for the Mount Bruna relief, chandelier drops, lift signs and lounge fittings. The tower package loads it after the main building near the podium. The `reception` detail draws it within 70 metres and hides it beyond 88 metres. The room lights and furniture colliders live in `lobby.col`, so the lounge table and luggage cart stay solid when the detail is hidden.
+
+Keep lift A and B visible from reception and leave the resident route to B clear. The tower tests check the anchors against both collision files, walk from the desk to each lift and check the paths past the luggage cart to the south lounge and Winter Garden.
+
+To rebuild just the lobby from `tools/tower/lobby.py`, run these commands from the repository root. Rebake the walking surface whenever furniture colliders move.
+
+```powershell
+blender -b -t 4 --python-exit-code 1 --python tools/tower/make_tower.py -- --lobby-only
+build/vibe_navbake.exe assets/places/tower
+bash tools/dev/bld.sh --tests=tower
+```
+
 ## Doors, asphalt on a mesh, feet on the drawn land (2026-12-04)
 
 **The doors of the world** (the owner: "all doors in the game should be open or closed. and with 'e' we can open doors.
