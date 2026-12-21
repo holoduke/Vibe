@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [West Court football](systems/places.md#west-court-football) covers the two live matches, team decisions, player animation and multiplayer handoff.
+
 - 2026-12-21. [Tennis drills](systems/places.md#west-court-athletes) covers the baseline rallies, service practice and net exchanges, including the ball path and footwork on both sides.
 
 - 2026-12-21. [West Court sportswear](systems/places.md#west-court-athletes) covers the gym and tennis wardrobes, their fallback meshes and how players keep the same outfit during a break.

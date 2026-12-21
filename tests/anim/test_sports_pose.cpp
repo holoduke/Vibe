@@ -72,6 +72,56 @@ TEST_CASE("West Court rigs keep shoes on the floor and meet the ball with the st
     }
 }
 
+TEST_CASE("Football strikes, saves and runs stay grounded and keep limb lengths", "[sports][anim][football]") {
+    namespace fb=vibe::npc::football;
+    namespace an=vibe::anim;
+    namespace pose=vibe::sports_pose;
+    using enum fb::Move;
+    an::SkeletonDef sk;
+    REQUIRE(an::load_qchar_skeleton(VIBE_SOURCE_DIR "/assets/character/soldier_fp.qchar",sk));
+    an::scale_skeleton(sk,an::eye_height_scale(sk,1.66f));
+    auto rig=an::make_rig(sk);
+    std::vector<glm::vec3> p(sk.size()),prev;
+    std::vector<glm::mat3> r(sk.size());
+    pose::Body body{sk,rig,sk.rest_pos,p,r};
+    pose::Gear gear;
+    for (auto move:{Run,Dribble,Pass,Shoot,Trap,DiveLeft,DiveRight,Cheer,Guard}) {
+        float error=0,gap=0,floor=1;
+        int joint=0;
+        bool keeper=move==Guard || move==DiveLeft || move==DiveRight;
+        for (int k=0;k<120;++k) {
+            REQUIRE(pose::solve(body,{1,1,1},fb::pitch,int(move)+k/120.f,1,7,gear,
+                                move==Run?6.4f:4.7f,keeper,{.12f,.35f,-.5f}));
+            for (int j=1;j<sk.size();++j) {
+                if (j==rig[an::Role::Hips]) continue;
+                int parent=sk.parents[j];
+                float e=glm::distance(p[j],p[parent]+r[parent]*(sk.rest_pos[j]-sk.rest_pos[parent]));
+                if (!std::isfinite(e)) FAIL("Invalid football rig");
+                error=std::max(error,e);
+                if (k && glm::distance(p[j],prev[j])>gap) { joint=j; gap=glm::distance(p[j],prev[j]); }
+            }
+            for (auto role:{an::Role::LeftFoot,an::Role::RightFoot,an::Role::LeftToe,an::Role::RightToe})
+                floor=std::min(floor,p[rig[role]].y-sk.rest_pos[rig[role]].y);
+            if (move==Pass || move==Shoot) {
+                auto boot=p[rig[an::Role::RightFoot]];
+                if (k==26) CHECK(boot.z>.23f);
+                if (k==52) CHECK(boot.z<-.32f);
+                CHECK(p[rig[an::Role::LeftFoot]].y<.15f);
+            }
+            if (move==Run || move==Dribble) {
+                auto upper=p[rig[an::Role::RightForeArm]]-p[rig[an::Role::RightArm]];
+                auto forearm=p[rig[an::Role::RightHand]]-p[rig[an::Role::RightForeArm]];
+                CHECK(std::abs(glm::dot(glm::normalize(upper),glm::normalize(forearm)))<.7f);
+            }
+            prev=p;
+        }
+        CAPTURE(int(move),joint);
+        CHECK(error<.0005f);
+        CHECK(gap<.15f);
+        CHECK(floor>-.002f);
+    }
+}
+
 TEST_CASE("Tennis steps, toss and racket paths stay continuous on both ends", "[sports][anim]") {
     namespace an=vibe::anim;
     namespace sp=vibe::npc::sports;

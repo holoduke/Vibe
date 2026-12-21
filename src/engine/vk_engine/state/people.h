@@ -51,6 +51,9 @@ constexpr uint8_t kDressCourt = 0x80; // tennis variant of kDressSport
 constexpr uint8_t kDressEscort = 0x10;
 constexpr uint8_t kDressGeneral = 0x20; // Story-only, never packed into a network look.
 constexpr uint8_t kDressStreet = 0x40;
+// In combination the three flags identify a football kit. Its low two
+// bits select the team and keeper, independent of the civilian identity.
+constexpr uint8_t kDressPitch = kDressSport | kDressCourt | kDressStreet;
 PersonLook people_look(uint32_t person, uint8_t dress);
 
 // outfits: the soldier's kit, fatigues, tee, civil, work, jacket; the women's blouse (and skirt), jeans; shorts on builds 1-6

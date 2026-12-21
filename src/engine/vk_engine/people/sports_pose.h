@@ -1,5 +1,6 @@
 #pragma once
 #include "npc/sports.h"
+#include "npc/football.h"
 #include "anim/skeleton_def.h"
 #include <glm/gtc/quaternion.hpp>
 #include <span>
@@ -38,6 +39,7 @@ struct Motion {
     float curl[2]{.38f,.38f};
     mat3 racket{1};
     float join=0;
+    float running=0,arm_phase=0;
 };
 struct Gear {
     int style=0;
@@ -266,6 +268,123 @@ inline Motion rally(int style,float clock,float end) {
     return m;
 }
 
+// The match advances the stride by the ground distance covered. The same
+// contact point is used for a short inside-foot pass and a full instep drive.
+inline Motion football_motion(float cue,float speed,bool keeper,vec3 ball) {
+    using enum npc::football::Move;
+    auto move=npc::football::action(cue);
+    float t=glm::fract(cue);
+    float gait=sp::smooth(speed/2.5f);
+    float sprint=sp::smooth((speed-2.f)/4.f);
+    float pump=std::sin(tau*(t+.09f));
+    bool kick=move==Pass || move==Shoot;
+    bool dive=move==DiveLeft || move==DiveRight;
+    bool run=move==Run || move==Dribble || move==Guard;
+    Motion m;
+    float low=keeper?.12f:.038f;
+    m.pelvis={0,-low,0};
+    m.spine.x=keeper?-.31f:-.11f;
+    m.gaze={std::clamp(std::atan2(ball.y-1.48f,2.f+std::abs(ball.z)),-.49f,.31f),
+            std::clamp(-std::atan2(ball.x,.7f-ball.z),-.94f,.94f),0};
+    if (run) {
+        m.running=gait;
+        m.arm_phase=std::cos(tau*(t-.04f));
+        m.pelvis.x=.03f*gait*std::sin(tau*t);
+        m.pelvis.y+=gait*(.036f*std::cos(2*tau*(t-.40f))-.035f);
+        m.spine+=vec3(-.14f*sprint,.22f*pump*gait,.045f*std::cos(tau*t)*gait);
+    }
+    for (int j=0;j<2;++j) {
+        float s=j?1.f:-1.f;
+        auto& f=m.foot[j];
+        f={s*(keeper?.32f:.17f),s*.035f,0,0,-s*.13f};
+        m.grip[j]={s*(keeper?.51f:.33f),keeper?.86f:.77f,-.21f};
+        if (run) {
+            Foot step=run_step(t+.5f*j,.53f+.39f*sprint,s);
+            f.x=glm::mix(f.x,step.x,gait);
+            f.z=glm::mix(f.z,step.z,gait);
+            f.lift=step.lift*gait*(.63f+.37f*sprint);
+            f.pitch=step.pitch*gait;
+            m.curl[j]=.38f+.25f*gait;
+            if (move==Dribble && j) {
+                float tap=pulse(t,.23f,.47f,.66f);
+                f.z-=.12f*tap; f.pitch-=.16f*tap;
+            }
+        }
+        if (move==Cheer) {
+            float up=pulse(t,0,.24f,1.f);
+            m.grip[j]=glm::mix(m.grip[j],vec3(.46f*s,1.91f+.08f*std::sin(3*tau*t),-.21f),up);
+            float hop=pulse(t,.25f,.40f,.54f)+pulse(t,.58f,.72f,.88f);
+            f.lift=.12f*hop; m.pelvis.y=-low+f.lift;
+            m.gaze.x=.21f*up;
+        }
+    }
+    if (kick) {
+        float back=pulse(t,0,.22f,.43f);
+        float strike=pulse(t,.22f,.46f,.77f);
+        float follow=pulse(t,.43f,.64f,1.f);
+        float plant=pulse(t,0,.42f,1.f);
+        float power=move==Shoot?1.f:.58f;
+        m.pelvis+=vec3(-.115f*plant,-.055f*plant,-.06f*strike);
+        m.spine={-.12f-.22f*strike,-.51f*back+.48f*follow,.19f*plant};
+        m.foot[0].z=-.14f*plant;
+        m.foot[1]={.15f-.23f*follow,.035f+power*.51f*back-.46f*strike-.47f*power*follow,
+                   power*.33f*back+.048f*strike+.36f*power*follow,
+                   -.88f*back-.26f*strike+.25f*follow,(move==Pass?-.68f:-.12f)*strike};
+        m.grip[0]+=vec3(-.34f,.52f,-.13f)*plant;
+        m.grip[1]+=vec3(.22f,.31f,.45f)*plant;
+    } else if (move==Trap) {
+        float cushion=pulse(t,0,.36f,1.f);
+        m.pelvis.x-=.09f*cushion;
+        m.foot[1].lift=.14f*cushion;
+        m.foot[1].z-=.34f*cushion;
+        m.foot[1].yaw-=.78f*cushion;
+        m.spine.x-=.22f*cushion;
+    } else if (dive) {
+        float s=move==DiveLeft?-1.f:1.f;
+        float push=pulse(t,0,.28f,.95f);
+        float land=pulse(t,.19f,.53f,1.f);
+        m.pelvis+=vec3(.28f*s*push,-.39f*land,.06f*land);
+        m.spine.z=-s*1.14f*push;
+        int side=move==DiveRight?1:0;
+        m.foot[side].x+=s*.26f*push;
+        m.foot[1-side].lift=.22f*push;
+        for (auto& hand:m.grip)
+            hand=glm::mix(hand,vec3(s*1.23f,std::clamp(ball.y,.29f,1.65f),-.38f),push);
+    }
+    return m;
+}
+
+
+// Ease from the previous stance into each new action before solving the
+// limbs. The planted foot stays on the grass and the kick still hits on time.
+struct FootballBlend {
+    Motion previous;
+    npc::football::Move move=npc::football::Move::Rest;
+    float remaining=0;
+    void apply(Motion& m,float cue,float dt) {
+        const auto next=npc::football::action(cue);
+        if (next!=move) {
+            remaining=move==npc::football::Move::Rest?0.f:.105f;
+            move=next;
+        }
+        float w=remaining>0?std::min(1.f,dt/remaining):1.f;
+        remaining=std::max(0.f,remaining-dt);
+        auto mix=[&](auto& a,auto b) { a=glm::mix(b,a,w); };
+        mix(m.pelvis,previous.pelvis);
+        mix(m.spine,previous.spine);
+        mix(m.running,previous.running);
+        mix(m.arm_phase,previous.arm_phase);
+        for (int j=0;j<2;++j) {
+            mix(m.grip[j],previous.grip[j]);
+            auto& f=m.foot[j];
+            const auto& old=previous.foot[j];
+            mix(f.x,old.x); mix(f.z,old.z); mix(f.lift,old.lift);
+            mix(f.pitch,old.pitch); mix(f.yaw,old.yaw);
+        }
+        previous=m;
+    }
+};
+
 inline mat3 align_bone(vec3 from,vec3 to) {
     vec3 a=unit(from,{0,1,0}),b=unit(to,a),axis=glm::cross(a,b);
     float d=glm::dot(a,b);
@@ -315,12 +434,15 @@ struct Body {
     }
 };
 
-inline bool solve(Body b,vec3 scale,int style,float clock,float end,unsigned id,Gear& out) {
+inline bool solve(Body b,vec3 scale,int style,float clock,float end,unsigned id,Gear& out,
+                  float speed=0,bool keeper=false,vec3 ball={},FootballBlend* blend=nullptr,float dt=0) {
     const auto& rig=b.rig;
-    if (!sp::active(style) || !rig.complete() || b.rest.size()<size_t(b.sk.size()) ||
+    const bool football=npc::football::playing(style);
+    if ((!sp::active(style) && !football) || !rig.complete() || b.rest.size()<size_t(b.sk.size()) ||
         b.p.size()<size_t(b.sk.size()) || b.r.size()<size_t(b.sk.size())) return false;
     bool court=sp::tennis(style);
-    Motion m=court?rally(style,clock,end):gym(style,clock,id);
+    Motion m=football?football_motion(clock,speed,keeper,ball):court?rally(style,clock,end):gym(style,clock,id);
+    if (football && blend) blend->apply(m,clock,dt);
     out={}; out.style=style;
     const int hips=rig[Role::Hips];
     const int leg[]{rig[Role::LeftUpLeg],rig[Role::RightUpLeg]};
@@ -375,6 +497,18 @@ inline bool solve(Body b,vec3 scale,int style,float clock,float end,unsigned id,
             target=glm::mix(target,(vec3(out.hand[1][3])+m.racket[1]*.093f)/scale,m.join);
         float palm=.087f;
         vec3 fingers=unit(target-b.p[a],{0,-1,0});
+        if (football && m.running>0) {
+            // Swing from the moving shoulder. Keep an elbow bend on short
+            // and tall builds, even as the torso twists on a sprint.
+            float drive=s*m.arm_phase;
+            vec3 upper=unit({.14f*s,-1,.27f-.69f*drive},{0,-1,0});
+            vec3 forearm=unit({-.17f*s,.17f+.71f*drive,-1},{0,0,-1});
+            auto elbow=b.p[a]+upper*glm::distance(b.rest[a],b.rest[e]);
+            auto fist=elbow+forearm*(glm::distance(b.rest[e],b.rest[w])+palm);
+            pole=glm::mix(pole,upper,m.running);
+            target=glm::mix(target,fist,m.running);
+            fingers=unit(glm::mix(fingers,forearm,m.running),forearm);
+        }
         if (style==sp::curl || style==sp::treadmill) fingers=unit(m.grip[j],{0,0,-1});
         // Sweep the elbow plane with the arm. A fixed world-space pole
         // flips when the wrist comes past the shoulder in the backswing.

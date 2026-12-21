@@ -9,6 +9,7 @@
 #pragma once
 #include "npc/npc.h"
 #include "npc/people_grid.h"
+#include "npc/football.h"
 #include "npc/no_walk.h"
 #include "npc/pad_clearance.h"
 #include "npc/foot_traffic.h"
@@ -410,6 +411,8 @@ struct World::Impl {
     float island_push(float s) const;
 
     std::vector<Agent> agents;
+    std::vector<football::Match> matches;
+    void step_football();
     // Keep the loaded navigation graph, tasks and vehicle identities while
     // following another host. Fold the last visible poses back on promotion.
     bool restore_handoff(const std::vector<uint8_t>& data);

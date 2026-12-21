@@ -506,11 +506,20 @@ vec3 training_shoe(bool court, vec3 trim, float detail) {
     return mix(vec3(.64,.66,.65),upper,smoothstep(.026-aa,.026+aa,h))*detail;
 }
 
+vec3 football_sock(vec3 team,vec3 trim) {
+    float y=g_people_rest.y;
+    float band=1.0-smoothstep(.005,.011,abs(y-.337));
+    g_people_mat=11;
+    g_people_rough=.84;
+    return mix(team,trim,band)*.86;
+}
+
 vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, vec3 pgv, vec3 pTu, vec3 pTv, vec2 pdu1, vec2 pdu2, vec3 p) {
     int  part = region - 16;
     vec4 L0 = people_rows[base + kPeopleLookRow + 0], L1 = people_rows[base + kPeopleLookRow + 1], L2 = people_rows[base + kPeopleLookRow + 2],
          L3 = people_rows[base + kPeopleLookRow + 3], L4 = people_rows[base + kPeopleLookRow + 4];
     if (part <= 1) {                           // skin: the head's, the body's - the identity's tile of the skin atlas
+        if (L3.a>3.5 && part==1 && g_people_rest.y<.37) return football_sock(L3.rgb,L2.rgb);
         int  id = int(L0.a + 0.5);
         vec2 as = vec2(textureSize(u_albedo[kPeopleMhSlot], 0));
         int  cols = max(int(as.x / kMhSkinTile.x), 1);
@@ -695,6 +704,7 @@ vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3
          L2 = people_rows[base + kPeopleLookRow + 2], L3 = people_rows[base + kPeopleLookRow + 3],
          L4 = people_rows[base + kPeopleLookRow + 4], L5 = people_rows[base + kPeopleLookRow + 5];
     if (region == 1) {
+        if (L5.a>3.5 && g_people_rest.y<.37) return football_sock(L3.rgb,L2.rgb);
         // SKIN: the detail of the younger or the older texture, the person's own tone; hair and
         // beard painted where they grow (the mask in the skin's texture space)
         vec2 suv = uv;

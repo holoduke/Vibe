@@ -69,6 +69,34 @@ outfit with a T-shirt and trainers. The character exporters fit the two men's
 shirt hems to their waistbands and produce the base outfits at three detail levels.
 Run `--tests=sports,mhpeople` to check the wardrobe and the paused player states.
 
+## West Court football
+
+The main pitch hosts two teams of eleven in a 4-3-3. Five players per side
+use a diamond on the training pitch. The `football` and `futsal` spots in
+`sports.nav` mark the centres of the two pitches. The smaller pitch runs
+east to west. Keep spare balls, cones and hurdles beyond the touchlines in
+`tools/sports/sidelines.py`. Rebuild them with Blender and `make_club.py`.
+
+`src/npc/football.cpp` advances each awake match twice per NPC tick. A single
+presser closes down the ball while others cover runs in their zones. Carriers
+compare passing lanes, lead runners and aim away from the goalkeeper. The
+goalkeeper tracks the projected crossing, dives and clears over the press.
+After a goal the other side restarts at centre. Matches are continuous NPC
+games with simplified restarts. The physical clock on the stand is scenery.
+
+Styles 30 and 31 select the pitch. The seat bits choose red, blue, gold or
+green kit for an athlete on foot. Each active player reports the shared ball
+in the aim field and the action and phase in the idle timer. The renderer
+draws one ball per match and blends poses before solving the limbs. A player
+who stops to talk keeps their kit. The host handoff includes possession,
+flight, score, player movement and the random sequence.
+
+Protocol 71 moves the first commuter to slot 672. Both peers need this
+layout. The teams come after the existing island residents. Older town
+files keep their histories. Only temporary stays whose slot no longer
+matches their resident expire on load. Run `--tests=sports` for the matches,
+rosters, legacy saves and handoff, and the animation suite for the rig.
+
 ## Gannet Rock
 
 The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Enter from the west
@@ -83,7 +111,7 @@ stars. The docks and lighthouse stay public. The approach follows the slope in
 `gannet.nav` places eleven soldiers at the docks, checkpoint, upper gate, courtyard and rear wall.
 Each `spot sentry` makes one armed guard with a permanent post. The NPC world activates the site
 near a player and the wanted system controls the soldiers in combat. The server loads the same
-posts from `assets/world/home.server.level`. The current capacity of 640 agents leaves slots for
+posts from `assets/world/home.server.level`. The current capacity of 672 agents leaves slots for
 the other sites, hikers and airport passengers. Both peers must agree on the first commuter's ID.
 
 `assets/places/gannet/gannet.places` raises the headlands, grades the lighthouse path and cuts

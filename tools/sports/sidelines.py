@@ -26,15 +26,16 @@ def match_ball():
 def drills():
     panels = match_ball()
     with close():
-        for x,y,turn in ((-13.62,1,25),(-13.65,1.32,88),(-50,-55.5,50),(-39,-45,72)):
+        # Both pitches host live matches. Keep spare balls and drills beyond the touchlines.
+        for x,y,turn in ((-13.62,1,25),(-13.65,1.32,88),(-50,-70.05,50),(-49.62,-70.12,72)):
             with at(x,y,.126,turn):
                 for m,pts,normals in panels:
                     tri(m,*pts,n=normals)
         for i in range(5):
-            for x,y in ((-25-3*i,-61+(-1)**i),(-13.56,2+i*.155)):
+            for x,y in ((-25-3*i,-70.1+.26*(-1)**i),(-13.56,2+i*.155)):
                 lathe('orange',(x,y,.017),[(.15,0),(.15,.021),(.106,.022),(.056,.076),(.034,.076)],16)
         for i in range(4):
-            with at(-62+i*2.7,-48):
+            with at(-62+i*2.7,-70.1):
                 for s in (-1,1):
                     tube('wire',(s*.33,-.29,.047),(s*.33,.18,.047),.021)
                     beam('orange',(s*.33,.16,.04),(s*.33,0,.38),.031,.04)

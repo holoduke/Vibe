@@ -2037,7 +2037,7 @@ PersonLook people_mh_player_look(int mh, int outfit) {
     return L;
 }
 
-PersonLook people_look(uint32_t person, uint8_t dress) {
+static PersonLook base_people_look(uint32_t person, uint8_t dress) {
     Rnd r(person * 2654435761u ^ 0x5bd1e995u);
     PersonLook L;
     // ---- the face, the skin
@@ -2406,6 +2406,19 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
             }
         }
     }
+    return L;
+}
+
+PersonLook people_look(uint32_t person,uint8_t dress) {
+    if ((dress&kDressPitch)!=kDressPitch) return base_people_look(person,dress);
+    auto L=base_people_look(person,uint8_t(npc::Dress::Civilian)|kDressSport|kDressCourt);
+    const glm::vec3 white(.72f,.74f,.72f),navy(.012f,.026f,.069f);
+    constexpr glm::vec3 shirts[]={{.72f,.026f,.012f},{.012f,.126f,.65f},{.78f,.51f,.012f},{.022f,.52f,.18f}};
+    L.row[2]=glm::vec4(dress&2?navy:white,L.row[2].w);
+    L.row[3]=glm::vec4(shirts[dress&3],L.row[3].w);
+    L.row[4]=glm::vec4((dress&3)==0?white:navy,L.row[4].w);
+    // Both rigs already have a short kit and a spare sports material tag.
+    L.row[L.mh>=0?3:5].w=4.f;
     return L;
 }
 

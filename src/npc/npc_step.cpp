@@ -617,6 +617,7 @@ void World::Impl::show_car(View& v, size_t i, bool stepped, int every, bool tick
 }
 
 void World::Impl::show(View& v, size_t i, bool stepped, int every, bool tick) {
+    if (v.kind==Kind::Person && football::playing(v.style)) return;
     if (shown.size() <= i) shown.resize(i + 1);
     Shown& s = shown[i];
     const bool sit = v.pose == Pose::Sit;
@@ -816,6 +817,7 @@ void World::Impl::step() {
         step_person_at(a,brain.dt(aslot[i]));
         people_grid.move(int(i),a.pos);
     }
+    step_football();
     // A walker can meet somebody who stood up later in the same step.
     auto aboard=[](const Agent& a) {
         return a.role==Commuter && (a.cm_state==6 || a.cm_state==7);

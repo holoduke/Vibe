@@ -410,6 +410,15 @@ void World::Impl::zone_start(Agent& a) {
     if (a.role==Athlete && a.home_spot>=0) {
         Place& p=spots[size_t(a.home_spot)];
         a.item=a.placed=0;
+        if (auto style=football::station(p.kind)) {
+            a.at_node=p.node;
+            a.style=style;
+            for (const auto& m:matches) if (me>=m.first && me<m.first+2*m.side) {
+                a.pos=m.world(m.players[me-m.first].pos);
+                a.yaw=m.yaw(me-m.first);
+            }
+            return;
+        }
         p.user=me; a.spot=a.home_spot;
         a.style=sports::station(p.kind);
         a.at_node=p.node; a.aim=p.p; a.yaw=p.yaw;
@@ -1788,6 +1797,17 @@ void World::Impl::step_person(Agent& a, float dt) {
     if (companion.id && a.resident+1==companion.id && accompany(a,dt)) return;
     if (a.role==Athlete && a.home_spot>=0 && a.mood==Mood::Calm && !a.act) {
         const Place& p=spots[size_t(a.home_spot)];
+        if (auto field=football::station(p.kind)) {
+            // After a disturbance, jog back onto the grass before rejoining play.
+            for (const auto& m:matches) if (m.style==field) {
+                auto at=m.local(a.pos);
+                if (std::abs(at.x)>m.width || std::abs(at.y)>m.length) {
+                    bool arrived=false;
+                    walk_toward(a,m.origin,dt,arrived,.15f,1.f);
+                }
+            }
+            return;
+        }
         const auto style=sports::station(p.kind);
         if (a.tennis_partner>=0) {
             const auto& partner=agents[size_t(a.tennis_partner)];

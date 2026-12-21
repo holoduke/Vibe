@@ -322,6 +322,7 @@ void World::populate(uint32_t seed, int traffic) {
     w.recoveries.clear();
     w.suspended.clear(); w.handoff.clear();
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
+    w.matches.clear();
     w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear(); w.car_shown.clear(); w.shown_step = -1; w.n_show_cut = w.n_show_held = w.n_show_real = 0;      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
     w.n_overtakes = w.n_given_up = 0; w.obs_at.clear(); w.things.clear();
     for (auto* v : { &w.seats, &w.spots, &w.bays, &w.stops }) for (Place& p : *v) p.user = -1;
@@ -752,6 +753,16 @@ void World::populate(uint32_t seed, int traffic) {
     // residents, hikers, bus passengers and athletes and their saved IDs.
     for (size_t zi=0; zi<w.zones.size(); ++zi)
         if (w.zones[zi].cafe_guests>=0) populate_zone(zi,kMaxAgents);
+    // Keep every existing resident's slot. Only field complete teams.
+    for (int i=0;i<int(w.spots.size());++i) {
+        const auto& spot=w.spots[i];
+        const auto field=football::station(spot.kind);
+        if (!field || !spot.zone) continue;
+        football::Match match(int(w.agents.size()),field,spot.p,seed^uint32_t(i));
+        if (match.first+2*match.side>kMaxAgents) continue;
+        for (int j=0;j<2*match.side;++j) athlete(i,-1);
+        w.matches.push_back(match);
+    }
     // Stable cohorts of adjacent slots with the same site and activity set.
     for (int i=0;i<int(w.agents.size());) {
         const auto& a=w.agents[i];
@@ -1525,6 +1536,13 @@ void World::views(std::vector<View>& out) const {
             b.civic.stair=glm::mix(a.civic.stair,b.civic.stair,t);
         }
         if (a.act == b.act && b.act != Act::None) b.act_t = a.act_t + (b.act_t - a.act_t) * t;
+        if (b.kind==Kind::Person && b.act==Act::None && a.style==b.style && football::playing(b.style)) {
+            // A restart places a fresh ball at the spot. Do not send it
+            // flying across the field or interpolate from a conversation.
+            if (football::action(a.act_t)!=football::Move::Rest && glm::distance(a.aim,b.aim)<24.f*gap+.1f)
+                b.aim=glm::mix(a.aim,b.aim,t);
+            b.act_t=football::blend(a.act_t,b.act_t,t);
+        }
         if (b.kind==Kind::Person && b.act==Act::None && a.style==b.style && sports::active(b.style)) {
             b.act_t=sports::blend(a.act_t,b.act_t,t);
             b.pos=sports::position(b.aim,b.yaw,b.style,b.act_t);

@@ -360,10 +360,11 @@ void World::Impl::town_begin(uint32_t seed, const std::string& shoreNav) {
         if (!in || in.tellg()<0 || in.tellg()>=32000000) return false;
         in.seekg(0);
         const std::string data{std::istreambuf_iterator<char>(in),{}};
-        if (!residents) {
+        if (!residents || initial==kMaxAgents) {
             std::istringstream header(data);
             int n; uint32_t world; std::string version;
-            if (header>>version>>world>>n && world==seed && n>=kMaxAgents && n<=100000)
+            if (header>>version>>world>>n && world==seed && n>=town::kPreFootballSlots &&
+                n<=(residents?kMaxAgents:100000))
                 population.history.resize(n);
         }
         if (!population.restore(data)) {
