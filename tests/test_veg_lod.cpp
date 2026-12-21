@@ -26,7 +26,86 @@
 #include "engine/terrain_patch_nodes.h"
 #include "engine/branch_shadow.h"
 #include "engine/forest_groves.h"
+#include "engine/forest_lod.h"
 #include "engine/vk_engine/state/forest_omm.h"
+
+TEST_CASE("progressive trunk cuts preserve roots, other materials and card pairs", "[veglod]") {
+    using namespace vibe::forest_lod;
+    struct Vertex { glm::vec3 position; glm::vec2 uv; };
+    struct Range { uint32_t first_vertex=0, vertex_count=0, first_index=0, index_count=0, card_start=~0u, rt_start=0; };
+    struct Draw { uint32_t firstIndex=0, indexCount=0; };
+    std::vector<Vertex> vertices(1); // nonzero offset like a later tree in the bank
+    std::vector<uint32_t> parent={0,1,2};
+    constexpr unsigned sides=12, rings=11;
+    for (unsigned y=0;y<rings;++y) for (unsigned s=0;s<sides;++s) {
+        const float a=6.2831853f*float(s)/float(sides);
+        vertices.push_back({{std::cos(a),float(y)*.4f,std::sin(a)},{.3f,7.6f}});
+        if (y+1==rings) continue;
+        const auto i=y*sides+s,j=y*sides+(s+1)%sides;
+        parent.insert(parent.end(),{i,i+sides,j,j,i+sides,j+sides});
+    }
+    const auto woodEnd=uint32_t(parent.size());
+    const uint32_t other=sides*rings;
+    for (unsigned i=0;i<7;++i) vertices.push_back({{float(i),4,0},{.5f,i<3?2.f:7.f}});
+    const std::array<uint32_t,9> tail={other,other+1,other+2,other+3,other+4,other+5,other+3,other+5,other+6};
+    parent.insert(parent.end(),tail.begin(),tail.end());
+    std::vector<uint32_t> indices;
+    std::array<Range,5> ranges{};
+    std::array<Draw,5> draws{};
+    for (unsigned bucket : {0,2,1,3,4}) {
+        auto& range=ranges[bucket];
+        range={1,uint32_t(vertices.size()-1),uint32_t(indices.size()),uint32_t(parent.size()),woodEnd+3,3};
+        indices.insert(indices.end(),parent.begin(),parent.end());
+        if (bucket==3) {
+            // Omit the top ring from the filtered list, keep the same card.
+            indices.erase(indices.end()-tail.size()-sides*6,indices.end()-tail.size());
+            range.card_start-=sides*6;
+            range.index_count-=sides*6;
+        }
+        draws[bucket]={range.first_index,range.index_count};
+    }
+    Statistics stats{};
+    SECTION("one collapse history drives both levels") {
+        reduce<Vertex>(vertices,indices,ranges.data(),draws.data(),2,3,5.f,stats);
+        CHECK(stats.schedules==1);
+        CHECK(stats.ranges==2);
+        CHECK(stats.after<stats.before);
+        pack(indices,ranges,draws);
+        size_t next=0;
+        for (unsigned i : {0,2,1,3,4}) {
+            auto r=ranges[i];
+            REQUIRE(r.first_index==next);
+            CHECK(draws[i].firstIndex==next);
+            CHECK(draws[i].indexCount==r.index_count);
+            next+=r.index_count;
+            REQUIRE(next<=indices.size());
+            const auto first=indices.begin()+r.first_index;
+            CHECK(std::equal(first,first+3,parent.begin()));
+            CHECK(r.rt_start==3);
+            CHECK(r.card_start==r.index_count-6);
+            CHECK(std::equal(tail.begin(),tail.end(),first+r.card_start-3));
+            if (i==2 || i==3) {
+                CHECK(r.index_count<parent.size());
+                for (uint32_t j=r.rt_start;j<r.card_start-3;++j) CHECK(first[j]<other);
+            } else CHECK(std::equal(parent.begin(),parent.end(),first));
+        }
+        CHECK(next==indices.size());
+        CHECK(indices.size()==parent.size()*5-sides*6-3*(stats.before-stats.after));
+    }
+    SECTION("bad source bounds keep the authored mesh") {
+        indices[ranges[2].first_index+3]=ranges[2].vertex_count;
+        const auto original=indices;
+        reduce<Vertex>(vertices,indices,ranges.data(),draws.data(),2,3,5.f,stats);
+        CHECK(stats.schedules==0);
+        CHECK(indices==original);
+    }
+    SECTION("full detail and mixed roots cannot be simplified") {
+        const auto original=indices;
+        reduce<Vertex>(vertices,indices,ranges.data(),draws.data(),0,1,5.f,stats);
+        CHECK(stats.ranges==0);
+        CHECK(indices==original);
+    }
+}
 
 TEST_CASE("source materials stay aligned with occupied crown samples and local depth", "[veglod]") {
     using namespace vibe::forest_omm;
@@ -45,6 +124,9 @@ TEST_CASE("source materials stay aligned with occupied crown samples and local d
     samples.append({7,0,9,0},{88,0,32,0});
     REQUIRE(samples.materials.size()==2);
     CHECK(samples.materials[1]==32u);
+    REQUIRE(samples.reverse.size()==2);
+    CHECK(samples.reverse[1].surface==samples.samples[1]);
+    CHECK(samples.reverse[1].material==32u);
     CHECK(samples.blocks[0].mask==5u);
     CrownBake c;
     c.prepare_pattern(96,5);
@@ -627,19 +709,24 @@ TEST_CASE("every hardware microtriangle maps to a unique material slot including
 TEST_CASE("sparse tree materials follow the exact opacity decisions in both halves of all three planes", "[veglod]") {
     constexpr unsigned tile=16, pitch=24, level=5, side=1u<<level, count=side*side;
     std::vector<uint8_t> color(4*pitch*tile), aux(color.size());
+    std::vector<forest_omm::CrownSurfaces::Source> source(tile*tile);
     forest_omm::CrownBake tree;
     for (unsigned view=0; view<3; ++view) {
         for (unsigned y=0; y<tile; ++y) for (unsigned x=0; x<tile; ++x) {
             const size_t p=(y*pitch+x)*4;
+            const unsigned texel=1+x+tile*(y+view*tile);
+            source[y*tile+x]={texel,{texel+1000,texel+2000}};
             color[p]=uint8_t(16*x); color[p+1]=uint8_t(16*y); color[p+2]=uint8_t(view*100);
             color[p+3]=uint8_t((x+3*y)%4*85);
             aux[p]=uint8_t(x+20); aux[p+1]=uint8_t(y+40); aux[p+3]=uint8_t((x%2)*255);
         }
-        REQUIRE(tree.add_view({0,0,0},{1,0,0},{0,1,0},color.data(),pitch,tile,level,view,aux.data()));
+        REQUIRE(tree.add_view({0,0,0},{1,0,0},{0,1,0},color.data(),pitch,tile,level,view,aux.data(),source.data()));
     }
     const auto& data=tree.surfaces;
     REQUIRE(data.blocks.size()==6*count/32);
     REQUIRE(data.samples.size()<6*count);
+    REQUIRE(data.materials.size()==data.samples.size());
+    REQUIRE(data.reverse.size()==data.samples.size());
     size_t occupied=0;
     for (unsigned i=0; i<count; ++i) {
         float c[3][2];
@@ -657,6 +744,10 @@ TEST_CASE("sparse tree materials follow the exact opacity decisions in both halv
             REQUIRE(offset<data.samples.size());
             const unsigned word=data.samples[offset];
             const unsigned x=unsigned((face%2 ? u : u+v)*tile), y=unsigned((face%2 ? u+v : v)*tile);
+            const unsigned texel=1+x+tile*(y+face/2*tile);
+            CHECK(data.materials[offset]==texel);
+            CHECK(data.reverse[offset].surface==texel+1000);
+            CHECK(data.reverse[offset].material==texel+2000);
             CHECK((word>>16 & 255u)==x+20);
             CHECK((word>>24)==y+40);
             CHECK(((word>>15)&1u)==x%2);

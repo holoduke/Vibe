@@ -7,6 +7,7 @@ layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Forest
     uint side;
     uint sampleStart;
     uint sampleCount;
+    vec4 axis[3];
     uint data[];
 };
 vec4 forest_hit = vec4(-1.0);
@@ -21,7 +22,7 @@ layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer GroveR
     GroveRecord trees[];
 };
 
-uint forest_word(uint face, vec2 bary, out uint material) {
+uint forest_word(uint face, vec2 bary, vec3 ray, out uint material) {
     material=0u;
     if (all(equal(crownDeviceAddress,uvec2(0)))) return 0u;
     ForestSurfaces table = ForestSurfaces(crownDeviceAddress);
@@ -33,8 +34,12 @@ uint forest_word(uint face, vec2 bary, out uint material) {
     if ((mask & bit)==0u) return 0u; // boundary ties or forced opaque
     uint sampleIndex = table.data[block+1u] + uint(bitCount(mask & (bit-1u)));
     if (sampleIndex >= table.sampleCount) return 0u;
-    material=table.data[table.sampleStart+table.sampleCount+sampleIndex];
-    return table.data[table.sampleStart+sampleIndex];
+    // A ray entering along the camera-to-tree direction sees the front
+    // bake. Use the actual projection axis even for a grouped placement.
+    bool back=dot(ray,table.axis[(face/2u)%3u].xyz)>0.;
+    uint offset=table.sampleStart+4u*sampleIndex+(back?2u:0u);
+    material=table.data[offset+1u];
+    return table.data[offset];
 }
 
 // Full octahedron with Y up, in the same local frame as the raster bake.
@@ -108,7 +113,10 @@ void forest_read_hit(rayQueryEXT rq, uint tag, vec3 dir, float distanceToHit) {
         uint prim = uint(g_rq_prim);
         if (prim>=6u) return;
         uint material;
-        uint word = forest_word(tag-kCrownRayTag+prim,rayQueryGetIntersectionBarycentricsEXT(rq,true),material);
+        // For a group, normalFrame is also the inverse linear placement
+        // transform up to a positive uniform factor.
+        vec3 localRay=normalFrame*rayQueryGetIntersectionObjectRayDirectionEXT(rq,true);
+        uint word = forest_word(tag-kCrownRayTag+prim,rayQueryGetIntersectionBarycentricsEXT(rq,true),localRay,material);
         if (word==0u) return;
         vec3 rgb = vec3((uvec3(word)>>uvec3(0,5,10)) & 31u)/31.0;
         vec3 linear = mix(pow((rgb+0.055)/1.055,vec3(2.4)),rgb/12.92,lessThanEqual(rgb,vec3(0.04045)));

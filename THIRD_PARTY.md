@@ -4,9 +4,12 @@ The MIT licence in `LICENSE` covers the source code and shaders written for this
 Third-party material keeps its own licence; see "Credits" in README.md. In
 particular:
 
-- Microtriangle indexing and the motion-aware skeleton scheduler from [OMMLOD](https://github.com/nvpro-samples/vk_forest_ray_tracing/tree/2c1831f8f028f0319bb611658e59bcf6bd31ee90/libs/ommlod),
-  copyright 2026 NVIDIA CORPORATION & AFFILIATES, Apache-2.0. The indexing header is extracted. The scheduler and its headers
+- Microtriangle indexing, the progressive simplifier and the motion-aware skeleton scheduler from [OMMLOD](https://github.com/nvpro-samples/vk_forest_ray_tracing/tree/2c1831f8f028f0319bb611658e59bcf6bd31ee90/libs/ommlod),
+  copyright 2026 NVIDIA CORPORATION & AFFILIATES, Apache-2.0. The indexing header is extracted. The scheduler, simplifier and headers
   are unmodified. See the [licence](third_party/ommlod/LICENSE).
+- The [collapse-recording meshoptimizer fork](https://github.com/nvpro-samples/vk_forest_ray_tracing/tree/2c1831f8f028f0319bb611658e59bcf6bd31ee90/external/meshoptimizer)
+  supplies the header and simplifier for forest geometry. Copyright 2016–2026 Arseny Kapoulkine and 2026 NVIDIA CORPORATION & AFFILIATES.
+  See the [MIT licence](third_party/ommlod/meshoptimizer/LICENSE.md) and [Apache-2.0 licence](third_party/ommlod/LICENSE) for the modifications.
 - Motion capture data (assets/character/soldier.qanim): derived from the 100STYLE
   dataset by Ian Mason, Sebastian Starke and Taku Komura, CC BY 4.0. Every clip in
   the file carries its source take, frame range and licence.

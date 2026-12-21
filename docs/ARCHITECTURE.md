@@ -18,6 +18,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-21. [Shoreside front gardens and north square](systems/traffic-and-navigation.md#shoreside-front-gardens-and-north-square) covers residential entrances, the produce stall and continuous walking routes across apartment blocks.
 - 2026-12-21. [Walking companions](systems/traffic-and-navigation.md#walking-companions) covers matching pace, anticipating a close pass and exchanging a glance while walking.
 - 2026-12-21. [Woodland debris](systems/water-and-vegetation.md#woodland-debris) covers fallen timber, stumps, leaf drifts and fungi, their placement under the canopy and the ground detail setting.
+- 2026-12-21. [Progressive branches and two-sided crowns](systems/forest-micromaps.md#progressive-branches-and-two-sided-crowns) covers shared collapse histories, GPU culling and pose allocation, and directional materials on ray proxies.
 - 2026-12-21. [Procedural forest pipeline](systems/forest-micromaps.md#procedural-forest-pipeline) covers the source-material bake, crown motion, grouping, plant relief, GPU pose slots and adaptive culling.
 - 2026-12-21. [Secondary rays through trees](systems/forest-micromaps.md#secondary-rays-through-trees) covers branch and leaf materials in reflections and indirect light, shared crown samples and the fallback paths.
 - 2026-12-21. [Forest reference audit](systems/forest-micromaps.md#forest-reference-audit) compares the demo with the game and covers branch-aligned bark, leaf and needle finishes, measured costs and remaining gaps.

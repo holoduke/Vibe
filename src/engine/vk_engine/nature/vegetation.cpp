@@ -39,6 +39,8 @@
 #include "engine/forest_depth.h"
 #include "crown_clusters.h"
 #include "forest_groups.h"
+#include "engine/forest_lod.h"
+#include "engine/jobs.h"
 
 #include <algorithm>
 #include <chrono>
@@ -126,6 +128,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     branch_shadow::models.assign(branch_shadow::enabled ? veg_arch_.size() : 0, {});
     std::vector<uint32_t> branch_indices;
     size_t bark_vertices = 0;
+    forest_lod::Statistics progressive;
     std::vector<uint32_t> per_arch(veg_arch_.size(), 0);
     for (const auto& vi : veg_inst_cpu_) per_arch[size_t(vi.rot_arch_phase.y + 0.5f)]++;
     for (size_t a = 0; a < per_arch.size(); ++a) per_arch[a] += wv_quota(a);      // room for the world's trees (veg_stream.cpp)
@@ -271,6 +274,32 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
             }
             if (l < veglod::kDrawBuckets) tris_lod[l / 2] += m.idx.size() / 3;
         }
+    }
+    if (forest_omm::enabled) {
+        // The source ranges are disjoint once the bank stops growing.
+        // Each worker owns a complete model, including its filtered lists.
+        std::vector<forest_lod::Statistics> per_model(veg_arch_.size());
+        jobs::parallel_for(int(veg_arch_.size()),1,[&](int first,int end) {
+            for (int a=first;a<end;++a) {
+                const auto& model=veg_arch_[a];
+                if (model.species>1 || model.garden>=0 || model.dead) continue;
+                const size_t offset=size_t(a)*kVegDrawLods;
+                for (int base : {2,4,6})
+                    forest_lod::reduce<Vertex>(verts,idx,veg_lod_ranges_.data()+offset,veg_cmd_template_.data()+offset,
+                        base,base==6?8:base+1,model.radius,per_model[a]);
+            }
+        });
+        for (const auto& stats:per_model) {
+            progressive.schedules+=stats.schedules;
+            progressive.ranges+=stats.ranges;
+            progressive.before+=stats.before;
+            progressive.after+=stats.after;
+        }
+    }
+    if (progressive.ranges) {
+        forest_lod::pack(idx,veg_lod_ranges_,veg_cmd_template_);
+        log::infof("[forest] progressive wood: %zu schedules, %zu ranges, %zu -> %zu branch triangles",
+                   progressive.schedules,progressive.ranges,progressive.before,progressive.after);
     }
     static_assert(veglod::kDrawStride == kVegDrawLods);
     if (forest_omm::enabled) log::infof("[forest] mapped bark along %zu trunk and branch vertices", bark_vertices);
@@ -553,7 +582,8 @@ void VulkanEngine::init_vegetation_pipelines() {
         }
         if (veg_groups_pipeline_) {
             VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-            bi.size = (kVegDispatchOffset*(forest_omm::enabled?5u:1u)) + sizeof(VkDispatchIndirectCommand) + sizeof(uint32_t) * kVegMaxGroups;
+            const auto words=forest_omm::enabled ? 1u+4u*kVegMaxGroups : kVegMaxGroups;
+            bi.size = kVegDispatchOffset*(forest_omm::enabled?5u:1u) + sizeof(VkDispatchIndirectCommand) + sizeof(uint32_t)*words;
             bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
             const uint32_t families[] = {graphics_queue_family_, compute_queue_family_};
@@ -635,8 +665,9 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
             groups -= batch;
         }
     });
-    const VkDispatchIndirectCommand empty{0,1,1};
-    vkCmdUpdateBuffer(cmd, slot.buffer, (kVegDispatchOffset*(forest_omm::enabled?5u:1u)), sizeof(empty), &empty);
+    // Dispatch x/y/z followed by the number of packed 32-plant jobs.
+    const uint32_t empty[]={0,1,1,0};
+    vkCmdUpdateBuffer(cmd, slot.buffer, kVegDispatchOffset*(forest_omm::enabled?5u:1u), sizeof(empty), empty);
     VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
     mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -846,8 +877,12 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
         mb.dstAccessMask=VK_ACCESS_2_SHADER_STORAGE_READ_BIT|VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         vkCmdPipelineBarrier2(cmd,&dep);
         auto retire=pc;
-        retire.flags|=4096u|(forest_omm::reset_poses?8192u:0u);
-        forest_omm::reset_poses=false;
+        if (forest_omm::reset_poses) {
+            // Clear previous-slot reads for the first cull after a replant.
+            pc.flags|=8192u;
+            forest_omm::reset_poses=false;
+        }
+        retire.flags=pc.flags|4096u;
         vkCmdPushConstants(cmd,veg_cull_layout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(retire),&retire);
         vkCmdDispatch(cmd,forest_omm::pose_slots/128,1,1);
         vkCmdPipelineBarrier2(cmd,&dep);
@@ -968,17 +1003,20 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
 // one command buffer, one scratch buffer, the TLAS leaves its trees out until the fence has signalled -
 // and given back when it is over, freed once the frames that may still trace it are done.
 namespace forest_omm {
-// A 16-byte header, then {coverage, rank base} per block, then packed
-// surface words. Publish only after the hardware masks have succeeded.
+// A 16-byte header, three projection axes, then {coverage, rank base} per
+// block and paired surfaces. Publish only after the hardware masks succeed.
 static raybuf::Buffer surface_buffer;
 static void upload_surfaces(VkDevice device, VmaAllocator alloc, size_t triangles) {
     const auto& data = crowns.surfaces;
     constexpr uint32_t side = 1u<<level;
     static_assert(sizeof(CrownSurfaces::Block) == 8);
-    if (!triangles || data.blocks.size() != triangles*side*side/32 || data.samples.empty() || data.materials.size()!=data.samples.size()) return;
+    if (!triangles || data.blocks.size() != triangles*side*side/32 || data.samples.empty() ||
+        data.materials.size()!=data.samples.size() || data.reverse.size()!=data.samples.size()) return;
     const uint32_t header[4] = {uint32_t(triangles), side, uint32_t(2*data.blocks.size()), uint32_t(data.samples.size())};
     const size_t table = data.blocks.size()*sizeof(CrownSurfaces::Block);
-    const size_t bytes = sizeof(header) + table + 2*data.samples.size()*sizeof(uint32_t);
+    static_assert(sizeof(crowns.axes)==48);
+    const size_t prefix=sizeof(header)+sizeof(crowns.axes);
+    const size_t bytes=prefix+table+4*data.samples.size()*sizeof(uint32_t);
     if (!surface_buffer.create(device, alloc, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "forest ray surfaces", true, 16)) {
         surface_buffer.release(alloc);
         log::info("[forest] surface table unavailable, keeping instance colours");
@@ -986,10 +1024,21 @@ static void upload_surfaces(VkDevice device, VmaAllocator alloc, size_t triangle
     }
     auto* out = surface_buffer.mapped;
     std::memcpy(out,header,sizeof(header));
-    std::memcpy(out+sizeof(header),data.blocks.data(),table);
-    std::memcpy(out+sizeof(header)+table,data.samples.data(),data.samples.size()*sizeof(uint32_t));
-    std::memcpy(out+sizeof(header)+table+data.samples.size()*sizeof(uint32_t),data.materials.data(),
-                data.materials.size()*sizeof(uint32_t));
+    std::memcpy(out+sizeof(header),crowns.axes.data(),sizeof(crowns.axes));
+    std::memcpy(out+prefix,data.blocks.data(),table);
+    // Keep the two sides in one cache line. The opacity lookup and block
+    // popcount are shared even when the visible surfaces differ.
+    auto* words=reinterpret_cast<uint32_t*>(out+prefix+table);
+    size_t differences=0;
+    for (size_t i=0;i<data.samples.size();++i) {
+        const auto back=data.reverse[i];
+        differences+=back.material!=data.materials[i];
+        words[4*i]=data.samples[i];
+        words[4*i+1]=data.materials[i];
+        words[4*i+2]=back.surface;
+        words[4*i+3]=back.material;
+    }
+    log::infof("[forest] %zu reverse crown samples with different UV, material or visibility",differences);
     surface_buffer.flush(alloc,bytes);
     surface_address = surface_buffer.address;
     log::infof("[forest] %zu of %zu crown microtriangles shaded, %zu bytes shared",data.samples.size(),

@@ -156,7 +156,9 @@ void forest_omm::prepare_crowns(const std::vector<VegArchetype>& trees, const Ve
         for (int view : {kN-1, kN*kN-1, (kN/2)*(kN+1)}) {
             int i = view%kN, j = view/kN;
             glm::vec3 right, up;
-            imp_axes(imp_dir(float(i)/(kN-1)*2.f-1.f, float(j)/(kN-1)*2.f-1.f), right, up);
+            const auto viewAxis=imp_dir(float(i)/(kN-1)*2.f-1.f, float(j)/(kN-1)*2.f-1.f);
+            imp_axes(viewAxis,right,up);
+            crowns.axes[proxy_view(view)]=glm::vec4(viewAxis,0.f);
             int x = (row%kCols*kN + i)*kTile, y = (row/kCols*kN + j)*kTile;
             const auto pixel = (size_t(y)*atlas.w+x)*4;
             const auto* tile = &atlas.color[pixel];
@@ -171,6 +173,7 @@ void forest_omm::prepare_crowns(const std::vector<VegArchetype>& trees, const Ve
             crowns.surfaces.blocks.resize(blocks);
             crowns.surfaces.samples.resize(samples);
             crowns.surfaces.materials.resize(samples);
+            crowns.surfaces.reverse.resize(samples);
         }
     }
 }
@@ -216,10 +219,10 @@ VegImpostorAtlas bake_veg_impostors
     }
     const bool detailed=forest_omm::hardware;
     auto& source=forest_omm::source_tiles;
-    source.assign(detailed?size_t(out.rows)*3*kTile*kTile:0,0u);
-    const startup::Entry atlas(detailed?"trees-v4":"trees-v3",key);
+    source.assign(detailed?size_t(out.rows)*3*kTile*kTile:0,forest_omm::CrownSurfaces::Source{});
+    const startup::Entry atlas(detailed?"trees-v5":"trees-v3",key);
     if (detailed ? atlas.load({out.color,out.normal,source}) : atlas.load({out.color,out.normal})) return out;
-    std::fill(source.begin(),source.end(),0u);
+    std::fill(source.begin(),source.end(),forest_omm::CrownSurfaces::Source{});
     // Restore the transparent background if a damaged entry partially filled it.
     std::fill(out.color.begin(),out.color.end(),0);
     std::fill(out.normal.begin(),out.normal.end(),0);
@@ -264,7 +267,17 @@ VegImpostorAtlas bake_veg_impostors
             rmax = std::max(rmax, std::max(std::abs(m.verts[i].p.x), std::abs(m.verts[i].p.z)));
             ymax = std::max(ymax, m.verts[i].p.y);
         }
+        using Surface=forest_omm::CrownSurfaces;
         std::vector<uint32_t> attrs(detailed?size_t(R)*R:0);
+        std::vector<float> backDepth(attrs.size());
+        std::vector<Surface::Reverse> back(attrs.size());
+        auto reverse_surface=[](glm::vec3 col,glm::vec3 normal,float leafy) {
+            auto byte=[](float x){ return uint8_t(glm::clamp(x,0.f,1.f)*255.f+.5f); };
+            const auto oct=oct_enc(glm::normalize(normal+glm::vec3(0,1e-5f,0)));
+            const uint8_t rgb[]={byte(linear_to_srgb(col.r)),byte(linear_to_srgb(col.g)),byte(linear_to_srgb(col.b))};
+            const uint8_t aux[]={byte(oct.x),byte(oct.y),0,byte(leafy)};
+            return Surface::encode(rgb,aux);
+        };
         if (detailed) forest_bark::map_tubes(m,[&](uint32_t i,float f) {
             uint32_t bits=uint32_t((f-7.5f)*2097152.f);
             bv[i].cuv={float(bits&127u)/128.f,float(bits>>7)*.0055f};
@@ -346,6 +359,7 @@ VegImpostorAtlas bake_veg_impostors
             glm::vec3 rt, upv;
             imp_axes(d, rt, upv);
             std::fill(zb.begin(), zb.end(), -1e30f);
+            if (capture>=0) std::fill(backDepth.begin(),backDepth.end(),-1e30f);
             std::fill(lb.begin(), lb.end(), 0.0f);
             auto to_px = [&](const glm::vec3& p) {
                 const glm::vec3 q = p - c0;
@@ -371,30 +385,45 @@ VegImpostorAtlas bake_veg_impostors
                         if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
                         const float z = a0.z * w0 + a1.z * w1 + a2.z * w2;
                         const size_t k = size_t(y) * R + size_t(x);
-                        if (z <= zb[k]) continue;
+                        // Both faces share the same alpha decision. A far fragment
+                        // may still be visible to a ray entering the opposite side.
+                        const bool front=z>zb[k], rear=capture>=0 && -z>backDepth[k];
+                        if (!front && !rear) continue;
                         glm::vec3 col, nrm; float leafy;
                         if (!shade(v0, v1, v2, w0, w1, w2, col, nrm, leafy)) continue;
-                        if (capture>=0) attrs[k]=source_point(v0,v1,v2,w0,w1,w2);
-                        zb[k] = z; cb[k] = col; nb[k] = nrm; lb[k] = leafy;
+                        if (capture>=0) {
+                            const auto material=source_point(v0,v1,v2,w0,w1,w2);
+                            if (rear) {
+                                backDepth[k]=-z;
+                                back[k]={reverse_surface(col,nrm,leafy),material};
+                            }
+                            if (front) attrs[k]=material;
+                        }
+                        if (front) { zb[k]=z; cb[k]=col; nb[k]=nrm; lb[k]=leafy; }
                     }
             }
             // Down to the tile: coverage in alpha, colour and normal over what is covered.
             for (int y = 0; y < kTile; ++y)
                 for (int x = 0; x < kTile; ++x) {
                     glm::vec3 c(0.0f), n(0.0f); float lf = 0.0f, zs = 0.0f; int cnt = 0;
-                    size_t nearest=0;
+                    size_t nearest=0,farthest=0;
                     for (int sy = 0; sy < kSS; ++sy)
                         for (int sx = 0; sx < kSS; ++sx) {
                             const size_t k = size_t(y * kSS + sy) * R + size_t(x * kSS + sx);
                             if (zb[k] < -1e29f) continue;
                             if (!cnt || zb[k]>zb[nearest]) nearest=k;
+                            if (capture>=0 && (!cnt || backDepth[k]>backDepth[farthest])) farthest=k;
                             c += cb[k]; n += nb[k]; lf += lb[k]; zs += zb[k]; ++cnt;
                         }
                     const size_t k = size_t(y) * kTile + size_t(x);
                     if (capture>=0 && cnt) {
                         float ao=forest_omm::CrownSurfaces::openness(zb.data(),R,int(nearest%R),int(nearest/R),2.f*Rcap/R);
                         const size_t at=(size_t(out.row[a])*3+capture)*kTile*kTile+k;
-                        source[at]=(attrs[nearest]&0xffffffu)|(uint32_t(ao*255.f+.5f)<<24);
+                        auto& entry=source[at];
+                        entry.material=(attrs[nearest]&0xffffffu)|(uint32_t(ao*255.f+.5f)<<24);
+                        const float backAO=Surface::openness(backDepth.data(),R,int(farthest%R),int(farthest/R),2.f*Rcap/R);
+                        entry.reverse=back[farthest];
+                        entry.reverse.material=(entry.reverse.material&0xffffffu)|(uint32_t(backAO*255.f+.5f)<<24);
                     }
                     td[k] = cnt > 0 ? zs / float(cnt) : 0.0f;
                     if (cnt > 0) {

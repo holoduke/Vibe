@@ -19,10 +19,12 @@ inline uint64_t grove_address = 0;
 // Two placement words (gust and bone slot) after the fade array, then
 // one owner and eight two-clock bone signals per persistent GPU slot.
 inline constexpr uint32_t pose_slots=4096;
+inline constexpr uint32_t free_words=pose_slots/32;
+static_assert(pose_slots%128==0);
 inline bool poses=false, reset_poses=true;
 inline uint64_t draw_bytes(uint32_t slots, uint32_t placements) {
     const uint64_t motion=enabled ? placements : 0ull;
-    const uint64_t bones=poses ? placements + 9ull*pose_slots : 0ull;
+    const uint64_t bones=poses ? placements + free_words + 9ull*pose_slots : 0ull;
     return sizeof(uint32_t) * (slots + motion + bones);
 }
 

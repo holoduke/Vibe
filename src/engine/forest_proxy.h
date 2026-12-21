@@ -2,6 +2,8 @@
 #include "engine/leaf_coverage.h"
 #include "engine/forest_surface.h"
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+#include <array>
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -20,6 +22,7 @@ struct CrownBake {
     std::vector<glm::vec3> positions;     // non-indexed, three corners per mask
     std::vector<uint8_t> bytes;
     CrownSurfaces surfaces;
+    std::array<glm::vec4,3> axes{};
     struct Sample { uint32_t raster, pixel[2]; };
     std::vector<Sample> pattern;
     unsigned pattern_tile=0;
@@ -56,7 +59,7 @@ struct CrownBake {
 
     bool add_view(const glm::vec3& centre, const glm::vec3& right, const glm::vec3& up,
                   const uint8_t* rgba, unsigned width, unsigned tile, unsigned subdivision, uint32_t seed,
-                  const uint8_t* aux = nullptr, const uint32_t* source = nullptr) {
+                  const uint8_t* aux = nullptr, const CrownSurfaces::Source* source = nullptr) {
         if (!rgba || !tile || tile > width || subdivision < 2 || subdivision > 9) return false;
         const glm::vec3 tl = centre-right+up, tr = centre+right+up;
         const glm::vec3 bl = centre-right-up, br = centre+right-up;
@@ -66,6 +69,7 @@ struct CrownBake {
         bytes.resize(start + 2 * (n/4));
         std::vector<uint32_t> raster(aux ? 2*n : 0);
         std::vector<uint32_t> attributes(aux && source ? 2*n : 0);
+        std::vector<CrownSurfaces::Reverse> opposite(attributes.size());
         unsigned hits = 0;
         prepare_pattern(tile,subdivision);
         for (unsigned i=0; i<n; ++i) {
@@ -76,7 +80,11 @@ struct CrownBake {
                 const size_t pixel = (size_t(y)*width+x)*4;
                 if (!occupied(rgba[pixel+3], seed + i*2 + odd)) continue;
                 if (aux) raster[odd*n+index] = CrownSurfaces::encode(rgba+pixel,aux+pixel);
-                if (aux && source) attributes[odd*n+index] = source[y*tile+x];
+                if (aux && source) {
+                    const auto& pixelSource=source[y*tile+x];
+                    attributes[odd*n+index]=pixelSource.material;
+                    opposite[odd*n+index]=pixelSource.reverse;
+                }
                 bytes[start + odd*(n/4) + i/4] |= uint8_t(1u << (2*(i%4))); // opaque
                 ++hits;
             }
@@ -87,12 +95,12 @@ struct CrownBake {
             bytes.resize(start);
             return false;
         }
-        if (aux) surfaces.append(raster,attributes);
+        if (aux) surfaces.append(raster,attributes,opposite);
         return true;
     }
 };
 
 // Only the three projections used by ray proxies, owned by the atlas worker.
-inline std::vector<uint32_t> source_tiles;
+inline std::vector<CrownSurfaces::Source> source_tiles;
 inline CrownBake crowns; // written on the leaf worker, consumed after its future joins
 } // namespace vibe::forest_omm

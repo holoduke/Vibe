@@ -715,6 +715,23 @@ else()
     message(STATUS "Live engines: simulator not found (engines play their loops)")
 endif()
 
+# OMMLOD needs wedge-aware collapse records from the reference fork. Keep
+# that translation unit private. The rest of the game uses stock meshoptimizer,
+# which also supplies the unchanged meshopt_generatePositionRemap API.
+add_library(vibe_ommlod STATIC
+    third_party/ommlod/ommlod_skeleton.cpp
+    third_party/ommlod/ommlod_simplifier.cpp
+    third_party/ommlod/meshoptimizer/simplifier.cpp
+)
+target_include_directories(vibe_ommlod PRIVATE third_party/ommlod/meshoptimizer)
+target_compile_definitions(vibe_ommlod PRIVATE
+    MESHOPTIMIZER_NO_WRAPPERS meshopt=forest_meshopt meshopt_Allocator=forest_meshopt_Allocator)
+foreach(_func IN ITEMS simplifyEdge simplify simplifyWithAttributes simplifyWithUpdate
+                       simplifyWithRecord simplifySloppy simplifyPrune simplifyPoints simplifyScale)
+    target_compile_definitions(vibe_ommlod PRIVATE meshopt_${_func}=forest_meshopt_${_func})
+endforeach()
+target_link_libraries(vibe_ommlod PRIVATE meshoptimizer)
+
 # vibe_engine: rendering, windowing, Vulkan. Depends on vibe_core.
 add_library(vibe_engine STATIC
     src/engine/window.cpp
@@ -950,7 +967,6 @@ add_library(vibe_engine STATIC
     src/engine/junction_check.cpp
     src/engine/road_joins.cpp
     src/engine/eztree.cpp
-    third_party/ommlod/ommlod_skeleton.cpp
     src/engine/tree_roots.cpp
     src/engine/garden.cpp
     src/engine/world_props.cpp
@@ -980,6 +996,7 @@ target_link_libraries(vibe_engine PUBLIC
     vibe_gltf
     enet
     meshoptimizer
+    vibe_ommlod
     ws2_32
     winmm
     iphlpapi

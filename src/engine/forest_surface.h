@@ -20,6 +20,9 @@ struct CrownSurfaces {
     // Two 10-bit wrap/clamp coordinates, 4 bits for the source material,
     // 8 bits for local visibility. Zero is reserved for old colour-only views.
     std::vector<uint> materials;
+    struct Reverse { uint surface=0, material=0; };
+    struct Source { uint material=0; Reverse reverse{}; };
+    std::vector<Reverse> reverse;
     static uint pack(float u, float v, unsigned kind, float visibility) {
         auto q = [](float t, unsigned limit) {
             return unsigned(std::clamp(t,0.f,1.f)*float(limit)+.5f);
@@ -57,7 +60,8 @@ struct CrownSurfaces {
                             (uint(aux[3]>=128)<<15) | (uint(aux[0])<<16) | (uint(aux[1])<<24));
     }
 
-    void append(const std::vector<uint>& raster, const std::vector<uint>& source = {}) {
+    void append(const std::vector<uint>& raster, const std::vector<uint>& source = {},
+                const std::vector<Reverse>& opposite = {}) {
         for (size_t i=0; i<raster.size(); i+=32) {
             Block block{0, uint(samples.size())};
             const size_t count = std::min<size_t>(32,raster.size()-i);
@@ -67,6 +71,8 @@ struct CrownSurfaces {
                 block.mask |= 1u << j;
                 samples.push_back(word);
                 materials.push_back(source.empty()?0u:source[i+j]);
+                const Reverse back=opposite.empty()?Reverse{}:opposite[i+j];
+                reverse.push_back(back.surface ? back : Reverse{word,materials.back()});
             }
             blocks.push_back(block);
         }

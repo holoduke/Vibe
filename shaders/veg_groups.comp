@@ -63,6 +63,20 @@ void main() {
         }
     }
     Dispatch dst = Dispatch(pc.outputAddress);
-    uint slot = atomicAdd(dst.count,1u);
-    dst.group[slot] = i | (mask<<28u);
+    if (!adaptive) {
+        uint slot=atomicAdd(dst.count,1u);
+        dst.group[slot]=i;
+        return;
+    }
+    // Reserve a dense run of 32-lane jobs. Adjacent partially visible
+    // parents now share workgroups. The first list word is the exact job
+    // count, and count is the rounded-up indirect dispatch size.
+    uint jobs=uint(bitCount(mask));
+    uint first=atomicAdd(dst.group[0],jobs);
+    atomicMax(dst.count,(first+jobs+3u)/4u);
+    for (uint j=0u;j<jobs;++j) {
+        uint child=uint(findLSB(mask));
+        dst.group[1u+first+j]=4u*i+child;
+        mask&=mask-1u;
+    }
 }
