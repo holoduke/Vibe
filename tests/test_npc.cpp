@@ -14,6 +14,7 @@
 #include "npc/gallery.h"
 #include "game/resume.h"
 #include "game/live_archive.h"
+#include "engine/live_checkpoint.h"
 #include "npc/station_fleet.h"
 #include "npc/cost.h"
 #include "npc/npc_impl.h"       // (dressed(): who is drawn as what - [npc][police])
@@ -124,6 +125,10 @@ TEST_CASE("live world preserves moving lanes, headings and speeds", "[npc][live]
     }
     REQUIRE(moving>0);
     run(copy,3);
+    auto frozen=w.capture_moving();
+    run(w,3);
+    CHECK(w.moving()!=data);
+    CHECK(frozen()==data);
 }
 
 TEST_CASE("live world rejects corrupt sections and invalid clocks", "[npc][live]") {
@@ -144,6 +149,53 @@ TEST_CASE("live world rejects corrupt sections and invalid clocks", "[npc][live]
     CHECK(live::elapsed(700,1700,true,0).minutes==0);
     CHECK(live::elapsed(700,3600700,true,60).minutes==1440);
     CHECK(live::hours(23.5f,90)==1.f);
+}
+
+TEST_CASE("live autosaves keep their data and finish before a manual save", "[npc][live]") {
+    namespace fs=std::filesystem;
+    const std::string path=(fs::temp_directory_path()/("vibe-checkpoint-"+std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count())+".live")).string();
+    struct Cleanup {
+        std::string file;
+        ~Cleanup(){ for (auto ending:{"",".bak",".tmp",".bak.tmp"}) { std::error_code ec; fs::remove(file+ending,ec); } }
+    } cleanup{path};
+    using Result=live::CheckpointWriter::Result;
+    live::CheckpointWriter writer;
+    live::Snapshot state,read;
+    state.stamp=1;
+    REQUIRE(writer.write(std::move(state),path,true,[]{ return std::string(256*1024,'a'); }));
+    state.traffic="new traffic";
+    state.stamp=2;
+    // Even a fast worker must be collected before a second writer starts.
+    REQUIRE_FALSE(writer.write(std::move(state),path,true));
+    CHECK(writer.finish(false)!=Result::Failed);
+    REQUIRE(writer.finish(true)==Result::Ready);
+    REQUIRE(writer.write(std::move(state),path,false));
+    REQUIRE(read.load(path));
+    CHECK(read.stamp==2);
+    CHECK(read.traffic=="new traffic");
+    REQUIRE(read.load(path+".bak"));
+    CHECK(read.stamp==1);
+    CHECK(read.traffic==std::string(256*1024,'a'));
+
+    // A failed first write after recovery must never rotate a bad primary over the backup.
+    std::ofstream(path,std::ios::trunc)<<"bad primary";
+    writer.recovered=true;
+    REQUIRE(writer.write(live::Snapshot{.stamp=3},path,true,[]()->std::string {
+        throw std::runtime_error("invalid traffic");
+    }));
+    REQUIRE(writer.finish(true)==Result::Failed);
+    REQUIRE(writer.recovered);
+    REQUIRE(writer.write(live::Snapshot{.stamp=3},path+"/missing",true));
+    REQUIRE(writer.finish(true)==Result::Failed);
+    REQUIRE(writer.recovered);
+    REQUIRE(writer.write(live::Snapshot{.stamp=4},path,true));
+    REQUIRE(writer.finish(true)==Result::Ready);
+    CHECK_FALSE(writer.recovered);
+    REQUIRE(read.load(path));
+    CHECK(read.stamp==4);
+    REQUIRE(read.load(path+".bak"));
+    CHECK(read.stamp==1);
 }
 
 TEST_CASE("npc: a world from a site and a road stays whole for half an hour", "[npc]") {

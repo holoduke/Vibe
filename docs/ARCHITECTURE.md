@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [World autosaves](systems/traffic-and-navigation.md#saving-and-resuming-a-world) move the live snapshot checksum, backup and disk write off the frame thread.
+
 - 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers switching between Classic and Enhanced, saved options and restart feedback.
 - 2026-12-21. [High clouds and valley mist](systems/rendering.md#high-clouds-and-valley-mist) covers the strands in the ice layer, the wind shared with the water and the clear view near the driver.
 

@@ -307,11 +307,12 @@ private:
     // Scheduling hint only. The restored player pose wins during RT priming.
     glm::vec3 startup_focus_{1610.13f,43.1f,521.11f};
     void preload_boot_settings();
-    bool save_settings() const;
+    bool save_settings(bool autosave=false) const;
     struct LiveWorld;
     std::shared_ptr<LiveWorld> live_;
     void live_read();
-    bool live_save() const;
+    bool live_save(bool autosave) const;
+    bool live_finish_save(bool wait) const;
     void live_traffic();
     void live_tick();
     void live_fleet();

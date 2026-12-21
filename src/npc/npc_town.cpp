@@ -129,8 +129,12 @@ template<class IO,class S> void moving_display(IO& io,S& states) {
 }
 
 std::string World::moving() const {
+    return capture_moving()();
+}
+
+std::function<std::string()> World::capture_moving() const {
     const auto& w=*d_;
-    if (w.is_replica) return {};
+    if (w.is_replica) return []{ return std::string{}; };
     live::Writer out;
     out(w.population.seed,w.population.minute,w.road.length);
     for (size_t i=0;i<w.agents.size();++i) {
@@ -141,8 +145,8 @@ std::string World::moving() const {
         moving_car(out,a);
     }
     int end=-1;
-    auto commuters=w.commute ? w.commute->moving() : std::string{};
-    out(end,commuters);
+    out(end);
+    const auto offset=out.bytes.size();
     moving_display(out,w.car_shown);
     // A reinforcement adds its car and then its officer to the agent list.
     // Retain these pairs even though they did not exist at populate time.
@@ -155,7 +159,20 @@ std::string World::moving() const {
             out(id,officer.look,officer.gone);
     }
     out(end);
-    return std::move(out.bytes);
+    // Insert the length-prefixed journeys at the same point in the archive
+    // as before. They can span millions of coordinates on a busy road.
+    std::function<std::string()> journeys;
+    if (w.commute) journeys=w.commute->capture_moving();
+    return [data=std::move(out.bytes),offset,journeys=std::move(journeys)] {
+        const auto routes=journeys ? journeys() : std::string{};
+        live::check(data.size()+sizeof(uint32_t)+routes.size()<=live::limit);
+        live::Writer result;
+        result.bytes.reserve(data.size()+sizeof(uint32_t)+routes.size());
+        result.bytes.append(data,0,offset);
+        result(routes);
+        result.bytes.append(data,offset);
+        return std::move(result.bytes);
+    };
 }
 
 bool World::restore_moving(const std::string& data,double game_minutes,double seconds) {

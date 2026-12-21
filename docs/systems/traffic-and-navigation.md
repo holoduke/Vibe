@@ -993,6 +993,8 @@ These offences set a minimum of one star. They keep an ongoing search active and
 
 ## Saving and resuming a world
 
+The game thread captures a consistent world at each autosave, including independent copies of the commuters' routes. One [background writer](../../src/engine/live_checkpoint.h) owns the captured data while it encodes the routes and live file, computes the checksum and replaces the backup and primary. An autosave that comes due during a write waits for a later frame. A manual save or shutdown waits for that write to finish before saving the latest state. After recovery from a backup, the writer preserves that backup until a new primary has been written successfully.
+
 In free roam, open the pause menu and select **Save World**. The host writes the player settings and finishes the pending town write. An ordinary shutdown does the same before the Windows fast exit. During play the player checkpoint runs every 60 seconds, and a dirty town is snapshotted asynchronously at roughly that interval. A road incident brings the next town snapshot forward to within three seconds of simulation time when the writer is available. The host also writes the live checkpoint on a normal settings save. The game clock advances on reopening according to elapsed wall time and the configured day length. A disabled day cycle or zero day length keeps the saved time. Moving the system clock backwards grants no extra time. A forward jump is limited to one year of real time and one year of game time.
 
 Keep the following files together when moving a world.

@@ -104,6 +104,7 @@ TEST_CASE("Coastal staff drive the baked approaches, walk to work and return to 
     REQUIRE(before.build(s,road,1.9f));
     before.populate(24,1);
     const auto saved=before.moving();
+    auto frozen=before.capture_moving();
 
     const auto plant=places::home().origin("power_station",glm::vec3(0));
     const auto track=places::home().origin("northbank",glm::vec3(0));
@@ -133,6 +134,8 @@ TEST_CASE("Coastal staff drive the baked approaches, walk to work and return to 
     constexpr int old_count=north_commute::original_drivers;
     before.populate(24,old_count);
     before.step(.1f,{}, {},8.f);
+    REQUIRE(frozen);
+    CHECK(frozen()==saved);
     npc::Commute fleet;
     REQUIRE(fleet.build(s,road,1.9f));
     fleet.populate(24,old_count+int(s.staff.size()));
