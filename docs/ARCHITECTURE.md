@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Jump landings](systems/animation.md#jump-landings) covers how running jumps over uneven ground stay upright and when a real drop triggers a brace.
+
 - 2026-12-21. [Window edges](systems/rendering.md#window-edges) covers refraction at window frames and the screen border, including the angled views at Shoreside.
 
 - 2026-12-21. [West Court football](systems/places.md#west-court-football) covers the two live matches, team decisions, player animation and multiplayer handoff.

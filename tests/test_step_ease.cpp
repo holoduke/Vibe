@@ -214,6 +214,69 @@ TEST_CASE("Traversal separates hard impacts, single steps and sustained climbs",
     CHECK(t.pose().move == Traverse::None);
 }
 
+TEST_CASE("Running jumps over a rock only brace for a drop below takeoff", "[traversal]") {
+    float gravity = 34.1f, lower = .55f;
+    bool twice = true, hard = false;
+    std::vector<tricol::Round> rocks;
+    SECTION("sprint double jump to a lower trail") {}
+    SECTION("double jump back to level ground at controller gravity") { gravity = 25.f; lower = 0.f; }
+    SECTION("one foot clips the rounded shoulder on landing") {
+        gravity = 25.f;
+        rocks.push_back({{.55f,-1,-8.95f}, {.55f,-.12f,-8.95f}, .62f});
+    }
+    SECTION("single jump down a bank") { twice = false; lower = 1.65f; }
+    SECTION("double jump off a cliff") { lower = 4.f; hard = true; }
+    const std::vector<collision::AABB> world{
+        {{-2,-1,-.65f},{2,0,3}},
+        {{-2,-1,-2.05f},{2,.48f,-1.55f}},
+        {{-2,-6,-20},{2,-lower,-.65f}}
+    };
+    for (float dt : {1.f/60, 1.f/120, 1.f/240}) {
+        CAPTURE(dt, gravity, lower);
+        game::Player p;
+        p.position = {0,game::Player::kHalfExtents.y,0};
+        p.velocity.z = -game::kPlayerMove.max_walk_speed * game::kSprintMult;
+        p.on_ground = true;
+        game::PlayerInput in{};
+        in.gravity = gravity;
+        in.sprint = true;
+        in.ay = 1;
+        bool boosted = false, fell = false, planned = false;
+        float surface = -lower;
+        for (int i=0; i*dt<2.f; ++i) {
+            const auto before = p.position;
+            const float vy = p.velocity.y;
+            const bool boost = twice && !boosted && i > 1 && vy <= 0;
+            // A third press during the fall has no impulse and cannot cancel it.
+            in.jump = i == 0 || boost || (boosted && before.y < game::Player::kHalfExtents.y - 2.5f);
+            game::update_player(p, in, world, dt);
+            if (boost) { REQUIRE(p.velocity.y > 0); boosted = true; }
+            const float feet = p.position.y - game::Player::kHalfExtents.y;
+            if (!rocks.empty() && p.velocity.y <= .5f &&
+                tricol::step_floor({}, rocks, p.position.x, p.position.z, feet+.45f, feet-.06f, .55f, surface)) {
+                p.position.y = surface + game::Player::kHalfExtents.y;
+                p.velocity.y = 0;
+                p.on_ground = true;
+            }
+            const auto d = p.position - before;
+            p.traversal.finish(p.on_ground, d.y, glm::length(glm::vec2(d.x,d.z)), vy, dt);
+            fell |= p.traversal.pose().move == game::Traverse::Fall;
+            if (p.on_ground) break;
+            planned |= p.traversal.allow_landing_plan();
+        }
+        REQUIRE(p.on_ground);
+        REQUIRE(p.position.z < -2.35f);
+        if (!rocks.empty()) REQUIRE(surface > 0);
+        REQUIRE(std::abs(p.position.y - game::Player::kHalfExtents.y - surface) < .01f);
+        REQUIRE(boosted == twice);
+        CHECK(fell == hard);
+        CHECK(planned == hard);
+        CHECK(p.traversal.allow_landing_plan());
+        CHECK(p.traversal.bracing() == hard);
+        CHECK((p.traversal.pose().move == game::Traverse::Recover) == hard);
+    }
+}
+
 TEST_CASE("Running slide carries momentum, respects walls and requires a fresh press", "[traversal]") {
     std::vector<collision::AABB> world{{{-10,-1,-50},{10,0,10}}};
     game::Player p;

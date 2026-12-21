@@ -19,10 +19,22 @@ struct Traversal {
     static constexpr float slide_time = .94f, recovery_time = 1.55f;
     float slide = 0, recovery = 0, step = 0, drop = 0, falling = 0;
     float climb = 0, cycle = 0, steep_time = 0, grade = 0;
-    bool crouch_held = false, right = false;
+    bool crouch_held = false, right = false, jumping = false;
 
     float uphill_speed() const { return 1.f - .67f * climb; }
     bool bracing() const { return recovery > .27f; }
+
+    // Called only for an accepted impulse. Keep the height gained on the
+    // first jump, even through the apex. A late air jump can arrest a fall.
+    void launch() {
+        jumping = true;
+        drop = std::min(drop, 0.f);
+        falling = climb = grade = steep_time = 0.f;
+    }
+
+    // A predicted impact can be fast even on a level double jump. Leave
+    // the regular jump pose in charge until there's a real drop.
+    bool allow_landing_plan() const { return !jumping || falling > 0.f; }
 
     void begin(bool crouch, bool grounded, float forward, bool jump, float dt) {
         if (!grounded || jump || recovery > 0) slide = 0;
@@ -36,15 +48,18 @@ struct Traversal {
 
     void finish(bool grounded, float dy, float distance, float vy, float dt) {
         if (distance > 1.f || std::abs(dy) > std::max(2.f, std::abs(vy)*dt + .25f)) { *this = {}; return; }
+        // Signed distance below takeoff, including the final floor correction.
+        // vy precedes the impulse and can still be negative on a double jump.
+        if (jumping) drop -= dy;
+        else if (grounded || vy < -1.f) drop += std::max(0.f, -dy);
+        else drop = 0.f;
         if (!grounded) {
             slide = step = recovery = 0;
-            if (vy > 0.f) drop = falling = 0;
-            else if (vy < -1.f) {
-                drop += std::max(0.f, -dy);
-                if (drop >= 2.4f) falling += dt;
-            } else drop = falling = 0;
+            if (drop >= 2.4f && vy < -1.f) falling += dt;
+            else falling = 0;
         } else {
-            if (drop + std::max(0.f,-dy) >= 3.2f && vy < -10.f) recovery = recovery_time;
+            if (drop >= 3.2f && vy < -10.f) recovery = recovery_time;
+            jumping = false;
             drop = falling = 0;
             if (dy > .21f && dy <= .51f && distance > .001f && step <= 0 && !recovery && !slide) {
                 step = .43f;

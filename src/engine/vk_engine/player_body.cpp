@@ -1054,7 +1054,8 @@ void VulkanEngine::update_player_body(float dt) {
             // in the air (a jump, a fall): where and how fast it will land (the ground there, by the controller's gravity)
             // (2026-12-13, "falls") only in a flight - the animator's (anim/airborne.h is_flight), not every frame the capsule is
             // off the ground: a step off a 50 cm edge asked for the landing of a 2 m fall, a deep knee bend held for a second
-            if (!in.grounded && in_flight && !in.swimming && !vp.active && !in.seated && !entering && !fly_mode_ && !hooked) {
+            if (!in.grounded && in_flight && player_.traversal.allow_landing_plan() &&
+                !in.swimming && !vp.active && !in.seated && !entering && !fly_mode_ && !hooked) {
                 const float g = std::max(1.0f, game_.gravity), vy = player_.velocity.y;
                 float tc = anim::time_to_contact(feet.y - anim_ground_height(feet.x, feet.z, feet.y), vy, g);
                 if (tc < 5.0f) {
