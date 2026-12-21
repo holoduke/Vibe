@@ -9,6 +9,7 @@
 #include "engine/crash_handler.h"
 #include "engine/vk_engine/state/streamline.h"
 #include "engine/vk_engine/state/plants_first_gpu.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/state/bloom.h"
 #include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/taau.h"
@@ -419,7 +420,30 @@ void VulkanEngine::init_vulkan() {
             mesh.meshShader = VK_TRUE;
         }
     }
+    // Inline ray queries use EXT micromaps without a new shader variant.
+    // Probe separately from the required ray tracing device features.
+    const char* forest_mode = std::getenv("VIBE_FOREST_OMM"); // VIBE_FOREST_OMM=0/1/2: classic / projected motion plus hardware leaf masks / motion alone.
+    const int mode = forest_mode ? std::atoi(forest_mode) : int(rt_.forest_omm);
+    forest_omm::enabled = mode == 1 || mode == 2;
+    forest_omm::hardware = forest_omm::built = false;
+    VkPhysicalDeviceOpacityMicromapFeaturesEXT omm{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT};
+    if (mode == 1 && vkb_phys.is_extension_present(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME)) {
+        VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        features.pNext = &omm;
+        vkGetPhysicalDeviceFeatures2(physical_device_, &features);
+        VkPhysicalDeviceOpacityMicromapPropertiesEXT limits{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_PROPERTIES_EXT};
+        VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        props.pNext = &limits;
+        vkGetPhysicalDeviceProperties2(physical_device_, &props);
+        forest_omm::hardware = omm.micromap && limits.maxOpacity4StateSubdivisionLevel >= forest_omm::level &&
+            vkb_phys.enable_extension_if_present(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+        omm = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT};
+        omm.micromap = VK_TRUE;
+    }
+    log::infof("[forest] %s", forest_omm::hardware ? "projected motion + hardware leaf micromaps" :
+        forest_omm::enabled ? "projected motion + shader cutouts" : "classic");
     vkb::DeviceBuilder dev_builder{ vkb_phys };
+    if (forest_omm::hardware) dev_builder.add_pNext(&omm);
     if (mesh.meshShader) dev_builder.add_pNext(&mesh);
     if (vrs_supported_) dev_builder.add_pNext(&vrs_feat);
     if (device_fault_supported_) dev_builder.add_pNext(&fault_feat);

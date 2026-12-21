@@ -35,6 +35,7 @@
 #include "../../../../shaders/veg_bounds.glsl"
 #include "engine/veg_root_lod.h"
 #include "engine/forest_depth.h"
+#include "leaf_micromaps.h"
 
 #include <algorithm>
 #include <chrono>
@@ -48,7 +49,7 @@
 
 namespace vibe {
 
-// The trees' and bushes' triangle budget (2026-12-01; veg_cull.comp lod2.x): at most this many triangles per
+// The trees' and bushes' triangle budget (2026-12-01; veg_cull.comp tri_budget): at most this many triangles per
 // pixel of a crown's disc on the screen. VIBE_VEG_TRI_PX=<n> (0: none - only the detail curve).
 static float veg_tri_budget() {
     static const float v = std::getenv("VIBE_VEG_TRI_PX") ? std::max(0.0f, float(std::atof(std::getenv("VIBE_VEG_TRI_PX")))) : 1.0f;
@@ -313,7 +314,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, VK_WHOLE_SIZE);
     veg_vis_buf_ = make_buffer(allocator_, sizeof(uint32_t) * veg_vis_capacity_, ssbo, false,
                                veg_vis_alloc_, nullptr);
-    veg_fade_buf_ = make_buffer(allocator_, sizeof(uint32_t) * veg_vis_capacity_, ssbo, false,
+    veg_fade_buf_ = make_buffer(allocator_, forest_omm::draw_bytes(veg_vis_capacity_, veg_count_), ssbo, false,
                                 veg_fade_alloc_, nullptr);
     create_veg_hiz();
     veg_ind_buf_ = make_buffer(allocator_, sizeof(VkDrawIndexedIndirectCommand) * veg_cmd_template_.size(),
@@ -629,6 +630,8 @@ bool VulkanEngine::veg_flat_cards_ready() const {
            veg_gbuf_pipeline_ && deferred_owns_lighting();
 }
 
+static float previous_wind = 0.f;
+
 void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     if (!veg_cull_pipeline_ || veg_count_ == 0) return;
     if (!veg_groups_async_) prepare_veg_groups(cmd);
@@ -640,16 +643,20 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
 
     const FrameView& fv = current_frame_view_;
     // (the depth pyramids, the camera-cut test and the occlusion mode: occlusion_begin, earlier this frame)
-    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; float tree_pixels; uint32_t flat_first; glm::uvec4 forest_cover; } pc{};
+    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz;
+             float tri_budget, wind_time; uint32_t flags; float altitude;
+             VkDeviceAddress groups; float tree_pixels; float prev_wind; glm::uvec4 forest_cover; } pc{};
     static_assert(offsetof(decltype(pc), groups) == 224 && offsetof(decltype(pc), tree_pixels) == 232 &&
-                  offsetof(decltype(pc), flat_first) == 236 && offsetof(decltype(pc), forest_cover) == 240 && sizeof(pc) == 256);
+                  offsetof(decltype(pc), prev_wind) == 236 && offsetof(decltype(pc), forest_cover) == 240 && sizeof(pc) == 256);
     const auto& group_slot = veg_group_slot_[frame_number_ % kFrameOverlap];
     if (veg_groups_ready_) pc.groups = group_slot.address + kVegDispatchOffset;
     // (veg_cull.comp: the trees' triangle budget; the hooks of engine/veg_lod.h; the camera's height
     //  as the streamed woods count it - veg_stream.cpp eye_h - for the trees' reach)
-    pc.lod2 = glm::vec4(veg_tri_budget(), float(veglod::hook_force_lod() + 1),
-                        float((veglod::hook_colours() ? 1 : 0) | (veglod::hook_no_fade() ? 2 : 0) | (veglod::hook_old_buckets() ? 4 : 0) | 8 | (veglod::hook_seven_buckets() ? 16 : 0) | (veglod::root_lod_enabled() ? 32 : 0)),      // (8: this program has veglod::kDrawBuckets = 9 ranges + the card - veg_cull.comp kLods)
-                        volcano::snags::eye_height(current_frame_view_.eye_pos,rt_.water_level));
+    pc.tri_budget = veg_tri_budget();
+    pc.altitude = volcano::snags::eye_height(fv.eye_pos, rt_.water_level);
+    pc.flags = (veglod::hook_colours() ? 1u : 0u) | (veglod::hook_no_fade() ? 2u : 0u) |
+               (veglod::hook_old_buckets() ? 4u : 0u) | 8u | (veglod::hook_seven_buckets() ? 16u : 0u) |
+               (veglod::root_lod_enabled() ? 32u : 0u) | (uint32_t(veglod::hook_force_lod() + 1) << 9);
     for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
     // Detail is chosen for the OUTPUT resolution (the upscaler reconstructs
     // to it), not the internal render resolution.
@@ -659,10 +666,14 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     pc.params = glm::vec4(float(regular), std::min(object_far_, rt_.tree_draw_distance), std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale(),
                           occl_mode_);
     pc.tree_pixels = veglod::tree_pixels(float(swapchain_extent_.height), fv.proj[1][1], pc.params.z, veglod::hook_no_fade());
-    pc.lod2.z += 128.f;  // ArchInfo includes the fitted plant bounds.
-    if (veg_flat_cards_ready()) {
-        pc.lod2.z += 64.f;
-        pc.flat_first = uint32_t(veg_arch_.size()) * kVegDrawLods;
+    pc.flags |= 128u;  // ArchInfo includes the fitted plant bounds.
+    if (veg_flat_cards_ready()) pc.flags |= 64u;
+    if (forest_omm::enabled) {
+        // Keep the 256-byte push range and the graphics-only scene UBO.
+        const float strength = glm::clamp(rt_.grass_wind * 12.5f, 0.f, 1.f);
+        pc.flags |= 256u | (uint32_t(strength * 65535.f + .5f) << 16);
+        pc.wind_time = anim_time_;
+        pc.prev_wind = prev_view_proj_valid_ ? previous_wind : anim_time_;
     }
     pc.prev_vp = veg_cull_prev_vp_;
     static const bool forest_lod = !std::getenv("VIBE_VEG_NO_FOREST_LOD"); // Use projected size alone even behind dense rows of trees.
@@ -723,7 +734,7 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                         const float keep = veglod::keep_number(v.rot_arch_phase.z, v.pos_scale.x, v.pos_scale.z);
                         float pres = tree ? veglod::tree_presence(keep, r / std::max(d, 0.1f) * pc.tree_pixels, d, far_m)
                                           : std::min(veglod::presence_size(keep, px0), veglod::presence_far(keep, d, far_m));
-                        pres = std::min(pres, veglod::presence_reach(veglod::decode_reach(v.rot_arch_phase.y), std::max(d, pc.lod2.w)));
+                        pres = std::min(pres, veglod::presence_reach(veglod::decode_reach(v.rot_arch_phase.y), std::max(d, pc.altitude)));
                         if (veglod::hook_no_fade()) pres = (px0 < 0.9f + 0.7f * keep || keep < veglod::smoothstep(0.8f * far_m, far_m, d)) ? 0.0f : 1.0f;
                         if (veglod::hide_steps(pres) < 32) {
                             float px = px0 * veglod::inst_dither(v.rot_arch_phase.z);
@@ -816,7 +827,7 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
     // A uniform branch keeps both passes on the same invariant position
     // path. The depth pass needs neither previous wind nor material colour.
     pc.model[1].w = depth_only ? 1.f : 0.f;
-    static float previous_wind = anim_time_;
+    pc.model[2].w = forest_omm::enabled ? 1.f : 0.f;
     pc.model[0].w = prev_view_proj_valid_ ? previous_wind : anim_time_;
     if (!depth_only) previous_wind = anim_time_;
     pc.emissive = grass_trail_window();                    // (veg.vert: low plants lean away from who walks through them)
@@ -887,8 +898,16 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
 // can show it (vegrt::winter_bank_wanted): built without a wait on the frame thread when winter comes -
 // one command buffer, one scratch buffer, the TLAS leaves its trees out until the fence has signalled -
 // and given back when it is over, freed once the frames that may still trace it are done.
+namespace forest_omm {
+static leaf_coverage::Bake masks;
+void prepare(const std::vector<unsigned char>& atlas, int width, int height) {
+    masks = leaf_coverage::bake(atlas, width, height, level);
+}
+} // namespace forest_omm
+
 namespace {
 struct VegBlasBuild {
+    forest_omm::LeafLink leaves{};
     size_t q = 0;
     VkAccelerationStructureGeometryKHR geoms[2]{};
     VkAccelerationStructureBuildRangeInfoKHR ranges[2]{};
@@ -899,6 +918,7 @@ struct VegBlasBuild {
 };
 struct DeadBlas { VkAccelerationStructureKHR as; VkBuffer buf; VmaAllocation alloc; uint64_t frame; uint64_t pending; };
 struct VegBankState {
+    forest_omm::ResidentMap resident{};
     bool winter = false;             // the winter bank is there (or being built)
     uint64_t winter_first = 0;       // the handle its build is pending under (mesh.h gpu_async_as_pending); 0: no shape needed one
     uint32_t gen = 0;                // a bank came or went
@@ -959,9 +979,23 @@ void VulkanEngine::build_veg_blas() {
     const uint32_t shared_families[2] = { graphics_queue_family_, compute_queue_family_ };
     const VkDeviceAddress vbo = buffer_device_address(device_, veg_mesh_.vertex_buffer);
     const VkDeviceAddress ibo = buffer_device_address(device_, veg_mesh_.index_buffer);
-    // One RT shape per mesh LOD, so the shape a shadow ray meets is the
-    // one that is drawn (see collect_veg_rt_instances).
+    // Each mesh LOD has a corresponding ray shape. The optional forest
+    // path substitutes a whole-tree proxy at the last level.
     static constexpr int kRtLod[kVegRtLevels] = { 0, 2, 4, 6 };      // (the built meshes' draw buckets: veg_lod.h bucket_of_level)
+    // Only the synchronous leafy bank consumes the map. All its builds and
+    // compaction copies finish before the temporary build inputs go away.
+    forest_omm::LeafMicromaps maps(device_, allocator_);
+    unsigned mapped_shapes = 0, crown_shapes = 0, replaced = 0;
+    if (first && forest_omm::hardware) {
+        uint32_t longest = 0;
+        for (const auto& r : veg_lod_ranges_)
+            if (r.card_start < r.index_count) longest = std::max(longest, (r.index_count - r.card_start) / 3u);
+        forest_omm::built = maps.build(forest_omm::masks, longest, graphics_queue_, graphics_queue_family_,
+                                         compute_queue_distinct_ ? compute_queue_family_ : graphics_queue_family_);
+        forest_omm::masks = {};
+        forest_omm::crowns = {};
+        if (!forest_omm::built) log::info("[forest] leaf masks unavailable, using shader cutouts");
+    }
     // What one bank is built from. (pGeometries is set by the caller: the list may still move.)
     auto collect = [&](bool winter, VkBuildAccelerationStructureFlagsKHR extra, uint64_t& skipped_cards) {
         std::vector<VegBlasBuild> out;
@@ -974,7 +1008,9 @@ void VulkanEngine::build_veg_blas() {
                 skipped_cards += (r.index_count - r.card_start) / 3;
                 if (r.card_start <= r.rt_start) continue;
             }
-            VegBlasBuild b;
+            // The reserved vector owns the pNext nodes and usage counts. At
+            // most one record per bank entry, so these addresses stay stable.
+            VegBlasBuild& b = out.emplace_back();
             b.q = q;
             VkAccelerationStructureGeometryTrianglesDataKHR tri{};
             tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
@@ -1012,12 +1048,22 @@ void VulkanEngine::build_veg_blas() {
             b.ranges[0].primitiveOffset = rt0 * 3u * uint32_t(sizeof(uint32_t));
             b.ranges[0].primitiveCount = b.prim_counts[0];
             b.ranges[1].primitiveCount = b.prim_counts[1];
+            if (ngeo == 2 && forest_omm::built) {
+                if (q % kVegRtLevels == kVegRtLevels-1 && maps.crown(b.leaves, b.geoms[0].geometry.triangles, a)) {
+                    // One whole-tree silhouette per axis. The ordinary LOD
+                    // hysteresis and TLAS slot continue to own the instance.
+                    ++crown_shapes;
+                    replaced += b.prim_counts[0] + b.prim_counts[1];
+                    ngeo = 1;
+                    b.ranges[0].primitiveOffset = 0;
+                    b.ranges[0].primitiveCount = b.prim_counts[0] = forest_omm::CrownBake::triangles;
+                } else if (maps.attach(b.leaves, b.geoms[1].geometry.triangles, r.card_cell, b.prim_counts[1])) ++mapped_shapes;
+            }
             b.bgi.geometryCount = ngeo;
             b.bgi.pGeometries = b.geoms;
             b.sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
             g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b.bgi, b.prim_counts, &b.sizes);
             b.bgi.pGeometries = nullptr;
-            out.push_back(b);
         }
         return out;
     };
@@ -1124,6 +1170,9 @@ void VulkanEngine::build_veg_blas() {
         }
         for (const VegBlasBuild& b : builds) veg_blas_[b.q].addr = as_device_address(device_, veg_blas_[b.q].as);
         ++S.gen;
+        maps.retain_if_needed(S.resident);
+        if (forest_omm::built) log::infof("[forest] %u leafy ray shapes, %u whole trees (%u -> %u distant triangles)",
+            mapped_shapes, crown_shapes, replaced, crown_shapes * forest_omm::CrownBake::triangles);
         log::infof("[veg] tree ray shapes: %zu structures, %.2f MiB as built, %.2f MiB kept after compaction",
                    builds.size(), double(bytes_built) / 1048576.0, double(bytes_kept) / 1048576.0);
     }
@@ -1187,6 +1236,8 @@ void VulkanEngine::destroy_vegetation() {
         if (B.buf) vmaDestroyBuffer(allocator_, B.buf, B.alloc);
     }
     veg_blas_.clear();
+    g_veg_bank.resident.release(device_, allocator_);
+    forest_omm::built = false;
     for (VkPipeline* p : { &veg_groups_pipeline_, &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_card_gbuf_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_,
                            &veg_flat_depth_pipeline_, &veg_flat_gbuf_pipeline_ })
         if (*p) { vkDestroyPipeline(device_, *p, nullptr); *p = VK_NULL_HANDLE; }

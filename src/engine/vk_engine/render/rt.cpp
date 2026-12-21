@@ -4,6 +4,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/state/veg_blas_bank.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/render/tlas_parts.h"
@@ -454,6 +455,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                     vradius[slot] = r;
                 }
                 inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+                // Near leaves keep filtered alpha and coloured transmission.
+                // The distant two LODs resolve coverage during traversal.
+                if (forest_omm::built && !winter && lvl >= 2 && shape.card_start < shape.index_count)
+                    inst.flags |= VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT_EXT;
                 inst.accelerationStructureReference = veg_blas_[bq].addr;
                 // Branch-only geometry has no alpha candidates or atlas cell.
                 if (!winter && shape.card_start != 0xFFFFFFFFu)

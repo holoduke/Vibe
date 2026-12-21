@@ -143,6 +143,10 @@ the far turf fades in from 58.5 m using the same smooth curve as the near turf f
   medians of the final five GPU timing samples was 8.40 ms before and 8.42 ms after.
   The turf draw averaged 1.17 and 1.22 ms. These measurements cover the tested views only.
 
+## Forest micromaps and motion
+
+The optional [second forest renderer](forest-micromaps.md) shares this placement, culling and streaming path. It adds hardware leaf cutouts, distant ray silhouettes and motion detail selection.
+
 ## Forest mesh culling
 
 The sphere test still handles most plants. When the sphere crosses a view plane,

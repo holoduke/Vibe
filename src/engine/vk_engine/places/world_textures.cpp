@@ -4,6 +4,8 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/forest_canopy.h"
+#include "engine/forest_proxy.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/startup_cache.h"
 #include "engine/startup_jobs.h"
 #include "engine/vk_engine/internal.h"
@@ -854,9 +856,12 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
         }
         r.w = w; r.h = h;
     }
+    // The full leaf job runs after device selection. Its future is joined before init_rt.
+    if (arch && forest_omm::hardware) forest_omm::prepare(r.wide, r.w, r.h);
     if (arch && !arch->empty()) {
         const auto t0 = std::chrono::steady_clock::now();
         r.ia = bake_veg_impostors(*arch, r.wide.empty() ? nullptr : r.wide.data(), r.w, r.h);
+        if (forest_omm::hardware) forest_omm::prepare_crowns(*arch, r.ia);
         canopy::prepare_for_filtering(r.ia.w, r.ia.h, r.ia.color, r.ia.normal);
         r.bake_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }

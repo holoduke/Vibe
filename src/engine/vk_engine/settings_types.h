@@ -963,6 +963,7 @@ struct RtSettings {
         bool  async_faces = false;
         bool  async_vegetation = false;
         bool  mesh_patches = false;
+        bool  forest_omm = false;
         bool  fp16_effects = false;
 
         // Quality preset selector. -1 = custom (sliders won the last edit);

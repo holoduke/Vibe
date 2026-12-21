@@ -4,6 +4,9 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/veg_lod.h"
+#include "engine/leaf_coverage.h"
+#include "engine/forest_proxy.h"
+#include "../shaders/forest_motion.glsl"
 #include "engine/tree_shadow.h"
 #include "engine/forest_canopy.h"
 #include "engine/forest_depth.h"
@@ -18,6 +21,115 @@
 
 using namespace vibe;
 using Catch::Approx;
+
+TEST_CASE("leaf micromaps share the ray shader's atlas layout and triangle parity", "[veglod]") {
+    namespace lc = vibe::leaf_coverage;
+    constexpr int tile = 128, w = tile * 4, h = tile * 2;
+    std::vector<uint8_t> pixels(w * h * 4);
+    // Cell 5 is the top-right tile. Opaque below the atlas diagonal,
+    // i.e. (u > v) in the leaf card's up-facing texture coordinates.
+    for (int y=0; y<tile; ++y)
+        for (int x=0; x<tile; ++x)
+            if (x + y >= tile) pixels[4 * (y*w + 3*tile + x) + 3] = 255;
+    constexpr unsigned level = 5, n = 1u << (2*level);
+    const auto mask = lc::bake(pixels,w,h,level);
+    REQUIRE(mask.stride() == n/4);
+    unsigned even=0, odd=0, clear=0;
+    for (unsigned i=0; i<n; ++i) {
+        even += mask.state(10,i) == lc::test_hit;
+        odd += mask.state(11,i) == lc::test_hit;
+        clear += mask.state(11,i) == lc::clear;
+    }
+    REQUIRE(even > n * 95 / 100);
+    REQUIRE(odd < n * 5 / 100);
+    REQUIRE(clear > n * 70 / 100);
+    REQUIRE(clear + odd < n); // the near shader still samples the uncertain edge
+    REQUIRE(mask.covered == even + odd);
+    REQUIRE(mask.holes == 14*n + clear);
+    REQUIRE(lc::bake({},w,h,level).bytes.empty());
+    REQUIRE(lc::bake(pixels,w-1,h,level).bytes.empty());
+    REQUIRE(lc::bake(pixels,w,h,31).bytes.empty());
+}
+
+TEST_CASE("micromap winding covers each side of the leaf and preserves faint edge tests", "[veglod]") {
+    namespace lc = vibe::leaf_coverage;
+    constexpr int tile=64, w=tile*4, h=tile*2;
+    std::vector<uint8_t> rgba(w*h*4, 0);
+    // Each tile has a different width. Count both triangular halves to
+    // verify the tile order as well as binary coverage.
+    for (int y=0; y<h; ++y) {
+        for (int x=0; x<w; ++x) {
+            int id = (x/tile/2)*4 + (y/tile)*2 + ((x/tile)&1);
+            rgba[(y*w+x)*4+3] = x%tile < (id+1)*8 ? 255 : 0;
+        }
+    }
+    constexpr unsigned level=4, n = 1u << (2*level);
+    const auto mask = lc::bake(rgba,w,h,level);
+    for (unsigned k=0; k<lc::cells; ++k) {
+        unsigned hits=0;
+        for (unsigned i=0; i<n; ++i)
+            for (unsigned side=0; side<2; ++side)
+                hits += mask.state(k*2+side,i) == lc::test_hit;
+        REQUIRE(hits == (k+1) * 2*n/8);
+    }
+    std::fill(rgba.begin(),rgba.end(),1);
+    auto faint = lc::bake(rgba,w,h,level);
+    REQUIRE(faint.holes == 0);
+    REQUIRE(faint.covered == 0);
+    REQUIRE(faint.state(15,n-1) == lc::test_miss);
+}
+
+TEST_CASE("a distant tree maps the upper-right part of a view onto its first triangle", "[veglod]") {
+    constexpr unsigned tile=16, pitch=32, level=4, count=1u<<(2*level);
+    std::vector<uint8_t> pixels(4*tile*pitch);
+    // Deliberately offset the input inside a wider atlas.
+    uint8_t* src = pixels.data()+tile*4;
+    for (unsigned y=0; y<tile; ++y)
+        for (unsigned x=tile/2; x<tile; ++x)
+            src[(y*pitch+x)*4+3] = y<tile/2 ? 255 : 0;
+    forest_omm::CrownBake tree;
+    for (int i=0; i<3; ++i)
+        REQUIRE(tree.add_view({0,5,0},{2,0,0},{0,5,0},src,pitch,tile,level,0));
+    REQUIRE(tree.positions.size()==18);
+    CHECK(tree.positions[0]==glm::vec3(-2,10,0));
+    CHECK(tree.positions[2]==glm::vec3(2,0,0));
+    CHECK(tree.positions[5]==glm::vec3(-2,0,0));
+    REQUIRE(tree.bytes.size()==6*count/4);
+    unsigned hits = 0;
+    for (unsigned i=0; i<6*count; ++i) {
+        const unsigned state = (tree.bytes[i/4] >> (2*(i%4))) & 3u;
+        if (state) {
+            REQUIRE(state == 1u);
+            REQUIRE((i/count)%2 == 0);
+            ++hits;
+        }
+    }
+    REQUIRE(hits==6*count/4);
+    unsigned half = 0;
+    for (unsigned i=0; i<4096; ++i) half += forest_omm::CrownBake::occupied(128,i);
+    CHECK(half > 1900);
+    CHECK(half < 2200);
+}
+
+TEST_CASE("projected plant motion keeps the wind field and resolves branches beyond leaf flutter", "[veglod]") {
+    using veg_motion::forest_motion;
+    CHECK(forest_motion(74,10,160,0,true) == 1.f);
+    CHECK(forest_motion(48,1,160,0,false) == 1.f);
+    CHECK(forest_motion(160,10,430,1,true) == 0.f);
+    CHECK(forest_motion(160,10,430,1,false) > 0.f);
+    CHECK(forest_motion(160,10,1600,1,true) == 1.f);
+    CHECK(forest_motion(160,10,1600,.05f,true) == 0.f);
+    for (bool leaf : {true,false}) {
+        float last = 1.f;
+        for (int m=0; m<256; ++m) {
+            float now = forest_motion(float(m),12,430,.4f,leaf);
+            REQUIRE(now >= 0.f);
+            REQUIRE(now <= last);
+            REQUIRE(last-now < .11f);
+            last = now;
+        }
+    }
+}
 
 TEST_CASE("forest edge tests cover leaning trees, expanding leaves and roots on a bank", "[veglod]") {
     using namespace vibe::veglod;

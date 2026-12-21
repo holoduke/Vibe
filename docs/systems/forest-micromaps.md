@@ -1,0 +1,59 @@
+# Forest micromaps and motion
+
+## Selecting a forest renderer
+
+In Graphics, open **GPU experiments (restart required)**, enable **Forest motion LOD and leaf micromaps**, then restart. The saved setting is `forest_omm = 1`. Existing profiles use classic rendering. A change waits for the next launch so all foliage buffers, the ray structures and the device features agree.
+
+For comparison use `VIBE_FOREST_OMM` at launch. This overrides only the current run.
+
+| Value | Wind and motion | Ray geometry |
+| --- | --- | --- |
+| 0 | Classic | Original tree meshes with shader alpha tests |
+| 1 | Cached per visible plant, with distance and wind dependent detail | Hardware masks and whole-tree proxies on capable devices |
+| 2 | Same as 1 | Original ray path, also the fallback for 1 |
+
+Check `[forest]` in the game log for the selected mode and the actual number of masked shapes. The hardware path needs `VK_EXT_opacity_micromap`, the micromap feature and four-state subdivision level 7. A missing feature, invalid atlas, unavailable entry point or failed optional buffer allocation leaves the ordinary ray shapes in use. The setting is independent of the graphics preset and subgroup voting.
+
+## Implementation plan and result
+
+1. **Keep one procedural world.** Both modes consume the same archetypes, painted home zones, river shrubs, streamed slots, destruction flags and winter bank. The existing raster draws, collision and terrain masks stay in place. Zone repaint and initial setup both size the motion buffer to include streaming capacity.
+2. **Bake once per species tile.** The [leaf worker](../../src/engine/vk_engine/places/world_textures.cpp) uses the combined 4 by 2 sheet, including the second-sheet fallback. The [coverage baker](../../src/engine/leaf_coverage.h) uses the [OMMLOD indexing functions](../../third_party/ommlod/micro_index.h) and the two triangle parameterizations of [the ray shader](../../shaders/leaf_rt.glsl). Vibe already stores the twig projection as a textured card. This path converts that projection directly to coverage and retains Vibe's shading. It does not import the sample's asset library or its mesh simplifier.
+3. **Choose the ray representation.** Each tile supplies two masks to a single shared [Vulkan micromap](../../src/engine/vk_engine/nature/leaf_micromaps.h). The geometry selects the tile with a base triangle and a repeating pair of indices. An area sum over occupied blocks rules out fully empty regions with a filter margin. At levels 0 and 1 the remaining candidates still evaluate the filtered texture and any coloured transmission. At levels 2 and 3 hardware resolves the two unknown states as binary misses or hits using estimated mip-2 coverage. Faint edges and distant light transmission can therefore differ.
+4. **Reduce distant geometry.** The final ray level for eligible outdoor trees uses three crossed views from the existing 64-view [tree bake](../../src/engine/vk_engine/nature/veg_impostor.cpp). Each has two triangles. Their planes use the original bake axes, centre and radius. [Fixed stochastic coverage](../../src/engine/forest_proxy.h) keeps partial texels stable as the camera moves. Invalid views fall back to ordinary meshes. Dead trees, planters and shrubs keep their mesh shapes. The winter bank for bare branches never consumes a map. Existing level hysteresis, instance masks, transformations, and shadow fade still apply.
+5. **Share motion across passes.** The [GPU culler](../../shaders/veg_cull.comp) evaluates gusts for both animation clocks once per surviving moving plant. One packed word at the end of the fade buffer carries both strengths and the two [projected motion weights](../../shaders/forest_motion.glsl). The depth and colour passes read the same word, including during LOD overlap. Inside the local wind field both weights stay at full detail. Outside it the estimated displacement fades from full at one pixel to zero at 0.42 pixels, independently for leaf tumble and branch swing. Crown lean, nearby trampling and the original wind cutoff still apply. The leaf and branch weights use a stable gust envelope to avoid switching detail with every gust.
+6. **Compare both implementations.** Build with `bash tools/dev/bld.sh vfwalk --tests=veglod`. Test with the same camera and settings in the same build. The standard quick run uses `--tests`. Validation and timing runs are separate. The profiling query for the early plant pass now finishes before that render pass ends.
+
+The CPU atlas work runs before filtering and is joined before ray setup. The temporary input, index and scratch buffers live through all initial builds and copies. If the driver requires resident micromap data, the bank holds it until its last referencing structure is gone. Uploaded masks and tree geometry scale with the number of models. The extra motion buffer costs four bytes per placement slot.
+
+## Measurements on 21 December 2026
+
+Two ground-level views on the same RTX 4080 at 1280 × 720, summer at 14:00, render scale 1, frame generation off, yaw 0 and pitch −0.05. Each launch used 640 requested frames and the same settings, without validation or primitive counters. The table uses the median of the final six GPU samples for each view. Draw adds `d_veg` to `w_veg` before taking the median. Total is the `gpu-passes` sum across the frame. It includes other work and can vary with load.
+
+| Camera X, Z | Mode | Draw, ms | Deferred lighting, ms | Total, ms |
+| --- | --- | ---: | ---: | ---: |
+| −120, −95 | Classic | 1.20 | 1.570 | 10.405 |
+| −120, −95 | Motion and masks | 1.18 | 1.535 | 10.180 |
+| 139.4, −3.2 | Classic | 1.32 | 1.375 | 9.515 |
+| 139.4, −3.2 | Motion and masks | 1.31 | 1.300 | 9.225 |
+
+These views took 2.2% and 3.0% less GPU time respectively. One additional ground-level comparison using the motion-only override showed little change. The forest stays opt-in. Repeat on other hardware and at higher resolutions before considering a default change.
+
+The game reported 227,870 placements including streaming slots. The 16 shared leaf masks ruled out 132,494 of 262,144 microtriangles before shader testing. Another 186 masks covered 31 whole-tree variants whose last ray level previously contained 42,607 triangles in total. These counts refer to the reusable model set. There were 169 other masked shapes. The 280 tree ray structures used 75.55 MiB before compaction and 41.21 MiB after it on classic. The alternative used 93.28 MiB and 36.22 MiB respectively, plus a resident 831,744-byte map and about 0.87 MiB for motion. Startup needs additional headroom.
+
+### Repeat the checks
+
+Use a normal test profile with frame generation off and render scale 1. Set the player X and Z as above and use the same yaw and pitch. Run each camera twice with the two settings, reversing the order on the second camera. For example, with a matching `build/trshot/forest.cfg` run `bash tools/dev/run.sh forest 640 BUILD=vfwalk VIBE_TEST_HIDE=1 VIBE_TEST_GROUND=1 VIBE_SHOT_NO_BODY=1 VIBE_SHOT_NO_HUD=1 VIBE_FOREST_OMM=1`. Preserve the log before changing the final value to 0.
+
+For image checks set `VIBE_TEST_ANIM_TIME=10`, omit the ground hook and hold the eye fixed. Use `vibe_texpack --compare-shots` on the two screenshots. The canopy view at (−120, 60, −95) with pitch −0.15 returned a mean absolute RGB difference of 0.605 on the 0–255 scale. At (139.4, 38.287, −3.2) with pitch −0.05 it was 1.076. The fractions of pixels with any channel changing by more than 16 levels were 0.104% and 0.755% respectively. The comparisons include temporal rendering noise.
+
+A saved-setting run at the volcano had 38,838 live plants from 2,899 streamed cells. Synchronization validation covered the summer-to-winter transition and a separate winter run with ordinary atomics and plant counting. Both completed without validation errors. The test machine's Vulkan loader also logged an unrelated missing overlay manifest. The portable mode was forced on this GPU. Other vendors, live painting and a long-distance traversal still need field testing.
+
+## Scope and next experiments
+
+This implements a subset of the [forest demo](https://github.com/NVIDIA-RTX/Whitepapers/tree/main/blogs_demos/forest_blog) in the existing hybrid renderer. The reference [Vulkan implementation](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/IMPLEMENTATION_NOTES.md) and [OMMLOD notes](https://github.com/nvpro-samples/vk_forest_ray_tracing/blob/main/libs/ommlod/INTEGRATION_NOTES.md) informed the build. The [HPG presentation](https://highperformancegraphics.org/2026/_assets/slides/Dietger_slides.pdf) describes the error-based motion model. The [paper](https://dl.acm.org/doi/10.1145/3820021) required access unavailable here. The authors' slides and sample source were used for the technical details.
+
+- Evaluate per-branch ray transforms and shared [geometry clusters](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_cluster_acceleration_structure.html) if moving crown shadows warrant the extra scene updates. Current wind deforms raster geometry. Ray shapes use rest poses.
+- Measure the cost of the scene build before grouping distant trees or moving to a [partitioned scene](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_partitioned_acceleration_structure.html). The existing top-level structure includes moving people, vehicles and buildings. A partition backend must preserve their masks, identity, updates, winter changes and streamed destruction. The [other renderer](https://github.com/nvpro-samples/dx12_forest_ray_tracing) and [partition API overview](https://devblogs.microsoft.com/directx/clas-ptlas-preview/) provide comparison points.
+- Evaluate distant ground-cover stamps separately with [adaptive tessellation](https://github.com/nvpro-samples/vk_tessellated_clusters). Vibe already uses its own terrain ray marcher and distant canopy shading. No terrain replacement, full path tracer or imported demo level is part of this option.
+
+See [ray traversal](https://docs.vulkan.org/spec/latest/chapters/raytraversal.html) for the four-state and binary rules and [micromap build sizes](https://docs.vulkan.org/refpages/latest/refpages/source/VkMicromapBuildSizesInfoEXT.html) for storage lifetime.

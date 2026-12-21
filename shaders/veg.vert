@@ -250,7 +250,8 @@ void main() {
         vec3 n0 = N;
         vec2 clocks = vec2(scene.grass_rm_params.z, pc.model[0].w);
         veg_wind(wp, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, clocks,
-                 pc.emissive, !depth_only && clocks.x != clocks.y, n0, wp_prev);
+                 pc.emissive, !depth_only && clocks.x != clocks.y,
+                 pc.model[2].w > .5 && species.w < 2.5, ve & 0x0FFFFFFFu, n0, wp_prev);
         if (!depth_only && lf && outdoor_tree) {
             // Bow each spray out from its attachment. Keep the larger crown
             // shape underneath and flatten the curl as the mesh thins.

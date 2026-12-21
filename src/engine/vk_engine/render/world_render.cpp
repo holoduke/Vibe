@@ -972,6 +972,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     };
     if (plants_first::g_phase == plants_first::kPlantsOnly) {
         draw_small_plants();
+        prims::prim_stop(cmd);  // the last plant query belongs to this rendering pass
         prof_mark(cmd, "w_scatter");
         return;
     }

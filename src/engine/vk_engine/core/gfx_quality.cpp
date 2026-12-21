@@ -343,6 +343,8 @@ void VulkanEngine::gfx_quality_ui() {
             ImGui::Checkbox("Async face animation", &rt_.async_faces);
             ImGui::Checkbox("Async vegetation groups", &rt_.async_vegetation);
             ImGui::Checkbox("Mesh shaders for terrain depth", &rt_.mesh_patches);
+            ImGui::Checkbox("Forest motion LOD and leaf micromaps", &rt_.forest_omm);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Simplify distant wind motion and trace leaf cutouts in hardware on supported GPUs.");
             ImGui::Checkbox("FP16 lighting and clouds", &rt_.fp16_effects);
             ImGui::TreePop();
         }
