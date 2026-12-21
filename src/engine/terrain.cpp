@@ -1,5 +1,6 @@
 #include "engine/startup_cache.h"
 #include "engine/terrain.h"
+#include "engine/terrain_noise.h"
 #include "engine/river_table.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -61,48 +62,14 @@ float Heightmap::sample_world(float x, float z) const {
 // few cm of grass / physics offset is invisible.
 namespace {
 
-inline glm::vec3 rm_fract(glm::vec3 v) { return v - glm::floor(v); }
-inline float     rm_fract1(float v)    { return v - std::floor(v); }
-
-// hash21 — exactly mirrors the shader's hash function.
-inline float rm_hash21(glm::vec2 p) {
-    glm::vec3 p3 = rm_fract(glm::vec3(p.x, p.y, p.x) * 0.1031f);
-    p3 += glm::dot(p3, glm::vec3(p3.y, p3.z, p3.x) + 19.19f);
-    return rm_fract1((p3.x + p3.y) * p3.z);
-}
-
-inline float rm_noised(glm::vec2 p, glm::vec2& deriv) {
-    glm::vec2 i = glm::floor(p);
-    glm::vec2 f = p - i;
-    // Hermite cubic — MUST stay byte-identical in meaning to
-    // terrain_raymarch.frag / grass_raymarch.frag noised(). This is
-    // the CPU FBM that bakes the physics heightfield + grass baseline;
-    // if it diverges from the shader the collision surface no longer
-    // matches the visible terrain. (Reverted quintic experiment.)
-    glm::vec2 u  = f * f * (3.0f - 2.0f * f);
-    glm::vec2 du = 6.0f * f * (1.0f - f);
-    float a = rm_hash21(i + glm::vec2(0, 0));
-    float b = rm_hash21(i + glm::vec2(1, 0));
-    float c = rm_hash21(i + glm::vec2(0, 1));
-    float d = rm_hash21(i + glm::vec2(1, 1));
-    float val = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
-    deriv = du * (glm::vec2(b - a, c - a) +
-                  (a - b - c + d) * glm::vec2(u.y, u.x));
-    return val;
-}
+using terrain_noise::rm_hash21;
+using terrain_noise::rm_noised;
+using terrain_noise::rm_rotate;
 
 constexpr float kRmTerrainScale  = 0.003f;
 constexpr float kRmTerrainHeight = 120.0f;
 constexpr float kRmPlateauBlend  = 20.0f;   // matches shader/world plateau_blend
 
-// Mirror of shader m2 = mat2(0.8, -0.6, 0.6, 0.8). GLSL is column-major;
-// applying m * p = (col0*p.x + col1*p.y) gives:
-//   x' =  0.8*p.x + 0.6*p.y
-//   y' = -0.6*p.x + 0.8*p.y
-inline glm::vec2 rm_rotate(glm::vec2 p) {
-    return glm::vec2(0.8f * p.x + 0.6f * p.y,
-                     -0.6f * p.x + 0.8f * p.y);
-}
 
 // ---- The world map: the CPU's copy of shaders/world_map.glsl -----------------------------
 // Keep in step with that file line for line (the collision surface out there is this).
@@ -307,8 +274,10 @@ inline float height_land(float a, glm::vec2 wp, float wl) {
     float h = a * 120.0f;
     float w = sstep(1450.0f, 1900.0f, glm::length(wp));
     if (w <= 0.0f) return h;
+    const auto mountain=volcano::sample(wp.x,wp.y);
+    if (mountain.weight>=1.f) return mountain.height;
     const float rng = ranges(wp * 0.001f);
-    return volcano::sample(wp.x, wp.y).ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl));
+    return mountain.ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl));
 }
 // The globe part (shaders/world_map.glsl wm_*_globe: keep in step). hp: home coordinates (m),
 // G: the point on the sphere.

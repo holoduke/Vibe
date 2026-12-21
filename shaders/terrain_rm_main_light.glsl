@@ -334,7 +334,7 @@
         g_mat_nm_ok = true;
     }
 #endif
-    mate = getMaterial(pos, nor);
+    mate = getMaterial(pos, nor, summerKeep);
     g_mat_nm_ok = false;
     // (under the summer snow the scan's tint gives way: laid from above and along the wall it streaked the snow down
     //  a slope and spotted it with the rock's dark - the snow lies over what the scan shows)
@@ -567,6 +567,9 @@
             mate = mix(mate, turfc, turf * 0.85);
         }
     }
+    // Tint the scanned ground before covering it with the same clods,
+    // cracks, loose stones and contact shadows as the rest of the island.
+    if (brunaLand.z > 0. && hw_pave < .1) brunaGround(pos,t,brunaLand,rm_det_tint,mate,nor);
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
     // (the open ground close up - terrain_rm_ground_relief.glsl: the floor's light and dark and the bare features'
     //  colour. After the wider world's turf colour above, which stood over all of it beyond the home tile. The hue
@@ -723,7 +726,7 @@
     // pale ones), darker round its rim where it sits in the soil.
     float peb_cover = 0.0;
     if (t < 26.0) {
-        float pw = (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - plateauWeight(pos.xz)) * (1.0 - bed_sub);   // the bed has its own stones
+        float pw = brunaLoose * (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - plateauWeight(pos.xz)) * (1.0 - bed_sub);   // the bed has its own stones
         if (pw > 0.01 && peb0_h > 0.0) {
             float id = peb0_id, k = peb0_k;
             // Brightness relative to the soil they lie on (the ground palette
@@ -974,7 +977,6 @@
         vec3 lawn = mix(vec3(0.055, 0.105, 0.029), vec3(0.112, 0.157, 0.047), clump);
         mate = mix(mate, lawn * (1.0 + 0.16 * stripe + 0.36 * blade), 0.87 * turf);
     }
-    if (hw_pave < .1) brunaGround(pos,t,mate,nor);
     // Winter: snow lies on the road in patches (thicker toward the verges),
     // and feet leave prints in the snow - pressed in, with depth: the print
     // is looked up where the line of sight meets its floor (parallax), its
@@ -1017,7 +1019,7 @@
     }   // (!rm_baked: opened in terrain_rm_main_ground.glsl)
 #if !defined(VIBE_BAKE)
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_MARCH_ONLY)
-    if (GND_LAYERS && t < 120. && !water_only && hw_pave < .1 && g_snow < .3 &&
+    if (GND_LAYERS && t > 12. && t < 120. && !water_only && hw_pave < .1 && g_snow < .3 &&
         pos.y > 68. && !rm_far_chart() && distance(pos.xz,brunaCentre) < 3300. && !RMDBG(1)) {
         vec3 gm;
         if (!rm_baked || !rm_bake_macro_n(pos,t,gm)) gm = nor;

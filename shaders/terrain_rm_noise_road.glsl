@@ -291,11 +291,15 @@ float rm_world_h(float a, vec2 wp) {
 #if !defined(VIBE_GROUND)
         uint hydro=hydro_mask(wp);
 #endif
-        float h = a * 120.0;
-        float w = smoothstep(1450.0, 1900.0, length(wp));     // (as wm_height_land: home's own formula within)
-        if (w > 0.0) { vec2 vr = rm_world_vr(wp); h = wm_height_core(h, a, w, vr.y, vr.x, RM_WATER_LEVEL); }
         vec3 cone = brunaField(wp);
-        h = mix(h,cone.x,cone.z);
+        float h = a * 120.0;
+        // The cone fully owns the interior. Only its feathered edge needs
+        // both sets of heights (including the world map's cache reads).
+        if (cone.z < 1.) {
+            float w = smoothstep(1450.0, 1900.0, length(wp));
+            if (w > 0.0) { vec2 vr = rm_world_vr(wp); h = wm_height_core(h, a, w, vr.y, vr.x, RM_WATER_LEVEL); }
+        }
+        if (cone.z > 0.) h = mix(h,brunaHeight(wp,cone),cone.z);
 #ifdef HSKIP
         // (1 the ground shapes, 2 the river, 3 the streams, 4 the roads, 5 all four: left out - never by an early return;
         //  6: the roads worked out in full far from them, as before 2026-12-10)

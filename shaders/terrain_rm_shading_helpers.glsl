@@ -598,7 +598,7 @@ float rm_band(float h_under, float h_over, float w) {
     if (g_mat_h < 0.0 || g_mat_hk <= 0.0 || w <= 0.001 || w >= 0.999) return w;
     return mix(w, rm_height_blend(h_under, h_over, w), g_mat_hk);
 }
-vec3 getMaterial(vec3 pos, vec3 nor) {
+vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // Profiling (VIBE_RM_SKIP bit 4194304, with 1, 2 and 512): the ground without its material -
     // one colour, no road, no highway surface. What is left is the light; the difference is the
     // most a baked ground texture could save.
@@ -650,7 +650,7 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
     //  the face turned north had the line up to 30 m lower than the face turned south, inside a 20 m band: snow on
     //  one side of each bump, green on the other - flecks from any distance. Now both ask the landscape's own normal
     //  at about 6 m (g_mat_nm: terrain_rm_main_light.glsl, before this call); the pixel's normal still shades it.)
-    float snowMask = smoothstep(snow_line, snow_line + kSnowBand, h)
+    float snowMask = summerKeep * smoothstep(snow_line, snow_line + kSnowBand, h)
                    * smoothstep(0.3, 0.7, nor_snow.y);
     if (snowMask > 0.001) snowMask *= stream_snow_clear(pos.xz) * sand_snow_keep(pos.xz);     // (none in the dry white sandstone country, thinning out in patches round it: sandstone_region.glsl)
     g_mat_snow = snowMask;

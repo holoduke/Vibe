@@ -24,6 +24,7 @@
 #include "engine/globe.h"
 #include "engine/region_tile.h"
 #include "engine/volcano.h"
+#include "engine/bruna_relief.h"
 #include "engine/bruna_flows.h"
 #include "engine/sector.h"
 #include "engine/terrain.h"
@@ -142,7 +143,7 @@ void VulkanEngine::init_regions() {
     w[1].pImageInfo = &ii;
     vkUpdateDescriptorSets(device_, 2, w, 0, nullptr);
 
-    const auto& land = volcano::textures();
+    const auto land = volcano::relief::field_for_upload();
     const uint8_t empty_texel[] = {0,0,255,0};
     if (land.empty()) log::warnf("[terrain] bruna.vgeo missing or damaged; using original ground");
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
@@ -150,18 +151,18 @@ void VulkanEngine::init_regions() {
     si.addressModeU = si.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     si.maxLod = 12;
     vk_check(vkCreateSampler(device_, &si, nullptr, &S.volcano_sampler), "volcano terrain sampler");
-    auto upload = [&](Texture2D& tex, uint32_t slot, int n, const std::vector<uint8_t>& pixels, const char* name) {
-        if (pixels.empty()) n = 1;
+    auto upload = [&](Texture2D& tex, uint32_t slot, int width, int height, const std::vector<uint8_t>& pixels, const char* name) {
+        if (pixels.empty()) width=height=1;
         tex = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
-            pixels.empty() ? empty_texel : pixels.data(), n,n,VK_FORMAT_R8G8B8A8_UNORM, name, false);
+            pixels.empty() ? empty_texel : pixels.data(), width,height,VK_FORMAT_R8G8B8A8_UNORM, name, false);
         VkDescriptorImageInfo image{S.volcano_sampler,tex.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         auto write = w[1];
         write.dstBinding = slot;
         write.pImageInfo = &image;
         vkUpdateDescriptorSets(device_,1,&write,0,nullptr);
     };
-    upload(S.volcano_field,81,volcano::side,land,"Bruna height and road");
-    upload(S.volcano_crust,82,volcano::tile,volcano::cold::crust_for_upload(),"Basalt clinker");
+    upload(S.volcano_field,81,volcano::side,volcano::relief::brunaRows,land,"Bruna height, road and relief");
+    upload(S.volcano_crust,82,volcano::tile,volcano::tile,volcano::cold::crust_for_upload(),"Basalt clinker");
     log::infof("[regions] height tiles: %d slots of %d x %d (%.1f MB), folders %s, %s%s", region::kSlots, kN, kN,
                double(kTileBytes) * region::kSlots / (1024.0 * 1024.0), S.store.local_dir.c_str(), S.store.cache_dir.c_str(), S.off ? " - OFF" : "");
 }

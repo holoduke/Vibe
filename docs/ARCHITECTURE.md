@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Mount Bruna ground detail](systems/terrain.md#mount-bruna-ground-detail) describes the island erosion layers, ground contact and the materials on the bare slopes.
+
 - 2026-12-21. [World autosaves](systems/traffic-and-navigation.md#saving-and-resuming-a-world) move the live snapshot checksum, backup and disk write off the frame thread.
 
 - 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers switching between Classic and Enhanced, saved options and restart feedback.
