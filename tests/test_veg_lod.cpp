@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/veg_lod.h"
+#include "engine/veg_storage.h"
 #include "engine/leaf_coverage.h"
 #include "engine/forest_proxy.h"
 #include "../shaders/forest_motion.glsl"
@@ -131,10 +132,12 @@ TEST_CASE("Wood transitions reuse branch prefixes and keep both traced and untra
         for (unsigned population : {0,11,235,1}) {
             auto slots=layout_draws(commands,{population,3},flat);
             REQUIRE(commands.size()==first+2*wood_levels);
-            CHECK(slots==(population+3)*kDrawBuckets+population*wood_levels);
+            CHECK(slots==(population+3)*5+population*(wood_levels/2));
             for (unsigned i=0;i<wood_levels;++i) {
                 const auto& cmd=commands[first+i];
-                CHECK(cmd.firstInstance==population*(kDrawBuckets+i));
+                const auto start=population*(5+i/2);
+                for (unsigned j=0;j<population;++j)
+                    REQUIRE(veg_physical_slot(cmd.firstInstance+j)==start+(i%2?population-1-j:j));
                 CHECK(cmd.indexCount==(i==0?6u:9u));
                 CHECK(cmd.vertexOffset==1);
             }
@@ -1295,7 +1298,7 @@ TEST_CASE("veglod: nine draw buckets - each holds the detail, the built meshes a
     CHECK(veglod::element_priority(0.4f, 4.0f) < 0.0f);
 }
 
-TEST_CASE("veglod: whole trees, trunks and both card types have separate ranges after replanting", "[veglod]") {
+TEST_CASE("veglod: paired tree lists preserve all entries and geometry after replanting", "[veglod]") {
     struct Draw {
         uint32_t indexCount = 0, firstIndex = 0, firstInstance = 0;
     };
@@ -1309,34 +1312,111 @@ TEST_CASE("veglod: whole trees, trunks and both card types have separate ranges 
         draws.resize(lower + counts.size());
         for (uint32_t a = 0; a < counts.size(); ++a)
             draws[lower + a] = {a == 2 ? 300u : 0u, 240 + a, 0};
-        const uint32_t slots = veglod::layout_draws(draws, counts, split);
-        REQUIRE(draws.size() == lower + counts.size());
-        uint32_t cursor = 0;
-        for (size_t a = 0; a < counts.size(); ++a) {
-            for (uint32_t l = 0; l < stride; ++l) {
-                const auto& draw = draws[a * stride + l];
-                REQUIRE(draw.firstInstance == cursor);
-                if (l < veglod::kDrawBuckets || a != 1) cursor += counts[a];
-            }
+        uint64_t saved=0, old_slots=0;
+        const uint32_t slots = veglod::layout_draws(draws,counts,split,&saved);
+        REQUIRE(draws.size()==lower+counts.size());
+        uint32_t cursor=0;
+        for (size_t a=0;a<counts.size();++a) {
+            const uint32_t n=counts[a];
+            auto check_pair=[&](const Draw& front,const Draw& back) {
+                REQUIRE(front.firstInstance==cursor);
+                for (uint32_t j=0;j<n;++j) {
+                    REQUIRE(veglod::veg_physical_slot(front.firstInstance+j)==cursor+j);
+                    REQUIRE(veglod::veg_physical_slot(back.firstInstance+j)==cursor+n-1-j);
+                }
+                cursor+=n;
+            };
+            for (unsigned l=0;l<8;l+=2) check_pair(draws[a*stride+l],draws[a*stride+l+1]);
+            const auto& trunk=draws[lower+a];
+            REQUIRE(trunk.firstIndex==240+a);
+            REQUIRE(trunk.indexCount==(a==2?300u:0u));
+            if (a==2) check_pair(draws[a*stride+8],trunk);
+            else { REQUIRE(draws[a*stride+8].firstInstance==cursor); cursor+=n; }
+            const auto& card=draws[a*stride+9];
+            REQUIRE(card.firstInstance==cursor);
             if (split) {
-                const auto& flat = draws[base + a];
-                REQUIRE(flat.firstInstance == cursor);
-                REQUIRE(flat.indexCount == (a == 1 ? 0u : 6u));
-                REQUIRE(flat.firstIndex == (a == 1 ? 0u : 100u + a));
-                if (a != 1) cursor += counts[a];
-            }
-            const auto& trunk = draws[lower + a];
-            REQUIRE(trunk.firstInstance == cursor);
-            REQUIRE(trunk.firstIndex == 240 + a);
-            REQUIRE(trunk.indexCount == (a == 2 ? 300u : 0u));
-            if (a == 2) cursor += counts[a];
+                const auto& flat=draws[base+a];
+                REQUIRE(flat.indexCount==(a==1?0u:6u));
+                REQUIRE(flat.firstIndex==(a==1?0u:100u+a));
+                if (a!=1) check_pair(card,flat);
+            } else if (a!=1) cursor+=n;
+            old_slots+=n*(9u+unsigned(a==2)+(a==1?0u:1u+unsigned(split)));
         }
-        REQUIRE(slots == cursor);
+        REQUIRE(slots==cursor);
+        CHECK(slots+saved==old_slots);
     };
     check(false, {8, 7, 0, 3});
     check(true, {8, 7, 0, 3});
     check(true, {0, 6, 5, 1});
     check(false, {0, 6, 5, 1});
+}
+
+TEST_CASE("veglod: simultaneous fades fill both ends without aliasing or overflowing", "[veglod]") {
+    using namespace vibe::veglod;
+    constexpr unsigned n=129;
+    for (bool flat : {false,true}) {
+        const size_t lower=lower_first(1,flat),wood=lower+1;
+        std::vector<VkDrawIndexedIndirectCommand> draws(wood+wood_levels);
+        for (auto& draw:draws) draw.indexCount=3;
+        uint64_t saved=0;
+        const auto capacity=layout_draws(draws,{n},flat,&saved);
+        REQUIRE(capacity==9*n);
+        CHECK(capacity+saved==draws.size()*n);
+        for (unsigned split=0;split<=n;++split) {
+            std::vector<bool> used(capacity);
+            auto reserve=[&](size_t list,unsigned count) {
+                for (unsigned j=0;j<count;++j) {
+                    const auto slot=veg_physical_slot(draws[list].firstInstance+j);
+                    if (slot>=capacity || used[slot]) FAIL("paired lists overlap");
+                    used[slot]=true;
+                }
+            };
+            for (unsigned i=0;i<8;i+=2) { reserve(i,split); reserve(i+1,n-split); }
+            reserve(8,split); reserve(lower,n-split);
+            reserve(9,flat?split:n);
+            if (flat) reserve(10,n-split);
+            for (unsigned i=0;i<wood_levels;i+=2) { reserve(wood+i,split); reserve(wood+i+1,n-split); }
+            REQUIRE(std::count(used.begin(),used.end(),true)==capacity);
+        }
+        draws[wood].indexCount=0;
+        CHECK(layout_draws(draws,{n},flat)==capacity);
+        CHECK(draws[wood+1].firstInstance==6*n);
+        CHECK_THROWS_AS(layout_draws(draws,{veg_slot_limit},flat),std::length_error);
+    }
+    CHECK(veg_physical_slot(veg_reverse_base(veg_slot_limit))==veg_slot_limit-1);
+    CHECK(veg_physical_slot(veg_reverse_base(1))==0);
+}
+
+TEST_CASE("veglod: free baked plant sources while retaining placement data and rock meshes", "[veglod]") {
+    std::vector<vibe::VegArchetype> models(4);
+    uint64_t expected=0;
+    for (int species=0;species<4;++species) {
+        auto& m=models[species];
+        m.species=species;
+        m.height=13.f;
+        for (auto& mesh:m.lods) {
+            mesh.verts.reserve(97);
+            mesh.verts.resize(3);
+            mesh.idx={0,1,2};
+            mesh.card_cell=5;
+            if (species<3) expected+=mesh.verts.capacity()*sizeof(vibe::game::LevelVertex)+mesh.idx.capacity()*4;
+        }
+    }
+    CHECK(vibe::veglod::release_plant_meshes(models)==expected);
+    CHECK(vibe::veglod::release_plant_meshes(models)==0);
+    for (const auto& m:models) {
+        CHECK(m.height==13.f);
+        for (const auto& mesh:m.lods) {
+            CHECK(mesh.card_cell==5);
+            if (m.species==3) {
+                CHECK(mesh.verts.size()==3);
+                CHECK(mesh.idx==std::vector<uint32_t>{0,1,2});
+            } else {
+                CHECK(mesh.verts.capacity()==0);
+                CHECK(mesh.idx.capacity()==0);
+            }
+        }
+    }
 }
 
 TEST_CASE("veglod: a level with a memory does not flip at a border", "[veglod]") {

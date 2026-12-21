@@ -129,9 +129,6 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     std::vector<uint32_t> branch_indices;
     size_t bark_vertices = 0;
     forest_lod::Statistics progressive;
-    std::vector<uint32_t> per_arch(veg_arch_.size(), 0);
-    for (const auto& vi : veg_inst_cpu_) per_arch[size_t(vi.rot_arch_phase.y + 0.5f)]++;
-    for (size_t a = 0; a < per_arch.size(); ++a) per_arch[a] += wv_quota(a);      // room for the world's trees (veg_stream.cpp)
     veg_split_cards_ = deferred_lighting_active_ && !std::getenv("VIBE_VEG_NO_ORDER") &&
         !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY") &&
         !std::getenv("VIBE_VEG_NO_FLAT");  // Keep all baked trees on the depth-exporting path for comparison.
@@ -340,7 +337,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         for (auto& group : tree.reduced.groups) group.first += uint32_t(idx.size());
     }
     idx.insert(idx.end(), branch_indices.begin(), branch_indices.end());
-    uint32_t vis_base = veglod::layout_draws(veg_cmd_template_, per_arch, veg_split_cards_);
+    uint32_t vis_base=0;
     veg_mesh_ = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
                                       verts.data(), uint32_t(verts.size()),
                                       idx.data(), uint32_t(idx.size()));
@@ -357,6 +354,16 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                                                [&](const VegInstance& vi) { return !clustered(vi); });
         veg_cluster_first_ = uint32_t(mid - veg_inst_cpu_.begin());
         veg_cluster_count_ = uint32_t(veg_inst_cpu_.end() - mid);
+        // Clustered rocks have their own single slot. Only the ordinary
+        // placements and streaming quotas can enter the paired draw lists.
+        std::vector<uint32_t> per_arch(veg_arch_.size(),0);
+        for (auto it=veg_inst_cpu_.begin();it!=mid;++it) ++per_arch[size_t(it->rot_arch_phase.y+.5f)];
+        for (size_t a=0;a<per_arch.size();++a) per_arch[a]+=wv_quota(a);
+        uint64_t saved=0;
+        vis_base=veglod::layout_draws(veg_cmd_template_,per_arch,veg_split_cards_,&saved);
+        saved+=uint64_t(veg_cluster_count_)*veglod::kDrawBuckets;
+        log::infof("[veg] visible IDs and fades %.2f MiB, saved %.2f MiB",
+                   double(vis_base+veg_cluster_count_)/131072.,double(saved)/131072.);
         wv_insert_pool();
         cl_->vis_base = vis_base;
         vis_base += veg_cluster_count_;

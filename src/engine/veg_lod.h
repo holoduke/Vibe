@@ -21,6 +21,8 @@
 // hysteresis: it only changes once the measure is well past the border (detail_bucket_hyst).
 #pragma once
 #include "../../shaders/forest_transition.glsl"
+#include "../../shaders/veg_slots.glsl"
+#include <stdexcept>
 
 #include <algorithm>
 #include <atomic>
@@ -76,48 +78,57 @@ inline int detail_bucket(float detail) {
 // smallest detail there is (0.03), where two thirds of the submitted triangles were collapsed:
 // 3.3 of the 5.7 million tree triangles. Nothing drawn changes - only what is not drawn is left out.)
 constexpr int   kDrawBuckets = 9;
-// Keep the ten original indirect slots per archetype (also used for BLAS
-// lookup). A second, contiguous card list reuses the same quad indices.
-// Each list can receive the entire population of an archetype. Non-trees
-// have no card geometry and never enter either list.
+// The original ten indirect commands per archetype also serve as BLAS
+// lookups. Share only the storage for visible IDs and their fade words.
 constexpr uint32_t kDrawStride = kDrawBuckets + 1;
 constexpr size_t lower_first(size_t archetypes, bool split) {
     return archetypes * (kDrawStride + (split ? 1u : 0u));
 }
 template<class Draw>
-uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& counts, bool split) {
+uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& counts, bool split,
+                      uint64_t* saved_slots=nullptr) {
     const size_t base = counts.size() * kDrawStride;
-    // The final list holds the lower part of nearby trees. Its geometry
-    // survives zone edits, only the instance ranges change.
     const size_t lower = lower_first(counts.size(), split);
     const size_t wood = lower + counts.size();
     // Optional wood-only commands follow the original lists. Zone changes
     // must rebase these too, without discarding their index ranges.
     const bool transitions = !counts.empty() && commands.size()==wood+wood_levels*counts.size();
     if (!transitions) commands.resize(wood);
-    uint32_t next = 0;
-    for (size_t a = 0; a < counts.size(); ++a) {
-        for (size_t i = 0; i < kDrawStride; ++i) {
-            auto& cmd = commands[a * kDrawStride + i];
-            cmd.firstInstance = next;
-            if (i != kDrawBuckets || cmd.indexCount) next += counts[a];
-        }
-        if (split) {
-            auto& flat = commands[base + a];
-            flat = commands[a * kDrawStride + kDrawBuckets];
-            flat.firstInstance = next;
-            if (flat.indexCount) next += counts[a];
-        }
-        auto& trunk = commands[lower + a];
-        trunk.firstInstance = next;
-        if (trunk.indexCount) next += counts[a];
-        if (transitions) for (uint32_t level=0;level<wood_levels;++level) {
-            auto& cmd=commands[wood+a*wood_levels+level];
-            cmd.firstInstance=next;
-            if (cmd.indexCount) next+=counts[a];
+    static_assert(kDrawBuckets==9 && wood_levels==6);
+    uint64_t next=0, saved=0;
+    for (size_t a=0;a<counts.size();++a) {
+        auto* mesh=commands.data()+a*kDrawStride;
+        // A placement can use only one end of each pair. The two existing
+        // draw counters can therefore reserve slots independently. Always
+        // reserve main buckets, even if an empty range receives an instance.
+        auto reserve=[&](Draw& front,Draw* back,unsigned mandatory=0) {
+            const bool use_front=mandatory>=1 || front.indexCount;
+            const bool use_back=back && (mandatory>=2 || back->indexCount);
+            front.firstInstance=uint32_t(next);
+            if (back) back->firstInstance=uint32_t(next);
+            if (!use_front && !use_back) return;
+            next+=counts[a];
+            if (next>veg_slot_limit) throw std::length_error("Vegetation draw lists exceed the instance index range");
+            if (use_front && use_back) {
+                back->firstInstance=veg_reverse_base(uint32_t(next));
+                saved+=counts[a];
+            }
+        };
+        // Rocks cross-fade between EVEN buckets. Trees and shrubs use
+        // one main mesh, optionally with separate wood and card commands.
+        for (size_t l=0;l<8;l+=2) reserve(mesh[l],&mesh[l+1],2);
+        reserve(mesh[8],&commands[lower+a],1);
+        auto& card=mesh[kDrawBuckets];
+        auto* flat=split ? &commands[base+a] : nullptr;
+        if (flat) *flat=card;
+        reserve(card,flat);
+        if (transitions) {
+            auto* extra=commands.data()+wood+a*wood_levels;
+            for (uint32_t l=0;l<wood_levels;l+=2) reserve(extra[l],&extra[l+1]);
         }
     }
-    return next;
+    if (saved_slots) *saved_slots=saved;
+    return uint32_t(next);
 }
 
 // Mirror kVegFlatDistance in veg_tree_lod.glsl for the forest audit.

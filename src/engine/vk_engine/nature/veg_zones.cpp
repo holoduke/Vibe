@@ -288,6 +288,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
     veglod::give_home_reaches(veg_inst_cpu_, veg_arch_);
     garden_instances(veg_inst_cpu_);            // the buildings' planters and pots, as at start-up (garden_world.cpp)
     // Clustered rocks go to the end of the list, as at start-up (init_vegetation_data).
+    veg_cluster_count_=0;
     if (cl_->pipeline) {
         const auto mid = std::stable_partition(veg_inst_cpu_.begin(), veg_inst_cpu_.end(), [&](const VegInstance& vi) {
             const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
@@ -297,7 +298,8 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
         veg_cluster_count_ = uint32_t(veg_inst_cpu_.end() - mid);
     }
     std::vector<uint32_t> per_arch(veg_arch_.size(), 0);
-    for (const auto& vi : veg_inst_cpu_) per_arch[size_t(vi.rot_arch_phase.y + 0.5f)]++;
+    const size_t ordinary=veg_inst_cpu_.size()-veg_cluster_count_;
+    for (size_t i=0;i<ordinary;++i) ++per_arch[size_t(veg_inst_cpu_[i].rot_arch_phase.y+.5f)];
     for (size_t a = 0; a < per_arch.size(); ++a) per_arch[a] += wv_quota(a);
     wv_insert_pool();                           // the world's trees keep their pool (veg_stream.cpp)
     uint32_t vis_base = veglod::layout_draws(veg_cmd_template_, per_arch, veg_split_cards_);

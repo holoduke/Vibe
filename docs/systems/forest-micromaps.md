@@ -295,11 +295,21 @@ For 31 paired updates of 13,012 slots, the median CPU edit collection took 407 Â
 
 Enhanced outdoor trees now blend between the four built meshes. [The culler](../../shaders/veg_cull.comp) keeps the existing main mesh, leaf detail, billboard threshold and wind identity. When the main mesh gets coarser at 50%, 22% or 9% detail, [a smooth curve](../../shaders/forest_transition.glsl) fades the previous wood over the next 12% of that threshold. The root change has its own transition over 16 to 13 projected pixels per metre or 70% to 61% detail, whichever reduces the root mesh first.
 
-[Supplemental draws](../../src/engine/forest_lod.h) reuse the finer trunk and branch indices ahead of the leaf cards. For the near transition a separate index list contains only roots. Each affected instance adds one wood draw entry, with up to six reserved visible and fade slots per outdoor tree placement including streaming capacity. The scene keeps its original ray shapes. Classic, forced levels, legacy bucket layouts and scenes above 2,097,152 placements keep their original selection.
+[Supplemental draws](../../src/engine/forest_lod.h) reuse the finer trunk and branch indices ahead of the leaf cards. For the near transition a separate index list contains only roots. Each affected instance adds one wood draw entry, with up to three paired visible and fade slots per outdoor tree placement including streaming capacity. The scene keeps its original ray shapes. Classic, forced levels, legacy bucket layouts and scenes above 2,097,152 placements keep their original selection.
 
 The culler puts the outgoing wood share in bits 21 to 27 of the incoming draw's instance word. [The vertex shader](../../shaders/veg.vert) removes those bits before instance or pose lookup. During a billboard fade, the finer wood takes the first part of the existing mesh coverage and the coarser wood takes the rest. [The depth and colour passes](../../shaders/veg_leaf.glsl) apply the same pixel test. The original billboard overlap and whole-tree visibility still apply.
 
 On 21 December 2026 a temporary Vulkan test ran both compiled culling variants over 4,096 synthetic tree positions with the split card list on and off and billboard thresholds of 7, 12, 24 and 64 pixels. Enabling transitions kept all primary mesh and billboard selections and their packed fade words unchanged. At 24 pixels, 276 trees needed an extra wood entry including 100 that also drew a billboard. The 7-pixel run exercised every mesh boundary. The vegetation tests cover both sides of each pixel cutoff, root extraction and draw offsets after changing populations. These checks cover draw selection and allocation. Actual frame cost and appearance in motion still need a game run.
+
+### Forest memory use
+
+[Draw layout](../../src/engine/veg_lod.h) gives two mutually exclusive draws one slot per placement between them. The lists grow from opposite ends using their existing counters. Mesh pairs are 0 and 1, 2 and 3, 4 and 5, 6 and 7, and 8 with the lower trunk. Rocks can blend two even levels, which always have separate storage. Flat and relief billboards share a range. Supplemental wood levels share three more ranges. Streaming quotas count towards each range. Clustered rocks only need their dedicated slot.
+
+[The slot helper](../../shaders/veg_slots.glsl) converts logical instance indices to physical offsets for the culler and vertex shader. Reverse draws count up towards the largest signed instance index while their physical offsets count down. Keep the vertex inputs per vertex and recheck the pairs if a culler changes which commands can fire together. Startup logs the actual allocation for visible IDs and fades and the saving against separate lists. Wind and pose storage follows the new visible range.
+
+After mesh upload and completion of the impostor worker, [plant storage](../../src/engine/veg_storage.h) releases the CPU vertex and index arrays. Replanting needs the metadata. Rock footprints still need their geometry. A standalone run of the procedural generator with seed 0xF0E57 released 70.33 MiB of vector capacity across 62 plant models and kept all eight rock models.
+
+On 21 December 2026 a temporary Vulkan test compared both culling variants and indirect vertex reads across 128 cases. All 619,088 IDs and fade words matched the separate lists. For 4,096 Enhanced trees with both billboard types and all wood levels, visible IDs and fades occupied 288 KiB, down from 576 KiB. These measurements cover the individual allocations only.
 
 ## Reference and scope
 

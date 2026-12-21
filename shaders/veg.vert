@@ -3,6 +3,7 @@
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
 #include "veg_draw.glsl"
+#include "veg_slots.glsl"
 #include "forest_transition.glsl"
 #include "forest_material.glsl"
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
@@ -82,11 +83,12 @@ float tree_ramp(float priority) {
 }
 
 void main() {
-    uint  ve = visible[gl_InstanceIndex];
+    uint slot=veg_physical_slot(uint(gl_InstanceIndex));
+    uint ve=visible[slot];
     uint split=pc.model[3].w<0. ? (ve>>21u)&127u : 0u;
     uint instanceID=(ve&0x0FFFFFFFu)^(split<<21u);
     VegInstance I = inst[instanceID];
-    uint draw_word = fade[gl_InstanceIndex];
+    uint draw_word = fade[slot];
     float hide = veg_draw_hide(draw_word);
     float detail = veg_draw_detail(draw_word);
     float fd = veg_draw_blend(draw_word);

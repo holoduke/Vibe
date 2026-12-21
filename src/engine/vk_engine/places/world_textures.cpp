@@ -4,6 +4,7 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/forest_canopy.h"
+#include "engine/veg_storage.h"
 #include "engine/forest_proxy.h"
 #include "engine/forest_filter.h"
 #include "engine/tex_pack.h"
@@ -1080,6 +1081,8 @@ void VulkanEngine::load_foliage_textures() {
     LeafPrep lp;
     if (g_leaf_prep.valid()) lp = g_leaf_prep.get();
     else lp = leaf_prep_make(&veg_arch_);
+    const auto plant_bytes=veglod::release_plant_meshes(veg_arch_);
+    if (plant_bytes) log::infof("[veg] released %.2f MiB of source meshes after baking",double(plant_bytes)/1048576.);
     if (!lp.wide.empty()) {
         put(albedo_textures_[kTexLeaf], lp.wide.data(), lp.w, lp.h, VK_FORMAT_R8G8B8A8_SRGB, "foliage/leaf_atlas");
         leaf_w = lp.w; leaf_h = lp.h;
