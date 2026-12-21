@@ -12,23 +12,53 @@
 <meta property="og:video:width" content="1920">
 <meta property="og:video:height" content="1080">
 <style>
-  html, body { margin: 0; height: 100%; background: #0b0b0d; color: #ddd; font: 15px system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
-  video { width: min(100vw, 177.78vh - 110px); max-height: calc(100vh - 60px); background: #000; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; background: #0b0b0d; color: #ddd; font: 15px system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  video { width: 100%; max-height: calc(100vh - 116px); max-height: calc(100dvh - 116px); aspect-ratio: 16 / 9; background: #000; }
+  nav, footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; padding: 0 8px; }
+  nav a { color: #ddd; text-decoration: none; padding: 8px 0; border-bottom: 2px solid transparent; }
+  nav a:hover, nav a[aria-current] { color: #f39a2b; border-color: currentColor; }
+  footer { font-size: 14px; text-align: center; }
   a { color: #f39a2b; }
 </style>
 </head>
 <body>
-<video controls playsinline preload="metadata" poster="poster.png?v=bruna" aria-label="Vibe Chapter 1 — The Launch">
+<nav aria-label="Vibe videos">
+  <a href="?play=1" title="Chapter 1 — The Launch">Trailer</a>
+  <a href="?demo=cars&amp;play=1" title="Northbank to the dirt track">Cars</a>
+  <a href="?demo=walk&amp;play=1" title="Inside the diner and hotel">On foot</a>
+  <a href="?demo=water&amp;play=1" title="From lake to sea">Water</a>
+  <a href="?demo=flight&amp;play=1" title="Island flight">Flight</a>
+</nav>
+<video controls playsinline preload="none" aria-label="Vibe Chapter 1 — The Launch">
   <source src="trailer.mp4?v=bruna" type="video/mp4">
-  <a href="trailer.mp4?v=bruna">Open the trailer as an MP4</a>
 </video>
+<footer>
+  <strong>Vibe · Chapter 1 — The Launch</strong>
+  <a id="mp4" href="trailer.mp4?v=bruna">Open MP4</a>
+  <a href="https://github.com/holoduke/vibe#gameplay-demos">GitHub</a>
+</footer>
 <script>
-  if (new URLSearchParams(location.search).get("play") === "1") {
+  const params = new URLSearchParams(location.search);
+  const links = Array.from(document.querySelectorAll("nav a"));
+  const demo = link => new URL(link.href).searchParams.get("demo");
+  const current = links.find(link => demo(link) === params.get("demo")) || links[0];
+  const video = document.querySelector("video");
+  current.setAttribute("aria-current", "page");
+  const name = demo(current);
+  video.poster = name ? name + ".jpg" : "poster.png?v=bruna";
+  if (name) {
+    const title = "Vibe · " + current.title;
+    document.title = title;
+    document.querySelector("footer strong").textContent = title;
+    video.setAttribute("aria-label", title);
+    video.src = name + ".mp4";
+    document.getElementById("mp4").href = video.src;
+  }
+  if (params.get("play") === "1") {
     // Browsers that require another tap keep the first frame and native controls.
-    document.querySelector("video").play().catch(() => {});
+    video.play().catch(() => {});
   }
 </script>
-<div>Vibe - Chapter 1: The Launch &middot; <a href="https://github.com/holoduke/vibe">github.com/holoduke/vibe</a></div>
 </body>
 </html>
