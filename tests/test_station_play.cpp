@@ -360,6 +360,39 @@ TEST_CASE("station play: a car in its bay answers a call - out through the gate 
 
 // A body moves between standing, sitting and crawling. A hit is a
 // segment, including for a bullet that advances several metres per frame.
+TEST_CASE("Fallen body damage accumulates at the impact and breaks the head only once", "[bodyhit][ragdoll]") {
+    using namespace vibe::bodyhit;
+    CHECK(rag_part(Zone::Head)==2);
+    CHECK(rag_part(Zone::Chest)==1);
+    CHECK(rag_part(Zone::LeftFoot)==9);
+    CHECK(rag_part(Zone::RightHand)==6);
+    CHECK(rag_part(Zone::None)==-1);
+    HeadDamage light;
+    CHECK_FALSE(light.strike({Zone::Chest,true}));
+    CHECK_FALSE(light.strike({Zone::Head}));
+    CHECK_FALSE(light.strike({Zone::Head}));
+    CHECK_FALSE(light.gone());
+    CHECK(light.strike({Zone::Head}));
+    CHECK(light.gone());
+    CHECK_FALSE(light.strike({Zone::Head,true}));
+    HeadDamage heavy;
+    CHECK(heavy.strike({Zone::Head,true}));
+    CHECK(heavy.gone());
+    CHECK_FALSE(heavy.strike({Zone::Head}));
+    const Site living{Zone::Head,true};
+    CHECK(living.size(true)<4.f);
+    CHECK(tear_size(false)>4.f);
+    CHECK(tear_size(true)>tear_size(false));
+    CHECK(tear_size(false,tear_size(false))>tear_size(false));
+    float size=tear_size(true);
+    for (int i=0;i<30;++i) {
+        const auto next=tear_size(i%2==0,size);
+        CHECK(next>=size);
+        CHECK(next<=9.f);
+        size=next;
+    }
+}
+
 TEST_CASE("body shots use the closest surface, leaving gaps beside the head and between feet", "[bodyhit]") {
     using namespace vibe::bodyhit;
     Shape shape;
@@ -367,6 +400,8 @@ TEST_CASE("body shots use the closest surface, leaving gaps beside the head and 
     auto shot = [&](float x,float y) { return shape.trace({x,y,-3.f},{x,y,3.f}).zone; };
     CHECK(shot(0,1.66f) == Zone::Head);
     CHECK(shot(.21f,1.66f) == Zone::None);
+    shape.parts[int(Zone::Head)].radius=0.f;
+    CHECK(shot(0,1.66f) == Zone::None);
     CHECK(shot(.24f,1.25f) == Zone::RightArm);
     CHECK(shot(-.24f,1.25f) == Zone::LeftArm);
     CHECK(shot(0,1.28f) == Zone::Chest);

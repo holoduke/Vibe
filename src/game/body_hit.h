@@ -19,6 +19,13 @@ inline glm::vec3 wound_center(glm::vec3 hit, glm::vec3 direction, glm::vec3 cent
     return hit + direction*std::clamp(depth,.018f,site.limb() ? .085f : .155f);
 }
 
+// The visible pose distinguishes hands and feet. The solver groups
+// them with the adjacent forearm or shin (ragdoll.cpp kParts).
+inline int rag_part(Zone z) {
+    constexpr int parts[]={-1,2,1,0,3,4,5,6,5,6,7,8,9,10,9,10};
+    return unsigned(z)<std::size(parts) ? parts[unsigned(z)] : -1;
+}
+
 struct Capsule {
     glm::vec3 a{}, b{};
     float radius = 0.f;

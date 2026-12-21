@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Hits on fallen bodies](systems/characters.md#hits-on-fallen-bodies) covers wound channels, head damage and save compatibility.
 - 2026-12-21. [Gunfire near workplaces](systems/traffic-and-navigation.md#gunfire-near-workplaces) covers civilian reactions and escape routes at dead ends.
 - 2026-12-21. [Cabin fires](systems/vehicles.md#cabin-fires) covers trapped occupants and persistent scorching.
 - 2026-12-21. [Forest shade](systems/rendering.md#forest-shade) describes the daylight contrast curve under tree cover.

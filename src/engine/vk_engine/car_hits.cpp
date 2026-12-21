@@ -36,11 +36,12 @@
 // VIBE_TEST_STEP_OUT=<frame> - at that frame the player is put on the road 2 m in front of the nearest NPC car
 //   that drives faster than 8 m/s: the guard's strike and the player's hurt;
 // VIBE_TEST_BLAST=<frame>[,<m>] - a blast (reach 7 m) that far (2.5 m) from the nearest person on foot, on the eye's side;
-// VIBE_TEST_HIT_BURST=<frame>[,<bolts>] - from that frame, one bolt every other frame (30) through the trunk
+// VIBE_TEST_HIT_BURST=<frame>[,<bolts>,<part>,<heavy>] - one bolt every other frame, trunk by default
 //   of every body that lies, from the eye (VIBE_TEST_OLD_KNOCK=1: with the push a bolt had before).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
 #include "game/resume.h"
+#include "game/body_hit.h"
 #include "game/wanted.h"
 #include "npc/security.h"
 #include "engine/net/net.h"
@@ -636,18 +637,26 @@ void VulkanEngine::car_hits_tick(float dt) {
         }
     }
     if (static const char* tu = std::getenv("VIBE_TEST_HIT_BURST"); tu && physics_) {
-        int at = 0, n = 30;
-        std::sscanf(tu, "%d,%d", &at, &n);
+        int at = 0, n = 30, part=1, heavy=0;
+        std::sscanf(tu, "%d,%d,%d,%d", &at, &n, &part, &heavy);
+        part=std::clamp(part,0,int(kCorpseParts)-1);
         const int f = int(frame_number_) - at;
         if (f >= 0 && f < 2 * n && (f % 2) == 0) {
             int hits = 0;
             for (Corpse& c : corpses_) {
                 if (!c.rag) continue;
-                glm::vec3 p = c.p0[1]; glm::quat q;
-                physics_->ragdoll_part(c.rag, 1, p, q);
+                glm::vec3 p = c.p0[part]; glm::quat q;
+                physics_->ragdoll_part(c.rag, part, p, q);
+                if (part==2 && !c.av.head_damage.gone()) {
+                    bodyhit::Shape shape;
+                    if (avatar_shape(c.av,shape)) {
+                        const auto& head=shape.parts[int(bodyhit::Zone::Head)];
+                        p=(head.a+head.b)*.5f;
+                    }
+                }
                 const glm::vec3 from = current_frame_view_.eye_pos;
                 glm::vec3 h;
-                if (corpse_bolt_hits(from, p + glm::normalize(p - from) * 0.5f, h)) ++hits;
+                if (corpse_bolt_hits(from, p + glm::normalize(p - from) * 0.5f, h,heavy!=0)) ++hits;
             }
             if (f == 0) log::infof("[hit] test: a burst of %d bolts at every body that lies (%d now), one every other frame", n, hits);
         }

@@ -50,6 +50,24 @@ struct Site {
     }
 };
 
+// Only subsequent impacts on a dead ragdoll count toward breakup.
+struct HeadDamage {
+    uint8_t hits=0;
+    bool gone() const { return hits>=3; }
+    bool strike(Site site) {
+        if (gone() || site.zone!=Zone::Head) return false;
+        hits=site.heavy ? 3 : uint8_t(hits+1);
+        return gone();
+    }
+};
+
+// Living hits use the original size range. Values above four encode
+// a torn channel and its extent for people.glsl.
+inline float tear_size(bool heavy,float previous=0.f) {
+    const float first=heavy ? 6.4f : 5.f;
+    return std::min(9.f,std::max(first,previous)+(previous>0.f ? (heavy ? 1.65f : 1.f) : 0.f));
+}
+
 inline Site estimate(float height, float lateral) {
     if (height >= 1.52f && std::abs(lateral) < .15f) return {Zone::Head};
     if (height < .17f) return {lateral > 0.f ? Zone::RightFoot : Zone::LeftFoot};

@@ -283,7 +283,7 @@ void VulkanEngine::npc_event(const net::Event& e) {
 // (frame.cpp calls blood_update; it was inside npc_tick, which returns early off the home world or
 // with no NPC world - a player's blood froze where it was).
 // VIBE_LOG_BLOOD=1: every two seconds, how many fly, lie, run, pool and bleed.
-void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit::Site site) {
+void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit::Site site, bool burst) {
     if (!std::isfinite(pos.x + pos.y + pos.z)) return;
     auto fr = [&](float a, float b) { return frand_range(spawn_rng_state_, a, b); };
     // (the flying ones are few at any time; the splats are many: the oldest go first past 1400)
@@ -295,10 +295,10 @@ void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit
     const bool head = site.zone == bodyhit::Zone::Head;
     // Keep the initial spray in proportion to the mark, especially in a close view.
     // The particle renderer reserves radii above 9 cm for mist.
-    const int n = head ? 54 : fatal ? 97 : site.distal() ? 28 : 53;
-    const int mist_count = head ? 1 : fatal ? 3 : 1;
-    const int pieces = site.heavy && glm::distance(pos,player_.eye_position()) < 50.f ?
-        (head ? 4 : site.limb() ? (fatal ? 6 : 3) : 0) : 0;
+    const int n = burst ? 138 : head ? 54 : fatal ? 97 : site.distal() ? 28 : 53;
+    const int mist_count = burst ? 4 : head ? 1 : fatal ? 3 : 1;
+    const int pieces = (burst || site.heavy) && glm::distance(pos,player_.eye_position()) < 50.f ?
+        (burst ? 19 : head ? 4 : site.limb() ? (fatal ? 6 : 3) : 0) : 0;
     for (int i = 0; i < n; ++i) {
         Blood b;
         const bool mist = i < mist_count, back = !mist && i < mist_count + n/6;
@@ -313,9 +313,14 @@ void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit
         b.life = mist ? .35f : 4.f;
         if (i >= n-pieces) {
             b.fragment = true;
-            b.size = fr(.005f, head ? .010f : .013f);
+            b.size = burst ? fr(.009f,.031f) : fr(.005f, head ? .010f : .013f);
             b.vel = d*fr(1.6f,5.f) + (s1*std::cos(ang)+s2*std::sin(ang))*fr(.7f,3.8f);
             b.vel.y += fr(.35f,2.1f);
+        }
+        if (burst) {
+            const glm::vec3 fan=s1*std::cos(ang)+s2*std::sin(ang);
+            b.vel += fan*fr(.6f,3.8f)+glm::vec3(0,fr(.5f,2.4f),0);
+            b.pos += fan*fr(0.f,.065f);
         }
         b.seed = fr(0.0f, 50.0f);
         blood_.push_back(b);
@@ -342,6 +347,7 @@ void VulkanEngine::blood_update(float dt) {
         w.t += dt;
         const Corpse* c = (w.corpse >= 0 && size_t(w.corpse) < corpses_.size()) ? &corpses_[size_t(w.corpse)] : nullptr;
         if (!c || c->rag != w.rag || !physics_) { w.t = w.life + 1.0f; continue; }
+        if (w.part==2 && c->av.head_damage.gone()) { w.t=w.life+1.f; continue; }
         if (c->car_pin) continue;          // (in a car's cabin: it bleeds into the seat - nothing to see from the road)
         glm::vec3 p; glm::quat q;
         if (!physics_->ragdoll_part(c->rag, size_t(w.part), p, q)) { w.t = w.life + 1.0f; continue; }

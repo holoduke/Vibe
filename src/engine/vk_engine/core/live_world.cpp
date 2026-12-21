@@ -39,7 +39,11 @@ template<class IO,class Body> void body_fields(IO& io,Body& c) {
        a.eye,a.wound_next);
     io.list(c.R0,1024);
     io.list(c.P0,1024);
-    for (auto& w:a.wounds) io(w.bone,w.c,w.n,w.born,w.size);
+    // The first three slots are part of the original fixed prefix.
+    for (int i=0;i<3;++i) {
+        auto& w=a.wounds[i];
+        io(w.bone,w.c,w.n,w.born,w.size);
+    }
     live::check(c.age>=0 && c.R0.size()==c.P0.size() &&
         glm::length(c.pelvis_last)<1000000 && c.fallen>=-1 && c.fallen<npc::kMaxViews);
 }
@@ -218,7 +222,17 @@ bool VulkanEngine::live_save() const {
                 part_fields(one,part,pose,i);
             }
             // The body is a length-prefixed record. Old saves end after the last part.
-            if (c.av.cabin_char > 0.f) one(c.av.cabin_char);
+            const auto& av=c.av;
+            const bool damage=av.head_damage.hits ||
+                std::any_of(av.wounds.begin()+3,av.wounds.end(),[](const auto& w){return w.bone>=0;});
+            if (av.cabin_char>0.f || damage) one(av.cabin_char);
+            if (damage) {
+                one(av.head_damage.hits);
+                for (size_t j=3;j<av.wounds.size();++j) {
+                    const auto& w=av.wounds[j];
+                    one(w.bone,w.c,w.n,w.born,w.size);
+                }
+            }
             if (valid) { bodies(one.bytes); ++n; }
         }
         s.bodies=std::move(bodies.bytes);
@@ -324,6 +338,14 @@ void VulkanEngine::live_tick() {
             if (!in.input.empty()) {
                 in(c.av.cabin_char);
                 live::check(c.av.cabin_char>=0.f && c.av.cabin_char<=1.f);
+                if (!in.input.empty()) {
+                    in(c.av.head_damage.hits);
+                    live::check(c.av.head_damage.hits<=3);
+                    for (size_t j=3;j<c.av.wounds.size();++j) {
+                        auto& w=c.av.wounds[j];
+                        in(w.bone,w.c,w.n,w.born,w.size);
+                    }
+                }
             }
             in.end();
             if (c.R0.size()!=body_bones_.size()) continue;

@@ -604,6 +604,8 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     c->av.id = 1;
     c->av.corpse = true;
     c->av.cabin_char = 0.f;
+    c->av.head_damage = {};
+    c->av.pose_rows.clear();
     c->av.drawn = true;
     c->av.model = c->av.prev_model = glm::translate(glm::mat4(1.0f), c->origin);
     c->av.person = person;
@@ -644,17 +646,40 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
     const glm::vec3 d = b - a;
     const float dd = glm::dot(d, d);
     if (dd < 1e-8f) return false;
+    using bodyhit::Zone;
+    Zone best_zone=Zone::None;
     Corpse* best_c = nullptr; int best_k = -1; float best_t = 2.0f;
     for (Corpse& c : corpses_) {
         if (!c.rag) continue;
+        // The solver's neck and spine share an end cap. Prefer the actual
+        // face and chest of the last drawn pose, including its ground lift.
+        if (!c.av.pose_rows.empty()) {
+            const auto offset=c.pelvis_last-a;
+            const auto separation=offset-d*std::clamp(glm::dot(offset,d)/dd,0.f,1.f);
+            if (glm::dot(separation,separation)>2.5f*2.5f) continue;
+            bodyhit::Shape shape;
+            if (avatar_shape(c.av,shape)) {
+                if (c.av.head_damage.gone()) shape.parts[int(Zone::Head)].radius=0.f;
+                const auto contact=shape.trace(a,b);
+                if (contact.fraction<best_t) {
+                    best_c=&c;
+                    best_t=contact.fraction;
+                    best_zone=contact.zone;
+                    best_k=bodyhit::rag_part(best_zone);
+                }
+                continue;
+            }
+        }
+        // Before the first skinned frame only the physical pose exists.
         for (int k = 0; k < kCorpseParts; ++k) {
+            if (k==2 && c.av.head_damage.gone()) continue;
             glm::vec3 p = c.p0[k]; glm::quat q = c.q0[k];
             if (!physics_->ragdoll_part(c.rag, size_t(k), p, q)) continue;
             if (glm::distance(p, a) > glm::length(d) + 1.5f) continue;
             // Sweep the complete capsule so a glancing hit cannot fall between samples.
             const glm::vec3 h = (q * glm::inverse(c.q0[k])) * c.half0[k];
             const float t = bodyhit::Capsule{p-h,p+h,c.rad[k]}.fraction(a,b);
-            if (t < best_t) { best_t=t; best_c=&c; best_k=k; }
+            if (t < best_t) { best_t=t; best_c=&c; best_k=k; best_zone=Zone::None; }
         }
     }
     if (!best_c) return false;
@@ -663,19 +688,28 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
     // (one bullet's momentum, 3.6 kg m/s - npc/hit_physics.h. Was mass x 2.5, up to 22 kg m/s a bolt: a burst pushed the
     //  body along. VIBE_TEST_OLD_KNOCK=1: as it was, to show the fault.)
     static const bool old_knock = std::getenv("VIBE_TEST_OLD_KNOCK") != nullptr;
+    const bool dead=best_c->fallen<0 && best_c->fate!=1;
     finish_fall(*best_c);
     physics_->ragdoll_impulse(best_c->rag, size_t(best_k), dir * (old_knock ? std::min(best_c->mass[best_k] * 2.5f, 22.0f) : hit::bullet_impulse()), hit);
-    using bodyhit::Zone;
     constexpr Zone sites[] = {Zone::Abdomen,Zone::Chest,Zone::Head,Zone::LeftArm,Zone::RightArm,
         Zone::LeftForearm,Zone::RightForearm,Zone::LeftThigh,Zone::RightThigh,Zone::LeftShin,Zone::RightShin};
     static_assert(sizeof(sites)/sizeof(sites[0]) == kCorpseParts);
-    const bodyhit::Site site{sites[best_k],heavy};
-    avatar_wound(best_c->av, hit, dir, site, true);
+    const bodyhit::Site site{best_zone==Zone::None ? sites[best_k] : best_zone,heavy};
+    auto& av=best_c->av;
+    const bool burst=dead && av.head_damage.strike(site);
+    if (burst) {
+        av.settle=0.f;
+        const int skull=body_bone("Head");
+        for (auto& w:av.wounds) if (w.bone==skull) w={};
+    } else avatar_wound(av, hit, dir, site, dead);
+    if (std::getenv("VIBE_TEST_HIT_BURST"))
+        log::infof("[hit] body %d part %d, head damage %u, burst %d, wounds %u",
+                   int(best_c-corpses_.data()),best_k,unsigned(av.head_damage.hits),int(burst),unsigned(av.wound_next));
     if (site.zone == Zone::Head && best_c->fate == 1) {
         best_c->fate = 0;
         medic_corpse_fell(*best_c,hit,nullptr);
     }
-    spawn_blood(hit, dir, true, site);
+    spawn_blood(hit, dir, true, site, burst);
     return true;
 }
 
@@ -1352,6 +1386,32 @@ void VulkanEngine::corpses_update(float dt) {
         SwayCtx sway_c;
         if (sway_ctx(0, c.av.build, c.av.person, c.av.dress, c.av.model, 0.0f, false, sway_c)) sway_pending_ = &sway_c;
         c.av.palette = body_push_pose(&c.av.pose_rows, c.av.build, c.on_build);
+        // Keep the solver's joint chain intact. Collapse the head weights
+        // in both the cached pose and the GPU copy used by ray tracing.
+        if (c.av.head_damage.gone()) {
+            // Flatten the existing closed surface into a rough cap. Preserve
+            // the neck's width so its seam still meets the collar on every build.
+            const int neck=body_bone("Neck"), head=body_bone("Head");
+            if (size_t(neck)<nb && size_t(head)<nb) {
+                const auto pivot=body_Pb_[size_t(neck)];
+                const glm::vec3 up=glm::normalize(body_R_[size_t(head)][1]);
+                const glm::vec3 cap=glm::mix(pivot,body_Pb_[size_t(head)],.68f);
+                const glm::vec3 centre=body_Pb_[size_t(head)]+up*.07f;
+                for (size_t i=0;i<nb;++i) if (part_of[i]==2) {
+                    const bool base=int(i)==neck;
+                    auto* rows=&c.av.pose_rows[3*i];
+                    const auto origin=base ? pivot : centre;
+                    const float radial=base ? 1.f : .53f, axial=base ? .68f : .115f;
+                    const glm::vec4 axis=rows[0]*up.x+rows[1]*up.y+rows[2]*up.z;
+                    for (int j=0;j<3;++j) {
+                        auto& row=rows[j];
+                        row=radial*row+(axial-radial)*up[j]*axis;
+                        row.w+=(base ? pivot : cap)[j]-radial*origin[j]-(axial-radial)*up[j]*glm::dot(origin,up);
+                        if (c.av.palette>=0) body_palette_map_[size_t(c.av.palette)+3*i+j]=row;
+                    }
+                }
+            }
+        }
         if (c.age <= dt || c.av.palette_prev < 0) {
             c.av.palette_prev = c.av.palette;
             c.av.prev_model = c.av.model;

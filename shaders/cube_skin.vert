@@ -224,6 +224,17 @@ void main() {
     vEmissive = pc.emissive;
     vUv = inUv;
     vTexParams = pc.tex_params;
+    // Some hats and chin straps are part of the outfit draw. The positive
+    // value is 1 + the head joint only when that gear has to disappear.
+    if (pc.tex_params.y == -8.0 && pc.grass_params.x > 0.5) {
+        // A strap blends into the jaw. Include those smaller weights and
+        // the crown above the eyes, even when it follows facial joints.
+        bool gear = inPosition.y > 1.57 && abs(inPosition.x) < 0.21;
+        for (int k = 0; k < 4; ++k)
+            if (weight[k] > 0.05 && abs(bone[k] + 1.0 - pc.grass_params.x) < 0.5)
+                gear = true;
+        if (gear) vTexParams.w = -0.49;
+    }
     vObjectPos = p;
     vObjectNormal = n * (1.0 + 4.0 * cavity);
     vVegInfo = vec4(0.0);

@@ -7,6 +7,14 @@
   Full-detail poses keep their previous rule. The normal 0.35 s blend handles
   the transition back to skinning. See `tests/test_sway.cpp`.
 
+## Hits on fallen bodies
+
+`corpse_bolt_hits` uses the last visible pose for the hit location and maps the struck bone to a physical ragdoll part. Before the first pose it uses the physical capsules. Once the person is dead, follow-up hits cut ragged openings in the visible material. A shot within 4.5 cm of an existing channel on the same bone enlarges it. The original three wound slots stay in place and fallen characters use six more at the end of the skin palette. The live save keeps the old three-slot prefix and adds the new slots and head damage after the optional cabin scorch value.
+
+A close heavy hit or three lighter hits to the head after death trigger a single burst. The renderer removes the accessories and compresses the original surface into a cap at the collar. The ray-traced proxy uses the same pose. Later shots skip that capsule. The solver retains its joint chain for stability. Smaller wound openings are a surface effect and do not cut individual holes in the physics or shadow mesh.
+
+`VIBE_TEST_HIT_BURST=430,6,2,0` fires six ordinary rounds toward the head of each fallen body. The last two values select the ragdoll part and heavy ammunition. The default part is the torso. Run the `[bodyhit]` and `[ragdoll]` tests for thresholds and capsule checks.
+
 ## Pedestrian faces and fabrics
 
 The street has 28 base identities, 39 identity and outfit pairings, and 55 weighted

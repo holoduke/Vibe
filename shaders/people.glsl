@@ -67,10 +67,13 @@ vec3 g_people_rest = vec3(0.0);
 // Work in model metres. Keep pore and fibre detail on the rest surface.
 const int kPeopleWoundRow = 64 * 3;
 vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
-    for (int i = 0; i < 3; ++i) {
-        vec4 A = people_rows[base + kPeopleWoundRow + 2 * i];
+    // Extra channels on a fallen body follow the last hair/cloth bone.
+    int count = vTexParams.w < -0.1 ? 9 : 3;
+    for (int i = 0; i < count; ++i) {
+        int row = base + (i < 3 ? kPeopleWoundRow + 2*i : 152*3 + 2*(i-3));
+        vec4 A = people_rows[row];
         if (A.w < 0.0) continue;
-        vec4 B = people_rows[base + kPeopleWoundRow + 2 * i + 1];
+        vec4 B = people_rows[row + 1];
         vec3 axis = B.xyz * inversesqrt(max(dot(B.xyz,B.xyz),1e-8));
         vec3 v = p - A.xyz;
         float along = dot(v,axis);
@@ -78,15 +81,16 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
         float r2 = dot(radial,radial);
         if (abs(along) >= 0.21 || r2 >= 0.0144) continue;
 
-        // A heavy hit changes the size and depth of the mark, never the
-        // silhouette. Fade both ends of the projection across curved faces.
+        // A torn channel is only written for hits after death.
+        float tear = clamp(B.w-4.0,0.0,5.0);
         bool cloth = g_people_mat == 11;
         bool skin = g_people_mat == 4;
         float size = clamp(0.65 + 0.30*B.w,0.88,1.78);
         float exitSide = 1.0-smoothstep(-0.035,0.035,along);
-        float depth = mix(0.21,0.145,smoothstep(1.7,2.2,B.w));
+        float depth = tear > 0.0 ? 0.21 : mix(0.21,0.145,smoothstep(1.7,2.2,B.w));
         float coverage = 1.0-smoothstep(depth-0.045,depth,abs(along));
         float core = size*mix(0.005,0.0085,exitSide);
+        if (tear > 0.0) core = (0.008 + 0.008*tear)*mix(1.0,1.35,exitSide);
         float spread = smoothstep(0.0,cloth ? 25.0 : 7.0,A.w);
         float stain = core + size*(cloth ? 0.017+0.026*spread : 0.010+0.006*spread);
         float r = sqrt(r2);
@@ -100,6 +104,13 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
         float fine = (2.0*ap_noise(skew*616.0)-1.0)*(1.0-smoothstep(0.0007,0.0025,pixel));
         float shape = (2.0*ap_noise(q*122.0+0.26*fine)-1.0)*(1.0-smoothstep(0.003,0.010,pixel));
         float edge = r*(1.0 + 0.21*shape + 0.24*fine);
+        if (tear > 0.0) {
+            // Use the same irregular boundary for the opening, its exposed
+            // rim and loose fibres. Retain a dark core at subpixel sizes.
+            float ragged = 2.0*ap_noise(q*58.0 + 0.19*shape)-1.0;
+            edge *= 1.0 + 0.24*ragged;
+            if (edge < 0.69*core-aa && coverage > 0.42) discard;
+        }
         float centre = 1.0-smoothstep(0.47*core-aa,core+aa,edge);
         float lip = 1.0-smoothstep(0.0,0.37*core+aa,abs(edge-core));
         float wick = r + stain*(0.24*shape + (cloth ? 0.24 : 0.13)*fine);
@@ -118,6 +129,16 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
         float wet = coverage*max(film*(cloth ? 0.52 : 0.90),lip)*(1.0-0.84*centre);
         g_people_rough = mix(g_people_rough,mix(0.26,0.67,dry),wet);
         if (skin) g_people_spec = mix(g_people_spec,0.68,wet*(1.0-dry));
+
+        if (tear > 0.0) {
+            float torn = coverage*(1.0-smoothstep(core,1.36*core+aa,edge));
+            float inner = smoothstep(0.68*core-aa,1.03*core+aa,edge);
+            vec3 layer = mix(vec3(0.012,0.001,0.002),vec3(0.30,0.033,0.024),inner);
+            layer *= (0.82 + 0.32*shape + 0.27*fine)*(1.0-0.58*dry);
+            col = mix(col,layer,torn);
+            g_people_rough = mix(g_people_rough,mix(0.31,0.7,dry),torn);
+            if (torn>0.5) g_people_mat = kPeoplePlain;
+        }
 
         // Bend the mapped normal towards the centre and back out over
         // the raised rim. Project onto the real surface at grazing angles.
@@ -152,11 +173,20 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
 }
 
 vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
+    if (vTexParams.w < -0.47) discard; // Headgear included in an outfit mesh.
+    if (vTexParams.w < -0.42) {
+        // The compressed cap uses its own material, without facial maps.
+        float grain=ap_noise(g_people_rest*117.0);
+        float fibre=ap_noise(g_people_rest*36.0 + grain*0.36);
+        g_people_mat=kPeoplePlain;
+        g_people_rough=0.36+grain*0.24;
+        return mix(vec3(0.023,0.002,0.002),vec3(0.23,0.019,0.012),smoothstep(0.27,0.79,fibre));
+    }
     vec3 col = people_surface_base(atlas, vuv, base, N, p);
     col = people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
     // Cabin soot spreads across the rest pose so it follows skin, hair and cloth
     // through the fall. Keep the existing alpha cutouts, seams and surface relief.
-    float burn = 4.0 * vTexParams.w;
+    float burn = clamp(4.0*(-vTexParams.w-0.125),0.0,1.0);
     if (burn > 0.0) {
         float patchiness = ap_noise(g_people_rest * 6.0);
         float grain = mix(ap_noise(g_people_rest * 76.0), 0.5, smoothstep(0.003, 0.013, pixel));

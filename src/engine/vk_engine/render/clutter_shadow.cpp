@@ -386,7 +386,7 @@ void VulkanEngine::draw_skinned_shadows(VkCommandBuffer cmd, const glm::mat4& li
     static const bool kOff = std::getenv("VIBE_NO_BODY_SHADOW") != nullptr;
     if (kOff || !skin_shadow_pipeline_ || !body_lod_[0].index_count || !body_palette_map_) return;
     bool bound = false;
-    auto draw = [&](const glm::mat4& model, int palette, int lod) {
+    auto draw = [&](const glm::mat4& model, int palette, int lod, bool head=true) {
         if (palette < 0) return;
         if (!bound) {
             bound = true;
@@ -400,6 +400,7 @@ void VulkanEngine::draw_skinned_shadows(VkCommandBuffer cmd, const glm::mat4& li
         vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         lod = glm::clamp(lod + 1, 1, kBodyLods - 1);
         for (const SkinMesh* set : { body_lod_, head_lod_ }) {
+            if (!head && set==head_lod_) continue;
             const SkinMesh* m = nullptr;
             for (int i = lod; i >= 0 && !m; --i) if (set[i].index_count) m = &set[i];
             if (!m) continue;
@@ -415,7 +416,7 @@ void VulkanEngine::draw_skinned_shadows(VkCommandBuffer cmd, const glm::mat4& li
         for (const MpAvatar& a : mp_->avatars)
             if (a.id && a.drawn) draw(a.model, a.palette, a.mesh_lod);
     for (const Corpse& c : corpses_)
-        if (c.rag && c.av.drawn) draw(c.av.model, c.av.palette, c.av.mesh_lod);
+        if (c.rag && c.av.drawn) draw(c.av.model, c.av.palette, c.av.mesh_lod,!c.av.head_damage.gone());
     // The NPC engine's people: by distance - to 45 m the mesh they are drawn with one level
     // down, to 90 m the coarsest, beyond that none (a shadow a few pixels long).
     {

@@ -1646,6 +1646,7 @@ private:
     // character drawn this frame, one region per frame in flight. Binding 33 of the scene set.
     // (a character's region of the palette: 62 bones, the look block (6 rows), its wounds (6 rows) - people.h)
     // 240 players plus 40 nearby NPCs and headroom for story characters and ragdolls.
+    static constexpr uint32_t kBodyWounds = 9;
     static constexpr uint32_t kSkinBones = 152, kSkinCharacters = 320;     // (rows 96 .. 151: the chain bones of loose cloth and long hair - engine/sway.h kRows; bones: the 62 + the look block and wounds (rows 62..65) + a MetaHuman build's extra joints from 66: engine/mh_people.h)
     // Regions of the palette: a frame reads its own and the one before (motion vectors) while the
     // next frame's is being written - one more than the frames in flight.
@@ -1674,6 +1675,7 @@ private:
     glm::vec3 view_aim_point(glm::vec3 eye, glm::vec3 fwd) const;    // what a view ray from the eye meets first (the physics, then the ground; tps.cpp) - the first-person weapon's bore converges on it
     struct MpAvatar;
     bool avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const;
+    static constexpr uint32_t kPaletteStride = kSkinBones*3 + (kBodyWounds-3)*2;
     void avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site = {}, bool down = false);      // a bullet hole in somebody drawn (player_body.cpp): it stays on the body
     int  body_push_rows(const std::vector<glm::vec4>& rows);
     VkPipeline pipeline_skin_ = VK_NULL_HANDLE, pipeline_skin_gbuf_ = VK_NULL_HANDLE;
@@ -1727,8 +1729,9 @@ private:
         uint8_t       build = 0;                       // ... and on which body (people_body_build): the pose is put on its joints
         uint8_t       outfit = 0;                      // a player's chosen outfit of his identity (0 its first; PlayerState::outfit, player_outfit_now)
         struct Wound { int bone = -1; glm::vec3 c{0.0f}, n{0.0f}; double born = 0.0; float size = 1.0f; };
-        std::array<Wound, 3> wounds{};                 // where bullets went in: the bone, the place and the way in, in its rest space (avatar_wound)
+        std::array<Wound, kBodyWounds> wounds{};                 // where bullets went in: the bone, the place and the way in, in its rest space (avatar_wound)
         uint8_t       wound_next = 0;
+        bodyhit::HeadDamage head_damage{};
         bool          die = false;                     // killed: the body buckles where it stands, then is a ragdoll (ragdoll.cpp)
         float         dying_t = -1.0f;                 // seconds since the kill while the body still stands (-1: alive)
         net::PlayerState dying_st{};                   // where and how they were then (they themselves respawn elsewhere at once)
@@ -3201,7 +3204,7 @@ private:
     struct Bleeder { int corpse = -1, part = 0; glm::vec3 local{0.0f}; float t = 0.0f, life = 45.0f, next = 0.0f, pulse = 0.0f; uint32_t rag = 0; };
     std::vector<Bleeder> bleeders_;
     void      blood_wound(int corpse, int part, glm::vec3 local);                  // (ragdoll.cpp corpse_spawn: where the shot struck the body)
-    void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false, bodyhit::Site site = {});       // (fatal: a pool spreads where the body lies)
+    void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false, bodyhit::Site site = {}, bool burst = false);       // (fatal: a pool spreads where the body lies)
     void      blood_update(float dt);
     car_access::Target nearby_car() const;
     bool      enter_target(const car_access::Target& target, bool hacked = false);
