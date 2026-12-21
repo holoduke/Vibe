@@ -5,6 +5,7 @@
 #include "engine/log.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/forest_omm.h"
+#include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_initializers.h"
 #include "engine/forest_proxy.h"
 #include <cstring>
@@ -43,7 +44,7 @@ class LeafMicromaps {
     PFN_vkDestroyMicromapEXT destroy{};
     VkDeviceAddress indices = 0, vertices = 0;
     std::vector<int> first;
-    uint32_t capacity = 0;
+    uint32_t capacity = 0, binary_base = 0;
     bool discardable = false;
     uint32_t families[2]{};
 
@@ -76,8 +77,12 @@ public:
             if (b->handle) vmaDestroyBuffer(allocator, b->handle, b->allocation);
     }
 
+    const auto& crown_offsets() const { return first; }
+    VkDeviceAddress micromap_address() const { return buffer_device_address(device, storage.handle); }
+    VkDeviceAddress crown_vertices(uint32_t offset) const { return vertices + sizeof(glm::vec3)*3*offset; }
+
     void retain_if_needed(ResidentMap& resident) {
-        if (!capacity || discardable) return;
+        if (!capacity || (discardable && !clusters)) return;
         resident = {map, destroy, storage.handle, storage.allocation};
         map = {};
         storage = {};
@@ -98,7 +103,11 @@ public:
         constexpr auto format = VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT;
         const auto crown_count = uint32_t(crowns.positions.size()/3);
         if (crowns.bytes.size() != size_t(crown_count)*masks.stride()) return false;
-        const VkMicromapUsageEXT usage{leaf_coverage::halves + crown_count, level, format};
+        // PTLAS uses flag 0x10 for explicit bounds. A second set of masks
+        // encodes the distant binary decisions directly, without that flag.
+        binary_base = ptlas::active() ? leaf_coverage::halves + crown_count : 0;
+        const VkMicromapUsageEXT usage{leaf_coverage::halves + crown_count +
+            (binary_base ? leaf_coverage::halves : 0u), level, format};
         VkMicromapBuildInfoEXT info{VK_STRUCTURE_TYPE_MICROMAP_BUILD_INFO_EXT};
         info.type = VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
         info.flags = VK_BUILD_MICROMAP_PREFER_FAST_TRACE_BIT_EXT;
@@ -124,7 +133,7 @@ public:
         std::vector<VkMicromapTriangleEXT> triangles(usage.count);
         for (uint32_t i=0; i<triangles.size(); ++i)
             triangles[i] = {i * masks.stride(), uint16_t(level), uint16_t(format)};
-        const VkDeviceSize meta = (masks.bytes.size() + crowns.bytes.size() + 255) & ~VkDeviceSize(255);
+        const VkDeviceSize meta = (size_t(usage.count)*masks.stride() + 255) & ~VkDeviceSize(255);
         const VkDeviceSize points = meta + sizeof(VkMicromapTriangleEXT)*usage.count;
         const VkDeviceSize pairs = points + sizeof(glm::vec3)*crowns.positions.size();
         void* mapped = nullptr;
@@ -135,6 +144,10 @@ public:
         const VkDeviceAddress base = (raw + 255) & ~VkDeviceAddress(255);
         auto* p = static_cast<uint8_t*>(mapped) + (base - raw);
         std::memcpy(p, masks.bytes.data(), masks.bytes.size());
+        if (binary_base) {
+            uint8_t* binary = p + size_t(binary_base)*masks.stride();
+            for (size_t i=0; i<masks.bytes.size(); ++i) binary[i] = masks.bytes[i] & 0x55u;
+        }
         std::memcpy(p + meta, triangles.data(), points-meta);
         if (crown_count) {
             std::memcpy(p + masks.bytes.size(), crowns.bytes.data(), crowns.bytes.size());
@@ -186,7 +199,7 @@ public:
         m.usageCountsCount = 1;
         m.pUsageCounts = &link.usage;
         triangles.pNext = &m;
-        triangles.vertexData.deviceAddress = vertices + sizeof(glm::vec3)*3*offset;
+        triangles.vertexData.deviceAddress = crown_vertices(offset);
         triangles.vertexStride = sizeof(glm::vec3);
         triangles.maxVertex = 3*CrownBake::triangles-1;
         triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
@@ -195,7 +208,7 @@ public:
     }
 
     bool attach(LeafLink& link, VkAccelerationStructureGeometryTrianglesDataKHR& triangles,
-                int cell, uint32_t count) const {
+                int cell, uint32_t count, bool distant) const {
         if (!count || count > capacity || count % 2 || unsigned(cell) >= leaf_coverage::cells) return false;
         link.usage = {count, level, VK_OPACITY_MICROMAP_FORMAT_4_STATE_EXT};
         auto& m = link.info;
@@ -204,7 +217,7 @@ public:
         m.indexType = VK_INDEX_TYPE_UINT32;
         m.indexBuffer.deviceAddress = indices;
         m.indexStride = sizeof(uint32_t);
-        m.baseTriangle = 2 * uint32_t(cell);
+        m.baseTriangle = 2 * uint32_t(cell) + (distant ? binary_base : 0u);
         m.usageCountsCount = 1;
         m.pUsageCounts = &link.usage;
         triangles.pNext = &m;

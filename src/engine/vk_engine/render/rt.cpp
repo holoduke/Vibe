@@ -6,6 +6,7 @@
 #include "engine/vk_engine/state/veg_blas_bank.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/render/partitioned_scene.h"
 #include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine/render/tlas_parts.h"
 #include "engine/cpu_prof.h"
@@ -214,7 +215,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     }
 
     const uint32_t inst_slot = uint32_t(frame_number_ % kFrameOverlap);
-    auto* dst = static_cast<VkAccelerationStructureInstanceKHR*>(instances_mapped_[inst_slot]);
+    auto* dst = ptlas::active() ? ptlas::scene.list.data() : static_cast<VkAccelerationStructureInstanceKHR*>(instances_mapped_[inst_slot]);
     // Materials / prev transforms are read by the in-flight frame's
     // shaders, so they go through the frame upload ring (static block only
     // when it changed, dynamic block every build) - see frame_upload.cpp.
@@ -457,7 +458,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
                 // Near leaves keep filtered alpha and coloured transmission.
                 // The distant two LODs resolve coverage during traversal.
-                if (forest_omm::built && !winter && lvl >= 2 && shape.card_start < shape.index_count)
+                if (!ptlas::active() && forest_omm::built && !winter && lvl >= 2 && shape.card_start < shape.index_count)
                     inst.flags |= VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT_EXT;
                 inst.accelerationStructureReference = veg_blas_[bq].addr;
                 // Branch-only geometry has no alpha candidates or atlas cell.
@@ -655,6 +656,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     auto put = [&](uint32_t slot, const CastleMeshGpu& g, uint32_t mask,
                    glm::vec4 color, glm::vec4 emissive, glm::vec4 tex) {
         dst[n + slot] = instance(g.xf, partblas::addr(g), mat_idx + slot, mask, 0);
+        if (ptlas::active() && !ptlas::scene.changes.spatial.bins.empty()) {
+            const auto center = .5f * (g.bmin + g.bmax);
+            ptlas::scene.changes.spatial.part_cells[n + slot] = ptlas::cell(center.x, center.z);
+        }
         auto* m = tlas_dyn_mats_.data() + 3 * (base + slot);
         m[0] = color;
         m[1] = emissive;
@@ -772,6 +777,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         for (uint32_t i = 0; i < n; ++i) {
             const VkDeviceAddress a = dst[i].accelerationStructureReference;
             if (a == 0 || as_address_live(a, frame_number_) || reported >= 200) continue;
+            // Cluster BLAS have device addresses but no KHR handles.
+            if (i >= static_n && i < n_after_veg && forest_omm::clusters &&
+                std::any_of(veg_blas_.begin(), veg_blas_.end(),
+                    [a](const auto& b){ return !b.as && b.addr == a; })) continue;
             ++reported;
             const char* block = i < static_n ? "static" : i < n_after_veg ? "trees and rocks" : i < n_before_parts ? "dynamic (props, doors, rocket, aa)"
                               : i < n_before_parts + uint32_t(parts_pick.size()) ? "mesh parts" : "after the mesh parts";
@@ -835,7 +844,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     bgi.scratchData.deviceAddress = tlas_scratch_address_;
     prev_tlas_n_ = n;
 
-    vmaFlushAllocation(allocator_, instances_alloc_[inst_slot], 0,
+    if (!ptlas::active()) vmaFlushAllocation(allocator_, instances_alloc_[inst_slot], 0,
                        sizeof(VkAccelerationStructureInstanceKHR) * n);
     // Per-build dynamic materials / prev transforms: slots [dyn_mat_base, mat_idx).
     if (mat_idx > dyn_mat_base) {
@@ -849,7 +858,12 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     range.primitiveCount = n;
     const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
     CPU_LAP(tp_lap, "+tp-rest");
-    { CPU_SCOPE("+tlas-cmd"); g_rt.cmd_build_as(cmd, 1, &bgi, &p_range); }
+    {
+        CPU_SCOPE("+tlas-cmd");
+        if (ptlas::active()) ptlas::scene.queue(allocator_, inst_slot, n,
+            {static_n, n_after_veg, n_before_parts, n_before_parts + uint32_t(parts_pick.size())}, frame_number_);
+        else g_rt.cmd_build_as(cmd, 1, &bgi, &p_range);
+    }
 
     last_tlas_n_ = n;
 

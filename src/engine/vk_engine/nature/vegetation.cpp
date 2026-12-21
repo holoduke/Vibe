@@ -35,7 +35,7 @@
 #include "../../../../shaders/veg_bounds.glsl"
 #include "engine/veg_root_lod.h"
 #include "engine/forest_depth.h"
-#include "leaf_micromaps.h"
+#include "crown_clusters.h"
 
 #include <algorithm>
 #include <chrono>
@@ -996,6 +996,11 @@ void VulkanEngine::build_veg_blas() {
         forest_omm::crowns = {};
         if (!forest_omm::built) log::info("[forest] leaf masks unavailable, using shader cutouts");
     }
+    auto& crowns = forest_omm::crown_clusters;
+    if (first && forest_omm::built && forest_omm::clusters &&
+        !crowns.build(device_, physical_device_, allocator_, graphics_queue_, graphics_queue_family_,
+                      compute_queue_distinct_ ? compute_queue_family_ : graphics_queue_family_, maps, blas_data_access_flag()))
+        log::info("[clas] unavailable, retaining conventional tree BLAS");
     // What one bank is built from. (pGeometries is set by the caller: the list may still move.)
     auto collect = [&](bool winter, VkBuildAccelerationStructureFlagsKHR extra, uint64_t& skipped_cards) {
         std::vector<VegBlasBuild> out;
@@ -1007,6 +1012,12 @@ void VulkanEngine::build_veg_blas() {
                 if (!vegrt::winter_shape(veg_arch_[a].species, r.card_start, r.index_count)) continue;
                 skipped_cards += (r.index_count - r.card_start) / 3;
                 if (r.card_start <= r.rt_start) continue;
+            }
+            if (!winter && q % kVegRtLevels == kVegRtLevels-1 && a < crowns.shapes.size() && crowns.shapes[a]) {
+                veg_blas_[q].addr = crowns.shapes[a];
+                ++crown_shapes;
+                replaced += (r.index_count - std::min(r.rt_start, r.index_count)) / 3u;
+                continue;
             }
             // The reserved vector owns the pNext nodes and usage counts. At
             // most one record per bank entry, so these addresses stay stable.
@@ -1057,7 +1068,8 @@ void VulkanEngine::build_veg_blas() {
                     ngeo = 1;
                     b.ranges[0].primitiveOffset = 0;
                     b.ranges[0].primitiveCount = b.prim_counts[0] = forest_omm::CrownBake::triangles;
-                } else if (maps.attach(b.leaves, b.geoms[1].geometry.triangles, r.card_cell, b.prim_counts[1])) ++mapped_shapes;
+                } else if (maps.attach(b.leaves, b.geoms[1].geometry.triangles, r.card_cell, b.prim_counts[1],
+                                       q % kVegRtLevels >= 2)) ++mapped_shapes;
             }
             b.bgi.geometryCount = ngeo;
             b.bgi.pGeometries = b.geoms;
@@ -1236,6 +1248,7 @@ void VulkanEngine::destroy_vegetation() {
         if (B.buf) vmaDestroyBuffer(allocator_, B.buf, B.alloc);
     }
     veg_blas_.clear();
+    forest_omm::crown_clusters.release(allocator_);
     g_veg_bank.resident.release(device_, allocator_);
     forest_omm::built = false;
     for (VkPipeline* p : { &veg_groups_pipeline_, &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_card_gbuf_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_,

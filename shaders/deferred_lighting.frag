@@ -75,7 +75,8 @@ layout(set = 0, binding = 22) uniform sampler2D u_grass_mask;    // where the la
 #include "grass_blades.glsl"
 #include "ground_decals.glsl"   // deferred box decals with height-aware blending (binding 30: ground_fx.cpp)
 
-layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(set = 0, binding = 2) uniform sampler2D u_gbuffer0;
 layout(set = 0, binding = 3) uniform sampler2D u_gbuffer1;
 layout(set = 0, binding = 4) uniform sampler2D u_depth;

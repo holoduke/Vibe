@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Advanced forest options](systems/forest-micromaps.md#advanced-forest-options) covers the experimental partitioned ray scene, shared crown clusters, adaptive terrain patches and their fallbacks.
 - 2026-12-21. [Forest micromaps and motion](systems/forest-micromaps.md) covers the optional forest renderer, the shared leaf masks, six-triangle distant trees and projected wind motion.
 - 2026-12-21. [Roadside cafés](systems/places.md#roadside-cafés) covers Poppy Cafe, Pine & Ember and Tide Club, their driveway clearances and the dining room population.
 - 2026-12-21. [Bruna Fuel](systems/places.md#bruna-fuel) documents the small roadside station at the foot of the pass.

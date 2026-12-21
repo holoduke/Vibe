@@ -42,6 +42,5 @@ TEST_CASE("deferred lighting includes the shared shelter map and all filter reso
     CHECK(count(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) == 37 + 18);
     CHECK(count(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) == 9);
     CHECK(count(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) == 23);
-    CHECK(count(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) == 1);
-    CHECK(count(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) == 1);
+    CHECK(count(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) == 2); // scene and ray scene address
 }

@@ -35,7 +35,8 @@ layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D o_lens_a;
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D o_lens_b;
 layout(set = 0, binding = 5, rg16f) uniform writeonly image2D o_shimmer;
 layout(set = 0, binding = 6) uniform sampler2D u_depth;
-layout(set = 0, binding = 7) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 7) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(std430, set = 0, binding = 8) buffer LensState { vec4 st; uint sh_max; } state;   // st.x: sky seen (eased 0..1), y: last result; sh_max: the largest shimmer offset written (uv x 1e6; the CPU logs and clears it - VIBE_LOG_LENS)
 
 layout(push_constant) uniform PC { vec4 mode; } pc;

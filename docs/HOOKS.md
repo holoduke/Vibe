@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1356 hooks.
+1357 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -150,6 +150,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FOG_NO_HISTORY` | `engine/vk_engine/render/atmosphere.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_FOG_PLAIN_UPSAMPLE` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_FORCE_VENDOR` | `engine/vk_engine/core/setup.cpp` |  |  |
+| `VIBE_FOREST_ADVANCED` | `engine/vk_engine/core/setup.cpp` | VIBE_FOREST_ADVANCED=7: bits 1 partitioned scene, 2 cluster BLAS, 4 adaptive terrain with forest OMM. | Advanced forest options |
 | `VIBE_FOREST_OMM` | `engine/vk_engine/core/setup.cpp` | VIBE_FOREST_OMM=0/1/2: classic / projected motion plus hardware leaf masks / motion alone. | Selecting a forest renderer |
 | `VIBE_FP_ADS_PARALLEL` | `anim/character_animator.cpp` | VIBE_FP_ADS_PARALLEL=1: aimed in the own view, the bore parallel to the sight line (as before 2026-12-14) |  |
 | `VIBE_FP_CUFF` | `engine/vk_engine/player_body.cpp` | VIBE_FP_CUFF=<m>: in first person the own forearms are made no thicker than this near the wrist (0: as made - the default since 2026-12-10; 0.028 as before) | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
@@ -1322,7 +1323,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEX_STREAM_BUDGET` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
 | `VIBE_TEX_STREAM_NO_FADE` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
 | `VIBE_TEX_STREAM_TAIL` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
-| `VIBE_TLAS_MAX` | `engine/vk_engine/render/rt_setup.cpp` |  | Shoreside measurement on 18 December 2026 |
+| `VIBE_TLAS_MAX` | `engine/vk_engine/state/ptlas.h` |  | Shoreside measurement on 18 December 2026 |
 | `VIBE_TOW_AWAY` | `engine/vk_engine/places/tow_yard.cpp` | VIBE_TOW_AWAY=<m>: ... with every player that far from it (default 150 m; tests) |  |
 | `VIBE_TOW_LEFT` | `engine/vk_engine/places/tow_yard.cpp` | VIBE_TOW_LEFT=<s>: a players' car left in a lane is towed after that long (default 120 s; tests) |  |
 | `VIBE_TP_SYNC_BOUNDS` | `engine/vk_engine/terrain/terrain_patches.cpp` | VIBE_TP_SYNC_BOUNDS=1: every box sampled on the frame thread when first looked at (the old way, to compare) | Video memory and RAM, and loading stalls (2026-12-05) |

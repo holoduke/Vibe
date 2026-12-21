@@ -19,6 +19,7 @@
 // VIBE_NO_SHELTER_MAP=1: off (the listed shelter boxes only, as before).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/shelter_refresh.h"
 #include "engine/vk_engine/state/environment.h"
@@ -88,14 +89,14 @@ void VulkanEngine::weather_shelter_init() {
     // the tracing pass: its own set (TLAS, the image as storage)
     {
         VkDescriptorSetLayoutBinding b[2]{};
-        b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         for (auto& x : b) { x.descriptorCount = 1; x.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT; }
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 2; lci.pBindings = b;
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &S.set_layout), "shelter layout");
-        VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 } };
+        VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 } };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
@@ -148,7 +149,7 @@ void VulkanEngine::weather_shelter_destroy() {
 // both calls instead of publishing last frame's corner on a snap.
 glm::vec4 VulkanEngine::weather_shelter_window() const {
     static const bool off = [] { const char* e = std::getenv("VIBE_NO_SHELTER_MAP"); return e && *e && *e != '0'; }();
-    if (off || !env_ || !env_->shelter.pipeline || !tlas_) return glm::vec4(0.0f);
+    if (off || !env_ || !env_->shelter.pipeline || !ptlas::binding.buffer) return glm::vec4(0.0f);
     if (env_->rain <= 0.01f && env_->ws.film <= 0.01f && env_->ws.puddle <= 0.01f &&
         env_->snow < 2.0f / 255.0f) return glm::vec4(0.0f);
     const glm::vec3 eye = player_.eye_position();
@@ -166,17 +167,14 @@ void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
     const glm::vec2 corner(window);
     const float base = window.w;
     const glm::vec3 eye = player_.eye_position();
-    if (S.tlas_bound != tlas_) {
+    if (S.tlas_bound != ptlas::binding.buffer) {
         wait_gpu_frames_idle();
-        VkWriteDescriptorSetAccelerationStructureKHR as{};
-        as.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-        as.accelerationStructureCount = 1; as.pAccelerationStructures = &tlas_;
         VkWriteDescriptorSet w{};
-        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.pNext = &as;
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.pBufferInfo = &ptlas::binding;
         w.dstSet = S.set; w.dstBinding = 0; w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-        S.tlas_bound = tlas_;
+        S.tlas_bound = ptlas::binding.buffer;
         S.valid = false;
     }
     const auto refresh = shelter::plan(corner, S.corner, S.valid && base == S.base_y, S.next_row);

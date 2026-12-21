@@ -32,7 +32,7 @@ struct VulkanEngine::FogState {
     bool                   have_hist = false;
     VkPipelineLayout       pipeline_layout = VK_NULL_HANDLE;
     VkPipeline             pipeline = VK_NULL_HANDLE;
-    VkAccelerationStructureKHR tlas_bound = VK_NULL_HANDLE;
+    VkBuffer tlas_bound = VK_NULL_HANDLE;
 };
 
 } // namespace vibe

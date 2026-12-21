@@ -19,6 +19,112 @@
 
 #include <vector>
 
+#include "engine/scene_partitions.h"
+#include "engine/terrain_patch_nodes.h"
+
+TEST_CASE("partition edits preserve identity, refresh refits and retire disappearing slots", "[veglod]") {
+    using namespace vibe::ptlas;
+    Changes changes;
+    std::vector<Instance> items(1030);
+    std::vector<Write> edits(items.size());
+    const Ranges ranges{1, 512, 514, 1029};
+    for (uint32_t i=0; i<items.size(); ++i) {
+        auto& a = items[i];
+        a.transform.matrix[0][3] = float(i);
+        a.mask = 0x7f;
+        a.flags = 0x11;
+        a.instanceShaderBindingTableRecordOffset = 9;
+        a.instanceCustomIndex = 14000 + i;
+        a.accelerationStructureReference = 0x10000 + i*256;
+    }
+    REQUIRE(changes.collect(items, ranges, edits.data()) == items.size());
+    CHECK(edits[511].partitionIndex == 0);
+    CHECK(edits[512].partitionIndex == 3);
+    CHECK(edits[514].partitionIndex == 2);
+    CHECK(edits[1029].partitionIndex == 5);
+    CHECK(edits[514].instanceID == 14514);
+    CHECK(edits[514].instanceFlags == 1); // never enable explicit AABBs for leaf OMM flags
+    CHECK(edits[514].instanceMask == 0x7f);
+    CHECK(edits[514].instanceContributionToHitGroupIndex == 9);
+    CHECK(edits[514].transform.matrix[0][3] == 514.f);
+    REQUIRE(changes.collect(items, ranges, edits.data()) == 4);
+    CHECK(edits[0].instanceIndex == 0);
+    CHECK(edits[1].instanceIndex == 512);
+    CHECK(edits[2].instanceIndex == 513);
+    CHECK(edits[3].instanceIndex == 1029);
+    items[45].mask = 0;
+    items[168].accelerationStructureReference += 256;
+    items[889].transform.matrix[1][3] = 18.f;
+    REQUIRE(changes.collect(items, ranges, edits.data()) == 7);
+    CHECK(edits[1].accelerationStructure == 0);
+    CHECK(edits[2].accelerationStructure == items[168].accelerationStructureReference);
+    CHECK(edits[5].instanceIndex == 889);
+    items.resize(514);
+    REQUIRE(changes.collect(items, {1,514,514,514}, edits.data()) == 519);
+    CHECK(edits[1].partitionIndex == 2); // same bytes, changed category
+    CHECK(edits[3].instanceIndex == 514);
+    CHECK(edits[3].accelerationStructure == 0);
+    CHECK(edits[518].instanceIndex == 1029);
+    CHECK(edits[518].accelerationStructure == 0);
+    REQUIRE(changes.collect({}, {}, edits.data()) == 514);
+    REQUIRE(changes.collect({}, {}, edits.data()) == 0);
+    CHECK(page_count(65536) == 128);
+    CHECK(page_count(4097) == 9);
+}
+
+TEST_CASE("spatial partitions keep slot IDs and bound dense cells", "[veglod]") {
+    using namespace vibe::ptlas;
+    Changes changes;
+    std::vector<Instance> items(1030);
+    std::vector<Write> edits(items.size());
+    // Just one spatial bin. Every spill must still have a valid partition.
+    const auto count = changes.spatial.init(1030, 7);
+    REQUIRE(count == 7);
+    const Ranges ranges{0,1028,1029,1030};
+    for (auto& i: items) { i.mask = 1; i.accelerationStructureReference = 256; }
+    REQUIRE(changes.collect(items, ranges, edits.data()) == 1030);
+    std::vector<uint32_t> histogram(count);
+    for (uint32_t i=0; i<items.size(); ++i) {
+        REQUIRE(edits[i].partitionIndex < count);
+        CHECK(edits[i].instanceIndex == i);
+        ++histogram[edits[i].partitionIndex];
+    }
+    CHECK(*std::max_element(histogram.begin(),histogram.end()) == page_size);
+    CHECK(histogram[6] == 512);
+    CHECK(changes.collect(items, ranges, edits.data()) == 1);
+    CHECK(cell(-.1f, 0.f) != cell(0.f, 0.f));
+    CHECK(cell(0.f, 0.f) != cell(0.f, -.1f));
+    CHECK(changes.spatial.init(1030, 55) == 55); // physical partition limit
+    changes.spatial.part_cells[1029] = cell(260, 100);
+    changes.collect(items, ranges, edits.data());
+    CHECK(changes.partitions[0] != changes.partitions[1029]);
+    CHECK(changes.partitions[0] == changes.partitions[211]);
+    CHECK(changes.partitions[0] != changes.partitions[512]);
+}
+
+TEST_CASE("terrain spends triangles on projected curvature with a stable retreat threshold", "[veglod]") {
+    int samples = 0;
+    const auto plane = [&](float x, float z){ ++samples; return x*2.f-z; };
+    const auto slope = tpnodes::sample(plane, -2, 1, 64.f, true);
+    CHECK(samples == 25);
+    CHECK(slope.residual == 0.f);
+    const auto legacy = tpnodes::sample(plane, -2, 1, 64.f);
+    CHECK(legacy.lo == slope.lo);
+    CHECK(legacy.hi == slope.hi);
+    auto saddle = tpnodes::sample([](float x, float z){ return x*z; }, -2, 1, 64.f, true);
+    CHECK(saddle.residual == 256.f);
+    auto split = [](float d, float e, bool past=false, float focal=800.f){
+        return tpnodes::refine(d, 64.f, 2.f, e, focal, 64, past);
+    };
+    CHECK_FALSE(split(110, slope.residual));
+    CHECK(split(110, slope.residual, true));
+    CHECK(split(110, legacy.residual));
+    CHECK_FALSE(split(128, -1.f));
+    CHECK(split(145, saddle.residual));
+    CHECK_FALSE(split(145, saddle.residual, false, 300));
+    CHECK_FALSE(split(200, 1.e6f, true));
+}
+
 using namespace vibe;
 using Catch::Approx;
 

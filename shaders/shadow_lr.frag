@@ -22,7 +22,8 @@
 #include "scene_ubo.glsl"
 #include "tower_sun.glsl"
 
-layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(set = 0, binding = 3) uniform sampler2D u_albedo[19];
 #define LEAF_ATLAS u_albedo[15]
 #include "leaf_rt.glsl"

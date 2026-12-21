@@ -2,6 +2,7 @@
 // target and shades directly into the scene target consumed by FX and TAA.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/descriptor_layout.h"
 #include "engine/vk_engine/settings_types.h"
@@ -308,11 +309,6 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     // when the signature matches in that case.
     {
         VkDescriptorBufferInfo scene_bi{ scene_ubo_buffer_, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSetAccelerationStructureKHR tlas_w{
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
-            .pNext = nullptr,
-            .accelerationStructureCount = 1, .pAccelerationStructures = &tlas_,
-        };
         VkDescriptorImageInfo g0_ii{ linear_sampler_, gbuffer0_view_,
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo g1_ii{ linear_sampler_, gbuffer1_view_,
@@ -356,10 +352,10 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         w[0].pBufferInfo = &scene_bi;
         w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[1].pNext = &tlas_w;
+        w[1].pBufferInfo = &ptlas::binding;
         w[1].dstSet = deferred_lighting_desc_set_; w[1].dstBinding = 1;
         w[1].descriptorCount = 1;
-        w[1].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        w[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         for (int i = 2; i < 8; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[i].dstSet = deferred_lighting_desc_set_; w[i].dstBinding = i;
@@ -525,7 +521,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                 }
             } else {
                 const auto h = write.pBufferInfo ? reinterpret_cast<uintptr_t>(write.pBufferInfo->buffer)
-                                                 : reinterpret_cast<uintptr_t>(tlas_);
+                                                 : uintptr_t(0);
                 sig = (sig ^ h) * 1099511628211ull;
             }
         }

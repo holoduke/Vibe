@@ -126,7 +126,8 @@ int lod_samples(int requested, float dist) {
     return max(1, n);
 }
 
-layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 
 struct Material {
     vec4 color;

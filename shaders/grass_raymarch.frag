@@ -44,7 +44,8 @@ layout(set = 0, binding = 8) uniform sampler2D u_heightmap;
 layout(set = 0, binding = 7) uniform sampler2DShadow u_sun_shadow_map;
 // Scene TLAS - RT sun shadow on blades (trees / castle / props are not
 // all in the raster shadow map).
-layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(set = 0, binding = 3) uniform sampler2D u_albedo[19];
 #define LEAF_ATLAS u_albedo[15]
 #include "leaf_rt.glsl"

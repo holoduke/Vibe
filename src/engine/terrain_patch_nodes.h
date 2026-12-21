@@ -46,7 +46,20 @@ std::vector<uint16_t> grid_indices() {
     return out;
 }
 
-struct Bounds { float lo, hi; };
+struct Bounds { float lo, hi, residual; };
+
+// Approximate the screen error of linear interpolation. The measured
+// midpoint residual spans half a node. Quadratic height error falls with
+// the square of the spacing. Keep a floor for detail missed by 5x5 probes
+// and a ceiling so an isolated cliff cannot take the whole patch budget.
+inline bool refine(float distance, float side, float split, float residual,
+                   float focal_px, int quads, bool previously_split) {
+    if (residual < 0.f) return distance < side * split; // borrowed bounds
+    const float step = 2.f / float(quads);
+    const float error_distance = residual * step * step * focal_px / 0.65f;
+    const float threshold = std::clamp(error_distance, side*split*.80f, side*split*1.35f);
+    return distance < threshold * (previously_split ? 1.10f : 1.f);
+}
 
 // terrain_patch.vert uses height above the ground under the camera for
 // its skirt, even when the camera is level with a distant mountainside.
@@ -67,15 +80,29 @@ inline float margin(float size) { return 2.5f + 0.2f * size; }
 
 // 5 x 5 samples of `ground(x, z)` over the node (ix, iz) of side `size`, with the margin.
 template <class G>
-Bounds sample(const G& ground, int ix, int iz, float size) {
+Bounds sample(const G& ground, int ix, int iz, float size, bool adaptive = false) {
+    float probe[5][5];
     float lo = 1e30f, hi = -1e30f;
     for (int j = 0; j <= 4; ++j)
         for (int i = 0; i <= 4; ++i) {
             const float h = ground((float(ix) + 0.25f * float(i)) * size, (float(iz) + 0.25f * float(j)) * size);
             lo = std::min(lo, h); hi = std::max(hi, h);
+            if (adaptive) probe[j][i] = h;
         }
     const float m = margin(size);
-    return { lo - m, hi + m };
+    float error = -1.f;
+    if (adaptive) {
+        // Test both diagonals as well as the axes. A saddle can have
+        // zero axial curvature and still need more triangles.
+        for (int y=1; y<4; ++y) for (int x=1; x<4; ++x) {
+            const auto check = [&](int dx, int dy) {
+                const float linear = (probe[y-dy][x-dx] + probe[y+dy][x+dx])*.5f;
+                error = std::max(error, std::abs(probe[y][x]-linear));
+            };
+            check(1,0); check(0,1); check(1,1); check(1,-1);
+        }
+    }
+    return { lo - m, hi + m, error };
 }
 
 // Where to walk the tree ahead from: the camera `lead_s` seconds on at its ground speed, at most `max_m` away.

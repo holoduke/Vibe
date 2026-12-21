@@ -26,7 +26,8 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 1) uniform sampler3D u_inject;     // this frame's injected volume (integrate pass)
 layout(set = 0, binding = 2, rgba16f) uniform writeonly image3D o_integ;
 layout(set = 0, binding = 3) uniform sampler3D u_noise;      // tileable Worley (cloud detail)
-layout(set = 0, binding = 4) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 4) uniform RayScene { uvec2 sceneDeviceAddress; };
+#define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(set = 0, binding = 5) uniform sampler2D u_leaf_atlas;   // leaf-card cut-outs (light shafts through canopies)
 layout(set = 0, binding = 6) uniform sampler2D u_sun_horizon;   // far-mountain sun shadow
 layout(set = 0, binding = 7) uniform sampler2D u_cloud_shadow;  // sunlight the cloud layer lets through (clouds.comp mode 3)

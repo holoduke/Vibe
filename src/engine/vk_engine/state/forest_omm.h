@@ -7,6 +7,8 @@ namespace vibe::forest_omm {
 inline bool enabled = false;
 inline bool hardware = false;
 inline bool built = false;
+inline bool adaptive_ground = false;
+inline bool clusters = false;
 inline constexpr uint32_t level = 7;
 
 // The usual per-draw fade words, then one motion word per placement,

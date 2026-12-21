@@ -318,7 +318,7 @@ void as_check_idle();      // (the device is idle - shutdown: what is destroyed 
 // handles are stable for the life of the engine.
 void write_scene_descriptors_once(
     VkDevice device, VkDescriptorSet set,
-    VkBuffer ubo, VkAccelerationStructureKHR tlas, VkBuffer materials,
+    VkBuffer ubo, VkBuffer materials,
     VkBuffer prev_transforms,
     const VkImageView* albedo_views, const VkImageView* normal_views,
     uint32_t tex_count, VkSampler tex_sampler,

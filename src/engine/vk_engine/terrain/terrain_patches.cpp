@@ -42,6 +42,7 @@
 #include "engine/log.h"
 #include "engine/terrain.h"
 #include "engine/terrain_patch_nodes.h"
+#include "engine/vk_engine/state/forest_omm.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 
@@ -283,6 +284,7 @@ void VulkanEngine::update_terrain_patches() {
         return home ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
     };
     S.cam_h = std::max(eye.y - ground(eye.x, eye.z), 0.0f);
+    const bool adaptive = forest_omm::adaptive_ground;
 
     // A node's lowest and highest ground: 5 x 5 samples of the CPU's ground, kept. The CPU's
     // ground is not the drawn one to the centimetre (fewer octaves, no close relief), and the
@@ -296,7 +298,7 @@ void VulkanEngine::update_terrain_patches() {
     // The worker's boxes, when it is done (and still of this chart and this ground).
     if (!S.job_in.empty() && !S.job.busy()) {
         if (S.job_serial == S.bounds_serial && S.job_home == home)
-            for (size_t i = 0; i < S.job_in.size(); ++i) S.bounds.emplace(S.job_in[i].key, TerrainPatchState::Bounds{ S.job_out[i].lo, S.job_out[i].hi });
+            for (size_t i = 0; i < S.job_in.size(); ++i) S.bounds.emplace(S.job_in[i].key, TerrainPatchState::Bounds{ S.job_out[i].lo, S.job_out[i].hi, S.job_out[i].residual });
         for (const auto& a : S.job_in) S.asked.erase(a.key);
         S.job_in.clear();
     }
@@ -315,14 +317,15 @@ void VulkanEngine::update_terrain_patches() {
         if (it != S.bounds.end()) return it->second;
         if (kSyncBounds || !has_parent ||
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_frame0).count() < kSyncBudgetMs) {
-            const tpnodes::Bounds tb = tpnodes::sample(ground, ix, iz, size);
-            TerrainPatchState::Bounds b{ tb.lo, tb.hi };
+            const tpnodes::Bounds tb = tpnodes::sample(ground, ix, iz, size, adaptive);
+            TerrainPatchState::Bounds b{ tb.lo, tb.hi, tb.residual };
             S.bounds.emplace(key, b);
             ++S.bounds_made;
             return b;
         }
         ask(level, ix, iz, key);
         ++S.bounds_borrowed;
+        parent.residual = -1.f;
         return parent;
     };
 
@@ -343,6 +346,11 @@ void VulkanEngine::update_terrain_patches() {
     // Scale projected spacing with viewport height, within the vertex budget.
     const float split = eye.y > 260.f ? kSplit * std::clamp(float(render_extent_.height)/1080.f, .65f, 1.35f) : kSplit;
     const float range = S.range;
+    const float focal_px = std::abs(fv.proj[1][1]) * float(render_extent_.height) * .5f;
+    const auto refine = [&](const TerrainPatchState::Bounds& b, float dist, float size) {
+        return adaptive ? tpnodes::refine(dist, size, split, b.residual, focal_px, TerrainPatchState::kN, b.split)
+                        : dist < split * size;
+    };
     // Keep an aligned hierarchy for the shader from the same asynchronous
     // node samples as the patch picker. Queue missing leaves, never wait.
     if (rt_.terrain_height_cache && rt_.terrain_extended && eye.y > 260.f) {
@@ -394,8 +402,11 @@ void VulkanEngine::update_terrain_patches() {
         if (out) continue;
         // Reserve a slot for every pending node. When the budget runs
         // out, keep the parent instead of dropping a later visible patch.
-        if (S.list.size() + sp + 4 <= TerrainPatchState::kMaxPatches &&
-            n.level > 0 && dist < split * size && sp + 4 <= 256) {
+        const bool subdivide = S.list.size() + sp + 4 <= TerrainPatchState::kMaxPatches &&
+            n.level > 0 && refine(b, dist, size) && sp + 4 <= 256;
+        if (adaptive && b.residual >= 0.f && n.level > 0 && b.split != subdivide)
+            S.bounds.at(tpnodes::key(n.level, n.ix, n.iz)).split = subdivide;
+        if (subdivide) {
             for (int k = 0; k < 4; ++k) stack[sp++] = { n.level - 1, n.ix * 2 + (k & 1), n.iz * 2 + (k >> 1), b, true };
             continue;
         }
@@ -432,12 +443,12 @@ void VulkanEngine::update_terrain_patches() {
                 const uint64_t key = tpnodes::key(n.level, n.ix, n.iz);
                 TerrainPatchState::Bounds b = n.pb;
                 if (auto it = S.bounds.find(key); it != S.bounds.end()) b = it->second;
-                else if (n.has_parent) ask(n.level, n.ix, n.iz, key);
+                else if (n.has_parent) { ask(n.level, n.ix, n.iz, key); b.residual = -1.f; }
                 else continue;                     // (a top node not yet seen: the walk from the eye samples it when it comes in range)
                 const glm::vec3 mn(float(n.ix) * size, b.lo, float(n.iz) * size), mx(mn.x + size, b.hi, mn.z + size);
                 const float dist = glm::length(glm::clamp(ahead, mn, mx) - ahead);
                 if (dist > range) continue;
-                if (n.level > 0 && dist < split * size && sp + 4 <= 256)
+                if (n.level > 0 && refine(b, dist, size) && sp + 4 <= 256)
                     for (int k = 0; k < 4; ++k) stack[sp++] = { n.level - 1, n.ix * 2 + (k & 1), n.iz * 2 + (k >> 1), b, true };
             }
         }
@@ -459,14 +470,14 @@ void VulkanEngine::update_terrain_patches() {
         S.job_serial = S.bounds_serial;
         S.job_home = home;
         TerrainPatchState* st = &S;
-        jobs::run_long(S.job, [this, st, home, wl] {
+        jobs::run_long(S.job, [this, st, home, wl, adaptive] {
             CPU_SCOPE("+tp-bounds-job");
             const auto g = [&](float x, float z) { return home ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9); };
             for (size_t i = 0; i < st->job_in.size(); ++i) {
                 const auto& a = st->job_in[i];
                 const float size = float(TerrainPatchState::kN) * TerrainPatchState::kSpacing0 * float(1 << a.level);
-                const tpnodes::Bounds b = tpnodes::sample(g, a.ix, a.iz, size);
-                st->job_out[i] = { b.lo, b.hi };
+                const tpnodes::Bounds b = tpnodes::sample(g, a.ix, a.iz, size, adaptive);
+                st->job_out[i] = { b.lo, b.hi, b.residual };
             }
         });
     }

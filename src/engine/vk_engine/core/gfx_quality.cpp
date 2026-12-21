@@ -345,6 +345,14 @@ void VulkanEngine::gfx_quality_ui() {
             ImGui::Checkbox("Mesh shaders for terrain depth", &rt_.mesh_patches);
             ImGui::Checkbox("Forest motion LOD and leaf micromaps", &rt_.forest_omm);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Simplify distant wind motion and trace leaf cutouts in hardware on supported GPUs.");
+            if (rt_.forest_omm) {
+                ImGui::Indent();
+                ImGui::CheckboxFlags("Shared crown clusters (NV)", &rt_.forest_advanced, 2);
+                ImGui::CheckboxFlags("Adaptive ground detail", &rt_.forest_advanced, 4);
+                ImGui::CheckboxFlags("Partitioned ray scene (NV)", &rt_.forest_advanced, 1);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Experimental. Can slow down lighting on dense forest views.");
+                ImGui::Unindent();
+            }
             ImGui::Checkbox("FP16 lighting and clouds", &rt_.fp16_effects);
             ImGui::TreePop();
         }
