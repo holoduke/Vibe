@@ -39,6 +39,33 @@ TEST_CASE("firelight follows the burning vents through ignition, spread and cool
     CHECK(fire_sources(kNoFire, 0, false, 1, true, 60).cabin == 0.f);
 }
 
+TEST_CASE("only time exposed to cabin flames darkens an occupant", "[crashfx][fire]") {
+    using namespace crashfx;
+    for (const auto& fire : {fire_sources(kSmoulder,-1,true,0,false,0),
+                            fire_sources(kBurning,30,true,.9f,false,0),
+                            fire_sources(kBurning,60,false,0,false,0),
+                            fire_sources(kFireOut,fire_end(true)+1,true,0,false,0)}) {
+        CHECK(occupant_char(0.f,fire.cabin,90.f) == 0.f);
+        CHECK(occupant_char(.4f,fire.cabin,90.f) == .4f);
+    }
+    const auto blast = fire_sources(kNoFire,0,false,1,true,1);
+    CHECK(occupant_char(0.f,blast.cabin,3.5f) == Catch::Approx(.5f));
+    CHECK(occupant_char(.9f,blast.cabin,2.f) == 1.f);
+    CHECK(occupant_char(.9f,blast.cabin,-1.f) == .9f);
+    for (int hz : {30,60,120}) {
+        float amount=0;
+        for (int i=0; i<5*hz; ++i) {
+            const float age=kSpreadAt+.5f*kSpreadGrow+(float(i)+.5f)/float(hz);
+            amount=occupant_char(amount,fire_look(age,true).cabin,1.f/float(hz));
+        }
+        CHECK(amount == Catch::Approx(.52249f).margin(.001f));
+    }
+    float age=kSpreadAt+2.f;
+    bool total=true;
+    cool_fire(age,total,100.f);
+    CHECK(occupant_char(.2f,fire_look(age,total).cabin,20.f) == .2f);
+}
+
 TEST_CASE("a moving fire trails the vent with the same response across frame rates", "[fire][fireflow]") {
     auto turn = [](int hz) {
         glm::vec3 offset(0.f);

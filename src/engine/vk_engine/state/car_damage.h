@@ -122,6 +122,7 @@ struct VulkanEngine::CarDamageState {
         bool      exploded_seen = false;
         float     fire_acc = 0.0f, spark_acc = 0.0f, since_blast = 0.0f;
         car_paint::Scorch scorch;
+        bool cabin_hit = false;   // occupants handled once per spreading fire
         uint16_t  blasted = 0;
         // CRASH SPECTACLE (car_crashfx.cpp, 2026-12-05): a torn-off wheel's start as its owner told it (else worked out
         // here), its body's half width (the body's frame is at its inner face); the fire's emitters and light, the

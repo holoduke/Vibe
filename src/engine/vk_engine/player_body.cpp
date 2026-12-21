@@ -1901,7 +1901,9 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     pc.emissive = glm::vec4(0.0f);
     // albedo = the soldier atlas, sampled with the mesh UVs (marker -8, cube.frag)
     // (.z: this character's first palette row - the fragment finds its look block there)
-    pc.tex_params = glm::vec4(float(kTexSoldier), -8.0f, float(palette), 0.0f);
+    // Stay inside the neutral (-.5, .5) texture flags range. All skinned parts
+    // including the face and hair share the same rest-space scorch pattern.
+    pc.tex_params = glm::vec4(float(kTexSoldier), -8.0f, float(palette), built_in ? .25f * mp_->draw->cabin_char : 0.f);
     // .y: first palette row; .z: 1 + last frame's (cube_skin.vert: the limbs' own motion)
     // (.x: the face's expression, packed and NEGATIVE - cube_skin.vert shapes the mouth, the cheeks and the brows by it; 0 = none)
     pc.grass_params = glm::vec4(mp_->draw && mh < 0 ? -mp_->draw->face_pack : 0.0f,      // (a MetaHuman: no hand-made pushes - other landmarks; its jaw and lids are joints)

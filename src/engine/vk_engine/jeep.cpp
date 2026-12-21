@@ -5309,7 +5309,8 @@ const CarInside& car_inside(const std::string& dir, glm::vec3 hip_d, glm::vec3 h
 }
 }  // namespace
 
-void VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysicsWorld::CorpseCar>& out, bool exterior) const {
+float VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysicsWorld::CorpseCar>& out, bool exterior) const {
+    float cabin = 0.f;
     auto add = [&](const JeepState& J, uint32_t key) {
         if (!J.loaded || !J.posed || J.boxes.empty()) return;
         const glm::vec3 c(J.st.body[3]);
@@ -5319,6 +5320,16 @@ void VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<Phys
         const CarInside& in = car_inside(J.dir, J.hip, J.steering_hub, J.boxes, J.has_feet, J.floor_y, J.pedal);
         if (!exterior && glm::all(glm::greaterThanEqual(l, in.lo)) && glm::all(glm::lessThanEqual(l, in.hi))) {
             out.push_back({ key | kCorpseInside, J.st.body, in.boxes.data(), in.boxes.size() });
+            // Use this frame's actual cabin bounds. The pin can outlive a car's pool assignment.
+            if (cdmg_) {
+                const auto it = cdmg_->cars.find(&J);
+                if (it != cdmg_->cars.end() && it->second) {
+                    const auto& damage = *it->second;
+                    const auto& s = damage.st;
+                    cabin = std::max(cabin, crashfx::fire_sources(s.fire, s.fire_age, s.fire_total,
+                                                                 s.burn, s.exploded, damage.since_blast).cabin);
+                }
+            }
             return;
         }
         out.push_back({ key, J.st.body, J.boxes.data(), J.boxes.size() });
@@ -5327,6 +5338,7 @@ void VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<Phys
         if (!(jeep_all_[i]->driving && jeep_all_[i] == jeep_)) add(*jeep_all_[i], 1u + uint32_t(i));
     for (size_t i = 0; i < npc_cars_.size(); ++i)
         if (npc_cars_[i].agent >= 0) add(*npc_cars_[i].car, 1000u + uint32_t(i));
+    return cabin;
 }
 
 // ---------------------------------------------------------------------------------------

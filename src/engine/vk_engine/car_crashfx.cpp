@@ -46,6 +46,7 @@
 #include "engine/northbank_surface.h"
 #include "engine/terrain.h"
 #include "engine/net/net.h"
+#include "npc/npc.h"
 #include "engine/log.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -354,17 +355,32 @@ void VulkanEngine::car_crashfx_tick(float dt) {
             done = k + 1;
             // VIBE_TEST_CRASHFX=1:npcfire exercises traffic's own damage
             // state without turning the test vehicle itself into the source.
-            if (what == "npcfire") {
+            // npccabin starts the same test as flames reach a moving car's occupants.
+            if (what == "npcfire" || what == "npccabin" || what == "npcout") {
                 JeepState* nearest = nullptr;
                 float best = 120.f;
                 for (const NpcCar& n : npc_cars_) {
                     if (n.agent < 0 || !n.car || !n.car->posed || n.car == jeep_) continue;
+                    if (what == "npccabin" && (size_t(n.agent) >= npc_views_.size() ||
+                        npc_views_[n.agent].pose != npc::Pose::Drive)) continue;
                     const float d = glm::distance(eye,glm::vec3(n.car->st.body[3]));
                     if (d < best) { best = d; nearest = n.car; }
                 }
-                if (nearest) if (auto* damage = X.car(*nearest,true)) {
+                if (nearest) if (auto* damage = X.car(*nearest,what != "npcout")) {
+                    if (what == "npcout") {
+                        if (damage->st.fire) {
+                            crashfx::cool_fire(damage->st.fire_age,damage->st.fire_total,200.f);
+                            ++damage->changes;
+                            log::infof("[crashfx] test: cooled NPC fire on %s",nearest->dir.c_str());
+                        }
+                        continue;
+                    }
                     car_damage::start_fire(damage->st,0.f);
                     damage->st.fire_age = 14.f;
+                    if (what == "npccabin") {
+                        damage->st.fire_total = true;
+                        damage->st.fire_age = crashfx::kSpreadAt + .5f * crashfx::kSpreadGrow;
+                    }
                     ++damage->changes;
                     log::infof("[crashfx] test: NPC fire on %s at %.1f m",nearest->dir.c_str(),double(best));
                 }
@@ -475,6 +491,12 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                 if (!S.fire_total && (speak || is_npc) && S.fire_age < crashfx::kSpreadAt &&
                     crashfx::total_wreck(lost_pieces(S.lost), car_damage::max_displacement(S.cage), S.exploded)) { S.fire_total = true; ++S.gen; ++C.changes; }
                 auto f = crashfx::fire_look(S.fire_age, S.fire_total);
+                // Decide before distance culling, flame flicker or particle settings.
+                // A blast already handled its occupants in car_explode_fx.
+                if (is_npc && J.posed && !C.cabin_hit && !S.exploded && f.cabin >= .5f) {
+                    C.cabin_hit = true;
+                    car_cabin_hit(J, glm::vec3(J.st.body * glm::vec4(J.hip,1.f)), glm::vec3(J.st.body[1]), true);
+                }
                 if (uint8_t(f.stage) != S.fire) { S.fire = uint8_t(f.stage); ++S.gen; ++C.changes; if (fx_log()) log::infof("[crashfx] %s: the fire %s", J.dir.c_str(), f.stage == crashfx::kBurning ? "burns" : "is out"); }
                 C.fire_light = 0.0f;
                 if (J.posed && fx && glm::distance(glm::vec3(J.st.body[3]), eye) < 400.0f) {

@@ -246,6 +246,7 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     C.lost_seen = 0; C.windows_seen = 0; C.exploded_seen = false; C.blasted = 0;
     C.running_gear = {}; C.exhaust_leak = 0;
     C.engine = 1.0f; C.engine_gen = 0xFFFFFFFFu;
+    C.cabin_hit = false;
     C.fire_acc = C.spark_acc = C.since_blast = 0.0f;
     C.fire_trail = glm::vec3(0.f);
     C.morph_pending = false;       // (a blow's dent not yet handed to the simulated cage is no longer the car's shape)
@@ -254,6 +255,25 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     C.fire_light = C.scrape_light = 0.0f; C.fire_decided = false; C.fire_check_t = 0.0f; C.last_closing = 0.0f;
     C.fx_wheels_sent = 0; for (uint8_t& k : C.fx_crack_sent) k = 0; C.fx_windows_sent = 0; C.fx_fire_sent = 0;
     ++C.changes; C.placed_dirty = true;
+}
+
+// Match the seat occupants used by npc_pose, including a traffic car with
+// a generated driver and a separate passenger. Never target a person on foot.
+void VulkanEngine::car_cabin_hit(JeepState& J, glm::vec3 centre, glm::vec3 up, bool fire) {
+    if (!npc_) return;
+    for (const NpcCar& nc : npc_cars_) {
+        if (nc.car != &J || nc.agent < 0 || size_t(nc.agent) >= npc_views_.size()) continue;
+        bool driver = false;
+        for (size_t i = 0; i < npc_views_.size(); ++i) {
+            const auto& v = npc_views_[i];
+            if (v.kind != npc::Kind::Person || int(v.car) != nc.agent) continue;
+            if (v.seat == 0) driver = true;
+            if (v.hidden) npc_hit(int(i), centre, up, false, {}, fire);
+        }
+        if (!driver && npc_views_[nc.agent].pose == npc::Pose::Drive)
+            npc_hit(nc.agent, centre, up, false, {}, fire);
+        return;
+    }
 }
 
 void VulkanEngine::car_explode_fx(JeepState& J) {
@@ -276,15 +296,7 @@ void VulkanEngine::car_explode_fx(JeepState& J) {
         physics_->vehicle_impulse(up * (mass * 5.5f), centre + glm::vec3(B * glm::vec4(0.4f, 0.0f, -0.6f, 0.0f)));
         if (cdmg_->self_bending == &J) C.morph_pending = true;      // (the simulated cage takes the blown shape)
     }
-    int agent = -1;
-    for (const NpcCar& nc : npc_cars_) if (nc.car == &J) agent = nc.agent;
-    if (npc_ && agent >= 0 && agent < int(npc_views_.size())) {
-        // whoever sits in it dies, the car rolls to a stop (npc_hit: the host's world takes them out)
-        bool someone = false;
-        for (size_t i = 0; i < npc_views_.size(); ++i)
-            if (npc_views_[i].kind == npc::Kind::Person && npc_views_[i].hidden && int(npc_views_[i].car) == agent) { npc_hit(int(i), centre, up); someone = true; }
-        if (!someone && npc_views_[size_t(agent)].pose == npc::Pose::Drive) npc_hit(agent, centre, up);
-    }
+    car_cabin_hit(J, centre, up, false);
     // people near it (6 m), the cars near it (8 m: struck from the blast's side, and heated - a burning car may follow)
     // (2026-12-03: THROWN by it - car_hits.cpp npc_blast, npc/hit_physics.h: away from the blast and up, 11 m/s right
     //  at it falling to nothing at 7 m; within 6 m it kills. Was a shot's reaction: they sank where they stood.)

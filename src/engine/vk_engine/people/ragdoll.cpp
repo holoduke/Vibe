@@ -24,6 +24,7 @@
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
 #include "engine/ragdoll_joints.h"
+#include "engine/car_crashfx.h"
 #include "anim/vehicle_impact.h"
 #include "engine/vk_engine/ground_close.h"
 #include "engine/fn_part.h"
@@ -602,6 +603,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     c->car_pin = 0; c->pin_tried = false;
     c->av.id = 1;
     c->av.corpse = true;
+    c->av.cabin_char = 0.f;
     c->av.drawn = true;
     c->av.model = c->av.prev_model = glm::translate(glm::mat4(1.0f), c->origin);
     c->av.person = person;
@@ -735,14 +737,20 @@ void VulkanEngine::corpse_obstacles(float dt) {
     uint32_t inside_of[kBodySlots] = {};
     static_assert(std::tuple_size<decltype(corpses_)>::value == kBodySlots, "inside_of");
     for (size_t ci = 0; ci < corpses_.size(); ++ci) {
-        const Corpse& c = corpses_[ci];
+        Corpse& c = corpses_[ci];
         if (!c.rag) continue;
         glm::vec3 pel = c.p0[0]; glm::quat pq;
         physics_->ragdoll_part(c.rag, 0, pel, pq);
         const size_t before = cars.size();
         // A pedestrian crossing a cabin bound during a roll remains outside.
         // Never replace the exterior by the seat or attach the pelvis.
-        corpse_car_bodies(pel, 9.0f, cars, c.blow==1);
+        const float cabin = corpse_car_bodies(pel, 9.0f, cars, c.blow==1);
+        if (cabin > 0.f && c.av.cabin_char < 1.f && dt > 0.f) {
+            const float before_char = c.av.cabin_char;
+            c.av.cabin_char = crashfx::occupant_char(before_char, cabin, dt);
+            if (lg && (before_char == 0.f || c.av.cabin_char == 1.f))
+                log::infof("[ragdoll] cabin fire on body %zu: char %.3f", ci, double(c.av.cabin_char));
+        }
         roadside::stops::ragdoll(pel,cars);
         for (size_t i = before; i < cars.size(); ++i) if (cars[i].key & 0x40000000u) inside_of[ci] = cars[i].key;
         // (one car near two bodies: once)

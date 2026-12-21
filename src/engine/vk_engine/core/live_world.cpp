@@ -217,6 +217,8 @@ bool VulkanEngine::live_save() const {
                 if (!physics_->ragdoll_capture(c.rag,i,part,pose)) { valid=false; break; }
                 part_fields(one,part,pose,i);
             }
+            // The body is a length-prefixed record. Old saves end after the last part.
+            if (c.av.cabin_char > 0.f) one(c.av.cabin_char);
             if (valid) { bodies(one.bytes); ++n; }
         }
         s.bodies=std::move(bodies.bytes);
@@ -319,6 +321,10 @@ void VulkanEngine::live_tick() {
             PhysicsWorld::RagdollPart bind[kCorpseParts]{};
             PhysicsWorld::RagPose pose[kCorpseParts]{};
             for (int i=0;i<kCorpseParts;++i) part_fields(in,bind[i],pose[i],i);
+            if (!in.input.empty()) {
+                in(c.av.cabin_char);
+                live::check(c.av.cabin_char>=0.f && c.av.cabin_char<=1.f);
+            }
             in.end();
             if (c.R0.size()!=body_bones_.size()) continue;
             const auto centre=pose[0].centre;

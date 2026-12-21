@@ -110,7 +110,7 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool 
 // to the physics, each machine its own fall from the same pose); and the person leaves the NPC
 // world: the authority's kill(), which the copies follow. Until a copy has followed, the person
 // is kept from being drawn again beside their own body (npc_gone_).
-void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, bodyhit::Site site) {
+void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, bodyhit::Site site, bool cabin_fire) {
     if (!npc_ || size_t(agent) >= npc_views_.size()) return;
     const npc::View& v = npc_views_[size_t(agent)];
     const int crew = medic_ && agent >= npc::kMaxViews && v.id == agent ? medic_->slot(v) : -1;
@@ -164,11 +164,11 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
     const bool keep_pose = !car && injury.person(v.id,v.look) && injury.gait.low > .1f;
     if (!keep_pose) injury = {};
     if (!phantom && agent < npc::kMaxViews) npc_->injury_pace(agent,0.f);
-    spawn_blood(hit, dir, true, site);
+    if (!cabin_fire) spawn_blood(hit, dir, true, site);
     bool body = false;
     for (MpAvatar& av : npc_bodies_)
         if (av.id == id && av.present) {
-            avatar_wound(av, hit, dir, site, true);
+            if (!cabin_fire) avatar_wound(av, hit, dir, site, true);
             av.shot_result = rescue ? MpAvatar::ShotResult::Rescue : MpAvatar::ShotResult::Dead;
             av.shot_site = site;
             av.die = true; av.hit_kind = 0; av.hit_pos = hit; av.hit_dir = dir; av.hit_power = 1.0f; av.hit_age = 0.0f;
@@ -184,7 +184,7 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
         else if (hotel) solstice::room.cast.at(agent).fall();
         else if (npc_->replica()) (phantom ? npc_nodriver_ : npc_gone_)[agent] = 3.0f; else npc_->kill(agent);
     }
-    log::infof("[npc] %s %d shot at (%.1f, %.1f, %.1f)%s%s", phantom ? "the driver of car" : "person", agent, hit.x, hit.y, hit.z, car && !phantom ? " in a car" : "", body ? "" : " (no body drawn: gone at once)");
+    log::infof("[npc] %s %d %s at (%.1f, %.1f, %.1f)%s%s", phantom ? "the driver of car" : "person", agent, cabin_fire ? "caught in cabin fire" : "shot", hit.x, hit.y, hit.z, car && !phantom ? " in a car" : "", body ? "" : " (no body drawn: gone at once)");
 }
 
 // VIBE_TEST_NPC_SHOOT=<frame>[,<who>[,<skip>]]: at that frame the player turns to somebody of

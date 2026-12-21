@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Cabin fires
+
+A wreck's spreading fire becomes lethal to seated traffic NPCs at half cabin intensity. The same seat lookup handles an explosion, including a generated driver when only the passenger has a person record. Engine smoke alone leaves occupants unharmed.
+
+The ragdoll obstacle pass checks the pelvis against the moving cabin. Fallen bodies inside accumulate permanent scorching over seven seconds at full flame. Removing a body or putting the fire out stops further exposure. The people shader uses the rest pose for soot and ash so the pattern follows the skin and clothing. Live saves append the exposure to each affected body record. Older records start at zero.
+
+For a traffic check use `VIBE_TEST_CRASHFX="2:npccabin;13:npcout"` with `VIBE_NPC_CAM=driver,2.4,-88,1.42,1.02` and `VIBE_LOG_CORPSE_OBST=1`. The log records first exposure and full charring. The second event cools the nearest vehicle so its interior is visible. Use `2:npcfire` for the engine-only stage.
+
 ## Southside Auto Repair
 
 Take the South Highway exit about 100 metres south of Fire and Rescue, towards the works depot. The wrench on the map marks the shop. Enter the yellow box, come to a stop and release the accelerator. The handbrake holds the car for four seconds while the display tracks service. Repairs are free. Drive straight out and follow the arrows back to the highway. Leaving early cancels service. The bay accepts either direction.

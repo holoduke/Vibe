@@ -1712,6 +1712,7 @@ private:
         int           ride = 0;                        // riding beside the driver of car (ride - 1); 0 = not
         float         lean_last = 0.0f;                // (how far out they leaned last frame: going out or coming back - car_entry.cpp ride_lean_layer)
         bool          corpse = false;                  // drawn as a body on the ground: head, no weapon
+        float         cabin_char = 0.f;                // permanent surface damage on this fallen body
         float         wall_pressure[2]{}, previous_heading=0.f, limb_speed=0.f;
         glm::vec3     limb_previous[4]{};
         bool          limb_valid=false;
@@ -3176,7 +3177,7 @@ private:
     // the lean's clip over the upper body (car_lean_out going out, car_lean_in coming back; `rising`: going out) - car_entry.cpp
     void      ride_lean_layer(int car, float lean, bool rising, anim::CharacterAnimationInput& in) const;
     void      jeep_player_colliders(std::vector<collision::AABB>& out) const;   // the cars as obstacles for a player on foot (jeep.cpp)
-    void      corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysCorpseCar>& out, bool exterior) const;   // the cars without physics, for a fallen body (jeep.cpp)
+    float     corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysCorpseCar>& out, bool exterior) const;   // returns fire inside the occupied cabin (jeep.cpp)
     // The people and cars of the NPC engine (src/npc), as shown here (npc_world.cpp; the cars: jeep.cpp).
     std::unique_ptr<npc::World> npc_;
     std::vector<npc::View>      npc_views_;      // this frame's
@@ -3221,7 +3222,7 @@ private:
     void      npc_test_input(InputFrame& in);     // (npc_world.cpp) VIBE_TEST_NPC_SHOOT: aims at somebody and pulls the trigger
     void      npc_car_test(InputFrame& in);       // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away
     void      npc_car_add(const JeepState& kind); // (jeep.cpp) one more car without physics of that kind in the pool lent to the NPC cars
-    void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false, bodyhit::Site site = {});      // (npc_world.cpp) somebody was shot, by whoever
+    void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false, bodyhit::Site site = {}, bool cabin_fire = false);
     // ---- Cars that strike people, blasts that throw them (car_hits.cpp; the maths: npc/hit_physics.h) ----
     void      car_hits_tick(float dt);                                    // (npc_tick, after the systems stepped) the NPC cars' strikes, the driven car against people
     bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver=1, uint32_t car=0);   // somebody of the NPC world struck by a car: down, hurt or dead
@@ -3325,6 +3326,7 @@ private:
                              size_t panel = SIZE_MAX, glm::vec3 normal = {}, float scale = 1.f);
     void      car_shot_tick(float dt);
     bool      car_tyre_flat(const JeepState& J, int wheel) const;
+    void      car_cabin_hit(JeepState& J, glm::vec3 centre, glm::vec3 up, bool fire);
     void      car_explode_fx(JeepState& J);
     void      car_damage_reset(JeepState& J);      // as new (an NPC car's model lent to another car of the traffic)
     void      car_glass_burst(const JeepState& J, int window);                             // a broken window's glass flies (glass.cpp's pieces)

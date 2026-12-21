@@ -154,6 +154,20 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
 vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
     vec3 col = people_surface_base(atlas, vuv, base, N, p);
     col = people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
+    // Cabin soot spreads across the rest pose so it follows skin, hair and cloth
+    // through the fall. Keep the existing alpha cutouts, seams and surface relief.
+    float burn = 4.0 * vTexParams.w;
+    if (burn > 0.0) {
+        float patchiness = ap_noise(g_people_rest * 6.0);
+        float grain = mix(ap_noise(g_people_rest * 76.0), 0.5, smoothstep(0.003, 0.013, pixel));
+        float soot = smoothstep(0.0, 0.65, burn - 0.35 * patchiness);
+        float ash = smoothstep(0.55, 0.88, 0.55 * grain + 0.45 * patchiness);
+        vec3 carbon = mix(vec3(0.010, 0.008, 0.007), vec3(0.095, 0.086, 0.076), ash);
+        carbon *= 0.65 + 0.7 * grain + 0.32 * dot(col, vec3(0.21, 0.72, 0.07));
+        col = mix(col, carbon, soot);
+        g_people_rough = mix(g_people_rough, 0.91, soot);
+        if (soot > 0.5) g_people_mat = kPeoplePlain;
+    }
     // Keep leather boots, belts and helmet parts inside the character
     // silhouette. They still use the plain material's roughness.
     if (g_people_mat == 1) g_people_mat = kPeoplePlain;

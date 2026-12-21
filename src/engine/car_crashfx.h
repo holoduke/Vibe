@@ -209,6 +209,11 @@ inline void cool_fire(float& age, bool& total, float litres) {
 struct FireSources {
     float flame = 0.f, cabin = 0.f;
 };
+// Flames at the engine alone cannot reach a seat. Use integrated exposure
+// instead of the wreck's age, which can jump forward when firefighters cool it.
+inline float occupant_char(float previous, float cabin, float dt) {
+    return std::min(1.f, previous + std::clamp(cabin,0.f,1.f) * std::max(dt,0.f) / 7.f);
+}
 inline constexpr uint32_t cabin_seed(uint32_t key) { return key ^ 0x89ec315bu; }
 constexpr float kTankBurnRate = .025f;
 inline FireSources fuel_sources(float burn, bool exploded, float since_blast) {
