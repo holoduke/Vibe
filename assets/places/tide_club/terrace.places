@@ -1,0 +1,19 @@
+# The approach blends into the verge without changing the through lanes.
+place tide_club
+  order 308
+  shape rect 2018 4799 2037 4821
+  at 2029 33.92 4810
+  tag roadside
+  ground flat 33.92 blend 15 west 5
+  clear rocks 7
+  clear props 6
+  clear trees 6
+  woods 4 14
+
+place tide_club_paving
+  order 309
+  shape rect 2013.2 4799.1 2036.9 4820.9
+  tag roadside
+  tag paving
+  clear road_posts 2
+  ground sink 0.4 feather -0.65 -0.1

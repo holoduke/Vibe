@@ -1,0 +1,41 @@
+cafe 2
+seat chair -4.0300 0.6600 -5.4700 3.1416
+seat chair -4.0300 0.6600 -3.4100 0.0000
+seat chair -4.0300 0.6600 3.4100 3.1416
+seat chair -4.0300 0.6600 5.4700 0.0000
+seat chair 0.4200 0.6750 -4.8900 3.1416
+seat chair 0.4200 0.6750 -2.8300 0.0000
+node tide_clubentry -5.7000 0.1900 0.0000
+node tide_clubpatio -2.6100 0.1900 0.0000
+link tide_clubentry tide_clubpatio
+node tide_clubdoor -0.8000 0.1900 0.0000
+link tide_clubpatio tide_clubdoor
+node tide_clubaisle 1.7600 0.1900 0.0000
+link tide_clubdoor tide_clubaisle
+node tide_clubtill 4.5900 0.1900 0.0000
+node tide_clubfront0 -2.6100 0.1900 -4.4400
+link tide_clubpatio tide_clubfront0
+node tide_clubinner0 1.7600 0.1900 -3.8600
+link tide_clubaisle tide_clubinner0
+node tide_clubend0 1.7600 0.1900 -5.3100
+link tide_clubinner0 tide_clubend0
+node tide_clubservice0 4.5900 0.1900 -5.3100
+link tide_clubend0 tide_clubservice0
+link tide_clubservice0 tide_clubtill
+spot serve -2.6100 0.1900 -4.4400 -1.5708 -4.0300 0.9600 -4.4400
+node tide_clubfront1 -2.6100 0.1900 4.4400
+link tide_clubpatio tide_clubfront1
+node tide_clubinner1 1.7600 0.1900 3.8600
+link tide_clubaisle tide_clubinner1
+node tide_clubend1 1.7600 0.1900 5.3100
+link tide_clubinner1 tide_clubend1
+node tide_clubservice1 4.5900 0.1900 5.3100
+link tide_clubend1 tide_clubservice1
+link tide_clubservice1 tide_clubtill
+spot serve -2.6100 0.1900 4.4400 -1.5708 -4.0300 0.9600 4.4400
+spot serve 1.7600 0.1900 -3.8600 -1.5708 0.4200 0.9600 -3.8600
+spot clerk 4.5200 0.1900 0.0000 -1.5708 3.2100 1.3000 0.0000
+spot queue 1.7700 0.1900 0.0000 1.5708 3.2100 1.3000 0.0000
+spot waiter 1.7400 0.1900 4.7600 1.2818 3.2200 1.2800 4.3200
+spot window 0.2900 0.1900 5.3800 -3.1416 0.2900 1.5300 7.0000
+spot browse 1.7500 0.1900 2.5200 1.5708 3.3400 1.3600 2.5200

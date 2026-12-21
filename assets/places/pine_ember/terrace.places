@@ -1,0 +1,19 @@
+# The approach blends into the verge without changing the through lanes.
+place pine_ember
+  order 306
+  shape rect 1180 -2233 1199 -2211
+  at 1188 61.07 -2222
+  tag roadside
+  ground flat 61.07 blend 15 east 5
+  clear rocks 7
+  clear props 6
+  clear trees 6
+  woods 4 14
+
+place pine_ember_paving
+  order 307
+  shape rect 1180.1 -2232.9 1203.8 -2211.1
+  tag roadside
+  tag paving
+  clear road_posts 2
+  ground sink 0.4 feather -0.65 -0.1

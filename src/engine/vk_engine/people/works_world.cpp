@@ -29,6 +29,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/works.h"
+#include "engine/vk_engine/people/works_board.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/regions.h"
 #include "engine/crater_shape.h"
@@ -72,7 +73,7 @@ bool wk_off() { static const bool off = std::getenv("VIBE_NO_WORKS") != nullptr 
 bool wk_log() { static const bool on = std::getenv("VIBE_LOG_WORKS") != nullptr; return on; }
 constexpr int kViewsPerTeam = 6;       // tipper, van, the roller's driver, three men
 // What a team draws (state/works.h Inst), in this order.
-enum : int { kFront = 0, kRear, kDrum0, kDrum1, kBar, kStack, kCone0, kCarry0 = kCone0 + W_::kCones, kRake = kCarry0 + W_::kCrew, kShovel, kHeap, kInstN };
+enum : int { kFront = 0, kRear, kDrum0, kDrum1, kBar, kStack, kCone0, kCarry0 = kCone0 + W_::kCones, kRake = kCarry0 + W_::kCrew, kShovel, kHeap, kBoard0, kBoard1, kInstN };
 // (the roller: assets/works/roller.json)
 constexpr float kAxle = 1.45f, kDrumR = 0.60f;
 const glm::vec3 kSeat(0.0f, 1.70f, 0.46f);
@@ -80,7 +81,13 @@ const glm::vec3 kSeat(0.0f, 1.70f, 0.46f);
 void dress(game::LevelMesh& m, const std::string& g) {
     m.relief = 0.0f; m.emissive = glm::vec3(0.0f); m.full_emissive = false; m.lit_by_day = false;
     int tex = -1; glm::vec3 c(0.5f);
-    if (g == "s_paint") c = glm::vec3(0.86f, 0.58f, 0.04f);
+    if (g == "board_steel") { tex = -5; c = sign_kit::kTint[sign_kit::Steel]; }
+    else if (g == "board_black") c = sign_kit::kTint[sign_kit::Black];
+    else if (g.rfind("board_", 0) == 0) {
+        c = sign_kit::kTint[g == "board_red" ? sign_kit::Red : g == "board_white" ? sign_kit::White : sign_kit::Yellow];
+        m.emissive = c * sign_kit::kGlow;
+    }
+    else if (g == "s_paint") c = glm::vec3(0.86f, 0.58f, 0.04f);
     else if (g == "s_paint_dark" || g == "s_tyre" || g == "c_base" || g == "c_black" || g == "s_seat") c = glm::vec3(0.035f, 0.035f, 0.04f);
     else if (g == "s_carbon") { tex = -2; c = glm::vec3(0.10f, 0.10f, 0.11f); }
     else if (g == "s_metal") { tex = -4; c = glm::vec3(0.62f, 0.63f, 0.65f); }
@@ -94,7 +101,9 @@ void dress(game::LevelMesh& m, const std::string& g) {
     else if (g == "w_wood") { tex = 26; c = glm::vec3(0.92f, 0.82f, 0.66f); }
     else if (g == "w_fill") { tex = 24; c = glm::vec3(0.22f, 0.21f, 0.20f); }
     else if (g.rfind("s_beacon", 0) == 0) { c = glm::vec3(1.0f, 0.55f, 0.05f); m.emissive = glm::vec3(6.0f, 3.0f, 0.25f); m.full_emissive = true; m.lit_by_day = true; }
-    m.tex_albedo = m.tex_normal = tex; m.tint = c; m.fallback = tex >= 0 ? c * 0.5f : c;
+    m.tex_albedo = m.tex_normal = tex;
+    if ((g == "board_red" || g == "board_white" || g == "board_yellow") && !std::getenv("VIBE_NO_RETRO")) m.tex_albedo = -19;
+    m.tint = c; m.fallback = tex >= 0 ? c * 0.5f : c;
     m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
     for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
 }
@@ -540,19 +549,22 @@ void VulkanEngine::works_place() {
         struct Thing { const char* file; int copies; };
         const Thing things[] = { { "assets/works/roller_front.mesh", 1 }, { "assets/works/roller_rear.mesh", 1 }, { "assets/works/roller_drum.mesh", 2 }, { "assets/works/beaconbar.mesh", 1 },
                                  { "assets/works/conestack.mesh", 1 }, { "assets/works/cone.mesh", W_::kCones + W_::kCrew }, { "assets/works/rake.mesh", 1 }, { "assets/works/shovel.mesh", 1 },
-                                 { "assets/works/patchheap.mesh", 1 } };
+                                 { "assets/works/patchheap.mesh", 1 }, { nullptr, 2 } };
         std::vector<CastleMeshGpu> made;
         std::vector<glm::vec3> lo, hi;
         std::vector<int> beacon;
         struct Span { size_t at, n; };
         std::vector<Span> span;
         for (const Thing& th : things) {
-            std::vector<game::MeshGroup> g = game::load_mesh_groups(th.file);
-            if (g.empty()) { log::warnf("[works] %s missing (blender -b --python tools/works/make_roller.py) - the teams' roller, cones and tools are not drawn", th.file); return; }
+            auto g = th.file ? game::load_mesh_groups(th.file) : works_board::make();
+            if (g.empty()) { log::warnf("[works] %s missing (blender -b --python tools/works/make_roller.py) - the teams' roller, cones and tools are not drawn", th.file ? th.file : "warning board"); return; }
             span.push_back({ made.size(), g.size() });
             for (auto& m : g) {
                 dress(m.mesh, m.name);
                 made.push_back(make_mesh_part(m.mesh));
+                // Keep the black glyphs intact. Simplifying these thin
+                // triangles drops strokes even at ordinary reading distance.
+                if (m.name == "board_black") made.back().lod_levels = 0;
                 lo.push_back(m.mesh.bmin); hi.push_back(m.mesh.bmax);
                 beacon.push_back(m.name == "s_beacon_r" ? 2 : m.name.rfind("s_beacon", 0) == 0 ? 1 : 0);
                 if (beacon.back()) W.beacon_on = made.back().emissive;
@@ -635,6 +647,24 @@ void VulkanEngine::works_place() {
                 set(kStack, loaded ? J->st.body * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.86f, J->wheel_pos[2].z + 0.25f)) : away);
             } else { set(kBar, away); set(kStack, away); }
         }
+        // Advance warnings go up when the convoy reaches the site.
+        auto& approach = W.approach[t];
+        const bool at_site = u->phase >= W_::Phase::Cones && u->phase <= W_::Phase::Clear;
+        const bool warn = u->job && (at_site || (u->phase == W_::Phase::Out &&
+            (approach.job == u->job || glm::distance(xz(u->car[W_::Tipper].pos), xz(u->hole)) < 90.0f)));
+        if (!warn) approach.job = 0;
+        else if (approach.job != u->job) {
+            approach.job = u->job;
+            for (int i = 0; i < 2; ++i) {
+                auto& xf = approach.board[i];
+                auto ground = [&](float x, float z) { return people_ground(x, z); };
+                if (!works_board::approach(u->hole, i ? -1.0f : 1.0f, ground, xf)) xf = away;
+                else if (wk_log()) log::infof("[works] job %u warning board at (%.2f %.2f %.2f) facing %.3f %.3f",
+                    u->job, double(xf[3].x), double(xf[3].y), double(xf[3].z), double(xf[2].x), double(xf[2].z));
+            }
+        }
+        set(kBoard0, warn ? approach.board[0] : away);
+        set(kBoard1, warn ? approach.board[1] : away);
         // ---- the cones on the road
         for (int k = 0; k < W_::kCones; ++k)
             set(kCone0 + k, (u->cones & (1u << k)) ? glm::translate(glm::mat4(1.0f), glm::vec3(u->cone[k].x, people_ground(u->cone[k].x, u->cone[k].z), u->cone[k].z)) : away);
@@ -666,7 +696,7 @@ void VulkanEngine::works_place() {
         // ---- the beacons: the roller's and the van's, while they are out - two flashes a second, the bar's halves in turn
         for (const auto& b : W.beacons) {
             const bool on_roller = b.first < W.inst[kBar].at;
-            const bool out = on_roller ? u->car[W_::Roller].beacon : u->car[W_::Van].beacon;
+            const bool out = b.first >= W.inst[kBoard0].at ? warn : on_roller ? u->car[W_::Roller].beacon : u->car[W_::Van].beacon;
             const bool lit = out && ((int(now * 4.0) + b.second) % 2 == 0);
             g0[b.first].emissive = lit ? W.beacon_on : glm::vec4(0.0f, 0.0f, 0.0f, W.beacon_on.a);
         }

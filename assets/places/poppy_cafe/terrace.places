@@ -1,0 +1,19 @@
+# The approach blends into the verge without changing the through lanes.
+place poppy_cafe
+  order 304
+  shape rect -1838 164 -1819 186
+  at -1827 56 175
+  tag roadside
+  ground flat 56 blend 15 west 5
+  clear rocks 7
+  clear props 6
+  clear trees 6
+  woods 4 14
+
+place poppy_cafe_paving
+  order 305
+  shape rect -1842.8 164.1 -1819.1 185.9
+  tag roadside
+  tag paving
+  clear road_posts 2
+  ground sink 0.4 feather -0.65 -0.1

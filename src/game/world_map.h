@@ -133,13 +133,13 @@ inline float ease_reach(float shown, float want, float dt) {
 
 // ---- points of interest ---------------------------------------------------------------------------
 enum class Poi : int { Castle, Fuel, BeachBar, DirtTrack, Power, Launch, Airfield, Hospital, Quarry, Town, Depot, Tower,
-                       Parking, Travel, Mission, Waypoint, Police, Mountain, Fire, Harbour, Sports, Range, Shops, Recycling, Tow, Garage, Salvage, Count };
+                       Parking, Travel, Mission, Waypoint, Police, Mountain, Fire, Harbour, Sports, Range, Shops, Recycling, Tow, Garage, Salvage, Roadworks, Cafe, Count };
 struct PoiInfo { Poi kind; const char* name; int rank; };      // rank: 0 most important (kept first among labels)
 inline const char* poi_legend(Poi k) {
     static const char* const n[] = { "Castle", "Fuel", "Beach bar", "Race circuit", "Power station", "Launch site", "Airfield",
                                      "Hospital", "Quarry", "Town", "Works depot", "Tower", "Car park", "Travel spot",
                                      "Mission", "Waypoint", "Police", "Volcano", "Fire station", "Harbour", "Sports centre",
-                                     "Shooting range", "Shopping", "Recycling", "Tow yard", "Auto repair", "Wrecking yard" };
+                                     "Shooting range", "Shopping", "Recycling", "Tow yard", "Auto repair", "Wrecking yard", "Road works", "Cafe / bar" };
     static_assert(sizeof(n)/sizeof(n[0]) == int(Poi::Count));
     const int i = int(k);
     return i >= 0 && i < int(Poi::Count) ? n[i] : "";
@@ -160,7 +160,11 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "tow_yard", Poi::Tow, "Tow yard", 2 },
         { "castle", Poi::Castle, "Castle", 0 },
         { "service_station", Poi::Fuel, "Service station", 1 },
+        { "bruna_fuel", Poi::Fuel, "Bruna Fuel", 1 },
         { "beach", Poi::BeachBar, "Beach bar", 1 },
+        { "poppy_cafe", Poi::Cafe, "Poppy Cafe", 1 },
+        { "pine_ember", Poi::Cafe, "Pine & Ember", 1 },
+        { "tide_club", Poi::Cafe, "Tide Club", 1 },
         { "race_track", Poi::DirtTrack, "Dirt track", 1 },
         { "power_station", Poi::Power, "Power station", 0 },
         { "launch_site", Poi::Launch, "Launch site", 0 },

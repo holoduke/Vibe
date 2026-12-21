@@ -32,6 +32,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/works.h"
 #include "engine/vk_engine/ui/hud_style.h"
 
 #include "engine/airfield.h"
@@ -256,7 +257,7 @@ void gather(MapState& M, float sea) {
         if (wm::poi_for_place(p.id, info)) { PoiPt q; q.kind = info.kind; q.name = info.name; q.xz = c; q.rank = info.rank; M.pois.push_back(q); }
         const bool paving = p.id.find("paving") != std::string::npos || p.id.find("car_park") != std::string::npos ||
                             p.id == "northbank_paddock" || p.id == "northbank_apron" || p.id == "bruna_lookout" ||
-                            p.id == "track_paddock" || p.id == "track_grid" || p.id == "service_station";
+                            p.id == "track_paddock" || p.id == "track_grid" || p.id == "service_station" || p.id == "bruna_fuel";
         const bool sand = p.id == "beach";
         if (paving || sand) {
             auto add = [&](places::Shape s, glm::vec4 a) {
@@ -526,6 +527,7 @@ ImU32 poi_colour(wm::Poi k) {
     case wm::Poi::Castle:    return IM_COL32(124, 92, 64, 255);
     case wm::Poi::Fuel:      return IM_COL32(222, 74, 52, 255);
     case wm::Poi::BeachBar:  return IM_COL32(236, 150, 32, 255);
+    case wm::Poi::Cafe:      return IM_COL32(176, 86, 46, 255);
     case wm::Poi::DirtTrack: return IM_COL32(170, 88, 36, 255);
     case wm::Poi::Power:     return IM_COL32(232, 190, 20, 255);
     case wm::Poi::Launch:    return IM_COL32(70, 92, 140, 255);
@@ -533,6 +535,7 @@ ImU32 poi_colour(wm::Poi k) {
     case wm::Poi::Hospital:  return IM_COL32(214, 40, 48, 255);
     case wm::Poi::Quarry:    return IM_COL32(128, 118, 104, 255);
     case wm::Poi::Town:      return IM_COL32(96, 104, 120, 255);
+    case wm::Poi::Roadworks: return IM_COL32(255, 171, 27, 255);
     case wm::Poi::Depot:     return IM_COL32(234, 120, 24, 255);
     case wm::Poi::Tower:     return IM_COL32(90, 70, 150, 255);
     case wm::Poi::Parking:   return IM_COL32(40, 96, 200, 255);
@@ -546,10 +549,36 @@ ImU32 poi_colour(wm::Poi k) {
     }
 }
 
+// Each marker follows the crew's replicated assignment, including on a client
+// joining part way through a repair. Nothing goes into the static map bake.
+const char* repair_note(const npc::Works::Unit& u) {
+    using Phase = npc::Works::Phase;
+    if (!u.job) return nullptr;
+    switch (u.phase) {
+    case Phase::Out:   return "Crew on the way";
+    case Phase::Cones: return "Setting out cones";
+    case Phase::Turn:
+    case Phase::Back:  return "Truck manoeuvring";
+    case Phase::Tip:   return "Filling the hole";
+    case Phase::Rake:  return "Levelling the patch";
+    case Phase::Roll:  return "Rolling the surface";
+    case Phase::Clear: return "Collecting cones";
+    default:           return nullptr;
+    }
+}
+
 // An icon: a round badge in the kind's colour with a white glyph. r: the badge's radius.
 void draw_icon(ImDrawList* dl, wm::Poi k, ImVec2 c, float r, float a, ImFont* font) {
     const ImU32 W = col_a(IM_COL32(255, 255, 255, 255), a), B = col_a(poi_colour(k), a);
     auto P = [&](float x, float y) { return ImVec2(c.x + x * r, c.y + y * r); };
+    if (k == wm::Poi::Roadworks) {
+        const ImU32 ink = col_a(IM_COL32(26, 22, 16, 255), a);
+        dl->AddTriangleFilled(P(0, -1.26f), P(1.19f, 0.88f), P(-1.19f, 0.88f), ink);
+        dl->AddTriangleFilled(P(0, -0.98f), P(0.94f, 0.73f), P(-0.94f, 0.73f), B);
+        dl->AddLine(P(0, -0.44f), P(0, 0.15f), ink, std::max(1.5f, r * 0.22f));
+        dl->AddCircleFilled(P(0, 0.43f), 0.13f * r, ink, 10);
+        return;
+    }
     if (k == wm::Poi::Travel) {          // a small diamond: a spot to travel to
         dl->AddQuadFilled(P(0, -0.75f), P(0.75f, 0), P(0, 0.75f), P(-0.75f, 0), col_a(IM_COL32(20, 22, 28, 235), a));
         dl->AddQuad(P(0, -0.75f), P(0.75f, 0), P(0, 0.75f), P(-0.75f, 0), W, std::max(1.2f, r * 0.16f));
@@ -611,6 +640,11 @@ void draw_icon(ImDrawList* dl, wm::Poi k, ImVec2 c, float r, float a, ImFont* fo
         dl->AddRectFilled(P(-0.42f, -0.5f), P(0.12f, 0.55f), W);
         dl->AddRectFilled(P(-0.32f, -0.38f), P(0.02f, -0.1f), B);
         dl->AddLine(P(0.12f, -0.2f), P(0.42f, -0.05f), W, t); dl->AddLine(P(0.42f, -0.05f), P(0.42f, 0.35f), W, t);
+        break;
+    case wm::Poi::Cafe:              // cup, handle and saucer
+        dl->AddCircle(P(.28f, -.06f), .19f * r, W, 10, t);
+        dl->AddRectFilled(P(-.45f, -.32f), P(.27f, .29f), W, .12f * r);
+        dl->AddLine(P(-.51f, .48f), P(.4f, .48f), W, t);
         break;
     case wm::Poi::BeachBar:          // a glass on a stem
         dl->AddTriangleFilled(P(-0.5f, -0.45f), P(0.5f, -0.45f), P(0, 0.12f), W);
@@ -892,6 +926,12 @@ void VulkanEngine::draw_minimap() {
         if ((q.x - o.x) * (q.x - o.x) + (q.y - o.y) * (q.y - o.y) > (R - 10.0f * s) * (R - 10.0f * s)) continue;
         draw_icon(dl, p.kind, q, 8.5f * s, 1.0f, fs);
     }
+    if (works_) for (const auto& u : works_->units) {
+        if (!repair_note(u)) continue;
+        const ImVec2 q = to(glm::vec2(u.hole.x, u.hole.z));
+        if (std::hypot(q.x - o.x, q.y - o.y) <= R - 13.0f * s)
+            draw_icon(dl, wm::Poi::Roadworks, q, 9.0f * s, 1.0f, fs);
+    }
     auto pinned = [&](glm::vec2 w, wm::Poi kind) {
         ImVec2 q = to(w);
         const glm::vec2 rel(q.x - o.x, q.y - o.y);
@@ -1064,6 +1104,10 @@ void VulkanEngine::build_map_ui() {
 
     // ---- points of interest, labels ----
     std::vector<PoiPt> pts = M.pois;
+    if (works_) for (const auto& u : works_->units) {
+        if (const char* note = repair_note(u))
+            pts.push_back({ wm::Poi::Roadworks, "Road works", note, {u.hole.x, u.hole.z}, 0 });
+    }
     {
         glm::vec2 c; std::string nm; bool open_now = false;
         for (int i=0;minigame_circle(c,nm,open_now,i);++i) {
@@ -1251,10 +1295,10 @@ void VulkanEngine::build_map_ui() {
         dl->AddText(fs, 16.0f * s, ImVec2(n.x - 0.5f * ts.x, n.y - 46.0f * s), white, "N");
     }
     {   // the legend: what is on the map
-        static const wm::Poi kinds[] = { wm::Poi::Castle, wm::Poi::Town, wm::Poi::Fuel, wm::Poi::BeachBar, wm::Poi::DirtTrack, wm::Poi::Airfield,
+        static const wm::Poi kinds[] = { wm::Poi::Castle, wm::Poi::Town, wm::Poi::Fuel, wm::Poi::BeachBar, wm::Poi::Cafe, wm::Poi::DirtTrack, wm::Poi::Airfield,
                                          wm::Poi::Launch, wm::Poi::Power, wm::Poi::Hospital, wm::Poi::Police, wm::Poi::Quarry, wm::Poi::Depot, wm::Poi::Tower,
                                          wm::Poi::Parking, wm::Poi::Mountain, wm::Poi::Harbour, wm::Poi::Fire, wm::Poi::Sports, wm::Poi::Range,
-                                         wm::Poi::Shops, wm::Poi::Recycling, wm::Poi::Tow, wm::Poi::Garage, wm::Poi::Salvage, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };
+                                         wm::Poi::Shops, wm::Poi::Recycling, wm::Poi::Tow, wm::Poi::Garage, wm::Poi::Salvage, wm::Poi::Roadworks, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };
         static_assert(sizeof(kinds)/sizeof(kinds[0]) == int(wm::Poi::Count));
         static const std::pair<wm::RoadClass, const char*> roads[] = { { wm::RoadClass::Highway, "Highway" }, { wm::RoadClass::Lane, "Lane" },
                                                                         { wm::RoadClass::Dirt, "Dirt road" }, { wm::RoadClass::RaceTrack, "Race track" } };

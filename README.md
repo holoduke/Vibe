@@ -19,6 +19,55 @@ Important: This engine was written by AI for humans. No code was (and never wll 
 
 **[Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/vibe/video/?play=1)** · 1:49 · 1080p60 · [Open MP4](https://holoduke.github.io/vibe/video/trailer.mp4?v=bruna)
 
+## Gameplay demos
+
+Choose a preview to watch the full clip with sound in 1080p60.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=cars&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cars.jpg">
+          <img src="docs/video/cars.webp" alt="Four race cars leave the grid before a dirt jump and a slide through gravel." width="544">
+        </picture><br>
+        <strong>Northbank to the dirt track</strong>
+      </a> · 0:16
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=walk&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/walk.jpg">
+          <img src="docs/video/walk.webp" alt="Walk past the diner booths, through the hotel lounge and into a suite." width="544">
+        </picture><br>
+        <strong>Inside the diner and hotel</strong>
+      </a> · 0:19
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=water&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/water.jpg">
+          <img src="docs/video/water.webp" alt="Follow the river from the castle lake through a gorge and over the falls." width="544">
+        </picture><br>
+        <strong>From lake to sea</strong>
+      </a> · 0:17
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/vibe/video/?demo=flight&amp;play=1">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/flight.jpg">
+          <img src="docs/video/flight.webp" alt="A jet takes off, banks along the coast and rolls over the island." width="544">
+        </picture><br>
+        <strong>Island flight</strong>
+      </a> · 0:19
+    </td>
+  </tr>
+</table>
+
+## Screenshots
+
 ![Vibe: the loading screen - the rocket on its launch pad, the forest by the river, a waterfall and the coast highway as drawn panels](docs/screenshots/splash.jpg)
 
 ![Vibe game engine: soldiers running beside a jeep on the lane along the river (Vulkan, C++)](docs/screenshots/lane_soldiers_jeep.jpg)

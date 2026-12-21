@@ -441,6 +441,37 @@ blender -b --python tools/office/make_office.py      ->  assets/office/office.me
 - Anti-air vehicles keep 45 m from the chapel (`aa.cpp`, `by_chapel`).
 - Grass: a ray that looks nearly along the ground took too-small steps above the blade tops and gave up in the middle distance (a band without grass). It now advances by its height above the tops (`grass_raymarch.frag`, `g_above_top`).
 
+## Roadside cafés
+
+The map and radar mark all three stops with a cup. Poppy Cafe is on the east side of the
+west ring at (-1827, 56, 175). Pine & Ember sits west of the power station access road at
+(1188, 61.07, -2222). Tide Club overlooks the water east of the south highway at (2029, 33.92, 4810).
+
+Each place has its own terrace, parking, collision, lighting and navigation. The paving
+claims `clear road_posts` so that sign placement and the ring road's furniture leave the
+driveway clear. The opposite verge keeps its rail and posts. Each one-metre strip across
+the driveway carries the two heights used by vehicle physics. The floor is 13 cm above the
+parking bays. The full building appears within 450 m and tableware within 125 m.
+
+The `cafe 2` line in each navigation file reserves the first two chairs for a pair of guests
+when the site wakes. Staff use the normal clerk and waiter roles. The remaining seats stay
+available to visitors. Add these sites in the same order after West Court in `npc_world.cpp`
+and `home.server.level`. The simulation assigns their IDs after the athletes to preserve
+existing IDs. The full-island test covers the population limit and all three dining rooms.
+
+Regenerate the meshes, parking paint, manifests, collision and seat locations with
+`blender -b --python tools/roadside_cafes/make_cafes.py`. Then run `vibe_navbake assets/places/<id>`
+for `poppy_cafe`, `pine_ember` and `tide_club`. After changing a terrace, run `vibe_roadbake`
+and check the driveway profiles with `--tests=cafes,places,map,package,roadbake,server`.
+
+## Bruna Fuel
+
+The small unattended station is about 90 metres up Bruna Pass from the west ring, on the right when climbing. One double-sided dispenser sits between two drive-through lanes. The map uses the fuel symbol and `home.signs` requests an advance services sign. The prices and dispenser are scenery. Free-roam vehicles do not track fuel.
+
+`assets/places/bruna_fuel/fuel.places` defines the terrace and the recessed bed below the paving. The access strips in `stop.col` follow the edge of `assets/world/bruna.route`. The shelter and lamps are part of the same package. Rebuild the three mesh files, paint, sidecar and manifest with `blender -b --python tools/gasstation/make_bruna_fuel.py`. It reuses the coastal station’s pump and its materials. Changes to the terrace require a fresh `vibe_roadbake` and `vibe_roadbake --check`.
+
+The Bruna Fuel test in `tests/test_volcano.cpp` checks the lane clearances, canopy and transition to the pass. The terrain tests check the finished terrace, road clearance and the ground signature including the new site.
+
 ## The service station on the coast highway (2026-11-24)
 
 Asked for at the place the player was looking at: a fuel station and a restaurant, modelled in Blender, in high detail, with its own textures. It stands on the meadow west of the highway, 300 m north of the launch pad: the middle of its plot at (1620, 41.8, 545), the road along its east side.
@@ -1448,6 +1479,14 @@ The owner: "make the fuel tanks reflective material ... some kind of real textur
 - **Numbers**: `site.mesh` 116 321 -> 341 461 triangles (256 -> 398 parts; 20.8 -> 60.5 MB as text): 163 862 in the 16 m tier, 77 120 in the 70 m tier, 13 852 on the atlas. Cost, measured with the GPU shared with a running game (so only the comparison counts), held views at the vessels, 1280 x 720: `w_castle` 0.08 -> 0.07..0.10 ms, `deferred_lighting` 1.8..2.1 -> 1.7..2.2 ms, the frame's sum 18.8..19.6 -> 14.5..21.9 ms: no difference outside the noise. NOT measured: load time of the larger text mesh, and the fine tier's share of the ray-traced scene's memory (all tiers are in the acceleration structure).
 - **Rules**: a new instrument goes through `gse_kit.py`'s helpers (`gauge`, `readout`, `level_glass`, `flange_pair`, `valve_body`, `u_bolt`, `tag_plate`, `stud_end`); new lettering is a new region in `AT` / `PLATES` and one more run of the script - never a new texture slot. A lathe profile going up at a constant radius faces outward; a top face is given outer to inner.
 - **Not done**: no thermometer of its own shape (the temperature gauge is a dial), no insulation rivets, the lying vessels and the sphere got only a gauge and flanges, the dial lettering goes soft nearer than about half a metre (a dial is 370 texels across), the vessels' own jacket material is as it was (its sparkle in shade is not from this round). No unit tests: the round is asset script and shader.
+
+## Road repair approaches
+
+The map and radar read active jobs from the same crew snapshots as the vehicles. A warning triangle marks the damaged stretch from dispatch through cone collection. Hover over it on the map for the current task. The static depot keeps its cone symbol. Returning crews and idle vehicles have no warning marker.
+
+`people/works_board.h` builds a reusable portable board with the road sign alphabet and reflective panels. When the tipper comes within 90 metres of the hole, `works_world.cpp` looks along the connected road in both directions for a level verge. It tries 116 metres on a highway or 78 metres on smaller roads first, then looks nearby to clear crossings, bridges and permanent signs. Each board faces approaching drivers on their right. An approach with no suitable site gets no board. The warning lights alternate until collection ends. Placement is cached by job and needs no extra messages between machines.
+
+In `src/npc/works.cpp`, the convoy waits at stop lines and leaves the lead tipper room to turn. Drivers check the gap between yielding cars with the same swept outlines used for overtaking. On highways the tipper moves toward the centre line before easing back toward its stop. A vehicle returning to base can use the gap between stationary cars. After four seconds behind a stopped car the returning tipper can ask for space until traffic moves. This does not allow overtaking in the opposing lane. When the crew leaves, the roller gives the pickup up to eighteen seconds to finish turning. After twelve seconds at a standstill on the final approach, a driver within twelve metres of the assigned parking spot can stop there. The crew plans the next manoeuvre from the actual position. If the pickup has already parked in front of the roller, the roller can wait behind it and begin its first pass from there. The red light, occupied parking spot and two queues are covered by the `[works][pass]` cases in `tests/test_works.cpp`.
 
 ## The road works: the depot, the repair teams (2026-12-04)
 

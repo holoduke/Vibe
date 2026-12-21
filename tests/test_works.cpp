@@ -119,6 +119,68 @@ TEST_CASE("live world keeps the crew and job together on the road", "[live][work
     CHECK(b.moving()!=saved);
 }
 
+TEST_CASE("road works hold behind a red light even when the opposing lane is empty", "[works][pass]") {
+    npc::Works w; npc::VehicleSpace space;
+    depot(w, space, 1);
+    const glm::vec3 hole(98.1f, 0.0f, 800.0f);
+    REQUIRE(w.report(hole, 4.6f, 3, 7) != 0);
+    const uint32_t signal = npc::vs_key(npc::VSys::None, 0xFFF007u);
+    space.put(npc::vs_box(signal, {98.1f, 0.0f, 530.0f}, 0.0f, 0.2f, 0.5f, 0.0f, npc::kVsParked));
+    std::vector<npc::Works::Unit> units;
+    float front = 0.0f;
+    for (int step = 0; step < 650; ++step) {
+        w.update(0.1f);
+        w.units(units);
+        for (const auto& car : units[0].car) front = std::max(front, car.pos.z);
+    }
+    CHECK(front > 520.0f);
+    CHECK(front < 530.0f);
+    space.drop(signal);
+    CHECK(run(w, space, { { 7u, hole } }, 400.0f).repaired == 1);
+}
+
+TEST_CASE("a queue at the tipper's parking spot does not delay setting out cones", "[works][pass]") {
+    npc::Works w; npc::VehicleSpace space;
+    depot(w, space, 1);
+    const glm::vec3 hole(98.1f, 0.0f, 800.0f);
+    REQUIRE(w.report(hole, 4.6f, 3, 7) != 0);
+    const auto car = npc::vs_key(npc::VSys::Player, 77);
+    space.put(npc::vs_box(car, {98.1f, 0.0f, 771.4f}, 0.0f, 2.3f, 1.0f, 0.0f, npc::kVsParked));
+    std::vector<npc::Works::Unit> units;
+    for (int step = 0; step < 1300; ++step) {
+        w.update(0.1f);
+        w.units(units);
+        if (units[0].phase == npc::Works::Phase::Cones) break;
+    }
+    INFO(w.take_log());
+    REQUIRE(units[0].phase == npc::Works::Phase::Cones);
+    const auto& tipper = units[0].car[npc::Works::Tipper];
+    CHECK(tipper.pos.z < 766.0f);
+    CHECK(tipper.pos.z > 759.4f);
+    CHECK(w.gave_up() == 0);
+    space.drop(car);
+    CHECK(run(w, space, { { 7u, hole } }, 400.0f).repaired == 1);
+}
+
+TEST_CASE("road works reach the repair through two rows of yielding cars", "[works][pass]") {
+    npc::Works w; npc::VehicleSpace space;
+    depot(w, space, 1);
+    const glm::vec3 hole(98.1f, 0.0f, 800.0f);
+    REQUIRE(w.report(hole, 4.6f, 3, 7) != 0);
+    for (int i = 0; i < 6; ++i) {
+        const float side = (i & 1) ? 1.0f : -1.0f;
+        const glm::vec3 p(100.0f + 3.2f * side, 0.0f, 530.0f + 7.0f * float(i / 2));
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Commute, uint32_t(i)), p,
+            side > 0.0f ? 0.0f : 3.141593f, 2.3f, 0.96f, 0.0f));
+    }
+    const Story st = run(w, space, { { 7u, hole } }, 400.0f);
+    INFO(w.take_log());
+    CHECK(st.overlaps == 0);
+    CHECK(st.repaired == 1);
+    CHECK(st.cones_most == 10);
+    CHECK(w.gave_up() == 0);
+}
+
 TEST_CASE("a works team: out, cones, the tipper backs up and tips, raked, rolled, cones in, the road open, home", "[works]") {
     npc::Works w; npc::VehicleSpace space;
     depot(w, space, 1);
