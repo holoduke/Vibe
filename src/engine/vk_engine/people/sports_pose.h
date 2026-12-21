@@ -108,55 +108,159 @@ inline Motion gym(int style,float clock,unsigned id) {
     return m;
 }
 
-// The supporting shoe stays on the court while the other recovers.
-// Sample the root at the centre of each planted interval.
-inline Foot shuffle(int style,float t,float end,int j) {
+// Sample the court path at consecutive foot plants. A shoe stays fixed in
+// world space between steps, including when moving forward to the net.
+inline Foot shuffle(int style,float t,float end,int j,glm::vec2 root) {
     const float s=j?1.f:-1.f;
-    const float u=t/.5f+j*.5f;
-    const float start=t-glm::fract(u)*.5f;
-    float a=sp::lateral(style,start,end),b=sp::lateral(style,start+.5f,end);
-    float x=glm::mix(a,b,sp::smooth((glm::fract(u)-.25f)*2.f));
-    float h=pulse(glm::fract(u),.25f,.5f,.75f)*std::min(.095f,.12f*std::abs(a-b));
-    return {s*.26f+end*(x-sp::lateral(style,t,end)),s*.092f,h,0,-s*.21f};
+    float period=sp::interval(style)/(style==sp::court?5.f:4.f);
+    float u=glm::fract(t/period+j*.5f);
+    float start=t-u*period;
+    auto a=sp::root(style,start,end),b=sp::root(style,start+period,end);
+    auto delta=glm::mix(a,b,sp::smooth((u-.24f)/.52f))-root;
+    float h=pulse(u,.24f,.5f,.76f)*std::min(.095f,.15f*glm::distance(a,b));
+    return {s*.27f+end*delta.x,s*.09f+delta.y,h,0,-s*.21f};
 }
 
-// Low to high drive. Decouple shoulder preparation, hand acceleration,
-// racket lag and recovery. The left hand joins the grip for a backhand.
+// A racket key gives the palm, direction along the handle and string normal.
+// The grip travels through impact with a common tangent on both sides.
+struct SwingKey { vec3 grip,axis,face; };
+inline SwingKey between(SwingKey a,SwingKey b,float t) {
+    return {glm::mix(a.grip,b.grip,t),glm::mix(a.axis,b.axis,t),glm::mix(a.face,b.face,t)};
+}
+constexpr SwingKey ready{{.12f,1.03f,-.48f},{-.2f,.86f,-.6f},{0,0,1}};
+inline SwingKey swing(sp::Strike hit,float d) {
+    using enum sp::Shot;
+    const float s=hit.hand;
+    const auto kind=hit.kind;
+    const bool high=sp::overhead(kind);
+    vec3 reach{sp::offset(hit),hit.height,-sp::out_front(kind)+sp::radius};
+    vec3 axis=high ? vec3(.19f,.97f,-.14f)
+              : kind==Volley ? vec3(.83f*s,.40f,-.18f)
+              : vec3(.98f*s,(hit.height-1.10f)*1.24f,-.16f);
+    SwingKey centre{reach-unit(axis,{0,1,0})*sweet,axis,{0,kind==Slice?-.27f:high?.21f:0.f,1.f}};
+    SwingKey wind{{s*.54f,1.16f,-.03f},{s*.63f,.73f,.38f},{s*.55f,0,1}};
+    SwingKey drop{{s*.59f,1.0f,.02f},{s*.82f,-.10f,.63f},{-s*.52f,0,1}};
+    SwingKey finish{{-s*.19f,1.42f,-.43f},{-s*.74f,.60f,-.31f},{-s*.36f,-.30f,1}};
+    vec3 speed(-s*.48f,.54f,-3.45f);
+    float take=.95f,accel=.21f,follow=.32f,recover=1.04f;
+    if (kind==Topspin) {
+        drop.grip.y=.82f;
+        drop.axis={s*.69f,-.56f,.54f};
+        speed.y=1.67f;
+        finish={{-.17f,1.53f,-.35f},{-.83f,.43f,-.09f},{.16f,-.61f,1}};
+    } else if (kind==Backhand) {
+        wind.grip={-.38f,1.17f,-.27f};
+        drop.grip={-.46f,.92f,-.16f};
+        finish.grip={.27f,1.43f,-.41f};
+        speed.y=1.08f;
+    } else if (kind==Slice) {
+        wind={{-.32f,1.32f,-.29f},{-.49f,.85f,.18f},{.56f,-.17f,1}};
+        drop={{-.45f,1.27f,-.34f},{-.89f,.42f,.42f},{.46f,-.15f,1}};
+        speed={.95f,-1.34f,-1.96f};
+        finish={{.32f,.92f,-.58f},{.78f,.24f,-.52f},{.26f,-.64f,1}};
+    } else if (kind==Volley) {
+        // A brief shoulder turn and punch. Keep the racket above the wrist.
+        take=.58f; accel=.14f; follow=.18f; recover=.70f;
+        wind={{s*.30f,1.18f,-.45f},{s*.56f,.78f,-.1f},{s*.28f,0,1}};
+        drop={centre.grip+vec3(s*.024f,.11f,.16f),{s*.75f,.63f,.04f},{s*.23f,0,1}};
+        finish={centre.grip+vec3(-s*.15f,-.04f,-.16f),{s*.69f,.48f,-.54f},{-s*.12f,-.18f,1}};
+        speed={-s*.56f,-.53f,-1.54f};
+    } else if (high) {
+        // Trophy pose, elbow leads as the tip drops behind the shoulder,
+        // full extension over the head and a wrap across the opposite hip.
+        take=kind==Serve?1.12f:.91f; accel=.19f; follow=.36f;
+        wind={{.43f,1.51f,.11f},{.20f,.93f,.27f},{-.46f,0,1}};
+        drop={{.39f,1.51f,.23f},{.52f,-.28f,.83f},{-.76f,.06f,.64f}};
+        finish={{-.12f,.93f,-.48f},{-.76f,-.54f,-.42f},{-.48f,-.16f,1}};
+        speed={-.89f,1.62f,-4.22f};
+    }
+    const float u=d<0 ? 1.f+d/accel : d/follow;
+    if (d < -accel) {
+        float mid=.5f*(take+accel);
+        auto key=between(ready,wind,sp::smooth((d+take)/(take-mid)));
+        return between(key,drop,sp::smooth((d+mid)/(mid-accel)));
+    }
+    if (d>follow) return between(finish,ready,sp::smooth((d-follow)/(recover-follow)));
+    auto key=d<0 ? between(drop,centre,sp::smooth(u)) : between(centre,finish,sp::smooth(u));
+    float tangent=d<0 ? u*u : (1.f-u)*(1.f-u);
+    key.grip+=speed*(d*tangent);
+    key.axis+=vec3(0,high?0.f:kind==Slice?-2.8f:1.55f,-4.f)*(d*tangent);
+    // Keep the tip outside the wrist as it sweeps across the chest.
+    if (kind==Topspin || kind==Drive || kind==Backhand)
+        key.axis.y+=.46f*pulse(d,0.f,.17f,follow);
+    return key;
+}
+
 inline Motion rally(int style,float clock,float end) {
+    using enum sp::Shot;
     Motion m;
     const float t=sp::time(style,clock);
-    const auto stroke=sp::stroke(style,t,end);
-    const float d=stroke.dt, s=stroke.target.hand;
-    float load=pulse(d,-1.13f,-.35f,.13f), follow=pulse(d,-.07f,.27f,1.05f);
-    float plant=pulse(d,-.72f,-.08f,.53f);
-    float split=pulse(std::abs(d),1.25f,1.45f,1.65f);
-    float track=sp::smooth((d+.23f)/.23f)*sp::smooth((.23f-d)/.23f);
-    m.pelvis={s*(.14f*plant+.018f*load),-.112f-.08f*load+.024f*split,.077f*load-.068f*follow};
-    m.spine={-.27f-.18f*load, -s*.92f*load+s*.81f*follow,-s*(.14f*plant+.11f*load)};
-    vec3 ball=sp::ball(style,t);
-    float dx=end*(ball.x-sp::lateral(style,t,end)), dz=sp::depth-end*ball.z;
-    m.gaze={-std::min(.46f,std::atan2(1.47f-ball.y,dz+.48f)),
-            -std::clamp(std::atan2(dx,dz+.37f),-.83f,.83f),-.06f*s*plant};
-    for (int j=0;j<2;++j) m.foot[j]=shuffle(style,t,end,j);
-    m.join=s<0.f ? sp::smooth((d+1.1f)/.56f)*sp::smooth((.66f-d)/.49f) : 0.f;
-    // Let the right shoulder travel across the body for the two-handed drive.
-    m.spine.y+=.59f*m.join*plant;
-    m.pelvis.y-=.042f*m.join*plant;
-    float back=pulse(d,-1.01f,-.34f,0.f);
-    float through=pulse(d,0.f,.30f,1.0f);
-    float turnOver=pulse(d,.12f,.41f,1.1f);
-    vec3 axis=glm::mix(vec3(-.2f,.86f,-.6f),vec3(s*.86f,.50f,.47f),back);
-    axis=glm::mix(axis,vec3(-s*.70f,.76f,.07f),through);
-    axis=glm::mix(axis,vec3(.98f*s,(stroke.target.height-1.10f)*1.24f,-.16f),track);
-    m.racket=frame(axis,{.68f*s*(back-through),-.26f*turnOver,1.f});
-    vec3 contact=vec3(s*sp::reach,stroke.target.height,-sp::forward+sp::radius);
-    vec3 grip=glm::mix(vec3(.12f,1.03f,-.48f),vec3(.61f*s,.91f,-.075f),back);
-    grip=glm::mix(grip,vec3(-s*.21f,1.50f,-.38f),through);
-    // Keep forward speed through contact instead of stopping on a key.
-    grip=glm::mix(grip,contact-m.racket[1]*sweet+vec3(-s*.55f,.80f,-3.3f)*d,track);
-    m.grip[1]=grip;
-    vec3 off=vec3(-.29f-.27f*load,1.13f+.21f*load,-.48f+.19f*follow);
-    m.grip[0]=glm::mix(off,grip+m.racket[1]*.093f,m.join);
+    const auto [hit,d]=sp::stroke(style,t,end);
+    const auto kind=hit.kind;
+    const bool high=sp::overhead(kind), volley=kind==Volley, playing=sp::swings(kind);
+    const float s=hit.hand;
+    const auto root=sp::root(style,t,end);
+    const auto ball=sp::ball(style,t);
+    vec3 local{end*(ball.x-root.x),ball.y,end*ball.z-root.y};
+    float load=playing?pulse(d,volley?-.66f:-1.08f,-.34f,.13f):0.f;
+    float follow=playing?pulse(d,-.07f,.27f,volley?.71f:1.03f):0.f;
+    float plant=playing?pulse(d,-.72f,-.08f,.53f):0.f;
+    float split=pulse(std::abs(d)/sp::interval(style),.87f,1.f,1.13f);
+    if (style==sp::serve_court && t>8.f && t<11.5f) split=0;
+    float leap=high?pulse(d,-.15f,.015f,.22f):0.f;
+    float lift=.038f*split+.086f*leap;
+    float coil=volley?.44f:.92f, unwind=volley?.42f:.81f;
+    m.pelvis={s*(.14f*plant+.018f*load),-.112f-.08f*load+lift,.077f*load-.068f*follow};
+    m.spine={-.27f-.18f*load,-s*coil*load+s*unwind*follow,-s*(.14f*plant+.11f*load)};
+    // Keep the head on the ball through the toss and over the shoulder turn.
+    m.gaze={std::clamp(std::atan2(local.y-1.47f,.48f-local.z),-.56f,.98f),
+            -std::clamp(std::atan2(local.x,.37f-local.z),-.83f,.83f),-.06f*s*plant};
+    m.join=kind==Backhand ? sp::smooth((d+1.05f)/.52f)*sp::smooth((.68f-d)/.45f) : 0.f;
+    if (s<0 && playing) {
+        m.spine.y+=(volley?.48f:.61f)*plant;
+        m.pelvis.y-=(kind==Slice?.096f:.042f)*plant;
+    }
+    if (high) {
+        float extend=pulse(d,-.36f,-.035f,.25f);
+        m.spine.x+=.51f*load+.22f*extend-.24f*follow;
+        m.spine.z+=.40f*extend;
+        m.pelvis.y+=.12f*extend;
+        m.pelvis.z-=.067f*extend;
+    }
+    for (int j=0;j<2;++j) {
+        auto& f=m.foot[j];
+        f=shuffle(style,t,end,j,root);
+        f.lift+=lift;
+        f.pitch-=.15f*split;
+        if (high) {
+            float kick=pulse(d,-.13f,.19f,.56f);
+            f.z+=j?.27f*kick:-.18f*kick;
+            f.lift+=j?.19f*kick:0.f;
+            f.pitch-=j?.66f*kick:.13f*leap;
+        }
+    }
+
+    auto key=playing ? swing(hit,d) : ready;
+    vec3 off(-.29f-.27f*load,1.13f+.21f*load,-.48f+.19f*follow);
+    if (kind==Slice) off=glm::mix(off,vec3(-.70f,.97f,.11f),pulse(d,-.72f,-.035f,.63f));
+    if (high) {
+        float point=pulse(d,-.88f,-.46f,-.06f);
+        off=glm::mix(off,vec3(-.12f,1.89f,-.34f),point);
+        off=glm::mix(off,vec3(-.22f,1.03f,-.20f),follow);
+    }
+    if (style==sp::serve_court && end>0 && t>=8.33f) {
+        // Cushion the return with the free hand. The palm follows the held
+        // ball exactly until release, then stays up to sight the toss.
+        float catch_ball=sp::smooth((t-8.33f)/.61f);
+        float hold=catch_ball*sp::smooth((sp::release+.15f-t)/.15f);
+        vec3 held=t<9.f ? vec3(-.26f,1.04f,-sp::forward) : local;
+        off=glm::mix(off,held-vec3(0,sp::radius,0),hold);
+        key=between(key,{{.39f,1.04f,-.30f},{.55f,.39f,-.68f},{0,0,1}},
+                    catch_ball*sp::smooth((11.12f-t)/.56f));
+    }
+    m.racket=frame(key.axis,key.face);
+    m.grip[1]=key.grip;
+    m.grip[0]=off;
     m.curl[1]=.96f;
     m.curl[0]=.23f+.71f*m.join;
     return m;

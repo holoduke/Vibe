@@ -24,6 +24,19 @@ TEST_CASE("Tennis playback stays on the server rally over the loop boundary", "[
     REQUIRE(unpack_view(s,result));
     CHECK(std::abs(result.act_t-.32f)<.001f);
     CHECK(glm::distance(result.pos,sp::position(player.aim,0,player.style,.32f))<.01f);
+    // At the far end of the volley drill the player is several metres
+    // forward of their station. Reconstruct both coordinates from the clock.
+    player.yaw=3.14159265f;
+    player.aim={1656.f,66.22f,4056.75f};
+    player.act_t=4.2f;
+    player.pos=sp::position(player.aim,player.yaw,player.style,player.act_t);
+    pack_view(player,e);
+    std::memcpy(s.slow,e.slow,kSlowMax);
+    s.pos=e.pos; s.yaw=e.yaw; s.slow_tick=e.slow_tick; s.slow_age=.22f;
+    REQUIRE(unpack_view(s,result));
+    auto expected=sp::position(player.aim,player.yaw,player.style,4.42f);
+    CHECK(glm::distance(result.pos,expected)<.01f);
+    CHECK(result.pos.z>player.aim.z+5.f);
     for (const auto style:{sp::resting,sp::court_rest}) {
         player.style=style;
         pack_view(player,e);
@@ -36,23 +49,54 @@ TEST_CASE("Tennis playback stays on the server rally over the loop boundary", "[
 }
 
 TEST_CASE("West Court rallies clear the net, bounce in court and meet the return", "[sports]") {
-    for (int c=sp::court;c<sp::court+3;++c) for (int i=0;i<8;++i) {
-        const float t=i*sp::shot;
+    for (int c=sp::court;c<sp::court+3;++c) for (int i=0;i<sp::count(c);++i) {
+        const float t=i*sp::interval(c);
+        auto s=sp::strike(c,i);
+        if (!sp::swings(s.kind)) continue;
         const auto first=sp::hit(c,i);
         CAPTURE(c,i);
         REQUIRE(glm::distance(first,sp::ball(c,t))<.0001f);
-        const auto bounce=sp::ball(c,t+sp::bounce_time(c,i));
-        REQUIRE(std::abs(bounce.y-sp::radius)<.00001f);
-        REQUIRE(std::abs(bounce.x)<4.115f);
-        REQUIRE(std::abs(bounce.z)<11.88f);
-        REQUIRE(bounce.z*first.z<0.f);
+        if (sp::bounced(c,i)) {
+            const auto bounce=sp::ball(c,t+sp::bounce_time(c,i));
+            REQUIRE(std::abs(bounce.y-sp::radius)<.00001f);
+            REQUIRE(std::abs(bounce.x)<4.115f);
+            REQUIRE(std::abs(bounce.z)<11.88f);
+            REQUIRE(bounce.z*first.z<0.f);
+            if (s.kind==sp::Shot::Serve) {
+                CHECK(bounce.x*first.x<0.f);
+                CHECK(std::abs(bounce.z)<6.4f);
+            }
+        } else {
+            auto next=sp::strike(c,i+1);
+            CHECK((next.kind==sp::Shot::Volley || next.kind==sp::Shot::Smash));
+        }
         for (int j=0;j<=180;++j) {
-            const auto ball=sp::ball(c,t+j/120.f);
+            const auto ball=sp::ball(c,t+sp::interval(c)*j/180.f);
             REQUIRE(ball.y>=sp::radius-.00001f);
             if (std::abs(ball.z)<.15f) REQUIRE(ball.y>1.12f);
+            if (!sp::bounced(c,i)) REQUIRE(ball.y>.65f);
         }
     }
     REQUIRE(std::abs(sp::blend(11.9f,.1f,.5f))<.001f);
+}
+
+TEST_CASE("Tennis drills keep a continuous ball through the catch, toss and loop", "[sports]") {
+    for (int c=sp::court;c<=sp::net_court;++c) {
+        float speed=0;
+        auto prev=sp::ball(c,0);
+        for (int i=1;i<=1440;++i) {
+            const float t=i/120.f;
+            auto p=sp::ball(c,t);
+            speed=std::max(speed,glm::distance(p,prev)*120.f);
+            prev=p;
+        }
+        CAPTURE(c);
+        CHECK(speed<23.f);
+    }
+    constexpr int c=sp::serve_court;
+    CHECK(glm::distance(sp::ball(c,9.f),sp::hit(c,6))<.0001f);
+    CHECK(sp::ball(c,sp::release+.45f).y>sp::hit(c,0).y+.13f);
+    CHECK(sp::ball(c,sp::loop-.04f).y>sp::hit(c,0).y);
 }
 
 TEST_CASE("West Court streams real gym members and three synchronized pairs", "[sports][npc]") {

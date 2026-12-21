@@ -41,11 +41,19 @@ treadmill spots at belt height, the two curl and two squat spots on the strength
 and each pair of tennis spots at opposite baselines. Their yaw selects the end of the court.
 The positions in `sports.nav` are relative to the centre of the sports site.
 
-`src/npc/sports.h` shares a 12-second clock between the people and the ball. Each court
-offsets its eight shots and varies their placement. Two arcs meet at each bounce. Players
-recover towards the middle and plant before contact. Interrupting one player pauses that
-pair. Both resume when they are back in position. Multiplayer clients reconstruct movement
-from the station in the aim field and the clock in the idle action timer.
+`src/npc/sports.h` shares a 12-second clock between the players and the ball.
+The first court alternates drives, topspin, two-handed backhands and slices.
+The second runs a serve drill. The server catches the last return, sets up and
+tosses the same ball for the next serve. On the third court the far player
+steps forward to volley or retreats to smash a lob. The net drill fits ten
+contacts into the time the first court takes for eight. Use `interval(style)`
+for the spacing. The two flight arcs meet at a bounce unless the player
+intercepts the ball in the air.
+
+Players split-step on the opponent's hit and plant before their own. The feet
+and the network position sample the same path from `root`. Interrupting one player
+pauses that pair. Both resume when back in position. Multiplayer clients recover
+the drill from the station in the aim field and the clock in the idle action timer.
 
 `people/sports_pose.h` solves each body against its own skeleton. The hands position the
 racket or dumbbells, and the feet follow the treadmill belt or court. The renderer shares

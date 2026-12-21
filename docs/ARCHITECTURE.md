@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Tennis drills](systems/places.md#west-court-athletes) covers the baseline rallies, service practice and net exchanges, including the ball path and footwork on both sides.
+
 - 2026-12-21. [West Court sportswear](systems/places.md#west-court-athletes) covers the gym and tennis wardrobes, their fallback meshes and how players keep the same outfit during a break.
 
 - 2026-12-21. [Launch pad clearance](systems/places.md#launch-pad-clearance) connects the warning lamps, the crowd's escape routes and the ignition hold to the rocket's countdown.

@@ -5,6 +5,31 @@
 #include "anim/skeleton_def.h"
 #include <fstream>
 
+namespace {
+void check_contacts(vibe::sports_pose::Body body,glm::vec3 scale) {
+    namespace sp=vibe::npc::sports;
+    namespace pose=vibe::sports_pose;
+    pose::Gear gear;
+    for (int c=sp::court;c<=sp::net_court;++c) for (int i=0;i<sp::count(c);++i) {
+        auto s=sp::strike(c,i);
+        if (!sp::swings(s.kind)) continue;
+        const float t=i*sp::interval(c), end=i&1?-1.f:1.f;
+        float clock=sp::phase(t-(c-sp::court)*.79f);
+        REQUIRE(pose::solve(body,scale,c,clock,end,3,gear));
+        auto at=glm::vec3(gear.hand[1]*glm::vec4(0,pose::sweet,-sp::radius,1));
+        auto root=sp::position({0,0,end*sp::depth},end>0?0.f:3.14159265f,c,clock);
+        auto world=root+at*glm::vec3(end,1,end);
+        auto ball=sp::ball(c,t);
+        CAPTURE(c,i,scale.y,at.x,at.y,at.z);
+        CHECK(glm::distance(world,ball)<.032f);
+        if (s.kind==sp::Shot::Backhand) {
+            auto handle=glm::vec3(gear.hand[1]*glm::vec4(0,.093f,0,1));
+            CHECK(glm::distance(handle,glm::vec3(gear.hand[0][3]))<.025f);
+        }
+    }
+}
+}
+
 TEST_CASE("West Court rigs keep shoes on the floor and meet the ball with the strings", "[sports][anim]") {
     namespace sp=vibe::npc::sports;
     namespace an=vibe::anim;
@@ -17,17 +42,7 @@ TEST_CASE("West Court rigs keep shoes on the floor and meet the ball with the st
     std::vector<glm::mat3> r(sk.size());
     pose::Body body{sk,rig,sk.rest_pos,p,r};
     pose::Gear gear;
-    for (int c=sp::court;c<sp::court+3;++c) for (int i=0;i<8;++i) {
-        float t=sp::phase(i*sp::shot-(c-sp::court)*.79f);
-        const auto s=sp::strike(c,i);
-        for (float height : {.93f,1.f,1.06f}) {
-            REQUIRE(pose::solve(body,{1,height,1},c,t,i&1?-1.f:1.f,3,gear));
-            auto at=glm::vec3(gear.hand[1]*glm::vec4(0,pose::sweet,0,1));
-            const glm::vec3 expected(s.hand*sp::reach,s.height,-sp::forward+sp::radius);
-            CAPTURE(c,i,height,at.x,at.y,at.z);
-            CHECK(glm::distance(at,expected)<.032f);
-        }
-    }
+    for (float height : {.93f,1.f,1.06f}) check_contacts(body,{1,height,1});
     for (int style=sp::treadmill;style<=sp::court;++style) {
         float max_step=0, min_floor=1.f, max_error=0, worst=0;
         int bone=0;
@@ -57,6 +72,57 @@ TEST_CASE("West Court rigs keep shoes on the floor and meet the ball with the st
     }
 }
 
+TEST_CASE("Tennis steps, toss and racket paths stay continuous on both ends", "[sports][anim]") {
+    namespace an=vibe::anim;
+    namespace sp=vibe::npc::sports;
+    namespace pose=vibe::sports_pose;
+    an::SkeletonDef sk;
+    REQUIRE(an::load_qchar_skeleton(VIBE_SOURCE_DIR "/assets/character/soldier_fp.qchar",sk));
+    an::scale_skeleton(sk,an::eye_height_scale(sk,1.66f));
+    auto rig=an::make_rig(sk);
+    std::vector<glm::vec3> p(sk.size());
+    std::vector<glm::mat3> r(sk.size());
+    pose::Body body{sk,rig,sk.rest_pos,p,r};
+    pose::Gear gear;
+    for (int c=sp::court;c<=sp::net_court;++c) for (float end : {1.f,-1.f}) {
+        glm::vec3 last_tip{},last_hand{},last_elbow[2]{};
+        float tip_step=0,hand_step=0,elbow_step=0,held=0,foot_gap=1,min_y=1;
+        float tip_time=0,hand_time=0,elbow_time=0,held_time=0;
+        for (int i=0;i<=1440;++i) {
+            float t=i/120.f;
+            float clock=sp::phase(t-(c-sp::court)*.79f);
+            REQUIRE(pose::solve(body,{1,1,1},c,clock,end,3,gear));
+            auto tip=glm::vec3(gear.hand[1]*glm::vec4(0,pose::sweet+.166f,0,1));
+            auto hand=glm::vec3(gear.hand[0][3]);
+            auto distance=[&](glm::vec3 v,glm::vec3& prev,float& peak,float& when) {
+                if (i && glm::distance(v,prev)>peak) { peak=glm::distance(v,prev); when=t; }
+                prev=v;
+            };
+            distance(tip,last_tip,tip_step,tip_time);
+            distance(hand,last_hand,hand_step,hand_time);
+            distance(p[rig[an::Role::LeftForeArm]],last_elbow[0],elbow_step,elbow_time);
+            distance(p[rig[an::Role::RightForeArm]],last_elbow[1],elbow_step,elbow_time);
+            foot_gap=std::min(foot_gap,p[rig[an::Role::RightFoot]].x-p[rig[an::Role::LeftFoot]].x);
+            for (auto role : {an::Role::LeftFoot,an::Role::RightFoot,an::Role::LeftToe,an::Role::RightToe}) {
+                int j=rig[role];
+                min_y=std::min(min_y,p[j].y-sk.rest_pos[j].y);
+            }
+            if (c==sp::serve_court && end>0 && t>=9.f && t<=sp::release) {
+                auto palm=sp::position({0,0,sp::depth},0,c,clock)+hand+glm::vec3(0,sp::radius,0);
+                float gap=glm::distance(sp::ball(c,t),palm);
+                if (gap>held) { held=gap; held_time=t; }
+            }
+        }
+        CAPTURE(c,end,tip_time,hand_time,elbow_time,held_time);
+        CHECK(tip_step<.16f);
+        CHECK(hand_step<.09f);
+        CHECK(elbow_step<.10f);
+        CHECK(foot_gap>.12f);
+        CHECK(min_y>-.002f);
+        CHECK(held<.025f);
+    }
+}
+
 TEST_CASE("Training outfits use their own limb lengths at West Court", "[sports][anim]") {
     namespace an=vibe::anim;
     namespace sp=vibe::npc::sports;
@@ -82,15 +148,7 @@ TEST_CASE("Training outfits use their own limb lengths at West Court", "[sports]
                 CHECK(p[j].y>=joints[j].y-.002f);
             }
         }
-        if (!tennis) return;
-        for (int i=0;i<8;++i) {
-            REQUIRE(pose::solve(wearer,glm::vec3(scale),sp::court,i*sp::shot,i&1?-1.f:1.f,5,gear));
-            auto at=glm::vec3(gear.hand[1]*glm::vec4(0,pose::sweet,0,1));
-            const auto s=sp::strike(sp::court,i);
-            const glm::vec3 expected(s.hand*sp::reach,s.height,-sp::forward+sp::radius);
-            CAPTURE(i);
-            CHECK(glm::distance(at,expected)<.032f);
-        }
+        if (tennis) check_contacts(wearer,glm::vec3(scale));
     };
     for (int build=1;build<=6;++build)
         check(std::string(VIBE_SOURCE_DIR "/assets/character/people_body_shorts_b")+std::to_string(build)+".qchar",1.f,true);
