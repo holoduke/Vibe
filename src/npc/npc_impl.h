@@ -9,6 +9,8 @@
 #pragma once
 #include "npc/npc.h"
 #include "npc/people_grid.h"
+#include "npc/no_walk.h"
+#include "npc/pad_clearance.h"
 #include "npc/foot_traffic.h"
 #include "npc/social_walk.h"
 #include "npc/beach_cars.h"
@@ -292,6 +294,7 @@ struct Agent {
     uint32_t body = 0; int ring = -1; float stay = 0.0f;      // gathering: round which body, at which place of its ring, how long yet
     uint32_t looked = 0;                               // the body it last stood round (it does not come back to it)
     bool taken = false;                                // the crowd's rules move it now (its tasks were dropped; it takes them up again when calm)
+    bool clearing_pad = false;
     bool rising = false;                               // ... and first it gets up from its seat in a hurry (the StandUp act at twice its pace)
     // ---- a car: frightened (a shot near) - its driver puts his foot down on the road, stops on the site
     float spook = 0.0f, v_base = 0.0f;
@@ -355,6 +358,8 @@ struct World::Impl {
     // are only there while a player is near (set_eyes): see wake_zones.
     struct Zone { glm::vec3 centre{0.0f}; float radius = 0.0f; bool awake = false, daytime_gallery = false; int cafe_guests = -1; };
     std::vector<Zone> zones;
+    PadClearance pad;
+    bool pad_step(Agent& a, float dt);
     std::vector<uint8_t> worker_zones;       // (added sites whose people all wear Dress::Worker: "dress worker")
     std::vector<uint8_t> medic_zones;        // (added sites whose people all wear Dress::Medic: "dress medic" - the hospital's staff, 2026-12-10)
     std::map<uint8_t, int> zone_shoppers;    // (added sites with shoppers: "shoppers <n>" - the shopping centre)
@@ -383,11 +388,6 @@ struct World::Impl {
     std::function<bool(glm::vec3, float)> solid;     // what stands off the road (set_solid): going round a hole over the verge
     RoadGraph graph; int graph_course = -1;          // every road as one network (set_road_lines; THE POLICE OFF THE COURSE), and which of its lines is the course
     std::function<bool(float, float)>  ground_ok;
-    struct NoWalk {
-        glm::vec2 lo, hi;
-        bool inside(glm::vec2 p) const { return p.x>lo.x && p.x<hi.x && p.y>lo.y && p.y<hi.y; }
-        bool crosses(glm::vec2 p, glm::vec2 q) const;
-    };
     std::vector<NoWalk> no_walk;
     bool free_heading(glm::vec2 p, glm::vec2 goal, float reach, glm::vec2& dir) const;
     void respect_no_walk(Agent& a) const;

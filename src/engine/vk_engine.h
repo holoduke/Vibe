@@ -2589,6 +2589,7 @@ private:
         RocketSim sim;
         int    stage = 0;                    // 0 on the mount, 1 counting down, 2 flying, 3 lost
         float  countdown = 0.0f;             // s to lift-off
+        bool   clearance_hold = false;       // stopped before ignition until the apron crew is clear
         int    beep_at = 0;
         float  button_t = 0.0f;
         double acc = 0.0;                    // simulation time owed

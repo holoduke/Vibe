@@ -4,6 +4,7 @@
 #include "engine/net/air_events.h"
 #include "engine/prop_break.h"
 #include "engine/jobs.h"
+#include "server/launch_pad.h"
 #include "island.h"
 #include "services.h"
 
@@ -20,6 +21,7 @@ volatile std::sig_atomic_t stopping = 0;
 void interrupt(int) { stopping = 1; }
 
 struct Changes {
+    server::LaunchPad launch;
     std::map<uint32_t,join_state::Prop> props;
     std::map<uint8_t,float> aircraft;
     std::vector<glm::vec3> destroyed;
@@ -37,6 +39,7 @@ struct Changes {
     }
     void receive(const net::Event& e, npc::World& npc, server::Services& services) {
         if(e.kind==net::Event::Air) air(e);
+        else if (e.kind==net::Event::Rocket) launch.receive(npc,e.a[0],e.a[1]);
         else if (e.kind==net::Event::Door && e.to<=65535) {
             const int door=srv_world().door_of(uint16_t(e.to));
             if (door>=0) srv().use_door(size_t(door));
@@ -127,6 +130,7 @@ int run_listener(int argc, char** argv, npc::World& world) {
         }
         if (now>=next) {
             constexpr float dt=.05f;
+            changes.launch.step(world,dt);
             next=std::max(next+dt,now-.1);
             if (weather.day_night && weather.day_len_min>0)
                 weather.time_of_day=std::fmod(weather.time_of_day+dt*.4f/weather.day_len_min,24.f);

@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "game/launch_alarm.h"
+#include "server/launch_pad.h"
 #include "npc/escape_plan.h"
 #include "npc/gallery.h"
 #include "game/resume.h"
@@ -2718,6 +2720,119 @@ ChangeCount count_changes(npc::World& w, float seconds) {
     return c;
 }
 }  // namespace
+
+TEST_CASE("Pad beacons accelerate at ignition and extinguish after ascent", "[rocket][pad_clearance]") {
+    using launch_alarm::pulse;
+    CHECK(pulse(0,0,0,false,0)==0);
+    CHECK(pulse(1,10,0,false,0)>.95f);
+    CHECK(pulse(1,9.5f,0,false,0)<.1f);
+    CHECK(pulse(1,2.5f,0,false,0)>.95f);
+    CHECK(pulse(1,3,0,true,.5f)<.1f);
+    CHECK(pulse(2,0,1,false,0)>.95f);
+    CHECK(pulse(2,0,12,false,0)==0);
+    CHECK(pulse(3,0,1,false,0)==0);
+}
+
+TEST_CASE("Ignition waits for clearance and a peer respects the shared hold", "[rocket][pad_clearance]") {
+    float count=10;
+    bool hold=false, blocked=true;
+    int probes=0;
+    auto advance=[&](float dt,bool owner=true) {
+        return launch_alarm::advance(count,hold,dt,owner,[&]{++probes;return blocked;});
+    };
+    CHECK_FALSE(advance(6.95f));
+    CHECK(probes==0);
+    CHECK(advance(.1f));
+    REQUIRE(hold);
+    CHECK(count==3);
+    CHECK_FALSE(advance(.5f));
+    blocked=false;
+    CHECK_FALSE(advance(.1f,false));
+    CHECK(count==3);
+    CHECK(advance(.1f));
+    CHECK_FALSE(hold);
+    CHECK(count<3);
+    CHECK(probes==3);
+}
+
+TEST_CASE("An apron loaded during ascent is already clear", "[npc][rocket][pad_clearance]") {
+    const glm::vec3 centre(1500,36,830);
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/launch_site/site.nav",centre));
+    w.set_road(ring_road());
+    w.populate(20261125u,0);
+    server::LaunchPad launch;
+    launch.receive(w,2,1.5f);
+    w.set_eyes({centre});
+    for (int step=0;step<12;++step) {
+        w.update(npc::kStep);
+        CHECK(w.launch_clear());
+    }
+    int at_edge=0;
+    for (const auto& v:w.state()) {
+        const auto& pad=w.launch_pad();
+        if (v.kind!=npc::Kind::Person || v.hidden || !pad.contains(v.pos)) continue;
+        CHECK(npc::PadClearance::extent(pad.local(v.pos))>65.f);
+        ++at_edge;
+    }
+    CHECK(at_edge>20);
+    launch.step(w,11.f);
+    CHECK_FALSE(w.launch_pad().active);
+}
+
+TEST_CASE("Launch crew and visitors leave the mount, watch at the edge and resume work", "[npc][rocket][pad_clearance]") {
+    const glm::vec3 centre(1500,36,830);
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/office/office.nav",centre+glm::vec3(0,0,-86)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/launch_site/site.nav",centre));
+    w.set_road(ring_road());
+    w.populate(20261124u,0);
+    w.set_eyes({centre+glm::vec3(-90,2,0)});
+    for (int i=0;i<20;++i) w.update(npc::kStep);
+    auto& pad=w.launch_pad();
+    server::LaunchPad launch;
+    launch.receive(w,1,10);
+    REQUIRE(pad.active);
+    REQUIRE(pad.boxes.size()>50);
+    CHECK_FALSE(w.launch_clear());
+    std::vector<size_t> people;
+    for (size_t i=0;i<w.state().size();++i) {
+        const auto& v=w.state()[i];
+        if (v.kind==npc::Kind::Person && !v.hidden && pad.contains(v.pos)) people.push_back(i);
+    }
+    REQUIRE(people.size()>20);
+    int clear_at=0, running=0;
+    for (int step=1;step<=220;++step) {
+        const auto prior=w.state();
+        w.update(npc::kStep);
+        if (!clear_at && w.launch_clear()) clear_at=step;
+        if (step>=70) REQUIRE(w.launch_clear());
+        for (auto i:people) {
+            const auto& v=w.state()[i];
+            const auto p=pad.local(v.pos);
+            CAPTURE(step,i,p.x,p.y);
+            REQUIRE_FALSE(v.hidden);
+            REQUIRE(glm::distance(v.pos,prior[i].pos)<1.25f);
+            REQUIRE(pad.clear(pad.local(prior[i].pos),p));
+            if (step==20 && v.pose==npc::Pose::Run) ++running;
+            if (step==220) {
+                CHECK(npc::PadClearance::extent(p)>65.f);
+                CHECK(v.pose==npc::Pose::Stand);
+            }
+        }
+    }
+    std::printf("[pad] %zu on apron, %d running, core clear after %.1f s\n",people.size(),running,clear_at*.1);
+    CHECK(running>10);
+    CHECK(clear_at>0);
+    launch.receive(w,2,11.9f);
+    launch.step(w,.2f);
+    REQUIRE_FALSE(pad.active);
+    for (int i=0;i<80;++i) w.update(npc::kStep);
+    CHECK(std::any_of(people.begin(),people.end(),[&](size_t i) {return w.state()[i].pose==npc::Pose::Walk;}));
+    CHECK(w.sane());
+}
 
 TEST_CASE("npc: the station's and the pavilion's people change what they do as one committed step - nobody gets up to sit straight down again", "[npc][transitions]") {
     npc::World w;

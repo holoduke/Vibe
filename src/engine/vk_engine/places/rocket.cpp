@@ -19,6 +19,8 @@
 
 #include "engine/vk_engine.h"
 #include "engine/rocket_vent.h"
+#include "game/launch_alarm.h"
+#include "npc/pad_clearance.h"
 #include "engine/rocket_exhaust.h"
 #include "engine/car_plate.h"
 #include "engine/vk_engine/roadside_props.h"
@@ -954,19 +956,41 @@ void VulkanEngine::tick_rocket(float dt) {
         if (const char* skip = std::getenv("VIBE_TEST_ROCKET_T")) R.test_skip = std::atof(skip);
     }
 
+    // The host simulates pedestrians, including when a guest pressed the button.
+    if (npc_) {
+        auto& pad=npc_->launch_pad();
+        const bool alarm=launch_alarm::active(R.stage,S.t);
+        if (alarm && !pad.active && !npc_->replica()) {
+            pad.begin(launch_pad_);
+            for (const auto& box:pkg_colliders_own()) pad.block(box.min,box.max);
+            pad.start();
+        } else if (!alarm || npc_->replica()) pad.active=false;
+    }
+
     // Multiplayer: whoever pressed the button tells the others the count and then the flight's time.
     if (R.net_owner && (R.stage == 1 || R.stage == 2)) {
         R.net_sync_t -= dt;
         if (R.net_sync_t <= 0.0f) rocket_net_send();
     } else if (R.stage != 1 && R.stage != 2) { R.net_owner = false; R.net_from = 0; }
     if (R.stage == 1) {                                   // the count
-        R.countdown -= dt;
+        // A departing launcher must not strand the other players in a hold.
+        const bool decide=R.net_owner || (R.clearance_hold && (R.net_sync_t-=dt)<=0.f);
+        const bool changed=launch_alarm::advance(R.countdown,R.clearance_hold,dt,decide,[&] {
+            return npc_ && (npc_->replica()
+                ? std::any_of(npc_views_.begin(),npc_views_.end(),[&](const npc::View& v) {
+                    return v.kind==npc::Kind::Person && !v.hidden && launch_alarm::in_plume(v.pos-launch_pad_);
+                }) : !npc_->launch_clear());
+        });
+        if (changed) {
+            if (R.net_owner) rocket_net_send();
+            log::info(R.clearance_hold ? "[rocket] T-3 holding for pad clearance" : "[rocket] pad clear, resuming count");
+        }
         if (R.countdown < float(R.beep_at) - 1.0f && R.beep_at > 1) {
             --R.beep_at;
             if (audio_) world_sound_->play_at(ClipID::Beep, launch_button_, 0.8f, 0.0f, 0.0f);
         }
         // Ignition at T-3: the engines run up against the hold-down clamps.
-        R.thr_vis = glm::clamp((3.0f - R.countdown) / 2.4f, 0.0f, 1.0f);
+        R.thr_vis = glm::clamp((launch_alarm::ignition - R.countdown) / 2.4f, 0.0f, 1.0f);
         if (R.countdown <= 0.0f) {
             S.liftoff();
             R.stage = 2; R.acc = 0.0; R.warp = 1.0f;
@@ -1193,6 +1217,7 @@ void VulkanEngine::rocket_net_send() {
     e.a[0] = float(R.stage);
     e.a[1] = R.stage == 1 ? R.countdown : float(R.sim.t + R.acc);
     e.a[2] = R.warp;
+    e.b[0] = R.clearance_hold ? 1.f : 0.f;
     net_->send_event(e);
     static const bool lg = std::getenv("VIBE_LOG_ROCKET_NET") != nullptr;
     if (lg) log::infof("[rocket] net: sent stage %d, %.2f s, warp %.1f", R.stage, double(e.a[1]), double(e.a[2]));
@@ -1216,10 +1241,13 @@ void VulkanEngine::rocket_net_event(const net::Event& e) {
             log::infof("[rocket] the count, from another player: T-%.1f", double(val));
         }
         R.stage = 1; R.countdown = val; R.beep_at = std::clamp(int(std::ceil(val)), 1, 10);
+        R.clearance_hold = e.b[0]==1.f && val==launch_alarm::ignition;
+        if (R.clearance_hold) R.net_sync_t=5.f;
         R.net_from = e.from;
         if (lg) log::infof("[rocket] net: count %.2f s from %u", double(val), e.from);
         return;
     }
+    R.clearance_hold=false;
     // In flight. (about a tenth of a second on the way: at the flight's warp)
     const double target = double(val) + 0.1 * double(std::max(warp, 1.0f));
     const double tol = 0.5 + 0.6 * double(std::max(warp, R.warp));
@@ -1505,7 +1533,8 @@ void VulkanEngine::draw_rocket_hud() {
         std::snprintf(buf, sizeof(buf), "T-%d", n);
         const float pulse = 1.0f + 0.08f * (1.0f - glm::fract(R.countdown));
         centred(fb, 120.0f * s * pulse, W * 0.5f, H * 0.16f, R.countdown < 3.0f ? hud::kBad : kWhite, buf);
-        centred(fs, 24.0f * s, W * 0.5f, H * 0.16f + 132.0f * s, kDim, R.countdown < 3.0f ? "IGNITION" : "LAUNCH SEQUENCE");
+        centred(fs, 24.0f * s, W * 0.5f, H * 0.16f + 132.0f * s, R.clearance_hold ? hud::kBad : kDim,
+                R.clearance_hold ? "HOLD  /  CLEARING LAUNCH PAD" : R.countdown < 3.0f ? "IGNITION" : "LAUNCH SEQUENCE");
         centred(fs, 19.0f * s, W * 0.5f, H * 0.16f + 166.0f * s, kDim, R.cam ? "C   BACK TO THE GROUND" : "C   ROCKET CAMERA");
         return;
     }

@@ -19,6 +19,7 @@
 // silhouettes around their edges).
 
 #include "engine/vk_engine.h"
+#include "game/launch_alarm.h"
 #include "engine/vk_engine/state/tps.h"
 #include "engine/bruna_vent.h"
 #include "engine/vk_engine/player/parachute_mesh.h"
@@ -1270,6 +1271,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // pad, and the red obstruction lights - steady on the masts, tanks and apron, flashing on
     // the tower.
     if (globe::current().home && !pad_lights_.empty() && glm::distance(eye, launch_pad_) < 9000.0f) {
+        const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
         const float night = env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, rt_.sun_pitch_deg);
         // A LAMP BEHIND A MOUNTAIN IS NOT SEEN. These flares are drawn over the picture, and far
         // land is not in the depth buffer they are tested against: from across the hills the
@@ -1302,6 +1304,13 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             }
             if (seen[li] < 0.02f) continue;
             const float vis = seen[li];
+            if (alarm>0.f && (L.kind==1 || L.kind==2)) {
+                const float intensity=alarm*vis*glm::mix(1.5f,1.f,night);
+                const float radius=L.pos.y>launch_pad_.y+10.f ? 2.8f : 1.65f;
+                point_glow(L.pos,radius,3.f,165.f,glm::vec3(1.f,.025f,.008f)*(3.1f*intensity));
+                point_glow(L.pos,radius*.21f,.9f,165.f,glm::vec3(1.f,.23f,.08f)*(8.f*intensity));
+                continue;
+            }
             if (L.kind == 0) {
                 // (a floodlight is seen bright only from where it points)
                 const float facing = glm::clamp(glm::dot(-to / d, L.dir) * 1.4f + 0.35f, 0.0f, 1.0f);

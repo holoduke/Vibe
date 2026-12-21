@@ -40,6 +40,7 @@
 
 namespace vibe::npc {
 struct Regional;
+struct PadClearance;
 // (crashes round 5) slide pieces of cars held by a crash, and how many the vehicle space refused - since start (VIBE_LOG_CRASH4 trace)
 void crash_slide_counts(int& pieces, int& stops);
 
@@ -287,6 +288,8 @@ public:
     // Where the players are, on foot or not (the authority's, given every frame): what decides
     // whether an added site's people are there.
     void set_eyes(const std::vector<glm::vec3>& at);
+    PadClearance& launch_pad();
+    bool launch_clear() const;
     // Where each of them looks (x, z, unit; zero = not known): the commuters' garages let a car come and go behind
     // a player's back (npc/commute.cpp seen). After set_eyes, the same count.
     void set_eye_dirs(const std::vector<glm::vec2>& fwd);

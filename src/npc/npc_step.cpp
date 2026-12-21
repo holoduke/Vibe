@@ -33,6 +33,7 @@ void World::Impl::car_need(const Agent& c, Lod& floor, Lod& ceil) const {
 
 void World::Impl::person_need(const Agent& a, Lod& floor, Lod& ceil, glm::vec3& at) const {
     if (a.asleep || a.gone > 0.0f) { ceil = Lod::Far; return; }
+    if (a.clearing_pad || (pad.active && !a.hidden && pad.contains(a.pos))) { floor = Lod::Full; return; }
     if (a.mood != Mood::Calm || a.fear > 0.0f || a.taken || a.traffic_step.active() || a.aside > 0.0f || a.role == Officer) { floor = Lod::Full; return; }
     if (a.hidden) {                                                                       // (in a car: where the car is)
         if (a.car >= 0 && size_t(a.car) < agents.size()) at = agents[size_t(a.car)].pos;

@@ -2,8 +2,63 @@
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
 #include "npc/escape_plan.h"
+#include "game/launch_alarm.h"
 
 namespace vibe::npc {
+
+PadClearance& World::launch_pad() { return d_->pad; }
+
+bool World::launch_clear() const {
+    for (const auto& a:d_->agents)
+        if (a.kind==Kind::Person && !a.hidden && !a.asleep && a.gone<=0 && !a.fallen &&
+            launch_alarm::in_plume(a.pos-d_->pad.centre)) return false;
+    return true;
+}
+
+// An orderly withdrawal, independent of the panic rules. A guard or a
+// passer-by entering the apron during the count receives the same order.
+bool World::Impl::pad_step(Agent& a,float dt) {
+    if (!pad.active || a.hidden || a.gone>0.f || a.asleep) {
+        if (a.clearing_pad) {
+            a.clearing_pad=false;
+            crowd_resume(a);
+        }
+        return false;
+    }
+    if (!a.clearing_pad) {
+        if (!pad.contains(a.pos)) return false;
+        crowd_take(a);
+        a.clearing_pad=true;
+        a.at_node=-1;
+        a.rising=false;
+        a.manner=0;
+        a.traffic_step={};
+    }
+    const auto p=pad.local(a.pos);
+    if (PadClearance::extent(p)>=66.f) {
+        a.pose=Pose::Stand;
+        a.speed=a.walk_v=0.f;
+        a.style=7;
+        a.aim=pad.centre+glm::vec3(0,46,0);
+        turn_to(a,yaw_of(-p),dt);
+        keep_apart(a);
+        return true;
+    }
+    const auto destination=pad.target(p);
+    const auto before=a.pos;
+    a.style=0;
+    bool arrived=false;
+    const float speed=std::min(run_speed(a)+1.4f,std::sqrt(10.f*(67.f-PadClearance::extent(p))));
+    walk_toward(a,pad.centre+glm::vec3(destination.x,.35f,destination.y),dt,arrived,-1.f,speed);
+    if (!pad.clear(p,pad.local(a.pos))) {
+        a.pos=before;
+        a.speed=a.walk_v=0.f;
+        a.pose=Pose::Stand;
+    }
+    a.ped=true;
+    a.ped_at=a.pos;
+    return true;
+}
 
 const char* World::Impl::role_name(Role r) {
     static const char* k[] = { "cashier", "cook", "server", "local", "traveller", "runner", "desk", "floater", "visitor", "crew", "guard", "pilot", "drill", "hiker", "bus rider" };

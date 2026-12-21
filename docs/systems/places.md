@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Launch pad clearance
+
+The launch button starts the ten-second countdown and the apron evacuation together. The red perimeter, tower and tank lamps flash once per second in daylight and at night. Their visible glow and the light on nearby surfaces follow the same pulse. The rate doubles at ignition. Normal lighting and foot traffic resume twelve seconds after liftoff.
+
+The NPC world searches back from the four apron edges once per launch. The launch site's ground-level collision boxes leave lanes around the tanks, pipe supports and tower. Anyone on foot on the apron follows these routes with normal stride, turning and crowd avoidance. They turn to watch from the perimeter. The same order applies to arrivals, and a site that wakes while the alarm is active puts its people at the perimeter.
+
+The launch waits at T−3 if a pedestrian is still within 32 m of the mount. The HUD explains the hold. The rocket owner sends the hold and release with the existing countdown event. The player retains control throughout.
+
 ## West Court Sports Centre
 
 `assets/places/sports` occupies the west side of the hotel terrace. The 160 by 144 m deck

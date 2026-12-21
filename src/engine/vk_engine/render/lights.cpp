@@ -13,6 +13,7 @@
 // 2 without). VIBE_LIGHTS_NO_CARS=1 / VIBE_LIGHTS_NO_PAD=1: leave those sources out.
 
 #include "engine/vk_engine.h"
+#include "game/launch_alarm.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/scene_ubo.h"
@@ -435,14 +436,15 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
             light_list_add(light);
         });
     }
-    if (night <= 0.01f) return;
-    { void beach_lights_add(glm::vec3 eye, float night); if (globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
+    const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
+    if (night <= 0.01f && alarm==0.f) return;
+    { void beach_lights_add(glm::vec3 eye, float night); if (night>.01f && globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
     static const bool no_cars = env_on("VIBE_LIGHTS_NO_CARS"), no_pad = env_on("VIBE_LIGHTS_NO_PAD");
     // (with the tree a car's lamps light the road as far as the car is drawn, the launch site's from
     //  across the bay; with the grid, only what the grid holds)
     const bool tree = light_tree_on();
     const float car_far = tree ? 1600.0f : 700.0f, pad_far = tree ? 6000.0f : 1300.0f;
-    if (!no_cars && globe::current().home) {
+    if (night>0.01f && !no_cars && globe::current().home) {
         // (the car whose beam is in the flashlight slot - descriptors.cpp jeep_headlights - is lit
         //  there, with its full pattern: not twice)
         const bool beam_in_slot = d.flash_pos.w > 0.0f && d.flash_col.w > 1.5f;
@@ -514,7 +516,11 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
         for (const PadLight& P : pad_lights_) {
             LightIn L;
             L.pos = P.pos;
-            if (P.kind == 0) {
+            if (alarm>0.f && (P.kind==1 || P.kind==2)) {
+                L.reach=10.f; L.falloff=2.f; L.size=.16f;
+                L.col=glm::vec3(1.f,.025f,.008f)*(alarm*glm::mix(25.f,10.f,night));
+            } else if (night<=.01f) continue;
+            else if (P.kind == 0) {
                 L.reach = 64.0f; L.falloff = -14.0f; L.size = 0.4f;
                 L.col = glm::vec3(1.0f, 0.93f, 0.78f) * (60.0f * night);
                 L.dir = P.dir; L.cos_outer = std::cos(glm::radians(38.0f)); L.cos_inner = std::cos(glm::radians(18.0f));
