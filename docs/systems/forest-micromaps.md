@@ -205,7 +205,7 @@ The following changes supersede the measurements and implementation details abov
 
 ### Ground and visibility
 
-5. A 2048 × 2048 grid with 3.5 m cells uses 16 MiB. A 32 KiB occupancy mask skips empty 4 × 4 blocks, including the filter footprint at their edges. [The compute pass](../../shaders/tree_shadow.comp) selects the tallest crown at each texel, retaining ground elevation, coverage and plant class. The existing tree cache tracks placement revisions and moves with the camera. [Sampling](../../shaders/tree_shadow.glsl) interpolates contributions and fades broadleaves in winter. The [terrain hit](../../shaders/terrain_rm_main_hit.glsl) takes a second sample and limits relief on grazing rays. [Ground colour](../../shaders/terrain_rm_main_light.glsl) accounts for roads and slope. This affects the rendered terrain only. The grid updates after sunset and with ray shadows disabled.
+5. A 2048 × 2048 grid with 3.5 m cells uses 16 MiB. A 512 KiB occupancy mask skips empty filter footprints. [The compute pass](../../shaders/tree_shadow.comp) selects the tallest crown at each texel, retaining ground elevation, coverage and plant class. The existing tree cache tracks placement revisions and moves with the camera. [Sampling](../../shaders/tree_shadow.glsl) interpolates contributions and fades broadleaves in winter. The [terrain hit](../../shaders/terrain_rm_main_hit.glsl) takes a second sample and limits relief on grazing rays. [Ground colour](../../shaders/terrain_rm_main_light.glsl) accounts for roads and slope. This affects the rendered terrain only. The grid updates after sunset and with ray shadows disabled.
 6. The [GPU culler](../../shaders/veg_groups.comp) can split 128 placements into four 32-plant tests. Dirty placement runs update their child bounds. With moving shadows enabled, [the pose pool](../../shaders/forest_poses.glsl) retains up to 4,096 owners and stores both animation clocks. The GPU scans a bitmap of all free slots before falling back to vertex wind. The CPU [partitions the ray scene](../../src/engine/scene_partitions.h) by testing the same density threshold at three successively smaller cell sizes. A hash collision can cause extra refinement. It cannot discard a plant.
 
 ### Local checks on 21 December 2026
@@ -230,6 +230,22 @@ In two separate runs of `eeb3e11f` with validation disabled, the same saved prof
 | All forest features | 13,012 | 0.41 ms | 1.58 ms | 5.24 ms | 9.76 ms |
 
 Grouping removed 8.0% of the scene entries. The extra terrain work outweighed the culling saving in this view. The window was hidden and there were long fence waits between frames, so these numbers describe GPU work only. The comparison covers one camera and one GPU.
+
+### Distant forest shading
+
+Enhanced mode packs one bit per bilinear origin into [8 × 4 tiles](../../shaders/plant_coverage.glsl). Each plant marks the rectangle of origins that could touch its bounding box, including one texel to the left and below. A tile takes one atomic OR even across multiple rows. Overlapping crowns can only add coverage. The mask grew from 32 to 512 KiB. Classic allocates neither the grid nor the mask.
+
+The reader checks the bit before loading four adjacent crown records. Explicit class weights let the terrain hit shader keep only height. Beyond both fade distances, all plant classes have full distance weight. Elevation rejection, winter attenuation, edge blending and the second height sample still apply. The ground pass skips crown tint where road or slope already reduces its influence to zero. Both modes use the existing forest elevation and slope band before the more expensive procedural terrain query outside the home texture.
+
+On 21 December 2026 a temporary Vulkan compute harness compared the writer and sampler against `35eaaef7` on a 4080. It placed randomised crowns on a 1024 × 1024 lattice with occupancy probabilities of 1.5%, 18% and 80%. Each read dispatch sampled 1,048,576 positions. The table gives median microseconds over 31 alternating paired samples with 6.99 m between positions, 620 m tree range and winter weight 0.65. The height probe includes a second offset sample for nonzero relief.
+
+| Synthetic cover | Origins passing the mask, before → after | Height, µs | Colour, µs |
+| --- | ---: | ---: | ---: |
+| Sparse | 588,629 → 165,335 | 34.18 → 22.02 | 32.90 → 19.97 |
+| Mixed | 3,888,429 → 1,704,393 | 51.07 → 41.89 | 46.94 → 42.62 |
+| Dense | 4,190,209 → 4,005,987 | 51.81 → 45.57 | 47.68 → 47.71 |
+
+All valid origins were checked against the four underlying texels. No occupied footprint was rejected. The packed crown grids and sampled values matched, including a separate summer and winter check with the terrain relief formula and samples crossing the grid boundary. These timings isolate the sampler. Other GPU work was active, and the measurements exclude the rest of the terrain passes and frame.
 
 ## Progressive branches and two-sided crowns
 

@@ -8,6 +8,7 @@
 #include "engine/forest_proxy.h"
 #include "../shaders/forest_motion.glsl"
 #include "engine/tree_shadow.h"
+#include "../shaders/plant_coverage.glsl"
 #include "engine/forest_canopy.h"
 #include "engine/forest_filter.h"
 #include "engine/forest_bark.h"
@@ -1494,9 +1495,37 @@ TEST_CASE("veglod: far object shadows take still parts that stand up and reach t
     CHECK(treesun::far_caster_lod(fine, 1) == -1);
     // the third square follows the two, and the plane snap is a whole number of its texels
     CHECK(treesun::grid_bytes == (treesun::obj_offset + treesun::obj_size * treesun::obj_size) * 4u);
-    CHECK(treesun::stamp_bytes==16u*1024*1024+32u*1024);
-    CHECK(treesun::stamp_blocks*4u==treesun::stamp_size);
+    CHECK(treesun::stamp_bytes==16u*1024*1024+512u*1024);
+    CHECK(treesun::stamp_size==treesun::STAMP_SIZE);
+    CHECK(treesun::stamp_tile(treesun::STAMP_SIZE/8-1,treesun::STAMP_SIZE/4-1)+1==int(treesun::stamp_words));
     CHECK(treesun::snap / treesun::obj_step == Approx(std::round(treesun::snap / treesun::obj_step)));
+}
+
+TEST_CASE("veglod: crown masks admit precisely the bilinear footprints intersecting each box", "[veglod]") {
+    // All tile alignments, clipped map edges and every possible extent of
+    // a radius <= 4. Compare the shared shader functions to a scalar filter.
+    constexpr int n=treesun::STAMP_SIZE;
+    int oldReads=0, newReads=0;
+    for (int offset : {0, 16, n-8}) for (int x=offset;x<offset+8;++x) for (int y=offset;y<offset+8;++y)
+    for (int w=1;w<=9;++w) for (int h=1;h<=9;++h) {
+        int left=std::max(0,x-1), bottom=std::max(0,y-1);
+        int right=std::min(n-1,x+w-1), top=std::min(n-1,y+h-1);
+        int writes=0;
+        for (int ty=bottom/4;ty<=top/4;++ty) for (int tx=left/8;tx<=right/8;++tx) {
+            ++writes;
+            auto bits=treesun::stamp_tile_mask(tx,ty,left,bottom,right,top);
+            unsigned expected=0;
+            for (int j=ty*4;j<ty*4+4;++j) for (int i=tx*8;i<tx*8+8;++i)
+                if (i+1>=x && i<x+w && j+1>=y && j<y+h)
+                    expected|=treesun::stamp_origin_bit(i,j);
+            REQUIRE(bits==expected);
+            newReads+=std::popcount(bits);
+        }
+        int blocks=(right/4-left/4+1)*(top/4-bottom/4+1);
+        REQUIRE(writes<=blocks);
+        oldReads+=16*blocks;
+    }
+    CHECK(newReads<oldReads);
 }
 
 TEST_CASE("veglod: presence fades over a band, never in a step", "[veglod]") {

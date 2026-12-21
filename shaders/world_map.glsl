@@ -430,9 +430,12 @@ float wm_height(float a, vec2 wp, float wl) { return wm_river(wm_stamps(wm_heigh
 //   country:  an 8 km pattern of wooded and open country
 // (lp: the point the level's places are asked with - wp itself in home's chart; in another chart the windows' local
 //  point, world_map.glsl wm_gs_chart, 2026-12-10)
+float wm_forest_band(float alt, float ny) {
+    return smoothstep(2.0, 6.0, alt) * (1.0 - smoothstep(40.0, 54.0, alt)) * smoothstep(0.70, 0.84, ny);
+}
 float wm_forest_at(vec2 wp, vec2 lp, float h, float ny, float wl) {
     float alt  = h - wl;
-    float band = smoothstep(2.0, 6.0, alt) * (1.0 - smoothstep(40.0, 54.0, alt)) * smoothstep(0.70, 0.84, ny);
+    float band = wm_forest_band(alt, ny);
     if (band <= 0.0) return 0.0;
     float m = WM_NOISE(wp * 0.0011 + 3.7) * 0.55 + WM_NOISE(wp * 0.0043 + 17.0) * 0.30 + WM_NOISE(wp * 0.017 + 5.0) * 0.15;
     m += 0.10 * (1.0 - smoothstep(4.0, 25.0, alt));
@@ -527,7 +530,7 @@ float wm_forest_globe_at(vec2 hp, vec2 lp, vec3 G, float h, float ny, float wl) 
     float f2 = wT < 1.0 ? wm_forest_at(hp, lp, h, ny, wl) : 0.0;
     if (wT <= 0.0) return f2;
     float alt  = h - wl;
-    float band = smoothstep(2.0, 6.0, alt) * (1.0 - smoothstep(40.0, 54.0, alt)) * smoothstep(0.70, 0.84, ny);
+    float band = wm_forest_band(alt, ny);
     float f3 = 0.0;
     if (band > 0.0) {
         vec3 P = G * wm_R;

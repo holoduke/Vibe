@@ -21,9 +21,9 @@ constexpr uint32_t grid_bytes = (obj_offset + obj_size * obj_size) * sizeof(uint
 // Separate from the three receiver grids. Only the alternate forest
 // renderer allocates this world-space surface.
 constexpr uint32_t stamp_size=2048;
-// A 32 KiB occupancy mask lets the terrain shader skip empty 4x4 blocks.
-constexpr uint32_t stamp_blocks=stamp_size/4;
-constexpr uint32_t stamp_bytes=(stamp_size*stamp_size+stamp_blocks*stamp_blocks/32)*sizeof(uint32_t);
+// One bit per bilinear origin, packed into 8x4 tiles (plant_coverage.glsl).
+constexpr uint32_t stamp_words=(stamp_size/8)*(stamp_size/4);
+constexpr uint32_t stamp_bytes=(stamp_size*stamp_size+stamp_words)*sizeof(uint32_t);
 constexpr uint32_t stamp_bit=1u<<31;
 constexpr float snap = 10.5f;
 // The objects' square is read where the ground's own far ray (terrain_rm_sun.glsl, out to 700 - 900 m) fades:

@@ -52,11 +52,11 @@ void stamp_plant(vec3 base,float height,float radius,uint kind,float distanceToE
     ivec2 lo=max(ivec2(0),ivec2(ceil(q-r))),hi=min(ivec2(STAMP_SIZE-1),ivec2(floor(q+r)));
     if (any(greaterThan(lo,hi))) return;
     // The sample footprint extends one texel to the right and up. Mark
-    // all blocks whose bilinear origin could see any texel in the box.
-    ivec2 first=max(lo-1,ivec2(0))/4,last=hi/4;
-    for (int y=first.y;y<=last.y;++y) for (int x=first.x;x<=last.x;++x) {
-        int bit=stamp_bit(ivec2(x,y));
-        atomicOr(dst.val[STAMP_MASK+(bit>>5)],1u<<(bit&31));
+    // origins that can see the box, including those in neighbouring tiles.
+    ivec2 first=max(lo-1,ivec2(0));
+    for (int y=first.y/4;y<=hi.y/4;++y) for (int x=first.x/8;x<=hi.x/8;++x) {
+        uint bits=stamp_tile_mask(x,y,first.x,first.y,hi.x,hi.y);
+        atomicOr(dst.val[STAMP_MASK+stamp_tile(x,y)],bits);
     }
     for (int y=lo.y;y<=hi.y;++y) for (int x=lo.x;x<=hi.x;++x) {
         ivec2 p=ivec2(x,y);

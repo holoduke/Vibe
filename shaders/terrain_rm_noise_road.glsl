@@ -324,6 +324,9 @@ float rm_world_h(float a, vec2 wp) {
 }
 float rm_continent(vec2 wp) { return rm_world_vr(wp).x; }
 float rm_forest(vec2 wp, float h, float ny, float wl) {
+    // Both chart and globe forest rules use this band. Reject bare ground
+    // before coordinate transforms, site tests and the volcanic terrain field.
+    if (wm_forest_band(h - wl, ny) <= 0.0) return 0.0;
     bool far = rm_far_chart();
     if (far && scene.site_ground.z > 0.5 && distance(wp, scene.site_ground.xy) < scene.site_shape.w) return 0.0;   // (a site's own ground: no woods)
     vec2 hpf = (far && rm_ring()) ? rm_ring_hp(wp) : wp;

@@ -382,7 +382,7 @@
     // The terrain forest mask continues beyond the last individual card.
     const vec3 kRmWoodsFar = vec3(0.046, 0.073, 0.019);      // (logged 2026-11-27: conifers 0.036 0.057 0.025, leaf trees 0.064 0.102 0.007 - 60 / 40)
     float woods_far = max(uintBitsToFloat(scene.tree_shadow_map.z), 1.0);
-    if (t > min(585.0, 0.86 * woods_far) && !RMDBG(262144)) {      // (VIBE_RM_SKIP=262144: without it - to measure what it costs)
+    if (t > min(585.0, 0.86 * woods_far) && rm_road.x < 1.0 && !RMDBG(262144)) {      // (VIBE_RM_SKIP=262144: without it - to measure what it costs)
         vec2 cuv = pos.xz / 2048.0 + 0.5;
         float woods;
         if (all(greaterThan(cuv, vec2(0.0))) && all(lessThan(cuv, vec2(1.0)))) {
@@ -409,7 +409,8 @@
         }
     }
 #if !defined(VIBE_BAKE) && !defined(VIBE_WATER)
-    if (t>90. && (scene.tree_shadow_map.w&0x80000000u)!=0u && pos.y>scene.water_params.y+.4) {
+    if (t>90. && (scene.tree_shadow_map.w&0x80000000u)!=0u && pos.y>scene.water_params.y+.4 &&
+        rm_road.x<1. && nor.y>.32) {
         vec4 stamp=plant_stamp(pos,t);
         float density=dot(stamp.yzw,vec3(1));
         if (density>.001) {
