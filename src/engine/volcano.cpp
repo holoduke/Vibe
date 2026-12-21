@@ -1,4 +1,5 @@
 #include "engine/volcano.h"
+#include "../../shaders/pavement.glsl"
 #include "engine/bruna_relief.h"
 #include "engine/terrain_noise.h"
 #include "engine/bruna_flows.h"
@@ -249,7 +250,7 @@ const std::vector<glm::vec3>& route() {
     return pass;
 }
 
-Sample lookup(float px, float pz) {
+Sample lookup(float px, float pz, bool detail) {
     const float u = (px - left) / spacing, v = (pz - top) / spacing;
     if (!(u >= 0 && v >= 0 && u < side-1 && v < side-1)) return {};
     const auto& pixels = textures();
@@ -265,7 +266,8 @@ Sample lookup(float px, float pz) {
                       l.weight + (r.weight-l.weight)*k};
     };
     Sample s = mix(mix(read(p), read(p+4), a), mix(read(p+side*4), read(p+side*4+4), a), b);
-    if (s.weight>0 && s.road>7.f && s.height>64.f) {
+    if (detail) s.height+=pavement::passRelief({px,pz},s.road);
+    if (detail && s.weight>0 && s.road>7.f && s.height>64.f) {
         using namespace relief;
         const glm::vec2 d(px-x,pz-z);
         const float gain=brunaGain(d,s.height,s.road);

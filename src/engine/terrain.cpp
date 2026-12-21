@@ -270,11 +270,14 @@ inline float height_core(float h, float a, float w, float rng, float v, float wl
     float bed = wl - 1.5f - 7.0f * a - 14.0f * (1.0f - sstep(-0.012f, 0.0f, v)) - 45.0f * (1.0f - sstep(-0.09f, -0.01f, v));
     return glm::mix(h, glm::mix(bed, hl, sstep(-0.012f, 0.012f, v)), w);
 }
+// Highway planning uses the land before roadside places and surface
+// finishing. Otherwise a small change in relief moves the baked route.
+inline thread_local bool t_road_search = false;
 inline float height_land(float a, glm::vec2 wp, float wl) {
     float h = a * 120.0f;
     float w = sstep(1450.0f, 1900.0f, glm::length(wp));
     if (w <= 0.0f) return h;
-    const auto mountain=volcano::sample(wp.x,wp.y);
+    const auto mountain=volcano::sample(wp.x,wp.y,!t_road_search);
     if (mountain.weight>=1.f) return mountain.height;
     const float rng = ranges(wp * 0.001f);
     return mountain.ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl));
@@ -302,14 +305,13 @@ inline float height_globe(float a, glm::vec2 hp, const glm::dvec3& G, float wl) 
 // terraces of the launch site and of the tower's and the hospital's plot were two functions
 // here (pad, tower) and two more in shaders/world_map.glsl. They are data now, and one rule
 // (places::Registry::ground; the shader's twin: wm_stamps).
-inline thread_local bool t_no_station = false;       // (world_ground_without_station: the land before the roadside places)
 inline thread_local bool t_drawn = false;            // (world_drawn_ground_height: the `unseen` shapes left out, as the shader has them)
 inline float stamps(float h, glm::vec2 wp) {
     const places::Registry& PL = places::home();      // (asked each time: the registry is swapped when a package arrives - world_places.h home_add)
     // (the callers' switches, as tags: "the land as it was before the roadside places" - the
     //  highway plans its route on it - and "without the dip under the paving")
     static const uint32_t roadside = PL.tag("roadside"), paving = PL.tag("paving");
-    const uint32_t skip = ((airfield::t_off || t_no_station) ? roadside : 0u) | (airfield::t_no_dip ? paving : 0u);
+    const uint32_t skip = ((airfield::t_off || t_road_search) ? roadside : 0u) | (airfield::t_no_dip ? paving : 0u);
     return PL.ground(h, wp.x, wp.y, skip, 0u, t_drawn);
 }
 // (the level's shapes first: none of them reaches the airfield, the quarry or the station, so the
@@ -524,7 +526,7 @@ float world_natural_height(const glm::dvec3& G, float water_level, int octaves) 
     return natural_height_impl(G, water_level, octaves);
 }
 
-void world_ground_without_station(bool on) { wm::t_no_station = on; airfield::t_off = on; quarry::t_off = on; }
+void world_ground_without_station(bool on) { wm::t_road_search = on; airfield::t_off = on; quarry::t_off = on; }
 float world_ground_height_natural(float x, float z, float water_level, int octaves) {
     return world_ground_height_impl(x, z, water_level, octaves);
 }

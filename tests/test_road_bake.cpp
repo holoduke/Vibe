@@ -103,6 +103,20 @@ void check_northbank() {
     }
     for (float d:{59.f,79.f}) REQUIRE(clear(-161,d-3.7f,173,d+3.7f));
     const glm::vec3 origin(680,60,-3600);
+    // The survey straight is level. The surface seen by the tyres and
+    // the height fed to the AI grid must share its small pavement waves.
+    float low=100,high=0;
+    for (int i=0;i<800;++i) {
+        const auto p=origin+glm::vec3(i*.25f,0,0);
+        const float h=highway::ground(p.y,p.x,p.z);
+        northbank::Surface surface;
+        REQUIRE(northbank::surface_at(p.x,p.z,surface));
+        REQUIRE(std::abs(surface.height-h)<.001f);
+        low=std::min(low,h);
+        high=std::max(high,h);
+    }
+    CHECK(high-low>.015f);
+    CHECK(high-low<.045f);
     for (auto id:{"northbank/loop","northbank/pit","northbank/access"}) {
         CAPTURE(id);
         const auto* line=highway::road_points(id);
@@ -274,6 +288,31 @@ void check_northbank() {
 }  // namespace
 
 // (one case: the search takes most of a second)
+TEST_CASE("Pavement rolls gently, fades before kerbs and leaves loose ground alone","[pavement]") {
+    using namespace pavement;
+    for (float width:{highway::kCutK,highway::kDirtK,highway::kTrackK})
+        CHECK(roadRelief({115,340},0,width)==0.f);
+    CHECK(passRelief({-1481,1476.609f},0)==0.f);
+    CHECK(passRelief({-2520,3195},0)==0.f);
+    CHECK(passRelief({-3100,3426},4.65f)==0.f);
+    CHECK(roadRelief({680,-3600},5.2f/.98f,.98f)==0.f);
+    CHECK(roadRelief({115,340},highway::kPaved,1.f)==0.f);
+    float street=0,circuit=0,grade=0;
+    for (int i=0;i<4000;++i) {
+        const glm::vec2 p(130.f+i*.17f,-430.f-i*.21f);
+        const float h=roadRelief(p,0,1.f),race=roadRelief(p,0,.98f);
+        street+=h*h;
+        circuit+=race*race;
+        for (auto step:{glm::vec2(.1f,0),glm::vec2(0,.1f)}) {
+            grade=std::max(grade,std::abs(roadRelief(p+step,0,1.f)-h)/.1f);
+            grade=std::max(grade,std::abs(roadRelief(p+step,0,.98f)-race)/.1f);
+        }
+    }
+    CHECK(std::sqrt(street/4000.f)>.008f);
+    CHECK(circuit<street*.65f);
+    CHECK(grade<.012f);
+}
+
 TEST_CASE("Northbank guard rail contacts follow the steel through turns and after a strike", "[roadbake][break]") {
     northbank::Rails rails;
     const glm::vec3 origin(680,60,-3600);

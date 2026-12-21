@@ -196,6 +196,7 @@ float rm_cut_carve(float h, float hr, float ad, float k) {
 }
 // The ground with the road's shelf: level to the verge (8 m), met by the natural ground at 30 m
 // (highway.cpp ground() - keep in step).
+#include "pavement.glsl"
 float rm_highway(float h, vec2 wp) {
     if (!rm_hw_in(wp)) return h;
     vec2 dh = rm_hw_dh(wp);
@@ -209,7 +210,8 @@ float rm_highway(float h, vec2 wp) {
     if (abs(dh.x) >= 63.9 && scene.hw_info.z > 1.5 && !HSKIP(6)) return h;
 #endif
     // (a cut track - the hill track: its own cross-section, out to the field's reach; highway.cpp ground_but)
-    if (abs(dh.x) < 63.9) { float wk = rm_hw_width(wp); if (abs(wk - 0.33) < 0.006) return rm_cut_carve(h, dh.y, rm_bay_ad(abs(dh.x), rm_bay_w(wp)), 0.33); }      // (its pull-out: a bus bay's rule)
+    float wk = abs(dh.x) < 63.9 ? rm_hw_width(wp) : 1.;
+    if (abs(wk - 0.33) < 0.006) return rm_cut_carve(h, dh.y, rm_bay_ad(abs(dh.x), rm_bay_w(wp)), 0.33);
     // (a bus bay: the shelf moves out with the paving, the 2 % fall runs on over the bay - highway.cpp ground_but)
     float ad = abs(dh.x);
     float bay_e = ad - rm_bay_ad(ad, rm_bay_w(wp)), adb = ad - bay_e;
@@ -217,6 +219,7 @@ float rm_highway(float h, vec2 wp) {
     // (the crown: 2 % from the centre line to the asphalt's edge, 5 % over the verge - highway.cpp cross_fall)
     float fall = 0.02 * min(adb, 5.5) + 0.02 * bay_e + 0.05 * clamp(adb - 5.5, 0.0, 2.5);
     float hr = w <= 0.0 ? h : mix(h, dh.y - fall, w);
+    if (adb < 5.5) hr += roadRelief(wp,adb,wk);
     // Beside the service station (terrain.h kStationEdge; highway.cpp ground() - keep in step) the
     // shelf's 22 m of cut and fill would run through the forecourt. There the ground is the
     // terrace up to the plot's edge, and from that edge a straight ramp to the road's verge.
@@ -299,7 +302,7 @@ float rm_world_h(float a, vec2 wp) {
             float w = smoothstep(1450.0, 1900.0, length(wp));
             if (w > 0.0) { vec2 vr = rm_world_vr(wp); h = wm_height_core(h, a, w, vr.y, vr.x, RM_WATER_LEVEL); }
         }
-        if (cone.z > 0.) h = mix(h,brunaHeight(wp,cone),cone.z);
+        if (cone.z > 0.) h = mix(h,brunaHeight(wp,cone)+passRelief(wp,cone.y),cone.z);
 #ifdef HSKIP
         // (1 the ground shapes, 2 the river, 3 the streams, 4 the roads, 5 all four: left out - never by an early return;
         //  6: the roads worked out in full far from them, as before 2026-12-10)

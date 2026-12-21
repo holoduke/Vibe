@@ -7,6 +7,7 @@
 #include "engine/road_rock.h"
 #include "engine/volcano.h"
 #include "engine/vehicle_ground_patch.h"
+#include "../shaders/pavement.glsl"
 #include "engine/northbank_cars.h"
 #include "engine/northbank.h"
 #include "engine/ramp_wall.h"
@@ -182,7 +183,11 @@ Built build(const char* dir, int tyre_model = 0, const Kind* model = nullptr, st
 // Straighten the first Northbank bend while preserving its bevel,
 // corrugation, run-in and run-out under each wheel and body point.
 struct NorthbankStrip final : cage_car::World {
-    float height(glm::vec3 p) const { return northbank::kerb(378.f-p.z,p.x); }
+    float width=0.f;
+    float height(glm::vec3 p) const {
+        if (width>0.f) return pavement::roadRelief({680.f-p.z,-3600.f+p.x},std::abs(p.x)/width,width);
+        return northbank::kerb(378.f-p.z,p.x);
+    }
     glm::vec3 normal(glm::vec3 p) const {
         const glm::vec3 x(.02f,0,0),z(0,0,.02f);
         return glm::normalize(glm::vec3(height(p-x)-height(p+x),.04f,height(p-z)-height(p+z)));
@@ -2016,6 +2021,48 @@ TEST_CASE("A damaged axle rebounds and regains steady support across the fleet",
             CHECK(lifted==0);
             std::printf("[ridecheck] %s f%d peak%.3f vy%.3f dy%.4f air%d\n",model.dir,damaged,peak,late,high-low,lifted);
         }
+    }
+}
+
+TEST_CASE("Pavement works the springs without unloading a tyre on a straight","[pavement]") {
+    const bool circuit=GENERATE(false,true);
+    const Kind spec=circuit ? Kind{"apex8","car.json",825.f}:Kind{"estate","car.json",1700.f};
+    auto model=build(spec.dir,1,&spec);
+    REQUIRE(model.real);
+    if (circuit) northbank::race_tune(model.p.d,true);
+    NorthbankStrip road;
+    road.width=circuit ? .98f:1.f;
+    for (float speed:{circuit ? 48.f:22.f,circuit ? 80.f:53.f}) {
+        cage_car::Car car;
+        car.init(model.p,glm::mat4(1.f));
+        if (circuit) {
+            TrackSetup setup; setup.active=true;
+            car.track_setup(setup,0);
+        }
+        for (int i=0;i<120;++i) car.step(kDt,road);
+        car.start_motion({0,0,-speed},0);
+        float low=1.f,high=0.f,peak=0.f,split=0.f;
+        int missed=0;
+        for (int i=0;i<720;++i) {
+            car.step(kDt,road);
+            if (i<120) continue; // ignore the initial pitch under load
+            for (int w=0;w<4;++w) if (!car.wheel(w).contact) ++missed;
+            float left=car.wheel(0).len,right=car.wheel(1).len;
+            low=std::min(low,left);
+            high=std::max(high,left);
+            split=std::max(split,std::abs(left-right));
+            peak=std::max(peak,std::abs(car.velocity().y));
+        }
+        CAPTURE(spec.dir,speed,low,high,split,peak,missed);
+        CHECK(car.finite());
+        CHECK(car.resets()==0);
+        CHECK(missed==0);
+        CHECK(high-low>.004f);
+        CHECK(high-low<.065f);
+        CHECK(split>.001f);
+        CHECK(peak<.5f);
+        std::printf("[pavement] %s %.0f m/s, spring stroke %.1f mm, side difference %.1f mm, peak vertical speed %.3f m/s, misses %d\n",
+                    spec.dir,speed,1000.f*(high-low),1000.f*split,peak,missed);
     }
 }
 

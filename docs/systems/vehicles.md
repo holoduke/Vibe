@@ -2,6 +2,28 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Pavement and suspension
+
+The road surface rises and dips gently in fixed places. Five waves run in
+different directions, so the tyres on one axle can meet slightly different
+heights and the rear tyres follow the front pair on the same line.
+`shaders/pavement.glsl` supplies both the terrain shader and the CPU
+heights used by the vehicle grid, race opponents and tyre contacts.
+
+On public roads the waves have wavelengths of 8 to 37 m. Their amplitudes
+sum to 32.5 mm, with most of the surface much closer to the base grade.
+Northbank uses 68 percent of the amplitude and longer waves for race speeds.
+The effect fades before the concrete kerbs. Bruna uses 65 percent of the
+amplitude and leaves the coast junction and lookout level. Dirt, bridge
+meshes and gravel beds retain their existing profiles. The highway builder
+uses the original Bruna survey before the surface detail is applied, so
+changing the bumps leaves the saved route intact.
+
+The `[pavement]` tests measure suspension stroke and tyre contact in the
+estate and Apex 8. The `[roadbake]` suite compares Northbank's ground and
+tyre heights along the start straight. For an in-game comparison, use
+`VIBE_TEST_CAR=9 VIBE_TEST_JEEP=1.65,9 VIBE_TEST_DRIVE=road:northbank/loop:38:680 VIBE_LOG_CAR_RIDE=1`.
+
 ## Bruna descent
 
 The car carries a 2 m collision grid that moves as it drives. A grid edge

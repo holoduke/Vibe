@@ -1,6 +1,7 @@
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
+#include "../../shaders/pavement.glsl"
 #include "engine/bridge_deck.h"
 #include "engine/road_profile.h"
 
@@ -2628,6 +2629,7 @@ float ground_but(float h_nat, float x, float z, int skip) {
     if (ad >= kBlend) return h_nat;
     float hr = glm::mix(h_nat, h - cross_fall(ad) - 0.02f * bay_e, 1.0f - sstep(kVerge, kBlend, ad));
     const auto& road=g_lines[size_t(li)];
+    hr+=pavement::roadRelief({x,z},ad,road.k);
     if (road.s.front()==northbank::start) hr+=northbank::kerb(s-northbank::start,d*road.k);
     // Beside the service station (terrain.h kStationEdge; terrain_rm_noise_road.glsl rm_highway -
     // keep in step): the terrace up to the plot's edge, then a straight ramp to the road's verge.
