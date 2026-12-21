@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Police car recall
+
+When dispatch releases a unit or its scene ends, the car waits for its assigned officer. The five-minute timer starts on recall (`call == 3`) and uses simulation time. An active scene can last longer. Repeated release orders leave the timer running.
+
+[Road traffic](../../src/npc/npc_traffic.cpp) uses the same rule for highway and side-road patrols. If the walk back or the entry animation stalls for five minutes, the game clears the officer's interrupted action and seats that same officer in the stopped car. The lights turn off and the unit resumes its route. A dead officer or an abandoned car stays under the normal recovery rules.
+
+The `[recall]` tests exercise a blocked door, a second dispatch, a long scene and the drive back to the station.
+
 ## Traffic around a roadside recovery
 
 [VehicleSpace](../../src/npc/vehicle_space.cpp) gives moving responders priority over stationary beacons. A driver stays on the shoulder until the rear of the responder clears the driver's bumper. Vehicles on a separate level of a flyover are excluded.

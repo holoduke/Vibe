@@ -1155,6 +1155,53 @@ TEST_CASE("npc police: the car stands empty while its officer is out and drives 
     CHECK_FALSE(w.officer_gun(cop, true));                        // (in the car: no pistol in anybody's hands)
 }
 
+TEST_CASE("A patrol recovers a stalled door animation after five minutes of recall", "[npc][police][recall]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int car = police_at_scene(w);
+    const int cop = police_officer_out(w, car);
+    REQUIRE(cop >= 0);
+    w.police_release(car);
+    // Freeze the officer in the doorway. A second recall must not restart the car's timer.
+    constexpr int ticks = int(300.f / npc::kStep);
+    int step = 0;
+    while (step < 600 && w.state()[cop].act != npc::Act::CarEnter) {
+        w.update(npc::kStep);
+        ++step;
+    }
+    REQUIRE(w.state()[cop].act == npc::Act::CarEnter);
+    REQUIRE(w.hold(cop, true, w.state()[car].pos));
+    for (; step < ticks - 1; ++step) {
+        if (step == ticks / 2) w.police_release(car);
+        w.update(npc::kStep);
+    }
+    REQUIRE_FALSE(w.state()[cop].hidden);
+    REQUIRE(w.state()[car].pose == npc::Pose::Park);
+    const auto at = w.state()[car].pos;
+    w.update(npc::kStep);
+    CHECK(w.state()[cop].hidden);
+    CHECK(w.state()[cop].act == npc::Act::None);
+    CHECK(w.officer_car(cop) == car);
+    CHECK(w.state()[car].pose == npc::Pose::Drive);
+    CHECK((w.state()[car].style & (npc::kCarLights | npc::kCarSiren)) == 0);
+    CHECK(glm::distance(w.state()[car].pos, at) < 1.f);
+    run(w, 8.f);
+    CHECK(glm::distance(w.state()[car].pos, at) > 2.f);
+    // The recovered officer must be free to leave the car and board normally next time.
+    REQUIRE(police_at_scene(w) == car);
+    REQUIRE(police_officer_out(w, car) == cop);
+    w.police_release(car);
+    bool entered = false;
+    for (int i = 0; i < 600 && !w.state()[cop].hidden; ++i) {
+        w.update(npc::kStep);
+        entered |= w.state()[cop].act == npc::Act::CarEnter;
+    }
+    CHECK(entered);
+    CHECK(w.state()[cop].hidden);
+    CHECK(w.sane());
+}
+
 TEST_CASE("npc police: an officer shot out of his car is not replaced in view - the car stays empty, no new driver, nobody new gets out", "[npc][police]") {
     npc::World w;
     w.set_road(oval_road());
