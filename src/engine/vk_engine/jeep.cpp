@@ -5579,24 +5579,25 @@ bool VulkanEngine::npc_host_take(int agent, uint32_t taker, bool hacked) {
 // it is there afterwards (made now, or known already).
 bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
     if (!net::taken_is_sane(t, net::kMaxCars) || jeep_all_.size() < 4) return false;
+    if (size_t(t.car) > jeep_all_.size()) {                    // (the ones in front of it first: npc_taken_tick)
+        for (const net::NpcCarTaken& w : npc_taken_wait_) if (w.car == t.car) return false;
+        npc_taken_wait_.push_back(t);
+        return false;
+    }
+    const uint16_t key = net::taken_slot_key(t, [&](int i) { return jeep_all_[size_t(i)]->net_key; });
     // A CAR'S KEY (net_state.h): a number we have already is the same car only when its key is the record's. Not so: we
     // made another car of the traffic under that number while apart from the host (playing alone, the host lost for a
     // moment) - the host's word counts: its car takes the number, ours goes to the end of the list, a car of this
     // machine only (its states carry its own key, so nobody draws them on another car).
     int displaced = -1;
     if (size_t(t.car) < jeep_all_.size()) {
-        if (jeep_all_[t.car]->net_key == net::car_key_taken(t)) return true;        // (told again: we have it)
+        if (jeep_all_[t.car]->net_key == key) return true;        // (told again: we have it)
         const bool host_word = net_ && net_->role() == net::Role::Client;           // (a client hears this only from the host)
         if (!host_word || !(jeep_all_[t.car]->net_key & 0x8000u) || jeep_all_.size() >= size_t(net::kMaxCars)) {
-            log::warnf("[jeep] the taken car number %d told is another car here (key %04X, told %04X): kept", int(t.car), unsigned(jeep_all_[t.car]->net_key), unsigned(net::car_key_taken(t)));
+            log::warnf("[jeep] the taken car number %d told is another car here (key %04X, told %04X): kept", int(t.car), unsigned(jeep_all_[t.car]->net_key), unsigned(key));
             return false;
         }
         displaced = int(t.car);
-    } else
-    if (size_t(t.car) > jeep_all_.size()) {                    // (the ones in front of it first: npc_taken_tick)
-        for (const net::NpcCarTaken& w : npc_taken_wait_) if (w.car == t.car) return false;
-        npc_taken_wait_.push_back(t);
-        return false;
     }
     if (npc_cars_.empty()) return false;
     const bool roller = int(t.kind) == npc::kRoller;      // (2026-12-05: a road works' roller - a new copy of its model, as the bus)
@@ -5658,7 +5659,7 @@ bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
     const glm::vec3 p(t.p[0], t.p[1], t.p[2]);
     car_plate::assign(jeep_draw_, *J, t.agent, true);
     car_settle(*J, p, t.yaw);                                  // (on its four wheels where it stands: not at the NPC engine's height, which is the lane's)
-    J->net_key = net::car_key_taken(t);
+    J->net_key = key;
     jeep_all_.push_back(J);
     if (displaced >= 0) {
         std::swap(jeep_all_[size_t(displaced)], jeep_all_.back());

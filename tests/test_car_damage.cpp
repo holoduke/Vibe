@@ -459,12 +459,12 @@ TEST_CASE("the wire carries a car's damage and nothing else", "[car_damage]") {
     State a; a.reset(make());
     hit(a, pieces(), glm::vec3(0.0f, 0.8f, -2.2f), glm::vec3(0.0f, 0.0f, 1.0f), 12.0f, 3.0f);
     hit(a, pieces(), glm::vec3(-1.0f, 1.0f, -0.6f), glm::vec3(1.0f, 0.0f, 0.0f), 8.0f, 0.0f);
-    const std::vector<uint8_t> w = encode(a, 9);
+    const std::vector<uint8_t> w = encode(a, vibe::net::kMaxCars - 1);
     CHECK(w.size() < 400);
     State b; b.reset(make());
     uint8_t car = 0;
     REQUIRE(decode(w.data(), w.size(), car, b));
-    CHECK(car == 9);
+    CHECK(car == vibe::net::kMaxCars - 1);
     CHECK(b.lost == a.lost);
     CHECK(b.gen == a.gen);
     REQUIRE(b.marks.size() == a.marks.size());

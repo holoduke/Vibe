@@ -212,8 +212,68 @@ TEST_CASE("the airfield's vehicles stand where they stood; every players' car ke
     // the players' own truck (another paint) is another car
     const float truck_paint[3] = { 0.10f, 0.12f, 0.06f };
     CHECK(seen.count(net::car_key_startup("assets/truck", "car.json", truck_paint, 0)) == 0);
-    CHECK(net::kMaxCars >= 40);                                                              // (33 at the start, room to take more)
     CHECK(net::kProtocolVersion >= 40);
+}
+
+TEST_CASE("All fleet slots carry car states, transfers and passengers", "[vehicles][fleet][net]") {
+    REQUIRE(net::kMaxCars == 255);
+    CHECK(net::yard_has_room(60));
+    CHECK(net::yard_has_room(246));
+    CHECK_FALSE(net::yard_has_room(247));
+    CHECK_FALSE(net::yard_has_room(255));
+    std::vector<uint16_t> keys;
+    auto key_of = [&](int i) { return keys.at(size_t(i)); };
+    for (int i = 0; i < net::kMaxCars; ++i) {
+        CAPTURE(i);
+        net::NpcCarTaken t;
+        t.car = uint8_t(i);
+        t.agent = uint16_t(net::kNoTakeView);
+        t.kind = npc::kSaloon;
+        const auto received = net::unpack_taken(net::pack_taken(t));
+        REQUIRE(received.car == i);
+        REQUIRE(net::taken_is_sane(received, net::kMaxCars));
+        const uint16_t key = net::taken_slot_key(received, key_of);
+        keys.push_back(key);
+        net::CarState car;
+        car.car = t.car;
+        car.key = key;
+        const auto state = net::unpack_car(net::pack_car(car));
+        REQUIRE(net::car_is_sane(state));
+        CHECK(state.car == i);
+        CHECK(state.key == key);
+
+        net::PlayerState rider;
+        rider.weapon = net::held_and_ride(2, i);
+        rider.ride_key = key;
+        const auto player = net::unpack_state(net::pack_state(rider));
+        const int hint = (player.weapon >> 2) - 1;
+        CHECK((player.weapon & 3) == 2);
+        CHECK(hint == (i < 63 ? i : -1));
+        CHECK(net::car_index_for(player.ride_key, hint, int(keys.size()), key_of) == i);
+    }
+    CHECK(std::set<uint16_t>(keys.begin(), keys.end()).size() == keys.size());
+    CHECK(net::held_and_ride(3, -1) == 3);
+    CHECK(net::car_index_for(0, -1, int(keys.size()), key_of) == -1);
+    net::CarState invalid;
+    invalid.car = 0xff;
+    CHECK_FALSE(net::car_is_sane(invalid));
+    net::NpcCarTaken extra;
+    extra.car = 0xff;
+    CHECK_FALSE(net::taken_is_sane(extra, net::kMaxCars));
+}
+
+TEST_CASE("A repeated transfer resolves the same key collision after more cars arrive", "[vehicles][fleet][net]") {
+    net::NpcCarTaken t;
+    t.car = 1;
+    const uint16_t first = net::car_key_taken(t);
+    std::vector<uint16_t> keys{first};
+    auto key_of = [&](int i) { return keys.at(size_t(i)); };
+    const uint16_t next = net::taken_slot_key(t, key_of);
+    CHECK(next != first);
+    CHECK((next & 0x8000u) != 0);
+    keys.push_back(next);
+    keys.push_back(123);
+    CHECK(net::taken_slot_key(t, key_of) == next);
 }
 
 TEST_CASE("a taken roller goes over the wire as its own kind, under a key of a taken car", "[vehicles][net]") {
