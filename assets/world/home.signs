@@ -78,6 +78,7 @@ ahead bus       points bus_stop  170
 ahead services  at 1659 545      1000
 ahead hospital  place hospital   250
 
+ahead services  place bruna_fuel     180
 ahead parking   place bruna_lookout  200
 enter deadend   bruna_pass  110  "Bruna Pass"
 end   warning   bruna_pass  150  "Road ends"

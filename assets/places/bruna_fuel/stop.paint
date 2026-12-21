@@ -1,0 +1,18 @@
+vibe-paint 1
+wear_seed 4129
+line -1.12 .06 -3.8 -1.12 .06 3.8 .10 white wear .19
+line -4.78 .06 -3.8 -4.78 .06 3.8 .10 white wear .19
+line -0.58 .06 -5.08 -0.22 .06 -4.22 .14 white wear .22
+line -0.18 .06 -5.08 0.18 .06 -4.22 .14 white wear .22
+line 0.22 .06 -5.08 0.58 .06 -4.22 .14 white wear .22
+line -0.58 .06 4.22 -0.22 .06 5.08 .14 white wear .22
+line -0.18 .06 4.22 0.18 .06 5.08 .14 white wear .22
+line 0.22 .06 4.22 0.58 .06 5.08 .14 white wear .22
+line 1.12 .06 -3.8 1.12 .06 3.8 .10 white wear .19
+line 4.78 .06 -3.8 4.78 .06 3.8 .10 white wear .19
+line -0.58 .06 -5.08 -0.22 .06 -4.22 .14 white wear .22
+line -0.18 .06 -5.08 0.18 .06 -4.22 .14 white wear .22
+line 0.22 .06 -5.08 0.58 .06 -4.22 .14 white wear .22
+line -0.58 .06 4.22 -0.22 .06 5.08 .14 white wear .22
+line -0.18 .06 4.22 0.18 .06 5.08 .14 white wear .22
+line 0.22 .06 4.22 0.58 .06 5.08 .14 white wear .22

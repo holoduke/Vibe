@@ -1,4 +1,6 @@
 #include "engine/volcano.h"
+#include "engine/world_places.h"
+#include <sstream>
 #include "engine/bruna_trees.h"
 #include "engine/bruna_rocks.h"
 #include "engine/terrain.h"
@@ -346,6 +348,44 @@ TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the
         REQUIRE(s.weight==1.f);
         if (std::abs(v)<=17 && u<=9) REQUIRE(s.road<volcano::half_width);
     }
+}
+
+TEST_CASE("Bruna Fuel leaves two drive-through lanes clear and joins the pass", "[volcano][places]") {
+    const auto src=res::read("asset:places/bruna_fuel/stop.col");
+    REQUIRE(src.ok);
+    const auto base=places::home().origin("bruna_fuel");
+    REQUIRE_FALSE(volcano::route().empty());
+    CHECK(glm::distance(base,volcano::route().front()) < 110.f);
+    CHECK(volcano::sample(base.x,base.z).road > 10.f);
+    std::istringstream lines{std::string(src.text())};
+    bool island=false, slab=false, roof=false;
+    int joins=0;
+    for (std::string row; std::getline(lines,row);) {
+        std::istringstream in(row);
+        std::string kind;
+        in>>kind;
+        float x0,x1,y0,y1,z0,z1;
+        if (kind=="box") {
+            REQUIRE(bool(in>>x0>>y0>>z0>>x1>>y1>>z1));
+            if (y0>4.f) { roof=true; continue; }
+            if (x0<0.f && x1>0.f && z0<0.f && z1>0.f) island=true;
+            if (z0>10.f || z1<-10.f) continue;
+            for (float lane : {-3.f,3.f}) CHECK((x0>lane+1.5f || x1<lane-1.5f));
+        } else if (kind=="pad") {
+            REQUIRE(bool(in>>x0>>z0>>x1>>z1>>y0>>y1));
+            if (x0<-5.f && x1>5.f && z0<-10.f && z1>10.f) slab=true;
+            if (x0<6.f) continue;
+            ++joins;
+            const auto edge=volcano::sample(base.x+x1,base.z+(z0+z1)*.5f);
+            CHECK(edge.road<volcano::half_width);
+            CHECK(std::abs(edge.height-base.y-y1)<.12f);
+            CHECK(std::abs(y0-y1)<.10f*(x1-x0));
+        }
+    }
+    CHECK(roof);
+    CHECK(island);
+    CHECK(slab);
+    CHECK(joins>0);
 }
 
 TEST_CASE("Bruna Lookout: the parking paint includes accessible bays and both directions", "[volcano][places]") {

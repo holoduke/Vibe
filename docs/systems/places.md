@@ -419,6 +419,14 @@ blender -b --python tools/office/make_office.py      ->  assets/office/office.me
 - Anti-air vehicles keep 45 m from the chapel (`aa.cpp`, `by_chapel`).
 - Grass: a ray that looks nearly along the ground took too-small steps above the blade tops and gave up in the middle distance (a band without grass). It now advances by its height above the tops (`grass_raymarch.frag`, `g_above_top`).
 
+## Bruna Fuel
+
+The small unattended station is about 90 metres up Bruna Pass from the west ring, on the right when climbing. One double-sided dispenser sits between two drive-through lanes. The map uses the fuel symbol and `home.signs` requests an advance services sign. The prices and dispenser are scenery. Free-roam vehicles do not track fuel.
+
+`assets/places/bruna_fuel/fuel.places` defines the terrace and the recessed bed below the paving. The access strips in `stop.col` follow the edge of `assets/world/bruna.route`. The shelter and lamps are part of the same package. Rebuild the three mesh files, paint, sidecar and manifest with `blender -b --python tools/gasstation/make_bruna_fuel.py`. It reuses the coastal station’s pump and its materials. Changes to the terrace require a fresh `vibe_roadbake` and `vibe_roadbake --check`.
+
+The Bruna Fuel test in `tests/test_volcano.cpp` checks the lane clearances, canopy and transition to the pass. The terrain tests check the finished terrace, road clearance and the ground signature including the new site.
+
 ## The service station on the coast highway (2026-11-24)
 
 Asked for at the place the player was looking at: a fuel station and a restaurant, modelled in Blender, in high detail, with its own textures. It stands on the meadow west of the highway, 300 m north of the launch pad: the middle of its plot at (1620, 41.8, 545), the road along its east side.

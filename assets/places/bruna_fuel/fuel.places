@@ -1,0 +1,25 @@
+# Small terrace inside the uphill bend. Keep the land under the slab
+# below the paving, including the wedge between the two driveways.
+place bruna_fuel
+  order 302
+  shape rect -1550 1529 -1536 1553
+  at -1543 67.92 1541
+  tag roadside
+  ground flat 67.92 blend 5 east 2
+  clear rocks 5
+  clear props 3
+  clear trees 4
+  woods 3 10
+
+place bruna_fuel_paving
+  order 303
+  shape rect -1549.8 1529.2 -1533.6 1552.8
+  shape rect -1537 1529.2 -1526.35 1534
+  shape rect -1537 1533 -1528.45 1539
+  shape rect -1537 1538 -1530.45 1544
+  shape rect -1537 1543 -1532.35 1549
+  clear rocks 1
+  clear props 1
+  tag roadside
+  tag paving
+  ground sink 0.40 feather -0.75 -0.15

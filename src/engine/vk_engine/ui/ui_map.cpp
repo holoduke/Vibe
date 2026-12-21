@@ -257,7 +257,7 @@ void gather(MapState& M, float sea) {
         if (wm::poi_for_place(p.id, info)) { PoiPt q; q.kind = info.kind; q.name = info.name; q.xz = c; q.rank = info.rank; M.pois.push_back(q); }
         const bool paving = p.id.find("paving") != std::string::npos || p.id.find("car_park") != std::string::npos ||
                             p.id == "northbank_paddock" || p.id == "northbank_apron" || p.id == "bruna_lookout" ||
-                            p.id == "track_paddock" || p.id == "track_grid" || p.id == "service_station";
+                            p.id == "track_paddock" || p.id == "track_grid" || p.id == "service_station" || p.id == "bruna_fuel";
         const bool sand = p.id == "beach";
         if (paving || sand) {
             auto add = [&](places::Shape s, glm::vec4 a) {

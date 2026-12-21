@@ -1588,66 +1588,71 @@ def services():
         cyl('g_metal', (-17.35, y, 3.27), (-13.75, y, 3.27), 0.12, 12)
 
 
-ground()
-canopy()
-shell()
-diner()
-mart()
-services()
-equipment_detail()
-site()
-nav()
+def write_mesh(path):
+    with MeshParts(str(path)) as f:
+        for g, v in G.items():
+            if not v: continue
+            f.group(g, len(v) // 3)
+            for p, n, uv in v:
+                f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
 
-tris = sum(len(v) // 3 for v in G.values())
-with MeshParts(os.path.join(PKG, 'gasstation.mesh')) as f:
+
+if __name__ == '__main__':
+    ground()
+    canopy()
+    shell()
+    diner()
+    mart()
+    services()
+    equipment_detail()
+    site()
+    nav()
+
+    tris = sum(len(v) // 3 for v in G.values())
+    write_mesh(os.path.join(PKG, 'gasstation.mesh'))
+    with open(os.path.join(PKG, 'station.doors'), 'w') as f:
+        f.write('# the service station\'s doors (tools/gasstation/make_gasstation.py put_door; the format: src/engine/vk_engine/doors.cpp)\n')
+        for t in DOORS: f.write(t + '\n')
+    with open(os.path.join(PKG, 'gasstation.col'), 'w') as f:
+        f.write('# gasstation.mesh: colliders, lights, shelters, no-grass rectangles - game space (x east, y up, z south), from its origin\n')
+        for lo, hi in COL:
+            f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
+        for p in LIGHTS:      # (the rooms' lamps - west of x -8, under 3.2 m - are lit by day too: `lightin`, the manifest's `roomlights .. day`)
+            f.write(('lightin %.3f %.3f %.3f 1.6\n' if (p[2] < 3.2 and p[0] < -8.0) else 'light %.3f %.3f %.3f\n') % (p[0], p[2], -p[1]))
+        for (x0, y0, x1, y1, top) in SHELTERS:      # (14 m round them kept clear of snow: the forecourt is ploughed)
+            f.write('shelter %.3f %.3f %.3f %.3f %.3f 14\n' % (x0, -y1, x1, -y0, top))
+        for (x0, y0, x1, y1) in NOGRASS:
+            f.write('nograss %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0))
+        for (x0, y0, x1, y1, h0, h1) in PADS:
+            f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0, h0, h1))
+        for (x0, y0, x1, y1, z, inside, style) in PLANTERS:      # (src/engine/garden.h plants them)
+            f.write('planter %.3f %.3f %.3f %.3f %.3f %s %s\n' % (x0, -y1, x1, -y0, z, 'in' if inside else 'out', style))
+    with open(os.path.join(PKG, 'gasstation.shelf'), 'w') as f:
+        f.write('# gasstation: where the mart\'s goods stand (src/engine/vk_engine/shop_goods.cpp fills them from assets/shop/goods.kit) - game space (x east, y up, z south), from its origin\n')
+        f.write('# shelf <kind> <front edge a: x y z> <front edge b: x y z> <facing: x z> <depth> <clear height>\n')
+        for (k, a, b, o, d, h) in SHELVES:
+            f.write('shelf %s %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.3f %.3f\n' % (k, a[0], a[2], -a[1], b[0], b[2], -b[1], o[0], -o[1], d, h))
+    def yaw(fx, fy): return math.atan2(fx, fy)        # the game's yaw of a way of facing (0 = north, toward -z)
+    with open(os.path.join(PKG, 'gasstation.nav'), 'w') as f:
+        f.write('# gasstation: where people sit, stand and walk and where cars park, stop and drive - game space (x east, y up, z south), from its origin\n')
+        for s in SEATS:
+            (k, x, y, z, fx, fy) = s[:6]
+            aim = (' %.3f %.3f %.3f' % (s[6][0], s[6][2], -s[6][1])) if len(s) > 6 else ''      # (a stool: the counter's edge in front)
+            f.write('seat %s %.3f %.3f %.3f %.4f%s\n' % (k, x, z, -y, yaw(fx, fy), aim))
+        for (nm, x, y, z) in NODES: f.write('node %s %.3f %.3f %.3f\n' % (nm, x, z, -y))
+        for (a, b) in LINKS: f.write('link %s %s\n' % (a, b))
+        for (k, x, y, z, fx, fy) in SPOTS: f.write('spot %s %.3f %.3f %.3f %.4f\n' % (k, x, z, -y, yaw(fx, fy)))
+        for (x, y, z, fx, fy) in BAYS: f.write('bay %.3f %.3f %.3f %.4f\n' % (x, z, -y, yaw(fx, fy)))
+        for (nm, x, y, z, fx, fy) in STOPS: f.write('stop %s %.3f %.3f %.3f %.4f\n' % (nm, x, z, -y, yaw(fx, fy)))
+        for (nm, pts) in PATHS:
+            for (x, y, z) in pts: f.write('path %s %.3f %.3f %.3f\n' % (nm, x, z, -y))
+
+    col = bpy.data.collections.new('gasstation'); bpy.context.scene.collection.children.link(col)
     for g, v in G.items():
         if not v: continue
-        f.group(g, len(v) // 3)
-        for p, n, uv in v:
-            f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
-with open(os.path.join(PKG, 'station.doors'), 'w') as f:
-    f.write('# the service station\'s doors (tools/gasstation/make_gasstation.py put_door; the format: src/engine/vk_engine/doors.cpp)\n')
-    for t in DOORS: f.write(t + '\n')
-with open(os.path.join(PKG, 'gasstation.col'), 'w') as f:
-    f.write('# gasstation.mesh: colliders, lights, shelters, no-grass rectangles - game space (x east, y up, z south), from its origin\n')
-    for lo, hi in COL:
-        f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
-    for p in LIGHTS:      # (the rooms' lamps - west of x -8, under 3.2 m - are lit by day too: `lightin`, the manifest's `roomlights .. day`)
-        f.write(('lightin %.3f %.3f %.3f 1.6\n' if (p[2] < 3.2 and p[0] < -8.0) else 'light %.3f %.3f %.3f\n') % (p[0], p[2], -p[1]))
-    for (x0, y0, x1, y1, top) in SHELTERS:      # (14 m round them kept clear of snow: the forecourt is ploughed)
-        f.write('shelter %.3f %.3f %.3f %.3f %.3f 14\n' % (x0, -y1, x1, -y0, top))
-    for (x0, y0, x1, y1) in NOGRASS:
-        f.write('nograss %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0))
-    for (x0, y0, x1, y1, h0, h1) in PADS:
-        f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0, h0, h1))
-    for (x0, y0, x1, y1, z, inside, style) in PLANTERS:      # (src/engine/garden.h plants them)
-        f.write('planter %.3f %.3f %.3f %.3f %.3f %s %s\n' % (x0, -y1, x1, -y0, z, 'in' if inside else 'out', style))
-with open(os.path.join(PKG, 'gasstation.shelf'), 'w') as f:
-    f.write('# gasstation: where the mart\'s goods stand (src/engine/vk_engine/shop_goods.cpp fills them from assets/shop/goods.kit) - game space (x east, y up, z south), from its origin\n')
-    f.write('# shelf <kind> <front edge a: x y z> <front edge b: x y z> <facing: x z> <depth> <clear height>\n')
-    for (k, a, b, o, d, h) in SHELVES:
-        f.write('shelf %s %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.3f %.3f\n' % (k, a[0], a[2], -a[1], b[0], b[2], -b[1], o[0], -o[1], d, h))
-def yaw(fx, fy): return math.atan2(fx, fy)        # the game's yaw of a way of facing (0 = north, toward -z)
-with open(os.path.join(PKG, 'gasstation.nav'), 'w') as f:
-    f.write('# gasstation: where people sit, stand and walk and where cars park, stop and drive - game space (x east, y up, z south), from its origin\n')
-    for s in SEATS:
-        (k, x, y, z, fx, fy) = s[:6]
-        aim = (' %.3f %.3f %.3f' % (s[6][0], s[6][2], -s[6][1])) if len(s) > 6 else ''      # (a stool: the counter's edge in front)
-        f.write('seat %s %.3f %.3f %.3f %.4f%s\n' % (k, x, z, -y, yaw(fx, fy), aim))
-    for (nm, x, y, z) in NODES: f.write('node %s %.3f %.3f %.3f\n' % (nm, x, z, -y))
-    for (a, b) in LINKS: f.write('link %s %s\n' % (a, b))
-    for (k, x, y, z, fx, fy) in SPOTS: f.write('spot %s %.3f %.3f %.3f %.4f\n' % (k, x, z, -y, yaw(fx, fy)))
-    for (x, y, z, fx, fy) in BAYS: f.write('bay %.3f %.3f %.3f %.4f\n' % (x, z, -y, yaw(fx, fy)))
-    for (nm, x, y, z, fx, fy) in STOPS: f.write('stop %s %.3f %.3f %.3f %.4f\n' % (nm, x, z, -y, yaw(fx, fy)))
-    for (nm, pts) in PATHS:
-        for (x, y, z) in pts: f.write('path %s %.3f %.3f %.3f\n' % (nm, x, z, -y))
-
-col = bpy.data.collections.new('gasstation'); bpy.context.scene.collection.children.link(col)
-for g, v in G.items():
-    if not v: continue
-    me = bpy.data.meshes.new('gs_' + g)
-    me.from_pydata([tuple(p) for p, _, _ in v], [], [(i, i + 1, i + 2) for i in range(0, len(v), 3)])
-    me.update()
-    col.objects.link(bpy.data.objects.new('gs_' + g, me))
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'gasstation.blend'))
-print('GASSTATION', tris, 'triangles;', {g: len(v) // 3 for g, v in G.items()}, 'colliders', len(COL), 'lights', len(LIGHTS))
+        me = bpy.data.meshes.new('gs_' + g)
+        me.from_pydata([tuple(p) for p, _, _ in v], [], [(i, i + 1, i + 2) for i in range(0, len(v), 3)])
+        me.update()
+        col.objects.link(bpy.data.objects.new('gs_' + g, me))
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'gasstation.blend'))
+    print('GASSTATION', tris, 'triangles;', {g: len(v) // 3 for g, v in G.items()}, 'colliders', len(COL), 'lights', len(LIGHTS))

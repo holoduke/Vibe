@@ -144,6 +144,9 @@ TEST_CASE("map: the level's places that are points of interest; roads by class",
     REQUIRE(poi_for_place("northbank",p));
     CHECK(p.kind == Poi::DirtTrack);
     CHECK(std::string_view(p.name) == "Northbank Circuit");
+    REQUIRE(poi_for_place("bruna_fuel",p));
+    CHECK(p.kind == Poi::Fuel);
+    CHECK(std::string_view(p.name) == "Bruna Fuel");
     REQUIRE(poi_for_place("bruna_lookout",p));
     CHECK(p.kind == Poi::Parking);
     CHECK_FALSE(poi_for_place("northbank_paddock",p));
