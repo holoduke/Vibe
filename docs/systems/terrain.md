@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Ground cover and cooled lava on the high pass
+
+The [streamed ground grid](../../src/engine/vk_engine/nature/veg_stream.cpp) follows the camera when it is within 390 m of the surveyed woodland slopes. Away from the cone this retains the previous cutoff of 450 m above water. The old grid clipped elevations at 192 m and disabled planting on higher ground.
+
+The grid still uses one RGBA8 texel per metre. [CPU packing](../../src/engine/near_ground.h) and the [shared shader decoder](../../shaders/near_ground.glsl) store heights from −64 m to just below 4032 m with a step of 1/4096 m. Row zero still holds the origin and marker. Alpha still cuts out paving and structures. The grass, stones, tree roots, contact shading and runoff all read the same heights. Only the coarse ray step keeps the lowland shortcut below 188 m, since steep terrain can rise several metres within a texel.
+
+Low scrub spreads in small groups along sheltered flow margins and road banks. Each shoot checks its own slope, clearance and height. The centre of a cooled bed permits loose stones while excluding grass and scrub. Within the bed, slower reaches develop curved ridges across the local flow direction. Overlapping ridges keep the taller crest. The same 15–31 m road clearance as the levees applies. The ground shader adds split plates, pale edges and lichen to the older stone.
+
+To check the roadside at eye level, run the game test with `VIBE_TEST_VIEWS=300:-2464,-9999,4320,.77,-.08,14.4/-5060,-9999,3092,-1.32,-.4,14.6` and `VIBE_LOG_NF=1`. The first view looks along a switchback and the second down the western flow. The negative height requests ground placement in either survey. Check the log for a new ground grid at both positions. The `[volcano]`, `[forest]` and `[runoff]` tests exercise coverage, road clearances, height packing and interpolation.
+
 ## Old lava flows and regrowth on Bruna
 
 [Bruna’s survey loader](../../src/engine/volcano.cpp) traces eight old flows from breaches in the rim and vents on the flanks. The local gradient steers each flow. A broad slope sample lets it cross the more recent road cuts. The flows narrow on steep faces and spread into lobes on gentler ground. Raised levees follow the margins of the lower channels. This relief goes into the same height samples that vehicles, walkers, rolling rocks and the renderer read. It fades out between 31 and 15 m from the pass.

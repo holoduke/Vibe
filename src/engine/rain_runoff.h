@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/near_ground.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -20,8 +21,7 @@ struct RainBake {
         const int col=int(x-x0), row=int(z-z0);
         const int i=row*side+col;
         auto at=[&](int k) {
-            const unsigned char* p=rgb+4*k;
-            return float(p[0])+float(p[1])/256.f+float(p[2])/65536.f-64.f;
+            return near_ground::unpack(rgb+4*k);
         };
         return .25f*(at(i-side-1)+at(i-side)+at(i-1)+at(i));
     }

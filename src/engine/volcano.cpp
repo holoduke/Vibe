@@ -45,8 +45,33 @@ struct Survey {
             }
     }
 
-    void trace(glm::vec2 p,glm::vec2 heading,float width,float length,float fork) {
+    // As a tongue spreads and slows, its skin buckles across the direction
+    // of travel. The middle moves farthest, leaving the ends swept back.
+    // Stamp the higher crest where two lobes overlap, never stack them.
+    static void buckle(std::vector<uint8_t>& folds,glm::vec2 p,glm::vec2 dir,float span,float lift) {
+        const auto centre=(p-origin)/spacing;
+        const float reach=(span+16.f)/spacing;
+        for (int j=std::max(0,int(centre.y-reach)); j<=std::min(side-1,int(centre.y+reach)); ++j)
+            for (int i=std::max(0,int(centre.x-reach)); i<=std::min(side-1,int(centre.x+reach)); ++i) {
+                const auto d=spacing*(glm::vec2(i,j)-centre);
+                const float across=(d.y*dir.x-d.x*dir.y)/span;
+                if (std::abs(across)>=1.f) continue;
+                const float along=glm::dot(d,dir)+.39f*span*across*across;
+                if (along < -16.f || along > 11.f) continue;
+                const float breakage=stand::vnoise(i*.19f,j*.19f);
+                const float offset=along+7.f*(breakage-.5f);
+                const float back=stand::smoothstep(-12.f,0.f,offset);
+                const float nose=1.f-stand::smoothstep(0.f,6.5f,offset);
+                const float crest=lift*back*nose*(1.f-across*across)*(.34f+.66f*breakage);
+                auto& value=folds[j*side+i];
+                value=std::max(value,uint8_t(255.f*crest));
+            }
+    }
+
+    void trace(glm::vec2 p,glm::vec2 heading,float width,float length,float fork,
+               std::vector<uint8_t>& folds) {
         constexpr glm::vec2 dx(26,0), dz(0,26);
+        float next_fold=50.f;
         for (float s=0; s<length; s+=10.f) {
             const float h=height(p);
             if (h<106.f) break;
@@ -67,11 +92,19 @@ struct Survey {
             const float swell=1.36f-.63f*stand::smoothstep(8.f,53.f,fall);
             const float pulse=stand::vnoise(p.x/77.f+42.f,p.y/77.f-8.f);
             const float feed=fork!=0.f ? 1.f : .33f+.67f*stand::smoothstep(0.f,150.f,s);
-            lobe(p,width*swell*(.52f+.91f*pulse)*feed);
+            const float radius=width*swell*(.52f+.91f*pulse)*feed;
+            lobe(p,radius);
+            if (s>=next_fold) {
+                const float split=stand::lattice(int(p.x),int(p.y));
+                const float slow=1.f-stand::smoothstep(14.f,55.f,fall);
+                if (slow>0.f && radius>16.f)
+                    buckle(folds,p+cross*(radius*.44f*(split-.5f)),next,radius*(.49f+.37f*pulse),slow);
+                next_fold=s+17.f+26.f*split;
+            }
             if (fork==0.f && (s==390.f || s==810.f || s==1190.f || s==1550.f)) {
                 const float sideway=s==810.f || s==1550.f ? -1.f : 1.f;
                 trace(p,glm::normalize(next+outward*sideway*1.6f),width*(.36f+.38f*pulse),
-                      std::min(length-s,195.f+480.f*pulse),sideway);
+                      std::min(length-s,195.f+480.f*pulse),sideway,folds);
             }
             heading=next;
             p+=10.f*heading;
@@ -80,6 +113,7 @@ struct Survey {
 
     void old_flows() {
         lava.resize(tile*tile);
+        std::vector<uint8_t> folds(side*side);
         // Separate flank vents and breaches of the old rim. Keep the hot
         // crater and its active outlet independent from these older beds.
         struct Source { float east,south,start,width,run; };
@@ -87,7 +121,7 @@ struct Survey {
               {-.29f,-1,333,42,1280}, {.54f,-.84f,374,54,1510}, {1,.19f,548,42,1230},
               {.41f,.91f,388,52,1700}, {-.14f,1,459,44,1870}, {-.84f,.62f,539,54,1550}}) {
             const auto d=glm::normalize(glm::vec2(s.east,s.south));
-            trace(crater+d*s.start,d,s.width,s.run,0.f);
+            trace(crater+d*s.start,d,s.width,s.run,0.f,folds);
         }
         // Raised clinker shoulders flank a lower, drained centre. Bake into
         // the actual 3 m height samples, so feet, wheels and rocks agree.
@@ -99,8 +133,9 @@ struct Survey {
             if (f<=0.f) continue;
             const float ridge=stand::smoothstep(.02f,.29f,f)*(1.f-stand::smoothstep(.29f,.67f,f));
             const float verge=stand::smoothstep(15.f,31.f,q[2]/8.f);
-            const float height=verge*(1.12f*stand::smoothstep(0,.52f,f)+1.85f*ridge)
-                              *(.73f+.54f*stand::vnoise(p.x/17.f,p.y/17.f));
+            const float heave=2.5f*stand::smoothstep(.15f,.63f,f)*folds[j*side+i]/255.f;
+            const float height=verge*((1.12f*stand::smoothstep(0,.52f,f)+1.85f*ridge)
+                              *(.73f+.54f*stand::vnoise(p.x/17.f,p.y/17.f))+heave);
             const int h=std::min(65535,256*q[0]+q[1]+int(32.f*height+.5f));
             q[0]=uint8_t(h>>8); q[1]=uint8_t(h);
         }

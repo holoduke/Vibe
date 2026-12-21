@@ -1,5 +1,6 @@
 #version 460
 #include "depth_conv.glsl"
+#include "near_ground.glsl"
 #include "soil_relief.glsl"
 #include "strand_place.glsl"
 // Grass, placed on the GPU every frame - the reference game's automatic placement (its
@@ -123,7 +124,7 @@ bool nf_inside(vec2 wp) {
 }
 float nf_height(vec2 wp) {
     vec3 c = textureLod(u_near, (wp - g_nf_org + 0.5) / kNfSide, 0.0).rgb;
-    return c.r * 255.0 + c.g * (255.0 / 256.0) + c.b * (255.0 / 65536.0) - 64.0;
+    return near_ground_height(c);
 }
 bool on_tile(vec2 xz) { return max(abs(xz.x), abs(xz.y)) < kSide * 0.5 - 2.0; }
 
@@ -425,7 +426,7 @@ void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
 float carpet_texel_h(ivec2 i, bool home_map) {
     if (home_map) return texelFetch(u_height, clamp(i, ivec2(0), textureSize(u_height, 0) - 1), 0).r;
     vec3 c = texelFetch(u_near, clamp(i, ivec2(0, 1), ivec2(int(kNfSide) - 1)), 0).rgb;
-    return c.r * 255.0 + c.g * (255.0 / 256.0) + c.b * (255.0 / 65536.0) - 64.0;
+    return near_ground_height(c);
 }
 float carpet_kink(float a, float b, float c, float d, float t) {
     float lin = mix(b, c, t);

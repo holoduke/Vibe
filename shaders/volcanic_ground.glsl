@@ -50,7 +50,8 @@ vec3 brunaMeadow(vec3 p,float aspect,float up,float road,float channel,
 
 // The raised sides oxidise while dark plates and collapsed seams remain
 // in the drained bed. Break the contact with the soil at three scales.
-vec3 brunaOldFlow(vec3 p,float bed,float road,vec4 midRock,vec4 chip,vec4 grain,vec3 stone) {
+vec3 brunaOldFlow(vec3 p,float t,float bed,float road,vec4 midRock,vec4 chip,vec4 grain,
+                  vec3 stone,float up,inout vec2 slope) {
     if (bed<.001 || road<6.7) return stone;
     float edge=bed+.28*(midRock.r-.5)+.32*(chip.r-.5)+.19*(grain.r-.5);
     float rim=smoothstep(.03,.25,edge)*(1.-smoothstep(.32,.68,edge));
@@ -59,10 +60,27 @@ vec3 brunaOldFlow(vec3 p,float bed,float road,vec4 midRock,vec4 chip,vec4 grain,
     float cracks=smoothstep(.35,.8,chip.a+.31*grain.a);
     lava*=.52+.45*chip.r+.43*grain.r+.32*midRock.r-.48*cracks;
     lava+=vec3(.041,.032,.022)*rim*(.4+chip.g);
-    float moss=(1.-smoothstep(.41,.96,bed))*(1.-smoothstep(.5,1.08,p.y/brunaTreeLine));
-    float lichen=smoothstep(.57,.74,.57*midRock.g+.26*chip.r+.17*grain.g);
-    lava=mix(lava,vec3(.114,.129,.054)*(.52+grain.r),moss*lichen*.83);
-    return mix(stone,lava,smoothstep(.01,.26,edge)*smoothstep(6.7,12.,road));
+    float cover=smoothstep(.01,.26,edge)*smoothstep(6.7,12.,road);
+    // Metre-scale slabs split as the skin cools. Warp large joints apart
+    // from the finer clinker, with pale lips above the dark broken seams.
+    float joint=midRock.a;
+    float detail=smoothstep(.43,.88,up)*(1.-smoothstep(165.,360.,t));
+    if (detail>.001) {
+        vec2 uv=p.xz+1.9*midRock.rg+.13*chip.rg;
+        vec4 slab=brunaRock(uv,67.,t);
+        joint=mix(joint,slab.a,detail);
+        float lip=smoothstep(.09,.39,slab.a)*(1.-smoothstep(.39,.73,slab.a));
+        lava*=1.+detail*(.72*(slab.r-.56)+.24*lip-.27*slab.a);
+        if (t<95.) {
+            vec2 e=vec2(.074,0.);
+            vec2 grad=vec2(brunaRock(uv+e,67.,t).r,brunaRock(uv+e.yx,67.,t).r)-slab.rr;
+            slope+=grad*cover*detail*(1.-smoothstep(55.,95.,t));
+        }
+    }
+    float moss=(1.-smoothstep(.28,.65,bed))*(1.-smoothstep(.5,1.08,(p.y-scene.water_params.y)/brunaTreeLine));
+    float lichen=smoothstep(.54,.71,.46*midRock.g+.24*chip.r+.22*grain.g+.20*joint);
+    lava=mix(lava,mix(vec3(.109,.119,.047),vec3(.042,.073,.021),joint)*(.44+grain.r),moss*lichen*.91);
+    return mix(stone,lava,cover);
 }
 
 // Resolve loose scree at pixel scale after filtering the ground cache.
@@ -153,7 +171,7 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
     stone = mix(stone,vec3(.39,.241,.069)*(.48+chip.r),
         .78*deposit*(1.-smoothstep(22.,105.,vent))*smoothstep(21.,37.,vent));
     stone=brunaMeadow(p,(d.x-.23*d.y)/max(1.,r),n.y,f.y,channel,midRock,chip,grain,stone);
-    stone=brunaOldFlow(p,geology,f.y,midRock,chip,grain,stone);
+    stone=brunaOldFlow(p,t,geology,f.y,midRock,chip,grain,stone,n.y,sy);
     // Cover the old summer snow line at the toe. The weather layer
     // can still lay fresh snow on top during a winter storm.
     float barren = smoothstep(83.,142.,p.y+35.*(farRock.g-.55));

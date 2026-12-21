@@ -87,6 +87,38 @@ TEST_CASE("Bruna: groves and gaps circle the mountain without planting on clinke
     }
 }
 
+TEST_CASE("Bruna: scrub colonises lava margins and pass banks but leaves bare rock and paving", "[volcano][old_lava][forest]") {
+    using namespace volcano;
+    int banks=0, exposed=0, empty=0, invalid=0, rims[4]{};
+    for (int j=1;j<side;j+=4) for (int i=1;i<side;i+=4) {
+        const float u=left+spacing*i, v=top+spacing*j;
+        const auto s=sample(u,v);
+        const float alt=s.height-20.9f;
+        if (s.weight<=.25f || alt<=64.f) continue;
+        const float dx=sample(u+3,v).height-sample(u-3,v).height;
+        const float dz=sample(u,v+3).height-sample(u,v-3).height;
+        const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
+        const float bed=cold::cover(u,v);
+        const float p=woodland::scrub(u,v,alt,ny,s);
+        if (!(p>=0.f && p<=woodland::scrub_limit)) ++invalid;
+        if (s.road<11 || ny<=.64f || alt>=woodland::treeline || bed>=woodland::bare_bed) {
+            if (p!=0.f) ++invalid;
+            continue;
+        }
+        if (s.road<23.f && p>.08f) ++banks;
+        if (bed<.10f || bed>.45f) continue;
+        if (p<.02f) ++empty;
+        if (p<=.08f) continue;
+        ++rims[std::abs(u-x)>std::abs(v-z) ? (u<x ? 0:1) : (v<z ? 2:3)];
+        if (woodland::cover(u,v,alt,ny,s)==0.f) ++exposed;
+    }
+    CHECK(invalid==0);
+    CHECK(banks>50);
+    CHECK(exposed>20);
+    CHECK(empty>100);
+    for (int count : rims) CHECK(count>5);
+}
+
 TEST_CASE("Bruna rockfalls start in groups on exposed slopes above the pass", "[volcano][rockfall]") {
     using namespace volcano::fall;
     Sequence sequence;

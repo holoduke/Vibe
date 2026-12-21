@@ -35,6 +35,28 @@ inline float cover(float east, float south, float altitude, float normal_y, Samp
 inline float dead_share(float cover) {
     return 1.f-.92f*stand::smoothstep(.05f,.52f,cover);
 }
+
+// Short, spreading scrub can take hold on exposed banks where a tree
+// cannot. Keep the centre of a cooled flow clear even at maximum density.
+constexpr float scrub_limit=.32f;
+constexpr float bare_bed=.56f;
+inline float scrub(float east,float south,float altitude,float ny,Sample ground) {
+    using stand::smoothstep;
+    if (ground.weight<=.25f || ground.road<11.f || altitude<=64.f ||
+        altitude>=treeline || ny<=.64f) return 0.f;
+    const float bed=cold::cover(east,south);
+    if (bed>=bare_bed) return 0.f;
+    const float bank=1.f-smoothstep(18.f,31.f,ground.road);
+    const float rim=smoothstep(.01f,.16f,bed);
+    const float exposure=std::max(bank,rim);
+    const float pocket=stand::vnoise(east/31.f-7.f,south/31.f+23.f);
+    const float patch=stand::vnoise(east/8.f+17.f,south/8.f-41.f);
+    const float thicket=smoothstep(.36f,.72f,.59f*pocket+.41f*patch);
+    const float soil=smoothstep(.25f,.75f,ground.weight)*smoothstep(.64f,.84f,ny)*
+                     (1.f-smoothstep(.28f,bare_bed,bed));
+    const float climate=smoothstep(64.f,105.f,altitude)*(1.f-smoothstep(.64f,1.f,altitude/treeline));
+    return scrub_limit*soil*climate*(.18f+.82f*exposure)*(.1f+.9f*thicket);
+}
 } // namespace vibe::volcano::woodland
 
 namespace vibe::volcano::snags {

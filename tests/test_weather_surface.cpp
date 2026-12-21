@@ -14,16 +14,36 @@ void run(WeatherSurface& s, const WeatherInputs& in, float minutes) {
 }
 }
 
+TEST_CASE("streamed ground keeps Bruna's summit and the lowlands in one grid", "[volcano][runoff]") {
+    using namespace vibe::near_ground;
+    unsigned char rgb[4]{0,0,0,77};
+    for (float h : {-64.f,-18.456f,20.9f,191.99f,192.f,896.25f,2047.96875f,4031.9f}) {
+        CAPTURE(h);
+        pack(rgb,h);
+        CHECK(std::abs(unpack(rgb)-h)<.0003f);
+        CHECK(rgb[3]==77);
+        // The shader reads UNORM channels, including at a byte carry.
+        const float gpu=rgb[0]*16.f+rgb[1]/16.f+rgb[2]/4096.f-64.f;
+        CHECK(gpu==unpack(rgb));
+    }
+    pack(rgb,-90.f);
+    CHECK(unpack(rgb)==-64.f);
+    pack(rgb,limit);
+    CHECK(unpack(rgb)==limit-1.f/4096.f);
+}
+
 TEST_CASE("rain reads the four centred samples of streamed ground", "[weather][runoff]") {
     std::array<unsigned char,16*16*4> map{};
     for (int j=0;j<16;++j) for (int i=0;i<16;++i) {
-        map[(j*16+i)*4]=static_cast<unsigned char>(64+i+j);
-        map[(j*16+i)*4+1]=128;
+        vibe::near_ground::pack(&map[(j*16+i)*4],float(i+j)+.5f);
     }
     vibe::RainBake b{map.data(),16,-24.f,1200.f};
     CHECK(b.contains(-16.f,1208.f,2.f));
     CHECK_FALSE(b.contains(-20.f,1208.f,2.f));
     CHECK(b.height(-16.f,1208.f)==15.5f);
+    for (int j=7;j<9;++j) for (int i=7;i<9;++i)
+        vibe::near_ground::pack(&map[(j*16+i)*4],880.875f+float(i+j));
+    CHECK(b.height(-16.f,1208.f)==895.875f);
 }
 
 TEST_CASE("rain sheet conserves water and drains into a hollow", "[weather][runoff]") {
