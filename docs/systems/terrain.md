@@ -21,7 +21,23 @@ The vent is 56 m west and 28 m north of the crater centre. The [terrain generato
 
 [Flow coordinates](../../shaders/lava_flow.glsl) define the banks for both the shader and outcrop placement. The [lava material](../../shaders/volcanic_ground.glsl) runs after the static material bake in the full and startup renderers. It advects two scales of fractured clinker over the lake and into the spillway. Two overlapping time intervals limit texture stretching at bends. The core stays bright as the edges cool. A height check keeps the glow off displaced terrain.
 
-[Spatter](../../src/engine/bruna_vent.h) shares the surface animation clock. Each fragment keeps its launch point and follows a ballistic arc. The vent and two stretches of the spill supply local light and heat shimmer inside the crater. Steam picks up warm light from below. The [volcano tests](../../tests/test_volcano.cpp) check the elevation field, both sides of the channel, rock clearance, light placement and the flight of each fragment.
+[Spatter](../../src/engine/bruna_activity.h) shares the surface animation clock. Each fragment keeps its launch point and follows a ballistic arc. The vent and two stretches of the spill supply local light and heat shimmer inside the crater. Steam picks up warm light from below. The [volcano tests](../../tests/test_volcano.cpp) check the elevation field, both sides of the channel, rock clearance, light placement and the flight of each fragment.
+
+## Bruna eruptions and steam vents
+
+The [eruption clock](../../shaders/bruna_activity.glsl) varies the onset and pressure of each burst.
+Both C++ and the terrain shader read the same clock. Fragments follow ballistic arcs and cool as they fall.
+The ash column uses the local wind direction and speed. Its base picks up light from the vent.
+Cliff meshes and loose rocks check their footprints against the hot area before placement.
+
+The [steam vents](../../src/engine/bruna_activity.h) sit on the sulphur beds and the uphill banks of five bends.
+The pass survey fixes each roadside vent 18 m from the centreline. The placement check also accounts
+for the other lane of a switchback and the parking apron. The small plumes fade out at 360 m.
+
+The [rumble](../../src/engine/bruna_sound.h) reaches the listener after the sound has travelled from
+the vent at 343 m/s. The spatial mixer handles terrain, distance and the vehicle cabin. At 1,400 m
+the sound fades out. Use `VIBE_LOG_AMBIENT=1` to check the listener distance, pressure and gain.
+The `[volcano]` tests exercise terrain clearance, the animation clock, wind drift and sound timing.
 
 ## Erosion on Bruna
 

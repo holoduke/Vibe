@@ -166,6 +166,7 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
 }
 
 #include "lava_flow.glsl"
+#include "bruna_activity.glsl"
 
 // Radiance is in linear scene space. Cooling rapidly suppresses green
 // and blue, leaving a dim red seam long after the centre turns black.
@@ -194,7 +195,7 @@ void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
     float edge=lavaEdge(d,f);
     if (edge>32.) return;
     float sec=scene.water_params.w;
-    float surge=lavaSurge(lavaPhase(sec));
+    float surge=brunaBurst(sec).pulse;
     float pool=1.-smoothstep(11.,23.,f.x);
     float cool=smoothstep(39.,97.,f.x);
     float dy=p.y-lavaSurface(s);

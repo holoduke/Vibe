@@ -3,6 +3,8 @@
 #include <sstream>
 #include "engine/bruna_trees.h"
 #include "engine/bruna_parking.h"
+#include "engine/bruna_activity.h"
+#include "engine/bruna_sound.h"
 #include "engine/bruna_rocks.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
@@ -66,25 +68,105 @@ TEST_CASE("Bruna: local lights and shimmer stay above the lava and fade outside 
 }
 
 TEST_CASE("Bruna: the vent pulse and spatter share the same eruption", "[volcano]") {
-    using namespace volcano;
-    CHECK(flow::lavaSurge(flow::lavaPhase(30.8f))>.99f);
-    CHECK(flow::lavaSurge(flow::lavaPhase(39.8f))==0.f);
-    for (int i=0;i<48;++i) {
-        const auto a=spatter(21.9f,i);
-        const auto b=spatter(21.91f,i);
+    using namespace volcano::activity;
+    CHECK(brunaBurst(.5f).pulse>.99f);
+    CHECK(brunaBurst(9.8f).pulse==0.f);
+    for (int i=0;i<fragments;++i) {
+        const auto a=spatter(1.9f,i);
+        const auto b=spatter(1.91f,i);
         CHECK(a.age>0.f);
         CHECK(a.position.y>0.f);
-        CHECK(a.flight+1.65f<10.f); // Even the last drop lands before the next surge.
-        CHECK(a.radius>=.036f);
-        CHECK(a.radius<=.145f);
+        CHECK(a.flight+1.65f+2.64f<15.f);
+        CHECK(a.radius>=.12f);
+        CHECK(a.radius<=.43f);
         CHECK(glm::length((b.position-a.position)-.005f*(a.velocity+b.velocity))<.0002f);
-        const auto launch=spatter(21.9f-a.age,i);
+        const auto launch=spatter(1.9f-a.age,i);
         CHECK(std::abs(launch.position.y)<.001f);
         CHECK(glm::length(launch.position)<4.f);
-        const auto impact=spatter(21.9f-a.age+a.flight,i);
+        const auto impact=spatter(1.9f-a.age+a.flight,i);
         CHECK(std::abs(impact.position.y)<.001f);
         CHECK(impact.velocity.y<0.f);
     }
+}
+
+TEST_CASE("Bruna: ejecta start at the vent and finish before the next eruption", "[volcano]") {
+    using namespace volcano::activity;
+    const auto p=source();
+    const float ground=volcano::sample(p.x,p.z).height;
+    REQUIRE(ground>0.f);
+    CHECK(std::abs(p.y-ground-.4f)<.01f);
+    CHECK(brunaBurst(.5f).pulse>.99f);
+    CHECK(brunaBurst(6.f).pulse==0.f);
+    CHECK(brunaBurst(15.5f).pulse==0.f);
+    CHECK(brunaBurst(3600.5f).pulse==brunaBurst(.5f).pulse);
+    for (int window=0;window<240;++window) {
+        const auto b=brunaBurst(15.f*window);
+        REQUIRE(b.pressure>=.44f);
+        REQUIRE(b.pressure<=1.f);
+        for (int i=0;i<int(fragments*b.pressure);++i) {
+            const auto f=fragment(b,i);
+            const float apex=f.velocity.y/9.81f;
+            REQUIRE(f.offset(0.f)==glm::vec3(0.f));
+            REQUIRE(f.offset(apex).y>30.f);
+            REQUIRE(std::abs(f.offset(2.f*apex).y)<.001f);
+            REQUIRE(f.delay-b.age+2.f*apex<15.f);
+        }
+    }
+}
+
+TEST_CASE("Bruna: steam rises from the banks and never covers the pass", "[volcano]") {
+    using namespace volcano::activity;
+    const auto& sites=springs();
+    REQUIRE(sites.count==8);
+    int roadside=0;
+    for (const auto& vent:sites.vents) {
+        const auto p=vent.base;
+        const auto s=volcano::sample(p.x,p.z);
+        CAPTURE(p.x,p.z,s.road);
+        CHECK(p.y==s.height);
+        CHECK(s.weight>=.95f);
+        CHECK(s.road>=16.f);
+        if (s.road<24.f) ++roadside;
+        const float reach=glm::length(steam_drift(1.f,{.6f,.8f,45,0}))+4.5f*vent.scale;
+        CHECK(s.road-reach>volcano::half_width);
+    }
+    CHECK(roadside==5);
+}
+
+TEST_CASE("Bruna: the plume follows the wind and the rumble trails the light", "[volcano][sound]") {
+    using namespace volcano::activity;
+    const glm::vec4 wind{0,-1,8,0};
+    CHECK(plume_offset(0.f,wind)==glm::vec3(0.f));
+    const auto mid=plume_offset(.5f,wind), top=plume_offset(1.f,wind);
+    CHECK(mid.y>0.f);
+    CHECK(top.y>mid.y);
+    CHECK(mid.z<0.f);
+    CHECK(top.z<2.f*mid.z);
+    CHECK(top.x==0.f);
+    CHECK(plume_offset(1.f,{1,0,0,0}).x==0.f);
+    CHECK(sound_pulse(.5f,343.f)==0.f);
+    CHECK(sound_pulse(1.5f,343.f)==brunaBurst(.5f).pulse);
+    CHECK(sound_pulse(1.5f,686.f)==0.f);
+    CHECK(sound_pulse(2.5f,686.f)==brunaBurst(.5f).pulse);
+
+    volcano::VentSynth synth;
+    const auto energy=[&](float pressure) {
+        synth.pressure.store(pressure);
+        float samples[512];
+        double sum=0;
+        for (int i=0;i<32;++i) {
+            REQUIRE(synth.read(samples,512)==512);
+            for (float v:samples) {
+                REQUIRE(std::abs(v)<1.f);
+                sum+=v*v;
+            }
+        }
+        return sum;
+    };
+    const double quiet=energy(0.f), loud=energy(1.f);
+    CHECK(quiet>0.);
+    CHECK(loud>quiet*4.);
+    CHECK(energy(0.f)<loud*.3);
 }
 
 TEST_CASE("Bruna: lava blocks leave the vent, lookout and pass clear", "[volcano]") {
@@ -93,6 +175,10 @@ TEST_CASE("Bruna: lava blocks leave the vent, lookout and pass clear", "[volcano
     CHECK(lava::cover(x,z+450,1,{})==0);
     CHECK(lava::cover(x,z+450,.52f,slope)==0);
     CHECK(lava::cover(x-56,z-28,1,slope)==0);
+    CHECK(touches_lava(x-56,z-28,0.f));
+    CHECK_FALSE(touches_lava(x-56,z-82,0.f));
+    CHECK(touches_lava(x-56,z-82,40.f));
+    CHECK_FALSE(touches_lava(x-56,z-155,40.f));
     CHECK_FALSE(lava::clear({x-56,z-28,1,0,0,0},1,slope));
     CHECK_FALSE(lava::clear({-2520,3195,2,0,0,0},2.4f,sample(-2520,3195)));
     const lava::Block b{x,z+450,1,0,0,0};
