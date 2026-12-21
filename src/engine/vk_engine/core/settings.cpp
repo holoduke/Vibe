@@ -68,8 +68,8 @@ void VulkanEngine::preload_boot_settings() {
         else if (key == "upscaler_auto") read(rt_.upscaler_auto);
         else if (key == "dlss_fg") read(rt_.dlss_fg);
         else if (key == "mesh_patches") read(rt_.mesh_patches);
-        else if (key == "forest_omm") read(rt_.forest_omm);
-        else if (key == "forest_advanced") read(rt_.forest_advanced);
+        else if (key == "forest_omm") read(rt_.forest.enhanced);
+        else if (key == "forest_advanced") read(rt_.forest.options);
         else if (key == "async_faces") read(rt_.async_faces);
         else if (key == "async_vegetation") read(rt_.async_vegetation);
         else if (key == "fp16_effects") read(rt_.fp16_effects);
@@ -813,8 +813,9 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("async_faces", s.rt_.async_faces);
     f("async_vegetation", s.rt_.async_vegetation);
     f("mesh_patches", s.rt_.mesh_patches);
-    f("forest_omm", s.rt_.forest_omm);
-    f("forest_advanced", s.rt_.forest_advanced);
+    f("forest_omm", s.rt_.forest.enhanced);
+    f("forest_advanced", s.rt_.forest.options);
+    f("forest_configured", s.rt_.forest.configured);
     f("fp16_effects", s.rt_.fp16_effects);
     f("fsr_min_render_scale", s.rt_.fsr_min_render_scale);
     f("quality_preset", s.rt_.quality_preset);

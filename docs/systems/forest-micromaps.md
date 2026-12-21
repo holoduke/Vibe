@@ -2,7 +2,11 @@
 
 ## Selecting a forest renderer
 
-In Graphics, open **GPU experiments (restart required)**, click **Enable all forest features**, then restart. This saves `forest_omm = 1` and selects all four advanced options. To run just the base version, enable **Forest motion LOD and leaf micromaps** and clear the four options. Existing profiles keep their current settings. The restart lets the plant buffers, ray structures and device features use the same layout.
+Open **Settings** and choose **Classic** or **Enhanced (OMMLOD)** under **Forest renderer**. The same control appears on both the **Game** and **Graphics** tabs. The radio buttons show the saved preference. The line underneath shows the running renderer and highlights a pending change. Restart the game to apply it. The device features, plant buffers and ray structures are created together at startup.
+
+Classic is the default. Enhanced adds progressive branch detail, distance-based motion and hardware leaf masks where supported. The first switch from an untuned Classic profile requests all four [advanced options](#advanced-forest-options). Open **Advanced forest options** to tune them. Returning to Classic keeps those choices for the next switch, even when you turned all four off. Density, draw distance and graphics presets remain independent.
+
+Existing profiles retain their `forest_omm` and `forest_advanced` settings. The `forest_configured` flag distinguishes a deliberately empty option set from an old Classic profile with zeroes. The [selector](../../src/engine/vk_engine/ui/forest_settings.h) compares the saved choice with the options requested at startup, so hardware fallback does not trigger a restart prompt.
 
 For comparison use `VIBE_FOREST_OMM` at launch. This overrides only the current run.
 
@@ -50,7 +54,7 @@ A saved-setting run at the volcano had 38,838 live plants from 2,899 streamed ce
 
 ## Advanced forest options
 
-Under **Forest motion LOD and leaf micromaps**, select the features individually and restart once. They start off. The saved `forest_advanced` value is the sum of the bits below. For a single run set `VIBE_FOREST_OMM=1` and `VIBE_FOREST_ADVANCED` to that sum. Use 0 for the original experiment, 6 for clusters with adaptive ground, 8 for moving shadows alone, 14 to combine those three, or 15 for everything. Unsupported hardware components fall back separately. Check the log for actual activation.
+With **Enhanced (OMMLOD)** selected, expand **Advanced forest options** and restart the game after changing the options. **Enable all forest features** restores the full set. The saved `forest_advanced` value is the sum of the bits below. For a single run set `VIBE_FOREST_OMM=1` and `VIBE_FOREST_ADVANCED` to that sum. Use 0 for the original experiment, 6 for clusters with adaptive ground, 8 for moving shadows alone, 14 to combine those three, or 15 for everything. Unsupported hardware components fall back separately. Check the log for actual activation.
 
 | Bit | What changes | How to check |
 | ---: | --- | --- |

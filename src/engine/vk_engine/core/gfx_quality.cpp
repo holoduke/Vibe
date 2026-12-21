@@ -16,6 +16,7 @@
 #include "engine/vk_engine/state/dlss.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/ui/forest_settings.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
 #include <imgui.h>
@@ -315,6 +316,7 @@ void VulkanEngine::gfx_quality_ui() {
     ImGui::SameLine();
     if (ImGui::Button("Image quality")) preset(false);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Higher render resolution, finer clouds and Ray Reconstruction where supported.");
+    forest_settings_ui(rt_.forest, simple_shading_);
     ImGui::TextUnformatted("Everything");
     for (int l = 0; l < 5; ++l) {
         ImGui::SameLine();
@@ -343,23 +345,6 @@ void VulkanEngine::gfx_quality_ui() {
             ImGui::Checkbox("Async face animation", &rt_.async_faces);
             ImGui::Checkbox("Async vegetation groups", &rt_.async_vegetation);
             ImGui::Checkbox("Mesh shaders for terrain depth", &rt_.mesh_patches);
-            if (ImGui::Button("Enable all forest features")) {
-                rt_.forest_omm=true;
-                rt_.forest_advanced|=15;
-            }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Requests all forest options on restart. Unsupported GPU features fall back automatically.");
-            ImGui::Checkbox("Forest motion LOD and leaf micromaps", &rt_.forest_omm);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bake tree materials, stamp distant plants onto the terrain and group distant trees for ray tracing on supported GPUs.");
-            if (rt_.forest_omm) {
-                ImGui::Indent();
-                ImGui::CheckboxFlags("Shared crown clusters (NV)", &rt_.forest_advanced, 2);
-                ImGui::CheckboxFlags("Adaptive ground detail", &rt_.forest_advanced, 4);
-                ImGui::CheckboxFlags("Nearby tree shadows follow wind", &rt_.forest_advanced, 8);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Allocate wind poses on the GPU and merge moving branches with distance. Ray shadows animate up to 24 nearby trees.");
-                ImGui::CheckboxFlags("Partitioned ray scene (NV)", &rt_.forest_advanced, 1);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Experimental. Rebuilds only the changed parts of the scene. Performance varies with the view.");
-                ImGui::Unindent();
-            }
             ImGui::Checkbox("FP16 lighting and clouds", &rt_.fp16_effects);
             ImGui::TreePop();
         }

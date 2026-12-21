@@ -425,7 +425,7 @@ void VulkanEngine::init_vulkan() {
     // Inline ray queries use EXT micromaps without a new shader variant.
     // Probe separately from the required ray tracing device features.
     const char* forest_mode = std::getenv("VIBE_FOREST_OMM"); // VIBE_FOREST_OMM=0/1/2: classic / projected motion plus hardware leaf masks / motion alone.
-    const int mode = forest_mode ? std::atoi(forest_mode) : int(rt_.forest_omm);
+    const int mode = forest_mode ? std::atoi(forest_mode) : int(rt_.forest.enhanced);
     forest_omm::enabled = mode == 1 || mode == 2;
     forest_omm::hardware = forest_omm::built = false;
     VkPhysicalDeviceOpacityMicromapFeaturesEXT omm{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT};
@@ -446,9 +446,11 @@ void VulkanEngine::init_vulkan() {
         forest_omm::enabled ? "projected motion + shader cutouts" : "classic");
     // Each experimental component can also be measured separately.
     const char* advanced = std::getenv("VIBE_FOREST_ADVANCED"); // VIBE_FOREST_ADVANCED=15: bits 1 partitioned scene, 2 cluster BLAS, 4 adaptive terrain, 8 moving crown shadows with forest OMM.
-    const int mask = mode == 1 ? (advanced ? std::atoi(advanced) : rt_.forest_advanced) : 0;
-    forest_omm::adaptive_ground = (mask & 4) != 0;
-    branch_shadow::enabled = (mask & 8) != 0;
+    const int mask = mode == 1 ? (advanced ? std::atoi(advanced) : rt_.forest.options) : 0;
+    forest_omm::requested_options = mask;
+    forest_omm::launch_override = forest_mode || advanced;
+    forest_omm::adaptive_ground = (mask & ForestRendererSettings::ground) != 0;
+    branch_shadow::enabled = (mask & ForestRendererSettings::shadows) != 0;
     VkPhysicalDevicePartitionedAccelerationStructureFeaturesNV pt{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PARTITIONED_ACCELERATION_STRUCTURE_FEATURES_NV};
     VkPhysicalDeviceClusterAccelerationStructureFeaturesNV cl{
@@ -460,9 +462,9 @@ void VulkanEngine::init_vulkan() {
         vkGetPhysicalDeviceFeatures2(physical_device_, &query);
         return available && vkb_phys.enable_extension_if_present(extension);
     };
-    const bool partitions = (mask & 1) && supports(VK_NV_PARTITIONED_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+    const bool partitions = (mask & ForestRendererSettings::partitions) && supports(VK_NV_PARTITIONED_ACCELERATION_STRUCTURE_EXTENSION_NAME,
                                                     pt, pt.partitionedAccelerationStructure);
-    forest_omm::clusters = (mask & 2) && supports(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+    forest_omm::clusters = (mask & ForestRendererSettings::clusters) && supports(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME,
                                                   cl, cl.clusterAccelerationStructure);
     vkb::DeviceBuilder dev_builder{ vkb_phys };
     if (partitions) dev_builder.add_pNext(&pt);

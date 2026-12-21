@@ -28,6 +28,47 @@
 #include "engine/forest_groves.h"
 #include "engine/forest_lod.h"
 #include "engine/vk_engine/state/forest_omm.h"
+#include "engine/forest_renderer.h"
+
+TEST_CASE("forest selection keeps the running renderer separate from the next launch", "[veglod]") {
+    using Forest = vibe::ForestRendererSettings;
+    Forest choice;
+    choice.select(false);
+    CHECK_FALSE(choice.configured);
+    CHECK_FALSE(choice.needs_restart(false, 0));
+    choice.select(true);
+    CHECK(choice.enhanced);
+    CHECK(choice.options == 15);
+    CHECK(choice.needs_restart(false, 0));
+    CHECK_FALSE(choice.needs_restart(true, 15));
+    choice.options &= ~Forest::shadows;
+    CHECK(choice.needs_restart(true, 15));
+    choice.select(true);
+    CHECK(choice.options == 7);
+    choice.select(false);
+    CHECK_FALSE(choice.needs_restart(false, 0));
+    CHECK(choice.needs_restart(true, 7));
+    choice.select(true);
+    CHECK_FALSE(choice.needs_restart(true, 7));
+}
+
+TEST_CASE("forest settings keep custom options across Classic and old profiles", "[veglod]") {
+    using Forest = vibe::ForestRendererSettings;
+    for (int mask = 0; mask <= Forest::all; ++mask) {
+        Forest previous{true, mask};
+        CHECK_FALSE(previous.needs_restart(true, mask));
+        previous.select(false);
+        CHECK_FALSE(previous.enhanced);
+        CHECK(previous.configured);
+        Forest reloaded{previous.enhanced, previous.options, previous.configured};
+        reloaded.select(true);
+        CHECK(reloaded.options == mask);
+        CHECK_FALSE(reloaded.needs_restart(true, mask));
+        Forest inactive{false, mask};
+        inactive.select(true);
+        CHECK(inactive.options == (mask == 0 ? Forest::all : mask));
+    }
+}
 
 TEST_CASE("progressive trunk cuts preserve roots, other materials and card pairs", "[veglod]") {
     using namespace vibe::forest_lod;

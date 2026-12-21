@@ -6,6 +6,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/ui/forest_settings.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/state/environment.h"
@@ -518,6 +519,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
 
     // ----- Graphics tab ----------------------------------------------------
     if (ImGui::BeginTabItem("Graphics")) {
+        forest_settings_ui(rt_.forest, simple_shading_);
         if (ImGui::CollapsingHeader("Shading test (measuring - not saved)", ImGuiTreeNodeFlags_DefaultOpen)) {
             // (gfx_quality.cpp apply_shade_test: one part of the picture made plain or taken out,
             //  to read the frame time with and without it)

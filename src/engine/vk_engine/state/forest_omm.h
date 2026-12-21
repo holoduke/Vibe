@@ -5,6 +5,8 @@
 namespace vibe::forest_omm {
 // Latched at device creation. Changing the menu must never change a live BLAS.
 inline bool enabled = false;
+inline int requested_options = 0;
+inline bool launch_override = false;
 inline bool hardware = false;
 inline bool built = false;
 inline bool adaptive_ground = false;
