@@ -95,6 +95,21 @@ TEST_CASE("Walkers give crossing players room from either side and then resume",
     }
 }
 
+TEST_CASE("Stopping mid-turn preserves a clear passing side but gives way to a wall", "[npc][walkpath]") {
+    WalkNeighbours nb;
+    nb.player({}, {.7f,0,0}, {}, 9);
+    for (int side : {-1,1}) {
+        AvoidParams params;
+        params.preferred_side=side;
+        const auto choose=[&] { return avoid_velocity({}, {}, {1.35f,0}, .34f, 1.55f, nb.items, 1, params); };
+        const auto free=choose();
+        CHECK(free.y*side>.3f);
+        CHECK(free.x<=0.f);
+        params.blocked_side=side;
+        CHECK(choose().y*side<-.3f);
+    }
+}
+
 TEST_CASE("A walker can step around a player who stops suddenly even next to a wall", "[npc][walkpath]") {
     const glm::vec2 wish(1.35f,0);
     for (float gap : {1.25f,.8f,.55f}) {

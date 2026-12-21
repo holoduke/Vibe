@@ -124,6 +124,12 @@ inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, f
         }
     }
     if (!blocked) return v_des;
+    // Inside the player's clearance a walker can stop mid-turn. Once
+    // velocity drops to zero, preserve the chosen side against the full
+    // right-hand bias. Collision time and a blocked side still take priority.
+    const int preferred = P.preferred_side==P.blocked_side ? 0 : P.preferred_side;
+    const bool tight = pass>=0 && preferred && glm::distance(p,nb[pass].p)<radius[pass]+.035f;
+    const float switch_cost = .22f + (tight ? .5f*P.w_side : 0.f);
     glm::vec2 best = v_des; float best_pen = 1e30f;
     auto score = [&](glm::vec2 vc) {
         if (P.blocked_side && glm::dot(vc,right)*float(P.blocked_side)>.001f) return;
@@ -146,7 +152,7 @@ inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, f
             tmin = std::min(tmin, t);
         }
         // Ties between clear paths used to depend on floating point noise.
-        if (P.preferred_side && glm::dot(vc,right)*float(P.preferred_side)<-.05f) pen+=.22f;
+        if (preferred && glm::dot(vc,right)*float(preferred)<-.05f) pen+=switch_cost;
         if (lc > 1e-3f) pen += P.w_side * .25f * (1.f - glm::dot(vc / lc, right));
         pen += P.w_toi * (1.0f / (0.1f + tmin / P.horizon));
         if (pen < best_pen) { best_pen = pen; best = vc; }

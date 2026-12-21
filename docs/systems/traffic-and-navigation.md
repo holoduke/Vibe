@@ -853,6 +853,8 @@ course they can start turning a shoulder up to 0.55 seconds before a close pass.
 The early movement stays below the threshold for a physical bump.
 The nearer shoulder turns inward when a player brushes past. The response eases
 through the centre so a player directly ahead can cause a pause without a sideways lean.
+If a player stops within a step, the walker remembers which side was clear even
+when their speed reaches zero. A wall on that side immediately cancels the preference.
 
 [Walking looks](../../src/npc/walking_pair.h) use both IDs and the local animation clock.
 One walker looks over first. The other can answer with a nod when both have chosen each
