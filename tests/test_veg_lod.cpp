@@ -1046,6 +1046,27 @@ TEST_CASE("visible plant colour, thinning and cross-fade occupy independent fiel
     }
 }
 
+TEST_CASE("forest shade needs a nearby stand above the camera and follows leaf loss", "[veglod]") {
+    forest::Shelter lone, distant, grove, bare, above, edge;
+    lone.add({0.f,-2.f,0.f},16.f);
+    for (int i=0; i<20; ++i) {
+        const glm::vec3 p(float(i%5-2)*2.f,-2.f,float(i/5-2)*2.f);
+        grove.add(p,16.f);
+        bare.add(p,16.f,.2f);
+        above.add(p-glm::vec3(0,20,0),16.f);
+        distant.add(p+glm::vec3(17,0,0),16.f);
+        edge.add(p+glm::vec3(13,0,0),16.f);
+    }
+    CHECK(lone.shade() == 0.f);
+    CHECK(above.shade() == 0.f);
+    CHECK(distant.shade() == 0.f);
+    CHECK(grove.shade() == 1.f);
+    CHECK(edge.shade() > 0.f);
+    CHECK(edge.shade() < grove.shade());
+    CHECK(std::abs(bare.shade() - .2f) < .001f);
+    CHECK(bare.pack(-1.f) == grove.pack(-1.f));
+}
+
 TEST_CASE("forest detail follows nearby cover and leaves openings, close trees and overhead views alone", "[veglod]") {
     forest::Shelter s;
     for (int i=0; i<12; ++i) {

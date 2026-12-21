@@ -13,7 +13,7 @@ struct PostFxData {
     vec4 expo2;         // x: low percentile, y: high percentile, z: speed toward brighter exposure (1/s), w: speed toward darker
     vec4 expo3;         // x: dt (s), y: sky luminance for unfilled sky pixels, z: 1 = the sky is in the colour, w: the key (post_fx.cpp kKey)
     vec4 ltm;           // x: strength (0 off), y: shadows gain, z: highlights gain, w: sigma
-    vec4 ltm2;          // x: tone mode, y: 1 = the fit image holds (gain, luma) - the edge-aware path (ltm_base.comp) - else (a, b), w: guided-fit epsilon
+    vec4 ltm2;          // x: tone mode, y: 1 = the fit image holds (gain, luma) - the edge-aware path (ltm_base.comp) - else (a, b), z: daylight forest shade, w: guided-fit epsilon
     vec4 glare;         // x: strength (0 off), y: threshold scale, z: max sprite radius (px), w: frame number
     vec4 glare2;        // x: output width, y: height, z: 1/w, w: 1/h
     vec4 mb;            // x: strength (0 off), y: max length (px), z: camera-rotation blur on, w: dead zone (px)

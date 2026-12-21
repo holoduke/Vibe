@@ -556,6 +556,7 @@ void VulkanEngine::post_fx_prepare() {
     if (!P.buf) return;
     const double now = glfwGetTime();
     const float dt = P.last_t > 0.0 ? std::min(float(now - P.last_t), 0.25f) : 0.0f;
+    P.canopy = 0.f;    // filled at vegetation cull, stays clear if the pass is skipped
     // How enclosed the camera is: thirteen rays up into the hemisphere against the physics
     // world (buildings, rock, terrain - not moving bodies: the car's own roof or a crate does
     // not make it "indoors"). Weighted toward the zenith; within 30 m.
@@ -708,6 +709,9 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
                 if (std::abs(e.w) > 1e-3f * (std::abs(e.x) + std::abs(e.y)) && std::abs(e.w) > 1e-6f)
                     g.mb_foe = glm::vec4(e.x / e.w * 0.5f + 0.5f, e.y / e.w * 0.5f + 0.5f, 1.0f, 0.0f);
             }
+            // Smooth the transition at the woodline, but start a new view at its own cover.
+            const float blend = P.prev_valid && dl < 12.f ? 1.f - std::exp(-4.f * g.expo3.x) : 1.f;
+            P.adapted_canopy += (P.canopy - P.adapted_canopy) * blend;
             P.prev_eye = eye;
         }
         P.prev_valid = true;
@@ -729,6 +733,9 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
             const glm::vec3 sd(std::cos(sp) * std::sin(sy), std::sin(sp), std::cos(sp) * std::cos(sy));
             const bool day = sd.y > 0.0f && !(env_ && env_->night > 0.5f);
             g.sun_d = glm::vec4(glm::normalize(sd), day ? 1.0f : 0.0f);
+            // Preserve the indoor and night curves. The sun direction tracks the moon at night.
+            g.ltm2.z = day ? P.adapted_canopy * glm::smoothstep(.015f,.29f,sd.y)
+                         * (1.f - glm::smoothstep(.28f,.65f,P.enclosed)) : 0.f;
         }
     }
     // (the frame before read it in its compose / exposure passes: write after those)

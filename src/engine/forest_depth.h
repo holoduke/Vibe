@@ -23,8 +23,16 @@ using uint = uint32_t;
 struct Shelter {
     static constexpr float reach = 54.f;
     float local = 0.f;
+    float crowns = 0.f, leaves = 0.f;
+    // A group of trees in the distance or a lone street tree cannot put
+    // the camera in forest shade. Count nearby crowns above the eye, even
+    // between short trees where no single crown is directly overhead.
+    float shade() const {
+        return smoothstep(5.f,15.f,local) * smoothstep(.5f,4.f,crowns)
+             * (leaves / max(crowns,.001f));
+    }
     std::array<float,16> layers{};
-    void add(vec3 base, float height) {
+    void add(vec3 base, float height, float leafiness = 1.f) {
         const float d2 = base.x*base.x + base.z*base.z;
         if (d2 >= reach*reach || height <= 3.f) return;
         const float d = std::sqrt(d2);
@@ -32,6 +40,9 @@ struct Shelter {
         const float weight = smoothstep(3.f,8.f,height) * smoothstep(1.f,6.f,top)
                            * (1.f - smoothstep(3.f,10.f,base.y));
         local += weight * (1.f - smoothstep(10.f,24.f,d));
+        const float overhead = weight * (1.f - smoothstep(5.f,15.f,d));
+        crowns += overhead;
+        leaves += overhead * leafiness;
         // A trunk next to the eye changes azimuth very quickly. It can
         // indicate shelter, but is a poor predictor of a distant view.
         const float w = weight * smoothstep(3.f,10.f,d) * (1.f - smoothstep(36.f,reach,d));

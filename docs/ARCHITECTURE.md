@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Forest shade](systems/rendering.md#forest-shade) describes the daylight contrast curve under tree cover.
 - 2026-12-21. [Roadside art](systems/places.md#roadside-art) covers the seven stops, their streamed models and the shared print sheet.
 - 2026-12-21. [Distant cliffs](systems/terrain.md#distant-cliffs) covers projected rock detail, streaming ahead of the visible edge and shared distance fades.
 - 2026-12-21. [Forest memory use](systems/forest-micromaps.md#forest-memory-use) covers shared GPU lists and releasing plant meshes after baking.

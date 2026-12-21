@@ -144,6 +144,7 @@ struct VulkanEngine::PostFxState {
     bool  trk_hooked = false;                       // (the physics asks the field: post_fx_tracks sets it once)
 
     // CPU side.
+    float canopy = 0.f, adapted_canopy = 0.f;       // tree cover this frame and after eye adaptation
     float enclosed = 0.0f;                          // smoothed share of the up-rays that hit within reach
     double last_t = 0.0;
     glm::mat4 prev_rot_vp{ 1.0f };

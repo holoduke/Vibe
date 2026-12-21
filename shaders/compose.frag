@@ -1348,6 +1348,15 @@ void main() {
 
     int tm = int(pc.tone.x + 0.5) & 7;
     vec3 mapped = tone_curve(hdr, tm, pfx.d.look.x, pfx_look_L(pfx.d), pfx.d.look.y);
+    // Under trees, preserve the separation between shaded foliage and sun flecks.
+    // Back off local exposure fusion only in the low midtones of nearby surfaces.
+    float wood = 0.0;
+    if (pfx.d.ltm2.z > 0.001 && !uw) {
+        float y = dot(mapped, luma709);
+        wood = pfx.d.ltm2.z * obj_w * (1.0 - smoothstep(24.0, 76.0, obj_dist))
+             * smoothstep(0.001, 0.014, y) * (1.0 - smoothstep(0.035, 0.19, y));
+        ltm_strength *= 1.0 - 0.30 * wood;
+    }
     // Local tone mapping (exposure fusion, ltm_*.comp): the low-resolution guided fit of the
     // fused luma against this luma gives the gain for this pixel (post_fx.glsl).
     // (2026-11-30) The fit's coefficients are AVERAGED over a window before use - the guided
@@ -1386,6 +1395,8 @@ void main() {
         lab.x = max(lab.x, 0.0);
         mapped = pfx_ltm_apply(mapped, lab, ltm_strength);
     }
+    // One luminance gain for all channels, independent of the player's contrast pivot.
+    mapped *= 1.0 - 0.21 * wood;
     // Tone controls applied post-tonemap, pre-sRGB. Order: brightness
     // (linear scale) -> contrast (pivot around 0.5) -> gamma curve.
     float brightness = max(pc.sharpen_params.w, 0.001);

@@ -2,6 +2,27 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Forest shade
+
+The vegetation pass uses the [nearby tree list](../../src/engine/forest_depth.h)
+to estimate shade around the camera. It combines the density of the stand with the
+crowns above eye height within 15 m. A single tree or a distant line of trees cannot
+trigger the curve. Bare broadleaf trees contribute less in winter. Looking around
+or zooming leaves the estimate unchanged. Tree detail selection uses the original
+coverage calculation independently.
+
+The [post effects pass](../../src/engine/vk_engine/render/post_fx.cpp) smooths
+changes over a quarter of a second and resets on camera jumps of 12 m or more.
+Daylight and the existing indoor enclosure estimate scale the result in
+`ltm2.z`. The [compose shader](../../shaders/compose.frag) reduces exposure fusion
+by up to 30% and scales display-linear colour by at most 21% in the shaded
+midtones. It tapers off at both ends of the luminance range and over distances
+from 24 to 76 m. Sky and underwater pixels keep their usual treatment.
+
+Use `VIBE_LOG_VEGLOD=1` to see the raw shade estimate beside the detail coverage
+in the woods log. The estimate uses the existing tree pass and requires no
+additional ray queries or texture samples.
+
 ## High clouds and valley mist
 
 [The cloud shader](../../shaders/clouds.comp) bends bands of ice into strands at three scales. The fine strands fade as the area covered by a pixel grows toward the horizon. Integer repeats on the moving cloud grid keep the pattern continuous when its coordinates wrap. The high layer uses six noise samples per eligible pixel and takes its light from the existing sun, moon and sky model. It works independently of ground fog.

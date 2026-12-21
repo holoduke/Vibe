@@ -37,6 +37,7 @@
 #include "../../../../shaders/veg_bounds.glsl"
 #include "engine/veg_root_lod.h"
 #include "engine/forest_depth.h"
+#include "engine/vk_engine/state/post_fx.h"
 #include "crown_clusters.h"
 #include "forest_groups.h"
 #include "engine/forest_lod.h"
@@ -786,14 +787,17 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     const auto t_cover = veglod::hook_log() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     forest::Shelter shelter;
     pc.forest_cover = glm::uvec4(0);
-    if (forest_lod && veg_groups_ready_ && !veglod::hook_no_fade() && veglod::hook_force_lod() < 0) {
+    if (veg_groups_ready_) {
         const auto& local = forest::nearby(veg_boxes_,fv.eye_pos,[&](uint32_t i) { return veg_inst_cpu_[i].pos_scale; });
         for (uint32_t i : local) {
             const auto& v = veg_inst_cpu_[i];
-            const float height = veg_arch_[size_t(v.rot_arch_phase.y+.5f)].height * v.pos_scale.w;
-            shelter.add(glm::vec3(v.pos_scale)-fv.eye_pos,height * (v.rot_arch_phase.w>0.f ? v.rot_arch_phase.w : 1.f));
+            const auto& arch = veg_arch_[size_t(v.rot_arch_phase.y+.5f)];
+            const float height = arch.height * v.pos_scale.w * (v.rot_arch_phase.w>0.f ? v.rot_arch_phase.w : 1.f);
+            shelter.add(glm::vec3(v.pos_scale)-fv.eye_pos, height, arch.species == 1 ? 1.f-.8f*season_w_[3] : 1.f);
         }
-        pc.forest_cover = shelter.pack(fv.proj[1][1]);
+        if (pfx_) pfx_->canopy = shelter.shade();
+        if (forest_lod && !veglod::hook_no_fade() && veglod::hook_force_lod() < 0)
+            pc.forest_cover = shelter.pack(fv.proj[1][1]);
     }
     pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), glm::clamp(rt_.tree_impostor_px, 7.0f, 64.0f) * pc.params.z);   // .w: the size at which a tree becomes its card - in pixels of the OUTPUT, whatever the detail setting (the shader's measure carries that factor)
     // The first depth level rounds up to half resolution. With no pyramid
@@ -811,7 +815,7 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
             t_last = t_now;
             float mean = 0.f;
             for (unsigned j=0; j<16; ++j) mean += forest::forest_bin(pc.forest_cover,j)/16.f;
-            log::infof("[woods] local %.1f, mean cover %.3f, CPU %.1f us", double(shelter.local), double(mean),
+            log::infof("[woods] local %.1f, mean cover %.3f, shade %.2f, CPU %.1f us", double(shelter.local), double(mean), double(shelter.shade()),
                        std::chrono::duration<double,std::micro>(t_now-t_cover).count());
             if (was.size() != veg_count_) was.assign(veg_count_, 0xFF);
             uint32_t n_lvl[5]{}, n_blend = 0, n_fade = 0, n_change = 0;
