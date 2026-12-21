@@ -54,6 +54,7 @@ struct Inst {
     int       why = 0;                      // 0 a cut beside the road, 1 the foot of a slope, 2 beside the road, 3 a gate, 4 a cliff, 5 the test row, 6 the sea cliff, 7 a crag band, 8 in the water, 9 a river boulder (place_river_boulders), 10 the shore kit, 11 a cliff wall (rock_cliffs.cpp), 12 white sandstone (rock_sandstone.cpp)
     int       look = 0;                     // 0 the landscape's dark rock, 1 white chalk, 2 white sandstone - its colour in the bake (rock_form.glsl), 3 white sandstone by level strata (a cliff wall / scree there: rock_cliffs.cpp)
     float     reach = 1.0f;                 // its levels of detail are held this many times further out (tall pieces)
+    float     wall_far = 0.f;               // streamed wall or scree, in metres from the box
 };
 
 // The ground as it is drawn at (x, z), home coordinates.
@@ -77,8 +78,8 @@ int  shore_base();                          // -1: no shore kit
 
 // THE CLIFF WALLS (rock_cliffs.cpp): a third kit, assets/cliffs/cliffs.rockf (24 rock walls made for
 // a 65-degree slope: tools/rocks/make_formations.py --set cliffs), laid over the ground wherever it
-// is steeper than 55 degrees round the camera - in 64 m cells made within 420 m and given back
-// beyond 560 m. Each formation (why 11, tilted: Inst::tilt) lives in a SLOT; an empty slot has
+// is steeper than 55 degrees round the camera. See rock_lod.h for the 64 m cells' load and
+// release distances. Each formation (why 11, tilted: Inst::tilt) lives in a SLOT; an empty slot has
 // piece -1; a slot's generation changes whenever it is emptied or filled again.
 // THE STRUCTURE FIELD (shaders/rock_structure.glsl is its twin): at (x, z) the rock's bedding - x its
 // strike (radians), y its dip (radians, 22 - 90 degrees), z how massive the rock is (0 .. 1) - one per
@@ -89,7 +90,7 @@ int  cliff_base();                          // -1: no cliff kit
 // tan of the slope over which the cliff walls own the ground (VIBE_CLIFF_SLOPE degrees, default 55):
 // the formations (rock_formations.cpp) and the scattered rocks (world_props.cpp) keep off it.
 float cliff_steep_tan();
-// Cells are made on a worker thread, one at a time: `env_for(lo, hi)` is asked (on the main thread)
+// A worker makes up to four adjacent cells. `env_for(lo, hi)` is asked (on the main thread)
 // for an Env whose callbacks may run there, for the area lo..hi (x, z); the walls are taken into
 // slots when the worker is done. cliff_wait() waits for a cell still being made (before shutdown).
 using CliffEnvFor = std::function<Env(glm::vec2 lo, glm::vec2 hi)>;

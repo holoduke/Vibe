@@ -28,12 +28,11 @@
 //      metre or two beside it, size 0.9 then 0.7, a little more lenient about standing off), so
 //      no bare ground shows between the walls of a face.
 // Nothing stands where the caller says no (roads, buildings, the castle, the station: Env::
-// blocked), under water, or on top of a fixed formation. At most 72 pieces a cell.
-// STREAMED, OFF THE MAIN THREAD: cells whose middle is within 420 m of the camera are made one at
-// a time on a worker (nearest first; the caller gives an Env whose callbacks are safe there - the
-// keep-out's boxes copied for the cell), the result taken into SLOTS on the main thread when it is
-// ready; given back beyond 560 m. A formation keeps its slot while it lives; the engine
-// (rock_formations_gpu.cpp) draws, traces and collides with the slots as with the fixed list.
+// blocked), under water, or on top of a fixed formation.
+// Nearby cells stream first. Distant cells share one worker job and one
+// copy of the world's keep-out boxes. The main thread assigns the results
+// to stable slots until the camera is beyond their release distance.
+// The engine draws, traces and collides with the slots as with the fixed list.
 #include "engine/vk_engine/rock_formations.h"
 #include "engine/jobs.h"
 #include "engine/highway.h"
@@ -59,8 +58,7 @@ namespace vibe::rockf {
 namespace {
 
 constexpr float kCell = 64.0f, kGrid = 2.0f;
-constexpr float kLoad = 420.0f, kFree = 560.0f;
-constexpr float kHeadlandLoad = 635.0f, kHeadlandFree = 755.0f;
+constexpr float kLoad = rock_lod::wall_load(false), kHeadlandLoad = rock_lod::wall_load(true);
 constexpr float kLeanTan = 0.46630766f;                 // tan 25 degrees: the pieces' plane leans back this much (make_formations.py CLIFF_TL)
 constexpr float kNominal = 1.1344640f;                   // 65 degrees: the slope a piece is made for
 constexpr float kMaxTilt = 0.2617994f;                   // 15 degrees
@@ -81,7 +79,15 @@ std::unordered_map<uint64_t, std::vector<uint32_t>> g_cells;
 size_t g_live = 0;
 
 struct CellOut { std::vector<Inst> walls; size_t steep = 0; double ms = 0.0; int why[8] = {}; };
-struct Job { bool live = false, stale = false; int cx = 0, cz = 0; std::future<CellOut> fut; };
+struct Request { int cx, cz; };
+struct Job {
+    bool live = false, stale = false;
+    std::vector<Request> cells;
+    std::future<std::vector<CellOut>> fut;
+};
+// A cell denied slots at long range must be reconsidered as it approaches.
+std::unordered_map<uint64_t, float> g_deferred;
+glm::vec2 g_settled(1e9f);
 Job g_job;
 bool g_dropped = false;                                   // (cliff_ground_changed gave cells up: the slots changed)
 
@@ -545,13 +551,13 @@ uint32_t take_slot(const Inst& in) {
 }
 
 // The shore is a narrow line of cells. Fetch it early on the approach
-// across empty water, leaving the mountain streaming radius unchanged.
+// across empty water, beyond the normal inland streaming radius.
 bool coastal_cell(int cx, int cz) {
     const float z = (float(cz) + .5f) * kCell;
     if (z < -2440.0f || z > -1360.0f) return false;
     return std::abs((float(cx) + .5f) * kCell - sea_cliffs::line_x(z)) < 100.0f;
 }
-float release_range(int cx, int cz) { return coastal_cell(cx, cz) ? kHeadlandFree : kFree; }
+float release_range(int cx, int cz) { return rock_lod::wall_free(coastal_cell(cx, cz)); }
 
 float cell_dist(int cx, int cz, glm::vec3 eye) {
     return glm::distance(glm::vec2((float(cx) + 0.5f) * kCell, (float(cz) + 0.5f) * kCell), glm::vec2(eye.x, eye.z));
@@ -626,7 +632,9 @@ void cliff_ground_changed(float x0, float z0, float x1, float z1) {
         g_dropped = g_dropped || !it->second.empty();
         it = g_cells.erase(it);
     }
-    if (g_job.live && over(g_job.cx, g_job.cz)) g_job.stale = true;
+    g_settled = glm::vec2(1e9f);
+    if (g_job.live) for (auto c : g_job.cells)
+        if (over(c.cx, c.cz)) g_job.stale = true;
 }
 
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
@@ -635,7 +643,16 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     static const bool verbose = std::getenv("VIBE_LOG_CLIFFS") != nullptr || std::getenv("VIBE_LOG_ROCKS") != nullptr;
     bool changed = false;
     if (g_dropped) { changed = true; g_dropped = false; }
-    // given back: cells beyond kFree
+    const glm::vec2 here(eye.x, eye.z);
+    if (!g_job.live && glm::distance(here, g_settled) < 12.f) return changed;
+    for (auto it = g_deferred.begin(); it != g_deferred.end();) {
+        const int cx = int(int32_t(it->first >> 32)), cz = int(int32_t(it->first));
+        const float d = cell_dist(cx, cz, eye);
+        if (g_live + kPerCell <= kMaxSlots || d + 32.f < it->second || d > release_range(cx, cz))
+            it = g_deferred.erase(it);
+        else ++it;
+    }
+    // Return slots only beyond the visible band and streaming margin.
     for (auto it = g_cells.begin(); it != g_cells.end();) {
         const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
         if (cell_dist(cx, cz, eye) <= release_range(cx, cz)) { ++it; continue; }
@@ -647,14 +664,18 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     if (g_job.live) {
         if (g_job.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return changed;
         g_job.live = false;
-        CellOut res = g_job.fut.get();
+        auto batch = g_job.fut.get();
         const bool stale = g_job.stale; g_job.stale = false;
-        if (!stale && cell_dist(g_job.cx, g_job.cz, eye) <= release_range(g_job.cx, g_job.cz) && !g_cells.count(cell_key(g_job.cx, g_job.cz))) {
+        for (size_t j = 0; !stale && j < batch.size(); ++j) {
+            const auto [cx0, cz0] = g_job.cells[j];
+            const uint64_t key = cell_key(cx0, cz0);
+            const float d_new = cell_dist(cx0, cz0, eye);
+            if (d_new > release_range(cx0, cz0) || g_cells.count(key)) continue;
+            auto& res = batch[j];
             const auto t0 = std::chrono::steady_clock::now();
             // (slots full: the cells farther from the eye than this one give theirs up first - else a
             //  near cliff stayed bare, or half made and never made again, while far ones held the slots;
             //  a cell given up is made again when it is the nearest missing one)
-            const float d_new = cell_dist(g_job.cx, g_job.cz, eye);
             while (g_live + res.walls.size() > kMaxSlots) {
                 auto far_it = g_cells.end(); float far_d = d_new;
                 for (auto it = g_cells.begin(); it != g_cells.end(); ++it) {
@@ -664,18 +685,26 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
                 }
                 if (far_it == g_cells.end()) break;
                 for (uint32_t s : far_it->second) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
+                g_deferred[far_it->first] = far_d;
                 g_cells.erase(far_it);
                 changed = true;
             }
-            std::vector<uint32_t>& cell = g_cells[cell_key(g_job.cx, g_job.cz)];
-            for (const Inst& in : res.walls) {
-                if (g_live >= kMaxSlots) break;
+            if (g_live + res.walls.size() > kMaxSlots) {
+                g_deferred[key] = d_new;
+                continue;
+            }
+            auto& cell = g_cells[key];
+            const bool coast = coastal_cell(cx0, cz0);
+            for (Inst& in : res.walls) {
+                const glm::vec3 extent = in.hi - in.lo;
+                const float size = std::max(extent.y, .5f * std::max(extent.x, extent.z));
+                in.wall_far = rock_lod::wall_range(size, coast);
                 cell.push_back(take_slot(in));
             }
             changed = changed || !cell.empty();
             if (verbose && res.steep > 0) {
                 log::infof("[cliffs] cell (%d, %d): %zu steep samples on faces, %zu walls; made in %.2f ms on the worker, taken in %.3f ms; %zu walls stand; did not fit: buried %d, deep %d, off %d, back %d, top %d, water %d, kept out %d, formation %d",
-                           g_job.cx, g_job.cz, res.steep, cell.size(), res.ms,
+                           cx0, cz0, res.steep, cell.size(), res.ms,
                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), g_live, res.why[0], res.why[1], res.why[2], res.why[3], res.why[4], res.why[5], res.why[6], res.why[7]);
                 for (uint32_t s : cell) {             // (where each stands: a place to look from)
                     const Inst& in = g_slots[s];
@@ -686,28 +715,50 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
             }
         }
     }
-    // the next: the nearest cell within kLoad that is not there yet
+    // Give the nearby cells first use of the worker. Farther away, take
+    // adjacent missing cells in the same 128 m square in one pass.
     const int ex = int(std::floor(eye.x / kCell)), ez = int(std::floor(eye.z / kCell));
-    const bool near_coast = eye.x > 800 && eye.x < 2400 && eye.z > -3120 && eye.z < -680;
-    const int R = int(std::ceil((near_coast ? kHeadlandLoad : kLoad) / kCell)) + 1;
+    const int radius = int(std::ceil(kHeadlandLoad / kCell)) + 1;
+    auto missing = [](int x, int z) {
+        const auto key = cell_key(x, z);
+        return !g_cells.contains(key) && !g_deferred.contains(key);
+    };
     float best = 1e30f; int bx = 0, bz = 0;
-    for (int dz = -R; dz <= R; ++dz)
-        for (int dx = -R; dx <= R; ++dx) {
+    for (int dz = -radius; dz <= radius; ++dz)
+        for (int dx = -radius; dx <= radius; ++dx) {
             const int cx = ex + dx, cz = ez + dz;
             const float d = cell_dist(cx, cz, eye);
-            const bool coast = near_coast && coastal_cell(cx, cz);
-            if (d > (coast ? kHeadlandLoad : kLoad)) continue;
-            const float priority = coast ? d * .62f : d;
-            if (priority >= best || g_cells.count(cell_key(cx, cz))) continue;
-            best = priority; bx = cx; bz = cz;
+            if (d > kHeadlandLoad) continue;
+            const bool coast = coastal_cell(cx, cz);
+            if (!coast && d > kLoad) continue;
+            // Across open water, load the known line of rock before scanning
+            // hundreds of empty seabed cells. Nearby ground still wins.
+            const float score = coast && d > 240.f ? 240.f + (d - 240.f) * .22f : d;
+            if (score >= best || !missing(cx, cz)) continue;
+            best = score; bx = cx; bz = cz;
         }
-    if (best > 1e29f) return changed;
-    // (the area the cell's pieces can reach: the cell, its margin and a large piece's half width)
+    if (best > 1e29f) { g_settled = here; return changed; }
+    g_settled = glm::vec2(1e9f);
+    g_job.cells = {{bx, bz}};
+    const int side = best < 224.f ? 1 : 2;
+    const int x0 = bx & -side, z0 = bz & -side;
+    for (int z = z0; z < z0 + side; ++z)
+        for (int x = x0; x < x0 + side; ++x)
+            if ((x != bx || z != bz) && missing(x, z) &&
+                cell_dist(x, z, eye) <= rock_lod::wall_load(coastal_cell(x, z)))
+                g_job.cells.push_back({x, z});
     const float pad = float(kMargin) * kGrid + 30.0f;
-    Env env = env_for(glm::vec2(float(bx) * kCell - pad, float(bz) * kCell - pad), glm::vec2(float(bx + 1) * kCell + pad, float(bz + 1) * kCell + pad));
+    Env env = env_for(glm::vec2(float(x0) * kCell - pad, float(z0) * kCell - pad),
+                      glm::vec2(float(x0 + side) * kCell + pad, float(z0 + side) * kCell + pad));
     if (!env.ground) return changed;
-    g_job.live = true; g_job.cx = bx; g_job.cz = bz;
-    g_job.fut = std::async(std::launch::async, [env = std::move(env), bx, bz] { jobs::Background bg; return make_cell(env, bx, bz); });
+    g_job.live = true;
+    g_job.fut = std::async(std::launch::async, [env = std::move(env), cells = g_job.cells] {
+        jobs::Background bg;
+        std::vector<CellOut> batch;
+        batch.reserve(cells.size());
+        for (auto c : cells) batch.push_back(make_cell(env, c.cx, c.cz));
+        return batch;
+    });
     return changed;
 }
 

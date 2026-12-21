@@ -47,11 +47,10 @@ constexpr float kWalkAhead = 48.0f;                      // ... which are made o
 // A LEVEL'S COARSER FORMS ARE MADE BEFORE IT IS (2026-12-01). make_mesh_part hashes the level's
 // mesh and reads - the first time ever: makes - its levels of detail: 25 ms for a big rock, up
 // to 110 ms new, on the game thread, for every level that came into range: the stalls of a drive
-// along the river. A long job (jobs.h) does that part first (mesh_lod.h prepare_mesh_lods); the
-// game thread makes the level when the job is done, a frame or a few later. One at a time.
+// along the river. A single background request prepares the visible piece
+// without waiting behind unrelated long jobs during world startup.
 struct LodPrep {
-    jobs::Group job;
-    bool busy = false;
+    std::future<void> job;
     int  piece = -1, level = -1;
 };
 LodPrep g_prep;
@@ -332,10 +331,12 @@ void VulkanEngine::rockf_poll() {
     { CPU_SCOPE("+rockf-tops"); rockf_tops_poll(); }
     const glm::vec3 eye = player_.eye_position();
     const uint32_t now = uint32_t(frame_number_);
+    const float wall_pixels = .5f * float(swapchain_extent_.height) * std::abs(current_frame_view_.proj[1][1]);
     bool changed = R.force_draw;
     // At most one upload. Start preparing the best outstanding request this
     // same frame, even when the previous piece is no longer in view.
-    bool ready = g_prep.busy && !g_prep.job.busy() && R.retired.empty();
+    const bool ready = g_prep.job.valid() && R.retired.empty() &&
+        g_prep.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     int pending_piece = -1, pending_level = -1;
     float best = -1.0f;
     R.force_draw = false;
@@ -348,16 +349,13 @@ void VulkanEngine::rockf_poll() {
         // trees': object_far_, 3.8 km). VIBE_ROCK_FAR=<m> caps it (900 = as before).
         static const float far_cap = std::getenv("VIBE_ROCK_FAR") ? float(std::atof(std::getenv("VIBE_ROCK_FAR"))) : 1e9f;
         const float size = std::max(in.hi.y - in.lo.y, 0.5f * std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z));
-        // (a cliff wall - hundreds on one face, over rock-coloured ground - is drawn to 40 x its size:
-        //  a 7 m one to ~300 m, a 30 m one to ~1.2 km; rock_cliffs.cpp)
-        // Keep the small gap fillers with the rest of a sea wall at low detail.
-        // Finish fading before the streamer frees the cell at 755 / 560 m.
-        // Allow for hysteresis, the cell diagonal and the width of the wall.
-        const float wall_range = in.look == 1 ? std::clamp(size * 48.0f, 470.0f, 615.0f) : std::min(size * 40.0f, 430.0f);
-        const float far2 = std::min(std::min(std::min(std::max(900.0f * in.reach, size * 130.0f), in.why == 11 ? wall_range : 1e9f), object_far_ - 150.0f), far_cap);
+        const bool wall = in.wall_far > 0.f;
+        const float reach = wall ? rock_lod::wall_detail(in.reach, size, wall_pixels) : in.reach;
+        const float range = wall ? in.wall_far : std::max(900.0f * in.reach, size * 130.0f);
+        const float far2 = std::min({range, object_far_ - 150.0f, far_cap});
         auto& state = R.lod[i];
         auto& levels = R.kit[size_t(in.piece)];
-        const int want = rock_lod::select(state.level, d, in.reach, far2);
+        const int want = rock_lod::select(state.level, d, reach, far2);
         if (want >= 0 && !levels[want].made) {
             if (ready && g_prep.piece == in.piece && g_prep.level == want) {
                 CPU_SCOPE("+rockf-make");
@@ -366,7 +364,7 @@ void VulkanEngine::rockf_poll() {
                 one.push_back(make_mesh_part(lm));
                 build_mesh_part_blas(one);
                 levels[want] = { one[0], true, now, uint32_t(lm.idx.size() / 3) };
-            } else if (ready || !g_prep.busy) {
+            } else if (ready || !g_prep.job.valid()) {
                 const float rank = rock_lod::priority(size, d, state.level < 0);
                 if (rank > best) { best = rank; pending_piece = in.piece; pending_level = want; }
             }
@@ -378,14 +376,17 @@ void VulkanEngine::rockf_poll() {
         if (state.previous >= 0) levels[state.previous].last_used = now;
         // (far formations are drawn but not traced: shadows and bounce light only within 1.2 km)
         if (R.traced.size() != I.size()) R.traced.assign(I.size(), 1);
-        const uint8_t tr = d < 1200.0f ? 1 : (d > 1320.0f ? 0 : R.traced[i]);
+        // Keep the new outer band out of the ray scene. Terrain still casts there.
+        const float trace = wall ? std::min(.75f * range, in.look == 1 ? 615.f : 430.f) : 1200.f;
+        const uint8_t tr = d < trace ? 1 : (d > trace * 1.1f ? 0 : R.traced[i]);
         if (tr != R.traced[i]) { R.traced[i] = tr; changed = true; }
     }
-    if (ready) g_prep.busy = false;
+    if (ready) g_prep.job.get();
     if (pending_piece >= 0) {
-        g_prep.busy = true; g_prep.piece = pending_piece; g_prep.level = pending_level;
+        g_prep.piece = pending_piece; g_prep.level = pending_level;
         const auto* pm = &rockf::kit()[size_t(pending_piece)].lod[pending_level];
-        jobs::run_long(g_prep.job, [pm] {
+        g_prep.job = std::async(std::launch::async, [pm] {
+            jobs::Background bg(jobs::Background::Nearby);
             static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
             if (!no_lod && !pm->sway && pm->tex_albedo != -3)
                 prepare_mesh_lods(reinterpret_cast<const Vertex*>(pm->verts.data()), pm->verts.size(), pm->idx.data(), pm->idx.size());
@@ -428,6 +429,7 @@ void VulkanEngine::rockf_poll() {
                 g.xf_prev = g.xf;
                 g.bmin = in.lo; g.bmax = in.hi;
                 g.rock_piece = in.piece;
+                if (in.wall_far > 0.f) g.show_m = in.wall_far;
                 if (direction < 0 || !R.traced[i]) g.blas_addr = 0;
                 else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(level) + 1u)) * 1099511628211ull;
                 if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)
@@ -695,7 +697,7 @@ const std::vector<const tricol::Mesh*>& VulkanEngine::rockf_walk_meshes() const 
 }
 
 void VulkanEngine::rockf_destroy() {
-    jobs::wait(g_prep.job);
+    if (g_prep.job.valid()) g_prep.job.get();
     rockf::cliff_wait();                                     // (a cell still being made on the worker reads the engine's ground)
     rockf::sand_wait();
     if (!rockf_) return;

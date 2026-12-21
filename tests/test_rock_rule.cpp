@@ -3,6 +3,7 @@
 
 #include "engine/rock_rule.h"
 #include "engine/rock_lod.h"
+#include "../shaders/part_coverage.glsl"
 #include "engine/slab_beds.h"
 
 #include <algorithm>
@@ -36,6 +37,57 @@ TEST_CASE("rock levels hold their silhouette across both sides of each threshold
     CHECK(select(1, 200.f, 1.f, 900.f) == 2);
     CHECK(select(2, 54.f, .35f, 900.f) == 1);
     CHECK(select(1, 18.f, .35f, 900.f) == 0);
+}
+
+TEST_CASE("cliff silhouettes arrive inside their stream radius and keep detail when zoomed", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    for (bool coast : {false,true}) {
+        const float range = wall_range(26.f, coast);
+        CHECK(range == (coast ? 1120.f : 820.f));
+        CHECK(wall_range(7.f, coast) > (coast ? 615.f : 430.f));
+        CHECK(wall_range(1.f, coast) < 150.f);
+        CHECK(range + 100.f < wall_load(coast));
+        CHECK(range * 1.08f + 100.f < wall_free(coast));
+        CHECK(select(-1, range - 1.f, .4f, range) == 2);
+        CHECK(select(2, range * 1.04f, .4f, range) == 2);
+        CHECK(select(2, range * 1.09f, .4f, range) == -1);
+        CHECK(wall_hide(range * .75f, range) == 0.f);
+        CHECK(wall_hide(range, range) == 1.f);
+        float previous = 0.f;
+        for (int d = 0; d <= int(range); ++d) {
+            const float hide = wall_hide(float(d), range);
+            REQUIRE(hide >= previous);
+            REQUIRE(hide - previous < .01f);
+            previous = hide;
+        }
+    }
+    const float normal = wall_detail(.35f, 16.f, 500.f);
+    const float zoomed = wall_detail(.35f, 16.f, 1400.f);
+    CHECK(select(-1, 100.f, normal, 820.f) == 2);
+    CHECK(select(-1, 100.f, zoomed, 820.f) == 1);
+    CHECK(wall_detail(.35f, 16.f, 10000.f) == .7f);
+    CHECK(wall_detail(.35f, 16.f, 0.f) == .35f);
+}
+
+TEST_CASE("the distance fade clips both rock levels to one silhouette without gaps", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    for (int step = 0; step <= 16; ++step) {
+        const float hide = float(step) / 16.f;
+        for (int frame = 1; frame <= 12; ++frame) {
+            const float blend = float(frame) / 13.f;
+            int visible = 0;
+            for (int pixel = 0; pixel < 256; ++pixel) {
+                const float noise = float(pixel) / 256.f;
+                const bool incoming = !part_coverage_drop(noise, blend, hide, false);
+                const bool outgoing = !part_coverage_drop(noise, -blend, hide, false);
+                REQUIRE(outgoing == !part_coverage_drop(noise, blend, hide, true));
+                REQUIRE_FALSE((incoming && outgoing));
+                REQUIRE((incoming || outgoing) == !part_coverage_drop(noise, 0.f, hide, false));
+                visible += incoming + outgoing;
+            }
+            CHECK(visible == 256 - step * 16);
+        }
+    }
 }
 
 TEST_CASE("a rock can borrow a resident level and finish a fade before reversing", "[rock_rule]") {

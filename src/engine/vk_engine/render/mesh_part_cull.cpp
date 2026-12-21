@@ -56,6 +56,7 @@
 #include "engine/vk_engine/state/rel_view.h"
 #include "engine/vk_engine/state/mesh_part_cull.h"
 #include "engine/vk_engine/part_lod.h"
+#include "engine/rock_lod.h"
 #include "engine/vk_engine/state/static_clusters.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_pipelines.h"
@@ -586,6 +587,10 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
                 mesh_part_consts(gp, k);
                 I.color = k[0]; I.emissive = k[1]; I.tex_params = k[2]; I.grass_params = k[3];
                 I.lod_fade = glm::vec4(0.0f);
+                if (fade_on && g.rock_piece >= 0 && g.show_m > 0.f) {
+                    const float distance = glm::distance(fv.eye_pos, glm::clamp(fv.eye_pos, g.bmin, g.bmax));
+                    I.lod_fade.y = rock_lod::wall_hide(distance, g.show_m);
+                }
                 I.verts = glm::uvec4(uint32_t(entry->vaddr & 0xFFFFFFFFull), uint32_t(entry->vaddr >> 32), 0u, 0u);
                 if (fade_on && g.plot_direction && frame_number_-g.plot_start<CastleMeshGpu::kPlotFrames) {
                     // Authored levels have different buffers. They share the

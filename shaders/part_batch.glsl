@@ -15,7 +15,7 @@ struct PartInst {                 // = PartCullState::PartInst (mesh_part_cull.h
     vec4 emissive;
     vec4 tex_params;
     vec4 grass_params;
-    vec4 lod_fade;                // .x the cross-fade between two levels, 0..1 (0: none) - part_lod_dither_drop
+    vec4 lod_fade;                // .x level transition, .y distance fade for both levels (0: none)
     uvec4 verts;                  // .xy the device address of the part's own vertex buffer (part_batch_vertex)
 };
 
@@ -25,13 +25,13 @@ struct PartInst {                 // = PartCullState::PartInst (mesh_part_cull.h
 // slot; the old one's has kPartOldLevelBit set in its instance index.
 const uint kPartOldLevelBit = 0x40000u;
 const uint kPartSlotMask = 0x3FFFFu;
-float g_part_lod_fade = 0.0;
+#include "part_coverage.glsl"
+vec2 g_part_lod_fade = vec2(0.0);
 uvec2 g_part_verts;               // (part_batch_vertex: the part's own vertex buffer)
 bool part_lod_dither_drop(uint inst, vec2 frag) {
-    if (g_part_lod_fade == 0.0) return false;
+    if (g_part_lod_fade == vec2(0.0)) return false;
     const float n = fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));     // interleaved gradient noise
-    if (g_part_lod_fade < 0.0) return n < -g_part_lod_fade;
-    return (inst & kPartOldLevelBit) != 0u ? n < g_part_lod_fade : n >= g_part_lod_fade;
+    return part_coverage_drop(n, g_part_lod_fade.x, g_part_lod_fade.y, (inst & kPartOldLevelBit) != 0u);
 }
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer PartInstBuf { PartInst d[]; };
 
@@ -57,7 +57,7 @@ PartPC pc;
 
 void part_batch_load(uint slot) {
     PartInst I = PartInstBuf(pcb.inst_addr.xy).d[slot & kPartSlotMask];
-    g_part_lod_fade = I.lod_fade.x;
+    g_part_lod_fade = I.lod_fade.xy;
     g_part_verts = I.verts.xy;
     pc.model = I.model;
     // (vp x identity is exact: the "model = identity" path of cube.vert keeps its precision)

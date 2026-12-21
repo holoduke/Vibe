@@ -12,6 +12,28 @@ inline float wall_reach(float span) {
     return std::clamp(.17f + .007f * span, .21f, .46f);
 }
 
+// Stream before the silhouette arrives. The cell centre can be farther
+// from the eye than the nearest point of a tilted wall.
+constexpr float wall_load(bool coast) { return coast ? 1280.f : 980.f; }
+constexpr float wall_free(bool coast) { return wall_load(coast) + 160.f; }
+inline float wall_range(float size, bool coast) {
+    const float limit = wall_load(coast) - 160.f;
+    // Keep infill with the face, but let small loose stones end much sooner.
+    return (std::min)(size * 130.f, std::clamp(size * 94.f, coast ? 740.f : 420.f, limit));
+}
+
+// Match mesh detail to projected size while bounding the extra work of
+// narrow fields of view. Keep the authored near distances as a floor.
+inline float wall_detail(float reach, float size, float pixels_per_metre_at_one) {
+    return std::clamp(size * pixels_per_metre_at_one / 20000.f, reach, reach * 2.f);
+}
+
+inline float wall_hide(float distance, float limit) {
+    if (limit <= 0.f) return 0.f;
+    const float t = std::clamp((distance - .78f * limit) / (.22f * limit), 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
 inline bool adds_face(size_t newly_covered, size_t footprint) {
     return newly_covered > 0 && newly_covered * 3 >= footprint;
 }
