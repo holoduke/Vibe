@@ -9,6 +9,7 @@
 
 #include "engine/clipmap_scroll.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/scree.h"
 #include "engine/shadow_map_format.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sun_shadow.h"
@@ -539,6 +540,12 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
                 push_shadow(dr.model);
                 vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
             }
+            if (scree_) scree_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) {
+                const glm::vec3 centre(r.model[3]);
+                rect_of(centre - 1.f, centre + 1.f);
+                push_shadow(r.model);
+                vkCmdDrawIndexed(cmd, n, 1, 0, 0, 0);
+            });
             // Castle gate panels — cast shadow with the same hinge-rotated model
             // matrix the colour pass uses. Without this, a closed door let
             // sunlight straight through the entrance and the courtyard read as

@@ -1,4 +1,6 @@
 #include "engine/volcano.h"
+#include "engine/bruna_fall.h"
+#include "engine/physics_world.h"
 #include "engine/world_places.h"
 #include <sstream>
 #include "engine/bruna_trees.h"
@@ -11,6 +13,100 @@
 #include <cmath>
 
 using namespace vibe;
+
+TEST_CASE("Bruna rockfalls start in groups on exposed slopes above the pass", "[volcano][rockfall]") {
+    using namespace volcano::fall;
+    Sequence sequence;
+    CHECK_FALSE(nearby({0,22,0}));
+    CHECK_FALSE(nearby({volcano::x,3000,volcano::z}));
+    CHECK(sequence.choose({0,22,0},{1,0},0).count == 0);
+    const auto& road = volcano::route();
+    int trials = 0, events = 0;
+    for (size_t i=0; i+1<road.size(); i+=11) {
+        const auto eye = road[i] + glm::vec3(0,1.6f,0);
+        if (eye.y < 720.f) continue;
+        const auto d = road[i+1]-eye;
+        const auto f = sequence.choose(eye,glm::normalize(glm::vec2(d.x,d.z)),12.f);
+        ++trials;
+        if (!f.count) continue;
+        ++events;
+        CAPTURE(i);
+        REQUIRE(f.count >= 3);
+        REQUIRE(f.count <= capacity);
+        CHECK(f.stones[0].delay == 0.f);
+        for (int j=0; j<f.count; ++j) {
+            const auto& s = f.stones[j];
+            const auto p = s.centre;
+            REQUIRE(f.inside(p));
+            const auto ground = volcano::sample(p.x,p.z);
+            CHECK(ground.road > 8.f);
+            CHECK(ground.weight == 1.f);
+            CHECK(s.mass() > 8.f);
+            CHECK(s.mass() < 215.f);
+            CHECK(s.kind >= 0);
+            CHECK(s.kind < 4);
+            CHECK(glm::distance(p,eye) > 18.f);
+            if (j) CHECK(s.delay > f.stones[j-1].delay + .2f);
+        }
+        std::array<float,grid*grid> h;
+        REQUIRE(heights(f.middle,h.data()));
+        CHECK(h[0] == land(f.middle-half).height);
+        CHECK(h[grid] == land(f.middle-half+glm::vec2(0,cell)).height);
+    }
+    REQUIRE(trials > 12);
+    CHECK(events > trials/2);
+}
+
+TEST_CASE("Bruna loose stone tumbles, rebounds and sleeps on a debris ground patch", "[volcano][rockfall][physics]") {
+    PhysicsWorld world;
+    const auto initial = world.body_count();
+    constexpr int n = 32;
+    std::array<float,n*n> heights{};
+    heights.fill(1500.f);
+    const auto ground = world.add_ground_patch(heights.data(),n,{-3016,3484},1.f);
+    REQUIRE(ground != 0);
+    const glm::vec3 start(-3000,1504,3500);
+    const glm::quat rotation(1,0,0,0);
+    std::vector<glm::vec3> points;
+    for (float x : {-.31f,.29f}) for (float z : {-.25f,.25f}) {
+        points.emplace_back(x,-.2f,z);
+        points.emplace_back(.7f*x,.25f,.8f*z);
+    }
+    const auto id = world.add_debris_hull(points,start,rotation,74.f,{1,0,0},{0,1,-2});
+    REQUIRE(id != 0);
+    const auto handle = world.handle_of(id);
+    glm::mat4 pose;
+    float fall = 0, rebound = 0;
+    for (int i=0; i<1200; ++i) {
+        world.step(1.f/120.f);
+        const auto v = world.get_linear_velocity_h(handle);
+        fall = std::min(fall,v.y);
+        rebound = std::max(rebound,v.y);
+        REQUIRE(world.get_body_world_matrix_h(handle,pose));
+        REQUIRE(pose[3].y > 1499.99f);
+        if (i==48) CHECK(std::abs(pose[0].y) > .3f);
+        if (!world.is_body_active_h(handle)) break;
+    }
+    CHECK(fall < -7.f);
+    CHECK(rebound > .5f);
+    CHECK(rebound < -fall);
+    CHECK_FALSE(world.is_body_active_h(handle));
+    CHECK(pose[3].y < 1500.5f);
+    world.remove_body(id);
+    world.remove_body(ground);
+    CHECK(world.body_count() == initial);
+}
+
+TEST_CASE("Bruna stones glance off a walker without pulling a departing stone back", "[volcano][rockfall]") {
+    using volcano::fall::deflect;
+    const glm::vec3 offset(.4f,-.5f,0), incoming(-6,0,3);
+    const auto v = incoming + deflect(offset,incoming,.23f);
+    CHECK(v.x > 0.f);
+    CHECK(v.x < 2.f);
+    CHECK(v.z == incoming.z);
+    CHECK(glm::length(deflect(offset,v,.23f)) == 0.f);
+    CHECK(glm::length(deflect({0,1.3f,0},{0,-5,0},.2f)) == 0.f);
+}
 
 TEST_CASE("Bruna: the liquid surface drains through the notch and stays between its banks", "[volcano]") {
     using namespace volcano;

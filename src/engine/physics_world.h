@@ -280,6 +280,9 @@ public:
     // moving. And a static height field of n x n heights (rows along z) from `origin`, `cell` apart: the ground under
     // such a piece where the physics has none (beyond the home tile). Both are removed with remove_body.
     uint32_t add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass, glm::vec3 linvel, glm::vec3 angvel);
+    // Loose stone. Points in the rendered model's local frame, in metres.
+    uint32_t add_debris_hull(const std::vector<glm::vec3>& points, glm::vec3 pos, glm::quat rot,
+                             float mass, glm::vec3 linvel, glm::vec3 angvel);
     uint32_t add_ground_patch(const float* heights, int n, glm::vec2 origin, float cell);
     // THE TYRE WALLS (2026-12-05; engine/tyre_wall.h, vk_engine/places/tyre_walls.cpp): a stack of n tyres (n = 1:
     // one) as one rubber body - n cylinders of radius r and half height hh one over another along its own y, its

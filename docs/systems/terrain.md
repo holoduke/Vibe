@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Mount Bruna rockfalls
+
+The [rockfall selector](../../src/engine/bruna_fall.h) looks for an exposed ledge above 500 m, away from the vent, pavement and parking apron. On foot it samples the slopes ahead of the walker. While driving it follows the car's velocity and favours banks above the road. It first checks after seven seconds at altitude, then leaves 39 to 75 seconds between falls. A failed search retries after three seconds.
+
+Each fall releases three to five stones in succession. A prop already occupying a launch point prevents that stone from spawning. [Scree streaming](../../src/engine/vk_engine/nature/scree_stream.cpp) reuses the angular meshes for drawing, motion vectors and shadows. The same vertices form the Jolt convex hulls. Each body has its own mass, spin and initial speed. A sudden change in velocity triggers spatial sound, dust and grit.
+
+Bruna lies beyond the home heightfield. One 104 by 104 patch samples the surveyed ground at 1.5 m intervals. The debris layer keeps the patch out of the car's wheel queries. Stones retire before reaching its edge. The patch retires with the last stone, after 24 seconds, on leaving the home region or when the observer moves more than 190 m away.
+
+The `[rockfall]` tests exercise source selection along the pass, a rigid body bouncing and sleeping on a patch, and deflection by a walker. `VIBE_LOG_ROCKS=1` logs the source, terrain preparation time and strong contacts. A 423 m drive through stations 3378 to 3432 on the 2,000 m survey took the car past three falling stones. The patch took 0.40 ms to prepare and cleared after 18.94 seconds.
+
 ## Mount Bruna
 
 The home island's southwest volcano is centred at x −3064.635, z 2984.268. Its highest rim is 1,000 m above the 20.9 m water datum. An offset vent, broken inner walls and a collapsed western flank surround the crater floor. Hot seams animate before atmospheric scattering. A wind-blown column and short arcs of incandescent ejecta use the existing effects pass. These are visual effects.

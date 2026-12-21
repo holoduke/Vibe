@@ -7,6 +7,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/scree.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/upscale_inputs.h"
 #include "engine/vk_engine/prim_stats.h"
@@ -554,14 +555,14 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
     vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
     vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
 
-    auto push_depth = [&](const glm::mat4& model) {
+    auto push_depth = [&](const glm::mat4& model, uint32_t indices = 0) {
         PushConstants pc{};
         pc.mvp = vp * model;
         pc.model = model;
         vkCmdPushConstants(cmd, pipeline_layout_,
                            kPushConstantStages,
                            0, sizeof(PushConstants), &pc);
-        vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
+        vkCmdDrawIndexed(cmd, indices ? indices : cube_mesh_.index_count, 1, 0, 0, 0);
     };
 
     // Skip SPOM brushes in the depth pre-pass. Their cube.frag color
@@ -647,6 +648,7 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
         // rebuild_dyn_render_cache (was per-draw glm::scale here).
         push_depth(dr.model);
     }
+    if (scree_) scree_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) { push_depth(r.model, n); });
     gunfx_bits([&](const glm::mat4& m, const glm::mat4&, glm::vec4) { push_depth(m); });      // (spent casings, dropped magazines: player/gun_fx.cpp)
     // Terrain: quadtree CLOD, single instanced draw. The pre-pass and
     // colour pass share terrain.vert + the same instance list + the same
@@ -773,7 +775,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
                           const glm::vec4& color,
                           const glm::vec3& emissive, bool full_emissive,
                           int tex_albedo, int tex_normal, float uv_scale,
-                          bool object_space, int face_mask = -1) {
+                          bool object_space, int face_mask = -1, uint32_t indices = 0) {
         PushConstants pc{};
         // Static brushes: .z = exposed-face bitmask, .w = 1 -> cube.frag box
         // relief (real depth at exposed edges, flat at brush-brush seams).
@@ -794,7 +796,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
         vkCmdPushConstants(cmd, pipeline_layout_,
                            kPushConstantStages,
                            0, sizeof(PushConstants), &pc);
-        vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
+        vkCmdDrawIndexed(cmd, indices ? indices : cube_mesh_.index_count, 1, 0, 0, 0);
     };
 
     // The small plants: stones, scree, flowers and ferns, the GPU-placed grass. A lambda because they are drawn
@@ -1439,6 +1441,10 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     }
     gunfx_bits([&](const glm::mat4& m, const glm::mat4& pm, glm::vec4 c) { draw_brush(m, pm, c, glm::vec3(0.0f), false, -1, -1, 1.0f, false); });      // (spent casings, dropped magazines: player/gun_fx.cpp)
 
+    if (scree_) scree_->draw_fall(cmd, cube_mesh_, [&](const auto& r, uint32_t n) {
+        const glm::vec4 basalt = tex_on ? glm::vec4(.76f,.68f,.63f,1) : glm::vec4(.14f,.12f,.11f,1);
+        draw_brush(r.model, r.previous, basalt, glm::vec3(0), false, kTexRock, kTexRock, .7f, true, -1, n);
+    });
     draw_weapon_stands(cmd, vp);
     prof_mark(cmd, "w_brushes_dyn");
     CPU_LAP(rw_lap, "+rw-ssdm-veg-dyn");
