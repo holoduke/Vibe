@@ -1466,6 +1466,34 @@ The map and radar read active jobs from the same crew snapshots as the vehicles.
 
 In `src/npc/works.cpp`, the convoy waits at stop lines and leaves the lead tipper room to turn. Drivers check the gap between yielding cars with the same swept outlines used for overtaking. On highways the tipper moves toward the centre line before easing back toward its stop. A vehicle returning to base can use the gap between stationary cars. After four seconds behind a stopped car the returning tipper can ask for space until traffic moves. This does not allow overtaking in the opposing lane. When the crew leaves, the roller gives the pickup up to eighteen seconds to finish turning. After twelve seconds at a standstill on the final approach, a driver within twelve metres of the assigned parking spot can stop there. The crew plans the next manoeuvre from the actual position. If the pickup has already parked in front of the roller, the roller can wait behind it and begin its first pass from there. The red light, occupied parking spot and two queues are covered by the `[works][pass]` cases in `tests/test_works.cpp`.
 
+## Active roadworks
+
+The repair team's tipper triggers advance warnings as it comes within 90 m of the job.
+While the crew sets up and the tipper turns, the boards show STOP. Traffic approaching
+from either end brakes to leave room for the truck. Drivers already inside can clear
+the site. For holes under 3 m in radius the STOP panels disappear as the tipper
+starts reversing. On larger repairs the roller needs both lanes, so the panels
+stay up until its last pass. The 30 km/h limit stays up until the crew has
+collected the cones and boarded the pickup.
+
+- `npc/works.cpp` uses the incoming lane to place the first five cones. The taper
+  shortens near a sharp turn. The tipper stays on its side of the road unless the
+  vehicle sweep finds room to pass a queue. The crew leaves a late roller time to
+  get past the taper before setting those cones down. The pickup follows the
+  tipper into the final junction. On the way home, vehicles leave room in
+  the depot aisle for the one ahead to reverse into its bay.
+- `npc/vehicle_space.cpp` holds one temporary restriction per team. Traffic, commuters
+  and quarry lorries use the lowest applicable speed. The approach check compares
+  direction, distance across the road and height along the grade. The player retains
+  throttle control. The zone exists only in the simulation and is rebuilt from the job.
+- `engine/vk_engine/people/works_board.h` generates the signs and amber lenses.
+  `works_world.cpp` uses the replicated crew phase for the signs and the deployed
+  cone mask for lights. The lamps pulse from the outside of each approach inward.
+- `tests/test_works.cpp` exercises both directions, stacked roads, overlapping jobs,
+  turning space, the bend before the repair and the lifetime of the restriction.
+  For a live check near the depot use `VIBE_TEST_CRATER=400,1481.5,2100,0.9`
+  with `VIBE_LOG_WORKS=1` and `VIBE_WORKS_SHOTS=build/trshot/works`.
+
 ## The road works: the depot, the repair teams (2026-12-04)
 
 The owner: "a hole in the road gets a repair team - a dump truck with sand, a road roller, construction workers; a construction yard with an office near the big highway intersection from which the teams are dispatched; on the central behaviour system; server-side compatible later."
