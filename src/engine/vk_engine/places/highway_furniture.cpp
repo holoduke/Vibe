@@ -20,6 +20,7 @@
 #include "engine/terrain.h"
 #include "engine/globe.h"
 #include "engine/road_signs.h"
+#include "engine/volcano.h"
 #include "engine/vk_engine/sign_kit.h"
 #include "engine/world_places.h"
 #include "engine/prop_break.h"
@@ -372,6 +373,10 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
         if (r.oneway == 0 && highway::line_is_ramp(l)) { r.name = "ramp"; r.oneway = 1; }
         in.roads.push_back(std::move(r));
     }
+    // Bruna Pass is part of the ground, outside the traffic graph. Its
+    // full centreline gives the junction arrows and distances up the bends.
+    if (const auto& pass = volcano::route(); pass.size() >= 2)
+        in.roads.push_back({"bruna_pass", pass, volcano::half_width / highway::kPaved});
     in.place = [](std::string_view id, glm::vec2& at) {
         const places::Place* p = places::home().find(id);
         if (!p) return false;
@@ -397,6 +402,24 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
     in.land = [wl](float x, float z) { return world_ground_height_natural(x, z, wl, 9); };
     for (const highway::Junction& jn : highway::junctions()) if (jn.on && jn.kind == highway::Junction::kMouth) in.keep_clear.push_back(glm::vec3(jn.j.x + jn.w.x * 14.0f, jn.j.y + jn.w.y * 14.0f, 20.0f));
     in.keep_clear.push_back(glm::vec3(kStationX + 42.7f, kStationZ, 24.0f));           // (the service station's way in: terrain.h)
+    auto ground_sign = [&](const road_signs::Sign& s, SignRec& q) {
+        q.L = sign_kit::layout(s);
+        const glm::vec3 right(s.face.y, 0.0f, -s.face.x);
+        float g[2]; float gmax = -1e9f, gmin = 1e9f;
+        for (int i = 0; i < q.L.posts; ++i) { const glm::vec3 p = s.foot + right * q.L.post_x[i]; g[i] = drawn(p.x, p.z); gmax = std::max(gmax, g[i]); gmin = std::min(gmin, g[i]); }
+        // (the board is measured from the road's surface beside it; on a bank up to a metre high it stands on the bank;
+        //  where the ground is a wall or a drop there, no sign)
+        float base = s.road >= 0 ? s.foot.y - 0.2f : gmax;
+        if (gmax > base + 1.0f || gmin < base - 3.5f || gmin < wl + 0.2f) return false;
+        base = std::max(base, gmax);
+        q.o = glm::vec3(s.foot.x, base, s.foot.z);
+        for (int i = 0; i < q.L.posts; ++i) q.ground[i] = base - g[i];
+        return true;
+    };
+    in.supports_board = [&](const road_signs::Sign& s) {
+        SignRec trial;
+        return ground_sign(s, trial);
+    };
     std::string lg;
     std::vector<road_signs::Sign> all = road_signs::generate(R, in, &lg);
     static const bool verbose = std::getenv("VIBE_LOG_SIGNS") != nullptr;
@@ -408,17 +431,12 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
             for (const StopSign& o : g_signs) have = have || glm::distance(glm::vec2(o.base.x, o.base.z), glm::vec2(s.foot.x, s.foot.z)) < 16.0f;
             if (have) continue;
         }
-        SignRec q; q.L = sign_kit::layout(s);
-        const glm::vec3 right(s.face.y, 0.0f, -s.face.x);
-        float g[2]; float gmax = -1e9f, gmin = 1e9f;
-        for (int i = 0; i < q.L.posts; ++i) { const glm::vec3 p = s.foot + right * q.L.post_x[i]; g[i] = drawn(p.x, p.z); gmax = std::max(gmax, g[i]); gmin = std::min(gmin, g[i]); }
-        // (the board is measured from the road's surface beside it; on a bank up to a metre high it stands on the bank;
-        //  where the ground is a wall or a drop there, no sign)
-        float base = s.road >= 0 ? s.foot.y - 0.2f : gmax;
-        if (gmax > base + 1.0f || gmin < base - 3.5f || gmin < wl + 0.2f) { ++in_ground; if (verbose) log::infof("[signs] left out (the ground at its foot: %.1f .. %.1f m, the road %.1f): %s at (%.0f, %.0f)", double(gmin), double(gmax), double(s.foot.y), road_signs::kind_name(s.kind), double(s.foot.x), double(s.foot.z)); continue; }
-        base = std::max(base, gmax);
-        q.o = glm::vec3(s.foot.x, base, s.foot.z);
-        for (int i = 0; i < q.L.posts; ++i) q.ground[i] = base - g[i];
+        SignRec q;
+        if (!ground_sign(s,q)) {
+            ++in_ground;
+            if (verbose) log::infof("[signs] left out on steep or wet ground: %s at (%.0f, %.0f)", road_signs::kind_name(s.kind), double(s.foot.x), double(s.foot.z));
+            continue;
+        }
         q.s = std::move(s);
         g_rs.push_back(std::move(q));
     }

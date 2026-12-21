@@ -62,6 +62,30 @@ weapon info on the right - not sure why you want to show that."
 - **Pictures**: `build/trshot/hud_b_*.png` (before) and `hud_a_*.png` (after): on foot at the dirt track, a purchase at
   the caravan (`VIBE_TEST_SPOT_BUY`), the race (`VIBE_TEST_RACE=run`), the full map (`VIBE_TEST_MAP=4`).
 
+## Island destinations and road signs
+
+The [map and radar](../../src/engine/vk_engine/ui/ui_map.cpp) use the [place list](../../src/game/world_map.h)
+for Northbank Circuit, West Court Sports, the fire station, Port Shoreside, Gannet Rock, Gull's Eye Range,
+Kestrel Court, Westvale Recycling and the tow yard. The race loop and pit lane come from
+`northbank.track`. Mount Bruna marks the crater. The upper turnaround is the travel destination
+at the end of the road. Bruna Pass and the lookout car park remain visible on the island overview.
+Labels try either side of a pin and small shifts around neighbouring icons before being hidden.
+
+[Road furniture](../../src/engine/vk_engine/places/highway_furniture.cpp) passes Bruna's surveyed
+centreline to the [sign generator](../../src/engine/road_signs.h). Traffic routes stay unchanged.
+The west ring turn shows 23 km to the lookout and 25 km to Mount Bruna. The last stretch to the
+turnaround is about 1.7 km. [Home's sign rules](../../assets/world/home.signs) set a 40 km/h limit,
+bend advisories, parking notices on each approach and a warning before the road ends.
+On the descent, the boards give the distance to the Coast Road junction.
+`repeat 5000` puts distance boards along the pass in both directions. The first is the usual
+confirmation distance from each end. Boards must have ground under both posts, so their final
+positions and the distances printed on them can shift. Repeated boards can shift by up to
+one fifth of their interval, capped at 1 km. A fingerpost lists at most four nearby
+destinations. Advance boards can carry more.
+
+Use `VIBE_TEST_MAP=14.5,0,180` for the island and `VIBE_TEST_MAP=4.8,1460,3100` for the
+southern junctions. `VIBE_LOG_SIGNS=1` lists the final positions and board text.
+
 ## The map: a minimap and the full map on M (2026-12-07)
 
 The owner: "add a minimap. also an interactive map with M. make that really nice. with panning, zooming and POIs."

@@ -39,6 +39,8 @@
 #include "engine/globe.h"
 #include "engine/highway.h"
 #include "engine/volcano.h"
+#include "engine/resource.h"
+#include "engine/race_track.h"
 #include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/net/net.h"
@@ -203,35 +205,40 @@ void gather(MapState& M, float sea) {
         highway::track_lines(loop, access);
         const int n = highway::line_count();
         const int all = std::max({ n, loop + 1, access + 1, highway::track_pit_line() + 1 });      // (and the pit lane)
-        for (int li = 0; li < all; ++li) {
-            const auto& P = highway::line_points(li);
-            if (P.size() < 2) continue;
-            MapRoad r;
-            const float k = highway::line_width(li);
-            r.cls = wm::road_class(k, highway::line_is_ramp(li), li == loop || li == access || li == highway::track_pit_line());
-            r.width_m = 2.0f * highway::kPaved * k;
-            r.p.reserve(P.size());
+        auto route = [&](const std::vector<glm::vec3>& points, wm::RoadClass cls, float width) {
+            if (points.size() < 2) return;
+            MapRoad road;
+            road.cls = cls;
+            road.width_m = width;
+            road.p.reserve(points.size());
             glm::vec2 lo(1e9f), hi(-1e9f);
-            for (const glm::vec3& q : P) { const glm::vec2 v(q.x, q.z); r.p.push_back(v); lo = glm::min(lo, v); hi = glm::max(hi, v); }
-            r.box = glm::vec4(lo, hi);
-            extent.push_back(lo); extent.push_back(hi);
-            M.roads.push_back(std::move(r));
-        }
-        // The summit pass is cut into the height grid. Its surveyed centreline
-        // belongs on both maps, but it is not a through route for traffic.
-        if (const auto& points = volcano::route(); points.size() >= 2) {
-            MapRoad pass;
-            pass.cls = wm::RoadClass::Lane;
-            pass.width_m = 2.f*volcano::half_width;
-            glm::vec2 lo(1e9f), hi(-1e9f);
-            for (const auto& q : points) {
-                const glm::vec2 p(q.x,q.z);
-                pass.p.push_back(p);
-                lo = glm::min(lo,p); hi = glm::max(hi,p);
+            for (const auto& p : points) {
+                const glm::vec2 q(p.x,p.z);
+                road.p.push_back(q);
+                lo = glm::min(lo,q); hi = glm::max(hi,q);
             }
-            pass.box = glm::vec4(lo,hi);
+            road.box = glm::vec4(lo,hi);
             extent.push_back(lo); extent.push_back(hi);
-            M.roads.push_back(std::move(pass));
+            M.roads.push_back(std::move(road));
+        };
+        for (int li = 0; li < all; ++li) {
+            const float k = highway::line_width(li);
+            const bool race = li == loop || li == access || li == highway::track_pit_line();
+            route(highway::line_points(li),wm::road_class(k,highway::line_is_ramp(li),race),2.f*highway::kPaved*k);
+        }
+        // Northbank has its own surface outside the highway table.
+        if (places::home().find("northbank")) {
+            const auto file = res::read("asset:world/northbank.track");
+            race_track::Track track;
+            if (file.ok && race_track::parse(file.text(),track)) {
+                route(track.line,wm::RoadClass::RaceTrack,2.f*race_track::half_width(track));
+                route(track.pit_line,wm::RoadClass::RaceTrack,2.f*highway::kPaved*race_track::kPitK);
+            }
+        }
+        if (const auto& points = volcano::route(); points.size() >= 2) {
+            route(points,wm::RoadClass::Lane,2.f*volcano::half_width);
+            M.pois.push_back({wm::Poi::Mountain, "Mount Bruna", "Active crater above Bruna Pass",
+                              {volcano::x,volcano::z},0});
         }
         // highways drawn last (on top at a junction)
         std::stable_sort(M.roads.begin(), M.roads.end(), [](const MapRoad& a, const MapRoad& b) { return int(a.cls) > int(b.cls); });
@@ -248,6 +255,7 @@ void gather(MapState& M, float sea) {
         wm::PoiInfo info;
         if (wm::poi_for_place(p.id, info)) { PoiPt q; q.kind = info.kind; q.name = info.name; q.xz = c; q.rank = info.rank; M.pois.push_back(q); }
         const bool paving = p.id.find("paving") != std::string::npos || p.id.find("car_park") != std::string::npos ||
+                            p.id == "northbank_paddock" || p.id == "northbank_apron" || p.id == "bruna_lookout" ||
                             p.id == "track_paddock" || p.id == "track_grid" || p.id == "service_station";
         const bool sand = p.id == "beach";
         if (paving || sand) {
@@ -266,6 +274,8 @@ void gather(MapState& M, float sea) {
     const auto& spots = pause_spots();
     for (size_t i = 0; i < spots.size(); ++i) {
         PoiPt q; q.kind = wm::Poi::Travel; q.name = spots[i].name; q.note = spots[i].note; q.xz = spots[i].xz; q.rank = 4; q.spot = int(i);
+        if (spots[i].id == "bruna_pass") { q.kind = wm::Poi::Mountain; q.rank = 0; }
+        if (spots[i].id == "bruna") q.name = "Upper turnaround";
         M.pois.push_back(q);
         extent.push_back(q.xz);
     }
@@ -505,6 +515,14 @@ Style road_style(wm::RoadClass c) {
 }
 ImU32 poi_colour(wm::Poi k) {
     switch (k) {
+    case wm::Poi::Mountain:  return IM_COL32(165, 55, 33, 255);
+    case wm::Poi::Fire:      return IM_COL32(200, 49, 25, 255);
+    case wm::Poi::Harbour:   return IM_COL32(18, 83, 123, 255);
+    case wm::Poi::Sports:    return IM_COL32(20, 121, 76, 255);
+    case wm::Poi::Range:     return IM_COL32(58, 68, 51, 255);
+    case wm::Poi::Shops:     return IM_COL32(150, 59, 130, 255);
+    case wm::Poi::Recycling: return IM_COL32(34, 109, 65, 255);
+    case wm::Poi::Tow:       return IM_COL32(168, 91, 13, 255);
     case wm::Poi::Castle:    return IM_COL32(124, 92, 64, 255);
     case wm::Poi::Fuel:      return IM_COL32(222, 74, 52, 255);
     case wm::Poi::BeachBar:  return IM_COL32(236, 150, 32, 255);
@@ -547,6 +565,41 @@ void draw_icon(ImDrawList* dl, wm::Poi k, ImVec2 c, float r, float a, ImFont* fo
     dl->AddCircle(c, r, W, 24, std::max(1.0f, r * 0.13f));
     const float t = std::max(1.2f, r * 0.14f);
     switch (k) {
+    case wm::Poi::Mountain:
+        dl->AddQuadFilled(P(-.68f,.44f),P(-.2f,-.27f),P(.2f,-.27f),P(.68f,.44f),W);
+        dl->AddLine(P(-.12f,-.54f),P(.16f,-.68f),W,t);
+        break;
+    case wm::Poi::Fire:
+        dl->AddCircleFilled(P(0,.15f),r*.44f,W,14);
+        dl->AddTriangleFilled(P(-.42f,.09f),P(.04f,-.71f),P(.41f,.09f),W);
+        dl->AddTriangleFilled(P(-.17f,.49f),P(.04f,-.03f),P(.18f,.49f),B);
+        break;
+    case wm::Poi::Harbour:
+        dl->AddCircle(P(0,-.43f),r*.17f,W,12,t);
+        dl->AddLine(P(0,-.26f),P(0,.53f),W,t);
+        dl->AddLine(P(-.37f,-.09f),P(.37f,-.09f),W,t);
+        for (float d : {-1.f,1.f}) dl->AddLine(P(0,.53f),P(.49f*d,.18f),W,t);
+        break;
+    case wm::Poi::Sports:
+        dl->AddLine(P(-.5f,0),P(.5f,0),W,t);
+        for (float d : {-1.f,1.f}) dl->AddLine(P(.4f*d,-.35f),P(.4f*d,.35f),W,t*1.7f);
+        break;
+    case wm::Poi::Range:
+        dl->AddCircle(c,r*.52f,W,18,t);
+        dl->AddCircleFilled(c,r*.18f,W,12);
+        break;
+    case wm::Poi::Shops:
+        dl->AddCircle(P(0,-.24f),r*.26f,W,14,t);
+        dl->AddRectFilled(P(-.47f,-.18f),P(.47f,.49f),W);
+        break;
+    case wm::Poi::Recycling:
+        dl->AddTriangle(P(0,-.59f),P(.55f,.39f),P(-.55f,.39f),W,t);
+        break;
+    case wm::Poi::Tow:
+        dl->AddLine(P(.25f,-.6f),P(.25f,.19f),W,t*1.4f);
+        dl->PathArcTo(P(-.06f,.18f),.31f*r,0.f,3.14159f,10);
+        dl->PathStroke(W,0,t*1.4f);
+        break;
     case wm::Poi::Castle:            // a tower with three merlons
         dl->AddRectFilled(P(-0.38f, -0.15f), P(0.38f, 0.55f), W);
         for (int i = 0; i < 3; ++i) dl->AddRectFilled(P(-0.38f + 0.3f * float(i), -0.45f), P(-0.2f + 0.3f * float(i), -0.12f), W);
@@ -1017,6 +1070,7 @@ void VulkanEngine::build_map_ui() {
         }
     }
     std::vector<wm::Label> labels;
+    std::vector<glm::vec2> pins;
     std::vector<int> label_of;
     const float lpx = 17.0f * s;
     for (size_t i = 0; i < pts.size(); ++i) {
@@ -1029,14 +1083,17 @@ void VulkanEngine::build_map_ui() {
         } else {
             draw_icon(dl, p.kind, q, p.kind == wm::Poi::Waypoint ? ir * 0.9f : ir, A, fs);
         }
+        pins.emplace_back(q.x,q.y);
         if (p.rank > show_rank && int(i) != hover_poi) continue;
         std::string up = p.name; for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
         const ImVec2 ts = fs->CalcTextSizeA(lpx, 1e9f, 0.0f, up.c_str());
         const float lx = q.x + ir + 5.0f * s, ly = q.y - 0.5f * ts.y;
         labels.push_back({ glm::vec2(lx - 4.0f * s, ly - 2.0f * s), glm::vec2(lx + ts.x + 4.0f * s, ly + ts.y + 2.0f * s), int(i) == hover_poi ? -1 : p.rank });
+        // Mirror the same text box to the left of the marker if needed.
+        labels.back().flip = ts.x + 2.f * (ir + 5.f*s);
         label_of.push_back(int(i));
     }
-    wm::declutter(labels, 3.0f * s);
+    wm::declutter(labels, 3.0f * s, pins, ir);
     for (size_t j = 0; j < labels.size(); ++j) {
         if (!labels[j].keep) continue;
         const PoiPt& p = pts[size_t(label_of[j])];
@@ -1181,7 +1238,9 @@ void VulkanEngine::build_map_ui() {
     {   // the legend: what is on the map
         static const wm::Poi kinds[] = { wm::Poi::Castle, wm::Poi::Town, wm::Poi::Fuel, wm::Poi::BeachBar, wm::Poi::DirtTrack, wm::Poi::Airfield,
                                          wm::Poi::Launch, wm::Poi::Power, wm::Poi::Hospital, wm::Poi::Police, wm::Poi::Quarry, wm::Poi::Depot, wm::Poi::Tower,
-                                         wm::Poi::Parking, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };
+                                         wm::Poi::Parking, wm::Poi::Mountain, wm::Poi::Harbour, wm::Poi::Fire, wm::Poi::Sports, wm::Poi::Range,
+                                         wm::Poi::Shops, wm::Poi::Recycling, wm::Poi::Tow, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };
+        static_assert(sizeof(kinds)/sizeof(kinds[0]) == int(wm::Poi::Count));
         static const std::pair<wm::RoadClass, const char*> roads[] = { { wm::RoadClass::Highway, "Highway" }, { wm::RoadClass::Lane, "Lane" },
                                                                         { wm::RoadClass::Dirt, "Dirt road" }, { wm::RoadClass::RaceTrack, "Race track" } };
         const float row = 25.0f * s, x0 = 40.0f * s;

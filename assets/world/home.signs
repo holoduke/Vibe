@@ -4,15 +4,16 @@
 # places registry (home.places) - move a road or a place and the signs follow.
 # A line a statement; # starts a comment; text with spaces in "quotes". Metres, home coordinates.
 #
-#   road <name|default> [speed <km/h>] [mouth stop|giveway|none] [bends auto | <radius>] [walk <m>]
+#   road <name|default> [speed <km/h>] [mouth stop|giveway|none] [bends auto | <radius>] [walk <m>] [repeat <m>] [label "name"]
 #         the limit shown where the road is entered and past every junction; the sign where it
 #         meets its main road; bend warnings - `auto`: wherever a bend cannot be taken comfortably
 #         at the limit, with the advised speed under the sign (road_signs.h find_bends); a number:
 #         where the line turns tighter than that radius.
+#         repeat: on long open roads, repeat the distance boards at this interval in both directions
 #         walk: a pavement each side that wide - a kerb, a footway, round the mouth's corners, dropped at
 #         the crossing over its mouth (engine/road_walk.h).
 #         Names: course (the coast road), castle_lane, south (the south highway), tower_road,
-#         hospital_road, quarry_road; default: every other.
+#         hospital_road, quarry_road, bruna_pass. Other roads use default.
 #   dest <id> place <name of a place> | at <x> <z>  "<what a sign calls it>"
 #        [turn <x> <z>] [advance <m>] [name]
 #         a destination. Direction boards before every point where the way to it leaves a road,
@@ -35,7 +36,8 @@
 #        unpaved checkpoint restricted deadend parking bus services hospital warning
 
 road default        speed 50   mouth giveway
-road course         speed 80   bends auto
+road course         speed 80   bends auto   label "Coast Road"
+road bruna_pass     speed 40   mouth giveway   bends auto   repeat 5000
 road south          speed 100  bends auto
 road castle_lane    speed 40   mouth none   bends auto      # (its stop sign is the junction's own: highway_furniture.cpp)
 road quarry_road    speed 30   mouth stop   bends auto
@@ -47,10 +49,10 @@ dest airfield   place airfield          "Airfield"         turn 1534.8 -430   ad
 dest launch     place launch_site       "Launch Site"      turn 1685 734
 dest station    place service_station   "Service Station"  turn 1659 545      advance 500
 dest castle     place castle_car_park   "Castle"           name
-dest mine       place quarry            "Mine"             name
-dest tower      place tower             "Tower"
+dest mine       place quarry            "Quarry"           name
+dest tower      place tower             "The Tower"
 dest hospital   place hospital          "Hospital"
-dest gallery    place gallery           "Gull's Eye"
+dest gallery    place gallery           "Gull's Eye Range"
 dest harbor     place harbor            "Port Shoreside"  name
 dest shoreside  place shoreside         "Shoreside"        name       # (the houses between the road and the coast; left out while there is no such place)
 # (2026-12-12, agent "exits": EVERY road that leaves a through road leads to a destination - vibe_roadbake --junctions
@@ -59,11 +61,16 @@ dest mall       place mall              "Kestrel Court"    turn 1280.5 1733.4  #
 dest mall_main  at 1418.5 1815.5        "Kestrel Court"                        # (its main road, off the south highway at the crossroads)
 dest depot      place works_depot       "Works Depot"
 dest fire       place fire_station      "Fire Station"
-dest track      place track_paddock     "Race Track"
+dest track      place track_paddock     "Dirt Track"
 dest power      place power_station     "Power Station"    name
 dest recycling  place recycling         "Westvale Recycling" advance 150
 dest northbank  at 849 -3549            "Northbank Circuit" advance 170
 dest hilltrack  at 1069 -163            "Hill Track"
+dest bruna      at -2838 2836           "Mount Bruna"      name
+dest lookout    place bruna_lookout     "Bruna Lookout"    name
+dest sports     place sports            "West Court Sports"
+dest tow        place tow_yard          "Tow Yard"
+dest beach      place beach             "Beach"
 dest police     place police_station    "Police"           name       # (the police station and the prison, off the south highway north of Shoreside: assets/places/police_station)
 
 ahead aircraft  at 1534.8 -430   700
@@ -71,10 +78,14 @@ ahead bus       points bus_stop  170
 ahead services  at 1659 545      1000
 ahead hospital  place hospital   250
 
+ahead parking   place bruna_lookout  200
+enter deadend   bruna_pass  110  "Bruna Pass"
+end   warning   bruna_pass  150  "Road ends"
+
 enter unpaved   quarry_road  45  "Unpaved road"
 enter deadend   castle_lane  70
 end   parking   castle_lane  60
-end   restricted quarry_road 70  "MINE|Works traffic only|Blasting: obey the signals"
+end   restricted quarry_road 70  "QUARRY|Works traffic only|Blasting: obey the signals"
 
 # The two gated sites: their access roads are models' paving, not lines.
 fixed checkpoint  1668 728.9   270  "50 m"

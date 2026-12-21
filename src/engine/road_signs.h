@@ -80,7 +80,14 @@ struct Sign {
 };
 
 // ---------------------------------------------------------------- the level's rules (a file)
-struct RoadRule  { std::string name; int speed = 0; int mouth = 2; float bends = 0.0f; float walk = 0.0f; };      // walk: a pavement each side that wide (m; 0 none - engine/road_walk.h, places/road_walks.cpp)      // mouth: 0 nothing, 1 stop, 2 give way; bends: > 0 a radius, < 0 `auto` (by the limit: find_bends), 0 none
+struct RoadRule {
+    std::string name;
+    int speed = 0, mouth = 2;  // 0 none, 1 stop, 2 give way
+    float bends = 0.0f;        // positive radius, negative for automatic by limit
+    float walk = 0.0f;         // pavement width on each side
+    float repeat = 0.0f;       // distance between boards on long approaches
+    std::string label;         // name shown when another road leads here
+};
 struct DestRule  { std::string id, label, place; bool has_at = false; glm::vec2 at{0.0f}; bool has_turn = false; glm::vec2 turn{0.0f}; float advance = 0.0f; bool name = false; };
 struct AheadRule { Kind kind = Kind::Warning; int src = 0; std::string name; glm::vec2 at{0.0f}; float metres = 150.0f; std::string plate; };     // src: 0 a place, 1 a point, 2 a set of points
 struct EdgeRule  { Kind kind = Kind::Warning; std::string road; float metres = 40.0f; std::string plate; bool free_end = false; };
@@ -117,7 +124,7 @@ inline std::vector<std::string> tokens(std::string_view line) {
 }
 
 // The file. A line a statement; # starts a comment; text with spaces in "quotes".
-//   road <name|default> [speed <km/h>] [mouth stop|giveway|none] [bends <radius m> | auto] [walk <m>]
+//   road <name|default> [speed <km/h>] [mouth stop|giveway|none] [bends <radius m> | auto] [walk <m>] [repeat <m>] [label "name"]
 //   dest <id> place <name> | at <x> <z>  "<what a sign calls it>" [turn <x> <z>] [advance <m>] [name]
 //   ahead <kind> place <name> | at <x> <z> | points <set>  <metres> ["plate"]
 //   enter <kind> <road> <metres> ["plate"]       from each end of the road that joins another, for who drives in
@@ -145,6 +152,11 @@ inline bool parse(std::string_view text, Rules& R, std::string* error = nullptr)
                 if (t[i] == "speed" && have(2)) { r.speed = int(num(t[i + 1])); i += 2; }
                 else if (t[i] == "bends" && have(2)) { r.bends = t[i + 1] == "auto" ? -1.0f : num(t[i + 1]); i += 2; }
                 else if (t[i] == "walk" && have(2)) { r.walk = num(t[i + 1]); i += 2; }
+                else if (t[i] == "label" && have(2)) { r.label = t[i + 1]; i += 2; }
+                else if (t[i] == "repeat" && have(2)) {
+                    r.repeat = num(t[i + 1]); i += 2;
+                    if (!(r.repeat >= 100.f && std::isfinite(r.repeat))) return fail("repeat: at least 100 m");
+                }
                 else if (t[i] == "mouth" && have(2)) {
                     if (t[i + 1] == "stop") r.mouth = 1; else if (t[i + 1] == "giveway") r.mouth = 2; else if (t[i + 1] == "none") r.mouth = 0; else return fail("mouth: stop, giveway or none");
                     i += 2;
@@ -264,6 +276,7 @@ struct Input {
     std::function<bool(std::string_view place, glm::vec2& at)> place;           // a place of the registry: where it is
     std::map<std::string, std::vector<glm::vec2>> points;                       // named sets ("bus_stop": the bus's places)
     std::function<bool(int road, int i)> on_span;                               // a bridge or a deck at the road's point i
+    std::function<bool(const Sign&)> supports_board;                          // both posts on usable ground
     std::function<float(float x, float z)> land;                                // the land's own height (for cuttings); none: no rock signs
     std::vector<glm::vec3> keep_clear;                                          // x, z, radius: no sign's foot in there (a model's paving, a mouth)
 };
@@ -533,6 +546,40 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
         const bool major = roads[size_t(r)].k > 0.8f;
         for (int a = 0; a < 2; ++a) {
             const int dir = a ? -1 : 1;
+            auto confirm = [&, r, dir](int cp, int exit_road = -1) {
+                if (cp < 0) return;
+                auto fill = [&, r, dir, exit_road](Sign& sg, int where) {
+                    sg.rows.clear();
+                    // A named road at the end of the pass replaces the
+                    // destinations beyond it. Keep nearer stops on the pass.
+                    const float remaining = N.ahead(r,where,dir > 0 ? N.n(r)-1 : 0,dir);
+                    for (const auto& [dd, k] : straight_on(r, where, dir, {}, 3)) {
+                        const auto& d = dests[size_t(k)];
+                        if (dd <= 0.f || (exit_road >= 0 && d.r != r)) continue;
+                        sg.rows.push_back({0, d.rule->label, fmt_dist(dist_to(d,r,where))});
+                    }
+                    if (exit_road >= 0 && sg.rows.size() < 3 && remaining > 0.f)
+                        sg.rows.push_back({0, rule_of(exit_road).label, fmt_dist(remaining)});
+                };
+                Sign probe;
+                fill(probe,cp);
+                if (probe.rows.empty()) return;
+                add(Kind::Confirm, r, cp, dir, 6).rows = std::move(probe.rows);
+                cands.back().redo = fill;
+                cands.back().toward = 20;
+            };
+            // Long roads without junctions can still have distance boards.
+            // Start at the usual confirmation distance from either end.
+            const float repeat = rule_of(r).repeat;
+            if (repeat >= 100.f && R.confirm > 0.f && !N.ring[size_t(r)]) {
+                int exit_road = -1;
+                for (const auto& j : N.joins)
+                    if (j.r == r && j.end == (dir > 0) && !j.grade_separated && !rule_of(j.m).label.empty())
+                        exit_road = j.m;
+                const int start = dir > 0 ? 0 : N.n(r)-1;
+                for (int i = N.step(r,start,dir,R.confirm); i >= 0; i = N.step(r,i,dir,repeat))
+                    confirm(i,exit_road);
+            }
             std::vector<const Turn*> ts;
             for (const Turn& t : turns) if (t.r == r && t.arrow[a] != 0) ts.push_back(&t);
             if (ts.empty()) continue;
@@ -585,7 +632,13 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
                     if (arrow == 1) continue;
                     const int tp = N.step(r, ti, -dir, major ? 30.0f : 16.0f);
                     if (tp < 0) continue;
-                    const std::vector<int> ds = ts[g]->dests;
+                    // Keep the immediate fingerpost readable on the busy
+                    // exits. The advance boards carry the longer list.
+                    std::vector<int> ds = ts[g]->dests;
+                    std::stable_sort(ds.begin(), ds.end(), [&](int x, int y) {
+                        return dist_to(dests[size_t(x)], r, ti) < dist_to(dests[size_t(y)], r, ti);
+                    });
+                    if (ds.size() > 4) ds.resize(4);
                     auto fill_t = [&, r, arrow, ds](Sign& sg, int where) {
                         sg.rows.clear();
                         for (int k : ds) {
@@ -603,15 +656,7 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
                 }
                 // past the last of them: what comes next, and how far
                 if (major && R.confirm > 0.0f) {
-                    const int cp = N.step(r, last_i, dir, R.confirm);
-                    if (cp >= 0) {
-                        auto fill_c = [&, r, dir](Sign& sg, int where) {
-                            sg.rows.clear();
-                            for (const auto& [dd, k] : straight_on(r, where, dir, {}, 3)) if (dd > 0.0f) sg.rows.push_back({ 0, dests[size_t(k)].rule->label, fmt_dist(dist_to(dests[size_t(k)], r, where)) });
-                        };
-                        Sign probe; fill_c(probe, cp);
-                        if (!probe.rows.empty()) { Sign& sg = add(Kind::Confirm, r, cp, dir, 6); sg.rows = probe.rows; cands.back().redo = fill_c; cands.back().toward = 20; }      // (no place back toward the junction: up to 200 m further on)
-                    }
+                    confirm(N.step(r,last_i,dir,R.confirm));
                 }
                 g0 = g1;
             }
@@ -843,6 +888,14 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
                 tries.push_back({ at, 1 });
             }
             for (int k = 1, at = sg.at; k <= c.toward && at >= 0; ++k) { at = N.step(r, at, sg.dir, 10.0f); tries.push_back({ at, 1 }); }
+            // A long mountain cutting can occupy the entire local verge.
+            // Repeated distances can move up to one fifth of an interval.
+            // Turn signs and warnings must stay close to their junctions.
+            if (sg.kind == Kind::Confirm && !N.ring[size_t(r)]) {
+                const float reach = std::min(1000.f,.2f * rule_of(r).repeat);
+                for (float d = 240.f; d <= reach; d += 40.f)
+                    for (int dir : {-1,1}) tries.push_back({N.step(r,sg.at,dir,d),1});
+            }
             if (finger && c.turn_i >= 0) for (float f : { 2.0f, 8.0f, 14.0f }) tries.push_back({ N.step(r, c.turn_i, sg.dir, c.turn_half + f), -1 });
         }
         int at = -1, side = 1; bool ok = false, dup = false;
@@ -862,7 +915,17 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
                 if (d < (p.dir != sg.dir ? 8.0f : p.kind == Kind::Turn ? 20.0f : gap)) free_here = false;
             }
             if (dup) break;
-            if (free_here) { ok = true; break; }
+            if (!free_here) continue;
+            // Width and post spacing depend on the distances from this
+            // candidate. Retry on the verge before reserving a bad site.
+            if (at != sg.at && c.redo) c.redo(sg, at);
+            if (is_board(sg.kind) && sg.rows.empty()) continue;
+            const glm::vec2 f = foot_of(sg.kind, r, at, sg.dir, side);
+            sg.foot = glm::vec3(f.x, roads[size_t(r)].p[size_t(at)].y, f.y);
+            sg.face = -N.tangent(r, at) * float(sg.dir);
+            if (is_board(sg.kind) && in.supports_board && !in.supports_board(sg)) continue;
+            ok = true;
+            break;
         }
         if (!ok && !dup && sg.kind == Kind::Confirm) {
             // COMBINED: a board of distances with no place of its own is not missed where the next direction board
@@ -878,11 +941,8 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
         }
         if (!ok && dup) { ++again; continue; }
         if (!ok) { ++dropped; say(std::string("left out: ") + kind_name(sg.kind) + " '" + what + "' on " + roads[size_t(r)].name + " at " + std::to_string(int(N.s[size_t(r)][size_t(sg.at)])) + " m"); continue; }
-        if (at != sg.at) { ++moved; if (c.redo) c.redo(sg, at); }
+        if (at != sg.at) ++moved;
         sg.at = at; sg.side = side;
-        const glm::vec2 f = foot_of(sg.kind, r, at, sg.dir, side);
-        sg.foot = glm::vec3(f.x, roads[size_t(r)].p[size_t(at)].y, f.y);
-        sg.face = -N.tangent(r, at) * float(sg.dir);
         placed.push_back({ r, sg.dir, sg.dir * side, N.s[size_t(r)][size_t(at)], sg.kind, what });
         out.push_back(sg);
     }

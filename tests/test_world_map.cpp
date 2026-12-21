@@ -40,6 +40,23 @@ TEST_CASE("Other players retain their bearing at the rim and show heading in ran
     CHECK_FALSE(contact({0,0},0,{0,-1},1,{50,50},true).beyond);
 }
 
+TEST_CASE("map labels move to the other side of a pin before hiding a place", "[map]") {
+    std::vector<Label> labels{{{110,10},{170,30},0,false,80},{{120,10},{180,30},1,false,80}};
+    declutter(labels,2,{{100,20},{140,20}},8);
+    CHECK(labels[0].keep);
+    CHECK(labels[0].lo.x == 30.f);
+    CHECK_FALSE(labels[1].keep);
+    std::vector<Label> shared{{{110,10},{170,30},0,false,80}};
+    declutter(shared,2,{{96,20},{100,20},{150,20}},8);
+    CHECK(shared[0].keep);
+    CHECK(shared[0].hi.x < 88.f);
+    std::vector<Label> neighbours{{{100,10},{170,30},0},{{110,10},{175,30},1,false,90}};
+    declutter(neighbours);
+    CHECK(neighbours[0].keep);
+    CHECK(neighbours[1].keep);
+    CHECK(neighbours[1].hi.x < neighbours[0].lo.x);
+}
+
 TEST_CASE("map: zooming about the cursor keeps the world point under it", "[map]") {
     View v; v.centre = glm::vec2(500.0f, -200.0f); v.mpp = 4.0f;
     const glm::vec2 cursor(130.0f, -70.0f);
@@ -118,6 +135,18 @@ TEST_CASE("map: the level's places that are points of interest; roads by class",
     CHECK(p.kind == Poi::BeachBar);
     REQUIRE(poi_for_place("race_track", p));
     CHECK(p.kind == Poi::DirtTrack);
+    for (const char* id : {"northbank","gallery","harbor","sports","fire_station","tow_yard","mall","recycling","gannet","bruna_lookout"}) {
+        INFO(id);
+        REQUIRE(poi_for_place(id,p));
+        CHECK(p.kind != Poi::Travel);
+        CHECK(poi_legend(p.kind)[0] != 0);
+    }
+    REQUIRE(poi_for_place("northbank",p));
+    CHECK(p.kind == Poi::DirtTrack);
+    CHECK(std::string_view(p.name) == "Northbank Circuit");
+    REQUIRE(poi_for_place("bruna_lookout",p));
+    CHECK(p.kind == Poi::Parking);
+    CHECK_FALSE(poi_for_place("northbank_paddock",p));
     CHECK_FALSE(poi_for_place("airfield_paving", p));
     CHECK_FALSE(poi_for_place("home_tile", p));
     for (int i = 0; i < int(Poi::Count); ++i) CHECK(poi_legend(Poi(i))[0] != 0);

@@ -380,6 +380,60 @@ TEST_CASE("signs: a cutting gets its falling-rocks sign from the land beside the
     REQUIRE(e[0]->plate == "300 m");
 }
 
+TEST_CASE("signs: distance boards follow the winding pass in both directions", "[signs]") {
+    Rules R;
+    REQUIRE_FALSE(parse("road pass repeat -5", R));
+    REQUIRE(parse(R"(road main label "Coast Road"
+road pass repeat 5000
+dest top at 6000 -8007 "Summit"
+dest town at 500 0 "Town"
+confirm 220)",R));
+    auto in = country();
+    auto& pass = in.roads[1];
+    pass = line("pass",{2000,-7},{2000,-8007},.84f);
+    const auto last = line("last",{2000,-8007},{6000,-8007});
+    pass.p.insert(pass.p.end(),last.p.begin()+1,last.p.end());
+    // The first shoulder on the climb is too steep. Move the board
+    // and measure from the replacement site.
+    in.supports_board = [](const Sign& s) {
+        if (s.dir < 0 || s.kind != Kind::Confirm) return true;
+        if (std::abs(s.foot.z + 5227.f) < 420.f) return false;
+        return s.foot.z > -180.f || s.foot.z < -240.f;
+    };
+    const auto signs = generate(R,in);
+    bool moved = false;
+    for (int dir : {1,-1}) {
+        const auto boards = of(signs,Kind::Confirm,1,dir);
+        REQUIRE(boards.size() == 3);
+        for (auto* board : boards) {
+            REQUIRE(board->rows.size() == 1);
+            CHECK(in.supports_board(*board));
+            const float s = float(board->at)*10.f;
+            if (dir > 0 && s < 180.f) moved = true;
+            CHECK(board->rows[0].text == (dir > 0 ? "Summit" : "Coast Road"));
+            CHECK(board->rows[0].dist == fmt_dist(dir > 0 ? 12000.f-s : s));
+        }
+    }
+    CHECK(moved);
+}
+
+TEST_CASE("signs: a busy exit keeps the nearest four names on the turn sign", "[signs]") {
+    Rules R;
+    REQUIRE(parse(R"(dest e at 2000 -807 "Last"
+dest d at 2000 -707 "Fourth"
+dest b at 2000 -507 "Second"
+dest c at 2000 -607 "Third"
+dest a at 2000 -407 "First")",R));
+    const auto signs = generate(R,country());
+    const auto turns = of(signs,Kind::Turn,0);
+    REQUIRE(turns.size() == 2);
+    for (const auto* p : turns) {
+        REQUIRE(p->rows.size() == 4);
+        CHECK(p->rows.front().text == "First");
+        CHECK(p->rows.back().text == "Fourth");
+    }
+}
+
 TEST_CASE("signs: home's own file is read", "[signs]") {
     std::ifstream f(std::string(VIBE_SOURCE_DIR) + "/assets/world/home.signs");
     REQUIRE(f.good());
@@ -387,7 +441,10 @@ TEST_CASE("signs: home's own file is read", "[signs]") {
     Rules R; std::string err;
     INFO(err);
     REQUIRE(parse(ss.str(), R, &err));
-    REQUIRE(R.dests.size() >= 6);
+    for (const auto* id : {"bruna","lookout","northbank","sports","tow","beach","gallery","fire","harbor"}) {
+        INFO(id);
+        CHECK(std::any_of(R.dests.begin(),R.dests.end(),[&](const DestRule& d){ return d.id == id; }));
+    }
     REQUIRE(R.def.speed > 0);
 }
 

@@ -133,12 +133,14 @@ inline float ease_reach(float shown, float want, float dt) {
 
 // ---- points of interest ---------------------------------------------------------------------------
 enum class Poi : int { Castle, Fuel, BeachBar, DirtTrack, Power, Launch, Airfield, Hospital, Quarry, Town, Depot, Tower,
-                       Parking, Travel, Mission, Waypoint, Police, Count };
+                       Parking, Travel, Mission, Waypoint, Police, Mountain, Fire, Harbour, Sports, Range, Shops, Recycling, Tow, Count };
 struct PoiInfo { Poi kind; const char* name; int rank; };      // rank: 0 most important (kept first among labels)
 inline const char* poi_legend(Poi k) {
-    static const char* const n[] = { "Castle", "Fuel", "Beach bar", "Dirt track", "Power station", "Launch site", "Airfield",
+    static const char* const n[] = { "Castle", "Fuel", "Beach bar", "Race circuit", "Power station", "Launch site", "Airfield",
                                      "Hospital", "Quarry", "Town", "Works depot", "Tower", "Car park", "Travel spot",
-                                     "Mission", "Waypoint", "Police" };
+                                     "Mission", "Waypoint", "Police", "Volcano", "Fire station", "Harbour", "Sports centre",
+                                     "Shooting range", "Shopping", "Recycling", "Tow yard" };
+    static_assert(sizeof(n)/sizeof(n[0]) == int(Poi::Count));
     const int i = int(k);
     return i >= 0 && i < int(Poi::Count) ? n[i] : "";
 }
@@ -147,6 +149,15 @@ inline const char* poi_legend(Poi k) {
 inline bool poi_for_place(std::string_view id, PoiInfo& out) {
     struct Row { const char* id; Poi kind; const char* name; int rank; };
     static const Row k[] = {
+        { "northbank", Poi::DirtTrack, "Northbank Circuit", 0 },
+        { "sports", Poi::Sports, "West Court Sports", 1 },
+        { "harbor", Poi::Harbour, "Port Shoreside", 0 },
+        { "gannet", Poi::Harbour, "Gannet Rock", 0 },
+        { "gallery", Poi::Range, "Gull's Eye Range", 1 },
+        { "fire_station", Poi::Fire, "Fire station", 1 },
+        { "recycling", Poi::Recycling, "Westvale Recycling", 1 },
+        { "mall", Poi::Shops, "Kestrel Court", 1 },
+        { "tow_yard", Poi::Tow, "Tow yard", 2 },
         { "castle", Poi::Castle, "Castle", 0 },
         { "service_station", Poi::Fuel, "Service station", 1 },
         { "beach", Poi::BeachBar, "Beach bar", 1 },
@@ -160,7 +171,7 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "works_depot", Poi::Depot, "Works depot", 2 },
         { "tower", Poi::Tower, "The tower", 1 },
         { "castle_car_park", Poi::Parking, "Car park", 3 },
-        { "bruna_lookout", Poi::Parking, "Bruna Lookout", 2 },
+        { "bruna_lookout", Poi::Parking, "Bruna Lookout", 0 },
         { "police_station", Poi::Police, "Police station and prison", 1 },
     };
     for (const Row& r : k) if (id == r.id) { out = { r.kind, r.name, r.rank }; return true; }
@@ -232,19 +243,47 @@ inline glm::vec4 world_bounds(glm::vec4 content, float reach = kWorldReach) {
 }
 
 // ---- labels ---------------------------------------------------------------------------------------
-struct Label { glm::vec2 lo, hi; int rank = 0; bool keep = false; };
+struct Label { glm::vec2 lo, hi; int rank = 0; bool keep = false; float flip = 0.f; };
 // Keeps the labels that do not overlap one kept before, the lower ranks first (in the list's order within a rank).
-inline void declutter(std::vector<Label>& L, float pad = 2.0f) {
+inline void declutter(std::vector<Label>& L, float pad = 2.0f,
+                      const std::vector<glm::vec2>& pins = {}, float radius = 0.f) {
     std::vector<size_t> order(L.size());
     for (size_t i = 0; i < L.size(); ++i) order[i] = i;
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return L[a].rank < L[b].rank; });
     std::vector<size_t> kept;
-    for (size_t i : order) {
-        bool free = true;
+    auto fits = [&](const Label& q) {
+        for (const auto& p : pins)
+            if (p.x + radius > q.lo.x && p.x - radius < q.hi.x &&
+                p.y + radius > q.lo.y && p.y - radius < q.hi.y) return false;
         for (size_t k : kept)
-            if (L[i].lo.x < L[k].hi.x + pad && L[i].hi.x + pad > L[k].lo.x && L[i].lo.y < L[k].hi.y + pad && L[i].hi.y + pad > L[k].lo.y) { free = false; break; }
-        L[i].keep = free;
-        if (free) kept.push_back(i);
+            if (q.lo.x < L[k].hi.x + pad && q.hi.x + pad > L[k].lo.x &&
+                q.lo.y < L[k].hi.y + pad && q.hi.y + pad > L[k].lo.y) return false;
+        return true;
+    };
+    for (size_t i : order) {
+        Label& q = L[i];
+        q.keep = fits(q);
+        if (!q.keep && q.flip > 0.f) {
+            // Adjacent race and travel pins can share a few pixels. Try
+            // the opposite side, then clear that small cluster as a unit.
+            const glm::vec2 lo = q.lo, hi = q.hi;
+            auto try_at = [&](float dx, float dy) {
+                if (q.keep) return;
+                q.lo = lo + glm::vec2(dx,dy);
+                q.hi = hi + glm::vec2(dx,dy);
+                q.keep = fits(q);
+            };
+            try_at(-q.flip,0);
+            if (radius > 0.f) {
+                try_at(radius,0);
+                try_at(-q.flip-radius,0);
+                for (float dy : {.55f*radius,-.55f*radius}) {
+                    try_at(0,dy);
+                    try_at(-q.flip,dy);
+                }
+            }
+        }
+        if (q.keep) kept.push_back(i);
     }
 }
 
