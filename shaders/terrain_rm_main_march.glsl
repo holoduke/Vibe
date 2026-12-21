@@ -58,7 +58,7 @@
                     // that is lit after all may inherit a block's "no light")
                     if (dot(nh, sun) > -0.30) {
                         float ss = RMDBG(4) ? 0.0 : rm_self_shadow_base(ph, nh, sun);
-                        float ds = rm_rt_sun_shadow(ph, nh, sun, ss);
+                        float ds = rm_rt_sun_shadow(ph, dot(nh, sun), sun, ss).x;
                         outShadeLo = vec4(ss, ds, th, 1.0);
                     }
                 }

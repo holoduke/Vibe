@@ -65,6 +65,9 @@ vec3 g_rq_T = vec3(1.0);
 // blocker, shadows far from the camera) take the first card as the answer. The sun's
 // shadow close by keeps the exact leaf shapes.
 bool g_rq_leaf_solid = false;
+// A rejected alpha candidate or a transmitting leaf would stop a solid ray.
+// Keep the flag across a continuation from behind the receiver's own face.
+bool g_rq_crossed_card = false;
 // Foliage ray mode (rt_flags.x bits 2-3): 0 exact everywhere, 1 as described above,
 // 2 solid cards for every ray, 3 distance and size. Leaf fall keeps exact testing.
 int rq_leaf_mode() { return !adaptive_leaves() ? 0 : ((scene.rt_flags.x >> 2) & 3); }
@@ -89,8 +92,10 @@ bool any_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float t_hit
                           (g_rq_body_faces ? 0u : gl_RayFlagsTerminateOnFirstHitEXT) | (g_rq_leaf_solid ? gl_RayFlagsOpaqueEXT : 0u),
                           mask, origin, 0.001, dir, t_max);
     while (rayQueryProceedEXT(rq)) {
-        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
-            (g_rq_leaf_tint ? leaf_tint_candidate(rq) : leaf_card_hit(rq))) rayQueryConfirmIntersectionEXT(rq);
+        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            g_rq_crossed_card = true;
+            if (g_rq_leaf_tint ? leaf_tint_candidate(rq) : leaf_card_hit(rq)) rayQueryConfirmIntersectionEXT(rq);
+        }
     }
     t_hit = 0.0; from_behind = false; g_rq_body = false;
     if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionTriangleEXT) return false;
@@ -100,6 +105,7 @@ bool any_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float t_hit
     return true;
 }
 bool any_hit_m(vec3 origin, vec3 dir, float t_max, uint mask) {
+    g_rq_crossed_card = false;
     float t; bool behind;
     if (g_rq_body_faces) {      // (a person's pixel, the sun: see g_rq_body_faces)
         vec3 T0 = g_rq_T;
@@ -136,15 +142,20 @@ bool g_rq_ng_ok = false;
 #include "forest_hit.glsl"
 #endif
 
+// The last ranging query's closest card, including a cutout in front of a hit.
+float g_rq_card_t;
 // Closest-hit with t-value — used by the PCSS blocker search.
 bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t, out bool from_behind, bool surface) {
     from_behind = false;
+    g_rq_card_t = 1e9;
     rayQueryEXT rq;
     rayQueryInitializeEXT(rq, topLevelAS, g_rq_leaf_solid ? gl_RayFlagsOpaqueEXT : gl_RayFlagsNoneEXT,
                           mask, origin, 0.001, dir, t_max);
     while (rayQueryProceedEXT(rq)) {
-        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
-            leaf_card_hit(rq)) rayQueryConfirmIntersectionEXT(rq);
+        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            if (!surface) g_rq_card_t = min(g_rq_card_t, rayQueryGetIntersectionTEXT(rq, false));
+            if (leaf_card_hit(rq)) rayQueryConfirmIntersectionEXT(rq);
+        }
     }
     g_rq_inst = -1; g_rq_ng_ok = false;
 #ifdef VIBE_FOREST_SURFACES
@@ -193,12 +204,14 @@ bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_
             tb += out_t + 0.004;
             if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, out_t, behind, surface)) return false;
         }
+        g_rq_card_t += tb;
         out_t += tb;
         return true;
     }
     if (g_rq_body && out_t < 0.15) {      // (a person's coarse traced copy at the ray's start: looked through - any_hit_m)
         float tb = out_t + 0.004, tn;
         if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, tn, behind, surface) || (g_rq_body && tn < 0.15)) return false;
+        g_rq_card_t += tb + 0.004;
         out_t = tb + tn;
         return true;
     }
@@ -206,6 +219,7 @@ bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_
     // (started inside the receiver's own traced shape - see g_rq_from_solid: carried on from its face)
     float t0 = out_t + 0.004, t1;
     if (!closest_hit_once(origin + dir * t0, dir, max(t_max - t0, 0.01), mask, t1, behind, surface)) return false;
+    g_rq_card_t += t0;
     out_t = t0 + t1;
     return true;
 }

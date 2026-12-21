@@ -1,3 +1,4 @@
+#include "leaf_shadow.glsl"
 // ---- The sun's shadow on the ground, as two functions ----
 // They are called for every pixel by the full pass, or - settings: 'sun shadows at low
 // resolution' - once per block of pixels by the low-resolution build, whose results the full
@@ -169,7 +170,8 @@ float rm_sun_shadow_lone(vec3 origin, uvec3 seed_base, float base_softness, vec3
 #endif
 // Ray-traced shadow of objects (trees, castle, rocks): soft near the camera, one hard ray
 // further out. `self_shadow`: the ground's own shadow there (where that is full, no far ray).
-float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
+// Return the blocked fractions of direct sun and sky fill separately.
+vec2 rm_rt_sun_shadow(vec3 pos, float facing, vec3 sunDir, float self_shadow) {
     float dyn_shadow = 0.0;
     float cam_dist_pos = distance(pos, scene.camera_pos.xyz);
     // Smooth-fade RT contributions across the LOD band rather than
@@ -325,6 +327,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
     //    Where it's lit, the RT cone fills in castle / cube
     //    contributions. Result reads identical to the rasterised
     //    terrain shadow path.
+    float sky_shadow = dyn_shadow * sl_shadow_sky_k(g_rm_block_t, facing);
     // Far field: beyond the soft RT shadow band (RT LOD distance) the object
     // shadows (trees, castle, rocks) used to stop dead. Out to ~900 m one
     // hard shadow ray per pixel keeps them - a penumbra is sub-pixel there
@@ -338,19 +341,28 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
 #ifdef VIBE_GSC_READ
         far_v = gsc_read(pos, cam_dist_pos);
 #endif
-        float far_sh;
-        if (far_v >= 0.0) far_sh = (1.0 - far_v) * scene.rt_params.w * far_w;
-        else {
-        // Grain on a material must not jitter the ray origin across the silhouette.
-            vec3  fo = pos + vec3(0.0, min(0.48, 0.09 + cam_dist_pos * 0.0009), 0.0) + sunDir * (0.18 + cam_dist_pos * 0.001);
-        int leafMode=(scene.rt_flags.x >> 2) & 3;
-        g_rq_leaf_solid = adaptive_leaves() && (leafMode==3 ? cam_dist_pos>115. : leafMode>=1);
-        // (the nearest hit, not the first found: its distance tells a canopy from a far crag - g_rm_block_t)
-        float far_t;
-        far_sh = closest_hit_no_terrain(fo, sunDir, max(220.0,g_rm_sun_reach), far_t) ? scene.rt_params.w * far_w : 0.0;
-        if (far_sh > 0.0 && g_rm_block_t < 0.0) g_rm_block_t = far_t;
-        g_rq_leaf_solid = false;
+        // The cache bakes solid cards in modes 1..3. Its texels can outlive
+        // a camera move, so apply the distance blend here, never at bake time.
+        int mode = adaptive_leaves() ? (scene.rt_flags.x >> 2) & 3 : 0;
+        float weight = leaf_sun_weight(mode, cam_dist_pos);
+        float far_sh = 1.0 - far_v;
+        float far_sky = 1.0;
+        if (far_v < 0.0 || (mode != 0 && weight < 1.0)) {
+            vec3 fo = pos + vec3(0.0, min(0.48, 0.09 + cam_dist_pos * 0.0009), 0.0) + sunDir * (0.18 + cam_dist_pos * 0.001);
+            float reach = max(220.0, g_rm_sun_reach);
+            float far_t, card_t;
+            g_rq_leaf_solid = weight >= 1.0;
+            bool hit = closest_hit_no_terrain(fo, sunDir, reach, far_t, card_t);
+            g_rq_leaf_solid = false;
+            // A real hit shadows both ways. A gap in front of open sky
+            // shadows only on the solid side of the blend.
+            float solid = far_v >= 0.0 ? 1.0 - far_v : float(hit || card_t < reach);
+            far_sh = mix(float(hit), solid, weight);
+            float exact_sky = hit ? sl_shadow_sky_k(far_t, facing) : 1.0;
+            float solid_sky = far_v >= 0.0 ? 1.0 : sl_shadow_sky_k(hit ? min(far_t, card_t) : card_t, facing);
+            if (far_sh > 0.0) far_sky = mix(float(hit) * exact_sky, solid * solid_sky, weight) / far_sh;
         }
+        far_sh *= scene.rt_params.w * far_w;
 #ifdef RM_QUAD_SHARE
         // At long range one hard ray flickers between gaps in a pylon.
         // Reuse horizontal and vertical neighbours only in complete quads.
@@ -368,7 +380,14 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
                 far_sh = (1.4 * far_sh + dot(w, vec2(h.x, v.x)) + dw*diag.x) / (1.4 + w.x + w.y + dw);
         }
 #endif
+        // A far ray carries no tint. Only the light still transmitted by
+        // the near samples carries their hue. Blend sky loss separately so
+        // the last nearby blocker cannot retint or darken the entire pixel.
+        float near_light = rt_lod_t * (1.0 - dyn_shadow);
+        float far_light = (1.0 - rt_lod_t) * (1.0 - far_sh);
+        g_rm_sun_tint = mix(vec3(1.0), g_rm_sun_tint, near_light / max(near_light + far_light, 1e-5));
+        sky_shadow = mix(far_sh * far_sky, sky_shadow, rt_lod_t);
         dyn_shadow = mix(far_sh, dyn_shadow, rt_lod_t);
     }
-    return dyn_shadow;
+    return vec2(dyn_shadow, sky_shadow);
 }

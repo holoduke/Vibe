@@ -254,13 +254,16 @@ bool any_hit_no_terrain(vec3 origin, vec3 dir, float t_max) {
 // Closest-hit variant for the PCSS blocker search — returns the hit
 // distance so we can size the penumbra cone.
 bool closest_hit_no_terrain(vec3 origin, vec3 dir, float t_max,
-                             out float out_t) {
+                            out float out_t, out float card_t) {
+    card_t = t_max;
     rayQueryEXT rq;
     rayQueryInitializeEXT(rq, topLevelAS, g_rq_leaf_solid ? gl_RayFlagsOpaqueEXT : gl_RayFlagsNoneEXT,
                           0x02, origin, 0.001, dir, t_max);
     while (rayQueryProceedEXT(rq)) {
-        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
-            leaf_card_hit(rq)) rayQueryConfirmIntersectionEXT(rq);
+        if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            card_t = min(card_t, rayQueryGetIntersectionTEXT(rq, false));
+            if (leaf_card_hit(rq)) rayQueryConfirmIntersectionEXT(rq);
+        }
     }
     if (rayQueryGetIntersectionTypeEXT(rq, true) !=
         gl_RayQueryCommittedIntersectionTriangleEXT) {
@@ -268,6 +271,11 @@ bool closest_hit_no_terrain(vec3 origin, vec3 dir, float t_max,
     }
     out_t = rayQueryGetIntersectionTEXT(rq, true);
     return true;
+}
+
+bool closest_hit_no_terrain(vec3 origin, vec3 dir, float t_max, out float out_t) {
+    float unused;
+    return closest_hit_no_terrain(origin, dir, t_max, out_t, unused);
 }
 
 // Closest-hit + material lookup (mask 0x10 — terrain BLAS skipped; was 0x02,
@@ -472,7 +480,7 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[kRmTextureCount];
 // where no leaf was crossed).
 vec3 g_rm_sun_tint = vec3(1.0);
 // How far off the sun's blocker is, at this pixel (rm_rt_sun_shadow: the blocker search's mean
-// distance, or the far ray's hit; -1 = not known - the low-resolution pass, the cached far ground).
+// distance, or -1 if unknown). The far ray computes its own sky loss.
 // It says whether the shadow is a CANOPY that also covers the sky (terrain_rm_main_gi.glsl, the sky
 // fill) or the shadow of something far off - a crag 50 m up the slope - that covers none of it.
 float g_rm_block_t = -1.0;

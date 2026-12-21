@@ -12,6 +12,7 @@
 #include "surface_light.glsl"   // (sl_sun_penumbra: the sun's cone, shared with the raymarched ground)
 #include "tower_sun.glsl"
 #include "lighting_budget.glsl"
+#include "leaf_shadow.glsl"
 #include "canopy_reuse.glsl"
 #include "people_quality.glsl"
 
@@ -156,7 +157,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         // the 3 cm lizard on its stone, whose shadow (60 cm long at a 3 degree sun) the stone's pixels then never saw. As the
         // sun grazes, most of it goes along the sun instead: 8 mm stay along the normal, the rest - a little more - toward
         // the sun (a solid receiver met from behind within 30 cm is carried through anyway: g_rq_from_solid).
-        if (!foliage && !pfx && material_id != 3 && !(bark && cam_dist < 60.0)) {
+        if (!foliage && !pfx && material_id != 3) {
             // A normal map changes lighting, not the height of the ray origin.
             float incidence = clamp(dot(Ng,L), 0.0, 1.0);
             float clear = 0.015 + 0.02 * (1.0 - incidence);
@@ -167,7 +168,10 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         // so twigs, neighbours and the crown right above shade them. (Only
         // near the camera: further out the drawn LOD and the traced shape
         // of a trunk differ by more than this offset.)
-        if (bark && cam_dist < 60.0) origin = wp_safe + N * (0.05 + cam_dist * 0.004) + L * 0.04;
+        if (bark) {
+            vec3 trunk = wp_safe + N * (0.05 + cam_dist * 0.004) + L * 0.04;
+            origin = mix(trunk, origin, smoothstep(46.0, 74.0, cam_dist));
+        }
         // SKIN_BAND_RAY (2026-12-08 "skinlit"): skin's diffuse reaches past the terminator (people_light.glsl
         // people_skin_wrap), up to N.L -0.2 - and no shadow was asked there (N.L under 0.04): a face in the shade of a
         // wall or a roof kept a red-orange seam of sun along its shaded side. A ray from the surface itself would go
@@ -199,6 +203,9 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         // rotation matches cube.frag's seed_base + uvec3(0, 99u, 0u).
         float sum_t = 0.0;
         int hits = 0;
+        float probe = leaf_probe_weight(rq_leaf_mode(), cam_dist);
+        float solid_sum = 0.0;
+        int solid_hits = 0;
         float pp_phi = rand(seed_stable + uvec3(0u, 99u, 0u)) * 6.28318530718;
         float pp_c = cos(pp_phi), pp_s = sin(pp_phi);
         // Under DLSS Ray Reconstruction (rt_flags.x bit 1) the seed changes
@@ -236,15 +243,23 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
             vec3 jitter = (vx * tan_u + vy * tan_v) * r;
             vec3 dir = normalize(L + jitter);
             float t;
-            g_rq_leaf_solid = rq_leaf_mode() == 3 ? cam_dist>36. : rq_leaf_mode() >= 1;      // (only "is anything that way, how far")
+            g_rq_leaf_solid = probe >= 1.0;
             bool blk = closest_hit_m(origin, dir, kBlockerTMax, shadow_mask, t, false);
             g_rq_leaf_solid = false;
             if (blk) {
                 sum_t += t;
                 ++hits;
             }
+            if (probe > 0.0 && probe < 1.0 && (blk || g_rq_card_t < kBlockerTMax)) {
+                solid_sum += blk ? min(g_rq_card_t, t) : g_rq_card_t;
+                ++solid_hits;
+            }
         }
-        if (hits > 0) g_sun_blocker_t = sum_t / float(hits);
+        // Blend the two mean distances, including the open-sky fallback.
+        // Mixing counts instead would snap when the first gap closes.
+        float avg_t = hits > 0 ? sum_t / float(hits) : 50.0;
+        if (solid_hits > 0) avg_t = mix(avg_t, solid_sum / float(solid_hits), probe);
+        if (hits > 0 || solid_hits > 0) g_sun_blocker_t = avg_t;
         // Always sample shadow rays — even if the 2-tap blocker search
         // missed. Prior versions left shadow=0 in that case (treating
         // "no blocker = no shadow") but in tight interiors the blocker
@@ -254,7 +269,6 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         // matches cube.frag's behaviour (it samples shadow_lr texture
         // unconditionally, never gated on a blocker hit).
         {
-            float avg_t = (hits > 0) ? (sum_t / float(hits)) : 50.0;
             // (a carried distance sets the penumbra only: the rays reach as far as after an empty search - a stale
             //  near blocker that has moved away must not cut them short of the building or crown behind it)
             float kShadowTMax = max(towerReach, clamp((reuse_t > 0.0 ? 50.0 : avg_t) * 4.0, 20.0, 200.0));
@@ -289,8 +303,17 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
             if (budget && cam_dist>70.) N_s=min(N_s,cam_dist>200. ? 1 : 2);
             if (canopy) N_s = canopy_shadows(N_s, range);
             if (base_softness == 0.0) N_s = 1;
+            // Ease the extra rays away before each budget cut. Bring the
+            // surviving radii to the next pattern on the same interval.
+            float two = budget ? smoothstep(56.0, 70.0, cam_dist) : 0.0;
+            float one = budget ? smoothstep(165.0, 200.0, cam_dist) : 0.0;
+            if (canopy) {
+                two = max(two, smoothstep(44.0, 55.0, range));
+                one = max(one, smoothstep(125.0, 155.0, range));
+            }
             int taken = 0;
             float blocked = 0.0;
+            float card_weight = leaf_sun_weight(rq_leaf_mode(), cam_dist);
             float pp_phi_s = rand(seed_stable + uvec3(1u, 99u, 0u)) * 6.28318530718;
             float pp_c_s = cos(pp_phi_s), pp_s_s = sin(pp_phi_s);
             int strata = int(ceil(sqrt(float(N_s))));
@@ -301,28 +324,35 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
                     // sample set (both used to trace the same first half).
                     int idx = taken * 2 + parity;
                     float r1 = rand(seed_stable + uvec3(uint(idx), 11u, 47u));
-                    float u1 = (float(sx) + r1) * inv_strata;
+                    float radial = taken < 2 && N_s > 2 ? mix(inv_strata, 0.5, two) : inv_strata;
+                    if (taken == 0) radial = mix(radial, 1.0, one);
+                    float u1 = (float(sx) + r1) * radial;
+                    float weight = sun_sample_weight(taken, two, one);
                     float r = sqrt(u1) * penumbra;
                     vec2 v = kVogel[idx & 31];
                     float vx = pp_c_s * v.x - pp_s_s * v.y;
                     float vy = pp_s_s * v.x + pp_c_s * v.y;
                     vec3 jitter = (vx * tan_u + vy * tan_v) * r;
                     vec3 dir = normalize(L + jitter);
-                    // (exact leaf shapes near the camera; solid cards where a leaf is a pixel)
-                    g_rq_leaf_solid = rq_leaf_mode() == 2 || (rq_leaf_mode() == 1 && cam_dist > 70.0)
-                        || (rq_leaf_mode()==3 && cam_dist>115.);
+                    // In the overlap recover both answers from one query, even with one sun sample.
+                    g_rq_leaf_solid = card_weight >= 1.0;
                     g_rq_leaf_tint = lp_tint && !g_rq_leaf_solid;
                     g_rq_T = vec3(1.0);
-                    if (any_hit_m(origin, dir, kShadowTMax, shadow_mask)) blocked += 1.0;
-                    else { blocked += 1.0 - dot(g_rq_T, vec3(0.2126, 0.7152, 0.0722)); sun_vis3 += g_rq_T; }
+                    if (any_hit_m(origin, dir, kShadowTMax, shadow_mask)) blocked += weight;
+                    else {
+                        vec3 through = g_rq_T * leaf_visibility(g_rq_crossed_card, card_weight);
+                        blocked += weight * (1.0 - dot(through, vec3(0.2126, 0.7152, 0.0722)));
+                        sun_vis3 += through * weight;
+                    }
                     g_rq_leaf_tint = false;
                     g_rq_leaf_solid = false;
                     ++taken;
                 }
             }
-            shadow = (taken > 0) ? (blocked / float(taken)) : 0.0;
+            float total = sun_sample_total(taken, two, one);
+            shadow = clamp(blocked / total, 0.0, 1.0);
             // (the light let through, as a hue of luminance 1: white where no leaf was crossed)
-            if (taken > 0 && shadow < 0.999) sun_tint = (sun_vis3 / float(taken)) / (1.0 - shadow);
+            if (shadow < 0.999) sun_tint = (sun_vis3 / total) / (1.0 - shadow);
         }
         g_rq_body_faces = false;
         shadow *= clamp(scene.rt_params.w, 0.0, 1.0);
@@ -395,9 +425,12 @@ void dl_ao_trace(DlSurf S, out float ao, out vec3 ao_open, out vec3 ao_all, out 
             float st = sqrt(1.0 - r2);
             vec3 dir = normalize(
                 t_u * (cos(phi) * st) + t_v * (sin(phi) * st) + Ng * ct);
-            g_rq_leaf_solid = rq_leaf_mode() == 3 ? cam_dist>36. : rq_leaf_mode() >= 1;
+            float weight = leaf_probe_weight(rq_leaf_mode(), cam_dist);
+            g_rq_leaf_solid = weight >= 1.0;
             bool ao_hit = any_hit(origin, dir, ao_radius);
-            if (ao_hit) hits += 1.0; else ao_open += dir * ao_w;
+            float visibility = ao_hit ? 0.0 : leaf_visibility(g_rq_crossed_card, weight);
+            hits += 1.0 - visibility;
+            ao_open += dir * (ao_w * visibility);
             ao_all += dir * ao_w;
             g_rq_leaf_solid = false;
         }

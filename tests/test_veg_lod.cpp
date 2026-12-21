@@ -8,6 +8,7 @@
 #include "engine/leaf_coverage.h"
 #include "engine/forest_proxy.h"
 #include "../shaders/forest_motion.glsl"
+#include "../shaders/leaf_shadow.glsl"
 #include "engine/tree_shadow.h"
 #include "../shaders/plant_coverage.glsl"
 #include "engine/forest_canopy.h"
@@ -32,6 +33,53 @@
 #include "engine/forest_lod.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/forest_renderer.h"
+
+TEST_CASE("sun sample handoffs preserve energy down to a single ray", "[veglod][lightvis]") {
+    using namespace vibe::veglod;
+    for (int n = 1; n <= 16; ++n) {
+        for (int step = 0; step <= 20; ++step) {
+            float two = leaf_ramp(float(step), 0.f, 10.f);
+            float one = leaf_ramp(float(step), 10.f, 20.f);
+            float sum = 0.f;
+            for (int i = 0; i < n; ++i) sum += sun_sample_weight(i, two, one);
+            CHECK(sum == Catch::Approx(sun_sample_total(n, two, one)));
+            CHECK(sum >= 1.f);
+        }
+        CHECK(sun_sample_total(n, 1.f, 0.f) == float(std::min(n, 2)));
+        CHECK(sun_sample_total(n, 1.f, 1.f) == 1.f);
+    }
+}
+
+TEST_CASE("leaf shadows blend once per ray and reverse along the same curve", "[veglod]") {
+    using namespace vibe::veglod;
+    for (float d : {0.f, 36.f, 70.f, 115.f, 900.f}) {
+        CHECK(leaf_sun_weight(0, d) == 0.f);
+        CHECK(leaf_sun_weight(2, d) == 1.f);
+        CHECK(leaf_probe_weight(0, d) == 0.f);
+        CHECK(leaf_probe_weight(1, d) == 1.f);
+        CHECK(leaf_probe_weight(2, d) == 1.f);
+    }
+    for (int mode : {1, 3}) {
+        float mid = mode == 1 ? 70.f : 115.f;
+        float half = mode == 1 ? 18.f : 25.f;
+        CHECK(leaf_sun_weight(mode, mid - half) == 0.f);
+        CHECK(leaf_sun_weight(mode, mid) == .5f);
+        CHECK(leaf_sun_weight(mode, mid + half) == 1.f);
+        float prev = 0.f;
+        for (int i = -300; i <= 300; ++i) {
+            float d = float(i) * .1f;
+            float w = leaf_sun_weight(mode, mid + d);
+            REQUIRE(w >= prev);
+            REQUIRE(w - prev < .0042f);
+            CHECK(leaf_visibility(false, w) == 1.f);
+            CHECK(leaf_visibility(true, w) == Catch::Approx(leaf_sun_weight(mode, mid - d)).margin(1.e-6));
+            prev = w;
+        }
+    }
+    CHECK(leaf_probe_weight(3, 26.f) == 0.f);
+    CHECK(leaf_probe_weight(3, 36.f) == .5f);
+    CHECK(leaf_probe_weight(3, 46.f) == 1.f);
+}
 
 TEST_CASE("forest selection keeps the running renderer separate from the next launch", "[veglod]") {
     using Forest = vibe::ForestRendererSettings;

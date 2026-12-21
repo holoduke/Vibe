@@ -128,7 +128,10 @@
     //  sand's fine normal turns to and from the sun from pixel to pixel, that was a ragged
     //  pattern of light and dark over the ripples.)
     // (`RMDBG` 65536: only where the ground faces the sun, as it was - to compare)
-    if (dif > 0.0 || !RMDBG(65536)) dyn_shadow = lo_ok ? lo_sh.y : rm_rt_sun_shadow(pos, nor, sunDir, self_shadow);
+    vec2 sun_sky = vec2(0.0);
+    if (dif > 0.0 || !RMDBG(65536))
+        sun_sky = lo_ok ? vec2(lo_sh.y) : rm_rt_sun_shadow(pos, dif_macro, sunDir, self_shadow);
+    dyn_shadow = sun_sky.x;
     // [rocks2 2026-12-08] How much of this shadow also takes the SKY's light (terrain_rm_main_gi.glsl, the
     // shadow of a canopy). A blocker covers the sky only when it is near: a crown a few metres over the
     // ground does, a crag 50 m up the slope does not - and ground turned away from the sun cannot see the
@@ -138,10 +141,7 @@
     // the whole slope, darker sky fill on one side. Near (under 3 - 10 m) it counts in full whichever
     // way the ground faces; ground facing the sun keeps it to 10 - 40 m. Blocker distance unknown
     // (low-resolution pass, cached far ground): as before.
-    float rm_canopy = dyn_shadow * (1.0-smoothstep(0.70,0.98,self_shadow));
-    if (!lo_ok && g_rm_block_t >= 0.0) {
-        rm_canopy *= sl_shadow_sky_k(g_rm_block_t, dif_macro);      // (surface_light.glsl: the mesh road takes the same rule)
-    }
+    float rm_canopy = sun_sky.y * (1.0-smoothstep(0.70,0.98,self_shadow));
     // After both the reduced-resolution and inline rays. Merge by maximum
     // across the fading RT rim, so a crown never shades the same light twice.
     if (!RMDBG(32) && !g_rm_dead && self_shadow < 0.98 && dif_macro > -0.03) {

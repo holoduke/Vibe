@@ -79,6 +79,16 @@ With **Enhanced (OMMLOD)** selected, expand **Advanced forest options** and rest
 
 The [adaptive tessellation sample](https://github.com/nvpro-samples/vk_tessellated_clusters) uses a different geometry pipeline. Here the existing quadtree measures midpoint error on both axes and diagonals of its cached 5 by 5 ground samples. It projects that error with the camera focal length, targeting about 0.65 pixels. The estimate assumes smooth quadratic curvature. Distance limits, 10% hysteresis and the 1,024-patch budget bound changes. Borrowed boxes use distance until the worker returns the samples. The worker prefetch walk uses the same criterion. Skirts, the final terrain hit refinement, roads and planting masks are shared.
 
+### Tree shadow transitions
+
+[Leaf shadow weights](../../shaders/leaf_shadow.glsl) depend on the distance from the camera to the surface receiving the shadow. **Exact sun shadows nearby** blends from individual leaves to solid cards over 52–88 m. **Adaptive canopy** uses 90–140 m for direct light and 26–46 m for the blocker search and short ambient occlusion rays. The exact and solid settings keep their respective endpoints. Trunk rays move away from the bark over 46–74 m.
+
+[Sun visibility](../../shaders/dl_vis.glsl) records whether each ray crossed a leaf card. An open ray through a gap loses light once across the blend, even when it passes through several overlapping cards. A ray that misses the tree stays clear. As the sample budget falls, the extra rays lose weight and the surviving rays move to the next sampling pattern. The shader normalizes light and tint by the same weight.
+
+[Terrain shadows](../../shaders/terrain_rm_sun.glsl) blend the soft and distant rays separately for direct light and sky fill. Only light transmitted by nearby leaves carries their tint. The ground cache stores the distant endpoint. In the overlap the terrain pass can trace a live cutout ray even when the cached value is available, so moving the camera changes the blend immediately.
+
+[Vegetation tests](../../tests/test_veg_lod.cpp) exercise the curves and sample weights. To check motion, hold the sun and wind still and move the camera toward and away from a sunlit stand. Check gaps, trunks and the ground beneath them. The shadow fades are independent of the discrete geometry levels used for ray tracing.
+
 ### Moving crown shadows
 
 Enable **Nearby tree shadows follow wind** for moving sun shadows, ambient occlusion and indirect light on nearby foliage. The option works with both implementations of the ray scene. In the log, `[forest] wind shadows` reports the number of placements and crown groups updated when `VIBE_LOG_TLAS=1` is set.
