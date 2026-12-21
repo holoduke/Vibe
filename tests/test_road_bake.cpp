@@ -679,6 +679,82 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
         }
     }
 
+    // The two arms have different widths. Both halves must stop the highway markings
+    // at the wider arm, while an isolated T keeps its normal centre line.
+    {
+        const int west = highway::road_line("mall/main"), east = highway::road_line("works_depot/access");
+        REQUIRE(west >= 0);
+        REQUIRE(east >= 0);
+        std::vector<uint8_t> field, height;
+        glm::vec4 bounds, records[4 * highway::kJnMax];
+        REQUIRE(highway::bake({1472.f, 2023.f}, field, height, bounds, {}, records));
+        int paired = 0, single = 0;
+        const auto& mouths = highway::junctions();
+        REQUIRE(mouths.size() <= size_t(highway::kJnMax));
+        for (size_t i = 0; i < mouths.size(); ++i) {
+            const auto& j = mouths[i];
+            if (j.kind != highway::Junction::kSideMouth) continue;
+            const float span = records[4*i + 3].w;
+            if (j.line == west || j.line == east) {
+                CHECK(std::abs(span - 5.5f) < .01f);
+                CHECK(highway::distance(j.j.x + 6.7f * j.w.x, j.j.y + 6.7f * j.w.y) < highway::kPaved);
+                ++paired;
+            } else if (j.line == highway::tower_road_line()) {
+                CHECK(span == 0.f);
+                ++single;
+            }
+        }
+        CHECK(paired == 2);
+        CHECK(single == 1);
+    }
+
+    // At Kestrel Court the signs sit over through and exit lanes. Check clearance
+    // against the built road, including the slip lanes beside the main asphalt.
+    {
+        const auto* court = places::home().find("mall");
+        REQUIRE(court != nullptr);
+        const auto solids = res::read("asset:places/mall/junction.col");
+        REQUIRE(solids.ok);
+        std::istringstream lines{std::string(solids.text())};
+        int overhead = 0, feet = 0;
+        for (std::string line; std::getline(lines, line);) {
+            glm::vec3 lo, hi;
+            if (std::sscanf(line.c_str(), "box %f %f %f %f %f %f", &lo.x, &lo.y, &lo.z, &hi.x, &hi.y, &hi.z) != 6) continue;
+            const auto c = court->at + (lo + hi) * .5f;
+            float d, h, s;
+            REQUIRE(highway::nearest(c.x, c.z, 20.f, d, h, s));
+            INFO(line);
+            if (highway::distance(c.x, c.z) <= highway::kPaved + .5f) {
+                CHECK(court->at.y + lo.y > h + 5.4f);
+                ++overhead;
+            } else if (hi.y - lo.y > 4.f) {
+                ++feet;
+            }
+        }
+        CHECK(overhead > 0);
+        CHECK(feet == 5);
+
+        paint::File markings;
+        std::string err;
+        REQUIRE(paint::parse(res::read("asset:places/mall/mall.paint").text(), markings, &err));
+        int exits = 0;
+        for (const auto& item : markings.items) {
+            if (item.kind != paint::Kind::kText || item.text != "EXIT") continue;
+            const auto c = court->at + item.pts.at(0);
+            float d, h, s;
+            int id;
+            REQUIRE(highway::nearest(c.x, c.z, 16.f, d, h, s, id));
+            CHECK(highway::slip_lane_at(c.x, c.z, .55f));
+            glm::vec3 p;
+            glm::vec2 t;
+            REQUIRE(highway::point_on(id, s, p, t));
+            const glm::vec2 forward(std::sin(item.yaw), -std::cos(item.yaw));
+            CHECK(glm::dot(glm::vec2(c.x-p.x, c.z-p.z), glm::vec2(-forward.y, forward.x)) > 3.75f);
+            ++exits;
+        }
+        CHECK(exits == 3);
+    }
+
     // THE INTERCHANGE'S PAINT (engine/road_paint.h): what vibe_roadbake writes as assets/world/home.paint parses with the
     // engine's own parser (engine/paint.h), has both edge lines of every ramp and a gore at least where each ramp leaves
     // or joins a road, its polygons within one atlas layer; the shipped file, when there is one, is today's.

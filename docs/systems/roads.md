@@ -2,6 +2,20 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Kestrel Court interchange
+
+The Coast Road and South Highway have three approaches to the interchange. Each has a pair of overhead boards and lane arrows, with an amber exit tab above the ramp lane. The sign positions follow the ends of R1, R3 and R2 in the road bake. R3 runs against the order of its points. The raised ramps use amber lenses on the existing railing brackets so the bends are visible at night.
+
+The mall package draws `junction.mesh` at both near and mid distances. Its `junction.col` holds the supports, overhead clearances and lights. The two sections in `mall.paint` let the junction generator keep the car park and crossing markings intact. To rebuild after moving the roads, run these commands from the repository root with the road builder available.
+
+```powershell
+blender -b -t 4 --python-exit-code 1 --python tools/mall/make_mall.py -- --junction-only
+build/vibe_navbake.exe assets/places/mall
+bash tools/dev/bld.sh --tests=roadbake
+```
+
+At the signals, `mall/main` and `works_depot/access` meet the highway at the same point. A single side road normally reconstructs the highway up to eight metres behind its opening. At a crossroads this could replace the opposite entrance with verge. The road field stores the wider arm’s half width in `hw_jn[4*r+3].w` for both paved arms. A positive value restricts each arm to its side for both surface and paint and leaves a gap in the through lines for the yellow box. A T-junction keeps zero. The test checks the two records, the tower T-junction, overhead clearance and the exit markings against the road network.
+
 ## Highway wear and dirt tracks
 
 The highway and bridge deck share `rm_hw_asphalt` in [road_field.glsl](../../shaders/road_field.glsl).
