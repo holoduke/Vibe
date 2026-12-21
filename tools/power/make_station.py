@@ -247,7 +247,7 @@ def cooling_tower(cx, cy, name, H=150.0, far=False):
     zs.append(H)
     # the shell in one piece (a coarser level of it must not open up); every pour of the climbing formwork shows as
     # a fine dark line round it, every sixth as a band of slightly other concrete
-    lathe('p_conc_t', cx, cy, [(ct_radius(z, H), z) for z in ([lint] + list(range(12, int(H), 3 if not far else 14)) + [H])], seg)      # (round 4: p_conc_t - its own material so it glows faintly at night, floodlit; every level)
+    lathe('p_conc_t', cx, cy, [(ct_radius(z, H), z) for z in ([lint] + list(range(12, int(H), 3 if not far else 14)) + [H])], seg)      # Shaded concrete at every level.
     if not far:
         for k in range(1, len(zs) - 1):
             if k % 10 == 0: lathe('p_conc_b', cx, cy, [(ct_radius(zs[k], H) + 0.03, zs[k]), (ct_radius(zs[k + 1], H) + 0.03, zs[k + 1])], seg, show=1200)

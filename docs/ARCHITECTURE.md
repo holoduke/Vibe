@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Cooling towers at night](systems/places.md#power-station-surface-finish) covers shell shading and the independent warning lights.
 - 2026-12-21. [Garage roofs](systems/vehicles.md#southside-auto-repair) covers the metal decks, lighting and collision heights at Southside.
 - 2026-12-21. [Hits on fallen bodies](systems/characters.md#hits-on-fallen-bodies) covers wound channels, head damage and save compatibility.
 - 2026-12-21. [Gunfire near workplaces](systems/traffic-and-navigation.md#gunfire-near-workplaces) covers civilian reactions and escape routes at dead ends.

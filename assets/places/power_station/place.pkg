@@ -160,10 +160,9 @@ material p_binder_b     -1 0.08 0.18 0.45
 material p_binder_r     -1 0.55 0.08 0.06
 material p_binder_y     -1 0.80 0.62 0.08
 material p_tile_off     -1 0.22 0.23 0.22
-# ROUND 4 (2026-12-19): THE NIGHT. The domes' drums and the cooling towers' shells are floodlit: near, by night spots
-# with their own reach (station.col `lightin .. spot .. night reach 45 / 70`); from afar - where no lamp is - by the
-# material's own glow at night only (`glow .. night lamp 0 1`: off by day), in every level (near, mid, far), warm white. The name board glows too.
-material p_conc_t       63 1.08 1.07 1.03 tile 4.0 glow 0.17 0.15 0.11 night lamp 0 1
+# Shaded cooling tower shells at all distances. The 70 m spotlights at the
+# feet and the red rim lights are separate. Only the dome drums keep the wash.
+material p_conc_t       63 1.08 1.07 1.03 tile 4.0
 material p_conc_wd      63 1.38 1.36 1.30 tile 4.0 glow 0.30 0.26 0.19 night lamp 0 1
 material p_sign_b       -1 0.05 0.14 0.34 night room 0.25 0.30 0.50
 material p_sign_w       -1 0.84 0.84 0.82 nolod night room 1.60 1.60 1.50
