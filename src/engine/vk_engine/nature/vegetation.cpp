@@ -321,6 +321,18 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         trunk = lower_tree(veg_cmd_template_[a * kVegDrawLods], verts, idx, b.wood.w);
         if (trunk.indexCount) b.roots.w = float(lower + a);
     }
+    if (forest_omm::enabled) {
+        const size_t first=veg_cmd_template_.size();
+        veg_cmd_template_.resize(first+veglod::wood_levels*veg_arch_.size());
+        for (size_t a=0;a<veg_arch_.size();++a) {
+            const auto& model=veg_arch_[a];
+            if (model.species>1 || model.garden>=0) continue;
+            const size_t base=a*kVegDrawLods;
+            forest_lod::wood_draws<Vertex>(verts,idx,veg_lod_ranges_.data()+base,
+                veg_cmd_template_.data()+base,veg_cmd_template_.data()+first+a*veglod::wood_levels,
+                veglod::root_lod_enabled());
+        }
+    }
     // The branch index ranges follow all raster ranges. Neither the draw
     // order nor the regular ray shapes change when the option is enabled.
     for (auto& tree : branch_shadow::models) {
@@ -753,6 +765,8 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     pc.flags |= 128u;  // ArchInfo includes the fitted plant bounds.
     if (veg_flat_cards_ready()) pc.flags |= 64u;
     if (forest_omm::poses) pc.flags |= 16384u;
+    // Keep the full 28-bit ID path for exceptionally large editor scenes.
+    if (forest_omm::enabled && veg_count_<=veglod::wood_id_limit && !(pc.flags&(2u|4u|16u))) pc.flags |= 32768u;
     if (forest_omm::enabled) {
         // Keep the 256-byte push range and the graphics-only scene UBO.
         const float strength = glm::clamp(rt_.grass_wind * 12.5f, 0.f, 1.f);
@@ -846,8 +860,17 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                                     ? veglod::shrub_stem_level(db, foot, v.pos_scale.w, 2.f * pc.hiz.y)
                                     : veglod::tree_stem_level(db, veg_arch_[a].species == 0, foot, v.pos_scale.w, 2.f * pc.hiz.y));
                             }
-                            const double submitted = (b.mesh ? double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
-                                                   + (b.card ? 2.0 : 0.0);
+                            double submitted = (b.mesh ? double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
+                                             + (b.card ? 2.0 : 0.0);
+                            if (b.mesh && (pc.flags&32768u) && veg_arch_[a].species<2 && v.rot_arch_phase.z>=-.5f) {
+                                const float rootPx=ppr*v.pos_scale.w*veglod::inst_dither(v.rot_arch_phase.z)/std::max(d-r,.001f);
+                                if (veglod::wood_share(db,detail,rootPx)) {
+                                    const float foot=glm::distance(glm::vec3(v.pos_scale),fv.eye_pos);
+                                    const auto fine=veglod::tree_stem_level(db-1,veg_arch_[a].species==0,foot,v.pos_scale.w,2.f*pc.hiz.y);
+                                    const size_t first=veg_cmd_template_.size()-veg_arch_.size()*veglod::wood_levels;
+                                    submitted+=double(veg_cmd_template_[first+a*veglod::wood_levels+fine].indexCount)/3.;
+                                }
+                            }
                             tris += submitted;
                             ++n_sp[veg_arch_[a].species][code];
                             tris_sp[veg_arch_[a].species] += submitted;
@@ -932,6 +955,7 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
     // path. The depth pass needs neither previous wind nor material colour.
     pc.model[1].w = depth_only ? 1.f : 0.f;
     pc.model[2].w = forest_omm::poses ? 2.f : (forest_omm::enabled ? 1.f : 0.f);
+    if (forest_omm::enabled && veg_count_<=veglod::wood_id_limit) pc.model[3].w=-1.f;
     pc.model[0].w = prev_view_proj_valid_ ? previous_wind : anim_time_;
     if (!depth_only) previous_wind = anim_time_;
     pc.emissive = grass_trail_window();                    // (veg.vert: low plants lean away from who walks through them)
@@ -965,9 +989,11 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
                 }
                 vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
                                          uint32_t(kVegDrawLods) * sizeof(VkDrawIndexedIndirectCommand));
-                if (l == 0)
-                    vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, (veg_cmd_template_.size() - n_arch) * sizeof(VkDrawIndexedIndirectCommand),
-                                             n_arch, sizeof(VkDrawIndexedIndirectCommand));
+                if (l == 0) {
+                    const size_t first=veglod::lower_first(n_arch,veg_split_cards_);
+                    vkCmdDrawIndexedIndirect(cmd,veg_ind_buf_,first*sizeof(VkDrawIndexedIndirectCommand),
+                                             uint32_t(veg_cmd_template_.size()-first),sizeof(VkDrawIndexedIndirectCommand));
+                }
             }
             if (veg_flat_cards_ready() && !(veglod::hook_skip() & (depth_only ? 64u : 32u))) {
                 // Relief cards are already in the depth buffer. Flat cards

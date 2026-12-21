@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/forest_bark.h"
+#include "engine/tree_roots.h"
 #include "engine/veg_lod.h"
 #include "../../third_party/ommlod/ommlod.h"
 #include <algorithm>
@@ -16,6 +17,32 @@ namespace vibe::forest_lod {
 struct Statistics {
     size_t schedules=0, ranges=0, before=0, after=0;
 };
+
+// Reuse the wood prefix of each finer level. Bucket 1 retains the entire
+// crown, so only the roots of bucket 0 need to participate in that fade.
+// Keep root triangles on both sides of the ray-tracing cutoff.
+template<class Vertex,class Range,class Draw>
+void wood_draws(std::span<const Vertex> vertices,std::vector<uint32_t>& indices,
+                const Range* ranges,const Draw* draws,Draw* wood,bool split_roots) {
+    for (unsigned level=1;level<veglod::wood_levels;++level) {
+        const auto& r=ranges[level];
+        wood[level]=draws[level];
+        wood[level].indexCount=std::min(r.card_start,r.index_count);
+    }
+    if (!split_roots) return;
+    const auto& full=ranges[0];
+    const uint32_t end=std::min(full.card_start,full.index_count);
+    auto& roots=wood[0];
+    roots=draws[0];
+    roots.firstIndex=uint32_t(indices.size());
+    for (uint32_t t=0;t+2<end;t+=3) {
+        const uint32_t i=full.first_index+t;
+        if (!vibe::roots::is_root(vertices[full.first_vertex+indices[i]].uv.y)) continue;
+        const uint32_t a=indices[i],b=indices[i+1],c=indices[i+2];
+        indices.insert(indices.end(),{a,b,c});
+    }
+    roots.indexCount=uint32_t(indices.size())-roots.firstIndex;
+}
 
 // Share one collapse history between a built model and its thinner index
 // ranges. Only branch tubes enter the solver. Cards must keep both triangles

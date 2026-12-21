@@ -11,6 +11,7 @@
 #include "forest_motion.glsl"
 #include "veg_tree_lod.glsl"
 #include "veg_draw.glsl"
+#include "forest_transition.glsl"
 #include "veg_stem_lod.glsl"
 #include "forest_depth.glsl"
 #include "veg_bounds.glsl"
@@ -26,7 +27,8 @@
 //      cube.frag dithers (screen-door) between them;
 //   5. compaction into per-(archetype, LOD) indirect buckets.
 // Visible-list entries pack (instance id | the finer level of a blending pair << 31 |
-// a colour for VIBE_VEG_LOD_COLOURS << 28).
+// a colour for VIBE_VEG_LOD_COLOURS << 28). With bit 15 set the
+// coarser wood draw also carries its split in bits 21..27.
 // The numbers are engine/veg_lod.h's (the CPU's twin, with the unit tests): keep in step.
 
 layout(local_size_x = 128) in;
@@ -104,6 +106,24 @@ void emit_at(uint b, uint lod, uint id, uint f) {
 }
 void emit(uint a, uint lod, uint id, uint f) {
     emit_at(a * kLods + lod, lod, id, f);
+}
+// Submit only the outgoing wood. The incoming draw owns all the leaves.
+// The fine and coarse draws split the same mesh coverage even while a
+// billboard is fading in. Use the same stem safety test as the finer LOD.
+void emit_tree(uint a,uint lod,uint id,uint word,float detail,float rootPixels,
+               float foot,float scale,bool pine) {
+    uint share=wood_share(lod,detail,rootPixels);
+    uint mesh=(word>>10u)&511u;
+    uint cut=wood_cut(share,mesh==0u?511u:mesh);
+    if (cut!=0u) {
+        uint fine=tree_stem_level(lod-1u,pine,foot,scale,2.*pc.hiz.y);
+        uint draw=uint(cmd.length())/5u-wood_levels*archCount()+a*wood_levels+fine;
+        if (cmd[draw*5u]!=0u) {
+            emit_at(draw,fine,id|0x80000000u,(word&~(511u<<10u))|(cut<<10u));
+            id|=share<<21u;
+        }
+    }
+    emit(a,lod,id,word);
 }
 void emit_card(uint a, uint id, uint f, vec3 centre) {
     // The centre includes far growth and vertical scale just like veg.vert.
@@ -331,6 +351,10 @@ void main() {
         // changes, so no additional trees need mesh draws.
         bool blendTree = tree && (pc.flags & 2u) == 0u;
         float endPx = blendTree ? kImp * (1.0 + 0.52 * (1.0 - smoothstep(0.035, 0.22, detail))) : kImp;
+        bool transition=(pc.flags&32768u)!=0u && ai.w<1.5 && I.rot_arch_phase.z>=-.5 &&
+                        (lod==1u || lod==2u || lod==4u || lod==6u);
+        uint word=pack_fd(detail,0.);
+        uint id=i;
         if (has_imp && px < endPx) {
             // (the band was the top 30 % of the size; now 40 % - veg_lod.h kCardBandLo. Measured at the
             //  spawn view: 45 % cost 15 % more tree triangles than 30 %, both mesh and card being drawn.)
@@ -347,14 +371,19 @@ void main() {
             uint mesh_fd = pack_fd(detail, f + overlap);
             emit_card(a, i, pack_fd(detail, f - overlap), c);
             // A stored zero means an unblended draw, including after rounding.
-            if (veg_draw_blend(mesh_fd) > 0.0) emit(a, lod, i | 0x80000000u, mesh_fd);
-            return;
+            if (veg_draw_blend(mesh_fd)==0.0) return;
+            word=mesh_fd;
+            id|=0x80000000u;
+        } else {
+            uint draw=a*kLods+lod;
+            if (edge && I.rot_arch_phase.z>=-.5 && (pc.flags&128u)!=0u &&
+                plant_outside(a,I,ai.y,ysq,word,lod,draw)) return;
+            if (!transition) { emit_at(draw,lod,i,word); return; }
         }
-        uint word = pack_fd(detail, 0.0);
-        uint draw = a * kLods + lod;
-        if (edge && I.rot_arch_phase.z >= -.5 && (pc.flags & 128u) != 0u &&
-            plant_outside(a,I,ai.y,ysq,word,lod,draw)) return;
-        emit_at(draw, lod, i, word);
+        if (transition) {
+            float rootPixels=pc.cam.w*s*dither/max(d-r,.001);
+            emit_tree(a,lod,id,word,detail,rootPixels,distance(I.pos_scale.xyz,pc.cam.xyz),s,ai.w<.5);
+        } else emit(a,lod,id,word);
         return;
     }
     // Bushes / rocks: discrete LODs with a dithered cross-fade.

@@ -1,3 +1,4 @@
+#include "forest_transition.glsl"
 // Leaf cut-out for canopy / bush meshes (vertex material 2 / 3).
 // The crowns are built from displaced blobs. A 3D cellular pattern places
 // one elongated "leaf" per ~15 cm cell; where the blob surface passes
@@ -328,9 +329,11 @@ bool veg_imp_bare(vec3 surf, float leafy, float kind, float winter) {
 // call this with the same numbers (the colour pass tests depth EQUAL).
 bool veg_fade_cut(vec4 info, vec2 frag, float frame) {
     float hide = floor(info.y * 0.5 + 0.01);
-    if (info.x <= 0.0 && hide < 0.5) return false;
+    if (info.x == 0.0 && hide < 0.5) return false;
     float n = fract(52.9829189 * fract(dot(frag + 5.588238 * frame, vec2(0.06711056, 0.00583715))));
-    if (info.x > 0.0) {
+    if (info.x < 0.0) {
+        if (wood_outside(info.x,n)) return true;
+    } else if (info.x > 0.0) {
         bool fine = info.y - 2.0 * hide > 0.5;
         if (fine ? (n >= info.x) : (n < info.x)) return true;
     }

@@ -72,6 +72,76 @@ TEST_CASE("forest settings keep custom options across Classic and old profiles",
     }
 }
 
+TEST_CASE("Tree wood transitions split mesh pixels without changing card or presence coverage", "[veglod]") {
+    using namespace vibe::veglod;
+    for (unsigned lod : {2,4,6}) {
+        const float edge=kDrawDetail[lod];
+        unsigned last=0;
+        for (int step=0;step<=120;++step) {
+            const float detail=step==120 ? edge : edge*(.88f+.001f*step);
+            const auto share=wood_share(lod,detail,0);
+            REQUIRE(share>=last);
+            REQUIRE(share<=last+2);
+            last=share;
+        }
+        CHECK(last==127);
+        CHECK(wood_share(lod,edge*1.001f,0)==0);
+        CHECK(wood_share(lod,edge*.879f,0)==0);
+    }
+    CHECK(wood_share(1,1,16)==127);
+    CHECK(wood_share(1,1,13)==0);
+    CHECK(wood_share(1,.61f,16)==0);
+    CHECK(wood_share(1,1,14.5f)==64);
+    for (unsigned lod : {0,3,5,7,8}) CHECK(wood_share(lod,.5f,18)==0);
+    for (unsigned mesh=1;mesh<=511;++mesh) for (unsigned share=1;share<=127;++share) {
+        const auto cut=wood_cut(share,mesh);
+        if (!cut) continue;
+        const float interval=wood_interval(cut,mesh);
+        const float fine=veg_draw_blend(veg_draw_pack(.45f,float(cut)/511.f,7,.6f));
+        const float end=float(mesh)/511.f;
+        for (float n : {0.f,fine-.00001f,fine,(fine+end)*.5f,end-.00001f,end,.999999f}) {
+            const int layers=int(n<fine)+int(!wood_outside(interval,n));
+            if (layers!=int(n<end)) FAIL("coverage changed at a wood transition");
+        }
+    }
+}
+
+TEST_CASE("Wood transitions reuse branch prefixes and keep both traced and untraced roots", "[veglod]") {
+    using namespace vibe::veglod;
+    struct Vertex { glm::vec2 uv; };
+    struct Range { uint32_t first_vertex=0, first_index=0, index_count=0, card_start=~0u; };
+    using Draw=VkDrawIndexedIndirectCommand;
+    std::vector<Vertex> verts(16);
+    for (unsigned i=1;i<16;++i) verts[i].uv.y=(i<=3 || (i>=7 && i<=9))?8.3f:(i<=9?7.8f:9.f);
+    std::vector<uint32_t> indices{0,1,2,3,4,5,6,7,8,9,10,11,11,12,9};
+    Range ranges[wood_levels]{};
+    Draw draws[wood_levels]{};
+    for (unsigned i=0;i<wood_levels;++i) {
+        ranges[i]={1,0,15,9};
+        draws[i]={15,0,0,1,0};
+    }
+    for (bool flat : {false,true}) {
+        const size_t first=lower_first(2,flat)+2;
+        std::vector<Draw> commands(first+2*wood_levels);
+        auto copy=indices;
+        vibe::forest_lod::wood_draws<Vertex>(verts,copy,ranges,draws,commands.data()+first,true);
+        REQUIRE(copy.size()==indices.size()+6);
+        CHECK(std::vector<uint32_t>(copy.end()-6,copy.end())==std::vector<uint32_t>{0,1,2,6,7,8});
+        CHECK(commands[first].firstIndex==15);
+        for (unsigned population : {0,11,235,1}) {
+            auto slots=layout_draws(commands,{population,3},flat);
+            REQUIRE(commands.size()==first+2*wood_levels);
+            CHECK(slots==(population+3)*kDrawBuckets+population*wood_levels);
+            for (unsigned i=0;i<wood_levels;++i) {
+                const auto& cmd=commands[first+i];
+                CHECK(cmd.firstInstance==population*(kDrawBuckets+i));
+                CHECK(cmd.indexCount==(i==0?6u:9u));
+                CHECK(cmd.vertexOffset==1);
+            }
+        }
+    }
+}
+
 TEST_CASE("progressive trunk cuts preserve roots, other materials and card pairs", "[veglod]") {
     using namespace vibe::forest_lod;
     struct Vertex { glm::vec3 position; glm::vec2 uv; };

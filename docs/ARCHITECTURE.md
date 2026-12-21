@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Tree geometry transitions](systems/forest-micromaps.md#tree-geometry-transitions) covers the root and branch fades, overlapping billboards and GPU checks.
 - 2026-12-21. [GPU forest scene updates](systems/forest-micromaps.md#gpu-forest-scene-updates) covers partition assignment, incremental ray edits, fallback and validation.
 - 2026-12-21. [Distant forest shading](systems/forest-micromaps.md#distant-forest-shading) covers crown coverage, terrain filtering and isolated GPU measurements.
 - 2026-12-21. [Forest renderer selection](systems/forest-micromaps.md#selecting-a-forest-renderer) covers the restart confirmation, saved renderer choice and which forest resources load at startup.

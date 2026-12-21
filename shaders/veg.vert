@@ -3,6 +3,7 @@
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
 #include "veg_draw.glsl"
+#include "forest_transition.glsl"
 #include "forest_material.glsl"
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
 // vkCmdDrawIndexedIndirect buckets (archetype x LOD) written by
@@ -82,7 +83,9 @@ float tree_ramp(float priority) {
 
 void main() {
     uint  ve = visible[gl_InstanceIndex];
-    VegInstance I = inst[ve & 0x0FFFFFFFu];
+    uint split=pc.model[3].w<0. ? (ve>>21u)&127u : 0u;
+    uint instanceID=(ve&0x0FFFFFFFu)^(split<<21u);
+    VegInstance I = inst[instanceID];
     uint draw_word = fade[gl_InstanceIndex];
     float hide = veg_draw_hide(draw_word);
     float detail = veg_draw_detail(draw_word);
@@ -255,7 +258,7 @@ void main() {
         uint sector=(card_org.x>=0.?1u:0u)|(card_org.z>=0.?2u:0u)|(card_org.y>1.3*species.y?4u:0u);
         veg_wind(wp, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, clocks,
                  pc.emissive, !depth_only && clocks.x != clocks.y,
-                 pc.model[2].w > .5 && species.w < 2.5, ve & 0x0FFFFFFFu, sector, n0, wp_prev);
+                 pc.model[2].w > .5 && species.w < 2.5, instanceID, sector, n0, wp_prev);
         if (!depth_only && lf && outdoor_tree) {
             // Bow each spray out from its attachment. Keep the larger crown
             // shape underneath and flatten the curl as the mesh thins.
@@ -283,6 +286,13 @@ void main() {
         vObjectNormal = imp_info;
         vObjectPos = I.pos_scale.xyz;
         vShellBase = vec3(s, ysq, I.rot_arch_phase.x);
+    }
+    // At the first boundary the trunk is identical, only the roots change.
+    // The other boundaries cross-fade all woody geometry, never leaf cards.
+    if (split!=0u && mat0==0 && (detail<=.5 || is_root)) {
+        uint mesh=(draw_word>>10u)&511u;
+        if (mesh==0u) mesh=511u;
+        fd=wood_interval(wood_cut(split,mesh),mesh);
     }
     vVegInfo = vec4(fd, ((ve & 0x80000000u) != 0u ? 1.0 : 0.0) + 2.0 * hide,
                     mat0 == 5 ? inNormal.y + fract(species.z) : rock_tag, mat0 == 5 ? relief : I.rot_arch_phase.z);

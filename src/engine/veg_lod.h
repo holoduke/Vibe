@@ -20,6 +20,7 @@
 // Where a level is a STATE (the shape in the ray-tracing scene, a streamed cell's level) it has
 // hysteresis: it only changes once the measure is well past the border (detail_bucket_hyst).
 #pragma once
+#include "../../shaders/forest_transition.glsl"
 
 #include <algorithm>
 #include <atomic>
@@ -89,7 +90,11 @@ uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& 
     // The final list holds the lower part of nearby trees. Its geometry
     // survives zone edits, only the instance ranges change.
     const size_t lower = lower_first(counts.size(), split);
-    commands.resize(lower + counts.size());
+    const size_t wood = lower + counts.size();
+    // Optional wood-only commands follow the original lists. Zone changes
+    // must rebase these too, without discarding their index ranges.
+    const bool transitions = !counts.empty() && commands.size()==wood+wood_levels*counts.size();
+    if (!transitions) commands.resize(wood);
     uint32_t next = 0;
     for (size_t a = 0; a < counts.size(); ++a) {
         for (size_t i = 0; i < kDrawStride; ++i) {
@@ -106,6 +111,11 @@ uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& 
         auto& trunk = commands[lower + a];
         trunk.firstInstance = next;
         if (trunk.indexCount) next += counts[a];
+        if (transitions) for (uint32_t level=0;level<wood_levels;++level) {
+            auto& cmd=commands[wood+a*wood_levels+level];
+            cmd.firstInstance=next;
+            if (cmd.indexCount) next+=counts[a];
+        }
     }
     return next;
 }
