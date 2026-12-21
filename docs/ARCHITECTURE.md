@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-21. [Roadside art](systems/places.md#roadside-art) covers the seven stops, their streamed models and the shared print sheet.
 - 2026-12-21. [Distant cliffs](systems/terrain.md#distant-cliffs) covers projected rock detail, streaming ahead of the visible edge and shared distance fades.
 - 2026-12-21. [Forest memory use](systems/forest-micromaps.md#forest-memory-use) covers shared GPU lists and releasing plant meshes after baking.
 - 2026-12-21. [Tree geometry transitions](systems/forest-micromaps.md#tree-geometry-transitions) covers the root and branch fades, overlapping billboards and GPU checks.

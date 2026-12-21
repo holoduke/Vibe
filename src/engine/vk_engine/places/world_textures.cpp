@@ -1006,7 +1006,7 @@ void VulkanEngine::early_texture_prep() {
                            "assets/foliage/plant_atlas.png", "assets/character/soldier_atlas.jpg", "assets/rocks/rocks_bake.png",
                            "assets/rocket/hull.png", "assets/rocket/concrete.png", "assets/shop/goods.png",
                            // (2026-12-12, agent "perf4": the shopping centre's three pictures too - 0.55 s of serial decoding in the textures step)
-                           "assets/places/mall/tex/granite.png", "assets/places/mall/tex/atlas.png", "assets/places/mall/tex/brand.png" })
+                           "assets/places/roadside.jpg", "assets/places/mall/tex/granite.png", "assets/places/mall/tex/atlas.png", "assets/places/mall/tex/brand.png" })
         early_img_start(p, 4);
     for (const char* p : { "assets/rocket/hull_h.png", "assets/rocket/concrete_h.png", "assets/shop/goods_h.png", "assets/character/soldier_atlas_alpha.png",
                            "assets/places/mall/tex/granite_h.png", "assets/places/mall/tex/atlas_h.png" })
@@ -1275,6 +1275,17 @@ void VulkanEngine::load_foliage_textures() {
         ++loaded;
         stbi_image_free(px);
         if (hx) stbi_image_free(hx);
+    }
+    // The garment atlas uses normal[54] only. Keep the two descriptor
+    // arrays independent so the prints need no additional sampler slot.
+    static_assert(kTexPeople + 1 == 54);
+    {
+        const auto p = resolve("../places/roadside.jpg");
+        int w = 0, h = 0, c = 0;
+        if (auto* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4)) {
+            put(albedo_textures_[54], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "roadside/art");
+            stbi_image_free(px);
+        } else log::warnf("[places] missing roadside art");
     }
     const char* port_maps[] = {"harbor/cargo", "quayside/art", "quayside/shelves"};
     for (int k = 0; k < 3; ++k) {

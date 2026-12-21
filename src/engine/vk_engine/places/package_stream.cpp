@@ -140,7 +140,9 @@ void p_dress(const Package& pk, PItem& it, const std::string& name, glm::vec3 ba
     it.mt = mt;
     if (!mt) mt = &kDefault;
     game::LevelMesh& m = it.mesh;
-    m.tex_albedo = m.tex_normal = mt->tex;
+    m.tex_albedo = mt->tex;
+    // The roadside prints use albedo[54]. Normal[54] belongs to clothing.
+    m.tex_normal = mt->tex == 54 ? -1 : mt->tex;
     m.tint = mt->tint; m.fallback = mt->tex >= 0 ? mt->tint * 0.5f : mt->tint;
     if (mt->bedrock && !sway) {
         // Same world-space scan as the landscape formations. No kit atlas

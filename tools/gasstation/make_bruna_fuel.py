@@ -212,4 +212,5 @@ for raw in (Path(g.PKG) / 'place.pkg').read_text(encoding='utf-8').splitlines():
         manifest += raw+'\n'
 missing = used - {line.split()[1] for line in manifest.splitlines() if line.startswith('material ')}
 assert not missing, missing
+# Follow this bake with tools/roadside_cafes/make_art.py to add Caldera.
 (OUT / 'place.pkg').write_text(manifest, encoding='ascii', newline='\n')

@@ -701,11 +701,13 @@ TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the
 TEST_CASE("Bruna Fuel leaves two drive-through lanes clear and joins the pass", "[volcano][places]") {
     const auto src=res::read("asset:places/bruna_fuel/stop.col");
     REQUIRE(src.ok);
+    const auto kiosk=res::read("asset:places/bruna_fuel/craft.col");
+    REQUIRE(kiosk.ok);
     const auto base=places::home().origin("bruna_fuel");
     REQUIRE_FALSE(volcano::route().empty());
     CHECK(glm::distance(base,volcano::route().front()) < 110.f);
     CHECK(volcano::sample(base.x,base.z).road > 10.f);
-    std::istringstream lines{std::string(src.text())};
+    std::istringstream lines{std::string(src.text())+"\n"+std::string(kiosk.text())};
     bool island=false, slab=false, roof=false;
     int joins=0;
     for (std::string row; std::getline(lines,row);) {

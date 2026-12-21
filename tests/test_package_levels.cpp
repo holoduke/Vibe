@@ -371,6 +371,50 @@ TEST_CASE("package levels: the shopping centre's package - manifest, place, road
         }
 }
 
+TEST_CASE("roadside displays use the shared print sheet and cover all sixteen designs", "[cafes][package]") {
+    const std::string root = VIBE_SOURCE_DIR "/assets/places/";
+    REQUIRE(std::ifstream(root + "roadside.jpg", std::ios::binary).good());
+    unsigned designs = 0;
+    for (const char* id : {"poppy_cafe", "pine_ember", "tide_club", "bruna_fuel", "bruna_lookout", "service_station", "beach"}) {
+        INFO(id);
+        const std::string dir = root + id + "/";
+        place_package::Package p;
+        std::string err;
+        REQUIRE(place_package::parse(slurp(dir + "place.pkg"), p, &err));
+        const auto* print = p.material("ra_print");
+        REQUIRE(print);
+        CHECK(print->tex == 54);
+        CHECK(print->tile == 1.f);
+        CHECK(print->nolod);
+        const auto file = std::find_if(p.streams.begin(), p.streams.end(), [](const auto& s) { return s.name == "craft"; });
+        REQUIRE(file != p.streams.end());
+        std::ifstream mesh(dir + file->file);
+        bool found = false;
+        for (std::string line; std::getline(mesh, line);) {
+            if (line.rfind("mesh ra_print ", 0) != 0) continue;
+            const int count = std::stoi(line.substr(14));
+            REQUIRE(count > 0);
+            REQUIRE(count % 2 == 0);
+            for (int tile = 0; tile < count / 2; ++tile) {
+                int cell = -1;
+                for (int i = 0; i < 6; ++i) {
+                    float x, y, z, nx, ny, nz, u, v;
+                    REQUIRE(bool(mesh >> x >> y >> z >> nx >> ny >> nz >> u >> v));
+                    REQUIRE((u > 0 && u < 1 && v > 0 && v < 1));
+                    const int index = int(u * 4) + 4 * int(v * 4);
+                    if (i == 0) cell = index;
+                    CHECK(index == cell);
+                }
+                designs |= 1u << cell;
+            }
+            found = true;
+            break;
+        }
+        CHECK(found);
+    }
+    CHECK(designs == 0xffffu);
+}
+
 // EVERY SHIPPED PACKAGE (assets/places/*): its manifest parses, every file it names is there, and every group of
 // every model it streams has a material in the manifest (`sway_<material>`: the cloth's material).
 TEST_CASE("package levels: every shipped package is whole - files there, a material for every group", "[package][pkglevels]") {

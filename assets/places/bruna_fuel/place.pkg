@@ -6,8 +6,10 @@ box plot -7 -12 20 12 top 5.2
 stream far distant.mesh read 1800 free 2100
 stream base stop.mesh read 580 free 680
 stream pump dispenser.mesh read 200 free 270
-level near in 135 out 175 draw base:* pump:*
-level middle in 440 out 510 draw base:*
+stream craft craft.mesh read 580 free 680
+col craft.col
+level near in 135 out 175 draw base:* pump:* craft:*
+level middle in 440 out 510 draw base:* craft:*
 level far draw far:*
 col stop.col
 paint stop.paint
@@ -35,3 +37,18 @@ material g_neon_y       -1 1.0 0.85 0.2 glow 2.8 2.1 0.2 day
 material g_asphalt       38 0.85 0.85 0.87 tile 3.0
 material g_kerb          -1 0.40 0.40 0.385
 material g_brushed_u    -22 0.60 0.61 0.62
+# The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
+navmesh bruna_fuel.navtiles
+material ra_basalt 7 .27 .27 .29 tile .83
+material ra_berry -1 .91 .048 .098
+material ra_brass -2 .87 .49 .15
+material ra_bulb -1 1 .74 .34 glow 2.1 1.13 .41 day
+material ra_chrome -4 .85 .88 .9
+material ra_coal -5 .024 .031 .043
+material ra_cocoa -1 .12 .035 .019
+material ra_copper -2 .74 .28 .1
+material ra_cream -1 1 .85 .57
+material ra_lava -1 1 .16 .011 glow 2.2 .22 .016 day
+material ra_print 54 1 1 1 own .065 .055 .05 nolod clean
+material ra_type -1 1 .85 .58 own .39 .25 .1 nolod clean
+material ra_wood 26 .69 .38 .19 tile .76

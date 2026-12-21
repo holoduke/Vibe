@@ -7,7 +7,8 @@ box plot -18.0000 -11.0000 8.0000 11.0000 top 7
 stream far far.mesh read 1800 free 2040
 stream main building.mesh read 590 free 705
 stream interior service.mesh read 164 free 210
-level near in 125 out 148 draw main:* interior:* cars
+stream craft craft.mesh read 164 free 210
+level near in 125 out 148 draw main:* interior:* craft:* cars
 level middle in 450 out 518 draw main:* carboxes
 level far draw far:*
 parked take 1 1 with main within 125 148
@@ -41,3 +42,13 @@ material walnut 26 .54 .34 .24 tile 1.8
 material wine -1 .46 .033 .042
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh poppy_cafe.navtiles
+material ra_amber -1 .98 .38 .032
+material ra_berry -1 .91 .048 .098
+material ra_brass -2 .87 .49 .15
+material ra_cocoa -1 .12 .035 .019
+material ra_cream -1 1 .85 .57
+material ra_mint -1 .063 .68 .62
+material ra_pink -1 1 .36 .48
+material ra_print 54 1 1 1 own .065 .055 .05 nolod clean
+material ra_type -1 1 .85 .58 own .39 .25 .1 nolod clean
+material ra_wood 26 .69 .38 .19 tile .76

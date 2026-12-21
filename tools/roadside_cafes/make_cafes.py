@@ -1,6 +1,6 @@
 """Roadside dining rooms. From the repo root, run
 blender -b --python tools/roadside_cafes/make_cafes.py
-then bake navigation for each package with vibe_navbake.
+then run make_art.py in the same folder and bake navigation for each package with vibe_navbake.
 Model in metres facing south. Rotate every layer, box, light and seat together
 to face the road. Z=0 is the terrace height in the package's terrace.places.
 """
@@ -46,7 +46,7 @@ MAT = {
 # Rows give local x, distance forward to the asphalt edge and its elevation.
 # These profiles stay independent of the bake of the level that uses them.
 SITES = [
-    ('poppy_cafe', -1, 'POPPY', 'COFFEE   &   CAKES', '.57 .028 .047', '.24 .025 .032', '1 .21 .12',
+    ('poppy_cafe', -1, 'POPPY', 'COFFEE   &   DONUTS', '.57 .028 .047', '.24 .025 .032', '1 .21 .12',
      [(-12,16.91,-.069),(-8,16.88,-.034),(-4,16.83,-.006),(0,16.78,.015),
       (4,16.72,.021),(8,16.65,.010),(12,16.57,-.028)]),
     ('pine_ember', 1, 'PINE & EMBER', 'GRILL   /   TAPROOM', '.046 .17 .125', '.02 .061 .045', '1 .46 .10',
@@ -584,7 +584,7 @@ def backbar():
                          .091-abs(k)*.018,10)
     menu = [('ALE','5'),('RIBS','14'),('STEW','9')] if pine else (
             [('MANGO','5'),('LIME','4'),('PUNCH','8')] if tide else
-            [('ESPRESSO','3'),('LATTE','4'),('TART','5')])
+            [('ESPRESSO','3'),('LATTE','4'),('DONUT','5')])
     for i,(name,price) in enumerate(menu):
         z = 2.565-i*.345
         text('letter',name,.29,(-1.59,6.01,z),'S',0,'LEFT')

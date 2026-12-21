@@ -12,9 +12,10 @@ box plot -28 -36 26 36 top 8
 stream far  service_station_far.mesh read 8000 free 9333
 stream main gasstation.mesh read 700 free 900 joins
 stream detail detail.mesh read 170 free 230 after main
+stream craft craft.mesh read 170 free 230
 level near in 520 out 600 draw main:*
 level far draw far:*
-detail fine in 140 out 160 with near draw detail:*
+detail fine in 140 out 160 with near draw detail:* craft:*
 col gasstation.col
 col detail.col
 # Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
@@ -85,3 +86,11 @@ material g_soil          -1 0.050 0.038 0.028
 material g_fridge        -1 0.92 0.95 1.0 own 0.55 0.60 0.66
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh service_station.navtiles
+material ra_berry -1 .91 .048 .098
+material ra_brass -2 .87 .49 .15
+material ra_chrome -4 .85 .88 .9
+material ra_coal -5 .024 .031 .043
+material ra_cream -1 1 .85 .57
+material ra_ice -1 .16 .88 .89 glow .17 1.32 1.4 day
+material ra_mint -1 .063 .68 .62
+material ra_print 54 1 1 1 own .065 .055 .05 nolod clean

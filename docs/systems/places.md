@@ -2,6 +2,38 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Roadside art
+
+Run `blender -b --python tools/roadside_cafes/make_art.py` from the repository root
+after rebuilding the base places. It writes one `craft.mesh` per stop, refreshes the
+`craft` stream and `ra_` materials in each manifest, and writes separate collision
+files at Bruna Fuel, the lookout and the beach. After changing those colliders run
+`vibe_navbake assets/places/bruna_fuel assets/places/bruna_lookout assets/places/beach`
+to rebuild the walking surfaces. The model scripts use metres,
+Z up, with the front facing south. Each outer placement rotates the artwork and
+solids into the existing package's frame.
+
+The three cafés show the models with their interiors. The diner uses its fine
+detail layer and the beach has its own detail layer. Caldera also draws at the
+middle level because its roof and walls form part of the silhouette at Bruna Fuel.
+Its boxes stay west of the pumps. The lookout display stands between the benches,
+leaving the central panorama and telescopes clear.
+
+The sixteen original Higgsfield illustrations in `assets/places/roadside.jpg` occupy
+a 4 by 4 sheet in reading order. Each 512 px cell has a 500 px image with six
+pixels of edge padding on all sides. Their material uses albedo slot 54 with
+unscaled UVs. The independent normal slot at that index belongs to clothing.
+
+| Cells | Subject | Place |
+| --- | --- | --- |
+| 0–2 | Glazed doughnut, scooter, poppy pattern | Poppy |
+| 3–5 | Stag, watchtower, pine and hops | Pine & Ember |
+| 6–8 | Octopus, flying fish, sardine tiles | Tide Club |
+| 9–12 | Eruption, salamander, volcano section, lava mosaic | Caldera |
+| 11, 13 | Volcano section and summit hikers | Bruna lookout |
+| 14 | Pouring coffee | Service station diner |
+| 15 | Windsurfers | Tideline |
+
 ## West Court Sports Centre
 
 `assets/places/sports` occupies the west side of the hotel terrace. The 160 by 144 m deck

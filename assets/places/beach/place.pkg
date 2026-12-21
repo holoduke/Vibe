@@ -19,8 +19,11 @@ stream far   beach_far.mesh read 6000 free 7000
 stream main  beach.mesh     read 700  free 860
 stream roof  bar_roof.mesh  read 700  free 860
 stream party party.mesh     read 700  free 860
+stream craft craft.mesh read 215 free 265
+col craft.col
 level near in 560 out 640 draw main:* roof:* party:*
 level far                 draw far:*
+detail craft in 150 out 180 with near draw craft:*
 
 # MATERIALS. Slots: 7 rock, 10 sand, 17 weathered timber, 26 oak boards, 29 woven fabric, 47 the goods atlas (the
 # bottles' labels); -1 painted, -2 steel, -3 glass, -4 chrome, -30 / -31 / -33 thatch (shaders/thatch_finish.glsl).
@@ -112,3 +115,12 @@ material p_grey      -1 0.30 0.31 0.32
 material p_black     -1 0.022 0.022 0.025
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh beach.navtiles
+material ra_amber -1 .98 .38 .032
+material ra_berry -1 .91 .048 .098
+material ra_brass -2 .87 .49 .15
+material ra_cream -1 1 .85 .57
+material ra_ice -1 .16 .88 .89 glow .17 1.32 1.4 day
+material ra_mint -1 .063 .68 .62
+material ra_ocean -1 .015 .102 .16
+material ra_print 54 1 1 1 own .065 .055 .05 nolod clean
+material ra_wood 26 .69 .38 .19 tile .76
