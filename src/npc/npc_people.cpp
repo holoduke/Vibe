@@ -1727,6 +1727,12 @@ void World::Impl::step_person(Agent& a, float dt) {
         a.manner = 0;
         return;
     }
+    // A civilian can break off a conversation or a wait at the kerb.
+    // Finish a vehicle dodge or an armed response first.
+    if ((a.mood==Mood::Flee || a.mood==Mood::Hide) && crowd_can(a)) {
+        a.talk_hold=false;
+        a.aside=a.aside_go=0.f;
+    }
     if (a.talk_hold) {                     // (TALKING to a player - World::hold: where it is, turned to him at a person's pace; what it was doing waits)
         if (a.role==Athlete) a.style=0;
         a.pose = Pose::Stand; a.speed = 0.0f; a.walk_v = 0.0f;

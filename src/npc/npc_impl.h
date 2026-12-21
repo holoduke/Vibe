@@ -468,7 +468,7 @@ struct World::Impl {
     std::vector<BodyAt> bodies;
     std::vector<glm::vec3> make_room;
     float clock = 0.0f;                      // seconds of steps
-    struct Src { glm::vec3 p; float t0, full, last; };      // where threats came from lately (crowd_threats: a burst, a gun that goes on)
+    struct Src { glm::vec3 p; float t0, full, last; ThreatKind kind; };      // where threats came from lately (crowd_threats: a burst, a gun that goes on)
     std::vector<Src> srcs;
     int n_threats = 0, n_probes = 0;
     std::function<bool(glm::vec3,glm::vec3)> cover; // static obstruction between a threat and a crouching head
@@ -482,6 +482,8 @@ struct World::Impl {
     static constexpr int kProbesPerStep = 48;
     static constexpr int kProbesForFlight = 16;   // (kept for those who flee: the threats of a step ask 32 at most)
     int probes_left = kProbesPerStep;
+    static constexpr int kEscapeRays = 192;   // short walkability checks shared by stranded runners
+    int escape_rays = kEscapeRays;
     std::vector<std::pair<glm::vec3, float>> falls;      // where kill() made a Fall lately, and when (a body found there then is not one more)
     Rng crng;                                // the crowd's own chances (a world nobody shoots in is step for step what it was)
     std::ostringstream clog;

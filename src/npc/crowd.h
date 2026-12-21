@@ -67,6 +67,7 @@ constexpr float kFearPerDb = 1.0f / 45.0f; // fear a dB above that
 constexpr float kSeenDb = 8.0f;            // a line that loses less than this is in view
 constexpr float kSeenShooter = 60.0f;      // a shooter seen within this frightens more (+kSeenFear)
 constexpr float kSeenFear = 0.3f;
+constexpr float kNearbyShot = 85.f;        // gunfire across a yard or street, even with partial screening
 constexpr float kPointBlank = 15.0f;       // a shot this near: everybody runs
 constexpr float kSeenFall = 60.0f;         // somebody falling dead is seen to this far
 constexpr float kCrashMax = 0.44f;         // a crash makes people look, not run (and a blast high in the sky - kAirBurst over the ground)
@@ -111,6 +112,10 @@ inline float fear_of(ThreatKind kind, float src_db, float dist, float loss_db) {
     switch (kind) {
     case ThreatKind::Shot:
         if (in_view && dist < kSeenShooter) f += kSeenFear;
+        // A clearly audible close shot interrupts a job even behind a fence.
+        // Deeply muffled sounds and distant volleys still use normal hearing.
+        if (dist < kNearbyShot && src_db >= kShotDb-12.f && f >= kHide)
+            f = std::max(f,kFlee);
         if (dist < kPointBlank) f = 1.0f;
         break;
     case ThreatKind::Blast:          // (far off - the battle beyond the hills: people look, they do not hide)

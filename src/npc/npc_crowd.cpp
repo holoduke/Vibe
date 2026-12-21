@@ -2,6 +2,7 @@
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
 #include "npc/escape_plan.h"
+#include "npc/foot_height.h"
 
 namespace vibe::npc {
 
@@ -45,6 +46,7 @@ void World::Impl::crowd_take(Agent& a) {
 
 void World::Impl::crowd_resume(Agent& a) {
     a.taken = false; a.body = 0; a.ring = -1; a.free_run = false;
+    a.nav_pts.clear(); a.nav_i=0; a.nav_req=0;
     a.tasks.clear(); a.route.clear(); a.at_node = -1;
     a.pose = Pose::Stand; a.style = 0; a.speed = a.walk_v = 0.0f; a.aim = glm::vec3(0.0f);
     if (a.role == Commuter && a.cm_state == 0) a.cm_state = 5;
@@ -64,6 +66,8 @@ void World::Impl::crowd_flee(Agent& a) {
             if (*i!=here) { blocked=*i; break; }
     }
     a.route.clear(); a.free_run=false; a.safe=a.pos;
+    a.nav_pts.clear(); a.nav_req=0; a.nav_i=0; a.nav_wait=0.f;
+    a.stall_t=0.f; a.stall_d=1e9f;
     for (const Agent& other:agents) {
         if (&other==&a || !other.taken || other.hidden || other.gone>0 ||
             (other.mood!=Mood::Flee && other.mood!=Mood::Hide)) continue;
@@ -122,6 +126,41 @@ void World::Impl::crowd_flee(Agent& a) {
             if (value<0) value=shelter(nodes[i].p);
             return std::max(0.f,value);
         },blocked);
+        // At the end of a site's links the only graph exit may lead
+        // straight back into the shooting. Try both flanks on its floor.
+        // Some worker sites use authored routes for their daily jobs
+        // but still ship a navigation mesh for emergency movement.
+        const bool site_mesh=(a.zone<64 && ((nav_zones>>a.zone)&1u)) ||
+            std::find(worker_zones.begin(),worker_zones.end(),a.zone)!=worker_zones.end();
+        if (nav && site_mesh && a.role!=Hiker && a.role!=Commuter &&
+            (a.route.empty() || plan.exposure(p,escape::flat(nodes[here].p))>1.5f)) {
+            auto open=[&](glm::vec3 from,glm::vec3 to) {
+                for (const auto& area:no_walk)
+                    if (area.crosses(p,escape::flat(to))) return false;
+                return nav->raycast_walkable(from,to) && (!solid || !solid(to,kBody));
+            };
+            if (!retry && escape::site_exit(plan,a.pos,escape_rays,open,shelter,a.safe)) {
+                a.nav_pts.push_back(a.safe);
+                a.route.clear();
+                return;
+            }
+            // A bench can be just outside the walkable mesh. Ask the same
+            // path service used for work trips to get out through the aisle.
+            float best=-1e9f;
+            for (const auto& node:nodes) {
+                if (node.zone!=a.zone) continue;
+                const auto q=escape::flat(node.p);
+                const float d=glm::distance(q,p);
+                if (d<8.f || d>45.f || plan.exposure(p,q)>std::min(5.f,.14f*plan.initial)) continue;
+                const float score=plan.score(q,q-p,d)+.42f*d;
+                if (score>best) { best=score; a.safe=node.p; }
+            }
+            if (best>-1e9f) {
+                a.nav_req=nav->request_path(a.pos,a.safe,kBody);
+                a.route.clear();
+                return;
+            }
+        }
         if (a.route.empty()) return;
         a.safe=nodes[a.route.front()].p;
         // A walker already partway along the chosen link should not first
@@ -244,7 +283,39 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
         if (a.mood_t>=glance && a.mood_t<glance+.46f && a.speed>2.f)
             a.manner=glm::dot(to_th,glm::vec2(std::cos(a.yaw),std::sin(a.yaw)))>0 ? 2 : 3;
         bool there = false;
-        if (!a.route.empty()) {
+        if (a.nav_req) {
+            std::vector<glm::vec3> path;
+            if (nav && !nav->path_ready(a.nav_req,path) && (a.nav_wait+=dt)<.8f) {
+                a.walk_v=a.speed=0.f;
+                a.pose=Pose::Stand;
+                break;
+            }
+            a.nav_req=0;
+            // A small retreat around equipment is fine. Never cut across
+            // the shooter to get to the other side of a wall.
+            const escape::Choice plan(a.pos,a.threat,a.yaw,0,0);
+            auto prev=plan.start;
+            for (const auto& point:path) {
+                const auto q=escape::flat(point);
+                if (plan.exposure(prev,q)>std::min(9.f,.25f*plan.initial) ||
+                    std::any_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.crosses(prev,q);})) break;
+                if (glm::distance(prev,q)>.32f) {
+                    a.nav_pts.push_back(point);
+                    prev=q;
+                }
+            }
+        }
+        if (a.nav_i<a.nav_pts.size()) {
+            const auto target=a.nav_pts[a.nav_i];
+            const bool final=a.nav_i+1u==a.nav_pts.size();
+            const float d=glm::distance(escape::flat(a.pos),escape::flat(target));
+            const float y=a.pos.y;
+            bool arrived=false;
+            walk_toward(a,target,dt,arrived,final ? .4f : .32f,final ? std::min(v,.4f+d*1.5f) : v);
+            if (ground_h) a.pos.y=path_height(a.pos.y,stop_floor(escape::flat(a.pos),ground_h(a.pos.x,a.pos.z)),
+                                              floor_top ? floor_top(a.pos) : kNoSolid,y);
+            if (arrived) { ++a.nav_i; there=final; }
+        } else if (!a.route.empty()) {
             bool arrived = false;
             const auto target=nodes[size_t(a.route.back())].p;
             const bool final=a.route.size()==1;
@@ -301,6 +372,7 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
 }
 
 void World::Impl::crowd_threats() {
+    escape_rays = kEscapeRays;
     probes_left = kProbesPerStep;          // (a new step: npc_impl.h)
     for (const Threat& t : threats_in) {
         ++n_threats;
@@ -310,8 +382,9 @@ void World::Impl::crowd_threats() {
         // rounds within 0.8 s of the last full hearing only keep the fear up - no new hearing for each - and a
         // source that has gone on for kBurstHold s frightens only those it is close to (kFlee): got used to.
         Src* src = nullptr;
-        for (Src& s : srcs) if (glm::distance(s.p, t.pos) < 10.0f && clock - s.last < 3.0f) { src = &s; break; }
-        if (!src) { srcs.push_back({ t.pos, clock, -1e9f, clock }); src = &srcs.back(); }
+        // An impact or fall beside a shooter must not swallow the first shot.
+        for (Src& s : srcs) if (s.kind==t.kind && glm::distance(s.p, t.pos) < 10.0f && clock - s.last < 3.0f) { src = &s; break; }
+        if (!src) { srcs.push_back({ t.pos, clock, -1e9f, clock, t.kind }); src = &srcs.back(); }
         src->last = clock;
         const bool old_burst = clock - src->t0 > crowd::kBurstHold;
         if (t.kind == ThreatKind::Shot && clock - src->full < 0.8f) {

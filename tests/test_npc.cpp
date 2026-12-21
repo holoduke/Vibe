@@ -2208,6 +2208,104 @@ TEST_CASE("server: a crater exactly where the commuters turn off the highway - e
 }
 
 // THE CROWD (npc/crowd.h): the rules by themselves.
+TEST_CASE("A dead end has a lateral escape only across walkable floor", "[npc][crowd]") {
+    const glm::vec3 feet(20,1,0);
+    npc::escape::Choice plan(feet,{0,1,0},0,7,1);
+    glm::vec3 goal{};
+    auto clear=[](glm::vec3 p,glm::vec3 q) {
+        return q.x>=p.x && q.x<p.x+1 && q.z>0 && q.z<10;
+    };
+    int rays=32;
+    REQUIRE(npc::escape::site_exit(plan,feet,rays,clear,[](glm::vec3){return 0.f;},goal));
+    CHECK(clear(feet,goal));
+    CHECK(goal.z>8.f);
+    CHECK(goal.y==feet.y);
+    rays=3;
+    CHECK_FALSE(npc::escape::site_exit(plan,feet,rays,clear,[](glm::vec3){return 0.f;},goal));
+    CHECK(rays==0);
+}
+
+TEST_CASE("Depot workers break off work and conversations while a gun fires at the gate", "[npc][crowd]") {
+    struct Yard : npc::NavQuery {
+        bool benches=false;
+        int aisles=0;
+        struct Request { glm::vec3 start,goal; bool waiting=true; };
+        std::vector<Request> requests;
+        uint32_t request_path(glm::vec3 from,glm::vec3 to,float) override {
+            requests.push_back({from,to});
+            return uint32_t(requests.size());
+        }
+        bool path_ready(uint32_t id,std::vector<glm::vec3>& out) override {
+            auto& r=requests.at(id-1);
+            if (r.waiting) { r.waiting=false; return false; }
+            out={r.start};
+            if (benches && r.start.z<2004.f) {
+                ++aisles;
+                out.push_back(r.start+glm::vec3(0,0,3));
+            }
+            out.push_back(r.goal);
+            return true;
+        }
+        bool raycast_walkable(glm::vec3 from,glm::vec3 p) override {
+            if (benches && from.z<2004.f) return false;
+            return std::abs(p.x-1581.f)<35.5f && std::abs(p.z-2025.f)<25.5f;
+        }
+        bool line_clear(glm::vec3,glm::vec3) override { return true; }
+        void cover_candidates(glm::vec3,float,std::vector<npc::CoverPoint>&) override {}
+    } yard;
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    constexpr auto file=VIBE_SOURCE_DIR "/assets/places/works_depot/depot.nav";
+    REQUIRE(w.add_site(file,{1581,53,2025}));
+    w.set_nav(&yard);
+    REQUIRE(w.nav_site(file,true));
+    const glm::vec3 gun(1535,54.6f,2025);
+    w.populate(7);
+    w.set_eyes({gun});
+    run(w,1.f);
+    w.set_hearing([](glm::vec3,glm::vec3){return 22.f;});
+    std::vector<npc::View> workers;
+    for (const auto& v:w.state()) {
+        if (v.kind!=npc::Kind::Person || v.hidden || npc::dress_of(v.look)!=npc::Dress::Worker) continue;
+        if (v.pose==npc::Pose::Work || v.pos.z<2004.f) workers.push_back(v);
+    }
+    REQUIRE(workers.size()>=3);
+    SECTION("Open yard") { yard.benches=false; }
+    SECTION("Workbenches require a path through an aisle") {
+        yard.benches=true;
+        REQUIRE(w.nav_site(file,false));  // Even sites using authored daily routes have emergency exits.
+    }
+    REQUIRE(w.hold(workers.front().id,true,gun));
+    // A crash in the same frame used to suppress the gunshot as a duplicate.
+    w.threat({gun,npc::crowd::kCrashDb,npc::ThreatKind::Crash});
+    w.threat({gun,npc::crowd::kShotDb,npc::ThreatKind::Shot});
+    run(w,.6f);
+    for (auto v:workers) {
+        CAPTURE(v.id,v.pos.x,v.pos.z);
+        CHECK(npc::mood_of(w.state()[v.id].mood)==npc::Mood::Flee);
+    }
+    run(w,2.f);
+    for (auto v:workers) {
+        CAPTURE(v.id,v.pos.x,v.pos.z);
+        CHECK(glm::distance(v.pos,w.state()[v.id].pos)>2.f);
+    }
+    if (yard.benches) CHECK(yard.aisles>0);
+    for (int i=0;i<32;++i) {
+        w.threat({gun,npc::crowd::kShotDb,npc::ThreatKind::Shot});
+        run(w,1.f);
+        for (auto v:workers) {
+            const auto& now=w.state()[v.id];
+            const auto mood=npc::mood_of(now.mood);
+            CHECK((mood==npc::Mood::Flee || mood==npc::Mood::Hide));
+            CHECK(now.pose!=npc::Pose::Work);
+        }
+    }
+    run(w,150.f);
+    for (auto v:workers) CHECK(npc::mood_of(w.state()[v.id].mood)==npc::Mood::Calm);
+    CHECK(w.sane());
+}
+
 TEST_CASE("Frightened pedestrians share exits, prefer nearby cover and can change branch", "[npc][crowd]") {
     std::vector<npc::Node> links{
         {"junction",{0,0,0},{1,2,3,4}},

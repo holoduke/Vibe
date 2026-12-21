@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Gunfire near workplaces
+
+The crowd handles shots separately from nearby crashes or falls. A shot within 85 metres that would normally make someone duck can interrupt their job, conversation or wait at the kerb and send them running. Distant shots still use the existing hearing and fatigue rules. Renewed gunfire lets people keep good cover.
+
+When a work spot has no safe outgoing link, the escape planner checks the site's navigation mesh for a clear run across the yard or along a wall. It checks the whole segment and shares a limit of 192 candidate checks per simulation step. A blocked worker can request a path through an aisle. The crowd checks the returned corners against the shooter's position and exclusion zones. Fleeing civilians keep their usual steering and vehicle avoidance.
+
+To reproduce the depot scene, stand at (1535, 54, 2025) facing east with `VIBE_TEST_FIRE=1` and `VIBE_LOG_CROWD=1`. The `[npc][crowd]` tests exercise the depot's actual work spots with an open yard and with a simulated aisle detour, a crash followed by a shot and sustained gunfire.
+
 ## Traffic around a roadside recovery
 
 [VehicleSpace](../../src/npc/vehicle_space.cpp) gives moving responders priority over stationary beacons. A driver stays on the shoulder until the rear of the responder clears the driver's bumper. Vehicles on a separate level of a flyover are excluded.

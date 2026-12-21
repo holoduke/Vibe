@@ -95,6 +95,29 @@ struct Choice {
     }
 };
 
+// A workbench or loading bay may have only one link, back toward the
+// shooter. Look for an escape along the building or across the yard.
+// A candidate needs a walkable segment, not just an empty endpoint.
+template<class Walkable,class Shelter>
+bool site_exit(const Choice& plan,glm::vec3 feet,int& rays,Walkable walkable,Shelter shelter,glm::vec3& goal) {
+    float best=-1e9f;
+    const float side=plan.away.x*plan.preferred.y-plan.away.y*plan.preferred.x<0 ? -1.f : 1.f;
+    for (float distance : {16.f,9.f,4.5f}) {
+        for (float angle : {0.f,.72f,-.72f,1.23f,-1.23f,1.55f,-1.55f}) {
+            if (rays<=0) return best>-1e9f;
+            const auto dir=rotate(plan.away,angle*side);
+            const auto end=plan.start+distance*dir;
+            const glm::vec3 to(end.x,feet.y,end.y);
+            --rays;
+            if (!walkable(feet,to)) continue;
+            const float score=plan.score(end,dir,distance)+.5f*distance+std::max(0.f,shelter(to));
+            if (score>best) { best=score; goal=to; }
+        }
+        if (best>-1e9f) return true;
+    }
+    return false;
+}
+
 // One bounded search over the site's links. Keep a near and a high-scoring
 // option on each side so a screen nearby survives the distance shortlist.
 template<class Nodes,class Cover>
