@@ -20,6 +20,7 @@
 #include "engine/vk_engine/state/limb_guard.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "npc/hit_physics.h"
+#include "npc/recovery.h"
 #include "npc/pedestrian_contact.h"
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
@@ -145,6 +146,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
         };
         for (Corpse& k : corpses_) if (priority(k) > priority(*c)) c = &k;
         finish_fall(*c);
+        cancel_aid(*c);
         physics_->remove_ragdoll(c->rag);
         c->rag = 0;
     }
@@ -596,7 +598,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
                    double(hit::delta_v(J, parts[near_k].mass)), double(hit::delta_v(J, hit::kBodyMass)));
     }
     });
-    c->age = 0.0f;
+    c->age = c->unseen_seconds = 0.0f;
     c->went = c->fastest = 0.0f; c->told = false; c->pelvis_last = c->p0[0];
     // (the raise is the physics' alone: the drawn body is taken from where each part WAS in the pose - corpses_update)
     if (rag_raise > 0.0f) for (int k = 0; k < kCorpseParts; ++k) c->p0[k].y -= rag_raise;
@@ -929,7 +931,7 @@ bool VulkanEngine::corpse_get_up(Corpse& c, float dt) {
 void VulkanEngine::corpses_update(float dt) {
     if (!physics_) return;
     corpse_obstacles(dt);
-    static const float kLife = 120.0f;
+    auto* const recovery_space=vspace_ptr();
     const size_t nb = body_bones_.size();
     // A BODY LIES ON THE LAND AS DRAWN (LieState, above). The land as the eye sees it at a point - what people
     // stand on where that is not open land (a pad, a deck) or the point is beyond the close land's reach:
@@ -1022,12 +1024,25 @@ void VulkanEngine::corpses_update(float dt) {
         if (c.age > 0.0f) c.av.prev_model = c.av.model;
         c.av.palette = -1;
         c.age += dt;
-        if (c.age > kLife && glm::distance(lie_eye, c.av.eye) > 95.f && !medic_keeps_corpse(c)) {          // (an ambulance on its way: it stays - medic_world.cpp)
-            finish_fall(c);
-            physics_->remove_ragdoll(c.rag);
-            c.rag = 0;
-            c.av.drawn = false;
-            continue;
+        if (c.age>=35.f && c.fallen<0) {
+            const auto p=c.pelvis_last;
+            const auto offset=p-lie_eye;
+            const float distance=glm::length(offset);
+            const bool visible=distance<35.f || (distance<200.f &&
+                -(glm::mat3(current_frame_view_.view)*offset).z>.2f*distance) ||
+                (recovery_space && recovery_space->seen(p,200.f));
+            c.unseen_seconds=visible ? 0.f : c.unseen_seconds+dt;
+            const bool lost=c.wet>.8f || c.car_pin || p.y<-1000.f;
+            if (c.unseen_seconds>=10.f && npc::recovery::retire_body(c.age,distance,c.unseen_seconds,
+                    medic_keeps_corpse(c),lost)) {
+                cancel_aid(c);
+                if (recovery_space && !(npc_ && npc_->replica()))
+                    recovery_space->drop(hit::fallen_key(uint32_t(&c-corpses_.data())));
+                physics_->remove_ragdoll(c.rag);
+                c.rag=0;
+                c.av.drawn=false;
+                continue;
+            }
         }
         // A live pedestrian briefly guards the near side and reaches
         // with the other arm. Follow the rotating torso, even on a bonnet.

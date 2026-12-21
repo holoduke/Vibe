@@ -1399,6 +1399,40 @@ float nearest_obstacle(const std::vector<npc::View>& v, const std::vector<npc::O
 }
 }  // namespace
 
+TEST_CASE("An uncollected wreck waits for observers and is released exactly once", "[recovery][traffic][tow]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    w.set_road(oval_road());
+    w.populate(3,0);
+    const int id=w.add_car(160.f,1,12.f);
+    REQUIRE(id>=0);
+    w.update(npc::kStep);
+    REQUIRE(w.kill(id));
+    const auto at=w.state()[size_t(id)].pos;
+    w.set_eyes({at+glm::vec3(125,0,0)});
+    w.set_eye_dirs({{-1,0}});
+    for (int i=0;i<2000;++i) w.update(npc::kStep);
+    std::vector<npc::World::Wreck> wrecks;
+    w.wrecks(wrecks);
+    REQUIRE(wrecks.size()==1);
+    CHECK(wrecks.front().view==id);
+    w.set_eye_dirs({{1,0}});
+    for (int i=0;i<50;++i) w.update(npc::kStep);
+    w.wrecks(wrecks);
+    REQUIRE(wrecks.size()==1);
+    for (int i=0;i<80;++i) w.update(npc::kStep);
+    w.wrecks(wrecks);
+    CHECK(wrecks.empty());
+    std::vector<int> cleared;
+    w.wrecks_cleared(cleared);
+    CHECK(cleared==std::vector<int>{id});
+    w.wrecks_cleared(cleared);
+    CHECK(cleared.empty());
+    CHECK_FALSE(w.tow_wreck(id));
+    CHECK(w.sane());
+}
+
 TEST_CASE("Ordinary traffic takes a connecting road past a stopped ambulance", "[traffic][jam][trafficjamfix]") {
     npc::VehicleSpace space;
     npc::World w;

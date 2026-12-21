@@ -10,7 +10,7 @@ namespace vibe::npc {
 Brain::Brain() = default;
 
 void Brain::clear() {
-    steps_ = 0; sleeping_.clear();
+    steps_ = 0; sleeping_.clear(); recovery_zones = {};
     kind_.clear(); level_.clear(); floor_.clear(); ceil_.clear(); due_.clear();
     wait_.clear(); since_.clear(); dt_steps_.clear(); every_.clear();
     x_.clear(); z_.clear(); radius_.clear(); dist_.clear(); want_.clear();

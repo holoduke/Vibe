@@ -203,28 +203,48 @@ void World::Impl::step_car(Agent& c, float dt) {
             c.shaken=std::max(0.f,c.shaken-dt);
         return;
     }
+    const bool ordinary=!c.bus && !c.b_car && c.cls!=Police && !c.siren && !c.call && !c.call_route && !c.out;
+    const bool driving=ordinary && !c.driverless && c.crash_hold<=0.f &&
+        (c.cs==Cruise || c.cs==Approach || (c.cs==OnPath && c.leaving));
+    auto& progress=c.recovery_watch;
+    if (!c.driverless) progress.sample(c.pos,dt,driving);
     if (c.driverless && (std::abs(c.speed) < 0.05f || c.cs == Waiting || c.cs == Parked)) {
         c.speed = 0.0f; c.pose = Pose::Park;
-        if (c.abandoned <= 0.0f) put_out(c);
+        if (c.abandoned <= 0.0f) { put_out(c); progress={}; }
         c.abandoned += dt;
-        // (2026-12-10, npc/tow_rule.h tow_may_clear: with a player within 400 m it waits for the recovery truck - npc/works.h - at most 15 minutes; far from everybody it goes, and is told: it can stand in the tow yard)
         // Count the traffic planner's unsuccessful attempts before the
         // driver left. A moving wreck must finish its slide first.
         const bool truck_due = car_kind(c.look) == kTruck && c.cs == Cruise &&
             c.crash_hold <= 0.0f && glm::length(c.knock) < 0.1f &&
             truck_wreck_due(glm::distance(c.still_p,c.pos) <= 2.0f ? c.still_t : 0.0f, c.abandoned);
-        if (truck_due || tow_may_clear(c.abandoned, 120.0f, watched(c.pos, kTowNear))) { if (cleared_wrecks.size() < 32) cleared_wrecks.push_back(int(&c - agents.data())); car_leaves(c, 20.0f); }
+        const bool settled=c.crash_hold<=0.f && glm::dot(c.knock,c.knock)<.01f && std::abs(c.knock_w)<.05f;
+        if (!settled) progress.unseen=0.f;
+        else if (cleared_wrecks.size()<32 &&
+                 recover_wreck(progress,dt,c.abandoned,120.f,c.pos,brain,space,truck_due)) {
+            cleared_wrecks.push_back(me);
+            car_leaves(c,20.f);
+        }
         return;
     }
     c.visit = (c.cs == OnPath || c.cs == Waiting) ? c.visit + dt : 0.0f;
-    // (A JAM: stood for long, nobody near to see it and nobody in it - off the road; the traffic gets another)
-    if (c.cs == Cruise && !c.bus && (c.jam > kJamLeave || (space && space->blocked_for(vs_key_of(c)) > 60.0f)) && !watched(c.pos, 250.0f) && c.riders[0] < 0 && c.riders[1] < 0 && c.riders[2] < 0) { car_leaves(c, 40.0f); return; }
-    // Two departing visitors can lock nose to tail while reversing in a narrow aisle.
-    // Yield timers cannot override physical contact. Recycle only an unseen, finished visit.
-    if (c.cs == OnPath && c.leaving && c.bay >= 0 && !c.b_car && !c.bus && c.out == 0 &&
-        c.stuck > 60.0f && !watched(c.pos, 250.0f)) {
-        car_leaves(c, 40.0f);
-        return;
+    // A closed queue may have no head. After a longer grace period remove
+    // one unseen obstruction, including an approach or a failed reverse.
+    if (driving && progress.elapsed>40.f) {
+        const bool quiet=progress.quiet(dt,road_unseen(brain,c.pos));
+        const bool queue=c.cs==Cruise && c.lead_key>=0 && c.lead_gap<20.f;
+        const bool trapped=recovery::stranded(progress.elapsed,c.speed,queue,c.shaken>0.f);
+        // Keep the earlier exits for an empty car physically blocked on
+        // the road, or a finished visit trapped in a narrow parking aisle.
+        const bool empty=c.riders[0]<0 && c.riders[1]<0 && c.riders[2]<0;
+        const bool blocked=c.cs==Cruise && empty &&
+            (c.jam>kJamLeave || (space && space->blocked_for(vs_key_of(c))>60.f));
+        const bool aisle=c.cs==OnPath && c.bay>=0 && c.stuck>60.f;
+        if (quiet && (trapped || ((blocked || aisle) && !watched(c.pos,250.f))) &&
+            brain.recovery_zones.claim(c.pos,brain.steps())) {
+            clog << "[recovery] traffic " << me << " stalled for " << int(progress.elapsed) << " s\n";
+            car_leaves(c,40.f);
+            return;
+        }
     }
     switch (c.cs) {
     case Parked: c.speed = 0.0f; c.pose = Pose::Park; break;

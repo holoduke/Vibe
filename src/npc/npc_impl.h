@@ -224,6 +224,7 @@ struct Agent {
     float turn_held = 0.0f;                            // (seconds its planned turn has stood at something that stands on it)
     int round_key = -1; float round_at_s = 0.0f;       // (what it plans its way round, and where along the road that is)
     bool round_on = false; uint8_t round_st = 0; int round_fail = 0; float round_t = 0.0f, round_cool = 0.0f, round_s = 0.0f;      // (THE WAY ROUND WHAT STANDS FOR GOOD, AS A PLAN: round_planned)
+    recovery::Progress recovery_watch;
     bool park_on = false; uint8_t park_fail = 0; float park_cool = 0.0f; glm::vec3 still_p{0.0f}; float still_t = 0.0f;      // (still_*: where it last made two metres, how long ago)
        // (THE JAM LADDER's last rung, npc/jam_ladder.h: the way it plans goes off the lane, to park - then it is left there)
     ManFollow man; int man_ticket = 0; uint8_t man_st = 0; float man_look = 0.0f, man_wait = 0.0f; int man_fail = 0; bool man_blocked = false; float turn_lane = 1.9f;

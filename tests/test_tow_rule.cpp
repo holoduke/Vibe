@@ -8,6 +8,70 @@
 
 using namespace vibe;
 
+TEST_CASE("Recovery measures travel instead of counting attempts to steer", "[recovery][tow]") {
+    npc::recovery::Progress watch;
+    for (int i=0;i<110;++i) watch.sample({100.f+float(i%7),2.f,30.f},1.f,true);
+    CHECK(npc::recovery::stranded(watch.elapsed,0.f,false,false));
+    CHECK_FALSE(npc::recovery::stranded(watch.elapsed,0.f,true,false));
+    CHECK_FALSE(npc::recovery::stranded(400.f,1.f,false,false));
+    CHECK_FALSE(npc::recovery::stranded(400.f,0.f,false,true));
+    CHECK(npc::recovery::stranded(211.f,0.f,true,false));
+    watch.sample({111.f,2.f,30.f},1.f,true);
+    CHECK(watch.elapsed==1.f);
+    watch.sample({111.f,2.f,30.f},1.f,false);
+    CHECK(watch.elapsed==0.f);
+}
+
+TEST_CASE("One blocked intersection can recover while another clears", "[recovery][traffic]") {
+    npc::Brain brain;
+    auto& zones=brain.recovery_zones;
+    REQUIRE(zones.claim({100,0,20},brain.steps()));
+    CHECK_FALSE(zones.claim({99,0,19},brain.steps()));
+    CHECK(zones.claim({170,0,20},brain.steps()));
+    for (int i=0;i<149;++i) brain.begin_step();
+    CHECK_FALSE(zones.claim({99,0,19},brain.steps()));
+    brain.begin_step();
+    CHECK(zones.claim({99,0,19},brain.steps()));
+    brain.clear();
+    CHECK(zones.claim({99,0,19},brain.steps()));
+}
+
+TEST_CASE("Wreck recovery respects other observers and a truck arriving to winch", "[recovery][tow]") {
+    npc::Brain brain;
+    npc::VehicleSpace space;
+    npc::recovery::Progress watch;
+    const glm::vec3 at(0,0,0);
+    const auto key=npc::vs_key(npc::VSys::Works,100);
+    auto step=[&](float dt){ return npc::recover_wreck(watch,dt,190.f,60.f,at,brain,&space); };
+    brain.set_eyes({{0,0,125},{0,0,-135}},{{0,1},{0,1}});
+    CHECK_FALSE(step(15.f));
+    brain.set_eyes({{0,0,25}},{{0,1}});
+    CHECK_FALSE(step(15.f));
+    brain.set_eyes({{0,0,125}},{{0,1}});
+    CHECK_FALSE(step(9.f));
+    brain.set_eyes({{0,0,125}},{{0,-1}});
+    CHECK_FALSE(step(1.f));
+    brain.set_eyes({{0,0,125}},{{0,1}});
+    CHECK_FALSE(step(9.f));
+    space.put(npc::vs_box(key,{8,0,0},0.f,3.f,1.f));
+    CHECK_FALSE(step(2.f));
+    space.put(npc::vs_box(key,{8,0,0},0.f,3.f,1.f,0.f,npc::kVsParked));
+    CHECK(step(1.f));
+    CHECK_FALSE(step(1.f));
+}
+
+TEST_CASE("Recovery keeps active cases and bodies in view", "[recovery][ragdoll]") {
+    using npc::recovery::retire_body;
+    CHECK_FALSE(retire_body(500,100,20,true,true));
+    CHECK_FALSE(retire_body(500,100,5,false,true));
+    CHECK_FALSE(retire_body(500,25,30,false,true));
+    CHECK_FALSE(retire_body(55,150,15,false,false));
+    CHECK(retire_body(55,150,15,false,true));
+    CHECK(retire_body(121,160,20,false,false));
+    CHECK_FALSE(retire_body(121,60,20,false,false));
+    CHECK(retire_body(241,60,20,false,false));
+}
+
 TEST_CASE("Repeated tow recoveries preserve the parked car clocks and start new clocks at zero", "[tow][drivex]") {
     std::vector<float> clocks(42,95.f);
     for (int pass=0;pass<250;++pass) {

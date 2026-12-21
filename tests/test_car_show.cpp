@@ -63,6 +63,21 @@ template <class Pace, class Every> Run drive(const Way& way, Pace pace, Every ev
 }
 }  // namespace
 
+TEST_CASE("A distant car pulling away from a jam eases back into the moving queue", "[recovery][car_show]") {
+    cs::State s;
+    cs::begin(s,{},1.5707963f,2.5f);
+    s.at={2.5f,0,0};
+    s.spd=2.5f;
+    REQUIRE(cs::anchor(s,{10.f,0,0},1.5707963f,11.f,1.f));
+    for (int i=0;i<10;++i) {
+        const float x=s.at.x, speed=s.spd;
+        cs::advance(s,true);
+        s.spd=(s.at.x-x)/cs::kStep;
+        CHECK(s.spd<=speed+1.21f);
+    }
+    CHECK(s.spd>10.f);
+}
+
 TEST_CASE("car show: a steady car is shown where it is at every level - every step, every second, once a second", "[npc][car_show]") {
     for (float R : { 0.0f, 150.0f }) for (int ev : { 1, 2, 10, 13 }) {
         const Run r = drive(Way{ R }, [](float) { return 25.0f; }, [&](int) { return ev; }, 600);

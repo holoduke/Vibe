@@ -207,6 +207,7 @@ struct Car {
     glm::vec3 pos{0.0f}; float yaw = 0.0f; glm::vec3 rear{0.0f}; float steer = 0.0f; bool near_ = false;
     size_t ev = 0; bool committed = false; bool waiting = false;
     int give_lane = -1; float give_d = 0.0f, give_v = 0.0f; uint8_t give_who = 0;      // (the stuck log: the lane it last gave way on, and what it saw there - how far before the place, how fast; 1 a commuter, 2 the course's traffic, 3 another vehicle, 4 a siren)
+    recovery::Progress recovery_watch;
     float stand = 0.0f, ghost = 0.0f, gone_t = 0.0f, yield_t = 0.0f;
     float yl = 0.0f;                     // metres right of its path: making way for a siren (step_drive); left (< 0): passing a wreck
     // PASSING WHAT STANDS FOR GOOD (step_drive): whether it is going round a wreck, how far over, where on its
@@ -1250,6 +1251,13 @@ struct Commute::Impl {
     }
     void drop_park_bay(Car& c, int k) { if (c.park_bay >= 0 && size_t(c.park_bay) < bay_user.size() && bay_user[size_t(c.park_bay)] == k) bay_user[size_t(c.park_bay)] = -1; c.park_bay = -1; }
     void go_home(Car& c, bool count_trip) {
+        c.recovery_watch={};
+        if (man) {
+            if (c.man_ticket) man->cancel(c.man_ticket);
+            if (c.man.on) man->show(key_of(c),nullptr);
+            man->turns().drop(key_of(c));
+        }
+        c.man_ticket=0; c.man_pend.reset(); c.man.end();
         if (c.bay >= 0 && bay_user[size_t(c.bay)] == int(&c - cars.data())) bay_user[size_t(c.bay)] = -1;
         if (c.bay2 >= 0 && bay_user[size_t(c.bay2)] == int(&c - cars.data())) bay_user[size_t(c.bay2)] = -1;
         drop_park_bay(c, int(&c - cars.data())); c.square_t = 0.0f;
@@ -1258,6 +1266,7 @@ struct Commute::Impl {
         c.p_hidden = true; c.p_in_car = false; c.act = Act::None; c.dead = c.pdead = c.fallen = false; c.v = 0.0f; c.ghost = 0.0f; c.stand = 0.0f;
         c.abandoned = false; c.jl_backed = false; c.jl_room = false; c.jl_no_turn = c.jl_no_back = c.jl_no_park = 0.0f; c.jl_said = 0; c.jl_park_fail = c.jl_park_try = 0;
         c.rr_slow = c.rr_cool = 0.0f; c.rr_n = 0; c.q_by = -1;
+        publish(c); publish_person(c);
         if (count_trip) ++n_trips;
     }
     void start_path(Car& c, std::shared_ptr<Path> P, float s = 0.0f) {
@@ -1815,7 +1824,7 @@ struct Commute::Impl {
             }
         }
         publish(c); publish_person(c);
-        if (c.p_hidden && !seen(c.pos, 300.0f)) go_home(c, false);      // (nobody sees it: the car is gone too - collected)
+        if (!c.dead && c.p_hidden && !seen(c.pos, 300.0f)) go_home(c, false);      // (nobody sees it: the car is gone too - collected)
     }
     int n_parked = 0, n_backed = 0, n_ladder_turn = 0;
     static constexpr float kJamLeaveBoxed = 300.0f;      // (THE JAM LADDER: a car that cannot move, with movers behind it, is left after this)
@@ -2998,7 +3007,7 @@ struct Commute::Impl {
         // before: the rule matters where somebody sees it.)
         if (!c.dead && !P.rev && !c.passing && !c.turning && !c.man.on && !c.man_ticket && !c.man_again) {
             TowSeen ts;
-            ts.stood = c.still_t;
+            ts.stood = std::max(c.still_t,c.recovery_watch.elapsed);
             ts.in_lane = c.v < 0.2f && v_path > 2.5f && P.pts[path_idx(P, c.s)].v > kParkV + 1.5f;
             ts.by_rule = c.waiting || held_kind == 3 || (held_kind == 2 && bar_at(held_at));
             ts.behind_wreck = held_wreck;
@@ -3405,12 +3414,30 @@ struct Commute::Impl {
             case ToWork: case ToHome: case BackOut: {
                 if (!c.path) { go_home(c, false); break; }
                 const bool end = drive_lod(c, k, dt, walkers);
-                if (c.stand > 40.0f && !c.dead && !seen(c.pos, 300.0f)) { go_home(c, false); break; }      // (stood 40 s, nobody sees it: off the road - never through what holds it)
+                if (!c.present) break; // a completed walk can release the car
+                auto& progress=c.recovery_watch;
                 if (c.dead) {
-                    c.gone_t += dt;
-                    // (2026-12-10, npc/tow_rule.h tow_may_clear: with a player within 400 m it waits for the recovery truck; far from everybody it goes - and is told, so that it can stand in the tow yard)
-                    if (c.v < 0.1f && tow_may_clear(c.gone_t, 60.0f, watched(c.pos, kTowNear))) { if (cleared.size() < 32) cleared.push_back(2 * k); go_home(c, false); }
+                    const bool stationary=std::abs(c.v)<.1f && c.crash_hold<=0.f &&
+                        glm::dot(c.knock,c.knock)<.01f && std::abs(c.knock_w)<.05f;
+                    c.gone_t=stationary ? c.gone_t+dt : 0.f;
+                    const bool driver_safe=!c.abandoned || c.p_hidden || !seen(c.p_pos,kTowNear);
+                    if (!stationary || !driver_safe) progress.unseen=0.f;
+                    if (stationary && driver_safe && cleared.size()<32 &&
+                        (brain ? recover_wreck(progress,dt,c.gone_t,60.f,c.pos,*brain,space) : c.gone_t>60.f)) {
+                        cleared.push_back(2*k);
+                        go_home(c,false);
+                    }
                     break;
+                }
+                progress.sample(c.pos,dt,!end && !c.abandoned && !c.waiting && c.crash_hold<=0.f);
+                if (progress.elapsed>=30.f) {
+                    const bool quiet=progress.quiet(dt,!brain || road_unseen(*brain,c.pos));
+                    const bool trapped=recovery::stranded(progress.elapsed,c.v,c.q_by>=0,c.waiting);
+                    if (quiet && (c.stand>40.f || trapped) &&
+                        (!brain || brain->recovery_zones.claim(c.pos,brain->steps()))) {
+                        go_home(c,false);
+                        break;
+                    }
                 }
                 if (!end) break;
                 if (c.phase == ToWork || (c.phase == ToHome && home_bay(c.bay))) {
@@ -3603,6 +3630,7 @@ bool Commute::restore_moving(const std::string& data) {
             live::check(index<d_->cars.size());
             const auto& original=d_->cars[index++];
             moving_commuter(in,c,d_->lanes.size());
+            c.recovery_watch={};
             live::check(c.home==original.home && c.work==original.work &&
                 c.phase<=AtGarage && bay(c.bay) && bay(c.bay2) && bay(c.park_bay) &&
                 glm::length(c.pos)<1000000 && std::abs(c.v)<250 &&

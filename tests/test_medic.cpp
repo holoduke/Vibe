@@ -873,6 +873,73 @@ TEST_CASE("a downed responder pauses treatment and transport until relief arrive
     CHECK(m.take_done().empty());
 }
 
+TEST_CASE("A stranded ambulance hands off one call and the next crew can finish it", "[recovery][medic]") {
+    npc::VehicleSpace space;
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float){return 0.f;});
+    m.set_space(&space);
+    m.populate();
+    m.update(.2f);
+    const auto* parked=space.get(npc::vs_key(npc::VSys::Medic,1));
+    REQUIRE(parked);
+    CHECK((parked->flags & npc::kVsParked)!=0);
+    space.set_eyes({{150,0,0}},{{0,0}});
+    for (unsigned i=0;i<17;++i)
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,i),
+            {150,0,2.4f*float(i)-19.2f},1.57f,2.4f,1.15f));
+    const auto id=m.report({600,0,12},npc::Medic::CaseKind::Wounded);
+    REQUIRE(id>0);
+    int first=-1,second=-1,pickups=0;
+    std::vector<npc::Medic::Unit> units;
+    for (int i=0;i<4500 && !pickups;++i) {
+        m.update(.1f);
+        m.units(units);
+        for (int j=0;j<int(units.size());++j) {
+            if (units[j].phase!=npc::Medic::Phase::Out) continue;
+            if (first<0) first=j;
+            if (j!=first && second<0) {
+                second=j;
+                REQUIRE(m.open_case(id));
+                for (unsigned k=0;k<17;++k) space.drop(npc::vs_key(npc::VSys::Traffic,k));
+            }
+        }
+        for (auto& event:m.take_done()) if (event.id==id) ++pickups;
+    }
+    REQUIRE(first>=0);
+    CHECK(second>=0);
+    CHECK(pickups==1);
+    CHECK_FALSE(m.open_case(id));
+}
+
+TEST_CASE("An inaccessible patient releases the ambulance without a false pickup", "[recovery][medic]") {
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float){return 0.f;});
+    m.populate();
+    const auto id=m.report({800,0,14},npc::Medic::CaseKind::Dead);
+    REQUIRE(id>0);
+    bool approached=false;
+    for (int i=0;i<6000;++i) {
+        m.update(.1f);
+        if (!approached) {
+            std::vector<npc::Medic::Unit> units;
+            m.units(units);
+            for (const auto& u:units) if (u.phase==npc::Medic::Phase::CrewOut) {
+                approached=true;
+                m.move_case(id,{800,-25,14});
+            }
+        }
+        if (!m.open_case(id) && m.ready()==3) break;
+    }
+    REQUIRE(approached);
+    CHECK_FALSE(m.open_case(id));
+    CHECK(m.take_done().empty());
+    CHECK(m.ready()==3);
+}
+
 TEST_CASE("an ambulance fetches a body and is ready again", "[medic]") {
     npc::Medic m;
     REQUIRE(m.set_site(site()));

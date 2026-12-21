@@ -181,6 +181,7 @@ bool World::restore_moving(const std::string& data,double game_minutes,double se
             in(bus,beach);
             Agent a=size_t(id)<w.agents.size() ? w.agents[id] : Agent{};
             moving_car(in,a);
+            a.recovery_watch={};
             if (size_t(id)<w.agents.size()) {
                 const auto& orig=w.agents[id];
                 if (orig.kind!=Kind::Car || orig.bus!=bus || orig.b_car!=beach ||
@@ -254,6 +255,7 @@ bool World::restore_moving(const std::string& data,double game_minutes,double se
             pop.director.expires-=float(seconds);
         }
         w.car_shown=std::move(display);
+        w.brain.recovery_zones={};
         w.shown_step=w.steps;
         w.snapshot(w.cur);
         w.prev=w.cur;

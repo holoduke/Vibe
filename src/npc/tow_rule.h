@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "npc/vehicle_space.h"
+#include "npc/brain.h"
 
 namespace vibe::npc {
 
@@ -65,16 +66,43 @@ inline std::vector<int> tow_yard_bays(std::vector<bool> taken) {
     return out;
 }
 
-// ---- a wreck on the road that the recovery trucks know of: may it go "by other means"?
-// (2026-12-10, the owner: "towing must be seen to work" - a wreck nobody looked at was taken off the road a minute
-//  after it was reported, before the truck reached it: the yard never got a car.) With a player within kTowNear of it
-// it WAITS for the truck - the others pass it (commute.cpp PASSING WHAT STANDS FOR GOOD) - until the winch has it;
-// only after kTowWaitMax (no truck could come: nothing stands for ever) it goes as before. Far from every player it
-// goes after `after` seconds as before - and then stands in a bay of the yard, if one is free (tow_yard_bay), once
-// nobody is within kTowYardUnseen of the yard to see it put there.
+// Distant wrecks can be handled after the usual dispatch window. At a
+// nearby scene allow three minutes for a real truck. After 15 minutes
+// reduce the protected radius, keeping anyone watching it protected.
 constexpr float kTowNear = 400.0f, kTowWaitMax = 900.0f, kTowYardUnseen = 120.0f;
 inline bool tow_may_clear(float stood, float after, bool player_near) { return stood > after && (!player_near || stood > kTowWaitMax); }
 inline bool tow_yard_unseen(float nearest_player_to_yard) { return nearest_player_to_yard > kTowYardUnseen; }
+
+// Keep normal reroutes and visible roadside recovery first. A player looking
+// away briefly, another player watching, or a truck at the scene holds it.
+inline bool road_unseen(const Brain& brain,glm::vec3 at) {
+    return !brain.watched(at,90.f) && !brain.seen(at,kTowNear);
+}
+
+inline bool recovery_truck_near(const VehicleSpace* space,glm::vec3 at) {
+    if (!space) return false;
+    std::vector<const VBox*> nearby;
+    space->around({at.x,at.z},35.f,nearby);
+    for (const auto* b:nearby)
+        if (vs_sys(b->key)==VSys::Works && !(b->flags & kVsParked) &&
+            vs_index(b->key)>=100 && vs_index(b->key)<120) return true;
+    return false;
+}
+
+inline bool recover_wreck(recovery::Progress& watch,float dt,float age,float after,
+                          glm::vec3 at,Brain& brain,const VehicleSpace* space,bool truck_due=false) {
+    if (!truck_due && age<=after-10.f) { watch.unseen=0.f; return false; }
+    const bool nearby=brain.watched(at,kTowNear);
+    const bool eligible=truck_due || tow_may_clear(age,after,nearby) || age>=180.f;
+    const bool quiet=watch.quiet(dt,!nearby || (!brain.seen(at,kTowNear) &&
+        !brain.watched(at,age>kTowWaitMax ? 35.f : 90.f)));
+    if (!quiet || !eligible) return false;
+    if (recovery_truck_near(space,at)) {
+        watch.unseen=9.f; // Check the scene again in one second.
+        return false;
+    }
+    return brain.recovery_zones.claim(at,brain.steps());
+}
 
 // ---- is a place of the yard free? (the 2026-12-10 review: NO GHOSTING - a car is never stood into anything)
 // The place's outline - a car's, with room to spare - against the outlines of what is there (every players' car as

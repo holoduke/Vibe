@@ -1787,6 +1787,7 @@ private:
         float     rad[kCorpseParts]{}, mass[kCorpseParts]{};      // ... its radius and mass (corpse_bolt_hits)
         float     wet = 0.0f;                          // how much of it is in the water (0..1; ragdoll.cpp corpse_water)
         glm::vec3 vel{0.0f};                           // the pelvis's velocity (its wake in the water solver)
+        float     unseen_seconds = 0.f;
         uint32_t  medic_case = 0;                      // the ambulances' case for this body (npc/medic.h; 0 none): kept while it is open (medic_world.cpp)
         game::Fall fall{};
         int source_agent = -1;

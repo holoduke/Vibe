@@ -1405,7 +1405,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         // truck takes it to the tow yard. Never the police (route_back has its own way out), never a bus.
         {
             TowSeen ts;
-            ts.stood = c.still_t;
+            ts.stood = std::max(c.still_t,c.recovery_watch.elapsed);
             ts.in_lane = may && !c.turning && !c.round_on && me_v < 0.3f;
             ts.behind_wreck = lead && lead->forgood && lead_r.gap < 25.0f;
             ts.behind_queue = lead && !lead->forgood && lead_r.gap < 15.0f;
@@ -1657,6 +1657,10 @@ void World::Impl::put_out(Agent& c) {
 
 void World::Impl::car_leaves(Agent& c, float gone) {
     const int me = int(&c - agents.data());
+    c.recovery_watch={};
+    if (c.man_ticket) { planner.cancel(c.man_ticket); c.man_ticket=0; }
+    if (c.man.on) { planner.show(vs_key_of(c),nullptr); c.man.end(); }
+    planner.turns().drop(vs_key_of(c));
     if (c.stop >= 0 && stops[size_t(c.stop)].user == me) stops[size_t(c.stop)].user = -1;
     if (c.bay >= 0 && bays[size_t(c.bay)].user == me) bays[size_t(c.bay)].user = -1;
     // (2026-12-04: whoever is still its rider goes with it. A car taken off the road with people in it - knocked

@@ -10,6 +10,17 @@ When a work spot has no safe outgoing link, the escape planner checks the site's
 
 To reproduce the depot scene, stand at (1535, 54, 2025) facing east with `VIBE_TEST_FIRE=1` and `VIBE_LOG_CROWD=1`. The `[npc][crowd]` tests exercise the depot's actual work spots with an open yard and with a simulated aisle detour, a crash followed by a shot and sustained gunfire.
 
+## Incident recovery
+
+[Recovery rules](../../src/npc/recovery.h) track short reversals and failed replans inside a 10 m radius. A successful departure resets the clock. The traffic and commuter simulations share a limit of one background recovery within 40 m every 15 seconds. The observation clocks restart on load.
+
+- Drivers still try detours, passing, reversing and parking. An ordinary car that stays in the area and comes to a stop can be recycled off screen after 105 seconds, or 210 seconds behind another car. The faster existing exits for blocked cars, parking aisles and stopped commuters use the same local limit. The regular traffic fallback skips police, buses, emergency calls and player vehicles.
+- [Roadside wrecks](../../src/npc/tow_rule.h) wait for the recovery truck. Background collection requires a settled car, ten seconds out of view, and no recovery truck within 35 m. Beyond 400 m the usual wait is 60 seconds for commuters and 120 for ordinary traffic. Closer wrecks get three minutes for a truck. The protected radius shrinks from 90 m to 35 m after 15 minutes. A player looking at the wreck within 400 m keeps it on scene.
+- [Ambulances](../../src/npc/medic.cpp) can hand a call to another unit once after two minutes without progress. A blocked return needs an unseen, empty bay. A crew checks the ground around a casualty before giving up at a drop. Losing contact or closing an unreachable case never reports a pickup.
+- [Fallen bodies](../../src/engine/vk_engine/people/ragdoll.cpp) stay during a recoverable fall or a reserved medical response. After ten seconds out of view, ordinary bodies can clear after two minutes beyond 95 m or four minutes between 35 and 95 m. Submerged, pinned and out-of-world bodies can clear after 45 seconds. Removal releases the medical call and obstacle.
+
+Run the `recovery`, `tow`, `jam`, `traffic`, `commute`, `car_show`, `medic`, `ragdoll` and `live` tests together. For a live roadside check use `VIBE_TEST_CAR_KILL=85` with `VIBE_LOG_WORKS=1` and `VIBE_LOG_JAM=1`.
+
 ## Traffic around a roadside recovery
 
 [VehicleSpace](../../src/npc/vehicle_space.cpp) gives moving responders priority over stationary beacons. A driver stays on the shoulder until the rear of the responder clears the driver's bumper. Vehicles on a separate level of a flyover are excluded.

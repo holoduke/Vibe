@@ -1,5 +1,6 @@
 // The ambulance service (npc/medic.h): dispatcher, the ambulances' drives, the paramedics.
 #include "npc/medic.h"
+#include "npc/recovery.h"
 #include "npc/live_drive.h"
 #include "npc/medic_rejoin.h"
 #include "npc/manoeuvre.h"
@@ -116,6 +117,7 @@ struct Amb {
     float     yaw = 0.0f, speed = 0.0f;
     Drive     drv;
     std::vector<Drive> next;                   // the drives after this one (forward, then backing)
+    recovery::Progress progress;
     uint32_t  case_id = 0;
     Medic::CaseKind kind = Medic::CaseKind::Dead;
     glm::vec2 curb_edge{0.f}, curb_normal{0.f}; // road edge at the reserved bay, outward direction
@@ -147,6 +149,8 @@ struct Case {
     int  amb = -1;                              // who has it
     bool open = true;
     int retry_ticks = 0;
+    float waiting = 0.f;
+    int failed_bay = -1;
 };
 
 }  // namespace
@@ -399,6 +403,17 @@ struct Medic::Impl {
         A.st.yaw = yaw;
     }
     void hide_crew(Amb& A) { A.crew[0].shown = A.crew[1].shown = false; A.st.shown = false; }
+    // A casualty can lie across a road edge where one ground sample
+    // returns the bottom of the ditch. Check the crew's reach on each side.
+    float height_error(glm::vec3 at) const {
+        float gap=std::abs(at.y-gnd(at));
+        if (gap>3.f) {
+            for (const auto offset:{glm::vec3(1,0,0),glm::vec3(0,0,1)})
+                for (float sign:{-1.f,1.f})
+                    gap=std::min(gap,std::abs(at.y-gnd(at+offset*sign)));
+        }
+        return gap;
+    }
     // Walks the stretcher's middle toward `to`; true when it is there.
     bool walk(Amb& A, glm::vec3 to, float speed, bool loaded) {
         glm::vec2 d = xz(to) - xz(A.c);
@@ -443,7 +458,11 @@ struct Medic::Impl {
     //     (also out of sight) - never in view.
     static constexpr float kHalfL = 2.70f, kHalfW = 1.02f;      // (car_kinds.h kAmbulance)
     uint32_t key_of(const Amb& A) const { return vs_key(VSys::Medic, uint32_t(&A - amb.data())); }
-    VBox box_of(const Amb& A) const { return vs_box(key_of(A), A.pos, A.yaw, kHalfL, kHalfW, A.speed, unit_of(A).siren ? kVsSiren : uint8_t(0)); }
+    VBox box_of(const Amb& A) const {
+        // A ready unit occupies its bay without joining the traffic queue.
+        const uint8_t flags=A.phase==Phase::Ready ? kVsParked : unit_of(A).siren ? kVsSiren : 0;
+        return vs_box(key_of(A),A.pos,A.yaw,kHalfL,kHalfW,A.speed,flags);
+    }
     glm::vec3 relief_start(const Amb& A, int member) const {
         const float side = member ? -.55f : .55f;
         if (A.on_foot) return A.c_from + glm::vec3(side,0,0);
@@ -847,6 +866,7 @@ struct Medic::Impl {
         A.man_wait = A.man_cool = 0.f;
         A.man_blocked = false;
         A.phase = p;
+        A.progress={};
         A.t = 0.f;
         // A new route starts at the actual position including any move
         // onto the verge. Applying the previous lane offset here would
@@ -856,6 +876,22 @@ struct Medic::Impl {
             A.verge_t = A.jam_t = A.shift_stall = A.back_m = A.held = 0.f;
             A.verge_end = false;
         }
+    }
+
+    // A stranded unit can return to service only when both ends are
+    // out of sight. Publish immediately so the next driver sees the bay.
+    bool return_unseen(Amb& A) {
+        const auto b=site.bays[size_t(A.bay)];
+        const glm::vec3 bay(b);
+        if (space && (space->seen(A.pos,350.f) || space->seen(bay,350.f) ||
+            !space->free(vs_box(key_of(A),bay,b.w,kHalfL,kHalfW),.35f))) return false;
+        A.pos=bay; A.yaw=b.w; A.speed=0.f;
+        A.loaded=A.stranded=A.on_foot=false;
+        A.case_id=0; A.next.clear();
+        hide_crew(A);
+        set_phase(A,Phase::Ready);
+        publish(A);
+        return true;
     }
 
     void step_amb(Amb& A) {
@@ -872,6 +908,24 @@ struct Medic::Impl {
         }
         A.t += kDt;
         Case* C = A.case_id ? case_of(A.case_id) : nullptr;
+        const bool driving=A.phase==Phase::Out || A.phase==Phase::Home ||
+                           A.phase==Phase::Apron || A.phase==Phase::Reverse;
+        A.progress.sample(A.pos,kDt,driving);
+        if (driving && A.progress.elapsed>120.f && std::abs(A.speed)<.35f) {
+            if (A.phase==Phase::Out) {
+                // Allow one other unit to approach from a different road.
+                if (C && C->open && C->failed_bay<0 && amb.size()>1) {
+                    C->amb=-1;
+                    C->failed_bay=A.bay;
+                    C->retry_ticks=50;
+                } else close(A,false);
+                A.case_id=0;
+                plan_home(A);
+                set_phase(A,Phase::Home);
+                return;
+            }
+            if (A.progress.quiet(kDt,!space || !space->seen(A.pos,350.f)) && return_unseen(A)) return;
+        }
         switch (A.phase) {
         case Phase::Ready:
             A.speed = 0.0f;
@@ -906,11 +960,28 @@ struct Medic::Impl {
             const float L = glm::length(d);
             glm::vec3 to = C->pos;
             if (L > 1e-3f) { d /= L; to -= glm::vec3(d.x, 0.0f, d.y) * std::min(1.1f, L); }
-            if (walk(A, to, C->kind == CaseKind::Wounded ? kRun : kWalk, false)) set_phase(A, Phase::Work);
+            const float gap=height_error(C->pos);
+            if (recovery::lost_contact(A.t,L,gap)) {
+                close(A,false);
+                set_phase(A,Phase::CrewBack);
+                break;
+            }
+            if (walk(A, to, C->kind == CaseKind::Wounded ? kRun : kWalk, false)) {
+                if (gap>3.f) {
+                    close(A,false);
+                    set_phase(A,Phase::CrewBack);
+                } else set_phase(A, Phase::Work);
+            }
             break;
         }
         case Phase::Work: {
             if (!C || !C->open) { set_phase(A, Phase::CrewBack); break; }
+            // A pinned casualty may have been driven away during treatment.
+            if (glm::distance(A.c,C->pos)>4.f) {
+                close(A,false);
+                set_phase(A,Phase::CrewBack);
+                break;
+            }
             // (kneeling over him either side, the stretcher on the ground beside him)
             const glm::vec2 d = glm::length(xz(C->pos) - xz(A.c)) > 1e-3f ? glm::normalize(xz(C->pos) - xz(A.c)) : glm::vec2(0.0f, 1.0f);
             const glm::vec2 side(-d.y, d.x);
@@ -949,11 +1020,7 @@ struct Medic::Impl {
             if (A.drv.done()) {
                 if (A.stranded) {                    // (no legal way home: it stands at the end of the road it could reach until nobody sees it, then is back in its bay)
                     A.speed = 0.0f;
-                    if (!space || !space->seen(A.pos, 350.0f)) {
-                        const glm::vec4 b = site.bays[size_t(A.bay)];
-                        A.pos = glm::vec3(b); A.yaw = b.w; A.loaded = false; A.case_id = 0; A.stranded = false; A.next.clear();
-                        hide_crew(A); set_phase(A, Phase::Ready);
-                    }
+                    return_unseen(A);
                     break;
                 }
                 if (A.loaded) { set_phase(A, Phase::Unload); A.c = rear_of(A); carry(A, A.c, fwd_of(A.yaw + 3.14159265f), 0.0f, true); }
@@ -1000,14 +1067,19 @@ struct Medic::Impl {
     }
 
     void dispatch() {
+        // Count every pending case, even if the first finds no free unit.
+        for (Case& c:cases) if (c.open && c.amb<0 && (c.waiting+=kDt)>300.f) c.open=false;
         for (Case& c : cases) {
             if (!c.open || c.amb >= 0) continue;
             if (c.retry_ticks > 0) { --c.retry_ticks; continue; }
             // (the free ones nearest first; one with no legal way there hands the case on to the next - 2026-12-01)
             std::vector<std::pair<float, int>> cand;
             for (size_t k = 0; k < amb.size(); ++k)
-                if (free_for_case(amb[k])) cand.push_back({ glm::distance(xz(amb[k].pos), xz(c.pos)), int(k) });
-            if (cand.empty()) return;                       // (nobody free: it waits)
+                if (amb[k].bay!=c.failed_bay && free_for_case(amb[k])) cand.push_back({ glm::distance(xz(amb[k].pos), xz(c.pos)), int(k) });
+            if (cand.empty()) {
+                if (c.failed_bay>=0) continue; // that unit may serve another case
+                break;
+            }
             std::sort(cand.begin(), cand.end());
             int best = -1;
             // Cases at the walk-in doors and their forecourt can be reached
@@ -1318,6 +1390,8 @@ bool Medic::restore_moving(const std::string& data) {
         auto v2=d_->next_id;
         archive_medic(in,v0,v1,v2);
         const bool relief = !in.input.empty();
+        for (auto& a:v0) a.progress={};
+        for (auto& c:v1) { c.waiting=0.f; c.failed_bay=-1; }
         for (auto& a:v0) for (int i=0;i<2;++i) {
             a.relief[i] = 0.f;
             if (relief) in(a.relief[i]);

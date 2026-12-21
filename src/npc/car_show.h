@@ -128,7 +128,18 @@ inline void advance(State& s, bool far) {
     }
     if (glm::dot(err, err) < 0.02f * 0.02f) err = glm::vec3(0.0f);
     if (std::abs(yerr) < 0.002f) yerr = 0.0f;
-    s.at = p1 + err; s.yaw_at = wrap(y1 + yerr);
+    // When a distant queue starts moving, its new pace and the correction
+    // of the old prediction can both arrive on the same step. Spread that
+    // catch-up over the following steps. Leave braking and fresh starts alone.
+    const auto target=p1+err;
+    if (far && s.mean_dt>0.f) {
+        const auto d=target-s.at;
+        const float reach=(std::abs(s.spd)+1.2f)*kStep;
+        const float length2=d.x*d.x+d.z*d.z;
+        if (length2>reach*reach) s.at+=d*(reach/std::sqrt(length2));
+        else s.at=target;
+    } else s.at=target;
+    s.yaw_at = wrap(y1 + yerr);
 }
 
 }  // namespace vibe::npc::car_show

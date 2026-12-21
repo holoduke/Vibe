@@ -43,6 +43,7 @@
 //
 // Data: flat arrays by slot, nothing allocated in a step. One thread (the thread that steps the world).
 // Tests: tests/test_npc_brain.cpp. Rules for adding a system: docs/ARCHITECTURE.md "The brain".
+#include "npc/recovery.h"
 #include <cstdint>
 #include <vector>
 
@@ -119,6 +120,7 @@ public:
     };
     const Counts& counts() const { return counts_; }
     int steps() const { return steps_; }
+    recovery::RoadRecovery recovery_zones;
 
 private:
     Config cfg_;
