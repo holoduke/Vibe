@@ -2,10 +2,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "engine/northbank_cars.h"
 #include "engine/world_places.h"
 #include "game/menu_nav.h"
 #include "game/travel_spots.h"
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -337,6 +340,17 @@ TEST_CASE("travel spots: the level's own file reads, and every place it names is
         else { CHECK(std::abs(s.x) < 6000.0f); CHECK(std::abs(s.z) < 6000.0f); }
     }
     CHECK(spots[0].place.empty());                                  // the first is the start: a point of its own
+
+    // The Northbank arrival is in the event circle. Both class choices
+    // should be visible from there without turning away from the pits.
+    const auto pit = std::find_if(spots.begin(), spots.end(), [](const auto& s) { return s.id == "northbank"; });
+    REQUIRE(pit != spots.end());
+    REQUIRE(pit->place == "northbank");
+    const glm::vec2 facing{std::sin(pit->yaw), -std::cos(pit->yaw)};
+    for (int bay : {vibe::northbank::formula_bay, vibe::northbank::coupe_bay}) {
+        const auto to_car = vibe::northbank::garage(bay) - glm::vec2(pit->x, pit->z);
+        CHECK(glm::dot(facing, glm::normalize(to_car)) > std::cos(glm::radians(34.f)));
+    }
 }
 
 TEST_CASE("menu: MAP closes the menu and asks for the full map", "[menu]") {

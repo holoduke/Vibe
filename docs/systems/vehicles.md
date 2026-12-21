@@ -2,6 +2,23 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Finding the cars
+
+In single player open **Location** and choose **Northbank Circuit**. You
+arrive facing the garages. The teal Apex 8 is in front of **06** and the
+white Comet 27 GT is in front of **07**. The red Luma is on the apron near
+07. Walk up to a car to drive it, or use the yellow circle to start a race.
+**Dirt track paddock** and **Dirt track grid** serve a separate race.
+
+Choose **The saddle** to see the Quill, Faro R and Mesa at the plane
+spotters' viewpoint. For the Strada, choose **Launch site** and head to the
+car park east of the office. These are starting positions. A car that was
+driven away can be elsewhere.
+
+The [Location list](../../assets/world/home.travel) sets the view direction
+without moving the cars or changing the Northbank Cup entry circle. The
+`[menu]` tests check that both garage positions fit the Northbank view.
+
 ## Southside Auto Repair
 
 Take the South Highway exit about 100 metres south of Fire and Rescue, towards the works depot. The wrench on the map marks the shop. Enter the yellow box, come to a stop and release the accelerator. The handbrake holds the car for four seconds while the display tracks service. Repairs are free. Drive straight out and follow the arrows back to the highway. Leaving early cancels service. The bay accepts either direction.
@@ -12,11 +29,11 @@ The package origin at (1556, 61.8, 1925) is the centre of the lift. The road `so
 
 ## Five road cars
 
-The standard map keeps 57 player cars and seven free slots for cars taken from traffic. These five original models occupy existing bays that held duplicate cars. The Strada keeps the electronic lock on the second sports car. The Northbank race grid is unchanged.
+These five models occupy existing bays that held duplicate cars. The Strada keeps the electronic lock on the second sports car. The Northbank race grid is unchanged.
 
 | Model | Find it | Asset folder | Traffic class and engine sound |
 | --- | --- | --- | --- |
-| Veloce Strada | Pavilion parking, slot 4 | `assets/strada` | `sportscar` |
+| Veloce Strada | Launch site car park east of the office | `assets/strada` | `sportscar` |
 | Miro Faro R | Plane spotters’ viewpoint, bay 1 | `assets/faro` | `hatchback` |
 | Orlen Quill | Plane spotters’ viewpoint, bay 0 | `assets/quill` | `estate` |
 | Arden Mesa | Plane spotters’ viewpoint, bay 3 | `assets/mesa` | `suv` |
