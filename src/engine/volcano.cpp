@@ -1,5 +1,8 @@
 #include "engine/volcano.h"
+#include "engine/bruna_flows.h"
+#include "engine/forest_stand.h"
 #include "engine/resource.h"
+#include <glm/glm.hpp>
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include <miniz.h>
 #include <algorithm>
@@ -7,20 +10,137 @@
 #include <sstream>
 
 namespace vibe::volcano {
-const std::vector<uint8_t>& textures() {
+namespace {
+constexpr float pitch = spacing*(side-1)/tile;
+const glm::vec2 origin(left, top), crater(x-56.f,z-28.f);
+
+struct Survey {
+    std::vector<uint8_t> pixels, lava;
+    float depth(glm::vec2 p) const {
+        const auto uv = (p-origin)/pitch - .5f;
+        if (lava.empty() || uv.x<0 || uv.y<0 || uv.x>=tile-1 || uv.y>=tile-1) return 0.f;
+        const int i=int(uv.x), j=int(uv.y);
+        const auto* l = lava.data()+j*tile+i;
+        return glm::mix(glm::mix(float(l[0]),float(l[1]),uv.x-i),
+                        glm::mix(float(l[tile]),float(l[tile+1]),uv.x-i),uv.y-j)/255.f;
+    }
+
+    // Trace an old effusion over the unmodified survey. Average the descent
+    // over a wide enough footprint to cross the much younger road cut.
+    float height(glm::vec2 p) const {
+        const glm::ivec2 cell = glm::ivec2(glm::round((p-origin)/spacing));
+        if (cell.x<0 || cell.y<0 || cell.x>=side || cell.y>=side) return 0;
+        const auto* h = pixels.data()+4*(cell.y*side+cell.x);
+        return (256*h[0]+h[1])/32.f;
+    }
+
+    void lobe(glm::vec2 p,float width) {
+        const glm::vec2 centre=(p-origin)/pitch-.5f;
+        const float radius=width/pitch;
+        for (int j=std::max(0,int(centre.y-radius));j<=std::min(tile-1,int(centre.y+radius));++j)
+            for (int i=std::max(0,int(centre.x-radius));i<=std::min(tile-1,int(centre.x+radius));++i) {
+                const auto d=(glm::vec2(i,j)-centre)/radius;
+                const float f=1.f-glm::dot(d,d);
+                if (f>0.f) lava[j*tile+i]=std::max(lava[j*tile+i],uint8_t(255.f*f));
+            }
+    }
+
+    void trace(glm::vec2 p,glm::vec2 heading,float width,float length,float fork) {
+        constexpr glm::vec2 dx(26,0), dz(0,26);
+        for (float s=0; s<length; s+=10.f) {
+            const float h=height(p);
+            if (h<106.f) break;
+            const glm::vec2 gradient(height(p-dx)-height(p+dx),height(p-dz)-height(p+dz));
+            const float fall=glm::length(gradient);
+            const auto downhill=gradient/std::max(8.f,fall);
+            const auto radial=glm::normalize(p-crater);
+            const auto cross=glm::vec2(-heading.y,heading.x);
+            const float bend=stand::vnoise(p.x/116.f,p.y/116.f)-.5f;
+            const auto outward=glm::vec2(-radial.y,radial.x);
+            // A breach in a levee keeps the side stream apart from its
+            // parent until the steepest descent takes over again.
+            const float spill=fork*(1.f-stand::smoothstep(70.f,310.f,s));
+            const auto next=glm::normalize(heading*.68f+downhill*.36f+radial*.07f+
+                                           cross*(.31f*bend)+outward*(.27f*spill));
+            if (glm::dot(radial,next)<.18f || height(p+next*20.f)>h+3.f) break;
+            // Confinement on steep walls gives way to spreading, lobate toes.
+            const float swell=1.36f-.63f*stand::smoothstep(8.f,53.f,fall);
+            const float pulse=stand::vnoise(p.x/77.f+42.f,p.y/77.f-8.f);
+            const float feed=fork!=0.f ? 1.f : .33f+.67f*stand::smoothstep(0.f,150.f,s);
+            lobe(p,width*swell*(.52f+.91f*pulse)*feed);
+            if (fork==0.f && (s==390.f || s==810.f || s==1190.f || s==1550.f)) {
+                const float sideway=s==810.f || s==1550.f ? -1.f : 1.f;
+                trace(p,glm::normalize(next+outward*sideway*1.6f),width*(.36f+.38f*pulse),
+                      std::min(length-s,195.f+480.f*pulse),sideway);
+            }
+            heading=next;
+            p+=10.f*heading;
+        }
+    }
+
+    void old_flows() {
+        lava.resize(tile*tile);
+        // Separate flank vents and breaches of the old rim. Keep the hot
+        // crater and its active outlet independent from these older beds.
+        struct Source { float east,south,start,width,run; };
+        for (const Source s : {Source{-1,.09f,304,68,2260}, {-.79f,-.46f,472,47,1810},
+              {-.29f,-1,333,42,1280}, {.54f,-.84f,374,54,1510}, {1,.19f,548,42,1230},
+              {.41f,.91f,388,52,1700}, {-.14f,1,459,44,1870}, {-.84f,.62f,539,54,1550}}) {
+            const auto d=glm::normalize(glm::vec2(s.east,s.south));
+            trace(crater+d*s.start,d,s.width,s.run,0.f);
+        }
+        // Raised clinker shoulders flank a lower, drained centre. Bake into
+        // the actual 3 m height samples, so feet, wheels and rocks agree.
+        for (int j=0;j<side;++j) for (int i=0;i<side;++i) {
+            auto* q=pixels.data()+4*(j*side+i);
+            if (q[3]!=255 || q[2]<=120) continue;
+            const auto p=origin+spacing*glm::vec2(i,j);
+            const float f=depth(p);
+            if (f<=0.f) continue;
+            const float ridge=stand::smoothstep(.02f,.29f,f)*(1.f-stand::smoothstep(.29f,.67f,f));
+            const float verge=stand::smoothstep(15.f,31.f,q[2]/8.f);
+            const float height=verge*(1.12f*stand::smoothstep(0,.52f,f)+1.85f*ridge)
+                              *(.73f+.54f*stand::vnoise(p.x/17.f,p.y/17.f));
+            const int h=std::min(65535,256*q[0]+q[1]+int(32.f*height+.5f));
+            q[0]=uint8_t(h>>8); q[1]=uint8_t(h);
+        }
+    }
+};
+
+const Survey& survey() {
     // First read may come from physics or a worker. A missing field must
     // leave the original landscape intact on both sides.
-    static const std::vector<uint8_t> data = [] {
+    static const Survey data = [] {
         const auto src = res::read("asset:world/bruna.vgeo");
-        std::vector<uint8_t> dst;
+        Survey result;
+        auto& dst=result.pixels;
         if (src.ok) {
             dst.resize(field_bytes + tile * tile * 4);
             if (tinfl_decompress_mem_to_mem(dst.data(), dst.size(), src.bytes.data(), src.bytes.size(), 0) != dst.size())
-                return std::vector<uint8_t>{};
+                return Survey{};
+            result.old_flows();
         }
-        return dst;
+        return result;
     }();
     return data;
+}
+} // namespace
+
+const std::vector<uint8_t>& textures() { return survey().pixels; }
+
+float cold::cover(float px,float pz) { return survey().depth({px,pz}); }
+
+std::vector<uint8_t> cold::crust_for_upload() {
+    const auto& s=survey();
+    if (s.pixels.empty()) return {};
+    std::vector<uint8_t> out(s.pixels.begin()+field_bytes,s.pixels.end());
+    // Signed channel, filterable through the normal mip chain. Runoff is
+    // below neutral and solidified lava above. Clinker, iron and joints stay.
+    for (size_t i=0;i<s.lava.size();++i) {
+        auto& b=out[4*i+2];
+        b=s.lava[i] ? uint8_t(128+s.lava[i]/2) : uint8_t(128-b/2);
+    }
+    return out;
 }
 
 const std::vector<glm::vec3>& route() {

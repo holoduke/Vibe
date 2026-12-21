@@ -1,5 +1,6 @@
 #include "engine/volcano.h"
 #include "engine/bruna_fall.h"
+#include "engine/bruna_flows.h"
 #include "engine/physics_world.h"
 #include "engine/world_places.h"
 #include <sstream>
@@ -13,6 +14,78 @@
 #include <cmath>
 
 using namespace vibe;
+
+TEST_CASE("Bruna: old lava descends all flanks and the crust keeps its detail", "[volcano][old_lava]") {
+    using namespace volcano;
+    const auto& original=textures();
+    const auto gpu=cold::crust_for_upload();
+    REQUIRE(gpu.size()==4*tile*tile);
+    CHECK(cold::cover(x-56,z-28)==0.f);
+    CHECK(cold::cover(0,0)==0.f);
+    constexpr float pitch=spacing*(side-1)/tile;
+    int core[4]{}, edge[4]{}, mismatch=0, changed=0, dry=0;
+    float reach[4]{};
+    for (int j=1;j<tile-1;j+=2) for (int i=1;i<tile-1;i+=2) {
+        const float u=left+(i+.5f)*pitch, v=top+(j+.5f)*pitch;
+        const int offset=4*(j*tile+i);
+        const auto* src=original.data()+field_bytes+offset;
+        for (int k : {0,1,3}) if (gpu[offset+k]!=src[k]) ++changed;
+        const float bed=cold::cover(u,v);
+        const float packed=(int(gpu[offset+2])-128)/127.f;
+        if (bed==0.f) {
+            if (src[2]>190 && packed<-.72f) ++dry;
+            continue;
+        }
+        if (std::abs(packed-bed)>.005f) ++mismatch;
+        const int sector=std::abs(u-x)>std::abs(v-z) ? (u<x ? 0:1) : (v<z ? 2:3);
+        if (bed>.6f) ++core[sector];
+        if (bed>.1f && bed<.45f) ++edge[sector];
+        reach[sector]=std::max(reach[sector],std::hypot(u-x,v-z));
+    }
+    CHECK(mismatch==0);
+    CHECK(changed==0);
+    CHECK(dry>1000);
+    for (int k=0;k<4;++k) {
+        CAPTURE(k,core[k],edge[k],reach[k]);
+        CHECK(core[k]>100);
+        CHECK(edge[k]>50);
+        CHECK(reach[k]>1000.f);
+    }
+}
+
+TEST_CASE("Bruna: groves and gaps circle the mountain without planting on clinker or roads", "[volcano][forest][old_lava]") {
+    using namespace volcano;
+    int considered[4]{}, groves[4]{}, gaps[4]{}, intrusions=0, beds=0;
+    for (int j=1;j<side;j+=9) for (int i=1;i<side;i+=9) {
+        const float u=left+spacing*i, v=top+spacing*j;
+        const auto s=sample(u,v);
+        const float alt=s.height-20.9f;
+        if (s.weight<.95f || alt<100.f) continue;
+        const float dx=sample(u+3,v).height-sample(u-3,v).height;
+        const float dz=sample(u,v+3).height-sample(u,v-3).height;
+        const float ny=6.f/std::sqrt(dx*dx+dz*dz+36.f);
+        const float f=woodland::cover(u,v,alt,ny,s);
+        const bool bed=cold::cover(u,v)>=.35f;
+        if (bed && alt<woodland::treeline) ++beds;
+        if (bed || s.road<12.f || ny<=.70f || alt>=woodland::treeline) {
+            if (f!=0.f) ++intrusions;
+            continue;
+        }
+        if (alt>.58f*woodland::treeline) continue;
+        const int sector=std::abs(u-x)>std::abs(v-z) ? (u<x ? 0:1) : (v<z ? 2:3);
+        ++considered[sector];
+        if (f>.33f && world_forest(u,v,s.height,ny,20.9f)>.3f) ++groves[sector];
+        if (f<.09f) ++gaps[sector];
+    }
+    CHECK(intrusions==0);
+    CHECK(beds>50);
+    for (int k=0;k<4;++k) {
+        CAPTURE(k,considered[k],groves[k],gaps[k]);
+        REQUIRE(considered[k]>100);
+        CHECK(groves[k]>considered[k]/6);
+        CHECK(gaps[k]>considered[k]/30);
+    }
+}
 
 TEST_CASE("Bruna rockfalls start in groups on exposed slopes above the pass", "[volcano][rockfall]") {
     using namespace volcano::fall;
@@ -370,7 +443,7 @@ TEST_CASE("Bruna: the surveyed slopes give patchy stands below the barren rim", 
     CHECK(open>cells[0]/20);
 }
 
-TEST_CASE("Bruna: living woods climb the eastern pass and leave the lava flank open", "[volcano][forest]") {
+TEST_CASE("Bruna: living woods climb the pass and return on the western flank", "[volcano][forest]") {
     using namespace volcano;
     int cells[3]{}, open=0, dense=0, mapped=0, blocked=0;
     float sum[3]{};
@@ -405,7 +478,8 @@ TEST_CASE("Bruna: living woods climb the eastern pass and leave the lava flank o
     CAPTURE(sum[0],sum[1],sum[2],open,dense,mapped);
     CHECK(blocked==0);
     CHECK(sum[0]>.15f);
-    CHECK(sum[1]==0.f);
+    CHECK(sum[1]>.12f);
+    CHECK(sum[1]<sum[0]);
     CHECK(sum[2]>0.f);
     CHECK(sum[2]<.5f*sum[0]);
     CHECK(open>cells[0]/20);

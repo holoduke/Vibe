@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Old lava flows and regrowth on Bruna
+
+[Bruna’s survey loader](../../src/engine/volcano.cpp) traces eight old flows from breaches in the rim and vents on the flanks. The local gradient steers each flow. A broad slope sample lets it cross the more recent road cuts. The flows narrow on steep faces and spread into lobes on gentler ground. Raised levees follow the margins of the lower channels. This relief goes into the same height samples that vehicles, walkers, rolling rocks and the renderer read. It fades out between 31 and 15 m from the pass.
+
+The [ground shader](../../shaders/volcanic_ground.glsl) reads a single filtered channel in the crust texture at binding 82. The neutral value is 128. Lower values mark eroded channels and higher ones mark the old flows. The original runoff data remains available to the CPU. The cooled beds have dark fractured centres, rusty shoulders and patches of lichen. Loose blocks favour the raised margins. The hot crater keeps its own shading.
+
+The [woodland mask](../../src/engine/bruna_trees.h) favours sheltered ground on all four sides. The west stays drier than the eastern pass. Mixed woods give way to shorter pines and thickets uphill, leaving exposed rock above the treeline. The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) uses one candidate per spot for both standing dead and living trees. Both thin out over old lava. Tree centres stay at least 12 m from the pass. The `[old_lava]` tests sample all four sectors, the flow margins and cores, and the material data sent to the renderer.
+
+On Bruna the [ground flora pass](../../shaders/tuft_place.comp) uses woodland density to grow short grass, ferns and herbs above the lowland summer snow line. The near ground mask still excludes paving, and winter snow still covers the smaller plants.
+
+With the 2,000 m survey, forest density 1.8 and bush density 1.6, the western view at (−5394, 595, 2915) streamed 76,435 plants into 180,000 slots. The view along the pass at station 2387 streamed 56,370. The final vegetation scans took 0.33 and 0.31 ms respectively, with no pending cells in either view.
+
 ## Mount Bruna rockfalls
 
 The [rockfall selector](../../src/engine/bruna_fall.h) looks for an exposed ledge above 500 m, away from the vent, pavement and parking apron. On foot it samples the slopes ahead of the walker. While driving it follows the car's velocity and favours banks above the road. It first checks after seven seconds at altitude, then leaves 39 to 75 seconds between falls. A failed search retries after three seconds.
@@ -57,7 +69,7 @@ Each block checks the ground under its own footprint, the road survey, built sur
 
 ## Bruna windward woods
 
-The eastern switchbacks climb through mixed woodland. The western lava fields remain exposed. The [forest mask](../../src/engine/bruna_trees.h) uses the direction from the crater, grade and distance to the pass. Two fields of patches, 210 m and 53 m across, break up the stands. The canopy thins above about 310 m and ends by 645 m above sea level. The [stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the same tree positions for live and dead stands, reducing the dead share in dense woods. Smaller trees and scattered shrubs take over uphill. The map uses the same forest mask.
+The eastern switchbacks climb through mixed woodland. The [forest mask](../../src/engine/bruna_trees.h) blends patches 210 m and 53 m across. Canopy cover thins from roughly 350 m and ends by 715 m above sea level. The [map and tree stream](../../src/engine/terrain.cpp) share the same mask on both sides of the mountain.
 
 The [ground shader](../../shaders/volcanic_ground.glsl) matches those patches in home coordinates. Turf reaches above the trees and breaks up around gullies and steep cuts. A 54 m layer of fractured stone fills the gap between the broad weather bands and the chips. With ground layers enabled, the terrain pass adds the fine contrast and normals of the loose stone scan after reading the ground cache. It fades with pixel footprint and distance and leaves the paved road and lookout clear. Patches of green ground use the turf scan to break up the scree. The [atmosphere blend](../../shaders/compose.frag) checks the direction to the cone in the planet frame so that the distant plain cannot fade out the rim at eye level.
 

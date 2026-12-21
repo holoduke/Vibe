@@ -24,6 +24,7 @@
 #include "engine/globe.h"
 #include "engine/region_tile.h"
 #include "engine/volcano.h"
+#include "engine/bruna_flows.h"
 #include "engine/sector.h"
 #include "engine/terrain.h"
 
@@ -149,18 +150,18 @@ void VulkanEngine::init_regions() {
     si.addressModeU = si.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     si.maxLod = 12;
     vk_check(vkCreateSampler(device_, &si, nullptr, &S.volcano_sampler), "volcano terrain sampler");
-    auto upload = [&](Texture2D& tex, uint32_t slot, int n, int offset, const char* name) {
-        if (land.empty()) n = 1;
+    auto upload = [&](Texture2D& tex, uint32_t slot, int n, const std::vector<uint8_t>& pixels, const char* name) {
+        if (pixels.empty()) n = 1;
         tex = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
-            land.empty() ? empty_texel : land.data()+offset, n,n,VK_FORMAT_R8G8B8A8_UNORM, name, false);
+            pixels.empty() ? empty_texel : pixels.data(), n,n,VK_FORMAT_R8G8B8A8_UNORM, name, false);
         VkDescriptorImageInfo image{S.volcano_sampler,tex.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         auto write = w[1];
         write.dstBinding = slot;
         write.pImageInfo = &image;
         vkUpdateDescriptorSets(device_,1,&write,0,nullptr);
     };
-    upload(S.volcano_field,81,volcano::side,0,"Bruna height and road");
-    upload(S.volcano_crust,82,volcano::tile,volcano::field_bytes,"Basalt clinker");
+    upload(S.volcano_field,81,volcano::side,land,"Bruna height and road");
+    upload(S.volcano_crust,82,volcano::tile,volcano::cold::crust_for_upload(),"Basalt clinker");
     log::infof("[regions] height tiles: %d slots of %d x %d (%.1f MB), folders %s, %s%s", region::kSlots, kN, kN,
                double(kTileBytes) * region::kSlots / (1024.0 * 1024.0), S.store.local_dir.c_str(), S.store.cache_dir.c_str(), S.off ? " - OFF" : "");
 }

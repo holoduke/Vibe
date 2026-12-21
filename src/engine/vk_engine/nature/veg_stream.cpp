@@ -443,7 +443,8 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     if (high) f=live;
                     if (pick<volcano::snags::max_density*density) {
                         grove=volcano::snags::at(hx,hz,hc-wl,ny,ground);
-                        grove.density*=allowed*volcano::woodland::dead_share(live);
+                        grove.density*=allowed*volcano::woodland::dead_share(live)*
+                            (1.f-stand::smoothstep(.01f,.35f,volcano::cold::cover(hx,hz)));
                     }
                 }
             }
@@ -457,7 +458,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             //  the aspect from the cell's own height grid, whose axes are the home axes)
             const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
             // Use the entire slope for succession from mixed trees to pine.
-            const float upland = stand::smoothstep(65.f,535.f,h-wl);
+            const float upland = stand::smoothstep(65.f,.8f*volcano::woodland::treeline,h-wl);
             const float forest_h = high ? 32.f+23.f*upland : h;
             const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, forest_h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
             // Old-growth stands: patches a few hundred metres across where the veterans stand.
@@ -524,14 +525,15 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 // Upper scrub uses a smaller, sparser subset of the near bush grid.
                 const float hc = h_at(lx, lz);
                 const bool high=hc>wl+64.f;
-                if (high && (!on_bruna || pick>=.13f*S.bush_density*area)) continue;
+                constexpr float scrub=.18f;
+                if (high && (!on_bruna || pick>=scrub*S.bush_density*area)) continue;
                 if (in_home(x0 + lx, z0 + lz)) continue;
                 if (world_highway_distance(x, z) < 11.0f || world_site_clearing(x, z) || world_track_works(x, z, 1.0f)) continue;          // (nothing grows on a highway or its verge, nor on a cut track's banks)
                 if (hc < wl + 1.2f) continue;
                 const float ny = ny_at(lx, lz);
                 if (ny < 0.75f) continue;
                 const float f = world_forest(x, z, hc, ny, wl);
-                const float dens = high ? .13f*stand::smoothstep(.025f,.43f,f) :
+                const float dens = high ? scrub*stand::smoothstep(.025f,.43f,f) :
                                    std::clamp(f * 0.45f + (1.0f - std::abs(f - 0.4f) * 3.0f) * 0.5f, 0.0f, 1.0f) * 0.42f * (f > 0.02f ? 1.0f : 0.0f);
                 if (pick > dens * S.bush_density * area) continue;
                 const float h = world_drawn_ground_height(x, z, wl, S.octaves);
