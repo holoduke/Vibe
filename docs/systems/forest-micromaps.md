@@ -210,7 +210,18 @@ At 1280 × 720 on one RTX 4080 the game built 31 merge schedules and 2,303 spati
 | Winter, same location, pitch 0.05 | 3 | 12 | 13 |
 | Autumn, (124.6, 380, −260), yaw −0.51, pitch −0.55, tree range 620 m | 237 | 1,136 | 0 |
 
-The elevated test also ran with a conventional ray scene and sunlight shadows disabled. The forced portable path reported zero proxy instances. Frame timings require a separate run.
+The elevated test also ran with a conventional ray scene and sunlight shadows disabled. The forced portable path reported zero proxy instances. The validation runs reported no synchronization errors or device loss. The system loader reported a missing overlay manifest.
+
+### Elevated view timings
+
+In two separate runs of `eeb3e11f` with validation disabled, the same saved profile, wind clock and autumn camera were used. Both terrain pipelines finished compiling before the first timed sample. The table shows medians of the last five GPU reports (frames 243, 304, 365, 426 and 487). The early classic run used a different terrain pass while the hit shader compiled and was excluded.
+
+| Mode | Ray-scene entries | Cull plants | Terrain hit | Ground shading | Whole GPU frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Classic | 14,148 | 0.47 ms | 1.37 ms | 5.05 ms | 9.36 ms |
+| All forest features | 13,012 | 0.41 ms | 1.58 ms | 5.24 ms | 9.76 ms |
+
+Grouping removed 8.0% of the scene entries. The extra terrain work outweighed the culling saving in this view. The window was hidden and there were long fence waits between frames, so these numbers describe GPU work only. The comparison covers one camera and one GPU.
 
 ## Reference and scope
 
