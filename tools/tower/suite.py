@@ -47,22 +47,9 @@ def workstation(A,P,fb,desk,shell):
     plate(ink,(-.176,.338,.020),(.176,.496,.022),.008,.0006)
     plate(ink,(-.076,.221,.020),(.076,.326,.022),.007,.0006)
     plate(alloy,(-.074,.223,.021),(.074,.324,.0226),.006,.0005)
-    # Six rows of individual chiclet keys. The long keys span multiple pitches.
-    rows = [
-        [(1,'')]*14,
-        [(1,k) for k in '1234567890-=']+[(2,'')],
-        [(1.5,'')]+[(1,k) for k in 'QWERTYUIOP[]']+[(.5,'')],
-        [(1.75,'')]+[(1,k) for k in 'ASDFGHJKL;']+[(2.25,'')],
-        [(2.25,'')]+[(1,k) for k in 'ZXCVBNM,./']+[(1.75,'')],
-        [(1.25,''),(1.25,''),(1.5,''),(5,''),(1.5,''),(1.5,''),(1,''),(1,'')]]
-    for i,row in enumerate(rows):
-        x,y = -.168,.478-i*.026
-        for units,label in row:
-            w = units*.024
-            plate(black,(x+.001,y-.010,.021),(x+w-.001,y+.010,.025),.003,.0009,2)
-            if label:
-                text(A+'g_a_pot',label,.009,D(x+w/2,y-.003,.0254),'U',depth=0)
-            x += w
+    # Six rows of keys: one black bar a row in the well (they were eighty bevelled keys with raised letters).
+    for i in range(6):
+        plate(black,(-.168,.468-i*.026,.021),(.168,.488-i*.026,.0245),.003,.0009,2)
     for s in (-1,1):
         for j in range(17):
             y = .35+j*.008
@@ -115,12 +102,10 @@ def workstation(A,P,fb,desk,shell):
     cyl(A+ink,D(.246,.293,.040),D(.254,.293,.040),.007,16)
     cyl(A+ink,D(-.275,.15,.010),D(-.245,.36,.010),.006,16)
     cyl(A+'g_t_brass',D(-.245,.36,.010),D(-.243,.375,.010),.006,16,r1=.001)
-    for z,r in ((1.10,.101),(1.255,.054)):
-        cyl(A+'g_t_brass',P(4.85,desk+.55,z),P(4.85,desk+.55,z+.006),r,36)
 
 
 def suite_details(A,P,fb,desk,shell,smx,smy,SB):
-    oak,brass,metal,ink = 'g_walnut','g_t_brass','g_metal','g_a_dark'
+    oak,brass,metal,ink = 'g_a_veneer','g_t_brass','g_metal','g_a_dark'
     def rod(g,p,q,r,n=20,end=None):
         cyl(A+g,P(*p),P(*q),r,n,r1=end)
     def ring(g,x,y,z,r,h,t,n=36):
@@ -184,10 +169,6 @@ def suite_details(A,P,fb,desk,shell,smx,smy,SB):
         fb(ink,(x,.096,1.416),(x+.014,.433,1.42))
     for x in (1.46,2.14):
         ring('g_a_lampw',x,.46,1.415,.025,.005,.025)
-    for x in (1.95,2.5,3.05):
-        ring(brass,x,2.22,2.18,.042,.063,.029)
-        ring(brass,x,2.22,2.046,.092,.008,.092)
-        ring(ink,x,2.22,3.54,.065,.037,.065)
     # Glassware on the island with flared stems and a lip.
     for x in (2.86,3.08):
         for z,r,h,r2 in ((.96,.053,.006,.049),(.966,.009,.099,.005),
@@ -202,17 +183,12 @@ def suite_details(A,P,fb,desk,shell,smx,smy,SB):
         shell('g_t_leather',(x-.026,desk-.55,.645),(x+.026,desk-.275,.682),.022,.009)
         rod(brass,(x-.021,desk-.41,.607),(x+.021,desk-.41,.607),.018)
     shell(ink,(5.378,desk-.722,.54),(5.465,desk-.67,.88),.021,.009)
-    # Trim on the floor lamp and a reading switch under its shade.
-    for z,r in ((.02,.148),(1.49,.172),(1.80,.112)):
-        ring(brass,4.5,6.4,z,r,.008,r)
-    rod(brass,(4.56,6.4,1.56),(4.56,6.4,1.35),.002,8)
-    ball(A+brass,P(4.56,6.4,1.35),.012,seg=12,rings=8)
     # Matching floating nightstands and pleated silk shades.
     for y in (4.65,7.35):
         shell(oak,(11.79,y-.25,.154),(12.32,y+.25,.505),.029,.012)
         shell('g_t_marble',(11.765,y-.262,.505),(12.33,y+.262,.538),.035,.007)
         for z in (.17,.33):
-            shell('g_a_wood',(11.77,y-.235,z),(11.799,y+.235,z+.149),.012,.004)
+            shell(oak,(11.77,y-.235,z),(11.799,y+.235,z+.149),.012,.004)
             rod(brass,(11.77,y,z+.08),(11.727,y,z+.08),.018)
         ring(brass,12.05,y,.538,.109,.024,.094)
         ring(brass,12.05,y,.562,.014,.444,.014)
@@ -222,57 +198,12 @@ def suite_details(A,P,fb,desk,shell,smx,smy,SB):
                 t = j*TAU/96
                 r = .161-h*.043+(j%2)*.009
                 return P(12.05+r*math.cos(t),y+r*math.sin(t),.787+h*.245)
-            quad2(A+'g_a_linen',shade(i,0),shade(i+1,0),shade(i+1,1),shade(i,1))
+            quad2(A+'g_a_shade',shade(i,0),shade(i+1,0),shade(i+1,1),shade(i,1))
         for z,r in ((.782,.17),(1.032,.128)):
             ring(brass,12.05,y,z,r,.007,r,48)
-        LAMPS_IN.append(P(12.05,y,.751)+(.29,'spot 0 -1 0 42 74','wash'))
-    # Channel stitching and covered buttons in the padded headboard.
-    for j in range(13):
-        y = 5.1+j*.15
-        rod('g_t_leather',(12.16,y,.57),(12.16,y,1.09),.005,8)
-        for z in (.76,.97):
-            rod('g_a_head',(12.145,y,z),(12.177,y,z),.018,16)
-    # Woven runner crossing the duvet with an undulating hem over both sides.
-    def cloth(i,j):
-        u,v = i/24,j/64
-        theta = math.pi*.5*max(0,(abs(v-.5)-.38)/.12)
-        sign = -1 if v<.5 else 1
-        y = 6+sign*(min(abs(v-.5),.38)*2.34+.121*math.sin(theta))
-        wave = .009*math.sin(24*u+5*v)+.004*math.sin(53*u-9*v)
-        return P(10.24+.52*u+.012*math.sin(v*11),y+wave*math.sin(theta),
-                 .642+wave-.23*(1-math.cos(theta)))
-    for i in range(24):
-        g = 'g_a_cushion' if i in (1,3,20,22) else 'g_a_throw'
-        for j in range(64):
-            quad(A+g,cloth(i,j),cloth(i+1,j),cloth(i+1,j+1),cloth(i,j+1))
-        for j in (0,64):
-            p = Vector(cloth(i,j))
-            cyl(A+'g_a_throw',p,p+Vector((.004,0,-.061-.011*math.cos(i*3))),.003,6)
-    # Two-tone drawer fronts, an inset handle and indicator on the receiver.
-    fb('g_lcd',(.426,4.76,.532),(.427,4.82,.542))
-    rod(metal,(.42,5.08,.531),(.432,5.08,.531),.021,32)
-    # Upholstery welting on seat edges, speakers and a remote on the low table.
-    for y in (3.85,4.81):
-        sweep('g_a_head',[(3.33,y+.07,.485),(3.33,y+.86,.485)],.004,(0,0,1),8)
-    shell(ink,(2.387,4.48,.37),(2.45,4.675,.39),.015,.005)
-    for i in range(3):
-        for j in range(5):
-            ring('g_a_pot' if j==4 else 'g_black',2.4+i*.018,4.515+j*.027,.39,.006,.003,.006,12)
-    for y in (3.93,5.67):
-        for i in range(4):
-            t = TAU*(i+.5)/4
-            a,b = y+.079*math.cos(t),.602+.079*math.sin(t)
-            rod(brass,(.35,a,b),(.354,a,b),.004,10)
-    # A stack of records beneath the screen, with individually recessed doors.
-    for i in range(3):
-        y = 3.717+i*.73
-        shell(oak,(.50,y,.145),(.526,y+.70,.47),.011,.005)
-        rod(brass,(.529,y+.22,.41),(.529,y+.48,.41),.008)
-    for i in range(7):
-        z = .5+i*.013
-        fb(('g_a_art2','g_a_wood','g_a_rug2')[i%3],(.131,4.1,z),(.445,4.42,z+.012))
+        LAMPS_IN.append(P(12.05,y,.90)+(.40,'spot 0.6 -0.55 0 52 85','wash'))      # (onto the headboard wall and the night stand)
 
-def island_print(A,point,width,height,variant):
+def island_print(A,point,width,height,variant,steps=110,fan=72):
     # A set of original coastal prints, each with a separate palette and horizon.
     def uv(x,y,z):
         return point(width*x,height*y,z*.0014)
@@ -280,9 +211,9 @@ def island_print(A,point,width,height,variant):
         quad(A+g,uv(x0,y0,z),uv(x1,y0,z),uv(x1,y1,z),uv(x0,y1,z))
     def sun(x,y,r,z):
         def rim(i):
-            t = i*TAU/72
+            t = i*TAU/fan
             return uv(x+r*math.cos(t)*height/width,y+r*math.sin(t),z)
-        for i in range(72):
+        for i in range(fan):
             tri(A+'g_a_art3',uv(x,y,z),rim(i),rim(i+1))
     sky,sea,ridge = [('g_a_art2','g_glaze','g_a_dark'),('g_a_art1','g_a_art2','g_glaze'),
                      ('g_glaze','g_a_dark','g_a_art2')][variant]
@@ -302,8 +233,8 @@ def island_print(A,point,width,height,variant):
         def hill(u,t):
             base = .35-.161*j
             return uv(u,max(base+.002,top(u)) if t else base,j+4)
-        for i in range(110):
-            l,r = i/110,(i+1)/110
+        for i in range(steps):
+            l,r = i/steps,(i+1)/steps
             if max(top(l),top(r)) < .35-.161*j: continue
             quad(A+g,hill(l,0),hill(r,0),hill(r,1),hill(l,1))
     # Flock in the upper third.

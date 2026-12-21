@@ -108,7 +108,7 @@ def furnish(A, P, fb, soft, desk, door, width):
     for a,b in ((.67,1.4),(2.2,2.62),(2.62,3.49)):
         levels = (.12,.39,.66,.87) if b <= 2.62 else (.12,.87)
         for lo,hi in zip(levels, levels[1:]):
-            fb('g_walnut',(a+.006,.65,lo),(b-.006,.676,hi-.008))
+            fb('g_a_veneer',(a+.006,.65,lo),(b-.006,.676,hi-.008))
             fb(brass,((a+b)/2-.09,.676,hi-.062),((a+b)/2+.09,.699,hi-.051))
     for i in range(6):
         x = .06+i*.573
@@ -152,41 +152,13 @@ def furnish(A, P, fb, soft, desk, door, width):
             disc(g,.145,y,z+.035,.079,h)
             disc(oak,.145,y,z+.035+h,.081,.017)
         for i in range(5): disc(cream,.145,2.09,z+.035+.022*i,.086,.02,.119)
-    # Splayed chairs with a bentwood rail and upholstered lumbar panel.
-    for x,y,d in ((6.4,3.55,-1),(7.1,5.15,1)):
-        for s in (-1,1):
-            for t in (-1,1):
-                rod('g_walnut',(x+s*.21,y+t*.204,.005),(x+s*.155,y+t*.15,.43),.014,.024)
-            rod(oak,(x+s*.155,y+d*.15,.39),(x+s*.193,y+d*.205,.85),.02)
-        fb('g_walnut',(x-.206,y-.206,.385),(x+.206,y+.206,.423))
-        soft('g_a_cushion2',(x-.22,y-.22,.415),(x+.22,y+.22,.495),puff=.012)
-        soft('g_a_cushion2',(x-.196,y+d*.17-.035,.65),(x+.196,y+d*.17+.035,.842),lean=(0,d*.041))
-        arc(oak,x,y,.85,.25,d*.26,.15,math.pi-.15,.025)
-        # Linen mats, stoneware, napkins, flatware and cups.
-        v = 4.35+d*.235
-        fb('g_a_throw',(x-.292,v-.196,.75),(x+.292,v+.196,.754))
-        disc(cream,x,v,.754,.123,.022,.154,24)
-        disc(teal,x,v,.776,.117,.002,n=24)
-        fb('g_a_linen',(x-.052,v-.098,.778),(x+.052,v+.098,.788))
-        # A four-tine fork, knife, and napkin band on each place setting.
-        fb(brass,(x-.054,v-.013,.788),(x+.054,v+.013,.791))
-        for sign in (-1,1):
-            u = x+sign*d*.183
-            rod(brass,(u,v+d*.105,.76),(u,v-d*.024,.76),.006,.004,n=12)
-            if sign>0:
-                rod(brass,(u,v-d*.024,.76),(u,v-d*.056,.76),.004,.012,n=12)
-                for k in range(4):
-                    tx = u+(k-1.5)*.006
-                    rod(brass,(tx,v-d*.055,.761),(tx,v-d*.102,.764),.002,.0008,n=8)
-            else:
-                rod('g_metal',(u,v-d*.024,.76),(u,v-d*.105,.76),.009,.004,n=12)
-        cup(x+.235,v-d*.13,.754,teal)
-    disc(teal,6.75,4.35,.75,.064,.172,.095)
-    disc(teal,6.75,4.35,.922,.095,.071,.036)
+    # (the dining chairs, the table and its pendant are apt_furniture.py's; the vase of flowers stands on the table)
+    disc(teal,6.45,4.35,.74,.064,.172,.095)
+    disc(teal,6.45,4.35,.912,.095,.071,.036)
     for i in range(7):
         a = i*2.4
-        tip = (6.75+.124*math.cos(a),4.35+.123*math.sin(a),1.21+.066*math.sin(3*a))
-        rod('g_plant_d',(6.75,4.35,.986),tip,.003,n=5)
+        tip = (6.45+.124*math.cos(a),4.35+.123*math.sin(a),1.20+.066*math.sin(3*a))
+        rod('g_plant_d',(6.45,4.35,.976),tip,.003,n=5)
         ball(A+brass,P(*tip),.014,seg=12,rings=6)
         for j in range(8):
             t = a+j*TAU/8
@@ -200,46 +172,24 @@ def furnish(A, P, fb, soft, desk, door, width):
                     quad2(A+('g_a_art3' if i%2 else clay),petal(k/5,v),petal((k+1)/5,v),
                           petal((k+1)/5,v+1),petal(k/5,v+1))
 
-    # Floating brass dining chandelier with opal globes.
-    for x in (6.3,7.2):
-        disc(ink,x,4.35,3.54,.065,.04)
-        disc(brass,x,4.35,2.185,.009,1.36)
-    rod(brass,(6.14,4.35,2.19),(7.36,4.35,2.19),.021)
-    for i in range(5):
-        x,y = 6.15+i*.3,4.35+(-1)**i*.14
-        rod(brass,(x,4.35,2.19),(x,y,2.19),.014)
-        ball(A+'g_a_lampw',P(x,y,2.19),.102,seg=24,rings=14)
-    LAMPS_IN.append(P(6.75,4.35,2.03)+(.69,'spot 0 -1 0 32 67','night'))
-
     # A walnut media wall and matching headboard surround. Leave the art
     # proud of the battens and keep the window corners open for curtains.
     for left, start, count in ((True,3.43,32),(False,4.0,48)):
         x = 0 if left else width
         sign = 1 if left else -1
+        # (the slats stand on a black backing, as on an acoustic panel: the pale wall no longer shows between them)
+        quad2(A+'g_a_steel',P(x+sign*.004,start,.015),P(x+sign*.004,start+count*.08-.019,.015),P(x+sign*.004,start+count*.08-.019,3.19),P(x+sign*.004,start,3.19))
         for i in range(count):
             y = start+i*.08
             # (a slat: its face and two cheeks, plain quads - they were rolled-edge solids of 190 triangles each)
             a, b = x, x+sign*.032
-            quad2(A+'g_walnut',P(b,y,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(b,y,3.19))
-            quad2(A+'g_walnut',P(a,y,.015),P(b,y,.015),P(b,y,3.19),P(a,y,3.19))
-            quad2(A+'g_walnut',P(a,y+.061,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(a,y+.061,3.19))
+            quad2(A+'g_a_veneer',P(b,y,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(b,y,3.19))
+            quad2(A+'g_a_veneer',P(a,y,.015),P(b,y,.015),P(b,y,3.19),P(a,y,3.19))
+            quad2(A+'g_a_veneer',P(a,y+.061,.015),P(b,y+.061,.015),P(b,y+.061,3.19),P(a,y+.061,3.19))
         fb(brass,(x,start,3.19),(x+sign*.105,start+count*.08,3.22))
         fb('g_h_cove',(x+sign*.07,start,3.22),(x+sign*.095,start+count*.08,3.235))
         for y in (start+.62,start+count*.08-.62):
             LAMPS_IN.append(P(x+sign*.15,y,3.27)+(.23,f'spot {sign*.45} 0.9 0 55 80','wash'))
-    for y in (3.93,5.67):
-        fb(ink,(.17,y-.094,.50),(.35,y+.094,.81))
-        for z,r in ((.602,.072),(.742,.032)):
-            rod('g_metal',(.35,y,z),(.36,y,z),r,n=16)
-            rod('g_black',(.36,y,z),(.369,y,z),r*.84,n=16)
-            rod(ink,(.369,y,z),(.379,y,z),r*.34)
-    fb('g_black',(.22,4.44,.50),(.42,5.16,.562))
-    fb(brass,(.42,4.49,.524),(.425,5.11,.533))
-    for k in range(4):
-        fb('g_walnut',(9.02+k*.795,3.50,.11),(9.80+k*.795,3.525,2.25))
-        x = 9.73+(k//2)*1.59+(k%2)*.18
-        rod(brass,(x,3.575,.76),(x,3.575,1.42),.012)
-        for z in (.79,1.39): rod(brass,(x,3.525,z),(x,3.575,z),.009)
     # Study chair, five casters, laptop keys and the resident's sketchbooks.
     cy = desk-.41
     disc(ink,5.42,cy,.108,.043,.19)
@@ -250,18 +200,15 @@ def furnish(A, P, fb, soft, desk, door, width):
         x,y = 5.42+.26*math.cos(a),cy+.26*math.sin(a)
         rod('g_metal',(5.42,cy,.144),(x,y,.074),.021)
         rod(ink,(x-.025,y,.041),(x+.025,y,.041),.038)
-    soft('g_t_leather',(5.18,cy-.232,.44),(5.67,cy+.232,.514))
-    soft('g_t_leather',(5.19,cy-.26,.49),(5.66,cy-.166,.965),lean=(0,-.045))
     cup(5.83,desk+.186,.76,clay)
     for i,g in enumerate((teal,ink,clay)):
         z = .76+i*.038
         fb(g,(5.76,desk+.39,z),(6.03,desk+.68,z+.037))
         fb('g_a_canvas',(5.77,desk+.387,z+.004),(6.02,desk+.4,z+.032))
-    disc(brass,4.85,desk+.55,.76,.093,.017)
     # Entry casing, hat pegs and skirting. Keep both leaves' sweep free.
     for x in (door-.96,door+.875):
-        fb('g_walnut',(x,0,.003),(x+.085,.054,2.28))
-    fb('g_walnut',(door-.96,0,2.18),(door+.96,.054,2.28))
+        fb('g_a_veneer',(x,0,.003),(x+.085,.054,2.28))
+    fb('g_a_veneer',(door-.96,0,2.18),(door+.96,.054,2.28))
     # THE ENTRY WALL east of the door (2026-12-21): full-height flush panels of pale veneer in two modules with
     # shadow gaps, up to the soffit; the hat pegs and their rail stand on them.
     pw = (6.90-(door+.96))/2
@@ -273,7 +220,7 @@ def furnish(A, P, fb, soft, desk, door, width):
         rod(brass,(x,.03,1.637),(x,.145,1.69),.012,.022)
     # ONE SKIRTING PROFILE: 70 mm high, 12 mm proud, wherever a painted wall meets the floor.
     def skirt(a,b):
-        box(A+'g_walnut',P(min(a[0],b[0]),min(a[1],b[1]),.003),P(max(a[0],b[0]),max(a[1],b[1]),.073))
+        box(A+'g_a_veneer',P(min(a[0],b[0]),min(a[1],b[1]),.003),P(max(a[0],b[0]),max(a[1],b[1]),.073))
     skirt((3.5,0),(door-.96,.012))
     skirt((9.02,0),(9.008,1.68)); skirt((9.02,2.72),(9.008,2.90))
     skirt((0,5.99),(.012,6.50))

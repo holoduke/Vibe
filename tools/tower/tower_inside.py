@@ -193,6 +193,7 @@ def room_door(st, design, flags, x, y, z, yaw, w, h, travel, paint='door_in'):
 exec(open(os.path.join(HERE, 'suite.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'floor33.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'bath33.py'), encoding='utf-8').read())      # (the flat's bathroom: a real room behind a door that opens)
+exec(open(os.path.join(HERE, 'apt_furniture.py'), encoding='utf-8').read())      # (the flat's furniture and decor: modelled pieces, each in its own frame)
 
 
 def corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1):
@@ -532,14 +533,9 @@ def apartment_floor():
     fb('g_a_wood', (2.3, 0.15, 0.92), (2.62, 0.52, 0.94))                                                # a board
     cyl(A + 'g_a_pot', P(2.5, 2.22, 0.96), P(2.5, 2.22, 1.04), 0.07, 28, r1=0.13)                        # a bowl on the bar
     for (bx, by, g_) in ((2.46, 2.2, 'g_a_art3'), (2.54, 2.26, 'g_a_art1'), (2.52, 2.16, 'g_a_art3')): ball(A + g_, P(bx, by, 1.03), 0.04, seg=8, rings=5)
-    for k in range(3):                                                                               # pendants over the bar
-        cyl(A + 'g_black', P(1.95 + k * 0.55, 2.22, 2.2), P(1.95 + k * 0.55, 2.22, 3.58), 0.006, 28)
-        cyl(A + 'g_a_lampw', P(1.95 + k * 0.55, 2.22, 2.05), P(1.95 + k * 0.55, 2.22, 2.2), 0.09, 28, r1=0.03)
     LAMPS_IN.append(P(2.5, 2.2, 2.0) + (0.8, 'spot 0 -1 0 38 70', 'night'))                              # (one pool for the three pendants)
     # THE BATHROOM (2026-12-21): a real room in the south-east corner behind a door that opens - bath33.py, called below
     # once `soft` exists. A wardrobe stands on its north wall.
-    fb('g_a_wood', (9.0, 2.9, 0.02), (12.2, 3.5, 2.3), True)
-    for k in range(1, 4): fb('g_black', (9.0 + k * 0.8, 3.5, 0.1), (9.01 + k * 0.8, 3.505, 2.25))
     # FURNISHED PROPERLY (2026-12-13, "tower2": the sofa and the chairs were stacks of boxes). Upholstery is SCULPTED -
     # a cage of rounded rings under a subdivision (make_gasstation.py `sculpt`): cushions that swell, seams that round
     # off, a back that leans; legs under everything; fabric on fabric. The colliders are the boxes they were.
@@ -556,139 +552,23 @@ def apartment_floor():
             rings.append((z0 + h * t, [(cx + sx + px, cy + sy + py) for (px, py) in rrect(max(hx - s, 0.01), max(hy - s, 0.01), e)]))
         sculpt(A + g, rings, level=level)
     bathroom(A, P, fb, soft, shell, x1 - x0)
-    def leg(x, y, z1, r=0.022, g='g_a_wood'): cyl(A + g, P(x, y, 0.0), P(x, y, z1), r * 0.7, 8, r1=r)
-    # the bed by the east wall, its head to the wall: a frame on legs, an upholstered headboard, a mattress, a duvet that
-    # hangs over the sides, a folded sheet, pillows, a throw; a night table with a drawer and a lamp
-    collide(P(10.15, 5.1, 0.12), P(12.3, 6.9, 0.34))
-    fb('g_a_wood', (10.12, 5.06, 0.12), (12.3, 6.94, 0.30))
-    for (lx, ly) in ((10.2, 5.14), (12.22, 5.14), (10.2, 6.86), (12.22, 6.86)): leg(lx, ly, 0.12, 0.028)
-    soft('g_a_head', (12.17, 4.98, 0.28), (12.34, 7.02, 1.12), rc=0.07, puff=0.012)
-    soft('g_a_linen', (10.16, 5.10, 0.30), (12.2, 6.90, 0.52), rc=0.06, puff=0.01)
-    soft('g_a_blanket', (10.08, 5.03, 0.34), (11.78, 6.97, 0.60), rc=0.09, puff=0.02)
-    soft('g_a_linen', (11.62, 5.04, 0.50), (11.86, 6.96, 0.62), rc=0.06, puff=0.015)                    # the sheet folded back over it
-    for py in (5.22, 6.08): soft('g_a_linen', (11.72, py, 0.52), (12.12, py + 0.7, 0.70), rc=0.09, puff=0.035, lean=(0.04, 0.0))
-    soft('g_a_cushion', (11.62, 5.75, 0.56), (11.82, 6.25, 0.82), rc=0.08, puff=0.03, lean=(0.06, 0.0))
-    for ny in (4.65, 7.35): collide(P(11.77, ny - 0.26, 0.15), P(12.33, ny + 0.26, 0.54))      # (the two night stands suite.py hangs on the wall)
     BEDS.append((P(11.2, 6.0, 0.56), P(12.1, 6.0, 0.56), 1.6))
     rug(A, P, 8.75, 4.4, 11.3, 7.6)
-    # the living room: a television on a low board at the west wall, a sofa facing it, a low table, a rug, an armchair,
-    # a floor lamp
-    fb('g_a_dark', (0.05, 3.7, 0.12), (0.5, 5.9, 0.5), True); fb('g_black', (0.06, 4.05, 0.75), (0.1, 5.55, 1.62)); fb('g_a_dark', (0.1, 4.08, 0.78), (0.105, 5.52, 1.59))
-    island_print(A, lambda u,v,d: P(.107+d,4.08+u,.78+v),1.44,.81,0)
-    for (lx, ly) in ((0.1, 3.75), (0.45, 3.75), (0.1, 5.85), (0.45, 5.85)): leg(lx, ly, 0.12, 0.02, 'g_black')
-    for k in range(1, 3): fb('g_black', (0.5, 3.7 + k * 0.733, 0.14), (0.505, 3.704 + k * 0.733, 0.48))     # the board's doors
     rug(A, P, 0.95, 3.45, 4.45, 6.45)
     floor_mat(A, P, 4.0, 0.05, 5.6, 1.05)                                                     # (the entry mat, flat under the leaves' sweep)
-    # THE SOFA (faces west, its back to the east): legs, a base, two arms, the backrest, two seat cushions and two back
-    # cushions leaning on it, two scatter cushions
-    collide(P(3.3, 3.6, 0.1), P(4.25, 6.0, 0.42))
-    for (lx, ly) in ((3.38, 3.68), (4.22, 3.68), (3.38, 5.92), (4.22, 5.92)): leg(lx, ly, 0.12)
-    soft('g_a_sofa', (3.3, 3.6, 0.12), (4.3, 6.0, 0.36), rc=0.06, puff=0.01)
-    for (a, b) in ((3.6, 3.84), (5.76, 6.0)): soft('g_a_sofa', (3.32, a, 0.12), (4.3, b, 0.64), rc=0.08, puff=0.012)
-    soft('g_a_sofa', (4.06, 3.80, 0.34), (4.3, 5.80, 0.86), rc=0.07, puff=0.012)
-    for (a, b) in ((3.84, 4.80), (4.80, 5.76)):
-        soft('g_a_sofa', (3.33, a + 0.005, 0.36), (4.07, b - 0.005, 0.53), rc=0.07, puff=0.02)
-        soft('g_a_sofa', (3.87, a + 0.01, 0.52), (4.07, b - 0.01, 0.84), rc=0.08, puff=0.03, lean=(0.06, 0.0))
-    for (a, cg) in ((3.95, 'g_a_cushion'), (5.25, 'g_a_cushion2')): soft(cg, (3.72, a, 0.52), (3.88, a + 0.46, 0.88), rc=0.10, puff=0.04, lean=(0.07, 0.0))
-    # the low table: a wooden top on four tapered legs, a shelf under it, two books and a bowl on it
-    fb('g_a_wood', (1.8, 4.3, 0.33), (2.6, 5.3, 0.37)); fb('g_a_wood', (1.86, 4.36, 0.1), (2.54, 5.24, 0.12))
-    for (lx, ly) in ((1.86, 4.36), (2.54, 4.36), (1.86, 5.24), (2.54, 5.24)): leg(lx, ly, 0.33, 0.02)
-    fb('g_a_art2', (2.0, 4.45, 0.37), (2.26, 4.8, 0.40)); fb('g_a_art1', (2.03, 4.48, 0.40), (2.24, 4.76, 0.42))
-    cyl(A + 'g_a_pot', P(2.3, 5.05, 0.37), P(2.3, 5.05, 0.45), 0.06, 28, r1=0.11)
-    collide(P(1.8, 4.3, 0.0), P(2.6, 5.3, 0.36))
-    # THE ARMCHAIR (its back to the north)
-    collide(P(1.6, 6.5, 0.1), P(2.5, 7.3, 0.42))
-    for (lx, ly) in ((1.68, 6.58), (2.42, 6.58), (1.68, 7.24), (2.42, 7.24)): leg(lx, ly, 0.12)
-    soft('g_a_sofa', (1.6, 6.5, 0.12), (2.5, 7.32, 0.36), rc=0.06, puff=0.01)
-    for (a, b) in ((1.6, 1.8), (2.3, 2.5)): soft('g_a_sofa', (a, 6.5, 0.12), (b, 7.32, 0.62), rc=0.08, puff=0.012)
-    soft('g_a_sofa', (1.78, 7.1, 0.34), (2.32, 7.32, 0.88), rc=0.07, puff=0.012)
-    soft('g_a_sofa', (1.805, 6.52, 0.36), (2.295, 7.1, 0.53), rc=0.07, puff=0.02)
-    soft('g_a_sofa', (1.82, 6.90, 0.52), (2.28, 7.10, 0.84), rc=0.08, puff=0.03, lean=(0.0, 0.06))
-    soft('g_a_cushion2', (1.86, 6.78, 0.52), (2.2, 6.94, 0.82), rc=0.10, puff=0.04, lean=(0.0, 0.07))
-    cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 1.55), 0.015, 28); cyl(A + 'g_a_lampw', P(4.5, 6.4, 1.5), P(4.5, 6.4, 1.8), 0.17, 28, r1=0.11)
-    cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 0.02), 0.16, 28)                                      # its foot
-    LAMPS_IN.append(P(3.75, 5.6, 1.62) + (0.6, 'spot 0 -1 0 50 82', 'night'))                            # (the reading lamp over the sofa's north seat)
-    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.7, 'spot 0 -1 0 26 58', 'night'))                              # (the downlights over the low table)
-    # A PLANT in the corner by the window (a pot, earth, stems and broad leaves - its own, not the gardener's)
-    def plant(px, py, rs=0.2, hs=1.5, n=26):
-        cyl(A + 'g_a_pot', P(px, py, 0.0), P(px, py, 0.44), rs * 0.75, 16, r1=rs)
-        cyl(A + 'g_a_pot', P(px, py, 0.44), P(px, py, 0.47), rs + 0.012, 16)
-        cyl(A + 'g_soil', P(px, py, 0.40), P(px, py, 0.43), rs - 0.01, 16)
-        collide(P(px - rs, py - rs, 0.0), P(px + rs, py + rs, 0.47))
-        rnd = random.Random(7)
-        for k in range(n):
-            ang = TAU * k / n * 2.618 + rnd.uniform(-0.3, 0.3)
-            top = 0.55 + hs * (0.25 + 0.75 * (k / n) ** 0.8) * rnd.uniform(0.8, 1.0)
-            out = 0.05 + 0.35 * rnd.uniform(0.4, 1.0) * (1.0 - 0.4 * k / n)
-            base = Vector(P(px, py, 0.42)); tip = Vector(P(px + out * math.cos(ang), py + out * math.sin(ang), top))
-            cyl(A + 'g_plant_d', base, tip, 0.006, 8, caps=False)
-            # the leaf: a fold along its rib, hanging a little off the stem's end
-            L = 0.26 + 0.10 * rnd.uniform(0.0, 1.0); W = 0.42 * L
-            d = Vector((math.cos(ang), math.sin(ang), -0.35 + 0.5 * rnd.uniform(0.0, 1.0))).normalized()
-            sd = Vector((-math.sin(ang), math.cos(ang), 0.0))
-            foliage(A,tip,d,sd,L,W,k)
-    plant(0.42, 6.28, n=38)
-    # PICTURES on the walls: a frame, the canvas, a few fields of colour (one over the bed, one beside the television,
-    # one on the south wall clear of the door)
-    def picture(cx, cy, z0_, w, h, face, variant):
-        """face: the way it looks - 'E' (on the west wall), 'W' (on the east wall), 'N' (on the south wall)."""
-        def Q(u, v, d):
-            if face == 'E': return P(cx + d, cy - u, z0_ + v)
-            if face == 'W': return P(cx - d, cy + u, z0_ + v)
-            return P(cx + u, cy + d, z0_ + v)
-        def slab(g, u0, v0, u1, v1, d0, d1):
-            a, b = Q(u0, v0, d0), Q(u1, v1, d1)
-            box(A + g, (min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2])), (max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2])))
-        hw = 0.5 * w; f = 0.035
-        slab('g_a_canvas', -hw, 0.0, hw, h, 0.0, 0.025)
-        for (u0, v0, u1, v1) in ((-hw - f, -f, hw + f, 0.0), (-hw - f, h, hw + f, h + f), (-hw - f, 0.0, -hw, h), (hw, 0.0, hw + f, h)):
-            slab('g_black', u0, v0, u1, v1, 0.0, 0.04)
-        # Q's local horizontal axis points left when viewed from the room.
-        island_print(A,lambda u,v,d: Q(.45*w-u,.07*h+v,.027+d),.90*w,.86*h,variant)
-    picture(x1-x0-.033, 6.0, 1.30, 1.3, .7, 'W', 1)
-    picture(.033, 4.8, 1.80, .9, .5, 'E', 2)
+    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.85, 'spot 0 -1 0 26 58', 'night'))                              # (the downlights over the low table)
     door_u = 0.5 * (dx0 + dx1) - x0
-    pc_u = 4.4 if abs(4.4 - door_u) > 1.4 else 7.5
-    picture(pc_u, 0., 1.35, .9, .6, 'N', 0)
-    # a dining table with two chairs between the sofa and the bed
-    fb('g_a_wood', (6.0, 3.9, 0.7), (7.5, 4.8, 0.75)); collide(P(6.0, 3.9, 0.0), P(7.5, 4.8, 0.75))
-    for (lx, ly) in ((6.08, 3.98), (7.42, 3.98), (6.08, 4.72), (7.42, 4.72)): leg(lx, ly, 0.7, 0.025, 'g_black')
-    # Chairs and table settings are built together in furnish().
-    # CURTAINS at the two ends of the glass (pleated, floor to ceiling, a rail along the whole window)
     def fx_in(x, z, d): return Vector((x, fy(x, z) - d, z))
-    def curtain(xa, xb, n):
-        za, zb = FLZ + 0.03, APT_TOP - 0.09
-        steps = n * 12
-        for i in range(steps):
-            u0, u1 = i / steps, (i + 1) / steps
-            def at(u, z):
-                x = xa + (xb - xa) * u
-                return fx_in(x, z, 0.44 + 0.045 * math.sin(TAU * n * u))
-            def nrm(u):
-                x = xa + (xb - xa) * u
-                tng = (fx_in(x + 0.01, FLZ, 0.44) - fx_in(x, FLZ, 0.44)).normalized()
-                inward = Vector((tng.y, -tng.x, 0.0))
-                if inward.y > 0.0: inward = -inward                                     # (into the room: away from the glass)
-                slope = 0.045 * TAU * n * math.cos(TAU * n * u) / max(abs(xb - xa), 1e-3)
-                return (inward - tng * slope).normalized()
-            a, b, c, d = at(u0, za), at(u1, za), at(u1, zb), at(u0, zb)
-            na, nb = nrm(u0), nrm(u1)
-            tri(A + 'g_a_curtain', a, b, c, (na, nb, nb)); tri(A + 'g_a_curtain', a, c, d, (na, nb, na))
-            tri(A + 'g_a_curtain', a, c, b, (-na, -nb, -nb)); tri(A + 'g_a_curtain', a, d, c, (-na, -na, -nb))
-    curtain(x0 + 0.06, x0 + 1.0, 7); curtain(x1 - 1.0, x1 - 0.06, 7)
     # (the rail is hidden: a flat black track on the ceiling, and a plaster PELMET along the whole glass, 56 cm inside it,
     #  that hides the curtains' heads)
     _solid(A + 'g_black', [fx_in(xx, zz, dd) for xx in (x0 + 0.03, x1 - 0.03) for (zz, dd) in ((APT_TOP - 0.012, 0.42), (APT_TOP - 0.012, 0.46), (APT_TOP, 0.46), (APT_TOP, 0.42))])
     _solid(A + 'g_b_ceil', [fx_in(xx, zz, dd) for xx in (x0 + 0.002, x1 - 0.002) for (zz, dd) in ((FLZ + 3.36, 0.56), (FLZ + 3.36, 0.59), (APT_TOP, 0.59), (APT_TOP, 0.56))])
-    # THE DESK at the window, with its lamp, a chair, a laptop
+    # THE DESK at the window (apt_furniture.py builds it; the chair's foot and the laptop are furnish's and workstation's)
     dyy = fy(x0 + 5.4, FLZ) - ay0 - 1.45
-    fb('g_a_wood', (4.6, dyy, 0.72), (6.2, dyy + 0.75, 0.76)); collide(P(4.6, dyy, 0.0), P(6.2, dyy + 0.75, 0.76))
-    for (lx, ly) in ((4.66, dyy + 0.06), (6.14, dyy + 0.06), (4.66, dyy + 0.69), (6.14, dyy + 0.69)): fb('g_black', (lx - 0.02, ly - 0.02, 0.0), (lx + 0.02, ly + 0.02, 0.72))
-    cyl(A + 'g_t_brass', P(4.85, dyy + 0.55, 0.76), P(4.85, dyy + 0.55, 1.12), 0.012, 28); cyl(A + 'g_a_lampw', P(4.85, dyy + 0.55, 1.1), P(4.85, dyy + 0.55, 1.26), 0.1, 28, r1=0.05)
-    LAMPS_IN.append(P(4.85, dyy + 0.55, 1.08) + (0.5, 'spot 0.3 -1 -0.2 35 70', 'night'))
     furnish(A, P, fb, soft, dyy, door_u, x1-x0)
     workstation(A, P, fb, dyy, shell)
     suite_details(A, P, fb, dyy, shell, smx, smy, SB)
+    apt_furniture(A, P, soft, dyy, x1 - x0, x0)                                                        # (the furniture and decor: apt_furniture.py)
     # THE LAMPS (2026-12-21). Every real lamp is a SPOT that makes a pool (the four all-round ceiling lamps and the three
     # all-round night lamps are gone: they lit the whole flat evenly, which is what made it flat). By day three pools hold
     # the deep south side - the entrance, the kitchen aisle, the wardrobe's front; at night the living corner, the island,
@@ -699,6 +579,8 @@ def apartment_floor():
         cyl(A + g, P(lx, ly, z - 0.006), P(lx, ly, z - 0.004), 0.038, 20)
     for (lx, ly) in ((4.8, 1.0), (4.8, 2.4), (1.3, 1.3), (2.5, 1.3), (9.8, 4.1), (10.6, 4.1), (11.4, 4.1)): lens(lx, ly, 'g_l_ceil')
     for lx in (1.4, 2.2, 3.0): lens(lx, 4.8, 'g_a_lampw')
+    lens(11.0, 6.0, 'g_a_lampw')
+    LAMPS_IN.append(P(11.0, 6.0, 3.5) + (0.50, 'spot 0.22 -1 0 22 52', 'night'))                         # over the bed, toward the pillows (night)
     LAMPS_IN.append(P(4.8, 1.0, 3.5) + (0.70, 'spot 0 -1 0 26 58'))                                    # the entrance
     LAMPS_IN.append(P(1.3, 1.3, 3.5) + (0.75, 'spot 0 -1 0 26 58'))                                    # the kitchen aisle
     LAMPS_IN.append(P(10.6, 4.1, 3.5) + (0.65, 'spot 0 -1 0.25 26 58'))                                # the wardrobe's front
@@ -796,6 +678,10 @@ def tower_preview(out_dir):
     ax, ay = XA0, 13.8
     shots = [('apt_top', (ax + 6.0, ay + 4.5, FLZ + 3.3), (ax + 6.0, ay + 4.6, FLZ), 9.0), ('apt_in', (ax + 5.6, ay + 0.6, FLZ + 1.7), (ax + 6.5, ay + 8.0, FLZ + 1.2), 14.0),
              ('apt_bed', (ax + 6.5, ay + 7.5, FLZ + 1.7), (ax + 11.5, ay + 5.0, FLZ + 0.6), 16.0),
+             ('apt_living', (ax + 5.6, ay + 3.2, FLZ + 1.6), (ax + 2.6, ay + 5.2, FLZ + 0.5), 16.0), ('apt_sofa', (ax + 1.2, ay + 3.3, FLZ + 1.5), (ax + 3.4, ay + 5.4, FLZ + 0.5), 18.0),
+             ('apt_bed2', (ax + 8.6, ay + 4.4, FLZ + 1.5), (ax + 11.6, ay + 6.0, FLZ + 0.7), 18.0), ('apt_desk', (ax + 6.9, ay + 5.6, FLZ + 1.5), (ax + 5.3, ay + 7.4, FLZ + 0.8), 18.0),
+             ('apt_entry', (ax + 6.2, ay + 3.4, FLZ + 1.6), (ax + 7.4, ay + 0.2, FLZ + 1.0), 16.0), ('apt_dining', (ax + 8.3, ay + 2.8, FLZ + 1.5), (ax + 6.3, ay + 4.4, FLZ + 0.9), 18.0),
+             ('apt_lounge', (ax + 3.6, ay + 5.0, FLZ + 1.3), (ax + 1.9, ay + 6.6, FLZ + 0.5), 20.0), ('apt_ward', (ax + 8.2, ay + 5.6, FLZ + 1.5), (ax + 9.6, ay + 3.3, FLZ + 1.2), 18.0),
              ('apt_bath', (ax + 9.35, ay + 2.45, FLZ + 1.7), (ax + 11.6, ay + 0.6, FLZ + 1.0), 12.0), ('apt_bath2', (ax + 12.0, ay + 2.5, FLZ + 1.7), (ax + 9.5, ay + 0.5, FLZ + 0.9), 12.0),
              ('apt_bathdoor', (ax + 6.6, ay + 2.2, FLZ + 1.6), (ax + 9.0, ay + 2.2, FLZ + 1.2), 18.0), ('apt_kitchen', (ax + 6.5, ay + 4.0, FLZ + 1.7), (ax + 1.0, ay + 1.0, FLZ + 0.9), 16.0),
              ('hall', (CORE + 1.8, -12.0, FLZ + 1.7), (CORE + 1.6, 10.0, FLZ + 1.2), 16.0), ('corridor', (CORE + 1.0, 11.6, FLZ + 1.7), (TX + 6.0, 11.7, FLZ + 1.3), 16.0),

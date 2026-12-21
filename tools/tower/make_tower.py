@@ -399,6 +399,9 @@ apartment_floor()
 tower_anchors()
 
 tris = sum(len(v) // 3 for v in G.values())
+apt_tris = sum(len(v) // 3 for g, v in G.items() if g.startswith('apt.'))
+print('APT', apt_tris, 'triangles in the set apt')
+if apt_tris > 180000: sys.exit('the apartment set is over its 180,000 triangles: ' + str(apt_tris))      # (its budget: docs/systems/places.md "Apartment 3304")
 export_mesh('tower.mesh')
 with open(os.path.join(OUT, 'tower.col'), 'w', newline='\n') as f:
     f.write('# tower.mesh: colliders, lights, shelters, no-grass rectangles, paved pads - game space (x east, y up, z south), from its origin\n')

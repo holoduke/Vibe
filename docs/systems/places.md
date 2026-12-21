@@ -271,7 +271,7 @@ bash tools/dev/bld.sh --tests=tower
 
 ### Apartment 3304
 
-The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/tower_inside.py`. Joinery, floor and rugs are in `floor33.py`, close-up furniture in `suite.py` and the bathroom in `bath33.py`. Positions are written as `P(ax, ay, z)`: metres east of the flat's west wall, north of its south wall and above the finished floor. The older dated notes further down describe the flat as it was before 21 December 2026.
+The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/tower_inside.py`. Joinery, floor and rugs are in `floor33.py`, the furniture and decor in `apt_furniture.py`, the kitchen's small things, the laptop and the night stands in `suite.py`, and the bathroom in `bath33.py`. Positions are written as `P(ax, ay, z)`: metres east of the flat's west wall, north of its south wall and above the finished floor. The older dated notes further down describe the flat as it was before 21 December 2026.
 
 **Layout.** The zones are unchanged: kitchen in the south-west, living area in the west, dining in the middle, desk at the glass, bed at the east wall, bathroom in the south-east corner with the wardrobe on its north wall. No anchor moved. Keep these areas free of colliders and tall objects:
 
@@ -281,7 +281,26 @@ The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/to
 
 **Bathroom.** A real room, 3.2 by 2.8 m with a 2.60 m ceiling, replaces the closed box. Its door is the door kit's `room` leaf in its frame, declared in `tower.doors` with flags 0, so the Use key opens it. It is hinged at the north jamb, swings into the bathroom and parks along the north wall, so it never sweeps the main room. Inside are a walk-in shower with one fixed glass pane, a rain head and a stone bench, a floating vanity with a countertop basin and a mirror, a wall-hung toilet on a tiled ledge, and a towel ladder. The pane is ordinary glass and breaks like any other pane in the game. The doorway is too narrow for the navigation baker's walker, so no NPC goes in and no anchor lies inside.
 
-**Floor, walls and ceiling.** The floor is wide oak planks that run toward the glass, each with a small bevel, in three close tones (`g_a_plank`, `g_a_plank2`, `g_a_plank3`). The ceiling has its own material, `g_a_ceil`. A plaster soffit runs along the south wall and carries a line of light. A plaster pelmet along the glass hides the heads of the curtains. Flush veneer panels cover the wall east of the entrance, and one skirting profile runs along the painted walls. The slatted walls behind the television and the bed are now plain quads, which saved about 8,000 triangles.
+**Floor, walls and ceiling.** The floor is wide oak planks that run toward the glass, each with a small bevel, in three close tones (`g_a_plank`, `g_a_plank2`, `g_a_plank3`). The ceiling has its own material, `g_a_ceil`. A plaster soffit runs along the south wall and carries a line of light. A plaster pelmet along the glass hides the heads of the curtains. Flush veneer panels cover the wall east of the entrance, and one skirting profile runs along the painted walls. The slatted walls behind the television and the bed are plain quads of dark veneer on a black backing, like an acoustic panel.
+
+**Furniture and decor.** `apt_furniture.py` builds every piece in a frame of its own (`Fr`: a position and a turn), so a chair can stand at any angle. It has a small set of modelling helpers; use them for new pieces instead of plain boxes:
+
+| helper | makes |
+|---|---|
+| `rbx` | a box with all edges rounded, with true normals |
+| `lat` | a turned piece from a profile (table tops, lamp domes, vases, pots) |
+| `tub` | a bent rod through points (legs, lamp arms, stems) |
+| `cage`, `softbox` | upholstery: a cage of rings under a subdivision, with swelling faces, a leaning top or a domed top |
+| `shellpad` | a surface with a thickness that rolls off at its border (chair shells, seat pads, towels) |
+| `sheet`, `drape`, `pillow`, `leafblade` | cloth, bedding, cushions and leaves from a height function, with their own smooth normals |
+
+The pieces: a boucle sofa with a chaise, cushions and a throw; a veneer lounge chair with leather pads on a swivel foot; two round low tables with magazines, a mug and a vase; a wall-hung sideboard with reeded fronts under the screen; a round dining table with two upholstered chairs and a dome pendant; a desk on steel sled frames with a task lamp and headphones; a platform bed with a channelled headboard, a draped duvet, pillows and a throw; a wardrobe with three lacquered doors and an open bay of clothes; an entry bench with a jacket and a bag on the pegs; a steel shelf unit with books, vases, boxes and a trailing plant; two large plants and three small ones; four framed prints (landscapes and abstract shapes, no people); an arc lamp over the sofa and three pendants over the island; linen curtains and sheers. Books, magazines and bottles carry no lettering.
+
+Fabric on texture slot 29 is dark: a tint near 1.6 reads as white linen, 1.3 as ivory, 0.7 as mid grey. The oak on slot 26 is orange: the floor's tint is strongly blue (`0.60 0.68 1.05`) to bring it to a natural oak.
+
+The script prints the triangles each piece added (`APT FURNITURE`) and the total of the set (`APT`). `make_tower.py` stops above 180,000. The set now has 175,700 triangles.
+
+Colliders changed with the furniture, so rebake the navmesh after any move. The sofa, lounge chair, low tables, sideboard, dining table, desk, bed, night stands, wardrobe, entry bench, shelf unit, arc lamp foot and the two large plants have boxes; chairs at the table and the desk do not.
 
 **Lighting.** Every real lamp in the flat is a spot that makes a pool of light. The room's own glow (`own`, `night room` on `g_a_floor`, `g_a_wall`, `g_a_ceil`) is kept low so the pools read.
 
@@ -291,13 +310,14 @@ The player's flat on floor 33 is built by `apartment_floor()` in `tools/tower/to
 | kitchen aisle | 1.3, 1.3, 3.5 | 0.75 | day and night |
 | wardrobe front | 10.6, 4.1, 3.5 | 0.65 | day and night |
 | bathroom | 10.3, 1.45, 2.5 | 1.10 | day and night |
-| living corner | 2.2, 4.8, 3.5 | 0.70 | night |
+| living corner | 2.2, 4.8, 3.5 | 0.85 | night |
 | kitchen island | 2.5, 2.2, 2.0 | 0.80 | night |
-| dining table | 6.75, 4.35, 2.03 | 0.69 | night |
-| sofa | 3.75, 5.6, 1.62 | 0.60 | night |
-| desk | 4.85, desk + 0.55, 1.08 | 0.50 | night |
+| dining table (under the pendant) | 6.45, 4.35, 2.0 | 0.69 | night |
+| sofa (under the arc lamp's dome) | 3.75, 5.6, 1.62 | 0.60 | night |
+| desk (under the task lamp's head) | 4.99, desk + 0.41, 1.06 | 0.50 | night |
+| bed (toward the pillows) | 11.0, 6.0, 3.5 | 0.50 | night |
 
-Fourteen `wash` sprites add soft light without shadows: three on the soffit, four on the slatted walls, two under the kitchen cabinets, two in the bedside lamps, two in the bathroom and one down the west curtain. A sprite shines through walls, so aim a new one up, down or at an outer wall. The five `sky` sprites at the glass are unchanged. The sofa lamp has no fitting of its own yet; the furniture round adds it.
+Fourteen `wash` sprites add soft light without shadows: three on the soffit, four on the slatted walls, two under the kitchen cabinets, two at the bedside lamps (aimed at the headboard wall and the night stand), two in the bathroom and one down the west curtain. A sprite shines through walls, so aim a new one up, down or at an outer wall. The five `sky` sprites at the glass are unchanged. Lamp domes carry a small lit disc (`g_a_lampw`, night only), and the bedside shades are `g_a_shade`, which glows at night.
 
 **Materials.** The new rows are in `place.pkg` under the comment "the flat made over". They use existing texture slots and material ids only. `g_b_*` rows belong to the bathroom.
 
@@ -309,11 +329,13 @@ build_<name>/vibe_navbake.exe assets/places/tower
 bash tools/dev/bld.sh <name> --tests=tower
 ```
 
-The tower test expects exactly two unlocked swing leaves at the entrance and exactly one more inside the flat's `zone apt` box. Set `TOWER_PREVIEW=<folder>` for Blender pictures of the flat, including three of the bathroom.
+The tower test expects exactly two unlocked swing leaves at the entrance and exactly one more inside the flat's `zone apt` box. Set `TOWER_PREVIEW=<folder>` for Blender pictures of the flat, including three of the bathroom and eight of the furniture (`tower_apt_living.png`, `tower_apt_bed2.png` and so on). These are flat-shaded and show shapes, not materials.
 
 For pictures in the game, start with `VIBE_HOME=tower` and give `VIBE_TEST_VIEWS` positions inside the flat. The view's height is the eye minus 0.75 m, so 199.12 stands at eye level on floor 33. `VIBE_TEST_DOOR=near VIBE_TEST_DOOR_HOLD=1` opens the bathroom door and the entrance. Lamps take about 1,400 frames to appear after a start, so put two throw-away views first.
 
 Measured on 21 December 2026 on the RTX 4080 at 1280 by 720 with the owner's settings, the same five views before and after: `deferred_lighting_main` 0.91 to 1.05 ms before and 0.85 to 0.96 ms after by day, 1.28 to 1.59 ms before and 1.27 to 1.52 ms after at night. `light_vis` did not change (0.16 to 0.36 ms). The `apt` set went from 164,000 to 172,500 triangles.
+
+After the furniture round, same day, same views: `deferred_lighting_main` 0.86 to 0.99 ms by day and 1.25 to 1.51 ms at night; `light_vis` 0.17 to 0.28 ms by day and 0.25 to 0.38 ms at night. The flat has ten real lamps (four by day), fourteen `wash` sprites and 175,700 triangles.
 
 ## Doors, asphalt on a mesh, feet on the drawn land (2026-12-04)
 
