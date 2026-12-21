@@ -910,6 +910,27 @@ The local frame controller smooths real frame time. Sustained pressure reduces n
 
 Use the [town], [door] and [commute] Catch2 cases. For a graphical check on a compatible Vulkan host, observe the tower before sunset, after the evening arrivals and after midnight. Compare the mesh and distant card while moving away. Check the story apartment and hospital separately. Visit a staffed till and follow a van into the mall. The commuter fixture tests the supply handoff on a synthetic road loop.
 
+### Shoreside front gardens and north square
+
+[Frontages](../../tools/residential/frontages.py) builds the balcony rails, troughs,
+laundry, covered entrances and house gardens with the existing near models. The
+produce stall at (1944, 48.64, 2574.5) has a single local light. Its bulbs use
+the street lamp brightness curve and stream out with the other small props.
+The vendor faces the queue. Bench seats stand 45 cm above the paving. Each
+porch position uses its own landing or path height.
+
+Run [make_shoreside.py](../../tools/residential/make_shoreside.py) in Blender,
+then run a rebuilt `vibe_navbake assets/places/shoreside`. Rebuild the tool
+after changing the Recast settings in CMake. The tall blocks need a larger
+temporary list of overlapping regions during layer construction. A failed
+tile now stops the bake before it writes over the last good navigation file.
+
+Keep the path continuous under shallow front steps and merge adjacent paving
+at the same height before export. The ends of parking bays otherwise divide
+the sidewalk into pieces too narrow to walk on. The `resi` tests check the
+baked paths from the square to 34 porches, both dog walks, all three buyers
+and the vendor, as well as a player's walk through each house design.
+
 ### Homes and daily life
 
 Shoreside extends north to world Z 2536. There are 28 houses and six five-storey blocks. Each landing opens onto two apartments. The inventory reads plot numbers from the package and beds from each design. A bed at least 1.40 m wide counts for two. A `#unit` line before the beds of an apartment gives it a separate number within its building. The 88 homes provide 212 places. The tower adds 544 logical apartments. Floor 33 stays reserved. This gives 632 addresses and a target of 1,300 residents, with 1,844 places at maximum occupancy. The four officers' villas are excluded.

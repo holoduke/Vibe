@@ -51,6 +51,7 @@ RNG = random.Random(7)
 T, TI, F0, SLAB = 0.24, 0.10, 0.32, 0.30        # outer wall, partition, ground floor's level, floor slab
 F1 = F0 + 2.90                                  # the upper floor
 ZA, ZP = 0.06, 0.20                             # asphalt's top, pavement's (and a drive's) top
+SQUARE_Z = ZP - .06
 
 
 class Model:
@@ -633,6 +634,8 @@ def path(x0, y0, x1, y1, z=ZP - 0.06, g='paver'):
 
 def steps(x0, x1, y_wall, n=2, z_top=F0, g='conc'):
     """Steps up to a door in the front wall (at y_wall), coming from -y."""
+    # Carry the path underneath all the treads to y_wall. A narrow tread
+    # alone is too short to count as a walkable surface in the nav bake.
     h = (z_top - (ZP - 0.06)) / (n + 1)
     for k in range(n):
         ya, yb, zt = y_wall - 0.32 * (k + 1), y_wall - 0.32 * k, z_top - (k + 1) * h
@@ -1170,7 +1173,7 @@ def house_a():
     porch_posts((pr[0] + 0.1, pr[2] - 0.1), pr[1] + 0.1, F0 - 0.02, F0 + 2.4)
     with detail(1): gable((pr[0], pr[1], pr[2], pr[3] + 0.6), F0 + 2.4, 30, 'y', 0.2, 0.25, 'roof', 'clad', False, False)
     wall_lamp(0.25, 6.0, F0 + 1.95); number_plate(-1.35, 6.0, F0 + 1.6)
-    drive(4.3, 7.6, 6.7); path(-1.3, 0, 0.2, 4.16); path(0.2, 2.6, 4.3, 3.8)
+    drive(4.3, 7.6, 6.7); path(-1.3, 0, 0.2, pr[1]); path(0.2, 2.6, 4.3, 3.8)
     mailbox(-1.8); bins(8.0, 9.0); patio(-5.6, 17.4, -1.2, 20.8); shed(4.8, 18.6)
     gplant('tree', -5.6, 3.0, 5.5); gplant('tree', 6.8, 17.0, 6.5)
     hedge(-7.4, 5.05, -2.2, 5.75)
@@ -1217,7 +1220,7 @@ def house_b():
     addcol((xs[0], vr[1] + 0.03, F0), (xs[2], vr[1] + 0.13, F0 + 0.92))
     wall_lamp(1.1, 6.2, F0 + 1.95); number_plate(2.85, 6.2, F0 + 1.6)
     carport((3.6, 5.4, 7.0, 11.4))
-    drive(3.75, 6.85, 11.4); path(1.2, 0, 2.7, 4.16)
+    drive(3.75, 6.85, 11.4); path(1.2, 0, 2.7, vr[1])
     mailbox(0.8); bins(7.2, 12.0); patio(-3.4, 15.6, 0.6, 18.6, True, False); shed(-8.4, 19.0)
     gplant('tree', -6.4, 3.2, 6.5); gplant('tree', 5.5, 18.0, 5.0)
 
@@ -1327,7 +1330,7 @@ def house_c():
         for px in (-0.45, 1.25): hexa('metal_d', (px - 0.015, 5.55, F0 + 2.3), (0.03, 0, 0), (0, 0.85, -0.6), (0, 0, 0.03))
     steps(-0.4, 1.2, 6.4, 2)
     wall_lamp(1.25, 6.4, F0 + 1.95); number_plate(-0.5, 6.4, F0 + 1.6)
-    drive(1.9, 4.75, 6.4); path(-0.4, 0, 1.2, 5.7)
+    drive(1.9, 4.75, 6.4); path(-0.4, 0, 1.2, 6.4)
     mailbox(-0.9); bins(5.2, 9.5); patio(-4.6, 14.6, 0.2, 18.0); shed(4.4, 19.0)
     gplant('tree', -6.0, 3.0, 6.0); gplant('tree', -6.5, 18.5, 7.0)
     hedge(-5.4, 5.2, -1.2, 5.9)
@@ -1361,7 +1364,7 @@ def house_d():
     carport((4.2, 5.6, 7.8, 11.6))
     with detail(1): box('wood', (4.2, 11.5, ZP), (7.8, 11.62, 2.45))          # the carport's back screen
     addcol((4.2, 11.5, 0), (7.8, 11.62, 2.45))
-    drive(4.4, 7.6, 11.5, 'conc_p'); path(-1.3, 0, 0.3, 4.56, ZP - 0.06, 'conc_p')
+    drive(4.4, 7.6, 11.5, 'conc_p'); path(-1.3, 0, 0.3, 4.9, ZP - 0.06, 'conc_p')
     mailbox(-1.8); bins(8.0, 12.0); patio(-5.8, 17.4, -0.8, 21.2);
     gplant('tree', -6.2, 2.8, 5.0); gplant('boxball', 2.4, 3.0, 1.0); gplant('tree', 6.0, 18.0, 6.5)
 
@@ -1408,7 +1411,7 @@ def house_e():
     with detail(1): slab([(-2.5, 5.0, F0 + 2.4), (-0.4, 5.0, F0 + 2.4), (-0.4, 6.0, F0 + 2.62), (-2.5, 6.0, F0 + 2.62)], 0.1, 'roof')
     porch_posts((-2.4, -0.5), 5.1, 0.0, F0 + 2.36)
     wall_lamp(-0.6, 6.0, F0 + 1.95); number_plate(-2.4, 6.0, F0 + 1.6)
-    drive(3.3, 6.9, 7.4); path(-2.2, 0, -0.7, 5.3); path(-0.7, 2.6, 3.3, 3.8)
+    drive(3.3, 6.9, 7.4); path(-2.2, 0, -0.7, 6.0); path(-0.7, 2.6, 3.3, 3.8)
     mailbox(-2.7); bins(7.7, 9.0); patio(-6.4, 14.6, -1.6, 18.2); shed(3.0, 18.8)
     gplant('tree', -5.0, 2.8, 6.0); gplant('boxball', 7.0, 3.6, 1.1); gplant('tree', 6.6, 17.6, 5.5)
     hedge(-7.6, 5.1, -3.0, 5.8)
@@ -1450,6 +1453,8 @@ def house_f():
                     box('conc', (x-2.27,5.42,z-.16), (x+2.27,6.4,z))
                     box('metal_d', (x-2.27,5.4,z+.95), (x+2.27,5.48,z+1.02))
                     with detail(0):
+                        if not SKIP:
+                            with part('p'): balcony(x, z, level)
                         for i in range(20):
                             u=x-2.24+i*.235
                             box('metal_d',(u,5.42,z),(u+.035,5.46,z+.95))
@@ -1564,16 +1569,18 @@ def fence(x0, y0, x1, y1, h=1.6):
         M.TXT.append('box %.4f 0 %.4f %.4f %.3f %.4f timber_panel' % (lo.x,-hi.y,hi.x,h+.08,-lo.y))
 
 
-def bench(x, y, r):
+def bench(x, y, r, base=0.0):
     with at(x, y, r):
         with detail(0):
-            for k in range(4): box('wood', (-0.8, -0.5 + 0.11 * k, 0.42), (0.8, -0.41 + 0.11 * k, 0.45))
-            for k in range(3): box('wood', (-0.8, -0.03, 0.55 + 0.11 * k), (0.8, 0, 0.64 + 0.11 * k))
-            for sx in (-0.7, 0.66): box('metal_d', (sx, -0.5, 0), (sx + 0.04, 0, 0.42)); box('metal_d', (sx, -0.04, 0.42), (sx + 0.04, 0, 0.88))
-        addcol((-0.8, -0.5, 0), (0.8, 0, 0.45))
+            for k in range(4): box('wood', (-0.8, -0.5 + 0.11 * k, base+0.42), (0.8, -0.41 + 0.11 * k, base+0.45))
+            for k in range(3): box('wood', (-0.8, -0.03, base+0.55 + 0.11 * k), (0.8, 0, base+0.64 + 0.11 * k))
+            for sx in (-0.7, 0.66):
+                box('metal_d', (sx, -0.5, base), (sx + 0.04, 0, base+0.42))
+                box('metal_d', (sx, -0.04, base+0.42), (sx + 0.04, 0, base+0.88))
+        addcol((-0.8, -0.5, base), (0.8, 0, base+0.45))
         if not (LOD or SKIP):
             for sx in (-0.4, 0.4):
-                p = xp((sx, -0.25, 0.45)); NAV.append('seat bench %.3f %.3f %.3f %.4f' % (p.x, p.z, -p.y, [math.pi, math.pi / 2, 0.0, -math.pi / 2][turn_now()]))
+                p = xp((sx, -0.25, base+0.45)); NAV.append('seat bench %.3f %.3f %.3f %.4f' % (p.x, p.z, -p.y, [math.pi, math.pi / 2, 0.0, -math.pi / 2][turn_now()]))
 
 
 def playground(cx, cy):
@@ -1608,6 +1615,24 @@ NAV = []
 
 
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'streetscape.py'), encoding='utf8').read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'frontages.py'), encoding='utf8').read())
+
+
+def merge_paving(pads):
+    # A bay end cuts a 20 cm sliver right across the adjacent pavement.
+    # Navigation excludes narrow obstacles, so join the coplanar pieces
+    # into continuous runs before exporting the walkable slabs.
+    for axis in (1, 0):
+        merged = []
+        def strip(p):
+            return p[1-axis], p[3-axis], p[4], p[5]
+        for pad in sorted(pads, key=lambda p: (strip(p), p[axis])):
+            if merged and strip(merged[-1]) == strip(pad) and merged[-1][axis+2] == pad[axis]:
+                merged[-1][axis+2] = pad[axis+2]
+            else:
+                merged.append(list(pad))
+        pads = merged
+    return pads
 
 
 def site():
@@ -1636,6 +1661,7 @@ def site():
                     if not SKIP: coping(p,q,nn)
                 elif o is None:
                     opoly('kerb', [(p[0], p[1], -0.5), (q[0], q[1], -0.5), (q[0], q[1], Z[c]), (p[0], p[1], Z[c])], nn)
+    M.PAD = merge_paving(M.PAD)
     # the car park's bay lines, the give-way dashes at the way in
     with detail(0):
         for (bx0, by0, bx1, by1) in BAYS:
@@ -1670,21 +1696,9 @@ def site():
                       (-23, -8, 1), (23, -8, 3), (0, 29, 0), (23, 50, 3), (36, 44, 1), (17.2, 66, 1), (36, 61, 3), (17.2, 82, 1), (36, 77, 3), (-36,102,0), (0,102,0), (18,94,2), (36,94,2), (39,117,3), (47,138,1), (-36,156,0), (0,156,0), (19,148,2), (-18,148,2)):
         with part('p'): street_lamp(x, y, r)
     # Covered produce counter and meeting benches on the north square.
-    path(19,136,38,147)
+    path(19,136,38,147,SQUARE_Z)
     with part('p'):
-        bench(21,141,1); bench(35,141,3)
-        for x in (25,31):
-            for y in (137,141):
-                box('wood_d',(x-.08,y-.08,0),(x+.08,y+.08,2.7))
-                addcol((x-.08,y-.08,0),(x+.08,y+.08,2.7))
-        box('roof',(24.4,136.4,2.65),(31.6,141.6,2.9))
-        box('wood',(25,140,0),(31,141,1))
-        addcol((25,140,0),(31,141,1))
-        for i in range(6):
-            box('wood_d',(25.1+i,140,1),(25.95+i,140.9,1.14))
-            with detail(0):
-                for j in range(4):
-                    cyl(('bin_g','book_b','linen')[i%3],(25.24+i+.18*j,140.4,1.14),(25.24+i+.18*j,140.4,1.32),.085,6)
+        north_square()
     # ---- the green: a playground, benches, a path across, bins
     with part('p'):
         rect_rec(M.MOW, GREEN[0], GREEN[1], GREEN[2], GREEN[3])          # the green is mown too
@@ -1712,12 +1726,12 @@ def site():
         if i in (4,6,8,10,12):
             NAV.append('spot terrace %.3f %.3f %.3f 0' % (x+1,ZP,-y))
     for i,(x,y) in enumerate([(39,102),(39,127),(39,148),(39,156),(9,156),(-45,156),(-45,148),(9,148),(28,148),(28,143)]):
-        NAV.append('node sq%d %.3f %.3f %.3f' % (i,x,ZP,-y))
+        NAV.append('node sq%d %.3f %.3f %.3f' % (i,x,SQUARE_Z if i==9 else ZP,-y))
         NAV.append('link %s sq%d' % ('n3' if not i else 'sq%d' % (i-1),i))
     NAV.append('link sq8 sq2')
-    for x in (26,28,30): NAV.append('spot produce %d 0.06 -142 0' % x)
-    NAV.append('spot grocer 28 0.06 -139 3.14159')
-    for x in (23,33): NAV.append('spot dogwalk %d 0.06 -144 0' % x)
+    for x in (26,28,30): NAV.append('spot produce %d %.3f -142 3.14159' % (x,SQUARE_Z))
+    NAV.append('spot grocer 28 %.3f -139 0' % SQUARE_Z)
+    for x in (23,33): NAV.append('spot dogwalk %d %.3f -144 0' % (x,SQUARE_Z))
     # ---- the residents' ways (src/npc: World::add_site): round the pavements, across the green
     ring = [(-23, 29), (0, 29), (23, 29), (23, 0), (23, -29), (0, -29), (-23, -29), (-23, 0)]
     for k, (x, y) in enumerate(ring): NAV.append('node r%d %.3f %.3f %.3f' % (k, x, ZP, -y))
@@ -1780,6 +1794,7 @@ for d, fn in DESIGNS.items():
         WINN[0] = 0; RNG.seed(11)
         fn()
     LOD = 0
+    with part('p'): doorstep(d)
     DRIVES[d] = [(float(t.split()[1]), float(t.split()[4])) for t in M.TXT if t and t.startswith('drive ')]
     M.TXT = [t for t in M.TXT if t and not t.startswith('drive ')]
     write_mesh(os.path.join(OUT, M.name + '_far.mesh'), [(g,v) for g,v in M.G.items() if g.startswith('l2.')])
@@ -1901,12 +1916,13 @@ with open(os.path.join(OUT, 'shoreside.nav'), 'w', newline='\n') as f:
     for pl in PLOT_LINES:
         model=next(m for m in MODELS if m.name=='house_'+pl[0])
         approach=[tuple(map(float,t.split()[1:])) for t in model.TXT if t.startswith('walk ')]
-        x,_,z=to_site(pl,approach[1])
+        x,height,z=to_site(pl,approach[1])
+        if height < 0: height = ZP-.06  # C and E wait on the path below the treads.
         bed=next(tuple(map(float,t.split()[1:])) for t in model.TXT if t.startswith('bed '))
         bx,by,bz=to_site(pl,bed[:3])
         hx,_,hz=to_site(pl,bed[3:6])
         NAV.append('spot mattress%d %.3f %.3f %.3f %.5f' % (pl[-1],bx,by,bz,math.atan2(bx-hx,hz-bz)))
-        NAV.append('spot porch%d %.3f 0.20 %.3f %.4f' % (pl[-1],x,z,math.pi-pl[3]*math.pi/2))
+        NAV.append('spot porch%d %.3f %.3f %.3f %.4f' % (pl[-1],x,height,z,math.pi-pl[3]*math.pi/2))
     for t in NAV: f.write(t + '\n')
 report.append('street: %d, props %d in %d cells, far %d triangles; %d colliders, %d lamps, %d plots, %d triangles of house numbers' % (tris_of(M, 's'), tris_of(M, 'p'), sum(1 for g, v in street_groups if g.startswith('p.')), tris_of(M, 'l2'), len(M.COL), len(M.L), len(PLOTS), len(NUMBER) // 3))
 MODELS.append(M)
@@ -1976,6 +1992,10 @@ colour 0 gdoor  40 0.86 0.86 0.83
 colour 1 gdoor  40 0.84 0.82 0.76
 colour 2 gdoor  40 0.34 0.38 0.44
 colour 3 gdoor  40 0.72 0.64 0.52
+colour 0 balcony_stripe 29 0.75 0.18 0.12 tile 0.55
+colour 1 balcony_stripe 29 0.24 0.46 0.72 tile 0.55
+colour 2 balcony_stripe 29 0.84 0.59 0.17 tile 0.55
+colour 3 balcony_stripe 29 0.57 0.19 0.32 tile 0.55
 
 # MATERIALS. Slots: 13 roof tiles, 24 concrete, 26 oak, 29 fabric, 37 brick, 38 asphalt, 39 checker tile, 40 ribbed
 # cladding, 41 pavers, 42 subway tile, 48 plaster, 49 ceiling tile, 50 leather, 51 painted metal, 52 veneer;
@@ -2003,6 +2023,14 @@ material slat_sage  26 0.41 0.58 0.44 tile 0.65
 material slat_oak   26 0.96 0.73 0.49 tile 0.85
 material slat_blue  26 0.20 0.41 0.51 tile 0.65
 material blooms     -1 0.82 0.11 0.09
+material sea_green  29 0.034 0.32 0.28 tile 0.65
+material citrus     -1 1.00 0.49 0.035 own 0.035 0.012 0.001
+material aubergine  -1 0.33 0.06 0.22 own 0.012 0.002 0.006
+material apple      -1 0.92 0.066 0.035 own 0.038 0.003 0.001
+material pear       -1 0.43 0.72 0.066 own 0.015 0.025 0.003
+material balcony_stripe 29 0.75 0.18 0.12 tile 0.55
+# Small bulbs stream with the square. Only the tall street lamps join the skyline.
+material festoon    -1 1.0 0.86 0.57 glow 3.4 2.6 1.4 night lamp 0.5 4
 material sill       24 1.05 1.04 1.00 tile 1.5
 material trim       -1 0.88 0.88 0.85
 material frame      -1 0.90 0.90 0.87
