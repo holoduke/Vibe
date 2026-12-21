@@ -75,6 +75,20 @@ def forecourt(near):
         box('yellow' if i%2 else 'ink',25.432,.61,z,.04,.45,2.95)
 
 
+def metal_roof(near,x,z,width,depth,base,top,panels):
+    # The fascia encloses a solid deck. Its top is the walkable surface.
+    box('roof',x,top-.045,z,width,.09,depth)
+    solid(x,(base+top)/2,z,width,top-base,depth)
+    if not near:
+        return
+    # Folded metal edges and standing seams, all passive even at night.
+    for s in (-1,1):
+        box('steel',x,top,z+s*(depth/2-.046),width,.044,.092)
+        box('steel',x+s*(width/2-.046),top,z,.092,.044,depth-.184)
+    for i in range(1,panels):
+        box('steel',x+width*(i/panels-.5),top+.015,z,.036,.054,depth-.184)
+
+
 def shell(near):
     # Ribbed steel canopy and the lit transom above the open bay.
     for s in (-1,1):
@@ -86,14 +100,15 @@ def shell(near):
             box('blue',x,1.87,s*4.97,.68,3.74,.87)
         box('roof',s*8.83,5.34,0,.42,1.08,9.28,True)
         box('strip',9.073*s,4.87,0,.08,.1,8.92)
-    box('roof',0,6.02,0,19.5,.4,11.86,True)
+    box('roof',0,6.02,0,19.5,.4,11.86)
     box('blue',0,6.51,0,19.52,1.34,11.93)
-    box('strip',0,7.19,0,19.63,.085,12.01)
+    metal_roof(near,0,0,19.63,12.01,5.82,7.23,32)
     box('yellow',0,5.837,0,19.59,.094,12.02)
     # The parts counter has a glazed front, an outside door and a lower roof.
     box('wall',.3,2.12,12.48,17.4,4.24,.27,True)
     box('wall',8.85,2.12,9,.31,4.24,7,True)
-    box('roof',.3,4.34,9,18.1,.38,7.76,True)
+    box('roof',.3,4.34,9,18.1,.38,7.76)
+    metal_roof(near,.3,9,18.26,7.9,4.15,4.94,30)
     box('blue',.3,4.61,9,18.18,.56,7.82)
     box('wall',-8.28,.49,9.88,.3,.98,5.12,True)
     box('glass',-8.28,2.26,9.88,.08,2.56,5.12,True)
@@ -111,7 +126,6 @@ def shell(near):
     sign("PARTS",-8.827,4.616,9.04,.454,'lit')
     for i in range(30):
         x=-8.68+i*.592
-        box('steel',x,7.2,0,.061,.14,11.91)
         box('blue',x,3.52,-5.64,.077,4,.09)
     for s in (-1,1):
         for x in (-8.82,8.82):

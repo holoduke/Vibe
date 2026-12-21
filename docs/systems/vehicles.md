@@ -14,6 +14,8 @@ For a traffic check use `VIBE_TEST_CRASHFX="2:npccabin;13:npcout"` with `VIBE_NP
 
 Take the South Highway exit about 100 metres south of Fire and Rescue, towards the works depot. The wrench on the map marks the shop. Enter the yellow box, come to a stop and release the accelerator. The handbrake holds the car for four seconds while the display tracks service. Repairs are free. Drive straight out and follow the arrows back to the highway. Leaving early cancels service. The bay accepts either direction.
 
+The workshop and parts counter use non-emissive metal roofs in both detail levels. `metal_roof` places the top of each collision box at the sheet surface, 7.23 m and 4.94 m above the apron respectively. Only the near mesh includes raised seams and folded edges. Reserve `sg_strip` for the illuminated trim on the signs and equipment.
+
 The package origin at (1556, 61.8, 1925) is the centre of the lift. The road `south_garage/access` serves the workshop independently of emergency vehicles. Include [the complete package](../../assets/places/south_garage/place.pkg) under `assets/places/south_garage` in releases. Rebuild the near and far meshes and collision data with `blender -b --python-exit-code 1 --python tools/south_garage/make_garage.py` from the project root.
 
 `engine/car_garage.h` checks the current driver, position, tilt, direction, pedal and speed. `jeep_tick` applies the normal damage reset and rebuilds the simulated vehicle at the same pose on completion. The car keeps its identity, paint and driver. The `garage` tests cover the approach, service interruption, repeat visits and collider clearance.
