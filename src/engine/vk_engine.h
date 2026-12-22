@@ -1618,7 +1618,7 @@ private:
     static constexpr uint32_t kRtBodies = 10;      // (6 until 2026-12-01: in a room of twenty most cast no shade and had none - deferred_lighting.frag PEOPLE-4)
     struct RtBody { VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkBuffer buf = VK_NULL_HANDLE, scratch = VK_NULL_HANDLE;
                     VmaAllocation alloc = nullptr, scratch_alloc = nullptr; VkDeviceAddress addr = 0, scratch_addr = 0; };
-    struct RtBodyInstance { glm::mat4 model, prev_model; VkDeviceAddress blas; };
+    struct RtBodyInstance { glm::mat4 model, prev_model; VkDeviceAddress blas; glm::vec3 color{0.23f, 0.26f, 0.17f}; };      // (color: what a reflection or a bounce ray sees it as - rt.cpp; the default is the soldier atlas' mean)
     std::vector<Vertex>   body_rt_rest_, body_rt_skin_;      // the level 2 body + head, merged (CPU copy for the upload)
     std::vector<uint32_t> body_rt_idx_;
     uint32_t      body_rt_verts_ = 0, body_rt_tris_ = 0;

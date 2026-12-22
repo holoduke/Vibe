@@ -193,6 +193,13 @@ TEST_CASE("packages: a sidecar's lamp inside - all round, or a spot with its axi
     CHECK(!place_package::parse_lightin("lightin 0 0 0 1 spot 0 -1 0", L));
     CHECK(!place_package::parse_lightin("lightin 0 0 0 1 spot 0 -1 0 10 20 x", L));
     CHECK(!place_package::parse_lightin("light 0 0 0", L));
+    // a window's sky light: a sprite, or - `sky cast` - a lamp with a shadow; `cast` belongs to `sky` only
+    REQUIRE(place_package::parse_lightin("lightin 0 3 0 1 spot 0 -1 0 10 20 sky", L));
+    CHECK(L.sky); CHECK(!L.cast);
+    REQUIRE(place_package::parse_lightin("lightin 0 3 0 1 spot 0 -1 0 10 20 sky cast", L));
+    CHECK(L.sky); CHECK(L.cast);
+    CHECK(!place_package::parse_lightin("lightin 0 3 0 1 spot 0 -1 0 10 20 cast", L));
+    CHECK(!place_package::parse_lightin("lightin 0 3 0 1 spot 0 -1 0 10 20 night cast", L));
     // `night` (2026-12-13): off by day, after the strength and the spot or alone
     REQUIRE(place_package::parse_lightin("lightin 1 2 3", L)); CHECK(!L.night_only);
     REQUIRE(place_package::parse_lightin("lightin 1 2 3 0.9 night", L)); CHECK(L.night_only); CHECK(L.strength == 0.9f);

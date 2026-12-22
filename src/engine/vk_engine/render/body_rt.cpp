@@ -242,7 +242,7 @@ void VulkanEngine::destroy_body_rt() {
 void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     body_rt_list_.clear();
     if (!body_rt_pipeline_ || !game_.player_body) return;
-    struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; };
+    struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; bool own = false; };
     Cand cand[1 + net::kMaxPlayers + 8 + 32];
     int nc = 0;
     const glm::vec3 eye = current_frame_view_.eye_pos;
@@ -260,7 +260,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         if (person && !built_in && people_ && people_->ok) { const PersonLook L = people_look(person, dress); S = glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width)); }
         cand[nc++] = { d2, model * S, prev * S, palette, person, dress, build, outfit };
     };
-    if (body_drawn_) add(body_model_, body_model_, body_palette_, 0u, 0u, uint8_t(player_build_), false, uint8_t(player_outfit_now()));      // (at the wheel the player is not where the camera is: no body, no shadow of one)
+    if (body_drawn_) { const int before = nc; add(body_model_, body_model_, body_palette_, 0u, 0u, uint8_t(player_build_), false, uint8_t(player_outfit_now())); if (nc > before) cand[before].own = true; }      // (at the wheel the player is not where the camera is: no body, no shadow of one)
     if (net_)
         for (const MpAvatar& a : mp_->avatars)
             if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, a.outfit);
@@ -350,7 +350,11 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         bgi[k].scratchData.deviceAddress = body_rt_[slot][k].scratch_addr;
         range[k].primitiveCount = kind[k].icount / 3;
         ranges[k] = &range[k];
+        // (2026-12-22, the flat's mirror: the player's OWN copy is a warm neutral - skin and plain clothes averaged - to a
+        //  reflection ray. Every copy was the soldier atlas' olive mean: he met a green figure in his bathroom mirror.
+        //  Everybody else's copy keeps that colour.)
         body_rt_list_.push_back({ cand[k].model, cand[k].prev, body_rt_[slot][k].addr });
+        if (cand[k].own) body_rt_list_.back().color = glm::vec3(0.34f, 0.29f, 0.26f);
     }
     g_rt.cmd_build_as(cmd, n, bgi, ranges);
     compute_mark(cmd, kComputeBodies);

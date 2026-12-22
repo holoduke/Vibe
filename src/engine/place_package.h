@@ -243,7 +243,7 @@ struct Package {
 
 // A SIDECAR'S LAMP INSIDE (2026-12-10, agent "mallnight"; the owner: the shopping centre's black granite showed no
 // pools of light at night - an all-round lamp lights a floor evenly):
-//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night [reach <m>] | sky | wash]
+//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night [reach <m>] | sky [cast] | wash]
 // `night`: the lamp is off by day (a room whose glass is seen from outside - Ritler's apartment in the tower glowed at noon).
 // `spot`: a SPOT LAMP - its axis (any length, made unit) and the half angles of its cone in degrees: full within
 // <inner>, nothing beyond <outer> (0 < inner <= outer < 90). The lamp list's spot law (light_list.glsl vl_at: a
@@ -259,6 +259,8 @@ struct RoomLamp {
     float     reach = 0.f;                           // Optional floodlight range in metres for night spots. Zero keeps the indoor default.
     bool      sky = false;                           // `sky` (last word, a spot only): A WINDOW'S SKY LIGHT - on by day only, as strong as the day, the sky's
                                                      // hue, a soft source half a metre round (package_stream.cpp; state/lights.h sky_portal_tint)
+    bool      cast = false;                          // `sky cast` (2026-12-22): the sky light as a real, SHADOWED lamp (in the lamp list's pick) instead of a
+                                                     // sprite - ONE of a window's sky lights, low, so that the furniture by the glass stands in a soft shadow by day
     bool      wash = false;                          // `wash` (last word, a spot only): A COVE'S WASH - a light sprite (unshadowed, diffuse, summed
                                                      // exactly: no grain), day and night - light on a ceiling from a cove's hidden strip
     bool spot() const { return cos_outer >= -1.0f; }

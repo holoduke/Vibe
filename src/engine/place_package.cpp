@@ -444,6 +444,10 @@ bool parse_lightin(std::string_view line_v, RoomLamp& out) {
         if (!L.spot() || L.night_only) return false;
         L.sky = true; r += 3;
         while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+        if (!std::strncmp(r, "cast", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {      // (`sky cast`: with a shadow - RoomLamp::cast)
+            L.cast = true; r += 4;
+            while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+        }
     }
     if (!std::strncmp(r, "wash", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {      // (a cove's wash: a light sprite, a spot - RoomLamp)
         if (!L.spot() || L.night_only || L.sky) return false;

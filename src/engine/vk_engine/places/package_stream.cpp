@@ -391,7 +391,7 @@ struct SideData {
         uint8_t kind;
         explicit RoomCone(const place_package::RoomLamp& l)
             : inner(l.cos_inner), reach(l.reach > 0.f ? l.reach : kRoomSpotReach),
-              kind(l.wash ? 3 : l.sky ? 2 : l.night_only ? 1 : 0) {}
+              kind(l.wash ? 3 : l.sky ? (l.cast ? 4 : 2) : l.night_only ? 1 : 0) {}      // (4: `sky cast`, a sky light with a shadow)
     };
     std::vector<RoomCone> room_cones;
     struct Zone { std::string set; glm::vec3 lo, hi; float show; };
@@ -1798,7 +1798,7 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
             // (`lightin .. sky`, "towerlight" 2026-12-14: A WINDOW'S SKY LIGHT - a soft spot just inside the glass, aimed into
             //  the room, of the sky's colour, as strong as the day is: the sky seen through a big window lights a room far more
             //  than the few bounce rays that find it - a sky portal. Off at night. place_package.h RoomLamp)
-            if (kind == 2) {
+            if (kind == 2 || kind == 4) {
                 w *= 1.0f - P.night;
                 if (w <= 0.01f || !spots || li >= P.room_spots.size() || P.room_spots[li].w < -1.0f) continue;
                 const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
@@ -1808,7 +1808,7 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
                 // that changed from frame to frame - noise the denoiser could not hold still. A window's daylight has no
                 // sharp shadows to lose. VIBE_TEST_SKY_OLD=<frame>: the old shadowed lamps until that frame (a before / after).
                 static const long long sky_old = [] { const char* e = std::getenv("VIBE_TEST_SKY_OLD"); return e ? std::atoll(e) : -1LL; }();
-                const bool sprite = sky_old < 0 || frame_number_ >= uint64_t(sky_old);
+                const bool sprite = kind == 2 && (sky_old < 0 || frame_number_ >= uint64_t(sky_old));      // (`sky cast`: a real lamp with a shadow - place_package.h RoomLamp::cast)
                 light_list_add_room_spot(P.to_chart(glm::vec3(l)), w * kRoomLampPower, ax, cone.inner, P.room_spots[li].w,
                                          sky_portal_tint(last_sky_rgb_), kSkyPortalSize, sprite);
                 continue;

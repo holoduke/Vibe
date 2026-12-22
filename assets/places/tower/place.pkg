@@ -90,7 +90,7 @@ material g_walnut        26 0.47 0.31 0.21 tile 1.1
 material g_glaze         -1 0.055 0.20 0.20
 material g_tile          -1 0.081 0.26 0.24
 material g_a_floor        26 0.60 0.68 1.05 tile 1.6 night room 0.14 0.10 0.055
-material g_a_wall        48 0.88 0.84 0.77 tile 2.0 own 0.04 0.038 0.034 night room 0.22 0.16 0.09
+material g_a_wall        48 0.88 0.84 0.77 tile 2.0 own 0.055 0.060 0.068 night room 0.205 0.138 0.056
 material g_a_wood         26 0.52 0.54 0.70 tile 1.2
 material g_a_dark        -1 0.035 0.040 0.050
 material g_a_linen        29 1.60 1.57 1.50 tile 0.30
@@ -121,7 +121,7 @@ material g_a_oven        -1 0.012 0.012 0.014
 #  shell's self-light is low (g_a_floor, g_a_wall above); a ceiling of its own; wide oak planks in three close tones;
 #  veneer, stone, boucle, leather and steel for the joinery and furniture; the bathroom's porcelain, grout, green tile,
 #  plaster and white ceramic. All on existing texture slots and material ids.)
-material g_a_ceil        48 0.93 0.92 0.90 tile 2.0 own 0.04 0.038 0.034 night room 0.22 0.16 0.09
+material g_a_ceil        48 0.93 0.92 0.90 tile 2.0 own 0.070 0.078 0.090 night room 0.190 0.120 0.034
 material g_a_plank        26 0.60 0.68 1.05 tile 1.6
 material g_a_plank2       26 0.65 0.73 1.12 tile 1.6
 material g_a_plank3       26 0.55 0.63 0.98 tile 1.6

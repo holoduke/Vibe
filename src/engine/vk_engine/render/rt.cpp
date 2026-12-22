@@ -806,7 +806,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
 
     // The soldiers (their BLAS is in model space).
     for (const RtBodyInstance& b : body_rt_list_)
-        write_instance(b.model, b.prev_model, glm::vec4(0.23f, 0.26f, 0.17f, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, kBodyRayTag);
+        write_instance(b.model, b.prev_model, glm::vec4(b.color, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, kBodyRayTag);
 
     if (branch_shadow::enabled) {
         const auto before = n;

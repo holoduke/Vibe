@@ -608,8 +608,24 @@ def apartment_floor():
     #  1.1. The light is full along the glass and has faded out by the entrance: the floor near the window is the brightest
     #  thing in the room, the back of the flat is lit by what bounces. The wide cones lit the whole floor alike - no
     #  gradient to say where the light comes from - and held the room's level so high that the exposure dimmed the sky.)
-    for k, (gx, gz) in enumerate(((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85))):      # (game axes)
-        LAMPS_IN.append((gx, -gz, 135.2, 1.1, 'spot 0.10 -0.97 0.22 12 60' if k < 3 else 'spot -0.05 -0.97 0.22 12 50', 'sky'))
+    SKY_DOWN, SKY_UP, SKY_CAST = 0.55, 0.45, 1.40
+    SKY_BAYS = ((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85))      # (game axes: 40 cm inside the middle of each bay)
+    for k, (gx, gz) in enumerate(SKY_BAYS):
+        LAMPS_IN.append((gx, -gz, 135.2, SKY_DOWN, 'spot 0.10 -0.97 0.22 12 60' if k < 3 else 'spot -0.05 -0.97 0.22 12 50', 'sky'))
+    # (2026-12-22, the finishing round: THE CEILING'S DAYLIGHT and A SHADOW BY DAY. The five sprites above shine down: the
+    #  ceiling and the upper walls got only what the oak floor sent back and read as a muddy brown, and no piece by the glass
+    #  had a shadow - the flat still read as dusk with the back to the window.
+    #  (1) Five more `sky` sprites at the same places at the SILL's height (1.0 m), aimed UP and into the room, 22 / 38
+    #  degrees round an axis 57 degrees above level: the ceiling is brightest at the window and fades inward. From so low
+    #  the five pools run into one band (three sprites 0.7 m under the ceiling drew three ovals on it). Every ray climbs at
+    #  19 degrees or more, so it passes over the corridor's and the bathroom's ceilings: a sprite shines through walls.
+    #  (2) ONE `sky cast` lamp - a sky light with a real shadow (place_package.h RoomLamp::cast) - a metre inside the middle
+    #  of the glass under the ceiling, aimed down and into the room: the desk, the chairs, the sofa and the table stand in a
+    #  soft shadow that falls away from the window. It carries most of the floor's daylight now; the five down sprites went
+    #  from 1.1 to 0.55, so the room's metered level - and with it the exposure and the sky behind the glass - stays.)
+    for (gx, gz) in SKY_BAYS:
+        LAMPS_IN.append((gx, -gz, FLZ + 1.0, SKY_UP, 'spot 0.15 0.85 0.53 22 38', 'sky'))
+    LAMPS_IN.append((x0 + 6.0, fy(x0 + 6.0, FLZ) - 1.0, FLZ + 3.3, SKY_CAST, 'spot 0.2 -0.8 0.6 30 58', 'sky cast'))
     box(A + 'g_a_steel', P(5.80, 0.03, 1.61), P(6.85, 0.05, 1.69))                                       # (the pegs' rail, on the entry panels: black steel)
     ZONES_IN.append(('apt', (x0, ay0, Z0), (x1, f1, APT_TOP), 90.0))
     # ---- the anchors of this floor

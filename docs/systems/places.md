@@ -300,26 +300,26 @@ The pieces: a boucle sofa with a chaise and cushions; a veneer lounge chair with
 
 Fabric on texture slot 29 is dark: a tint near 1.6 reads as white linen, 1.3 as ivory, 0.7 as mid grey. The oak on slot 26 is orange: the floor's tint is strongly blue (`0.60 0.68 1.05`) to bring it to a natural oak.
 
-The script prints the triangles each piece added (`APT FURNITURE`) and the total of the set (`APT`). `make_tower.py` stops above 180,000. The set now has 168,600 triangles.
+The script prints the triangles each piece added (`APT FURNITURE`) and the total of the set (`APT`). `make_tower.py` stops above 180,000. The set now has 173,200 triangles.
 
 Colliders changed with the furniture, so rebake the navmesh after any move. The sofa, lounge chair, low tables, sideboard, dining table, desk, bed, night stands, wardrobe, entry bench, shelf unit, console, arc lamp foot, the two large plants and the bathroom's laundry basket have boxes; chairs at the table and the desk do not.
 
 **Lighting.** Every real lamp in the flat is a spot that makes a pool of light. The room's own glow (`own`, `night room` on `g_a_floor`, `g_a_wall`, `g_a_ceil`) is kept low so the pools read.
 
-| lamp | where (ax, ay, z) | strength | on |
-|---|---|---|---|
-| entrance | 4.8, 1.0, 3.5 | 0.70 | day and night |
-| kitchen aisle | 1.3, 1.3, 3.5 | 0.75 | day and night |
-| bathroom | 10.3, 1.45, 2.5 | 1.00 | day and night |
-| wardrobe front | 10.6, 4.1, 3.5 | 0.65 | night |
-| living corner | 2.2, 4.8, 3.5 | 0.85 | night |
-| dining table (under the pendant's bulb) | 6.45, 4.35, 2.015 | 0.69 | night |
-| bed (toward the pillows) | 11.0, 6.0, 3.5 | 0.50 | night |
-| kitchen island | 2.5, 2.2, 2.0 | 0.80 | night |
-| sofa (under the arc lamp's bulb) | 3.75, 5.6, 1.60 | 0.60 | night |
-| desk (under the task lamp's head) | 4.99, desk + 0.41, 1.06 | 0.50 | night |
+| lamp | where (ax, ay, z) | strength | cone (full / none, degrees from the axis) | on |
+|---|---|---|---|---|
+| entrance | 4.8, 1.0, 3.5 | 0.70 | 26 / 46 | day and night |
+| kitchen aisle | 1.3, 1.3, 3.5 | 0.75 | 26 / 58 | day and night |
+| bathroom | 10.3, 1.45, 2.5 | 1.00 | 38 / 70 | day and night |
+| wardrobe front | 10.6, 4.1, 3.5 | 0.65 | 26 / 48 | night |
+| living corner | 2.2, 4.8, 3.5 | 0.85 | 26 / 46 | night |
+| dining table (under the pendant's bulb) | 6.45, 4.35, 2.015 | 0.69 | 30 / 58 | night |
+| bed (toward the pillows) | 11.0, 6.0, 3.5 | 0.50 | 22 / 40 | night |
+| kitchen island | 2.5, 2.2, 2.0 | 0.80 | 38 / 62 | night |
+| sofa (under the arc lamp's bulb) | 3.75, 5.6, 1.60 | 0.60 | 38 / 58 | night |
+| desk (under the task lamp's head) | 4.99, desk + 0.41, 1.06 | 0.50 | 26 / 42 | night |
 
-Since 22 December 2026 only the three lamps deep in the plan are on by day: the entrance, the kitchen aisle and the bathroom. Daylight comes from the five `sky` sprites at the glass, which have no shadows; see "Daylight" below. The lenses of the night-only downlights and the dining pendant's bulb are `g_a_lensn`, which has the day lens's glow at night and none by day.
+Since 22 December 2026 only the three lamps deep in the plan are on by day: the entrance, the kitchen aisle and the bathroom. Daylight comes from ten `sky` sprites at the glass (five down, five up at the ceiling) and one `sky cast` lamp, which lays the shadows; see "Daylight" below. The lenses of the night-only downlights and the dining pendant's bulb are `g_a_lensn`, which has the day lens's glow at night and none by day.
 
 Fourteen `wash` sprites add soft light without shadows: three on the soffit, four on the slatted walls, two under the kitchen cabinets, two at the bedside lamps (aimed at the headboard wall and the night stand), two in the bathroom and one down the west curtain. A sprite shines through walls, so aim a new one up, down or at an outer wall. The two in the bathroom (one grazes the green wall, one washes the floor from under the vanity) are narrow and aimed north of straight down, because the corridor lies behind the bathroom's south wall.
 
@@ -337,9 +337,19 @@ What changed:
 - The wardrobe, living corner, dining and bed lamps are `night`. The night is as it was.
 - The `sky` sprites are 12/60 degrees round an axis 13 degrees off straight down at strength 1.1 (they were 30/64 round 36 at 0.8). The two east ones are 12/50 and turned a little west, away from the bathroom. The light is full along the glass and fades out toward the entrance.
 
-Measured in the view from the bed toward the kitchen at 14:00: the sky's pixels went from 52/66/84 to about 80/100/128, the floor by the desk is 1.3 times as bright as the floor by the entrance (it was 0.9), and the exposure settles near 0.2 instead of 0.125. The window faces no sun at 9:00 and 14:00, so there are no sun patches at those hours. Furniture has only soft contact shade by day, because the sprites cast no shadows.
+Measured in the view from the bed toward the kitchen at 14:00: the sky's pixels went from 52/66/84 to about 80/100/128, the floor by the desk is 1.3 times as bright as the floor by the entrance (it was 0.9), and the exposure settles near 0.2 instead of 0.125. The window faces no sun at 9:00 and 14:00, so there are no sun patches at those hours. Until the finishing round below, furniture had only soft contact shade by day, because the sprites cast no shadows.
 
 Cost, same machine and settings as the rounds above, three views at 9:00, 14:00, 18:00 and 23:00, mean of the last twelve `gpu-passes` lines of each: `deferred_lighting_main` 0.84 to 1.03 ms by day before and 0.79 to 1.02 ms after, 1.26 to 1.33 ms at night before and 1.25 to 1.35 ms after; `light_vis` 0.21 to 0.30 ms by day before and 0.20 to 0.29 ms after, 0.33 to 0.35 ms at night before and 0.32 to 0.35 ms after. Seen from outside at 14:00 the panes measure the same with and without the `inside` word (pictures `room_R2out1_2.png` and `room_R2out0_2.png`). The pictures of this round are `build/trshot/room_R2day_2.png` to `_14.png`: the view from the entrance, the view from the bed toward the kitchen and the bed view at 9:00, 14:00, 18:00 and 23:00, then the bathroom at 14:00; `room_R2base_*.png` are the same views before.
+
+**Daylight, the finishing round (22 December 2026).** After the round above the view through the glass was a day, but the room was not: the ceiling was a muddy grey-brown and darker than the floor, the walls beige, nothing by the glass had a shadow, and with the back to the window the flat still read as dusk. The five sprites shine down, so the ceiling and the upper walls only got what the oak floor sent back. Three changes:
+
+- *Light on the ceiling.* Five more `sky` sprites stand at the same places at the sill's height (1.0 m) and aim up and into the room: 22/38 degrees round an axis 57 degrees above level, strength 0.45. The ceiling is brightest at the window and fades inward. They are that low so that the five pools run into one band; three sprites 0.7 m under the ceiling drew three ovals on it. Every ray of theirs climbs at 19 degrees or more and so passes over the corridor's ceiling (2.78 m) and the bathroom's (2.60 m). Keep that when moving them: a sprite shines through walls.
+- *A shadow by day.* One `sky cast` lamp (new word, see `place_package.h` `RoomLamp::cast`: a sky light that is a real lamp with a shadow instead of a sprite) hangs a metre inside the middle of the glass at 3.3 m and aims down and into the room, 30/58 degrees, strength 1.4. The desk, the chairs, the dining table and the sofa stand in a soft shadow that falls away from the window; so does the player. It carries most of the floor's daylight now, and the five down sprites went from 1.1 to 0.55. Use ONE such lamp for a window wall: several shadowed lamps that overlap are picked at random per pixel, which is what flickered on the walls in the round of 14 December. No other package uses the word.
+- *A cooler shell by day.* `g_a_ceil` and `g_a_wall` have a small cool light of their own by day (`own 0.070 0.078 0.090` and `own 0.055 0.060 0.068`), and their `night room` term is lower by the same amount, so the sum at night is what it was.
+
+Measured at 14:00, the view from the entrance to the glass (`room_rev_2.png` before, `room_R2final_2.png` after), mean of a 24-pixel box: ceiling 107/94/85 to 136/134/136, east wall 93/79/69 to 114/107/103, floor in the middle 126/90/62 to 143/108/82, sky 66/99/137 to 63/94/129. The exposure in the two main views is 0.125 to 0.16 (0.17 to 0.23 before): the room is brighter, and the sky pays about 5 % for it. The night pictures are unchanged.
+
+Cost, same machine and method, measured on one build with the package of the round above and with this one: `deferred_lighting_main` 0.85 and 0.85 ms before, 0.87 and 0.88 ms after in the two main views by day; 1.10 and 1.13 ms before, 1.11 and 1.11 ms after at night; `light_vis` 0.19 to 0.25 ms before and 0.18 to 0.25 ms after. The mirror view rose from 0.93 to 1.01 ms. The sum of all passes varies by half a millisecond from run to run in passes that have nothing to do with the flat (plants, the sun's shadow map).
 
 Every dome and shade is lined with `g_a_shade`, which glows warm at night, and holds a lit bulb that shows under its rim: `g_a_lampw` (night only) in the arc lamp, the island pendants and the desk lamp, `g_l_ceil` (day too) in the dining pendant. A real lamp must hang below its bulb, or the bulb shades it.
 
@@ -375,6 +385,7 @@ Checked in the game in the finishing round:
 **Mirror, doors and leftovers (22 December 2026).**
 
 - *The mirror.* The chrome finish (-4) has roughness 0.10, which spreads the one reflection ray a pixel over several centimetres of the room; the mirror showed a blur. The new finish **-8, a silvered mirror**, has the lowest roughness the lighting takes (`shaders/cube_surface_helpers.glsl`). It uses the same ray-traced reflection as chrome and polished stone, so the image is what that path gives: the room's shapes in their mean colours, lit by the room's lamps, and the player's own body. A sharp image alone was grained, because each ray's hit is lit by ONE lamp picked at random and the reflection's filter (`shaders/refl_dn.comp`) left everything under roughness 0.06 alone. A mirror's ray now goes through that filter, marked by a stored roughness of 0.02, which nothing else stores: no blur in space, and while the eye stands still each pixel is averaged with its own earlier frames (up to 24). While the eye moves the image is taken fresh every frame. No other material's path changed: -4 is as it was, and the filter treats records of 0.06 and above as before. Use -8 only for flat mirrors of a room; `place.pkg` `g_b_mirror` is the only user.
+- *The player in the mirror.* A reflection ray sees every person's traced copy in ONE colour (`rt.cpp`, the bodies' rows of the materials table), and that was the soldier atlas' olive mean for everybody: the player met a green figure, head and hands included. The player's OWN copy is now a warm neutral (`body_rt.cpp`, `RtBodyInstance::color`); everybody else's keeps the old colour, so reflections and bounce light elsewhere are as they were. It is still one flat colour without a face. A head in skin colour needs the copy split in two instances or a rule by height in the lighting shader; not done.
 - *Doors.* The door kit has three new designs (`tools/doors/make_doors.py`, see "The doors of the world"): `flush` (a flat painted leaf), `flush_v` (the same in dark veneer) and `flush_hall` (a flat's entrance leaf with two faces). All have a slim black lever with a round rose and no visible hinges; the kit's frame for them is a slim liner with a black shadow gap. The bathroom door is `flush_v`. The entrance pair is `flush_hall`: flush dark veneer with black levers on the flat's side, and on the corridor's side the `room` design's four fields in the door's paint with its chrome lever, so the hall looks as it did beside the neighbours' doors (pictures `room_R2_7.png` and `room_R2pre_7.png`). The new look `veneer` in `doors.cpp` `kDoorLooks` is texture slot 52 with `g_a_veneer`'s tint.
 - *Headboard.* One upholstered board from 4.35 to 7.65 m with twelve even channels (`apt_furniture.py`, a `sheet` with pressed seams), in place of six separate pads.
 - *Shoes.* One modelled shoe (`shoe` in `apt_furniture.py`: a sole with a waist and a round toe, an upper with a padded collar round a dark opening, three laces) is used for all three pairs.
@@ -382,6 +393,14 @@ Checked in the game in the finishing round:
 - *The shower pane.* Not changed. What reads as speckle is the pane's own mirror image of the basin and the mirror's light bands, which the shared glass shader takes from the screen in coarse steps. There is no value for it in a pane's material, and the glass shader was not touched.
 
 The set has 173,191 triangles (limit 180,000). No collider moved, so the navmesh was not baked again. Cost, same machine, settings and method as above, nine views before and after: `deferred_lighting_main` 0.96 and 1.06 ms before and 0.88 and 1.03 ms after in the two bathroom views with the mirror, 0.89 to 1.42 ms before and 0.89 to 1.15 ms after in the six other day views, 1.37 before and 1.35 after in the night view; `light_vis` 0.22 to 0.43 ms before and 0.20 to 0.42 ms after. Pictures: `build/trshot/room_R2_2.png` to `_10.png` (mirror from the front and from the side, bathroom door shut from both sides, entrance from inside and from the hall, bed, the living room at night, the entry bench's shoes), `room_R2_open_2.png` to `_7.png` (bathroom door open from both sides, the entrance open from inside and from the hall, the shoes from above, the bed at night); `room_R2pre_*.png` are the same views before.
+Known and left as it is after the finishing round:
+
+- *Dark mirror shapes in the window's panes and the speckle in the shower pane.* Both are the shared glass shader's mirror image of the room (`glass_common.glsl` `glass_reflection`), taken from the screen in coarse steps. The pass has one value for it per frame (the eye is indoors or not), no value per pane, so a fix means a new input to the shared glass shader.
+- *The bathroom door's inner face* shows the veneer's strips and is warmer than its outer face. The strips are the veneer texture's own (slot 52 at 1 m a repeat, as on the entry wall's panels and the kitchen fronts), and the tone is the bathroom lamp at strength 1.0 a metre away. Stretching one strip over the leaf would set the door apart from the flat's other joinery.
+- *The open entrance leaves* show their four-field hall face inside the flat. Making that face flush would change the corridor's picture of 3304 beside its neighbours; ask the owner first.
+- *The flowers on the dining table* lay small blotchy shadows on the table top at night, right under the pendant. A room lamp has no word for its source's size and a material has none for casting no shadow.
+
+Checked in the finishing round: the full quick unit test suite (2,414 of 2,415 cases; the one failure, `nav: a baked package reads back and is placed by its frame`, passed three times out of three when run alone), and the intro's two flat scenes with the recipe above (`build/trshot/room_R2fstory_s0.png` to `_s2.png`). Pictures: `build/trshot/room_R2final_2.png` to `_11.png` (the view from the entrance at 14:00, from the bed toward the kitchen at 14:00, the bed, the mirror, the bathroom door from outside and inside, the entrance from inside, then the first two views and the dining table at 23:00) and `room_R2final_open_2.png`, `_3.png` (bathroom door and entrance open).
 
 In world coordinates the flat's frame is x = 1709.0 + ax, z = 4082.2 - ay, and the floor is at y 199.0.
 
