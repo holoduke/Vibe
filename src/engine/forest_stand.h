@@ -92,6 +92,21 @@ inline Patch patch(float x, float z, float cover) {
     return {regrowth, light, woods};
 }
 
+// Pool order is shared with the five ordinary shrub meshes. A local
+// thicket favours one habit while keeping unrelated plants among it.
+enum Shrub { Bramble, BirchShoot, Hazel, LowScrub, Osier, ShrubCount };
+inline int shrub_index(const Patch& p, float x, float z, float above_water, float roll, int count) {
+    const int original = std::min(int(roll * count), count - 1);
+    if (count != ShrubCount || p.woods == 0.f) return original;
+    const float r = lattice(int(std::floor(x*2.f)) ^ 0x37AC, int(std::floor(z*2.f)) ^ 0x116A);
+    if (r >= .63f * p.woods) return original;
+    const float thicket = vnoise(x/11.f + 10.3f, z/11.f - 18.1f);
+    if (above_water < 5.f + 5.f * thicket) return Osier;
+    if (p.regrowth > .35f && thicket > .28f) return BirchShoot;
+    if (thicket + .32f * p.light > .83f) return Bramble;
+    return thicket < .39f ? LowScrub : Hazel;
+}
+
 // Indices in the two foliage atlas sheets. Build the pools from the
 // generated models, since different seeds can have different leaf mixes.
 enum Leaf { Oak, Spruce, Birch, Pine, Maple, Larch, Willow, LeafCount };

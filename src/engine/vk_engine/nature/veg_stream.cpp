@@ -547,7 +547,8 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 const float scrub=high ? scrub_at(lx,lz,hc,ny) : 0.f;
                 if (pick>=std::max(dens,scrub)*density_scale) continue;
                 const bool clump=pick<scrub*density_scale;
-                const int ai = S.bushes[size_t(which * float(S.bushes.size())) % S.bushes.size()];
+                const auto patch = stand::patch(x0+lx, z0+lz, high ? 0.f : f);
+                const int ai = S.bushes[stand::shrub_index(patch, x0+lx, z0+lz, hc-wl, which, int(S.bushes.size()))];
                 const float reach=veglod::encode_reach(ai,veglod::bush_reach(glm::fract(phase*5.37f+which)));
                 auto plant=[&](float a,float b,float scale,float angle,float wind,float up) {
                     if (in_home(x0+a,z0+b)) return false;
@@ -563,7 +564,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     return true;
                 };
                 const float scale=clump ? (.48f+.47f*size)*(1.f-.29f*(hc-wl)/volcano::woodland::treeline) :
-                                  high ? .47f+.58f*size : (.6f+.9f*size)*stand::patch(x0+lx,z0+lz,f).bush_scale();
+                                  high ? .47f+.58f*size : (.6f+.9f*size)*patch.bush_scale();
                 if (!plant(lx,lz,scale,rot,phase,ny) || !clump) continue;
                 // One species and fade distance per colony. Each smaller
                 // shoot still needs its own ground, clearance and slope.

@@ -343,14 +343,14 @@ WorldPropStats build_world_props(const Heightmap& hm, const Road* road,
 // =====================================================================
 namespace {
 
-struct PineParams { float H; int tiers; float r0; float seed; float lean; bool old = false; bool dead = false; bool larch = false; };
+struct PineParams { float H; int tiers; float r0; float seed; float lean; bool old = false; bool dead = false; bool larch = false; bool swept = false; };
 struct OakParams  { float H; int branches; float seed; float spread; glm::vec3 top_off;
                     glm::vec2 crown = glm::vec2(1.0f);   // crown scale (xz, y): wide oak / tall narrow / round
                     int clumps = 0;                  // extra small crown clumps (LOD0 lumpiness)
                     bool old = false;
                     bool dead = false;
-                    bool willow = false; };
-struct BushParams { int blobs; float seed; float sx = 1.0f, sy = 1.0f; };
+                    bool willow = false; bool coppice = false; };
+struct BushParams { int blobs; float seed; float sx, sy; stand::Shrub habit; };
 
 
 // ---------------------------------------------------------------------
@@ -725,7 +725,7 @@ void build_pine(LevelMesh& m, const PineParams& p, int lod, const Ico& lo, const
         EzTreeOptions o;
         o.seed = uint32_t(p.seed * 9173.0f) + 11u;
         o.evergreen = true;
-        const bool  scots = !p.larch && glm::fract(p.seed * 3.7f) > 0.5f;
+        const bool  scots = p.swept || (!p.larch && glm::fract(p.seed * 3.7f) > 0.5f);
         const float v1 = glm::fract(p.seed * 5.3f), v2 = glm::fract(p.seed * 9.1f);
         o.habit.kind = scots ? 4 : 3;
         o.habit.age = p.old ? 0.80f + 0.20f * v1 : glm::clamp((p.H - 8.0f) / 12.0f, 0.05f, 0.70f);
@@ -746,6 +746,16 @@ void build_pine(LevelMesh& m, const PineParams& p, int lod, const Ico& lo, const
             o.habit.density *= .82f;
             o.habit.crown_w *= .85f;
             o.habit.bare = .28f;
+        }
+        if (p.swept) {
+            // A weathered pine with a high bare trunk and a one-sided crown.
+            o.habit.age = .82f;
+            o.habit.lean = .23f;
+            o.habit.asym = .49f;
+            o.habit.asym_az = o.habit.lean_az;
+            o.habit.crown_w = .88f;
+            o.habit.bare = .41f;
+            o.habit.density = .84f;
         }
         o.leaf_size = 0.20f + 0.030f * p.H;                 // metres
         o.leaf_size_variance = 0.25f;
@@ -794,7 +804,7 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
         EzTreeOptions o;
         o.seed = uint32_t(p.seed * 7919.0f) + 3u;
         o.evergreen = false;
-        const bool  small_leaf = p.willow || glm::fract(p.seed * 3.7f) > 0.5f;
+        const bool  small_leaf = p.willow || (!p.coppice && glm::fract(p.seed * 3.7f) > 0.5f);
         const float wide = p.crown.x / glm::max(p.crown.y, 0.2f);      // > 1 wide, < 1 tall
         const float v1 = glm::fract(p.seed * 5.3f), v2 = glm::fract(p.seed * 9.1f);
         const float Ht = p.H * 1.2f;
@@ -820,6 +830,13 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
             o.habit.crown_w = 1.48f;
             o.habit.density = .90f;
             o.habit.lean = .14f;
+        }
+        if (p.coppice) {
+            // Short, old stem with a fork below the canopy and wide scaffold limbs.
+            o.habit.age = .80f;
+            o.habit.crown_w = 1.18f;
+            o.habit.density = .84f;
+            o.habit.lean = .07f;
         }
         // Roots: a birch stands on a modest foot, an oak on a spreading one, an old oak on buttresses.
         o.roots = p.old ? 1.10f + 0.40f * v1 : (birch ? 0.35f + 0.35f * v1 : 0.65f + 0.45f * v2);
@@ -993,9 +1010,40 @@ void build_bush(LevelMesh& m, const BushParams& p, int lod, const Ico& lo, const
         o.seed = uint32_t(p.seed * 6151.0f) + 5u;
         o.children[0] = 7 + p.blobs % 4;
         o.angle[1] = glm::clamp(62.0f * p.sx / glm::max(p.sy, 0.3f), 40.0f, 78.0f);
-        o.leaf_kind = glm::fract(p.seed * 2.3f) > 0.5f ? 2.0f : (glm::fract(p.seed * 5.9f) > 0.6f ? 4.0f : 0.0f);
+        // Distinct silhouettes through every level. The same branch count
+        // budget goes into horizontal canes, upright shoots or low fans.
+        float height = 1.25f * p.sy + .25f;
+        switch (p.habit) {
+        case stand::Bramble:
+            o.angle[1] = 76.f; o.gnarliness[1] = .36f;
+            o.length[0] = 2.3f; o.twist[1] = .25f;
+            o.leaf_kind = stand::Maple; o.leaf_size = 4.3f;
+            break;
+        case stand::BirchShoot:
+            o.length[0] = 14.f; o.length[1] = 6.4f; o.length[2] = 4.f;
+            o.angle[1] = 37.f; o.start[1] = .26f; o.radius[0] = .35f;
+            o.leaf_kind = stand::Birch; o.leaf_size = 3.9f;
+            height = 2.65f;
+            break;
+        case stand::Hazel:
+            o.angle[1] = 47.f; o.angle[2] = 57.f;
+            o.leaf_kind = stand::Oak; o.leaf_size = 5.7f;
+            break;
+        case stand::LowScrub:
+            o.length[0] = 1.9f; o.force_strength = .029f;
+            o.leaf_kind = stand::Birch; o.leaf_count = 4;
+            height = .84f;
+            break;
+        case stand::Osier:
+            o.angle[1] = 24.f; o.angle[2] = 32.f;
+            o.gnarliness[1] = .075f; o.length[1] = 13.f;
+            o.leaf_kind = stand::Willow; o.leaf_angle = 68.f;
+            height = 2.16f;
+            break;
+        case stand::ShrubCount: break;
+        }
         o.forest_lod = true;
-        build_ez_tree(m, o, kVegDetail[lod], 1.25f * p.sy + 0.25f);
+        build_ez_tree(m, o, kVegDetail[lod], height);
         return;
     }
     const int n = (lod == 0) ? p.blobs : (lod == 1) ? 2 : 1;

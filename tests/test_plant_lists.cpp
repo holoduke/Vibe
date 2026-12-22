@@ -56,14 +56,21 @@ TEST_CASE("Woodland ground objects keep their material boundaries and fit the cu
             CHECK(ix.size()<previous);
             previous=ix.size();
             float bottom=1, top=-1;
+            bool leaves=false, petals=false, fruit=false;
             for (const auto& vert : v) {
                 bottom=std::min(bottom,vert.position.y);
                 top=std::max(top,vert.position.y);
                 REQUIRE(glm::length(vert.position-glm::vec3(0,floor_centre(kind),0))<=floor_radius(kind));
                 REQUIRE(std::abs(glm::length(vert.normal)-1.f)<0.001f);
                 REQUIRE(vert.uv.x>=41.f);
-                REQUIRE(vert.uv.x<47.5f);
+                REQUIRE(vert.uv.x<50.5f);
+                leaves |= int(vert.uv.x)==48;
+                petals |= int(vert.uv.x)==49;
+                fruit |= int(vert.uv.x)==50;
             }
+            CHECK(leaves==(kind==5 || kind==6));
+            CHECK(petals==(kind==5));
+            CHECK(fruit==(kind==6));
             CHECK(bottom<0.035f);
             CHECK(top>0.06f);
             for (size_t t=0;t<ix.size();t+=3) {
@@ -79,6 +86,29 @@ TEST_CASE("Woodland ground objects keep their material boundaries and fit the cu
     }
 }
 
+
+TEST_CASE("Woodland colonies use leaf drift sites and respect shade and season", "[plants][plant_lists]") {
+    int flowers=0, berries=0, fallen=0;
+    for (int i=0;i<100;++i) {
+        const float roll=(i+.5f)*.01f;
+        const int spring=floor_pick(1,0,0,0,1,0,false,false,roll,.31f);
+        const int autumn=floor_pick(1,0,0,0,1,1,false,false,roll,.31f);
+        flowers+=spring==5;
+        berries+=spring==6;
+        fallen+=autumn==3;
+        CHECK(spring>=2);
+        CHECK(autumn>=2);
+        CHECK(floor_pick(1,1,0,0,1,0,false,false,roll,.31f)==3);
+        CHECK(floor_pick(1,0,0,0,1,0,false,false,roll,.86f)==-1);
+    }
+    CHECK(flowers>50);
+    CHECK(berries>0);
+    CHECK(fallen>50);
+    CHECK(floor_pick(1,0,0,0,1,0,true,false,.22f,.17f)==6);
+    CHECK(floor_pick(1,0,0,0,.4f,0,false,false,.35f,.2f)==5);
+    CHECK(floor_pick(1,0,0,0,.6f,0,false,false,.7f,.2f)==6);
+    CHECK(floor_pick(1,0,0,.24f,1,0,true,false,.22f,.17f)==3);
+}
 
 TEST_CASE("Woodland placement respects canopy, trunk clearance and soil stability", "[plants][plant_lists]") {
     auto pick=[](float cover,float root,float slope2,float bend,bool anchor) {

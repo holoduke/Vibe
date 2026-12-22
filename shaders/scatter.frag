@@ -378,7 +378,7 @@ void main() {
         }
         // Resting woodland debris. UV.x holds the part plus 0.4 times
         // angular or cross-leaf position. Keep the shading in local space.
-        if (part>=41 && part<=47) {
+        if (part>=41 && part<=50) {
             float u=(vUv.x-float(part))*2.5;
             float t=vUv.y;
             float seed=fract(vRotSeed.y*0.39);
@@ -412,6 +412,17 @@ void main() {
                 float veins=smoothstep(0.91,1.0,cos((t-abs(u-0.5)*0.41)*37.7));
                 albedo=vColor*mix(vec3(0.56,0.47,0.4),vec3(1.62,1.47,0.83),tone)
                     *(0.87+0.26*mottling+0.25*mid+0.093*veins);
+            } else if (part==48) {
+                // Furled leaflets, with a pale centre rib and lighter new tips.
+                float rib=1.0-smoothstep(0.0,0.067,abs(u-0.5));
+                albedo=vColor*(0.68+0.46*t+0.23*rib+0.25*mottling);
+            } else if (part==49) {
+                float veins=sin(21.0*u+2.0*t);
+                albedo=mix(vec3(0.68,0.39,0.054),vec3(0.79,0.68,0.72),
+                           smoothstep(0.05,0.4,t))*(0.92+0.08*veins);
+            } else if (part==50) {
+                albedo=mix(vec3(0.25,0.007,0.005),vec3(0.62,0.028,0.012),seed)
+                       *(0.72+0.32*mottling+0.18*t);
             } else {
                 vec3 speckle=texture(u_albedo[16],vObj.xz*2.7+seed).rgb;
                 float tips=clamp(0.63*mottling+1.86*speckle.g-0.15,0.0,1.0);
@@ -797,7 +808,10 @@ void main() {
     else if (part == 30) rough = 0.9;
     else if (part == 33) rough = 0.22;
     else if (part == 34) rough = 0.75;
-    else if (part>=41 && part<=47) rough=mix(part==45 ? 0.48 : 0.89,0.39,fract(scene.ripple_info.z));
+    else if (part>=41 && part<=50) {
+        float dry = part==50 ? 0.32 : part==48 ? 0.56 : part==45 ? 0.48 : 0.89;
+        rough=mix(dry,min(dry,0.39),fract(scene.ripple_info.z));
+    }
     if (!plant) rough = mix(clamp(rough * stone_rough, 0.05, 1.0), 1.0, stone_acc);
     if (carpet) rough = c_rough;
     // (stoneblend: the debris' pebbles, grit and stones and the kit's stones and scree wet in the rain as the ground and the

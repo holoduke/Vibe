@@ -1537,6 +1537,8 @@ void main() {
             float tone=cl_hash01(cell_id,0x68000000u+candidate,kind_k);
             col = mix(vec3(0.104,0.059,0.031),vec3(0.246,0.156,0.078),tone);
             if (woodland==3) col=mix(col,vec3(0.41,0.185,0.035),autumn);
+            if (woodland==5) col=mix(vec3(0.059,0.151,0.022),vec3(0.17,0.32,0.041),tone);
+            if (woodland==6) col=mix(vec3(0.022,0.077,0.026),vec3(0.085,0.17,0.039),tone);
         }
         else if (dkind == 10) col = mix(vec3(0.22, 0.135, 0.070), vec3(0.47, 0.38, 0.27), c0) * (0.85 + 0.3 * c1);
         else                 col = vec3(0.36, 0.34, 0.31) * (0.75 + 0.45 * c0) * (dkind == 6 ? 1.08 : 1.0);

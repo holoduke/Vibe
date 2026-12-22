@@ -458,7 +458,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 27: case 28: case 29: build_debris(pv, pi, sp - 19); break;      // (27..29: the strand line - wrack, shells, driftwood)
             case 30: case 31: case 32: case 33: case 34: build_sea_life(pv, pi, sp - 30, 0); break;     // (scatter_sea_meshes.inl)
             case 37: case 38: case 39: case 40: case 41: case 42: case 43: case 44: build_carpet_stone(pv, pi, sp - 37, 0); break;
-            case 49: case 50: case 51: case 52: case 53:
+            case 49: case 50: case 51: case 52: case 53: case 54: case 55:
                 forest_floor::build(pv, pi, sp - ScatterSet::kForestFloor, 0); break;
             case 45: build_thrift(pv, pi); break;      // (THE WILD FLORA: scatter_flora_meshes.inl)
             case 46: build_gorse(pv, pi); break;

@@ -478,9 +478,9 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // VIBE_LOG_GRASS=1: the GPU grass's lists (every 60 frames)
             static const bool log_grass_rb = std::getenv("VIBE_LOG_GRASS") != nullptr;
             if (log_grass_rb && frame_number_ % 60 == 0) {
-                constexpr int species[] = {15, 16, 17, 18, ScatterSet::kPlumeSpecies, ScatterSet::kHeatherSpecies, 49, 50, 51, 52, 53};
+                constexpr int species[] = {15, 16, 17, 18, ScatterSet::kPlumeSpecies, ScatterSet::kHeatherSpecies, 49, 50, 51, 52, 53, 54, 55};
                 constexpr int kNsp = int(std::size(species));
-                static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather", "logs", "stumps", "boughs", "leafdrifts", "fungi" };
+                static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather", "logs", "stumps", "boughs", "leafdrifts", "fungi", "sorrel", "wintergreen" };
                 std::string s = "[grass]";
                 for (int k = 0; k < kNsp; ++k) {
                     if (k == 1) continue;

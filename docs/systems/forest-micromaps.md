@@ -79,6 +79,16 @@ With **Enhanced (OMMLOD)** selected, expand **Advanced forest options** and rest
 
 The [adaptive tessellation sample](https://github.com/nvpro-samples/vk_tessellated_clusters) uses a different geometry pipeline. Here the existing quadtree measures midpoint error on both axes and diagonals of its cached 5 by 5 ground samples. It projects that error with the camera focal length, targeting about 0.65 pixels. The estimate assumes smooth quadratic curvature. Distance limits, 10% hysteresis and the 1,024-patch budget bound changes. Borrowed boxes use distance until the worker returns the samples. The worker prefetch walk uses the same criterion. Skirts, the final terrain hit refinement, roads and planting masks are shared.
 
+### Woodland undergrowth
+
+The [shrub selector](../../src/engine/forest_stand.h) groups five growth forms into loose thickets using an 11 m noise field. Wet ground favours upright willow shoots. Birch saplings grow in young canopy gaps, with spreading brambles, hazel and low scrub elsewhere. In dense woodland 37% of shrubs keep their independent roll. The same choice runs on the home tile and in streamed cells. Painted sites and upland scrub keep their original selection rules. The [tree generator](../../src/engine/world_props_meshes.inl) also gives an existing pine a leaning, one-sided crown and a short broadleaf a low fork.
+
+The [floor selector](../../shaders/forest_floor.glsl) replaces a share of leaf drifts with flowering wood sorrel under broadleaf trees and red-berried wintergreen, especially under conifers. In autumn more of the sorrel sites carry fallen leaves. Both use the existing placement candidates, root and slope limits, ground alignment and short-distance fade. The [meshes](../../src/engine/forest_floor.h) have three detail levels. Material numbers 48 to 50 identify leaves and stems, petals and fruit in the visible and shadow passes.
+
+Run the `forest` and `plant_lists` tests for distribution, clearance, material boundaries and culling bounds. Set `VIBE_LOG_GRASS=1` to see the GPU counts for sorrel and wintergreen at each detail level.
+
+Six matched 1280 × 720 views on 22 December 2026 used 415 frames each in Enhanced mode. The vegetation depth and colour passes, scatter draw and plant culling together averaged 1.17 ms before and 1.20 ms after, using the median of the final eight GPU reports per pass in each view. The mean reported GPU frame time changed from 8.75 to 8.73 ms in this single comparison. The packed plant buffer went from 13.0 to 13.4 MiB. A separate Classic run recorded up to 19 sorrel clusters and five wintergreen clusters in view together.
+
 ### Woodland variation
 
 The home tile and streamed cells call [stand::grow](../../src/engine/forest_stand.h) in home coordinates. A 73 m noise field and slope exposure favour spruce in shade, pine on intermediate ground and open larch crowns in sunnier patches. Low ground near water favours willows. Birch tends to grow in young patches, while oak and maple dominate other broadleaf stands. The planter keeps a mix of neighbours, particularly for species with only one model. One ordinary conifer and one broadleaf slot now supply larch and willow at all four mesh levels.

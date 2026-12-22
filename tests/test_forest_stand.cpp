@@ -20,6 +20,34 @@ float mean_share(float x0, float z0, float size, float h, float sunny, int n = 6
 }
 }  // namespace
 
+TEST_CASE("shrub thickets favour water, canopy gaps and sheltered ground", "[forest]") {
+    int wet=0, shoots=0, neighbours=0, distant=0;
+    int seen[st::ShrubCount]{};
+    for (int i=0;i<5000;++i) {
+        const float x=i*1.76f-4220.f, z=i*-.638f;
+        const float roll=st::lattice(i,23);
+        const st::Patch closed{0.f,.45f,1.f}, young{.8f,.45f,1.f};
+        auto shrub=[&](st::Patch p,float h,float dx,float u) {
+            return st::shrub_index(p,x+dx,z,h,u,st::ShrubCount);
+        };
+        const int dry=shrub(closed,30.f,0,roll);
+        REQUIRE(dry>=0);
+        REQUIRE(dry<st::ShrubCount);
+        ++seen[dry];
+        wet += shrub(closed,3.f,0,roll)==st::Osier;
+        shoots += shrub(young,30.f,0,roll)==st::BirchShoot;
+        const float other=st::lattice(i,18);
+        neighbours += shrub(closed,30.f,2.f,other)==dry;
+        distant += shrub(closed,30.f,150.f,other)==dry;
+        REQUIRE(shrub({},3.f,0,roll)==int(roll*st::ShrubCount));
+        REQUIRE(st::shrub_index(young,x,z,3.f,roll,3)==int(roll*3));
+    }
+    for (int count:seen) CHECK(count>200);
+    CHECK(wet>3*seen[st::Osier]);
+    CHECK(shoots>3*seen[st::BirchShoot]);
+    CHECK(neighbours>distant*1.2f);
+}
+
 TEST_CASE("forest gaps have young trees and a taller shrub layer without moving trunks", "[forest]") {
     const auto meadow = st::patch(30.f, -55.f, 0.f);
     REQUIRE(meadow.tree_scale(.5f) == 1.f);

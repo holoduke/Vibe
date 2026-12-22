@@ -122,6 +122,8 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         float r0 = (kind == 2 ? 1.9f : kind == 3 ? 3.1f : 2.4f) + 0.6f * U(rng);
         PineParams p{ H, tiers, r0, U(rng) * 6.28f, (U(rng) - 0.5f) * 0.6f };
         p.larch = v == 9;
+        p.swept = v == 7;
+        if (v == 2) p.r0 *= .77f; // slender spire among the taller trees
         for (int l = 0; l < kVegLods; ++l) build_pine(a.lods[l], p, l, lo, hi);
         finish(a); out.push_back(std::move(a));
     }
@@ -146,6 +148,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
                      glm::vec3((U(rng) - 0.5f) * 0.8f, 0.0f, (U(rng) - 0.5f) * 0.8f),
                      crown, 4 + int(U(rng) * 4.0f) };
         p.willow = v == 4;
+        p.coppice = v == 3;
         for (int l = 0; l < kVegLods; ++l) build_oak(a.lods[l], p, l, lo, hi, tiny, ultra);
         finish(a); out.push_back(std::move(a));
     }
@@ -158,12 +161,12 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         for (int l = 0; l < kVegLods; ++l) build_oak(a.lods[l], p, l, lo, hi, tiny, ultra);
         finish(a); out.push_back(std::move(a));
     }
-    // Bushes: 5 variants (low wide / tall / round clusters).
-    for (int v = 0; v < 5; ++v) {
+    // Keep the pool in stand::Shrub order for both planters.
+    for (int v = 0; v < stand::ShrubCount; ++v) {
         VegArchetype a; a.species = 2;
         BushParams p{ 3 + int(U(rng) * 3.0f), U(rng) * 6.28f,
                       v % 3 == 0 ? 1.35f : v % 3 == 1 ? 0.85f : 1.0f,
-                      v % 3 == 0 ? 0.75f : v % 3 == 1 ? 1.45f : 1.0f };
+                      v % 3 == 0 ? 0.75f : v % 3 == 1 ? 1.45f : 1.0f, stand::Shrub(v) };
         for (int l = 0; l < kVegLods; ++l) build_bush(a.lods[l], p, l, lo, tiny, hi);
         finish(a); out.push_back(std::move(a));
     }
@@ -903,9 +906,10 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         bush_skip[a] = 0;
         if (excluded(x, z) || road_d(x, z) < road_clear + 1.5f) return false;
         float scale = 0.6f + 0.9f * u();
-        if (!pb) scale *= stand::patch(x, z, f).bush_scale();
+        const auto patch = stand::patch(x, z, pb ? 0.f : f);
+        scale *= patch.bush_scale();
         const auto& pool = by_species[2];
-        int ai = pool[size_t(u() * float(pool.size())) % pool.size()];
+        int ai = pool[stand::shrub_index(patch, x, z, h - P.water_level, u(), int(pool.size()))];
         if (in_rock(x, z, 0.35f)) return false;       // (its stem would stand inside a boulder)
         vi = VegInstance{};
         vi.pos_scale = glm::vec4(x, h, z, scale);

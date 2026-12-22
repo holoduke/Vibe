@@ -82,10 +82,11 @@ struct Builder {
         }
         const uint32_t top=point(base+vec3(0,scale.y,0),{0,1,0},part,0.5f,1);
         for (uint32_t i=top-sides-1;i<top-1;++i) indices.insert(indices.end(),{i,i+1,top});
-        if (part==47 || lod==2) return;
-        const uint32_t gill=point(base-vec3(0,scale.y*0.28f,0),{0,-1,0},44,0.5f,0);
+        if (part==47 || (lod==2 && part!=50)) return;
+        const int underside=part==50 ? 50 : 44;
+        const uint32_t gill=point(base-vec3(0,scale.y*(part==50 ? .82f : .28f),0),{0,-1,0},underside,0.5f,0);
         for (int i=0;i<=sides;++i) {
-            point(vertices[rim+i].position,{0,-1,0},44,float(i)/sides,1);
+            point(vertices[rim+i].position,{0,-1,0},underside,float(i)/sides,1);
             const uint32_t t=gill+i;
             if (i) indices.insert(indices.end(),{gill,t+1,t});
         }
@@ -115,10 +116,62 @@ struct Builder {
         }
     }
 
+    // A folded blade with a raised ridge. Sorrel has notched, heart-shaped
+    // leaflets. The single wintergreen leaves have an oval outline instead.
+    void blade(vec3 origin, float az, float len, float spread, float rise, int part, bool notch) {
+        const vec3 dir(std::cos(az),0,std::sin(az)), up(0,1,0), side=glm::cross(up,dir);
+        const int rows=lod==0 ? 4 : 2;
+        for (int j=0;j<=rows;++j) {
+            const float t=float(j)/rows;
+            const float width=spread*(.045f+std::sin(3.141593f*t)*(notch ? .52f+.8f*t : 1.f));
+            for (int k=-1;k<=1;++k) {
+                float reach=t;
+                if (notch && j==rows) reach=k==0 ? .79f : .94f;
+                const float w=notch && j==rows ? spread*.44f : width;
+                const vec3 p=origin+dir*(len*reach)+side*(k*w)+up*(rise*t+.32f*w*std::abs(k));
+                point(p,up-side*(.32f*k)-dir*(rise/len),part,.5f+.5f*k,t);
+            }
+            if (j) {
+                const uint32_t row=uint32_t(vertices.size())-3;
+                strip(row,row-3,2);
+            }
+        }
+    }
+
+    void colony(bool berry) {
+        const int stems=lod==0 ? 8 : lod==1 ? 6 : 4;
+        for (int i=0;i<stems;++i) {
+            const float a=2.399963f*i, r=.086f*std::sqrt(float(i));
+            const vec3 radial(std::cos(a),0,std::sin(a));
+            const vec3 base=radial*r-vec3(0,.026f,0);
+            const vec3 top=base+radial*.036f+vec3(0,.143f+.021f*((i*3)%4),0);
+            branch({{base,.005f},{top,.003f}},lod==0 ? 4 : 3,0,48);
+            for (int j=0;j<3;++j) {
+                const float angle=a+tau*j/3.f;
+                const vec3 node=berry ? glm::mix(base,top,1.f-.155f*j) : top;
+                blade(node,angle,berry ? .101f : .078f,berry ? .036f : .046f,
+                      .009f+.012f*((i+j)%3),48,!berry);
+            }
+            if (i%3==2) continue;
+            if (berry) {
+                const vec3 c=top+vec3(0,.008f,0);
+                dome(c,{.024f,.024f,.024f},50,lod==0 ? 8 : 5,a);
+                if (lod==0) dome(top+radial*.031f,{.019f,.019f,.019f},50,7,a+1.f);
+            } else {
+                const vec3 bloom=top+vec3(.012f,.056f,.008f);
+                branch({{top,.003f},{bloom,.002f}},3,0,48);
+                for (int j=0;j<5;++j)
+                    blade(bloom,a+tau*j/5.f,.027f,.0125f,.014f,49,false);
+            }
+        }
+    }
+
     void make(int kind) {
         const int n=lod==0 ? 16 : lod==1 ? 9 : 6;
         const int twig=lod==0 ? 7 : 4;
-        if (kind==0) {
+        if (kind==5 || kind==6) {
+            colony(kind==6);
+        } else if (kind==0) {
             branch({{{-1.08f,0.083f,0},0.155f},{{-0.42f,0.11f,-0.05f},0.162f},
                     {{0.48f,0.084f,0.04f},0.127f},{{1.03f,0.055f,0},0.103f}},n,0.108f);
             branch({{{-0.41f,0.15f,-0.05f},0.072f},{{-0.32f,0.34f,-0.22f},0.043f},
