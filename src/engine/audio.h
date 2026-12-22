@@ -37,7 +37,7 @@ enum class ClipID : uint16_t {
     Siren,      // a police siren: wail and yelp, 16 s that loop (assets/sounds/siren_police.wav, synthesised: engine/siren_synth.h)
     GlassCrack1, GlassCrack2,   // a bolt through a pane (assets/sounds/glass_crack_*.wav, synthesised: engine/glass_synth.h)
     GlassShatter,               // a pane coming down (assets/sounds/glass_shatter.wav, synthesised: engine/glass_synth.h)
-    River,                      // running water, 8 s that loop (assets/sounds/river_loop.wav, synthesised: engine/river_synth.h)
+    River,                      // running water, 16 s that loop (assets/sounds/river_loop.wav, synthesised: engine/river_synth.h)
     TyreSqueal,                 // tyres sliding on asphalt, 6 s that loop (assets/sounds/tyre_squeal.wav, synthesised: engine/tyre_synth.h)
     CarCrash1, CarCrash2, CarCrash3,   // a car striking something hard (assets/sounds/car_crash_*.wav, synthesised: engine/crash_synth.h)
     CarKnock1, CarKnock2,              // ... a bump (car_knock_*.wav)

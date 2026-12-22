@@ -6,6 +6,7 @@
 
 namespace vibe {
 double party_beats();                                    // the club's beat now (partyplay::clip)
+bool party_indoors();                                    // the eye is inside the building, on any floor: sound_env.cpp
 bool party_crowd();                                      // the eye is among a crowd there: npc_world.cpp shows more bodies
 void party_frighten(glm::vec3 at);                       // a shot: whoever of its people is near makes for the doors
 void party_lights_add_all(glm::vec3 eye, float night);   // render/lights.cpp, each frame

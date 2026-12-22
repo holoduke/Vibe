@@ -1,9 +1,11 @@
 #pragma once
-// Running water, made here: no recording. Eight seconds that loop - a bed of broadband rush
-// (noise through a gentle band-pass, its loudness wandering slowly as the water's surface
-// does) and the babble on top: small bubbles closing, each a short sine that rises as it rings
-// down (a bubble's own note, 500 - 2500 Hz), forty or so a second at random. The loop's last
-// half second is cross-faded into its start, so played end to end there is no seam.
+// Running water, made here: no recording. Sixteen seconds that loop. Three bands of noise - the body (120 - 500 Hz), the
+// rush (400 - 1700 Hz) and the hiss (2.5 - 6 kHz) - each swelling and sinking on its own random walk, as eddies do; and
+// the babble: some 700 bubbles a second, each a click that rings for only four or five of its own periods.
+// (2026-12-22, the owner: "weird bleeps". It was 42 bubbles a second, each a rising tone of up to 0.12 s, 40 periods long,
+//  far louder than the water round it - and the same ones again every 8 s. A bubble in a stream is damped within a few
+//  periods and drowned among hundreds: no single one is heard as a note. tests/test_river_sound.cpp keeps it so.)
+// The loop's last half second is cross-faded into its start, so played end to end there is no seam.
 //
 // write_wav() writes it as a 16-bit mono WAV at 44.1 kHz. water_fx.cpp (tick_river_sound) writes
 // assets/sounds/river_loop.wav the first time the river is to be heard and the file is not
@@ -18,7 +20,7 @@
 namespace vibe::river_synth {
 
 constexpr int   kRate = 44100;
-constexpr float kSeconds = 8.0f;
+constexpr float kSeconds = 16.0f;
 constexpr float kFade = 0.5f;
 
 inline std::vector<int16_t> make() {
@@ -26,36 +28,38 @@ inline std::vector<int16_t> make() {
     std::vector<float> s(static_cast<size_t>(nt), 0.0f);
     uint32_t rng = 0x9E3779B9u;
     auto rnd = [&]() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng >> 8) / 16777216.0f; };
-    // The rush: white noise, high-passed at ~120 Hz and low-passed at ~1.8 kHz (one pole each),
-    // its level wandering with two slow sines and a little noise.
-    float lp = 0.0f, hp_in = 0.0f, hp = 0.0f, lp2 = 0.0f;
-    const float a_lp = 1.0f - std::exp(-6.2831853f * 1800.0f / float(kRate));
-    const float a_lp2 = 1.0f - std::exp(-6.2831853f * 900.0f / float(kRate));
-    const float a_hp = std::exp(-6.2831853f * 120.0f / float(kRate));
-    for (int i = 0; i < nt; ++i) {
-        const float t = float(i) / float(kRate);
-        const float w = rnd() * 2.0f - 1.0f;
-        lp += a_lp * (w - lp);
-        lp2 += a_lp2 * (lp - lp2);
-        hp = a_hp * (hp + lp2 - hp_in); hp_in = lp2;
-        const float lvl = 0.75f + 0.15f * std::sin(t * 1.7f) + 0.10f * std::sin(t * 4.3f + 1.0f);
-        s[size_t(i)] = hp * 2.2f * lvl;
+    const float sr = float(kRate);
+    // The noise bands: two one-pole low-passes and a high-pass each; the level a random walk eased toward a new aim.
+    struct BandN { float lo, hi, gain, every, depth; };
+    const BandN bands[3] = { { 120.0f, 500.0f, 3.0f, 1.3f, 0.45f }, { 400.0f, 1700.0f, 1.7f, 0.45f, 0.55f }, { 2500.0f, 6000.0f, 0.55f, 0.22f, 0.65f } };
+    for (const BandN& B : bands) {
+        const float al = 1.0f - std::exp(-6.2831853f * B.hi / sr), ah = 1.0f - std::exp(-6.2831853f * B.lo / sr);
+        float l1 = 0.0f, l2 = 0.0f, h1 = 0.0f, lvl = 0.5f, aim = 0.5f;
+        int left = 0;
+        for (int i = 0; i < nt; ++i) {
+            if (--left <= 0) { aim = rnd(); left = int(B.every * (0.5f + rnd()) * sr); }
+            lvl += (aim - lvl) * (3.0f / (B.every * sr));
+            l1 += al * (rnd() * 2.0f - 1.0f - l1); l2 += al * (l1 - l2); h1 += ah * (l2 - h1);
+            s[size_t(i)] += (l2 - h1) * B.gain * (1.0f - B.depth + B.depth * lvl);
+        }
     }
-    // The babble: bubbles.
-    const int nb = int(kSeconds * 42.0f);
-    for (int b = 0; b < nb; ++b) {
-        const int at = int(rnd() * float(n));
-        const float f0 = 500.0f * std::pow(5.0f, rnd());              // 500 .. 2500 Hz
-        const float amp = 0.05f + 0.22f * rnd() * rnd();
-        const float dur = 0.012f + 0.03f * rnd();                       // rings down in tens of ms
-        const int len = int(dur * 3.0f * float(kRate));
-        double ph = 0.0;
+    // The babble: bubbles in flurries (where the water folds over a stone), small ones by far the most.
+    const int nb = int((kSeconds + kFade) * 700.0f);
+    float flurry = 0.5f, flurry_to = 0.5f;
+    int at = 0;
+    for (int b = 0; b < nb && at < nt; ++b) {
+        if (b % 90 == 0) flurry_to = rnd();
+        flurry += (flurry_to - flurry) * 0.03f;
+        at += int(-std::log((std::max)(rnd(), 1e-6f)) * sr / 700.0f);
+        const float f0 = 380.0f * std::pow(9.0f, rnd());               // 380 .. 3400 Hz
+        const float r = rnd();
+        const float amp = (0.02f + 0.11f * r * r * r) * (0.35f + 0.65f * flurry) * std::pow(f0 / 380.0f, -0.25f);
+        const float dur = (1.1f + 0.7f * rnd()) / f0;                  // (to 1/e in one to two periods)
+        const int len = int(dur * 5.0f * sr);
+        const float ph0 = 6.2831853f * rnd();
         for (int i = 0; i < len && at + i < nt; ++i) {
-            const float tt = float(i) / float(kRate);
-            const float f = f0 * (1.0f + 1.6f * tt / dur * 0.25f);        // (the note rises as the bubble closes)
-            ph += 6.283185307179586 * double(f) / double(kRate);
-            const float env = std::exp(-tt / dur) * (std::min)(1.0f, tt / 0.0015f);
-            s[size_t(at + i)] += amp * env * float(std::sin(ph));
+            const float tt = float(i) / sr;
+            s[size_t(at + i)] += amp * std::exp(-tt / dur) * (std::min)(1.0f, tt * f0 * 3.0f) * std::sin(ph0 + 6.2831853f * f0 * tt * (1.0f + 0.12f * tt / dur));
         }
     }
     // The seam: the tail beyond kSeconds faded into the start.

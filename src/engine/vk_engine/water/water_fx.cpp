@@ -937,7 +937,7 @@ void VulkanEngine::tick_river_sound(float dt) {
         const bool made = !std::filesystem::exists(path, ec) && river_synth::write_wav(path);
         g_rs.clip = std::filesystem::exists(path, ec) ? 1 : -1;
         if (g_rs.clip > 0) audio_->load_clip(ClipID::River, path);
-        log::infof("[river] its sound: %s%s", g_rs.clip > 0 ? path : "could not be written - none", made ? " (made now: 8 s, engine/river_synth.h)" : "");
+        log::infof("[river] its sound: %s%s", g_rs.clip > 0 ? path : "could not be written - none", made ? " (made now: 16 s, engine/river_synth.h)" : "");
     }
     if (g_rs.clip <= 0) return;
     if (!g_rs.src) { g_rs.src = world_sound_->source_start(ClipID::River, shape, true, 0.0f); g_rs.pos = best_p; }

@@ -40,6 +40,7 @@ struct VulkanEngine::SoundEnvState {
     // WHAT IS BETWEEN (sound_occlusion.h; sound_env.cpp sound_occlusion): the listener's enclosure ...
     glm::vec2 room_lo{0.0f}, room_hi{0.0f};   // the room's roof in plan (room or roof: true)
     bool      roof = false;                   // a roof over the ear (a room, or a hall too wide for the room test, or a canopy)
+    bool      hall = false;                   // ... a roof with walls on nearly every side within 45 m: a wide floor indoors, not a canopy
     float     cabin_open = 0.0f;              // the cabin's openings: 0 shut .. 1 every door and window open (or gone)
     // ... and the listener's own vehicle (the car driven, in any view): its sources are in the cabin with
     // the listener (never enclosure-muffled), its body never between. Its bounds in its own frame (+0.15 m).

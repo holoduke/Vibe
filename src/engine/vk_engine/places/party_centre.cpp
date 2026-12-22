@@ -176,10 +176,20 @@ void club_smoke(Centre& P, float dt) {
     sv.car = mid; sv.focus = sv.focus_outer = sv.focus_field = mid + glm::vec3(0.0f, 1.3f, 0.0f); sv.floor_y = sv.floor_d = mid.y; sv.floor_n = glm::vec3(0.0f, 1.0f, 0.0f);
     static float amount = 0.0f; amount += (P.now.smoke * P.show - amount) * (1.0f - std::exp(-2.0f * dt));
     for (size_t i = 0; i < P.rig.fogs.size() && i < 4; ++i) {
-        const float puff = 0.65f + 0.35f * float(std::sin(P.t * 1.7 + 2.4 * double(i)));       // (a machine breathes)
-        smokevol::Source q; q.kind = smokevol::KEngine; q.radius = 0.20f; q.centre = q.patch = P.at + P.rig.fogs[i].at + P.rig.fogs[i].dir * 0.25f;
-        const float sweep = 0.55f * float(std::sin(P.t * 0.5 + 3.1 * double(i))), c = std::cos(sweep), s = std::sin(sweep); const glm::vec3 f = P.rig.fogs[i].dir;      // (and turns, over the whole floor)
-        q.throw_vel = glm::vec3(f.x * c - f.z * s, f.y, f.x * s + f.z * c) * (4.0f + 6.0f * amount * puff); q.smoke = (0.08f + 0.62f * amount) * puff; q.soot = 0.0f; q.heat = 0.05f; sv.src.push_back(q);
+        // (2026-12-22, the owner: "should really blow the smoke forwards". One lump thrown at 4 - 10 m/s stopped within a metre of the
+        //  nozzle and hung there, turning half round with a wide sweep. A machine shoots: 1.6 s of blast every 5 s, straight out over
+        //  the floor with a slight turn; the jet is held up over its first two metres by three sources in line, the smoke of one.)
+        const double cyc = std::fmod(P.t + 2.5 * double(i), 5.0);
+        const float blast = float(glm::smoothstep(0.0, 0.15, cyc) * (1.0 - glm::smoothstep(1.3, 1.9, cyc)));
+        const float puff = 0.18f + 0.82f * blast;
+        const float sweep = 0.16f * float(std::sin(P.t * 0.5 + 3.1 * double(i))), c = std::cos(sweep), s = std::sin(sweep);
+        const glm::vec3 f = P.rig.fogs[i].dir, way = glm::normalize(glm::vec3(f.x * c - f.z * s, 0.4f * f.y, f.x * s + f.z * c));
+        for (int k = 0; k < 3; ++k) {
+            smokevol::Source q; q.kind = smokevol::KEngine; q.radius = 0.20f + 0.06f * float(k);
+            q.centre = q.patch = P.at + P.rig.fogs[i].at + way * (0.25f + 0.75f * float(k));
+            q.throw_vel = way * ((5.0f + 13.0f * blast) * (0.6f + 0.4f * amount) * (1.0f - 0.12f * float(k)));
+            q.smoke = (0.05f + 0.45f * amount) * puff * (k == 0 ? 0.6f : 0.2f); q.soot = 0.0f; q.heat = 0.0f; sv.src.push_back(q);
+        }
     }
     sv.wheels = int(sv.src.size());
     auto& R = sv.room; R.n = 0;
@@ -192,6 +202,7 @@ void club_smoke(Centre& P, float dt) {
 }  // namespace
 
 double party_beats() { return S().beats; }
+bool party_indoors() { const Centre& P = S(); return P.there && P.indoors; }
 bool party_crowd() { const Centre& P = S(); return P.there && (P.eye == Zone::Club || (P.eye == Zone::Top && P.indoors)); }
 void party_frighten(glm::vec3 at) {
     Centre& P = S();

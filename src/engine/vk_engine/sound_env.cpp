@@ -38,6 +38,7 @@
 #include "engine/globe.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/state/environment.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/car_damage.h"
@@ -147,19 +148,19 @@ bool inside(glm::vec3 p, const collision::AABB& b) {
 // height - a box of the level (a wall, a glass pane: room_boxes, walls) or anything else with a
 // collider (a mesh building's walls, a site's): a physics ray that meets more than the ground.
 template <class Env, class Ground>      // (Env: VulkanEngine::SoundEnvState - its name is the engine's own)
-int closed_sides(glm::vec3 p, const Env& E, const PhysicsWorld* ph, Ground ground) {
+int closed_sides(glm::vec3 p, const Env& E, const PhysicsWorld* ph, Ground ground, float reach = 15.0f) {
     int sides = 0;
     for (int k = 0; k < 8; ++k) {
         const float a = float(k) * 0.78539816f;
         const glm::vec3 dir(std::cos(a), 0.0f, std::sin(a));
-        const glm::vec3 to = p + dir * 15.0f;
+        const glm::vec3 to = p + dir * reach;
         bool shut = false;
         for (const auto* list : { &E.room_boxes, &E.walls }) {
             for (const collision::AABB& w : *list) if (!inside(p, w) && segment_box(p, to, w) >= 0.0f) { shut = true; break; }
             if (shut) break;
         }
         if (!shut && ph) {
-            const PhysicsWorld::RayHit h = ph->raycast(p, dir, 15.0f);
+            const PhysicsWorld::RayHit h = ph->raycast(p, dir, reach);
             shut = h.hit && h.distance > 0.2f && h.position.y > ground(h.position.x, h.position.z) + 0.6f;
         }
         if (shut) ++sides;
@@ -522,8 +523,15 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         // round the driver, heard through the cabin also when the camera is behind the car; what has a place in
         // the world is heard from the camera)
         const bool driver = jeep_ && jeep_->driving;
-        const bool inside_now = cabin || driver || E.room;
-        float in_gain = inside_now ? 0.25f : 1.0f, in_hz = inside_now ? 1200.0f : 14000.0f;
+        // (2026-12-22, the owner: "in the club you hear crickets". A hall's walls stand further than the 15 m a room is told by, so in
+        //  the middle of a wide floor the night outside came in as if there were no roof. Now: a roof with walls on nearly every side
+        //  within 45 m is indoors too, and the party centre says so itself. Under the ground nothing of the outside is heard, and
+        //  through walls no cricket: 4 kHz does not get through them.)
+        const bool hall = !E.room && E.roof && !cabin && !driver && E.hall;
+        const bool building = E.room || hall || party_indoors();
+        const bool inside_now = cabin || driver || building;
+        const float buried = cabin || driver ? 0.0f : glm::smoothstep(0.8f, 2.0f, sample_terrain_height(ear.x, ear.z) - ear.y) * (building ? 1.0f : 0.0f);
+        float in_gain = inside_now ? 0.25f * (1.0f - buried) : 1.0f, in_hz = inside_now ? 1200.0f : 14000.0f;
         if ((cabin || driver) && !E.occl_off) {         // (in a car: the cabin's own rule, as for every other source outside - the open jeep lets most of it in)
             const sound_occl::Result r = sound_occl::outside_at_ear_in_cabin(E.cabin_open);
             in_gain = r.gain; in_hz = (std::min)(r.cutoff_hz, 14000.0f);
@@ -588,7 +596,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         // crickets
         const float warm = std::clamp(season_w_[1] + 0.4f * season_w_[2] + 0.3f * season_w_[0], 0.0f, 1.0f);
         const float dusk = 1.0f - sound_space::smooth01((elev + 4.0f) / 12.0f);
-        const float cricket = wildlife * warm * dusk * std::clamp(1.0f - 3.0f * rain, 0.0f, 1.0f) * (1.0f - snow) * (1.0f - 0.6f * A.wood) * (1.0f - high) * (A.at_sea ? 0.0f : 1.0f) * (wind01 < 0.7f ? 1.0f : 0.0f);
+        const float cricket = (building ? 0.0f : 1.0f) * wildlife * warm * dusk * std::clamp(1.0f - 3.0f * rain, 0.0f, 1.0f) * (1.0f - snow) * (1.0f - 0.6f * A.wood) * (1.0f - high) * (A.at_sea ? 0.0f : 1.0f) * (wind01 < 0.7f ? 1.0f : 0.0f);
         if (!A.cricket_snd && cricket > 0.03f) {
             if (!A.crickets) A.crickets = std::make_unique<CricketSynth>();
             A.cricket_snd = world_sound_->stream_start("crickets", cricket_read, A.crickets.get(), CricketSynth::kRate, sound_space::Shape{ 6.0f, 14000.0f });
@@ -827,6 +835,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
     // (a room: walls on most sides - the level's boxes, or a mesh building's walls the physics rays meet)
     const bool room = roof && (sides >= 5 || closed_sides(ear, E, physics_.get(), [this](float x, float z) { return sample_terrain_height(x, z); }) >= 5);
     E.room = room; E.roof = roof;
+    E.hall = roof && !room && closed_sides(ear, E, physics_.get(), [this](float x, float z) { return sample_terrain_height(x, z); }, 45.0f) >= 7;
 
     // The stone bridge over the ear.
     float bridge = 0.0f;

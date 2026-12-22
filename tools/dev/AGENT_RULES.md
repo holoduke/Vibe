@@ -73,6 +73,9 @@ The `VIBE_*` hooks are listed in `docs/HOOKS.md` (`perl tools/dev/hooks.pl` writ
   (docs/ARCHITECTURE.md "First start: shaders compile while you play").
   `VIBE_SHOT_NO_HUD=1` hides the HUD. Prefix your cfg/shot names with your agent's short name.
   Look at your pictures from CLOSE BY too (ground relief and many defects only show within 10-20 m).
+- THE TESTS IN PARTS SIDE BY SIDE (2026-12-22): `bash tools/dev/test.sh <build> water,sway` (a few seconds) or without tags
+  the whole quick set (2600 tests, 45 s). It takes no lock: start it in the same step as your game check, never after it.
+  `run.sh` says who it queues behind and where its time went.
 - Unit tests BY CATEGORY (owner, 2026-12-04: "don't run all tests and benchmarks with every change"):
   while you work on one subject run only its categories before a commit:
   `bash tools/dev/bld.sh <name> --tests=smoke` or `--tests=car_damage,crash` (Catch2 tags; `anim` = the
