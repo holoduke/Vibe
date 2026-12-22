@@ -215,13 +215,14 @@ inline float occupant_char(float previous, float cabin, float dt) {
     return std::min(1.f, previous + std::clamp(cabin,0.f,1.f) * std::max(dt,0.f) / 7.f);
 }
 inline constexpr uint32_t cabin_seed(uint32_t key) { return key ^ 0x89ec315bu; }
-constexpr float kTankBurnRate = .025f;
+constexpr float kFuelIgnition = .60f;
+constexpr float kTankBurnRate = .025f;   // 16 seconds from ignition to the blast
 inline FireSources fuel_sources(float burn, bool exploded, float since_blast) {
     FireSources s;
     if (exploded) {
         s.cabin = 1.f - smooth(40.f, 60.f, since_blast);
-    } else if (burn >= .6f) {
-        s.flame = .30f + .70f * smooth(.6f, .9f, burn);
+    } else if (burn >= kFuelIgnition) {
+        s.flame = .30f + .70f * smooth(kFuelIgnition, .9f, burn);
     }
     return s;
 }

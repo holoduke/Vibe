@@ -4,7 +4,7 @@
 // The part that is plain logic - no engine types, tests/test_beach.cpp [beach]:
 //
 //   THE PROGRAMME   which track plays at which hour of the game's clock (slot_at): by day the lounge track,
-//                   quiet; from a quarter to seven the DJ's set - sunset, tropical, funk, house - louder; the
+//                   quiet; from a quarter to seven the DJ's set - sunset, tropical, funk, minimal techno - louder; the
 //                   last hour slow; off when the bar closes. Everybody's game has the same clock (LAN), so
 //                   everybody has the same track; WHERE in the track is the session's clock modulo the loop
 //                   (loop_pos) - the same sample on every machine, and the beat with it.
@@ -20,8 +20,7 @@
 //                   from the beat and the person's number; the engine feeds it to the animator's existing
 //                   inputs (npc_world.cpp), no clip.
 // The game side: vk_engine/places/beach_music.cpp (the sound), places/beach.cpp (the rig, lights, effects),
-// npc/beach_day.h + npc_people.cpp (who comes and what they do). The tracks: tools/music/make_party_music.py ->
-// assets/music/*.ogg + beach_party.txt.
+// npc/beach_day.h + npc_people.cpp (who comes and what they do). The tracks are listed in assets/music/beach_party.txt.
 #include "engine/fire_light.h"
 #include <algorithm>
 #include <cmath>

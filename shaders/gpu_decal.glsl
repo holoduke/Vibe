@@ -26,7 +26,12 @@ const uint kGdcAlbedo = 1u, kGdcNormal = 2u, kGdcRough = 4u, kGdcWet = 8u,
 
 const uint kGdMaxVis   = 1024u;     // visible decals a frame (32 words of bits a tile)
 const uint kGdTile     = 16u;       // pixels a tile side
-const uint kGdMaxTiles = 8192u;     // tiles a frame that can take decals (the result buffer's room)
+const uint kGdMaxTiles = 8192u;     // result slots shared by each batch
+const uint kGdBatches  = 5u;        // covers the screen mask (256 x 160 tiles)
+struct GdBatch {
+    uvec4 apply_args;               // VkDispatchIndirectCommand, one group per listed tile
+    uvec4 draw_args;                // VkDrawIndirectCommand, one quad per listed tile
+};
 
 layout(std430, set = 0, binding = 0) readonly buffer GdStore { GpuDecal decals[]; } gd_store;
 
@@ -34,21 +39,24 @@ layout(std430, set = 0, binding = 0) readonly buffer GdStore { GpuDecal decals[]
 layout(std430, set = 0, binding = 1) GD_RW buffer GdCtl {
     uint  vis_count;            // decals that passed the cull (may exceed kGdMaxVis)
     uint  tile_count;           // tiles that got a decal (may exceed kGdMaxTiles)
-    uint  tested, pad0;
+    uint  tested, maxRecessUm;  // peak inward shift along the view ray for the optional decal log
     uvec4 bin_args;             // VkDispatchIndirectCommand: a group per visible decal (x <= kGdMaxVis)
-    uvec4 apply_args;           // VkDispatchIndirectCommand: a group per listed tile
-    uvec4 draw_args;            // VkDrawIndirectCommand: 6 vertices, an instance per listed tile
+    GdBatch batch[kGdBatches];
     uint  vis[kGdMaxVis];       // store slots of the visible decals
     uvec2 rect[kGdMaxVis];      // their tile rectangles: (x0 | y0 << 16, x1 | y1 << 16)
-    uint  tiles[kGdMaxTiles];   // listed tiles (ty * tiles_x + tx)
+    uint  tiles[];              // one possible entry per screen tile (ty * tiles_x + tx)
 } gd_ctl;
 
 // Per tile of the screen: [0, ntiles) a flag word (listed already), then 32 words of bits a tile.
 layout(std430, set = 0, binding = 2) GD_RW buffer GdMask { uint w[]; } gd_mask;
 
 // The apply pass's result per listed tile: 256 pixels (g0 sRGB bytes, g1 10:10:10:2, scene colour
-// as halves), then per tile 8 words of bits: which pixels changed.
-layout(std430, set = 0, binding = 3) GD_RW buffer GdOut { uvec4 px[kGdMaxTiles * 256u]; uint bits[]; } gd_out;
+// as halves), eight mask words and the displaced depth when a nearby impact needs it.
+layout(std430, set = 0, binding = 3) GD_RW buffer GdOut {
+    uvec4 px[kGdMaxTiles * 256u];
+    uint bits[kGdMaxTiles * 8u];
+    float depth[];
+} gd_out;
 
 layout(push_constant) uniform GdPC {
     mat4 vp;
@@ -57,7 +65,12 @@ layout(push_constant) uniform GdPC {
     vec4 eye;           // xyz eye, w now (s)
     vec4 screen;        // x width, y height, z tiles across, w tiles down
     vec4 params;        // x slots to test, y max distance (m), z pixels a metre covers at 1 m, w the smallest size (px)
-    uvec4 ring;         // x first ring slot, y ring size, z the ring's oldest slot (the next written), w 1 = the ring has wrapped
+    uvec4 ring;         // x first ring slot, y ring size, z oldest slot, w bits: 1 wrapped, 2 depth attachment, 4 log relief
 } pc;
+
+// Only the tile list spans batches. GdOut indices always start at zero.
+uint gd_tile(uint slot) {
+    return gd_ctl.tiles[(pc.ring.w >> 8u) * kGdMaxTiles + slot];
+}
 
 #endif

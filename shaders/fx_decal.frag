@@ -4,6 +4,7 @@
 // Fallback for non-deferred rendering and moving props when the GPU store is disabled.
 // Match the same local coordinates and material response as the tiled pass.
 #include "decal_looks.glsl"
+#include "bullet_mark.glsl"
 
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec3 vTint;
@@ -44,7 +45,8 @@ void main() {
     vec3  d = P - C;
     float h = dot(d, N);
     if (abs(h) > pc.grass_params.y) discard;
-    vec2  q = vec2(dot(d, X)/pc.grass_params.z, dot(d, Z)/R);
+    float along = dot(d,X) - h * pc.grass_params.w / pc.grass_params.y;
+    vec2  q = vec2(along/pc.grass_params.z, dot(d,Z)/R);
     float r = length(q);
     if (r >= 1.0) discard;
 
@@ -63,7 +65,16 @@ void main() {
     facing *= 1.0 - smoothstep(0.6, 1.0, abs(h) / pc.grass_params.y);
     if (facing <= 0.002) discard;
 
-    GdLook mark = gd_look(mat, true, vec3(q.x,h/pc.grass_params.y,q.y),d,X,N,Z,life*facing,seed,1.,vec3(.2),N,.8,.3);
+    GdLook mark;
+    if (mat >= bmFirst) {
+        vec3 eye = scene.camera_pos.xyz - P;
+        float shift;
+        mark = bullet_surface(mat-bmFirst,q,seed,life*facing,vec3(.2),N,
+                              X*pc.grass_params.z,N,Z*R,normalize(eye),
+                              R*.5*scene.viewport.y/max(length(eye),.1),shift);
+    } else {
+        mark = gd_look(mat, true, vec3(q.x,h/pc.grass_params.y,q.y),d,X,N,Z,life*facing,seed,1.,vec3(.2),N,.8,.3);
+    }
     if (mark.a < .002) discard;
     vec3 light = scene.sky_color.rgb*.35 + scene.sun_color.rgb*scene.sun_color.a*.25;
     outColor = vec4(mark.col*light*mark.a,mark.a);

@@ -14,6 +14,16 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Signal placement](systems/roads.md#signal-placement) checks traffic lights and pedestrian posts against the road surface and slip lanes before adding their models and collision boxes.
+
+- 2026-12-22. [Gunfire and vehicle fires](systems/places.md#gunfire-and-vehicle-fires) separate local damage, engine failure and ignition. Continued gunfire leaves the fire timer intact.
+
+- 2026-12-22. [Building wall hits](systems/gameplay.md#bullet-impacts) check for walls between the eye and the first projectile position. Marks follow the shot onto raised cladding.
+
+- 2026-12-22. [Bullet impacts](systems/gameplay.md#bullet-impacts) now displace the rendered depth of the bore and raised rim on nearby surfaces. The material and view angle determine how much of the interior is visible.
+
+- 2026-12-22. [The Tideline night set](systems/places.md#the-tideline-night-set) plays After Current at 128 BPM from 21:45 to 22:54. The music tools preserve the imported recording.
+
 - 2026-12-22. [Enhanced shrub rendering](systems/forest-micromaps.md#enhanced-shrub-rendering) covers branch detail, bark, motion and ray masks for woodland and riverside shrubs.
 - 2026-12-22. [Woodland undergrowth](systems/forest-micromaps.md#woodland-undergrowth) covers shrub thickets, new tree shapes, flowering sorrel and wintergreen.
 - 2026-12-22. [Woodland variation](systems/forest-micromaps.md#woodland-variation) covers local species mixes, canopy gaps and shrub height in both forest renderers.

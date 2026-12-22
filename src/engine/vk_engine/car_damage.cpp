@@ -1695,7 +1695,7 @@ float VulkanEngine::car_engine_health(const JeepState& J) const {
     const auto damage=car_engine::assess(B->pos,C.st.cage.pos,J.tune.rear_engine,C.running_gear);
     C.exhaust_leak=glm::smoothstep(.10f,.52f,damage.exhaust);
     float h=car_engine::health(damage.bay,damage.shell);
-    h = std::min(h, C.st.exploded ? 0.0f : 1.0f - 0.95f * C.st.burn);      // (laser shots heat the bay or the tank: car_shot.cpp)
+    h = std::min(h, C.st.fuel_health_limit());
     // (never better again: the simulated cage springs back a little after a blow - an engine does not mend)
     C.engine = std::min(C.engine, std::clamp(h, 0.0f, 1.0f));
     if (g_log()) log::infof("[car damage] %s: the engine bay crushed %.2f m (%.2f m at most anywhere): engine at %.0f %%", J.dir.c_str(), double(damage.bay), double(damage.shell), double(100.0f * C.engine));

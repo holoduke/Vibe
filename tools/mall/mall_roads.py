@@ -376,7 +376,7 @@ def roads_outside():
     collide((X - 0.7, Y - 0.2, Z - 0.3), (X + 0.7, Y + 0.2, Z + 3.4))
     keep_right_post(ring[1][4])                          # keep right of it: a post with a blue band at its nose
     for (s, o) in MAIN_TREES: plant_at(main, s, o)
-    junction_poles(hw, main, 'main', 8.4, 1.4, POLE_VERGE, near=True)
+    junction_poles(hw, main, 'main', 8.4, 1.4, 6.5, near=True, near_verge=6.7)
     totem(main, TOTEM_MAIN[0], TOTEM_MAIN[1], hw)
     crossroads(main, hw, depot, rc)
     # direction boards on the highway's verges, 70 m before the crossroads either way, for who comes along it
@@ -394,7 +394,9 @@ def roads_outside():
     junction_set(west, 'west', 3.5, (0.6, 17.0), (0.6, L), (10.5, 13.5), 14.9, lamps_l=(30.0, 70.0, 110.0, 150.0, 190.0), d0_r=wc, d0_l=wc)
     for (s, o) in WEST_TREES: plant_at(west, s, o)
     C = Road('course', (960.0, 1480.0, 1420.0, 1640.0))
-    junction_poles(C, west, 'west', 6.0, 1.0, 5.95, near=True, near_verge=POLE_VERGE)
+    # The eastbound slip lane reaches 8.3 m. Put the mast behind the
+    # 8.8 m kerb and set both corner posts back from the ramp's edge.
+    junction_poles(C, west, 'west', 5.15, 5.55, 5.95, near=True, near_verge=9.35)
     # (5.95 m: the coast road's far verge is 45 cm of ground - the deck of the ramp from the south highway, interchange/r4, runs
     #  8.8 m north of the centre line and 5.6 m over the road; a pole further out would stand in it)
     totem(west, TOTEM_WEST[0], TOTEM_WEST[1], C)
@@ -513,12 +515,6 @@ def gate_portal(road, s):
         for sd in (1, -1):
             nn = (u[0] * sd, u[1] * sd)
             brand_quad('brand', (X + nn[0] * 0.185, Y + nn[1] * 0.185, Z + 5.1), nn, 5.6, 1.4, MB.WORD['kestrel_court'])
-
-
-POLE_VERGE = 5.6                             # a way's own signal pole: this far from the public road's centre line. The lane's middle is
-                                             # at 1.9 m and the mast arm reaches 3.75 m (tools/signal/make_signal.py): from 5.6 m its
-                                             # heads hang over the lane (2026-12-11, agent "roadfix": at 9.0 m they hung 7 m right of it,
-                                             # over the verge). 10 cm clear of the asphalt's edge (5.5 m).
 
 
 def junction_poles(pub, road, name, c_off, s_corner, far_verge, depot=False, far=True, near=False, near_verge=None):

@@ -212,6 +212,7 @@ struct State {
     uint8_t  flat = 0;
     float    burn = 0.0f;
     bool     exploded = false;
+    float fuel_health_limit() const;
     // THE CRUMPLE FIELD (2026-12-03, car_deform.h): the cabin's cell - set once from the car's numbers, kept by
     // reset() - and each wheel's alignment (0 / 1 front left / right), knocked by the blows near it
     car_deform::Cell  cell;
@@ -276,15 +277,11 @@ constexpr float kRoofCrush = 2.2f;
 // A bolt through window w: true when it broke with it (the windscreen holds a few).
 bool window_shot(State& s, int w);
 
-// A LASER SHOT (2026-12-01) at `p` (the car's frame), going `dir` (into the car). It scorches and dents the panel
-// there (a mark, no bend of the cage), loosens a piece whose hinge or latch it lands next to, blows a tyre it lands
-// on (tread or sidewall), and heats the engine bay at the power unit's end or the low fuel tank behind
-// the seats. Each shot adds kShotBay, kShotTank or kShotBody elsewhere. At a burn of 1 the car blows up -
-// every piece and window gone, two wheels off, the cage pushed out from below (`exploded`, once).
-constexpr float kShotBay = 0.09f, kShotTank = 0.12f, kShotBody = 0.012f;
-struct ShotOut { int tyre = -1; bool bay = false, tank = false, blew_up = false; uint16_t off = 0; };
-ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float toughness = 1.0f);
-// The whole car blows up now (shot() calls it at a burn of 1; a blast that reaches a burning car too).
+// A hit in the car's local frame dents the panel, loosens nearby mounts or punctures a tyre.
+// Only the engine bay and low tank can start a fuel fire. Scale is relative to a rifle round.
+struct ShotOut { int tyre = -1; bool bay = false, tank = false, ignited = false; uint16_t off = 0; };
+ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float toughness = 1.f, float scale = 1.f);
+// At the end of a fuel fire, blow the car apart once.
 uint16_t explode(State& s, const Pieces& pc);
 
 // THE PIECES LOSE HIT POINTS BY THE CAGE'S OVERLOAD (a simulated cage: cage_car.h take_overload): each

@@ -3,12 +3,10 @@
 //
 // What plays: the track of the hour (beachparty::slot_at over the clock the beach's people keep): by day the
 // lounge track (relaxed electronic jazz house, quiet, and quieter away from the bar); from a quarter to seven the
-// DJ's set - sunset, tropical, funk, house - loud; the last hour slow; nothing once the bar is closed. In the rain the stage is not played from: the lounge track stays.
-// The tracks are tools/music/make_party_music.py's (every note synthesised; assets/music/beach_party.txt names
-// them, their tempo and their loop in samples) - stereo OGG files, decoded on a worker when they are needed
-// (this track, and the next one a minute before its hour) and let go again. The day's track (2026-12-10) is a
-// generated lounge track made a seamless stereo OGG loop by tools/music/bar_day_track.py; the old mono WAV of the
-// second pass is the fallback when the index is missing.
+// DJ's set - sunset, tropical, funk, minimal techno - loud. The closing tune is slow. Rain keeps the lounge track on.
+// assets/music/beach_party.txt gives the stereo Ogg files, tempo and loop bounds, including the imported day
+// and peak DJ recordings. A worker decodes the current track and preloads the next just before its hour.
+// The old mono WAV is the fallback when the index is missing.
 //
 // How it is heard: TWO streams of the spatialiser, one from each of the stage's speakers (the file's left
 // channel from the east one, its right from the west one) - loudness by distance (full on the dance floor,

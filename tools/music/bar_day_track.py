@@ -216,9 +216,6 @@ def measure(loop, full, d, lead, n, bars, true_bpm, ogg, sim, name, title, src, 
         out.append(ln)
         if ln.startswith('# What each is, measured'): out += notes
     if not done: out.insert(3, line)
-    if out and out[0].startswith("# The beach bar's music"):
-        out[0] = ("# The beach bar's music through the day and the evening (the evening's: tools/music/make_party_music.py made every note, "
-                  "nothing recorded, nothing copied; the day's: a finished song made a loop by tools/music/bar_day_track.py).")
     with open(index, 'w', newline='\n') as fp: fp.write('\n'.join(out) + '\n')
     print('BAR index:', line)
 
