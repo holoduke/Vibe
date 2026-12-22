@@ -122,3 +122,29 @@ TEST_CASE("surf: the height is finite, none in deep water nor high up the beach"
                 if (z0 < -12.0f || z0 > 2.5f) REQUIRE(e == 0.0f);
             }
 }
+
+TEST_CASE("surf: the swash runs up the beach in lobes, not along one contour", "[water]") {
+    constexpr float b = 0.05f, W = 9.5f;
+    float lo = 1e9f, hi = 0.0f;
+    for (float z = kZ0; z < kZ0 + 120.0f; z += 0.5f) {
+        const float l = surf::lobe(glm::vec2(kX, z));
+        lo = std::min(lo, l); hi = std::max(hi, l);
+        // (neighbouring places half a metre apart never differ by a step: the edge is a curve, not teeth)
+        CHECK(std::abs(l - surf::lobe(glm::vec2(kX, z + 0.5f))) < 0.12f);
+    }
+    CHECK(lo >= 0.70f); CHECK(hi <= 1.30f);
+    CHECK(hi - lo > 0.2f);
+    // the sheet still never climbs over the highest run-up its height allows
+    const float top = 1.3f * std::min(1.1f * 1.5f * 1.15f * surf::h0(W), b * (6.0f + 10.0f * 1.5f * surf::h0(W)));
+    for (float t = 0.0f; t < 60.0f; t += 0.25f) CHECK(surf::eta(glm::vec2(kX, kZ0), top + 0.01f, b, t, W, glm::vec2(0.0f)) == 0.0f);
+}
+
+TEST_CASE("surf: a front's speed falls to nothing at the shoreline", "[water]") {
+    const float R = surf::reach(9.5f);
+    CHECK(surf::front_speed(0.0f, R) == 0.0f);
+    CHECK(surf::front_speed(5.0f, R) < surf::front_speed(20.0f, R));
+    // the time to come in from the zone's edge is the front's own clock
+    float D = R, t = 0.0f;
+    while (D > 0.05f && t < 60.0f) { D -= surf::front_speed(D, R) * 0.01f; t += 0.01f; }
+    CHECK(t > surf::kIn * 0.85f); CHECK(t < surf::kIn * 1.1f);
+}

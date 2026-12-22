@@ -433,6 +433,7 @@ const std::vector<const VulkanEngine::CastleMeshGpu*>& VulkanEngine::mesh_parts_
         }
     }
     pilot_parts(mesh_parts_now_);
+    boat_parts(mesh_parts_now_);                                                                             // (the speedboats: speedboat.cpp)
     src("cars and cockpit");
     const size_t n_after_cars = mesh_parts_now_.size();
     landmark_parts(mesh_parts_now_);                                                               // (far landmarks: landmarks.cpp)
@@ -615,7 +616,7 @@ void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     const bool car = (!jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size()) || shop_owns(gp);       // (and the mart's goods)
     out[2] = (tex_on || g.tex_normal == car_plate::material)
         ? glm::vec4(static_cast<float>(g.tex_albedo),
-                    static_cast<float>(g.tex_normal), g.uv_scale, car ? jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f)
+                    static_cast<float>(g.tex_normal), g.uv_scale, car ? jeep_draw_w(gp) : g.afloat ? -1.25f : g.clean ? -1.0f : 0.0f)
         : glm::vec4(-1.0f, -1.0f, 1.0f, car ? jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f);      // (w -1 too: a part on a slab - LevelMesh::clean)
 }
 

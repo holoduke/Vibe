@@ -80,6 +80,7 @@
 #include "engine/tyre_brush.h"
 #include "engine/tyre_mark.h"
 #include "engine/northbank_cars.h"
+#include "engine/car_colours.h"
 #include "engine/coastal_vans.h"
 #include "engine/northbank_surface.h"
 #include "engine/volcano.h"
@@ -708,10 +709,10 @@ void VulkanEngine::init_jeep() {
     }
     // The others: a kind (its folder and what it drives like) in one or more colours.
     // (`finish`: the paint's material - -6 gloss over solid paint, -13 gloss over metallic flakes, -14 matte,
-    //  -15 a work vehicle's dulled coat: THE PAINT'S FINISH, below at kNpcPaint)
-    auto add = [&](const char* dir, glm::vec3 paint, const std::function<void(PhysicsWorld::VehicleDesc&)>& tune, float legs, int finish = -6,
+    //  -15 a work vehicle's dulled coat)
+    auto add = [&](const char* dir, car_colour::Factory paint, const std::function<void(PhysicsWorld::VehicleDesc&)>& tune, float legs, int finish = -6,
                    car_access::Mode lock = car_access::Mode::Open, int cup_bay = -1) -> JeepState* {
-        JeepState* c = jeep_load(dir, "car.json", &paint, [&](JeepState& j){
+        JeepState* c = jeep_load(dir, "car.json", &paint.key, [&](JeepState& j){
             j.cup_bay=cup_bay;
             tune(j.tune);
         });
@@ -719,6 +720,7 @@ void VulkanEngine::init_jeep() {
         for (size_t i = 0; i < c->painted.size(); ++i)
             if (c->painted[i]) {
                 auto& g=jeep_draw_[c->draw_first+i];
+                g.tint=g.fallback=paint.tint;
                 const auto coat=cup_bay>=0 ? car_paint::livery(finish,true):car_paint::Finish{finish,finish};
                 g.tex_albedo=coat.albedo;
                 g.tex_normal=coat.normal;
@@ -780,17 +782,17 @@ void VulkanEngine::init_jeep() {
         t.wheel_mass = 28.0f;
         t.grip = 0.97f; t.drag = 0.80f;
     };
-    add("assets/sportscar", { 0.62f, 0.022f, 0.018f }, sports, 1.0f);
-    add("assets/saloon",    { 0.20f, 0.21f, 0.23f }, saloon, -1.0f, -13);
-    add("assets/pickup",    { 0.72f, 0.72f, 0.70f }, pickup, -1.0f, -13);
-    add("assets/strada", {.086f,.112f,.156f}, [&](auto& t) {
+    add("assets/sportscar", {{.62f,.022f,.018f},car_colour::scarlet}, sports, 1.0f);
+    add("assets/saloon",    {{.20f,.21f,.23f},car_colour::titanium}, saloon, -1.f, -13);
+    add("assets/pickup",    {{.72f,.72f,.70f},car_colour::pearl}, pickup, -1.f, -13);
+    add("assets/strada", {{.086f,.112f,.156f},car_colour::slate}, [&](auto& t) {
         sports(t);
         t.mass=1360.f; t.engine_torque=498.f; t.final_drive=4.46f;
         t.shift_time=.19f; t.grip=1.22f; t.downforce=1.2f; t.drag=.47f;
     },-1.f,-13,car_access::Mode::Hackable);
-    add("assets/saloon",    { 0.025f, 0.045f, 0.11f }, saloon, -1.0f, -13, car_access::Mode::Locked);
-    add("assets/pickup",    { 0.045f, 0.10f, 0.065f }, pickup, -1.0f, -6, car_access::Mode::Hackable);
-    auto* lookout_saloon = add("assets/saloon", { 0.70f, 0.70f, 0.68f }, saloon, -1.0f);
+    add("assets/saloon",    {{.025f,.045f,.11f},car_colour::midnight}, saloon, -1.f, -13, car_access::Mode::Locked);
+    add("assets/pickup",    {{.045f,.10f,.065f},car_colour::pine}, pickup, -1.f, -6, car_access::Mode::Hackable);
+    auto* lookout_saloon = add("assets/saloon", {{.70f,.70f,.68f},car_colour::champagne}, saloon, -1.f, -13);
     // SIX MORE KINDS (2026-11-27; models by tools/<kind>/make_<kind>.py, sounds baked per kind -
     // docs/ARCHITECTURE.md "Six more kinds of car"). Each drives like what it is.
     // A compact hatchback: light, front-wheel drive, a free-revving five-cylinder; nimble.
@@ -882,11 +884,11 @@ void VulkanEngine::init_jeep() {
         t.max_steer = 0.52f; t.brake_torque = 9000.0f; t.handbrake_torque = 12000.0f;
         t.wheel_mass = 70.0f; t.grip = 0.90f; t.drag = 1.40f;
     };
-    add("assets/hatchback", { 0.05f, 0.18f, 0.55f }, hatchback, -1.0f, -13);
-    add("assets/estate",    { 0.12f, 0.16f, 0.14f }, estate, -1.0f, -13);
-    add("assets/suv",       { 0.78f, 0.78f, 0.76f }, suv, -1.0f, -13);
-    add("assets/van",       { 0.80f, 0.80f, 0.78f }, van, -1.0f);
-    add("assets/roadster",  { 0.085f, 0.10f, 0.055f }, roadster, -1.0f, -14);      // (matte army green)
+    add("assets/hatchback", {{.05f,.18f,.55f},car_colour::lapis}, hatchback, -1.f, -13);
+    add("assets/estate",    {{.12f,.16f,.14f},car_colour::eucalyptus}, estate, -1.f, -13);
+    add("assets/suv",       {{.78f,.78f,.76f},car_colour::frost}, suv, -1.f, -13);
+    add("assets/van",       {{.80f,.80f,.78f},car_colour::porcelain}, van, -1.f);
+    add("assets/roadster",  {{.085f,.10f,.055f},car_colour::olive}, roadster, -1.f, -14);
     add("assets/truck",     { 0.10f, 0.12f, 0.06f }, truck, -1.0f, -15);
     // THE MUSCLE CAR (2026-12-03, the owner: "make american muscle car"; tools/muscle/make_muscle.py). A big
     // pushrod V8 over the front wheels, a four-speed box, all of it to a live rear axle on narrow-for-the-power
@@ -930,8 +932,8 @@ void VulkanEngine::init_jeep() {
         t.engine_torque = 800.0f; t.engine_max_rpm = 2800.0f; t.engine_idle_rpm = 600.0f; t.final_drive = 5.6f;
         t.torque_peak = 0.45f; t.shift_time = 0.75f;
     }, -1.0f, -15);
-    add("assets/muscle", { 0.78f, 0.20f, 0.02f }, muscle, -1.0f);            // (orange, its two stripes off-white)
-    auto* lookout_muscle = add("assets/muscle", { 0.030f, 0.032f, 0.036f }, muscle, -1.0f);
+    add("assets/muscle", {{.78f,.20f,.02f},car_colour::ember}, muscle, -1.f);
+    auto* lookout_muscle = add("assets/muscle", {{.030f,.032f,.036f},car_colour::carbon}, muscle, -1.f, -13);
     // (2026-12-01: the shuttle bus as a players' car - tools/bus/make_bus.py writes its car folder. 12.5 t on four
     //  wheels, rear-driven, a slow long box; it sounds as the bus's engine set. Loaded here so it is tuned with the
     //  others below, then taken out of jeep_all_: the prototype for traffic collisions and taken buses - bus_model_)
@@ -1121,23 +1123,23 @@ void VulkanEngine::init_jeep() {
     // their kind (car_part_key). After every other car: the ones before keep their numbers. VIBE_NO_SPOTTING=1: none.
     if (!std::getenv("VIBE_NO_SPOTTING") && !std::getenv("VIBE_NO_HILL_TRACK")) {
         const glm::vec3 at = places::home().origin(spotting::kId, spotting::kAt);
-        auto park = [&](int bay, const char* dir, glm::vec3 paint, auto tune) {
+        auto park = [&](int bay, const char* dir, car_colour::Factory paint, auto tune) {
             const size_t before = jeep_all_.size();
             add(dir,paint,tune,-1.f,-13);
             if (jeep_all_.size() > before)
                 g_spot_cars.push_back({jeep_all_.back(), {at.x+spotting::kBays[bay].x,at.z+spotting::kBays[bay].y,-spotting::kBayYaw}});
         };
-        park(0,"assets/quill",{.042f,.35f,.29f},[&](auto& t) {
+        park(0,"assets/quill",{{.042f,.35f,.29f},car_colour::spruce},[&](auto& t) {
             estate(t);
             t.mass=1695.f; t.engine_torque=535.f; t.front_drive=.32f; t.final_drive=3.55f;
             t.shift_time=.18f; t.grip=1.17f; t.brake_torque=3850.f; t.downforce=.55f;
         });
-        park(1,"assets/faro",{.024f,.168f,.63f},[&](auto& t) {
+        park(1,"assets/faro",{{.024f,.168f,.63f},car_colour::cobalt},[&](auto& t) {
             hatchback(t);
             t.mass=1180.f; t.engine_torque=365.f; t.front_drive=.48f; t.final_drive=4.38f;
             t.shift_time=.16f; t.grip=1.16f; t.drag=.42f; t.max_steer=.62f;
         });
-        park(3,"assets/mesa",{.83f,.38f,.07f},[&](auto& t) {
+        park(3,"assets/mesa",{{.83f,.38f,.07f},car_colour::copper},[&](auto& t) {
             suv(t);
             t.mass=2110.f; t.engine_torque=524.f; t.front_drive=.5f; t.final_drive=4.58f;
             t.wheel_mass=29.f; t.drag=.94f; t.max_steer=.59f;
@@ -1197,7 +1199,7 @@ void VulkanEngine::init_jeep() {
         };
         racer(northbank::apron_bay);
         const auto count=jeep_all_.size();
-        add("assets/luma",{.85f,.055f,.028f},[&](auto& t) {
+        add("assets/luma",{{.85f,.055f,.028f},car_colour::vermilion},[&](auto& t) {
             roadster(t);
             t.mass=1025.f; t.engine_torque=322.f; t.gears={3.23f,2.13f,1.53f,1.18f,.96f,.78f};
             t.final_drive=3.85f; t.shift_time=.2f; t.grip=1.16f; t.drag=.51f; t.brake_torque=2950.f;
@@ -1220,9 +1222,9 @@ void VulkanEngine::init_jeep() {
         const auto& road = volcano::route();
         if (road.size() >= 3) {
             const auto bays = volcano::parking::summit(road[road.size() - 3], road.back());
-            park(add("assets/suv", {.035f, .16f, .39f}, suv, -1.f, -13), bays[0]);
-            park(add("assets/roadster", {.82f, .095f, .025f}, roadster, -1.f), bays[1]);
-            park(add("assets/pickup", {.58f, .47f, .29f}, pickup, -1.f, -15), bays[2]);
+            park(add("assets/suv", {{.035f,.16f,.39f},car_colour::fjord}, suv, -1.f, -13), bays[0]);
+            park(add("assets/roadster", {{.82f,.095f,.025f},car_colour::garnet}, roadster, -1.f, -13), bays[1]);
+            park(add("assets/pickup", {{.58f,.47f,.29f},car_colour::dune}, pickup, -1.f, -15), bays[2]);
         }
     }
     // Append the two tower cars after the summit bays so the other starting
@@ -1230,7 +1232,8 @@ void VulkanEngine::init_jeep() {
     if (tower_vans) {
         const auto tower = places::home().origin("tower");
         for (const auto& model : coastal_vans::cars) {
-            auto* car = add(model.dir, model.paint, [&](auto& t){ coastal_vans::tune(t, model.trail); },
+            const auto body=model.trail ? car_colour::copper : car_colour::petrol;
+            auto* car = add(model.dir, {model.paint,body}, [&](auto& t){ coastal_vans::tune(t, model.trail); },
                             -1.f, car_paint::metallic);
             if (car) g_spot_cars.emplace_back(car, coastal_vans::parking(tower,model));
         }
@@ -4909,6 +4912,7 @@ void VulkanEngine::jeep_ride_place() {
 bool VulkanEngine::jeep_seat_of(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::CharacterAnimationInput::SeatExtras* more) const {
     for (const JeepState* c : jeep_all_)
         if (c->posed && c->net_owner == player && c->net_driven) { jeep_seat(*c, hip, hand_l, hand_r, legs, more); return true; }
+    if (player && boat_seat(player, hip, hand_l, hand_r, legs, more)) return true;      // (... or at a speedboat's wheel)
     return false;
 }
 
@@ -5412,15 +5416,11 @@ float VulkanEngine::corpse_car_bodies(glm::vec3 at, float reach, std::vector<Phy
 //      (jeep_net_send / jeep_net_receive carry it). The one who asked gets in.
 // Somebody who joins later is told of all of them again (npc_taken_tick).
 namespace {
-const glm::vec3 kNpcPaint[10] = {
-    { 0.55f, 0.56f, 0.58f }, { 0.03f, 0.03f, 0.035f }, { 0.70f, 0.70f, 0.68f }, { 0.36f, 0.02f, 0.02f }, { 0.02f, 0.06f, 0.20f },
-    { 0.10f, 0.11f, 0.12f }, { 0.04f, 0.14f, 0.08f }, { 0.45f, 0.32f, 0.16f }, { 0.30f, 0.33f, 0.37f }, { 0.62f, 0.40f, 0.05f } };
 const glm::vec3 kPolicePaint(0.86f, 0.86f, 0.84f);       // the police's white (2026-12-10: olive drab before - the livery is the model's: assets/police)
 constexpr int kPolicePool = 8;                               // police car models lent at once (the traffic's 2, up to 3 added by a hunt, the scenes')
 // THE PAINT'S FINISH (npc/car_kinds.h car_finish): the material a painted part is drawn with - cube.frag /
 // deferred_lighting.frag "CAR PAINT": -6 a clear coat over solid paint, -13 over metallic flakes, -14 matte
-// (satin, no coat), -15 a work vehicle's coat dulled by dust. Matte colours run a little darker than gloss ones.
-const glm::vec3 kMattePaint[4] = { { 0.022f, 0.022f, 0.024f }, { 0.15f, 0.155f, 0.16f }, { 0.085f, 0.10f, 0.055f }, { 0.022f, 0.040f, 0.10f } };
+// (satin, no coat), -15 a work vehicle's coat dulled by dust.
 int finish_tex(npc::PaintFinish f) { return f == npc::kFinishMetallic ? -13 : f == npc::kFinishMatte ? -14 : f == npc::kFinishWork ? -15 : -6; }
 // A car's paint and finish on every drawn part that carries the body's paint.
 template <class Draws, class Car>
@@ -5428,7 +5428,7 @@ void paint_car(Draws& draws, const Car& J, const glm::vec3& paint, int tex) {
     for (size_t i = 0; i < J.painted.size(); ++i)
         if (J.painted[i]) { auto& g = draws[J.draw_first + i]; g.tint = paint; g.fallback = paint; g.tex_albedo = g.tex_normal = tex; }
 }
-// An NPC car's paint and finish from its look (and its service: the police olive and matte, an ambulance white).
+// Apply service liveries before selecting a civilian paint.
 glm::vec3 npc_paint_of(uint8_t look, bool police, bool ambulance, int& tex) {
     const int kind = npc::car_kind(look);
     if (police && look==npc::kMilitaryLook) { tex=-14; return {.105f,.138f,.105f}; }
@@ -5439,9 +5439,9 @@ glm::vec3 npc_paint_of(uint8_t look, bool police, bool ambulance, int& tex) {
     if (npc::car_show_kind(look) == npc::kTow) { tex = -6; return glm::vec3(0.86f, 0.62f, 0.05f); }      // (the recovery trucks' livery: signal yellow, gloss)
     const npc::PaintFinish f = npc::car_finish(look);
     tex = finish_tex(f);
-    if (std::getenv("VIBE_TEST_PAINT_MATTE")) { tex = -14; return kMattePaint[npc::car_matte_colour(look)]; }      // (every NPC car matte: a test view)
-    if (std::getenv("VIBE_TEST_PAINT_GLOSS")) tex = (f == npc::kFinishMetallic) ? -13 : -6;                          // (none matte)
-    return tex == -14 ? kMattePaint[npc::car_matte_colour(look)] : kNpcPaint[npc::car_paint(look)];
+    if (std::getenv("VIBE_TEST_PAINT_MATTE")) tex = car_paint::satin;
+    else if (std::getenv("VIBE_TEST_PAINT_GLOSS") && f==npc::kFinishMatte) tex = car_paint::solid;
+    return car_colour::road(look);
 }
 }
 

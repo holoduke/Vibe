@@ -47,6 +47,8 @@ struct Clock {
     void pause(double now)  { if (running) { banked += now - run_from; running = false; } }
     void resume(double now) { if (!running) { run_from = now; running = true; } }
     double at(double now) const { return banked + (running ? now - run_from : 0.0); }
+    // Publish in a single atomic store. A negative origin mutes a paused clock.
+    double audio_origin() const { return running ? run_from - banked : -1.0; }
 };
 
 // The supported output rates: 30 or 60 (anything else goes to the nearer one).

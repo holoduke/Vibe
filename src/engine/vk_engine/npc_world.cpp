@@ -20,6 +20,7 @@
 #include "anim/fall_reaction.h"
 #include "anim/vehicle_impact.h"
 #include "anim/character_animator.h"
+#include "anim/ambient_gesture.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/highway.h"
@@ -411,6 +412,17 @@ constexpr Piece kRake[] = { { 1, { 0.0f, 0.80f, 0.0f }, { 0.013f, 0.80f, 0.013f 
                             { 0, { 0.0f, -0.01f, 0.03f }, { 0.42f, 0.06f, 0.008f }, { 0.10f, 0.10f, 0.11f }, 0.0f } };
 constexpr Piece kWand[] = { { 1, { 0.0f, 0.0f, 0.0f }, { 0.017f, 0.07f, 0.017f }, { 0.03f, 0.03f, 0.03f }, 0.0f },
                             { 1, { 0.0f, 0.24f, 0.0f }, { 0.022f, 0.17f, 0.022f }, { 0.95f, 0.30f, 0.03f }, 0.6f } };
+
+// ... the harbour's (2026-12-22): a welder's torch, a fitter's hammer, a painter's roller - the origin in the right fist.
+constexpr Piece kTorch[] = { { 1, { 0.0f, 0.02f, 0.0f }, { 0.017f, 0.09f, 0.017f }, { 0.05f, 0.05f, 0.055f }, 0.0f },
+                             { 1, { 0.0f, 0.17f, 0.0f }, { 0.008f, 0.07f, 0.008f }, { 0.60f, 0.42f, 0.22f }, 0.0f },
+                             { 1, { 0.0f, 0.245f, 0.0f }, { 0.004f, 0.012f, 0.004f }, { 0.75f, 0.90f, 1.0f }, 4.0f } };
+constexpr Piece kHammer[] = { { 1, { 0.0f, 0.09f, 0.0f }, { 0.014f, 0.19f, 0.014f }, { 0.44f, 0.29f, 0.15f }, 0.0f },
+                              { 0, { 0.0f, 0.28f, 0.0f }, { 0.026f, 0.030f, 0.070f }, { 0.20f, 0.21f, 0.23f }, 0.0f },
+                              { 1, { 0.0f, -0.07f, 0.0f }, { 0.018f, 0.05f, 0.018f }, { 0.05f, 0.05f, 0.05f }, 0.0f } };
+constexpr Piece kRoller[] = { { 1, { 0.0f, 0.05f, 0.0f }, { 0.014f, 0.11f, 0.014f }, { 0.70f, 0.12f, 0.05f }, 0.0f },
+                              { 1, { 0.0f, 0.25f, 0.0f }, { 0.005f, 0.10f, 0.005f }, { 0.55f, 0.56f, 0.58f }, 0.0f },
+                              { 0, { 0.0f, 0.36f, 0.0f }, { 0.110f, 0.026f, 0.026f }, { 0.62f, 0.10f, 0.055f }, 0.0f } };
 
 }  // namespace carry
 static carry::Shown g_carry_shown[kNpcBodies];      // (per shown body: npc_pose fills it, draw_npc_bodies draws it)
@@ -1095,7 +1107,7 @@ void VulkanEngine::npc_tick(float dt) {
     }
     if (people_ && world_sound_) {
         static_assert(int(ClipID::TennisFirst)-int(ClipID::FootballFirst)==football_audio::files);
-        static_assert(int(ClipID::Count)-int(ClipID::TennisFirst)==tennis_audio::files);
+        static_assert(int(ClipID::BoatIdle)-int(ClipID::TennisFirst)==tennis_audio::files);
         const auto ear=player_.eye_position();
         const auto club=places::home().origin("sports",glm::vec3(1e6f));
         auto tennis_female=[](const npc::View& v) {
@@ -1281,6 +1293,7 @@ void VulkanEngine::npc_tick(float dt) {
     works_views(npc_views_);
     minigame_views(npc_views_);            // (the race's drivers and pit crew: places/race_game.cpp)
     story_people_views(npc_views_);
+    harbor_people_views(npc_views_);      // (places/harbor_life.cpp: who drives the port's machines)
     // The hotel door team stays at the two posts and luggage carts.
     // Append after service vehicles so their network IDs never change.
     const auto hotel = places::home().origin("tower", glm::vec3(1768,66,4096));
@@ -2226,6 +2239,7 @@ void VulkanEngine::npc_pose(float dt) {
             vibe::fn_part([&] {
             if (v.pose == npc::Pose::Sit) {
                 loop_nm = v.style == 1 ? kBar[turn(3, 17.0)] : v.style == 2 ? kEat[turn(3, 15.0)] : v.style == 3 ? kTalk[turn(3, 16.0)] : nullptr;
+                if (v.style == npc::kStyleOperator) loop_nm = "drive";      // (the port's machines: the hands at the wheel or the levers)
                 if (!have(loop_nm)) loop_nm = v.style == 1 ? "bar_sit" : v.style == 2 ? "table_eat" : v.style == 3 ? "table_talk" : nullptr;      // (a set cooked before these were made)
                 loop_seat = loop_nm != nullptr;
             } else if (v.pose == npc::Pose::Work) {
@@ -2239,6 +2253,10 @@ void VulkanEngine::npc_pose(float dt) {
                     const char* nm = kSee[(uint32_t(v.id) * 3u + ws * 5u) % (sizeof(kSee) / sizeof(kSee[0]))];
                     if (have(nm)) loop_nm = nm;
                 }
+                // (the harbour's trades: npc.h kWorkWeld ... - down on a knee at the seam, hammering, painting)
+                if (v.style == npc::kWorkWeld && have("wk_plant")) loop_nm = "wk_plant";
+                if (v.style == npc::kWorkFit && have("wk_hang_picture")) loop_nm = "wk_hang_picture";
+                if (v.style == npc::kWorkPaint && have("wk_paint")) loop_nm = "wk_paint";
                 if (!have(loop_nm) && v.style == 1) loop_nm = "cashier";
             } else if (v.pose == npc::Pose::Stand) {
                 // (5 points at something, 6 talks in a group, 7 looks at something - the pavilion's and
@@ -2895,7 +2913,8 @@ void VulkanEngine::npc_pose(float dt) {
                 const std::string ln = loop_nm ? loop_nm : "";
                 const uint8_t tool = (near_[k].car >= 0 || v.act != npc::Act::None) ? uint8_t(0)
                                    : (ln == "wk_sweep_b" || ln == "wk_sweep" || ln == "wk_push_broom" || ln == "wk_mop") ? uint8_t(1)
-                                   : ln == "wk_rake" ? uint8_t(2) : ln == "st_signals" && v.style == 11 ? uint8_t(3) : uint8_t(0);
+                                   : ln == "wk_rake" ? uint8_t(2) : ln == "st_signals" && v.style == 11 ? uint8_t(3)
+                                   : v.pose == npc::Pose::Work && v.style >= npc::kWorkWeld && v.style <= npc::kWorkPaint ? uint8_t(1 + v.style) : uint8_t(0);
                 if (tool != sh.tool) sh.tool_ok = false;
                 sh.tool = tool;
             }
@@ -3001,7 +3020,6 @@ void VulkanEngine::npc_pose(float dt) {
                     in.hold_lean=h.hands==2 ? weight : -weight;
                 }
                 for (int s = 0; s < 2; ++s) { in.hold_grip[s] = h.grip[s]; in.hold_fingers[s] = h.fingers[s]; in.hold_palm[s] = h.palm[s]; in.hold_curl[s] = h.curl[s]; }
-                in.fidget_arms &= uint8_t(~h.hands);
                 if (h.read && !act_item) { in.has_look_at = true; in.look_at = glm::vec3(h.M[3]); in.look_weight = 3.0f; in.look_id = 8; }
                 sh.item = item; sh.M = h.M;
                 if (item==uint8_t(npc::Item::Leash)) {
@@ -3114,6 +3132,9 @@ void VulkanEngine::npc_pose(float dt) {
             in.life_on_clip = stays;
             in.fidgets = (stays && !in_car) ? fidgets : 0.0f;
             in.fidget_arms = in.action_mirror ? uint8_t(((free_hands & 1) << 1) | ((free_hands & 2) >> 1)) : free_hands;
+            // The carry layer already picked the actual hand, independently
+            // of the mirrored clip. Keep that hand out of idle gestures.
+            in.fidget_arms &= uint8_t(~in.hold_hands);
             if (layer_nm && stays && !in_car) {
                 in.layer_clip = rtm0.find_clip(layer_nm);
                 in.layer_mask = layer_mask;
@@ -3254,7 +3275,44 @@ void VulkanEngine::npc_pose(float dt) {
                 if (!talkcalm::off()) { const talkcalm::GestureStyle gs = talkcalm::line_gesture(talkcalm::kTalk); in.gesture_amp = gs.amp; in.gesture_rate = gs.rate; in.gesture_blend = gs.blend; }      // (calm talk)
                 if (at_desk) in.fidget_arms = 2;                 // (the right hand: the left is on the mouse)
             }
-            if (kGesture > 0) { in.gesture = anim::Gesture(kGesture); in.gesture_seq = uint32_t(life_now / 5.0 + double(a.id) * 0.37); }
+            // Reuse the current activity and look target. No searches for
+            // scenery or other people, and no new work on distant poses.
+            const auto carried = npc::Item(g_carry_shown[size_t(body_of[k])].item);
+            if (a.lod <= 1 && a.unarmed && !in_car && !tp && !reacting && !wounded &&
+                !a.die && in.fidget_arms && (carried == npc::Item::None ||
+                    (carried == npc::Item::Bag && stands_here && (v.style == 0 || v.style == 7))) &&
+                npc::mood_of(v.mood) == npc::Mood::Calm && v.civic.payment <= 0.f &&
+                !v.civic.performing && !(a.dress & kDressEscort)) {
+                using G = anim::Gesture;
+                G activity = G::None;
+                const std::string_view loop = loop_nm ? loop_nm : "";
+                const bool waiting = stands_here && stood_a_while && v.style == 0 &&
+                    !npc::is_police(v.look) && npc::dress_of(v.look) != npc::Dress::Soldier;
+                if (at_desk && desk_do == 2) {
+                    activity = G::ShoulderRoll;
+                } else if (stands_here && stood_a_while && v.style == 7) {
+                    // A shelf or a wall display up close, a panorama beyond a railing.
+                    const auto delta = v.aim - head;
+                    activity = glm::dot(delta, delta) < 16.f && loop != "look_crossed" ? G::Consider : G::Scan;
+                } else if (waiting && (v.civic.reaction == npc::town::Reaction::None ||
+                           v.civic.reaction == npc::town::Reaction::Queue)) {
+                    activity = G::BrushOff;
+                } else if ((loop == "cashier_idle" || (stands_here && v.style == 12 && loop == "till")) &&
+                           wt > 0.f && (what == 1 || what >= 200) && in.look_at.z < -.25f &&
+                           glm::dot(at - head, at - head) < 3.f * 3.f) {
+                    activity = G::Counter;
+                    in.gesture_at = in.look_at;
+                } else if (in.gesture == G::Talk && (in.gesture_seq + a.id) % 3u == 0u) {
+                    // Keep the speaker's original cue, blend and amplitude.
+                    in.gesture = G::Explain;
+                }
+                if (activity != G::None) {
+                    const auto cue = anim::ambient::cue(activity, a.id, life_now);
+                    in.gesture = cue.gesture;
+                    in.gesture_seq = cue.sequence;
+                }
+            }
+            if (kGesture > 0) { in.gesture = anim::Gesture(kGesture); in.gesture_seq = 1u + uint32_t(life_now / 5.0 + double(a.id) * 0.37); }
         });
         } else if (!a.seated && !run && !loop_seat && v.act == npc::Act::None && glm::distance(rf.eye,player_eye)<7.f) {
             // (the soldiers on their run, and with VIBE_NPC_NO_LIFE everybody: somebody near looks at the player)
@@ -3297,7 +3355,7 @@ void VulkanEngine::npc_pose(float dt) {
                 const bool passer=cue.reaction==Reaction::Greet && cue.partner>=0;
                 const bool partnerValid=cue.partner>=0 && size_t(cue.partner)<npc_views_.size() &&
                     !npc_views_[cue.partner].hidden;
-                const auto target=cue.reaction==Reaction::Greet && !passer ? player_eye :
+                const auto target=cue.reaction==Reaction::Greet && !passer ? v.aim :
                     partnerValid ? npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0) : v.pos;
                 if (!passer || partnerValid) {
                     in.has_look_at=true;
@@ -3306,7 +3364,7 @@ void VulkanEngine::npc_pose(float dt) {
                 }
             }
             if (cue.reaction==Reaction::Listen || cue.reaction==Reaction::Greet) {
-                const float t=std::fmod(cue.phase,3.5f);
+                const float t=cue.phase;
                 // A shorter dip followed by a slower recovery. Offset the beat
                 // per person so two listeners do not nod in lockstep.
                 const float start=cue.reaction==Reaction::Greet && cue.partner>=0 ?
@@ -3314,9 +3372,10 @@ void VulkanEngine::npc_pose(float dt) {
                 in.listen_nod=glm::smoothstep(start,start+.21f,t)*
                     (1.f-glm::smoothstep(start+.21f,start+.60f,t));
             }
-            if (cue.reaction==Reaction::Queue && !v.item) {
+            if (cue.reaction==Reaction::Queue && !v.item && !kGesture && v.civic.payment<=0.f &&
+                (in.gesture!=anim::Gesture::BrushOff || (v.id&1u))) {
                 in.gesture=anim::Gesture::CheckWrist;
-                in.gesture_seq=32000u+uint32_t(life_now/20.0);
+                in.gesture_seq=32000u+uint32_t((life_now + double(v.id)*3.7)/20.0);
             }
             if (v.pose==npc::Pose::Walk && cue.stair>.08f)
                 in.crouch=std::max(in.crouch,.18f*cue.stair);
@@ -3954,6 +4013,12 @@ void VulkanEngine::npc_pose(float dt) {
                             // a wand in each fist, along the forearm and on past the knuckles
                             sh.T[0] = frame_y(P(hl) + glm::normalize(P(hl) - P(fl)) * 0.07f, P(hl) - P(fl));
                             sh.T[1] = frame_y(P(hr) + glm::normalize(P(hr) - P(fr)) * 0.07f, P(hr) - P(fr));
+                        } else if (sh.tool >= 4) {
+                            // a torch, a hammer, a roller in the right fist: along the forearm, a hammer across it
+                            const glm::vec3 f = glm::normalize(P(hr) - P(fr));
+                            glm::vec3 y = f;
+                            if (sh.tool == 5) { y = glm::vec3(0.0f, 1.0f, 0.0f) - f * f.y; y = glm::dot(y, y) > 0.02f ? glm::normalize(glm::normalize(y) + 0.45f * f) : f; }
+                            sh.T[0] = frame_y(P(hr) + f * 0.075f, y);
                         } else {
                             // the shaft: through both hands, the upper one near its top, down to the ground
                             glm::vec3 lo = P(hl), hi = P(hr);
@@ -4529,6 +4594,9 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
         }
         if (sh.tool == 1) draw_pieces(carry::kBroom, 3, a.model * build * sh.T[0]);
         else if (sh.tool == 2) draw_pieces(carry::kRake, 3, a.model * build * sh.T[0]);
+        else if (sh.tool == 4) draw_pieces(carry::kTorch, 3, a.model * build * sh.T[0]);
+        else if (sh.tool == 5) draw_pieces(carry::kHammer, 3, a.model * build * sh.T[0]);
+        else if (sh.tool == 6) draw_pieces(carry::kRoller, 3, a.model * build * sh.T[0]);
         else for (int s2 = 0; s2 < 2; ++s2) draw_pieces(carry::kWand, 2, a.model * build * sh.T[s2]);
     }
     // THE DRINK SERVED in a talk (people/talk.cpp): a glass on the counter - the drink, a pale rim and foot, its garnish

@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Roadside billboards
+
+[The Blender generator](../../tools/roadside_cafes/make_billboards.py) builds three independent place packages. [Poppy](../../assets/places/billboard_poppy/place.pkg) is by the western coast road, [Pine & Ember](../../assets/places/billboard_ember/place.pkg) is on the power station approach and [Tide Club](../../assets/places/billboard_tide/place.pkg) is south of the café on the south highway. Each side uses a different illustration from the existing [café sheet](../../assets/places/roadside.jpg), texture slot 54. The reverse side rotates through a half turn to keep its lettering readable. The lettering and artwork stay on the main model at both levels. The close stream adds lamp housings, brackets, collars and fasteners. At night, four spotlights on each face aim down at the artwork and fade out between 85 and 120 metres.
+
+Each board has a single support with a buried concrete footing, a steel column, crossbeam and panel. The collision file is independent of model streaming. The ground keeps its existing grade. Recheck the post centres with `vibe_roadbake --at` after moving a site. Generate with Blender and run `vibe_roadbake` after changes to the place files. The [package tests](../../tests/test_package_levels.cpp) check the six different prints, their outward normals and the support boxes.
+
+## Fuel station markings
+
+The coast [station generator](../../tools/gasstation/make_gasstation.py) writes [forecourt.paint](../../assets/places/service_station/forecourt.paint) alongside the model. Parking lines, arrows, coloured bays, symbols and the stop bars share the asphalt height. Both edge lines sample the same curved ramp as the model. The projected paint follows the surface without adding triangles to the model. Wheel stops, gratings, filler caps and kerbs remain solid. After a geometry change regenerate the distant model with `vibe_placepack assets/places/service_station --far 600`.
+
+[Bruna Fuel](../../tools/gasstation/make_bruna_fuel.py) draws its central hatching once for both lanes. The [paint tests](../../tests/test_paint_places.cpp) cover both manifests, duplicate stripes and the coast station's near and far models.
+
 ## Lake Bruna picnic groves
 
 From Lake Bruna in Location, follow the shore about 80 m east to the first roofed shelter. Six [plots](../../assets/places/bruna_picnic/place.pkg) reuse three designs. The roofs, pergolas and open decks face the water. Each has a separate [clearing](../../assets/places/bruna_picnic/groves.places) so the gaps between them stay wooded. The [tree sampler](../../src/engine/bruna_trees.h) favours live trees on dry banks from 1.4 to 17 m above lake level while retaining slope, road and lava exclusions.
@@ -809,6 +821,14 @@ The small unattended station is about 90 metres up Bruna Pass from the west ring
 The Bruna Fuel test in `tests/test_volcano.cpp` checks the lane clearances, canopy and transition to the pass. The terrain tests check the finished terrace, road clearance and the ground signature including the new site.
 
 ## The service station on the coast highway (2026-11-24)
+
+**The forecourt's things, made again (22 December 2026).** The owner asked for richer models and textures. `tools/gasstation/forecourt_kit.py` now makes the pumps, islands, canopy trim, bins, bollards, light masts, price sign, air and vacuum posts, chargers, ice freezer, gas cage, newspaper boxes, benches, picnic tables, parasols, vending machines, waste store and the worn ground.
+
+- Both station scripts run this file. Each function makes one object: its body goes into `gasstation.mesh`, its small parts into `detail.mesh`. Change an object there, then run both scripts.
+- The colliders are the old ones, so the baked navmesh still fits. If `gasstation.col` changes, rebake it.
+- Everything printed comes from one sheet, `assets/places/service_station/tex/forecourt.png` (texture slot 72, materials `f_print` and `f_printlit`). `tools/gasstation/make_forecourt_tex.ps1` draws it; `forecourt_cells.txt` lists its cells. All names on it are invented.
+- Paint, plastic, cloth and concrete (`f_*` materials, texture index -73 to -76) are in `shaders/forecourt_finish.glsl`.
+- After a change, remake the far model: `build/vibe_placepack.exe assets/places/service_station`.
 
 Asked for at the place the player was looking at: a fuel station and a restaurant, modelled in Blender, in high detail, with its own textures. It stands on the meadow west of the highway, 300 m north of the launch pad: the middle of its plot at (1620, 41.8, 545), the road along its east side.
 
@@ -5409,3 +5429,12 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
       cool tint on the corridor's floor by the north wall. `VIBE_TEST_SKY_OLD=<frame>`: the old shadowed portals until
       that frame (a before / after in one run).
     - Anchors, buttons, colliders' count (226 -> 228: the two jambs) and the navmesh's walkable floor are as they were.
+
+## Weathered timber (the pier, the harbour's jetties)
+
+Texture index -77 (`shaders/timber_finish.glsl`, called in `cube.frag`) draws boards, beams and piles that have stood by the sea for years: growth
+bands with the fibre proud, checks, knots, silvered tops, water stains, salt, green growth low down, dark wet wood at the water. The mesh gives its uv
+in metres with u along the grain, so no picture is stretched or repeated, and every pattern fades before it is finer than a pixel.
+The beach's pier is `tools/beach/pier_kit.py` (run by `make_beach.py`); it keeps the plain pier's colliders, seats and lamps. The harbour's jetties and
+floating pontoons are in `tools/harbor/harbor_kit.py`. Timber, painted steel, metal, glass and plastic take no weed or lichen from the shore's tidal
+rule (`cube.frag`, `made`), and a boat's parts (`CastleMeshGpu::afloat`) no wet band either.

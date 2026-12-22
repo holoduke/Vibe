@@ -420,6 +420,73 @@ TEST_CASE("roadside displays use the shared print sheet and cover all sixteen de
     CHECK(designs == 0xffffu);
 }
 
+TEST_CASE("Island billboards have two outward-facing prints and solid supports", "[cafes][package]") {
+    const std::string root = VIBE_SOURCE_DIR "/assets/places/";
+    unsigned used = 0;
+    for (const char* id : {"billboard_poppy","billboard_ember","billboard_tide"}) {
+        INFO(id);
+        const std::string dir = root + id + "/";
+        place_package::Package pkg;
+        std::string error;
+        REQUIRE(place_package::parse(slurp(dir+"place.pkg"),pkg,&error));
+        REQUIRE(pkg.levels.size()==2);
+        REQUIRE(pkg.material("print"));
+        CHECK(pkg.material("print")->tex==54);
+        CHECK(pkg.material("print")->nolod);
+        REQUIRE(pkg.cols.size()==1);
+        std::istringstream col(slurp(dir+pkg.cols.front()));
+        float top=0.f;
+        for (int i=0; i<3; ++i) {
+            std::string kind;
+            float x0,y0,z0,x1,y1,z1;
+            REQUIRE(bool(col>>kind>>x0>>y0>>z0>>x1>>y1>>z1));
+            CHECK(kind=="box");
+            CHECK((x0<0 && x1>0 && z0<0 && z1>0));
+            CHECK(y0<=top);
+            CHECK(y1>top);
+            top=y1;
+        }
+        int north=0, south=0;
+        for (std::string line; std::getline(col,line);) {
+            if (line.rfind("lightin ",0)!=0) continue;
+            place_package::RoomLamp lamp;
+            REQUIRE(place_package::parse_lightin(line,lamp));
+            CHECK(lamp.night_only);
+            CHECK(lamp.spot());
+            CHECK(lamp.dir.y < -.9f);
+            CHECK(lamp.pos.z*lamp.dir.z < 0.f);
+            if (lamp.pos.z<0.f) ++north;
+            else ++south;
+        }
+        CHECK(north==4);
+        CHECK(south==4);
+        std::ifstream mesh(dir+"board.mesh");
+        bool found=false;
+        for (std::string line; std::getline(mesh,line);) {
+            if (line!="mesh print 4") continue;
+            for (int face : {1,-1}) {
+                int tile=-1;
+                for (int i=0; i<6; ++i) {
+                    float x,y,z,nx,ny,nz,u,v;
+                    REQUIRE(bool(mesh>>x>>y>>z>>nx>>ny>>nz>>u>>v));
+                    REQUIRE((u>0 && u<1 && v>0 && v<1));
+                    CHECK(nz*face>.99f);
+                    CHECK(z*face>.21f);
+                    CHECK(y>3.f);
+                    const int index=int(u*4)+4*int(v*4);
+                    if (i==0) tile=index;
+                    CHECK(index==tile);
+                }
+                CHECK((used & (1u<<tile))==0);
+                used |= 1u<<tile;
+            }
+            found=true;
+            break;
+        }
+        CHECK(found);
+    }
+}
+
 // EVERY SHIPPED PACKAGE (assets/places/*): its manifest parses, every file it names is there, and every group of
 // every model it streams has a material in the manifest (`sway_<material>`: the cloth's material).
 TEST_CASE("package levels: every shipped package is whole - files there, a material for every group", "[package][pkglevels]") {

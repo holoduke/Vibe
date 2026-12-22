@@ -224,27 +224,22 @@ std::vector<uint8_t> encode_bc7_mips(const unsigned char* rgba, int w, int h, bo
     return out;
 }
 
-bool find(const char* label, const unsigned char* rgba, int& w, int& h, bool srgb,
-          std::vector<uint8_t>& data, int& mips, uint32_t& format, uint32_t max_dim, std::string* path_out, bool* stale) {
+bool find(const char* label, const unsigned char* rgba, int w, int h, bool srgb,
+          const std::function<bool(const std::string&)>& load, bool* stale) {
     if (stale) *stale = false;
     if (!enabled() || w < 16 || h < 16) return false;
     static const bool log_it = std::getenv("VIBE_LOG_TEX_CACHE") != nullptr;
     const uint64_t hh = pixel_hash(rgba, size_t(w) * h * 4, w, h, srgb);
-    texpack::Image img;
     std::string at = cache_path(label, hh, ".vtex");
-    if (!texpack::read(at, img, max_dim)) {
+    if (!load(at)) {
         // (an older cook's copy: good for this run; the caller has its new one made)
         at = old_path(label, hh);
-        if (!stale || !texpack::read(at, img, max_dim)) {
+        if (!stale || !load(at)) {
             if (log_it) log::infof("[tex-cache] miss %s %dx%d", label, w, h);
             return false;
         }
         *stale = true;
     }
-    w = int(img.width); h = int(img.height);
-    mips = int(img.mips); format = img.format;
-    if (path_out) *path_out = at;
-    data = std::move(img.data);
     if (!(stale && *stale)) {   // used: the 30-day clean-up keeps it (an older cook's copy is left to age)
         std::error_code ec;
         std::filesystem::last_write_time(at, std::filesystem::file_time_type::clock::now(), ec);
@@ -322,15 +317,11 @@ void keep_file_next_to(const char* source, const std::string& cache_file) {
     if (!source || !enabled() || !next_to_source() || !texpack::usable_packed(source).empty()) return;
     texpack::Image img;
     if (!texpack::read(cache_file, img)) return;
-    keep_next_to(source, img.data, int(img.width), int(img.height), int(img.mips), (img.flags & texpack::kFlagSrgbMips) != 0, img.format);
+    keep_next_to(source, img);
 }
-void keep_next_to(const char* source, const std::vector<uint8_t>& data, int w, int h, int mips, bool srgb, uint32_t format) {
+void keep_next_to(const char* source, texpack::Image& img) {
     if (!source || !enabled() || !next_to_source() || !texpack::usable_packed(source).empty()) return;
-    texpack::Image img;
     if (!texpack::source_key(source, img.src_size, img.src_time)) return;
-    img.width = uint32_t(w); img.height = uint32_t(h); img.mips = uint32_t(mips);
-    img.format = format; img.flags = srgb ? texpack::kFlagSrgbMips : 0;
-    img.data = data;
     const std::string out = texpack::packed_path(source), tmp = out + ".tmp";
     std::error_code ec;
     if (texpack::write(tmp, img)) std::filesystem::rename(tmp, out, ec);

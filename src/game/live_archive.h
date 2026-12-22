@@ -114,6 +114,7 @@ struct Snapshot {
     int64_t stamp=0;
     float hour=0;
     std::string traffic, cars, bodies, medic, quarry, works;
+    bool valid_clock() const { return stamp>0 && hour>=0 && hour<=24; }
     template<class IO> void fields(IO& io) { io(stamp,hour,traffic,cars,bodies,medic,quarry,works); }
     std::string encode() {
         Writer w;
@@ -135,7 +136,7 @@ struct Snapshot {
             Snapshot s;
             s.fields(in);
             in.end();
-            check(s.stamp>0 && s.hour>=0 && s.hour<=24);
+            check(s.valid_clock());
             *this=std::move(s);
             return true;
         } catch (...) { return false; }
@@ -148,6 +149,7 @@ struct Snapshot {
         return bool(in.read(data.data(),std::streamsize(data.size()))) && decode(data);
     }
     bool save(const std::string& path,bool recovered=false) {
+        if (!valid_clock()) return false;
         const auto data=encode();
         check(data.size()<=limit);
         std::ofstream out(path+".tmp",std::ios::binary|std::ios::trunc);

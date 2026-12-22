@@ -23,10 +23,15 @@ place beach
 # never lower than the natural bed; faded out past the bay's ends. It keeps the sea in front clear of rocks.
 place beach_shore
   order 110
+  shape rect 2050 2575 2220 2845
+  ground feature beach_shore
+
+# (the water in front of the sand is kept clear of rocks where it always was; the bed's own outline is wider since 2026-12-22)
+place beach_sea
+  order 111
   shape rect 2080 2600 2220 2820
   clear rocks 12
   clear props 2
-  ground feature beach_shore
 
 # ... and under the way down to it - the plank path from the car park and the upper half of the timber stairway
 # (make_beach.py stairway) - the ground lies 35 cm lower (2026-12-08, the owner: "at the top of the stairs, terrain

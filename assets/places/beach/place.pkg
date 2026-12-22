@@ -28,6 +28,29 @@ detail craft in 150 out 180 with near draw craft:*
 # MATERIALS. Slots: 7 rock, 10 sand, 17 weathered timber, 26 oak boards, 29 woven fabric, 47 the goods atlas (the
 # bottles' labels); -1 painted, -2 steel, -3 glass, -4 chrome, -30 / -31 / -33 thatch (shaders/thatch_finish.glsl).
 # A group `sway_<material>` is cloth in the wind: the loader paints it in the material's colour.
+# (the pier made again, 2026-12-22: tools/beach/pier_kit.py; -77 shaders/timber_finish.glsl, -73 .. -76 forecourt_finish.glsl)
+material pier_a -77 0.40 0.33 0.25
+material pier_b -77 0.33 0.265 0.195
+material pier_c -77 0.26 0.205 0.15
+material pier_new -77 0.56 0.42 0.27
+material pier_dk -77 0.185 0.145 0.108
+material pier_rust -73 0.17 0.07 0.035
+material pier_lead -73 0.22 0.23 0.24
+material pier_rubber -74 0.028 0.029 0.032
+material barnacle -76 0.55 0.53 0.47
+material wrack -75 0.075 0.060 0.022
+material orange -73 0.80 0.22 0.03
+material ivory -73 0.86 0.85 0.78
+material red -73 0.58 0.065 0.04
+material pblue -74 0.04 0.16 0.42
+material timber -77 0.36 0.29 0.21
+material ropeb -75 0.06 0.17 0.36
+material ice -1 0.80 0.86 0.90
+material fish -2 0.45 0.50 0.55
+material gullw -1 0.86 0.86 0.85
+material gullg -1 0.36 0.38 0.40
+material yellow -73 0.86 0.47 0.03
+material black -73 0.03 0.031 0.034
 material wood_w      17 1.90 1.78 1.60 tile 1.3
 material wood_d      17 1.00 0.84 0.66 tile 1.3
 material wood_o      26 1.25 1.05 0.80 tile 1.4

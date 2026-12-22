@@ -35,8 +35,8 @@ bool  su_on()  { return SW_ON(16384); }
 // The open sea's wind (environment.cpp sea_wind: a breeze at least).
 float su_wind() { return max(scene.water_wind.z, scene.water_sun.z); }
 // The height of the waves that reach the surf zone (m): 0.6 of a fully developed sea's
-// Hs = 0.21 U^2 / g, 0.35 .. 1.8 m (0.8 m in clear weather's sea breeze of 7.9 m/s, 1.8 m in a gale).
-float su_h0(float W) { return clamp(0.013 * W * W, 0.35, 1.8); }
+// Hs = 0.21 U^2 / g, x 1.4 for the swell that comes in from further out (2026-12-22: the breakers were lines, not waves): 0.5 .. 2.4 m, 1.15 m in a sea breeze of 7.9 m/s.
+float su_h0(float W) { return clamp(0.0185 * W * W, 0.50, 2.4); }
 // The surf zone's width (m, out from the shoreline along the distance to the coast).
 float su_reach(float W) { return 20.0 + 2.0 * W; }
 // EACH WAVE ITS OWN CREST, AND SETS (2026-12-08, agent "water"; the owner at the beach bar: "sometimes waves connect
@@ -70,14 +70,18 @@ float su_deep_k(vec2 xz) { return 0.7 + 0.6 * tile_noise2(xz, 0.035, vec2(11.3, 
 // front j the wave now running (its cycle n by the water's clock scene.water_params.w - every su_at caller passes that same
 // clock): its height factor (the pick x its own size x su_wave), the one before it (its swash's soaked mark), its outer edge.
 // Worked out here and not in su_at, which the hit's search calls many times a pixel at the same place.
-struct SuPl { float pick; float jit; float dk; vec4 hv; vec4 hp; vec4 rw; };
+// lobe: how far this strip of beach lets the swash run (2026-12-22: the sheet's edge was a contour line of the sand; a real one
+// comes up in lobes some metres wide - beach cusps - with a finer scallop on them). CPU twin: surf_wave.h lobe().
+struct SuPl { float pick; float jit; float dk; float lobe; vec4 hv; vec4 hp; vec4 rw; };
 SuPl su_place(vec2 xz) {
     SuPl p;
     p.pick = tile_noise2(xz, 0.0225, scene.water_swell.yz * 0.03);
     // Broad slant plus local arrival differences along an otherwise
     // straight shelf. Both are anchored to the bed, independent of the eye.
     p.jit  = (tile_noise2(xz, 0.021, vec2(3.7)) - 0.5) * 0.25
-           + (tile_noise2(xz, 0.082, vec2(6.7, 2.4)) - 0.5) * 0.038;
+           + (tile_noise2(xz, 0.082, vec2(6.7, 2.4)) - 0.5) * 0.038
+           + (tile_noise2(xz, 0.36, vec2(2.9, 8.3)) - 0.5) * 0.011;      // (the front itself is ragged, by a few tenths of a metre)
+    p.lobe = 0.70 + 0.44 * tile_noise2(xz, 0.13, vec2(8.1, 2.7)) + 0.16 * tile_noise2(xz, 0.52, vec2(1.7, 6.9));
     p.dk   = su_deep_k(xz);
     for (int j = 0; j < 4; ++j) {
         float c = (float(j) + 0.5) * 0.25;
@@ -126,7 +130,7 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
         float Rw = R * pl.rw[j];
         // its run-up (m, vertically): 1.1 x the wave's height, but on a flat beach no further than
         // 6 m + 10 x its height up the sand (friction and the sand drinking it stop it there)
-        float Rv = min(1.1 * hv, b * (6.0 + 10.0 * hv));
+        float Rv = min(1.1 * hv, b * (6.0 + 10.0 * hv)) * pl.lobe;
         // A bore still has a trailing shoulder as the leading sheet runs up
         // the beach. Blend it out instead of dropping the whole wave at once.
         if (tau < kSuIn + 1.6) {
@@ -137,10 +141,10 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
             float d = D - Df;                                      // metres behind the front (+ seaward)
             // (the swash before this one: its mark stays soaked and dries as this front comes in)
             float hp = H0 * pl.hp[j];
-            float last = min(1.1 * hp, b * (6.0 + 10.0 * hp));
+            float last = min(1.1 * hp, b * (6.0 + 10.0 * hp)) * pl.lobe;
             s.peak = max(s.peak, last * (1.0 - u));
             // The last backwash can still be draining when its clock wraps.
-            if (tau < 3.0 && z0 >= 0.0 && z0 < last)
+            if (tau < 3.0 && z0 > -0.3 && z0 < last)
                 s.film = max(s.film, su_film(z0, last, tau + 20.0 - kSuIn));
             if (h > 0.0 && d >= -6.0 && d <= 16.0) {
                 float k_in = (1.0 - smoothstep(0.8 * Rw, Rw, Df)) *
@@ -171,11 +175,14 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
                 // a third of that 3 m on, a trace at 8 m - an amount the shading turns into lace and streaks.
                 float fw = 0.62 + 0.72 * min(h, 1.0);
                 float rl = smoothstep(0.7, 1.0, hb / max(h, 0.01)) * (1.0 - bk) * (1.0 - smoothstep(0.15, 0.55, abs(d)))
-                         + bk * (1.0 - smoothstep(0.35 * fw, fw, d)) * smoothstep(-0.15, 0.13, d);
-                float f = bk * (d >= 0.0 ? smoothstep(0.0, 0.3, d) * (0.62 * exp(-d / 2.2) + 0.20 * exp(-d / 7.0)) : 0.0);
-                float roll = k_in * ws * min(rl, 1.0);
+                         + bk * (1.0 - smoothstep(0.35 * fw, fw, d)) * smoothstep(-0.18, -0.05, d);      // (from the foot of its face: the face ahead of the white was a clear strip with dots along it)
+                float f = bk * (d >= 0.0 ? smoothstep(0.0, 0.3, d) * (0.60 * exp(-d / 2.4) + 0.25 * exp(-d / 8.5)) : 0.0);
+                // (2026-12-22: its white thins with its height as the depth runs out - it was whole down to depth 0 and nothing on
+                //  the sand beside it: a straight seam along the still sea's level. The sheet's own foam takes over there.)
+                float shoal = smoothstep(0.0, 0.13, h);
+                float roll = k_in * ws * min(rl, 1.0) * shoal;
                 if (roll > s.roll) { s.roll = roll; s.behind = d; }
-                s.foam = max(s.foam, k_in * ws * min(f, 1.0));
+                s.foam = max(s.foam, k_in * ws * min(f, 1.0) * shoal);
             }
         }
         if (tau >= kSuIn) {
@@ -209,7 +216,9 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
                 s.foam = max(s.foam, wsw * f * clamp(1.0 + z0 / 0.5, 0.0, 1.0));
             }
             // sand the backwash has just left: soaked, with a film draining away over ~4 s
-            if (v > 0.3 && z0 >= ze && z0 < Rv) {
+            // (2026-12-22: down past the sea's level too - sand that stands a hair over its smoothed bed there is bare between
+            //  two waves, and it was dull below that contour and wet above it: a straight line along the beach)
+            if (v > 0.3 && (z0 >= ze || v >= 1.0) && z0 > -0.3 && z0 < Rv) {
                 s.film = max(s.film, su_film(z0, Rv, tau - kSuIn));
             }
         }

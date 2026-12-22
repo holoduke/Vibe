@@ -1,0 +1,20 @@
+vibe-place 2
+id billboard_ember
+version 1
+places board.places
+box plot -5 -1 5 1 top 10.50
+stream board board.mesh read 850 free 980
+stream hardware fittings.mesh read 175 free 205
+level near in 125 out 150 draw board:* hardware:*
+level far draw board:*
+col board.col
+roomlights 85 120
+material accent -1 1 0.46 0.075 glow 1.000 0.460 0.075 night lamp .18 1.12 nolod clean
+material concrete 28 .73 .72 .67 tile 1.65
+material edge -2 .37 .42 .45
+material field -1 0.012 0.066 0.048 own .006 .004 .004 nolod clean
+material ink -1 .012 .016 .024 nolod clean
+material ivory -1 1 .86 .55 glow 1 .81 .59 night lamp .16 1.15 nolod clean
+material lens -1 1 .84 .60 glow 2.4 1.74 1.02 night lamp 0 1
+material metal -5 .075 .094 .11
+material print 54 1 1 1 own .14 .13 .12 nolod clean

@@ -161,6 +161,13 @@ The owner: "optimize compiling of our game. make sure we have best setup also us
 
 **Hooks**: `VIBE_VK_13`, `VIBE_TEST_CPU_CHECK`, `VIBE_TEST_CPU_CHECK_QUIET`, `VIBE_TEST_NO_CLOSE` (`window.cpp`: a close from outside is ignored - a measuring run that somebody's window-closing script must not end; `--frames` and the menu still end it).
 
+## Build logs
+
+`tools/dev/bld.sh` writes the full compiler output to `build/trshot/build.last-build.log`.
+A named build uses its folder name, for example `build/trshot/build_pad.last-build.log`.
+The build lock covers this file. Each new compile replaces the previous output for
+that folder, including on a retry. The test reports stay in the build's `tests` folder.
+
 ## Build speed (2026-12-03, second round)
 
 The owner: "think of something so our build time are much faster. maybe partial builds, caching. different build methods." Nine measures, all built and measured; what follows is what each is, what it measured, and whether it is on by default. It supersedes the lines "Unity batches: NOT tried" and "Not installed: clang-cl, sccache" of the section above.

@@ -647,6 +647,12 @@ struct Commute::Impl {
             int b0 = -1; for (size_t b = 0; b < bay_user.size(); ++b) if (bay_user[b] == -1 && setup.bays[b].home < 0) { b0 = int(b); break; }
             for (size_t hi = 0; hi < setup.homes.size(); ++hi) {
                 const CommuteSetup::Home& h = setup.homes[hi];
+                if (h.redirect>=0 && (size_t(h.redirect)>=setup.homes.size() ||
+                    setup.homes[size_t(h.redirect)].redirect>=0 || has_own_park(h.redirect) ||
+                    has_own_park(int(hi)))) {
+                    ok=false;
+                    break;
+                }
                 const int ol = h.out_lane + 2, il = h.in_lane + 2;
                 if (b0 < 0 || ol < 2 || il < 2 || size_t(ol) >= lanes.size() || size_t(il) >= lanes.size()) { ok = false; break; }
                 std::vector<Seg> a, b;
@@ -1280,6 +1286,9 @@ struct Commute::Impl {
         c.path = std::move(P); c.s = s; c.ev = 0; c.committed = false; c.stand = 0.0f; c.off_logged = c.wrong_logged = false; c.wrong_t = 0.0f;
         c.boxed = false; c.round_said = false; c.back_left = 0.0f; c.back_fail = false; c.pass_fail = 0;
         while (c.ev < c.path->ev.size() && c.path->ev[c.ev].s_conf < s) ++c.ev;
+        // A driver can finish reversing a metre short of the ideal aisle
+        // centre. Steer onto the forward route from that actual pose.
+        if (c.phase==BackOut && c.near_ && !c.path->rev) return;
         const glm::vec3 p0 = c.pos, r0 = c.rear; const float y0 = c.yaw;
         glm::vec2 d; c.pos = path_at(*c.path, s, &d);
         c.yaw = yaw_of(c.path->rev ? -d : d);
@@ -1288,6 +1297,49 @@ struct Commute::Impl {
         //  little off its bay, squared up would be in the next one: it drives off from where it is - npc/vehicle_space.h)
         if (space && c.present && space->get(key_of(c)) && glm::distance(p0, c.pos) < 3.0f && !space->may_move(box_of(c))) { c.pos = p0; c.rear = r0; c.yaw = y0; }
     }
+    int current_home(int home) const {
+        const int redirect=setup.homes[size_t(home)].redirect;
+        return redirect<0 ? home : redirect;
+    }
+
+    // Do this after seeding every driver. Changing the original home weights
+    // or initial placement order would change subsequent drivers in old saves.
+    void redirect_home(Car& c) {
+        const int old=c.home;
+        const int home=current_home(old);
+        if (old==home) return;
+        if (c.phase!=ToHome && c.phase!=AtGarage) {
+            c.home=home;
+            if (c.phase==BackOut && c.bay2<0 && c.bay>=0) {
+                if (auto way=path_home(c,c.bay)) c.next=std::move(way);
+                else c.home=old;  // A closed road. Keep the existing route and retry at the exit.
+            }
+            return;
+        }
+
+        // A saved arrival can already be at the end of the aisle. Its
+        // outbound lane starts there. Earlier arrivals can bypass the turn.
+        int lane=setup.homes[size_t(old)].out_lane+2;
+        float u=0.f;
+        if (c.phase==ToHome && c.path) {
+            const auto& pt=c.path->pts[path_idx(*c.path,c.s)];
+            if (pt.lane<0) return;
+            lane=pt.lane;
+            u=lwrap(lanes[size_t(lane)],pt.lu+c.s-pt.s);
+        }
+        const int dest=setup.homes[size_t(home)].in_lane+2;
+        std::vector<Seg> segs;
+        if (!plan(lane,u,dest,lanes[size_t(dest)].len,segs)) return;
+        auto way=make_path(segs,{},c.factor);
+        if (!way) return;
+        // Keep the live transform, speed and steering through the reroute.
+        c.home=home;
+        c.path=std::move(way);
+        c.phase=ToHome;
+        c.s=0.f; c.ev=0; c.committed=false; c.waiting=false;
+        c.stand=0.f; c.gone_t=0.f;
+    }
+
     void populate(uint32_t seed, int count) {
         rng.s = seed ? seed : 1u;
         delivered=0; cars.clear(); settled = false;
@@ -1364,8 +1416,12 @@ struct Commute::Impl {
                 if (!to_work && hb < 0) { /* (it has left its bay already) */ bay_user[size_t(c.bay)] = -1; }
                 start_path(c, P, s);
                 c.v = std::min(10.0f, P->pts[path_idx(*P, s)].v);
-                log_plan(k, c, *P, to_work ? "home -> destination" : "destination -> home");
             }
+        }
+        for (int k=0;k<count;++k) {
+            auto& c=cars[size_t(k)];
+            redirect_home(c);
+            if (c.path) log_plan(k,c,*c.path,c.phase==ToWork ? "home -> destination" : "destination -> home");
         }
     }
 
@@ -3469,6 +3525,11 @@ struct Commute::Impl {
                 break; }
             case AtGarage:
                 c.v = 0.0f;
+                if (current_home(c.home)!=c.home) {
+                    c.gone_t-=dt;
+                    if (c.gone_t<=0.f) { c.gone_t=2.f; redirect_home(c); }
+                    break;
+                }
                 c.gone_t += dt;
                 if (!seen(c.pos, kWatch)) { go_home(c, true); break; }
                 // (looked at: it stands as a car that has just come home - but not in the next one's way.
@@ -3664,10 +3725,12 @@ bool Commute::restore_moving(const std::string& data) {
             const auto& original=d_->cars[index++];
             moving_commuter(in,c,d_->lanes.size());
             c.recovery_watch={};
-            live::check(c.home==original.home && c.work==original.work &&
+            live::check(size_t(c.home)<setup.homes.size() && d_->current_home(c.home)==original.home &&
+                c.work==original.work &&
                 c.phase<=AtGarage && bay(c.bay) && bay(c.bay2) && bay(c.park_bay) &&
                 glm::length(c.pos)<1000000 && std::abs(c.v)<250 &&
                 (!c.path || c.ev<=c.path->ev.size()));
+            d_->redirect_home(c);
         });
         in.end();
         const size_t saved=cars.size();

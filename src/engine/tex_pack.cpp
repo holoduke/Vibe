@@ -98,7 +98,7 @@ bool read_tail(FILE* fp, const Header& h, uint32_t first, void* dst, size_t byte
     auto* out = static_cast<uint8_t*>(dst);
     // A mapped upload allocation may be write-combined. Decode and verify in
     // normal CPU memory so inflate back-references never read from the GPU bus.
-    std::vector<uint8_t> tmp, decoded(page);
+    std::vector<uint8_t> tmp, decoded(std::min(page, bytes));
     for (uint32_t m=first; m<h.mips; ++m) {
         size_t left = mip_bytes(h.width,h.height,m,h.format);
         while (left) {
@@ -148,15 +148,20 @@ bool read_header(const std::string& path, Header& out) {
     return ok;
 }
 
+uint32_t first_mip(const Header& h, uint32_t max_dim) {
+    uint32_t skip = 0;
+    if (max_dim)
+        while (skip + 1 < h.mips && (std::max(h.width, h.height) >> skip) > max_dim) ++skip;
+    return skip;
+}
+
 bool read(const std::string& path, Image& out, uint32_t max_dim) {
     FILE* fp = std::fopen(path.c_str(), "rb");
     if (!fp) return false;
     Header h{};
     bool ok = std::fread(&h, sizeof(h), 1, fp) == 1 && header_ok(h);
     if (ok) {
-        uint32_t skip = 0;
-        if (max_dim > 0)
-            while (skip + 1 < h.mips && std::max(h.width >> skip, h.height >> skip) > max_dim) ++skip;
+        const uint32_t skip = first_mip(h, max_dim);
         const size_t at = mip_offset(h.width, h.height, skip, h.format);
         const size_t total = mip_offset(h.width, h.height, h.mips, h.format);
         out.width = std::max(1u, h.width >> skip);
@@ -185,15 +190,17 @@ bool source_key(const std::string& source, uint64_t& size, int64_t& time) {
     return true;
 }
 
-std::string usable_packed(const std::string& source) {
+std::string usable_packed(const std::string& source, Header* selected) {
     static const bool off = std::getenv("VIBE_NO_VTEX") != nullptr;
     if (off) return {};
     const std::string p = packed_path(source);
     Header h{};
     if (!read_header(p, h)) return {};
     uint64_t size = 0; int64_t time = 0;
-    if (!source_key(source, size, time)) return p;                  // a release: only the packed file
-    return (h.src_size == size && h.src_time == time && h.cook >= kCookVersion) ? p : std::string();      // (an older cook's file: made again)
+    if (source_key(source, size, time) &&
+        (h.src_size != size || h.src_time != time || h.cook < kCookVersion)) return {};
+    if (selected) *selected = h;
+    return p;  // A release can contain just the packed file.
 }
 
 void promote_next(const std::string& source) {
@@ -208,14 +215,16 @@ void promote_next(const std::string& source) {
     std::filesystem::rename(n, p, ec);
 }
 
-std::string stale_packed(const std::string& source) {
+std::string stale_packed(const std::string& source, Header* selected) {
     static const bool off = std::getenv("VIBE_NO_VTEX") != nullptr;
     if (off) return {};
     const std::string p = packed_path(source);
     Header h{};
     uint64_t size = 0; int64_t time = 0;
     if (!read_header(p, h) || !source_key(source, size, time)) return {};
-    return (h.src_size == size && h.src_time == time && h.cook < kCookVersion) ? p : std::string();
+    if (h.src_size != size || h.src_time != time || h.cook >= kCookVersion) return {};
+    if (selected) *selected = h;
+    return p;
 }
 
 bool source_or_packed_exists(const std::string& source) {

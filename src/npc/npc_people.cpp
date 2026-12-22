@@ -47,6 +47,10 @@ int World::Impl::free_in_zone(std::vector<Place>& v, const char* kind, uint8_t z
 
 void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
     if (pl.kind == "tech") { st.pose = Pose::Work; st.style = 0; }
+    // (THE HARBOUR'S TRADES, 2026-12-22: a welder down at his seam, a fitter with a hammer, a painter with a roller)
+    else if (pl.kind == "weld")  { st.pose = Pose::Work; st.style = kWorkWeld; }
+    else if (pl.kind == "fit")   { st.pose = Pose::Work; st.style = kWorkFit; }
+    else if (pl.kind == "paint") { st.pose = Pose::Work; st.style = kWorkPaint; }
     else if (pl.kind == "point") st.style = 5;
     else if (pl.kind == "wall") { (void)r.chance(0.5f); st.style = 7; }       // (2026-12-09: was half of them style 5 - an arm that points at the wall's aim every 6.5 s, into the air: "pointing in the air". The draw stays: everybody else's plans are as they were)
     else if (pl.kind == "group" || pl.kind == "coffee") st.style = 6;
@@ -100,15 +104,28 @@ bool World::Impl::zone_stand(Agent& a, std::vector<Task>& plan, const char* kind
                 if (s.user >= 0 && s.user < int(agents.size()) && s.kind == "desk" && glm::distance(s.p, spots[k].p) < 1.2f && agents[size_t(s.user)].pose == Pose::Sit) { c.push_back(int(k)); break; }
         }
         if (!c.empty()) i = c[size_t(zrng.pick(int(c.size())))];
-    } else if (std::string(kind) == "group") {
-        // (rather where somebody stands already: a group, not three people each alone)
-        std::vector<int> c;
-        for (size_t k = 0; k < spots.size(); ++k) {
-            if (spots[k].user >= 0 || spots[k].zone != a.zone || spots[k].kind != "group") continue;
-            for (const Place& o : spots)
-                if (o.user >= 0 && o.kind == "group" && glm::distance(o.p, spots[k].p) < 2.5f) { c.push_back(int(k)); break; }
+    } else if (a.zone && a.zone <= zones.size() &&
+               (std::string_view(kind) == "group" || std::string_view(kind) == "coffee")) {
+        const auto& groups = zones[a.zone - 1].gatherings;
+        if (groups.empty()) return false;
+        // A rotating first choice breaks ties. Use the strongest connection
+        // at a spot so that every newcomer needn't join the largest group.
+        const size_t start = size_t(zrng.pick(int(groups.size())));
+        float best = -1.f;
+        for (size_t n = 0; n < groups.size(); ++n) {
+            const auto& g = groups[(start + n) % groups.size()];
+            const auto& spot = spots[g.spot];
+            if (spot.kind != kind || spot.user >= 0 || (!shop::open(hours) && shop::inside(spot.p))) continue;
+            float score = 0.f;
+            for (int neighbour : g.neighbours) {
+                const int slot = spots[neighbour].user;
+                if (slot < 0 || size_t(slot) >= agents.size()) continue;
+                const auto& peer = agents[slot];
+                if (&peer == &a || peer.hidden || peer.asleep || peer.gone > 0.f || peer.mood != Mood::Calm) continue;
+                score = std::max(score, social::company(population, a.resident, peer.resident));
+            }
+            if (score > best) { best = score; i = g.spot; }
         }
-        i = c.empty() ? free_in_zone(spots, kind, a.zone) : c[size_t(zrng.pick(int(c.size())))];
     } else i = free_in_zone(spots, kind, a.zone);
     if (i < 0) return false;
     spots[size_t(i)].user = int(&a - agents.data()); a.spot = i;
@@ -286,11 +303,19 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         }
         break; }
     case Crew:
+        // (the harbour's trades: a welder, fitter or painter goes back to his own kind of work most of the time)
+        if (a.home_spot >= 0 && size_t(a.home_spot) < spots.size()) {
+            const std::string& own = spots[size_t(a.home_spot)].kind;
+            if ((own == "weld" || own == "fit" || own == "paint") && zrng.chance(0.65f) && zone_stand(a, plan, own.c_str(), 45.0f, 120.0f)) break;
+        }
         if (r < 0.14f && zone_stand(a, plan, "group", 20.0f, 50.0f)) break;
         // (a site with brooms, rakes and a marshaller's place: somebody is at each most of the time)
         if (r < 0.32f && zone_stand(a, plan, "sweep", 40.0f, 110.0f)) break;
         if (r < 0.44f && zone_stand(a, plan, "rake", 40.0f, 110.0f)) break;
         if (r < 0.56f && zone_stand(a, plan, "marshal", 30.0f, 70.0f)) break;
+        if (r < 0.68f && zone_stand(a, plan, "weld", 50.0f, 130.0f)) break;       // (only where a site has such places)
+        if (r < 0.79f && zone_stand(a, plan, "fit", 40.0f, 100.0f)) break;
+        if (r < 0.89f && zone_stand(a, plan, "paint", 50.0f, 120.0f)) break;
         zone_stand(a, plan, "tech", 12.0f, 34.0f);
         break;
     case Athlete:
@@ -2029,6 +2054,10 @@ void World::Impl::step_person(Agent& a, float dt) {
             a.style=reaction==town::Reaction::Talk ? 6 : 0;
             a.aim=peer.pos+glm::vec3(0,1.55f,0);
             facing=yaw_of({peer.pos.x-a.pos.x,peer.pos.z-a.pos.z});
+        } else if (reaction==town::Reaction::Greet && a.civic.partner<0) {
+            a.aim=a.greeting.target;
+            const glm::vec2 to(a.aim.x-a.pos.x,a.aim.z-a.pos.z);
+            if (glm::dot(to,to)>.16f) facing=yaw_of(to);
         } else if (reaction==town::Reaction::Watch && a.civic.event==town::Event::Winter)
             a.style=1;
         turn_to(a,facing,dt);

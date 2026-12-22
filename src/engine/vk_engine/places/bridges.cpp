@@ -13,6 +13,7 @@
 #include "engine/bridge_deck.h"
 #include "engine/cut_track.h"
 #include "engine/ramp_wall.h"
+#include "engine/vk_engine/places/flyover_kit.h"
 #include "engine/ramp_gore.h"
 #include "engine/ramp_taper.h"
 #include "engine/road_walk.h"
@@ -339,20 +340,28 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
     ramp_wall::slide_line={};
     if (std::getenv("VIBE_NO_RAMP_WALLS")) return;      // VIBE_NO_RAMP_WALLS=1: no retaining walls along the interchange's ramps (the bank the ground draws, to compare)
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    // (the wall being drawn: from here the finish has metres along it and metres below its top - bridge_finish.glsl)
+    struct Frame { glm::vec3 p, t; float u, len, top0, top1; } fr{};
     auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 out, bool solid=true) {
-        constexpr float tile=4.f;
         glm::vec3 n = glm::cross(b - a, d - a);
         if (glm::dot(n, n) < 1e-10f) return;
         n = glm::normalize(n);
         if (glm::dot(n, out) < 0.0f) { std::swap(b, d); n = -n; }
-        // (texture by the metre across the quad's two larger extents: world-anchored, no seams between segments)
-        auto uv = [&](glm::vec3 p) { return std::abs(n.y) > 0.6f ? glm::vec2(p.x, p.z) / tile : (std::abs(n.x) > std::abs(n.z) ? glm::vec2(p.z, p.y) : glm::vec2(p.x, p.y)) / tile; };
+        const bool across = std::abs(glm::dot(n, fr.t)) > 0.7f;      // (an end face: metres across)
+        auto uv = [&](glm::vec3 p) {
+            const glm::vec3 q = p - fr.p;
+            const float al = glm::dot(glm::vec2(q.x, q.z), glm::vec2(fr.t.x, fr.t.z)), sd = q.x * fr.t.z - q.z * fr.t.x;
+            const float top = glm::mix(fr.top0, fr.top1, std::clamp(al / std::max(fr.len, 0.1f), 0.0f, 1.0f));
+            return std::abs(n.y) > 0.6f ? glm::vec2(fr.u + al, flyover_kit::cls(flyover_kit::kBeam) + std::abs(sd))
+                                        : glm::vec2(across ? sd : fr.u + al, std::max(top - p.y, 0.0f));
+        };
         const uint32_t i0 = uint32_t(m.verts.size());
         for (const glm::vec3& p : { a, b, c, d }) { const glm::vec2 t = uv(p); m.verts.push_back({ p, n, t.x, t.y }); }
         m.idx.insert(m.idx.end(), { i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3 });
         if (solid) for (const glm::vec3& p : { a, b, c, a, c, d }) g_hw_deck_tris.push_back(p);
     };
     const float cf_edge = highway::cross_fall(highway::kPaved);
+    constexpr float kCoping = 0.05f, kWallRail = 0.30f;      // (the cap's top over the parapet, the rail over the cap)
     int n_walls = 0; float len = 0.0f;
     for (int r = 0; r < 4; ++r) {
         const int li = highway::ramp_line(r);
@@ -390,6 +399,14 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                                 ramp_wall::slide_line={par_a,A.t,-A.rr,score};
                         }
                         const ramp_wall::Section section{in_a,par_a,out_a,A.w.foot,A.w.top};
+                        const St& Next = run[std::min(i + 1, run.size() - 1)];
+                        fr = { A.p, i + 1 < run.size() ? glm::normalize(glm::vec3(Next.p.x - A.p.x, 0.0f, Next.p.z - A.p.z)) : A.t, 2.0f * float(i),
+                               glm::distance(glm::vec2(A.p.x, A.p.z), glm::vec2(Next.p.x, Next.p.z)), A.w.top + ramp_wall::kParapet, Next.w.top + ramp_wall::kParapet };
+                        // (a rail post on the coping at each station)
+                        const glm::vec3 rail_a((par_a.x + out_a.x) * 0.5f, fr.top0 + kCoping, (par_a.z + out_a.z) * 0.5f);
+                        obox(steel, rail_a + up * 0.008f, A.rr * 0.07f, up * 0.008f, A.t * 0.09f, 1.0f);
+                        obox(steel, rail_a + up * (0.5f * kWallRail), A.rr * 0.030f, up * (0.5f * kWallRail), A.t * 0.010f, 1.0f);
+                        obox(steel, rail_a + up * (0.5f * kWallRail), A.rr * 0.006f, up * (0.5f * kWallRail), A.t * 0.032f, 1.0f);
                         // A recessed marker plate faces traffic at each terminal.
                         // Follow the local tangent so the bars lean away from the lane.
                         if (i==0 || i+1==run.size()) {
@@ -411,6 +428,23 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
                         const St& B = run[i + 1];
                         const glm::vec3 in_b = B.p + B.rr * (edge - 0.05f), out_b = B.p + B.rr * B.w.face, par_b = B.p + B.rr * (B.w.face - ramp_wall::kParapetW);
                         section.join({in_b,par_b,out_b,B.w.foot,B.w.top},A.rr,quad);
+                        // THE COPING AND ITS RAIL (2026-12-22): a cap that stands out 5 cm over both faces - its shadow line
+                        // and its drip are what a parapet reads by - and a tube on the posts. Drawn only: the wall's own
+                        // faces hold a car, its boxes a walker.
+                        {
+                            auto cope = [&](glm::vec3 par, glm::vec3 out, glm::vec3 rr, float top, glm::vec3 (&q)[4]) {
+                                const glm::vec3 in(par.x - rr.x * 0.05f, top + kCoping, par.z - rr.z * 0.05f), ou(out.x + rr.x * 0.05f, top + kCoping, out.z + rr.z * 0.05f);
+                                q[0] = in - up * 0.12f; q[1] = in; q[2] = ou; q[3] = ou - up * 0.12f;
+                            };
+                            glm::vec3 a[4], b[4];
+                            cope(par_a, out_a, A.rr, fr.top0, a); cope(par_b, out_b, B.rr, fr.top1, b);
+                            fr.top0 += kCoping; fr.top1 += kCoping;
+                            quad(a[0], b[0], b[1], a[1], -A.rr, false); quad(a[1], b[1], b[2], a[2], up, false);
+                            quad(a[2], b[2], b[3], a[3], A.rr, false);  quad(a[0], b[0], b[3], a[3], -up, false);
+                            const glm::vec3 rail_b((par_b.x + out_b.x) * 0.5f, fr.top1, (par_b.z + out_b.z) * 0.5f);
+                            flyover_kit::tube(steel, rail_a + up * kWallRail, rail_b + up * kWallRail, 0.045f, 10, 0.0f, true);
+                            flyover_kit::tube(steel, rail_a + up * (0.5f * kWallRail), rail_b + up * (0.5f * kWallRail), 0.022f, 8, 0.0f, true);
+                        }
                         // The buried skirt is behind the asphalt. Its exposed
                         // edge in a collision mesh catches the car on the shoulder.
                         using Cross=ramp_wall::Section;
@@ -495,6 +529,17 @@ void VulkanEngine::place_bridges() {
     game::LevelMesh amber = start(-19, glm::vec3(.96f,.45f,.025f), glm::vec4(1.7f,.58f,.02f,0.f));
     game::LevelMesh lamp = start(-1, glm::vec3(1.0f, 0.96f, 0.86f), glm::vec4(2.6f, 2.4f, 2.0f, 1.0f));
 
+    // The interchange's flyovers and walls (flyover_kit.h): meshes of their own for each span, so one out of sight is not drawn.
+    // VIBE_OLD_FLYOVERS=1: the plain box girder, square piers and thin railing of before 2026-12-22.
+    static const bool old_fly = std::getenv("VIBE_OLD_FLYOVERS") != nullptr;      // VIBE_OLD_FLYOVERS=1: the interchange's flyovers as plain box girders with a thin railing, as before 2026-12-22 (a before / after picture)
+    const glm::vec3 cast_tint(0.43f, 0.42f, 0.395f), zinc_tint(0.46f, 0.47f, 0.48f);
+    auto new_kit = [&] {
+        flyover_kit::Kit K;
+        K.cast = start(flyover_kit::kTexConcreteCast, cast_tint); K.steel = start(flyover_kit::kTexGalvanised, zinc_tint);
+        K.dark = start(-1, glm::vec3(0.022f, 0.022f, 0.024f)); K.amber = start(-19, glm::vec3(.96f,.45f,.025f), glm::vec4(1.7f,.58f,.02f,0.f));
+        return K;
+    };
+    std::vector<flyover_kit::Kit> kits;
     // A quad a-b-c-d whose face looks the way `out` points. uv: (ua, va) .. (ub, vb) over it.
     auto quad = [](game::LevelMesh& m, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 out, glm::vec2 uv0, glm::vec2 uv1) {
         glm::vec3 n = glm::cross(b - a, d - a);
@@ -548,6 +593,7 @@ void VulkanEngine::place_bridges() {
         // skirt down either edge, its paint; no girder, parapet, pier or lamp.
         const int   kind = highway::span_kind(b);
         const bool  slab = kind >= 2;
+        const bool  fly = kind == 1 && !old_fly;
         // A road's bridge is as wide as the road (highway.h add_line: `width`): the coast
         // road's has 5.5 m of asphalt each side of the crown and a walkway of 1.1 m; a lane's
         // has its 2 m, a kerb to keep a wheel on it, and no walkway, lamps or centre line.
@@ -614,6 +660,9 @@ void VulkanEngine::place_bridges() {
             return 0.0f;
         };
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        flyover_kit::Kit kit = new_kit();
+        std::vector<flyover_kit::Station> fst;      // (metres along by two a station: a rail post at each even metre)
+        if (fly) for (const St& S : st) fst.push_back({ S.p, S.t, S.r, 2.0f * float(fst.size()), S.w });
         // -- the deck, station to station: each profile segment a strip --
         struct Seg { float o0, y0, o1, y1; int mat; glm::vec2 out; float tile; };       // (offset across, height from the crown)
         // (per station: `w` 1 the whole section, toward 0 the walkway's width and the kerb's height go to nothing)
@@ -625,6 +674,7 @@ void VulkanEngine::place_bridges() {
             if (slab) { prof.push_back({ sd * kPave, -cf, sd * kPave, -cf - 0.5f, 0, { sd, 0.0f }, 3.0f }); continue; }
             prof.push_back({ sd * kPave, -cf, sd * kPave, -cf + kerb_w, 1, { -sd, 0.0f }, 4.0f }); // kerb
             prof.push_back({ sd * kPave, -cf + kerb_w, sd * kHalf_w, -cf + kerb_w, 1, { 0.0f, 1.0f }, 4.0f });  // walkway
+            if (fly) continue;      // (edge, soffit, beams: flyover_kit::deck_bay)
             prof.push_back({ sd * kHalf_w, -cf + kerb_w, sd * kHalf_w, -0.62f, 1, { sd, 0.0f }, 4.0f });                   // fascia
             prof.push_back({ sd * kHalf_w, -0.62f, sd * kWeb0, -0.86f, 1, { 0.0f, -1.0f }, 4.0f });                     // cantilever soffit
             prof.push_back({ sd * kWeb0, -0.86f, sd * kWeb1, -kDeep, 1, { sd, -0.2f }, 4.0f });                       // the girder's web
@@ -669,9 +719,10 @@ void VulkanEngine::place_bridges() {
                     quad(paint,stripe(l,-.075f),stripe(r,-.075f),stripe(r,.075f),stripe(l,.075f),up,glm::vec2(0.f),glm::vec2(1.f));
                 }
             }
+            if (fly) flyover_kit::deck_bay(kit, fst[i], fst[i + 1], kPave, kHalf, cf, int(i));
             // the railing: a post every 2 m, a hand rail and two below it
             for (float sd : { -1.0f, 1.0f }) {
-                if (slab) break;
+                if (slab || fly) break;
                 // (at a deck's end the railing comes down with the taper: it stands on what is left of the walkway, its height by w)
                 auto rail_foot = [&](const St& P) {
                     const float hw = kPave + (kHalf - kPave) * P.w;
@@ -738,6 +789,10 @@ void VulkanEngine::place_bridges() {
             if (ab.size() < 3 || g_back - g_in < 0.8f) continue;
             const float bot = g_lo - 1.0f;
             auto face = [&](glm::vec3 q0, glm::vec3 q1, glm::vec3 q2, glm::vec3 q3, glm::vec3 out) {
+                if (fly) {
+                    const float l = glm::distance(glm::vec2(q0.x, q0.z), glm::vec2(q1.x, q1.z)), v = std::abs(out.y) > 0.5f ? flyover_kit::cls(flyover_kit::kBeam) : 0.0f, h = glm::distance(q1, q2);
+                    flyover_kit::quad(kit.cast, q0, q1, q2, q3, out, { 0.0f, v + h }, { l, v + h }, { l, v }, { 0.0f, v });
+                } else
                 quad(concrete, q0, q1, q2, q3, out, glm::vec2(0.0f), glm::vec2(glm::distance(q0, q1) / 4.0f, glm::distance(q1, q2) / 4.0f));
                 glm::vec3 b1 = q1, d1 = q3;
                 if (glm::dot(glm::cross(b1 - q0, q2 - q0), out) < 0.0f) std::swap(b1, d1);
@@ -759,8 +814,16 @@ void VulkanEngine::place_bridges() {
         }
         const float len = st.back().s - st.front().s;
         const int   n_piers = slab ? 0 : std::max(0, int(std::round(len / (lane ? 22.0f : 30.0f))) - 1);
+        int n_narrow = 0;
         for (int k = 1; k <= n_piers; ++k) {
-            const St& P = st[std::min(st.size() - 1, size_t(std::round(float(k) * float(st.size() - 1) / float(n_piers + 1))))];
+            const size_t at_k = std::min(st.size() - 1, size_t(std::round(float(k) * float(st.size() - 1) / float(n_piers + 1))));
+            const St& P = st[at_k];
+            if (fly) {      // (half way along each bay a cross beam; over the piers one too, below)
+                const size_t half_bay = size_t(std::round(0.5f * float(st.size() - 1) / float(n_piers + 1)));
+                if (at_k >= half_bay + 3) flyover_kit::cross_beam(kit, fst[at_k - half_bay], kHalf, 0.10f);
+                if (k == n_piers && at_k + half_bay + 3 < fst.size()) flyover_kit::cross_beam(kit, fst[at_k + half_bay], kHalf, 0.10f);
+                if (k % 3 == 1) flyover_kit::road_joint(kit, fst[at_k], kPave, cf);
+            }
             const float gn = world_ground_height(P.p.x, P.p.z, rt_.water_level, 9);
             const float top = P.p.y - kDeep, bot = std::min(gn, rt_.water_level) - 3.0f;
             if (top - bot < 0.3f) continue;
@@ -769,6 +832,25 @@ void VulkanEngine::place_bridges() {
             if (gn < rt_.water_level + water_level_off(P.p.x, P.p.z) - 0.2f && world_river_distance(P.p.x, P.p.z) < 12.0f) {
                 river_pier_add(glm::vec2(P.p.x, P.p.z), lane ? 0.45f : 0.6f);
                 log::infof("[bridge] pier in the river at (%.1f, %.1f)", double(P.p.x), double(P.p.z));      // (where to look at its foam lines)
+            }
+            if (fly) {
+                // The hammerhead reaches under the outer beams. Where that would hang in the air over another road or ramp
+                // (less than 5.2 m over its paving, or through its deck) the head stays as narrow as the column needs.
+                float reach = flyover_kit::beam_at(3, kHalf) + 0.55f;
+                for (float o = -reach; o <= reach + 0.01f; o += reach / 6.0f) {
+                    const glm::vec3 q = P.p + P.r * o;
+                    const float head = P.p.y - flyover_kit::kBeamFoot - flyover_kit::kBearing, foot = head - flyover_kit::cap_deep(o, reach);
+                    float h = 0.0f;
+                    bool hit = highway::other_paving(line, q.x, q.z, h) && foot < h + 5.2f;
+                    for (int j = 0; j < 4 && !hit; ++j) {
+                        const int other = highway::ramp_line(j);
+                        hit = other >= 0 && other != line && highway::deck_of(other, q.x, q.z, h) && foot < h + 5.2f && head > h - 2.0f;
+                    }
+                    if (hit) { reach = flyover_kit::narrow_cap(kHalf); ++n_narrow; break; }
+                }
+                flyover_kit::cross_beam(kit, fst[at_k], kHalf, 0.16f);
+                flyover_kit::pier(kit, fst[at_k], kHalf, reach, gn, bot, g_hw_deck_tris);
+                continue;
             }
             obox(concrete, P.p + up * (0.5f * (top + bot) - P.p.y), P.r * (lane ? 0.9f : 2.0f), up * (0.5f * (top - bot)), P.t * (lane ? 0.4f : 0.55f), 4.0f);
             obox(concrete, P.p + up * (top - 0.25f - P.p.y), P.r * (lane ? 1.2f : 2.6f), up * 0.25f, P.t * (lane ? 0.55f : 0.75f), 4.0f);             // its head
@@ -802,22 +884,30 @@ void VulkanEngine::place_bridges() {
         if (!slab && !old_boxes) {
             bridge_deck::Section S;
             S.pave = kPave; S.half = kHalf; S.cf = cf;
+            if (fly) { S.rail_in = flyover_kit::kSolidIn; S.rail_t = flyover_kit::kSolidHalf; S.under = flyover_kit::kSoffit; }
             std::vector<bridge_deck::Station> ds;
             ds.reserve(st.size());
             for (const St& P : st) ds.push_back({ P.p, P.r, P.w });
             bridge_deck::collider_tris(ds, S, g_hw_deck_tris);
         }
+        if (fly) {
+            log::infof("[bridge] %d: a flyover on I-beams, %zu triangles, %d piers with a narrow head", b, (kit.cast.idx.size() + kit.steel.idx.size()) / 3, n_narrow);
+            kits.push_back(std::move(kit));
+        }
         log::infof("[bridge] %d: %.0f m long, from (%.0f, %.1f, %.0f) to (%.0f, %.1f, %.0f), %d piers", b, double(len),
                    double(st.front().p.x), double(st.front().p.y), double(st.front().p.z), double(st.back().p.x), double(st.back().p.y), double(st.back().p.z), n_piers);
     }
     ramp_wall::walk_boxes.begin=world_.aabbs.size();
-    place_ramp_walls(concrete, world_.aabbs, rt_.water_level, steel, paint, obox);
+    kits.push_back(new_kit());
+    place_ramp_walls(kits.back().cast, world_.aabbs, rt_.water_level, kits.back().steel, paint, obox);
     ramp_wall::walk_boxes.end=world_.aabbs.size();
     place_ramp_gores(sheet_asphalt, rt_.water_level);
     game::LevelMesh paver = start(41, glm::vec3(1.0f));      // (the tower's paving: its package's g_paver)
     game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));
     place_road_walks(concrete, paver, steel, throat, rt_.water_level, obox);
-    for (game::LevelMesh* m : { &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &amber, &paver, &throat }) {
+    std::vector<game::LevelMesh*> made{ &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &amber, &paver, &throat };
+    for (flyover_kit::Kit& K : kits) made.insert(made.end(), { &K.cast, &K.steel, &K.dark, &K.amber });
+    for (game::LevelMesh* m : made) {
         if (m->idx.empty()) continue;
         m->bmin = glm::vec3(1e9f); m->bmax = glm::vec3(-1e9f);
         for (const auto& v : m->verts) { m->bmin = glm::min(m->bmin, v.p); m->bmax = glm::max(m->bmax, v.p); }

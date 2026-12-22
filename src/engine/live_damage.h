@@ -5,6 +5,27 @@
 #include "engine/car_engine.h"
 
 namespace vibe::live {
+// A traffic car can stay out of the model pool across several checkpoints.
+// Only its length-delimited damage record needs the extra elapsed time.
+// Older records start directly with the cage data and have zero parked age.
+inline constexpr std::string_view parked_header = "VIBEPARK1";
+inline void save_parked_time(std::string& damage, double seconds) {
+    if (seconds <= 0 || damage.empty()) return;
+    Writer header;
+    header.bytes = parked_header;
+    header(seconds);
+    damage.insert(0, header.bytes);
+}
+inline double take_parked_time(std::string& damage) {
+    if (!damage.starts_with(parked_header)) return 0;
+    Reader header(std::string_view(damage).substr(parked_header.size()));
+    double seconds = 0;
+    header(seconds);
+    check(seconds >= 0 && !header.input.empty());
+    damage.erase(0, damage.size() - header.input.size());
+    return seconds;
+}
+
 // Unlike a network update the file keeps floating-point detail, including
 // the plastic rest lengths. Bindings and triangle indices belong to the asset.
 inline uint32_t topology(const car_damage::Cage& cage) {

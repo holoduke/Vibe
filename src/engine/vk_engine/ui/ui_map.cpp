@@ -1221,7 +1221,7 @@ void VulkanEngine::build_map_ui() {
     }
 
     // ---- what the cursor is on: a card; a click / A on a travel spot travels ----
-    const bool can_travel = !pilot_flying();
+    const bool can_travel = !pilot_flying() && !boat_driving();
     if (hover_poi >= 0) {
         const PoiPt& p = pts[size_t(hover_poi)];
         std::string up = p.name; for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));

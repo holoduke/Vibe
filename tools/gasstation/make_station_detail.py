@@ -467,35 +467,6 @@ def shop():
 
 
 # ------------------------------------------------------------------ outside
-def vending(y0, kind):
-    z = WALK; x0, x1 = BX1 + 0.06, BX1 + 0.82; y1 = y0 + 0.92
-    body = 'g_p_blue' if kind == 0 else 'g_c_grey'
-    box(body, (x0, y0, z + 0.06), (x1, y1, z + 1.86)); pbox(BLACK, (x0 + 0.03, y0 + 0.03, z), (x1 - 0.03, y1 - 0.03, z + 0.06))
-    xf = x1 + 0.002
-    if kind == 0:        # drinks: a lit front, a column of buttons, the hatch
-        pbox('g_light_c', (x1, y0 + 0.06, z + 0.62), (x1 + 0.012, y1 - 0.24, z + 1.78))
-        lab('g_c_navy', 'FIZZ', 0.2, (xf + 0.011, y0 + 0.37, z + 1.5), 'E', res=3); lab(RED, 'ICE COLD', 0.075, (xf + 0.011, y0 + 0.37, z + 1.36), 'E', res=3)
-        for k, g in enumerate(('g_p_red', 'g_p_orange', 'g_p_green', 'g_c_navy')):
-            cyl(g, (x1 + 0.014, y0 + 0.13 + 0.16 * k, z + 0.72), (x1 + 0.014, y0 + 0.13 + 0.16 * k, z + 1.15), 0.05, 8); cyl(WHITE, (x1 + 0.014, y0 + 0.13 + 0.16 * k, z + 1.15), (x1 + 0.014, y0 + 0.13 + 0.16 * k, z + 1.25), 0.022, 6)
-        for k in range(8):
-            pbox('g_neon_w', (x1, y1 - 0.19, z + 0.95 + 0.1 * k), (x1 + 0.012, y1 - 0.07, z + 1.02 + 0.1 * k)); pbox(('g_p_red', 'g_p_orange', 'g_p_green', 'g_c_navy')[k % 4], (x1 + 0.012, y1 - 0.18, z + 0.96 + 0.1 * k), (x1 + 0.014, y1 - 0.14, z + 1.01 + 0.1 * k))
-        pbox('g_chrome', (x1, y1 - 0.19, z + 0.72), (x1 + 0.012, y1 - 0.07, z + 0.9)); pbox(BLACK, (x1 + 0.012, y1 - 0.14, z + 0.8), (x1 + 0.014, y1 - 0.12, z + 0.86))
-        pbox(BLACK, (x1, y0 + 0.12, z + 0.2), (x1 + 0.02, y1 - 0.3, z + 0.48)); lab(WHITE, 'PUSH', 0.05, (x1 + 0.022, y0 + 0.37, z + 0.32), 'E')
-    else:                # snacks: behind glass on five trays, a keypad
-        pbox(BLACK, (x1 - 0.3, y0 + 0.06, z + 0.6), (x1 - 0.02, y1 - 0.26, z + 1.78)); quad(GLASS, (x1 + 0.004, y0 + 0.06, z + 0.6), (x1 + 0.004, y1 - 0.26, z + 0.6), (x1 + 0.004, y1 - 0.26, z + 1.78), (x1 + 0.004, y0 + 0.06, z + 1.78))
-        for t in range(5):
-            zz = z + 0.64 + 0.225 * t
-            pbox(WHITE, (x1 - 0.28, y0 + 0.07, zz - 0.012), (x1 - 0.03, y1 - 0.27, zz))
-            for k in range(5):
-                g = ('g_p_red', 'g_p_yellow', 'g_p_blue', 'g_p_green', 'g_p_orange', 'g_c_pink', 'g_p_purple', 'g_c_teal')[(t * 3 + k) % 8]
-                pbox(g, (x1 - 0.1, y0 + 0.09 + 0.115 * k, zz), (x1 - 0.05, y0 + 0.18 + 0.115 * k, zz + 0.15 + 0.02 * ((t + k) % 2)))
-                fquad(WHITE, (x1 - 0.0495, y0 + 0.1 + 0.115 * k, zz + 0.06), (x1 - 0.0495, y0 + 0.17 + 0.115 * k, zz + 0.06), (x1 - 0.0495, y0 + 0.17 + 0.115 * k, zz + 0.1), (x1 - 0.0495, y0 + 0.1 + 0.115 * k, zz + 0.1), (1, 0, 0))
-        pbox(BLACK, (x1, y1 - 0.22, z + 1.0), (x1 + 0.012, y1 - 0.05, z + 1.5)); pbox('g_lcd', (x1 + 0.012, y1 - 0.2, z + 1.38), (x1 + 0.014, y1 - 0.07, z + 1.46))
-        for k in range(12): pbox('g_chrome', (x1 + 0.012, y1 - 0.195 + 0.045 * (k % 3), z + 1.08 + 0.055 * (k // 3)), (x1 + 0.016, y1 - 0.165 + 0.045 * (k % 3), z + 1.115 + 0.055 * (k // 3)))
-        pbox(BLACK, (x1, y0 + 0.1, z + 0.2), (x1 + 0.02, y1 - 0.3, z + 0.46)); lab(WHITE, 'SNACKS', 0.09, (xf, y0 + 0.37, z + 1.8), 'E', res=3)
-    collide((x0, y0, z), (x1, y1, z + 1.86))
-
-
 def cone(x, y, z=ASPH):
     box(BLACK, (x - 0.17, y - 0.17, z), (x + 0.17, y + 0.17, z + 0.03))
     cyl('g_p_orange', (x, y, z + 0.03), (x, y, z + 0.5), 0.13, 12, r1=0.025); cyl(WHITE, (x, y, z + 0.24), (x, y, z + 0.34), 0.084, 12, caps=False, r1=0.058)
@@ -516,52 +487,10 @@ def bicycle(x, y, z=WALK):
 
 
 def outside():
-    z = ASPH + 0.16
-    for x in ISL_X:
-        for n, yy in ((1 if x < 12 else 3, -2.4), (2 if x < 12 else 4, 2.4)):
-            # the pump's number, a lit box under the canopy
-            box(RED, (x - 0.08, yy - 0.4, 4.42), (x + 0.08, yy + 0.4, 5.08))
-            for s, f in ((1, 'E'), (-1, 'W')):
-                pbox('g_light_c', (x + s * 0.08, yy - 0.34, 4.48), (x + s * 0.092, yy + 0.34, 5.02)); lab(BLACK, str(n), 0.46, (x + s * 0.094, yy, 4.58), f, res=4)
-            for dy in (-0.3, 0.3): cyl('g_steel', (x, yy + dy, 5.08), (x, yy + dy, CAN_Z0), 0.012, 5, caps=False)
-        # an oil rack and a washer-fluid stack on the island
-        ry = 3.75
-        for (a, b) in ((x - 0.26, ry - 0.2), (x + 0.26, ry - 0.2), (x - 0.26, ry + 0.2), (x + 0.26, ry + 0.2)): cyl('g_steel', (a, b, z), (a, b, z + 1.3), 0.012, 5)
-        for lv in range(3):
-            zz = z + 0.12 + 0.4 * lv
-            pbox('g_steel', (x - 0.27, ry - 0.21, zz - 0.015), (x + 0.27, ry + 0.21, zz))
-            for k in range(8):
-                g = ('g_c_navy', 'g_yellow', 'g_p_red', 'g_c_grey')[(k + lv) % 4]; bx = x - 0.24 + 0.125 * (k % 4); by = ry - 0.17 + 0.2 * (k // 4)
-                box(g, (bx, by, zz), (bx + 0.105, by + 0.15, zz + 0.24)); cyl(BLACK if g != 'g_c_grey' else RED, (bx + 0.03, by + 0.075, zz + 0.24), (bx + 0.03, by + 0.075, zz + 0.27), 0.02, 6)
-                for s, f in ((-1, 'W'), (1, 'E')):
-                    if (k % 4 == 0 and s < 0) or (k % 4 == 3 and s > 0): fquad(WHITE, (bx + (0.1055 if s > 0 else -0.0005), by + 0.02, zz + 0.08), (bx + (0.1055 if s > 0 else -0.0005), by + 0.13, zz + 0.08), (bx + (0.1055 if s > 0 else -0.0005), by + 0.13, zz + 0.17), (bx + (0.1055 if s > 0 else -0.0005), by + 0.02, zz + 0.17), (s, 0, 0))
-        sign_board_x('g_yellow', x, ry - 0.24, ry + 0.24, z + 1.3, z + 1.52, [('MOTOR OIL', 0.07, 0.115, BLACK), ('PAY INSIDE', 0.045, 0.035, RED)], th=0.04)
-        ry = -3.75
-        for k in range(6): box('g_p_blue', (x - 0.24 + 0.17 * (k % 3), ry - 0.15 + 0.17 * (k // 3), z), (x - 0.09 + 0.17 * (k % 3), ry + 0.0 + 0.17 * (k // 3), z + 0.3)); cyl(WHITE, (x - 0.2 + 0.17 * (k % 3), ry - 0.075 + 0.17 * (k // 3), z + 0.3), (x - 0.2 + 0.17 * (k % 3), ry - 0.075 + 0.17 * (k // 3), z + 0.34), 0.025, 6)
-        cyl('g_p_red', (x + 0.32, ry, z), (x + 0.32, ry, z + 0.3), 0.12, 12, r1=0.15); lab(WHITE, 'FIRE', 0.06, (x + 0.47, ry, z + 0.13), 'E'); torus('g_chrome', (x + 0.32, ry, z + 0.3), 'x', 0.14, 0.006, 10, 4, 0.0, math.pi)
-        # signs on the canopy's columns
-        for yy in (-4.7, 4.7):
-            for s, f in ((1, 'E'), (-1, 'W')):
-                xs = x + s * 0.238
-                pbox(WHITE, (xs - 0.004, yy - 0.19, z + 1.86), (xs + 0.004, yy + 0.19, z + 2.44))
-                xl = xs + s * 0.0055
-                torus(RED, (xl, yy, z + 2.25), 'x', 0.1, 0.012, 16, 4); cyl(RED, (xl, yy - 0.07, z + 2.18), (xl, yy + 0.07, z + 2.32), 0.01, 4)
-                pbox(BLACK, (xs + s * 0.004, yy - 0.05, z + 2.24), (xs + s * 0.006, yy + 0.04, z + 2.26))
-                lab(RED, 'NO SMOKING', 0.045, (xl, yy, z + 2.045), f); lab(BLACK, 'SWITCH OFF ENGINE', 0.03, (xl, yy, z + 1.97), f); lab(BLACK, 'NO PHONES AT THE PUMP', 0.024, (xl, yy, z + 1.91), f)
-    # ---- the air / water / vacuum corner
+    # (the pumps, the islands, the canopy, the air corner and all that stands about: forecourt_kit.py, 2026-12-22)
+    site_fine()
     ax, ay = 9.0, -29.5
-    cyl('g_steel', (ax + 0.05, ay - 0.42, ASPH + 0.14), (ax + 0.05, ay - 0.42, ASPH + 2.75), 0.035, 8)
-    sign_board('g_p_blue', ax - 0.85, ax + 0.95, ay - 0.42, ASPH + 2.2, ASPH + 2.72, [('AIR   WATER   VACUUM', 0.13, 0.3, WHITE), ('COINS OR TOKENS FROM THE SHOP', 0.06, 0.1, WHITE)], faces='N', th=0.04)
-    for k in range(3): torus('g_p_green', (ax - 1.215 - 0.03 * k, ay, ASPH + 1.0), 'x', 0.17, 0.018, 16, 6)                       # the water hose, coiled on its hook
-    cyl('g_chrome', (ax - 1.2, ay, ASPH + 1.17), (ax - 1.32, ay, ASPH + 1.17), 0.012, 6); cyl('g_chrome', (ax - 1.2, ay - 0.15, ASPH + 0.6), (ax - 1.27, ay - 0.15, ASPH + 0.6), 0.02, 8)
-    lab(WHITE, 'WATER', 0.08, (ax - 1.202, ay, ASPH + 1.35), 'W')
-    box('g_chrome', (ax - 0.5, ay - 0.15, ASPH + 1.05), (ax - 0.46, ay + 0.1, ASPH + 1.4)); pbox(BLACK, (ax - 0.46, ay - 0.04, ASPH + 1.25), (ax - 0.457, ay - 0.02, ASPH + 1.32))
-    cyl(WHITE, (ax - 0.85, ay + 0.25, ASPH + 0.5), (ax - 0.85, ay + 0.262, ASPH + 0.5), 0.1, 16); cyl(BLACK, (ax - 0.85, ay + 0.262, ASPH + 0.5), (ax - 0.8, ay + 0.264, ASPH + 0.56), 0.004, 3)       # the gauge
-    torus(BLACK, (ax - 0.85, ay + 0.258, ASPH + 0.5), 'y', 0.1, 0.008, 16, 4)
-    box('g_chrome', (ax + 0.55, ay + 0.3, ASPH + 0.95), (ax + 0.85, ay + 0.36, ASPH + 1.3)); pbox(BLACK, (ax + 0.68, ay + 0.36, ASPH + 1.15), (ax + 0.7, ay + 0.363, ASPH + 1.22))
-    lab(BLACK, '1.00', 0.07, (ax + 0.7, ay + 0.362, ASPH + 1.0), 'N')
-    cone(ax + 2.6, ay + 0.1); cone(ax + 2.95, ay - 0.25); cone(ax + 3.3, ay + 0.15)
-    for k in range(3): torus(BLACK, (ax - 2.7, ay - 0.1 + 0.02 * k, ASPH + 0.11 + 0.21 * k), 'z', 0.2, 0.105, 14, 8)
+    cone(ax + 2.6, ay + 0.1); cone(ax + 2.95, ay - 0.25); cone(ax + 3.3, ay + 0.15); tyre_stack(ax - 2.7, ay - 0.1)
     # ---- the front walk: vending machines, a payphone, a board for the day's special, bollards at the doors
     vending(-21.55, 1); vending(-20.58, 0)
     px, py, pz = -4.75, 6.0, WALK
@@ -576,9 +505,7 @@ def outside():
     tube('g_chrome', [(px - 0.13, py + 0.1, pz + 1.32), (px - 0.2, py + 0.14, pz + 1.15), (px - 0.2, py + 0.2, pz + 1.25), (px - 0.15, py + 0.2, pz + 1.38)], 0.006, 4)
     sign_board_x('g_p_blue', px + 0.015, py - 0.3, py + 0.3, pz + 2.03, pz + 2.25, [('PHONE', 0.12, 0.05, WHITE)], th=0.05)
     collide((px - 0.34, py - 0.33, pz), (px + 0.04, py + 0.33, pz + 2.0))
-    bx, by = -5.35, 2.75
-    for s in (-1, 1): box('g_wood', (bx - 0.03, by + s * 0.33 - 0.025, WALK), (bx + 0.03, by + s * 0.33 + 0.025, WALK + 1.12)); box('g_wood', (bx - 0.22, by + s * 0.33 - 0.03, WALK), (bx + 0.22, by + s * 0.33 + 0.03, WALK + 0.04))
-    sign_board_x(BLACK, bx, by - 0.31, by + 0.31, WALK + 0.2, WALK + 1.1, [('TODAY', 0.13, 0.7, 'g_yellow'), ('MEATLOAF', 0.085, 0.52, WHITE), ('MASH + GRAVY', 0.06, 0.4, WHITE), ('+ PIE', 0.085, 0.24, WHITE), ('6.95', 0.13, 0.06, 'g_yellow')], th=0.03)
+    paper_boards()
     for y in (-13.5, -12.0, -10.5, -1.45, 0.1, 1.65): bollard(-4.55, y, WALK, 0.9, 'g_metal')
     bicycle(-7.0, 29.22)
     # ---- light: tubes along the awning's edge, words in the diner's windows, a frame round its door
@@ -591,6 +518,28 @@ def outside():
     for y in (-1.06, 1.26): cyl('g_neon_r', (BX1 + 0.03, y, WALK + 0.1), (BX1 + 0.03, y, 2.62), 0.016, 6)
     cyl('g_neon_r', (BX1 + 0.03, -1.06, 2.62), (BX1 + 0.03, 1.26, 2.62), 0.016, 6)
     ZFORCE[0] = None
+
+
+# THE FORECOURT KIT (2026-12-22), its small parts: the same file make_gasstation.py runs for the bodies.
+LAYER = 'fine'; HERE_KIT = HERE
+exec(compile(open(os.path.join(HERE, 'forecourt_kit.py')).read(), 'forecourt_kit.py', 'exec'), globals())
+
+
+def site_fine():
+    """The things where make_gasstation.py's site() stands them."""
+    ground_dress(); canopy_dress()
+    for x in ISL_X: island(x)
+    price_pylon(23.5, 31.0)
+    light_mast(24.6, -30.0, (-1.0, 0.3)); light_mast(24.6, 20.0, (-1.0, 0.0)); light_mast(1.5, -33.0, (0.3, 1.0)); light_mast(1.5, 33.0, (0.3, -1.0))
+    air_corner(9.0, -29.5)
+    for y in (-23.3, -25.9): charger(-3.3, y)
+    ice_freezer(BX1 + 0.05, -17.5); gas_cage(BX1 + 0.05, -7.2); store_rack(BX1, -9.2); back_wall()
+    for k in range(3): news_box(BX1, -3.4 + 0.62 * k, k)
+    for y in (4.2, 13.6): bench(BX1, y)
+    bin_(BX1 + 0.5, -14.6, WALK); bin_(BX1 + 0.5, 1.9, WALK); bin_(BX1 + 0.5, 21.0, WALK); bin_(-7.0, 25.0, WALK)
+    for (x, y, a, g) in ((-22.0, 27.5, 0.1, RED), (-16.0, 30.5, -0.2, 'g_p_blue'), (-10.5, 27.0, 0.3, RED)):
+        picnic_table(x, y, a); parasol(x + 1.4 * math.cos(a + 1.2), y + 1.4 * math.sin(a + 1.2), g)
+    bin_store(-27.0, -19.5, -35.0, -27.0)
 
 
 diner()

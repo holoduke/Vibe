@@ -1,7 +1,9 @@
 # Builds the highway service station - fuel forecourt, food mart and diner - in Blender and
 # exports it for the game:
 #   blender -b --python tools/gasstation/make_gasstation.py
-# Output (assets/gasstation/):
+# Package output (assets/places/service_station/):
+#   forecourt.paint   projected markings for the asphalt and its sloped apron
+#   After export, rebuild the distant model with vibe_placepack assets/places/service_station --far 600.
 #   gasstation.mesh   everything, one block per material ("mesh <name> <triangles>", then
 #                     position, normal, uv in metres per vertex - the format of tools/office).
 #   gasstation.col    what the player bumps into ("box"), where its lights hang ("light"),
@@ -24,6 +26,8 @@ import bpy, bmesh, math, os, random
 import sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mesh'))
 from mesh_parts import MeshParts      # (a model over 40 MB of text is written in parts: tools/mesh/mesh_parts.py)
 from mathutils import Vector
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'paint'))
+from paint_lib import pnt_b, p_rect, p_line, p_polyline, p_text, p_symbol, p_arrow, paint_write
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'gasstation')
@@ -79,7 +83,7 @@ def quad2(g, a, b, c, d):
     quad(g, a, b, c, d); quad(g, d, c, b, a)
 
 
-STRUCT = {'g_brick', 'g_clad', 'g_glass', 'g_wall', 'g_ceiling', 'g_asphalt', 'g_paver', 'g_kerb', 'g_conc', 'g_line', 'g_roof',
+STRUCT = {'g_brick', 'g_clad', 'g_glass', 'g_wall', 'g_ceiling', 'g_asphalt', 'g_paver', 'g_kerb', 'g_conc', 'g_roof',
           'g_checker', 'g_subway', 'g_light', 'g_lamp', 'g_lamp_can', 'g_light_c', 'g_lcd', 'g_poster', 'g_neon_r', 'g_neon_w', 'g_neon_b', 'g_neon_g', 'g_neon_y',
           'o_concrete', 'g_soil'}
 
@@ -512,14 +516,11 @@ def ground():
         for j in range(NV):
             u0, u1 = i / NU, (i + 1) / NU; v0, v1 = -1.0 + 2.0 * j / NV, -1.0 + 2.0 * (j + 1) / NV
             quad('g_asphalt', mouth(u0, v0), mouth(u1, v0), mouth(u1, v1), mouth(u0, v1))
-    up = Vector((0, 0, 1))
+    # Use the same height samples as the flared slab, without a vertical offset.
     for s in (-1.0, 1.0):
+        p_polyline([pnt_b(mouth(i / NU, s * .965)) for i in range(NU + 1)], .19, 'white', wear=.21)
         for i in range(NU):
             u0, u1 = i / NU, (i + 1) / NU
-            # the edge line, just inside the flare
-            a, b, c, d = mouth(u0, s * 0.955), mouth(u1, s * 0.955), mouth(u1, s * 0.975), mouth(u0, s * 0.975)
-            if s > 0: quad('g_line', a + up * 0.02, b + up * 0.02, c + up * 0.02, d + up * 0.02)
-            else: quad('g_line', d + up * 0.02, c + up * 0.02, b + up * 0.02, a + up * 0.02)
             if u1 > 0.86: continue
             # the kerb round the flare: a raised strip outside the asphalt
             p0, p1 = mouth(u0, s), mouth(u1, s)
@@ -532,26 +533,26 @@ def ground():
     for j in range(NV):                             # the give-way line: dashes across the mouth at the road
         if j % 2: continue
         v0, v1 = -0.94 + 1.88 * j / NV, -0.94 + 1.88 * (j + 0.6) / NV
-        a, b, c, d = mouth(0.86, v0), mouth(0.9, v0), mouth(0.9, v1), mouth(0.86, v1)
-        quad('g_line', a + up * 0.02, b + up * 0.02, c + up * 0.02, d + up * 0.02)
-    for k in range(5):                              # a short centre line down the middle of the throat
-        a, b, c, d = mouth(0.1 + 0.15 * k, -0.01), mouth(0.19 + 0.15 * k, -0.01), mouth(0.19 + 0.15 * k, 0.01), mouth(0.1 + 0.15 * k, 0.01)
-        quad('g_line', a + up * 0.02, b + up * 0.02, c + up * 0.02, d + up * 0.02)
+        p_line(pnt_b(mouth(.88, v0)), pnt_b(mouth(.88, v1)), .42, 'white', wear=.24)
+    for k in range(5):
+        u = .1 + .15 * k
+        p_line(pnt_b(mouth(u, 0)), pnt_b(mouth(u + .09, 0)), .18, 'white', wear=.22)
     for j in range(8):                              # what a car drives on: strips across the mouth
         ya, yb = -HALF1 + 2.0 * HALF1 * j / 8, -HALF1 + 2.0 * HALF1 * (j + 1) / 8
         ym = 0.5 * (ya + yb); xe = road_x(ym) - ROAD_PAVED
         PADS.append((PX1, ya, xe, yb, ASPH, ground_east(xe, ym) + 0.03))
     NOGRASS.append((PX1, -HALF1 - 2.0, road_x(0.0) - ROAD_PAVED + 2.0, HALF1 + 2.0))
     # paint: parking bays in front of the building, an accessible bay, arrows, stop bars
-    def line(x0, y0, x1, y1, g='g_line'):
-        box(g, (x0, y0, ASPH), (x1, y1, ASPH + 0.05))      # (2 cm over the asphalt flickered against it from a distance, and against a coloured bay)
+    def line(x0, y0, x1, y1):
+        p_rect(x0, -y0, x1, -y1, ASPH, 'white', wear=.17)
     for i in range(16):
         y = -20.0 + 2.6 * i
         if -2.9 < y < 2.0: continue                 # (clear in front of the diner's door)
         line(-3.9, y - 0.06, 1.2, y + 0.06)
-    line(-3.9, -20.0 - 0.06, 1.2, -20.0 + 0.06); line(1.14, -20.0, 1.26, 21.6)
-    box('g_p_blue', (-3.8, -19.9, ASPH), (1.1, -17.5, ASPH + 0.03))
-    text('g_line', 'P', 1.3, (-1.4, -19.3, ASPH + 0.03), 'U', depth=0.03)
+    line(1.14, -20.0, 1.26, 21.6)
+    # Leave the wheel stop clear. The symbol faces an arriving driver.
+    p_rect(-3.39, 17.5, 1.1, 19.9, ASPH, 'blue', order=-1, wear=.24)
+    p_symbol((-1.15, ASPH, 18.7), -math.pi/2, 1.52, 'wheelchair', 'white', wear=.14)
     for i in range(15):                             # wheel stops
         y = -18.7 + 2.6 * i
         if -2.9 < y - 1.3 < 0.8 or y > 20.5: continue
@@ -559,12 +560,10 @@ def ground():
         for dy in (-0.6, 0.6): box(YELLOW, (-3.712, y + dy - 0.1, ASPH + 0.02), (-3.438, y + dy + 0.1, ASPH + 0.122))
     # lanes under the canopy and the way in and out
     for x in (5.0, 13.0, 21.0):
-        text('g_line', '>', 1.6, (x, -17.5, ASPH), 'U', depth=0.05)
+        p_arrow((x, ASPH, 17.5), math.pi/2, 'ahead', 2.15, 'white', wear=.22)
     for y in (-8.0, 8.0):
         line(24.6, y - 1.6, 25.0, y + 1.6)
-    text('g_line', 'STOP', 1.0, (22.4, 4.6, ASPH), 'U', depth=0.05)
-    for (x, y) in ((6.5, -22.0), (13.0, 22.5), (20.0, -24.0), (2.0, 27.0)):      # tank fills and manholes
-        cyl('g_steel', (x, y, ASPH), (x, y, ASPH + 0.02), 0.42, 16); cyl(YELLOW if x > 6 else 'g_steel', (x, y, ASPH + 0.02), (x, y, ASPH + 0.035), 0.2, 12)
+    p_text((22.9, ASPH, 8.0), math.pi/2, 1.08, 'white', 'STOP', wear=.19)
     for y in (-28.0, 0.0, 28.0):                    # drain gratings
         box('g_steel', (25.2, y - 1.0, ASPH - 0.01), (25.6, y + 1.0, ASPH + 0.02))
         for k in range(9): box(BLACK, (25.24, y - 0.9 + 0.2 * k, ASPH + 0.02), (25.56, y - 0.82 + 0.2 * k, ASPH + 0.032))
@@ -729,9 +728,6 @@ def canopy():
     text(WHITE, 'VIBE FUEL', 0.55, (CAN_X0 - 0.02, 0.0, CAN_Z0 + 0.42), 'W', depth=0.05)
     # clearance bar, cameras, a speaker
     box(YELLOW, (CAN_X0 + 0.3, CAN_Y0 - 0.02, CAN_Z0 - 0.3), (CAN_X1 - 0.3, CAN_Y0 + 0.02, CAN_Z0 - 0.12))
-    text(BLACK, 'CLEARANCE 4.9 m', 0.13, (13.0, CAN_Y0 - 0.025, CAN_Z0 - 0.26), 'S', depth=0.006)
-    for (x, y) in ((CAN_X0 + 0.6, CAN_Y0 + 0.6), (CAN_X1 - 0.6, CAN_Y1 - 0.6)):
-        cyl(WHITE, (x, y, CAN_Z0), (x, y, CAN_Z0 - 0.14), 0.035, 6); ball(BLACK, (x, y, CAN_Z0 - 0.2), 0.09, seg=10, rings=5)
     for x in ISL_X: island(x)
 
 
@@ -1257,54 +1253,24 @@ def site():
     # light masts
     light_mast(24.6, -30.0, (-1.0, 0.3)); light_mast(24.6, 20.0, (-1.0, 0.0)); light_mast(1.5, -33.0, (0.3, 1.0)); light_mast(1.5, 33.0, (0.3, -1.0))
     # ---- air, water and vacuum, at the south end of the forecourt
-    ax, ay = 9.0, -29.5
-    box('g_conc', (ax - 1.6, ay - 0.5, ASPH), (ax + 1.6, ay + 0.5, ASPH + 0.14), col=True)
-    box('g_p_blue', (ax - 1.2, ay - 0.25, ASPH + 0.14), (ax - 0.5, ay + 0.25, ASPH + 1.6), col=True); box('g_lcd', (ax - 1.05, ay + 0.25, ASPH + 1.15), (ax - 0.65, ay + 0.255, ASPH + 1.4))
-    text(WHITE, 'AIR', 0.2, (ax - 0.85, ay + 0.256, ASPH + 0.75), 'N', depth=0.008)
-    tube(BLACK, [(ax - 0.5, ay, ASPH + 1.3), (ax - 0.3, ay + 0.1, ASPH + 1.5), (ax - 0.2, ay + 0.2, ASPH + 0.8), (ax - 0.35, ay + 0.3, ASPH + 0.3), (ax - 0.5, ay + 0.2, ASPH + 0.9)], 0.014, 5)
-    cyl(YELLOW, (ax + 0.7, ay, ASPH + 0.14), (ax + 0.7, ay, ASPH + 1.5), 0.33, 14); cyl('g_steel', (ax + 0.7, ay, ASPH + 1.5), (ax + 0.7, ay, ASPH + 1.62), 0.35, 14)
-    text(BLACK, 'VAC', 0.18, (ax + 0.7, ay + 0.335, ASPH + 0.9), 'N', depth=0.006)
-    tube(BLACK, [(ax + 1.0, ay, ASPH + 1.3), (ax + 1.35, ay + 0.1, ASPH + 1.45), (ax + 1.45, ay + 0.2, ASPH + 0.6), (ax + 1.2, ay + 0.3, ASPH + 0.25)], 0.03, 6)
-    collide((ax + 0.36, ay - 0.34, ASPH), (ax + 1.04, ay + 0.34, ASPH + 1.62))
-    for bx in (ax - 1.9, ax + 1.9): bollard(bx, ay + 0.9)
+    air_corner(9.0, -29.5)
     # ---- two car chargers at the south parking bays
-    for y in (-23.3, -25.9):
-        x = -3.3
-        box(WHITE, (x - 0.18, y - 0.28, WALK), (x + 0.18, y + 0.28, WALK + 1.75), col=True); box('g_p_green', (x + 0.18, y - 0.28, WALK + 1.35), (x + 0.185, y + 0.28, WALK + 1.75))
-        box('g_lcd', (x + 0.18, y - 0.16, WALK + 1.0), (x + 0.186, y + 0.16, WALK + 1.28))
-        tube(BLACK, [(x + 0.18, y + 0.2, WALK + 0.9), (x + 0.4, y + 0.25, WALK + 0.7), (x + 0.42, y + 0.1, WALK + 0.3), (x + 0.25, y - 0.1, WALK + 0.45), (x + 0.19, y - 0.2, WALK + 0.85)], 0.018, 5)
-    for i in range(3): box('g_line', (-3.9, -22.6 - 2.6 * i - 0.06, ASPH), (1.2, -22.6 - 2.6 * i + 0.06, ASPH + 0.05))
-    box('g_p_green', (-3.8, -27.7, ASPH), (1.1, -22.7, ASPH + 0.03))
+    for y in (-23.3, -25.9): charger(-3.3, y)
+    for i in range(3):
+        z = 22.6 + 2.6 * i
+        p_rect(-3.9, z-.06, 1.2, z+.06, ASPH, 'white', wear=.17)
+    for z in (23.9, 26.5):
+        p_rect(-3.0, z-1.2, 1.1, z+1.2, ASPH, 'green', order=-1, wear=.24)
+        p_symbol((-.95, ASPH, z), -math.pi/2, 1.45, 'ev', 'white', wear=.16)
     # ---- along the front walk: ice, propane, papers, a bench, bins, planters
-    ix, iy = BX1 + 0.05, -17.5                       # the ice freezer, against the mart's front
-    box(WHITE, (ix, iy - 1.0, WALK), (ix + 0.85, iy + 1.0, WALK + 1.9), col=True); box('g_p_blue', (ix + 0.85, iy - 0.95, WALK + 1.35), (ix + 0.865, iy + 0.95, WALK + 1.85))
-    text(WHITE, 'ICE', 0.36, (ix + 0.865, iy, WALK + 1.42), 'E', depth=0.015)
-    for dy in (-0.5, 0.5): box('g_chrome', (ix + 0.85, iy + dy - 0.42, WALK + 0.2), (ix + 0.87, iy + dy + 0.42, WALK + 1.25)); box(BLACK, (ix + 0.87, iy + dy + 0.3, WALK + 0.7), (ix + 0.9, iy + dy + 0.34, WALK + 0.95))
-    px, py = BX1 + 0.05, -7.2                        # propane cage
-    box('g_steel', (px, py - 0.9, WALK), (px + 0.7, py + 0.9, WALK + 0.1), col=False)
-    for k in range(13): box('g_steel', (px + 0.68, py - 0.9 + 0.15 * k, WALK + 0.1), (px + 0.7, py - 0.88 + 0.15 * k, WALK + 1.8))
-    for z in (0.1, 0.95, 1.8): box('g_steel', (px, py - 0.9, WALK + z - 0.02), (px + 0.7, py + 0.9, WALK + z + 0.02))
-    for lvl in range(2):
-        for k in range(4):
-            cy = py - 0.66 + 0.44 * k; cz = WALK + 0.12 + 0.85 * lvl
-            cyl(WHITE, (px + 0.34, cy, cz), (px + 0.34, cy, cz + 0.42), 0.16, 10); ball(WHITE, (px + 0.34, cy, cz + 0.42), 0.16, sz=0.6, seg=10, rings=4); cyl('g_steel', (px + 0.34, cy, cz + 0.5), (px + 0.34, cy, cz + 0.58), 0.1, 8, caps=False)
-    collide((px, py - 0.9, WALK), (px + 0.72, py + 0.9, WALK + 1.82))
-    text(RED, 'PROPANE', 0.16, (px + 0.705, py, WALK + 1.84), 'E', depth=0.006)
-    for k, g in enumerate(('g_p_blue', 'g_p_red', YELLOW)):        # newspaper boxes
-        y = -3.4 + 0.62 * k
-        box(g, (BX1 + 0.1, y - 0.26, WALK + 0.25), (BX1 + 0.58, y + 0.26, WALK + 1.1), col=True); cyl('g_steel', (BX1 + 0.34, y, WALK), (BX1 + 0.34, y, WALK + 0.25), 0.04, 6)
-        quad2(GLASS, (BX1 + 0.585, y - 0.2, WALK + 0.6), (BX1 + 0.585, y + 0.2, WALK + 0.6), (BX1 + 0.585, y + 0.2, WALK + 1.02), (BX1 + 0.585, y - 0.2, WALK + 1.02))
-    for y in (4.2, 13.6):                            # benches under the diner's windows
-        box('g_wood', (BX1 + 0.15, y - 0.9, WALK + 0.42), (BX1 + 0.6, y + 0.9, WALK + 0.47)); box('g_wood', (BX1 + 0.1, y - 0.9, WALK + 0.55), (BX1 + 0.15, y + 0.9, WALK + 0.9))
-        for dy in (-0.75, 0.75): box('g_steel', (BX1 + 0.12, y + dy - 0.03, WALK), (BX1 + 0.58, y + dy + 0.03, WALK + 0.42))
-        collide((BX1 + 0.1, y - 0.9, WALK), (BX1 + 0.6, y + 0.9, WALK + 0.9))
+    ice_freezer(BX1 + 0.05, -17.5)
+    gas_cage(BX1 + 0.05, -7.2)
+    for k in range(3): news_box(BX1, -3.4 + 0.62 * k, k)
+    for y in (4.2, 13.6): bench(BX1, y)                   # under the diner's windows
     bin_(BX1 + 0.5, -14.6, WALK); bin_(BX1 + 0.5, 1.9, WALK); bin_(BX1 + 0.5, 21.0, WALK)
     planter_box(BX1 + 0.1, 7.0, BX1 + 0.75, 10.6, WALK); planter_box(BX1 + 0.1, 16.3, BX1 + 0.75, 19.9, WALK)
     planter_box(-5.2, -21.6, -4.3, -20.4, WALK, 0.5); planter_box(-5.2, 20.6, -4.3, 21.8, WALK, 0.5)
-    # a rack with windscreen fluid and firewood bundles
-    box('g_steel', (BX1 + 0.1, -9.9, WALK), (BX1 + 0.6, -8.5, WALK + 0.06), col=False)
-    for k in range(8): box('g_p_blue', (BX1 + 0.14 + 0.24 * (k % 2), -9.85 + 0.34 * (k // 2), WALK + 0.06), (BX1 + 0.34 + 0.24 * (k % 2), -9.55 + 0.34 * (k // 2), WALK + 0.4)); cyl(WHITE, (BX1 + 0.24 + 0.24 * (k % 2), -9.7 + 0.34 * (k // 2), WALK + 0.4), (BX1 + 0.24 + 0.24 * (k % 2), -9.7 + 0.34 * (k // 2), WALK + 0.46), 0.03, 6)
-    collide((BX1 + 0.1, -9.9, WALK), (BX1 + 0.6, -8.5, WALK + 0.46))
+    store_rack(BX1, -9.2)                                  # screen wash and firewood
     # ---- the picnic terrace north of the diner
     for (x, y, a, g) in ((-22.0, 27.5, 0.1, RED), (-16.0, 30.5, -0.2, 'g_p_blue'), (-10.5, 27.0, 0.3, RED)):
         picnic_table(x, y, a); parasol(x + 1.4 * math.cos(a + 1.2), y + 1.4 * math.sin(a + 1.2), g)
@@ -1323,31 +1289,11 @@ def site():
         for k in range(n):
             if horiz: box('g_wood', (a[0] + 0.16 * k, a[1], WALK + 0.05), (a[0] + 0.16 * k + 0.13, b[1], WALK + 2.0))
             else: box('g_wood', (a[0], a[1] + 0.16 * k, WALK + 0.05), (b[0], a[1] + 0.16 * k + 0.13, WALK + 2.0))
-    for k, g in enumerate(('g_p_green', 'g_p_blue')):
-        x = sx0 + 1.4 + 2.6 * k
-        box(g, (x - 1.0, sy0 + 0.6, WALK + 0.15), (x + 1.0, sy0 + 2.0, WALK + 1.25), col=True); box(BLACK, (x - 1.05, sy0 + 0.55, WALK + 1.25), (x + 1.05, sy0 + 2.05, WALK + 1.32))
-        for (dx, dy) in ((-0.8, 0.8), (0.8, 0.8), (-0.8, 1.8), (0.8, 1.8)): cyl(BLACK, (x + dx, sy0 + dy - 0.05, WALK + 0.08), (x + dx, sy0 + dy + 0.05, WALK + 0.08), 0.08, 8)
-    for k in range(7):                               # crates and a stack of pallets
-        box(PRODUCTS[k % 4 + 1], (sx0 + 0.5 + 0.5 * (k % 3), sy1 - 1.6, WALK + 0.3 * (k // 3)), (sx0 + 0.95 + 0.5 * (k % 3), sy1 - 1.2, WALK + 0.28 + 0.3 * (k // 3)))
-    for k in range(5):
-        z = WALK + 0.15 * k
-        for j in range(5): box('g_wood', (sx1 - 2.2, sy0 + 3.2 + 0.24 * j, z + 0.1), (sx1 - 1.0, sy0 + 3.34 + 0.24 * j, z + 0.125))
-        for j in range(3): box('g_wood', (sx1 - 2.2 + 0.55 * j, sy0 + 3.2, z), (sx1 - 2.1 + 0.55 * j, sy0 + 4.3, z + 0.1))
-    collide((sx1 - 2.2, sy0 + 3.2, WALK), (sx1 - 1.0, sy0 + 4.3, WALK + 0.75))
+    bin_store(sx0, sx1, sy0, sy1)
     # ---- on the back wall: meters, a gas pipe, a ladder to the roof, two gas bottles
-    box('g_steel', (BX0 - 0.22, -2.0, 1.0), (BX0, -1.0, 2.2)); box('g_steel', (BX0 - 0.16, -0.6, 1.2), (BX0, 0.0, 1.9))
-    tube(YELLOW, [(BX0 - 0.1, 2.0, WALK), (BX0 - 0.1, 2.0, 3.0), (BX0 - 0.1, 14.0, 3.0), (BX0 - 0.1, 14.0, 4.0)], 0.03, 6)
-    for dy in (-0.25, 0.25): cyl('g_steel', (BX0 - 0.3, -16.0 + dy, WALK), (BX0 - 0.3, -16.0 + dy, PARA + 0.9), 0.02, 5)
-    for k in range(17): cyl('g_steel', (BX0 - 0.3, -16.25, WALK + 0.35 + 0.33 * k), (BX0 - 0.3, -15.75, WALK + 0.35 + 0.33 * k), 0.015, 5)
-    for dy in (0.0, 0.5): cyl('g_p_orange', (BX0 - 0.35, 4.0 + dy, WALK), (BX0 - 0.35, 4.0 + dy, WALK + 1.3), 0.17, 10); ball('g_p_orange', (BX0 - 0.35, 4.0 + dy, WALK + 1.3), 0.17, sz=0.5, seg=10, rings=4)
-    collide((BX0 - 0.55, 3.8, WALK), (BX0, 4.75, WALK + 1.4))
+    back_wall()
     # ---- road signs at the apron: the way in, the way out
-    for (y, lab) in ((11.5, 'IN'), (-11.5, 'OUT')):
-        x = 24.8
-        cyl('g_steel', (x, y, ASPH), (x, y, ASPH + 2.4), 0.04, 6); box('g_p_blue', (x - 0.04, y - 0.45, ASPH + 1.8), (x + 0.04, y + 0.45, ASPH + 2.4))
-        text(WHITE, lab, 0.3, (x + 0.042, y, ASPH + 1.96), 'E', depth=0.01); text(WHITE, lab, 0.3, (x - 0.042, y, ASPH + 1.96), 'W', depth=0.01)
-        collide((x - 0.05, y - 0.05, ASPH), (x + 0.05, y + 0.05, ASPH + 2.4))
-
+    for (y, cell) in ((11.5, 'in'), (-11.5, 'out')): way_sign(24.8, y, cell)
 
 
 # ------------------------------------------------------------------ for those who live here
@@ -1597,9 +1543,17 @@ def write_mesh(path):
                 f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
 
 
+# THE FORECOURT'S THINGS, made again (2026-12-22): forecourt_kit.py takes the place of the plain bollard, bin, dispenser,
+# island, mast, table, parasol and pylon above and gives site() its air corner, chargers, freezer and the rest. Its small parts
+# go into the detail layer (make_station_detail.py runs the same file).
+LAYER = 'main'; HERE_KIT = os.path.dirname(os.path.abspath(__file__))
+exec(compile(open(os.path.join(HERE_KIT, 'forecourt_kit.py')).read(), 'forecourt_kit.py', 'exec'), globals())
+
 if __name__ == '__main__':
     ground()
+    ground_dress()
     canopy()
+    canopy_dress()
     shell()
     diner()
     mart()
@@ -1610,6 +1564,7 @@ if __name__ == '__main__':
 
     tris = sum(len(v) // 3 for v in G.values())
     write_mesh(os.path.join(PKG, 'gasstation.mesh'))
+    paint_write(os.path.join(PKG, 'forecourt.paint'), 5723, 'Service station asphalt and entrance. Generated by tools/gasstation/make_gasstation.py.')
     with open(os.path.join(PKG, 'station.doors'), 'w') as f:
         f.write('# the service station\'s doors (tools/gasstation/make_gasstation.py put_door; the format: src/engine/vk_engine/doors.cpp)\n')
         for t in DOORS: f.write(t + '\n')

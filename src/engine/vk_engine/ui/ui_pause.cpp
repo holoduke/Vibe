@@ -150,6 +150,7 @@ bool VulkanEngine::menu_travel_to(int spot) {
     PauseState& G = g_pm;
     spots_read();
     if (spot < 0 || spot >= int(G.spots.size()) || G.go.busy()) return false;
+    if (boat_driving()) { G.toast = "TRAVEL: LEAVE THE BOAT FIRST"; G.toast_t = 3.5f; return false; }
     if (pilot_flying()) { G.toast = "TRAVEL: NOT AT AN AIRCRAFT'S CONTROLS - LAND AND GET OUT FIRST"; G.toast_t = 3.5f; return false; }
     G.go.start(spot);
     return true;

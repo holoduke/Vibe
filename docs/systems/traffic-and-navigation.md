@@ -2,6 +2,55 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Service station traffic
+
+The coast road station used to double as a commuter garage. Its arrivals stopped in the public aisle until they were out of sight, or for 25 seconds with another arrival behind them. The [island setup](../../src/engine/island_traffic.cpp) now directs those residents to Shoreside. The original slot and lane numbers preserve existing saves. [Commuters](../../src/npc/commute.cpp) change destination after initial placement and when restoring a legacy journey. A car already at the end of the aisle takes the exit from its current position.
+
+[Station visitors](../../src/npc/npc_traffic.cpp) check reservations and the vehicle footprint at each candidate space. The approach begins about 90 m out. A car with nowhere to stop stays in its lane. At the turn it [checks again](../../src/npc/npc_step.cpp) and releases the reservation if another vehicle has taken the space. The next opportunity is on the next lap.
+
+When a distant car starts receiving more frequent updates, [displayed motion](../../src/npc/car_show.h) keeps the acceleration limit for the next second to smooth out any remaining prediction error. Braking and collision checks still take effect immediately.
+
+## Social choices
+
+The [town simulation](../../src/npc/npc_town.cpp) uses on-foot player
+positions and velocities for personal greetings. A standing resident
+notices a slow approach within 2.8 metres on the same floor. The player
+must be in front unless they are already inside the resident's personal
+space. Outgoing people respond sooner. A sight check at head height
+uses the town's existing search budget when navigation is available.
+Nearby residents give one another time to respond. They turn toward the
+visitor they noticed, even when a different player is watching.
+
+The site loader remembers which group and coffee spots are neighbours.
+When deciding where to stand, people prefer companions, remembered
+friends, coworkers and people with a shared interest. An unresolved
+dispute makes that group less attractive. Once nearby, the pair weigh
+both people's energy, caution, familiarity and unfinished business.
+
+[Conversation timing](../../src/npc/social_choices.h) is chosen once per
+exchange. Confidence and sociability influence who speaks first.
+Aggression matters during a dispute and empathy during an apology.
+Familiar people leave a shorter pause. The listener's nod follows the
+current turn. Both people use the same pair of dialogue lines and each
+has their own cooldown. The decisions use the town's existing traits
+and saved relationships. A visit and its timing are transient.
+
+The [local listener](../../src/engine/vk_engine/ui/encounters.h) starts an
+exchange during the first 1.25 seconds of the opening. The answer must
+belong to the same two residents and match the original line. A missed
+answer frees the channel 5.5 seconds after the opening. Use `[encounters]`
+to check interrupted exchanges and reassigned view slots.
+
+The [dialogue selector](../../src/engine/vk_engine/ui/encounters.h)
+lets a passing remark finish before a nearby greeting or exchange can
+start. During the pause between ambient remarks it only accepts
+openings and greetings in their first 1.25 seconds. The original
+listener has the next turn even when someone else comes closer.
+
+The `town` tests cover interrupted approaches, group preferences,
+blocked sight and both speaker orders on the shopping centre map.
+The `encounters` tests cover voice priority and reply timing.
+
 ## Residents, shifts and driving decisions
 
 The [town clock](../../src/npc/town.cpp) supplies the same sleep and return times to background sweeps and detailed plans. [Daily decisions](../../src/npc/daily_life.cpp) give care and work priority over leisure. An empty pantry, cash on hand, missed meals, stress and fatigue influence shopping, meals and rest. Occupied service posts count as employment. The post itself still follows its site's operating rules.
@@ -1063,3 +1112,14 @@ The files are individually replaced. A power loss between writes can leave diffe
 - Time away advances the resident calendar, treatment, memories, timed events and restocking. Residents catch up through the ordinary daily routine updates. Traffic and physics resume at their checkpoint. Saving is also exercised through `VIBE_TEST_MENU=dosave:<frame>` with an isolated settings path in the test directory.
 
 Run the `[live]` tests to check positions, route continuity, service jobs, damaged cages, fire timing, corruption and clock handling.
+
+## Parked vehicle damage
+
+A damaged traffic car can leave the model pool and stay out of sight
+through several saves. The [checkpoint](../../src/engine/vk_engine/core/live_world.cpp)
+stores the accumulated time out of the pool in a `VIBEPARK1` prefix
+inside that car's damage record. The loader removes it and adds time
+away once. On return, brake cooling, punctures and fire use the whole
+interval. Active models and older records have no prefix and start with
+zero parked time. Builds predating this change can skip the affected
+car's damage while still reading the rest of the world.

@@ -18,6 +18,7 @@
 #include "engine/fall_sheet.h"
 #include "engine/river_channel.h"
 #include "engine/water_solver_cpu.h"
+#include "engine/surf_wave.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -26,15 +27,21 @@
 namespace vibe {
 
 namespace {
-constexpr size_t kMaxDrops = 2500;
-constexpr size_t kMaxMist = 120;
+constexpr size_t kMaxDrops = 3500;
+constexpr size_t kMaxMist = 170;
+constexpr size_t kMaxCrowns = 140, kMaxBreakers = 72;
 constexpr float  kReach = 90.0f;
 
 struct Drop { glm::vec3 p, v; float t, life, size, floor; };      // (floor: the surface it was thrown from - it falls back to that, a metre or two away at most; looking the surface and the ground up for every droplet every frame was 0.85 ms)
 struct Mist { glm::vec3 p, v; float t, life, r, a, seed; };
+struct Crown { glm::vec3 p, v; float t, life, w, h, seed; };                              // (torn white water thrown up by a breaking wave)
+struct Breaker { glm::vec2 q, up; float t, brk, eta, lv, ground, slope; uint32_t turn; };      // (a piece of a front that is breaking now: it rides in with it)
 struct Spray {
     std::vector<Drop> drops;
     std::vector<Mist> mist;
+    std::vector<Crown> crowns;
+    std::vector<Breaker> breakers;
+    uint32_t tick = 0;
     uint32_t rng = 0x9E3779B9u;
     float log_t = 0.0f;
     int emitters = 0;
@@ -233,52 +240,106 @@ void VulkanEngine::tick_water_spray(float dt) {
             }
         }
     }
-    // ---- the surf's breakers (shaders/water_surf.glsl; CPU twin surf_eta): in a sea wind over 6 m/s
-    //      the crests throw spray where they break and as the bore rolls in - droplets up and toward
-    //      the beach, a mist blown down the wind. Places tried at random within 60 m of the eye.
+    // ---- THE SURF'S BREAKERS (shaders/water_surf.glsl; CPU twin engine/surf_wave.h). 2026-12-22: the spray belongs to the
+    //      waves. It came off random places that happened to be white this frame, eight droplets each; now a place that
+    //      breaks becomes a BREAKER - it rides in with its front at the front's own speed (surf::front_speed), is put back
+    //      on the crest as it goes, and dies when the front stops breaking. A breaker throws:
+    //        * droplets and heavier gobbets off the lip, forward with the wave and up, by its height;
+    //        * crowns of torn white water (fx_ribbon.frag kind 14, tint.z = 2) - one burst as it breaks, then smaller ones
+    //          along the bore; on a steep shore (rocks, a sea wall) both go up two to three times as high;
+    //        * a mist the wind takes off the crest (more of it the harder it blows).
     if (!off && rt_.water_enabled && globe::current().home) {
         static const bool no_surf = [] { const char* e = std::getenv("VIBE_NO_SURF"); return e && *e && *e != '0'; }();
         const glm::vec4 W4 = env_->water_wind;
         const float Ws = std::max(W4.z, env_->sea_wind);
-        const float wk = std::clamp((Ws - 6.0f) / 4.0f, 0.0f, 1.0f);
-        if (!no_surf && wk > 0.0f) {
-            auto drop = [&](glm::vec3 p, glm::vec3 v, float size, float life) {
-                if (S.drops.size() < kMaxDrops) S.drops.push_back(Drop{ p, v, 0.0f, life, size, p.y - 0.06f });
-            };
-            auto puff = [&](glm::vec3 p, glm::vec3 v, float r, float a, float life) {
-                if (S.mist.size() < kMaxMist) S.mist.push_back(Mist{ p, v, 0.0f, life, r, a, rr(0.0f, 100.0f) });
-            };
-            const glm::vec2 wd(W4.x, W4.y);
-            for (int i = 0; i < 96; ++i) {
-                const float a = rr(0.0f, 6.2831853f), dd = std::sqrt(rnd()) * 60.0f;
-                const glm::vec2 q(eye.x + std::cos(a) * dd, eye.z + std::sin(a) * dd);
-                if (water_sea_weight(q.x, q.y) < 0.5f) continue;
-                const float lv = rt_.water_level + water_level_off(q.x, q.y);
-                const float g0 = sample_terrain_height(q.x, q.y), depth = lv - g0;
-                if (depth <= 0.05f || depth > 3.5f) continue;
-                const glm::vec2 g(sample_terrain_height(q.x + 1.0f, q.y) - g0, sample_terrain_height(q.x, q.y + 1.0f) - g0);
-                float brk = 0.0f;
-                const float eta = surf_eta(q.x, q.y, -depth, glm::length(g), anim_time_, Ws, env_->water_drift, &brk);
-                if (brk < 0.25f || rnd() > 0.7f * wk * brk) continue;
-                ++S.emitters;
-                const glm::vec2 up = glm::length(g) > 1e-4f ? glm::normalize(g) : glm::vec2(0.0f);      // (up the bed: toward the beach)
-                const float y = lv + eta;
-                for (int j = 0; j < 8; ++j) {
-                    const glm::vec2 h = up * rr(0.5f, 2.5f) + wd * (Ws * rr(0.1f, 0.3f)) + glm::vec2(rr(-0.6f, 0.6f), rr(-0.6f, 0.6f));
-                    drop(glm::vec3(q.x + rr(-1.0f, 1.0f), y + 0.05f, q.y + rr(-1.0f, 1.0f)), glm::vec3(h.x, rr(1.2f, 3.5f) * brk, h.y), rr(0.002f, 0.005f), rr(0.5f, 1.2f));
-                }
-                puff(glm::vec3(q.x, y + 0.3f, q.y), glm::vec3(wd.x * Ws * 0.3f + up.x * 0.6f, 0.35f, wd.y * Ws * 0.3f + up.y * 0.6f), rr(0.8f, 1.8f), rr(0.06f, 0.12f) * (0.5f + 0.5f * wk), rr(1.2f, 2.4f));
-            }
+        const float wk = std::clamp((Ws - 5.0f) / 5.0f, 0.0f, 1.0f);      // (the mist's share: none in a breeze)
+        const glm::vec2 wd(W4.x, W4.y);
+        const float R = surf::reach(Ws);
+        // What the surf does at q: false where there is none.
+        struct At { float brk, eta, lv, ground, slope; glm::vec2 up; };
+        auto look = [&](glm::vec2 q, At& o) {
+            o.lv = rt_.water_level + water_level_off(q.x, q.y);
+            o.ground = sample_terrain_height(q.x, q.y);
+            const float depth = o.lv - o.ground;
+            if (depth <= 0.05f || depth > 3.5f || water_sea_weight(q.x, q.y) < 0.5f) return false;
+            const glm::vec2 g(sample_terrain_height(q.x + 1.0f, q.y) - o.ground, sample_terrain_height(q.x, q.y + 1.0f) - o.ground);
+            o.slope = glm::length(g);
+            o.up = o.slope > 1e-4f ? g / o.slope : glm::vec2(0.0f);
+            o.eta = surf_eta(q.x, q.y, -depth, o.slope, anim_time_, Ws, env_->water_drift, &o.brk);
+            return true;
+        };
+        auto crown = [&](glm::vec3 p, glm::vec3 v, float w, float h, float life) {
+            if (S.crowns.size() < kMaxCrowns) S.crowns.push_back(Crown{ p, v, 0.0f, life, w, h, rr(0.0f, 50.0f) });
+        };
+        const glm::vec2 eye2(eye.x, eye.z);
+        // new breakers: places tried at random round the eye, more of them near it
+        for (int i = 0; !no_surf && i < 72 && S.breakers.size() < kMaxBreakers; ++i) {
+            const float a = rr(0.0f, 6.2831853f), dd = std::pow(rnd(), 0.65f) * 62.0f;
+            const glm::vec2 q = eye2 + glm::vec2(std::cos(a), std::sin(a)) * dd;
+            bool taken = false;
+            for (const Breaker& b : S.breakers) if (glm::dot(b.q - q, b.q - q) < 1.6f * 1.6f) { taken = true; break; }
+            At o;
+            if (taken || !look(q, o) || o.brk < 0.3f) continue;
+            S.breakers.push_back(Breaker{ q, o.up, 0.0f, o.brk, o.eta, o.lv, o.ground, o.slope, uint32_t(S.tick % 3u) });
         }
+        ++S.tick;
+        for (size_t i = 0; i < S.breakers.size();) {
+            Breaker& b = S.breakers[i];
+            const float D = std::max(b.lv - b.ground, 0.05f) / std::max(b.slope, 0.004f);
+            const float c = std::min(surf::front_speed(D, R), 7.0f);
+            b.q += b.up * (c * dt);
+            b.t += dt;
+            bool dead = no_surf || b.t > 9.0f || glm::distance(b.q, eye2) > 75.0f;
+            if (!dead && (S.tick + b.turn) % 3u == 0u) {      // (each looked at every third tick: here and half a metre either way, to stay on the crest)
+                At best{}; best.brk = -1.0f; glm::vec2 at = b.q;
+                for (const float s : { 0.0f, 0.5f, -0.5f }) { At o; const glm::vec2 q = b.q + b.up * s; if (look(q, o) && o.brk > best.brk) { best = o; at = q; } }
+                if (best.brk < 0.14f) dead = true;
+                else { b.q = at; b.up = best.up; b.brk = best.brk; b.eta = best.eta; b.lv = best.lv; b.ground = best.ground; b.slope = best.slope; }
+            }
+            if (dead) { S.breakers[i] = S.breakers.back(); S.breakers.pop_back(); continue; }
+            ++S.emitters;
+            const float dist = glm::distance(glm::vec3(b.q.x, b.lv, b.q.y), eye);
+            const float near_k = 1.0f - glm::smoothstep(18.0f, 60.0f, dist);
+            const float size = std::clamp(b.eta / 0.6f, 0.15f, 2.2f) * b.brk;      // (1: a breaker 60 cm high)
+            const float rock = glm::smoothstep(0.30f, 0.9f, b.slope);
+            const float up_k = std::sqrt(size) * (1.0f + 1.5f * rock);
+            const float fresh = std::exp(-b.t * 2.2f);                              // (the first half second: the lip comes down)
+            const glm::vec2 along(-b.up.y, b.up.x);
+            const float y = b.lv + b.eta, fl = std::max(b.lv - 0.05f, b.ground);
+            auto spot = [&](float w) { return b.q + along * rr(-w, w) + b.up * rr(-0.25f, 0.35f); };
+            for (int k = count((26.0f + 110.0f * near_k) * size * (0.6f + 2.2f * fresh), dt); k > 0; --k) {
+                if (S.drops.size() >= kMaxDrops) break;
+                const glm::vec2 q = spot(1.0f), h = b.up * (c * rr(0.5f, 1.25f) * (1.0f - 0.8f * rock)) + along * rr(-0.8f, 0.8f);
+                const bool gobbet = rnd() < 0.22f;
+                S.drops.push_back(Drop{ glm::vec3(q.x, y - rr(0.0f, 0.12f), q.y), glm::vec3(h.x, rr(0.6f, gobbet ? 2.4f : 3.4f) * up_k, h.y), 0.0f, rr(0.6f, 1.6f),
+                                        gobbet ? rr(0.012f, 0.030f) : rr(0.004f, 0.009f), fl });
+            }
+            for (int k = count((1.5f + 11.0f * fresh) * std::min(size, 1.6f) * (0.35f + 0.65f * near_k), dt); k > 0; --k) {
+                const glm::vec2 q = spot(0.9f), h = b.up * (c * rr(0.55f, 0.95f) * (1.0f - rock));
+                crown(glm::vec3(q.x, b.lv + 0.45f * b.eta, q.y), glm::vec3(h.x, 0.0f, h.y), rr(0.7f, 1.5f) * std::sqrt(size), rr(0.40f, 0.85f) * up_k, rr(0.45f, 0.8f));
+            }
+            for (int k = count((0.20f + 0.75f * wk + 2.2f * fresh + 1.2f * rock) * size, dt); k > 0; --k) {
+                if (S.mist.size() >= kMaxMist) break;
+                const glm::vec2 q = spot(1.0f), h = wd * (Ws * rr(0.25f, 0.45f)) + b.up * (0.35f * c);
+                S.mist.push_back(Mist{ glm::vec3(q.x, y + rr(0.1f, 0.3f) * up_k, q.y), glm::vec3(h.x, rr(0.3f, 0.8f) * up_k, h.y), 0.0f, rr(1.1f, 2.4f), rr(0.45f, 1.1f) * std::sqrt(size), rr(0.05f, 0.12f), rr(0.0f, 100.0f) });
+            }
+            ++i;
+        }
+    } else S.breakers.clear();
+    for (size_t i = 0; i < S.crowns.size();) {
+        Crown& c = S.crowns[i];
+        c.t += dt; c.p += c.v * dt; c.v *= 1.0f - std::min(1.6f * dt, 0.5f);
+        if (c.t > c.life) { S.crowns[i] = S.crowns.back(); S.crowns.pop_back(); } else ++i;
     }
     // ---- the droplets fly and fall (air drag as the splashes' droplets: water_fx.cpp)
     CPU_SCOPE("+sp-drops");
+    const glm::vec3 air = [&] { const glm::vec4 w = env_->water_wind; return glm::vec3(w.x, 0.0f, w.y) * (0.5f * w.z); }();      // (they are dragged along by the wind near the water)
     for (size_t i = 0; i < S.drops.size();) {
         Drop& d = S.drops[i];
         d.t += dt;
-        const float v = glm::length(d.v);
+        const float v = glm::length(d.v - air);
         d.v.y -= 9.81f * dt;
-        d.v /= (1.0f + (0.0035f / std::max(d.size, 0.002f)) * v * dt);
+        d.v = air + (d.v - air) / (1.0f + (0.0035f / std::max(d.size, 0.002f)) * v * dt);
         d.p += d.v * dt;
         bool dead = d.t > d.life || glm::distance(d.p, eye) > kReach + 20.0f;
         if (!dead && d.v.y < 0.0f && d.p.y <= d.floor) dead = true;
@@ -293,7 +354,7 @@ void VulkanEngine::tick_water_spray(float dt) {
     }
     if (lg && (S.log_t -= dt) <= 0.0f) {
         S.log_t = 1.0f;
-        log::infof("[spray] %d emitters, %zu droplets, %zu mist puffs", S.emitters, S.drops.size(), S.mist.size());
+        log::infof("[spray] %d emitters (%zu breakers), %zu droplets, %zu mist puffs, %zu crowns", S.emitters, S.breakers.size(), S.drops.size(), S.mist.size(), S.crowns.size());
     }
 }
 
@@ -346,6 +407,16 @@ void VulkanEngine::water_spray_fx(std::vector<Vertex>& drops, std::vector<Vertex
 // lip. The splash crowns (kind 14, tint.z = 2) stand along the line where it meets the pool.
 // VIBE_NO_CURTAIN=1: none.
 void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) {
+    // (the breaking waves' crowns first: a splash is the same sheet at a fall's foot and on a crest)
+    for (const Crown& c : g_sp.crowns) {
+        glm::vec3 rgt(eye.z - c.p.z, 0.0f, c.p.x - eye.x);
+        const float rl = glm::length(rgt);
+        rgt = rl > 1e-4f ? rgt / rl : glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 R = rgt * c.w, U = glm::vec3(0.0f, c.h, 0.0f) + c.v * (0.10f * c.h), tint(c.t / c.life, c.seed, 2.3f);
+        const Vertex q0{ c.p - R, tint, { -1.0f, 0.0f } }, q1{ c.p + R, tint, { 1.0f, 0.0f } };
+        const Vertex q2{ c.p + R + U, tint, { 1.0f, 1.0f } }, q3{ c.p - R + U, tint, { -1.0f, 1.0f } };
+        out.insert(out.end(), { q0, q1, q2, q0, q2, q3 });
+    }
     static const bool off = std::getenv("VIBE_NO_CURTAIN") != nullptr;
     if (off || !globe::current().home) return;
     struct Curtain { glm::vec2 mid, lip{ 0.0f }, dir{ 0.0f }; std::vector<Vertex> v; std::vector<size_t> rows; std::vector<glm::vec3> foot; float drop = 0.0f; };

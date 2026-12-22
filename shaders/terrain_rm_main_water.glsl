@@ -1113,6 +1113,10 @@
                 }
             }
             wt_surf_roll = clamp(R0, 0.0, 1.0) * wt_surfk;
+            // (2026-12-22: near the waterline the depth is the sheet's own thickness, by its function - not the hit's height less
+            //  the bed: the hit was laid on the drawn sand, some centimetres over that bed, on the beach's side of the still
+            //  sea's level alone, and the water changed its look along that line)
+            wt_depth = mix(max(E0 * wt_surfk - z0, 0.0), wt_depth, smoothstep(0.05, 0.40, -z0));
             vec2 sl = vec2(E1 - E0, E2 - E0) / e;
             sl *= 1.0 / max(1.0, length(sl) / 1.2);
             sl *= wt_surfk;
@@ -1201,7 +1205,11 @@
                 // (at the sea, at most 0.5 m/s: the solver's shore current there is the surf's stand-in push, not water
                 //  that carries foam along the beach - 2026-12-01, the owner's "fast movement of foam along the coast")
                 vec2  swv = wt_sw.vel * (1.0 / max(1.0, length(wt_sw.vel) / mix(1e3, 0.5, wt_seak)));
-                float T = wt_foam_tex(wpos.xz, swv, wave_t, max(t_water, 0.05) * 2.0 * scene.viewport.w);
+                // (2026-12-22: at the sea one direction for the streaks, as the surf's lace has: the shore current turns with every
+                //  wave and a turning pattern, two kilometres from the origin, is noise - wt_foam_tex_dir)
+                float sea_t = smoothstep(0.4, 0.6, wt_seak), T = 0.5, pxs = max(t_water, 0.05) * 2.0 * scene.viewport.w;
+                if (sea_t < 1.0) T = wt_foam_tex(wpos.xz, swv, wave_t, pxs);
+                if (sea_t > 0.0) T = mix(T, wt_foam_tex_dir(wpos.xz, swv, vec2(0.94, 0.34), wave_t, pxs), sea_t);
                 wt_sw_F = F;
                 wt_sw_T = T;
                 wt_sw_white = clamp(1.5 * smoothstep(0.0, 1.0, clamp(T * F - 0.015 * (1.0 - F) + 0.1 * F * F * F, 0.0, 1.0)), 0.0, 1.0) * wt_edge;      // (was x 1.6 more: with the lace's own x 1.4 the stones' white was a solid sheet)
@@ -1515,7 +1523,9 @@
                                   vec3(1.0, 0.7, 0.3),
                                   0.3 * rf8);
                 r_col = r_col * r_ext + r_fog * (1.0 - r_ext);
-                reflCol = r_col;
+                // (2026-12-22: on the sea the land comes into the mirror over a few degrees. A ray flatter than this march takes
+                //  shows the bright horizon, one just above met the shore: dark green dots round every pale facet in the shallows)
+                reflCol = mix(reflCol, r_col, mix(1.0, smoothstep(0.02, 0.14, refl.y), wt_seak));
             }
             // miss → keep sky_refl
         }
@@ -1612,7 +1622,7 @@
                                   vec3(1.0, 0.7, 0.3),
                                   0.3 * rfL8);
                 r_col = r_col * r_ext + r_fog * (1.0 - r_ext);
-                reflCol = mix(reflCol, r_col, tl_k);
+                reflCol = mix(reflCol, r_col, tl_k * mix(1.0, smoothstep(0.02, 0.14, refl.y), wt_seak));      // (over a few degrees on the sea, as the land above)
             }
         }
 
@@ -2593,8 +2603,12 @@
                         // (carried at the water's own pace: the solver's current by the shore, at most 0.35 m/s - v0.9.4
                         //  carried it at 1.6 x the solver's speed and the owner saw "fast movement of foam along the
                         //  coast"; else a drift of 0.15 m/s down the wind)
-                        vec2  sfl = wt_sw.k > 0.05 && dot(wt_sw.vel, wt_sw.vel) > 0.0025 ? wt_sw.vel * wt_sw.k : scene.water_wind.xy * 0.15;
-                        sfl *= 1.0 / max(1.0, length(sfl) / 0.35);
+                        // (2026-12-22: the two are blended by the current's speed - a switch at 0.05 m/s moved the pattern by up to
+                        //  half a metre along that contour: ragged outlines of stray pixels inside the foam)
+                        vec2  s_cur = wt_sw.vel * (1.0 / max(1.0, length(wt_sw.vel) / 0.35));
+                        vec2  s_wnd = scene.water_wind.xy * 0.15;
+                        s_wnd *= 1.0 / max(1.0, length(s_wnd) / 0.35);
+                        vec2  sfl = mix(s_wnd, s_cur, wt_sw.k * smoothstep(0.02, 0.25, length(wt_sw.vel)));
                         // (2026-12-03, sea round 3 - THE ROWS IN THIN WATER: the texture's veins are 7 - 22 cm and it went
                         //  to its mean by the pixel's WIDTH; seen low over a beach a pixel is three to six times as long
                         //  along the view as wide, so a vein lying across the view was in one row of render pixels and
@@ -2603,7 +2617,7 @@
                         //  takes over - its cells follow the pixel, so the foam stays lace instead of going flat.)
                         float pxf = max(t_water, 0.05) * 2.0 * scene.viewport.w / sqrt(max(abs(rd.y), 0.03));
                         float fk  = SW_ON(262144) ? smoothstep(0.025, 0.07, pxf) : 0.0;
-                        float T   = fk < 1.0 ? wt_foam_tex(wpos.xz, sfl, wave_t, SW_ON(262144) ? pxf : max(t_water, 0.05) * 2.0 * scene.viewport.w) : 0.5;
+                        float T   = fk < 1.0 ? wt_foam_tex_dir(wpos.xz, sfl, vec2(0.94, 0.34), wave_t, SW_ON(262144) ? pxf : max(t_water, 0.05) * 2.0 * scene.viewport.w) : 0.5;
                         // Bounded advection. Multiplying a changing local flow by
                         // the entire session clock tears the foam as waves turn.
                         if (fk > 0.0) {
@@ -2662,6 +2676,23 @@
                 float sfw = SW_ON(262144) ? min(fwidth(sx), 0.5) : 0.0;
                 float wsolid = smoothstep(0.20 - 0.38 * sfw, 0.91 + 0.48 * sfw, sx);
                 float bubbles = 0.42;
+                // WHITE WATER HAS A SHAPE (2026-12-22): the tumbling masses are humps some decimetres high. Their slope is
+                // lit by the sun - bright shoulders, shaded hollows - where the roll was one even white. Only where a
+                // pixel is finer than the humps; two more places of the same noise.
+                float froth_lit = 1.0;
+                float froth_k = clamp(wt_surf_roll * 1.6, 0.0, 1.0) * (1.0 - smoothstep(0.06, 0.24, footprint));
+                if (froth_k > 0.02) {
+                    const float fe = 0.09;
+                    vec2 mt = vec2(1.6, 0.55) * tumble + vec2(0.54, -0.27) * wave_t, gt = vec2(2.3, -3.1) * tumble + vec2(1.23, -0.81) * wave_t;
+                    vec2 rx = ridge + vec2(fe, 0.0), rz = ridge + vec2(0.0, fe);
+                    vec2 hs = vec2(tile_noise2(rx, 0.94, mt) - mass, tile_noise2(rz, 0.94, mt) - mass) * 0.42
+                            + vec2(tile_noise2(rx, 3.2, gt) - grain, tile_noise2(rz, 3.2, gt) - grain) * 0.17;
+                    hs /= fe;
+                    hs *= 1.0 / max(1.0, length(hs) / 1.4);
+                    vec3 fn = normalize(vec3(wnor.x - hs.x, max(wnor.y, 0.2), wnor.z - hs.y));
+                    float hollow = smoothstep(0.15, 0.62, 0.65 * mass + 0.35 * grain);
+                    froth_lit = mix(1.0, clamp(0.42 + 0.86 * max(dot(fn, sunDirW), 0.0), 0.38, 1.28) * mix(0.70, 1.10, hollow), froth_k);
+                }
                 // (2026-12-03: frayed and holed by the sea's lace at the pixel's scale - beyond 35 m it was a smooth
                 //  white blob; and its white not one flat value: thinner where the lace is thin)
                 if (SW_ON(262144)) {
@@ -2677,6 +2708,7 @@
                 // Tops catch the skylight, the folded front is self-shaded.
                 float crown = smoothstep(0.0, 0.32, wt_off);
                 wt_white *= 1.0 + wsolid * (0.48 * (brk - 0.50) + 0.50 * (bubbles - 0.40) + 0.28 * crown - 0.10);
+                wt_white *= mix(vec3(1.0), froth_lit * mix(vec3(0.86, 0.97, 1.0), vec3(1.0), clamp(froth_lit, 0.0, 1.0)), wsolid);      // (shade in the froth is the sea's, not grey)
                 foam_cover = max(foam_cover, 0.98 * max(wsolid, min(band, 1.0) * smoothstep(0.0, 0.30, wt_surf_foam)));
             }
 #else /* VIBE_WATER */
@@ -2692,6 +2724,15 @@
             // (the surf's rising waves: the light comes through the thin back and top of a crest - lighter, greener;
             //  the steep face before it breaks is darker - so a crest reads as a line from the beach)
             if (su_on()) baseTint = baseTint * (1.0 + 1.4 * wt_surf_crest) * (1.0 - 0.5 * wt_surf_face) + vec3(0.010, 0.035, 0.030) * wt_white * wt_surf_crest;
+            // THE SUN THROUGH THE CREST (2026-12-22): looking toward the sun, the thin top of a rising wave glows green -
+            // light that went in at its back. Strongest in the last metres before it breaks, none through white water.
+            if (su_on() && wt_surf_crest + wt_surf_face > 0.01) {
+                vec2 sh2 = normalize(sunDirW.xz + vec2(1e-5)), vh2 = normalize(rd.xz + vec2(1e-5));
+                float thru = pow(clamp(0.5 + 0.5 * dot(sh2, vh2), 0.0, 1.0), 5.0) * smoothstep(-0.02, 0.10, sunDirW.y) * (1.0 - 0.6 * smoothstep(0.5, 0.95, sunDirW.y));
+                float lift = clamp((wpos.y - wt_lv0) / max(0.9 * su_h0(su_wind()), 0.2), 0.0, 1.0);
+                baseTint += vec3(0.05, 0.36, 0.27) * scene.sun_color.rgb * scene.sun_color.a * (0.25 + 0.75 * water_lit) *
+                            (0.34 * thru * lift * lift * clamp(wt_surf_crest + 0.8 * wt_surf_face, 0.0, 1.0));
+            }
 #endif
             baseTint = mix(baseTint, scene.water_foam_color.rgb * wt_white, foam_cover);
         }
@@ -2984,6 +3025,12 @@
         // Foam already has a depth fade of its own. Fading the bubbles
         // through the water's 8 cm edge again erased the thin advancing lip.
         float surf_cover = max(wt_surf_foam, wt_surf_roll) > 0.0 ? foam_cover : 0.0;
+        // (2026-12-22: the lace a front leaves behind thins out where the still sea meets the sand - it kept its full white to
+        //  no depth at all and stopped in a straight line along the contour. The rolls - a lip that advances - stay whole.)
+        if (wt_surfk > 0.0) {      // (on both sides of the still sea's level: switched there, it was an edge of its own)
+            float rim = smoothstep(0.0, 0.07, wt_depth + 0.05 * (tile_noise2(wpos.xz, 0.9, vec2(4.2, 1.1)) - 0.5));
+            surf_cover *= mix(rim, 1.0, clamp(wt_surf_roll * 1.5, 0.0, 1.0));
+        }
         if (wt_bed_col.x >= 0.0 && wt_edge < 1.0) {
             vec3 bed = mix(wt_bed_col, scene.water_foam_color.rgb * wt_white, surf_cover);
             col_w = mix(bed, col_w, wt_edge);

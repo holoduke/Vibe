@@ -15,6 +15,7 @@
 #include "npc/foot_traffic.h"
 #include "npc/traffic_follow.h"
 #include "npc/social_walk.h"
+#include "npc/social_choices.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
 #include "npc/brain.h"
@@ -288,6 +289,8 @@ struct Agent {
     float bump_at=-100.f;
     int bump_peer=-1;
     town::Passing passing;
+    social::Visit greeting;
+    social::Conversation conversation;
     float social_until=0, social_start=0, social_cool=0, recognition=0, queue_since=-1;
     int queue_rank=0;
     float pass_time = 0.f;               // time left to rejoin the path after avoiding somebody
@@ -359,7 +362,14 @@ struct World::Impl {
     int home_nodes = 0;                      // how many of `nodes` are the first site's (the rest: added sites')
     // THE ADDED SITES (add_site): the pavilion by the launch pad, the pad itself. Their people
     // are only there while a player is near (set_eyes): see wake_zones.
-    struct Zone { glm::vec3 centre{0.0f}; float radius = 0.0f; bool awake = false, daytime_gallery = false; int cafe_guests = -1; };
+    struct Gathering { int spot; std::vector<int> neighbours; };
+    struct Zone {
+        glm::vec3 centre{0.0f};
+        float radius = 0.0f;
+        bool awake = false, daytime_gallery = false;
+        int cafe_guests = -1;
+        std::vector<Gathering> gatherings;
+    };
     std::vector<Zone> zones;
     PadClearance pad;
     bool pad_step(Agent& a, float dt);
@@ -963,6 +973,9 @@ struct World::Impl {
     void push_leg(Agent& c, std::vector<glm::vec3> pts, bool rev = false) { c.legs.insert(c.legs.begin(), smooth(std::move(pts))); c.legs_rev.insert(c.legs_rev.begin(), rev ? 1 : 0); }
     // The curve from the aisle into a bay (nose in), as driven forward.
     std::vector<glm::vec3> bay_curve(const Place& b, const std::vector<glm::vec3>& aisle) const;
+    bool visit_clear(const Agent& c,const Place& place) const;
+    bool visit_accessible(const Agent& c) const;
+    void release_visit(Agent& c);
     void plan_visit(Agent& c);
     void arrive(Agent& c);
     // A CAR THAT IS ITS PEOPLE'S NO LONGER (a player took it, or its driver was shot). Whoever

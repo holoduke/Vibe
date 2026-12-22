@@ -1,4 +1,6 @@
 #include "engine/forest_floor.h"
+#include "engine/road_debris.h"
+#include "../shaders/road_debris.glsl"
 #include "../shaders/forest_floor.glsl"
 #include "engine/plant_lists.h"
 #include "../shaders/plant_lists.glsl"
@@ -41,9 +43,68 @@ TEST_CASE("plant lists: the command buffer's layout", "[plants][plant_lists]") {
     STATIC_CHECK(PL_WORDS == PL_MISS0 + PL_DRAWS);
 }
 
+TEST_CASE("Road debris gathers at the shoulder and respects surface type", "[plants][plant_lists]") {
+    int lanes=0, verge=0, quiet=0, autumn=0, summer=0, centre_trash=0, dirt_trash=0;
+    int paving=0, corners=0;
+    for (int i=0; i<100; ++i) for (int j=0; j<100; ++j) {
+        float roll=(i+.5f)*.01f, material=(j+.5f)*.01f;
+        int centre=road_pick(2.f,false,.7f,0,1,roll,material);
+        int edge=road_pick(5.5f,false,.7f,0,1,roll,material);
+        int track=road_pick(5.5f,true,.7f,0,1,roll,material);
+        lanes+=centre>=0;
+        verge+=edge>=0;
+        quiet+=road_pick(5.5f,false,.7f,0,0,roll,material)>=0;
+        summer+=edge==1;
+        autumn+=road_pick(5.5f,false,.7f,1,1,roll,material)==1;
+        centre_trash+=centre!=-1 && centre!=1 && centre!=6;
+        dirt_trash+=track==5 || track>=18;
+        paving+=paving_pick(0,1,roll,material)>=0;
+        corners+=paving_pick(1,1,roll,material)>=0;
+    }
+    CHECK(centre_trash==0);
+    CHECK(dirt_trash==0);
+    CHECK(lanes>0);
+    CHECK(verge>lanes*10);
+    CHECK(verge>quiet*2);
+    CHECK(autumn>summer);
+    CHECK(corners>paving*3);
+    CHECK(road_pick(5.5f,false,0,0,1,0,.84f)==19);
+    CHECK(road_pick(5.5f,false,0,0,1,0,.90f)==18);
+    CHECK(road_pick(5.5f,false,0,0,1,0,.99f)==5);
+}
+
+TEST_CASE("Small debris stays grounded and preserves its material at all three LODs", "[plants][plant_lists]") {
+    using namespace vibe;
+    for (int part : {21,25,26,51,52}) {
+        size_t previous=10000;
+        for (int lod=0; lod<3; ++lod) {
+            CAPTURE(part,lod);
+            std::vector<Vertex> v;
+            std::vector<uint32_t> ix;
+            if (part==25) road_debris::can(v,ix,lod);
+            else if (part==26) road_debris::gravel(v,ix,lod);
+            else road_debris::sheet(v,ix,part,lod);
+            REQUIRE(!ix.empty());
+            REQUIRE(ix.size()%3==0);
+            CHECK(ix.size()<previous);
+            previous=ix.size();
+            float lowest=1;
+            for (const auto& vert:v) {
+                CHECK(int(vert.uv.x+.5f)==part);
+                CHECK(glm::length(vert.position)<.20f);
+                CHECK(std::abs(glm::length(vert.normal)-1.f)<.001f);
+                lowest=std::min(lowest,vert.position.y);
+            }
+            CHECK(lowest<.005f);
+            CHECK(lowest>-.005f);
+            for (auto index:ix) REQUIRE(index<v.size());
+        }
+    }
+}
+
 TEST_CASE("Woodland ground objects keep their material boundaries and fit the culling spheres", "[plants][plant_lists]") {
     using namespace vibe;
-    STATIC_CHECK(PL_DRAWS == (PL_FLOOR_FIRST + PL_FLOOR_COUNT)*3+8);
+    STATIC_CHECK(PL_DRAWS == (PL_SCRAP_FIRST + PL_SCRAP_COUNT)*3+8);
     for (int kind=0;kind<PL_FLOOR_COUNT;++kind) {
         size_t previous=10000;
         for (int lod=0;lod<3;++lod) {

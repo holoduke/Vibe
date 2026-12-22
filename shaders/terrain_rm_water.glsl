@@ -794,9 +794,11 @@ float wt_foam_tex_at(vec2 q, vec2 dir, float s) {
     return clamp(0.5 + (T - 0.5) * 1.5, 0.0, 1.0);
 }
 // T at p, carried by `flow` (m/s) in two phases of 1.5 s; px = a pixel's size (m): the mean far off.
-float wt_foam_tex(vec2 p, vec2 flow, float t, float px) {
+// `dir`: the way its streaks lie. ONE direction for a whole sheet of water: the pattern is laid out in the world, so
+// where the direction differs between two pixels by a thousandth, two kilometres from the origin they are metres apart
+// in it - noise (2026-12-22: dark dots all over the foam in the shallows, where the current turns with every wave).
+float wt_foam_tex_dir(vec2 p, vec2 flow, vec2 dir, float t, float px) {
     float sp = length(flow);
-    vec2 dir = sp > 1e-3 ? flow / sp : vec2(1.0, 0.0);
     float s = 1.0 + smoothstep(0.15, 1.5, sp);
     float far = smoothstep(0.03, 0.09, px);      // (2026-11-28: the finer texture fades out sooner)
     if (far >= 1.0) return 0.5;
@@ -807,6 +809,10 @@ float wt_foam_tex(vec2 p, vec2 flow, float t, float px) {
     float T = mix(wt_foam_tex_at(q1, dir, s), wt_foam_tex_at(q0, dir, s), w0);
     T = clamp(0.5 + (T - 0.5) / sqrt(w0 * w0 + (1.0 - w0) * (1.0 - w0)), 0.0, 1.0);   // (the two phases' mix keeps its contrast)
     return mix(T, 0.5, far);
+}
+float wt_foam_tex(vec2 p, vec2 flow, float t, float px) {
+    float sp = length(flow);
+    return wt_foam_tex_dir(p, flow, sp > 1e-3 ? flow / sp : vec2(1.0, 0.0), t, px);
 }
 float wt_foam_lace(vec2 p, vec2 flow, float amt, float t, float px) {
     if (amt <= 0.002) return 0.0;

@@ -1,5 +1,6 @@
 #include "engine/scatter.h"
 #include "engine/forest_floor.h"
+#include "engine/road_debris.h"
 #include "engine/sea_cliffs.h"
 #include "engine/veg_paint.h"
 #include "engine/jobs.h"
@@ -458,6 +459,8 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 27: case 28: case 29: build_debris(pv, pi, sp - 19); break;      // (27..29: the strand line - wrack, shells, driftwood)
             case 30: case 31: case 32: case 33: case 34: build_sea_life(pv, pi, sp - 30, 0); break;     // (scatter_sea_meshes.inl)
             case 37: case 38: case 39: case 40: case 41: case 42: case 43: case 44: build_carpet_stone(pv, pi, sp - 37, 0); break;
+            case ScatterSet::kRoadScraps: case ScatterSet::kRoadScraps+1:
+                road_debris::sheet(pv, pi, 51 + sp - ScatterSet::kRoadScraps, 0); break;
             case 49: case 50: case 51: case 52: case 53: case 54: case 55:
                 forest_floor::build(pv, pi, sp - ScatterSet::kForestFloor, 0); break;
             case 45: build_thrift(pv, pi); break;      // (THE WILD FLORA: scatter_flora_meshes.inl)
@@ -519,11 +522,15 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
                 }
-            } else if (sp >= ScatterSet::kForestFloor) {
+            } else if (sp >= ScatterSet::kForestFloor || sp == 20 || sp == 24 || sp == 25) {
                 // Keep cap rims, broken ends and bark seams separate at every distance.
                 for (int lv=1; lv<=2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
-                    forest_floor::build(fv, fi, sp - ScatterSet::kForestFloor, lv);
+                    if (sp == 24) road_debris::can(fv, fi, lv);
+                    else if (sp == 25) road_debris::gravel(fv, fi, lv);
+                    else if (sp == 20) road_debris::sheet(fv, fi, 21, lv);
+                    else if (sp >= ScatterSet::kRoadScraps) road_debris::sheet(fv, fi, 51 + sp - ScatterSet::kRoadScraps, lv);
+                    else forest_floor::build(fv, fi, sp - ScatterSet::kForestFloor, lv);
                     (lv==1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(
                         device, alloc, queue, queue_family, fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv==1 ? t1 : t2) = uint32_t(fi.size()/3);

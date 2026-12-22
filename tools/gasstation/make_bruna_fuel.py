@@ -178,10 +178,11 @@ with (OUT / 'stop.paint').open('w', encoding='ascii', newline='\n') as f:
     for s in (-1,1):
         for x in (1.12*s,4.78*s):
             f.write('line %.2f .06 -3.8 %.2f .06 3.8 .10 white wear .19\n' % (x,x))
-        for z in (-4.65,4.65):
-            for x in (-.58,-.18,.22):
-                f.write('line %.2f .06 %.2f %.2f .06 %.2f .14 white wear .22\n' %
-                        (x,z-.43,x+.36,z+.43))
+    # The central hatching is shared by the two pump lanes.
+    for z in (-4.65,4.65):
+        for x in (-.58,-.18,.22):
+            f.write('line %.2f .06 %.2f %.2f .06 %.2f .14 white wear .22\n' %
+                    (x,z-.43,x+.36,z+.43))
 
 # Use the parent station's dispenser finishes, including the lit controls.
 manifest = """vibe-place 2

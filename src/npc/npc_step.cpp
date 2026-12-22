@@ -352,7 +352,14 @@ void World::Impl::step_car(Agent& c, float dt) {
             // (off the throttle and on the brake in good time: 7 m/s where it turns in)
             if (c.cs == Approach) v = std::min(v, std::sqrt(49.0f + 2.0f * 1.9f * to_in));
         }
-        if (c.cs == Approach && !c.driverless && (to_in <= std::abs(c.speed) * dt + 0.5f || to_in > road.length - 20.0f)) { begin_leg(c); break; }
+        if (c.cs == Approach && !c.driverless && (to_in <= std::abs(c.speed) * dt + 0.5f || to_in > road.length - 20.0f)) {
+            if (visit_accessible(c)) { begin_leg(c); break; }
+            // Something took the space during the approach. Stay in lane
+            // and keep the decision until the next lap, with the same riders.
+            release_visit(c);
+            c.legs.clear(); c.legs_rev.clear();
+            c.cs=Cruise; c.decided=true;
+        }
         const float look = std::clamp(std::abs(c.speed) * 0.75f, 5.0f, 30.0f);
         WalkerPass::Aim pass;
         if (space && (!walkers.empty() || c.walker_pass.active()) && c.cs == Cruise &&
@@ -507,9 +514,7 @@ void World::Impl::step_car(Agent& c, float dt) {
             else {                                   // back on the road
                 c.cs = Cruise; c.s = s_out; c.leaving = false; c.decided = true; c.reverse = false;
                 c.lat = c.lat_cmd = kLane; c.ov = 0; c.held = 0.0f;
-                if (c.stop >= 0) stops[size_t(c.stop)].user = -1;
-                if (c.bay >= 0) bays[size_t(c.bay)].user = -1;
-                c.stop = c.bay = -1;
+                release_visit(c);
             }
         }
         break; }
