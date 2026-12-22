@@ -736,7 +736,7 @@ void World::populate(uint32_t seed, int traffic) {
             const auto& spot=w.spots[i];
             if (spot.zone!=zi+1) continue;
             const auto style=sports::station(spot.kind);
-            if (!style) continue;
+            if (!style || sports::fishing(style)) continue;
             if (!sports::tennis(style)) { athlete(i,-1); continue; }
             // A court needs both players, even near the agent limit.
             int& other=opposite[style-sports::court];
@@ -763,6 +763,9 @@ void World::populate(uint32_t seed, int traffic) {
         for (int j=0;j<2*match.side;++j) athlete(i,-1);
         w.matches.push_back(match);
     }
+    // Append the pier crew after the teams to preserve prior agent numbers.
+    for (int i=0;i<int(w.spots.size()) && w.agents.size()<kMaxAgents;++i)
+        if (w.spots[i].zone && sports::fishing(sports::station(w.spots[i].kind))) athlete(i,-1);
     // Stable cohorts of adjacent slots with the same site and activity set.
     for (int i=0;i<int(w.agents.size());) {
         const auto& a=w.agents[i];

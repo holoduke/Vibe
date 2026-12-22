@@ -11,6 +11,7 @@ level near in 116 out 139 draw lodge:* fittings:*
 level middle in 415 out 476 draw lodge:*
 level far draw far:*
 col club.col
+nav bruna_anglers.nav
 roomlights 58 76 day
 material amber -1 1 .79 .38 glow 3 1.75 .56 night lamp .35 2
 material batten -1 .028 .205 .164

@@ -505,6 +505,7 @@ level near in 116 out 139 draw lodge:* fittings:*
 level middle in 415 out 476 draw lodge:*
 level far draw far:*
 col club.col
+nav bruna_anglers.nav
 roomlights 58 76 day
 """+'\n'.join('material '+k+' '+materials[k] for k in sorted(used)))
 scene = ROOT/'build/trshot/BrunaFishingClub.blend'

@@ -4898,6 +4898,7 @@ site assets/places/sports/sports.nav 1606.000 66.200 4096.000
 site assets/places/poppy_cafe/poppy_cafe.nav -1827.000 56.000 175.000
 site assets/places/pine_ember/pine_ember.nav 1188.000 61.070 -2222.000
 site assets/places/tide_club/tide_club.nav 2029.000 33.920 4810.000
+site assets/places/bruna_anglers/bruna_anglers.nav -2507.000 300.200 5048.000
 run 960
 1689.114 35.948 836.722
 1689.364 35.948 832.776
@@ -5903,4 +5904,4 @@ gate the_airbase's_scanner,_first_boom 1463.000 -432.500 -1.00000 0.00000 2.900 
 gate the_airbase's_scanner,_second_boom 1447.000 -432.500 -1.00000 0.00000 2.900 5.000 12.000 7.000 0 0 10 1447.000 66.040 -432.800 -1.57080
 gate the_airbase,_out 1448.000 -427.500 1.00000 0.00000 2.900 0.500 12.000 7.000 0 1 -1 1448.000 66.040 -427.200 1.57080
 gate the_airbase's_staff_lane 1438.000 -440.000 -1.00000 0.00000 1.750 3.500 12.000 7.000 0 0 -1 1438.000 66.040 -440.300 -1.57080
-end 5888
+end 5889

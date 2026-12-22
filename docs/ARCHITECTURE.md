@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Pier anglers](systems/places.md#pier-anglers) links casting, reel motion, line tension and the fishing HUD to the same NPC clock.
+
 - 2026-12-22. [Bruna Fishing Club](systems/places.md#bruna-fishing-club) adds a walk-through clubhouse and a piled fishing pier to the south shore of Lake Bruna.
 
 - 2026-12-22. [Lake Bruna](systems/terrain.md#lake-bruna) covers the raised freshwater basin, pumice beach and streamed wetland plants.
