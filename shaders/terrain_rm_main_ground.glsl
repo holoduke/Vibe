@@ -950,7 +950,8 @@
     }
     float snow_h = 0.0;                // the snow's own surface, as height above the same base
     float snow_cov = 0.0;
-    float snow_depth = 0.0;
+    float snow_depth = 0.0, snow_pack = 0.0;
+    vec3 snow_shade = vec3(1.0);
     {
         // (no snow lies in the wet band: snow x (1 - w'), the reference's rule - g_snow itself, so
         //  the material's snow colour, getMaterial, follows)
@@ -992,7 +993,19 @@
                     }
                     n_s = normalize(mix(plain, nor, smoothstep(reach - 12.0, reach, t)));
                 }
+#ifdef VIBE_WATER
                 snow_cov *= smoothstep(0.35, 0.7, n_s.y);
+                vec4 s_rel = vec4(0.0);
+#else
+                // Which slope holds snow is the landscape's matter, not a pebble's; where it ends: snow_edge.
+                float s_up = g_nb_ok ? 1.0 / sqrt(1.0 + dot(g_nb, g_nb)) : n_s.y;
+                float s_px = t * 1.5 * scene.viewport.w;
+                snow_cov *= snow_edge(smoothstep(0.44, 0.84, s_up), pos.xz, s_px, 0.0);
+                vec4 s_rel = snow_relief(pos.xz, s_px, s_up) * (1.0 - hw_pave);
+                snow_pack = s_rel.w; snow_shade = snow_hollow(s_rel.z, s_px);
+                if (g_nb_ok) n_s = normalize(mix(n_s, normalize(vec3(g_nb.x, 1.0, g_nb.y)), smoothstep(reach - 12.0, reach, t)));
+                n_s = normalize(n_s / max(n_s.y, 0.2) - vec3(s_rel.x, 0.0, s_rel.y));
+#endif
                 // The displacement, normal and colour use the same hit.
                 vec2 snow_track = vec2(0.0);
                 if (gnd_h_on || t < 40.0) {
@@ -1007,16 +1020,19 @@
                 // the normal above is made from) and the prints pressed in.
                 if (gnd_h_on) {
                     float lump = 0.030 * g_snow * noise2(pos.xz * 2.6 + 3.0) * smoothstep(0.0, 0.4, snow_cov);
-                    float lvl = snow_cov * 0.11 + lump;
+                    float lvl = snow_cov * 0.11 + lump + 0.12 * smoothstep(0.35, 0.75, snow_cov);      // (deep snow buries the clods)
                     float in_low = smoothstep(-0.004, 0.008, lvl - gnd_h) * smoothstep(0.0, 0.08, snow_cov);
+                    in_low = mix(in_low, 1.0, smoothstep(0.30, 0.60, snow_cov));      // (only a thin rim shows what is under it)
                     // (a full sheet needs no level of its own - only its lumps and a floor for the
                     //  prints to be pressed into: lifting every pixel of a white field by a hand's
                     //  width bought nothing and smeared at the screen's edge)
-                    snow_h = max(mix(lvl, 0.05 + lump, smoothstep(0.6, 1.0, snow_cov)) - 0.8 * snow_depth, 0.0);
+                    snow_h = max(mix(lvl, 0.05 + lump + s_rel.z, smoothstep(0.6, 1.0, snow_cov)) - 0.8 * snow_depth, 0.0);
                     snow_cov = mix(in_low, snow_cov, smoothstep(14.0, 24.0, t));
                 }
                 // Fine grain of the snow surface (it is never a mirror-smooth sheet).
+#ifdef VIBE_WATER
                 if (t < 22.0) n_s = normalize(n_s + vec3(tile_noise2(pos.xz, 38.0, vec2(0.0)) - 0.5, 0.0, tile_noise2(pos.xz, 38.0, vec2(17.0)) - 0.5) * 0.10 * (1.0 - smoothstep(4.0, 22.0, t)));
+#endif
                 // Tracks (post_fx.cpp): the snow's normal follows the ruts and their rims - the
                 // displacement alone barely showed on a white sheet (its normal came from the
                 // landscape's height, which knows nothing of them).

@@ -588,6 +588,8 @@ float g_mat_h = -1.0, g_mat_hk = 0.0;
 float g_mat_snow = 0.0;      // (getMaterial's summer snow there: the scan's tint gives way under it - terrain_rm_main_light.glsl)
 vec3  g_mat_nm = vec3(0.0, 1.0, 0.0);   // the landscape's normal at ~6 m for the summer snow (set by the caller near the snow line)
 bool  g_mat_nm_ok = false;
+float g_snow_px = 1.0, g_snow_fill = 0.0;   // (snow_edge: the pixel's width there, + in a hollow - on a rib; set by the caller)
+bool  g_snow_own = false;                   // (the caller lays winter's snow itself: snow_cov)
 // The ground layers close by (terrain_rm_main_ground.glsl "GROUND LAYERS"): the rock layer's colour and how far it
 // stands in for the palette's rock, the scree's colour and share, the turf scan round its mean and its share.
 float g_gl_lw = 0.0, g_gl_scree_w = 0.0, g_gl_turf_w = 0.0;
@@ -653,6 +655,12 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     float snowMask = summerKeep * smoothstep(snow_line, snow_line + kSnowBand, h)
                    * smoothstep(0.3, 0.7, nor_snow.y);
     if (snowMask > 0.001) snowMask *= stream_snow_clear(pos.xz) * sand_snow_keep(pos.xz);     // (none in the dry white sandstone country, thinning out in patches round it: sandstone_region.glsl)
+#ifndef VIBE_WATER
+    if (snowMask > 0.0) {      // (the soft amount above decides how much, this decides where: snow_surface.glsl)
+        snowMask = snow_edge(snowMask, pos.xz, g_snow_px, g_snow_fill);
+        snow = snow_tone(0.0, broad, 0.10 * local + 0.30 * snowMask * (1.0 - snowMask));
+    }
+#endif
     g_mat_snow = snowMask;
     col = mix(col, snow, snowMask);
     float beachMask = smoothstep(2.5, 1.0, h) * smoothstep(0.5, 0.9, slope);
@@ -814,7 +822,7 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     col = crater_earth(col, pos);
     // Winter: snow on everything that faces up (not on the lake bed).
     {
-        float sc = snow_cover(nor, pos);
+        float sc = g_snow_own ? 0.0 : snow_cover(nor, pos);
         if (scene.water_params.x > 0.5 && pos.y < scene.water_params.y) sc = 0.0;
         col = mix(col, vec3(0.86, 0.89, 0.93), sc);
     }

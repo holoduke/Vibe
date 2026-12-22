@@ -198,6 +198,7 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
     // Use the landscape slope before the scan's small bumps. Above the
     // highest possible end of the snow band the noise cannot change it.
     float drift=0.;
+    vec3 firn=n;
     if (p.y>kSnowLowest && f.y>7. && vent>119.) {
         vec3 slope=g_nb_ok ? normalize(vec3(g_nb.x,1.,g_nb.y)) : n;
         float nz=.5;
@@ -206,6 +207,11 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
         float summer=snow_summer(p.y,nz,slope.z);
         float shelter=basin.g+.34*(crag.r-.54)+.22*(chip.r-.54);
         drift=brunaRetention(summer,slope.y,slope.z,vent,f.y,drainage,shelter);
+#ifndef VIBE_WATER
+        float spx=t*1.5*scene.viewport.w;
+        drift=snow_edge(drift,p.xz,spx,1.1*(drainage-.35));
+        if (drift>.01) firn=normalize(slope/max(slope.y,.2)-vec3(snow_relief(p.xz,spx,slope.y).xy,0.).xzy);
+#endif
         // Ash accumulates around melting edges. Dark grit breaks up the
         // cleaner centres without a second set of texture reads.
         float dirt=.37+.41*(1.-drift)+.48*(midRock.g-.5)+.52*(grain.r-.54)+.26*chip.a;
@@ -236,6 +242,7 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
         grad-=n*dot(n,grad);
         n=normalize(n-1.22*grad*w*(1.-.72*drift)*(1.-.91*paved)*(1.-smoothstep(60.,190.,t)));
     }
+    n=normalize(mix(n,firn,.85*drift*w*(1.-paved)));
 }
 
 #include "lava_flow.glsl"
