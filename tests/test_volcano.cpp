@@ -734,7 +734,7 @@ TEST_CASE("Bruna: loose stone covers every flank above the island snow line and 
 
 TEST_CASE("Bruna: snow, woods and cliffs thin the stones and high plants seek shelter", "[volcano][litter]") {
     using namespace volcano::litter;
-    const BrunaGround open{500,.9f,1,32,-.4f,900,0,0,.6f};
+    const BrunaGround open{500,.9f,1,32,-.4f,900,0,0,.6f,1e3f};
     const auto with=[&](auto change) { auto g=open; change(g); return g; };
     const float w=brunaLitter(open);
     CHECK(w>.3f);
@@ -750,6 +750,11 @@ TEST_CASE("Bruna: snow, woods and cliffs thin the stones and high plants seek sh
     CHECK(brunaPioneer(with([](auto& g){g.height=900;}))==0.f);
     CHECK(brunaPioneer(with([](auto& g){g.drift=1;}))==0.f);
     CHECK(brunaPioneer(with([](auto& g){g.lava=20;}))==0.f);
+    // Land plants stop at the lake. Its beach is mostly pumice.
+    CHECK(brunaPioneer(with([](auto& g){g.lake=-1;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.lake=-1;}))==0.f);
+    CHECK(brunaLitter(with([](auto& g){g.lake=.6f;}))<.5f*w);
+    CHECK(brunaLitter(with([](auto& g){g.lake=-3;}))==w);
     // Boulders shelter plants on bare ash too, but not on the road, under a
     // drift or on the last slopes below the rim.
     CHECK(brunaLee(with([](auto& g){g.geology=0;}))>.5f);

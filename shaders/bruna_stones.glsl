@@ -24,6 +24,7 @@ struct BrunaGround {
     float drift;     // summer snow lying here, 0..1
     float woods;     // woodland cover, 0..1
     float patchy;    // slow noise, 0..1
+    float lake;      // over the water of Lake Bruna (m), large away from it
 };
 
 // Hand over from the island's own rule between the foothills and the cone.
@@ -48,6 +49,8 @@ LITTER_FN float brunaLitter(BrunaGround g) {
     w*=smoothstep(.8f,4.f,g.lava);
     w*=1.f-.92f*smoothstep(.12f,.70f,g.drift);
     w*=1.f-.72f*smoothstep(.10f,.50f,g.woods);
+    // The washed pumice beach keeps only a few. The bed has its own again.
+    w*=1.f-.65f*smoothstep(-.6f,.2f,g.lake)*(1.f-smoothstep(1.2f,3.5f,g.lake))*smoothstep(.72f,.92f,g.up);
     return clamp(w,0.f,1.f);
 }
 // Cushion plants and a few grasses hold on above the trees, in the shelter
@@ -57,14 +60,14 @@ LITTER_FN float brunaPioneer(BrunaGround g) {
     float shelter=max(smoothstep(.02f,.14f,g.geology)*(1.f-smoothstep(.24f,.46f,g.geology)),
                       smoothstep(.06f,.34f,-g.geology));
     float band=smoothstep(120.f,190.f,g.height)*(1.f-smoothstep(640.f,880.f,g.height));
-    return .62f*g.land*band*mix(.22f,1.f,shelter)*smoothstep(.34f,.68f,g.patchy)
+    return .62f*g.land*band*smoothstep(.3f,1.2f,g.lake)*mix(.22f,1.f,shelter)*smoothstep(.34f,.68f,g.patchy)
          *smoothstep(.66f,.84f,g.up)*smoothstep(7.f,11.f,g.road)
          *smoothstep(30.f,90.f,g.lava)*(1.f-smoothstep(.05f,.35f,g.drift));
 }
 // How many hold on in the lee of a boulder: also on open ash, and higher up.
 LITTER_FN float brunaLee(BrunaGround g) {
     float band=smoothstep(120.f,190.f,g.height)*(1.f-smoothstep(760.f,930.f,g.height));
-    return .80f*g.land*band*(1.f-smoothstep(.30f,.60f,g.geology))
+    return .80f*g.land*band*smoothstep(.3f,1.2f,g.lake)*(1.f-smoothstep(.30f,.60f,g.geology))
          *smoothstep(.60f,.78f,g.up)*smoothstep(7.f,10.f,g.road)
          *smoothstep(30.f,90.f,g.lava)*(1.f-smoothstep(.05f,.35f,g.drift));
 }

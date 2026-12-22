@@ -53,6 +53,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
 #include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
 #include "northbank_bounds.glsl"
+#include "bruna_lake.glsl"
 #include "bruna_field.glsl"        // (bindings 81 and 82, as in the scene set)
 #include "bruna_snow.glsl"
 #include "lava_flow.glsl"
@@ -494,12 +495,13 @@ vec2 fl_grid(vec2 xz);
 // The surveyed ground on Mount Bruna. Off the cone, and with
 // VIBE_NO_BRUNA_LITTER, `land` is 0 and no texture is read.
 BrunaGround bruna_ground(vec2 xz, float h, vec3 Nn, float woods) {
-    BrunaGround g = BrunaGround(h, Nn.y, 0., 32., 0., 1e4, 0., woods, 0.);
+    BrunaGround g = BrunaGround(h, Nn.y, 0., 32., 0., 1e4, 0., woods, 0., 1e3);
     if (par[4].w < 0.5 || h < 92.) return g;
     vec3 field = brunaField(xz);
     if (field.z <= 0.) return g;
     g.land = field.z;
     g.road = field.y;
+    if (brunaLakeZone(xz)) g.lake = h - pc.misc.z - brunaLakeRise;
     vec4 basin = textureLod(u_bruna_crust, (xz - vec2(-7140., 108.)) / 6912., 0.);
     g.geology = (basin.b * 255. - 128.) / 127.;
     vec2 d = xz - brunaCentre + vec2(56., 28.);
