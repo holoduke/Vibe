@@ -375,11 +375,20 @@ TEST_CASE("npc: a replica that has to take over starts its own world", "[npc]") 
     REQUIRE(peer.sane());
 }
 
-TEST_CASE("npc: a car only ever drives - it is never put somewhere, and never turns on the spot", "[npc]") {
+TEST_CASE("npc: a car only ever drives - it is never put somewhere, and never turns on the spot", "[npc][traffic]") {
     npc::World w;
     REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
     w.set_road(ring_road());
     w.populate(99);
+    bool watched = false;
+    SECTION("unobserved traffic may be recovered after a long stop") {}
+    SECTION("the whole route is visible to a player") {
+        // The entire ring and site are within 400 m of the centre.
+        watched = true;
+        w.set_eyes({{358.f,1.f,0.f}});
+        w.brain().set_on(false); // Keep the same full-rate simulation in both runs.
+    }
+    std::vector<int> absent(w.state().size(),0);
     std::vector<npc::View> last = w.state();
     float worst_step = 0.0f, worst_turn = 0.0f, worst_side = 0.0f, worst_askew = 0.0f;
     int parked_in_bay = 0;
@@ -390,6 +399,20 @@ TEST_CASE("npc: a car only ever drives - it is never put somewhere, and never tu
         REQUIRE(now.size() == last.size());
         for (size_t k = 0; k < now.size(); ++k) {
             if (now[k].kind != npc::Kind::Car) continue;
+            // Recovery can reuse an absent vehicle's slot for a new car.
+            // A visible car must stay continuous for its entire lifetime.
+            if (now[k].hidden) {
+                REQUIRE_FALSE(watched);
+                if (!last[k].hidden) REQUIRE(std::abs(last[k].speed)<0.35f);
+                ++absent[k];
+                continue;
+            }
+            if (last[k].hidden) {
+                REQUIRE_FALSE(watched);
+                REQUIRE(absent[k]*npc::kStep>=40.f);
+                absent[k]=0;
+                continue;
+            }
             const glm::vec2 d(now[k].pos.x - last[k].pos.x, now[k].pos.z - last[k].pos.z);
             float turn = now[k].yaw - last[k].yaw;
             while (turn > 3.14159265f) turn -= 6.2831853f;
