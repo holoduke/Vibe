@@ -669,6 +669,12 @@ TEST_CASE("Bruna: snow, woods and cliffs thin the stones and high plants seek sh
     CHECK(brunaPioneer(with([](auto& g){g.height=900;}))==0.f);
     CHECK(brunaPioneer(with([](auto& g){g.drift=1;}))==0.f);
     CHECK(brunaPioneer(with([](auto& g){g.lava=20;}))==0.f);
+    // Boulders shelter plants on bare ash too, but not on the road, under a
+    // drift or on the last slopes below the rim.
+    CHECK(brunaLee(with([](auto& g){g.geology=0;}))>.5f);
+    CHECK(brunaLee(with([](auto& g){g.road=6;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.drift=1;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.height=940;}))==0.f);
 }
 
 TEST_CASE("Bruna: exposed basalt follows the eroded channels", "[volcano]") {

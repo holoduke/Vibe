@@ -282,6 +282,22 @@ void main() {
                 albedo = mix(albedo, gcl * mix(vColor, vec3(1.0), 0.75), blend);
             }
         }
+        // Crusts of lichen on the exposed clinker of the cone. Only there do
+        // loose stones lie this high. Broken up by the scan's own grain, gone
+        // before a patch is a pixel wide and on what is too young or too small.
+        float crust = smoothstep(125.0, 210.0, vWorldPos.y) * (1.0 - smoothstep(690.0, 900.0, vWorldPos.y))
+                    * (1.0 - smoothstep(9.0, 20.0, vDistToCam)) * smoothstep(0.05, 0.11, vInst.w) * step(scene.globe_info.x, 0.5);
+        if (crust > 0.01) {
+            float age = fract(vInst.x * 0.731 + vInst.z * 0.417);
+            vec3  lp  = vWorldPos + vInst.xyz * 0.13;
+            float spot = 0.42 * rk_vnoise(lp * 19.0) + 0.33 * rk_vnoise(lp * 61.0) + 0.25 * rk_vnoise(lp * 173.0) + 0.30 * (hgt - 0.5);
+            float grown = smoothstep(0.35, 0.95, age) * smoothstep(-0.15, 0.55, N.y) * smoothstep(1.1, 2.4, hg / max(band, 1e-3));
+            float edge = 0.66 - 0.20 * grown;
+            float k = crust * grown * smoothstep(edge, edge + 0.20, spot);
+            vec3  tint = age > 0.93 ? vec3(0.170, 0.092, 0.034) : mix(vec3(0.158, 0.163, 0.138), vec3(0.118, 0.128, 0.078), fract(age * 7.3));
+            albedo = mix(albedo, tint * grain, 0.62 * k);
+            c_rough = mix(c_rough, 0.94, k);
+        }
         // wet in the rain as the ground is (scene ripple_info.z: its fraction is the ground's wetness, its whole part the snow)
         float wet = fract(scene.ripple_info.z);
         albedo *= mix(1.0, 0.60, wet);

@@ -61,6 +61,13 @@ LITTER_FN float brunaPioneer(BrunaGround g) {
          *smoothstep(.66f,.84f,g.up)*smoothstep(7.f,11.f,g.road)
          *smoothstep(30.f,90.f,g.lava)*(1.f-smoothstep(.05f,.35f,g.drift));
 }
+// How many hold on in the lee of a boulder: also on open ash, and higher up.
+LITTER_FN float brunaLee(BrunaGround g) {
+    float band=smoothstep(120.f,190.f,g.height)*(1.f-smoothstep(760.f,930.f,g.height));
+    return .80f*g.land*band*(1.f-smoothstep(.30f,.60f,g.geology))
+         *smoothstep(.60f,.78f,g.up)*smoothstep(7.f,10.f,g.road)
+         *smoothstep(30.f,90.f,g.lava)*(1.f-smoothstep(.05f,.35f,g.drift));
+}
 
 #undef LITTER_FN
 #ifdef __cplusplus
