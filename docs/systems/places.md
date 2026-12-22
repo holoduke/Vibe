@@ -137,6 +137,31 @@ files keep their histories. Only temporary stays whose slot no longer
 matches their resident expire on load. Run `--tests=sports` for the matches,
 rosters, legacy saves and handoff, and the animation suite for the rig.
 
+### West Court turf and match sounds
+
+The sports complex sits on a raised deck. Its normal terrain exclusion keeps
+vegetation out of the courts. The near lawn pass in `plant_gpu.cpp` sends the
+sports package origin to `tuft_place.comp` when the camera is within 145 m.
+It places blades only on the two rectangles defined by `tools/sports/make_club.py`.
+The turf mesh keeps its 32 roots. `tuft_cd.glsl` cuts the stems to a few
+centimetres, leans them in the mowing direction and clears the white lines
+in both the colour and shadow passes. The blades fade by 22 m. The sports
+material in `gse_kit.glsl` carries the alternating nap and wear around each
+spot and goal at distance and when GPU turf is disabled.
+
+The 58 mono 48 kHz WAVs in `assets/sounds/football` were generated with
+Higgsfield. Files 00–31 cover shots, passes, dribbles, traps, turf bounces,
+gloves, nets and running studs. Files 32–41 cover group reactions and
+touchline ambience. Files 42–57 are player calls and exertion.
+
+`football_audio.h` reads the same action phase and ball position as the
+renderer. It emits one kick per contact, regardless of how many players
+report the ball. Both pitches share a pause between calls and a 14-second
+wait before repeating a line. Each field has its own ambience source while
+players are active. Run `--tests=sports` for the bank and both simulated
+matches. Use `VIBE_LOG_WORLD_SOUND=0.25` beside the centre circle to
+inspect the sources during play.
+
 ## Gannet Rock
 
 The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Enter from the west

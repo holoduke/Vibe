@@ -74,6 +74,41 @@ float tuft_ground(vec2 xz) {
 vec3 tuft_cd(vec3 p, inout vec3 n, vec3 base, float size, float yaw, float sway01, float blade_id, float dist,
              bool lean, bool lawn, out bool kill) {
     kill = false;
+    // Both the colour and shadow passes use the same short blades. The
+    // clump keeps its footprint, only the stem above each root is cut.
+    if (inRotTint.w>=4.0 && lawn) {
+        bool small = inRotTint.w>=5.;
+        float angle = 2.39996323*blade_id;
+        vec2 pivot = vec2(cos(angle),sin(angle))*(.22*sqrt((blade_id+.5)/32.));
+        float c=cos(yaw), s=sin(yaw);
+        mat2 turn=mat2(c,s,-s,c);
+        // Spread the same 32 roots across neighbouring passes of the mower
+        // so patches interlock without adding another layer of geometry.
+        vec2 root=(turn*pivot)*(1.47*size);
+        vec2 q=inRotTint.yz+(small ? vec2(-root.y,root.x) : root);
+        vec2 bounds=small ? vec2(13.5,26.) : vec2(30.,48.);
+        vec2 edge=bounds-abs(q);
+        // Let the white paint show through. These dimensions follow the
+        // mesh, including the penalty arcs and the radius at every corner.
+        float r=small?4.:9.15, penalty=small?6.:11., box=small?8.:16.5;
+        float line=min(min(edge.x,edge.y),min(abs(q.y),abs(length(q)-r)));
+        float spot=length(vec2(q.x,edge.y-penalty));
+        line=min(line,min(spot-.11,abs(length(edge)-.89)));
+        if (edge.y>box) line=min(line,abs(spot-r));
+        vec2 area=vec2(abs(q.x)-(small?8.5:20.16),edge.y-box);
+        line=min(line,abs(max(area.x,area.y)));
+        if (!small) line=min(line,abs(max(abs(q.x)-9.16,edge.y-5.5)));
+        if (line<.052) { kill=true; return base; }
+        float trim=smoothstep(.052,.09,line)*(1.-smoothstep(14.,22.,dist));
+        float stripe=mod(floor((q.y+bounds.y)*(small?12./52.:1./6.)),2.)*2.-1.;
+        vec2 lay=small?vec2(stripe,0):vec2(0,stripe);
+        float flutter=sin(dot(base.xz,vec2(1.7,1.3))+pc.grass_params.z*2.7+angle)*.002;
+        vec2 tip=turn*(p.xz-pivot)*.40*size+lay*(.010+flutter)*sway01;
+        n.xz=turn*n.xz;
+        n=normalize(n+vec3(0,1.15,0));
+        vec2 xz=base.xz+root+tip;
+        return vec3(xz.x,base.y-.003+(p.y+.06)*.107*size*trim,xz.y);
+    }
     float t  = pc.grass_params.z;
     float H0 = max(pc.tex_params.x, 0.05);
     float H  = max(H0 * size, 0.01);

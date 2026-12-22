@@ -2,10 +2,12 @@
 #include "npc/npc.h"
 #include "npc/sports.h"
 #include "npc/football.h"
+#include "engine/football_audio.h"
 #include "npc/town.h"
 #include "npc/station_fleet.h"
 #include "server/views.h"
 #include <cstring>
+#include <fstream>
 
 namespace {
 namespace sp=vibe::npc::sports;
@@ -161,6 +163,84 @@ TEST_CASE("Adding West Court teams preserves older town histories and compatible
     CHECK(after.history[1306].meetings==3);
     CHECK_FALSE(after.continuity.stays.contains(26));
     CHECK(after.continuity.stays.contains(27));
+}
+
+TEST_CASE("Both matches share a complete football sound bank and leave gaps between calls", "[sports][football]") {
+    namespace fa=vibe::football_audio;
+    fa::Pitch pitch;
+    int total=0;
+    for (int i=0;i<fa::Count;++i) {
+        const auto group=fa::clips[i];
+        REQUIRE(group.first==total);
+        for (int k=0;k<group.count;++k,++total) {
+            CAPTURE(total);
+            std::ifstream wav(std::string(VIBE_SOURCE_DIR "/assets/sounds/football/")+
+                (total<10?"0":"")+std::to_string(total)+".wav",std::ios::binary);
+            char header[12]{};
+            REQUIRE(wav.read(header,sizeof(header)).good());
+            CHECK(std::memcmp(header,"RIFF",4)==0);
+            CHECK(std::memcmp(header+8,"WAVE",4)==0);
+        }
+    }
+    CHECK(total==fa::files);
+    CHECK(total>=50);
+    fa::Calls calls;
+    int a=pitch.pick(fa::Praise,true);
+    int b=pitch.pick(fa::Warn,false);
+    CHECK(calls.accept(a));
+    CHECK_FALSE(calls.accept(b));
+    calls.advance(2.f);
+    CHECK_FALSE(calls.accept(a));
+    CHECK(calls.accept(b));
+    calls.advance(13.f);
+    CHECK(calls.accept(a));
+}
+
+TEST_CASE("West Court sounds use one ball per pitch and follow live player contacts", "[sports][football]") {
+    namespace fa=vibe::football_audio;
+    namespace fb=vibe::npc::football;
+    auto male=[](const auto&){ return false; };
+    for (bool small:{false,true}) {
+        const auto field=small?fb::training:fb::pitch;
+        const glm::vec3 centre(1562,66.216f,small?4151.5f:4084.f);
+        fb::Match match(0,field,centre,1771);
+        std::vector<npc::View> views(match.side*2);
+        fa::Pitch sounds;
+        int events[fa::Count]{};
+        auto hear=[&](fa::Event e) {
+            ++events[e.cue];
+            const auto group=fa::clips[e.cue];
+            CHECK(e.file>=group.first);
+            CHECK(e.file<group.first+group.count);
+            CHECK(glm::distance(centre,e.at)<65.f);
+        };
+        for (int step=0;step<3600;++step) {
+            match.step(1.f/60); match.step(1.f/60);
+            for (int i=0;i<2*match.side;++i) {
+                const auto& p=match.players[i];
+                auto& v=views[i]; v.id=uint16_t(i); v.kind=npc::Kind::Person;
+                v.pos=match.world(p.pos); v.aim=match.world(match.ball,match.height);
+                v.speed=glm::length(p.vel); v.act_t=p.cue(); v.style=field;
+                v.seat=uint8_t(i/match.side+(i%match.side==0?2:0));
+            }
+            sounds.tick(1.f/30,centre,centre,small,views,male,hear);
+        }
+        CAPTURE(small,match.passes,match.shots,events[fa::Pass],events[fa::Shot]);
+        CHECK(events[fa::Pass]>0);
+        CHECK(events[fa::Pass]<=match.passes+1);
+        CHECK(events[fa::Shot]>0);
+        CHECK(events[fa::Shot]<=match.shots+1);
+        CHECK(events[fa::Touch]>0);
+        CHECK(events[fa::Goal]==match.goals[0]+match.goals[1]);
+        CHECK(events[fa::Bed]>=11);
+        CHECK(events[fa::Offer]+events[fa::Warn]+events[fa::Praise]>10);
+        auto silent=[](fa::Event){ FAIL("absent or out-of-range match made sound"); };
+        sounds.tick(.1f,centre+glm::vec3(200,0,0),centre,small,views,male,silent);
+        sounds.tick(.1f,centre,centre,!small,views,male,silent);
+        for(auto& v:views) v.act_t=float(fb::Move::Rest);
+        sounds.tick(.1f,centre,centre,small,views,male,silent);
+        CHECK_FALSE(sounds.awake);
+    }
 }
 
 TEST_CASE("West Court football teams build attacks, win possession and finish", "[sports][football]") {

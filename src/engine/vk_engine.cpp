@@ -263,7 +263,10 @@ void VulkanEngine::init(const RunOptions& opts) {
         audio_->load_clip(ClipID(int(ClipID::NpcPoliceFirst) + i),
                           "assets/sounds/npc_reports/" + std::to_string(i) + ".wav");
     audio_->load_clip(ClipID::Impact, "assets/sounds/impact.ogg");
-    static_assert(int(ClipID::Count) - int(ClipID::ReactionFirst) == reactions::files);
+    static_assert(int(ClipID::FootballFirst) - int(ClipID::ReactionFirst) == reactions::files);
+    for (int i=0;i<int(ClipID::Count)-int(ClipID::FootballFirst);++i)
+        audio_->load_clip(ClipID(int(ClipID::FootballFirst)+i),
+                          std::string("assets/sounds/football/")+(i<10 ? "0":"")+std::to_string(i)+".wav");
     for (int i = 0; i < reactions::files; ++i)
         audio_->load_clip(ClipID(int(ClipID::ReactionFirst) + i),
                           std::string("assets/sounds/reactions/") + (i < 10 ? "0" : "") + std::to_string(i) + ".wav");

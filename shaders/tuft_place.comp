@@ -982,6 +982,36 @@ void main() {
     for (int p = 0; p < 6; ++p)
         if (grass_column_outside(pc.planes[p], xz, pc.cam.y, rr, 0.0)) return;
 
+    // West Court is a built deck above the landscape. Reuse the near
+    // lawn's jittered cells and draw budget only within the two touchlines.
+    if (P_CAP.w == 1.0 && P_FAR.z < 0.0) {
+        vec2 club = xz - P_FAR.xw;
+        bool training = club.y > 38.0;
+        vec2 field = training ? vec2(55.5-club.y,club.x+44.) : club+vec2(44.,12.);
+        vec2 bounds = training ? vec2(13.5,26) : vec2(30,48);
+        if (all(lessThan(abs(field),bounds))) {
+            float dist = length(vec2(d2,pc.cam.y-P_FAR.y));
+            if (dist > 22. || P_FADE2.z > .65) return;
+            float wear = (1.-smoothstep(1.,6.,abs(field.x))) *
+                         (1.-smoothstep(1.,6.,bounds.y-abs(field.y)));
+            float keep = (1.-smoothstep(11.,22.,dist)) * (1.-.72*wear);
+            if (hsh > keep) return;
+            float variation = cl_hash01(cell_id,0x51000000u+candidate,kind_k);
+            float lane = floor((field.y+bounds.y)*(training ? 12./52. : 1./6.));
+            float tone = .18+.42*variation+.19*mod(lane,2.)-.12*wear;
+            uint lod = dist < 6. ? 0u : (dist < 12. ? 1u : 2u);
+            uint b = (uint(P_CAP.y)*3u+lod)*5u;
+            uint slot = atomicAdd(cmd[b+1u],1u);
+            if (slot>=uint(P_CAP.z)) { atomicAdd(cmd[b+1u],0xFFFFFFFFu); return; }
+            Inst grass;
+            grass.pos_scale = vec4(xz.x,P_FAR.y,xz.y,-mix(.78,1.08,variation));
+            // Blue 4/5 selects short turf, yz carry the pitch coordinates.
+            grass.rot_tint = vec4(6.28318*cl_hash01(cell_id,0x52000000u+candidate,kind_k),
+                                  field,(training ? 5. : 4.)+tone);
+            packed[cmd[b+4u]+slot]=grass;
+            return;
+        }
+    }
     // ---- 3. The ground ----
     float fieldw = 1.0;
     // THE HEATH (heath_region.glsl): reject candidates outside authored and wild stands before sampling terrain.
