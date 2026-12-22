@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Recording under load](systems/rendering.md#recording-under-load) covers sound timing, frame order and slow saves on exit. [Build logs](systems/build-and-release.md#build-logs) explains where to find compiler diagnostics.
+
 - 2026-12-22. [Mountain rock transitions](systems/terrain.md#mountain-rock-transitions) covers screen-space mesh blending, prefetch and distant ground colour.
 
 - 2026-12-22. [Tennis sound](systems/places.md#tennis-sound) follows the ball and shoes on all three West Court practice courts.

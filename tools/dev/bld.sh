@@ -56,8 +56,10 @@ trap 'rmdir "$L" 2>/dev/null' EXIT
 export VIBE_BUILD_LOCK_HELD=1      # (build.ps1 takes this same lock when it is called on its own)
 [ $waited -gt 0 ] && echo "(waited $waited s for another build of $dir)"
 if [ $clean = 1 ]; then rm -rf "$dir"; echo "deleted $dir"; [ $tests = 0 ] && [ $all = 0 ] && exit 0; fi
-log="$TEMP/vibe_build_$$.txt"
-mark="$TEMP/vibe_mark_$$"; : > "$mark"
+# This build's lock also serializes its diagnostics. Keep the latest full
+# compiler output alongside the test logs, even if a build is interrupted.
+log="build/trshot/$dir.last-build.log"
+mark="build/trshot/.$dir.build-start"; : > "$mark" || exit 1
 out=""
 # The game copy that runs from THIS folder (only that one: another folder's exe is not in the way).
 # let a test run that is under way finish (up to 5 minutes) instead of killing it: no new one can
@@ -93,7 +95,7 @@ for i in 1 2 3 4 5 6; do
   if echo "$out" | grep -q "LNK1104\|Permission denied\|C1041\|C1083.*pdb"; then ping -n 10 127.0.0.1 > /dev/null; continue; fi
   [ -n "$out" ] && echo "$out"
   if [ "$build_rc" != 0 ] && [ -z "$out" ]; then tr -d '\0' < "$log" | tail -10; out="exit $build_rc"; fi
-  if [ -n "$out" ]; then echo "BUILD FAILED (try $i) - errors above"; rm -f "$mark"; exit 1; fi
+  if [ -n "$out" ]; then echo "BUILD FAILED (try $i) - full output in $log"; rm -f "$mark"; exit 1; fi
   # Ninja scans dependencies once per pass. A header edited during compilation can
   # leave an early object reading a different struct layout from a later one.
   # The lock was touched just before this pass. Keep it until the inputs settle.
@@ -156,4 +158,4 @@ for i in 1 2 3 4 5 6; do
   fi
   exit 0
 done
-echo "$out"; echo "BUILD GAVE UP (locked files)"; rm -f "$mark"; exit 1
+echo "$out"; echo "BUILD GAVE UP (locked files) - full output in $log"; rm -f "$mark"; exit 1

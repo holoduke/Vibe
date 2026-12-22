@@ -13,6 +13,8 @@ CMakeUserPresets.json
 vibe.log
 vibe_pipeline.cache
 vibe_settings.cfg
+# Locally recorded gameplay (F6), including a second take in the same second.
+/videos/vibe_????-??-??_??-??-??*.mp4
 
 # crash dump / temp logs
 *.dmp
