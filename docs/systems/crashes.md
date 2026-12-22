@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Braking after a crash
+
+When a wheel tears away with a collapsed suspension joint, the [vehicle solver](../../src/engine/cage_car.cpp)
+records a broken drive shaft and brake hose in the wheel history. Losing a rim alone leaves those connections intact.
+The leaking hose reduces pressure at the diagonally opposite brake as the fluid drains. The rear handbrake
+still works on attached wheels. Holding the front brakes for a burnout also depends on the surviving hydraulics.
+
+With ABS and stability control enabled, a left-to-right difference in brake pressure, damage or heat makes
+stability control react earlier to rotation beyond the driver's steering input. Tyre grip limits the correction.
+The `brakedamage` tests compare stops with both circuits working, a fresh leak and either diagonal empty.
+They also check that the leak survives a driver change.
+
 ## Vehicle impacts on structures
 
 [Roadside impacts](../../src/engine/vk_engine/places/roadside_break.cpp)

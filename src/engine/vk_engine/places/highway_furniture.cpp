@@ -20,7 +20,7 @@
 #include "engine/terrain.h"
 #include "engine/globe.h"
 #include "engine/road_signs.h"
-#include "engine/volcano.h"
+#include "engine/road_post.h"
 #include "engine/vk_engine/sign_kit.h"
 #include "engine/world_places.h"
 #include "engine/prop_break.h"
@@ -405,21 +405,30 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
     const auto& sites = places::home();
     const int posts = sites.layer("road_posts");
     auto ground_sign = [&](const road_signs::Sign& s, SignRec& q) {
-        if (sites.blocked(posts, s.foot.x, s.foot.z, 1.f)) return false;
         q.L = sign_kit::layout(s);
-        const glm::vec3 right(s.face.y, 0.0f, -s.face.x);
+        const glm::vec2 right(s.face.y,-s.face.x);
+        const float spread = q.L.posts == 2 ? q.L.post_x[1] : 0.f;
+        // Keep the edge of the panel and the full car collision box off the paving.
+        const float half = std::max(roadside::kCarPostHalf, q.L.w*.5f-spread);
+        const auto centre = road_post::site({s.foot.x,s.foot.z},right*float(s.side),half,spread);
+        if (!centre || sites.blocked(posts,centre->x,centre->y,1.f)) return false;
         float g[2]; float gmax = -1e9f, gmin = 1e9f;
-        for (int i = 0; i < q.L.posts; ++i) { const glm::vec3 p = s.foot + right * q.L.post_x[i]; g[i] = drawn(p.x, p.z); gmax = std::max(gmax, g[i]); gmin = std::min(gmin, g[i]); }
+        for (int i = 0; i < q.L.posts; ++i) {
+            const auto p = *centre + right*q.L.post_x[i];
+            g[i] = drawn(p.x,p.y);
+            gmax = std::max(gmax,g[i]);
+            gmin = std::min(gmin,g[i]);
+        }
         // (the board is measured from the road's surface beside it; on a bank up to a metre high it stands on the bank;
         //  where the ground is a wall or a drop there, no sign)
         float base = s.road >= 0 ? s.foot.y - 0.2f : gmax;
         if (gmax > base + 1.0f || gmin < base - 3.5f || gmin < wl + 0.2f) return false;
         base = std::max(base, gmax);
-        q.o = glm::vec3(s.foot.x, base, s.foot.z);
+        q.o = glm::vec3(centre->x, base, centre->y);
         for (int i = 0; i < q.L.posts; ++i) q.ground[i] = base - g[i];
         return true;
     };
-    in.supports_board = [&](const road_signs::Sign& s) {
+    in.supports_sign = [&](const road_signs::Sign& s) {
         SignRec trial;
         return ground_sign(s, trial);
     };
@@ -437,11 +446,30 @@ void signs_make(float wl, const std::function<float(float, float)>& drawn) {
         SignRec q;
         if (!ground_sign(s,q)) {
             ++in_ground;
-            if (verbose) log::infof("[signs] left out on steep or wet ground: %s at (%.0f, %.0f)", road_signs::kind_name(s.kind), double(s.foot.x), double(s.foot.z));
+            if (verbose) log::infof("[signs] no clear ground: %s at (%.0f, %.0f)", road_signs::kind_name(s.kind), double(s.foot.x), double(s.foot.z));
             continue;
         }
+        s.foot.x=q.o.x;
+        s.foot.z=q.o.z;
         q.s = std::move(s);
         g_rs.push_back(std::move(q));
+    }
+    if (verbose) {
+        size_t tested=0, blocked=0;
+        auto inspect=[&](glm::vec3 p,float half) {
+            ++tested;
+            if (road_post::clear({p.x,p.z},half)) return;
+            ++blocked;
+            log::warnf("[signs] post on paving at (%.2f, %.2f)",p.x,p.z);
+        };
+        for (const SignRec& q : g_rs) {
+            const glm::vec3 right(q.s.face.y,0.f,-q.s.face.x);
+            for (int i=0;i<q.L.posts;++i) inspect(q.o + right*q.L.post_x[i],roadside::kCarPostHalf);
+        }
+        for (const auto& sg : g_signs) inspect(sg.base,roadside::kCarPostHalf);
+        for (size_t i=0;i<g_lamp.size();++i)
+            if (g_lamp[i]) inspect(g_st[i].p-g_st[i].sea*kLampSide,roadside::kCarLampHalf);
+        log::infof("[signs] %zu posts tested, %zu on paving",tested,blocked);
     }
     for (size_t i = 0; i < g_rs.size(); ++i) {
         const int cx = int(std::floor(g_rs[i].o.x / kSignCell)), cz = int(std::floor(g_rs[i].o.z / kSignCell));

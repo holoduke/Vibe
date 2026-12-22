@@ -2832,6 +2832,10 @@ void Car::substep(float h, int index) {
         // contact patch a full sidewall height in a single substep.
         auto& corner=corner_[wi];
         corner.unload(h);
+        // A wheel torn away with a folded upright takes the hose and
+        // shaft with it. Losing a rim alone can leave both intact.
+        if (off_[wi] && std::max(corner.lower,corner.upper)>.76f)
+            corner.failures|=WheelHistory::hose|WheelHistory::shaft;
         corner.hydraulics(h,brake_);
         hub_[wi].step(h,d.suspension_rest-wheel_[wi].len,d.wheel_pos[wi].x<0 ? -1.f:1.f,
                       d.wheel_radius,d.wheel_mass,corner);
@@ -2957,28 +2961,38 @@ void Car::substep(float h, int index) {
     const float normalShare=std::max(transfer,settling);
     static const bool no_abs = std::getenv("VIBE_CAR_ABS") != nullptr && std::getenv("VIBE_CAR_ABS")[0] == '0';
     const bool abs_on=P_.abs>0 && !no_abs && (!tune_.active || tune_.abs_level>0) && brake_>.01f && !burnout_;
-    // On split grip the stronger brake can yaw the car before either
-    // wheel locks. Ease pressure only on the side driving that rotation.
-    // Account for the driver's turn and reverse travel.
-    float brake_yaw=0,split_braking=0;
-    if (abs_on && hand_<.01f && d.stability>0 && std::abs(v_fwd)>4.f && tyre::stability_on() &&
-        (std::abs(surf_grip_[0]-surf_grip_[1])>.1f || std::abs(surf_grip_[2]-surf_grip_[3])>.1f)) {
-        const float base=std::max(.8f,std::abs(d.wheel_pos[2].z-d.wheel_pos[0].z));
-        const float error=glm::dot(w_,up)-steer_*v_fwd/base;
-        brake_yaw=v_fwd>0 ? error:-error;
-        const float split=std::max(std::abs(surf_grip_[0]-surf_grip_[1]),std::abs(surf_grip_[2]-surf_grip_[3]));
-        split_braking=glm::smoothstep(.1f,.45f,split)*glm::smoothstep(4.f,10.f,std::abs(v_fwd))*
-            glm::smoothstep(.1f,.6f,brake_);
-    }
-    for (int wi = 0; wi < 4; ++wi) {
-        Wheel& W = wheel_[wi];
-        W.contact = on[wi]; W.len = len[wi]; W.load = F[wi];
+    // Apply this step's impacts before sampling the two diagonal circuits.
+    for (int wi=0;wi<4;++wi) {
         if (pinchWork[wi]>0) {
             const auto normal=glm::normalize(gn_[wi]-edge[wi].slope*kerb_[wi].toward);
             corner_[wi].strike(glm::transpose(R_)*normal,pinchWork[wi],pinchSpeed[wi],load0_[wi],d.wheel_radius);
         }
         if (stop_stroke[wi]>0)
             corner_[wi].bottom_out(stop_stroke[wi]*F[wi],load0_[wi],d.suspension_travel_up,d.wheel_radius);
+    }
+    float service[4];
+    for (int i=0;i<4;++i) {
+        const auto& c=corner_[i];
+        service[i]=off_[i] ? 0.f:(1.f-c.brake)*std::min(c.fluid,corner_[3-i].fluid)*c.brake_factor();
+    }
+    // A ruptured hose or a hot, damaged brake can pull just like split
+    // road grip. Account for the driver's turn and reverse travel.
+    float brake_yaw=0,split_braking=0,brake_fault=0;
+    if (abs_on && hand_<.01f && d.stability>0 && std::abs(v_fwd)>4.f && tyre::stability_on()) {
+        const float road=std::max(std::abs(surf_grip_[0]-surf_grip_[1]),std::abs(surf_grip_[2]-surf_grip_[3]));
+        const float hardware=std::max(std::abs(service[0]-service[1]),std::abs(service[2]-service[3]));
+        const float active=glm::smoothstep(4.f,10.f,std::abs(v_fwd))*glm::smoothstep(.1f,.6f,brake_);
+        brake_fault=glm::smoothstep(.1f,.45f,hardware)*active;
+        split_braking=glm::smoothstep(.1f,.45f,road)*active;
+    }
+    if (split_braking>0.f) {
+        const float base=std::max(.8f,std::abs(d.wheel_pos[2].z-d.wheel_pos[0].z));
+        const float error=glm::dot(w_,up)-steer_*v_fwd/base;
+        brake_yaw=v_fwd>0 ? error:-error;
+    }
+    for (int wi = 0; wi < 4; ++wi) {
+        Wheel& W = wheel_[wi];
+        W.contact = on[wi]; W.len = len[wi]; W.load = F[wi];
         const float radius=rolling_radius(wi)-rim[wi].loss;
         // the wheel's spin: the drive, the brakes
         // (THE FLYWHEEL: through the clutch the engine's inertia is on the driven wheels, by the square of the
@@ -3005,7 +3019,6 @@ void Car::substep(float h, int index) {
         // normal reaction here. A loaded wheel has to climb out of
         // its dent. The brakes can hold it against that torque.
         wspin_[wi] += (drive_[wi]+F[wi]*rim[wi].arm) / Iw * h;
-        const float circuit=std::min(corner_[wi].fluid,corner_[3-wi].fluid);
         const float full_brake=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear);
         const float request=full_brake*brake_;
         const int opposite=wi^1;
@@ -3017,13 +3030,13 @@ void Car::substep(float h, int index) {
             const float balanced=mu_*glm::mix(surf_grip_[opposite],surf_grip_[wi],.45f)*F[wi]*radius;
             abs_[wi]=std::min(abs_[wi],glm::mix(1.f,std::clamp(balanced/request,.05f,1.f),relief));
         }
-        const float pressure=abs_[wi]*(1.f-corner_[wi].brake)*circuit;
-        const float fade=corner_[wi].brake_factor();
+        const float pressure=abs_[wi]*service[wi];
         float tb=request*pressure;
-        if (burnout_) tb = wi < 2 ? d.brake_torque : 0.0f;
-        tb*=fade;
-        if (wi >= 2) tb += (old_hand ? d.handbrake_torque : std::min(d.handbrake_torque, hand_max_)) * hand_;
-        tb+=corner_[wi].bind_torque(load0_[wi],radius);
+        if (burnout_) tb = wi < 2 ? d.brake_torque*service[wi] : 0.0f;
+        if (!off_[wi]) {
+            if (wi >= 2) tb += (old_hand ? d.handbrake_torque : std::min(d.handbrake_torque, hand_max_)) * hand_;
+            tb+=corner_[wi].bind_torque(load0_[wi],radius);
+        }
         const float brakes=tb,spin_before=wspin_[wi];
         auto& corner=corner_[wi];
         const float arch=std::max(rub_[wi],fit_[wi].arch_rub);
@@ -3167,7 +3180,7 @@ void Car::substep(float h, int index) {
                 // A locked wheel cannot accept another brake command.
                 // Keep the driver's demand and ABS pressure reduction.
                 const float rolling=wspin_[wi]*radius;
-                const float spare=(full_brake-request)*pressure*fade/radius;
+                const float spare=(full_brake-request)*pressure/radius;
                 yaw_brake[wi]={vl>0.f ? -fl:fl,rr,spare*glm::smoothstep(.5f,.85f,rolling/vl),
                                std::min(std::abs(rolling),std::abs(vl))};
             }
@@ -3365,10 +3378,11 @@ void Car::substep(float h, int index) {
             st.linear=5.f;
             st.cap=5.f;
         }
-        // Use the remaining lateral grip before a brake pull turns
-        // into a spin. The same combined-slip limit still applies.
-        st.band=glm::mix(st.band,.04f,split_braking);
-        st.linear=glm::mix(st.linear,12.f,split_braking);
+        // A failed circuit pulls for the whole stop. Intervene earlier
+        // using the remaining lateral grip, still limited by combined slip.
+        const float imbalance=std::max(split_braking,brake_fault);
+        st.band=glm::mix(st.band,.04f,imbalance)-.028f*brake_fault;
+        st.linear=glm::mix(st.linear,12.f,imbalance)+8.f*brake_fault;
         const float yaw = glm::dot(w_, up);
         stab_now_ = tyre::stability_yaw(st, v_rear, v_front, yaw, glm::length(v_cm_), thr, support);
         if (stab_now_ != 0.0f) {

@@ -21,6 +21,12 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Foliage visibility and wind](systems/forest-micromaps.md#enhanced-shrub-rendering) covers shared shrub draw storage and how moving shadows compete for slots.
 
 - 2026-12-22. [The Vibe Tower lobby](systems/places.md#vibe-tower-lobby) has finishes and furniture of its own (`tools/tower/lobby_room.py`) and five texture slots, 67 to 71.
+- 2026-12-22. [Braking after a crash](systems/crashes.md#braking-after-a-crash) covers torn hoses, diagonal brake loss and steering during an emergency stop.
+
+- 2026-12-22. [Distance boards](systems/roads.md#distance-boards) space out route information for each direction of travel and keep turn arrows at closely spaced exits.
+
+- 2026-12-22. [Road sign supports](systems/roads.md#road-sign-supports) keep both posts of a wide board clear of the pavement, including slip lanes and Bruna Pass.
+
 - 2026-12-22. [Signal placement](systems/roads.md#signal-placement) checks traffic lights and pedestrian posts against the road surface and slip lanes before adding their models and collision boxes.
 
 - 2026-12-22. [Gunfire and vehicle fires](systems/places.md#gunfire-and-vehicle-fires) separate local damage, engine failure and ignition. Continued gunfire leaves the fire timer intact.

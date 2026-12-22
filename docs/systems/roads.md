@@ -24,6 +24,34 @@ At setup, [signal_plan.h](../../src/engine/signal_plan.h) checks each base and s
 
 The `signals` tests check all 29 sites before automatic correction and reproduce the old west post blocking the exit lane.
 
+### Distance boards
+
+The [sign planner](../../src/engine/road_signs.h) leaves at least 120 m
+between advance and confirmation boards for the same traffic. It measures
+along the road, including the closing segment of a loop. A tight bend or
+a nearby parallel road therefore does not hide a useful sign.
+
+Confirmation boards drop destinations already covered within 250 m by an
+advance board or turn sign, or within 300 m by another confirmation board.
+The planner compares names across all rows and skips empty boards.
+At closely spaced exits it keeps the name and arrow at each turn and
+checks the supports again before using the smaller panel.
+
+### Road sign supports
+
+The centre of a direction board can be on the verge while one of its posts
+stands on the asphalt. During setup, [road_post.h](../../src/engine/road_post.h)
+checks each support against the highway paving and the separate Bruna Pass
+survey. The check allows for the car collision box and the panel overhang.
+The board can move up to 3 m towards its own verge in 25 cm steps. Both
+posts then take their ground heights from the new location.
+
+If a site has no usable ground, the sign planner tries the next permitted
+position along the road. This also applies to single posts such as speed
+limits. Fixed signs retain their authored station. Use `VIBE_LOG_SIGNS=1`
+to check the final positions of signposts, junction stop signs and street
+lamps. The log lists coordinates for any post that still touches paving.
+
 ## Highway wear and dirt tracks
 
 The highway and bridge deck share `rm_hw_asphalt` in [road_field.glsl](../../shaders/road_field.glsl).
