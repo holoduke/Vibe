@@ -23,6 +23,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -42,6 +43,10 @@ constexpr int kHairRow = 128;       // the hair's: 128 .. 151
 constexpr int kRows = 152;          // rows a character with sway has (vk_engine.h kSkinBones)
 constexpr float kStepMax = 1.0f / 90.0f;   // the longest sub-step, seconds
 constexpr int   kStepsMax = 6;      // sub-steps a frame at most (a frame longer than 67 ms is simulated as 67 ms)
+constexpr int   kStepsFar = 2;      // beyond kFarDetail
+constexpr float kFarDetail = 11.0f; // m from the eye: from here two sub-steps do (a swing of 0.8 s needs no more)
+constexpr int   kPeopleMax = 40;    // simulated at a time; more people in range than that: those posed first keep it, the rest are carried
+constexpr float kStretch = 1.04f, kFold = 0.45f;   // a tie's length, in shares of its rest length
 constexpr float kJump = 1.2f;       // the root moved further than this in a frame: put back on the targets
 
 struct Particle {
@@ -61,9 +66,22 @@ struct Chain {
     uint32_t caps = 0;              // which of the person's capsules it collides with (people_caps.h order), a bit each
 };
 
+// THE CLOTH BETWEEN TWO CHAINS (2026-12-22): neighbours the cook found to be one piece (its "ring" lines). Their joints at the
+// same depth are kept a cloth's width apart - it does not stretch, and folds only so far - and the middle of the cloth
+// between them is kept off the legs. A knee that comes forward so lifts the whole front of a skirt; before, each chain
+// swung alone and the thigh came out between two of them. A wrap's opening has no ring and falls open.
+struct Tie {
+    int   a = 0, b = 0;             // the two particles
+    float rest = 0.0f;              // their distance in the rest pose, model units
+    float depth = 1.0f;             // their place along the chains, 0 the root .. 1 the hem
+    int   chain = 0;                // whose radius, limit and capsules count
+};
+
 struct Def {
     std::vector<Particle> p;
     std::vector<Chain> c;
+    std::vector<Tie> ties;
+    std::vector<float> tie_clear;   // per tie x people_caps::kCaps: `clear` for the middle of the cloth between
     std::vector<float> clear;       // per particle x people_caps::kCaps: how near the capsule's axis it may come, as a share of
                                     // (capsule radius x kCapGrow + its own) - under 1 where the rest pose already has it nearer
     bool empty() const { return c.empty(); }
@@ -76,20 +94,42 @@ constexpr float kCapGrow = 1.12f;   // the light's capsules lie inside the skin:
 bool parse(std::string_view text, float scale, Def& out, std::string* why = nullptr);
 // Two sets as one (a body's and its hair's: their rows do not meet).
 void append(Def& to, const Def& more);
-// With the capsules of the REST pose: fills Def::clear (a hem that lies on the thigh at rest is not thrown off it).
+// Files made before the ring lines: a full skirt (nine and more alike chains round the hips) is one cloth all the way round.
+void close_old_skirts(Def& d);
+// With the capsules of the REST pose: fills Def::clear and tie_clear (a hem that lies on the thigh at rest is not thrown off it).
 void fit_clearance(Def& d, const people_caps::Capsule* rest_caps);
 
 struct Env {
     glm::vec3 wind{ 0.0f };         // the air's velocity, m / s (world)
     float time = 0.0f;              // for the gusts
     float gravity = 9.81f;
+    int   steps_max = kStepsMax;
+    float phase = 0.0f;             // the gusts' phase at the space's origin (gust_phase of the anchor: they do not jump when it moves)
 };
+
+// WHERE THE NUMBERS ARE SMALL (2026-12-22): a float holds a millimetre at 8 km from the world's middle and four at 40 km; a
+// speed is a difference of two places times 90 a second, so cloth out there would tremble. The state is therefore kept
+// against an anchor near the person: whole multiples of kAnchor, moved (and the state with it) when he has walked on.
+constexpr float kAnchor = 16.0f;
+constexpr glm::vec3 kGustDir{ 0.9f, 0.0f, 0.7f };      // radians a metre
+inline float gust_phase(glm::vec3 origin) {
+    return float(std::fmod(double(origin.x) * double(kGustDir.x) + double(origin.z) * double(kGustDir.z), 6.283185307179586));
+}
+inline glm::vec3 anchor_at(glm::vec3 p) { return glm::round(p / kAnchor) * kAnchor; }
 
 struct State {
     std::vector<glm::vec3> x, v;    // the particles, world
     std::vector<glm::vec3> target;  // last frame's targets, world (the sub-steps go from them to this frame's)
     float blend = 0.0f;             // 0 on the targets .. 1 simulated (eased in after a reset and when someone comes near)
     bool  live = false;             // has a state to go on from
+    glm::vec3 anchor{ 0.0f };       // what x and target are measured from (the caller's: step() works in whatever space it is given)
+    void rebase(glm::vec3 to) {
+        const glm::vec3 d = anchor - to;
+        if (d == glm::vec3(0.0f)) return;
+        for (glm::vec3& q : x) q += d;
+        for (glm::vec3& q : target) q += d;
+        anchor = to;
+    }
 };
 
 // One row (3 vec4) applied to a point / its turn.

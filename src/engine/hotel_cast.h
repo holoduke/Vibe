@@ -10,9 +10,12 @@ namespace vibe::hotel_cast {
 constexpr int first = npc::kMaxViews + 160;
 constexpr int lounge = first + 4;
 constexpr int lobby = lounge + 16;
-constexpr int limit = lobby + 12;
+constexpr int terrace = lobby + 12;   // guests before the doors
+constexpr int limit = terrace + 8;
 constexpr bool member(int i) { return i >= first && i < limit; }
 constexpr bool guard(int i) { return i == first || i == first+1; }
+// Somebody who stays or dines here (not the door team): dressed by the "hotel" rows of assets/people_mh/wear.txt.
+constexpr bool guest(int i) { return i >= lounge && i < limit; }
 constexpr bool target(int i) { return (i >= 0 && i < npc::kMaxViews) || member(i); }
 // A virtual driver previously shared its ID with a pedestrian in a busy world.
 constexpr uint32_t driverBase = 1u << 16;

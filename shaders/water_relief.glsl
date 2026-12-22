@@ -124,7 +124,9 @@ float wr_relief(vec2 p, WcAt A, bool with_solver) {
     // over ~4 m), lower toward the banks. CPU twin water_fx.cpp stream_relief, the same.
     h += 0.22 * A.foot * (1.0 - 0.5 * smoothstep(0.4, 0.9, abs(A.fy) / max(A.hw, 0.1)));
 #ifdef WS_TEX
-    if (with_solver) h += clamp(ws_dh(p), -0.15, 0.3);
+    // (2026-12-22: in the boil at a step's foot the solver's cells jump up and down by turns: a row of spikes 25 cm high in
+    //  front of the foam. There its height counts for little - the boil has a body of its own, water_spray.cpp)
+    if (with_solver) h += clamp(ws_dh(p), -0.15, 0.3) * (1.0 - 0.85 * smoothstep(0.02, 0.40, A.foot));
 #endif
     // none on a fall's face; toward the water's edge it fades (the bank stays the edge)
     h *= A.relief;

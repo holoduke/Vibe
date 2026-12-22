@@ -41,17 +41,18 @@ void main() {
     //  shades - water_solver.comp modes 6, 7 - so here they are only the near froth: no floor on their
     //  coverage (far off they fade into that cover instead of staying ~1 px white dots), and each is
     //  drawn out along its own motion over 1/20 s, so neighbours merge into streaks along the current.)
-    float r = 0.010 * sqrt(clamp(sin(3.14159265 - min(life, 2.0) * 1.5), 0.05, 1.0));
-    if (life > 2.0) r = 0.012 * clamp((life - 2.0) * 2.0, 0.0, 1.0);
+    float r = 0.0065 * sqrt(clamp(sin(3.14159265 - min(life, 2.0) * 1.5), 0.05, 1.0));
+    if (life > 2.0) r = 0.008 * clamp((life - 2.0) * 2.0, 0.0, 1.0);
     float rpx = dist * pc.f.x * 0.7;
     float rr = max(r, rpx);
     vec3 fw = (c - eye) / dist;
     vec3 vs = q.v.xyz - fw * dot(q.v.xyz, fw);             // (its motion across the view)
-    float sl = length(vs) * 0.05;                           // (the streak: 1/20 s of its motion)
+    // (2026-12-22: 1/60 s, a shutter's; at 1/20 the near ones were grains of rice)
+    float sl = length(vs) * 0.017;
     vec3 rt = sl > 1e-4 ? vs / max(length(vs), 1e-6) : normalize(cross(fw, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0));
     vec3 up = normalize(cross(rt, fw));
     float ra = rr + 0.5 * sl;
-    vA = clamp((r * r) / (rr * ra), 0.0, 1.0) * (1.0 - smoothstep(6.0, 14.0, dist));     // (past ~10 m the cover carries them)
+    vA = clamp((r * r) / (rr * ra), 0.0, 1.0) * (1.0 - smoothstep(6.0, 14.0, dist)) * mix(0.12, 0.7, smoothstep(0.8, 4.0, dist));     // (past ~10 m the cover carries them)
     if (vA < 0.01) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); vUv = cr; vWorld = c; return; }
     vec3 wp = c + rt * (cr.x * ra) + up * (cr.y * rr);
     vWorld = wp;

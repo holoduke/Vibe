@@ -1,0 +1,398 @@
+{
+ "name": "evening_dress",
+ "about": "(2026-12-22) An evening dress to mid calf, of heavy satin: the sundress' bodice (sundress.json) with narrower straps and a straight skirt, eased a little into the waist seam. Lengths in cm, y the height above the floor.",
+ "kind": "top",
+ "palette": "evening",
+ "fabric": {
+  "res": 1.6,
+  "mass": 0.2,
+  "tension": 50,
+  "shear": 10,
+  "bending": 0.3,
+  "frames": 70,
+  "sew_frames": 70,
+  "self": true,
+  "gap_mm": 5,
+  "thick_mm": 2.0,
+  "sew_force": 2.0,
+  "air": 2.0,
+  "friction": 6.0
+ },
+ "weight_smooth": 14,
+ "lods": [
+  6000,
+  1500,
+  400
+ ],
+ "vars": [
+  [
+   "cwq",
+   "(chest + 4) / 4"
+  ],
+  [
+   "wq",
+   "(waist + 5) / 4"
+  ],
+  [
+   "y_ws",
+   "z_waist"
+  ],
+  [
+   "y_arm",
+   "z_armpit - 2"
+  ],
+  [
+   "sx1",
+   "shoulder / 2 - 11"
+  ],
+  [
+   "sx2",
+   "shoulder / 2 - 6"
+  ],
+  [
+   "y_st",
+   "z_sh + 0.5"
+  ],
+  [
+   "y_fn",
+   "z_armpit + 4"
+  ],
+  [
+   "y_bn",
+   "z_armpit + 8"
+  ],
+  [
+   "sk",
+   "max((hip + 7) / 4, 1.12 * wq)"
+  ],
+  [
+   "y_hm",
+   "z_knee - 17"
+  ],
+  [
+   "fe",
+   "front_extra + 2 * female"
+  ],
+  [
+   "be",
+   "back_extra"
+  ],
+  [
+   "fl",
+   "5"
+  ]
+ ],
+ "panels": [
+  {
+   "name": "front",
+   "place": {
+    "plane": "front",
+    "margin": 3
+   },
+   "outline": [
+    {
+     "p": [
+      "-wq",
+      "y_ws - fe"
+     ],
+     "edge": "waist"
+    },
+    {
+     "p": [
+      "wq",
+      "y_ws - fe"
+     ],
+     "edge": "side_p"
+    },
+    {
+     "p": [
+      "cwq",
+      "y_arm - fe"
+     ],
+     "edge": "arm_p",
+     "c": [
+      "sx2 + 0.5",
+      "y_arm - fe + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "sx2",
+      "y_st"
+     ],
+     "edge": "sh_p",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "sx1",
+      "y_st"
+     ],
+     "edge": "neck_p",
+     "c": [
+      "sx1 - 0.5",
+      "y_fn - fe + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      0,
+      "y_fn - fe"
+     ],
+     "edge": "neck_m",
+     "c": [
+      "-(sx1 - 0.5)",
+      "y_fn - fe + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "-sx1",
+      "y_st"
+     ],
+     "edge": "sh_m",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-sx2",
+      "y_st"
+     ],
+     "edge": "arm_m",
+     "c": [
+      "-(sx2 + 0.5)",
+      "y_arm - fe + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-cwq",
+      "y_arm - fe"
+     ],
+     "edge": "side_m"
+    }
+   ]
+  },
+  {
+   "name": "back",
+   "place": {
+    "plane": "back",
+    "margin": 3
+   },
+   "outline": [
+    {
+     "p": [
+      "-wq",
+      "y_ws - be"
+     ],
+     "edge": "waist"
+    },
+    {
+     "p": [
+      "wq",
+      "y_ws - be"
+     ],
+     "edge": "side_p"
+    },
+    {
+     "p": [
+      "cwq",
+      "y_arm - be"
+     ],
+     "edge": "arm_p",
+     "c": [
+      "sx2 + 0.5",
+      "y_arm - be + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "sx2",
+      "y_st"
+     ],
+     "edge": "sh_p",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "sx1",
+      "y_st"
+     ],
+     "edge": "neck_p",
+     "c": [
+      "sx1 - 0.5",
+      "y_bn - be + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      0,
+      "y_bn - be"
+     ],
+     "edge": "neck_m",
+     "c": [
+      "-(sx1 - 0.5)",
+      "y_bn - be + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "-sx1",
+      "y_st"
+     ],
+     "edge": "sh_m",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-sx2",
+      "y_st"
+     ],
+     "edge": "arm_m",
+     "c": [
+      "-(sx2 + 0.5)",
+      "y_arm - be + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-cwq",
+      "y_arm - be"
+     ],
+     "edge": "side_m"
+    }
+   ]
+  },
+  {
+   "name": "skirt_f",
+   "place": {
+    "plane": "front",
+    "margin": 4
+   },
+   "outline": [
+    {
+     "p": [
+      "-(sk + fl)",
+      "y_hm - fe"
+     ],
+     "edge": "hem",
+     "hem": 2.0
+    },
+    {
+     "p": [
+      "sk + fl",
+      "y_hm - fe"
+     ],
+     "edge": "side_p"
+    },
+    {
+     "p": [
+      "sk",
+      "y_ws - fe"
+     ],
+     "edge": "top"
+    },
+    {
+     "p": [
+      "-sk",
+      "y_ws - fe"
+     ],
+     "edge": "side_m"
+    }
+   ]
+  },
+  {
+   "name": "skirt_b",
+   "place": {
+    "plane": "back",
+    "margin": 4
+   },
+   "outline": [
+    {
+     "p": [
+      "-(sk + fl)",
+      "y_hm - be"
+     ],
+     "edge": "hem",
+     "hem": 2.0
+    },
+    {
+     "p": [
+      "sk + fl",
+      "y_hm - be"
+     ],
+     "edge": "side_p"
+    },
+    {
+     "p": [
+      "sk",
+      "y_ws - be"
+     ],
+     "edge": "top"
+    },
+    {
+     "p": [
+      "-sk",
+      "y_ws - be"
+     ],
+     "edge": "side_m"
+    }
+   ]
+  }
+ ],
+ "seams": [
+  [
+   "front.side_p",
+   "back.side_m"
+  ],
+  [
+   "front.side_m",
+   "back.side_p"
+  ],
+  [
+   "front.sh_p",
+   "back.sh_m"
+  ],
+  [
+   "front.sh_m",
+   "back.sh_p"
+  ],
+  [
+   "skirt_f.top",
+   "front.waist",
+   "g"
+  ],
+  [
+   "skirt_b.top",
+   "back.waist",
+   "g"
+  ],
+  [
+   "skirt_f.side_p",
+   "skirt_b.side_m"
+  ],
+  [
+   "skirt_f.side_m",
+   "skirt_b.side_p"
+  ]
+ ],
+ "print": {
+  "kind": "linen",
+  "seed": 21,
+  "slub": 0.12,
+  "rough": 0.38,
+  "bump": 0.04
+ }
+}

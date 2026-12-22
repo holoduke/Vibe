@@ -14,6 +14,10 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Small steps in the stream](systems/water-and-vegetation.md#small-steps-in-the-stream-chutes-and-wet-banks-2026-12-22): falling sheets on low steps, calm lips, chutes, wet banks.
+
+- 2026-12-22. [Holiday and evening clothes](systems/characters.md#holiday-and-evening-clothes-the-hotels-guests-2026-12-22): five outfits, the `hotel` dress context, the guests before its doors. Their cloth: `engine/sway.*`, [animation](systems/animation.md).
+
 - 2026-12-22. [Friends on the beach](systems/places.md#shoresides-beach-the-beach-bar-and-their-people-2026-12-06): `npc/beach_life.h`, `npc/npc_beach_life.cpp` (outings: volleyball, disc, rings, sandcastles, the sea, walks), `people/beach_play.h` (their clips, the ball, the disc), `assets/character/beach_motion.qanim`; trodden sand in `shaders/beach_place.glsl` and `beach_profile.glsl`.
 
 - 2026-12-22. [Distance and physics work](systems/places.md#distance-and-physics-work) covers boat simulation, traffic suspension, parked vehicle collision models and redundant static cell requests.

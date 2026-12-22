@@ -218,6 +218,198 @@ TEST_CASE("sway: nothing explodes - wild input stays finite and within the limit
     }
 }
 
+namespace {
+// A skirt: ten chains of three bones round the hips. ring: the neighbours joined, as the cook writes them.
+std::string skirt_text(bool ring) {
+    std::string text = "sway 1\n";
+    for (int c = 0; c < 10; ++c) {
+        const float a = float(c) * 0.6283185f;
+        text += "chain " + std::to_string(96 + c * 3) + " 3 38 0.3 0.7 0.22 0.03 61441\n";
+        for (int k = 0; k < 4; ++k) {
+            const float r = 0.17f + 0.02f * float(k);
+            text += "p " + std::to_string(r * std::cos(a)) + " " + std::to_string(1.0f - 0.13f * float(k)) + " " + std::to_string(r * std::sin(a)) + "  0 1 0 0 0 0 0 0\n";
+        }
+    }
+    for (int c = 0; ring && c < 10; ++c) text += "ring " + std::to_string(c) + " " + std::to_string((c + 1) % 10) + "\n";
+    return text;
+}
+// A walk in it: the thighs swing under the hips; `at` is where in the world, `anchored` as the engine does it.
+struct Walk {
+    sway::Def d;
+    sway::State s;
+    people_caps::Capsule rest[people_caps::kCaps] = {}, caps[people_caps::kCaps] = {};
+    std::vector<glm::vec3> t;
+    std::vector<glm::mat3> tilt;
+    sway::Env env;
+    explicit Walk(bool ring) {
+        REQUIRE(sway::parse(skirt_text(ring), 1.0f, d));
+        legs(rest, {}, 0.0f);
+        sway::fit_clearance(d, rest);
+        tilt.assign(d.p.size(), glm::mat3(1.0f));
+        t.resize(d.p.size());
+    }
+    static void legs(people_caps::Capsule* c, glm::vec3 o, float swing) {
+        for (int i = 0; i < people_caps::kCaps; ++i) c[i] = { o, o, 0.0f };
+        c[0] = { o + glm::vec3(-0.09f, 0.95f, 0), o + glm::vec3(0.09f, 0.95f, 0), 0.092f };
+        for (int k = 0; k < 2; ++k) {
+            const float x = k ? 0.09f : -0.09f, a = k ? swing : -swing;
+            const glm::vec3 hip(x, 0.95f, 0), knee = hip + 0.45f * glm::vec3(0, -std::cos(a), std::sin(a)), foot = knee + glm::vec3(0, -0.4f, 0);
+            c[12 + k] = { o + hip, o + knee, 0.066f };
+            c[14 + k] = { o + knee, o + foot, 0.045f };
+        }
+    }
+    void frame(double time, float dt, glm::dvec3 at, bool anchored) {
+        const glm::dvec3 w = at + glm::dvec3(0.0, 0.0, 1.4 * time);
+        const glm::vec3 stands(w);                                       // (the engine's place of a person is a float)
+        glm::vec3 o = stands;
+        if (anchored) {
+            if (!s.live) s.anchor = sway::anchor_at(stands);
+            else if (glm::distance(stands, s.anchor) > sway::kAnchor) s.rebase(sway::anchor_at(stands));
+            o = stands - s.anchor;
+            env.phase = sway::gust_phase(s.anchor);
+        }
+        legs(caps, o, 0.45f * float(std::sin(time * 6.0)));
+        for (size_t i = 0; i < t.size(); ++i) t[i] = d.p[i].rest + o;
+        env.time = float(time);
+        sway::step(d, s, t, tilt, caps, sway::kCapGrow, 1.0f, env, dt, true);
+    }
+    // how far the middle of the cloth between neighbours lies inside a thigh, at worst
+    float inside() const {
+        float worst = 0.0f;
+        for (int c = 0; c < 10; ++c)
+            for (int j = 1; j <= 3; ++j) {
+                const glm::vec3 m = 0.5f * (s.x[size_t(c * 4 + j)] + s.x[size_t((c + 1) % 10 * 4 + j)]);
+                for (int k = 12; k < 14; ++k) {
+                    const glm::vec3 ba = caps[k].b - caps[k].a;
+                    const float u = glm::clamp(glm::dot(m - caps[k].a, ba) / glm::dot(ba, ba), 0.0f, 1.0f);
+                    worst = std::max(worst, caps[k].r - glm::distance(m, caps[k].a + ba * u));
+                }
+            }
+        return worst;
+    }
+};
+}  // namespace
+
+TEST_CASE("sway: neighbours that are one cloth - read, joined, a bad ring refused", "[sway]") {
+    sway::Def d;
+    REQUIRE(sway::parse(skirt_text(true), 1.0f, d));
+    CHECK(d.ties.size() == 30);
+    std::string why;
+    sway::Def bad;
+    CHECK_FALSE(sway::parse(skirt_text(false) + "ring 0 10\n", 1.0f, bad, &why));
+    CHECK_FALSE(sway::parse(skirt_text(false) + "ring 3 3\n", 1.0f, bad, &why));
+    // an old file's full skirt is closed at load; one chain is not; a second set's ties point at its own joints
+    sway::Def old, one;
+    REQUIRE(sway::parse(skirt_text(false), 1.0f, old));
+    sway::close_old_skirts(old);
+    CHECK(old.ties.size() == 30);
+    REQUIRE(sway::parse(kText, 1.0f, one));
+    sway::close_old_skirts(one);
+    CHECK(one.ties.empty());
+    sway::append(one, d);
+    CHECK(one.ties[0].a == d.ties[0].a + 4);
+    CHECK(one.ties[0].chain == d.ties[0].chain + 1);
+}
+
+TEST_CASE("sway: a skirt is one cloth - it does not tear between chains and the legs stay under it", "[sway]") {
+    float in[2] = {}, wide[2] = {};
+    for (int ring = 0; ring < 2; ++ring) {
+        Walk w(ring == 1);
+        w.env.wind = { 3.0f, 0.0f, 1.0f };
+        for (int i = 0; i < 600; ++i) {
+            w.frame(double(i) / 60.0, 1.0f / 60.0f, glm::dvec3(0.0), true);
+            if (i < 30) continue;
+            in[ring] = std::max(in[ring], w.inside());
+            for (int c = 0; c < 10; ++c)
+                for (int j = 1; j <= 3; ++j) {
+                    const size_t a = size_t(c * 4 + j), b = size_t((c + 1) % 10 * 4 + j);
+                    wide[ring] = std::max(wide[ring], glm::distance(w.s.x[a], w.s.x[b]) / glm::distance(w.d.p[a].rest, w.d.p[b].rest));
+                }
+        }
+    }
+    INFO("inside a thigh: apart " << in[0] << " m, joined " << in[1] << " m; widest: apart " << wide[0] << ", joined " << wide[1]);
+    CHECK(in[1] < 0.012f);
+    CHECK(in[1] <= in[0]);
+    CHECK(wide[1] < 1.25f);
+    CHECK(wide[1] < wide[0]);
+}
+
+TEST_CASE("sway: far from the world's middle the cloth swings as it does there", "[sway]") {
+    // (against the same walk at the middle; the places of the far walk are floats, as the engine's are)
+    auto worst = [](double far, bool anchored) {
+        Walk a(true), b(true);
+        a.env.wind = b.env.wind = {};
+        float m = 0.0f;
+        for (int i = 0; i < 1200; ++i) {                                 // twenty seconds, 28 m: past an anchor's move
+            a.frame(double(i) / 60.0, 1.0f / 60.0f, glm::dvec3(0.0), true);
+            b.frame(double(i) / 60.0, 1.0f / 60.0f, glm::dvec3(far, 0.0, -far), anchored);
+            for (size_t k = 0; k < a.t.size(); ++k) m = std::max(m, glm::distance(a.s.x[k] - a.t[k], b.s.x[k] - b.t[k]));
+        }
+        return m;
+    };
+    // The person's own place is a float and moves in grains out there (1 mm at 8 km, 4 mm at 40): the cloth hangs on that. The
+    // same walk at the middle with its places rounded to the same grain shows what is the person's and what the cloth's.
+    auto grains = [](double grain) {
+        Walk a(true), b(true);
+        float m = 0.0f;
+        for (int i = 0; i < 1200; ++i) {
+            const double time = double(i) / 60.0, z = 1.4 * time;
+            a.frame(time, 1.0f / 60.0f, glm::dvec3(0.0), true);
+            b.frame(time, 1.0f / 60.0f, glm::dvec3(0.0, 0.0, std::round(z / grain) * grain - z), true);
+            for (size_t k = 0; k < a.t.size(); ++k) m = std::max(m, glm::distance(a.s.x[k] - a.t[k], b.s.x[k] - b.t[k]));
+        }
+        return m;
+    };
+    const float g8 = grains(1.0 / 1024.0), g40 = grains(1.0 / 256.0);
+    const float km8 = worst(8192.0, true), km40 = worst(40960.0, true), raw40 = worst(40960.0, false);
+    INFO("grain alone " << g8 << " / " << g40 << " m; 8 km " << km8 << " m, 40 km " << km40 << " m, 40 km without the anchor " << raw40 << " m");
+    CHECK(km8 < g8 + 0.004f);
+    CHECK(km40 < g40 + 0.004f);
+    CHECK(km40 < 0.03f);
+    CHECK(km40 <= raw40);
+}
+
+TEST_CASE("sway: the anchor's move is not seen", "[sway]") {
+    Walk w(true);
+    w.env.wind = { 4.0f, 0.0f, 2.0f };
+    float jolt = 0.0f, usual = 0.0f;
+    std::vector<glm::vec3> was;
+    glm::vec3 anchor(0.0f);
+    int moves = 0;
+    for (int i = 0; i < 2400; ++i) {
+        w.frame(double(i) / 60.0, 1.0f / 60.0f, glm::dvec3(2018.0, 23.0, 2667.0), true);
+        std::vector<glm::vec3> off(w.t.size());
+        for (size_t k = 0; k < off.size(); ++k) off[k] = w.s.x[k] - w.t[k];
+        const bool moved = i > 0 && w.s.anchor != anchor;
+        if (i > 60) for (size_t k = 0; k < off.size(); ++k) (moved ? jolt : usual) = std::max(moved ? jolt : usual, glm::distance(off[k], was[k]));
+        moves += moved;
+        anchor = w.s.anchor;
+        was = off;
+    }
+    REQUIRE(moves >= 2);
+    INFO("a frame's change at a move " << jolt << " m, at other frames " << usual << " m");
+    CHECK(jolt <= usual * 1.1f);
+}
+
+TEST_CASE("sway: a joined skirt at 30, 60 and 144 frames, and with the far people's two steps", "[sway]") {
+    auto run = [](int fps, int steps) {
+        Walk w(true);
+        w.env.wind = { 2.0f, 0.0f, 1.0f };
+        w.env.steps_max = steps;
+        for (int i = 0; i <= 3 * fps; ++i) w.frame(double(i) / fps, 1.0f / float(fps), glm::dvec3(0.0), true);
+        std::vector<glm::vec3> o(w.t.size());
+        for (size_t k = 0; k < o.size(); ++k) o[k] = w.s.x[k] - w.t[k];
+        return o;
+    };
+    const auto a = run(60, sway::kStepsMax), b = run(30, sway::kStepsMax), c = run(144, sway::kStepsMax), far = run(30, sway::kStepsFar);
+    float mb = 0.0f, mc = 0.0f, mf = 0.0f;
+    for (size_t k = 0; k < a.size(); ++k) {
+        mb = std::max(mb, glm::distance(a[k], b[k])); mc = std::max(mc, glm::distance(a[k], c[k])); mf = std::max(mf, glm::distance(a[k], far[k]));
+    }
+    INFO("against 60: 30 " << mb << ", 144 " << mc << ", 30 with two steps " << mf);
+    CHECK(mb < 0.035f); CHECK(mc < 0.035f); CHECK(mf < 0.05f);
+}
+
 // The cost on the CPU (hidden: `vibe_tests "[.swaybench]"`): ten people, each a skirt of ten chains x three bones against
 // five capsules, one frame of 1/60 s = two sub-steps - targets, step, blend, rows. The number in docs/ARCHITECTURE.md "Sway".
 #include <chrono>
@@ -230,6 +422,7 @@ TEST_CASE("sway: what ten near people cost", "[.swaybench]") {
         for (int k = 0; k < 4; ++k)
             text += "p " + std::to_string(x) + " " + std::to_string(1.0f - 0.13f * float(k)) + " " + std::to_string(z) + "  1 0.5 2 0.3 3 0.2 0 0\n";
     }
+    for (int c = 0; c < 10; ++c) text += "ring " + std::to_string(c) + " " + std::to_string((c + 1) % 10) + "\n";
     sway::Def d;
     REQUIRE(sway::parse(text, 1.0f, d));
     people_caps::Capsule caps[people_caps::kCaps] = {};

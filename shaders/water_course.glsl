@@ -122,6 +122,10 @@ float wc_fall_x(int k, vec2 wp, float u, float L, ivec2 R) {
     vec2 bis = normalize(da + db + vec2(1e-5, 0.0));
     return clamp(L + dot(wp - P1, bis) / max(dot(bis, da), 0.5), 0.0, L);
 }
+// THE WATER DRAWS OUT SMOOTH AT A LIP (2026-12-22): over its last metre before a step, and on the step's face, the surface
+// has no relief of its own - humps and waves there were stretched down the steep face into a row of spikes and teeth.
+// It comes back over the first 0.9 m past the foot. x along the segment, a where the face begins, fl its length. water_course.cpp seg_surface, the same.
+float wc_lip_calm(float x, float a, float fl) { return x < a ? smoothstep(0.05, 1.1, a - x) : smoothstep(0.0, 0.9, x - a - fl); }
 // The surface along segment k at u for the point wp (the lip of a step wanders with wp's distance across)
 // - wc_stream_at's own rule, for the second segment it blends with at a seam.
 float wc_seg_surf(int k, float u, vec2 wp, out float relief) {
@@ -135,9 +139,9 @@ float wc_seg_surf(int k, float u, vec2 wp, out float relief) {
     if (P1.w < 0.0 && drop > 0.05) {
         float a, fl, ds;
         wc_fall_lip(k, lat, abs(P1.w), drop, L, a, fl);
-        float t = clamp((wc_fall_x(k, wp, u, L, R) - a) / fl, 0.0, 1.0);
+        float x = wc_fall_x(k, wp, u, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
         float y = P0.z - drop * wc_fall_shape(drop, t, ds);
-        relief = 1.0 - smoothstep(0.3, 0.8, drop * ds / fl);
+        relief = (1.0 - smoothstep(0.3, 0.8, drop * ds / fl)) * wc_lip_calm(x, a, fl);
         return y;
     }
     return P0.z - drop * u;
@@ -154,6 +158,7 @@ WcAt wc_stream_at(vec2 wp) {
     int bk = -1, bc = 0;
     float bkey2 = 1e18, bu2 = 0.0;      // (the runner-up: the surface is blended with it near the seam)
     int bk2 = -1;
+    float bkey4 = 1e18;                 // (the fourth's key: the blend's width ends there)
     float bkey3 = 1e18, bu3 = 0.0;      // (and the third: where the runner-up is the next segment of the same reach, this may be the other reach across a bend)
     int bk3 = -1;
     // The segment that holds wp is the one wp lies DEEPEST inside the reach of (its distance less
@@ -186,9 +191,10 @@ WcAt wc_stream_at(vec2 wp) {
                 key = sqrt(d2) - ra;
             }
 #endif
-            if (key < bkey) { bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = bkey; bk2 = bk; bu2 = bu; bkey = key; best = d2; bk = k; bu = u; bc = c; }
-            else if (key < bkey2) { bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = key; bk2 = k; bu2 = u; }
-            else if (key < bkey3) { bkey3 = key; bk3 = k; bu3 = u; }
+            if (key < bkey) { bkey4 = bkey3; bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = bkey; bk2 = bk; bu2 = bu; bkey = key; best = d2; bk = k; bu = u; bc = c; }
+            else if (key < bkey2) { bkey4 = bkey3; bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = key; bk2 = k; bu2 = u; }
+            else if (key < bkey3) { bkey4 = bkey3; bkey3 = key; bk3 = k; bu3 = u; }
+            else if (key < bkey4) bkey4 = key;
         }
       }
     }
@@ -204,10 +210,10 @@ WcAt wc_stream_at(vec2 wp) {
     if (P1.w < 0.0 && drop > 0.05) {
         float a, fl, ds;
         wc_fall_lip(bk, r.lat, abs(P1.w), drop, L, a, fl);      // (a real fall drops nearly sheer: water_course.cpp)
-        float t = clamp((wc_fall_x(bk, wp, bu, L, R) - a) / fl, 0.0, 1.0);
+        float x = wc_fall_x(bk, wp, bu, L, R), t = clamp((x - a) / fl, 0.0, 1.0);
         r.surf = P0.z - drop * wc_fall_shape(drop, t, ds);
         r.slope = drop * ds / fl;
-        r.relief = 1.0 - smoothstep(0.3, 0.8, r.slope);
+        r.relief = (1.0 - smoothstep(0.3, 0.8, r.slope)) * wc_lip_calm(x, a, fl);
         r.drop = drop;
     } else {
         r.slope = drop / max(L, 1e-3);
@@ -220,15 +226,23 @@ WcAt wc_stream_at(vec2 wp) {
     // (in the reach key) the two are blended, half and half on the seam itself: one continuous
     // surface. water_course.cpp at(), the same.
     r.surf1 = r.surf; r.surf2 = r.surf;
+    // (the blend's width ends where a FOURTH region begins: a segment has no weight left when it changes places with it)
+    float wide = clamp(bkey4 - bkey, 1e-3, 1.2);
 #ifndef WC_NO_REACH
     if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2) {
         float relief2;
         float s2 = wc_seg_surf(bk2, bu2, wp, relief2);
         // (2026-11-28: smoothstep, not linear - a linear weight left a kink in the surface's slope at the blend's two
         //  ends and the light showed it as a line across the pool, the owner's crease from the fall's foot)
-        float w = 0.5 - 0.5 * smoothstep(0.0, 1.2, bkey2 - bkey);
-        r.surf = mix(r.surf, s2, w);
-        r.relief = mix(r.relief, relief2, w);
+        // (2026-12-22: and the third - on a winding stair three segments' regions meet beside each joint, and where the
+        //  runner-up changed from one to the other the surface JUMPED by up to a third of a metre: the hit's search ended
+        //  on the jump, a hole to the bed beside the step. Weights 1, w2, w3, each to nothing 1.2 m from its seam:
+        //  the two change places where they are equal. water_course.cpp at(), the same.)
+        float w2 = 1.0 - smoothstep(0.0, wide, bkey2 - bkey), w3 = 0.0, s3 = 0.0, relief3 = 0.0;
+        if (bk3 >= 0 && bkey3 - bkey < 1.2) { w3 = 1.0 - smoothstep(0.0, wide, bkey3 - bkey); s3 = wc_seg_surf(bk3, bu3, wp, relief3); }
+        float ws = 1.0 / (1.0 + w2 + w3);
+        r.surf = (r.surf + w2 * s2 + w3 * s3) * ws;
+        r.relief = (r.relief + w2 * relief2 + w3 * relief3) * ws;
     }
     // (the bank between two reaches: only one that is not a neighbour - two segments meeting at a step
     //  differ by its drop too; the runner-up, or else the third)
@@ -248,10 +262,12 @@ WcAt wc_stream_at(vec2 wp) {
     //  water belonged to the one segment holding the point and stopped on the straight line between
     //  the regions. Now blended with the runner-up as the surface is. water_course.cpp at(), the same.)
     if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2) {
-        float w2 = 0.5 - 0.5 * smoothstep(0.0, 1.2, bkey2 - bkey);
+        float w2 = 1.0 - smoothstep(0.0, wide, bkey2 - bkey), w3 = 0.0, f3 = 0.0, sl3 = 0.0;
         ivec2 R2 = wc_range(bk2);
-        r.foot = mix(r.foot, wc_seg_foot(bk2, bu2, R2), w2);
-        r.sslope = mix(r.sslope, wc_seg_sslope(bk2, bu2, R2), w2);
+        if (bk3 >= 0 && bkey3 - bkey < 1.2) { ivec2 R3 = wc_range(bk3); w3 = 1.0 - smoothstep(0.0, wide, bkey3 - bkey); f3 = wc_seg_foot(bk3, bu3, R3); sl3 = wc_seg_sslope(bk3, bu3, R3); }
+        float ws = 1.0 / (1.0 + w2 + w3);
+        r.foot = (r.foot + w2 * wc_seg_foot(bk2, bu2, R2) + w3 * f3) * ws;
+        r.sslope = (r.sslope + w2 * wc_seg_sslope(bk2, bu2, R2) + w3 * sl3) * ws;
     }
 #endif
     r.on = true;

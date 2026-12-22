@@ -352,7 +352,7 @@ void VulkanEngine::init_world() {
                 std::atomic<int> reused{};
                 jobs::parallel_for(int(tiles.size()),1,[&](int first,int end) {
                     for (int t=first; t<end; ++t) {
-                        auto path = cache_path("startup/channel-v1-")+std::to_string(t)+".bin";
+                        auto path = cache_path("startup/channel-v2-")+std::to_string(t)+".bin";
                         reused += tiles[t].apply(key,path,DW,hm.heights,base_ok ? &terrain_baseline_heights_ : nullptr,
                             [&](int x,int z,float h) {
                                 const auto p=point(x,z);

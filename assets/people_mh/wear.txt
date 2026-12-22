@@ -4,7 +4,7 @@
 # fabric adds a second dye to the top's tint mask. breton and alpine match across the chest.
 # check, flannel, oxford and blossom follow the panels in the garment's own UVs.
 # context: beach (the beach by day)  bar (the beach bar's evening guests)  street (civilians anywhere else: the service
-# station, the shopping centre, Shoreside, visitors)  office  tech (technicians and ground crews)  shop (the shops' staff).
+# station, the shopping centre, Shoreside, visitors)  office  hotel (its guests)  tech (technicians and ground crews)  shop (the shops' staff).
 # A context with rows is ruled by them alone: somebody seen there is one of its rows, by a hash of the person and the weights,
 # of his sex (of the other when the context has none of it). own = the outfit the identity was made in; a colour (linear)
 # replaces the outfit's own colour lists; bands = the reflective tape (worker: and the third colour is the hard hat's).
@@ -40,8 +40,8 @@ wear beach sofia bikini 2
 wear beach elin bikini 2
 wear beach nina bikini 2
 wear beach kaia bikini 1
-wear beach celeste own 1.5
-wear beach asha own 1
+wear beach celeste bikini 1.5
+wear beach asha bikini 1.5
 wear beach tessa own 0.6
 wear beach mila own 0.4
 wear beach sofia own 0.4
@@ -63,6 +63,22 @@ wear beach dario own 1.5
 wear beach finn own 0.8 top 0.047 0.118 0.185 bottom 0.27 0.22 0.17 fabric breton 0.56 0.55 0.49
 wear beach rosa own 0.8 top 0.145 0.040 0.066 bottom 0.14 0.12 0.10 fabric blossom 0.74 0.54 0.39
 wear beach tessa own 0.8 top 0.62 0.53 0.45 bottom 0.12 0.18 0.20 fabric breton 0.094 0.23 0.30
+
+# (2026-12-22) A printed wrap over the bikini, a camp shirt over linen shorts.
+wear beach mila pareo 1.2
+wear beach sofia pareo 1.2 top 0.022 0.022 0.024 third 0.58 0.36 0.10
+wear beach elin pareo 1.2 top 0.68 0.67 0.63 third 0.04 0.24 0.27
+wear beach kaia pareo 1.2 top 0.70 0.24 0.16 third 0.05 0.08 0.20
+wear beach freya pareo 1.2
+wear beach rosa pareo 1.2 top 0.45 0.04 0.05 third 0.66 0.60 0.48
+wear beach lena pareo 1.2
+wear beach celeste pareo 1.2 top 0.03 0.22 0.26 third 0.36 0.09 0.22
+wear beach asha pareo 1.2 top 0.68 0.67 0.63 third 0.58 0.36 0.10
+wear beach isaiah palm 1.3
+wear beach trey palm 1.3
+wear beach kelvin palm 1.0
+wear beach magnus palm 1.3
+wear beach mateo palm 1.3
 
 # ---- the beach bar's evening guests: the summer dresses, shirts, jeans - nobody bare-chested or in a bikini
 wear bar mila sundress 2
@@ -108,6 +124,21 @@ wear bar marta shirt 1.3 top 0.45 0.48 0.44 bottom 0.093 0.076 0.049 fabric oxfo
 wear bar ruben shirt 1.5 top 0.029 0.055 0.076 fabric blossom 0.38 0.33 0.18
 wear bar harper_off shirt 1.4 top 0.48 0.36 0.23 fabric check 0.17 0.049 0.027
 wear bar lukas shirt_rolled 1.4 top 0.035 0.14 0.185 fabric blossom 0.64 0.44 0.31
+
+# (2026-12-22) Satin, linen and camp shirts for the evening.
+wear bar celeste evening 0.8 top 0.34 0.11 0.04
+wear bar zuri evening 1.0 top 0.52 0.43 0.30
+wear bar ava evening 0.8 top 0.025 0.045 0.13
+wear bar nina linen_f 1.0
+wear bar lena linen_f 1.0
+wear bar yara linen_f 1.0
+wear bar mateo linen_m 1.0
+wear bar dario linen_m 1.0
+wear bar lukas linen_m 0.8
+wear bar isaiah palm 1.0
+wear bar trey palm 1.0
+wear bar kelvin palm 1.0
+wear bar magnus palm 1.0
 
 # ---- the street, the shopping centre, the service station, Shoreside: everyday clothes - no vests over shorts and flip-flops
 wear street ava own 2 top 0.06 0.19 0.11 bottom 0.075 0.065 0.05
@@ -171,6 +202,19 @@ wear street vivian own 1.2 top 0.042 0.08 0.12 bottom 0.173 0.12 0.09 fabric alp
 wear street ilse shirt_rolled 1.4 top 0.33 0.071 0.036 bottom 0.042 0.042 0.042 fabric blossom 0.73 0.59 0.34
 wear street yara own 1.1 top 0.075 0.175 0.235 fabric breton 0.59 0.53 0.42
 
+# (2026-12-22) Wide linen, a camisole, a printed shirt.
+wear street nina linen_f 1.2 top 0.025 0.025 0.027 bottom 0.62 0.58 0.48
+wear street lena linen_f 1.2 top 0.30 0.07 0.05 bottom 0.05 0.07 0.12
+wear street vivian linen_f 1.2 top 0.70 0.67 0.60 bottom 0.17 0.18 0.12
+wear street yara linen_f 1.0
+wear street marta linen_f 1.0
+wear street dario linen_m 1.2 top 0.70 0.70 0.67 bottom 0.42 0.34 0.23
+wear street mateo linen_m 1.0
+wear street lukas linen_m 1.0
+wear street henrik linen_m 0.8
+wear street kelvin palm 1.0
+wear street trey palm 0.8
+
 # ---- the offices
 wear office vivian own 2
 wear office grace own 2
@@ -221,3 +265,32 @@ wear shop lukas shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop theo shirt_rolled 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop henrik shirt_rolled 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop ruben shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
+
+# ---- the hotel (2026-12-22): its lobby, the pavement before its doors, the Solstice - people who dressed for it. Satin to mid
+# calf, wide linen with a camisole or a rolled shirt, a jacket. No swimwear, no sportswear.
+wear hotel vivian evening 1.6 top 0.022 0.022 0.024
+wear hotel vivian evening 0.8 top 0.20 0.02 0.035
+wear hotel grace evening 1.4 top 0.02 0.10 0.07
+wear hotel ava evening 1.2 top 0.52 0.43 0.30
+wear hotel ava evening 0.8 top 0.025 0.045 0.13 fabric blossom 0.52 0.43 0.30
+wear hotel jelena evening 1.6 top 0.20 0.02 0.035
+wear hotel jelena evening 0.8 top 0.022 0.022 0.024
+wear hotel ilse evening 1.2 top 0.025 0.045 0.13
+wear hotel zuri evening 1.4 top 0.34 0.11 0.04
+wear hotel zuri evening 0.8 top 0.62 0.58 0.50
+wear hotel celeste evening 1.0 top 0.05 0.16 0.13
+wear hotel nina linen_f 1.3 top 0.025 0.025 0.027 bottom 0.70 0.69 0.65
+wear hotel vivian linen_f 1.0 top 0.70 0.67 0.60 bottom 0.03 0.03 0.033
+wear hotel yara linen_f 1.2 top 0.30 0.07 0.05 bottom 0.62 0.58 0.48
+wear hotel marta linen_f 1.0 top 0.05 0.16 0.13 bottom 0.70 0.69 0.65
+wear hotel lena linen_f 1.0 top 0.55 0.34 0.27 bottom 0.05 0.07 0.12
+wear hotel lukas linen_m 1.6 top 0.72 0.72 0.70 bottom 0.62 0.58 0.48
+wear hotel lukas linen_m 0.8 top 0.025 0.025 0.028 bottom 0.42 0.34 0.23
+wear hotel dario linen_m 1.6 top 0.05 0.08 0.17 bottom 0.70 0.69 0.65
+wear hotel dario linen_m 0.8 top 0.60 0.50 0.40 bottom 0.05 0.07 0.12
+wear hotel mateo linen_m 1.4 top 0.70 0.70 0.67 bottom 0.05 0.07 0.12
+wear hotel henrik linen_m 1.4 top 0.36 0.50 0.66 bottom 0.62 0.58 0.48
+wear hotel dominic linen_m 1.4 top 0.022 0.022 0.024 bottom 0.17 0.18 0.12
+wear hotel dominic own 1.4
+wear hotel walter shirt_long 0.9 top 0.62 0.63 0.62 bottom 0.028 0.032 0.045
+wear hotel ruben shirt 0.8 top 0.029 0.055 0.076 fabric blossom 0.38 0.33 0.18

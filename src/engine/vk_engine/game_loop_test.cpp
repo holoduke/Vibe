@@ -547,7 +547,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                             if (wc::point_along(st, a, s, p, sp, ci) && wc::point_along(st, la, ls, t, sq, ci)) {
                                 const float eye = std::max(sp, sample_terrain_height(p.x, p.y)) + u;
                                 const glm::vec3 d = glm::vec3(t.x, sq, t.y) - glm::vec3(p.x, eye, p.y);
-                                q = { p.x, eye - 0.75f, p.y, std::atan2(d.x, -d.z), std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))) };
+                                q = { p.x, eye - 0.75f, p.y, std::atan2(d.x, -d.z), std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))), -1.0f };      // (the hour left alone: without the -1 it was set to midnight)
                                 v.push_back(q);
                             }
                         } else if (std::sscanf(c + 1, "H%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4]) == 5) { home_view.resize(v.size() + 1, 0); home_view[v.size()] = 1; v.push_back(q); }

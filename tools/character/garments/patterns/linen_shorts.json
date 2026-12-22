@@ -60,6 +60,10 @@
   [
    "wh",
    "3.5"
+  ],
+  [
+   "tp",
+   "0"
   ]
  ],
  "panels": [
@@ -81,7 +85,7 @@
    "outline": [
     {
      "p": [
-      "-(fw + fe) + 1.5",
+      "-(fw + fe) + 1.5 + tp",
       "y_h"
      ],
      "edge": "hem",
@@ -89,7 +93,7 @@
     },
     {
      "p": [
-      "bw + be - 2",
+      "bw + be - 2 - tp",
       "y_h"
      ],
      "edge": "inseam_b"
@@ -235,5 +239,20 @@
     "shade": 0.95
    }
   ]
+ },
+ "variants": {
+  "trousers": {
+   "about": "(2026-12-22) Wide trousers to the ankle, the leg tapering a little.",
+   "vars": {
+    "y_h": "9",
+    "tp": "4"
+   },
+   "lods": [
+    5200,
+    1400,
+    400
+   ],
+   "palette": "trousers"
+  }
  }
 }

@@ -443,7 +443,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     mhp::Wardrobe w;
     mhp::parse_wear(wear_txt, names, cast, ok, w);
     for (const std::string& f : w.faults) FAIL_CHECK("wear.txt " << f);
-    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis));
+    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis | mhp::kCtxHotel));
     bool street[mhp::kMaxIds]{};
     bool sports_checked[mhp::kMaxIds]{};
     uint32_t fabrics = 0;
@@ -491,7 +491,11 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
         const mhp::Outfit& o = cast[size_t(r.id)].outfits.more[size_t(r.outfit) - 1];
         INFO(names[size_t(r.id)] << " " << o.name);
         if (o.at == mhp::kAtDay) CHECK(r.ctx == mhp::kCtxBeach);          // (a bikini only on the beach by day)
-        if (o.at == mhp::kAtBar) CHECK(r.ctx == mhp::kCtxBar);            // (a summer dress only at the bar)
+        // (dressed for the evening: the bar; since 2026-12-22 the hotel's door too, and linen anywhere in town - the summer dress stays the bar's)
+        if (o.at == mhp::kAtBar) {
+            const bool linen = o.name.rfind("linen", 0) == 0, dressy = linen || o.name == "evening";
+            CHECK((r.ctx == mhp::kCtxBar || (dressy && r.ctx == mhp::kCtxHotel) || (linen && r.ctx == mhp::kCtxStreet)));
+        }
         if (o.places) CHECK(r.ctx == mhp::kCtxTech);                      // (a job's uniform: only the worker's, as a technician's work clothes)
     }
     // (engine/beach_dress.h) every beach guest on his way home: out of the beach's rows, never in an outfit made for the day's sand

@@ -68,7 +68,7 @@ float fall_x(const Course& c, const Run& R, int k, glm::vec2 wp, float u, float 
     return std::clamp(L + glm::dot(wp - P1, bis) / (std::max)(glm::dot(bis, da), 0.5f), 0.0f, L);
 }
 
-float seg_surface(const Course& c, const Run& R, int k, float u, float L, float lat, float& slope, const glm::vec2* wp = nullptr) {
+float seg_surface(const Course& c, const Run& R, int k, float u, float L, float lat, float& slope, const glm::vec2* wp = nullptr, float* calm = nullptr) {
     const float s0 = c.pts[size_t(k)].z, s1 = c.pts[size_t(k) + 1].z, drop = s0 - s1;
     if (c.pts[size_t(k) + 1].w < 0.0f && drop > 0.05f) {
         // (a real fall - over 1.2 m - drops nearly sheer: its face 0.35 x its height, 0.6 - 1.3 m.
@@ -82,7 +82,9 @@ float seg_surface(const Course& c, const Run& R, int k, float u, float L, float 
         const float x = std::clamp(lat / (std::max)(std::abs(c.pts[size_t(k) + 1].w), 0.5f), -1.0f, 1.0f);
         const float hs = (std::min)(0.25f * L, 0.5f + 0.3f * drop) * (1.0f - x * x);
         const float a = std::clamp(L - fl - 0.9f + shift - hs, 0.5f, (std::max)(L - fl - 0.02f, 0.5f));
-        const float t = std::clamp(((wp ? fall_x(c, R, k, *wp, u, L) : u * L) - a) / fl, 0.0f, 1.0f);
+        const float fx = wp ? fall_x(c, R, k, *wp, u, L) : u * L;
+        const float t = std::clamp((fx - a) / fl, 0.0f, 1.0f);
+        if (calm) *calm = fx < a ? sstep(0.05f, 1.1f, a - fx) : sstep(0.0f, 0.9f, fx - a - fl);      // (water_course.glsl wc_lip_calm)
         if (drop > 1.2f) {
             slope = drop * (3.2f * t - 1.8f * t * t) / fl;
             return s0 - drop * t * t * (1.6f - 0.6f * t);
@@ -114,6 +116,7 @@ At at(const Course& c, glm::vec2 wp) {
     float best = 1e18f, bkey = 1e18f;
     int bk = -1; float bu = 0.0f; int br = -1;
     float bkey2 = 1e18f, bu2 = 0.0f; int bk2 = -1;      // (the runner-up: blended with at the seam)
+    float bkey4 = 1e18f;      // (the fourth's key: the blend's width ends there)
     float bkey3 = 1e18f, bu3 = 0.0f; int bk3 = -1;      // (the third: the other reach across a bend, when the runner-up is this reach's next segment)
     // The segment that holds wp is the one wp lies DEEPEST inside the reach of (its distance less an
     // estimate of its reach), not merely the nearest (water_course.glsl wc_stream_at, keep in step):
@@ -142,9 +145,10 @@ At at(const Course& c, glm::vec2 wp) {
                                      1.18f * glm::mix(R.depth0, R.depth1, (float(k - R.first) + u) * inv_n) + 0.35f;
                     key = std::sqrt(d2) - ra;
                 }
-                if (key < bkey) { bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = bkey; bk2 = bk; bu2 = bu; bkey = key; best = d2; bk = k; bu = u; br = ri; }
-                else if (key < bkey2) { bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = key; bk2 = k; bu2 = u; }
-                else if (key < bkey3) { bkey3 = key; bk3 = k; bu3 = u; }
+                if (key < bkey) { bkey4 = bkey3; bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = bkey; bk2 = bk; bu2 = bu; bkey = key; best = d2; bk = k; bu = u; br = ri; }
+                else if (key < bkey2) { bkey4 = bkey3; bkey3 = bkey2; bk3 = bk2; bu3 = bu2; bkey2 = key; bk2 = k; bu2 = u; }
+                else if (key < bkey3) { bkey4 = bkey3; bkey3 = key; bk3 = k; bu3 = u; }
+                else if (key < bkey4) bkey4 = key;
             }
         }
     }
@@ -156,13 +160,22 @@ At at(const Course& c, glm::vec2 wp) {
     r.surf1 = r.surf2 = r.surf;
     if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2f) {
         const At o = seg_at(c, run_of(c, bk2), wp, bk2, bu2, best);
-        const float w2 = 0.5f - 0.5f * sstep(0.0f, 1.2f, bkey2 - bkey);
+        // (and the third: on a winding stair three segments' regions meet beside each joint, and where the runner-up
+        //  changed from one to the other the surface jumped by up to a third of a metre. Weights 1, w2, w3, each to
+        //  nothing 1.2 m from its seam. water_course.glsl, the same)
+        // (the width ends where a FOURTH region begins: a segment has no weight left when it changes places with the fourth)
+        const float wide = std::clamp(bkey4 - bkey, 1e-3f, 1.2f);
+        const float w2 = 1.0f - sstep(0.0f, wide, bkey2 - bkey);
+        const bool third = bk3 >= 0 && bkey3 - bkey < 1.2f;
+        const float w3 = third ? 1.0f - sstep(0.0f, wide, bkey3 - bkey) : 0.0f;
+        const At p = third ? seg_at(c, run_of(c, bk3), wp, bk3, bu3, best) : At{};
+        const float ws = 1.0f / (1.0f + w2 + w3);
         // Keep the displacement envelope continuous as the closest reach
         // changes. A wave must not switch on in one sample below the fall.
-        r.surf = glm::mix(r.surf, o.surf, w2);
-        r.relief = glm::mix(r.relief, o.relief, w2);
-        r.foot = glm::mix(r.foot, o.foot, w2);
-        r.sslope = glm::mix(r.sslope, o.sslope, w2);
+        r.surf = (r.surf + w2 * o.surf + w3 * p.surf) * ws;
+        r.relief = (r.relief + w2 * o.relief + w3 * p.relief) * ws;
+        r.foot = (r.foot + w2 * o.foot + w3 * p.foot) * ws;
+        r.sslope = (r.sslope + w2 * o.sslope + w3 * p.sslope) * ws;
     }
     // (the bank between two reaches: only one that is not a neighbour - two segments meeting at a step
     //  differ by its drop too; the runner-up, or else the third. water_course.glsl, the same)
@@ -212,11 +225,12 @@ static At seg_at(const Course& c, const Run& R, glm::vec2 wp, int bk, float bu, 
     const glm::vec2 dirv = (b - a) / (std::max)(L, 1e-4f);
     r.lat = glm::dot(wp - a, glm::vec2(-dirv.y, dirv.x));
     r.seg = float(bk) + bu;
-    r.surf = seg_surface(c, R, bk, bu, L, r.lat, r.slope, &wp);
+    float calm = 1.0f;
+    r.surf = seg_surface(c, R, bk, bu, L, r.lat, r.slope, &wp, &calm);
     {
         const float drop = c.pts[size_t(bk)].z - c.pts[size_t(bk) + 1].z;
         r.drop = (c.pts[size_t(bk) + 1].w < 0.0f && drop > 0.05f) ? drop : 0.0f;
-        if (r.drop > 0.0f) r.relief = 1.0f - sstep(0.3f, 0.8f, r.slope);
+        if (r.drop > 0.0f) r.relief = (1.0f - sstep(0.3f, 0.8f, r.slope)) * calm;
     }
     r.sslope = glm::mix((std::max)(seg_slope(c, R, bk - 1), seg_slope(c, R, bk)), (std::max)(seg_slope(c, R, bk), seg_slope(c, R, bk + 1)), bu);
     r.half_w = glm::mix(std::abs(c.pts[size_t(bk)].w), std::abs(c.pts[size_t(bk) + 1].w), bu);

@@ -1,0 +1,302 @@
+{
+ "name": "camisole",
+ "about": "(2026-12-22) A loose camisole worn over trousers: the sundress' bodice (sundress.json) continued to the hips.",
+ "kind": "top",
+ "palette": "cami",
+ "fabric": {
+  "res": 1.4,
+  "mass": 0.12,
+  "tension": 50,
+  "shear": 10,
+  "bending": 0.15,
+  "frames": 70,
+  "sew_frames": 70,
+  "self": true,
+  "gap_mm": 5,
+  "thick_mm": 2.0,
+  "sew_force": 2.0,
+  "air": 3.0,
+  "friction": 6.0
+ },
+ "weight_smooth": 14,
+ "lods": [
+  3200,
+  900,
+  280
+ ],
+ "vars": [
+  [
+   "cwq",
+   "(chest + 4) / 4"
+  ],
+  [
+   "wq",
+   "(max(hip, belly) + 9) / 4"
+  ],
+  [
+   "y_ws",
+   "z_belt - 5"
+  ],
+  [
+   "y_arm",
+   "z_armpit - 2"
+  ],
+  [
+   "sx1",
+   "shoulder / 2 - 10.5"
+  ],
+  [
+   "sx2",
+   "shoulder / 2 - 6.5"
+  ],
+  [
+   "y_st",
+   "z_sh + 0.5"
+  ],
+  [
+   "y_fn",
+   "z_armpit + 4"
+  ],
+  [
+   "y_bn",
+   "z_armpit + 8"
+  ],
+  [
+   "sk",
+   "1.5 * wq"
+  ],
+  [
+   "y_hm",
+   "z_knee + 6"
+  ],
+  [
+   "fe",
+   "front_extra + 2 * female"
+  ],
+  [
+   "be",
+   "back_extra"
+  ]
+ ],
+ "panels": [
+  {
+   "name": "front",
+   "place": {
+    "plane": "front",
+    "margin": 3
+   },
+   "outline": [
+    {
+     "p": [
+      "-wq",
+      "y_ws - fe"
+     ],
+     "edge": "waist",
+     "hem": 1.5
+    },
+    {
+     "p": [
+      "wq",
+      "y_ws - fe"
+     ],
+     "edge": "side_p"
+    },
+    {
+     "p": [
+      "cwq",
+      "y_arm - fe"
+     ],
+     "edge": "arm_p",
+     "c": [
+      "sx2 + 0.5",
+      "y_arm - fe + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "sx2",
+      "y_st"
+     ],
+     "edge": "sh_p",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "sx1",
+      "y_st"
+     ],
+     "edge": "neck_p",
+     "c": [
+      "sx1 - 0.5",
+      "y_fn - fe + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      0,
+      "y_fn - fe"
+     ],
+     "edge": "neck_m",
+     "c": [
+      "-(sx1 - 0.5)",
+      "y_fn - fe + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "-sx1",
+      "y_st"
+     ],
+     "edge": "sh_m",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-sx2",
+      "y_st"
+     ],
+     "edge": "arm_m",
+     "c": [
+      "-(sx2 + 0.5)",
+      "y_arm - fe + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-cwq",
+      "y_arm - fe"
+     ],
+     "edge": "side_m"
+    }
+   ]
+  },
+  {
+   "name": "back",
+   "place": {
+    "plane": "back",
+    "margin": 3
+   },
+   "outline": [
+    {
+     "p": [
+      "-wq",
+      "y_ws - be"
+     ],
+     "edge": "waist",
+     "hem": 1.5
+    },
+    {
+     "p": [
+      "wq",
+      "y_ws - be"
+     ],
+     "edge": "side_p"
+    },
+    {
+     "p": [
+      "cwq",
+      "y_arm - be"
+     ],
+     "edge": "arm_p",
+     "c": [
+      "sx2 + 0.5",
+      "y_arm - be + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "sx2",
+      "y_st"
+     ],
+     "edge": "sh_p",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "sx1",
+      "y_st"
+     ],
+     "edge": "neck_p",
+     "c": [
+      "sx1 - 0.5",
+      "y_bn - be + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      0,
+      "y_bn - be"
+     ],
+     "edge": "neck_m",
+     "c": [
+      "-(sx1 - 0.5)",
+      "y_bn - be + 1"
+     ],
+     "hem": 1.2
+    },
+    {
+     "p": [
+      "-sx1",
+      "y_st"
+     ],
+     "edge": "sh_m",
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-sx2",
+      "y_st"
+     ],
+     "edge": "arm_m",
+     "c": [
+      "-(sx2 + 0.5)",
+      "y_arm - be + 1"
+     ],
+     "hem": 1.2,
+     "anchor": "top"
+    },
+    {
+     "p": [
+      "-cwq",
+      "y_arm - be"
+     ],
+     "edge": "side_m"
+    }
+   ]
+  }
+ ],
+ "seams": [
+  [
+   "front.side_p",
+   "back.side_m"
+  ],
+  [
+   "front.side_m",
+   "back.side_p"
+  ],
+  [
+   "front.sh_p",
+   "back.sh_m"
+  ],
+  [
+   "front.sh_m",
+   "back.sh_p"
+  ]
+ ],
+ "print": {
+  "kind": "linen",
+  "seed": 23,
+  "slub": 0.2,
+  "rough": 0.55,
+  "bump": 0.05
+ }
+}

@@ -59,6 +59,35 @@ TEST_CASE("Wave displacement ramps up across the join at a waterfall foot", "[wa
     CHECK(previous == 1.f);
 }
 
+TEST_CASE("The water has no relief of its own at a step's lip and on its face", "[water]") {
+    auto c = make_course();
+    for (int i = 0; i < int(c.pts.size()); ++i) c.pts[size_t(i)] = { 6.f * float(i), 0.f, i < 9 ? 40.f : 39.4f, i == 9 ? -3.f : 3.f };      // (a small one: 0.6 m)
+    for (float z = -2.f; z <= 2.f; z += .5f) {
+        float before = wc::at(c, { 48.5f, z }).relief;
+        int face = 0;
+        for (float x = 48.52f; x < 55.f; x += .02f) {
+            const auto w = wc::at(c, { x, z });
+            CHECK(std::abs(w.relief - before) < .12f);      // (no jump: the surface stays one piece)
+            before = w.relief;
+            if (w.surf < 39.95f && w.surf > 39.45f) { CHECK(w.relief < .55f); ++face; }
+        }
+        CHECK(face > 5);
+    }
+}
+
+TEST_CASE("A small step's sheet stays over the stream's own surface", "[water]") {
+    for (float drop : { .3f, .6f, 1.1f }) {
+        const float fl = std::clamp(drop * .5f, .4f, 2.f), v = wc::sheet::speed_of(drop);
+        const auto surface = [&](float x) { const float t = std::clamp((x - 2.f) / fl, 0.f, 1.f); return 10.f - drop * t * t * (3.f - 2.f * t); };
+        const float x0 = wc::sheet::launch(1.9f, 6.f, 10.08f, 10.f - drop, surface, v);
+        CHECK(x0 < 2.6f);
+        for (float x = x0; surface(x) > 10.f - drop + .23f; x += .01f) {
+            const float t = (x - x0) / v;
+            CHECK(10.09f - .5f * wc::sheet::gravity * t * t > surface(x));
+        }
+    }
+}
+
 TEST_CASE("An early dip before a waterfall does not hide the sheet under the river", "[water]") {
     const auto surface = [](float x) {
         if (x < 2.f) return 10.f - .1f * std::sin(x*1.5f);
@@ -327,4 +356,29 @@ TEST_CASE("Tiled channel cache matches one carve per cell across seams and a wat
         CHECK(actual==expected);
         CHECK(base==reference);
     }
+}
+
+TEST_CASE("The surface is one piece where three reaches of a winding stair meet", "[water]") {
+    // Points 4 m apart in tight bends, every other one a step of 0.7 m: three segments' regions meet beside each joint.
+    wc::Course c = make_course();
+    float s = 60.f;
+    for (int i = 0; i < int(c.pts.size()); ++i) {
+        const bool step = i % 2 == 1;
+        s -= step ? .7f : .1f;
+        c.pts[size_t(i)] = { 3.5f * float(i), 4.f * std::sin(float(i) * .8f), s, step ? -3.f : 3.f };
+    }
+    float worst = 0.f; glm::vec2 at{ 0.f };
+    int seen = 0;
+    for (float z = -5.f; z <= 5.f; z += .1f) {
+        float before = -1e9f;
+        for (float x = 12.f; x < 45.f; x += .005f) {
+            const auto w = wc::at(c, { x, z });
+            if (!w.on || w.dist > wc::wet_reach(w)) { before = -1e9f; continue; }
+            if (before > -1e8f && std::abs(w.surf - before) > worst) { worst = std::abs(w.surf - before); at = { x, z }; }
+            before = w.surf; ++seen;
+        }
+    }
+    INFO("largest jump over 5 mm: " << worst << " m at " << at.x << ", " << at.y);
+    CHECK(seen > 100000);
+    CHECK(worst < .10f);      // (5 mm on the steepest face is 3 cm)
 }
