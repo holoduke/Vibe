@@ -2,6 +2,26 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Overlapping sun shadows
+
+On mesh surfaces, a ray that grazes a nearby player or prop can still hit a
+building farther along the same path. Limiting visibility to four times the
+estimated blocker distance let sunlight through at the edge of a nearby
+silhouette. The shortest rays stopped at 20 m.
+
+[The shared lighting rules](../../shaders/lighting_budget.glsl) keep the
+camera-dependent search for shadow softness. The final visibility rays
+reach 200 m, extended for the tower, whether the estimate is fresh or
+reused. Opaque hits still terminate the ordinary visibility test. Forward,
+deferred and half-resolution mesh shadows use the same range.
+
+To check the overlap, set the manual sun to 14 degrees elevation and 70
+degrees yaw, with softness 0.008 and weather off. Use third person at
+West Court with `VIBE_TEST_VIEWS=127:1577,67.1,4113,-1.47,-.59/1589,67.1,4116,-1.47,-.59/1545,67.1,4115,-1.47,-.59`.
+The first two views should show uninterrupted shade in front of the player.
+The third should show a full shadow in sunlight. The `[lightvis]` tests
+cover the search and visibility distances.
+
 ## Forest shade
 
 The vegetation pass uses the [nearby tree list](../../src/engine/forest_depth.h)
@@ -393,6 +413,27 @@ a clean tire outline and a stationary brake caliper through the spokes.
 - Opaque to the blender, depth-tested, no depth write. Parts are sorted far to near; two panes of ONE part behind each other are not sorted (the nearer one's reflection can be lost where they overlap).
 - It replaced a pattern of opaque dots in `cube.frag`, which neither upscaler blended (boiling panes, flickering monitors).
 - New glass: give a static-mesh part material `-3`. Nothing else.
+
+### Window edges
+
+At Shoreside, an oblique view through a window could show a second image
+of each upright in the glass. The old depth test checked a single point
+against the depth at the viewer's original pixel. A frame farther along
+the wall could pass that test and enter the filtered colour.
+
+Intact and cracked panes now use the same 9 mm optical path. The shift
+shrinks on screen with distance and fades at the viewport border. The
+shader checks the four sample depths against the glass plane at those
+four pixel centres. If any sample would include foreground geometry,
+the original pixel supplies the view through the glass. Rain and cracks
+still add local distortion. The driver's view retains its own refraction.
+
+`tests/test_glass.cpp` uses the maths from `shaders/glass_refraction.glsl`.
+To check the effect in game, face the bookshelves through the large window
+at (1873.15, 49.35, 2672.1) with yaw 1.08 and pitch -0.03 in a held view.
+Check the left frame against the books and the top of the sofa through
+the centre panes. In nine matching native 1600 × 900 views, the median
+GPU time for the combined FX pass was 0.12 ms before and after the change.
 
 ## Graphics quality rows (2026-11-23)
 

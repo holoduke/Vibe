@@ -23,7 +23,7 @@
 #include "engine/highway.h"     // highway::deck (bolts against the ground beyond the physics)
 #include "engine/gpu_particles.h"
 #include "engine/vk_engine/ground_close.h"
-#include "engine/gallery_targets.h"
+#include "engine/gallery_damage.h"
 #include "engine/world_places.h"
 #include "engine/impact_sparks.h"   // a strike's sparks by what was struck (2026-12-04)
 #include "engine/log.h"
@@ -443,6 +443,8 @@ void VulkanEngine::update_projectiles(float dt) {
         glm::vec3 ground_n(0.0f, 1.0f, 0.0f);
         glm::vec3 hit_pos(0.0f);
         bool was_car_hit = false;
+        bool target_hit = false;
+        glm::vec3 target_normal{};
         const float hole_scale = it->radius < .012f ? .54f : it->heavy_bullet ? 1.f : .8f;
         impact_sparks::Mat hit_mat = impact_sparks::Mat::Stone;      // what was struck, for its sparks (steel: set where a steel thing stopped it)
         glm::vec3 hs_at = it->prev_pos;      // a laser shot: how far its way was tested
@@ -493,6 +495,24 @@ void VulkanEngine::update_projectiles(float dt) {
                         const bool blocked = length > .01f && physics_->raycast_shot(from,leg/length,length-.01f).hit;
                         if (blocked) panel_car = nullptr;
                         else bp = panel_hit;
+                    }
+                }
+                // Clip this step to the moving target before testing people and
+                // scenery. Only commit the damage if nothing nearer takes the hit.
+                gallery_targets::Hit target;
+                auto& range=gallery_targets::session();
+                if (range.active) {
+                    if (const auto* place=places::home().find("gallery"); place && place->has_at) {
+                        const auto from=std::isnan(it->prev_pos.x) ? it->spawn_origin-it->initial_dir*.5f : b_prev;
+                        const float tip=it->hitscan || panel_car ? 0.f : it->radius<.012f ? .014f : kProjectileHalf;
+                        const auto segment=bp-from+tip*it->initial_dir;
+                        target=range.trace(from-place->at,segment,1.f);
+                        if (target.id>=0) {
+                            const float len=glm::length(segment);
+                            if (target.t*len>.01f && physics_->raycast_shot(from,segment/len,target.t*len-.01f).hit)
+                                target.id=-1;
+                            else bp=from+target.t*segment;
+                        }
                     }
                 }
                 // somebody else's bullet going past the listener: the crack or the whiz (gun_audio.cpp)
@@ -894,7 +914,17 @@ void VulkanEngine::update_projectiles(float dt) {
                 // any noticeable direction change or a big slowdown = impact.
                 // Only a near-grazing deflection (≤ ~25°) lets it ricochet.
                 // (A laser shot: at the end of its way - what the physics' ray or a car stopped it on, or its range.)
-                if (!drop && panel_car) {
+                if (!drop && target.id>=0) {
+                    drop=was_impact=target_hit=true;
+                    hit_pos=bp;
+                    target_normal=target.normal;
+                    auto& struck=range.panels[target.id];
+                    struck.strike(target,hole_scale);
+                    hit_mat=gallery_targets::steel(target.id) ? impact_sparks::Mat::Metal : impact_sparks::Mat::Wood;
+                    if (static const bool lg=std::getenv("VIBE_LOG_BOLT")!=nullptr; lg)
+                        log::infof("[gallery] target %d at %.3f %.3f %.3f, %zu marks, fixings lost %u",
+                                   target.id,double(hit_pos.x),double(hit_pos.y),double(hit_pos.z),struck.marks.size(),struck.broken);
+                } else if (!drop && panel_car) {
                     drop = true;
                     was_impact = was_car_hit = true;
                     hit_pos = panel_hit;
@@ -1045,6 +1075,7 @@ void VulkanEngine::update_projectiles(float dt) {
                                          : -it->initial_dir;
                 if (ground_hit) reflect = glm::reflect(it->initial_dir, ground_n);   // (Jolt never saw that ground)
                 glm::vec3 saved_dir = it->initial_dir;
+                if (target_hit) reflect=glm::reflect(saved_dir,target_normal);
                 uint32_t  saved_body = it->body_id;
                 // A voxel-tower hit already carved the crater above; skip the
                 // wall decal for those (the hole is the mark). Terrain /
@@ -1073,7 +1104,32 @@ void VulkanEngine::update_projectiles(float dt) {
                     const auto* range = places::home().find("gallery");
                     if (range && range->has_at) hit_mat = gallery_targets::material(hit_pos - range->at, hit_mat);
                 }
-                if (!was_voxel_hit) {
+                if (target_hit && gpup::on()) {
+                    // Pale paper curls in front, a faster burst of splinters out
+                    // the back. A steel strike strips enamel around the crater.
+                    const bool metal=hit_mat==impact_sparks::Mat::Metal;
+                    gpup::Burst chip;
+                    chip.kind=gpup::Debris;
+                    chip.count=metal ? 4 : 5;
+                    chip.pos=hit_pos+target_normal*.014f;
+                    chip.vel=target_normal*1.7f+glm::vec3(0,.8f,0);
+                    chip.vel_jit=1.6f;
+                    chip.size=(metal ? .0035f : .0055f)*hole_scale;
+                    chip.size_jit=.7f;
+                    chip.life=1.3f;
+                    chip.life_jit=.3f;
+                    chip.floor_y=gy;
+                    chip.color=metal ? glm::vec3(.42f,.39f,.35f) : glm::vec3(.84f,.77f,.60f);
+                    gpup::emit(chip);
+                    if (!metal) {
+                        chip.pos=hit_pos-target_normal*.105f;
+                        chip.vel=saved_dir*3.1f;
+                        chip.vel_jit=2.f;
+                        chip.color={.49f,.31f,.15f};
+                        gpup::emit(chip);
+                    }
+                }
+                if (!was_voxel_hit && !target_hit) {
                     auto surface = static_cast<bullet_mark::Surface>(hit_mat);
                     if (surface == bullet_mark::Stone && (ground_hit || std::abs(hit_pos.y - gy) < .35f)) {
                         const bool paved = on_road || ground_relief_keep(hit_pos.x, hit_pos.z) < .1f || hit_pos.y > gy+.35f;
@@ -1081,7 +1137,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     }
                     spawn_impact_decal(hit_pos, saved_dir, ground_hit ? &ground_n : nullptr, surface, hole_scale);
                 }
-                if (gpup::on() && (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) && !(on_road && gunfx_on())) {
+                if (!target_hit && gpup::on() && (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) && !(on_road && gunfx_on())) {
                     const glm::vec3 n = ground_hit ? ground_n : glm::vec3(0.0f, 1.0f, 0.0f);
                     const glm::vec3 out = glm::normalize(n * 1.4f + glm::normalize(reflect + glm::vec3(1e-5f)) * 0.6f);
                     gpup::Burst d; d.kind = gpup::Debris; d.count = 10;
@@ -1100,7 +1156,8 @@ void VulkanEngine::update_projectiles(float dt) {
                     // a strike's sparks, by what was struck and how hard (engine/impact_sparks.h): a few short
                     // streaks of millimetre flecks, not the old fan of 45 (2026-12-04)
                     const glm::vec3 fwd = glm::length(reflect) > 1e-3f ? glm::normalize(reflect) : glm::vec3(0.0f, 1.0f, 0.0f);
-                    const float head_on = glm::clamp(glm::dot(fwd, -glm::normalize(saved_dir + glm::vec3(1e-5f))), 0.0f, 1.0f);
+                    const float head_on = target_hit ? std::abs(glm::dot(target_normal,saved_dir))
+                        : glm::clamp(glm::dot(fwd, -glm::normalize(saved_dir + glm::vec3(1e-5f))), 0.0f, 1.0f);
                     const impact_sparks::Spec sp = impact_sparks::of(hit_mat, it->initial_speed, head_on, game_.spark_scale);
                     if (sp.count > 0) {
                         gpup::Burst b; b.kind = gpup::Spark; b.count = uint32_t(sp.count);

@@ -34,6 +34,9 @@
 #include "engine/jobs.h"
 #include "engine/frame_budget.h"
 #include "engine/harbor_crane.h"
+#include "engine/gallery_damage_mesh.h"
+#include "engine/gallery_drop.h"
+#include "engine/world_sound.h"
 #include "engine/gannet_boats.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/ar_focus.h"
@@ -400,7 +403,8 @@ struct SideData {
     std::vector<Roof> roofs;
     struct Pad { float x0, z0, x1, z1, h0, h1; };
     std::vector<Pad> pads;
-    std::vector<glm::vec4> cuts, mown;
+    std::vector<glm::vec4> cuts;
+    std::vector<near_ground::Lawn> mown;
     struct Bed { glm::vec3 a, b; float w; };
     std::vector<Bed> beds;
     std::vector<std::string> garden;        // planter / pot / plant lines, in the package's frame
@@ -413,6 +417,7 @@ struct SideData {
 }  // namespace
 
 struct VulkanEngine::PackageStreamState {
+    std::array<gallery_targets::Drop,gallery_targets::count> drops;
     enum Stage { Out, Reading, Building, In };
     // mask: bit i = drawn at level i; bit 8 + j = drawn with detail j; bit 16 = the plots' one far model (a level's `merged`)
     struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed;
@@ -431,7 +436,17 @@ struct VulkanEngine::PackageStreamState {
         uint64_t transition = 0;
         uint32_t first[kRoles] = {}, count[kRoles] = {};          // per role: its run in insts (kRooms: in room_insts)
     };
+    struct TargetPart {
+        size_t index;
+        int id;
+        bool sling;
+        uint32_t mask;
+        std::string material;
+        game::LevelMesh clean;
+        unsigned revision = 0;
+    };
     struct Stream {
+        std::vector<TargetPart> targets;
         std::string path;
         Stage stage = Out;
         std::future<std::vector<PItem>> job;
@@ -480,7 +495,8 @@ struct VulkanEngine::PackageStreamState {
         // is in by pkg_lists_sync - the engine's lists of roofs, pads, grass cuts, lawns, beds and walks are the CHART's.
         std::vector<SideData::Roof> roofs;
         std::vector<SideData::Pad> pads;
-        std::vector<glm::vec4> cuts, mown;
+        std::vector<glm::vec4> cuts;
+        std::vector<near_ground::Lawn> mown;
         std::vector<SideData::Bed> beds;
         std::vector<cover::Strip> decks;
         bool far_garden = false;                        // (its planting stands in the streamed woods' cells: wv_plants_set)
@@ -531,7 +547,8 @@ struct VulkanEngine::PackageStreamState {
     size_t blk_at[4] = {}, blk_n[4] = {};
     std::vector<Shelter> keep_roofs;
     std::vector<DrivePad> keep_pads;
-    std::vector<glm::vec4> keep_cuts, keep_mown;
+    std::vector<glm::vec4> keep_cuts;
+    std::vector<near_ground::Lawn> keep_mown;
     bool away = false, lists_dirty = true, far_decks = false;
     uint32_t lists_serial = ~0u;
     uint64_t lists_gen = 1;
@@ -624,14 +641,23 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             glm::vec3 p, q; float h0 = 0.0f, h1 = 0.0f, yaw = 0.0f, toward = 0.0f, clear = 0.0f; char zn[48] = {};
             if (std::sscanf(line, "zone %47s %f %f %f %f %f %f %f", zn, &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 8) D.zones.push_back({ zn, b + glm::min(p, q), b + glm::max(p, q), h0 });
             else if (std::strstr(line, " timber_panel")) { /* garden_panels owns the live collider */ }
-            else if (std::sscanf(line, "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) { if (std::strstr(line, " see")) D.see.push_back(uint32_t(D.cols.size())); D.cols.push_back({ b + glm::min(p, q), b + glm::max(p, q) }); ++D.boxes; }
+            else if (std::sscanf(line, "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) {
+                // These rest boxes are for the bake. A stationary copy would stop
+                // a round in midair once the target has swung away or fallen.
+                if (pk.id=="gallery" && std::strstr(line," target")) continue;
+                if (std::strstr(line, " see")) D.see.push_back(uint32_t(D.cols.size()));
+                D.cols.push_back({ b + glm::min(p, q), b + glm::max(p, q) });
+                ++D.boxes;
+            }
             else if (place_package::RoomLamp rl; !std::strncmp(line, "lightin ", 8) && place_package::parse_lightin(line, rl)) {
                 D.room_lights.push_back(glm::vec4(b + rl.pos, rl.strength));
                 D.room_light_plot.push_back(-1);
                 D.room_spots.push_back(glm::vec4(rl.dir, rl.cos_outer));
                 D.room_cones.emplace_back(rl);
             }
-            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) D.mown.push_back(glm::vec4(b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z));      // (short grass: a lawn, a green - veg_stream.cpp)
+            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4 ||
+                     std::sscanf(line, "lawn %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4)
+                D.mown.push_back({{b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z}, line[0] == 'l'});
             else if (std::sscanf(line, "bed %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 7) D.beds.push_back({ b + p, b + q, h0 });      // (where a player lies down: player/sleep.cpp)
             else if (std::sscanf(line, "light %f %f %f", &p.x, &p.y, &p.z) == 3) { if (!pk.lamps_code) D.lamps.push_back(b + p); }      // (`lamps code`: the place's own code lights them - the beach's lamps are small lights of their kinds)
             else if (std::sscanf(line, "shelter %f %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &h0, &clear) >= 5) { D.roofs.push_back({ glm::vec2(b.x + p.x, b.z + p.z), glm::vec2(b.x + q.x, b.z + q.z), b.y + h0, clear }); }
@@ -693,9 +719,10 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
                 p.y = q.y = 0.0f; plots::box_to_site(L, p, q, s0, s1);
                 D.cuts.push_back(glm::vec4(b.x + s0.x, b.z + s0.z, b.x + s1.x, b.z + s1.z));
             }
-            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) {
+            else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4 ||
+                     std::sscanf(line, "lawn %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) {
                 p.y = q.y = 0.0f; plots::box_to_site(L, p, q, s0, s1);
-                D.mown.push_back(glm::vec4(b.x + s0.x, b.z + s0.z, b.x + s1.x, b.z + s1.z));
+                D.mown.push_back({{b.x + s0.x, b.z + s0.z, b.x + s1.x, b.z + s1.z}, line[0] == 'l'});
             }
             else if (std::sscanf(line, "pad %f %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &h0, &h1) == 6) {
                 p.y = q.y = 0.0f; plots::box_to_site(L, p, q, s0, s1);
@@ -925,7 +952,10 @@ void VulkanEngine::pkg_lists_sync() {
         for (const SideData::Roof& r : P.roofs) { const glm::vec4 b = rect(r.lo.x, r.lo.y, r.hi.x, r.hi.y); shelters_.push_back({ glm::vec2(b.x, b.y), glm::vec2(b.z, b.w), r.top, r.clear }); }
         for (const SideData::Pad& p : P.pads) { const glm::vec4 b = rect(p.x0, p.z0, p.x1, p.z1); drive_pads_.push_back({ b.x, b.y, b.z, b.w, p.h0, p.h1 }); }
         for (const glm::vec4& c : P.cuts) home_grass_cuts_.push_back(rect(c.x, c.y, c.z, c.w));
-        for (const glm::vec4& c : P.mown) home_grass_mown_.push_back(rect(c.x, c.y, c.z, c.w));
+        for (const auto& lawn : P.mown) {
+            const auto& c = lawn.bounds;
+            home_grass_mown_.push_back({rect(c.x, c.y, c.z, c.w), lawn.planted});
+        }
         if (beds_free) for (const SideData::Bed& e : P.beds) { if (home) sleep_bed_add(e.a, e.b, e.w); else sleep_bed_add(P.to_chart(e.a), P.to_chart(e.b), e.w); }
         // (its walks: home's registry has them in home coordinates - pkg_side_apply; another chart asks cover::carried())
         if (!home && !P.decks.empty()) {
@@ -957,6 +987,7 @@ bool VulkanEngine::pkg_frame(int slot, glm::mat4& X) const {
 void VulkanEngine::pkg_stream_init() {
     if (pkgs_) return;
     pkgs_ = new PackageStreamState();
+    gallery_targets::session() = {};
     PackageStreamState& S = *pkgs_;
     // A SLOT A PACKAGE, FROM ITS RECORD (no manifest, no sidecar: with a packed index no folder is opened here) ...
     const auto t_slots = std::chrono::steady_clock::now();
@@ -1211,7 +1242,7 @@ void VulkanEngine::pkg_stream_poll() {
                     std::vector<CastleMeshGpu> g;
                     g.reserve(T.building.size());
                     for (auto& part : T.building) g.push_back(std::move(part.g));
-                    destroy_mesh_parts(g); T.building.clear(); T.items.clear(); T.glass_wait.clear(); T.stage = Stage::Out;
+                    destroy_mesh_parts(g); T.building.clear(); T.items.clear(); T.glass_wait.clear(); T.targets.clear(); T.stage = Stage::Out;
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
                     return false;
                 }
@@ -1289,6 +1320,16 @@ void VulkanEngine::pkg_stream_poll() {
                     for (size_t z = 0; z < P.zones.size(); ++z) if (P.zones[z].set == it.set) T.building.back().zone = int(z);
                     T.building.back().lmin = it.mesh.bmin; T.building.back().lmax = it.mesh.bmax;
                     if (it.car < 0) T.tris += it.mesh.idx.size() / 3;
+                    if (pk.id=="gallery" && M.name=="main") {
+                        int id=-1;
+                        const bool sling=std::sscanf(it.set.c_str(),"sling_%d",&id)==1;
+                        if ((sling || std::sscanf(it.set.c_str(),"face_%d",&id)==1) &&
+                            id>=0 && id<gallery_targets::count) {
+                            gpu.articulated=true;
+                            if (sling && it.mat=="steel") gpu.show_m=54.f;
+                            T.targets.push_back({T.building.size()-1,id,sling,mask,it.mat,std::move(it.mesh)});
+                        }
+                    }
                 }
                 if (!batch.empty()) {
                     build_mesh_part_blas(batch, true, &batch_compact);      // (compacted once built: state/part_blas.h)
@@ -1321,7 +1362,7 @@ void VulkanEngine::pkg_stream_poll() {
                     std::vector<CastleMeshGpu> g;
                     g.reserve(T.parts.size());
                     for (auto& part : T.parts) g.push_back(std::move(part.g));
-                    T.parts.clear(); T.direct.clear(); T.moorings.clear();
+                    T.parts.clear(); T.direct.clear(); T.moorings.clear(); T.targets.clear();
                     if (!g.empty()) S.retired.emplace_back(12, std::move(g));
                     T.stage = Stage::Out;
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
@@ -1339,6 +1380,73 @@ void VulkanEngine::pkg_stream_poll() {
             if (M.below > 0.0f && home) dist = pkg_levels::read_distance(dist, pe.y - (P.base.y + pk.boxes[size_t(M.box)].top), M.below, M.read);      // (not read from the air: `below`)
             if (M.after >= 0 && (P.streams[size_t(M.after)].stage != Stage::In || P.no_detail || P.force > 0)) dist = 1e9f;
             const bool ch = step(si, dist);
+            if (pk.id=="gallery" && M.name=="main") {
+                auto& stream=P.streams[si];
+                auto& range=gallery_targets::session();
+                range.active=home && globe::current().home && stream.stage==Stage::In && !stream.targets.empty();
+                if (!range.active) {
+                    for (int id=0;id<gallery_targets::count;++id)
+                        if (S.drops[id].body) S.drops[id].stop(physics_.get(),range.panels[id]);
+                }
+                if (range.active) {
+                    for (int id=0;id<gallery_targets::count;++id) {
+                        auto& panel=range.panels[id];
+                        if (!panel.moving || state_!=State::Playing) continue;
+                        if (panel.broken!=3) { panel.swing_step(id,last_frame_dt_); continue; }
+                        const auto ground=[&](float x,float z) { return sample_terrain_height(x,z); };
+                        if (physics_ && S.drops[id].step(*physics_,panel,id,P.base,last_frame_dt_,ground) && world_sound_)
+                            world_sound_->impact(gallery_targets::steel(id) ? impact_audio::Metal : impact_audio::Wood,
+                                P.base+glm::vec3(panel.pose*glm::vec4(gallery_targets::centre(id),1)));
+                    }
+                    // Batch all hits since the last frame, including a shotgun's
+                    // pellets. Moving a clean or already marked panel only updates its pose.
+                    std::vector<CastleMeshGpu> fresh, old;
+                    std::vector<size_t> replace;
+                    std::optional<GpuAsyncBatch> upload;
+                    for (auto& item:stream.targets) {
+                        const auto& panel=range.panels[item.id];
+                        if (item.sling || item.revision==panel.revision) continue;
+                        item.revision=panel.revision;
+                        auto mesh=gallery_targets::damaged(item.clean,item.material,item.id,panel);
+                        auto& part=stream.parts[item.index];
+                        // A shot through a small printed letter can erase that
+                        // layer entirely. Do not leave its previous mesh floating.
+                        part.mask=mesh.idx.empty() ? 0u : item.mask;
+                        if (mesh.idx.empty()) { changed=true; continue; }
+                        if (!upload) upload.emplace(device_,graphics_queue_,graphics_queue_family_);
+                        stash_mesh_lods(reinterpret_cast<const Vertex*>(mesh.verts.data()),mesh.verts.size(),
+                                        mesh.idx.data(),mesh.idx.size(),{});
+                        auto& g=fresh.emplace_back(make_mesh_part(mesh));
+                        g.articulated=true;
+                        part.lmin=mesh.bmin;
+                        part.lmax=mesh.bmax;
+                        replace.push_back(item.index);
+                    }
+                    if (!fresh.empty()) {
+                        build_mesh_part_blas(fresh);
+                        for (size_t j=0;j<fresh.size();++j) {
+                            auto& g=stream.parts[replace[j]].g;
+                            fresh[j].xf=g.xf;
+                            old.push_back(std::move(g));
+                            g=std::move(fresh[j]);
+                        }
+                        S.retired.emplace_back(12,std::move(old));
+                        changed=true;
+                    }
+                    for (const auto& item:stream.targets) {
+                        const auto& panel=range.panels[item.id];
+                        auto& part=stream.parts[item.index];
+                        const auto previous=part.g.xf;
+                        const auto xf=P.X*(item.sling ? panel.sling : panel.pose);
+                        if (xf==previous && !changed && !reframed && !ch) {
+                            part.g.xf_prev=previous;
+                            continue;
+                        }
+                        PackageStreamState::place_part(part.g,xf,xf,part.lmin,part.lmax);
+                        if (!ch && !reframed) part.g.xf_prev=previous;
+                    }
+                }
+            }
             if (pk.id=="gannet" && env_->fleet && P.streams[si].stage==Stage::In &&
                 (ch || reframed || P.streams[si].floating || env_->fleet->active)) {
                 auto& stream=P.streams[si];
@@ -1902,6 +2010,9 @@ void VulkanEngine::pkg_arrive_poll() {
 void VulkanEngine::pkg_stream_destroy() {
 
     if (!pkgs_) return;
+    for (int id=0;id<gallery_targets::count;++id)
+        if (pkgs_->drops[id].body) pkgs_->drops[id].stop(physics_.get(),gallery_targets::session().panels[id]);
+    gallery_targets::session().active=false;
     if (env_ && env_->fleet) {
         if (physics_) env_->fleet->release(*physics_);
         env_->fleet.reset();

@@ -149,7 +149,8 @@ game::WeaponPickup VulkanEngine::weapon_pickup_focus() const {
     const auto eye = player_.eye_position(), look = player_.forward();
     game::WeaponPickup pick;
     if (const auto* gallery = places::home().find("gallery"); gallery && gallery->has_at) {
-        pick.slot = gallery_weapons::aimed_weapon(eye - gallery->at, look);
+        const auto camera = tps_active() ? tps_camera_pos() : eye;
+        pick.slot = gallery_weapons::aimed_weapon(eye - gallery->at, look, inventory_, camera - eye);
         pick.range = pick.slot != 0;
     }
     glm::vec3 origin;

@@ -4,6 +4,9 @@
 #include "game/world_map.h"
 #include "npc/gallery.h"
 #include "engine/gallery_targets.h"
+#include "engine/gallery_damage_mesh.h"
+#include "engine/gallery_drop.h"
+#include "engine/bullet_mark.h"
 #include "engine/gallery_weapons.h"
 #include "game/resume.h"
 #include "engine/vk_engine/people/cat_mesh.h"
@@ -574,6 +577,41 @@ TEST_CASE("Gulls Eye issues two independent guns from the arrivals side", "[plac
     CHECK(inventory.available(3,true));
 }
 
+TEST_CASE("Gulls Eye keeps Use on the gun under the crosshair across the display", "[places][gallery]") {
+    using namespace vibe::gallery_weapons;
+    constexpr glm::vec3 forward{0,0,1};
+    for (const int slot : {2,3}) {
+        for (const float distance : {.66f, 1.32f, 2.5f}) {
+            const auto eye = pad(slot) + glm::vec3(0,.45f,-distance);
+            CHECK(aimed_weapon(eye,forward) == slot);
+            CHECK(aimed_weapon(eye - glm::vec3(0,.7f,0),forward) == slot);
+            CHECK(aimed_weapon(eye,glm::normalize(pad(slot)-eye)) == slot);
+            CHECK(aimed_weapon(eye,-forward) == 0);
+            CHECK(aimed_weapon(eye,glm::normalize(forward + glm::vec3(0,1,0))) == 0);
+            CHECK(aimed_weapon(eye,glm::normalize(forward - glm::vec3(0,2,0))) == 0);
+        }
+    }
+
+    const auto eye = centre + glm::vec3(0,.55f,-1.32f);
+    // Same view direction and body, different shoulders. The right shoulder
+    // looks directly at the pistol label, even with the rifle nearer the body.
+    const auto look = glm::normalize(glm::vec3(0,-.18f,1));
+    const auto right = glm::vec3(-.65f,.3f,0) - 3.3f*look;
+    CHECK(aimed_weapon(eye,look,{},right) == 3);
+    CHECK(aimed_weapon(eye,look,{},right + glm::vec3(1.3f,0,0)) == 2);
+    CHECK(aimed_weapon(eye + glm::vec3(0,0,-1.5f),look,{},right) == 0);
+
+    const auto gap = centre + glm::vec3(-.18f,.45f,-1.25f);
+    vibe::game::Inventory rack{false};
+    CHECK(aimed_weapon(gap,forward,rack) == 2);
+    REQUIRE(rack.take(2,true));
+    CHECK(aimed_weapon(gap,forward,rack) == 3);
+    CHECK(aimed_weapon(eye,forward,rack) == 3);
+    CHECK(aimed_weapon(eye,glm::normalize(pad(2)-eye),rack) == 0);
+    REQUIRE(rack.take(3,true));
+    CHECK(aimed_weapon(gap,forward,rack) == 0);
+}
+
 TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", "[places][gallery]") {
     using M = impact_sparks::Mat;
     std::ifstream file(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.col");
@@ -612,10 +650,123 @@ TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", 
             }
             REQUIRE(first==distance);
             const glm::vec3 face(lane.x+dx,y,1.f+first);
-            CHECK(gallery_targets::material(face,M::Stone)==(steel ? M::Metal : M::Wood));
+            const auto post=face+glm::vec3(steel ? .58f : .35f,0,.09f);
+            CHECK(gallery_targets::material(post,M::Stone)==(steel ? M::Metal : M::Wood));
+            CHECK(gallery_targets::material(face,M::Stone)==M::Stone);  // no static target left behind
             CHECK(gallery_targets::material(face+glm::vec3(.5f,0,0),M::Stone)==M::Stone);
             CHECK(gallery_targets::material(face+glm::vec3(0,0,.2f),M::Stone)==M::Stone);
         }
+    }
+}
+
+TEST_CASE("Gulls Eye shots cut the card and dent the plate in the exported model", "[places][gallery]") {
+    using namespace vibe::gallery_targets;
+    const auto groups = game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.mesh");
+    Range range;
+    for (int id=0; id<count; ++id) {
+        const auto c=centre(id);
+        const auto start=c+glm::vec3(.027f,-.008f,-2.f);
+        const glm::vec3 step(0,0,4.f);
+        CHECK(range.trace(start,step,.2f).id==-1);
+        const Hit contact=range.trace(start,step,1.f);
+        REQUIRE(contact.id==id);
+        auto& panel=range.panels[id];
+        panel.strike(contact,1.f);
+        CHECK(range.trace(start,step,1.f).id==(steel(id) ? id : -1));
+        CHECK(range.trace(start+glm::vec3(.06f,0,0),step,1.f).id==id);
+
+        // Independent triangle tests against every original layer and the
+        // rebuilt model. No opaque disk can substitute for the through hole.
+        auto trace=[&](const game::LevelMesh& m,float& t) {
+            glm::vec3 n;
+            for (size_t j=0;j<m.idx.size();j+=3)
+                bullet_mark::triangle(start,step,m.verts.at(m.idx[j]).p,m.verts.at(m.idx[j+1]).p,
+                                      m.verts.at(m.idx[j+2]).p,t,n);
+        };
+        float before=2.f, after=2.f;
+        const auto prefix="face_"+std::to_string(id)+".";
+        for (const auto& g:groups) if (g.name.starts_with(prefix)) {
+            trace(g.mesh,before);
+            auto mesh=damaged(g.mesh,g.name.substr(prefix.size()),id,panel);
+            trace(mesh,after);
+        }
+        CAPTURE(id,before,after);
+        REQUIRE(before<.5f);
+        if (steel(id)) {
+            CHECK(after>before+.001f);
+            CHECK(after<.5f);
+        } else CHECK(after==2.f);
+    }
+}
+
+TEST_CASE("Gulls Eye moving targets retain hits and leave the shot path when released", "[places][gallery]") {
+    using namespace vibe::gallery_targets;
+    for (int id : {0,1}) {
+        Range range;
+        auto& p=range.panels[id];
+        const auto c=centre(id);
+        auto aim=[&](glm::vec3 local) {
+            const auto v=glm::vec3(p.pose[2]);
+            return range.trace(glm::vec3(p.pose*glm::vec4(local,1))-v,2.f*v,1.f);
+        };
+        auto h=aim(c);
+        REQUIRE(h.id==id);
+        p.strike(h,1.f);
+        for (int j=0;j<20;++j) p.swing_step(id,1.f/60.f);
+        CHECK(p.swing<0.f);
+        CHECK(aim(c).id==(steel(id) ? id : -1));
+        for (int side : {0,1}) {
+            h=aim(fastener(id,side));
+            REQUIRE(h.id==id);
+            p.strike(h,1.f);
+            for (int j=0;j<15;++j) p.swing_step(id,1.f/60.f);
+            if (!side) {
+                CHECK(p.broken==1);
+                CHECK(p.lean>0.f);
+            }
+        }
+        REQUIRE(p.broken==3);
+        PhysicsWorld world;
+        const auto initial=world.body_count();
+        Drop falling;
+        bool bounced=false;
+        const glm::vec3 origin(532,61,1918);
+        for (int j=0;j<480 && p.moving;++j) {
+            bounced |= falling.step(world,p,id,origin,1.f/60.f,[](float,float){return 60.5f;});
+            world.step(1.f/60.f);
+        }
+        CHECK(bounced);
+        CHECK_FALSE(p.moving);
+        CHECK(world.body_count()==initial);
+        CHECK(range.trace(c-glm::vec3(0,0,1),glm::vec3(0,0,2),1.f).id==-1);
+        const auto rest=glm::vec3(p.pose*glm::vec4(c,1));
+        CHECK(std::abs(rest.y-half(id).z+.5f)<.025f);
+        CHECK(range.trace(rest+glm::vec3(.1f,1,0),glm::vec3(0,-2,0),1.f).id==id);
+    }
+}
+
+TEST_CASE("Gulls Eye hit history stays bounded through sustained fire", "[places][gallery]") {
+    using namespace vibe::gallery_targets;
+    for (int id : {0,1}) {
+        auto c=centre(id);
+        c.z-=half(id).z;
+        const auto h=half(id);
+        game::LevelMesh clean;
+        for (auto v: {glm::vec2(-1,-1),glm::vec2(-1,1),glm::vec2(1,1),glm::vec2(1,-1)})
+            clean.verts.push_back({c+glm::vec3(v*glm::vec2(h),0),{0,0,-1},0,0});
+        clean.idx={0,1,2,0,2,3};
+        Panel panel;
+        for (int i=0;i<80;++i) {
+            const auto v=glm::vec3(.055f*(float(i%10)-4.5f),.06f*(float(i/10)-3.5f),0);
+            panel.strike({id,c+v,{0,0,1},{0,0,-1}},1.f);
+        }
+        REQUIRE(panel.marks.size()==64);
+        const auto mesh=damaged(clean,steel(id) ? "steel" : "ink",id,panel);
+        CHECK(mesh.idx.size()%3==0);
+        CHECK(mesh.idx.size()<120000);
+        CHECK(*std::max_element(mesh.idx.begin(),mesh.idx.end()) < mesh.verts.size());
+        for (const auto& v:mesh.verts)
+            if (!std::isfinite(glm::dot(v.p,v.n))) FAIL("Non-finite damage vertex");
     }
 }
 

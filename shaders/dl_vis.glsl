@@ -195,7 +195,8 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         float base_softness = scene.rt_params.x;
         float kBlockerCone = base_softness * 4.0;
         float towerReach = tower_sun_reach(origin, L);
-        float kBlockerTMax = max(towerReach, clamp(cam_dist * 4.0, 30.0, 200.0));
+        float kBlockerTMax = mesh_blocker_reach(cam_dist, towerReach);
+        float kShadowTMax = mesh_sun_reach(towerReach);
 
         // 4-tap blocker search to match cube.frag's coverage (was 2-tap;
         // 2 missed the wall in cone-search through tight openings,
@@ -209,10 +210,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         float pp_phi = rand(seed_stable + uvec3(0u, 99u, 0u)) * 6.28318530718;
         float pp_c = cos(pp_phi), pp_s = sin(pp_phi);
         // Under DLSS Ray Reconstruction (rt_flags.x bit 1) the seed changes
-        // every frame and RR averages over time: 2 blocker rays per frame
-        // estimate the same mean distance as 4 - and a single one when the
-        // softness is so low that the penumbra is sub-pixel anyway (the
-        // distance then only sets the shadow ray's length).
+        // every frame and RR averages the penumbra estimate over time.
         // (One, whatever the softness - 2026-11-24: the second ray was a third of all the sun's
         // shadow rays, spent on halving the noise of a distance that only sets the penumbra's
         // width; the shadow ray below is traced either way, and RR averages the width as well.)
@@ -269,9 +267,6 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, float reuse_t, out 
         // matches cube.frag's behaviour (it samples shadow_lr texture
         // unconditionally, never gated on a blocker hit).
         {
-            // (a carried distance sets the penumbra only: the rays reach as far as after an empty search - a stale
-            //  near blocker that has moved away must not cut them short of the building or crown behind it)
-            float kShadowTMax = max(towerReach, clamp((reuse_t > 0.0 ? 50.0 : avg_t) * 4.0, 20.0, 200.0));
             // (the cone: surface_light.glsl sl_sun_penumbra - one formula with the ground's rays, terrain_rm_sun.glsl)
             // (THE FAR BLOCKER'S PENUMBRA, "towerlight3" 2026-12-14. The cone is an ANGLE: a constant one already widens the
             //  penumbra in step with the blocker's distance. The curve above widens the angle as well - right for the contact

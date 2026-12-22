@@ -5,6 +5,25 @@
 
 namespace vibe::npc {
 namespace {
+// Pitch layout and roster size belong to the receiving site. Carry across
+// the moving ball, decisions, animation timing and random sequence.
+template<class IO,class Match>
+void play(IO& io,Match& m) {
+    io(m.ball,m.velocity,m.aim,m.height,m.vz,m.control,m.wind,m.restart,m.free_time,
+       m.owner,m.receiver,m.last,m.pass_to,m.restart_team,m.shot,m.scored,m.goals,
+       m.passes,m.shots,m.interceptions,m.saves,m.seed);
+    auto valid=[&](int i) { return i>=-1 && i<m.side*2; };
+    live::check(valid(m.owner) && valid(m.receiver) && valid(m.last) && valid(m.pass_to) &&
+                (m.restart_team==0 || m.restart_team==1) && glm::length(m.ball)<100 &&
+                glm::length(m.velocity)<50 && m.height>=0 && m.height<20);
+    for (int i=0;i<2*m.side;++i) {
+        auto& p=m.players[i];
+        io(p.pos,p.vel,p.face,p.stride,p.age,p.lock,p.recovery,p.move,p.active);
+        live::check(p.move>=football::Move::Run && p.move<=football::Move::Guard &&
+                    glm::length(p.pos)<100 && glm::length(p.vel)<20 && p.age>=0 && p.lock>=0);
+    }
+}
+
 // Decisions and the lane cursor are authoritative. Nav worker handles, pointers,
 // rendering history and path-planner jobs belong to the receiving process.
 template<class IO,class A>
@@ -45,7 +64,7 @@ std::vector<uint8_t> World::save_handoff() const {
     if(w.is_replica || w.agents.empty()) return {};
     try {
         live::Writer out;
-        uint32_t version=1;
+        uint32_t version=2;
         out(version,w.population.seed,w.road.length,w.clock,w.steps,w.rng.s,w.hrng.s,w.hours);
         out.list(w.agents,kMaxAgents,[&](const auto& a){decisions(out,a);});
         auto owners=[&](const auto& list) {
@@ -56,6 +75,8 @@ std::vector<uint8_t> World::save_handoff() const {
         auto town=w.population.history.empty()?std::string{}:w.population.encode();
         auto cars=w.commute?w.commute->moving():std::string{};
         out(town,cars);
+        out.count(w.matches.size(),kMaxAgents);
+        for (auto& m:w.matches) play(out,m);
         // The transfer envelope checks the complete image on the worker.
         return {out.bytes.begin(),out.bytes.end()};
     } catch(const std::exception&) { return {}; }
@@ -69,7 +90,7 @@ bool World::Impl::restore_handoff(const std::vector<uint8_t>& data) {
         float length=0,at=0,hour=0;
         int tick=0;
         in(version,seed,length,at,tick,r,h,hour);
-        live::check(version==1 && seed==population.seed && std::abs(length-road.length)<.1f &&
+        live::check((version==2 || (version==1 && matches.empty())) && seed==population.seed && std::abs(length-road.length)<.1f &&
             at>=0 && tick>=0 && tick<2000000000 && hour>=0 && hour<=24);
         std::vector<Agent> next;
         in.list(next,kMaxAgents,[&](auto& a){decisions(in,a);});
@@ -113,12 +134,21 @@ bool World::Impl::restore_handoff(const std::vector<uint8_t>& data) {
         for(int id:beach) live::check(agent(id));
         std::string residentsData,cars;
         in(residentsData,cars);
+        auto games=matches;
+        if (version==2) {
+            live::check(in.count(0,kMaxAgents)==games.size());
+            for (auto& m:games) {
+                live::check(m.first+2*m.side<=int(next.size()));
+                play(in,m);
+            }
+        }
         in.end();
         auto people=population;
         if(!residentsData.empty()) live::check(people.restore(residentsData));
         if(!cars.empty()) live::check(commute && commute->restore_moving(cars));
         // Commit only after checking every table against the receiving island.
         population=std::move(people);
+        matches=std::move(games);
         for(size_t i=0;i<seat.size();++i) seats[i].user=seat[i];
         for(size_t i=0;i<spot.size();++i) spots[i].user=spot[i];
         for(size_t i=0;i<stop.size();++i) stops[i].user=stop[i];

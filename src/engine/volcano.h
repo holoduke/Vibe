@@ -18,10 +18,11 @@ struct Sample {
     float height = 0, road = 1000000, weight = 0;
     float ground(float h) const { return h + (height - h) * weight; }
 };
-Sample lookup(float px, float pz);
-inline Sample sample(float px, float pz) {
+// Road planning reads the survey before any fine relief or pavement.
+Sample lookup(float px, float pz, bool detail=true);
+inline Sample sample(float px, float pz, bool detail=true) {
     if (px >= -360 || pz <= 340 || px <= -7100 || pz >= 6960) return {};
-    return lookup(px, pz);
+    return lookup(px, pz, detail);
 }
 inline bool bare(float px, float pz) {
     const auto s = sample(px,pz);

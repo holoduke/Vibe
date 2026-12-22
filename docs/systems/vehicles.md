@@ -2,6 +2,72 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Pavement and suspension
+
+The road surface rises and dips gently in fixed places. Five waves run in
+different directions, so the tyres on one axle can meet slightly different
+heights and the rear tyres follow the front pair on the same line.
+`shaders/pavement.glsl` supplies both the terrain shader and the CPU
+heights used by the vehicle grid, race opponents and tyre contacts.
+
+On public roads the waves have wavelengths of 8 to 37 m. Their amplitudes
+sum to 32.5 mm, with most of the surface much closer to the base grade.
+Northbank uses 68 percent of the amplitude and longer waves for race speeds.
+The effect fades before the concrete kerbs. Bruna uses 65 percent of the
+amplitude and leaves the coast junction and lookout level. Dirt, bridge
+meshes and gravel beds retain their existing profiles. The highway builder
+uses the original Bruna survey before the surface detail is applied, so
+changing the bumps leaves the saved route intact.
+
+The `[pavement]` tests measure suspension stroke and tyre contact in the
+estate and Apex 8. The `[roadbake]` suite compares Northbank's ground and
+tyre heights along the start straight. For an in-game comparison, use
+`VIBE_TEST_CAR=9 VIBE_TEST_JEEP=1.65,9 VIBE_TEST_DRIVE=road:northbank/loop:38:680 VIBE_LOG_CAR_RIDE=1`.
+
+## Bruna descent
+
+The car carries a 2 m collision grid that moves as it drives. A grid edge
+can present a different slope to the chassis and the tyres. On Mount Bruna
+both now read the pavement height and grade from the same survey used to
+draw the pass. The suspension follows this surface along its travel axis.
+Paved contacts skip soil ruts.
+
+This correction applies only to the car's own ground grid on the home map,
+within the paved width and 20 cm of the full-weight survey. The slope is
+measured across 32 cm. Steep banks, obstacles, other vehicles and ground
+away from the pavement keep their normal collision response.
+
+The `[bruna_drive]` test coasts the estate and SUV into the bend at
+188 km/h. It replaces the ground grid during the approach, compares a
+smooth grid with a synthetic 14 cm ridge and checks that a separate solid
+barrier at the same spot still stops each car.
+
+For a downhill replay use `VIBE_TEST_CAR=9 VIBE_TEST_JEEP=1,9` with
+`VIBE_TEST_DRIVE=road:bruna:24:3071:2924 VIBE_NO_NPC=1`. A lower end
+station selects the descent. The end station is exclusive. The test driver
+holds the brake at the end so the log includes the largest change in
+vertical speed. If a car suddenly launches on the pass, look for
+`[bruna] takeoff` in the local game log. It records the car's position,
+velocities before and after the step and the fastest closing contact
+when one is available.
+
+## Finding the cars
+
+In single player open **Location** and choose **Northbank Circuit**. You
+arrive facing the garages. The teal Apex 8 is in front of **06** and the
+white Comet 27 GT is in front of **07**. The red Luma is on the apron near
+07. Walk up to a car to drive it, or use the yellow circle to start a race.
+**Dirt track paddock** and **Dirt track grid** serve a separate race.
+
+Choose **The saddle** to see the Quill, Faro R and Mesa at the plane
+spotters' viewpoint. For the Strada, choose **Launch site** and head to the
+car park east of the office. These are starting positions. A car that was
+driven away can be elsewhere.
+
+The [Location list](../../assets/world/home.travel) sets the view direction
+without moving the cars or changing the Northbank Cup entry circle. The
+`[menu]` tests check that both garage positions fit the Northbank view.
+
 ## Cabin fires
 
 A wreck's spreading fire becomes lethal to seated traffic NPCs at half cabin intensity. The same seat lookup handles an explosion, including a generated driver when only the passenger has a person record. Engine smoke alone leaves occupants unharmed.
@@ -22,11 +88,11 @@ The package origin at (1556, 61.8, 1925) is the centre of the lift. The road `so
 
 ## Five road cars
 
-The standard map keeps 57 player cars and seven free slots for cars taken from traffic. These five original models occupy existing bays that held duplicate cars. The Strada keeps the electronic lock on the second sports car. The Northbank race grid is unchanged.
+These five models occupy existing bays that held duplicate cars. The Strada keeps the electronic lock on the second sports car. The Northbank race grid is unchanged.
 
 | Model | Find it | Asset folder | Traffic class and engine sound |
 | --- | --- | --- | --- |
-| Veloce Strada | Pavilion parking, slot 4 | `assets/strada` | `sportscar` |
+| Veloce Strada | Launch site car park east of the office | `assets/strada` | `sportscar` |
 | Miro Faro R | Plane spotters’ viewpoint, bay 1 | `assets/faro` | `hatchback` |
 | Orlen Quill | Plane spotters’ viewpoint, bay 0 | `assets/quill` | `estate` |
 | Arden Mesa | Plane spotters’ viewpoint, bay 3 | `assets/mesa` | `suv` |

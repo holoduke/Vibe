@@ -718,6 +718,19 @@ void VulkanEngine::wv_nf_poll() {
         }
         if (S.nf_job_chart != &globe::current()) return;      // (baked for another part of the planet: re-anchored meanwhile)
         if (!S.nf_image) return;
+        // The ground texture can already contain bare soil when the lawn mask first
+        // arrives. Refresh just the newly covered plots, not the entire ground cache.
+        if (px[11]) {
+            const glm::vec2 lo = S.nf_job_center - (kNfHalf - 4.f), hi = S.nf_job_center + (kNfHalf - 4.f);
+            const glm::vec2 oldLo = S.nf_center - (kNfHalf - 4.f), oldHi = S.nf_center + (kNfHalf - 4.f);
+            for (const auto& lawn : home_grass_mown_) {
+                const auto& b = lawn.bounds;
+                if (!lawn.planted || b.z < lo.x || b.w < lo.y || b.x > hi.x || b.y > hi.y) continue;
+                if (S.nf_valid && S.nf_chart == S.nf_job_chart && S.nf_pending[11] &&
+                    b.x >= oldLo.x && b.y >= oldLo.y && b.z <= oldHi.x && b.w <= oldHi.y) continue;
+                terrain_bake_redraw(b.x - 1.f, b.y - 1.f, b.z + 1.f, b.w + 1.f);
+            }
+        }
         // (into the texture made at the first call; S.nf_pending is kept: a shift by whole tiles uploads it again with a new origin)
         S.nf_pending = px;
         S.nf_upload_pending = true;
@@ -757,12 +770,12 @@ void VulkanEngine::wv_nf_poll() {
     // CHART's list (package_stream.cpp pkg_lists_sync - home's own at home, the packages' carried into any chart).
         for (const glm::vec4& b : home_grass_cuts_)
             if (b.z > c.x - (kNfHalf + 44.0f) && b.x < c.x + (kNfHalf + 44.0f) && b.w > c.y - (kNfHalf + 44.0f) && b.y < c.y + (kNfHalf + 44.0f)) cut_boxes.push_back(b);
-    // ... and where the grass is MOWN (home_grass_mown_: Shoreside's gardens and green). The alpha is 222 there
-    // instead of 255: still "may grow" to everything that reads it (the threshold is at 64 - 191), and the turf
-    // (tuft_place.comp `mown`) stands a third as high in it.
-    std::vector<glm::vec4> mown_boxes;
-        for (const glm::vec4& b : home_grass_mown_)
-            if (b.z > c.x - (kNfHalf + 44.0f) && b.x < c.x + (kNfHalf + 44.0f) && b.w > c.y - (kNfHalf + 44.0f) && b.y < c.y + (kNfHalf + 44.0f)) mown_boxes.push_back(b);
+    // Both clipped grass and planted lawns are above the growth threshold (191).
+    std::vector<near_ground::Lawn> mown_boxes;
+    for (const auto& lawn : home_grass_mown_) {
+        const auto& b = lawn.bounds;
+        if (b.z > c.x - (kNfHalf + 44.0f) && b.x < c.x + (kNfHalf + 44.0f) && b.w > c.y - (kNfHalf + 44.0f) && b.y < c.y + (kNfHalf + 44.0f)) mown_boxes.push_back(lawn);
+    }
     // ... and what is built on the ground to be walked on - a boardwalk, timber stairs, a deck: the footprints the
     // places near this window declared (engine/ground_cover.h: the rule, and why it costs the same with a thousand places).
     std::vector<cover::Strip> decks;
@@ -833,6 +846,7 @@ void VulkanEngine::wv_nf_poll() {
                                 keep = glm::clamp((d - cut_road.half_width - 0.2f) / 1.4f, 0.0f, 1.0f);
                             }
                             p[3] = (unsigned char)(keep * 255.0f + 0.5f);
+                            if (p[3] == near_ground::planted) --p[3]; // reserve the tag along graded verges
                         }
                         // 63 excludes grass but still permits loose stones.
                         // Preserve zero for paving, where neither can grow.
@@ -840,8 +854,12 @@ void VulkanEngine::wv_nf_poll() {
                         if (h >= near_ground::limit) p[3] = 0;
                         if (p[3] == 255 && !mown_boxes.empty()) {
                             const float x = ox + float(i), z = oz + float(j);
-                            for (const glm::vec4& b : mown_boxes)
-                                if (x >= b.x && x <= b.z && z >= b.y && z <= b.w) { p[3] = 222; break; }
+                            for (const auto& lawn : mown_boxes) {
+                                const auto& b = lawn.bounds;
+                                if (x < b.x || x > b.z || z < b.y || z > b.w) continue;
+                                p[3] = lawn.planted ? near_ground::planted : near_ground::mown;
+                                if (lawn.planted) break;
+                            }
                         }
                         if (af_cut && airfield::grass_free(ox + float(i), oz + float(j))) p[3] = 0;
                         // (a cut track: no blades on its bed, ditch, raw cut bank or fresh fill - highway.h in_track_works)
@@ -869,6 +887,8 @@ void VulkanEngine::wv_nf_poll() {
         px[0] = (unsigned char)(ix >> 16); px[1] = (unsigned char)(ix >> 8); px[2] = (unsigned char)ix;
         px[4] = (unsigned char)(iz >> 16); px[5] = (unsigned char)(iz >> 8); px[6] = (unsigned char)iz;
         px[8] = 77; px[9] = 123; px[10] = 201;
+        // Header alpha saves a terrain texture read in windows without planted turf.
+        px[11] = std::any_of(mown_boxes.begin(), mown_boxes.end(), [](const auto& lawn) { return lawn.planted; }) ? 255 : 0;
         return px;
     });
 }

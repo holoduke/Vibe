@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Police car recall
+
+When dispatch releases a unit or its scene ends, the car waits for its assigned officer. The five-minute timer starts on recall (`call == 3`) and uses simulation time. An active scene can last longer. Repeated release orders leave the timer running.
+
+[Road traffic](../../src/npc/npc_traffic.cpp) uses the same rule for highway and side-road patrols. If the walk back or the entry animation stalls for five minutes, the game clears the officer's interrupted action and seats that same officer in the stopped car. The lights turn off and the unit resumes its route. A dead officer or an abandoned car stays under the normal recovery rules.
+
+The `[recall]` tests exercise a blocked door, a second dispatch, a long scene and the drive back to the station.
+
 ## Gunfire near workplaces
 
 The crowd handles shots separately from nearby crashes or falls. A shot within 85 metres that would normally make someone duck can interrupt their job, conversation or wait at the kerb and send them running. Distant shots still use the existing hearing and fatigue rules. Renewed gunfire lets people keep good cover.
@@ -1011,6 +1019,8 @@ A collision with a crewed patrol requires both an inward driver speed and a clos
 These offences set a minimum of one star. They keep an ongoing search active and leave a higher level intact. While the only star comes from traffic, police handle it alone. A gunshot or a more serious offence restores the usual rules. The host sends the reason to the driver in the wanted event. See `src/engine/traffic_law.h`, `src/game/wanted.h` and the `[roadlaw]` tests.
 
 ## Saving and resuming a world
+
+The game thread captures a consistent world at each autosave, including independent copies of the commuters' routes. One [background writer](../../src/engine/live_checkpoint.h) owns the captured data while it encodes the routes and live file, computes the checksum and replaces the backup and primary. An autosave that comes due during a write waits for a later frame. A manual save or shutdown waits for that write to finish before saving the latest state. After recovery from a backup, the writer preserves that backup until a new primary has been written successfully.
 
 In free roam, open the pause menu and select **Save World**. The host writes the player settings and finishes the pending town write. An ordinary shutdown does the same before the Windows fast exit. During play the player checkpoint runs every 60 seconds, and a dirty town is snapshotted asynchronously at roughly that interval. A road incident brings the next town snapshot forward to within three seconds of simulation time when the writer is available. The host also writes the live checkpoint on a normal settings save. The game clock advances on reopening according to elapsed wall time and the configured day length. A disabled day cycle or zero day length keeps the saved time. Moving the system clock backwards grants no extra time. A forward jump is limited to one year of real time and one year of game time.
 

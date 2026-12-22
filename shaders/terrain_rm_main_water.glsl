@@ -1426,7 +1426,7 @@
                 if (!water_previous(refl_slot, false, r_pos, r_nor, reuse_radius, r_mat))
 #endif
                 {
-                    r_mat = getMaterial(r_pos, r_nor);
+                    r_mat = getMaterial(r_pos, r_nor, 1.);
 #ifdef VIBE_WATER_PASS
                     water_publish(refl_slot, false, r_pos, r_nor, r_mat);
 #endif
@@ -2205,7 +2205,7 @@
                 // Only the base colour (including its grass tint) disappears at bk == 1.
                 float bed_mix = wb_on() ? smoothstep(0.01, 0.15, depth_clean) : 0.0;
                 if (bed_mix < 1.0) {
-                    if (!u_baked) u_mat = getMaterial(u_pos, u_nor);
+                    if (!u_baked) u_mat = getMaterial(u_pos, u_nor, 1.);
                     float gr = clamp((u_mat.g - max(u_mat.r, u_mat.b)) * 10.0, 0.0, 1.0) * smoothstep(0.03, 0.25, depth_clean);
                     float lu = dot(u_mat, vec3(0.2126, 0.7152, 0.0722));
                     u_mat = mix(u_mat, lu * vec3(1.25, 1.0, 0.70), gr);
@@ -2218,7 +2218,7 @@
                     u_mat = max(u_mat, vec3(0.0));
                 } else u_mat = vec3(0.0);
 #else
-                if (!u_baked) u_mat = getMaterial(u_pos, u_nor);
+                if (!u_baked) u_mat = getMaterial(u_pos, u_nor, 1.);
 #endif
                 float bed_spec = 0.0;
                 float bed_hn = 0.5;          // (the bed's own height 0..1 here, for the growth's hollows)

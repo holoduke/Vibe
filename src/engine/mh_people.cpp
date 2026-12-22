@@ -282,7 +282,8 @@ void extra_rows(const Rig& rig, std::span<const glm::mat3> R, std::span<const gl
 namespace vibe::mhp {
 
 namespace { const struct { const char* name; uint32_t bit; } kCtx[] = { { "beach", kCtxBeach }, { "bar", kCtxBar }, { "street", kCtxStreet },
-                                                                      { "office", kCtxOffice }, { "tech", kCtxTech }, { "shop", kCtxShop } }; }
+                                                                      { "office", kCtxOffice }, { "tech", kCtxTech }, { "shop", kCtxShop },
+                                                                      { "gym", kCtxGym }, { "tennis", kCtxTennis } }; }
 
 uint32_t ctx_bit(std::string_view word) {
     for (const auto& c : kCtx) if (word == c.name) return c.bit;

@@ -10,7 +10,7 @@ struct Kit {
     struct Part { uint32_t first,count; vec3 color; };
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
-    Part rim, grip, strings, chrome, rubber, caps, felt, seam;
+    Part rim, grip, strings, chrome, rubber, caps, felt, seam, panels, patches;
     uint32_t first=0;
     Part finish(vec3 color) {
         Part part{first,uint32_t(indices.size())-first,color};
@@ -86,6 +86,42 @@ struct Kit {
         };
         for (int j=0;j<72;++j) bar(curve(tau*j/72),curve(tau*(j+1)/72),.00095f,5);
         seam=finish({.96f,.96f,.86f});
+        football();
+    }
+    // Truncate each face of an icosahedron into a hexagon and three
+    // corners. Five corners around each original vertex form a pentagon.
+    void football() {
+        constexpr float g=1.618034f;
+        const vec3 v[]={{0,1,g},{0,-1,g},{0,1,-g},{0,-1,-g},
+                        {1,g,0},{-1,g,0},{1,-g,0},{-1,-g,0},
+                        {g,0,1},{g,0,-1},{-g,0,1},{-g,0,-1}};
+        auto triangle=[&](vec3 a,vec3 b,vec3 c) {
+            if (glm::dot(a,glm::cross(b,c))<0) std::swap(b,c);
+            uint32_t i=uint32_t(vertices.size());
+            for (vec3 p:{a,b,c,a+b,b+c,c+a}) {
+                auto n=glm::normalize(p);
+                vertices.push_back({n*npc::football::radius,n,{}});
+            }
+            indices.insert(indices.end(),{i,i+3,i+5, i+3,i+1,i+4, i+5,i+4,i+2, i+3,i+4,i+5});
+        };
+        for (bool dark:{false,true}) {
+            for (int i=0;i<12;++i) for (int j=i+1;j<12;++j) for (int k=j+1;k<12;++k) {
+                vec3 a=v[i],b=v[j],c=v[k];
+                if (glm::dot(a,b)<0 || glm::dot(b,c)<0 || glm::dot(c,a)<0) continue;
+                auto centre=glm::normalize(a+b+c);
+                for (int r=0;r<3;++r) {
+                    auto p=glm::normalize(a+a+b),q=glm::normalize(a+a+c);
+                    if (dark) triangle(glm::normalize(a),p,q);
+                    else {
+                        triangle(centre,p,q);
+                        triangle(centre,p,glm::normalize(b+b+a));
+                    }
+                    auto temp=a; a=b; b=c; c=temp;
+                }
+            }
+            if (dark) patches=finish({.016f,.020f,.038f});
+            else panels=finish({.88f,.91f,.86f});
+        }
     }
 };
 inline const Kit& kit() {

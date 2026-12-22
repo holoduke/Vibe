@@ -10,10 +10,13 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "game/launch_alarm.h"
+#include "server/launch_pad.h"
 #include "npc/escape_plan.h"
 #include "npc/gallery.h"
 #include "game/resume.h"
 #include "game/live_archive.h"
+#include "engine/live_checkpoint.h"
 #include "npc/station_fleet.h"
 #include "npc/cost.h"
 #include "npc/npc_impl.h"       // (dressed(): who is drawn as what - [npc][police])
@@ -124,6 +127,10 @@ TEST_CASE("live world preserves moving lanes, headings and speeds", "[npc][live]
     }
     REQUIRE(moving>0);
     run(copy,3);
+    auto frozen=w.capture_moving();
+    run(w,3);
+    CHECK(w.moving()!=data);
+    CHECK(frozen()==data);
 }
 
 TEST_CASE("live world rejects corrupt sections and invalid clocks", "[npc][live]") {
@@ -144,6 +151,53 @@ TEST_CASE("live world rejects corrupt sections and invalid clocks", "[npc][live]
     CHECK(live::elapsed(700,1700,true,0).minutes==0);
     CHECK(live::elapsed(700,3600700,true,60).minutes==1440);
     CHECK(live::hours(23.5f,90)==1.f);
+}
+
+TEST_CASE("live autosaves keep their data and finish before a manual save", "[npc][live]") {
+    namespace fs=std::filesystem;
+    const std::string path=(fs::temp_directory_path()/("vibe-checkpoint-"+std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count())+".live")).string();
+    struct Cleanup {
+        std::string file;
+        ~Cleanup(){ for (auto ending:{"",".bak",".tmp",".bak.tmp"}) { std::error_code ec; fs::remove(file+ending,ec); } }
+    } cleanup{path};
+    using Result=live::CheckpointWriter::Result;
+    live::CheckpointWriter writer;
+    live::Snapshot state,read;
+    state.stamp=1;
+    REQUIRE(writer.write(std::move(state),path,true,[]{ return std::string(256*1024,'a'); }));
+    state.traffic="new traffic";
+    state.stamp=2;
+    // Even a fast worker must be collected before a second writer starts.
+    REQUIRE_FALSE(writer.write(std::move(state),path,true));
+    CHECK(writer.finish(false)!=Result::Failed);
+    REQUIRE(writer.finish(true)==Result::Ready);
+    REQUIRE(writer.write(std::move(state),path,false));
+    REQUIRE(read.load(path));
+    CHECK(read.stamp==2);
+    CHECK(read.traffic=="new traffic");
+    REQUIRE(read.load(path+".bak"));
+    CHECK(read.stamp==1);
+    CHECK(read.traffic==std::string(256*1024,'a'));
+
+    // A failed first write after recovery must never rotate a bad primary over the backup.
+    std::ofstream(path,std::ios::trunc)<<"bad primary";
+    writer.recovered=true;
+    REQUIRE(writer.write(live::Snapshot{.stamp=3},path,true,[]()->std::string {
+        throw std::runtime_error("invalid traffic");
+    }));
+    REQUIRE(writer.finish(true)==Result::Failed);
+    REQUIRE(writer.recovered);
+    REQUIRE(writer.write(live::Snapshot{.stamp=3},path+"/missing",true));
+    REQUIRE(writer.finish(true)==Result::Failed);
+    REQUIRE(writer.recovered);
+    REQUIRE(writer.write(live::Snapshot{.stamp=4},path,true));
+    REQUIRE(writer.finish(true)==Result::Ready);
+    CHECK_FALSE(writer.recovered);
+    REQUIRE(read.load(path));
+    CHECK(read.stamp==4);
+    REQUIRE(read.load(path+".bak"));
+    CHECK(read.stamp==1);
 }
 
 TEST_CASE("npc: a world from a site and a road stays whole for half an hour", "[npc]") {
@@ -1099,6 +1153,53 @@ TEST_CASE("npc police: the car stands empty while its officer is out and drives 
     }
     CHECK(drove);
     CHECK_FALSE(w.officer_gun(cop, true));                        // (in the car: no pistol in anybody's hands)
+}
+
+TEST_CASE("A patrol recovers a stalled door animation after five minutes of recall", "[npc][police][recall]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int car = police_at_scene(w);
+    const int cop = police_officer_out(w, car);
+    REQUIRE(cop >= 0);
+    w.police_release(car);
+    // Freeze the officer in the doorway. A second recall must not restart the car's timer.
+    constexpr int ticks = int(300.f / npc::kStep);
+    int step = 0;
+    while (step < 600 && w.state()[cop].act != npc::Act::CarEnter) {
+        w.update(npc::kStep);
+        ++step;
+    }
+    REQUIRE(w.state()[cop].act == npc::Act::CarEnter);
+    REQUIRE(w.hold(cop, true, w.state()[car].pos));
+    for (; step < ticks - 1; ++step) {
+        if (step == ticks / 2) w.police_release(car);
+        w.update(npc::kStep);
+    }
+    REQUIRE_FALSE(w.state()[cop].hidden);
+    REQUIRE(w.state()[car].pose == npc::Pose::Park);
+    const auto at = w.state()[car].pos;
+    w.update(npc::kStep);
+    CHECK(w.state()[cop].hidden);
+    CHECK(w.state()[cop].act == npc::Act::None);
+    CHECK(w.officer_car(cop) == car);
+    CHECK(w.state()[car].pose == npc::Pose::Drive);
+    CHECK((w.state()[car].style & (npc::kCarLights | npc::kCarSiren)) == 0);
+    CHECK(glm::distance(w.state()[car].pos, at) < 1.f);
+    run(w, 8.f);
+    CHECK(glm::distance(w.state()[car].pos, at) > 2.f);
+    // The recovered officer must be free to leave the car and board normally next time.
+    REQUIRE(police_at_scene(w) == car);
+    REQUIRE(police_officer_out(w, car) == cop);
+    w.police_release(car);
+    bool entered = false;
+    for (int i = 0; i < 600 && !w.state()[cop].hidden; ++i) {
+        w.update(npc::kStep);
+        entered |= w.state()[cop].act == npc::Act::CarEnter;
+    }
+    CHECK(entered);
+    CHECK(w.state()[cop].hidden);
+    CHECK(w.sane());
 }
 
 TEST_CASE("npc police: an officer shot out of his car is not replaced in view - the car stays empty, no new driver, nobody new gets out", "[npc][police]") {
@@ -2798,6 +2899,119 @@ ChangeCount count_changes(npc::World& w, float seconds) {
     return c;
 }
 }  // namespace
+
+TEST_CASE("Pad beacons accelerate at ignition and extinguish after ascent", "[rocket][pad_clearance]") {
+    using launch_alarm::pulse;
+    CHECK(pulse(0,0,0,false,0)==0);
+    CHECK(pulse(1,10,0,false,0)>.95f);
+    CHECK(pulse(1,9.5f,0,false,0)<.1f);
+    CHECK(pulse(1,2.5f,0,false,0)>.95f);
+    CHECK(pulse(1,3,0,true,.5f)<.1f);
+    CHECK(pulse(2,0,1,false,0)>.95f);
+    CHECK(pulse(2,0,12,false,0)==0);
+    CHECK(pulse(3,0,1,false,0)==0);
+}
+
+TEST_CASE("Ignition waits for clearance and a peer respects the shared hold", "[rocket][pad_clearance]") {
+    float count=10;
+    bool hold=false, blocked=true;
+    int probes=0;
+    auto advance=[&](float dt,bool owner=true) {
+        return launch_alarm::advance(count,hold,dt,owner,[&]{++probes;return blocked;});
+    };
+    CHECK_FALSE(advance(6.95f));
+    CHECK(probes==0);
+    CHECK(advance(.1f));
+    REQUIRE(hold);
+    CHECK(count==3);
+    CHECK_FALSE(advance(.5f));
+    blocked=false;
+    CHECK_FALSE(advance(.1f,false));
+    CHECK(count==3);
+    CHECK(advance(.1f));
+    CHECK_FALSE(hold);
+    CHECK(count<3);
+    CHECK(probes==3);
+}
+
+TEST_CASE("An apron loaded during ascent is already clear", "[npc][rocket][pad_clearance]") {
+    const glm::vec3 centre(1500,36,830);
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/launch_site/site.nav",centre));
+    w.set_road(ring_road());
+    w.populate(20261125u,0);
+    server::LaunchPad launch;
+    launch.receive(w,2,1.5f);
+    w.set_eyes({centre});
+    for (int step=0;step<12;++step) {
+        w.update(npc::kStep);
+        CHECK(w.launch_clear());
+    }
+    int at_edge=0;
+    for (const auto& v:w.state()) {
+        const auto& pad=w.launch_pad();
+        if (v.kind!=npc::Kind::Person || v.hidden || !pad.contains(v.pos)) continue;
+        CHECK(npc::PadClearance::extent(pad.local(v.pos))>65.f);
+        ++at_edge;
+    }
+    CHECK(at_edge>20);
+    launch.step(w,11.f);
+    CHECK_FALSE(w.launch_pad().active);
+}
+
+TEST_CASE("Launch crew and visitors leave the mount, watch at the edge and resume work", "[npc][rocket][pad_clearance]") {
+    const glm::vec3 centre(1500,36,830);
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/office/office.nav",centre+glm::vec3(0,0,-86)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/launch_site/site.nav",centre));
+    w.set_road(ring_road());
+    w.populate(20261124u,0);
+    w.set_eyes({centre+glm::vec3(-90,2,0)});
+    for (int i=0;i<20;++i) w.update(npc::kStep);
+    auto& pad=w.launch_pad();
+    server::LaunchPad launch;
+    launch.receive(w,1,10);
+    REQUIRE(pad.active);
+    REQUIRE(pad.boxes.size()>50);
+    CHECK_FALSE(w.launch_clear());
+    std::vector<size_t> people;
+    for (size_t i=0;i<w.state().size();++i) {
+        const auto& v=w.state()[i];
+        if (v.kind==npc::Kind::Person && !v.hidden && pad.contains(v.pos)) people.push_back(i);
+    }
+    REQUIRE(people.size()>20);
+    int clear_at=0, running=0;
+    for (int step=1;step<=220;++step) {
+        const auto prior=w.state();
+        w.update(npc::kStep);
+        if (!clear_at && w.launch_clear()) clear_at=step;
+        if (step>=70) REQUIRE(w.launch_clear());
+        for (auto i:people) {
+            const auto& v=w.state()[i];
+            const auto p=pad.local(v.pos);
+            CAPTURE(step,i,p.x,p.y);
+            REQUIRE_FALSE(v.hidden);
+            REQUIRE(glm::distance(v.pos,prior[i].pos)<1.25f);
+            REQUIRE(pad.clear(pad.local(prior[i].pos),p));
+            if (step==20 && v.pose==npc::Pose::Run) ++running;
+            if (step==220) {
+                CHECK(npc::PadClearance::extent(p)>65.f);
+                CHECK(v.pose==npc::Pose::Stand);
+            }
+        }
+    }
+    std::printf("[pad] %zu on apron, %d running, core clear after %.1f s\n",people.size(),running,clear_at*.1);
+    CHECK(running>10);
+    CHECK(clear_at>0);
+    launch.receive(w,2,11.9f);
+    launch.step(w,.2f);
+    REQUIRE_FALSE(pad.active);
+    for (int i=0;i<80;++i) w.update(npc::kStep);
+    CHECK(std::any_of(people.begin(),people.end(),[&](size_t i) {return w.state()[i].pose==npc::Pose::Walk;}));
+    CHECK(w.sane());
+}
 
 TEST_CASE("npc: the station's and the pavilion's people change what they do as one committed step - nobody gets up to sit straight down again", "[npc][transitions]") {
     npc::World w;

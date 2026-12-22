@@ -1,4 +1,5 @@
 #include "engine/volcano.h"
+#include "engine/bruna_relief.h"
 #include "engine/bruna_fall.h"
 #include "engine/bruna_flows.h"
 #include "engine/physics_world.h"
@@ -19,6 +20,82 @@
 #include <cstdio>
 
 using namespace vibe;
+
+TEST_CASE("Bruna: the relief sampled by patch vertices agrees with ground contact", "[volcano][terrain][bruna_relief]") {
+    using namespace volcano;
+    using namespace volcano::relief;
+    const auto gpu=field_for_upload();
+    REQUIRE(gpu.size()==4*side*brunaRows);
+    REQUIRE(textures().size()>=field_bytes);
+    REQUIRE(std::equal(gpu.begin(),gpu.begin()+field_bytes,textures().begin()));
+    const auto texel=[&](int i,int j) { return float(gpu[field_bytes+4*(j*side+i)]); };
+    for (int j=0;j<=brunaFineZ;++j) REQUIRE(texel(0,j)==texel(brunaFineX,j));
+    for (int i=0;i<=brunaFineX;++i) REQUIRE(texel(i,0)==texel(i,brunaFineZ));
+
+    // Sample between the original 3 m survey points on all four flanks.
+    // Reconstruct binding 81 independently, including its filtered seam.
+    int slopes[4]{}, varied[4]{};
+    float worst=0;
+    for (int j=16;j<side-1;j+=13) for (int i=16;i<side-1;i+=13) {
+        const float u=left+spacing*(i+.25f), v=top+spacing*(j+.75f);
+        const auto ground=sample(u,v);
+        if (ground.weight<.95f || ground.height<130 || ground.road<15.f) continue;
+        const auto survey=[&](int di,int dj) {
+            const auto* t=gpu.data()+4*((j+dj)*side+i+di);
+            return (256.f*t[0]+t[1])/32.f;
+        };
+        const float base=glm::mix(glm::mix(survey(0,0),survey(1,0),.25f),
+                                  glm::mix(survey(0,1),survey(1,1),.25f),.75f);
+        const glm::vec2 p(u-x,v-z);
+        auto q=brunaFineXY(p,base);
+        const int a=int(q.x)%brunaFineX,b=int(q.y)%brunaFineZ;
+        const auto f=glm::fract(q);
+        const float h=glm::mix(glm::mix(texel(a,b),texel(a+1,b),f.x),
+                               glm::mix(texel(a,b+1),texel(a+1,b+1),f.x),f.y);
+        const float delta=(h-128.f)*(brunaRange/127.f)*brunaGain(p,base,ground.road);
+        worst=std::max(worst,std::abs(ground.height-(base+delta)));
+        const int flank=int(u>x)+2*int(v>z);
+        ++slopes[flank];
+        if (std::abs(ground.height-base)>.08f) ++varied[flank];
+    }
+    CHECK(worst<.002f);
+    for (int k=0;k<4;++k) {
+        CAPTURE(k,slopes[k],varied[k]);
+        REQUIRE(slopes[k]>200);
+        CHECK(varied[k]>slopes[k]/2);
+    }
+}
+
+TEST_CASE("Bruna: subcell ridges have the scale of the island's normal ground", "[volcano][terrain][bruna_relief]") {
+    using namespace volcano;
+    // At fixed x or z the former bilinear survey was perfectly straight
+    // within each cell. Remove the grade and measure the remaining shape.
+    const auto bend=[](float a,float b,float c){return std::abs(b-.5f*(a+c));};
+    constexpr float steps[]={.25f,.5f,1.f};
+    double mountain[3]{}, island[3]{};
+    int count=0;
+    for (int j=0;j<90;++j) for (int i=0;i<90;++i) {
+        const float u=left+spacing*(590+i*11)+1.5f,v=top+spacing*(420+j*12)+1.5f;
+        const auto s=sample(u,v);
+        if (s.weight<.99f || s.height<150 || s.road<20.f) continue;
+        const float a=120.f+i*11.f,b=-1150.f+j*9.f;
+        const float centre=world_ground_height(a,b,20.9f,9);
+        for (int k=0;k<3;++k) {
+            const float dx=((i+j)&1) ? steps[k] : 0.f,dz=steps[k]-dx;
+            mountain[k]+=bend(sample(u-dx,v-dz).height,s.height,sample(u+dx,v+dz).height);
+            island[k]+=bend(world_ground_height(a-dx,b-dz,20.9f,9),centre,world_ground_height(a+dx,b+dz,20.9f,9));
+        }
+        ++count;
+    }
+    REQUIRE(count>1500);
+    for (int k=0;k<3;++k) {
+        std::printf("[bruna] mean relief over %.1f m: %.4f m on mountain, %.4f m on island (%d pairs)\n",
+                    2*steps[k],mountain[k]/count,island[k]/count,count);
+        CAPTURE(k,mountain[k],island[k]);
+        CHECK(mountain[k]>island[k]*.8);
+        CHECK(mountain[k]<island[k]*1.2);
+    }
+}
 
 TEST_CASE("Bruna: old lava descends all flanks and the crust keeps its detail", "[volcano][old_lava]") {
     using namespace volcano;

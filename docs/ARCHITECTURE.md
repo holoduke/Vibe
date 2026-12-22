@@ -14,6 +14,11 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Range target damage](systems/places.md#range-target-damage) covers punched cards, dented plates, detachable mounts and projectile sweeps.
+- 2026-12-22. [Range equipment](systems/places.md#range-equipment) explains how the Use prompt follows the crosshair across the guns and their labels in both camera views.
+- 2026-12-22. [Pavement and suspension](systems/vehicles.md#pavement-and-suspension) describes the small rises and dips on paved roads, Bruna and Northbank.
+- 2026-12-22. [Bruna descent](systems/vehicles.md#bruna-descent) covers tyre and chassis contact on the pass and the downhill replay.
+- 2026-12-22. [Police car recall](systems/traffic-and-navigation.md#police-car-recall) covers recovery when an officer cannot get back into a patrol car.
 - 2026-12-22. [Texture quality and streaming](systems/performance.md#texture-quality-and-streaming) covers world-space wear, surface filtering, atlas residency and GPU timings.
 - 2026-12-22. [Vehicle contact costs](vehicle_crash_review.md#vehicle-contact-costs-on-22-december-2026) covers panel and rail tests in pileups. [Walking over steps](systems/gameplay.md#walking-over-steps) covers clearance, support and sliding.
 - 2026-12-22. [Terrain and lighting costs](LIGHTING_PERFORMANCE.md#terrain-and-lighting-costs-on-22-december-2026) covers shader sizes, water and ground sampling, light traversal and the sun horizon cache.
@@ -21,6 +26,17 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Eroded banks](systems/terrain.md#eroded-banks) covers outer bends, exposed shores, undercut sand and the walkable turf above it.
 - 2026-12-22. [Tree shadow transitions](systems/forest-micromaps.md#tree-shadow-transitions) covers distance fades for sunlight, leaf tint and canopy shade.
 - 2026-12-22. [Incident recovery](systems/traffic-and-navigation.md#incident-recovery) covers stalled vehicles, abandoned wrecks, ambulance handoffs and unreachable casualties.
+- 2026-12-21. [The hospital lawn](systems/places.md#the-hospital-lawn) covers planted grass between the hospital car park and the tower plaza.
+- 2026-12-21. [Finding the cars](systems/vehicles.md#finding-the-cars) covers the Northbank garage view, the dirt circuit and the road models listed under Location.
+- 2026-12-21. [Overlapping sun shadows](systems/rendering.md#overlapping-sun-shadows) explains the bright outline inside building shadows and the West Court check.
+- 2026-12-21. [Jump landings](systems/animation.md#jump-landings) covers how running jumps over uneven ground stay upright and when a real drop triggers a brace.
+- 2026-12-21. [Window edges](systems/rendering.md#window-edges) covers refraction at window frames and the screen border, including the angled views at Shoreside.
+- 2026-12-21. [West Court football](systems/places.md#west-court-football) covers the two live matches, team decisions, player animation and multiplayer handoff.
+- 2026-12-21. [Tennis drills](systems/places.md#west-court-athletes) covers the baseline rallies, service practice and net exchanges, including the ball path and footwork on both sides.
+- 2026-12-21. [West Court sportswear](systems/places.md#west-court-athletes) covers the gym and tennis wardrobes, their fallback meshes and how players keep the same outfit during a break.
+- 2026-12-21. [Launch pad clearance](systems/places.md#launch-pad-clearance) connects the warning lamps, the crowd's escape routes and the ignition hold to the rocket's countdown.
+- 2026-12-21. [Mount Bruna ground detail](systems/terrain.md#mount-bruna-ground-detail) describes the island erosion layers, ground contact and the materials on the bare slopes.
+- 2026-12-21. [World autosaves](systems/traffic-and-navigation.md#saving-and-resuming-a-world) move the live snapshot checksum, backup and disk write off the frame thread.
 - 2026-12-21. [Cooling towers at night](systems/places.md#power-station-surface-finish) covers shell shading and the independent warning lights.
 - 2026-12-21. [Garage roofs](systems/vehicles.md#southside-auto-repair) covers the metal decks, lighting and collision heights at Southside.
 - 2026-12-21. [Hits on fallen bodies](systems/characters.md#hits-on-fallen-bodies) covers wound channels, head damage and save compatibility.

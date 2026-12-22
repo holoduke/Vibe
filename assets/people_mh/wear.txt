@@ -12,6 +12,26 @@
 # Soldiers, the garrison off duty, the beach's staff, paramedics, quarry workers and the police are not here: their
 # identities and uniforms are the jobs' (player_body.cpp people_look).
 
+# West Court. Only outfits with closed athletic shoes. Sanne trains in leggings.
+# The third dye colours the shirt panels, shorts piping and shoe trim.
+wear gym trey own 1 top 0.015 0.27 0.25 bottom 0.022 0.032 0.041 third 0.25 0.73 0.51
+wear gym trey own 1 top 0.54 0.058 0.025 bottom 0.025 0.028 0.035 third 0.92 0.31 0.064
+wear gym finn own 1 top 0.044 0.056 0.093 bottom 0.070 0.097 0.15 third 0.042 0.48 0.84
+wear gym finn own 1 top 0.12 0.145 0.155 bottom 0.018 0.026 0.033 third 0.71 0.84 0.09
+wear gym sanne own 1 top 0.37 0.066 0.15 bottom 0.056 0.026 0.054 third 0.85 0.28 0.31
+wear gym sanne own 1 top 0.08 0.1 0.18 bottom 0.022 0.030 0.051 third 0.39 0.34 0.84
+wear gym nina own 1 top 0.036 0.34 0.42 bottom 0.02 0.04 0.056 third 0.28 0.86 0.72
+wear gym zuri own 1 top 0.65 0.18 0.076 bottom 0.038 0.036 0.051 third 0.90 0.52 0.22
+
+wear tennis finn own 1 top 0.83 0.85 0.82 bottom 0.028 0.059 0.14 third 0.025 0.19 0.35
+wear tennis finn own 1 top 0.024 0.096 0.22 bottom 0.81 0.83 0.84 third 0.75 0.88 0.27
+wear tennis trey own 1 top 0.78 0.81 0.79 bottom 0.021 0.14 0.092 third 0.02 0.28 0.19
+wear tennis trey own 1 top 0.032 0.31 0.23 bottom 0.75 0.79 0.75 third 0.87 0.88 0.8
+wear tennis zuri own 1 top 0.83 0.84 0.80 bottom 0.068 0.089 0.24 third 0.16 0.22 0.58
+wear tennis zuri own 1 top 0.16 0.19 0.45 bottom 0.81 0.82 0.78 third 0.86 0.85 0.79
+wear tennis nina own 1 top 0.030 0.21 0.29 bottom 0.78 0.80 0.77 third 0.68 0.87 0.53
+wear tennis nina own 1 top 0.85 0.82 0.79 bottom 0.50 0.069 0.069 third 0.72 0.092 0.047
+
 # ---- the beach by day: swimwear, flip-flops or running shoes at most - nobody in long sleeves, trousers or trainers
 wear beach lena bikini 2
 wear beach tessa bikini 2

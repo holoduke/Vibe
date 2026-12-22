@@ -40,7 +40,7 @@
         vec3 alb = mix(rock_l, grass_l, smoothstep(0.52, 0.74, up_l));
         alb = mix(alb, vec3(0.27, 0.235, 0.165), (1.0 - smoothstep(wl + 0.3, wl + 1.6, pos.y)) * float(scene.water_params.x > 0.5));
         alb = mix(alb, vec3(0.80, 0.83, 0.88), smoothstep(0.55, 0.75, up_l) * max(g_snow, smoothstep(250.0, 330.0, pos.y + 40.0 * v_l)));
-        brunaGround(pos,t,alb,n_l);
+        if (!rm_far_chart()) brunaGround(pos,t,brunaField(pos.xz),vec3(1.),alb,n_l);
         vec2 ruv_l, rdir_l;
         vec2 road_l = g_far_chart ? vec2(0.0) : roadWeights(pos.xz, ruv_l, rdir_l);
         alb = mix(alb, vec3(0.115, 0.095, 0.070), road_l.y);
@@ -161,6 +161,19 @@
     g_rm_sun_cache_ok = rm_baked && !water_only;     // (the ground's cached sun visibility may stand for the far ray here: ground_sun_cache.glsl)
 #endif
     if (!rm_baked) {
+    // Keep the summit's bare rock on the same scan, displacement and
+    // cavity-shading path as rock below the summer snow line.
+    vec3 brunaLand = rm_far_chart() ? vec3(0.,32.,0.) : brunaField(pos.xz);
+    float summerKeep = 1. - brunaLand.z * smoothstep(80.,128.,pos.y);
+    float brunaLoose = smoothstep(5.4,7.,brunaLand.y);
+    // The planted soil and its blades share the place package's lawn mask.
+    // Fade back into the landscape inside the moving ground window.
+    float plantedTurf = 0.0;
+    if (g_nf_ok && g_nf_lawns && t < 400.0) {
+        vec2 cell = pos.xz - g_nf_org;
+        if (all(greaterThan(cell, vec2(3.0))) && all(lessThan(cell, vec2(kNfSide - 4.0))) &&
+            near_lawn(u_normal[22], cell)) plantedTurf = 1.0 - smoothstep(300.0, 400.0, t);
+    }
     // Castle road: cobble normal map in road space, before any lighting.
     vec2 rm_road_uv, rm_road_dir;
     vec2 rm_road = roadWeights(pos.xz, rm_road_uv, rm_road_dir);
@@ -569,7 +582,7 @@
             vec3 dB = cross(nor, dT);
             // (under the summer snow the scans' relief gives way too: laid from above or along the wall it streaked the
             //  snow down a slope - snow_line.glsl; getMaterial drops their tint there)
-            float dsn = pos.y > kSnowLowest ? snow_summer(pos.y, 0.25, nor.z) * smoothstep(0.3, 0.7, nor.y) : 0.0;
+            float dsn = pos.y > kSnowLowest ? snow_summer(pos.y, 0.25, nor.z) * smoothstep(0.3, 0.7, nor.y) * summerKeep : 0.0;
             nor = normalize(mix(nor, normalize(dT * dn.x + dB * dn.y + nor * dn.z), dw * (1.0 - 0.75 * dsn)));
             nor = normalize(nor - rm_cliff_grad);
             float cav = mix(0.62, 1.10, smoothstep(0.15, 0.85, nD.a));  // pits darker, bumps a touch brighter
@@ -840,7 +853,7 @@
     GrSite gr_S; GrPt gr_P;
     if (GND_RELIEF && t < kClayReach && !water_only && nor.y > 0.5) {
         float detail = gr_detail(t);
-        gr_wc = smoothstep(0.5, 0.65, nor.y)
+        gr_wc = (1.0 - plantedTurf) * brunaLoose * smoothstep(0.5, 0.65, nor.y)
              * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0)) * (1.0 - clamp(max(max(hw_pave, hw_verge), hw_dbody), 0.0, 1.0))
              * (1.0 - clamp(max(beach_w, max(rm_sandw, sand_cov)), 0.0, 1.0));
         if (detail < 1.0 && gr_wc > 0.01) {
@@ -931,7 +944,7 @@
             h = mix(h, mix(hv, 0.034 + 0.004 * hw_hgt, hw_pave), hk);
         }   // roadside gravel 3 cm; the asphalt a sheet whose top is 3.4 cm up, with its grain - so its edge is a step over the gravel (its cracks, ruts and patches: rm_hw_asphalt's `lvl`, terrain_rm_main_light.glsl)
         if (scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.03) h = 0.0;
-        gnd_h = h;
+        gnd_h = h * brunaLoose;
     }
     float snow_h = 0.0;                // the snow's own surface, as height above the same base
     float snow_cov = 0.0;

@@ -433,17 +433,20 @@ static bool road_route(const std::string& spec, std::vector<glm::vec4>& route) {
     // VIBE_TEST_DRIVE=road:bruna:<m/s>:<start station>:<end station>
     if (spec.rfind("road:bruna",0)==0) {
         const auto& road=volcano::route();
-        unsigned first=4, last=unsigned(road.size());
+        int first=4, last=int(road.size());
         float speed=10;
-        std::sscanf(spec.c_str(),"road:bruna:%f:%u:%u",&speed,&first,&last);
+        std::sscanf(spec.c_str(),"road:bruna:%f:%d:%d",&speed,&first,&last);
         route.clear();
+        last=std::clamp(last,0,int(road.size()));
+        if (first<0 || first>=int(road.size()) || first==last) return false;
+        const int step=first<last ? 1 : -1; // descending stations drive down the pass
         // The driver measures braking and look-ahead in 3 m intervals.
         // Survey stations are about 8 m apart. Carry the remainder across bends.
         float next=0;
-        for (size_t i=first;i+1<road.size() && i+1<last;++i) {
-            const float length=glm::distance(road[i],road[i+1]);
+        for (int i=first;i+step!=last;i+=step) {
+            const float length=glm::distance(road[i],road[i+step]);
             for (;next<length;next+=3.f)
-                route.emplace_back(glm::mix(road[i],road[i+1],next/length),speed);
+                route.emplace_back(glm::mix(road[i],road[i+step],next/length),speed);
             next-=length;
         }
         return route.size()>=4;
@@ -2617,7 +2620,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             static std::vector<glm::vec4> route; static bool placed = false, done = false; static size_t ri = 0;
             static float worst_off = 0.0f, dy_min = 1e9f, dy_max = -1e9f;
             static float jolt = 0.0f, vy_prev = 0.0f; static glm::vec3 jolt_at(0.0f);      // (the worst change of the body's vertical speed from one frame to the next: a bump)
-            static const bool lines_only = drv_all && std::string(drv_all).rfind("line:", 0) == 0 && std::string(drv_all).find("+R") == std::string::npos && std::string(drv_all).find("+h") == std::string::npos;
+            static const bool lines_only = (drv_list.rfind("line:",0)==0 || drv_list.rfind("road:bruna",0)==0) &&
+                drv_list.find("+R")==std::string::npos && drv_list.find("+h")==std::string::npos;
             if (drv_all && (npc_ || lines_only) && route.empty() && !done) {
                 if (drv_list.empty()) done = true;
                 else {
@@ -2678,6 +2682,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 top = std::min(top, std::sqrt(2.0f * 2.5f * std::max(3.0f * float(route.size() - 1 - ri) - 4.0f, 0.0f)));      // (to a stop at its end)
                 const bool end = ri + 3 >= route.size();
                 if (end) top = 0.0f;
+                const bool pass=drv_name.rfind("road:bruna",0)==0;
+                if (end && pass && sp<3.f) { hand=1.f; steer_in=0.f; } // hold on the downhill grade
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
                 if (frame_number_ % 60 == 0)
                     log::infof("[drive] at (%.1f, %.1f, %.1f) point %zu of %zu, %.2f m off the route, body %.2f m over its surface, %.1f m/s, on line %d", p.x, p.y, p.z, ri, route.size(), double(off), double(dy), double(sp), highway::on_line(p.x, p.z, p.y));
@@ -2685,7 +2691,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 static bool held = false;
                 if (end && sp < 0.5f && !done && !held) {
                     std::vector<glm::vec4> tmp;
-                    if (drv_list.empty() && dirt_route(drv_name, tmp)) held = true;
+                    if (drv_list.empty() && (pass || dirt_route(drv_name, tmp))) held = true;
                     else route.clear();          // (the next one, if there is one)
                     log::infof("[drive] done with %s: the worst %.2f m off the route; the body %.2f .. %.2f m over its surface; the worst jolt %.2f m/s in a frame at (%.1f, %.1f, %.1f)", drv, double(worst_off), double(dy_min), double(dy_max), double(jolt), double(jolt_at.x), double(jolt_at.y), double(jolt_at.z));
                 }

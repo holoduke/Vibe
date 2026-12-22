@@ -195,6 +195,34 @@ bool World::Impl::strip_drivable(const Agent& c, float lat, float ahead) const {
     return true;
 }
 
+static void seat_officer(Agent& a, const Agent& c) {
+    a.cm_state = 0; a.cm_leg = 0; a.cm_t = 0.0f;
+    a.hidden = true; a.car = -1; a.act = 0; a.act_t = 0.0f;
+    a.pos = c.pos; a.yaw = c.yaw; a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand;
+    a.mood = Mood::Calm; a.manner = a.style = a.item = 0; a.gun_out = false;
+}
+
+// Both the course and side roads wait for the same officer. The car's recall
+// clock keeps ticking even when the officer's walk or door animation cannot.
+static bool police_ready_to_leave(Agent& c, std::vector<Agent>& agents, std::ostream& log) {
+    c.siren = false; c.lights = true;
+    if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
+    Agent* officer = c.officer >= 0 && size_t(c.officer) < agents.size() ? &agents[size_t(c.officer)] : nullptr;
+    constexpr float recall_limit = 5.f * 60.f;
+    if (c.call == 3 && c.call_t >= recall_limit && !c.driverless && !c.hidden && c.gone <= 0.f &&
+        officer && officer->role == Officer && officer->cm_place == int(&c - agents.data()) &&
+        officer->cm_state != 0 && officer->cm_state != kOfficerDown && officer->gone <= 0.f) {
+        // Keep the car where it stopped. Cancel stale foot orders before
+        // seating its own driver so the next dispatch can use the same crew.
+        log << "unit " << officer->cm_place << " recovered officer " << c.officer << " after five minutes of recall\n";
+        officer->talk_hold = officer->fight = officer->fight_back = officer->fight_homed = false;
+        officer->fight_v = 0.f;
+        seat_officer(*officer, c);
+    }
+    c.call_out = !officer_in_car(c.officer < 0, officer ? officer->cm_state : kOfficerDown);
+    return c.call == 3 && !c.call_out && c.call_t > 1.0f;
+}
+
 float World::Impl::police_on_call(Agent& c, float dt, float v, float& lat_want) {
     c.call_t += dt;
     const float ahead = sdiff(c.call_s, c.s) * float(c.dir);       // metres to the stopping place, the way it drives (behind: < 0)
@@ -228,14 +256,11 @@ float World::Impl::police_on_call(Agent& c, float dt, float v, float& lat_want) 
         if (c.call_t > 900.0f) { c.call = 0; c.siren = false; c.siren_t = 120.0f; }      // (it never got there: the call is dropped - the centre sends again)
         return v;
     }
-    c.siren = false; c.lights = true; lat_want = kCallLat;
-    if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
-    const bool in_car = officer_in_car(c.officer < 0, c.officer < 0 ? 0 : agents[size_t(c.officer)].cm_state);      // (THE DRIVER IS THE OFFICER: officer_scene.h)
-    c.call_out = !in_car;
-    if (c.call == 3 && in_car && c.call_t > 1.0f) { c.call = 0; c.lights = false; c.call_out = false; c.siren_t = rng.range(60.0f, 170.0f); c.held = 0.0f; c.jam = 0.0f; }
+    lat_want = kCallLat;
+    if (police_ready_to_leave(c, agents, clog)) { c.call = 0; c.lights = false; c.siren_t = rng.range(60.0f, 170.0f); c.held = 0.0f; c.jam = 0.0f; }
     // (OFF THE LANE BEFORE IT STANDS - npc/officer_scene.h call_pull_over: still partly in the lane, it creeps on over
     //  to the shoulder; what is ahead still stops it - `v`, the traffic's rules)
-    if (c.call == 2) { const float pv = call_pull_over(c.lat, kCallLat, ahead, in_car); if (pv > 0.0f) return std::min(v, pv); }
+    if (c.call == 2) { const float pv = call_pull_over(c.lat, kCallLat, ahead, !c.call_out); if (pv > 0.0f) return std::min(v, pv); }
     return 0.0f;
 }
 
@@ -351,7 +376,7 @@ void World::Impl::step_officer(Agent& a, float dt) {
         break; }
     default:
         a.act_t += dt; a.pose = Pose::Stand;
-        if (a.act_t >= kActTime[int(Act::CarEnter)]) { a.act = 0; a.act_t = 0.0f; a.car = -1; a.hidden = true; a.cm_state = 0; }
+        if (a.act_t >= kActTime[int(Act::CarEnter)]) seat_officer(a, c);
         break;
     }
 }
@@ -967,11 +992,7 @@ void World::Impl::route_call(Agent& c, float dt) {
         return;
     }
     if (c.call == 0) return;
-    c.siren = false; c.lights = true;
-    if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
-    const bool in_car = officer_in_car(c.officer < 0, c.officer < 0 ? 0 : agents[size_t(c.officer)].cm_state);      // (THE DRIVER IS THE OFFICER: officer_scene.h)
-    c.call_out = !in_car;
-    if (c.call == 3 && in_car && c.call_t > 1.0f) route_back(c);
+    if (police_ready_to_leave(c, agents, clog)) route_back(c);
 }
 
 void World::Impl::step_route(Agent& c, float dt) {

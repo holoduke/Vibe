@@ -3595,15 +3595,36 @@ template<class IO,class C> void moving_commuter(IO& io,C& c,size_t lanes) {
     };
     path(c.path); path(c.next);
 }
+std::string encode_commuters(uint32_t seed,const std::vector<int>& users,const std::vector<Car>& cars,size_t lanes) {
+    live::Writer out;
+    out(seed);
+    out.list(users,65536);
+    out.list(cars,kMaxViews,[&](auto& c){moving_commuter(out,c,lanes);});
+    return std::move(out.bytes);
+}
+std::function<std::string()> capture_commuters(uint32_t seed,std::vector<int> users,std::vector<Car> cars,size_t lanes) {
+    // Copy the two routes that moving_commuter visits. A saved journey
+    // must not change when the simulation reroutes or unloads the car.
+    for (auto& car:cars) {
+        if (car.path) car.path=std::make_shared<Path>(*car.path);
+        if (car.next) car.next=std::make_shared<Path>(*car.next);
+        car.turn_path.reset();
+        car.man_pend.reset();
+    }
+    return [seed,users=std::move(users),cars=std::move(cars),lanes] {
+        return encode_commuters(seed,users,cars,lanes);
+    };
+}
 }
 
 std::string Commute::moving() const {
     if (!d_->ok) return {};
-    live::Writer out;
-    out(d_->rng.s);
-    out.list(d_->bay_user,65536);
-    out.list(d_->cars,kMaxViews,[&](auto& c){moving_commuter(out,c,d_->lanes.size());});
-    return std::move(out.bytes);
+    return encode_commuters(d_->rng.s,d_->bay_user,d_->cars,d_->lanes.size());
+}
+
+std::function<std::string()> Commute::capture_moving() const {
+    if (!d_->ok) return {};
+    return capture_commuters(d_->rng.s,d_->bay_user,d_->cars,d_->lanes.size());
 }
 
 bool Commute::restore_moving(const std::string& data) {

@@ -216,8 +216,7 @@ bool g_nf_ok  = false;
 void nf_setup() {
     g_nf_ok = false;
     if (scene.globe_info.z < 0.5) return;
-    vec3 m = texelFetch(u_normal[22], ivec2(2, 0), 0).rgb * 255.0;
-    g_nf_ok = abs(m.r - 77.0) < 0.5 && abs(m.g - 123.0) < 0.5 && abs(m.b - 201.0) < 0.5;
+    g_nf_ok = near_ground_marker(texelFetch(u_normal[22], ivec2(2, 0), 0));
     if (!g_nf_ok) return;
     vec3 a = texelFetch(u_normal[22], ivec2(0, 0), 0).rgb * 255.0;
     vec3 b = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;

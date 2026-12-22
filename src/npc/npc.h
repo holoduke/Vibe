@@ -40,6 +40,7 @@
 
 namespace vibe::npc {
 struct Regional;
+struct PadClearance;
 // (crashes round 5) slide pieces of cars held by a crash, and how many the vehicle space refused - since start (VIBE_LOG_CRASH4 trace)
 void crash_slide_counts(int& pieces, int& stops);
 
@@ -287,6 +288,8 @@ public:
     // Where the players are, on foot or not (the authority's, given every frame): what decides
     // whether an added site's people are there.
     void set_eyes(const std::vector<glm::vec3>& at);
+    PadClearance& launch_pad();
+    bool launch_clear() const;
     // Where each of them looks (x, z, unit; zero = not known): the commuters' garages let a car come and go behind
     // a player's back (npc/commute.cpp seen). After set_eyes, the same count.
     void set_eye_dirs(const std::vector<glm::vec2>& fwd);
@@ -378,6 +381,8 @@ public:
     // `traffic`: how many cars drive the road (tests make their own with add_car).
     void populate(uint32_t seed, int traffic = 26);
     std::string moving() const;
+    // Freeze traffic now. The returned encoder can run after the world is gone.
+    std::function<std::string()> capture_moving() const;
     bool restore_moving(const std::string& data, double game_minutes=0, double seconds=0);
     // One more car on the road (tests and scenarios; the authority's, after populate): `s` metres
     // along it, `dir` +1 / -1, wanting to drive `cruise` m/s. `style`: kCarPolice and kCarSiren.

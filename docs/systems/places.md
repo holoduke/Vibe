@@ -2,6 +2,22 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## The hospital lawn
+
+The hospital and tower share a level terrace. Each package describes its part of the lawn in its own local coordinates. The north side follows the hospital kerb. Across the strip the tower plaza projects 1.7 m past the car park. Keep the two outlines in `tools/hospital/make_hospital.py` and `tools/tower/make_tower.py` in sync with their exported `.col` files.
+
+On streamed ground outside the home tile, `lawn x0 z0 x1 z1` plants dense turf. Use `mown` for short grass that follows natural soil coverage. The near ground bake in `veg_stream.cpp` gives planted cells alpha 221 and clipped grass 222. Paving and road cuts take precedence. The marker texel at (2, 0) flags windows containing planted lawns so other windows can skip the lookup.
+
+The terrain, stones and grass read the same cell without filtering. Planted turf keeps its green base beyond blade range and excludes dry mud, outcrops and loose stones. The usual weather and wheel marks still apply. When the mask arrives after the ground texture, `wv_nf_poll` requests a local redraw for newly covered plots. The `[tower]` tests sample the shared plot edge, both kerbs and the step at the plaza.
+
+## Launch pad clearance
+
+The launch button starts the ten-second countdown and the apron evacuation together. The red perimeter, tower and tank lamps flash once per second in daylight and at night. Their visible glow and the light on nearby surfaces follow the same pulse. The rate doubles at ignition. Normal lighting and foot traffic resume twelve seconds after liftoff.
+
+The NPC world searches back from the four apron edges once per launch. The launch site's ground-level collision boxes leave lanes around the tanks, pipe supports and tower. Anyone on foot on the apron follows these routes with normal stride, turning and crowd avoidance. They turn to watch from the perimeter. The same order applies to arrivals, and a site that wakes while the alarm is active puts its people at the perimeter.
+
+The launch waits at T−3 if a pedestrian is still within 32 m of the mount. The HUD explains the hold. The rocket owner sends the hold and release with the existing countdown event. The player retains control throughout.
+
 ## Roadside art
 
 Run `blender -b --python tools/roadside_cafes/make_art.py` from the repository root
@@ -65,16 +81,61 @@ treadmill spots at belt height, the two curl and two squat spots on the strength
 and each pair of tennis spots at opposite baselines. Their yaw selects the end of the court.
 The positions in `sports.nav` are relative to the centre of the sports site.
 
-`src/npc/sports.h` shares a 12-second clock between the people and the ball. Each court
-offsets its eight shots and varies their placement. Two arcs meet at each bounce. Players
-recover towards the middle and plant before contact. Interrupting one player pauses that
-pair. Both resume when they are back in position. Multiplayer clients reconstruct movement
-from the station in the aim field and the clock in the idle action timer.
+`src/npc/sports.h` shares a 12-second clock between the players and the ball.
+The first court alternates drives, topspin, two-handed backhands and slices.
+The second runs a serve drill. The server catches the last return, sets up and
+tosses the same ball for the next serve. On the third court the far player
+steps forward to volley or retreats to smash a lob. The net drill fits ten
+contacts into the time the first court takes for eight. Use `interval(style)`
+for the spacing. The two flight arcs meet at a bounce unless the player
+intercepts the ball in the air.
+
+Players split-step on the opponent's hit and plant before their own. The feet
+and the network position sample the same path from `root`. Interrupting one player
+pauses that pair. Both resume when back in position. Multiplayer clients recover
+the drill from the station in the aim field and the clock in the idle action timer.
 
 `people/sports_pose.h` solves each body against its own skeleton. The hands position the
 racket or dumbbells, and the feet follow the treadmill belt or court. The renderer shares
 one equipment mesh and draws one moving ball per active court. Run `--tests=sports,anim`
 to check placement, interruptions, multiplayer timing, ball flight and racket contact.
+
+The `gym` and `tennis` rows in `assets/people_mh/wear.txt` select sports tops, shorts
+or gym leggings, and closed athletic shoes. The third dye controls the trim. Keep
+the same outfit when a rally pauses by sending `court_rest` for both partners.
+Gym members use `resting`. Both values fit the existing five-bit style field.
+When the detailed wardrobe is unavailable, all six base builds use the `shorts`
+outfit with a T-shirt and trainers. The character exporters fit the two men's
+shirt hems to their waistbands and produce the base outfits at three detail levels.
+Run `--tests=sports,mhpeople` to check the wardrobe and the paused player states.
+
+## West Court football
+
+The main pitch hosts two teams of eleven in a 4-3-3. Five players per side
+use a diamond on the training pitch. The `football` and `futsal` spots in
+`sports.nav` mark the centres of the two pitches. The smaller pitch runs
+east to west. Keep spare balls, cones and hurdles beyond the touchlines in
+`tools/sports/sidelines.py`. Rebuild them with Blender and `make_club.py`.
+
+`src/npc/football.cpp` advances each awake match twice per NPC tick. A single
+presser closes down the ball while others cover runs in their zones. Carriers
+compare passing lanes, lead runners and aim away from the goalkeeper. The
+goalkeeper tracks the projected crossing, dives and clears over the press.
+After a goal the other side restarts at centre. Matches are continuous NPC
+games with simplified restarts. The physical clock on the stand is scenery.
+
+Styles 30 and 31 select the pitch. The seat bits choose red, blue, gold or
+green kit for an athlete on foot. Each active player reports the shared ball
+in the aim field and the action and phase in the idle timer. The renderer
+draws one ball per match and blends poses before solving the limbs. A player
+who stops to talk keeps their kit. The host handoff includes possession,
+flight, score, player movement and the random sequence.
+
+Protocol 71 moves the first commuter to slot 672. Both peers need this
+layout. The teams come after the existing island residents. Older town
+files keep their histories. Only temporary stays whose slot no longer
+matches their resident expire on load. Run `--tests=sports` for the matches,
+rosters, legacy saves and handoff, and the animation suite for the rig.
 
 ## Gannet Rock
 
@@ -90,7 +151,7 @@ stars. The docks and lighthouse stay public. The approach follows the slope in
 `gannet.nav` places eleven soldiers at the docks, checkpoint, upper gate, courtyard and rear wall.
 Each `spot sentry` makes one armed guard with a permanent post. The NPC world activates the site
 near a player and the wanted system controls the soldiers in combat. The server loads the same
-posts from `assets/world/home.server.level`. The current capacity of 640 agents leaves slots for
+posts from `assets/world/home.server.level`. The current capacity of 672 agents leaves slots for
 the other sites, hikers and airport passengers. Both peers must agree on the first commuter's ID.
 
 `assets/places/gannet/gannet.places` raises the headlands, grades the lighthouse path and cuts
@@ -190,9 +251,8 @@ exercise an approach from the clubhouse side, a disturbance during opening hours
 
 The Blender generator and impact code read the same [lane table](../../src/engine/gallery_lanes.inc).
 Each row gives local X, distance to the card and distance to the steel plate in metres. The plates
-stand 1.18 m east of each lane centre. The physics boxes stop projectiles. After a contact,
-`gallery_targets::material` selects wood or metal for the mark, particles and impact sound.
-Targets are fixed. From 09:00 to 18:00 visitors fire in staggered sets of two to four shots.
+stand 1.18 m east of each lane centre. [Range target damage](#range-target-damage) follows
+each moving panel. From 09:00 to 18:00 visitors fire in staggered sets of two to four shots.
 All lanes rest together for at least 24 seconds of each minute of practice. A person in the
 target field stops the clock for every lane. The field must stay clear for five seconds before
 anyone starts raising a rifle. [The session clock](../../src/npc/gallery.h) drives both the
@@ -204,10 +264,34 @@ The tracked far mesh omits close details such as sandbag seams and table setting
 `home.roadnet` with `vibe_roadbake` after changing the footprint in `gallery.places`. The
 `[places][gallery]` tests check the physical sightlines and hit materials against the lane table.
 
+### Range target damage
+
+[The exporter](../../tools/gallery/make_gallery.py) numbers the card and steel plate in lane
+table order. Each `face_N` contains the material layers of a single panel. The plate's
+`sling_N` holds the hangers. The tagged rest boxes in `gallery.col` remain available to
+the bake and the sightline tests. The runtime skips those boxes to keep an empty frame clear.
+
+[The projectile sweep](../../src/engine/gallery_damage.h) tests the moving face in its rest
+coordinates. A round can pass down an existing bore when it clears both ends. The two
+mountings can break independently. The panel swings around the remaining fixing, then
+passes to a [temporary Jolt body](../../src/engine/gallery_drop.h) when the second gives way.
+The panel keeps its resting transform after that body sleeps. The supports, bench tops and
+retaining timbers use ordinary world decals and the corresponding impact sound.
+
+[The damage mesh](../../src/engine/gallery_damage_mesh.h) cuts the print, paper and
+backing separately and builds torn edges and a lined bore. A metal hit cuts paint and
+recesses the face, leaving the opposite surface intact. The game retains the latest
+64 distinct marks per panel in memory across streaming. The package renderer batches
+geometry changes once per frame. Motion alone updates transforms. The `[gallery]` tests
+trace the exported layers and check the detached pose. `VIBE_LOG_BOLT=1` logs the
+target index, contact position, mark count and broken mounting bits.
+
 ### Range equipment
 
-The counter behind lane 01 faces arrivals. Aim at the MR-7 or service pistol from the aisle and
-press Use (default E) to equip it with a full magazine. The range and station each issue their own
+The counter behind lane 01 faces arrivals. From the aisle, look at the MR-7, the service pistol
+or its label and press Use (default E) to equip the displayed gun with a full magazine.
+Both the prompt and Use measure reach from the player (2.6 m to the pad) and aim from the camera.
+Between guns, the nearer occupied pad wins. The range and station each issue their own
 guns. The solo checkpoint remembers empty stands independently. Arrest and death restock both sites.
 
 [The Blender kit](../../tools/gallery/line_kit.py) builds the worktop, drawers, rack, sign and lamp.

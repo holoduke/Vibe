@@ -1,4 +1,7 @@
 #include "engine/volcano.h"
+#include "../../shaders/pavement.glsl"
+#include "engine/bruna_relief.h"
+#include "engine/terrain_noise.h"
 #include "engine/bruna_flows.h"
 #include "engine/forest_stand.h"
 #include "engine/resource.h"
@@ -14,8 +17,52 @@ namespace {
 constexpr float pitch = spacing*(side-1)/tile;
 const glm::vec2 origin(left, top), crater(x-56.f,z-28.f);
 
+// Keep the survey's large ridges and add the last few octaves of the
+// island's terrain. The accumulated gradient cuts valleys into the slopes.
+float fine_height(glm::vec2 metres) {
+    glm::vec2 q=metres*(.003f*64.f)+glm::vec2(13.27f,-41.8f);
+    glm::vec2 gradient(0.f);
+    // Octaves 6..8 of the standard nine. The finer surface comes from
+    // the same rock, scree and soil height maps as on the island.
+    float h=0.f, amplitude=1.32f;
+    for (int i=6;i<9;++i) {
+        glm::vec2 d;
+        const float n=terrain_noise::rm_noised(q,d);
+        gradient+=d;
+        h+=amplitude*(n/(1.f+glm::dot(gradient,gradient))-.33f);
+        amplitude*=.5f;
+        q=terrain_noise::rm_rotate(q)*2.f;
+    }
+    return h;
+}
+
+std::vector<uint8_t> make_relief() {
+    using namespace relief;
+    std::vector<uint8_t> bytes((brunaFineX+1)*(brunaFineZ+1));
+    const glm::vec2 span=glm::vec2(brunaFineX,brunaFineZ)*brunaStep;
+    // Blend the last two large wavelengths back into the start of the
+    // next repeat. The two edges meet in both value and slope.
+    for (int j=0;j<brunaFineZ;++j) {
+        auto* row=bytes.data()+j*(brunaFineX+1);
+        for (int i=0;i<brunaFineX;++i) {
+            const glm::vec2 p=glm::vec2(i,j)*brunaStep;
+            const auto seam=glm::smoothstep(span-glm::vec2(12.f),span,p);
+            auto along=[&](glm::vec2 at) {
+                const float v=fine_height(at);
+                return seam.x>0 ? glm::mix(v,fine_height(at-glm::vec2(span.x,0.f)),seam.x) : v;
+            };
+            float h=along(p);
+            if (seam.y>0) h=glm::mix(h,along(p-glm::vec2(0.f,span.y)),seam.y);
+            row[i]=uint8_t(128.f+std::round(127.f*glm::clamp(h/brunaRange,-1.f,1.f)));
+        }
+        row[brunaFineX]=row[0];
+    }
+    std::copy_n(bytes.data(),brunaFineX+1,bytes.data()+brunaFineZ*(brunaFineX+1));
+    return bytes;
+}
+
 struct Survey {
-    std::vector<uint8_t> pixels, lava;
+    std::vector<uint8_t> pixels, lava, fine;
     float depth(glm::vec2 p) const {
         const auto uv = (p-origin)/pitch - .5f;
         if (lava.empty() || uv.x<0 || uv.y<0 || uv.x>=tile-1 || uv.y>=tile-1) return 0.f;
@@ -154,6 +201,7 @@ const Survey& survey() {
             if (tinfl_decompress_mem_to_mem(dst.data(), dst.size(), src.bytes.data(), src.bytes.size(), 0) != dst.size())
                 return Survey{};
             result.old_flows();
+            result.fine=make_relief();
         }
         return result;
     }();
@@ -162,6 +210,17 @@ const Survey& survey() {
 } // namespace
 
 const std::vector<uint8_t>& textures() { return survey().pixels; }
+
+std::vector<uint8_t> relief::field_for_upload() {
+    const auto& s=survey();
+    if (s.pixels.empty()) return {};
+    std::vector<uint8_t> out(side*brunaRows*4);
+    std::copy_n(s.pixels.data(),field_bytes,out.data());
+    for (int j=0;j<=brunaFineZ;++j)
+        for (int i=0;i<=brunaFineX;++i)
+            out[field_bytes+4*(j*side+i)]=s.fine[j*(brunaFineX+1)+i];
+    return out;
+}
 
 float cold::cover(float px,float pz) { return survey().depth({px,pz}); }
 
@@ -191,7 +250,7 @@ const std::vector<glm::vec3>& route() {
     return pass;
 }
 
-Sample lookup(float px, float pz) {
+Sample lookup(float px, float pz, bool detail) {
     const float u = (px - left) / spacing, v = (pz - top) / spacing;
     if (!(u >= 0 && v >= 0 && u < side-1 && v < side-1)) return {};
     const auto& pixels = textures();
@@ -207,6 +266,22 @@ Sample lookup(float px, float pz) {
                       l.weight + (r.weight-l.weight)*k};
     };
     Sample s = mix(mix(read(p), read(p+4), a), mix(read(p+side*4), read(p+side*4+4), a), b);
+    if (detail) s.height+=pavement::passRelief({px,pz},s.road);
+    if (detail && s.weight>0 && s.road>7.f && s.height>64.f) {
+        using namespace relief;
+        const glm::vec2 d(px-x,pz-z);
+        const float gain=brunaGain(d,s.height,s.road);
+        if (gain>0.f) {
+            const glm::vec2 q=brunaFineXY(d,s.height);
+            constexpr int stride=brunaFineX+1;
+            // fract of a tiny negative number can round up to one.
+            const auto* r=survey().fine.data()+(int(q.y)%brunaFineZ)*stride+(int(q.x)%brunaFineX);
+            const glm::vec2 f=glm::fract(q);
+            const float h=glm::mix(glm::mix(float(r[0]),float(r[1]),f.x),
+                                   glm::mix(float(r[stride]),float(r[stride+1]),f.x),f.y);
+            s.height+=(h-128.f)*(brunaRange/127.f)*gain;
+        }
+    }
     if (s.road >= 31.8f) s.road = 1000000;
     return s;
 }

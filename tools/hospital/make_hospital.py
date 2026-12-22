@@ -637,7 +637,8 @@ def ground():
     # the drive, the lane and the apron (one sheet), the car park; their kerbs
     box('g_asphalt', (EX1 + 4.4, -8.0, DEEP), (PX1, SHY0, ASPH)); PADS.append((EX1 + 4.4, -8.0, PX1, SHY0, ASPH, ASPH))
     box('g_asphalt', (-74.0, -58.0, DEEP), (74.0, -8.0, ASPH)); PADS.append((-74.0, -58.0, 74.0, -8.0, ASPH, ASPH))
-    NOGRASS.extend([(EX1, -8.0, PX1, PY1), (-79.0, -60.0, PX1, -8.0)])
+    # Leave the strip south of the car park kerb to the shared lawn.
+    NOGRASS.extend([(EX1, -8.0, PX1, PY1), (PX0, -58.3, PX1, -8.0)])
     # the plaza and the walks round the buildings: pavers
     box('g_paver', (PX0, -8.0, DEEP), (EX1 + 4.4, WY0, WALK)); PADS.append((PX0, -8.0, EX1 + 4.4, WY0, WALK, WALK))
     box('g_paver', (WX1, WY0, DEEP), (EX1 + 4.4, EY0, WALK)); PADS.append((WX1, WY0, EX1 + 4.4, EY0, WALK, WALK))
@@ -862,6 +863,7 @@ with open(os.path.join(os.path.dirname(OUT), 'places', 'hospital', 'hospital.col
         f.write('shelter %.3f %.3f %.3f %.3f %.3f 6\n' % (x0, -y1, x1, -y0, top))
     for (x0, y0, x1, y1) in NOGRASS:
         f.write('nograss %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0))
+    f.write('lawn %.3f %.3f %.3f %.3f\n' % (PX0, 58.3, PX1, -PY0))
     for (x0, y0, x1, y1, h0, h1) in PADS:
         f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0, h0, h1))
     for (x0, y0, x1, y1, z, inside, style) in PLANTERS:      # (src/engine/garden.h plants them)

@@ -89,7 +89,7 @@ void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) 
     vec3 f=brunaField(p.xz);
     if (f.z<.05 || f.y<=5.4) return;
     float px=t*1.45*scene.viewport.w*inversesqrt(max(.15,abs(dot(gm,rd))));
-    float gain=smoothstep(.05,.46,f.z)*smoothstep(5.4,8.,f.y)*
+    float gain=smoothstep(12.,30.,t)*smoothstep(.05,.46,f.z)*smoothstep(5.4,8.,f.y)*
                (1.-smoothstep(.035,.145,px))*(1.-smoothstep(70.,120.,t));
     if (gain<.01) return;
     vec2 uv,uv1; vec4 k,k1; float w1;
@@ -119,9 +119,7 @@ void brunaDetail(vec3 p,float t,vec3 rd,vec3 gm,inout vec3 albedo,inout vec3 n) 
     vec3 tangent=abs(gm.x)<.9999 ? normalize(vec3(1.,0.,0.)-gm*gm.x) : vec3(0.,0.,1.);
     n=normalize(n+1.38*gain*(1.-.77*turf)*(tangent*(rock.x-.5)+cross(gm,tangent)*(rock.y-.5)));
 }
-void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
-    if (rm_far_chart()) return;
-    vec3 f = brunaField(p.xz);
+void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec3 n) {
     if (f.z < .001) return;
     vec2 d = p.xz-brunaCentre;
     mat2 rot = mat2(.8,.6,-.6,.8);
@@ -172,6 +170,19 @@ void brunaGround(vec3 p,float t,inout vec3 albedo,inout vec3 n) {
         .78*deposit*(1.-smoothstep(22.,105.,vent))*smoothstep(21.,37.,vent));
     stone=brunaMeadow(p,(d.x-.23*d.y)/max(1.,r),n.y,f.y,channel,midRock,chip,grain,stone);
     stone=brunaOldFlow(p,t,geology,f.y,midRock,chip,grain,stone,n.y,sy);
+    // The scan's cavities and ridges are also what displaces this pixel.
+    // Let the height-blended soil, turf, scree and cliff textures show
+    // through the local mineral colour. Preserve clinker and sulphur.
+    float closeLayer=(1.-smoothstep(22.,40.,t))*smoothstep(5.4,8.,f.y);
+    if (closeLayer>0.) {
+        float intact=(1.-smoothstep(.08,.58,geology))*(1.-hotRock);
+        vec3 exposed=clamp(albedo,vec3(.01),vec3(.45));
+        float lum=max(.025,dot(stone,vec3(.2126,.7152,.0722)));
+        vec3 mineral=mix(vec3(1.),clamp(stone/lum,vec3(.36),vec3(1.7)),.72);
+        vec3 layer=mix(stone*scanTint,exposed*min(1.,.45+3.5*lum)*mineral,
+                       intact*mix(.36,.76,face));
+        stone=mix(stone,layer,closeLayer);
+    }
     // Cover the old summer snow line at the toe. The weather layer
     // can still lay fresh snow on top during a winter storm.
     float barren = smoothstep(83.,142.,p.y+35.*(farRock.g-.55));

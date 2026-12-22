@@ -383,9 +383,11 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     // provides no upper bound on the age of the player's saved position.
     static float checkpoint=0;
     checkpoint+=frame_dt;
+    // Keep a due checkpoint or pending edit due until the writer is available.
+    if (!live_finish_save(/*wait=*/false)) return;
     if (checkpoint>=60.f) {
         checkpoint=0;
-        save_settings();
+        save_settings(/*autosave=*/true);
         brush_saved=brush_now;
         rt_last_saved_=rt_; game_last_saved_=game_;
         settings_dirty_timer_=0;
@@ -399,7 +401,7 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     if (dirty_vs_disk) {
         settings_dirty_timer_ += frame_dt;
         if (settings_dirty_timer_ >= kDebounceSec) {
-            save_settings();
+            save_settings(/*autosave=*/true);
             brush_saved = brush_now;
             rt_last_saved_   = rt_;
             game_last_saved_ = game_;
@@ -863,7 +865,10 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
 }
 
 
-bool VulkanEngine::save_settings() const {
+bool VulkanEngine::save_settings(bool autosave) const {
+    // Drain even if this session can no longer save (e.g. joined a server).
+    // Windows fast exit can skip destructors. A menu save must also go last.
+    if (!autosave) live_finish_save(/*wait=*/true);
     if (showcase::active) return false;
     // Test / capture runs (--frames, --screenshot, --autodemo, --scene,
     // VIBE_TEST_* hooks) pin or move the camera and tweak modes - never let
@@ -974,7 +979,7 @@ bool VulkanEngine::save_settings() const {
     }
     log::infof("settings saved to %s", kSettingsPath);
     g_settings_own_stamp = hot::file_stamp(kSettingsPath);
-    return live_save();
+    return live_save(autosave);
 }
 
 void VulkanEngine::load_settings() {

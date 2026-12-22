@@ -21,6 +21,7 @@
 
 #include "scene_ubo.glsl"
 #include "tower_sun.glsl"
+#include "lighting_budget.glsl"
 
 layout(set = 0, binding = 1) uniform RayScene { uvec2 sceneDeviceAddress; };
 #define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
@@ -73,5 +74,5 @@ void main() {
     vec3  dir = normalize(L + (cos(ang) * tu + sin(ang) * tv) * rad);
 
     vec3 origin = vWorldPos + N * (0.005 + 0.02 * (1.0 - n_dot_l));
-    outOcc = any_hit_shadow(origin, dir, max(200.0, tower_sun_reach(origin,L))) ? scene.rt_params.w : 0.0;
+    outOcc = any_hit_shadow(origin, dir, mesh_sun_reach(tower_sun_reach(origin,L))) ? scene.rt_params.w : 0.0;
 }

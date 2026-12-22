@@ -111,8 +111,7 @@ const float kNfSide = 1024.0;           // the window's side (m, 1 m texels): ve
 vec2 g_nf_org = vec2(0.0);
 bool g_nf_ok  = false;
 void nf_setup() {
-    vec3 m = texelFetch(u_near, ivec2(2, 0), 0).rgb * 255.0;
-    g_nf_ok = pc.misc.w > 0.5 && abs(m.r - 77.0) < 0.5 && abs(m.g - 123.0) < 0.5 && abs(m.b - 201.0) < 0.5;
+    g_nf_ok = pc.misc.w > 0.5 && near_ground_marker(texelFetch(u_near, ivec2(2, 0), 0));
     if (!g_nf_ok) return;
     vec3 a = texelFetch(u_near, ivec2(0, 0), 0).rgb * 255.0;
     vec3 b = texelFetch(u_near, ivec2(1, 0), 0).rgb * 255.0;
@@ -525,7 +524,7 @@ void carpet_place(uint PB, uint idx) {
     if (circuit_bounds(xz)) return;
     // the near-field bake's alpha 0 = cut out (a road, its verge, a building, paving, a deck): none there
     float nfa = g_nf_ok && nf_inside(xz) ? texelFetch(u_near, ivec2(floor(xz - g_nf_org + 0.5)), 0).a : 1.0;
-    if (nfa < 0.5 / 255.0) return;
+    if (nfa < 0.5 / 255.0 || near_planted(nfa)) return;
     // the home tile's rules picture: its third byte is 255 where the ground is hard (scatter.cpp: paint, buildings, the road)
     if (home && abs(xz.x) < P_CAP.x - 1.0 && abs(xz.y) < P_CAP.x - 1.0) {
         ivec2 rn = textureSize(u_rules, 0);
@@ -995,6 +994,7 @@ void main() {
     if (!home && !nf_inside(xz)) return;                                           // no ground known there
     float grows = 0.0, dryness = 0.0;
     float brunaTurf = 0.;
+    bool planted = !home && near_lawn(u_near, xz - g_nf_org);
     float mown = 0.0;                  // 1 = a mown lawn (a garden, a green: the near-field bake's alpha 222 - veg_stream.cpp home_grass_mown_)
     float nf_edge = 1.0;               // beyond the home tile: the near ground window's edge (dissolved, step 7)
     int woodland = -1;
@@ -1156,7 +1156,7 @@ void main() {
             dkind = r < p_sto ? 7 : (r < p_sto + p_peb ? 2 : (r < p_sto + p_peb + p_grit ? 6 : (r < p_sto + p_peb + p_grit + 0.05 * autumn ? 1 : -1)));
         }
         if (dkind < 0) return;
-        if ((dkind == 2 || dkind == 6 || dkind == 7) && circuit_bounds(xz)) return;
+        if ((dkind == 2 || dkind == 6 || dkind == 7) && (planted || circuit_bounds(xz))) return;
         grows = 1.0;
     } else
     if (P_CAP.w > 0.5 && home) {
@@ -1186,7 +1186,7 @@ void main() {
         if (nf_edge <= 0.004) return;
         if (hkind==0 && h0>65. && xz.x< -360. && xz.y>340.)
             brunaTurf=brunaUnderstory(xz,h0,fl_grid(xz).x);
-        grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (hkind > 0 ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0))) *
+        grows = smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h0) * (planted || hkind > 0 ? 1.0 : max(.54*brunaTurf,1.0 - smoothstep(52.0, 70.0, h0))) *
                 smoothstep(0.25, 0.75, nfa) * fieldw;
     } else {
         if (!home) return;
@@ -1302,7 +1302,7 @@ void main() {
     // way on dried mud, mole hills, burrows, outcrops and two thirds of it on worn earth, which the terrain draws there
     // (terrain_rm_ground_relief.glsl) - out to the terrain's colour reach (80 m), the cut fading from 55 m. Not on the
     // heath (its own ground); only with the raymarched ground and its relief on (pc.misc.y bit 2: VIBE_NO_GROUND_RELIEF).
-    if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.y > 2.5 && d3 < kClayReach) {
+    if (!planted && P_CAP.w < 2.5 && hkind == 0 && pc.misc.y > 2.5 && d3 < kClayReach) {
         float dry = grc_dry(xz, Nn.y);
         float gb = dry * grc_clay_fade(d3);
         if (d3 < 80.0) gb = mix(grc_bare(xz, Nn.y, dry), dry, smoothstep(60.0, 80.0, d3));
@@ -1310,7 +1310,7 @@ void main() {
     }
     // THE STONE CARPET (2026-12-13; pc.misc.w > 2.5 while it is drawn): the grass gives way where the stones lie thick -
     // the same rule and clumps (stone_carpet.glsl). Only the dense near layer needs to displace grass.
-    if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
+    if (!planted && P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
         float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3));
         if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + candidate, kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)
     }
@@ -1351,7 +1351,8 @@ void main() {
     // ---- 5. Transform ----
     float size = mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f)) * fade * mix(0.45, 1.0, keep);      // (shorter toward the snow)
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
-    size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);       // (a mown lawn: the same clumps a third as high, all much alike)
+    if (planted && dkind < 0) size *= 0.76 + 0.19 * h_sqrt(f + 5.0);
+    else size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);
     if (far_ring) size *= P_FAR.x;                                 // (the far ring: the near kind's kept share, grown as it is there)
     if (woodland>=0) {
         size *= mix(0.79,1.16,cl_hash01(cell_id,0x66000000u+candidate,kind_k));
@@ -1512,7 +1513,7 @@ void main() {
     //  close relief next to a highway (where the drawn ground has half of it or none), on the 1 m samples' line over a
     //  bank's toe. Hard pieces now stand as the carpet's stones do: carpet_ground, carpet_relief_keep, a centimetre of
     //  margin, no hummocks. Twigs, leaves, needles, cones and litter lie as before: soft, they bend into the ground.)
-    if (pc.misc.y > 2.5 && !flat_under && hkind == 0 && !dhard) {
+    if (pc.misc.y > 2.5 && !planted && !flat_under && hkind == 0 && !dhard) {
         float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * d3);
     }

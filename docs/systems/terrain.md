@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Mount Bruna ground detail
+
+The 3 m survey defines the mountain, crater, old flows and road cuts. The [survey loader](../../src/engine/volcano.cpp) adds the last three octaves of the island's [terrain noise](../../src/engine/terrain_noise.h) at 25 cm spacing. Each octave rotates the sampling plane and adds its gradient to the erosion term. The relief fades out across the edge of the survey, below the foothills, on the highest rim and at the vent. The pass, fuel stop and parking apron keep their surveyed heights, with relief increasing gradually between 7 and 15 m of survey road distance.
+
+The renderer packs a 2048 × 512 repeating relief field below the original height map in binding 81. A duplicate row and column continue the filtered edge. The file format and binding 82 stay unchanged. [The shared coordinates and weights](../../shaders/bruna_relief.glsl) keep the patch mesh, terrain rays and CPU contact queries aligned. The interior of the mountain skips the world map lookup. Only the feathered margin needs both heights.
+
+In the ground material pass, bare summit rock retains the full strength of the island's rock and scree normals above the normal summer snow line. The mineral colour is integrated before the open ground, loose stones and their contact shadows. Winter cover is applied afterwards.
+
+The `[bruna_relief]` tests check the packed field against CPU heights on all four flanks and measure the midpoint's deviation from a straight slope over 0.5, 1 and 2 m. The reference samples use the ordinary island terrain at nine octaves. The `[volcano]` tests also cover the pass, lookout, parking, fuel station and liquid lava channel.
+
 ## Columnar basalt on Bruna
 
 [Basalt outcrops](../../src/engine/bruna_columns.h) follow the thickness of the old flows and the slope of the surveyed ground. A 96 m cell can expose one band. A site near the pass must slope toward the road, keeping the downhill view open. The tops of the columns step down where the hillside recedes behind them. A breach cuts through the rows and smaller fragments rest on their long sides across the slope.

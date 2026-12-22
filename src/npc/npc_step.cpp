@@ -33,6 +33,7 @@ void World::Impl::car_need(const Agent& c, Lod& floor, Lod& ceil) const {
 
 void World::Impl::person_need(const Agent& a, Lod& floor, Lod& ceil, glm::vec3& at) const {
     if (a.asleep || a.gone > 0.0f) { ceil = Lod::Far; return; }
+    if (a.clearing_pad || (pad.active && !a.hidden && pad.contains(a.pos))) { floor = Lod::Full; return; }
     if (a.mood != Mood::Calm || a.fear > 0.0f || a.taken || a.traffic_step.active() || a.aside > 0.0f || a.role == Officer) { floor = Lod::Full; return; }
     if (a.hidden) {                                                                       // (in a car: where the car is)
         if (a.car >= 0 && size_t(a.car) < agents.size()) at = agents[size_t(a.car)].pos;
@@ -636,6 +637,7 @@ void World::Impl::show_car(View& v, size_t i, bool stepped, int every, bool tick
 }
 
 void World::Impl::show(View& v, size_t i, bool stepped, int every, bool tick) {
+    if (v.kind==Kind::Person && football::playing(v.style)) return;
     if (shown.size() <= i) shown.resize(i + 1);
     Shown& s = shown[i];
     const bool sit = v.pose == Pose::Sit;
@@ -713,6 +715,10 @@ void World::Impl::snapshot(std::vector<View>& out) {
                 v.style=sports::resting;
         }
         if (a.role==Athlete && !v.style && !a.act) v.style=sports::resting;
+        // Pausing a rally removes the racket animation, but keeps both
+        // players in the same clothes and on the same rigs on every peer.
+        if (a.role==Athlete && a.tennis_partner>=0 && v.style==sports::resting)
+            v.style=sports::court_rest;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
         v.civic=a.civic;
         v.traffic=a.traffic_step.pose();
@@ -831,6 +837,7 @@ void World::Impl::step() {
         step_person_at(a,brain.dt(aslot[i]));
         people_grid.move(int(i),a.pos);
     }
+    step_football();
     // A walker can meet somebody who stood up later in the same step.
     auto aboard=[](const Agent& a) {
         return a.role==Commuter && (a.cm_state==6 || a.cm_state==7);

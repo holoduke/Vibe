@@ -2,6 +2,21 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Jump landings
+
+The player controller calls `Traversal::launch` when it applies a jump impulse.
+`Traversal::finish` counts the signed displacement below takeoff after the
+terrain, steps and rocks resolve contact. An air jump keeps any height already
+gained. A late air jump can arrest a fall and start a fresh descent. Holding
+jump or pressing it with no air jumps left cannot reset the drop.
+
+The captured jump handles normal landings. During a jump MotionBricks waits
+until the player has fallen 2.4 m below takeoff before planning a landing.
+The hands-down recovery needs at least 3.2 m of drop and downward speed over
+10 m/s at contact. Walking off a ledge retains the ordinary fall rules.
+The `[traversal]` tests run the controller over an obstacle at 60, 120 and
+240 Hz and compare the landing on a trail with a four-metre drop.
+
 ## Hit reactions
 
 The NPC hit test passes the struck body part and side through to the animator.

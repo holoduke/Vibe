@@ -365,7 +365,10 @@ def site():
         for y in (CPY0+12.,0.,CPY1-12.):
             mast(xr,y)
     hotel()
-    NOGRASS.append((PX0, PY0, PX1, PY1))
+    # The hospital frontage begins at local x=-48. The north plaza
+    # projects 1.7 m farther into the shared lawn than the car park kerb.
+    NOGRASS.extend([(PX0, PY0, -48.0, PY1), (-48.0, PY0, CPX0, PY1 - 4.0),
+                    (CPX0, PY0, CPX1, CPY1 + 0.3), (CPX1, PY0, PX1, PY1)])
     print('TOWER car park:', bays, 'bays')
 
 
@@ -414,6 +417,8 @@ with open(os.path.join(OUT, 'tower.col'), 'w', newline='\n') as f:
         f.write('shelter %.3f %.3f %.3f %.3f %.3f 6\n' % (x0, -y1, x1, -y0, top))
     for (x0, y0, x1, y1) in NOGRASS:
         f.write('nograss %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0))
+    f.write('lawn %.3f %.3f %.3f %.3f\n' % (-48.0, -PY1, CPX0, 4.0 - PY1))
+    f.write('lawn %.3f %.3f %.3f %.3f\n' % (CPX0, -PY1, CPX1, -CPY1 - 0.3))
     for (x0, y0, x1, y1, h0, h1) in PADS:
         f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0, h0, h1))
     for (x0, y0, x1, y1, z, inside, style) in PLANTERS:      # (src/engine/garden.h plants them)

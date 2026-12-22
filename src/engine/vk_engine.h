@@ -8,6 +8,7 @@ namespace vibe::bodyhit { struct Shape; }
 #include "engine/jobs.h"
 #include "engine/veg_rt_candidates.h"
 #include "engine/veg_groups.h"
+#include "engine/near_ground.h"
 #include "engine/render_upload.h"
 #include "engine/tree_shadow.h"
 #include "anim/walk_contact.h"
@@ -307,11 +308,12 @@ private:
     // Scheduling hint only. The restored player pose wins during RT priming.
     glm::vec3 startup_focus_{1610.13f,43.1f,521.11f};
     void preload_boot_settings();
-    bool save_settings() const;
+    bool save_settings(bool autosave=false) const;
     struct LiveWorld;
     std::shared_ptr<LiveWorld> live_;
     void live_read();
-    bool live_save() const;
+    bool live_save(bool autosave) const;
+    bool live_finish_save(bool wait) const;
     void live_traffic();
     void live_tick();
     void live_fleet();
@@ -2434,7 +2436,7 @@ private:
     std::vector<DrivePad> drive_pads_;
     std::vector<glm::vec4> parking_bays_;        // the car park's bays: x, y, z of the middle, w = yaw
     void      place_bridges();                   // (bridges.cpp)
-    std::vector<glm::vec4> home_grass_mown_;     // ... and where it is MOWN: a garden's lawn, a green (the same rectangles; short turf - veg_stream.cpp, tuft_place.comp)
+    std::vector<near_ground::Lawn> home_grass_mown_;   // clipped grass and planted lawns (veg_stream.cpp)
     std::vector<glm::vec4> home_grass_cuts_;     // home's chart: where no grass may grow beyond the home tile (min x, min z, max x, max z)
     // Fields of the flowering meadow (plant_gpu.cpp, tuft_place.comp; at most four): x, z of the
     // middle, radius, how frayed the edge is (m). It grows there wherever the short grass does.
@@ -2594,6 +2596,7 @@ private:
         RocketSim sim;
         int    stage = 0;                    // 0 on the mount, 1 counting down, 2 flying, 3 lost
         float  countdown = 0.0f;             // s to lift-off
+        bool   clearance_hold = false;       // stopped before ignition until the apron crew is clear
         int    beep_at = 0;
         float  button_t = 0.0f;
         double acc = 0.0;                    // simulation time owed

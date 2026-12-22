@@ -5,6 +5,9 @@
 // cage is built from the body as the game builds it); else a box of a saloon's size.
 #include "engine/cage_car.h"
 #include "engine/road_rock.h"
+#include "engine/volcano.h"
+#include "engine/vehicle_ground_patch.h"
+#include "../shaders/pavement.glsl"
 #include "engine/northbank_cars.h"
 #include "engine/northbank.h"
 #include "engine/ramp_wall.h"
@@ -181,7 +184,11 @@ Built build(const char* dir, int tyre_model = 0, const Kind* model = nullptr, st
 // Straighten the first Northbank bend while preserving its bevel,
 // corrugation, run-in and run-out under each wheel and body point.
 struct NorthbankStrip final : cage_car::World {
-    float height(glm::vec3 p) const { return northbank::kerb(378.f-p.z,p.x); }
+    float width=0.f;
+    float height(glm::vec3 p) const {
+        if (width>0.f) return pavement::roadRelief({680.f-p.z,-3600.f+p.x},std::abs(p.x)/width,width);
+        return northbank::kerb(378.f-p.z,p.x);
+    }
     glm::vec3 normal(glm::vec3 p) const {
         const glm::vec3 x(.02f,0,0),z(0,0,.02f);
         return glm::normalize(glm::vec3(height(p-x)-height(p+x),.04f,height(p-z)-height(p+z)));
@@ -2015,6 +2022,48 @@ TEST_CASE("A damaged axle rebounds and regains steady support across the fleet",
             CHECK(lifted==0);
             std::printf("[ridecheck] %s f%d peak%.3f vy%.3f dy%.4f air%d\n",model.dir,damaged,peak,late,high-low,lifted);
         }
+    }
+}
+
+TEST_CASE("Pavement works the springs without unloading a tyre on a straight","[pavement]") {
+    const bool circuit=GENERATE(false,true);
+    const Kind spec=circuit ? Kind{"apex8","car.json",825.f}:Kind{"estate","car.json",1700.f};
+    auto model=build(spec.dir,1,&spec);
+    REQUIRE(model.real);
+    if (circuit) northbank::race_tune(model.p.d,true);
+    NorthbankStrip road;
+    road.width=circuit ? .98f:1.f;
+    for (float speed:{circuit ? 48.f:22.f,circuit ? 80.f:53.f}) {
+        cage_car::Car car;
+        car.init(model.p,glm::mat4(1.f));
+        if (circuit) {
+            TrackSetup setup; setup.active=true;
+            car.track_setup(setup,0);
+        }
+        for (int i=0;i<120;++i) car.step(kDt,road);
+        car.start_motion({0,0,-speed},0);
+        float low=1.f,high=0.f,peak=0.f,split=0.f;
+        int missed=0;
+        for (int i=0;i<720;++i) {
+            car.step(kDt,road);
+            if (i<120) continue; // ignore the initial pitch under load
+            for (int w=0;w<4;++w) if (!car.wheel(w).contact) ++missed;
+            float left=car.wheel(0).len,right=car.wheel(1).len;
+            low=std::min(low,left);
+            high=std::max(high,left);
+            split=std::max(split,std::abs(left-right));
+            peak=std::max(peak,std::abs(car.velocity().y));
+        }
+        CAPTURE(spec.dir,speed,low,high,split,peak,missed);
+        CHECK(car.finite());
+        CHECK(car.resets()==0);
+        CHECK(missed==0);
+        CHECK(high-low>.004f);
+        CHECK(high-low<.065f);
+        CHECK(split>.001f);
+        CHECK(peak<.5f);
+        std::printf("[pavement] %s %.0f m/s, spring stroke %.1f mm, side difference %.1f mm, peak vertical speed %.3f m/s, misses %d\n",
+                    spec.dir,speed,1000.f*(high-low),1000.f*split,peak,missed);
     }
 }
 
@@ -5011,6 +5060,77 @@ static void load_car_boxes(const std::string& kind,std::vector<PhysicsWorld::Sta
     while (read("\"center\"",box.center) && read("\"half_extents\"",box.half_extents))
         boxes.push_back(box);
     REQUIRE_FALSE(boxes.empty());
+}
+
+TEST_CASE("Bruna descent keeps the tyres and chassis on the surveyed asphalt across patch changes","[bruna_drive][volcano]") {
+    const std::string kind=GENERATE("suv","estate");
+    const Kind spec{kind.c_str(),"car.json",1700.f};
+    const auto model=build(kind.c_str(),1,&spec);
+    REQUIRE(model.real);
+    auto d=model.p.d;
+    d.cage=true;
+    d.cage_nodes=model.p.nodes;
+    d.cage_beams=model.p.beams;
+    load_car_boxes(kind,d.boxes);
+
+    // From 96 stations below the summit, coast across the bend at 188 km/h.
+    const auto& road=volcano::route();
+    REQUIRE(road.size()>103);
+    const auto start=road[road.size()-96],end=road[road.size()-103];
+    const auto forward=glm::normalize(end-start);
+    PhysicsWorld world;
+    world.vehicle_create(d);
+    REQUIRE(world.vehicle_is_cage());
+    auto install=[&](glm::vec3 centre,bool ridge) {
+        using namespace vehicle_ground;
+        const auto origin=glm::round(glm::vec2(centre.x,centre.z)/16.f)*16.f-half_extent;
+        std::vector<float> grid(samples*samples);
+        for (int j=0;j<samples;++j) for (int i=0;i<samples;++i) {
+            const auto p=origin+spacing*glm::vec2(i,j);
+            float h=volcano::sample(p.x,p.y).height;
+            // Deliberately give the incoming coarse grid a narrow raised seam.
+            // There is no such step in the survey and no obstacle at this point.
+            if (ridge && std::abs(glm::dot(glm::vec3(p.x,h,p.y)-start,forward)-39.f)<1.4f) h+=.14f;
+            grid[j*samples+i]=h;
+        }
+        world.vehicle_set_ground(std::move(grid),samples,origin,spacing);
+    };
+    auto descend=[&](bool ridge,bool barrier) {
+        install(start,false);
+        world.vehicle_teleport(start+glm::vec3(0,.05f,0),std::atan2(-forward.x,-forward.z));
+        for (int i=0;i<90;++i) world.step(kDt);
+        PhysicsWorld::VehicleState s;
+        REQUIRE(world.vehicle_state(s));
+        world.vehicle_push(d.mass*(52.33f*forward-s.velocity));
+        float peak=0.f;
+        for (int i=0;i<120;++i) {
+            if (i==65) install(end,ridge);
+            const float vy=s.velocity.y;
+            world.step(kDt);
+            REQUIRE(world.vehicle_state(s));
+            if (i>=65) peak=std::max(peak,std::abs(s.velocity.y-vy));
+        }
+        const float distance=glm::dot(glm::vec3(s.body[3])-start,forward);
+        if (barrier) {
+            CHECK(distance<40.f);
+            CHECK(glm::dot(s.velocity,forward)<20.f);
+        } else {
+            CHECK(distance>46.f);
+            CHECK(s.body[1].y>.96f);
+            CHECK(std::all_of(s.wheel_contact,s.wheel_contact+4,[](bool contact){return contact;}));
+        }
+        return peak;
+    };
+    const float smooth=descend(false,false),seam=descend(true,false);
+    CAPTURE(kind,smooth,seam);
+    CHECK(smooth<.35f);
+    CHECK(seam<smooth+.05f);
+
+    // At the same spot a real solid across the road must still stop the car.
+    const PhysicsWorld::OrientedBox wall{start+39.f*forward+glm::vec3(0,1,0),
+        {4.f,2.f,.4f},std::atan2(-forward.x,-forward.z)};
+    world.vehicle_set_obstacles(&wall,1);
+    descend(false,true);
 }
 
 TEST_CASE("Only loose rocks get a yielding crown and rounded outline","[roadrock]") {

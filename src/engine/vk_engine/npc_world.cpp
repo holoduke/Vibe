@@ -399,6 +399,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 // the body's model space; and each body's chest last frame.
 struct Shown { float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
                sports_pose::Gear kit, previous_kit;
+               sports_pose::FootballBlend football;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
 // TOOLS (2026-11-29): a broom, a rake - a shaft through both hands down to the ground, its
 // origin the ground end, +y up the shaft - and a marshaller's wand, its origin in the fist.
@@ -1959,7 +1960,12 @@ void VulkanEngine::npc_pose(float dt) {
                 // soldier of the base off duty, in civilian clothes, until 2026-12-10).
                 a.person = ((uint32_t(v.id) + (v.kind == npc::Kind::Car ? 1000u : 0u)) << 8 | uint32_t(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) + 1u;
                 a.dress = v.kind == npc::Kind::Person ? uint8_t(npc::dress_of(v.look)) : uint8_t((v.style & npc::kCarPolice) ? npc::Dress::Garrison : npc::Dress::Civilian);
-                if (v.kind==npc::Kind::Person && (npc::sports::active(v.style) || v.style==npc::sports::resting)) a.dress |= kDressSport;
+                if (v.kind==npc::Kind::Person && npc::sports::in_kit(v.style)) {
+                    a.dress |= kDressSport;
+                    if (npc::sports::court_kit(v.style)) a.dress |= kDressCourt;
+                }
+                if (v.kind==npc::Kind::Person && npc::football::playing(v.style))
+                    a.dress=kDressPitch|(v.seat&3);
                 if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
                     a.dress |= kDressGeneral;
                 if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)
@@ -2475,7 +2481,9 @@ void VulkanEngine::npc_pose(float dt) {
                                 npc::mood_of(v.mood)==npc::Mood::Calm && npc::gallery::at_bays(v.pos-gallery_origin);
         const auto beat = performing ? gallery_session.pose(v.id) : npc::gallery::Beat{};
         const bool sport = !injury && !aims_w && !a.die && near_[k].car < 0 && v.kind==npc::Kind::Person &&
-            npc::sports::active(v.style) && v.pose==npc::Pose::Stand && v.act==npc::Act::None &&
+            (npc::sports::active(v.style) || (npc::football::playing(v.style) &&
+             npc::football::action(v.act_t)!=npc::football::Move::Rest)) &&
+            v.pose==npc::Pose::Stand && v.act==npc::Act::None &&
             npc::mood_of(v.mood)==npc::Mood::Calm && !v.hidden && !v.item;
         if (sport) {
             loop_nm=layer_nm=nullptr;
@@ -3802,16 +3810,21 @@ void VulkanEngine::npc_pose(float dt) {
                     const auto look=people_look(a.person,a.dress);
                     auto rest_points=r.in.body_rest;
                     if (rest_points.size()<art.skeleton().rest_pos.size()) rest_points=art.skeleton().rest_pos;
-                    auto& gear=g_carry_shown[size_t(r.athlete)].kit;
+                    auto& athlete=g_carry_shown[size_t(r.athlete)];
+                    auto& gear=athlete.kit;
                     float end=npc::sports::side(lv->yaw);
+                    bool football=npc::football::playing(lv->style);
+                    glm::vec3 ball=football ? sports_pose::turn(0,lv->yaw,0)*(lv->aim-lv->pos) : glm::vec3(0);
                     fitted=sports_pose::solve({art.skeleton(),art.rig(),rest_points,body_P_,body_R_},
-                        {look.width,look.height,look.width},lv->style,lv->act_t,end,lv->id,gear);
+                        {look.width,look.height,look.width},lv->style,lv->act_t,end,lv->id,gear,
+                        lv->speed,(lv->seat&2)!=0,ball,&athlete.football,dt);
                     if (fitted) {
+                        if (football) gear.ball=lv->aim;
                         if (npc::sports::tennis(lv->style)) {
                             const auto centre=lv->aim-glm::vec3(0,0,end*npc::sports::depth);
                             gear.ball=centre+npc::sports::ball(lv->style,npc::sports::time(lv->style,lv->act_t));
                         }
-                        if (!people_->sports_kit.index_count && (lv->style==npc::sports::curl || npc::sports::tennis(lv->style))) {
+                        if (!people_->sports_kit.index_count && (football || lv->style==npc::sports::curl || npc::sports::tennis(lv->style))) {
                             const auto& kit=sports_pose::kit();
                             people_->sports_kit=create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
                                 kit.vertices.data(),uint32_t(kit.vertices.size()),kit.indices.data(),uint32_t(kit.indices.size()));
@@ -4381,7 +4394,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
     if (people_ && people_->sports_kit.index_count) {
         const auto& kit=sports_pose::kit();
         const Mesh& mesh=people_->sports_kit;
-        bool bound=false, served[3]{};
+        bool bound=false, served[3]{}, match[2]{};
         auto piece=[&](sports_pose::Kit::Part part,const glm::mat4& model,const glm::mat4& previous) {
             if (!bound) {
                 VkDeviceSize offset=0;
@@ -4407,6 +4420,17 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             if (gear.style==npc::sports::curl) {
                 for (int j=0;j<2;++j) for (auto part:{kit.chrome,kit.rubber,kit.caps})
                     piece(part,a.model*gear.hand[j],a.prev_model*old.hand[j]);
+            } else if (npc::football::playing(gear.style)) {
+                int field=gear.style-npc::football::pitch;
+                if (match[field]) continue;
+                match[field]=true;
+                auto ball=[](glm::vec3 p) {
+                    constexpr float r=npc::football::radius;
+                    auto m=glm::translate(glm::mat4(1),p);
+                    m=glm::rotate(m,p.z/r,glm::vec3(1,0,0));
+                    return glm::rotate(m,-p.x/r,glm::vec3(0,0,1));
+                };
+                for (auto part:{kit.panels,kit.patches}) piece(part,ball(gear.ball),ball(old.ball));
             } else if (npc::sports::tennis(gear.style)) {
                 for (auto part:{kit.rim,kit.grip,kit.strings})
                     piece(part,a.model*gear.hand[1],a.prev_model*old.hand[1]);

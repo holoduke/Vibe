@@ -410,6 +410,15 @@ void World::Impl::zone_start(Agent& a) {
     if (a.role==Athlete && a.home_spot>=0) {
         Place& p=spots[size_t(a.home_spot)];
         a.item=a.placed=0;
+        if (auto style=football::station(p.kind)) {
+            a.at_node=p.node;
+            a.style=style;
+            for (const auto& m:matches) if (me>=m.first && me<m.first+2*m.side) {
+                a.pos=m.world(m.players[me-m.first].pos);
+                a.yaw=m.yaw(me-m.first);
+            }
+            return;
+        }
         p.user=me; a.spot=a.home_spot;
         a.style=sports::station(p.kind);
         a.at_node=p.node; a.aim=p.p; a.yaw=p.yaw;
@@ -686,7 +695,14 @@ void World::Impl::wake_zones() {
         for (Agent& a : agents) {
             if (a.kind != Kind::Person || int(a.zone) != int(z) + 1) continue;
             if (companion.riding && companion.id==a.resident+1) continue;
-            if (near_) { town_bind(a); zone_start(a); }
+            if (near_) {
+                town_bind(a); zone_start(a);
+                // A site streamed back in during ignition is already evacuated.
+                if (!a.hidden && pad.contains(a.pos)) {
+                    const auto edge=pad.target(pad.local(a.pos),true);
+                    a.pos=pad.centre+glm::vec3(edge.x,.35f,edge.y);
+                }
+            }
             else { drop_plan(a); a.mind={}; a.ped=false; release(a); a.tasks.clear(); a.route.clear(); a.act = 0; a.hidden = true; a.asleep = true; a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; }
         }
         beach_cars_wake(uint8_t(z + 1), near_);      // (THE BEACH GUESTS' CARS: in their bays while their people are there - npc_beach.cpp)
@@ -1460,15 +1476,6 @@ void World::Impl::step_commuter(Agent& a, float dt) {
     }
 }
 
-// A pair of point probes can both miss a corner. Test the whole proposed
-// step against the two box axes and the segment's perpendicular.
-bool World::Impl::NoWalk::crosses(glm::vec2 p, glm::vec2 q) const {
-    if (std::max(p.x,q.x)<=lo.x || std::min(p.x,q.x)>=hi.x ||
-        std::max(p.y,q.y)<=lo.y || std::min(p.y,q.y)>=hi.y) return false;
-    const glm::vec2 normal(q.y-p.y,p.x-q.x);
-    return std::abs(glm::dot(normal,(lo-p)+(hi-p))) <= glm::dot(glm::abs(normal),hi-lo);
-}
-
 // Hikers and people escaping across open ground share the same route checks.
 // When facing a blocked strip, head along its edge toward the nearer way round.
 bool World::Impl::free_heading(glm::vec2 p, glm::vec2 goal, float reach, glm::vec2& dir) const {
@@ -1523,7 +1530,8 @@ void World::Impl::step_hiker(Agent& a, float dt) {
         const glm::vec3& e = eyes[size_t(hrng.pick(int(eyes.size())))];
         const float ang = hrng.range(0.0f, 2.0f * kPi), r = hrng.range(110.0f, 280.0f);
         const float x = e.x + std::cos(ang) * r, z = e.z + std::sin(ang) * r;
-        if (excluded({x,z}) || (ground_ok && !ground_ok(x,z))) return;
+        if (excluded({x,z}) || (ground_ok && !ground_ok(x,z)) ||
+            pad.contains({x,pad.centre.y,z})) return;
         // (its first way leads past the player, within a hundred metres: a hiker is somebody one meets)
         const float pa = hrng.range(0.0f, 2.0f * kPi), pr = hrng.range(15.0f, 100.0f);
         a.pos = glm::vec3(x, ground_h(x, z), z);
@@ -1661,6 +1669,7 @@ void World::injury_pace(int id, float speed) {
 
 void World::Impl::step_person(Agent& a, float dt) {
     if (a.fallen) return;
+    if ((pad.active || a.clearing_pad) && pad_step(a,dt)) return;
     if (a.indoors && a.gone<=0 && !a.fight && !a.taken && a.mood==Mood::Calm) return;
     if (a.asleep) return;                  // (of an added site nobody is near: not there)
     if (a.traffic_step.active() && !a.hidden && a.gone<=0 && !a.act && a.pose!=Pose::Sit) {
@@ -1794,6 +1803,17 @@ void World::Impl::step_person(Agent& a, float dt) {
     if (companion.id && a.resident+1==companion.id && accompany(a,dt)) return;
     if (a.role==Athlete && a.home_spot>=0 && a.mood==Mood::Calm && !a.act) {
         const Place& p=spots[size_t(a.home_spot)];
+        if (auto field=football::station(p.kind)) {
+            // After a disturbance, jog back onto the grass before rejoining play.
+            for (const auto& m:matches) if (m.style==field) {
+                auto at=m.local(a.pos);
+                if (std::abs(at.x)>m.width || std::abs(at.y)>m.length) {
+                    bool arrived=false;
+                    walk_toward(a,m.origin,dt,arrived,.15f,1.f);
+                }
+            }
+            return;
+        }
         const auto style=sports::station(p.kind);
         if (a.tennis_partner>=0) {
             const auto& partner=agents[size_t(a.tennis_partner)];

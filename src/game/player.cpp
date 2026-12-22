@@ -241,6 +241,7 @@ void update_player(Player& p, const PlayerInput& in,
         if (p.on_ground) {
             p.velocity.y = kPlayerMove.jump_speed;
             p.on_ground  = false;
+            travel.launch();
             p.air_jumps_left = game::Player::kAirJumps;
         } else if (p.air_jumps_left > 0) {
             // Base double-jump 10% higher than ground jump.
@@ -262,6 +263,7 @@ void update_player(Player& p, const PlayerInput& in,
             // full impulse.
             p.velocity.y = std::max(p.velocity.y, jump_y);
             p.air_jumps_left -= 1;
+            travel.launch();
         }
     }
     p.jump_edge = in.jump;

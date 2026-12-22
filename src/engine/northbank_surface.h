@@ -2,6 +2,7 @@
 
 #include "engine/highway.h"
 #include "engine/northbank.h"
+#include "../../shaders/pavement.glsl"
 #include <glm/geometric.hpp>
 
 namespace vibe::northbank {
@@ -29,8 +30,9 @@ inline bool surface_at(float x,float z,Surface& out) {
     if (!highway::nearest(x,z,highway::kVerge,d,h,s,line) ||
         s<start || line!=highway::road_line("northbank/loop")) return false;
     out.distance=std::abs(d);
-    out.lift=kerb(s-start,d*highway::line_width(line));
-    out.height=h-highway::cross_fall(out.distance)+out.lift;
+    const float width=highway::line_width(line);
+    out.lift=kerb(s-start,d*width);
+    out.height=h-highway::cross_fall(out.distance)+pavement::roadRelief({x,z},out.distance,width)+out.lift;
     return true;
 }
 

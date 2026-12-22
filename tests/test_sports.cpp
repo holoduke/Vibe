@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include "npc/npc.h"
 #include "npc/sports.h"
+#include "npc/football.h"
+#include "npc/town.h"
 #include "npc/station_fleet.h"
 #include "server/views.h"
 #include <cstring>
@@ -24,26 +26,79 @@ TEST_CASE("Tennis playback stays on the server rally over the loop boundary", "[
     REQUIRE(unpack_view(s,result));
     CHECK(std::abs(result.act_t-.32f)<.001f);
     CHECK(glm::distance(result.pos,sp::position(player.aim,0,player.style,.32f))<.01f);
+    // At the far end of the volley drill the player is several metres
+    // forward of their station. Reconstruct both coordinates from the clock.
+    player.yaw=3.14159265f;
+    player.aim={1656.f,66.22f,4056.75f};
+    player.act_t=4.2f;
+    player.pos=sp::position(player.aim,player.yaw,player.style,player.act_t);
+    pack_view(player,e);
+    std::memcpy(s.slow,e.slow,kSlowMax);
+    s.pos=e.pos; s.yaw=e.yaw; s.slow_tick=e.slow_tick; s.slow_age=.22f;
+    REQUIRE(unpack_view(s,result));
+    auto expected=sp::position(player.aim,player.yaw,player.style,4.42f);
+    CHECK(glm::distance(result.pos,expected)<.01f);
+    CHECK(result.pos.z>player.aim.z+5.f);
+    for (const auto style:{sp::resting,sp::court_rest}) {
+        player.style=style;
+        pack_view(player,e);
+        std::memcpy(s.slow,e.slow,kSlowMax);
+        REQUIRE(unpack_view(s,result));
+        CHECK(sp::in_kit(result.style));
+        CHECK_FALSE(sp::active(result.style));
+        CHECK(sp::court_kit(result.style)==(style==sp::court_rest));
+    }
 }
 
 TEST_CASE("West Court rallies clear the net, bounce in court and meet the return", "[sports]") {
-    for (int c=sp::court;c<sp::court+3;++c) for (int i=0;i<8;++i) {
-        const float t=i*sp::shot;
+    for (int c=sp::court;c<sp::court+3;++c) for (int i=0;i<sp::count(c);++i) {
+        const float t=i*sp::interval(c);
+        auto s=sp::strike(c,i);
+        if (!sp::swings(s.kind)) continue;
         const auto first=sp::hit(c,i);
         CAPTURE(c,i);
         REQUIRE(glm::distance(first,sp::ball(c,t))<.0001f);
-        const auto bounce=sp::ball(c,t+sp::bounce_time(c,i));
-        REQUIRE(std::abs(bounce.y-sp::radius)<.00001f);
-        REQUIRE(std::abs(bounce.x)<4.115f);
-        REQUIRE(std::abs(bounce.z)<11.88f);
-        REQUIRE(bounce.z*first.z<0.f);
+        if (sp::bounced(c,i)) {
+            const auto bounce=sp::ball(c,t+sp::bounce_time(c,i));
+            REQUIRE(std::abs(bounce.y-sp::radius)<.00001f);
+            REQUIRE(std::abs(bounce.x)<4.115f);
+            REQUIRE(std::abs(bounce.z)<11.88f);
+            REQUIRE(bounce.z*first.z<0.f);
+            if (s.kind==sp::Shot::Serve) {
+                CHECK(bounce.x*first.x<0.f);
+                CHECK(std::abs(bounce.z)<6.4f);
+            }
+        } else {
+            auto next=sp::strike(c,i+1);
+            CHECK((next.kind==sp::Shot::Volley || next.kind==sp::Shot::Smash));
+        }
         for (int j=0;j<=180;++j) {
-            const auto ball=sp::ball(c,t+j/120.f);
+            const auto ball=sp::ball(c,t+sp::interval(c)*j/180.f);
             REQUIRE(ball.y>=sp::radius-.00001f);
             if (std::abs(ball.z)<.15f) REQUIRE(ball.y>1.12f);
+            if (!sp::bounced(c,i)) REQUIRE(ball.y>.65f);
         }
     }
     REQUIRE(std::abs(sp::blend(11.9f,.1f,.5f))<.001f);
+}
+
+TEST_CASE("Tennis drills keep a continuous ball through the catch, toss and loop", "[sports]") {
+    for (int c=sp::court;c<=sp::net_court;++c) {
+        float speed=0;
+        auto prev=sp::ball(c,0);
+        for (int i=1;i<=1440;++i) {
+            const float t=i/120.f;
+            auto p=sp::ball(c,t);
+            speed=std::max(speed,glm::distance(p,prev)*120.f);
+            prev=p;
+        }
+        CAPTURE(c);
+        CHECK(speed<23.f);
+    }
+    constexpr int c=sp::serve_court;
+    CHECK(glm::distance(sp::ball(c,9.f),sp::hit(c,6))<.0001f);
+    CHECK(sp::ball(c,sp::release+.45f).y>sp::hit(c,0).y+.13f);
+    CHECK(sp::ball(c,sp::loop-.04f).y>sp::hit(c,0).y);
 }
 
 TEST_CASE("West Court streams real gym members and three synchronized pairs", "[sports][npc]") {
@@ -86,11 +141,169 @@ TEST_CASE("West Court streams real gym members and three synchronized pairs", "[
     };
     for (int i=0;i<20;++i) w.update(.1f);
     CHECK(players(sp::court)==0);
+    CHECK(players(sp::court_rest)==2);
     CHECK(players(sp::court+1)==2);
     REQUIRE(w.hold(player,false));
     for (int i=0;i<120;++i) w.update(.1f);
     CHECK(players(sp::court)==2);
 }
+TEST_CASE("Adding West Court teams preserves older town histories and compatible stays", "[sports][town]") {
+    npc::town::Population before,after;
+    before.init(29,2100,3);
+    before.minute=420;
+    before.history[1306].friend_id=402;
+    before.history[1306].meetings=3;
+    before.continuity.stays[26]={1306,1,3,7,9,0,3,true,1,2,-1,12.5f};
+    before.continuity.stays[27]={27,1,3,7,9,0,3,true,1,2,-1,12.5f};
+    after.init(29,2100,3);
+    REQUIRE(after.restore(before.encode()));
+    CHECK(after.history[1306].friend_id==402);
+    CHECK(after.history[1306].meetings==3);
+    CHECK_FALSE(after.continuity.stays.contains(26));
+    CHECK(after.continuity.stays.contains(27));
+}
+
+TEST_CASE("West Court football teams build attacks, win possession and finish", "[sports][football]") {
+    namespace fb=vibe::npc::football;
+    for (auto style:{fb::pitch,fb::training}) {
+        fb::Match m(0,style,{1562,66.216f,4084},97);
+        bool has_ball[2]{},keep[2]{},passed=false;
+        float worst=0,stuck=0,top=0;
+        int previous=-1;
+        for (int tick=0;tick<6000;++tick) {
+            auto old=m.players;
+            int player=m.owner;
+            m.step(.05f);
+            if (m.owner>=0) {
+                has_ball[m.owner/m.side]=true;
+                if (previous>=0 && m.owner!=previous && m.owner/m.side==previous/m.side) passed=true;
+                previous=m.owner;
+            }
+            if (m.owner>=0 && m.owner==player) stuck+=.05f; else stuck=0;
+            worst=std::max(worst,stuck);
+            for (int i=0;i<2*m.side;++i) {
+                const auto& p=m.players[i];
+                if (std::abs(p.pos.x)>m.width || std::abs(p.pos.y)>m.length ||
+                    !std::isfinite(p.pos.x+p.pos.y+m.yaw(i)+p.cue())) FAIL("Invalid player");
+                top=std::max(top,glm::distance(p.pos,old[i].pos));
+                if (i%m.side==0 && (p.move==fb::Move::DiveLeft || p.move==fb::Move::DiveRight)) keep[i/m.side]=true;
+            }
+            if (!(m.height>=fb::radius && m.height<8.f && glm::length(m.ball)<m.length*1.5f)) FAIL("Invalid ball");
+        }
+        CAPTURE(int(style),m.passes,m.shots,m.saves,m.interceptions,m.goals[0],m.goals[1],worst,top);
+        CHECK((has_ball[0] && has_ball[1]));
+        CHECK(passed);
+        CHECK(m.passes>12);
+        CHECK(m.interceptions>3);
+        CHECK(m.shots>2);
+        CHECK(m.interceptions<m.passes);
+        CHECK(m.shots*2<m.passes); // no loop of saves and point-blank interceptions
+        CHECK((keep[0] || keep[1]));
+        CHECK(m.goals[0]+m.goals[1]>0);
+        CHECK(worst<5.f);
+        CHECK(top<.34f);
+    }
+}
+
+TEST_CASE("West Court judges the ball at the line and protects the restart", "[sports][football]") {
+    namespace fb=vibe::npc::football;
+    for (bool high:{true,false}) {
+        fb::Match m(0,fb::pitch,{},15);
+        m.last=m.owner;
+        m.owner=-1;
+        m.ball={0,m.length-.1f};
+        m.velocity={0,20};
+        m.height=m.bar-fb::radius+(high?.05f:-.05f);
+        m.vz=high?-4.f:4.f;
+        m.step(.05f);
+        REQUIRE(m.restart>0);
+        CHECK(m.goals[0]==(high?0:1));
+        CHECK(m.restart_team==1);
+        while (m.restart>0) m.step(.05f);
+        if (m.owner<0) {
+            REQUIRE(m.receiver>=m.side);
+            m.players[1].pos=m.ball;
+            for (int i=0;i<200 && m.owner<0;++i) m.step(.05f);
+        }
+        REQUIRE(m.owner>=m.side);
+    }
+}
+
+TEST_CASE("Football has real streamed players, a shared ball and live multiplayer cues", "[sports][football]") {
+    namespace fb=vibe::npc::football;
+    namespace net=vibe::server;
+    npc::World w,standby;
+    glm::vec3 origin{1606,66.2f,4096};
+    for (auto* site:{&w,&standby}) {
+        REQUIRE(site->load_site_text("node a 0 0 0\nnode b 10 0 0\nlink a b\n",glm::vec3(0)));
+        REQUIRE(site->add_site(VIBE_SOURCE_DIR "/assets/places/sports/sports.nav",origin));
+        site->set_ground([](float,float){return 66.2f;},[](float,float){return true;});
+        site->set_time_of_day(14.f);
+        site->populate(10,0);
+        site->set_eyes({origin});
+    }
+    std::vector<npc::View> views;
+    for (int i=0;i<36;++i) w.update(.1f);
+    w.views(views);
+    int target=-1;
+    for (int style:{fb::pitch,fb::training}) {
+        int team[4]{};
+        glm::vec3 ball{};
+        for (const auto& v:views) if (!v.hidden && v.kind==npc::Kind::Person && v.style==style) {
+            if (ball.y>0) CHECK(glm::distance(v.aim,ball)<.002f);
+            ball=v.aim;
+            if (style==fb::training && v.seat==0) target=v.id;
+            REQUIRE(v.seat<4);
+            ++team[v.seat];
+            CHECK(std::abs(v.pos.y-66.216f)<.01f);
+            net::Ent e;
+            net::pack_view(v,e);
+            net::Shown s;
+            s.cls=net::Cls::View; s.id=e.id; s.has_dyn=true; s.pos=e.pos; s.yaw=e.yaw;
+            s.slow_n=e.slow_n; std::memcpy(s.slow,e.slow,net::kSlowMax);
+            s.slow_tick=e.slow_tick;
+            npc::View r;
+            REQUIRE(net::unpack_view(s,r));
+            CHECK(r.seat==v.seat);
+            CHECK(r.style==style);
+            CHECK(fb::action(v.act_t)==fb::action(r.act_t));
+            CHECK(glm::distance(v.aim,r.aim)<.01f);
+        }
+        int n=style==fb::pitch?10:4;
+        CHECK(team[0]==n); CHECK(team[1]==n);
+        CHECK(team[2]==1); CHECK(team[3]==1);
+    }
+    REQUIRE(target>=0);
+    standby.show({});
+    REQUIRE(standby.resume_authority(w.save_handoff()));
+    REQUIRE(w.step_count()==standby.step_count());
+    for (int i=0;i<20;++i) {
+        w.update(.1f);
+        standby.update(.1f);
+        for (auto& v:w.state()) if (v.kind==npc::Kind::Person && fb::playing(v.style)) {
+            const auto& copy=standby.state()[v.id];
+            CHECK(glm::distance(v.pos,copy.pos)<.002f);
+            CHECK(glm::distance(v.aim,copy.aim)<.002f);
+            CHECK(v.act_t==copy.act_t);
+        }
+    }
+    REQUIRE(w.hold(target,true,origin));
+    for (int i=0;i<10;++i) w.update(.1f);
+    w.views(views);
+    CHECK(views[target].style==fb::training);
+    CHECK(fb::action(views[target].act_t)==fb::Move::Rest);
+    REQUIRE(w.hold(target,false));
+    for (int i=0;i<20;++i) w.update(.1f);
+    w.views(views);
+    CHECK(views[target].style==fb::training);
+    CHECK(fb::action(views[target].act_t)!=fb::Move::Rest);
+    w.set_eyes({glm::vec3(0)});
+    for (int i=0;i<30;++i) w.update(.1f);
+    w.views(views);
+    CHECK(views[target].hidden);
+}
+
+
 TEST_CASE("West Court and roadside dining rooms still fill with island traffic and every site loaded", "[sports][npc][cafes]") {
     npc::World w;
     w.configure_town("",{},0);
@@ -143,6 +356,10 @@ TEST_CASE("West Court and roadside dining rooms still fill with island traffic a
         if (!v.hidden && v.kind==npc::Kind::Person && sp::active(v.style)) ++active;
     CAPTURE(w.agent_count());
     CHECK(active==13);
+    int football=0;
+    for (const auto& v:w.state())
+        if (!v.hidden && v.kind==npc::Kind::Person && npc::football::playing(v.style)) ++football;
+    CHECK(football==32);
     CHECK(w.agent_count()<npc::kMaxAgents);
     for (auto cafe:cafes) {
         CAPTURE(cafe.x);

@@ -1,5 +1,6 @@
 #include "engine/startup_cache.h"
 #include "engine/terrain.h"
+#include "engine/terrain_noise.h"
 #include "engine/river_table.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -61,48 +62,14 @@ float Heightmap::sample_world(float x, float z) const {
 // few cm of grass / physics offset is invisible.
 namespace {
 
-inline glm::vec3 rm_fract(glm::vec3 v) { return v - glm::floor(v); }
-inline float     rm_fract1(float v)    { return v - std::floor(v); }
-
-// hash21 — exactly mirrors the shader's hash function.
-inline float rm_hash21(glm::vec2 p) {
-    glm::vec3 p3 = rm_fract(glm::vec3(p.x, p.y, p.x) * 0.1031f);
-    p3 += glm::dot(p3, glm::vec3(p3.y, p3.z, p3.x) + 19.19f);
-    return rm_fract1((p3.x + p3.y) * p3.z);
-}
-
-inline float rm_noised(glm::vec2 p, glm::vec2& deriv) {
-    glm::vec2 i = glm::floor(p);
-    glm::vec2 f = p - i;
-    // Hermite cubic — MUST stay byte-identical in meaning to
-    // terrain_raymarch.frag / grass_raymarch.frag noised(). This is
-    // the CPU FBM that bakes the physics heightfield + grass baseline;
-    // if it diverges from the shader the collision surface no longer
-    // matches the visible terrain. (Reverted quintic experiment.)
-    glm::vec2 u  = f * f * (3.0f - 2.0f * f);
-    glm::vec2 du = 6.0f * f * (1.0f - f);
-    float a = rm_hash21(i + glm::vec2(0, 0));
-    float b = rm_hash21(i + glm::vec2(1, 0));
-    float c = rm_hash21(i + glm::vec2(0, 1));
-    float d = rm_hash21(i + glm::vec2(1, 1));
-    float val = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
-    deriv = du * (glm::vec2(b - a, c - a) +
-                  (a - b - c + d) * glm::vec2(u.y, u.x));
-    return val;
-}
+using terrain_noise::rm_hash21;
+using terrain_noise::rm_noised;
+using terrain_noise::rm_rotate;
 
 constexpr float kRmTerrainScale  = 0.003f;
 constexpr float kRmTerrainHeight = 120.0f;
 constexpr float kRmPlateauBlend  = 20.0f;   // matches shader/world plateau_blend
 
-// Mirror of shader m2 = mat2(0.8, -0.6, 0.6, 0.8). GLSL is column-major;
-// applying m * p = (col0*p.x + col1*p.y) gives:
-//   x' =  0.8*p.x + 0.6*p.y
-//   y' = -0.6*p.x + 0.8*p.y
-inline glm::vec2 rm_rotate(glm::vec2 p) {
-    return glm::vec2(0.8f * p.x + 0.6f * p.y,
-                     -0.6f * p.x + 0.8f * p.y);
-}
 
 // ---- The world map: the CPU's copy of shaders/world_map.glsl -----------------------------
 // Keep in step with that file line for line (the collision surface out there is this).
@@ -303,12 +270,17 @@ inline float height_core(float h, float a, float w, float rng, float v, float wl
     float bed = wl - 1.5f - 7.0f * a - 14.0f * (1.0f - sstep(-0.012f, 0.0f, v)) - 45.0f * (1.0f - sstep(-0.09f, -0.01f, v));
     return glm::mix(h, glm::mix(bed, hl, sstep(-0.012f, 0.012f, v)), w);
 }
+// Highway planning uses the land before roadside places and surface
+// finishing. Otherwise a small change in relief moves the baked route.
+inline thread_local bool t_road_search = false;
 inline float height_land(float a, glm::vec2 wp, float wl) {
     float h = a * 120.0f;
     float w = sstep(1450.0f, 1900.0f, glm::length(wp));
     if (w <= 0.0f) return h;
+    const auto mountain=volcano::sample(wp.x,wp.y,!t_road_search);
+    if (mountain.weight>=1.f) return mountain.height;
     const float rng = ranges(wp * 0.001f);
-    return volcano::sample(wp.x, wp.y).ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl));
+    return mountain.ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl));
 }
 // The globe part (shaders/world_map.glsl wm_*_globe: keep in step). hp: home coordinates (m),
 // G: the point on the sphere.
@@ -333,14 +305,13 @@ inline float height_globe(float a, glm::vec2 hp, const glm::dvec3& G, float wl) 
 // terraces of the launch site and of the tower's and the hospital's plot were two functions
 // here (pad, tower) and two more in shaders/world_map.glsl. They are data now, and one rule
 // (places::Registry::ground; the shader's twin: wm_stamps).
-inline thread_local bool t_no_station = false;       // (world_ground_without_station: the land before the roadside places)
 inline thread_local bool t_drawn = false;            // (world_drawn_ground_height: the `unseen` shapes left out, as the shader has them)
 inline float stamps(float h, glm::vec2 wp) {
     const places::Registry& PL = places::home();      // (asked each time: the registry is swapped when a package arrives - world_places.h home_add)
     // (the callers' switches, as tags: "the land as it was before the roadside places" - the
     //  highway plans its route on it - and "without the dip under the paving")
     static const uint32_t roadside = PL.tag("roadside"), paving = PL.tag("paving");
-    const uint32_t skip = ((airfield::t_off || t_no_station) ? roadside : 0u) | (airfield::t_no_dip ? paving : 0u);
+    const uint32_t skip = ((airfield::t_off || t_road_search) ? roadside : 0u) | (airfield::t_no_dip ? paving : 0u);
     return PL.ground(h, wp.x, wp.y, skip, 0u, t_drawn);
 }
 // (the level's shapes first: none of them reaches the airfield, the quarry or the station, so the
@@ -555,7 +526,7 @@ float world_natural_height(const glm::dvec3& G, float water_level, int octaves) 
     return natural_height_impl(G, water_level, octaves);
 }
 
-void world_ground_without_station(bool on) { wm::t_no_station = on; airfield::t_off = on; quarry::t_off = on; }
+void world_ground_without_station(bool on) { wm::t_road_search = on; airfield::t_off = on; quarry::t_off = on; }
 float world_ground_height_natural(float x, float z, float water_level, int octaves) {
     return world_ground_height_impl(x, z, water_level, octaves);
 }

@@ -9,6 +9,7 @@
 #include "engine/net/net.h"
 #include "engine/globe.h"
 #include "engine/live_damage.h"
+#include "engine/live_checkpoint.h"
 #include "game/resume.h"
 #include "game/showcase.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -100,7 +101,8 @@ struct VulkanEngine::LiveWorld {
     live::Snapshot saved;
     live::Elapsed away;
     double played=0;
-    bool recovered=false, protect=false, traffic=false, fleet=false;
+    live::CheckpointWriter writer;
+    bool protect=false, traffic=false, fleet=false;
     std::map<int,SavedCar> pool;
     std::vector<SavedCar> cars;
     std::vector<net::NpcCarTaken> taken;
@@ -118,7 +120,7 @@ void VulkanEngine::live_read() {
                 if (w.protect) log::warnf("[live] invalid snapshots, keeping both files");
                 return;
             }
-            w.recovered=true;
+            w.writer.recovered=true;
         }
         live::Reader in(w.saved.cars);
         in.list(w.taken,net::kMaxCars,[&](auto& t){transfer(in,t);});
@@ -138,7 +140,7 @@ void VulkanEngine::live_read() {
             if (rt_.moon_phases) rt_.moon_phase=float(std::fmod(rt_.moon_phase+w.away.minutes/(1440.*8.),1.));
         }
         log::infof("[live] %.1f s away, advanced %.2f game minutes to %.4f, backup %d",
-            w.away.seconds,w.away.minutes,double(rt_.time_of_day),int(w.recovered));
+            w.away.seconds,w.away.minutes,double(rt_.time_of_day),int(w.writer.recovered));
     } catch (...) {
         w=LiveWorld{};
         w.protect=true;
@@ -158,7 +160,15 @@ void VulkanEngine::live_release_car(const JeepState& car,int agent) {
     } catch (...) { log::warnf("[live] skipped invalid vehicle %d",agent); }
 }
 
-bool VulkanEngine::live_save() const {
+bool VulkanEngine::live_finish_save(bool wait) const {
+    if (!live_) return true;
+    using Result=live::CheckpointWriter::Result;
+    const auto result=live_->writer.finish(wait);
+    if (result==Result::Failed) log::warnf("[live] autosave failed, previous snapshot retained");
+    return result!=Result::Busy;
+}
+
+bool VulkanEngine::live_save(bool autosave) const {
     if (!live_ || !npc_ || npc_->replica() || (net_ && net_->role()==net::Role::Client) ||
         !globe::current().home || !live_->traffic) return true;
     if (live_->protect) return false;
@@ -167,7 +177,7 @@ bool VulkanEngine::live_save() const {
         live::Snapshot s;
         s.stamp=live::now();
         s.hour=rt_.time_of_day;
-        s.traffic=npc_->moving();
+        auto traffic=npc_->capture_moving();
         section="medic";
         if (medic_ && medic_->sim) s.medic=medic_->sim->moving();
         section="quarry";
@@ -236,10 +246,11 @@ bool VulkanEngine::live_save() const {
             if (valid) { bodies(one.bytes); ++n; }
         }
         s.bodies=std::move(bodies.bytes);
-        if (!s.save(std::string(kSettingsPath)+".live",live_->recovered)) return false;
-        live_->recovered=false;
-        log::infof("[live] saved %zu fleet, %zu damaged in traffic, %d bodies, %zu traffic bytes, %.4f h",
-            fleet.size(),pool.size(),n,s.traffic.size(),double(s.hour));
+        section="snapshot";
+        const double hour=s.hour;
+        if (!live_->writer.write(std::move(s),std::string(kSettingsPath)+".live",autosave,std::move(traffic))) return false;
+        log::infof("[live] %s %zu fleet, %zu damaged in traffic, %d bodies, %.4f h",
+            autosave ? "queued":"saved",fleet.size(),pool.size(),n,hour);
         return true;
     } catch (const std::exception& e) { log::warnf("[live] save failed in %s: %s",section,e.what()); return false; }
 }

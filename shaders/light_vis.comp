@@ -159,7 +159,7 @@ void main() {
                       lv_clear_patch(px, previous_depth, N);
         if (coarse) shadow = 0.0;
         else {
-            float reuse_t = want_block && history && !reuse_clear && blocker_reusable(lastA.x, lastB.w, 200.0) ? lastB.w : -1.0;
+            float reuse_t = want_block && history && !reuse_clear && blocker_reusable(lastA.x, lastB.w, kMeshSunRange) ? lastB.w : -1.0;
             dl_sun_trace(S, ndl_raw, reuse_clear, reuse_t, shadow, sun_tint);
         }
     }

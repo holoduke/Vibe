@@ -51,6 +51,7 @@ public:
     void populate(uint32_t seed, int count);
     void checkpoint(town::Continuity& state) const;
     std::string moving() const;
+    std::function<std::string()> capture_moving() const;
     bool restore_moving(const std::string& data);
     void resume(const town::Population& residents);
     void update_health(const town::Population& residents);

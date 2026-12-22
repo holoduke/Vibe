@@ -2715,6 +2715,33 @@ def leg_gap(out_v, out_i):
         f"(k {k:.2f}, most {info['most'] * 100.0:.1f} cm)")
 
 
+def fit_training_top(vertices, tucked, far):
+    """Keep the original sports tops clear of the shorts, including the coarse waistband."""
+    ids = [i for i, v in enumerate(vertices) if int(v[2][0] // 4) == 16 + PART["top"]]
+    if not ids:
+        return
+    xyz = np.array([vertices[i][0] for i in ids], np.float64)
+    normals = np.array([vertices[i][1] for i in ids], np.float64)
+    # Tuck the fitted tank inside the waistband. The loose tee hangs over it.
+    amount = (-0.16 if far else -0.095) if tucked else 0.058
+    end, width = (1.26, 0.11) if tucked else (1.24, 0.14)
+    t = np.clip((end - xyz[:, 1]) / width, 0.0, 1.0)
+    grow = amount * t * t * (3.0 - 2.0 * t)
+    xyz[:, 0] += xyz[:, 0] * grow
+    xyz[:, 2] += (xyz[:, 2] + 0.035) * grow
+    if tucked:
+        # The tank's tight chest fold has alternating up/down normals. Blend
+        # nearby fabric across it without changing the neckline or armholes.
+        orig = normals.copy()
+        for j in np.flatnonzero((np.abs(xyz[:, 1] - 1.365) < 0.07) & (xyz[:, 2] < -0.055)):
+            w = np.exp(-np.sum((xyz - xyz[j]) ** 2, axis=1) / 0.0012)
+            blend = np.clip((0.07 - abs(xyz[j, 1] - 1.365)) / 0.04, 0.0, 0.90)
+            n = orig[j] * (1.0 - blend) + np.average(orig, axis=0, weights=w) * blend
+            normals[j] = n / max(1e-8, np.linalg.norm(n))
+    for j, i in enumerate(ids):
+        vertices[i] = (tuple(xyz[j]), tuple(normals[j])) + vertices[i][2:]
+
+
 def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None, legs=False):
     out_v, out_i, vmap = [], [], {}
     decs = {}
@@ -2816,6 +2843,8 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None, legs
             obj.vertex_groups.remove(grp_)
     if legs and LEG_FIT != 0.0 and out_v:   # (THE THIGH GAP, leg_fit.py: the inner thighs drawn in below the crotch - skin and garments by one field)
         leg_gap(out_v, out_i)
+    if fname.startswith(("mh_trey_body_lod", "mh_finn_body_lod")):
+        fit_training_top(out_v, tucked=WHO == "trey", far=fname.endswith("_lod2.qchar"))
     if head_file:                  # (HEAD GUARD: the garments clear of the head's skin, in the file's frame)
         OUT_I_NOW[:] = out_i
         sys.path.insert(0, HERE)

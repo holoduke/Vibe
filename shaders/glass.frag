@@ -242,6 +242,7 @@ void main() {
     vec2 uv = gl_FragCoord.xy * scene.viewport.zw;
     if (pc.emissive.w > 1.5) { outColor = lens(uv); return; }
     bool shard = pc.emissive.w > 0.5;
+    vec2 slope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z));
 
     vec3 V = normalize(scene.camera_pos.xyz - vWorld);
     vec3 N = normalize(vNormal);
@@ -253,7 +254,7 @@ void main() {
     // 2026-11-27, "the windows distort the view too much from the inside"): a windscreen is
     // raked, so it is looked through at a flat angle, where a window's bend and mirror grow
     // large. A car's glass is laminated and thin and made to be driven behind: nearly clear -
-    // a twentieth of a window's shift, a faint tint, the cabin mirrored only at a grazing angle.
+    // a short shift, a faint tint, the cabin mirrored only at a grazing angle.
     if (!shard && pc.grass_params.y > 0.5) {
         // The driver focuses past the glass. Limit the angular deflection
         // of a nearby bead so it cannot move a lane marking across the pane.
@@ -262,7 +263,8 @@ void main() {
         drops *= mix(.48, 1.0, focus);
         vec3 Nd = normalize(N + drops.xyz);
         vec3 bend = -drops.xyz * dist * mix(.012, .12, focus);
-        vec4 thru = glass_through_k(vWorld, N, V, pc.prev_mvp, uv, dz_std(gl_FragCoord.z), dist, bend, 0.05);
+        float path_m = 0.005 + 0.0006 * min(dist, 30.0);
+        vec4 thru = glass_through(N, V, pc.prev_mvp, uv, slope, bend, path_m);
         vec3 c = thru.rgb * mix(vec3(0.965, 0.98, 0.975), vec3(0.90, 0.945, 0.935), pow(1.0 - ndv, 2.0));
         vec3 Rc = reflect(-V, Nd);
         float fc = 0.015 + 0.35 * pow(1.0 - clamp(dot(Nd, V), 0.0, 1.0), 6.0) + 0.10 * drops.w;
@@ -275,7 +277,7 @@ void main() {
     // ---- through it ----
     // (rain drops on it, weather_surface.glsl: lenses that bend the view behind and mirror the sky)
     vec4 drops = shard ? vec4(0.0) : pane_drops(N, dist * 1.2 * scene.viewport.w);
-    vec4 behind = glass_through(vWorld, N, V, pc.prev_mvp, uv, dz_std(gl_FragCoord.z), dist, -drops.xyz * dist * 0.12);
+    vec4 behind = glass_through(N, V, pc.prev_mvp, uv, slope, -drops.xyz * dist * 0.12, window_path_m);
     vec3 col = behind.rgb * glass_absorb(ndv);
     // Tinted (privacy) glass (grass_params.w, internal.h glass_shade; the bus's windows): lets a
     // sixth of the light through, a cool grey - the inside reads dim, the reflections stay.
