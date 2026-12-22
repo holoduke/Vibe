@@ -1,8 +1,17 @@
 # Vibe - a massive open-world Vulkan game engine written by AI
 
-![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=launch30">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/poster.png?v=launch30">
+    <img src="docs/video/teaser.webp?v=launch30" width="1080" alt="Play Vibe, Chapter 1 — The Launch. Ritler arrives on the island, a car tears through a bus shelter and a rocket lifts off at dusk.">
+  </picture>
+</a>
 
-**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/Vibe/video/?play=1) · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=kestrel) · [Download for Windows](https://vibethegame.com/#play)
+**[▶ Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=launch30)** · 2:51 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=launch30)
+
+[0:00 Ritler’s story](https://holoduke.github.io/Vibe/video/?play=1&v=launch30) · [1:12 Island life](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=72.5) · [1:51 Crashes](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=111.5) · [2:16 Flight and launch](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=136.5)
+
+**[Vibe official website](https://vibethegame.com/)** · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=skyline29) · [Download for Windows](https://vibethegame.com/#play)
 
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
 Everything in this game is done via AI. 3D renderer, meshes, sounds, animations, level design. There is no asset manager, level editor or any other UI. What we have is an environment that works well with AI.
@@ -13,15 +22,11 @@ Most of the current state of the game is written with fable 5.2 and opus 5.5.
 
 Important: This engine was written by AI for humans. No code was (and never wll be) seen by humans in development.
 
-## Trailer
-
-[![Play the Vibe trailer. A lizard watches a bus pass before a flight over the island and a rocket launch at dusk.](docs/video/teaser.webp)](https://holoduke.github.io/Vibe/video/?play=1)
-
-**[Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1)** · 1:49 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=bruna)
+![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
 
 ## Gameplay demos
 
-**[Open the hover gallery](https://holoduke.github.io/Vibe/video/?v=kestrel)** · Hover over a clip on desktop to preview it. Click or tap to watch with sound.
+**[Open the hover gallery](https://holoduke.github.io/Vibe/video/?v=skyline29)** · Hover over a clip on desktop to preview it. Click or tap to watch with sound.
 
 The previews below loop on GitHub. Choose one to open the full clip.
 
@@ -90,13 +95,13 @@ The previews below loop on GitHub. Choose one to open the full clip.
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=dirt&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=dirt&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/dirt.jpg">
-          <img src="docs/video/dirt.webp" alt="A yellow car scatters traffic cones before taking the ramp on the dirt circuit." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/dirt.jpg?v=skyline29">
+          <img src="docs/video/dirt.webp?v=skyline29" alt="A yellow race car clears a dirt jump, kicks up gravel and slides through the trackside barriers." width="544">
         </picture><br>
-        <strong>Over the dirt jumps</strong>
-      </a> · 0:11
+        <strong>Through the barriers</strong>
+      </a> · 0:06
     </td>
     <td width="50%" align="center">
       <a href="https://holoduke.github.io/Vibe/video/?demo=cascade&amp;play=1&amp;v=brunafalls">
@@ -184,10 +189,10 @@ The previews below loop on GitHub. Choose one to open the full clip.
       </a> · 0:13
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=ridgeline&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=ridgeline&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/ridgeline.jpg">
-          <img src="docs/video/ridgeline.webp" alt="A flight over snowy ridges gives way to a drive past flower fields and along a dirt road." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/ridgeline.jpg?v=skyline29">
+          <img src="docs/video/ridgeline.webp?v=skyline29" alt="Fly over snowy ridges, then follow a pickup through the wildflowers on the coast road." width="544">
         </picture><br>
         <strong>From snow to wildflowers</strong>
       </a> · 0:11
@@ -209,10 +214,10 @@ The previews below loop on GitHub. Choose one to open the full clip.
       </a> · 0:12
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=highway&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=highway&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/highway.jpg">
-          <img src="docs/video/highway.webp" alt="Change from a chase camera to a wheel-level view, an overhead pass and the driver’s seat." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/highway.jpg?v=skyline29">
+          <img src="docs/video/highway.webp?v=skyline29" alt="Follow the jeep from the front, down at wheel level, overhead and behind as it rounds a riverside bend." width="544">
         </picture><br>
         <strong>Four views at speed</strong>
       </a> · 0:10
@@ -220,13 +225,13 @@ The previews below loop on GitHub. Choose one to open the full clip.
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=escape&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=escape&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/escape.jpg">
-          <img src="docs/video/escape.webp" alt="Sprint through a field, climb into a car outside the diner and head up the highway." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/escape.jpg?v=skyline29">
+          <img src="docs/video/escape.webp?v=skyline29" alt="Run through the diner, open the sports car door and speed down the coast road." width="544">
         </picture><br>
         <strong>On foot to full throttle</strong>
-      </a> · 0:11
+      </a> · 0:08
     </td>
     <td width="50%" align="center">
       <a href="https://holoduke.github.io/Vibe/video/?demo=cars&amp;play=1&amp;v=2e4ac25a">
@@ -260,13 +265,13 @@ The previews below loop on GitHub. Choose one to open the full clip.
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=shatter&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=shatter&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/shatter.jpg">
-          <img src="docs/video/shatter.webp" alt="A first-person view of shots striking a road sign and a diner window, followed by an explosion." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/shatter.jpg?v=skyline29">
+          <img src="docs/video/shatter.webp?v=skyline29" alt="A first-person view of shots striking a road sign and a diner window, followed by an explosion." width="544">
         </picture><br>
         <strong>Breakable glass</strong>
-      </a> · 0:11
+      </a> · 0:10
     </td>
     <td width="50%" align="center">
       <a href="https://holoduke.github.io/Vibe/video/?demo=firelight&amp;play=1&amp;v=2e4ac25a">
@@ -314,21 +319,21 @@ The previews below loop on GitHub. Choose one to open the full clip.
       </a> · 0:16
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=fromorbit&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=fromorbit&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/fromorbit.jpg">
-          <img src="docs/video/fromorbit.webp" alt="Dive from space toward the island and catch an explosion over the castle." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/fromorbit.jpg?v=skyline29">
+          <img src="docs/video/fromorbit.webp?v=skyline29" alt="Dive from space toward the island and catch an explosion over the castle." width="544">
         </picture><br>
         <strong>From orbit to the castle</strong>
-      </a> · 0:12
+      </a> · 0:10
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=cockpit&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=cockpit&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cockpit.jpg">
-          <img src="docs/video/cockpit.webp" alt="Watch the horizon turn through the cockpit glass, then follow the jet from behind." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cockpit.jpg?v=skyline29">
+          <img src="docs/video/cockpit.webp?v=skyline29" alt="Watch the horizon turn through the cockpit glass, then follow the jet from behind." width="544">
         </picture><br>
         <strong>A roll above the island</strong>
       </a> · 0:10
@@ -345,19 +350,19 @@ The previews below loop on GitHub. Choose one to open the full clip.
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=pad&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=pad&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/pad.jpg">
-          <img src="docs/video/pad.webp" alt="Look up from a field of flowers to the launch tower, then ride alongside the rocket." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/pad.jpg?v=skyline29">
+          <img src="docs/video/pad.webp?v=skyline29" alt="Watch ignition from beside the fuel tanks, then ride alongside the rocket as it climbs." width="544">
         </picture><br>
         <strong>Beside the boosters</strong>
-      </a> · 0:09
+      </a> · 0:04
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=launch&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=launch&amp;play=1&amp;v=skyline29">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/launch.jpg">
-          <img src="docs/video/launch.webp" alt="Watch the rocket ignite beside the launch tower and climb through the evening sky." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/launch.jpg?v=skyline29">
+          <img src="docs/video/launch.webp?v=skyline29" alt="Watch the rocket ignite beside the launch tower and climb through the evening sky." width="544">
         </picture><br>
         <strong>Liftoff at dusk</strong>
       </a> · 0:16

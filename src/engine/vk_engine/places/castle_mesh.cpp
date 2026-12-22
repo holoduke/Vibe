@@ -528,7 +528,7 @@ void VulkanEngine::destroy_castle_meshes() {
     works_destroy();
     power_destroy();
     stdet_destroy();
-    tower_destroy();
+    tower_destroy(); party_destroy();
     objects_destroy();
     scree_destroy();
     river_stream::destroy(allocator_);

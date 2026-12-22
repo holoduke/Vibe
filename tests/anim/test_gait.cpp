@@ -2,6 +2,7 @@
 // that turns the body to its travel (trajectory.h), and the motion harness (anim/gait_harness.h) on the shipped asset -
 // bounds for what reads as wonky: planted feet that slide, the matcher hopping (and hopping to the mirrored step), legs
 // that snap, MotionBricks on plain flat ground. Measured numbers, the LaFAN1 cook's too: docs/animation/lafan.md "Motion".
+#include "anim/asset.h"
 #include "anim/gait_harness.h"
 #include "anim/hit_takes.h"
 #include "anim/lean_measure.h"
@@ -689,7 +690,19 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     REQUIRE(set.moving_aim[0] < 0);
     REQUIRE(set.moving_aim[1] < 0);
     REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
-    REQUIRE(set.runtime->num_clips() == count+9+int(std::size(vibe::anim::hits::falls)+std::size(vibe::anim::hits::stands)));
+    int places = 0;      // the beach's and the party centre's packs
+    for (const char* file : {"beach_motion.qanim", "party_motion.qanim"}) {
+        AnimAsset pack_of;
+        REQUIRE(pack_of.load((dir+file).c_str(), &why));
+        REQUIRE_FALSE(pack_of.clips.empty());
+        places += int(pack_of.clips.size());
+        for (const auto& clip : pack_of.clips) {
+            CAPTURE(clip.name);
+            CHECK(set.runtime->find_clip(clip.name) >= count);
+        }
+    }
+    const int hits = int(std::size(vibe::anim::hits::falls) + std::size(vibe::anim::hits::stands));
+    REQUIRE(set.runtime->num_clips() == count + 9 + hits + places);
     for (const char* name : {"kimodo_guard_left", "kimodo_guard_right"}) {
         const auto id = set.runtime->find_clip(name);
         REQUIRE(id >= count+7);

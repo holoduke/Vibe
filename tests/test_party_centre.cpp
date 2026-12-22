@@ -1,0 +1,72 @@
+// [party] engine/party_centre.h: the rig, the hours, the pins, the score, the throw.
+#include "engine/party_centre.h"
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
+#include <fstream>
+#include <sstream>
+
+using namespace vibe;
+
+static party::Rig rig() {
+    std::ifstream f("assets/places/afterglow/afterglow.rig"); std::stringstream s; s << f.rdbuf();
+    return party::parse(s.str());
+}
+
+TEST_CASE("the party centre's rig is all there", "[party]") {
+    const auto r = rig();
+    REQUIRE(r.lanes.size() == 12); REQUIRE(r.cast.size() > 180); REQUIRE(r.cast.size() <= 232);
+    REQUIRE(r.heads.size() >= 6); REQUIRE(r.ball.w > 0.3f); REQUIRE(r.speakers.size() >= 4); REQUIRE(r.fires.size() == 3);
+    int club = 0, top = 0, hall = 0;
+    for (const auto& c : r.cast) { club += c.zone == party::Zone::Club; top += c.zone == party::Zone::Top; hall += c.zone == party::Zone::Hall; }
+    REQUIRE(club > 50); REQUIRE(top > 60); REQUIRE(hall > 40);
+}
+
+TEST_CASE("the club opens at night, the lanes by day", "[party]") {
+    REQUIRE(!party::club_open(12.0f)); REQUIRE(party::club_open(23.0f)); REQUIRE(party::club_open(3.0f)); REQUIRE(!party::club_open(4.5f));
+    REQUIRE(party::hall_open(12.0f)); REQUIRE(party::hall_open(1.0f)); REQUIRE(!party::hall_open(8.0f));
+    const auto r = rig();
+    auto here = [&](float h, party::Zone z) { int n = 0; for (int i = 0; i < int(r.cast.size()); ++i) n += r.cast[size_t(i)].zone == z && party::there(r.cast[size_t(i)], i, h); return n; };
+    REQUIRE(here(12.0f, party::Zone::Club) == 0); REQUIRE(here(23.5f, party::Zone::Club) > 45);
+    REQUIRE(here(8.0f, party::Zone::Hall) == 0); REQUIRE(here(13.0f, party::Zone::Hall) < here(21.0f, party::Zone::Hall));
+    int doors = 0; for (int i = 0; i < int(r.cast.size()); ++i) if (r.cast[size_t(i)].role == party::Role::Bouncer) { doors += party::there(r.cast[size_t(i)], i, 21.0f); REQUIRE(!party::there(r.cast[size_t(i)], i, 15.0f)); }
+    REQUIRE(doors == 2);
+}
+
+TEST_CASE("pins fall as they should", "[party]") {
+    REQUIRE(party::count(party::fall(0x3FFu, { 0.62f, 0.0f, 7.5f })) == 10);                 // the gutter
+    REQUIRE(party::fall(0x3FFu, { 0.06f, -0.05f, 7.6f }) == party::fall(0x3FFu, { 0.06f, -0.05f, 7.6f }));
+    int strikes = 0, sum = 0, n = 0;
+    for (int i = 0; i < 40; ++i) { const int d = 10 - party::count(party::fall(0x3FFu, { 0.03f + 0.002f * float(i), -0.05f, 7.6f })); strikes += d == 10; REQUIRE(d >= 5); }
+    REQUIRE(strikes >= 6);                                                                     // the pocket
+    for (float x = -0.5f; x <= 0.5f; x += 0.02f) { sum += 10 - party::count(party::fall(0x3FFu, { x, -0.03f, 7.6f })); ++n; }
+    REQUIRE(sum / n >= 4); REQUIRE(sum / n <= 9);
+    const uint32_t ten = 1u << 9;
+    REQUIRE(party::fall(ten, { 0.457f, 0.0f, 7.0f }) == 0u); REQUIRE(party::fall(ten, { -0.3f, 0.0f, 7.0f }) == ten);
+    REQUIRE(party::fall(1u, { 0.10f, 0.0f, 7.0f }) == 0u);
+}
+
+TEST_CASE("a game is counted by the rules", "[party]") {
+    party::Score p; for (int i = 0; i < 12; ++i) p.add(10); REQUIRE(p.total() == 300); REQUIRE(p.over());
+    party::Score s; for (int i = 0; i < 21; ++i) s.add(5); REQUIRE(s.total() == 150); REQUIRE(s.over());
+    party::Score o; for (int i = 0; i < 20; ++i) o.add(i % 2 ? 1 : 8); REQUIRE(o.total() == 90); REQUIRE(o.over());
+    party::Score q; q.add(7); REQUIRE(q.now().left == 3); q.add(3); REQUIRE(q.now().frame == 1); q.add(4); REQUIRE(q.total() == 18);
+}
+
+TEST_CASE("a lane's clock, its machine and the throw go together", "[party]") {
+    int strikes = 0, spares = 0, all = 0;
+    for (int lane = 0; lane < 12; ++lane) {
+        party::Lane l;
+        for (double c = 0.0; c < 38.0 * 12; c += 19.0) {
+            const auto r = party::roll_at(lane, c); REQUIRE(r.t >= 0.0f); REQUIRE(r.t < party::kBall);
+            l.follow(r); REQUIRE((l.after & ~l.before) == 0u);
+            if (r.ball == 0) { ++all; strikes += l.after == 0; } else spares += l.before != 0 && l.after == 0;
+        }
+    }
+    REQUIRE(strikes > 0); REQUIRE(strikes < all / 2); REQUIRE(spares > 0);
+    REQUIRE(party::kReady < party::kBall);
+    REQUIRE(party::machine_at(0.0f).lift == 0.0f); REQUIRE(party::machine_at(party::kBall).down == 0.0f);
+    REQUIRE(party::swing(0.0f).hand.y < 0.45f);                                                // low at the release ...
+    for (float t = -3.3f; t < 1.2f; t += 0.02f) REQUIRE(glm::distance(party::swing(t).hand, party::swing(t + 0.02f).hand) < 0.11f);      // ... and never a jump
+    const party::Shot sh{ 0.1f, -0.04f, 7.5f };
+    REQUIRE(party::ball_x(sh, 0.3f, 0.0f) == Catch::Approx(0.3f)); REQUIRE(party::ball_x(sh, 0.3f, 1.0f) == Catch::Approx(0.1f));
+}

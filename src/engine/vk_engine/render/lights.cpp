@@ -13,6 +13,7 @@
 // 2 without). VIBE_LIGHTS_NO_CARS=1 / VIBE_LIGHTS_NO_PAD=1: leave those sources out.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/state/party.h"
 #include "game/launch_alarm.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -440,6 +441,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
     const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
     if (night <= 0.01f && alarm==0.f) return;
     { void beach_lights_add(glm::vec3 eye, float night); if (night>.01f && globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
+    party_lights_add_all(eye, night);      // (the party centre: places/party_centre.cpp)
     static const bool no_cars = env_on("VIBE_LIGHTS_NO_CARS"), no_pad = env_on("VIBE_LIGHTS_NO_PAD");
     // (with the tree a car's lamps light the road as far as the car is drawn, the launch site's from
     //  across the bay; with the grid, only what the grid holds)
@@ -677,7 +679,7 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
         R.head3 = glm::ivec4(n > 0 ? std::max<int>(int(tb.nodes.size()), 1) : 0, root, reuse ? g_reuse_w : 0, reuse ? g_reuse_h : 0);
         // the band where a light turns into a sprite as seen from the eye (VIBE_LIGHT_SPRITE_FAR=m: its far edge)
         static const float far_m = [] { const char* e = std::getenv("VIBE_LIGHT_SPRITE_FAR"); return e && *e ? std::max(20.0f, float(std::atof(e))) : 250.0f; }();
-        R.head4 = glm::vec4(far_m * 0.6f, far_m, reuse ? 32.0f : 0.0f, 0.0f);
+        R.head4 = glm::vec4(far_m * 0.6f, far_m, reuse ? 32.0f : 0.0f, lights::black_light());
         const VkDeviceSize off = VkDeviceSize(frame_number_ % kFrameOverlap) * sizeof(VlRegion);
         vmaFlushAllocation(allocator_, g_alloc, off, sizeof(VlRegion));
         d.lp_flags.y = int(n);

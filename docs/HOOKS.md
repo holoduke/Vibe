@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1366 hooks.
+1370 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -349,6 +349,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_PAD` | `engine/vk_engine/player/aim_assist.cpp`, `engine/window.cpp` | VIBE_LOG_PAD=1: what the controller's table of the mode made of the pad, twice a second | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_LOG_PAINT` | `engine/vk_engine/render/paint.cpp` |  | Painted markings (2026-12-11) |
 | `VIBE_LOG_PARTICLES` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
+| `VIBE_LOG_PARTY` | `engine/vk_engine/places/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
 | `VIBE_LOG_PART_CULL` | `engine/vk_engine/render/mesh_part_cull.cpp` |  | Shoreside measurement on 18 December 2026 |
 | `VIBE_LOG_PART_IMP` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_PART_RECORD` | `engine/vk_engine/places/castle_mesh.cpp` |  | Cluster LOD (Nanite-style) - rocks |
@@ -637,12 +638,13 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_NAV` | `engine/vk_engine/people/nav_glue.cpp` | VIBE_NO_NAV=1: no navmesh (the fight on nav_simple, the people on their graphs) | Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`) |
 | `VIBE_NO_NEAR_OCC` | `engine/vk_engine/core/descriptors.cpp` |  | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |
 | `VIBE_NO_NET` | `engine/vk_engine/net/multiplayer.cpp`, `engine/vk_engine/player/animlab.cpp`, `main.cpp` |  | Multiplayer (LAN) |
-| `VIBE_NO_NPC` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/harbor_life.cpp` +2 |  | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
+| `VIBE_NO_NPC` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/harbor_life.cpp` +3 |  | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
 | `VIBE_NO_OBJECTS` | `engine/vk_engine/places/objects.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_OUTCROP_ROCKS` | `engine/vk_engine/places/objects.cpp` | VIBE_NO_OUTCROP_ROCKS=1: the open ground's outcrops without their rock meshes (the earth collars, the grass's gaps and the stone rings stay) | The open ground close up, round 2: rocks as meshes, the turf on the hummocks, shapes round the eye (2026-12-12, agent "ground") |
 | `VIBE_NO_PAINT` | `engine/vk_engine/places/signals.cpp`, `engine/vk_engine/render/paint.cpp`, `engine/vk_engine/places/bridges.cpp` | other decks' and sheets' lines are made. With VIBE_NO_PAINT=1, or without the file, the ramps keep their mesh lines. | Painted markings (2026-12-11) |
 | `VIBE_NO_PARTICLE_COLLIDE` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
 | `VIBE_NO_PARTICLE_HALF` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
+| `VIBE_NO_PARTY` | `engine/vk_engine/places/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
 | `VIBE_NO_PART_BATCH` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_PART_CULL` | `engine/vk_engine/render/mesh_part_cull.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_PART_FARCUT` | `engine/vk_engine/render/mesh_part_cull.cpp` |  | Cluster LOD (Nanite-style) - rocks |
@@ -1212,6 +1214,8 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_PAINT_MATTE` | `engine/vk_engine/jeep.cpp` |  | Cars: more than one, marks, smoke, the driver (2026-11-22) |
 | `VIBE_TEST_PAN` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_PAN=<rad/s>: steady yaw pan (motion artefact captures). | The terrain's temporal upscaler (2026-11-24) |
 | `VIBE_TEST_PARTICLES` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
+| `VIBE_TEST_PARTY_BOWL` | `engine/vk_engine/places/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
+| `VIBE_TEST_PARTY_LOOK` | `engine/vk_engine/places/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
 | `VIBE_TEST_PATCH_SPLIT` | `engine/vk_engine/terrain/terrain_patches.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_TEST_PEBBLES=<stones a second>: the rear wheels throw that many, on any ground | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_TEST_PILEUP` | `engine/vk_engine/jeep.cpp` |  |  |

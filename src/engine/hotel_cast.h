@@ -1,6 +1,7 @@
 #pragma once
 #include "game/npc_injury.h"
 #include "npc/npc.h"
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -10,12 +11,14 @@ namespace vibe::hotel_cast {
 constexpr int first = npc::kMaxViews + 160;
 constexpr int lounge = first + 4;
 constexpr int lobby = lounge + 16;
-constexpr int terrace = lobby + 12;   // guests before the doors
-constexpr int limit = terrace + 8;
+constexpr int terrace = lobby + 12;    // guests before the doors
+constexpr int party = terrace + 8;     // (the party centre's people: places/party_centre.cpp, a place of the rig each)
+constexpr int partySize = 232;
+constexpr int limit = party + partySize;
 constexpr bool member(int i) { return i >= first && i < limit; }
 constexpr bool guard(int i) { return i == first || i == first+1; }
 // Somebody who stays or dines here (not the door team): dressed by the "hotel" rows of assets/people_mh/wear.txt.
-constexpr bool guest(int i) { return i >= lounge && i < limit; }
+constexpr bool guest(int i) { return i >= lounge && i < party; }
 constexpr bool target(int i) { return (i >= 0 && i < npc::kMaxViews) || member(i); }
 // A virtual driver previously shared its ID with a pedestrian in a busy world.
 constexpr uint32_t driverBase = 1u << 16;
@@ -47,15 +50,17 @@ struct Member {
 };
 struct Cast {
     std::array<Member,limit-first> people{};
-    float away=0;
+    float away[2]{};                   // (the hotel's, the party centre's)
     Member& at(int id) { return people[size_t(id-first)]; }
-    void update(std::vector<npc::View>& views,float dt,bool present) {
+    void update(std::vector<npc::View>& views,float dt,bool present,bool centre=false) {
+        const int from=centre ? party : first, to=centre ? limit : party;
+        float& gone=away[centre];
         if (!present) {
-            if (away<120 && (away+=dt)>=120) people={};
+            if (gone<120 && (gone+=dt)>=120) std::fill(people.begin()+(from-first),people.begin()+(to-first),Member{});
             return;
         }
-        away=0;
-        for (int i=first; i<limit && i<int(views.size()); ++i) at(i).update(views[i],dt);
+        gone=0;
+        for (int i=from; i<to && i<int(views.size()); ++i) at(i).update(views[i],dt);
     }
 };
 } // namespace vibe::hotel_cast

@@ -621,6 +621,13 @@ void VulkanEngine::car_damage_tick(float dt) {
                 if (speed<=1.f) continue;
                 X.hit(J, glm::vec3(vs.body * glm::vec4(lp, 1.0f)), best.normal, speed, best.slide,
                       best.floor ? "struck from below" : "struck",best.half_width);
+                if (best.floor && speed>2.5f) {
+                    if (auto* C=X.car(J,false)) {
+                        const auto units=car_engine::floor_units(J.wheel_pos[0].z,J.wheel_pos[2].z,J.tune.rear_engine);
+                        car_engine::strike_floor(C->running_gear,units,lp,speed,best.half_width,
+                                                 best.floor_half_length,C->model->toughness);
+                    }
+                }
             }
             if (auto* C = X.car(J, false)) C->scrape_t -= dt;
             // THE DRIVEN CAR'S OWN BLOWS (2026-12-03). A car driven by its cage is stopped by the cage's own contacts,
@@ -1067,11 +1074,11 @@ void VulkanEngine::car_damage_tick(float dt) {
             if (rate>.02f && J.posed && C.drip_in<=0 && glm::distance(eye,glm::vec3(J.st.body[3]))<150.f) {
                 const float speed=glm::length(J.st.velocity);
                 C.drip_in=(speed>1.f?.42f:3.f)/std::max(.25f,rate);
-                const auto& axle=J.tune.wheel_pos[oil && J.tune.rear_engine ? 2:0];
-                const glm::vec3 sump(.15f,.12f,axle.z);
+                const auto units=car_engine::floor_units(J.wheel_pos[0].z,J.wheel_pos[2].z,J.tune.rear_engine);
+                const glm::vec3 sump(0.f,.12f,units.sump);
                 const auto& cage=C.st.cage;
                 const auto source=oil ? car_damage::on_crushed(cage,sump):
-                    car_engine::radiator_outlet(cage.rest,cage.pos,sump);
+                    car_engine::radiator_outlet(cage.rest,cage.pos,{0.f,.12f,J.wheel_pos[0].z});
                 auto p=glm::vec3(J.st.body*glm::vec4(source,1.f));
                 const float floor=car_ground(p.x,p.z);
                 if (p.y-floor<2 && p.y>floor-.6f) {

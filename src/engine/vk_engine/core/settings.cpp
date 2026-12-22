@@ -43,6 +43,7 @@ static void clamp_world_settings(RtSettings& r) {
     r.fsr_min_render_scale = std::clamp(r.fsr_min_render_scale, .5f, 1.f);
     r.terrain_raymarch_scale = std::clamp(r.terrain_raymarch_scale, .25f, 1.f);
     r.camera_shake = std::clamp(r.camera_shake, 0.f, 100.f);
+    r.club_strobe = std::clamp(r.club_strobe, 0.f, 100.f);
     r.forest_density = std::clamp(r.forest_density, 0.f, 2.f);
     r.bush_density = std::clamp(r.bush_density, 0.f, 2.f);
     r.flower_density = std::clamp(r.flower_density, 0.f, 2.f);
@@ -87,6 +88,7 @@ void VulkanEngine::preload_boot_settings() {
         // The forest is planted inside init_world too: without these the
         // saved densities never took effect (always planted at 1.0).
         else if (key == "camera_shake") read(rt_.camera_shake);
+        else if (key == "club_strobe") read(rt_.club_strobe);
         else if (key == "forest_density") read(rt_.forest_density);
         else if (key == "bush_density") read(rt_.bush_density);
         // Same for the small plants (scattered in init_world as well).
@@ -685,6 +687,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("motion_blur", s.rt_.motion_blur);
     f("motion_blur_camera", s.rt_.motion_blur_camera);
     f("camera_shake", s.rt_.camera_shake);
+    f("club_strobe", s.rt_.club_strobe);
     // (was "dof_strength", on at 1: renamed 2026-11-27 so an old file's value no longer switches the
     //  aim blur back on - the owner asked for it gone; it stays as an option, off)
     f("aim_dof", s.rt_.dof_strength);

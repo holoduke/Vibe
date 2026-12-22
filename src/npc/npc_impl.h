@@ -127,7 +127,7 @@ inline uint8_t dressed(uint8_t look, Role role) {
     // (the shops' staff: a clerk has both bits, no other office person - npc.h is_shop_staff)
     if (role == Copper) out = uint8_t(out | kLookPolice);      // (npc.h is_police: the police cars' officers and the station's)
     if (role == Clerk) out = uint8_t(out | kLookPolice);
-    else if (d == Dress::Office && (out & kLookPolice) == kLookPolice) out = uint8_t(out & ~0x08u);
+    else if (d == Dress::Office) out = uint8_t(out & ~0x80u);      // (neither the shops' staff nor a night place's: is_house_staff)
     return out;
 }
 enum TaskType : uint8_t { GoNode, GoPoint, Sit, Stand, EnterCar, DoAct };

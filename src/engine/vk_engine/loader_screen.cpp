@@ -246,6 +246,18 @@ void draw_loading(ImDrawList* dl, ImVec2 disp, ImFont* font, float alpha, float 
         text(margin, line_y - fs_small * 1.45f, fs_small, col(255, 214, 150),
              "First start: the game prepares its shaders for your graphics card. This happens only once.");
 
+    const auto rating = load_progress::rating_box(int(W), int(H));
+    if (rating.unit) {
+        const float x = float(rating.x), y = float(rating.y), u = float(rating.unit);
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(x + rating.w, y + rating.h), col(15, 18, 24));
+        auto line = [&](const char* label, float size, float center_y, ImU32 ink) {
+            const float left = x + (float(rating.w) - width(size, label)) * 0.5f;
+            dl->AddText(font, size, ImVec2(left, y + center_y - size * 0.5f), ink, label);
+        };
+        line(load_progress::rating_caption, u, u, col(238, 238, 242));
+        line(load_progress::rating_target, 2*u, 3*u, col(255, 168, 70));
+    }
+
     // Stage (left), percentage (right).
     text(margin, line_y, fs, col(238, 238, 242), words);
     char pct[16];
@@ -474,7 +486,9 @@ void VulkanEngine::loader_pump_() {
 
 void VulkanEngine::loader_frame_() {
     if (!device_ || !swapchain_ || swapchain_images_.empty() || g_ld.in_frame || !g_ld.begun) return;
-    if (loader::paints()) {                // (nothing is presented with Vulkan while the painting thread has the window)
+    // Startup pumps immediately after swapchain creation, before init_commands
+    // and init_sync. Only the UI initialized after them can present a loader frame.
+    if (loader::paints() || !imgui_initialized_) {
         g_ld.last_poll = ld_now();
         if (window_) window_->poll_events();
         return;

@@ -112,6 +112,9 @@ struct LightIn {
 
 // Add a light to this frame's list (cleared by VulkanEngine::light_list_fill once uploaded).
 void light_list_add(const LightIn& l);
+// BLACK LIGHT (2026-12-22, the club): 0..1, how strongly what fluoresces glows in this frame's picture (VlRegion::head4.w; deferred_lighting.frag).
+// Set each frame by the place the eye is in; the lamps themselves are ordinary violet ones.
+namespace lights { inline float& black_light() { static float k = 0.0f; return k; } }
 // A room's lamp (descriptors.cpp: a package's `lightin`, x kRoomLampPower) as a SPOT (2026-12-10, agent "mallnight";
 // place_package.h RoomLamp): the room lamp's white light, reach and law (lights.cpp lamp_light), with that axis and
 // cone - the cone is the lamp list's (light_list.glsl vl_at), nothing new in the shaders. No slot of the scene block

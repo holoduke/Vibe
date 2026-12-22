@@ -143,7 +143,8 @@ enum Ctx : uint32_t { kCtxBeach = 1u,      // the beach by day: swimwear, bare f
                       kCtxShop = 32u,      // the shops' staff (npc.h is_shop_staff): one staff outfit
                       kCtxGym = 64u,
                       kCtxTennis = 128u,
-                      kCtxHotel = 256u };   // the hotel: its lobby, its forecourt, the Solstice - dressed for the evening (2026-12-22)
+                      kCtxHouse = 256u,   // a night place's own people (npc.h is_house_staff): the door, the bar, the kitchen of the party centre - black shirts
+                      kCtxHotel = 512u };   // the hotel: its lobby, its forecourt, the Solstice - dressed for the evening (2026-12-22)
 uint32_t ctx_bit(std::string_view word);           // "beach" -> kCtxBeach; 0 unknown
 const char* ctx_name(uint32_t ctx);
 // Signed adjustments in canonical head space (cube_skin.vert). Only residents
@@ -171,7 +172,7 @@ struct Wear {
 struct Wardrobe {
     struct Choice { int row; uint32_t end; };
     using Pool = std::vector<Choice>;
-    Pool by_context[9][2];                        // one per Ctx bit and sex
+    Pool by_context[10][2];                        // one per Ctx bit and sex
     struct Home { Pool street, bar; };
     std::vector<Home> home;                       // indexed by cast identity
     std::vector<Wear> rows;

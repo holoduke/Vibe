@@ -6,8 +6,8 @@
 <title>Gameplay clips · Vibe</title>
 <meta property="og:title" content="Vibe · Gameplay clips and trailer">
 <meta property="og:type" content="video.other">
-<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=bruna">
-<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=bruna">
+<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=launch30">
+<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=launch30">
 <meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="1920">
 <meta property="og:video:height" content="1080">
@@ -52,6 +52,7 @@
   footer { padding: 14px; gap: 8px; }
   h2 { font-size: 18px; margin: 0 auto 0 0; }
   #close { color: var(--accent); }
+  #sound { position: absolute; top: 12px; left: 12px; border-radius: 6px; background: var(--accent); color: #1d1209; padding: 10px 15px; font-weight: 650; }
   @media (max-width: 760px), (max-height: 490px) {
     main { width: 92%; }
     .title { margin: 24px 0 18px; gap: 8px; }
@@ -77,10 +78,11 @@
   </div>
   <nav aria-label="Filter clips"></nav>
   <div id="grid"></div>
-  <noscript><a href="trailer.mp4?v=bruna">Watch the trailer</a> · Enable JavaScript for the clip gallery.</noscript>
+  <noscript><a href="trailer.mp4?v=launch30">Watch the trailer</a> · Enable JavaScript for the clip gallery.</noscript>
 </main>
 <dialog aria-labelledby="name">
   <video id="movie" controls playsinline preload="none"></video>
+  <button id="sound" hidden>Play with sound</button>
   <footer>
     <h2 id="name"></h2>
     <a id="mp4">Open MP4</a>
@@ -97,7 +99,7 @@
     ["soccer","Soccer at West Court","0:09","Island life"],
     ["longbar","A night at the Long Bar","0:09","Island life"],
     ["rollover","Highway collision","0:05","Physics"],
-    ["dirt","Over the dirt jumps","0:11","Driving"],
+    ["dirt","Through the barriers","0:06","Driving"],
     ["cascade","Over the falls","0:08","Water"],
     ["bus","The early bus","0:12","Island life"],
     ["walk","Inside the diner and hotel","0:19","Island life"],
@@ -109,19 +111,19 @@
     ["ridgeline","From snow to wildflowers","0:11","Landscapes"],
     ["roadtrip","Coast road","0:12","Driving"],
     ["highway","Four views at speed","0:10","Driving"],
-    ["escape","On foot to full throttle","0:11","Driving"],
+    ["escape","On foot to full throttle","0:08","Driving"],
     ["cars","Northbank to the dirt track","0:16","Driving"],
     ["windscreen","Three-car pileup","0:04","Physics"],
     ["impact","Head-on at the airstrip","0:06","Physics"],
-    ["shatter","Breakable glass","0:11","Physics"],
+    ["shatter","Breakable glass","0:10","Physics"],
     ["firelight","Fire on the circuit","0:06","Physics"],
     ["afterdark","Night drive","0:09","Driving"],
     ["rockfall","Rockfall on Mount Bruna","0:06","Physics"],
     ["bruna","Inside Mount Bruna","0:16","Landscapes"],
-    ["fromorbit","From orbit to the castle","0:12","Landscapes"],
+    ["fromorbit","From orbit to the castle","0:10","Landscapes"],
     ["cockpit","A roll above the island","0:10","Flight"],
     ["flight","Island flight","0:19","Flight"],
-    ["pad","Beside the boosters","0:09","Flight"],
+    ["pad","Beside the boosters","0:04","Flight"],
     ["launch","Liftoff at dusk","0:16","Flight"]
   ].map(([id, title, time, group]) => ({ id, title, time, group }));
   const trailer = { id: "trailer", title: "Chapter 1 — The Launch" };
@@ -130,15 +132,25 @@
   const filters = document.querySelector("nav");
   const dialog = document.querySelector("dialog");
   const movie = document.querySelector("#movie");
+  const sound = document.querySelector("#sound");
+  sound.onclick = () => {
+    movie.muted = false;
+    movie.play().catch(() => {});
+  };
+  movie.onvolumechange = () => { if (!movie.muted) sound.hidden = true; };
   const motion = matchMedia("(prefers-reduced-motion: no-preference)");
   const hover = matchMedia("(any-hover: hover)");
   let selection = clips;
   let current;
   let preview, timer;
 
-  const versions = { water: "quayside", cascade: "brunafalls", crossroads: "kestrel", rollover: "collision2", windscreen: "collision2", impact: "collision2" };
+  const versions = {
+    water: "quayside", cascade: "brunafalls", crossroads: "kestrel", rollover: "collision2", windscreen: "collision2", impact: "collision2",
+    highway: "skyline29", ridgeline: "skyline29", cockpit: "skyline29", fromorbit: "skyline29", launch: "skyline29",
+    dirt: "skyline29", pad: "skyline29", shatter: "skyline29", escape: "skyline29"
+  };
   function file(clip, ext) {
-    if (clip === trailer) return (ext === "jpg" ? "poster.png" : "trailer.mp4") + "?v=bruna";
+    if (clip === trailer) return (ext === "jpg" ? "poster.png" : "trailer.mp4") + "?v=launch30";
     const version = versions[clip.id];
     return clip.id + "." + ext + (version ? "?v=" + version : "");
   }
@@ -205,7 +217,8 @@
     grid.replaceChildren(...selection.map(cardFor));
   }
 
-  function openPlayer(clip, play) {
+  function openPlayer(clip, play, start = 0) {
+    sound.hidden = true;
     stopPreview();
     current = clip;
     document.title = clip.title + " · Vibe";
@@ -213,12 +226,14 @@
     movie.setAttribute("aria-label", clip.title);
     movie.poster = file(clip, "jpg");
     movie.src = document.querySelector("#mp4").href = file(clip, "mp4");
+    if (start > 0) movie.currentTime = start;
     if (!dialog.open) dialog.showModal();
     // A direct link may have no user gesture. In that case start muted with native controls.
     movie.muted = false;
     if (play) movie.play().catch(error => {
       if (error.name !== "NotAllowedError" || current !== clip || !dialog.open) return;
       movie.muted = true;
+      sound.hidden = clip !== trailer;
       movie.play().catch(() => {});
     });
   }
@@ -235,7 +250,8 @@
     const params = new URLSearchParams(location.search);
     const clip = params.has("demo") ? clips.find(item => item.id === params.get("demo")) : trailer;
     if (clip && (params.has("demo") || params.get("play") === "1")) {
-      openPlayer(clip, params.get("play") === "1");
+      const start = clip === trailer ? Number(params.get("t")) : 0;
+      openPlayer(clip, params.get("play") === "1", Number.isFinite(start) ? start : 0);
     } else if (dialog.open) {
       stopVideo(movie);
       dialog.close();

@@ -476,6 +476,23 @@ void main() {
         S += flocal * (1.1 / (1.0 + 0.5 * max(flocal.r, max(flocal.g, flocal.b)))) * (0.30 + 0.70 * open);
         S += lamps * (0.30 + 0.45 * pow(max(dot(rd, normalize(SV.lamp_dir.xyz - p)), 0.0), 3.0));
         S += 0.010;
+        // IN A ROOM (2026-12-22, the club's fog machines): no sun and no sky down there - the room's own lamps, each in its cone, so
+        // that a beam stands in the smoke as a shaft with the smoke's own lumps in it. Light scatters forwards: a lamp behind the
+        // smoke is brighter than one behind the eye.
+        if (SV.room.w > 0.5) {
+            float lobe = 0.45 + 0.55 * exp(-0.6 * od_sky);
+            S = SV.room.rgb * lobe;
+            int rn = int(SV.room.w + 0.5) - 1;
+            for (int l = 0; l < rn; ++l) {
+                vec3 to = SV.room_at[l].xyz - p; float dl = length(to), q = dl / SV.room_at[l].w;
+                if (q >= 1.0) continue;
+                vec3 ld = to / max(dl, 1e-3);
+                float cn = smoothstep(SV.room_dir[l].w, SV.room_col[l].w, dot(-ld, SV.room_dir[l].xyz));
+                if (cn <= 0.0) continue;
+                float w = 1.0 - q * q * q * q;
+                S += SV.room_col[l].rgb * (cn * w * w / (1.0 + 0.0625 * dl * dl) * (0.30 + 0.70 * hg1(dot(rd, ld), 0.45)) * lobe);
+            }
+        }
         // Integrate with the same transmittance for light and smoke. A film
         // of soot can obscure a flame. Hot gas itself is nearly transparent.
         float a = 1.0 - exp(-d * kx * st * (1.0 - 0.88 * fire.y));

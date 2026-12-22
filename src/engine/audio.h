@@ -70,6 +70,8 @@ enum class ClipID : uint16_t {
     // PORT SHORESIDE (assets/sounds/harbor/; loaded near it: places/harbor_life.cpp) - in its file order
     BoatIdle = TennisFirst + 36, BoatRun, BoatWash, BoatSlap, BoatStart,
     QuayCrane, QuayContainer, QuayHorn, QuayAmbience, QuayForklift, QuayWeld, QuayHammer,
+    // THE PARTY CENTRE (assets/sounds/party/; loaded near it: places/party_centre.cpp)
+    PartyStrike, PartyPins, PartyRoll, PartyDrop, PartyMachine, PartyReturn, PartyCrowd,
     Count
 };
 

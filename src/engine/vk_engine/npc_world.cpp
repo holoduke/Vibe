@@ -11,6 +11,7 @@
 #include "npc/walking_pair.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/race_seat.h"
 #include "engine/vk_engine/state/airfield.h"
 #include "engine/vk_engine/settings_types.h"
@@ -44,6 +45,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/people/eye_contact.h"
 #include "engine/vk_engine/people/fishing_kit.h"
 #include "engine/vk_engine/people/beach_play.h"      // (friends on the beach: their clips, the ball, the disc)
+#include "engine/vk_engine/people/party_play.h"      // (the party centre's guests and staff: their clips, the bowler's hand, the cue)
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
@@ -407,7 +409,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
-struct Shown { bool disc = false, disc_was = false; glm::mat4 disc_M{1.0f}, disc_P{1.0f}; float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+struct Shown { bool disc = false, disc_was = false; glm::mat4 disc_M{1.0f}, disc_P{1.0f}; float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; uint8_t cue=0; glm::mat4 cue_M{1.0f}; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
                sports_pose::Gear kit, previous_kit;
                sports_pose::FootballBlend football;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
@@ -1079,6 +1081,7 @@ void VulkanEngine::npc_tick(float dt) {
     for (float& t : npc_nodriver_) t = std::max(0.0f, t - dt);
     { CPU_SCOPE("+npc-sim-wait"); jobs::wait(traffic.group); }
     beach_party_tick(dt);
+    { CPU_SCOPE("+party"); party_tick(dt); }      // (the party centre: places/party_centre.cpp)
     // VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census
     if (static const bool lc = std::getenv("VIBE_LOG_COMMUTE") != nullptr; !npc_->replica()) {
         const std::string cl = npc_->commute_log();       // (taken every frame, logged or not)
@@ -1390,6 +1393,7 @@ void VulkanEngine::npc_tick(float dt) {
         facing(-22.7f,-14.6f,-15.f,-16.8f,67);
     }
     solstice::room.cast.update(npc_views_,dt,hotelVisible);
+    party_people_views(npc_views_, dt);      // (the party centre's guests and staff: after the hotel's, whose numbers they never move)
     quarry_place_loads();
     works_place();
     road_fit_log(npc_views_);      // (VIBE_LOG_ROADFIT: medic_world.cpp)
@@ -2178,6 +2182,7 @@ void VulkanEngine::npc_pose(float dt) {
         bool bc_group = false;           // (... one of a group at the bar: its clips are not played left for right)
         bool bc_calm_arms = false;       // (... its talker: the listening loop's arms laid over half - engine/talk_calm.h)
         bool beach_at = false;           // (at something with friends on the beach: people/beach_play.h)
+        bool party_at = false; int party_mirror = -1; float party_share = -1.0f;      // (one of the party centre's people: people/party_play.h)
         bool loop_seat = false, loop_walk = false;
         // WHO IT IS (anim/person_style.h): where in a loop this person starts, how fast it is
         // played, whether left for right, and - in the animator - a posture, a breath and a
@@ -2423,6 +2428,11 @@ void VulkanEngine::npc_pose(float dt) {
                 const beachplay::Clip bp = beachplay::clip(v);
                 if (have(bp.name)) { beach_at = true; loop_nm = bp.name; bc_time = bp.t; layer_nm = nullptr; }
             }
+            // THE PARTY CENTRE (people/party_play.h): dances on the club's beat, a throw on its lane's clock
+            if (partyplay::at_it(v) && !tp) {
+                const partyplay::Clip pc = partyplay::clip(v, party_beats());
+                if (have(pc.name)) { party_at = true; loop_nm = pc.name; bc_time = pc.t; party_share = pc.share; party_mirror = pc.mirror; layer_nm = nullptr; }
+            }
             // (a second turn with a period of its own, so the two do not change together):
             // talking hands on somebody who leans back, a head that talks to the neighbour at
             // the bar, a head that looks about on a body that walks or stands, and on a plain
@@ -2481,7 +2491,7 @@ void VulkanEngine::npc_pose(float dt) {
             }
             });
             if (!have(layer_nm)) layer_nm = nullptr;
-            if (beach_at) { layer_nm = nullptr; fidgets = 0.0f; free_hands = 0; }
+            if (beach_at || party_at) { layer_nm = nullptr; fidgets = 0.0f; free_hands = 0; }
             if (tp) { layer_nm = nullptr; fidgets = 0.0f; }      // (talked to: no head that looks about, no hand to the hair)
             // VIBE_LOG_SEATED=1 ("passenger"): once a second, every seated person within 8 m of the player - style, loop, layer, fidgets
             if (static const bool kLogSeated = std::getenv("VIBE_LOG_SEATED") != nullptr; kLogSeated && v.pose == npc::Pose::Sit && frame_number_ % 60u == 0u &&
@@ -2947,6 +2957,7 @@ void VulkanEngine::npc_pose(float dt) {
             if (!loop_walk || a.fresh_pose)
                 a.npc_phase=anim::loop_phase(life_now,who.phase,dur,rate);
             else a.npc_phase=std::fmod(a.npc_phase+dt*rate,dur);
+            if (party_share >= 0.0f) bc_time = party_share * dur;
             if (bc_time >= 0.0f) a.npc_phase = std::min(bc_time, dur - 0.02f);      // (THE BAR'S CROWD: on the beat, or a laugh from its start)
             in.action_clip = clip;
             in.action_time = a.npc_phase;
@@ -2956,6 +2967,7 @@ void VulkanEngine::npc_pose(float dt) {
                 in.action_mirror = who.mirror && !sided && !kNoLife;
                 if (bc_group) in.action_mirror = false;      // (a glass, a handshake: the right hand)
                 if (beach_at && (bc_time >= 0.0f || v.style == npc::beachlife::kRing || v.style == npc::beachlife::kCastle)) in.action_mirror = false;
+                if (party_mirror >= 0) in.action_mirror = party_mirror == 1;
             }
             in.action_in_place = loop_walk || beach_at;
             if (loop_walk) {
@@ -2994,7 +3006,7 @@ void VulkanEngine::npc_pose(float dt) {
         { vibe::fn_part([&] {
             carry::Shown& sh = g_carry_shown[size_t(body_of[k])];
             if (sh.id != a.id || a.fresh_pose) { sh = carry::Shown{}; sh.id = a.id; }
-            sh.item = 0; sh.drumming=false; sh.cup_lift=0;
+            sh.item = 0; sh.drumming=false; sh.cup_lift=0; sh.cue=0;
             sh.previous_kit=sh.kit;
             sh.kit.style=0;
             {   // (a tool goes with the clip: the broom with the sweeping, the wands with the signals)
@@ -3567,6 +3579,28 @@ void VulkanEngine::npc_pose(float dt) {
             }
             in.fidgets = 0.0f; in.gesture = anim::Gesture::None;
         }
+        if (party_at) { vibe::fn_part([&] {
+            const glm::mat4 inv = glm::inverse(rf.model);
+            const auto local = [&](glm::vec3 p) { return glm::vec3(inv * glm::vec4(p, 1.0f)); };
+            in.gesture = anim::Gesture::None;
+            const bool dances = v.style == partyplay::kDance || v.style == partyplay::kSway || v.style == partyplay::kDj;
+            if (!dances) { in.has_look_at = true; in.look_at = local(v.style <= partyplay::kCheer ? v.aim - glm::vec3(0.0f, 1.0f, 14.0f) : v.aim); in.look_weight = 3.0f; in.look_id = 41000u + v.style; }
+            auto& prop = g_carry_shown[size_t(body_of[k])];
+            if (v.style <= partyplay::kThrowBad) {      // (the ball: held, swung, let go - the ball itself is places/party_centre.cpp's, from the same numbers)
+                const partyplay::Hand h = partyplay::bowler(v.act_t);
+                if (h.weight > 0.02f) {
+                    in.hold_hands = h.both ? 3 : 2; in.hold_halflife = 0.035f; in.hold_curl[1] = 0.35f; in.hold_grip[1] = h.grip; in.hold_fingers[1] = h.fingers; in.hold_palm[1] = h.palm;
+                    in.hold_grip[0] = h.ball + glm::vec3(-0.12f, -0.02f, 0.0f); in.hold_fingers[0] = glm::vec3(0.0f, 0.1f, -1.0f); in.hold_palm[0] = glm::vec3(1.0f, 0.15f, 0.0f); in.hold_curl[0] = 0.25f;
+                }
+            } else if (v.style == partyplay::kPool || v.style == partyplay::kCue) {
+                const partyplay::CueNow c = partyplay::cue(v, glm::clamp(v.aim.y - v.pos.y, 0.7f, 0.9f));
+                in.hold_hands = c.hands; in.hold_halflife = 0.06f; in.hold_curl[0] = 0.15f; in.hold_curl[1] = 0.85f;
+                in.hold_grip[0] = c.hand[0]; in.hold_grip[1] = c.hand[1];
+                in.hold_fingers[0] = glm::vec3(0.1f, -0.05f, -1.0f); in.hold_palm[0] = glm::vec3(0.0f, -1.0f, 0.0f);
+                in.hold_fingers[1] = v.style == partyplay::kCue ? glm::vec3(-0.2f, 0.0f, -1.0f) : glm::vec3(-0.2f, -1.0f, 0.0f); in.hold_palm[1] = glm::vec3(-1.0f, 0.0f, 0.0f);
+                prop.cue = 2; prop.cue_M = c.M;
+            }
+        }); }
         // TALKED TO (people/talk.cpp): eyes on the player (a nod, a laugh move where she looks), the gesture of the line,
         // the right hand out to the counter as the drink goes down
         if (tp) { vibe::fn_part([&] {
@@ -4754,6 +4788,12 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
                 {1,{0,.276f,0},{.008f,.009f,.008f},{.91f,.74f,.51f},0}
             };
             for (const auto& m : sh.sticks) draw_pieces(stick,2,m);
+        }
+        if (a.id && a.drawn && sh.cue && sh.id==a.id) {      // (a cue: the butt, its rings, the shaft, the tip)
+            constexpr carry::Piece cue[] = {
+                {1,{0,.21f,0},{.0145f,.21f,.0145f},{.055f,.022f,.016f},0}, {1,{0,.43f,0},{.0135f,.01f,.0135f},{.80f,.76f,.66f},0},
+                {1,{0,.66f,0},{.0115f,.22f,.0115f},{.74f,.52f,.27f},0}, {1,{0,1.15f,0},{.0085f,.27f,.0085f},{.80f,.60f,.34f},0}, {1,{0,1.425f,0},{.007f,.006f,.007f},{.12f,.28f,.55f},0} };
+            draw_pieces(cue,5,a.model*sh.cue_M);
         }
         if (!a.id || !a.drawn || !sh.tool || !sh.tool_ok || sh.id != a.id) continue;
         glm::mat4 build(1.0f);

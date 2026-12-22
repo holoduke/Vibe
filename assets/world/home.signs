@@ -53,6 +53,7 @@ dest mine       place quarry            "Quarry"           name
 dest tower      place tower             "The Tower"
 dest hospital   place hospital          "Hospital"
 dest gallery    place gallery           "Gull's Eye Range"
+dest afterglow  place afterglow         "Afterglow"        name       # (the party centre: bowling, club, restaurant - 2026-12-22)
 dest harbor     place harbor            "Port Shoreside"  name
 dest shoreside  place shoreside         "Shoreside"        name       # (the houses between the road and the coast; left out while there is no such place)
 # (2026-12-12, agent "exits": EVERY road that leaves a through road leads to a destination - vibe_roadbake --junctions

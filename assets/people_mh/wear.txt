@@ -294,3 +294,11 @@ wear hotel dominic linen_m 1.4 top 0.022 0.022 0.024 bottom 0.17 0.18 0.12
 wear hotel dominic own 1.4
 wear hotel walter shirt_long 0.9 top 0.62 0.63 0.62 bottom 0.028 0.032 0.045
 wear hotel ruben shirt 0.8 top 0.029 0.055 0.076 fabric blossom 0.38 0.33 0.18
+
+# ---- a night place's own people (the party centre: the door, the bars, the kitchen): black shirts over black trousers. Only
+# outfits whose shirt AND trousers take a colour and whose cloth is plain (theo, ilse: checked; magnus, dario, finn: striped, shorts)
+wear house cole_off shirt 2 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015
+wear house jurgen pilot 2 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015 third 0.03 0.03 0.034
+wear house victor pilot 2 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015 third 0.03 0.03 0.034
+wear house grace pilot 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015 third 0.03 0.03 0.034
+wear house harper_off shirt 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015

@@ -42,6 +42,10 @@ layout(std140, set = 1, binding = 5) uniform MarchU {
     vec4 cab_x[4];      // xyz its right, w its half width
     vec4 cab_z[4];      // xyz its back, w its half length (w 0: no car)
     vec4 cab_y[4];      // xyz its up, w its half height
+    vec4 room;          // IN A ROOM (2026-12-22; engine/smoke_volume.h Room): rgb its even light, w 0 not, else 1 + how many lamps
+    vec4 room_at[16];   // xyz a lamp, w its reach
+    vec4 room_dir[16];  // xyz the way it shines, w the cosine at its cone's edge
+    vec4 room_col[16];  // rgb its light, w the cosine where it is full
 } SV;
 layout(set = 1, binding = 6) uniform sampler2D u_sv_half;    // the marched picture (premultiplied colour, coverage)
 layout(set = 1, binding = 7) uniform sampler2D u_sv_aux;     // x the smoke's coverage, y its mean distance, z the view depth it was drawn against, w visible flame radiance (for reconstruction)
