@@ -117,15 +117,25 @@ uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& 
         // Rocks cross-fade between EVEN buckets. Trees and shrubs use
         // one main mesh, optionally with separate wood and card commands.
         for (size_t l=0;l<8;l+=2) reserve(mesh[l],&mesh[l+1],2);
-        reserve(mesh[8],&commands[lower+a],1);
+        // A plant emits at most one outgoing wood draw, and never
+        // alongside bucket 8. Pair only live lists. When there's no
+        // lower trunk, an odd list can share the back of bucket 8.
+        Draw* active[wood_levels];
+        unsigned count=0;
+        if (transitions) {
+            auto* extra=commands.data()+wood+a*wood_levels;
+            for (unsigned i=0;i<wood_levels;++i)
+                if (extra[i].indexCount) active[count++]=&extra[i];
+        }
+        auto* partner=&commands[lower+a];
+        if (!partner->indexCount && (count&1u)) partner=active[--count];
+        reserve(mesh[8],partner,1);
         auto& card=mesh[kDrawBuckets];
         auto* flat=split ? &commands[base+a] : nullptr;
         if (flat) *flat=card;
         reserve(card,flat);
-        if (transitions) {
-            auto* extra=commands.data()+wood+a*wood_levels;
-            for (uint32_t l=0;l<wood_levels;l+=2) reserve(extra[l],&extra[l+1]);
-        }
+        for (unsigned i=0;i<count;i+=2)
+            reserve(*active[i],i+1<count ? active[i+1] : nullptr);
     }
     if (saved_slots) *saved_slots=saved;
     return uint32_t(next);

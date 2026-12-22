@@ -221,8 +221,18 @@ inline glm::vec3 displacement(const Gust& gust, glm::vec3 relative, float height
     return gust.strength * (gust.direction*tip + (.6f*lean + .2f*branch*dir)*(.06f*height*w*w));
 }
 
-inline float budget_fade(float distance, float limit) {
-    const float x = std::clamp((limit-distance)/4.f,0.f,1.f);
+// Rank by projected branch travel. The wind displacement is proportional
+// to the actual scaled height. Camera pixels and the global wind setting
+// cancel in comparisons. Ignore gust phase to keep slots stable over time.
+inline float shadow_priority(float distance, float height) {
+    return height>.3f ? height*envelope(distance)/std::max(.25f,distance) : 0.f;
+}
+
+inline float budget_fade(float priority, float cutoff) {
+    if (!(cutoff>0.f)) return 1.f;
+    // A quarter more projected travel than the first excluded plant
+    // earns full motion. Both sides of a slot exchange meet at rest.
+    const float x = std::clamp(4.f*(priority-cutoff)/cutoff,0.f,1.f);
     return x*x*(3.f-2.f*x);
 }
 
@@ -234,7 +244,7 @@ uint32_t animate(Instance* dst, uint32_t& n, uint32_t capacity, uint64_t& hash,
                  std::span<const Tree> models, const Plants& plants, const Shapes& bank, const Models& archetypes,
                  uint32_t levels, glm::vec3 eye, float setting, float clock, float pixels=750.f) {
     if (!(setting>0.f) || n>=capacity || first>=end) return 0;
-    struct Pick { uint32_t slot, plant, model; float distance; };
+    struct Pick { uint32_t slot, plant, model; float distance, priority; };
     std::array<Pick,max_trees+1> picks;
     uint32_t count = 0;
     for (uint32_t slot=first; slot<end && slot-first<selection.size(); ++slot) {
@@ -251,19 +261,20 @@ uint32_t animate(Instance* dst, uint32_t& n, uint32_t capacity, uint64_t& hash,
         const float d2 = glm::dot(delta,delta);
         if (d2 >= 38.f*38.f) continue;
         const float d = std::sqrt(d2);
-        // Keep the closest trees, breaking ties in stable slot order.
+        const float height = archetypes[a].height*originals[slot-first].transform.matrix[1][1];
+        const float priority = shadow_priority(d,height);
+        if (!(priority>0.f)) continue;
+        // Break ties in stable slot order.
         uint32_t j = count;
-        while (j && picks[j-1].distance>d) {
+        while (j && picks[j-1].priority<priority) {
             if (j<picks.size()) picks[j] = picks[j-1];
             --j;
         }
         if (j==picks.size()) continue;
-        picks[j] = {slot,plant,a,d};
+        picks[j] = {slot,plant,a,d,priority};
         if (count < picks.size()) ++count;
     }
-    // The first excluded tree supplies a moving fade boundary. When two
-    // neighbours trade places at the limit, both are at their rest pose.
-    float limit = 38.f;
+    float cutoff = 0.f;
     auto blend = [&](const Pick& pick) {
         const auto& p=plants[pick.plant];
         return collapse(models[pick.model],pick.distance,p.pos_scale.w*std::max(1.f,p.rot_arch_phase.w),pixels,setting);
@@ -273,7 +284,7 @@ uint32_t animate(Instance* dst, uint32_t& n, uint32_t capacity, uint64_t& hash,
         const auto& model=models[picks[j].model];
         const auto parts=blend(picks[j])>=1.f?model.reduced.parts:model.parts;
         if (j==max_trees || parts>room) {
-            limit = picks[j].distance;
+            cutoff = picks[j].priority;
             count = j;
             break;
         }
@@ -282,13 +293,13 @@ uint32_t animate(Instance* dst, uint32_t& n, uint32_t capacity, uint64_t& hash,
     std::sort(picks.begin(),picks.begin()+count,[](auto x, auto y){ return x.slot<y.slot; });
     uint32_t active = 0;
     for (uint32_t i=0; i<count; ++i) {
-        const auto [slot,plant,a,d] = picks[i];
+        const auto [slot,plant,a,d,priority] = picks[i];
         const auto& tree = models[a];
         const auto& p = plants[plant];
         auto root = originals[slot-first];
         const auto& m = root.transform.matrix;
         auto gust = wind(glm::vec3(p.pos_scale),d,setting,clock);
-        gust.strength *= budget_fade(d,limit);
+        gust.strength *= budget_fade(priority,cutoff);
         const float height = archetypes[a].height*m[1][1];
         root.accelerationStructureReference = bank[tree.wood].addr;
         dst[slot] = root;

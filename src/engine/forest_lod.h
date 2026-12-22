@@ -29,13 +29,16 @@ struct Statistics {
 // Keep root triangles on both sides of the ray-tracing cutoff.
 template<class Vertex,class Range,class Draw>
 void wood_draws(std::span<const Vertex> vertices,std::vector<uint32_t>& indices,
-                const Range* ranges,const Draw* draws,Draw* wood,bool split_roots) {
+                const Range* ranges,const Draw* draws,Draw* wood,bool split_roots,bool shrub) {
     for (unsigned level=1;level<veglod::wood_levels;++level) {
+        // Only trees can fall back to 2 or 4 when a filtered stem is
+        // still visible. Shrub transitions always use 1, 3 or 5.
+        if (shrub && (level&1u)==0) continue;
         const auto& r=ranges[level];
         wood[level]=draws[level];
         wood[level].indexCount=std::min(r.card_start,r.index_count);
     }
-    if (!split_roots) return;
+    if (shrub || !split_roots) return;
     const auto& full=ranges[0];
     const uint32_t end=std::min(full.card_start,full.index_count);
     auto& roots=wood[0];

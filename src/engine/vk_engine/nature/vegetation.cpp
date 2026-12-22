@@ -329,7 +329,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
             const size_t base=a*kVegDrawLods;
             forest_lod::wood_draws<Vertex>(verts,idx,veg_lod_ranges_.data()+base,
                 veg_cmd_template_.data()+base,veg_cmd_template_.data()+first+a*veglod::wood_levels,
-                model.species<2 && veglod::root_lod_enabled());
+                veglod::root_lod_enabled(),model.species==2);
         }
     }
     // The branch index ranges follow all raster ranges. Neither the draw

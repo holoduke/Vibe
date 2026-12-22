@@ -219,7 +219,7 @@ TEST_CASE("Wood transitions reuse branch prefixes and keep both traced and untra
         const size_t first=lower_first(2,flat)+2;
         std::vector<Draw> commands(first+2*wood_levels);
         auto copy=indices;
-        vibe::forest_lod::wood_draws<Vertex>(verts,copy,ranges,draws,commands.data()+first,true);
+        vibe::forest_lod::wood_draws<Vertex>(verts,copy,ranges,draws,commands.data()+first,true,false);
         REQUIRE(copy.size()==indices.size()+6);
         CHECK(std::vector<uint32_t>(copy.end()-6,copy.end())==std::vector<uint32_t>{0,1,2,6,7,8});
         CHECK(commands[first].firstIndex==15);
@@ -686,13 +686,18 @@ TEST_CASE("wind splits a whole live tree or leaves its original ray shape alone"
     CHECK(list[1].transform.matrix[0][1] != old);
     original.accelerationStructureReference = 2048; // winter bank
     CHECK(apply(3,0,1,1) == 0);
-    CHECK(wind::budget_fade(9.f,9.f)==0.f);
-    CHECK(wind::budget_fade(7.f,9.f)==.5f);
-    CHECK(wind::budget_fade(4.f,9.f)==1.f);
+    CHECK(wind::budget_fade(1.f,0.f)==1.f);
+    CHECK(wind::budget_fade(1.f,1.f)==0.f);
+    CHECK(wind::budget_fade(1.125f,1.f)==.5f);
+    CHECK(wind::budget_fade(1.25f,1.f)==1.f);
+    CHECK(wind::shadow_priority(0.f,.3f)==0.f);
+    CHECK(wind::shadow_priority(38.f,20.f)==0.f);
+    CHECK(wind::shadow_priority(3.f,1.f)==Catch::Approx(wind::shadow_priority(18.f,6.f)));
+    CHECK(wind::shadow_priority(3.f,1.f)>wind::shadow_priority(36.f,12.f));
 }
 
 
-TEST_CASE("the closest 24 trees win slots regardless of input order", "[veglod]") {
+TEST_CASE("moving shadows favour larger projected motion and retain nearest equal trees", "[veglod]") {
     namespace wind = vibe::branch_shadow;
     using I = vibe::ptlas::Instance;
     struct Plant { glm::vec4 pos_scale, rot_arch_phase; };
@@ -730,6 +735,22 @@ TEST_CASE("the closest 24 trees win slots regardless of input order", "[veglod]"
     CHECK(dst[total-1].accelerationStructureReference == 512);
     CHECK(dst[total].instanceCustomIndex == 2);
     CHECK(dst[n-1].instanceCustomIndex == total-1);
+
+    // A dense stand of short plants should not freeze a larger tree's
+    // shadow. Vary only the vertical scale carried by the ray transform.
+    for (unsigned i=1;i<total;++i) original[i].transform.matrix[1][1]=.1f;
+    for (float clock : {1.f,12.f,35.f}) {
+        std::copy(original.begin(),original.end(),dst.begin());
+        n=total;
+        CHECK(wind::animate(dst.data(),n,uint32_t(dst.size()),hash,0,total,original.data(),selection,
+                            layouts,plants,bank,models,4,{},1,clock) == wind::max_trees);
+        CHECK(n==total+2*wind::max_trees);
+        CHECK(dst[0].accelerationStructureReference==512);
+        CHECK(dst[1].accelerationStructureReference==256);
+        CHECK(dst[2].accelerationStructureReference==256);
+        CHECK(dst[total-1].accelerationStructureReference==512);
+        CHECK(dst[total].instanceCustomIndex==0);
+    }
 }
 
 TEST_CASE("GPU partition inputs keep packed cells, alignments and published tail coverage", "[veglod]") {
@@ -1464,6 +1485,45 @@ TEST_CASE("veglod: paired tree lists preserve all entries and geometry after rep
     check(true, {8, 7, 0, 3});
     check(true, {0, 6, 5, 1});
     check(false, {0, 6, 5, 1});
+}
+
+TEST_CASE("veglod: shrub fades reuse the far mesh allocation after replanting", "[veglod]") {
+    using namespace vibe::veglod;
+    using Draw=VkDrawIndexedIndirectCommand;
+    struct Vertex { glm::vec2 uv; };
+    struct Range { uint32_t first_vertex=0, first_index=0, index_count=12, card_start=6; };
+    Range ranges[wood_levels]{};
+    for (bool flat : {false,true}) {
+        const size_t wood=lower_first(1,flat)+1;
+        std::vector<Draw> draws(wood+wood_levels);
+        std::vector<uint32_t> indices;
+        for (unsigned i=0;i<kDrawBuckets;++i) draws[i].indexCount=12;
+        vibe::forest_lod::wood_draws<Vertex>({},indices,ranges,draws.data(),draws.data()+wood,true,true);
+        for (unsigned i=0;i<wood_levels;++i)
+            REQUIRE(draws[wood+i].indexCount==(i%2 ? 6u : 0u));
+        for (unsigned n : {17u,0u,129u,1u}) {
+            const auto capacity=layout_draws(draws,{n},flat);
+            REQUIRE(capacity==6*n);
+            for (unsigned lod : {2u,4u,6u}) {
+                REQUIRE(wood_transition(lod,2.f,0.f));
+                const auto fine=plant_stem_level(lod-1,2.f,1.f,1.f,1080.f);
+                REQUIRE(draws[wood+fine].indexCount==6);
+                for (unsigned close=0;close<=n;++close) {
+                    std::vector<bool> used(capacity);
+                    auto emit=[&](size_t list,unsigned count) {
+                        for (unsigned j=0;j<count;++j) {
+                            const auto slot=veg_physical_slot(draws[list].firstInstance+j);
+                            if (slot>=capacity || used[slot]) FAIL("shrub draw overwrote another instance");
+                            used[slot]=true;
+                        }
+                    };
+                    emit(lod,close);
+                    emit(wood+fine,close);
+                    emit(8,n-close);
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("veglod: simultaneous fades fill both ends without aliasing or overflowing", "[veglod]") {
