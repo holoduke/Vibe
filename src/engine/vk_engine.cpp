@@ -1365,6 +1365,7 @@ void VulkanEngine::shutdown() {
     if (device_ && !device_lost_) vkDeviceWaitIdle(device_);
     g_exit_stage.store("video_rec: the movie being recorded is finished");
     video_rec::shutdown();            // (a recording still running is saved: engine/video_rec.h)
+    if (audio_) audio_->finish_recording();
     as_check_idle();      // (VIBE_CHECK_TLAS: nothing is in flight now - helpers.cpp)
     log::infof("VulkanEngine::shutdown() (device_lost=%d)",
                device_lost_ ? 1 : 0);

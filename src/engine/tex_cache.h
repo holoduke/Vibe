@@ -22,18 +22,17 @@
 // cache in one run).
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
+namespace vibe::texpack { struct Image; }
 namespace vibe::texcache {
 
-// Looks for the cached copy of these pixels. true: `data` holds the mips (largest first),
-// `mips` how many, `format` a texpack::kFormat*. `max_dim` > 0: mips larger than that skipped
-// (w / h then come back smaller). `stale` given: a copy made by an older cook (before the format rule
-// of engine/tex_format.h) is taken too and *stale set - the caller uses it and calls schedule.
-bool find(const char* label, const unsigned char* rgba, int& w, int& h, bool srgb,
-          std::vector<uint8_t>& data, int& mips, uint32_t& format, uint32_t max_dim = 0, std::string* path_out = nullptr,
-          bool* stale = nullptr);
+// Try each candidate directly in the caller's destination. Only count a hit
+// after its payload was read successfully. An older copy needs recooking.
+bool find(const char* label, const unsigned char* rgba, int w, int h, bool srgb,
+          const std::function<bool(const std::string&)>& load, bool* stale = nullptr);
 
 // Queues the BC7 encoding of these pixels (copied) for the next start. Skipped when the queue holds
 // too much already (it is then made on a later start) or the texture was found to keep badly - but
@@ -77,7 +76,7 @@ double min_psnr_for(const char* label, bool srgb);
 namespace vibe::texcache {
 // A cached copy found for a file's unchanged pixels: written next to the file as <source>.vtex
 // too (once), so later starts read it without decoding the file.
-void keep_next_to(const char* source, const std::vector<uint8_t>& data, int w, int h, int mips, bool srgb, uint32_t format = 1);
+void keep_next_to(const char* source, texpack::Image& image);
 // The same from the cache's file (when only some of its levels were read).
 void keep_file_next_to(const char* source, const std::string& cache_file);
 // A file whose packed copy next to it was made by an older cook (texpack::stale_packed): the copy is made

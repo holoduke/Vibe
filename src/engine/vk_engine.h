@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render_plan.h"
+#include "engine/autosave.h"
 #include "engine/bullet_mark.h"
 #include "engine/car_access.h"
 #include "game/npc_injury.h"
@@ -4554,7 +4555,7 @@ private:
     RtSettings& rt_last_saved_;
     RtSettings& simple_saved_rt_;      // the settings as they were when "simplest shading" was switched on
     RtSettings& rt_prev_frame_;
-    float      settings_dirty_timer_ = 0.0f;
+    mutable settings_io::Autosave autosave_;
 
     // ---- Voxel buildings (Session A) ----
     // (the state of this is private to its own files: vk_engine/state/voxel.h)

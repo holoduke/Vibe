@@ -2,6 +2,21 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Save retries and editor settings
+
+The [autosave timer](../../src/engine/autosave.h) waits half a second
+after a settings edit and requests a checkpoint every minute even if the
+sun is moving. A failed settings replacement or background world write
+gets a retry after five seconds of play. A successful manual save clears
+that retry. The window placement is marked saved after the file closes
+and its replacement succeeds. An unreadable world stays protected.
+
+[Settings I/O](../../src/engine/settings_io.h) writes the shortest decimal
+that preserves each float, including distant player coordinates. Boot and
+reload use the same bounds for vegetation density, camera shake and render
+scales. The editor remembers the Zones tool and supports a 60 metre radius.
+Use the `[settings]` and `[live]` tests for these paths.
+
 ## The pause menu: Resume, Restart, Location, Settings, Quit (2026-12-06)
 
 The owner: "Make a proper menu. The menu should have restart, location (we can select location), and settings. Put our current settings under that menu. Make it graphically nice." Until now Esc opened the settings window itself (a draggable ImGui window with Resume / Restart / Quit buttons on top).

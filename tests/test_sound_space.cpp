@@ -2,16 +2,124 @@
 // audio thread's half turns a stepped parameter into a curve.
 #include "engine/sound_dsp.h"
 #include "engine/sound_space.h"
+#include "engine/wav_capture.h"
+#include "test_tmp.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
 #include <cmath>
+#include <fstream>
+#include <memory>
 #include <vector>
 
 namespace ss = vibe::sound_space;
 namespace dsp = vibe::sound_dsp;
 using Catch::Approx;
+
+TEST_CASE("WAV capture drains split blocks and preserves gaps through shutdown", "[sound]") {
+    const auto path = vibe::test::tmp_path("sound_capture.wav");
+    auto capture = std::make_unique<vibe::WavCapture>();
+    constexpr uint32_t ch = 6, rate = 44100, frames = 491;
+    REQUIRE(capture->start(path.string().c_str(), ch, rate));
+    std::vector<float> pcm(frames * ch);
+    for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = float(i + 1) / pcm.size();
+    capture->push(pcm.data(), frames, ch, rate);
+    // Larger than the entire queue, independently of how fast the disk drains it.
+    constexpr uint32_t gap = 45000;
+    std::vector<float> oversized(gap * ch, 0.5f);
+    capture->push(oversized.data(), gap, ch, rate);
+    capture->push(pcm.data(), frames, ch, rate);
+    capture->push(oversized.data(), gap, ch, rate);
+    REQUIRE(capture->finish());
+    CHECK(capture->dropped_frames() == 2 * gap);
+    CHECK(capture->finish());
+
+    std::vector<float> expected(2 * (frames + gap) * ch);
+    std::copy(pcm.begin(), pcm.end(), expected.begin());
+    std::copy(pcm.begin(), pcm.end(), expected.begin() + (frames + gap) * ch);
+    std::ifstream in(path, std::ios::binary);
+    uint32_t header[11]{};
+    REQUIRE(in.read(reinterpret_cast<char*>(header), sizeof(header)));
+    CHECK(header[1] == 36 + expected.size() * sizeof(float));
+    CHECK(header[5] == (ch << 16 | 3u));  // WAVE_FORMAT_IEEE_FLOAT
+    CHECK(header[6] == rate);
+    CHECK(header[10] == expected.size() * sizeof(float));
+    std::vector<float> actual(expected.size());
+    REQUIRE(in.read(reinterpret_cast<char*>(actual.data()), actual.size() * sizeof(float)));
+    CHECK(in.peek() == EOF);
+    CHECK(std::equal(actual.begin(), actual.end(), expected.begin()));
+}
+
+TEST_CASE("the limiter spans channels and follows the release across blocks", "[sound]") {
+    for (uint32_t channels : {1u, 2u, 6u}) {
+        CAPTURE(channels);
+        dsp::PeakLimiter limiter;
+        float gain = 1.0f;
+        for (int b = 0; b < 160; ++b) {
+            const uint32_t rate = b < 4 ? 48000u : 44100u;
+            const uint32_t frames = b == 2 ? 1u : 481u;
+            std::vector<float> pcm(frames * channels, 0.125f);
+            if (b == 1) pcm.back() = -2.0f;
+            if (b == 3) pcm[channels] = 3.0f;
+            if (b == 5) pcm[0] = 0.9f;
+            if (b == 155) pcm[frames / 2 * channels + channels - 1] = -1.5f;  // after release settles
+            auto expected = pcm;
+            const float release = 1.0f - std::exp(-1.0f / (0.15f * float(rate)));
+            float lowest = 1.0f;
+            for (size_t i = 0; i < expected.size(); i += channels) {
+                float peak = 0.0f;
+                for (uint32_t c = 0; c < channels; ++c) peak = std::max(peak, std::abs(expected[i+c]));
+                const float want = peak > 0.891f ? 0.891f / peak : 1.0f;
+                gain = want < gain ? want : gain + (want - gain) * release;
+                if (gain < 0.9999f)
+                    for (uint32_t c = 0; c < channels; ++c) expected[i+c] *= gain;
+                lowest = std::min(lowest, gain);
+            }
+            CHECK(limiter.process(pcm.data(), frames, channels, rate) == Approx(lowest));
+            CHECK(std::equal(pcm.begin(), pcm.end(), expected.begin(),
+                             [](float a, float b) { return std::abs(a - b) < 1e-6f; }));
+        }
+    }
+}
+
+TEST_CASE("stereo and dry-only voices match the multichannel mix and meter", "[sound]") {
+    using V = dsp::SpatialVoice;
+    V stereo, dry, surround;
+    for (V* v : {&stereo, &dry, &surround}) {
+        v->prepare(48000.0f);
+        v->set(V::GainL, .6f); v->set(V::GainR, .9f);
+        v->set(V::Send, .25f);
+    }
+    // The six-channel fallback always reads both delay taps. Check the
+    // stereo shortcuts against it before, during and after a moving pan.
+    for (int n : {480, 480, 1031, 1, 256, 511}) {
+        for (V* v : {&stereo, &dry, &surround}) {
+            if (n == 1031) {
+                v->set(V::DelayR, 15.7f); v->set(V::ShadowR, .42f);
+            } else if (n == 1) {
+                v->set(V::DelayR, 0.0f); v->set(V::ShadowR, 0.0f);
+                v->set(V::DelayL, 29.5f); v->set(V::ShadowL, .62f);
+            }
+        }
+        std::vector<float> in(2*n), a(2*n), b(2*n), c(6*n, 1.0f), send(2*n), wide(6*n, 1.0f);
+        for (int i = 0; i < 2*n; ++i) in[i] = std::sin(i * .037f);
+        stereo.process(in.data(), 2, a.data(), 2, send.data(), 2, n);
+        dry.process(in.data(), 2, b.data(), 2, nullptr, 0, n);
+        surround.process(in.data(), 2, c.data(), 6, wide.data(), 6, n);
+        float error = 0.0f;
+        for (int i = 0; i < n; ++i) for (int ch = 0; ch < 6; ++ch) {
+            const float l = ch < 2 ? a[2*i+ch] : 0.0f;
+            const float s = ch < 2 ? send[2*i+ch] : 0.0f;
+            error = std::max(error, std::abs(c[6*i+ch] - l));
+            error = std::max(error, std::abs(wide[6*i+ch] - s));
+            if (ch < 2) error = std::max(error, std::abs(b[2*i+ch] - l));
+        }
+        REQUIRE(error < 1e-6f);
+        CHECK(stereo.out_rms() == Approx(dry.out_rms()));
+        CHECK(stereo.out_rms() == Approx(surround.out_rms()));
+    }
+}
 
 TEST_CASE("a source's loudness falls without a step from beside it to silence", "[sound]") {
     const float ref = 6.0f;

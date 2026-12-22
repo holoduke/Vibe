@@ -1460,8 +1460,8 @@ ground round big stones, moss by compass side, the stones in the TLAS.
   belongs it goes on as it is (the audio thread's bursts are not "corrected": no clicks); later, silence is put in
   first; earlier, the block's head is cut. So a pause leaves out its sound exactly as its pictures, dropped video frames
   never move the sound, and a sound card clock off by 0.1 % stays on time over any length. At the end the sound is
-  padded with silence to the video's length (`audio_tail`). A recording started while the last one's sound is still
-  being written waits ("Still saving the last video ..."). No sound device: a silent video.
+  padded with silence to the video's length (`audio_tail`). While the previous file is saving, F6 shows
+  "Still saving the last video ...". Press F6 again after it finishes. With no sound device the video is silent.
 - **Notices** (ImGui, top right, never in the video): "REC mm:ss" with a blinking red dot while recording, "Paused mm:ss
   (F6 continue, F7 save)" while paused, and for a few seconds "Recording", "Saving the video ...", "Saved: <path>", or
   the error.
@@ -1469,6 +1469,24 @@ ground round big stones, moss by compass side, the stones in the TLAS.
   the first frame with an `s` (the same state machine as the keys). The log (`[rec]`) gives at the start the game's frame time before recording, and at the stop the
   pictures taken / dropped, the video frames, the game's frame time while recording and the recorder's own main-thread
   cost.
+
+### Recording under load
+
+The recorder sends the known input formats to the encoder with short probe limits.
+The audio callback reads the clock in one operation on pause and resume. It
+queues timestamped samples. The feeder inserts silence for missing samples
+and trims overlaps, even if the gap exceeds the queue capacity.
+On stop, capture publishes the final frame count so the audio pipe can close
+while the encoder drains the video pipe. Both normal recording and shutdown
+deliver the GPU copies in timeline order.
+
+Saving with F7 runs in the background. When the game closes, it allows ten
+seconds for a normal save. If the encoder is still behind, the recorder ends
+the clip at the current frame and allows another two seconds before cancelling
+blocked pipe writes. The clip can be shorter in this case. The encoder trims
+excess audio to the picture with `-shortest`. Once both pipes are closed, the
+encoder can finish the MP4 index outside the game. Check the
+`[rec]` lines in the game log for the result. Local F6 recordings stay out of Git.
 
 **Round 3 (2026-12-14)**: `VIBE_FIND_STONY` also logs the stony spots with the least open sky ("stony gully", the sky
 share by the horizon in 8 directions to 80 m; best near home: (43, -353) sky 0.57, (-482, 478) sky 0.53). The debris'

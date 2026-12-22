@@ -1,5 +1,6 @@
 // THE CAGE-DRIVEN CAR (cage_car.h).
 #include "engine/cage_car.h"
+#include "engine/car_abs.h"
 #include "engine/car_air.h"
 #include "engine/electric_drive.h"
 #include "engine/car_runout.h"
@@ -2828,6 +2829,7 @@ void Car::substep(float h, int index) {
         glm::vec3 dir{0},arm{0};
         float available=0,speed=0;
     } yaw_brake[4];
+    car_response::BrakeSample brake_sample[4]{};
     const auto disc_capacity=[&](int wheel) {
         return (wheel<2 ? 3950.f:3200.f)*std::clamp(d.mass/1450.f,.65f,2.f);
     };
@@ -3003,6 +3005,7 @@ void Car::substep(float h, int index) {
         Wheel& W = wheel_[wi];
         W.contact = on[wi]; W.len = len[wi]; W.load = F[wi];
         const float radius=rolling_radius(wi)-rim[wi].loss;
+        const float initial_spin=wspin_[wi];
         // the wheel's spin: the drive, the brakes
         // (THE FLYWHEEL: through the clutch the engine's inertia is on the driven wheels, by the square of the
         //  gearing - a low gear spins up slowly and the engine holds the wheels back, as the studied car's
@@ -3030,6 +3033,9 @@ void Car::substep(float h, int index) {
         wspin_[wi] += (drive_[wi]+F[wi]*rim[wi].arm) / Iw * h;
         const float full_brake=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear);
         const float request=full_brake*brake_;
+        // The airborne path skips the contact sample. A pedal release or
+        // disabling ABS must still clear the last cut before braking again.
+        if (!abs_on) abs_[wi]=1.f;
         const int opposite=wi^1;
         const float pull=(wi%2 ? -brake_yaw:brake_yaw);
         const bool strong_side=split_braking>0.f && on[wi] && on[opposite] &&
@@ -3258,20 +3264,11 @@ void Car::substep(float h, int index) {
         }
         wspin_[wi] -= jl * radius / Iw;
         wspin_[wi] = std::clamp(wspin_[wi], -400.0f, 400.0f);
-        // THE ABS (Params::abs): the slip ratio the brake has left the wheel at, after the tyre; past the tyre's best
-        // the brake is eased (fast), under it given back (slower) - the wheel is held about its best slip, never
-        // locked. Off under 2 m/s (the car is let stop) and with the brake off.
-        {
-            if (abs_on && std::abs(vl) > 2.0f) {
-                const float kap = (wspin_[wi] * radius - vl) / std::abs(vl) * (vl > 0.0f ? 1.0f : -1.0f);      // (under 0: the wheel turns slower than the road)
-                // Under trail braking, leave some grip for steering.
-                // At a straight stop the original slip target still applies.
-                const float turn=use_brush ? glm::smoothstep(.035f,.15f,std::abs(ts_[wi].tan_a)):0.f;
-                const float tgt = -std::max(P_.abs_slip*(tune_.active ? 1.36f-.12f*tune_.abs_level:1.f)
-                                            *(1.f-.21f*turn), 0.02f);
-                abs_[wi] = std::clamp(abs_[wi] + h * P_.abs * 30.0f * (kap - tgt) / -tgt * (kap < tgt ? 1.0f : 0.25f), 0.05f, 1.0f);
-            } else abs_[wi] = 1.0f;
-        }
+        // Use the road speed in this steered wheel's own direction. Hold
+        // that reference until the two sides of the axle have coupled.
+        if (abs_on && std::abs(vl)>2.f) {
+            brake_sample[wi]={initial_spin,radius/vl,request*service[wi]*h/Iw};
+        } else abs_[wi]=1.f;
         // the ground's drag (sand, mud, snow)
         if (use_brush) apply_at(wi, fl * roll_j);          // (the brush tyre's own rolling resistance: the same drag, by the load it carries now)
         else if (surf_drag_[wi] > 0.0f && std::abs(vl) > 0.01f)
@@ -3312,10 +3309,16 @@ void Car::substep(float h, int index) {
         for (int wi = 0; wi < 4; ++wi) if ((wi < 2 ? fd0 : 1.0f - fd0) > 0.01f && link[wi]>0) { sum += wspin_[wi]; n += 1.0f; }
         if (n > 1.0f) for (int wi = 0; wi < 4; ++wi) if ((wi < 2 ? fd0 : 1.0f - fd0) > 0.01f && link[wi]>0) wspin_[wi] += (sum / n - wspin_[wi]) * std::min(1.0f, 60.0f * h);
     }
-    // Integrate the actual angular motion, including a lock-up or a
-    // change of direction within this frame. The drawn wheel and its
-    // next contact use the same material angle.
+    // Measure wheel deceleration after the differential. A locked axle
+    // can still keep a wheel rolling when the opposite brake has failed.
+    const float abs_target=P_.abs_slip*(tune_.active ? 1.36f-.12f*tune_.abs_level:1.f);
     for (int wi=0;wi<4;++wi) {
+        const auto& sample=brake_sample[wi];
+        if (sample.spin_to_roll!=0) {
+            const float slip=car_response::braking_slip(abs_target,wi<2,steer_,use_brush ? ts_[wi].tan_a:0.f);
+            abs_[wi]=sample.pressure(abs_[wi],wspin_[wi],slip,h,P_.abs,use_brush && hand_<.01f);
+        }
+        // The drawn wheel and its next contact use the same material angle.
         auto& roll=wheel_[wi].roll;
         roll-=h*wspin_[wi];
         if (std::abs(roll)>.5f*kTwoPi) roll=std::remainder(roll,kTwoPi);

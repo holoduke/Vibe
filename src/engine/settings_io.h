@@ -5,6 +5,7 @@
 // line - a name such as player_outfit's; empty is allowed).
 #include <glm/glm.hpp>
 
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <ostream>
@@ -33,7 +34,18 @@ inline bool split_line(std::string line, std::string& key, std::string& value) {
 
 template <class T> void write_value(std::ostream& o, const T& v) {
     if constexpr (std::is_same_v<T, bool>)            o << (v ? 1 : 0);
-    else if constexpr (std::is_same_v<T, glm::vec3>)  o << v.x << " " << v.y << " " << v.z;
+    else if constexpr (std::is_same_v<T, float>) {
+        // The default stream precision loses metres at distant player positions.
+        // Use the shortest decimal that round-trips to the same float.
+        char digits[32];
+        const auto result = std::to_chars(digits, digits + sizeof(digits), v, std::chars_format::general);
+        if (result.ec == std::errc{}) o.write(digits, result.ptr - digits);
+        else o.setstate(std::ios::failbit);
+    } else if constexpr (std::is_same_v<T, glm::vec3>) {
+        write_value(o, v.x); o << ' ';
+        write_value(o, v.y); o << ' ';
+        write_value(o, v.z);
+    }
     else if constexpr (std::is_enum_v<T>)             o << static_cast<int>(v);
     else                                              o << v;
 }
@@ -54,8 +66,9 @@ template <class T> bool parse_value(const std::string& s, T& out) {
         if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) return false;
         out = v;
     } else if constexpr (std::is_enum_v<T>) {
-        const int m = std::stoi(s);   // only enum: TerrainBrushMode (0..ErodeSmooth = 7)
-        if (m < 0 || m > 7) return false;
+        // TerrainBrushMode is the only persisted enum.
+        const int m = std::stoi(s);
+        if (m < 0 || m > static_cast<int>(T::ZonePaint)) return false;
         out = static_cast<T>(m);
     } else {
         static_assert(sizeof(T) == 0, "settings: add a parse_value overload for this type");

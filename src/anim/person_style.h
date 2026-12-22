@@ -90,6 +90,12 @@ enum class Gesture : uint8_t {
     Wave,          // a hand up beside the head, to and fro
     Point,         // an arm out at something (CharacterAnimationInput::gesture_at), the first finger straight
     Talk,          // a forearm up in front of the body, the open hand moving with what is said
+    BrushOff,      // two short strokes down the front of a shirt
+    Consider,      // curled fingers under the chin while studying something
+    Scan,          // lean in and follow the view with the shoulders and head
+    Counter,       // invite someone to the counter with an open hand
+    ShoulderRoll,  // a seated break, hands still supported
+    Explain,       // a hand from the chest out to the listener
     Count
 };
 

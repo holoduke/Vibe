@@ -2,6 +2,34 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Gestures around town
+
+The nearby character pass in `vk_engine/npc_world.cpp` uses each person's
+current activity, gaze target and free hands. A shopper studying goods
+within four metres brings a hand under the chin. Someone looking farther
+away leans forward and scans the view. A person waiting can brush off
+their shirt, and some customers in line check the time instead. At a till,
+an idle cashier can invite a nearby customer forward. Seated office workers
+roll their shoulders during a break. This runs before placing the wrists
+so both hands stay supported. Speakers occasionally open a hand toward
+their listener on the existing conversation clock.
+
+`anim/ambient_gesture.h` staggers starts by person and activity. A short
+window in each cycle changes the animation sequence once. Outside that
+window the selected gesture remains set with a zero sequence so a late
+arrival waits. `anim/life_layers.cpp` blends each movement into the current
+pose. It fades the gesture early when an activity ends, the person starts
+walking or the hand becomes occupied. A shorter fade keeps the hand on
+the same time path. A shopping bag reserves its actual hand even when the
+underlying clip is mirrored. No new scene queries or network messages
+are needed.
+
+The `anim` tests check timing, interruptions and both arms on real clips.
+For close inspection use `VIBE_NPC_CAM=watch`, `desk` or `counter` with
+`VIBE_LOG_NPC=1`. The existing `VIBE_NPC_GESTURE` override accepts 8 through
+13 for the shirt brush, chin rest, scan, counter invitation, shoulder
+roll and explanation in that order.
+
 ## Jump landings
 
 The player controller calls `Traversal::launch` when it applies a jump impulse.

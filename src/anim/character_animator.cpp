@@ -1009,6 +1009,16 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
         turn(Role::LeftFoot, -(thigh + shin) * 0.6f, X); turn(Role::RightFoot, -(thigh + shin) * 0.6f, X);
         rt.local_to_model(*ctx_, pose_, model_);
     }
+    // Roll the shoulders before solving to the armrests, including while
+    // fading out. A hand gesture still needs the fitted arms as its base.
+    const bool gestures = alive && in.lod <= 1;
+    const bool roll = gestures && (gest_ == Gesture::ShoulderRoll ||
+        (gest_ == Gesture::None && in.gesture == Gesture::ShoulderRoll &&
+         in.gesture_seq && in.gesture_seq != gesture_seq_));
+    if (roll) {
+        gesture_layer(in, std::clamp(in.dt, 0.0f, 0.1f), in.dying <= 0.0f, true, false);
+        rt.local_to_model(*ctx_, pose_, model_);
+    }
     // THE ARMS: the elbows down and out.
     for (int s = 0; s < 2; ++s) {
         const int a = rig[arm[s][0]], b = rig[arm[s][1]], c = rig[arm[s][2]];
@@ -1080,7 +1090,7 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
         rt.local_to_model(*ctx_, pose_, model_);
     }
     // (a hand to the head, a look at the wrist: over the arms as they were just placed)
-    if (alive && in.lod <= 1) gesture_layer(in, std::clamp(in.dt, 0.0f, 0.1f), in.dying <= 0.0f, true, false);
+    if (gestures && !roll) gesture_layer(in, std::clamp(in.dt, 0.0f, 0.1f), in.dying <= 0.0f, true, false);
     // (through the inertialiser: no pop from the end of "sitting down" into this, or out of it)
     src_ = pose_;
     if ((last_mode_ != 1 || frame_jump_) && started_ && !in.teleported) {

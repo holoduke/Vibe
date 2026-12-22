@@ -123,7 +123,7 @@ with zone('hull'):
     for i in range(3):
         x = -.77 + i*.5167
         cushion('vinyl', (x, -2.88, .22), (x + .505, -2.36, .335), 4)
-        with at(0, -2.87, .34): 
+        with at(0, -2.87, .34):
             cushion('vinyl', (x, -.10, 0), (x + .505, .02, .40), 4)
         cbox('accent', (x + .01, -2.855, .66), (x + .495, -2.84, .71), .006)
     # two bolster seats at the helm and beside it
@@ -227,7 +227,7 @@ with zone('d40_fine'):
         for y in (-1.4, -.2):
             x = s*.795; c = Vector((x, y, .20)); d = Vector((-s, 0, .12)).normalized()
             tube('trim', c, c + d*.012, .082, seg=26); tube('grille', c + d*.0121, c + d*.014, .068, seg=26)
-            for k in range(4): 
+            for k in range(4):
                 pts = [c + d*.016 + (Vector((0, math.cos(a), math.sin(a)))*(.015 + .014*k)) for a in [TAU*j/18 for j in range(19)]]
                 pipe('trim', pts, .0018, 4)
         for y in YS[2:-6:2]:
@@ -238,7 +238,7 @@ with zone('d40_fine'):
         pipe('rope', [(-.45 + r*math.cos(a), 1.9 + r*math.sin(a), 1.02 + .02*k) for a in [TAU*j/20 for j in range(21)]], .010, 6)
     lathe('red', (-.70, .48, .0), [(.055, 0), (.055, .30), (.03, .345), (.02, .37)], 18); cbox('trim', (-.735, .455, .37), (-.665, .505, .40), .006)
     for x in (-.36, .36):                              # piping on the seats, the stitches
-        for z in (.62, .80): 
+        for z in (.62, .80):
             for i in range(12): cbox('mark', (x - .215 + i*.037, -.563, z), (x - .200 + i*.037, -.560, z + .003), .0005)
 with zone('wheel'):
     tilt = .62; ax = Vector((0, -math.cos(tilt), math.sin(tilt))); hub = Vector((.36, .17, 1.12))

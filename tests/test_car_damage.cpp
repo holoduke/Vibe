@@ -148,6 +148,39 @@ TEST_CASE("a fuel fire can burn through offline without replaying the blast", "[
     CHECK(shape==s.cage.pos);
 }
 
+TEST_CASE("unloaded traffic keeps its fire and cooling time across repeated saves", "[car_damage][live]") {
+    namespace live = vibe::live;
+    State a,b;
+    a.reset(make());
+    b.reset(make());
+    a.burn=.75f; // ten seconds to burn through
+    live::Writer out;
+    live::damage_fields(out,a);
+    auto bytes=out.bytes;
+    live::save_parked_time(bytes,0);
+    CHECK(bytes==out.bytes);
+    CHECK(live::take_parked_time(bytes)==0);
+    // Six seconds out of view, two away, another three out of view.
+    live::save_parked_time(bytes,6);
+    const auto size=bytes.size();
+    const auto parked_at=-live::take_parked_time(bytes)-2;
+    REQUIRE(bytes==out.bytes);
+    live::save_parked_time(bytes,3-parked_at);
+    CHECK(bytes.size()==size);
+    const auto elapsed=live::take_parked_time(bytes)+1;
+    REQUIRE(elapsed==12);
+    live::Reader in(bytes);
+    live::damage_fields(in,b);
+    in.end();
+    b.history[0].disc=200.f;
+    b.parked(float(elapsed));
+    CHECK(b.history[0].disc==Catch::Approx(24.f+176.f*std::exp(-.006f*12)));
+    float age=0;
+    live::advance_heat(b,pieces(),age,elapsed);
+    CHECK(b.exploded);
+    CHECK(age==2.f);
+}
+
 TEST_CASE("live world keeps sub-millimetre deformation and advances a fire", "[car_damage][live]") {
     State a,b;
     a.reset(make());

@@ -14,13 +14,14 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
-- 2026-12-22. [The service station](systems/places.md#the-service-station-on-the-coast-highway-2026-11-24) covers the forecourt kit, its printed sheet and finishes.
-- 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
-- 2026-12-22. [Breaking waves at the beach](systems/water-and-vegetation.md#breaking-waves-at-the-beach) covers the scalloped swash, lit white water and spray that rides in with each breaker.
 - 2026-12-22. [Roadside billboards](systems/places.md#roadside-billboards) covers double-sided artwork, foundations and streamed fittings for the three café advertisements.
 
 - 2026-12-22. [Fuel station markings](systems/places.md#fuel-station-markings) describes projected paint on the coast forecourt, sloping approach and Bruna pump lanes.
 
+
+- 2026-12-22. [The service station](systems/places.md#the-service-station-on-the-coast-highway-2026-11-24) covers the forecourt kit, its printed sheet and finishes.
+- 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
+- 2026-12-22. [Breaking waves at the beach](systems/water-and-vegetation.md#breaking-waves-at-the-beach) covers the scalloped swash, lit white water and spray that rides in with each breaker.
 - 2026-12-22. [Road and paving debris](systems/terrain.md#road-and-paving-debris) covers tyre fragments, gravel, litter, seasonal leaves and ground contact across the road network.
 
 - 2026-12-22. [Service station traffic](systems/traffic-and-navigation.md#service-station-traffic) covers drivers passing occupied spaces and the retirement of the station aisle as a commuter garage.
@@ -32,6 +33,22 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Bruna Fishing Club](systems/places.md#bruna-fishing-club) adds a walk-through clubhouse and a piled fishing pier to the south shore of Lake Bruna.
 
 - 2026-12-22. [Lake Bruna](systems/terrain.md#lake-bruna) covers the raised freshwater basin, pumice beach and streamed wetland plants.
+
+- 2026-12-22. [Save retries and editor settings](systems/interface-and-editor.md#save-retries-and-editor-settings) covers write failures, numeric precision and terrain controls. The review also covers [parked vehicle damage](systems/traffic-and-navigation.md#parked-vehicle-damage), [conversation partners](systems/traffic-and-navigation.md#social-choices) and [brake release in the air](systems/vehicles.md#steering-under-braking).
+
+- 2026-12-22. [Road car colours](systems/vehicles.md#road-car-colours) covers the 48 base colours, finish selection and how a repaint keeps the original vehicle key.
+
+- 2026-12-22. [Steering under braking](systems/vehicles.md#steering-under-braking) covers wheel speed feedback, rear tyre grip and the emergency swerve tests.
+
+- 2026-12-22. [Social choices](systems/traffic-and-navigation.md#social-choices) covers personal greetings, how residents choose groups and who opens a conversation.
+
+- 2026-12-22. [Gestures around town](systems/animation.md#gestures-around-town) covers waiting, browsing, looking out from a railing, serving customers, desk breaks and explaining something to a companion.
+
+- 2026-12-22. [Audio mixer cost](systems/performance.md#audio-mixer-cost) covers stereo processing, reverb routing, limiter checks and how to measure the audio callback.
+
+- 2026-12-22. [Packed texture uploads](systems/performance.md#packed-texture-uploads) covers direct reads into Vulkan staging memory and how to measure the copies saved at startup.
+
+- 2026-12-22. [Recording under load](systems/rendering.md#recording-under-load) covers sound timing, frame order and slow saves on exit. [Build logs](systems/build-and-release.md#build-logs) explains where to find compiler diagnostics.
 
 - 2026-12-22. [Mountain rock transitions](systems/terrain.md#mountain-rock-transitions) covers screen-space mesh blending, prefetch and distant ground colour.
 

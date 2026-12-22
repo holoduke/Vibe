@@ -104,6 +104,7 @@ public:
     void     music_stop(uint32_t h, float fade_s);                       // fades out, then frees itself
     float    music_time(uint32_t h) const;                               // seconds played (-1: none)
     static uint64_t played_frames();                                     // the device's frames played since the start (VIBE_AUDIO_RECORD: where in the file)
+    void finish_recording();    // Shutdown only. Stops the device if recording and finalizes the WAV before fast exit.
 
     // Pre-load a clip and bind it to an enum slot. Subsequent trigger
     // calls reference the ClipID directly (no string lookup). File

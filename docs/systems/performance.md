@@ -2,6 +2,37 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Audio mixer cost
+
+`VIBE_LOG_AUDIO_COST=1` logs mixer time and the number of blocks every
+300 frames. The first interval includes loading. Compare subsequent
+intervals with similar voice counts. Use the same recording settings for
+both runs.
+
+With `VIBE_AUDIO_RECORD=<file.wav>` the callback copies the limited mix
+to a bounded queue. A writer drains it to a float WAV, preserving gaps
+with silence if the disk falls behind. Shutdown waits for the last block
+and writes the final length before fast exit. The WAV writer and F6
+recorder use separate instances of `engine/audio_queue.h`. Normal play
+allocates no WAV queue and starts no WAV thread.
+
+The spatial mixer in `engine/sound_dsp.h` writes stereo samples directly
+to the output while accumulating the meter. An ear can skip interpolation
+when its current and requested delays are both zero. Both filters and the
+delay history keep running when the sound moves across the listener.
+Tracked voices that never send to the room use a single output bus.
+Once the limiter gain has settled it can apply that gain to complete
+frames below its threshold. During release it keeps processing every
+channel of every frame.
+
+On 22 December 2026 a single moving voice on one side with reverb took
+1.82 to 1.85 microseconds per 480-frame stereo block, previously 2.36 to
+2.39. These are medians of seven runs of 4,500 blocks per side at 48 kHz.
+The comparison used identical input and controls. The measured samples
+matched, including when both ears needed interpolation during a pan.
+The `sound` tests compare stereo output with the multichannel path and
+exercise the limiter across changes in block length and sample rate.
+
 ## Texture quality and streaming
 
 On 22 December 2026 the mesh shaders began varying colour and roughness in
@@ -38,6 +69,32 @@ these four views. Streamer reads through the highway view fell from 301 to
 after the fade adjustment confirmed that all three atlases reached mip zero.
 The `texstream` and `texformat` tests cover material requests, chained uploads
 and texture formats.
+
+### Packed texture uploads
+
+Startup and streaming use the same upload code in `engine/texture.cpp`.
+A synchronous packed file or runtime cache hit goes straight into a mapped
+Vulkan staging buffer. Each mip offset is computed once. The uploader flushes
+the allocation before submission and retains it until its fence signals.
+This keeps the existing texture formats, mip selection and sampling quality.
+
+The CPU decoder still owns the bytes for jobs that start before the device
+is ready. A cache entry being copied next to its source can also use those
+bytes for both the upload and the file write. Paged release files decode
+and check one page at a time in ordinary RAM before writing to staging.
+
+With `VIBE_LOG_TEX_MEM=1`, the batch log reports how many packed files went
+directly into staging, the total payload and the largest single payload.
+The total measures copies avoided over the batch. Peak RAM usage also depends
+on concurrent decodes and when the GPU releases staging buffers. Streamed
+texture residency is reported separately by `[tex-stream]`.
+
+In a 3440 × 1368 West Court run on 22 December 2026, 139 direct loads
+avoided 947.72 MiB of intermediate copies. The largest was 128 MiB.
+All 168 upload log entries up to the batch flush matched the previous
+build by label, dimensions and reported format and mip count. Both runs
+reported 925 MiB resident at the first view. For direct uploads the
+per-texture timer now includes reading the payload from disk.
 
 ## Graphics presets and frame pacing, 20 December 2026
 

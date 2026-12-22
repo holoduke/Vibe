@@ -130,11 +130,12 @@ void VulkanEngine::live_read() {
             SavedCar c;
             c.fields(in);
             live::check(c.id>=0 && c.id<65536);
+            c.parked_at=-live::take_parked_time(c.damage);
             w.pool[c.id]=std::move(c);
         }
         in.end();
         w.away=live::elapsed(w.saved.stamp,live::now(),rt_.day_night_enabled,rt_.day_length_minutes);
-        for (auto& [id,entry]:w.pool) entry.parked_at=-w.away.seconds;
+        for (auto& [id,entry]:w.pool) entry.parked_at-=w.away.seconds;
         if (w.away.minutes>0) {
             rt_.time_of_day=live::hours(rt_.time_of_day,w.away.minutes);
             if (rt_.moon_phases) rt_.moon_phase=float(std::fmod(rt_.moon_phase+w.away.minutes/(1440.*8.),1.));
@@ -164,14 +165,19 @@ bool VulkanEngine::live_finish_save(bool wait) const {
     if (!live_) return true;
     using Result=live::CheckpointWriter::Result;
     const auto result=live_->writer.finish(wait);
-    if (result==Result::Failed) log::warnf("[live] autosave failed, previous snapshot retained");
+    if (result==Result::Failed) {
+        autosave_.failed();
+        log::warnf("[live] autosave failed, previous snapshot retained");
+    }
     return result!=Result::Busy;
 }
 
 bool VulkanEngine::live_save(bool autosave) const {
     if (!live_ || !npc_ || npc_->replica() || (net_ && net_->role()==net::Role::Client) ||
         !globe::current().home || !live_->traffic) return true;
-    if (live_->protect) return false;
+    // Saving is deliberately disabled for an unreadable world. Report this to
+    // a manual save, but keep the normal settings cadence during play.
+    if (live_->protect) return autosave;
     const char* section="traffic";
     try {
         live::Snapshot s;
@@ -213,10 +219,15 @@ bool VulkanEngine::live_save(bool autosave) const {
             const auto& v=npc_views_[p.agent];
             auto damage=get_damage(p.car);
             if (damage.empty() || v.hidden) { pool.erase(p.agent); continue; }
-            pool[p.agent]={p.agent,game::Resume::key(p.car->dir),v.pos,v.yaw,v.look,std::move(damage)};
+            pool[p.agent]={p.agent,game::Resume::key(p.car->dir),v.pos,v.yaw,v.look,std::move(damage),live_->played};
         }
         cars.count(pool.size(),65536);
-        for (auto& [id,c]:pool) c.fields(cars);
+        for (auto& [id,c]:pool) {
+            // Only the checkpoint copy receives the accumulated age. An
+            // active model already advanced its own damage through this frame.
+            live::save_parked_time(c.damage,live_->played-c.parked_at);
+            c.fields(cars);
+        }
         s.cars=std::move(cars.bytes);
         section="bodies";
         live::Writer bodies;

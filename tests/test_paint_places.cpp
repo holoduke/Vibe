@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/paint.h"
+#include "game/mesh_pack.h"
 
 #include <cmath>
 #include <cstdio>
@@ -93,22 +94,21 @@ TEST_CASE("Fuel station markings use surface paint at every model level", "[pain
         CHECK(chargers==2);
         CHECK(edges==2);
     }
-    for (const char* model:{"gasstation.mesh","gasstation.2.mesh","service_station_far.mesh"}) {
+    // The Blender exporter splits a mesh only when it reaches the size limit.
+    // Read every part of each level through the same loader as the game.
+    for (const char* model:{"gasstation.mesh","service_station_far.mesh"}) {
         INFO(model);
-        std::ifstream mesh(dir+model);
-        if (std::string(model)=="gasstation.2.mesh" && !mesh.good()) continue;      // (the second part exists only while the model is over 40 MB)
-        REQUIRE(mesh.good());
-        std::string line;
-        bool bayColour = false;
-        while (std::getline(mesh,line)) {
-            if (line.rfind("mesh ",0)==0) {
-                REQUIRE(line.find("g_line ")==std::string::npos);
-                bayColour = line.find("g_p_blue ")!=std::string::npos || line.find("g_p_green ")!=std::string::npos;
-            } else if (bayColour) {
-                // These materials remain on equipment, never on a raised bay.
-                float x,y,z;
-                if (std::sscanf(line.c_str(),"%f %f %f",&x,&y,&z)==3 &&
-                    x>=-3.81f && x<=1.11f && z>=17.49f && z<=27.71f)
+        REQUIRE(game::meshcook::parts_whole((dir+model).c_str()));
+        std::vector<game::meshpack::SoupGroup> groups;
+        REQUIRE(game::meshpack::read_any((dir+model).c_str(),groups));
+        REQUIRE_FALSE(groups.empty());
+        for (const auto& group:groups) {
+            REQUIRE(group.name!="g_line");
+            if (group.name!="g_p_blue" && group.name!="g_p_green") continue;
+            // These materials remain on equipment, never on a raised bay.
+            for (size_t i=0; i+7<group.v.size(); i+=8) {
+                const float x=group.v[i], y=group.v[i+1], z=group.v[i+2];
+                if (x>=-3.81f && x<=1.11f && z>=17.49f && z<=27.71f)
                     REQUIRE(std::abs(y-.09f)>.001f);
             }
         }
