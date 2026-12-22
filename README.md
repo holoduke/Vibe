@@ -2,7 +2,7 @@
 
 ![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
 
-**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/vibe/video/?play=1) · [Download for Windows](https://vibethegame.com/#play)
+**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/Vibe/video/?play=1) · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=brunafalls) · [Download for Windows](https://vibethegame.com/#play)
 
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
 Everything in this game is done via AI. 3D renderer, meshes, sounds, animations, level design. There is no asset manager, level editor or any other UI. What we have is an environment that works well with AI.
@@ -15,27 +15,116 @@ Important: This engine was written by AI for humans. No code was (and never wll 
 
 ## Trailer
 
-[![Play the Vibe trailer. A lizard watches a bus pass before a flight over the island and a rocket launch at dusk.](docs/video/teaser.webp)](https://holoduke.github.io/vibe/video/?play=1)
+[![Play the Vibe trailer. A lizard watches a bus pass before a flight over the island and a rocket launch at dusk.](docs/video/teaser.webp)](https://holoduke.github.io/Vibe/video/?play=1)
 
-**[Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/vibe/video/?play=1)** · 1:49 · 1080p60 · [Open MP4](https://holoduke.github.io/vibe/video/trailer.mp4?v=bruna)
+**[Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1)** · 1:49 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=bruna)
 
 ## Gameplay demos
 
-Choose a preview to watch the full clip with sound in 1080p60.
+**[Open the hover gallery](https://holoduke.github.io/Vibe/video/?v=brunafalls)** · Hover over a clip on desktop to preview it. Click or tap to watch with sound.
+
+The previews below loop on GitHub. Choose one to open the full clip.
+
+### Around the island
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=cars&amp;play=1">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=breakers&amp;play=1&amp;v=2e4ac25a">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cars.jpg">
-          <img src="docs/video/cars.webp" alt="Four race cars leave the grid before a dirt jump and a slide through gravel." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/breakers.jpg">
+          <img src="docs/video/breakers.webp" alt="Follow the foam along the beach, then rise over the whitecaps offshore." width="544">
         </picture><br>
-        <strong>Northbank to the dirt track</strong>
-      </a> · 0:16
+        <strong>Into the breakers</strong>
+      </a> · 0:09
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=walk&amp;play=1">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=parachute&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/parachute.jpg">
+          <img src="docs/video/parachute.webp" alt="A blue and orange parachute opens above the shoreline and banks over the sea." width="544">
+        </picture><br>
+        <strong>Canopy over the coast</strong>
+      </a> · 0:07
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=tennis&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/tennis.jpg">
+          <img src="docs/video/tennis.webp" alt="Players serve and return on the red and blue courts at West Court." width="544">
+        </picture><br>
+        <strong>Tennis at West Court</strong>
+      </a> · 0:12
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=soccer&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/soccer.jpg">
+          <img src="docs/video/soccer.webp" alt="Red and blue shirts chase the ball down the small pitch at West Court." width="544">
+        </picture><br>
+        <strong>Soccer at West Court</strong>
+      </a> · 0:09
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=longbar&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/longbar.jpg">
+          <img src="docs/video/longbar.webp" alt="From the tower exterior to the tables under the chandelier and the illuminated shelves behind the bar." width="544">
+        </picture><br>
+        <strong>A night at the Long Bar</strong>
+      </a> · 0:09
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=rollover&amp;play=1&amp;v=collision2">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/rollover.jpg?v=collision2">
+          <img src="docs/video/rollover.webp?v=collision2" alt="An off-roader hits an angled red sports car on the highway, scattering debris across the lane." width="544">
+        </picture><br>
+        <strong>Highway collision</strong>
+      </a> · 0:05
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=dirt&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/dirt.jpg">
+          <img src="docs/video/dirt.webp" alt="A yellow car scatters traffic cones before taking the ramp on the dirt circuit." width="544">
+        </picture><br>
+        <strong>Over the dirt jumps</strong>
+      </a> · 0:11
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=cascade&amp;play=1&amp;v=brunafalls">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cascade.jpg?v=brunafalls">
+          <img src="docs/video/cascade.webp?v=brunafalls" alt="Rise above the waterfall and its foaming pool as the river valley and Mount Bruna come into view." width="544">
+        </picture><br>
+        <strong>Over the falls</strong>
+      </a> · 0:08
+    </td>
+  </tr>
+</table>
+
+### People, places and water
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=bus&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/bus.jpg">
+          <img src="docs/video/bus.webp" alt="A lizard watches a bus pass before a ride along the coast in the morning sun." width="544">
+        </picture><br>
+        <strong>The early bus</strong>
+      </a> · 0:12
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=walk&amp;play=1&amp;v=2e4ac25a">
         <picture>
           <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/walk.jpg">
           <img src="docs/video/walk.webp" alt="Walk past the diner booths, through the hotel lounge and into a suite." width="544">
@@ -46,7 +135,27 @@ Choose a preview to watch the full clip with sound in 1080p60.
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=water&amp;play=1">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=tower&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/tower.jpg">
+          <img src="docs/video/tower.webp" alt="Glide through the glass entrance to Vibe Tower’s lobby, Winter Garden and chandelier at night." width="544">
+        </picture><br>
+        <strong>Vibe Tower after hours</strong>
+      </a> · 0:16
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=crossroads&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/crossroads.jpg">
+          <img src="docs/video/crossroads.webp" alt="Watch traffic cross the interchange and pass a roadside service station." width="544">
+        </picture><br>
+        <strong>Traffic from above</strong>
+      </a> · 0:12
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=water&amp;play=1&amp;v=2e4ac25a">
         <picture>
           <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/water.jpg?v=quayside">
           <img src="docs/video/water.webp?v=quayside" alt="Pass the colorful Quayside stalls and skim the water between the fishing boats at Gannet Rock." width="544">
@@ -55,7 +164,177 @@ Choose a preview to watch the full clip with sound in 1080p60.
       </a> · 0:16
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=flight&amp;play=1">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=moorings&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/moorings.jpg">
+          <img src="docs/video/moorings.webp" alt="Watch the hull, fenders and mooring lines move alongside the wooden dock." width="544">
+        </picture><br>
+        <strong>On the mooring lines</strong>
+      </a> · 0:11
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=castle&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/castle.jpg">
+          <img src="docs/video/castle.webp" alt="Trace a mountain river to the castle on the lake and fly over the seaside village." width="544">
+        </picture><br>
+        <strong>The castle lake</strong>
+      </a> · 0:13
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=ridgeline&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/ridgeline.jpg">
+          <img src="docs/video/ridgeline.webp" alt="A flight over snowy ridges gives way to a drive past flower fields and along a dirt road." width="544">
+        </picture><br>
+        <strong>From snow to wildflowers</strong>
+      </a> · 0:11
+    </td>
+  </tr>
+</table>
+
+### Driving and collisions
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=roadtrip&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/roadtrip.jpg">
+          <img src="docs/video/roadtrip.webp" alt="Follow an off-roader and a white pickup along the winding coastal roads." width="544">
+        </picture><br>
+        <strong>Coast road</strong>
+      </a> · 0:12
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=highway&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/highway.jpg">
+          <img src="docs/video/highway.webp" alt="Change from a chase camera to a wheel-level view, an overhead pass and the driver’s seat." width="544">
+        </picture><br>
+        <strong>Four views at speed</strong>
+      </a> · 0:10
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=escape&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/escape.jpg">
+          <img src="docs/video/escape.webp" alt="Sprint through a field, climb into a car outside the diner and head up the highway." width="544">
+        </picture><br>
+        <strong>On foot to full throttle</strong>
+      </a> · 0:11
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=cars&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cars.jpg">
+          <img src="docs/video/cars.webp" alt="Four race cars leave the grid before a dirt jump and a slide through gravel." width="544">
+        </picture><br>
+        <strong>Northbank to the dirt track</strong>
+      </a> · 0:16
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=windscreen&amp;play=1&amp;v=collision2">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/windscreen.jpg?v=collision2">
+          <img src="docs/video/windscreen.webp?v=collision2" alt="A pickup shunts an off-roader into the side of a yellow car on the runway." width="544">
+        </picture><br>
+        <strong>Three-car pileup</strong>
+      </a> · 0:04
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=impact&amp;play=1&amp;v=collision2">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/impact.jpg?v=collision2">
+          <img src="docs/video/impact.webp?v=collision2" alt="An off-roader gets up to speed on the runway and strikes the front of a red convertible." width="544">
+        </picture><br>
+        <strong>Head-on at the airstrip</strong>
+      </a> · 0:06
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=shatter&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/shatter.jpg">
+          <img src="docs/video/shatter.webp" alt="A first-person view of shots striking a road sign and a diner window, followed by an explosion." width="544">
+        </picture><br>
+        <strong>Breakable glass</strong>
+      </a> · 0:11
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=firelight&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/firelight.jpg">
+          <img src="docs/video/firelight.webp" alt="Flames and smoke light up the wet track around a burning race car." width="544">
+        </picture><br>
+        <strong>Fire on the circuit</strong>
+      </a> · 0:06
+    </td>
+  </tr>
+</table>
+
+### Night scenes, mountains and flight
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=afterdark&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/afterdark.jpg">
+          <img src="docs/video/afterdark.webp" alt="Drive in the rain after dark, then catch the glow of explosions and a burning car." width="544">
+        </picture><br>
+        <strong>Night drive</strong>
+      </a> · 0:09
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=rockfall&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/rockfall.jpg">
+          <img src="docs/video/rockfall.webp" alt="Loose rocks kick up small clouds of dust on the volcanic slope." width="544">
+        </picture><br>
+        <strong>Rockfall on Mount Bruna</strong>
+      </a> · 0:06
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=bruna&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/bruna.jpg">
+          <img src="docs/video/bruna.webp" alt="Fly above the volcano road, pass the cars on the rim and descend toward the glowing vent." width="544">
+        </picture><br>
+        <strong>Inside Mount Bruna</strong>
+      </a> · 0:16
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=fromorbit&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/fromorbit.jpg">
+          <img src="docs/video/fromorbit.webp" alt="Dive from space toward the island and catch an explosion over the castle." width="544">
+        </picture><br>
+        <strong>From orbit to the castle</strong>
+      </a> · 0:12
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=cockpit&amp;play=1&amp;v=2e4ac25a">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cockpit.jpg">
+          <img src="docs/video/cockpit.webp" alt="Watch the horizon turn through the cockpit glass, then follow the jet from behind." width="544">
+        </picture><br>
+        <strong>A roll above the island</strong>
+      </a> · 0:10
+    </td>
+    <td width="50%" align="center">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=flight&amp;play=1&amp;v=2e4ac25a">
         <picture>
           <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/flight.jpg">
           <img src="docs/video/flight.webp" alt="A jet takes off, banks along the coast and rolls over the island." width="544">
@@ -66,36 +345,16 @@ Choose a preview to watch the full clip with sound in 1080p60.
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=impact&amp;play=1">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=pad&amp;play=1&amp;v=2e4ac25a">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/impact.jpg">
-          <img src="docs/video/impact.webp" alt="An off-roader meets a red convertible head-on and flips above the runway." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/pad.jpg">
+          <img src="docs/video/pad.webp" alt="Look up from a field of flowers to the launch tower, then ride alongside the rocket." width="544">
         </picture><br>
-        <strong>Head-on at the airstrip</strong>
-      </a> · 0:14
+        <strong>Beside the boosters</strong>
+      </a> · 0:09
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=tower&amp;play=1">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/tower.jpg">
-          <img src="docs/video/tower.webp" alt="Glide through the glass entrance to Vibe Tower’s lobby, Winter Garden and chandelier at night." width="544">
-        </picture><br>
-        <strong>Vibe Tower after hours</strong>
-      </a> · 0:16
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=bruna&amp;play=1">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/bruna.jpg">
-          <img src="docs/video/bruna.webp" alt="Fly above the volcano road, pass the cars on the rim and descend toward the glowing vent." width="544">
-        </picture><br>
-        <strong>Inside Mount Bruna</strong>
-      </a> · 0:16
-    </td>
-    <td width="50%" align="center">
-      <a href="https://holoduke.github.io/vibe/video/?demo=launch&amp;play=1">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=launch&amp;play=1&amp;v=2e4ac25a">
         <picture>
           <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/launch.jpg">
           <img src="docs/video/launch.webp" alt="Watch the rocket ignite beside the launch tower and climb through the evening sky." width="544">

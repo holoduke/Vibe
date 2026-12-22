@@ -4345,7 +4345,7 @@ void VulkanEngine::npc_pose(float dt) {
             // Preserve the cabin and moving-seat constraints. Overflow goes
             // straight to physics instead of silently dropping a ninth body.
             if (in_car || (r.in.action_warp && !r.in.action_warp_full) ||
-                no_death_clips || a.hit_kind!=0 || a.loss.any() || a.head_damage.gone() ||      // (a limb or the head is gone: nothing left to act, game/gore.h)
+                no_death_clips || a.hit_kind!=0 || a.loss.any() || a.head_broken() ||      // (a limb or the head is gone: nothing left to act, game/gore.h)
                 npc_dying_.size()>=8) {
                 // (shot in a car that drives: the body goes on at the car's speed - npc_hit put it in dying_st)
                 // (not in one: what he moves at on his own - a warp's velocity is not the body's: npc/hit_physics.h shot_start_velocity)

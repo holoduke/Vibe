@@ -138,7 +138,107 @@ vec3 people_stump(vec3 col, vec4 A, vec3 axis, float R, vec3 p, inout vec3 N, fl
     return col;
 }
 
+// A SKULL BLOWN OPEN (game/gore.h Head::Open): C the middle of the ball that is gone, to_head from there to the head's middle, R the
+// ball's radius. No mesh is cut: where the eye's ray enters the head inside that ball it goes on to the ball's far side. If that lies in
+// the head, the inside shows there; if not, there is nothing any more and what stands behind is seen.
+vec3 people_skull(vec3 col, vec3 C, float age, vec3 to_head, float R, vec3 p, inout vec3 N, float pixel) {
+    vec3 v = p - C;
+    float r = length(v);
+    if (r > R + 0.075 || dot(p-C-to_head, p-C-to_head) > 0.045) return col;
+    float keep = 1.0-smoothstep(0.004,0.014,pixel);
+    float jag  = 2.0*ap_noise(p*46.0+11.0)-1.0, jag2 = (2.0*ap_noise(p*150.0+3.0)-1.0)*keep;
+    float dry = smoothstep(30.0,170.0,age);
+    vec3 blood = mix(vec3(0.150,0.006,0.005),vec3(0.048,0.011,0.006),dry);
+    float edge = R + 0.010*jag + 0.004*jag2;
+    if (r > edge) {
+        // the torn rim, and what ran and sprayed over the hair and the face around it
+        float d = r-edge;
+        float film = 1.0-smoothstep(0.004,0.030+0.030*max(jag,0.0)+0.012*smoothstep(0.0,10.0,age),d+0.008*jag2);
+        float fleck = smoothstep(0.62,0.80,ap_noise(p*310.0))*(1.0-smoothstep(0.02,0.075,d))*keep;
+        float wet = max(0.92*film,0.85*fleck);
+        col = mix(col,blood*(0.85+0.35*jag2),wet);
+        g_people_rough = mix(g_people_rough,mix(0.25,0.7,dry),wet);
+        if (film > 0.6) g_people_mat = kPeoplePlain;
+        float lip = 1.0-smoothstep(0.0,0.005+0.5*pixel,d);
+        col = mix(col,vec3(0.27,0.045,0.032)*(1.0+0.4*jag2),0.8*lip);
+        return col;
+    }
+    vec3 look = transpose(mat3(pc.model))*(vWorldPos-scene.camera_pos.xyz);
+    look *= inversesqrt(max(dot(look,look),1e-12));
+    float hb = dot(v,look);
+    float t = -hb+sqrt(max(hb*hb-(r*r-edge*edge),0.0));
+    vec3 e = v+look*t;                       // (on the ball's far side)
+    vec3 h = e-to_head;
+    float s = length(h)/0.098;
+    if (s > 1.0) discard;
+    vec3 q = p+look*t;
+    float f1 = 2.0*ap_noise(q*85.0)-1.0, f2 = (2.0*ap_noise(q*230.0+9.0)-1.0)*keep, f3 = (2.0*ap_noise(q*620.0+2.0)-1.0)*(1.0-smoothstep(0.0008,0.003,pixel));
+    // the brain's folds: winding ridges with blood standing between them
+    float fold = 1.0-abs(2.0*ap_noise(q*135.0+0.55*vec3(f1,-f1,f1))-1.0);
+    float groove = smoothstep(0.62,0.95,fold);
+    vec3 inner = mix(vec3(0.36,0.150,0.125),blood*0.75,clamp(0.40+0.45*f1+0.55*groove,0.0,1.0))*(1.0+0.22*f2+0.2*f3);
+    // the skull's edge, a pale broken ring; the scalp over it
+    float ss = s+0.035*f1+0.018*f2;
+    float aa = clamp(pixel/0.05,0.01,0.12);
+    float bone = smoothstep(0.80-aa,0.80+aa,ss)*(1.0-smoothstep(0.895-aa,0.895+aa,ss));
+    vec3 bc = mix(vec3(0.62,0.52,0.40),blood*1.6,clamp(0.30+0.5*f1,0.0,0.85))*(1.0+0.18*f3);
+    vec3 scalp = mix(vec3(0.24,0.030,0.024),vec3(0.42,0.20,0.10),0.35*smoothstep(0.1,0.7,f2));
+    col = mix(inner,scalp,smoothstep(0.895-aa,0.895+aa,ss));
+    col = mix(col,bc,bone);
+    col *= mix(1.0,0.55,smoothstep(0.03,0.13,t))*(1.0-0.42*dry);       // (deeper is darker)
+    N = normalize(mat3(pc.model)*(-e/edge + 0.35*f1*vec3(0.6,0.2,-0.7) + 0.5*(fold-0.5)*vec3(-0.3,0.7,0.5) + 0.3*f2));
+    g_people_rough = mix(bone > 0.5 ? 0.42 : 0.21,0.72,dry);
+    g_people_spec = 0.62*(1.0-dry);
+    g_people_mat = kPeoplePlain;
+    return col;
+}
+
+// BLOOD THAT RUNS (2026-12-22): from a wound down over skin or cloth, three threads of their own length, the first seconds fast. `v` from
+// the wound, `down` the way it runs (player_body.cpp), `n` the surface's normal, both in the body's space. Returns how much of it is here.
+float people_runs(vec3 v, vec3 down, vec3 n, float core, float age, float seed, bool cloth, float pixel) {
+    vec3 t = down-n*dot(down,n);
+    float tl = length(t);
+    if (tl < 0.25) return 0.0;
+    t /= tl;
+    float s = dot(v,t), lat = dot(v,cross(n,t));
+    if (s < -0.01 || s > 0.42 || abs(lat) > 0.05) return 0.0;
+    float grow = (1.0-exp(-age*(cloth ? 0.32 : 0.46)))*tl;
+    float got = 0.0;
+    for (int i=0;i<3;++i) {
+        vec3 h = fract(sin(vec3(seed+float(i)*17.3)*vec3(12.9898,78.233,37.719))*43758.5453);
+        float L = (0.07+(i==0 ? 0.30 : 0.19)*h.x)*grow*(cloth ? 0.95 : 1.0);
+        float mid = (h.y-0.5)*1.7*core + 0.007*sin(s*(24.0+30.0*h.z)+h.x*6.28)*smoothstep(0.0,0.08,s) + 0.004*(2.0*ap_noise(vec3(s*70.0,h.x*9.0,h.y*9.0))-1.0);
+        float w = (cloth ? 0.0085 : 0.0034)*(0.75+0.7*h.z)*(1.0-0.45*smoothstep(0.0,L,s));
+        w += (cloth ? 0.0012 : 0.0016)*smoothstep(0.018,0.002,abs(s-L+0.006));          // (the drop at its end)
+        float aa = max(0.6*pixel,cloth ? 0.0024 : 0.0006);
+        got = max(got,(1.0-smoothstep(w-aa,w+aa,abs(lat-mid)))*(1.0-smoothstep(L-0.004,L+0.002,s))*min(1.0,w/max(0.5*pixel,1e-5)));
+    }
+    return got;
+}
+
+// THE RIB CAGE under a torn chest: `r` a place in the rest pose. x: how much rib is there (0 between two), y: the rib's rounded height,
+// z: which way its side looks (-1 .. 1, along the body's up). Twelve pairs, 27 mm apart, falling towards the front.
+vec3 people_rib(vec3 r, float pixel) {
+    float u = (r.y+0.30*abs(r.x)+0.22*r.z)/0.027 + 0.34*(2.0*ap_noise(r*vec3(26,11,26))-1.0);
+    float f = fract(u)-0.5;
+    float aa = clamp(pixel/0.027,0.02,0.4);
+    float on = 1.0-smoothstep(0.20-aa,0.20+aa,abs(f));
+    return vec3(on, sqrt(max(1.0-f*f/0.0441,0.0)), clamp(f/0.21,-1.0,1.0));
+}
+
 vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
+    // (from a step along the surface in the body's space to one in the rest pose)
+    vec3 px = dFdx(p), py = dFdy(p), rx = dFdx(g_people_rest), ry = dFdy(g_people_rest);
+    float gxx = dot(px,px), gxy = dot(px,py), gyy = dot(py,py), gdet = gxx*gyy-gxy*gxy;
+    gdet = 1.0/max(gdet,1e-22);
+    bool trunk = abs(g_people_rest.x) < 0.19;
+    float chest = trunk ? smoothstep(1.12,1.16,g_people_rest.y)*(1.0-smoothstep(1.41,1.45,g_people_rest.y)) : 0.0;
+    float belly = trunk ? smoothstep(0.90,0.93,g_people_rest.y)*(1.0-smoothstep(1.11,1.14,g_people_rest.y)) : 0.0;
+    vec3 bodyup = px*((rx.y*gyy-ry.y*gxy)*gdet)+py*((ry.y*gxx-rx.y*gxy)*gdet);      // (the rest pose's up, along the surface)
+    bodyup *= inversesqrt(max(dot(bodyup,bodyup),1e-10));
+    vec3 facet = cross(px,py);                                    // (the mesh's own normal, towards the eye: the skin's fine relief would break up what runs over it)
+    facet *= inversesqrt(max(dot(facet,facet),1e-24));
+    if (dot(facet,transpose(mat3(pc.model))*N) < 0.0) facet = -facet;
     // Extra channels on a fallen body follow the last hair/cloth bone.
     int count = vTexParams.w < -0.1 ? 9 : 3;
     for (int i = 0; i < count; ++i) {
@@ -146,13 +246,44 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
         vec4 A = people_rows[row];
         if (A.w < 0.0) continue;
         vec4 B = people_rows[row + 1];
+        // (over the age, in steps of 1024 s: the way its blood runs, 5 + 5 bits of an octahedral direction)
+        float code = floor(A.w/1024.0);
+        A.w -= 1024.0*code;
+        vec2 oct = vec2(mod(code,32.0),floor(code/32.0))/31.0*2.0-1.0;
+        vec3 down = vec3(oct,1.0-abs(oct.x)-abs(oct.y));
+        if (down.z < 0.0) down.xy = (1.0-abs(down.yx))*vec2(down.x < 0.0 ? -1.0 : 1.0,down.y < 0.0 ? -1.0 : 1.0);
+        down = normalize(down);
         vec3 axis = B.xyz * inversesqrt(max(dot(B.xyz,B.xyz),1e-8));
+        if (B.w >= 20.0) {
+            float R = (B.w-20.0)*0.1;
+            vec3 from = p-A.xyz;
+            vec3 n = facet;
+            // (threads down the face from the rim: measured from the rim's lowest place)
+            if (length(from) > R && length(from-B.xyz) < 0.19) {
+                float run = people_runs(from-normalize(B.xyz+0.4*R*down)*R*0.9,down,n,0.030,A.w,float(i)+3.0,false,pixel);
+                col = mix(col,vec3(0.120,0.005,0.004),0.88*run);
+                g_people_rough = mix(g_people_rough,0.24,run);
+            }
+            col = people_skull(col,A.xyz,A.w,B.xyz,R,p,N,pixel);
+            continue;
+        }
         if (B.w >= 10.0) { col = people_stump(col, A, axis, (B.w-10.0)*0.1, p, N, pixel); continue; }
         vec3 v = p - A.xyz;
         float along = dot(v,axis);
         vec3 radial = v - axis*along;
         float r2 = dot(radial,radial);
-        if (abs(along) >= 0.21 || r2 >= 0.0144) continue;
+        if (abs(along) >= 0.24 || r2 >= 0.18) continue;
+        if (A.w > 0.25 && (g_people_mat == 4 || g_people_mat == 11)) {
+            bool on_cloth = g_people_mat == 11;
+            vec3 n = facet;
+            float heavy = B.w > 4.0 ? 1.0 : smoothstep(0.8,1.8,B.w);
+            float run = people_runs(radial,down,n,B.w > 4.0 ? 0.016 : 0.008,A.w*(0.35+0.65*heavy),floor(B.w*20.0)+float(i)*5.0+(along > 0.0 ? 0.0 : 40.0),on_cloth,pixel);
+            float old = smoothstep(24.0,145.0,A.w);
+            vec3 ink = mix(vec3(0.135,0.005,0.005),vec3(0.048,0.011,0.006),old);
+            col = mix(col,on_cloth ? mix(ink,col*vec3(0.55,0.16,0.14),0.30) : ink,run*(on_cloth ? 0.85 : 0.92));
+            g_people_rough = mix(g_people_rough,mix(on_cloth ? 0.45 : 0.24,0.7,old),run);
+        }
+        if (abs(along) >= 0.21 || r2 >= 0.0196) continue;
 
         // A torn channel is only written for hits after death.
         float tear = clamp(B.w-4.0,0.0,5.0);
@@ -165,7 +296,7 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
         float core = size*mix(0.005,0.0085,exitSide);
         if (tear > 0.0) core = (0.008 + 0.008*tear)*mix(1.0,1.35,exitSide);
         float spread = smoothstep(0.0,cloth ? 25.0 : 7.0,A.w);
-        float stain = core + size*(cloth ? 0.017+0.026*spread : 0.010+0.006*spread);
+        float stain = core + size*(cloth ? 0.019+0.044*spread : 0.010+0.006*spread);
         float r = sqrt(r2);
         float aa = clamp(0.55*pixel,0.0003,0.008);
         if (coverage <= 0.0 || r > 1.5*stain + aa) continue;
@@ -177,10 +308,10 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
         float fine = (2.0*ap_noise(skew*616.0)-1.0)*(1.0-smoothstep(0.0007,0.0025,pixel));
         float shape = (2.0*ap_noise(q*122.0+0.26*fine)-1.0)*(1.0-smoothstep(0.003,0.010,pixel));
         float edge = r*(1.0 + 0.21*shape + 0.24*fine);
+        float ragged = tear > 0.0 ? 2.0*ap_noise(q*58.0 + 0.19*shape)-1.0 : 0.0;
         if (tear > 0.0) {
             // Use the same irregular boundary for the opening, its exposed
             // rim and loose fibres. Retain a dark core at subpixel sizes.
-            float ragged = 2.0*ap_noise(q*58.0 + 0.19*shape)-1.0;
             edge *= 1.0 + 0.24*ragged;
             if (edge < 0.74*core-aa && coverage > 0.42) {
                 // A HOLE, not a mark: from here the eye looks down the bullet's channel. Where its ray meets the channel's
@@ -194,16 +325,53 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
                 float a2 = max(dot(lr,lr),1e-6), hb = dot(radial,lr);
                 float t = (-hb+sqrt(max(hb*hb-a2*(r2-rc*rc),0.0)))/a2;
                 float al = along + t*la;
-                if (T < 0.9 && al*sign(la) > T) discard;
+                if (T < 0.9 && al*sign(la) > T) {
+                    // (torn flesh hangs in it: only the middle is open)
+                    float far = max((T*sign(la)-along)/(abs(la) > 1e-3 ? la : 1e-3),0.0);
+                    if (length(radial+lr*far) < rc*(0.40+0.05*tear+0.22*ragged)) discard;
+                    t = min(t,far); al = along+t*la;
+                }
                 vec3 wall = radial + lr*t;
                 vec3 wq = wall*120.0 + axis*al*95.0;
                 float fib = 2.0*ap_noise(wq)-1.0, strand = 2.0*ap_noise(wq*3.1+5.0)-1.0;
                 float lit = exp(-t*la*la*26.0)*exp(-t*9.0);
                 float old = smoothstep(24.0,145.0,A.w);
                 vec3 meat = mix(vec3(0.24,0.020,0.016),vec3(0.40,0.19,0.09),0.35*smoothstep(0.35,0.8,fib)*lit);
-                col = meat*(1.0+0.4*fib+0.35*strand)*(0.06+0.94*lit)*(1.0-0.45*old);
-                N = normalize(mat3(pc.model)*(-wall/rc + 0.45*fib*axis + 0.3*strand*cross(axis,wall/rc)) + 1e-5);
-                g_people_rough = mix(0.24,0.7,old);
+                vec3 face = -wall/rc + 0.45*fib*axis + 0.3*strand*cross(axis,wall/rc);
+                vec3 gone = mix(vec3(0.155,0.006,0.005),vec3(0.050,0.011,0.006),old);
+                if (belly > 0.0) {
+                    // (the gut: wet coils that fill the channel's wall)
+                    float coil = abs(2.0*ap_noise(wq*0.62+0.3*fib)-1.0), round_ = smoothstep(0.0,0.42,coil);
+                    vec3 gut = mix(gone*0.6,vec3(0.42,0.17,0.135),round_)*(1.0+0.15*strand);
+                    col = mix(col,mix(gut,gone,0.35*smoothstep(0.0,0.6,fib))*(0.08+0.92*lit)*(1.0-0.45*old),0.85*belly);
+                    face += (coil-0.3)*0.8*axis;
+                }
+                float mark = 0.0;
+                vec3 bone = vec3(0.62,0.53,0.40)*(1.0+0.16*strand);
+                if (chest > 0.0) {
+                    // (a rib that crosses the opening a little under the skin, shot through: its broken ends stand in from both sides)
+                    float under = 0.010/max(abs(la),0.25);
+                    if (t > under) {
+                        vec3 o = look*under;
+                        float a = dot(o,px), b = dot(o,py);
+                        vec3 rib = people_rib(g_people_rest+rx*((a*gyy-b*gxy)*gdet)+ry*((b*gxx-a*gxy)*gdet),pixel);
+                        float gap = length(radial+lr*under)/rc + 0.30*fib;
+                        mark = chest*rib.x*smoothstep(0.42,0.52,gap);
+                        face = mix(face,axis*sign(along)*rib.y+bodyup*rib.z,mark);
+                        lit = mix(lit,0.85,mark);
+                        bone = mix(bone,vec3(0.24,0.030,0.022),1.0-smoothstep(0.50,0.64,gap));      // (the marrow at the break)
+                    }
+                } else if (!trunk || g_people_rest.y < 0.86) {
+                    // (a limb's bone, broken: the two ends in the channel's wall, up and down the limb)
+                    float end = abs(dot(wall/rc,bodyup)), dd = length(vec2(al/0.0125,sqrt(max(1.0-end*end,0.0))*rc/0.0125))+0.22*fib;
+                    mark = 1.0-smoothstep(0.92,1.08,dd);
+                    bone = mix(bone,vec3(0.24,0.030,0.022),1.0-smoothstep(0.42,0.56,dd));
+                    lit = max(lit,0.45*mark);
+                }
+                bone = mix(bone,gone*1.8,clamp(0.28+0.45*fib,0.0,0.8));
+                col = mix(col,bone*(0.10+0.90*lit)*(1.0-0.40*old),mark);
+                N = normalize(mat3(pc.model)*face + 1e-5);
+                g_people_rough = mix(mix(0.24,0.42,mark),0.7,old);
                 g_people_spec = 0.6*lit*(1.0-old);
                 g_people_mat = kPeoplePlain;
                 continue;
@@ -236,6 +404,34 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
             col = mix(col,layer,torn);
             g_people_rough = mix(g_people_rough,mix(0.31,0.7,dry),torn);
             if (torn>0.5) g_people_mat = kPeoplePlain;
+            // A RIFLE'S WOUND IN THE CHEST takes the skin off round the hole: ribs, and the torn muscle between them
+            float bare = chest*smoothstep(1.6,2.2,tear);
+            if (bare > 0.0) {
+                float wide = core*mix(1.75,2.15,exitSide)*mix(0.6,1.0,bare);
+                float open = coverage*(1.0-smoothstep(wide-aa-0.0008,wide+aa+0.0008,edge*(1.0+0.16*ragged)));
+                if (open > 0.0) {
+                    vec3 rib = people_rib(q,pixel);
+                    // (shreds of muscle still lie over them, more towards the skin that is left)
+                    float shred = ap_noise(q*vec3(64,104,64)+4.0)+0.55*clamp((edge-core)/max(wide-core,1e-4),0.0,1.0);
+                    float torn_rib = rib.x*smoothstep(0.86*core,1.02*core,edge)*(1.0-smoothstep(0.66,0.80,shred));
+                    float old = smoothstep(24.0,145.0,A.w);
+                    float grain = 2.0*ap_noise(q*vec3(90,420,90))-1.0;
+                    vec3 muscle = vec3(0.225,0.022,0.018)*(1.0+0.35*grain+0.3*fine);
+                    vec3 bone = mix(vec3(0.47,0.34,0.235),vec3(0.21,0.022,0.016),clamp(0.40+0.42*shape+0.35*grain+0.30*(1.0-rib.y),0.08,0.92))*(1.0+0.12*fine);
+                    vec3 bared = mix(muscle,bone,torn_rib);
+                    bared *= mix(0.55,1.0,torn_rib+(1.0-torn_rib)*smoothstep(0.0,1.0,abs(rib.z)*0.6+0.2))*(1.0-0.45*old);
+                    // (the fat at the skin's torn edge)
+                    float rim = smoothstep(wide-0.0045,wide-0.0015,edge*(1.0+0.16*ragged));
+                    bared = mix(bared,mix(vec3(0.44,0.24,0.11),pigment,0.45+0.3*shape),0.8*rim);
+                    col = mix(col,bared,open);
+                    vec3 out_ = axis*sign(along);
+                    vec3 bn = normalize(mat3(pc.model)*(out_*(0.35+0.65*rib.y)+bodyup*rib.z*0.9*torn_rib+0.25*grain*bodyup*(1.0-torn_rib)));
+                    N = normalize(mix(N,bn,0.75*open*(1.0-smoothstep(0.004,0.012,pixel))));
+                    g_people_rough = mix(g_people_rough,mix(mix(0.23,0.40,torn_rib),0.7,old),open);
+                    g_people_spec = mix(g_people_spec,0.6,open*(1.0-old));
+                    if (open > 0.5) g_people_mat = kPeoplePlain;
+                }
+            }
         }
 
         // Bend the mapped normal towards the centre and back out over

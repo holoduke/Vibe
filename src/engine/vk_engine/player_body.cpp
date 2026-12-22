@@ -1858,7 +1858,18 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
                 const glm::vec4* r = body_palette_map_ + size_t(palette) + size_t(wd.bone) * 3;
                 const glm::vec3 c(glm::dot(glm::vec3(r[0]), wd.c) + r[0].w, glm::dot(glm::vec3(r[1]), wd.c) + r[1].w, glm::dot(glm::vec3(r[2]), wd.c) + r[2].w);
                 const glm::vec3 n(glm::dot(glm::vec3(r[0]), wd.n), glm::dot(glm::vec3(r[1]), wd.n), glm::dot(glm::vec3(r[2]), wd.n));
-                w[k * 2] = glm::vec4(c, float(std::max(now - wd.born, 0.0)));
+                // (the way its blood runs: down as the body is now, slower to follow the longer it has bled - packed over the age, people.glsl)
+                const float age = float(std::clamp(now - wd.born, 0.0, 1000.0));
+                const glm::mat3 R(glm::vec3(r[0].x, r[1].x, r[2].x), glm::vec3(r[0].y, r[1].y, r[2].y), glm::vec3(r[0].z, r[1].z, r[2].z));
+                const glm::vec3 fall = glm::transpose(R) * (glm::transpose(glm::mat3(mp_->draw->model)) * glm::vec3(0.0f, -1.0f, 0.0f));
+                const float follow = wd.run_age > 0.0f ? std::clamp((age - wd.run_age) * 1.6f / (1.0f + age), 0.0f, 1.0f) : 1.0f;
+                wd.run = glm::mix(wd.run, fall, follow); wd.run_age = std::max(age, 1e-3f);
+                glm::vec3 t = R * wd.run;
+                t /= std::max(std::abs(t.x) + std::abs(t.y) + std::abs(t.z), 1e-5f);
+                glm::vec2 o(t.x, t.y);
+                if (t.z < 0.0f) o = (1.0f - glm::abs(glm::vec2(t.y, t.x))) * glm::vec2(t.x < 0.0f ? -1.0f : 1.0f, t.y < 0.0f ? -1.0f : 1.0f);
+                const glm::vec2 u = glm::floor(glm::clamp(o * 0.5f + 0.5f, 0.0f, 1.0f) * 31.0f + 0.5f);
+                w[k * 2] = glm::vec4(c, (u.x + 32.0f * u.y) * 1024.0f + age);
                 w[k * 2 + 1] = glm::vec4(n, wd.size);
             }
         }
@@ -2494,7 +2505,7 @@ bool VulkanEngine::avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const 
 
 // Store the centre line in the struck bone's rest frame. This keeps the entry
 // and exit on that limb when it crosses the torso or the body falls.
-void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site, bool down) {
+void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site, bool down, bool open) {
     const size_t nb = std::min<size_t>(body_bones_.size(), kSkinBones);
     if (!nb || a.pose_rows.size() < nb * 3 || !(glm::dot(dir,dir)>1e-8f)) return;
     glm::mat4 bm = a.model;
@@ -2548,6 +2559,19 @@ void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyh
             const int l = body_bone("LeftEye"), r = body_bone("RightEye");
             if (size_t(l) < nb && size_t(r) < nb)
                 centre = bodyhit::head_center(joint(size_t(l)),joint(size_t(r)),R_of(size_t(anchor))[2]);
+            if (open) {
+                // A SKULL BLOWN OPEN (game/gore.h Head::Open): what is gone is a ball round where the bullet left, high on the head
+                const glm::mat3 back = glm::inverse(R_of(size_t(anchor)));
+                const glm::vec3 up = glm::normalize(R_of(size_t(anchor))[1]);
+                const glm::vec3 gone = centre + glm::normalize(d - up * glm::dot(d, up) * 0.6f) * 0.062f + up * 0.052f;
+                size_t k = 0;
+                while (k + 1 < a.wounds.size() && a.wounds[k].bone >= 0) ++k;
+                MpAvatar::Wound& w = a.wounds[k];
+                w = {};
+                w.bone = anchor; w.c = back * (gone - T_of(size_t(anchor))); w.n = back * (centre - gone);
+                w.born = now_ms() * 0.001; w.size = gore::kOpen + 10.0f * gore::kOpenRadius;
+                return;
+            }
         }
         best=anchor;
         at=bodyhit::wound_center(q,d,centre,site);
@@ -2580,6 +2604,7 @@ void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyh
     MpAvatar::Wound& w = a.wounds[index];
     w.bone = best;
     w.c = local;
+    w.run = glm::vec3(0.0f); w.run_age = 0.0f;
     w.n = Rt * -d * (down ? gore::half_through(site.zone) : 1.0f);
     w.born = now_ms() * 0.001;
     w.size = !torn ? site.size(down) : down ? bodyhit::tear_size(site.heavy,previous) : std::min(bodyhit::tear_size(false,previous),6.0f);
