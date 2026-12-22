@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Gestures around town](systems/animation.md#gestures-around-town) covers waiting, browsing, looking out from a railing, serving customers, desk breaks and explaining something to a companion.
+
 - 2026-12-22. [Audio mixer cost](systems/performance.md#audio-mixer-cost) covers stereo processing, reverb routing, limiter checks and how to measure the audio callback.
 
 - 2026-12-22. [Packed texture uploads](systems/performance.md#packed-texture-uploads) covers direct reads into Vulkan staging memory and how to measure the copies saved at startup.

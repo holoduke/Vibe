@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "anim/anim_lod.h"
+#include "anim/ambient_gesture.h"
 #include "anim/inertializer.h"
 #include "anim/arm_swivel.h"
 #include "anim/shoulder_girdle.h"
@@ -1672,6 +1673,131 @@ TEST_CASE("real asset: the look goes to what is worth one, at a head's pace, and
         CHECK(over < 0.06f);
         CHECK(turned > 0.25f);                                     // it did look
     }
+}
+
+TEST_CASE("nearby people take individual turns with room between gestures", "[anim][life]") {
+    for (auto g : {Gesture::BrushOff, Gesture::Consider, Gesture::Scan, Gesture::ShoulderRoll, Gesture::Counter}) {
+        CAPTURE(int(g));
+        int starts[32]{};
+        uint32_t previous[32]{};
+        int together = 0;
+        bool repeated = false, stable = true;
+        for (int tick = 0; tick < 600; ++tick) {
+            int active = 0;
+            for (int id = 0; id < 32; ++id) {
+                const auto c = ambient::cue(g, id, tick * .1);
+                stable &= c.gesture == g && c.sequence == ambient::cue(g, id, tick * .1).sequence;
+                if (!c.sequence) continue;
+                ++active;
+                if (previous[id] == c.sequence) continue;
+                if (previous[id] && c.sequence <= previous[id]) repeated = true;
+                previous[id] = c.sequence;
+                ++starts[id];
+            }
+            together = std::max(together, active);
+        }
+        CHECK(stable);
+        CHECK_FALSE(repeated);
+        CHECK(together < 10);
+        for (int count : starts) CHECK((count >= 2 && count <= 7));
+    }
+}
+
+TEST_CASE("real asset: place gestures yield smoothly when hands become occupied", "[anim][animator][asset][life]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const ClipId stand = first_clip(set, { "st_still", "look_hips", "stand_idle" });
+    REQUIRE(stand >= 0);
+    for (auto g : {Gesture::BrushOff, Gesture::Consider, Gesture::Scan, Gesture::ShoulderRoll, Gesture::Counter, Gesture::Explain}) {
+        CAPTURE(int(g));
+        CharacterAnimator a(set);
+        auto in = somebody(6, stand, .2f);
+        in.gesture = g;
+        in.fidgets = 0.f;
+        for (int i = 0; i < 30; ++i) a.update(in);
+        CHECK(a.gesture() == Gesture::None);
+        in.gesture_seq = 1;
+        for (int i = 0; i < 86; ++i) a.update(in);
+        REQUIRE(a.gesture() == g);
+        REQUIRE(a.gesture_weight() > .95f);
+        in.fidget_arms = 0;
+        float last = a.gesture_weight();
+        for (int i = 0; i < 40; ++i) {
+            a.update(in);
+            const float next = a.gesture_weight();
+            REQUIRE(next <= last + .001f);
+            REQUIRE(last - next <= .035f);
+            last = next;
+        }
+        CHECK(a.gesture() == Gesture::None);
+        in.gesture_seq = 2;
+        a.update(in);
+        CHECK(a.gesture() == Gesture::None);
+        in.fidget_arms = 3;
+        in.velocity = glm::vec3(0.f, 0.f, -1.5f);
+        in.gesture_seq = 3;
+        a.update(in);
+        CHECK(a.gesture() == Gesture::None);
+    }
+}
+
+TEST_CASE("real asset: a shopper only raises the hand without a bag", "[anim][animator][asset][life]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const auto& rig = set.runtime->rig();
+    const auto stand = first_clip(set, { "st_still", "stand_idle", "look_hips" });
+    REQUIRE(stand >= 0);
+    for (int held : {0, 1}) {
+        CAPTURE(held);
+        auto in = somebody(7, stand, .2f);
+        in.hold_hands = uint8_t(1u << held);
+        in.hold_grip[held] = glm::vec3(held ? .34f : -.34f, .86f, -.10f);
+        in.gesture = Gesture::Consider;
+        CharacterAnimator a(set);
+        for (int i = 0; i < 145; ++i) {
+            in.gesture_seq = i >= 30 && i < 60 ? 1u : 0u;
+            a.update(in);
+        }
+        REQUIRE(a.gesture() == Gesture::Consider);
+        const auto height = [&](Role r) { return a.model()[size_t(rig[r])][3].y; };
+        const float freeY = height(held ? Role::LeftHand : Role::RightHand);
+        const float bagY = height(held ? Role::RightHand : Role::LeftHand);
+        CHECK(freeY > height(Role::Neck) - .18f);
+        CHECK(freeY > bagY + .32f);
+    }
+}
+
+TEST_CASE("real asset: a desk break moves the shoulders while the wrists stay on their supports", "[anim][animator][asset][life]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const auto& rig = set.runtime->rig();
+    const auto hips = set.runtime->skeleton().rest_pos[size_t(rig[Role::Hips])];
+    CharacterAnimationInput in;
+    in.dt = 1.f / 60.f;
+    in.held = HeldItem::None;
+    in.aiming = false;
+    in.seated = in.seat_desk = in.life_on_clip = true;
+    in.seat_back = 21.f;
+    in.seat_hand_l = hips + glm::vec3(-.265f, .215f, -.13f);
+    in.seat_hand_r = hips + glm::vec3( .265f, .215f, -.13f);
+    CharacterAnimator rolling(set), resting(set);
+    float wrist = 0.f, shoulder = 0.f;
+    for (int i = 0; i < 380; ++i) {
+        resting.update(in);
+        auto active = in;
+        active.gesture = Gesture::ShoulderRoll;
+        active.gesture_seq = i >= 30 && i < 60 ? 1u : 0u;
+        rolling.update(active);
+        const auto difference = [&](Role r) {
+            const size_t j = size_t(rig[r]);
+            return glm::length(glm::vec3(rolling.model()[j][3] - resting.model()[j][3]));
+        };
+        for (auto r : {Role::LeftHand, Role::RightHand}) wrist = std::max(wrist, difference(r));
+        for (auto r : {Role::LeftArm, Role::RightArm}) shoulder = std::max(shoulder, difference(r));
+    }
+    CHECK(shoulder > .015f);
+    CHECK(wrist < .012f);
+    CHECK(rolling.gesture() == Gesture::None);
 }
 
 TEST_CASE("real asset: a gesture and a clip over part of the body come and go without a jump, and leave the rest alone", "[anim][animator][asset][life]") {

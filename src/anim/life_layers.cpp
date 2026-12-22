@@ -394,20 +394,30 @@ void CharacterAnimator::gesture_layer(const CharacterAnimationInput& in, float d
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
     gest_look_yaw_ = gest_look_pitch_ = 0.0f;
-    const bool hands_free = held_ == HeldItem::None && in.held == HeldItem::None && (in.fidget_arms & 3u) != 0;
+    const uint8_t available = in.fidget_arms & ~in.hold_hands & 3u;
+    const bool hands_free = held_ == HeldItem::None && in.held == HeldItem::None && available != 0;
+    const auto contextual = [](Gesture g) { return g >= Gesture::BrushOff && g < Gesture::Count; };
+    const bool occupied = moving || !hands_free;
     auto start = [&](Gesture g) {
         if (g != Gesture::Shift && !hands_free) return;
+        if (contextual(g) && (occupied || !in.gesture_seq)) return;
         gest_ = g;
         gest_t_ = 0.0f;
         const float r = rnd();
         // (2026-12-01: each half a second longer - the arm goes up and comes down over a second now, see `env`)
         gest_dur_ = g == Gesture::Wave ? 2.8f + 0.9f * r : g == Gesture::CheckWrist ? 3.1f + 1.2f * r : g == Gesture::Shift ? 1.8f + 0.9f * r
                   : g == Gesture::Point ? 3.2f + 1.3f * r : g == Gesture::Talk ? 3.5f + 2.4f * r : 2.9f + 1.8f * r;
+        if (contextual(g)) {
+            const float length = g == Gesture::Scan ? 5.2f : g == Gesture::ShoulderRoll ? 4.5f :
+                                 g == Gesture::BrushOff ? 3.2f : g == Gesture::Counter ? 3.4f : 4.0f;
+            gest_dur_ = length + .65f * r;
+        }
         // (the wrist that has the watch is the left one, the hand that waves the right - if it is
         //  free; the arm that points is the one on the side the thing is)
         int side = g == Gesture::CheckWrist ? 0 : g == Gesture::Wave ? 1 : (rnd() < 0.5f ? 0 : 1);
-        if (g == Gesture::Point && std::abs(in.gesture_at.x) > 0.12f) side = in.gesture_at.x > 0.0f ? 1 : 0;
-        if (!(in.fidget_arms & (1u << side))) side = 1 - side;
+        if ((g == Gesture::Point || g == Gesture::Counter) && std::abs(in.gesture_at.x) > 0.12f)
+            side = in.gesture_at.x > 0.0f ? 1 : 0;
+        if (!(available & (1u << side))) side = 1 - side;
         gest_side_ = side;
     };
     if (in.gesture_seq != gesture_seq_) {
@@ -426,7 +436,8 @@ void CharacterAnimator::gesture_layer(const CharacterAnimationInput& in, float d
     gest_prev_w_ = 0.0f;
     if (gest_ == Gesture::None) { gest_w_ = 0.0f; return; }
     gest_t_ += dt;
-    if (!alive) gest_dur_ = std::min(gest_dur_, gest_t_ + 0.3f);            // (something came up: let go)
+    if (!alive || (contextual(gest_) && (occupied || in.gesture != gest_ || !(available & (1u << gest_side_)))))
+        gest_dur_ = std::min(gest_dur_, gest_t_ + 0.3f);            // (something came up: let go)
     // (2026-12-01, "people weirdly waving their arms when waiting": in over 0.5 s and out over 0.55 s the hand
     //  went from the hip to the head at 3.5 - 4 m/s (VIBE_LOG_NPC_ARMS) - a fling. A second each way: under 2 m/s.)
     // (2026-12-08, calm talk: the caller may ask for a slower way in and out - gesture_blend - a smaller gesture -
@@ -438,6 +449,34 @@ void CharacterAnimator::gesture_layer(const CharacterAnimationInput& in, float d
     if (gest_t_ >= gest_dur_ && gest_w_ < 1e-3f) { gest_ = Gesture::None; gest_w_ = 0.0f; return; }
     const float w = gest_w_ * (gest_ == Gesture::Shift ? 1.0f : std::clamp(in.gesture_amp, 0.0f, 1.0f)), t = gest_t_ * (gest_ == Gesture::Shift ? 1.0f : std::clamp(in.gesture_rate, 0.1f, 2.0f));
     const float sx = gest_side_ == 0 ? -1.0f : 1.0f;
+
+    // Use seconds here. An interruption shortens the fade but must never
+    // fast-forward a shoulder or a hand through the rest of its path.
+    const auto beat = [t = gest_t_](float a, float b) { return smooth01((t - a) / (b - a)); };
+    if (gest_ == Gesture::Scan) {
+        const float turn = sx * (1.f - 2.f * beat(1.3f, 3.9f));
+        rotate_in_model(rig[Role::Spine], rot_x(-.075f * w));
+        rotate_in_model(rig[Role::Spine2], glm::angleAxis(-.105f * w * turn, kY));
+        gest_look_yaw_ = .30f * w * sx * (1.f - 2.f * beat(.95f, 3.5f));
+        gest_look_pitch_ = w * (.065f - .14f * beat(2.5f, 4.f));
+        return;
+    }
+    if (gest_ == Gesture::ShoulderRoll) {
+        // Lift first, draw the shoulder blades back, then lower one side
+        // before the other. The wrists stay on their desk or chair supports.
+        const float open = beat(.45f, 1.55f) - beat(2.55f, 4.f);
+        const float tilt = sx * (1.f - 2.f * beat(1.45f, 3.45f));
+        rotate_in_model(rig[Role::Spine2], rot_x(.065f * w * open));
+        rotate_in_model(rig[Role::Neck], rot_z(.16f * w * tilt) * rot_x(-.09f * w));
+        for (int side : {-1, 1}) {
+            const float lag = side * sx > 0.f ? .24f : 0.f;
+            const float up = beat(.1f + lag, 1.1f + lag) - beat(1.3f + lag, 2.45f + lag);
+            const int joint = rig[side < 0 ? Role::LeftShoulder : Role::RightShoulder];
+            if (joint >= 0) rotate_in_model(joint, rot_z(side * .18f * up * w) *
+                glm::angleAxis(-side * .14f * open * w, kY));
+        }
+        return;
+    }
 
     if (gest_ == Gesture::Shift) {
         // One way and back the other, the back straightened on the way (on a seat: lifted a little).
@@ -463,6 +502,42 @@ void CharacterAnimator::gesture_layer(const CharacterAnimationInput& in, float d
     glm::vec3 target, pole;
     float curl = 0.5f;
     switch (gest_) {
+    case Gesture::BrushOff: {
+        // A light pass, lift away from the cloth, then a smaller second pass.
+        const float stroke = beat(.87f, 1.32f) - .8f * beat(1.34f, 1.71f) + .62f * beat(1.77f, 2.2f);
+        const float lift = beat(1.29f, 1.49f) - beat(1.49f, 1.76f);
+        target = neck + B * glm::vec3(sx * (.075f + .07f * stroke), -.18f - .14f * stroke, -.18f - .05f * lift);
+        pole = B * glm::vec3(sx * .9f, -.8f, .22f);
+        curl = .32f;
+        gest_look_pitch_ = -.37f * w;
+        gest_look_yaw_ = .10f * sx * w;
+        break;
+    }
+    case Gesture::Consider: {
+        const float adjust = beat(1.35f, 2.1f) - beat(2.65f, 3.25f);
+        target = neck + B * glm::vec3(sx * (.072f - .03f * adjust), -.077f + .01f * adjust, -.195f);
+        pole = B * glm::vec3(sx * .33f, -1.f, -.08f);
+        curl = .93f + .13f * adjust;
+        gest_look_pitch_ = -.115f * w;
+        break;
+    }
+    case Gesture::Counter: {
+        const float invite = beat(.75f, 1.55f) - beat(2.04f, 2.92f);
+        target = neck + B * glm::vec3(sx * (.16f + .105f * invite), -.325f + .045f * invite, -.28f - .135f * invite);
+        pole = B * glm::vec3(sx * .52f, -1.f, .25f);
+        curl = .44f - .26f * invite;
+        gest_look_pitch_ = -.21f * w * (beat(.35f, .92f) - beat(1.65f, 2.4f));
+        break;
+    }
+    case Gesture::Explain: {
+        const float out = beat(1.f, 2.2f) - beat(2.55f, 3.6f);
+        const float arc = beat(.9f, 1.52f) - beat(1.52f, 2.33f);
+        target = neck + B * glm::vec3(sx * (.09f + .20f * out), -.26f + .082f * arc, -.20f - .18f * out);
+        pole = B * glm::vec3(sx * .84f, -.8f, .28f);
+        curl = .58f - .37f * out;
+        gest_look_pitch_ = -.075f * w * (beat(1.35f, 1.65f) - beat(1.65f, 2.05f));
+        break;
+    }
     case Gesture::ScratchHead:
         // (the wrist beside the head: the hand goes on along the forearm, the fingers on the crown)
         target = head + B * glm::vec3(sx * 0.16f, -0.02f + 0.012f * std::sin(t * 11.0f), 0.03f + 0.010f * std::sin(t * 11.0f + 1.3f));
