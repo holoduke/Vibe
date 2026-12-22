@@ -468,6 +468,11 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
 
 vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
     if (vTexParams.w < -0.47) discard; // Headgear included in an outfit mesh.
+    // (drawn from both sides for the garments' insides alone: skin, hair cards, eyes and the older bodies from the front, as before)
+    if (!gl_FrontFacing) {
+        int side_part = int(floor(vuv.x / 4.0)) - 16;
+        if (side_part != 2 && side_part != 3 && side_part != 10 && side_part != 12) discard;
+    }
     // (a burst head, w -0.45: its mesh is pressed flat onto the neck, and the neck's end is a stump like a limb's - people_stump)
     vec3 col = people_surface_base(atlas, vuv, base, N, p);
     col = people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
@@ -899,8 +904,12 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     vec4 nm = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1, pdu2);
     if (part == 2 || part == 3 || part == 12 || part == 10 || part == 11) {     // garments: cloth (the sheen), their own normal map
         g_people_mat = part == 11 ? 1 : 11;
+        // (the INSIDE of a garment, seen under a loose hem or in a sleeve's mouth: the body closes it off, next to no light
+        //  gets there - lit as an outside it was a row of white specks along the hem against a bright room)
+        if (part != 11 && !gl_FrontFacing) c.rgb *= 0.22;
         g_people_rough = clamp(nm.b, 0.3, 0.95);
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
+        if (!gl_FrontFacing) N = -N;
         if (L3.a>1.5 && part==11)
             return training_shoe(L3.a>2.5,L2.rgb,clamp(.65+dot(c.rgb,vec3(.30,.74,.16)),.65,1.18));
         // The General's jacket and jeans have baked colours (part 10).

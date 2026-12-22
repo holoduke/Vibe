@@ -419,6 +419,27 @@ The owner's "review once more the river system: mesh details, flow, proper stone
 - **API**: `engine/river_channel.h` (no Vulkan): `world_river_channel(x, z, RiverChannel&)` (s, y, W, Dt, P, b, Dm, U, the bridge pool's weight, the level's drop) and `world_river_centre(s, &dir)`. Hooks: `VIBE_TEST_AT_RIVER=<along>,<side>,<up>,<look along>,<look side>,1` (a sixth value 1: along / across the world centre line), `VIBE_LOG_RIVER_SECTION=<s0>,<s1>,<step>` (once: each section's bend, P, W, Dt, Dm, U and the CPU ground across it every 2 m from 26 m right to 26 m left of the flow, against the water - e.g. s 760: the outer bank +0.9, the deepest line -3.1 m 10 m off the centre to the outside, the bar rising out at +22 m).
 - **Seen (one look each, 1280 x 720)**: the bend at 696 - 775 m from 25 m up (before / after: a point bar and the water narrowing in the bend; clearer, blue-green water), a riffle at ~1222 m from 1.3 m over the water (rippled water, a sandy bar on the inside), the stream from its bank with the strip forced off (the rule runs). **Cost**: terrain passes in the same views before / after: `terrain_hit` 0.07 / 0.09 ms, `w_terrain_ground` 0.93 / 0.94, `w_terrain_raymarch` 0.31 / 0.32 (bend, 25 m up); 1.13 / 0.97 ms ground at the 40 m view - within noise (other sessions shared the GPU). **NOT seen / not done**: the boulder clusters and toe lines in a close picture (both bank views landed in bank scrub); the cut-bank soil in a picture; the stream's patchy strip from close up (from 30 m up a pale line still runs along both banks - not identified); the stream's own cross-section (it is `water_course`'s and unchanged); undercut banks (a height field cannot overhang: needs meshes); imbricated (tilted) stones (scatter's stones only turn about the vertical); white stroke-like reflections on the pools seen from above (not the foam: `VIBE_RM_SKIP=25165824` shows little white there - the carried normal pattern against the sky); CPU vs GPU water depth not compared after the change (the two are the same formulas).
 
+## Small steps in the stream, chutes and wet banks (2026-12-22)
+
+- **Every step from 0.28 m has a falling sheet** (`fall_sheet.h` `min_drop`, `water_spray.cpp`, `fx_ribbon.frag` kind 14); it was
+  only the falls over 1.2 m, the low steps were a bend in the painted surface. A low step's sheet leaves the lip slower and
+  breaks up later; it is drawn within 60 m.
+- **The water draws out smooth at a lip** (`water_course.glsl` `wc_lip_calm`, CPU `water_course.cpp`): no relief in the last
+  metre before a step nor on its face; it comes back over 0.9 m past the foot. In the boil under a fall the local solver's
+  height counts for 15 % (`water_relief.glsl`): its cells stood up there as a row of dark spikes.
+- **One surface where three reaches meet** (`wc_stream_at` / `wc::at`): beside the joints of a winding stair the blend took two
+  segments, and where the second changed the surface jumped by up to 32 cm. The hit's search ended on the jump: holes to the bed,
+  torn banks, a green wedge beside a fall. Three segments are blended now, over a width that ends where a fourth begins. The bed is
+  carved from the same surface, so its cache is `channel-v2`. Test: "The surface is one piece where three reaches ... meet".
+- **Steep chutes** carry more air between their white strands and mirror less (`terrain_rm_main_water.glsl`): the mirror broke
+  up into shards on them.
+- **A chute's mirror leans with it** (2026-12-22, `terrain_rm_main_water.glsl wt_mean_n`): the Fresnel's masking took the level for the
+  mean surface, so on a steep run seen from below facets faced away from the eye: dark patches with a pale rim that looked like dry
+  bed (`VIBE_DEBUG_STREAM_EDGE=1` showed water there). Left: a wobbly band where the eye is level with a pool above a low step.
+- **The bed seen through the stream at a grazing angle** is bent less where a pixel is longer than the ripples, as at the sea.
+- **A steep wet bank, or one seen from below its waterline, does not mirror the sky** (`terrain_rm_main_gi.glsl` `sh_mir`):
+  beside a step the film's Fresnel term went to 1 and the bank turned into pale plates.
+
 ## The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01)
 
 The owner's "seaweed and more realistic elements of the sea". The reference game paints its coast (a brief read,

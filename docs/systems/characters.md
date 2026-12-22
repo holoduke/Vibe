@@ -1667,3 +1667,25 @@ window.
   going home, `VIBE_LOG_HEIGHTS=70`): every person drawn at scale 0.87 - 0.95; the lowest eyes (1.17 - 1.3 m) were people
   with their hips at 0.55 - 0.70 m (posture: dancing, bending), not small bodies. `VIBE_LOG_HEIGHTS=<metres>` now sets the
   range of that check, and its warning names the person's animation and mesh levels. Pictures `build/trshot/cast3fix_*.png`.
+
+## Holiday and evening clothes; the hotel's guests (2026-12-22)
+
+- **Five new outfits** for the existing identities (no new faces), data in `tools/character/garments/wardrobe.json`, cut from
+  `patterns/`: `evening` (a satin dress to mid calf, `evening_dress.json`), `linen_f` (wide linen trousers and a camisole),
+  `linen_m` (wide linen trousers and a shirt), `palm` (a printed camp shirt over linen shorts), `pareo` (a wrap over a bikini).
+  Celeste and Asha got a bikini.
+- **Who wears them where** is in `assets/people_mh/wear.txt`: wraps and camp shirts on the beach, all but the wrap at the bar,
+  linen and camp shirts in the street. A new context **`hotel`** (`mhp::kCtxHotel`, `kDressHotel`) dresses the guests of the
+  hotel: satin, linen, a jacket; no swimwear or sportswear.
+- **Eight guests before the hotel's doors** (`hotel_cast.h` `terrace`, placed in `npc_world.cpp`): two who have just met, three
+  off to dinner, a couple and one more waiting for a taxi.
+- **`under_in`** (`wardrobe.json`: `{"linen_shorts": 0.02}`) lays an inner garment in, in metres, where an outer one covers it
+  and up to 7 cm past its hem: wide trousers came through a moving shirt hem in a row of teeth. **`shoe_dye`** gives the
+  wearer's own shoes one leather colour (the build's slippers are bright blue and red).
+- The cloth of all of them moves: `docs/systems/animation.md` "One cloth, not ten strips".
+- **A garment's inside is drawn** (2026-12-22; `pipelines_setup.cpp` the skinned pipelines cull nothing, `people.glsl people_surface`
+  drops the back faces of all but cloth and darkens cloth's, `cube_skin.vert` counts what faces away 3 cm further off): under a loose
+  hem one saw the street through the person. The 3 cm let the cloth behind win over patches cooked inside out (pockets, plackets,
+  cuffs). Taking those patches out of the meshes was tried and tore the shirts: they lie several layers deep.
+- **The inner garment goes on 7 cm under the outer one's hem** (`make_mh_people.py clear_of_hem`), whatever is left out as covered.
+- The wardrobe atlas holds 97.5 of 100.7 M texels: the next few garments fit, a set like this one needs another row.

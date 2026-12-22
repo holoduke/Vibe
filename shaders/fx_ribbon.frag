@@ -152,7 +152,8 @@ void main() {
         float a1 = vnoise(vec3(st*2.9 - vec2(time * 5.4, a0*1.6), time*1.25));
         float grain = vnoise(vec3(st*9.2 - vec2(time*11.0, a1*2.0), time*2.4));
         float foam = a0*.50 + a1*.32 + grain*.18;
-        float coverage = smoothstep(.08,.33,foam + .48 - down*.93);
+        // (2026-12-22: open water between the boils - it was one white band)
+        float coverage = smoothstep(.16,.50,foam + .40 - down*.86);
         coverage *= smoothstep(.0,.13,down) * (1.-smoothstep(.72,1.,down));
         coverage *= smoothstep(.0,.09,min(vUv.x,1.-vUv.x));
         vec3 V = normalize(scene.camera_pos.xyz-vWorld);
@@ -171,13 +172,15 @@ void main() {
         // (off a breaking wave, tint.z 2.3: no crown but a ragged row of spouts of every height along the crest - one
         //  arch read as a white tent on the water)
         bool surf = vTint.z > 2.15;
-        if (surf) hx = (1.0 - x * x * x * x) * (0.10 + 0.62 * pow(vnoise(vec3(x * 4.6, sd, 2.0)), 1.6) + 0.42 * pow(vnoise(vec3(x * 12.0, sd + 5.0, 2.0)), 2.0));
+        hx = (1.0 - x * x * x * x) * (0.10 + 0.62 * pow(vnoise(vec3(x * 4.6, sd, 2.0)), 1.6) + 0.42 * pow(vnoise(vec3(x * 12.0, sd + 5.0, 2.0)), 2.0));
         float top = hx * smoothstep(0.0, 0.3, k) * (1.0 - 0.45 * smoothstep(0.45, 1.0, k));
         float body = 1.0 - smoothstep(top - 0.18, top + 0.02, y);
         float n = vnoise(vec3(x * 7.0, y * 6.0 - k * 3.0, sd)) * 0.6 + vnoise(vec3(x * 17.0, y * 14.0 - k * 6.0, sd + 4.0)) * 0.4;
         float keep = 0.75 - 0.55 * smoothstep(0.25, 1.0, k) - 0.25 * y / max(top, 0.05);      // (whole at the base, in drops higher and later)
-        float a = body * smoothstep(0.42, 0.62, n + keep * 0.6) * (1.0 - smoothstep(0.6, 1.0, k)) * (1.0 - smoothstep(0.7, 1.0, abs(x)));
-        if (surf) {      // (finer drops, thin at the top, and no hard foot where it leaves the foam)
+        // (2026-12-22: at a fall's foot too - its crowns were smooth arches side by side, a strip of cotton wool under
+        //  every fall. Spouts of every height now, torn to drops at their tops, the water seen between them)
+        float a;
+        {      // (finer drops, thin at the top, and no hard foot where it leaves the foam)
             float dr = vnoise(vec3(x * 34.0, y * 20.0 - k * 5.0, sd + 9.0));
             a = body * smoothstep(0.34, 0.66, 0.55 * n + 0.45 * dr + 0.30 * keep) * (1.0 - smoothstep(0.45, 1.0, k)) * (1.0 - smoothstep(0.6, 1.0, abs(x)))
               * (1.0 - 0.55 * y / max(top, 0.05)) * smoothstep(0.0, 0.10, y);
@@ -193,7 +196,7 @@ void main() {
         fxf_light(vWorld, -V, fvis, flocal);
         vec3 sun = scene.sun_color.rgb * scene.sun_color.a;
         vec3 lit = vec3(0.93, 0.96, 0.98) * (sun * (0.28 + 0.25 * max(mu, 0.0)) * fvis + scene.sky_color.rgb * 0.55 + flocal * 0.25 + 0.02);
-        a = clamp(a * 0.85 * inten, 0.0, 1.0);
+        a = clamp(a * (surf ? 0.85 : 0.70) * inten, 0.0, 1.0);
         outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
     } else if (kind == 14) {
         // A WATERFALL'S SHEET (water_spray.cpp water_fall_curtains, 2026-11-29 rebuilt): the falling water itself,
@@ -205,9 +208,10 @@ void main() {
         //    strands run down at the water's own speed and draw out as it speeds up), ropes across;
         //  - glassy green water for the first ~0.15 s over the lip, torn to white froth below; solid, ragged at
         //    its sides, rolling in over the water above the lip, sinking softly into the pool.
-        const float v0 = 2.0;
+        bool  small = vTint.z >= 4.0;                    // (a step under 1.2 m: wc::sheet, tint.z = 4 + ..)
+        float v0 = small ? 1.4 : 2.0;
         float tt = vTint.x, t = max(tt, 0.0), lat = vTint.y;      // (tt < 0 on the bend before the lip: the strands' clock, which keeps running there)
-        float ang = (vTint.z - 3.0) / 0.9 * 6.2831853;
+        float ang = (vTint.z - (small ? 4.0 : 3.0)) / 0.9 * 6.2831853;
         vec3  D = vec3(cos(ang), 0.0, sin(ang)), S = vec3(-D.z, 0.0, D.x);
         vec3  T = normalize(D * v0 + vec3(0.0, -9.81 * t, 0.0));
         vec3  N = normalize(cross(S, T));
@@ -218,7 +222,12 @@ void main() {
         float st = s1 * 0.45 + s2 * 0.29 + s3 * 0.16 + s4 * 0.10;
         N = normalize(N + S * ((s2 - 0.5) * 0.5) + T * ((s3 - 0.5) * 0.25));
         if (dot(N, V) < 0.0) N = -N;
-        float air = smoothstep(0.0, 0.14, t + (st - 0.5) * 0.10);           // (torn to air: 0 on the lip, 1 a seventh of a second down)
+        // HOW MUCH WATER GOES OVER HERE (2026-12-22): a ledge is never level. The water gathers in tongues, a metre or two wide,
+        // that stay where they are - thick and slow to break - with thin veils between them, torn to threads as they fall
+        // that let the dark ledge behind them through. It was one curtain, the same from bank to bank.
+        float flow = smoothstep(0.28, 0.68, vnoise(vec3(lat * 0.75, ang * 3.0, 21.0)) * 0.7 + vnoise(vec3(lat * 2.3, ang * 3.0, 27.0)) * 0.3
+                                          + 0.05 * sin(time * 1.3 + lat * 1.7));
+        float air = smoothstep(small ? 0.06 : 0.0, small ? 0.34 : mix(0.12, 0.30, flow), t + (st - 0.5) * 0.10);           // (torn to air: 0 on the lip, 1 a seventh of a second down)
         // (white ropes with darker, glassier water between them - torn wider apart the further it falls)
         float rope = smoothstep(0.38 - 0.08 * air, 0.62, st);
         float white = air * mix(0.35, 1.0, rope);
@@ -228,6 +237,8 @@ void main() {
         //  0.6 m before it, the streaks ahead of the rest; solid before the lip - the clear water there showed what lies under the bend)
         { float fi = smoothstep(-0.3, -0.06, vUv.y + (st - 0.5) * 0.08); a *= fi * fi; }
         a *= mix(0.9, 1.0, air);
+        // (the veils between the tongues open into threads on the way down)
+        a *= mix(1.0, smoothstep(0.30, 0.56, st), (1.0 - flow) * smoothstep(0.04, 0.35, t) * 0.75);
         {
             float zs = dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r);
             float d_scene = 0.05 / max(1.0 - zs, 1e-7), d_here = 0.05 / max(1.0 - dz_std(gl_FragCoord.z), 1e-7);

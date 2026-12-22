@@ -14,6 +14,9 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Small steps in the stream](systems/water-and-vegetation.md#small-steps-in-the-stream-chutes-and-wet-banks-2026-12-22): falling sheets on low steps, calm lips, chutes, wet banks.
+
+- 2026-12-22. [Holiday and evening clothes](systems/characters.md#holiday-and-evening-clothes-the-hotels-guests-2026-12-22): five outfits, the `hotel` dress context, the guests before its doors. Their cloth: `engine/sway.*`, [animation](systems/animation.md).
 - 2026-12-22. [Blocked zebra crossings](systems/traffic-and-navigation.md#blocked-zebra-crossings) covers bus passengers passing stopped vehicles, queue clearance and siren priority.
 - 2026-12-22. [Speedboat wakes](../tools/harbor/README.md#speedboat-wakes) covers the two steered outboards, counter-rotating propellers, hull displacement, thrust in the local water simulation and entrained air. The [hull mask](../shaders/speedboat_hull.glsl) keeps water and foam out of the cockpit using each boat's drawn pose.
 

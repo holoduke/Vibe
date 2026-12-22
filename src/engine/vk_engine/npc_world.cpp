@@ -1384,6 +1384,14 @@ void VulkanEngine::npc_tick(float dt) {
         guest(-51.5f,37.7f,1.36f,37); guest(-50.25f,37.4f,-1.79f,75);
         guest(-44.15f,28.1f,1.57f,65,true); guest(-39.65f,28.1f,-1.57f,42,true);
         guest(-39.65f,37.21f,-1.57f,71,true);
+        // Before the doors: two who have just met, three who are off to dinner, a couple and one more waiting for a taxi
+        // at the kerb (x -21.75). Clear of the luggage carts, the ropes and the way to the passenger door.
+        hotel_cast::pad(npc_views_,hotel_cast::terrace);
+        auto facing=[&](float x,float z,float tx,float tz,uint8_t look) { guest(x,z,std::atan2(tx-x,z-tz),look); };
+        facing(-24.95f,9.25f,-24.05f,9.75f,34); facing(-24.05f,9.75f,-24.95f,9.25f,69);
+        facing(-25.3f,-10.3f,-24.5f,-10.1f,39); facing(-24.25f,-9.55f,-24.8f,-10.4f,72); facing(-24.4f,-10.95f,-24.7f,-10.0f,41);
+        facing(-22.75f,13.1f,-15.f,11.4f,36); facing(-22.8f,13.95f,-15.f,12.6f,44);
+        facing(-22.7f,-14.6f,-15.f,-16.8f,67);
     }
     solstice::room.cast.update(npc_views_,dt,hotelVisible);
     party_people_views(npc_views_, dt);      // (the party centre's guests and staff: after the hotel's, whose numbers they never move)
@@ -2063,6 +2071,7 @@ void VulkanEngine::npc_pose(float dt) {
                 }
                 if (v.kind==npc::Kind::Person && npc::football::playing(v.style))
                     a.dress=kDressPitch|(v.seat&3);
+                if (v.kind==npc::Kind::Person && hotel_cast::guest(v.id)) a.dress |= kDressHotel;
                 if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
                     a.dress |= kDressGeneral;
                 if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)

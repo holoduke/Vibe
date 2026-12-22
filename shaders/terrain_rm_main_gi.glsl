@@ -617,7 +617,10 @@
             //  lighting, so it is the same for a baked pixel and one worked out)
             if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = max(g_gnd_ssdm_h * (1.0 - 0.9 * puddle), 0.006 * kGndSsdmMax);
             }
-            vec3 pn_n = normalize(mix(nor, vec3(0.0, 1.0, 0.0), max(max(pd_flat, 0.5 * wet), 0.92 * shore * smoothstep(0.55, 0.85, nor.y))));
+            // (a level film seen from below its own level shows no mirror: beside a stream's step the eye is
+            //  under the bank's wet band, the film's Fresnel went to 1 there and the bank turned into pale plates)
+            float sh_mir = mix(smoothstep(0.55, 0.90, nor.y) * smoothstep(0.0, 0.08, -rd.y), 1.0, sk_f);
+            vec3 pn_n = normalize(mix(nor, vec3(0.0, 1.0, 0.0), max(max(pd_flat, 0.5 * wet), 0.92 * shore * sh_mir * smoothstep(0.55, 0.85, nor.y))));
             pn_n = normalize(mix(pn_n, vec3(0,1,0), 0.74 * wash_film));
             if (puddle > 0.01 && pd < 60.0) {
                 vec3 rw = water_ripples(pos.xz);
@@ -640,7 +643,7 @@
                 //  its darkening is already in the albedo, above)
                 // Drained sand stays dark with a soft sheen. Only the mobile
                 // sheet of water left behind by a breaker mirrors the sky.
-                film = max(film, mix(mix(0.40, 0.21, sk_f) * shore * shore, 0.94, wash_film));
+                film = max(film, mix(mix(0.40, 0.21, sk_f) * shore * shore * mix(0.06, 1.0, sh_mir), 0.94, wash_film));
             } else {
             film = max(film, 0.40 * shore);                          // the glassy sheet on wet sand
             col *= mix(1.0, 0.70, shore * (1.0 - puddle));           // soaked sand is darker

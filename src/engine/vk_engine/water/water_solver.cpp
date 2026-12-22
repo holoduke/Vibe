@@ -448,6 +448,8 @@ float VulkanEngine::water_surface_live(float x, float z) const {
     // The sea in the solver starts at the tide level. Subtracting ws here
     // would cancel the incoming swell under the boat as the wake arrives.
     const float top = std::max(st,rt_.water_level + water_level_off(x,z));
+    // (in the boil at a step's foot it counts for little: water_relief.glsl wr_relief, the same)
+    if (st > -1e8f) fade *= 1.0f - 0.85f * glm::smoothstep(0.02f, 0.40f, wc::at(wc::stream(rt_.water_level), glm::vec2(x, z)).foot);
     return ws + std::clamp(h - top, -0.15f, 0.3f) * fade;
 }
 

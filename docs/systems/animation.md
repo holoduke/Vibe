@@ -1420,9 +1420,26 @@ stays out of the person's own legs, neck and shoulders. Tight clothes are untouc
   recook is not needed for the engine (old files work), but only recooked people sway: the men and the uniforms were
   not run (open shirts, loose shorts' hems are not a kind yet - they would come out rigid).
 
+- **One cloth, not ten strips (2026-12-22, the owner: "very realistic physics in the clothes", "make it work in a massive
+  world")**. Neighbouring chains the cook finds to be one piece (edges of the mesh cross from one to the other: `ring <chain>
+  <chain>` lines in the `.sway` file) are TIED (`sway::Tie`): their joints at the same height stay a cloth's width apart (at
+  most 4 % wider, folded to no less than 45 %) and the MIDDLE of the cloth between them is kept off the hips, thighs and
+  shins, so a knee that comes forward carries the front of the skirt. A wrap's opening has no such edges and opens. Files
+  from before have no rings; a full ring of nine or more alike chains is closed at load (`close_old_skirts`: the sundresses).
+  Test walk in 3 m/s of wind: the thigh came 2.5 cm through the middle of the cloth without the ties, 0 with them.
+  - *New in the cook*: kind `leg` (game.json / `wardrobe.json` `"sway"`): wide trousers from under the knee, four chains round
+    each shin; a skirt longer than 52 cm below the hips gets 8 chains x 4 bones instead of 10 x 3.
+  - *Far from the world's middle*: the state is kept against an ANCHOR near the person (whole multiples of 16 m, moved with the
+    state; the gusts' phase follows, so the move is not seen). At 40 km the cloth differs from the same walk at the middle by
+    2.1 cm at worst (24 cm without the anchor), all of it from the person's own place, a float with a 4 mm grain there.
+  - *Crowds*: at most `kPeopleMax` (40) simulated a frame, those already swinging first, the rest carried; at most 80 states;
+    beyond 11 m two sub-steps a frame.
+  - *Indoors*: under a place's roof (`shelters_`) the wind is half at the roof's edge and 6 % from 3 m in, eased at a door.
+  - *Cost*: `[.swaybench]` (ten skirts, now tied) 0.139 ms a frame, 13.9 us a person (9.8 before the ties).
+
 - **Not good yet**: (1) the swing is modest by design (the limit, the spring): a hem moves a few centimetres, a
-  skirt's hem up to ~20; no folds form. (2) Between two chains the cloth is a blend: a thigh can still show through a
-  skirt in a long stride or seated (the particles are kept out of the capsules, the triangles between them are not), and
+  skirt's hem up to ~20; no fine folds form. (2) (2026-12-22: the middle between two chains is now kept off the legs too, above; a quarter of the
+  way across is still a blend) and
   a hem's corner can pull to a point. (3) The rigid mode is the chains' piecewise fit of the old skinning, not the old
   skinning itself: for cloth that blended several joints it differs by millimetres to a centimetre (hair: identical).
   (4) Wide shorts' and trousers' hems, open shirts, long fringes, a high pony tail (above the head joint) are not

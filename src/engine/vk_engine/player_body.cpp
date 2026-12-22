@@ -2296,6 +2296,7 @@ static PersonLook base_people_look(uint32_t person, uint8_t dress) {
         // is AND which of that identity's outfits he wears: one row of the table by a hash of the person. A context the table has
         // no rows for is as before (the place's identities above, the outfits' weights below).
         const uint32_t ctx = sport ? (court ? mhp::kCtxTennis : mhp::kCtxGym)
+                           : dress_is_hotel(dress) && (g_mh_wear.ruled & mhp::kCtxHotel) ? mhp::kCtxHotel
                            : d == npc::Dress::Beach ? (staff ? 0u : (lk & 0x08u) ? mhp::kCtxBar : mhp::kCtxBeach)
                            : d == npc::Dress::Office ? (npc::is_shop_staff(uint8_t(lk)) ? mhp::kCtxShop : npc::is_house_staff(uint8_t(lk)) ? mhp::kCtxHouse : mhp::kCtxOffice)
                            : d == npc::Dress::Technician ? mhp::kCtxTech : d == npc::Dress::Civilian ? mhp::kCtxStreet : 0u;
@@ -2813,9 +2814,9 @@ void VulkanEngine::init_people() {
             }
         }
         if (any) {
-            int rows[9] = {};
-            for (const mhp::Wear& r : g_mh_wear.rows) for (int c = 0; c < 9; ++c) if (r.ctx == (1u << c)) ++rows[c];
-            log::infof("[castcheck] the cast: %d fault(s); dress rules: beach %d, bar %d, street %d, office %d, tech %d, shop %d, gym %d, tennis %d, house %d rows; skin atlas %d tiles", faults, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7], rows[8], tiles);
+            int rows[10] = {};
+            for (const mhp::Wear& r : g_mh_wear.rows) for (int c = 0; c < 10; ++c) if (r.ctx == (1u << c)) ++rows[c];
+            log::infof("[castcheck] the cast: %d fault(s); dress rules: beach %d, bar %d, street %d, office %d, tech %d, shop %d, gym %d, tennis %d, house %d, hotel %d rows; skin atlas %d tiles", faults, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7], rows[8], rows[9], tiles);
         }
     }
     // THE RAY-TRACED COPIES, one kind for each build (state/body_rt_kinds.h; body_rt.cpp): the build at its barest - what

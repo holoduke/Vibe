@@ -405,6 +405,9 @@ To hear a departure, start near (1316, 67, -460) with `VIBE_TEST_REGIONAL=203` a
 
 ## Tower and hotel
 
+Guests before the hotel's doors and in its lobby dress for it (2026-12-22): context `kCtxHotel` in `assets/people_mh/wear.txt`, the
+places in `hotel_cast.h`; the outfits are in `characters.md` "Holiday and evening clothes".
+
 The ground floor north wing contains Solstice, built by `tools/tower/restaurant.py`. Its entrance is to the right of arriving guests. The `dining` zone includes the lobby seating. The navigation tests cover the entrance, bar, lounge and stage stairs.
 
 The main hotel parking slab carries the painted bay grid and gate labels in `parking.png`. Both tower meshes offset its top UVs by 512 tiles. The texture loader packs inverse paint coverage into the alpha of the asphalt in slot 38. Keep the three-metre material repeat in sync with `tools/tower/parking.py` and `shaders/cube.frag`. Taxi markings on the separate forecourt remain independent.

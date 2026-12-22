@@ -882,7 +882,7 @@
                             // (STREAKED CHUTES, above: on the steep part the strands take over - white along
                             //  the flow, the clear water between; the strands groove the surface across)
                             if (st_k > 0.001) {
-                                float sw_white = sheet * smoothstep(0.8, 2.5, speed) * mix(0.04, 1.0, st_mask) * mix(0.7, 1.0, smoothstep(0.25, 0.65, wt_sl));
+                                float sw_white = sheet * smoothstep(0.8, 2.5, speed) * mix(0.04 + 0.34 * smoothstep(0.35, 0.65, T), 1.0, st_mask) * mix(0.7, 1.0, smoothstep(0.25, 0.65, wt_sl));
                                 wwhite = mix(wwhite, sw_white, st_k);
                                 wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * ((st_raw - 0.5) * 0.5 * st_k));
                             }
@@ -1049,10 +1049,10 @@
                         float lump = 0.5 + 0.5 * (a0.x * tw0 + a1.x * tw1);       // (the lumps' tops catch more air)
                         float aer = churn * smoothstep(0.30, 0.62, bk * 0.75 + lump * 0.35 + 0.25 * churn - 0.2);
                         aer = max(aer * (1.0 - 0.8 * boil_c), rim * 0.85);
-                        aer = mix(aer, churn * mix(0.03, 0.9, st_mask) * mix(0.8, 1.0, bk), st_k);      // (a steep chute: torn along its strands only - STREAKED CHUTES)
+                        aer = mix(aer, churn * mix(0.10 + 0.34 * smoothstep(0.40, 0.70, bk), 0.95, st_mask) * mix(0.75, 1.0, bk), st_k);      // (a steep chute: torn along its strands only - STREAKED CHUTES)
                         wt_riv_foam = max(wt_riv_foam, riv_k * clamp(aer, 0.0, 1.0));
                         wt_riv_B = max(wt_riv_B, 0.30 * churn);           // (the river's white is gated by B)
-                        wt_aer = max(wt_aer, riv_k * churn * mix(mix(0.45, 1.0, bk) * (1.0 - 0.6 * boil_c), mix(0.10, 0.85, st_mask), st_k));
+                        wt_aer = max(wt_aer, riv_k * churn * mix(mix(0.45, 1.0, bk) * (1.0 - 0.6 * boil_c), mix(0.40, 0.92, st_mask), st_k));      // (2026-12-22: 0.10 between the strands left a tilted pane of glass)
                     }
                     // The white water round the piers and rocks: pillow, wake, trail, eddy spirals.
                     if (obs.foam > 0.0) wt_riv_foam = max(wt_riv_foam, riv_k * obs.foam * mix(0.55, 1.0, smoothstep(0.3, 0.8, T)));
@@ -1267,6 +1267,16 @@
         // grazing-angle water keeps a sliver of water colour and
         // doesn't read as a pure-sky-blue line where the surface meets
         // the shore at distance.
+        // THE MEAN SURFACE OF A CHUTE LEANS (2026-12-22): the masking below and the facets took the level for it. Seen from
+        // below a steep run, a facet flatter than the run then faced away from the eye - a white rim, and inside it no mirror
+        // at all: dark patches like dry bed beside the stones. The stream's own lean stands in, and a facet that is seen
+        // faces the eye.
+        vec3 wt_mean_n = vec3(0.0, 1.0, 0.0);
+        if (wt_in_stream) {
+            wt_mean_n = normalize(vec3(wt_st.fdir.x * wt_st.sslope, 1.0, wt_st.fdir.y * wt_st.sslope));
+            float nv = -dot(rd, wnor);
+            if (!cam_under && nv < 0.15) wnor = normalize(wnor - rd * (0.15 - nv));
+        }
         float cosV = clamp(-dot(rd, wnor), 0.0, 1.0);
         const float F0 = 0.02;
         // (2026-11-29, the owner: "water is more reflective when looking at an angle". The ripples' normal
@@ -1279,7 +1289,7 @@
         // view flattens into the horizon, neighbouring waves hide those faces.
         float wt_mask = 0.7;
         if (SW_ON(262144)) wt_mask -= 0.34 * wt_seak * smoothstep(0.015, 0.20, -rd.y);
-        float oneMinusV = 1.0 - clamp(-dot(rd, normalize(mix(wnor, vec3(0.0, 1.0, 0.0), wt_mask * wt_low))), 0.0, 1.0);
+        float oneMinusV = 1.0 - clamp(-dot(rd, normalize(mix(wnor, wt_mean_n, wt_mask * wt_low))), 0.0, 1.0);
         float fv2 = oneMinusV * oneMinusV;
         float fv5 = fv2 * fv2 * oneMinusV;
 #ifndef VIBE_WATER
@@ -2019,7 +2029,7 @@
             // (2026-12-03, sea round 3: where a pixel is longer along the view than the ripples that bend the
             //  ray - low over a beach from ~10 m - each row of render pixels caught another ripple and the bed
             //  jumped row by row. The bend is filtered with the footprint: none where the pixel is 30 cm long.)
-            if (SW_ON(262144)) dtl *= mix(1.0, 1.0 - smoothstep(0.10, 0.30, length(wt_gy)), wt_seak);
+            if (SW_ON(262144)) dtl *= mix(1.0, 1.0 - smoothstep(0.10, 0.30, length(wt_gy)), max(wt_seak, wt_sk));
             vec3  nr  = normalize(vec3(nm.x / nm.y + dtl.x, 1.0, nm.z / nm.y + dtl.y));
             vec3  rr  = refract(rd, nr, 1.0 / 1.33);
             if (dot(rr, rr) > 1e-6 && rr.y < -0.05) {
@@ -2473,6 +2483,9 @@
         vec3 wt_diffuse_sky = vec3(dot(reflCol, vec3(0.2126, 0.7152, 0.0722)));
         reflCol = mix(reflCol, mix(baseTint, wt_diffuse_sky, 0.55), 0.48 * wt_rapid_scatter);
         reflCol = mix(reflCol, baseTint, 0.58 * smoothstep(0.03, 0.78, wt_aer));
+        // (2026-12-22: on a steep chute the mirrored ray meets the next hump of the water or the bank a metre away: flat pale
+        //  plates and dark shards with hard edges, like broken glass. Water tumbling down 1 in 4 mirrors no shapes)
+        reflCol = mix(reflCol, mix(baseTint, sky_refl, 0.35), wt_sk * wt_riv_k * max(smoothstep(0.10, 0.28, wt_sl), wt_in_stream ? 0.85 * smoothstep(0.05, 0.5, wt_st.foot) : 0.0));      // (nor does the boil under a fall)
         reflCol = mix(reflCol, mix(baseTint, reflCol * 0.8, 1.0 - wt_riv_k), wt_rdown);
         // Damp Fresnel toward zero in shallow shore water so the
         // very-grazing-angle band where water meets land doesn't read

@@ -27,7 +27,7 @@ namespace pk = people_caps;
 struct VulkanEngine::SwayState {
     sway::Def def[kMhIds][1 + mhp::kMaxOutfits];      // per identity and outfit: the outfit's chains and the hair's
     bool any[kMhIds] = {};
-    struct Live { sway::State s; uint64_t frame = 0; };
+    struct Live { sway::State s; uint64_t frame = 0; float air = 1.0f; };
     std::unordered_map<uint32_t, Live> live;
     std::array<int, pk::kJoints> bone{};              // people_caps' joints on the canonical skeleton
     glm::vec3 head_top{ 0.0f };                       // the head's tail from its joint (the soldier's)
@@ -39,6 +39,7 @@ struct VulkanEngine::SwayState {
     // what it cost (VIBE_LOG_SWAY)
     uint64_t frame = 0;
     double ms = 0.0, ms_sum = 0.0, ms_max = 0.0;
+    int slots = 0;                                    // simulated this frame (sway::kPeopleMax)
     int sim = 0, rigid = 0, sim_sum = 0, rigid_sum = 0, frames = 0;
 };
 
@@ -82,6 +83,7 @@ void VulkanEngine::sway_init() {
             if (o == 0) read(who + "_body.sway", d);
             else if (size_t(o - 1) < P.mh_rig[k].outfits.more.size()) read(who + "_body_" + P.mh_rig[k].outfits.more[size_t(o - 1)].name + ".sway", d);
             else continue;
+            sway::close_old_skirts(d);
             sway::append(d, hair);
             if (d.empty()) continue;
             sway::fit_clearance(d, caps.data());
@@ -130,7 +132,7 @@ void VulkanEngine::sway_rows(int build, std::vector<glm::vec4>& rows) {
                 S.ms_sum = S.ms_max = 0.0; S.sim_sum = S.rigid_sum = S.frames = 0;
             }
         }
-        S.ms = 0.0; S.sim = S.rigid = 0;
+        S.ms = 0.0; S.sim = S.rigid = 0; S.slots = 0;
         S.frame = frame_number_;
         if ((frame_number_ & 255u) == 0)          // (who was not posed for two seconds: forgotten - a reset when seen again)
             for (auto it = S.live.begin(); it != S.live.end();) it = frame_number_ - it->second.frame > 240 ? S.live.erase(it) : std::next(it);
@@ -138,7 +140,8 @@ void VulkanEngine::sway_rows(int build, std::vector<glm::vec4>& rows) {
     rows.resize(std::max(rows.size(), size_t(d.last_row()) * 3), glm::vec4(0.0f));
     sway::targets(d, rows, S.t);
     auto found = ctx && ctx->key && !S.off ? S.live.find(ctx->key) : S.live.end();
-    const bool simulate = ctx && ctx->key && !S.off && (ctx->near_eye || found != S.live.end());
+    // (a crowd: whoever swings already goes on; a newcomer only while there is room. The state's own count bounds the memory too)
+    const bool simulate = ctx && ctx->key && !S.off && (found != S.live.end() || (ctx->near_eye && S.slots < sway::kPeopleMax && S.live.size() < size_t(sway::kPeopleMax) * 2));
     if (!simulate) {
         sway::write_rows(d, S.t, rows);
         ++S.rigid;
@@ -146,7 +149,13 @@ void VulkanEngine::sway_rows(int build, std::vector<glm::vec4>& rows) {
         SwayState::Live& L = found != S.live.end() ? found->second : S.live[ctx->key];
         if (frame_number_ - L.frame > 4 && L.frame) L.s.live = false;      // (not posed for some frames: start again on the body)
         L.frame = frame_number_;
-        const glm::mat4& M = ctx->model;
+        ++S.slots;
+        // everything from here on is measured from an anchor near the person (sway.h WHERE THE NUMBERS ARE SMALL)
+        const glm::vec3 stands = glm::vec3(ctx->model[3]);
+        if (!L.s.live) L.s.anchor = sway::anchor_at(stands);
+        else if (glm::distance(stands, L.s.anchor) > sway::kAnchor) L.s.rebase(sway::anchor_at(stands));
+        glm::mat4 M = ctx->model;
+        M[3] = glm::vec4(stands - L.s.anchor, 1.0f);
         const size_t n = d.p.size();
         S.tw.resize(n); S.tilt.resize(n);
         glm::mat3 Mr(M);
@@ -168,8 +177,22 @@ void VulkanEngine::sway_rows(int build, std::vector<glm::vec4>& rows) {
         }
         const std::array<pk::Capsule, pk::kCaps> caps = pk::capsules(J, pk::girth(build) * ctx->wide * unit);
         sway::Env env;
-        env.wind = glm::vec3(wind_vel_.x, 0.0f, wind_vel_.z) * S.wind;
+        // (indoors the air stands still: whoever is under one of the places' roofs. A roof high over the ground is open at its sides
+        //  - a canopy, a bar's thatch: half the wind)
+        float air = 1.0f;
+        const bool away = site_here();
+        for (const std::vector<Shelter>* list : { &shelters_, &site_shelters_ })
+            for (const Shelter& r : *list) {
+                if (list == &site_shelters_ && !away) break;
+                if (stands.x < r.lo.x || stands.x > r.hi.x || stands.z < r.lo.y || stands.z > r.hi.y || stands.y > r.top) continue;
+                const float in = std::min({ stands.x - r.lo.x, r.hi.x - stands.x, stands.z - r.lo.y, r.hi.y - stands.z });
+                air = std::min(air, glm::mix(0.5f, 0.06f, glm::clamp(in / 3.0f, 0.0f, 1.0f)));      // (3 m from its edge nothing much is left)
+            }
+        L.air += (air - L.air) * std::min(ctx->dt * 2.0f, 1.0f);      // (no jolt at a door)
+        env.wind = glm::vec3(wind_vel_.x, 0.0f, wind_vel_.z) * (S.wind * L.air);
+        if (glm::distance(stands, player_.eye_position()) > sway::kFarDetail) env.steps_max = sway::kStepsFar;
         env.time = anim_time_;
+        env.phase = sway::gust_phase(L.s.anchor);
         sway::step(d, L.s, S.tw, S.tilt, caps.data(), sway::kCapGrow, unit, env, ctx->dt, ctx->near_eye);
         sway::blended(L.s, S.tw, S.pos);
         const glm::mat4 Mi = glm::inverse(M);

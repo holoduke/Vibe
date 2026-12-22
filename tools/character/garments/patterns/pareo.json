@@ -1,0 +1,192 @@
+{
+ "name": "pareo",
+ "about": "(2026-12-22) A beach wrap: one cloth round the hips to below the knee, open over the left thigh, gathered into a rolled band (pinned: it does not move). y is the height above the floor (cm); x runs round the body from the opening to the opening.",
+ "kind": "third",
+ "palette": "pareo",
+ "fabric": {
+  "res": 1.6,
+  "mass": 0.1,
+  "tension": 50,
+  "shear": 10,
+  "bending": 0.12,
+  "frames": 80,
+  "sew_frames": 70,
+  "self": false,
+  "gap_mm": 6,
+  "thick_mm": 1.5,
+  "sew_force": 2.0,
+  "air": 3.0,
+  "friction": 5.0
+ },
+ "weight_smooth": 14,
+ "lods": [
+  4200,
+  1100,
+  320
+ ],
+ "vars": [
+  [
+   "wl",
+   "max(belt, belly) + 3"
+  ],
+  [
+   "y_w",
+   "z_belt - 3"
+  ],
+  [
+   "wh",
+   "3"
+  ],
+  [
+   "cl",
+   "(hip + 16) / 2"
+  ],
+  [
+   "y_h",
+   "z_knee - 6"
+  ],
+  [
+   "cu",
+   "14"
+  ]
+ ],
+ "panels": [
+  {
+   "name": "cloth",
+   "place": {
+    "wrap": "torso",
+    "centre": 215,
+    "circ": "2 * cl",
+    "env": "body",
+    "margin": 2.5
+   },
+   "outline": [
+    {
+     "p": [
+      "-cl + 6",
+      "y_h + cu"
+     ],
+     "edge": "hem_a",
+     "hem": 1.0,
+     "c": [
+      "-cl * 0.7",
+      "y_h"
+     ]
+    },
+    {
+     "p": [
+      0,
+      "y_h"
+     ],
+     "edge": "hem_b",
+     "hem": 1.0,
+     "c": [
+      "cl * 0.7",
+      "y_h"
+     ]
+    },
+    {
+     "p": [
+      "cl - 6",
+      "y_h + cu"
+     ],
+     "edge": "open_p",
+     "hem": 1.0
+    },
+    {
+     "p": [
+      "cl",
+      "y_w"
+     ],
+     "edge": "top_p"
+    },
+    {
+     "p": [
+      0,
+      "y_w"
+     ],
+     "edge": "top_m"
+    },
+    {
+     "p": [
+      "-cl",
+      "y_w"
+     ],
+     "edge": "open_m",
+     "hem": 1.0
+    }
+   ]
+  },
+  {
+   "name": "band",
+   "pin": true,
+   "place": {
+    "wrap": "torso",
+    "centre": 215,
+    "circ": "wl",
+    "margin": 0.7,
+    "env": "body"
+   },
+   "outline": [
+    {
+     "p": [
+      "-wl / 2",
+      "y_w"
+     ],
+     "edge": "bot_m"
+    },
+    {
+     "p": [
+      0,
+      "y_w"
+     ],
+     "edge": "bot_p"
+    },
+    {
+     "p": [
+      "wl / 2",
+      "y_w"
+     ],
+     "edge": "end_p"
+    },
+    {
+     "p": [
+      "wl / 2",
+      "y_w + wh"
+     ],
+     "edge": "top",
+     "hem": 1.5
+    },
+    {
+     "p": [
+      "-wl / 2",
+      "y_w + wh"
+     ],
+     "edge": "end_m"
+    }
+   ]
+  }
+ ],
+ "seams": [
+  [
+   "cloth.top_p",
+   "band.bot_p",
+   "g"
+  ],
+  [
+   "cloth.top_m",
+   "band.bot_m",
+   "g"
+  ],
+  [
+   "band.end_p",
+   "band.end_m"
+  ]
+ ],
+ "print": {
+  "kind": "ditsy",
+  "seed": 31,
+  "rough": 0.8,
+  "spacing": 4.6
+ }
+}
