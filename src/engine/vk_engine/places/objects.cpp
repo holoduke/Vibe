@@ -43,6 +43,7 @@
 #include "engine/terrain.h"
 #include "engine/ground_cells.h"
 #include "engine/bruna_rocks.h"
+#include "engine/rock_lod.h"
 #include "engine/bruna_columns.h"
 #include <array>
 #include "engine/stone_carpet.h"
@@ -63,7 +64,12 @@
 namespace vibe {
 
 struct VulkanEngine::ObjectsState {
-    struct Part { glm::vec3 lo{0.0f}, hi{0.0f}; int levels = 0; glm::vec4 consts[4]{}; };
+    struct Part {
+        glm::vec3 lo{0.0f}, hi{0.0f};
+        int levels = 0;
+        glm::vec4 consts[4]{};
+        rock_lod::MeshThresholds thresholds;
+    };
     struct Kind {
         std::string name;
         std::vector<CastleMeshGpu> parts;      // the model, round its own origin (foot at y = 0)
@@ -75,6 +81,9 @@ struct VulkanEngine::ObjectsState {
     std::vector<objf::Kind> kinfo;                // the same, as the field's table
     struct Layer {
         objf::Field field;
+        float rock_limit = 0.f;
+        bool rock_ring_full = false;
+        glm::vec2 filled_at{};
         ObjFill fill;
         std::future<std::vector<objf::Cell>> job;
         std::vector<glm::ivec2> pending;
@@ -194,6 +203,7 @@ int VulkanEngine::objects_add_kind(const char* name, std::vector<game::LevelMesh
         ObjectsState::Part P;
         P.lo = lm.bmin; P.hi = lm.bmax;
         P.levels = part_lod_levels(K.parts.back());
+        P.thresholds.prepare(K.parts.back().mesh.index_count, K.parts.back().lod_count, P.levels);
         K.info.push_back(P);
         K.lo = glm::min(K.lo, lm.bmin); K.hi = glm::max(K.hi, lm.bmax);
     }
@@ -311,7 +321,7 @@ void VulkanEngine::objects_poll() {
     // _l1 / _l3, with its own bake - rock_piece), half sunk into the ground, wherever the open ground's cells say an
     // outcrop is (engine/ground_cells.h - the twin of shaders/ground_relief_cells.glsl, where the terrain draws the
     // collar of earth round it, the grass leaves its gap and the debris lays stones round its foot). A layer of 32 m
-    // cells within 200 m of the eye; each cell's rocks a pure function of the cell (a worker makes them). Kept off every
+    // cells ahead of the visible edge; each cell's rocks a pure function of the cell (a worker makes them). Kept off every
     // road (road_clear.h), the places that keep rocks off ("rocks" in assets/world/home.places), the shore's band
     // (1.2 - 2.6 m over the water, as the terrain's relief), steep ground. VIBE_NO_GROUND_RELIEF=1 or
     // VIBE_NO_OUTCROP_ROCKS=1: none.
@@ -363,6 +373,10 @@ void VulkanEngine::objects_poll() {
                 auto ground = [this, wl](float x, float z) {
                     return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
                 };
+                auto rock_layer = [&](float cell, float limit, ObjFill fill) {
+                    const int layer = objects_add_layer(cell, limit + rock_lod::rock_prefetch, std::move(fill));
+                    O.layers[size_t(layer)].rock_limit = limit;
+                };
                 // Columnar basalt in the exposed flanks of the older flows.
                 // Each shaft has its own bounds for shadows and collision.
                 std::array<int,volcano::columns::variants> basalt;
@@ -372,7 +386,7 @@ void VulkanEngine::objects_poll() {
                     const std::string name="bruna_basalt_"+std::to_string(i);
                     basalt[i]=objects_add_kind(name.c_str(),parts,i<volcano::columns::shafts);
                 }
-                objects_add_layer(volcano::columns::cell,460.f,
+                rock_layer(volcano::columns::cell,500.f,
                     [basalt,built,rocks_layer](glm::ivec2 cell,float,std::vector<objf::Inst>& out) {
                         const size_t start=out.size();
                         int standing=0;
@@ -489,7 +503,7 @@ void VulkanEngine::objects_poll() {
                     const int kind = objects_add_kind(group.name.c_str(), parts, true);
                     if (kind >= 0) beds.push_back({kind, e, top});
                 }
-                if (!beds.empty()) objects_add_layer(24.f, 155.f,
+                if (!beds.empty()) rock_layer(24.f, 205.f,
                     [beds, ground, wl, rocks_layer, built, mask = std::make_shared<const std::vector<uint8_t>>(grass_mask_data_)](glm::ivec2 cell, float size, std::vector<objf::Inst>& out) {
                     uint32_t seed = hash2(cell.x, cell.y, 0x540c1u);
                     if (rnd(seed) > .71f) return;
@@ -526,7 +540,7 @@ void VulkanEngine::objects_poll() {
                     out.push_back({glm::vec3(x,y,z),yaw,scale,uint32_t(bed.kind)});
                     if (std::getenv("VIBE_LOG_SHELVES")) log::infof("[shelf] %.2f %.2f %.2f exposure %.3f", x,y,z,y+bed.top*scale-low);
                 });
-                objects_add_layer(32.0f, 200.0f, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built, octaves=std::clamp(rt_.terrain_raymarch_octaves,4,24)](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                rock_layer(32.0f, rock_lod::outcrop_range, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built, octaves=std::clamp(rt_.terrain_raymarch_octaves,4,24)](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
                     // Use the full close-up surface to seat the blocks and the chips
                     // independently. Check the rotated footprint of every piece.
                     const auto surface=[&](float x,float z) {
@@ -595,7 +609,7 @@ void VulkanEngine::objects_poll() {
                             out.push_back(I);
                         }
                 });
-                log::infof("[objects] the open ground's outcrops: %zu / %zu / %zu kinds of the rock kit, 32 m cells within 200 m", fam[0].size(), fam[1].size(), fam[2].size());
+                log::infof("[objects] the open ground's outcrops: %zu / %zu / %zu kinds of the rock kit, 32 m cells, visible to %.0f m", fam[0].size(), fam[1].size(), fam[2].size(), double(rock_lod::outcrop_range));
                 // (round 6 laid clusters of the kit's small pieces on rocky ground here; the stone carpet - engine/stone_carpet.h - lays
                 //  rocky ground's stones since 2026-12-13, the kit pieces read as blotched shards among them and were off from then
                 //  on: taken out in the 2026-12-13 review with their two kit models, which were still built at every start.)
@@ -606,13 +620,26 @@ void VulkanEngine::objects_poll() {
     const glm::vec3 eye = player_.eye_position();
     const glm::vec2 e2(eye.x, eye.z);
     for (ObjectsState::Layer& L : O.layers) {
+        // Once the prefetched ring is full, a few metres of camera motion
+        // cannot expose its edge. Keep polling pending work every frame.
+        if (L.rock_ring_full && glm::distance(L.filled_at, e2) < 6.f) continue;
+        L.rock_ring_full = false;
         if (L.job.valid() && L.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            for (objf::Cell& C : L.job.get()) if (L.field.add(std::move(C), e2)) ++O.changed;
+            const auto now = std::chrono::steady_clock::now().time_since_epoch();
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+            for (objf::Cell& C : L.job.get()) {
+                C.ready_ms = uint64_t(ms);
+                if (L.field.add(std::move(C), e2)) ++O.changed;
+            }
             L.pending.clear();
         }
         if (L.field.drop_far(e2) > 0) ++O.changed;
         if (!L.job.valid()) {
             L.pending = L.field.missing(e2, 48);
+            if (L.pending.empty() && L.rock_limit > 0.f) {
+                L.rock_ring_full = true;
+                L.filled_at = e2;
+            }
             if (!L.pending.empty()) {
                 // (the worker: fill is a pure function of the cell; the kinds' table by value)
                 L.job = std::async(std::launch::async, [cells = L.pending, fill = L.fill, kinds = O.kinfo, cm = L.field.cell_m]() { jobs::Background bg;
@@ -695,7 +722,8 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
     const PartLodParams& LP = part_lod_params();
     for (ObjectsState::Kind& K : O.kinds)
         for (size_t p = 0; p < K.parts.size(); ++p) mesh_part_consts(&K.parts[p], K.info[p].consts);
-    struct Vis { const objf::Inst* I; float d; };
+    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t0.time_since_epoch()).count();
+    struct Vis { const objf::Inst* I; float d, coverage; };
     static std::vector<Vis> vis;
     for (const ObjectsState::Layer& L : O.layers)
         for (const objf::Cell& C : L.field.cells()) {
@@ -703,6 +731,8 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
             if (C.inst.empty() || !aabb_visible(fv.frustum, C.bmin, C.bmax)) continue;
             ++O.st_cells_in;
             const float dc = glm::distance(eye, glm::clamp(eye, C.bmin, C.bmax));
+            if (L.rock_limit > 0.f && dc >= L.rock_limit) continue;
+            const float age_ms = float(uint64_t(now_ms) - C.ready_ms);
             for (const objf::Run& R : C.runs) {
                 const objf::Kind& KI = O.kinfo[R.kind];
                 // (nothing of this kind in the cell can be bigger or nearer than this)
@@ -718,9 +748,15 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
                     for (int pl = 0; pl < 6 && !out; ++pl) out = glm::dot(glm::vec3(fv.frustum.planes[pl]), m) + fv.frustum.planes[pl].w < -r;
                     if (out) continue;
                     const float d = std::max(glm::distance(eye, m) - r, 0.0f);
-                    if (!LP.off && objf::sphere_px(r, d, lod_scale) < 1.5f * lod_px) continue;
+                    const float px = objf::sphere_px(r, d, lod_scale);
+                    if (!LP.off && px < 1.5f * lod_px) continue;
                     if (objf::far_cut(KI.half_sum * I.scale, d)) continue;
-                    vis.push_back({ &I, d });
+                    float coverage = 1.f;
+                    if (L.rock_limit > 0.f) {
+                        coverage = rock_lod::rock_coverage(d, r, L.rock_limit, px, LP.off ? 0.f : 1.5f * lod_px, age_ms);
+                        if (coverage <= .001f) continue;
+                    }
+                    vis.push_back({ &I, d, coverage });
                 }
                 if (vis.empty()) continue;
                 O.st_inst += vis.size();
@@ -735,16 +771,16 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
                         // ... and the change from one to the other is a dithered cross-fade over 0.85 .. 1.15 of that distance
                         //  (2026-12-07: a lattice tower popped to its silhouette): the near part thins out, the far one fills
                         //  in - ObjDraw::fade, the batched parts' own screen-door dither (part_batch.glsl part_lod_dither_drop).
-                        float fade = 0.0f;
+                        float coverage = v.coverage;
                         if (g.show_m != 0.0f) {
                             const float lim = std::abs(g.show_m) * v.I->scale;
                             const float t = glm::smoothstep(0.85f * lim, 1.15f * lim, v.d);
                             const float cover = g.show_m > 0.0f ? 1.0f - t : t;
-                            if (cover <= 0.01f) continue;
-                            if (cover < 0.99f) fade = cover;
+                            coverage *= cover;
+                            if (coverage <= 0.01f) continue;
                         }
                         ObjDraw d;
-                        d.fade = fade;
+                        d.fade = coverage < .999f ? coverage : 0.f;
                         d.proto = &g;
                         d.consts = P.consts;
                         inst_box(*v.I, P.lo, P.hi, d.lo, d.hi);
@@ -752,13 +788,20 @@ const std::vector<VulkanEngine::ObjDraw>& VulkanEngine::objects_visible(float lo
                         if (!LP.off && P.levels > 0) {
                             const float sc = v.I->scale;
                             const float dist = glm::distance(eye, glm::clamp(eye, d.lo, d.hi));
-                            float err[kMeshLods];
-                            for (int k = 0; k < P.levels; ++k) err[k] = g.lod_error[k] * sc;
                             if (LP.error_only) {
                                 const float px = lod_scale / std::max(dist, 0.5f);
-                                for (int k = 0; k < P.levels; ++k) if (err[k] * px < LP.lod_px) d.lod = k;
-                            } else
+                                for (int k = 0; k < P.levels; ++k) if (g.lod_error[k] * sc * px < LP.lod_px) d.lod = k;
+                            } else if (L.rock_limit > 0.f && plot_fades_ready_) {
+                                const auto blend = P.thresholds.blend(g.lod_error, P.levels, g.mesh.index_count,
+                                    diag0, sc, dist, lod_scale, half_h, LP.lod_px, LP.quality);
+                                d.lod = blend.coarse;
+                                d.fine_lod = blend.fine;
+                                d.coarse_share = blend.coarse_share;
+                            } else {
+                                float err[kMeshLods];
+                                for (int k = 0; k < P.levels; ++k) err[k] = g.lod_error[k] * sc;
                                 d.lod = pick_mesh_lod(err, g.lod_count, P.levels, g.mesh.index_count, diag0 * sc, dist, lod_scale, half_h, LP.lod_px, LP.quality);
+                            }
                         }
                         d.xf = inst_matrix(*v.I);
                         O.draw.push_back(d);

@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Mountain rock transitions](systems/terrain.md#mountain-rock-transitions) covers screen-space mesh blending, prefetch and distant ground colour.
+
 - 2026-12-22. [Snow pockets and rock rendering](systems/terrain.md#snow-pockets-and-rock-rendering) covers ash-stained drifts on Bruna, the nearby rock list and texture work on steep terrain.
 
 - 2026-12-22. [Residents, shifts and driving decisions](systems/traffic-and-navigation.md#residents-shifts-and-driving-decisions) covers daily priorities, shared interests, visits, sleep and commuter behaviour.

@@ -601,6 +601,7 @@ void main() {
                 Nr = normalize(mix(Nr, up, soil_share * mix(0.60, 1.0, near_k)));
             }
         }
+        gp_distant_rock(alb, Nr, wposr, cam_d, ground.above);
         g_veg_solid = true;
         outGBuffer0 = vec4(clamp(alb, vec3(0.0), vec3(1.0)), 1.0 / 255.0);
         outGBuffer1 = vec4(octa_encode(Nr), mix(mix(0.9, 0.7, moss), 0.92, soil_share), gbuf_flags(true, 0.0));
@@ -1153,6 +1154,7 @@ void main() {
                 g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, mh, cam_dist, zone, gg, g_gp_self_rock, built ? 0.78 : 0.62, bare));
             }
         }
+        if (g_gp_self_rock) gp_distant_rock(albedo, N, vWorldPos, cam_dist, gg.above);
     }
     // GPU-veg rocks: snow caps on up-facing surfaces above THE SUMMER SNOW LINE (snow_line.glsl).
     if (is_mesh_draw && DRAW_GRASS.x > 0.5 && use_albedo) {

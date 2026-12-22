@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Mountain rock transitions
+
+[Streamed outcrops, basalt columns and jointed shelves](../../src/engine/vk_engine/places/objects.cpp) request cells 56 m ahead of their maximum visible distances of 300, 500 and 205 m. Once the ring is full the camera can move 6 m before the next search. Small rocks fade earlier according to their radius and projected size. A late cell fades in over 460 ms, with full coverage inside 22 m for immediate contact.
+
+[Rock mesh selection](../../src/engine/rock_lod.h) uses the regular screen error and triangle budget at the current distance and 84% of it. When these disagree, each threshold contributes a smooth step to the fractional level. Only the two neighbouring meshes are drawn. Depth and colour use [the same pixel mask](../../shaders/part_coverage.glsl) to divide the visible portion between them. The fixed formations keep their existing three authored levels and now share the outer fade used on cliff faces. Collision and ray tracing keep their own selection rules.
+
+[Ground blending](../../shaders/ground_paste.glsl) carries some of the slope's colour and normal onto rocks between 30 and 155 m, especially at the base. The material lookup uses the available terrain cache levels and rejects unbaked texels and pavement.
+
 ## Snow pockets and rock rendering
 
 The [summer snow line](../../shaders/snow_line.glsl) still sets the start and depth of seasonal cover. On Bruna, [snow retention](../../shaders/bruna_snow.glsl) scales that amount by the local slope, aspect and runoff. The blue channel of the existing crust texture distinguishes gullies from old flows. The pass and parking apron stay clear out to 7 m of survey distance. The vent and active channel stay clear within 119 m of the vent. The weather layer can still lay fresh snow over these surfaces in winter. This is a material change. Heights, traction and contact surfaces are unchanged.
