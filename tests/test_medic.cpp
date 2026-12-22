@@ -608,6 +608,64 @@ TEST_CASE("a blocked turn inside the last thirty metres can still request a deto
     CHECK(u[2].crew[0].shown);
 }
 
+TEST_CASE("a returning ambulance checks its rear and replans from the space it made", "[medic][recovery]") {
+    using namespace vibe::npc;
+    VehicleSpace space;
+    Manoeuvre planner;
+    planner.set_space(&space);
+    planner.set_budget(15000,1);
+    Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float){return 0.f;});
+    m.set_space(&space);
+    m.populate();
+    REQUIRE(m.report({800,0,14},Medic::CaseKind::Dead)>0);
+    std::vector<Medic::Unit> units;
+    auto tick=[&]{planner.tick(); m.update(.1f); m.units(units);};
+    for (int i=0;i<2400;++i) {
+        tick();
+        if (units.at(2).phase==Medic::Phase::Home && units[2].pos.x<700.f) break;
+    }
+    REQUIRE(units.at(2).phase==Medic::Phase::Home);
+    const auto wreck=vs_box(vs_key(VSys::Player,3),{630.f,0.f,-1.9f},1.57f,2.f,1.f,0.f,kVsPhysical);
+    space.put(wreck);
+    space.set_eyes({{631,0,0}},{{0,0}});
+    for(int i=0;i<230 && units[2].speed>.01f;++i) tick();
+    REQUIRE(units[2].pos.x>634.f);
+    REQUIRE(units[2].pos.x<638.f);
+    const auto start=units[2].pos;
+    // Force the first search to fail. The road reopens as soon as the
+    // planner reports failure, leaving the wreck in the original lane.
+    PlanLand land;
+    land.boxes=[](glm::vec3,float,std::vector<LandBox>& boxes) {
+        boxes.push_back({{627.f,-2.f},0.f,50.f,1.f});
+    };
+    planner.set_land(land);
+    m.set_planner(&planner);
+    bool blocked=false;
+    SECTION("free behind") {}
+    SECTION("a pedestrian is behind the van") {
+        blocked=true;
+        space.put(vs_box(vs_key(VSys::Walker,4),start+glm::vec3(4,0,0),0.f,.3f,.3f,0.f,kVsPerson));
+    }
+    for(int i=0;i<140 && !planner.stats().failed;++i) tick();
+    REQUIRE(planner.stats().failed==1);
+    planner.set_land({});
+    float furthest=start.x;
+    for(int i=0;i<90 && planner.stats().asked<2;++i) {
+        tick();
+        furthest=std::max(furthest,units[2].pos.x);
+    }
+    if(blocked) CHECK(furthest<=start.x+.15f);
+    else {
+        CHECK(furthest>=start.x+3.5f);
+        CHECK(furthest<=start.x+4.15f);
+        CHECK(planner.stats().asked==2);
+        CHECK(units[2].pos.x>=start.x+3.5f);
+    }
+}
+
 TEST_CASE("a second call at a full curb waits for the first ambulance to leave", "[medic]") {
     npc::Medic m;
     REQUIRE(m.set_site(site()));

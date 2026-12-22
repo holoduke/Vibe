@@ -6,6 +6,29 @@
 
 using namespace vibe;
 
+TEST_CASE("a responder beside a wreck can finish passing before steering back", "[reroute][vehicle_space]") {
+    using namespace vibe::npc;
+    VehicleSpace space;
+    const auto unit=vs_box(vs_key(VSys::Traffic,95),{1166.08f,60.81f,1562.84f},1.459f,2.62f,.94f);
+    auto wreck=vs_box(vs_key(VSys::Player,61),{1166.28f,60.55f,1565.14f},-1.549f,1.8f,.9f,0.f,kVsPhysical);
+    space.put(unit);
+    space.put(wreck);
+    const glm::vec2 lane{1172.f,1562.38f};
+    CHECK(clear_alongside(space,unit,wreck,lane));
+    CHECK_FALSE(clear_alongside(space,unit,wreck,lane+glm::vec2(0,4)));
+    auto person=vs_box(vs_key(VSys::Walker,1),{1172.f,60.9f,1562.3f},0,.35f,.35f,0,kVsPerson);
+    space.put(person);
+    CHECK_FALSE(clear_alongside(space,unit,wreck,lane));
+    space.drop(person.key);
+    auto incoming=vs_box(vs_key(VSys::Traffic,2),{1185.f,61.f,1561.f},unit.yaw-3.14159265f,2.2f,1.f,12.f);
+    space.put(incoming);
+    CHECK_FALSE(clear_alongside(space,unit,wreck,lane));
+    space.drop(incoming.key);
+    wreck.c=unit.c+unit.fwd()*5.f;
+    space.put(wreck);
+    CHECK_FALSE(clear_alongside(space,unit,wreck,lane));
+}
+
 TEST_CASE("reroute: a car looks after standing 25 s (its patience), or crawling behind a long queue", "[reroute]") {
     npc::RerouteSeen s;
     s.stood = 10.0f;

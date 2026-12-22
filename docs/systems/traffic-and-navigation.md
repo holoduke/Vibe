@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Emergency vehicles beside a wreck
+
+A [routed car](../../src/npc/npc_traffic.cpp) can be alongside a disabled vehicle while its planned return to the lane still crosses the obstruction. At low speed it can hold its heading at up to 2 m/s until the rear clears. The [clearance check](../../src/npc/queue_reroute.h) starts from its actual position, looks six metres ahead, includes moving traffic and rejects bends that would take it off course. The normal movement guard still checks every step.
+
+If the [ambulance planner](../../src/npc/medic.cpp) cannot find a first move past a stopped vehicle, the crew can reverse up to four metres over the route just driven. They check the rear path first and wait for a fresh plan at the new position. This works en route to a call and on the drive home. The patient and assignment stay with the same crew.
+
+The regression cases in `[reroute]` and `[medic]` cover the Shoreside exit geometry, oncoming traffic, pedestrians, a blocked reverse and a single available planning grid per tick. Use `VIBE_LOG_PLAN=1` and `VIBE_LOG_MEDIC=1` to follow the recovery.
+
 ## Police car recall
 
 When dispatch releases a unit or its scene ends, the car waits for its assigned officer. The five-minute timer starts on recall (`call == 3`) and uses simulation time. An active scene can last longer. Repeated release orders leave the timer running.

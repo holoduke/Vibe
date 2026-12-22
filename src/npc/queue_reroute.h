@@ -25,6 +25,25 @@ inline bool stopped_vehicle(const VBox& box) {
     }
 }
 
+// The route centreline can intersect a stopped car while the actual
+// vehicle is already beside it. Finish the pass along the current heading
+// before steering back. Check the entire corridor, including the blocker.
+inline bool clear_alongside(const VehicleSpace& space, const VBox& me, const VBox& block,
+                            glm::vec2 lane_ahead) {
+    if (!stopped_vehicle(block)) return false;
+    const auto f = me.fwd(), offset = block.c-me.c;
+    if (std::abs(glm::dot(offset,me.right())) < me.hw+block.hw ||
+        std::abs(glm::dot(offset,f)) > me.hl+block.hl) return false;
+    // Stay on this road. A junction or sharp bend needs a real route.
+    const auto end = me.c + f*6.f;
+    if (glm::distance(lane_ahead,end)>2.f) return false;
+    return !space.sweep(me,[&](float d,glm::vec2& p,float& yaw) {
+        p = me.c + f*d;
+        yaw = me.yaw;
+        return true;
+    },6.f,.25f,1.5f).hit;
+}
+
 struct RerouteSeen {
     float stood = 0.0f;          // seconds since it last made two metres
     float slow = 0.0f;           // seconds it has crawled (under 3 m/s on a road where it should drive)

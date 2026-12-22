@@ -6,6 +6,7 @@
 #include "npc/manoeuvre.h"
 #include "npc/lane_shift.h"
 #include "npc/vehicle_space.h"
+#include "npc/queue_reroute.h"
 
 #include <algorithm>
 #include <cmath>
@@ -139,6 +140,7 @@ struct Amb {
     float     jam_t = 0.0f;                    // seconds something has STOOD on its way with no room to pass on the road
     // THE WAY ROUND WHAT STANDS, AS A PLAN (plan_step): the plan it drives, the one it asked for, its own steering
     ManFollow man; int man_ticket = 0, man_fail = 0; float man_cool = 0.0f, man_wait = 0.0f, steer = 0.0f; bool man_blocked = false; glm::vec3 rear{0.0f};
+    bool      retry_after_back = false;
     bool      verge_end = false;               // on the verge, and it does not go on: it stands until its lane is free
 };
 
@@ -561,6 +563,29 @@ struct Medic::Impl {
     // The same on its way home from a scene. True: this step was the plan's.
     static inline const bool kNoPlan = std::getenv("VIBE_NO_PLAN") != nullptr;
     static constexpr float kPlanWb = 3.3f;
+    // A failed search right behind a wreck can have no legal first
+    // steering step. Reuse the last few metres actually driven, then
+    // plan again before the normal follower closes the gap.
+    bool make_room(Amb& A) {
+        const auto& D = A.drv;
+        if (D.reverse || D.at < 2.f || A.back_m > 0.f || std::abs(A.lat) > .3f ||
+            std::abs(A.lat_slope) > .05f || (A.phase != Phase::Home && A.phase != Phase::Out)) return false;
+        const auto me = box_of(A);
+        const auto hit = space->sweep(me,[&](float d,glm::vec2& p,float& yaw) {
+            return way_at(D,D.at+d,A.lat,p,yaw);
+        },3.f,.25f,0.f,{},.25f);
+        const auto* block = hit.hit ? space->get(hit.key) : nullptr;
+        if (!block || !stopped_vehicle(*block)) return false;
+        const float distance = std::min(D.at,4.f);
+        if (space->sweep(me,[&](float d,glm::vec2& p,float& yaw) {
+            return way_at(D,D.at-d,A.lat,p,yaw);
+        },distance,.2f,distance,{},.1f).hit) return false;
+        A.back_m = distance;
+        A.retry_after_back = true;
+        A.man_cool = 0.f;
+        return true;
+    }
+
     bool plan_step(Amb& A) {
         if (!man || !space || kNoPlan) return false;
         Drive& D = A.drv;
@@ -576,7 +601,15 @@ struct Medic::Impl {
                 const glm::vec2 f = fwd_of(A.yaw);
                 A.rear = A.pos - glm::vec3(f.x, 0.0f, f.y) * (kPlanWb * 0.5f); A.steer = 0.0f;
                 A.man.begin(pl); A.man_blocked = false; A.man_wait = 0.0f; man->show(key, pl, true); ++n_planned;
-            } else { A.man_cool = 20.0f; ++A.man_fail; }
+            } else {
+                A.man_cool = 20.f;
+                if (++A.man_fail == 1 && st == Manoeuvre::St::Failed && make_room(A) && man->logging()) {
+                    char b[160];
+                    std::snprintf(b,sizeof(b),"[plan] %s backs %.1f m before retrying the detour",
+                                  VehicleSpace::name(key).c_str(),double(A.back_m));
+                    man->say(b);
+                }
+            }
             return true;
         }
         if (A.man.on) {
@@ -623,11 +656,20 @@ struct Medic::Impl {
             publish(A);
             return true;
         }
+        if (A.retry_after_back && A.back_m > 0.f) return false;
         A.man_cool -= kDt;
         // A queue across a turn can block the last few car lengths.
         // Leave room to straighten before reaching the reserved bay.
         const float min_room = A.phase == Phase::Out ? 11.f : 30.f;
-        if (A.held <= 6.0f || A.man_cool > 0.0f || D.reverse || in_plot(A.pos) || D.length() - D.at < min_room || A.man_fail >= 4 || !man->may_build()) { if (A.held < 1.0f) A.man_fail = 0; return false; }
+        if (!A.retry_after_back && (A.held <= 6.f || A.man_cool > 0.f || D.reverse ||
+            in_plot(A.pos) || D.length()-D.at < min_room || A.man_fail >= 4)) {
+            if (A.held < 1.f) A.man_fail = 0;
+            return false;
+        }
+        // may_build consumes one grid. Wait at the new start if another
+        // vehicle already used this tick's allocation.
+        if (!man->may_build()) return A.retry_after_back;
+        A.retry_after_back = false;
         A.man_cool = 5.0f;
         auto G = std::make_shared<PlanGrid>();
         const glm::vec3 mp = D.point(D.at + 14.0f);
@@ -863,6 +905,7 @@ struct Medic::Impl {
         if (man && A.man.on) man->show(key_of(A), nullptr);
         A.man.end();
         A.man_ticket = A.man_fail = 0;
+        A.retry_after_back = false;
         A.man_wait = A.man_cool = 0.f;
         A.man_blocked = false;
         A.phase = p;
@@ -1390,7 +1433,7 @@ bool Medic::restore_moving(const std::string& data) {
         auto v2=d_->next_id;
         archive_medic(in,v0,v1,v2);
         const bool relief = !in.input.empty();
-        for (auto& a:v0) a.progress={};
+        for (auto& a:v0) { a.progress={}; a.retry_after_back=false; }
         for (auto& c:v1) { c.waiting=0.f; c.failed_bay=-1; }
         for (auto& a:v0) for (int i=0;i<2;++i) {
             a.relief[i] = 0.f;

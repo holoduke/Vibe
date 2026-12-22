@@ -1055,6 +1055,7 @@ void World::Impl::step_route(Agent& c, float dt) {
     // (whatever is on its way, of any system: followed, stopped for)
     bool queued = false;                                           // ... it stands behind something on its way
     uint32_t route_blocker = 0;
+    bool alongside = false;
     // (a place `d` metres on along its way, `lat` metres right of its lane)
     auto route_pt = [&](float d, float lat) {
         glm::vec3 dir; poly_at(c.path, std::min(std::max(c.along + d, 0.0f), c.path_len), dir);
@@ -1074,7 +1075,23 @@ void World::Impl::step_route(Agent& c, float dt) {
                 return true; }, rng, 1.5f, rev ? 0.0f : 1.0f, skip, 0.5f);
         };
         const VehicleSpace::Hit h = look_along(c.route_lat_to, range);
-        if (h.hit) v = std::min(v, follow_speed(h.d, std::max(h.v_along, 0.0f), 1.2f));
+        if (h.hit && h.d <= 3.f && !rev && sp < 3.f && left > 8.f && !c.depot) {
+            const auto* block = space->get(h.key);
+            const auto p = route_pt(6.f, c.route_lat);
+            alongside = block && clear_alongside(*space,me,*block,{p.x,p.z});
+            if (alongside && planner.logging() && sp < .01f) {
+                char b[260];
+                std::snprintf(b,sizeof(b),"[plan] %s at (%.1f, %.1f) holds heading beside %s at (%.1f, %.1f), gap %.2f",
+                              VehicleSpace::name(me.key).c_str(),double(me.c.x),double(me.c.y),
+                              VehicleSpace::name(h.key).c_str(),double(block->c.x),double(block->c.y),
+                              double(vs_gap(me,*block)));
+                planner.say(b);
+            }
+        }
+        if (alongside) {
+            v = std::min(v,2.f);
+            c.route_back_m = 0.f;
+        } else if (h.hit) v = std::min(v, follow_speed(h.d, std::max(h.v_along, 0.0f), 1.2f));
         queued = h.hit;
         if (h.hit) route_blocker = h.key;
         // PAST A QUEUE, OFF THE COURSE TOO (2026-12-03, second look). On its way to a call with the siren on, held
@@ -1093,7 +1110,8 @@ void World::Impl::step_route(Agent& c, float dt) {
             for (float d = 4.0f; d <= 46.0f; d += 6.0f) if (solid(route_pt(d, lat), 1.3f)) return false;
             return true;
         };
-        if (!on_call) c.route_lat_to = 0.0f;
+        if (alongside) c.route_lat_to = c.route_lat;
+        else if (!on_call) c.route_lat_to = 0.0f;
         else if ((c.route_pass_t -= dt) <= 0.0f) {
             c.route_pass_t = 0.5f;
             if (c.route_lat_to == 0.0f) {
@@ -1132,7 +1150,9 @@ void World::Impl::step_route(Agent& c, float dt) {
     if (sp > 0.3f || c.route_back_m > 0.0f) { const float rate = std::min(0.4f + 0.2f * sp, 1.8f) * dt; c.route_lat += std::clamp(c.route_lat_to - c.route_lat, -rate, rate); }
     c.hard = v < sp - 3.0f;
     const float look = rev ? 2.2f : std::clamp(sp * 0.7f, 2.5f, 14.0f);
-    drive(c, route_pt(look, rev ? 0.0f : c.route_lat), v, dt);
+    const auto aim = alongside ? c.pos + glm::vec3(std::sin(c.yaw),0.f,-std::cos(c.yaw))*look
+                               : route_pt(look, rev ? 0.0f : c.route_lat);
+    drive(c, aim, v, dt);
     c.hard = false;
     { glm::vec3 d0; c.pos.y = poly_at(c.path, c.along, d0).y; }
     c.pose = (c.driverless || c.call_out) ? Pose::Park : Pose::Drive;

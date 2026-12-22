@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Emergency vehicles beside a wreck](systems/traffic-and-navigation.md#emergency-vehicles-beside-a-wreck) covers finishing a pass and reversing an ambulance to make turning room.
+
 - 2026-12-22. [Foliage visibility and wind](systems/forest-micromaps.md#enhanced-shrub-rendering) covers shared shrub draw storage and how moving shadows compete for slots.
 
 - 2026-12-22. [Signal placement](systems/roads.md#signal-placement) checks traffic lights and pedestrian posts against the road surface and slip lanes before adding their models and collision boxes.
