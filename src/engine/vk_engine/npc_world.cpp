@@ -20,6 +20,7 @@
 #include "anim/fall_reaction.h"
 #include "anim/vehicle_impact.h"
 #include "anim/character_animator.h"
+#include "anim/stagger.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/highway.h"
@@ -2571,6 +2572,15 @@ void VulkanEngine::npc_pose(float dt) {
         }
         s.move = (v.pose == npc::Pose::Walk || run) ? net::kMoveFwd : 0;
         if (run) s.move |= net::kMoveSprint;
+        if (a.fresh_pose) a.thrown_t = 1e9f;
+        if (a.thrown_t < anim::stagger::kBack) {      // (THROWN BACK A STEP by a shot he survived: anim/stagger.h)
+            a.thrown_t += dt;
+            if (near_[k].car < 0 && v.kind == npc::Kind::Person && v.pose != npc::Pose::Sit) {
+                const float w = anim::stagger::at(a.thrown_t), r = anim::stagger::rate(a.thrown_t);
+                s.px += a.thrown.x * w; s.pz += a.thrown.z * w;
+                s.vx += a.thrown.x * r; s.vz += a.thrown.z * r;
+            }
+        }
         anim::CharacterAnimationInput in;
         net::RemoteFrame rf = net::remote_animation_input(s, in, 1.0f);      // (the model's own size: theirs is their look's - not a player's soldier)
         in.body_rest = people_ ? people_->rest_of(a.build) : std::span<const glm::vec3>();      // (what he holds is held by HIS arms: character_animator.cpp arms "THE GUN COMES TO THE ARMS")
@@ -4196,7 +4206,8 @@ void VulkanEngine::npc_pose(float dt) {
             // Preserve the cabin and moving-seat constraints. Overflow goes
             // straight to physics instead of silently dropping a ninth body.
             if (in_car || (r.in.action_warp && !r.in.action_warp_full) ||
-                no_death_clips || a.hit_kind!=0 || npc_dying_.size()>=8) {
+                no_death_clips || a.hit_kind!=0 || a.loss.any() || a.head_damage.gone() ||      // (a limb or the head is gone: nothing left to act, game/gore.h)
+                npc_dying_.size()>=8) {
                 // (shot in a car that drives: the body goes on at the car's speed - npc_hit put it in dying_st)
                 // (not in one: what he moves at on his own - a warp's velocity is not the body's: npc/hit_physics.h shot_start_velocity)
                 const glm::vec3 vel = r.in.seated ? glm::vec3(a.dying_st.vx, 0.0f, a.dying_st.vz) : a.hit_kind != 0 ? r.in.velocity : hit::shot_start_velocity(r.in.velocity, false);
@@ -4210,6 +4221,7 @@ void VulkanEngine::npc_pose(float dt) {
                 }
                 corpse_spawn(r.rf.model, vi, vel, a.hit_pos, a.hit_dir, std::max(a.hit_power, 0.6f), carried, &a, &bl);
                 a.hit_kind = 0; a.hit_lives = false;
+                a.loss = {}; a.head_damage = {};
                 a.id = 0; a.present = false; a.drawn = false; a.palette = -1;
                 continue;
             }

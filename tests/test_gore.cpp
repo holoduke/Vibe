@@ -1,0 +1,84 @@
+// What a shot takes off (game/gore.h) and a severed limb in the physics (PhysicsWorld::ragdoll_cut).
+#include "engine/physics_world.h"
+#include "game/gore.h"
+#include "anim/stagger.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+using namespace vibe;
+using bodyhit::Zone;
+
+TEST_CASE("A limb gives to a rifle at once or at the second hit, to a pistol after several, and only once", "[gore][bodyhit]") {
+    CHECK(gore::Loss{}.strike({ Zone::LeftThigh, true }, false, 0.1f) == 7);
+    gore::Loss l;
+    CHECK(l.strike({ Zone::LeftThigh, true }, false, 0.9f) == -1);
+    CHECK(l.strike({ Zone::LeftThigh, true }, false, 0.9f) == 7);
+    CHECK(l.strike({ Zone::LeftThigh, true }, false, 0.0f) == -1);
+    CHECK(l.strike({ Zone::LeftShin, true }, true, 0.0f) == -1);           // (it lies over there: it is not cut again)
+    gore::Loss p;
+    for (int i = 0; i < 3; ++i) CHECK(p.strike({ Zone::RightForearm, false }, false, 0.0f) == -1);
+    CHECK(p.strike({ Zone::RightHand, false }, false, 0.0f) == 6);         // (the hand hangs from the same part)
+    CHECK(gore::Loss{}.strike({ Zone::RightArm, true }, true, 1.0f) == 4);
+    for (Zone z : { Zone::Head, Zone::Chest, Zone::Abdomen, Zone::None }) CHECK(gore::Loss{}.strike({ z, true }, true, 0.0f) == -1);
+}
+
+TEST_CASE("What hangs from a severed limb goes with it", "[gore][bodyhit]") {
+    gore::Loss l;
+    l.off = 1u << 8 | 1u << 5;
+    CHECK_FALSE(l.attached(8)); CHECK_FALSE(l.attached(10)); CHECK_FALSE(l.attached(5));
+    for (int k : { 0, 1, 2, 3, 4, 6, 7, 9 }) { CHECK(l.attached(k)); CHECK(l.piece(k) == 0); }
+    CHECK(l.piece(10) == 8);
+    l.off |= 1u << 10;
+    CHECK(l.piece(10) == 10); CHECK(l.piece(8) == 8);
+}
+
+TEST_CASE("The draw of lots is the hit's own and even", "[gore][bodyhit]") {
+    int low = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const float u = gore::lot(2200.0f + 0.013f * float(i), 24.0f + 0.001f * float(i % 90), 4470.0f);
+        REQUIRE(u >= 0.0f); REQUIRE(u < 1.0f);
+        low += u < 0.4f;
+    }
+    CHECK(low > 1450); CHECK(low < 1750);
+    CHECK(gore::lot(1.5f, 2.5f, -3.5f) == gore::lot(1.5f, 2.5f, -3.5f));
+    CHECK(gore::bursts_head({ Zone::Head, true }, 0.9f)); CHECK_FALSE(gore::bursts_head({ Zone::Head, false }, 0.9f)); CHECK_FALSE(gore::bursts_head({ Zone::Chest, true }, 0.0f));
+}
+
+TEST_CASE("A severed part leaves its body and comes to lie on the ground", "[gore][ragdoll][physics]") {
+    PhysicsWorld world;
+    const PhysicsWorld::StaticBox floor{ { 0, -1, 0 }, { 45, 1, 45 } };
+    world.add_static_boxes(&floor, 1);
+    PhysicsWorld::RagdollPart p[3];
+    p[0].a = { 0, 1.0f, 0 };      p[0].b = { 0, 1.5f, 0 };      p[0].mass = 36; p[0].radius = 0.12f;
+    p[1].a = { 0.15f, 1.4f, 0 };  p[1].b = { 0.45f, 1.4f, 0 };  p[1].mass = 3;  p[1].radius = 0.05f; p[1].parent = 0;
+    p[2].a = { 0.45f, 1.4f, 0 };  p[2].b = { 0.75f, 1.4f, 0 };  p[2].mass = 2;  p[2].radius = 0.045f; p[2].parent = 1;
+    const uint32_t rag = world.add_ragdoll(p, 3, glm::vec3(0));
+    REQUIRE(rag != 0);
+    world.ragdoll_cut(rag, 1);
+    world.ragdoll_cut(rag, 1);                                             // (twice does no harm)
+    for (size_t k : { 1u, 2u }) world.ragdoll_set_velocity(rag, k, { 4, 3, 0 });
+    glm::vec3 a, b, c; glm::quat q;
+    for (int i = 0; i < 360; ++i) {
+        if (i == 40) for (size_t k : { 1u, 2u }) world.ragdoll_part_solid(rag, k, 1u);
+        world.step(1.0f / 120.0f);
+        REQUIRE(world.ragdoll_part(rag, 1, b, q)); REQUIRE(world.ragdoll_part(rag, 2, c, q));
+        CHECK(glm::distance(b, c) < 0.36f);                                // (the elbow still holds)
+    }
+    REQUIRE(world.ragdoll_part(rag, 0, a, q));
+    CHECK(glm::distance(a, b) > 1.0f);
+    CHECK(b.y < 0.2f); CHECK(b.y > 0.0f);
+}
+
+TEST_CASE("Who keeps his feet is carried off his place and comes back, at any frame rate", "[gore][anim]") {
+    using namespace anim::stagger;
+    CHECK(at(0.0f) == 0.0f); CHECK(at(kBack) == 0.0f); CHECK(at(0.8f) == 1.0f);
+    float x = 0.0f, last = 0.0f;
+    for (float t = 0.0f; t < kBack; t += 0.0005f) {
+        x += rate(t + 0.00025f) * 0.0005f;
+        REQUIRE(std::abs(x - at(t + 0.0005f)) < 0.003f);                  // (the velocity is the place's own)
+        REQUIRE(std::abs(at(t + 0.0005f) - last) < 0.004f);
+        last = at(t + 0.0005f);
+    }
+    CHECK(reach({ Zone::Chest, true }, 0.0f) > reach({ Zone::LeftShin, true }, 0.0f));
+    CHECK(reach({ Zone::Chest, true }, 0.0f) < 0.5f);
+}

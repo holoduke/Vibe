@@ -3,6 +3,7 @@
 #include "engine/bullet_mark.h"
 #include "engine/car_access.h"
 #include "game/npc_injury.h"
+#include "game/gore.h"
 namespace vibe::bodyhit { struct Shape; }
 
 #include "engine/jobs.h"
@@ -1738,6 +1739,16 @@ private:
         std::array<Wound, kBodyWounds> wounds{};                 // where bullets went in: the bone, the place and the way in, in its rest space (avatar_wound)
         uint8_t       wound_next = 0;
         bodyhit::HeadDamage head_damage{};
+        // WHAT CAME OFF (game/gore.h; people/gore.cpp): the limbs shot off, and per limb its own copy of the pose - the same body mesh
+        // with all but that limb drawn together into the joint. `body_*`: the joint on what it came off, `at/axis`: on the limb.
+        struct GorePiece { int part = 0, palette = -1, palette_prev = -1; glm::vec3 body_at{0.0f}, body_axis{0.0f}, at{0.0f}, axis{0.0f};
+                           float radius = 0.05f, age = 0.0f; bool solid = false; std::vector<glm::vec4> rows; };
+        gore::Loss    loss{};
+        glm::vec3     thrown{0.0f};                    // (anim/stagger.h) a hit he survived: which way and how far he is carried off his place,
+        float         thrown_t = 1e9f;                 //   and the seconds since
+        std::vector<GorePiece> pieces;
+        glm::vec3     neck_at{0.0f}, neck_up{0.0f, 1.0f, 0.0f};   // a burst head: where the neck ends now, and its way up (model space)
+        int           piece_drawn = 0;                 // (draw_corpses) the piece being drawn: 0 the body
         bool          die = false;                     // killed: the body buckles where it stands, then is a ragdoll (ragdoll.cpp)
         float         dying_t = -1.0f;                 // seconds since the kill while the body still stands (-1: alive)
         net::PlayerState dying_st{};                   // where and how they were then (they themselves respawn elsewhere at once)
@@ -1830,6 +1841,13 @@ private:
     std::vector<NpcDying> npc_dying_;
     void npc_dying_pose(float dt);
     void corpses_update(float dt);
+    // LIMBS SHOT OFF (people/gore.cpp; game/gore.h)
+    void gore_cut(Corpse& c, int part, glm::vec3 dir, bool thrown);         // (thrown: with the bullet's push, blood and bleeding; else as loaded)
+    void gore_rows(Corpse& c, const std::vector<int>& part_of);             // the body without them, and each on its own, after body_push_pose
+    void gore_push_asleep(Corpse& c);                                       // a body at rest: the same rows again
+    void gore_tick(Corpse& c, float dt);
+    void gore_cam(glm::vec3& eye_out, glm::mat4& view) const;                                                        // (VIBE_GORE_CAM: captures)
+    void gore_stumps(const MpAvatar& a, glm::vec4* wounds, int slots) const;  // the raw ends, in the last wound slots (people.glsl)
     void water_bodies_tick(float dt);      // loose things in the water float or sink, drift (water_fx.cpp)
     void corpse_obstacles(float dt);    // (ragdoll.cpp) chairs and the cars without physics, for the bodies that fell
     bool corpse_props_made_ = false;
@@ -3235,9 +3253,9 @@ private:
                    uint8_t from_wound = 0; };                                                   // (a drip from a body's wound: it starts a pool where it lands)
     std::vector<Blood> blood_;
     // A body's wound that bleeds (2026-12-01): spurts for the first seconds, then drips that pool under it.
-    struct Bleeder { int corpse = -1, part = 0; glm::vec3 local{0.0f}; float t = 0.0f, life = 45.0f, next = 0.0f, pulse = 0.0f; uint32_t rag = 0; };
+    struct Bleeder { int corpse = -1, part = 0; glm::vec3 local{0.0f}; float t = 0.0f, life = 45.0f, next = 0.0f, pulse = 0.0f; uint32_t rag = 0; float flow = 1.0f; glm::vec3 out{0.0f}; };      // (flow, out: a severed limb's end - how much more, and which way)
     std::vector<Bleeder> bleeders_;
-    void      blood_wound(int corpse, int part, glm::vec3 local);                  // (ragdoll.cpp corpse_spawn: where the shot struck the body)
+    void      blood_wound(int corpse, int part, glm::vec3 local, float flow = 1.0f, glm::vec3 out = glm::vec3(0.0f));                  // (ragdoll.cpp corpse_spawn: where the shot struck the body)
     void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false, bodyhit::Site site = {}, bool burst = false);       // (fatal: a pool spreads where the body lies)
     void      blood_update(float dt);
     car_access::Target nearby_car() const;

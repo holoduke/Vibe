@@ -233,7 +233,7 @@ bool VulkanEngine::live_save(bool autosave) const {
             }
             // The body is a length-prefixed record. Old saves end after the last part.
             const auto& av=c.av;
-            const bool damage=av.head_damage.hits ||
+            const bool damage=av.head_damage.hits || av.loss.any() ||
                 std::any_of(av.wounds.begin()+3,av.wounds.end(),[](const auto& w){return w.bone>=0;});
             if (av.cabin_char>0.f || damage) one(av.cabin_char);
             if (damage) {
@@ -242,6 +242,7 @@ bool VulkanEngine::live_save(bool autosave) const {
                     const auto& w=av.wounds[j];
                     one(w.bone,w.c,w.n,w.born,w.size);
                 }
+                if (av.loss.any()) one(av.loss.off);          // (limbs shot off: older saves end before it)
             }
             if (valid) { bodies(one.bytes); ++n; }
         }
@@ -356,6 +357,7 @@ void VulkanEngine::live_tick() {
                         auto& w=c.av.wounds[j];
                         in(w.bone,w.c,w.n,w.born,w.size);
                     }
+                    if (!in.input.empty()) in(c.av.loss.off);
                 }
             }
             in.end();
@@ -390,6 +392,7 @@ void VulkanEngine::live_tick() {
             c.age+=float(w.away.seconds);
             c.told=true;
             slot=std::move(c);
+            for (int k=gore::kFirstLimb;k<kCorpseParts;++k) if (slot.av.loss.cut(k)) gore_cut(slot,k,{},false);
             log::infof("[live] restored body %d at %.2f %.2f, %d joints",slot.source_agent,
                 double(centre.x),double(centre.z),kCorpseParts-1);
         }

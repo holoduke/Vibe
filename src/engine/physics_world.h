@@ -247,7 +247,11 @@ public:
     bool ragdoll_active(uint32_t id) const;
     // (2026-12-03, npc/hit_physics.h) No part of it faster than `max_speed` (a body that was shot falls - whatever
     // pushed it); the fastest part's speed before that. And one part's velocity.
-    float ragdoll_limit_speed(uint32_t id, float max_speed);
+    float ragdoll_limit_speed(uint32_t id, float max_speed, uint32_t skip_parts = 0);
+    // A limb that came off (game/gore.h): the joint that holds `part` to its parent is taken away; what hangs from it stays on it.
+    // ragdoll_part_solid: from now on it meets the parts it was joined to (once it has got clear of them).
+    void ragdoll_cut(uint32_t id, size_t part);
+    void ragdoll_part_solid(uint32_t id, size_t part, uint32_t against);
     glm::vec3 ragdoll_part_velocity(uint32_t id, size_t part) const;
     float gravity() const;      // the world's fall (m/s2; 25, for the feel of a jump - ragdolls and props fall at it)
     // A body in water (2026-11-29): Jolt's own buoyancy - the shape's volume under the plane y = surface_y lifts

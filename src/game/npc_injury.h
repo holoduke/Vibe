@@ -2,6 +2,7 @@
 
 #include "game/injury_motion.h"
 #include "game/hit_site.h"
+#include "game/gore.h"
 
 namespace vibe::game {
 // Per world slot. Recovery runs on simulation time, including in vehicles.
@@ -9,6 +10,7 @@ struct NpcInjury {
     float quiet = 0;
     int hits = 0;
     int damage = 0, limb_damage = 0;
+    gore::Loss loss{};              // what each limb has taken: the shot that takes one off kills
     bool needs_rescue() const { return damage == limb_damage && limb_damage >= 70; }
     unsigned identity = 0;
 

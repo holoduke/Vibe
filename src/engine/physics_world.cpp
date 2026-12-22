@@ -305,7 +305,8 @@ struct PhysicsWorld::Impl {
     // greedy decomposition produced the same boxes (e.g. carves outside
     // the collision-build radius, or no carves between two cadence ticks).
     size_t voxel_shape_hash = 0;
-    struct Ragdoll { std::vector<RagdollPart> bind; std::vector<JPH::BodyID> bodies; std::vector<JPH::Ref<JPH::Constraint>> joints; JPH::BodyID floor, ground; };
+    struct Ragdoll { std::vector<RagdollPart> bind; std::vector<JPH::BodyID> bodies; std::vector<JPH::Ref<JPH::Constraint>> joints; JPH::BodyID floor, ground;
+                     std::vector<size_t> joint_part; JPH::Ref<JPH::GroupFilterTable> filter; };      // (which part each joint holds; who meets whom)
     std::unordered_map<uint32_t, Ragdoll> ragdolls;
     std::unordered_map<uint32_t, JPH::BodyID> corpse_cars;     // (corpse_cars_set)
     struct CorpsePin { uint32_t rag, car; JPH::Ref<JPH::Constraint> c; };
@@ -1523,6 +1524,7 @@ uint32_t PhysicsWorld::add_ragdoll(const RagdollPart* parts, size_t n, glm::vec3
     JPH::Ref<JPH::GroupFilterTable> filter = new JPH::GroupFilterTable(static_cast<JPH::uint>(n));
     // No part collides with another of the same body: in a living pose they overlap (forearms
     // across the chest, thighs side by side) and would be thrown apart. The joint limits keep the shape.
+    rg.filter = filter;
     for (size_t i = 0; i < n; ++i)
         for (size_t j = i + 1; j < n; ++j)
             filter->DisableCollision(static_cast<JPH::CollisionGroup::SubGroupID>(i), static_cast<JPH::CollisionGroup::SubGroupID>(j));
@@ -1631,7 +1633,7 @@ uint32_t PhysicsWorld::add_ragdoll(const RagdollPart* parts, size_t n, glm::vec3
             JPH::Body* b2 = impl_->system.GetBodyLockInterfaceNoLock().TryGetBody(rg.bodies[i]);
             if (b1 && b2) c = st.Create(*b1, *b2);
         }
-        if (c) { impl_->system.AddConstraint(c); rg.joints.push_back(c); }
+        if (c) { impl_->system.AddConstraint(c); rg.joints.push_back(c); rg.joint_part.push_back(i); }
     }
     impl_->ragdolls.emplace(id, std::move(rg));
     return id;
@@ -1685,13 +1687,36 @@ void PhysicsWorld::ragdoll_set_velocity(uint32_t id, size_t part, glm::vec3 v) {
     impl_->system.GetBodyInterface().SetLinearVelocity(it->second.bodies[part], JPH::Vec3(v.x, v.y, v.z));
 }
 
-float PhysicsWorld::ragdoll_limit_speed(uint32_t id, float max_speed) {
+void PhysicsWorld::ragdoll_cut(uint32_t id, size_t part) {
+    auto it = impl_->ragdolls.find(id);
+    if (it == impl_->ragdolls.end()) return;
+    Impl::Ragdoll& rg = it->second;
+    for (size_t j = 0; j < rg.joints.size(); ++j) {
+        if (rg.joint_part[j] != part) continue;
+        impl_->system.RemoveConstraint(rg.joints[j]);
+        rg.joints.erase(rg.joints.begin() + std::ptrdiff_t(j));
+        rg.joint_part.erase(rg.joint_part.begin() + std::ptrdiff_t(j));
+        break;
+    }
+    for (const JPH::BodyID& b : rg.bodies) if (!b.IsInvalid()) impl_->system.GetBodyInterface().ActivateBody(b);
+}
+
+void PhysicsWorld::ragdoll_part_solid(uint32_t id, size_t part, uint32_t against) {
+    auto it = impl_->ragdolls.find(id);
+    if (it == impl_->ragdolls.end() || !it->second.filter) return;
+    for (size_t j = 0; j < it->second.bodies.size(); ++j)
+        if (j != part && (against >> j & 1u))
+            it->second.filter->EnableCollision(static_cast<JPH::CollisionGroup::SubGroupID>(part), static_cast<JPH::CollisionGroup::SubGroupID>(j));
+}
+
+float PhysicsWorld::ragdoll_limit_speed(uint32_t id, float max_speed, uint32_t skip_parts) {
     auto it = impl_->ragdolls.find(id);
     if (it == impl_->ragdolls.end()) return 0.0f;
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     float top = 0.0f;
-    for (const JPH::BodyID& b : it->second.bodies) {
-        if (b.IsInvalid()) continue;
+    for (size_t k = 0; k < it->second.bodies.size(); ++k) {
+        const JPH::BodyID& b = it->second.bodies[k];
+        if (b.IsInvalid() || (skip_parts >> k & 1u)) continue;
         const JPH::Vec3 v = bi.GetLinearVelocity(b);
         const float sp = v.Length();
         top = (std::max)(top, sp);

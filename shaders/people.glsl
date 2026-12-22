@@ -66,6 +66,78 @@ vec3 g_people_rest = vec3(0.0);
 // towards the entry and the impact scale (player_body.cpp, avatar_wound).
 // Work in model metres. Keep pore and fibre detail on the rest surface.
 const int kPeopleWoundRow = 64 * 3;
+// WHERE A LIMB CAME OFF (people/gore.cpp gore_stumps): A the joint and its age, `axis` out of the flesh, R the limb's radius.
+// The mesh there is a short stub drawn together over its end; what the end looks like is made here: bone with its marrow, bundles
+// of torn muscle, a rim of fat, and the cloth or skin below soaked. Nothing finer than a pixel is drawn.
+vec3 people_stump(vec3 col, vec4 A, vec3 axis, float R, vec3 p, inout vec3 N, float pixel) {
+    vec3 v = p - A.xyz;
+    float along = dot(v, axis);
+    vec3 radial = v - axis*along;
+    float r = length(radial);
+    if (r > 2.2*R || along < -0.17 || along > 0.06) return col;
+    vec3 ux = normalize(cross(axis, abs(axis.y) < 0.8 ? vec3(0,1,0) : vec3(1,0,0))), uy = cross(axis, ux);
+    vec2 q = vec2(dot(radial, ux), dot(radial, uy));
+    vec3 q3 = vec3(q, along);
+    float dry = smoothstep(30.0, 170.0, A.w);
+    float fine = (2.0*ap_noise(q3*vec3(520,520,210))-1.0)*(1.0-smoothstep(0.0008,0.003,pixel));
+    float lump = (2.0*ap_noise(q3*105.0+7.0)-1.0)*(1.0-smoothstep(0.004,0.014,pixel));
+    float rag  = 2.0*ap_noise(q3*38.0+3.0)-1.0;
+    // the skin's or the cloth's torn edge
+    float edge = 0.008 + 0.012*rag + 0.005*lump;
+    float aa = clamp(0.8*pixel, 0.0004, 0.01);
+    float raw = smoothstep(edge-aa, edge+aa, along);
+    // soaked below it, running out in tongues
+    float reach = 0.045 + 0.075*smoothstep(0.0,14.0,A.w)*(0.6+0.4*rag);
+    float soak = smoothstep(-reach, -0.25*reach, along + 0.02*lump);
+    vec3 blood = mix(vec3(0.150,0.006,0.005), vec3(0.048,0.011,0.006), dry);
+    col = mix(col, blood*(0.8+0.3*lump+0.2*fine), 0.93*soak);
+    g_people_rough = mix(g_people_rough, mix(0.27,0.7,dry), soak);
+    if (raw <= 0.0) return col;
+
+    float rr = r/R*(1.0+0.10*lump);
+    // muscle: bundles with dark seams between them
+    vec2 cell = q/(0.24*R) + 0.35*vec2(rag, lump);
+    vec2 g = floor(cell), f = cell-g;
+    float d1 = 9.0, d2 = 9.0;
+    for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) {
+        vec2 c = vec2(i,j), h = fract(sin(vec2(dot(g+c,vec2(127.1,311.7)),dot(g+c,vec2(269.5,183.3))))*43758.5453);
+        float d = length(c+0.2+0.6*h-f);
+        if (d < d1) { d2 = d1; d1 = d; } else d2 = min(d2, d);
+    }
+    float bundles = 1.0-smoothstep(0.05*R, 0.22*R, pixel);
+    // (soft: with a sharp dark line between them the bundles read as cracked brick)
+    float seam = (1.0-smoothstep(0.0,0.42,d2-d1+0.10*lump))*bundles;
+    float wetp = smoothstep(-0.25,0.55,rag+0.5*lump);
+    vec3 flesh = vec3(0.225,0.024,0.019)*(1.0+0.34*lump+0.42*fine)*(0.72+0.5*(1.0-d1));
+    flesh = mix(flesh, vec3(0.30,0.105,0.075)*(1.0+0.4*fine), 0.30*seam*(1.0-wetp));      // (the pale skin round a bundle)
+    flesh = mix(flesh, blood*0.8, 0.62*wetp + 0.25*seam*wetp);                             // (and blood standing in the hollows)
+    // fat under the skin, bloodied
+    float fat = smoothstep(0.80,0.90,rr+0.06*rag)*(1.0-smoothstep(1.02,1.12,rr));
+    flesh = mix(flesh, vec3(0.46,0.25,0.11)*(1.0+0.35*lump), 0.55*fat);
+    // bone: one in a thigh or an upper arm, two below the knee and the elbow
+    bool two = R < 0.0585;
+    float b0 = length(q-(two ? vec2(0.24*R,0.05*R) : vec2(0.05*R,-0.04*R)))/(two ? 0.21*R : 0.23*R);
+    if (two) b0 = min(b0, length(q-vec2(-0.40*R,-0.12*R))/(0.14*R));
+    b0 += 0.12*lump+0.10*fine;
+    float baa = clamp(pixel/(0.2*R), 0.05, 1.0);
+    float bone = 1.0-smoothstep(1.0-baa, 1.0+baa, b0);
+    float marrow = 1.0-smoothstep(0.55-baa, 0.55+baa, b0);
+    vec3 bc = mix(vec3(0.60,0.49,0.36), vec3(0.19,0.022,0.016), marrow)*(1.0+0.2*fine);
+    bc = mix(bc, blood*2.0, 0.35+0.3*smoothstep(-0.2,0.5,rag));
+    float gap = smoothstep(1.0,1.12,b0)*(1.0-smoothstep(1.12,1.5,b0));
+    flesh *= 1.0-0.65*gap;
+    vec3 face = mix(flesh, bc, bone);
+    face *= mix(1.0, 0.52, dry);
+    col = mix(col, face, raw);
+    g_people_rough = mix(g_people_rough, mix(bone>0.5 ? 0.40 : 0.22, 0.72, dry), raw);
+    g_people_spec = mix(g_people_spec, 0.62, raw*(1.0-dry));
+    if (raw > 0.5) g_people_mat = kPeoplePlain;
+    // a face that looks out along the limb, broken into lumps
+    vec3 bump = axis + (0.55*bundles*(d1-0.35)*(ux*(f.x-0.5)+uy*(f.y-0.5))*2.0) + 0.35*lump*ux - 0.35*rag*uy + 0.5*radial/R;
+    N = normalize(mix(N, normalize(mat3(pc.model)*bump), 0.85*raw));
+    return col;
+}
+
 vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
     // Extra channels on a fallen body follow the last hair/cloth bone.
     int count = vTexParams.w < -0.1 ? 9 : 3;
@@ -75,6 +147,7 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
         if (A.w < 0.0) continue;
         vec4 B = people_rows[row + 1];
         vec3 axis = B.xyz * inversesqrt(max(dot(B.xyz,B.xyz),1e-8));
+        if (B.w >= 10.0) { col = people_stump(col, A, axis, (B.w-10.0)*0.1, p, N, pixel); continue; }
         vec3 v = p - A.xyz;
         float along = dot(v,axis);
         vec3 radial = v - axis*along;
@@ -109,7 +182,32 @@ vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
             // rim and loose fibres. Retain a dark core at subpixel sizes.
             float ragged = 2.0*ap_noise(q*58.0 + 0.19*shape)-1.0;
             edge *= 1.0 + 0.24*ragged;
-            if (edge < 0.69*core-aa && coverage > 0.42) discard;
+            if (edge < 0.74*core-aa && coverage > 0.42) {
+                // A HOLE, not a mark: from here the eye looks down the bullet's channel. Where its ray meets the channel's
+                // wall there is flesh, darker the deeper; where it leaves by the far side there is what stands behind (the
+                // length of B.xyz: half the way through; a living person's is 1 m - never through).
+                float rc = 0.80*core, T = length(B.xyz);
+                vec3 look = transpose(mat3(pc.model))*(vWorldPos-scene.camera_pos.xyz);
+                look *= inversesqrt(max(dot(look,look),1e-12));
+                float la = dot(look,axis);
+                vec3 lr = look - axis*la;
+                float a2 = max(dot(lr,lr),1e-6), hb = dot(radial,lr);
+                float t = (-hb+sqrt(max(hb*hb-a2*(r2-rc*rc),0.0)))/a2;
+                float al = along + t*la;
+                if (T < 0.9 && al*sign(la) > T) discard;
+                vec3 wall = radial + lr*t;
+                vec3 wq = wall*120.0 + axis*al*95.0;
+                float fib = 2.0*ap_noise(wq)-1.0, strand = 2.0*ap_noise(wq*3.1+5.0)-1.0;
+                float lit = exp(-t*la*la*26.0)*exp(-t*9.0);
+                float old = smoothstep(24.0,145.0,A.w);
+                vec3 meat = mix(vec3(0.24,0.020,0.016),vec3(0.40,0.19,0.09),0.35*smoothstep(0.35,0.8,fib)*lit);
+                col = meat*(1.0+0.4*fib+0.35*strand)*(0.06+0.94*lit)*(1.0-0.45*old);
+                N = normalize(mat3(pc.model)*(-wall/rc + 0.45*fib*axis + 0.3*strand*cross(axis,wall/rc)) + 1e-5);
+                g_people_rough = mix(0.24,0.7,old);
+                g_people_spec = 0.6*lit*(1.0-old);
+                g_people_mat = kPeoplePlain;
+                continue;
+            }
         }
         float centre = 1.0-smoothstep(0.47*core-aa,core+aa,edge);
         float lip = 1.0-smoothstep(0.0,0.37*core+aa,abs(edge-core));
@@ -174,19 +272,12 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
 
 vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
     if (vTexParams.w < -0.47) discard; // Headgear included in an outfit mesh.
-    if (vTexParams.w < -0.42) {
-        // The compressed cap uses its own material, without facial maps.
-        float grain=ap_noise(g_people_rest*117.0);
-        float fibre=ap_noise(g_people_rest*36.0 + grain*0.36);
-        g_people_mat=kPeoplePlain;
-        g_people_rough=0.36+grain*0.24;
-        return mix(vec3(0.023,0.002,0.002),vec3(0.23,0.019,0.012),smoothstep(0.27,0.79,fibre));
-    }
+    // (a burst head, w -0.45: its mesh is pressed flat onto the neck, and the neck's end is a stump like a limb's - people_stump)
     vec3 col = people_surface_base(atlas, vuv, base, N, p);
     col = people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
     // Cabin soot spreads across the rest pose so it follows skin, hair and cloth
     // through the fall. Keep the existing alpha cutouts, seams and surface relief.
-    float burn = clamp(4.0*(-vTexParams.w-0.125),0.0,1.0);
+    float burn = vTexParams.w < -0.42 ? 0.0 : clamp(4.0*(-vTexParams.w-0.125),0.0,1.0);
     if (burn > 0.0) {
         float patchiness = ap_noise(g_people_rest * 6.0);
         float grain = mix(ap_noise(g_people_rest * 76.0), 0.5, smoothstep(0.003, 0.013, pixel));

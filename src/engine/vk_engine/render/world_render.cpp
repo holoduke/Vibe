@@ -125,6 +125,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     glm::vec3 story_eye(0.0f); glm::mat4 story_vw(1.0f); float story_fov = 0.0f;
     const bool story_cam = story_view(story_eye, story_vw, story_fov);
     if (story_cam) { fv.view = story_vw; fv.eye_pos = story_eye; }
+    gore_cam(fv.eye_pos, fv.view);                // (VIBE_GORE_CAM: people/gore.cpp)
     if (glm::vec3 lab_eye; !story_cam && animlab_view(fv.render_pos, lab_eye, fv.view)) fv.eye_pos = lab_eye;      // (the animation lab's side, top and orbit cameras: player/animlab.cpp)
     player_.position = saved;
     player_.step_smooth_offset = saved_ease;
