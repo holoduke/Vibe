@@ -346,8 +346,17 @@ TEST_CASE("signs: no place on the right for a left turn's fingerpost - it stands
     Rules R; REQUIRE(parse(kRules, R));
     Input in = country();
     in.on_span = [](int road, int i) { return road == 0 && i >= 190 && i < 199; };      // a bridge right up to the junction
+    bool checked_left = false;
+    in.supports_sign = [&](const Sign& s) {
+        if (s.road == 0 && s.kind == Kind::Turn && s.dir == 1 && s.foot.z < 0.f) {
+            checked_left = true;
+            CHECK(s.side == -1);
+        }
+        return true;
+    };
     std::string log;
     const std::vector<Sign> S = generate(R, in, &log);
+    CHECK(checked_left);
     INFO(log);
     const Sign* f = nullptr;
     for (const Sign* s : of(S, Kind::Turn, 0, 1)) if (row(*s, "Mine")) f = s;
@@ -366,6 +375,23 @@ TEST_CASE("signs: no place on the right for a left turn's fingerpost - it stands
     REQUIRE(east);
     REQUIRE(east->foot.x < 1650.0f);
     REQUIRE(row(*east, "Mine")->dist == fmt_dist((2000.0f - east->foot.x) + 7.0f + 800.0f));
+}
+
+TEST_CASE("signs: a single speed post moves along the road if its verge is blocked", "[signs]") {
+    Rules rules;
+    REQUIRE(parse("road main speed 40\n",rules));
+    Input in;
+    in.roads.push_back(line("main",{0,0},{4000,0}));
+    in.supports_sign = [](const Sign& s) {
+        return s.kind != Kind::Speed || s.foot.x < 370.f || s.foot.x > 410.f;
+    };
+    const auto signs = generate(rules,in);
+    const auto east = of(signs,Kind::Speed,0,1);
+    REQUIRE(east.size()==2);
+    CHECK(std::any_of(east.begin(),east.end(),[](const Sign* s) {
+        return s->foot.x>=340.f && s->foot.x<370.f && s->value==40;
+    }));
+    for (const auto* s : east) CHECK(in.supports_sign(*s));
 }
 
 TEST_CASE("signs: a cutting gets its falling-rocks sign from the land beside the road", "[signs]") {
@@ -395,7 +421,7 @@ confirm 220)",R));
     pass.p.insert(pass.p.end(),last.p.begin()+1,last.p.end());
     // The first shoulder on the climb is too steep. Move the board
     // and measure from the replacement site.
-    in.supports_board = [](const Sign& s) {
+    in.supports_sign = [](const Sign& s) {
         if (s.dir < 0 || s.kind != Kind::Confirm) return true;
         if (std::abs(s.foot.z + 5227.f) < 420.f) return false;
         return s.foot.z > -180.f || s.foot.z < -240.f;
@@ -407,7 +433,7 @@ confirm 220)",R));
         REQUIRE(boards.size() == 3);
         for (auto* board : boards) {
             REQUIRE(board->rows.size() == 1);
-            CHECK(in.supports_board(*board));
+            CHECK(in.supports_sign(*board));
             const float s = float(board->at)*10.f;
             if (dir > 0 && s < 180.f) moved = true;
             CHECK(board->rows[0].text == (dir > 0 ? "Summit" : "Coast Road"));

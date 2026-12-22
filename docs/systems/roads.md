@@ -24,6 +24,21 @@ At setup, [signal_plan.h](../../src/engine/signal_plan.h) checks each base and s
 
 The `signals` tests check all 29 sites before automatic correction and reproduce the old west post blocking the exit lane.
 
+### Road sign supports
+
+The centre of a direction board can be on the verge while one of its posts
+stands on the asphalt. During setup, [road_post.h](../../src/engine/road_post.h)
+checks each support against the highway paving and the separate Bruna Pass
+survey. The check allows for the car collision box and the panel overhang.
+The board can move up to 3 m towards its own verge in 25 cm steps. Both
+posts then take their ground heights from the new location.
+
+If a site has no usable ground, the sign planner tries the next permitted
+position along the road. This also applies to single posts such as speed
+limits. Fixed signs retain their authored station. Use `VIBE_LOG_SIGNS=1`
+to check the final positions of signposts, junction stop signs and street
+lamps. The log lists coordinates for any post that still touches paving.
+
 ## Highway wear and dirt tracks
 
 The highway and bridge deck share `rm_hw_asphalt` in [road_field.glsl](../../shaders/road_field.glsl).

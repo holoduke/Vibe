@@ -276,7 +276,7 @@ struct Input {
     std::function<bool(std::string_view place, glm::vec2& at)> place;           // a place of the registry: where it is
     std::map<std::string, std::vector<glm::vec2>> points;                       // named sets ("bus_stop": the bus's places)
     std::function<bool(int road, int i)> on_span;                               // a bridge or a deck at the road's point i
-    std::function<bool(const Sign&)> supports_board;                          // both posts on usable ground
+    std::function<bool(const Sign&)> supports_sign;                           // all posts on usable ground
     std::function<float(float x, float z)> land;                                // the land's own height (for cuttings); none: no rock signs
     std::vector<glm::vec3> keep_clear;                                          // x, z, radius: no sign's foot in there (a model's paving, a mouth)
 };
@@ -923,7 +923,8 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
             const glm::vec2 f = foot_of(sg.kind, r, at, sg.dir, side);
             sg.foot = glm::vec3(f.x, roads[size_t(r)].p[size_t(at)].y, f.y);
             sg.face = -N.tangent(r, at) * float(sg.dir);
-            if (is_board(sg.kind) && in.supports_board && !in.supports_board(sg)) continue;
+            sg.side = side; // Support checks need the candidate verge, including left turns.
+            if (in.supports_sign && !in.supports_sign(sg)) continue;
             ok = true;
             break;
         }
@@ -942,7 +943,7 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
         if (!ok && dup) { ++again; continue; }
         if (!ok) { ++dropped; say(std::string("left out: ") + kind_name(sg.kind) + " '" + what + "' on " + roads[size_t(r)].name + " at " + std::to_string(int(N.s[size_t(r)][size_t(sg.at)])) + " m"); continue; }
         if (at != sg.at) ++moved;
-        sg.at = at; sg.side = side;
+        sg.at = at;
         placed.push_back({ r, sg.dir, sg.dir * side, N.s[size_t(r)][size_t(at)], sg.kind, what });
         out.push_back(sg);
     }

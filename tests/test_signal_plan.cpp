@@ -18,6 +18,7 @@
 #include "engine/world_places.h"
 #include "engine/resource.h"
 #include "engine/road_signs.h"
+#include "engine/road_post.h"
 #include "engine/road_walk.h"
 #include "engine/signal_plan.h"
 #include "npc/road_graph.h"
@@ -481,6 +482,60 @@ TEST_CASE("roadfit: all signal bases and cabinets clear the paving and slip lane
     CHECK(signal_plan::base_clear(*moved,f));
     CHECK(glm::distance(old,*moved)>2.5f);
     CHECK(std::abs(glm::dot(*moved-old,f))<.01f);
+    highway::roadnet::reset();
+}
+
+TEST_CASE("roadfit: a clear board centre can leave a support on an exit lane", "[roadfit][signs]") {
+    roads();
+    REQUIRE(highway::ready());
+    const glm::vec2 along(std::sin(1.318f),-std::cos(1.318f));
+    const auto out=signal_plan::right_of(along);
+    constexpr float half=.09f, spread=1.6f;
+    const glm::vec2 exit(1246.06f,1545.62f);
+    const auto centre=road_post::site(exit,out,half);
+    REQUIRE(centre);
+    CHECK(road_post::clear(*centre,half));
+    CHECK_FALSE(road_post::clear(*centre-out*spread,half));
+    const auto site=road_post::site(*centre,out,half,spread);
+    REQUIRE(site);
+    CHECK(glm::dot(*site-*centre,out)>0.f);
+    CHECK(std::abs(glm::dot(*site-*centre,along))<.001f);
+    for (float side : {-spread,spread}) {
+        const auto foot=*site+out*side;
+        for (float dx : {-half,half}) for (float dz : {-half,half})
+            CHECK(highway::distance(foot.x+dx,foot.y+dz)>highway::kPaved);
+    }
+    CHECK(road_post::site(*site,out,half,spread)==site);
+
+    highway::roadnet::reset();
+}
+
+TEST_CASE("roadfit: the 40 km/h sign at the Bruna hairpin stays on the verge", "[roadfit][signs]") {
+    roads();
+    REQUIRE(highway::ready());
+    // The pass is baked into the volcano survey outside the traffic graph.
+    const auto& pass=volcano::route();
+    REQUIRE(pass.size()>2);
+    const glm::vec2 old(-2537.44f,3190.34f);
+    REQUIRE(highway::distance(old.x,old.y)>highway::kPaved);
+    CHECK_FALSE(road_post::site(old,{1.f,0.f},.45f));
+    road_signs::Input in;
+    in.roads.push_back({"bruna_pass",pass,volcano::half_width/highway::kPaved});
+    road_signs::Rules rules;
+    REQUIRE(road_signs::parse("road bruna_pass speed 40\n",rules));
+    in.supports_sign=[](const road_signs::Sign& s) {
+        return road_post::site(xz(s.foot),{s.face.y,-s.face.x},.45f).has_value();
+    };
+    const auto signs=road_signs::generate(rules,in);
+    int found=0;
+    for (const auto& s : signs) {
+        if (s.kind!=road_signs::Kind::Speed || s.dir!=1 || glm::distance(xz(s.foot),old)>30.f) continue;
+        CHECK(s.value==40);
+        CHECK(glm::distance(xz(s.foot),old)>10.f);
+        CHECK(volcano::sample(s.foot.x,s.foot.z,false).road>volcano::half_width+.45f);
+        ++found;
+    }
+    CHECK(found==1);
     highway::roadnet::reset();
 }
 
