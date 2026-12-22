@@ -162,6 +162,21 @@ players are active. Run `--tests=sports` for the bank and both simulated
 matches. Use `VIBE_LOG_WORLD_SOUND=0.25` beside the centre circle to
 inspect the sources during play.
 
+### Tennis sound
+
+The three practice courts use the ball and player clocks from `npc/sports.h`.
+`engine/tennis_audio.h` reads one clock per active pair. The service drill
+ends with a catch and holds the ball until the next serve. Volleys and
+smashes intercept the ball before it bounces. When a pair rests or leaves,
+the sound cursor resets. Joining mid-rally skips contacts that already passed.
+
+`assets/sounds/tennis` holds 36 mono 48 kHz WAVs. Files 00–15 cover racquet
+contacts, 16–22 cover bounces, 23–28 cover braking footwork, 29 is a catch
+and 30–35 are player exertions. The first two courts use hard-court bounces
+and shoe squeaks. The net drill on red clay uses softer bounces and slides.
+The audio engine places each effect at the contact, with distance filtering
+and propagation delay. Run `--tests=sports` for rally playback and asset checks.
+
 ## Gannet Rock
 
 The island is 2 km due east of the launch pad, centred at (3500, 22.2, 830). Enter from the west

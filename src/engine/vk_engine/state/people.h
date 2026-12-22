@@ -10,6 +10,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/football_audio.h"
+#include "engine/tennis_audio.h"
 #include "engine/mh_people.h"
 #include "engine/skin_data.h"
 #include "engine/startup_jobs.h"
@@ -91,6 +92,7 @@ struct VulkanEngine::PeopleState {
         glm::vec3 source{};
     } matches[2];
     football_audio::Calls match_calls;
+    tennis_audio::Courts tennis;
     Mesh sports_kit{}; // shared rackets, weights and ball, allocated on first use
     struct Detail {
         SkinMesh* target;

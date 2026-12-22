@@ -3,6 +3,7 @@
 #include "npc/sports.h"
 #include "npc/football.h"
 #include "engine/football_audio.h"
+#include "engine/tennis_audio.h"
 #include "npc/town.h"
 #include "npc/station_fleet.h"
 #include "server/views.h"
@@ -101,6 +102,86 @@ TEST_CASE("Tennis drills keep a continuous ball through the catch, toss and loop
     CHECK(glm::distance(sp::ball(c,9.f),sp::hit(c,6))<.0001f);
     CHECK(sp::ball(c,sp::release+.45f).y>sp::hit(c,0).y+.13f);
     CHECK(sp::ball(c,sp::loop-.04f).y>sp::hit(c,0).y);
+}
+
+TEST_CASE("Tennis sounds follow both ends through the serve pause and the volley drill", "[sports][tennis]") {
+    namespace ta=vibe::tennis_audio;
+    const glm::vec3 origin(1606,66.2f,4096);
+    for (int c=0;c<3;++c) {
+        const auto centre=origin+glm::vec3(8+21*c,.02f,-27);
+        const int style=sp::court+c;
+        CAPTURE(style);
+        ta::Courts courts;
+        npc::View pair[2];
+        pair[1].yaw=3.14159265f;
+        auto advance=[&](float clock) {
+            for (auto& v:pair) {
+                v.style=uint8_t(style);
+                v.aim=centre+glm::vec3(0,0,sp::side(v.yaw)*sp::depth);
+                v.act_t=sp::phase(clock);
+                v.pos=sp::position(v.aim,v.yaw,style,v.act_t);
+            }
+        };
+        auto female=[](const npc::View& v){ return v.yaw==0; };
+        int count[ta::Count]{};
+        auto hear=[&](ta::Event e) {
+            const auto group=ta::clips[e.cue];
+            CHECK(e.file>=group.first);
+            CHECK(e.file<group.first+group.count);
+            CHECK(e.gain>0.f);
+            if (e.cue==ta::HardBounce || e.cue==ta::ClayBounce) {
+                CHECK(std::abs(e.at.y-centre.y-sp::radius)<.001f);
+                CHECK((e.cue==ta::ClayBounce)==(c==2));
+            }
+            if (e.cue==ta::Squeak || e.cue==ta::Slide) CHECK((e.cue==ta::Slide)==(c==2));
+            if (e.cue==ta::Male || e.cue==ta::Female) CHECK((e.cue==ta::Female)==(e.at.z>centre.z));
+            ++count[e.cue];
+        };
+        auto silent=[](ta::Event){ FAIL("replayed a sound without a new contact"); };
+        for (int tick=0;tick<=480;++tick) {
+            advance(tick/20.f);
+            courts.tick(.05f,centre,origin,pair,female,hear);
+            courts.tick(.01f,centre,origin,pair,female,silent);
+        }
+        CHECK(count[ta::Drive]+count[ta::Spin]+count[ta::Slice]+count[ta::Volley]+count[ta::Overhead]==
+              2*(c==0?8:c==1?6:10));
+        CHECK(count[ta::Overhead]==(c==0?0:2));
+        CHECK(count[ta::Volley]==(c==2?8:0));
+        CHECK(count[ta::Catch]==(c==1?2:0));
+        CHECK(count[ta::HardBounce]+count[ta::ClayBounce]==2*(c==0?8:c==1?6:5));
+        CHECK(count[ta::Squeak]+count[ta::Slide]>0);
+        CHECK(count[ta::Male]+count[ta::Female]>0);
+        advance(-.03f);
+        courts.tick(.05f,centre,origin,pair,female,silent);
+        advance(.02f);
+        courts.tick(.05f,centre,origin,pair,female,silent);
+        for (int tick=0;tick<260;++tick) {
+            advance(tick/20.f);
+            pair[1].hidden=true;
+            courts.tick(.05f,centre,origin,pair,female,silent);
+            pair[1].hidden=false;
+            courts.tick(.05f,centre+glm::vec3(300,0,0),origin,pair,female,silent);
+        }
+        courts.tick(.05f,centre,origin,pair,female,silent);
+    }
+}
+
+TEST_CASE("Tennis effects cover every stroke, surface and effort clip", "[sports][tennis]") {
+    namespace ta=vibe::tennis_audio;
+    int total=0;
+    for (auto set:ta::clips) {
+        REQUIRE(set.first==total);
+        for (int i=0;i<set.count;++i,++total) {
+            CAPTURE(total);
+            std::ifstream wav(std::string(VIBE_SOURCE_DIR "/assets/sounds/tennis/")+
+                (total<10?"0":"")+std::to_string(total)+".wav",std::ios::binary);
+            char header[12]{};
+            REQUIRE(wav.read(header,sizeof(header)).good());
+            CHECK(std::memcmp(header,"RIFF",4)==0);
+            CHECK(std::memcmp(header+8,"WAVE",4)==0);
+        }
+    }
+    CHECK(total==ta::files);
 }
 
 TEST_CASE("West Court streams real gym members and three synchronized pairs", "[sports][npc]") {

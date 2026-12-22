@@ -1094,9 +1094,19 @@ void VulkanEngine::npc_tick(float dt) {
             glm::vec3(0),performer ? performer->civic.phase : -1.f);
     }
     if (people_ && world_sound_) {
-        static_assert(int(ClipID::Count)-int(ClipID::FootballFirst)==football_audio::files);
+        static_assert(int(ClipID::TennisFirst)-int(ClipID::FootballFirst)==football_audio::files);
+        static_assert(int(ClipID::Count)-int(ClipID::TennisFirst)==tennis_audio::files);
         const auto ear=player_.eye_position();
         const auto club=places::home().origin("sports",glm::vec3(1e6f));
+        auto tennis_female=[](const npc::View& v) {
+            const auto dress=uint8_t(npc::dress_of(v.look))|kDressSport|kDressCourt;
+            return people_look(((uint32_t(v.id)<<8)|v.look)+1u,uint8_t(dress)).female;
+        };
+        people_->tennis.tick(dt,ear,club,npc_views_,tennis_female,[&](const tennis_audio::Event& e) {
+            const float d=glm::distance(ear,e.at);
+            world_sound_->play_effect(ClipID(int(ClipID::TennisFirst)+e.file),e.at,e.gain,e.rate,
+                                      d/343.f,17500.f/(1.f+d*.043f));
+        });
         people_->match_calls.advance(dt);
         auto female=[](const npc::View& v) {
             return people_look(((uint32_t(v.id)<<8)|v.look)+1u,kDressPitch|(v.seat&3)).female;

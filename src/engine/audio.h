@@ -66,7 +66,8 @@ enum class ClipID : uint16_t {
     ImpactFirst = NpcSoldierFirst + 25,
     ReactionFirst = ImpactFirst + 50,
     FootballFirst = ReactionFirst + 70,
-    Count = FootballFirst + 58
+    TennisFirst = FootballFirst + 58,
+    Count = TennisFirst + 36
 };
 
 // Thin wrapper around miniaudio's high-level engine. Hides the C-style

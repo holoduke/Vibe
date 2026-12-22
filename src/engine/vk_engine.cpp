@@ -264,9 +264,12 @@ void VulkanEngine::init(const RunOptions& opts) {
                           "assets/sounds/npc_reports/" + std::to_string(i) + ".wav");
     audio_->load_clip(ClipID::Impact, "assets/sounds/impact.ogg");
     static_assert(int(ClipID::FootballFirst) - int(ClipID::ReactionFirst) == reactions::files);
-    for (int i=0;i<int(ClipID::Count)-int(ClipID::FootballFirst);++i)
-        audio_->load_clip(ClipID(int(ClipID::FootballFirst)+i),
-                          std::string("assets/sounds/football/")+(i<10 ? "0":"")+std::to_string(i)+".wav");
+    auto load_sport=[&](ClipID first,ClipID end,const char* dir) {
+        for (int i=0;i<int(end)-int(first);++i)
+            audio_->load_clip(ClipID(int(first)+i),std::string(dir)+(i<10 ? "0":"")+std::to_string(i)+".wav");
+    };
+    load_sport(ClipID::FootballFirst,ClipID::TennisFirst,"assets/sounds/football/");
+    load_sport(ClipID::TennisFirst,ClipID::Count,"assets/sounds/tennis/");
     for (int i = 0; i < reactions::files; ++i)
         audio_->load_clip(ClipID(int(ClipID::ReactionFirst) + i),
                           std::string("assets/sounds/reactions/") + (i < 10 ? "0" : "") + std::to_string(i) + ".wav");
