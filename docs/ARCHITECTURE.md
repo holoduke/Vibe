@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Lake Bruna picnic groves](systems/places.md#lake-bruna-picnic-groves) adds six timber picnic decks and denser woodland on the dry banks.
+
 - 2026-12-22. [Pier anglers](systems/places.md#pier-anglers) links casting, reel motion, line tension and the fishing HUD to the same NPC clock.
 
 - 2026-12-22. [Bruna Fishing Club](systems/places.md#bruna-fishing-club) adds a walk-through clubhouse and a piled fishing pier to the south shore of Lake Bruna.

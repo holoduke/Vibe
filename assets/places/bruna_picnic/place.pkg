@@ -1,0 +1,36 @@
+vibe-place 2
+id bruna_picnic
+version 1
+slab
+places groves.places
+box plot -388 -419 145 55 top 6
+design cabin model cabin.mesh col cabin.col
+design open model open.mesh col open.col
+design arbor model arbor.mesh col arbor.col
+plots read 470 free 540 shell s 96 114 props p 50 62 plain l1 210 241 box l2
+level near in 310 out 370 draw plots
+level far draw merged
+
+plot cabin 0 0 0 0 0.00 0 1
+plot open 0 0 0 -354 0.28 50 2
+plot arbor 0 0 3 -383 0.22 -221 3
+plot open 0 0 2 -259 0.79 -381 4
+plot cabin 0 0 2 -56 0.87 -414 5
+plot arbor 0 0 1 140 0.12 -266 6
+
+material stone 37 .68 .62 .55 tile 1.12
+material cedar 26 .95 .62 .34 tile 1.65
+material honey 26 1.14 .84 .51 tile 2.45
+material post 26 .49 .31 .19 tile 1.67
+material plank 26 .80 .65 .48 tile 1.83
+material pine 26 .075 .38 .335 tile 1.5
+material rope -1 .65 .46 .25
+material steel -22 .69 .74 .76
+material iron -2 .056 .069 .075
+material ocher -1 .99 .54 .079
+material teal -1 .012 .22 .24
+material linen -1 1 .93 .78
+material rose -1 .89 .32 .25
+material red -1 .76 .046 .027
+material lamp -1 1 .78 .38 glow 3 1.75 .56 night lamp .35 2
+material letter -1 1 .9 .66 nolod own .48 .37 .21

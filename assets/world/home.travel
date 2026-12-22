@@ -27,7 +27,7 @@ spot hospital  "Hospital"            place hospital    offset -45 35  yaw 0.6   
 spot tower     "The tower"           place tower       offset -40 40  yaw 0.6   note "3.3 km south of the launch site"
 spot sports    "West Court Sports Centre" place sports offset 72 27 yaw -1.57 note "West of the hotel plaza, with a gym, basketball, tennis and two football pitches"
 spot gannet    "Gannet Rock"         place gannet offset -44 3.8 yaw -1.42 note "Fishing harbour and lighthouse on a rocky island 2 km east of the launch site"
-spot bruna_lake "Lake Bruna"          at -2495 5064 yaw -0.50 note "Pumice beach, Bruna Fishing Club and the pier below Mount Bruna"
+spot bruna_lake "Lake Bruna"          at -2495 5064 yaw -0.50 note "Pumice beach, fishing pier and six wooded picnic spots around the lake"
 spot bruna_pass "Bruna Pass"          at -1507.47 1508.44 yaw -2.56 note "From the west ring up 17 sea-facing hairpins to the crater"
 spot bruna_view "Bruna Lookout"       place bruna_lookout offset 7 0 yaw 1.57 note "Parking and a panoramic terrace below the eastern hairpin, 830 m above the sea"
 spot bruna      "Mount Bruna"         at -2838 2836 yaw -2.15 note "Upper turnaround below the active crater rim"

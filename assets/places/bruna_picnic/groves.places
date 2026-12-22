@@ -1,0 +1,42 @@
+# Independent clearings. Leave the surveyed shore and the waterline intact.
+place bruna_picnic
+  shape rect -2419.5 5038.5 -2412.5 5046.5
+  at -2416 302.03 5042
+  clear trees 2.5
+  clear rocks 3
+  clear props 1.5
+
+place bruna_picnic_2
+  shape rect -2773.5 5088.5 -2766.5 5096.5
+  at -2770 302.31 5092
+  clear trees 2.5
+  clear rocks 3
+  clear props 1.5
+
+place bruna_picnic_3
+  shape rect -2803.5 4817.5 -2795.5 4824.5
+  at -2799 302.25 4821
+  clear trees 2.5
+  clear rocks 3
+  clear props 1.5
+
+place bruna_picnic_4
+  shape rect -2678.5 4656.5 -2671.5 4664.5
+  at -2675 302.82 4661
+  clear trees 2.5
+  clear rocks 3
+  clear props 1.5
+
+place bruna_picnic_5
+  shape rect -2475.5 4623.5 -2468.5 4631.5
+  at -2472 302.9 4628
+  clear trees 2.5
+  clear rocks 3
+  clear props 1.5
+
+place bruna_picnic_6
+  shape rect -2279.5 4772.5 -2271.5 4779.5
+  at -2276 302.15 4776
+  clear trees 2.5
+  clear rocks 3
+  clear props 1.5
