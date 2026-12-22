@@ -310,6 +310,75 @@ TEST_CASE("encounters: a passerby's phone call leaves room for a new conversatio
     }
 }
 
+TEST_CASE("encounters: a reply belongs to two residents, even when a view is reused", "[encounters][hud]") {
+    using namespace game::encounter;
+    using npc::town::Reaction;
+    std::vector<npc::View> people(2);
+    for (int i = 0; i < 2; ++i) {
+        auto& v = people[i];
+        v.id = uint16_t(20 + i);
+        v.look = uint8_t(npc::Dress::Civilian) << 4;
+        v.pose = npc::Pose::Stand;
+        v.pos.x = float(i + 1);
+        v.civic.resident = 100 + i;
+        v.civic.partner = int16_t(21 - i);
+    }
+    Conversation chat{4};
+    auto tick = [&](float t) {
+        chat.tick(t, 12, {0, 1.6f, 0}, people,
+                  [](const npc::View&, glm::vec3, Context&, bool) { return true; });
+    };
+    auto& a = people[0].civic;
+    auto& b = people[1].civic;
+    a.reaction = Reaction::Talk;
+    b.reaction = Reaction::Listen;
+    a.line = 24;
+    SECTION("arrival during the answer does not start a conversation") {
+        a.line = 0;
+        a.reaction = Reaction::Listen;
+        b.line = 25;
+        b.reaction = Reaction::Talk;
+        tick(0);
+        CHECK(chat.line == 0);
+    }
+    SECTION("a late arrival misses the opening") {
+        a.phase = 2.5f;
+        tick(0);
+        CHECK(chat.line == 0);
+    }
+    SECTION("the opener was heard") {
+        tick(0);
+        REQUIRE(chat.line == 24);
+        a.line = 0;
+        a.reaction = Reaction::Listen;
+        b.line = 25;
+        b.reaction = Reaction::Talk;
+        bool same = false;
+        SECTION("new listener in the same slot") { ++b.resident; }
+        SECTION("new opener in the same slot") { a.resident = 500; }
+        SECTION("the opener has left") { people[0].hidden = true; }
+        SECTION("the original residents can answer after reordering") {
+            std::swap(people[0], people[1]);
+            same = true;
+        }
+        tick(3.8f);
+        if (same) {
+            CHECK(chat.line == 25);
+            CHECK(chat.resident == 101);
+        } else {
+            CHECK(chat.line == 0);
+            // A missed reply must not keep an unrelated new greeting waiting for 12 seconds.
+            b = {};
+            b.resident = 302;
+            b.reaction = Reaction::Greet;
+            b.line = 19;
+            tick(6.f);
+            REQUIRE(find(chat.line));
+            CHECK(find(chat.line)->setting == Setting::Greet);
+        }
+    }
+}
+
 TEST_CASE("encounters: follow the nearest visible speaker and preserve paired replies", "[encounters][hud]") {
     using namespace game::encounter;
     std::vector<npc::View> people(3);
