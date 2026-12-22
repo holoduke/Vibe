@@ -50,19 +50,24 @@ inline float waterline_x(float sea) { return kOriginX + (kOriginY - sea) / (kOri
 // Still never below the natural bed, still the slope itself along the swash.
 constexpr float kShoreX = 2088.0f;                       // (kShoreX = kRect[2]: the curve leaves the slope where its outline ends, so it lies over the slope's blend from the first metre)
 constexpr float kShoreA = 0.0005f, kShoreC = 3.0e-5f, kShoreSoft = 12.0f, kShoreEndDrop = 12.0f;
-constexpr float kShoreZ[4] = { 2600.0f, 2680.0f, 2740.0f, 2820.0f };     // z: nothing - all - all - nothing (the slope's outline is 2625 .. 2795)
-constexpr float kShoreBox[4] = { 2080.0f, 2600.0f, 2220.0f, 2820.0f };   // its outline (home.places beach_shore)
+constexpr float kShoreZ[4] = { 2600.0f, 2680.0f, 2740.0f, 2820.0f };     // z: how far the shelf has sunk toward the bay's ends (all - none - none - all)
+constexpr float kShoreBox[4] = { 2050.0f, 2575.0f, 2220.0f, 2845.0f };   // its outline (home.places beach_shore)
+// NO STEP WHERE THE TWO SHAPES MEET (2026-12-22; the owner: "in the water near shore ... some kind of border. straight line where
+// water goes against and somehow stops"). Toward the bay's ends the curve started up to 2.4 m BELOW the slope at kShoreX and was only
+// partly laid at the slope's corners: a wall along x = kShoreX, dead straight, and the surf broke against it. Now the ends' sinking
+// starts at nothing at kShoreX and at the slope's own ends (kRect), and grows smoothly away from both.
 inline float shore_ground(float h, float x, float z) {
     if (x < kShoreBox[0] || x > kShoreBox[2] || z < kShoreBox[1] || z > kShoreBox[3]) return h;
     auto ss = [](float a, float b, float v) { const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
     const float w = ss(kShoreZ[0], kShoreZ[1], z) * (1.0f - ss(kShoreZ[2], kShoreZ[3], z));
-    if (w <= 0.0f) return h;
     const float d = std::max(x - kShoreX, 0.0f);
-    const float p = slope_y(x) - kShoreA * d * d - kShoreC * d * d * d - kShoreEndDrop * (1.0f - w) * std::min(1.0f, (d + 8.0f) / 40.0f);
-    const float k = kShoreSoft * ss(40.0f, 70.0f, d);     // (the smooth max only out where the curve meets the deep: along the swash the slope itself)
+    const float e = std::max({ kRect[1] - z, z - kRect[3], 0.0f });      // past the bay's ends
+    const float p = slope_y(x) - kShoreA * d * d - kShoreC * d * d * d - kShoreEndDrop * (1.0f - w) * ss(0.0f, 45.0f, d) - 0.42f * e * e / (e + 12.0f);
+    const float k = kShoreSoft * std::max(ss(40.0f, 70.0f, d), ss(4.0f, 20.0f, e));     // (the smooth max only out where the curve meets the deep: along the swash the slope itself)
     float m = std::max(h, p);
     if (k > 0.0f) { const float q = std::max(k - std::abs(h - p), 0.0f) / k; m += q * q * k * 0.25f; }
-    return h + (m - h) * ss(0.0f, 0.35f, w) * (1.0f - ss(kShoreBox[2] - 15.0f, kShoreBox[2], x));      // (and to nothing at the outline's seaward side)
+    return h + (m - h) * ss(kShoreBox[0], kShoreBox[0] + 28.0f, x) * (1.0f - ss(kShoreBox[2] - 15.0f, kShoreBox[2], x))
+                       * ss(kShoreBox[1], kShoreBox[1] + 32.0f, z) * (1.0f - ss(kShoreBox[3] - 32.0f, kShoreBox[3], z));      // (to nothing at its outline)
 }
 // 0..1: the bay's sand at a place (beach_place.glsl beach_sand without its ragged edge).
 inline float sand(float x, float z) {
