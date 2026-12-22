@@ -11,6 +11,7 @@
 #define GPUP_SET 1
 #include "depth_conv.glsl"
 #include "scene_ubo.glsl"
+#include "speedboat_hull.glsl"
 #define GPUP_RO readonly
 #include "gpu_particles.glsl"
 
@@ -35,6 +36,7 @@ void main() {
     vec3 fw = (c - eye) / dist;
     float px = dist * P.right.w;                        // (a render pixel at its distance, m)
     float strength = q.color.a;
+    if ((kind==K_SPRAY || kind==K_BUBBLE) && speedboat_dry(c,dist)) strength=0.0;
     vec3 ax, ay;
     if (kind == K_SPARK || kind == K_SPRAY) {
         vec3 vv = q.vel_age.xyz;

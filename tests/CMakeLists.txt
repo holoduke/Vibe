@@ -158,6 +158,7 @@ add_executable(vibe_tests
     test_bar_crowd.cpp
     test_party_centre.cpp
     test_party_show.cpp
+    test_hit_geometry.cpp
     test_talk_calm.cpp
     test_loop_time.cpp
     test_station_music.cpp

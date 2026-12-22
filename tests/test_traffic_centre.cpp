@@ -70,6 +70,25 @@ TEST_CASE("nobody gets green while a vehicle is in the middle", "[traffic_centre
     REQUIRE(C.light(0, 1) == 0);
 }
 
+TEST_CASE("a stalled siren cannot lock the pedestrian phase out of the junction", "[traffic_centre][crossing]") {
+    auto C=centre();
+    VehicleSpace V;
+    V.put(on_main(1,-22.f,0.f,npc::kVsSiren));
+    C.ped(0,0,true,2u);
+    run(C,V,1.f);
+    REQUIRE(C.junctions()[0].app[0].siren);
+    bool served=false;
+    for (int i=0;i<350;++i) {
+        C.tick(.1f,V);
+        served |= C.light(0,1)==0;
+    }
+    CHECK(served);
+    CHECK_FALSE(C.junctions()[0].app[0].siren);
+    V.put(on_main(2,-80.f,15.f,npc::kVsSiren));
+    C.tick(.1f,V);
+    CHECK(C.junctions()[0].app[0].siren);
+}
+
 TEST_CASE("a siren gets green at once", "[traffic_centre]") {
     TrafficCentre C = centre();
     VehicleSpace V;

@@ -7,6 +7,7 @@
 #include "npc/avoid.h"
 #include "npc/foot_height.h"
 #include "npc/escape_path.h"
+#include "npc/zebra_walk.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1077,7 +1078,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
         const glm::vec2 p(a.pos.x,a.pos.z);
         space->around(p,16.f,foot_near);
         for (const auto* box:foot_near) {
-            if ((box->flags & kVsPerson) || std::abs(box->y-a.pos.y)>kVsHeight ||
+            if ((box->flags & kVsPerson) || vs_stop_line(box->key) || std::abs(box->y-a.pos.y)>kVsHeight ||
                 (vs_sys(box->key)==VSys::Traffic &&
                  (int(vs_index(box->key))==a.car || int(vs_index(box->key))==a.cm_bus))) continue;
             const float r=std::max(box->hl,box->hw)+std::min(7.f,pace*1.35f)+2.f;
@@ -1344,15 +1345,21 @@ bool World::Impl::walk_ground(Agent& a, glm::vec3 to, float dt, float v) {
     const glm::vec2 d = glm::vec2(to.x, to.z) - p;
     const float dl = glm::length(d);
     if (dl < 0.25f) { a.speed = 0.0f; a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
-    a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d / dl) - a.yaw), -3.5f * dt, 3.5f * dt));
     a.walk_v += std::clamp(std::min(v, 0.4f + dl * 1.5f) - a.walk_v, -3.0f * dt, 2.2f * dt);
-    if (crossings) {      // (a zebra: npc/crossing.h)
-        const glm::vec2 f(std::sin(a.yaw), -std::cos(a.yaw));
-        if (!cross_ok(a, a.pos + glm::vec3(f.x, 0.0f, f.y) * std::max(a.walk_v * dt, 0.35f))) { a.walk_v = 0.0f; a.speed = 0.0f; a.pose = Pose::Stand; return false; }
-        if (crossings->on_road(a.pos)) a.walk_v = std::max(a.walk_v, std::min(kCxWalk, 0.4f + dl * 1.5f));
-    }
+    if (crossings && crossings->on_road(a.pos)) a.walk_v = std::max(a.walk_v, std::min(kCxWalk, 0.4f + dl * 1.5f));
     a.walk_v = a.foot_speed(a.walk_v);
-    p += glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * (a.walk_v * dt);
+    float step=a.walk_v*dt;
+    if (crossings) {
+        const auto land=[&](glm::vec2 q) {
+            return (!ground_ok || ground_ok(q.x,q.y)) &&
+                std::none_of(no_walk.begin(),no_walk.end(),[&](const NoWalk& b){return b.crosses(p,q);});
+        };
+        step=zebra_stride(*crossings,space,0x10000u+uint32_t(&a-agents.data()),a.pos,p+d,a.yaw,a.walk_v,
+                          dt,a.foot_pass,foot_near,foot_obstacles,land);
+        if (step<=0.f) { a.walk_v=0.f; a.speed=0.f; a.pose=Pose::Stand; return false; }
+        a.walk_v=step/dt;
+    } else a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d / dl) - a.yaw), -3.5f * dt, 3.5f * dt));
+    p += glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * step;
     a.pos = glm::vec3(p.x, stop_floor(p, ground_h ? ground_h(p.x, p.y) : to.y), p.y);
     a.speed = a.walk_v; a.pose = Pose::Walk; a.style = 0;
     return false;

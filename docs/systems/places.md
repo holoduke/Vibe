@@ -5464,17 +5464,28 @@ On the north side of the coast road, 1 km west of the shopping centre towards th
 building of three floors - twelve bowling lanes, an arcade and a pool room at the ground, the club UNDERTOW in the cellar with a street door of its own,
 the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/places/afterglow`; travel spot `afterglow`.
 
-- **The model**: `tools/party/make_party.py` (Blender; `party_kit.py`, `_props`, `_shell`, `_bowling`, `_club`, `_show`, `_top`), pictures by `make_party_tex.py`.
+- **The model**: `tools/party/make_party.py` (Blender; `party_kit.py`, `_props`, `_shell`, `_rooms`, `_bowling`, `_club`, `_show`, `_top`), pictures by `make_party_tex.py`.
   Afterwards `vibe_placepack assets/places/afterglow --far 700`, `vibe_navbake assets/places/afterglow`, and `vibe_roadbake` when `.places` or `.roads`
   changed. The sets stream by distance and by box (`building`, `cellar`): the club's room is only drawn from within it.
+- **What it costs elsewhere** (2026-12-22): nothing but its far version (31 parts, 11 000 triangles within 700 m and beyond as one more far place). `party_tick` returns at once
+  beyond 190 m (people, lanes, lamps, fog, sound: all under `P.there`), the rooms are given back by the package stream, and its pictures drop to their
+  small levels: a texture put under a label `place/..` follows need by itself (`tex_stream_gpu.cpp`). A new place keeps to the same three rules. To check:
+  `VIBE_LOG_PLACES=1 VIBE_LOG_TEX_STREAM=1 VIBE_TEST_TRAVEL=1200:15`, and `+party` in the log's `[cpuprof]` lines.
+- **The layout check**: `blender -b --python tools/party/check_layout.py [-- plan.ppm]` (6 s, builds no mesh) names what stands in something else, what stands in a
+  way through (`WAYS_THROUGH` in `party_rooms.py`), and people nobody can walk to; it can write a plan of each floor. Run it before `make_party.py` after any
+  move. A thing's front looks to its frame's -y: a bench at `s` (-1, 1) beside a table is turned by `-s * pi / 2`, not `+s`.
+- **Below, round the hall** (`party_rooms.py`): the foyer behind the street door, the stair in a shaft of its own under a sloping ceiling, the lobby with the
+  cloakroom and the seats, the toilets on both sides of the stair. `art(frame, k, width, z)` hangs one of the ten pictures of `tex/gallery.jpg`.
 - **The ground**: the club stands in a pit the terrace cuts 6.9 m deep (`afterglow_cellar`). The paved plot is one `deck` footprint: nothing grows on it.
   The access road starts opposite the shooting range's: a crossroads. `GATE` in `party_shell.py` is where it arrives.
-- **Texture slots** 73 - 78 (`kTexParty`): lane boards, carpet, glazed tile, velvet, wall paintings, and a sheet of 25 cells (posters, arcade screens, food).
+- **Texture slots** 73 - 79 (`kTexParty`): lane boards, carpet, glazed tile, velvet, wall paintings, and a sheet of 25 cells (posters, arcade screens, food), 79 the wall pictures (eight upright 2:3, two wide 2:1).
 - **The rules** are `engine/party_centre.h` (no engine types, `tests/test_party_centre.cpp` [party]): the rig file, opening hours (hall and restaurant
   11:00 - 02:00, club 20:00 - 04:00, its door staff from 19:30), how many of the guests are there at an hour, the pins, the score, the dances.
-- **What lives** is `vk_engine/places/party_centre.cpp`. Up to 232 people at `hotel_cast::party` on (their line of the rig is their number), hidden when
-  they are not there at that hour or cannot be seen from the eye's floor; the nearest 40 are drawn. Poses: `people/party_play.h`, clips
+- **What lives** is `vk_engine/places/party_centre.cpp`. Up to 264 people at `hotel_cast::party` on (their line of the rig is their number), hidden when
+  they are not there at that hour or cannot be seen from the eye's floor; the nearest 64 are drawn (40 anywhere else in the world: `party_crowd`). Poses: `people/party_play.h`, clips
   `party_motion.qanim`. A shot sends that floor's people out through the doors along the navmesh.
+- **Who works a bar** (role `shake`; five in the club, four at the restaurant's island, one on the terrace) goes a round of 30 s on his stretch: shakes, walks to the tap,
+  draws a beer, turns to the shelves, brings the glass, sets it down (`party::barman_at`). The hands and the shaker or glass in them come from `partyplay::bar`.
 - **A lane** follows one clock: throw, roll, fall, machine, 19 s a ball. The pins are simulated in 2 ms steps from the moment the ball arrives, from
   numbers that follow from the lane and the clock - every machine on a LAN sees the same pins fall and nothing is sent. The bowler's hand and the ball
   come from the same curve (`party::swing`).
@@ -5487,6 +5498,8 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
   record's own order; the breakdown is smoke, the build a strobe that quickens, half a beat of black, the drop everything at once. Lamps, beams, strobes,
   laser fans, the lit floor, the LED wall and the rings all read the one `Show`. The strobe never exceeds four flashes a beat; the setting `club_strobe`
   (menu "strobe lights in the club", 0 - 100 %) scales it, under a quarter it is a soft swell. `tests/test_party_show.cpp` [party].
+- **Shadows below** (2026-12-22): the heads, washes, strobes and the still lamps each trace a shadow ray; only the light that fills the room (thrown back by the
+  walls, the floor, the screen) has none. In the club and the restaurant the nearest 48 people are in the ray-traced scene (`kRtBodies`; 10 elsewhere).
 - **Black light**: `lights::black_light()` (0..1) goes to `VlRegion::head4.w`; `deferred_lighting.frag` "BLACK LIGHT" makes white cloth and loud dyes glow.
   Cord, tape and paint that glow are the groups `uva..uvc` of `afterglow_dyn.mesh` (`tools/party/party_show.py`, also the fixtures).
 - **Smoke**: two fog machines (`fog` lines of the rig) feed the car smoke's fluid volume while the player is in the club (`club_smoke`). `smokevol::Inputs::room`

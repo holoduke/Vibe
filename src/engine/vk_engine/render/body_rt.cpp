@@ -20,6 +20,7 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/vk_engine/state/people.h"
+#include "engine/vk_engine/state/party.h"
 
 #include "engine/log.h"
 #include "engine/vk_pipelines.h"
@@ -37,6 +38,8 @@ namespace vibe {
 
 namespace {
 const float kRange = 40.0f;         // metres from the camera
+constexpr int kRtBodiesOut = 10;    // how many of the nearest; in a crowd under many lamps all there is room for (2026-12-22, the owner: "people in
+                                    // the club not casting shadows" - ten of forty dancers did)
 }
 
 std::vector<RtBodyKind>& rt_body_kinds() {
@@ -90,7 +93,7 @@ void VulkanEngine::init_body_rt() {
     const VkBufferUsageFlags as_in = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
                                      VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     void* map = nullptr;
-    body_rt_rest_buf_ = make(sizeof(Vertex) * nv, ssbo, true, body_rt_rest_alloc_, &map);
+    body_rt_rest_buf_ = make(sizeof(Vertex) * nv, ssbo | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true, body_rt_rest_alloc_, &map);
     std::memcpy(map, body_rt_rest_.data(), sizeof(Vertex) * nv);
     body_rt_skin_buf_ = make(sizeof(Vertex) * nv, ssbo, true, body_rt_skin_alloc_, &map);
     std::memcpy(map, body_rt_skin_.data(), sizeof(Vertex) * nv);
@@ -243,7 +246,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     body_rt_list_.clear();
     if (!body_rt_pipeline_ || !game_.player_body) return;
     struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; bool own = false; };
-    Cand cand[1 + net::kMaxPlayers + 8 + 32];
+    Cand cand[1 + net::kMaxPlayers + 8 + 72];
     int nc = 0;
     const glm::vec3 eye = current_frame_view_.eye_pos;
     // (2026-12-09, "peoplelit": somebody of the NPC world is DRAWN at model x scale(width, height, width) of their look -
@@ -285,7 +288,8 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     }
     if (nc == 0) return;
     std::sort(cand, cand + nc, [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
-    const uint32_t n = uint32_t(std::min(nc, int(kRtBodies)));
+    const bool crowd = party_crowd();
+    const uint32_t n = uint32_t(std::min(nc, crowd ? int(kRtBodies) : kRtBodiesOut));
     const uint32_t slot = frame_number_ % kFrameOverlap;
     static const float kInset = std::getenv("VIBE_BODY_RT_INSET") ? float(std::atof(std::getenv("VIBE_BODY_RT_INSET"))) : 0.012f;
 
@@ -295,9 +299,14 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     // the copy or outside it. (The soldier's for everybody had a slender or bare-armed person standing inside it.)
     const std::vector<RtBodyKind>& kinds = rt_body_kinds();
     RtBodyKind kind[kRtBodies]{};
+    PersonLook looks[kRtBodies];         // (their colours, for a mirror: shaders/hit_surface.glsl)
     for (uint32_t k = 0; k < n; ++k) {
         const Cand& c = cand[k];
         uint32_t ki = 0;
+        if (people_ && people_->ok) {
+            const int mh = mh_of_build(c.build);
+            looks[k] = c.person ? people_look(c.person, c.dress) : mh >= 0 ? people_mh_player_look(mh, int(c.outfit)) : people_soldier_look();
+        }
         if (people_ && people_->ok) {
             if (c.person && (!c.build || mh_of_build(c.build) >= 0)) {
                 const PersonLook look = people_look(c.person, c.dress);
@@ -327,6 +336,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         dep.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cmd, &dep);
     }
+    const VkDeviceAddress rest_addr = buffer_device_address(device_, body_rt_rest_buf_);
     VkAccelerationStructureGeometryKHR geom[kRtBodies]{};
     VkAccelerationStructureBuildGeometryInfoKHR bgi[kRtBodies]{};
     VkAccelerationStructureBuildRangeInfoKHR range[kRtBodies]{};
@@ -357,7 +367,13 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         //  reflection ray. Every copy was the soldier atlas' olive mean: he met a green figure in his bathroom mirror.
         //  Everybody else's copy keeps that colour.)
         body_rt_list_.push_back({ cand[k].model, cand[k].prev, body_rt_[slot][k].addr });
-        if (cand[k].own) body_rt_list_.back().color = glm::vec3(0.34f, 0.29f, 0.26f);
+        if (cand[k].own || crowd) body_rt_list_.back().color = glm::vec3(0.34f, 0.29f, 0.26f);
+        if (people_ && people_->ok) {
+            RtBodyInstance& in = body_rt_list_.back();
+            in.rest = rest_addr + VkDeviceAddress(kind[k].vfirst) * sizeof(Vertex);
+            in.indices = tri.indexData.deviceAddress;
+            std::copy(std::begin(looks[k].row), std::end(looks[k].row), in.look);
+        }
     }
     g_rt.cmd_build_as(cmd, n, bgi, ranges);
     compute_mark(cmd, kComputeBodies);

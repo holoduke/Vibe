@@ -54,6 +54,11 @@ constexpr float   kVsBodyL = 0.97f, kVsBodyW = 0.92f;
 constexpr uint32_t vs_key(VSys s, uint32_t i) { return (uint32_t(s) << 24) | (i & 0xFFFFFFu); }
 inline VSys vs_sys(uint32_t key) { return VSys(key >> 24); }
 inline uint32_t vs_index(uint32_t key) { return key & 0xFFFFFFu; }
+// Signal and zebra stop lines are instructions to drivers. The gate booms
+// between these two ranges are solid for people too (server/world.h).
+inline bool vs_stop_line(uint32_t key) {
+    return vs_sys(key)==VSys::None && ((key & 0xFFF000u)==0xFFD000u || (key & 0xFFF000u)==0xFFF000u);
+}
 
 struct VBox {
     glm::vec2 c{0.0f};         // the middle on the ground (x, z)

@@ -40,6 +40,10 @@ layout(set = 0, binding = 52) uniform sampler2DArray u_ww_disp;
 
 #include "terrain_rm_height_tex.glsl"
 #include "scene_ubo.glsl"
+layout(set = 0, binding = 54) uniform sampler2D u_ws_r;
+#define WS_TEX u_ws_r
+#include "water_solver.glsl"
+#undef WS_TEX
 #include "terrain_rm_noise_road.glsl"
 #include "terrain_rm_pebbles.glsl"
 #include "terrain_rm_heightfield.glsl"
@@ -82,7 +86,8 @@ void main() {
     // The waves, faded toward the coast as the full-screen pass fades them (terrain_raymarch.frag:
     // the depth under the level, the distance to the coast from the bed's slope).
     float tw_t = scene.water_params.w;
-    float sk = wt_sea_k(xz) * wt_harbor_scale(xz);
+    float sea = wt_sea_k(xz);
+    float sk = sea * wt_harbor_scale(xz);
     vec3 P = vec3(xz.x, wl, xz.y);
     if (sk > 0.0 && t < 19000.0) {
         // The centre always determines depth. Only shallow, enabled surf
@@ -140,6 +145,10 @@ void main() {
             // at the beach, all of it from 10 m of water.
             dxz *= mix(0.3, 1.0, smoothstep(1.5, 10.0, dep));
         }
+        // Sample at the displaced xz, where the normal and foam will be
+        // shaded. The wave train adds to the swell and the breaking surf.
+        if (scene.water_sw.w > 1.5 && scene.water_sw2.w > 0.5)
+            h += ws_wake_height(xz+dxz,sea*smoothstep(0.05,0.55,dep));
         P = vec3(xz.x + dxz.x, wl + h + su_h, xz.y + dxz.y);
     }
     gl_Position = pc.model * vec4(P - cam, 1.0);

@@ -68,11 +68,11 @@ def bowling():
                     for j in range(8): text(q, 'scr_w', '%d' % ((37 * (k + 1) * (j + 2) + r_ * 11 + (s > 0) * 7) % 9 + 1) if (j + r_ + k) % 5 else 'X', .075, -.27 + j * .10, -.047, z + .015)
                     text(q, 'scr_y', str(68 + (k * 31 + r_ * 23 + (s > 0) * 17) % 90), .09, .62, -.047, z + .012)
             g = Fr(c, 21.4, FL)                                  # two benches face each other over a table, open to the lanes
-            for s in (-1, 1): booth(g.sub(s * 1.35, .1, 0, s * math.pi / 2), 2.5, 'velvet', .62, .95)
+            for s in (-1, 1): booth(g.sub(s * 1.40, .1, 0, -s * math.pi / 2), 2.5, 'velvet', .62, .95)
             stamp(g, t_table_round(.42), 0, .1); g.solid(-.4, -.3, 0, .4, .5, .75); stamp(g, t_beer(), .16, .2, .75); stamp(g, t_beer(), -.2, .02, .75); stamp(g, t_plate(0 if k % 2 else 1), .05, -.15, .75); stamp(g, t_tumbler(k), -.12, .3, .75)
             pendant(g, 0, .1, 2.15, 4.99, 0)
             for s in (-1, 1):
-                if (k + (s > 0)) % 4 != 3: g.sub(s * 1.35, .1, 0, s * math.pi / 2).who('watch', .5 if k % 2 else -.45, -.36, .54, 0, (0, -1.0, .8), k)
+                if (k + (s > 0)) % 4 != 3: g.sub(s * 1.40, .1, 0, -s * math.pi / 2).who('watch', .5 if k % 2 else -.45, -.36, .54, 0, (0, -1.0, .8), k)
         # racks of house balls along the concourse's glass and between the corners
         for x in (-32.4, -28.9, -25.4, -21.9, -18.4):
             f = Fr(x + .0, 15.0, FL, math.pi)
@@ -92,7 +92,7 @@ def bowling():
 def ground_floor():
     with zone('l'):
         # inner walls
-        wall('wall_d', 'wall_d', -11.0, 25.0, -11.0, 49.6, FL, 5.3, .16); wall('render', 'render', -11.0, 28.4, 0.0, 28.4, FL, 5.3, .16); wall('wall_d', 'render', 3.2, 28.0, 3.2, 34.0, FL, 5.3, .16); wall('render', 'wall_d', -11.0, 34.0, 5.0, 34.0, FL, 5.3, .16) 
+        wall('wall_d', 'wall_d', -11.0, 25.0, -11.0, 49.6, FL, 5.3, .16); wall('render', 'render', -11.0, 28.4, 3.2, 28.4, FL, 5.3, .16); wall('wall_d', 'render', 3.2, 28.0, 3.2, 34.0, FL, 5.3, .16); wall('render', 'wall_d', -11.0, 34.0, 5.0, 34.0, FL, 5.3, .16) 
         wall('wall_d', 'wall_d', 18.0, 14.1, 18.0, 49.6, FL, 5.3, .2); wall('wall_d', 'wall_d', 5.0, 28.0, 3.2, 28.0, FL, 5.3, .16)
         # ---- the lobby: the desk, a wall of shoes behind it
         f = Fr(-6.0, 25.6, FL); L = 7.2
@@ -111,20 +111,19 @@ def ground_floor():
         for x, y in ((-7.5, 18), (-1.8, 16.2)): 
             f = Fr(x, y, 0)
             f.ring('lamp_c', 0, 0, 4.45, 1.0, .03, 56, 8); f.ring('bronze', 0, 0, 4.49, 1.0, .035, 56, 8); [f.cyl('dark', (math.cos(a), math.sin(a), 4.5), (0, 0, 5.29), .003, 5) for a in (0, TAU / 3, 2 * TAU / 3)]; W.lamp(x, y, 4.2, .8)
-        stamp(W, t_sofa('boucle', 2.4), -8.4, 20.6, FL, math.pi); stamp(W, t_lounge('leather'), -9.6, 18.4, FL, math.pi / 2); stamp(W, t_table_stone(.45), -7.9, 18.7, FL - .3); W.solid(-9.6, 20.2, FL, -7.2, 21.0, FL + .7)
+        stamp(W, t_sofa('boucle', 2.4), -7.2, 22.3, FL, 0); stamp(W, t_lounge('leather'), -5.4, 20.7, FL, -math.pi / 2); W.solid(-5.8, 20.3, FL, -5.0, 21.1, FL + .6); W.solid(-7.55, 20.25, FL, -6.85, 20.95, FL + .45); stamp(W, t_table_stone(.45), -7.2, 20.6, FL - .3); W.solid(-8.4, 21.85, FL, -6.0, 22.75, FL + .7)
         for x, y, k in ((-10.4, 15.0, 1), (4.3, 15.0, 2), (-10.3, 22.6, 3), (4.5, 27.4, 4)): stamp(W, t_plant(k), x, y, FL, k); W.solid(x - .2, y - .2, FL, x + .2, y + .2, FL + 1)
         # the stair, its light, what stands under it
-        stair(ST[0], ST[1], ST[2], ST[3], FL, UP, 'oak_floor', 'bronze', (True, True), 'lamp_c'); wall('walnut', 'walnut', ST[0] - .02, 27.6, ST[0] - .02, 23.0, FL, 2.8, .05); wall('walnut', 'walnut', ST[1] + .02, 23.0, ST[1] + .02, 27.6, FL, 2.8, .05)
-        f = Fr(3.38, 21.4, FL, math.pi / 2); f.r('bronze', -.8, -.05, 0, .8, .02, 2.5, .01)
-        neon(Fr(-10.95, 22, 0, math.pi / 2), 'neon_v', 'arcade & pool', .34, 0, -.1, 3.6, .010)
-        for i, k in enumerate((1, 6, 7)): f = Fr(-10.98 + .0, 30 + i * 0, 0); pass
+        stair(ST[0], ST[1], ST[2], ST[3], FL, UP, 'oak_floor', 'bronze', (True, True), 'lamp_c'); wall('walnut', 'walnut', ST[0] - .02, 27.6, ST[0] - .02, 23.0, FL, 2.8, .05); wall('walnut', 'walnut', ST[1] + .02, 23.0, ST[1] + .02, 27.6, FL, 2.8, .05); wall('walnut', 'walnut', ST[0], 23.0, ST[1], 23.0, FL, 2.8, .05)
+        for x, y, a, word, g_ in ((-10.96, 17.8, math.pi / 2, 'bowling', 'neon_o'), (5.0, 16.4, -math.pi / 2, 'arcade & pool', 'neon_v')):      # signs over the two ways out of the lobby
+            q = Fr(x, y, 0, a); q.r('dark', -1.75, .02, 3.35, 1.75, .08, 4.05, .015); neon(q, g_, word, .42, 0, 0, 3.57, .012); [q.cyl('dark', (s * 1.5, .05, 4.04), (s * 1.5, .05, 5.29), .008, 8) for s in (-1, 1)]
         for i, k in enumerate((1, 2, 5)): f = Fr(-9.2 + i * 3.0, 34.17, FL, math.pi); f.r('bronze', -.66, -.04, 1.2, .66, 0, 2.52, .01); pic(f, 'cells', -.62, .62, 1.24, 2.48, -.044, cell_uv(k))
         # ---- the arcade
         games = (9, 10, 11, 13, 14, 16)
-        for i in range(9): cabinet(Fr(17.45, 16.0 + i * 1.12, FL, -math.pi / 2), games[i % 6], i, i in (1, 4, 6))
-        for i in range(4): cabinet(Fr(9.8, 20.4 + i * 1.1, FL, -math.pi / 2), games[(i + 2) % 6], 20 + i, i == 2); cabinet(Fr(9.0, 20.4 + i * 1.1, FL, math.pi / 2), games[(i + 4) % 6], 30 + i, i == 1)
-        for i in range(4): pinball(Fr(6.8 + i * 1.15, 33.3, FL), i, i in (0, 2))
-        claw(Fr(13.2, 32.6, FL)); hoops(Fr(15.6, 31.6, FL)); air_hockey(Fr(13.4, 17.8, FL))
+        for i in range(12): cabinet(Fr(17.45, 16.0 + i * 1.12, FL, -math.pi / 2), games[i % 6], i, i in (1, 4, 6))
+        for i in range(4): cabinet(Fr(8.95, 20.4 + i * 1.1, FL, -math.pi / 2), games[(i + 2) % 6], 20 + i, i == 2); cabinet(Fr(9.65, 20.4 + i * 1.1, FL, math.pi / 2), games[(i + 4) % 6], 30 + i, i == 1)
+        for i in range(4): pinball(Fr(3.95, 28.75 + i * 1.2, FL, math.pi / 2), i, i in (0, 2))
+        claw(Fr(12.4, 33.42, FL)); hoops(Fr(14.6, 32.88, FL)); claw(Fr(16.6, 33.42, FL)); art(Fr(3.2, 30.55, FL, math.pi / 2), 8, 3.6, 2.35); air_hockey(Fr(13.4, 17.8, FL))
         for i in range(6):
             pts = [(6 + 11.4 * u, 16.5 + i * 2.9 + .9 * math.sin(u * 7 + i * 1.3), 4.9 + .15 * math.sin(u * 5 + i)) for u in [j / 48 for j in range(49)]]; W.tube(('neon_v', 'neon_b', 'neon_p')[i % 3], pts, .018, 8)
         for x, y in ((8, 18.5), (14.5, 22), (8, 27), (14.5, 28.5)): W.lamp(x, y, 4.5, .45)
@@ -133,13 +132,15 @@ def ground_floor():
         # ---- the pool room
         wall('wall_d', 'wall_d', 5.0, 34.0, 18.0, 34.0, FL, 5.3, .16, holes=((1.5, 6.0, FL, 3.2),))
         for i in range(6):
-            x, y = -7.0 + (i % 3) * 7.0, 38.4 + (i // 3) * 6.6; pool_table(x, y, i)
+            x, y = -6.4 + (i % 3) * 7.6, 38.6 + (i // 3) * 6.2; pool_table(x, y, i)
         for x in (-10.7,):
-            for y in (36.5, 41.5, 46.5): cue_rack(Fr(x, y, FL, math.pi / 2))
+            for y in (36.5, 41.5, 46.5): cue_rack(Fr(-10.99, y, FL, math.pi / 2))
+        for y, k in ((39.0, 6), (44.0, 4)): art(Fr(-10.99, y, FL, math.pi / 2), k, 1.2, 1.1)
+        for y, k in ((35.4, 2), (46.4, 7)): art(Fr(17.8, y, FL, -math.pi / 2), k, 1.2, 1.1)
         for x in (-3.5, 3.5, 10.8): 
-            f = Fr(x, 49.4, FL); booth(f, 3.4, 'velvet', .62, 1.1); stamp(f, t_table_round(.36), 0, -1.0); f.solid(-.3, -1.3, 0, .3, -.7, .75); stamp(f, t_beer(), .1, -1.0, .75); stamp(f, t_tumbler(1), -.12, -.92, .75); pic(f.sub(0, .12), 'cells', -.7, .7, 1.5, 2.9, -.05, cell_uv((7, 8, 0)[int(x > 0) + int(x > 5)])); f.r('bronze', -.74, .075, 1.46, .74, .1, 2.94, .01)
+            f = Fr(x, 49.55, FL); booth(f, 3.4, 'velvet', .62, 1.1); stamp(f, t_table_round(.36), 0, -1.0); f.solid(-.3, -1.3, 0, .3, -.7, .75); stamp(f, t_beer(), .1, -1.0, .75); stamp(f, t_tumbler(1), -.12, -.92, .75); pic(f.sub(0, .12), 'cells', -.7, .7, 1.5, 2.9, -.05, cell_uv((7, 8, 0)[int(x > 0) + int(x > 5)])); f.r('bronze', -.74, .075, 1.46, .74, .1, 2.94, .01)
             f.who('watch', -.7, -.36, .54, 0, (0, -3, .9), 9)
-        for i in range(3): dart_board(Fr(17.95, 37 + i * 3.2, FL, -math.pi / 2))
+        for i in range(3): dart_board(Fr(17.79, 37.6 + i * 3.0, FL, -math.pi / 2))
         neon(Fr(11.5, 33.98, 0, 0), 'neon_g', 'POOL', .7, -.0, -.05, 3.5, .016)
 
 

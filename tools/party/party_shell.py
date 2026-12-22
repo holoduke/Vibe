@@ -145,7 +145,7 @@ def site():
         for i in range(9): bollard(-12 + i * 2.0, -5.2)
         for x in (28.6, 32.4): palm(x, 1.5, .2); palm(x - 61, 5, .2)
         bike_rack(-35.8, 20)
-        bin_(-13, 9.5); bin_(6.2, 9.5); bin_(16.6, 9)
+        bin_(-13, 9.5); bin_(6.2, 9.5); bin_(18.8, 9.8)
         menu_stand(4.6, 10.6)
         totem(GATE + 11.4, -63.0)
         # outside tables under parasols before the arcade
@@ -268,3 +268,10 @@ def moving():
                 a0, a1 = TAU * i / n + .010 / max(.2, math.sin(tm)), TAU * (i + 1) / n - .010 / max(.2, math.sin(tm)); q = [(R * math.sin(t) * math.cos(a), R * math.sin(t) * math.sin(a), R * math.cos(t)) for t, a in ((t1 - .008, a0), (t1 - .008, a1), (t0 + .008, a1), (t0 + .008, a0))]
                 am = (a0 + a1) / 2; m.quad(*q, n=[(math.sin(tm) * math.cos(am), math.sin(tm) * math.sin(am), math.cos(tm))] * 4)
         W.add('mirror', m); W.ball('core', 0, 0, 0, R * .985, seg=32, rings=20)
+
+
+def moving_bar():
+    """What a barman has in his hands (engine/vk_engine/people/party_play.h bar): the shaker, a glass of beer; each stands on its origin."""
+    with zone('d'):
+        W.lathe('shaker', [(0, 0), (.036, 0), (.038, .004), (.045, .13), (.0455, .135), (.044, .138), (.040, .175), (.026, .20), (.0255, .205), (.0245, .232), (.018, .24), (0, .242)], seg=32)
+        W.lathe('glass_beer', [(0, 0), (.030, 0), (.031, .004), (.039, .132), (0, .133)], seg=24); W.lathe('glass_foam', [(.039, .132), (.040, .150), (.034, .157), (0, .160)], seg=24)

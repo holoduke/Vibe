@@ -15,13 +15,29 @@ namespace vibe::speedboat {
 using glm::vec2; using glm::vec3; using glm::mat4;
 
 constexpr int   kCount   = 3;
+constexpr float kDrawn   = 1100.f;
 constexpr float kMass    = 1450.0f;
 constexpr float kDraft   = 0.42f;            // the hull's depth in the water at rest
 constexpr float kLength  = 6.9f, kBeam = 2.36f;
 constexpr float kPush    = 7.2f;             // m/s2, flat out from a standstill
 constexpr float kSwing   = 0.50f;            // rad: the outboards' greatest angle
-constexpr vec3  kProp    { 0.0f, -0.48f, 3.35f };    // where the propellers push
-constexpr vec3  kPivot   { 0.0f, 0.42f, 3.18f };     // the outboards turn about this upright line (make_speedboat.py)
+// The two mounting pins and shaft centres in tools/harbor/make_speedboat.py.
+constexpr vec3 pin(int side) { return {side ? .31f : -.31f, .42f, 3.60f}; }
+constexpr vec3 hub(int side) { return {side ? .31f : -.31f, -.50f, 4.025f}; }
+constexpr float kBladeRadius = .165f;
+constexpr float kShaftRpm = 5800.f / 1.85f; // engine redline and lower unit reduction
+inline mat4 motor_pose(int side, float steer) {
+    const vec3 p=pin(side);
+    return glm::translate(glm::rotate(glm::translate(mat4(1.f),p),steer,vec3(0,1,0)),-p);
+}
+inline mat4 prop_pose(int side, const mat4& motor, float phase) {
+    const vec3 p=hub(side);
+    return glm::translate(glm::rotate(glm::translate(motor,p),side ? -phase : phase,vec3(0,0,1)),-p);
+}
+inline float advance_shaft(float phase, float shaft_rpm, float dt) {
+    constexpr float tau=6.28318530718f;
+    return std::remainder(phase+shaft_rpm*(tau/60.f)*dt,tau);
+}
 constexpr vec3  kHelm    { 0.36f, 0.80f, 0.30f };    // the driver's hips
 constexpr vec3  kWheel   { 0.36f, 1.12f, -0.17f };   // the steering wheel's hub
 constexpr float kWheelTilt = 0.62f;                  // rad: how far its axis leans up from level
@@ -55,9 +71,12 @@ struct Boat {
     PhysicsWorld::BodyHandle handle = 0;
     Controls in;                                  // what is asked for
     float push = 0.0f, swing = 0.0f;              // what the engines and the steering do now (eased)
-    float rpm = 0.0f;                             // 0..1, for the sound
+    float rpm = 0.0f;                             // 0..1 engine speed for sound, shafts and thrust
     float slam = 0.0f;                            // m/s: the hardest blow of the hull on the water since it was read
-    float wet = 1.0f, stern_wet = 1.0f;           // how much of the hull (of its stern) is in the water, 1 at rest
+    float wet = 1.0f;                             // how much of the hull is in the water, 1 at rest
+    float immersion[2]{1.f,1.f};                 // fraction of each propeller disc in water
+    Sea at_prop[2]{};
+    bool props_sampled=false;
     float over = 0.0f;                            // s it has lain on its side or its back
     bool  moored = true, aground = false;
     std::array<Sea, 8> sea{};
@@ -77,12 +96,59 @@ struct Boat {
     vec3 point(vec3 p) const { return vec3(body * glm::vec4(p, 1.0f)); }
     vec3 ahead() const { return -vec3(body[2]); }
     float speed() const { return glm::dot(v, ahead()); }
+    // The local +z shaft axis points aft. The hull feels the opposite of the jet.
+    vec3 shaft_axis() const {
+        return vec3(body[2])*std::cos(swing) + vec3(body[0])*std::sin(swing);
+    }
+    vec3 prop_centre(int side) const {
+        return point({pin(side).x,hub(side).y,pin(side).z}) + shaft_axis()*(hub(side).z-pin(side).z);
+    }
+    bool engaged() const { return !moored && std::abs(push) > .01f; }
+    float shaft_rpm() const {
+        return engaged() ? kShaftRpm*rpm*std::clamp(push/.12f,-1.f,1.f) : 0.f;
+    }
+    float loaded_rpm() const {
+        return std::min(1.f,.10f+.62f*std::abs(push)+.28f*std::abs(speed())/25.f);
+    }
+    float thrust(int side) const {
+        // Until the engine spools up, propeller thrust rises with shaft speed squared.
+        const float fraction=std::min(1.f,std::abs(shaft_rpm())/(kShaftRpm*loaded_rpm()));
+        return push*immersion[side]*fraction*fraction;
+    }
+    template <class Sample>
+    void sample_props(Sample&& sample, bool fresh) {
+        if (!engaged()) { props_sampled=false; return; }
+        for (int j=0;j<2;++j) {
+            const vec3 p=prop_centre(j);
+            if (fresh || !props_sampled) at_prop[j]=sample(p.x,p.z);
+            const auto& s=at_prop[j];
+            const float top=glm::smoothstep(-kBladeRadius,kBladeRadius,s.y-p.y);
+            const float bottom=glm::smoothstep(-kBladeRadius,kBladeRadius,s.bed-p.y);
+            immersion[j]=std::max(0.f,top-bottom);
+        }
+        props_sampled=true;
+    }
+    // Boats use only bit 0 (piloted) of the aircraft flags. In the remaining
+    // bits send 15 steering positions and neutral, five ahead and two astern.
+    uint8_t drive_flags() const {
+        const int steer=8+int(std::lround(7.f*std::clamp(swing/kSwing,-1.f,1.f)));
+        const int gear=!engaged() ? 0 : push<0.f ? (push<-.33f ? 7 : 6)
+                         : std::clamp(int(std::lround(push*5.f)),1,5);
+        return uint8_t((steer<<4)|(gear<<1));
+    }
+    void read_drive(uint8_t flags) {
+        const int steer=flags>>4, gear=(flags>>1)&7;
+        swing=steer ? float(steer-8)*(kSwing/7.f) : 0.f;
+        // Earlier senders only supplied revs, including in neutral.
+        push=!steer ? std::max(0.f,rpm-.1f) : gear==7 ? -.45f : gear==6 ? -.225f : float(gear)*.2f;
+        if (moored) push=0.f;
+    }
 
     void place(vec3 at, float yaw) {
         body = glm::translate(mat4(1.0f), at) * glm::mat4_cast(glm::angleAxis(-yaw, vec3(0, 1, 0)));
         previous = body; v = w = vec3(0.0f);
     }
-    void go_home(float level) { place(vec3(berth.x, level, berth.z), berth_yaw); moored = true; in = {}; push = swing = 0.0f; }
+    void go_home(float level) { place(vec3(berth.x, level, berth.z), berth_yaw); moored = true; in = {}; push = swing = rpm = 0.0f; props_sampled=false; }
     // Unoccupied, secured boats need collision only on the approach.
     // Boats under way and network replicas keep their original reach.
     bool in_range(float metres, bool driven, bool remote) const {
@@ -149,16 +215,26 @@ struct Boat {
                 accel(-vec3(kv.x, 0.0f, kv.z) * (4.5f / 8.0f), keel);
             }
         }
-        wet = all; stern_wet = stern;
+        wet = all;
         const float grip = std::min(all * 1.6f, 1.0f), bite = std::clamp(stern * 1.6f, 0.0f, 1.0f);
         accel(vec3(0.0f, 9.81f * lift * grip, 0.0f), point({ 0.0f, 0.0f, c.z + 0.12f }));       // (a touch aft of the middle: the bow comes down again on the plane)
         accel(-fwd * drag(u) * grip, com);
         // THE ENGINES: they push where they point; coasting, the legs still steer a little
         const vec3 flat_right = glm::normalize(vec3(right.x, 0.0f, right.z) + vec3(1e-5f, 0.0f, 0.0f));
-        const vec3 dir = fwd * std::cos(swing) - right * std::sin(swing);      // (the wheel to the right: the stern is pushed left)
-        const vec3 prop = point(kProp);
-        accel(dir * (kPush * push * bite), vec3(prop.x, com.y - 0.34f, prop.z));
-        accel(-right * (std::sin(swing) * bite * std::clamp(0.030f * u * std::abs(u), -5.0f, 5.0f)), vec3(prop.x, com.y, prop.z));
+        sample_props(sample,fresh);
+        const float load=engaged() ? .5f*(immersion[0]+immersion[1]) : bite;
+        const float rev=std::min(1.f,loaded_rpm()+.25f*(1.f-load)*std::abs(push));
+        rpm += (rev - rpm) * std::min(1.0f, dt * 6.0f);
+        if (engaged()) {
+            const vec3 axis=shaft_axis();
+            for (int j=0;j<2;++j) {
+                const vec3 p=prop_centre(j);
+                // Keep the effective trim lever of the planing hull.
+                accel(-axis*(.5f*kPush*thrust(j)),vec3(p.x,com.y-.34f,p.z));
+            }
+        }
+        const vec3 legs=point({0,0,pin(0).z});
+        accel(-right * (std::sin(swing) * bite * std::clamp(0.030f * u * std::abs(u), -5.0f, 5.0f)), vec3(legs.x, com.y, legs.z));
         // it leans INTO a turn, as a planing vee does, and its flat bottom stops it rolling and turning on
         const float turn = -w.y * std::clamp(u, 0.0f, 25.0f);                  // (> 0: turning right)
         const float heel = std::clamp(0.030f * turn, -0.42f, 0.42f);
@@ -170,9 +246,6 @@ struct Boat {
         const float yaw_drag = grip * w.y * 1.5f;
         accel( flat_right * -yaw_drag, com + fwd * 1.0f * -1.0f);
         accel( flat_right *  yaw_drag, com + fwd * 1.0f);
-        // the revs: the load of the water, free when the propellers come out of it
-        const float rev = std::clamp(0.10f + 0.62f * std::abs(push) + 0.28f * std::abs(u) / 25.0f + 0.25f * (1.0f - bite) * std::abs(push), 0.0f, 1.0f);
-        rpm += (rev - rpm) * std::min(1.0f, dt * 6.0f);
         // tied up: two lines hold it to its berth
         if (moored) {
             const vec3 off(berth.x - body[3].x, 0.0f, berth.z - body[3].z);

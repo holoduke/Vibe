@@ -851,8 +851,8 @@ private:
     static constexpr int kTexNuclear         = 63;    // the power station (2026-12-19, agent nuclear; assets/places/power_station/tex, tools/power/make_station_tex.py): 63 weathered cast concrete (4 m), 64 profiled steel cladding (2 m), 65 open-mesh grating (1 m), 66 the control room's screens' atlas; world-space weathering on 63/64: shaders/nuke_finish.glsl
     static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; assets/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
     static constexpr int kTexForecourt       = 72;    // the service station's printed sheet: pump faces, labels, signs, machine fronts (2026-12-22; tools/gasstation/make_forecourt_tex.ps1)
-    static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; assets/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food
-    static constexpr int kTerrainMatCount    = 72;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; assets/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food, 79 the wall pictures
+    static constexpr int kTerrainMatCount    = 73;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.
@@ -1624,10 +1624,11 @@ private:
     void destroy_skin_blur();
     // The soldiers in the ray-traced scene (vk_engine/body_rt.cpp): the nearest few get a copy,
     // skinned by a compute pass and rebuilt into a BLAS every frame, one set per frame in flight.
-    static constexpr uint32_t kRtBodies = 10;      // (6 until 2026-12-01: in a room of twenty most cast no shade and had none - deferred_lighting.frag PEOPLE-4)
+    static constexpr uint32_t kRtBodies = 48;      // (room for a crowd - the party centre; anywhere else body_rt.cpp traces the nearest kRtBodiesOut)
+                                                  // (6 until 2026-12-01: in a room of twenty most cast no shade and had none - deferred_lighting.frag PEOPLE-4)
     struct RtBody { VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkBuffer buf = VK_NULL_HANDLE, scratch = VK_NULL_HANDLE;
                     VmaAllocation alloc = nullptr, scratch_alloc = nullptr; VkDeviceAddress addr = 0, scratch_addr = 0; };
-    struct RtBodyInstance { glm::mat4 model, prev_model; VkDeviceAddress blas; glm::vec3 color{0.23f, 0.26f, 0.17f}; };      // (color: what a reflection or a bounce ray sees it as - rt.cpp; the default is the soldier atlas' mean)
+    struct RtBodyInstance { glm::mat4 model, prev_model; VkDeviceAddress blas; glm::vec3 color{0.23f, 0.26f, 0.17f}; VkDeviceAddress rest = 0, indices = 0; glm::vec4 look[6]{}; };      // (color: what a reflection or a bounce ray sees it as - rt.cpp; the default is the soldier atlas' mean)
     std::vector<Vertex>   body_rt_rest_, body_rt_skin_;      // the level 2 body + head, merged (CPU copy for the upload)
     std::vector<uint32_t> body_rt_idx_;
     uint32_t      body_rt_verts_ = 0, body_rt_tris_ = 0;
@@ -3013,7 +3014,6 @@ private:
     void      boat_physics(float dt);               // one fixed step
     void      boat_after(float dt);                 // the pose drawn, the camera, the spray, the sound
     void      boat_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      boat_wakes(std::vector<glm::vec4>& place_radius, std::vector<glm::vec3>& vel) const;
     bool      boat_seat(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more) const;      // (player 0: this one)
     void      boat_player_colliders(std::vector<collision::AABB>& out) const;
     void      boat_net_send(float dt);
@@ -4077,6 +4077,10 @@ private:
     VkBuffer materials_buffer_ = VK_NULL_HANDLE;
     VmaAllocation materials_alloc_ = nullptr;
     void* materials_mapped_ = nullptr;
+    VkBuffer hit_geometry_buffer_ = VK_NULL_HANDLE;      // (engine/hit_geometry.h: what a mirror's rays hit)
+    VmaAllocation hit_geometry_alloc_ = nullptr;
+    void* hit_geometry_mapped_ = nullptr;
+    uint32_t hit_geometry_rows_ = 0;
 
     // Per-instance previous-frame world matrix (mat4 per slot, indexed by
     // TLAS custom index). Foundation for proper motion vectors / SVGF: a

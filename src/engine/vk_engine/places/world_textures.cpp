@@ -1319,7 +1319,7 @@ void VulkanEngine::load_foliage_textures() {
         { kTexTower + 0, "tower", "marble", 0.0f }, { kTexTower + 1, "tower", "verde", 0.0f }, { kTexTower + 2, "tower", "walnut", 0.9f },
         { kTexTower + 3, "tower", "onyx", 0.0f }, { kTexTower + 4, "tower", "lounge", 1.6f },
         { kTexParty + 0, "afterglow", "lane", 0.0f }, { kTexParty + 1, "afterglow", "carpet", 1.2f }, { kTexParty + 2, "afterglow", "tile", 1.4f },
-        { kTexParty + 3, "afterglow", "velvet", 2.6f }, { kTexParty + 4, "afterglow", "murals", 0.0f }, { kTexParty + 5, "afterglow", "cells", 0.0f },
+        { kTexParty + 3, "afterglow", "velvet", 2.6f }, { kTexParty + 4, "afterglow", "murals", 0.0f }, { kTexParty + 5, "afterglow", "cells", 0.0f }, { kTexParty + 6, "afterglow", "gallery", 0.0f },
     };
     for (const Own& own : kOwn) {
         const std::string p = resolve(std::string("../places/") + own.place + "/tex/" + own.name + ".jpg");
@@ -2143,6 +2143,7 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_ROCK,  kTexParty + 3, "party/placeholder" },
         { TM_ROCK,  kTexParty + 4, "party/placeholder" },
         { TM_ROCK,  kTexParty + 5, "party/placeholder" },
+        { TM_ROCK,  kTexParty + 6, "party/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

@@ -1,5 +1,6 @@
 // Rebuild or refit the frame's ray-tracing scene. Resource setup, terrain
 // refits and static brush baking live in rt_setup.cpp.
+#include "engine/hit_geometry.h"
 #include "engine/veg_lod.h"
 #include "engine/forest_groves.h"
 #include "engine/vk_engine/settings_types.h"
@@ -237,6 +238,9 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // when it changed, dynamic block every build) - see frame_upload.cpp.
     tlas_dyn_mats_.clear();
     tlas_dyn_prevs_.clear();
+    static hitgeo::Table hits;           // (what a mirror's rays read of a hit - written along with the instances)
+    static std::vector<glm::uvec4> hit_rows;
+    hits.clear();
 
     // Materials/prev_transforms layout:
     //   slots [0..M-1]   per-brush data for the castle (always populated)
@@ -689,6 +693,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     const size_t base = tlas_dyn_prevs_.size();
     tlas_dyn_mats_.resize(3 * (base + parts_pick.size()));
     tlas_dyn_prevs_.resize(base + parts_pick.size());
+    hits.entries.resize(base + parts_pick.size());
     auto put = [&](uint32_t slot, const CastleMeshGpu& g, uint32_t mask,
                    glm::vec4 color, glm::vec4 emissive, glm::vec4 tex) {
         dst[n + slot] = instance(g.xf, partblas::addr(g), mat_idx + slot, mask, 0);
@@ -701,6 +706,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         m[1] = emissive;
         m[2] = tex;
         tlas_dyn_prevs_[base + slot] = g.xf_prev;
+        if ((g.tex_albedo >= 0 || g.tex_normal >= 0) && g.mesh.vertex_buffer && g.mesh.index_buffer &&
+            glm::distance(mask_eye, glm::clamp(mask_eye, g.bmin, g.bmax)) < hitgeo::kReach)
+            hits.entries[base + slot] = { buffer_device_address(device_, g.mesh.vertex_buffer), buffer_device_address(device_, g.mesh.index_buffer),
+                                          uint32_t(g.triplanar ? hitgeo::kByPlace : hitgeo::kByUv), g.uv_scale };
     };
     uint32_t kept = 0;
     for (const CastleMeshGpu* gp : parts_pick) {
@@ -754,6 +763,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     mat_idx += kept;
     tlas_dyn_mats_.resize(3 * (base + kept));
     tlas_dyn_prevs_.resize(base + kept);
+    hits.entries.resize(base + kept);
     });
     // Object fields (objects.cpp): the ones that look biggest from the eye, each an instance of its kind's ONE structure.
     for (const ObjDraw& od : objects_near_rt()) {
@@ -805,8 +815,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     }
 
     // The soldiers (their BLAS is in model space).
-    for (const RtBodyInstance& b : body_rt_list_)
+    for (const RtBodyInstance& b : body_rt_list_) {
+        if (b.rest && n < tlas_max_instances_) hits.person(tlas_dyn_prevs_.size(), b.rest, b.indices, b.look);
         write_instance(b.model, b.prev_model, glm::vec4(b.color, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, kBodyRayTag);
+    }
 
     if (branch_shadow::enabled) {
         const auto before = n;
@@ -937,6 +949,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                sizeof(glm::vec4) * tlas_dyn_mats_.size(), materials_mapped_);
         upload(prev_transforms_buffer_, sizeof(glm::mat4) * dyn_mat_base, tlas_dyn_prevs_.data(),
                sizeof(glm::mat4) * tlas_dyn_prevs_.size(), prev_transforms_mapped_);
+        if (hit_geometry_buffer_) {
+            hits.pack(dyn_mat_base, hit_geometry_rows_, hit_rows);
+            upload(hit_geometry_buffer_, 0, hit_rows.data(), hit_rows.size() * sizeof(glm::uvec4), hit_geometry_mapped_);
+        }
     }
 
     VkAccelerationStructureBuildRangeInfoKHR range{};

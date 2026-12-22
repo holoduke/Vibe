@@ -33,8 +33,8 @@ inline float hash01(uint32_t k, uint32_t salt) {
 }
 
 // ------------------------------------------------------------------ the rig
-enum class Role : uint8_t { Clerk, Watch, Bowl, Arcade, Pool, Cue, Dine, Sit, Dj, Shake, Tap, Dance, Sway, Bouncer, Queue, Chef, Waiter, View, Count };
-constexpr const char* kRole[] = { "clerk", "watch", "bowl", "arcade", "pool", "cue", "dine", "sit", "dj", "shake", "tap", "dance", "sway", "bouncer", "queue", "chef", "waiter", "view" };
+enum class Role : uint8_t { Clerk, Watch, Bowl, Arcade, Pool, Cue, Dine, Sit, Dj, Shake, Tap, Dance, Sway, Bouncer, Queue, Chef, Waiter, View, Fresh, Count };
+constexpr const char* kRole[] = { "clerk", "watch", "bowl", "arcade", "pool", "cue", "dine", "sit", "dj", "shake", "tap", "dance", "sway", "bouncer", "queue", "chef", "waiter", "view", "fresh" };
 static_assert(sizeof(kRole) / sizeof(kRole[0]) == size_t(Role::Count));
 enum class Zone : uint8_t { Street, Hall, Club, Top };      // (the plaza and the doors; lanes, arcade, pool; the cellar; the restaurant and its terrace)
 struct Cast { Role role{}; Zone zone{}; glm::vec3 at{ 0.0f }; float yaw = 0.0f; glm::vec3 aim{ 0.0f }; int a = 0, b = 0; };
@@ -103,6 +103,31 @@ inline bool there(const Cast& c, int i, float h) {
     if (c.role == Role::Bowl) return attendance(c.zone, h) > 0.0f && (attendance(c.zone, h) > 0.9f || (c.a % 2) == 0);      // (by day every second lane)
     return hash01(uint32_t(i), 5u) < attendance(c.zone, h);
 }
+
+// ------------------------------------------------------------------ behind the bar
+// WHO WORKS A BAR (role Shake) keeps a stretch of it kBarHalf to each side of his place in the rig: he shakes at one end, walks to the
+// tap at the other, draws a beer, turns to the shelves, brings the glass to the middle and sets it down before a guest - and again.
+enum class Bar : uint8_t { Shake, Walk, Turn, Draw, Shelf, Serve };
+constexpr float kBarHalf = 0.8f;
+struct Barman { float along = 0.0f, turn = 0.0f, t = 0.0f, speed = 0.0f; Bar doing = Bar::Shake; bool glass = false; };      // metres to his right of the place, radians to his right of facing the guests, seconds into this
+inline Barman barman_at(double clock) {
+    struct Leg { float s, x0, x1, a0, a1; Bar doing; bool glass; };
+    constexpr float q = 1.5707963f, L = kBarHalf;
+    static constexpr Leg leg[] = {
+        { 7.5f, -L, -L, 0, 0, Bar::Shake, false },  { 0.45f, -L, -L, 0, q, Bar::Turn, false },          { 1.75f, -L, L, q, q, Bar::Walk, false },  { 0.45f, L, L, q, 0, Bar::Turn, false },
+        { 7.0f, L, L, 0, 0, Bar::Draw, true },      { 0.7f, L, L, 0, 2 * q, Bar::Turn, true },          { 4.5f, L, L, 2 * q, 2 * q, Bar::Shelf, false },
+        { 0.45f, L, L, 2 * q, 3 * q, Bar::Turn, true }, { 0.95f, L, 0, 3 * q, 3 * q, Bar::Walk, true }, { 0.45f, 0, 0, 3 * q, 4 * q, Bar::Turn, true }, { 3.2f, 0, 0, 4 * q, 4 * q, Bar::Serve, true },
+        { 0.45f, 0, 0, 4 * q, 3 * q, Bar::Turn, false }, { 0.95f, 0, -L, 3 * q, 3 * q, Bar::Walk, false }, { 0.45f, -L, -L, 3 * q, 4 * q, Bar::Turn, false } };
+    float all = 0.0f; for (const Leg& l : leg) all += l.s;
+    float t = float(clock - std::floor(clock / double(all)) * double(all));
+    for (const Leg& l : leg) {
+        if (t >= l.s) { t -= l.s; continue; }
+        const float u = t / l.s, e = u * u * (3.0f - 2.0f * u);
+        return { l.x0 + (l.x1 - l.x0) * (l.doing == Bar::Walk ? u : e), l.a0 + (l.a1 - l.a0) * e, t, l.doing == Bar::Walk ? std::abs(l.x1 - l.x0) / l.s : 0.0f, l.doing, l.glass };
+    }
+    return { -L };
+}
+inline double bar_clock(int i, double t) { return t + 31.0 * double(hash01(uint32_t(i), 47u)) + 11.0 * double(i % 3); }
 
 // ------------------------------------------------------------------ the pins
 constexpr float kPinR = 0.0605f, kBallR = 0.1085f, kPinGap = 0.3048f, kPinH = 0.381f, kHeadAt = 18.288f, kHalfLane = 0.527f;      // (metres; the head pin from the foul line)

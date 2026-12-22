@@ -10,6 +10,7 @@
 #include "npc/crossing.h"
 #include "npc/traffic_centre.h"
 #include "npc/vehicle_space.h"
+#include "npc/zebra_walk.h"
 
 using namespace vibe;
 using npc::Crossings;
@@ -246,6 +247,77 @@ TEST_CASE("a zebra: a siren coming holds nobody, and nobody steps off", "[crossi
     V.put(car_up(1, -80.0f, 20.0f, npc::kVsSiren));
     for (int k = 0; k < 5; ++k) { X.tick(0.1f, V, nullptr); REQUIRE_FALSE(X.may_step(1, kKerb, kOff)); }
     REQUIRE_FALSE(X.bars()[1].down);
+}
+
+TEST_CASE("a stopped siren cannot veto a crossing or hide a second responder", "[crossing]") {
+    Crossings X; X.add(zebra());
+    VehicleSpace V;
+    V.put(car_up(1,-20.f,0.f,npc::kVsSiren));
+    REQUIRE_FALSE(X.may_step(7,kKerb,kOff));
+    X.tick(.1f,V,nullptr);
+    CHECK(X.walk(0));
+    REQUIRE(X.bars()[1].down);
+    V.put(car_up(2,-90.f,16.f,npc::kVsSiren));
+    X.tick(.1f,V,nullptr);
+    CHECK_FALSE(X.may_step(7,kKerb,kOff));
+    CHECK_FALSE(X.bars()[1].down);
+    CHECK(npc::vs_stop_line(npc::vs_key(VSys::None,0xFFD003u)));
+    CHECK(npc::vs_stop_line(npc::vs_key(VSys::None,0xFFF007u)));
+    CHECK_FALSE(npc::vs_stop_line(npc::vs_key(VSys::None,0xFFE000u))); // gate
+}
+
+TEST_CASE("coastal bus stop: a passenger can pass a stopped car and clear both halves", "[crossing]") {
+    for (bool police:{false,true}) for (float dt:{.05f,.2f}) for (float z:{0.f,-.85f,.85f}) {
+        CAPTURE(police,dt,z);
+        auto d=zebra(16.6f); d.refuge=true; d.line[0]=d.line[1]=3.4f;
+        Crossings X; X.add(d);
+        VehicleSpace V;
+        auto car=car_up(46,z,0.f,police ? npc::kVsSiren : 0,-3.3f);
+        car.key=npc::vs_key(VSys::Traffic,46);
+        V.put(car);
+        V.put(car_up(2,-13.f,0.f,0,-3.3f));
+        V.put(car_down(3,14.f,0.f,3.3f));
+        glm::vec3 p(-8.5f,0.f,0.f);
+        const glm::vec2 goal(8.9f,0.f);
+        float yaw=1.5707963f;
+        npc::foot_traffic::Choice pass;
+        std::vector<const npc::VBox*> near;
+        std::vector<npc::foot_traffic::Outline> obstacles;
+        for (float t=0;t<27.f && p.x<8.4f;t+=dt) {
+            V.put(person(7,p.x,p.z));
+            X.tick(dt,V,nullptr);
+            const float stride=npc::zebra_stride(X,&V,7,p,goal,yaw,npc::kCxWalk,dt,pass,near,obstacles,[](glm::vec2){return true;});
+            p+=glm::vec3(std::sin(yaw),0.f,-std::cos(yaw))*stride;
+            REQUIRE(npc::vs_gap(person(7,p.x,p.z),car) >= 0.f);
+            REQUIRE(std::abs(p.z)<d.width*.5f+npc::kCxDetour);
+            if (t<7.9f) REQUIRE(p.x<-8.2f);
+            if (p.x>-7.8f && p.x<-.7f) REQUIRE(X.bars()[1].down);
+        }
+        CAPTURE(p.x,p.z);
+        REQUIRE(p.x>=8.4f);
+        V.drop(npc::vs_key(VSys::People,7));
+        V.drop(car.key);
+        for (int k=0;k<30;++k) X.tick(.1f,V,nullptr);
+        CHECK_FALSE(X.bars()[0].down);
+        CHECK_FALSE(X.bars()[1].down);
+    }
+}
+
+TEST_CASE("a zebra retains a braking car and protects a walker when a siren approaches", "[crossing]") {
+    Crossings X; X.add(zebra());
+    VehicleSpace V;
+    V.put(car_up(1,-40.f,9.f));
+    V.put(person(7,0.f,0.f));
+    X.tick(.1f,V,nullptr);
+    REQUIRE(X.bars()[1].down);
+    V.put(car_up(1,-8.f,2.f));
+    V.put(car_up(2,-60.f,14.f,npc::kVsSiren));
+    X.tick(.1f,V,nullptr);
+    CHECK(X.bars()[1].down);
+    CHECK_FALSE(X.may_step(8,kKerb,kOff));
+    V.drop(npc::vs_key(VSys::People,7));
+    X.tick(.1f,V,nullptr);
+    CHECK_FALSE(X.bars()[1].down);
 }
 
 TEST_CASE("a zebra: nobody is let on to it while the lane beyond is full - no car stops on a crossing", "[crossing]") {

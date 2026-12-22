@@ -53,6 +53,7 @@ struct TcApproach {
     int   queued = 0;          // stand or crawl before the line
     bool  present = false;     // somebody close to the line, or coming
     bool  siren = false;
+    float siren_still = 0.f;   // give a responder stopped on red a chance to start, then serve other calls
     int   passed = 0;          // through since the last report
     float delay = 0.0f;        // vehicle-seconds stood since the last report
     std::vector<uint32_t> near_;

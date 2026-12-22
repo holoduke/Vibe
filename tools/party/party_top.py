@@ -31,15 +31,16 @@ def top_floor():
         for i in range(5):
             for s in (-1, 1): stamp(f, t_stool('leather'), bx - 2.4 + i * 1.2, by + s * (R + .62), 0, 0 if s > 0 else math.pi); f.solid(bx - 2.5 + i * 1.2, by + s * (R + .62) - .1, 0, bx - 2.3 + i * 1.2, by + s * (R + .62) + .1, .7)
             for s in (-1, 1):
-                if (i * 2 + (s > 0)) % 3: f.sub(bx - 2.4 + i * 1.2, by + s * (R + .62), 0, 0 if s > 0 else math.pi).who('dine', 0, 0, .85, 0, (.12, -.5, 1.17), i); stamp(f, t_tumbler(i) if i % 2 else t_wine(True), bx - 2.4 + i * 1.2 - s * .12, by + s * (R + .02), 1.09)
-        q.who('shake', -1.0, -1.0, 0, 0, (-1, -1.9, 1.3)); q.who('tap', 1.3, 1.0, 0, math.pi, (1.3, 1.9, 1.3)); [q.lathe('chrome', [(.04, 1.09), (.045, 1.21), (.03, 1.27), (0, 1.30)], x, y, 0, 16) for x, y in ((-.6, -1.75), (1.7, 1.75))]
+                if (i, s) != (3, -1): f.sub(bx - 2.4 + i * 1.2, by + s * (R + .62), 0, 0 if s > 0 else math.pi).who('dine', 0, 0, .85, 0, (.12, -.5, 1.17), i); stamp(f, t_tumbler(i) if i % 2 else t_wine(True), bx - 2.4 + i * 1.2 - s * .12, by + s * (R + .02), 1.09)
+        for i, (x, s) in enumerate(((-1.3, 1), (1.3, 1), (-1.3, -1), (1.3, -1))): g = q.sub(x, -s * 1.06, 0, 0 if s > 0 else math.pi); barman(g, 0, 0, i); beer_tap(g, -.8, -.56, 1.09)
+        [q.lathe('chrome', [(.04, 1.09), (.045, 1.21), (.03, 1.27), (0, 1.30)], x, y, 0, 16) for x, y in ((-.6, -1.75), (1.7, 1.75))]
         for i in range(4): pendant(f, bx - 2.7 + i * 1.8, by - R - .1, 2.05, 3.6, 0); pendant(f, bx - 2.7 + i * 1.8, by + R + .1, 2.05, 3.6, 0); 
         for x, y in ((bx - 2, by - 2.6), (bx + 2, by - 2.6), (bx, by + 2.6)): f.lamp(x, y, 2.6, .6)
         # ---- the open kitchen along the north: the pass, ovens, hoods, pans
         k = Fr(12.0, 46.0, UP); KL = 26.0
         k.r('tile', -KL / 2, -.36, 0, KL / 2, .0, 1.04, .015); k.r('marble', -KL / 2 - .05, -.46, 1.04, KL / 2 + .05, .3, 1.09, .012); k.solid(-KL / 2, -.42, 0, KL / 2, .28, 1.09); k.r('steel', -KL / 2, -.10, 1.62, KL / 2, .26, 1.65, .006); [k.cyl('steel', (x, .08, 1.09), (x, .08, 1.62), .014, 8) for x in [-13 + 2.6 * i for i in range(11)]]; k.r('lamp_c', -KL / 2 + .1, .04, 1.605, KL / 2 - .1, .10, 1.62, .003)
         for i in range(14): stamp(k, t_plate(i % 8), -11.6 + i * 1.75, -.16, 1.09, i); stamp(k, t_plate(-1), -11.0 + i * 1.75, .1, 1.65); [stamp(k, t_plate(-1), -11.0 + i * 1.75, .1, 1.65 + .012 * j) for j in range(1, 6)]
-        q = k.sub(0, 3.55); wall('tile', 'tile', 29.1, 49.55, -1.0, 49.55, UP + .9, UP + 3.55, .02, False); q.r('steel', -12.8, -.72, 0, 12.8, -.02, .90, .01); q.r('steel', -12.8, -.74, .88, 12.8, 0, .92, .006); q.solid(-12.8, -.72, 0, 12.8, 0, .92)
+        q = k.sub(0, 3.27); wall('tile', 'tile', 29.1, 49.30, -1.0, 49.30, UP + .9, UP + 3.55, .02, False); q.r('steel', -12.8, -.72, 0, 12.8, -.02, .90, .01); q.r('steel', -12.8, -.74, .88, 12.8, 0, .92, .006); q.solid(-12.8, -.72, 0, 12.8, 0, .92)
         for i in range(4):
             x = -9.6 + i * 6.2; q.r('dark', x - .9, -.68, .92, x + .9, -.08, .95, .008); [q.ring('dark', x - .6 + (j % 3) * .6, -.52 + (j // 3) * .3, .955, .10, .008, 18, 6) for j in range(6)]; q.r('hole', x - .8, -.735, .2, x + .8, -.72, .7, .01); q.tube('steel', [(x - .7, -.77, .76), (x + .7, -.77, .76)], .012, 8)
             m = M.Mesh(); A, B = [(x - 1.2, -.9), (x + 1.2, -.9), (x + 1.2, 0), (x - 1.2, 0)], [(x - .5, -.45), (x + .5, -.45), (x + .5, 0), (x - .5, 0)]
@@ -58,21 +59,22 @@ def top_floor():
         for i in range(7):
             x = -4.6 + i * 4.9 
             if x > 28: break
-            for s in (-1, 1): booth(f.sub(x + s * 1.18, 18.9, 0, s * math.pi / 2), 1.9, 'velvet_g', .6, 1.2)
+            if i == 1: continue                                  # (the stair comes up here)
+            for s in (-1, 1): booth(f.sub(x + s * 1.18, 18.9, 0, -s * math.pi / 2), 1.9, 'velvet_g', .6, 1.2)
             f.r('walnut', x - .42, 18.05, .72, x + .42, 19.75, .765, .015); f.cyl('dark', (x, 18.9, 0), (x, 18.9, .72), .05, 14); f.lathe('dark', [(.3, 0), (.3, .015), (.05, .03)], x, 18.9, 0, 24); f.solid(x - .42, 18.05, 0, x + .42, 19.75, .765); pendant(f, x, 18.9, 1.85, 3.6, 2)
             for s in (-1, 1):
-                for j, y in enumerate((18.5, 19.3)): q = f.sub(x + s * .22, y, .765, s * math.pi / 2); stamp(q, t_plate((i * 3 + j + (s > 0) * 2) % 8)); stamp(q, t_cutlery()); stamp(q, t_wine((i + j) % 2 == 0), -.12, -.14)
-                if (i + (s > 0)) % 3 != 2: f.sub(x + s * 1.18, 18.9, 0, s * math.pi / 2).who('dine', .4 if i % 2 else -.4, -.36, .54, 0, ((.4 if i % 2 else -.4) + .12, -1.02, .87), i)
+                for j, y in enumerate((18.5, 19.3)): q = f.sub(x + s * .22, y, .765, -s * math.pi / 2); stamp(q, t_plate((i * 3 + j + (s > 0) * 2) % 8)); stamp(q, t_cutlery()); stamp(q, t_wine((i + j) % 2 == 0), -.12, -.14)
+                if (i + (s > 0)) % 3 != 2: f.sub(x + s * 1.18, 18.9, 0, -s * math.pi / 2).who('dine', .4 if i % 2 else -.4, -.36, .54, 0, ((.4 if i % 2 else -.4) + .12, -1.02, .87), i)
             stamp(f, t_candle(), x, 18.9, .765); f.lamp(x, 18.9, 1.8, .45) if i % 2 == 0 else None
-        T = [(24.6, 23.6, 4), (24.6, 28.2, 4), (24.6, 32.8, 4), (24.6, 37.4, 4), (20.0, 23.4, 3), (15.2, 23.4, 4), (10.0, 23.4, 3), (6.2, 27.6, 4), (6.2, 32.4, 4), (6.2, 37.2, 4), (10.6, 39.6, 3), (15.4, 39.8, 4), (20.2, 39.6, 3),
-             (22.2, 25.9, 3), (22.2, 30.5, 3), (22.2, 35.1, 4), (8.4, 35.0, 3), (17.8, 41.9, 4), (13.0, 41.8, 3), (2.6, 40.4, 4)]
+        T = [(24.6, 23.6, 4), (24.95, 28.2, 4), (24.6, 32.8, 4), (24.6, 37.4, 4), (20.0, 23.4, 3), (15.2, 23.4, 4), (10.0, 23.4, 3), (6.2, 27.6, 4), (6.2, 32.4, 4), (6.2, 37.2, 4), (10.6, 39.6, 3), (15.4, 39.8, 4), (20.2, 39.6, 3),
+             (21.8, 25.9, 3), (21.8, 30.4, 3), (21.8, 35.1, 4), (8.4, 35.0, 3), (17.8, 41.9, 4), (13.0, 41.8, 3), (2.6, 40.4, 4)]
         for i, (x, y, m) in enumerate(T): dining(f, x, y, .48, [.4 + i + TAU * j / m for j in range(m)], i, ('cloth_t', 'cloth_o', 'cloth_g')[i % 3], ((0, 2), (0, 1, 2), (), (1, 2), (0, 2))[i % 5]); pendant(f, x, y, 1.95, 3.6, 1); f.lamp(x, y, 1.9, .4) if i % 3 == 0 else None
-        for x, y, c, a in ((-7.6, 24.0, 'leather', .3), (-5.2, 25.0, 'cloth_t', -1.2), (-8.0, 26.6, 'cloth_o', 2.2), (-7.6, 37.6, 'leather', .3), (-5.4, 39.0, 'cloth_g', -1.4), (-8.2, 40.2, 'cloth_t', 2.4)): stamp(f, t_lounge(c), x, y, 0, a); f.solid(x - .36, y - .36, 0, x + .36, y + .36, .46)
-        for x, y in ((-6.9, 25.3), (-7.0, 38.9)): _lt(f, x, y)
+        for x, y, c, a in [(px + 1.25 * math.sin(b), py - 1.25 * math.cos(b), c, b + math.pi) for px, py, b0 in ((-6.9, 25.3, .5), (-7.0, 38.9, 1.1)) for b, c in ((b0, 'leather'), (b0 + 2.1, 'cloth_t'), (b0 + 4.2, 'cloth_o'))]: stamp(f, t_lounge(c), x, y, 0, a); f.solid(x - .36, y - .36, 0, x + .36, y + .36, .46)
+        for x, y in ((-6.9, 25.3), (-7.0, 38.9)): _lt(f, x, y); f.solid(x - .36, y - .36, 0, x + .36, y + .36, .43)
         f.add('rug', M.placed(M.rbox(M.Mesh(), (-2.2, -1.9, 0), (2.2, 1.9, .012), .005, 1), (-6.9, 25.2, 0))); f.add('rug', M.placed(M.rbox(M.Mesh(), (-2.2, -1.9, 0), (2.2, 1.9, .012), .005, 1), (-7.0, 39.0, 0)))
         for i, (x, y) in enumerate(((-10.2, 21), (-10.2, 28.6), (-10.2, 36.2), (-10.2, 43), (28.6, 21), (28.6, 30.5), (28.6, 40), (4.4, 24.2), (-1.0, 30.0))): stamp(f, t_plant(i), x, y, 0, i); f.solid(x - .2, y - .2, 0, x + .2, y + .2, 1)
         for x0, y0, x1, y1 in ((20.9, 22.2, 26.4, 38.8), (4.4, 26.2, 7.8, 38.8)): f.add('rug', M.rbox(M.Mesh(), (x0, y0, 0), (x1, y1, .010), .004, 1))
-        for i, (x, y, a) in enumerate(((3.3, 27.2, 1), (3.3, 32.0, 1), (17.6, 24.6, 0), (12.6, 24.6, 0), (22.6, 40.6, 0))):      # low screens of timber with plants between the tables
+        for i, (x, y, a) in enumerate(((3.72, 26.2, 1), (3.72, 32.0, 1), (17.6, 24.6, 0), (12.6, 24.6, 0), (22.6, 40.6, 0))):      # low screens of timber with plants between the tables
             w, d = (.56, 2.6) if a else (2.6, .56); f.r('walnut', x - w / 2, y - d / 2, 0, x + w / 2, y + d / 2, .62, .012); f.r('soil', x - w / 2 + .03, y - d / 2 + .03, .6, x + w / 2 - .03, y + d / 2 - .03, .625, .004)
             f.solid(x - w / 2, y - d / 2, 0, x + w / 2, y + d / 2, 1.2); [stamp(f.sub(0, 0, .16), t_plant(i * 4 + j), x + (0 if a else -.95 + j * .63), y + (-.95 + j * .63 if a else 0), 0, i + j * 1.7) for j in range(4)]
         # a slatted timber ceiling over the rounds, a green wall by the stair
@@ -87,8 +89,8 @@ def top_floor():
                 if j < (2, 0, 2, 1, 2, 0, 2, 1)[i]: q.who('dine', 0, .82, .53, 0, (.13, .28, .85), i + j)
         q = Fr(-20.6, 34.2, UP, 0)                              # the terrace's own bar under a timber roof
         q.r('tile', -2.6, -.3, 0, 2.6, .3, 1.04, .02); q.r('oak', -2.75, -.45, 1.04, 2.75, .4, 1.10, .015); q.solid(-2.7, -.42, 0, 2.7, .38, 1.1); [q.r('oak', sx * 2.8 - .06, y - .06, 0, sx * 2.8 + .06, y + .06, 2.7, .01) for sx in (-1, 1) for y in (-.6, 2.2)]; [q.r('oak', -3.2, -.95 + i * .32, 2.7, 3.2, -.85 + i * .32, 2.82, .01) for i in range(11)]; [q.r('oak', x - .05, -.9, 2.58, x + .05, 2.5, 2.7, .01) for x in (-2.8, 0, 2.8)]
-        q.r('walnut', -2.5, 1.7, 0, 2.5, 2.1, 1.0, .015); [(q.r('oak', -2.5, 1.95, z - .03, 2.5, 2.15, z, .006), bottles(q, -2.4, 2.4, 2.05, z, int(z * 9))) for z in (1.3, 1.75, 2.15)]; q.solid(-2.5, 1.7, 0, 2.5, 2.15, 2.4); q.who('shake', -.7, .85, 0, 0, (-.7, -.6, 1.3)); [pendant(q, x, -.1, 1.95, 2.6, 2) for x in (-1.8, 0, 1.8)]; f.lamp(-20.6, 34.0, 2.3, .6)
-        for i in range(4): stamp(q, t_stool('leather'), -1.8 + 1.2 * i, -.98, 0, math.pi); q.sub(-1.8 + 1.2 * i, -.98, 0, math.pi).who('dine', 0, 0, .85, 0, (0, -.52, 1.18), i) if i in (0, 1, 3) else None
+        q.r('walnut', -2.5, 1.7, 0, 2.5, 2.1, 1.0, .015); [(q.r('oak', -2.5, 1.95, z - .03, 2.5, 2.15, z, .006), bottles(q, -2.4, 2.4, 2.05, z, int(z * 9))) for z in (1.3, 1.75, 2.15)]; q.solid(-2.5, 1.7, 0, 2.5, 2.15, 2.4); barman(q, -.5, .74, 1); beer_tap(q, -1.3, .2, 1.1); [pendant(q, x, -.1, 1.95, 2.6, 2) for x in (-1.8, 0, 1.8)]; f.lamp(-20.6, 34.0, 2.3, .6)
+        for i in range(4): stamp(q, t_stool('leather'), -1.8 + 1.2 * i, -.98, 0, math.pi); q.sub(-1.8 + 1.2 * i, -.98, 0, math.pi).who('dine', 0, 0, .85, 0, (0, -.52, 1.18), i) 
         # strings of bulbs from posts to the building
         posts = [(-33.2, y) for y in (17, 27, 37, 47)] + [(-22.2, 14.4), (-22.2, 50.2)]
         for x, y in posts: f.cyl('dark', (x, y, 0), (x, y, 3.9), .035, 12); f.solid(x - .05, y - .05, 0, x + .05, y + .05, 3.9)

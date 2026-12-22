@@ -231,6 +231,14 @@ void VulkanEngine::init_rt() {
         VmaAllocationInfo ai{};
         vmaGetAllocationInfo(allocator_, materials_alloc_, &ai);
         materials_mapped_ = ai.pMappedData;
+        // (beside it: whose triangles a mirror's rays hit - engine/hit_geometry.h)
+        hit_geometry_rows_ = 2u + 2u * tlas_max_instances_ + kRtBodies * hitgeo::kLookRows;
+        bci.size = VkDeviceSize(hit_geometry_rows_) * sizeof(glm::uvec4);
+        bci.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &hit_geometry_buffer_, &hit_geometry_alloc_, &ai), "hit geometry buffer");
+        hit_geometry_mapped_ = ai.pMappedData;
+        if (hit_geometry_mapped_) std::memset(hit_geometry_mapped_, 0, 2 * sizeof(glm::uvec4));
+        hitgeo::g_address = buffer_device_address(device_, hit_geometry_buffer_);
     }
 
     // Per-instance previous-frame transforms (mat4 per slot). cube.frag's
@@ -461,6 +469,8 @@ void VulkanEngine::destroy_rt() {
         instances_mapped_[s] = nullptr; instances_buffer_address_[s] = 0;
     }
     if (materials_buffer_)    vmaDestroyBuffer(allocator_, materials_buffer_, materials_alloc_);
+    if (hit_geometry_buffer_) vmaDestroyBuffer(allocator_, hit_geometry_buffer_, hit_geometry_alloc_);
+    hit_geometry_buffer_ = VK_NULL_HANDLE; hit_geometry_alloc_ = nullptr; hit_geometry_mapped_ = nullptr; hitgeo::g_address = 0;
     if (prev_transforms_buffer_) vmaDestroyBuffer(allocator_, prev_transforms_buffer_, prev_transforms_alloc_);
     if (tlas_buffer_)         vmaDestroyBuffer(allocator_, tlas_buffer_, tlas_alloc_);
     if (blas_buffer_)         vmaDestroyBuffer(allocator_, blas_buffer_, blas_alloc_);

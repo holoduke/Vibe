@@ -1,15 +1,15 @@
 # Vibe - a massive open-world Vulkan game engine written by AI
 
-<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=launch30">
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=afterglow31">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/poster.png?v=launch30">
-    <img src="docs/video/teaser.webp?v=launch30" width="1080" alt="Play Vibe, Chapter 1 — The Launch. Ritler arrives on the island, a car tears through a bus shelter and a rocket lifts off at dusk.">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/poster.png?v=afterglow31">
+    <img src="docs/video/teaser.webp?v=afterglow31" width="1080" alt="Play Vibe, Chapter 1 — The Launch. Ritler arrives on the island, a jet sweeps past Gannet Rock and the crowd dances at Afterglow.">
   </picture>
 </a>
 
-**[▶ Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=launch30)** · 2:51 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=launch30)
+**[▶ Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31)** · 2:59 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=afterglow31)
 
-[0:00 Ritler’s story](https://holoduke.github.io/Vibe/video/?play=1&v=launch30) · [1:12 Island life](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=72.5) · [1:51 Crashes](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=111.5) · [2:16 Flight and launch](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=136.5)
+[0:00 Ritler’s story](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31) · [1:12 Island life](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=72.5) · [1:51 Crashes](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=111.5) · [2:16 Flight and launch](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=136.5) · [2:49 After hours](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=169.5)
 
 **[Vibe official website](https://vibethegame.com/)** · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=skyline29) · [Download for Windows](https://vibethegame.com/#play)
 

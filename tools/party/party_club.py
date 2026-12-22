@@ -12,23 +12,12 @@ def club():
         wall('conc_b', 'conc_b', CX0 - .3, CY1, CX0 - .3, CY0, F, CH, .3); wall('conc_b', 'conc_b', CX1, CY1 + .3, CX0, CY1 + .3, F, CH, .3); wall('conc_b', 'conc_b', CX0, CY0 - .3, 18.2, CY0 - .3, F, CH, .3)
         wall('conc_b', 'conc_b', 18.2, 18.0, 18.2, CY1, F, CH, .2, holes=((14.2, 17.8, F, F + 2.9),), g_rev='bronze'); wall('wall_v', 'wall_v', 30.1, 18.0, 30.1, 45.0, F, FL, .3); wall('wall_v', 'wall_v', 30.1, 45.3, 18.0, 45.3, F, CH, .3)
         # the stair well: violet walls, a line of light at each tread, a hand rail each side
-        for x, a, b in ((CS[0] - .16, CS[2] - .3, CS[3]), (CS[1], CS[2] - .3, CS[3])): wall('wall_v', 'wall_v', x + .16, b, x + .16, a, F, FL if x < 23 else FL, .16)
-        W.quad('wall_v', (CS[0], CS[2] - .02, F), (CS[1], CS[2] - .02, F), (CS[1], CS[2] - .02, FL), (CS[0], CS[2] - .02, FL)); W.solid(CS[0], CS[2] - .3, F, CS[1], CS[2] - .02, FL - .05)
+        for x in (CS[0] - .16, CS[1]): wall('wall_v', 'wall_v', x, CS[3], x, CS[2] - .2, F, 3.4, .16)
+        W.quad('wall_v', (CS[0], CS[2] - .02, F), (CS[1], CS[2] - .02, F), (CS[1], CS[2] - .02, FL), (CS[0], CS[2] - .02, FL)); W.solid(CS[0], CS[2] - .2, F, CS[1], CS[2] - .02, FL - .9)
         stair(CS[0], CS[1], CS[2], CS[3], FL, F, 'stone_k', 'bronze', (True, True), 'neon_v')
         for k in range(7):                                       # arches of light over the way down
-            t = k / 6; y = CS[2] + 1.0 + t * (CS[3] - CS[2] - 1.2); z = FL - 5.7 * t; g = ('neon_v', 'neon_p', 'neon_b')[k % 3]; W.tube(g, [(CS[0] + .04, y, z + .3), (CS[0] + .04, y, z + 2.45), (CS[1] - .04, y, z + 2.45), (CS[1] - .04, y, z + .3)], .016, 8) if z + 2.45 < (CH - .02 if y > CS[2] + 3 else 9) or y < CS[2] + 5.5 else None
-        # ---- the cloakroom
-        f = Fr(21.6, 41.6, F, 0); f.r('velvet', -2.2, -.3, .1, 2.2, .3, 1.02, .03); f.r('stone_k', -2.3, -.38, 1.02, 2.3, .36, 1.08, .012); f.solid(-2.3, -.36, 0, 2.3, .34, 1.08); f.r('neon_p', -2.1, -.31, .06, 2.1, -.30, .08, .003); f.who('clerk', .4, .8, 0, 0, (.4, -.8, 1.5))
-        neon(Fr(21.6, 44.9, 0), 'neon_p', 'cloakroom', .42, 0, 0, F + 2.9, .011)
-        for r_ in (0, 1):
-            y = 1.8 + r_ * .9; f.tube('chrome', [(-3.0, y, 1.75), (5.6, y, 1.75)], .016, 8); [f.cyl('chrome', (x, y, 0), (x, y, 1.75), .014, 8) for x in (-3.0, 1.3, 5.6)]
-            for i in range(44):
-                x = -2.85 + i * .19; 
-                if (i * 5 + r_) % 7 == 0: continue
-                g = ('coat_a', 'coat_b', 'coat_c', 'coat_d', 'coat_e')[(i * 3 + r_) % 5]; w = .045 + .012 * math.sin(i); f.add(g, M.lathe(M.Mesh(), [(w * .8, .55 + .2 * ((i * 7) % 3) / 3), (w * 1.05, .9), (w, 1.35), (w * .9, 1.50), (.02, 1.60)], 10, (x, y, 0), True, False, None, 4.6)); f.tube('steel', [(x, y - .17, 1.52), (x, y, 1.62), (x, y, 1.77)], .004, 4)
-        booth(Fr(29.75, 34.0, F, -math.pi / 2), 4.6, 'velvet'); stamp(W, t_plant(5), 29.2, 30.6, F); stamp(W, t_plant(6), 29.2, 37.6, F)
-        for i in range(3): W.r('neon_v', 18.4 + i * 3.8, 30.2, CH - .03, 18.44 + i * 3.8, 44.8, CH - .005, .003)
-        f = Fr(18.42, 33.9, F, -math.pi / 2); [f.r('velvet_s', s * 2.05 - .28, -.02 - .10 * (k % 2), .02, s * 2.05 + .28 - .4 * (k > 2), .12, 2.9, .06, 3) for s in (-1, 1) for k in range(4)]
+            t = k / 6; y = CS[2] + 1.0 + t * (CS[3] - CS[2] - 1.2); z = FL - 5.7 * t; g = ('neon_v', 'neon_p', 'neon_b')[k % 3]; W.tube(g, [(CS[0] + .04, y, z + .3), (CS[0] + .04, y, z + 2.45), (CS[1] - .04, y, z + 2.45), (CS[1] - .04, y, z + .3)], .016, 8)
+        cellar_lobby(); toilets()
         # ---- the hall: beams, four columns with rings of light, ducts
         for x in (-5.8, -2.6, 10.6, 14.4): W.r('conc_b', x - .22, CY0, CH - .42, x + .22, CY1, CH, .012)
         for y in (24.2, 42.6): W.r('conc_b', CX0, y - .22, CH - .5, CX1, y + .22, CH, .012)
@@ -60,22 +49,25 @@ def club():
             for r_ in range(5): z = 1.12 + r_ * .46; g.r('glass_s', a0 + .13, -.33, z - .018, a0 + 2.87, -.04, z, .003); bottles(g, a0 + .2, a0 + 2.8, -.12, z, k * 31 + r_ * 7); bottles(g, a0 + .24, a0 + 2.8, -.24, z, k * 17 + r_ * 5 + 3) if r_ < 4 else None
             g.add('walnut', M.tube(M.Mesh(), [(a0 + .06 + 1.44 - 1.44 * math.cos(math.pi * i / 16), -.2, 3.4 + .55 * math.sin(math.pi * i / 16)) for i in range(17)], .06, 8))
         g.solid(-7.6, -.62, 0, 7.6, 0, 3.8)
-        for i in range(12): stamp(f, t_stool('velvet_s'), -6.6 + i * 1.2, -.92, 0, 0 if i % 3 else .3); f.solid(-6.7 + i * 1.2, -1.02, 0, -6.5 + i * 1.2, -.82, .7)
-        for i in (0, 2, 3, 5, 8, 10): f.sub(-6.6 + i * 1.2, -.92, 0, math.pi).who('dine', 0, 0, .85, 0, (0, -.5, 1.18), i); stamp(f, t_tumbler(i), -6.6 + i * 1.2 + .14, -.30, 1.08)
-        for i in (-4.4, 0.4, 5.0): f.who(('shake', 'tap', 'shake')[int(i > -1) + int(i > 3)], i, .82, 0, 0, (i, -.5, 1.4)); f.lathe('chrome', [(.04, 1.08), (.045, 1.2), (.03, 1.26), (0, 1.29)], i + .3, .05, 0, 16)
-        for i in range(3): f.r('bronze', -2.6 + i * 2.4, -.02, 1.08, -2.5 + i * 2.4, .1, 1.45, .012); [f.cyl('walnut', (-2.55 + i * 2.4 + d, .0, 1.40), (-2.55 + i * 2.4 + d, -.05, 1.56), .012, 8) for d in (-.0,)]
+        for i in range(12): stamp(f, t_stool('velvet_s'), -6.6 + i * 1.2, -.92, 0, math.pi + (0 if i % 3 else .3)); f.solid(-6.7 + i * 1.2, -1.02, 0, -6.5 + i * 1.2, -.82, .7)
+        for i in (0, 1, 2, 3, 5, 6, 7, 8, 10, 11): f.sub(-6.6 + i * 1.2, -.92, 0, math.pi).who('dine', 0, 0, .85, 0, (0, -.5, 1.18), i); stamp(f, t_tumbler(i), -6.6 + i * 1.2 + .14, -.30, 1.08)
+        for i in range(5): barman(f, -6.0 + 3.0 * i, .72, i); beer_tap(f, -6.8 + 3.0 * i, .16, 1.08); [f.lathe('steel', [(0, 0), (.036, 0), (.038, .004), (.045, .13), (.0455, .135), (.044, .138), (.040, .175), (.026, .20), (.0255, .205), (.0245, .232), (.018, .24), (0, .242)], -5.5 + 3.0 * i + d, .12, 1.08, 32) for d in (0, .12)]
         for i in range(8): pendant(f, -6.3 + i * 1.8, -.1, 2.2, CH - F, 1)
         # ---- booths: along the south wall under the painting, and along the east wall; tables, bottles on ice
         W.solid(CX0, CY0, F, CX0 + .01, CY0 + .01, F + .1)
         w = 11.2; pic(Fr(4.0, CY0 + .012, F), 'club_art', -w / 2, w / 2, .02, .02 + 4.72, 0, (0, 1755 / A4, 1, 3510 / A4), -1)
         spots = [Fr(-6.4 + i * 4.2, CY0 + .12, F, math.pi) for i in range(6)] + [Fr(17.9, 21.8 + i * 3.6, F, -math.pi / 2) for i in range(2)] + [Fr(17.9, 39.0 + i * 3.4, F, -math.pi / 2) for i in range(2)]
         for i, f in enumerate(spots):
-            booth(f, 2.6, 'velvet', .66, 1.15); [booth(f.sub(s * 1.36, -.62, 0, s * math.pi / 2), 1.3, 'velvet', .6, 1.15, (False, False)) for s in (-1, 1)]
+            booth(f, 2.6, 'velvet', .66, 1.15); [booth(f.sub(s * 1.40, -1.32, 0, -s * math.pi / 2), 1.3, 'velvet', .6, 1.15, (False, False)) for s in (-1, 1)]
             stamp(f, t_table_stone(.44), 0, -1.15); f.solid(-.4, -1.55, 0, .4, -.75, .75); f.lathe('chrome', [(.09, .75), (.11, .93), (.115, .95), (.10, .95), (.08, .78)], .05, -1.1, 0, 24); stamp(f, t_bottle(0), .06, -1.1, .83, .4); [f.ball('ice', .05 + .06 * math.cos(a), -1.1 + .06 * math.sin(a), .93, .022, seg=6, rings=4) for a in range(7)]
             for a in (.4, 2.2, 3.9, 5.3): stamp(f, t_wine(int(a) % 2 == 0), .28 * math.cos(a), -1.15 + .28 * math.sin(a), .75)
             f.ball('globe_v', -.2, -1.3, .81, .055, seg=16, rings=12)
             if i not in (2, 7): f.who('dine', -.35, -.38, .54, 0, (-.2, -.9, .82), i); f.who('dine', .4, -.38, .54, .2, (.25, -.9, .82), i + 3)
-            if i % 2 == 0: f.who('sit', -1.0, -.62, .54, math.pi / 2, (0, -.5, 1.1), i)
+            if i % 2 == 0: f.who('sit', -1.04, -1.32, .54, math.pi / 2, (0, -.8, 1.1), i)
+        # pictures: over the booths each side of the long painting and on the east wall, beside the wall of light
+        for x, k in ((-7.6, 4), (-4.6, 7), (12.6, 3), (15.4, 5)): art(Fr(x, CY0, F, math.pi), k, 1.45, 1.45)
+        for y, k in ((21.8, 1), (25.4, 0), (39.0, 2), (42.4, 6)): art(Fr(CX1, y, F, -math.pi / 2), k, 1.3, 1.45)
+        art(Fr(-7.3, CY1, F), 9, 4.2, 1.3); art(Fr(14.9, CY1, F), 8, 4.2, 1.3)
         # the crowd: round the floor's middle; each stands on a jittered ring place and looks at the booth or a neighbour
         rng = random.Random(12); put = []
         while len(put) < 34:

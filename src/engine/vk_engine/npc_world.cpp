@@ -239,7 +239,8 @@ namespace vibe {
 std::vector<std::vector<glm::vec3>> mall_bus_routes();                                  // (places/crossings.cpp)
 
 namespace {
-constexpr int   kNpcBodies = 40;           // nearest NPC bodies posed and drawn
+constexpr int   kNpcBodies = 64;           // room for the nearest NPC bodies posed and drawn ...
+constexpr size_t kNpcBodiesOut = 40;       // ... and how many of them anywhere but in the party centre (its dance floor alone holds 34: the bar behind it looked empty)
 constexpr float kNpcBodyReach = 150.0f;    // metres from the eye
 constexpr float kNpcCarBodyReach = 90.0f; // ... for those who sit in a car
 }
@@ -1869,7 +1870,7 @@ void VulkanEngine::npc_pose(float dt) {
     if (static const bool none = std::getenv("VIBE_NPC_NO_RIDERS") != nullptr; none)
         near_.erase(std::remove_if(near_.begin(), near_.end(), [](const Who& w) { return w.car >= 0; }), near_.end());
     std::sort(near_.begin(), near_.end(), [](const Who& a, const Who& b) { return a.d < b.d; });
-    if (near_.size() > size_t(kNpcBodies)) near_.resize(size_t(kNpcBodies));
+    if (const size_t most = party_crowd() ? size_t(kNpcBodies) : kNpcBodiesOut; near_.size() > most) near_.resize(most);
     // ---- a body each: the one it had last frame, or a free one (which starts afresh)
     static std::vector<int> body_of;
     body_of.assign(near_.size(), -1);
@@ -3599,6 +3600,10 @@ void VulkanEngine::npc_pose(float dt) {
                 in.hold_fingers[0] = glm::vec3(0.1f, -0.05f, -1.0f); in.hold_palm[0] = glm::vec3(0.0f, -1.0f, 0.0f);
                 in.hold_fingers[1] = v.style == partyplay::kCue ? glm::vec3(-0.2f, 0.0f, -1.0f) : glm::vec3(-0.2f, -1.0f, 0.0f); in.hold_palm[1] = glm::vec3(-1.0f, 0.0f, 0.0f);
                 prop.cue = 2; prop.cue_M = c.M;
+            } else if (v.style == partyplay::kShake || v.style == partyplay::kTap || v.style == partyplay::kServe) {      // (the shaker and the glass: drawn by places/party_centre.cpp from the same numbers)
+                const partyplay::BarNow b = partyplay::bar(v.style, v.act_t);
+                in.hold_hands = b.hands; in.hold_halflife = 0.05f;
+                for (int h = 0; h < 2; ++h) { in.hold_curl[h] = 0.55f; in.hold_grip[h] = b.grip[h]; in.hold_fingers[h] = b.fingers[h]; in.hold_palm[h] = b.palm[h]; }
             }
         }); }
         // TALKED TO (people/talk.cpp): eyes on the player (a nod, a laugh move where she looks), the gesture of the line,
@@ -3646,7 +3651,8 @@ void VulkanEngine::npc_pose(float dt) {
             }
         });
         }
-        if (solstice::ours(v)) {
+        const bool party_drinks = int(v.id) >= hotel_cast::party && int(v.id) < hotel_cast::limit && v.pose == npc::Pose::Sit && v.item == uint8_t(npc::Item::Cup);      // (a guest at the party centre's bars: the same glass, the same sip)
+        if (solstice::ours(v) || party_drinks) {
             auto& prop = g_carry_shown[size_t(body_of[k])];
             const auto look = people_look(a.person, a.dress);
             const auto body = glm::scale(rf.model, glm::vec3(look.width,look.height,look.width));
@@ -3655,7 +3661,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.fidgets=0; in.layer_clip=anim::kNoClip; in.hold_halflife=.045f;
             in.seat_back=0.f;
             in.has_look_at=true; in.look_weight=2.f; in.look_id=63;
-            if (v.style==solstice::Bar || v.style==solstice::Table) {
+            if (party_drinks || v.style==solstice::Bar || v.style==solstice::Table) {
                 // Reach empty-handed. Close around the stationary tumbler before
                 // lifting it, then reverse that order as it lands on the marble.
                 const float t=float(std::fmod(life_now+v.id*3.71,13.7+(v.id%5)*1.3));

@@ -138,6 +138,10 @@ bool any_hit(vec3 origin, vec3 dir, float t_max) {
 int  g_rq_inst = -1, g_rq_prim = 0;
 vec3 g_rq_ng = vec3(0.0);
 bool g_rq_ng_ok = false;
+#ifdef VIBE_HIT_SURFACES
+vec2 g_rq_bary = vec2(0.0);                         // (hit_surface.glsl: where on the triangle, its edges now, the place)
+vec3 g_rq_e1 = vec3(0.0), g_rq_e2 = vec3(0.0), g_rq_at = vec3(0.0);
+#endif
 #ifdef VIBE_FOREST_SURFACES
 #include "forest_hit.glsl"
 #endif
@@ -179,6 +183,10 @@ bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float o
             mat4x3 o2w = rayQueryGetIntersectionObjectToWorldEXT(rq, true);
             vec3 w0 = o2w * vec4(v[0], 1.0), w1 = o2w * vec4(v[1], 1.0), w2 = o2w * vec4(v[2], 1.0);
             vec3 n = cross(w1 - w0, w2 - w0);
+#ifdef VIBE_HIT_SURFACES
+            g_rq_bary = rayQueryGetIntersectionBarycentricsEXT(rq, true);
+            g_rq_e1 = w1 - w0; g_rq_e2 = w2 - w0; g_rq_at = origin + dir * out_t;
+#endif
             float nl = dot(n, n);
             if (nl > 1e-20) {
                 n *= inversesqrt(nl);
