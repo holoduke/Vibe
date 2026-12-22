@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1364 hooks.
+1366 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -741,7 +741,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SKY_SNAP` | `engine/vk_engine/render/light_port.cpp`, `engine/vk_engine/render/radiance_cache.cpp` | VIBE_NO_SKY_SNAP=1 / VIBE_NO_HIT_ALBEDO=1: the same as VIBE_LP_SKY_RESCALE=0 / VIBE_LP_BOUNCE_ALBEDO=0 | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_NO_SLOPED_RIVER` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | Terrain round of 2026-11-27: bolts on all ground, the far woods, sandy stones, plant roots, the river re-dug |
 | `VIBE_NO_SNOW_TRACKS` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
-| `VIBE_NO_SOLID_DOORS` | (not committed yet) `engine/vk_engine/jeep.cpp` |  | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
+| `VIBE_NO_SOLID_DOORS` | `engine/vk_engine/jeep.cpp` |  | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
 | `VIBE_NO_SOLVER` | `engine/vk_engine/water/water_solver.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_NO_SOUND_OCCL` | `engine/vk_engine/sound_env.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NO_SOUTH_HIGHWAY` | `engine/highway.cpp` |  | The south highway and its interchange (2026-11-30) |
@@ -1037,7 +1037,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_AUTO_FPS` | `engine/vk_engine/core/gfx_quality.cpp` |  | Graphics quality rows (2026-11-23) |
 | `VIBE_TEST_BAR_TOAST` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_BAR_TOAST=<s>: the bar's groups toast every <s> seconds (captures) | Fourth pass (2026-12-07): dance clips on the beat, groups that talk |
 | `VIBE_TEST_BEACH` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_BEACH=<hour>[,<fair 0..1>[,<hours a minute>]]: the hour the NPC world is told (the beach's people keep hours: npc/beach_day.h) whatever the sky's c... | Second pass (2026-12-06, evening): cars, lying down, music, the night, detail |
-| `VIBE_TEST_BEACH_FULL` | (not committed yet) `npc/npc_beach_life.cpp` | VIBE_TEST_BEACH_FULL=1: when the player comes near, one outing of every kind is under way on the beach (pictures) | Second pass (2026-12-06, evening): cars, lying down, music, the night, detail |
+| `VIBE_TEST_BEACH_FULL` | `npc/npc_beach_life.cpp` | VIBE_TEST_BEACH_FULL=1: when the player comes near, one outing of every kind is under way on the beach (pictures) | Second pass (2026-12-06, evening): cars, lying down, music, the night, detail |
 | `VIBE_TEST_BLAST` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/spacejets.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_BLOOD` | `engine/vk_engine/render/blood_fluid_gpu.cpp` | VIBE_TEST_BLOOD=<frame>[,<ml>[,<metres ahead>]] | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_BOAT` | `engine/vk_engine/vehicles/speedboat.cpp` |  |  |
@@ -1092,7 +1092,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_DOLLY_GROUND` | `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_DOLLY_GROUND=<m>: ... with the eye kept that high over the ground the CPU knows (a drive along a line) | Texture streaming |
 | `VIBE_TEST_DONUT` | `engine/vk_engine/jeep.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_DOOR` | `engine/vk_engine/places/doors.cpp` |  | Apartment 3304 |
-| `VIBE_TEST_DOORS` | (not committed yet) `engine/vk_engine/jeep.cpp` | VIBE_TEST_DOORS=<0..1>: every car's front doors held that far open - for pictures of their edges and the opening | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
+| `VIBE_TEST_DOORS` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_DOORS=<0..1>: every car's front doors held that far open - for pictures of their edges and the opening | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
 | `VIBE_TEST_DOOR_AGAIN` | `engine/vk_engine/places/doors.cpp` | VIBE_TEST_DOOR_AGAIN=<seconds>: the same key once more then - a door opened and shut again, the light of a room after | A closed room is dark (2026-12-07, agent "indoor") |
 | `VIBE_TEST_DOOR_AT` | `engine/vk_engine/places/doors.cpp` |  | Apartment 3304 |
 | `VIBE_TEST_DOOR_HOLD` | `engine/vk_engine/places/doors.cpp` | VIBE_TEST_DOOR_HOLD=1: no door shuts itself - a closer's door stays open for a picture | Apartment 3304 |
