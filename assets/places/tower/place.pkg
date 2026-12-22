@@ -55,7 +55,9 @@ material g_soil          -1 0.050 0.038 0.028
 material g_glass         -3 0.055 0.085 0.095
 # (Ritler's five bays on floor 33: real glass tinted like the facade's drawn panes - glass_shade, internal.h: green 0.0325 is
 #  three quarters of the privacy tint, near interior_window.glsl's kIwGlassT - so his window does not stand out; "tower3")
-material g_t_glass       -3 0.030 0.0325 0.036
+# (2026-12-22, daylight in the flat: `inside` - from the room the same panes are nearly clear, shade 0.12 where the street
+#  sees 0.75: the sky and the land outside read as day. The point is the middle of the flat. place_package.h Material::inside)
+material g_t_glass       -3 0.030 0.0325 0.036 inside 0.12 -52.6 133.6 -18.6
 material g_t_window      -7 0.10 0.14 0.17
 material g_t_spandrel    -2 0.060 0.075 0.095
 material g_t_frame       -2 0.26 0.21 0.15
@@ -97,6 +99,8 @@ material g_a_rug          29 1.22 1.15 1.02 tile 0.6
 material g_a_sofa        29 0.30 0.33 0.36 tile 0.6
 # (the apartment's lamp shades: lit at night only - its glass shows them from outside; "tower3": they glowed by day too)
 material g_a_lampw       -1 1.0 0.80 0.52 glow 1.6 1.2 0.7
+# (2026-12-22: the lens of a downlight that is on at night only - g_l_ceil's glow without `day`: by day the window lights the flat)
+material g_a_lensn       -1 1.0 0.97 0.92 glow 0.85 0.82 0.74
 # (the furnishing's second round, 2026-12-13 "tower2": upholstery, cushions, a throw, the rugs' borders, curtains, a pot and
 #  a plant, pictures, the oven's glass)
 material g_a_head         29 0.74 0.70 0.63 tile 0.4

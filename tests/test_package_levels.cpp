@@ -120,7 +120,8 @@ TEST_CASE("package levels: the manifest's streamed statements, and what is refus
         "material win -1 0 0 0 night window 2 2 1\n"
         "material fence -2 0.5 0.5 0.5 near 320\n"
         "material shell 40 0.5 0.5 0.5 tile 2 blast\n"
-        "material beacon -1 1 0.1 0.1 glow 3 0.3 0.2 day point 0.6\n";
+        "material beacon -1 1 0.1 0.1 glow 3 0.3 0.2 day point 0.6\n"
+        "material pane -3 0.03 0.03 0.04 inside 0.2 1 2 3\n";
     place_package::Package p;
     std::string err;
     REQUIRE(place_package::parse(std::string(kHead) + ok, p, &err));
@@ -128,6 +129,10 @@ TEST_CASE("package levels: the manifest's streamed statements, and what is refus
     REQUIRE(p.material("fence")->near_m == 320.0f); REQUIRE(p.material("shell")->blast); REQUIRE(p.material("beacon")->point == 0.6f);
     REQUIRE_FALSE(p.material("wall")->blast); REQUIRE(p.material("wall")->near_m == 0.0f);
     { place_package::Package q; REQUIRE_FALSE(place_package::parse(std::string(kHead) + "material x -1 1 1 1 near 0\n", q, &err)); }
+    // (a tinted pane's shade seen from its own room, and the point that says which side the room is; glass only; not given: -1)
+    REQUIRE(p.material("pane")->inside == 0.2f); REQUIRE(p.material("pane")->inside_at == glm::vec3(1.0f, 2.0f, 3.0f)); REQUIRE(p.material("wall")->inside == -1.0f);
+    { place_package::Package q; REQUIRE_FALSE(place_package::parse(std::string(kHead) + "material x -1 1 1 1 inside 0.2 1 2 3\n", q, &err)); }
+    { place_package::Package q; REQUIRE_FALSE(place_package::parse(std::string(kHead) + "material x -3 0.03 0.03 0.04 inside 1.5 1 2 3\n", q, &err)); }
     REQUIRE(p.streamed());
     REQUIRE(p.streams.size() == 3); REQUIRE(p.levels.size() == 3); REQUIRE(p.details.size() == 1);
     REQUIRE(p.boxes.size() == 2); REQUIRE(p.boxes[0].name == "plot"); REQUIRE(p.boxes[1].has_top); REQUIRE(p.boxes[1].top == 14.0f);

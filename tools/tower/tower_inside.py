@@ -563,7 +563,7 @@ def apartment_floor():
     rug(A, P, 8.75, 4.4, 11.3, 7.6)
     rug(A, P, 0.95, 3.45, 4.45, 6.45)
     floor_mat(A, P, 4.0, 0.05, 5.6, 1.05)                                                     # (the entry mat, flat under the leaves' sweep)
-    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.85, 'spot 0 -1 0 26 58'))                              # (the downlights over the low table)
+    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.85, 'spot 0 -1 0 26 58', 'night'))                     # (the downlights over the low table)
     door_u = 0.5 * (dx0 + dx1) - x0
     def fx_in(x, z, d): return Vector((x, fy(x, z) - d, z))
     # (the rail is hidden: a flat black track on the ceiling, and a plaster PELMET along the whole glass, 56 cm inside it,
@@ -577,20 +577,23 @@ def apartment_floor():
     suite_details(A, P, fb, dyy, shell, smx, smy, SB)
     apt_furniture(A, P, soft, dyy, x1 - x0, x0)                                                        # (the furniture and decor: apt_furniture.py)
     # THE LAMPS (2026-12-21). Every real lamp is a SPOT that makes a pool (the four all-round ceiling lamps and the three
-    # all-round night lamps are gone: they lit the whole flat evenly, which is what made it flat). By day six pools are
-    # on - the entrance, the kitchen aisle, the wardrobe's front, and (the finishing round) the living corner, the dining
-    # table and the bed, so that furniture casts shadows by day; at night the island, the sofa and the desk have theirs too. The fittings are trimless downlights: a black ring and a lens
+    # all-round night lamps are gone: they lit the whole flat evenly, which is what made it flat). By day (since 2026-12-22,
+    # "DAYLIGHT" below) only the entrance, the kitchen aisle and the bathroom are on; at night the wardrobe's front, the
+    # living corner, the dining table and the bed too, and the island, the sofa and the desk have theirs too. The fittings are trimless downlights: a black ring and a lens
     # flush in the ceiling (the day lamps' lenses glow by day, the living corner's at night only).
     def lens(lx, ly, g, z=3.58):
         cyl(A + 'g_black', P(lx, ly, z - 0.004), P(lx, ly, z), 0.05, 20)
         cyl(A + g, P(lx, ly, z - 0.006), P(lx, ly, z - 0.004), 0.038, 20)
-    for (lx, ly) in ((4.8, 1.0), (4.8, 2.4), (1.3, 1.3), (2.5, 1.3), (9.8, 4.1), (10.6, 4.1), (11.4, 4.1)): lens(lx, ly, 'g_l_ceil')
-    for lx in (1.4, 2.2, 3.0): lens(lx, 4.8, 'g_l_ceil')
-    lens(11.0, 6.0, 'g_l_ceil')
-    LAMPS_IN.append(P(11.0, 6.0, 3.5) + (0.50, 'spot 0.22 -1 0 22 52'))                                  # over the bed, toward the pillows
+    # (2026-12-22, DAYLIGHT: by day the flat is lit by its window. Only the lamps deep in the plan stay on by day - the
+    #  entrance, the kitchen aisle, the bathroom; the living corner, the dining table, the bed and the wardrobe's front are
+    #  `night`, and their lenses and bulbs are `g_a_lensn` (the day lens's glow, at night only). With seven warm pools on, the room was brighter
+    #  than the day outside in the engine's units: the exposure closed down and the picture read as an evening.)
+    for (lx, ly) in ((4.8, 1.0), (4.8, 2.4), (1.3, 1.3), (2.5, 1.3)): lens(lx, ly, 'g_l_ceil')
+    for (lx, ly) in ((9.8, 4.1), (10.6, 4.1), (11.4, 4.1), (1.4, 4.8), (2.2, 4.8), (3.0, 4.8), (11.0, 6.0)): lens(lx, ly, 'g_a_lensn')
+    LAMPS_IN.append(P(11.0, 6.0, 3.5) + (0.50, 'spot 0.22 -1 0 22 52', 'night'))                         # over the bed, toward the pillows
     LAMPS_IN.append(P(4.8, 1.0, 3.5) + (0.70, 'spot 0 -1 0 26 58'))                                    # the entrance
     LAMPS_IN.append(P(1.3, 1.3, 3.5) + (0.75, 'spot 0 -1 0 26 58'))                                    # the kitchen aisle
-    LAMPS_IN.append(P(10.6, 4.1, 3.5) + (0.65, 'spot 0 -1 0.25 26 58'))                                # the wardrobe's front
+    LAMPS_IN.append(P(10.6, 4.1, 3.5) + (0.65, 'spot 0 -1 0.25 26 58', 'night'))                       # the wardrobe's front
     # one soft light down the west curtain (a sprite: no shadow, no cost to speak of)
     LAMPS_IN.append((x0 + 0.55, fy(x0 + 0.55, FLZ) - 0.55, FLZ + 3.45, 0.18, 'spot 0 -1 0 30 60', 'wash'))
     # A WINDOW'S SKY LIGHT ("towerlight" 2026-12-14): a soft spot (`sky`: by day, the sky's hue, half a metre round) 40 cm
@@ -598,8 +601,12 @@ def apartment_floor():
     # (2026-12-21: narrower and steeper - 30 / 64 degrees round an axis 36 degrees off straight down, they were 45 / 80
     #  round 52 - so the daylight FALLS OFF from the glass toward the entrance instead of filling the flat evenly; the two
     #  east ones narrower still and turned a little west: a sprite has no shadow, and theirs reached into the bathroom)
+    # (2026-12-22, DAYLIGHT: steeper and softer again - 12 / 60 degrees round an axis 13 degrees off straight down, strength
+    #  1.1. The light is full along the glass and has faded out by the entrance: the floor near the window is the brightest
+    #  thing in the room, the back of the flat is lit by what bounces. The wide cones lit the whole floor alike - no
+    #  gradient to say where the light comes from - and held the room's level so high that the exposure dimmed the sky.)
     for k, (gx, gz) in enumerate(((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85))):      # (game axes)
-        LAMPS_IN.append((gx, -gz, 135.2, 0.8, 'spot 0.10 -0.80 0.58 30 64' if k < 3 else 'spot -0.05 -0.80 0.56 28 52', 'sky'))
+        LAMPS_IN.append((gx, -gz, 135.2, 1.1, 'spot 0.10 -0.97 0.22 12 60' if k < 3 else 'spot -0.05 -0.97 0.22 12 50', 'sky'))
     box(A + 'g_a_steel', P(5.80, 0.03, 1.61), P(6.85, 0.05, 1.69))                                       # (the pegs' rail, on the entry panels: black steel)
     ZONES_IN.append(('apt', (x0, ay0, Z0), (x1, f1, APT_TOP), 90.0))
     # ---- the anchors of this floor

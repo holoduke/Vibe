@@ -25,6 +25,8 @@
 //                                [day] as bright by day (a sign indoors) [nolod] no coarser levels (thin strips)
 //                                [clean] not pasted into the ground at its foot (it stands on paving: ground_paste.glsl)
 //                                [bedrock] project the landscape rock scan in world space (slot 7)
+//                                [inside <shade 0..1> <x> <y> <z>] glass (slot -3): the shade of a tinted pane while the eye
+//                                is on the room's side of it; the point lies in that room (Material::inside)
 //   slab                         every part of the package is `clean`: the place stands on its own slab over sunk ground
 //                                (the paste read the hidden ground under the slab and drew its grass on the walls' feet)
 //                                [night window <r> <g> <b> | room <r> <g> <b> | lamp <off> <on>] what the night does:
@@ -159,6 +161,13 @@ struct Material {
     // that stands its stones out, about 16 cm at 1 (castle_mesh.cpp make_mesh_part). `ssdm <metres>`: that displacement
     // given outright, for a surface whose height is in its normal map's alpha. 0 / not given: flat, as every package was.
     float relief = 0.0f, ssdm = 0.0f;
+    // `inside <shade 0..1> <x> <y> <z>` (2026-12-22, a glass material, slot -3): a tinted (privacy) pane seen from the room
+    // behind it. The point (the package's frame) lies in that room: a pane's face turned to it is drawn with this shade
+    // (0 clear .. 1 the full privacy tint) instead of its tint's own (internal.h glass_shade) - the tint is a mirror coat
+    // that reads dark from the street, while the eye in the room has adapted to it and sees the day outside nearly as
+    // it is. From outside nothing changes. Not given (-1): one shade from both sides, as every pane was.
+    float inside = -1.0f;
+    glm::vec3 inside_at{0.0f};
 };
 struct Box { std::string name; float x0 = 0, z0 = 0, x1 = 0, z1 = 0; bool has_top = false; float top = 0; };
 struct Stream {

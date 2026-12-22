@@ -184,6 +184,17 @@ int VulkanEngine::glass_adopt_package(const CastleMeshGpu* gpu, void* prep_out, 
     O.part->base = base;
     return glass_take(&O, gpu, gpu->bmin, gpu->bmax, glm::vec3(gpu->tint), true, glfwGetTime());
 }
+// `inside <shade> <point>` of a package's glass material (place_package.h Material::inside): the side of the part's wall
+// the room lies on - the side of the part's plane the point is on - and the shade the part is drawn with while the eye is
+// on that side. For the panes of ONE wall (the part's first triangle gives the plane). at: the package's frame, as the
+// part's triangles are.
+void VulkanEngine::glass_set_inside(int part, float shade, glm::vec3 at) {
+    if (!glass_ || part < 0 || size_t(part) >= glass_->parts.size()) return;
+    GlassState::Part& P = *glass_->parts[size_t(part)];
+    if (glm::dot(glm::vec3(P.plane), glm::vec3(P.plane)) < 0.5f) return;      // (no plane: no triangle)
+    P.inside_side = glm::dot(glm::vec3(P.plane), at) - P.plane.w >= 0.0f ? 1.0f : -1.0f;
+    P.inside = glm::clamp(shade, 0.0f, 1.0f);
+}
 // A sheet where it is in the chart the engine is in: the level's as it is; a package's - kept from its package's base -
 // carried by its part's transform (the package's frame: package_stream.cpp). At home that is the base added again.
 VulkanEngine::GlassState::Sheet VulkanEngine::GlassState::in_chart(const Part& P, const Sheet& S) {
@@ -221,6 +232,14 @@ int VulkanEngine::glass_take(void* prep_out, const CastleMeshGpu* gpu, glm::vec3
     const std::vector<uint32_t>& idx = O.idx;
     P->mesh = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
                                     verts.data(), uint32_t(verts.size()), idx.data(), uint32_t(idx.size()));
+    // (the plane of its first triangle, for `inside ..`: glass_set_inside)
+    for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+        const glm::vec3 a = verts[idx[t]].position, n = glm::cross(verts[idx[t + 1]].position - a, verts[idx[t + 2]].position - a);
+        if (glm::dot(n, n) < 1e-10f) continue;
+        const glm::vec3 nn = glm::normalize(n);
+        P->plane = glm::vec4(nn, glm::dot(nn, a));
+        break;
+    }
 
     // The colliders: a thin box of the level that lies on a sheet and within it is that
     // sheet's. The physics' copy of it goes (bolts fly through glass); the walker's stays
@@ -807,7 +826,13 @@ void VulkanEngine::glass_draw_part(VkCommandBuffer cmd, const CastleMeshGpu* gp,
     pc.prev_mvp = dm.to_clip;
     pc.color = glm::vec4(P.tint, 1.0f);
     pc.emissive = glm::vec4(0.0f);
-    pc.grass_params = glm::vec4(G.indoor, 0.0f, 0.0f, glass_shade(P.tint));       // (glass.frag: the eye indoors; tinted)
+    // (`inside <shade>`: the eye on the room's side of the part's wall sees it with that shade - Part::inside)
+    float shade = glass_shade(P.tint);
+    if (P.inside >= 0.0f) {
+        const glm::vec3 eye_m = glm::vec3(glm::inverse(gp->xf) * glm::vec4(G.eye, 1.0f));      // (the plane is in the model's terms)
+        if ((glm::dot(glm::vec3(P.plane), eye_m) - P.plane.w) * P.inside_side > 0.0f) shade = P.inside;
+    }
+    pc.grass_params = glm::vec4(G.indoor, 0.0f, 0.0f, shade);       // (glass.frag: the eye indoors; tinted)
     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     if (P.damaged == 0) {
         vkCmdDrawIndexed(cmd, P.mesh.index_count, 1, 0, 0, 0);

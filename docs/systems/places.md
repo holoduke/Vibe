@@ -310,20 +310,36 @@ Colliders changed with the furniture, so rebake the navmesh after any move. The 
 |---|---|---|---|
 | entrance | 4.8, 1.0, 3.5 | 0.70 | day and night |
 | kitchen aisle | 1.3, 1.3, 3.5 | 0.75 | day and night |
-| wardrobe front | 10.6, 4.1, 3.5 | 0.65 | day and night |
 | bathroom | 10.3, 1.45, 2.5 | 1.00 | day and night |
-| living corner | 2.2, 4.8, 3.5 | 0.85 | day and night |
-| dining table (under the pendant's bulb) | 6.45, 4.35, 2.015 | 0.69 | day and night |
-| bed (toward the pillows) | 11.0, 6.0, 3.5 | 0.50 | day and night |
+| wardrobe front | 10.6, 4.1, 3.5 | 0.65 | night |
+| living corner | 2.2, 4.8, 3.5 | 0.85 | night |
+| dining table (under the pendant's bulb) | 6.45, 4.35, 2.015 | 0.69 | night |
+| bed (toward the pillows) | 11.0, 6.0, 3.5 | 0.50 | night |
 | kitchen island | 2.5, 2.2, 2.0 | 0.80 | night |
 | sofa (under the arc lamp's bulb) | 3.75, 5.6, 1.60 | 0.60 | night |
 | desk (under the task lamp's head) | 4.99, desk + 0.41, 1.06 | 0.50 | night |
 
-The living corner, dining and bed pools are on by day too, so the table, chairs, sofa and bed cast shadows by day. Daylight itself comes from the five `sky` sprites at the glass, which have no shadows.
+Since 22 December 2026 only the three lamps deep in the plan are on by day: the entrance, the kitchen aisle and the bathroom. Daylight comes from the five `sky` sprites at the glass, which have no shadows; see "Daylight" below. The lenses of the night-only downlights and the dining pendant's bulb are `g_a_lensn`, which has the day lens's glow at night and none by day.
 
 Fourteen `wash` sprites add soft light without shadows: three on the soffit, four on the slatted walls, two under the kitchen cabinets, two at the bedside lamps (aimed at the headboard wall and the night stand), two in the bathroom and one down the west curtain. A sprite shines through walls, so aim a new one up, down or at an outer wall. The two in the bathroom (one grazes the green wall, one washes the floor from under the vanity) are narrow and aimed north of straight down, because the corridor lies behind the bathroom's south wall.
 
-The five `sky` sprites at the glass are narrower and steeper than before: 30/64 degrees round an axis 36 degrees off straight down (they were 45/80 round 52). Daylight now falls off from the glass toward the entrance instead of filling the flat evenly. The two east ones are narrower still (28/52) and turned a little west, so little of their light reaches the bathroom, which has no window. A little still does.
+**Daylight (22 December 2026).** At 14:00 the flat looked like an evening: a dark blue sky behind the glass and warm lamp light in the room. Three things caused it, and none of them was the glass blocking light (rays pass through glass, and the real sun does come in when it stands in front of the window).
+
+- The window's glass is tinted like the tower's drawn panes so that the flat does not stand out from the street. The tint let 37 % through in both directions, so the eye in the room saw the day at about a third.
+- Seven warm lamps and five wide `sky` sprites were on by day. In the engine's units the room was 2.7 times as bright as open land at noon (metered average 0.55 against 0.20). The auto exposure closed down to its floor of 0.125 and dimmed the view outside again.
+- The sprites' cones were wide enough to light the whole floor alike, so nothing showed where the light came from.
+
+The window faces north. The sun does not reach it at 9:00 or 14:00; at 18:00 it comes in low from the west and lays real, shadowed patches on the east wall and the wardrobe. The engine's traced sky light alone is too weak for the room (metered average 0.145 with lamps and sprites off, the floor near black), which is why the sprites stay.
+
+What changed:
+
+- `g_t_glass` has the new word `inside 0.12 -52.6 133.6 -18.6` (see the manifest's material words below). From the room the panes are nearly clear; from outside they are as dark as before.
+- The wardrobe, living corner, dining and bed lamps are `night`. The night is as it was.
+- The `sky` sprites are 12/60 degrees round an axis 13 degrees off straight down at strength 1.1 (they were 30/64 round 36 at 0.8). The two east ones are 12/50 and turned a little west, away from the bathroom. The light is full along the glass and fades out toward the entrance.
+
+Measured in the view from the bed toward the kitchen at 14:00: the sky's pixels went from 52/66/84 to about 80/100/128, the floor by the desk is 1.3 times as bright as the floor by the entrance (it was 0.9), and the exposure settles near 0.2 instead of 0.125. The window faces no sun at 9:00 and 14:00, so there are no sun patches at those hours. Furniture has only soft contact shade by day, because the sprites cast no shadows.
+
+Cost, same machine and settings as the rounds above, three views at 9:00, 14:00, 18:00 and 23:00, mean of the last twelve `gpu-passes` lines of each: `deferred_lighting_main` 0.84 to 1.03 ms by day before and 0.79 to 1.02 ms after, 1.26 to 1.33 ms at night before and 1.25 to 1.35 ms after; `light_vis` 0.21 to 0.30 ms by day before and 0.20 to 0.29 ms after, 0.33 to 0.35 ms at night before and 0.32 to 0.35 ms after. Seen from outside at 14:00 the panes measure the same with and without the `inside` word (pictures `room_R2out1_2.png` and `room_R2out0_2.png`). The pictures of this round are `build/trshot/room_R2day_2.png` to `_14.png`: the view from the entrance, the view from the bed toward the kitchen and the bed view at 9:00, 14:00, 18:00 and 23:00, then the bathroom at 14:00; `room_R2base_*.png` are the same views before.
 
 Every dome and shade is lined with `g_a_shade`, which glows warm at night, and holds a lit bulb that shows under its rim: `g_a_lampw` (night only) in the arc lamp, the island pendants and the desk lamp, `g_l_ceil` (day too) in the dining pendant. A real lamp must hang below its bulb, or the bulb shades it.
 
@@ -3186,7 +3202,7 @@ parked take <far> <near> with <stream>
                                   the game's car models on the sidecar's bays (the share taken: far rows .. by the doors)
 roomlights <fade0> <fade1> [from <box>] [night]
                                   the sidecar's `lightin` lamps while the nearest level is drawn (`night`: only at night, as lanterns within fade1)
-material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>] [own <r> <g> <b>] [day] [nolod] [near <m>] [blast] [point <k>] [relief <0..1>] [ssdm <m>]
+material <name> <slot> <r> <g> <b> [tile <m>] [glow <r> <g> <b>] [own <r> <g> <b>] [day] [nolod] [near <m>] [blast] [point <k>] [relief <0..1>] [ssdm <m>] [inside <shade 0..1> <x> <y> <z>]
          [night window <r> <g> <b> | room <r> <g> <b> | lamp <off> <on>]
 design <name> model <file> col <file> [rooms <file>] [doors <file>]
 plot <design> <mirror 0|1> <colours> <quarter turns> <x> <y> <z> [<number>]
@@ -3494,6 +3510,11 @@ loader, and what is not a place (the roads' object fields, the power lines' wire
   groups are not in a far stand-in (`vibe_placepack` reads the word too);
 - a material's **`blast`**: its triangles stop a falling bomb while its file is in (`engine/blast_solids.h`; taken
   out again when the file is given back), and **`point <k>`**: an obstruction light's glow sprite;
+- a glass material's **`inside <shade> <x> <y> <z>`** (2026-12-22): a tinted pane seen from the room behind it. The point,
+  in the package's frame, lies in that room. While the eye is on the same side of the pane's wall as the point, the pane is
+  drawn with this shade (0 clear, 1 the full privacy tint) instead of the shade its tint gives; from the other side nothing
+  changes. It is for the panes of one wall: the part's first triangle gives the plane (`render/glass.cpp`
+  `glass_set_inside`, `glass_draw_part`). A material without the word is drawn as before;
 - a sidecar's **`zone <set> x0 y0 z0 x1 y1 z1 <m>`**: the groups of that set are drawn - and traced - only within
   that distance of that box, out 15 % beyond. (A `detail` line needs a file of its own and a level under it; a zone
   is a part of a file, any number of them.)

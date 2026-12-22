@@ -2560,6 +2560,7 @@ private:
     // when the file is given back (render/glass.cpp; places/package_stream.cpp).
     int  glass_adopt_package(const CastleMeshGpu* gpu, void* prep_out, glm::vec3 base);      // (base: where the package stands in home coordinates - its colliders are found there; its glass is kept from it)
     void glass_forget_package(const CastleMeshGpu* gpu);
+    void glass_set_inside(int part, float shade, glm::vec3 at);      // (a package's glass material `inside ..`: place_package.h)
     int  glass_take(void* prep_out, const CastleMeshGpu* gpu, glm::vec3 bmin, glm::vec3 bmax, glm::vec3 tint, bool pkg, double t_begin);
     void pkg_glass_collider(size_t i, const collision::AABB& box, bool glass);      // (package_stream.cpp: a glass sheet's box in the packages' colliders - moved, and out of the physics' group or back)
 public:

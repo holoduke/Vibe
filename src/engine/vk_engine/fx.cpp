@@ -1871,6 +1871,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                     if (ge.x > s.lo.x && ge.x < s.hi.x && ge.z > s.lo.y && ge.z < s.hi.y && ge.y < s.top) { in = 1.0f; break; }
             }
             glass_->indoor = in;
+            glass_->eye = ge;
         }
         std::sort(panes.begin(), panes.end(), [&](const CastleMeshGpu* a, const CastleMeshGpu* b) {
             const glm::vec3 ca = 0.5f * (a->bmin + a->bmax) - ge, cb = 0.5f * (b->bmin + b->bmax) - ge;

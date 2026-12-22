@@ -136,6 +136,10 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                     m.bedrock = true;
                 }
                 else if (w == "blast") m.blast = true;
+                else if (w == "inside") {
+                    if (m.tex != -3) return fail("inside: a glass material's (slot -3)");
+                    if (!(ls >> m.inside >> m.inside_at.x >> m.inside_at.y >> m.inside_at.z) || m.inside < 0.0f || m.inside > 1.0f) return fail("inside <shade 0..1> <x> <y> <z>");
+                }
                 else if (w == "near") { if (!(ls >> m.near_m) || !(m.near_m > 0.0f)) return fail("near <metres>"); }
                 else if (w == "point") { if (!(ls >> m.point) || !(m.point > 0.0f)) return fail("point <strength>"); }
                 else if (w == "night") {

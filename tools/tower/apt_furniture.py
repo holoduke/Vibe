@@ -490,10 +490,10 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     #  the room: the fittings were dark objects with light round them)
     lt('g_a_shade', [(0.02, 2.266), (0.08, 2.259), (0.172, 2.227), (0.24, 2.165), (0.266, 2.10), (0.269, 2.05), (0.269, 2.05), (0.275, 2.05)], (TXc, TYc, 0.0), 36)
     lt(steel, [(0.0, 2.268), (0.022, 2.268), (0.022, 2.268), (0.020, 2.13), (0.0, 2.13)], (TXc, TYc, 0.0), 10)
-    ball(A + 'g_l_ceil', P(TXc, TYc, 2.085), 0.05, seg=12, rings=8)                                    # (its foot shows under the rim; the real lamp hangs just under it)
+    ball(A + 'g_a_lensn', P(TXc, TYc, 2.085), 0.05, seg=12, rings=8)                                    # (its foot shows under the rim; the real lamp hangs just under it)
     tb(steel, [(TXc, TYc, 2.31), (TXc, TYc, 3.56)], 0.004, 6)
     lt(steel, [(0.0, 3.54), (0.055, 3.545), (0.06, 3.58)], (TXc, TYc, 0.0), 18)
-    LAMPS_IN.append(P(TXc, TYc, 2.015) + (0.69, 'spot 0 -1 0 30 58'))                                      # (on by day too: the table and chairs stand in its pool and cast their shadows)
+    LAMPS_IN.append(P(TXc, TYc, 2.015) + (0.69, 'spot 0 -1 0 30 58', 'night'))                             # (night only since 2026-12-22: by day the window lights the table - tower_inside.py "DAYLIGHT")
     collide(P(5.9, 3.8, 0.0), P(7.0, 4.9, 0.75))
     mark('dining')
 

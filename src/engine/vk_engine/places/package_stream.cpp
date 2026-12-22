@@ -446,7 +446,8 @@ struct VulkanEngine::PackageStreamState {
         size_t tris = 0;
         bool warned = false, blast = false;         // (blast: it put triangles into the bombs' solids - taken out with it)
         bool here = true;                           // (its file is on this machine; a remote package's near files come when they are wanted: place_fetch.h step 2)
-        std::vector<std::pair<size_t, std::shared_ptr<void>>> glass_wait;      // (building: its glass parts, taken when the file is in)
+        struct GlassWait { size_t first; std::shared_ptr<void> second; const place_package::Material* mt = nullptr; };
+        std::vector<GlassWait> glass_wait;      // (building: its glass parts, taken when the file is in; mt: its material row - `inside ..`)
         std::vector<const CastleMeshGpu*> glass;    // (in: its parts that are breakable glass - render/glass.cpp)
         double t_asked = 0.0;
     };
@@ -1255,7 +1256,7 @@ void VulkanEngine::pkg_stream_poll() {
                         if (mask == 0 && told < 24) { ++told; log::warnf("[packages] %s: the group %s.%s of %s is drawn by no level or detail line - never shown", pk.id.c_str(), it.set.c_str(), it.mat.c_str(), M.file.c_str()); }
                         if (!it.mt && told < 24) { ++told; log::warnf("[packages] %s: the group %s.%s of %s has no material line - drawn grey", pk.id.c_str(), it.set.c_str(), it.mat.c_str(), M.file.c_str()); }
                     }
-                    if (it.glass) T.glass_wait.push_back({ T.building.size(), std::move(it.glass) });
+                    if (it.glass) T.glass_wait.push_back({ T.building.size(), std::move(it.glass), it.mt });
                     if (it.car < 0 && near_file(si)) light_static_from_mesh(it.mesh, it.mat, glm::vec3(0.0f), P.slot);      // (a lit window's, a sign's, a glazing's light at night, kept in the model's own terms and carried by the package's frame: render/lights.cpp)
                     T.building.push_back({ {}, mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(gpu.emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
                     if (pk.id=="gannet" && env_->fleet) {
@@ -1301,7 +1302,14 @@ void VulkanEngine::pkg_stream_poll() {
                 T.direct.clear();
                 for (size_t j=0;j<T.parts.size();++j)
                     if (T.parts[j].mask) T.direct.push_back(uint32_t(j));
-                for (auto& gw : T.glass_wait) if (gw.first < T.parts.size() && glass_adopt_package(&T.parts[gw.first].g, gw.second.get(), P.base) >= 0) T.glass.push_back(&T.parts[gw.first].g);
+                for (auto& gw : T.glass_wait) {
+                    if (gw.first >= T.parts.size()) continue;
+                    const int gi = glass_adopt_package(&T.parts[gw.first].g, gw.second.get(), P.base);
+                    if (gi < 0) continue;
+                    T.glass.push_back(&T.parts[gw.first].g);
+                    // (`inside ..`: a tinted pane seen from its own room - place_package.h Material::inside)
+                    if (gw.mt && gw.mt->inside >= 0.0f) glass_set_inside(gi, gw.mt->inside, gw.mt->inside_at);
+                }
                 T.glass_wait.clear();
                 T.stage = Stage::In;
                 log::infof("[place %s] %s is in: %zu parts, %zu triangles, %.2f s after it was asked for (%.0f m)", pk.id.c_str(), M.name.c_str(), T.parts.size(), T.tris, now_s() - T.t_asked, double(dist));

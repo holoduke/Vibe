@@ -65,6 +65,12 @@ struct VulkanEngine::GlassState {
         uint32_t loose_first = 0, loose_count = 0;      // indices of what cannot break
         glm::vec3 bmin{0.0f}, bmax{0.0f};
         glm::vec3 tint{0.05f};
+        // A package's material row `inside <shade> <point>` (place_package.h Material::inside): the shade the part is
+        // drawn with while the eye is on the room's side of its wall (-1: not given - the tint's own shade from both
+        // sides). plane: of the part's first triangle, in the model's terms (n, n . p); inside_side: the sign of the
+        // room's side of it. Set by glass_set_inside, read by glass_draw_part.
+        float inside = -1.0f, inside_side = 1.0f;
+        glm::vec4 plane{0.0f};
         int   damaged = 0;                      // panes not whole
         bool  pkg = false;                      // a place package's glass: its sheets' colliders are the packages' (pkg_colliders), not the level's
         // A PACKAGE'S GLASS IS KEPT FROM ITS PACKAGE'S BASE (2026-12-10: breakable in any chart): its sheets and its panes'
@@ -131,6 +137,7 @@ struct VulkanEngine::GlassState {
     // The eye under a roof (a shelter: rocket.cpp shelters_near) this frame, 0 or 1: the panes
     // then mirror the room, not the sky (glass_common.glsl glass_reflection). Set by fx.cpp.
     float indoor = 0.0f;
+    glm::vec3 eye{0.0f};        // (the eye of the view the glass pass draws, the chart's terms: fx.cpp - `inside ..`)
 
     // The lenses of the sights of the weapons drawn this frame (draw_viewmodel leaves them here;
     // the glass pass draws them).
