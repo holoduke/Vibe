@@ -935,9 +935,11 @@ void VulkanEngine::rebuild_tick_aabbs() {
             tick_aabbs_.push_back({g.bmin,g.bmax});
     }
     jeep_player_colliders(tick_aabbs_);          // the cars (not the one the player sits in)
-    if (env_->fleet && env_->fleet->active)
-        env_->fleet->walk(tick_aabbs_,player_.position,player_.position+glm::vec3(0,player_.shape().min.y,0),
-                          player_.on_ground && !fly_mode_,platform::pending());
+    for (auto* port : {env_->fleet.get(),env_->yachts.get()}) {
+        if (port && port->active)
+            port->walk(tick_aabbs_,player_.position,player_.position+glm::vec3(0,player_.shape().min.y,0),
+                       player_.on_ground && !fly_mode_,platform::pending());
+    }
     boat_player_colliders(tick_aabbs_);          // the speedboats (not the one he sits in)
     wdoor_player_colliders(tick_aabbs_);         // the doors' leaves as they stand now (doors.cpp)
     glass_player_colliders(tick_aabbs_);         // the panes still standing in a sheet of glass that has lost one (glass.cpp)

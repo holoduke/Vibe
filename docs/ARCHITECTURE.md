@@ -14,6 +14,12 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Marea's Blender model](../tools/harbor/marea.py) splits close fittings by deck area. [Marine paint](../shaders/ship_paint.glsl) uses ship-local UVs for plate seams, rust and tide marks on the moving hull.
+
+- 2026-12-22. [Marea at berth 02](../tools/harbor/README.md#marea-at-berth-02) describes the container ship's buoyancy, deck contacts and crane transfer.
+
+- 2026-12-22. [Port Shoreside yachts](../tools/harbor/README.md#moored-yachts) covers the two moving sailboats, their deck collisions and four mooring lines. They use the same eight-point buoyancy simulation as Gannet Rock.
+
 - 2026-12-22. [Roadside billboards](systems/places.md#roadside-billboards) covers double-sided artwork, foundations and streamed fittings for the three café advertisements.
 
 - 2026-12-22. [Fuel station markings](systems/places.md#fuel-station-markings) describes projected paint on the coast forecourt, sloping approach and Bruna pump lanes.
@@ -314,6 +320,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-19. [Crawling and recovery](systems/characters.md#crawling-and-recovery) describes eight movement patterns and 20 exertion and breathing recordings tied to the injured person.
 
+- 2026-12-22. [Whole-body hit motions](systems/animation.md#whole-body-hit-motions): `anim/hit_takes.h` (which fall or stagger answers which hit), the way off one's place and back, muscle tone of a fresh ragdoll.
 - 2026-12-19. [Hit reactions](systems/animation.md#hit-reactions) covers the initial flinch, bracing with a free hand and shifting weight off an injured leg.
 
 - 2026-12-19. [Character transitions](systems/animation.md#character-transitions) covers motion across clip changes, crouch reversals and foot placement on interrupted steps.

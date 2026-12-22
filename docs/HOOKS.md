@@ -170,6 +170,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_GI_OPT` | `engine/vk_engine/render/light_port.cpp` |  | The bounce-light cache: who traces, and why (2026-12-03, third look) |
 | `VIBE_GLASS_INDOOR` | `engine/vk_engine/fx.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_GLASS_PREP_OLD` | `engine/vk_engine/render/glass.cpp` | the old way: looked at on the main thread, 90 m out | The drive's hitches (2026-12-03) |
+| `VIBE_GORE_CAM` | `engine/vk_engine/people/gore.cpp` | VIBE_GORE_CAM=<m>[,<piece 0|1|2>[,<deg>[,<up>]]]: the eye looks at the end of the last limb that came off (0 on the body, 1 on the limb, 2 the body's chest) | What a shot takes off |
 | `VIBE_GRASS_FAR` | `engine/veg_lod.h` | VIBE_GRASS_FAR=<m>: the far turf to that range instead of the grass distance setting (0: none, as before 2026-12-05) | Levels of detail and shader builds |
 | `VIBE_GRASS_MIN_PX` | `engine/veg_lod.h` |  | World sound and live engines (2026-11-30) |
 | `VIBE_GRASS_OLD_PICK` | `engine/veg_lod.h` | VIBE_GRASS_OLD_PICK=1: the GPU grass placed and picked as before 2026-12-05 (the rows; A/B in one build) | Levels of detail and shader builds |

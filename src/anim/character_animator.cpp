@@ -101,6 +101,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
                 bool allowed = c.name == first || c.name == second;
                 if (player_pack)
                     for (const char* name : traversal_names) if (*name && c.name == name) allowed = true;
+                if (!*first && c.name.starts_with(second)) allowed = true;      // (no first name: every clip whose name begins with the second)
                 if (!allowed ||
                     !(c.duration > .5f && c.duration < 10.f) || asset.find_clip(c.name) >= 0) continue;
                 asset.clips.push_back(c);
@@ -113,6 +114,8 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         std::string folder(motion_pack);
         folder.resize(folder.find_last_of("/\\") + 1);
         append_pack((folder + "escort.qanim").c_str(), "kimodo_guard_left", "kimodo_guard_right", false);
+        append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_die_", false);      // (being shot: anim/hit_takes.h)
+        append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_hit_", false);
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
         asset.clips.resize(base);

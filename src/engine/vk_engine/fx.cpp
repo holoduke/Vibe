@@ -1580,7 +1580,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             const bool is_mist = d.size > 0.09f;
             const float k = d.t / d.life;
             if (is_mist) {
-                blood.billboard(d.pos, d.size * (1.0f + 2.2f * k), cam_right, cam_up, glm::vec3(0.37f * (1.0f - k), 0.5f, d.seed));
+                blood.billboard(d.pos, d.size * (1.0f + 2.2f * k), cam_right, cam_up, glm::vec3(0.30f * (1.0f - k), 0.5f, d.seed));
             } else {
                 // A DROPLET (2026-12-01): a little sphere of liquid, lit (fx_ribbon.frag kind 7, y = 1), drawn out along
                 // its motion over a 1/120 s shutter, at least a pixel wide.

@@ -37,6 +37,7 @@
 #include <vector>
 #include "engine/surf_wave.h"
 #include "../../../../shaders/bruna_lake.glsl"
+#include "../../../../shaders/harbor_waves.glsl"
 
 namespace vibe {
 
@@ -229,7 +230,7 @@ float VulkanEngine::water_swell_height(float x, float z) const {
     const float fft_b = no_fft ? 0.0f : water_fft_bound();
     if (!rt_.water_enabled || (W.w < 1e-5f && fft_b <= 0.0f)) return 0.0f;
     // The open sea only: beyond home's lakes, not on land-locked water.
-    const float sea_k = sea_weight(x, z);
+    const float sea_k = sea_weight(x, z) * (globe::current().home ? harbor::harborWaveScale({x,z}) : 1.f);
     if (sea_k <= 0.0f) return 0.0f;
     const float g0 = sample_terrain_height(x, z);
     const float depth = rt_.water_level + water_level_off(x, z) - g0;

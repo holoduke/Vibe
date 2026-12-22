@@ -139,6 +139,29 @@ Up to three wound channels follow their bones through animation and ragdoll moti
 
 Run `[bodyhit]` for geometry, outcome and event tests. For an in-game sweep use `VIBE_LOG_NPC=1 VIBE_LOG_MEDIC=1 VIBE_NPC_CAM=id0,2,20,1.4 VIBE_TEST_NPC_INJURY=235,-1,.52,1`. The fourth number selects a target by zone, with 1 for the head, 2 for the chest, 4 for the left upper arm and 14 for the left foot. The log shows the first surface reached, which can differ from the target when an arm crosses the torso.
 
+## What a shot takes off
+
+Added 2026-12-22. `game/gore.h` has the rules, `vk_engine/people/gore.cpp` the bodies, `people.glsl` the look; tests `[gore]`.
+
+- **Limbs.** A rifle's bullet from within 70 m takes a living person's arm or leg off two times in five, else at the second hit; a
+  dead one's always. A pistol needs four hits in the same limb. Losing a limb kills. The draw of lots is made from the hit's own
+  position, so every machine of a network game sees the same. Not inside a car's cabin.
+- **How a limb is drawn.** No mesh is cut. The ragdoll loses that joint (`PhysicsWorld::ragdoll_cut`), and the same skinned body is
+  drawn once more under a copy of the pose in which all but the limb is drawn together into the joint; the body's own pose has the
+  limb drawn together there. The limb keeps its sleeve, skin and wounds, casts a shadow and is in the ray-traced scene. It costs
+  one more body draw while it lies there, nothing for anybody whole.
+- **The raw ends.** `gore_stumps` writes them into the last wound slots (w = 10 + ten times the radius); `people_stump` makes bone and
+  marrow, bundles of muscle, a rim of fat and the soaked cloth or skin below. A burst head's neck is one of these too.
+- **Heads.** The shot that kills by the head bursts it: a rifle's always, a pistol's one time in three. Nobody acts a fall with a limb
+  or the head gone: the physics has the body at once.
+- **Holes.** A torn wound is a channel, not a dark patch: the pixel's view ray is met with the channel's wall, lit less the deeper
+  it is. Through a dead body the eye sees what stands behind it (`gore::half_through`, the length of the wound's axis).
+- **Who keeps his feet** is thrown off his place along the shot and steps back onto his way (a whole motion of its own for most hits: `animation.md` "Whole-body hit motions"; else `anim/stagger.h`): a displacement of the
+  drawn body with its velocity, stopped short of a wall. After a fall a limb twitches now and then for a few seconds (`gore_tick`).
+
+To look at it: `VIBE_NPC_CAM=walk,2.6,40,1.4,1.1 VIBE_NPC_CAM_STAY=1 VIBE_TEST_NPC_INJURY=600,606,.6,10` (the zone: `game/hit_site.h`), and
+`VIBE_GORE_CAM=<m>,<0 body | 1 limb | 2 chest>,<deg>,<up>` for the ends close up.
+
 ## Crawling and recovery
 
 `game/npc_injury.h` picks the crawl independently of the limp from the person's

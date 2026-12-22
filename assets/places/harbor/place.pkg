@@ -1,6 +1,6 @@
 vibe-place 2
 id harbor
-version 1
+version 3
 slab
 places harbor.places
 roads harbor.roads
@@ -16,6 +16,10 @@ col detail.col
 nav harbor.nav
 material cargo 60 1 1 1
 material hull -73 0.045 0.17 0.29
+material shell -78 0.028 0.104 0.166
+material bottom -78 0.38 0.055 0.033
+material teal -73 0.045 0.34 0.35
+material nonslip -73 0.058 0.132 0.126
 material deckplate 3 0.52 0.56 0.55 tile 2
 material rescue -1 1 0.18 0.035
 material rock 7 0.88 0.85 0.78 tile 2

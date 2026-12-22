@@ -531,12 +531,13 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
         while (physics_accumulator_ >= kFixedDt &&
                last_physics_ticks_ < kMaxTicksPerFrame) {
             prev_player_position_ = player_.position;
-            if (env_->fleet && physics_) {
+            if (physics_) for (auto* port : {env_->fleet.get(),env_->yachts.get()}) {
+                if (!port) continue;
                 const auto wind=env_->water_wind;
-                auto& fleet=*env_->fleet;
+                auto& fleet=*port;
                 const bool serving=net_ && net_->role()==net::Role::Host;
                 glm::vec3 observer=player_.position;
-                const auto dock=fleet.base+glm::vec3(-73,0,0);
+                const auto dock=fleet.dock();
                 if (serving && glm::distance(observer,dock)>450.f) {
                     for (const auto& peer:net_->players()) {
                         const auto& p=peer.state;

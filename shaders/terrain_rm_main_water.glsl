@@ -248,6 +248,8 @@
                     }
                     sea_amp = mix(1.0, mix(0.50, 1.35, smoothstep(0.25, 0.75, gust)) * slick_k, far_k);
                 }
+                // Short wind ripples survive in the lee of the breakwaters.
+                sea_amp *= sqrt(wt_harbor_scale(wpos.xz));
                 vec2 g_sea = vec2(0.0);
                 bool wt_fft = ww_fft_on();
                 if (wt_fft) {

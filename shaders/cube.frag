@@ -311,6 +311,7 @@ layout(push_constant) uniform PC {
 #include "skin_finish.glsl"     // the story lizard's skin, its eye, its field stone (texture index -34 .. -36)
 #include "timber_finish.glsl"      // weathered timber: the pier, the harbour's jetties (texture index -77)
 #include "forecourt_finish.glsl"   // the service station's painted steel, moulded plastic, cloth, concrete (texture index -73 .. -76)
+#include "ship_paint.glsl"
 #include "bridge_finish.glsl"   // the interchange's cast concrete and galvanised steel (texture index -71, -72)
 #include "nuke_finish.glsl"     // the power station's world-space weathering on its concrete / cladding (texture slots 63, 64)
 // (set by the surface branches for the paste below: the material's own height 0..1 where it
@@ -1497,6 +1498,7 @@ void main() {
         bool cd_leaf = is_foliage_px && !g_veg_solid;
         // THE TIDAL ZONE (shore_tidal.glsl, 2026-12-01): rock, piers, walls at the open sea - wrack, green
         if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vWorldPos, N, albedo);      // (forecourt_finish.glsl)
+        if (is_mesh_draw && albedo_idx_raw == -78) ship_paint(vUv, N, albedo);
         if (is_mesh_draw && tf_any(albedo_idx_raw) && g_people_mat <= 0) tf_surface(vWorldPos, vUv, N, albedo);      // (timber_finish.glsl)
         if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)
         // weed, barnacles, lichen by height over the sea's mean level, rock pools in the splash zone. Not
@@ -1510,7 +1512,7 @@ void main() {
         // A boat that is used stays clean (tex_params.w -1.25, CastleMeshGpu::afloat); painted steel, metal, glass, plastic and
         // sawn timber carry the wear of their own finish, not the shore rocks' lichen and weed.
         bool afloat = vTexParams.w < -1.2 && vTexParams.w > -1.5;
-        bool made = is_mesh_draw && ((albedo_idx_raw <= -1 && albedo_idx_raw >= -3) || (ff_any(albedo_idx_raw) && albedo_idx_raw != -76) || tf_any(albedo_idx_raw));
+        bool made = is_mesh_draw && ((albedo_idx_raw <= -1 && albedo_idx_raw >= -3) || (ff_any(albedo_idx_raw) && albedo_idx_raw != -76) || tf_any(albedo_idx_raw) || albedo_idx_raw == -78);
         // Loose sand cannot hold rock pools, barnacles or lichen. Keep the wet band below.
         bool sand_bank = is_mesh_draw && int(vTexParams.y - 0.5) == -14;
         if (!is_terrain_pre && !cd_leaf && g_people_mat <= 0 && vTexParams.w > -1.2 && !clean_quay && !sand_bank && !made && SW_ON(131072)) {
