@@ -10,6 +10,11 @@ It samples spin before drive and brake torque, then again after the road
 and differential have acted. With a locked axle, the working brake can
 slow both wheels even if the other brake has lost fluid.
 
+Lifting off the pedal or disabling ABS clears the previous pressure cut
+before torque is applied. This also covers airborne wheels, which skip
+the road contact calculation. The `[trailbrake]` test brakes on a slippery
+surface, removes ground contact and checks the release in the stint data.
+
 The [ABS controller](../../src/engine/car_abs.h) eases service brake
 pressure when a wheel starts slowing too quickly. Pressure returns as
 the wheel spins back up. The correction accounts for brake torque,
