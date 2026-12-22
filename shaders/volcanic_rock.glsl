@@ -1,10 +1,24 @@
-// Summer snow on the old hills starts just above the forest. The young
-// scoria on Bruna is bare at that height. Winter weather is applied separately.
+#include "bruna_field.glsl"
+#include "bruna_snow.glsl"
+// Replace the continuous cover on the cone with the ground's local drifts.
 float brunaBare(vec3 p) {
     if (scene.globe_info.x>.5 || p.y<108.) return 0.;
-    float d=distance(p.xz,vec2(-3064.635,2984.268));
+    float d=distance(p.xz,brunaCentre);
     return (1.-smoothstep(2550.,3400.,d))*smoothstep(108.,159.,p.y);
 }
 float brunaSnow(vec3 p,float aspect) {
     return snow_summer(p.y,.5,aspect)*(1.-brunaBare(p));
+}
+// Apply after the soil on the rock top. Only exposed, upward-facing
+// volcanic stone needs the pass distance and the drainage field.
+void brunaRockDrift(vec3 p,vec3 n,inout vec3 colour) {
+    if (p.y<=kSnowLowest || n.y<=.52 || brunaBare(p)<=0.) return;
+    vec3 field=brunaField(p.xz);
+    if (field.z<=0. || field.y<=7.) return;
+    vec4 basin=textureLod(u_bruna_crust,(p.xz-vec2(-7140.,108.))/6912.,0.);
+    float vent=length(p.xz-brunaCentre+vec2(56.,28.));
+    float drainage=max(0.,(128.-basin.b*255.)/127.);
+    float drift=brunaRetention(snow_summer(p.y,.5,n.z),n.y,n.z,vent,field.y,drainage,basin.g);
+    vec3 snow=brunaIce(.37+.41*(1.-drift)+.45*(basin.r-.54));
+    colour=mix(colour,snow,.9*drift*smoothstep(0.,.44,field.z));
 }

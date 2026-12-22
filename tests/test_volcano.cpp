@@ -1,4 +1,6 @@
 #include "engine/volcano.h"
+#include "engine/grass_colour.h"
+#include "../shaders/bruna_snow.glsl"
 #include "engine/bruna_relief.h"
 #include "engine/bruna_fall.h"
 #include "engine/bruna_flows.h"
@@ -94,6 +96,50 @@ TEST_CASE("Bruna: subcell ridges have the scale of the island's normal ground", 
         CAPTURE(k,mountain[k],island[k]);
         CHECK(mountain[k]>island[k]*.8);
         CHECK(mountain[k]<island[k]*1.2);
+    }
+}
+
+TEST_CASE("Bruna retains summer snow only in sheltered pockets above the island snow line", "[volcano][terrain]") {
+    using namespace volcano;
+    const auto summer = grass_colour::snow_summer;
+    for (float aspect : {-.55f,0.f,.55f}) {
+        for (float nz : {0.f,.5f,1.f}) {
+            float line=grass_colour::snow_line_start(nz,aspect);
+            for (float dy : {-2.f,0.f,10.f,20.f}) {
+                float snow=summer(line+dy,nz,aspect);
+                CHECK(brunaRetention(snow,.9f,aspect,220.f,30.f,1.f,.5f)==snow);
+            }
+        }
+    }
+    CHECK(brunaRetention(1.f,.4f,0.f,220.f,30.f,1.f,.5f)==0.f);
+    CHECK(brunaRetention(1.f,1.f,0.f,118.f,30.f,1.f,.5f)==0.f);
+    CHECK(brunaRetention(1.f,1.f,0.f,220.f,7.f,1.f,.5f)==0.f);
+    CHECK(brunaRetention(1.f,1.f,0.f,220.f,30.f,0.f,.5f)==0.f);
+    CHECK(brunaRetention(1.f,.85f,-.5f,220.f,30.f,.45f,.5f)>
+          brunaRetention(1.f,.85f, .5f,220.f,30.f,.45f,.5f));
+
+    // Sample the uploaded drainage field at texel centres, including the
+    // old flows. Check both the lower flanks and the high cone for gaps.
+    const auto gpu=cold::crust_for_upload();
+    REQUIRE(gpu.size()==4*tile*tile);
+    constexpr float pitch=spacing*(side-1)/tile;
+    int total[2]{},covered[2]{};
+    for (int j=1;j<tile;j+=3) for (int i=1;i<tile;i+=3) {
+        float u=left+(i+.5f)*pitch, v=top+(j+.5f)*pitch;
+        auto s=sample(u,v,false);
+        if (s.weight<.95f || s.height<180.f || s.road<13.f) continue;
+        int band=s.height>650.f;
+        ++total[band];
+        int k=4*(j*tile+i);
+        float runoff=std::max(0.f,(128.f-gpu[k+2])/127.f);
+        float drift=brunaRetention(1.f,1.f,0.f,std::hypot(u-x+56.f,v-z+28.f),s.road,runoff,gpu[k+1]/255.f);
+        if (drift>.5f) ++covered[band];
+    }
+    for (int band=0;band<2;++band) {
+        CAPTURE(band,total[band],covered[band]);
+        CHECK(total[band]>100);
+        CHECK(covered[band]>total[band]/100);
+        CHECK(covered[band]<total[band]/3);
     }
 }
 

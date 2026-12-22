@@ -105,7 +105,11 @@ void main() {
     float flora_fade = 1.0;
     if (flora) { placed = true; scale = abs(scale); flora_fade = (255.0 - floor(tint.r)) / 255.0; tint.r = fract(tint.r) / 0.99; tint.g = tint.g / 0.99; }
     float dissolve = 1.0;
-    if (tuft) {
+    if (placed && tint.b>=4.0) {
+        scale=abs(scale);
+        tint=mix(vec3(.067,.153,.030),vec3(.157,.343,.073),fract(tint.b));
+        dissolve=3.0; // keep the cut grass colour independent of the buried terrain
+    } else if (tuft) {
         scale = abs(scale);
         float fb = floor(tint.r);
         if (fb > 0.0 || placed) { dissolve = (255.0 - fb) / 255.0; tint.r = fract(tint.r) / 0.99; }

@@ -4,6 +4,7 @@
 #include "engine/rock_rule.h"
 #include "engine/rock_lod.h"
 #include "../shaders/part_coverage.glsl"
+#include "../shaders/scan_cell.glsl"
 #include "engine/slab_beds.h"
 
 #include <algorithm>
@@ -16,6 +17,43 @@ TEST_CASE("a low roadside formation counts the slope toward burial without expos
     CHECK(shelf_base(9.3f, 10.f, 10.f, 2.f) == 9.3f);
     CHECK(shelf_base(7.5f, 9.5f, 10.f, 2.f) == 9.2f);
     CHECK(shelf_base(6.5f, 8.f, 10.f, 2.f) == 7.9f);
+}
+
+TEST_CASE("unwarped scan interiors cannot reach a seam even at maximum displacement", "[rock_rule]") {
+    for (bool seams : {true,false}) {
+        int direct=0;
+        bool safe=true;
+        for (int i=0;i<100;++i) for (int j=0;j<100;++j) {
+            glm::vec2 p(-3.f+.01f*i, 7.f+.01f*j);
+            if (vibe::rock_lod::scanNeedsWarp(p,seams)) continue;
+            ++direct;
+            for (float dx : {-.15f,.15f}) for (float dy : {-.15f,.15f}) {
+                const auto f=p+glm::vec2(dx,dy)-glm::floor(p);
+                const float edge=seams ? .09f : 0.f;
+                if (f.x<edge || f.y<edge || f.x>=1.f-edge || f.y>=1.f-edge) safe=false;
+            }
+        }
+        CHECK(safe);
+        CHECK(direct>(seams ? 2500 : 4700));
+    }
+}
+
+TEST_CASE("rock candidates retain trace margins and unfinished fades across large jumps", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    State rock;
+    for (float range : {420.f, 900.f, 2800.f}) {
+        for (float trace : {315.f, 1200.f}) {
+            float edge = std::max(range, trace * trace_exit) + list_step;
+            CHECK(needs_update(rock, edge*edge, range, trace));
+            CHECK_FALSE(needs_update(rock, (edge+1.f)*(edge+1.f), range, trace));
+        }
+    }
+    REQUIRE(rock.update(2, 0, 10, false));
+    CHECK(needs_update(rock, 1.e10f, 900.f, 1200.f));
+    REQUIRE(rock.update(-1, 1, 10, true));
+    CHECK(needs_update(rock, 1.e10f, 900.f, 1200.f));
+    REQUIRE(rock.update(-1, 11, 10, true));
+    CHECK_FALSE(needs_update(rock, 1.e10f, 900.f, 1200.f));
 }
 
 TEST_CASE("rock levels hold their silhouette across both sides of each threshold", "[rock_rule]") {

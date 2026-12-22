@@ -3,6 +3,7 @@
 #include "engine/car_reconcile.h"
 #include "engine/crash_budget.h"
 #include "engine/cage_car.h"
+#include "engine/electric_drive.h"
 #include "engine/race_field.h"
 #include "engine/northbank_surface.h"
 #include "engine/volcano.h"
@@ -2787,7 +2788,11 @@ uint32_t PhysicsWorld::vehicle_create(const VehicleDesc& d) {
     cs2->mEngine.mInertia = d.engine_inertia;
     // The torque curve, from where the engine pulls hardest: weaker below it, falling off to
     // the limit (the jeep's four: peak at 0.35 - 0.72, 1.0, 0.92, 0.60 as it was).
-    {
+    if (d.electric) {
+        cs2->mEngine.mNormalizedTorque.Clear();
+        for (auto point : electric_drive::curve)
+            cs2->mEngine.mNormalizedTorque.AddPoint(point.speed, point.torque);
+    } else {
         const float pk = std::clamp(d.torque_peak, 0.15f, 0.85f);
         cs2->mEngine.mNormalizedTorque.Clear();
         cs2->mEngine.mNormalizedTorque.AddPoint(0.0f, 0.80f - 0.23f * pk);
@@ -2928,6 +2933,13 @@ void PhysicsWorld::vehicle_input(float forward, float right, float brake, float 
             tr.Set(V.own_gear, 0.0f);
             forward = 0.0f;
         }
+    }
+    if (V.desc.electric) {
+        // Jolt applies shaft damping as torque = I * omega * damping.
+        // Match the cage's lift-off torque without pressing the wheel brakes.
+        auto& motor = c->GetEngine();
+        const float drag = V.desc.engine_torque * electric_drive::regen(std::abs(forward),motor.GetCurrentRPM());
+        motor.mAngularDamping = drag / std::max(.01f,motor.mInertia * motor.GetAngularVelocity());
     }
     c->SetDriverInput(forward, right, brake, handbrake);
     if (forward != 0.0f || right != 0.0f || brake != 0.0f || handbrake != 0.0f)

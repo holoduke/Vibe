@@ -16,6 +16,12 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
 - 2026-12-22. [Breaking waves at the beach](systems/water-and-vegetation.md#breaking-waves-at-the-beach) covers the scalloped swash, lit white water and spray that rides in with each breaker.
+- 2026-12-22. [Tennis sound](systems/places.md#tennis-sound) follows the ball and shoes on all three West Court practice courts.
+
+- 2026-12-22. [West Court turf and match sounds](systems/places.md#west-court-turf-and-match-sounds) covers cut grass on both pitches, positional ball contacts and player calls.
+
+- 2026-12-22. [Snow pockets and rock rendering](systems/terrain.md#snow-pockets-and-rock-rendering) covers ash-stained drifts on Bruna, the nearby rock list and texture work on steep terrain.
+
 - 2026-12-22. [Residents, shifts and driving decisions](systems/traffic-and-navigation.md#residents-shifts-and-driving-decisions) covers daily priorities, shared interests, visits, sleep and commuter behaviour.
 
 - 2026-12-22. [Emergency vehicles beside a wreck](systems/traffic-and-navigation.md#emergency-vehicles-beside-a-wreck) covers finishing a pass and reversing an ambulance to make turning room.
@@ -57,6 +63,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Tree shadow transitions](systems/forest-micromaps.md#tree-shadow-transitions) covers distance fades for sunlight, leaf tint and canopy shade.
 - 2026-12-22. [Incident recovery](systems/traffic-and-navigation.md#incident-recovery) covers stalled vehicles, abandoned wrecks, ambulance handoffs and unreachable casualties.
 - 2026-12-21. [The hospital lawn](systems/places.md#the-hospital-lawn) covers planted grass between the hospital car park and the tower plaza.
+- 2026-12-21. [Bries and Storm](systems/vehicles.md#bries-and-storm) covers the two player-only electric vans, their tower parking bays, model export, drive and motor audio.
 - 2026-12-21. [Finding the cars](systems/vehicles.md#finding-the-cars) covers the Northbank garage view, the dirt circuit and the road models listed under Location.
 - 2026-12-21. [Overlapping sun shadows](systems/rendering.md#overlapping-sun-shadows) explains the bright outline inside building shadows and the West Court check.
 - 2026-12-21. [Jump landings](systems/animation.md#jump-landings) covers how running jumps over uneven ground stay upright and when a real drop triggers a brace.

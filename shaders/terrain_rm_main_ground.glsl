@@ -120,7 +120,7 @@
             float bt0 = g_bake_t0 * exp2(bl0);
             float fix_s = mix(rm_gl_fix_stone(bt0), rm_gl_fix_stone(2.0 * bt0), blw);
             float fix_e = mix(rm_gl_fix_earth(bt0, lawn), rm_gl_fix_earth(2.0 * bt0, lawn), blw);
-            vec3  mS = max(textureLod(u_albedo[9], vec2(0.5), 12.0).rgb, vec3(0.02));
+            vec3  mS = w_so < 0.03 ? vec3(1.0) : max(textureLod(u_albedo[9], vec2(0.5), 12.0).rgb, vec3(0.02));
             vec3 ga = vec3(0.0); vec2 gn = vec2(0.0); float gh = 0.0, gw = 0.0;
             RM_ONE_COPY for (int li = 0; li < 3; ++li) {
                 float w  = li == 0 ? w_rk : (li == 1 ? w_sc : w_so);
@@ -383,12 +383,14 @@
             // Parallax: the photographed height field shifts the texture
             // against the view, so stones and clods stand up from the ground
             // instead of being painted on it (two refinement steps, near only).
-            if (t < 30.0) {
+            // Only the soil sample consumes parallax. Displacement uses
+            // the near march below and never needs these two height reads.
+            bool soilParallax = rockw < 0.99 && t < 24.0;
+            if (soilParallax && !GND_SSDM) {
                 vec3 pT = normalize(vec3(1.0, 0.0, 0.0) - nor * nor.x);
                 vec3 pB = cross(nor, pT);
                 vec2 vts = vec2(dot(-rd, pT), dot(-rd, pB)) / max(dot(-rd, nor), 0.25);
                 float pk = 0.045 * (1.0 - smoothstep(14.0, 30.0, t));          // 10 cm of relief per 2 m tile
-                if (GND_SSDM) pk = 0.0;                                         // (the screen-space displacement does it, below)
                 float lodP = log2(max(t * 2.0 * scene.viewport.w * 0.45 * float(textureSize(u_albedo[kSoil], 0).x), 1.0));
                 for (int pi = 0; pi < 2; ++pi)
                     uvS = pos.xz * 0.45 + vts * ((textureLod(u_normal[kSoil], uvS, lodP).a - 0.5) * pk);
@@ -399,7 +401,7 @@
             // (20 layers + one interpolation), so a stone hides what lies behind it and its side
             // gets its own texels. The two hand over to each other with distance (gnd_near_share).
             {
-                float nk = GND_SSDM ? gnd_near_share(t) : 0.0;
+                float nk = soilParallax && GND_SSDM ? gnd_near_share(t) : 0.0;
                 if (nk > 0.01) {
                     vec3 pT = normalize(vec3(1.0, 0.0, 0.0) - nor * nor.x);
                     vec3 pB = cross(nor, pT);
@@ -430,8 +432,8 @@
             // (which plane: by the landscape's slope without its relief and stones, where the normal has it)
             vec3 slope_n = (g_nb_ok && g_patch_steep <= 0.0) ? normalize(vec3(g_nb.x, 1.0, g_nb.y)) : nor;
             float tsS = float(textureSize(u_albedo[kSoil], 0).x), tsR = float(textureSize(u_albedo[kRock], 0).x);
-            vec3 mS = max(textureLod(u_albedo[kSoil], vec2(0.5), 12.0).rgb, vec3(0.02));
-            vec3 mR = max(textureLod(u_albedo[kRock], vec2(0.5), 12.0).rgb, vec3(0.02));
+            vec3 mS = rockw >= 0.99 ? vec3(1.0) : max(textureLod(u_albedo[kSoil], vec2(0.5), 12.0).rgb, vec3(0.02));
+            vec3 mR = rockw <= 0.01 ? vec3(1.0) : max(textureLod(u_albedo[kRock], vec2(0.5), 12.0).rgb, vec3(0.02));
 #ifdef VIBE_BAKE
             // (the lawn's share by the turf layer's own rule, below: the earth's taps under a lawn keep the bias - RM_BAKE_FIX_E)
             float bk_lawn = (GND_LAYERS && t < 9.0) ? smoothstep(0.2, 0.65, grassEligibility(pos.xz, pos.y)) : 0.0;

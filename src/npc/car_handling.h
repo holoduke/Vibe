@@ -48,6 +48,8 @@ inline constexpr CarHandling kCarHandling[] = {
     { "hatchback",   true,  2.0e7f,   40.0f,       2.00f, 0.60f, 0.30f, 0.30f, false, 6500.0f, 0.50f, 0.61f, 0.12f, 0.20f, 1.0f, false, false },
     { "estate",      true,  2.0e7f,   40.0f,       1.60f, 0.58f, 0.30f, 0.30f, false, 5000.0f, 0.53f, 0.55f, 0.12f, 0.20f, 1.0f, false, false },
     { "suv",         true,  6.0e6f,   28.0f,       1.35f, 0.45f,  0.55f, 0.20f, true,  2700.0f, 0.72f, 0.55f, 0.00f, 0.50f, 2.0f, true,  true  },
+    { "bries",       true,  1.5e7f,   38.0f,       1.78f, 0.57f, 0.30f, 0.26f, false, 6700.0f, 0.54f, 0.49f, 0.07f, 0.15f, 1.2f, false, false },
+    { "storm",       true,  1.2e7f,   38.0f,       1.47f, 0.53f, 0.45f, 0.30f, true,  5300.0f, 0.66f, 0.51f, 0.04f, 0.34f, 1.6f, false, false },
     { "van",         true,  1.0e7f,   35.0f,       1.60f, 0.55f, 0.32f, 0.30f, false, 4500.0f, 0.85f, 0.50f, 0.10f, 0.30f, 1.5f, false, false },
     { "ambulance",   true,  1.0e7f,   35.0f,       1.60f, 0.55f, 0.32f, 0.30f, false, 4500.0f, 0.88f, 0.50f, 0.10f, 0.30f, 1.5f, false, false },      // (the van with the kit: tools/ambulance)
     { "roadster",    true,  3.0e7f,   50.0f,       2.40f, 0.55f, 0.28f, 0.28f, false, 4000.0f, 0.45f, 0.50f, 0.15f, 0.10f, 1.0f, false, false },
@@ -106,6 +108,8 @@ inline constexpr CarEntryKind kCarEntry[] = {
     { "hatchback",   2,     64.0f, 0.58f,  1.25f, 40.0f, 0.25f },
     { "estate",      2,     64.0f, 0.58f,  1.30f, 40.0f, 0.25f },
     { "suv",         3,     66.0f, 0.55f,  1.45f, 36.0f, 0.25f },
+    { "bries",       3,     67.0f, 0.52f,  1.43f, 33.0f, 0.26f },
+    { "storm",       3,     68.0f, 0.57f,  1.55f, 34.0f, 0.27f },
     { "van",         3,     70.0f, 0.55f,  1.45f, 34.0f, 0.25f },
     { "ambulance",   3,     70.0f, 0.55f,  1.45f, 34.0f, 0.25f },
     { "roadster",    1,     60.0f, 0.65f,  1.45f, 24.0f, 0.15f },

@@ -470,7 +470,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         }
         // ---- the exhaust
         car_smoke::ExhaustIn in;
-        in.running = c->snd_running || c->driving;
+        in.running = !c->tune.electric && (c->snd_running || c->driving);
         in.rpm = glm::clamp(c->snd_rpm / std::max(c->tune.engine_max_rpm, 1000.0f), 0.0f, 1.0f);
         in.load = glm::clamp(c->snd_load, 0.0f, 1.0f);
         in.gear = c->driving ? c->st.gear : c->snd_gear;

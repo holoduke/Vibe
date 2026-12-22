@@ -820,6 +820,7 @@
                     g_gp_share = share;
                 }
             }
+            if (!rf_sand) brunaRockDrift(vWorldPos,N,albedo);
             // Standing in water (the rocks in the river and the stream: rock_formations.cpp place_water_rocks):
             // dark and wet under the waterline and a hand above it (splashed), moss on the tops just
             // above it. The water there: the sea's level, or the stream's own surface.

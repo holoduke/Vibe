@@ -1093,6 +1093,49 @@ void VulkanEngine::npc_tick(float dt) {
         town_voice::performance(world_sound_.get(),performer ? performer->pos+glm::vec3(0,1.55f,0) :
             glm::vec3(0),performer ? performer->civic.phase : -1.f);
     }
+    if (people_ && world_sound_) {
+        static_assert(int(ClipID::TennisFirst)-int(ClipID::FootballFirst)==football_audio::files);
+        static_assert(int(ClipID::Count)-int(ClipID::TennisFirst)==tennis_audio::files);
+        const auto ear=player_.eye_position();
+        const auto club=places::home().origin("sports",glm::vec3(1e6f));
+        auto tennis_female=[](const npc::View& v) {
+            const auto dress=uint8_t(npc::dress_of(v.look))|kDressSport|kDressCourt;
+            return people_look(((uint32_t(v.id)<<8)|v.look)+1u,uint8_t(dress)).female;
+        };
+        people_->tennis.tick(dt,ear,club,npc_views_,tennis_female,[&](const tennis_audio::Event& e) {
+            const float d=glm::distance(ear,e.at);
+            world_sound_->play_effect(ClipID(int(ClipID::TennisFirst)+e.file),e.at,e.gain,e.rate,
+                                      d/343.f,17500.f/(1.f+d*.043f));
+        });
+        people_->match_calls.advance(dt);
+        auto female=[](const npc::View& v) {
+            return people_look(((uint32_t(v.id)<<8)|v.look)+1u,kDressPitch|(v.seat&3)).female;
+        };
+        for (int i=0;i<2;++i) {
+            auto& m=people_->matches[i];
+            const auto centre=club+glm::vec3(-44,.016f,i?55.5f:-12.f);
+            m.pitch.tick(dt,ear,centre,i!=0,npc_views_,female,[&](football_audio::Event e) {
+                if (e.cue>=football_audio::Offer && !people_->match_calls.accept(e.file)) return;
+                const auto clip=ClipID(int(ClipID::FootballFirst)+e.file);
+                if (e.cue==football_audio::Bed) {
+                    if (m.ambience) world_sound_->source_stop(m.ambience);
+                    m.source=e.at;
+                    m.ambience=world_sound_->source_start(clip,{22.f,6200.f,e.range},false);
+                    return;
+                }
+                const float d=glm::distance(ear,e.at);
+                const float ref=e.cue==football_audio::Goal ? 15.f:e.cue==football_audio::Studs ? 3.f:7.f;
+                const float level=e.cue>=football_audio::Offer ? .80f : 1.f;
+                const float gain=e.gain*level*(1.f-glm::smoothstep(.68f*e.range,e.range,d))/std::sqrt(1.f+d*d/(ref*ref));
+                const float rate=1.f+(m.pitch.random()-.5f)*(e.cue>=football_audio::Offer?.035f:.085f);
+                world_sound_->play_effect(clip,e.at,gain,rate,d/343.f,16500.f/(1.f+d*.034f));
+            });
+            if (m.ambience) {
+                if (m.pitch.awake) world_sound_->source_update(m.ambience,m.source,glm::vec3(0),.48f);
+                else { world_sound_->source_stop(m.ambience); m.ambience=0; }
+            }
+        }
+    }
     // The arcade is a performance only. It never creates combat events.
     street_colony.tick(dt,player_.eye_position(),npc_views_,rt_.water_level,
         [this](float x,float z) { return people_ground(x,z); },
