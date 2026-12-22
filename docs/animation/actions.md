@@ -39,6 +39,19 @@ are made with Tencent HY-Motion 1.0 (text to motion) on this PC.
   Loops: `action_in_place` (a walk played while the caller moves the body) and `action_warp_full`
   (hips on the seat for the whole loop).
 
+## Hit motions
+
+`assets/character/hit_motion.qanim`: 45 clips made from text with the local motion generator (Kimodo, SOMA model, 2.5 s a take).
+Falls came from text alone. For the hits somebody survives text alone was too weak, so the generator was also given the way the
+hips are carried: still for 0.2 s, off fast, braked by 0.95 s, with a heading and a dip of the hips for each take. One-sided takes are made for
+the left side (`kimodo_die_shoulder_*`, `kimodo_die_leg_fold`, `kimodo_die_leg_buckle`: the right). Each fall is cut before the body
+lies down; the physics does the rest.
+
+BVH -> `tools/anim/soma_to_smplh.pl` -> trimmed -> one folder of `kimodo_*.bvh`, then
+`vibe_animcook --kimodo-pack <folder> assets/character/soldier.qanim assets/character/hit_motion.qanim`.
+A new clip needs a line in `src/anim/hit_takes.h`; `test_gait.cpp` counts them. To look at clips on the body:
+`tools/anim/strips.sh <shot> 120 kimodo_hit_chest_a,kimodo_die_clutch`.
+
 ## Shot reactions and the transition to ragdoll
 
 `src/anim/fall_reaction.h` defines 36 performances. Each uses two additive

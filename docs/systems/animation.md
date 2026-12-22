@@ -70,6 +70,23 @@ the right shin test, use `VIBE_NPC_CAM=walk,3.3,27,1.02,.85` with
 `VIBE_TEST_NPC_INJURY=300,-1,.52,13`. To repeat an upper arm hit, use
 `VIBE_NPC_CAM=w-walk,3.2,-28,1,.95` with `VIBE_TEST_NPC_INJURY=300,314,.52,4`.
 
+### Whole-body hit motions
+
+`anim/hit_takes.h` lists 26 falls and 19 reactions of somebody who keeps his feet, from `assets/character/hit_motion.qanim`
+(how they were made: `docs/animation/actions.md` "Hit motions"). The choice depends only on the kind of hit
+(`reaction::Group`), the struck side, the walking speed and the person's id, so every machine of a network game picks the same.
+A take made for the left side is mirrored for the right.
+
+- **A fall** plays from the hit until the physics takes the body on the way down (`npc_dying_pose`). One person in five keeps the
+  older take of `fall_reaction.h`; so does anybody who runs, sits or is low already. The body turns by at most 35 degrees to
+  fall along the shot. `NpcDying::release` hands over early: a wall in the way of the travel, or a further bullet
+  (`dying_bolt_hits`).
+- **Keeping his feet** (`MpAvatar::reel*`): the clip plays in place and its own travel and turn move the drawn body off its place
+  in the world, where the person waits (`NpcInjury::reeling`). Over the next 2.4 s of walking the offset fades. Travel is
+  scaled down before a wall. Without a fitting clip the push of `anim/stagger.h` remains.
+- **Muscles let go.** For 1.1 s after the hand-over the ragdoll's joints hold the pose the body fell in, with a torque that fades
+  (`PhysicsWorld::ragdoll_tone`). Not after a head shot that bursts the head, a blast or a car.
+
 ## Character transitions
 
 The animator samples the new clip at the current tick. `Inertializer::transition` uses

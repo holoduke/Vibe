@@ -1747,6 +1747,12 @@ private:
         gore::Loss    loss{};
         glm::vec3     thrown{0.0f};                    // (anim/stagger.h) a hit he survived: which way and how far he is carried off his place,
         float         thrown_t = 1e9f;                 //   and the seconds since
+        // (anim/hit_takes.h) the motion of a hit he survives: the clip, its seconds, mirrored, his heading as it began, where it
+        // has carried him off his place, where he was carried to as it began, and that way turned
+        int           reel = -1;
+        float         reel_t = 0.0f, reel_yaw = 0.0f, reel_turn = 0.0f, reel_room = 1.0f;
+        bool          reel_mirror = false, reel_new = false;
+        glm::vec3     reel_at{0.0f}, reel_from{0.0f};
         std::vector<GorePiece> pieces;
         glm::vec3     neck_at{0.0f}, neck_up{0.0f, 1.0f, 0.0f};   // a burst head: where the neck ends now, and its way up (model space)
         int           piece_drawn = 0;                 // (draw_corpses) the piece being drawn: 0 the body
@@ -1790,6 +1796,7 @@ private:
     struct Corpse {
         uint32_t  rag = 0;                             // physics ragdoll; 0 = free slot
         float     age = 0.0f;
+        float     tone = 1.0f;                         // the strength its muscles still have (PhysicsWorld::ragdoll_tone); under 0: limp
         float     went = 0.0f, fastest = 0.0f;         // how far the pelvis got from where it fell, and its top speed (told in the log once: a body that flies off is a fault)
         glm::vec3 pelvis_last{0.0f};
         bool      told = false;
@@ -1841,6 +1848,7 @@ private:
     struct NpcDying;                                   // (vk_engine/state/npc_dying.h)
     std::vector<NpcDying> npc_dying_;
     void npc_dying_pose(float dt);
+    bool dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy);      // a bolt through somebody on his way down: the physics has him at once
     void corpses_update(float dt);
     // LIMBS SHOT OFF (people/gore.cpp; game/gore.h)
     void gore_cut(Corpse& c, int part, glm::vec3 dir, bool thrown);         // (thrown: with the bullet's push, blood and bleeding; else as loaded)

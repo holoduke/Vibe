@@ -156,7 +156,7 @@ Added 2026-12-22. `game/gore.h` has the rules, `vk_engine/people/gore.cpp` the b
   or the head gone: the physics has the body at once.
 - **Holes.** A torn wound is a channel, not a dark patch: the pixel's view ray is met with the channel's wall, lit less the deeper
   it is. Through a dead body the eye sees what stands behind it (`gore::half_through`, the length of the wound's axis).
-- **Who keeps his feet** is thrown off his place along the shot and steps back onto his way (`anim/stagger.h`): a displacement of the
+- **Who keeps his feet** is thrown off his place along the shot and steps back onto his way (a whole motion of its own for most hits: `animation.md` "Whole-body hit motions"; else `anim/stagger.h`): a displacement of the
   drawn body with its velocity, stopped short of a wall. After a fall a limb twitches now and then for a few seconds (`gore_tick`).
 
 To look at it: `VIBE_NPC_CAM=walk,2.6,40,1.4,1.1 VIBE_NPC_CAM_STAY=1 VIBE_TEST_NPC_INJURY=600,606,.6,10` (the zone: `game/hit_site.h`), and

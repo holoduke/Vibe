@@ -650,6 +650,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
 // knock a body can take - it jerks, and bleeds. True: the bolt ends here.
 bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
     if (!physics_ || std::getenv("VIBE_TEST_BOLTS_HIT_BODIES")) return false;
+    if (dying_bolt_hits(a, b, hit, heavy)) return true;
     const glm::vec3 d = b - a;
     const float dd = glm::dot(d, d);
     if (dd < 1e-8f) return false;
@@ -1035,6 +1036,14 @@ void VulkanEngine::corpses_update(float dt) {
         if (c.age > 0.0f) c.av.prev_model = c.av.model;
         c.av.palette = -1;
         gore_tick(c, dt);
+        // MUSCLES LET GO, NOT A SWITCH (2026-12-22): for the first second the joints still hold the pose the body falls in, weaker
+        // and weaker; a head shot has none of it (PhysicsWorld::ragdoll_tone).
+        if (physics_ && c.blow == 0 && !c.car_pin && c.tone >= 0.0f) {
+            constexpr float kTone = 1.1f;
+            const float u = c.av.head_damage.gone() ? 0.0f : glm::clamp(1.0f - c.age / kTone, 0.0f, 1.0f);
+            c.tone = u > 0.0f ? u * u : -1.0f;
+            physics_->ragdoll_tone(c.rag, std::max(c.tone, 0.0f));
+        }
         c.age += dt;
         if (c.age>=35.f && c.fallen<0) {
             const auto p=c.pelvis_last;

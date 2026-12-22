@@ -16,6 +16,8 @@
 #include "engine/blood_particles.h"
 #include "game/collision.h"
 #include "anim/stagger.h"
+#include "anim/hit_takes.h"
+#include "anim/character_animator.h"
 #include "game/body_hit.h"
 #include "npc/npc.h"
 #include "npc/armed.h"
@@ -169,6 +171,17 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
                         if (physics_) if (const auto wall=physics_->raycast_static(v.pos+glm::vec3(0,.9f,0),way,far_m+.45f); wall.hit) far_m=std::min(far_m,std::max(0.f,wall.distance-.45f));
                         const float now_at=anim::stagger::at(av.thrown_t);
                         if (now_at<.05f) { av.thrown=way*far_m; av.thrown_t=0.f; }
+                        // ... with a motion of his own, when there is one for this hit (anim/hit_takes.h; npc_world.cpp plays it)
+                        const glm::vec3 ahead(std::sin(v.yaw),0,-std::cos(v.yaw)), right(-ahead.z,0,ahead.x);
+                        const float lateral=glm::dot(hit-v.pos,right);
+                        const float side=site.limb() ? float(site.side()) : (std::abs(lateral)>.035f ? lateral : -glm::dot(dir,right))<0.f ? -1.f : 1.f;
+                        const int kind=anim::reaction::choose(site,lateral,glm::dot(way,ahead),std::abs(v.speed),false,false,unsigned(id));
+                        const auto pick=anim::hits::stand(kind,site,side,unsigned(id));
+                        const int clip=pick.take && anim_set_.ok() && v.act==npc::Act::None ? anim_set_.runtime->find_clip(pick.take->clip) : -1;
+                        if (clip>=0) {
+                            av.reel=clip; av.reel_t=0.f; av.reel_mirror=pick.mirror; av.reel_new=true; av.thrown_t=1e9f;
+                            injury.reeling=anim_set_.runtime->clip(clip).duration;
+                        }
                     }
                 }
                 break;

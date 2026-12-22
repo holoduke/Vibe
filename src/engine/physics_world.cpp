@@ -306,7 +306,7 @@ struct PhysicsWorld::Impl {
     // the collision-build radius, or no carves between two cadence ticks).
     size_t voxel_shape_hash = 0;
     struct Ragdoll { std::vector<RagdollPart> bind; std::vector<JPH::BodyID> bodies; std::vector<JPH::Ref<JPH::Constraint>> joints; JPH::BodyID floor, ground;
-                     std::vector<size_t> joint_part; JPH::Ref<JPH::GroupFilterTable> filter; };      // (which part each joint holds; who meets whom)
+                     std::vector<size_t> joint_part; JPH::Ref<JPH::GroupFilterTable> filter; bool toned = false; };      // (which part each joint holds; who meets whom)
     std::unordered_map<uint32_t, Ragdoll> ragdolls;
     std::unordered_map<uint32_t, JPH::BodyID> corpse_cars;     // (corpse_cars_set)
     struct CorpsePin { uint32_t rag, car; JPH::Ref<JPH::Constraint> c; };
@@ -1685,6 +1685,34 @@ void PhysicsWorld::ragdoll_set_velocity(uint32_t id, size_t part, glm::vec3 v) {
     auto it = impl_->ragdolls.find(id);
     if (it == impl_->ragdolls.end() || part >= it->second.bodies.size() || it->second.bodies[part].IsInvalid()) return;
     impl_->system.GetBodyInterface().SetLinearVelocity(it->second.bodies[part], JPH::Vec3(v.x, v.y, v.z));
+}
+
+void PhysicsWorld::ragdoll_tone(uint32_t id, float strength) {
+    auto it = impl_->ragdolls.find(id);
+    if (it == impl_->ragdolls.end()) return;
+    Impl::Ragdoll& rg = it->second;
+    const bool first = !rg.toned && strength > 0.0f;
+    if (!rg.toned && !first) return;
+    rg.toned = strength > 0.0f;
+    const JPH::EMotorState st = strength > 0.0f ? JPH::EMotorState::Position : JPH::EMotorState::Off;
+    // (N m a living joint resists with, by the part it carries: trunk, head, upper arms, forearms, thighs, shins)
+    static constexpr float kHold[] = { 0.0f, 150.0f, 18.0f, 22.0f, 22.0f, 11.0f, 11.0f, 90.0f, 90.0f, 45.0f, 45.0f };
+    for (size_t j = 0; j < rg.joints.size(); ++j) {
+        const float torque = rg.joint_part[j] < std::size(kHold) ? kHold[rg.joint_part[j]] * strength : 0.0f;
+        const JPH::SpringSettings spring(JPH::ESpringMode::FrequencyAndDamping, 2.6f, 1.0f);
+        if (rg.joints[j]->GetSubType() == JPH::EConstraintSubType::Hinge) {
+            auto* h = static_cast<JPH::HingeConstraint*>(rg.joints[j].GetPtr());
+            h->GetMotorSettings().mSpringSettings = spring;
+            h->GetMotorSettings().SetTorqueLimit(torque);
+            if (first) h->SetTargetAngle(h->GetCurrentAngle());
+            h->SetMotorState(st);
+        } else if (rg.joints[j]->GetSubType() == JPH::EConstraintSubType::SwingTwist) {
+            auto* s = static_cast<JPH::SwingTwistConstraint*>(rg.joints[j].GetPtr());
+            for (JPH::MotorSettings* m : { &s->GetSwingMotorSettings(), &s->GetTwistMotorSettings() }) { m->mSpringSettings = spring; m->SetTorqueLimit(torque); }
+            if (first) s->SetTargetOrientationCS(s->GetRotationInConstraintSpace());
+            s->SetSwingMotorState(st); s->SetTwistMotorState(st);
+        }
+    }
 }
 
 void PhysicsWorld::ragdoll_cut(uint32_t id, size_t part) {

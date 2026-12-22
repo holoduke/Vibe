@@ -21,6 +21,7 @@
 #include "anim/vehicle_impact.h"
 #include "anim/character_animator.h"
 #include "anim/stagger.h"
+#include "anim/hit_takes.h"
 #include "anim/ambient_gesture.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -461,6 +462,31 @@ constexpr ShotSource shot_source(anim::reaction::Base base) {
 }
 }
 
+bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
+    const glm::vec3 d = b - a;
+    const float dd = glm::dot(d, d);
+    NpcDying* who = nullptr; bodyhit::Zone zone = bodyhit::Zone::None; float first = 2.0f;
+    for (NpcDying& n : npc_dying_) {
+        if (n.fresh || !n.have_prev || n.av.pose_rows.empty()) continue;
+        const glm::vec3 o = n.parts_prev[0] - a;
+        const glm::vec3 off = o - d * std::clamp(glm::dot(o, d) / std::max(dd, 1e-8f), 0.0f, 1.0f);
+        bodyhit::Shape shape;
+        if (glm::dot(off, off) > 4.0f || !avatar_shape(n.av, shape)) continue;
+        const auto c = shape.trace(a, b);
+        if (c.fraction < first) { first = c.fraction; zone = c.zone; who = &n; }
+    }
+    if (!who || first > 1.0f || zone == bodyhit::Zone::None) return false;
+    hit = a + d * first;
+    const glm::vec3 dir = glm::normalize(d);
+    const bodyhit::Site site{ zone, heavy };
+    who->hit_pos = hit; who->hit_dir = dir; who->hit_part = bodyhit::rag_part(zone); who->release = who->t;
+    const bool burst = who->av.head_damage.strike(site);
+    if (!burst) avatar_wound(who->av, hit, dir, site, true);
+    who->av.loss.strike(site, true, 0.0f);
+    spawn_blood(hit, dir, true, site, burst);
+    return true;
+}
+
 void VulkanEngine::npc_dying_pose(float dt) {
     if (npc_dying_.empty() || body_bones_.empty() || !anim_set_.ok()) { npc_dying_.clear(); return; }
     dt = glm::clamp(dt, 1e-4f, 0.1f);
@@ -468,15 +494,17 @@ void VulkanEngine::npc_dying_pose(float dt) {
     for (size_t i = 0; i < npc_dying_.size();) {
         NpcDying& d = npc_dying_[i];
         if (d.fresh) { d.fresh = false; ++i; continue; }      // (posed this frame already, as it stood)
-        const auto& take = anim::reaction::takes[d.in.fall_take];
-        const float step = std::min(dt,d.hand-d.t);
+        const auto& take = anim::reaction::takes[d.in.fall_take % anim::reaction::count];
+        const float over = std::min(d.hand, std::max(d.release, d.t + 1e-4f));
+        const float step = std::min(dt,over-d.t);
         d.t += step;
         anim::CharacterAnimationInput in = d.in;
         in.dt = step;
         in.fall_phase = d.t/d.hand;
         if (d.clip >= 0) {
             in.action_clip = d.clip;
-            in.action_time = std::min(take.end*in.fall_phase,rtm.clip(d.clip).duration);
+            in.action_time = d.in.fall_take >= anim::reaction::count ? std::min(d.t, rtm.clip(d.clip).duration)      // (a motion of its own: anim/hit_takes.h)
+                                                                             : std::min(take.end*in.fall_phase,rtm.clip(d.clip).duration);
             in.action_in_place = false; in.action_warp = false; in.action_warp_full = false;
             in.action_warp_from_start = false; in.action_end_at_origin = false;
             in.action_mirror = d.mirror;
@@ -556,7 +584,7 @@ void VulkanEngine::npc_dying_pose(float dt) {
                            jumps, kCorpseParts, double(hit::kPoseJump * 100.0f), double(d.t), take.name, int(d.av.lod), double(step), double(glm::distance(now[0], d.parts_prev[0])));
             if (d.have_prev && have && !jumps) { for (int k = 0; k < kCorpseParts; ++k) d.vel_prev[k] = vel[k]; d.have_vel = true; }
         }
-        if (d.t >= d.hand-.00001f || !have) {
+        if (d.t >= over-.00001f || !have) {
             // The physics' from here: every part goes on as the clip moved it (as above), and the shot itself adds nothing -
             // the reaction was the clip.
             glm::mat4 vi = d.view_inv;
@@ -1271,7 +1299,7 @@ void VulkanEngine::npc_tick(float dt) {
                                  person.pos+glm::vec3(0,glm::mix(1.48f,.4f,wound.prone()),0));
                 if (on_foot) wound.travel(person.pos.x,person.pos.z,dt);
                 else wound.tracking = false;
-                npc_->injury_pace(int(i),on_foot ? wound.gait.pace() : 0.f);
+                npc_->injury_pace(int(i),!on_foot ? 0.f : wound.reeling>0.f ? .01f : wound.gait.pace());
             }
         }
         if (npc_gone_[i] <= 0.0f) continue;
@@ -2573,7 +2601,32 @@ void VulkanEngine::npc_pose(float dt) {
         }
         s.move = (v.pose == npc::Pose::Walk || run) ? net::kMoveFwd : 0;
         if (run) s.move |= net::kMoveSprint;
-        if (a.fresh_pose) a.thrown_t = 1e9f;
+        if (a.fresh_pose) { a.thrown_t = 1e9f; a.reel = -1; }
+        // HIT, AND STILL ON HIS FEET (anim/hit_takes.h): the motion is played in place and its own travel and turn move the body off
+        // his place in the world, where he waits (NpcInjury::reeling); then he finds back to it as he walks on.
+        float reel_w = 0.0f;
+        if (a.reel >= 0) vibe::fn_part([&] {
+            const float dur = anim_set_.runtime->clip(a.reel).duration;
+            if (near_[k].car >= 0 || v.act != npc::Act::None || v.pose == npc::Pose::Sit || v.hidden) { a.reel = -1; return; }
+            if (a.reel_new) {
+                a.reel_new = false; a.reel_yaw = s.yaw + a.reel_turn; a.reel_from = a.reel_at; a.reel_room = 1.0f;
+                const glm::vec3 m = a.animator->action_root(a.reel, dur).t * glm::vec3(a.reel_mirror ? -1.0f : 1.0f, 0.0f, 1.0f);
+                const glm::vec3 w(std::cos(a.reel_yaw) * m.x - std::sin(a.reel_yaw) * m.z, 0.0f, std::sin(a.reel_yaw) * m.x + std::cos(a.reel_yaw) * m.z);
+                if (const float L = glm::length(w); physics_ && L > 0.05f)
+                    if (const auto wall = physics_->raycast_static(v.pos + glm::vec3(0.0f, 0.9f, 0.0f), w / L, L + 0.4f); wall.hit) a.reel_room = glm::clamp((wall.distance - 0.4f) / L, 0.0f, 1.0f);
+            }
+            a.reel_t += dt;
+            const anim::Transform r = a.animator->action_root(a.reel, std::min(a.reel_t, dur));
+            const glm::vec3 m = r.t * glm::vec3(a.reel_mirror ? -1.0f : 1.0f, 0.0f, 1.0f) * a.reel_room, f = r.r * glm::vec3(0.0f, 0.0f, -1.0f);
+            const float back = anim::hits::left(a.reel_t - dur), ease = anim::hits::left(a.reel_t);
+            const glm::vec3 was = a.reel_at;
+            a.reel_at = (glm::vec3(std::cos(a.reel_yaw) * m.x - std::sin(a.reel_yaw) * m.z, 0.0f, std::sin(a.reel_yaw) * m.x + std::cos(a.reel_yaw) * m.z) + a.reel_from * ease) * back;
+            a.reel_turn = std::atan2(f.x, -f.z) * (a.reel_mirror ? -1.0f : 1.0f) * back;
+            s.px += a.reel_at.x; s.pz += a.reel_at.z; s.yaw += a.reel_turn;
+            if (dt > 1e-4f) { s.vx += (a.reel_at.x - was.x) / dt; s.vz += (a.reel_at.z - was.z) / dt; }
+            if (a.reel_t < dur) reel_w = 1.0f;
+            else if (a.reel_t > dur + anim::hits::kReturn) { a.reel = -1; a.reel_at = glm::vec3(0.0f); a.reel_turn = 0.0f; }
+        });
         if (a.thrown_t < anim::stagger::kBack) {      // (THROWN BACK A STEP by a shot he survived: anim/stagger.h)
             a.thrown_t += dt;
             if (near_[k].car < 0 && v.kind == npc::Kind::Person && v.pose != npc::Pose::Sit) {
@@ -3107,6 +3160,14 @@ void VulkanEngine::npc_pose(float dt) {
             near_[k].car < 0 && v.kind == npc::Kind::Person && v.pose == npc::Pose::Walk &&
             v.act == npc::Act::None && !(a.dress & kDressEscort))
             in.walk_style = who.walk;
+        if (reel_w > 0.0f && !in.seated && in.injury.low <= .1f) {
+            const float dur = anim_set_.runtime->clip(a.reel).duration;
+            in.action_clip = a.reel; in.action_time = std::min(a.reel_t, dur); in.action_mirror = a.reel_mirror; in.action_in_place = true;
+            in.walk_rate = 0.0f; in.action_warp = in.action_warp_full = in.action_warp_from_start = in.action_end_at_origin = false;
+            in.layer_clip = anim::kNoClip; in.fidgets = 0.0f; in.life_on_clip = false; in.pedestrian_motion = false; in.has_look_at = false;
+            in.injury.weight *= glm::smoothstep(dur - 0.5f, dur, a.reel_t);      // (the limp comes as he walks on)
+            in.crouch = 0.0f;
+        }
         // (VIBE_LOG_NPC: what each body that is shown plays - a clip by its name, or which of the animator's own poses)
         if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg && frame_number_ % 300 == 0) {
             const char* plays = in.seated ? (near_[k].car >= 0 ? (near_[k].seat == 0 ? "the driver's pose" : "the passenger's pose") : "the seat pose")
@@ -4273,6 +4334,10 @@ void VulkanEngine::npc_pose(float dt) {
                 (std::abs(lateral)>.035f ? lateral : -glm::dot(a.hit_dir,right)) < 0.f ? -1.f : 1.f;
             d.clip = take.base == anim::reaction::Base::Live ? -1 : anim_set_.runtime->find_clip(pick.name);
             d.hand = anim::reaction::duration(take,a.id);
+            // (most of them with a whole motion of their own: anim/hit_takes.h)
+            const auto own = anim::hits::fall(take_id, site, d.in.fall_side, speed, a.id);
+            const int own_clip = own.take ? anim_set_.runtime->find_clip(own.take->clip) : -1;
+            if (own_clip >= 0) { d.clip = own_clip; d.in.fall_take = anim::reaction::count + int(own.take - anim::hits::falls); d.mirror = own.mirror; d.hand = anim_set_.runtime->clip(own_clip).duration; }
             d.running = take_id/3==int(anim::reaction::Group::Run);
             if (d.running && physics_) {
                 const glm::vec3 direction = glm::vec3(r.in.velocity.x,0,r.in.velocity.z)/speed;
@@ -4297,7 +4362,7 @@ void VulkanEngine::npc_pose(float dt) {
                 // played left for right when the shot's side is the other one; then the body is
                 // turned, over the first third of a second, by up to 35 degrees so that it goes
                 // down the way the shot pushed it.
-                const anim::Transform rm = d.clip>=0 && a.animator ? a.animator->action_root(d.clip,take.end) : anim::Transform{};
+                const anim::Transform rm = d.clip>=0 && a.animator ? a.animator->action_root(d.clip,own_clip>=0 ? d.hand : take.end) : anim::Transform{};
                 glm::vec3 trav(rm.t.x, 0.0f, rm.t.z);
                 float yaw = glm::cross(glm::vec3(0.0f, 0.0f, -1.0f), rm.r * glm::vec3(0.0f, 0.0f, -1.0f)).y;
                 if (glm::length(trav) < .25f) trav = pick.travel;
@@ -4307,7 +4372,10 @@ void VulkanEngine::npc_pose(float dt) {
                 glm::vec3 s(a.hit_dir.x, 0.0f, a.hit_dir.z);
                 s = glm::length(s) > 1e-3f ? glm::normalize(s) : -fwd;
                 glm::vec3 want = s;
-                switch (pick.fit) {
+                if (own_clip >= 0) {      // (down along the shot or against it, whichever its travel is nearer; its side is known)
+                    const glm::vec3 w = world_of(trav, d.mirror);
+                    if (glm::dot(w, s) < 0.0f) want = -s;
+                } else switch (pick.fit) {
                 case kFitLegSide:
                 case kFitSideHit: d.mirror = (glm::dot(world_of(trav, false), right) > 0.0f) != (d.in.fall_side > 0.f); break;
                 case kFitSpin: {
@@ -4324,12 +4392,22 @@ void VulkanEngine::npc_pose(float dt) {
                 }
                 default: break;
                 }
-                if ((pick.fit == kFitPush || pick.fit == kFitTowardShooter) && glm::length(trav) > 0.05f) {
+                if ((own_clip >= 0 ? !own.take->side : pick.fit == kFitPush || pick.fit == kFitTowardShooter) && glm::length(trav) > 0.05f) {
                     const glm::vec3 tw = glm::normalize(world_of(trav, d.mirror));
                     const float ang = std::atan2(glm::cross(tw, want).y, glm::dot(tw, want));     // + = about +y
                     d.turn = glm::clamp(ang, -0.61f, 0.61f);
                 }
-                log::infof("[npc] person %u goes down: %s, %s (zone %d, %.2f s)%s, struck %.2f m up, %.2f m %s of the middle; turned %.0f deg", a.id - 1, pick.name,take.name,int(site.zone),double(d.hand),
+                // (a wall or a counter in the way of a fall that travels: the physics has the body before it gets there)
+                if (own_clip >= 0 && physics_) {
+                    glm::vec3 w = glm::mat3(glm::rotate(glm::mat4(1.0f), d.turn, glm::vec3(0.0f, 1.0f, 0.0f))) * world_of(glm::vec3(rm.t.x, 0.0f, rm.t.z), d.mirror);
+                    if (const float L = glm::length(w); L > 0.1f)
+                        if (const auto wall = physics_->raycast_static(origin + glm::vec3(0.0f, 0.7f, 0.0f), w / L, L + 0.35f); wall.hit)
+                            for (d.release = 0.1f; d.release < d.hand; d.release += 0.05f) {
+                                const glm::vec3 t = a.animator->action_root(d.clip, d.release).t;
+                                if (glm::length(glm::vec2(t.x, t.z)) > wall.distance - 0.35f) break;
+                            }
+                }
+                log::infof("[npc] person %u goes down: %s, %s (zone %d, %.2f s)%s, struck %.2f m up, %.2f m %s of the middle; turned %.0f deg", a.id - 1, own_clip >= 0 ? own.take->clip : pick.name, own_clip >= 0 ? "its own motion" : take.name,int(site.zone),double(d.hand),
                            d.mirror ? " (left for right)" : "", double(a.hit_pos.y - origin.y), double(std::abs(lateral)), lateral > 0.0f ? "right" : "left", double(glm::degrees(d.turn)));
             }
             });

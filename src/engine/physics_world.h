@@ -251,6 +251,9 @@ public:
     // A limb that came off (game/gore.h): the joint that holds `part` to its parent is taken away; what hangs from it stays on it.
     // ragdoll_part_solid: from now on it meets the parts it was joined to (once it has got clear of them).
     void ragdoll_cut(uint32_t id, size_t part);
+    // The strength its muscles still have (1 .. 0): the joints hold the pose they were in at the first call, with that share of a
+    // living body's torque; 0 lets them go limp.
+    void ragdoll_tone(uint32_t id, float strength);
     void ragdoll_part_solid(uint32_t id, size_t part, uint32_t against);
     glm::vec3 ragdoll_part_velocity(uint32_t id, size_t part) const;
     float gravity() const;      // the world's fall (m/s2; 25, for the feel of a jump - ragdolls and props fall at it)

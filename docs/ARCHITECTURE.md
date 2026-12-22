@@ -313,6 +313,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-19. [Crawling and recovery](systems/characters.md#crawling-and-recovery) describes eight movement patterns and 20 exertion and breathing recordings tied to the injured person.
 
+- 2026-12-22. [Whole-body hit motions](systems/animation.md#whole-body-hit-motions): `anim/hit_takes.h` (which fall or stagger answers which hit), the way off one's place and back, muscle tone of a fresh ragdoll.
 - 2026-12-19. [Hit reactions](systems/animation.md#hit-reactions) covers the initial flinch, bracing with a free hand and shifting weight off an injured leg.
 
 - 2026-12-19. [Character transitions](systems/animation.md#character-transitions) covers motion across clip changes, crouch reversals and foot placement on interrupted steps.

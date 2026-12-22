@@ -2,6 +2,7 @@
 #include "engine/physics_world.h"
 #include "game/gore.h"
 #include "anim/stagger.h"
+#include "anim/hit_takes.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -81,4 +82,26 @@ TEST_CASE("Who keeps his feet is carried off his place and comes back, at any fr
     }
     CHECK(reach({ Zone::Chest, true }, 0.0f) > reach({ Zone::LeftShin, true }, 0.0f));
     CHECK(reach({ Zone::Chest, true }, 0.0f) < 0.5f);
+}
+
+TEST_CASE("Every kind of hit has several falls and standing reactions, the same on every machine", "[gore][anim]") {
+    using namespace anim;
+    using G = reaction::Group;
+    bool fell[std::size(hits::falls)]{}, stood[std::size(hits::stands)]{};
+    for (uint32_t id = 1; id < 900; ++id)
+        for (int g = 0; g <= int(G::Low); ++g)
+            for (float side : { -1.0f, 1.0f })
+                for (float speed : { 0.0f, 1.3f }) {
+                    const bodyhit::Site site{ Zone(1 + id % 15), id % 2 == 0 };
+                    const auto f = hits::fall(3 * g, site, side, speed, id), s = hits::stand(3 * g, site, side, id);
+                    CHECK(f.take == hits::fall(3 * g, site, side, speed, id).take);
+                    if (f.take) { REQUIRE((f.take->groups >> g & 1u)); CHECK((!f.take->walk || speed > 0.7f)); fell[f.take - hits::falls] = true; }
+                    if (s.take) { REQUIRE((s.take->groups >> g & 1u)); stood[s.take - hits::stands] = true; }
+                    if (f.take && f.take->side) CHECK((f.mirror ? -f.take->side : f.take->side) == int(side));
+                    if (s.take && s.take->side) CHECK((s.mirror ? -s.take->side : s.take->side) == int(side));
+                    if (g >= int(G::Run)) CHECK(!f.take);
+                }
+    for (bool b : fell) CHECK(b);
+    for (bool b : stood) CHECK(b);
+    CHECK(hits::left(0.0f) == 1.0f); CHECK(hits::left(hits::kReturn) == 0.0f);
 }
