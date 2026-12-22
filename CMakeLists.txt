@@ -501,6 +501,7 @@ add_library(vibe_core STATIC
     src/npc/cost.cpp
     src/npc/brain.cpp
     src/engine/car_damage.cpp
+    src/engine/car_door.cpp
     src/engine/car_deform.cpp
     src/engine/cage_car.cpp
     src/engine/tyre_brush.cpp

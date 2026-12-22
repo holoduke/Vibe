@@ -741,6 +741,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SKY_SNAP` | `engine/vk_engine/render/light_port.cpp`, `engine/vk_engine/render/radiance_cache.cpp` | VIBE_NO_SKY_SNAP=1 / VIBE_NO_HIT_ALBEDO=1: the same as VIBE_LP_SKY_RESCALE=0 / VIBE_LP_BOUNCE_ALBEDO=0 | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_NO_SLOPED_RIVER` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | Terrain round of 2026-11-27: bolts on all ground, the far woods, sandy stones, plant roots, the river re-dug |
 | `VIBE_NO_SNOW_TRACKS` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
+| `VIBE_NO_SOLID_DOORS` | (not committed yet) `engine/vk_engine/jeep.cpp` |  | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
 | `VIBE_NO_SOLVER` | `engine/vk_engine/water/water_solver.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_NO_SOUND_OCCL` | `engine/vk_engine/sound_env.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_NO_SOUTH_HIGHWAY` | `engine/highway.cpp` |  | The south highway and its interchange (2026-11-30) |
@@ -1091,6 +1092,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_DOLLY_GROUND` | `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_DOLLY_GROUND=<m>: ... with the eye kept that high over the ground the CPU knows (a drive along a line) | Texture streaming |
 | `VIBE_TEST_DONUT` | `engine/vk_engine/jeep.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_DOOR` | `engine/vk_engine/places/doors.cpp` |  | Apartment 3304 |
+| `VIBE_TEST_DOORS` | (not committed yet) `engine/vk_engine/jeep.cpp` | VIBE_TEST_DOORS=<0..1>: every car's front doors held that far open - for pictures of their edges and the opening | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
 | `VIBE_TEST_DOOR_AGAIN` | `engine/vk_engine/places/doors.cpp` | VIBE_TEST_DOOR_AGAIN=<seconds>: the same key once more then - a door opened and shut again, the light of a room after | A closed room is dark (2026-12-07, agent "indoor") |
 | `VIBE_TEST_DOOR_AT` | `engine/vk_engine/places/doors.cpp` |  | Apartment 3304 |
 | `VIBE_TEST_DOOR_HOLD` | `engine/vk_engine/places/doors.cpp` | VIBE_TEST_DOOR_HOLD=1: no door shuts itself - a closer's door stays open for a picture | Apartment 3304 |
