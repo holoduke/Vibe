@@ -72,8 +72,6 @@ float su_deep_k(vec2 xz) { return 0.7 + 0.6 * tile_noise2(xz, 0.035, vec2(11.3, 
 // Worked out here and not in su_at, which the hit's search calls many times a pixel at the same place.
 // lobe: how far this strip of beach lets the swash run (2026-12-22: the sheet's edge was a contour line of the sand; a real one
 // comes up in lobes some metres wide - beach cusps - with a finer scallop on them). CPU twin: surf_wave.h lobe().
-// How far the swash's sheet is lifted here (m) to lie on the sand as drawn: terrain_rm_main_hit.glsl. 0 off the sand.
-float g_su_lift = 0.0;
 struct SuPl { float pick; float jit; float dk; float lobe; vec4 hv; vec4 hp; vec4 rw; };
 SuPl su_place(vec2 xz) {
     SuPl p;
@@ -179,9 +177,12 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
                 float rl = smoothstep(0.7, 1.0, hb / max(h, 0.01)) * (1.0 - bk) * (1.0 - smoothstep(0.15, 0.55, abs(d)))
                          + bk * (1.0 - smoothstep(0.35 * fw, fw, d)) * smoothstep(-0.18, -0.05, d);      // (from the foot of its face: the face ahead of the white was a clear strip with dots along it)
                 float f = bk * (d >= 0.0 ? smoothstep(0.0, 0.3, d) * (0.60 * exp(-d / 2.4) + 0.25 * exp(-d / 8.5)) : 0.0);
-                float roll = k_in * ws * min(rl, 1.0);
+                // (2026-12-22: its white thins with its height as the depth runs out - it was whole down to depth 0 and nothing on
+                //  the sand beside it: a straight seam along the still sea's level. The sheet's own foam takes over there.)
+                float shoal = smoothstep(0.0, 0.13, h);
+                float roll = k_in * ws * min(rl, 1.0) * shoal;
                 if (roll > s.roll) { s.roll = roll; s.behind = d; }
-                s.foam = max(s.foam, k_in * ws * min(f, 1.0));
+                s.foam = max(s.foam, k_in * ws * min(f, 1.0) * shoal);
             }
         }
         if (tau >= kSuIn) {

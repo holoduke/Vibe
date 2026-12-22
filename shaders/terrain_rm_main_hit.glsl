@@ -302,7 +302,8 @@
             // over the bed in places: it came through and cut the water off. Where there is a sheet over the BED it is
             // lifted by what the sand stands above that; its edge is where its own thickness ends, never a bump.
             float su_thick = swk * S.eta - max(bedZ, 0.0);
-            float su_lift = su_thick > 0.002 ? clamp(z0 - bedZ, 0.0, 0.25) : 0.0;
+            // (from the still sea's level up, so it is nothing where the sheet meets the sea: no step along that line)
+            float su_lift = su_thick > 0.002 ? clamp(z0 - max(bedZ, 0.0), 0.0, 0.25) : 0.0;
             if (su_lift + swk * S.eta > z0 + 0.002) {
                 float ta = max(0.0, t - (su_lift + swk * S.eta - z0 + 0.3) / -rd.y), tb = t;
                 for (int i = 0; i < 9; ++i) {
@@ -313,7 +314,6 @@
                 }
                 t_water = tb;
                 wt_swash_hit = true;
-                g_su_lift = su_lift;
                 wt_swash_d = -bedZ / max(be, 0.004);
             }
         }

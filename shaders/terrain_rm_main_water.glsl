@@ -99,11 +99,7 @@
             if (i == 0) wt_bed_y = bed; else if (i == 1) surf_bed.x = bed; else surf_bed.y = bed;
         }
 #endif
-#ifndef VIBE_WATER
-        float wt_depth = max(0.0, water_y - g_su_lift - wt_bed_y);      // (the swash: its own thickness, not the lift that lays it on the sand)
-#else
         float wt_depth = max(0.0, water_y - wt_bed_y);
-#endif
         wt_W = mix(wt_W, max(wt_W, scene.water_sun.z), wt_seak);     // (the open sea: its own wind, a sea breeze at least - environment.cpp sea_wind)
         float wave_str = scene.water_params.z * wt_lake();      // (calm in still air, rough in a gale: environment.cpp)
         float wave_t   = scene.water_params.w;
@@ -1114,6 +1110,10 @@
                 }
             }
             wt_surf_roll = clamp(R0, 0.0, 1.0) * wt_surfk;
+            // (2026-12-22: near the waterline the depth is the sheet's own thickness, by its function - not the hit's height less
+            //  the bed: the hit was laid on the drawn sand, some centimetres over that bed, on the beach's side of the still
+            //  sea's level alone, and the water changed its look along that line)
+            wt_depth = mix(max(E0 * wt_surfk - z0, 0.0), wt_depth, smoothstep(0.05, 0.40, -z0));
             vec2 sl = vec2(E1 - E0, E2 - E0) / e;
             sl *= 1.0 / max(1.0, length(sl) / 1.2);
             sl *= wt_surfk;
@@ -1513,7 +1513,9 @@
                                   vec3(1.0, 0.7, 0.3),
                                   0.3 * rf8);
                 r_col = r_col * r_ext + r_fog * (1.0 - r_ext);
-                reflCol = r_col;
+                // (2026-12-22: on the sea the land comes into the mirror over a few degrees. A ray flatter than this march takes
+                //  shows the bright horizon, one just above met the shore: dark green dots round every pale facet in the shallows)
+                reflCol = mix(reflCol, r_col, mix(1.0, smoothstep(0.02, 0.14, refl.y), wt_seak));
             }
             // miss → keep sky_refl
         }
@@ -1610,7 +1612,7 @@
                                   vec3(1.0, 0.7, 0.3),
                                   0.3 * rfL8);
                 r_col = r_col * r_ext + r_fog * (1.0 - r_ext);
-                reflCol = mix(reflCol, r_col, tl_k);
+                reflCol = mix(reflCol, r_col, tl_k * mix(1.0, smoothstep(0.02, 0.14, refl.y), wt_seak));      // (over a few degrees on the sea, as the land above)
             }
         }
 
@@ -3007,8 +3009,8 @@
         float surf_cover = max(wt_surf_foam, wt_surf_roll) > 0.0 ? foam_cover : 0.0;
         // (2026-12-22: the lace a front leaves behind thins out where the still sea meets the sand - it kept its full white to
         //  no depth at all and stopped in a straight line along the contour. The rolls - a lip that advances - stay whole.)
-        if (wt_bed_y < wt_lv0) {
-            float rim = smoothstep(0.005, 0.10, wt_depth + 0.07 * (tile_noise2(wpos.xz, 0.9, vec2(4.2, 1.1)) - 0.5));
+        if (wt_surfk > 0.0) {      // (on both sides of the still sea's level: switched there, it was an edge of its own)
+            float rim = smoothstep(0.0, 0.07, wt_depth + 0.05 * (tile_noise2(wpos.xz, 0.9, vec2(4.2, 1.1)) - 0.5));
             surf_cover *= mix(rim, 1.0, clamp(wt_surf_roll * 1.5, 0.0, 1.0));
         }
         if (wt_bed_col.x >= 0.0 && wt_edge < 1.0) {
