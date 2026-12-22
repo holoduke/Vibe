@@ -4,6 +4,7 @@
 #include "engine/globe.h"
 #include "engine/volcano.h"
 #include "engine/bruna_flows.h"
+#include "../../shaders/bruna_lake.glsl"
 
 namespace vibe::volcano::woodland {
 
@@ -17,6 +18,7 @@ inline float cover(float east, float south, float altitude, float normal_y, Samp
     using stand::smoothstep;
     if (ground.weight<=.10f || ground.road<12.f || altitude<=18.f ||
         altitude>=treeline || normal_y<=.70f) return 0.f;
+    if (lake::brunaLakeZone({east,south}) && altitude<lake::brunaLakeRise+1.4f) return 0.f;
     const float bed=cold::cover(east,south);
     if (bed>=.35f) return 0.f;
     const float dx=east-x, dz=south-z;
@@ -44,6 +46,7 @@ inline float scrub(float east,float south,float altitude,float ny,Sample ground)
     using stand::smoothstep;
     if (ground.weight<=.25f || ground.road<11.f || altitude<=64.f ||
         altitude>=treeline || ny<=.64f) return 0.f;
+    if (lake::brunaLakeZone({east,south}) && altitude<lake::brunaLakeRise+1.4f) return 0.f;
     const float bed=cold::cover(east,south);
     if (bed>=bare_bed) return 0.f;
     const float bank=1.f-smoothstep(18.f,31.f,ground.road);
@@ -81,6 +84,7 @@ inline Stand at(float east, float south, float altitude, float normal_y, Sample 
     using stand::smoothstep;
     if (ground.weight<=.02f || ground.road<12.f || altitude<=20.f ||
         altitude>=top_altitude || normal_y<=.62f) return {};
+    if (lake::brunaLakeZone({east,south}) && altitude<lake::brunaLakeRise+1.4f) return {};
     // Old stands break into clumps on sheltered benches. Two independent
     // scales of noise stagger the retreat and leave exposed gaps.
     const float grove=stand::vnoise(east/128.f+23.f,south/128.f-11.f);

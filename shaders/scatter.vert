@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
+#include "bruna_lake.glsl"
 
 // Ground clutter (AAA Phase 3): instanced lumpy-rock mesh. Same
 // instancing + shadow-sampling pattern as grass.vert; distance fade
@@ -137,7 +138,8 @@ void main() {
     // river_plants.h) part round a player wading or swimming through them: the reference game's
     // swamp rule - within a radius that grows with how deep the body is in the water, pushed away
     // by (1 - d / R)^3 x that depth.
-    if (abs(base.y - scene.water_params.y) < 0.01) {
+    if (abs(base.y - scene.water_params.y) < 0.01 ||
+        (abs(base.y - scene.water_params.y - brunaLakeRise) < .01 && scene.globe_info.x < .5 && brunaLakeZone(base.xz))) {
         // (the player's BODY - scene.water_body, its middle 0.9 m over the feet -, not the camera:
         //  in third person or from a car the camera is elsewhere)
         float body = clamp(base.y - (scene.water_body.y - 0.9), 0.0, 1.5);      // (how deep the player stands in the water)

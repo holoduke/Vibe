@@ -169,6 +169,34 @@ float gp_rock_relief(float dist, float slope_y, float band) {
     return min(lift, band * 0.72) * (1.0 - smoothstep(10.0, 26.0, dist));
 }
 
+// At distance a narrow contact line is smaller than a pixel. Carry the
+// hillside's broad colour and lighting onto the stone, strongest at its base.
+// Keep the rock's darker fissures and exposed ridges. Reject invalid tiles
+// and pavement via the same material mask as the contact blend.
+void gp_distant_rock(inout vec3 colour, inout vec3 normal, vec3 wp, float dist, float above) {
+    if (gfx.paste.x < 0.5 || dist <= 30.0) return;
+    vec3 soil, slope;
+    float height, land;
+    if (!gp_bake(wp, dist, true, true, soil, height, slope, land)) return;
+    float farWeight = smoothstep(30.0, 155.0, dist);
+    float base = 1.0 - smoothstep(0.10, min(2.6, 0.34 + 0.006 * dist), above);
+    float facing = smoothstep(-0.2, 0.85, dot(normal, slope));
+    // Keep distinct stone faces on tall walls and the undersides of ledges.
+    float weight = farWeight * mix(0.22 + 0.32 * facing, 0.78, base);
+#ifdef VIBE_PART_BATCH
+    // Close the remaining colour and lighting gap as coverage thins so
+    // individual pixels at the far edge don't stand out against pale ground.
+    float exitWeight = smoothstep(0.0, 0.82, g_part_lod_fade.y) * farWeight;
+    weight = mix(weight, 0.95, exitWeight);
+#else
+    const float exitWeight = 0.0;
+#endif
+    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float grain = clamp((dot(colour, luma) + 0.04) / (dot(soil, luma) + 0.04), 0.56, 1.52);
+    colour = mix(colour, soil * mix(1.0, grain, 0.38 * (1.0 - exitWeight)), weight);
+    normal = normalize(mix(normal, slope, weight * mix(0.25 + 0.23 * facing, 0.94, exitWeight)));
+}
+
 // The paste. albedo / N: the mesh's, changed in place. fine: shared world-space noise. mh: the mesh
 // material's height 0..1 at the pixel (1 = what stands out). self_rock: the mesh is rock - on
 // steep ground the ground's material IS its own (only the normal and the tone meet). shade:
@@ -242,6 +270,8 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
     albedo = mix(albedo, earth * 1.05, stain * (1.0 - share));
     albedo *= mix(1.0, 0.78, damp * (1.0 - share) * mix(0.5, 1.0, 1.0 - mh));
     albedo = mix(albedo, g_col, share);
+    // The contact shadow belongs to the seam, not the whole distant stone.
+    if (self_rock) shade = mix(shade, 0.94, smoothstep(24.0, 115.0, dist));
     albedo *= mix(mix(shade, 0.88, near_k * share), 1.0, smoothstep(0.0, 0.30, above + 0.06));
     return max(share, 0.5 * stain);
 }

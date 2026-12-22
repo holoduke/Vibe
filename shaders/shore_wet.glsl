@@ -93,7 +93,8 @@ struct SwBank {
 SwBank sw_bank(vec3 p, bool strip, bool wet) {
     SwBank b = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
     if (scene.water_params.x < 0.5) return b;
-    if (SW_ON(8192) && p.y < b.level + 2.5) b.level = wl_at(p.xz);
+    if ((SW_ON(8192) && p.y < b.level + 2.5) || (!rm_far_chart() && brunaLakeZone(p.xz)))
+        b.level = wl_at(p.xz);
     if (!(strip || wet) || scene.stream_info.x < 1.5 || (hydro_mask(p.xz) & 1u) == 0u) return b;
     WcAt a = wc_stream_at(p.xz);
     if (a.on) {

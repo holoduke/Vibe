@@ -1,5 +1,6 @@
 // terrain_rm_water.glsl - part of terrain_raymarch.frag (included there, in place; not a standalone shader).
 // Water: flow, normals, foam pattern, ripples
+#include "bruna_lake.glsl"
 
 // Cheap animated ocean normal — two scrolling sin/cos directions
 // summed at slightly off-axis frequencies. `scale` multiplies the
@@ -377,6 +378,7 @@ float wt_coast_x() {               // (where the coast crosses the river's line:
     return 0.5 * (lo + hi);
 }
 float wt_sea_k(vec2 xz) {
+    if (!rm_far_chart() && brunaLakeZone(xz)) return 0.;
     float k = smoothstep(1350.0, 1750.0, rm_home_dist(xz));
     if (k > 0.0) {
         float kc = 1.0 - smoothstep(0.0, 0.02, rm_continent(xz));

@@ -446,7 +446,9 @@ void VulkanEngine::rockf_poll() {
                 g.xf_prev = g.xf;
                 g.bmin = in.lo; g.bmax = in.hi;
                 g.rock_piece = in.piece;
-                if (in.wall_far > 0.f) g.show_m = in.wall_far;
+                // Fixed mountain formations need the same smooth outer
+                // edge as streamed walls, including their outgoing level.
+                g.show_m = candidate.range;
                 if (direction < 0 || !R.traced[i]) g.blas_addr = 0;
                 else traced_sig = (traced_sig ^ (uint64_t(i) * 8u + uint64_t(level) + 1u)) * 1099511628211ull;
                 if (in.look == 1) { g.tex_normal = -10; g.ssdm = 0.10f; }       // (chalk: its blocks stand out a hand's width - rock_form.glsl rf_chalk_h)

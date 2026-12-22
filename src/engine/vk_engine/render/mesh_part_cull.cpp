@@ -643,7 +643,21 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             I.model = od.xf;
             I.prev_model = od.xf;
             I.color = od.consts[0]; I.emissive = od.consts[1]; I.tex_params = od.consts[2]; I.grass_params = od.consts[3];
-            I.lod_fade = glm::vec4(fade_on ? od.fade : 0.0f, 0.0f, 0.0f, 0.0f);      // (an object part fading in or out by distance: objects.cpp)
+            // Reserve the same two ranges in depth and colour. Both levels
+            // share the distance mask, so a fading rock has one silhouette.
+            I.lod_fade = glm::vec4(0.f, fade_on && od.fade > 0.f ? 1.f - od.fade : 0.f, 0.f, 0.f);
+            if (fade_on && od.coarse_share > 0.f && n + nfade + 3 < PartCullState::kCap) {
+                const int fine = od.fine_lod;
+                const uint32_t first = fine >= 0 ? g.lod_first[fine] : 0u;
+                const uint32_t count = fine >= 0 ? g.lod_count[fine] : g.mesh.index_count;
+                if (first < last_cap && count <= last_cap - first) {
+                    P.b.x = first;
+                    P.b.y = count;
+                    P.b.w |= 32u;
+                    I.lod_fade.x = od.coarse_share;
+                    ++nfade;
+                }
+            }
             I.verts = glm::uvec4(uint32_t(le->vaddr & 0xFFFFFFFFull), uint32_t(le->vaddr >> 32), 0u, 0u);
             if (lg) ++lod_hist[od.lod + 1];
             ++n; ++nb;

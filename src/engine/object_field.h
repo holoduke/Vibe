@@ -46,6 +46,7 @@ struct Cell {
     glm::ivec2 c{0};
     std::vector<Inst> inst;        // sorted by kind
     std::vector<Run>  runs;
+    uint64_t ready_ms = 0;    // publication time for streamed rock fades
     glm::vec3 bmin{0.0f}, bmax{0.0f};
 };
 

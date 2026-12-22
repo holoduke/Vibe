@@ -87,11 +87,13 @@ inline uint32_t hash_u(uint32_t a, uint32_t b, uint32_t c) {
 //   blocked(x, z, water)  nothing here: a building, a road; for `water` also under a bridge
 //   tufts                 long grass (species 15) on the bank; without it ferns take its place
 template <class H, class Blocked>
-void plants_at(int k, float wl, H&& h_at, Blocked&& blocked, bool tufts, std::vector<ScatterInstance>* per, Counts& n_out) {
-    const Station st = station(k);
+void plants_at(int k, float wl, H&& h_at, Blocked&& blocked, bool tufts, std::vector<ScatterInstance>* per, Counts& n_out,
+               const Station* shore = nullptr) {
+    // At a closed lake the supplied station faces just one bank (+nrm).
+    const Station st = shore ? *shore : station(k);
     const glm::vec2 dir = st.dir, nrm(-dir.y, dir.x);
     const float two_pi = glm::two_pi<float>();
-    for (int side = 0; side < 2; ++side) {
+    for (int side = shore ? 1 : 0; side < 2; ++side) {
         const float sd = side ? 1.0f : -1.0f;
         uint32_t rs = hash_u(uint32_t(k), uint32_t(side), 0x51u) | 1u;
         auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };

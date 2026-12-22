@@ -36,6 +36,7 @@
 #include <mutex>
 #include <vector>
 #include "engine/surf_wave.h"
+#include "../../../../shaders/bruna_lake.glsl"
 
 namespace vibe {
 
@@ -90,6 +91,7 @@ float coast_x() {
     return 0.5f * (lo + hi);
 }
 float sea_weight(float x, float z) {
+    if (globe::current().home && volcano::lake::brunaLakeZone({x,z})) return 0.f;
     float k = glm::smoothstep(1350.0f, 1750.0f, world_home_distance(x, z));
     if (k > 0.0f) {
         float kc = 1.0f - glm::smoothstep(0.0f, 0.02f, world_continent_at(x, z));
@@ -180,6 +182,7 @@ void water_set_tide(float t) { g_sea_tide = t; }
 float water_tide() { return g_sea_tide; }
 
 float water_level_off(float x, float z) {
+    if (globe::current().home && volcano::lake::brunaLakeZone({x,z})) return volcano::lake::brunaLakeRise;
     static const bool off = [] { const char* e = std::getenv("VIBE_NO_SLOPED_RIVER"); return e && *e && *e != '0'; }();
     if (off) return 0.0f;
     const float sk = sea_weight(x, z);
