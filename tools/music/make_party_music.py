@@ -1,14 +1,14 @@
-# The beach bar's evening music, made from nothing (no recording, no sample, no existing tune):
+# The beach bar's synth tracks. Preserve the imported lounge and peak DJ recordings in the index.
 #   blender -b --python tools/music/make_party_music.py [-- amber papaya strut undertow lantern]
 # (Blender only for its Python, numpy and its audio library `aud`, which writes Ogg Vorbis; 3 - 6 minutes.)
-# Output (assets/music/): five stereo Ogg Vorbis files at 32 kHz and beach_party.txt, the index the game
+# Output (assets/music/): stereo Ogg Vorbis files at 32 kHz and beach_party.txt, the index the game
 # reads (src/engine/vk_engine/places/beach_music.cpp: the bar's programme through the evening).
 #
 #   amber_hour        sunset chill in A, 84 bpm: warm pads, a tine piano, shaker and rim, a soft lead
 #   papaya_parade     tropical dance in C, 108 bpm: a steel-pan tune, congas, offbeat plucks, a light kick on every beat
 #   boardwalk_strut   funk / disco in E minor, 116 bpm: octave bass, clavinet sixteenths, open hats off the beat,
 #                     claps on two and four, string stabs, a tine piano
-#   undertow          late-night house in A minor, 122 bpm: a heavy kick on every beat, sub bass off the beat,
+#   undertow          fallback when no peak track is indexed. House in A minor, 122 bpm, sub bass off the beat,
 #                     organ stabs that duck under the kick, a pad whose filter opens and closes
 #   last_lantern      the closing tune in G, 72 bpm: a nylon guitar, a piano's tune, a pad, brushes
 #
@@ -447,8 +447,11 @@ if __name__ == '__main__':
         for ln in open(index).read().splitlines():
             if ln.startswith('track '): tracks[ln.split()[2].split('.')[0]] = ln
             elif ln.startswith('#   '): notes.setdefault(ln[4:].split(':')[0].split(' ')[0], []).append(ln)
+    # The peak slot can hold a finished recording, just like the day slot. Keep its original timing and notes.
+    peak = next((k for k, v in tracks.items() if v.split()[1] == 'house' and k != 'undertow'), None)
     table = []
     for slot, fn in songs:
+        if slot == 'house' and peak: continue
         if only and fn.__name__ not in only: continue
         _cache.clear()
         S, y, key = fn()
@@ -466,11 +469,11 @@ if __name__ == '__main__':
     if dl: tracks['low_tide_bossa'] = dl; notes['low_tide_bossa'] = ['#   ' + di]; print('PARTY', di)
     elif day_other: tracks.pop('low_tide_bossa', None); notes.pop('low_tide_bossa', None)
     with open(index, 'w', newline='\n') as f:
-        f.write('# The beach bar\'s music through the day and the evening (the evening\'s: tools/music/make_party_music.py made every note, nothing recorded, nothing copied; the day\'s: a finished song made a loop by tools/music/bar_day_track.py).\n')
+        f.write("# The beach bar's music through the day and the evening. Keep the imported day and peak DJ recordings when rebuilding the other tracks.\n")
         f.write('# track <slot> <file> <true bpm> <bars> <lead samples> <loop samples> <rate> <channels> <title>\n')
         f.write('#   the game plays samples [lead, lead + loop) of the file round and round; beat phase = (pos - lead) / rate * bpm / 60, bar = 4 beats\n')
         order = ['low_tide_bossa'] + day_other + [fn.__name__ for _, fn in songs]
-        names = {'amber': 'amber_hour', 'papaya': 'papaya_parade', 'strut': 'boardwalk_strut', 'undertow': 'undertow', 'lantern': 'last_lantern'}
+        names = {'amber': 'amber_hour', 'papaya': 'papaya_parade', 'strut': 'boardwalk_strut', 'undertow': peak or 'undertow', 'lantern': 'last_lantern'}
         order = [names.get(o, o) for o in order]
         for o in order:
             if o in tracks: f.write(tracks[o] + '\n')
