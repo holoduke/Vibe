@@ -127,8 +127,10 @@ bool World::Impl::zone_sit(Agent& a, std::vector<Task>& plan, int seat, float t0
 void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
     const float r = zrng.uni();
     const int id=a.resident>=0 ? a.resident : int(&a-agents.data());
+    const auto needs=population.day(id,hours,fair);
+    using town::Intent;
+    using town::Hobby;
     if (a.porch>=0) {
-        const auto day=population.day(id,hours,fair);
         const auto& life=population.history[id].life;
         const bool market=hours>=8 && hours<19;
         auto stay=[&](int i,float seconds) {
@@ -138,31 +140,40 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
             return true;
         };
         const bool returning=a.item==uint8_t(Item::Bag) || a.item==uint8_t(Item::Leash);
-        if (day.routine==town::Routine::Home || returning) {
+        if (needs.routine==town::Routine::Home || returning) {
             if (stay(a.porch,1.2f)) return;
-        } else if (market && a.home_spot>=0 && stay(a.home_spot,30.f)) {
+        } else if (market && a.home_spot>=0 && needs.intent==Intent::Work && stay(a.home_spot,30.f)) {
             plan.back().pose=Pose::Work; return;
-        } else if (market && life.pantry<=3 && population.shops[a.zone].stock &&
+        } else if (market && needs.intent!=Intent::Work && life.pantry<=3 && population.shops[a.zone].stock &&
                    population.history[id].cash>=population.shops[a.zone].price() &&
                    zone_stand(a,plan,"produce",3,6)) return;
-        else if (fair>.5f && (hours<10 || hours>16) && population.key(id)%4==0 &&
+        else if (needs.intent==Intent::Rest && zone_sit(a,plan,free_in_zone(seats,"bench",a.zone),32,65)) return;
+        else if (needs.intent==Intent::Hobby && needs.hobby==Hobby::Photography &&
+                 fair>.4f && r<.72f && zone_stand(a,plan,"terrace",14,29)) {
+            a.item=uint8_t(Item::Camera); plan.back().style=4; return;
+        } else if (fair>.5f && (hours<10 || hours>16) && population.key(id)%4==0 &&
                  zone_stand(a,plan,"dogwalk",6,14)) {
             a.item=uint8_t(Item::Leash); return;
-        } else if (hours>=18 && hours<22 && r<.52f) {
+        } else if (hours>=18 && hours<22 && (needs.intent==Intent::Social || r<.35f)) {
             // Visit a neighbour at their address, only when they are home.
             int best=-1; float distance=1e9f;
             for (const auto& peer:agents) {
                 if (&peer==&a || peer.porch<0 || peer.resident<0 || !peer.indoors || peer.visiting>=0 ||
                     spots[peer.porch].user>=0) continue;
-                const float d=glm::distance(spots[peer.porch].p,spots[a.porch].p);
-                const auto* record=population.continuity.find(peer.resident);
-                if (record && record->care.off(population.minute)) {
-                    if (population.minute<record->care.discharge) continue;
-                    if (record->care.visitor==id || record->helper==id) { best=peer.porch; break; }
-                }
+                if (!population.can_visit(id,peer.resident,population.minute)) continue;
+                const float d=population.visit_score(id,peer.resident,glm::distance(a.pos,spots[peer.porch].p));
                 if (d<distance) { best=peer.porch; distance=d; }
             }
             if (stay(best,2.f)) return;
+        }
+        if (needs.intent==Intent::Social && zone_stand(a,plan,"group",22,46)) return;
+        if (needs.intent==Intent::Hobby && r<.75f) {
+            if ((needs.hobby==Hobby::Cycling || needs.hobby==Hobby::Hiking) && needs.comfort>.5f &&
+                zone_stand(a,plan,"dogwalk",3,7)) return;
+            if ((needs.hobby==Hobby::Gardening || needs.hobby==Hobby::Painting) &&
+                zone_stand(a,plan,"terrace",16,35)) return;
+            if ((needs.hobby==Hobby::Dancing || needs.hobby==Hobby::Jazz || needs.hobby==Hobby::Football) &&
+                zone_stand(a,plan,"group",18,36)) return;
         }
         if (r<.4f && zone_sit(a,plan,free_in_zone(seats,"bench",a.zone),14,36)) return;
         if (zone_stand(a,plan,r<.65f?"group":"terrace",10,24)) return;
@@ -196,12 +207,13 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
             }
         }
     }
-    const auto needs=population.day(id,hours,fair);
+    if (a.role==Shopper && needs.intent==Intent::Shop &&
+        population.history[id].cash>=population.shops[a.zone].price() && zone_stand(a,plan,"queue",8,15)) return;
     const int table=population.history[id].life.table;
     const bool freshMeal=table<0 || population.minute-table>120;
-    if (a.role==Shopper && freshMeal && needs.routine==town::Routine::Lunch && r<.7f &&
+    if (a.role==Shopper && freshMeal && needs.intent==Intent::Meal && r<.7f &&
         zone_sit(a,plan,free_in_zone(seats,"chair",a.zone),35.f,70.f)) return;
-    if (a.role==Shopper && population.history[id].life.stress>=6 && r<.65f &&
+    if (a.role==Shopper && needs.intent==Intent::Rest && r<.75f &&
         zone_sit(a,plan,free_in_zone(seats,"bench",a.zone),20.f,45.f)) return;
     const auto event=population.director.invites(a.zone) ? population.director.event : town::Event::None;
     switch (a.role) {
@@ -237,6 +249,20 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
             scores[i]+=.3f*needs.company*choices[i].social+.32f*needs.fatigue*rest+
                 .45f*needs.hunger*food+.5f*(1.f-needs.comfort)*inside;
             scores[i]+=.04f*population.history[id].feeling*(choices[i].social-choices[i].quiet);
+            if (needs.intent==Intent::Hobby) {
+                switch (needs.hobby) {
+                case Hobby::Hiking: case Hobby::Cycling:
+                    if (kind=="rail" || kind=="edge") scores[i]+=.65f*needs.comfort;
+                    break;
+                case Hobby::Gardening: case Hobby::Photography: case Hobby::Painting:
+                    if (rest || kind=="terrace") scores[i]+=.58f;
+                    break;
+                case Hobby::Jazz: case Hobby::Dancing: case Hobby::Football:
+                    scores[i]+=.55f*choices[i].social; break;
+                default: break;
+                }
+            }
+            if (needs.intent==Intent::Rest) scores[i]+=.6f*choices[i].quiet;
             if (population.history[id].favourite==i+1) scores[i]+=.09f;
             if (event==town::Event::Coffee && (food || kind=="group")) scores[i]+=.65f;
             if ((event==town::Event::Shelter || event==town::Event::Winter) && inside) scores[i]+=.8f;
@@ -392,7 +418,7 @@ void World::Impl::rest_at_home(Agent& a) {
     a.indoors=true;
     const auto* record=population.continuity.find(a.resident);
     const bool resting=record && record->care.off(population.minute);
-    const bool sleep=a.mattress>=0 && (hours<7 || hours>=22 || resting) &&
+    const bool sleep=a.mattress>=0 && (population.plan(a.resident,hours,fair,population.cold).sleeping || resting) &&
         (!resting || population.minute>=record->care.discharge);
     a.hidden=!sleep;
     if (sleep) {
@@ -437,12 +463,20 @@ void World::Impl::zone_start(Agent& a) {
                : a.role == Shopper ? uint8_t(h < 70 ? Item::Bag : h < 110 ? Item::Phone : h < 135 ? Item::Cup : Item::None)      // (the shopping centre's shoppers: a bag, a phone, a coffee)
                : uint8_t(Item::None);
     }
+    if ((a.role==Visitor || a.role==Spotter) && a.resident>=0 &&
+        population.hobby(a.resident)==town::Hobby::Photography) a.item=uint8_t(Item::Camera);
     a.b_away = a.b_leave = false;
     a.indoors=false; a.visiting=-1;
     if (a.porch>=0) {
         const auto& door=spots[a.porch];
         a.pos=door.p; a.at_node=door.node; a.yaw=door.yaw+3.14159265f;
         if (population.day(a.resident,hours,fair).routine==town::Routine::Home) rest_at_home(a);
+        return;
+    }
+    if (population.tower && (a.role==Shopper || a.role==Visitor || a.role==Floater || a.role==Spotter) &&
+        a.resident>=0 && (population.plan(a.resident,hours,fair,population.cold).sleeping ||
+                         population.on_leave(a.resident,population.minute))) {
+        a.indoors=a.hidden=true;
         return;
     }
     if (auto slot=pending_stays.extract(me); !slot.empty()) {
@@ -2012,11 +2046,8 @@ void World::Impl::step_person(Agent& a, float dt) {
                     if (population.day(a.resident,hours,fair).routine==town::Routine::Home) rest_at_home(a);
                 } else if (spots[a.spot].kind.starts_with("porch") && hours>=18 && hours<22) {
                     for (auto& host:agents) if (host.porch==a.spot && host.indoors && host.visiting<0) {
-                        auto& life=population.history[a.resident].life;
-                        life.visit=population.homes[host.resident];
-                        life.lastGathering=population.minute; life.companion=host.resident+1;
-                        population.encounter(a.resident,host.resident,false,clock);
-                        ++population.stats.gatherings;
+                        if (!population.can_visit(a.resident,host.resident,population.minute)) break;
+                        population.doorstep_visit(a.resident,host.resident,clock);
                         a.hidden=a.indoors=true; a.visiting=a.spot;
                         a.visitEnd=population.minute+30;
                         break;

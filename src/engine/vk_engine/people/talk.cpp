@@ -411,7 +411,7 @@ int talk_find(const std::vector<npc::View>& views, const std::vector<dlg::Dialog
         int di = -1;
         for (size_t k = 0; k < dialogs.size() && di < 0; ++k) if (is_who(dialogs[k].who, v)) di = int(k);
         if (di < 0) {
-            if (!residents || !v.civic.resident || v.id>=npc::kMaxAgents) continue;
+            if (!residents || !v.civic.canChat || !v.civic.resident || v.id>=npc::kMaxAgents) continue;
             di=-2;
         }
         const glm::vec3 head = v.pos + glm::vec3(0.0f, 1.55f, 0.0f);

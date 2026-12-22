@@ -54,7 +54,7 @@ public:
     std::function<std::string()> capture_moving() const;
     bool restore_moving(const std::string& data);
     void resume(const town::Population& residents);
-    void update_health(const town::Population& residents);
+    void update_drivers(const town::Population& residents,float wet,float hour);
     int  count() const;
 
     // What is not the commuters' (the world's cars, the players' cars): where it is, how it moves.

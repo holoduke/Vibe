@@ -77,7 +77,10 @@ static Day schedule_for(uint32_t key,float hour,float fair,float cold,int employ
     d.comfort=std::clamp(fair-.45f*cold,0.f,1.f);
     if constexpr (full)
         d.mood=std::clamp(.5f*d.comfort+.25f*d.company-.45f*d.hunger-.35f*d.fatigue,-1.f,1.f);
-    if (h<6.8f || h>22.4f) return d;
+    if (h<6.8f || h>22.4f) {
+        d.sleeping=true;
+        return d;
+    }
     if ((h>=7.f && h<7.5f) || (h>=12.25f && h<12.9166667f) || (h>=18.f && h<18.75f))
         d.routine=Routine::Lunch;
     else if (h>=8 && h<16.7f && (employed<0 ? (key>>16)%5<3 : employed!=0)) d.routine=Routine::Work;
@@ -92,14 +95,22 @@ Day schedule(uint32_t key,float hour,float fair,float cold,int employed) {
 
 template<bool full>
 static Day plan_for(const Population& pop,int id,float hour,float fair,float weatherCold) {
-    auto d=schedule_for<full>(pop.timetable(id),hour,fair,weatherCold,pop.employed(id,pop.minute/1440));
+    const int date=pop.minute/1440;
+    const bool driver=pop.commuter(id);
+    auto d=schedule_for<full>(pop.timetable(id),hour,fair,weatherCold,!driver && pop.workday(id,date));
+    // The commuters' work clock also drives the two garage doors. An
+    // early shift takes precedence over the household's late breakfast.
+    if (driver && pop.on_duty(id,date,hour)) {
+        d.sleeping=false;
+        if (d.routine!=Routine::Lunch || hour<11 || hour>15) d.routine=Routine::Work;
+    }
     // Early returners host their neighbours. A shared front door has a
     // stable evening schedule, including when a district wakes late.
     if (!pop.homes.empty() && pop.unit(id)<0 && hour>=19.f+float(hash(pop.address(id))%200)/60.f)
         d.routine=Routine::Home;
+    if (pop.tower && pop.unit(id)>=0 && hour*60.f>=17*60+int(pop.key(id)%300) &&
+        d.routine!=Routine::Work) d.routine=Routine::Home;
     if (pop.on_leave(id,pop.minute)) d.routine=Routine::Home;
-    else if (!pop.homes.empty() && d.routine==Routine::Work && (pop.minute/1440)%7>=5 &&
-             pop.key(id)%4!=0) d.routine=d.comfort>.5f ? Routine::Outdoors : Routine::Indoors;
     return d;
 }
 
@@ -110,6 +121,7 @@ Day Population::plan(int id,float hour,float fair,float weatherCold) const {
 void Population::init(uint32_t world,int count,int zones) {
     continuity={}; referenceClock=0;
     community={}; housing={}; homes.clear(); inside={};
+    commuters=0; staff={};
     seed=world;
     tenants={};
     districts=std::max(zones,1);
@@ -124,6 +136,7 @@ void Population::init(uint32_t world,int count,int zones) {
         if (peer<0) peer=id;
         else { colleagues[id]=peer; colleagues[peer]=id; peer=-1; }
     }
+    pair_interests();
     windows={}; budget={}; tower=false; parties={}; shops.assign(districts,{}); lastHour=-1;
     history.assign(stats.population,{});
     routine.assign(stats.population,Routine::Home);
@@ -212,8 +225,6 @@ void Population::advance(float hour,float fair) {
         const int id=cursor+i;
         settle(id,sweep);
         auto& old=routine[id];
-        if (tower && unit(id)>=0 &&
-            sampleMinute>=17*60+int(key(id)%300)) scratch[i]=Routine::Home;
         if (old==scratch[i]) continue;
         if (tower && !homes.empty() && unit(id)>=0)
             inside[unit(id)]+=int(scratch[i]==Routine::Home)-int(old==Routine::Home);

@@ -776,6 +776,20 @@ void World::populate(uint32_t seed, int traffic) {
             for (int j=i;j<end;++j) w.population.parties[j]={i,end-1,town::Group(type)};
         i=end;
     }
+    auto& pop=w.population;
+    if (w.residential_tower)
+        pop.commuters=std::clamp(pop.stats.population-kMaxAgents,0,w.n_commuters);
+    for (int i=0;i<int(w.agents.size());++i) {
+        const auto& a=w.agents[i];
+        if (a.kind!=Kind::Person) continue;
+        switch (a.role) {
+        case Cashier: case Cook: case Server: case Desk: case Crew: case Guard:
+        case Pilot: case Officer: case Vendor: case Clerk: case Copper:
+            pop.staff[i]=true; break;
+        case Local: pop.staff[i]=a.porch>=0 && a.home_spot>=0; break;
+        default: break;
+        }
+    }
     for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
     if (w.commute) w.commute->populate((seed ? seed : 1u) * 2246822519u + 3266489917u, w.n_commuters);

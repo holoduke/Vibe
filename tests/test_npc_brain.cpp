@@ -8,6 +8,7 @@
 #include "npc/brain.h"
 #include "npc/cost.h"
 #include "npc/road_table.h"
+#include "npc/traffic_follow.h"
 
 #include <cmath>
 #include <vector>
@@ -1122,6 +1123,104 @@ TEST_CASE("town: background activities agree with detailed plans throughout the 
         for (int i=0;i<p.stats.population;++i)
             REQUIRE(p.routine[i]==p.plan(i,p.sampleMinute/60.f,.8f,p.sampleCold/10.f).routine);
     }
+}
+
+TEST_CASE("town: commitments, shortages and exhaustion change leisure plans","[town][life]") {
+    using namespace npc::town;
+    Population p;
+    p.init(98,1024,4);
+    std::istringstream input("1 31 1 Robin Baker \"street photography\"\n2 30 1 Sam Cook photography\n");
+    REQUIRE(p.community.configure(input));
+    p.pair_interests();
+    p.observe(17.5f);
+    CHECK(p.club[0]==1);
+    CHECK(p.club[1]==0);
+    CHECK(p.day(0,17.5f,1).hobby==Hobby::Photography);
+    CHECK(p.day(0,2,1).intent==Intent::Sleep);
+    int id=0;
+    while (id<1024 && p.employed(id,0)) ++id;
+    REQUIRE(id<1024);
+    auto& h=p.history[id];
+    CHECK(p.day(id,10,1).intent==Intent::Hobby);
+    h.life.stress=8;
+    CHECK(p.day(id,10,1).intent==Intent::Rest);
+    h.life.pantry=0;
+    CHECK(p.day(id,10,1).intent==Intent::Shop);
+    p.staff[id]=true;
+    CHECK(p.day(id,10,1).intent==Intent::Work);
+    p.continuity.people[id].care={0,1800,1900,2100};
+    CHECK(p.day(id,10,1).intent==Intent::Recover);
+}
+
+TEST_CASE("town: an evening visit resolves a quarrel and both calendars survive a save","[town][life]") {
+    using namespace npc::town;
+    Population p;
+    p.init(42,1024,4);
+    p.observe(19);
+    REQUIRE(p.encounter(3,8,true,1)==Story::Dispute);
+    REQUIRE(p.can_visit(3,8,p.minute));
+    CHECK(p.visit_score(3,8,50)<p.visit_score(3,7,10));
+    CHECK_FALSE(p.can_visit(3,8,23*60+59));
+    p.doorstep_visit(3,8,3);
+    CHECK_FALSE(p.can_visit(8,3,p.minute+10));
+    CHECK_FALSE(p.can_visit(1,8,p.minute+10));
+    Population q;
+    q.init(42,1024,4);
+    REQUIRE(q.restore(p.encode()));
+    for (int id:{3,8}) {
+        const auto& h=q.history[id];
+        CHECK(h.life.lastGathering==19*60);
+        CHECK(h.life.companion==(id==3 ? 9 : 4));
+        CHECK(h.pending==Story::None);
+        CHECK(h.resolved==1);
+    }
+    q.continuity.people[8].care={0,1240,1600,1800,3};
+    CHECK_FALSE(q.can_visit(3,8,1239));
+    CHECK(q.can_visit(3,8,1240));
+    CHECK_FALSE(q.can_visit(2,8,1240));
+}
+
+TEST_CASE("town: the fleet keeps the same shift for driving, work, pay and catch-up","[town][commute]") {
+    using namespace npc::town;
+    Population a,b;
+    for (auto* p:{&a,&b}) {
+        p->init(94,1024,5);
+        p->commuters=16;
+        p->minute=3*1440;
+    }
+    for (int k=0;k<16;++k) {
+        const int id=npc::kMaxAgents+k;
+        const int start=shift_start(k);
+        CHECK_FALSE(a.on_duty(id,0,(start-1)/60.f));
+        CHECK(a.on_duty(id,0,start/60.f));
+        CHECK(a.day(id,start/60.f,1).intent==Intent::Work);
+        CHECK_FALSE(a.on_duty(id,0,(start+510)/60.f));
+        a.settle(id,start-1);
+        CHECK(a.history[id].life.shifts==0);
+        a.settle(id,start);
+        CHECK(a.history[id].life.shifts==1);
+        for (int t=start+1;t<=a.minute;++t) a.settle(id,t);
+        b.settle(id,b.minute);
+        CHECK(b.history[id].life.shifts==3);
+    }
+    REQUIRE(a.encode()==b.encode());
+}
+
+TEST_CASE("town: a shaken driver in rain leaves room and keeps low-speed manoeuvres","[town][drivingai]") {
+    npc::town::Population p;
+    p.init(4,1024,5);
+    p.minute=800;
+    const auto clear=npc::driving_conditions(0,npc::darkness(13),p.driver_strain(3));
+    p.history[3].life.stress=8;
+    const auto stressed=npc::driving_conditions(0,0,p.driver_strain(3));
+    const auto rain=npc::driving_conditions(1,npc::darkness(22),p.driver_strain(3));
+    CHECK(clear.speed(25)==25);
+    CHECK(clear.gap(1.4f)<stressed.gap(1.4f));
+    CHECK(rain.speed(25)<stressed.speed(25));
+    CHECK(rain.speed(4)==4);
+    CHECK(npc::traffic_follow(18,34,17,rain.gap(1.4f),3,2)<
+          npc::traffic_follow(18,34,17,clear.gap(1.4f),3,2));
+    CHECK(npc::traffic_follow(0,3,0,rain.gap(1.4f),3,2)==0);
 }
 
 TEST_CASE("town: staggered arrivals and departures finish all window fades","[town][tower]") {

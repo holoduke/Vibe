@@ -427,7 +427,10 @@ void World::Impl::town_bind(Agent& a) {
             const auto key=population.key(head);
             const auto day=population.day(head,hours,fair);
             const auto& h=population.history[head];
-            const float score=(day.routine!=town::Routine::Home ? 1.f:0.f)+
+            const float score=(day.sleeping || day.intent==town::Intent::Recover ? -4.f :
+                day.intent==town::Intent::Work ? -.8f : day.routine!=town::Routine::Home ? 1.f:0.f)+
+                .65f*(a.role==Spotter && day.hobby==town::Hobby::Photography)+
+                .6f*(a.role==Shopper && day.intent==town::Intent::Shop)+
                 .35f*(population.destination(id,day.routine)==a.zone)+
                 .12f*(h.meetings>0)+
                 .001f*float(town::hash(key+shift)%400);
@@ -472,13 +475,14 @@ void World::Impl::town_tick() {
             if (std::streamoff(text.size())==length && text!=profile_text) {
                 std::istringstream input(text);
                 if (!pop.community.configure(input)) std::fprintf(stderr,"Invalid assets/residents.cfg, keeping previous profiles\n");
+                else pop.pair_interests();
                 profile_text=std::move(text);
             }
         }
     }
     pop.referenceClock=clock;
     pop.advance(hours,fair);
-    if (commute && steps%10==0) commute->update_health(pop);
+    if (commute && steps%10==0) commute->update_drivers(pop,std::max(puddles,1.f-fair),hours);
     auto& stats=pop.stats;
     stats.overlaps=stats.jumps=stats.hovering=0;
     stats.anomalies=0; stats.commuters=0; stats.indoors=stats.residentsHome;
@@ -564,14 +568,34 @@ void World::Impl::town_tick() {
     for (auto& a:agents) {
         if (a.kind!=Kind::Person || a.resident<0) continue;
         a.convalescent=pop.limping(a.resident);
+        // Visitors without a walkable home go off duty out of sight.
+        // Leave staffed posts, ongoing conversations and emergencies alone.
+        if (pop.tower && !a.asleep && a.zone && !a.regional && a.car<0 &&
+            (a.role==Shopper || a.role==Visitor || a.role==Floater || a.role==Spotter) &&
+            (steps+int(&a-agents.data()))%20==0 && !a.act && !a.fight && !a.taken &&
+            a.gone<=0 && !a.fallen && a.mood==Mood::Calm && a.social_until<=clock &&
+            companion.id!=a.resident+1 && (a.indoors || !a.hidden)) {
+            const bool rest=pop.plan(a.resident,hours,fair,pop.cold).sleeping ||
+                            pop.on_leave(a.resident,pop.minute);
+            const bool returning=a.indoors && !rest;
+            if (returning) zone_start(a);
+            if ((returning && brain.seen(a.pos,140.f)) ||
+                (!a.indoors && rest && !brain.seen(a.pos,140.f))) {
+                drop_plan(a); release(a);
+                a.tasks.clear(); a.route.clear(); a.speed=a.walk_v=0.f;
+                a.hidden=a.indoors=true;
+            }
+        }
         if (a.indoors && !a.asleep && a.porch>=0 && a.gone<=0 && a.mood==Mood::Calm && !a.fight && !a.taken) {
             if (a.visiting>=0) {
                 if (pop.minute>=a.visitEnd) {
                     a.hidden=a.indoors=false; a.visiting=-1; a.yaw+=3.14159265f;
                 }
-            } else if (pop.plan(a.resident,hours,fair,pop.cold).routine!=town::Routine::Home)
-                zone_start(a);
-            else if (a.hidden && (hours<7 || hours>=22)) rest_at_home(a);
+            } else {
+                const auto day=pop.plan(a.resident,hours,fair,pop.cold);
+                if (day.routine!=town::Routine::Home) zone_start(a);
+                else if (a.hidden && (day.sleeping || pop.on_leave(a.resident,pop.minute))) rest_at_home(a);
+            }
         }
         if (!a.hidden && !a.asleep && a.gone<=0) {
             ++stats.active;
@@ -596,7 +620,7 @@ void World::Impl::town_tick() {
         }
         if (!available(a)) { a.audit={}; a.civic={}; a.service=-1; a.server_id=-1; a.social_until=0; a.bump_peer=-1; a.passing.peer=-1; a.queue_since=-1; continue; }
         auto& c=a.civic;
-        c.resident=uint32_t(a.resident+1);
+        c.resident=uint32_t(a.resident+1); c.canChat=true;
         const auto& party=pop.parties[&a-agents.data()];
         c.group=party.kind; c.leader=int16_t(party.leader);
         stats.groups+=party.leader==int(&a-agents.data());
@@ -812,7 +836,9 @@ void World::Impl::town_tick() {
             const auto& memory=pop.history[a.resident];
             const auto* record=pop.continuity.find(a.resident);
             const float bond=record && record->helper==o.resident ? .25f*record->bond : 0.f;
-            const float rank=d-bond-.1f*memory.affinity*(memory.contact==uint32_t(o.resident+1))-.75f*(memory.friend_id==uint32_t(o.resident+1))
+            const auto interest=pop.hobby(a.resident);
+            const bool shared=interest!=town::Hobby::Other && interest==pop.hobby(o.resident);
+            const float rank=d-bond-.4f*shared-.1f*memory.affinity*(memory.contact==uint32_t(o.resident+1))-.75f*(memory.friend_id==uint32_t(o.resident+1))
                 -.65f*(memory.life.companion==o.resident+1)-.4f*(pop.colleagues[a.resident]==o.resident)
                 -1.5f*(memory.contact==uint32_t(o.resident+1))-.5f*(c.leader>=0 && c.leader==o.civic.leader);
             if (rank<best && (!nav || nav->raycast_walkable(a.pos,o.pos))) { choice=j; best=rank; }
@@ -856,6 +882,7 @@ void World::Impl::town_tick() {
             const auto& other=pop.history[o.resident];
             const bool known=h.friend_id==o.civic.resident || other.friend_id==a.civic.resident ||
                 h.life.companion==o.resident+1 || pop.colleagues[a.resident]==o.resident ||
+                pop.club[a.resident]==o.resident ||
                 (h.contact==o.civic.resident && h.affinity>0) ||
                 (a.civic.home!=0 && a.civic.home==o.civic.home);
             // Occasional courtesy among strangers, stable for the pair
@@ -941,14 +968,26 @@ town::Contact World::contact(int slot,int resident) const {
     } else if (p.history[a.resident].news<0) c.topic="I've heard the shops are running out of supplies.";
     else if (p.history[a.resident].news>0) c.topic="Word is the shops have fresh stock.";
     else if (p.history[a.resident].feeling<0) c.topic="It's been a rough day. Thanks for asking.";
-    if (c.topic.empty()) {
-        const auto& l=p.history[a.resident].life;
-        if (l.stress>=6) c.topic="I could use a quiet evening. It's been a long day.";
-        else if (l.lastGathering>=0 && p.minute-l.lastGathering<150)
-            c.topic="I just caught up with a friend. We really needed that.";
-        else if (l.lastMeal>=0 && p.minute-l.lastMeal<90)
-            c.topic=p.colleagues[a.resident]>=0 && l.lastMeal%1440>660 && l.lastMeal%1440<870 ?
-                "I had lunch with someone from work." : "I've just eaten. How about a walk?";
+    const auto& h=p.history[a.resident];
+    const auto day=p.day(a.resident,d_->hours,d_->fair);
+    auto name=[&](int person) {
+        return p.community.describe(person+1,p.key(person),p.district(person),p.job(person)).person.name;
+    };
+    if (h.pending==town::Story::Dispute && h.contact && h.contact<=uint32_t(p.stats.population))
+        c.topic="I had a row with "+name(int(h.contact)-1)+". I should talk to them.";
+    else if (!life.pantry && h.cash<4) c.topic="The cupboards are empty. I'm short of grocery money.";
+    else if (c.topic.empty()) {
+        const int peer=life.companion-1;
+        if (day.intent==town::Intent::Shop) c.topic="I'm running low on food. I need to pick some up today.";
+        else if (life.stress>=6) c.topic="I could use a quiet evening. It's been a long day.";
+        else if (life.lastGathering>=0 && p.minute-life.lastGathering<150 &&
+                 peer>=0 && peer<p.stats.population && life.lastGathering>=life.lastMeal)
+            c.topic="I just caught up with "+name(peer)+". We really needed that.";
+        else if (life.lastMeal>=0 && p.minute-life.lastMeal<90)
+            c.topic=peer>=0 && peer==p.colleagues[a.resident] && life.lastMeal%1440>660 && life.lastMeal%1440<870 ?
+                "I had lunch with "+name(peer)+"." : "I've just eaten. How about a walk?";
+        else if (day.intent==town::Intent::Hobby && p.club[a.resident]>=0)
+            c.topic=name(p.club[a.resident])+" is into "+c.person.hobby+" too. That's how we met.";
     }
     if (const auto* m=p.continuity.recall(a.resident,p.minute,1)) {
         const bool recent=m->strength(p.minute)>.55f;

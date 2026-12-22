@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Residents, shifts and driving decisions
+
+The [town clock](../../src/npc/town.cpp) supplies the same sleep and return times to background sweeps and detailed plans. [Daily decisions](../../src/npc/daily_life.cpp) give care and work priority over leisure. An empty pantry, cash on hand, missed meals, stress and fatigue influence shopping, meals and rest. Occupied service posts count as employment. The post itself still follows its site's operating rules.
+
+[Visitors](../../src/npc/npc_people.cpp) choose from the activities available where they are. Photographers favour viewpoints and can carry cameras. Other interests bias walks, quiet spots or group activities. Shoreside residents use their own porches and beds. In the residential world, visitors without an accessible home retire and return out of sight. Chat eligibility is separate from identity, so a sleeping person retains their address.
+
+Shared interests pair residents when the population is created or the authored profiles change. [Conversation](../../src/npc/npc_town.cpp) and visits also use remembered friends, colleagues, arguments and care commitments. At a doorstep both residents catch up to the current minute before recording the visit. Each remembers the other and gets a break before another call. The existing town save stores those memories. Hobby pairs and work assignments are derived again on load.
+
+[Commuters](../../src/npc/commute.cpp) on the residential map use staggered shifts for departures, pay and time off. The garage representing home is reversed for tower tenants. A shift change staggers departures without interrupting a journey. Couriers can make multiple deliveries on duty. [Highway and commuter drivers](../../src/npc/traffic_follow.h) allow more following time in rain, darkness and after stressful events. This leaves manoeuvring speeds up to 6 m/s and the stationary clearance unchanged. Near and distant simulation use the same adjusted cruising speed. During a turn, an angled car's length contributes to its width across the road. Opposing traffic gets an extra 30 cm of lateral clearance, including while both cars are briefly stopped.
+
+The `[town]` simulations cover sleep and wake-up, time jumps, shift pay, visits, saved relationships and a population of 100,000. The `[commute]` and `[drivingai]` simulations exercise traffic, parking and following distance.
+
 ## Emergency vehicles beside a wreck
 
 A [routed car](../../src/npc/npc_traffic.cpp) can be alongside a disabled vehicle while its planned return to the lane still crosses the obstruction. At low speed it can hold its heading at up to 2 m/s until the rear clears. The [clearance check](../../src/npc/queue_reroute.h) starts from its actual position, looks six metres ahead, includes moving traffic and rejects bends that would take it off course. The normal movement guard still checks every step.

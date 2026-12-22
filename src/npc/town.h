@@ -56,8 +56,9 @@ inline int towerUnit(int resident) {
     if (resident>=1024 && resident<1024+kFlats) return resident-1024;
     return -1;
 }
+inline int shift_start(int worker) { return 390+15*int((uint32_t(worker)*13u)%16); }
 inline bool shift(int worker,float hour) {
-    const float start=6.5f+.25f*((uint32_t(worker)*13u)%16);
+    const float start=shift_start(worker)/60.f;
     return hour>=start && hour<start+8.5f;
 }
 struct Cue {
@@ -68,6 +69,7 @@ struct Cue {
     float stair=0;
     bool dining=false;
     bool atHome=false, performing=false, gossip=false;
+    bool canChat=false; // Identity also stays on people who are asleep or on duty.
     Group group=Group::Solo;
     Story story=Story::None;
     int16_t leader=-1;
@@ -82,7 +84,11 @@ struct Cue {
     uint8_t line=0;
     float energy=1;
 };
+enum class Intent : uint8_t { Sleep, Home, Recover, Work, Meal, Shop, Rest, Social, Hobby };
 struct Day {
+    Intent intent=Intent::Home;
+    Hobby hobby=Hobby::Other;
+    bool sleeping=false;
     Routine routine=Routine::Home;
     float hunger=0, fatigue=0, company=0, comfort=1, mood=0;
 };
@@ -297,6 +303,12 @@ struct Population {
     std::vector<int> homes; // tower unit index, then Shoreside plot index
     std::array<int,kFlats> inside{};
     std::array<int,kFlats> tenants{};
+    // Derived from the active map and fleet. Never serialise a render slot.
+    int commuters=0;
+    std::array<bool,kMaxAgents> staff{};
+    bool commuter(int id) const { return id>=kMaxAgents && id<kMaxAgents+commuters; }
+    bool workday(int id,int date) const;
+    bool on_duty(int id,int date,float hour) const;
     bool employed(int id,int date) const;
     int wage(int id) const;
     int rent(int id,int date) const;
@@ -331,7 +343,14 @@ struct Population {
     std::vector<int> demand;
     int cursor=0, districts=1;
     int minute=-1, sweep=-1;
-    std::vector<int> colleagues;
+    std::vector<int> colleagues, club;
+    Hobby hobby(int id) const { return community.hobby(id+1,key(id)); }
+    void pair_interests();
+    int guest(int id,int time) const;
+    float driver_strain(int id) const;
+    float visit_score(int id,int host,float metres) const;
+    bool can_visit(int id,int host,int time) const;
+    void doorstep_visit(int id,int host,float now);
     void observe(float hour);
     void settle(int id,int until);
     Day plan(int id,float hour,float fair,float weatherCold) const;

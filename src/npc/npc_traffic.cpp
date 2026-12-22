@@ -79,6 +79,27 @@ void World::Impl::build_things() {
         if (a.kind != Kind::Car || a.gone > 0.0f || (a.cs != Cruise && a.cs != Approach)) continue;
         things.push_back({ a.s, a.lat * float(a.dir), a.speed * float(a.dir), kCarKind[car_kind(a.look)].half_l, kCarKind[car_kind(a.look)].half_w, int(i), a.siren });      // (each kind its own length: car_kinds.h)
         things.back().forgood = a.driverless;
+        // A three-point turn can put nearly the entire length across
+        // the adjacent lane. Project both the body and its signed motion
+        // onto the course, as we already do for external vehicles.
+        if (a.round_on || a.turning || a.reverse || a.man.on) {
+            glm::vec3 point; glm::vec2 along;
+            if (road.at(wrap_s(a.s),point,along)) {
+                const glm::vec2 side(-along.y,along.x);
+                const glm::vec2 forward(std::sin(a.yaw),-std::cos(a.yaw));
+                const float f=glm::dot(forward,along), r=glm::dot(forward,side);
+                // Do not change the lane reservation before the turn
+                // has actually begun. The driver has already flipped dir.
+                if (std::abs(r)<.35f) continue;
+                auto& t=things.back();
+                const auto& body=kCarKind[car_kind(a.look)];
+                t.hl=std::abs(f)*body.half_l+std::abs(r)*body.half_w;
+                t.hw=std::abs(r)*body.half_l+std::abs(f)*body.half_w;
+                t.v=f*a.speed;
+                t.across=r*a.speed;
+                continue;
+            }
+        }
         // A driver returning after a pass can have the steering target
         // in our lane before the car itself has gathered sideways speed.
         if (a.ov && a.speed > .1f) {
@@ -1215,7 +1236,9 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         c.siren_t -= dt;
         if (c.siren_t <= 0.0f) { c.siren = !c.siren; c.siren_t = c.siren ? rng.range(45.0f, 100.0f) : rng.range(60.0f, 170.0f); }
     } else if (c.driverless) c.siren = false;
-    const float want = c.siren ? kCruise * 1.75f : c.v_want;
+    const auto conditions=road_conditions(me);
+    const float want = c.siren ? kCruise * 1.75f : conditions.speed(c.v_want);
+    const float following=conditions.gap(c.gap_t);
     const float v_pass = std::min(want * 1.10f + 1.0f, want + 5.0f);
     float v = c.ov == 1 ? v_pass : want;
     const float w0 = kCarHalfW + 0.35f;
@@ -1259,14 +1282,20 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         const bool pulling_out = space && c.ov == 1 && me_v < 3.0f && t.key == c.ov_key && r.v < 1.0f && r.gap >= 6.0f;
         const float reach = c.ov ? std::clamp((pulling_out ? 0.5f : 0.35f) * std::max(r.gap, 0.0f), 0.0f, std::abs(c.lat_cmd - c.lat)) : 0.0f;
         const float lat_then = c.lat + (c.lat_cmd > c.lat ? reach : -reach);
-        if (r.lat < std::min(lat_then, c.lat_cmd) - w || r.lat > std::max(lat_then, c.lat_cmd) + w) {
+        // A driver passing an oncoming car needs more lateral room
+        // than one creeping around a stationary obstruction. Remember
+        // opposing traffic even while both drivers have braked to a stop.
+        const bool opposed=t.key>=0 && t.key<int(agents.size()) && agents[t.key].dir!=c.dir;
+        const float corridor=w+(opposed || r.v<-.5f ? .3f : 0.f);
+        if (r.lat < std::min(lat_then, c.lat_cmd) - corridor ||
+            r.lat > std::max(lat_then, c.lat_cmd) + corridor) {
             // Ease off for a merge without treating it as a stopped car to pass.
             if (r.v < -.5f || !merging_ahead(r.lat - c.lat_cmd, t.across * float(c.dir), w,
                                              r.gap, r.gc - r.gap, me_v - r.v)) continue;
         }
         if (r.v >= -0.5f) {
             // going my way, or standing: no nearer than the time gap, never too fast to stop
-            v = std::min(v, traffic_follow(me_v, r.gap, r.v, c.ov ? .5f : c.gap_t, 8.f, 2.5f));
+            v = std::min(v, traffic_follow(me_v, r.gap, r.v, c.ov ? .5f : following, 8.f, 2.5f));
         } else {
             // coming at me in the strip I drive on
             const float ttc = r.gap / std::max(me_v - r.v, 0.1f);
@@ -1276,7 +1305,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
     }
     // Leave room for the passing car to back in behind a stationary obstacle.
     const bool leave_gap = pass_ahead && lead && lead_r.v < 1.0f;
-    if (leave_gap) v = std::min(v, follow_speed(lead_r.gap, lead_r.v, c.gap_t, 2.4f, 20.0f));
+    if (leave_gap) v = std::min(v, follow_speed(lead_r.gap, lead_r.v, following, 2.4f, 20.0f));
     // (any siren of the shared space - an ambulance, another system's: npc/vehicle_space.h - behind it on its way or
     //  coming toward it: it makes way as for the police, and close by it all but stops on its shoulder)
     bool siren_approaching = false;

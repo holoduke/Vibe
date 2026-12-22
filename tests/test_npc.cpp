@@ -1962,7 +1962,7 @@ TEST_CASE("npc: commuters whose home has a car park of its own park there and wa
 
 namespace {
 // The commuters' test world again (the case above), for what stands in their way.
-void commute_world(npc::World& w, int n, int traffic = -1, bool side_road = false) {
+void commute_world(npc::World& w, int n, int traffic = -1, bool side_road = false, bool tower = false) {
     REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
     w.set_road(ring_road());
     const npc::Road r = ring_road();
@@ -1990,6 +1990,7 @@ void commute_world(npc::World& w, int n, int traffic = -1, bool side_road = fals
             exit.pts.push_back(lane_pt(s, 1.9f + 14.f * sst(239.f, 257.f, s) * (1.f - sst(315.f, 342.f, s)), d));
         S.lanes.push_back(exit);
     }
+    S.residential_tower=tower;
     REQUIRE(w.set_commute(S, n));
     if (traffic < 0) w.populate(3); else w.populate(3, traffic);
 }
@@ -2007,6 +2008,32 @@ float commuters_near(const npc::World& w, glm::vec3 at, int* standing = nullptr)
     return best;
 }
 }  // namespace
+
+TEST_CASE("town: tower tenants wait at home overnight and leave for their actual shift","[town][commute]") {
+    npc::World w;
+    w.set_time_of_day(2);
+    commute_world(w,4,0,false,true);
+    auto home=[&] {
+        int count=0;
+        for (int k=0;k<4;++k) {
+            const auto& driver=w.state()[npc::kMaxAgents+2*k+1];
+            REQUIRE(driver.civic.resident==uint32_t(npc::kMaxAgents+k+1));
+            if (driver.civic.atHome) ++count;
+        }
+        return count;
+    };
+    run(w,450.f);
+    REQUIRE(home()==3); // the fourth worker lives at the other end
+    run(w,80.f);
+    CHECK(home()==3);
+    w.set_time_of_day(7.f);
+    run(w,65.f);
+    CHECK(home()==2);
+    w.set_time_of_day(11.f);
+    run(w,90.f);
+    CHECK(home()==0);
+    CHECK(w.sane());
+}
 
 TEST_CASE("A commuter alone behind a stopped ambulance uses the side road", "[commute][reroute][trafficjamfix]") {
     npc::VehicleSpace space;
@@ -4369,15 +4396,23 @@ TEST_CASE("town: Shoreside residents wake and walk from their homes","[town][hou
     auto outside=[&] {
         int n=0;
         for (auto& v:w.state()) if (!v.hidden && v.kind==npc::Kind::Person &&
-            v.pos.x>800 && v.civic.home>=100000) ++n;
+            v.pos.x>800 && v.civic.home>=100000 && !v.civic.atHome) ++n;
         return n;
     };
     w.set_time_of_day(2);
     run(w,2.f);
     int night=outside();
+    REQUIRE(night==0);
+    std::array<uint32_t,npc::kMaxAgents> overnight{};
     int sleepers=0;
     for (auto& v:w.state()) if (!v.hidden && v.pos.x>800 && v.pose==npc::Pose::Sit && v.style==6) {
         ++sleepers;
+        REQUIRE(v.civic.atHome);
+        REQUIRE_FALSE(v.civic.canChat);
+        REQUIRE(v.civic.resident!=0);
+        REQUIRE(v.civic.home>=100000);
+        REQUIRE(v.id<overnight.size());
+        overnight[v.id]=v.civic.resident;
         REQUIRE(v.pos.y>.7f);
     }
     REQUIRE(sleepers==34);
@@ -4386,11 +4421,54 @@ TEST_CASE("town: Shoreside residents wake and walk from their homes","[town][hou
     REQUIRE(outside()>night+15);
     bool walking=false, dogs=false;
     for (auto& v:w.state()) if (!v.hidden && v.pos.x>800 && v.civic.home>=100000) {
+        REQUIRE(v.id<overnight.size());
+        REQUIRE(overnight[v.id]==v.civic.resident);
+        REQUIRE_FALSE(v.civic.atHome);
         walking|=v.pose==npc::Pose::Walk;
         dogs|=v.item==uint8_t(npc::Item::Leash);
     }
     CHECK(walking);
     CHECK(dogs);
+}
+
+TEST_CASE("town: sleeping visitors leave a staffed site quiet until morning","[town][housing]") {
+    npc::World w;
+    w.configure_town("",{},0);
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    const glm::vec3 at(900,0,0);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/spotting/spotting.nav",at));
+    w.set_time_of_day(2);
+    w.populate(7);
+    w.set_eyes({at+glm::vec3(0,2,60)});
+    w.set_eye_dirs({glm::vec2(0,-1)});
+    auto visitors=[&] {
+        int n=0;
+        for (const auto& v:w.state()) {
+            if (v.kind!=npc::Kind::Person || v.pos.x<800 || v.hidden) continue;
+            REQUIRE(v.civic.resident!=0);
+            n+=v.civic.canChat;
+        }
+        return n;
+    };
+    run(w,3.f);
+    REQUIRE(visitors()==0);
+    w.set_time_of_day(11);
+    run(w,3.f);
+    CHECK(visitors()==0); // watched, no new people appearing at the fence
+    w.set_eye_dirs({glm::vec2(0,1)});
+    run(w,4.f);
+    REQUIRE(visitors()>0);
+    bool photographer=false;
+    for (const auto& v:w.state()) if (v.civic.canChat && !v.hidden && v.pos.x>800) {
+        const auto who=w.contact(v.id,int(v.civic.resident));
+        if (who.person.hobby=="photography") {
+            CHECK(v.item==uint8_t(npc::Item::Camera));
+            photographer=true;
+        }
+    }
+    CHECK(photographer);
+    CHECK(w.sane());
 }
 
 TEST_CASE("town: inline sites do not shift housing or site navigation indices","[town][housing]") {

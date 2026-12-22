@@ -26,14 +26,26 @@ bool Community::configure(std::istream& in) {
     return true;
 }
 
+namespace {
+constexpr const char* interests[]={"cycling","photography","dancing","jazz","gardening","hiking","painting","football"};
+}
+Hobby Community::hobby(int id,uint32_t key) const {
+    // Public resident numbers are one-based. Authored interests may be
+    // more specific than the generated ones (e.g. street photography).
+    const auto it=custom.find(id);
+    if (it==custom.end()) return Hobby((key>>8)%8);
+    for (int i=0;i<int(Hobby::Other);++i)
+        if (it->second.hobby.find(interests[i])!=std::string::npos) return Hobby(i);
+    return Hobby::Other;
+}
+
 Contact Community::describe(int id,uint32_t key,int district,int job) const {
     static const char* names[]={"Robin","Sam","Sasha","Jules","Alex","Bo","Quinn","Noa","Casey","Lou","Remy","Kit","Drew","Jo","Charlie","Max"};
     static const char* family[]={"Marsh","Silva","Park","Chen","De Wit","Rahman","Bakker","Lane","Singh","Wood","Martin","Kim","Rossi","Vega","Jansen","Costa"};
     static const char* jobs[]={"Baker","Teacher","Barista","Nurse","Carpenter","Designer","Driver","Cook"};
-    static const char* hobbies[]={"cycling","photography","dancing","jazz","gardening","hiking","painting","football"};
     Contact c;
     if (auto it=custom.find(id);it!=custom.end()) c.person=it->second;
-    else c.person={std::string(names[key%16])+" "+family[(key>>4)%16],jobs[job%8],hobbies[(key>>8)%8],
+    else c.person={std::string(names[key%16])+" "+family[(key>>4)%16],jobs[job%8],interests[(key>>8)%8],
                    19+int((key>>12)%55),bool(key&2048)};
     if (auto it=bonds.find(id);it!=bonds.end()) c.bond=it->second;
     if (auto it=reputation.find(district);it!=reputation.end()) c.reputation=it->second;

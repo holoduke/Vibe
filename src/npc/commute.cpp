@@ -270,6 +270,10 @@ struct Car {
     game::TrafficStep traffic_step{};
     float injury_limit = 0.f;
     bool convalescent=false, sick_leave=false;
+    // Derived once a second from the resident and the street. The
+    // path and saved driving style keep their dry-road values.
+    DrivingConditions conditions{};
+    bool rostered=false, working=false;
     glm::vec3 p_pos{0.0f}; float p_yaw = 0.0f, p_v = 0.0f;
     Act act = Act::None; float act_t = 0.0f;
     std::vector<glm::vec3> walk; float walk_s = 0.0f, walk_len = 0.0f;
@@ -942,7 +946,7 @@ struct Commute::Impl {
         const int steps = std::max(1, int(dt / 0.1f + 0.5f));
         const float h_dt = dt / float(steps);
         for (int i = 0; i < steps && !held; ++i) {
-            const float vt = path_speed(P, s, v);
+            const float vt = c.conditions.speed(path_speed(P, s, v));
             v = std::max(0.0f, v + std::clamp(vt - v, -kBrake * h_dt, kAccel * h_dt));
             s = std::min(s + v * h_dt, P.len);
             since_guard += v * h_dt;
@@ -2495,7 +2499,7 @@ struct Commute::Impl {
         const Path& P = *c.path;
         const float hl = kCarKind[car_kind(c.look)].half_l, hw = kCarKind[car_kind(c.look)].half_w;
         // the path's speeds, braking in good time
-        float vt = path_speed(P, c.s, c.v);
+        float vt = c.conditions.speed(path_speed(P, c.s, c.v));
         // PEOPLE FIRST (2026-12-03, round 4). The strikes the game counted were none of them a planned manoeuvre: they
         // were commuters in the station's car park at 17 km/h, into people who stepped off the kerb beside them - the
         // look along the path sees who is ON it, not who is about to be. Five times a second: anybody on foot within
@@ -2651,7 +2655,7 @@ struct Commute::Impl {
                              gap < 34.f && glm::dot(b.vel, b.vel) < 0.25f && !bar_at(b.p)) gap -= 5.5f;
                     glm::vec2 pd; path_at(P, c.s + along, &pd);
                     const float vl = std::max(0.0f, glm::dot(b.vel, P.rev ? -pd : pd));
-                    const float v1 = traffic_follow(c.v, gap, vl, c.gap_t, 3.f, 2.f);
+                    const float v1 = traffic_follow(c.v, gap, vl, c.conditions.gap(c.gap_t), 3.f, 2.f);
                     if (v1 < vt) { vt = v1; held_by = b.car; held_gap = gap; held_kind = b.walker ? 3 : b.car >= 0 ? 1 : 2; held_at = b.p; held_still = glm::dot(b.vel, b.vel) < 0.25f; held_wreck = wreck; held_hl = b.hl; held_hw = b.hw; held_along = along; held_hole = b.hole; }
                 }
             }
@@ -3381,7 +3385,12 @@ struct Commute::Impl {
                 }
                 c.timer -= dt;
                 if (c.timer > 0.0f) break;
-                if ((!c.tenant && c.sick_leave) || (c.tenant && !ignore_tod && town::shift(k,hours))) { c.timer=15.f; break; }
+                // For a tower tenant the phase names are reversed. Inside
+                // is the apartment, Home is the far end of the commute.
+                if (c.rostered ? (c.tenant ? c.working : !c.working) :
+                    ((!c.tenant && c.sick_leave) || (c.tenant && !ignore_tod && town::shift(k,hours)))) {
+                    c.timer=5.f; break;
+                }
                 if (c.present && home_bay(c.bay)) {              // (still there: he comes out of his door to it)
                     if (pick_bay(c.look, -1, false, c.work) < 0) { c.timer = 30.0f; break; }
                     c.phase = WalkOut; begin_walk(c, false); publish_person(c);
@@ -3495,7 +3504,10 @@ struct Commute::Impl {
                 }
                 c.timer -= dt;
                 if (c.timer > 0.0f) break;
-                if (c.tenant && (c.sick_leave || (!ignore_tod && !town::shift(k,hours)))) { c.timer=15.f; break; }
+                if (c.rostered ? (c.tenant ? !c.working : c.working && !c.courier) :
+                    (c.tenant && (c.sick_leave || (!ignore_tod && !town::shift(k,hours))))) {
+                    c.timer=5.f; break;
+                }
                 // A returning employee waits indoors if the destination is full.
                 if (has_own_park(c.home) && pick_bay(c.look, c.home) < 0) {
                     c.timer = rng.range(10.f, 24.f);
@@ -3723,11 +3735,22 @@ void Commute::resume(const town::Population& p) {
         c.phase=b.home>=0 ? Home : Inside;
         c.timer=a.remaining;
     }
-    update_health(p);
+    update_drivers(p,0.f,d_->hours);
 }
-void Commute::update_health(const town::Population& p) {
+void Commute::update_drivers(const town::Population& p,float wet,float hour) {
     for (int k=0;k<int(d_->cars.size());++k) {
         auto& c=d_->cars[k];
+        const int id=kMaxAgents+k;
+        c.conditions=driving_conditions(wet,darkness(hour),p.driver_strain(id));
+        if (p.commuter(id)) {
+            const bool working=p.on_duty(id,p.minute/1440,hour);
+            // At a shift change replace the legacy random stay once.
+            // Leave retry timers and journeys already in progress alone.
+            if ((!c.rostered || c.working!=working) && (c.phase==Home || c.phase==Inside))
+                c.timer=std::min(c.timer,3.f+float(p.key(id)%43));
+            c.rostered=true;
+            c.working=working;
+        }
         c.sick_leave=p.on_leave(kMaxAgents+k,p.minute);
         c.convalescent=p.limping(kMaxAgents+k);
     }
@@ -3799,13 +3822,15 @@ void Commute::views(std::vector<View>& out, int base) const {
         }
         if (c.courier && c.phase==WalkIn && !d_->home_bay(c.bay) && !p.hidden &&
             !c.abandoned && c.scared<=0) p.item=uint8_t(Item::Box);
-        if (c.tenant) {
+        if (c.rostered || c.tenant) {
             p.civic.resident=kMaxAgents+uint32_t(k)+1;
+            p.civic.energy=1.f-.35f*c.conditions.caution;
+            p.civic.job=uint32_t((c.tenant ? c.home : c.work)+1);
+        }
+        if (c.tenant) {
             p.civic.apartment=town::flat(int(k));
             p.civic.home=uint32_t(p.civic.apartment);
-            p.civic.job=uint32_t(c.home+1);
             p.civic.atHome=c.phase==Inside && !c.pdead;
-            p.civic.energy=c.phase==Inside ? 1.f : .8f;
         }
         p.act = c.act; p.act_t = c.act_t;
         if (c.act != Act::None) p.aim = c.pos;

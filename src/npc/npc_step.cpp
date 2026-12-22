@@ -113,8 +113,9 @@ bool World::Impl::cruise_far(Agent& c, float dt) {
     glm::vec3 p = c.pos; glm::vec2 f = lf;
     const int steps = std::max(1, int(dt / 0.1f + 0.5f));
     const float h = dt / float(steps);
+    const float cruise=road_conditions(me).speed(c.v_want);
     for (int i = 0; i < steps && !held; ++i) {
-        float v = c.v_want;
+        float v = cruise;
         // (a bend ahead: down to the speed it can be taken at, in good time - as the whole step)
         for (float d : { 25.0f, 50.0f, 80.0f, 120.0f, 170.0f, 230.0f, 300.0f }) {
             if (d > 40.0f + sp * sp / 4.4f) break;
@@ -721,6 +722,15 @@ void World::Impl::snapshot(std::vector<View>& out) {
             v.style=sports::court_rest;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
         v.civic=a.civic;
+        // A uniform, a sleeping pose or an interruption can suspend
+        // conversations. Keep the person's identity through those changes.
+        if (a.kind==Kind::Person && !v.civic.resident && a.resident>=0 &&
+            a.resident<population.stats.population) {
+            v.civic.resident=uint32_t(a.resident+1);
+            v.civic.home=population.address(a.resident);
+            v.civic.job=population.job(a.resident);
+            v.civic.atHome=a.indoors && a.visiting<0;
+        }
         v.traffic=a.traffic_step.pose();
         v.recovery={};
         v.pedestrian = a.crowd && !a.hidden && a.mood==Mood::Calm && clock-a.mind.updated<.35f

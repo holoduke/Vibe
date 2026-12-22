@@ -5,6 +5,22 @@
 
 namespace vibe::npc {
 
+// Ease off on open road and leave a longer time gap in poor conditions.
+// Preserve low-speed steering, the parked clearance and the braking bound.
+struct DrivingConditions {
+    float caution=0.f;
+    float speed(float normal) const {
+        return normal-.18f*caution*std::max(0.f,normal-6.f);
+    }
+    float gap(float seconds) const { return seconds+.8f*caution; }
+};
+inline DrivingConditions driving_conditions(float wet,float night,float strain) {
+    return {std::clamp(.65f*wet+.25f*night+.45f*strain,0.f,1.f)};
+}
+inline float darkness(float hours) {
+    return std::clamp(std::abs(hours-12.f)-6.f,0.f,1.f);
+}
+
 // Project a vehicle still outside our lane. The lateral and longitudinal
 // overlaps must coincide. A vehicle crossing well ahead can clear the lane
 // before we arrive, and a late merge can go behind us.

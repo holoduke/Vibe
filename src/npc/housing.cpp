@@ -45,7 +45,15 @@ Housing read_housing(const std::string& directory) {
     return result;
 }
 
+bool Population::workday(int id,int date) const {
+    return employed(id,date) && (homes.empty() || date%7<5 || key(id)%4==0);
+}
+bool Population::on_duty(int id,int date,float hour) const {
+    return workday(id,date) && shift(id-kMaxAgents,hour) &&
+        !on_leave(id,date*1440+int(hour*60));
+}
 bool Population::employed(int id,int date) const {
+    if (commuter(id) || (id>=0 && id<kMaxAgents && staff[id])) return true;
     // Every fortnight a subset of contracts is reviewed. Sampling the
     // period directly also works when several weeks have gone by unseen.
     const auto k=key(id);

@@ -13,6 +13,7 @@
 #include "npc/no_walk.h"
 #include "npc/pad_clearance.h"
 #include "npc/foot_traffic.h"
+#include "npc/traffic_follow.h"
 #include "npc/social_walk.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
@@ -943,6 +944,13 @@ struct World::Impl {
 
     // One step of a car on the road among the others: the speed it may drive, and (lat_want)
     // how far right of the centre line it wants to be.
+    // The first occupant drives. Cars without a separate pedestrian
+    // use their own reserved slot for the driver's resident history.
+    DrivingConditions road_conditions(int slot) const {
+        const int driver=agents[slot].riders[0];
+        const int id=driver>=0 && driver<int(agents.size()) ? agents[driver].resident : slot;
+        return driving_conditions(std::max(puddles,1.f-fair),darkness(hours),population.driver_strain(id));
+    }
     float traffic(Agent& c, float dt, float& lat_want);
     void car_on_road(Agent& c);      // (put there: only when the world is made)
     // One step: steer at `target`, come to `v_want` (m/s, never negative; `reverse` says which way).

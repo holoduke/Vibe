@@ -5,6 +5,7 @@
 #include <string>
 
 namespace vibe::npc::town {
+enum class Hobby : uint8_t { Cycling, Photography, Dancing, Jazz, Gardening, Hiking, Painting, Football, Other };
 struct Profile {
     std::string name, job, hobby;
     int age=0;
@@ -30,6 +31,7 @@ struct Community {
     // Each errand introduces the player to one or two distinct neighbours.
     int issuer=0, first=0, goal=0;
     bool configure(std::istream& in);
+    Hobby hobby(int id,uint32_t key) const;
     Contact describe(int id,uint32_t key,int district,int job) const;
     bool interact(int id,int district,int home,Interaction action,const Contact& before);
     void write(std::ostream& out) const;
