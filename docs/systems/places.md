@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Fuel station markings
+
+The coast [station generator](../../tools/gasstation/make_gasstation.py) writes [forecourt.paint](../../assets/places/service_station/forecourt.paint) alongside the model. Parking lines, arrows, coloured bays, symbols and the stop bars share the asphalt height. Both edge lines sample the same curved ramp as the model. The projected paint follows the surface without adding triangles to the model. Wheel stops, gratings, filler caps and kerbs remain solid. After a geometry change regenerate the distant model with `vibe_placepack assets/places/service_station --far 600`.
+
+[Bruna Fuel](../../tools/gasstation/make_bruna_fuel.py) draws its central hatching once for both lanes. The [paint tests](../../tests/test_paint_places.cpp) cover both manifests, duplicate stripes and the coast station's near and far models.
+
 ## Lake Bruna picnic groves
 
 From Lake Bruna in Location, follow the shore about 80 m east to the first roofed shelter. Six [plots](../../assets/places/bruna_picnic/place.pkg) reuse three designs. The roofs, pergolas and open decks face the water. Each has a separate [clearing](../../assets/places/bruna_picnic/groves.places) so the gaps between them stay wooded. The [tree sampler](../../src/engine/bruna_trees.h) favours live trees on dry banks from 1.4 to 17 m above lake level while retaining slope, road and lava exclusions.

@@ -17,6 +17,7 @@ level near in 520 out 600 draw main:*
 level far draw far:*
 detail fine in 140 out 160 with near draw detail:* craft:*
 col gasstation.col
+paint forecourt.paint
 col detail.col
 # Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
 # its doors (hung at the place's `at`: vk_engine/places/doors.cpp), the mart's shelves (places/shop_goods.cpp), its people's
@@ -73,7 +74,6 @@ material g_paver         41 1.00 1.00 1.00 tile 1.8
 material g_subway        42 1.05 1.05 1.05 tile 1.2 own 0.10 0.10 0.10
 material g_kerb          -1 0.40 0.40 0.385
 material g_conc          -1 0.40 0.40 0.385
-material g_line          -1 0.82 0.82 0.80
 material g_brushed      -21 0.60 0.61 0.62
 material g_brushed_u    -22 0.60 0.61 0.62
 material g_brushed_c    -23 0.62 0.63 0.64

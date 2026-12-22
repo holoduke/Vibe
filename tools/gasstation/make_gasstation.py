@@ -1,7 +1,9 @@
 # Builds the highway service station - fuel forecourt, food mart and diner - in Blender and
 # exports it for the game:
 #   blender -b --python tools/gasstation/make_gasstation.py
-# Output (assets/gasstation/):
+# Package output (assets/places/service_station/):
+#   forecourt.paint   projected markings for the asphalt and its sloped apron
+#   After export, rebuild the distant model with vibe_placepack assets/places/service_station --far 600.
 #   gasstation.mesh   everything, one block per material ("mesh <name> <triangles>", then
 #                     position, normal, uv in metres per vertex - the format of tools/office).
 #   gasstation.col    what the player bumps into ("box"), where its lights hang ("light"),
@@ -24,6 +26,8 @@ import bpy, bmesh, math, os, random
 import sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mesh'))
 from mesh_parts import MeshParts      # (a model over 40 MB of text is written in parts: tools/mesh/mesh_parts.py)
 from mathutils import Vector
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'paint'))
+from paint_lib import pnt_b, p_rect, p_line, p_polyline, p_text, p_symbol, p_arrow, paint_write
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'assets', 'gasstation')
@@ -79,7 +83,7 @@ def quad2(g, a, b, c, d):
     quad(g, a, b, c, d); quad(g, d, c, b, a)
 
 
-STRUCT = {'g_brick', 'g_clad', 'g_glass', 'g_wall', 'g_ceiling', 'g_asphalt', 'g_paver', 'g_kerb', 'g_conc', 'g_line', 'g_roof',
+STRUCT = {'g_brick', 'g_clad', 'g_glass', 'g_wall', 'g_ceiling', 'g_asphalt', 'g_paver', 'g_kerb', 'g_conc', 'g_roof',
           'g_checker', 'g_subway', 'g_light', 'g_lamp', 'g_lamp_can', 'g_light_c', 'g_lcd', 'g_poster', 'g_neon_r', 'g_neon_w', 'g_neon_b', 'g_neon_g', 'g_neon_y',
           'o_concrete', 'g_soil'}
 
@@ -512,14 +516,11 @@ def ground():
         for j in range(NV):
             u0, u1 = i / NU, (i + 1) / NU; v0, v1 = -1.0 + 2.0 * j / NV, -1.0 + 2.0 * (j + 1) / NV
             quad('g_asphalt', mouth(u0, v0), mouth(u1, v0), mouth(u1, v1), mouth(u0, v1))
-    up = Vector((0, 0, 1))
+    # Use the same height samples as the flared slab, without a vertical offset.
     for s in (-1.0, 1.0):
+        p_polyline([pnt_b(mouth(i / NU, s * .965)) for i in range(NU + 1)], .19, 'white', wear=.21)
         for i in range(NU):
             u0, u1 = i / NU, (i + 1) / NU
-            # the edge line, just inside the flare
-            a, b, c, d = mouth(u0, s * 0.955), mouth(u1, s * 0.955), mouth(u1, s * 0.975), mouth(u0, s * 0.975)
-            if s > 0: quad('g_line', a + up * 0.02, b + up * 0.02, c + up * 0.02, d + up * 0.02)
-            else: quad('g_line', d + up * 0.02, c + up * 0.02, b + up * 0.02, a + up * 0.02)
             if u1 > 0.86: continue
             # the kerb round the flare: a raised strip outside the asphalt
             p0, p1 = mouth(u0, s), mouth(u1, s)
@@ -532,26 +533,26 @@ def ground():
     for j in range(NV):                             # the give-way line: dashes across the mouth at the road
         if j % 2: continue
         v0, v1 = -0.94 + 1.88 * j / NV, -0.94 + 1.88 * (j + 0.6) / NV
-        a, b, c, d = mouth(0.86, v0), mouth(0.9, v0), mouth(0.9, v1), mouth(0.86, v1)
-        quad('g_line', a + up * 0.02, b + up * 0.02, c + up * 0.02, d + up * 0.02)
-    for k in range(5):                              # a short centre line down the middle of the throat
-        a, b, c, d = mouth(0.1 + 0.15 * k, -0.01), mouth(0.19 + 0.15 * k, -0.01), mouth(0.19 + 0.15 * k, 0.01), mouth(0.1 + 0.15 * k, 0.01)
-        quad('g_line', a + up * 0.02, b + up * 0.02, c + up * 0.02, d + up * 0.02)
+        p_line(pnt_b(mouth(.88, v0)), pnt_b(mouth(.88, v1)), .42, 'white', wear=.24)
+    for k in range(5):
+        u = .1 + .15 * k
+        p_line(pnt_b(mouth(u, 0)), pnt_b(mouth(u + .09, 0)), .18, 'white', wear=.22)
     for j in range(8):                              # what a car drives on: strips across the mouth
         ya, yb = -HALF1 + 2.0 * HALF1 * j / 8, -HALF1 + 2.0 * HALF1 * (j + 1) / 8
         ym = 0.5 * (ya + yb); xe = road_x(ym) - ROAD_PAVED
         PADS.append((PX1, ya, xe, yb, ASPH, ground_east(xe, ym) + 0.03))
     NOGRASS.append((PX1, -HALF1 - 2.0, road_x(0.0) - ROAD_PAVED + 2.0, HALF1 + 2.0))
     # paint: parking bays in front of the building, an accessible bay, arrows, stop bars
-    def line(x0, y0, x1, y1, g='g_line'):
-        box(g, (x0, y0, ASPH), (x1, y1, ASPH + 0.05))      # (2 cm over the asphalt flickered against it from a distance, and against a coloured bay)
+    def line(x0, y0, x1, y1):
+        p_rect(x0, -y0, x1, -y1, ASPH, 'white', wear=.17)
     for i in range(16):
         y = -20.0 + 2.6 * i
         if -2.9 < y < 2.0: continue                 # (clear in front of the diner's door)
         line(-3.9, y - 0.06, 1.2, y + 0.06)
-    line(-3.9, -20.0 - 0.06, 1.2, -20.0 + 0.06); line(1.14, -20.0, 1.26, 21.6)
-    box('g_p_blue', (-3.8, -19.9, ASPH), (1.1, -17.5, ASPH + 0.03))
-    text('g_line', 'P', 1.3, (-1.4, -19.3, ASPH + 0.03), 'U', depth=0.03)
+    line(1.14, -20.0, 1.26, 21.6)
+    # Leave the wheel stop clear. The symbol faces an arriving driver.
+    p_rect(-3.39, 17.5, 1.1, 19.9, ASPH, 'blue', order=-1, wear=.24)
+    p_symbol((-1.15, ASPH, 18.7), -math.pi/2, 1.52, 'wheelchair', 'white', wear=.14)
     for i in range(15):                             # wheel stops
         y = -18.7 + 2.6 * i
         if -2.9 < y - 1.3 < 0.8 or y > 20.5: continue
@@ -559,10 +560,10 @@ def ground():
         for dy in (-0.6, 0.6): box(YELLOW, (-3.712, y + dy - 0.1, ASPH + 0.02), (-3.438, y + dy + 0.1, ASPH + 0.122))
     # lanes under the canopy and the way in and out
     for x in (5.0, 13.0, 21.0):
-        text('g_line', '>', 1.6, (x, -17.5, ASPH), 'U', depth=0.05)
+        p_arrow((x, ASPH, 17.5), math.pi/2, 'ahead', 2.15, 'white', wear=.22)
     for y in (-8.0, 8.0):
         line(24.6, y - 1.6, 25.0, y + 1.6)
-    text('g_line', 'STOP', 1.0, (22.4, 4.6, ASPH), 'U', depth=0.05)
+    p_text((22.9, ASPH, 8.0), math.pi/2, 1.08, 'white', 'STOP', wear=.19)
     for (x, y) in ((6.5, -22.0), (13.0, 22.5), (20.0, -24.0), (2.0, 27.0)):      # tank fills and manholes
         cyl('g_steel', (x, y, ASPH), (x, y, ASPH + 0.02), 0.42, 16); cyl(YELLOW if x > 6 else 'g_steel', (x, y, ASPH + 0.02), (x, y, ASPH + 0.035), 0.2, 12)
     for y in (-28.0, 0.0, 28.0):                    # drain gratings
@@ -1273,8 +1274,12 @@ def site():
         box(WHITE, (x - 0.18, y - 0.28, WALK), (x + 0.18, y + 0.28, WALK + 1.75), col=True); box('g_p_green', (x + 0.18, y - 0.28, WALK + 1.35), (x + 0.185, y + 0.28, WALK + 1.75))
         box('g_lcd', (x + 0.18, y - 0.16, WALK + 1.0), (x + 0.186, y + 0.16, WALK + 1.28))
         tube(BLACK, [(x + 0.18, y + 0.2, WALK + 0.9), (x + 0.4, y + 0.25, WALK + 0.7), (x + 0.42, y + 0.1, WALK + 0.3), (x + 0.25, y - 0.1, WALK + 0.45), (x + 0.19, y - 0.2, WALK + 0.85)], 0.018, 5)
-    for i in range(3): box('g_line', (-3.9, -22.6 - 2.6 * i - 0.06, ASPH), (1.2, -22.6 - 2.6 * i + 0.06, ASPH + 0.05))
-    box('g_p_green', (-3.8, -27.7, ASPH), (1.1, -22.7, ASPH + 0.03))
+    for i in range(3):
+        z = 22.6 + 2.6 * i
+        p_rect(-3.9, z-.06, 1.2, z+.06, ASPH, 'white', wear=.17)
+    for z in (23.9, 26.5):
+        p_rect(-3.0, z-1.2, 1.1, z+1.2, ASPH, 'green', order=-1, wear=.24)
+        p_symbol((-.95, ASPH, z), -math.pi/2, 1.45, 'ev', 'white', wear=.16)
     # ---- along the front walk: ice, propane, papers, a bench, bins, planters
     ix, iy = BX1 + 0.05, -17.5                       # the ice freezer, against the mart's front
     box(WHITE, (ix, iy - 1.0, WALK), (ix + 0.85, iy + 1.0, WALK + 1.9), col=True); box('g_p_blue', (ix + 0.85, iy - 0.95, WALK + 1.35), (ix + 0.865, iy + 0.95, WALK + 1.85))
@@ -1610,6 +1615,7 @@ if __name__ == '__main__':
 
     tris = sum(len(v) // 3 for v in G.values())
     write_mesh(os.path.join(PKG, 'gasstation.mesh'))
+    paint_write(os.path.join(PKG, 'forecourt.paint'), 5723, 'Service station asphalt and entrance. Generated by tools/gasstation/make_gasstation.py.')
     with open(os.path.join(PKG, 'station.doors'), 'w') as f:
         f.write('# the service station\'s doors (tools/gasstation/make_gasstation.py put_door; the format: src/engine/vk_engine/doors.cpp)\n')
         for t in DOORS: f.write(t + '\n')
