@@ -2,7 +2,7 @@
 
 ![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
 
-**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/Vibe/video/?play=1) · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=collision2) · [Download for Windows](https://vibethegame.com/#play)
+**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/Vibe/video/?play=1) · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=brunafalls) · [Download for Windows](https://vibethegame.com/#play)
 
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
 Everything in this game is done via AI. 3D renderer, meshes, sounds, animations, level design. There is no asset manager, level editor or any other UI. What we have is an environment that works well with AI.
@@ -21,7 +21,7 @@ Important: This engine was written by AI for humans. No code was (and never wll 
 
 ## Gameplay demos
 
-**[Open the hover gallery](https://holoduke.github.io/Vibe/video/?v=collision2)** · Hover over a clip on desktop to preview it. Click or tap to watch with sound.
+**[Open the hover gallery](https://holoduke.github.io/Vibe/video/?v=brunafalls)** · Hover over a clip on desktop to preview it. Click or tap to watch with sound.
 
 The previews below loop on GitHub. Choose one to open the full clip.
 
@@ -99,13 +99,13 @@ The previews below loop on GitHub. Choose one to open the full clip.
       </a> · 0:11
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=cascade&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=cascade&amp;play=1&amp;v=brunafalls">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cascade.jpg">
-          <img src="docs/video/cascade.webp" alt="Follow the river between forested hills, past the waterfall and toward the arch bridge." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cascade.jpg?v=brunafalls">
+          <img src="docs/video/cascade.webp?v=brunafalls" alt="Rise above the waterfall and its foaming pool as the river valley and Mount Bruna come into view." width="544">
         </picture><br>
         <strong>Over the falls</strong>
-      </a> · 0:12
+      </a> · 0:08
     </td>
   </tr>
 </table>
