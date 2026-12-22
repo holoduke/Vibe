@@ -1,0 +1,6 @@
+place billboard_tide
+  shape rect 2018 4889 2028 4891
+  at 2023 34.68 4890
+  clear trees 5
+  clear rocks 1.5
+  clear props 1.5

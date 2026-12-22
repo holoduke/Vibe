@@ -2,6 +2,18 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Roadside billboards
+
+[The Blender generator](../../tools/roadside_cafes/make_billboards.py) builds three independent place packages. [Poppy](../../assets/places/billboard_poppy/place.pkg) is by the western coast road, [Pine & Ember](../../assets/places/billboard_ember/place.pkg) is on the power station approach and [Tide Club](../../assets/places/billboard_tide/place.pkg) is south of the café on the south highway. Each side uses a different illustration from the existing [café sheet](../../assets/places/roadside.jpg), texture slot 54. The reverse side rotates through a half turn to keep its lettering readable. The lettering and artwork stay on the main model at both levels. The close stream adds lamp housings, brackets, collars and fasteners. At night, four spotlights on each face aim down at the artwork and fade out between 85 and 120 metres.
+
+Each board has a single support with a buried concrete footing, a steel column, crossbeam and panel. The collision file is independent of model streaming. The ground keeps its existing grade. Recheck the post centres with `vibe_roadbake --at` after moving a site. Generate with Blender and run `vibe_roadbake` after changes to the place files. The [package tests](../../tests/test_package_levels.cpp) check the six different prints, their outward normals and the support boxes.
+
+## Fuel station markings
+
+The coast [station generator](../../tools/gasstation/make_gasstation.py) writes [forecourt.paint](../../assets/places/service_station/forecourt.paint) alongside the model. Parking lines, arrows, coloured bays, symbols and the stop bars share the asphalt height. Both edge lines sample the same curved ramp as the model. The projected paint follows the surface without adding triangles to the model. Wheel stops, gratings, filler caps and kerbs remain solid. After a geometry change regenerate the distant model with `vibe_placepack assets/places/service_station --far 600`.
+
+[Bruna Fuel](../../tools/gasstation/make_bruna_fuel.py) draws its central hatching once for both lanes. The [paint tests](../../tests/test_paint_places.cpp) cover both manifests, duplicate stripes and the coast station's near and far models.
+
 ## Lake Bruna picnic groves
 
 From Lake Bruna in Location, follow the shore about 80 m east to the first roofed shelter. Six [plots](../../assets/places/bruna_picnic/place.pkg) reuse three designs. The roofs, pergolas and open decks face the water. Each has a separate [clearing](../../assets/places/bruna_picnic/groves.places) so the gaps between them stay wooded. The [tree sampler](../../src/engine/bruna_trees.h) favours live trees on dry banks from 1.4 to 17 m above lake level while retaining slope, road and lava exclusions.

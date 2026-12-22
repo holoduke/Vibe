@@ -5,7 +5,10 @@
 
 #include "engine/paint.h"
 
+#include <cmath>
+#include <cstdio>
 #include <filesystem>
+#include <set>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -44,6 +47,72 @@ TEST_CASE("paint: every place package's paint file parses whole and bakes", "[pa
         }
     }
     CHECK(files >= 6);      // (the tow yard, the airfield, the hospital, the power station, the castle car park, the shopping centre)
+}
+
+TEST_CASE("Fuel station markings use surface paint at every model level", "[paint]") {
+    const std::string dir = "assets/places/service_station/";
+    for (const std::string& path : {dir+"forecourt.paint", std::string("assets/places/bruna_fuel/stop.paint")}) {
+        INFO(path);
+        std::ifstream manifest(std::filesystem::path(path).parent_path() / "place.pkg");
+        std::string line;
+        bool declared = false;
+        while (std::getline(manifest,line))
+            declared |= line == "paint " + std::filesystem::path(path).filename().string();
+        REQUIRE(declared);
+        std::ifstream f(path);
+        REQUIRE(f.good());
+        std::stringstream src;
+        std::set<std::string> markings;
+        while (std::getline(f,line)) {
+            if (line.rfind("line ",0)==0) REQUIRE(markings.insert(line).second);
+            src << line << '\n';
+        }
+        paint::File file;
+        std::string error;
+        if (!paint::parse(src.str(),file,&error)) FAIL(error);
+        if (path.find("bruna_fuel")!=std::string::npos) {
+            CHECK(markings.size()==10);
+            continue;
+        }
+        int arrows=0, stop=0, chairs=0, chargers=0, edges=0;
+        for (const auto& item:file.items) {
+            arrows += item.kind==paint::Kind::kArrow;
+            stop += item.kind==paint::Kind::kText && item.text=="STOP";
+            chairs += item.kind==paint::Kind::kSymbol && item.sub==int(paint::Symbol::kWheelchair);
+            chargers += item.kind==paint::Kind::kSymbol && item.sub==int(paint::Symbol::kEv);
+            if (item.kind==paint::Kind::kPolyline) {
+                ++edges;
+                REQUIRE(item.pts.size()>=3);
+                CHECK(std::abs(item.pts.front().y-item.pts.back().y)>.7f);
+            }
+            for (auto p:item.pts) if (p.x<=26.f) CHECK(std::abs(p.y-.06f)<.001f);
+        }
+        CHECK(arrows==3);
+        CHECK(stop==1);
+        CHECK(chairs==1);
+        CHECK(chargers==2);
+        CHECK(edges==2);
+    }
+    for (const char* model:{"gasstation.mesh","gasstation.2.mesh","service_station_far.mesh"}) {
+        INFO(model);
+        std::ifstream mesh(dir+model);
+        if (std::string(model)=="gasstation.2.mesh" && !mesh.good()) continue;      // (the second part exists only while the model is over 40 MB)
+        REQUIRE(mesh.good());
+        std::string line;
+        bool bayColour = false;
+        while (std::getline(mesh,line)) {
+            if (line.rfind("mesh ",0)==0) {
+                REQUIRE(line.find("g_line ")==std::string::npos);
+                bayColour = line.find("g_p_blue ")!=std::string::npos || line.find("g_p_green ")!=std::string::npos;
+            } else if (bayColour) {
+                // These materials remain on equipment, never on a raised bay.
+                float x,y,z;
+                if (std::sscanf(line.c_str(),"%f %f %f",&x,&y,&z)==3 &&
+                    x>=-3.81f && x<=1.11f && z>=17.49f && z<=27.71f)
+                    REQUIRE(std::abs(y-.09f)>.001f);
+            }
+        }
+    }
 }
 
 // THE SHOPPING CENTRE (2026-12-11, agent "mall5"; tools/mall/make_mall.py writes mall.paint with the model): its markings

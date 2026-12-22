@@ -1,0 +1,6 @@
+place billboard_poppy
+  shape rect -1834 264 -1824 266
+  at -1829 53.33 265
+  clear trees 5
+  clear rocks 1.5
+  clear props 1.5
