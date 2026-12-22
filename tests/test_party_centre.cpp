@@ -14,7 +14,7 @@ static party::Rig rig() {
 
 TEST_CASE("the party centre's rig is all there", "[party]") {
     const auto r = rig();
-    REQUIRE(r.lanes.size() == 12); REQUIRE(r.cast.size() > 180); REQUIRE(r.cast.size() <= 232);
+    REQUIRE(r.lanes.size() == 12); REQUIRE(r.cast.size() > 180); REQUIRE(r.cast.size() <= 264);
     REQUIRE(r.heads.size() >= 6); REQUIRE(r.ball.w > 0.3f); REQUIRE(r.speakers.size() >= 4); REQUIRE(r.fires.size() == 3);
     int club = 0, top = 0, hall = 0;
     for (const auto& c : r.cast) { club += c.zone == party::Zone::Club; top += c.zone == party::Zone::Top; hall += c.zone == party::Zone::Hall; }
@@ -69,4 +69,25 @@ TEST_CASE("a lane's clock, its machine and the throw go together", "[party]") {
     for (float t = -3.3f; t < 1.2f; t += 0.02f) REQUIRE(glm::distance(party::swing(t).hand, party::swing(t + 0.02f).hand) < 0.11f);      // ... and never a jump
     const party::Shot sh{ 0.1f, -0.04f, 7.5f };
     REQUIRE(party::ball_x(sh, 0.3f, 0.0f) == Catch::Approx(0.3f)); REQUIRE(party::ball_x(sh, 0.3f, 1.0f) == Catch::Approx(0.1f));
+}
+
+TEST_CASE("who works the bar goes his round without a jump", "[party]") {
+    bool did[6] = {};
+    party::Barman was = party::barman_at(0.0);
+    for (double t = 0.0; t < 70.0; t += 1.0 / 60.0) {
+        const party::Barman b = party::barman_at(t);
+        did[int(b.doing)] = true;
+        REQUIRE(std::abs(b.along) <= party::kBarHalf + 1e-4f);
+        REQUIRE(std::abs(b.along - was.along) < 0.04f);
+        REQUIRE(std::abs(std::remainder(b.turn - was.turn, 6.2831853f)) < 0.12f);
+        if (b.doing == party::Bar::Shake || b.doing == party::Bar::Draw || b.doing == party::Bar::Serve) REQUIRE(std::cos(b.turn) > 0.99f);      // (at the counter: his face to the guests)
+        was = b;
+    }
+    for (bool d : did) REQUIRE(d);
+    const auto r = rig(); int bar = 0, sat = 0, fresh = 0;
+    for (const auto& c : r.cast) {
+        bar += c.role == party::Role::Shake && c.zone == party::Zone::Club; fresh += c.role == party::Role::Fresh;
+        sat += c.role == party::Role::Dine && c.zone == party::Zone::Club && std::abs(c.at.x + 6.28f) < 0.2f;
+    }
+    REQUIRE(bar == 5); REQUIRE(sat >= 9); REQUIRE(fresh == 4);
 }

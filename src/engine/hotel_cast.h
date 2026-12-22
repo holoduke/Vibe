@@ -12,7 +12,7 @@ constexpr int first = npc::kMaxViews + 160;
 constexpr int lounge = first + 4;
 constexpr int lobby = lounge + 16;
 constexpr int party = lobby + 12;      // (the party centre's people: places/party_centre.cpp, a place of the rig each)
-constexpr int partySize = 232;
+constexpr int partySize = 264;
 constexpr int limit = party + partySize;
 constexpr bool member(int i) { return i >= first && i < limit; }
 constexpr bool guard(int i) { return i == first || i == first+1; }

@@ -28,7 +28,7 @@ navmesh afterglow.navtiles
 roomlights 70 95 from building
 
 # MATERIALS. Its own pictures: 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 the two wall paintings,
-# 78 the cells (posters, arcade screens, food) - tools/party/make_party_tex.py. A name bare: indoors, as bright by day.
+# 79 the wall pictures (gallery: eight upright, two wide), 78 the cells (posters, arcade screens, food) - tools/party/make_party_tex.py. A name bare: indoors, as bright by day.
 # `s.` / `p.`: outside - lit at night.
 material asph        38 0.80 0.81 0.84 tile 3.0
 material paver       41 0.96 0.93 0.88 tile 1.8
@@ -85,6 +85,9 @@ material win_far     -1 0.050 0.060 0.080 night window 2.3 1.55 0.85
 material terrazzo    27 1.12 1.06 0.98 tile 2.0 own 0.02 0.018 0.015
 material marble      67 1.00 0.98 0.94 tile 2.2
 material tile        75 1.00 1.00 1.00 tile 1.6
+material tile_w      67 1.04 1.04 1.02 tile 1.2
+material tile_g      75 0.70 0.86 0.92 tile 1.4
+material mirror      -8 0.93 0.94 0.95
 material carpet      74 0.95 0.95 0.95 tile 2.6 own 0.006 0.006 0.012
 material rug         29 0.52 0.22 0.12 tile 0.5
 material lane        73 0.96 0.94 0.90 tile 0.53 own 0.02 0.015 0.009
@@ -133,6 +136,7 @@ material led_g       -1 0.1 1.0 0.3 glow 0.3 3.0 0.7 day
 # pictures
 material mural_lit   77 1.45 1.45 1.45 glow 0.0 0.0 0.0 day
 material club_art    77 0.85 0.85 0.90 glow 0.0 0.0 0.0 day
+material gallery     79 0.62 0.62 0.62 glow 0.0 0.0 0.0 day
 material cells       78 1.00 1.00 1.00
 material cells_lit   78 1.80 1.80 1.80 glow 0.0 0.0 0.0 day
 material s.cells_lit 78 1.80 1.80 1.80 glow 0.0 0.0 0.0

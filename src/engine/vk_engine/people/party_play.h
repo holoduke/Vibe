@@ -9,7 +9,7 @@
 
 namespace vibe::partyplay {
 // View::style of a member of the centre's cast (after the lounge's, engine/solstice.h; posed as Stand)
-enum Style : uint8_t { kThrow = 90, kThrowGood, kThrowBad, kWatch, kCheer, kArcade, kPool, kCue, kShake, kTap, kDance, kSway, kDj, kFold, kClasp, kStop, kWave, kLast = kWave };
+enum Style : uint8_t { kThrow = 90, kThrowGood, kThrowBad, kWatch, kCheer, kArcade, kPool, kCue, kShake, kTap, kDance, kSway, kDj, kFold, kClasp, kStop, kWave, kServe, kShelf, kWash, kLast = kWash };
 inline bool at_it(const npc::View& v) {
     return v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.style >= kThrow && v.style <= kLast && v.pose == npc::Pose::Stand &&
            v.act == npc::Act::None && npc::mood_of(v.mood) == npc::Mood::Calm;
@@ -31,6 +31,8 @@ inline Clip clip(const npc::View& v, double beats) {
     case kCue: return { "kimodo_party_bowl_watch" };
     case kShake: return { "kimodo_party_bar_shake", -1.0f, -1.0f, 0 };
     case kTap: return { "kimodo_party_bar_tap", -1.0f, -1.0f, 0 };
+    case kServe: return { "kimodo_party_bar_tap", -1.0f, -1.0f, 0 };
+    case kShelf: case kWash: return { "kimodo_party_arcade_play", -1.0f, -1.0f, 0 };
     case kDance: { const auto d = party::dance(v.id, beats); return { party::kDances[d.clip].clip, -1.0f, d.share }; }
     case kSway: return { "kimodo_party_club_sway", -1.0f, float(beats / 8.0 + double(party::hash01(v.id, 71u)) - std::floor(beats / 8.0 + double(party::hash01(v.id, 71u)))) };
     case kDj: return { long(beats / 64.0) % 2 ? "kimodo_party_dj_mix_b" : "kimodo_party_dj_mix_a", -1.0f, -1.0f, 0 };
@@ -54,6 +56,32 @@ inline Hand bowler(float act_t) {
     h.palm = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.10f), glm::vec3(0.0f, 0.12f, -1.0f), down));
     h.ball = h.grip + h.palm * (party::kBallR + 0.012f);
     return h;
+}
+// ---- behind the bar (model space, his front -z; the counter's top is 1.08 over his feet, its near edge 0.35 before him): the shaker between
+// two hands; a glass under the tap, the right hand on its lever; the glass carried out and set down
+struct BarNow { glm::vec3 grip[2]{}, fingers[2]{ glm::vec3(0.0f, 0.2f, -1.0f), glm::vec3(0.0f, 0.2f, -1.0f) }, palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) }; uint8_t hands = 0; int thing = 0; glm::mat4 M{ 1.0f }; };      // thing: 1 the shaker, 2 a glass
+inline BarNow bar(uint8_t style, float t) {
+    BarNow b;
+    if (style == kShake) {
+        const float on = party::ease(0.5f, 1.1f, t) * (1.0f - party::ease(5.9f, 6.5f, t)), w = 6.2831853f * 3.1f * t;
+        const glm::vec3 c = glm::mix(glm::vec3(0.04f, 1.22f, -0.36f), glm::vec3(0.13f, 1.40f, -0.31f), on) + on * glm::vec3(0.02f * std::sin(w), 0.035f * std::sin(w + 0.6f), 0.065f * std::sin(w));
+        const glm::vec3 up = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.25f, 0.45f + 0.12f * std::sin(w), -0.86f), on));
+        const glm::vec3 x = glm::normalize(glm::cross(up, glm::vec3(0.0f, 0.0f, 1.0f))), z = glm::cross(x, up);
+        b.M = glm::mat4(glm::vec4(x, 0.0f), glm::vec4(up, 0.0f), glm::vec4(z, 0.0f), glm::vec4(c - up * 0.12f, 1.0f));
+        b.hands = 3; b.thing = 1; b.grip[0] = c - up * 0.06f + glm::vec3(-0.045f, 0.0f, 0.0f); b.grip[1] = c + up * 0.07f + glm::vec3(0.045f, 0.0f, 0.0f);
+    } else if (style == kTap) {
+        const float pull = party::ease(0.9f, 1.4f, t) * (1.0f - party::ease(5.4f, 5.9f, t));
+        const glm::vec3 g(-0.07f, 1.13f, -0.47f + 0.05f * pull);
+        b.hands = 3; b.thing = 2; b.M = glm::translate(glm::mat4(1.0f), g - glm::vec3(0.0f, 0.075f, 0.0f)); b.grip[0] = g + glm::vec3(-0.045f, 0.0f, 0.01f);
+        b.grip[1] = glm::vec3(0.07f, 1.52f - 0.03f * pull, -0.51f + 0.10f * pull); b.palm[1] = glm::vec3(-0.6f, -0.2f, -0.7f); b.fingers[1] = glm::vec3(-0.6f, 0.3f, -0.5f);
+    } else if (style == kServe) {      // (out over the counter, down, let go, the hand back)
+        const float out = party::ease(0.1f, 0.9f, t), back = party::ease(1.5f, 2.2f, t);
+        const glm::vec3 g = glm::mix(glm::vec3(0.16f, 1.20f, -0.30f), glm::vec3(0.10f, 1.155f, -0.62f), out);
+        b.thing = 2; b.M = glm::translate(glm::mat4(1.0f), g - glm::vec3(0.0f, 0.075f, 0.0f)); b.hands = back < 0.95f ? 2 : 0; b.grip[1] = glm::mix(g + glm::vec3(0.045f, 0.0f, 0.01f), glm::vec3(0.24f, 1.05f, -0.22f), back);
+    } else {                           // carried: at the chest
+        const glm::vec3 g(0.16f, 1.20f, -0.30f); b.hands = 2; b.thing = 2; b.M = glm::translate(glm::mat4(1.0f), g - glm::vec3(0.0f, 0.075f, 0.0f)); b.grip[1] = g + glm::vec3(0.045f, 0.0f, 0.01f);
+    }
+    return b;
 }
 // ---- the cue (model space): a shot over the table's edge, or upright beside who waits
 struct CueNow { glm::mat4 M{ 1.0f }; glm::vec3 hand[2]{}; uint8_t hands = 0; };

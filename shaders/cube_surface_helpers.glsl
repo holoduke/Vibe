@@ -583,6 +583,7 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
         case 76: return vec2(0.72, 0.0);   // buttoned velvet
         case 77: return vec2(0.78, 0.0);   // the wall paintings
         case 78: return vec2(0.30, 0.0);   // posters, arcade screens, food
+        case 79: return vec2(0.55, 0.0);   // its framed pictures
         case 71: return vec2(0.92, 0.0);   // the rug, the painting
         default: return vec2(0.78, 0.0);   // rock / stone clutter etc.
     }

@@ -20,6 +20,7 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/vk_engine/state/people.h"
+#include "engine/vk_engine/state/party.h"
 
 #include "engine/log.h"
 #include "engine/vk_pipelines.h"
@@ -37,6 +38,8 @@ namespace vibe {
 
 namespace {
 const float kRange = 40.0f;         // metres from the camera
+constexpr int kRtBodiesOut = 10;    // how many of the nearest; in a crowd under many lamps all there is room for (2026-12-22, the owner: "people in
+                                    // the club not casting shadows" - ten of forty dancers did)
 }
 
 std::vector<RtBodyKind>& rt_body_kinds() {
@@ -243,7 +246,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     body_rt_list_.clear();
     if (!body_rt_pipeline_ || !game_.player_body) return;
     struct Cand { float d2; glm::mat4 model, prev; int palette; uint32_t person; uint8_t dress, build, outfit; bool own = false; };
-    Cand cand[1 + net::kMaxPlayers + 8 + 32];
+    Cand cand[1 + net::kMaxPlayers + 8 + 72];
     int nc = 0;
     const glm::vec3 eye = current_frame_view_.eye_pos;
     // (2026-12-09, "peoplelit": somebody of the NPC world is DRAWN at model x scale(width, height, width) of their look -
@@ -285,7 +288,8 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     }
     if (nc == 0) return;
     std::sort(cand, cand + nc, [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
-    const uint32_t n = uint32_t(std::min(nc, int(kRtBodies)));
+    const bool crowd = party_crowd();
+    const uint32_t n = uint32_t(std::min(nc, crowd ? int(kRtBodies) : kRtBodiesOut));
     const uint32_t slot = frame_number_ % kFrameOverlap;
     static const float kInset = std::getenv("VIBE_BODY_RT_INSET") ? float(std::atof(std::getenv("VIBE_BODY_RT_INSET"))) : 0.012f;
 
@@ -357,7 +361,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         //  reflection ray. Every copy was the soldier atlas' olive mean: he met a green figure in his bathroom mirror.
         //  Everybody else's copy keeps that colour.)
         body_rt_list_.push_back({ cand[k].model, cand[k].prev, body_rt_[slot][k].addr });
-        if (cand[k].own) body_rt_list_.back().color = glm::vec3(0.34f, 0.29f, 0.26f);
+        if (cand[k].own || crowd) body_rt_list_.back().color = glm::vec3(0.34f, 0.29f, 0.26f);
     }
     g_rt.cmd_build_as(cmd, n, bgi, ranges);
     compute_mark(cmd, kComputeBodies);
