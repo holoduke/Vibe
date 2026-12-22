@@ -1,7 +1,7 @@
 # blender -b -t 4 --python-exit-code 1 --python tools/harbor/make_speedboat.py
 # THE SPEEDBOAT (2026-12-22): a 6.9 m open runabout with twin outboards -> assets/boats/speedboat.mesh.
 # Blender: X right, Y AHEAD, Z up, the origin on the waterline (engine/speedboat.h: x right, y up, -z ahead).
-# Zones (engine/vk_engine/vehicles/speedboat.cpp): hull (still), motor (turns about kPivot), wheel (about kWheel's axis),
+# Zones (engine/vk_engine/vehicles/speedboat.cpp): hull, motorL/R (each turns at its mount), propL/R (on their shafts), wheel,
 # lever (the throttle), d40_fine (small parts, drawn within 40 m).
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
@@ -257,7 +257,7 @@ with zone('lever'):
 with zone('hull'):
     cbox('trim', (.66, -.04, .62), (.80, .17, .735), .02)          # the lever's box
 # ---- the outboards: a loft of rounded rectangles for the cowl, the leg, the cavitation plate, the propeller
-with zone('motor'):
+def outboard(side, x):
     def rrect(w, l, z, y, n=28, p=3.2):
         o = []
         for i in range(n):
@@ -279,26 +279,48 @@ with zone('motor'):
                 for i in range(n):
                     a, b = r[i], r[(i + 1) % n]
                     tri(g, c, a, b) if up > 0 else tri(g, c, b, a)
-    for x in (-.31, .31):
-        Y = -3.80
+    Y = -3.80
+    with zone('mount'):
+        # Fixed transom clamp and loom. The pin under each cowl is its own steering axis.
+        cbox('trim', (x - .12, Y + .20, .02), (x + .12, Y + .36, .50), .03)
+        tube('steel', (x, -3.60, .12), (x, -3.60, .52), .052, seg=16)
+        pipe('rubber', curve([(x, -3.60, .46), (x*.8, Y + .46, .60), (x*.5, Y + .60, .60), (x*.4, Y + .80, .50)], 6), .024, 10)
+    with zone('motor' + side):
         loft('cowl', [rrect(.17, .27, .52, Y), rrect(.205, .33, .56, Y), rrect(.212, .345, .72, Y - .01), rrect(.208, .335, .90, Y - .02), rrect(.19, .30, 1.04, Y - .03), rrect(.15, .24, 1.12, Y - .035), rrect(.08, .14, 1.155, Y - .04)], x)
         loft('accent', [rrect(.2135, .3465, .70, Y - .009), rrect(.2140, .3470, .735, Y - .01), rrect(.2132, .3455, .77, Y - .012)], x, False, False)
         for s in (-1, 1):
             for k in range(5): cbox('trim', (x + s*.20 - .012, Y - .27 + .03*k, .86 + .012*k), (x + s*.20 + .012, Y - .252 + .03*k, .985), .003)
-        loft('leg', [rrect(.045, .13, -.42, Y - .02, p=2.2), rrect(.055, .16, -.20, Y, p=2.2), rrect(.08, .17, .10, Y + .02, p=2.4), rrect(.14, .23, .40, Y, p=2.8), rrect(.17, .27, .53, Y)], x)
+        loft('leg', [rrect(.036, .13, -.49, Y - .02, p=2.2), rrect(.055, .16, -.20, Y, p=2.2), rrect(.08, .17, .10, Y + .02, p=2.4), rrect(.14, .23, .40, Y, p=2.8), rrect(.17, .27, .53, Y)], x)
         cbox('leg', (x - .13, Y - .30, -.235), (x + .13, Y + .10, -.222), .004)
-        cbox('trim', (x - .12, Y + .20, .02), (x + .12, Y + .36, .50), .03)
+        # Rear intake with raised louvres makes the steering visible from the chase view.
+        for i in range(4):
+            cbox('trim', (x - .116, Y - .360 + .002*i, .81 + .024*i),
+                         (x + .116, Y - .321, .823 + .024*i), .004)
         g = Vector((x, Y + .05, -.50))                      # the gear case and the skeg
         rr = [(.0, .20), (.03, .19), (.055, .12), (.062, .02), (.058, -.12), (.045, -.22)]
         for (r0, y0), (r1, y1) in zip(rr, rr[1:]): tube('leg', g + Vector((0, y0, 0)), g + Vector((0, y1, 0)), max(r0, .001), r1, seg=18, caps=False)
         loft('leg', [rrect(.006, .06, -.74, Y - .07, p=2), rrect(.012, .12, -.55, Y - .01, p=2)], x)
-        h = g + Vector((0, -.22, 0)); tube('steel', h, h - Vector((0, .11, 0)), .045, .03, seg=16)
+    with zone('prop' + side):
+        # Mirrored pitch for counter-rotation. Both hubs lie at z=4.025 in game space.
+        h = Vector((x, -4.025, -.50))
+        def axial(y): return h + Vector((0, y, 0))
+        tube('steel', axial(.055), axial(-.055), .046, .038, seg=20)
+        tube('steel', axial(-.055), axial(-.073), .023, .017, seg=6)
+        hand = 1 if x > 0 else -1
         for b in range(3):
-            for k in range(6):
-                a0, a1 = TAU*b/3 + .15*k, TAU*b/3 + .15*(k + 1)
-                def bl(a, r, yy): return h + Vector((math.cos(a)*r, yy, math.sin(a)*r))
-                r0 = .165*math.sin(math.pi*(k + .35)/7.0)**.5; r1 = .165*math.sin(math.pi*(k + 1.35)/7.0)**.5
-                quad2('steel', bl(a0, .04, -.015 - .013*k), bl(a0, r0, -.004 - .018*k), bl(a1, r1, -.004 - .018*(k + 1)), bl(a1, .04, -.015 - .013*(k + 1)))
-        pipe('rubber', curve([(x, Y + .30, .46), (x*.8, Y + .46, .60), (x*.5, Y + .60, .60), (x*.4, Y + .80, .50)], 6), .024, 10)
+            def blade(t, u):
+                r = .037 + .128*t
+                chord = (.041 + .037*t) * math.sqrt(max(.004, 1-t**4))
+                skew = .54*t*t + u*chord/r
+                a = TAU*b/3 + hand*skew
+                depth = .012 - .030*t - u*chord*(1.07 - .55*t) + .008*(1-u*u)
+                return h + Vector((math.cos(a)*r, depth, math.sin(a)*r))
+            for i in range(9):
+                for j in range(5):
+                    t, v = i/9, (i+1)/9
+                    u, w = j*.4-1, (j+1)*.4-1
+                    quad2('steel', blade(t,u), blade(v,u), blade(v,w), blade(t,w))
+outboard('L', -.31)
+outboard('R', .31)
 print(write_mesh(str(out/'speedboat.mesh')), 'triangles')
 for g in sorted(G): print('  %-22s %d' % (g, len(G[g])//3))

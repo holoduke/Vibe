@@ -530,6 +530,9 @@
         if (wt_sw_k > 1e-4 && t_water > 0.0) wt_sw_g = wt_sw_k * wt_swell((ro + rd * t_water).xz, tw_t).yz;
     }
 #endif /* ! VIBE_LITE */
+    // Both the depth grid and the ray search now have their final hit.
+    // Leave the opaque boat visible. In the split pass also clear its record.
+    if (t_water>0.0 && speedboat_dry(ro+rd*t_water,t_water)) RM_NO_SURFACE;
 #ifdef VIBE_HIT
     // VIBE_DEBUG_STREAM_EDGE=1 (water_wet bit 2048): for a ground pixel near the stream, WHICH RULE
     // left it dry, into z (the ground pass paints it): 1 beyond the wet reach + 1.5 m, 2 the ground

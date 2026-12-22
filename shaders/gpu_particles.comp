@@ -204,7 +204,7 @@ void main() {
         q.info     = vec4(life, kind, rnd(s), R.life.z);
         // Fire radiance is procedural. Keep the emitter velocity exact,
         // since colour jitter would turn into several m/s on a fast car.
-        q.color = (R.meta.z == uint(K_FLAME)) ? R.color
+        q.color = (R.meta.z == uint(K_FLAME) || R.meta.z == uint(K_BUBBLE)) ? R.color
                 : vec4(R.color.rgb * (0.92 + 0.16 * rnd(s)), R.color.a);
         parts[idx] = q;
         uint at = atomicAdd(cnt[1u + cur], 1u);
@@ -227,7 +227,15 @@ void main() {
         bool dies = age >= life;
         vec3 p = q.pos_size.xyz, v = q.vel_age.xyz;
         float r = q.pos_size.w;
-        if (!dies && (fl & 1) == 0 && dt > 0.0) {
+        if (kind == K_BUBBLE) {
+            // Water has its own drift and drag. Entrained air sheds the jet's
+            // speed, rises and bursts at the surface sampled at its shaft.
+            vec3 drift = vec3(q.color.x, 0.23 + 0.18*q.info.z, q.color.z);
+            float decay = exp(-4.2*dt);
+            p += drift*dt + (v-drift)*((1.0-decay)/4.2);
+            v = drift + (v-drift)*decay;
+            dies = dies || p.y + r >= q.info.w;
+        } else if (!dies && (fl & 1) == 0 && dt > 0.0) {
             // the air: the global wind, the wind field round the camera, turbulence
             vec3 air = P.wind.xyz * kWindK[kind];
             vec3 tracer = vec3(0.0); float tracer_w = 0.0;

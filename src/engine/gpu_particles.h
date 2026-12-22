@@ -24,6 +24,7 @@ enum Kind : uint32_t {
     Spray   = 5,    // water droplets: fall, die where they hit
     Flame   = 6,    // a tongue of fire: rises fast, shrinks, light
     TyreSmoke = 7,  // burnt rubber off a sliding tyre: dense, white-blue, rolls with the vortons, hangs 5 - 10 s (engine/car_smoke.h)
+    Bubble  = 8,    // entrained air in water, rises and bursts at the surface
 };
 
 // A burst of particles. The position is a box of half extents pos_jit round pos; the velocity a ball
@@ -42,9 +43,9 @@ struct Burst {
     float     size_jit = 0.3f;      // +- this fraction
     float     life = 2.0f;          // s
     float     life_jit = 0.3f;      // +- this fraction
-    glm::vec3 color{0.5f};          // albedo (flames use their own radiance)
+    glm::vec3 color{0.5f};          // albedo (Bubble uses the local current, Flame supplies its own radiance)
     float     opacity = 1.0f;       // smoke: how dense; sparks, flames: how bright
-    float     floor_y = -1.0e9f;    // the ground under the emitter (world y): a floor where no better is known
+    float     floor_y = -1.0e9f;    // ground under the emitter in world y, or the water surface for Bubble
     bool      hot = false;          // smoke from a fire: more lift, embers glowing early on
     glm::vec3 flame_emitter{0.0f};  // source velocity at release, for orienting a flame in its source's frame
     bool      apart = false;        // tyre smoke that is never the smoke volume's (another car's): drawn inside the volume too

@@ -32,7 +32,6 @@
 namespace vibe {
 namespace {
 using namespace speedboat;
-constexpr float kDrawn = 1100.0f;
 struct Paint { glm::vec3 hull, accent, cowl; };
 const Paint kPaint[kCount] = { { { 0.030f, 0.085f, 0.20f }, { 0.72f, 0.13f, 0.045f }, { 0.045f, 0.050f, 0.058f } },
                                { { 0.52f, 0.045f, 0.030f }, { 0.90f, 0.88f, 0.82f }, { 0.80f, 0.80f, 0.78f } },
@@ -69,7 +68,7 @@ const Test& test() {
 } // namespace
 
 bool VulkanEngine::boat_driving() const { return speedboats_ && speedboats_->at >= 0; }
-bool VulkanEngine::boat_cockpit() const { return boat_driving() && speedboats_->cam == 1; }
+bool VulkanEngine::boat_cockpit() const { return boat_driving() && (speedboats_->cam == 1 || speedboats_->cam == 5); }
 float VulkanEngine::boat_fov_extra() const { return boat_driving() ? speedboats_->fov : 0.0f; }
 
 // The model, once somebody comes near the harbour: read on another thread, then one record a part and boat.
@@ -91,7 +90,9 @@ void VulkanEngine::boat_load() {
             if (k.glow != glm::vec3(0.0f)) { m.emissive = k.glow; m.full_emissive = true; m.lit_by_day = true; }
         }
         m.fallback = m.tint;
-        if (set == "d40_fine") m.show_m = 40.0f;
+        const bool prop = set=="propL" || set=="propR";
+        const bool motor = set=="motorL" || set=="motorR";
+        if (set == "d40_fine" || prop) m.show_m = 40.0f;
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
         std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
@@ -100,7 +101,9 @@ void VulkanEngine::boat_load() {
         S.model.push_back(one[0]);
         for (int i = 0; i < kCount; ++i) {
             SpeedboatState::Part p; p.g = one[0]; p.lmin = m.bmin; p.lmax = m.bmax;
-            p.rig = set == "motor" ? SpeedboatState::Part::Motor : set == "wheel" ? SpeedboatState::Part::Wheel : set == "lever" ? SpeedboatState::Part::Lever
+            p.side = (set=="motorR" || set=="propR") ? 1 : 0;
+            p.rig = motor ? SpeedboatState::Part::Motor : prop ? SpeedboatState::Part::Prop
+                  : set == "wheel" ? SpeedboatState::Part::Wheel : set == "lever" ? SpeedboatState::Part::Lever
                   : set == "fender" ? SpeedboatState::Part::Fender : SpeedboatState::Part::Hull;
             const glm::vec3* c = mat == "paint" ? &kPaint[i].hull : mat == "accent" ? &kPaint[i].accent : mat == "cowl" ? &kPaint[i].cowl : nullptr;
             if (c) p.g.tint = p.g.fallback = *c;
@@ -175,9 +178,9 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         for (int i = 0; i < kCount; ++i) {
             auto& b = speedboats_->boats[i].b;
             b.berth = kPlace + glm::vec3(kBerth[i].x, 0.0f, kBerth[i].z); b.berth_yaw = kBerth[i].yaw;
-            // VIBE_TEST_BOAT camera 2 starts in the clear channel for a
-            // wake measurement. Standard cameras start at the pontoon.
-            if (test().frame>=0 && test().cam==2 && test().boat==i) {
+            // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom), 5 (helm looking aft), 6 (cockpit overhead)
+            // start in the clear channel. Standard cameras start at the pontoon.
+            if (test().frame>=0 && test().cam>=2 && test().boat==i) {
                 b.berth=glm::vec3(2350.f,0.f,4460.f);
                 b.berth_yaw=1.57079633f;
             }
@@ -246,6 +249,8 @@ void VulkanEngine::boat_physics(float dt) {
             const glm::vec3 at = glm::mix(p + o.net_v * dt, want, k);
             const glm::quat q = glm::normalize(glm::slerp(glm::quat_cast(o.b.body), o.net_q, k));
             o.b.previous = o.b.body; o.b.body = glm::mat4_cast(q); o.b.body[3] = glm::vec4(at, 1.0f); o.b.v = o.net_v;
+            o.b.sample_props([&](float x,float z) { return Sea{water_surface_live(x,z),water_flow_at(x,z),car_ground(x,z)}; }, (o.b.tick&1)==0);
+            o.b.tick=(o.b.tick+1)%120;
             physics_->set_body_pose_h(o.b.handle, at, q, true); physics_->set_body_motion_h(o.b.handle, o.net_v, glm::vec3(0.0f));
             continue;
         }
@@ -267,30 +272,39 @@ void VulkanEngine::boat_after(float dt) {
         o.drawn_prev = o.drawn;
         if (!o.b.id && !o.manned) o.b.body[3].y = o.b.previous[3].y = rt_.water_level;      // (asleep: it rides the tide)
         o.drawn = between(o.b.previous, o.b.body, a);
-        if (glm::distance(glm::vec3(o.drawn[3]), glm::vec3(o.drawn_prev[3])) > 12.0f) o.drawn_prev = o.drawn;
+        const bool jumped = glm::distance(glm::vec3(o.drawn[3]), glm::vec3(o.drawn_prev[3])) > 12.0f;
+        if (jumped) o.drawn_prev = o.drawn;
         o.helm += (o.b.swing * 5.2f - o.helm) * std::min(1.0f, dt * 12.0f);
+        o.shaft = advance_shaft(o.shaft,o.b.shaft_rpm(),dt);
         const float d = glm::distance(glm::vec3(o.drawn[3]), ear);
         // ---- the parts: the outboards about their leg, the wheel about its column, the lever with the throttle
-        if (d < kDrawn) for (auto& p : o.parts) {
-            glm::mat4 L(1.0f);
-            if (p.rig == SpeedboatState::Part::Motor) L = glm::translate(glm::rotate(glm::translate(L, kPivot), o.b.swing, glm::vec3(0, 1, 0)), -kPivot);
-            if (p.rig == SpeedboatState::Part::Wheel) L = glm::translate(glm::rotate(glm::translate(L, kWheel), -o.helm, glm::vec3(0.0f, std::sin(kWheelTilt), std::cos(kWheelTilt))), -kWheel);
-            if (p.rig == SpeedboatState::Part::Lever) { const glm::vec3 c(0.735f, 0.72f, -0.06f); L = glm::translate(glm::rotate(glm::translate(L, c), -0.75f * o.b.push, glm::vec3(1, 0, 0)), -c); }
-            const glm::mat4 M = o.drawn * L;
-            p.g.xf_prev = o.drawn_prev * L; p.g.xf = M;
-            const glm::vec3 c = 0.5f * (p.lmin + p.lmax), h = 0.5f * (p.lmax - p.lmin), w(M * glm::vec4(c, 1.0f));
-            const glm::vec3 r = glm::abs(glm::vec3(M[0])) * h.x + glm::abs(glm::vec3(M[1])) * h.y + glm::abs(glm::vec3(M[2])) * h.z;
-            p.g.bmin = w - r; p.g.bmax = w + r;
+        if (d < kDrawn && !o.parts.empty()) {
+            const glm::mat4 motors[2]={motor_pose(0,o.b.swing),motor_pose(1,o.b.swing)};
+            for (auto& p : o.parts) {
+                glm::mat4 L(1.0f);
+                if (p.rig == SpeedboatState::Part::Motor) L = motors[p.side];
+                if (p.rig == SpeedboatState::Part::Prop) L = prop_pose(p.side,motors[p.side],o.shaft);
+                if (p.rig == SpeedboatState::Part::Wheel) L = glm::translate(glm::rotate(glm::translate(L, kWheel), -o.helm, glm::vec3(0.0f, std::sin(kWheelTilt), std::cos(kWheelTilt))), -kWheel);
+                if (p.rig == SpeedboatState::Part::Lever) { const glm::vec3 c(0.735f, 0.72f, -0.06f); L = glm::translate(glm::rotate(glm::translate(L, c), -0.75f * o.b.push, glm::vec3(1, 0, 0)), -c); }
+                const glm::mat4 M = o.drawn * L;
+                // Reuse the actual previous steering and blade angles for motion vectors.
+                p.g.xf_prev = p.drawn && !jumped ? p.g.xf : M;
+                p.g.xf = M; p.drawn = true;
+                const glm::vec3 c = 0.5f * (p.lmin + p.lmax), h = 0.5f * (p.lmax - p.lmin), w(M * glm::vec4(c, 1.0f));
+                const glm::vec3 r = glm::abs(glm::vec3(M[0])) * h.x + glm::abs(glm::vec3(M[1])) * h.y + glm::abs(glm::vec3(M[2])) * h.z;
+                p.g.bmin = w - r; p.g.bmax = w + r;
+            }
         }
         // ---- THE WATER IT THROWS: sheets off both chines, the tail behind the propellers, mist; a burst where the hull slams
         const float u = o.b.speed(), v = glm::length(o.b.v);
         const glm::vec3 fwd = o.b.ahead(), right(o.b.body[0]);
-        if (o.b.id && d < 380.0f && dt > 0.0f && v > 1.5f && gpup::on()) {
+        if (o.b.id && d < 380.0f && dt > 0.0f && (v > 1.5f || o.b.engaged()) && gpup::on()) {
             const float k = std::clamp(v / 25.0f, 0.0f, 1.0f), fine_k = d < 120.0f ? 1.0f : 0.4f, sea = o.b.sea[3].y;
-            auto burst = [&](gpup::Kind kind, uint32_t n, glm::vec3 at, glm::vec3 jit, glm::vec3 vel, float spread, float size, float life, float dense) {
+            auto burst = [&](gpup::Kind kind, uint32_t n, glm::vec3 at, glm::vec3 jit, glm::vec3 vel, float spread, float size, float life, float dense, float surface = -1.e9f) {
                 if (!n) return;
                 gpup::Burst b; b.kind = kind; b.count = n; b.pos = at; b.pos_jit = jit; b.vel = vel; b.vel_jit = spread; b.size = size; b.size_jit = 0.6f;
-                b.life = life; b.life_jit = 0.35f; b.color = glm::vec3(0.86f, 0.92f, 0.95f); b.opacity = dense; b.floor_y = sea - 0.05f; gpup::emit(b);
+                b.life = life; b.life_jit = 0.35f; b.color = glm::vec3(0.86f, 0.92f, 0.95f); b.opacity = dense;
+                b.floor_y = (surface < -1.e8f ? sea : surface) - 0.05f; gpup::emit(b);
             };
             const float wet = std::clamp(o.b.wet * 1.6f, 0.0f, 1.0f);
             const uint32_t n_side = gpup::take_rate(o.acc_side, fine_k * wet * 900.0f * k * k, dt), n_mist = gpup::take_rate(o.acc_mist, fine_k * wet * 46.0f * k * k, dt);
@@ -300,9 +314,36 @@ void VulkanEngine::boat_after(float dt) {
                 burst(gpup::Spray, uint32_t(float(n_side) * 0.5f * lean), at, glm::vec3(0.12f, 0.03f, 0.12f) + glm::abs(fwd) * 0.7f, fwd * u * 0.42f + right * s * (1.6f + 4.2f * k) + glm::vec3(0, 1.0f + 2.4f * k, 0), 0.9f + 1.1f * k, 0.022f, 1.2f, 1.0f);
                 burst(gpup::Smoke, uint32_t(float(n_mist) * 0.5f * lean), at + right * s * 0.5f, glm::vec3(0.3f, 0.05f, 0.3f), fwd * u * 0.30f + right * s * (1.2f + 2.6f * k) + glm::vec3(0, 0.6f + 0.6f * k, 0), 0.6f, 0.30f, 0.9f, 0.10f);
             }
-            glm::vec3 tail = o.b.point({ 0.0f, -0.05f, 3.75f }); tail.y = sea + 0.05f;
-            const float thrust = std::max(0.0f, std::abs(o.b.push)) * std::clamp(o.b.stern_wet * 1.6f, 0.0f, 1.0f);
-            burst(gpup::Spray, gpup::take_rate(o.acc_tail, fine_k * thrust * (120.0f + 620.0f * k), dt), tail, glm::vec3(0.45f, 0.04f, 0.45f), fwd * (u * 0.35f) + glm::vec3(0, 1.2f + 2.6f * k * thrust, 0), 0.9f + 0.6f * k, 0.026f, 1.3f, 1.0f);
+            for (int j=0;j<2;++j) {
+                const float drive=o.b.thrust(j), power=std::abs(drive);
+                if (power<.001f) continue;
+                const glm::vec3 axis=o.b.shaft_axis()*(drive<0.f ? -1.f : 1.f);
+                const float level=o.b.at_prop[j].y;
+                glm::vec3 at=o.b.prop_centre(j)+.22f*axis;
+                at.y=level+.045f;
+                const float speed=std::sqrt(power);
+                const glm::vec3 spray=glm::vec3(axis.x,0.f,axis.z)*(2.f+5.f*speed)
+                                    +glm::vec3(0,.65f+speed*(1.15f+k),0);
+                const uint32_t count=gpup::take_rate(o.acc_tail[j],fine_k*power*(190.f+210.f*k),dt);
+                burst(gpup::Spray,count,at,{.14f,.03f,.14f},spray,.65f+.6f*k,.022f,1.1f,.88f,level);
+                if (d<30.f) {
+                    // Air picked up by the blades leaves in the slipstream and
+                    // slows into the measured local current as the jet disperses.
+                    const auto flow=o.b.at_prop[j].current;
+                    gpup::Burst air;
+                    air.kind=gpup::Bubble;
+                    air.count=gpup::take_rate(o.acc_air[j],1300.f*speed,dt);
+                    air.pos=o.b.prop_centre(j)+.09f*axis;
+                    air.pos.y=std::min(air.pos.y,level-.115f);
+                    air.pos_jit={.09f,.09f,.09f};
+                    air.color={flow.x,0.f,flow.y};
+                    air.vel=air.color+axis*(10.f*speed);
+                    air.cone=.968f; air.speed_jit=.38f;
+                    air.size=.008f; air.size_jit=.70f;
+                    air.life=.72f; air.opacity=.82f; air.floor_y=level;
+                    gpup::emit(air);
+                }
+            }
             if (o.b.slam > 2.4f && d < 260.0f) {
                 const float h = std::clamp((o.b.slam - 2.0f) / 4.0f, 0.1f, 1.0f);
                 for (float s : { -1.0f, 1.0f }) {
@@ -317,6 +358,7 @@ void VulkanEngine::boat_after(float dt) {
             o.ring += v * dt;
             if (o.ring > 2.2f && d < 150.0f) {
                 o.ring = 0.0f;
+                const auto tail=.5f*(o.b.prop_centre(0)+o.b.prop_centre(1));
                 if (!speedboat::has_local_wake({tail.x,tail.z})) add_water_ripple(tail.x, tail.z, 0.020f + 0.045f * k);
             }
         }
@@ -346,7 +388,15 @@ void VulkanEngine::boat_after(float dt) {
     const glm::vec3 fwd = -glm::vec3(o.drawn[2]), c(o.drawn[3]);
     const float yaw = std::atan2(fwd.x, -fwd.z), v = glm::length(o.b.v);
     glm::vec3 eye; float y = 0.0f, p = 0.0f;
-    if (S.cam == 1) {
+    if (S.cam>=3 && S.cam<=6) {
+        const auto local=[&](glm::vec3 at){return glm::vec3(o.drawn*glm::vec4(at,1.f));};
+        // For the view aft from the helm lean inboard to clear the seat back.
+        constexpr glm::vec3 eyes[]={{.18f,-.58f,5.08f},{1.35f,1.95f,7.35f},{0,1.54f,.52f},{1.6f,4.7f,2.4f}};
+        constexpr glm::vec3 targets[]={{0,-.50f,4.02f},{0,.32f,4.02f},{0,0,1.88f},{0,0,.45f}};
+        eye=local(eyes[S.cam-3]);
+        const auto aim=glm::normalize(local(targets[S.cam-3])-eye);
+        y=std::atan2(aim.x,-aim.z); p=std::asin(aim.y);
+    } else if (S.cam == 1) {
         eye = glm::vec3(o.drawn * glm::vec4(kHelm + glm::vec3(0.0f, 0.70f, -0.06f), 1.0f));
         y = yaw + S.look_yaw; p = std::asin(glm::clamp(fwd.y, -1.0f, 1.0f)) * 0.55f - 0.06f + S.look_pitch;
     } else {
@@ -434,6 +484,7 @@ void VulkanEngine::boat_net_send(float dt) {
         const glm::vec3 f = o.b.ahead(), u(o.b.body[1]), p(o.b.body[3]);
         for (int k = 0; k < 3; ++k) { s.p[k] = p[k]; s.fwd[k] = f[k]; s.up[k] = u[k]; s.v[k] = o.b.v[k]; }
         s.throttle = o.b.rpm;
+        if (o.manned) s.flags |= o.b.drive_flags();
         net_->send_plane(s);
     }
 }
@@ -450,7 +501,8 @@ void VulkanEngine::boat_net_take(const net::PlaneState& s, uint32_t from) {
     o.owner = from; o.manned = piloted; o.heard = net_ ? net_->session_ms() * 0.001 : 0.0;
     o.net_p = glm::vec3(s.p[0], s.p[1], s.p[2]); o.net_v = glm::vec3(s.v[0], s.v[1], s.v[2]);
     o.net_q = glm::normalize(glm::quat_cast(glm::mat3(r, glm::cross(r, f), -f)));
-    o.b.rpm = s.throttle; o.b.push = s.throttle; o.b.wet = o.b.stern_wet = 0.8f; o.b.moored = false;
+    o.b.rpm = s.throttle; o.b.wet = 0.8f; o.b.moored = !piloted;
+    o.b.read_drive(s.flags);
     for (auto& w : o.b.sea) w.y = water_surface_live(o.net_p.x, o.net_p.z);
 }
 

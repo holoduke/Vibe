@@ -324,6 +324,10 @@ bool speedboat::has_local_wake(glm::vec2 stern) {
 // steps, so the scene block names the window the render picture will be in.
 void VulkanEngine::water_solver_fill(SceneUBO& d) {
     Solver& W = g_sw;
+    d.boat_hulls[0].w=0.f;
+    if (speedboats_ && globe::current().home && rt_.water_enabled)
+        for (const auto& boat:speedboats_->boats)
+            if (!boat.parts.empty()) speedboat::add_drawn_hull(d.boat_hulls,boat.drawn,glm::vec3(d.camera_pos));
     static const bool off = env_on("VIBE_NO_SOLVER"), no_parts = env_on("VIBE_NO_FOAM_PARTICLES");
     static const int fixed = std::getenv("VIBE_SW_STEPS") ? std::clamp(std::atoi(std::getenv("VIBE_SW_STEPS")), 0, 8) : -1;
     // (not from high up: flying fast at altitude the window jumped more than a quarter of its width
@@ -698,6 +702,23 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
             }
             if (samples) log::infof("[solver] boat %d wake, 5-16 m aft, %d wet samples, trough %.3f m, crest %.3f m, peak flow %.2f m/s",
                 i,samples,double(trough),double(crest),double(peak));
+            const glm::vec2 axis(b.shape.z,b.shape.w);
+            if (glm::length(axis)<.01f) continue;
+            const auto aft=glm::normalize(axis);
+            for (int j=0;j<2;++j) {
+                const auto prop=b.props[j];
+                if (std::abs(prop.z)<.001f) continue;
+                float sum=0.f;
+                int n=0;
+                for (float m:{.4f,.7f,1.f,1.3f,1.6f}) {
+                    const auto q=glm::vec2(b.hull)+glm::vec2(prop)+std::copysign(m,prop.z)*aft;
+                    float height;
+                    glm::vec2 flow;
+                    if (W.cpu.sample(q.x,q.y,height,flow)) { sum+=glm::dot(flow,aft); ++n; }
+                }
+                if (n) log::infof("[solver] boat %d prop %d drive %+.2f, mean axial flow %+.2f m/s (+aft, %d samples)",
+                    i,j,double(prop.z),double(sum)/n,n);
+            }
         }
         log::infof("[solver] window (%.1f, %.1f), %d steps this frame, %d obstacles, %d bodies; at the player: %s h %.3f (authored %.3f), current (%.2f, %.2f) vs the analytic (%.2f, %.2f)",
                    double(org.x), double(org.y), W.steps, W.last_obs, W.last_bodies, got ? "water" : "no water/no read-back",

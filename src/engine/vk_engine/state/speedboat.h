@@ -12,13 +12,16 @@ struct VulkanEngine::SpeedboatState {
     struct Part {
         CastleMeshGpu g;
         glm::vec3 lmin{ 0.0f }, lmax{ 0.0f };
-        enum Rig : uint8_t { Hull, Motor, Wheel, Lever, Fender } rig = Hull;
+        enum Rig : uint8_t { Hull, Motor, Prop, Wheel, Lever, Fender } rig = Hull;
+        uint8_t side = 0;
+        bool drawn = false;
     };
     struct One {
         speedboat::Boat b;
         std::vector<Part> parts;             // (copies of the model's records with this boat's colours: the geometry is shared)
         glm::mat4 drawn{ 1.0f }, drawn_prev{ 1.0f };
         float     helm = 0.0f;               // the steering wheel's turn as drawn (rad)
+        float     shaft = 0.0f;              // signed output shaft phase, mirrored on starboard
         // the network: who has it (0 nobody) and what their machine last said
         uint32_t  owner = 0;
         bool      manned = false;            // somebody sits at its wheel
@@ -27,7 +30,7 @@ struct VulkanEngine::SpeedboatState {
         glm::vec3 net_p{ 0.0f }, net_v{ 0.0f };
         glm::quat net_q{ 1.0f, 0.0f, 0.0f, 0.0f };
         // spray and wake
-        float     acc_side = 0.0f, acc_tail = 0.0f, acc_mist = 0.0f, ring = 0.0f;
+        float     acc_side = 0.0f, acc_tail[2]{}, acc_air[2]{}, acc_mist = 0.0f, ring = 0.0f;
         // its sound
         uint32_t  snd_idle = 0, snd_run = 0, snd_wash = 0;
         float     snd_vol = 0.0f, started = 0.0f, slap_t = 0.0f;

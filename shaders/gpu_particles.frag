@@ -94,6 +94,18 @@ void main() {
         outColor = vec4(gp_fog(lit * a, a, dist), a);
         return;
     }
+    if (kind == K_BUBBLE) {
+        float rr=dot(vUv,vUv);
+        if (rr>=1.0) discard;
+        float rim=smoothstep(.35,.88,rr);
+        vec2 glint=vUv-vec2(dot(vRight,L),dot(vUp,L))*.57;
+        float gleam=exp(-dot(glint,glint)*23.0);
+        float a=(.14+.52*rim+.34*gleam)*(1.0-smoothstep(.84,1.0,rr));
+        a*=vColor.a*(1.0-smoothstep(.45,1.0,k))*smoothstep(.15,.55,dist);
+        vec3 lit=vec3(.30,.73,.85)*(scene.sky_color.rgb*.72+.04)+sun*(.16+.65*gleam);
+        outColor=vec4(gp_fog(lit*a,a,dist),a);
+        return;
+    }
     if (kind == K_DEBRIS) {
         // a chip of stone, earth or wood: a ragged flake with a flat facet turned by its seed
         float n = vnoise(vec3(vUv * 2.2, seed * 31.0));

@@ -13,8 +13,8 @@
 //   pos_size: world position, radius (m)
 //   vel_age : velocity (m/s), age (s)
 //   info    : x life (s), y kind + 16 x flags (flag 1: resting on what it hit), z seed 0..1, w the
-//             ground under its emitter (world y; a floor where no better ground is known)
-//   color   : rgb albedo (K_FLAME uses xyz for the emitter velocity), a opacity / strength
+//             ground under its emitter (world y), or the water surface for K_BUBBLE
+//   color   : rgb albedo (K_FLAME stores emitter velocity, K_BUBBLE stores current), a opacity / strength
 struct Particle { vec4 pos_size; vec4 vel_age; vec4 info; vec4 color; };
 
 // One emission request (a burst of `count` particles), 112 bytes: engine/gpu_particles.h GpuRequest.
@@ -92,6 +92,7 @@ bool sv_hidden_whole(vec3 p, float r) {
 
 // The kinds (engine/gpu_particles.h Kind).
 const int K_SMOKE = 0, K_DUST = 1, K_SPARK = 2, K_DEBRIS = 3, K_EXHAUST = 4, K_SPRAY = 5, K_FLAME = 6, K_TYRE = 7;
+const int K_BUBBLE = 8;
 
 int   gp_kind(Particle q)  { return int(q.info.y + 0.5) & 15; }
 int   gp_flags(Particle q) { return int(q.info.y + 0.5) >> 4; }
