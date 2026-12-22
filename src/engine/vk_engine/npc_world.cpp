@@ -39,7 +39,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/spotting.h"
 #include "engine/vk_engine/people/gallery_pose.h"
 #include "engine/vk_engine/people/eye_contact.h"
-#include "engine/vk_engine/people/sports_kit.h"
+#include "engine/vk_engine/people/fishing_kit.h"
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
@@ -784,7 +784,7 @@ void VulkanEngine::npc_tick(float dt) {
             // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After
             // the hospital: everybody before keeps his number. VIBE_NO_STATION_PLAY=1 / VIBE_NO_PLACE=police_station: none.
             police_station_setup(*npc_);
-            for (const char* id : {"gallery", "recycling", "gannet", "sports", "poppy_cafe", "pine_ember", "tide_club"}) {
+            for (const char* id : {"gallery", "recycling", "gannet", "sports", "poppy_cafe", "pine_ember", "tide_club", "bruna_anglers"}) {
                 if (!place_package::record(id) || place_package::hook_names(std::getenv("VIBE_NO_PLACE"), id)) continue;
                 const auto* site = places::home().find(id);
                 const auto path = res::resolve(std::string("pkg:") + id + "/" + id + ".nav");
@@ -3867,7 +3867,7 @@ void VulkanEngine::npc_pose(float dt) {
                             const auto centre=lv->aim-glm::vec3(0,0,end*npc::sports::depth);
                             gear.ball=centre+npc::sports::ball(lv->style,npc::sports::time(lv->style,lv->act_t));
                         }
-                        if (!people_->sports_kit.index_count && (football || lv->style==npc::sports::curl || npc::sports::tennis(lv->style))) {
+                        if (!people_->sports_kit.index_count && (football || npc::sports::fishing(lv->style) || lv->style==npc::sports::curl || npc::sports::tennis(lv->style))) {
                             const auto& kit=sports_pose::kit();
                             people_->sports_kit=create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
                                 kit.vertices.data(),uint32_t(kit.vertices.size()),kit.indices.data(),uint32_t(kit.indices.size()));
@@ -4460,7 +4460,9 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             const auto& gear=sh.kit;
             if (!a.id || !a.drawn || sh.id!=a.id || !gear.style) continue;
             const auto& old=sh.previous_kit.style==gear.style?sh.previous_kit:gear;
-            if (gear.style==npc::sports::curl) {
+            if (npc::sports::fishing(gear.style)) {
+                sports_pose::draw_fishing(kit,gear,old,a.model,a.prev_model,piece);
+            } else if (gear.style==npc::sports::curl) {
                 for (int j=0;j<2;++j) for (auto part:{kit.chrome,kit.rubber,kit.caps})
                     piece(part,a.model*gear.hand[j],a.prev_model*old.hand[j]);
             } else if (npc::football::playing(gear.style)) {

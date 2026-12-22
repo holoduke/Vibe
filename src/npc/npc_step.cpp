@@ -710,7 +710,7 @@ void World::Impl::snapshot(std::vector<View>& out) {
         v.car = (a.kind == Kind::Person && a.car >= 0 && !a.fallen) ? uint16_t(a.car) : kNoCar; v.seat = uint8_t(a.car_seat);
         v.act = Act(a.act); v.act_t = a.act_t; v.aim = a.aim; v.style = a.style;
         if (a.role==Athlete && !a.act && sports::active(v.style)) {
-            if (a.mood==Mood::Calm && !a.fallen && !a.fight && v.pose==Pose::Stand) v.act_t=sports::phase(clock);
+            if (a.mood==Mood::Calm && !a.fallen && !a.fight && v.pose==Pose::Stand) v.act_t=sports::phase(clock*sports::clock_rate(v.style));
             else v.style=sports::resting;
             if (a.tennis_partner>=0 && !sports::tennis(agents[size_t(a.tennis_partner)].style))
                 v.style=sports::resting;
@@ -720,6 +720,9 @@ void World::Impl::snapshot(std::vector<View>& out) {
         // players in the same clothes and on the same rigs on every peer.
         if (a.role==Athlete && a.tennis_partner>=0 && v.style==sports::resting)
             v.style=sports::court_rest;
+        // Anglers wear street clothes, even when interrupted or returning to the pier.
+        if (a.role==Athlete && v.style==sports::resting && a.home_spot>=0 &&
+            sports::fishing(sports::station(spots[size_t(a.home_spot)].kind))) v.style=0;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
         v.civic=a.civic;
         // A uniform, a sleeping pose or an interruption can suspend

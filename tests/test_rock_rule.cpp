@@ -56,6 +56,99 @@ TEST_CASE("rock candidates retain trace margins and unfinished fades across larg
     CHECK_FALSE(needs_update(rock, 1.e10f, 900.f, 1200.f));
 }
 
+TEST_CASE("screen size changes blend neighbouring rock meshes even across skipped levels", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    // The two identical errors cause one level to be skipped by the picker.
+    const float error[]{.05f, .085f, .087f, .087f, .20f};
+    const uint32_t count[]{6000, 3000, 1500, 750, 375};
+    MeshThresholds mesh;
+    mesh.prepare(12000, count, 5);
+    auto blend = [&](float d, float pixels) {
+        return mesh.blend(error, 5, 12000, 25.f, 1.f, d, pixels, 360.f, 1.f, 1.f);
+    };
+    float previous = -1.f;
+    for (int step = 40; step <= 1200; ++step) {
+        const float d = .25f * step;
+        const MeshBlend b = blend(d, 1000.f);
+        REQUIRE(b.fine >= -1);
+        REQUIRE(b.coarse <= 4);
+        REQUIRE(b.coarse == b.fine + (b.coarse_share > 0.f ? 1 : 0));
+        const float level = float(b.fine) + b.coarse_share;
+        REQUIRE(level >= previous);
+        REQUIRE(level - previous < .12f);
+        previous = level;
+    }
+    CHECK(previous == 4.f);
+    const auto mid = blend(55.f, 1000.f);
+    CHECK(mid.fine == -1);
+    CHECK(mid.coarse == 0);
+    CHECK(mid.coarse_share == blend(110.f, 2000.f).coarse_share);
+    CHECK(blend(65.f, 1000.f).coarse_share == 0.f);
+    for (int i = 0; i < 100; ++i) {
+        const float noise = (i + .5f) * .01f;
+        const bool fine = !part_coverage_drop(noise, mid.coarse_share, .3f, true);
+        const bool coarse = !part_coverage_drop(noise, mid.coarse_share, .3f, false);
+        REQUIRE(int(fine) + int(coarse) == int(noise < .7f));
+    }
+}
+
+TEST_CASE("rock blend thresholds follow the shared mesh picker across budgets and zoom", "[rock_rule]") {
+    using namespace vibe;
+    const uint32_t count[]{8301, 4152, 2016, 960, 450, 180, 90, 42};
+    rock_lod::MeshThresholds mesh;
+    mesh.prepare(15000, count, 8);
+    const float error[]{.005f, .012f, .024f, .03f, .07f, .12f, .16f, .23f};
+    for (float scale : {.32f, .72f, 1.5f, 3.2f}) {
+        float scaled[8];
+        for (int k = 0; k < 8; ++k) scaled[k] = error[k] * scale;
+        for (float px : {324.f, 1150.f})
+            for (float tol : {.7f, 1.5f})
+                for (float d = .51f; d < 600.f; d *= 1.06f) {
+                    const auto b = mesh.blend(error, 8, 15000, 2.5f, scale, d, px, 360.f, tol, .85f);
+                    // Reference the exact picker across the transition band.
+                    const float start = std::max(.5f, d * .84f);
+                    float reference = 0.f;
+                    for (int i = 0; i < 128; ++i) {
+                        const float t = (i + .5f) / 128.f;
+                        const float at = start + (d - start) * t;
+                        const int k = pick_mesh_lod(scaled, count, 8, 15000, 2.5f * scale, at, px, 360.f, tol, .85f);
+                        reference += float(k) * (6.f * t * (1.f - t) / 128.f);
+                    }
+                    REQUIRE(std::abs(reference - (b.fine + b.coarse_share)) < .035f);
+                }
+    }
+}
+
+TEST_CASE("streamed rock silhouettes arrive gradually before the cell boundary", "[rock_rule]") {
+    using namespace vibe::rock_lod;
+    // The projected radius and the physical distance each close the
+    // silhouette before their own hard cut. A delayed cell fades in too.
+    auto weight = [](float d, float r, float px, float ms) {
+        return rock_coverage(d, r, outcrop_range, px, 1.5f, ms);
+    };
+    CHECK(weight(200.f, 2.f, 6.f, 1000.f) == 1.f);
+    CHECK(weight(250.f, 2.f, 6.f, 1000.f) > .3f);
+    CHECK(weight(250.f, .4f, 6.f, 1000.f) == 0.f);
+    CHECK(weight(outcrop_range, 2.f, 6.f, 1000.f) == 0.f);
+    CHECK(weight(110.f, 1.f, 1.5f, 1000.f) == 0.f);
+    CHECK(weight(110.f, 1.f, 2.f, 1000.f) < 1.f);
+    CHECK(weight(110.f, 1.f, 2.f, 1000.f) > 0.f);
+    CHECK(weight(110.f, 1.f, 6.f, 0.f) == 0.f);
+    CHECK(weight(110.f, 1.f, 6.f, 230.f) == .5f);
+    CHECK(weight(10.f, 1.f, 6.f, 0.f) == 1.f);
+    CHECK(rock_prefetch > 100.f * .46f);
+    for (float r : {.25f, .7f, 1.4f, 2.4f}) {
+        float prior = 1.f;
+        for (int d=1; d<=360; ++d) {
+            float cover = weight(float(d),r,500.f*r/d,1000.f);
+            REQUIRE(cover <= prior);
+            REQUIRE(prior - cover < .065f);
+            prior = cover;
+        }
+        CHECK(prior == 0.f);
+    }
+}
+
 TEST_CASE("rock levels hold their silhouette across both sides of each threshold", "[rock_rule]") {
     using vibe::rock_lod::select;
     CHECK(vibe::rock_lod::wall_reach(36.f) > vibe::rock_lod::wall_reach(9.f));

@@ -1,4 +1,5 @@
 #include "engine/volcano.h"
+#include "../../shaders/bruna_lake.glsl"
 #include "../../shaders/pavement.glsl"
 #include "engine/bruna_relief.h"
 #include "engine/terrain_noise.h"
@@ -79,6 +80,47 @@ struct Survey {
         if (cell.x<0 || cell.y<0 || cell.x>=side || cell.y>=side) return 0;
         const auto* h = pixels.data()+4*(cell.y*side+cell.x);
         return (256*h[0]+h[1])/32.f;
+    }
+
+    // Cut into the uphill side and retain a low moraine on the downhill
+    // side. Bake once after the old flows so physics, vegetation, the map
+    // and both terrain renderers all see the same irregular waterline.
+    void lake_basin() {
+        using namespace lake;
+        const glm::ivec2 centre=glm::ivec2(glm::round((brunaLakeCentre-origin)/spacing));
+        for (int j=centre.y-168;j<=centre.y+168;++j)
+            for (int i=centre.x-168;i<=centre.x+168;++i) {
+                const glm::vec2 p=origin+spacing*glm::vec2(i,j);
+                const auto d=p-brunaLakeCentre;
+                const auto q=brunaLakeAxes(d);
+                const float r=glm::length(q);
+                if (r>=1.78f) continue;
+                auto* s=pixels.data()+4*(j*side+i);
+                if (s[3]!=255 || s[2]<254) continue;
+                auto noise=[&](float period) { return stand::vnoise(p.x/period,p.y/period)-.5f; };
+                const float knoll=noise(96.f), rock=noise(27.f), grit=noise(8.f);
+                auto spur=[&](float a,float b,float width) {
+                    const auto v=(q-glm::vec2(a,b))/width;
+                    return std::exp(-glm::dot(v,v));
+                };
+                // Two projecting ridges separate the coves. The inner shelf
+                // widens on the low bank and falls away under the north wall.
+                const float headland=spur(-.51f,.74f,.24f)+.67f*spur(.36f,-.79f,.25f);
+                const float shore=(r-1.f)*223.f+34.f*knoll+13.f*rock+5.f*grit+
+                                  58.f*headland-21.f*spur(.74f,.61f,.22f);
+                const float deep=stand::smoothstep(3.f,141.f,-shore+18.f*knoll);
+                const float steep=stand::smoothstep(-.4f,.7f,-q.y+.5f*knoll);
+                const float depth=(.092f+.085f*steep)*std::min(38.f,std::max(0.f,-shore))+
+                                   deep*(21.f+6.f*steep+7.f*knoll+2.f*rock);
+                const float bank=(.125f+.16f*steep)*std::max(0.f,shore)+
+                                 stand::smoothstep(8.f,52.f,shore)*(5.f+8.f*knoll+3.f*rock+grit);
+                const float old=(s[0]*256+s[1])/32.f;
+                const float rim=20.9f+brunaLakeRise+bank-depth;
+                const float blend=stand::smoothstep(1.27f,1.76f+.04f*knoll,r);
+                const int code=int(std::round(32.f*glm::mix(rim,old,blend)));
+                s[0]=uint8_t(code>>8);
+                s[1]=uint8_t(code&255);
+            }
     }
 
     void lobe(glm::vec2 p,float width) {
@@ -201,6 +243,7 @@ const Survey& survey() {
             if (tinfl_decompress_mem_to_mem(dst.data(), dst.size(), src.bytes.data(), src.bytes.size(), 0) != dst.size())
                 return Survey{};
             result.old_flows();
+            result.lake_basin();
             result.fine=make_relief();
         }
         return result;

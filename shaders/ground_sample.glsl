@@ -15,13 +15,17 @@ bool gp_bake(vec3 wp, float dist, bool detail, bool rock, out vec3 alb, out floa
     float t0 = gfx.paste.y;
     if (t0 <= 0.0) return false;
     float lf = max(log2(max(dist / t0, 1.0)), gfx.paste.z);
-    if (lf > 6.0) return false;
+    // Rocks stay in view beyond the near cache. Use only layers that
+    // actually exist, including when the optional far cache is disabled.
+    float top = rock ? float(textureSize(u_gp_bake_m, 0).z - 1) : 6.0;
+    if (!rock && lf > top) return false;
+    lf = min(lf, top);
     float l0 = floor(lf), f = lf - l0;
     float span0 = 2048.0 * 0.0075 * exp2(l0);              // (kBakeSize x kBakeTexel0, terrain_rm_bake.glsl)
     // The textures repeat. Fade to the coarser tile before the fine one wraps.
     float edge = max(abs(wp.x - scene.camera_pos.x), abs(wp.z - scene.camera_pos.z)) / span0;
-    if (edge > 0.94 || (edge > 0.47 && l0 >= 6.0)) return false;
-    if (l0 < 6.0) f = max(f, smoothstep(0.43, 0.47, edge));
+    if (edge > 0.94 || (edge > 0.47 && l0 >= top)) return false;
+    if (l0 < top) f = max(f, smoothstep(0.43, 0.47, edge));
     vec3 u0 = vec3(wp.xz / span0, l0);
     vec3 u1 = vec3(u0.xy * 0.5, l0 + 1.0);
     if (f >= 1.0) { u0 = u1; f = 0.0; }

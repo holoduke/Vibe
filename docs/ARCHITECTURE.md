@@ -14,6 +14,14 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Pier anglers](systems/places.md#pier-anglers) links casting, reel motion, line tension and the fishing HUD to the same NPC clock.
+
+- 2026-12-22. [Bruna Fishing Club](systems/places.md#bruna-fishing-club) adds a walk-through clubhouse and a piled fishing pier to the south shore of Lake Bruna.
+
+- 2026-12-22. [Lake Bruna](systems/terrain.md#lake-bruna) covers the raised freshwater basin, pumice beach and streamed wetland plants.
+
+- 2026-12-22. [Mountain rock transitions](systems/terrain.md#mountain-rock-transitions) covers screen-space mesh blending, prefetch and distant ground colour.
+
 - 2026-12-22. [Tennis sound](systems/places.md#tennis-sound) follows the ball and shoes on all three West Court practice courts.
 
 - 2026-12-22. [West Court turf and match sounds](systems/places.md#west-court-turf-and-match-sounds) covers cut grass on both pitches, positional ball contacts and player calls.

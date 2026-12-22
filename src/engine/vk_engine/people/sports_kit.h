@@ -11,6 +11,7 @@ struct Kit {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     Part rim, grip, strings, chrome, rubber, caps, felt, seam, panels, patches;
+    Part cork, reel, blank, line, float_tip, float_base, scales, back;
     uint32_t first=0;
     Part finish(vec3 color) {
         Part part{first,uint32_t(indices.size())-first,color};
@@ -87,6 +88,43 @@ struct Kit {
         for (int j=0;j<72;++j) bar(curve(tau*j/72),curve(tau*(j+1)/72),.00095f,5);
         seam=finish({.96f,.96f,.86f});
         football();
+        // Fishing rod local +Y runs from the cork grip out to the tip.
+        shaft(-.35f,.13f,.021f,12);
+        bar({0,-.04f,0},{0,-.04f,-.103f},.018f,8);
+        bar({-.073f,-.04f,-.103f},{.025f,-.04f,-.103f},.065f,14,true);
+        cork=finish({.56f,.29f,.097f});
+        shaft(-.364f,-.32f,.026f,12);
+        for (float h:{-.17f,.08f,.122f}) shaft(h,h+.014f,.024f,12);
+        bar({-.092f,-.04f,-.103f},{-.067f,-.04f,-.103f},.055f,16,true);
+        reel=finish({.045f,.06f,.074f});
+        bar({0,0,0},{0,1,0},1,8);
+        blank=finish({.026f,.066f,.084f});
+        bar({0,0,0},{0,1,0},1,5);
+        line=finish({.69f,.76f,.72f});
+        bar({0,-.052f,0},{0,.051f,0},.038f,12,true);
+        bar({0,.051f,0},{0,.113f,0},.011f,8,true);
+        float_tip=finish({1,.097f,.015f});
+        bar({0,-.081f,0},{0,-.018f,0},.039f,12,true);
+        float_base=finish({.99f,.94f,.68f});
+        // A small silver trout with a dark back, modelled nose up.
+        auto body=[&](int side,int i) {
+            constexpr float y[]{.02f,-.053f,-.147f,-.236f,-.299f,-.36f};
+            constexpr float r[]{.006f,.048f,.055f,.036f,.013f,.058f};
+            float a=side*tau/10.f;
+            return vec3(r[i]*std::sin(a),y[i],.5f*r[i]*std::cos(a));
+        };
+        for (int band=0;band<2;++band) {
+            for (int i=0;i<5;++i) for (int k=0;k<10;++k) {
+                if ((k<5)!=bool(band)) continue;
+                uint32_t first_v=uint32_t(vertices.size());
+                vec3 a=body(k,i),b=body(k+1,i),c=body(k+1,i+1),d=body(k,i+1);
+                auto n=glm::normalize(glm::cross(d-a,b-a));
+                for (auto v:{a,d,c,b}) vertices.push_back({v,n,{}});
+                quad(first_v,first_v+1,first_v+2,first_v+3);
+            }
+            if (band) scales=finish({.55f,.71f,.64f});
+            else back=finish({.067f,.26f,.18f});
+        }
     }
     // Truncate each face of an icosahedron into a hexagon and three
     // corners. Five corners around each original vertex form a pentagon.

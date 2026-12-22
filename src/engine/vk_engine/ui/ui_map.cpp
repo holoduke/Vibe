@@ -40,6 +40,7 @@
 #include "engine/globe.h"
 #include "engine/highway.h"
 #include "engine/volcano.h"
+#include "../../../../shaders/bruna_lake.glsl"
 #include "engine/resource.h"
 #include "engine/race_track.h"
 #include "engine/jobs.h"
@@ -181,7 +182,7 @@ uint64_t world_signature(float sea) {
     auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ull; };
     auto mixf = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); mix(u); };
     mixf(sea);
-    mix(0x4252554e4106ull);  // Bruna elevation, pass and windward woods
+    mix(0x4252554e4107ull);  // Bruna elevation, pass, woods and lake
     const int n = highway::ready() ? int(highway::line_count()) : -1;
     mix(uint64_t(n + 7));
     int loop = -1, access = -1;
@@ -319,6 +320,10 @@ void bake_rows(Bake& B, int r0, int r1, float sea, int octaves, const std::vecto
             const bool river = world_river_distance(x, z) < 3.0f;
             const float woods = h > sea ? world_forest(x, z, h, ny, sea) * reg.woods(x, z) : 0.0f;
             glm::vec3 c = wm::land_colour(h, sx, sz, sea, woods, river);
+            if (volcano::lake::brunaLakeZone({x,z}) && h<sea+volcano::lake::brunaLakeRise) {
+                const float deep=glm::smoothstep(0.f,18.f,sea+volcano::lake::brunaLakeRise-h);
+                c=glm::mix(glm::vec3(.32f,.73f,.70f),glm::vec3(.09f,.39f,.53f),deep);
+            }
             for (const Area& a : areas) {
                 const bool in = a.disc ? glm::distance(glm::vec2(x, z), glm::vec2(a.a.x, a.a.y)) < a.a.z
                                        : (x > a.a.x && x < a.a.z && z > a.a.y && z < a.a.w);

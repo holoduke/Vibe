@@ -88,6 +88,7 @@ float wl_offset_at_sea_weight(vec2 p, float sk) {
     return wl_blend(sk, s, d);
 }
 float wl_off(vec2 p) {
+    if (!rm_far_chart() && brunaLakeZone(p)) return brunaLakeRise;
     return SW_ON(8192) ? wl_offset_at_sea_weight(p, wt_sea_k(p)) : 0.0;
 }
 float wl_at(vec2 p) { return scene.water_params.y + wl_off(p); }
@@ -97,12 +98,22 @@ float wl_at(vec2 p) { return scene.water_params.y + wl_off(p); }
 float wl_plane(vec3 ro, vec3 rd, out float level) {
     level = scene.water_params.y;
     if (abs(rd.y) <= 1e-4) return -1.0;
+    // Intersect this high, closed basin independently of the low river.
+    // The dry rim and nearer objects still take precedence in the hit pass.
+    if (!rm_far_chart()) {
+        float lakeT = (level + brunaLakeRise - ro.y) / rd.y;
+        if (lakeT > 0.0 && brunaLakeZone(ro.xz + lakeT * rd.xz)) {
+            level += brunaLakeRise;
+            return lakeT;
+        }
+    }
     if (SW_ON(8192)) {
-        float lv = wl_at(ro.xz);
+        float lv = scene.water_params.y + wl_offset_at_sea_weight(ro.xz,wt_sea_k(ro.xz));
         for (int i = 0; i < 5; ++i) {
             float tw = (lv - ro.y) / rd.y;
             if (tw <= 0.0) break;
-            float nextLevel = wl_at(ro.xz + rd.xz * min(tw, 3.0e4));
+            vec2 where = ro.xz + rd.xz * min(tw, 3.0e4);
+            float nextLevel = scene.water_params.y + wl_offset_at_sea_weight(where,wt_sea_k(where));
             if (nextLevel == lv) break;
             lv = nextLevel;
         }

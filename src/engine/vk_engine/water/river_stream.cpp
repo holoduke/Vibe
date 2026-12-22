@@ -12,6 +12,7 @@
 #include "engine/vk_engine/river_stream.h"
 #include "engine/jobs.h"
 #include "engine/river_plants.h"
+#include "engine/bruna_lake_plants.h"
 #include "engine/terrain.h"
 #include "engine/globe.h"
 #include "engine/log.h"
@@ -82,6 +83,8 @@ Made make(int stretch, float wl, int octaves, uint32_t serial) {
         return x > kStationRect[0] - 3.0f && x < kStationRect[2] + 3.0f && z > kStationRect[1] - 3.0f && z < kStationRect[3] + 3.0f;
     };
     const int total = river_rule::station_count();
+    const int first_lake=(total+kPer-1)/kPer;
+    if (stretch>=first_lake) volcano::lake::plants(stretch-first_lake,wl,per,m.n);
     for (int k = stretch * kPer; k < std::min((stretch + 1) * kPer, total); ++k) {
         if (river_rule::in_home(river_rule::station(k).mid)) continue;          // (the home tile's: scatter.cpp)
         river_rule::plants_at(k, wl + water_level_off(river_rule::station(k).mid.x, river_rule::station(k).mid.y), h_at, blocked, false, per, m.n);      // (the level there: the river falls)
@@ -100,11 +103,17 @@ Made make(int stretch, float wl, int octaves, uint32_t serial) {
 
 void count_stretches() {
     const int total = river_rule::station_count();
-    g_stretches = (total + kPer - 1) / kPer;
+    const int first_lake = (total + kPer - 1) / kPer;
+    g_stretches = first_lake + volcano::lake::arcs;
     g_wanted.assign(size_t(g_stretches), 0);
     g_empty.assign(size_t(g_stretches), 0);
     g_mid.assign(size_t(g_stretches), glm::vec2(0.0f));
-    for (int s = 0; s < g_stretches; ++s) {
+    for (int i=0;i<volcano::lake::arcs;++i) {
+        const float turn=(float(i)+.5f)/volcano::lake::arcs;
+        g_mid[first_lake+i]=volcano::lake::brunaLakeCentre+volcano::lake::bank_radius(turn);
+        g_wanted[first_lake+i]=1;
+    }
+    for (int s = 0; s < first_lake; ++s) {
         for (int k = s * kPer; k < std::min((s + 1) * kPer, total); ++k)
             if (!river_rule::in_home(river_rule::station(k).mid)) g_wanted[size_t(s)] = 1;
         g_mid[size_t(s)] = river_rule::station(std::min(s * kPer + kPer / 2, total - 1)).mid;

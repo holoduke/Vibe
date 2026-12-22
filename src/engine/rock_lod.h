@@ -2,6 +2,7 @@
 
 // The three authored meshes of a formation share an instance and a collision
 // mesh. Only the raster passes need both meshes during a change.
+#include "engine/mesh_lod.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,76 @@ inline float wall_hide(float distance, float limit) {
     const float t = std::clamp((distance - .78f * limit) / (.22f * limit), 0.f, 1.f);
     return t * t * (3.f - 2.f * t);
 }
+
+// Stream before the first visible pixels. The extra ring includes pieces
+// spilling past their source cell (lava fragments and groups of columns).
+constexpr float outcrop_range = 300.f;
+constexpr float rock_prefetch = 56.f;
+inline float rock_coverage(float d, float radius, float limit, float px, float cut, float age_ms) {
+    auto smooth = [](float t) {
+        t = std::clamp(t, 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+    };
+    // Small fragments yield to the ground grain sooner. Never thin a
+    // newly loaded solid within contact range, even after a teleport.
+    const float end = (std::min)(limit, 105.f + 116.f * radius);
+    const float distance = 1.f - smooth((d / end - .68f) / .32f);
+    const float projected = cut > 0.f ? smooth((px - cut) / (.80f * cut)) : 1.f;
+    const float arrival = 1.f - smooth((d - 22.f) / 34.f) * (1.f - smooth(age_ms / 460.f));
+    return distance * projected * arrival;
+}
+
+// Integrate the screen-error picker across a short approach to the eye.
+// Each crossed threshold contributes one smooth step. Even if several
+// thresholds coincide only the two neighbouring meshes need drawing.
+struct MeshBlend {
+    int fine, coarse;   // -1 is the full mesh
+    float coarse_share;
+};
+struct MeshThresholds {
+    float fraction[kMeshLods]{};
+
+    // Invert the triangle budget in pick_mesh_lod once per shared mesh.
+    // Level k becomes eligible when the previous mesh exceeds this budget.
+    void prepare(uint32_t whole, const uint32_t* count, int levels) {
+        for (int k = 0; k < levels; ++k) {
+            const uint32_t prev = k == 0 ? whole : count[k - 1];
+            fraction[k] = 0.f;
+            for (int i = 1; i <= kMeshLods; ++i) {
+                if (uint64_t(prev) * (1u << i) <= whole) continue;
+                fraction[k] = 1.f / float(1u << i);
+                break;
+            }
+        }
+    }
+
+    MeshBlend blend(const float* error, int levels, uint32_t whole, float diag, float scale,
+                    float distance, float px_m, float half_h, float lod_px, float quality) const {
+        diag *= scale;
+        if (diag <= 2.f) quality *= (std::min)(1.f, float(whole) / (std::max)(diag * diag, 1.e-4f) * 2.e-5f);
+        const float span = .5f * diag * px_m / (std::max)(half_h, 1.f);
+        const float error_scale = scale * px_m / lod_px;
+        const float d = (std::max)(.5f, distance);
+        const float start = (std::max)(.5f, .84f * d);
+        float level = -1.f;
+        for (int k = 0; k < levels; ++k) {
+            // The budget can relax the pixel error up to kMaxErrPx.
+            // Both the cumulative errors and the budget distances increase.
+            const float strict = error[k] * error_scale;
+            const float budget = fraction[k] > 0.f ? span / (std::max)(.01f, quality * fraction[k]) : strict;
+            const float edge = (std::min)(strict, (std::max)(budget, strict / kMaxErrPx));
+            if (edge > d) break;
+            if (edge <= start) { level += 1.f; continue; }
+            const float u = (d - edge) / (d - start);
+            level += u * u * (3.f - 2.f * u);
+        }
+        const int fine = int(level + 1.f) - 1;
+        const float share = level - float(fine);
+        if (share < .005f) return {fine, fine, 0.f};
+        if (share > .995f) return {fine + 1, fine + 1, 0.f};
+        return {fine, fine + 1, share};
+    }
+};
 
 inline bool adds_face(size_t newly_covered, size_t footprint) {
     return newly_covered > 0 && newly_covered * 3 >= footprint;

@@ -184,6 +184,17 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
                        intact*mix(.36,.76,face));
         stone=mix(stone,layer,closeLayer);
     }
+    // A band of washed pumice on the sheltered shelves, broken by
+    // exposed basalt on the headlands. Keep the angular chips in the sand.
+    if (brunaLakeZone(p.xz)) {
+        float line=p.y-(scene.water_params.y+brunaLakeRise);
+        float bank=smoothstep(.72,.96,n.y)*(1.-smoothstep(1.0,4.2,line+2.*(crag.g-.5)));
+        float gravel=smoothstep(.32,.68,.44*crag.r+.32*chip.r+.24*midRock.g);
+        vec3 strand=mix(vec3(.32,.258,.172),vec3(.076,.074,.068),gravel);
+        strand*=.58+.52*chip.g+.31*grain.r;
+        strand*=mix(.53,1.,smoothstep(.05,.67,line+.32*(grain.g-.5)));
+        stone=mix(stone,strand,bank*.92);
+    }
     // Use the landscape slope before the scan's small bumps. Above the
     // highest possible end of the snow band the noise cannot change it.
     float drift=0.;

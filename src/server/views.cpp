@@ -128,7 +128,7 @@ bool unpack_view(const Shown& s, npc::View& v) {
     if (v.kind==npc::Kind::Person && !v.hidden && v.pose==npc::Pose::Stand &&
         v.act==npc::Act::None && npc::sports::active(v.style) && s.has_dyn) {
         if (!std::isfinite(s.slow_age) || s.slow_age<0.f) return false;
-        v.act_t=npc::sports::phase(float(s.slow_tick)*.05f+s.slow_age);
+        v.act_t=npc::sports::phase(float(s.slow_tick)*.05f+s.slow_age*npc::sports::clock_rate(v.style));
         v.pos=npc::sports::position(v.aim,v.yaw,v.style,v.act_t);
     }
     return std::isfinite(v.pos.x + v.pos.y + v.pos.z);

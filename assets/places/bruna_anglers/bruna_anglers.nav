@@ -1,0 +1,18 @@
+# Reach both casting positions from the shore via the open clubhouse.
+node club_beach 0 -.48 8.2
+node club_steps 0 0 5
+node club_floor 0 0 0
+node club_deck 0 0 -5
+node club_pier 0 0 -12
+node club_tee 0 0 -18.9
+node club_west -1.65 0 -19.34
+node club_east 1.65 0 -19.34
+link club_beach club_steps
+link club_steps club_floor
+link club_floor club_deck
+link club_deck club_pier
+link club_pier club_tee
+link club_tee club_west
+link club_tee club_east
+spot float_fishing -1.65 0 -19.34 -.08
+spot spinning 1.65 0 -19.34 .09
