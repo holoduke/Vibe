@@ -4,6 +4,7 @@
 #include "engine/bruna_relief.h"
 #include "engine/terrain_noise.h"
 #include "engine/bruna_flows.h"
+#include "../../shaders/lava_stream_flow.glsl"
 #include "engine/forest_stand.h"
 #include "engine/resource.h"
 #include <glm/glm.hpp>
@@ -200,6 +201,26 @@ struct Survey {
         }
     }
 
+    // The beds of the living streams on the flanks: flat across at the liquid's level, between banks of clinker they
+    // have built themselves, cut or raised into the slope. In the samples themselves: feet, wheels and rocks agree.
+    void stream_beds() {
+        for (const auto& b : streams::kStreamBound) {
+            const glm::ivec2 lo=glm::ivec2((crater+glm::vec2(b)-b.z-origin)/spacing), hi=glm::ivec2((crater+glm::vec2(b)+b.z-origin)/spacing);
+            for (int j=std::max(1,lo.y);j<=std::min(side-2,hi.y);++j) for (int i=std::max(1,lo.x);i<=std::min(side-2,hi.x);++i) {
+                auto* q=pixels.data()+4*(j*side+i);
+                if (q[3]!=255 || q[2]<96) continue;          // (12 m from the pass at least)
+                const auto p=origin+spacing*glm::vec2(i,j);
+                const auto s=streams::lavaStream(p-crater);
+                if (s.edge>18.f) continue;
+                const float rough=stand::vnoise(p.x/9.f,p.y/9.f);
+                const float bank=s.level+(1.5f+1.7f*rough)*stand::smoothstep(-.4f,3.6f,s.edge);
+                const float old=(256*q[0]+q[1])/32.f;
+                const int code=std::clamp(int(32.f*glm::mix(bank,old,stand::smoothstep(4.5f,17.f,s.edge))+.5f),0,65535);
+                q[0]=uint8_t(code>>8); q[1]=uint8_t(code);
+            }
+        }
+    }
+
     void old_flows() {
         lava.resize(tile*tile);
         std::vector<uint8_t> folds(side*side);
@@ -243,6 +264,7 @@ const Survey& survey() {
             if (tinfl_decompress_mem_to_mem(dst.data(), dst.size(), src.bytes.data(), src.bytes.size(), 0) != dst.size())
                 return Survey{};
             result.old_flows();
+            result.stream_beds();
             result.lake_basin();
             result.fine=make_relief();
         }

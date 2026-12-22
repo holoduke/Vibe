@@ -24,8 +24,8 @@ struct VulkanEngine::RegionState {
     vehicle_ground::CachedSource<DrivePad> vehicle, prefetch; // ground sampled for the active car and the next one
     // (how near a tile is loaded and how far it is freed: per level of detail - region::kLoadM, kFreeM)
 
-    Texture2D volcano_field{}, volcano_crust{};
-    VkSampler volcano_sampler = VK_NULL_HANDLE;
+    Texture2D volcano_field{}, volcano_crust{}, range_field{};
+    VkSampler volcano_sampler = VK_NULL_HANDLE, range_sampler = VK_NULL_HANDLE;
     region::Store store;
     bool off = false, log = false, started = false;
 

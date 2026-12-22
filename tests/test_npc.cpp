@@ -1,5 +1,6 @@
 // The NPC engine (src/npc): people and cars that live their own life, with no renderer.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -3579,6 +3580,7 @@ TEST_CASE("npc: a kept stool - who sits on it gets up, nobody sits there until i
 }
 
 TEST_CASE("A hiker goes around the player on open ground", "[npc][walkpath]") {
+    const bool jogger = GENERATE(false, true);       // (npc/pastime.h: two hikers in seven run)
     npc::World w;
     REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
     w.set_ground([](float,float){return 61.f;},[](float,float){return true;});
@@ -3587,12 +3589,21 @@ TEST_CASE("A hiker goes around the player on open ground", "[npc][walkpath]") {
     w.set_eyes({{695.f,62.f,-329.f}});
     run(w,2.f);
     int id=-1;
-    for (const auto& person:w.state())
-        if (!person.hidden && person.kind==npc::Kind::Person && person.pos.y>60 &&
-            person.pose==npc::Pose::Walk && person.speed>.7f) { id=person.id; break; }
+    for (int wait=0; wait<120 && id<0; ++wait) {      // (he may be having a rest)
+        for (const auto& person:w.state())
+            if (!person.hidden && person.kind==npc::Kind::Person && person.pos.y>60 &&
+                (person.look%7u<2u)==jogger && person.speed>.7f) { id=person.id; break; }
+        if (id<0) run(w,.5f);
+    }
     REQUIRE(id>=0);
     w.set_eyes({w.state()[id].pos+glm::vec3(0,1,0)});
     run(w,1.f);
+    // (head on: placed once he goes straight - a runner still turning misses the player without having to go round)
+    for (int tick=0, straight=0; tick<900 && straight<8; ++tick) {
+        const float yaw=w.state()[id].yaw;
+        w.update(npc::kStep);
+        straight=w.state()[id].speed>1.f && std::abs(w.state()[id].yaw-yaw)<.002f ? straight+1 : 0;
+    }
     const auto start=w.state()[id];
     const glm::vec3 f(std::sin(start.yaw),0,-std::cos(start.yaw));
     const auto player=start.pos+f*2.7f;
@@ -3605,7 +3616,7 @@ TEST_CASE("A hiker goes around the player on open ground", "[npc][walkpath]") {
         closest=std::min(closest,glm::distance(v.pos,player));
         if (v.pedestrian.peer<-1 && v.pedestrian.intent==npc::social::Intent::Pass) passed=true;
     }
-    CAPTURE(id,closest);
+    CAPTURE(id,closest,jogger);
     CHECK(passed);
     CHECK(closest>=.68f);
     CHECK(glm::dot(w.state()[id].pos-player,f)>1.f);

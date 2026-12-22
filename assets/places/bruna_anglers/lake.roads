@@ -1,0 +1,24 @@
+# THE LAKE ROAD (engine/place_roads.h): a dirt road from the hairpin of the mountain pass round the volcano's south flank
+# to the fishing club. It keeps to one contour, about 300 to 318 m, stays over the lake's bank and off the picnic groves.
+road access
+  from pass
+  reach 60
+  surface dirt
+  chainage 210000
+  leave -1555 3861
+  square 9 34
+  search grade 0.05
+  water 280 4000
+  avoid disc -2560 4860 262
+  avoid disc -2276 4776 16
+  avoid disc -2416 5042 14
+  via -1660 4010
+  via -1790 4300
+  via -1920 4520
+  via -2130 4720
+  via -2325 5000
+  via -2386 5056
+  via -2424 5067
+  arrive -2482 301.3 5066
+  bends 4 3 straight 12 30
+  profile clear 3.5 smooth 4 3 grade 0.12 pin 12 again

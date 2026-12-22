@@ -42,6 +42,7 @@ float rk_vn(vec2 p) {
     return mix(mix(rk_h21(i), rk_h21(i + vec2(1.0, 0.0)), f.x), mix(rk_h21(i + vec2(0.0, 1.0)), rk_h21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+#include "rock_fracture.glsl"   // (blocks, joints, stains: the size between the sculpt and the scan)
 // (rc: the pattern's relief and cracks; k = 1 - N.y)
 float rk_b(vec2 rc, float k) { return pow(clamp((0.2 * k * 0.3 + rc.x * (1.0 - rc.y) * k) * 4.0, 0.0, 1.0), 4.0); }
 

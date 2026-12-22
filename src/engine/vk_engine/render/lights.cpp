@@ -437,6 +437,14 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
             light.col=glm::vec3(2.6f,.37f,.033f)*heat;
             light_list_add(light);
         });
+        // The streams on its flanks: the nearest stretches light people, cars and rocks beside them.
+        volcano::stream_points(eye,260.f,1,[&](glm::vec3 p,float w,float s,float k) {
+            LightIn light;
+            light.pos=p+glm::vec3(0,1.6f,0);
+            light.reach=26.f; light.size=1.1f*w; light.falloff=-5.f;
+            light.col=glm::vec3(2.4f,.36f,.034f)*(k*(1.f-.0005f*s)*(1.f+.08f*std::sin(anim_time_*2.3f+s)));
+            light_list_add(light);
+        });
     }
     const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
     if (night <= 0.01f && alarm==0.f) return;

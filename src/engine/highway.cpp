@@ -1,3 +1,4 @@
+#include "engine/volcano.h"
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
@@ -916,6 +917,13 @@ void build_data_roads(const std::string& parent, float wl) {
             for (size_t i = 0; i < sp.size(); ++i) { const float d = glm::distance(sp[i], from); if (d < sd) { sd = d; si = i; } }
             if (!(sd < R.reach && si > 0 && si + 1 < sp.size())) { log::warnf("[highway] road %s: the south highway does not pass within %.0f m of its `leave` - no road", id.c_str(), double(R.reach)); continue; }
             q = sp[si]; tg = glm::normalize(sp[si + 1] - sp[si - 1]); h0 = g_south_hs[si];
+        } else if (parent == "pass") {      // (the volcano's mountain road: its own line, volcano.h route - not one of g_lines)
+            const std::vector<glm::vec3>& sp = volcano::route();
+            size_t si = 0; float sd = 1e18f;
+            for (size_t i = 0; i < sp.size(); ++i) { const float d = glm::distance(glm::vec2(sp[i].x, sp[i].z), from); if (d < sd) { sd = d; si = i; } }
+            if (!(sd < R.reach && si > 0 && si + 1 < sp.size())) { log::warnf("[highway] road %s: the mountain pass does not come within %.0f m of its `leave` - no road", id.c_str(), double(R.reach)); continue; }
+            q = glm::vec2(sp[si].x, sp[si].z); h0 = sp[si].y;
+            tg = glm::normalize(glm::vec2(sp[si + 1].x - sp[si - 1].x, sp[si + 1].z - sp[si - 1].z));
         } else {
             int pl = -1;
             for (const NamedRoad& n : g_named) if (n.id == parent) pl = n.line;
@@ -1064,7 +1072,7 @@ void build_data_roads(const std::string& parent, float wl) {
         else if (id == "power_station/access") g_power_road = line;
         else if (id == "shoreside/access") g_shoreside_road = line;
         else if (id == "works_depot/access") g_depot_road = line;
-        else own_mouth = false;
+        else own_mouth = parent == "pass";      // (no mouth record on the pass: its asphalt is the mountain's own, and the dirt runs up to its shoulder)
         g_pkg_roads.push_back({ line, R.end_width, D.pkg, own_mouth, R.mouth });
         name_road(id, line);
         log::infof("[highway] road %s (%s%s, off `%s`): %.0f m from (%.1f, %.1f, %.1f) to (%.1f, %.1f, %.1f), %.1f %% on average, steepest %.1f %%", id.c_str(), R.dirt ? "dirt" : "asphalt", R.search ? ", searched" : "", parent.c_str(),
@@ -1954,6 +1962,7 @@ static void search_network(float water_level) {
     build_south_highway(water_level);   // (and the roads that leave it: build_data_roads("south"))
     build_data_roads("course", water_level);      // (the roads off the course - the haul road, the power station's, the shopping centre's: before the tracks, as every road)
     build_data_roads("power_station/access", water_level);
+    build_data_roads("pass", water_level);
     build_hill_track(water_level);       // (the dirt track up from the castle lane: a road like the others - before the race track's lines)
     build_tracks();                     // (the race track's lines: after every road - line_count)
     build_pit_lane();                   // (and its pit lane's)

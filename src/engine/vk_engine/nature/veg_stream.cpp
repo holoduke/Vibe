@@ -25,6 +25,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "engine/bruna_vent.h"
+#include "engine/range.h"
 #include "engine/veg_lod.h"
 #include "engine/forest_stand.h"
 #include "engine/rain_runoff.h"
@@ -387,7 +389,10 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             hg[j * G + i] = h;
             hmin = std::min(hmin, h); hmax = std::max(hmax, h);
         }
-    const bool above_woods = hmin > wl+64.f;
+    // (the long range: its woods climb higher - engine/range.h climate)
+    const bool on_range = (C.home || globe::ring_now().on) && range::height(double(x0) + 64.0, double(z0) + 64.0) > 1.f;
+    const auto climate = [&](float h, float lx, float lz) { return on_range ? range::climate(h, double(x0 + lx), double(z0 + lz)) : h; };
+    const bool above_woods = hmin > wl+(on_range ? 900.f : 64.f);
     const bool on_bruna = hmin < wl+volcano::snags::top_altitude &&
         (C.home || globe::ring_now().on) && volcano::snags::intersects(x0,z0,kCell);
     if (hmax < wl+1.f || (above_woods && !on_bruna)) return out;
@@ -431,7 +436,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             if (hc < wl + 2.0f) continue;
             // A cell can straddle the lowland limit. Use each tree's height
             // so that no square of lowland species shows up along the edge.
-            const bool high=hc>wl+64.f;
+            const bool high=climate(hc,lx,lz)>wl+64.f;
             if (high && (!on_bruna || pick>=max_slope_density*density)) continue;
             const float ny=ny_at(lx,lz);
             float f=high ? 0.f : world_forest(x,z,hc,ny,wl);
@@ -453,6 +458,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             const float dens = f * f * 0.96f + ((hc < wl + 46.0f && ny > 0.8f) ? 0.004f : 0.0f);
             const bool snag=pick<grove.density*density;
             if (!snag && pick>=dens*density) continue;
+            if (on_bruna && volcano::touches_lava(x0+lx,z0+lz,6.f)) continue;      // (the streams on the flanks)
             if (world_highway_distance(x, z) < 12.0f || world_site_clearing(x, z) || world_track_works(x, z, 2.0f)) continue;
             const float h = world_drawn_ground_height(x, z, wl, S.octaves);
             if (h < wl + 2.0f) continue;
@@ -531,7 +537,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 const float lx = (float(i) + u()) * bs, lz = (float(j) + u()) * bs;
                 const float pick = u(), size = u(), rot = u(), phase = u(), which = u();
                 const float hc=h_at(lx,lz);
-                const bool high=hc>wl+64.f;
+                const bool high=climate(hc,lx,lz)>wl+64.f;
                 const float density_scale=S.bush_density*area;
                 if (hc<wl+1.2f || (high && (!on_bruna || pick>=volcano::woodland::scrub_limit*density_scale))) continue;
                 const float ny=ny_at(lx,lz);
@@ -552,6 +558,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 const float reach=veglod::encode_reach(ai,veglod::bush_reach(glm::fract(phase*5.37f+which)));
                 auto plant=[&](float a,float b,float scale,float angle,float wind,float up) {
                     if (in_home(x0+a,z0+b)) return false;
+                    if (on_bruna && volcano::touches_lava(x0+a,z0+b,4.f)) return false;
                     const float px=cx_of(a,b), pz=cz_of(a,b);
                     if (world_highway_distance(px,pz)<11.f || world_site_clearing(px,pz) || world_track_works(px,pz,1.f)) return false;
                     const float h=world_drawn_ground_height(px,pz,wl,S.octaves);
@@ -799,6 +806,15 @@ void VulkanEngine::wv_nf_poll() {
     const bool hw_cut = (globe::current().home || hw_rg.on) && highway::ready();
     const bool on_cone = hw_rg.on || (globe::current().home &&
         volcano::snags::intersects(c.x-kNfHalf,c.y-kNfHalf,float(kNfSide)));
+    // The long range has a climate of its own (engine/range.h): where grass ends is written here, and the header's
+    // texel 3 tells the placement not to apply the lowland's snow line in this window (tuft_place.comp nf_range).
+    bool on_range = false;
+    if (globe::current().home || hw_rg.on)
+        for (int q = 0; q < 9; ++q) {
+            const glm::dvec2 p(double(c.x) + kNfHalf * double(q % 3 - 1), double(c.y) + kNfHalf * double(q / 3 - 1));
+            const glm::dvec2 hp = hw_rg.on ? hw_rg.to_home(p) : p;
+            on_range = on_range || range::height(hp.x, hp.y) > 1.0f;
+        }
     const bool af_cut = globe::current().home;          // (the airfield: no grass on its paving nor under its floors - engine/airfield.h grass_free)
     // A ring of bare soil round every streamed tree's foot (roots round 2, 2026-12-12 - the home tile's lawn mask
     // has its own: vegetation.cpp veg_cut_grass_rings): the trees of the cells made so far, in this window.
@@ -816,7 +832,7 @@ void VulkanEngine::wv_nf_poll() {
             }
         }
     }
-    S.nf_job = std::async(std::launch::async, [c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone]() { jobs::Background bg;
+    S.nf_job = std::async(std::launch::async, [c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::Background bg;
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
         const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
@@ -832,13 +848,14 @@ void VulkanEngine::wv_nf_poll() {
                         near_ground::pack(p,h);
                         float hwd = 1e9f;
                         bool bare=false;
-                        if (hw_cut || on_cone) {
+                        if (hw_cut || on_cone || on_range) {
                             const glm::dvec2 hh = hw_rg.on ? hw_rg.to_home(glm::dvec2(double(ox + float(i)), double(oz + float(j)))) : glm::dvec2(double(ox + float(i)), double(oz + float(j)));
                             const float hx=float(hh.x), hz=float(hh.y);
                             if (hw_cut) hwd=highway::distance(hx,hz);
+                            if (on_range) bare=range::climate(h,hh.x,hh.y)>138.f+10.f*stand::vnoise(hx/9.f,hz/9.f);
                             if (on_cone) {
                                 hwd=std::min(hwd,volcano::sample(hx,hz).road);
-                                bare=h>wl+64.f && volcano::cold::cover(hx,hz)>=volcano::woodland::bare_bed;
+                                bare=bare || (h>wl+64.f && (volcano::cold::cover(hx,hz)>=volcano::woodland::bare_bed || volcano::touches_lava(hx,hz,2.5f)));
                             }
                         }
                         if (!cut_road.empty() || !cut_boxes.empty() || hwd < 12.0f) {
@@ -894,6 +911,7 @@ void VulkanEngine::wv_nf_poll() {
         const uint32_t ix = uint32_t(int(std::lround(ox / 64.0f)) + 8388608), iz = uint32_t(int(std::lround(oz / 64.0f)) + 8388608);
         px[0] = (unsigned char)(ix >> 16); px[1] = (unsigned char)(ix >> 8); px[2] = (unsigned char)ix;
         px[4] = (unsigned char)(iz >> 16); px[5] = (unsigned char)(iz >> 8); px[6] = (unsigned char)iz;
+        px[12] = on_range ? 1 : 0;
         px[8] = 77; px[9] = 123; px[10] = 201;
         // Header alpha saves a terrain texture read in windows without planted turf.
         px[11] = std::any_of(mown_boxes.begin(), mown_boxes.end(), [](const auto& lawn) { return lawn.planted; }) ? 255 : 0;

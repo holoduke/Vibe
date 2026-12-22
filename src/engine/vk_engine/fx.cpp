@@ -901,6 +901,23 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             const float heat = (.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,u));
             psteam.push_back({p,r,1.22f,night,seed,(.76f+.62f*ash)*(1.f-.61f*u),fade,u*11.f,heat,4.f});
         }
+        // The flank streams: the fumes over them, lit from below, and their glow in the haze - faint by day, wide at night.
+        volcano::stream_points(eye,5200.f,1,[&](glm::vec3 p,float w,float s,float k) {
+            const float d=glm::distance(p,eye);
+            const float flick=1.f+.10f*std::sin(anim_time_*1.7f+s*.37f)+.06f*std::sin(anim_time_*4.1f+s);
+            const float r=std::max(w*(4.6f+3.0f*night),d*px_ang*kGlowMinPx);      // (each reaches well over the next: a band of light, not a string of beads)
+            const float close=.10f+.90f*glm::smoothstep(20.f,260.f,d);       // (beside it the lava itself is the light, and the air is not a wall of it)
+            flash.billboard(p+glm::vec3(0,.55f*w,0),r,cam_right,cam_up,glm::vec3(.34f,.062f,.008f)*(.40f*close*k*flick*(.10f+.90f*night)*(1.f-.0004f*s)));
+            if (d>900.f || int(s/24.f)%2) return;
+            const float near_k=k*(1.f-glm::smoothstep(520.f,900.f,d));
+            for (int i=0;i<3;++i) {
+                const float seed=s*.71f+7.3f*float(i);
+                const float u=glm::fract(anim_time_/9.f+.37f*seed);
+                const float rr=w*(.7f+2.6f*u);
+                const auto c=p+plume::steam_drift(u,wind)*1.6f+glm::vec3(2.f*std::sin(seed),1.f+19.f*u,2.f*std::cos(seed));
+                psteam.push_back({c,rr,1.3f,night,seed,.42f,near_k*.34f*glm::smoothstep(0.f,.18f,u)*(1.f-glm::smoothstep(.35f,1.f,u)),u*2.1f,.85f*(1.f-glm::smoothstep(0.f,.55f,u)),4.f});
+            }
+        });
         if (range < 1800.f) {
             const auto& springs=plume::springs();
             for (int j=0;j<springs.count;++j) {
@@ -1066,6 +1083,29 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                  }
              },
              [&](glm::vec3 c, float r, float squash, float age, float seed, float dens, float fade, float scroll) { psteam.push_back({ c, r, squash, age, seed, dens, fade, scroll }); });
+    // SOMEBODY SMOKING (npc/pastime.h): a thread of smoke off the cigarette's end, winding and widening as it goes up, its ember
+    // brighter while he draws; and what he breathes out. Close by only.
+    for (const MpAvatar& b : npc_bodies_) {
+        if (!b.id || b.ember.w <= 0.0f) continue;
+        const glm::vec3 e(b.ember);
+        const float d = glm::distance(e, eye), k = 1.0f - glm::smoothstep(14.0f, 26.0f, d);
+        if (k <= 0.0f) continue;
+        const glm::vec3 drift(wind_vel_.x * 0.10f, 0.42f, wind_vel_.z * 0.10f);
+        glm::vec3 from = e;
+        for (int i = 1; i <= 8; ++i) {
+            const float t = 0.17f * float(i), w1 = anim_time_ * 1.9f - t * 5.0f + float(b.id);
+            const glm::vec3 to = e + drift * t + glm::vec3(std::sin(w1), 0.0f, std::cos(w1 * 0.8f)) * (0.022f * t * t);
+            smoke.segment(from, to, min_w(e, 0.0025f + 0.013f * t, 0.7f), k * 0.30f * (1.0f - t / 1.45f), glm::vec3(0.62f, 0.66f, 0.72f));
+            from = to;
+        }
+        flash.billboard(e, min_w(e, 0.010f + 0.006f * b.ember.w, 0.8f), cam_right, cam_up, glm::vec3(0.55f, 0.12f, 0.02f) * (k * b.ember.w));
+        if (b.breath.w > 0.0f)
+            for (int i = 0; i < 4; ++i) {
+                const float u = glm::fract(b.pastime_t * 0.75f + 0.25f * float(i));
+                const glm::vec3 c = glm::vec3(b.breath) + glm::vec3(-b.model[2].x, -0.10f, -b.model[2].z) * (0.75f * std::sqrt(u)) + glm::vec3(wind_vel_.x * 0.12f, 0.12f, wind_vel_.z * 0.12f) * u;
+                psteam.push_back({ c, 0.025f + 0.20f * u, 1.0f, 0.2f, float(b.id) + 3.1f * float(i), 0.55f, k * 0.42f * glm::smoothstep(0.0f, 0.12f, u) * (1.0f - u), u * 0.8f });
+            }
+    }
     // The flown aircraft's gun (tracers, the muzzle), its flares' smoke, the smoke of its damage (vehicles/air_combat.cpp)
     air_fx([&](glm::vec3 a, glm::vec3 b, float w, float px, float alpha, glm::vec3 tint, int kind) {
         (kind == 1 ? glow : kind == 2 ? flame : smoke).segment(a, b, min_w(a, w, px), alpha, tint);

@@ -70,6 +70,18 @@ float snow_edge(float m, vec2 p, float px, float fill) {
     m = clamp(m + 0.38 * fill * smoothstep(0.0, 0.25, m), 0.0, 1.0);
     return smoothstep(n - w, n + w, mix(-w, 1.0 + w, m));
 }
+// The slope of a snow layer's edge (dh/dx, dh/dz) where its amount m runs from 1 to 0: about 35 cm thick, and never thinner
+// than a pixel or two, so that a drift far up a mountain still has a lit side and a shaded one. Derivatives: a flat call.
+vec2 snow_lip(float m, vec2 p, float px) {
+    vec2 a = dFdx(p), b = dFdy(p);
+    float det = a.x * b.y - a.y * b.x;
+    if (abs(det) < 1e-12 || m > 0.995) return vec2(0.0);
+    vec2 d = vec2(dFdx(m), dFdy(m));
+    vec2 g = vec2(d.x * b.y - d.y * a.y, d.y * a.x - d.x * b.x) / det;      // (dm/dx, dm/dz)
+    g *= max(0.35, 1.3 * px);
+    float l = length(g);
+    return g * (min(l, 1.25) / max(l, 1e-4));
+}
 vec3 snow_tone(float fresh, float pack, float dust) {
     vec3 c = mix(kSnowOld, mix(kSnowFresh, kSnowPacked, 0.75 * pack), fresh);
     c *= mix(1.0, 0.94 + 0.09 * (1.0 - pack), 1.0 - fresh);

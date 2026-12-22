@@ -332,6 +332,9 @@ def pendant_bar(xa, xb, y, z, drop_from):
         cyl('o_black', (x, y, z + 0.07), (x, y, drop_from), 0.006, 5, False)
 
 
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'office_kit.py')).read())       # (the furniture's real shapes: they take the place of the simple ones above)
+
+
 def build():
     # ---------------------------------------------------------------- plinth and terrace
     box(CONC, (X0 - 1.5, YS - 6.0, -0.9), (X1 + 2.6, YN + 0.6, F), True)
@@ -504,7 +507,7 @@ def build():
     collide((8.94, 2.5, F), (9.06, YN, MEZ))
     box(STEEL, (8.95, 1.2, F), (9.05, 1.3, MEZ - 0.27)); box(STEEL, (8.95, 2.4, F), (9.05, 2.5, MEZ - 0.27)); box(STEEL, (8.95, 1.3, F + 2.2), (9.05, 2.4, F + 2.26))    # the door's posts
     put_door('office', 's', NPC, (9.0, 1.3, F), 90.0, 1.1, 2.2, -95.0, 0.9, 0, 'white')       # (the meeting room's door: a leaf of the door kit, into the room)
-    box(WOOD, (10.0, 3.3, F + 0.72), (13.6, 4.7, F + 0.76))                                     # the table
+    rbox(WOOD, (10.0, 3.3, F + 0.72), (13.6, 4.7, F + 0.76), 0.016, seg=3)                                     # the table
     for x in (10.5, 13.1):
         box(STEEL, (x - 0.04, 3.6, F), (x + 0.04, 4.4, F + 0.72))
     collide((10.0, 3.3, F), (13.6, 4.7, F + 0.78))
@@ -520,34 +523,32 @@ def build():
     # the kitchen: a run of units along the back wall up to the frame's column (x = 6), the
     # fridge and a tall cupboard beyond it, and an island
     box('o_white', (3.6, YN - 0.72, F + 0.1), (5.78, YN - 0.12, F + 0.9)); box('o_black', (3.62, YN - 0.66, F), (5.76, YN - 0.12, F + 0.1))
-    box(WOOD, (3.55, YN - 0.76, F + 0.9), (5.8, YN - 0.1, F + 0.94))
+    rbox(WOOD, (3.55, YN - 0.76, F + 0.9), (5.8, YN - 0.1, F + 0.94), 0.010, seg=3)
+    for k in range(4): rbox('o_white', (3.606 + 0.545 * k, YN - 0.738, F + 0.106), (4.139 + 0.545 * k, YN - 0.715, F + 0.894), 0.005)      # the fronts
+    kitchen_things(YN)
     for k in range(4):          # the drawer fronts' joints and handles
         xk = 3.6 + 0.545 * (k + 1)
         if k < 3: box('o_black', (xk - 0.004, YN - 0.724, F + 0.1), (xk + 0.004, YN - 0.72, F + 0.9))
-        box(STEEL, (xk - 0.40, YN - 0.745, F + 0.78), (xk - 0.14, YN - 0.72, F + 0.80))
+        box(STEEL, (xk - 0.40, YN - 0.762, F + 0.78), (xk - 0.14, YN - 0.736, F + 0.80))
     box('o_black', (3.85, YN - 0.62, F + 0.90), (4.5, YN - 0.22, F + 0.945)); box('o_metal', (3.89, YN - 0.58, F + 0.86), (4.46, YN - 0.26, F + 0.944))      # the sink
-    cyl('o_metal', (4.17, YN - 0.2, F + 0.94), (4.17, YN - 0.2, F + 1.2), 0.014, 8); cyl('o_metal', (4.17, YN - 0.2, F + 1.2), (4.17, YN - 0.4, F + 1.2), 0.014, 8)
+    tube('o_metal', [(4.17, YN - 0.2, F + 0.94), (4.17, YN - 0.2, F + 1.12)] + [(4.17, YN - 0.29 + 0.09 * math.cos(math.pi * k / 8), F + 1.12 + 0.09 * math.sin(math.pi * k / 8)) for k in range(1, 9)] + [(4.17, YN - 0.38, F + 1.07)], 0.011, 10); tube('o_metal', [(4.17, YN - 0.2, F + 0.985), (4.26, YN - 0.2, F + 1.01)], 0.006, 8)
     box('o_black', (4.85, YN - 0.6, F + 0.94), (5.6, YN - 0.2, F + 0.95))                           # the hob
     box('o_white', (3.6, YN - 0.42, F + 1.5), (5.78, YN - 0.12, F + 2.2))                           # wall cupboards
     for k in range(1, 4):
         box('o_black', (3.6 + 0.545 * k - 0.004, YN - 0.424, F + 1.5), (3.6 + 0.545 * k + 0.004, YN - 0.42, F + 2.2))
     box('o_light', (3.7, YN - 0.40, F + 1.49), (5.7, YN - 0.34, F + 1.5))                            # a strip of light under them
-    collide((3.55, YN - 0.78, F), (5.82, YN, F + 2.2)); mug(4.7, YN - 0.5, F + 0.94); mug(5.7, YN - 0.3, F + 0.94, 'o_orange')
-    box('o_metal', (6.3, YN - 0.74, F + 0.03), (7.2, YN - 0.12, F + 2.0)); box('o_black', (6.32, YN - 0.72, F), (7.18, YN - 0.14, F + 0.03))        # the fridge
-    box('o_black', (6.3, YN - 0.744, F + 0.72), (7.2, YN - 0.74, F + 0.73)); box(STEEL, (6.36, YN - 0.77, F + 0.9), (6.385, YN - 0.74, F + 1.6))
+    collide((3.55, YN - 0.78, F), (5.82, YN, F + 2.2)); mug(5.32, YN - 0.66, F + 0.94, 'o_orange')
+    rbox('o_metal', (6.3, YN - 0.70, F + 0.03), (7.2, YN - 0.12, F + 2.0), 0.012); rbox('o_metal', (6.3, YN - 0.745, F + 0.04), (7.2, YN - 0.705, F + 0.718), 0.012, seg=3); rbox('o_metal', (6.3, YN - 0.745, F + 0.732), (7.2, YN - 0.705, F + 1.995), 0.012, seg=3); box('o_black', (6.32, YN - 0.72, F), (7.18, YN - 0.14, F + 0.03))        # the fridge
+    for za, zb in ((0.9, 1.6), (0.36, 0.66)): tube(STEEL, [(6.37, YN - 0.742, F + za), (6.37, YN - 0.785, F + za + 0.015), (6.37, YN - 0.785, F + zb - 0.015), (6.37, YN - 0.742, F + zb)], 0.010, 8)
     box('o_white', (7.22, YN - 0.72, F + 0.1), (8.5, YN - 0.12, F + 2.2)); box('o_black', (7.24, YN - 0.66, F), (8.48, YN - 0.12, F + 0.1))         # a tall cupboard
     box('o_black', (7.856, YN - 0.724, F + 0.1), (7.864, YN - 0.72, F + 2.2)); box(STEEL, (7.78, YN - 0.745, F + 0.9), (7.80, YN - 0.72, F + 1.4)); box(STEEL, (7.92, YN - 0.745, F + 0.9), (7.94, YN - 0.72, F + 1.4))
     collide((6.3, YN - 0.78, F), (8.5, YN, F + 2.2))
-    box('o_white', (4.2, 3.5, F + 0.1), (7.6, 4.3, F + 0.9)); box('o_black', (4.25, 3.55, F), (7.55, 4.25, F + 0.1)); box(WOOD, (4.1, 3.4, F + 0.9), (7.7, 4.4, F + 0.95))
+    box('o_white', (4.2, 3.5, F + 0.1), (7.6, 4.3, F + 0.9)); box('o_black', (4.25, 3.55, F), (7.55, 4.25, F + 0.1)); rbox(WOOD, (4.1, 3.4, F + 0.9), (7.7, 4.4, F + 0.95), 0.014, seg=3)
     laptop(6.6, 3.85, 0.2, F + 0.95); mug(7.1, 3.7, F + 0.95)
     collide((4.1, 3.4, F), (7.7, 4.4, F + 0.96))
     for i in range(4):          # bar stools
         x = 4.6 + 0.85 * i
-        cyl(STEEL, (x, 3.0, F), (x, 3.0, F + 0.68), 0.025, 8, False); cyl('o_orange', (x, 3.0, F + 0.68), (x, 3.0, F + 0.73), 0.19, 16)
-        for q in range(12):
-            a0, a1 = TAU * q / 12, TAU * (q + 1) / 12
-            cyl(STEEL, (x + 0.15 * math.cos(a0), 3.0 + 0.15 * math.sin(a0), F + 0.28), (x + 0.15 * math.cos(a1), 3.0 + 0.15 * math.sin(a1), F + 0.28), 0.01, 5, False)
-        cyl(STEEL, (x, 3.0, F), (x, 3.0, F + 0.02), 0.2, 12)
+        bar_stool(x, 3.0, F)
     for i in range(3):          # three cone pendants over the island
         x = 4.9 + 1.0 * i
         cyl('o_black', (x, 3.9, F + 1.95), (x, 3.9, MEZ - 0.22), 0.006, 5, False)
@@ -575,11 +576,7 @@ def build():
     # the lounge by the west glass
     box('o_rug', (-0.6, -6.0, F + 0.012), (4.9, -2.4, F + 0.022))
     sofa(-0.1, 2.7, -3.35, -2.45, 'N'); sofa(3.65, 4.55, -5.7, -3.3, 'E')
-    box(WOOD, (0.6, -5.0, F + 0.34), (2.3, -4.1, F + 0.38))
-    for (lx, ly) in ((0.68, -4.92), (2.22, -4.92), (0.68, -4.18), (2.22, -4.18)):
-        box(STEEL, (lx - 0.02, ly - 0.02, F), (lx + 0.02, ly + 0.02, F + 0.34))
-    box(STEEL, (0.66, -4.94, F + 0.30), (2.24, -4.16, F + 0.34)); mug(1.0, -4.4, F + 0.38); mug(1.9, -4.7, F + 0.38, 'o_orange')
-    obox('o_white', 1.45, -4.55, 0.3, (-0.15, -0.11, F + 0.38), (0.15, 0.11, F + 0.40)); obox('o_fabric', 1.47, -4.56, 0.42, (-0.13, -0.10, F + 0.40), (0.13, 0.10, F + 0.415))
+    low_table(0.6, -5.0, 2.3, -4.1, F); mug(1.0, -4.4, F + 0.38); mug(1.9, -4.7, F + 0.38, 'o_orange')
     collide((0.6, -5.0, F), (2.3, -4.1, F + 0.4))
     # a ring light over the lounge
     for k in range(24):
@@ -589,7 +586,7 @@ def build():
     for a in (0.4, 2.5, 4.6):
         cyl('o_black', (1.5 + 1.3 * math.cos(a), -4.2 + 1.3 * math.sin(a), F + 2.9), (1.5 + 0.3 * math.cos(a), -4.2 + 0.3 * math.sin(a), EAVE - 0.42), 0.006, 5, False)
     # reception: a concrete and timber desk facing the door
-    box(CONC, (5.2, -4.9, F), (5.6, -2.3, F + 1.05)); box(WOOD, (5.1, -5.0, F + 1.05), (6.3, -2.2, F + 1.09)); box('o_white', (5.6, -4.9, F), (6.3, -2.3, F + 0.74))
+    box(CONC, (5.2, -4.9, F), (5.6, -2.3, F + 1.05)); rbox(WOOD, (5.1, -5.0, F + 1.05), (5.75, -2.2, F + 1.09), 0.012, seg=3); rbox('o_white', (5.6, -4.9, F + 0.70), (6.3, -2.3, F + 0.74), 0.008); rbox('o_white', (5.6, -4.9, F), (6.24, -4.45, F + 0.70), 0.008); rbox('o_white', (5.6, -2.75, F), (6.24, -2.3, F + 0.70), 0.008)
     collide((5.1, -5.0, F), (6.3, -2.2, F + 1.1))
     monitor(5.92, -3.6, -math.pi * 0.5, F + 0.74); chair(6.82, -3.58, math.pi * 0.5 + 0.2); mug(5.9, -2.9, F + 0.74)
     # a model of the rocket on a plinth, by the entrance
@@ -611,7 +608,7 @@ def build():
     for (x, y) in ((-16.9, -6.1), (-16.9, 5.9), (-0.9, -5.9), (2.2, -1.3), (8.2, -6.0), (13.6, -6.0)):
         planter(x, y, F, 0.36, 0.62, 0.85)
     # ---------------------------------------------------------------- on the mezzanine
-    box(WOOD, (5.0, 2.4, MEZ + 0.71), (9.0, 3.8, MEZ + 0.75))
+    rbox(WOOD, (5.0, 2.4, MEZ + 0.71), (9.0, 3.8, MEZ + 0.75), 0.012, seg=3)
     for x in (5.1, 8.9):
         box(STEEL, (x - 0.03, 2.5, MEZ), (x + 0.03, 3.7, MEZ + 0.71))
     collide((5.0, 2.4, MEZ), (9.0, 3.8, MEZ + 0.78))
@@ -629,12 +626,7 @@ def build():
             box(STEEL, (x - 0.02, YN - 0.5, MEZ), (x + 0.02, YN - 0.12, MEZ + 1.96))
         collide((sa, YN - 0.5, MEZ), (sb, YN, MEZ + 2.0))
     for x in (11.0, 12.6):      # two armchairs looking out over the hall
-        box('o_black', (x - 0.36, 1.34, MEZ + 0.12), (x + 0.36, 2.06, MEZ + 0.2))
-        for (lx, ly) in ((x - 0.33, 1.37), (x + 0.33, 1.37), (x - 0.33, 2.03), (x + 0.33, 2.03)):
-            cyl(STEEL, (lx, ly, MEZ + 0.02), (lx, ly, MEZ + 0.12), 0.016, 6)
-        box('o_fabric', (x - 0.28, 1.32, MEZ + 0.2), (x + 0.28, 1.92, MEZ + 0.42)); box('o_fabric', (x - 0.28, 1.92, MEZ + 0.28), (x + 0.28, 2.1, MEZ + 0.84))
-        box('o_fabric', (x - 0.4, 1.3, MEZ + 0.2), (x - 0.28, 2.1, MEZ + 0.58)); box('o_fabric', (x + 0.28, 1.3, MEZ + 0.2), (x + 0.4, 2.1, MEZ + 0.58))
-        collide((x - 0.4, 1.3, MEZ), (x + 0.4, 2.14, MEZ + 0.85))
+        sofa(x - 0.4, x + 0.4, 1.3, 2.1, 'N', MEZ + 0.02, 0.42, False)
     cyl(STEEL, (11.8, 1.7, MEZ + 0.02), (11.8, 1.7, MEZ + 0.44), 0.02, 8); cyl(WOOD, (11.8, 1.7, MEZ + 0.44), (11.8, 1.7, MEZ + 0.47), 0.22, 18); mug(11.84, 1.66, MEZ + 0.47)
     planter(13.8, 1.4, MEZ, 0.3, 0.5, 0.7)
 

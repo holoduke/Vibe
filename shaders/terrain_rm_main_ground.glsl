@@ -39,7 +39,7 @@
         vec3 rock_l  = vec3(0.165, 0.155, 0.140) * mix(0.8, 1.15, v_l);
         vec3 alb = mix(rock_l, grass_l, smoothstep(0.52, 0.74, up_l));
         alb = mix(alb, vec3(0.27, 0.235, 0.165), (1.0 - smoothstep(wl + 0.3, wl + 1.6, pos.y)) * float(scene.water_params.x > 0.5));
-        alb = mix(alb, vec3(0.80, 0.83, 0.88), smoothstep(0.55, 0.75, up_l) * max(g_snow, smoothstep(250.0, 330.0, pos.y + 40.0 * v_l)));
+        alb = mix(alb, vec3(0.80, 0.83, 0.88), smoothstep(0.55, 0.75, up_l) * max(g_snow, smoothstep(250.0, 330.0, rangeClimateY(pos.y, pos.xz) + 40.0 * v_l)));
         if (!rm_far_chart()) brunaGround(pos,t,brunaField(pos.xz),vec3(1.),alb,n_l);
         vec2 ruv_l, rdir_l;
         vec2 road_l = g_far_chart ? vec2(0.0) : roadWeights(pos.xz, ruv_l, rdir_l);
@@ -563,6 +563,11 @@
                     {
                         float rk_bm;
                         vec3  rk_tone = rk_breaker(pos, nor, t, fp, rm_cliff_grad, rk_bm);
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+                        vec3 fr_g;
+                        rk_tone *= rk_fracture(pos, nor, rs_bed_normal(pos.xz), fp, fr_g);
+                        rm_cliff_grad = 0.6 * rm_cliff_grad + fr_g;
+#endif
                         rm_cliff_alb = rk_gradient(pos, rm_cliff_alb * rk_tone, 1.0 - clamp(nor.y, 0.0, 1.0), scene.water_params.y);
                         rm_cliff_grad *= rm_cliff;
                     }
@@ -589,7 +594,7 @@
             vec3 dB = cross(nor, dT);
             // (under the summer snow the scans' relief gives way too: laid from above or along the wall it streaked the
             //  snow down a slope - snow_line.glsl; getMaterial drops their tint there)
-            float dsn = pos.y > kSnowLowest ? snow_summer(pos.y, 0.25, nor.z) * smoothstep(0.3, 0.7, nor.y) * summerKeep : 0.0;
+            float dsn = pos.y > kSnowLowest ? snow_summer(rangeClimateY(pos.y, pos.xz), 0.25, nor.z) * smoothstep(0.3, 0.7, nor.y) * summerKeep : 0.0;
             nor = normalize(mix(nor, normalize(dT * dn.x + dB * dn.y + nor * dn.z), dw * (1.0 - 0.75 * dsn)));
             nor = normalize(nor - rm_cliff_grad);
             float cav = mix(0.62, 1.10, smoothstep(0.15, 0.85, nD.a));  // pits darker, bumps a touch brighter

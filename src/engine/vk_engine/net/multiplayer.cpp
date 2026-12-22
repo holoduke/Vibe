@@ -198,6 +198,8 @@ void VulkanEngine::mp_update(float dt) {
                 centry_->remote.erase(entry);
             }
         }
+        // (his aircraft too: nobody flies it, and anybody may board it)
+        if (spacejet_) for (auto& f : spacejet_->flights) if (f.flyable && !f.dead && f.owner == id) { f.owner = 0; f.pilot = 0; f.fc.throttle = 0.0f; f.fc.afterburner = false; }
         for (auto* car : jeep_all_) {
             if (car->net_owner != id || car->driving || car->net_mine) continue;
             car->net_owner = 0;

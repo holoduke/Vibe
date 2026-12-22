@@ -15,7 +15,7 @@
 // SINCE 2026-12-09 (step E) every road that is not one of the level's highways is such a file's - also the ones other
 // systems drive (the repair teams, the beach's guests, the quarry's lorries): they ask for it BY ITS ID,
 // `<package id>/<road name>` (highway::road_line), not by a line number. Further statements:
-//     from <road id>             the road it leaves: `course` (the default) or `south` (the south highway)
+//     from <road id>             the road it leaves: `course` (the default), `south` (the south highway) or `pass` (the volcano's mountain road)
 //     reach <m>                  how far that road may pass from `leave` (120)
 //     square <m> <m> [<m>]       its first points, that far out square off the parent's centre line (7 22; a searched road 7 45)
 //                                (since 2026-12-11 the stretch is STRAIGHT: with two points between them, with three to the

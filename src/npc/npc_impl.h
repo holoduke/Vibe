@@ -9,6 +9,7 @@
 #pragma once
 #include "npc/npc.h"
 #include "npc/people_grid.h"
+#include "npc/pastime.h"
 #include "npc/football.h"
 #include "npc/no_walk.h"
 #include "npc/pad_clearance.h"
@@ -772,6 +773,10 @@ struct World::Impl {
     void commuter_plan(Agent& a);      // (he has arrived at cm_place: where his work is there, and where he waits afterwards)
     void step_commuter(Agent& a, float dt);
     void step_hiker(Agent& a, float dt);
+    bool idles(const Agent& a) const;             // (npc/pastime.h: what somebody does while he stands about)
+    bool in_open(const Agent& a) const;
+    // Two of every seven who go over the land go at a run, in sports clothes, with rests to stretch.
+    static bool jogs(const Agent& a) { return a.role == Hiker && a.look % 7u < 2u; }
     void step_person(Agent& a, float dt);
 
     // ---------------------------------------------------------------- cars

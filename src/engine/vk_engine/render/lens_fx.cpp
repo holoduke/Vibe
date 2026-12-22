@@ -362,6 +362,12 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
                 hot.emplace_back(p,radius);
                 hot.emplace_back(.68f*heat,1.3f,.44f,2.1f);
             });
+            int air=0;
+            volcano::stream_points(eye,140.f,2,[&](glm::vec3 p,float w,float,float k) {
+                if (air++>=6) return;
+                hot.emplace_back(p+glm::vec3(0,1.8f,0),1.5f*w);
+                hot.emplace_back(.55f*k,1.3f,.44f,2.1f);
+            });
         }
         // The rocket: its plume while it is low over the pad.
         if (launch_site_placed_ && rocket_.thr_vis > 0.01f && rocket_.alt < 700.0f && rocket_.stage != 3) {

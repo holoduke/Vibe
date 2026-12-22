@@ -1729,6 +1729,8 @@ private:
         float         wall_pressure[2]{}, previous_heading=0.f, limb_speed=0.f;
         glm::vec3     limb_previous[4]{};
         bool          limb_valid=false;
+        uint8_t       pastime = 0; float pastime_t = 0.0f;   // (npc/pastime.h: what he does while he stands about, for how long)
+        glm::vec4     ember{0.0f}, breath{0.0f};         // (his cigarette's end and the smoke he breathes out: where, and how much)
         float         npc_phase = 0.0f;                // seconds into the loop it plays (npc_world.cpp)
         bool          unarmed = false;                 // nothing in the hands (the station's people: npc_world.cpp)
         bool          pistol = false;                  // armed with the service pistol, not the rifle (an officer on foot: npc_world.cpp)

@@ -1,4 +1,6 @@
 // What each class of entity puts on the wire, and back - see views.h.
+#include "npc/pastime.h"
+#include "npc/beach_life.h"
 #include "server/views.h"
 #include "npc/sports.h"
 #include "npc/football.h"
@@ -9,6 +11,13 @@
 namespace vibe::server {
 
 namespace sk = npc::shark;
+
+// Whose hands are free for a pastime (npc_step.cpp sets one only then), and the item number that says so: nothing carried has it.
+static constexpr uint8_t kPastimeItem = 15;
+static bool idles(const npc::View& v) {
+    return v.kind == npc::Kind::Person && !v.hidden && v.act == npc::Act::None && v.pose == npc::Pose::Stand && !v.item &&
+           !npc::beachlife::game(v.style) && !npc::sports::active(v.style) && !npc::football::playing(v.style);
+}
 
 void pack_view(const npc::View& v, Ent& e) {
     e = Ent();
@@ -65,6 +74,8 @@ void pack_view(const npc::View& v, Ent& e) {
         return;
     }
     for (int k = 0; k < 3; ++k) { const int32_t c = q_cm(v.aim[k]); e.slow[7 + k * 3] = uint8_t(c); e.slow[8 + k * 3] = uint8_t(c >> 8); e.slow[9 + k * 3] = uint8_t(c >> 16); }
+    // (npc/pastime.h: which one goes with the hands' byte - they are empty then -, so that its beginning and its end are a change)
+    if (idles(v)) if (const int k = npc::pastime::of(v.act_t)) e.slow[5] = uint8_t(kPastimeItem | (k << 4));
     e.slow_tick = uint8_t(std::clamp(std::lround(v.act_t * 20.0f), 0L, 255L));
 }
 
@@ -123,6 +134,16 @@ bool unpack_view(const Shown& s, npc::View& v) {
     if (s.has_dyn) { v.pos = s.pos; v.yaw = s.yaw; v.speed = s.speed; }
     if (v.kind==npc::Kind::Person && v.act==npc::Act::None && npc::football::playing(v.style))
         v.act_t=float(s.slow_tick)*.05f;
+    if (v.kind == npc::Kind::Person && (s.slow[5] & 15) == kPastimeItem) {
+        v.item = 0;
+        const int k = s.slow[5] >> 4;
+        if (k < npc::pastime::kKinds && idles(v)) v.act_t = npc::pastime::code(npc::pastime::Kind(k));
+    }
+    // (the beach's ball games: the phase told, carried on)
+    if (v.kind == npc::Kind::Person && !v.hidden && v.pose == npc::Pose::Stand && v.act == npc::Act::None && npc::beachlife::game(v.style)) {
+        if (!std::isfinite(s.slow_age) || s.slow_age < 0.f) return false;
+        v.act_t = npc::sports::phase(float(s.slow_tick) * .05f + s.slow_age * npc::beachlife::kClockRate);
+    }
     // The slow record contains the fixed baseline and strike phase. Sample
     // between packets so a receiver's feet and racket share the ball clock.
     if (v.kind==npc::Kind::Person && !v.hidden && v.pose==npc::Pose::Stand &&

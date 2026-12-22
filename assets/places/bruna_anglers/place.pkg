@@ -3,6 +3,7 @@ id bruna_anglers
 version 1
 slab
 places bank.places
+roads lake.roads
 box plot -7 -20 7 7.5 top 6.1
 stream far far.mesh read 1860 free 2070
 stream lodge lodge.mesh read 530 free 654

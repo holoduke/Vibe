@@ -54,4 +54,22 @@ float shaft_scatter(float openSky, bool volumetric) {
     return openSky / (1.0f + (volumetric ? 2.5f : .65f) * openSky);
 }
 
+// NIGHT EYES (2026-12-23): in the dark the eye's cones give up and its rods see on, without colour and most sensitive to
+// blue-green: a moonlit field is grey-blue, a red car nearly black, while a lamp beside it keeps its colour. col: the light
+// before exposure; scene_avg: the metered average in the reference units of exposure.comp (dark below 0.01).
+vec3 night_eyes(vec3 col, float scene_avg, float unit) {
+    float dark = 1.0f - smoothstep(0.0006f, 0.012f, scene_avg);
+    if (dark <= 0.0f) return col;
+    float y = dot(col, vec3(0.2126f, 0.7152f, 0.0722f)) * unit;
+    float rods = 1.0f - smoothstep(0.0015f, 0.020f, y);           // (what is lit is seen by the cones)
+    float v = dot(col, vec3(0.06f, 0.60f, 0.34f));
+    return mix(col, v * vec3(0.86f, 1.00f, 1.22f), 0.62f * dark * rods);
+}
+// HALATION: light that went through the film comes back off its base and exposes the red layer again round a strong lamp.
+// glow: the bloom (a wide blur of what is bright); here: this pixel's own light. Only where the glow is stronger than the place.
+vec3 film_halation(vec3 glow, float here) {
+    float g = dot(glow, vec3(0.2126f, 0.7152f, 0.0722f));
+    return g * vec3(1.0f, 0.27f, 0.05f) * smoothstep(0.02f, 0.6f, g / (here + 0.35f * g + 1e-4f) - 0.5f);
+}
+
 #endif

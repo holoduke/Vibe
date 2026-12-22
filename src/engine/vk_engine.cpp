@@ -1201,7 +1201,14 @@ void VulkanEngine::run() {
             CPU_SCOPE("loop-tail");       // (what follows belongs to the next frame's time: logs, the quality steps)
             { static const char* af = std::getenv("VIBE_TEST_ANIM_FROM");      // VIBE_TEST_ANIM_FROM=<seconds>: the animation clock reads that at the first game frame and runs on (a long play's water, wind and clouds without playing an hour)
               static const double from = af ? std::atof(af) - glfwGetTime() : 0.0;
-              anim_time_ = static_cast<float>(std::fmod(glfwGetTime() + from, 3600.0)); }
+              // (2026-12-23) IN A SESSION ALL MACHINES SHARE THIS CLOCK: the harbour's crane, the feeder ship, the lava and the eruptions go
+              // by it. Taken over in one step on joining, then eased: the session's own clock is corrected by a few ms now and then.
+              static double shift = 0.0;
+              if (net_ && net_->role() != net::Role::Off && net_->role() != net::Role::Solo && net_->clock_known()) {
+                  const double off = net_->session_ms() * 0.001 - glfwGetTime() - shift;
+                  shift += std::abs(off) > 0.25 ? off : off * 0.02;
+              }
+              anim_time_ = static_cast<float>(std::fmod(std::max(0.0, glfwGetTime() + from + shift), 3600.0)); }
             // VIBE_TEST_ANIM_TIME=<seconds>: the animation clock stands still at that time (water,
             // wind, clouds the same in every capture: pictures of two builds can be compared).
             { static const char* at = std::getenv("VIBE_TEST_ANIM_TIME"); if (at) anim_time_ = static_cast<float>(std::atof(at)); }
@@ -1247,10 +1254,10 @@ void VulkanEngine::run() {
                 static const long long vr_at = [] { const char* e = std::getenv("VIBE_LOG_VRAM"); return e ? std::atoll(e) : -1LL; }();
                 if (vr_at >= 0 && frame_number_ == uint64_t(vr_at)) { vram_report(allocator_, "frame"); vram_report_targets(); }
             }
-            // VIBE_LOG_MEM=1: every 600 frames, what the game holds - to see whether moving
+            // Every 18 000 frames (some five minutes), so that a long evening leaves a trace of what grew; VIBE_LOG_MEM=1: every 600 frames, what the game holds - to see whether moving
             // about the world leaves anything behind (it must come back to where it was).
             // (VIBE_LOG_MEM=<n>, n >= 30: every n frames instead.)
-            static const int lm_every = [] { const char* e = std::getenv("VIBE_LOG_MEM"); return !e ? 0 : (std::atoi(e) >= 30 ? std::atoi(e) : 600); }();
+            static const int lm_every = [] { const char* e = std::getenv("VIBE_LOG_MEM"); return !e ? 18000 : (std::atoi(e) >= 30 ? std::atoi(e) : 600); }();
             if (lm_every > 0 && frame_number_ % uint64_t(lm_every) == 0) {
                 VmaBudget bud[VK_MAX_MEMORY_HEAPS]{};
                 vmaGetHeapBudgets(allocator_, bud);

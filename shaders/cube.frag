@@ -579,7 +579,7 @@ void main() {
         moss *= 1.0 - bare * (1.0 - smoothstep(band, 1.70 * band, ground.above - lift));
         alb = mix(alb, vec3(0.10, 0.17, 0.05), moss);
         alb *= mix(vec3(1.),vec3(.69,.50,.44),brunaBare(wposr));
-        float snr = brunaSnow(wposr,Nr.z) * smoothstep(0.55, 0.85, Nr.y);      // (snow on what faces up only: none along the beds' edges)
+        float snr = brunaSnow(wposr,Nr.z) * smoothstep(0.42, 0.62, Nr.y + 0.12 * (tnoise(wposr.xz * 2.3) - 0.5));      // (snow on what faces up only: none along the beds' edges)
         alb = mix(alb, vec3(0.88, 0.9, 0.95), clamp(snr, 0.0, 1.0));
         brunaRockDrift(wposr,Nr,alb);
         // Loose boulders have a shallower contact than formations. Limit terrain

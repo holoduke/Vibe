@@ -1002,8 +1002,9 @@ void Session::send_car_damage(uint16_t key, const uint8_t* data, size_t size) {
 void Session::send_plane(const PlaneState& s) {
     if (!d_->host || !plane_is_sane(s)) return;
     MsgPlane m{ kMsgPlane, id_, pack_plane(s) };
-    if (role_ == Role::Host) d_->send_all(&m, sizeof(m), false);
-    else if (role_ == Role::Client) d_->send(d_->server, &m, sizeof(m), false);
+    const bool sure = (s.flags & kPlaneCrashed) != 0;      // (told once: must arrive, or the wreck hangs in the air there)
+    if (role_ == Role::Host) d_->send_all(&m, sizeof(m), sure);
+    else if (role_ == Role::Client) d_->send(d_->server, &m, sizeof(m), sure);
 }
 
 bool Session::take_plane(PlaneState& out, uint32_t& from) {
@@ -1339,7 +1340,7 @@ void Session::update(double now, const PlayerState& local, bool allow_join) {
                     for (auto& pi : d_->peers) if (pi.peer == ev.peer) who = pi.id;
                     ok = ok && who != 0;
                     m.id = who;
-                    if (ok) d_->send_all(&m, sizeof(m), false, ev.peer);
+                    if (ok) d_->send_all(&m, sizeof(m), (ps.flags & kPlaneCrashed) != 0, ev.peer);
                 } else ok = ok && ev.peer == d_->server && player_epoch(m.id);
                 if (ok && m.id != id_ && planes_in_.size() < 256) planes_in_.push_back({ ps, m.id });
             } else if (type == kMsgSnapshot && len > 1 && len <= 1 + kMaxSnapshotBytes) {

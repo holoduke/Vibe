@@ -1308,6 +1308,7 @@ void main() {
         // (finite.glsl: min() hands a NaN back as the cap on some drivers - a glow - so by its bits)
         bloom = finite_clamp(bloom, 4.0);
         hdr += bloom * pc.bloom_params.x;
+        hdr += film_halation(bloom, before_glow) * (0.55 * pc.bloom_params.x);
     }
     // Lens flare is gated at call-site too: even though lens_flare's
     // first line returns early when disabled, hoisting the test out of
@@ -1337,6 +1338,7 @@ void main() {
     // weighted 1 : 4, the dark-scene curve and the indoor term; see post_fx.cpp. The old
     // centre-weighted average and its 0.7 - 1.6 clamp are gone. Strength 0 = off: only the
     // manual compensation applies.)
+    if (pfx.d.valid > 0.5) hdr = night_eyes(hdr, pfx.d.avg * pfx.d.expo.w, pfx.d.expo.w);
     hdr *= pfx_exposure(pfx.d);
 
     // NaN / inf guard — any single corrupt pixel before tonemap (e.g. a

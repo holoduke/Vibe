@@ -7,6 +7,7 @@
 #include "engine/quarry.h"        // (the sandstone quarry's pit and yard: quarry::ground - shaders/quarry_region.glsl)
 #include "engine/globe.h"
 #include "engine/region_tile.h"
+#include "engine/range.h"
 #include "engine/volcano.h"
 #include "engine/bruna_trees.h"
 #include "engine/water_course.h"
@@ -279,8 +280,9 @@ inline float height_land(float a, glm::vec2 wp, float wl) {
     if (w <= 0.0f) return h;
     const auto mountain=volcano::sample(wp.x,wp.y,!t_road_search);
     if (mountain.weight>=1.f) return mountain.height;
-    const float rng = ranges(wp * 0.001f);
-    return mountain.ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl));
+    const float R = range::height(wp.x, wp.y);          // (the long range behind the volcano: engine/range.h)
+    const float rng = std::max(ranges(wp * 0.001f), range::relief(R));
+    return mountain.ground(height_core(h, a, w, rng, continent(wp * 0.001f), wl) + R);
 }
 // The globe part (shaders/world_map.glsl wm_*_globe: keep in step). hp: home coordinates (m),
 // G: the point on the sphere.
@@ -298,8 +300,9 @@ inline float ranges_globe(glm::vec2 mk, const glm::dvec3& G) {
 }
 inline float height_globe(float a, glm::vec2 hp, const glm::dvec3& G, float wl) {
     const glm::vec2 mk = hp * 0.001f;
-    const float rng = ranges_globe(mk, G);
-    return height_core(a * 120.0f, a, 1.0f, rng, continent_globe(mk, G), wl);
+    const float R = range::height(hp.x, hp.y);
+    const float rng = std::max(ranges_globe(mk, G), range::relief(R));
+    return height_core(a * 120.0f, a, 1.0f, rng, continent_globe(mk, G), wl) + R;
 }
 // THE LEVEL'S GROUND SHAPES (engine/world_places.h; assets/world/home.places `ground`): the
 // terraces of the launch site and of the tower's and the hospital's plot were two functions
@@ -482,6 +485,7 @@ float world_forest(float x, float z, float h, float ny, float water_level) {
     const bool at_home = home_coords(x, z, hpd);
     const auto mountain = at_home ? volcano::sample(float(hpd.x),float(hpd.y)) : volcano::Sample{};
     if (mountain.road < 9.f) return 0;
+    if (at_home) h = range::climate(h, hpd.x, hpd.y);
     if (at_home && highway::ready() && highway::distance(float(hpd.x), float(hpd.y)) < highway::kVerge + 12.0f) return 0.0f;      // (no woods on a highway)
     if (at_home && highway::ready() && highway::in_track_works(float(hpd.x), float(hpd.y), 2.0f)) return 0.0f;      // (nor on a cut track's banks)
     if (at_home && glm::dot(hpd, hpd) < globe::kBlend0 * globe::kBlend0) {
