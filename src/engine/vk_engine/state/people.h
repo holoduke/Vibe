@@ -9,6 +9,8 @@
 // (player_body.cpp body_push_pose).
 
 #include "engine/vk_engine.h"
+#include "engine/football_audio.h"
+#include "engine/tennis_audio.h"
 #include "engine/mh_people.h"
 #include "engine/skin_data.h"
 #include "engine/startup_jobs.h"
@@ -84,6 +86,13 @@ constexpr uint32_t kLookRow = 62 * 3;    // the look block's first row in a char
 constexpr uint32_t kWoundRow = 64 * 3;   // then its wounds: two rows each (shaders/people.glsl people_wounds)
 
 struct VulkanEngine::PeopleState {
+    struct MatchSound {
+        football_audio::Pitch pitch;
+        uint32_t ambience=0;
+        glm::vec3 source{};
+    } matches[2];
+    football_audio::Calls match_calls;
+    tennis_audio::Courts tennis;
     Mesh sports_kit{}; // shared rackets, weights and ball, allocated on first use
     struct Detail {
         SkinMesh* target;
