@@ -238,6 +238,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_BIG_ALLOC` | `engine/big_alloc_log.cpp` |  | Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01) |
 | `VIBE_LOG_BLAST` | `engine/vk_engine/terrain/blast_dirt.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_BLOOD` | `engine/vk_engine/render/blood_fluid_gpu.cpp`, `engine/vk_engine/people/npc_hits.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
+| `VIBE_LOG_BOAT` | `engine/vk_engine/vehicles/speedboat.cpp` | =1: the driven speedboat's place, speed, trim and heel in the log | The harbour made again |
 | `VIBE_LOG_BOLT` | `engine/vk_engine/player/combat.cpp`, `engine/vk_engine/car_shot.cpp` |  | Bullet impacts |
 | `VIBE_LOG_BOMB` | `engine/vk_engine/fx.cpp` | VIBE_LOG_BOMB=1: a bomb stopped by a building's shell (where) | Sparks of a shot, a bomb on a roof, a crater in paving (2026-12-04) |
 | `VIBE_LOG_BRAKE` | `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
@@ -1035,6 +1036,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_BEACH` | `engine/vk_engine/npc_world.cpp` | VIBE_TEST_BEACH=<hour>[,<fair 0..1>[,<hours a minute>]]: the hour the NPC world is told (the beach's people keep hours: npc/beach_day.h) whatever the sky's c... | Second pass (2026-12-06, evening): cars, lying down, music, the night, detail |
 | `VIBE_TEST_BLAST` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/vehicles/spacejets.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_BLOOD` | `engine/vk_engine/render/blood_fluid_gpu.cpp` | VIBE_TEST_BLOOD=<frame>[,<ml>[,<metres ahead>]] | The station's life, round two (2026-11-25, v0.4.0) |
+| `VIBE_TEST_BOAT` | `engine/vk_engine/vehicles/speedboat.cpp` | VIBE_TEST_BOAT=<frame>[,<boat>[,<throttle>[,<steer>[,<camera>]]]]: at that frame the player takes a speedboat's wheel and the test holds the controls | The harbour made again |
 | `VIBE_TEST_BOLTS_HIT_BODIES` | `engine/physics_world.cpp`, `engine/vk_engine/people/ragdoll.cpp` | VIBE_TEST_BOLTS_HIT_BODIES=1: as it was - a bolt's own body strikes the parts. To show the fault. | Sound in space (2026-11-25; car sound, fifth pass) |
 | `VIBE_TEST_BOMB` | `engine/vk_engine/fx.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_BOOM` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  |  |

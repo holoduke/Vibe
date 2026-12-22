@@ -1360,6 +1360,9 @@ void VulkanEngine::load_foliage_textures() {
             put(albedo_textures_[kTexPort + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, port_maps[k]);
             stbi_image_free(px);
         } else log::warnf("[port] missing artwork %s", port_maps[k]);
+        // (flat: the slot's stand-in is a rock's relief, which stood out on the containers' steel until 2026-12-22)
+        const unsigned char flat[] = {128, 128, 255, 255};
+        put(normal_textures_[kTexPort + k], flat, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, "port/flat", false);
     }
     if (std::string p = resolve("plant_atlas.png"); !p.empty()) {
         int w = 0, h = 0, c = 0;

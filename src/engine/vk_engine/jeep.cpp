@@ -4909,6 +4909,7 @@ void VulkanEngine::jeep_ride_place() {
 bool VulkanEngine::jeep_seat_of(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::CharacterAnimationInput::SeatExtras* more) const {
     for (const JeepState* c : jeep_all_)
         if (c->posed && c->net_owner == player && c->net_driven) { jeep_seat(*c, hip, hand_l, hand_r, legs, more); return true; }
+    if (player && boat_seat(player, hip, hand_l, hand_r, legs, more)) return true;      // (... or at a speedboat's wheel)
     return false;
 }
 

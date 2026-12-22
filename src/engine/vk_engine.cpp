@@ -847,7 +847,7 @@ void VulkanEngine::run() {
 
         // (how the controller is read: the player's state of the last frame - game/pad_map.h)
         const game::PadMode pad_mode = state_ != State::Playing ? game::PadMode::Menu : pilot_flying() ? game::PadMode::Pilot
-                                     : jeep_driving() ? game::PadMode::Driver : jeep_ride_ >= 0 ? game::PadMode::Passenger : game::PadMode::Foot;
+                                     : jeep_driving() || boat_driving() ? game::PadMode::Driver : jeep_ride_ >= 0 ? game::PadMode::Passenger : game::PadMode::Foot;
         InputFrame in; { CPU_SCOPE("up-input"); in = window_->consume_input(input_, pad_mode); }
         {   // zoomed in (aiming), the same hand movement turns the view less: the picture moves as much as ever
             const double zoom_k = double(std::tan(glm::radians(view_fov_deg_) * 0.5f) / std::tan(glm::radians(rt_.fov_vertical_deg()) * 0.5f));
@@ -949,12 +949,14 @@ void VulkanEngine::run() {
         { CPU_SCOPE("up-jeep"); jeep_tick(in, frame_dt); }           // (jeep.cpp: the driver's controls, before the physics)
         minigame_drive(frame_dt);                                    // (places/race_game.cpp: a race car held on the grid, or driven by the crew)
         { CPU_SCOPE("up-pilot"); pilot_tick(in, frame_dt); }          // (pilot.cpp: an aircraft's controls - the stick, the throttle, the gear, the view)
+        { CPU_SCOPE("up-boat"); boat_tick(in, frame_dt); }            // (speedboat.cpp: a boat's throttle, wheel and view)
         { CPU_SCOPE("up-keys"); loop_handle_keys(in, frame_dt); }
 
         { CPU_SCOPE("up-weapons"); loop_weapons_and_edit(in, frame_dt); }
 
         { CPU_SCOPE("up-simulate"); loop_simulate(in, frame_dt); }
         { CPU_SCOPE("up-jeep-after"); jeep_after_sim(frame_dt); }
+        { CPU_SCOPE("up-boat-after"); boat_after(frame_dt); boat_net_send(frame_dt); harbor_life_tick(frame_dt); }
         { CPU_SCOPE("up-minigame"); minigame_tick(frame_dt); }      // (the mini games: the race at the dirt track - places/race_game.cpp)
         car_replay_record(frame_dt);
         { CPU_SCOPE("up-net"); jeep_net_send(frame_dt); }           // (multiplayer: the cars simulated here, as they are now)
@@ -1023,6 +1025,7 @@ void VulkanEngine::run() {
             { CPU_SCOPE("+ui-talk"); talk_hud(); }                        // (people/talk.cpp: the [E] TALK prompt; in a talk the letterbox, subtitles, choices)
             { CPU_SCOPE("+ui-story"); story_hud(); }                      // (story/story.cpp: a scene's letterbox, fades, title cards)
             world_sound_hud();                 // (F9: the list of the world's sounds)
+            boat_hud();                        // (a speedboat's knots, or the prompt at one: speedboat.cpp)
             { CPU_SCOPE("+ui-pilot"); pilot_hud(); }                       // (an aircraft's HUD, or the prompt at one: pilot.cpp)
             { CPU_SCOPE("+ui-sites"); site_labels_hud(); }                 // the sites' names, from high up (sites.cpp)
             anim_debug_overlay();

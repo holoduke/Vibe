@@ -5397,3 +5397,12 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
       cool tint on the corridor's floor by the north wall. `VIBE_TEST_SKY_OLD=<frame>`: the old shadowed portals until
       that frame (a before / after in one run).
     - Anchors, buttons, colliders' count (226 -> 228: the two jambs) and the navmesh's walkable floor are as they were.
+
+## Weathered timber (the pier, the harbour's jetties)
+
+Texture index -77 (`shaders/timber_finish.glsl`, called in `cube.frag`) draws boards, beams and piles that have stood by the sea for years: growth
+bands with the fibre proud, checks, knots, silvered tops, water stains, salt, green growth low down, dark wet wood at the water. The mesh gives its uv
+in metres with u along the grain, so no picture is stretched or repeated, and every pattern fades before it is finer than a pixel.
+The beach's pier is `tools/beach/pier_kit.py` (run by `make_beach.py`); it keeps the plain pier's colliders, seats and lamps. The harbour's jetties and
+floating pontoons are in `tools/harbor/harbor_kit.py`. Timber, painted steel, metal, glass and plastic take no weed or lichen from the shore's tidal
+rule (`cube.frag`, `made`), and a boat's parts (`CastleMeshGpu::afloat`) no wet band either.

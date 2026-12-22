@@ -309,6 +309,7 @@ layout(push_constant) uniform PC {
 #include "gse_kit.glsl"         // the launch site's instruments and fittings: their atlas (binding 68), painted steel, fasteners (texture index -26 .. -29)
 #include "thatch_finish.glsl"   // a straw roof: stalks, cut ends, the eave's hanging stalks (texture index -30 .. -32)
 #include "skin_finish.glsl"     // the story lizard's skin, its eye, its field stone (texture index -34 .. -36)
+#include "timber_finish.glsl"      // weathered timber: the pier, the harbour's jetties (texture index -77)
 #include "forecourt_finish.glsl"   // the service station's painted steel, moulded plastic, cloth, concrete (texture index -73 .. -76)
 #include "bridge_finish.glsl"   // the interchange's cast concrete and galvanised steel (texture index -71, -72)
 #include "nuke_finish.glsl"     // the power station's world-space weathering on its concrete / cladding (texture slots 63, 64)
@@ -1496,6 +1497,7 @@ void main() {
         bool cd_leaf = is_foliage_px && !g_veg_solid;
         // THE TIDAL ZONE (shore_tidal.glsl, 2026-12-01): rock, piers, walls at the open sea - wrack, green
         if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vWorldPos, N, albedo);      // (forecourt_finish.glsl)
+        if (is_mesh_draw && tf_any(albedo_idx_raw) && g_people_mat <= 0) tf_surface(vWorldPos, vUv, N, albedo);      // (timber_finish.glsl)
         if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)
         // weed, barnacles, lichen by height over the sea's mean level, rock pools in the splash zone. Not
         // people, not cars (tex_params.w <= -2). BEFORE the water's own rules below, so what lies under
@@ -1505,9 +1507,13 @@ void main() {
         // Keep the orange rock lichen off maintained concrete above the splash zone
         // (Gannet's quay). The wet band and the submerged masonry still weather.
         bool clean_quay = vTexParams.w < -0.5 && albedo_idx_raw == 24 && vWorldPos.y > sw_sea_level_mean() + 2.0;
+        // A boat that is used stays clean (tex_params.w -1.25, CastleMeshGpu::afloat); painted steel, metal, glass, plastic and
+        // sawn timber carry the wear of their own finish, not the shore rocks' lichen and weed.
+        bool afloat = vTexParams.w < -1.2 && vTexParams.w > -1.5;
+        bool made = is_mesh_draw && ((albedo_idx_raw <= -1 && albedo_idx_raw >= -3) || (ff_any(albedo_idx_raw) && albedo_idx_raw != -76) || tf_any(albedo_idx_raw));
         // Loose sand cannot hold rock pools, barnacles or lichen. Keep the wet band below.
         bool sand_bank = is_mesh_draw && int(vTexParams.y - 0.5) == -14;
-        if (!is_terrain_pre && !cd_leaf && g_people_mat <= 0 && vTexParams.w > -1.5 && !clean_quay && !sand_bank && SW_ON(131072)) {
+        if (!is_terrain_pre && !cd_leaf && g_people_mat <= 0 && vTexParams.w > -1.2 && !clean_quay && !sand_bank && !made && SW_ON(131072)) {
             vec3 ta = sw_tidal(albedo, N, sw_tr, vWorldPos, g_gp_h >= 0.0 ? g_gp_h : 0.5, sw_tk);
             if (sw_tk > 0.0) albedo = ta;
         }
@@ -1525,7 +1531,7 @@ void main() {
             if (SW_ON(131072) && SW_ON(8192)) wl0 = mix(wl0, wl0 - 1.0 + scene.water_sw2.z, sw_sea_k_cheap(vWorldPos.xz));
             float wl = max(wl0, st);
             float W  = st > wl0 ? scene.water_wet.w : scene.water_wet.z;
-            if (vWorldPos.y < wl + W) {
+            if (vWorldPos.y < wl + W && !afloat) {
                 sw_v = sw_band(vWorldPos.y, wl, W, vWorldPos.xz);
                 sw_m = sw_wet_m(sw_v);
                 albedo = sw_wet_albedo(albedo, sw_m);

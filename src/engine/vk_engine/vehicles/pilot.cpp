@@ -153,7 +153,7 @@ bool VulkanEngine::pilot_use() {
         log::infof("[pilot] out of aircraft %d at (%.1f, %.1f, %.1f)", f->plane, out.x, out.y, out.z);
         return true;
     }
-    if (jeep_driving() || jeep_ride_ >= 0) return false;
+    if (jeep_driving() || jeep_ride_ >= 0 || boat_driving()) return false;
     const glm::vec3 me = player_.position;
     SpacejetFlight* best = nullptr; float bd = kBoardReach;
     const uint32_t my = pilot_my_id(net_);
@@ -961,6 +961,7 @@ void VulkanEngine::pilot_net_receive() {
     if (!net_ || !spacejet_) return;
     net::PlaneState s; uint32_t from = 0;
     while (net_->take_plane(s, from)) {
+        if (s.plane >= net::kBoatFirst) { boat_net_take(s, from); continue; }      // (a speedboat: speedboat.cpp)
         if (s.plane >= net::kMaxPlanes) continue;
         SpacejetFlight* f = nullptr;
         for (auto& o : spacejet_->flights) if (o.flyable && o.plane == int(s.plane) && !o.dead) f = &o;

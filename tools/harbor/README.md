@@ -21,6 +21,21 @@ The gantry shuttles one red container between the ship and the quay on a 60-seco
 
 The four paint schemes are horizontal strips in harbor/cargo.png. The two Higgsfield sheets in quayside/art.png and quayside/shelves.png are indexed in reading order, with the upper 30 percent of each art quadrant used above the counter. Material slots 60 to 62 use the UVs exported by the Blender scripts.
 
+## The harbour made again (2026-12-22)
+
+`harbor_kit.py` holds every model of the port: the quay edge (nosing, ladders, chained rubber fenders, cast bollards), the pile jetties, the gantry crane, the coaster, the freight hall, the forklifts, the yachts, the fishing boat, the parked machines, the office cabins and the trades' corners. `make_harbor.py` places them. What is made inside `with fine('<zone>', metres)` goes to `detail.mesh`, a second layer that streams in at 260 m and draws each zone within its own distance; `detail.col` lists the zones.
+
+- **The crane** stands on legs 20 m apart (y 35 and 55), so the 12 m box passes between them. The trolley carries the operator's cab. The groups trolley, hoist and freight still follow `src/engine/harbor_crane.h`.
+- **Who drives**: `harbor_people_views` (`src/engine/vk_engine/places/harbor_life.cpp`) seats a worker on each forklift and one in the crane's cab.
+- **The trades**: `harbor.nav` has the spot kinds `weld`, `fit` and `paint` beside `tech`, `sweep`, `marshal` and `group`. Each gives a pose, a clip and a tool in the hand (`npc_people.cpp` spot_manner, `npc_world.cpp` kTorch, kHammer, kRoller).
+- **Sounds**: `assets/sounds/harbor/` (generated with Higgsfield, loops cross-faded). `harbor_life_tick` plays them where they come from: the crane and the forklifts by their speed, the ship's horn, the quay, the nearest welder and hammer. The files load when somebody comes within 900 m.
+
+## The speedboats
+
+Three open boats lie between the floating finger pontoons at the middle jetty (`finger_berths`; `src/engine/speedboat.h` kBerth). An aluminium gangway goes down to them from the jetty; the yachts have a narrow stage of their own (`landing`). Press the use key beside one to get in or out, then use the car's throttle, brake and steering controls. The physics is `src/engine/speedboat.h` (tests/test_speedboat.cpp), the game side `src/engine/vk_engine/vehicles/speedboat.cpp`, the model `tools/harbor/make_speedboat.py` -> `assets/boats/speedboat.mesh`. On a network a boat's state travels as an aircraft numbered 64 to 66 (protocol 72). Test hooks: `VIBE_TEST_BOAT=<frame>[,<boat>[,<throttle>[,<steer>[,<camera>]]]]`, `VIBE_LOG_BOAT=1`.
+
+Look at a model outside the game with `blender -b --python tools/mesh/preview_mesh.py -- <file.mesh> <out.png> [size] [views]`.
+
 ## Quayside markets
 
 The four shopfronts face the hotel car park. From west to east, Cafe Mare sells bread and coffee, Tide Bar serves drinks, Chandlery displays the catch on ice and Port Market has produce carts outside and two stepped displays inside. The prices and merchandise are scenery. Shoppers use the existing browsing and checkout behaviour.

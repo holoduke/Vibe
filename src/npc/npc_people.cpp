@@ -47,6 +47,10 @@ int World::Impl::free_in_zone(std::vector<Place>& v, const char* kind, uint8_t z
 
 void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
     if (pl.kind == "tech") { st.pose = Pose::Work; st.style = 0; }
+    // (THE HARBOUR'S TRADES, 2026-12-22: a welder down at his seam, a fitter with a hammer, a painter with a roller)
+    else if (pl.kind == "weld")  { st.pose = Pose::Work; st.style = kWorkWeld; }
+    else if (pl.kind == "fit")   { st.pose = Pose::Work; st.style = kWorkFit; }
+    else if (pl.kind == "paint") { st.pose = Pose::Work; st.style = kWorkPaint; }
     else if (pl.kind == "point") st.style = 5;
     else if (pl.kind == "wall") { (void)r.chance(0.5f); st.style = 7; }       // (2026-12-09: was half of them style 5 - an arm that points at the wall's aim every 6.5 s, into the air: "pointing in the air". The draw stays: everybody else's plans are as they were)
     else if (pl.kind == "group" || pl.kind == "coffee") st.style = 6;
@@ -286,11 +290,19 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         }
         break; }
     case Crew:
+        // (the harbour's trades: a welder, fitter or painter goes back to his own kind of work most of the time)
+        if (a.home_spot >= 0 && size_t(a.home_spot) < spots.size()) {
+            const std::string& own = spots[size_t(a.home_spot)].kind;
+            if ((own == "weld" || own == "fit" || own == "paint") && zrng.chance(0.65f) && zone_stand(a, plan, own.c_str(), 45.0f, 120.0f)) break;
+        }
         if (r < 0.14f && zone_stand(a, plan, "group", 20.0f, 50.0f)) break;
         // (a site with brooms, rakes and a marshaller's place: somebody is at each most of the time)
         if (r < 0.32f && zone_stand(a, plan, "sweep", 40.0f, 110.0f)) break;
         if (r < 0.44f && zone_stand(a, plan, "rake", 40.0f, 110.0f)) break;
         if (r < 0.56f && zone_stand(a, plan, "marshal", 30.0f, 70.0f)) break;
+        if (r < 0.68f && zone_stand(a, plan, "weld", 50.0f, 130.0f)) break;       // (only where a site has such places)
+        if (r < 0.79f && zone_stand(a, plan, "fit", 40.0f, 100.0f)) break;
+        if (r < 0.89f && zone_stand(a, plan, "paint", 50.0f, 120.0f)) break;
         zone_stand(a, plan, "tech", 12.0f, 34.0f);
         break;
     case Athlete:

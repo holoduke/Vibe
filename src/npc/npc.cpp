@@ -498,6 +498,8 @@ void World::populate(uint32_t seed, int traffic) {
         for (size_t i = 0; i < watch.size() && !beach && i < (watch.size() * 2 + 2) / 3; ++i) add(Visitor, -1, watch[i]);
         for (size_t i = 0; i < edge.size() && i < edge.size() / 2; ++i) add(Visitor, -1, edge[i]);
         for (size_t i = 0; i < tech.size() && i < tech.size() / 2; ++i) add(Crew, -1, tech[i]);
+        for (const char* trade : { "weld", "fit", "paint" })      // (the harbour's trades: one of the crew to each two places, at least one)
+            { const auto at = of_kind(w.spots, trade); for (size_t i = 0; i < (at.size() + 1) / 2; ++i) add(Crew, -1, at[i]); }
         // the airfield: a guard at each of the gate's posts but one; pilots in a third of the
         // briefing room's seats (a briefing on); two more on the way between the buildings
         for (size_t i = 0; i + 1 < guard.size(); ++i) add(Guard, -1, guard[i]);

@@ -937,7 +937,7 @@ void VulkanEngine::update_player_body(float dt) {
     if (entering) body_seated_ = in.seated;
     anim::CharacterAnimationInput::SeatExtras seat_more;
     // (beside another player's driver: in that seat, leaning out of the window while aiming - car_entry.cpp ride_seat_pose)
-    if (glm::mat4 hip; !entering && (jeep_driver(hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more) ||
+    if (glm::mat4 hip; !entering && (jeep_driver(hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more) || boat_seat(0, hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more) ||
                                      (jeep_ride_ >= 0 && ride_seat_pose(jeep_ride_, ride_lean_, ride_aim_yaw_, ride_aim_pitch_, hip, in.seat_hand_l, in.seat_hand_r, in.seat_legs, &seat_more)))) {
         const anim::IAnimationRuntime& art = *anim_set_.runtime;
         const int hj = art.rig()[anim::Role::Hips];
@@ -1795,7 +1795,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     const SkinMesh* body = level(body_lod_);
     // The head: on everybody but the player himself (who looks out of it).
     static const bool t_entry_cam = std::getenv("VIBE_TEST_ENTRY_CAM") != nullptr, t_ride_cam = std::getenv("VIBE_TEST_RIDE_CAM") != nullptr;   // (read once: this runs every frame)
-    const SkinMesh* head = (mp_->draw || body_front_ || (car_entry_busy() ? t_entry_cam : (body_seated_ && !jeep_cockpit() && (jeep_ride_ < 0 || t_ride_cam)))) ? level(head_lod_) : nullptr;      // (and on the driver, seen from behind the car - not from his own seat)
+    const SkinMesh* head = (mp_->draw || body_front_ || (car_entry_busy() ? t_entry_cam : (body_seated_ && !jeep_cockpit() && !boat_cockpit() && (jeep_ride_ < 0 || t_ride_cam)))) ? level(head_lod_) : nullptr;      // (and on the driver, seen from behind the car - not from his own seat)
     // PEOPLE (below): somebody of the NPC world is somebody - an outfit, a face, hair, headgear.
     const bool person = mp_->draw && mp_->draw->person != 0 && people_ && people_->ok;
     PersonLook look = person ? people_look(mp_->draw->person, mp_->draw->dress) : people_soldier_look();

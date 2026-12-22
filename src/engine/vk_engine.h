@@ -58,6 +58,7 @@ namespace vibe { struct RtSettings; struct GameSettings; }
 #include "engine/cam_shake.h"
 #include "game/player.h"
 #include "game/inventory.h"
+namespace vibe::net { struct PlaneState; }      // (engine/net/net_state.h)
 #include "engine/net/player_state.h"   // (NOT engine/net/net.h since 2026-12-13: forward declarations below; a file that speaks to the network includes it)
 #include "engine/cluster_lod.h"
 #include "engine/aircraft_types.h"
@@ -2472,6 +2473,7 @@ private:
         float uv_per_m = 0.0f;        // texture repeats per metre of its surface, from its own uvs (make_mesh_part; 0 = not measured): texture streaming's need
         float ssdm = 0.0f;            // screen-space displacement: how far its stones stand out (m), 0 = none (ssdm.cpp)
         bool  clean = false;          // kept clean of the ground paste (LevelMesh::clean: a part on a slab)
+        bool  afloat = false;         // a boat's part (tex_params.w -1.25): the shore's weed, growth and wet band are not for it
         int   rock_piece = -1;        // a rock formation: its piece of the kit (the bake's layers: rock_bake.cpp), -1 = not one
         glm::vec4 emissive{0.0f};     // rgb, a = 1 full-emissive
         float show_m = 0.0f;          // LevelMesh::show_m: fine detail, drawn only within this many metres (part_lod.h)
@@ -2967,6 +2969,28 @@ private:
     float     pilot_net_t_ = 0.0f;
     float     pilot_respawn_t_[aircraft::kCount]{};   // per flyable number: seconds until it is made again after a crash
     std::vector<CastleMeshGpu> pilot_cockpit_;      // the cockpit's parts (made once; placed each frame)
+    // THE SPEEDBOATS at Port Shoreside (vehicles/speedboat.cpp; the physics: engine/speedboat.h).
+    struct SpeedboatState;
+    SpeedboatState* speedboats_ = nullptr;
+    bool      boat_use();                           // E: aboard the boat at hand, or ashore
+    bool      boat_driving() const;                 // this player is at a boat's wheel
+    bool      boat_cockpit() const;                 // ... and sees from there
+    float     boat_fov_extra() const;
+    void      boat_load();
+    void      boats_destroy();
+    void      boat_tick(InputFrame& in, float dt);  // the controls (before the simulation)
+    void      boat_physics(float dt);               // one fixed step
+    void      boat_after(float dt);                 // the pose drawn, the camera, the spray, the sound
+    void      boat_parts(std::vector<const CastleMeshGpu*>& out) const;
+    void      boat_wakes(std::vector<glm::vec4>& place_radius, std::vector<glm::vec3>& vel) const;
+    bool      boat_seat(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more) const;      // (player 0: this one)
+    void      boat_player_colliders(std::vector<collision::AABB>& out) const;
+    void      boat_net_send(float dt);
+    void      boat_net_take(const net::PlaneState& s, uint32_t from);
+    void      boat_hud();
+    // THE HARBOUR'S OWN LIFE (places/harbor_life.cpp): the sounds of its crane, forklifts, ship and trades, the welder's sparks.
+    void      harbor_life_tick(float dt);
+    void      harbor_people_views(std::vector<npc::View>& views) const;      // (npc_world.cpp) the forklifts' drivers and the crane's operator, after the story's
     // THE FLOWN AIRCRAFT'S SYSTEMS AND WEAPONS (vehicles/air_combat.cpp, its state file-local there; the numbers:
     // engine/air_weapons.h): gear, flaps, afterburner, the controller, the gun, bombs, flares, damage; the
     // anti-aircraft fire at it and the missile warning; all on the network (net::Event::Air).

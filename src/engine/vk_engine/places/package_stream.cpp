@@ -2015,6 +2015,7 @@ void VulkanEngine::pkg_stream_destroy() {
     for (int id=0;id<gallery_targets::count;++id)
         if (pkgs_->drops[id].body) pkgs_->drops[id].stop(physics_.get(),gallery_targets::session().panels[id]);
     gallery_targets::session().active=false;
+    boats_destroy();
     if (env_ && env_->fleet) {
         if (physics_) env_->fleet->release(*physics_);
         env_->fleet.reset();
