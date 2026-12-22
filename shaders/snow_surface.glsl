@@ -29,7 +29,7 @@ vec3 snow_nd(vec2 wp, vec3 abc, vec2 k, vec2 off) {
 // The wind blows along (3,4)/5. `up` = the landscape normal's y: a steep slope sheds what the wind builds.
 vec4 snow_relief(vec2 p, float px, float up) {
     const vec3 W = vec3(3.0, 4.0, 5.0);
-    float flat_k = smoothstep(0.66, 0.90, up);
+    float flat_k = mix(0.45, 1.0, smoothstep(0.66, 0.90, up));
     vec3 d = snow_nd(p, W, vec2(1.0 / 9.0, 1.0 / 5.5), vec2(3.0, 11.0));
     vec2 g = d.yz * (0.48 * snow_fade(px, 5.5) * (0.4 + 0.6 * flat_k));
     float pack = smoothstep(0.38, 0.72, d.x), h = 0.0;

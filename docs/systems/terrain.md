@@ -26,6 +26,19 @@ The [summer snow line](../../shaders/snow_line.glsl) still sets the start and de
 
 [Scan cells](../../shaders/scan_cell.glsl) can skip both noise evaluations where the largest possible warp of 0.15 cells still leaves the pixel outside the 0.09 seam blend. The same test applies to the ground, rock colour and rock displacement. A fully rocky surface also skips the soil parallax search. Beyond 40 m on the fully opaque cone, the ground shader skips the base palette and vegetation tint that volcanic stone replaces. It keeps the ground normal, displacement, road overlays and lighting.
 
+## Lying snow: its surface, edge and colour (2026-12-22)
+
+[One file](../../shaders/snow_surface.glsl) describes lying snow for summer's old snow, Bruna's drifts and winter. [The snow line](../../shaders/snow_line.glsl) and the weather still decide how much there is.
+
+- **Surface** (`snow_relief`): drifts of 5 to 9 m along the wind, ridges the wind cuts into the packed crests, ripples in the loose snow, crumbs and grain. Each size fades out before it is smaller than a pixel or a baked texel, so it does not shimmer. A steep slope keeps less than half.
+- **Edge** (`snow_edge`): a soft amount becomes a clear, ragged rim. Hollows keep snow, ribs lose it.
+- **What it lies on** (`snow_ground`, `terrain_rm_shading_helpers.glsl`): the slope over 1.6 m in winter, over 0.9 m and 6 m for old snow. Do not use the pixel's normal or `g_nb` here: they hold clods of a few centimetres, and each became a cliff of its own (dark dots in winter, fibres in summer).
+- **Order**: old snow is laid over the finished ground, after turf, clods and painted pebbles (`old_snow` in `terrain_rm_main_light.glsl`). Real stones are meshes and stand out by themselves.
+- **Light** (`terrain_rm_main_gi.glsl`): the shaded side of a bump gets some blue light back, and single crystals flash within 30 m (`snow_glint`). The baked pictures carry no snow share, so `snow_of` reads it from the colour.
+- **Colour**: `kSnowOld` also stands as a number in `scatter.frag`, `rock_form.glsl` and `cube_main_surfaces.glsl`, `kSnowFresh` in `deferred_lighting.frag`. Keep them in step.
+
+All but the light runs in the baked ground, once per texel. The water and the light builds of the shader keep the old rule (the water build is at the compiler's limit).
+
 ## Mount Bruna ground detail
 
 The 3 m survey defines the mountain, crater, old flows and road cuts. The [survey loader](../../src/engine/volcano.cpp) adds the last three octaves of the island's [terrain noise](../../src/engine/terrain_noise.h) at 25 cm spacing. Each octave rotates the sampling plane and adds its gradient to the erosion term. The relief fades out across the edge of the survey, below the foothills, on the highest rim and at the vent. The pass, fuel stop and parking apron keep their surveyed heights, with relief increasing gradually between 7 and 15 m of survey road distance.

@@ -948,6 +948,18 @@
         if (scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.03) h = 0.0;
         gnd_h = h * brunaLoose;
     }
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+    // (baked: once per texel. Per pixel only where prints and tracks keep the bake away, so that they lie in the same snow.)
+    g_mat_nm_ok = false; g_snow_fill = 0.0;
+#ifdef VIBE_BAKE
+    if (g_snow > 0.01 || pos.y > kSnowLowest - 1.0) snow_ground(pos.xz, pos.y > kSnowLowest - 1.0);
+#else
+    if (g_snow > 0.01 && t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)) snow_ground(pos.xz, false);
+#endif
+    if (!g_mat_nm_ok && g_nb_ok) g_mat_nm = g_snow_n = normalize(vec3(g_nb.x, 1.0, g_nb.y));
+    else if (!g_mat_nm_ok) g_mat_nm = g_snow_n = nor;
+    g_mat_nm_ok = true;
+#endif
     float snow_h = 0.0;                // the snow's own surface, as height above the same base
     float snow_cov = 0.0;
     float snow_depth = 0.0, snow_pack = 0.0;
@@ -993,17 +1005,18 @@
                     }
                     n_s = normalize(mix(plain, nor, smoothstep(reach - 12.0, reach, t)));
                 }
-#ifdef VIBE_WATER
+#if defined(VIBE_WATER) || defined(VIBE_LITE)
                 snow_cov *= smoothstep(0.35, 0.7, n_s.y);
                 vec4 s_rel = vec4(0.0);
 #else
                 // Which slope holds snow is the landscape's matter, not a pebble's; where it ends: snow_edge.
-                float s_up = g_nb_ok ? 1.0 / sqrt(1.0 + dot(g_nb, g_nb)) : n_s.y;
+                float s_up = g_snow_n.y;
                 float s_px = t * 1.5 * scene.viewport.w;
-                snow_cov *= snow_edge(smoothstep(0.44, 0.84, s_up), pos.xz, s_px, 0.0);
+                snow_cov *= snow_edge(smoothstep(0.44, 0.84, s_up), pos.xz, s_px, 0.6 * g_snow_fill);
+                snow_cov = mix(smoothstep(0.0, 0.45, snow_cov), snow_cov, hw_pave);      // (lying snow is there or not: no veil over turf)
                 vec4 s_rel = snow_relief(pos.xz, s_px, s_up) * (1.0 - hw_pave);
                 snow_pack = s_rel.w; snow_shade = snow_hollow(s_rel.z, s_px);
-                if (g_nb_ok) n_s = normalize(mix(n_s, normalize(vec3(g_nb.x, 1.0, g_nb.y)), smoothstep(reach - 12.0, reach, t)));
+                n_s = normalize(mix(n_s, g_snow_n, mix(0.8, 1.0, smoothstep(reach - 12.0, reach, t))));
                 n_s = normalize(n_s / max(n_s.y, 0.2) - vec3(s_rel.x, 0.0, s_rel.y));
 #endif
                 // The displacement, normal and colour use the same hit.
@@ -1022,7 +1035,7 @@
                     float lump = 0.030 * g_snow * noise2(pos.xz * 2.6 + 3.0) * smoothstep(0.0, 0.4, snow_cov);
                     float lvl = snow_cov * 0.11 + lump + 0.12 * smoothstep(0.35, 0.75, snow_cov);      // (deep snow buries the clods)
                     float in_low = smoothstep(-0.004, 0.008, lvl - gnd_h) * smoothstep(0.0, 0.08, snow_cov);
-                    in_low = mix(in_low, 1.0, smoothstep(0.30, 0.60, snow_cov));      // (only a thin rim shows what is under it)
+                    in_low = mix(in_low, 1.0, smoothstep(0.45, 0.80, snow_cov));      // (only a thin rim shows what is under it)
                     // (a full sheet needs no level of its own - only its lumps and a floor for the
                     //  prints to be pressed into: lifting every pixel of a white field by a hand's
                     //  width bought nothing and smeared at the screen's edge)

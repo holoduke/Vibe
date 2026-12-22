@@ -322,7 +322,7 @@
     // Beyond the close blend the cone replaces the entire base colour.
     // Even the lowest possible barren weight is one above 142 + 35 * .55 m.
     // Keep displacement, puddles, cliff normals and all subsequent lighting.
-    float old_snow = 0.0; vec3 old_snow_n = vec3(0.0, 1.0, 0.0), old_snow_c = vec3(0.0);      // (summer's snow, laid over the finished ground below)
+    float old_snow = 0.0, old_snow_h = 0.0; vec3 old_snow_n = vec3(0.0, 1.0, 0.0), old_snow_c = vec3(0.0);      // (summer's snow, laid over the finished ground below)
     bool solidBruna = t >= 40. && brunaLand.z >= .44 && pos.y >= 162. && hw_pave < .1;
     if (solidBruna) {
         mate = vec3(0.);
@@ -330,26 +330,7 @@
         // (the palette's bands meet by the scan's height close by: getMaterial, g_mat_h)
         g_mat_h = (gnd_det_h > 0.0 && t < 45.0) ? gnd_det_h : -1.0;
         g_mat_hk = 1.0 - smoothstep(20.0, 45.0, t);
-#if defined(VIBE_BAKE)
-        // (the summer snow's slope and aspect: the landscape at ~6 m - three taps of the coarse formula, only near the
-        //  snow line; snow_line.glsl, getMaterial. In the BAKED GROUND only (VIBE_BAKE, once per texel as the camera moves):
-        //  that is what is seen of the ground near and far; a pixel worked out per frame - a steep face, the ground beyond
-        //  the bake's reach, footprints - keeps its own normal. In the per-pixel builds the extra copy of the height was
-        //  220 000 SPIR-V ids, the water build's are at the limit.)
-        // (and whether it is a hollow or a rib: the ground here against the mean of two corners 20 m off)
-        if (pos.y > kSnowLowest - 1.0) {
-            float mid = 0.0;
-            RM_ONE_COPY for (int i = 0; i < 2; ++i) {
-                vec3 h3 = rm_m3_corner(i == 0 ? pos.xz : pos.xz - 14.0, i == 0 ? 6.0 : 28.0, 3000.0);
-                if (i == 0) { g_mat_nm = normalize(vec3(h3.x - h3.y, 6.0, h3.x - h3.z)); mid = h3.x; }
-                else g_snow_fill = clamp((0.5 * (h3.y + h3.z) - mid) * 0.45, -1.0, 1.0);
-            }
-            g_mat_nm_ok = true;
-        }
-#elif !defined(VIBE_WATER)
-        // (per pixel: the landscape's slope calcNormal left, no extra height)
-        if (g_nb_ok) { g_mat_nm = normalize(vec3(g_nb.x, 1.0, g_nb.y)); g_mat_nm_ok = true; }
-#endif
+        // (the summer snow's slope, aspect and hollows: snow_ground, terrain_rm_main_ground.glsl)
         g_snow_px = t * 1.5 * scene.viewport.w;
 #ifndef VIBE_WATER
         g_snow_own = snow_cov > 0.0;
@@ -359,17 +340,16 @@
         // (under the summer snow the scan's tint gives way: laid from above and along the wall it streaked the snow down
         //  a slope and spotted it with the rock's dark - the snow lies over what the scan shows)
         mate *= mix(rm_det_tint, vec3(mix(1.0, dot(rm_det_tint, vec3(0.333)), 0.08)), g_mat_snow);
-#ifndef VIBE_WATER
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
         // Old snow has its own surface: the ground's bumps go under it, the wind's stand on it.
         if (g_mat_snow > 0.01) {
-            vec3 base = g_mat_nm_ok ? g_mat_nm : nor;
-            if (g_nb_ok) base = normalize(mix(base, normalize(vec3(g_nb.x, 1.0, g_nb.y)), 0.65));
+            vec3 base = g_snow_n;
             vec4 rel = snow_relief(pos.xz, g_snow_px, base.y);
-            old_snow = g_mat_snow * (1.0 - rm_cliff);
+            old_snow = g_mat_snow;
             old_snow_n = normalize(base / max(base.y, 0.2) - vec3(rel.x, 0.0, rel.y));
             float ds = tile_noise2(pos.xz, 0.31, vec2(5.0));
             old_snow_c = snow_tone(0.0, rel.w, 0.05 + 0.22 * ds * ds + 0.8 * old_snow * (1.0 - old_snow)) * snow_hollow(rel.z, g_snow_px);
-            if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = mix(g_gnd_ssdm_h, clamp(0.03 + rel.z, 0.006 * kGndSsdmMax, kGndSsdmMax), g_mat_snow);
+            old_snow_h = 0.03 + rel.z;
             snow_cov = max(snow_cov, old_snow);
         }
 #endif
@@ -840,11 +820,12 @@
     // Roots across the forest floor (their height: terrain_rm_main_ground.glsl gnd_root): bark-dark, paler along the top.
     if (gnd_root > 0.01) mate = mix(mate, vec3(0.060, 0.044, 0.030) * mix(0.8, 1.5, smoothstep(0.5, 1.0, gnd_root)), smoothstep(0.25, 0.6, gnd_root));
     // [bomb 2026-12-03] a bomb's crater is earth: no turf colour, no field, no roots' soil over it (crater_earth, terrain_rm_shading_helpers.glsl)
-    // The old snow over clods, turf, litter and all: only a stone's top stands out of it.
+    // The old snow over clods, turf, litter and painted pebbles (real stones are meshes and stand out by themselves).
     if (old_snow > 0.01) {
-        float lie = old_snow * (1.0 - 0.8 * peb_cover);
+        float lie = old_snow; peb_cover *= 1.0 - lie;
         mate = mix(mate, old_snow_c, lie);
         nor = normalize(mix(nor, old_snow_n, lie));
+        if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = mix(g_gnd_ssdm_h, clamp(old_snow_h, 0.006 * kGndSsdmMax, kGndSsdmMax), lie);
     }
     if (scene.crater_info.x > 0.5) mate = crater_earth(mate, pos);
     // Road: trodden dirt verge, then the cobbles. The procedural palette

@@ -590,6 +590,24 @@ vec3  g_mat_nm = vec3(0.0, 1.0, 0.0);   // the landscape's normal at ~6 m for th
 bool  g_mat_nm_ok = false;
 float g_snow_px = 1.0, g_snow_fill = 0.0;   // (snow_edge: the pixel's width there, + in a hollow - on a rib; set by the caller)
 bool  g_snow_own = false;                   // (the caller lays winter's snow itself: snow_cov)
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+// WHAT SNOW LIES ON: the land's own shape at a metre and at six (never the clods: judged over 2 cm each one was a cliff
+// of its own, a dark dot in the white), and whether the place is a hollow or a rib - the ground against the mean of two
+// corners 20 m off. Leaves g_mat_nm (6 m), g_snow_n (mostly the 0.9 m slope) and g_snow_fill.
+vec3 g_snow_n = vec3(0.0, 1.0, 0.0);
+void snow_ground(vec2 p, bool old_snow) {      // (winter's sheet lies everywhere: one slope over 1.6 m is enough for it)
+    float mid = 0.0;
+    RM_ONE_COPY for (int i = 0; i < (old_snow ? 3 : 1); ++i) {
+        float e = i == 0 ? (old_snow ? 6.0 : 1.6) : i == 1 ? 28.0 : 0.9;
+        vec3 h3 = rm_m3_corner(i == 1 ? p - 14.0 : p, e, 3000.0);
+        vec3 n = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
+        if (i == 0) { g_mat_nm = g_snow_n = n; mid = h3.x; }
+        else if (i == 1) g_snow_fill = clamp((0.5 * (h3.y + h3.z) - mid) * 0.45, -1.0, 1.0);
+        else g_snow_n = normalize(mix(g_mat_nm, n, 0.65));
+    }
+    g_mat_nm_ok = true;
+}
+#endif
 // The ground layers close by (terrain_rm_main_ground.glsl "GROUND LAYERS"): the rock layer's colour and how far it
 // stands in for the palette's rock, the scree's colour and share, the turf scan round its mean and its share.
 float g_gl_lw = 0.0, g_gl_scree_w = 0.0, g_gl_turf_w = 0.0;
