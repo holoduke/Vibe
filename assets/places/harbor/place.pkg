@@ -1,6 +1,6 @@
 vibe-place 2
 id harbor
-version 1
+version 2
 slab
 places harbor.places
 roads harbor.roads

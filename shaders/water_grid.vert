@@ -82,7 +82,7 @@ void main() {
     // The waves, faded toward the coast as the full-screen pass fades them (terrain_raymarch.frag:
     // the depth under the level, the distance to the coast from the bed's slope).
     float tw_t = scene.water_params.w;
-    float sk = wt_sea_k(xz);
+    float sk = wt_sea_k(xz) * wt_harbor_scale(xz);
     vec3 P = vec3(xz.x, wl, xz.y);
     if (sk > 0.0 && t < 19000.0) {
         // The centre always determines depth. Only shallow, enabled surf

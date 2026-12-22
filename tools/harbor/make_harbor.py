@@ -152,8 +152,11 @@ for y in (-7.7,-79.2):
         BOX((x-.1,y-.1,0),(x+.1,y+.1,.75))
 
 # The small craft. Three speedboats lie between the floating fingers at the middle jetty (engine/speedboat.h kBerth): keep the water north of them clear.
-yacht(63,-55.15,'red','ALBA')
-yacht(63,-13.15,'blue','SOLVEIG')
+# Each boat is a rigid assembly, including its mast, sail cover and fenders.
+with zone('alba'): yacht(63,-55.15,'red','ALBA')
+with zone('solveig'): yacht(63,-13.15,'blue','SOLVEIG')
+# One segment instanced along each of the four simulated mooring lines.
+with zone('hawser'): tube('rope', (0,0,0), (0,0,.25), .016, seg=8)
 finger_berths(-39)
 landing(-60,56.5,69)
 landing(-18,56.5,69)

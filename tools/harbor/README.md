@@ -17,7 +17,7 @@ build/vibe_roadbake.exe
 build/vibe_roadbake.exe --check
 ```
 
-The gantry shuttles one red container between the ship and the quay on a 60-second loop. The main mesh groups trolley, hoist and freight are animated in package_stream.cpp. Keep their anchor heights and stack positions in sync with src/engine/harbor_crane.h. Only the stationary stacks have collision. Marea, the trailer and sailboats stay in place. The smaller feeder approaches through the entrance and backs out on a five-minute cycle. Two electric forklifts carry pallets in fenced lanes. These moving models are visual scenery without dynamic collisions. Parking uses the game's parked car system. The quayside counters face north towards the hotel. Walk around either side of a counter to enter the dining room. Waiters visit occupied tables. Changes to the generated seats and checkout anchors require a fresh navigation bake.
+The gantry shuttles one red container between the ship and the quay on a 60-second loop. The main mesh groups trolley, hoist and freight are animated in package_stream.cpp. Keep their anchor heights and stack positions in sync with src/engine/harbor_crane.h. Only the stationary stacks have collision. Marea and the trailer stay in place. The two sailboats ride the waves alongside their landings. The smaller feeder approaches through the entrance and backs out on a five-minute cycle. Two electric forklifts carry pallets in fenced lanes. These moving models are visual scenery without dynamic collisions. Parking uses the game's parked car system. The quayside counters face north towards the hotel. Walk around either side of a counter to enter the dining room. Waiters visit occupied tables. Changes to the generated seats and checkout anchors require a fresh navigation bake.
 
 The four paint schemes are horizontal strips in harbor/cargo.png. The two Higgsfield sheets in quayside/art.png and quayside/shelves.png are indexed in reading order, with the upper 30 percent of each art quadrant used above the counter. Material slots 60 to 62 use the UVs exported by the Blender scripts.
 
@@ -29,6 +29,14 @@ The four paint schemes are horizontal strips in harbor/cargo.png. The two Higgsf
 - **Who drives**: `harbor_people_views` (`src/engine/vk_engine/places/harbor_life.cpp`) seats a worker on each forklift and one in the crane's cab.
 - **The trades**: `harbor.nav` has the spot kinds `weld`, `fit` and `paint` beside `tech`, `sweep`, `marshal` and `group`. Each gives a pose, a clip and a tool in the hand (`npc_people.cpp` spot_manner, `npc_world.cpp` kTorch, kHammer, kRoller).
 - **Sounds**: `assets/sounds/harbor/` (generated with Higgsfield, loops cross-faded). `harbor_life_tick` plays them where they come from: the crane and the forklifts by their speed, the ship's horn, the quay, the nearest welder and hammer. The files load when somebody comes within 900 m.
+
+## Moored yachts
+
+Alba is the red yacht at the southern jetty. Solveig is the blue one at the northern jetty. In harbour package version 2 the `alba` and `solveig` groups carry each entire hull and rig. The renderer instances `hawser.rope` along the four lines. Keep their 25 cm segment length in sync with [the vessel physics](../../src/engine/gannet_boats.h).
+
+The [wave transmission function](../../shaders/harbor_waves.glsl) is shared by the CPU surface sampler, projected grid and ray intersection. The breakwaters admit 12% of the open-water amplitude at the jetties and gradually admit full swell towards the entrance. The mean level, tide and local wakes stay independent of this factor.
+
+The boats sample water height and current at eight points. Wind, mooring tension and fender contact also act on each body. A player standing on the moving deck is carried by it. The [Blender kit](harbor_kit.py) leaves the hulls out of the static collision and navigation bake. If you move a landing or change the hull shape, update the berths, cleats, fenders and collision boxes in `setup_yacht` and `forces`. Rebuild the main, far and navigation files together. Run the [mooring tests](../../tests/test_gannet_boats.cpp) with the `boats` tag.
 
 ## The speedboats
 

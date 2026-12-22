@@ -615,7 +615,7 @@ def yacht(x, y, m, name):
         tube('cloth', (0, 6.05, 1.25), (0, 1.25, 12.9), .055, .02, 10); tube('steel', (0, -5.95, 1.0), (0, 1.1, 13.4), .006, seg=5); tube('steel', (0, -4.0, 2.6), (0, 1.05, 13.3), .005, seg=4); rope('ropeb', sag((0, -3.7, 2.55), (.3, -4.2, 1.1), .1), .008)
         tube('ivory', (.35, 1.1, 13.4), (-.35, 1.1, 13.4), .012, seg=5); tube('steel', (.3, 1.1, 13.4), (.3, 1.1, 13.9), .004, seg=4)
         with at(0, -6.03): letters_in('blue' if m == 'red' else 'ivory', name, 0, 0, .62, .30)
-        BOX((-1.52, -5.9, -1), (1.52, 4, 1.01)); BOX((-.8, -2.6, 1), (.8, 1.9, 1.5))
+        # The hull and cabin collide through the moving compound in engine/gannet_boats.h.
 def trawler(x, y):
     """An inshore fishing boat, bow to the east: a high flared bow, a wheelhouse forward, a net drum and gantry aft, boxes of fish."""
     with at(x, y, -3.90, -90):

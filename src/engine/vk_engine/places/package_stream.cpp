@@ -793,6 +793,8 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
     P.p = D.pk;
     if (pk.id=="gannet" && pk.version>=4 && !env_->fleet)
         env_->fleet=std::make_shared<gannet::Fleet>(P.base);
+    if (pk.id=="harbor" && pk.version>=2 && !env_->yachts)
+        env_->yachts=std::make_shared<gannet::Fleet>(P.base,gannet::Port::Shoreside);
     P.log = p_log(pk); P.no_detail = p_no_detail(pk);
     if (P.force >= int(pk.levels.size())) P.force = int(pk.levels.size()) - 1;
     const glm::vec3 b = P.base;
@@ -1160,6 +1162,7 @@ void VulkanEngine::pkg_stream_poll() {
             continue;
         }
         const Package& pk = *P.p;
+        auto* port=pk.id=="gannet"?env_->fleet.get():pk.id=="harbor"?env_->yachts.get():nullptr;
         const float d = !home ? 1e9f : P.force == 0 ? 0.0f : PackageStreamState::box_distance(P, 0, pe);
         // STEP 2 OF A REMOTE'S PACKAGE (engine/place_fetch.h): the rest of its files, fetched on a worker when a file that
         // is not here came within its read distance (step(), below, says so); a failure is tried again after its back-off.
@@ -1290,10 +1293,10 @@ void VulkanEngine::pkg_stream_poll() {
                     if (it.glass) T.glass_wait.push_back({ T.building.size(), std::move(it.glass), it.mt });
                     if (it.car < 0 && near_file(si)) light_static_from_mesh(it.mesh, it.mat, glm::vec3(0.0f), P.slot);      // (a lit window's, a sign's, a glazing's light at night, kept in the model's own terms and carried by the package's frame: render/lights.cpp)
                     T.building.push_back({ {}, mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(gpu.emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
-                    if (pk.id=="gannet" && env_->fleet) {
+                    if (port) {
                         auto& part=T.building.back();
-                        if (it.set=="trawler") part.vessel=0;
-                        if (it.set=="launch") part.vessel=1;
+                        if (it.set=="trawler" || it.set=="alba") part.vessel=0;
+                        if (it.set=="launch" || it.set=="solveig") part.vessel=1;
                         part.hawser=it.set=="hawser";
                         gpu.articulated=part.vessel>=0 || part.hawser;
                     }
@@ -1308,7 +1311,7 @@ void VulkanEngine::pkg_stream_poll() {
                         if (it.set == "trolley") rig = harbor_crane::Part::Trolley;
                         if (it.set == "hoist") rig = harbor_crane::Part::Hoist;
                         if (it.set == "freight") rig = harbor_crane::Part::Freight;
-                        gpu.articulated = rig != harbor_crane::Part::Fixed;
+                        if (rig != Rig::Fixed) gpu.articulated=true;
                     }
                     if (it.design >= 0) { auto& B = T.building.back(); B.design = it.design; B.mirror = it.mirror; B.role = it.role; B.mat = it.mat;
                         gpu.residential_shell = it.role==kShell || it.role==kPlain;
@@ -1447,10 +1450,10 @@ void VulkanEngine::pkg_stream_poll() {
                     }
                 }
             }
-            if (pk.id=="gannet" && env_->fleet && P.streams[si].stage==Stage::In &&
-                (ch || reframed || P.streams[si].floating || env_->fleet->active)) {
+            if (port && P.streams[si].stage==Stage::In &&
+                (ch || reframed || P.streams[si].floating || port->active)) {
                 auto& stream=P.streams[si];
-                auto& fleet=*env_->fleet;
+                auto& fleet=*port;
                 stream.floating=fleet.active;
                 for (auto& part:stream.parts) {
                     if (part.vessel<0 && !part.hawser) continue;
@@ -2020,9 +2023,9 @@ void VulkanEngine::pkg_stream_destroy() {
         if (pkgs_->drops[id].body) pkgs_->drops[id].stop(physics_.get(),gallery_targets::session().panels[id]);
     gallery_targets::session().active=false;
     boats_destroy();
-    if (env_ && env_->fleet) {
-        if (physics_) env_->fleet->release(*physics_);
-        env_->fleet.reset();
+    if (env_) for (auto* port : {&env_->fleet,&env_->yachts}) {
+        if (physics_ && *port) (*port)->release(*physics_);
+        port->reset();
     }
     PackageStreamState& S = *pkgs_;
     place_fetch::cancel();      // (a fetch under way stops between two files; a request ends by its timeouts)

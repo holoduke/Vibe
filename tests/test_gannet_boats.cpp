@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/gannet_boats.h"
+#include "../shaders/harbor_waves.glsl"
 
 namespace {
 using namespace vibe;
@@ -180,5 +181,76 @@ TEST_CASE("Gannet fenders arrest an onshore current before either hull enters th
         CHECK(gap<.46f);
     }
     fleet.release(world);
+}
+TEST_CASE("Shoreside breakwaters shelter both berths but leave the channel and open sea exposed", "[harbor][boats]") {
+    using harbor::harborWaveScale;
+    for (float z:{4483.15f,4525.15f}) {
+        const float k=harborWaveScale({2263,z});
+        CHECK(k>.08f);
+        CHECK(k<.2f);
+    }
+    CHECK(harborWaveScale({2397,4460})>.95f);
+    CHECK(harborWaveScale({2397,4500})<.25f);
+    CHECK(harborWaveScale({2263,4560})==1.f);
+    CHECK(harborWaveScale({2430,4460})==1.f);
+    CHECK(harborWaveScale({quay.x,quay.z})==1.f);
+}
+
+TEST_CASE("Port Shoreside yachts ride local waves on their own lines and carry a walker", "[harbor][boats][physics]") {
+    const vec3 port{2200.f,24.08f,4470.f};
+    PhysicsWorld world;
+    Fleet fleet(port,Port::Shoreside);
+    const int count=world.body_count();
+    float rise[2]{},roll[2]{},pitch[2]{},drift[2]{},separation=0.f,gap=0.f;
+    for (int k=0;k<2400;++k) {
+        const float t=k*dt;
+        auto wave=[&](float x,float z) {
+            const float h=.18f*std::sin(.22f*(x-port.x)+.23f*(z-port.z)-1.9f*t);
+            return Surface{sea+h,{.15f,.12f}};
+        };
+        fleet.advance(world,dt,port,true,wave,{4,2});
+        REQUIRE(fleet.active);
+        for (int i=0;i<2;++i) {
+            const auto& b=fleet.boats[i];
+            const vec3 offset=vec3(b.body[3])-port-b.berth;
+            rise[i]=std::max(rise[i],std::abs(offset.y));
+            pitch[i]=std::max(pitch[i],std::abs(b.body[0].y));
+            roll[i]=std::max(roll[i],std::abs(b.body[2].y));
+            drift[i]=std::max(drift[i],glm::length(vec2(offset.x,offset.z)));
+            for (int j=0;j<2;++j) {
+                const auto& line=b.lines[j];
+                const int first=(2*i+j)*links;
+                const auto end=point(fleet.rope(first+links-1),{0,segment,0});
+                gap=std::max(gap,glm::distance(vec3(fleet.rope(first)[3]),line.pile-port));
+                gap=std::max(gap,glm::distance(end,point(fleet.hull(i),b.berth+line.eye)));
+            }
+        }
+        separation=std::max(separation,std::abs(fleet.boats[0].body[3].y-fleet.boats[1].body[3].y));
+        if (k==1080) {
+            const auto& b=fleet.boats[0];
+            const vec3 spot{-4.f,1.49f,0},feet=point(b.previous,spot);
+            platform::Pending ride;
+            std::vector<collision::AABB> boxes;
+            fleet.walk(boxes,feet+vec3(0,.95f,0),feet,true,ride);
+            REQUIRE(ride.carry.on);
+            CHECK(glm::distance(feet+ride.carry.move,point(b.body,spot))<.002f);
+        }
+        world.step(dt);
+    }
+    for (int i=0;i<2;++i) {
+        CAPTURE(i,rise[i],roll[i],pitch[i],drift[i]);
+        CHECK(rise[i]>.08f);
+        CHECK(rise[i]<.4f);
+        CHECK(roll[i]>.01f);
+        CHECK(roll[i]<.20f);
+        CHECK(pitch[i]>.01f);
+        CHECK(pitch[i]<.10f);
+        CHECK(drift[i]<1.f);
+    }
+    CHECK(separation>.12f);
+    CHECK(gap<.002f);
+    fleet.advance(world,dt,quay,true,calm,{});
+    CHECK_FALSE(fleet.active);
+    CHECK(world.body_count()==count);
 }
 } // namespace

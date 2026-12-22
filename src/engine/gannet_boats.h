@@ -1,5 +1,5 @@
 #pragma once
-// Gannet Rock. The two vessels use world-space rigid bodies. Each line is
+// Gannet Rock and Port Shoreside. Each pair uses world-space rigid bodies. Each line is
 // solved relative to its pile so a centimetre of stretch stays measurable.
 #include "engine/physics_world.h"
 #include "engine/platform_carry.h"
@@ -98,7 +98,9 @@ struct Line {
 };
 
 struct Surface { float y; vec2 current; };
+enum class Port { Gannet, Shoreside };
 struct Vessel {
+    bool yacht=false;
     vec3 berth{}, centre{};
     mat4 body{1}, previous{1};
     std::array<PhysicsWorld::StaticBox,4> boxes{};
@@ -124,6 +126,33 @@ struct Vessel {
         box(1,4.815f*s,1.015f*scale,1.05f*scale,-1.04f,1.68f*scale);
         box(2,wheelhouse,a,b,deck,deck+1.17f);
         box(3,wheelhouse,a-.09f,b-.08f,deck+1.17f,deck+2.49f);
+        mass_centre();
+        // Effective submerged volume of the tapered hull, salt water kg/m3.
+        draft=.78f*scale;
+        mass=1025.f*36.f*scale*scale*draft;
+        lines[0].tie(base+vec3(work?-66.f:-82.f,-.404f,sign*14.24f),{-5.3f*s,1.36f*scale+.015f,2.01f*s},body);
+        lines[1].tie(base+vec3(work?-78.f:-70.f,-.404f,sign*14.24f),{5.4f*s,1.87f*scale+.015f,1.15f*s},body);
+    }
+    void setup_yacht(vec3 base,int index) {
+        // harbor_kit.py yacht() faces east. The white boot stripe is 48 cm
+        // below the model origin. The deck is a metre above that origin.
+        yacht=true;
+        const float z=index==0?55.15f:13.15f;
+        berth={63.f,-4.18f,z};
+        body=previous=glm::translate(mat4(1),base+berth);
+        draft=.58f;
+        mass=8400.f;
+        boxes[0]={{-1.55f,.39f,0},{4.35f,1.10f,1.52f}};
+        boxes[1]={{3.58f,.39f,0},{.78f,1.10f,1.02f}};
+        boxes[2]={{5.18f,.50f,0},{.82f,.99f,.42f}};
+        boxes[3]={{-.35f,1.73f,0},{2.25f,.25f,.80f}};
+        mass_centre();
+        // Cleats on landing() and the starboard rail. Tension acts through
+        // the eye of each cleat, including the narrower beam at the bow.
+        lines[0].tie(base+vec3(58,-3.55f,z+2.17f),{-4.6f,1.55f,1.423f},body);
+        lines[1].tie(base+vec3(67,-3.55f,z+2.17f),{ 4.6f,1.55f,.756f},body);
+    }
+    void mass_centre() {
         // Same volume-weighted mass centre as the compound shape.
         centre={};
         float total=0;
@@ -133,11 +162,6 @@ struct Vessel {
             total+=weight; centre+=q.center*weight;
         }
         centre/=total;
-        // Effective submerged volume of the tapered hull, salt water kg/m3.
-        draft=.78f*scale;
-        mass=1025.f*36.f*scale*scale*draft;
-        lines[0].tie(base+vec3(work?-66.f:-82.f,-.404f,sign*14.24f),{-5.3f*s,1.36f*scale+.015f,2.01f*s},body);
-        lines[1].tie(base+vec3(work?-78.f:-70.f,-.404f,sign*14.24f),{5.4f*s,1.87f*scale+.015f,1.15f*s},body);
     }
     void spawn(PhysicsWorld& world,float surface) {
         body[3].y=surface;
@@ -183,10 +207,12 @@ struct Vessel {
         // The three hanging fenders on the pier side compress against the
         // timber before the rigid collision shape reaches the pilings.
         constexpr vec3 fenders[]={{-5.3f,1.36f,2.01f},{-2.3f,1.31f,2.24f},{1.6f,1.39f,2.21f}};
-        for (auto f:fenders) {
-            const vec3 local(towardPier*f.x*scale,f.y*scale-.69f,towardPier*(f.z*scale+.13f));
+        constexpr vec3 yachtFenders[]={{-3,.81f,1.660f},{0,.81f,1.724f},{3,.81f,1.373f}};
+        for (int i=0;i<3;++i) {
+            const auto f=fenders[i];
+            const vec3 local=yacht?yachtFenders[i]:vec3(towardPier*f.x*scale,f.y*scale-.69f,towardPier*(f.z*scale+.13f));
             const vec3 p=point(body,local);
-            const float compression=towardPier*(p.z-lines[0].pile.z)+.23f;
+            const float compression=towardPier*(p.z-lines[0].pile.z)+(yacht?.35f:.23f);
             if (compression<=0) continue;
             const float speed=towardPier*velocity(p).z;
             const float push=std::max(0.f,190000.f*compression+36000.f*speed);
@@ -209,11 +235,14 @@ struct Fleet {
     double next_send=-1.;
     int rider=-1;
     vec3 carried{};
-    explicit Fleet(vec3 origin):base(origin) { reset(); }
+    Port port;
+    explicit Fleet(vec3 origin,Port location=Port::Gannet):base(origin),port(location) { reset(); }
+    vec3 dock() const { return base+(port==Port::Shoreside?vec3(63,0,34.15f):vec3(-73,0,0)); }
     void reset() {
         for (int i=0;i<2;++i) {
             boats[i]=Vessel{};
-            boats[i].setup(base,i==0);
+            if (port==Port::Shoreside) boats[i].setup_yacht(base,i);
+            else boats[i].setup(base,i==0);
         }
         active=false; tick=0; rider=-1; carried={};
     }
@@ -224,7 +253,7 @@ struct Fleet {
     }
     template<class Sample>
     void advance(PhysicsWorld& world,float dt,vec3 eye,bool enabled,Sample sea,vec2 wind) {
-        const float distance=glm::distance(eye,base+vec3(-73,0,0));
+        const float distance=glm::distance(eye,dock());
         if (!enabled || distance>(active?620.f:540.f)) { release(world); return; }
         if (!active) {
             active=true;
