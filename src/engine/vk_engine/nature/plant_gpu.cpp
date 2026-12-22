@@ -14,6 +14,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/veg_lod.h"
+#include "engine/world_places.h"
 #include "engine/grass_dispatch.h"
 #include "engine/ground_cover.h"
 #include "../../../../shaders/shoreside_meadow.glsl"
@@ -1144,6 +1145,13 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // (tuft_place.comp P_FAR: the far turf's growth and where it dissolves in - the near turf's own dissolve band)
             P[16] = k == kFarTurf ? glm::vec4(veglod::far_turf_growth(), veglod::far_turf_fade_in0(rt_.grass_raymarch_distance), veglod::far_turf_fade_in1(rt_.grass_raymarch_distance), veglod::kFarTurfLimit)
                                   : glm::vec4(0.0f);
+            // Only the near lawn needs the raised pitches. Its far-ring row
+            // is unused. A negative z marks a pitch origin in x,y,w.
+            if (k==1 && globe::current().home) {
+                const auto at=places::home().origin("sports",glm::vec3(1e6f));
+                if (glm::distance(at,fv.eye_pos)<145.f)
+                    P[16]=glm::vec4(at.x,at.y+.016f,-1.f,at.z);
+            }
             if (k == kStoneKind) {
                 // Use unused colour and field rows for the six bands. Leave row 12 for sea levels.
                 for (size_t j = 0; j < stone_schedule.bands.size(); ++j) {

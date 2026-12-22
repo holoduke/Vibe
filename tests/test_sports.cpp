@@ -2,10 +2,13 @@
 #include "npc/npc.h"
 #include "npc/sports.h"
 #include "npc/football.h"
+#include "engine/football_audio.h"
+#include "engine/tennis_audio.h"
 #include "npc/town.h"
 #include "npc/station_fleet.h"
 #include "server/views.h"
 #include <cstring>
+#include <fstream>
 
 namespace {
 namespace sp=vibe::npc::sports;
@@ -101,6 +104,86 @@ TEST_CASE("Tennis drills keep a continuous ball through the catch, toss and loop
     CHECK(sp::ball(c,sp::loop-.04f).y>sp::hit(c,0).y);
 }
 
+TEST_CASE("Tennis sounds follow both ends through the serve pause and the volley drill", "[sports][tennis]") {
+    namespace ta=vibe::tennis_audio;
+    const glm::vec3 origin(1606,66.2f,4096);
+    for (int c=0;c<3;++c) {
+        const auto centre=origin+glm::vec3(8+21*c,.02f,-27);
+        const int style=sp::court+c;
+        CAPTURE(style);
+        ta::Courts courts;
+        npc::View pair[2];
+        pair[1].yaw=3.14159265f;
+        auto advance=[&](float clock) {
+            for (auto& v:pair) {
+                v.style=uint8_t(style);
+                v.aim=centre+glm::vec3(0,0,sp::side(v.yaw)*sp::depth);
+                v.act_t=sp::phase(clock);
+                v.pos=sp::position(v.aim,v.yaw,style,v.act_t);
+            }
+        };
+        auto female=[](const npc::View& v){ return v.yaw==0; };
+        int count[ta::Count]{};
+        auto hear=[&](ta::Event e) {
+            const auto group=ta::clips[e.cue];
+            CHECK(e.file>=group.first);
+            CHECK(e.file<group.first+group.count);
+            CHECK(e.gain>0.f);
+            if (e.cue==ta::HardBounce || e.cue==ta::ClayBounce) {
+                CHECK(std::abs(e.at.y-centre.y-sp::radius)<.001f);
+                CHECK((e.cue==ta::ClayBounce)==(c==2));
+            }
+            if (e.cue==ta::Squeak || e.cue==ta::Slide) CHECK((e.cue==ta::Slide)==(c==2));
+            if (e.cue==ta::Male || e.cue==ta::Female) CHECK((e.cue==ta::Female)==(e.at.z>centre.z));
+            ++count[e.cue];
+        };
+        auto silent=[](ta::Event){ FAIL("replayed a sound without a new contact"); };
+        for (int tick=0;tick<=480;++tick) {
+            advance(tick/20.f);
+            courts.tick(.05f,centre,origin,pair,female,hear);
+            courts.tick(.01f,centre,origin,pair,female,silent);
+        }
+        CHECK(count[ta::Drive]+count[ta::Spin]+count[ta::Slice]+count[ta::Volley]+count[ta::Overhead]==
+              2*(c==0?8:c==1?6:10));
+        CHECK(count[ta::Overhead]==(c==0?0:2));
+        CHECK(count[ta::Volley]==(c==2?8:0));
+        CHECK(count[ta::Catch]==(c==1?2:0));
+        CHECK(count[ta::HardBounce]+count[ta::ClayBounce]==2*(c==0?8:c==1?6:5));
+        CHECK(count[ta::Squeak]+count[ta::Slide]>0);
+        CHECK(count[ta::Male]+count[ta::Female]>0);
+        advance(-.03f);
+        courts.tick(.05f,centre,origin,pair,female,silent);
+        advance(.02f);
+        courts.tick(.05f,centre,origin,pair,female,silent);
+        for (int tick=0;tick<260;++tick) {
+            advance(tick/20.f);
+            pair[1].hidden=true;
+            courts.tick(.05f,centre,origin,pair,female,silent);
+            pair[1].hidden=false;
+            courts.tick(.05f,centre+glm::vec3(300,0,0),origin,pair,female,silent);
+        }
+        courts.tick(.05f,centre,origin,pair,female,silent);
+    }
+}
+
+TEST_CASE("Tennis effects cover every stroke, surface and effort clip", "[sports][tennis]") {
+    namespace ta=vibe::tennis_audio;
+    int total=0;
+    for (auto set:ta::clips) {
+        REQUIRE(set.first==total);
+        for (int i=0;i<set.count;++i,++total) {
+            CAPTURE(total);
+            std::ifstream wav(std::string(VIBE_SOURCE_DIR "/assets/sounds/tennis/")+
+                (total<10?"0":"")+std::to_string(total)+".wav",std::ios::binary);
+            char header[12]{};
+            REQUIRE(wav.read(header,sizeof(header)).good());
+            CHECK(std::memcmp(header,"RIFF",4)==0);
+            CHECK(std::memcmp(header+8,"WAVE",4)==0);
+        }
+    }
+    CHECK(total==ta::files);
+}
+
 TEST_CASE("West Court streams real gym members and three synchronized pairs", "[sports][npc]") {
     const glm::vec3 origin(1606,66.2f,4096);
     npc::World w;
@@ -161,6 +244,84 @@ TEST_CASE("Adding West Court teams preserves older town histories and compatible
     CHECK(after.history[1306].meetings==3);
     CHECK_FALSE(after.continuity.stays.contains(26));
     CHECK(after.continuity.stays.contains(27));
+}
+
+TEST_CASE("Both matches share a complete football sound bank and leave gaps between calls", "[sports][football]") {
+    namespace fa=vibe::football_audio;
+    fa::Pitch pitch;
+    int total=0;
+    for (int i=0;i<fa::Count;++i) {
+        const auto group=fa::clips[i];
+        REQUIRE(group.first==total);
+        for (int k=0;k<group.count;++k,++total) {
+            CAPTURE(total);
+            std::ifstream wav(std::string(VIBE_SOURCE_DIR "/assets/sounds/football/")+
+                (total<10?"0":"")+std::to_string(total)+".wav",std::ios::binary);
+            char header[12]{};
+            REQUIRE(wav.read(header,sizeof(header)).good());
+            CHECK(std::memcmp(header,"RIFF",4)==0);
+            CHECK(std::memcmp(header+8,"WAVE",4)==0);
+        }
+    }
+    CHECK(total==fa::files);
+    CHECK(total>=50);
+    fa::Calls calls;
+    int a=pitch.pick(fa::Praise,true);
+    int b=pitch.pick(fa::Warn,false);
+    CHECK(calls.accept(a));
+    CHECK_FALSE(calls.accept(b));
+    calls.advance(2.f);
+    CHECK_FALSE(calls.accept(a));
+    CHECK(calls.accept(b));
+    calls.advance(13.f);
+    CHECK(calls.accept(a));
+}
+
+TEST_CASE("West Court sounds use one ball per pitch and follow live player contacts", "[sports][football]") {
+    namespace fa=vibe::football_audio;
+    namespace fb=vibe::npc::football;
+    auto male=[](const auto&){ return false; };
+    for (bool small:{false,true}) {
+        const auto field=small?fb::training:fb::pitch;
+        const glm::vec3 centre(1562,66.216f,small?4151.5f:4084.f);
+        fb::Match match(0,field,centre,1771);
+        std::vector<npc::View> views(match.side*2);
+        fa::Pitch sounds;
+        int events[fa::Count]{};
+        auto hear=[&](fa::Event e) {
+            ++events[e.cue];
+            const auto group=fa::clips[e.cue];
+            CHECK(e.file>=group.first);
+            CHECK(e.file<group.first+group.count);
+            CHECK(glm::distance(centre,e.at)<65.f);
+        };
+        for (int step=0;step<3600;++step) {
+            match.step(1.f/60); match.step(1.f/60);
+            for (int i=0;i<2*match.side;++i) {
+                const auto& p=match.players[i];
+                auto& v=views[i]; v.id=uint16_t(i); v.kind=npc::Kind::Person;
+                v.pos=match.world(p.pos); v.aim=match.world(match.ball,match.height);
+                v.speed=glm::length(p.vel); v.act_t=p.cue(); v.style=field;
+                v.seat=uint8_t(i/match.side+(i%match.side==0?2:0));
+            }
+            sounds.tick(1.f/30,centre,centre,small,views,male,hear);
+        }
+        CAPTURE(small,match.passes,match.shots,events[fa::Pass],events[fa::Shot]);
+        CHECK(events[fa::Pass]>0);
+        CHECK(events[fa::Pass]<=match.passes+1);
+        CHECK(events[fa::Shot]>0);
+        CHECK(events[fa::Shot]<=match.shots+1);
+        CHECK(events[fa::Touch]>0);
+        CHECK(events[fa::Goal]==match.goals[0]+match.goals[1]);
+        CHECK(events[fa::Bed]>=11);
+        CHECK(events[fa::Offer]+events[fa::Warn]+events[fa::Praise]>10);
+        auto silent=[](fa::Event){ FAIL("absent or out-of-range match made sound"); };
+        sounds.tick(.1f,centre+glm::vec3(200,0,0),centre,small,views,male,silent);
+        sounds.tick(.1f,centre,centre,!small,views,male,silent);
+        for(auto& v:views) v.act_t=float(fb::Move::Rest);
+        sounds.tick(.1f,centre,centre,small,views,male,silent);
+        CHECK_FALSE(sounds.awake);
+    }
 }
 
 TEST_CASE("West Court football teams build attacks, win possession and finish", "[sports][football]") {

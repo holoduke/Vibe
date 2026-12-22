@@ -55,10 +55,27 @@ void kit_surface(int idx, vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
             float farMix = smoothstep(0.012, 0.055, footprint);
             c = mix(c, base, farMix);
             if (idx == -68) {
-                // Keep larger patches of dry turf visible as the individual fibres filter out.
-                float dry = 0.68 * mf_noise(wp.xz * .19) + 0.32 * mf_noise(wp.xz * .85);
-                c.rgb *= .93 + .14 * dry;
-                c.rgb += vec3(.058, .009, .004) * smoothstep(.54, .89, dry);
+                // The mower runs across the pitch. Keep the nap and patchy
+                // wear visible when the individual blades get too small.
+                vec2 field=uv*3.4;
+                vec3 along=dFdy(wp)*dFdx(uv.x)-dFdx(wp)*dFdy(uv.x);
+                bool training=abs(along.x)>abs(along.z);
+                float halfLength=training?26.:48.;
+                float band=floor((field.y+halfLength)*(training?12./52.:1./6.));
+                vec3 view=normalize(scene.camera_pos.xyz-wp);
+                float nap=(2.*mod(band,2.)-1.)*(training?view.x:-view.z);
+                float patchy=mf_noise(wp.xz*.78)*.57+mf_noise(wp.xz*4.4)*.43;
+                float dry=.65*mf_noise(wp.xz*.19)+.35*patchy;
+                vec2 mouth=vec2(field.x,halfLength-abs(field.y));
+                float goal=length(mouth*vec2(.62,1.));
+                float spot=length(mouth-vec2(0,training?6.:11.));
+                float wear=max(1.-smoothstep(.15,3.8,goal),1.-smoothstep(.22,1.25,spot));
+                wear=max(wear,.62*(1.-smoothstep(.3,2.1,length(field))));
+                float churn=smoothstep(.35,1.08,wear+1.15*(patchy-.5));
+                c.rgb *= vec3(.96,.945,1.04)*(.89+.21*dry+.065*nap);
+                c.rgb += vec3(.061,.017,.002)*smoothstep(.54,.91,dry);
+                c.rgb=mix(c.rgb,vec3(.46,.376,.215)*(.72+.48*patchy),churn*.78);
+                n.xy+=.035*vec2(patchy-.5,nap);
             }
             n = mix(n, vec4(.5,.5,0,1), farMix);
         }
