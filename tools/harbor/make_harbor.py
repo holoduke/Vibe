@@ -76,7 +76,8 @@ def container(x,y,z,m,moving=False):
                     tri('cargo',A,B,C,uv=[uv(a,1),uv(b,1),uv(b,0)])
                     tri('cargo',A,C,D,uv=[uv(a,1),uv(b,0),uv(a,0)])
             p=W((0,0,0))
-            with (at() if moving else fine('boxes%d_%d'%((p.x+60)//24,(p.y+100)//24),60)):      # the door gear: close by only
+            gear = fine('marea_gear', 60) if ZONE[-1]=='marea' else (at() if moving else fine('boxes%d_%d'%((p.x+60)//24,(p.y+100)//24),60))
+            with gear:      # the door gear: close by only
                 for u in (-.97,-.24,.24,.97):
                     tube('steel',(u,6.055*s,.09),(u,6.055*s,2.49),.034,seg=8)
                     for h in (.3,1.9,2.3):
@@ -97,7 +98,8 @@ for row in range(3):
         for j in range(1+(row+i)%3):
             container(-9+2.7*row,20+i*13,2.59*j,paint[(3*row+i+j)%4])
 # Berth 02: the coaster.
-with at(51,46): coaster()
+with zone('marea'), at(51,46): coaster()
+with zone('marea_gangway'), at(51,46): ship_gangway()
 # The gantry crane; its groups trolley, hoist and freight are moved by engine/harbor_crane.h.
 crane()
 shed()

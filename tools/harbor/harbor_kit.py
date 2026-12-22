@@ -461,9 +461,16 @@ def coaster():
         for y in (-28.9, -28, -27.1): box('window', (s*7.02 - .06, y - .2, 5.50), (s*7.02 + .06, y + .2, 5.70))
         path('ropeb', [(s*(7.38 + .06*math.sin(k)), -30.6 + k*.4, 4.86 - .10*(k % 2)) for k in range(14)], .014, 5)
         path('ivory', [(s*(half_beam(y, 1.92) + .13), y, 1.98) for y in (-20, -10)], .001, 4)
-    for y in (-22, 21): rope('rope', sag((-6.6, y, 2.62), (-11.8, y - 6, .60), .8, 24), .040); rope('rope', sag((-6.6, y + .3, 2.62), (-11.8, y + 9, .60), .9, 24), .040)
-    BOX((-7.55, -36, -5), (7.55, 28, 2.2))
-    for j in range(3): BOX((-6 + 2*j, 28 + j*4, -5), (6 - 2*j, 32 + j*4, 2.2))
+    # Each line runs to a bollard on the quay. The hull, house and stack
+    # collisions belong to the moving body in engine/harbor_ship.h.
+    for i, (y, post) in enumerate(((-22,16),(-22,31),(21,61),(21,76))):
+        # Lead from each bitt through the port fairlead and clear the rubbing
+        # strake before the unsupported section starts to sag.
+        side = -1 if i%2==0 else 1
+        eye = (-7.95, y+side*.055, 2.45)
+        rope('rope', [(-6.7, y+side*.32, 2.62), (-7.48, y+side*.055, 2.45), eye], .040)
+        with zone('marea_line%d'%i):
+            rope('rope', sag(eye, (-11.8, post-46, .60), .8 if i%2==0 else .9, 24), .040)
     with at(0, -36.03): letters('M A R E A', 0, 0, 1.05, 1.0); letters('SHORESIDE', 0, 0, .10, .44)
     # the windlass, the fore mast, the breakwater
     for s in (-1, 1): tube('green', (s*.5, 34.2, 2.75), (s*1.6, 34.2, 2.75), .36, seg=22); tube('iron', (s*1.6, 34.2, 2.75), (s*1.7, 34.2, 2.75), .5, seg=22); cbox('green', (s*1.05 - .75, 33.8, 2.2), (s*1.05 + .75, 34.6, 2.42), .03); rope('iron', [(s*1.1, 34.55, 2.9), (s*2.2, 35.8, 2.35), (s*2.9, 36.4, 2.25)], .06)
@@ -472,7 +479,7 @@ def coaster():
     # the hatches: coamings and covers under the boxes
     for y0 in (-22.6, -9.6, 3.4): cbox('grey', (-5.6, y0, 2.2), (5.6, y0 + 12.4, 2.206), .002)
     # THE HOUSE: four floors with proud deck edges and rails, framed windows, doors, outside stairs, the bridge with raked glass
-    solid('ivory', (-5, -33, 2.2), (5, -24, 8))
+    box('ivory', (-5, -33, 2.2), (5, -24, 8))
     for z in (4.95, 7.9):
         cbox('ivory', (-5.75, -33.7, z), (5.75, -23.3, z + .12), .03); rail([(-5.7, -23.35, z + .12), (-5.7, -33.65, z + .12), (5.7, -33.65, z + .12), (5.7, -23.35, z + .12), (-5.7, -23.35, z + .12)], 1.05, 1.45, 'ivory', .02)
     with at(0, -24, 0, 180):
@@ -497,7 +504,7 @@ def coaster():
             p, q = L*i/n + .05, L*(i + 1)/n - .05
             quad('window', (a + ex*p, b + ey*p, 8.95), (a + ex*q, b + ey*q, 8.95), (a + ex*q + ox*.28, b + ey*q + oy*.28, 10.22), (a + ex*p + ox*.28, b + ey*p + oy*.28, 10.22))
         for i in range(n + 1): p = L*i/n; beam('ivory', (a + ex*p, b + ey*p, 8.95), (a + ex*p + ox*.28, b + ey*p + oy*.28, 10.24), .10, .10)
-    cbox('ivory', (-6.85, -32.55, 10.22), (6.85, -22.45, 10.58), .06); solid('grey', (-6.2, -31.9, 8.9), (6.2, -23.1, 8.96)); BOX((-6.3, -32, 8), (6.3, -23, 10.5))
+    cbox('ivory', (-6.85, -32.55, 10.22), (6.85, -22.45, 10.58), .06); box('grey', (-6.2, -31.9, 8.9), (6.2, -23.1, 8.96))
     rail([(-6.6, -32.3, 10.58), (6.6, -32.3, 10.58), (6.6, -22.7, 10.58), (-6.6, -22.7, 10.58), (-6.6, -32.3, 10.58)], 1.0, 1.65, 'ivory', .02)
     for s in (-1, 1):
         cbox('ivory', (s*6.9 - .75, -27.5, 7.95), (s*6.9 + .75, -23.2, 8.07), .03); rail([(s*6.3, -27.5, 8.07), (s*7.6, -27.5, 8.07), (s*7.6, -23.2, 8.07), (s*6.3, -23.2, 8.07)], 1.1, 1.1, 'ivory', .02)
@@ -519,12 +526,14 @@ def coaster():
     tube('iron', (1.52, -27, 10.8), (1.52, -27, 15.2), .008, seg=4)
     for i in range(4):
         for j in range(3):
-            for k in range(1 + (i + j) % 2): container(i*2.7 - 4.05, j*13 - 16, 2.2 + 2.59*k, paint[(i + j*2 + k) % 4])
+            for k in range(1 + (i + j) % 2): container(i*2.7 - 4.05, j*13 - 16, 2.2 + 2.59*k, paint[(i + j*2 + k) % 4], moving=True)
     # lashing rods across the ends, the gangway down to the quay
     for j in range(3):
         for i in range(4):
             for s in (-1, 1):
                 y = j*13 - 16 + s*6.12; x = i*2.7 - 4.05; tube('steel', (x - 1.1, y, 2.3), (x + .9, y, 4.7), .016, seg=5); tube('steel', (x + 1.1, y, 2.3), (x - .9, y, 4.7), .016, seg=5)
+
+def ship_gangway():
     a, b = Vector((-7.3, -14.5, 2.32)), Vector((-12.2, -14.5, .10))
     for s in (-1, 1):
         o = Vector((0, s*.45, 0)); beam('steel', a + o, b + o, .05, .16)

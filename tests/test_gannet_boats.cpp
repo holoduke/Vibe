@@ -253,4 +253,86 @@ TEST_CASE("Port Shoreside yachts ride local waves on their own lines and carry a
     CHECK_FALSE(fleet.active);
     CHECK(world.body_count()==count);
 }
+TEST_CASE("Marea rides long swell, filters chop and keeps the deck under the player", "[harbor][boats][physics]") {
+    const vec3 port{2200.f,24.08f,4470.f};
+    PhysicsWorld world;
+    Fleet fleet(port,Port::Shoreside);
+    fleet.ship.emplace();
+    const int count=world.body_count();
+    auto& ship=*fleet.ship;
+    auto run=[&](float frequency,float level) {
+        float rise=0,roll=0,pitch=0,drift=0;
+        for (int k=0;k<2880;++k) {
+            auto wave=[&](float x,float z) {
+                const float phase=(x-port.x-51.f)*.05f+(z-port.z+46.f)*.035f-frequency*k*dt;
+                return Surface{level+.2f*std::sin(phase),{.28f,-.21f}};
+            };
+            fleet.advance(world,dt,port,true,wave,{4,-2});
+            REQUIRE(ship.id);
+            world.step(dt);
+            if (k<1200) continue;
+            const auto displacement=vec3(ship.body[3])-port-harbor::Ship::origin;
+            rise=std::max(rise,std::abs(displacement.y-(level-sea)));
+            drift=std::max(drift,glm::length(vec2(displacement.x,displacement.z)));
+            roll=std::max(roll,std::abs(ship.body[0].y));
+            pitch=std::max(pitch,std::abs(ship.body[2].y));
+            if (k==1550) {
+                const vec3 local{-6.2f,2.2f,10.f};
+                const vec3 feet=point(ship.previous,local);
+                platform::Pending ride;
+                std::vector<collision::AABB> boxes;
+                fleet.walk(boxes,feet+vec3(0,.95f,0),feet,true,ride);
+                REQUIRE(ride.carry.on);
+                CHECK(glm::distance(feet+ride.carry.move,point(ship.body,local))<.002f);
+                CHECK(glm::distance(point(ship.transform(port),harbor::Ship::origin+local)+port,
+                                    point(ship.body,local))<.002f);
+            }
+        }
+        CAPTURE(rise,roll,pitch,drift,frequency);
+        CHECK(drift<.3f);
+        CHECK(roll<.03f);
+        CHECK(pitch<.02f);
+        if (frequency<1.f) {
+            CHECK(roll>.002f);
+            CHECK(pitch>.002f);
+        }
+        return rise;
+    };
+    float swell=run(.7f,sea);
+    float chop=run(4.f,sea+.23f);
+    CHECK(swell>.1f);
+    CHECK(swell<.28f);
+    CHECK(chop<swell*.3f);
+    CHECK(world.body_count()==count+3);
+    fleet.release(world);
+    CHECK(world.body_count()==count);
+    CHECK(ship.id==0);
+}
+
+TEST_CASE("Marea keeps its gangway and lines pinned and releases cargo to the crane", "[harbor][boats]") {
+    using harbor::Ship;
+    const auto offset=glm::translate(mat4(1),vec3(.11f,.29f,-.17f));
+    const auto ship=glm::translate(glm::rotate(glm::translate(offset,Ship::origin),.013f,vec3(0,0,1)),-Ship::origin);
+    const auto check=[&](int part,vec3 eye,vec3 post) {
+        const auto m=Ship::attachment(ship,part);
+        CHECK(glm::distance(point(m,eye),point(ship,eye))<.001f);
+        CHECK(glm::distance(point(m,post),post)<.001f);
+    };
+    check(Ship::gangway,{43.7f,2.32f,-31.5f},{38.8f,.1f,-31.5f});
+    check(Ship::first_line,{43.05f,2.45f,-23.945f},{39.2f,.6f,-16});
+    check(Ship::first_line+1,{43.05f,2.45f,-24.055f},{39.2f,.6f,-31});
+    check(Ship::first_line+2,{43.05f,2.45f,-66.945f},{39.2f,.6f,-61});
+    check(Ship::first_line+3,{43.05f,2.45f,-67.055f},{39.2f,.6f,-76});
+    const vec3 hook{46.95f,10.48f,-43},anchor{46.95f,18,-43};
+    for (int i=0;i<=120;++i) {
+        auto pose=harbor_crane::pose(.5f*i);
+        const auto load=Ship::transfer(ship,pose,false);
+        const auto cable=Ship::transfer(ship,pose,true);
+        CHECK(glm::distance(point(cable,hook),point(load,hook))<.001f);
+        CHECK(glm::distance(point(cable,anchor),anchor+vec3(pose.travel,0,0))<.001f);
+        if (pose.lift==0.f) CHECK(glm::distance(point(load,hook),point(ship,hook))<.001f);
+        if (pose.travel!=0.f)
+            CHECK(glm::distance(point(load,hook),hook+vec3(pose.travel,pose.lift,0))<.001f);
+    }
+}
 } // namespace

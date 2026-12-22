@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Marea at berth 02](../tools/harbor/README.md#marea-at-berth-02) describes the container ship's buoyancy, deck contacts and crane transfer.
+
 - 2026-12-22. [Port Shoreside yachts](../tools/harbor/README.md#moored-yachts) covers the two moving sailboats, their deck collisions and four mooring lines. They use the same eight-point buoyancy simulation as Gannet Rock.
 
 - 2026-12-22. [Roadside billboards](systems/places.md#roadside-billboards) covers double-sided artwork, foundations and streamed fittings for the three café advertisements.

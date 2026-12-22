@@ -793,8 +793,10 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
     P.p = D.pk;
     if (pk.id=="gannet" && pk.version>=4 && !env_->fleet)
         env_->fleet=std::make_shared<gannet::Fleet>(P.base);
-    if (pk.id=="harbor" && pk.version>=2 && !env_->yachts)
+    if (pk.id=="harbor" && pk.version>=2 && !env_->yachts) {
         env_->yachts=std::make_shared<gannet::Fleet>(P.base,gannet::Port::Shoreside);
+        if (pk.version>=3) env_->yachts->ship.emplace();
+    }
     P.log = p_log(pk); P.no_detail = p_no_detail(pk);
     if (P.force >= int(pk.levels.size())) P.force = int(pk.levels.size()) - 1;
     const glm::vec3 b = P.base;
@@ -1297,6 +1299,12 @@ void VulkanEngine::pkg_stream_poll() {
                         auto& part=T.building.back();
                         if (it.set=="trawler" || it.set=="alba") part.vessel=0;
                         if (it.set=="launch" || it.set=="solveig") part.vessel=1;
+                        if (port->ship) {
+                            if (it.set=="marea" || it.set=="marea_gear") part.vessel=harbor::Ship::hull;
+                            if (it.set=="marea_gangway") part.vessel=harbor::Ship::gangway;
+                            if (it.set.size()==11 && it.set.starts_with("marea_line") && it.set.back()>='0' && it.set.back()<='3')
+                                part.vessel=harbor::Ship::first_line+it.set.back()-'0';
+                        }
                         part.hawser=it.set=="hawser";
                         gpu.articulated=part.vessel>=0 || part.hawser;
                     }
@@ -1450,6 +1458,7 @@ void VulkanEngine::pkg_stream_poll() {
                     }
                 }
             }
+            const auto ship=port && port->ship ? port->ship->transform(port->base) : glm::mat4(1);
             if (port && P.streams[si].stage==Stage::In &&
                 (ch || reframed || P.streams[si].floating || port->active)) {
                 auto& stream=P.streams[si];
@@ -1466,6 +1475,8 @@ void VulkanEngine::pkg_stream_poll() {
                     if (part.hawser) {
                         if (stream.moorings.empty()) stream.moorings.assign(4*gannet::links,part.g);
                         for (int i=0;i<4*gannet::links;++i) move(stream.moorings[i],fleet.rope(i));
+                    } else if (part.vessel>=harbor::Ship::hull) {
+                        move(part.g,harbor::Ship::attachment(ship,part.vessel));
                     } else move(part.g,fleet.hull(part.vessel));
                 }
             }
@@ -1474,15 +1485,13 @@ void VulkanEngine::pkg_stream_poll() {
                 const auto pose = harbor_crane::pose(anim_time_);
                 for (auto& part : P.streams[si].parts) {
                     if (part.rig == Rig::Fixed) continue;
-                    // Scale only the wire, about its anchor at the trolley.
-                    const float scale = part.rig == Rig::Hoist ? harbor_crane::cable_scale(pose) : 1.f;
-                    const float up = part.rig == Rig::Freight ? pose.lift : 18.f * (1.f - scale);
-                    auto xf = glm::translate(P.X, glm::vec3(pose.travel, up, 0.f));
-                    if (part.rig >= Rig::LiftA) {
+                    auto xf = glm::translate(P.X, glm::vec3(pose.travel, 0, 0));
+                    if (part.rig==Rig::Freight || part.rig==Rig::Hoist) {
+                        xf=P.X*harbor::Ship::transfer(ship,pose,part.rig==Rig::Hoist);
+                    } else if (part.rig >= Rig::LiftA) {
                         const auto d=harbor_crane::shuttle(part.rig,anim_time_);
                         xf=glm::translate(P.X,glm::vec3(d.east,d.up,d.south));
                     }
-                    xf[1] *= scale;
                     const auto prev = part.g.xf;
                     PackageStreamState::place_part(part.g, xf, xf, part.lmin, part.lmax);
                     if (!ch) part.g.xf_prev = prev;

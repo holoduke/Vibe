@@ -3,6 +3,8 @@
 // solved relative to its pile so a centimetre of stretch stays measurable.
 #include "engine/physics_world.h"
 #include "engine/platform_carry.h"
+#include "engine/harbor_ship.h"
+#include <optional>
 #include "game/collision.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/net/shared_scene.h"
@@ -230,6 +232,7 @@ struct Vessel {
 struct Fleet {
     vec3 base;
     Vessel boats[2];
+    std::optional<harbor::Ship> ship;
     bool active=false;
     int tick=0;
     double next_send=-1.;
@@ -248,6 +251,7 @@ struct Fleet {
     }
     void release(PhysicsWorld& world) {
         if (!active) return;
+        if (ship) ship->release(world);
         for (auto& b:boats) if (b.id) world.remove_body(b.id);
         reset();
     }
@@ -268,6 +272,7 @@ struct Fleet {
         const bool sample=tick%(distance<110.f?4:12)==0;
         tick=(tick+1)%120;
         for (auto& b:boats) b.forces(world,dt,sample,sea,wind);
+        if (ship) ship->advance(world,base,dt,sample,sea,wind);
     }
     mat4 hull(int i) const {
         auto body=boats[i].body;
@@ -319,9 +324,8 @@ struct Fleet {
     // short sections and evaluate its inclined top at the walker's feet.
     void walk(std::vector<collision::AABB>& out,vec3 player,vec3 feet,bool grounded,platform::Pending& ride) {
         int next=-1;
-        for (int i=0;i<2;++i) {
-            const auto& b=boats[i];
-            if (glm::distance(player,vec3(b.body[3]))>15.f) continue;
+        auto deck=[&](const auto& b,int i,int axis,float reach) {
+            if (glm::distance(player,vec3(b.body[3]))>reach) return;
             const vec3 normal=b.body[1];
             const auto local=point(glm::inverse(b.body),feet);
             for (const auto& box:b.boxes) {
@@ -333,12 +337,14 @@ struct Fleet {
                     carried=glm::mix(carried,ride.carry.move*120.f,.18f);
                     ride.vel=carried;
                 }
-                const int count=int(std::ceil(2*box.half_extents.x));
+                const int count=int(std::ceil(2*box.half_extents[axis]));
                 vec3 h=box.half_extents;
-                h.x/=count;
+                h[axis]/=count;
                 const vec3 half=glm::abs(vec3(b.body[0]))*h.x+glm::abs(normal)*h.y+glm::abs(vec3(b.body[2]))*h.z;
                 for (int j=0;j<count;++j) {
-                    const vec3 c=box.center+vec3((2*j+1-count)*h.x,0,0);
+                    vec3 c=box.center;
+                    c[axis]+=(2*j+1-count)*h[axis];
+                    if (std::abs(local[axis]-c[axis])>h[axis]+4.f) continue;
                     const vec3 p=point(b.body,c);
                     vec3 hi=p+half;
                     vec3 top=glm::clamp(local,c-h,c+h);
@@ -347,7 +353,9 @@ struct Fleet {
                     out.push_back({p-half,hi});
                 }
             }
-        }
+        };
+        for (int i=0;i<2;++i) deck(boats[i],i,0,15.f);
+        if (ship && ship->id) deck(*ship,harbor::Ship::hull,2,52.f);
         if (next<0 && rider>=0 && !ride.carry.on) {
             ride.got_off=true; ride.vel=carried; carried={};
         }
