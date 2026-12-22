@@ -1,0 +1,30 @@
+# The level-file blocks of the place package `afterglow` (engine/world_places.h; home coordinates).
+# A terrace on the north side of the coast road, 1 km west of the shopping centre: the car park in front, the building
+# behind it with its club below ground.
+place afterglow
+  order 151
+  shape rect 440 1616 580 1736
+  clear rocks 12
+  clear props 5
+  clear trees 7
+  at 510 57.2 1676
+  tag roadside
+  ground flat 57.14 blend 26 north 44 west 30
+  woods 6 24
+
+# under the paving the ground lies 40 cm lower ...
+place afterglow_paving
+  order 152
+  shape rect 440.4 1616.4 579.6 1735.6
+  tag roadside
+  tag paving
+  ground sink 0.40 feather -0.8 -0.3
+
+# ... and under the building 7 m lower: the club's room stands in that pit (tools/party/make_party.py: its walls 2 m and
+# more inside the pit's level bottom)
+place afterglow_cellar
+  order 153
+  shape rect 496.5 1622.5 543.5 1661.5
+  tag roadside
+  tag paving
+  ground sink 6.9 feather -2.2 -0.4

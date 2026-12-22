@@ -177,7 +177,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
     if (ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
-    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || talk_use() || seat_use() || spot_use() || boat_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
+    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || weapon_pickup_use() || talk_use() || seat_use() || spot_use() || party_use() || boat_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",
                    terrain_edit_mode_ ? "ON" : "OFF");

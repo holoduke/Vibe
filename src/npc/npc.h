@@ -166,6 +166,9 @@ inline bool is_pilot(uint8_t look) { return dress_of(look) == Dress::Garrison &&
 // with the same two bits set (dressed() gives them to a Clerk and to no other office person). The renderer draws the staff outfit
 // (engine/mh_people.h kCtxShop). The byte goes over the wire as before: no protocol change.
 inline bool is_shop_staff(uint8_t look) { return dress_of(look) == Dress::Office && (look & kLookPolice) == kLookPolice; }
+// A NIGHT PLACE'S OWN PEOPLE (2026-12-22, the party centre: door, bars, kitchen): Dress::Office with bit 7 set and bit 3 clear (dressed() gives bit 7
+// to no office person but a Clerk). Black shirts: engine/mh_people.h kCtxHouse.
+inline bool is_house_staff(uint8_t look) { return dress_of(look) == Dress::Office && (look & kLookPolice) == 0x80; }
 // THE DRIVER A CAR'S VIEW STANDS FOR (2026-12-10, agent "cops"; the owner: "some police men are dressed as civilians"): who is
 // drawn at a car's wheel when the NPC engine has no person of his own there is made from the CAR's look byte - random bits, so a
 // police car's driver came out as the garrison off duty, in civilian clothes, nearly always. A police car's driver is an officer

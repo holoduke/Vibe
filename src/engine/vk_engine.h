@@ -851,7 +851,8 @@ private:
     static constexpr int kTexNuclear         = 63;    // the power station (2026-12-19, agent nuclear; assets/places/power_station/tex, tools/power/make_station_tex.py): 63 weathered cast concrete (4 m), 64 profiled steel cladding (2 m), 65 open-mesh grating (1 m), 66 the control room's screens' atlas; world-space weathering on 63/64: shaders/nuke_finish.glsl
     static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; assets/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
     static constexpr int kTexForecourt       = 72;    // the service station's printed sheet: pump faces, labels, signs, machine fronts (2026-12-22; tools/gasstation/make_forecourt_tex.ps1)
-    static constexpr int kTerrainMatCount    = 66;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexParty           = 73;    // the party centre (2026-12-22; assets/places/afterglow/tex, tools/party/make_party_tex.py): 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 wall paintings, 78 posters, screens, food
+    static constexpr int kTerrainMatCount    = 72;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.
@@ -3091,6 +3092,13 @@ private:
     bool      spot_use();
     void      spot_hud();
     void      spot_tick();
+    // THE PARTY CENTRE (places/party_centre.cpp)
+    void      party_tick(float dt);
+    void      party_people_views(std::vector<npc::View>& views, float dt);
+    void      party_parts(std::vector<const CastleMeshGpu*>& out) const;
+    void      party_destroy();
+    bool      party_use();
+    void      party_hud();
     // TALKING TO PEOPLE (2026-12-07; people/talk.cpp - the rules: game/dialog.h, game/film_shot.h; data assets/world/*.dialog)
     struct TalkState;
     TalkState* talk_ = nullptr;

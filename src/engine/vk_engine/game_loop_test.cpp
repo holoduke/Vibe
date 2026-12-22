@@ -719,6 +719,11 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                     const float a = glm::radians(v[6] + v[7] * t);      // (2026-12-05: the numbers were read one place on: the orbit never moved)
                     player_.position = c + glm::vec3(std::sin(a) * v[4], v[5], std::cos(a) * v[4]);
                     look_at(c);
+                } else if (!std::strcmp(kind, "cuts") && v.size() >= 8) {
+                    //   cuts,<from>,<frames each>,ex,ey,ez,lx,ly,lz,...   from eye to eye, each looking at its l (one run, many pictures: VIBE_SHOT_FRAMES)
+                    const size_t n = (v.size() - 2) / 6, i = std::min(size_t(std::max(float(frame_number_) - from, 0.0f) / std::max(v[1], 1.0f)), n - 1), a = 2 + i * 6;
+                    player_.position = glm::vec3(v[a], v[a + 1], v[a + 2]) - (player_.eye_position() - player_.position);
+                    look_at(glm::vec3(v[a + 3], v[a + 4], v[a + 5]));
                 } else if (!std::strcmp(kind, "dolly") && v.size() >= 8) {
                     const float k = glm::clamp(t / std::max(v[1], 0.01f), 0.0f, 1.0f);
                     player_.position = glm::mix(glm::vec3(v[2], v[3], v[4]), glm::vec3(v[5], v[6], v[7]), k);

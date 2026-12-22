@@ -796,6 +796,7 @@ void VulkanEngine::signals_parts(std::vector<const CastleMeshGpu*>& out) const {
     const glm::vec3 eye = player_.eye_position();
     gates_parts(out);
     beach_party_parts(out);      // (the beach bar's rig: places/beach.cpp)
+    party_parts(out);            // (the party centre: pins, balls, the show - places/party_centre.cpp)
     tower_parts(out);            // (the tower lifts' floor indicators: places/tower.cpp)
     for (const CastleMeshGpu& g : sig_dress_) if (glm::distance(0.5f * (g.bmin + g.bmax), eye) < 1200.0f) out.push_back(&g);      // (the gate, the stop lines)
     for (size_t k = 0; k < G.sigs.size() && k < sig_pole_.size(); ++k) {

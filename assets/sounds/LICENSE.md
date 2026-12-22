@@ -13,3 +13,6 @@ CC0 license text: https://creativecommons.org/publicdomain/zero/1.0/
 
 `weapons/` (gunshot layers and bullet pass-bys, 2026-12-11) are made by the game's own code
 (`src/engine/gunfire_synth.h`): no recordings, no third-party content.
+
+`party/` (the party centre: ball, pins, machine, crowd, 2026-12-22) and `../music/afterglow_*.ogg` (its club, lanes and roof
+music) were generated for this game: no recordings of others.

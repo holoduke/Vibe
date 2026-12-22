@@ -5454,3 +5454,29 @@ in metres with u along the grain, so no picture is stretched or repeated, and ev
 The beach's pier is `tools/beach/pier_kit.py` (run by `make_beach.py`); it keeps the plain pier's colliders, seats and lamps. The harbour's jetties and
 floating pontoons are in `tools/harbor/harbor_kit.py`. Timber, painted steel, metal, glass and plastic take no weed or lichen from the shore's tidal
 rule (`cube.frag`, `made`), and a boat's parts (`CastleMeshGpu::afloat`) no wet band either.
+
+## Afterglow, the party centre (2026-12-22)
+
+On the north side of the coast road, 1 km west of the shopping centre towards the volcano: a car park of 195 bays, a plaza with a fountain, and a
+building of three floors - twelve bowling lanes, an arcade and a pool room at the ground, the club UNDERTOW in the cellar with a street door of its own,
+the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/places/afterglow`; travel spot `afterglow`.
+
+- **The model**: `tools/party/make_party.py` (Blender; `party_kit.py`, `_props`, `_shell`, `_bowling`, `_club`, `_top`), pictures by `make_party_tex.py`.
+  Afterwards `vibe_placepack assets/places/afterglow --far 700`, `vibe_navbake assets/places/afterglow`, and `vibe_roadbake` when `.places` or `.roads`
+  changed. The sets stream by distance and by box (`building`, `cellar`): the club's room is only drawn from within it.
+- **The ground**: the club stands in a pit the terrace cuts 6.9 m deep (`afterglow_cellar`). The paved plot is one `deck` footprint: nothing grows on it.
+  The access road starts opposite the shooting range's: a crossroads. `GATE` in `party_shell.py` is where it arrives.
+- **Texture slots** 73 - 78 (`kTexParty`): lane boards, carpet, glazed tile, velvet, wall paintings, and a sheet of 25 cells (posters, arcade screens, food).
+- **The rules** are `engine/party_centre.h` (no engine types, `tests/test_party_centre.cpp` [party]): the rig file, opening hours (hall and restaurant
+  11:00 - 02:00, club 20:00 - 04:00, its door staff from 19:30), how many of the guests are there at an hour, the pins, the score, the dances.
+- **What lives** is `vk_engine/places/party_centre.cpp`. Up to 232 people at `hotel_cast::party` on (their line of the rig is their number), hidden when
+  they are not there at that hour or cannot be seen from the eye's floor; the nearest 40 are drawn. Poses: `people/party_play.h`, clips
+  `party_motion.qanim`. A shot sends that floor's people out through the doors along the navmesh.
+- **A lane** follows one clock: throw, roll, fall, machine, 19 s a ball. The pins are simulated in 2 ms steps from the moment the ball arrives, from
+  numbers that follow from the lane and the clock - every machine on a LAN sees the same pins fall and nothing is sent. The bowler's hand and the ball
+  come from the same curve (`party::swing`).
+- **The player bowls** on a lane without guests (5, 6 and 10): the use key takes a ball, the look aims, the key again throws with the meter's power; ten
+  frames with the usual score.
+- **The show** follows the record that plays (`afterglow_club1..3.ogg`, cut to start on a beat): moving heads, washes, mirror ball, the lit floor's tiles, the LED
+  wall's 24 columns, the ceiling rings. One room's music at a time, decoded when its room is near.
+- Hooks: `VIBE_NO_PARTY`, `VIBE_LOG_PARTY`, `VIBE_TEST_PARTY_BOWL`; `VIBE_SHOT_CAM=cuts,...` takes many viewpoints in one run.

@@ -443,7 +443,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     mhp::Wardrobe w;
     mhp::parse_wear(wear_txt, names, cast, ok, w);
     for (const std::string& f : w.faults) FAIL_CHECK("wear.txt " << f);
-    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis));
+    CHECK(w.ruled == (mhp::kCtxBeach | mhp::kCtxBar | mhp::kCtxStreet | mhp::kCtxOffice | mhp::kCtxTech | mhp::kCtxShop | mhp::kCtxGym | mhp::kCtxTennis | mhp::kCtxHouse));
     bool street[mhp::kMaxIds]{};
     bool sports_checked[mhp::kMaxIds]{};
     uint32_t fabrics = 0;

@@ -1,0 +1,12 @@
+# AFTERGLOW's road (engine/place_roads.h): off the coast road's north side at the very point where the shooting range's
+# road (gallery/access) leaves its south side - a crossroads - and down to the plot's south gate, one easy bend (GATE in
+# tools/party/party_shell.py is where it arrives).
+road access
+  width 7
+  mouth 7
+  leave 479 1811
+  square 7 24
+  via 465 1762
+  arrive 465 57.26 1736
+  ease 3 12
+  end 9

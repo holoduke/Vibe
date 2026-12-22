@@ -221,3 +221,11 @@ wear shop lukas shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop theo shirt_rolled 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop henrik shirt_rolled 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
 wear shop ruben shirt 1 top 0.020 0.200 0.220 bottom 0.030 0.030 0.040
+
+# ---- a night place's own people (the party centre: the door, the bars, the kitchen): black shirts over black trousers. Only
+# outfits whose shirt AND trousers take a colour (their .outfits: a "tint top" and a "tint bottom")
+wear house cole_off shirt 2 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015
+wear house walter shirt_long 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015
+wear house theo shirt_rolled 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015
+wear house harper_off shirt 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015
+wear house ilse shirt_rolled 1.5 top 0.012 0.012 0.014 bottom 0.012 0.012 0.015

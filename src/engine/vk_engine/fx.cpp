@@ -19,6 +19,7 @@
 // silhouettes around their edges).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/state/party.h"
 #include "game/launch_alarm.h"
 #include "engine/vk_engine/state/tps.h"
 #include "engine/bruna_vent.h"
@@ -1043,6 +1044,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // The beach bar's evening (places/beach.cpp "THE EVENING"): beams of its lamps, flames, glints
     beach_party_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });
+    party_centre_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
+                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });      // (the party centre: places/party_centre.cpp)
     // The power station's steam and aviation lights, the power lines' wires (places/power_station.cpp power_fx,
     // power_lines.cpp). The conductors use display pixels, including during zoom.
     const float wire_angle = 1.f / power::wire::focal_pixels(fv.proj[1][1], float(swapchain_extent_.height));

@@ -154,6 +154,7 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "bruna_anglers", Poi::Sports, "Bruna Fishing Club", 1 },
         { "harbor", Poi::Harbour, "Port Shoreside", 0 },
         { "gannet", Poi::Harbour, "Gannet Rock", 0 },
+        { "afterglow", Poi::Cafe, "Afterglow", 0 },      // (the party centre)
         { "gallery", Poi::Range, "Gull's Eye Range", 1 },
         { "fire_station", Poi::Fire, "Fire station", 1 },
         { "recycling", Poi::Recycling, "Westvale Recycling", 1 },

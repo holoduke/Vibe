@@ -1,0 +1,212 @@
+# AFTERGLOW - the party centre on the coast road (engine/place_package.h), made by tools/party/make_party.py (a working
+# copy: no checksums): bowling, arcade and pool at the ground, the club UNDERTOW in the cellar, the bar-restaurant EMBERLINE
+# and its terrace on top. Its people, music, bowling and light show: engine/party_centre.h, vk_engine/places/party_centre.cpp.
+vibe-place 2
+id afterglow
+version 1
+places afterglow.places
+roads afterglow.roads
+slab
+# the building with its terrace; the cellar's hall: `top` just under the ground floor, so that it is drawn at the stair and in
+# the street's doorway, not from the restaurant two floors up
+box building -35 -51 32 -13 top 10
+box cellar -10.5 -49.5 30 -14.5 top -0.4
+stream far    afterglow_far.mesh  read 6000 free 7000
+stream main   afterglow.mesh      read 800  free 1000
+stream inside afterglow_in.mesh   read 200  free 280 below 90 from building after main
+stream club   afterglow_club.mesh read 60   free 110 below 30 from cellar after main
+level near in 240 out 280 draw main:s,p cars
+level mid  in 700 out 850 draw main:s,p,m carboxes
+level far                 draw far:*
+detail rooms in 90 out 105 from building with near draw inside:*
+detail hall  in 5 out 7.5 from cellar with near draw club:*
+parked take 0.10 0.55 with main
+col afterglow.col
+paint afterglow.paint
+doors afterglow.doors
+navmesh afterglow.navtiles
+roomlights 70 95 from building
+
+# MATERIALS. Its own pictures: 73 lane boards, 74 carpet, 75 glazed tile, 76 buttoned velvet, 77 the two wall paintings,
+# 78 the cells (posters, arcade screens, food) - tools/party/make_party_tex.py. A name bare: indoors, as bright by day.
+# `s.` / `p.`: outside - lit at night.
+material asph        38 0.80 0.81 0.84 tile 3.0
+material paver       41 0.96 0.93 0.88 tile 1.8
+material kerb        24 0.92 0.92 0.90 tile 2.0
+material soil        -1 0.060 0.042 0.030
+material stone_k     57 0.90 0.90 0.95 tile 2.4
+material conc_b      24 0.62 0.60 0.58 tile 3.2
+material conc_f      24 0.50 0.50 0.50 tile 2.0
+material conc_p      27 0.34 0.33 0.34 tile 3.0
+material render      48 0.96 0.94 0.90 tile 2.0
+material render_d    24 0.30 0.29 0.29 tile 1.4
+material pot         -1 0.36 0.36 0.35
+material clad_d      40 0.13 0.13 0.15 tile 2.0
+material roof        -1 0.10 0.10 0.11
+material frame       -21 0.16 0.12 0.09
+material bronze      -21 0.42 0.27 0.15
+material bronze_p    -21 0.62 0.36 0.17
+material soffit      26 0.78 0.58 0.40 tile 1.4
+material walnut      69 1.10 1.00 0.92 tile 1.6
+material oak         26 0.98 0.86 0.68 tile 1.2
+material oak_floor   26 0.66 0.62 0.56 tile 1.7 own 0.012 0.009 0.006
+material deck        17 1.05 0.92 0.80 tile 1.6
+material dark        -1 0.022 0.022 0.025
+material hole        -1 0.006 0.006 0.007
+material steel       -2 0.56 0.57 0.59
+material steel_k     -2 0.10 0.10 0.11
+material chrome      -4 0.76 0.77 0.79
+material copper      -4 0.80 0.42 0.24
+material duct        -5 0.50 0.51 0.52
+material solar       -1 0.010 0.014 0.040
+material white       -1 0.82 0.82 0.80
+material refl        -19 0.92 0.92 0.90
+material bin_g       -74 0.06 0.17 0.11
+material canvas      29 0.90 0.34 0.16 tile 0.5
+material wicker      29 0.42 0.31 0.20 tile 0.25
+material rattan      29 0.72 0.52 0.30 tile 0.22 own 0.05 0.03 0.012
+material water       -3 0.02 0.045 0.05
+material bark        24 0.42 0.33 0.25 tile 0.5
+material stalk       -1 0.16 0.20 0.06
+material leaf        -1 0.055 0.15 0.04
+material leaf_y      -1 0.13 0.18 0.05
+material rope_r      -1 0.30 0.012 0.025
+material rope        -1 0.78 0.76 0.70
+material carpet_r    29 0.42 0.02 0.04 tile 0.4
+# glass
+material glass       -3 0.050 0.062 0.066
+material glass_i     -3 0.060 0.074 0.074
+material glass_s     -3 0.060 0.080 0.080
+material glass_t     -3 0.070 0.078 0.080
+material glass_k     -1 0.012 0.013 0.016
+# what the lit rooms look like from far
+material win_far     -1 0.050 0.060 0.080 night window 2.3 1.55 0.85
+# floors, walls, ceilings inside
+material terrazzo    27 1.12 1.06 0.98 tile 2.0 own 0.02 0.018 0.015
+material marble      67 1.00 0.98 0.94 tile 2.2
+material tile        75 1.00 1.00 1.00 tile 1.6
+material carpet      74 0.95 0.95 0.95 tile 2.6 own 0.006 0.006 0.012
+material rug         29 0.52 0.22 0.12 tile 0.5
+material lane        73 0.96 0.94 0.90 tile 0.53 own 0.02 0.015 0.009
+material lane_l      73 1.02 0.98 0.92 tile 0.53 own 0.05 0.038 0.024
+material inlay       -1 0.10 0.035 0.02
+material cap         -1 0.045 0.045 0.055
+material gutter      -1 0.09 0.09 0.10
+material wall_d      48 0.115 0.11 0.14 tile 2.0
+material wall_t      48 0.56 0.42 0.32 tile 2.0 own 0.025 0.016 0.009
+material wall_v      48 0.10 0.05 0.17 tile 2.0
+material ceil_k      -1 0.020 0.020 0.026
+material ceil_w      48 0.86 0.82 0.76 tile 2.0 own 0.06 0.05 0.04
+material curtain     -1 0.015 0.015 0.018
+# lamps: outside by night, inside always
+material lamp_l      -1 1.0 0.84 0.62 glow 3.4 2.6 1.7 night lamp 0.05 1.2
+material lamp_v      -1 0.7 0.40 1.0 glow 1.6 0.6 3.4 night lamp 0.05 1.2
+material lamp_c      -1 1.0 0.90 0.74 glow 3.0 2.45 1.7 day
+material lamp_a      -1 1.0 0.72 0.40 glow 1.15 0.66 0.26 day
+material lamp_p      -1 1.0 0.96 0.90 glow 3.6 3.4 3.1 day
+material bulb        -1 1.0 0.80 0.52 glow 3.6 2.4 1.15 day
+material shade_in    -1 1.0 0.80 0.52 glow 0.9 0.58 0.28 day
+material globe       -1 1.0 0.88 0.70 glow 1.9 1.45 0.90 day
+material p.globe     -1 1.0 0.88 0.70 glow 2.0 1.1 0.45 night lamp 0.12 1.1
+material globe_v     -1 0.8 0.50 1.0 glow 1.1 0.35 2.0 day
+material flame       -1 1.0 0.7 0.3 glow 5.0 2.6 0.7 day
+material flame_o     -1 1.0 0.5 0.2 glow 4.4 1.5 0.25 day
+material lava        24 0.10 0.08 0.07 tile 0.3 own 0.16 0.04 0.008
+# neon: tubes (outside: struck at dusk)
+material neon_w      -1 1.0 0.90 0.78 glow 3.0 2.6 2.1 day
+material neon_o      -1 1.0 0.40 0.10 glow 4.2 1.15 0.16 day
+material neon_a      -1 1.0 0.62 0.20 glow 3.2 1.5 0.35 day
+material neon_r      -1 1.0 0.10 0.08 glow 4.0 0.20 0.16 day
+material neon_p      -1 1.0 0.20 0.60 glow 3.8 0.42 1.7 day
+material neon_v      -1 0.62 0.26 1.0 glow 1.7 0.42 4.2 day
+material neon_b      -1 0.12 0.62 1.0 glow 0.22 1.7 4.0 day
+material neon_g      -1 0.10 1.0 0.45 glow 0.20 3.2 1.1 day
+material s.neon_w    -1 1.0 0.90 0.78 glow 3.0 2.6 2.1 night lamp 0.10 1.15 nolod
+material s.neon_o    -1 1.0 0.40 0.10 glow 4.2 1.15 0.16 night lamp 0.12 1.25 nolod
+material s.neon_r    -1 1.0 0.10 0.08 glow 4.0 0.20 0.16 night lamp 0.10 1.15 nolod
+material s.neon_p    -1 1.0 0.20 0.60 glow 3.8 0.42 1.7 night lamp 0.10 1.15 nolod
+material s.neon_v    -1 0.62 0.26 1.0 glow 1.7 0.42 4.2 night lamp 0.10 1.2 nolod
+material p.neon_o    -1 1.0 0.40 0.10 glow 4.2 1.15 0.16 night lamp 0.12 1.15 nolod
+material p.neon_v    -1 0.62 0.26 1.0 glow 1.7 0.42 4.2 night lamp 0.10 1.15 nolod
+material sign_face   -1 0.96 0.72 0.46 glow 0.85 0.34 0.10 night lamp 0.10 1.0 nolod
+material led_g       -1 0.1 1.0 0.3 glow 0.3 3.0 0.7 day
+# pictures
+material mural_lit   77 1.45 1.45 1.45 glow 0.0 0.0 0.0 day
+material club_art    77 0.85 0.85 0.90 glow 0.0 0.0 0.0 day
+material cells       78 1.00 1.00 1.00
+material cells_lit   78 1.80 1.80 1.80 glow 0.0 0.0 0.0 day
+material s.cells_lit 78 1.80 1.80 1.80 glow 0.0 0.0 0.0
+material screen      -1 0.010 0.012 0.030 glow 0.010 0.016 0.055 day
+material screen_g    -1 0.10 0.35 0.45 glow 0.18 0.65 0.85 day
+material scr_w       -1 1.0 0.97 0.90 glow 1.9 1.8 1.6 day nolod
+material scr_y       -1 1.0 0.70 0.15 glow 2.4 1.5 0.25 day nolod
+material scr_b       -1 0.05 0.10 0.30 glow 0.04 0.09 0.32 day nolod
+material scr_o       -1 0.40 0.12 0.03 glow 0.55 0.15 0.03 day nolod
+# cloth and hide
+material velvet      76 1.00 0.95 0.95 tile 1.1
+material velvet_s    29 0.40 0.035 0.05 tile 0.45
+material velvet_g    29 0.040 0.20 0.16 tile 0.45
+material velvet_g_s  29 0.035 0.17 0.14 tile 0.45
+material leather     50 0.46 0.25 0.13 tile 0.6
+material boucle      29 0.86 0.80 0.70 tile 0.22
+material cush_a      29 0.74 0.30 0.10 tile 0.35
+material cush_b      29 0.08 0.24 0.26 tile 0.35
+material cloth_t     29 0.06 0.24 0.26 tile 0.45
+material cloth_o     29 0.62 0.25 0.08 tile 0.45
+material cloth_g     29 0.36 0.33 0.27 tile 0.45
+material coat_a      29 0.05 0.05 0.06 tile 0.35
+material coat_b      29 0.30 0.20 0.12 tile 0.35
+material coat_c      29 0.10 0.14 0.22 tile 0.35
+material coat_d      29 0.40 0.08 0.08 tile 0.35
+material coat_e      29 0.52 0.48 0.40 tile 0.35
+material felt        29 0.025 0.27 0.14 tile 0.18
+material felt_b      29 0.03 0.13 0.34 tile 0.18
+# bowling, games
+material ball_a      -6 0.52 0.03 0.05
+material ball_b      -6 0.03 0.09 0.42
+material ball_c      -6 0.22 0.03 0.34
+material ball_d      -6 0.02 0.27 0.24
+material orange      -1 0.80 0.24 0.04
+material cab_a       -1 0.35 0.03 0.10
+material cab_b       -1 0.03 0.08 0.34
+material cab_c       -1 0.02 0.22 0.24
+material cab_d       -1 0.17 0.04 0.30
+material btn_r       -1 0.85 0.04 0.04 own 0.25 0.01 0.01
+material btn_y       -1 0.90 0.62 0.05 own 0.22 0.15 0.01
+material btn_b       -1 0.05 0.30 0.90 own 0.01 0.07 0.25
+material pb_y        -6 0.88 0.62 0.05
+material pb_b        -6 0.04 0.12 0.50
+material pb_r        -6 0.70 0.04 0.04
+material pb_p        -6 0.22 0.05 0.38
+material pb_o        -6 0.86 0.30 0.04
+material pb_g        -6 0.03 0.30 0.12
+material pb_m        -6 0.32 0.04 0.08
+material plush_a     -1 0.80 0.42 0.50
+material plush_b     -1 0.30 0.52 0.78
+material plush_c     -1 0.86 0.66 0.26
+material plush_d     -1 0.46 0.32 0.22
+material shoe_r      50 0.72 0.07 0.06 tile 0.3
+material shoe_b      50 0.07 0.16 0.52 tile 0.3
+material shoe_g      50 0.10 0.32 0.20 tile 0.3
+material sole        -1 0.42 0.26 0.14
+material cream       -1 0.80 0.72 0.55
+material mesh_k      -5 0.05 0.05 0.055
+# the bar and the table
+material onyx        70 1.40 1.20 1.0 tile 2.6 glow 0.42 0.20 0.06 day
+material btl_g       -1 0.02 0.12 0.04 own 0.006 0.03 0.010
+material btl_a       -1 0.36 0.14 0.02 own 0.11 0.036 0.004
+material btl_c       -1 0.62 0.70 0.72 own 0.05 0.055 0.055
+material btl_b       -1 0.03 0.10 0.36 own 0.008 0.03 0.11
+material btl_r       -1 0.34 0.02 0.03 own 0.08 0.005 0.006
+material lab_w       -1 0.86 0.83 0.75
+material lab_y       -1 0.80 0.55 0.14
+material lab_k       -1 0.05 0.05 0.06
+material china       27 1.25 1.23 1.18 tile 0.5
+material napkin      29 0.88 0.86 0.80 tile 0.3
+material wax         -1 0.92 0.86 0.70 own 0.20 0.11 0.03
+material wine        -1 0.20 0.006 0.02
+material drink_a     -1 0.80 0.36 0.05 own 0.12 0.045 0.005
+material drink_g     -1 0.30 0.62 0.18 own 0.03 0.07 0.015
+material drink_r     -1 0.70 0.08 0.10 own 0.09 0.008 0.01
+material foam        -1 0.94 0.91 0.82
+material ice         -1 0.72 0.80 0.84 own 0.05 0.06 0.065

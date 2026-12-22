@@ -803,7 +803,7 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
         REQUIRE(place_package::make_record(dir, rec, &err));
         REQUIRE(rec.doors);
     }
-    REQUIRE(with_doors == 12);      // Includes the BigBarn shutter at Kestrel Court.
+    REQUIRE(with_doors == 13);      // Includes the BigBarn shutter at Kestrel Court.
     // ... and no constant stands in for the level: a place it does not have is (0, 0, 0), "not there".
     REQUIRE(R.origin("nowhere") == glm::vec3(0.0f));
     REQUIRE(R.origin("service_station") == R.find("service_station")->at);

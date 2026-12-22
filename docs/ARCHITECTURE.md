@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Afterglow, the party centre](systems/places.md#afterglow-the-party-centre-2026-12-22): `engine/party_centre.h` (hours, guests, pins, score, dances), `vk_engine/places/party_centre.cpp` (people, lanes, show, music, the player's game), `people/party_play.h` (poses), `tools/party/` (the model), `assets/places/afterglow`.
 - 2026-12-22. [Friends on the beach](systems/places.md#shoresides-beach-the-beach-bar-and-their-people-2026-12-06): `npc/beach_life.h`, `npc/npc_beach_life.cpp` (outings: volleyball, disc, rings, sandcastles, the sea, walks), `people/beach_play.h` (their clips, the ball, the disc), `assets/character/beach_motion.qanim`; trodden sand in `shaders/beach_place.glsl` and `beach_profile.glsl`.
 
 - 2026-12-22. [Distance and physics work](systems/places.md#distance-and-physics-work) covers boat simulation, traffic suspension, parked vehicle collision models and redundant static cell requests.

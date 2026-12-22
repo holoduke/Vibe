@@ -283,7 +283,7 @@ namespace vibe::mhp {
 
 namespace { const struct { const char* name; uint32_t bit; } kCtx[] = { { "beach", kCtxBeach }, { "bar", kCtxBar }, { "street", kCtxStreet },
                                                                       { "office", kCtxOffice }, { "tech", kCtxTech }, { "shop", kCtxShop },
-                                                                      { "gym", kCtxGym }, { "tennis", kCtxTennis } }; }
+                                                                      { "gym", kCtxGym }, { "tennis", kCtxTennis }, { "house", kCtxHouse } }; }
 
 uint32_t ctx_bit(std::string_view word) {
     for (const auto& c : kCtx) if (word == c.name) return c.bit;

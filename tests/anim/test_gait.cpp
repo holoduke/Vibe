@@ -689,7 +689,14 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     REQUIRE(set.moving_aim[0] < 0);
     REQUIRE(set.moving_aim[1] < 0);
     REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
-    REQUIRE(set.runtime->num_clips() == count+9+int(std::size(vibe::anim::hits::falls)+std::size(vibe::anim::hits::stands)));
+    int places = 0;      // (the beach's and the party centre's packs: as many as they hold)
+    for (const char* file : {"beach_motion.qanim", "party_motion.qanim"}) {
+        AnimAsset more;
+        REQUIRE(more.load((dir + file).c_str(), &why));
+        for (const auto& c : more.clips) places += c.name.rfind("kimodo_", 0) == 0;
+    }
+    CHECK(places >= 39);
+    REQUIRE(set.runtime->num_clips() == count+9+places+int(std::size(vibe::anim::hits::falls)+std::size(vibe::anim::hits::stands)));
     for (const char* name : {"kimodo_guard_left", "kimodo_guard_right"}) {
         const auto id = set.runtime->find_clip(name);
         REQUIRE(id >= count+7);

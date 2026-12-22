@@ -154,7 +154,7 @@ vec3 sample_sky(vec3 dir) {
 // shadow casters (cube.frag uses 0x02 when receiver is_terrain_pre so
 // castle walls don't shadow the open terrain plateau). 0xFF = both.
 layout(set = 0, binding = 19) uniform sampler2D u_leaf_atlas;
-#define LP_TEX_COUNT 73
+#define LP_TEX_COUNT 79
 layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
 // ---- True colour at a bounce / reflection hit (scene.lp_flags bit 8; light_port.cpp) ----
 // The TLAS instances' materials table (rt.cpp: three vec4 a slot, the slot is the instance's

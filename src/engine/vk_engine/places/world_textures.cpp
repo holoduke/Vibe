@@ -1312,14 +1312,22 @@ void VulkanEngine::load_foliage_textures() {
     // THE HOTEL LOBBY (2026-12-22; tools/tower/make_lobby_tex.py): kTexTower + 0 ivory marble, + 1 green marble, + 2 walnut,
     // + 3 onyx, + 4 the rug over the painting. The polished stones are flat; the wood's pores, the rug's pile and the
     // painting's ridges take their relief from the picture's own brightness.
-    for (int k = 0; k < 5; ++k) {
-        static const char* const kNames[5] = { "marble", "verde", "walnut", "onyx", "lounge" };
-        const std::string p = resolve(std::string("../places/tower/tex/") + kNames[k] + ".jpg");
+    // THE PARTY CENTRE (2026-12-22; tools/party/make_party_tex.py), kTexParty + 0 .. 5: the same way - the carpet's pile, the tiles'
+    // joints and the velvet's folds from the picture's brightness.
+    struct Own { int slot; const char* place; const char* name; float relief; };
+    static const Own kOwn[] = {
+        { kTexTower + 0, "tower", "marble", 0.0f }, { kTexTower + 1, "tower", "verde", 0.0f }, { kTexTower + 2, "tower", "walnut", 0.9f },
+        { kTexTower + 3, "tower", "onyx", 0.0f }, { kTexTower + 4, "tower", "lounge", 1.6f },
+        { kTexParty + 0, "afterglow", "lane", 0.0f }, { kTexParty + 1, "afterglow", "carpet", 1.2f }, { kTexParty + 2, "afterglow", "tile", 1.4f },
+        { kTexParty + 3, "afterglow", "velvet", 2.6f }, { kTexParty + 4, "afterglow", "murals", 0.0f }, { kTexParty + 5, "afterglow", "cells", 0.0f },
+    };
+    for (const Own& own : kOwn) {
+        const std::string p = resolve(std::string("../places/") + own.place + "/tex/" + own.name + ".jpg");
         int w = 0, h = 0, c = 0;
         unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
-        if (!px) { log::warnf("[tower] missing texture %s", kNames[k]); continue; }
-        put(albedo_textures_[kTexTower + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "tower/albedo");
-        const float st = k == 2 ? 0.9f : k == 4 ? 1.6f : 0.0f;
+        if (!px) { log::warnf("[%s] missing texture %s", own.place, own.name); continue; }
+        put(albedo_textures_[own.slot], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "place/albedo");
+        const float st = own.relief;
         if (st > 0.0f) {
             std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
             auto L = [&](int x, int y) { const unsigned char* q = px + (size_t((y + h) % h) * size_t(w) + size_t((x + w) % w)) * 4; return (0.30f * float(q[0]) + 0.59f * float(q[1]) + 0.11f * float(q[2])) / 255.0f; };
@@ -1332,11 +1340,11 @@ void VulkanEngine::load_foliage_textures() {
                     o[1] = static_cast<unsigned char>(std::clamp((dy * il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
                     o[2] = static_cast<unsigned char>(std::clamp((il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
                 }
-            put_nh(kTexTower + k, nrm.data(), w, h, "tower/normal");
+            put_nh(own.slot, nrm.data(), w, h, "place/normal");
         } else {
             std::vector<unsigned char> flat(size_t(4) * 4 * 4, 128);
             for (size_t i = 2; i < flat.size(); i += 4) flat[i] = 255;
-            put_nh(kTexTower + k, flat.data(), 4, 4, "tower/normal_flat");
+            put_nh(own.slot, flat.data(), 4, 4, "place/normal_flat");
         }
         ++loaded;
         stbi_image_free(px);
@@ -2129,6 +2137,12 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_ROCK,  kTexTower + 3, "tower/placeholder" },
         { TM_ROCK,  kTexTower + 4, "tower/placeholder" },
         { TM_ROCK,  kTexForecourt, "station/placeholder" },
+        { TM_ROCK,  kTexParty + 0, "party/placeholder" },
+        { TM_ROCK,  kTexParty + 1, "party/placeholder" },
+        { TM_ROCK,  kTexParty + 2, "party/placeholder" },
+        { TM_ROCK,  kTexParty + 3, "party/placeholder" },
+        { TM_ROCK,  kTexParty + 4, "party/placeholder" },
+        { TM_ROCK,  kTexParty + 5, "party/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

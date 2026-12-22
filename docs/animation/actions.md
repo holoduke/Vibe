@@ -523,3 +523,9 @@ take, how often a wrist is over the head) found the ladder takes at once.
 `castle_a` - so they meet. The cook closes the seams of all but `_down` / `_up`. What was learnt: a hand's place only holds
 when the hips' height is given too, for five or six frames; several short prompts in a row beat one long one; a swimming
 crawl did not come out and is not used. `tests/anim/test_beach_motion.cpp` holds the clips against `npc/beach_paths.inl`.
+
+## The party centre (2026-12-22)
+
+`assets/character/party_motion.qanim`: 22 clips `kimodo_party_*` made from text: six club dances with low hands, a bowler's throw, cheer, miss and wait, arcade, pool,
+a barkeeper shaking and pouring, two of a DJ, four of door staff. `people/party_play.h` picks the clip and its time: dances by the beat (a loop is so many
+beats long: `party::kDances`), a throw by its lane's clock. The bowler's right hand (`party::swing`) and the cue (`partyplay::cue`) are held on top of the clip.

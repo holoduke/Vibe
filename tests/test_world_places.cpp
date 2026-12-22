@@ -115,6 +115,7 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    if (x > 395 && x < 622 && z > 1555 && z < 1778) return true;      // (Afterglow, the party centre: its terrace and the reach of the queries)
     // Billboard footprints plus tree clearance and the legacy query radius.
     constexpr glm::vec2 boards[] = {{-1829,265},{1194,-2130},{2023,4890}};
     for (auto p : boards) if (std::abs(p.x-x)<=15 && std::abs(p.y-z)<=11) return true;
@@ -1481,7 +1482,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(70.f,-1543.f,1541.f,R.tag("paving")) - 67.92f) < .001f);
     CHECK(R.blocked(R.layer("rocks"),-1543.f,1541.f,0.f));
     CHECK(R.ground(70.f,-1524.f,1541.f) == 70.f);
-    CHECK(print == 12588436245618302051ull);
+    CHECK(print == 702290276397082183ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
