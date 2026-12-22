@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/gun_fx.h"
+#include "engine/gpu_decal_record.h"
 #include "engine/car_panel_hit.h"
 #include "anim/pistol_hold.h"
 #include "anim/rook_hold.h"
@@ -27,6 +28,27 @@ TEST_CASE("gunfx: the wheel arch stays clear and a later panel block can stop th
     CHECK(panel.trace({4,.3f,.4f},{5,0,0},t,n));
     CHECK(std::abs(t-.2f) < 1e-5f);
     CHECK_FALSE(panel.trace({4,.3f,.4f},{2,0,0},t,n));
+}
+
+TEST_CASE("gunfx: depth writes follow nearby bullet marks and their lifetime", "[gunfx]") {
+    using namespace vibe;
+    constexpr glm::vec4 planes[4] = {{1,0,0,1},{-1,0,0,1},{0,1,0,1},{0,-1,0,1}};
+    GpuDecalRec r{{0,0,10,12},{.16f,0,0,90},{0,.05f,0,0},{0,0,.1f,5},
+                  {uint32_t(bullet_mark::kLook + bullet_mark::Paint) | (39u << 8),0,0,0}};
+    const glm::vec3 eye(0.f);
+    CHECK(r.needs_depth(eye,400,planes));
+    CHECK_FALSE(r.needs_depth(eye,300,planes));
+    r.c.x = 1.05f;
+    CHECK(r.needs_depth(eye,400,planes));
+    r.c.x = 1.5f;
+    CHECK_FALSE(r.needs_depth(eye,400,planes));
+    CHECK_FALSE(r.expired(101.9f));
+    CHECK(r.expired(102.1f));
+    r.ax.w = 0.f;
+    CHECK_FALSE(r.expired(200.f));
+    r.c.x = 0;
+    r.p.x = 11u | (39u << 8);  // regular tyre decal in the same ring slot
+    CHECK_FALSE(r.needs_depth(eye,400,planes));
 }
 
 TEST_CASE("gunfx: marks keep a metric frame under grazing hits and moving doors", "[gunfx]") {

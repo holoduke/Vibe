@@ -1043,7 +1043,11 @@ The three gaps the police round left for the animation code (above, "For the ani
 
 ## Bullet impacts
 
-`player/combat.cpp` uses one projected mark per impact. The shot direction sets its long axis. Pistol shots and pellets leave smaller holes. The terrain projection accounts for close ground relief. `shaders/bullet_mark.glsl` shades the cavity, torn paint, exposed aggregate, fracture lines and displaced soil. The deferred pass changes normals and roughness on meshes and tints the already lit terrain. A mark changes the apparent depth of a surface. Voxel destruction, tyre damage, glass breakage and the vehicle dent simulation still run separately.
+`player/combat.cpp` uses one projected mark per impact. The shot direction sets its long axis. Pistol shots and pellets leave smaller holes. The terrain projection accounts for close ground relief.
+
+The [impact shader](../../shaders/bullet_mark.glsl) traces the view ray down a broken rim, through the throat and onto the recessed floor. A metal lip folds up above a shallow dent. Wood has a deeper bore and splintered edges. Concrete sheds chips and develops radiating cracks. Loose ground piles up around a shallower crater. The same height profile gives the lighting normal and the depth along the ray. Overlapping holes use the deepest cut. Depth fades in as the projected mark radius grows from 4 to 14 pixels.
+
+The [decal pass](../../src/engine/vk_engine/render/gpu_decals.cpp) attaches the depth buffer only when a nearby impact can be visible. The scratch buffer reserves 8 MiB for depth. Unchanged pixels retain the original depth. The non-deferred fallback draws the same view-dependent cut in colour only. `VIBE_LOG_DECALS=1` reports the deepest visible recess along the camera ray in millimetres. This is a rendering effect. Collision and the back face stay intact. The range cards, breakable glass, voxel destruction and vehicle dents have their own damage models.
 
 `car_shot.cpp` traces painted panels in the local frame of each drawn part, including doors. Models share the original triangles, grouped into blocks of 32 for rejection in `engine/car_panel_hit.h`. The collision check uses the projectile tip and a small allowance for the gap to the paint. The glass and occupant tests run up to the nearest panel. Wheel tests use finite cylinders. Severely crumpled panels can move away from the original triangles.
 

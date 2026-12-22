@@ -34,7 +34,7 @@ layout(std430, set = 0, binding = 0) readonly buffer GdStore { GpuDecal decals[]
 layout(std430, set = 0, binding = 1) GD_RW buffer GdCtl {
     uint  vis_count;            // decals that passed the cull (may exceed kGdMaxVis)
     uint  tile_count;           // tiles that got a decal (may exceed kGdMaxTiles)
-    uint  tested, pad0;
+    uint  tested, maxRecessUm;  // peak inward shift along the view ray for the optional decal log
     uvec4 bin_args;             // VkDispatchIndirectCommand: a group per visible decal (x <= kGdMaxVis)
     uvec4 apply_args;           // VkDispatchIndirectCommand: a group per listed tile
     uvec4 draw_args;            // VkDrawIndirectCommand: 6 vertices, an instance per listed tile
@@ -47,8 +47,12 @@ layout(std430, set = 0, binding = 1) GD_RW buffer GdCtl {
 layout(std430, set = 0, binding = 2) GD_RW buffer GdMask { uint w[]; } gd_mask;
 
 // The apply pass's result per listed tile: 256 pixels (g0 sRGB bytes, g1 10:10:10:2, scene colour
-// as halves), then per tile 8 words of bits: which pixels changed.
-layout(std430, set = 0, binding = 3) GD_RW buffer GdOut { uvec4 px[kGdMaxTiles * 256u]; uint bits[]; } gd_out;
+// as halves), eight mask words and the displaced depth when a nearby impact needs it.
+layout(std430, set = 0, binding = 3) GD_RW buffer GdOut {
+    uvec4 px[kGdMaxTiles * 256u];
+    uint bits[kGdMaxTiles * 8u];
+    float depth[];
+} gd_out;
 
 layout(push_constant) uniform GdPC {
     mat4 vp;
@@ -57,7 +61,7 @@ layout(push_constant) uniform GdPC {
     vec4 eye;           // xyz eye, w now (s)
     vec4 screen;        // x width, y height, z tiles across, w tiles down
     vec4 params;        // x slots to test, y max distance (m), z pixels a metre covers at 1 m, w the smallest size (px)
-    uvec4 ring;         // x first ring slot, y ring size, z the ring's oldest slot (the next written), w 1 = the ring has wrapped
+    uvec4 ring;         // x first ring slot, y ring size, z oldest slot, w bits: 1 wrapped, 2 depth attachment, 4 log relief
 } pc;
 
 #endif

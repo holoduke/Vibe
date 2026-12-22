@@ -19,6 +19,7 @@ void main() {
     uint li = uint(loc.y) * kGdTile + uint(loc.x);
     if ((gd_out.bits[v_k * 8u + (li >> 5)] & (1u << (li & 31u))) == 0u) discard;
     uvec4 v = gd_out.px[v_k * 256u + li];
+    gl_FragDepth = (pc.ring.w & 2u) != 0u ? gd_out.depth[v_k * 256u + li] : gl_FragCoord.z;
     o_scene = vec4(unpackHalf2x16(v.z), unpackHalf2x16(v.w));
     o_g0 = vec4(from_srgb(float(v.x & 255u) / 255.0), from_srgb(float((v.x >> 8) & 255u) / 255.0),
                 from_srgb(float((v.x >> 16) & 255u) / 255.0), float(v.x >> 24) / 255.0);

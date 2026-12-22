@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Bullet impacts](systems/gameplay.md#bullet-impacts) now displace the rendered depth of the bore and raised rim on nearby surfaces. The material and view angle determine how much of the interior is visible.
+
 - 2026-12-22. [The Tideline night set](systems/places.md#the-tideline-night-set) plays After Current at 128 BPM from 21:45 to 22:54. The music tools preserve the imported recording.
 
 - 2026-12-22. The [bus shelter guide](systems/places.md#bus-shelters-and-timber-fences) covers bullet impacts, damage to fittings and support failure.

@@ -4,6 +4,7 @@
 // it (gdec_). Made on first use, freed by destroy_gpu_decals().
 
 #include "engine/vk_engine.h"
+#include "engine/gpu_decal_record.h"
 #include "engine/tyre_mark.h"
 
 #include <array>
@@ -12,16 +13,6 @@
 #include <vector>
 
 namespace vibe {
-
-// = gpu_decal.glsl GpuDecal (80 bytes)
-struct GpuDecalRec {
-    glm::vec4  c;      // centre, w birth (s)
-    glm::vec4  ax;     // half axis in the surface, w life (s; 0 = for ever)
-    glm::vec4  ay;     // projection half axis, w fade-in (s)
-    glm::vec4  az;     // half axis in the surface, w fade-out (s)
-    glm::uvec4 p;      // look | flags << 8, seed bits, tint RGBA8, half(strength) | half(ratio) << 16
-};
-static_assert(sizeof(GpuDecalRec) == 80, "gpu_decal.glsl GpuDecal");
 
 struct VulkanEngine::GpuDecalState {
     static constexpr uint32_t kAuthored = 1024;      // slots [0, kAuthored): the authored set near the camera
@@ -39,6 +30,7 @@ struct VulkanEngine::GpuDecalState {
     // copy on the GPU takes only what changed since it was last written.
     std::vector<GpuDecalRec> rec;
     std::vector<uint64_t>    changed;
+    std::vector<uint32_t> static_impacts;   // indices in the ring, kept only while the marks are alive
     uint32_t used = 0;                // slots in use: [0, used) are tested
     uint32_t authored_n = 0, moving_n = 0;
     uint32_t ring_head = 0;           // the next ring slot written (the oldest), relative to kAuthored
@@ -62,6 +54,7 @@ struct VulkanEngine::GpuDecalState {
     VkDescriptorPool      pool = VK_NULL_HANDLE;
     VkPipelineLayout      layout = VK_NULL_HANDLE;
     VkPipeline            cull = VK_NULL_HANDLE, bin = VK_NULL_HANDLE, apply = VK_NULL_HANDLE, write = VK_NULL_HANDLE;
+    VkPipeline            write_depth = VK_NULL_HANDLE;
     VkShaderModule        mods[5] = {};
     bool inited = false, failed = false;
 

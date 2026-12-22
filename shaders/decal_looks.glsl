@@ -30,8 +30,6 @@ const int kGdMoss = 1, kGdDamp = 2, kGdDirt = 3, kGdOil = 4, kGdLitter = 5, kGdC
 // wet: how wet it makes the surface (darker, smoother - applied by the caller where allowed).
 struct GdLook { float a; vec3 col; float rgh; vec3 nn; float wet; };
 
-#include "bullet_mark.glsl"
-
 // kind: the look; omni: takes any face (else only faces turned to +ay); l: the point in box units;
 // r: the point minus the box's centre (metres); axn / an / azn: the box's unit axes;
 // strength 0..1, seed, ratio (height-aware blend); albedo / N / rough / h: the surface as it is.
@@ -40,10 +38,6 @@ GdLook gd_look(int kind, bool omni, vec3 l, vec3 r, vec3 axn, vec3 an, vec3 azn,
     GdLook o;
     o.a = 0.0; o.col = albedo; o.rgh = rough; o.nn = N; o.wet = 0.0;
     float facing = omni ? 1.0 : smoothstep(0.15, 0.5, dot(N, an));
-    if (kind >= bmFirst) {
-        float depthFade = 1. - smoothstep(.62,1.,abs(l.y));
-        return bullet_surface(kind - bmFirst, l.xz, seed, strength*facing*depthFade, albedo, N, axn, azn);
-    }
     if (facing <= 0.0) return o;
     vec2 uv = l.xz;                                   // -1..1 across the box
     vec2 wuv = vec2(dot(r, axn), dot(r, azn));        // metres in the box's plane
