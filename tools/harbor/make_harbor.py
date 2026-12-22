@@ -31,6 +31,8 @@ def mole(x,y,turn,n):
     with at(x,y,0,turn):
         L=4*n
         solid('rock',(0,-3,-14),(L,3,.34))
+        # the boulders along its foot stop a boat too
+        for s in (-1,1): BOX((0,min(s*3,s*4.5),-9),(L,max(s*3,s*4.5),-1.2))
         for i in range(n):
             a=4*i
             cbox('pave',(a+.015,-3.18,.34),(a+3.985,3.18,.81),.075)
