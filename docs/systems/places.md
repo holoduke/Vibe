@@ -1555,6 +1555,15 @@ removes the individual walking and physics boxes as each section breaks.
 Run `--tests=break,physics` for assembly names, pane bounds, support failure, car clearance,
 rotated walking and ragdoll collisions, and a released roof settling under gravity.
 
+## Distance and physics work
+
+Use distance to the player in three dimensions for simulation. A visible object can still be outside interaction range. Keep motion continuous on the way back in and leave the 120 Hz physics clock intact for nearby contacts.
+
+- [Gannet Rock and Shoreside](../../src/engine/gannet_boats.h) start full physics inside 150 m and release bodies beyond 200 m. The closer of the dock and the container berth determines distance. The host includes fresh remote players. In the middle range each hull follows one water sample at 6 Hz, filtered between samples. Rope endpoints follow the hull, with an approximate sag. Wave motion fades from 380 to 530 m. The renderer returns to the authored transforms past 620 m and resumes within 540 m.
+- [Speedboats](../../src/engine/speedboat.h) at their moorings wake within 140 m and release beyond 200 m. Slow moored boats beyond 65 m sample water and bottom at 15 Hz. Boats under way and remote replicas retain the previous 420/480 m range. The local driver always has full physics.
+- [Traffic](../../src/npc/car_ride.h) follows each wheel every frame inside 130 m. Up to 220 m it reuses road heights relative to the moving lane for up to 50 ms, then up to 100 ms out to 320 m. Movement of a metre, a turn, an elevation change, flight or a new vehicle assignment forces fresh samples. [Vehicle placement](../../src/engine/vk_engine/jeep.cpp) still advances springs and shows motion every frame. In solo play, the last parked car sheds its surrounding collision models after it sleeps beyond 225 m. Returning within 175 m or waking the car restores them. Live collision pairs and pending impacts remain protected.
+- [Static streaming](../../src/engine/static_cells.h) drops a body's request only when the player's urgent and prefetch circles both contain the corresponding circles of the body. The keep band has identical padding. A fast projectile or distant body still requests its own support.
+
 ## Physics streaming cost
 
 On 2026-12-19 the physics step stopped walking the full static and rock catalogues.

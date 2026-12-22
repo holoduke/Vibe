@@ -21,6 +21,7 @@ struct VulkanEngine::NpcDying {
     float     turn = 0.0f;                         // radians the body is turned over the first moments, so it goes down the way the shot pushed
     glm::mat4 model0{1.0f};                        // where it stood when hit
     bool      running = false;                     // retain the stride and its forward travel until release
+    float     release = 1e9f;                      // s: the physics takes over by then whatever the clip has left (a wall in the way, another shot)
     int       hit_part = -1;                       // which of the ragdoll's parts the shot struck (found in the first pose)
     bool      fresh = true, have_prev = false;
 };

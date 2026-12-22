@@ -11,6 +11,7 @@
 // let go only beyond `want + hysteresis` of every place (so a body on a cell's edge does not
 // make it come and go).
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -41,6 +42,15 @@ struct Centre {
         return x == c.x && z == c.z && want == c.want && urgent == c.urgent;
     }
 };
+
+// If both circles fit, the outer request already covers every cell
+// the inner body can promote. The keep radii have the same padding.
+// This also holds for a body moving across a cell seam or at altitude.
+inline bool covers(const Centre& outer, const Centre& body) {
+    const float slack = std::min(outer.urgent - body.urgent, outer.want - body.want);
+    const float x = outer.x - body.x, z = outer.z - body.z;
+    return slack > 0.f && x*x + z*z < slack*slack;
+}
 
 enum Need : uint8_t { kNone = 0, kKeep = 1, kWant = 2, kUrgent = 3 };
 struct CellNeed { uint8_t need = kNone, previous = kNone; float dist = 1e30f; };

@@ -607,7 +607,8 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     c->av.id = 1;
     c->av.corpse = true;
     c->av.cabin_char = 0.f;
-    c->av.head_damage = {};
+    c->av.head_damage = from ? from->head_damage : bodyhit::HeadDamage{};
+    c->av.loss = {}; c->av.pieces.clear(); c->av.piece_drawn = 0;
     c->av.pose_rows.clear();
     c->av.drawn = true;
     c->av.model = c->av.prev_model = glm::translate(glm::mat4(1.0f), c->origin);
@@ -628,6 +629,9 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     c->av.muzzle_t = 0.0f;
     c->av.recoil_t = 0.0f;
     c->av.settle = 0.0f;        // frames skinned since the physics went to sleep
+    // (the shot that killed took a limb off: game/gore.h)
+    if (from && !c->car_pin) for (int k = gore::kFirstLimb; k < kCorpseParts; ++k) if (from->loss.cut(k)) gore_cut(*c, k, hit_dir, true);
+    if (c->av.head_damage.gone()) { const int skull = body_bone("Head"); for (auto& w : c->av.wounds) if (w.bone == skull) w = {}; }
     corpse_obstacles(0.0f);     // (the cars beside it are there before it falls)
     if (c->car_pin && blow_kind==0) {
         // Preserve the cabin's translation. Hand-over from a seated animation
@@ -646,6 +650,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
 // knock a body can take - it jerks, and bleeds. True: the bolt ends here.
 bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
     if (!physics_ || std::getenv("VIBE_TEST_BOLTS_HIT_BODIES")) return false;
+    if (dying_bolt_hits(a, b, hit, heavy)) return true;
     const glm::vec3 d = b - a;
     const float dd = glm::dot(d, d);
     if (dd < 1e-8f) return false;
@@ -663,6 +668,8 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
             bodyhit::Shape shape;
             if (avatar_shape(c.av,shape)) {
                 if (c.av.head_damage.gone()) shape.parts[int(Zone::Head)].radius=0.f;
+                if (c.av.loss.any()) for (int z = int(Zone::LeftArm); z <= int(Zone::RightFoot); ++z)
+                    if (!c.av.loss.attached(bodyhit::rag_part(Zone(z)))) shape.parts[z].radius = 0.f;
                 const auto contact=shape.trace(a,b);
                 if (contact.fraction<best_t) {
                     best_c=&c;
@@ -705,6 +712,7 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
         const int skull=body_bone("Head");
         for (auto& w:av.wounds) if (w.bone==skull) w={};
     } else avatar_wound(av, hit, dir, site, dead);
+    if (const int off = dead && !best_c->car_pin ? av.loss.strike(site, true, 0.0f) : -1; off >= 0) gore_cut(*best_c, off, dir, true);
     if (std::getenv("VIBE_TEST_HIT_BURST"))
         log::infof("[hit] body %d part %d, head damage %u, burst %d, wounds %u",
                    int(best_c-corpses_.data()),best_k,unsigned(av.head_damage.hits),int(burst),unsigned(av.wound_next));
@@ -1027,6 +1035,15 @@ void VulkanEngine::corpses_update(float dt) {
         c.av.palette_prev = c.av.palette;        // (on the first frame: the living body's last pose, set by corpse_spawn)
         if (c.age > 0.0f) c.av.prev_model = c.av.model;
         c.av.palette = -1;
+        gore_tick(c, dt);
+        // MUSCLES LET GO, NOT A SWITCH (2026-12-22): for the first second the joints still hold the pose the body falls in, weaker
+        // and weaker; a head shot has none of it (PhysicsWorld::ragdoll_tone).
+        if (physics_ && c.blow == 0 && !c.car_pin && c.tone >= 0.0f) {
+            constexpr float kTone = 1.1f;
+            const float u = c.av.head_damage.gone() ? 0.0f : glm::clamp(1.0f - c.age / kTone, 0.0f, 1.0f);
+            c.tone = u > 0.0f ? u * u : -1.0f;
+            physics_->ragdoll_tone(c.rag, std::max(c.tone, 0.0f));
+        }
         c.age += dt;
         if (c.age>=35.f && c.fallen<0) {
             const auto p=c.pelvis_last;
@@ -1091,15 +1108,17 @@ void VulkanEngine::corpses_update(float dt) {
             for (const npc::View& v : npc_views_) if (v.kind == npc::Kind::Car && !v.hidden && std::abs(v.speed) > 1.0f && hit::car_at_body(v.pos, v.yaw, 2.6f, 1.1f, pel)) car = true;
             if (!car) {
                 const float lim = std::max(hit::shot_part_speed_limit(physics_->gravity()), c.walk + 6.0f);
-                const float top = physics_->ragdoll_limit_speed(c.rag, lim);
+                uint32_t flying = 0;                                              // (a limb that came off flies: game/gore.h)
+                for (int k = 0; k < kCorpseParts; ++k) if (!c.av.loss.attached(k)) flying |= 1u << k;
+                const float top = physics_->ragdoll_limit_speed(c.rag, lim, flying);
                 if (top > lim) c.held = std::max(c.held, top);
                 // its middle: no faster along the ground than it walked and a topple (every part alike: the fall is kept)
                 glm::vec3 mom(0.0f); float msum = 0.0f;
-                for (int k = 0; k < kCorpseParts; ++k) { mom += physics_->ragdoll_part_velocity(c.rag, size_t(k)) * c.mass[k]; msum += c.mass[k]; }
+                for (int k = 0; k < kCorpseParts; ++k) if (!(flying >> k & 1u)) { mom += physics_->ragdoll_part_velocity(c.rag, size_t(k)) * c.mass[k]; msum += c.mass[k]; }
                 if (msum > 0.0f) {
                     const glm::vec3 com = mom / msum, fix = hit::shot_hold_correction(com, c.walk);
                     if (glm::dot(fix, fix) > 1e-6f) {
-                        for (int k = 0; k < kCorpseParts; ++k) physics_->ragdoll_set_velocity(c.rag, size_t(k), physics_->ragdoll_part_velocity(c.rag, size_t(k)) + fix);
+                        for (int k = 0; k < kCorpseParts; ++k) if (!(flying >> k & 1u)) physics_->ragdoll_set_velocity(c.rag, size_t(k), physics_->ragdoll_part_velocity(c.rag, size_t(k)) + fix);
                         c.held = std::max(c.held, glm::length(glm::vec2(com.x, com.z)));
                     }
                 }
@@ -1315,7 +1334,7 @@ void VulkanEngine::corpses_update(float dt) {
         { const float step = npc::kFootSpeed * std::max(dt, 0.0f); L.lift += std::clamp(L.want - L.lift, -step, step); }
         // Lying still: the final pose is sent again, nothing more to do.
         if (asleep) {
-            if (c.av.settle >= 2.0f && !c.av.pose_rows.empty() && L.lift == lift_was) { c.av.palette = body_push_rows(c.av.pose_rows); continue; }
+            if (c.av.settle >= 2.0f && !c.av.pose_rows.empty() && L.lift == lift_was) { c.av.palette = body_push_rows(c.av.pose_rows); gore_push_asleep(c); continue; }
             c.av.settle += 1.0f;
         }
         else c.av.settle = 0.0f;
@@ -1379,7 +1398,7 @@ void VulkanEngine::corpses_update(float dt) {
                 body_P_[i] = (pp[k] - c.origin) + D * (c.P0[i] - (c.p0[k] - c.origin));
                 // Remove solver drift without changing the pose's joint angles.
                 // Keep the pelvis as the root, including its seat constraint.
-                if (k > 0 && par >= 0 && size_t(par) < i) {
+                if (k > 0 && par >= 0 && size_t(par) < i && !c.av.loss.cut(k)) {
                     const size_t j = size_t(par);
                     const glm::vec3 at = body_P_[j] + rotation_delta(j) * (c.P0[i] - c.P0[j]);
                     const glm::vec3 drift = body_P_[i] - at;
@@ -1416,6 +1435,7 @@ void VulkanEngine::corpses_update(float dt) {
                 const glm::vec3 up=glm::normalize(body_R_[size_t(head)][1]);
                 const glm::vec3 cap=glm::mix(pivot,body_Pb_[size_t(head)],.68f);
                 const glm::vec3 centre=body_Pb_[size_t(head)]+up*.07f;
+                c.av.neck_at=cap-up*.016f; c.av.neck_up=up;
                 for (size_t i=0;i<nb;++i) if (part_of[i]==2) {
                     const bool base=int(i)==neck;
                     auto* rows=&c.av.pose_rows[3*i];
@@ -1431,6 +1451,7 @@ void VulkanEngine::corpses_update(float dt) {
                 }
             }
         }
+        gore_rows(c, part_of);
         if (c.age <= dt || c.av.palette_prev < 0) {
             c.av.palette_prev = c.av.palette;
             c.av.prev_model = c.av.model;
@@ -1456,6 +1477,15 @@ void VulkanEngine::draw_corpses(VkCommandBuffer cmd, const glm::mat4& vp) {
         recoil_timer_ = 0.0f; muzzle_flash_timer_ = 0.0f; weapon_ = 0; flashlight_on_ = false;
         mp_->draw = &c.av;
         draw_viewmodel(cmd, vp, c.av.view_inv);
+        // (each limb that came off: the same body under its own copy of the pose)
+        const int body_now = c.av.palette, body_before = c.av.palette_prev;
+        for (const auto& p : c.av.pieces) {
+            if (p.palette < 0) continue;
+            c.av.piece_drawn = p.part; c.av.palette = p.palette; c.av.palette_prev = p.palette_prev;
+            recoil_timer_ = 0.0f; muzzle_flash_timer_ = 0.0f; weapon_ = 0; flashlight_on_ = false;
+            draw_viewmodel(cmd, vp, c.av.view_inv);
+        }
+        c.av.piece_drawn = 0; c.av.palette = body_now; c.av.palette_prev = body_before;
         mp_->draw = nullptr;
     }
     recoil_timer_ = sv_recoil; muzzle_flash_timer_ = sv_muzzle; weapon_ = sv_weapon; flashlight_on_ = sv_flash;

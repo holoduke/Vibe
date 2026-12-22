@@ -31,7 +31,7 @@
 namespace vibe {
 namespace {
 using namespace speedboat;
-constexpr float kDrawn = 1100.0f, kAwake = 420.0f;
+constexpr float kDrawn = 1100.0f;
 struct Paint { glm::vec3 hull, accent, cowl; };
 const Paint kPaint[kCount] = { { { 0.030f, 0.085f, 0.20f }, { 0.72f, 0.13f, 0.045f }, { 0.045f, 0.050f, 0.058f } },
                                { { 0.52f, 0.045f, 0.030f }, { 0.90f, 0.88f, 0.82f }, { 0.80f, 0.80f, 0.78f } },
@@ -219,7 +219,7 @@ void VulkanEngine::boat_physics(float dt) {
         if (!mine && !remote && o.owner && o.owner != my_id(net_)) { o.owner = 0; o.manned = false; }      // (its driver has gone from the session)
         const glm::vec3 p(o.b.body[3]);
         const float away = glm::distance(p, player_.position);
-        if (!here || (!mine && away > (o.b.id ? kAwake + 60.0f : kAwake))) {
+        if (!here || !o.b.in_range(away,mine,remote)) {
             o.b.release(*physics_);
             if (mine) S.at = -1;
             // left somewhere out of sight, and nobody has it: back at its berth
@@ -242,7 +242,7 @@ void VulkanEngine::boat_physics(float dt) {
             physics_->set_body_pose_h(o.b.handle, at, q, true); physics_->set_body_motion_h(o.b.handle, o.net_v, glm::vec3(0.0f));
             continue;
         }
-        o.b.step(*physics_, dt, [&](float x, float z) { return Sea{ water_surface_live(x, z), water_flow_at(x, z), car_ground(x, z) }; });
+        o.b.step(*physics_, dt, [&](float x, float z) { return Sea{ water_surface_live(x, z), water_flow_at(x, z), car_ground(x, z) }; }, away);
         // the feeder under way: it gives way to nobody
         const auto d = harbor_crane::shuttle(harbor_crane::Part::Feeder, anim_time_), e = harbor_crane::shuttle(harbor_crane::Part::Feeder, anim_time_ + 0.1f);
         o.b.keep_out(*physics_, dt, kPlace + glm::vec3(84.0f + d.east, 0.0f, -10.0f + d.south), { 20.5f, 5.4f }, { (e.east - d.east) * 10.0f, (e.south - d.south) * 10.0f });

@@ -136,7 +136,7 @@ std::unordered_map<const void*, uint32_t> g_roll;
 bool g_test_left = false;       // ([carsnd] VIBE_TEST_KEYS X got the driver out: VIBE_TEST_JEEP does not put him back)
 // HOW A PLACED CAR RIDES (npc/car_ride.h): each lent NPC car's two axles as masses on springs over the ground
 // (the same index as npc_cars_), and whose they are - another agent's car starts at rest.
-struct NpcRide { npc::AxleRide f, r; uint64_t frame = 0; int agent = -1; float cool = 0.0f; };
+struct NpcRide { npc::RoadSamples road; npc::AxleRide f, r; uint64_t frame = 0; int agent = -1; float cool = 0.0f; };
 std::vector<NpcRide> g_npc_ride;
 int g_roll_clip = 0;
 // (the cars' mesh files parsed once while the car list is made - init_jeep: several cars share a
@@ -6523,7 +6523,6 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
         } else if (!kLaneY && glm::distance(v.pos, eye) < kFitReach) {
             static double fit_us = 0.0; static int fit_n = 0;
             const auto t0 = std::chrono::steady_clock::now();
-            G = car_on_ground(J, v.pos, -v.yaw);
             // THE RIDE (2026-12-03, npc/car_ride.h; "its now sticky to the road ... it should take off a bit"): the
             // body is not laid on the ground under its wheels - each axle is a mass on a spring over it. Slowly that
             // is the same thing; over a crater's rim at speed the body is thrown up, the wheels hang, and it comes
@@ -6531,7 +6530,9 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
             // VIBE_NPC_NO_RIDE=1: laid on the ground as before. Every flight of 0.12 s or more is logged ("[ride]").
             static const bool kNoRide = std::getenv("VIBE_NPC_NO_RIDE") != nullptr;
             vibe::fn_part([&] {      // (its `return`s are the lambda ground_for's)
-            if (!kNoRide) {
+            if (kNoRide) {
+                G = car_on_ground(J, v.pos, -v.yaw);
+            } else {
                 if (g_npc_ride.size() != npc_cars_.size()) g_npc_ride.assign(npc_cars_.size(), NpcRide{});
                 NpcRide& Rd = g_npc_ride[size_t(&c - npc_cars_.data())];
                 const glm::mat4 Ry = glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -6567,11 +6568,12 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt,
                     return v.pos.y;
                 };
                 float h[4];
-                for (int w = 0; w < 4; ++w) {
+                const bool tele = jump || Rd.agent != c.agent || dh > 5.0f || Rd.frame + 1 != frame_number_;
+                Rd.road.heights(h,v.pos.x,v.pos.z,v.yaw,v.pos.y,glm::distance(v.pos,eye),
+                                dt*sim_rate,tele || Rd.f.air || Rd.r.air,[&](int w) {
                     const glm::vec3 p = glm::vec3(Ry * glm::vec4(J.wheel_pos[w].x, 0.0f, J.wheel_pos[w].z, 0.0f));
-                    h[w] = ground_for(v.pos.x + p.x, v.pos.z + p.z);
-                }
-                const bool tele = jump || Rd.agent != c.agent || dh > 5.0f || Rd.frame + 1 != frame_number_;      // (not stepped last frame: it was out of reach - what it remembers is somewhere else)
+                    return ground_for(v.pos.x + p.x, v.pos.z + p.z);
+                });
                 Rd.frame = frame_number_;
                 Rd.agent = c.agent; Rd.cool = std::max(0.0f, Rd.cool - dt);
                 npc::RideTune rt; rt.throw_max = std::min(6.0f, 0.35f * std::abs(v.speed));      // (a rim at 20 m/s throws it; a kerb at a walk does not)
@@ -6780,7 +6782,7 @@ void VulkanEngine::cars_collide(float dt) {
     static const bool crash_log = std::getenv("VIBE_TEST_CRASH") != nullptr;      // (the staged crashes say what happened)
     JeepState& me = *jeep_;
     const bool home = globe::current().home;
-    const bool sim = me.spawned && me.posed && home;
+    bool sim = me.spawned && me.posed && home;
     for (auto& kv : X.shove) { kv.second.cool = std::max(0.0f, kv.second.cool - dt); kv.second.claim = std::max(0.0f, kv.second.claim - dt); }
     for (float& t : X.npc_cool) t = std::max(0.0f, t - dt);
     if (off || !home) { if (me.spawned) physics_->vehicle_set_cars(nullptr, 0, dt); return; }
@@ -7029,6 +7031,18 @@ void VulkanEngine::cars_collide(float dt) {
         return it != X.shove.end() && (glm::dot(it->second.v, it->second.v) > 0.0025f || std::abs(it->second.w) > 0.05f);
     };
 
+    // Once an unattended car sleeps, its old parking spot must not keep
+    // a second set of kinematic traffic bodies alive across the map.
+    // Keep its actual chassis, collision/impact state and ownership intact.
+    const auto role=net_ ? net_->role() : net::Role::Off;
+    const bool solo=role==net::Role::Off || role==net::Role::Solo;
+    const bool park=sim && solo && !me.driving && !me.net_driven && !me.st.active &&
+        !car_entry_busy() && !physics_->vehicle_has_pair() && !physics_->vehicle_pending_hit() &&
+        glm::distance(player_.position,glm::vec3(me.st.body[3]))>(X.parked_far?175.f:225.f);
+    if (park && !X.parked_far) physics_->vehicle_set_cars(nullptr,0,dt);
+    X.parked_far=park;
+    if (park) sim=false;
+
     // ---- everything that has an outline here: the players' cars, and the NPC cars that are shown
     // (race: an AI car of the dirt track's race - its own cage car, race_game.cpp; struck or leaned on, it is given
     //  its share as an impulse there: race_car_impulse)
@@ -7119,8 +7133,7 @@ void VulkanEngine::cars_collide(float dt) {
     static const char* pair_mode = std::getenv("VIBE_SOFT_PAIR");
     // The host can keep simulating parked cars and its own traffic when
     // spectators join. Remote cages remain temporary predictions on both ends.
-    const auto role=net_ ? net_->role() : net::Role::Off;
-    const bool local_world=role==net::Role::Off || role==net::Role::Solo || role==net::Role::Host;
+    const bool local_world=solo || role==net::Role::Host;
     const bool allow_pair=local_world && (!pair_mode || pair_mode[0]!='0');
     // The race owns these live chassis. Do not also create a rigid
     // proxy, promote a copy or deliver the old box impulse for a pair.

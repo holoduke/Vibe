@@ -270,6 +270,34 @@ TEST_CASE("a police car called to a place behind it turns round in the road", "[
 }
 
 // ---------------------------------------------------------------------------------- a car's ride
+TEST_CASE("Traffic samples the road less often at distance without stepping its lane height", "[ride][physics]") {
+    npc::RoadSamples road;
+    float h[4]{};
+    int calls=0;
+    float lane=12.f;
+    auto frame=[&](float x,float yaw,float distance,bool reset=false) {
+        road.heights(h,x,0,yaw,lane,distance,1.f/120,reset,[&](int w) {
+            ++calls;
+            return lane+.02f*w;
+        });
+    };
+    for (int i=0;i<120;++i) {
+        lane+=.001f;
+        frame(i*.04f,0,280.f,i==0);
+        REQUIRE(std::abs(h[3]-lane-.06f)<.0001f);
+    }
+    CHECK(calls<=44);
+    calls=0;
+    frame(9.f,0,280.f);
+    frame(9.f,.1f,280.f);
+    frame(9.f,.1f,280.f,true);
+    lane+=1.f;
+    frame(9.f,.1f,280.f);
+    CHECK(calls==16);
+    for (int i=0;i<10;++i) frame(9.f,.1f,90.f);
+    CHECK(calls==56);
+}
+
 TEST_CASE("a car's ride: slowly it follows the ground, fast over a rim it leaves it and lands on its springs", "[security][ride]") {
     using npc::AxleRide;
     using npc::ride_step;

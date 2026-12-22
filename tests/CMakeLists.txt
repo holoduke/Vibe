@@ -132,6 +132,7 @@ add_executable(vibe_tests
     test_static_remove.cpp
     test_gannet_boats.cpp
     test_speedboat.cpp
+    test_gore.cpp
     test_mesh_lod.cpp
     test_veg_lod.cpp
     test_forest_settings.cpp
