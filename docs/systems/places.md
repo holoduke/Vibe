@@ -219,9 +219,8 @@ exercise an approach from the clubhouse side, a disturbance during opening hours
 
 The Blender generator and impact code read the same [lane table](../../src/engine/gallery_lanes.inc).
 Each row gives local X, distance to the card and distance to the steel plate in metres. The plates
-stand 1.18 m east of each lane centre. The physics boxes stop projectiles. After a contact,
-`gallery_targets::material` selects wood or metal for the mark, particles and impact sound.
-Targets are fixed. From 09:00 to 18:00 visitors fire in staggered sets of two to four shots.
+stand 1.18 m east of each lane centre. [Range target damage](#range-target-damage) follows
+each moving panel. From 09:00 to 18:00 visitors fire in staggered sets of two to four shots.
 All lanes rest together for at least 24 seconds of each minute of practice. A person in the
 target field stops the clock for every lane. The field must stay clear for five seconds before
 anyone starts raising a rifle. [The session clock](../../src/npc/gallery.h) drives both the
@@ -232,6 +231,28 @@ then `vibe_placepack assets/places/gallery --far 560` and `vibe_navbake assets/p
 The tracked far mesh omits close details such as sandbag seams and table settings. Regenerate
 `home.roadnet` with `vibe_roadbake` after changing the footprint in `gallery.places`. The
 `[places][gallery]` tests check the physical sightlines and hit materials against the lane table.
+
+### Range target damage
+
+[The exporter](../../tools/gallery/make_gallery.py) numbers the card and steel plate in lane
+table order. Each `face_N` contains the material layers of a single panel. The plate's
+`sling_N` holds the hangers. The tagged rest boxes in `gallery.col` remain available to
+the bake and the sightline tests. The runtime skips those boxes to keep an empty frame clear.
+
+[The projectile sweep](../../src/engine/gallery_damage.h) tests the moving face in its rest
+coordinates. A round can pass down an existing bore when it clears both ends. The two
+mountings can break independently. The panel swings around the remaining fixing, then
+passes to a [temporary Jolt body](../../src/engine/gallery_drop.h) when the second gives way.
+The panel keeps its resting transform after that body sleeps. The supports, bench tops and
+retaining timbers use ordinary world decals and the corresponding impact sound.
+
+[The damage mesh](../../src/engine/gallery_damage_mesh.h) cuts the print, paper and
+backing separately and builds torn edges and a lined bore. A metal hit cuts paint and
+recesses the face, leaving the opposite surface intact. The game retains the latest
+64 distinct marks per panel in memory across streaming. The package renderer batches
+geometry changes once per frame. Motion alone updates transforms. The `[gallery]` tests
+trace the exported layers and check the detached pose. `VIBE_LOG_BOLT=1` logs the
+target index, contact position, mark count and broken mounting bits.
 
 ### Range equipment
 

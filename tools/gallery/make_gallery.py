@@ -55,7 +55,12 @@ def disk(mat, x, y, z, r, sides=24):
         tri(mat, (x,y,z), (x+r*math.cos(a),y,z+r*math.sin(a)), (x+r*math.cos(b),y,z+r*math.sin(b)))
 
 
-def stand(x, distance, steel):
+# Keep the rest boxes for baking and sightline checks. At runtime the
+# projectile sweep tests these panels in their current pose.
+target_boxes = set()
+
+
+def stand(x, distance, steel, index):
     # The visible face and its physical box both start exactly at the posted distance.
     with at(x, -1-distance, 0, 180):
         half = .58 if steel else .35
@@ -79,43 +84,50 @@ def stand(x, distance, steel):
         if steel:
             cbox('iron', (-.685,.035,2.035), (.685,.2,2.16), .012)
             BOX((-.685,.035,2.035), (.685,.2,2.16))
-            for u in (-.21,.21):
-                tube('chrome',(u,.04,1.56),(u,.04,2.045),.024)
-                with zone('d54_hangers'):
+            with zone('sling_%d' % index):
+                for u in (-.21,.21):
+                    tube('chrome',(u,.04,1.56),(u,.04,2.045),.024)
                     for k in range(6):
                         with at(u,.04,1.706+k*.055,90*(k%2)):
                             rope('steel',[(.023*math.cos(TAU*i/16),0,.039*math.sin(TAU*i/16))
                                           for i in range(17)],.006,6)
-            block('steel', (-.29,0,.98),(.29,.06,1.68),.018)
-            box('orange',(-.272,-.002,1),(.272,0,1.66))
-            disk('ivory',0,-.004,1.32,.204,64)
-            disk('ink',0,-.006,1.32,.116,48)
-            for u in (-.21,.21):
-                tube('iron',(u,-.003,1.60),(u,-.03,1.60),.035,seg=6)
-            with zone('d60_wear'):
+            target_boxes.add(len(BOXES))
+            with zone('face_%d' % index):
+                block('steel', (-.29,0,.98),(.29,.06,1.68),.018)
+                box('orange',(-.272,-.002,1),(.272,0,1.66))
+                disk('ivory',0,-.004,1.32,.204,64)
+                disk('ink',0,-.006,1.32,.116,48)
+                for u in (-.21,.21):
+                    tube('iron',(u,-.003,1.60),(u,-.03,1.60),.035,seg=6)
+                # Thin scuffs along the paint edges leave the scoring circles clean.
                 for j in range(19):
-                    disk('steel',rng.uniform(-.255,.255),-.007,rng.uniform(1.02,1.63),rng.uniform(.004,.016),7)
+                    u = (-1 if j%2 else 1)*rng.uniform(.268,.272)
+                    v = rng.uniform(1.02,1.63)
+                    h = rng.uniform(.002,.013)
+                    tri('steel',(u,-.003,v-h),(u+.004,-.003,v+h),(u-.006,-.003,v+h*.3))
         else:
-            block('oak', (-.42,0,.84), (.42,.09,2.06), .006)
-            box('paper', (-.385,-.003,.872), (.385,0,2.025))
-            # Printed octagonal scoring zones and a separate upper tab on a kraft-faced backer.
-            octagon = [(-.285,-.28),(-.21,-.4),(.21,-.4),(.285,-.28),(.285,.205),(.124,.32),(-.124,.32),(-.285,.205)]
-            for j, scale in enumerate((1,.81,.795,.52,.503,.26,.24)):
-                y = -.004-j*.0006
-                for a,b in zip(octagon,octagon[1:]+octagon[:1]):
-                    tri('ink' if j%2==0 else 'paper', (0,y,1.43),
-                        (a[0]*scale,y,1.43+a[1]*scale),(b[0]*scale,y,1.43+b[1]*scale))
-            box('ink',(-.114,-.006,1.738),(.114,-.003,1.938))
-            label('A',0,-.009,1.414,.08)
-            label('GE   /   %03d' % distance,-.21,-.006,.946,.059,'ink')
+            target_boxes.add(len(BOXES))
+            with zone('face_%d' % index):
+                block('oak', (-.42,0,.84), (.42,.09,2.06), .006)
+                box('paper', (-.385,-.003,.872), (.385,0,2.025))
+                # Printed octagonal scoring zones and a separate upper tab on a kraft-faced backer.
+                octagon = [(-.285,-.28),(-.21,-.4),(.21,-.4),(.285,-.28),(.285,.205),(.124,.32),(-.124,.32),(-.285,.205)]
+                for j, scale in enumerate((1,.81,.795,.52,.503,.26,.24)):
+                    y = -.004-j*.0006
+                    for a,b in zip(octagon,octagon[1:]+octagon[:1]):
+                        tri('ink' if j%2==0 else 'paper', (0,y,1.43),
+                            (a[0]*scale,y,1.43+a[1]*scale),(b[0]*scale,y,1.43+b[1]*scale))
+                box('ink',(-.114,-.006,1.738),(.114,-.003,1.938))
+                label('A',0,-.009,1.414,.08)
+                label('GE   /   %03d' % distance,-.21,-.006,.946,.059,'ink')
             with zone('d45_card'):
                 for u in (-.31,.31):
                     cbox('steel',(u-.04,-.028,1.97),(u+.04,.03,2.066),.006)
                     tube('chrome',(u,-.041,2),(u,-.02,2),.013,seg=8)
-                for j in range(rng.randint(3,8)):
-                    u,v = rng.uniform(-.21,.21),rng.uniform(1.14,1.64)
-                    disk('oak',u,-.010,v,.014,7)
-                    disk('ink',u,-.011,v,.007,7)
+                # Preserve the sequence for the rest of the site after removing painted bullet holes.
+                for _ in range(rng.randint(3,8)):
+                    rng.random()
+                    rng.random()
 
 
 def sand_courses():
@@ -197,9 +209,9 @@ def signage():
 
 
 def field():
-    for x,card,steel in lanes:
-        stand(x,card,False)
-        stand(x+1.18,steel,True)
+    for i,(x,card,steel) in enumerate(lanes):
+        stand(x,card,False,2*i)
+        stand(x+1.18,steel,True,2*i+1)
     # Weathered side walls run back into the real hillside. Recessed supports and timber facings.
     for side,x in ((1,-26),(-1,2)):
         solid('stone',(x-.21,-105,-.86),(x+.21,-3.65,2.68))
@@ -526,8 +538,9 @@ print('Gallery:',write_mesh(str(out/'gallery.mesh')), 'triangles',len(BOXES),'bo
 with (out/'gallery.col').open('w',newline='\n') as f:
     f.write('nograss -28 -26 28 4.38\npad -28 -26 28 4.38 0 0\n')
     f.write('mown -26 4.38 2 105.5\n')
-    for x,y,z,a,b,c in BOXES:
-        f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
+    for i,(x,y,z,a,b,c) in enumerate(BOXES):
+        tag = ' target' if i in target_boxes else ''
+        f.write('box %.3f %.3f %.3f %.3f %.3f %.3f%s\n'%(x,z,-b,a,c,-y,tag))
     for x,y,a,b,h in shelters:
         f.write('shelter %.3f %.3f %.3f %.3f %.3f\n'%(x,-b,a,-y,h))
     for x,y,z,_ in LIGHTS:
