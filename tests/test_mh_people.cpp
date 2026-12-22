@@ -480,7 +480,7 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
     CHECK(std::count(std::begin(street), std::end(street), true) >= 28);
     CHECK((fabrics & 0x7eu) == 0x7eu); // all six fabrics
     // every context has somebody of both sexes
-    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis }) {
+    for (uint32_t c : { mhp::kCtxBeach, mhp::kCtxBar, mhp::kCtxStreet, mhp::kCtxOffice, mhp::kCtxTech, mhp::kCtxShop, mhp::kCtxGym, mhp::kCtxTennis, mhp::kCtxHouse }) {
         int n[2] = {};
         for (const mhp::Wear& r : w.rows) if (r.ctx == c) ++n[cast[size_t(r.id)].female ? 1 : 0];
         INFO(mhp::ctx_name(c));
@@ -492,7 +492,8 @@ TEST_CASE("mh people: the repo's dress rules name only the cast and its outfits"
         INFO(names[size_t(r.id)] << " " << o.name);
         if (o.at == mhp::kAtDay) CHECK(r.ctx == mhp::kCtxBeach);          // (a bikini only on the beach by day)
         if (o.at == mhp::kAtBar) CHECK(r.ctx == mhp::kCtxBar);            // (a summer dress only at the bar)
-        if (o.places) CHECK(r.ctx == mhp::kCtxTech);                      // (a job's uniform: only the worker's, as a technician's work clothes)
+        // (a job's uniform: the worker's, as a technician's work clothes - and the pilot's on a night place's staff, dyed over in all three colours)
+        if (o.places) { const bool dyed = r.ctx == mhp::kCtxHouse && o.name == "pilot" && r.has_tint[0] && r.has_tint[1] && r.has_tint[2]; CHECK((r.ctx == mhp::kCtxTech || dyed)); }
     }
     // (engine/beach_dress.h) every beach guest on his way home: out of the beach's rows, never in an outfit made for the day's sand
     for (const mhp::Wear& r : w.rows) {
