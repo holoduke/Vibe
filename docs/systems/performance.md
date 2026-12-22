@@ -2,6 +2,37 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Audio mixer cost
+
+`VIBE_LOG_AUDIO_COST=1` logs mixer time and the number of blocks every
+300 frames. The first interval includes loading. Compare subsequent
+intervals with similar voice counts. Use the same recording settings for
+both runs.
+
+With `VIBE_AUDIO_RECORD=<file.wav>` the callback copies the limited mix
+to a bounded queue. A writer drains it to a float WAV, preserving gaps
+with silence if the disk falls behind. Shutdown waits for the last block
+and writes the final length before fast exit. The WAV writer and F6
+recorder use separate instances of `engine/audio_queue.h`. Normal play
+allocates no WAV queue and starts no WAV thread.
+
+The spatial mixer in `engine/sound_dsp.h` writes stereo samples directly
+to the output while accumulating the meter. An ear can skip interpolation
+when its current and requested delays are both zero. Both filters and the
+delay history keep running when the sound moves across the listener.
+Tracked voices that never send to the room use a single output bus.
+Once the limiter gain has settled it can apply that gain to complete
+frames below its threshold. During release it keeps processing every
+channel of every frame.
+
+On 22 December 2026 a single moving voice on one side with reverb took
+1.82 to 1.85 microseconds per 480-frame stereo block, previously 2.36 to
+2.39. These are medians of seven runs of 4,500 blocks per side at 48 kHz.
+The comparison used identical input and controls. The measured samples
+matched, including when both ears needed interpolation during a pan.
+The `sound` tests compare stereo output with the multichannel path and
+exercise the limiter across changes in block length and sample rate.
+
 ## Texture quality and streaming
 
 On 22 December 2026 the mesh shaders began varying colour and roughness in

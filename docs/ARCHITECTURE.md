@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Audio mixer cost](systems/performance.md#audio-mixer-cost) covers stereo processing, reverb routing, limiter checks and how to measure the audio callback.
+
 - 2026-12-22. [Packed texture uploads](systems/performance.md#packed-texture-uploads) covers direct reads into Vulkan staging memory and how to measure the copies saved at startup.
 
 - 2026-12-22. [Recording under load](systems/rendering.md#recording-under-load) covers sound timing, frame order and slow saves on exit. [Build logs](systems/build-and-release.md#build-logs) explains where to find compiler diagnostics.

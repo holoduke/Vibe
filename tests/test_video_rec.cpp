@@ -4,11 +4,13 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/video_rec_logic.h"
+#include "engine/audio_queue.h"
 
 #include <cmath>
 #include <cstdlib>
 
 using namespace vibe::video_rec;
+using vibe::AudioQueue;
 
 TEST_CASE("video rec: F6 starts and continues, F7 pauses then saves", "[video_rec]") {
     State s = State::Idle;

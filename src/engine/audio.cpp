@@ -4,6 +4,7 @@
 #include "engine/log.h"
 #include "engine/jobs.h"
 #include "engine/sound_dsp.h"
+#include "engine/wav_capture.h"
 
 #include <glm/glm.hpp>
 
@@ -54,46 +55,21 @@ float frand_pm(std::default_random_engine& rng, float amt) {
 // AudioEngine::mixer_cost_take. Runs on the audio thread: two clock reads and three atomic adds
 // a block, nothing else.
 std::atomic<uint64_t> g_mix_ns{ 0 }, g_mix_frames{ 0 }, g_mix_blocks{ 0 };
-// THE LAST GUARD (2026-12-01, jets set by their physical level - jet_roar.h): a peak limiter on what
-// goes to the device - no sample over kLimitPeak (-1 dBFS); taken down at once, given back over
-// kLimitReleaseS. It does nothing in a normal mix; the lowest gain it used is AudioEngine::limiter_take.
-constexpr float kLimitPeak = 0.891f, kLimitReleaseS = 0.15f;
-float g_limit_gain = 1.0f;                                   // (audio thread only)
+sound_dsp::PeakLimiter g_limiter;      // audio thread only
 std::atomic<float> g_limit_min{ 1.0f };
-// THE MIX TO A FILE (2026-12-10, a story scene's video): VIBE_AUDIO_RECORD=<file.wav> - everything the game plays goes
-// to that file as well (32-bit float, the device's rate and channels; written on the audio thread - a test's hook).
-// g_played: the frames played since the start (AudioEngine::played_frames - where in the file a moment is).
-FILE* g_rec = nullptr;
-uint32_t g_rec_ch = 2, g_rec_sr = 48000;
+// The audio thread sees a fully initialized writer until shutdown stops the device.
+std::atomic<WavCapture*> g_wave{ nullptr };
 std::atomic<uint64_t> g_played{ 0 };
 std::atomic<MixTap> g_mix_tap{ nullptr };                   // (audio_tap.h)
-void rec_header(FILE* f, uint32_t ch, uint32_t sr, uint64_t frames) {
-    const uint32_t data = uint32_t((std::min<uint64_t>)(frames * ch * 4u, 0xFFFFFF00u));
-    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
-    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
-    std::fwrite("RIFF", 1, 4, f); u32(36u + data); std::fwrite("WAVEfmt ", 1, 8, f);
-    u32(16); u16(3); u16(uint16_t(ch)); u32(sr); u32(sr * ch * 4u); u16(uint16_t(ch * 4u)); u16(32);
-    std::fwrite("data", 1, 4, f); u32(data);
-}
 void timed_data_callback(ma_device* dev, void* out, const void*, ma_uint32 frames) {
     const auto t0 = std::chrono::steady_clock::now();
     ma_engine_read_pcm_frames(static_cast<ma_engine*>(dev->pUserData), out, frames, nullptr);
     if (dev->playback.format == ma_format_f32 && out) {
         float* o = static_cast<float*>(out);
         const ma_uint32 ch = (std::max)(dev->playback.channels, ma_uint32(1));
-        const float rel = 1.0f - std::exp(-1.0f / (kLimitReleaseS * float((std::max)(dev->sampleRate, ma_uint32(8000)))));
-        float g = g_limit_gain, lo = 1.0f;
-        for (ma_uint32 i = 0; i < frames; ++i, o += ch) {
-            float peak = 0.0f;
-            for (ma_uint32 c = 0; c < ch; ++c) peak = (std::max)(peak, std::fabs(o[c]));
-            const float want = peak > kLimitPeak ? kLimitPeak / peak : 1.0f;
-            g = want < g ? want : g + (want - g) * rel;
-            if (g < 0.9999f) for (ma_uint32 c = 0; c < ch; ++c) o[c] *= g;
-            lo = (std::min)(lo, g);
-        }
-        g_limit_gain = g;
+        const float lo = g_limiter.process(o, frames, ch, dev->sampleRate);
         if (lo < g_limit_min.load(std::memory_order_relaxed)) g_limit_min.store(lo, std::memory_order_relaxed);
-        if (g_rec) std::fwrite(out, sizeof(float) * ch, frames, g_rec);
+        if (auto* wave = g_wave.load(std::memory_order_acquire)) wave->push(o, frames, ch, dev->sampleRate);
         if (MixTap tap = g_mix_tap.load(std::memory_order_acquire)) tap(static_cast<const float*>(out), frames, ch, dev->sampleRate);   // (the movie recorder: audio_tap.h)
     }
     g_played.fetch_add(frames, std::memory_order_relaxed);
@@ -108,14 +84,19 @@ void timed_data_callback(ma_device* dev, void* out, const void*, ma_uint32 frame
 //     to the endpoint. Out 1: its share for the reverb.
 //   ReverbNode: one. In: every source's share. Out: to the endpoint. It is worked on also when
 //     nothing comes in (the tail rings out), and tells itself when there is nothing to do.
-struct SpatialNode { ma_node_base base{}; sound_dsp::SpatialVoice dsp; int ch = 2; };
+struct SpatialNode { ma_node_base base{}; sound_dsp::SpatialVoice dsp; int ch = 2; bool sends = false; };
 struct ReverbNode  { ma_node_base base{}; sound_dsp::SpaceReverb  dsp; int ch = 2; };
 
 void spatial_node_process(ma_node* node, const float** in, ma_uint32*, float** out, ma_uint32* frames_out) {
     auto* s = reinterpret_cast<SpatialNode*>(node);
     const size_t bytes = sizeof(float) * size_t(*frames_out) * size_t(s->ch);
-    if (!in || !in[0]) { std::memset(out[0], 0, bytes); std::memset(out[1], 0, bytes); return; }
-    s->dsp.process(in[0], s->ch, out[0], s->ch, out[1], s->ch, int(*frames_out));
+    float* send = s->sends ? out[1] : nullptr;
+    if (!in || !in[0]) {
+        std::memset(out[0], 0, bytes);
+        if (send) std::memset(send, 0, bytes);
+        return;
+    }
+    s->dsp.process(in[0], s->ch, out[0], s->ch, send, s->ch, int(*frames_out));
 }
 void reverb_node_process(ma_node* node, const float** in, ma_uint32* frames_in, float** out, ma_uint32* frames_out) {
     auto* r = reinterpret_cast<ReverbNode*>(node);
@@ -142,8 +123,8 @@ ma_result stream_ds_cursor(ma_data_source*, ma_uint64* c) { if (c) *c = 0; retur
 ma_result stream_ds_length(ma_data_source*, ma_uint64* l) { if (l) *l = 0; return MA_NOT_IMPLEMENTED; }
 ma_data_source_vtable g_stream_vtable = { stream_ds_read, stream_ds_seek, stream_ds_format, stream_ds_cursor, stream_ds_length, nullptr, 0 };
 
-ma_node_vtable g_spatial_vtable = {
- spatial_node_process, nullptr, 1, 2, 0 };
+ma_node_vtable g_spatial_vtable = { spatial_node_process, nullptr, 1, 2, 0 };
+ma_node_vtable g_dry_vtable = { spatial_node_process, nullptr, 1, 1, 0 };
 ma_node_vtable g_reverb_vtable  = { reverb_node_process, nullptr, 1, 1, MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT };
 
 // How fast the game thread's own following is (s): the loudness up and down, what is in the
@@ -160,6 +141,7 @@ inline float follow(float dt, float tau) { return 1.0f - std::exp(-dt / tau); }
 
 struct AudioEngine::Impl {
     ma_engine engine{};
+    std::unique_ptr<WavCapture> wave;
     bool paused = false;
     float master = 1.0f;           // (the volume asked for: a pause holds it at 0 without stopping the device)
     float duck = 1.0f;             // (set_duck: the whole mix x this under a very loud sound)
@@ -179,6 +161,8 @@ struct AudioEngine::Impl {
     // finished playing, so we keep them in a list and reap drained ones
     // at each set_listener call.
     std::list<ma_sound> oneshots;
+    uint64_t reaped_at = 0;
+    void reap_oneshots();
 
     // Effect voices (explosions): sound -> optional low-pass node ->
     // endpoint. std::list keeps addresses stable for the mixer thread.
@@ -224,7 +208,7 @@ struct AudioEngine::Impl {
         float doppler = 1.0f;
         bool  fresh = true, occ_known = false;
     };
-    Spatial* spatial_new(sound_space::Shape shape);
+    Spatial* spatial_new(sound_space::Shape shape, bool own_law = false);
     void     spatial_free(Spatial* s);
     Heard    spatial_update(Spatial& s, glm::vec3 pos, glm::vec3 vel, float level, float ridden_hz);
     bool     sound_into(Spatial& s, const std::string& path, ma_sound* out);
@@ -263,6 +247,9 @@ struct AudioEngine::Impl {
     glm::vec3 ear{0.0f}, ear_fwd{0.0f, 0.0f, -1.0f}, ear_right{1.0f, 0.0f, 0.0f}, ear_front{0.0f, 0.0f, -1.0f}, ear_vel{0.0f};
     std::chrono::steady_clock::time_point last_tick{};
     float dt = 0.016f;
+    // The listener's frame duration sets the same smoothing rates for every voice.
+    float rise = follow(dt, kRiseS), fall = follow(dt, kFallS);
+    float occ_follow = follow(dt, kOccS), doppler_follow = follow(dt, kDopplerS);
     float sr = 48000.0f;
     int   ch = 2;
     ReverbNode reverb;
@@ -288,8 +275,14 @@ AudioEngine::AudioEngine() : impl_(std::make_unique<Impl>()) {
     impl_->sr = float(ma_engine_get_sample_rate(&impl_->engine));
     impl_->ch = int(ma_engine_get_channels(&impl_->engine));
     if (const char* rec = std::getenv("VIBE_AUDIO_RECORD"); rec && *rec) {      // VIBE_AUDIO_RECORD=<file.wav>: the game's whole mix is written to that file too (a video's soundtrack)
-        g_rec_ch = uint32_t(impl_->ch); g_rec_sr = uint32_t(impl_->sr);
-        if (FILE* f = std::fopen(rec, "wb")) { rec_header(f, g_rec_ch, g_rec_sr, 0x7FFFFFFF / (g_rec_ch * 4u)); g_rec = f; log::infof("[audio] recording the mix to %s (%u Hz, %u channels)", rec, g_rec_sr, g_rec_ch); }
+        auto wave = std::make_unique<WavCapture>();
+        if (wave->start(rec, uint32_t(impl_->ch), uint32_t(impl_->sr))) {
+            impl_->wave = std::move(wave);
+            g_wave.store(impl_->wave.get(), std::memory_order_release);
+            log::infof("[audio] recording the mix to %s (%.0f Hz, %d channels)", rec, double(impl_->sr), impl_->ch);
+        } else {
+            log::warnf("[audio] cannot start WAV recording to %s", rec);
+        }
     }
     {   // the one reverb
         impl_->reverb.ch = impl_->ch;
@@ -306,8 +299,19 @@ AudioEngine::AudioEngine() : impl_(std::make_unique<Impl>()) {
     log::infof("[audio] miniaudio engine initialized (%.0f Hz, %d channels)", double(impl_->sr), impl_->ch);
 }
 
+void AudioEngine::finish_recording() {
+    if (!impl_->wave) return;
+    g_wave.store(nullptr, std::memory_order_release);
+    ma_engine_stop(&impl_->engine);  // let an in-flight callback finish using the queue
+    if (!impl_->wave->finish()) log::warnf("[audio] WAV recording truncated or write failed");
+    if (auto dropped = impl_->wave->dropped_frames())
+        log::warnf("[audio] WAV writer missed %llu frames, filled with silence", (unsigned long long)dropped);
+    impl_->wave.reset();
+}
+
 AudioEngine::~AudioEngine() {
     if (!impl_->ok) return;
+    finish_recording();
     for (auto& s : impl_->oneshots) ma_sound_uninit(&s);
     for (auto& kv : impl_->music) { ma_sound_uninit(kv.second.s); delete kv.second.s; }
     impl_->music.clear();
@@ -320,14 +324,6 @@ AudioEngine::~AudioEngine() {
         if (e.has_lpf) ma_lpf_node_uninit(&e.lpf, nullptr);
     }
     impl_->closing = true;
-    if (g_rec) {          // (the recording's true length in its header)
-        ma_engine_stop(&impl_->engine);
-        FILE* f = g_rec; g_rec = nullptr;
-        const long end = std::ftell(f);
-        std::fseek(f, 0, SEEK_SET);
-        rec_header(f, g_rec_ch, g_rec_sr, uint64_t((std::max)(end - 44L, 0L)) / (g_rec_ch * 4u));
-        std::fclose(f);
-    }
     jobs::wait(impl_->voice_jobs);          // (voices still being made or taken down)
     while (!impl_->engines.empty()) engine_stop(impl_->engines.begin()->first);
 
@@ -358,17 +354,21 @@ int AudioEngine::engine_set_load(std::string_view list_file) {
 // SOUND IN SPACE (audio.h). The game thread's half: once a frame for each source, the curves of
 // sound_space.h from where the source and the listener are, followed over time, written to the
 // source's node as targets (atomics; the node follows them a sample at a time - sound_dsp.h).
-AudioEngine::Impl::Spatial* AudioEngine::Impl::spatial_new(sound_space::Shape shape) {
+AudioEngine::Impl::Spatial* AudioEngine::Impl::spatial_new(sound_space::Shape shape, bool own_law) {
     auto* s = new Spatial();
     s->shape = shape;
+    s->own_law = own_law;
+    // Tracked sources supply their own level and never send to the room.
+    s->node.sends = has_reverb && !own_law;
     s->node.ch = ch;
     s->node.dsp.prepare(sr);
     ma_node_config c = ma_node_config_init();
     const ma_uint32 in_ch[1] = { ma_uint32(ch) }, out_ch[2] = { ma_uint32(ch), ma_uint32(ch) };
-    c.vtable = &g_spatial_vtable; c.pInputChannels = in_ch; c.pOutputChannels = out_ch;
+    c.vtable = s->node.sends ? &g_spatial_vtable : &g_dry_vtable;
+    c.pInputChannels = in_ch; c.pOutputChannels = out_ch;
     if (ma_node_init(ma_engine_get_node_graph(&engine), &c, nullptr, &s->node.base) != MA_SUCCESS) { delete s; return nullptr; }
     ma_node_attach_output_bus(&s->node.base, 0, ma_engine_get_endpoint(&engine), 0);
-    if (has_reverb) ma_node_attach_output_bus(&s->node.base, 1, &reverb.base, 0);
+    if (s->node.sends) ma_node_attach_output_bus(&s->node.base, 1, &reverb.base, 0);
     // (each source looks at its line to the ear at its own moment, not all in one frame)
     s->occ_wait = kOccEveryS * float(stagger.fetch_add(1) % 8u) / 8.0f;
     return s;
@@ -427,26 +427,28 @@ AudioEngine::Heard AudioEngine::Impl::spatial_update(Spatial& s, glm::vec3 pos, 
                 log::infof("[sound-occl] source at %.0f m (%.0f, %.0f, %.0f), heard %.4f: %s", double(d), double(pos.x), double(pos.y), double(pos.z), double(heard_now), sound_occl::describe(r).c_str());
             }
         }
-        const float ko = follow(dt, kOccS);
+        const float ko = occ_follow;
         s.occ += (s.occ_target - s.occ) * ko;
         s.occ_gain += (s.occ_gain_t - s.occ_gain) * ko;
         s.occ_lhz += (s.occ_lhz_t - s.occ_lhz) * ko;
         e = ss::ears(glm::dot(-n, ear_right), glm::dot(-n, ear_front), d);
-        g = level * dg * s.occ_gain * space_now.outside_gain;
-        hz = (std::min)((std::min)(ss::cutoff_hz(d, s.shape.top_hz, s.shape.air_half_m) * (1.0f - ss::kRearDull * e.rear), std::exp(s.occ_lhz)), space_now.outside_hz);
-        send = level * ss::send(dg) * space_now.amount * space_now.outside_gain * std::sqrt(s.occ_gain);       // (behind a wall a source is heard more by what comes back from round about: its echo loses half the dB)
-        dop = ss::doppler(glm::dot(vel, n), glm::dot(ear_vel, n), d);
-        if (s.own_law) {        // (a tracked voice: the caller's loudness and tone, what is between, the direction - nothing else)
+        const float occluded_hz = std::exp(s.occ_lhz);
+        const float rear_gain = 1.0f - ss::kRearDull * e.rear;
+        if (s.own_law) {
             g = level * s.occ_gain * s.tone_gain * space_now.outside_gain;
-            hz = (std::min)((std::min)(std::exp(s.occ_lhz), s.tone_hz), space_now.outside_hz) * (1.0f - ss::kRearDull * e.rear);
-            send = 0.0f; dop = 1.0f;
+            hz = (std::min)((std::min)(occluded_hz, s.tone_hz), space_now.outside_hz) * rear_gain;
+        } else {
+            g = level * dg * s.occ_gain * space_now.outside_gain;
+            hz = (std::min)((std::min)(ss::cutoff_hz(d, s.shape.top_hz, s.shape.air_half_m) * rear_gain, occluded_hz), space_now.outside_hz);
+            send = level * ss::send(dg) * space_now.amount * space_now.outside_gain * std::sqrt(s.occ_gain);
+            dop = ss::doppler(glm::dot(vel, n), glm::dot(ear_vel, n), d);
         }
     }
     hz = std::clamp(hz, 150.0f, 20000.0f);
     if (s.fresh) { s.doppler = dop; s.fresh = false; }
-    s.doppler += (dop - s.doppler) * follow(dt, kDopplerS);
-    s.heard += (g - s.heard) * follow(dt, g > s.heard ? kRiseS : kFallS);
-    s.send  += (send - s.send) * follow(dt, send > s.send ? kRiseS : kFallS);
+    s.doppler += (dop - s.doppler) * doppler_follow;
+    s.heard += (g - s.heard) * (g > s.heard ? rise : fall);
+    s.send  += (send - s.send) * (send > s.send ? rise : fall);
     if (g <= 0.0f && s.heard < 1.0e-5f) { s.heard = 0.0f; s.send = 0.0f; }
 
     using P = sound_dsp::SpatialVoice;
@@ -812,6 +814,8 @@ void AudioEngine::set_listener(glm::vec3 pos, glm::vec3 forward) {
         I.dt = std::clamp(std::chrono::duration<float>(now - I.last_tick).count(), 0.001f, 0.1f);
         I.last_tick = now;
         I.probes_left = kOccPerFrame;
+        I.rise = follow(I.dt, kRiseS); I.fall = follow(I.dt, kFallS);
+        I.occ_follow = follow(I.dt, kOccS); I.doppler_follow = follow(I.dt, kDopplerS);
         const float k = follow(I.dt, kSpaceS);
         sound_space::Space& c = I.space_now; const sound_space::Space& w = I.space_want;
         c.amount += (w.amount - c.amount) * k;   c.decay_s += (w.decay_s - c.decay_s) * k;
@@ -860,15 +864,7 @@ void AudioEngine::set_listener(glm::vec3 pos, glm::vec3 forward) {
             ++it;
         }
     }
-    // Reap drained one-shots.
-    for (auto it = impl_->oneshots.begin(); it != impl_->oneshots.end();) {
-        if (ma_sound_is_playing(&*it) == MA_FALSE) {
-            ma_sound_uninit(&*it);
-            it = impl_->oneshots.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    impl_->reap_oneshots();
 }
 
 void AudioEngine::load_clip(ClipID id, std::string_view path) {
@@ -887,11 +883,12 @@ void AudioEngine::load_clip(ClipID id, std::string_view path) {
     }
 }
 
-// Reap drained one-shots so the list stays bounded even if
-// set_listener() stops being called (paused loop, menu open).
-// Without this, every fired shot leaks an ma_sound between
-// listener updates.
-static void reap_oneshots(std::list<ma_sound>& oneshots) {
+// Also called from play while the listener is paused. Only a mixer callback
+// can finish a clip, so a burst of impacts needs just one scan per block.
+void AudioEngine::Impl::reap_oneshots() {
+    const uint64_t now = g_played.load(std::memory_order_relaxed);
+    if (reaped_at == now) return;
+    reaped_at = now;
     for (auto it = oneshots.begin(); it != oneshots.end();) {
         if (ma_sound_is_playing(&*it) == MA_FALSE) {
             ma_sound_uninit(&*it);
@@ -909,7 +906,7 @@ void AudioEngine::play_at(ClipID id, glm::vec3 pos,
     if (idx >= static_cast<size_t>(ClipID::Count)) return;
     const std::string& path = impl_->clip_paths[idx];
     if (path.empty()) return;
-    reap_oneshots(impl_->oneshots);
+    impl_->reap_oneshots();
     impl_->oneshots.emplace_back();
     ma_sound& s = impl_->oneshots.back();
     if (ma_sound_init_from_file(&impl_->engine, path.c_str(),
@@ -931,7 +928,7 @@ void AudioEngine::play_local(ClipID id,
     if (idx >= static_cast<size_t>(ClipID::Count)) return;
     const std::string& path = impl_->clip_paths[idx];
     if (path.empty()) return;
-    reap_oneshots(impl_->oneshots);
+    impl_->reap_oneshots();
     impl_->oneshots.emplace_back();
     ma_sound& s = impl_->oneshots.back();
     if (ma_sound_init_from_file(&impl_->engine, path.c_str(),
@@ -960,9 +957,9 @@ uint32_t AudioEngine::play_tracked(ClipID id, glm::vec3 pos, float volume,
     ma_sound* s = new ma_sound;
     // Through a node of its own as every placed sound (what is between, the direction: spatial_update
     // with own_law - the caller's loudness stays the caller's). Without a node: miniaudio's panning.
-    Impl::Spatial* sp = impl_->spatial_new(sound_space::Shape{});
+    Impl::Spatial* sp = impl_->spatial_new(sound_space::Shape{}, /*own_law=*/true);
     if (sp) {
-        sp->own_law = true; sp->at = pos; sp->at_level = volume;
+        sp->at = pos; sp->at_level = volume;
         if (!impl_->sound_into(*sp, path, s)) { impl_->spatial_free(sp); delete s; return 0; }
     } else if (ma_sound_init_from_file(&impl_->engine, path.c_str(), MA_SOUND_FLAG_DECODE,
                                        nullptr, nullptr, s) != MA_SUCCESS) {

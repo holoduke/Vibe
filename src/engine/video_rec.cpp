@@ -17,6 +17,7 @@
 
 #include "engine/video_rec.h"
 #include "engine/video_rec_logic.h"
+#include "engine/audio_queue.h"
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
