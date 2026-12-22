@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Road and paving debris
+
+The ground debris setting controls these visual meshes. The [GPU placement pass](../../shaders/tuft_place.comp) reuses the nearby debris candidates and the sorted road strips used to exclude rocks. The [strip builder](../../src/engine/vk_engine/nature/plant_gpu.cpp) stores signed road width and midpoint elevation in the two spare components. Negative means dirt and zero protects a deck or race circuit. The [placement rules](../../shaders/road_debris.glsl) measure distance in road width units, so a narrow lane and a divided stretch both collect fragments near their own outer edge. At junctions the innermost lane takes priority. Winding stretches use the same persistent cell seeds and a patch of noise can cover multiple candidates.
+
+The station and castle car park use their own slab heights and a higher density near the perimeter. The [mesh builders](../../src/engine/road_debris.h) make curled leaves, crushed cans, fractured gravel, creased paper and strips of tread. Each has three levels. The last two use species 56 and 57. Ground normals travel in the existing instance tint to the colour and contact shadow passes. Only grass reads the sports pitch flag, since packed normals also use the integer part of blue. The road scatter shrinks from 22 to 38 m. Trees and autumn increase the share of leaves. Snow, water, craters and the ground debris switch still apply.
+
+[Plant tests](../../tests/test_plant_lists.cpp) exercise the shared selection rules and validate mesh bounds, detail levels and materials. Use the existing `VIBE_TEST_DEBRIS=1` for a placement view.
+
 ## Lake Bruna
 
 The [survey loader](../../src/engine/volcano.cpp) shapes a basin around (−2560, 4860) after the old flows have cooled. The nominal axes are 560 by 440 m. Two spurs divide the shallow shelves into coves. The [shared footprint](../../shaders/bruna_lake.glsl) ends on dry land. Its elevation is 278.1 m above the water datum, or 299 m at the default setting. The actual waterline follows the terrain, including the fine relief. The map uses the same elevation to colour the lake. The Location menu leads to a clearing on the southern shore.

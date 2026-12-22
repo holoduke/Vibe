@@ -229,6 +229,8 @@ bool on_hard(uint PB, vec2 xz, float r) {
     return false;
 }
 
+#include "road_debris.glsl"
+
 // How much of a field this place is in (kinds that grow in fields only): 1 inside, 0 outside,
 // the edge frayed by the clustering noise.
 #include "flower_drift.glsl"
@@ -1132,6 +1134,7 @@ void main() {
     float mown = 0.0;                  // 1 = a mown lawn (a garden, a green: the near-field bake's alpha 222 - veg_stream.cpp home_grass_mown_)
     float nf_edge = 1.0;               // beyond the home tile: the near ground window's edge (dissolved, step 7)
     int woodland = -1;
+    bool road_piece = false, asphalt = false;
     float canopy = 0.0;
     int   dkind = -1;                  // the debris' kind (P_CAP.w 3): 0 twig .. 7 stones (scatter_debris_meshes.inl)
     float surf_y = -1e9;               // litter on a raised slab: the slab's top (P_FIELD(2))
@@ -1149,17 +1152,22 @@ void main() {
         //                slow noise) drop needles, cones and twigs; broadleaf trees twigs and, the
         //                more so in autumn (P_FADE2.w), leaves;
         //   open ground  a few pebbles, and in autumn a few blown leaves.
-        // Nothing on the cleared ground itself (asphalt, paving, floors) but litter.
+        // Cleared ground needs a confirmed road or a known paving surface.
         float r = h_sqrt(seed + f + 21.0);
         float autumn = clamp(P_FADE2.w, 0.0, 1.0);
-        float litter = 0.0;
+        float litter = 0.0, rim_weight = 0.0;
         for (int i = 0; i < 2; ++i) {
             // (rectangles x0 z0 x1 z1 on the paving, ragged inside by a metre; P_FIELD(2)[i] = the surface, 0 = the ground)
             vec4 F = P_FIELD(i);
             if (F.z <= F.x) continue;
             vec2 m = min(xz - F.xy, F.zw - xz);
             float w = smoothstep(0.0, 1.0, min(m.x, m.y) + 0.6 * crowd_noise(xz * 0.4));
-            if (w > litter) { litter = w; float sy = P_FIELD(2)[i]; surf_y = sy > 0.0 ? sy : -1e9; }
+            if (w > litter) {
+                litter = w;
+                rim_weight = 1.0-smoothstep(.35,3.8,min(m.x,m.y));
+                float sy = P_FIELD(2)[i];
+                surf_y = sy > 0.0 ? sy : -1e9;
+            }
         }
         // The service station's paving slabs (plant_gpu.cpp: P_COL2 their rectangle, P_COL1 = x
         // where the eastern one begins, its top, the western one's top, 1): drawn as meshes at
@@ -1229,8 +1237,27 @@ void main() {
                 else if (r < p_wr + p_dw + p_sh) strand = 9;
             }
         }
-        if (strand >= 0)                                        dkind = strand;
-        else if (litter > 0.0 && r < 0.09 * litter)            dkind = 5;
+        // A world-stable patch shared by neighbouring fragments, with
+        // independent draws for density and material in each candidate.
+        vec2 road = vec2(0.);
+        if (d2 < 38. && strand < 0 && !paved && litter <= 0. && !planted &&
+            kink < .30 && dot(gr,gr) < .085 && !circuit_bounds(xz))
+            road = road_at(PB,xz,h0,d2);
+        if (strand >= 0) dkind = strand;
+        else if (road.y != 0. || litter > 0.) {
+            float pocket = smoothstep(-.37,.48,crowd_noise(xz*.21+13.8) + .38*crowd_noise(xz*.71));
+            float roll = cl_hash01(cell_id,0x71000000u+candidate,kind_k);
+            float material = cl_hash01(cell_id,0x72000000u+candidate,kind_k);
+            if (road.y != 0.) {
+                dkind = road_pick(road.x,road.y<0.,clamp(trees,0.,1.),autumn,pocket,roll,material);
+                road_piece = true;
+                asphalt = road.y > 0.;
+            } else {
+                if (surf_y < -1e8 && kink>.25) return;
+                dkind = paving_pick(rim_weight,pocket,roll/max(litter,.001),material);
+            }
+            flat_under = true;
+        }
         else if (paved || kinked_ground)                        return;
         else if (clear < 0.5) { if (open3 > 0.5 && r < 0.45) dkind = 6; else return; }       // (a cut verge: grit spilt from the road)
         else if (near_clear < 0.5 && r < 0.55)                  dkind = 6;
@@ -1424,7 +1451,12 @@ void main() {
         if (cl_hash01(cell_id, 0x58000000u + candidate, kind_k) < cut) return;
     }
     vec3  pos = vec3(xz.x, h - 0.02, xz.y);
-    if (dkind == 5 && surf_y > -1e8) pos.y = surf_y + 0.005;      // (litter on the car park's slab, not under it)
+    if (dkind >= 0 && surf_y > -1e8) {
+        pos.y = surf_y;
+        Nn = vec3(0,1,0);
+    } else if (road_piece || dkind==5 || dkind==18) {
+        pos.y = carpet_ground(xz);
+    }
     float d3 = distance(pos, pc.cam.xyz);
     if (d3 >= range) return;
     if (far_ring && d3 <= P_FAR.y) return;
@@ -1494,6 +1526,10 @@ void main() {
         if (size<0.18) return;
     }
     else if (dkind == 10) size *= mix(0.38, 0.92, h_sqrt(f + 23.0));
+    if (road_piece) {
+        size *= 1.0-smoothstep(22.,38.,d3);
+        if (size<.12) return;
+    }
     if (dkind == 3) size *= 1.9;                                   // (the needle mats: larger, they carpet the floor)
     else if (dkind == 4) size *= 1.3;
     if (P_FADE.z > 0.0) {
@@ -1523,7 +1559,7 @@ void main() {
     float pixel_share = 1.0;
     // The tiny debris pixel budget scales surviving pieces up. Keep fallen
     // timber at its real scale and drop detail on its mesh instead.
-    float lim = woodland>=0 ? 0.0 : P_PIX.y;
+    float lim = woodland>=0 || road_piece || dkind==18 || dkind==5 ? 0.0 : P_PIX.y;
     if (far_ring) lim *= mix(1.0, P_FAR.w, smoothstep(P_FAR.z, 2.5 * P_FAR.z, d3));
     if (lim > 0.0) {
         float hpx = P_SHAPE.x * size / max(d3, 0.1) * P_PIX.x;
@@ -1547,7 +1583,7 @@ void main() {
     float yaw = clamp(P_OBJ2.w, 0.0, 1.0) * 6.283185 * h_sin(f + 1.0);
 
     // ---- 6. Culling ----
-    if (woodland>=0) yaw=6.283185*cl_hash01(cell_id,0x67000000u+candidate,kind_k);
+    if (dkind>=0) yaw=6.283185*cl_hash01(cell_id,0x67000000u+candidate,kind_k);
     vec3  c = pos + Nn * (0.5 * P_SHAPE.x * size);
     float r = 0.5 * length(vec3(P_SHAPE.y, P_SHAPE.x, P_SHAPE.y)) * size;      // (the game: a quarter of the box's diagonal; ours sways further)
     if (woodland>=0) {
@@ -1562,7 +1598,7 @@ void main() {
         if (omode >= 2 && foliage_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     }
 
-    if (dkind == 5 && sand_ground(xz) > 0.3) return;                  // (no litter out in the white sandstone country)
+    if ((dkind == 5 || dkind >= 18) && sand_ground(xz) > 0.3) return;                  // (no litter out in the white sandstone country)
     // The dissolve over the last stretch of the range (those that kept their size to the end).
     // (the game's placed grass has none: its fade byte is always 255, it shrinks away - step 2)
     float band  = (soft ? max(0.22, P_SHAPE.w) : P_SHAPE.w) * range;
@@ -1583,12 +1619,14 @@ void main() {
     }
     // Reject before incrementing instanceCount. Every reserved slot must be written.
     const bool dhard = dkind == 2 || dkind == 6 || dkind == 7;
-    if (dhard && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)
+    if (dhard && !road_piece && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)
     // ---- 7. The record ----
     uint lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
     if (P_CAP.w < 2.5 && d3 > 15.0 && d3 < 60.0)
         lod = uint(grass_mesh_level(d3, cl_hash01(cell_id, 0x7c000000u + candidate, kind_k)));
     uint meshId = uint(P_CAP.y + float(max(dkind,0)));
+    if (dkind>=18) meshId = uint(PL_SCRAP_FIRST + dkind-18);
+    if (dkind==1 || dkind==5 || dkind==6 || dkind>=18) lod = d3<8. ? 0u : d3<18. ? 1u : 2u;
     if (woodland>=0) {
         meshId = uint(PL_FLOOR_FIRST + woodland);
         float px = floor_radius(woodland)*size*P_PIX.x/max(d3,0.1);
@@ -1599,6 +1637,10 @@ void main() {
     if (slot >= uint(P_CAP.z)) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }        // the list is full
     if (pl_full(b, slot)) return;
     float c0 = h_sin(f + 5.0), c1 = h_sin(f + 6.0);
+    if (dkind>=0 && woodland<0 && dkind!=8 && dkind!=9 && dkind!=10) {
+        c0 = cl_hash01(cell_id,0x74000000u+candidate,kind_k);
+        c1 = cl_hash01(cell_id,0x75000000u+candidate,kind_k);
+    }
     float dry = dryness * h_sin(f + 7.0) * 0.9;
     vec3 col = mix(P_COL0.rgb, P_COL1.rgb, c0);
     col = mix(col, P_COL2.rgb, clamp(dry, 0.0, 1.0) * 0.8) * (0.85 + 0.3 * c1);
@@ -1656,15 +1698,29 @@ void main() {
         pos.y = min(pos.y, carpet_ground(xz) - 0.02) + min(rel_h, 0.0);
     }
     float lift  = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
+    // Preserve the settlement depth of natural debris with the shared 2 mm lift.
+    if (dkind>=0 && dkind<8 && !road_piece && surf_y < -1e8 && dkind!=5) pos.y += .010;
     if (dkind >= 0) {
         // the debris' colours (scatter.frag shades them by kind): bark, the season's leaves,
         // stone greys, dry needles, a cone, a can's paint, grit
         float autumn = clamp(P_FADE2.w, 0.0, 1.0);
         if (dkind == 0)      col = vec3(0.20, 0.14, 0.09) * (0.8 + 0.4 * c0);
-        else if (dkind == 1) col = mix(mix(vec3(0.20, 0.27, 0.06), vec3(0.24, 0.20, 0.07), 0.5 * c1), mix(vec3(0.55, 0.38, 0.07), vec3(0.42, 0.14, 0.04), c0), autumn * (0.5 + 0.5 * c1));
+        else if (dkind == 1) {
+            vec3 faded = mix(vec3(.139,.176,.034),vec3(.265,.127,.039),c1);
+            col = mix(faded,mix(vec3(.49,.29,.034),vec3(.35,.079,.023),c0),autumn);
+            col *= .66+.49*c0;
+        }
+        else if (dkind == 6 && road_piece) {
+            // Road grit is the local aggregate. A pale lane marking in the
+            // ground bake should never turn an entire spill white.
+            col = asphalt ? mix(vec3(.041,.039,.037),vec3(.126,.118,.106),c0)
+                          : mix(vec3(.087,.062,.041),vec3(.162,.132,.093),c0);
+        }
         else if (dkind == 3) col = vec3(0.30, 0.20, 0.11) * (0.8 + 0.3 * c0);
         else if (dkind == 4) col = vec3(0.27, 0.17, 0.09) * (0.85 + 0.3 * c0);
         else if (dkind == 5) col = c0 < 0.33 ? vec3(0.55, 0.06, 0.05) : (c0 < 0.66 ? vec3(0.08, 0.20, 0.50) : vec3(0.62, 0.62, 0.60));
+        else if (dkind == 18) col = mix(vec3(.44,.39,.30),vec3(.78,.76,.70),c0);
+        else if (dkind == 19) col = mix(vec3(.022,.021,.020),vec3(.084,.076,.068),c0);
         else if (dkind == 8) col = mix(vec3(0.057, 0.067, 0.016), vec3(0.155, 0.077, 0.020), c0) * (0.8 + 0.4 * c1);
         else if (dkind == 9) col = mix(vec3(0.78, 0.74, 0.66), vec3(0.80, 0.66, 0.60), c0) * (0.85 + 0.2 * c1);          // shells: chalk white, a pinkish one
         else if (woodland>=0) {
@@ -1700,6 +1756,6 @@ void main() {
     // that - the same number the ground under it is coloured by. Not the debris (its colour is plain).
     float gpack = dkind < 0 && P_CAP.w < 2.5 ? min(col.g, 0.98) * 0.99 + (line > 0.0 ? floor(clamp(line - 40.0, 1.0, 150.0) + 0.5) : 0.0) : col.g;      // (0: under any dryness - the line was not worked out there)
     I.rot_tint  = vec4(yaw + 6.2831853 * lift, min(col.r, 0.98) * 0.99 + (255.0 - fbyte), gpack, col.b);
-    if (dkind>=8) I.rot_tint.zw = strand_pack(col.gb, Nn);
+    if (dkind>=0) I.rot_tint.zw = strand_pack(col.gb, Nn);
     packed[cmd[b + 4u] + slot] = I;
 }
