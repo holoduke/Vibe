@@ -297,6 +297,10 @@ struct Net {
     int  vid(int r, int i) const { return off[size_t(r)] + i; }
     float len(int r) const { return s[size_t(r)].empty() ? 0.0f : s[size_t(r)].back(); }
     glm::vec2 pt(int r, int i) const { return xz((*roads)[size_t(r)].p[size_t(i)]); }
+    float separation(int r, int i, int j) const {
+        const float d = std::abs(s[size_t(r)][size_t(i)] - s[size_t(r)][size_t(j)]);
+        return ring[size_t(r)] ? std::min(d,len(r) + glm::distance(pt(r,0),pt(r,n(r)-1)) - d) : d;
+    }
     // the way the road runs at a point (along its points)
     glm::vec2 tangent(int r, int i) const {
         const int m = n(r);
@@ -399,6 +403,29 @@ struct Net {
 
 // How far from the centre line a sign's foot stands: beyond the paving's edge by its size.
 inline float lateral(Kind kind, float k) { return 5.5f * k + (is_board(kind) ? (k > 0.8f ? 2.7f : 1.9f) : 1.5f); }
+
+// Give the driver time to read one board before the next. Turn arrows at
+// separate entrances still belong at those entrances, however close they are.
+inline constexpr float kBoardGap = 120.f;
+inline bool distance_board(Kind k) { return k == Kind::Direction || k == Kind::Confirm; }
+
+// Confirmation boards are optional. A nearby turn or advance board may
+// already give some of their destinations in another order or at a slightly
+// different distance. Keep only the rows that tell the driver something new.
+inline void trim_confirmation(const Net& net, const std::vector<Sign>& placed, Sign& board, int at) {
+    for (const auto& other : placed) {
+        if (other.road != board.road || other.dir != board.dir) continue;
+        if (!distance_board(other.kind) && other.kind != Kind::Turn) continue;
+        const float reach = other.kind == Kind::Confirm ? 300.f : 250.f;
+        if (net.separation(board.road,at,other.at) > reach) continue;
+        std::erase_if(board.rows, [&](const Row& row) {
+            return std::any_of(other.rows.begin(),other.rows.end(),[&](const Row& seen) {
+                return row.text == seen.text;
+            });
+        });
+        if (board.rows.empty()) break;
+    }
+}
 
 // All of a level's signs. `log`: a line a sign that was left out or moved, and the totals.
 inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* log = nullptr) {
@@ -622,7 +649,7 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
                         cands.back().toward = int(std::max(0.0f, N.ahead(r, at, first_i, dir) - (major ? 110.0f : 45.0f)) / 10.0f);
                     }
                     if (!probe.rows.empty()) {
-                        const int at2 = N.step(r, at, -dir, major ? 90.0f : 40.0f);
+                        const int at2 = N.step(r, at, -dir, kBoardGap);
                         if (at2 >= 0) { Sign& s2 = add(Kind::Direction, r, at2, dir, 2); fill(s2, at2, 1); cands.back().redo = [fill](Sign& s, int where) { fill(s, where, 1); }; }
                     }
                 }
@@ -864,8 +891,7 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
 
     // ---- every candidate's place: clear, and not on top of another sign
     std::stable_sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.pri < b.pri; });
-    struct Placed { int r, dir, verge; float s; Kind kind; std::string what; };      // dir: the traffic it speaks to; verge: the traffic whose right-hand verge it stands on
-    std::vector<Placed> placed;
+    auto label = [](const Sign& s) { return s.rows.empty() ? s.plate + std::to_string(s.value) : s.rows.front().text; };
     int moved = 0, dropped = 0, said = 0, again = 0;
     for (Cand& c : cands) {
         Sign& sg = c.sg;
@@ -877,7 +903,11 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
         // board then nearer its turn too, as long as it is still a board in advance of it.
         const bool finger = sg.kind == Kind::Turn;
         const float gap = finger ? 20.0f : std::max(18.0f, R.spacing * std::min(roads[size_t(r)].k, 1.0f));
-        const std::string what = sg.rows.empty() ? sg.plate + std::to_string(sg.value) : sg.rows[0].text;
+        const std::string what = label(sg);
+        if (sg.kind == Kind::Confirm) {
+            trim_confirmation(N,out,sg,sg.at);
+            if (sg.rows.empty()) { ++said; continue; }
+        }
         struct Try { int at, side; };
         std::vector<Try> tries{ { sg.at, 1 } };
         if (finger) for (float f : { 6.0f, 12.0f, 18.0f }) tries.push_back({ N.step(r, sg.at, sg.dir, f), 1 });
@@ -902,15 +932,16 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
         for (const Try& t : tries) {
             if (t.at < 0) continue;
             at = t.at; side = t.side;
-            const float s = N.s[size_t(r)][size_t(at)];
             bool free_here = c.fixed_place || (!(in.on_span && in.on_span(r, at)) && !in_zone(r, at, false, (finger && c.turn_i >= 0 && side > 0) ? N.s[size_t(r)][size_t(c.turn_i)] : -1e9f));
             free_here = free_here && foot_clear(foot_of(sg.kind, r, at, sg.dir, side), r);
-            for (const Placed& p : placed) {
-                if (p.r != r) continue;
-                float d = std::abs(p.s - s);
-                if (N.ring[size_t(r)]) d = std::min(d, N.len(r) - d);
-                if (p.dir == sg.dir && p.kind == sg.kind && p.what == what && d < (sg.kind == Kind::Speed ? 700.0f : 300.0f)) dup = true;       // (the same sign again so soon)
-                if (p.verge != sg.dir * side) continue;                             // (across the road from it)
+            for (const Sign& p : out) {
+                if (p.road != r) continue;
+                const float d = N.separation(r,at,p.at);
+                if (p.dir == sg.dir && distance_board(sg.kind) && distance_board(p.kind) && d < kBoardGap)
+                    free_here = false;
+                if (p.dir == sg.dir && p.kind == sg.kind && sg.kind != Kind::Confirm &&
+                    d < (sg.kind == Kind::Speed ? 700.f : 300.f) && label(p) == what) dup = true;
+                if (p.dir * p.side != sg.dir * side) continue;                      // (across the road from it)
                 // (the same traffic's: the spacing; back to back with the other traffic's: only room to stand)
                 if (d < (p.dir != sg.dir ? 8.0f : p.kind == Kind::Turn ? 20.0f : gap)) free_here = false;
             }
@@ -918,7 +949,10 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
             if (!free_here) continue;
             // Width and post spacing depend on the distances from this
             // candidate. Retry on the verge before reserving a bad site.
-            if (at != sg.at && c.redo) c.redo(sg, at);
+            if (at != sg.at && c.redo) {
+                c.redo(sg, at);
+                if (sg.kind == Kind::Confirm) trim_confirmation(N,out,sg,at);
+            }
             if (is_board(sg.kind) && sg.rows.empty()) continue;
             const glm::vec2 f = foot_of(sg.kind, r, at, sg.dir, side);
             sg.foot = glm::vec3(f.x, roads[size_t(r)].p[size_t(at)].y, f.y);
@@ -928,24 +962,25 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
             ok = true;
             break;
         }
-        if (!ok && !dup && sg.kind == Kind::Confirm) {
-            // COMBINED: a board of distances with no place of its own is not missed where the next direction board
-            // for the same traffic, within 450 m, gives the same places straight on.
-            bool by_next = false;
-            for (const Sign& o : out) {
-                if (o.kind != Kind::Direction || o.road != r || o.dir != sg.dir || sg.rows.empty()) continue;
-                const float ah = N.ahead(r, sg.at, o.at, sg.dir);
-                if (ah < 0.0f || ah > 450.0f) continue;
-                for (const Row& w : o.rows) by_next = by_next || (w.arrow == 1 && w.text == sg.rows[0].text);
-            }
-            if (by_next) { ++said; say(std::string("combined: confirm '") + what + "' on " + roads[size_t(r)].name + " at " + std::to_string(int(N.s[size_t(r)][size_t(sg.at)])) + " m is said by the direction board ahead"); continue; }
-        }
         if (!ok && dup) { ++again; continue; }
         if (!ok) { ++dropped; say(std::string("left out: ") + kind_name(sg.kind) + " '" + what + "' on " + roads[size_t(r)].name + " at " + std::to_string(int(N.s[size_t(r)][size_t(sg.at)])) + " m"); continue; }
         if (at != sg.at) ++moved;
         sg.at = at;
-        placed.push_back({ r, sg.dir, sg.dir * side, N.s[size_t(r)][size_t(at)], sg.kind, what });
         out.push_back(sg);
+    }
+    // At closely spaced exits, keep each arrow at its own junction. Use
+    // compact name-and-arrow panels so the driver sees only one set of
+    // distances at a time. A narrower panel can change the support layout.
+    for (Sign& turn : out) if (turn.kind == Kind::Turn) {
+        for (const Sign& other : out) {
+            if (&other == &turn || other.road != turn.road || other.dir != turn.dir) continue;
+            if (!distance_board(other.kind) && other.kind != Kind::Turn) continue;
+            if (N.separation(turn.road,turn.at,other.at) >= kBoardGap) continue;
+            Sign compact = turn;
+            for (Row& row : compact.rows) row.dist.clear();
+            if (!in.supports_sign || in.supports_sign(compact)) turn = std::move(compact);
+            break;
+        }
     }
     // ---- the fixed ones (beside a model's paving: no line to go by)
     for (const FixedRule& f : R.fixed) {
@@ -956,7 +991,7 @@ inline std::vector<Sign> generate(const Rules& R, const Input& in, std::string* 
         if (is_board(f.kind)) lines(f.text, sg.rows); else sg.plate = f.text;
         out.push_back(std::move(sg));
     }
-    say(std::to_string(out.size()) + " signs (" + std::to_string(moved) + " moved back to a clear place, " + std::to_string(dropped) + " left out for want of a legal place, " + std::to_string(said) + " said by the next board instead, " + std::to_string(again) + " not repeated so soon), " +
+    say(std::to_string(out.size()) + " signs (" + std::to_string(moved) + " moved to a clear place, " + std::to_string(dropped) + " left out for want of a legal place, " + std::to_string(said) + " covered by nearby boards, " + std::to_string(again) + " not repeated so soon), " +
         std::to_string(N.joins.size()) + " joins, " + std::to_string(dests.size()) + " destinations");
     return out;
 }

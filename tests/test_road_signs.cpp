@@ -119,6 +119,7 @@ TEST_CASE("signs: the roads are one graph - a side road joins, a ring is gone ro
     const std::vector<float> dr = G.to(G.vid(0, 105));
     REQUIRE(std::abs(dr[size_t(G.vid(0, 30))] - 450.0f) < 6.0f);
     REQUIRE(G.step(0, 118, 1, 25.0f) == 1);
+    CHECK(std::abs(G.separation(0,118,1)-30.f)<.1f);
     // a ramp that leaves the main road at x = 1000 and ends on a second road: driven only its own way
     std::vector<Road> rs;
     rs.push_back(line("main", { 0.0f, 0.0f }, { 2000.0f, 0.0f }));
@@ -201,6 +202,72 @@ TEST_CASE("signs: at a mouth, on entering a road, at its end", "[signs]") {
     // `ahead`: low-flying aircraft 600 m before the airfield, both ways
     REQUIRE(of(S, Kind::Aircraft).size() == 2);
     for (const Sign* s : of(S, Kind::Aircraft)) REQUIRE(std::abs(std::abs(s->foot.x - 3000.0f) - 600.0f) < 60.0f);
+}
+
+TEST_CASE("signs: an advance board covers a distance reminder 80 m before it", "[signs]") {
+    auto in=country();
+    Rules rules;
+    REQUIRE(parse(kRules,rules));
+    rules.dests.at(1).advance=700.f; // Airfield approach at 2300, reminder after the mine at 2220
+    const auto signs=generate(rules,in);
+    const auto east=of(signs,Kind::Direction,0,1);
+    REQUIRE(std::any_of(east.begin(),east.end(),[](const Sign* s) {
+        return std::abs(s->foot.x-2300.f)<15.f && row(*s,"Airfield") && row(*s,"Airfield")->arrow==3;
+    }));
+    for (const auto* s : of(signs,Kind::Confirm,0,1)) CHECK_FALSE(row(*s,"Airfield"));
+    CHECK_FALSE(of(signs,Kind::Turn,0,1).empty());
+}
+
+TEST_CASE("signs: keep new destinations and compare distance rows along the driver's own road", "[signs]") {
+    auto in=country();
+    Net net;
+    net.build(in.roads);
+    Sign advance;
+    advance.kind=Kind::Direction;
+    advance.road=0;
+    advance.at=140;
+    advance.rows={{1,"Beach","1.2 km"},{3,"Port","550 m"}};
+    Sign reminder;
+    reminder.kind=Kind::Confirm;
+    reminder.road=0;
+    reminder.rows={{0,"Port","600 m"},{0,"Hospital","850 m"},{0,"Beach","1.3 km"}};
+    auto candidate=reminder;
+    trim_confirmation(net,{advance},candidate,134);
+    REQUIRE(candidate.rows.size()==1);
+    CHECK(candidate.rows.front().text=="Hospital");
+    candidate=reminder;
+    trim_confirmation(net,{advance},candidate,175);
+    CHECK(candidate.rows.size()==3);
+    candidate.dir=-1;
+    trim_confirmation(net,{advance},candidate,134);
+    CHECK(candidate.rows.size()==3);
+    candidate.dir=1;
+    advance.road=1;
+    advance.at=12;
+    trim_confirmation(net,{advance},candidate,12);
+    CHECK(candidate.rows.size()==3);
+}
+
+TEST_CASE("signs: a short approach keeps the turn arrow without a second distance", "[signs]") {
+    auto in=country();
+    in.roads[0].k=.7f;
+    Rules rules;
+    REQUIRE(parse("dest mine place mine \"Mine\"\n",rules));
+    const auto signs=generate(rules,in);
+    for (int dir : {1,-1}) {
+        const auto boards=of(signs,Kind::Direction,0,dir);
+        const auto turns=of(signs,Kind::Turn,0,dir);
+        REQUIRE(boards.size()==1);
+        REQUIRE(turns.size()==1);
+        REQUIRE(glm::distance(boards.front()->foot,turns.front()->foot)<120.f);
+        const auto* advance=row(*boards.front(),"Mine");
+        const auto* turn=row(*turns.front(),"Mine");
+        REQUIRE(advance);
+        REQUIRE(turn);
+        CHECK_FALSE(advance->dist.empty());
+        CHECK(turn->arrow==advance->arrow);
+        CHECK(turn->dist.empty());
+    }
 }
 
 TEST_CASE("signs: never in a junction, on a bridge, on another road's paving or in a bus bay; never on top of each other", "[signs]") {
@@ -451,6 +518,12 @@ dest b at 2000 -507 "Second"
 dest c at 2000 -607 "Third"
 dest a at 2000 -407 "First")",R));
     const auto signs = generate(R,country());
+    for (int dir : {1,-1}) {
+        const auto boards=of(signs,Kind::Direction,0,dir);
+        REQUIRE(boards.size()==2);
+        CHECK(glm::distance(boards[0]->foot,boards[1]->foot)>=120.f);
+        CHECK((row(*boards[0],"Last") || row(*boards[1],"Last")));
+    }
     const auto turns = of(signs,Kind::Turn,0);
     REQUIRE(turns.size() == 2);
     for (const auto* p : turns) {

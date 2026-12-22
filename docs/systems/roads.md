@@ -24,6 +24,19 @@ At setup, [signal_plan.h](../../src/engine/signal_plan.h) checks each base and s
 
 The `signals` tests check all 29 sites before automatic correction and reproduce the old west post blocking the exit lane.
 
+### Distance boards
+
+The [sign planner](../../src/engine/road_signs.h) leaves at least 120 m
+between advance and confirmation boards for the same traffic. It measures
+along the road, including the closing segment of a loop. A tight bend or
+a nearby parallel road therefore does not hide a useful sign.
+
+Confirmation boards drop destinations already covered within 250 m by an
+advance board or turn sign, or within 300 m by another confirmation board.
+The planner compares names across all rows and skips empty boards.
+At closely spaced exits it keeps the name and arrow at each turn and
+checks the supports again before using the smaller panel.
+
 ### Road sign supports
 
 The centre of a direction board can be on the verge while one of its posts

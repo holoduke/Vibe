@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Distance boards](systems/roads.md#distance-boards) space out route information for each direction of travel and keep turn arrows at closely spaced exits.
+
 - 2026-12-22. [Road sign supports](systems/roads.md#road-sign-supports) keep both posts of a wide board clear of the pavement, including slip lanes and Bruna Pass.
 
 - 2026-12-22. [Signal placement](systems/roads.md#signal-placement) checks traffic lights and pedestrian posts against the road surface and slip lanes before adding their models and collision boxes.
