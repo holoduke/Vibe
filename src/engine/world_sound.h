@@ -92,6 +92,11 @@ public:
     // (2026-12-12) whether an engine of this kind can sound live now: one is made and has run in (or none ever will be -
     // not built in, switched off, its script failed). The driven car's start waits for it, or the starter is missed.
     bool     live_ready(int set) const;
+    // Electric drives share the spatial engine path and engine_stop, with an
+    // audio-thread synth instead of a combustion simulator or sample set.
+    uint32_t electric_start(bool trail, sound_space::Shape shape);
+    AudioEngine::Heard electric_update(uint32_t id, glm::vec3 pos, glm::vec3 vel, float rpm, float load,
+                                       bool reverse, float level, float ridden_hz);
     uint32_t engine_start(int set, sound_space::Shape shape = {}, std::string name = {});
     // live: this engine asks to be simulated. The one the listener rides (ridden_hz > 0) always
     // is; of the others as many as max_live_ leaves (each costs about half a core) - who asks is

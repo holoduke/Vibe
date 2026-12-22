@@ -47,6 +47,9 @@ inline constexpr Layout fleet[]={
 };
 inline constexpr Layout layout(std::string_view name) {
     name.remove_prefix(name.find_last_of("/\\")+1);
+    // Dedicated tower vehicles have their own load paths, outside the traffic roster.
+    if (name=="bries") return {"bries",.125f,.85f,.86f,.66f,.15f};
+    if (name=="storm") return {"storm",.135f,.83f,.89f,.69f,.18f};
     for (auto v:fleet) if (v.model==name) return v;
     return {"",.29f,.74f,.79f,.64f,.13f};
 }
@@ -72,6 +75,8 @@ inline constexpr Frame frame(const Layout& body) {
     if (id=="bus") return {.95f,1.11f,1.23f,.69f,.82f,.12f,true};
     if (id=="jeep" || id=="pickup" || id=="suv")
         return {1.f,1.34f,.80f,.91f,1.13f,.24f,true};
+    if (id=="bries") return {.96f,1.31f,.90f,.83f,1.04f,.20f,true};
+    if (id=="storm") return {1.15f,1.43f,.94f,.87f,1.19f,.20f,true};
     if (id=="van" || id=="ambulance") return {.91f,1.23f,.76f,.76f,1.f,.19f,true};
     if (id=="roller" || id=="tug") return {1.26f,1.63f,.73f,.48f,1.47f,.15f,true};
     if (id=="truck" || id=="tipper" || id=="towtruck" || id=="refueller" || id=="crashtender")

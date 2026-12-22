@@ -80,6 +80,7 @@
 #include "engine/tyre_brush.h"
 #include "engine/tyre_mark.h"
 #include "engine/northbank_cars.h"
+#include "engine/coastal_vans.h"
 #include "engine/northbank_surface.h"
 #include "engine/volcano.h"
 #include "engine/bruna_parking.h"
@@ -221,6 +222,13 @@ const JMat kJMats[] = {
 };
 // The sports car's (assets/sportscar).
 const JMat kSMats[] = {
+    { "s_ivory",      -6, { .86f,.77f,.60f }, 1.f, {}, false },
+    { "s_fjord",     -13, { .008f,.060f,.061f }, 1.f, {}, false },
+    { "s_saffron",    -6, { 1.f,.50f,.044f }, 1.f, {}, false },
+    { "s_vermilion",  -6, { .69f,.04f,.012f }, 1.f, {}, false },
+    { "s_bronze",     -2, { .48f,.23f,.088f }, 1.f, {}, false },
+    { "s_canyon",    -13, { .42f,.058f,.01f }, 1.f, {}, false },
+    { "s_umber",      -6, { .19f,.032f,.012f }, 1.f, {}, false },
     { "s_ice",         -6, { .91f,.95f,1.f }, 1.f, {}, false },
     { "s_ember",       -6, { 1.f,.115f,.008f }, 1.f, {}, false },
     { "s_lime",        -6, { .71f,.98f,.012f }, 1.f, {}, false },
@@ -545,6 +553,13 @@ template<class Car> static bool has_driven_pose(const Car* car) {
     return car && car->driving && (car->spawned || (showcase::active == showcase::Drive && car->posed));
 }
 
+static void prefetch_vehicle_body(const std::string& base) {
+    const auto path = base+"/body.mesh";
+    g_car_reads[path] = startup::preparation->submit(0,32,[path] {
+        return game::load_mesh_groups(path.c_str());
+    });
+}
+
 // Decode the always-present fleet while Vulkan and terrain initialize.
 // Optional vehicles remain demand-loaded. Only the main thread touches
 // the vehicle registry, physics bodies, shared GPU parts and upload queue.
@@ -554,10 +569,7 @@ void VulkanEngine::prepare_vehicle_meshes() {
     for (const char* dir : {"jeep","sportscar","saloon","pickup","hatchback","estate","suv","van",
                             "roadster","truck","ambulance","tipper","muscle","bus","towtruck","police","roller",
                             "strada","faro","quill","mesa","luma"}) {
-        const auto path = std::string("assets/")+dir+"/body.mesh";
-        g_car_reads[path] = startup::preparation->submit(0,32,[path] {
-            return game::load_mesh_groups(path.c_str());
-        });
+        prefetch_vehicle_body(std::string("assets/")+dir);
     }
 }
 
@@ -676,6 +688,12 @@ bool VulkanEngine::stream_vehicle_parts(startup::FrameBudget& budget) {
 
 void VulkanEngine::init_jeep() {
     g_mesh_file_cache_on = true;
+    // The map is known now. Decode the two unique bodies while the regular
+    // cars are loading. They are registered last to keep existing slot IDs.
+    const bool tower_vans = places::home().find("tower") && !animlab_active();
+    if (tower_vans && startup::preparation && !std::getenv("VIBE_NO_BOOT_PREFETCH")) {
+        for (const auto& model : coastal_vans::cars) prefetch_vehicle_body(model.dir);
+    }
     if (JeepState* c = jeep_load("assets/jeep", "jeep.json")) {
         c->tune.com_height = 0.54f; c->tune.front_weight = 0.52f;
         c->tune.grip = 0.90f; c->tune.drag = 0.75f;                 // (all-terrain tyres, a brick in the wind)
@@ -1207,6 +1225,16 @@ void VulkanEngine::init_jeep() {
             park(add("assets/pickup", {.58f, .47f, .29f}, pickup, -1.f, -15), bays[2]);
         }
     }
+    // Append the two tower cars after the summit bays so the other starting
+    // slots keep their save and network IDs. They have no traffic kind.
+    if (tower_vans) {
+        const auto tower = places::home().origin("tower");
+        for (const auto& model : coastal_vans::cars) {
+            auto* car = add(model.dir, model.paint, [&](auto& t){ coastal_vans::tune(t, model.trail); },
+                            -1.f, car_paint::metallic);
+            if (car) g_spot_cars.emplace_back(car, coastal_vans::parking(tower,model));
+        }
+    }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();
     g_mesh_file_cache_on = false; g_mesh_file_cache.clear(); g_body_cut_cache.clear();
@@ -1242,7 +1270,7 @@ void VulkanEngine::init_jeep() {
             PhysicsWorld::VehicleDesc& t = c->tune;
             const float R = c->wheel_radius;
             const std::string leaf = c->dir.substr(c->dir.find_last_of("/\\") + 1);
-            const bool off = leaf == "jeep" || leaf == "pickup" || leaf == "suv" || leaf == "mesa" || leaf == "truck";
+            const bool off = leaf == "jeep" || leaf == "pickup" || leaf == "suv" || leaf == "mesa" || leaf == "truck" || leaf == "storm";
             t.bump_stop = 1.0f; t.load_sensitivity = 0.10f; t.air_control = 0.3f;
             if (off) {
                 t.long_travel = true;
@@ -2389,7 +2417,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         for (size_t i = 0; i < jeep_all_.size(); ++i) {
             glm::vec3 p(office_pos_.x + 15.0f - 9.0f * float(i), 0.0f, office_pos_.z + 25.0f);
             float yaw = 1.5708f;
-            if (!parking_bays_.empty()) {
+            const auto spot = std::find_if(g_spot_cars.begin(),g_spot_cars.end(),
+                [&](const auto& item) { return item.first == jeep_all_[i]; });
+            if (spot == g_spot_cars.end() && !parking_bays_.empty()) {
                 // (spread over the bays, the same every run. Each car its own bay: with 42
                 //  bays a step of 7 came round after six cars, and the seventh and eighth
                 //  stood inside the first and second - so a taken bay is passed over)
@@ -2426,9 +2456,11 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                     p = glm::vec3(q.x, 0.0f, q.y); yaw = std::atan2(-along.x, -along.y);
                 }
             }
-            // THE AIRFIELD'S VEHICLES (2026-12-05, init_jeep): where make_vehicles.py stood them (x, z, yaw)
-            for (const auto& sc : g_spot_cars)
-                if (sc.first == static_cast<const void*>(jeep_all_[i])) { p = glm::vec3(sc.second.x, 0.0f, sc.second.y); yaw = sc.second.z; }
+            // Map-specific vehicles have a fixed starting bay (x, z, yaw).
+            if (spot != g_spot_cars.end()) {
+                p = {spot->second.x,0.f,spot->second.y};
+                yaw = spot->second.z;
+            }
             if (const char* at = std::getenv("VIBE_TEST_JEEP_AT"); at && jeep_all_[i] == jeep_)      // "<x>,<z>[,<yaw>]": somewhere else (tests)
             {
                 float s = 0.0f; glm::vec3 tp; glm::vec2 td;
@@ -3106,7 +3138,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         int down = 0;
         for (int w = 0; w < 4; ++w) down += J.st.wheel_contact[w] ? 1 : 0;
         static const bool kTestTurbo = std::getenv("VIBE_TEST_JEEP_TURBO") != nullptr;      // (tests: held all the time)
-        const bool want_boost = (in.sprint || kTestTurbo) && !northbank::is_formula(J.dir) &&
+        const bool want_boost = (in.sprint || kTestTurbo) && !J.tune.electric && !northbank::is_formula(J.dir) &&
                                 throttle > 0.05f && epow>0.f && !J.turbo_dry && J.turbo > 0.0f;
         J.boosting = want_boost;
         if (want_boost) {
@@ -3264,6 +3296,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             physics_->vehicle_angular_impulse(glm::normalize(R[0]) * (-throttle * k) + glm::normalize(R[1]) * (-steer_in * 0.8f * k));
         }
     }
+    // The EVs reverse the same fixed reduction. Taper reverse torque before 30 km/h.
+    if (J.tune.electric && forward < 0.f)
+        forward *= std::clamp((8.3f + v_fwd) / 2.f, 0.f, 1.f);
     if (epow <= 0.0f) J.burnout = false;
     physics_->vehicle_burnout(J.burnout);
     if (J.burnout) {
@@ -4201,7 +4236,7 @@ void VulkanEngine::car_audio_tick(float dt) {
         if (jeep_ && jeep_->driving && X.own_car != jeep_) { X.own_car = jeep_; X.own_eng = car_voice::OwnEngine(); }
         if (X.own_car && std::find(jeep_all_.begin(), jeep_all_.end(), X.own_car) == jeep_all_.end()) X.own_car = nullptr;
         X.own_ctl_on = false;
-        if (X.own_car && home && !off) {
+        if (X.own_car && !X.own_car->tune.electric && home && !off) {
             JeepState& O = *X.own_car;
             const bool at_wheel = O.driving && &O == jeep_;
             const std::string kind = O.dir.substr(O.dir.find_last_of("/\\") + 1);
@@ -4253,7 +4288,7 @@ void VulkanEngine::car_audio_tick(float dt) {
     // within 40 m of the player are warmed (one a kind; warmed, an engine's thread rests).
     if (home && !off)
         for (int pass = 0; pass < 2; ++pass) for (JeepState* c : jeep_all_) {       // (the driven car's first: its script is compiled before the others')
-            if (!c->posed || c->driving != (pass == 0) || (!c->driving && glm::distance(glm::vec3(c->st.body[3]), eye) > 40.0f)) continue;
+            if (c->tune.electric || !c->posed || c->driving != (pass == 0) || (!c->driving && glm::distance(glm::vec3(c->st.body[3]), eye) > 40.0f)) continue;
             if (c->snd_set == -2) c->snd_set = world_sound_->engine_set_load(northbank::sound_set(c->dir));
             if (c->snd_set >= 0) world_sound_->engine_prewarm(c->snd_set);
         }
@@ -4290,19 +4325,21 @@ void VulkanEngine::car_audio_tick(float dt) {
     int live_left = 3;
     for (const Cand& c : cand) {
         JeepState& J = *c.J;
-        if (J.snd_set == -2) {
-            J.snd_set = world_sound_->engine_set_load(northbank::sound_set(J.dir));
+        const bool electric = J.tune.electric;
+        if (!electric) {
+            if (J.snd_set == -2) J.snd_set = world_sound_->engine_set_load(northbank::sound_set(J.dir));
+            if (J.snd_set < 0) continue;
         }
-        if (J.snd_set < 0) continue;
         auto it = car_voices_.find(&J);
         if (it == car_voices_.end()) {
-            const uint32_t h = world_sound_->engine_start(J.snd_set, kCarShape);
+            const uint32_t h = electric ? world_sound_->electric_start(J.dir == "assets/storm", kCarShape)
+                                        : world_sound_->engine_start(J.snd_set, kCarShape);
             if (!h) continue;
             it = car_voices_.emplace(&J, h).first;
-            J.snd_has_last = false; J.snd_rpm = 900.0f; J.snd_load = 0.0f; J.snd_vol = 0.0f; J.snd_far = false;
+            J.snd_has_last = false; J.snd_rpm = electric ? 0.f : 900.0f; J.snd_load = 0.0f; J.snd_vol = 0.0f; J.snd_far = false;
         }
         const bool opponent=J.net_owner==cage_car::RaceField::local_owner && !J.driving;
-        const bool has_drive=opponent && J.st.clutch>=0 && J.st.rpm>0;
+        const bool has_drive=(electric && J.driving) || (opponent && J.st.clutch>=0 && J.st.rpm>0);
         const bool rear_motor = J.tune.rear_engine;
         const float bay_z = rear_motor ? J.wheel_pos[2].z-.3f : J.wheel_pos[0].z;
         const glm::vec3 pos = glm::vec3(J.st.body * glm::vec4(0, .7f, bay_z, 1));
@@ -4325,8 +4362,8 @@ void VulkanEngine::car_audio_tick(float dt) {
             rpm_t = cars_x_->own_ctl.rpm;
             load_t = cars_x_->own_ctl.throttle;
         } else if (has_drive) {
-            // Race opponents have their own crank and gearbox. Wheelspin,
-            // clutch slip and shifts can all decouple RPM from road speed.
+            // The local electric motor and race opponents have real shaft
+            // speeds. Wheelspin can decouple RPM from road speed.
             rpm_t=J.st.rpm;
             load_t=std::clamp(std::abs(J.throttle_in),0.f,1.f);
             if (J.st.shifting) load_t*=std::clamp(J.st.clutch,0.f,1.f);
@@ -4384,14 +4421,17 @@ void VulkanEngine::car_audio_tick(float dt) {
         // every fourth frame made its fading a staircase.
         if (own) J.snd_far = false; else if (J.snd_vol < 0.006f) J.snd_far = true; else if (J.snd_vol > 0.010f) J.snd_far = false;
         bool live = own;
-        if (!own && c.wanted && live_left > 0) {
+        if (!electric && !own && c.wanted && live_left > 0) {
             const WorldSound::Sound* ws = world_sound_->find(it->second);
             if (c.d < (ws && ws->live ? 200.0f : 150.0f)) { live = true; --live_left; }
         }
         CPU_SCOPE("+ca-voice");
         // (2026-12-08: a one-time 160 ms "+ca-voice" in a release smoke test - its parts are named, so the next one says where)
         AudioEngine::Heard heard;
-        { CPU_SCOPE("+ca-engine"); heard = world_sound_->engine_update(it->second, pos, J.snd_vel, J.snd_rpm, J.snd_load, level, ridden_hz, J.snd_far, live, voiced ? &cars_x_->own_ctl : nullptr, tail, intake, 1-health, leak); }       // (simulated as it sounds: live_engine.h)
+        if (electric) {
+            const bool reverse = has_drive ? J.st.gear < 0 : glm::dot(J.snd_vel,glm::vec3(J.st.body[2])) > .3f;
+            heard = world_sound_->electric_update(it->second,pos,J.snd_vel,J.snd_rpm,J.snd_load,reverse,level,ridden_hz);
+        } else { CPU_SCOPE("+ca-engine"); heard = world_sound_->engine_update(it->second, pos, J.snd_vel, J.snd_rpm, J.snd_load, level, ridden_hz, J.snd_far, live, voiced ? &cars_x_->own_ctl : nullptr, tail, intake, 1-health, leak); }       // (simulated as it sounds: live_engine.h)
         J.snd_vol = heard.gain;       // (the loudness its voice has now: followed by the spatialiser, never jumps)
         // ITS TYRES (2026-11-30): a passing car was engine only - at speed it is mostly tyres. A second
         // source at the car (tyre_synth.h make_roll, a loop): silent under 5 m/s, then with the speed

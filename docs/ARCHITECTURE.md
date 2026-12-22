@@ -55,6 +55,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Tree shadow transitions](systems/forest-micromaps.md#tree-shadow-transitions) covers distance fades for sunlight, leaf tint and canopy shade.
 - 2026-12-22. [Incident recovery](systems/traffic-and-navigation.md#incident-recovery) covers stalled vehicles, abandoned wrecks, ambulance handoffs and unreachable casualties.
 - 2026-12-21. [The hospital lawn](systems/places.md#the-hospital-lawn) covers planted grass between the hospital car park and the tower plaza.
+- 2026-12-21. [Bries and Storm](systems/vehicles.md#bries-and-storm) covers the two player-only electric vans, their tower parking bays, model export, drive and motor audio.
 - 2026-12-21. [Finding the cars](systems/vehicles.md#finding-the-cars) covers the Northbank garage view, the dirt circuit and the road models listed under Location.
 - 2026-12-21. [Overlapping sun shadows](systems/rendering.md#overlapping-sun-shadows) explains the bright outline inside building shadows and the West Court check.
 - 2026-12-21. [Jump landings](systems/animation.md#jump-landings) covers how running jumps over uneven ground stay upright and when a real drop triggers a brace.

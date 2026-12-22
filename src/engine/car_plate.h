@@ -55,6 +55,8 @@ constexpr Pair mounts(std::string_view path) {
         return {{.552f,-2.325f,.483f,.103f}, {.79f,2.396f}};
     }
     if (name == "pickup")    return {{.443f,-2.560f}, {.568f,2.814f}};
+    if (name == "bries") return {{.553f,-2.428f,.442f,.100f}, {.624f,2.248f,.442f,.100f}};
+    if (name == "storm") return {{.374f,-2.584f,.442f,.100f}, {.928f,2.370f,.442f,.100f}};
     if (name == "van" || name == "ambulance") {
         if (path.ends_with("armoured/van")) return {{.49f,-2.777f}, {.655f,2.670f,.49f,.114f}};
         return {{.620f,-2.564f,.49f,.114f}, {.655f,2.670f,.49f,.114f}};

@@ -68,6 +68,32 @@ The [Location list](../../assets/world/home.travel) sets the view direction
 without moving the cars or changing the Northbank Cup entry circle. The
 `[menu]` tests check that both garage positions fit the Northbank view.
 
+## Bries and Storm
+
+Home spawns one of each at the tower. [The two profiles](../../src/engine/coastal_vans.h)
+place the vans on the west face of the first double row, 7.25 and 12.25 m north of
+the lobby crossing. Both face the western aisle. The adjacent commuter row starts
+at local x = 16 m. Keep these out of the traffic kinds, paint draws and equipment
+fleet. Their player slots follow the existing cars so older slots keep their numbers.
+Each has a normal network key, registration, entry pose and damage cage.
+
+[The Blender exporter](../../tools/coastal_vans/make_vans.py) takes the standalone
+Bries and Storm design files. The game ships the baked files in `assets/bries` and
+`assets/storm`. Only one wheel mesh ships per car. Its visible face points along
+positive X. The game flips it on the left. Body groups use the usual window, lamp,
+panel, LOD and cache paths. The source triangle counts including the steering
+wheel and four road wheels are 34,179 for Bries and 33,712 for Storm.
+
+The cars use the regular vehicle solvers with [a fixed reduction and lift-off
+torque](../../src/engine/electric_drive.h). Bries is road sprung. Storm has longer
+travel and splits drive more evenly between axles. [The motor voice](../../src/engine/electric_motor.h)
+follows shaft speed and pedal input. The low-speed pedestrian sound pulses in
+reverse. WorldSound handles distance, Doppler, the cabin and fades. A parked
+van needs no engine stream or combustion model warmup.
+
+Run `bash tools/dev/bld.sh coastal --tests=coastal_vans` to check the placements,
+actual meshes, tyre fit, drive, braking, reverse and generated audio.
+
 ## Cabin fires
 
 A wreck's spreading fire becomes lethal to seated traffic NPCs at half cabin intensity. The same seat lookup handles an explosion, including a generated driver when only the passenger has a person record. Engine smoke alone leaves occupants unharmed.
