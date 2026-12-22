@@ -472,7 +472,7 @@ constexpr ShotSource shot_source(anim::reaction::Base base) {
 }
 }
 
-bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
+bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy, bool close) {
     const glm::vec3 d = b - a;
     const float dd = glm::dot(d, d);
     NpcDying* who = nullptr; bodyhit::Zone zone = bodyhit::Zone::None; float first = 2.0f;
@@ -488,11 +488,11 @@ bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, boo
     if (!who || first > 1.0f || zone == bodyhit::Zone::None) return false;
     hit = a + d * first;
     const glm::vec3 dir = glm::normalize(d);
-    const bodyhit::Site site{ zone, heavy };
+    const bodyhit::Site site{ zone, heavy, close };
     who->hit_pos = hit; who->hit_dir = dir; who->hit_part = bodyhit::rag_part(zone); who->release = who->t;
     const bool burst = who->av.head_damage.strike(site);
     if (!burst) avatar_wound(who->av, hit, dir, site, true);
-    who->av.loss.strike(site, true, 0.0f);
+    who->av.loss.strike(site);
     spawn_blood(hit, dir, true, site, burst);
     return true;
 }

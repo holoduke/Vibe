@@ -15,6 +15,7 @@ enum class Zone : uint8_t {
 struct Site {
     Zone zone = Zone::None;
     bool heavy = false;
+    bool close = false;                  // a shotgun's pellet from a few steps away: only a whole blast of these takes a limb (game/gore.h)
     bool arm() const { return zone >= Zone::LeftArm && zone <= Zone::RightHand; }
     bool leg() const { return zone >= Zone::LeftThigh; }
     bool limb() const { return arm() || leg(); }
@@ -41,12 +42,12 @@ struct Site {
     }
     // Positive fractions are exact on the wire. Car impacts start at 1,
     // blasts at -1, and 0 remains the legacy shot without a location.
-    float wire() const { return zone == Zone::None ? 0.f : float(int(zone)+(heavy ? 16 : 0))/32.f; }
+    float wire() const { return zone == Zone::None ? 0.f : (float(int(zone)+(heavy ? 16 : 0))+(close ? .5f : 0.f))/32.f; }
     static Site decode(float value) {
         if (!(value > 0.f && value < 1.f)) return {};
-        const int n = int(value*32.f);
-        if (float(n) != value*32.f || n%16 == 0) return {};
-        return {Zone(n%16), n >= 16};
+        const int half = int(value*64.f), n = half/2;
+        if (float(half) != value*64.f || n%16 == 0) return {};
+        return {Zone(n%16), n >= 16, (half&1) != 0};
     }
 };
 
@@ -56,7 +57,7 @@ struct HeadDamage {
     bool gone() const { return hits>=3; }
     bool strike(Site site) {
         if (gone() || site.zone!=Zone::Head) return false;
-        hits=site.heavy ? 3 : uint8_t(hits+1);
+        ++hits;
         return gone();
     }
 };

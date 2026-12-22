@@ -4,6 +4,7 @@
 #include "engine/ragdoll_joints.h"
 #include "engine/physics_world.h"
 
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
@@ -74,6 +75,36 @@ TEST_CASE("A vehicle carries only a supported ragdoll and a clear underside leav
         world.ragdoll_set_velocity(rag,0,{0,0,75});
         CHECK(world.ragdoll_part_velocity(rag,0).z<=40.01f);
     }
+}
+
+// "Dead people often lie in the air" (2026-12-22): what they lay on had gone, and nothing woke them.
+TEST_CASE("A body at rest falls when what carries it drives off or is taken away", "[ragdoll][physics]") {
+    using World=vibe::PhysicsWorld;
+    constexpr float dt=1.f/60.f;
+    World world;
+    const World::StaticBox floor{{0,-1,0},{45,1,45}};
+    world.add_static_boxes(&floor,1);
+    World::RagdollPart p[2];
+    p[0].a={-.42f,1.0f,0}; p[0].b={0,1.0f,0}; p[0].mass=36; p[0].radius=.115f;
+    p[1].a=p[0].b; p[1].b={.48f,1.0f,0}; p[1].mass=24; p[1].radius=.095f; p[1].parent=0;
+    const World::StaticBox top{{0,.4f,0},{1.5f,.4f,1.5f}};
+    World::CorpseCar car{1,glm::mat4(1),&top,1};
+    const int how=GENERATE(0,1,2);                     // the car jumps away, the car is let go, a table is removed
+    if (how==2) world.add_static_boxes(&top,1); else world.corpse_cars_set(&car,1,dt);
+    const auto rag=world.add_ragdoll(p,2,glm::vec3(0));
+    REQUIRE(rag!=0);
+    for (int i=0;i<1200 && (i<60 || world.ragdoll_active(rag));++i) { if (how!=2) world.corpse_cars_set(&car,1,dt); world.step(dt); }
+    REQUIRE_FALSE(world.ragdoll_active(rag));
+    glm::vec3 pos; glm::quat q;
+    REQUIRE(world.ragdoll_part(rag,0,pos,q));
+    REQUIRE(pos.y>.8f);
+    if (how==0) { car.body[3].z=30.f; world.corpse_cars_set(&car,1,dt); }
+    else if (how==1) world.corpse_cars_set(nullptr,0,dt);
+    else REQUIRE(world.remove_static_box(top.center,top.half_extents));
+    for (int i=0;i<180;++i) world.step(dt);
+    REQUIRE(world.ragdoll_part(rag,0,pos,q));
+    CHECK(pos.y<.25f);
+    CHECK(pos.y>.05f);
 }
 
 TEST_CASE("Raising a crouched pose preserves shoe contact relative to the shin on a slope", "[ragdoll]") {

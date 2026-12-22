@@ -38,19 +38,21 @@ struct Loss {
     // The piece a part belongs to: the cut part it hangs from, 0 the body itself.
     int piece(int part) const { for (int p = part; p > 1; p = kParent[size_t(p)]) if (cut(p)) return p; return 0; }
 
-    // A hit on a limb: the part that comes off now, or -1. A rifle's bullet from close by takes a living person's limb two times in
-    // five (a hand or a foot is not enough to take the forearm or the shin with it at once), else the second one does; a dead
-    // one's always. A pistol needs several in the same limb.
-    int strike(bodyhit::Site site, bool dead, float chance) {
+    // A hit on a limb: the part that comes off now, or -1. BULLETS DO NOT TAKE LIMBS (2026-12-22, the owner: "too quickly, not
+    // realistic; maybe a shotgun from close up, not a machine gun"): a rifle's or a pistol's opens the flesh to the bone, however
+    // many. A shotgun's blast from a few steps does, when most of it lands in one limb: kGives pellets.
+    int strike(bodyhit::Site site) {
         const int p = bodyhit::rag_part(site.zone);
-        if (!limb(p) || !attached(p)) return -1;
+        if (!site.close || !limb(p) || !attached(p)) return -1;
         auto& s = strain[size_t(p)];
-        s = uint8_t(s + (site.heavy ? (dead || (chance < 0.4f && !site.distal()) ? kGives : 2) : dead ? 2 : 1));
-        if (s < kGives) return -1;
+        if (++s < kGives) return -1;
         off = uint16_t(off | 1u << p);
         return p;
     }
 };
+
+// From how far a shotgun's pellets still arrive as one blast (m).
+constexpr float kBlastReach = 4.5f;
 
 // How thick the end of each limb is where it comes off (m, on a body of ordinary size): a sleeve's or trouser leg's flesh.
 constexpr std::array<float, kParts> kStump = { 0.0f, 0.0f, 0.0f, 0.056f, 0.056f, 0.044f, 0.044f, 0.082f, 0.082f, 0.056f, 0.056f };
@@ -63,12 +65,14 @@ inline float half_through(bodyhit::Zone z) {
 }
 
 // What a shot that kills by the head does to it: the skull burst whole, or blown OPEN - a part of it gone on the bullet's way out,
-// the face and the rest left (people.glsl people_skull). A rifle's from close by always one of the two; a pistol's opens it now and then.
+// the face and the rest left (people.glsl people_skull). A rifle's opens it half the time and hardly ever bursts it; a pistol's opens it
+// now and then; a shotgun's from a few steps does one or the other.
 enum class Head { Whole, Open, Burst };
 inline Head head_of(bodyhit::Site site, float chance) {
     if (site.zone != bodyhit::Zone::Head) return Head::Whole;
-    if (site.heavy) return chance < 0.6f ? Head::Open : Head::Burst;
-    return chance < 0.33f ? Head::Open : Head::Whole;
+    if (site.close) return chance < 0.5f ? Head::Open : Head::Burst;
+    if (site.heavy) return chance < 0.5f ? Head::Whole : chance < 0.96f ? Head::Open : Head::Burst;
+    return chance < 0.12f ? Head::Open : Head::Whole;
 }
 // A wound of this size and more is an open skull: kOpen + ten times the radius of what is gone (m).
 constexpr float kOpen = 20.0f, kOpenRadius = 0.078f;
@@ -87,7 +91,7 @@ inline uint16_t blast_takes(float speed, float seed) {
     return l.off;
 }
 
-// Does a shot that kills by the head burst it? A rifle's from close by does; a pistol's one time in three.
+// Does a shot that kills by the head burst it?
 inline bool bursts_head(bodyhit::Site site, float chance) { return site.zone == bodyhit::Zone::Head && head_of(site, chance) == Head::Burst; }
 
 } // namespace vibe::gore

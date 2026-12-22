@@ -650,9 +650,9 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
 // A bolt through a body that fell or is falling. The bolt's own body does not touch it (the
 // physics' CORPSE layer: it would throw it out of sight); the part it passes through gets a
 // knock a body can take - it jerks, and bleeds. True: the bolt ends here.
-bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
+bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy, bool close) {
     if (!physics_ || std::getenv("VIBE_TEST_BOLTS_HIT_BODIES")) return false;
-    if (dying_bolt_hits(a, b, hit, heavy)) return true;
+    if (dying_bolt_hits(a, b, hit, heavy, close)) return true;
     const glm::vec3 d = b - a;
     const float dd = glm::dot(d, d);
     if (dd < 1e-8f) return false;
@@ -706,7 +706,7 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
     constexpr Zone sites[] = {Zone::Abdomen,Zone::Chest,Zone::Head,Zone::LeftArm,Zone::RightArm,
         Zone::LeftForearm,Zone::RightForearm,Zone::LeftThigh,Zone::RightThigh,Zone::LeftShin,Zone::RightShin};
     static_assert(sizeof(sites)/sizeof(sites[0]) == kCorpseParts);
-    const bodyhit::Site site{best_zone==Zone::None ? sites[best_k] : best_zone,heavy};
+    const bodyhit::Site site{best_zone==Zone::None ? sites[best_k] : best_zone,heavy,close};
     auto& av=best_c->av;
     const bool burst=dead && av.head_damage.strike(site);
     if (burst) {
@@ -714,7 +714,7 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
         const int skull=body_bone("Head");
         for (auto& w:av.wounds) if (w.bone==skull) w={};
     } else avatar_wound(av, hit, dir, site, dead);
-    if (const int off = dead && !best_c->car_pin ? av.loss.strike(site, true, 0.0f) : -1; off >= 0) gore_cut(*best_c, off, dir, true);
+    if (const int off = dead && !best_c->car_pin ? av.loss.strike(site) : -1; off >= 0) gore_cut(*best_c, off, dir, true);
     if (std::getenv("VIBE_TEST_HIT_BURST"))
         log::infof("[hit] body %d part %d, head damage %u, burst %d, wounds %u",
                    int(best_c-corpses_.data()),best_k,unsigned(av.head_damage.hits),int(burst),unsigned(av.wound_next));
@@ -1334,6 +1334,20 @@ void VulkanEngine::corpses_update(float dt) {
         }
         const float lift_was = L.lift;
         { const float step = npc::kFootSpeed * std::max(dt, 0.0f); L.lift += std::clamp(L.want - L.lift, -step, step); }
+        // WHO LIES IN THE AIR IS SAID (2026-12-22): at rest, the lowest part's underside over whatever is under it. Once per rest.
+        if (asleep && c.av.settle == 1.f && !c.car_pin && c.wet < 0.05f) {
+            float gap = 1e9f; int lk = 0; glm::vec3 lp(0.0f);
+            for (int k = 0; k < kCorpseParts; ++k) {
+                glm::vec3 p; glm::quat q;
+                if (!physics_->ragdoll_part(c.rag, size_t(k), p, q)) continue;
+                const glm::vec3 h = (q * glm::inverse(c.q0[k])) * c.half0[k];
+                const PhysicsWorld::RayHit u = physics_->raycast_static(p, glm::vec3(0.0f, -1.0f, 0.0f), 3.0f);
+                const float under = std::max(people_ground(p.x, p.z) < p.y ? people_ground(p.x, p.z) : -1e9f, u.hit ? u.position.y : -1e9f);
+                const float g = p.y - std::min(c.rad[k], glm::length(h)) - std::abs(h.y) * 0.5f - under;
+                if (g < gap) { gap = g; lk = k; lp = p; }
+            }
+            if (gap > 0.12f) log::warnf("[ragdoll] AT REST %.0f cm OVER what is under it, lowest part %s at (%.1f, %.2f, %.1f), %zu car(s) near", double(gap * 100.0f), kParts[lk].bone, lp.x, lp.y, lp.z, physics_->corpse_cars_count());
+        }
         // Lying still: the final pose is sent again, nothing more to do.
         if (asleep) {
             if (c.av.settle >= 2.0f && !c.av.pose_rows.empty() && L.lift == lift_was) { c.av.palette = body_push_rows(c.av.pose_rows); gore_push_asleep(c); continue; }
