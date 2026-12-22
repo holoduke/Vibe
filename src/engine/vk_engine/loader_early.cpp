@@ -700,9 +700,42 @@ struct Canvas {
     }
 };
 
+// Rasterize the two lines only when their size changes. The card and loader
+// can both show the same badge before a graphics device is available.
+struct RatingBadge {
+    Canvas tile;
+    ~RatingBadge() { tile.drop(); }
+    void draw(HDC dc, int W, int H) {
+        const auto box = load_progress::rating_box(W, H);
+        const int u = box.unit;
+        if (!u) return;
+        if (!tile.ok() || tile.w != box.w) {
+            tile.make(dc, box.w, box.h);
+            if (!tile.ok()) return;
+            RECT r{0, 0, box.w, box.h};
+            SetDCBrushColor(tile.dc, RGB(15, 18, 24));
+            FillRect(tile.dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            SetBkMode(tile.dc, TRANSPARENT);
+            auto line = [&](const char* label, int size, int weight, int top, int bottom, COLORREF ink) {
+                HFONT f = CreateFontW(-size, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                      CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Bahnschrift");
+                HGDIOBJ old = SelectObject(tile.dc, f);
+                SetTextColor(tile.dc, ink);
+                RECT row{0, top, box.w, bottom};
+                DrawTextA(tile.dc, label, -1, &row, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                SelectObject(tile.dc, old);
+                DeleteObject(f);
+            };
+            line(load_progress::rating_caption, u, FW_NORMAL, 0, 2*u, RGB(238, 238, 242));
+            line(load_progress::rating_target, 2*u, FW_BOLD, 3*u/2, 9*u/2, RGB(255, 168, 70));
+        }
+        BitBlt(dc, box.x, box.y, box.w, box.h, tile.dc, 0, 0, SRCCOPY);
+    }
+};
+
 // The studio card plays on the loading thread, so Vulkan pipeline creation
 // cannot stall the sound or Space handling. The normal loader follows it.
-void studio_card(HWND hwnd) {
+void studio_card(HWND hwnd, RatingBadge& rating) {
     if (!first_run::title || !hwnd) return;
     std::ifstream file("assets/loader/haasnoot.bin", std::ios::binary);
     char magic[4];
@@ -758,6 +791,7 @@ void studio_card(HWND hwnd) {
                 SetStretchBltMode(dc,HALFTONE);
                 SetBrushOrgEx(dc,0,0,nullptr);
                 StretchDIBits(dc,x,y,dw,dh,0,0,w,h,px,&bi,DIB_RGB_COLORS,SRCCOPY);
+                rating.draw(dc, W, H);
                 if (elapsed>.6 && elapsed<4.96) {
                     const char hint[]="SPACE   /   SKIP";
                     SetTextColor(dc,RGB(156,159,165)); SetBkMode(dc,TRANSPARENT);
@@ -776,7 +810,7 @@ void studio_card(HWND hwnd) {
     log::infof("[studio] Gillis Haasnoot %s at %.2f s, %d frames shown",skipped?"skipped":"ended",seconds_now()-start,shown);
 }
 
-void paint_loop() {
+void paint_loop(RatingBadge& rating) {
     HWND hwnd = static_cast<HWND>(g_early.hwnd);
     Screen S;
     Canvas scene, back;                    // the picture (still + clips); what goes to the window
@@ -822,6 +856,8 @@ void paint_loop() {
                 scene_cost = scene_cost * 0.8 + (seconds_now() - c0) * 0.2;
                 last_scene = t;
             }
+            // The final fade takes the upper part of this canvas, including the badge.
+            if (full) rating.draw(scene.dc, W, H);
             const Layout L(W, H);
             if (!font || font_px != L.fs) {
                 if (font) DeleteObject(font);
@@ -963,8 +999,9 @@ void thread_body() {
                 g_early.decoder = std::thread(decoder_loop);
             g_early.read_done.store(true, std::memory_order_release);
         });
-        studio_card(static_cast<HWND>(g_early.hwnd));
-        paint_loop();
+        RatingBadge rating;
+        studio_card(static_cast<HWND>(g_early.hwnd), rating);
+        paint_loop(rating);
         reader.join();
         if (g_early.decoder.joinable()) g_early.decoder.join();
         return;

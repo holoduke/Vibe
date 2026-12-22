@@ -10,10 +10,23 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lp = vibe::load_progress;
 using Catch::Approx;
+
+TEST_CASE("loading: the rating stays in the upper corner above the title", "[loader]") {
+    CHECK(lp::rating_box(0, 0).unit == 0);
+    CHECK(lp::rating_box(1920, 16).unit == 0);
+    for (auto [w, h] : { std::pair{320, 240}, {1280, 720}, {1920, 1080}, {3440, 1440}, {3840, 2160} }) {
+        const auto box = lp::rating_box(w, h);
+        CHECK(box.unit >= 11);
+        CHECK(box.x > w / 2);
+        CHECK(w - box.x - box.w == box.y);
+        CHECK(box.y + box.h <= h / 3);
+    }
+}
 
 namespace {
 const lp::Stage kFour[4] = {
