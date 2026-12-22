@@ -16,7 +16,7 @@
   "thick_mm": 2.0,
   "sew_force": 2.0,
   "air": 3.0,
-  "friction": 6.0
+  "friction": 2.0
  },
  "weight_smooth": 14,
  "lods": [
@@ -35,7 +35,7 @@
   ],
   [
    "y_ws",
-   "z_belt - 5"
+   "z_belt - 4"
   ],
   [
    "y_arm",

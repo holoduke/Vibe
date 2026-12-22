@@ -899,6 +899,9 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     vec4 nm = textureGrad(u_normal[kPeopleMhSlot + 1], uv, pdu1, pdu2);
     if (part == 2 || part == 3 || part == 12 || part == 10 || part == 11) {     // garments: cloth (the sheen), their own normal map
         g_people_mat = part == 11 ? 1 : 11;
+        // (the INSIDE of a garment, seen under a loose hem or in a sleeve's mouth: the body closes it off, next to no light
+        //  gets there - lit as an outside it was a row of white specks along the hem against a bright room)
+        if (part != 11 && !gl_FrontFacing) c.rgb *= 0.22;
         g_people_rough = clamp(nm.b, 0.3, 0.95);
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
         if (L3.a>1.5 && part==11)

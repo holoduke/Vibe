@@ -1679,5 +1679,8 @@ window.
   hotel: satin, linen, a jacket; no swimwear or sportswear.
 - **Eight guests before the hotel's doors** (`hotel_cast.h` `terrace`, placed in `npc_world.cpp`): two who have just met, three
   off to dinner, a couple and one more waiting for a taxi.
+- **`under_in`** (`wardrobe.json`: `{"linen_shorts": 0.02}`) lays an inner garment in, in metres, where an outer one covers it
+  and up to 7 cm past its hem: wide trousers came through a moving shirt hem in a row of teeth. **`shoe_dye`** gives the
+  wearer's own shoes one leather colour (the build's slippers are bright blue and red).
 - The cloth of all of them moves: `docs/systems/animation.md` "One cloth, not ten strips".
 - The wardrobe atlas holds 93.6 of 100.7 M texels: the next few garments fit, a set like this one needs another row.

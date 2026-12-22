@@ -427,6 +427,10 @@ The owner's "review once more the river system: mesh details, flow, proper stone
 - **The water draws out smooth at a lip** (`water_course.glsl` `wc_lip_calm`, CPU `water_course.cpp`): no relief in the last
   metre before a step nor on its face; it comes back over 0.9 m past the foot. In the boil under a fall the local solver's
   height counts for 15 % (`water_relief.glsl`): its cells stood up there as a row of dark spikes.
+- **One surface where three reaches meet** (`wc_stream_at` / `wc::at`): beside the joints of a winding stair the blend took two
+  segments, and where the second changed the surface jumped by up to 32 cm. The hit's search ended on the jump: holes to the bed,
+  torn banks, a green wedge beside a fall. Three segments are blended now, over a width that ends where a fourth begins. The bed is
+  carved from the same surface, so its cache is `channel-v2`. Test: "The surface is one piece where three reaches ... meet".
 - **Steep chutes** carry more air between their white strands and mirror less (`terrain_rm_main_water.glsl`): the mirror broke
   up into shards on them.
 - **The bed seen through the stream at a grazing angle** is bent less where a pixel is longer than the ripples, as at the sea.

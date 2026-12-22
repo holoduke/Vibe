@@ -469,7 +469,7 @@
   },
   "evening": {
    "about": "(2026-12-22) The hotel and the bar at night: the satin dress to mid calf over bare legs, the wearer's own shoes.",
-   "weight": 1,
+   "shoe_dye": "0.030,0.028,0.028", "weight": 1,
    "at": "bar",
    "keep": [
     "_shs_",
@@ -496,7 +496,7 @@
   },
   "linen_f": {
    "about": "(2026-12-22) Resort wear: a camisole over wide linen trousers.",
-   "weight": 1,
+   "shoe_dye": "0.260,0.150,0.080", "under_in": {"linen_shorts": 0.015}, "weight": 1,
    "at": "bar",
    "keep": [
     "_shs_",
@@ -537,12 +537,12 @@
    },
    "sway": {
     "linen_shorts_trousers": "leg",
-    "camisole": "hem"
+    "camisole": "off"
    }
   },
   "linen_m": {
    "about": "(2026-12-22) Resort wear: the fitted shirt with rolled sleeves over wide linen trousers.",
-   "weight": 1,
+   "shoe_dye": "0.150,0.085,0.050", "under_in": {"linen_shorts": 0.02}, "weight": 1,
    "at": "bar",
    "keep": [
     "_shs_",
@@ -589,7 +589,7 @@
   },
   "palm": {
    "about": "(2026-12-22) A printed camp shirt over linen shorts.",
-   "weight": 1,
+   "under_in": {"linen_shorts": 0.02}, "weight": 1,
    "keep": [
     "_shs_",
     "shoes"

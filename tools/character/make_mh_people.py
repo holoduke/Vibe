@@ -1744,6 +1744,12 @@ def garment_tile(mat_name, obj=None, slot=0):
     base = re.sub(r"^[mf]_(?:(?:srt|med|tal)_)?(?:(?:unw|nrw|ovw)_)?", "", re.sub(r"_Size[0-9]+", "", base))
     paint = paint_of(mat_name)
     key = f"g_{base}_{sig}" + (f"_{paint}" if paint else "")
+    # ("shoe_dye": "r,g,b" linear - the kept shoes in one leather colour, with their own light and dark: the build's bright
+    #  blue slippers stood under an evening dress)
+    dye = GAME.get("shoe_dye") if kind == "shoes" else None
+    if dye:
+        dye = [float(x) for x in dye.split(",")]
+        key += "_dye" + hashlib.md5(json.dumps(dye).encode()).hexdigest()[:4]
     if key not in WARD:
         a = load_row(ao, size, udim, 3 if ao_k and "bent" in ao_k else 0) if ao else np.ones((size, size), np.float32)
         # (2026-12-08, mh6c: the occlusion at least 0.5 - a pocket's bag, the inside of a waistband or a lining is baked near
@@ -1806,6 +1812,9 @@ def garment_tile(mat_name, obj=None, slot=0):
         mean = cover(shade * tw) / wsum if wsum > 1e-4 else 1.0
         shade = np.clip(0.5 * shade / max(mean, 1e-4), 0.0, 1.0)
         rgb = tw[..., None] * shade[..., None] + (1.0 - tw[..., None]) * own * (0.4 + 0.6 * a[..., None])
+        if dye:
+            l_ = rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+            rgb = np.clip(l_ / max(cover(l_), 1e-3), 0.55, 1.5)[..., None] * np.array(dye, np.float32)
         if paint == "camo":          # (the pattern where the person's colour would go, over the cloth's own light and dark; trims stay)
             cam = woodland_camo(size, 7 if kind == "bottom" else 11)
             rgb = tw[..., None] * cam * np.clip(shade * 2.0, 0.0, 1.6)[..., None] + (1.0 - tw[..., None]) * own * (0.4 + 0.6 * a[..., None])
@@ -1925,6 +1934,44 @@ def under_of(mname):
         if sub.lower() in nl:
             return [o.lower() for o in ([outs] if isinstance(outs, str) else outs)]
     return []
+
+
+def under_in(me, mw, tree, covered, depth, reach=0.07):
+    """Per vertex of an inner garment (metres, along its normal): how far it is laid in under the outer one - `depth` where
+    covered, fading over `reach` beyond the outer's hem ("under_in": {"<part of the material name>": metres}). A loose hem
+    moves (sway): wide trousers standing as far out as the shirt over them came through it in a row of teeth."""
+    out = []
+    for v, c in zip(me.vertices, covered):
+        if c:
+            out.append(depth); continue
+        d = tree.find_nearest(mw @ v.co, reach)[3]
+        out.append(depth * (1.0 - d / reach) if d is not None else 0.0)
+    return out
+
+
+def clear_of_hem(me, mw, objs, words, covered, reach=0.07):
+    """`covered` without the vertices within `reach` (m) of an open edge of the outer garments: the inner one goes on that far
+    under the hem. Left out up to the hem itself, a hem that lifts showed the room behind through the body."""
+    from mathutils.kdtree import KDTree
+    pts = []
+    for o in objs:
+        ev = o.evaluated_get(dg); m = ev.to_mesh()
+        uses = {}
+        for p in m.polygons:
+            ms = o.material_slots[p.material_index].material if p.material_index < len(o.material_slots) else None
+            if ms is not None and any(w in ms.name.lower() for w in words):
+                for e in p.edge_keys:
+                    uses[e] = uses.get(e, 0) + 1
+        for v in {v for e, n in uses.items() if n == 1 for v in e}:
+            pts.append(o.matrix_world @ m.vertices[v].co)
+        ev.to_mesh_clear()
+    if not pts:
+        return covered
+    kd = KDTree(len(pts))
+    for i, p in enumerate(pts):
+        kd.insert(p, i)
+    kd.balance()
+    return [c and kd.find(mw @ v.co)[2] > reach for v, c in zip(me.vertices, covered)]
 
 
 def cover_tree(objs, words):
@@ -2843,6 +2890,7 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None, legs
         pushes = {}
         unders = {}                 # material slot -> per vertex covered by an outer garment (COVERED LAYERS), or None
         trees = {}
+        laid = {}                   # material slot -> per vertex, m in under the outer garment (under_in), or None
         dropped = 0
         for poly in me.polygons:
             mi = poly.material_index
@@ -2851,13 +2899,17 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None, legs
                 mname = obj.material_slots[mi].material.name.split(".")[0] if mi < len(obj.material_slots) and obj.material_slots[mi].material else ""
                 pushes[mi] = layer_push(mname) if part.rigid is None else None
                 words = tuple(under_of(mname)) if part.rigid is None and part.others else ()
-                unders[mi] = None
+                unders[mi] = laid[mi] = None
                 if words:
                     if words not in trees:
                         t = cover_tree(part.others, words)
                         co_ = next((float(v_) for k_, v_ in (GAME.get("under_out") or {}).items() if k_.lower() in mname.lower()), COVER_OUT)
                         trees[words] = covered_verts(me, mw, t, co_) if t is not None else None
                     unders[mi] = trees[words]
+                    in_ = next((float(v_) for k_, v_ in (GAME.get("under_in") or {}).items() if k_.lower() in mname.lower()), 0.0)
+                    if in_ > 0.0 and unders[mi] is not None:
+                        laid[mi] = under_in(me, mw, cover_tree(part.others, words), unders[mi], in_)
+                        unders[mi] = clear_of_hem(me, mw, part.others, words, unders[mi])
             role = roles[mi]
             if role is None:
                 continue
@@ -2879,6 +2931,8 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None, legs
                     d = pushes[mi](co)
                     if d > 0.0:
                         co = co - Vector(to_game((nm @ me.vertices[v].normal).normalized())) * (d * S)
+                if laid[mi] is not None and laid[mi][v] > 0.0:
+                    co = co - Vector(to_game((nm @ me.vertices[v].normal).normalized())) * (laid[mi][v] * S)
                 n = cn[li].vector if cn is not None else me.loops[li].normal
                 n = Vector(to_game(folds[v] if v in folds and isinstance(role, tuple) and role[0] != "shoes" else (nm @ n).normalized()))
                 co, n = to_rest(co, n, vw[v][0], vw[v][1])
