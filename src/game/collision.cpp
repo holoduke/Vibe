@@ -105,6 +105,27 @@ glm::vec3 depenetrate(const AABB& player, glm::vec3 pos,
     }
     return pos;
 }
+
+struct Floor {
+    float gap;
+    size_t index;
+};
+
+// Straight down, only the horizontal footprint and the top face matter.
+// Ignore surfaces already inside the body, as sweep_aabb does.
+Floor floor_below(const AABB& box, std::span<const AABB> world, float max_drop) {
+    Floor best{max_drop, world.size()};
+    for (size_t i = 0; i < world.size(); ++i) {
+        const auto& w = world[i];
+        const float gap = box.min.y - w.max.y;
+        if (gap < 0.f || gap >= best.gap) continue;
+        if (box.max.x <= w.min.x || box.min.x >= w.max.x ||
+            box.max.z <= w.min.z || box.min.z >= w.max.z) continue;
+        best = {gap, i};
+        if (gap == 0.f) break;
+    }
+    return best;
+}
 }
 
 MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity,
@@ -121,11 +142,7 @@ MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity
     auto box_at = [&](glm::vec3 p) {
         return aabb_translate(player, p - 0.5f * (player.min + player.max));
     };
-    auto pos_overlaps = [&](glm::vec3 p) -> bool {
-        AABB pb = box_at(p);
-        for (const AABB& w : world) if (aabb_overlap(pb, w)) return true;
-        return false;
-    };
+
     struct SweepHit { float t; glm::vec3 n; size_t idx; };
     auto best_sweep = [&](AABB swept_box, glm::vec3 displacement) {
         SweepHit best{1.0f, glm::vec3(0.0f), static_cast<size_t>(-1)};
@@ -141,7 +158,13 @@ MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity
         for (size_t i = 0; i < world.size(); ++i) {
             if (!aabb_overlap(env, world[i])) continue;
             SweepResult r = sweep_aabb(swept_box, displacement, world[i]);
-            if (r.hit && r.t < best.t) { best = {r.t, r.normal, i}; }
+            if (!r.hit || r.t > best.t) continue;
+            // A foundation and its sill can share a front face. Use the
+            // full blocking height regardless of the order of the boxes.
+            // A pushable at the same face always blocks an automatic step.
+            if (r.t < best.t || (best.idx < static_count && r.normal.y == 0.f &&
+                best.n == r.normal && (i >= static_count || world[i].max.y > world[best.idx].max.y)))
+                best = {r.t, r.normal, i};
         }
         return best;
     };
@@ -169,57 +192,36 @@ MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity
             break;
         }
 
-        // Step-up: if we hit a vertical wall (mostly horizontal normal) and
-        // there's clear space above the player when lifted by kStepHeight,
-        // try the same horizontal move from the lifted position. If that
-        // clears the obstacle AND the lifted player can drop onto a
-        // surface, accept the step. Lets a flight of stairs work without
-        // per-step jumping.
-        //
-        // Two guards prevent the "walk through a short box" bug:
-        //   1. The post-step downward sweep must hit something within
-        //      kStepHeight. If drop_t is ~1.0 there is no surface to land
-        //      on; accepting the step would teleport the player horizontally
-        //      past the obstacle while leaving them in free space, which
-        //      reads as "walking through".
-        //   2. Step-up requires that the obstacle we hit is STATIC.
-        //      Stepping over a dynamic crate would make pushable boxes
-        //      feel walkable / pass-through.
-        //
-        // Vertical guard checks ONLY this tick's remaining.y (not the
-        // absolute velocity.y). The previous `|vel.y| < 1.0` rejected
-        // step-up even when the player was clearly walking on the
-        // ground — gravity is applied every frame BEFORE slide_move,
-        // so velocity.y is already at gravity*dt before we get here,
-        // and after a few ticks without ground contact it grows past
-        // 1 m/s. The remaining.y window catches actively-jumping
-        // players (positive y) and fast-falling ones (large negative)
-        // while letting normal walking through.
-        const bool is_horiz_move = remaining.y < 0.05f &&
-                                    remaining.y > -0.30f;
-        if (hit_static && is_horiz_move && std::abs(hit_normal.y) < 0.5f) {
-            glm::vec3 horiz_disp(remaining.x, 0.0f, remaining.z);
-            glm::vec3 lifted_pos = pos + glm::vec3(0.0f, kStepHeight, 0.0f);
-            if (!pos_overlaps(lifted_pos)) {
-                AABB lifted_box = box_at(lifted_pos);
-                SweepHit step = best_sweep(lifted_box, horiz_disp);
-                float step_t = step.t;
-                if (step_t > earliest_t + kEpsilon) {
-                    glm::vec3 stepped = lifted_pos +
-                        horiz_disp * std::max(0.0f, step_t - kEpsilon);
-                    AABB stepped_box = box_at(stepped);
-                    SweepHit drop = best_sweep(stepped_box,
-                                                glm::vec3(0.0f, -kStepHeight, 0.0f));
-                    float drop_t = drop.t;
-                    if (drop_t < 1.0f - kEpsilon) {
-                        glm::vec3 final_pos = stepped + glm::vec3(
-                            0.0f, -kStepHeight * std::max(0.0f, drop_t - kEpsilon),
-                            0.0f);
-                        step_amount += final_pos.y - pos.y;
-                        pos = final_pos;
+        // Climb only the riser that blocked us. Lifting by the full step
+        // allowance jams low curbs under ceilings and can skip a second
+        // obstacle. Sweep up, across and down onto a static support.
+        // A rising jump is still a jump at high tick rates. Downward
+        // travel includes gravity while walking but excludes a long fall.
+        const bool is_horiz_move = remaining.y <= 0.f && remaining.y > -.30f;
+        const float rise = hit_static ? world[hit.idx].max.y - swept_box.min.y : 0.f;
+        if (is_horiz_move && std::abs(hit_normal.y) < 0.5f &&
+            rise > 0.f && rise + step_amount <= kStepHeight) {
+            const float lift = rise + kEpsilon;
+            const glm::vec3 up(0.f, lift, 0.f);
+            const glm::vec3 horizontal(remaining.x, 0.f, remaining.z);
+            const auto lifted = box_at(pos + up);
+            if (lifted.min.y >= world[hit.idx].max.y && best_sweep(swept_box, up).t == 1.f) {
+                const auto across = best_sweep(lifted, horizontal);
+                const float travel = across.t == 1.f ? 1.f : std::max(0.f, across.t - kEpsilon);
+                if (travel > earliest_t) {
+                    const auto stepped = pos + up + horizontal * travel;
+                    const auto floor = floor_below(box_at(stepped), world, lift);
+                    if (floor.index < static_count && floor.gap < lift - kEpsilon) {
+                        auto landed = stepped;
+                        landed.y -= std::max(0.f, floor.gap - kEpsilon);
+                        step_amount += landed.y - pos.y;
+                        pos = landed;
                         grounded = true;
-                        remaining = glm::vec3(0.0f);
-                        break;
+                        velocity.y = 0.f;
+                        // Let the next iteration handle a second riser or slide
+                        // along the next wall with the unspent horizontal motion.
+                        remaining = horizontal * (1.f - travel);
+                        continue;
                     }
                 }
             }
@@ -248,16 +250,9 @@ MoveResult slide_move(const AABB& player, glm::vec3 position, glm::vec3 velocity
 
 float step_down(const AABB& player, glm::vec3 position, std::span<const AABB> world, float max_drop) {
     const AABB box = aabb_translate(player, position - 0.5f * (player.min + player.max));
-    const glm::vec3 d(0.0f, -max_drop, 0.0f);
-    AABB env = box; env.min.y -= max_drop;
-    float best = 1.0f;
-    for (const AABB& w : world) {
-        if (!aabb_overlap(env, w)) continue;
-        const SweepResult r = sweep_aabb(box, d, w);
-        if (r.hit && r.normal.y > 0.7f && r.t < best) best = r.t;
-    }
-    if (best >= 1.0f) return -1.0f;
-    return max_drop * std::max(0.0f, best - kEpsilon);
+    const auto floor = floor_below(box, world, max_drop);
+    if (floor.index == world.size()) return -1.f;
+    return std::max(0.f, floor.gap - max_drop * kEpsilon);
 }
 
 } // namespace vibe::collision

@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Vehicle contact costs](vehicle_crash_review.md#vehicle-contact-costs-on-22-december-2026) covers panel and rail tests in pileups. [Walking over steps](systems/gameplay.md#walking-over-steps) covers clearance, support and sliding.
 - 2026-12-22. [Terrain and lighting costs](LIGHTING_PERFORMANCE.md#terrain-and-lighting-costs-on-22-december-2026) covers shader sizes, water and ground sampling, light traversal and the sun horizon cache.
 - 2026-12-22. [Standing dead trees](systems/forest-micromaps.md#standing-dead-trees) covers scattered losses, small groups and broken crowns in procedural forests.
 - 2026-12-22. [Eroded banks](systems/terrain.md#eroded-banks) covers outer bends, exposed shores, undercut sand and the walkable turf above it.

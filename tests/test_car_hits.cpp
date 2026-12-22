@@ -23,6 +23,7 @@
 #include "engine/car_measure.h"
 #include "engine/car_wheelhouse.h"
 #include "engine/car_edge_sweep.h"
+#include "engine/car_contact_rays.h"
 #include "engine/race_field.h"
 #include "crash_compare.h"
 #include <filesystem>
@@ -3870,6 +3871,66 @@ TEST_CASE("A raised rear bumper still catches a low nose on uneven ground", "[so
 #include "car_impact_map.inl"
 #include "car_kerb_map.inl"
 #include "car_wheelhouse.inl"
+
+TEST_CASE("Contact rays match scalar weights and order across partial batches", "[softpair][car_hits]") {
+    struct Point { glm::vec2 uv; };
+    Point samples[90];
+    for (int i=0;i<90;++i) samples[i].uv={float(i%10-3)*.125f,float(i/10-3)*.125f};
+    const glm::vec2 origin(-.125f,0.f);
+    for (size_t count : {0,1,7,8,15,16,31,35,79,80,89,90}) {
+        const vibe::car_contact::Rays rays(samples,count);
+        for (auto e : {glm::vec2(.5f,0.f),glm::vec2(-.35f,.2f),glm::vec2(0.f,.001f)})
+        for (auto f : {glm::vec2(.5f,0.f),glm::vec2(0.f,.5f),glm::vec2(-.3f,-.21f)}) {
+            const float det=e.x*f.y-e.y*f.x;
+            size_t expected[90], n=0, seen=0;
+            glm::vec2 weights[90];
+            if (std::abs(det)>=1e-6f) for (size_t i=0;i<count;++i) {
+                const auto t=samples[i].uv-origin;
+                const float a=(t.x*f.y-t.y*f.x)/det,d=(t.y*e.x-t.x*e.y)/det;
+                if (a<0 || d<0 || a+d>1) continue;
+                expected[n++]=i;
+                weights[i]={a,d};
+            }
+            rays.triangle(origin,e.x,e.y,f.x,f.y,[&](size_t i,float a,float d) {
+                REQUIRE(seen<n);
+                REQUIRE(i==expected[seen]);
+                REQUIRE(a==weights[i].x);
+                REQUIRE(d==weights[i].y);
+                ++seen;
+            });
+            REQUIRE(seen==n);
+        }
+    }
+}
+
+TEST_CASE("Swept chassis bounds retain every crossing candidate in order", "[softpair][car_hits]") {
+    glm::vec3 a[36],b[36];
+    for (int i=0;i<36;++i) {
+        a[i]={float(i%2),float((i/2)%2),float(i/4)};
+        b[i]=a[i]+glm::vec3(.2f*float(i%3),-.1f,1.f);
+    }
+    for (size_t n : {8,32,36}) {
+        vibe::car_edge::SweptRails rails(a,b,n);
+        for (int j=-3;j<=21;++j) {
+            glm::vec3 lo(.5f,-.25f,j*.5f),hi(1.25f,.2f,j*.5f+.25f);
+            using Pair=std::pair<size_t,size_t>;
+            std::vector<Pair> expected,actual;
+            auto check=[&](size_t i,size_t k) {
+                const auto mn=glm::min(glm::min(a[i],a[k]),glm::min(b[i],b[k]));
+                const auto mx=glm::max(glm::max(a[i],a[k]),glm::max(b[i],b[k]));
+                if (!glm::any(glm::lessThan(mx,lo)) && !glm::any(glm::greaterThan(mn,hi)))
+                    expected.emplace_back(i,k);
+            };
+            for (size_t i=0;i<n;++i) {
+                if (!(i&1)) check(i,i+1);
+                if (!(i&2)) check(i,i+2);
+                if (i+4<n) check(i,i+4);
+            }
+            rails.overlaps(lo,hi,[&](size_t i,size_t k) { actual.emplace_back(i,k); });
+            REQUIRE(actual==expected);
+        }
+    }
+}
 
 TEST_CASE("Active vehicle cost per physics tick", "[.skinbench]") {
     using Car=cage_car::Car;

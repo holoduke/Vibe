@@ -2,6 +2,22 @@
 
 See the [crash realism roadmap](vehicle_crash_roadmap.md) for the development priorities and validation plan.
 
+## Vehicle contact costs on 22 December 2026
+
+[Panel contact](../src/engine/car_contact_rays.h) packs both cars' sample coordinates once per patch. The release build tests eight rays at a time with AVX2. The scalar path tests the same triangles. Both retain the original divisions, winding rules, sample order and depth tie break. [Rail crossings](../src/engine/car_edge_sweep.h) reuse the swept bounds of the second shell for each edge of the first. Shells with more than 32 nodes enumerate the edges directly. The most rapidly moving corner of a spinning car contributes to the shared time step once per pair, with its speed calculated once per car.
+
+The `[.skinbench]` test ran before and after the change on the same PC. It uses a flat road, a 24 m/s approach and a 120 Hz physics clock. Times are milliseconds per physics tick during contact. The counts matched for both builds.
+
+| Cars | Contact ticks | Prior median | New median | Prior p95 | New p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 77 | 0.439 | 0.418 | 0.645 | 0.949 |
+| 4 | 399 | 0.820 | 0.671 | 1.404 | 0.979 |
+| 8 | 840 | 1.847 | 1.688 | 2.990 | 2.384 |
+
+These are single runs. Timing varied even for a solo car that never enters the pair solver. The two-car tail worsened on this run. Use the independent scalar and edge enumeration tests for correctness, and repeat under controlled load before treating the timing differences as stable.
+
+An in-game 30 m/s queue impact with a 0.2 m offset logged all four chassis together for 16 contact ticks before capture. The mean group time was 1.39 ms and peak sampled overlap before correction was 37.3 mm. This short run checked the interaction of the off-roader, sports car, saloon and truck. It does not measure rendered mesh overlap.
+
 ## Offset impacts and tyre response
 
 For a shallow glancing blow the sliding speed across the bumper reduces friction until the panels fold together. The normal response, wheel contacts and wall squeeze keep their separate calculations. When the contact grid misses, [the swept edge test](../src/engine/car_edge_sweep.h) checks each monotone interval of the signed volume between moving edges. A folded panel can cross a rail twice within one substep. Intersections beyond the ends of the segments are skipped. The fallback runs only for candidate pairs that reach the cage solver.

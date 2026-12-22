@@ -41,6 +41,57 @@ bool outline_axes(const glm::vec3* x,size_t nodes,glm::vec3 u,glm::vec3 v,Test t
     return true;
 }
 
+// Bounds of the moving rails in one microstep. Reject whole edges of
+// the other shell before looking for a crossing. Preserve enumeration
+// order because equal-time crossings must choose the same pair.
+class SweptRails {
+    struct Bound {
+        glm::vec3 lo, hi;
+        size_t i, j;
+    };
+    Bound rails_[60]; // 4 transverse edges per station + 4 per gap, up to 8 stations
+    const glm::vec3 *before_, *after_;
+    size_t nodes_, used_ = 0;
+    glm::vec3 lo_, hi_;
+
+    template<class Visit>
+    void enumerate(Visit visit) const {
+        auto edge = [&](size_t i, size_t j) {
+            visit(Bound{glm::min(glm::min(after_[i],after_[j]),glm::min(before_[i],before_[j])),
+                        glm::max(glm::max(after_[i],after_[j]),glm::max(before_[i],before_[j])),i,j});
+        };
+        for (size_t i=0; i<nodes_; ++i) {
+            if (!(i&1)) edge(i,i+1);
+            if (!(i&2)) edge(i,i+2);
+            if (i+4<nodes_) edge(i,i+4);
+        }
+    }
+public:
+    SweptRails(const glm::vec3* before, const glm::vec3* after, size_t nodes)
+        : before_(before), after_(after), nodes_(nodes) {
+        if (nodes % 4) nodes_ = 0;
+        if (!nodes_ || nodes_ > 32) return;
+        lo_ = hi_ = after[0];
+        enumerate([&](const Bound& b) {
+            lo_ = glm::min(lo_,b.lo);
+            hi_ = glm::max(hi_,b.hi);
+            rails_[used_++] = b;
+        });
+    }
+
+    template<class Visit>
+    void overlaps(glm::vec3 lo, glm::vec3 hi, Visit visit) const {
+        auto check = [&](const Bound& b) {
+            if (glm::any(glm::lessThan(b.hi,lo)) || glm::any(glm::greaterThan(b.lo,hi))) return;
+            visit(b.i,b.j);
+        };
+        // Larger custom shells use the same test without a fixed storage limit.
+        if (!used_) return enumerate(check);
+        if (glm::any(glm::lessThan(hi_,lo)) || glm::any(glm::greaterThan(lo_,hi))) return;
+        for (size_t i=0; i<used_; ++i) check(rails_[i]);
+    }
+};
+
 // Where a rolling shell meets a second shell the deepest point can
 // be at a projected edge crossing, between all the surface rays. Clip
 // each triangle edge to the contact band before comparing the two sets.

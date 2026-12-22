@@ -5,6 +5,7 @@
 #include "engine/car_landing.h"
 #include "engine/car_steering.h"
 #include "engine/car_edge_sweep.h"
+#include "engine/car_contact_rays.h"
 #include "engine/car_tyre_contact.h"
 
 #include <glm/geometric.hpp>
@@ -699,20 +700,20 @@ Car::GroupStats Car::step_group(float dt, Car* const* cars, World* const* worlds
     }
     // Limit relative travel to 23 mm per sample during a fast approach.
     // The whole connected group must share this clock.
+    // A rotating corner can close a gap while the centres separate.
+    // The peak speed belongs to one chassis and is shared by all its pairs.
+    float sweep[kMaxGroup]{};
+    for (size_t i=0;i<count;++i) {
+        const auto& c=*cars[i];
+        if (glm::dot(c.w_,c.w_)<25.f) continue;
+        for (const auto& p:c.P_.nodes)
+            sweep[i]=std::max(sweep[i],glm::length(glm::cross(c.w_,c.R_*p)));
+    }
     for (size_t i=0;i<count;++i) for (size_t j=0;j<i;++j) {
         const auto delta=cars[i]->com()-cars[j]->com();
         const float closing=glm::dot(delta,cars[j]->velocity()-cars[i]->velocity())/
                             std::max(glm::length(delta),.01f);
-        // A spinning corner can approach even while the two centres separate.
-        // Measure the excess sweep only for fast spins, once per frame.
-        auto sweep=[](const Car& c) {
-            if (glm::dot(c.w_,c.w_)<25.f) return 0.f;
-            float peak=0;
-            for (const auto& p:c.P_.nodes)
-                peak=std::max(peak,glm::length(glm::cross(c.w_,c.R_*p)));
-            return peak;
-        };
-        const float approach=std::max(0.f,closing)+sweep(*cars[i])+sweep(*cars[j]);
+        const float approach=std::max(0.f,closing)+sweep[i]+sweep[j];
         if (approach>0) limit=std::min(limit,.023f/approach);
     }
     // At 30 Hz a pair closing at 120 m/s covers four metres in one
@@ -1345,22 +1346,18 @@ void Car::solve_pair(Car& b,float h,PairStats& stats,FrontLoad& front,int step) 
         for (int i=0;i<count && inside;++i) inside=glm::distance(samples[i].uv,uv)>.12f;
         if (inside) samples[count++].uv=uv;
     }
+    const car_contact::Rays rays(samples, count);
     auto project = [&](Car& c, glm::vec3 shift, bool second) {
         auto triangle = [&](size_t i, size_t j, size_t k) {
             const glm::vec3 p = c.x_[i] + shift, e = c.x_[j] - c.x_[i], f = c.x_[k] - c.x_[i];
             const float eu = glm::dot(e,u), ev = glm::dot(e,v), fu = glm::dot(f,u), fv = glm::dot(f,v);
-            const float det = eu * fv - ev * fu;
-            if (std::abs(det) < 1e-6f) return;
             const glm::vec2 origin(glm::dot(p,u), glm::dot(p,v));
-            for (int sample=0; sample<count; ++sample) {
+            rays.triangle(origin, eu, ev, fu, fv, [&](size_t sample, float a, float d) {
                 auto& s = samples[sample];
-                const glm::vec2 t = s.uv - origin;
-                const float a = (t.x * fv - t.y * fu) / det, d = (t.y * eu - t.x * ev) / det;
-                if (a < 0.0f || d < 0.0f || a + d > 1.0f) continue;
                 Face& face = second ? s.b : s.a;
                 const float z = glm::dot(p + e*a + f*d, n) * (second ? -1.0f : 1.0f);
                 if (z > face.depth) face = Face{{i,j,k}, {1.0f-a-d,a,d}, z};
-            }
+            });
         };
         auto quad = [&](size_t a, size_t q, size_t r, size_t s) {
             triangle(a,q,s); triangle(a,s,r);
@@ -1624,13 +1621,12 @@ void Car::solve_pair(Car& b,float h,PairStats& stats,FrontLoad& front,int step) 
                 if (i+4<c.ns_) visit(i,i+4);
             }
         };
+        const car_edge::SweptRails rails(b.sweep_.data(), b.x_.data(), b.ns_);
         float earliest=2;
         edges(*this,[&](size_t i,size_t j) {
             const auto lo=glm::min(glm::min(x_[i],x_[j]),glm::min(sweep_[i],sweep_[j]))-offset;
             const auto hi=glm::max(glm::max(x_[i],x_[j]),glm::max(sweep_[i],sweep_[j]))-offset;
-            edges(b,[&](size_t k,size_t l) {
-                if (glm::any(glm::lessThan(glm::max(glm::max(b.x_[k],b.x_[l]),glm::max(b.sweep_[k],b.sweep_[l])),lo)) ||
-                    glm::any(glm::greaterThan(glm::min(glm::min(b.x_[k],b.x_[l]),glm::min(b.sweep_[k],b.sweep_[l])),hi))) return;
+            rails.overlaps(lo,hi,[&](size_t k,size_t l) {
                 const auto hit = car_edge::first_crossing(
                     {sweep_[i],sweep_[j],x_[i],x_[j]},
                     {offset+b.sweep_[k],offset+b.sweep_[l],offset+b.x_[k],offset+b.x_[l]}, earliest);

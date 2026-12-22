@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Walking over steps
+
+The [box movement solver](../../src/game/collision.cpp) sweeps the player up by the height of the blocking riser plus a small clearance, forward, then down to a static landing. A sill and its foundation can share a face. Take the higher top when the contact time and normal match. A movable object at that same face prevents a step. Keep the 45 cm climb limit across the entire movement tick.
+
+Walking into a second wall after stepping up leaves enough horizontal motion to slide along it. A rising jump cannot trigger a step, even at a high tick rate. The step down uses the highest top below the feet with strict horizontal overlap. Check the [movement tests](../../tests/test_collision.cpp) and the [house walking routes](../../tests/test_residential.cpp) together when changing this logic.
+
 ## Multiplayer map and radar
 
 The map uses its centre for the coordinates while the pointer is unavailable. Each legend section starts on its own row. Player labels try both sides before moving vertically to avoid the local arrow, other names and the map panels.
