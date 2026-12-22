@@ -30,8 +30,15 @@ inline float cover(float east, float south, float altitude, float normal_y, Samp
     const float band=smoothstep(18.f,68.f,altitude)*(1.f-smoothstep(.49f,.95f,line));
     const float soil=smoothstep(.70f,.92f,normal_y)*smoothstep(.10f,.65f,ground.weight)*
                      (1.f-smoothstep(.01f,.35f,bed));
-    return max_cover*rain*band*soil*smoothstep(12.f,23.f,ground.road)*
-           smoothstep(.20f,.66f,.64f*grove+.36f*patch);
+    float canopy=rain*band*smoothstep(.20f,.66f,.64f*grove+.36f*patch);
+    // Moist soil behind the strand sustains trees even on Bruna's dry side.
+    // Keep the open beach, then taper back into the existing hillside stands.
+    if (lake::brunaLakeZone({east,south})) {
+        const float rise=altitude-lake::brunaLakeRise;
+        const float shore=smoothstep(1.4f,3.2f,rise)*(1.f-smoothstep(9.f,17.f,rise));
+        canopy=std::max(canopy,shore*(.76f+.24f*patch));
+    }
+    return max_cover*soil*smoothstep(12.f,23.f,ground.road)*canopy;
 }
 
 inline float dead_share(float cover) {

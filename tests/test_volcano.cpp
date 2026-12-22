@@ -7,6 +7,8 @@
 #include "engine/bruna_flows.h"
 #include "engine/physics_world.h"
 #include "engine/world_places.h"
+#include "engine/place_package.h"
+#include "engine/place_plots.h"
 #include <sstream>
 #include "engine/bruna_trees.h"
 #include "engine/bruna_parking.h"
@@ -24,6 +26,52 @@
 #include <cstdio>
 
 using namespace vibe;
+
+TEST_CASE("Lake Bruna picnic clearings have dry decks, bank access and a wooded backdrop", "[volcano][bruna_lake][places]") {
+    const auto& world=places::home();
+    const auto* anchor=world.find("bruna_picnic");
+    const auto* pkg=place_package::open("bruna_picnic");
+    REQUIRE(anchor);
+    REQUIRE(pkg);
+    REQUIRE(pkg->plots.size()==6);
+    const float water=20.9f+volcano::lake::brunaLakeRise;
+    auto surface=[](glm::vec3 p) {
+        const float h=world_drawn_ground_height(p.x,p.z,20.9f,9);
+        return h+raymarch_ground_relief(p.x,p.z,h,20.9f);
+    };
+    for (const auto& plot:pkg->plots) {
+        const auto centre=anchor->at+plot.at;
+        CAPTURE(centre.x,centre.y,centre.z);
+        auto point=[&](float x,float z) { return centre+plots::turned({x,0,z},plot.turns); };
+        for (int i=-8;i<=8;++i) for (int j=-6;j<=6;++j) {
+            const auto p=point(.4f*i,2.6f*j/6.f);
+            const float y=surface(p);
+            CAPTURE(p.x,p.z,y);
+            REQUIRE(y>water);
+            REQUIRE(y<centre.y);
+            REQUIRE(y>centre.y-2.15f);
+            REQUIRE(world.blocked(world.layer("trees"),p.x,p.z));
+            REQUIRE(world.blocked(world.layer("rocks"),p.x,p.z));
+        }
+        // Five 165 mm risers on the side away from the water.
+        // Keep the first two timber treads clear across the sloping Birch banks.
+        if (pkg->designs[plot.design].name=="open") {
+            for (int step=1;step<=2;++step) for (int i=-4;i<=4;++i) {
+                const auto tread=point(i*.25f,2.6f+.33f*step);
+                CHECK(surface(tread)<centre.y-.165f*step);
+            }
+        }
+        const auto foot=point(0,4.25f);
+        CHECK(surface(foot)>=centre.y-.825f);
+        float canopy=0;
+        for (int x=-12;x<=12;x+=3) for (int z=9;z<=21;z+=3) {
+            const auto p=point(float(x),float(z));
+            const auto s=volcano::sample(p.x,p.z);
+            canopy+=volcano::woodland::cover(p.x,p.z,s.height-20.9f,.95f,s)*world.woods(p.x,p.z);
+        }
+        CHECK(canopy/45.f>.3f);
+    }
+}
 
 TEST_CASE("Lake Bruna holds an elongated freshwater basin with a dry rim and landing", "[volcano][bruna_lake]") {
     using namespace volcano;

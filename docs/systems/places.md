@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Lake Bruna picnic groves
+
+From Lake Bruna in Location, follow the shore about 80 m east to the first roofed shelter. Six [plots](../../assets/places/bruna_picnic/place.pkg) reuse three designs. The roofs, pergolas and open decks face the water. Each has a separate [clearing](../../assets/places/bruna_picnic/groves.places) so the gaps between them stay wooded. The [tree sampler](../../src/engine/bruna_trees.h) favours live trees on dry banks from 1.4 to 17 m above lake level while retaining slope, road and lava exclusions.
+
+Rebuild the models and collision boxes with `blender -b --python tools/picnic/make_picnic.py`. Local +Z in the game points uphill to five steps. When moving a deck, update the plot transform and its clearing together. The [lake tests](../../tests/test_volcano.cpp) check dry ground, pile depth, tree and rock exclusion, and the bank at the foot of the stairs.
+
 ## Pier anglers
 
 Two civilian anglers use the [club stations](../../assets/places/bruna_anglers/bruna_anglers.nav). The local world and server append them after the football teams. Both use the sports station behaviour, including interruption for conversation or danger. Their held rods disappear when the activity stops. The rods in the fixed rests and the canoe remain scenery.
