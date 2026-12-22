@@ -1116,9 +1116,10 @@ void VulkanEngine::tick_rocket(float dt) {
         const float rate = rocket_vent::flow_rate(R.stage, R.countdown);
         if (range < 1400.0f) {
             // Reserve the pressure solve for nearby views. Distant shots and
-            // busy vehicle grids use the same outlets with wind-driven puffs.
-            const float blend = glm::smoothstep(230.0f, 340.0f, range);
-            const bool volume = range < 340.0f && R.thr_vis<=.05f && rocket_vent::feed(smokevol::inputs(), base,
+            // busy vehicle grids use the same outlets with wind-driven puffs. (2026-12-23: 150 m, it was 340: the grids stepped all day,
+            // 0.65 ms a frame, for anybody round the service station - seen or not.)
+            const float blend = glm::smoothstep(100.0f, 150.0f, range);
+            const bool volume = range < 150.0f && R.thr_vis<=.05f && rocket_vent::feed(smokevol::inputs(), base,
                 launch_pad_.y, wind_vel_, now, rate * (1.0f - blend), flying);
             const float sprite = (volume ? blend : 1.0f) * (1.0f - glm::smoothstep(1050.0f, 1400.0f, range));
             if (sprite > 0.0f && rate > 0.0f) {

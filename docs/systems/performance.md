@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+**2026-12-23, is it slower than on 14 December?** Five held views, 3440 x 1369, DLSS at half size, the owner's settings, the same RTX 4080: GPU ms on 14 December / 22 December.
+Station 11.1 / 14.9, forest 16.5 / 15.1, beach 9.5 / 12.0, airfield 9.2 / 10.9, from the air 14.1 / 13.8. In play the frame waits for the GPU (`present` in `[cpuprof]`; "record+submit" 14 - 19 ms is that wait).
+- Mesh levels are not the cost: an allowed error of 4 px instead of 1 saves 0.05 ms at the station.
+- The rocket's vapour kept the smoke grids stepping within 340 m of the pad: now 150 m, wind-driven puffs beyond (`places/rocket.cpp`); a burning engine likewise (`car_smoke.cpp`). Station 14.8 -> 14.15.
+- In the club's cellar nothing that grows, no sea and no clouds are drawn (`party_sealed()`, state/party.h; `VIBE_NO_CELLAR_SKIP=1` to compare), its fog is marched at every second pixel: 19.9 -> 16.7.
+
 ## Audio mixer cost
 
 `VIBE_LOG_AUDIO_COST=1` logs mixer time and the number of blocks every

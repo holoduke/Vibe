@@ -224,6 +224,8 @@ PlayerDance party_player_dance() {
     return { party::kMoves[m].clip, party::move_share(m, 7u, P.beats) };
 }
 bool party_indoors() { const Centre& P = S(); return P.there && P.indoors; }
+// (east of x 21.5 is the foot of the stair up to the street doors: from there the outside may show)
+bool party_sealed() { static const bool no = std::getenv("VIBE_NO_CELLAR_SKIP") != nullptr; const Centre& P = S(); return !no && P.there && P.eye == Zone::Club && P.eyep.y - P.at.y < -1.5f && P.eyep.x - P.at.x < 21.5f; }      // VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare)
 bool party_crowd() { const Centre& P = S(); return P.there && (P.eye == Zone::Club || (P.eye == Zone::Top && P.indoors)); }
 void party_frighten(glm::vec3 at) {
     Centre& P = S();

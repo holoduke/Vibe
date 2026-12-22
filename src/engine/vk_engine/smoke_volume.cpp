@@ -897,7 +897,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
     if (draw) {
         // (half the render size; the whole of it where the render size is small already - a picture rendered at
         //  640 x 360 for the upscaler would leave the smoke 320 x 180 texels: they showed from 15 m)
-        G.div = int(render_extent_.height) <= Q.full_under ? 1 : 2;
+        G.div = int(render_extent_.height) <= Q.full_under && !in.room.on ? 1 : 2;      // (a room's fog is a soft veil over the whole picture: every second pixel is enough)
         const VkExtent2D hx{ (render_extent_.width + uint32_t(G.div) - 1) / uint32_t(G.div), (render_extent_.height + uint32_t(G.div) - 1) / uint32_t(G.div) };
         if (G.half_ext.width != hx.width || G.half_ext.height != hx.height || !G.half_img[0]) {
             for (int i = 0; i < 2; ++i) {

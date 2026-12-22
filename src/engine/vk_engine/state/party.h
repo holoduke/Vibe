@@ -12,6 +12,7 @@ bool party_dancing();                                    // the player dances (E
 struct PlayerDance { const char* clip = nullptr; float share = 0.0f; };      // ... which clip, how far through its loop (0..1)
 PlayerDance party_player_dance();
 bool party_indoors();                                    // the eye is inside the building, on any floor: sound_env.cpp
+bool party_sealed();                                     // the eye is in the cellar where no window, door or stair shows the outside: what grows, the sea and the clouds are not drawn (nature/vegetation.cpp, water/water_grid.cpp, render/atmosphere.cpp)
 bool party_crowd();                                      // the eye is among a crowd there: npc_world.cpp shows more bodies
 void party_frighten(glm::vec3 at);                       // a shot: whoever of its people is near makes for the doors
 void party_lights_add_all(glm::vec3 eye, float night);   // render/lights.cpp, each frame

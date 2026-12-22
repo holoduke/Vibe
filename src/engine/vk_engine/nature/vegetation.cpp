@@ -15,6 +15,7 @@
 // cost after culling, including both draws during a mesh/card handover.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/branch_shadows.h"
@@ -738,7 +739,7 @@ bool VulkanEngine::veg_flat_cards_ready() const {
 static float previous_wind = 0.f;
 
 void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
-    if (!veg_cull_pipeline_ || veg_count_ == 0) return;
+    if (!veg_cull_pipeline_ || veg_count_ == 0 || party_sealed()) return;
     if (!veg_groups_async_) prepare_veg_groups(cmd);
     // The command template and instances were uploaded together at frame start.
     VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -942,7 +943,7 @@ float VulkanEngine::veg_lod_res_scale() const {
 }
 
 void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
-    if (veg_count_ == 0) return;
+    if (veg_count_ == 0 || party_sealed()) return;
     const FrameView& fv = current_frame_view_;
     VkPipeline p = depth_only ? veg_depth_pipeline_
                  : (deferred_owns_lighting() && veg_gbuf_pipeline_) ? veg_gbuf_pipeline_

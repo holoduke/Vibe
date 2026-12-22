@@ -640,7 +640,10 @@ void VulkanEngine::car_smoke_tick(float dt) {
             // The previous field may still be parked at the launch pad or
             // an extinguished fire. A new nearby fire can take over at once.
             const bool can_anchor = burning && distance < fire_plume::kRange && g_srcs.empty();
-            const bool held = quality > 0 && vol_on && !(fire_sprites && burning) &&
+            // (2026-12-23: beyond kVolumeReach an engine smokes as particles. Two cars burning 320 m away, out of sight, kept the
+            //  three grids stepping for good: 0.7 ms of every frame, and the grids were not free for smoke close by.)
+            constexpr float kVolumeReach = 150.f;
+            const bool held = quality > 0 && vol_on && !(fire_sprites && burning) && distance < kVolumeReach &&
                 (can_anchor || field.w < 0.5f || smokevol::in_field(at, field));
             if (held) {
                 g_smoke_t = 0.0f;
