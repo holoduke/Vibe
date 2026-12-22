@@ -8,6 +8,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
 #include "scene_ubo.glsl"
+#include "speedboat_hull.glsl"
 
 struct Part { vec4 p; vec4 v; };
 layout(std430, set = 0, binding = 9) readonly buffer Parts { Part parts[]; };
@@ -52,7 +53,7 @@ void main() {
     vec3 up = normalize(cross(rt, fw));
     float ra = rr + 0.5 * sl;
     vA = clamp((r * r) / (rr * ra), 0.0, 1.0) * (1.0 - smoothstep(6.0, 14.0, dist));     // (past ~10 m the cover carries them)
-    if (vA < 0.01) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); vUv = cr; vWorld = c; return; }
+    if (vA < 0.01 || speedboat_dry(c,dist)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); vUv = cr; vWorld = c; return; }
     vec3 wp = c + rt * (cr.x * ra) + up * (cr.y * rr);
     vWorld = wp;
     vUv = cr;

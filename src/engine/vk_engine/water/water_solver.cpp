@@ -324,6 +324,10 @@ bool speedboat::has_local_wake(glm::vec2 stern) {
 // steps, so the scene block names the window the render picture will be in.
 void VulkanEngine::water_solver_fill(SceneUBO& d) {
     Solver& W = g_sw;
+    d.boat_hulls[0].w=0.f;
+    if (speedboats_ && globe::current().home && rt_.water_enabled)
+        for (const auto& boat:speedboats_->boats)
+            if (!boat.parts.empty()) speedboat::add_drawn_hull(d.boat_hulls,boat.drawn,glm::vec3(d.camera_pos));
     static const bool off = env_on("VIBE_NO_SOLVER"), no_parts = env_on("VIBE_NO_FOAM_PARTICLES");
     static const int fixed = std::getenv("VIBE_SW_STEPS") ? std::clamp(std::atoi(std::getenv("VIBE_SW_STEPS")), 0, 8) : -1;
     // (not from high up: flying fast at altitude the window jumped more than a quarter of its width

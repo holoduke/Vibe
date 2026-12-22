@@ -62,7 +62,9 @@ Deep water wakes up in 3.2 m tiles around the recent track. The active area wide
 
 Use the boat tests for coupling and track lifetime. With `VIBE_LOG_SOLVER=1` the game samples the water 5, 8, 12 and 16 m behind each active hull and logs the lowest and highest surface relative to the local level and the peak current. Per-shaft logs give the mean current in the jet from 0.4 to 1.6 m downstream. Positive means aft.
 
-For a clear run from the harbour entrance, use `VIBE_TEST_BOAT=160,1,1,0.12,2` with the camera near (2350, 22, 4460). Test camera 2 follows from 24 m back. Camera 3 looks at the shafts under water. Camera 4 looks across the transom. Cameras 0 and 1 retain the normal berth and driving views. Use `VIBE_SHOT_CLOCK=1` to keep water and hull clocks together in captures.
+For a clear run from the harbour entrance, use `VIBE_TEST_BOAT=160,1,1,0.12,2` with the camera near (2350, 22, 4460). Test camera 2 follows from 24 m back. Camera 3 looks at the shafts under water. Camera 4 looks across the transom. Camera 5 looks back from the helm and camera 6 looks down into the cockpit. Cameras 0 and 1 retain the normal berth and driving views. Use `VIBE_SHOT_CLOCK=1` to keep water and hull clocks together in captures.
+
+The cockpit floor lies 2 cm below the design waterline. The [hull mask](../../shaders/speedboat_hull.glsl) clips the final water hit and water particles inside each drawn boat, including moored boats. It uses the same interpolated position, pitch, roll and heading as the model. The water simulation continues beneath the hull for buoyancy and wakes. When changing the deck or hull profile, check the idle cockpit with `VIBE_TEST_BOAT=160,1,0,0,6` at frame 305 and run the `boat` tests.
 
 ## The speedboats
 

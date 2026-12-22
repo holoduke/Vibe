@@ -703,6 +703,7 @@ vec3 sample_sky(vec3 dir) {
 #include "volcanic_ground.glsl"
 #include "terrain_rm_ground_relief.glsl"   // the open ground close up: hummocks, worn earth, dry mud, mole hills, burrows, outcrops
 #include "terrain_rm_water.glsl"   // Water: flow, normals, foam pattern, ripples
+#include "speedboat_hull.glsl"
 #include "water_level.glsl"   // the water's level: the datum, the sea 1 m under it, the river falling between (wl_at)
 #include "water_surf.glsl"    // the surf on the sea's beaches: fronts that shoal, break, run up the sand and drain back (su_at)
 // The water's simulation (vk_engine/water_sim.cpp): the wind sea's FFT cascades, the ripple field.

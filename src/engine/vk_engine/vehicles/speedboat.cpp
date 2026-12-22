@@ -32,7 +32,6 @@
 namespace vibe {
 namespace {
 using namespace speedboat;
-constexpr float kDrawn = 1100.0f;
 struct Paint { glm::vec3 hull, accent, cowl; };
 const Paint kPaint[kCount] = { { { 0.030f, 0.085f, 0.20f }, { 0.72f, 0.13f, 0.045f }, { 0.045f, 0.050f, 0.058f } },
                                { { 0.52f, 0.045f, 0.030f }, { 0.90f, 0.88f, 0.82f }, { 0.80f, 0.80f, 0.78f } },
@@ -69,7 +68,7 @@ const Test& test() {
 } // namespace
 
 bool VulkanEngine::boat_driving() const { return speedboats_ && speedboats_->at >= 0; }
-bool VulkanEngine::boat_cockpit() const { return boat_driving() && speedboats_->cam == 1; }
+bool VulkanEngine::boat_cockpit() const { return boat_driving() && (speedboats_->cam == 1 || speedboats_->cam == 5); }
 float VulkanEngine::boat_fov_extra() const { return boat_driving() ? speedboats_->fov : 0.0f; }
 
 // The model, once somebody comes near the harbour: read on another thread, then one record a part and boat.
@@ -179,7 +178,7 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         for (int i = 0; i < kCount; ++i) {
             auto& b = speedboats_->boats[i].b;
             b.berth = kPlace + glm::vec3(kBerth[i].x, 0.0f, kBerth[i].z); b.berth_yaw = kBerth[i].yaw;
-            // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom)
+            // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom), 5 (helm looking aft), 6 (cockpit overhead)
             // start in the clear channel. Standard cameras start at the pontoon.
             if (test().frame>=0 && test().cam>=2 && test().boat==i) {
                 b.berth=glm::vec3(2350.f,0.f,4460.f);
@@ -389,10 +388,13 @@ void VulkanEngine::boat_after(float dt) {
     const glm::vec3 fwd = -glm::vec3(o.drawn[2]), c(o.drawn[3]);
     const float yaw = std::atan2(fwd.x, -fwd.z), v = glm::length(o.b.v);
     glm::vec3 eye; float y = 0.0f, p = 0.0f;
-    if (S.cam==3 || S.cam==4) {
+    if (S.cam>=3 && S.cam<=6) {
         const auto local=[&](glm::vec3 at){return glm::vec3(o.drawn*glm::vec4(at,1.f));};
-        eye = S.cam==3 ? local({.18f,-.58f,5.08f}) : local({1.35f,1.95f,7.35f});
-        const auto aim=glm::normalize(local({0,S.cam==3 ? -.50f : .32f,4.02f})-eye);
+        // For the view aft from the helm lean inboard to clear the seat back.
+        constexpr glm::vec3 eyes[]={{.18f,-.58f,5.08f},{1.35f,1.95f,7.35f},{0,1.54f,.52f},{1.6f,4.7f,2.4f}};
+        constexpr glm::vec3 targets[]={{0,-.50f,4.02f},{0,.32f,4.02f},{0,0,1.88f},{0,0,.45f}};
+        eye=local(eyes[S.cam-3]);
+        const auto aim=glm::normalize(local(targets[S.cam-3])-eye);
         y=std::atan2(aim.x,-aim.z); p=std::asin(aim.y);
     } else if (S.cam == 1) {
         eye = glm::vec3(o.drawn * glm::vec4(kHelm + glm::vec3(0.0f, 0.70f, -0.06f), 1.0f));

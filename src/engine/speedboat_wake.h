@@ -7,6 +7,20 @@ namespace vibe::speedboat {
 // Keep the distant ripple fallback for boats outside the solver window.
 bool has_local_wake(glm::vec2 stern);
 
+// Use the very same interpolated transform as boat_parts, even when tied
+// up or the solver is asleep. The first three w's bound the water search.
+inline void add_drawn_hull(glm::vec4 (&frames)[3*kCount], const mat4& drawn, vec3 eye) {
+    const int n=int(frames[0].w);
+    const float d=glm::distance(eye,vec3(drawn[3]));
+    if (n>=kCount || d>kDrawn) return;
+    frames[3*n]=glm::vec4(vec3(drawn[3]),0.f);
+    frames[3*n+1]=drawn[0];
+    frames[3*n+2]=drawn[1];
+    frames[0].w=float(n+1);
+    frames[1].w=n ? std::min(frames[1].w,d-4.f) : d-4.f;
+    frames[2].w=n ? std::max(frames[2].w,d+4.f) : d+4.f;
+}
+
 // One moving pressure source and two steered jets per hull. Same layout
 // as BoatSource in water_solver.comp. All speeds are metres per second.
 struct WakeSource {

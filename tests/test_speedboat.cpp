@@ -3,6 +3,19 @@
 #include "engine/speedboat_wake.h"
 #include "game/level.h"
 
+// Exercise the actual water and particle clipping rule with the same three
+// frames the draw path packs, including the distance bounds in their w's.
+namespace deck_test {
+using glm::vec3;
+using glm::mix;
+using glm::smoothstep;
+using std::abs;
+using std::max;
+using std::pow;
+struct Scene { glm::vec4 boat_hulls[9]{}; } scene;
+#include "../shaders/speedboat_hull.glsl"
+}
+
 namespace {
 using namespace vibe;
 using namespace vibe::speedboat;
@@ -14,6 +27,37 @@ struct Run {
     template <class S> void go(float s, S&& sea) { for (int i = 0; i < int(s / kDt); ++i) { b.step(world, kDt, sea); world.step(kDt); } }
     float yaw() const { const auto f = b.ahead(); return std::atan2(f.x, -f.z); }
 };
+
+TEST_CASE("speedboat: water and foam stay outside the cockpit as the drawn hull heels and pitches", "[boat][wake]") {
+    using deck_test::scene;
+    using deck_test::speedboat_dry;
+    const vec3 eye(2350,22,4460);
+    auto dry=[&](vec3 at){return speedboat_dry(at,glm::distance(at,eye));};
+    scene={};
+    CHECK_FALSE(dry(eye));
+    for (int i=0;i<kCount;++i) {
+        Boat b;
+        b.place(eye+vec3(i*9.f,-1.5f,-i*8.f),i*1.35f);
+        b.body=glm::rotate(b.body,.22f*i,vec3(0,0,1));
+        b.body=glm::rotate(b.body,-.11f*i,vec3(1,0,0));
+        CHECK_FALSE(dry(b.point({0,0,1})));
+        add_drawn_hull(scene.boat_hulls,b.body,eye);
+        for (float z:{-.59f,.42f,1.4f,2.61f,3.38f})
+            for (float x:{-.76f,0.f,.76f})
+                for (float y:{-.02f,.06f,.38f,.76f})
+                    CHECK(dry(b.point({x,y,z})));
+        CHECK(dry(b.point({0,.91f,-2.5f})));
+        CHECK_FALSE(dry(b.point({.78f,.8f,-2.5f}))); // beside the tapered bow
+        CHECK_FALSE(dry(b.point({0,0,3.46f})));     // just aft of the transom
+        CHECK_FALSE(dry(b.point({0,-.45f,0})));    // below the keel
+        for (float x:{-1.19f,1.19f}) CHECK_FALSE(dry(b.point({x,0,0})));
+        for (int j=0;j<2;++j) CHECK_FALSE(dry(b.prop_centre(j)));
+    }
+    CHECK(dry(eye+vec3(0,-1.5f,1))); // filling later frames preserves the nearest one
+    scene={};
+    add_drawn_hull(scene.boat_hulls,glm::translate(mat4(1.f),eye+vec3(kDrawn+5.f,0,0)),eye);
+    CHECK(scene.boat_hulls[0].w==0.f);
+}
 
 TEST_CASE("speedboat: hull and propeller couple independently to the water", "[boat][wake]") {
     Boat b;

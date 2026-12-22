@@ -15,6 +15,7 @@ namespace vibe::speedboat {
 using glm::vec2; using glm::vec3; using glm::mat4;
 
 constexpr int   kCount   = 3;
+constexpr float kDrawn   = 1100.f;
 constexpr float kMass    = 1450.0f;
 constexpr float kDraft   = 0.42f;            // the hull's depth in the water at rest
 constexpr float kLength  = 6.9f, kBeam = 2.36f;
