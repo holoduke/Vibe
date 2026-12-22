@@ -1504,7 +1504,7 @@ void main() {
     // Winter (P_FADE2.z = the snow cover, 0..1): the sheet of snow lies 6 - 44 cm deep
     // (terrain_rm_heightfield.glsl snow_layer_h), so short grass is under it and long grass
     // stands out of it: the shorter a clump, the more of them are left out.
-    float snow_keep = 1.0 - P_FADE2.z * (1.0 - smoothstep(0.30, 0.60, P_SHAPE.x * mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f))));
+    float snow_keep = 1.0 - smoothstep(0.0, 0.45, P_FADE2.z) * (1.0 - smoothstep(0.30, 0.60, P_SHAPE.x * mix(P_OBJ2.x, P_OBJ2.y, h_sqrt(f))));
     keep *= mix(1.0, snow_keep, smoothstep(0.1, 0.5, P_FADE2.z));
     if (keep < 0.999 && (keep <= 0.03 || h_sqrt(seed + f + 9.0) > sqrt(keep))) return;
     float dens = P_OBJ.x * grows;

@@ -6,6 +6,27 @@
 
 using namespace vibe::static_cells;
 
+TEST_CASE("static cells: covered bodies never promote or extend the player footprint", "[static_cells][physics]") {
+    const Centre player{-129.f,126.f,512.f,64.f};
+    Centre body{player.x,player.z};
+    std::unordered_map<int64_t, CellNeed> cells;
+    REQUIRE(needs(&player,1,128.f,64.f,cells));
+    for (float speed : {0.f, 42.f, 400.f}) {
+        body_radii(speed,body.want,body.urgent);
+        for (int i=-68;i<=68;++i) {
+            body.x=player.x+float(i);
+            body.z=player.z+float(i/3);
+            if (!covers(player,body)) continue;
+            const Centre pair[]{player,body};
+            REQUIRE_FALSE(needs(pair,2,128.f,64.f,cells));
+        }
+    }
+    CHECK(covers(player,{player.x+52,player.z,25,7}));
+    CHECK_FALSE(covers(player,{player.x+52,player.z,120,16}));
+    CHECK_FALSE(covers(player,{player.x,player.z,520,6}));
+    CHECK_FALSE(covers(player,{player.x-600,player.z,24,6}));
+}
+
 TEST_CASE("static cells: moving within a band updates distance, crossing it changes demand", "[static_cells]") {
     std::unordered_map<int64_t, CellNeed> out;
     Centre c{64.f,64.f,80.f,60.f};

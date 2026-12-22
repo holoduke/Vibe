@@ -22,6 +22,7 @@ struct Ship {
     vec3 centre{};
     mat4 body{1}, previous{1};
     uint32_t id=0;
+    bool visual=false;
     PhysicsWorld::BodyHandle handle=0;
     std::array<float,stations*2> heights{};
     vec2 flow{};
@@ -55,8 +56,10 @@ struct Ship {
     void advance(PhysicsWorld& world,vec3 base,float dt,bool sample,Sample& sea,vec2 wind) {
         const vec3 berth=base+origin;
         if (!id) {
-            body=previous=glm::translate(mat4(1),berth);
-            id=world.add_debris_compound(boxes.data(),boxes.size(),berth,glm::quat(1,0,0,0),mass,{},{});
+            if (!visual) body=glm::translate(mat4(1),berth);
+            previous=body;
+            id=world.add_debris_compound(boxes.data(),boxes.size(),vec3(body[3]),
+                                         glm::normalize(glm::quat_cast(body)),mass,{},{});
             if (!id) return;
             handle=world.handle_of(id);
             sample=true;
@@ -98,7 +101,7 @@ struct Ship {
     }
 
     mat4 transform(vec3 base) const {
-        if (!id) return mat4(1);
+        if (!id && !visual) return mat4(1);
         auto local=body;
         local[3]-=glm::vec4(base,0);
         return glm::translate(local,-origin);

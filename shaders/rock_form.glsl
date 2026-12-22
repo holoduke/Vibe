@@ -187,7 +187,7 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
         c = mix(c,basalt,lava);
     }
     float snow = brunaSnow(wp,Nd.z) * smoothstep(0.5, 0.8, Nd.y) * (wp.y > kSnowLowest ? stream_snow_clear(wp.xz) : 1.0);
-    return mix(c, vec3(0.62, 0.65, 0.70), clamp(snow * (0.85 + 0.15 * n2), 0.0, 1.0));
+    return mix(c, vec3(0.660, 0.682, 0.715), clamp(snow * (0.85 + 0.15 * n2), 0.0, 1.0));
 }
 #endif
 
@@ -242,7 +242,7 @@ vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, f
     c = mix(c, green, turf * 0.92);
     c *= mix(vec3(1.),vec3(.68,.46,.39),brunaBare(wp));
     float snow = brunaSnow(wp,Nd.z) * smoothstep(0.5, 0.8, Nd.y) * (wp.y > kSnowLowest ? stream_snow_clear(wp.xz) : 1.0);
-    return mix(c, vec3(0.62, 0.65, 0.70), clamp(snow, 0.0, 1.0));
+    return mix(c, vec3(0.660, 0.682, 0.715), clamp(snow, 0.0, 1.0));
 }
 
 // ---- WHITE SANDSTONE: the third look (normal index -11; rock_sandstone.cpp) -------------------

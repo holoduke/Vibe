@@ -1094,6 +1094,10 @@ void PhysicsWorld::static_stream(const StreamPlace* places, size_t n) {
         const float sp = bi.GetLinearVelocity(id).Length();
         static_cells::Centre c{ float(p.GetX()), float(p.GetZ()), 0.0f, 0.0f };
         static_cells::body_radii(sp, c.want, c.urgent);
+        // A wheel, limb or fragment inside the player's collision footprint
+        // cannot change demand just by moving. Retain independent requests
+        // for outliers, including fast projectiles and sleeping props.
+        if (n && static_cells::covers(cs.front(), c)) return;
         cs.push_back(c);
     };
     auto sleeping = [&](const JPH::BodyID& id) {

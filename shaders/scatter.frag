@@ -184,7 +184,7 @@ void main() {
             float rate = max(vRotSeed.x > 12.5 ? 0.17 : 0.0, snow);
             float dn   = (N.x - tex_n.x) + (N.z - tex_n.z);
             stone_acc  = ceil(clamp(rate - 1.0 + N.y - 4.0 * dn * dn * (1.0 - hgt), 0.0, 1.0));
-            albedo = mix(albedo, snow > 0.17 ? vec3(0.62, 0.65, 0.70) : vec3(0.130, 0.112, 0.082), stone_acc * (snow > 0.17 ? 1.0 : 0.8));
+            albedo = mix(albedo, snow > 0.17 ? vec3(0.660, 0.682, 0.715) : vec3(0.130, 0.112, 0.082), stone_acc * (snow > 0.17 ? 1.0 : 0.8));
             brunaRockDrift(wpos,N,albedo);
             // the grain in the gloss, near only (gone by 13 m)
             stone_rough = mix(1.0, mix(1.22, 0.74, smoothstep(0.25, 0.75, hgt)), 1.0 - clamp((vDistToCam - 3.0) / 10.0, 0.0, 1.0));

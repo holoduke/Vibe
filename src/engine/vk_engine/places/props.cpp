@@ -936,7 +936,7 @@ void VulkanEngine::rebuild_tick_aabbs() {
     }
     jeep_player_colliders(tick_aabbs_);          // the cars (not the one the player sits in)
     for (auto* port : {env_->fleet.get(),env_->yachts.get()}) {
-        if (port && port->active)
+        if (port && port->simulated)
             port->walk(tick_aabbs_,player_.position,player_.position+glm::vec3(0,player_.shape().min.y,0),
                        player_.on_ground && !fly_mode_,platform::pending());
     }

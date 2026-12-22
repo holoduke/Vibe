@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Distance and physics work](systems/places.md#distance-and-physics-work) covers boat simulation, traffic suspension, parked vehicle collision models and redundant static cell requests.
+
 - 2026-12-22. [Marea's Blender model](../tools/harbor/marea.py) splits close fittings by deck area. [Marine paint](../shaders/ship_paint.glsl) uses ship-local UVs for plate seams, rust and tide marks on the moving hull.
 
 - 2026-12-22. [Marea at berth 02](../tools/harbor/README.md#marea-at-berth-02) describes the container ship's buoyancy, deck contacts and crane transfer.
@@ -63,6 +65,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [West Court turf and match sounds](systems/places.md#west-court-turf-and-match-sounds) covers cut grass on both pitches, positional ball contacts and player calls.
 
 - 2026-12-22. [Loose stone and high plants on Bruna](systems/terrain.md#loose-stone-and-high-plants-on-bruna) covers the small clinker, its placement rule, lichen and the plants above the treeline, the exact blend of the survey and the measured GPU times.
+- **Lying snow** (2026-12-22): `shaders/snow_surface.glsl` (relief, edge, colour, glints), `snow_ground` in `terrain_rm_shading_helpers.glsl`. See `docs/systems/terrain.md` "Lying snow".
 
 - 2026-12-22. [Snow pockets and rock rendering](systems/terrain.md#snow-pockets-and-rock-rendering) covers ash-stained drifts on Bruna, the nearby rock list and texture work on steep terrain.
 

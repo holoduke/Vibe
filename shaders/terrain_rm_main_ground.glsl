@@ -102,6 +102,11 @@
             float w_sc = sm * far_s, w_rk = st * (1.0 - sm) * far_s, w_so = (1.0 - st) * (1.0 - sm) * far_e * (1.0 - lawn);
             // Loose earth's scanned clods shouldn't reappear on top of a cached beach.
             if (w_so > 0.0) w_so *= 1.0 - smoothstep(0.12, 0.45, beach_sand(pos.xz));
+            // (2026-12-22: nor over summer's old snow, whose twigs and stones lie under it. The baked colour tells it: pale, and no redder than blue.)
+            if (pos.y > kSnowLowest - 1.0) {
+                float lies = smoothstep(0.32, 0.48, mate.g) * (1.0 - smoothstep(-0.02, 0.03, mate.r - mate.b));
+                w_sc *= 1.0 - lies; w_rk *= 1.0 - lies; w_so *= 1.0 - lies;
+            }
             // (2026-12-10, agent "polish": the two-levels-up read below only as far as the grain gives the detail
             //  back - where it gave back little (a lawn's edge, earth beyond 9 m) the slope was left soft and smooth:
             //  the "glassy" patch on a sunlit steep slope seen from 1 - 2 m)
@@ -948,9 +953,22 @@
         if (scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.03) h = 0.0;
         gnd_h = h * brunaLoose;
     }
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE)
+    // (baked: once per texel. Per pixel only where prints and tracks keep the bake away, so that they lie in the same snow.)
+    g_mat_nm_ok = false; g_snow_fill = 0.0;
+#ifdef VIBE_BAKE
+    if (g_snow > 0.01 || pos.y > kSnowLowest - 1.0) snow_ground(pos.xz, pos.y > kSnowLowest - 1.0);
+#else
+    if (g_snow > 0.01 && t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)) snow_ground(pos.xz, pos.y > kSnowLowest - 1.0);
+#endif
+    if (!g_mat_nm_ok && g_nb_ok) g_mat_nm = g_snow_n = normalize(vec3(g_nb.x, 1.0, g_nb.y));
+    else if (!g_mat_nm_ok) g_mat_nm = g_snow_n = nor;
+    g_mat_nm_ok = true;
+#endif
     float snow_h = 0.0;                // the snow's own surface, as height above the same base
     float snow_cov = 0.0;
-    float snow_depth = 0.0;
+    float snow_depth = 0.0, snow_pack = 0.0;
+    vec3 snow_shade = vec3(1.0);
     {
         // (no snow lies in the wet band: snow x (1 - w'), the reference's rule - g_snow itself, so
         //  the material's snow colour, getMaterial, follows)
@@ -992,7 +1010,20 @@
                     }
                     n_s = normalize(mix(plain, nor, smoothstep(reach - 12.0, reach, t)));
                 }
+#if defined(VIBE_WATER) || defined(VIBE_LITE)
                 snow_cov *= smoothstep(0.35, 0.7, n_s.y);
+                vec4 s_rel = vec4(0.0);
+#else
+                // Which slope holds snow is the landscape's matter, not a pebble's; where it ends: snow_edge.
+                float s_up = g_snow_n.y;
+                float s_px = t * 1.5 * scene.viewport.w;
+                snow_cov *= snow_edge(smoothstep(0.44, 0.84, s_up), pos.xz, s_px, 0.6 * g_snow_fill);
+                snow_cov = mix(smoothstep(0.0, 0.45, snow_cov), snow_cov, hw_pave);      // (lying snow is there or not: no veil over turf)
+                vec4 s_rel = snow_relief(pos.xz, s_px, s_up) * (1.0 - hw_pave);
+                snow_pack = s_rel.w; snow_shade = snow_hollow(s_rel.z, s_px);
+                n_s = normalize(mix(n_s, g_snow_n, mix(0.8, 1.0, smoothstep(reach - 12.0, reach, t))));
+                n_s = normalize(n_s / max(n_s.y, 0.2) - vec3(s_rel.x, 0.0, s_rel.y));
+#endif
                 // The displacement, normal and colour use the same hit.
                 vec2 snow_track = vec2(0.0);
                 if (gnd_h_on || t < 40.0) {
@@ -1007,16 +1038,19 @@
                 // the normal above is made from) and the prints pressed in.
                 if (gnd_h_on) {
                     float lump = 0.030 * g_snow * noise2(pos.xz * 2.6 + 3.0) * smoothstep(0.0, 0.4, snow_cov);
-                    float lvl = snow_cov * 0.11 + lump;
+                    float lvl = snow_cov * 0.11 + lump + 0.12 * smoothstep(0.35, 0.75, snow_cov);      // (deep snow buries the clods)
                     float in_low = smoothstep(-0.004, 0.008, lvl - gnd_h) * smoothstep(0.0, 0.08, snow_cov);
+                    in_low = mix(in_low, 1.0, smoothstep(0.45, 0.80, snow_cov));      // (only a thin rim shows what is under it)
                     // (a full sheet needs no level of its own - only its lumps and a floor for the
                     //  prints to be pressed into: lifting every pixel of a white field by a hand's
                     //  width bought nothing and smeared at the screen's edge)
-                    snow_h = max(mix(lvl, 0.05 + lump, smoothstep(0.6, 1.0, snow_cov)) - 0.8 * snow_depth, 0.0);
+                    snow_h = max(mix(lvl, 0.05 + lump + s_rel.z, smoothstep(0.6, 1.0, snow_cov)) - 0.8 * snow_depth, 0.0);
                     snow_cov = mix(in_low, snow_cov, smoothstep(14.0, 24.0, t));
                 }
                 // Fine grain of the snow surface (it is never a mirror-smooth sheet).
+#ifdef VIBE_WATER
                 if (t < 22.0) n_s = normalize(n_s + vec3(tile_noise2(pos.xz, 38.0, vec2(0.0)) - 0.5, 0.0, tile_noise2(pos.xz, 38.0, vec2(17.0)) - 0.5) * 0.10 * (1.0 - smoothstep(4.0, 22.0, t)));
+#endif
                 // Tracks (post_fx.cpp): the snow's normal follows the ruts and their rims - the
                 // displacement alone barely showed on a white sheet (its normal came from the
                 // landscape's height, which knows nothing of them).
@@ -1051,13 +1085,19 @@
     // a baked pixel at home the baked home heights (below). Turned away from the sun at THAT
     // scale the ground is in its own shade (dif_macro: gates the march in part 4).
     vec3 n_macro = nor;
-    if (g_nb_ok) n_macro = normalize(vec3(g_nb.x, 1.0, g_nb.y));
+    bool by_prints = false;
+#if !defined(VIBE_BAKE) && !defined(VIBE_WATER) && !defined(VIBE_LITE)
+    // (ground that prints or tracks keep from the baked picture is lit as that picture is: by its own fine normal a slope that the
+    //  sun grazes went dark in blots round whoever walked over the snow - 2026-12-22)
+    by_prints = !rm_baked && (g_bake_why == 2 || g_bake_why == 3) && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)));
+#endif
+    if (g_nb_ok && !by_prints) n_macro = normalize(vec3(g_nb.x, 1.0, g_nb.y));
 #if !defined(VIBE_BAKE)
     // (a baked pixel at home: the home tile's baked heights, four texture reads 1.5 m apart. Measured:
     //  the patch mesh's own normal, rm_patch_coarse_n - four formula heights - made the close view
     //  7.0 ms instead of 3.0; the hit point's screen-space slope showed the mesh's facets. Beyond
     //  home the fine normal is kept: wrap only.)
-    else if (rm_baked && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) n_macro = meshNormal(pos.xz);
+    else if (by_prints || (rm_baked && all(lessThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0))))) n_macro = meshNormal(pos.xz);
 #endif
     // (the fade, the 0.12 wrap and the 'terrain shading contrast' power: surface_light.glsl sl_ground_cos - one formula
     //  with asphalt on a mesh, deferred_lighting.frag)

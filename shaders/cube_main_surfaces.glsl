@@ -794,7 +794,7 @@
                 else if (rate > 0.0) rate *= sand_snow_keep(vWorldPos.xz);      // (nor on other rock standing in it; thinning out round it as the ground does)
                 float dn = rf_bump.x + rf_bump.z;
                 float acc = ceil(clamp(rate - 1.0 + N.y - dn * dn * (1.0 - rf.h), 0.0, 1.0));
-                albedo = mix(albedo, vec3(0.62, 0.65, 0.70), acc);
+                albedo = mix(albedo, vec3(0.660, 0.682, 0.715), acc);
                 rf.h = min(rf.h + acc * min(rate, 0.05), 1.0);
                 g_rf_rough = mix(1.0, mix(1.20, 0.74, smoothstep(0.2, 0.8, rf_scan_h)), 1.0 - clamp((cam_dist - 3.0) / 10.0, 0.0, 1.0));
                 g_rf_rough = mix(g_rf_rough, 1.3, acc);

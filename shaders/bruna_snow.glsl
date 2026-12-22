@@ -24,6 +24,6 @@ BRUNA_SNOW_FN float brunaRetention(float summer, float up, float south, float ve
 }
 #else
 vec3 brunaIce(float dirt) {
-    return mix(vec3(.54,.56,.58),vec3(.225,.196,.165),smoothstep(.26,.84,dirt));
+    return mix(vec3(.655,.678,.712),vec3(.270,.240,.205),smoothstep(.34,.92,dirt));
 }
 #endif

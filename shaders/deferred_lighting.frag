@@ -862,7 +862,7 @@ void dl_main(ivec2 frag, float z_buf) {
         else if (cpaint) { albedo *= mix(1.0, 0.93, wet_amount); cc_r = car_wet_roughness(dry_coat, wet_amount); } \
         else { if (!leafy && metallic < 0.5) albedo *= mix(1.0, 0.58, wet_amount); \
                roughness = mix(roughness, min(roughness, wx_st > 0.3 ? 0.06 : 0.16), wet_amount * 0.85); } \
-        if (wx_sc > 0.001) { albedo = mix(albedo, vec3(0.86, 0.89, 0.93), wx_sc * (leafy ? 0.75 : 1.0)); roughness = mix(roughness, 0.8, wx_sc); cc_r = mix(cc_r, 0.8, wx_sc); } }
+        if (wx_sc > 0.001) { albedo = mix(albedo, vec3(0.775, 0.800, 0.835), wx_sc * (leafy ? 0.75 : 1.0)); roughness = mix(roughness, 0.8, wx_sc); cc_r = mix(cc_r, 0.8, wx_sc); } }
     if (wx_on || wx_sc > 0.001) WX_LOOK(wx_on ? (wx_car >= 0.0 ? wx_car : wx_wet(wx_rt, 0.5)) * wx_scale : 0.0)
 
     // "Simplest shading": the colour, and nothing else. (alpha 0 = geometry, as above)

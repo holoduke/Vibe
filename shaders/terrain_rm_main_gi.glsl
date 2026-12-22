@@ -469,6 +469,21 @@
         }
     }
     vec3 col = mate * lin + gi_indirect;
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_BAKE)
+    // Snow: light goes in and comes out again beside a bump, bluer - its shaded side is never dead - and single
+    // crystals flash. (snow_surface.glsl)
+    if (mate.g > 0.42 && hw_pave < 0.5) {
+        float sw = snow_of(mate) * (1.0 - hw_pave) * (1.0 - sand_cov);
+        if (sw > 0.01) {
+            vec3 sunl = scene.sun_color.rgb * (scene.sun_color.a * sha * cl_sh);
+            float back = max(dot(n_macro, sunDir) - dif, 0.0);
+            col += mate * sunl * vec3(0.16, 0.21, 0.29) * (back * sw);
+            float spx = t * 1.5 * scene.viewport.w;
+            if (t < 30.0 && dif > 0.02)
+                col += sunl * (2.4 * sw * (1.0 - smoothstep(9.0, 30.0, t)) * snow_glint(pos, nor, -rd, sunDir, spx));
+        }
+    }
+#endif
     vec3 prb_lamps = lin - prb_sun - prb_fill;      // (every local light: road_probe.glsl)
     if (RMDBG(2097152)) col = vec3(0.9 * cl_sh * cl_sh);      // view: the cloud shadow map on the ground (white = open sky)
 #if RM_PART == 4 || !defined(RM_PART)

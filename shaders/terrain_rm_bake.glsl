@@ -86,8 +86,6 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
             max(abs(pos.x - scene.camera_pos.x), abs(pos.z - scene.camera_pos.z)) > 0.45 * span_t) { g_bake_why = 1; return false; }
         lf = g_bake_top;
     }
-    if (g_foot_r2 > 0.0 && dot(pos.xz - g_foot_c, pos.xz - g_foot_c) < g_foot_r2 + 1.0) { g_bake_why = 2; return false; }
-    { vec2 tr = track_dr(pos.xz); if (tr.x + tr.y > 0.002) { g_bake_why = 3; return false; } }   // (tracks: per pixel, post_fx.cpp)
     lf = max(lf, g_bake_lmin);
     float l0 = floor(lf), f = lf - l0;
     float span0 = float(kBakeSize) * kBakeTexel0 * exp2(l0);
@@ -102,6 +100,10 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
         n = mix(n, textureLod(u_bake_n, u1, 0.0).rg, f);
     }
     if (m.a < min_a) { g_bake_why = 4; g_bake_ma = m.a; return false; }
+    // (after the flag, 2026-12-22: steep ground is worked out in its own way, with prints near by or not - asked before it, its
+    //  bare rock went under smooth snow wherever somebody walked)
+    if (g_foot_r2 > 0.0 && dot(pos.xz - g_foot_c, pos.xz - g_foot_c) < g_foot_r2 + 1.0) { g_bake_why = 2; return false; }
+    { vec2 tr = track_dr(pos.xz); if (tr.x + tr.y > 0.002) { g_bake_why = 3; return false; } }   // (tracks: per pixel, post_fx.cpp)
     n = n * 2.0 - 1.0;
     nor = vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.04)), n.y);
     nor = normalize(nor);
