@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Eroded banks](systems/terrain.md#eroded-banks) covers outer bends, exposed shores, undercut sand and the walkable turf above it.
 - 2026-12-22. [Tree shadow transitions](systems/forest-micromaps.md#tree-shadow-transitions) covers distance fades for sunlight, leaf tint and canopy shade.
 - 2026-12-22. [Incident recovery](systems/traffic-and-navigation.md#incident-recovery) covers stalled vehicles, abandoned wrecks, ambulance handoffs and unreachable casualties.
 - 2026-12-21. [Cooling towers at night](systems/places.md#power-station-surface-finish) covers shell shading and the independent warning lights.

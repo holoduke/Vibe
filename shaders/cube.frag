@@ -1483,7 +1483,9 @@ void main() {
         // Keep the orange rock lichen off maintained concrete above the splash zone
         // (Gannet's quay). The wet band and the submerged masonry still weather.
         bool clean_quay = vTexParams.w < -0.5 && albedo_idx_raw == 24 && vWorldPos.y > sw_sea_level_mean() + 2.0;
-        if (!is_terrain_pre && !cd_leaf && g_people_mat <= 0 && vTexParams.w > -1.5 && !clean_quay && SW_ON(131072)) {
+        // Loose sand cannot hold rock pools, barnacles or lichen. Keep the wet band below.
+        bool sand_bank = is_mesh_draw && int(vTexParams.y - 0.5) == -14;
+        if (!is_terrain_pre && !cd_leaf && g_people_mat <= 0 && vTexParams.w > -1.5 && !clean_quay && !sand_bank && SW_ON(131072)) {
             vec3 ta = sw_tidal(albedo, N, sw_tr, vWorldPos, g_gp_h >= 0.0 ? g_gp_h : 0.5, sw_tk);
             if (sw_tk > 0.0) albedo = ta;
         }

@@ -173,16 +173,8 @@ void VulkanEngine::rockf_poll() {
             if (!rockf::load_kit("assets/rocks/sea.rockf", true, &sb))
                 log::warnf("[rocks] assets/rocks/sea.rockf missing or not understood - no rocks in the sea (tools/rocks/make_formations.py --set sea makes it)");
         }
-        R.kit.resize(rockf::kit().size());
     }
     if (!R.ok) return;
-    // The physics world's rock meshes: one per piece, built once on a worker thread.
-    if (!R.phys_requested && physics_) {
-        R.phys_requested = true;
-        std::vector<std::vector<glm::vec3>> pieces(rockf::kit().size());
-        for (size_t p = 0; p < pieces.size(); ++p) rockf::collision_triangles(int(p), pieces[p]);
-        physics_->mesh_pieces_build_async(std::move(pieces));
-    }
     const rockf::Ground ground = [this](float x, float z) {
         return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, rt_.water_level, 9);
     };
@@ -225,6 +217,7 @@ void VulkanEngine::rockf_poll() {
             // (2026-11-28, the owner: "make sure the water streams round the rocks, small ones too":
             //  any formation with its foot in the stream's water - the worn whalebacks by the bank, the
             //  small stones of the scree - not only those placed AS stream rocks)
+            if (in.why == 13) continue;  // follows the shoreline, never a circular pier in the channel
             const float s_here = (in.why == 5 || in.why == 6) ? -1e9f : wc::stream_surface(glm::vec2(in.pos.x, in.pos.z), rt_.water_level);
             const bool in_stream = s_here > -1e8f && in.lo.y < s_here - 0.05f;
             if (in.why == 8 || (in.why == 9 && in.lo.y < rt_.water_level - 0.05f) || in_stream) {      // (a boulder at the edge with its feet in the river too)
@@ -241,6 +234,15 @@ void VulkanEngine::rockf_poll() {
                 river_pier_add(glm::vec2(in.pos.x, in.pos.z), 0.75f * 0.5f * std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z), under ? in.hi.y : 1e5f);
             }
         }
+    }
+    // Placement appends the site-specific cut banks before either consumer takes a snapshot.
+    if (R.kit.size() != rockf::kit().size()) R.kit.resize(rockf::kit().size());
+    // The physics world's rock meshes: one per piece, built once on a worker thread.
+    if (!R.phys_requested && physics_) {
+        R.phys_requested = true;
+        std::vector<std::vector<glm::vec3>> pieces(rockf::kit().size());
+        for (size_t p = 0; p < pieces.size(); ++p) rockf::collision_triangles(int(p), pieces[p]);
+        physics_->mesh_pieces_build_async(std::move(pieces));
     }
     // The cliff walls round the camera (rock_cliffs.cpp): their slots follow the fixed formations.
     // (made on a worker: the Env it gets copies the world's boxes round the cell - world_.aabbs
@@ -615,7 +617,10 @@ void VulkanEngine::rockf_tops_poll() {
     for (size_t idx : in_win) items.push_back({ &rockf::kit()[size_t(I[idx].piece)].lod[1], rockf::transform(I[idx]), I[idx].why == 8 || I[idx].look >= 2, false });      // (the sandstone's slickrock and cliff walls: bare, no grass on them)
     job = std::async(std::launch::async, [items = std::move(items), N, T, org, n_in = in_win.size()]() { jobs::Background bg;
     std::vector<float> P(size_t(N) * N * 2, 0.0f);
+    bool cut_banks = false;
     for (const Item& it : items) {
+        const bool bank = it.m->tex_normal == -14;
+        cut_banks |= bank;
         const game::LevelMesh& m = *it.m;
         const glm::mat4& M = it.M;
         // (2026-11-27: the stones in the river (why 8) are washed bare - no turf or grass on their tops)
@@ -643,7 +648,7 @@ void VulkanEngine::rockf_tops_poll() {
                     const float y = p[0].y * w0 + p[1].y * w1 + p[2].y * w2;
                     float* o = &P[(size_t(z) * N + size_t(x)) * 2];
                     if (o[1] > 0.0f && y <= o[0]) continue;
-                    o[0] = y; o[1] = it.wide ? 0.45f : (n.y >= 0.82f && !washed) ? 1.0f : 0.5f;
+                    o[0] = y; o[1] = it.wide ? 0.45f : (n.y >= 0.82f && !washed) ? (bank ? 2.0f : 1.0f) : 0.5f;
                 }
         }
     }
@@ -661,6 +666,7 @@ void VulkanEngine::rockf_tops_poll() {
             }
     }
     P[0] = org.x; P[1] = org.y; P[2] = T; P[3] = 77.0f;
+    P[4] = cut_banks ? 1.f : 0.f; // turf over a bare or underwater footprint (tuft_place.comp)
     static const bool verbose = std::getenv("VIBE_LOG_ROCKS") != nullptr;
     if (verbose) {
         size_t top = 0, bare = 0;

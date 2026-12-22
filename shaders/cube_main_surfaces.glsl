@@ -672,6 +672,46 @@
                         N = normalize(N + normalize(br_round_n) - spom_face_n);
                 }
             }
+        } else if (is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) == -14) {
+            // Cut banks. The survey stores height over the local water and
+            // depth below the roots, including where the river descends.
+            vec3 p = vWorldPos;
+            float px = max(length(dFdx(p)),length(dFdy(p)));
+            float fine = 1.0-smoothstep(.03,.20,px);
+            vec2 wall = vec2(vObjectPos.x + dot(pc.model[3].xz,vec2(.73,.41)), p.y);
+            float wash = rf_vn(p.xz*.87);
+            float runoff = rf_vn(vec2(wall.x*2.7 + wash,wall.y*.47));
+            float grooves = rf_vn(vec2(wall.x*9.7 + 1.8*runoff,wall.y*1.1));
+            float warp = .31*wash+.072*grooves+.085*runoff;
+            float layer = rf_vn(vec2(.43*wall.x,(p.y+warp)*8.0));
+            float seam = rf_vn(vec2(wall.x*.87,(p.y+warp)*28.0));
+            vec2 st = wall*.68+vec2(.08*wash,warp*.26);
+            vec3 grain = texture(u_albedo[kMatSand],st*1.83).rgb;
+            grain = mix(grain, texture(u_albedo[kMatSand],mat2(.73,.68,-.68,.73)*st*3.13).rgb, wash);
+            vec3 soil = texture(u_albedo[kMatDirt],st*.63).rgb;
+            vec3 sand = mix(vec3(.39,.228,.11),vec3(.66,.49,.28),layer);
+            sand *= .58 + min(grain*1.12,vec3(.88));
+            sand *= .63+.36*runoff+.34*grooves+fine*.31*(seam-.5);
+            sand = mix(sand,.65*soil,smoothstep(.55,.89,runoff*.66+grooves*.34)*.62);
+            // Damp toe, dark organic horizon and ragged rootlets.
+            float wet = 1.0-smoothstep(.07,.55,vUv.x-.17*wash);
+            float roots = 1.0-smoothstep(.085,.29,vUv.y-.12*grooves-.09*wash);
+            sand = mix(sand,.38*soil+vec3(.047,.022,.008),roots);
+            sand *= 1.0-.54*wet;
+            vec3 sod = texture(u_albedo[kMatGrass],p.xz*.47).rgb;
+            float turf = smoothstep(.44,.84,N.y+.23*(grooves-.5)) * (1.0-smoothstep(.02,.13,vUv.y));
+            albedo = mix(sand, sod*(.76+.47*wash),turf);
+            vec3 bump;
+            RfMat scan = rf_material_b(p,N,dFdx(p),dFdy(p),cam_dist,bump);
+            N = normalize(N + bump*(.17+.19*fine));
+            albedo *= .82 + .34*scan.h;
+            g_rf_rough = mix(1.13,.77,wet);
+            if (vUv.y < -1.0) {
+                // Short grass along the rim and the ends of exposed roots.
+                vec3 blade = mix(vec3(.042,.056,.013),vec3(.27,.34,.075),vUv.x);
+                albedo = (vUv.y < -3.0 ? blade : vec3(.115,.058,.021)) * (.68+.72*wash);
+                g_rf_rough = 1.0;
+            }
         } else if (is_mesh_draw && pc.grass_params.z > 0.5 && int(vTexParams.y - 0.5) <= -9 && int(vTexParams.y - 0.5) >= -13) {
             // A ROCK FORMATION (vk_engine/rock_formations.h; material: rock_form.glsl). The mesh's
             // uv is the unwrap of the piece's BAKE (rock_breaker.glsl rk_bake; pc.color.a - 2 = the

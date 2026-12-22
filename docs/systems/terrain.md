@@ -165,6 +165,16 @@ Median GPU milliseconds over the last 19 frame reports with the full terrain sha
 
 These captures exclude driver compilation. Differences in overall frame time were small. Moving cameras, streaming and other GPUs can give different results.
 
+## Eroded banks
+
+The [shoreline survey](../../src/engine/vk_engine/nature/rock_formations.cpp) finds exposed banks on the home height grid, follows the main river beyond that grid and samples the small watercourses. On rivers, curvature signed against the side of the channel picks the outside of a bend. Faster flow, tighter bends and higher ground give a stronger cut. The inside keeps its gravel bar. Open shores need a raised terrace with deeper water out in front. The survey rejects road crossings, occupied sites, sharp steps in the water and banks too narrow to support the lip.
+
+Each accepted site uses 17 cross sections fitted to the waterline and the ground behind it. The [bank profile](../../src/engine/cut_bank.h) recesses the sandy face under the turf, sinks the ends into the bank and closes the mesh below water. The waterline and root depth travel with the mesh for [wet sand, sediment bands and topsoil](../../shaders/cube_main_surfaces.glsl). The tops grid marks raised sod with 2 so [turf](../../shaders/tuft_place.comp) can grow above the wet footprint.
+
+The three mesh levels share rim points. The formation system streams the visible levels and nearby colliders. Both the player and rigid bodies use the middle mesh. The survey runs once during placement. The banks describe accumulated erosion and stay fixed during play.
+
+Run `--tests=river_bank` for placement, mesh closure and player clearance. With `VIBE_LOG_ROCKS=1`, search the game log for `cut_river`, `cut_stream` and `cut_shore` to locate the banks and their water-facing directions.
+
 ## Cliff walls and rock detail
 
 The 19 inland walls and six coastal walls in `assets/cliffs` keep their distinct rock types and bedding directions. Blender rounds the exposed relief along the original slope normal before adding the smaller joints. The relief limit scales with the shorter side of each wall. Coastal walls allow deeper ledges. Every wall has three detail levels, a collision grid and three texture layers. The middle mesh drives walking and physics. The largest wall has 38,000, 9,800 and 1,850 triangles at its three levels.

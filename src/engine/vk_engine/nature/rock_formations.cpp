@@ -48,6 +48,7 @@
 // (engine/terrain.h: the river's course - declared here, that header brings in the Windows
 //  macros min and max that the code below does not expect)
 #include "engine/river_channel.h"
+#include "engine/cut_bank.h"
 namespace vibe { int world_river_course(const glm::vec2*& pts); glm::vec2 world_river_wander(glm::vec2 wp); }
 
 namespace vibe::rockf {
@@ -1120,6 +1121,189 @@ void place_stream_boulders(const Env& env) {
     log::infof("[rocks] stream boulders: %d placed of %d tried (%d under the surface), %zu small / %zu medium pieces", placed, tried, under, S.size(), M.size());
 }
 
+// Sample the same dry/wet boundary as the gravel bars. Rank sites before
+// fitting so two neighbouring cuts cannot claim the same stretch of bank.
+enum class BankKind { river, stream, shore };
+struct BankSite {
+    glm::vec2 p, up;
+    float water, wear, half;
+    BankKind kind;
+    uint32_t seed;
+};
+
+void bank_candidate(std::vector<BankSite>& sites, const Env& env, const wc::Course& streams,
+                    glm::vec2 c, glm::vec2 up, float s, bool stream, uint32_t seed) {
+    auto height = [&](float d) {
+        glm::vec2 p = c + up*d;
+        return env.ground(p.x,p.y)-s;
+    };
+    if (sea_cliffs::zone(c.x,c.y)>.05f) return;
+    float rise = height(3.5f);
+    if (rise < .78f || rise > 7.f) return;
+    Rng rng(seed);
+    float exposure = rng();
+    BankKind kind;
+    float wear;
+    RiverChannel ch;
+    if (stream) {
+        auto a = wc::at(streams,c);
+        if (!a.on || a.last-a.first < 3 || a.drop > .1f || a.slope > .14f) return;
+        int k = std::clamp(int(a.seg),a.first,a.last-1);
+        int l = std::max(k-1,a.first), r = std::min(k+1,a.last-1);
+        auto pt = [&](int i) { return glm::vec2(streams.pts[size_t(i)]); };
+        auto u = pt(l+1)-pt(l), v = pt(r+1)-pt(r);
+        float span = std::max(2.f,.5f*glm::distance(pt(l),pt(r+1)));
+        float bend = 12.f*std::atan2(u.x*v.y-u.y*v.x,glm::dot(u,v))/span;
+        wear = cutbank::erosion(bend,a.lat,wc::flow_speed(a),rise,exposure);
+        kind = BankKind::stream;
+    } else if (world_river_channel(c.x,c.y,ch) && std::abs(ch.y) < ch.W+8.f) {
+        if (ch.pool > .05f || std::abs(ch.y) < ch.W*.45f) return;
+        wear = cutbank::erosion(ch.b,ch.y,ch.U*(1.f+.6f*std::abs(ch.b)),rise,exposure);
+        kind = BankKind::river;
+    } else {
+        // A broad body of water against a bank with enough relief to fail.
+        wear = cutbank::bluff(-std::max(height(-6.f),height(-14.f)),rise,exposure);
+        kind = BankKind::shore;
+    }
+    if (wear < .13f || rng() > .34f+.55f*wear) return;
+    float half = kind == BankKind::stream ? rng.in(3.2f,5.4f) : rng.in(4.5f,8.5f);
+    sites.push_back({c,up,s,wear,half,kind,seed});
+}
+
+void place_banks(std::vector<BankSite>& sites, const Env& env) {
+    std::stable_sort(sites.begin(),sites.end(),[](const auto& a, const auto& b){return a.wear>b.wear;});
+    std::vector<BankSite> accepted;
+    int counts[3]{};
+    for (const auto& site : sites) {
+        const int kind = int(site.kind);
+        if (counts[kind] >= 24) continue;
+        bool overlap = false;
+        for (const auto& old : accepted)
+            if (glm::distance(old.p,site.p) < old.half+site.half+6.f) { overlap=true; break; }
+        if (overlap) continue;
+        const glm::vec2 front = -site.up, along(front.y,-front.x);
+        // A newly exposed face can share the same hydraulic conditions
+        // as a mature notch. Vary its age independently of site ranking.
+        float maturity=.34f+.66f*float((site.seed>>8)&255u)/255.f;
+        cutbank::Survey bank{site.half,site.wear*maturity,float(site.seed%10000u)*.01f,{}};
+        bool valid = true;
+        for (int i=0; i<=16; ++i) {
+            glm::vec2 p = site.p + along * (bank.half*(float(i)/8.f-1.f));
+            float wl = site.water;
+            if (site.kind == BankKind::stream) {
+                const auto a = wc::at(wc::stream(env.water),p);
+                if (!a.on || std::abs(a.surf-wl) > .65f || a.drop>.1f) {valid=false; break;}
+                wl = a.surf;
+            } else if (env.level) wl = env.level(p.x,p.y);
+            auto ground = [&](float z) { glm::vec2 v = p+front*z; return env.ground(v.x,v.y); };
+            float dry=-2.6f, wet=3.0f;
+            if (ground(dry)<wl+.35f || ground(wet)>wl-.08f) {valid=false; break;}
+            for (int j=0;j<7;++j) {
+                float m=.5f*(dry+wet);
+                if (ground(m)>wl) dry=m; else wet=m;
+            }
+            float edge = .5f*(dry+wet);
+            float rise = ground(edge-3.1f)-wl, back=ground(edge-4.8f)-wl;
+            if (rise<.6f || rise>6.f || back<.7f ||
+                (i && std::abs(edge-bank.line[i-1].edge)>1.3f)) {valid=false; break;}
+            if (i%2==0) {
+                glm::vec2 centre=p+front*(edge-1.8f);
+                // Reject the full bridge footprint even where the deck sits
+                // high enough to pass the normal road clearance test.
+                float d,y,along_road;
+                int line=0;
+                if ((env.blocked && env.blocked(centre.x,centre.y,3.8f)) ||
+                    (highway::nearest(centre.x,centre.y,60.f,d,y,along_road,line) &&
+                     (std::abs(d)-highway::kVerge)*highway::line_width(line)<4.f) ||
+                    highway::deck(centre.x,centre.y,y) || highway::ramp_at(centre.x,centre.y,14.f,y)) {
+                    valid=false; break;
+                }
+            }
+            float crest = glm::clamp(.66f*rise+.19f*back+.17f+.3f*bank.wear,.85f,4.7f);
+            float water = wl-site.water;
+            bank.line[i]={edge,water,crest+water,back+water};
+        }
+        if (!valid) continue;
+        Piece piece;
+        piece.name = site.kind==BankKind::river ? "cut_river" : site.kind==BankKind::stream ? "cut_stream" : "cut_shore";
+        for (int l=0;l<kLevels;++l) piece.lod[l]=cutbank::mesh(bank,l);
+        piece.bmin=piece.lod[0].bmin;
+        piece.bmax=piece.lod[0].bmax;
+        Inst in;
+        in.piece=int(g_kit.size());
+        in.why=13;
+        in.yaw=yaw_of(front);
+        in.pos={site.p.x,site.water,site.p.y};
+        in.wall_far=540.f;
+        in.lo=glm::vec3(1e9f); in.hi=-in.lo;
+        const glm::mat4 M=transform(in);
+        for (const auto& v : piece.lod[0].verts) {
+            glm::vec3 w=glm::vec3(M*glm::vec4(v.p,1.f));
+            in.lo=glm::min(in.lo,w); in.hi=glm::max(in.hi,w);
+        }
+        g_kit.push_back(std::move(piece));
+        if (!clear_of_roads(in)) {g_kit.pop_back(); continue;}
+        g_inst.push_back(in);
+        accepted.push_back(site);
+        ++counts[kind];
+    }
+    log::infof("[rocks] eroded banks: %d river, %d stream, %d shore from %zu sites",counts[0],counts[1],counts[2],sites.size());
+}
+
+// Locate banks independently of the optional cobble kit. The coarse
+// search brackets the waterline, then the survey resolves it per column.
+void survey_banks(const Env& env, std::vector<BankSite>& banks) {
+    const auto& stc = wc::stream(env.water);
+    auto height = [&](glm::vec2 p){return env.ground(p.x,p.y);};
+    for (int j=-1008;j<=1008;j+=6)
+        for (int i=-1008;i<=1008;i+=6) {
+            glm::vec2 c{float(i),float(j)};
+            float h=height(c);
+            if (h>env.water+3.f || h<env.water-4.f) continue;
+            float wl=env.level?env.level(c.x,c.y):env.water;
+            for (int axis=0;axis<2;++axis) {
+                glm::vec2 next=c+(axis?glm::vec2(0,6):glm::vec2(6,0));
+                if ((h<wl)==(height(next)<wl)) continue;
+                glm::vec2 a=c,b=next;
+                for (int k=0;k<4;++k) {
+                    glm::vec2 m=.5f*(a+b);
+                    if ((h<wl)==(height(m)<wl)) a=m; else b=m;
+                }
+                glm::vec2 p=.5f*(a+b);
+                glm::vec2 x(1.5f,0),z(0,1.5f);
+                glm::vec2 up(height(p+x)-height(p-x),height(p+z)-height(p-z));
+                if (glm::length(up)<.5f) continue;
+                bank_candidate(banks,env,stc,p,glm::normalize(up),wl,false,hash_u(uint32_t(i),uint32_t(j),uint32_t(axis)+0x357Du));
+            }
+        }
+    for (int k=0; k+1<int(stc.pts.size()); ++k) {
+        auto run=wc::run_of(stc,k);
+        if (k<=run.first || k+1>=run.last) continue;
+        glm::vec2 a(stc.pts[k]), b(stc.pts[k+1]);
+        if (glm::distance(a,b)<.1f) continue;
+        glm::vec2 across=glm::normalize(glm::vec2(a.y-b.y,b.x-a.x));
+        for (float sign : {-1.f,1.f}) {
+            glm::vec2 up=across*sign;
+            glm::vec2 mid=.5f*(a+b);
+            auto at=wc::at(stc,mid+up*.25f);
+            if (!at.on) continue;
+            glm::vec2 p=mid+up*(wc::wet_reach(at)-.35f);
+            bank_candidate(banks,env,stc,p,up,at.surf,true,hash_u(uint32_t(k),sign>0?1u:0u,0xCE11u));
+        }
+    }
+    // Continue down the main channel beyond the home height grid.
+    for (float station=1460.f; station<2250.f; station+=4.f) {
+        glm::vec2 dir;
+        glm::vec2 p=world_river_centre(station,&dir);
+        RiverChannel ch;
+        if (p.x<1000.f || !world_river_channel(p.x,p.y,ch) || std::abs(ch.b)<.22f) continue;
+        glm::vec2 up=glm::vec2(-dir.y,dir.x)*(ch.b>0.f?-1.f:1.f);
+        glm::vec2 c=p+up*ch.W;
+        float wl=env.level?env.level(c.x,c.y):env.water;
+        bank_candidate(banks,env,stc,c,up,wl,false,hash_u(uint32_t(station),1u,0x357Du));
+    }
+}
+
 // THE SHORE KIT along the banks (assets/shore/shore.rockf, a second kit: load_kit append; the
 // reference game places its bank layer's stones and wood by its layer's placement groups - here
 // one rule over every bank of the home tile, the same on every PC):
@@ -1414,7 +1598,7 @@ void place_river_worn(const Env& env) {
 // only where its root (2.5 m and more under it, x size) reaches the bed - else it is made larger, up to
 // a limit, or left out. Not within reach of another formation (the sea cliff, its stacks), a road, a
 // bridge or a building. VIBE_NO_SEA_ROCKS=1: none.
-void place_sea_rocks(const Env& env) {
+void place_sea_rocks(const Env& env, std::vector<BankSite>& banks) {
     const int bo[3] = { find("sea_boulder1"), find("sea_boulder2"), find("sea_boulder3") };
     const int skerry = find("sea_skerry"), crag = find("sea_crag"), group = find("sea_group");
     if (bo[0] < 0 || bo[1] < 0 || bo[2] < 0) return;
@@ -1463,6 +1647,25 @@ void place_sea_rocks(const Env& env) {
             const glm::vec2 q = guess + in * at;
             // (the open sea, not the river or a pond: water still 120 m and 220 m out)
             if (env.ground(q.x - in.x * 120.0f, q.y - in.y * 120.0f) > wl - 1.0f || env.ground(q.x - in.x * 220.0f, q.y - in.y * 220.0f) > wl - 1.0f) continue;
+            // Reuse the open-water test and the coastal contour. Resolve
+            // the actual sea line below the inland water datum, skipping
+            // the high chalk walls and the shallow sandy flats.
+            float sea = level(q);
+            for (float offset : {-9.f,0.f,9.f}) {
+                glm::vec2 p = q + t*offset;
+                glm::vec2 a=p-in*10.f, b=p+in*10.f;
+                if (env.ground(a.x,a.y)>sea-.12f || env.ground(b.x,b.y)<sea+1.f) continue;
+                for (int k=0;k<6;++k) {
+                    glm::vec2 m=.5f*(a+b);
+                    if (env.ground(m.x,m.y)>sea) b=m; else a=m;
+                }
+                glm::vec2 edge=.5f*(a+b);
+                glm::vec2 up;
+                slope_at(env.ground,edge.x,edge.y,&up);
+                if (glm::dot(-up,in)<.72f) continue;
+                bank_candidate(banks,env,wc::stream(env.water),edge,-up,sea,false,
+                               hash_u(uint32_t(i),uint32_t(j),0x51A0u+uint32_t(offset+9.f)));
+            }
             Rng r(hash_u(uint32_t(i), uint32_t(j), 0x5EA20Cu));
             const float u = r();
             if (u < 0.20f) {
@@ -1525,7 +1728,10 @@ void place(const Env& env) {
     if (!std::getenv("VIBE_NO_STREAM_BOULDERS")) place_stream_boulders(env);
     if (!std::getenv("VIBE_NO_WORN_ROCKS")) place_river_worn(env);
     place_shore(env);
-    if (!std::getenv("VIBE_NO_SEA_ROCKS")) place_sea_rocks(env);
+    std::vector<BankSite> banks;
+    survey_banks(env,banks);
+    if (!std::getenv("VIBE_NO_SEA_ROCKS")) place_sea_rocks(env,banks);
+    place_banks(banks,env);
     // THE LAST WORD (2026-12-11): every formation as it finally stands is asked again - a placer moves or swaps a piece
     // after its own test (place_river_worn: a pile by the water becomes a whaleback up to 2.5 times as wide, in the same
     // place; the stream's boulders are lowered or turned after try_add) - and what reaches a road is taken out.
@@ -1550,7 +1756,7 @@ void place(const Env& env) {
     log::infof("[rocks] %d in the water (the stream's steps and rapids, the river's banks)", g_why[8]);
     log::infof("[rocks] %d boulders along the river's banks", g_why[9]);
     if (std::getenv("VIBE_LOG_ROCKS")) {
-        static const char* why[11] = { "cut", "foot", "roadside", "gate", "cliff", "test", "seacliff", "band", "water", "boulder", "shore" };
+        static const char* why[14] = { "cut", "foot", "roadside", "gate", "cliff", "test", "seacliff", "band", "water", "boulder", "shore", "wall", "sandstone", "bank" };
         for (const Inst& in : g_inst)
             log::infof("[rocks] %-8s %-8s at (%.1f, %.1f, %.1f) yaw %.2f size %.2f: %.1f x %.1f m, %.1f m high", why[in.why], g_kit[size_t(in.piece)].name.c_str(),
                        double(in.pos.x), double(in.pos.y), double(in.pos.z), double(in.yaw), double(in.scale),

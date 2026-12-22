@@ -1198,6 +1198,20 @@ void main() {
         canopy = cover.r;
         grows *= 1.0 - cover.b;      // (a tree's foot: no long grass - roots round 2)
     }
+    // The ground mask sees the wet toe below an overhang. Permit turf
+    // exclusively on the raised sod in the local tops grid (mark 2).
+    bool rim = false;
+    if (hkind == 0 && P_CAP.w > .5 && P_CAP.w < 1.5 && texelFetch(u_tops,ivec2(2,0),0).r > .5) {
+        vec2 th = texelFetch(u_tops,ivec2(1,0),0).rg;
+        if (th.g == 77.0) {
+            ivec2 tt = ivec2(floor((xz-texelFetch(u_tops,ivec2(0),0).rg)/th.r));
+            if (tt.x >= 0 && tt.y >= 1 && all(lessThan(tt,textureSize(u_tops,0)))) {
+                vec2 top = texelFetch(u_tops,tt,0).rg;
+                rim = top.g > 1.5 && top.r > ground_h(xz)+.05;
+                if (rim) grows = max(grows,.86);
+            }
+        }
+    }
     if (grows <= 0.02) return;                                                 // nothing grows here
     // Shade and leaf fall break up the grass in the same irregular pockets
     // as the debris. Keep meadow fields, heath and exposed turf unchanged.
@@ -1215,7 +1229,7 @@ void main() {
     float turf_cut = 0.0;
     if (P_CAP.w > 0.5 && P_CAP.w < 1.5 && P_FIELD(0).z > 0.0) turf_cut = field_w(PB, xz) * smoothstep(6.0, 14.0, d2);
     if (P_CAP.w < 2.5 && beach_sand(xz) > 0.25) return;                         // (nor on the bay's sand below Shoreside - beach_place.glsl)
-    if (P_CAP.w < 2.5 && sand_ground(xz) > 0.0) return;                        // (no grass, turf or flowers on the white sandstone's sand, its soft edge too - sandstone_region.glsl)
+    if (!rim && P_CAP.w < 2.5 && sand_ground(xz) > 0.0) return;                        // (no grass, turf or flowers on the white sandstone's sand, its soft edge too - sandstone_region.glsl)
     float h  = ground_h(xz);
     if (P_CAP.w < 2.5 && in_car(PB, xz, h)) return;                               // (not under a car: in_car)
     const float e = 1.0;
@@ -1230,7 +1244,7 @@ void main() {
             ivec2 tt = ivec2(floor((xz - texelFetch(u_tops, ivec2(0, 0), 0).rg) / th.r));
             if (tt.x >= 0 && tt.y >= 1 && tt.x < tn.x && tt.y < tn.y) {
                 vec2 tv = texelFetch(u_tops, tt, 0).rg;
-                if (tv.g > 0.25 && tv.r > h + 0.25) {
+                if (tv.g > 0.25 && tv.r > h + (rim ? 0.05 : 0.25)) {
                     if (tv.g < 0.75) return;
                     h = tv.r;
                     Nn = vec3(0.0, 1.0, 0.0);
@@ -1240,7 +1254,7 @@ void main() {
     }
     // THE STONY STREAM BANKS (2026-12-14; river_bank.glsl): the grass, the turf and the meadow give way on the band of bare
     // stone along a stream - a hashed share by its weight, so its edge is ragged, not a line.
-    if (P_CAP.w < 2.5 && home) {
+    if (!rim && P_CAP.w < 2.5 && home) {
         float sb = rb_at(xz, h, Nn.y).x;
         if (sb > 0.01 && cl_hash01(cell_id, 0x5E000000u + candidate, kind_k) < sb * 1.15) return;
     }
