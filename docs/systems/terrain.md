@@ -36,6 +36,27 @@ In the ground material pass, bare summit rock retains the full strength of the i
 
 The `[bruna_relief]` tests check the packed field against CPU heights on all four flanks and measure the midpoint's deviation from a straight slope over 0.5, 1 and 2 m. The reference samples use the ordinary island terrain at nine octaves. The `[volcano]` tests also cover the pass, lookout, parking, fuel station and liquid lava channel.
 
+## Loose stone and high plants on Bruna
+
+The [stone carpet](../../shaders/tuft_place.comp) used to stop at the island's summer snow line, about 150 m up, which left the upper mountain with boulders and no small stones. On the cone it now follows [a rule of its own](../../shaders/bruna_stones.glsl). Clinker lies thickest along the levees of the old flows, in the gullies and on the benches below steep ash, with thin gravel between them. Cliffs, snow drifts, woodland, the pass and the liquid lava thin it out or keep it clear. The two rules blend between 92 and 150 m.
+
+The stones use the angular meshes and range from 2 to about 50 cm, closing the gap to the blocks of the outcrop stream. They have no colliders. Moss campion, saxifrage and bent grass hold on in sheltered hollows up to about 880 m.
+
+Stones pile up against the upper side of each boulder and trail away below it. `bruna_foot` in the placement shader finds the first block of a cell from the same hash as `bruna_rocks.h` (keep the two in step). Patches of fine gravel alternate with patches of blocks. Lichen grows on the larger stones up to about 900 m, and a few plants stand in the lee of boulders.
+
+The ray march for painted pebbles in `rm_patch_hit` fades out on the cone, because real stones lie there. `brunaField` blends the survey with four fetches in the bake, ground and hit passes. The sampler's own blend moves in 1/256 of a 3 m texel, and slopes taken over 2 cm of those stairs drew a net over steep ground and cut holes in small stones.
+
+GPU time per frame on an RTX 4080 at 1280 × 720 without an upscaler, means of 8 or 9 profiler reports, one run each. "Before" has the stones switched off and neither fix:
+
+| View (x, z) | Before | After | `terrain_hit` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| -2290, 3400 | 7.43 | 6.24 | 1.47 | 0.19 |
+| -1712, 3300 (road) | 7.02 | 6.93 | 1.65 | 1.49 |
+| -2420, 3330 | 8.80 | 7.72 | 2.97 | 1.58 |
+| -4300, 3080 (old lava) | 12.39 | 7.22 | 3.37 | 0.24 |
+
+The placement reads the survey and crust textures the terrain already keeps, at bindings 81 and 82. It adds no candidates, buffers or textures. `VIBE_NO_BRUNA_LITTER=1` switches the rule off for comparisons and `VIBE_LOG_GRASS=1` logs the number of stones at each level of detail. The `[litter]` tests run the shared rule over the whole survey.
+
 ## Columnar basalt on Bruna
 
 [Basalt outcrops](../../src/engine/bruna_columns.h) follow the thickness of the old flows and the slope of the surveyed ground. A 96 m cell can expose one band. A site near the pass must slope toward the road, keeping the downhill view open. The tops of the columns step down where the hillside recedes behind them. A breach cuts through the rows and smaller fragments rest on their long sides across the slope.

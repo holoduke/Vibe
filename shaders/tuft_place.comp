@@ -53,6 +53,11 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
 #include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
 #include "northbank_bounds.glsl"
+#include "bruna_lake.glsl"
+#include "bruna_field.glsl"        // (bindings 81 and 82, as in the scene set)
+#include "bruna_snow.glsl"
+#include "lava_flow.glsl"
+#include "bruna_stones.glsl"
 #include "river_bank.glsl"         // THE STONY STREAM BANKS (src/engine/river_bank.h is its C++ twin): no grass on them, river stones
 #include "flora_community.glsl"     // THE WILD FLORA: the plant communities (src/engine/flora_community.h is its C++ twin)
 layout(set = 0, binding = 5) uniform sampler2D u_rules;                            // long grass: density (0 = none), dryness, -, -
@@ -485,6 +490,69 @@ bool stone_column_outside(vec4 side, vec2 xz, float pad) {
     return dot(plane.xy, xz) + plane.z < -pad * (w.x + w.y);
 }
 
+vec2 fl_grid(vec2 xz);
+
+// The surveyed ground on Mount Bruna. Off the cone, and with
+// VIBE_NO_BRUNA_LITTER, `land` is 0 and no texture is read.
+BrunaGround bruna_ground(vec2 xz, float h, vec3 Nn, float woods) {
+    BrunaGround g = BrunaGround(h, Nn.y, 0., 32., 0., 1e4, 0., woods, 0., 1e3);
+    if (par[4].w < 0.5 || h < 92.) return g;
+    vec3 field = brunaField(xz);
+    if (field.z <= 0.) return g;
+    g.land = field.z;
+    g.road = field.y;
+    if (brunaLakeZone(xz)) g.lake = h - pc.misc.z - brunaLakeRise;
+    vec4 basin = textureLod(u_bruna_crust, (xz - vec2(-7140., 108.)) / 6912., 0.);
+    g.geology = (basin.b * 255. - 128.) / 127.;
+    vec2 d = xz - brunaCentre + vec2(56., 28.);
+    float vent = length(d);
+    if (vent < 130.) g.lava = lavaEdge(d, lavaCoord(d));
+    else g.lava = vent - 110.;
+    g.patchy = smoothstep(.22, .78, .62 * scp_noise(xz, .043, vec2(19., 6.)) + .38 * scp_noise(xz, .19, vec2(3., 47.)));
+    if (h > kSnowLowest && field.y > 7.)
+        g.drift = brunaRetention(snow_summer(h, .5, Nn.z), Nn.y, Nn.z, vent, field.y, max(0., -g.geology), basin.g);
+    return g;
+}
+
+// How close `xz` lies to the foot of a boulder on the cone, 0..1. The first
+// block of each 5 m cell: bruna_rocks.h cover() and group() - KEEP IN STEP.
+// Stones pile up against its upper side and trail away below it.
+float bruna_foot(vec2 xz, vec3 Nn, float height) {
+    float size = grc_cell_size(5.), n = grc_cells(5.);
+    ivec2 first = ivec2(floor(xz / size - .5));
+    vec2 fall = Nn.xz / max(length(Nn.xz), .05);
+    float foot = 0.;
+    for (int k = 0; k < 4; ++k) {
+        vec2 id = vec2(first + ivec2(k & 1, k >> 1)), mid = (id + .5) * size;
+        vec2 oc; vec3 orr; float oa, oH;
+        float old = grc_outcrop(mid, Nn.y, oc, orr, oa, oH);
+        vec2 c = old > 0. ? oc : (id + .14 + .72 * vec2(grc_cell(id, n, 35.), grc_cell(id, n, 36.))) * size;
+        vec2 q = xz - c;
+        // The largest this block can be, before any field is read.
+        float dist = length(q), big = grc_cell(id, n, 34.);
+        if (dist > 2.17 * (old > 0. ? 1.42 * old : .46 + 1.66 * big * big) + .25) continue;
+        float chance = grc_cell(id, n, 33.);
+        if (old <= 0. && chance < .12) continue;  // none, whatever the cover
+        vec3 field = brunaField(mid);
+        if (field.z <= .25 || field.y < 7. || height < 110. || Nn.y < .6) continue;
+        vec2 d = mid - brunaCentre + vec2(56., 28.);
+        float r = length(d), along = 630. + .20 * r;
+        float bend = (grc_noise(mid, .013, vec2(67., 13.)) - .5) * 22.;
+        float flow = grc_noise(vec2(d.x * along - d.y * bend, d.y * along + d.x * bend) / r, .034, vec2(2., 41.));
+        float tongue = smoothstep(.36, .72, .68 * flow + .32 * grc_noise(mid, .072, vec2(31., 14.)));
+        float bed = max(0., (textureLod(u_bruna_crust, (mid - vec2(-7140., 108.)) / 6912., 0.).b * 255. - 128.) / 127.);
+        float rubble = smoothstep(.06, .28, bed) * (1. - smoothstep(.44, .83, bed));
+        float cover = smoothstep(.25, .85, field.z) * smoothstep(110., 240., height) * smoothstep(7., 15., field.y)
+                    * min(max(.20 + .80 * tongue, .51 * bed + .78 * rubble), 1.) * (1. - .24 * smoothstep(.82, .995, Nn.y));
+        if (cover <= 0. || (old <= 0. && chance < 1. - .88 * cover)) continue;
+        float R = old > 0. ? old * (1. + .42 * cover * big) : .46 + (.60 + 1.06 * cover) * big * big;
+        float below = dot(q, fall) / max(dist, .01);          // -1 above the block .. 1 below it
+        float reach = R * mix(.55, 1.25, .5 + .5 * below) + .25;
+        foot = max(foot, (1. - smoothstep(0., reach, dist - .92 * R)) * smoothstep(.45, .8, R));
+    }
+    return foot;
+}
+
 void carpet_place(uint PB, uint idx) {
     if (idx >= uint(P_CELL.w)) return;
     // scarpet::Schedule. Row 12 is shared with the water rules.
@@ -558,10 +626,23 @@ void carpet_place(uint PB, uint idx) {
     // paler and cleaner, the big ones bigger at the waterline (some out in the water)
     vec2 rbk = home ? rb_at(xz, h, Nn.y) : vec2(0.0, 1e9);
     w = max(w, 0.95 * rbk.x);
-    if (w <= 0.01) return;
+    if (w <= 0.01 && h < 92.) return;
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
     if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
                                                      snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z), h);
+    // Bruna is bare rock far above that line, with its own drifts.
+    BrunaGround bg = bruna_ground(xz, h, Nn, 0.);
+    float cone = brunaLitterShare(bg);
+    if (cone > 0.) {
+        bg.woods = fl_grid(xz).x;
+        // Water and frost sort the slope: patches of fine gravel between
+        // patches of blocks.
+        float fine = smoothstep(.34, .66, scp_noise(xz, .115, vec2(31., 8.)));
+        float sorted = mix(mix(.50, 1.45, fine), mix(1.30, .55, fine), smoothstep(.05, .13, sz));
+        float litter = brunaLitter(bg);
+        float foot = litter > .01 ? bruna_foot(xz, Nn, h) : 0.;
+        w = mix(w, min(1., litter * sorted + .62 * foot * smoothstep(.02, .12, litter)), cone);
+    }
     w *= 1.0 - P_FADE2.z * (1.0 - smoothstep(0.10, 0.30, sz));
     // (near a cut-out edge - a road's verge - fewer: the gravel there is the debris')
     if (g_nf_ok && nf_inside(xz)) {
@@ -572,6 +653,7 @@ void carpet_place(uint PB, uint idx) {
         }
         w *= near_cut;
     }
+    if (w <= 0.01) return;
     float clump = scp_clump(xz);
     if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(clump, max(clump, 0.6), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
@@ -601,6 +683,12 @@ void carpet_place(uint PB, uint idx) {
     }
     int   shape = min(int(cl_hash01(cell_id, 0x33000000u + cand, kind_k) * float(kScpShapes)), kScpShapes - 1);
     if (rbk.x > 0.3 && cl_hash01(cell_id, 0x3A000000u + cand, kind_k) < 0.8) shape = cl_hash01(cell_id, 0x3B000000u + cand, kind_k) < 0.5 ? 3 : 7;      // (the two weathered, rounded meshes)
+    // Fractured clinker, not cobbles. The largest close the gap in size to
+    // the blocks of the outcrop stream.
+    if (cone > 0.5) {
+        if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
+        sz *= 1.0 + 0.7 * smoothstep(0.14, 0.28, sz) * cl_hash01(cell_id, 0x3E000000u + cand, kind_k);
+    }
     if (rbk.x > 0.3 && sz > 0.12) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
     float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);
     float bury  = 0.22 + 0.30 * cl_hash01(cell_id, 0x35000000u + cand, kind_k);
@@ -634,7 +722,8 @@ void carpet_place(uint PB, uint idx) {
     }
     float lift = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
     // The 3 cm allowance for the marched rock relief is only needed up close.
-    float rock_lift = 0.03 * (1.0 - smoothstep(0.62, 0.85, Nn.y)) * (1.0 - smoothstep(9.0, 26.0, dd));
+    // Bruna's ground is not marched (terrain_rm_heightfield.glsl rm_patch_hit).
+    float rock_lift = mix(0.03, 0.01, cone) * (1.0 - smoothstep(0.62, 0.85, Nn.y)) * (1.0 - smoothstep(9.0, 26.0, dd));
     vec3 pos = vec3(xz.x, h + min(rel_h, 0.0) + rock_lift, xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     // culling: the frustum and last frame's depth
@@ -662,6 +751,11 @@ void carpet_place(uint PB, uint idx) {
     vec3 col = vec3(0.72 + 0.55 * c0) * mix(vec3(1.0), c1 < 0.5 ? vec3(1.06, 1.0, 0.92) : vec3(0.95, 0.98, 1.04), abs(c1 - 0.5) * 1.6);
     float sw = sand_ground(xz);
     if (sw > 0.3) col *= mix(vec3(1.0), mix(vec3(1.08, 1.0, 0.86), vec3(1.10, 0.92, 0.78), step(0.75, c1)), sw);
+    if (cone > 0.) {
+        // Cold basalt, rusted scoria and a few pale, ash-covered pieces.
+        vec3 lava = c1 < 0.58 ? vec3(0.66, 0.68, 0.73) : (c1 < 0.88 ? vec3(1.12, 0.80, 0.64) : vec3(1.34, 1.27, 1.15));
+        col = mix(col, lava * (0.72 + 0.50 * c0), cone);
+    }
     // moss on the stones where the ground is damp and green (low, not the sandstone country nor the high ground)
     float moss = clamp((1.0 - sw) * (1.0 - smoothstep(55.0, 80.0, h)) * smoothstep(0.45, 0.9, scp_noise(xz, 0.21, vec2(3.0, 17.0))) * 0.8, 0.0, 1.0);
     if (rbk.x > 0.01) { col *= mix(1.0, 1.18, rbk.x * smoothstep(0.1, 1.0, rbk.y)); moss *= 1.0 - rbk.x; }      // (river stones: washed clean, paler above the wet margin)
@@ -810,6 +904,15 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     float keep = 1.0 - smoothstep(snow_line_start(nz, Nn.z) - 12.0, snow_line_start(nz, Nn.z), h);
     float shelter = home ? 0. : brunaUnderstory(xz,h,G.forest);
     keep=max(keep,.83*shelter);
+    BrunaGround bg = bruna_ground(xz, h, Nn, G.forest);
+    float lee = 0.;
+    if (bg.land > 0.) {
+        // In the lee of a boulder a few hold on where the open slope is bare.
+        lee = brunaLee(bg);
+        if (lee > .02 && cl_hash01(cell_id, 0x72000000u + cand, kind_k) < lee) lee *= bruna_foot(xz, Nn, h);
+        else lee = 0.;
+        keep = max(keep, max(brunaPioneer(bg), lee));
+    }
     // Let forest ferns and woodland herbs take over from alpine species.
     G.h=mix(G.h,min(G.h,85.),smoothstep(.18,.65,shelter));
     keep *= 1.0 - 0.9 * smoothstep(0.1, 0.5, P_FADE2.z);
@@ -819,6 +922,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     vec4 season = P_FIELD(0);
     int slot;
     float u0 = cl_hash01(cell_id, 0x73000000u + cand, kind_k), u1 = cl_hash01(cell_id, 0x74000000u + cand, kind_k), u2 = cl_hash01(cell_id, 0x75000000u + cand, kind_k);
+    u1 *= 1. - .70 * lee;      // (in clumps there, not one here and there)
     if (P_FIELD(1).x > -0.5) {      // (VIBE_TEST_FLORA=<community>: that one everywhere - its density and species pick as the rule's)
         G.sea = 0.0; G.hw = max(G.hw, 3.0); G.forest = 0.0; G.river = 1e4;
         comm = int(P_FIELD(1).x + 0.5);

@@ -15,6 +15,7 @@
 #include "engine/bruna_activity.h"
 #include "engine/bruna_sound.h"
 #include "engine/bruna_rocks.h"
+#include "engine/bruna_stones.h"
 #include "engine/bruna_columns.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
@@ -745,6 +746,69 @@ TEST_CASE("Bruna: broken lava flows add blocks and smaller fragments on all thre
     CHECK(dense>100);
     CHECK(chips>100);
     CHECK(boulders>100);
+}
+
+TEST_CASE("Bruna: loose stone covers every flank above the island snow line and leaves the pass and lava bare", "[volcano][litter]") {
+    using namespace volcano;
+    using namespace volcano::litter;
+    double total[3]{}, levee=0, core=0;
+    int count[3]{}, n_levee=0, n_core=0, wrong=0;
+    for (float pz=340;pz<6960;pz+=23.f) for (float px=-7100;px<-360;px+=23.f) {
+        const auto s=sample(px,pz);
+        if (s.weight<.99f || s.height<160) continue;
+        const glm::vec3 n=glm::normalize(glm::vec3(sample(px-1,pz).height-sample(px+1,pz).height,2.f,
+                                                   sample(px,pz-1).height-sample(px,pz+1).height));
+        const auto g=ground(px,pz,n.y,.5f);
+        const float w=brunaLitter(g);
+        if (brunaLitterShare(g)<.99f || !(w>=0 && w<=1)) ++wrong;
+        if ((s.road<half_width || g.lava<=0) && (w>0 || brunaPioneer(g)>0)) ++wrong;
+        if (s.road<20 || n.y<.62f || g.lava<40) continue;
+        const int band=s.height<400 ? 0 : s.height<700 ? 1 : 2;
+        total[band]+=w; ++count[band];
+        if (g.geology>.18f && g.geology<.4f) { levee+=w; ++n_levee; }
+        if (std::abs(g.geology)<.02f) { core+=w; ++n_core; }
+    }
+    CHECK(wrong==0);
+    for (int k=0;k<3;++k) {
+        CAPTURE(k,count[k],total[k]);
+        REQUIRE(count[k]>200);
+        CHECK(total[k]/count[k]>.15);      // no band is empty
+        CHECK(total[k]/count[k]<.65);      // nor paved with them
+    }
+    REQUIRE(n_levee>50);
+    REQUIRE(n_core>50);
+    CHECK(levee/n_levee>1.2*core/n_core);  // the flow margins stand out
+}
+
+TEST_CASE("Bruna: snow, woods and cliffs thin the stones and high plants seek shelter", "[volcano][litter]") {
+    using namespace volcano::litter;
+    const BrunaGround open{500,.9f,1,32,-.4f,900,0,0,.6f,1e3f};
+    const auto with=[&](auto change) { auto g=open; change(g); return g; };
+    const float w=brunaLitter(open);
+    CHECK(w>.3f);
+    CHECK(brunaLitter(with([](auto& g){g.drift=1;}))<.1f*w);
+    CHECK(brunaLitter(with([](auto& g){g.woods=1;}))<.4f*w);
+    CHECK(brunaLitter(with([](auto& g){g.up=.4f;}))==0.f);
+    CHECK(brunaLitterShare(with([](auto& g){g.height=90;}))==0.f);
+    CHECK(brunaLitterShare(with([](auto& g){g.land=0;}))==0.f);
+    const float p=brunaPioneer(open);
+    CHECK(p>.15f);
+    CHECK(brunaPioneer(with([](auto& g){g.geology=0;}))<.5f*p);
+    CHECK(brunaPioneer(with([](auto& g){g.geology=.9f;}))<.5f*p);
+    CHECK(brunaPioneer(with([](auto& g){g.height=900;}))==0.f);
+    CHECK(brunaPioneer(with([](auto& g){g.drift=1;}))==0.f);
+    CHECK(brunaPioneer(with([](auto& g){g.lava=20;}))==0.f);
+    // Land plants stop at the lake. Its beach is mostly pumice.
+    CHECK(brunaPioneer(with([](auto& g){g.lake=-1;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.lake=-1;}))==0.f);
+    CHECK(brunaLitter(with([](auto& g){g.lake=.6f;}))<.5f*w);
+    CHECK(brunaLitter(with([](auto& g){g.lake=-3;}))==w);
+    // Boulders shelter plants on bare ash too, but not on the road, under a
+    // drift or on the last slopes below the rim.
+    CHECK(brunaLee(with([](auto& g){g.geology=0;}))>.5f);
+    CHECK(brunaLee(with([](auto& g){g.road=6;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.drift=1;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.height=940;}))==0.f);
 }
 
 TEST_CASE("Bruna: exposed basalt follows the eroded channels", "[volcano]") {
