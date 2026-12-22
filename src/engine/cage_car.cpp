@@ -3033,6 +3033,9 @@ void Car::substep(float h, int index) {
         wspin_[wi] += (drive_[wi]+F[wi]*rim[wi].arm) / Iw * h;
         const float full_brake=d.brake_torque*tune_.brake_share(wi<2,P_.brake_rear);
         const float request=full_brake*brake_;
+        // The airborne path skips the contact sample. A pedal release or
+        // disabling ABS must still clear the last cut before braking again.
+        if (!abs_on) abs_[wi]=1.f;
         const int opposite=wi^1;
         const float pull=(wi%2 ? -brake_yaw:brake_yaw);
         const bool strong_side=split_braking>0.f && on[wi] && on[opposite] &&

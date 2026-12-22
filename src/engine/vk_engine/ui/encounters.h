@@ -49,7 +49,7 @@ inline uint32_t identity(const npc::View& v) {
 }
 
 // One nearby speaker at a time. Follow its view slot for positioning, its resident
-// for repeat suppression, and the original partner ID for authored replies.
+// for repeat suppression, and both residents for authored replies.
 struct Conversation {
     explicit Conversation(uint32_t seed) : history(seed) {}
     History history;
@@ -87,6 +87,16 @@ struct Conversation {
         if (now < check || (quiet && !ambient)) return;
         check = now + .25f;
 
+        if (reply >= 0) {
+            const auto* opener = by_id(views, view);
+            if (!opener || opener->civic.resident != resident || opener->look != look ||
+                opener->civic.partner != reply || !eligible(*opener)) {
+                reply = -1;
+                next = now + .3f;
+                return;
+            }
+        }
+
         // Prefer live reactions and exchanges, then the nearest visible passer-by.
         int priority = 0;
         float nearest = 0;
@@ -99,8 +109,16 @@ struct Conversation {
             if (quiet && !fresh(v.civic)) continue;
             if (!eligible(v)) continue;
             const int rank = v.civic.line ? 2 : 1;
-            if (rank < priority || (reply >= 0 && (v.id != reply || v.civic.line != expected ||
-                                                   v.civic.partner != view))) continue;
+            if (rank < priority) continue;
+            if (reply >= 0) {
+                if (v.id != reply || identity(v) != listener || v.civic.line != expected ||
+                    v.civic.partner != view || v.civic.phase > 1.25f) continue;
+            } else if (v.civic.line) {
+                // Entering earshot halfway through a turn must not start
+                // an answer on its own or replay an opening over its answer.
+                if (opening(v.civic.line - 1) ||
+                    (opening(v.civic.line) && (v.civic.phase > 1.25f || v.civic.partner < 0))) continue;
+            }
             const float distance = glm::distance(eye, head(v));
             if (distance > (v.civic.line ? 5.f : 3.8f) || (rank == priority && distance >= nearest)) continue;
             if (reply < 0 && history.cooling(identity(v), now)) continue;
@@ -129,14 +147,29 @@ struct Conversation {
             next = now + 7.f + float(history.roll() % 5);
         } else {
             line = v.civic.line;
-            if (opening(line)) { reply = v.civic.partner; expected = line + 1; }
             end = now + 3.15f;
             next = now + 12.f;
+            if (opening(line)) {
+                // The latest authored turn starts at 4.05 s. Release the
+                // reservation after its lead-in if the listener has gone.
+                next = now + 5.5f;
+                if (const auto* peer = by_id(views, v.civic.partner); peer && eligible(*peer)) {
+                    reply = v.civic.partner;
+                    listener = identity(*peer);
+                    expected = line + 1;
+                }
+            }
         }
     }
 private:
+    static const npc::View* by_id(const std::vector<npc::View>& views, int id) {
+        if (id < 0) return nullptr;
+        if (size_t(id) < views.size() && views[id].id == id) return &views[id];
+        for (const auto& v : views) if (v.id == id) return &v;
+        return nullptr;
+    }
     static bool opening(int id) {
-        return ((id <= 16 || id >= 29) && id % 2) ||
+        return (((id >= 1 && id <= 15) || (id >= 29 && id <= 35)) && id % 2) ||
                (id >= 20 && id <= 26 && !(id % 2));
     }
     static bool fresh(const npc::town::Cue& cue) {
@@ -147,6 +180,7 @@ private:
     }
     bool ambient = false;
     size_t slot = 0;
+    uint32_t listener = 0;
     int look = 0, reply = -1, expected = 0;
     float start = 0, next = 0, check = 0;
 };

@@ -490,6 +490,31 @@ TEST_CASE("ABS follows wheel recovery in both directions and keeps grip for the 
     }
 }
 
+TEST_CASE("Lifting off the brake in the air clears the previous ABS intervention", "[trailbrake]") {
+    auto model=build("saloon",1);
+    model.p.abs=1.f;
+    Scene road;
+    cage_car::Car car;
+    car.init(model.p,glm::mat4(1));
+    const float grip[]{.5f,.5f,.5f,.5f},drag[4]{};
+    car.set_surface(grip,drag);
+    for (int i=0;i<60;++i) car.step(kDt,road);
+    car.start_motion({0,0,-28},0);
+    car.input(0,0,1,0,0);
+    for (int i=0;i<24;++i) car.step(kDt,road);
+    TrackSetup setup;
+    Stint report;
+    car.track_setup(setup,0,&report);
+    REQUIRE(report.brake_release>.1f);
+    road.step_x=-100.f;
+    road.step_h=-2.f;
+    car.input(0,0,0,0,0);
+    car.step(kDt,road);
+    for (int w=0;w<4;++w) REQUIRE_FALSE(car.wheel(w).contact);
+    car.track_setup(setup,0,&report);
+    CHECK(report.brake_release==0.f);
+}
+
 TEST_CASE("Steer around a hazard after full braking starts", "[trailbrake]") {
     Scene road;
     auto models=tuned_fleet();
