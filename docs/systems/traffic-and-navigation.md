@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Service station traffic
+
+The coast road station used to double as a commuter garage. Its arrivals stopped in the public aisle until they were out of sight, or for 25 seconds with another arrival behind them. The [island setup](../../src/engine/island_traffic.cpp) now directs those residents to Shoreside. The original slot and lane numbers preserve existing saves. [Commuters](../../src/npc/commute.cpp) change destination after initial placement and when restoring a legacy journey. A car already at the end of the aisle takes the exit from its current position.
+
+[Station visitors](../../src/npc/npc_traffic.cpp) check reservations and the vehicle footprint at each candidate space. The approach begins about 90 m out. A car with nowhere to stop stays in its lane. At the turn it [checks again](../../src/npc/npc_step.cpp) and releases the reservation if another vehicle has taken the space. The next opportunity is on the next lap.
+
+When a distant car starts receiving more frequent updates, [displayed motion](../../src/npc/car_show.h) keeps the acceleration limit for the next second to smooth out any remaining prediction error. Braking and collision checks still take effect immediately.
+
 ## Residents, shifts and driving decisions
 
 The [town clock](../../src/npc/town.cpp) supplies the same sleep and return times to background sweeps and detailed plans. [Daily decisions](../../src/npc/daily_life.cpp) give care and work priority over leisure. An empty pantry, cash on hand, missed meals, stress and fatigue influence shopping, meals and rest. Occupied service posts count as employment. The post itself still follows its site's operating rules.

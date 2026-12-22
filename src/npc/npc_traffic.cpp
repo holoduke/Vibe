@@ -1634,6 +1634,47 @@ std::vector<glm::vec3> World::Impl::bay_curve(const Place& b, const std::vector<
     return p;
 }
 
+// Reservations cover our own visitors. A player's car, wreck or responder
+// can also occupy a marked space without owning a reservation.
+bool World::Impl::visit_clear(const Agent& c,const Place& place) const {
+    if (!space) return true;
+    const auto& kind=kCarKind[car_kind(c.look)];
+    const auto car=vs_box(vs_key_of(c),place.p,place.yaw,
+                          kind.half_l*kVsBodyL,kind.half_w*kVsBodyW);
+    if (space->free(car,.10f)) return true;
+    // People walking between pumps aren't parked vehicles. The driving
+    // and collision checks still give way to them throughout the visit.
+    std::vector<const VBox*> nearby;
+    space->around(car.c,car.hl+kVsMaxHalf*1.42f+.5f,nearby);
+    for (const auto* other:nearby)
+        if (other->key!=car.key && !(other->flags&kVsPerson) &&
+            vs_overlap(car,*other,.10f)) return false;
+    return true;
+}
+
+bool World::Impl::visit_accessible(const Agent& c) const {
+    if (c.bay>=0) return visit_clear(c,bays[size_t(c.bay)]);
+    if (c.stop<0) return false;
+    const Place& stop=stops[size_t(c.stop)];
+    if (!visit_clear(c,stop)) return false;
+    // Both pumps share a drive-through lane. A visitor at the far pump
+    // will leave by the exit, but an unclaimed obstruction can trap us.
+    std::string partner=stop.kind;
+    if (partner.empty()) return false;
+    const bool far=partner.back()=='b';
+    partner.back()=far ? 'a' : 'b';
+    for (const Place& other:stops) if (other.kind==partner)
+        return (!far && other.user>=0) || visit_clear(c,other);
+    return false;
+}
+
+void World::Impl::release_visit(Agent& c) {
+    const int me=int(&c-agents.data());
+    if (c.stop>=0 && stops[size_t(c.stop)].user==me) stops[size_t(c.stop)].user=-1;
+    if (c.bay>=0 && bays[size_t(c.bay)].user==me) bays[size_t(c.bay)].user=-1;
+    c.stop=c.bay=-1;
+}
+
 void World::Impl::plan_visit(Agent& c) {
     const int me = int(&c - agents.data());
     c.legs.clear(); c.legs_rev.clear(); c.bay = c.stop = -1;
@@ -1644,13 +1685,20 @@ void World::Impl::plan_visit(Agent& c) {
         // while the near one is free: the way to the far stop runs through it. (A car that
         // took the far stop while one stood at the near stop never got there, and the one
         // at the near stop waited for the far stop to clear: both stood for good.)
-        auto taken = [&](const std::string& nm) { for (const Place& p : stops) if (p.kind == nm) return p.user >= 0; return true; };
         for (const char* lane : { "13", "20" }) {
             const std::string a = std::string("pump") + lane + "a", b = std::string("pump") + lane + "b";
-            const std::string pickn = !taken(a) && !taken(b) ? b : !taken(a) ? a : std::string();
-            if (pickn.empty()) continue;
-            for (size_t i = 0; i < stops.size(); ++i) if (stops[i].kind == pickn) { stop = int(i); break; }
-            if (stop >= 0) break;
+            int near_stop=-1, far_stop=-1;
+            for (size_t i=0;i<stops.size();++i) {
+                if (stops[i].kind==a) near_stop=int(i);
+                if (stops[i].kind==b) far_stop=int(i);
+            }
+            if (near_stop<0 || far_stop<0) continue;
+            const auto& near_pump=stops[size_t(near_stop)];
+            const auto& far_pump=stops[size_t(far_stop)];
+            if (near_pump.user>=0 || !visit_clear(c,near_pump)) continue;
+            if (far_pump.user<0 && !visit_clear(c,far_pump)) continue;
+            stop=far_pump.user<0 ? far_stop : near_stop;
+            break;
         }
     }
     if (stop >= 0) {
@@ -1668,7 +1716,10 @@ void World::Impl::plan_visit(Agent& c) {
         std::vector<int> free;
         const auto& aisle = paths["aisle"];
         for (size_t i = 0; i < bays.size(); ++i)
-            if (bays[i].user < 0 && !aisle.empty() && bays[i].p.z > std::min(aisle.front().z, aisle.back().z) + kBayRunUp && bays[i].p.z < std::max(aisle.front().z, aisle.back().z) - 1.0f) free.push_back(int(i));
+            if (bays[i].user < 0 && !aisle.empty() &&
+                bays[i].p.z > std::min(aisle.front().z, aisle.back().z) + kBayRunUp &&
+                bays[i].p.z < std::max(aisle.front().z, aisle.back().z) - 1.0f &&
+                visit_clear(c,bays[i])) free.push_back(int(i));
         if (free.empty()) { c.decided = true; return; }
         const int b = free[size_t(rng.pick(int(free.size())))];
         const Place& bay = bays[size_t(b)];
@@ -1731,8 +1782,7 @@ void World::Impl::car_leaves(Agent& c, float gone) {
     if (c.man_ticket) { planner.cancel(c.man_ticket); c.man_ticket=0; }
     if (c.man.on) { planner.show(vs_key_of(c),nullptr); c.man.end(); }
     planner.turns().drop(vs_key_of(c));
-    if (c.stop >= 0 && stops[size_t(c.stop)].user == me) stops[size_t(c.stop)].user = -1;
-    if (c.bay >= 0 && bays[size_t(c.bay)].user == me) bays[size_t(c.bay)].user = -1;
+    release_visit(c);
     // (2026-12-04: whoever is still its rider goes with it. A car taken off the road with people in it - knocked
     //  off the course and never back - left them "in car <its number>" for good: the next car given that number
     //  drove with them in its seats beside its own.)
@@ -1746,7 +1796,7 @@ void World::Impl::car_leaves(Agent& c, float gone) {
         }
         r = -1;
     }
-    c.stop = c.bay = -1; c.out = 0; c.legs.clear(); c.legs_rev.clear(); c.path.clear();
+    c.out = 0; c.legs.clear(); c.legs_rev.clear(); c.path.clear();
     c.cs = Parked; c.pose = Pose::Park; c.speed = 0.0f; c.hidden = true; c.gone = gone;
     c.driverless = false; c.abandoned = 0.0f;
     c.pos.y -= 20000.0f; c.rear.y -= 20000.0f;

@@ -230,7 +230,9 @@ struct CommuteSetup {
     // A HOME: where its commuters' cars come from and go back to. They leave by the start of `out_lane`
     // and come back to the end of `in_lane` (the garage, not modelled: there a car that is home leaves
     // the world as soon as nobody is near to see it go; meanwhile it stands, and those behind it queue).
-    struct Home { std::string name; int out_lane = -1, in_lane = -1; float share = 1.0f; };
+    // A retired home retains its index for saved journeys and seeded
+    // assignments. Its replacement is another home with a garage.
+    struct Home { std::string name; int out_lane = -1, in_lane = -1; float share = 1.0f; int redirect = -1; };
     std::vector<Home> homes;
     // THE CAR PARK at the tower: its bays (the middle of the bay, the way a car stands in it nose
     // first, the aisle lane it is reached from), the walk from the car park to the lobby (a line of
