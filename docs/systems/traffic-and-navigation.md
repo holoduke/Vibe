@@ -10,6 +10,41 @@ The coast road station used to double as a commuter garage. Its arrivals stopped
 
 When a distant car starts receiving more frequent updates, [displayed motion](../../src/npc/car_show.h) keeps the acceleration limit for the next second to smooth out any remaining prediction error. Braking and collision checks still take effect immediately.
 
+## Social choices
+
+The [town simulation](../../src/npc/npc_town.cpp) uses on-foot player
+positions and velocities for personal greetings. A standing resident
+notices a slow approach within 2.8 metres on the same floor. The player
+must be in front unless they are already inside the resident's personal
+space. Outgoing people respond sooner. A sight check at head height
+uses the town's existing search budget when navigation is available.
+Nearby residents give one another time to respond. They turn toward the
+visitor they noticed, even when a different player is watching.
+
+The site loader remembers which group and coffee spots are neighbours.
+When deciding where to stand, people prefer companions, remembered
+friends, coworkers and people with a shared interest. An unresolved
+dispute makes that group less attractive. Once nearby, the pair weigh
+both people's energy, caution, familiarity and unfinished business.
+
+[Conversation timing](../../src/npc/social_choices.h) is chosen once per
+exchange. Confidence and sociability influence who speaks first.
+Aggression matters during a dispute and empathy during an apology.
+Familiar people leave a shorter pause. The listener's nod follows the
+current turn. Both people use the same pair of dialogue lines and each
+has their own cooldown. The decisions use the town's existing traits
+and saved relationships. A visit and its timing are transient.
+
+The [dialogue selector](../../src/engine/vk_engine/ui/encounters.h)
+lets a passing remark finish before a nearby greeting or exchange can
+start. During the pause between ambient remarks it only accepts
+openings and greetings in their first 1.25 seconds. The original
+listener has the next turn even when someone else comes closer.
+
+The `town` tests cover interrupted approaches, group preferences,
+blocked sight and both speaker orders on the shopping centre map.
+The `encounters` tests cover voice priority and reply timing.
+
 ## Residents, shifts and driving decisions
 
 The [town clock](../../src/npc/town.cpp) supplies the same sleep and return times to background sweeps and detailed plans. [Daily decisions](../../src/npc/daily_life.cpp) give care and work priority over leisure. An empty pantry, cash on hand, missed meals, stress and fatigue influence shopping, meals and rest. Occupied service posts count as employment. The post itself still follows its site's operating rules.

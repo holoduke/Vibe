@@ -2,6 +2,37 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Steering under braking
+
+The [car solver](../../src/engine/cage_car.cpp) measures each wheel's
+speed along its path, including the direction of travel in reverse.
+It samples spin before drive and brake torque, then again after the road
+and differential have acted. With a locked axle, the working brake can
+slow both wheels even if the other brake has lost fluid.
+
+The [ABS controller](../../src/engine/car_abs.h) eases service brake
+pressure when a wheel starts slowing too quickly. Pressure returns as
+the wheel spins back up. The correction accounts for brake torque,
+wheel inertia and the length of the physics step. The handbrake has
+its own torque and the driver can still switch ABS off at Northbank.
+
+During a turn the front tyres give up some braking force for steering.
+As the rack centres, they take on more of the braking again. The rear
+tyres keep a lower slip target until their sideways motion subsides.
+The tyre model still determines the total force each wheel can deliver.
+
+The `[trailbrake]` test starts at 28 m/s, applies full braking, then
+steers left or right after 150 ms. It measures lateral travel at one
+second, residual yaw, sideslip and distance along the stopping path.
+Compare with the straight stop on the same surface. A wider swerve can
+use a longer path. Use `[splitbrake]` for uneven road grip and failed
+hydraulic circuits, and `[car_hand]` for deliberate handbrake turns.
+
+For a downhill stop in the estate, use the [Bruna replay](#bruna-descent)
+with `VIBE_TEST_DRIVE=road:bruna:14:3071:2924` and 5900 frames. The
+route covers 1167 m. At the higher 24 m/s setting the test driver can
+hit the outside rail of the hairpin before reaching the braking area.
+
 ## Pavement and suspension
 
 The road surface rises and dips gently in fixed places. Five waves run in
@@ -435,6 +466,30 @@ The wheel solver uses the speed of the footprint over the road in both direction
 
 Each car carries its own wetness. The shaders receive the eight nearest cars within 300 m. [Paint beads](../../shaders/car_rain.glsl) use part coordinates, and glass uses the original pane coordinates on both sides. The cockpit view reduces the distortion and reflection from drops close to the eye. Fine surface detail fades with pixel size. A car that drives under a roof keeps its film while it dries. Scuffed panels retain more roughness than intact paint under that film. A splash on the car throws a small spray and skips the expanding rings used on the road.
 
+## Road car colours
+
+The [factory palette](../../src/engine/car_colours.h) gives civilian
+traffic 48 base colours. Each of the nine traffic classes uses all 21
+slots for distinct shades, with the last truck slot reserved for the
+recovery livery. Saloons and estates tend towards neutral colours,
+while compact cars and coupes include brighter reds, blues and copper.
+
+The body and colour both come from the same look byte. Alternate models
+such as the Faro use a subset of their class's slots. The renderer
+looks up the RGB value in linear space at assignment time. The existing
+finish determines whether a car has a solid, metallic or satin surface.
+Race graphics and service liveries keep their own colours.
+
+For a fixed vehicle, `car_colour::Factory` stores its original key colour
+separately from the visible tint. Keep the first RGB triple unchanged
+when editing a colour. It contributes to the saved vehicle key and
+registration plate. Only the body paint parts take the new tint.
+
+The `[carpaint]` tests exercise all 188 civilian traffic combinations.
+For a live check, `VIBE_TEST_ENTER=commuter,180,0.65,150` logs the tint
+and finish before entry and at the wheel. The plane spotting area above
+the airfield has a spruce Quill, cobalt Faro and copper Mesa side by side.
+
 ## Vehicle finishes
 
 The motion blur pass treats the clear-coated body and its graphics as one surface. It samples along their own velocity and checks the full filter footprint at paint and wheel edges. This prevents the road from dragging a narrow painted stripe into its blur.
@@ -515,7 +570,7 @@ The volume and particle paths share [fire_radiance.glsl](../../shaders/fire_radi
 
 Additions to "The jeep" above (`jeep.cpp`; the type is still called `JeepState`, one per car).
 
-- **Car paint: clear coat, metallic flakes, matte** (2026-12-01). The paint's finish is the painted parts' material (`CastleMeshGpu::tex_albedo`): -6 a clear coat over solid paint, -13 over metallic flakes, -14 matte / satin (no coat, roughness 0.58, darker colours), -15 a work vehicle's coat dulled by dust (the tipper, the truck); a charred wreck -1 (`car_shot.cpp`, put back with `tex0`). NPC cars take it from their look byte (`npc/car_kinds.h` `car_finish` / `car_matte_colour`: the paint slot 0..20 the byte already carries - matte for a third of the sports cars and roadsters, a seventh of the rest; metallic by colour; no protocol change), set with the colour by `jeep.cpp` `npc_paint_of` / `paint_car`; the players' start cars by `add(..., finish)` (the second sports car matte black, the roadster matte army green). `cube.frag` writes the coated ones as G-buffer material 12 (solid) / 13 (metallic) with gbuffer1.b = (coat roughness code x 32 + flake glint) / 1023 - coat 0.06 clean, 0.24 dusty, up to 0.6 where scratched; the glint from per-flake normals (2 mm cells in object space) toward the sun, faded by flakes per pixel. `deferred_lighting.frag` "CAR PAINT": the coat (F0 0.04, strength falling as it roughens; wet 0.025, snow and mud dull it) takes the existing single reflection ray (so no extra rays) and its own tight sun and lamp highlight; the paint under it gets diffuse + a broad lobe from the sky gradient (solid 0.5, metallic 0.36 with 30 % of its colour in F0 and a darker, deeper colour toward grazing angles) and the flakes' glints. `rr_guides.comp`, `glare_find.comp`, `gpu_decal_apply.comp` know 12 / 13 (the decal pass re-packs the code). Test hooks: `VIBE_TEST_PAINT_MATTE=1` every NPC car matte, `VIBE_TEST_PAINT_GLOSS=1` none.
+- **Car paint and clear coat** (2026-12-01). Painted parts use `CastleMeshGpu::tex_albedo` values of -6 for solid paint, -13 for metallic flakes, -14 for satin and -15 for dusty work vehicles. See [Road car colours](#road-car-colours) for assignment. `cube.frag` writes material 12 or 13 and packs coat roughness with the flake glint in `gbuffer1.b`. The deferred pass uses a single reflection ray. `rr_guides.comp`, `glare_find.comp` and `gpu_decal_apply.comp` also recognise these materials. Use `VIBE_TEST_PAINT_MATTE=1` or `VIBE_TEST_PAINT_GLOSS=1` to compare finishes on the same civilian colours.
 
 - **Several cars** (`jeep_all_`), one simulated: `jeep_` is the car last got into and the only one in the physics. The others stand where they were left (`jeep_park` / their last state), drawn but not simulated and not solid. Use at another car removes the vehicle from the physics and makes it again for that car where it stands. A new car: a folder under `assets/` with `body.mesh`, `wheel.mesh`, `steering.mesh` and a json like `jeep.json`, a line in `init_jeep` with its `VehicleDesc` (mass, centre of mass, drive, gears, engine, springs, grip) and its materials in `kJMats` / `kSMats`.
 - **Centre of mass** is set (`com_height`, `front_weight`; `OffsetCenterOfMassShape`), not left to the collision boxes - theirs is a solid block's, at window height: the car rolled over about the wrong point and far too easily. A box over each axle out to the tyres' outer faces is added, so on its side it lies on its wheels.
@@ -692,7 +747,7 @@ Hatchback, estate, SUV, delivery van, vintage roadster, light military truck - i
 | truck | 6.26 x 2.36 x 2.95 | 3.60 / 1.90 / 0.54 | 5200 | 50 / 50, 5 low gears | big-block V8 | 4400 |
 
 - **Where**: `init_jeep` (jeep.cpp, "SIX MORE KINDS") - each its `VehicleDesc` and one paint; they are players' cars 8..13 and stand in the car park's bays with the others. **Protocol 13** (`net_state.h`): the list of players' cars at the start changed, and so did the meaning of an NPC car's look.
-- **The kinds' one list**: `src/npc/car_kinds.h` - folder, share of the traffic, the most a van (0.88 of the common pace) and the truck (0.76) want whoever drives, their length for the traffic's gaps (the truck 6.3 m; widths stay at the old 2.04 m: a wider outline for the truck let a car pull in beside it), whether it may turn into the station (not the truck). An NPC car's `look` is kind + 9 x paint (`car_kind`, `car_paint`); `make_driver` picks the kind by the shares from the look (no extra draw of the generator): slow drivers are in a pickup, a van or a truck, the speeder in the sports car, the police in the saloon (as before). The renderer's pool of lent models is 29, by share, two at least of every kind (`npc_cars_init`); the kind a model is is its folder (`dir_kind`).
+- **Traffic classes**. [Car kinds](../../src/npc/car_kinds.h) lists the model folder, traffic share, speed and acceleration limits, dimensions and service station eligibility. The look byte encodes the vehicle class plus `kCarKinds` times the paint slot. `car_kind` and `car_paint_slot` recover both values. `car_show_kind` selects alternate bodies and `dir_kind` identifies the models drawn by the renderer.
 - **Sound**: baked with engine-sim like the others (`dev/engine-sim/assets/vibe_<kind>.mr`; the straight six of the roadster and the V8 of the truck needed a vehicle and gearbox of their own in the .mr; the script `dev/engine-sim/vibe/bake6.sh`, out to `vout3/`), 8 steps each, in `assets/sounds/engines/` (17 MB for the six).
 - **Also changed**: a police car with its siren on does not go down the middle past somebody who has not made way unless a car coming the other way still fits on its shoulder (`can_pass`) - with the new mix the half-hour traffic test found a police car and an oncoming van standing 2.2 m apart.
 - Tests: `tests/test_npc.cpp` "many kinds of car, and the van and the truck are slow whoever drives them". Hook: `VIBE_TEST_CAR_ROW=<x>,<z>,<yaw>[,<step>[,<first>]]` stands the players' cars from number `first` (8) side by side; `VIBE_NPC_CAM=car<k>,<m>,<deg>,<h>` puts the eye beside a driving NPC car of kind k.

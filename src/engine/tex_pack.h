@@ -73,6 +73,8 @@ size_t mip_bytes(uint32_t w, uint32_t h, uint32_t level, uint32_t format = kForm
 size_t mip_offset(uint32_t w, uint32_t h, uint32_t level, uint32_t format = kFormatBC7);
 // Mips down to 1 x 1.
 uint32_t full_mip_count(uint32_t w, uint32_t h);
+// First level to load from a validated header. A zero limit keeps the full chain.
+uint32_t first_mip(const Header& h, uint32_t max_dim);
 
 bool write(const std::string& path, const Image& img);
 // Reads a packed file. max_dim > 0: the mips larger than that are skipped (not read).
@@ -84,10 +86,10 @@ std::string packed_path(const std::string& source);
 bool source_key(const std::string& source, uint64_t& size, int64_t& time);
 // The packed file to read for `source`, or "" (none, made from another version of the source, or - the
 // source being there - by an older cook).
-std::string usable_packed(const std::string& source);
+std::string usable_packed(const std::string& source, Header* selected = nullptr);
 // The packed file of `source` when it was made from this very source by an OLDER cook, or "": good to
 // show (it is what its header says) while the new copy is made (engine/tex_cache.h recook_file).
-std::string stale_packed(const std::string& source);
+std::string stale_packed(const std::string& source, Header* selected = nullptr);
 // <source>.next.vtex (a new cook's copy, made while the old one was in use) takes the old copy's place.
 // The loader calls it before it looks for the packed file.
 void promote_next(const std::string& source);

@@ -30,6 +30,20 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Lake Bruna](systems/terrain.md#lake-bruna) covers the raised freshwater basin, pumice beach and streamed wetland plants.
 
+- 2026-12-22. [Road car colours](systems/vehicles.md#road-car-colours) covers the 48 base colours, finish selection and how a repaint keeps the original vehicle key.
+
+- 2026-12-22. [Steering under braking](systems/vehicles.md#steering-under-braking) covers wheel speed feedback, rear tyre grip and the emergency swerve tests.
+
+- 2026-12-22. [Social choices](systems/traffic-and-navigation.md#social-choices) covers personal greetings, how residents choose groups and who opens a conversation.
+
+- 2026-12-22. [Gestures around town](systems/animation.md#gestures-around-town) covers waiting, browsing, looking out from a railing, serving customers, desk breaks and explaining something to a companion.
+
+- 2026-12-22. [Audio mixer cost](systems/performance.md#audio-mixer-cost) covers stereo processing, reverb routing, limiter checks and how to measure the audio callback.
+
+- 2026-12-22. [Packed texture uploads](systems/performance.md#packed-texture-uploads) covers direct reads into Vulkan staging memory and how to measure the copies saved at startup.
+
+- 2026-12-22. [Recording under load](systems/rendering.md#recording-under-load) covers sound timing, frame order and slow saves on exit. [Build logs](systems/build-and-release.md#build-logs) explains where to find compiler diagnostics.
+
 - 2026-12-22. [Mountain rock transitions](systems/terrain.md#mountain-rock-transitions) covers screen-space mesh blending, prefetch and distant ground colour.
 
 - 2026-12-22. [Tennis sound](systems/places.md#tennis-sound) follows the ball and shoes on all three West Court practice courts.

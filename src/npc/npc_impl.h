@@ -15,6 +15,7 @@
 #include "npc/foot_traffic.h"
 #include "npc/traffic_follow.h"
 #include "npc/social_walk.h"
+#include "npc/social_choices.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
 #include "npc/brain.h"
@@ -288,6 +289,8 @@ struct Agent {
     float bump_at=-100.f;
     int bump_peer=-1;
     town::Passing passing;
+    social::Visit greeting;
+    social::Conversation conversation;
     float social_until=0, social_start=0, social_cool=0, recognition=0, queue_since=-1;
     int queue_rank=0;
     float pass_time = 0.f;               // time left to rejoin the path after avoiding somebody
@@ -359,7 +362,14 @@ struct World::Impl {
     int home_nodes = 0;                      // how many of `nodes` are the first site's (the rest: added sites')
     // THE ADDED SITES (add_site): the pavilion by the launch pad, the pad itself. Their people
     // are only there while a player is near (set_eyes): see wake_zones.
-    struct Zone { glm::vec3 centre{0.0f}; float radius = 0.0f; bool awake = false, daytime_gallery = false; int cafe_guests = -1; };
+    struct Gathering { int spot; std::vector<int> neighbours; };
+    struct Zone {
+        glm::vec3 centre{0.0f};
+        float radius = 0.0f;
+        bool awake = false, daytime_gallery = false;
+        int cafe_guests = -1;
+        std::vector<Gathering> gatherings;
+    };
     std::vector<Zone> zones;
     PadClearance pad;
     bool pad_step(Agent& a, float dt);

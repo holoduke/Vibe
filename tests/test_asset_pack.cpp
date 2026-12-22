@@ -83,6 +83,46 @@ TEST_CASE("pmesh: a model's text reads back from its packed copy number for numb
     std::filesystem::remove(packed);
 }
 
+TEST_CASE("vtex: staging an odd rectangular mip tail preserves every byte", "[asset_pack][texstream]") {
+    using namespace vibe::texpack;
+    const auto src = tmp_file("stage_odd.png");
+    const auto path = packed_path(src);
+    for (auto fmt : {kFormatBC1, kFormatBC4, kFormatBC5, kFormatBC7, kFormatRGBA8, kFormatR8, kFormatGreyAlpha}) {
+        CAPTURE(fmt);
+        Image img{};
+        img.width = 7; img.height = 37; img.mips = full_mip_count(7, 37); img.format = fmt;
+        img.data.resize(mip_offset(img.width, img.height, img.mips, fmt));
+        for (size_t i = 0; i < img.data.size(); ++i) img.data[i] = uint8_t(i * 83);
+        REQUIRE(write(path, img));
+        Header hd{};
+        REQUIRE(usable_packed(src, &hd) == path);
+        REQUIRE(hd.format == fmt);
+        REQUIRE(hd.mips == img.mips);
+        CHECK(first_mip(hd, 0) == 0);
+        CHECK(first_mip(hd, 37) == 0);
+        CHECK(first_mip(hd, 18) == 1);
+        CHECK(first_mip(hd, 8) == 3);
+        CHECK(first_mip(hd, 1) == 5);
+        for (uint32_t top = 0; top < hd.mips; ++top) {
+            const auto start = mip_offset(hd.width, hd.height, top, fmt);
+            const auto w = std::max(1u, hd.width >> top), h = std::max(1u, hd.height >> top);
+            const auto size = mip_offset(w, h, hd.mips - top, fmt);
+            REQUIRE(start + size == img.data.size());
+            std::vector<uint8_t> stage(size + 1, 0x55);
+            FILE* fp = std::fopen(path.c_str(), "rb");
+            REQUIRE(fp);
+            CHECK_FALSE(read_tail(fp, hd, top, stage.data(), size - 1));
+            CHECK(read_tail(fp, hd, top, stage.data(), size));
+            std::fclose(fp);
+            CHECK(std::equal(img.data.begin() + start, img.data.end(), stage.begin()));
+            CHECK(stage.back() == 0x55);
+        }
+        hd.mips = 2;
+        CHECK(first_mip(hd, 1) == 1);
+    }
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("vtex: write, read back, skip the larger mips", "[asset_pack]") {
     const std::string src = tmp_file("vibe_test_pack_src.png"), packed = vibe::texpack::packed_path(src);
     vibe::texpack::Image img;

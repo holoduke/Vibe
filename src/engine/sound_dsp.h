@@ -31,12 +31,57 @@ inline float onepole(float hz, float sample_rate) {
     return 1.0f - std::exp(-6.2831853f * (std::max)(hz, 1.0f) / sample_rate);
 }
 
+// Linked channels, immediate attack and a 150 ms release.
+class PeakLimiter {
+public:
+    static constexpr float ceiling = 0.891f;
+
+    float process(float* pcm, uint32_t frames, uint32_t channels, uint32_t rate) {
+        rate = (std::max)(rate, 8000u);
+        if (rate != rate_) {
+            rate_ = rate;
+            release_ = 1.0f - std::exp(-1.0f / (0.15f * float(rate)));
+        }
+        // After a loud peak the release can round to a fixed gain just
+        // below unity. Apply that exact gain until another peak arrives.
+        if (gain_ + (1.0f - gain_) * release_ == gain_) {
+            const size_t count = size_t(frames) * channels;
+            size_t i = 0;
+            while (i < count && std::abs(pcm[i]) <= ceiling) ++i;
+            // Leave all channels of the first loud frame for the linked envelope.
+            const auto first = i == count ? frames : uint32_t(i / channels);
+            const size_t quiet = size_t(first) * channels;
+            if (gain_ < 0.9999f)
+                for (size_t s = 0; s < quiet; ++s) pcm[s] *= gain_;
+            if (i == count) return gain_;
+            pcm += quiet;
+            frames -= first;
+        }
+        float g = gain_, lowest = 1.0f;
+        for (uint32_t i = 0; i < frames; ++i, pcm += channels) {
+            float peak = 0.0f;
+            for (uint32_t c = 0; c < channels; ++c) peak = (std::max)(peak, std::abs(pcm[c]));
+            const float want = peak > ceiling ? ceiling / peak : 1.0f;
+            g = want < g ? want : g + (want - g) * release_;
+            if (g < 0.9999f) for (uint32_t c = 0; c < channels; ++c) pcm[c] *= g;
+            lowest = (std::min)(lowest, g);
+        }
+        gain_ = g;
+        return lowest;
+    }
+
+private:
+    uint32_t rate_ = 0;
+    float gain_ = 1.0f, release_ = 0.0f;
+};
+
 class SpatialVoice {
 public:
     enum Param { GainL, GainR, Lowpass, ShadowL, ShadowR, DelayL, DelayR, Send, ParamCount };
 
     void prepare(float sample_rate) {
         sr_ = sample_rate;
+        meter_frames_ = 0;
         follow_ = 1.0f - std::exp(-1.0f / (0.020f * sr_));
         shadow_a_ = onepole(1500.0f, sr_);
         const float init[ParamCount] = { 0.0f, 0.0f, onepole(4000.0f, sr_), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
@@ -50,11 +95,43 @@ public:
 
     // (audio thread) in: `in_ch` interleaved channels (the first two are averaged). dry, send:
     // interleaved; left and right go to their first two channels, the rest are silent.
+    // A voice with no reverb bus passes a null send.
     void process(const float* in, int in_ch, float* dry, int dry_ch, float* send, int send_ch, int frames) {
         float tgt[ParamCount];
         for (int i = 0; i < ParamCount; ++i) tgt[i] = tgt_[i].load(std::memory_order_relaxed);
         tgt[DelayL] = std::clamp(tgt[DelayL], 0.0f, float(kRing - 4));
         tgt[DelayR] = std::clamp(tgt[DelayR], 0.0f, float(kRing - 4));
+        if (dry_ch != 2 || (send && send_ch != 2)) {
+            render<Layout::Other, Taps::Both>(in, in_ch, dry, dry_ch, send, send_ch, frames, tgt);
+            return;
+        }
+
+        // A near ear with zero current AND target delay hears the current
+        // sample directly. On a pan across the listener, both taps stay live
+        // until the old delay actually reaches zero.
+        const bool left = cur_[DelayL] != 0.0f || tgt[DelayL] != 0.0f;
+        const bool right = cur_[DelayR] != 0.0f || tgt[DelayR] != 0.0f;
+        if (left && right) stereo<Taps::Both>(in, in_ch, dry, send, frames, tgt);
+        else if (left) stereo<Taps::Left>(in, in_ch, dry, send, frames, tgt);
+        else if (right) stereo<Taps::Right>(in, in_ch, dry, send, frames, tgt);
+        else stereo<Taps::None>(in, in_ch, dry, send, frames, tgt);
+    }
+
+private:
+    enum class Taps { None, Left, Right, Both };
+    enum class Layout { Stereo, DryStereo, Other };
+
+    template<Taps taps>
+    void stereo(const float* in, int in_ch, float* dry, float* send, int frames, const float* tgt) {
+        if (send) render<Layout::Stereo, taps>(in, in_ch, dry, 2, send, 2, frames, tgt);
+        else render<Layout::DryStereo, taps>(in, in_ch, dry, 2, nullptr, 0, frames, tgt);
+    }
+
+    // Keep both shadow filters and the delay history warm for later pans.
+    template<Layout layout, Taps taps>
+    void render(const float* in, int in_ch, float* dry, int dry_ch, float* send, int send_ch, int frames, const float* tgt) {
+        constexpr bool LateL = taps == Taps::Both || taps == Taps::Left;
+        constexpr bool LateR = taps == Taps::Both || taps == Taps::Right;
         const int i1 = in_ch >= 2 ? 1 : 0;
         float L[kChunk], R[kChunk], S[kChunk];
         for (int done = 0; done < frames;) {
@@ -65,6 +142,7 @@ public:
             float lp1 = lp1_, lp2 = lp2_, shl = shl_, shr = shr_;
             uint32_t w = w_;
             const float k = follow_, sa = shadow_a_;
+            float e = 0.0f;
             for (int f = 0; f < n; ++f) {
                 for (int i = 0; i < ParamCount; ++i) c[i] += (tgt[i] - c[i]) * k;
                 const float x = 0.5f * (src[f * in_ch] + src[f * in_ch + i1]);
@@ -72,34 +150,49 @@ public:
                 lp2 += c[Lowpass] * (lp1 - lp2);
                 ring_[w & (kRing - 1)] = lp2;
                 // each ear: its own lateness (between two samples), then its loss of highs
-                const int dl = int(c[DelayL]), dr = int(c[DelayR]);
-                const float fl = c[DelayL] - float(dl), fr = c[DelayR] - float(dr);
-                const float l0 = ring_[(w - uint32_t(dl)) & (kRing - 1)], l1 = ring_[(w - uint32_t(dl) - 1u) & (kRing - 1)];
-                const float r0 = ring_[(w - uint32_t(dr)) & (kRing - 1)], r1 = ring_[(w - uint32_t(dr) - 1u) & (kRing - 1)];
-                const float l = l0 + fl * (l1 - l0), r = r0 + fr * (r1 - r0);
+                const auto tap = [&](float samples) {
+                    const int whole = int(samples);
+                    const uint32_t i = w - uint32_t(whole);
+                    const float a = ring_[i & (kRing - 1)];
+                    const float b = ring_[(i - 1u) & (kRing - 1)];
+                    return a + (samples - float(whole)) * (b - a);
+                };
+                const float l = LateL ? tap(c[DelayL]) : lp2;
+                const float r = LateR ? tap(c[DelayR]) : lp2;
                 shl += sa * (l - shl);
                 shr += sa * (r - shr);
-                L[f] = (l + c[ShadowL] * (shl - l)) * c[GainL];
-                R[f] = (r + c[ShadowR] * (shr - r)) * c[GainR];
-                S[f] = lp2 * c[Send];
+                const float left = (l + c[ShadowL] * (shl - l)) * c[GainL];
+                const float right = (r + c[ShadowR] * (shr - r)) * c[GainR];
+                e += left * left + right * right;
+                if constexpr (layout != Layout::Other) {
+                    const size_t at = size_t(done + f) * 2;
+                    dry[at] = left; dry[at+1] = right;
+                    if constexpr (layout == Layout::Stereo) send[at] = send[at+1] = lp2 * c[Send];
+                } else {
+                    L[f] = left; R[f] = right; S[f] = lp2 * c[Send];
+                }
                 ++w;
             }
             for (int i = 0; i < ParamCount; ++i) cur_[i] = c[i];
             lp1_ = lp1; lp2_ = lp2; shl_ = shl; shr_ = shr; w_ = w;
             {   // THE METER: what this voice puts into the two ears (mean square of both, followed over
                 // about 0.3 s a block at a time) - how loud it is in the mix, not how loud it was told to be
-                float e = 0.0f;
-                for (int f = 0; f < n; ++f) e += L[f] * L[f] + R[f] * R[f];
-                const float ms = e / float(2 * n), a = 1.0f - std::exp(-float(n) / (0.3f * sr_));
-                ms_ += (ms - ms_) * a;
+                if (meter_frames_ != n) {
+                    meter_frames_ = n;
+                    meter_follow_ = 1.0f - std::exp(-float(n) / (0.3f * sr_));
+                }
+                ms_ += (e / float(2 * n) - ms_) * meter_follow_;
                 out_ms_.store(ms_, std::memory_order_relaxed);
             }
-            write(dry + size_t(done) * size_t(dry_ch), dry_ch, L, R, n);
-            write(send + size_t(done) * size_t(send_ch), send_ch, S, S, n);
+            if constexpr (layout == Layout::Other) {
+                write(dry + size_t(done) * size_t(dry_ch), dry_ch, L, R, n);
+                if (send) write(send + size_t(done) * size_t(send_ch), send_ch, S, S, n);
+            }
             done += n;
         }
     }
 
+public:
     // Left and right into an interleaved block of any width.
     static void write(float* out, int ch, const float* L, const float* R, int n) {
         if (ch == 2) { for (int f = 0; f < n; ++f) { out[2 * f] = L[f]; out[2 * f + 1] = R[f]; } return; }
@@ -115,6 +208,8 @@ private:
     float sr_ = 48000.0f, follow_ = 0.001f, shadow_a_ = 0.2f;
     float lp1_ = 0.0f, lp2_ = 0.0f, shl_ = 0.0f, shr_ = 0.0f;
     float ms_ = 0.0f;
+    int meter_frames_ = 0;
+    float meter_follow_ = 0.0f;
     std::atomic<float> out_ms_{ 0.0f };
     float ring_[kRing]{};
     uint32_t w_ = 0;
@@ -175,9 +270,9 @@ public:
     // (audio thread) in may be null (nothing sends): the tail still rings out.
     void process(const float* in, int in_ch, float* out, int out_ch, int frames) {
         // Nothing has come in for longer than any echo and the tail is under hearing: nothing to do.
-        float in_peak = 0.0f;
-        if (in) for (int i = 0, n = frames * in_ch; i < n; ++i) in_peak = (std::max)(in_peak, std::abs(in[i]));
-        if (in_peak < 1.0e-7f) silent_ = (std::min)(silent_ + uint64_t(frames), uint64_t(1) << 40); else silent_ = 0;
+        const bool has_signal = in && std::any_of(in, in + size_t(frames) * in_ch,
+                                                  [](float x) { return std::abs(x) >= 1.0e-7f; });
+        if (!has_signal) silent_ = (std::min)(silent_ + uint64_t(frames), uint64_t(1) << 40); else silent_ = 0;
         if (silent_ > uint64_t(pre_.size()) + uint64_t(sr_ * 4.0f) && out_peak_ < 1.0e-6f) {
             std::memset(out, 0, sizeof(float) * size_t(frames) * size_t(out_ch));
             return;

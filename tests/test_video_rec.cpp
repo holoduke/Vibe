@@ -4,11 +4,13 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/video_rec_logic.h"
+#include "engine/audio_queue.h"
 
 #include <cmath>
 #include <cstdlib>
 
 using namespace vibe::video_rec;
+using vibe::AudioQueue;
 
 TEST_CASE("video rec: F6 starts and continues, F7 pauses then saves", "[video_rec]") {
     State s = State::Idle;
@@ -35,12 +37,15 @@ TEST_CASE("video rec: F6 starts and continues, F7 pauses then saves", "[video_re
 TEST_CASE("video rec: the clock stands still while paused", "[video_rec]") {
     Clock c;
     c.start(100.0);
+    CHECK(c.audio_origin() == 100.0);
     CHECK(c.at(102.5) == Catch::Approx(2.5));
     c.pause(103.0);
+    CHECK(c.audio_origin() < 0.0);
     CHECK(c.at(110.0) == Catch::Approx(3.0));
     c.pause(111.0);                                        // (twice: no change)
     CHECK(c.at(111.0) == Catch::Approx(3.0));
     c.resume(120.0);
+    CHECK(121.0 - c.audio_origin() == Catch::Approx(c.at(121.0)));
     CHECK(c.at(121.0) == Catch::Approx(4.0));
     c.resume(122.0);                                       // (already running: no change)
     CHECK(c.at(122.0) == Catch::Approx(5.0));
@@ -162,4 +167,53 @@ TEST_CASE("video rec: the sound is padded to the video's length", "[video_rec]")
     CHECK(audio_tail(3600, 60, 48000, int64_t(48000) * 60) == 0);
     CHECK(audio_tail(3600, 60, 48000, int64_t(48000) * 61) == 0);       // (longer: left as it is - a block at most)
     CHECK(audio_tail(900, 30, 44100, 0) == int64_t(30) * 44100);
+}
+
+TEST_CASE("video rec: multichannel blocks wrap and a full queue drops whole callbacks", "[video_rec]") {
+    AudioQueue<3,8> q;
+    const float samples[]={1,2,3,4,5,6,7,8,9,10,11,12};
+    REQUIRE(q.front()==nullptr);
+    REQUIRE(q.push(samples,4,3,48000,1.5,7));
+    const auto* first=q.front();
+    REQUIRE(first);
+    CHECK(first->channels==3);
+    CHECK(first->session==7);
+    CHECK(first->frames==2);
+    CHECK(first->samples[5]==6);
+    // Neither a partial packet nor overwriting a packet the feeder is writing.
+    CHECK_FALSE(q.push(samples,4,3,48000,2.0,7));
+    CHECK(first->samples[0]==1);
+    q.pop();
+    REQUIRE(q.push(samples,6,2,48000,2.1,7));
+    REQUIRE(q.front());
+    CHECK(q.front()->time==Catch::Approx(1.5+2.0/48000));
+    CHECK(q.front()->samples[0]==7);
+    q.pop();
+    REQUIRE(q.front());
+    CHECK(q.front()->frames==4);
+    q.pop();
+    REQUIRE(q.front());
+    CHECK(q.front()->samples[0]==9);
+    CHECK(q.front()->frames==2);
+    q.pop();
+    CHECK_FALSE(q.front());
+}
+
+TEST_CASE("video rec: a stall longer than the sound queue keeps the next block on time", "[video_rec]") {
+    AudioQueue<1,4> q;
+    const float samples[]={.1f,.2f,.3f,.4f};
+    REQUIRE(q.push(samples,2,2,48000,0.,1));
+    CHECK_FALSE(q.push(samples,2,2,48000,.5,1));
+    q.pop();
+    REQUIRE(q.push(samples,2,2,48000,15.,1));
+    const auto* b=q.front();
+    REQUIRE(b);
+    const auto fix=audio_align(b->time,b->frames,b->rate,2);
+    CHECK(fix.pad==15*48000-2);
+    CHECK(fix.skip==0);
+    q.clear();
+    CHECK_FALSE(q.front());
+    REQUIRE(q.push(samples,2,2,48000,0.,2));
+    CHECK(q.front()->session==2);
+    CHECK(q.front()->time==0.);
 }

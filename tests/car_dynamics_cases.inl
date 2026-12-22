@@ -3,6 +3,8 @@
 #include "engine/car_engine_damage.h"
 #include "engine/net/debris_rest.h"
 #include "engine/car_steering.h"
+#include "engine/car_abs.h"
+#include "engine/coastal_vans.h"
 #include "engine/tyre_brush.h"
 #include "game/pad_map.h"
 #include <array>
@@ -464,6 +466,100 @@ car_response::SteeringInput controller_input(float x,float dead=.16f,float keys=
     const auto mapped=game::car_pad(pad,bindings,dead);
     return car_response::driver_axis(keys,mapped.steer,mapped.steer);
 }
+}
+
+TEST_CASE("ABS follows wheel recovery in both directions and keeps grip for the tail", "[trailbrake]") {
+    using namespace car_response;
+    for (float dir:{-1.f,1.f}) {
+        const float h=1.f/1440.f;
+        const auto pressure=[&](float start,float end) {
+            const BrakeSample sample{dir*start,dir/100.f,2.f};
+            return sample.pressure(.6f,dir*end,.1f,h,1.f,true);
+        };
+        CHECK(pressure(90,90)==Catch::Approx(.6f));
+        CHECK(pressure(94,92)<.6f); // already slowing quickly before reaching target slip
+        CHECK(pressure(86,88)>.6f); // recovering from a skid
+        CHECK(pressure(100,0)==.05f);
+        CHECK(pressure(0,100)==1.f);
+        CHECK(braking_slip(.1f,true,dir*.075f,0)==.1f);
+        const float front=braking_slip(.1f,true,dir*.075f,dir*.12f);
+        const float rear=braking_slip(.1f,false,0,dir*.12f);
+        CHECK(rear<front);
+        CHECK(front<braking_slip(.1f,true,0,dir*.12f));
+        CHECK(braking_slip(.04f,false,0,dir*.12f)==.02f);
+    }
+}
+
+TEST_CASE("Steer around a hazard after full braking starts", "[trailbrake]") {
+    Scene road;
+    auto models=tuned_fleet();
+    models.insert(models.end(),{{"bries","car.json",2170},{"storm","car.json",2550}});
+    for (const auto& model:models) {
+        const std::string kind=model.dir;
+        const bool race=kind=="apex8" || kind=="comet27";
+        const bool electric=kind=="bries" || kind=="storm";
+        if (!race && !electric && kind!="saloon" && kind!="muscle" && kind!="hatchback" &&
+            kind!="estate" && kind!="suv") continue;
+        auto m=build(model.dir,1,&model);
+        REQUIRE(m.real);
+        auto& d=m.p.d;
+        if (race) northbank::race_tune(d,kind=="apex8");
+        if (electric) coastal_vans::tune(d,kind=="storm");
+        if (kind=="muscle") d.front_drive=0.f;
+        if (kind=="hatchback") d.front_drive=1.f;
+        d.stability=tyre::kind_stability(model.dir);
+        float straight=0,right=0;
+        for (float grip:{1.f,.55f}) for (float side:{0.f,1.f,-1.f}) {
+            CAPTURE(kind,grip,side);
+            cage_car::Car car;
+            car.init(m.p,glm::mat4(1));
+            const float surface[]{grip,grip,grip,grip},drag[4]{};
+            car.set_surface(surface,drag);
+            if (race) {
+                TrackSetup setup;
+                setup.active=true;
+                car.track_setup(setup,0);
+            }
+            for (int i=0;i<60;++i) car.step(kDt,road);
+            // Same rack angle for every wheelbase. Begin steering 150 ms
+            // after hitting the brakes, hold, then unwind by one second.
+            car.start_motion({0,0,-28},0);
+            float distance=0,avoid=0,speed=0,peak=0,slip=0,tail=0;
+            for (int i=0;i<960 && glm::length(car.velocity())>.35f;++i) {
+                const float steer=glm::smoothstep(.15f,.30f,i*kDt)*(1.f-glm::smoothstep(.8f,1.f,i*kDt));
+                car.input(0,side*.075f*steer/d.max_steer,1,0,0);
+                distance+=glm::length(car.velocity())*kDt;
+                car.step(kDt,road);
+                const auto v=glm::transpose(car.rotation())*car.velocity();
+                if (-v.z>6) {
+                    peak=std::max(peak,std::abs(std::atan2(v.x,-v.z)));
+                    for (int w=0;w<4;++w) if (car.wheel(w).load>200)
+                        slip=std::max(slip,1.f-car.wheel(w).spin*d.wheel_radius/(-v.z));
+                    if (i>=180) tail=std::max(tail,std::abs(car.angular_velocity().y));
+                }
+                if (i==119) { avoid=car.com().x; speed=glm::length(car.velocity()); }
+            }
+            REQUIRE(car.finite());
+            REQUIRE(car.resets()==0);
+            CHECK(glm::length(car.velocity())<=.35f);
+            CAPTURE(avoid,speed,distance,peak,slip,tail);
+            CHECK(slip<.25f);
+            if (side==0) {
+                straight=distance;
+                CHECK(std::abs(avoid)<.025f);
+                CHECK(distance<(grip==1 ? (race ? 26.f:38.f):(race ? 47.f:73.f)));
+            } else {
+                CHECK(side*avoid>(grip==1 ? 1.18f:.65f));
+                CHECK(distance<1.25f*straight);
+                CHECK(peak<(grip==1 ? .075f:.12f));
+                CHECK(tail<(grip==1 ? .09f:.2f));
+                if (side>0) right=avoid;
+                else CHECK(std::abs(right+avoid)<.04f);
+            }
+            std::printf("[trail] %s %.2f %.0f x %.3f speed %.3f distance %.3f peak %.4f slip %.3f tail %.4f\n",
+                        model.dir,grip,side,avoid,speed,distance,peak,slip,tail);
+        }
+    }
 }
 
 TEST_CASE("Delayed countersteer arrests a spin without a second slide across the fleet", "[spincatch][steering]") {
