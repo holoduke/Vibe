@@ -11,6 +11,7 @@ out.mkdir(parents=True,exist_ok=True)
 
 exec((ROOT/'tools/mesh/site_details.py').read_text(encoding='utf8'))
 exec((ROOT/'tools/harbor/harbor_kit.py').read_text(encoding='utf8'))
+exec((ROOT/'tools/harbor/marea.py').read_text(encoding='utf8'))
 
 # Reclaimed land, with a drive-through freight aisle to the north.
 box('pave',(-40,-80,-7),(40,100,0))
@@ -76,7 +77,8 @@ def container(x,y,z,m,moving=False):
                     tri('cargo',A,B,C,uv=[uv(a,1),uv(b,1),uv(b,0)])
                     tri('cargo',A,C,D,uv=[uv(a,1),uv(b,0),uv(a,0)])
             p=W((0,0,0))
-            with (at() if moving else fine('boxes%d_%d'%((p.x+60)//24,(p.y+100)//24),60)):      # the door gear: close by only
+            gear = fine('marea_gear', 60) if ZONE[-1]=='marea' else (at() if moving else fine('boxes%d_%d'%((p.x+60)//24,(p.y+100)//24),60))
+            with gear:      # the door gear: close by only
                 for u in (-.97,-.24,.24,.97):
                     tube('steel',(u,6.055*s,.09),(u,6.055*s,2.49),.034,seg=8)
                     for h in (.3,1.9,2.3):
@@ -97,7 +99,8 @@ for row in range(3):
         for j in range(1+(row+i)%3):
             container(-9+2.7*row,20+i*13,2.59*j,paint[(3*row+i+j)%4])
 # Berth 02: the coaster.
-with at(51,46): coaster()
+with zone('marea'), at(51,46): coaster()
+with zone('marea_gangway'), at(51,46): ship_gangway()
 # The gantry crane; its groups trolley, hoist and freight are moved by engine/harbor_crane.h.
 crane()
 shed()
@@ -152,8 +155,11 @@ for y in (-7.7,-79.2):
         BOX((x-.1,y-.1,0),(x+.1,y+.1,.75))
 
 # The small craft. Three speedboats lie between the floating fingers at the middle jetty (engine/speedboat.h kBerth): keep the water north of them clear.
-yacht(63,-55.15,'red','ALBA')
-yacht(63,-13.15,'blue','SOLVEIG')
+# Each boat is a rigid assembly, including its mast, sail cover and fenders.
+with zone('alba'): yacht(63,-55.15,'red','ALBA')
+with zone('solveig'): yacht(63,-13.15,'blue','SOLVEIG')
+# One segment instanced along each of the four simulated mooring lines.
+with zone('hawser'): tube('rope', (0,0,0), (0,0,.25), .016, seg=8)
 finger_berths(-39)
 landing(-60,56.5,69)
 landing(-18,56.5,69)

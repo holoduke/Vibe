@@ -1,6 +1,8 @@
 // terrain_rm_water.glsl - part of terrain_raymarch.frag (included there, in place; not a standalone shader).
 // Water: flow, normals, foam pattern, ripples
 #include "bruna_lake.glsl"
+#include "harbor_waves.glsl"
+float wt_harbor_scale(vec2 p) { return rm_far_chart() ? 1.0 : harborWaveScale(p); }
 
 // Cheap animated ocean normal — two scrolling sin/cos directions
 // summed at slightly off-axis frequencies. `scale` multiplies the

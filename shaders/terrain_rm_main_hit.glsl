@@ -415,7 +415,7 @@
     if ((scene.water_wind.w > 1e-4 || scene.water_fft.y > 0.5) && t_water > 0.0 && wt_stream_y < -1e8) {      // (water pixels only; not the stream)
         float tw_t = scene.water_params.w;
         vec3  pw = ro + rd * t_water;
-        float sk = wt_sea_k(pw.xz);
+        float sk = wt_sea_k(pw.xz) * wt_harbor_scale(pw.xz);
         if (sk > 0.0) {
             // (the bed here and two steps aside, in one loop: one copy of the ground's height in the code)
             const float e = 2.0;
