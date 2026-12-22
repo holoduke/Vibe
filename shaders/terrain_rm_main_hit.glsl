@@ -285,9 +285,12 @@
         // (2026-12-01: the sheet's height x the surf's weight - it was on above a weight of 0.5 and off below, a
         //  hard edge along the weight's contour; now it reaches less far up the sand as the weight fades)
         if (z0 > -0.05 && z0 < 1.4 * su_h0(W) * swk + 0.05 && swk > 0.02) {      // (wt_surf_k: not on the river mouth's banks)
-            float b0 = terrain_bed_lod(Pg.xz, t, true);
-            vec2 g = 0.5 * (vec2(terrain_bed_lod(Pg.xz + vec2(2.0, 0.0), t, true),
-                                 terrain_bed_lod(Pg.xz + vec2(0.0, 2.0), t, true)) - b0);
+            bool saved_relief = g_rm_no_relief;
+            g_rm_no_relief = true;
+            vec3 bed = rm_m3_corner(Pg.xz, 2.0, t);
+            g_rm_no_relief = saved_relief;
+            float b0 = bed.x;
+            vec2 g = 0.5 * (bed.yz - b0);
             float bedZ = b0 - lv;
             float be = length(g);
             SuPl  pl = su_place(Pg.xz);

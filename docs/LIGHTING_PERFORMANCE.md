@@ -1,5 +1,34 @@
 # Lighting performance audit
 
+## Terrain and lighting costs on 22 December 2026
+
+The [heightfield search](../shaders/terrain_rm_heightfield.glsl) shares the terrain evaluator between refinement steps. Bisection and secant searches retain their own iteration counts and relief rules. The two initial bisections of a distant hit still precede four Illinois steps. The [hit shader](../shaders/terrain_rm_main_hit.glsl) loops over three bed samples. The [water shader](../shaders/terrain_rm_main_water.glsl) samples the centre alone where no surf gradient is required. Before building a wave set it tests the shallowest of all three slope samples against the outer limits in `su_at`. Keep that bound in step with `su_deep_k`, including its maximum of 1.3.
+
+[Light tree links](../src/engine/light_tree.h) give each subtree a successor. Internal nodes store it in `kids.w`. Leaf nodes use the grid reference array, which is idle in tree mode. The CPU emits parents before children and the shaders visit the left child first. Accepting a cluster or rejecting a box follows its successor. The lighting and rain shaders retain their visit budgets and avoid local arrays of 32 and 24 integers respectively. Ship the executable and shaders together so both sides agree on those links.
+
+[Deferred lighting](../shaders/deferred_lighting.frag) checks the sky before loading surface data. Its mask draw skips world position reconstruction for simple pre-lit pixels and keeps the water overlay. The preprocessor excludes the full lighting path from this module. With `VIBE_PROF_DETAIL=1`, add `deferred_lighting_mask` and `deferred_lighting_main` to compare with the combined timing at default settings.
+
+The [sun horizon worker](../src/engine/sun_horizon.h) reuses the 1024 × 1024 ground samples between changes of light direction when all taps lie on the home tile and the published region set and chart are unchanged. Terrain edits, region publications and chart changes trigger a fresh bake even under a stationary sun. A periodic refresh also guards against missed terrain edits. Keeping the samples costs 4 MiB of resident CPU memory between bakes. The sweep computes interpolation taps once per direction and retains two lines of heights. The diagnostic `+horizon-heights` measures resampling within `+horizon-job`.
+
+All 192 modules from the shader manifest passed `spirv-val --target-env vulkan1.3`. Total SPIR-V size went from 64,642,684 to 62,549,940 bytes. The hit shader went from 4,955,944 to 4,048,960 bytes and the water pass from 4,813,112 to 4,334,172. The mask is 102,632 bytes. Binary sizes measure storage and compiler input. Use GPU timestamps for runtime costs.
+
+### Measured frame costs
+
+One before and after run at 1920 × 1080 with render scale 1.0, frame generation off and graphics settings unchanged. The baseline was `6dbade5a`. Each view ran for 540 frames after warming the pipeline cache. Values are medians of the last eight smoothed GPU timestamp reports per view, in milliseconds. These are sums of profiled passes on one machine. Small differences can fall within run variation.
+
+| View | GPU before | GPU after | Deferred lighting before | Deferred lighting after |
+| --- | ---: | ---: | ---: | ---: |
+| Forest | 13.885 | 13.865 | 1.840 | 1.810 |
+| Coast looking out to sea | 14.735 | 14.290 | 0.360 | 0.350 |
+| Highway at night | 19.245 | 18.950 | 3.090 | 3.005 |
+| Shoreside by day | 15.175 | 15.085 | 1.720 | 1.715 |
+
+The largest change was the coastal water pass, from 3.865 to 3.480 ms. On the highway it fell from 1.555 to 1.440 ms. Temporal reconstruction still took about 2.9 ms in every view. The median of seven CPU profiler reports for `+horizon-job` fell from 1.55 to 0.62 ms per frame. That work runs on a background thread and overlaps the graphics queue.
+
+To repeat the camera sequence use `VIBE_TEST_VIEWS=540:-40.2,54,573.8,-0.25,0.04,14/1700,44,640,1.5708,-0.1,14/1648,44,640,0.3,-0.05,23.5/2112,52,2715,-1.5708,-0.05,14` with `VIBE_TEST_ANIM_TIME=10`, `VIBE_PROF_ALWAYS=1` and a horizontal field of view of 75 degrees. Exclude runs using fallback shaders during background compilation.
+
+## Earlier lighting audit
+
 15 December 2026, baseline 9ab2b497. The [forest audit](FOREST_PERFORMANCE.md) covers geometry. This pass targets temporary storage, visibility classification and repeated bounce-light lookups. Build the executable and shaders together because the scratch image dimensions and their addressing changed together.
 
 ## What changes

@@ -84,8 +84,21 @@
         }
         float wt_seak  = wt_sea_k(wpos.xz);
         float wt_surfk = wt_seak > 0.0 ? wt_seak * wt_surf_k(wpos.xz) : 0.0;      // (the surf's weight: the sea's, less the river mouth's banks - terrain_rm_water.glsl)
-        float wt_bed_y = water_only ? meshHeight(wpos.xz) :
-                         terrain_bed_lod(wpos.xz, t_water, su_on() && !wt_in_stream && wt_surfk > 0.01);
+        // Evaluate the centre and the two optional surf taps at one call
+        // site. The two-metre gradient matches the hit pass and buoyancy.
+#ifdef VIBE_WATER
+        float wt_bed_y = meshHeight(wpos.xz);
+#else
+        bool resolve_surf = su_on() && wt_surfk > 0.01 && wt_shore_d < 1e3 && !WSKIP(3);
+        float wt_bed_y = 0.0;
+        vec2 surf_bed = vec2(0.0);
+        RM_ONE_COPY for (int i = 0; i < (resolve_surf ? 3 : 1); ++i) {
+            vec2 q = wpos.xz + (i == 1 ? vec2(2.0, 0.0) : i == 2 ? vec2(0.0, 2.0) : vec2(0.0));
+            bool smooth_bed = i != 0 || (su_on() && !wt_in_stream && wt_surfk > 0.01);
+            float bed = (water_only && i == 0) ? meshHeight(q) : terrain_bed_lod(q, t_water, smooth_bed);
+            if (i == 0) wt_bed_y = bed; else if (i == 1) surf_bed.x = bed; else surf_bed.y = bed;
+        }
+#endif
         float wt_depth = max(0.0, water_y - wt_bed_y);
         wt_W = mix(wt_W, max(wt_W, scene.water_sun.z), wt_seak);     // (the open sea: its own wind, a sea breeze at least - environment.cpp sea_wind)
         float wave_str = scene.water_params.z * wt_lake();      // (calm in still air, rough in a gale: environment.cpp)
@@ -1070,7 +1083,7 @@
         float wt_surf_roll = 0.0;       // (the surf's white water itself: the crest's line, the bore's face, the swash's edge - water_surf.glsl SuAt.roll)
         bool  wt_surf_sdf = scene.water_flags.z > 0.5 && wt_shore_d < 1e3;
 #ifndef VIBE_WATER
-        if (su_on() && wt_surfk > 0.01 && wt_shore_d < 1e3 && !WSKIP(3)) {      // (2026-11-27: was > 0.5 - a hard switch in the estuary; its slope and white are weighted by wt_seak below)
+        if (resolve_surf) {
             // THE SURF (2026-11-27, water_surf.glsl su_at - the same function the hit and the sea's grid
             // moved the surface with): fronts that rise and steepen as the water gets shallow, break
             // into a bore of white water and throw a sheet of foamy water up the sand that drains back.
@@ -1078,18 +1091,23 @@
             // its white water into the shore's lace below (which it replaces at the sea).
             float su_W = su_wind();
             float z0 = wt_bed_y - wt_lv0;
-            // Same two-metre bed gradient as the surface search and CPU buoyancy.
-            vec2 g = 0.5 * (vec2(terrain_bed_lod(wpos.xz + vec2(2.0, 0.0), t_water, true),
-                                terrain_bed_lod(wpos.xz + vec2(0.0, 2.0), t_water, true)) - wt_bed_y);
+            vec2 g = 0.5 * (surf_bed - wt_bed_y);
             float be = length(g);
             wt_inland = g / max(be, 0.004);
-            SuPl  pl = su_place(wpos.xz);
             const float e = 0.1;
             float E0 = 0.0, E1 = 0.0, E2 = 0.0, F0 = 0.0, C0 = 0.0, A0 = 0.0, R0 = 0.0;
-            for (int i = 0; i < 3; ++i) {
-                vec2 o = i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0);
-                SuAt S = su_at(z0 + dot(g, o), be, wave_t, pl, su_W);
-                if (i == 0) { E0 = S.eta; F0 = S.foam; C0 = S.crest; A0 = S.face; R0 = S.roll; wt_off = S.behind; } else if (i == 1) E1 = S.eta; else E2 = S.eta;
+            // Each of the three samples would get zero from su_at beyond
+            // these bounds. Test the shallowest before building wave sets.
+            float shallowest = -z0 - e * max(0.0, max(g.x, g.y));
+            if (shallowest <= (1.2 * su_reach(su_W) + 12.0) * max(be, 0.004) + 0.001 &&
+                shallowest <= (6.0 * su_h0(su_W) + 2.0) * 1.301) {
+                SuPl pl = su_place(wpos.xz);
+                for (int i = 0; i < 3; ++i) {
+                    vec2 o = i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0);
+                    SuAt S = su_at(z0 + dot(g, o), be, wave_t, pl, su_W);
+                    if (i == 0) { E0 = S.eta; F0 = S.foam; C0 = S.crest; A0 = S.face; R0 = S.roll; wt_off = S.behind; }
+                    else if (i == 1) E1 = S.eta; else E2 = S.eta;
+                }
             }
             wt_surf_roll = clamp(R0, 0.0, 1.0) * wt_surfk;
             vec2 sl = vec2(E1 - E0, E2 - E0) / e;
@@ -1887,15 +1905,20 @@
                 // (... and where the patch terrain draws the ground: a pre-pass point at or behind the patches' own
                 //  ground along this ray is the ground. VIBE_DEBUG_WATER_OVER=1 showed the swash over the beach
                 //  laid over "objects" there in sun-coloured blots, changing from frame to frame - the owner's flash)
-                bool ob_patch_first = WOPT && patch_mode;
-                if (ob_near && patch_mode && (ob_patch_first || Po.y > (water_only ? meshHeight(Po.xz) : terrainM_lod(Po.xz, to)) + 0.3)) {
+                bool behind_patch = false;
+                if (ob_near && patch_mode) {
                     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
                     float tp = zg > 0.0 ? (kPatchNear / zg) / max(dot(vec3(pc.mvp[0][3], pc.mvp[1][3], pc.mvp[2][3]), rd), 1e-4) : 1e9;
-                    if (to > tp - 0.4) ob_near = false;
-                    else if (!ob_patch_first) { wt_ob_t = to - t_water; wt_ob_d = max(wpos.y - Po.y, 0.0); ob_near = false; }
+                    behind_patch = to > tp - 0.4;
+                    if (WOPT && behind_patch) ob_near = false;
                 }
+#else
+                const bool behind_patch = false;
 #endif
-                if (ob_near && Po.y > (water_only ? meshHeight(Po.xz) : terrainM_lod(Po.xz, to)) + 0.3) { wt_ob_t = to - t_water; wt_ob_d = max(wpos.y - Po.y, 0.0); }
+                if (ob_near && Po.y > (water_only ? meshHeight(Po.xz) : terrainM_lod(Po.xz, to)) + 0.3 && !behind_patch) {
+                    wt_ob_t = to - t_water;
+                    wt_ob_d = max(wpos.y - Po.y, 0.0);
+                }
             }
         }
 #endif

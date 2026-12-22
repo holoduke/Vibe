@@ -888,35 +888,27 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
             // ray started underground (black speckle). Bisect back to the
             // surface between the last point above it and this one.
             float ta = t_prev, tb = t;
+            // The full height function is inlined at each call site. Share it
+            // between bisection and the faster bracketed secant search.
 #ifndef VIBE_WATER
-            if (conv > 0.0 && real_last && h_last > 0.0) {
-                // With the fast approach nearly every ray ends here, so the search has to
-                // be cheap: the clearance is known at both ends (above at ta, below at tb)
-                // and is close to a straight line between them - three steps of "where does
-                // that line cross zero" land within millimetres (seven halvings did the
-                // same). Read as the march reads it (the marching relief), so the hit lies
-                // on the surface the march was walking over.
-                float ha = h_last, hb = h;
-                for (int k = 0; k < 3; ++k) {
-                    float tm = ta + (tb - ta) * clamp(ha / (ha - hb), 0.05, 0.95);
-                    vec3  pm = ro + tm * rd;
-                    g_rm_ray_y = pm.y;
-                    float hm2 = pm.y - terrainM_lod(pm.xz, tm);
-                    g_rm_ray_y = -1e9;
-                    // (above the ground and as close as the march itself calls a hit: there.
-                    //  The other evaluations of the three would only move it by less than that)
-                    if (hm2 > 0.0 && hm2 < hit_eps && !RMDBG(8192)) return tm;
-                    if (hm2 > 0.0) { ta = tm; ha = hm2; } else { tb = tm; hb = hm2; }
-                }
-                return ta + (tb - ta) * clamp(ha / (ha - hb), 0.0, 1.0) * 0.98;      // (just short of the crossing: never inside the ground)
-            }
+            bool secant = conv > 0.0 && real_last && h_last > 0.0;
+            float ha = h_last, hb = h;
+#else
+            const bool secant = false;
+            float ha = 0.0, hb = h;
 #endif
-            for (int k = 0; k < 5; ++k) {
-                float tm = 0.5 * (ta + tb);
-                vec3  pm = ro + tm * rd;
-                if (pm.y - terrainM_lod(pm.xz, tm) > 0.0) ta = tm; else tb = tm;
+            RM_ONE_COPY for (int k = 0; k < (secant ? 3 : 5); ++k) {
+                float tm = secant ? ta + (tb - ta) * clamp(ha / (ha - hb), 0.05, 0.95)
+                                  : 0.5 * (ta + tb);
+                vec3 pm = ro + tm * rd;
+                g_rm_ray_y = secant ? pm.y : -1e9;
+                float hm = pm.y - terrainM_lod(pm.xz, tm);
+                g_rm_ray_y = -1e9;
+                if (secant && hm > 0.0 && hm < hit_eps && !RMDBG(8192)) return tm;
+                if (hm > 0.0) { ta = tm; ha = hm; } else { tb = tm; hb = hm; }
             }
-            return ta;
+            // Leave a small margin on the air side of the crossing.
+            return secant ? ta + (tb - ta) * clamp(ha / (ha - hb), 0.0, 1.0) * 0.98 : ta;
         }
         t_prev = t;
         t += advance;
@@ -926,12 +918,14 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
     // converge under the LOD'd FBM at distance), but NOT a real hit
     // when the ray has clearly gone above any possible terrain — that
     // produces ghost terrain projected into the sky.
-    vec3 final_pos = ro + t * rd;
-    float final_h  = final_pos.y - terrainM_lod(final_pos.xz, t);
-    // Out of steps while still clearly above the ground: carry on over the
-    // baked heightmap (one fetch per step) instead of accepting a point in
-    // the air as the hit.
-    if (final_h > 4.0 * 0.0025 * t) {
+    // If the ray is still clearly in the air, continue on the baked
+    // heightmap and recheck the full surface only after advancing.
+    float final_h = 0.0;
+    RM_ONE_COPY for (int attempt = 0; attempt < 2; ++attempt) {
+        vec3 final_pos = ro + t * rd;
+        final_h = final_pos.y - terrainM_lod(final_pos.xz, t);
+        if (attempt != 0 || !(final_h > 4.0 * 0.0025 * t)) break;
+        float start_t = t;
         for (int k = 0; k < 32; ++k) {
             vec3 q = ro + t * rd;
             if (rd.y > 0.0 && q.y > maxH_cap) return -1.0;
@@ -941,8 +935,7 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
             if (hq < 0.0025 * t) return t;
             t += max(hq * 0.8, 0.002 * t);
         }
-        final_pos = ro + t * rd;
-        final_h   = final_pos.y - terrainM_lod(final_pos.xz, t);
+        if (t == start_t) break;
     }
     // Treat as sky if we ended up well above the surface (>5m) AND
     // we were rising. Below that → accept as a hit (the FBM-LOD just
@@ -1094,19 +1087,15 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
                 // halvings took 14 (2026-12-08; the same picture. Measured: docs/ARCHITECTURE.md
                 // "The terrain in passes").
                 float ta = t_prev, tb = t, ha = h_prev, hb = h;
-                for (int k = 0; k < 2; ++k) {
-                    float tm = 0.5 * (ta + tb);
-                    vec3  pm = ro + tm * rd;
-                    float hm = pm.y - terrainM_lod(pm.xz, tm);
-                    if (hm > 0.0) { ta = tm; ha = hm; } else { tb = tm; hb = hm; }
-                }
+                // One copy of the terrain evaluator. Start the Illinois
+                // side history only after the two bisections.
                 int side = 0;
-                for (int k = 0; k < 4; ++k) {
-                    float tm = (ta * hb - tb * ha) / min(hb - ha, -1e-6);
-                    vec3  pm = ro + tm * rd;
+                RM_ONE_COPY for (int k = 0; k < 6; ++k) {
+                    float tm = k < 2 ? 0.5 * (ta + tb) : (ta * hb - tb * ha) / min(hb - ha, -1e-6);
+                    vec3 pm = ro + tm * rd;
                     float hm = pm.y - terrainM_lod(pm.xz, tm);
-                    if (hm > 0.0) { ta = tm; ha = hm; if (side > 0) hb *= 0.5; side = 1; }
-                    else          { tb = tm; hb = hm; if (side < 0) ha *= 0.5; side = -1; }
+                    if (hm > 0.0) { ta = tm; ha = hm; if (side > 0) hb *= 0.5; side = k < 2 ? 0 : 1; }
+                    else          { tb = tm; hb = hm; if (side < 0) ha *= 0.5; side = k < 2 ? 0 : -1; }
                 }
                 return (ta * hb - tb * ha) / min(hb - ha, -1e-6);
             }

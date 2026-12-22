@@ -62,7 +62,7 @@ struct VlLight {
 //   bmax_reach: xyz the upper corner, w the longest reach of a light below
 //   cone:       xyz the spots' mean axis, w cos of the half angle that holds every light's cone
 //               (< -1: some light shines all round)
-//   kids:       x, y the two children: >= 0 a node, < 0 the light -(c + 1); z lights below; w unused
+//   kids:       x, y the two children: >= 0 a node, < 0 the light -(c + 1); z lights below; w next after this subtree
 struct VlNode {
     glm::vec4  bmin_lum;
     glm::vec4  bmax_reach;
@@ -74,7 +74,7 @@ struct VlRegion {
     glm::ivec4 head2;
     VlLight    light[kVlMaxLights];
     glm::uvec2 cell[kVlGrid * kVlGrid];
-    uint32_t   ref[kVlMaxRefs];
+    uint32_t   ref[kVlMaxRefs];     // in tree mode, signed next code after each leaf
     // the tree: x nodes in use (0: the grid is used), y the root (a node, or < 0 one light),
     // z the reuse buffer's width (half the render width; 0: no reuse), w its height
     glm::ivec4 head3;

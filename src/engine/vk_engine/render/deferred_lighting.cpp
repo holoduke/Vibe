@@ -720,6 +720,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
             if (dl_split().pipeline && !dl_one_draw()) {      // the sky and pre-lit pixels, marked; then the lit ones
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dl_split().pipeline);
                 vkCmdDraw(cmd, 3, 1, 0, 0);
+                if (prof_detail_) prof_mark(cmd, "deferred_lighting_mask");
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, deferred_lighting_pipeline_);
             }
             vkCmdDraw(cmd, 3, 1, 0, 0);

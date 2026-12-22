@@ -21,6 +21,8 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/cpu_prof.h"
+#include "engine/region_tile.h"
+#include "engine/globe.h"
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
 
@@ -44,6 +46,8 @@ void VulkanEngine::init_sun_horizon() {
     sun_->horizon_bake.assign(cells * 2, 0);
     sun_->horizon_s_bake.assign(cells, kHzLit);
     sun_->horizon_s.assign(cells, kHzLit);
+    sun_->horizon_ground.valid = false;
+    sun_->horizon_age = 100000;
 
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -134,64 +138,17 @@ void VulkanEngine::bake_sun_horizon(glm::vec3 L) {
     const int N = kHzDim;
     const float cell = kHzSide / float(N);
     std::vector<float>& S = sun_->horizon_s_bake;
-    static std::vector<float> H;
-    H.resize(size_t(N) * N);
-    for (int j = 0; j < N; ++j) {
-        const float z = (float(j) + 0.5f) * cell - 0.5f * kHzSide;
-        for (int i = 0; i < N; ++i)
-            H[size_t(j) * N + i] = sample_terrain_height((float(i) + 0.5f) * cell - 0.5f * kHzSide, z);
-    }
-    const float ax = std::abs(L.x), az = std::abs(L.z);
-    if (L.y <= 0.0f) {
-        // Light below the horizon: nothing is lit by it anyway.
-        std::copy(H.begin(), H.end(), S.begin());
-    } else if (std::max(ax, az) < 1e-4f) {
-        std::copy(H.begin(), H.end(), S.begin());     // straight overhead
-    } else if (ax >= az) {
-        // Columns, starting at the sunward edge. One cell toward the sun in
-        // x moves `off` cells in z and the sun ray rises by `rise`.
-        const int   sx = L.x > 0.0f ? 1 : -1;
-        const float off = L.z / ax;
-        const float rise = cell * L.y / ax;
-        for (int n = 0; n < N; ++n) {
-            const int i = sx > 0 ? N - 1 - n : n;
-            const int is = i + sx;
-            for (int j = 0; j < N; ++j) {
-                float s = H[size_t(j) * N + i];
-                if (is >= 0 && is < N) {
-                    const float fj = float(j) + off;
-                    const int j0 = int(std::floor(fj));
-                    if (j0 >= 0 && j0 + 1 < N) {
-                        const float t = fj - float(j0);
-                        const float src = S[size_t(j0) * N + is] * (1.0f - t) + S[size_t(j0 + 1) * N + is] * t;
-                        s = std::max(s, src - rise);
-                    }
-                }
-                S[size_t(j) * N + i] = s;
-            }
-        }
-    } else {
-        const int   sz = L.z > 0.0f ? 1 : -1;
-        const float off = L.x / az;
-        const float rise = cell * L.y / az;
-        for (int n = 0; n < N; ++n) {
-            const int j = sz > 0 ? N - 1 - n : n;
-            const int js = j + sz;
-            for (int i = 0; i < N; ++i) {
-                float s = H[size_t(j) * N + i];
-                if (js >= 0 && js < N) {
-                    const float fi = float(i) + off;
-                    const int i0 = int(std::floor(fi));
-                    if (i0 >= 0 && i0 + 1 < N) {
-                        const float t = fi - float(i0);
-                        const float src = S[size_t(js) * N + i0] * (1.0f - t) + S[size_t(js) * N + i0 + 1] * t;
-                        s = std::max(s, src - rise);
-                    }
-                }
-                S[size_t(j) * N + i] = s;
-            }
+    auto& H = sun_->horizon_ground.heights;
+    if (sun_->horizon_resample) {
+        CPU_SCOPE("+horizon-heights");
+        H.resize(size_t(N) * N);
+        for (int j = 0; j < N; ++j) {
+            const float z = (float(j) + 0.5f) * cell - 0.5f * kHzSide;
+            for (int i = 0; i < N; ++i)
+                H[size_t(j) * N + i] = sample_terrain_height((float(i) + 0.5f) * cell - 0.5f * kHzSide, z);
         }
     }
+    sun_horizon::sweep<kHzDim>(H.data(), S.data(), cell, L.x, L.y, L.z);
     uint16_t* out = sun_->horizon_bake.data();
     for (size_t c = 0; c < size_t(N) * N; ++c) {
         out[c * 2 + 0] = glm::packHalf1x16(S[c]);
@@ -243,13 +200,21 @@ void VulkanEngine::tick_sun_horizon() {
     if (sun_->horizon_baking || sun_->horizon_upload_pending) return;
     const float p = glm::radians(rt_.sun_pitch_deg), y = glm::radians(rt_.sun_yaw_deg);
     const glm::vec3 L(std::cos(p) * std::sin(y), std::sin(p), std::cos(p) * std::cos(y));
-    // 0.02 degrees of light motion, or the ground changed (craters, sculpting: terrain_rev_) - it
-    // was every ~4 s regardless, a million height samples on a worker each time. A slow safety
-    // rebuild (~2 min) is kept for whatever changes the heights without counting.
+    // The light and the underlying ground have independent lifetimes.
+    // Periodically refresh even if terrain edits did not bump the revision.
+    auto& cache = sun_->horizon_ground;
+    ++cache.age;
     ++sun_->horizon_age;
-    static uint32_t baked_rev = ~0u;
-    if (glm::distance(L, sun_->horizon_dir) < 3.5e-4f && terrain_rev_ == baked_rev && sun_->horizon_age < 7200) return;
-    baked_rev = terrain_rev_;
+    const auto overlays = region::active_revision();
+    const auto chart = globe::chart_serial();
+    if (glm::distance(L, sun_->horizon_dir) < 3.5e-4f && !cache.changed(terrain_rev_, overlays, chart) &&
+        sun_->horizon_age < 7200 && (!cache.valid || cache.age < 7200)) return;
+    const float edge = 0.5f * kHzSide * (1.f - 1.f / kHzDim);
+    const auto& grid = terrain_data_;
+    const bool inside = grid.cell > 0.f && grid.origin_x <= -edge && grid.origin_z <= -edge &&
+                        (edge-grid.origin_x)/grid.cell < float(grid.dim) &&
+                        (edge-grid.origin_z)/grid.cell < float(grid.dim);
+    sun_->horizon_resample = cache.refresh(terrain_rev_, inside, overlays, chart);
     sun_->horizon_age = 0;
     sun_->horizon_bake_dir = L;
     sun_->horizon_baking = true;

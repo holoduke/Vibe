@@ -35,7 +35,7 @@ struct VlNode {
     vec4  bmin_lum;   // xyz the lights' lower corner, w their summed luminance
     vec4  bmax_reach; // xyz the upper corner, w the longest reach below
     vec4  cone;       // xyz mean spot axis, w cos of the half angle holding every cone (< -1: all round)
-    ivec4 kids;       // x, y children (>= 0 a node, < 0 the light -(c + 1)), z lights below
+    ivec4 kids;       // x, y children (>= 0 a node, < 0 the light -(c + 1)), z lights below, w next after subtree
 };
 struct VlRegion {
     vec4    head;     // x, y the grid's corner (chart x, z), z cell side (m)
@@ -279,27 +279,31 @@ void vl_walk_cluster(inout VlWalk W, int code, vec3 p, vec3 n, vec3 v, bool far_
     }
 }
 void vl_tree_walk(inout VlWalk W, vec3 p, vec3 n, vec3 v, bool far_px, int mode, float uc) {
-    int stack[32];
-    int sp = 0;
-    stack[sp++] = vl_reg[vl_region()].head3.y;
-    int visits = 0;
-    while (sp > 0 && visits < 256) {
-        int code = stack[--sp];
-        ++visits;
-        if (code < 0) { vl_walk_leaf(W, -code - 1, 1.0, p, n, v, far_px, mode); continue; }
-        VlNode N = vl_node(code);
+    // CPU skip links preserve left-first order and the reservoir's RNG
+    // sequence without a dynamically indexed stack per invocation.
+    int code = vl_reg[vl_region()].head3.y;
+    for (int visits = 0; code != VL_MAX_LIGHTS && visits < 256; ++visits) {
+        if (code < 0) {
+            int leaf = -code - 1;
+            code = vl_ref(uint(leaf));
+            vl_walk_leaf(W, leaf, 1.0, p, n, v, far_px, mode);
+            continue;
+        }
+        int node = code;
+        VlNode N = vl_node(node);
+        code = N.kids.w;
         float rch = N.bmax_reach.w;
         if (vl_box_d2(p, N.bmin_lum.xyz, N.bmax_reach.xyz) >= rch * rch) continue;     // (out of every light's reach below)
         if (N.kids.z >= 4) {
             vec3 ext = N.bmax_reach.xyz - N.bmin_lum.xyz;
             vec3 cc = p - 0.5 * (N.bmin_lum.xyz + N.bmax_reach.xyz);
             if (dot(ext, ext) < 0.0625 * dot(cc, cc)) {           // (a cluster seen small: one drawn by importance)
-                vl_walk_cluster(W, code, p, n, v, far_px, mode, uc);
+                vl_walk_cluster(W, node, p, n, v, far_px, mode, uc);
                 uc = fract(uc + 0.61803399);
                 continue;
             }
         }
-        if (sp < 31) { stack[sp++] = N.kids.y; stack[sp++] = N.kids.x; }
+        code = N.kids.x;
     }
 }
 // Is p beyond the band where lights turn into sprites (dithered across it by u)?

@@ -21,6 +21,7 @@
 #include "engine/vk_engine/state/car_traffic.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/globe.h"
+#include "engine/light_tree.h"
 #include "engine/bruna_vent.h"
 #include "engine/log.h"
 #include "engine/residential.h"
@@ -621,9 +622,10 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
         for (uint32_t i = 0; i < all.size(); ++i) {
             const LightIn& L = all[i];
             if (std::min(L.reach, 64.0f) <= 0.0f || glm::dot(L.col, L.col) <= 1e-8f) continue;
-            ord.push_back({ glm::distance(eye, L.pos), i });
+            ord.push_back({ 0.0f, i });
         }
         if (ord.size() > kVlMaxLights) {
+            for (auto& o : ord) o.first = glm::distance(eye, all[o.second].pos);
             std::nth_element(ord.begin(), ord.begin() + kVlMaxLights, ord.end());
             ord.resize(kVlMaxLights);
         }
@@ -657,6 +659,10 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
         int root = 0;
         if (n > 0) { Agg ra; root = tb.build(0, int(n), 0, ra); }
         if (n) std::memcpy(R.light, lit.data(), sizeof(VlLight) * n);
+        // Link in ordinary CPU memory before the sequential upload. The
+        // grid and tree are mutually exclusive, so reuse the grid refs.
+        static_assert(kVlMaxRefs >= kVlMaxLights);
+        if (n) lights::link_tree(tb.nodes.data(), int(tb.nodes.size()), R.ref, root, int(kVlMaxLights));
         if (!tb.nodes.empty()) std::memcpy(R.node, tb.nodes.data(), sizeof(VlNode) * tb.nodes.size());
         R.head = glm::vec4(0.0f);
         R.head2 = glm::ivec4(int(n), 0, 0, 0);                 // (no grid)

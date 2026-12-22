@@ -55,6 +55,7 @@ struct RetiredSet { std::shared_ptr<const ActiveSet> set; std::chrono::steady_cl
 std::vector<RetiredSet> g_retired;
 constexpr double kRetireSeconds = 30.0;
 std::atomic<int> g_active_count{0};
+std::atomic<uint32_t> g_active_revision{0};
 
 // Sample k (0..512) along edge e of a tile.
 inline int16_t edge_at(const Tile& t, int e, int k) {
@@ -523,7 +524,9 @@ void set_active(std::shared_ptr<const ActiveSet> s) {
     g_active = std::move(s);
     g_active_raw.store(g_active.get(), std::memory_order_release);
     g_active_count.store(n, std::memory_order_release);
+    g_active_revision.fetch_add(1, std::memory_order_release);
 }
+uint32_t active_revision() { return g_active_revision.load(std::memory_order_acquire); }
 size_t retired_sets() { std::lock_guard<std::mutex> lk(g_active_m); return g_retired.size(); }
 
 float ground_delta(float x, float z) {

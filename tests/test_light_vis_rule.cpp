@@ -2,6 +2,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/light_vis_rule.h"
+#include "engine/light_tree.h"
+#include "engine/sun_horizon.h"
+#include <glm/vec4.hpp>
 
 #include <cmath>
 #include <glm/vec2.hpp>
@@ -10,6 +13,98 @@
 #include <vector>
 
 using namespace vibe::lv;
+
+TEST_CASE("sun horizon caches static heights only until the terrain changes", "[lighting]") {
+    vibe::sun_horizon::HeightCache cache;
+    REQUIRE(cache.refresh(5,true,2,17));
+    REQUIRE_FALSE(cache.refresh(5,true,2,17));
+    REQUIRE(cache.refresh(6,true,2,17));
+    cache.age = 7200;
+    REQUIRE(cache.refresh(6,true,2,17));
+    REQUIRE(cache.refresh(6,false,2,17));
+    REQUIRE(cache.refresh(6,false,2,17));
+    REQUIRE(cache.refresh(6,true,2,17));
+    REQUIRE_FALSE(cache.refresh(6,true,2,17));
+    REQUIRE(cache.refresh(6,true,3,17));
+    REQUIRE_FALSE(cache.refresh(6,true,3,17));
+    REQUIRE(cache.refresh(6,true,3,18));
+    REQUIRE_FALSE(cache.refresh(6,true,3,18));
+}
+
+TEST_CASE("sun horizon line buffers agree with a full map sweep", "[lighting]") {
+    constexpr int n = 37;
+    std::vector<float> h(n*n), reference(n*n), result(n*n);
+    for (int k = 0; k < n*n; ++k) h[k] = float((k*17 + k*k) % 137) * .19f;
+    for (float x : {-1.f,-.62f,0.f,.37f,1.f})
+    for (float z : {-1.f,-.33f,0.f,.51f,1.f})
+    for (float y : {-.1f,.02f,.8f}) {
+        CAPTURE(x,y,z);
+        const bool columns = std::abs(x) >= std::abs(z);
+        const float ax = columns ? x : z, mag = std::abs(ax);
+        reference = h;
+        if (mag >= 1e-4f && y > 0.f) {
+            for (int j = 1; j < n; ++j) {
+                const int line = ax > 0 ? n-1-j : j;
+                auto index = [&](int row, int i) { return columns ? i*n+row : row*n+i; };
+                const int prev = line + (ax > 0 ? 1 : -1);
+                for (int i = 0; i < n; ++i) {
+                    const float u = float(i) + (columns ? z : x)/mag;
+                    const int a = int(std::floor(u));
+                    if (a < 0 || a+1 >= n) continue;
+                    const float t = u - float(a);
+                    float v = reference[index(prev,a)]*(1.f-t) + reference[index(prev,a+1)]*t;
+                    reference[index(line,i)] = std::max(h[index(line,i)], v - 2.f*y/mag);
+                }
+            }
+        }
+        vibe::sun_horizon::sweep<n>(h.data(),result.data(),2.f,x,y,z);
+        for (size_t i = 0; i < h.size(); ++i)
+            REQUIRE(std::abs(reference[i]-result[i]) < 1e-5f);
+    }
+}
+
+TEST_CASE("light tree skip links preserve leaf and cluster order at each traversal budget", "[lightvis][lighting]") {
+    struct Node { glm::ivec4 kids; };
+    constexpr int end = 4096;
+    // The builder emits parent before children, with consecutive Morton leaves.
+    for (int count : {1, 2, 3, 7, 31, 129, 4096}) {
+        std::vector<Node> nodes;
+        std::vector<uint32_t> next(count);
+        auto build = [&](auto& self, int lo, int hi) -> int {
+            if (hi-lo == 1) return -lo-1;
+            const int here = int(nodes.size());
+            nodes.emplace_back();
+            const int mid = lo + std::max(1, (hi-lo)/3);
+            int left = self(self,lo,mid);
+            int right = self(self,mid,hi);
+            nodes[here].kids = {left,right,hi-lo,0};
+            return here;
+        };
+        const int root = build(build,0,count);
+        vibe::lights::link_tree(nodes.data(),int(nodes.size()),next.data(),root,end);
+        for (int pattern : {0, 1, 7, 13, 17}) {
+            auto skip = [&](int id) { return pattern && (id+3)%pattern == 0; };
+            std::vector<int> stack{root};
+            int code = root;
+            while (!stack.empty()) {
+                REQUIRE(code == stack.back());
+                stack.pop_back();
+                if (code < 0) {
+                    code = int(next[-code-1]);
+                } else {
+                    auto k = nodes[code].kids;
+                    if (skip(code)) code = k.w;
+                    else {
+                        stack.push_back(k.y);
+                        stack.push_back(k.x);
+                        code = k.x;
+                    }
+                }
+            }
+            REQUIRE(code == end);
+        }
+    }
+}
 
 TEST_CASE("the lit materials are the ones the lighting pass traces for", "[lightvis]") {
     for (int m : { 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 }) CHECK(lit_material(m));

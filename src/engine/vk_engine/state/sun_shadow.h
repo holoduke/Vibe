@@ -6,6 +6,7 @@
 // whole engine. Created and freed in vk_engine/private_state.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/sun_horizon.h"
 
 namespace vibe {
 
@@ -25,6 +26,8 @@ struct VulkanEngine::SunShadowState {
     jobs::Group   horizon_job;
     bool          horizon_baking = false, horizon_upload_pending = false;
     int           horizon_age = 100000;
+    sun_horizon::HeightCache horizon_ground;
+    bool          horizon_resample = true;
     glm::vec3     horizon_dir{0.0f}, horizon_bake_dir{0.0f};
     int             shadow_dim     = 1024;     // current image side
     VkImage         shadow_image   = VK_NULL_HANDLE;

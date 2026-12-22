@@ -100,18 +100,19 @@ vec3 rain_lights(int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec2 aa) {
     if (mode == 1) rl_frame(n, v, ta, ts);
     if (vl_on()) {
         if (vl_tree()) {
-            int stack[24];
-            int sp = 0;
-            stack[sp++] = vl_reg[vl_region()].head3.y;
-            int visits = 0, leaves = 0;
-            while (sp > 0 && visits < 96 && leaves < 16) {
-                int code = stack[--sp];
-                ++visits;
-                if (code < 0) { sum += rl_one(vl_light(-code - 1), mode, p, rd, n, v, ta, ts, aa); ++leaves; continue; }
+            int code = vl_reg[vl_region()].head3.y;
+            int leaves = 0;
+            for (int visits = 0; code != VL_MAX_LIGHTS && visits < 96 && leaves < 16; ++visits) {
+                if (code < 0) {
+                    int leaf = -code - 1;
+                    code = vl_ref(uint(leaf));
+                    sum += rl_one(vl_light(leaf), mode, p, rd, n, v, ta, ts, aa);
+                    ++leaves;
+                    continue;
+                }
                 VlNode N = vl_node(code);
                 float rch = N.bmax_reach.w;
-                if (vl_box_d2(p, N.bmin_lum.xyz, N.bmax_reach.xyz) >= rch * rch) continue;
-                if (sp < 23) { stack[sp++] = N.kids.y; stack[sp++] = N.kids.x; }
+                code = vl_box_d2(p, N.bmin_lum.xyz, N.bmax_reach.xyz) >= rch * rch ? N.kids.w : N.kids.x;
             }
         } else {
             uint first, count;

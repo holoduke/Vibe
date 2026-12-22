@@ -36,7 +36,7 @@ layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 // THE PASS IN TWO DRAWS (2026-12-20, "rplay"; deferred_lighting.cpp record_deferred_lighting, docs/systems/rendering.md
 // "Sky and pre-lit pixels skip the lighting shader"): DL_PASSTHRU is a small variant of this file that runs first, over
-// the whole picture: it shades the sky and the pre-lit pixels (dl_pass_through below) and marks them in a depth mask;
+// the whole picture: it shades the sky and the pre-lit pixels (dl_main below) and marks them in a depth mask;
 // the lighting pipeline is then drawn with a depth test against that mask and runs only on the pixels it lights. The
 // test must come BEFORE this shader (it stores history and filter records): early fragment tests. Not in the
 // pass-through variant - it discards and writes the mask, which must not happen for a discarded pixel.
@@ -641,7 +641,7 @@ void dl_main(ivec2 frag, float z_buf) {
         vec3 sc = texelFetch(u_scene_color, frag, 0).rgb;
         if (all(lessThan(abs(sc - vec3(0.55, 0.72, 0.95)), vec3(0.004))))
             sc = scene.sky_color.rgb;
-        {   // flashlight beam against the sky
+        if (scene.flash_pos.w > 0.0) {   // flashlight beam against the sky
             vec4 wfar = pc.inv_vp * vec4(vUv * 2.0 - 1.0, dz_buf(1.0), 1.0);
             vec3 rd_sky = normalize(wfar.xyz / wfar.w - scene.camera_pos.xyz);
             sc += flashlight_beam(scene.camera_pos.xyz, rd_sky, 1.0e6,
@@ -650,13 +650,23 @@ void dl_main(ivec2 frag, float z_buf) {
         outColor = vec4(sc, 1.0);
         return;
     }
-    vec3 rel_pos = dl_relative(ndc, z_buf);
-    vec3 world_pos = scene.camera_pos.xyz + rel_pos;
-
-    // G-buffer reads.
+    // Classify once, after sky rejection. The mask draw only needs the
+    // albedo and material to discard a pixel that the lit draw will own.
     vec4 g0 = texelFetch(u_gbuffer0, frag, 0);
     vec3 albedo = g0.rgb;
     int  material_id = surface_material(int(g0.a * 255.0 + 0.5));
+#ifdef DL_PASSTHRU
+    if ((int(scene.globe_info.w) & 1610612736) == 536870912 || lv_lit_pixel(material_id, albedo, z)) discard;
+    // Most forward-lit surfaces already have their final colour. main()
+    // still composites water over them after this early return.
+    if (scene.flash_pos.w <= 0.0 && material_id != 5 && !(material_id == 8 && gfx.dec.w > 0.5)
+            && (scene.lp_flags.x & kGiDbg) == 0) {
+        outColor = vec4(texelFetch(u_scene_color, frag, 0).rgb, 0.0);
+        return;
+    }
+#endif
+    vec3 rel_pos = dl_relative(ndc, z_buf);
+    vec3 world_pos = scene.camera_pos.xyz + rel_pos;
     // PEOPLE LOOKED FLAT (2026-12-01, the owner: "is lighting on the NPCs and our character nice? I find them
     // a bit flat" - and then "find at least 10 points to improve on ... all of them"). What was found, and
     // what each became (marked PEOPLE-1 .. 8 below; the surface's own detail: people.glsl):
@@ -718,10 +728,11 @@ void dl_main(ivec2 frag, float z_buf) {
         return;
     }
 #ifdef DL_PASSTHRU
-    outColor = vec4(1.0, 0.0, 1.0, 0.0);      // (never reached: main() discarded every pixel dl_pass_through does not take)
+    discard;
     return;
-#endif
-
+#else
+    // Keep the entire lighting path out of the mask module. A bare
+    // discard may become a demotion and retain all following ray code.
     vec4 g1 = texelFetch(u_gbuffer1, frag, 0);
     // gbuffer1.b: terrain = POM relief sun visibility, else roughness.
     // gbuffer1.a (2 bits): 1 = foliage, 2/3 = metal, 0 = dielectric.
@@ -3170,6 +3181,7 @@ void dl_main(ivec2 frag, float z_buf) {
         return;
     }
     outColor = vec4(lit, 0.0);   // alpha 0 = geometry (sky coverage, see above)
+#endif // !DL_PASSTHRU
 }
 
 
@@ -3178,22 +3190,9 @@ void dl_main(ivec2 frag, float z_buf) {
 // in the terrain hit record, stamped with the frame: y = -1 - n (x z w the light), n = (frame & 15) + 16 x T (8 bits) + 4096 x the water's distance (dm). Here the lit object
 // is seen through it - a blend, not the old per-pixel random cut-out the upscalers could not average.
 layout(set = 0, binding = 32, rgba32f) uniform readonly image2D u_terrain_hit;
-// The pixels dl_main hands on as they are (its first branches, in the same order): the sky, and - unless the
-// material picture of VIBE_RM_SKIP is asked for - every material it does not light: the pixels the visibility pass
-// does not light either (lv_lit_pixel, light_vis_common.glsl; its C++ twin and tests: light_vis_rule.h). The
-// pass-through variant (DL_PASSTHRU) shades exactly these and marks them in the mask; the lighting pipeline runs on the rest.
-bool dl_pass_through(ivec2 frag, float z_buf) {
-    float zs = dz_std(z_buf);
-    if (zs < 0.9999999 && (int(scene.globe_info.w) & 1610612736) == 536870912) return false;
-    vec4 g0 = texelFetch(u_gbuffer0, frag, 0);
-    return !lv_lit_pixel(surface_material(int(g0.a * 255.0 + 0.5)), g0.rgb, zs);
-}
 void main() {
     ivec2 px = ivec2(gl_FragCoord.xy);
     float z_buf = texelFetch(u_depth, px, 0).r;
-#ifdef DL_PASSTHRU
-    if (!dl_pass_through(px, z_buf)) discard;
-#endif
     dl_main(px, z_buf);
     ivec2 hs = imageSize(u_terrain_hit);
     if (px.x >= hs.x || px.y >= hs.y) return;
