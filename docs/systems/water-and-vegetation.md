@@ -433,6 +433,9 @@ The owner's "review once more the river system: mesh details, flow, proper stone
   carved from the same surface, so its cache is `channel-v2`. Test: "The surface is one piece where three reaches ... meet".
 - **Steep chutes** carry more air between their white strands and mirror less (`terrain_rm_main_water.glsl`): the mirror broke
   up into shards on them.
+- **A chute's mirror leans with it** (2026-12-22, `terrain_rm_main_water.glsl wt_mean_n`): the Fresnel's masking took the level for the
+  mean surface, so on a steep run seen from below facets faced away from the eye: dark patches with a pale rim that looked like dry
+  bed (`VIBE_DEBUG_STREAM_EDGE=1` showed water there). Left: a wobbly band where the eye is level with a pool above a low step.
 - **The bed seen through the stream at a grazing angle** is bent less where a pixel is longer than the ripples, as at the sea.
 - **A steep wet bank, or one seen from below its waterline, does not mirror the sky** (`terrain_rm_main_gi.glsl` `sh_mir`):
   beside a step the film's Fresnel term went to 1 and the bank turned into pale plates.

@@ -1683,4 +1683,9 @@ window.
   and up to 7 cm past its hem: wide trousers came through a moving shirt hem in a row of teeth. **`shoe_dye`** gives the
   wearer's own shoes one leather colour (the build's slippers are bright blue and red).
 - The cloth of all of them moves: `docs/systems/animation.md` "One cloth, not ten strips".
-- The wardrobe atlas holds 93.6 of 100.7 M texels: the next few garments fit, a set like this one needs another row.
+- **A garment's inside is drawn** (2026-12-22; `pipelines_setup.cpp` the skinned pipelines cull nothing, `people.glsl people_surface`
+  drops the back faces of all but cloth and darkens cloth's, `cube_skin.vert` counts what faces away 3 cm further off): under a loose
+  hem one saw the street through the person. The 3 cm let the cloth behind win over patches cooked inside out (pockets, plackets,
+  cuffs). Taking those patches out of the meshes was tried and tore the shirts: they lie several layers deep.
+- **The inner garment goes on 7 cm under the outer one's hem** (`make_mh_people.py clear_of_hem`), whatever is left out as covered.
+- The wardrobe atlas holds 97.5 of 100.7 M texels: the next few garments fit, a set like this one needs another row.

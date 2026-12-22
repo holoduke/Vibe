@@ -1267,6 +1267,16 @@
         // grazing-angle water keeps a sliver of water colour and
         // doesn't read as a pure-sky-blue line where the surface meets
         // the shore at distance.
+        // THE MEAN SURFACE OF A CHUTE LEANS (2026-12-22): the masking below and the facets took the level for it. Seen from
+        // below a steep run, a facet flatter than the run then faced away from the eye - a white rim, and inside it no mirror
+        // at all: dark patches like dry bed beside the stones. The stream's own lean stands in, and a facet that is seen
+        // faces the eye.
+        vec3 wt_mean_n = vec3(0.0, 1.0, 0.0);
+        if (wt_in_stream) {
+            wt_mean_n = normalize(vec3(wt_st.fdir.x * wt_st.sslope, 1.0, wt_st.fdir.y * wt_st.sslope));
+            float nv = -dot(rd, wnor);
+            if (!cam_under && nv < 0.15) wnor = normalize(wnor - rd * (0.15 - nv));
+        }
         float cosV = clamp(-dot(rd, wnor), 0.0, 1.0);
         const float F0 = 0.02;
         // (2026-11-29, the owner: "water is more reflective when looking at an angle". The ripples' normal
@@ -1279,7 +1289,7 @@
         // view flattens into the horizon, neighbouring waves hide those faces.
         float wt_mask = 0.7;
         if (SW_ON(262144)) wt_mask -= 0.34 * wt_seak * smoothstep(0.015, 0.20, -rd.y);
-        float oneMinusV = 1.0 - clamp(-dot(rd, normalize(mix(wnor, vec3(0.0, 1.0, 0.0), wt_mask * wt_low))), 0.0, 1.0);
+        float oneMinusV = 1.0 - clamp(-dot(rd, normalize(mix(wnor, wt_mean_n, wt_mask * wt_low))), 0.0, 1.0);
         float fv2 = oneMinusV * oneMinusV;
         float fv5 = fv2 * fv2 * oneMinusV;
 #ifndef VIBE_WATER
