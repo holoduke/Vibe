@@ -1,0 +1,81 @@
+#pragma once
+#include "engine/speedboat.h"
+#include "engine/water_solver_cpu.h"
+
+namespace vibe::speedboat {
+
+// Keep the distant ripple fallback for boats outside the solver window.
+bool has_local_wake(glm::vec2 stern);
+
+// One moving pressure source and two steered jets per hull. Same layout
+// as BoatSource in water_solver.comp. All speeds are metres per second.
+struct WakeSource {
+    glm::vec4 hull;     // world xz, forward xz
+    glm::vec4 motion;   // world velocity xz, wetted hull fraction, signed propeller thrust
+    glm::vec4 shape;    // half length, half beam, propeller station, steering angle
+};
+static_assert(sizeof(WakeSource)==48 && kCount==3);
+
+inline bool wake_source(const Boat& b, WakeSource& out) {
+    if (!b.id || b.moored) return false;
+    const glm::vec2 v(b.v.x,b.v.z);
+    const float wet=std::clamp(b.wet*1.6f,0.f,1.f);
+    const float push=b.push*std::clamp(b.stern_wet*1.6f,0.f,1.f);
+    if ((wet<.02f || glm::dot(v,v)<.16f) && std::abs(push)<.04f) return false;
+    const auto f=b.ahead();
+    const glm::vec2 forward(f.x,f.z);
+    if (glm::dot(forward,forward)<.01f) return false;
+    out.hull=glm::vec4(b.body[3].x,b.body[3].z,glm::normalize(forward));
+    out.motion=glm::vec4(v,wet,push);
+    out.shape=glm::vec4(.5f*kLength,.5f*kBeam,kProp.z,b.swing);
+    return true;
+}
+
+// Deep water normally sleeps. Activate 16x16 workgroups along the recent
+// world-space track, allowing the pressure waves to spread after a turn.
+// The mask only selects cells. Height, current and foam stay in the solver.
+struct WakeArea {
+    static constexpr int n=sw::kN/16;
+    static constexpr float tile=sw::kCell*16.f;
+    static_assert(n==32);
+    struct Sample { glm::vec2 p{}; float age=5.f; };
+    struct Trail { Sample samples[24]; int head=0; } trails[kCount];
+    std::array<glm::vec4,n*n/4> mask{};
+    bool active=false;
+
+    WakeArea() { mask.fill(glm::vec4(0.f)); }
+
+    void begin(float dt) {
+        if (active) mask.fill(glm::vec4(0.f));
+        active=false;
+        for (auto& trail:trails) for (auto& s:trail.samples) s.age+=dt;
+    }
+    void mark(int index,glm::vec2 pos) {
+        auto& t=trails[index];
+        if (t.samples[t.head].age>=.2f) t.head=(t.head+1)%24;
+        auto& s=t.samples[t.head];
+        if (s.age>=.2f) s={pos,0.f};
+    }
+    void cover(glm::vec2 org) {
+        for (const auto& t:trails) for (const auto& s:t.samples) {
+            if (s.age>=4.f) continue;
+            const float radius=11.f+std::min(s.age*6.5f,13.f);
+            const auto p=(s.p-org)/tile-glm::vec2(.5f);
+            const float r=radius/tile;
+            if (p.x < -r || p.y < -r || p.x>=n+r || p.y>=n+r) continue;
+            const float life=std::min(1.f,(4.f-s.age)*2.f);
+            const auto lo=glm::max(glm::ivec2(p-r),glm::ivec2(0));
+            const auto hi=glm::min(glm::ivec2(p+r),glm::ivec2(n-1));
+            for (int y=lo.y;y<=hi.y;++y) for (int x=lo.x;x<=hi.x;++x) {
+                const auto d=glm::vec2(x,y)-p;
+                const float weight=std::clamp((r*r-glm::dot(d,d))/(3.f*r),0.f,1.f)*life;
+                if (weight<=0.f) continue;
+                auto& cell=mask[(y*n+x)/4][x%4];
+                cell=std::max(cell,weight);
+                active=true;
+            }
+        }
+    }
+};
+
+} // namespace vibe::speedboat

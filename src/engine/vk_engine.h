@@ -3014,7 +3014,6 @@ private:
     void      boat_physics(float dt);               // one fixed step
     void      boat_after(float dt);                 // the pose drawn, the camera, the spray, the sound
     void      boat_parts(std::vector<const CastleMeshGpu*>& out) const;
-    void      boat_wakes(std::vector<glm::vec4>& place_radius, std::vector<glm::vec3>& vel) const;
     bool      boat_seat(uint32_t player, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more) const;      // (player 0: this one)
     void      boat_player_colliders(std::vector<collision::AABB>& out) const;
     void      boat_net_send(float dt);

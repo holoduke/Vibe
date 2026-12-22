@@ -435,7 +435,7 @@ void VulkanEngine::init_descriptors() {
         x.binding = 54;
         x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         x.descriptorCount = 1;
-        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;
         all_bindings.push_back(x);
     }
     // Binding 62 (water_grid.cpp): the open sea's projected grid, its depth picture (the terrain

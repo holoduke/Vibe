@@ -25,6 +25,8 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/environment.h"
+#include "engine/vk_engine/state/speedboat.h"
+#include "engine/speedboat_wake.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "engine/globe.h"
@@ -57,7 +59,10 @@ struct Params {
     glm::vec4 obs[kObs];
     glm::vec4 body_a[kBodies], body_b[kBodies];
     glm::vec4 flow[kFlowN * kFlowN];
+    speedboat::WakeSource boats[speedboat::kCount];
+    glm::vec4 wake_tiles[256];
 };
+static_assert(sizeof(Params)<=65536 && sizeof(Params)%16==0);
 struct Push { glm::mat4 vp; glm::ivec4 m; glm::ivec4 s; glm::vec4 f; };
 static_assert(sizeof(Push) == 112, "push");
 
@@ -65,6 +70,9 @@ struct Img { VkImage image = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; VkIm
 struct Buf { VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; void* ptr = nullptr; };
 
 struct Solver {
+    speedboat::WakeArea wake;
+    speedboat::WakeSource boats[speedboat::kCount]{};
+    int boat_count=0;
     Img s0, s1, f0, f1, in, r, splat;
     VkSampler samp = VK_NULL_HANDLE;
     Buf params, parts, counters, pack, rb[kSlots];
@@ -304,6 +312,14 @@ void VulkanEngine::destroy_water_solver() {
     g_sw = Solver{};
 }
 
+bool speedboat::has_local_wake(glm::vec2 stern) {
+    const auto& W=g_sw;
+    if (!W.have_state || !W.wake.active) return false;
+    float h;
+    glm::vec2 v;
+    return W.cpu.sample(stern.x,stern.y,h,v);
+}
+
 // The plan of this frame (update_scene_ubo, before the passes are recorded): the window and the
 // steps, so the scene block names the window the render picture will be in.
 void VulkanEngine::water_solver_fill(SceneUBO& d) {
@@ -357,12 +373,25 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
             W.shift = W.have_state ? mv : glm::ivec2(0);
             W.corner = corner;
             W.have_state = true;
+            W.boat_count=0;
+            W.wake.begin(W.reset_all ? 5.f : steps*sw::kStep);
+            const auto org=glm::vec2(corner)*kCell;
+            if (speedboats_) for (int i=0;i<speedboat::kCount;++i) {
+                auto& source=W.boats[W.boat_count];
+                if (!speedboat::wake_source(speedboats_->boats[i].b,source)) continue;
+                const glm::vec2 p(source.hull);
+                const auto del=glm::abs(p-org-glm::vec2(.5f*kN*kCell));
+                if (std::max(del.x,del.y)>.5f*kN*kCell+8.f) continue;
+                W.wake.mark(i,p);
+                ++W.boat_count;
+            }
+            W.wake.cover(org);
         }
         W.steps = steps;
     } else if (W.have_state) {
         W.have_state = false;           // (switched off or away: a fresh start when it comes back)
     }
-    d.water_sw = on && W.have_state ? glm::vec4(glm::vec2(W.corner) * kCell, float(kN) * kCell, 1.0f) : glm::vec4(0.0f);
+    d.water_sw = on && W.have_state ? glm::vec4(glm::vec2(W.corner) * kCell, float(kN) * kCell, W.wake.active ? 2.f : 1.f) : glm::vec4(0.0f);
     static const bool dbg = env_on("VIBE_DEBUG_SOLVER");
     // (z: the sea's tide - water_fx.cpp THE TIDE: 0.3 m, two highs a day of the game's clock)
     static const bool no_tide = env_on("VIBE_NO_TIDE");
@@ -412,7 +441,9 @@ float VulkanEngine::water_surface_live(float x, float z) const {
     // (over the solver's own top - the course's surface without the humps of the relief, which ws has - as the
     //  drawn water takes h - top: water_solver.glsl ws_dh)
     const float st = wc::stream_surface(glm::vec2(x, z), rt_.water_level);
-    const float top = st > -1e8f ? st : ws;
+    // The sea in the solver starts at the tide level. Subtracting ws here
+    // would cancel the incoming swell under the boat as the wake arrives.
+    const float top = std::max(st,rt_.water_level + water_level_off(x,z));
     return ws + std::clamp(h - top, -0.15f, 0.3f) * fade;
 }
 
@@ -468,6 +499,8 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
     static Params P;                 // (20 KB: not on the stack)
     std::memset(&P, 0, sizeof(P));
     P.grid = glm::vec4(org, kCell, float(kN));
+    std::copy_n(W.boats,W.boat_count,P.boats);
+    if (W.wake.active) std::copy(W.wake.mask.begin(),W.wake.mask.end(),P.wake_tiles);
 
     // ---- the stones, rocks and piers in the window (the nearest first)
     {
@@ -504,10 +537,6 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
                 if (glm::dot(vel, vel) < 80.0f * 80.0f) body(cars[i], vel, -0.95f, cars[i].y - 0.4f, cars[i].y + 1.2f);      // (< 0: a rounded box 1.9 m wide, 4.2 long, along its motion - water_solver.comp)
             }
         W.cars_prev = cars;
-        {   // (the speedboats: speedboat.cpp)
-            std::vector<glm::vec4> bp; std::vector<glm::vec3> bv; boat_wakes(bp, bv);
-            for (size_t i = 0; i < bp.size(); ++i) body(glm::vec3(bp[i]), bv[i], bp[i].w, bp[i].y - 0.45f, bp[i].y + 0.8f);
-        }
         // (a body in the water, drifting: its wake and foam - ragdoll.cpp A BODY IN THE WATER, 2026-11-29)
         for (const Corpse& c : corpses_)
             if (c.rag && c.wet > 0.05f) body(c.pelvis_last, c.vel, 0.45f, c.pelvis_last.y - 0.25f, c.pelvis_last.y + 0.25f);
@@ -585,11 +614,14 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
     barrier_all(cmd);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, W.pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, W.layout, 0, 1, &W.set, 0, nullptr);
+    int substep=0;
     auto run = [&](int mode, int step, int flags, glm::ivec2 sh, uint32_t gx, uint32_t gy) {
         Push p{};
         p.m = glm::ivec4(mode, step, W.cur, flags);
         p.s = glm::ivec4(sh, 0, 0);
-        p.f = glm::vec4(no_drift ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f);
+        // Sweep the hull across the real steps once, never during the warm-up.
+        p.f = glm::vec4(no_drift ? 0.f : 1.f, (substep+1-W.steps)*sw::kStep,
+                        substep<0 ? 0.f : float(W.boat_count), 0.f);
         vkCmdPushConstants(cmd, W.layout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
         vkCmdDispatch(cmd, gx, gy, 1);
         barrier_all(cmd);
@@ -598,6 +630,7 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
     run(0, 0, 0, glm::ivec2(0), g, g);                              // the inputs
     const int total = W.steps + W.warm;
     for (int k = 0; k < total; ++k) {
+        substep=k-W.warm;
         // (the list the particles go to this step starts empty)
         vkCmdFillBuffer(cmd, W.counters.buf, VkDeviceSize(1 - W.cur) * 4, 4, 0u);
         barrier_all(cmd);
@@ -649,6 +682,23 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
         const glm::vec3 pp = player_.position;
         const bool got = W.cpu.sample(pp.x, pp.z, h, v, &fade);
         const glm::vec2 an = water_river_flow(pp.x, pp.z);
+        for (int i=0;i<W.boat_count;++i) {
+            const auto& b=W.boats[i];
+            const glm::vec2 fwd(b.hull.z,b.hull.w), side(-fwd.y,fwd.x);
+            float trough=1e9f, crest=-1e9f, peak=0.f;
+            int samples=0;
+            for (float aft:{5.f,8.f,12.f,16.f}) for (int j=-16;j<=16;++j) {
+                const glm::vec2 q=glm::vec2(b.hull)-aft*fwd+(.4f*j)*side;
+                float height;
+                glm::vec2 flow;
+                if (!W.cpu.sample(q.x,q.y,height,flow)) continue;
+                const float dh=height-rt_.water_level-water_level_off(q.x,q.y);
+                trough=std::min(trough,dh); crest=std::max(crest,dh);
+                peak=std::max(peak,glm::length(flow)); ++samples;
+            }
+            if (samples) log::infof("[solver] boat %d wake, 5-16 m aft, %d wet samples, trough %.3f m, crest %.3f m, peak flow %.2f m/s",
+                i,samples,double(trough),double(crest),double(peak));
+        }
         log::infof("[solver] window (%.1f, %.1f), %d steps this frame, %d obstacles, %d bodies; at the player: %s h %.3f (authored %.3f), current (%.2f, %.2f) vs the analytic (%.2f, %.2f)",
                    double(org.x), double(org.y), W.steps, W.last_obs, W.last_bodies, got ? "water" : "no water/no read-back",
                    double(h), double(water_surface_y(pp.x, pp.z)), double(v.x), double(v.y), double(an.x), double(an.y));

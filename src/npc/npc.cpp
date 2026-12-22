@@ -43,7 +43,7 @@ void World::Impl::keep_out_of_vehicles(Agent& a) {
     // Both the push and fallback checks ignore people and our own vehicle.
     // Keep traffic here: walkers still need the final overlap check.
     std::erase_if(nb,[&](const VBox* o) {
-        return (o->flags & kVsPerson) || o->key==car || (a.cm_bus>=0 && o->key==bus) ||
+        return (o->flags & kVsPerson) || vs_stop_line(o->key) || o->key==car || (a.cm_bus>=0 && o->key==bus) ||
                std::abs(o->y-a.pos.y)>kVsHeight;
     });
     if (nb.empty()) return;

@@ -17,7 +17,7 @@
 //   KEEP CLEAR  a car is held before the zebra while the lane beyond it is full (nobody stops ON a crossing), and
 //               a vehicle that stands on one for kStuck seconds is reported: the walkers go round it (their own
 //               rule: nobody walks through a vehicle), the bars behind it stay down.
-//   SIRENS      a siren coming: no bar, nobody steps off.
+//   SIRENS      an approaching siren stops new starts. People already crossing finish under protection.
 //   SIGNALS     a crossing at a junction with lights (junction >= 0) lets walkers step off on their green only
 //               (cx_walk_green: over a side road with the main road's phase, over the main road with the side
 //               roads'); cars turning over it give way to who is on it. All the zebras of one junction tell the
@@ -55,6 +55,7 @@ constexpr float kCxStuck = 8.0f;       // s: a vehicle standing on a crossing th
 constexpr float kCxLook = 170.0f;      // m: how far up the road a crossing looks
 constexpr float kCxSiren = 160.0f;
 constexpr float kCxIsle = 0.6f;        // m either side of a refuge crossing's middle: the island (1.2 m wide), out of both lanes
+constexpr float kCxDetour = 2.4f;      // extra room along the road for walking around a stopped car
 
 // How far a vehicle at v m/s goes before it stands.
 inline float cx_stop_dist(float v) { v = std::max(v, 0.0f); return v * kCxReact + v * v / (2.0f * kCxBrake) + kCxMargin; }
@@ -159,7 +160,7 @@ class Crossings {
     void tick(float dt, VehicleSpace& V, TrafficCentre* centre);
     // May the walker `id` (any number that is his alone) go from `from` to `to` (feet)? False only when that step
     // takes him off the kerb onto a crossing that is not his now; he is then counted as waiting there.
-    bool may_step(uint32_t id, glm::vec3 from, glm::vec3 to);
+    bool may_step(uint32_t id, glm::vec3 from, glm::vec3 to, bool detour = false);
     // Is p on a crossing's road (the zebra and half a metre either side)? Who is, walks briskly and does not stop.
     bool on_road(glm::vec3 p) const { return at(glm::vec2(p.x, p.z), 0.5f, p.y) >= 0; }
     // The crossing whose zebra (+ `grow` either side along the road) holds p, -1: none.

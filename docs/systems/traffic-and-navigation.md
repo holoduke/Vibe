@@ -71,6 +71,14 @@ If the [ambulance planner](../../src/npc/medic.cpp) cannot find a first move pas
 
 The regression cases in `[reroute]` and `[medic]` cover the Shoreside exit geometry, oncoming traffic, pedestrians, a blocked reverse and a single available planning grid per tick. Use `VIBE_LOG_PLAN=1` and `VIBE_LOG_MEDIC=1` to follow the recovery.
 
+## Blocked zebra crossings
+
+The [crossing controller](../../src/npc/crossing.cpp) keeps a stop line down as a driver brakes. If a stranded car covers the usual line, the controller tries to hold the queue farther back, provided the next car has room to brake. A pedestrian needs a real gap when a stop line cannot be placed.
+
+After the existing eight-second wait, [bus passengers](../../src/npc/zebra_walk.h) can steer around a stopped vehicle and rejoin their route. They check the space swept by each step and keep their lane protected while passing outside the stripes. At the island they ask for the next half separately. Signal and zebra stop lines apply to drivers. A physical gate still blocks people.
+
+A moving responder closes the crossing to new walkers. People already crossing retain protection. At a junction a stationary siren can request priority for six seconds, giving the driver time to start on green. After that the other phases can run. The crossing tests use the coastal bus stop dimensions, a stopped car with and without a siren, and a queue on each side.
+
 ## Police car recall
 
 When dispatch releases a unit or its scene ends, the car waits for its assigned officer. The five-minute timer starts on recall (`call == 3`) and uses simulation time. An active scene can last longer. Repeated release orders leave the timer running.

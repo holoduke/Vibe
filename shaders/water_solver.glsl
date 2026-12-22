@@ -1,14 +1,30 @@
 // water_solver.glsl - what the water's surface takes from the local shallow-water solver round
-// the camera (vk_engine/water_solver.cpp, shaders/water_solver.comp). After the reference game:
-// the drawn water is NOT moved by it; it takes the solver's height gradient into its normal, its
+// the camera (vk_engine/water/water_solver.cpp, shaders/water_solver.comp).
+// The stream and active boat wakes also displace the surface. The water takes the height gradient into its normal, its
 // velocity into the carried patterns, and its foam - faded out between 0.4 and 0.5 of the window
-// from the eye, and where the cell is not the solver's (the open sea, off the home tile).
+// from the eye, and where the cell is not the solver's.
 //
 // The includer declares the render picture and names it before including (after scene_ubo.glsl):
 //   #define WS_TEX <sampler2D>   x: the surface over the authored top (m), yz: velocity (m/s),
 //                                w: foam (0..1; -1 = not the solver's cell)   (scene binding 54)
 #ifndef VIBE_WATER_SOLVER_GLSL
 #define VIBE_WATER_SOLVER_GLSL
+
+// The near-water ray refinement and the projected grid must agree. Keep
+// this to one filtered tap per iteration. The solver damps the wake at
+// the edge of the active region before writing the render texture.
+float ws_wake_height(vec2 p, float weight) {
+#ifdef WS_TEX
+    if (weight <= 0.0) return 0.0;
+    vec2 uv = (p-scene.water_sw.xy)/scene.water_sw.z;
+    vec2 edge = abs(uv-vec2(0.5));
+    float fade = 1.0-smoothstep(0.40,0.50,max(edge.x,edge.y));
+    if (fade <= 0.0) return 0.0;
+    return weight * fade * clamp(textureLod(WS_TEX,uv,0.0).x,-0.15,0.30);
+#else
+    return 0.0;
+#endif
+}
 
 struct WsAt {
     float k;        // how much of the solver is used here (0 outside its window / on the sea)
