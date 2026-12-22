@@ -235,8 +235,10 @@ The tracked far mesh omits close details such as sandbag seams and table setting
 
 ### Range equipment
 
-The counter behind lane 01 faces arrivals. Aim at the MR-7 or service pistol from the aisle and
-press Use (default E) to equip it with a full magazine. The range and station each issue their own
+The counter behind lane 01 faces arrivals. From the aisle, look at the MR-7, the service pistol
+or its label and press Use (default E) to equip the displayed gun with a full magazine.
+Both the prompt and Use measure reach from the player (2.6 m to the pad) and aim from the camera.
+Between guns, the nearer occupied pad wins. The range and station each issue their own
 guns. The solo checkpoint remembers empty stands independently. Arrest and death restock both sites.
 
 [The Blender kit](../../tools/gallery/line_kit.py) builds the worktop, drawers, rack, sign and lamp.

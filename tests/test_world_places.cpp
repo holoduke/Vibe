@@ -574,6 +574,41 @@ TEST_CASE("Gulls Eye issues two independent guns from the arrivals side", "[plac
     CHECK(inventory.available(3,true));
 }
 
+TEST_CASE("Gulls Eye keeps Use on the gun under the crosshair across the display", "[places][gallery]") {
+    using namespace vibe::gallery_weapons;
+    constexpr glm::vec3 forward{0,0,1};
+    for (const int slot : {2,3}) {
+        for (const float distance : {.66f, 1.32f, 2.5f}) {
+            const auto eye = pad(slot) + glm::vec3(0,.45f,-distance);
+            CHECK(aimed_weapon(eye,forward) == slot);
+            CHECK(aimed_weapon(eye - glm::vec3(0,.7f,0),forward) == slot);
+            CHECK(aimed_weapon(eye,glm::normalize(pad(slot)-eye)) == slot);
+            CHECK(aimed_weapon(eye,-forward) == 0);
+            CHECK(aimed_weapon(eye,glm::normalize(forward + glm::vec3(0,1,0))) == 0);
+            CHECK(aimed_weapon(eye,glm::normalize(forward - glm::vec3(0,2,0))) == 0);
+        }
+    }
+
+    const auto eye = centre + glm::vec3(0,.55f,-1.32f);
+    // Same view direction and body, different shoulders. The right shoulder
+    // looks directly at the pistol label, even with the rifle nearer the body.
+    const auto look = glm::normalize(glm::vec3(0,-.18f,1));
+    const auto right = glm::vec3(-.65f,.3f,0) - 3.3f*look;
+    CHECK(aimed_weapon(eye,look,{},right) == 3);
+    CHECK(aimed_weapon(eye,look,{},right + glm::vec3(1.3f,0,0)) == 2);
+    CHECK(aimed_weapon(eye + glm::vec3(0,0,-1.5f),look,{},right) == 0);
+
+    const auto gap = centre + glm::vec3(-.18f,.45f,-1.25f);
+    vibe::game::Inventory rack{false};
+    CHECK(aimed_weapon(gap,forward,rack) == 2);
+    REQUIRE(rack.take(2,true));
+    CHECK(aimed_weapon(gap,forward,rack) == 3);
+    CHECK(aimed_weapon(eye,forward,rack) == 3);
+    CHECK(aimed_weapon(eye,glm::normalize(pad(2)-eye),rack) == 0);
+    REQUIRE(rack.take(3,true));
+    CHECK(aimed_weapon(gap,forward,rack) == 0);
+}
+
 TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", "[places][gallery]") {
     using M = impact_sparks::Mat;
     std::ifstream file(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.col");

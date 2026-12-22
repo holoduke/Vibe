@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Range equipment](systems/places.md#range-equipment) explains how the Use prompt follows the crosshair across the guns and their labels in both camera views.
+
 - 2026-12-22. [Pavement and suspension](systems/vehicles.md#pavement-and-suspension) describes the small rises and dips on paved roads, Bruna and Northbank.
 
 - 2026-12-22. [Bruna descent](systems/vehicles.md#bruna-descent) covers tyre and chassis contact on the pass and the downhill replay.
