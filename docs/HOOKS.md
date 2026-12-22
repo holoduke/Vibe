@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1370 hooks.
+1371 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1215,6 +1215,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_PAN` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_PAN=<rad/s>: steady yaw pan (motion artefact captures). | The terrain's temporal upscaler (2026-11-24) |
 | `VIBE_TEST_PARTICLES` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
 | `VIBE_TEST_PARTY_BOWL` | `engine/vk_engine/places/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
+| `VIBE_TEST_PARTY_DANCE` | (not committed yet) `engine/vk_engine/places/party_centre.cpp` | VIBE_TEST_PARTY_DANCE=<frame>: the player dances from then on (E on the club's floor) |  |
 | `VIBE_TEST_PARTY_LOOK` | `engine/vk_engine/places/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
 | `VIBE_TEST_PATCH_SPLIT` | `engine/vk_engine/terrain/terrain_patches.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_TEST_PEBBLES=<stones a second>: the rear wheels throw that many, on any ground | Pebbles off the wheels (2026-12-13, agent "pebbles") |
@@ -1307,7 +1308,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_TRACKS` | `engine/vk_engine/render/post_fx.cpp` | VIBE_TEST_TRACKS=3: no made-up car; the soil's ruts painted red, magenta where the ground counts as soft (terrain_rm_main_light.glsl) | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_TEST_TRACKS_AHEAD` | `engine/vk_engine/render/post_fx.cpp` | VIBE_TEST_TRACKS_AHEAD=<m>: the made-up car's circle that far ahead of the camera (9; 38 puts it across the fine window's edge) | Water round (2026-12-08, agent "water"): the river's racing waves, the beach's breakers, tyre-mark relief |
 | `VIBE_TEST_TRAIL_R` | `engine/vk_engine/terrain/grass_trail.cpp` | VIBE_TEST_TRAIL_R=<m>: a wider disc, to see the plants round a standing camera go down | Levels of detail and shader builds |
-| `VIBE_TEST_TRAVEL` | `engine/vk_engine/places/package_stream.cpp` | VIBE_TEST_TRAVEL=<frame>:<spot>[,<frame>:<spot>..]: at each frame the player travels to that travel spot (its number in assets/world/home.travel, from 0) as ... |  |
+| `VIBE_TEST_TRAVEL` | `engine/vk_engine/places/package_stream.cpp` | VIBE_TEST_TRAVEL=<frame>:<spot>[,<frame>:<spot>..]: at each frame the player travels to that travel spot (its number in assets/world/home.travel, from 0) as ... | Afterglow, the party centre (2026-12-22) |
 | `VIBE_TEST_TREES` | `engine/world_props.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_TYRES` | `engine/vk_engine/places/tyre_walls.cpp` | VIBE_TEST_TYRES=<frame>[,<km/h>[,<cam>]]: the car driven square into the tyre wall nearest the eye (cam 1: the eye put beside it) | The race track's tyre walls: loose tyres (2026-12-05, protocol 38) |
 | `VIBE_TEST_USE` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_USE=<frame>,<frame>: twice - in, and out again | The station's life, round two (2026-11-25, v0.4.0) |

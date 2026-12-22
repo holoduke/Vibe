@@ -31,6 +31,7 @@ struct Show {
     float heads = 1.0f, pars = 1.0f, laser = 0.0f, uv = 0.0f, strobe = 0.0f, smoke = 0.25f;      // how strong each is now, 0..1 (strobe: the flash of this moment)
     float still = 1.0f, floor = 1.0f;                    // the club's quiet lamps; the lit floor, the rings and the wall of light
     glm::vec3 a{ 1.0f }, b{ 1.0f };                      // the look's two colours
+    int drop_bars = 1000;                                // bars since the drop (the floor's hands are up for the first eight)
     int form = 0;                                        // the lasers': 0 fans, 1 fans that cross, 2 tunnels, 3 a ceiling of light
 };
 
@@ -59,7 +60,7 @@ inline Show look_at(const Disc& d, int record, double beats, float strobe = 1.0f
     const float in_bar = float(beats / 4.0 - std::floor(beats / 4.0)), kick = std::exp(-4.2f * ph);
     int step = bar / 8, in8 = bar % 8;
     if (d.brk > 0) {
-        if (bar >= d.drop) { s.part = Part::Drop; step = 4 + (bar - d.drop) / 8; in8 = (bar - d.drop) % 8; }
+        if (bar >= d.drop) { s.part = Part::Drop; s.drop_bars = bar - d.drop; step = 4 + (bar - d.drop) / 8; in8 = (bar - d.drop) % 8; }
         else if (bar >= d.build) s.part = Part::Build;
         else if (bar >= d.brk) s.part = Part::Break;
     }

@@ -31,12 +31,7 @@ def club():
         W.r('steel_k', DF[0] - .14, DF[2] - .14, F - .02, DF[1] + .14, DF[3] + .14, F + .008, .006); 
         # ---- the booth of the DJ on its stage, the wall of light behind
         W.r('dark', -3.0, 44.2, F, 11.0, CY1, F + .55, .02); W.r('neon_v', -2.95, 44.185, F + .06, 10.95, 44.2, F + .09, .004); W.solid(-3, 44.2, F, 11, CY1, F + .55); [W.r('dark', 11.0, 45.6 + .0, F, 11.0 + .3 * (3 - i), 47.0, F + .183 * (i + 1) - .0, .01) or W.solid(11.0, 45.6, F, 11.0 + .3 * (3 - i), 47.0, F + .183 * (i + 1)) for i in range(2)]
-        f = Fr(4.0, 45.9, F + .55); f.r('dark', -1.8, -.42, 0, 1.8, .42, 1.0, .03); f.r('dark', -1.9, -.5, 1.0, 1.9, .48, 1.05, .012); f.solid(-1.85, -.45, 0, 1.85, .45, 1.05)
-        for k in range(9): f.r(('neon_v', 'neon_p', 'neon_b')[k % 3], -1.7 + k * .4, -.428, .12, -1.7 + k * .4 + .22, -.42, .9, .004)
-        for s in (-1, 1):
-            q = f.sub(s * .72, .02, 1.05); q.r('dark', -.23, -.2, 0, .23, .2, .09, .012); q.lathe('chrome', [(.155, .09), (.16, .1), (.15, .112), (0, .113)], 0, .02, 0, 36); q.lathe('dark', [(.146, .113), (0, .115)], 0, .02, 0, 36); q.lathe('neon_a', [(.045, .115), (0, .1155)], 0, .02, 0, 20); [q.r(('led_g', 'btn_y', 'btn_r')[i % 3], -.2 + i * .03, -.18, .09, -.18 + i * .03, -.165, .094, .001) for i in range(8)]
-        q = f.sub(0, .02, 1.05); q.r('dark', -.24, -.2, 0, .24, .2, .1, .012); [q.lathe('chrome', [(.012, .1), (.010, .118), (0, .119)], -.18 + .12 * (i % 4), .15 - .06 * (i // 4), 0, 12) for i in range(12)]; [q.r('chrome', -.18 + .12 * i, -.17, .1, -.165 + .12 * i, -.05, .102, .001) or q.r('white', -.19 + .12 * i, -.12 + .02 * i, .1, -.155 + .12 * i, -.10 + .02 * i, .115, .003) for i in range(4)]
-        f.r('dark', -1.6, -.1, 1.05, -1.18, .16, 1.07, .004); f.r('screen_g', -1.58, .15, 1.07, -1.2, .16, 1.32, .003); f.who('dj', 0, .78, 0, 0, (0, -.1, 1.15))
+        dj_booth(F)          # (the desk and its gear: party_dj.py)
         for x in (-2.1, 10.1): speaker(W, x, 44.8, F + .55, 2.6, 1.0); [W.lathe('mesh_k', [(.0, 0), (.30, .0)], x, 44.8, F, 8) for _ in ()]; W.rig('speaker', x, 44.4, F + 2.0, 0)
         for x, y, a in ((-9.6, 20.4, .8), (17.4, 20.4, -.8), (-9.6, 43.4, 2.2), (17.4, 43.4, -2.2)): q = Fr(x, y, F + 3.0, a); speaker(q, 0, 0, 0, .75, .5)
         W.r('dark', -4.4, CY1 - .22, F + .75, 12.4, CY1 - .1, F + 4.6, .02)
@@ -67,7 +62,7 @@ def club():
         # pictures: over the booths each side of the long painting and on the east wall, beside the wall of light
         for x, k in ((-7.6, 4), (-4.6, 7), (12.6, 3), (15.4, 5)): art(Fr(x, CY0, F, math.pi), k, 1.45, 1.45)
         for y, k in ((21.8, 1), (25.4, 0), (39.0, 2), (42.4, 6)): art(Fr(CX1, y, F, -math.pi / 2), k, 1.3, 1.45)
-        art(Fr(-7.3, CY1, F), 9, 4.2, 1.3); art(Fr(14.9, CY1, F), 8, 4.2, 1.3)
+        art(Fr(-7.45, CY1 - .07, F), 9, 4.2, 1.5); art(Fr(15.1, CY1 - .07, F), 8, 4.2, 1.5)
         # the crowd: round the floor's middle; each stands on a jittered ring place and looks at the booth or a neighbour
         rng = random.Random(12); put = []
         while len(put) < 34:
@@ -77,7 +72,7 @@ def club():
                 break
             put.append((x, y))
         for i, (x, y) in enumerate(put): Fr(x, y, F + .012, math.pi + rng.uniform(-.9, .9)).who('dance', 0, 0, 0, 0, None, i)
-        for x, y, a in ((11.7, 31, 1.4), (11.9, 32.4, .2), (-3.6, 28.4, -1.8), (-3.4, 40.8, -1.2), (12.2, 36.4, 1.9), (-4.4, 24.6, 3.0), (6.5, 25.6, 3.4), (2.0, 24.9, 2.8)): Fr(x, y, F, a).who('sway', 0, 0, 0, 0, None, int(x))
+        club_rich(F)         # (walls, stage, ceiling, and the people who stand together round the floor: party_dj.py)
         # show lamps: moving heads on two trusses, washes, the ball and its pin spot
         for y in (30.2, 37.0):
             for dx, dz in ((-.14, 0), (.14, 0), (0, .24)): W.tube('steel_k', [(-3.4, y + dx, CH - .75 + dz), (11.4, y + dx, CH - .75 + dz)], .022, 8)

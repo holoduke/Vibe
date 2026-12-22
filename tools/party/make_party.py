@@ -14,9 +14,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 bpy.ops.wm.read_factory_settings(use_empty=True)
 HERE = os.path.dirname(os.path.abspath(__file__))
-for f in ('party_kit.py', 'party_props.py', 'party_shell.py', 'party_rooms.py', 'party_bowling.py', 'party_show.py', 'party_club.py', 'party_top.py'):
+for f in ('party_kit.py', 'party_props.py', 'party_shell.py', 'party_rooms.py', 'party_bowling.py', 'party_show.py', 'party_dj.py', 'party_club.py', 'party_top.py'):
     exec(compile(open(os.path.join(HERE, f), encoding='utf-8').read(), f, 'exec'))
-site(); shell(); ground_floor(); bowling(); club(); club_street(); top_floor(); moving(); moving_bar()
+site(); shell(); ground_floor(); bowling(); club(); club_street(); top_floor(); moving(); moving_bar(); moving_dj()
 write_mesh('afterglow.mesh', lambda g: g[:2] in ('s.', 'p.', 'm.'))
 write_mesh('afterglow_in.mesh', lambda g: g[:2] in ('l.', 'b.', 't.'))
 write_mesh('afterglow_club.mesh', lambda g: g[:2] == 'c.')

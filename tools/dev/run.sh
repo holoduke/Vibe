@@ -28,7 +28,7 @@ until mkdir "$R" 2>/dev/null; do
   if [ $(( $(date +%s) - q0 )) -ge $said ]; then said=$((said + 60)); echo "(queue: $(( $(date +%s) - q0 )) s, behind $(cat "${R}_who" 2>/dev/null || echo "a run that left no name"))"; fi
   ping -n 3 127.0.0.1 > /dev/null
 done
-trap 'rmdir "$R" 2>/dev/null' EXIT
+trap 'rm -f "${R}_who"; rmdir "$R" 2>/dev/null' EXIT
 echo "$n of $(basename "$PWD"), since $(date +%H:%M:%S)" > "${R}_who"
 q1=$(date +%s)
 sec() { awk -v t="$1" 'BEGIN { split(t, a, /[:.]/); print a[1] * 3600 + a[2] * 60 + a[3] }'; }

@@ -16,7 +16,7 @@
 // Music: assets/music/afterglow_*.ogg, one room's at a time (decoded when its room is near, freed after); the club's beat is
 // the record's own place in it. Hooks: VIBE_NO_PARTY=1 (none of this), VIBE_LOG_PARTY=1, VIBE_TEST_PARTY_BOWL=<frame> (throws),
 // VIBE_TEST_PARTY_LOOK=<0..7> (that look of party_show.h alone: sweep red blue flash laser uv strobe smoke; 8: the drop;
-// 9: one after the other, 210 frames each from frame 1400).
+// 9: one after the other, 210 frames each from frame 1400), VIBE_TEST_PARTY_DANCE=<frame> (the player dances from then on).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
@@ -27,6 +27,8 @@
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/beach_party.h"
+#include "engine/party_dj.h"
+#include "engine/party_floor.h"
 #include "engine/party_show.h"
 #include "engine/smoke_volume.h"
 #include "engine/globe.h"
@@ -111,7 +113,7 @@ struct Game {                                            // the player's own
     int lane = -1; party::Score score; party::Rack rack; party::Shot shot; uint32_t standing = 0x3FFu;
     float t = 0.0f, x0 = 0.0f, roll_s = 2.5f, away = 0.0f, meter = 0.0f; bool counted = false; int last = -1; double said = -100.0; std::string say;
 };
-enum class What : uint8_t { Pin, Stripe, Ball, Sweep, HeadBox, Lens, Mirror, Tile, Column, Ring, Strobe, UvTube, UvPaint, Shaker, Glass };
+enum class What : uint8_t { Pin, Stripe, Ball, Sweep, HeadBox, Lens, Mirror, Tile, Column, Ring, Strobe, UvTube, UvPaint, Shaker, Glass, Plate, Knob, Fader, Meter };
 struct Use { What what; int n = 0, m = 0; };
 
 struct Centre {
@@ -125,7 +127,18 @@ struct Centre {
     Music music; bool clips = false; uint32_t crowd = 0; float crowd_v = 0.0f;
     std::array<Flight, hotel_cast::partySize> flight{}; float alarm = -1.0f; Zone scared = Zone::Hall;
     Game game;
+    party::Floor floor; party::dj::Desk desk; int dj = -1; double floor_t = -1e9;      // (the dance floor's people, the DJ's controls: party_floor.h, party_dj.h; when they were last stepped)
+    bool dances = false; int dance_n = 0; float dance_still = 0.0f;      // (the player dances: which move, how long he has been walking off)
 };
+// How hard the floor goes at it: by the record's part and the look (party_show.h)
+party::Energy energy_of(const Centre& P) {
+    using party::Energy; using party::Look; using party::Part;
+    if (P.now.part == Part::Drop) return P.now.drop_bars < 8 ? Energy::Drop : Energy::High;
+    if (P.now.part == Part::Break) return Energy::Low;
+    if (P.now.part == Part::Build) return Energy::High;
+    return P.now.look == Look::Red || P.now.look == Look::Flash || P.now.look == Look::Strobe || P.now.look == Look::Laser ? Energy::High : Energy::Groove;
+}
+glm::mat4 dj_stands(const Centre& P) { const party::Cast& c = P.rig.cast[size_t(P.dj)]; return glm::translate(glm::mat4(1.0f), P.at + c.at) * glm::rotate(glm::mat4(1.0f), -c.yaw, glm::vec3(0.0f, 1.0f, 0.0f)); }
 Centre& S() { static Centre s; return s; }
 bool off() { static const bool o = std::getenv("VIBE_NO_PARTY") != nullptr || std::getenv("VIBE_NO_NPC") != nullptr; return o; }
 bool in_plan(glm::vec3 p) { return p.x > -34.2f && p.x < 30.2f && p.z > -50.2f && p.z < -13.8f; }
@@ -202,6 +215,14 @@ void club_smoke(Centre& P, float dt) {
 }  // namespace
 
 double party_beats() { return S().beats; }
+party::dj::Now party_dj_now() { const Centre& P = S(); return party::dj::now(P.beats, energy_of(P) == party::Energy::Drop, P.desk); }
+bool party_dancing() { return S().dances; }
+PlayerDance party_player_dance() {
+    const Centre& P = S(); if (!P.dances) return {};
+    static constexpr int order[] = { 4, 6, 11, 14, 12, 8, 5, 15, 9, 16, 13, 10, 18, 22 };      // (party_floor.h kMoves: a groove first, the wilder ones as he asks for the next)
+    const int m = order[size_t(P.dance_n) % (sizeof(order) / sizeof(order[0]))];
+    return { party::kMoves[m].clip, party::move_share(m, 7u, P.beats) };
+}
 bool party_indoors() { const Centre& P = S(); return P.there && P.indoors; }
 bool party_crowd() { const Centre& P = S(); return P.there && (P.eye == Zone::Club || (P.eye == Zone::Top && P.indoors)); }
 void party_frighten(glm::vec3 at) {
@@ -219,6 +240,16 @@ void VulkanEngine::party_people_views(std::vector<npc::View>& views, float dt) {
     npc::NavQuery* nav = P.alarm >= 0.0f ? nav_query() : nullptr;
     const glm::vec3 eye = P.eyep - P.at;
     int asked = 0;
+    // THE DANCE FLOOR (engine/party_floor.h): stepped while the eye is in the club; who comes in finds it as it would be by now
+    std::vector<int> dancer(P.rig.cast.size(), -1);
+    const party::Energy energy = energy_of(P);
+    if (P.eye == Zone::Club && !P.floor.body.empty()) {
+        for (size_t k = 0; k < P.floor.body.size(); ++k) dancer[size_t(P.floor.body[k].cast)] = int(k);
+        const glm::vec3 me = player_.position - P.at; const bool here = me.y < -2.0f && me.x > P.floor.lo.x - 7.0f && me.x < P.floor.hi.x + 5.0f;
+        if (P.t - P.floor_t > 1.0) P.floor.place(P.beats, energy);
+        else P.floor.step(P.beats, dt, energy, glm::vec3(me.x, me.z, here ? (P.dances ? 0.85f : 0.62f) : 0.0f), P.dances);
+        P.floor_t = P.t;
+    }
     for (int i = 0; i < int(P.rig.cast.size()) && i < hotel_cast::partySize; ++i) {
         const party::Cast& c = P.rig.cast[size_t(i)];
         npc::View v;
@@ -251,7 +282,14 @@ void VulkanEngine::party_people_views(std::vector<npc::View>& views, float dt) {
         case Role::Arcade: v.style = kArcade; break;
         case Role::Pool: v.style = kPool; v.act_t = std::fmod(anim_time_ + own, 5.967f * 3.0f); if (v.act_t > 5.967f) v.style = kCue; break;      // (a shot, then a look at what it did)
         case Role::Cue: v.style = kCue; break;
-        case Role::Dj: v.style = kDj; break;
+        case Role::Dj: {      // (a young man of the cast: the first look that is one)
+            static int look = -1;
+            for (int k = 0; k < 48 && look < 0; ++k) {
+                const int l = (k < 16 ? 0x20 : k < 32 ? 0x40 : 0x70) | (k & (k < 32 ? 15 : 15)); const PersonLook L = people_look((uint32_t(v.id) << 8 | uint32_t(l)) + 1u, uint8_t((l >> 4) & 7));
+                if (!L.female && (L.mh == 2 || L.mh == 4 || L.mh == 20 || L.mh == 17 || L.mh == 7)) look = l;
+            }
+            if (look >= 0) v.look = uint8_t(look);
+            v.style = kDj; break; }
         case Role::Shake: {      // (a round of its own behind the bar: engine/party_centre.h barman_at)
             const party::Barman b = party::barman_at(party::bar_clock(i, P.t));
             v.pos += glm::vec3(std::cos(c.yaw), 0.0f, std::sin(c.yaw)) * b.along; v.yaw = c.yaw + b.turn; v.act_t = b.t;
@@ -263,8 +301,23 @@ void VulkanEngine::party_people_views(std::vector<npc::View>& views, float dt) {
         case Role::Fresh: v.style = c.a % 3 == 0 ? kWash : uint8_t(1); break;
 
         case Role::Tap: v.style = kTap; break;
-        case Role::Dance: v.style = kDance; break;
-        case Role::Sway: v.style = i % 2 ? kSway : uint8_t(6); if (i % 3 != 1) v.item = uint8_t(npc::Item::Cup); break;
+        case Role::Dance: {
+            v.style = kDance; const int k = dancer[size_t(i)]; if (k < 0) break;
+            const party::Floor::Body& b = P.floor.body[size_t(k)]; const party::Goal& g = b.goal; const uint32_t who_ = uint32_t(i);
+            v.pos.x = P.at.x + b.at.x; v.pos.z = P.at.z + b.at.y; v.yaw = b.yaw + g.spin;
+            const bool off_floor = b.at.x < -1.1f || b.at.x > 9.1f || b.at.y > -28.5f || b.at.y < -38.7f;
+            v.pos.y = P.at.y + (off_floor ? kLowY : c.at.y);
+            if (g.look >= 0) { const glm::vec2 o = P.floor.body[size_t(g.look)].at; v.aim = P.at + glm::vec3(o.x, c.at.y + 1.58f, o.y); }
+            else if (g.look == -3) v.aim = P.eyep + glm::vec3(0.0f, -0.05f, 0.0f);
+            else if (g.look == -1) v.aim = P.at + glm::vec3(P.floor.booth.x, kLowY + 2.1f, P.floor.booth.y);
+            else v.aim = v.pos + glm::vec3(2.0f * std::sin(v.yaw), 1.35f, -2.0f * std::cos(v.yaw));
+            if (b.walks && glm::length(b.v) > 0.18f) { v.pose = npc::Pose::Walk; v.speed = glm::length(b.v); v.style = 0; if (g.doing == party::Doing::Drink) v.item = uint8_t(npc::Item::Cup); break; }
+            if (g.doing == party::Doing::Bar) { v.style = 6; break; }
+            const int m = g.doing == party::Doing::Clap ? party::pick(party::Kind::Clap, 0.0f) : g.doing == party::Doing::Drink ? (party::hash01(who_, 143u) < 0.5f ? 0 : 2) : party::move_of(who_, P.beats, energy);
+            if (g.doing == party::Doing::Drink) v.item = uint8_t(npc::Item::Cup);
+            v.act_t = party::pack_move(m, party::hash01(who_ * 17u + uint32_t(long(P.beats / 32.0) & 0xFFFF), 141u) < 0.5f, party::move_share(m, who_, P.beats));
+            break; }
+        case Role::Sway: v.style = i % 4 == 3 ? kSway : uint8_t(6); if (i % 3 != 1) v.item = uint8_t(npc::Item::Cup); break;      // (in twos, threes and fours round a table: tools/party/party_dj.py)
         case Role::View: v.style = i % 2 ? uint8_t(6) : uint8_t(1); break;
         case Role::Queue: v.style = i % 3 == 0 ? uint8_t(3) : i % 3 == 1 ? uint8_t(6) : uint8_t(1); break;
         case Role::Bouncer: {      // the pair on the door: arms folded, hands clasped, now and then a hand up - and for a guest a nod inside
@@ -335,6 +388,9 @@ void VulkanEngine::party_tick(float dt) {
         const res::Blob b = res::read(pk->uri("afterglow.rig"));
         if (!b.ok) { log::warnf("[party] afterglow.rig missing - the party centre stands empty"); return; }
         P.rig = party::parse(b.text()); P.at = site->at;
+        P.floor = party::Floor::make(P.rig); P.floor.bar_lo = { -5.45f, -39.4f }; P.floor.bar_hi = { -5.15f, -27.8f };      // (along the bar, behind its stools: tools/party/party_club.py)
+        for (const glm::vec2 c : { glm::vec2(-2.6f, -27.0f), glm::vec2(10.6f, -27.0f), glm::vec2(-2.6f, -40.2f), glm::vec2(10.6f, -40.2f) }) P.floor.block.push_back(glm::vec3(c, 0.62f));      // (the four columns with their shelves)
+        for (size_t k = 0; k < P.rig.cast.size(); ++k) if (P.rig.cast[k].role == Role::Dj) P.dj = int(k);
         P.lanes.resize(P.rig.lanes.size()); P.rolls.resize(P.rig.lanes.size()); P.last_t.assign(P.rig.lanes.size(), 0.0f); P.thrown_on.assign(P.rig.lanes.size(), 0);
         for (const auto& c : P.rig.cast) if (c.role == Role::Bowl && c.b == 0 && size_t(c.a) < P.thrown_on.size()) P.thrown_on[size_t(c.a)] = 1;
         if (int(P.rig.cast.size()) > hotel_cast::partySize) log::warnf("[party] %zu people in the rig, room for %d", P.rig.cast.size(), hotel_cast::partySize);
@@ -393,6 +449,15 @@ void VulkanEngine::party_tick(float dt) {
         P.crowd_v += (want - P.crowd_v) * std::min(1.0f, 2.0f * dt);
         if (P.crowd_v > 0.01f && !P.crowd) P.crowd = world_sound_->source_start(ClipID::PartyCrowd, { 12.0f, 9000.0f, 60.0f }, true, 0.0f);
         if (P.crowd) { if (P.crowd_v > 0.008f) world_sound_->source_update(P.crowd, P.eyep + glm::vec3(std::sin(float(P.t) * 0.07f) * 5.0f, 0.4f, std::cos(float(P.t) * 0.07f) * 5.0f), {}, P.crowd_v, 1.0f); else { world_sound_->source_stop(P.crowd); P.crowd = 0; } }
+    }
+    // ---- the DJ's controls follow his hands; the player dances until he walks off
+    if (P.eye == Zone::Club) party::dj::step(P.desk, P.beats, dt, energy_of(P) == party::Energy::Drop);
+    static const int dance_from = [] { const char* v = std::getenv("VIBE_TEST_PARTY_DANCE"); return v ? std::atoi(v) : 0; }();      // VIBE_TEST_PARTY_DANCE=<frame>: the player dances from then on (E on the club's floor)
+    if (dance_from && int(frame_number_) == dance_from) P.dances = true;
+    if (P.dances) {
+        const float go = glm::length(glm::vec2(player_.velocity.x, player_.velocity.z));
+        P.dance_still = go > 0.6f ? P.dance_still + dt : 0.0f;
+        if (P.dance_still > 0.12f || P.eye != Zone::Club || P.alarm >= 0.0f || state_ != State::Playing) P.dances = false;
     }
     // ---- the lanes
     const glm::vec3 mid = P.at + glm::vec3(-21.6f, 1.0f, -36.0f);
@@ -503,22 +568,27 @@ void VulkanEngine::party_tick(float dt) {
             m.tex_albedo = m.tex_normal = mat.tex; m.tint = mat.tint; m.fallback = mat.tex >= 0 ? mat.tint * 0.5f : mat.tint; m.relief = 0.0f; m.clean = true;
             const int digits = n.empty() ? -1 : int(n.find_first_of("0123456789")); const int num = digits > 0 ? std::atoi(n.c_str() + digits) : 0;
             const bool tile = n.rfind("tile", 0) == 0, eq = n.rfind("eq", 0) == 0, ring = n.rfind("ring", 0) == 0;
-            const bool strobe = n.rfind("strobe", 0) == 0, tube = n == "uvt", glow = n == "uva" || n == "uvb" || n == "uvc";
+            const bool strobe = n.rfind("strobe", 0) == 0, tube = n == "uvt", glow = n == "uva" || n == "uvb" || n == "uvc", meter = n.rfind("dj_vu", 0) == 0, dj = !meter && n.rfind("dj_", 0) == 0;
             const auto paint = [&](int tex, glm::vec3 c) { m.tex_albedo = m.tex_normal = tex; m.tint = m.fallback = c; };
             if (n == "pin") paint(-6, { 0.90f, 0.88f, 0.83f }); else if (n == "pin_r") paint(-6, { 0.62f, 0.02f, 0.03f });
             else if (n == "headbox" || n == "core" || n == "sweep") paint(-1, { 0.03f, 0.03f, 0.034f }); else if (n == "mirror") paint(-4, { 0.92f, 0.93f, 0.95f });
+            else if (dj) paint(n == "dj_plate" ? -2 : -1, n == "dj_plate" ? glm::vec3(0.10f, 0.10f, 0.11f) : n == "dj_knob" || n == "dj_fader" ? glm::vec3(0.035f) : glm::vec3(0.80f));
             else if (n == "shaker") paint(-4, { 0.76f, 0.77f, 0.79f }); else if (n == "glass_beer") paint(-6, { 0.62f, 0.27f, 0.03f }); else if (n == "glass_foam") paint(-1, { 0.90f, 0.86f, 0.76f });
             else if (glow) { paint(-1, n == "uva" ? glm::vec3(0.62f, 0.12f, 0.05f) : n == "uvb" ? glm::vec3(0.12f, 0.50f, 0.08f) : glm::vec3(0.55f, 0.12f, 0.42f)); m.full_emissive = m.lit_by_day = true; }
             else if (tile) { paint(-1, glm::vec3(0.24f)); m.full_emissive = m.lit_by_day = true; }      // (frosted glass: the lamps' light and the dancers' shadows lie on it)
-            else if (n == "head_lens" || n == "sweep_l" || eq || ring || strobe || tube) { paint(-1, glm::vec3(0.05f)); m.full_emissive = m.lit_by_day = true; }
+            else if (n == "head_lens" || n == "sweep_l" || eq || ring || strobe || tube || meter) { paint(-1, glm::vec3(0.05f)); m.full_emissive = m.lit_by_day = true; }
             m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-            for (auto& v : m.verts) { v.u /= mat.tile; v.v /= mat.tile; if (tile || eq || ring || strobe || tube || glow) v.p += P.at; m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
+            for (auto& v : m.verts) { v.u /= mat.tile; v.v /= mat.tile; if (tile || eq || ring || strobe || tube || glow || meter) v.p += P.at; m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
             protos->push_back(make_mesh_part(m)); const CastleMeshGpu& G0 = protos->back(); const int L = int(P.lanes.size());
             if (n == "pin" || n == "pin_r") { for (int k = 0; k < L; ++k) for (int i = 0; i < 10; ++i) add(G0, { n == "pin" ? What::Pin : What::Stripe, k, i }); }
             else if (n.rfind("ball_", 0) == 0 || n == "hole") { const int col = n == "hole" ? -1 : n[5] - 'a'; for (int k = 0; k < L; ++k) if (col < 0 || k % 4 == col) add(G0, { What::Ball, k, 0 }); }
             else if (n == "sweep" || n == "sweep_l") { for (int k = 0; k < L; ++k) add(G0, { What::Sweep, k, n == "sweep_l" }); }
             else if (n == "headbox" || n == "head_lens") { for (int k = 0; k < nh; ++k) add(G0, { n == "headbox" ? What::HeadBox : What::Lens, k, 0 }); }
             else if (n == "shaker" || n == "glass_beer" || n == "glass_foam") { for (int k = 0; k < int(P.rig.cast.size()); ++k) if (P.rig.cast[size_t(k)].role == Role::Shake) add(G0, { n == "shaker" ? What::Shaker : What::Glass, k, 0 }); }
+            else if (meter) add(G0, { What::Meter, num, 0 });
+            else if (n == "dj_plate" || n == "dj_mark") { for (int k = 0; k < party::dj::kDecks; ++k) add(G0, { What::Plate, k, n == "dj_mark" }); }
+            else if (n == "dj_knob") { for (int k = 0; k < party::dj::kKnobs; ++k) add(G0, { What::Knob, k, 0 }); }
+            else if (n == "dj_fader") { for (int k = 0; k < party::dj::kFaders; ++k) add(G0, { What::Fader, k, 0 }); }
             else if (n == "mirror" || n == "core") add(G0, { What::Mirror, 0, 0 });
             else if (tile) add(G0, { What::Tile, num, 0 }); else if (eq) add(G0, { What::Column, num, 0 }); else if (ring) add(G0, { What::Ring, num, 0 }); else if (strobe) add(G0, { What::Strobe, num, 0 }); else if (tube) add(G0, { What::UvTube, 0, 0 }); else if (glow) add(G0, { What::UvPaint, n[2] - 'a', 0 });
         }
@@ -589,6 +659,12 @@ void VulkanEngine::party_tick(float dt) {
             p.xf = glm::translate(glm::mat4(1.0f), at) * glm::rotate(glm::mat4(1.0f), -yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * h.M;
             if (style == partyplay::kTap) { const float full = 0.12f + 0.88f * party::ease(1.2f, 5.6f, b.t); p.xf = p.xf * glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, full, 1.0f)); }
             r = 0.2f; break; }
+        case What::Plate: show = below && P.dj >= 0; if (!show) break; p.xf = dj_stands(P) * glm::translate(glm::mat4(1.0f), party::dj::deck_at(u.n)) * glm::rotate(glm::mat4(1.0f), P.desk.turn[u.n], glm::vec3(0.0f, 1.0f, 0.0f)); r = 0.15f; if (u.m) { glow = party::colour(u.n + 1) * 1.6f; lit = true; } break;
+        case What::Knob: show = below && P.dj >= 0; if (!show) break; p.xf = dj_stands(P) * glm::translate(glm::mat4(1.0f), party::dj::knob_at(u.n)) * glm::rotate(glm::mat4(1.0f), party::dj::knob_turn(P.desk.knob[u.n]), glm::vec3(0.0f, 1.0f, 0.0f)); r = 0.04f; break;
+        case What::Fader: show = below && P.dj >= 0; if (!show) break; p.xf = dj_stands(P) * glm::translate(glm::mat4(1.0f), party::dj::fader_at(u.n, P.desk.fader[u.n])) * glm::rotate(glm::mat4(1.0f), u.n == 4 ? 1.5707963f : 0.0f, glm::vec3(0.0f, 1.0f, 0.0f)); r = 0.04f; break;
+        case What::Meter: {      // ten lamps a channel: how loud it is, as far as its fader is up
+            show = below; placed = false; const int ch = u.n / 10, k = u.n % 10; const float loud = P.show * P.desk.fader[ch] * (0.45f + 0.55f * beachparty::pulse(phase, 0.30f)) * (0.85f + 0.15f * party::hash01(uint32_t(P.t * 18.0) * 4u + uint32_t(ch), 142u));
+            glow = (k > 8 ? glm::vec3(1.0f, 0.05f, 0.03f) : k > 6 ? glm::vec3(1.0f, 0.55f, 0.04f) : glm::vec3(0.10f, 1.0f, 0.22f)) * (float(k) < 10.0f * loud ? 2.6f : 0.03f); lit = true; break; }
         case What::Mirror: show = below; p.xf = glm::rotate(glm::translate(glm::mat4(1.0f), bc), P.turn, glm::vec3(0.0f, 1.0f, 0.0f)); r = 0.6f; break;
         case What::Tile: {      // the floor: on the beat four tiles in ten flash up in the look's colour; as each goes out it is frosted glass again, and the lamps' light and the dancers' shadows lie on it
             show = below; placed = false; const long b = long(P.beats); const float h = party::hash01(uint32_t(b & 0xFFFF) * 8u + uint32_t(u.n), 91u), k = h < 0.42f ? beachparty::pulse(phase, 0.16f) * P.show * P.now.floor : 0.0f;
@@ -753,9 +829,11 @@ int lane_near(const Centre& P, glm::vec3 p) {      // a lane nobody bowls on, fr
 }
 }  // namespace
 
+static bool on_dance_floor(const Centre& P, glm::vec3 p) { const glm::vec3 d = p - P.at; return P.club > 0.5f && P.alarm < 0.0f && d.y < -2.0f && d.x > -1.6f && d.x < 9.6f && d.z < -28.0f && d.z > -39.2f; }
 bool VulkanEngine::party_use() {
     Centre& P = S(); Game& G = P.game;
     if (!P.there || (jeep_ && jeep_->driving)) return false;
+    if (on_dance_floor(P, player_.position)) { if (P.dances) ++P.dance_n; P.dances = true; P.dance_still = 0.0f; return true; }      // (dance; again: the next move)
     const int near_lane = lane_near(P, player_.position);
     if (G.at == Game::At::None || G.at == Game::At::Over) {
         if (near_lane < 0) return false;
@@ -777,6 +855,7 @@ void VulkanEngine::party_hud() {
     if (state_ != State::Playing || !P.there || (jeep_ && jeep_->driving)) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList(); const ImVec2 D = ImGui::GetIO().DisplaySize; const float s = hud::scale(D.y);
     ImFont* fs = font_hud_ ? font_hud_ : ImGui::GetFont(); const std::string key = bind_label(Action::Use);
+    if (on_dance_floor(P, player_.position)) { hud::key_prompt(dl, fs, s, D.x * 0.5f, D.y * (P.dances ? 0.90f : 0.62f), key.c_str(), P.dances ? "NEXT MOVE" : "DANCE"); return; }
     if (G.at == Game::At::None) { if (lane_near(P, player_.position) >= 0) hud::key_prompt(dl, fs, s, D.x * 0.5f, D.y * 0.62f, key.c_str(), "BOWL"); return; }
     // the sheet: ten frames, their balls, the running total
     const float w = 74.0f * s, h = 74.0f * s, x0 = D.x * 0.5f - 5.0f * w, y0 = 26.0f * s; const auto now = G.score.now();

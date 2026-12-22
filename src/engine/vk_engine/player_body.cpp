@@ -16,6 +16,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/rel_view.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ground_close.h"
 #include "anim/character_animator.h"
@@ -972,6 +973,13 @@ void VulkanEngine::update_player_body(float dt) {
         const glm::vec3 hips_rest = shj >= 0 ? srt.skeleton().rest_pos[size_t(shj)] : glm::vec3(0.0f, 0.95f, 0.0f);
         seat_r = seat_body::apply(pseat, srt, hips_rest, seat_loop, dt, mbricks_player::drives_seat(pseat, player_build_ >= kBuildMh), body_model_, in);
         if (seat_r.posed) { in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.teleported = false; }
+    }
+    // DANCING in the club (places/party_centre.cpp: E on the floor): a dance of the floor's, on the record's beat, empty hands
+    if (const PlayerDance pd = party_player_dance(); pd.clip && !entering && !body_seated_ && !lying && !pseat.active) {
+        if (const anim::ClipId id = anim_set_.runtime->find_clip(pd.clip); id >= 0) {
+            in.action_clip = id; in.action_time = pd.share * anim_set_.runtime->clip(id).duration; in.action_mirror = false; in.action_in_place = true;
+            in.velocity = in.desired_velocity = glm::vec3(0.0f); in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.has_look_at = false;
+        }
     }
     {
         // THE LIMB GUARD (people/limb_guard.cpp) on the body seen from outside - third person, at a wheel or beside the

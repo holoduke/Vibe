@@ -199,6 +199,11 @@ int npc_emotion(const npc::View& v, uint32_t id, double now, bool player_close) 
         if (v.style == npc::beachlife::kRing) return pick({ kEContent, kEHappy, kELaughing, kEAmused, kENeutral, kEHappy, kESurprised });
         return pick({ kEContent, kEFocused, kEHappy, kEAmused });
     }
+    if (partyplay::at_it(v)) {      // (the party centre: a good evening - and the DJ at his desk)
+        if (v.style == partyplay::kDance) return pick({ kEHappy, kELaughing, kEHappy, kEAmused, kEContent, kELaughing, kEProud, kEHappy });
+        if (v.style == partyplay::kDj) return pick({ kEContent, kEFocused, kEHappy, kEAmused });
+        if (v.style == partyplay::kSway || v.style == partyplay::kCheer || v.style == partyplay::kThrowGood) return pick({ kEHappy, kELaughing, kEContent });
+    }
     if (v.pose == npc::Pose::Run) return pick({ kEFocused, kETired, kEFocused, kEPain });
     if (v.pose == npc::Pose::Drive) return pick({ kENeutral, kEFocused, kEBored, kEContent });
     if (v.pose == npc::Pose::Sit && (v.style == 1 || v.style == 2 || v.style == 3)) return pick({ kEContent, kEHappy, kELaughing, kEAmused, kENeutral, kESurprised, kEPensive, kEHappy });
@@ -437,6 +442,7 @@ constexpr Piece kRoller[] = { { 1, { 0.0f, 0.05f, 0.0f }, { 0.014f, 0.11f, 0.014
                               { 0, { 0.0f, 0.36f, 0.0f }, { 0.110f, 0.026f, 0.026f }, { 0.62f, 0.10f, 0.055f }, 0.0f } };
 
 }  // namespace carry
+static uint32_t g_dj_id = 0;      // (the shown body that is the DJ: npc_pose finds him, draw_npc_bodies puts his headphones on)
 static carry::Shown g_carry_shown[kNpcBodies];      // (per shown body: npc_pose fills it, draw_npc_bodies draws it)
 // AN OFFICER'S HOLSTER (2026-12-13; the owner: "their pistol is floating"): per shown body 0 none, 1 the holster with the
 // pistol in it, 2 the holster empty (the pistol is in his hands). On the right hip, carried by the pelvis' own joint -
@@ -3586,6 +3592,13 @@ void VulkanEngine::npc_pose(float dt) {
             in.gesture = anim::Gesture::None;
             const bool dances = v.style == partyplay::kDance || v.style == partyplay::kSway || v.style == partyplay::kDj;
             if (!dances) { in.has_look_at = true; in.look_at = local(v.style <= partyplay::kCheer ? v.aim - glm::vec3(0.0f, 1.0f, 14.0f) : v.aim); in.look_weight = 3.0f; in.look_id = 41000u + v.style; }
+            if (v.style == partyplay::kDance) { in.has_look_at = true; in.look_at = local(v.aim); in.look_weight = 2.6f; in.look_id = 42000u + uint32_t(party_beats() / 8.0 + 0.37 * double(v.id)) % 512u; }      // (whom he dances with)
+            if (v.style == partyplay::kDj) {      // (both hands on the desk's controls: engine/party_dj.h)
+                const party::dj::Now d = party_dj_now(); g_dj_id = a.id;
+                in.has_look_at = true; in.look_at = d.look; in.look_weight = 4.0f; in.look_id = 43000u + uint32_t(d.job[0] * 8 + d.job[1]);
+                in.hold_hands = 3; in.hold_halflife = 0.05f;
+                for (int h = 0; h < 2; ++h) { in.hold_curl[h] = d.hand[h].curl; in.hold_grip[h] = d.hand[h].grip; in.hold_fingers[h] = d.hand[h].fingers; in.hold_palm[h] = d.hand[h].palm; }
+            }
             auto& prop = g_carry_shown[size_t(body_of[k])];
             if (v.style <= partyplay::kThrowBad) {      // (the ball: held, swung, let go - the ball itself is places/party_centre.cpp's, from the same numbers)
                 const partyplay::Hand h = partyplay::bowler(v.act_t);
@@ -4619,6 +4632,35 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
         const V mid=(grip+neck)*.5f-V(0,.07f,0);
         segment(grip,mid,.007f,collar); segment(mid,neck,.007f,collar);
     }
+    // THE DJ'S HEADPHONES (people/party_play.h kDj): on the Head joint's pose rows - a cup on each ear and the band over the crown.
+    vibe::fn_part([&] {
+        static const int kHead = body_bone("Head"), kEyeL = body_bone("LeftEye"), kEyeR = body_bone("RightEye");
+        for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies) && kHead >= 0 && kEyeL >= 0 && kEyeR >= 0 && g_dj_id; ++b) {
+            const MpAvatar& a = npc_bodies_[b];
+            if (!a.id || a.id != g_dj_id || !a.drawn || a.corpse || a.lod > 1 || a.pose_rows.size() < body_bones_.size() * 3 || !people_ || !people_->ok) continue;
+            const PersonLook L = people_look(a.person, a.dress);
+            const glm::mat4 M = a.model * glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width));
+            const bool built = a.build > 0 && a.build < kPeopleBuilds && people_->build_joints[a.build].size() > size_t(std::max(kHead, std::max(kEyeL, kEyeR)));
+            const auto rest = [&](int j) { return built ? people_->build_joints[a.build][size_t(j)] : body_bones_[size_t(j)].head; };
+            const glm::vec4* r = &a.pose_rows[size_t(kHead) * 3];
+            const glm::mat4 H = M * glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)));
+            const glm::vec3 eyes = 0.5f * (rest(kEyeL) + rest(kEyeR)), mid = eyes + glm::vec3(0.0f, -0.012f, 0.092f);      // (between the ears: behind and a little under the eyes; -z is ahead)
+            const glm::vec3 black(0.018f), metal(0.42f, 0.43f, 0.45f); constexpr float R = 0.098f, top = 0.128f;
+            std::array<carry::Piece, 40> pc{}; int n = 0;
+            for (float s : { -1.0f, 1.0f }) {
+                const auto lying = [&](float off, float rad, float thick, glm::vec3 col) {      // (a disc on the ear: the cylinder's axis turned to x)
+                    const carry::Piece p{ 1, glm::vec3(0.0f), glm::vec3(rad, thick, rad), col, 0 };
+                    draw_parts({ &p, 1 }, H * glm::translate(glm::mat4(1.0f), mid + glm::vec3(s * off, 0.0f, 0.0f)) * glm::rotate(glm::mat4(1.0f), 1.5707963f, glm::vec3(0.0f, 0.0f, 1.0f)));
+                };
+                lying(0.081f, 0.040f, 0.010f, black); lying(0.094f, 0.036f, 0.008f, black); lying(0.103f, 0.028f, 0.003f, metal);
+            }
+            for (int i = 0; i <= 22; ++i) {      // (the band, in short pieces round the crown)
+                const float t = 3.14159265f * (0.02f + 0.96f * float(i) / 22.0f);
+                pc[size_t(n++)] = carry::Piece{ 0, mid + glm::vec3(R * std::cos(t), 0.020f + top * std::sin(t), 0.004f), glm::vec3(0.019f, 0.012f, 0.026f), black, 0 };
+            }
+            draw_parts({ pc.data(), n }, H);
+        }
+    });
     // THE HOLSTERS (g_holster): a black holster on the right hip of every officer, the pistol's grip and slide standing out
     // of it while it is not in his hands. Carried by the pelvis (the Hips joint's pose rows), so it sits on the belt whatever
     // the legs do; three or five boxes, the near levels of detail only.

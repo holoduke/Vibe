@@ -3,6 +3,7 @@
 // views): the clip of assets/character/party_motion.qanim somebody plays and where in it, and what the hands hold - a bowling
 // ball on its swing, a cue. Everything follows View::act_t and the club's beat; nothing is remembered here.
 #include "engine/party_centre.h"
+#include "engine/party_floor.h"
 #include "npc/npc.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -33,7 +34,7 @@ inline Clip clip(const npc::View& v, double beats) {
     case kTap: return { "kimodo_party_bar_tap", -1.0f, -1.0f, 0 };
     case kServe: return { "kimodo_party_bar_tap", -1.0f, -1.0f, 0 };
     case kShelf: case kWash: return { "kimodo_party_arcade_play", -1.0f, -1.0f, 0 };
-    case kDance: { const auto d = party::dance(v.id, beats); return { party::kDances[d.clip].clip, -1.0f, d.share }; }
+    case kDance: return { party::kMoves[party::packed_move(v.act_t)].clip, -1.0f, party::packed_share(v.act_t), party::packed_mirror(v.act_t) };      // (engine/party_floor.h pack_move)
     case kSway: return { "kimodo_party_club_sway", -1.0f, float(beats / 8.0 + double(party::hash01(v.id, 71u)) - std::floor(beats / 8.0 + double(party::hash01(v.id, 71u)))) };
     case kDj: return { long(beats / 64.0) % 2 ? "kimodo_party_dj_mix_b" : "kimodo_party_dj_mix_a", -1.0f, -1.0f, 0 };
     case kFold: return { "kimodo_party_door_fold" };

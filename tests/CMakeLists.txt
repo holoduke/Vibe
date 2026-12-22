@@ -142,6 +142,7 @@ add_executable(vibe_tests
     test_stone_carpet.cpp
     test_river_bank.cpp
     test_river_sound.cpp
+    test_party_floor.cpp
     test_jobs.cpp
     test_veg_rt_slots.cpp
     test_plant_lists.cpp

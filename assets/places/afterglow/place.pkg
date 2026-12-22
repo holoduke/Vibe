@@ -195,6 +195,7 @@ material shoe_g      50 0.10 0.32 0.20 tile 0.3
 material sole        -1 0.42 0.26 0.14
 material cream       -1 0.80 0.72 0.55
 material mesh_k      -5 0.05 0.05 0.055
+material rug_k       29 0.060 0.052 0.070 tile 0.5
 # the bar and the table
 material onyx        70 1.40 1.20 1.0 tile 2.6 glow 0.42 0.20 0.06 day
 material btl_g       -1 0.02 0.12 0.04 own 0.006 0.03 0.010

@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import numpy as np
 bpy.ops.wm.read_factory_settings(use_empty=True)
-HERE = os.path.dirname(os.path.abspath(__file__)); PARTS = ('party_kit.py', 'party_props.py', 'party_shell.py', 'party_rooms.py', 'party_bowling.py', 'party_show.py', 'party_club.py', 'party_top.py')
+HERE = os.path.dirname(os.path.abspath(__file__)); PARTS = ('party_kit.py', 'party_props.py', 'party_shell.py', 'party_rooms.py', 'party_bowling.py', 'party_show.py', 'party_dj.py', 'party_club.py', 'party_top.py')
 exec(compile(open(os.path.join(HERE, PARTS[0]), encoding='utf-8').read(), PARTS[0], 'exec'))
 NAMES, CAST = [], []
 _solid, _who = Fr.solid, Fr.who

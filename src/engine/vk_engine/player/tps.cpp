@@ -34,6 +34,7 @@
 #include "engine/fp_body.h"
 #include "engine/vk_engine/hud_mode.h"
 #include "engine/vk_engine/state/tps.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/physics_world.h"
@@ -72,7 +73,7 @@ void VulkanEngine::tps_destroy() { delete tps_; tps_ = nullptr; }
 bool VulkanEngine::tps_active() const {
     // (a talk - people/talk.cpp - shows the body too: its film camera stands round the two, over the player's shoulder)
     if (talk_active() && body_animator_ && !body_bones_.empty()) return true;
-    return (game_.third_person || (tps_ && tps_->chute.active)) && body_animator_ && !body_bones_.empty() && !fly_mode_ && !pilot_flying() &&
+    return (game_.third_person || party_dancing() || (tps_ && tps_->chute.active)) && body_animator_ && !body_bones_.empty() && !fly_mode_ && !pilot_flying() &&
            hud_mode() == HudMode::OnFoot;
 }
 
