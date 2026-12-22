@@ -113,20 +113,6 @@ glm::mat4 lying_at_foot(const roadside::Item& it) {
     return frame_of(it) * L;
 }
 
-// a segment (from a, along d, 0..1) against a box (half h about c) in that box's frame: the entry fraction, or 2
-float seg_box(glm::vec3 a, glm::vec3 d, glm::vec3 c, glm::vec3 h) {
-    float t0 = 0.0f, t1 = 1.0f;
-    for (int ax = 0; ax < 3; ++ax) {
-        const float lo = c[ax] - h[ax], hi = c[ax] + h[ax];
-        if (std::abs(d[ax]) < 1e-7f) { if (a[ax] < lo || a[ax] > hi) return 2.0f; continue; }
-        float u0 = (lo - a[ax]) / d[ax], u1 = (hi - a[ax]) / d[ax];
-        if (u0 > u1) std::swap(u0, u1);
-        t0 = std::max(t0, u0); t1 = std::min(t1, u1);
-        if (t0 > t1) return 2.0f;
-    }
-    return t0;
-}
-
 // The holes a piece took, as geometry in its own frame: a dark hole and a ring of bare, pushed-in metal round it on
 // the face it went in by, a torn ring on the other.
 void hole_meshes(const roadside::Item& it, const prop_break::State* st, std::vector<game::LevelMesh>& out) {
@@ -423,9 +409,9 @@ void track_cell_meshes(int c, std::vector<game::LevelMesh>& out) {
         }
     }
 }
-void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) {
+void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out, bool shelters) {
     if (!globe::current().home) return;
-    stops::nearby(at,reach,[&](const Item& it) {
+    if (shelters) stops::nearby(at,reach,[&](const Item& it) {
         if (!prop_break::session().solid_for_cars(it.id)) return;
         out.push_back({it.o+it.plate_c,it.plate_h,std::atan2(it.az.x,it.az.z)});
     });
@@ -463,7 +449,7 @@ void VulkanEngine::RoadBreakState::piece_mesh(Piece& P, std::vector<game::LevelM
     const prop_break::State* st = prop_break::session().find(P.id);
     std::vector<PhysicsWorld::StaticBox> boxes;
     roadside::piece(P.id, !P.fallen, lms, boxes);
-    hole_meshes(P.it, st, lms);
+    if (prop_break::source_of(P.id)!=prop_break::Source::Shelter) hole_meshes(P.it, st, lms);
     const auto& damage=P.remains.damage;
     if (damage.cut>0) {
         boxes={prop_break::timber_box(P.it.plate_c,P.it.plate_h,damage.cut,false)};
@@ -604,6 +590,10 @@ void VulkanEngine::RoadBreakState::fall(VulkanEngine& E, uint32_t id, glm::vec3 
     if (!prop_break::session().fall(id)) return;
     walk_box_off(E.world_.aabbs, id, phys);
     if (roadside::is_track(id)) for (JeepState* c : E.jeep_all_) if (c) c->obst_sig = ~size_t(0);      // (the cars' obstacles gathered again: that box is gone)
+    if (P && why==1 && P->it.kind==Kind::StopPost) {
+        if (tell) stop_damage::tip_post(stop_damage::part(id),P->it.ax,P->it.az,v,spin);
+        P->xf=roadside::stops::released_post(P->xf,spin);
+    }
     if (P && P->it.kind==Kind::Pickets) {
         P->xf[3].y+=.10f; // lift the buried end of a freed post
         if (glm::distance(P->it.o,impact)<3.f) {
@@ -776,7 +766,8 @@ void VulkanEngine::RoadBreakState::launch(VulkanEngine& E, Piece& Pc, glm::vec3 
         roadside::piece(P->id, false, lms, boxes);
         if (boxes.empty()) return;
         frame_fold(P->it,P->remains.damage).boxes(boxes);
-        P->body=phys->add_debris_compound(boxes.data(),boxes.size(),pos,q,mass,v,spin);
+        P->body=phys->add_debris_compound(boxes.data(),boxes.size(),pos,q,mass,v,spin,
+                                          prop_break::source_of(P->id)==Source::Shelter);
     }
     // the ground where the physics has none (beyond the home tile): a patch as drawn, 31 m across, where it will go
     if ((P->body || P->right_body) && !P->ground && (std::abs(pos.x) > 1000.0f || std::abs(pos.z) > 1000.0f)) {
@@ -1669,9 +1660,42 @@ static impact_sparks::Mat struck_material(Kind k, int part) {
     return impact_sparks::Mat::Metal;
 }
 
+// Clip the step before testing scenery and people beyond the shelter.
+// The impact itself waits until the nearer tests have had their turn.
+void VulkanEngine::shelter_trace(glm::vec3 from, glm::vec3 step, roadside::stops::Hit& hit) const {
+    if (off() || !globe::current().home || roadside::stops::items.empty()) return;
+    const auto mid=from+step*.5f;
+    const float reach=glm::length(step)*.5f+4.f;
+    roadside::stops::nearby(mid,reach,[&](const roadside::Item& it) {
+        if (roadside::stops::standing(it.id))
+            roadside::stops::consider(hit,it.id,frame_of(it),from,step);
+    });
+    if (rbreak_) for (const auto& p:rbreak_->pieces) {
+        if (prop_break::source_of(p.id)==Source::Shelter && glm::distance(mid,glm::vec3(p.xf[3]))<reach+2.f)
+            roadside::stops::consider(hit,p.id,p.xf,from,step);
+    }
+}
+
+// A decal stays in the assembly frame across the handoff to a moving
+// physics body. Don't leave marks hanging in mid-air while it's streamed out.
+bool VulkanEngine::shelter_pose(uint32_t id, glm::mat4& world) const {
+    if (!globe::current().home) return false;
+    if (roadside::stops::standing(id)) {
+        const auto* it=roadside::stops::find(id);
+        if (!it) return false;
+        world=frame_of(*it);
+        return true;
+    }
+    if (rbreak_) for (const auto& p:rbreak_->pieces) if (p.id==id) {
+        world=p.xf;
+        return true;
+    }
+    return false;
+}
+
 // A bolt's way since the last physics step (from a, along seg): the nearest breakable thing it meets before
 // t_best (0..1 of seg) - a post, a plate, a lamp's head, a loose piece. What it does to it; t_best is moved there.
-bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_t* mat) {
+bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_t* mat, float scale, const roadside::stops::Hit& shelter_hit) {
     if (off() || !globe::current().home) return false;
     if (!rbreak_) rbreak_ = new RoadBreakState();
     RoadBreakState& R = *rbreak_;
@@ -1683,11 +1707,19 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
     //  them between two steps: what is within 30 cm behind that is still this one's)
     float tb = std::min(t_best + 0.3f / len, 2.0f); uint32_t hid = 0; int part = -1; glm::vec3 lp(0.0f), ld(0.0f); roadside::Item hit_it;
     bool hit_right=false;
+    if (const auto* it=roadside::stops::find(shelter_hit.id); it && t_best>1.f) {
+        // The clipped segment now ends exactly on this face.
+        tb=1.f; hid=shelter_hit.id;
+        hit_it=*it;
+        lp=shelter_hit.point;
+        ld=shelter_hit.incoming;
+    }
     auto test = [&](const roadside::Item& it, const glm::mat4& xf, bool piece_boxes, const std::vector<PhysicsWorld::StaticBox>* boxes, float right_cut=0.f) {
+        if (prop_break::source_of(it.id)==Source::Shelter) return;
         const glm::mat4 inv = glm::inverse(xf);
         const glm::vec3 la(inv * glm::vec4(a, 1.0f)), lsg(inv * glm::vec4(seg, 0.0f));
         auto one = [&](glm::vec3 c, glm::vec3 h, int what) {
-            const float t = seg_box(la, lsg, c, h);
+            const float t = roadside::seg_box(la, lsg, c, h);
             if (t < tb) { tb = t; hid = it.id; part = what; lp = la + lsg * t; ld = lsg / len; hit_it = it; hit_right=right_cut>0; }
         };
         if (right_cut>0) {
@@ -1719,9 +1751,25 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
     t_best = tb;
     ++R.n_shot;
     const Kind k = hit_it.kind;
-    if (mat) *mat = uint8_t(struck_material(k, part));      // (its sparks: steel throws them, plastic and straw do not)
+    const bool shelter=prop_break::source_of(hid)==prop_break::Source::Shelter;
+    if (mat) *mat=uint8_t(shelter ? shelter_hit.material : struck_material(k,part));
     prop_break::State& st = prop_break::session().at(hid);
-    const prop_break::ShotOut o = prop_break::shot(st, k, part == 0, part == 2);
+    const auto o=shelter ? stop_damage::strike(prop_break::session(),hid,lp,shelter_hit.normal,shelter_hit.lamp,scale)
+                         : prop_break::shot(st,k,part==0,part==2);
+    if (shelter) {
+        if (k!=Kind::StopGlass) {
+            Decal d;
+            d.shelter=hid;
+            d.mark=bullet_mark::make(lp,shelter_hit.normal,ld,bullet_mark::Surface(shelter_hit.material),
+                                     scale,frand(spawn_rng_state_));
+            // Don't project through a thin board onto the pane behind it.
+            d.mark.y=shelter_hit.normal*.018f;
+            add_impact_decal(d);
+        }
+        if (log_on()) log::infof("[break] shelter %u %s hit at (%.3f %.3f %.3f), material %u",
+            stop_damage::index(hid),stop_damage::mounts[stop_damage::part(hid)].name,
+            lp.x,lp.y,lp.z,unsigned(shelter_hit.material));
+    }
     RoadBreakState::Piece* P = nullptr;
     for (auto& q : R.pieces) if (q.id == hid) P = &q;
     const glm::vec3 wdir = glm::normalize(seg);
@@ -1748,7 +1796,7 @@ bool VulkanEngine::rbreak_bolt(glm::vec3 a, glm::vec3 seg, float& t_best, uint8_
     if (st.phase == Phase::Fallen) {
         if (P && physics_) {
             const auto body=hit_right ? P->right_body:P->body;
-            if (body) physics_->apply_impulse(body,wdir*prop_break::kBullet);
+            if (body) physics_->apply_impulse(body,wdir*prop_break::kBullet*(shelter ? scale*scale : 1.f));
         }
         return true;
     }

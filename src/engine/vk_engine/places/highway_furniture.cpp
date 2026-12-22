@@ -1512,7 +1512,7 @@ void VulkanEngine::hw_chunk_remake(int want) {
 
 // The guard rail within `reach` of a place, as boxes for the physics (home's chart): one per
 // 4 m of rail, turned along the road.
-void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) const {
+void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out, bool shelters) const {
     if (!globe::current().home) return;
     if (glm::distance(at,glm::vec3(volcano::x,920.f,volcano::z))<3900.f+reach) {
         for (const auto& run : pass_runs()) if (run.distance(at)<reach+2.f) {
@@ -1545,7 +1545,7 @@ void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsW
         out.push_back({ b + glm::vec3(0.0f, 0.5f * kLampHigh, 0.0f), glm::vec3(roadside::kCarLampHalf, 0.5f * kLampHigh, roadside::kCarLampHalf), 0.0f });
     }
     for (size_t i=signsStart;i<out.size();++i) out[i].material=ObstacleMaterial::Steel;
-    roadside::track_boxes(at, reach, out);           // (the race track's corner boards and bales that stand: roadside_break.cpp)
+    roadside::track_boxes(at,reach,out,shelters);
     for (size_t i = 0; i + 1 < g_st.size(); ++i) {
         const St& s = g_st[i];
         if (std::abs(s.p.x - at.x) > reach || std::abs(s.p.z - at.z) > reach) continue;

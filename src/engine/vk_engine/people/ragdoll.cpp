@@ -8,6 +8,7 @@
 // capsules' positions are read back into the skeleton and the mesh is skinned from them.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/stop_parts.h"
+#include "engine/vk_engine/state/roadside_break.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -804,6 +805,9 @@ void VulkanEngine::corpse_obstacles(float dt) {
             cars.erase(std::remove_if(cars.begin(), cars.end(), [&](const PhysicsWorld::CorpseCar& k) {
                 return !(k.key & 0x40000000u) && std::find(inside.begin(), inside.end(), k.key) != inside.end(); }), cars.end());
     }
+    if (rbreak_) for (const auto& p:rbreak_->pieces)
+        if (p.body && prop_break::source_of(p.id)==prop_break::Source::Shelter)
+            roadside::stops::landing(stop_damage::index(p.id),cars);
     const size_t had = physics_->corpse_cars_count();
     physics_->corpse_cars_set(cars.data(), cars.size(), dt);
     if (lg && had != physics_->corpse_cars_count()) log::infof("[ragdoll] %zu car(s) are something a fallen body lies on", physics_->corpse_cars_count());

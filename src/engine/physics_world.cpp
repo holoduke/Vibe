@@ -259,7 +259,8 @@ constexpr uint64_t kLooseStaticBox = 0x5374426F78ull;     // ("StBox")
 struct PhysicsWorld::Impl {
     JPH::PhysicsSystem system;
     uint32_t loose_piece(const JPH::Shape* shape, glm::vec3 pos, glm::quat rot, float mass,
-                         glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution);
+                         glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution,
+                         JPH::ObjectLayer layer=Layers::MOVING);
     PhysicsWorld::GroundRelief relief;      // [ruts 2026-12-05] the tyre ruts the wheels feel (set_ground_relief)
     // 32 MB temp scratch — at 100 dyn props with up to 6 collision_steps
     // the constraint solver fits comfortably; previously 16 MB was tight
@@ -3940,7 +3941,8 @@ void PhysicsWorld::vehicle_wheel_off(int w, bool off) {
 // ---- THE LOOSE PIECES OF ROADSIDE THINGS (2026-12-04; engine/prop_break.h, vk_engine/places/roadside_break.cpp) ----
 namespace vibe {
 
-uint32_t PhysicsWorld::add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass, glm::vec3 linvel, glm::vec3 angvel) {
+uint32_t PhysicsWorld::add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass,
+                                          glm::vec3 linvel, glm::vec3 angvel, bool swept_shots) {
     if (!boxes || n == 0 || !(mass > 0.0f)) return 0;
     JPH::StaticCompoundShapeSettings cs;
     for (size_t i = 0; i < n; ++i) {
@@ -3950,7 +3952,10 @@ uint32_t PhysicsWorld::add_debris_compound(const StaticBox* boxes, size_t n, glm
     }
     JPH::ShapeSettings::ShapeResult sr = cs.Create();
     if (sr.HasError()) { log::errorf("[jolt] a loose piece: %s", sr.GetError().c_str()); return 0; }
-    return impl_->loose_piece(sr.Get(), pos, rot, mass, linvel, angvel, 0.7f, 0.15f);
+    // Like ragdolls, these parts collide with the world, cars and one
+    // another. A heavy tracer must not launch them before the mesh sweep.
+    return impl_->loose_piece(sr.Get(), pos, rot, mass, linvel, angvel, 0.7f, 0.15f,
+                              swept_shots ? Layers::CORPSE : Layers::MOVING);
 }
 
 uint32_t PhysicsWorld::add_debris_hull(const std::vector<glm::vec3>& points, glm::vec3 pos, glm::quat rot,
@@ -3966,8 +3971,9 @@ uint32_t PhysicsWorld::add_debris_hull(const std::vector<glm::vec3>& points, glm
 }
 
 uint32_t PhysicsWorld::Impl::loose_piece(const JPH::Shape* shape, glm::vec3 pos, glm::quat rot, float mass,
-                                          glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution) {
-    JPH::BodyCreationSettings bcs(shape, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), JPH::EMotionType::Dynamic, Layers::MOVING);
+                                          glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution,
+                                          JPH::ObjectLayer layer) {
+    JPH::BodyCreationSettings bcs(shape, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), JPH::EMotionType::Dynamic, layer);
     bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
     bcs.mMassPropertiesOverride.mMass = mass;
     bcs.mMotionQuality = JPH::EMotionQuality::LinearCast;        // (a thin pole thrown at 20 m/s must not pass through the ground)

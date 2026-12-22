@@ -1,6 +1,9 @@
 #pragma once
 #include "engine/stop_damage.h"
+#include "engine/bullet_mark.h"
+#include "engine/impact_sparks.h"
 #include "engine/vk_engine/roadside_props.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include <array>
 
 namespace vibe::roadside::stops {
@@ -10,6 +13,7 @@ using namespace stop_damage;
 // Only one CPU copy per assembly, and no mesh rebuild until it falls.
 struct Assembly {
     std::vector<game::LevelMesh> meshes;
+    std::vector<impact_sparks::Mat> materials;
     std::vector<PhysicsWorld::StaticBox> boxes;
 };
 inline std::array<Assembly,Count> kit;
@@ -22,10 +26,13 @@ inline void reset() {
     items.clear();
 }
 
-inline void remember(Part p, const game::LevelMesh& src) {
+inline void remember(Part p, const game::LevelMesh& src, std::string_view name) {
     groups.push_back(p);
-    if (p==Base || mounts[p].kind==Kind::StopGlass) return;
+    if (p==Base) return;
     auto& a = kit[p];
+    using Mat=impact_sparks::Mat;
+    a.materials.push_back(name=="g_wood" ? Mat::Wood :
+        (glazing & bit(p)) || name=="g_light" || name=="g_lcd" ? Mat::Glass : Mat::Metal);
     auto& m = a.meshes.emplace_back(src);
     const auto& mount = mounts[p];
     m.bmin = glm::vec3(1e9f);
@@ -41,6 +48,42 @@ inline void remember(Part p, const game::LevelMesh& src) {
         m.bmin = glm::min(m.bmin,v.p);
         m.bmax = glm::max(m.bmax,v.p);
     }
+}
+
+struct Hit {
+    float t=2.f;
+    uint32_t id=0;
+    glm::vec3 normal{}, point{}, incoming{}, world_normal{};
+    impact_sparks::Mat material=impact_sparks::Mat::Metal;
+    bool lamp=false;
+};
+
+// The walk/vehicle boxes bridge open space under the bench, miss the
+// flag and cannot tell the route case from the pane directly behind it.
+// Cull by each material group's tight bounds before testing its triangles.
+inline bool trace(Part part, glm::vec3 origin, glm::vec3 step, float& closest, Hit& hit) {
+    const auto& a=kit[part];
+    bool found=false;
+    for (size_t g=0;g<a.meshes.size();++g) {
+        const auto& m=a.meshes[g];
+        const float enter=seg_box(origin,step,.5f*(m.bmin+m.bmax),.5f*(m.bmax-m.bmin)+glm::vec3(.0005f));
+        if (enter>=closest || enter>1.f) continue;
+        for (size_t i=0;i+2<m.idx.size();i+=3) {
+            if (!bullet_mark::triangle(origin,step,m.verts[m.idx[i]].p,m.verts[m.idx[i+1]].p,
+                                       m.verts[m.idx[i+2]].p,closest,hit.normal)) continue;
+            found=true;
+            hit.material=a.materials[g];
+            hit.lamp=(part==Roof || part==Lamp) && hit.material==impact_sparks::Mat::Glass;
+        }
+    }
+    if (found) {
+        const auto p=origin+step*closest;
+        // The text and symbols are laid over the same glazed screen.
+        if (part==Map && p.z<-.0395f && std::abs(p.x)<.351f && p.y>.099f && p.y<1.501f)
+            hit.material=impact_sparks::Mat::Glass;
+        if (part==Lamp && p.y>4.54f && p.z>1.39f) hit.lamp=true;
+    }
+    return found;
 }
 
 inline void place(unsigned stop, const glm::mat4& model) {
@@ -85,6 +128,47 @@ inline const Item* find(uint32_t key) {
 
 inline bool standing(uint32_t key) {
     return prop_break::session().standing_whole(key);
+}
+
+// While a part is falling, let it land on the paving and the furniture
+// still bolted to it. Share any proxies already gathered for pedestrians.
+inline void landing(unsigned stop, std::vector<PhysicsWorld::CorpseCar>& out) {
+    auto present=[&](uint32_t key) {
+        return std::any_of(out.begin(),out.end(),[&](const auto& ob){return ob.key==key;});
+    };
+    if (present(id(stop,Base))) return;
+    const auto* bench=find(id(stop,Bench));
+    if (!bench) return;
+    glm::mat4 pose(glm::vec4(bench->ax,0),glm::vec4(0,1,0,0),glm::vec4(bench->az,0),glm::vec4(bench->o,1));
+    static const PhysicsWorld::StaticBox paving{{0,-.13f,-1.7f},{4.5f,.27f,1.7f}};
+    out.push_back({id(stop,Base),glm::translate(pose,-mounts[Bench].foot),&paving,1});
+    for (const auto part:{Bench,Bin}) {
+        const auto key=id(stop,part);
+        const auto* it=find(key);
+        if (!it || !standing(key) || present(key)) continue;
+        pose[3]=glm::vec4(it->o,1);
+        const auto& boxes=kit[part].boxes;
+        out.push_back({key,pose,boxes.data(),boxes.size()});
+    }
+}
+
+// Start with the head just clear of the eaves. Otherwise the newly
+// buckled roof overlaps the uprights and the solver wedges them in place.
+inline glm::mat4 released_post(glm::mat4 pose, glm::vec3 spin) {
+    const auto axis=glm::transpose(glm::mat3(pose))*spin;
+    return glm::dot(axis,axis)>.01f ? glm::rotate(pose,.15f,axis) : pose;
+}
+
+inline void consider(Hit& hit, uint32_t id, const glm::mat4& world, glm::vec3 from, glm::vec3 step) {
+    const auto axes=glm::mat3(world);
+    const auto inv=glm::transpose(axes);
+    const auto origin=inv*(from-glm::vec3(world[3]));
+    const auto delta=inv*step;
+    if (!trace(part(id),origin,delta,hit.t,hit)) return;
+    hit.id=id;
+    hit.point=origin+delta*hit.t;
+    hit.incoming=glm::normalize(delta);
+    hit.world_normal=axes*hit.normal;
 }
 
 template<class Visit>

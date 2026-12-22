@@ -24,6 +24,7 @@
 #include "engine/gpu_particles.h"
 #include "engine/vk_engine/ground_close.h"
 #include "engine/gallery_damage.h"
+#include "engine/vk_engine/stop_parts.h"
 #include "engine/world_places.h"
 #include "engine/impact_sparks.h"   // a strike's sparks by what was struck (2026-12-04)
 #include "engine/log.h"
@@ -444,7 +445,7 @@ void VulkanEngine::update_projectiles(float dt) {
         glm::vec3 hit_pos(0.0f);
         bool was_car_hit = false;
         bool target_hit = false;
-        glm::vec3 target_normal{};
+        glm::vec3 target_normal{}, shelter_normal{};
         const float hole_scale = it->radius < .012f ? .54f : it->heavy_bullet ? 1.f : .8f;
         impact_sparks::Mat hit_mat = impact_sparks::Mat::Stone;      // what was struck, for its sparks (steel: set where a steel thing stopped it)
         glm::vec3 hs_at = it->prev_pos;      // a laser shot: how far its way was tested
@@ -515,6 +516,12 @@ void VulkanEngine::update_projectiles(float dt) {
                         }
                     }
                 }
+                // Include the first half metre from the eye. A fast round can
+                // already be beyond the shelter on its first physics sample.
+                const auto shot_from=std::isnan(it->prev_pos.x) ? it->spawn_origin-it->initial_dir*.5f : b_prev;
+                roadside::stops::Hit shelter;
+                shelter_trace(shot_from,bp-shot_from,shelter);
+                if (shelter.id) bp=shot_from+(bp-shot_from)*shelter.t;
                 // somebody else's bullet going past the listener: the crack or the whiz (gun_audio.cpp)
                 if (it->rifle && it->remote && !it->hitscan) { bullet_passby(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, it->spawn_origin); gunfx_near_miss(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp); }      // (and a faint streak past the head: gun_fx.cpp)
                 // Multiplayer: did this bolt of ours pass through another player?
@@ -548,8 +555,8 @@ void VulkanEngine::update_projectiles(float dt) {
                 // far off that still has its physics box: its way is taken that much further.)
                 if (!drop) {
                     glm::vec3 to = bp;
-                    if (it->hitscan) { if (hs_last && it->hs_stop == 1) to = bp + it->initial_dir * 1.3f; }
-                    else {
+                    if (it->hitscan) { if (!shelter.id && hs_last && it->hs_stop == 1) to = bp + it->initial_dir * 1.3f; }
+                    else if (!shelter.id) {
                     const glm::vec3 gv = physics_->get_linear_velocity_h(it->jolt_handle);
                     const float gs = glm::length(gv);
                     if (!panel_car && (gs < 30.0f || glm::dot(gv / std::max(gs, 1e-3f), it->initial_dir) < 0.906f)) to = bp + it->initial_dir * 1.3f;
@@ -805,7 +812,8 @@ void VulkanEngine::update_projectiles(float dt) {
                 // metres a step: its way since the last step against each box, as for the
                 // aircraft above. (VIBE_LOG_BOLT=1 says what stopped a bolt.)
                 if (!drop) {
-                    const glm::vec3 seg = bp - b_prev;
+                    const auto from=shot_from;
+                    const glm::vec3 seg = bp - from;
                     float t_best = 2.0f;
                     const char* what = nullptr;
                     auto seg_box = [](glm::vec3 a, glm::vec3 d, glm::vec3 mn, glm::vec3 mx) {
@@ -822,26 +830,32 @@ void VulkanEngine::update_projectiles(float dt) {
                     const float reach = glm::length(seg) + 2.0f;
                     for (const auto& c : wv_cols_) {
                         if (std::abs(0.5f * (c.min.x + c.max.x) - bp.x) > reach || std::abs(0.5f * (c.min.z + c.max.z) - bp.z) > reach) continue;
-                        const float t = seg_box(b_prev, seg, c.min, c.max);
+                        const float t = seg_box(from, seg, c.min, c.max);
                         if (t < t_best) { t_best = t; what = "a tree beyond the home tile"; hit_mat = impact_sparks::Mat::Wood; }
                     }
                     static std::vector<PhysicsWorld::OrientedBox> road;
                     road.clear();
-                    hw_rail_boxes(bp, reach + 6.0f, road);
+                    hw_rail_boxes(bp,reach+6.f,road,false); // shelters were tested against their meshes above
                     hw_pole_boxes(bp, reach + 6.0f, road);
                     for (const auto& o : road) {
                         // (into the box's own frame: turned by -yaw about the vertical)
                         const float cs = std::cos(o.yaw), sn = std::sin(o.yaw);
                         auto loc = [&](glm::vec3 w) { return glm::vec3(w.x * cs - w.z * sn, w.y, w.x * sn + w.z * cs); };
-                        const float t = seg_box(loc(b_prev - o.center), loc(seg), -o.half_extents, o.half_extents);
+                        const float t = seg_box(loc(from - o.center), loc(seg), -o.half_extents, o.half_extents);
                         if (t < t_best) { t_best = t; what = "the road's rail or a lamp post"; hit_mat = impact_sparks::Mat::Metal; }
                     }
                     // (a sign, a post, a lamp - standing or broken loose - takes the shot: holes, swings, falls; roadside_break.cpp.
                     //  Its hole is its mark: no decal in the world behind it)
-                    if (uint8_t m = uint8_t(impact_sparks::Mat::Metal); rbreak_bolt(b_prev, seg, t_best, &m)) { what = "a roadside sign, post or lamp"; was_voxel_hit = true; hit_mat = impact_sparks::Mat(m); }
+                    uint8_t m=uint8_t(impact_sparks::Mat::Metal);
+                    if (rbreak_bolt(from,seg,t_best,&m,hole_scale,shelter)) {
+                        if (shelter.id && t_best==1.f) shelter_normal=shelter.world_normal;
+                        what=glm::dot(shelter_normal,shelter_normal)>.5f ? "a bus shelter" : "a roadside sign, post or lamp";
+                        was_voxel_hit=true;
+                        hit_mat=impact_sparks::Mat(m);
+                    }
                     if (t_best <= 1.0f) {
                         drop = true; was_impact = true;
-                        hit_pos = b_prev + seg * t_best;
+                        hit_pos = from + seg * t_best;
                         if (static const bool lg = std::getenv("VIBE_LOG_BOLT") != nullptr; lg)
                             log::infof("[bolt] stopped by %s at (%.1f, %.1f, %.1f)", what, double(hit_pos.x), double(hit_pos.y), double(hit_pos.z));
                     }
@@ -1075,7 +1089,8 @@ void VulkanEngine::update_projectiles(float dt) {
                                          : -it->initial_dir;
                 if (ground_hit) reflect = glm::reflect(it->initial_dir, ground_n);   // (Jolt never saw that ground)
                 glm::vec3 saved_dir = it->initial_dir;
-                if (target_hit) reflect=glm::reflect(saved_dir,target_normal);
+                const bool shelter_hit=glm::dot(shelter_normal,shelter_normal)>.5f;
+                if (target_hit || shelter_hit) reflect=glm::reflect(saved_dir,target_hit ? target_normal : shelter_normal);
                 uint32_t  saved_body = it->body_id;
                 // A voxel-tower hit already carved the crater above; skip the
                 // wall decal for those (the hole is the mark). Terrain /
@@ -1137,7 +1152,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     }
                     spawn_impact_decal(hit_pos, saved_dir, ground_hit ? &ground_n : nullptr, surface, hole_scale);
                 }
-                if (!target_hit && gpup::on() && (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) && !(on_road && gunfx_on())) {
+                if (!target_hit && !shelter_hit && gpup::on() && (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) && !(on_road && gunfx_on())) {
                     const glm::vec3 n = ground_hit ? ground_n : glm::vec3(0.0f, 1.0f, 0.0f);
                     const glm::vec3 out = glm::normalize(n * 1.4f + glm::normalize(reflect + glm::vec3(1e-5f)) * 0.6f);
                     gpup::Burst d; d.kind = gpup::Debris; d.count = 10;
@@ -1156,7 +1171,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     // a strike's sparks, by what was struck and how hard (engine/impact_sparks.h): a few short
                     // streaks of millimetre flecks, not the old fan of 45 (2026-12-04)
                     const glm::vec3 fwd = glm::length(reflect) > 1e-3f ? glm::normalize(reflect) : glm::vec3(0.0f, 1.0f, 0.0f);
-                    const float head_on = target_hit ? std::abs(glm::dot(target_normal,saved_dir))
+                    const float head_on = target_hit || shelter_hit ? std::abs(glm::dot(target_hit ? target_normal : shelter_normal,saved_dir))
                         : glm::clamp(glm::dot(fwd, -glm::normalize(saved_dir + glm::vec3(1e-5f))), 0.0f, 1.0f);
                     const impact_sparks::Spec sp = impact_sparks::of(hit_mat, it->initial_speed, head_on, game_.spark_scale);
                     if (sp.count > 0) {
@@ -1325,7 +1340,11 @@ void VulkanEngine::spawn_hit_particles(glm::vec3 pos, glm::vec3 reflect_dir,
 }
 
 bool VulkanEngine::decal_world(const Decal& d, bullet_mark::Frame& out) const {
-    if (d.panel != SIZE_MAX) {
+    if (d.shelter) {
+        glm::mat4 world;
+        if (!shelter_pose(d.shelter,world)) return false;
+        out=d.mark.transformed(world);
+    } else if (d.panel != SIZE_MAX) {
         if (d.panel >= jeep_draw_.size()) return false;
         out = d.mark.transformed(jeep_draw_[d.panel].xf);
     } else if (d.parent_body_id) {
