@@ -4,6 +4,8 @@ Blender X is east, Y is north. Looking in through the main doors +Y is
 right. Keep both approaches to the lift bank and the Winter Garden clear.
 """
 
+exec(open(os.path.join(HERE, 'lobby_room.py'), encoding='utf-8').read())      # the finishes: floor, ceiling, panelling, furniture
+
 def build_lobby():
     bronze, gold, pearl = 'g_t_frame', 'g_lob_gold', 'g_lob_pearl'
     deep, jade, mist = 'g_lob_deep', 'g_lob_jade', 'g_lob_fog'
@@ -33,7 +35,7 @@ def build_lobby():
         # return at its top edge so the relief holds up from the lift lobbies.
         base=CORE+.117
         collide((CORE,-6,1.04),(base+.225,6,11.12))
-        lining('g_t_onyx',base,0,11.86,1.1,9.98,.034)
+        lining('g_lob_onyx',base,0,11.86,1.1,9.98,.034)
         def face(g,x,*points):
             tri(g,*[(x,y,z) for y,z in points])
         def ridge(g,dx,profile):
@@ -82,7 +84,7 @@ def build_lobby():
             box(gold,(CORE,-6,z-.04),(base+.23,6,z+.04))
         text(pearl,'V I B E    T O W E R',.94,(base+.237,0,2.77),'E',depth=.033)
         for y in (-2.44,2.44): lining(gold,base+.21,y,2.7,2.36,.018)
-        text(gold,'H O T E L',.32,(base+.237,0,2.26),'E',depth=.016)
+        text(pearl,'H O T E L',.32,(base+.237,0,2.26),'E',depth=.016)
 
     def vase(x,y,z):
         cyl('g_glaze',(x,y,z),(x,y,z+.23),.10,16,r1=.161)
@@ -105,11 +107,6 @@ def build_lobby():
 
     def check_in():
         dx=CORE+3.2
-        for j in range(100):
-            y=(j-49.5)*.1
-            lining(wood,dx+1.056,y,.065,.336,.756,.043)
-        for h in (.34,1.057):
-            box(gold,(dx+1.01,-5,h),(dx+1.075,5,h+.032))
         box(gold,(dx+1.057,-1.84,.456),(dx+1.087,1.84,1.003))
         box(deep,(dx+1.087,-1.81,.486),(dx+1.098,1.81,.973))
         text(pearl,'R E C E P T I O N',.295,(dx+1.11,0,.62),'E',depth=.01)
@@ -151,11 +148,6 @@ def build_lobby():
         for k,y0 in enumerate(LIFT_Y):
             y=y0+1.1
             active=k in LIFT_ON
-            lining(wood,CORE+.053,y,3.54,3.13,7.99,.05)
-            for j in range(-7,8):
-                x=CORE+.092
-                a=y+j*.224
-                lining(bronze,x,a,.061,4.35,6.76,.04)
             for s in (-1,1):
                 a=y+s*1.275
                 lining(gold if active else bronze,CORE+.136,a,.069,FL,4.16,.135)
@@ -185,7 +177,7 @@ def build_lobby():
             for j in range(n):
                 a,b=TAU*j/n,TAU*(j+1)/n
                 quad(g,polar(a,r,h),polar(a,r+w,h),polar(b,r+w,h),polar(b,r,h))
-        cyl(stone,(x,0,FL+.006),(x,0,FL+.012),2.52,96)
+        cyl('g_lob_verde2',(x,0,FL+.006),(x,0,FL+.012),2.52,96)
         for r,w,g in ((2.49,.045,gold),(2.28,.018,gold),(2.04,.201,marble),(.72,.045,gold),(.53,.012,gold)):
             band(g,r,w,FL+.016)
         for j in range(32):
@@ -256,20 +248,6 @@ def build_lobby():
         x,y=TX+13,-13.5
         for s in (-1,1):
             cx=x+s*2.6
-            for j in (-1,0,1):
-                cy=y+j*.876
-                u=cx-.1*s
-                rbox(silk,(u-.4,cy-.43,.646),(u+.4,cy+.43,.769),.056)
-                u=cx+.204*s
-                rbox(silk,(u-.126,cy-.43,.742),(u+.126,cy+.43,1.254),.087)
-                if j:
-                    u=cx-.072*s
-                    rbox('g_a_cushion' if j*s==1 else linen,(u-.135,cy-.264,.761),(u+.135,cy+.264,1.204),.116)
-            for i in (.0,.093):
-                u=cx+s*(1.38-i)
-                v=y+s*(3.01-i)
-                box('g_d_trim',(u-.018,y-3.02+i,.233),(u+.018,y+3.02-i,.236))
-                box('g_d_trim',(x-3.98+i,v-.018,.233),(x+3.98-i,v+.018,.237))
             # Reading lights are anchored just past the south arms.
             v=y-1.998
             cyl(bronze,(cx,v,.233),(cx,v,.291),.301,24)
@@ -286,15 +264,6 @@ def build_lobby():
             u=x+.30+j*.029
             box(g,(u-.23,y-.166,z),(u+.23,y+.166,z+.042))
             box(linen,(u-.215,y-.169,z+.007),(u+.22,y+.159,z+.035))
-        # Ribbed walnut sleeves and low wall lamps on the two south pillars.
-        for u in (TX+6,TX+16):
-            for j in range(11):
-                a=u+.127*(j-5)
-                box(wood,(a-.039,-10.301,.542),(a+.039,-10.231,8.615))
-            box(bronze,(u-.198,-10.23,1.564),(u+.198,-10.144,3.078))
-            box(pearl,(u-.072,-10.145,1.702),(u+.072,-10.086,2.94))
-            collide((u-.7,-10.30,.53),(u+.7,-10.22,8.615))
-            light(u,-9.984,2.37,.33,32,63,(0,1,-.28),wash=True)
         planter(-47.49,-10.98)
         planter(-30.62,-4.47)
         bell_cart(TX+6,-9.62)
@@ -304,6 +273,7 @@ def build_lobby():
     lift_banks()
     arrival()
     lounge()
+    lobby_room(light,vase)
 
     export_mesh('lobby.mesh')
     with open(os.path.join(OUT,'lobby.col'),'w',newline='\n') as f:

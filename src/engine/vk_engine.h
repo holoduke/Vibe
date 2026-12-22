@@ -846,7 +846,8 @@ private:
     static constexpr int kTexMall            = 57;    // the shopping centre (2026-12-10, agent mall2; assets/places/mall/tex, tools/mall/make_mall_tex.py): 57 the concourse's polished black granite (tiles 1.2 m), 58 its atlas - menu boards, posters, screens, packaging, book spines, garment prints; 59 its BRAND atlas - the logos of the self-lit signs (2026-12-10, agent brand; tools/mall/make_brand_tex.py)
     static constexpr int kTexPort = 60; // freight, quayside signs, shop interiors
     static constexpr int kTexNuclear         = 63;    // the power station (2026-12-19, agent nuclear; assets/places/power_station/tex, tools/power/make_station_tex.py): 63 weathered cast concrete (4 m), 64 profiled steel cladding (2 m), 65 open-mesh grating (1 m), 66 the control room's screens' atlas; world-space weathering on 63/64: shaders/nuke_finish.glsl
-    static constexpr int kTerrainMatCount    = 60;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; assets/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
+    static constexpr int kTerrainMatCount    = 65;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.

@@ -570,6 +570,11 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
         case 57: return vec2(0.07, 0.0);   // the shopping centre's polished black granite (2026-12-10, mall2: "fancy black granite that is reflective") - a mirror of the shop fronts and the lamps
         case 58: return vec2(0.55, 0.0);   // the shopping centre's atlas (print, paper, screens)
         case 38: return vec2(0.56, 0.0);
+        case 67: return vec2(0.07, 0.0);   // the hotel lobby (2026-12-22): polished ivory marble
+        case 68: return vec2(0.07, 0.0);   // polished green marble
+        case 69: return vec2(0.36, 0.0);   // walnut veneer, satin lacquer
+        case 70: return vec2(0.12, 0.0);   // onyx
+        case 71: return vec2(0.92, 0.0);   // the rug, the painting
         default: return vec2(0.78, 0.0);   // rock / stone clutter etc.
     }
 }

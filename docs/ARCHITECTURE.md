@@ -20,6 +20,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Foliage visibility and wind](systems/forest-micromaps.md#enhanced-shrub-rendering) covers shared shrub draw storage and how moving shadows compete for slots.
 
+- 2026-12-22. [The Vibe Tower lobby](systems/places.md#vibe-tower-lobby) has finishes and furniture of its own (`tools/tower/lobby_room.py`) and five texture slots, 67 to 71.
 - 2026-12-22. [Signal placement](systems/roads.md#signal-placement) checks traffic lights and pedestrian posts against the road surface and slip lanes before adding their models and collision boxes.
 
 - 2026-12-22. [Gunfire and vehicle fires](systems/places.md#gunfire-and-vehicle-fires) separate local damage, engine failure and ignition. Continued gunfire leaves the fire timer intact.
@@ -117,6 +118,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-20. [Video memory, December 2026](systems/performance.md#video-memory-december-2026) names every holder over 50 MB, compacts the mesh parts' ray-tracing structures, puts the shadow maps in 16 bits and uploads big textures at half size until their packed copy exists.
 - 2026-12-20. [Video memory, round 3](systems/performance.md#video-memory-round-3-2026-12-20-rmem3): the plants' packed lists are sized from what they hold and grow when one fills (`engine/plant_lists.h`, `shaders/plant_lists.glsl`), the batched mesh parts read their vertices from the parts' own buffers (no vertex copy), and the cars' shared ray-tracing structures are compacted.
 - 2026-12-21. [Active roadworks](systems/places.md#active-roadworks) covers portable STOP panels, the temporary 30 km/h limit and cone lights on bends.
+- 2026-12-22. [The road works depot](systems/places.md#the-road-works-the-depot-the-repair-teams-2026-12-04) has remodelled machines, buildings, furniture, tools and stores, built by `make_depot.py` with `depot_detail.py` and `depot_goods.py`.
 - 2026-12-21. [Bruna eruptions and steam vents](systems/terrain.md#bruna-eruptions-and-steam-vents) covers ash drift, the roadside vents, hot fragments and the delay before visitors hear a burst.
 - 2026-12-21. [Drivable fleet capacity](systems/vehicles.md#drivable-fleet-capacity) covers the 255 slots, tow yard reserve and multiplayer passenger lookup.
 - 2026-12-21. [Parking on Mount Bruna](systems/terrain.md#parking-on-mount-bruna) covers the drivable cars at the lookout and summit turnaround.

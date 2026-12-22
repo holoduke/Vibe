@@ -1009,7 +1009,8 @@ void VulkanEngine::early_texture_prep() {
                            "assets/foliage/plant_atlas.png", "assets/character/soldier_atlas.jpg", "assets/rocks/rocks_bake.png",
                            "assets/rocket/hull.png", "assets/rocket/concrete.png", "assets/shop/goods.png",
                            // (2026-12-12, agent "perf4": the shopping centre's three pictures too - 0.55 s of serial decoding in the textures step)
-                           "assets/places/roadside.jpg", "assets/places/mall/tex/granite.png", "assets/places/mall/tex/atlas.png", "assets/places/mall/tex/brand.png" })
+                           "assets/places/roadside.jpg", "assets/places/mall/tex/granite.png", "assets/places/mall/tex/atlas.png", "assets/places/mall/tex/brand.png",
+                           "assets/places/tower/tex/marble.jpg", "assets/places/tower/tex/verde.jpg", "assets/places/tower/tex/walnut.jpg", "assets/places/tower/tex/onyx.jpg", "assets/places/tower/tex/lounge.jpg" })
         early_img_start(p, 4);
     for (const char* p : { "assets/rocket/hull_h.png", "assets/rocket/concrete_h.png", "assets/shop/goods_h.png", "assets/character/soldier_atlas_alpha.png",
                            "assets/places/mall/tex/granite_h.png", "assets/places/mall/tex/atlas_h.png" })
@@ -1292,6 +1293,38 @@ void VulkanEngine::load_foliage_textures() {
         ++loaded;
         stbi_image_free(px);
         if (hx) stbi_image_free(hx);
+    }
+    // THE HOTEL LOBBY (2026-12-22; tools/tower/make_lobby_tex.py): kTexTower + 0 ivory marble, + 1 green marble, + 2 walnut,
+    // + 3 onyx, + 4 the rug over the painting. The polished stones are flat; the wood's pores, the rug's pile and the
+    // painting's ridges take their relief from the picture's own brightness.
+    for (int k = 0; k < 5; ++k) {
+        static const char* const kNames[5] = { "marble", "verde", "walnut", "onyx", "lounge" };
+        const std::string p = resolve(std::string("../places/tower/tex/") + kNames[k] + ".jpg");
+        int w = 0, h = 0, c = 0;
+        unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
+        if (!px) { log::warnf("[tower] missing texture %s", kNames[k]); continue; }
+        put(albedo_textures_[kTexTower + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "tower/albedo");
+        const float st = k == 2 ? 0.9f : k == 4 ? 1.6f : 0.0f;
+        if (st > 0.0f) {
+            std::vector<unsigned char> nrm(size_t(w) * size_t(h) * 4, 128);
+            auto L = [&](int x, int y) { const unsigned char* q = px + (size_t((y + h) % h) * size_t(w) + size_t((x + w) % w)) * 4; return (0.30f * float(q[0]) + 0.59f * float(q[1]) + 0.11f * float(q[2])) / 255.0f; };
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const float dx = (L(x + 1, y) - L(x - 1, y)) * st, dy = (L(x, y + 1) - L(x, y - 1)) * st;
+                    const float il = 1.0f / std::sqrt(dx * dx + dy * dy + 1.0f);
+                    unsigned char* o = &nrm[(size_t(y) * size_t(w) + size_t(x)) * 4];
+                    o[0] = static_cast<unsigned char>(std::clamp((-dx * il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                    o[1] = static_cast<unsigned char>(std::clamp((dy * il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                    o[2] = static_cast<unsigned char>(std::clamp((il * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                }
+            put_nh(kTexTower + k, nrm.data(), w, h, "tower/normal");
+        } else {
+            std::vector<unsigned char> flat(size_t(4) * 4 * 4, 128);
+            for (size_t i = 2; i < flat.size(); i += 4) flat[i] = 255;
+            put_nh(kTexTower + k, flat.data(), 4, 4, "tower/normal_flat");
+        }
+        ++loaded;
+        stbi_image_free(px);
     }
     // The garment atlas uses normal[54] only. Keep the two descriptor
     // arrays independent so the prints need no additional sampler slot.
@@ -2072,6 +2105,11 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_ROCK,  kTexNuclear + 1, "power/placeholder" },
         { TM_ROCK,  kTexNuclear + 2, "power/placeholder" },
         { TM_ROCK,  kTexNuclear + 3, "power/placeholder" },
+        { TM_ROCK,  kTexTower + 0, "tower/placeholder" },       // (the hotel lobby's: load_foliage_textures, 2026-12-22)
+        { TM_ROCK,  kTexTower + 1, "tower/placeholder" },
+        { TM_ROCK,  kTexTower + 2, "tower/placeholder" },
+        { TM_ROCK,  kTexTower + 3, "tower/placeholder" },
+        { TM_ROCK,  kTexTower + 4, "tower/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

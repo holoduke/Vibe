@@ -25,14 +25,33 @@ doors tower.doors
 roomlights 80 110
 # materials: the level's own table (vk_engine/places/rocket.cpp kMats), the rows this model uses
 # Ground floor. The relief keeps its colour against the luminous onyx behind it.
-material g_lob_deep      -1 0.016 0.063 0.065 own 0.003 0.012 0.015
-material g_lob_jade      -1 0.035 0.21 0.22 own 0.007 0.052 0.056
-material g_lob_fog       -1 0.19 0.38 0.34 own 0.055 0.13 0.115
+material g_lob_deep      68 0.62 0.72 0.74 tile 2.6 own 0.003 0.012 0.015
+material g_lob_jade      68 2.1 3.3 3.2 tile 3.4 own 0.007 0.040 0.044
+material g_lob_fog       67 0.24 0.46 0.42 tile 3.0 own 0.04 0.09 0.08
 material g_lob_copper    -1 0.69 0.25 0.089 own 0.27 0.09 0.03
 material g_lob_gold      -2 0.87 0.54 0.18 own 0.11 0.052 0.015
 material g_lob_silk      29 0.046 0.175 0.165 tile 0.6
 material g_lob_pearl     -1 1.0 0.84 0.53 glow 1.05 0.71 0.35 day
 material g_lob_sun       -1 1.0 0.66 0.268 glow 2.8 1.41 0.48 day
+# The finishes (2026-12-22, tools/tower/lobby_room.py): photographed stone and wood, texture slots 67 - 71 (tex/, make_lobby_tex.py)
+material g_lob_marble    67 0.80 0.78 0.75 tile 1.0
+material g_lob_verde     68 1.05 1.12 1.08 tile 1.0
+material g_lob_walnut    69 1.25 1.15 1.05 tile 1.0
+material g_lob_verde2    68 1.05 1.12 1.08 tile 2.4
+material dining.g_t_stone 68 0.95 1.0 0.97 tile 2.4
+material g_lob_onyx      70 1.55 1.35 1.1 tile 3.6 glow 0.02 0.01 0.004 day
+material g_lob_rug       71 0.95 0.95 0.95 tile 1.0
+material g_lob_art       71 0.95 0.95 0.95 tile 1.0
+material g_lob_grout     -1 0.30 0.28 0.25 nolod
+material g_lob_plaster   48 0.86 0.80 0.70 tile 2.0 own 0.05 0.044 0.034
+material g_lob_plaster2  48 0.90 0.84 0.74 tile 2.0 own 0.13 0.108 0.075
+material g_lob_cove      -1 1.0 0.88 0.66 glow 2.3 1.75 1.05 day nolod
+material g_lob_lens      -1 1.0 0.94 0.84 glow 3.4 2.9 2.2 day
+material g_lob_opal      -1 1.0 0.88 0.70 glow 1.9 1.45 0.85 day
+material g_lob_boucle    29 1.30 1.22 1.06 tile 0.28
+material g_lob_hide      50 0.30 0.16 0.08 tile 0.8
+material g_lob_drape     29 1.75 1.50 1.14 tile 0.4 own 0.05 0.042 0.03
+material g_lob_piano     57 0.10 0.10 0.105 tile 2.4
 # Solstice, ground floor north wing
 material g_d_carpet      29 0.32 0.043 0.046 tile 1.2 own 0.009 0.001 0.001
 material g_d_trim        29 0.54 0.28 0.09 tile 1.2
@@ -62,7 +81,7 @@ material g_t_window      -7 0.10 0.14 0.17
 material g_t_spandrel    -2 0.060 0.075 0.095
 material g_t_frame       -2 0.26 0.21 0.15
 material g_t_brass       -2 0.95 0.70 0.28
-material g_t_marble      27 1.30 1.26 1.18 tile 3.2 own 0.07 0.068 0.062
+material g_t_marble      67 0.80 0.78 0.75 tile 2.6 own 0.02 0.019 0.017
 material g_t_stone       27 0.26 0.25 0.24 tile 2.4 own 0.012 0.012 0.012
 material g_t_onyx        -1 1.0 0.62 0.28 glow 1.5 0.86 0.36 day
 material g_t_crown       -1 1.0 0.92 0.78 glow 2.2 2.0 1.6 day
@@ -86,7 +105,7 @@ material g_h_carpet      29 0.10 0.12 0.20 tile 1.2 own 0.004 0.005 0.008
 material g_h_wall        48 0.80 0.76 0.68 tile 2.0 own 0.10 0.095 0.085
 material g_oak_smoke     26 0.48 0.38 0.31 tile 1.6
 material g_oak_honey     26 0.73 0.60 0.47 tile 1.6
-material g_walnut        26 0.47 0.31 0.21 tile 1.1
+material g_walnut        69 1.25 1.15 1.05 tile 2.2
 material g_glaze         -1 0.055 0.20 0.20
 material g_tile          -1 0.081 0.26 0.24
 material g_a_floor        26 0.60 0.68 1.05 tile 1.6 night room 0.14 0.10 0.055
