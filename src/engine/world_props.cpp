@@ -263,9 +263,8 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         }
         finish(a); out.push_back(std::move(a));
     }
-    // STANDING DEAD TREES (2026-11-30): a dead spruce and a dead oak, bare to the twig. The last two of the
-    // list (nothing before them changes its number) and from a random stream of their own (nothing before
-    // them changes its shape). Planted one in forty, in place of a living tree of their kind.
+    // Standing dead spruce and broadleaf, bare to the twig. Separate seeds
+    // keep the shape and numbering of the other trees unchanged.
     {
         std::mt19937 drng{ uint32_t(seed) ^ 0x5EAD7AEEu };
         VegArchetype a; a.species = 0; a.dead = true;
@@ -293,6 +292,25 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
             a.garden_w = shrub ? 2.0f * radius : (o.clip != 0 ? o.clip_shape.x * H : 0.0f);
             out.push_back(std::move(a));
         }
+    // Append older, broken snags after the garden plants to keep existing model IDs.
+    for (int species : {0, 1}) {
+        VegArchetype a;
+        a.species = species;
+        a.dead = a.broken = true;
+        EzTreeOptions o;
+        o.seed = uint32_t(seed) ^ (species == 0 ? 0x2135F2u : 0xA5C153u);
+        o.evergreen = species == 0;
+        o.habit.kind = species == 0 ? 3 : 1;
+        o.habit.age = .88f;
+        o.habit.lean = species == 0 ? .13f : .21f;
+        o.habit.bare = 1.f;
+        o.habit.broken = true;
+        o.roots = 1.f;
+        o.forest_lod = true;
+        for (int l = 0; l < kVegLods; ++l)
+            build_ez_tree(a.lods[l], o, kVegDetail[l], species == 0 ? 15.5f : 12.5f);
+        finish(a); out.push_back(std::move(a));
+    }
     if (std::getenv("VIBE_LOG_VEG")) {      // triangles of every tree / bush type, per detail bucket
         for (size_t i = 0; i < out.size(); ++i) {
             const VegArchetype& a = out[i];
@@ -353,10 +371,14 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     std::vector<int> by_species[4];
     std::vector<int> river_pool;                       // river-bank scrub: its own rule below
     std::vector<int> old_trees[2];                     // old-growth pines / broadleaf
-    int dead_tree[2] = { -1, -1 };                     // the snag of each kind
+    stand::Snags snags[2];
     for (size_t i = 0; i < arch.size(); ++i) {
         if (arch[i].garden >= 0) continue;               // (garden plants: only in the buildings' planters)
-        if (arch[i].dead && arch[i].species < 2) { dead_tree[arch[i].species] = int(i); continue; }
+        if (arch[i].dead && arch[i].species < 2) {
+            auto& pool = snags[arch[i].species];
+            (arch[i].broken ? pool.broken : pool.bare) = int(i);
+            continue;
+        }
         if (arch[i].riverside) { river_pool.push_back(int(i)); continue; }
         if (arch[i].old && arch[i].species < 2) old_trees[arch[i].species].push_back(int(i));
         else by_species[arch[i].species].push_back(int(i));
@@ -750,7 +772,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         for (auto& t : th) t.join();
     };
     constexpr int kTryBlock = 262144;
-    struct TreeTry { float x, z, h, scale; uint32_t rs; bool pine, old_tree; };
+    struct TreeTry { float x, z, h, scale, cover; uint32_t rs; bool pine, old_tree; };
     // Cache only deterministic terrain/density rejections. Accepted or
     // unvisited candidates always pass through current road, rock, place,
     // watercourse and occupancy rules. One writer per candidate byte.
@@ -807,7 +829,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         const float og = fbm(glm::vec3(x * 0.0048f, 57.0f, z * 0.0048f), 2);
         const bool old_tree = og > 0.515f && !old_trees[pine ? 0 : 1].empty() && u() < 0.72f;
         if (old_tree) scale = 0.95f + 0.35f * u();
-        T = TreeTry{ x, z, h, scale, rs, pine, old_tree };
+        T = TreeTry{ x, z, h, scale, pt ? 0.f : f, rs, pine, old_tree };
         return true;
     };
     {
@@ -829,8 +851,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                     if (!try_mark(x, z, (pine ? 1.6f : 2.4f) * scale * (old_tree ? 2.1f : 1.0f))) continue;
                     const auto& pool = old_tree ? old_trees[pine ? 0 : 1] : by_species[pine ? 0 : 1];
                     int ai = pool[size_t(u() * float(pool.size())) % pool.size()];
-                    // (one in forty is dead - by its place, not by the random stream the others draw from)
-                    if (!old_tree && dead_tree[pine ? 0 : 1] >= 0 && glm::fract(std::sin(x * 12.9898f + z * 78.233f) * 43758.5453f) < 0.025f) ai = dead_tree[pine ? 0 : 1];
+                    if (!old_tree) ai = snags[pine ? 0 : 1].choose(ai, x, z, T.cover);
                     VegInstance vi{};
                     vi.pos_scale = glm::vec4(x, h - 0.05f, z, scale);
                     vi.rot_arch_phase = glm::vec4(u() * 6.2831853f, float(ai), u() * 6.2831853f, 0.0f);
@@ -990,16 +1011,25 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     st.bushes = bushes;
     ph("painted");
     if (std::getenv("VIBE_LOG_VEG")) {      // ... and where the wood is thickest: the six 48 m cells with the most trees (a worst place for a timing run)
+        int bare = 0, broken = 0;
         struct Cell { int ix, iz; uint32_t trees, bushes; };
         std::vector<Cell> cells;
         for (const VegInstance& v : out) {
             const VegArchetype& A = arch[size_t(v.rot_arch_phase.y + 0.5f)];
             if (A.species > 2) continue;
+            if (A.dead) {
+                int& count = A.broken ? broken : bare;
+                if (++count <= 12)
+                    log::infof("[vegpos] %s %s at (%.1f, %.1f, %.1f) height %.1f", A.broken ? "broken" : "bare",
+                               A.species == 0 ? "conifer" : "broadleaf", v.pos_scale.x, v.pos_scale.y, v.pos_scale.z,
+                               A.height * v.pos_scale.w);
+            }
             const int ix = int(std::floor(v.pos_scale.x / 48.0f)), iz = int(std::floor(v.pos_scale.z / 48.0f));
             auto it = std::find_if(cells.begin(), cells.end(), [&](const Cell& c) { return c.ix == ix && c.iz == iz; });
             if (it == cells.end()) { cells.push_back({ ix, iz, 0, 0 }); it = cells.end() - 1; }
             ++(A.species == 2 ? it->bushes : it->trees);
         }
+        log::infof("[vegpos] standing dead trees: %d bare, %d broken", bare, broken);
         std::sort(cells.begin(), cells.end(), [](const Cell& a, const Cell& b) { return a.trees > b.trees; });
         for (size_t k = 0; k < std::min<size_t>(6, cells.size()); ++k)
             log::infof("[vegpos] dense cell at (%.0f, %.0f): %u trees, %u bushes in 48 m x 48 m", double(cells[k].ix) * 48.0 + 24.0, double(cells[k].iz) * 48.0 + 24.0,

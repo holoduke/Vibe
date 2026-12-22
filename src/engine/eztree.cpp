@@ -832,6 +832,26 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         for (const auto& l : g.leaves) top = std::max(top, (l.origin + l.q * glm::vec3(0.0f, l.size * 0.9f, 0.0f)).y);
     // (a rosette is grown in metres and keeps its own size: garden.cpp sizes it by its measured height)
     const float sc = o.habit.kind == 5 ? 1.0f : target_height / top;
+    // Break the tree after sizing it. Keep each stub attached to the original
+    // trunk, with the same break points across all four mesh levels.
+    if (o.habit.broken && !g.branches.empty()) {
+        g.leaves.clear();
+        auto& trunk = g.branches.front().sections;
+        const bool snapped = o.habit.kind == 3 && trunk.size() > 7;
+        if (snapped) trunk.resize(8);
+        Rng damage{ o.seed * 747796405u + 2891336453u };
+        for (auto& b : g.branches) {
+            if (b.level == 0) continue;
+            auto& rings = b.sections;
+            if (b.level > 1 || rings.size() < 2 ||
+                (snapped && rings.front().origin.y > trunk.back().origin.y - trunk.back().radius)) {
+                rings.clear();
+                continue;
+            }
+            const float length = .15f + damage.u() * (snapped ? .50f : .69f);
+            rings.resize(2 + size_t(length * float(rings.size()-2)));
+        }
+    }
     // Topiary: the outline in metres (eztree.h clip) - negative inside.
     const glm::vec3 ch = glm::vec3(o.clip_shape.x, 1.0f, o.clip_shape.z) * (0.5f * target_height);
     const glm::vec3 cc(0.0f, 0.5f * target_height, 0.0f);
@@ -878,7 +898,7 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     const bool conifer = o.habit.kind == 3 || o.habit.kind == 4;
     const int limb_cap = distant ? (o.habit.kind == 0 || conifer ? 3 : 4) : (conifer ? 4 : 5);
     for (const auto& b : g.branches) {
-        if (sp(b.prio) > max_detail) continue;
+        if (b.sections.empty() || sp(b.prio) > max_detail) continue;
         const bool major = b.level <= 1;
         const int stride = (major || max_detail > 0.6f) ? 1 : 2;
         const int segs = (&b == &g.branches[0]) ? trunk_segs
@@ -918,7 +938,13 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
             for (int j = 0; j < segs; ++j) {
                 const float a = 2.0f * kPi * float(j) / float(segs);
                 const glm::vec3 n = glm::normalize(s.q * glm::vec3(std::cos(a), 0.0f, std::sin(a)));
-                push(m, c + n * r, n, qp + r, 8.0f);
+                glm::vec3 p = c + n * r;
+                if (o.habit.broken && &s == &ring.back()) {
+                    // Splinters along the grain at each exposed break.
+                    const float split = .55f + .44f * std::cos(a * 3.f) + .28f * std::sin(a * 5.f);
+                    p += s.q * glm::vec3(0.f, r * split, 0.f);
+                }
+                push(m, p, n, qp + r, 8.0f);
             }
         }
         for (size_t i = 0; i + 1 < ring.size(); ++i)
@@ -928,6 +954,13 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
                 const uint32_t v3 = v1 + uint32_t(segs), v4 = v2 + uint32_t(segs);
                 m.idx.insert(m.idx.end(), { v1, v3, v2, v2, v3, v4 });
             }
+        if (o.habit.broken) {
+            const uint32_t end = uint32_t(m.verts.size()), last = end - uint32_t(segs);
+            const auto& tip = ring.back();
+            push(m, tip.origin * sc, tip.q * glm::vec3(0,1,0), m.verts[last].u, 8.f);
+            for (int j = 0; j < segs; ++j)
+                m.idx.insert(m.idx.end(), {end, last + uint32_t((j+1)%segs), last + uint32_t(j)});
+        }
     }
 
     // ---- Roots: a flared foot round the trunk and roots running out of it into the ground ----

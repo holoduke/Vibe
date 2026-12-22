@@ -63,4 +63,27 @@ inline float pine_share(float wx, float wz, float h, float water_level, float su
     return 0.04f + 0.92f * smoothstep(0.22f, 0.78f, s);
 }
 
+// Standing dead wood. Keep isolated losses throughout the forest, with
+// small patches of heavier damage. Thin out towards open grassland.
+// Sample in home coordinates even when rendering from another chart.
+inline float snag_share(float x, float z, float cover) {
+    const float woods = smoothstep(.10f, .60f, cover);
+    if (woods == 0.f) return 0.f;
+    const float damage = vnoise(x / 32.f + 73.4f, z / 32.f - 18.2f);
+    return woods * (.042f + .16f * smoothstep(.62f, .93f, damage));
+}
+
+struct Snags {
+    int bare = -1, broken = -1;
+
+    // Use independent hashes for survival and shape, leaving the planter's
+    // random sequence, tree spacing, rotation and rank alone.
+    int choose(int live, float x, float z, float cover) const {
+        const int ix = int(std::floor(x)), iz = int(std::floor(z));
+        if (lattice(ix ^ 0x165B7, iz) >= snag_share(x, z, cover)) return live;
+        if (broken >= 0 && (bare < 0 || lattice(ix, iz ^ 0x64A19) < .38f)) return broken;
+        return bare >= 0 ? bare : live;
+    }
+};
+
 }  // namespace vibe::stand

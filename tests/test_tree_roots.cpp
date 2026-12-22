@@ -94,6 +94,37 @@ TEST_CASE("forest root bucket keeps every full crown triangle and uses only medi
     }
 }
 
+TEST_CASE("broken forest trees keep roots and shortened bare limbs in every mesh", "[forest][roots]") {
+    for (int kind : {1,3}) {
+        auto o = tree(kind, 581u, .88f, 1.f);
+        o.habit.bare = 1.f;
+        o.forest_lod = true;
+        const float h = height_of(kind);
+        game::LevelMesh bare;
+        build_ez_tree(bare, o, 1.f, h);
+        o.habit.broken = true;
+        for (float detail : kVegDetail) {
+            CAPTURE(kind, detail);
+            game::LevelMesh mesh;
+            build_ez_tree(mesh, o, detail, h);
+            REQUIRE(!mesh.idx.empty());
+            REQUIRE(mesh.idx.size() < bare.idx.size());
+            REQUIRE(*std::max_element(mesh.idx.begin(),mesh.idx.end()) < mesh.verts.size());
+            float top = 0.f;
+            bool roots_present = false;
+            for (const auto& v : mesh.verts) {
+                REQUIRE(std::isfinite(glm::length(v.p)));
+                REQUIRE((v.v == 8.f || roots::is_root(v.v)));
+                roots_present |= roots::is_root(v.v);
+                top = std::max(top, v.p.y);
+            }
+            REQUIRE(roots_present);
+            REQUIRE(top > .3f*h);
+            REQUIRE(top < .95f*h);
+        }
+    }
+}
+
 TEST_CASE("conifers keep supporting wood behind the outer sprays at every mesh level", "[roots][veglod]") {
     for (int kind : {3,4}) for (float detail : kVegDetail) {
         CAPTURE(kind, detail);

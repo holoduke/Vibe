@@ -159,7 +159,7 @@ struct VulkanEngine::WvState {
     bool           nf_upload_pending = false;
     // Read-only for the workers.
     std::vector<int> pines, broads, old_pines, old_broads, bushes;
-    int dead_tree[2] = { -1, -1 };          // the standing dead tree of each kind (world_props.cpp)
+    stand::Snags snags[2];
     std::vector<int> river_shrubs;                 // river-bank scrub (world_props.h river_shrub_density)
     std::vector<float> arch_h;
     std::vector<float> arch_foot;             // (VegArchetype::foot: a tree's bare ring - the drawn ground's rise is measured over it)
@@ -471,10 +471,13 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             const float scale = snag ? (.58f+.72f*size)*grove.size :
                                 old_tree ? 0.95f + 0.35f * size : (0.75f + 0.55f * size)*(1.f-.32f*upland);
             int ai = pool[size_t(which * float(pool.size())) % pool.size()];
-            if (snag || (!old_tree && glm::fract(which * 977.0f + rot * 31.0f) < 0.025f)) {
-                const int dead=S.dead_tree[pine ? 0 : 1];
-                if (snag && dead<0) continue;
-                if (dead>=0) ai=dead;
+            const auto& dead = S.snags[pine ? 0 : 1];
+            if (snag) {
+                // Bruna's fire-killed trees have their own density and silhouette.
+                if (dead.bare < 0) continue;
+                ai = dead.bare;
+            } else if (!old_tree) {
+                ai = dead.choose(ai, x0 + lx, z0 + lz, f);
             }
             Ranked r;
             // Big trees outlast small ones as the wood thins with distance.
@@ -882,7 +885,10 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             S.arch_h.push_back(A.height);
             S.arch_foot.push_back(A.foot);
             if (A.garden >= 0) continue;                                         // (garden plants: only in the buildings' planters - garden.h)
-            if (A.dead && A.species < 2) S.dead_tree[A.species] = int(a);       // (standing dead trees, including Bruna)
+            if (A.dead && A.species < 2) {
+                auto& pool = S.snags[A.species];
+                (A.broken ? pool.broken : pool.bare) = int(a);
+            }
             else if (A.species == 0) (A.old ? S.old_pines : S.pines).push_back(int(a));
             else if (A.species == 1) (A.old ? S.old_broads : S.broads).push_back(int(a));
             else if (A.species == 2) (A.riverside ? S.river_shrubs : S.bushes).push_back(int(a));

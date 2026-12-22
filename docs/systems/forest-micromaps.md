@@ -79,6 +79,14 @@ With **Enhanced (OMMLOD)** selected, expand **Advanced forest options** and rest
 
 The [adaptive tessellation sample](https://github.com/nvpro-samples/vk_tessellated_clusters) uses a different geometry pipeline. Here the existing quadtree measures midpoint error on both axes and diagonals of its cached 5 by 5 ground samples. It projects that error with the camera focal length, targeting about 0.65 pixels. The estimate assumes smooth quadratic curvature. Distance limits, 10% hysteresis and the 1,024-patch budget bound changes. Borrowed boxes use distance until the worker returns the samples. The worker prefetch walk uses the same criterion. Skirts, the final terrain hit refinement, roads and planting masks are shared.
 
+### Standing dead trees
+
+Both [home placement](../../src/engine/world_props.cpp) and [streamed cells](../../src/engine/vk_engine/nature/veg_stream.cpp) use the [same rule](../../src/engine/forest_stand.h) after choosing a site and species. In closed forest each ordinary tree has a 4.2% base chance of standing dead. A noise field sampled on a 32 m grid raises this to at most 20.2% in small patches. The probability falls to zero in open ground. Old-growth models, painted sites and garden plants are excluded. Bruna keeps its own rule for the fire-killed stands.
+
+A second hash chooses a broken crown for 38% of the dead trees. The [tree generator](../../src/engine/eztree.cpp) sizes the tree before shortening the trunk or limbs. It keeps the original roots, seals the breaks and omits the twigs. Existing tree positions, rotation, spacing and stream ranks are preserved. The chosen model supplies the trunk collision height.
+
+Use `VIBE_LOG_VEG=1` for example locations and totals on the home tile. Run `--tests=forest,roots` for distribution, repeatability and all four mesh levels.
+
 ### Tree shadow transitions
 
 [Leaf shadow weights](../../shaders/leaf_shadow.glsl) depend on the distance from the camera to the surface receiving the shadow. **Exact sun shadows nearby** blends from individual leaves to solid cards over 52–88 m. **Adaptive canopy** uses 90–140 m for direct light and 26–46 m for the blocker search and short ambient occlusion rays. The exact and solid settings keep their respective endpoints. Trunk rays move away from the bark over 46–74 m.

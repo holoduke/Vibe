@@ -44,6 +44,7 @@ struct TreeHabit {
     float density = 1.0f;    // number of side branches and twigs (the triangle budget)
     float bare = 0.0f;       // 0..1 dead wood: the share of low limbs that carry no leaves (and a few twigs
                              // everywhere); 1 = a dead tree, standing bare
+    bool broken = false;     // snapped leader on a spruce or broken scaffold limbs on a mature oak
 };
 
 // Garden and house plants (eztree.cpp "Clumps"; this engine's own). Two more habits, in metres:

@@ -20,6 +20,34 @@ float mean_share(float x0, float z0, float size, float h, float sunny, int n = 6
 }
 }  // namespace
 
+TEST_CASE("standing dead trees stay at their world positions and cluster in pockets", "[forest]") {
+    const st::Snags snags{3,4};
+    const st::Snags missing{};
+    int bare = 0, broken = 0, count = 0, pairs = 0;
+    for (int j = -160; j < 160; ++j) {
+        for (int i = -160; i < 160; ++i) {
+            const float x = 5.f*i + .25f, z = 5.f*j + .75f;
+            const int model = snags.choose(2, x, z, 1.f);
+            ++count;
+            bare += model == 3;
+            broken += model == 4;
+            if (model == 2) continue;
+            pairs += snags.choose(2, x + 5.f, z, 1.f) != 2;
+            REQUIRE(snags.choose(2, x, z, 1.f) == model);
+            REQUIRE(snags.choose(2, x, z, 0.f) == 2);
+            REQUIRE(missing.choose(2, x, z, 1.f) == 2);
+            REQUIRE(st::snag_share(x,z,.25f) < st::snag_share(x,z,.75f));
+        }
+    }
+    const float share = float(bare+broken)/count;
+    REQUIRE(share > .045f);
+    REQUIRE(share < .08f);
+    REQUIRE(broken > bare/3);
+    REQUIRE(broken < bare);
+    // Losses are more likely close to another dead tree than at a random spot.
+    REQUIRE(float(pairs)/(bare+broken) > share*1.15f);
+}
+
 TEST_CASE("forest stands: the share is a share, and the same every time", "[forest]") {
     for (int i = 0; i < 2000; ++i) {
         const float x = -9000.0f + 9.7f * float(i), z = 4000.0f - 13.1f * float(i);
