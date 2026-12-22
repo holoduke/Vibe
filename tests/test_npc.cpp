@@ -25,6 +25,7 @@
 #include "npc/manoeuvre.h"
 #include "server/server.h"
 #include "npc/car_kinds.h"
+#include "engine/car_colours.h"
 #include "engine/mall_park.h"
 #include "engine/commute_lanes.h"
 
@@ -2855,9 +2856,9 @@ TEST_CASE("npc crowd: ten minutes - shots early, then far shots, a gun that keep
     REQUIRE(w.sane());
 }
 
-TEST_CASE("npc: a car's paint finish comes from its look, a third of the sports cars matte", "[npc]") {
+TEST_CASE("npc: a car's paint finish comes from its look, a third of the sports cars matte", "[npc][carpaint]") {
     int matte_sport = 0, matte_other = 0, metallic = 0, n_sport = 0, n_other = 0;
-    bool colours[4] = {};
+    std::vector<glm::vec3> matte;
     for (int slot = 0; slot < 21; ++slot)
         for (int k = 0; k < npc::kCarKinds; ++k) {
             const uint8_t look = uint8_t(slot * npc::kCarKinds + k);
@@ -2869,13 +2870,44 @@ TEST_CASE("npc: a car's paint finish comes from its look, a third of the sports 
                 REQUIRE(npc::car_finish(npc::car_look(k, look)) == f);   // (kept when the kind is set again)
             const bool sport = k == npc::kSportsCar || k == npc::kRoadster;
             (sport ? n_sport : n_other) += 1;
-            if (f == npc::kFinishMatte) { (sport ? matte_sport : matte_other) += 1; if (sport) colours[npc::car_matte_colour(look)] = true; }
+            if (f == npc::kFinishMatte) {
+                (sport ? matte_sport : matte_other) += 1;
+                const auto tint=car_colour::road(look);
+                if (sport && std::find(matte.begin(),matte.end(),tint)==matte.end()) matte.push_back(tint);
+            }
             if (f == npc::kFinishMetallic) ++metallic;
         }
     REQUIRE(matte_sport * 3 == n_sport);                     // 7 of 21
     REQUIRE(matte_other * 7 == n_other);                     // 3 of 21
     REQUIRE(metallic > 0);
-    for (bool c : colours) REQUIRE(c);                        // (every matte colour on the sports cars)
+    REQUIRE(matte.size()>=7);
+}
+
+TEST_CASE("Road colours use every traffic slot and survive taking the car", "[carpaint][vehicles]") {
+    std::vector<glm::vec3> fleet;
+    for (int kind=0;kind<=npc::kTruck;++kind) {
+        std::vector<glm::vec3> row;
+        for (int slot=0;slot<21;++slot) {
+            const auto look=uint8_t(slot*npc::kCarKinds+kind);
+            if (look==npc::kTowLook) continue;
+            CAPTURE(kind,slot);
+            const auto tint=car_colour::road(look);
+            CHECK(std::min({tint.r,tint.g,tint.b})>.005f);
+            CHECK(std::max({tint.r,tint.g,tint.b})<.85f);
+            CHECK(std::find(row.begin(),row.end(),tint)==row.end());
+            row.push_back(tint);
+            if (std::find(fleet.begin(),fleet.end(),tint)==fleet.end()) fleet.push_back(tint);
+            const auto taken=npc::car_model_look(npc::car_show_kind(look),look);
+            CHECK(car_colour::road(npc::car_look(kind,taken))==tint);
+        }
+    }
+    CHECK(fleet.size()>=45);
+    const glm::vec3 original{.20f,.21f,.23f};
+    const car_colour::Factory repainted{original,car_colour::titanium};
+    CHECK(repainted.key==original);
+    CHECK(repainted.tint==car_colour::titanium);
+    const car_colour::Factory livery{original};
+    CHECK(livery.tint==livery.key);
 }
 
 // HOW PEOPLE CHANGE WHAT THEY DO (2026-12-02, the owner: "sometimes somebody sits down twice, or moves

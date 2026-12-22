@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Road car colours](systems/vehicles.md#road-car-colours) covers the 48 base colours, finish selection and how a repaint keeps the original vehicle key.
+
 - 2026-12-22. [Steering under braking](systems/vehicles.md#steering-under-braking) covers wheel speed feedback, rear tyre grip and the emergency swerve tests.
 
 - 2026-12-22. [Social choices](systems/traffic-and-navigation.md#social-choices) covers personal greetings, how residents choose groups and who opens a conversation.
