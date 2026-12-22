@@ -1,8 +1,17 @@
 # Vibe - a massive open-world Vulkan game engine written by AI
 
-![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=launch30">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/poster.png?v=launch30">
+    <img src="docs/video/teaser.webp?v=launch30" width="1080" alt="Play Vibe, Chapter 1 — The Launch. Ritler arrives on the island, a car tears through a bus shelter and a rocket lifts off at dusk.">
+  </picture>
+</a>
 
-**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/Vibe/video/?play=1) · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=skyline29) · [Download for Windows](https://vibethegame.com/#play)
+**[▶ Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=launch30)** · 2:51 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=launch30)
+
+[0:00 Ritler’s story](https://holoduke.github.io/Vibe/video/?play=1&v=launch30) · [1:12 Island life](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=72.5) · [1:51 Crashes](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=111.5) · [2:16 Flight and launch](https://holoduke.github.io/Vibe/video/?play=1&v=launch30&t=136.5)
+
+**[Vibe official website](https://vibethegame.com/)** · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=skyline29) · [Download for Windows](https://vibethegame.com/#play)
 
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
 Everything in this game is done via AI. 3D renderer, meshes, sounds, animations, level design. There is no asset manager, level editor or any other UI. What we have is an environment that works well with AI.
@@ -13,11 +22,7 @@ Most of the current state of the game is written with fable 5.2 and opus 5.5.
 
 Important: This engine was written by AI for humans. No code was (and never wll be) seen by humans in development.
 
-## Trailer
-
-[![Play the Vibe trailer. A lizard watches a bus pass before a flight over the island and a rocket launch at dusk.](docs/video/teaser.webp)](https://holoduke.github.io/Vibe/video/?play=1)
-
-**[Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1)** · 1:49 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=bruna)
+![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
 
 ## Gameplay demos
 
