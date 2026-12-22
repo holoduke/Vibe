@@ -175,6 +175,8 @@
             float foam_t = max(0.0, (foam_tex - 0.2) / 0.2);
             foam_tex = pow(0.5, foam_t);
             pm_foam_tex = pow(max(0.001, foam_tex), foam_bias * 5.0);
+        } else if (highLake) {
+            wnor = brunaLakeNormal(wpos.xz, wt_depth, wave_str, length(wt_gy) / wave_scale, wave_t);
         } else if (water_style == 2) {
             // Lake style — distance-faded bumps, glassy at distance.
             // water_river_extra reused for tuning when style == 2:
@@ -190,14 +192,6 @@
             float fade_dist    = max(5.0, scene.water_river_extinct.w * 100.0);
             // (the ripples drift down the wind: water_swell.yz is the wind's direction summed over
             //  time - direction x clock swung the pattern round whenever the wind veered)
-            if (highLake) {
-                // Short wind lanes move across quieter water beside the banks.
-                float catspaw = smoothstep(.24,.76,noise2(wpos.xz*.029-scene.water_swell.yz*.018));
-                bump_strength = (.19+.29*catspaw)*mix(.38,1.,smoothstep(.06,3.,wt_depth));
-                fade_dist = 275.;
-                uv_scale = 1.45;
-                time_speed = .72;
-            }
             wnor = lakeWaterNormal(wpos.xz - scene.water_swell.yz * 0.25, uv_scale * wave_scale,
                                     bump_strength * wave_str,
                                     wave_t * time_speed,
@@ -1415,8 +1409,10 @@
             // tint, extinction, fog) is FBM-free and shared.
             // The first visible bank can change even if the previous hit still
             // brackets a valid crossing. Always resolve geometry at full rate.
-            float t_r = water_only ? raymarchReflectMesh(r_ro, refl)
-                                   : raymarchReflectHM(r_ro, refl, smoothstep(120.0, 320.0, t_water));
+            float t_r;
+            if (highLake) t_r = brunaLakeReflection(r_ro,refl);
+            else t_r = water_only ? raymarchReflectMesh(r_ro, refl)
+                                  : raymarchReflectHM(r_ro, refl, smoothstep(120.0, 320.0, t_water));
             if (t_r > 0.0) {
                 refl_terrain_t = t_r;
                 vec3 r_pos = r_ro + refl * t_r;
@@ -1435,7 +1431,12 @@
                 if (!water_previous(refl_slot, false, r_pos, r_nor, reuse_radius, r_mat))
 #endif
                 {
-                    r_mat = getMaterial(r_pos, r_nor, 1.);
+                    r_mat = getMaterial(r_pos, r_nor, highLake ? 0. : 1.);
+                    if (highLake) {
+                        float wooded=smoothstep(.72,.93,r_nor.y)*(1.-smoothstep(370.,670.,r_pos.y));
+                        vec3 basalt=mix(vec3(.132,.093,.069),vec3(.051,.069,.032),wooded);
+                        r_mat=mix(r_mat,basalt,.67*(1.-scene.season.w));
+                    }
 #ifdef VIBE_WATER_PASS
                     water_publish(refl_slot, false, r_pos, r_nor, r_mat);
 #endif
