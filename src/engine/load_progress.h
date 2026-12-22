@@ -23,6 +23,21 @@
 
 namespace vibe::load_progress {
 
+// The studio card, animated loader and Vulkan fallback share this game-specific label.
+// Keep the intended age distinct from an awarded classification.
+inline constexpr char rating_caption[] = "TARGET RATING";
+inline constexpr char rating_target[] = "PEGI 16";
+
+struct RatingBox {
+    int x, y, w, h, unit;
+};
+
+inline RatingBox rating_box(int width, int height) {
+    if (width < 240 || height < 180) return {};
+    const int u = std::clamp(std::min(height / 60, width / 42), 11, 40);
+    return { width - 12 * u, 2 * u, 10 * u, 5 * u, u };
+}
+
 struct Stage {
     const char* id;        // one word, for the times file and the log
     const char* words;     // what the player reads
