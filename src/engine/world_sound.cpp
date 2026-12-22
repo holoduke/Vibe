@@ -2,6 +2,7 @@
 #include "engine/world_sound.h"
 #include "engine/cpu_prof.h"
 
+#include "engine/electric_motor.h"
 #include "engine/live_engine.h"
 #include "engine/log.h"
 #include "engine/sound_space.h"
@@ -35,6 +36,7 @@ struct WorldSound::Entry {
         bay = intake = 0;
     }
     uint32_t stream = 0;        // an engine's live stream
+    std::unique_ptr<electric_motor::Voice> motor; // kept alive until stream_stop completes
     int   set = -1;             // an engine's set
     sound_space::Shape shape;
     float live_mix = 0.0f;      // 0 loops .. 1 live
@@ -274,6 +276,25 @@ bool WorldSound::live_ready(int set) const {
     return false;       // (none made yet, or still compiling: the caller warms one, and waits at most a few seconds)
 }
 
+uint32_t WorldSound::electric_start(bool trail, sound_space::Shape shape) {
+    auto motor = std::make_unique<electric_motor::Voice>(trail);
+    const auto id = stream_start(trail ? "storm" : "bries", [](void* user, float* out, size_t frames) {
+        return static_cast<electric_motor::Voice*>(user)->read(out,frames);
+    }, motor.get(), electric_motor::Voice::rate, shape);
+    if (id) entry(id)->motor = std::move(motor);
+    return id;
+}
+
+AudioEngine::Heard WorldSound::electric_update(uint32_t id, glm::vec3 pos, glm::vec3 vel, float rpm, float load,
+                                              bool reverse, float level, float ridden_hz) {
+    Entry* e = entry(id);
+    if (!e || !e->motor) return {};
+    e->motor->drive(rpm,load,reverse);
+    e->s.rpm = rpm;
+    e->s.load = load;
+    return stream_update(id,pos,vel,level,ridden_hz);
+}
+
 uint32_t WorldSound::engine_start(int set, sound_space::Shape shape, std::string name) {
     CPU_SCOPE("+snd-eng-start");
     const uint32_t h = audio_.engine_start(set, shape);
@@ -371,7 +392,7 @@ void WorldSound::engine_stop(uint32_t id) {
     e->stop_parts(audio_);
     if (e->stream) audio_.stream_stop(e->stream);
     live_release(id);
-    audio_.engine_stop(e->h);
+    if (e->h) audio_.engine_stop(e->h);
     drop(id);
 }
 

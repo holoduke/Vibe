@@ -334,6 +334,7 @@ public:
         float     com_height = 0.55f, front_weight = 0.52f;
         car_structure::Layout structure=car_structure::layout("");
         bool      rear_engine = false;
+        bool      electric = false;            // fixed reduction, torque from zero, no idle or exhaust
         float     front_drive = 0.4f;      // share of the engine's torque to the front axle (0: rear-wheel drive)
         std::vector<float> gears;          // forward gear ratios (empty: four, 3.6 .. 1.0)
         glm::vec3 wheel_pos[4];            // wheel centres at rest, in the body's frame
@@ -363,6 +364,10 @@ public:
             return engine_max_rpm * (shift_up_easy + (shift_up_full - shift_up_easy) * t * t);
         }
         float shift_down_rpm(float throttle) const {
+            // Jolt drops first or reverse into neutral on lift-off below this
+            // threshold. Keep the motor coupled down to rest for regeneration.
+            // Jolt requires a positive threshold.
+            if (electric) return 1.f;
             const float t = throttle < 0.0f ? 0.0f : throttle > 1.0f ? 1.0f : throttle;
             float step = 0.6f;                          // (the default four gears' widest step)
             for (size_t i = 0; i + 1 < gears.size(); ++i) { const float r = gears[i + 1] / gears[i]; if (i == 0 || r < step) step = r; }

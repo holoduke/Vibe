@@ -1,6 +1,7 @@
 // THE CAGE-DRIVEN CAR (cage_car.h).
 #include "engine/cage_car.h"
 #include "engine/car_air.h"
+#include "engine/electric_drive.h"
 #include "engine/car_runout.h"
 #include "engine/car_landing.h"
 #include "engine/car_steering.h"
@@ -2750,18 +2751,24 @@ void Car::substep(float h, int index) {
     // A pedal request takes up drive immediately for a standing start.
     const float takeup=std::max(.1f,d.shift_time);
     const float pedal_bite=glm::smoothstep(0.f,.10f,thr);
-    if (wheel_rpm<=idle) idle_coupling_=pedal_bite;
+    if (d.electric) idle_coupling_=1.f; // fixed reduction, no slipping clutch at a crawl
+    else if (wheel_rpm<=idle) idle_coupling_=pedal_bite;
     else idle_coupling_=std::max(pedal_bite,std::min(1.f,idle_coupling_+h/(1.7f*takeup)));
     if (idle_coupling_<1.f)
         clutch=std::min(clutch,std::max(pedal_bite,d.clutch_in(1.7f*takeup*idle_coupling_)));
     const float ratio = ratio_of(gear_);
     // (below the clutch's bite the engine turns as the pedal says, the clutch slipping)
-    const float rpm_e = declutch ? idle + thr * 0.42f * (top - idle) : std::max(wheel_rpm, idle + thr * 0.42f * (top - idle));
+    const float rpm_e = d.electric ? (declutch ? 0.f : wheel_rpm) :
+        (declutch ? idle + thr * 0.42f * (top - idle) : std::max(wheel_rpm, idle + thr * 0.42f * (top - idle)));
     float te = 0.0f;
-    if (rpm_e < top && thr > 0.0f) te = torque_curve(d.torque_peak, rpm_e / top) * d.engine_torque * thr * clutch;
+    if (rpm_e < top && thr > 0.0f) {
+        const float fraction = d.electric ? electric_drive::torque(rpm_e/top) : torque_curve(d.torque_peak, rpm_e/top);
+        te = fraction * d.engine_torque * thr * clutch;
+    }
     float t_axle = te * ratio * d.final_drive;
-    telemetry_.fuel_flow=.00048f+te*rpm_e*(kTwoPi/60.f)/10200000.f;
-    const float drag_torque=car_response::overrun(thr,wheel_rpm,idle,top)*d.engine_torque*
+    telemetry_.fuel_flow=d.electric ? 0.f : .00048f+te*rpm_e*(kTwoPi/60.f)/10200000.f;
+    const float overrun=d.electric ? electric_drive::regen(thr,wheel_rpm) : car_response::overrun(thr,wheel_rpm,idle,top);
+    const float drag_torque=overrun*d.engine_torque*
                             std::abs(ratio)*d.final_drive*clutch;
     t_axle-=std::copysign(drag_torque,avg_w)*(tune_.active ? tune_.coast:1.f);
     // Report only transmitted torque to the audio and telemetry.
@@ -2798,7 +2805,9 @@ void Car::substep(float h, int index) {
     // slips at the limiter instead of sending the tach and audio past redline.
     const float drag = .15f*d.engine_torque*std::clamp(rpm_/top,0.f,1.f);
     const float coast = std::max(idle, rpm_ - h*drag*60.f/(kTwoPi*std::max(.05f,d.engine_inertia)));
-    if (broken) {
+    if (d.electric) {
+        rpm_=std::min(rpm_e,top);
+    } else if (broken) {
         // With no road load the crank accelerates on its own inertia.
         // Losing a shaft at speed must not instantly reset the revs.
         const float free_torque=thr*d.engine_torque*torque_curve(d.torque_peak,rpm_/top);
