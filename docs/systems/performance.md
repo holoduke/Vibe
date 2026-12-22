@@ -39,6 +39,32 @@ after the fade adjustment confirmed that all three atlases reached mip zero.
 The `texstream` and `texformat` tests cover material requests, chained uploads
 and texture formats.
 
+### Packed texture uploads
+
+Startup and streaming use the same upload code in `engine/texture.cpp`.
+A synchronous packed file or runtime cache hit goes straight into a mapped
+Vulkan staging buffer. Each mip offset is computed once. The uploader flushes
+the allocation before submission and retains it until its fence signals.
+This keeps the existing texture formats, mip selection and sampling quality.
+
+The CPU decoder still owns the bytes for jobs that start before the device
+is ready. A cache entry being copied next to its source can also use those
+bytes for both the upload and the file write. Paged release files decode
+and check one page at a time in ordinary RAM before writing to staging.
+
+With `VIBE_LOG_TEX_MEM=1`, the batch log reports how many packed files went
+directly into staging, the total payload and the largest single payload.
+The total measures copies avoided over the batch. Peak RAM usage also depends
+on concurrent decodes and when the GPU releases staging buffers. Streamed
+texture residency is reported separately by `[tex-stream]`.
+
+In a 3440 × 1368 West Court run on 22 December 2026, 139 direct loads
+avoided 947.72 MiB of intermediate copies. The largest was 128 MiB.
+All 168 upload log entries up to the batch flush matched the previous
+build by label, dimensions and reported format and mip count. Both runs
+reported 925 MiB resident at the first view. For direct uploads the
+per-texture timer now includes reading the payload from disk.
+
 ## Graphics presets and frame pacing, 20 December 2026
 
 The **Maximum FPS** button selects DLSS Super Resolution or the available FSR
