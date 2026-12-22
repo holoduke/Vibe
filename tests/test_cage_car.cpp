@@ -651,6 +651,36 @@ glm::mat4 roof_pose() { return glm::rotate(glm::translate(glm::mat4(1.0f), glm::
 const glm::vec3 kRoofV(0.0f, 0.0f, -12.0f);
 }  // namespace
 
+TEST_CASE("Glancing off the floor between the wheels bleeds speed without pitching the car over", "[car_landing][body_grip]") {
+    // A raised strip between the wheel tracks supports the shell only.
+    struct Strip : OutlineFloor {
+        bool ray(glm::vec3,glm::vec3,float,float&,glm::vec3&) override { return false; }
+    } strip;
+    for (float sign:{-1.f,1.f}) {
+        cage_car::Car car;
+        const auto p=params(3.e7f,1.6f,.5f);
+        car.init(p,glm::mat4(1.f));
+        car.impulse(glm::vec3(0,-5,sign*30.f)*p.d.mass,car.com());
+        int contacts=0;
+        float min_up=1.f;
+        for (int i=0;i<36;++i) {
+            car.step(1.f/120.f,strip);
+            contacts+=car.body_contacts();
+            min_up=std::min(min_up,car.rotation()[1].y);
+        }
+        const auto v=car.velocity();
+        CAPTURE(sign,v.z,v.y,min_up);
+        CHECK(contacts>0);
+        CHECK(car.finite());
+        CHECK(car.watchdog()==0);
+        CHECK(min_up>.97f);
+        CHECK(std::abs(v.y)<1.f);
+        CHECK(sign*v.z>24.f);
+        CHECK(sign*v.z<29.5f);
+        std::printf("[underbody] floor at 30 m/s, %.2f m/s remaining, up %.4f\n",sign*v.z,min_up);
+    }
+}
+
 TEST_CASE("the body's own grip: a nose that lands catches and the car goes over it", "[cage_car][body_grip]") {
     const Throw a = throw_car(0.0f, nose_pose(), kNoseV), b = throw_car(1.0f, nose_pose(), kNoseV);
     print_throw("nose first 55 deg, 14 m/s", 0.0f, a); print_throw("nose first 55 deg, 14 m/s", 1.0f, b);

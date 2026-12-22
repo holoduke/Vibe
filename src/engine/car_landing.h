@@ -52,6 +52,19 @@ inline Rule rule_from_env() { Rule r; const char* e = std::getenv("VIBE_CAR_LAND
 
 struct Blow { float closing = 0.0f, slide = 0.0f; bool floor = false; };
 
+// A floor sliding nearly parallel to the road skates on its runners.
+// Fade back to edge grip when a sill or the nose digs in, when the
+// impact is mostly vertical, or when the car has almost stopped.
+inline float skid_share(float up, float closing, float slide) {
+    if (up<=.90f || slide<=2.f) return 0.f;
+    const auto ramp=[](float x) {
+        const float u=std::clamp(x,0.f,1.f);
+        return u*u*(3.f-2.f*u);
+    };
+    const float along=slide/std::max(1.f,std::abs(closing));
+    return ramp((up-.90f)/.08f)*ramp((slide-2.f)/6.f)*ramp((along-1.f)/2.f);
+}
+
 // A contact of the body with the GROUND (not another car): `n_in` the way into the car and `p` the point, both in the
 // car's frame (y up, as built: `lo` / `hi` the body's box); `closing` / `slide` as the physics tells them. What to deal.
 inline Blow body_blow(const Rule& r, glm::vec3 n_in, glm::vec3 p, float closing, float slide, glm::vec3 lo, glm::vec3 hi) {

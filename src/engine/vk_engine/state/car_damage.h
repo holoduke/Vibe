@@ -29,6 +29,7 @@ struct VulkanEngine::CarDamageState {
         car_damage::Shape  shape;
         car_damage::Pieces pieces;
         float toughness = 1.0f;
+        float deck_y = 0.f; // underside of the model between the axles
         // every drawn part of the body that bends (the body's, the doors', the pieces'): where it is
         // in a car's run of jeep_draw_ (from draw_first), which piece, its vertices as built
         struct Part {
