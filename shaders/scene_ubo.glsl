@@ -233,7 +233,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     //   sea's wind (m/s; environment.cpp sea_wind - the local wind with a sea breeze as its floor).
     vec4   water_sun;
     // The local shallow-water solver (vk_engine/water_solver.cpp; shaders/water_solver.glsl):
-    // water_sw: xy its window's corner (world x z), z its size (m), w 1 = on (VIBE_NO_SOLVER);
+    // water_sw: xy its window's corner (world x z), z its size (m), w 1 = on, 2 = active boat wake (VIBE_NO_SOLVER);
     // water_sw2: x 1 = its foam particles are on.
     vec4   water_sw;
     vec4   water_sw2;

@@ -31,6 +31,7 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 const int kObs = 128;
 const int kBodies = 32;
 const int kFlowN = 32;
+struct BoatSource { vec4 hull, motion, shape; };  // engine/speedboat_wake.h
 layout(set = 0, binding = 1) uniform SwParams {
     vec4 grid;          // xy this frame's window corner (world x z), z the cell (m), w cells a side
     vec4 misc;          // x obstacles, y bodies, z the solver clock (s), w 1 = particles on
@@ -40,6 +41,8 @@ layout(set = 0, binding = 1) uniform SwParams {
     vec4 body_a[kBodies];   // x z, radius, w the bottom's height
     vec4 body_b[kBodies];   // xyz velocity; w: >= 0 a body (its top's height), < 0 a splash of -w m
     vec4 flow[kFlowN * kFlowN];   // xy the course's current (m/s), z 1 = sea (not the solver's), w the level under the datum (m)
+    BoatSource boats[3];
+    vec4 wake_tiles[256];    // 32 x 32 workgroups, four weights per vector
 } P;
 
 layout(set = 0, binding = 2, rgba32f) uniform image2D u_s0;     // h, u, v, the height at the frame's start
@@ -88,6 +91,11 @@ const float DT = 0.01;
 int   NN()   { return int(P.grid.w); }
 float DX()   { return P.grid.z; }
 float S1f(float x) { return smoothstep(0.0, 1.0, x); }
+float wake_tile(ivec2 c) {
+    if (scene.water_sw.w < 1.5) return 0.0;
+    ivec2 tile = c / 16;
+    return P.wake_tiles[tile.y * 8 + tile.x / 4][tile.x % 4];
+}
 
 // ---------------------------------------------------------------- inputs
 vec4 flow_at(vec2 wp) {
@@ -148,6 +156,7 @@ void mode_inputs(ivec2 c, uint li) {
     // scene.water_sw2.w: on (VIBE_NO_SEA_SOLVER=1: off). ~0.1 ms at a beach once its drift foam and sudden-rise rule were left out there.
     if ((home || nf) && fl.z >= 0.5 && scene.water_params.x > 0.5 && scene.water_sw2.w > 0.5) {
         float dep = top - g;
+        if (dep >= 1.2 && wake_tile(c) > 0.0) is_on = true;
         if (dep < 1.2 && dep > -1.5) {
             is_on = true;
             if (su_on()) {
@@ -265,6 +274,11 @@ void mode_height(ivec2 c) {
         In J = in_at(c + off[k]);
         float hh = imageLoad(u_s0, s + off[k]).x;
         if (!J.on) { hh = h; J.b = I.b; }      // (not the solver's: no flux that way)
+        // A newly activated neighbour used to store its bed in the height
+        // channel. Read the same initial level as its own reset above,
+        // otherwise the drop-off test drains this cell into the seabed.
+        else if (pc.m.y == 0 && scene.water_sw.w > 1.5 && imageLoad(u_f0,s+off[k]).w < 0.5)
+            hh = max(J.top,J.b);
         hN[k] = hh;
         bN[k] = max(J.b, hh - 5.0);
         dN[k] = max(0.0, hh - bN[k]);
@@ -331,6 +345,53 @@ void spawn(vec2 wp, float y, vec2 vel, float life, uint seed, int count) {
         parts[dst * mx + i] = Part(vec4(wp.x + jp.x, y + (u01(h3) - 0.5) * 0.1, wp.y + jp.y, life), vec4(vel.x, 0.0, vel.y, u01(pcg(h3))));
     }
 }
+// A moving pressure footprint pushes water out of the way. The continuity
+// pass moves that volume into the bow wave and the two diverging crests.
+// The propellers transfer momentum opposite to the actual motor thrust.
+void boat_forcing(BoatSource b, vec2 wp, float depth, inout vec2 vel, inout float foam, inout float trail) {
+    vec2 delta = wp - (b.hull.xy + b.motion.xy * pc.f.y);
+    if (dot(delta,delta) > 42.25) return;
+    vec2 fwd = b.hull.zw, right = vec2(-fwd.y, fwd.x);
+    float x = dot(delta,right), y = dot(delta,fwd);
+    float halfL = b.shape.x, beam = b.shape.y;
+    float depthK = smoothstep(0.03,0.42,depth);
+    float speed = length(b.motion.xy - vel);
+    float drive = smoothstep(0.4,11.0,speed) * min(speed,28.0) * b.motion.z * depthK;
+    float bow = smoothstep(0.0,halfL,y);
+    float beamHere = beam * (1.0 - 0.68*bow);
+    vec2 q = vec2(x / beamHere, y / halfL);
+    float core = max(0.0,1.0 - dot(q,q));
+    if (core > 0.0 && drive > 0.0) {
+        // Negative gradient of a smooth tapered pressure profile.
+        float u = clamp(q.y,0.0,1.0);
+        float taper = 0.68 * beam * 6.0*u*(1.0-u) / halfL;
+        vec2 grad = right * (q.x / beamHere) + fwd * (q.y / halfL + q.x*q.x*taper / beamHere);
+        vel += DT * (0.48 * drive) * core * grad;
+        float chine = DT * drive * core * abs(q.x) * (0.5 + bow);
+        foam += chine;
+        trail += 0.44 * chine;
+    }
+    float thrust = b.motion.w * depthK;
+    if (abs(thrust) < 0.01) return;
+    vec2 jet = sign(thrust) * (right * sin(b.shape.w) - fwd * cos(b.shape.w));
+    vec2 aft = delta + fwd * b.shape.z;
+    for (int j=0;j<2;++j) {
+        vec2 rel = aft - right * ((j==0 ? -0.5 : 0.5)*beam);
+        float s = dot(rel,jet);
+        if (s < -0.25 || s > 2.8) continue;
+        vec2 radial = rel - jet*s;
+        float r = 0.46 + 0.34*max(s,0.0);
+        float w = max(0.0,1.0-dot(radial,radial)/(r*r));
+        // The jet entrains water as it spreads. Its momentum density
+        // falls as it widens, while bubbles mix across both propellers.
+        float jetK = abs(thrust)*smoothstep(-0.25,0.15,s)*(1.0-smoothstep(0.65,2.8,s))*w;
+        vel += DT*jetK*w*(0.46/r)*(jet*8.0 + radial*(5.0/r));
+        float bubbles = DT*jetK*(0.55+0.45*hash2(floor(wp*3.0)));
+        foam += bubbles*14.0;
+        trail += bubbles*9.0;
+    }
+}
+
 void mode_pressure(ivec2 c) {
     int n = NN();
     if (c.x >= n || c.y >= n) return;
@@ -544,6 +605,36 @@ void mode_pressure(ivec2 c) {
         f += dh;
         fy += 1.5 * dh;
     }
+    float driftCover = 0.35;
+    if (scene.water_sw.w > 1.5 && d > 0.001) {
+        float coverage = wake_tile(c);
+        if (coverage > 0.0) {
+            // Absorb outgoing waves at the edge of the active deep water,
+            // leaving the existing shore and river boundary conditions intact.
+            if (I.top-I.g >= 1.2 && flow_at(wp).z >= 0.5) {
+                if (coverage < 1.0) {
+                    float absorb = 0.16 * (1.0-coverage)*(1.0-coverage);
+                    h = mix(h,I.top,absorb);
+                    vel *= 1.0-absorb;
+                    f *= 1.0-absorb;
+                    z *= 1.0-absorb;
+                }
+                // Aeration follows the propagating compression front, even
+                // after the boat turns away. Use the existing velocity stencil.
+                float convergence = (vN[0].x-vN[1].x + vN[2].y-vN[3].y)/(2.0*dx);
+                float crest = smoothstep(0.02,0.085,h-I.top);
+                float breaking = crest * smoothstep(0.015,0.14,convergence);
+                float lace = coverage * breaking * (0.55+0.45*hash2(floor(wp*2.5)));
+                // A steep front travels several cells before the old foam
+                // decays. Fresh white water rides it, then joins the drift.
+                f = max(f,0.94*lace);
+                z += DT*4.5*lace;
+                driftCover += 0.35*coverage;
+            }
+            for (int i=0;i<int(pc.f.z);++i) boat_forcing(P.boats[i],wp,d,vel,f,z);
+            z = drift_on ? min(z,1.0) : 0.0;
+        }
+    }
     vel = clamp(vel, vec2(-vmax), vec2(vmax));
     f = clamp(f, 0.0, 1.0);
     fy = clamp(fy, 0.0, 1.0);
@@ -583,7 +674,7 @@ void mode_pressure(ivec2 c) {
         }
         rv = wn > 0.0 ? acc / wn : vec3(0.0);
     }
-    imageStore(u_r, c, vec4(rv, max(max(f, 0.5 * fy), 0.35 * z)));      // (2026-11-27: body foam drawn at half - a wader stood in a solid white sheet; the drift lines at 0.35)
+    imageStore(u_r, c, vec4(rv, max(max(f, 0.5 * fy), driftCover * z)));
 
     // ---- new foam particles (the reference's rule; in the inner half, on frames a global random lets through)
     if (P.misc.w > 0.5 && P.part.z > 0.5 && pc.m.y == 0 && wet) {

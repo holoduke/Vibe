@@ -50,6 +50,16 @@ The [wave transmission function](../../shaders/harbor_waves.glsl) is shared by t
 
 The boats sample water height and current at eight points. Wind, mooring tension and fender contact also act on each body. A player standing on the moving deck is carried by it. The [Blender kit](harbor_kit.py) leaves the hulls out of the static collision and navigation bake. If you move a landing or change the hull shape, update the berths, cleats, fenders and collision boxes in `setup_yacht` and `forces`. Rebuild the main, far and navigation files together. Run the [mooring tests](../../tests/test_gannet_boats.cpp) with the `boats` tag.
 
+## Speedboat wakes
+
+Each boat sends [its wetted hull and steering state](../../src/engine/speedboat_wake.h) to the [local water solver](../../shaders/water_solver.comp). A tapered pressure footprint displaces water along the hull. Two jets push opposite the outboards' thrust. The solver transports the resulting waves and foam through the same cells as the current and shore wash. Releasing the throttle leaves the hull wave while the propeller wash subsides.
+
+Deep water wakes up in 3.2 m tiles around the recent track. The active area widens as waves travel away, then fades over the last half second of a four-second history. The camera window is 102.4 m across. The projected grid and the close-up intersection use the same local height offset, limited to 15 cm down and 30 cm up. The harbour attenuates incoming swell independently.
+
+Use the boat tests for coupling and track lifetime. With `VIBE_LOG_SOLVER=1` the game samples the water 5, 8, 12 and 16 m behind each active hull and logs the lowest and highest surface relative to the local level and the peak current.
+
+For a clear run from the harbour entrance, use `VIBE_TEST_BOAT=160,1,1,0.12,2` with the camera near (2350, 22, 4460). Test camera 2 follows from 24 m back. Cameras 0 and 1 retain the normal berth and driving views.
+
 ## The speedboats
 
 Three open boats lie between the floating finger pontoons at the middle jetty (`finger_berths`; `src/engine/speedboat.h` kBerth). An aluminium gangway goes down to them from the jetty; the yachts have a narrow stage of their own (`landing`). Press the use key beside one to get in or out, then use the car's throttle, brake and steering controls. The physics is `src/engine/speedboat.h` (tests/test_speedboat.cpp), the game side `src/engine/vk_engine/vehicles/speedboat.cpp`, the model `tools/harbor/make_speedboat.py` -> `assets/boats/speedboat.mesh`. On a network a boat's state travels as an aircraft numbered 64 to 66 (protocol 72). Test hooks: `VIBE_TEST_BOAT=<frame>[,<boat>[,<throttle>[,<steer>[,<camera>]]]]`, `VIBE_LOG_BOAT=1`.

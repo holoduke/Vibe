@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/speedboat.h"
+#include "engine/speedboat_wake.h"
 
 namespace {
 using namespace vibe;
@@ -12,6 +13,52 @@ struct Run {
     template <class S> void go(float s, S&& sea) { for (int i = 0; i < int(s / kDt); ++i) { b.step(world, kDt, sea); world.step(kDt); } }
     float yaw() const { const auto f = b.ahead(); return std::atan2(f.x, -f.z); }
 };
+
+TEST_CASE("speedboat: hull and propeller couple independently to the water", "[boat][wake]") {
+    Boat b;
+    WakeSource s{};
+    b.id=1; b.v={0,0,-18.f};
+    REQUIRE_FALSE(wake_source(b,s)); // tied up
+    b.moored=false;
+    REQUIRE(wake_source(b,s));
+    CHECK(s.hull.w==-1.f);
+    CHECK(s.motion.y==-18.f);
+    CHECK(s.motion.z==1.f);
+    CHECK(s.motion.w==0.f); // coasting
+    b.v={}; b.push=-.8f; b.swing=.3f;
+    REQUIRE(wake_source(b,s));
+    CHECK(s.motion.w==-.8f);
+    CHECK(s.shape.w==.3f);
+    b.stern_wet=0.f;
+    CHECK_FALSE(wake_source(b,s));
+    b.wet=0.f; b.v={4,2,10};
+    CHECK_FALSE(wake_source(b,s)); // airborne
+}
+
+TEST_CASE("speedboat: the wake follows a turn, scrolls with the grid and dies away", "[boat][wake]") {
+    WakeArea area;
+    const glm::vec2 org(2200.f,4400.f);
+    const auto at=[&](int x,int y){return area.mask[(y*32+x)/4][x%4];};
+    for (int i=0;i<60;++i) {
+        area.begin(.04f);
+        const auto p=glm::vec2(8.f+std::max(0,i-30)*.25f,8.f+std::min(i,30)*.25f);
+        area.mark(0,org+p*WakeArea::tile);
+        area.cover(org);
+        REQUIRE(area.active);
+        CHECK(at(int(p.x),int(p.y))>0.f);
+        CHECK(at(31,31)==0.f);
+    }
+    CHECK(at(8,8)>0.f);
+    CHECK(at(8,15)>0.f);
+    area.begin(.05f);
+    area.cover(org+glm::vec2(4,0)*WakeArea::tile);
+    CHECK(at(4,8)>0.f);
+    CHECK(at(11,15)>0.f);
+    area.begin(4.1f);
+    area.cover(org);
+    CHECK_FALSE(area.active);
+    CHECK(at(4,8)==0.f);
+}
 
 TEST_CASE("speedboat: idle berths sleep before moving and occupied boats", "[boat][physics]") {
     Run r;

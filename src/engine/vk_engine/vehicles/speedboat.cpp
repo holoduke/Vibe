@@ -10,6 +10,7 @@
 // Hooks: VIBE_TEST_BOAT=<frame>[,<boat>[,<throttle>[,<steer>[,<camera>]]]] sits in a boat and drives it; VIBE_LOG_BOAT=1.
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/speedboat.h"
+#include "engine/speedboat_wake.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/hud_mode.h"
 #include "anim/seat_extras.h"
@@ -174,6 +175,12 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         for (int i = 0; i < kCount; ++i) {
             auto& b = speedboats_->boats[i].b;
             b.berth = kPlace + glm::vec3(kBerth[i].x, 0.0f, kBerth[i].z); b.berth_yaw = kBerth[i].yaw;
+            // VIBE_TEST_BOAT camera 2 starts in the clear channel for a
+            // wake measurement. Standard cameras start at the pontoon.
+            if (test().frame>=0 && test().cam==2 && test().boat==i) {
+                b.berth=glm::vec3(2350.f,0.f,4460.f);
+                b.berth_yaw=1.57079633f;
+            }
             b.go_home(rt_.water_level);
             speedboats_->boats[i].drawn = speedboats_->boats[i].drawn_prev = b.body;
         }
@@ -305,9 +312,13 @@ void VulkanEngine::boat_after(float dt) {
                 }
                 if (world_sound_ && S.clips && o.slap_t <= 0.0f) { world_sound_->play_at(ClipID::BoatSlap, glm::vec3(o.drawn[3]), 0.25f + 0.6f * h, 0.12f, 0.1f); o.slap_t = 0.28f; }
             }
-            // the wash: rings off the stern, closer together the faster it goes
+            // Distant fallback only. Rings in the local solver would inject
+            // a second, circular splash into the propeller wash.
             o.ring += v * dt;
-            if (o.ring > 2.2f && d < 150.0f) { o.ring = 0.0f; add_water_ripple(tail.x, tail.z, 0.020f + 0.045f * k); }
+            if (o.ring > 2.2f && d < 150.0f) {
+                o.ring = 0.0f;
+                if (!speedboat::has_local_wake({tail.x,tail.z})) add_water_ripple(tail.x, tail.z, 0.020f + 0.045f * k);
+            }
         }
         o.b.slam = 0.0f; o.slap_t = std::max(0.0f, o.slap_t - dt);
         // ---- ITS SOUND: idling and running one over the other by the revs, the water along the hull by the speed
@@ -342,11 +353,12 @@ void VulkanEngine::boat_after(float dt) {
         if (!S.view_set) S.chase_yaw = yaw;
         S.chase_yaw += std::remainder(yaw - S.chase_yaw, 6.2831853f) * (1.0f - std::exp(-dt * 3.2f));
         y = S.chase_yaw + S.look_yaw; p = -0.17f + S.look_pitch;
+        if (S.cam==2) p=-.48f;
         const glm::vec3 look(std::sin(y) * std::cos(p), std::sin(p), -std::cos(y) * std::cos(p));
         glm::vec3 mid = c + glm::vec3(0.0f, 1.35f, 0.0f);
         if (!S.view_set) S.eye = mid;
         S.eye.x = mid.x; S.eye.z = mid.z; S.eye.y += (mid.y - S.eye.y) * (1.0f - std::exp(-dt * 6.0f));      // (the chop is the boat's, not the picture's)
-        const float back = 8.6f + 0.06f * v;
+        const float back = S.cam==2 ? 24.f : 8.6f + 0.06f * v;
         eye = S.eye - look * back;
         if (physics_) if (const auto h = physics_->raycast_static(S.eye, -look, back + 0.3f); h.hit) eye = S.eye - look * std::max(2.2f, glm::distance(h.position, S.eye) - 0.3f);
         eye.y = std::max(eye.y, std::max(water_surface_live(eye.x, eye.z), car_ground(eye.x, eye.z)) + 0.55f);
@@ -367,15 +379,6 @@ void VulkanEngine::boat_parts(std::vector<const CastleMeshGpu*>& out) const {
     for (const auto& o : speedboats_->boats) {
         if (glm::distance(glm::vec3(o.drawn[3]), eye) > kDrawn) continue;
         for (const auto& p : o.parts) if (p.rig != SpeedboatState::Part::Fender || !o.manned) out.push_back(&p.g);
-    }
-}
-
-// The moving boats, for the water solver (their bow wave and wash: water_solver.cpp).
-void VulkanEngine::boat_wakes(std::vector<glm::vec4>& place_radius, std::vector<glm::vec3>& vel) const {
-    if (!speedboats_) return;
-    for (const auto& o : speedboats_->boats) {
-        if (!o.b.id || glm::length(o.b.v) < 0.4f) continue;
-        for (float z : { -1.7f, 1.4f }) { place_radius.push_back(glm::vec4(o.b.point({ 0.0f, 0.0f, z }), 1.05f)); vel.push_back(o.b.v); }
     }
 }
 
