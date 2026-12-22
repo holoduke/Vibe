@@ -1837,7 +1837,9 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         else if (look.gear == 2) extra[1] = level(people_->cap[look.head]);
     }
     if (!body) return;
-    const bool cap=mp_->draw && mp_->draw->corpse && mp_->draw->head_damage.gone();
+    const int piece = mp_->draw ? mp_->draw->piece_drawn : 0;      // (a limb that came off, people/gore.cpp: the body's mesh alone)
+    if (piece) { head = nullptr; extra[0] = extra[1] = nullptr; }
+    const bool cap=!piece && mp_->draw && mp_->draw->corpse && mp_->draw->head_damage.gone();
     if (cap) extra[0]=extra[1]=nullptr;
     if (person) people_check(mp_->draw->person, mp_->draw->dress, look, pbuild);
     // the look block: six rows after the bones in this character's region (shaders/people.glsl)
@@ -1860,6 +1862,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
                 w[k * 2 + 1] = glm::vec4(n, wd.size);
             }
         }
+        if (fallen) gore_stumps(*mp_->draw, w, int(kBodyWounds));
         auto* rows=body_palette_map_+size_t(palette);
         std::memcpy(rows+kWoundRow,w,6*sizeof(*w));
         // Extra slots follow all bones including cloth and hair chains.
@@ -1917,7 +1920,7 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
                                  float(palette), palette_prev >= 0 ? float(palette_prev + 1) : 0.0f, 0.0f);
     if (cap) pc.grass_params.x=float(body_bone("Head")+1);
     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
-    draw_mesh(*body, 0u);
+    draw_mesh(*body, piece ? 4u : 0u);
     // (a full-detail head among the nearest faces: its face shapes - .w = 1 + its first vec4 in the shapes' output; face_morph.cpp)
     // (the player's own head, seen in a talk: it speaks - its slot goes by kOwnFaceId, people/face_morph.cpp)
     const uint32_t face_id = mp_->draw ? (mp_->draw->own ? kOwnFaceId : (person ? mp_->draw->id : 0u)) : 0u;
@@ -2557,7 +2560,8 @@ void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyh
     const size_t count=a.corpse ? a.wounds.size() : 3u;
     size_t index = a.wound_next++ % count;
     const auto local=Rt*(at-T_of(size_t(best)));
-    const bool torn=a.corpse && down;
+    // (who still stands: a rifle's hole, smaller, and not through - the axis' length says how deep the eye sees, game/gore.h half_through)
+    const bool torn=down || (site.heavy && !site.distal());
     float previous=0.f;
     float nearest=.045f;
     bool empty=false;
@@ -2576,9 +2580,9 @@ void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyh
     MpAvatar::Wound& w = a.wounds[index];
     w.bone = best;
     w.c = local;
-    w.n = Rt * -d;
+    w.n = Rt * -d * (down ? gore::half_through(site.zone) : 1.0f);
     w.born = now_ms() * 0.001;
-    w.size = torn ? bodyhit::tear_size(site.heavy,previous) : site.size(down);
+    w.size = !torn ? site.size(down) : down ? bodyhit::tear_size(site.heavy,previous) : std::min(bodyhit::tear_size(false,previous),6.0f);
 }
 
 bool VulkanEngine::metahumans_available() const {

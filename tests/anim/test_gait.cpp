@@ -3,6 +3,7 @@
 // bounds for what reads as wonky: planted feet that slide, the matcher hopping (and hopping to the mirrored step), legs
 // that snap, MotionBricks on plain flat ground. Measured numbers, the LaFAN1 cook's too: docs/animation/lafan.md "Motion".
 #include "anim/gait_harness.h"
+#include "anim/hit_takes.h"
 #include "anim/lean_measure.h"
 #include "anim/offline/lafan.h"
 #include "anim/offline/motion_build.h"
@@ -688,7 +689,7 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     REQUIRE(set.moving_aim[0] < 0);
     REQUIRE(set.moving_aim[1] < 0);
     REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
-    REQUIRE(set.runtime->num_clips() == count+9);
+    REQUIRE(set.runtime->num_clips() == count+9+int(std::size(vibe::anim::hits::falls)+std::size(vibe::anim::hits::stands)));
     for (const char* name : {"kimodo_guard_left", "kimodo_guard_right"}) {
         const auto id = set.runtime->find_clip(name);
         REQUIRE(id >= count+7);

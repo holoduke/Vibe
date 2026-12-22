@@ -265,7 +265,10 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         for (const MpAvatar& a : mp_->avatars)
             if (a.id && a.drawn) add(a.model, a.prev_model, a.palette, a.person, a.dress, a.build, a.corpse, a.outfit);
     for (const Corpse& c : corpses_)
-        if (c.rag && c.av.drawn) add(c.av.model, c.av.model, c.av.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit);
+        if (c.rag && c.av.drawn) {
+            add(c.av.model, c.av.model, c.av.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit);
+            for (const auto& p : c.av.pieces) add(c.av.model, c.av.model, p.palette, c.av.person, c.av.dress, c.av.build, true, c.av.outfit);
+        }
     // The people of the NPC engine (npc_world.cpp): the same rule - within kRange, the nearest
     // kRtBodies of everybody are in the ray-traced scene (they cast the sun's sharp shadow and
     // show in reflections); further off, the small-object shadow map has them (clutter_shadow.cpp).

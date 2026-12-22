@@ -396,7 +396,7 @@ void main() {
             vec3  sg = sign(dd) * (dFdx(hw) * R1 + dFdy(hw) * R2);
             vec3  N = normalize(abs(dd) * Np - sg);
             if (m < 0.01) discard;                              // (after the derivatives: they need the whole pixel quad)
-            vec3  fresh = vec3(0.30, 0.008, 0.007), dried = vec3(0.10, 0.022, 0.016);
+            vec3  fresh = vec3(0.165, 0.006, 0.005), dried = vec3(0.10, 0.022, 0.016);
             vec3  alb = mix(fresh, dried, smoothstep(0.0, 1.0, dry)) * (1.0 - 0.45 * rim) * (0.85 + 0.3 * n);
             BLOOD_SHADE(N, alb, wet)
             float a = clamp(vTint.x * m * inten, 0.0, 1.0);
@@ -406,6 +406,8 @@ void main() {
             if (dot(N,V) < 0.0) N = -N;
             float seed = fract(vTint.z * 1.618);
             vec3 alb = mix(vec3(0.055,0.006,0.005),vec3(0.28,0.045,0.024),seed);
+            if (seed > 0.88) alb = mix(vec3(0.33,0.26,0.19),vec3(0.20,0.02,0.015),smoothstep(0.35,0.75,vnoise(vWorld*160.0+vTint.z)));      // (a splinter of bone, bloodied)
+            else if (seed > 0.76) alb = vec3(0.21,0.075,0.055);
             BLOOD_SHADE(N, alb, 0.42)
             float a = clamp(inten * vTint.x,0.0,1.0);
             outColor = vec4(fxf_fog(lit*a,a,distance(vWorld,scene.camera_pos.xyz)),a);
@@ -427,9 +429,11 @@ void main() {
             // the mist: a soft disc with a ragged edge
             float r2 = dot(vUv, vUv);
             if (r2 > 1.0) discard;
-            float n = vnoise(vec3(vUv * 2.3, vTint.z)) * 0.6 + vnoise(vec3(vUv * 6.1, vTint.z + 3.0)) * 0.4;
-            float a = vTint.x * (1.0 - smoothstep(0.30, 1.0, r2 + (n - 0.5) * 0.7));
-            lit = vec3(0.34, 0.008, 0.006) * (sunv * 0.55 + scene.sky_color.rgb * 0.45 + flocal * 0.5 + 0.03);
+            // (torn into wisps: until 2026-12-22 it was a disc with a frayed rim, and read as a red ball)
+            float n = vnoise(vec3(vUv * 2.1, vTint.z)) * 0.45 + vnoise(vec3(vUv * 5.3, vTint.z + 3.0)) * 0.33 + vnoise(vec3(vUv * 12.7, vTint.z + 9.0)) * 0.22;
+            float dens = clamp((1.0 - r2) * 0.85 + (n - 0.62) * 4.2, 0.0, 1.0) * smoothstep(1.0, 0.72, r2);
+            float a = vTint.x * dens;
+            lit = vec3(0.20, 0.006, 0.005) * (sunv * 0.55 + scene.sky_color.rgb * 0.45 + flocal * 0.5 + 0.03);
             a = clamp(a * inten, 0.0, 1.0);
             outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
         }
