@@ -396,7 +396,7 @@ void VulkanEngine::party_tick(float dt) {
     }
     // ---- the player's game
     Game& G = P.game;
-    if (static const char* tb = std::getenv("VIBE_TEST_PARTY_BOWL"); tb && int(frame_number_) >= std::atoi(tb) && frame_number_ % 90 == 0) party_use();
+    if (static const char* tb = std::getenv("VIBE_TEST_PARTY_BOWL"); tb && int(frame_number_) >= std::atoi(tb) && frame_number_ % 90 == 0) { const bool took = party_use(); const glm::vec3 d = player_.position - P.at; log::infof("[party] bowl: %s, lane %d, state %d, player at (%.2f %.2f %.2f) of the plot", took ? "yes" : "no", P.game.lane, int(P.game.at), double(d.x), double(d.y), double(d.z)); }
     if (G.at != Game::At::None) {
         const glm::vec3 foot = player_.position - lane_at(P, G.lane, 0.0f, 0.0f, 0.0f);
         const bool by = std::abs(foot.x) < 3.2f && foot.z > -1.5f && foot.z < 7.5f && std::abs(foot.y) < 2.5f;
