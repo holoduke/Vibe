@@ -2234,13 +2234,24 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
             const float s = body_grip();
             const float old_mu = k.mu * g;
             if (s > 0.0f) {
-                if (closing > 2.0f)      // (a blow: 2 m/s nothing, 8 m/s all of it)
-                    for (int j = 0; j < 3; ++j) dig_[k.node[j]] = std::max(dig_[k.node[j]], std::min(1.0f, (closing - 2.0f) / 6.0f));
+                const float skid=car_landing::skid_share(glm::dot(k.n,R_[1]),closing,slide);
+                // A predicted contact must not prime the next real impact.
+                // Sliding on the floor does not leave a corner dug in either.
+                if (k.touching && closing > 2.0f) {
+                    const float bite=(1.f-skid)*std::min(1.f,(closing-2.f)/6.f);
+                    for (int j = 0; j < 3; ++j) dig_[k.node[j]] = std::max(dig_[k.node[j]],bite);
+                }
                 float dig = 0.0f;
                 for (int j = 0; j < 3; ++j) dig += k.w[j] * dig_[k.node[j]];
                 const float sq = std::max({ std::abs(glm::dot(k.n, R_[0])), std::abs(glm::dot(k.n, R_[1])), std::abs(glm::dot(k.n, R_[2])) });
                 const float flat = std::clamp((sq - 0.9f) / 0.08f, 0.0f, 1.0f);      // (square on a face within ~12 deg)
                 k.mu = body_grip_mu(g, flat, dig, old_mu, s);
+                // Retain the surface and grip setting. Only sliding friction
+                // changes, never the impulse supporting the car.
+                if (skid>0.f) {
+                    const float glide=.58f*body_grip_mu(g,1.f,0.f,old_mu,1.f);
+                    k.mu=glm::mix(k.mu,std::min(k.mu,glide),skid*std::min(1.f,s));
+                }
             } else k.mu = old_mu;
             k.body_mu = true;
         }

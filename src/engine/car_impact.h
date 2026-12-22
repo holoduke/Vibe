@@ -17,6 +17,7 @@ struct Blow {
     float closing,slide;
     bool floor;
     float half_width=0;
+    float floor_half_length=0;
 };
 
 struct Contacts {
@@ -46,7 +47,7 @@ struct Contacts {
         // Use the body's axes even when the car has turned or rolled.
         const auto across=std::abs(glm::dot(out.normal,right))>.90f ? back:right;
         glm::vec3 sum(0);
-        float weight=0,lo=0,hi=0;
+        float weight=0,lo=0,hi=0,front=0,rear=0;
         unsigned kept=0;
         for (unsigned i=0;i<count;++i) {
             auto hit=samples[i];
@@ -62,6 +63,13 @@ struct Contacts {
                     const float x=glm::dot(offset,across);
                     lo=std::min(lo,x);
                     hi=std::max(hi,x);
+                    // A long ridge under the tunnel supports more than
+                    // the midpoint of the reported floor contacts.
+                    if (out.floor) {
+                        const float z=glm::dot(offset,back);
+                        front=std::min(front,z);
+                        rear=std::max(rear,z);
+                    }
                 }
             } else {
                 hit.closing-=std::max(0.f,dot)*out.closing;
@@ -75,6 +83,7 @@ struct Contacts {
             // the measured endpoints even on a densely sampled arch.
             out.point+=offset+across*(.5f*(lo+hi)-glm::dot(offset,across));
             out.half_width=.5f*(hi-lo);
+            if (out.floor) out.floor_half_length=.5f*(rear-front);
         }
         return true;
     }

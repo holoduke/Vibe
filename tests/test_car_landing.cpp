@@ -9,6 +9,7 @@
 #include "engine/car_engine_damage.h"
 #include "engine/car_landing.h"
 #include "engine/car_impact.h"
+#include "engine/car_underbody.h"
 #include "npc/car_handling.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -444,6 +446,121 @@ TEST_CASE("landings: a crash into a wall is what it was before the landing rule"
             CHECK(a.off == b.off);
             if (kmh > 45.0f) CHECK(b.front > 0.2f);      // (and it is a crash: the front pays)
         }
+    }
+}
+
+TEST_CASE("Underbody parts fit every road chassis and stay clear of the wheels", "[car_landing][underbody]") {
+    int count=0;
+    size_t peak=0;
+    for (const auto& entry:std::filesystem::directory_iterator("assets")) {
+        const auto dir=entry.path().generic_string();
+        const auto json=read_file(dir+(dir=="assets/jeep"?"/jeep.json":"/car.json"));
+        if (json.empty() || !std::filesystem::exists(dir+"/body.mesh")) continue;
+        CAPTURE(dir);
+        const auto groups=game::load_mesh_groups((dir+"/body.mesh").c_str());
+        REQUIRE_FALSE(groups.empty());
+        car_damage::Shape s;
+        s.wheel_r=json_num(json,"wheel_radius",0);
+        const float width=json_num(json,"wheel_width",0), rear=json_num(json,"wheel_width_rear",width);
+        const char* names[]={"front_left","front_right","rear_left","rear_right"};
+        for (int i=0;i<4;++i) {
+            const auto open=json.find('[',json.find(names[i]));
+            REQUIRE(open!=std::string::npos);
+            auto& hub=s.wheel[i];
+            REQUIRE(std::sscanf(json.c_str()+open,"[ %f , %f , %f",&hub.x,&hub.y,&hub.z)==3);
+        }
+        s.hull_x=.5f*json_num(json,"hull_width",2.f*std::abs(s.wheel[0].x));
+        const auto layout=car_structure::layout(dir);
+        const auto y=car_underbody::deck(groups,.5f*(s.wheel[0].z+s.wheel[2].z),0.f);
+        CAPTURE(y);
+        REQUIRE(y>.05f);
+        auto parts=car_underbody::build(s,width,rear,y,layout,.5f);
+        size_t triangles=0;
+        for (const auto* m:{&parts.structure,&parts.metal}) {
+            REQUIRE_FALSE(m->empty());
+            REQUIRE(m->n.size()==m->p.size());
+            REQUIRE(m->idx.size()%3==0);
+            triangles+=m->idx.size()/3;
+            bool geometry=true,clear=true;
+            for (const auto& v:m->p) {
+                clear &= v.y>.045f && std::abs(v.x)<s.hull_x;
+                for (int w=0;w<4;++w) {
+                    const auto d=v-s.wheel[w];
+                    if (std::abs(d.z)<s.wheel_r)
+                        clear &= std::abs(d.x)>.5f*(w<2?width:rear);
+                }
+            }
+            for (size_t i=0;i<m->idx.size();i+=3) {
+                auto a=m->idx[i], b=m->idx[i+1], c=m->idx[i+2];
+                const auto n=glm::cross(m->p.at(b)-m->p.at(a),m->p.at(c)-m->p.at(a));
+                geometry &= glm::dot(n,m->n[a])>1.e-9f;
+            }
+            CHECK(geometry);
+            CHECK(clear);
+        }
+        CHECK(triangles<=600);
+        peak=std::max(peak,triangles);
+        ++count;
+    }
+    CHECK(count>=30);
+    std::printf("[underbody] %d chassis, at most %zu triangles per vehicle\n",count,peak);
+}
+
+TEST_CASE("Only a sliding floor loses edge bite, including on a bank", "[car_landing][body_grip]") {
+    using car_landing::skid_share;
+    CHECK(skid_share(1.f,4.f,24.f)==1.f);
+    CHECK(skid_share(1.f,12.f,5.f)==0.f);
+    CHECK(skid_share(1.f,0.f,1.f)==0.f);
+    CHECK(skid_share(-1.f,4.f,24.f)==0.f);
+    CHECK(skid_share(.84f,4.f,24.f)==0.f);
+    CHECK(skid_share(.94f,4.f,24.f)>.4f);
+    CHECK(skid_share(.94f,4.f,24.f)<.6f);
+    const glm::mat3 bank(glm::rotate(glm::mat4(1.f),.60f,glm::vec3(0,0,1)));
+    CHECK(skid_share(glm::dot(bank[1],bank[1]),4.f,24.f)==1.f);
+}
+
+TEST_CASE("A concentrated floor strike can puncture the sump or pinch the gearbox", "[car_landing][car_damage]") {
+    for (bool rear:{false,true}) {
+        CAPTURE(rear);
+        const auto units=car_engine::floor_units(-1.3f,1.3f,rear);
+        CHECK((units.sump>0.f)==rear);
+        car_engine::RunningGear gear;
+        auto strike=[&](float x,float z,float speed,float width=0.f) {
+            const glm::vec3 p{x,.18f,z};
+            const auto blow=car_landing::body_blow({}, {0,1,0},p,speed,40.f,{-1,.1f,-2},{1,1.5f,2});
+            REQUIRE(blow.floor);
+            car_engine::strike_floor(gear,units,p,blow.closing,width,0.f,1.f);
+        };
+        strike(0,units.sump,8.9f);
+        strike(0,-units.sump,16.f);
+        strike(.64f,units.sump,15.f);
+        strike(0,units.sump,15.f,.72f);
+        // Two patches on a long ridge after a quarter turn. Their
+        // average lies directly below the sump, but neither hit it.
+        car_impact::Contacts ridge;
+        for (float d:{-.65f,.65f})
+            ridge.add({{units.sump+d,.18f,0},{0,-1,0},10.f,0.f,true});
+        car_impact::Blow hit;
+        REQUIRE(ridge.take(hit,{0,0,-1},{1,0,0}));
+        CHECK(hit.half_width==0.f);
+        CHECK(hit.floor_half_length>.64f);
+        car_engine::strike_floor(gear,units,{0,.18f,hit.point.x},hit.closing,hit.half_width,
+                                 hit.floor_half_length,1.f);
+        CHECK(gear.repair_need()==0.f);
+        strike(0,units.sump,12.f);
+        const float leak=gear.oil_leak;
+        CHECK(leak>.1f);
+        CHECK(leak<1.f);
+        CHECK(gear.gearbox==0.f);
+        CHECK(gear.oil==1.f);
+        strike(0,units.sump,12.f);
+        CHECK(gear.oil_leak==leak);
+        CHECK(gear.step(1.f,true,.5f,20.f)==1.f);
+        CHECK(gear.oil<1.f);
+        strike(0,units.transmission,15.f);
+        CHECK(gear.oil_leak==leak);
+        CHECK(gear.transmission(0)<.9f);
+        CHECK(gear.transmission(0)>0.f);
     }
 }
 
