@@ -15,6 +15,7 @@ import bpy, math, os, random, sys
 from mathutils import Vector, Matrix
 
 _here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(_here), 'mesh'))      # (mesh_parts.py)
 exec(open(os.path.join(_here, 'beach_lib.py')).read())
 exec(open(os.path.join(_here, 'bar_roof.py')).read())                                   # (the bar's thatched roof: bar_roof(), write_bar_roof())
 exec(open(os.path.join(os.path.dirname(_here), 'signs', 'sign_lib.py')).read())      # (text(): lettering as geometry)
@@ -1418,6 +1419,9 @@ def aisle_node(ax, y):
     if key not in AISLE:
         AISLE[key] = NODE('n%d_%d' % (int(ax * 10), int(round(y * 10)) + 2000), (ax, y, ground(ax) + 0.02))
     return AISLE[key]
+
+
+exec(open(os.path.join(_here, "pier_kit.py"), encoding="utf8").read())      # (2026-12-22: the pier made again, on the plain one's colliders and nodes)
 
 
 def build():
