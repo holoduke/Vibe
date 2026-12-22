@@ -2,7 +2,7 @@
 
 ![Ritler driving a red convertible along a winding riverside road in Vibe](docs/art/vibe-gameplay.jpg)
 
-**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/Vibe/video/?play=1) · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=2e4ac25a) · [Download for Windows](https://vibethegame.com/#play)
+**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://holoduke.github.io/Vibe/video/?play=1) · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=collision2) · [Download for Windows](https://vibethegame.com/#play)
 
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
 Everything in this game is done via AI. 3D renderer, meshes, sounds, animations, level design. There is no asset manager, level editor or any other UI. What we have is an environment that works well with AI.
@@ -21,7 +21,7 @@ Important: This engine was written by AI for humans. No code was (and never wll 
 
 ## Gameplay demos
 
-**[Open the hover gallery](https://holoduke.github.io/Vibe/video/?v=2e4ac25a)** · Hover over a clip on desktop to preview it. Click or tap to watch with sound.
+**[Open the hover gallery](https://holoduke.github.io/Vibe/video/?v=collision2)** · Hover over a clip on desktop to preview it. Click or tap to watch with sound.
 
 The previews below loop on GitHub. Choose one to open the full clip.
 
@@ -79,13 +79,13 @@ The previews below loop on GitHub. Choose one to open the full clip.
       </a> · 0:09
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=rollover&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=rollover&amp;play=1&amp;v=collision2">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/rollover.jpg">
-          <img src="docs/video/rollover.webp" alt="An off-roader collides with a red car and rolls across the highway." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/rollover.jpg?v=collision2">
+          <img src="docs/video/rollover.webp?v=collision2" alt="An off-roader hits an angled red sports car on the highway, scattering debris across the lane." width="544">
         </picture><br>
-        <strong>Highway rollover</strong>
-      </a> · 0:08
+        <strong>Highway collision</strong>
+      </a> · 0:05
     </td>
   </tr>
   <tr>
@@ -240,22 +240,22 @@ The previews below loop on GitHub. Choose one to open the full clip.
   </tr>
   <tr>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=windscreen&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=windscreen&amp;play=1&amp;v=collision2">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/windscreen.jpg">
-          <img src="docs/video/windscreen.webp" alt="A pickup takes a side impact, a vehicle tumbles onto its roof and a wheel breaks free." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/windscreen.jpg?v=collision2">
+          <img src="docs/video/windscreen.webp?v=collision2" alt="A pickup shunts an off-roader into the side of a yellow car on the runway." width="544">
         </picture><br>
-        <strong>Glass and steel</strong>
-      </a> · 0:08
+        <strong>Three-car pileup</strong>
+      </a> · 0:04
     </td>
     <td width="50%" align="center">
-      <a href="https://holoduke.github.io/Vibe/video/?demo=impact&amp;play=1&amp;v=2e4ac25a">
+      <a href="https://holoduke.github.io/Vibe/video/?demo=impact&amp;play=1&amp;v=collision2">
         <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/impact.jpg">
-          <img src="docs/video/impact.webp" alt="An off-roader meets a red convertible head-on and flips above the runway." width="544">
+          <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/impact.jpg?v=collision2">
+          <img src="docs/video/impact.webp?v=collision2" alt="An off-roader gets up to speed on the runway and strikes the front of a red convertible." width="544">
         </picture><br>
         <strong>Head-on at the airstrip</strong>
-      </a> · 0:14
+      </a> · 0:06
     </td>
   </tr>
   <tr>

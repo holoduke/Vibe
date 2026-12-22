@@ -96,7 +96,7 @@
     ["tennis","Tennis at West Court","0:12","Island life"],
     ["soccer","Soccer at West Court","0:09","Island life"],
     ["longbar","A night at the Long Bar","0:09","Island life"],
-    ["rollover","Highway rollover","0:08","Physics"],
+    ["rollover","Highway collision","0:05","Physics"],
     ["dirt","Over the dirt jumps","0:11","Driving"],
     ["cascade","Over the falls","0:12","Water"],
     ["bus","The early bus","0:12","Island life"],
@@ -111,8 +111,8 @@
     ["highway","Four views at speed","0:10","Driving"],
     ["escape","On foot to full throttle","0:11","Driving"],
     ["cars","Northbank to the dirt track","0:16","Driving"],
-    ["windscreen","Glass and steel","0:08","Physics"],
-    ["impact","Head-on at the airstrip","0:14","Physics"],
+    ["windscreen","Three-car pileup","0:04","Physics"],
+    ["impact","Head-on at the airstrip","0:06","Physics"],
     ["shatter","Breakable glass","0:11","Physics"],
     ["firelight","Fire on the circuit","0:06","Physics"],
     ["afterdark","Night drive","0:09","Driving"],
@@ -136,9 +136,11 @@
   let current;
   let preview, timer;
 
+  const versions = { water: "quayside", rollover: "collision2", windscreen: "collision2", impact: "collision2" };
   function file(clip, ext) {
     if (clip === trailer) return (ext === "jpg" ? "poster.png" : "trailer.mp4") + "?v=bruna";
-    return clip.id + "." + ext + (clip.id === "water" ? "?v=quayside" : "");
+    const version = versions[clip.id];
+    return clip.id + "." + ext + (version ? "?v=" + version : "");
   }
 
   function stopVideo(video) {
@@ -231,9 +233,9 @@
 
   function readLocation() {
     const params = new URLSearchParams(location.search);
-    if (params.has("demo") || params.get("play") === "1") {
-      const clip = clips.find(item => item.id === params.get("demo"));
-      openPlayer(clip || trailer, params.get("play") === "1");
+    const clip = params.has("demo") ? clips.find(item => item.id === params.get("demo")) : trailer;
+    if (clip && (params.has("demo") || params.get("play") === "1")) {
+      openPlayer(clip, params.get("play") === "1");
     } else if (dialog.open) {
       stopVideo(movie);
       dialog.close();
