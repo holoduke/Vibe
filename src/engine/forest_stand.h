@@ -15,12 +15,13 @@
 // is a mixed belt of a few tens of metres.
 //
 // Used by nature/veg_stream.cpp (the streamed woods, a worker) and world_props.cpp (the home tile).
-// It only changes WHICH tree stands on a spot, never where a tree stands: the planters draw the same
+// Only the kind and size change. Keep positions fixed by letting the planters draw the same
 // dice in the same order as before. Pure arithmetic on floats: the same wood on every machine.
 // Tests: tests/test_forest_stand.cpp `[forest]`.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace vibe::stand {
 
@@ -63,6 +64,79 @@ inline float pine_share(float wx, float wz, float h, float water_level, float su
     return 0.04f + 0.92f * smoothstep(0.22f, 0.78f, s);
 }
 
+// The canopy breaks into smaller patches within a stand. Use home metres
+// for both planters. Two rotated fields avoid rows along the terrain grid.
+// Regrowth shortens trees after spacing has been decided. It also lets
+// light down to the bushes, which otherwise stay low under a closed canopy.
+struct Patch {
+    float regrowth;
+    float light;
+    float woods;
+
+    float tree_scale(float size_roll) const {
+        return 1.f - regrowth * (.56f - .22f * size_roll);
+    }
+    float bush_scale() const {
+        return 1.f + woods * (.24f * light - .32f) + .28f * regrowth;
+    }
+};
+
+inline Patch patch(float x, float z, float cover) {
+    const float woods = smoothstep(.08f, .52f, cover);
+    if (woods == 0.f) return {};
+    const float a = .8f*x + .6f*z, b = .8f*z - .6f*x;
+    const float opening = vnoise(a / 36.f + 19.7f, b / 36.f - 53.1f);
+    const float fringe = vnoise(x / 14.f - 31.7f, z / 14.f + 8.3f);
+    const float regrowth = woods * smoothstep(.54f, .79f, .73f * opening + .27f * fringe);
+    const float light = vnoise(b / 73.f - 16.3f, a / 73.f + 24.7f);
+    return {regrowth, light, woods};
+}
+
+// Indices in the two foliage atlas sheets. Build the pools from the
+// generated models, since different seeds can have different leaf mixes.
+enum Leaf { Oak, Spruce, Birch, Pine, Maple, Larch, Willow, LeafCount };
+
+struct Palette {
+    std::vector<int> models[LeafCount];
+
+    void add(int cell, int model) {
+        if (cell >= 0 && cell < LeafCount) models[cell].push_back(model);
+    }
+
+    int choose(int fallback, bool conifer, const Patch& p, float x, float z,
+               float above_water, float sunny, float which) const {
+        if (p.woods == 0.f) return fallback;
+        // Leave interlopers even at the centre of a patch. Single-model
+        // species get a smaller share to avoid rows of identical crowns.
+        const float moisture = 1.f - smoothstep(3.f, 13.f, above_water);
+        const float sun = std::clamp(sunny * 2.5f, -1.f, 1.f);
+        const float warmth = p.light + .14f * sun;
+        Leaf kind;
+        if (conifer) {
+            kind = warmth < .43f ? Spruce : warmth > .72f ? Larch : Pine;
+        } else if (moisture > .36f && p.light < .32f + .44f * moisture) {
+            kind = Willow;
+        } else if (p.regrowth > .38f || warmth > .62f) {
+            kind = Birch;
+        } else {
+            kind = warmth < .32f ? Maple : Oak;
+        }
+        // Keep the new willow crowns off dry uplands even if the original
+        // uniform roll happened to land on one.
+        if (!conifer && moisture == 0.f && !models[Birch].empty()) {
+            const auto& wet = models[Willow];
+            if (std::find(wet.begin(), wet.end(), fallback) != wet.end())
+                fallback = models[Birch][size_t(which * float(models[Birch].size())) % models[Birch].size()];
+        }
+        const auto& group = models[kind];
+        if (group.empty()) return fallback;
+        const float bias = group.size() == 1 ? .44f : .76f;
+        const float mix = lattice(int(std::floor(x)) ^ 0x359D, int(std::floor(z)) ^ 0x5E71);
+        if (mix >= bias * p.woods) return fallback;
+        return group[std::min(size_t(which * float(group.size())), group.size() - 1)];
+    }
+};
+
 // Standing dead wood. Keep isolated losses throughout the forest, with
 // small patches of heavier damage. Thin out towards open grassland.
 // Sample in home coordinates even when rendering from another chart.
@@ -85,5 +159,19 @@ struct Snags {
         return bare >= 0 ? bare : live;
     }
 };
+
+// Both home and streamed trees use this after the spacing test and before
+// building collisions. Veteran trees and volcanic snags bypass it.
+struct Tree { int model; float scale; };
+
+inline Tree grow(const Palette& palette, const Snags& snags, int model, bool conifer,
+                 float x, float z, float cover, float above_water, float sunny,
+                 float which, float size, float scale) {
+    const int selected = snags.choose(model, x, z, cover);
+    if (selected != model || cover <= .08f) return {selected, scale};
+    const auto p = patch(x, z, cover);
+    return {palette.choose(model, conifer, p, x, z, above_water, sunny, which),
+            scale * p.tree_scale(size)};
+}
 
 }  // namespace vibe::stand

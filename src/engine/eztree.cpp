@@ -389,6 +389,14 @@ struct Gen {
         tw.hang = birch ? 0.9f : 0.0f; tw.sag = birch ? 0.7f : 0.1f; tw.lift = birch ? 0.0f : 0.25f;
         tw.leaves = std::max(o.leaf_count, 1); tw.leaf_ang = 0.75f; tw.leaf_droop = birch ? 0.7f : 0.15f;
 
+        if (birch && o.leaf_kind == 6.f) {
+            // Willow sprays hang in long curtains off the scaffold branches.
+            tw.len = .158f * H;
+            tw.hang = 1.48f;
+            tw.sag = 1.2f;
+            tw.leaf_droop = 1.05f;
+        }
+
         // A limb off the stem: out to the crown's outline, side branches along its outer three quarters,
         // twigs on those and on its own end.
         auto limb = [&](glm::vec3 p, glm::vec3 d, float rad, float collar, int segs, float sag, float lift, float prio) {

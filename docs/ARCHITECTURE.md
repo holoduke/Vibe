@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Woodland variation](systems/forest-micromaps.md#woodland-variation) covers local species mixes, canopy gaps and shrub height in both forest renderers.
 - 2026-12-22. The [bus shelter guide](systems/places.md#bus-shelters-and-timber-fences) covers bullet impacts, damage to fittings and support failure.
 
 - 2026-12-22. [Range target damage](systems/places.md#range-target-damage) covers punched cards, dented plates, detachable mounts and projectile sweeps.

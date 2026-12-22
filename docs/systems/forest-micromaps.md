@@ -79,6 +79,14 @@ With **Enhanced (OMMLOD)** selected, expand **Advanced forest options** and rest
 
 The [adaptive tessellation sample](https://github.com/nvpro-samples/vk_tessellated_clusters) uses a different geometry pipeline. Here the existing quadtree measures midpoint error on both axes and diagonals of its cached 5 by 5 ground samples. It projects that error with the camera focal length, targeting about 0.65 pixels. The estimate assumes smooth quadratic curvature. Distance limits, 10% hysteresis and the 1,024-patch budget bound changes. Borrowed boxes use distance until the worker returns the samples. The worker prefetch walk uses the same criterion. Skirts, the final terrain hit refinement, roads and planting masks are shared.
 
+### Woodland variation
+
+The home tile and streamed cells call [stand::grow](../../src/engine/forest_stand.h) in home coordinates. A 73 m noise field and slope exposure favour spruce in shade, pine on intermediate ground and open larch crowns in sunnier patches. Low ground near water favours willows. Birch tends to grow in young patches, while oak and maple dominate other broadleaf stands. The planter keeps a mix of neighbours, particularly for species with only one model. One ordinary conifer and one broadleaf slot now supply larch and willow at all four mesh levels.
+
+Noise at 36 m and 14 m breaks the canopy into patches of shorter trees. Shrubs grow taller in these openings. The spacing test still uses the original size, so the sequence of accepted trunks stays fixed. Collision, root lift and distant tree selection use the final size. Painted vegetation skips these growth rules, as do veteran trees and standing dead trees.
+
+On 22 December 2026, the five matched woodland views at 1280 × 720 in Enhanced mode averaged 0.590 ms before and 0.547 ms after for the vegetation depth and colour passes combined. Each view used the last eight smoothed GPU reports from 465 frames. One view rose from 0.70 to 0.73 ms. The home tile kept 10,300 conifers, 2,359 broadleaf trees and 24,604 bushes. Both renderers use the same planting data. The `forest`, `roots` and `veglod` tests cover the distribution and placement rules, tree geometry and distance selection.
+
 ### Standing dead trees
 
 Both [home placement](../../src/engine/world_props.cpp) and [streamed cells](../../src/engine/vk_engine/nature/veg_stream.cpp) use the [same rule](../../src/engine/forest_stand.h) after choosing a site and species. In closed forest each ordinary tree has a 4.2% base chance of standing dead. A noise field sampled on a 32 m grid raises this to at most 20.2% in small patches. The probability falls to zero in open ground. Old-growth models, painted sites and garden plants are excluded. Bruna keeps its own rule for the fire-killed stands.

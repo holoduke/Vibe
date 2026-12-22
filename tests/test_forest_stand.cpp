@@ -20,6 +20,101 @@ float mean_share(float x0, float z0, float size, float h, float sunny, int n = 6
 }
 }  // namespace
 
+TEST_CASE("forest gaps have young trees and a taller shrub layer without moving trunks", "[forest]") {
+    const auto meadow = st::patch(30.f, -55.f, 0.f);
+    REQUIRE(meadow.tree_scale(.5f) == 1.f);
+    REQUIRE(meadow.bush_scale() == 1.f);
+    int young = 0, closed = 0, adjacent = 0, count = 0;
+    for (int j = -70; j < 70; ++j) {
+        for (int i = -70; i < 70; ++i) {
+            const float x = 7.f*i, z = 7.f*j;
+            const auto p = st::patch(x, z, .9f);
+            ++count;
+            REQUIRE(p.tree_scale(0.f) >= .43f);
+            REQUIRE(p.tree_scale(1.f) <= 1.f); // The far-cell rank bound still holds.
+            REQUIRE(p.bush_scale() >= .67f);
+            REQUIRE(p.bush_scale() <= 1.21f);
+            if (p.regrowth > .7f) {
+                ++young;
+                adjacent += st::patch(x+5.f, z, .9f).regrowth > .7f;
+                REQUIRE(p.tree_scale(.5f) < .7f);
+                REQUIRE(p.bush_scale() > .87f);
+            }
+            if (p.regrowth == 0.f) ++closed;
+        }
+    }
+    REQUIRE(young > count / 12);
+    REQUIRE(young < count / 3);
+    REQUIRE(adjacent > young * .60f);
+    REQUIRE(closed > count / 2);
+}
+
+TEST_CASE("forest species follow water and exposure with a mix of neighbouring trees", "[forest]") {
+    st::Palette palette;
+    for (int cell = 0; cell < st::LeafCount; ++cell) palette.add(cell, 100 + cell);
+    palette.add(st::Birch, 202);
+    int willows = 0, dry = 0, sunny = 0, shaded = 0, sprouts = 0, left = 0, right = 0;
+    for (int i = -2000; i < 2000; ++i) {
+        const float x = i * 7.5f, z = i * -3.25f;
+        const auto p = st::patch(x, z, 1.f);
+        auto pick = [&](bool pine, float h, float aspect, float which) {
+            return palette.choose(-1, pine, p, x, z, h, aspect, which);
+        };
+        willows += pick(false, 3.f, 0.f, .2f) == 100 + st::Willow;
+        dry += pick(false, 40.f, 0.f, .2f) == 100 + st::Willow;
+        sunny += pick(true, 40.f, .4f, .8f) == 100 + st::Larch;
+        shaded += pick(true, 40.f, -.4f, .8f) == 100 + st::Larch;
+        if (p.regrowth > .4f) {
+            ++sprouts;
+            left += pick(false, 40.f, 0.f, .2f) == 100 + st::Birch;
+            right += pick(false, 40.f, 0.f, .8f) == 202;
+        }
+    }
+    REQUIRE(willows > 800);
+    REQUIRE(willows < 2000);
+    REQUIRE(dry == 0);
+    REQUIRE(sunny > shaded * 3);
+    REQUIRE(left > sprouts * .6f);
+    REQUIRE(left == right);
+    st::Palette missing;
+    const auto p = st::patch(85.f, -31.f, 1.f);
+    REQUIRE(missing.choose(17, false, p, 85.f, -31.f, 3.f, 0.f, .8f) == 17);
+    REQUIRE(palette.choose(17, false, {}, 85.f, -31.f, 3.f, 0.f, .8f) == 17);
+}
+
+TEST_CASE("growth preserves painted trees, snags and streamed chart coordinates", "[forest]") {
+    st::Palette palette;
+    palette.add(st::Birch, 5);
+    palette.add(st::Willow, 6);
+    const st::Snags snags{7,8};
+    int dead = 0, shorter = 0;
+    for (int i = -500; i < 500; ++i) {
+        const float origin = 128.f * i;
+        const float x = origin + 12.25f, z = 124.5f;
+        const auto grow = [&](float wx, float cover) {
+            return st::grow(palette, snags, 6, false, wx, z, cover, 33.f, .2f, .4f, .5f, 1.1f);
+        };
+        const auto painted = grow(x, 0.f);
+        REQUIRE(painted.model == 6);
+        REQUIRE(painted.scale == 1.1f);
+        const auto a = grow(x, .8f);
+        const auto b = grow(origin + (x - origin), .8f);
+        REQUIRE(a.model == b.model);
+        REQUIRE(a.scale == b.scale);
+        const int snag = snags.choose(6, x, z, .8f);
+        if (snag != 6) {
+            ++dead;
+            REQUIRE(a.model == snag);
+            REQUIRE(a.scale == 1.1f);
+        } else {
+            REQUIRE(a.model == 5);
+            shorter += a.scale < .8f;
+        }
+    }
+    REQUIRE(dead > 10);
+    REQUIRE(shorter > 50);
+}
+
 TEST_CASE("standing dead trees stay at their world positions and cluster in pockets", "[forest]") {
     const st::Snags snags{3,4};
     const st::Snags missing{};

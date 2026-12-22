@@ -160,6 +160,7 @@ struct VulkanEngine::WvState {
     // Read-only for the workers.
     std::vector<int> pines, broads, old_pines, old_broads, bushes;
     stand::Snags snags[2];
+    stand::Palette palette;
     std::vector<int> river_shrubs;                 // river-bank scrub (world_props.h river_shrub_density)
     std::vector<float> arch_h;
     std::vector<float> arch_foot;             // (VegArchetype::foot: a tree's bare ring - the drawn ground's rise is measured over it)
@@ -461,14 +462,15 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             // Use the entire slope for succession from mixed trees to pine.
             const float upland = stand::smoothstep(65.f,.8f*volcano::woodland::treeline,h-wl);
             const float forest_h = high ? 32.f+23.f*upland : h;
-            const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, forest_h, wl, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
+            const float sunny = -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f);
+            const bool pine = snag ? kind < grove.pine : kind < stand::pine_share(x0 + lx, z0 + lz, forest_h, wl, sunny);
             // Old-growth stands: patches a few hundred metres across where the veterans stand.
             const float og = (snag || high) ? 0.f : world_forest_flat((x0 + lx) * 0.37f + 5100.0f, (z0 + lz) * 0.37f - 3300.0f, wl + 20.0f, 1.0f, wl);
             const auto& oldp_pool = pine ? S.old_pines : S.old_broads;
             const bool old_tree = og > 0.75f && f > 0.6f && !oldp_pool.empty() && oldp < 0.55f;
             const auto& pool = old_tree ? oldp_pool : (pine ? S.pines : S.broads);
             if (pool.empty()) continue;
-            const float scale = snag ? (.58f+.72f*size)*grove.size :
+            float scale = snag ? (.58f+.72f*size)*grove.size :
                                 old_tree ? 0.95f + 0.35f * size : (0.75f + 0.55f * size)*(1.f-.32f*upland);
             int ai = pool[size_t(which * float(pool.size())) % pool.size()];
             const auto& dead = S.snags[pine ? 0 : 1];
@@ -477,7 +479,10 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                 if (dead.bare < 0) continue;
                 ai = dead.bare;
             } else if (!old_tree) {
-                ai = dead.choose(ai, x0 + lx, z0 + lz, f);
+                const auto tree = stand::grow(S.palette, dead, ai, pine, x0 + lx, z0 + lz,
+                    f, h - wl, sunny, which, size, scale);
+                ai = tree.model;
+                scale = tree.scale;
             }
             Ranked r;
             // Big trees outlast small ones as the wood thins with distance.
@@ -558,7 +563,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     return true;
                 };
                 const float scale=clump ? (.48f+.47f*size)*(1.f-.29f*(hc-wl)/volcano::woodland::treeline) :
-                                  high ? .47f+.58f*size : .6f+.9f*size;
+                                  high ? .47f+.58f*size : (.6f+.9f*size)*stand::patch(x0+lx,z0+lz,f).bush_scale();
                 if (!plant(lx,lz,scale,rot,phase,ny) || !clump) continue;
                 // One species and fade distance per colony. Each smaller
                 // shoot still needs its own ground, clearance and slope.
@@ -905,6 +910,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             S.arch_h.push_back(A.height);
             S.arch_foot.push_back(A.foot);
             if (A.garden >= 0) continue;                                         // (garden plants: only in the buildings' planters - garden.h)
+            if (A.species < 2 && !A.dead && !A.old) S.palette.add(A.lods[0].card_cell, int(a));
             if (A.dead && A.species < 2) {
                 auto& pool = S.snags[A.species];
                 (A.broken ? pool.broken : pool.bare) = int(a);

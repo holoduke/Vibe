@@ -111,7 +111,8 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         a.foot = foot > 0.0f ? std::clamp(0.75f * foot, 0.6f, 3.5f) : 0.0f;
         return rmax;
     };
-    // Pines: 7 variants - young / mature / tall-narrow spruce / broad old
+    // Conifers include a dedicated larch, even when no seed rolls one.
+    // Young / mature / tall-narrow spruce / broad old
     // pine (height, tier count, base radius).
     for (int v = 0; v < 10; ++v) {                     // (10: was 7)
         VegArchetype a; a.species = 0;
@@ -120,6 +121,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         int   tiers = 6 + int(U(rng) * 3.0f) + (kind == 2 ? 2 : 0);
         float r0 = (kind == 2 ? 1.9f : kind == 3 ? 3.1f : 2.4f) + 0.6f * U(rng);
         PineParams p{ H, tiers, r0, U(rng) * 6.28f, (U(rng) - 0.5f) * 0.6f };
+        p.larch = v == 9;
         for (int l = 0; l < kVegLods; ++l) build_pine(a.lods[l], p, l, lo, hi);
         finish(a); out.push_back(std::move(a));
     }
@@ -143,6 +145,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
                      4 + int(U(rng) * 3.5f), U(rng) * 6.28f, (1.8f + 0.9f * U(rng)) * crown.x,
                      glm::vec3((U(rng) - 0.5f) * 0.8f, 0.0f, (U(rng) - 0.5f) * 0.8f),
                      crown, 4 + int(U(rng) * 4.0f) };
+        p.willow = v == 4;
         for (int l = 0; l < kVegLods; ++l) build_oak(a.lods[l], p, l, lo, hi, tiny, ultra);
         finish(a); out.push_back(std::move(a));
     }
@@ -372,6 +375,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     std::vector<int> river_pool;                       // river-bank scrub: its own rule below
     std::vector<int> old_trees[2];                     // old-growth pines / broadleaf
     stand::Snags snags[2];
+    stand::Palette palette;
     for (size_t i = 0; i < arch.size(); ++i) {
         if (arch[i].garden >= 0) continue;               // (garden plants: only in the buildings' planters)
         if (arch[i].dead && arch[i].species < 2) {
@@ -380,6 +384,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
             continue;
         }
         if (arch[i].riverside) { river_pool.push_back(int(i)); continue; }
+        if (!arch[i].old && arch[i].species < 2) palette.add(arch[i].lods[0].card_cell, int(i));
         if (arch[i].old && arch[i].species < 2) old_trees[arch[i].species].push_back(int(i));
         else by_species[arch[i].species].push_back(int(i));
     }
@@ -772,7 +777,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         for (auto& t : th) t.join();
     };
     constexpr int kTryBlock = 262144;
-    struct TreeTry { float x, z, h, scale, cover; uint32_t rs; bool pine, old_tree; };
+    struct TreeTry { float x, z, h, scale, cover, sunny, size; uint32_t rs; bool pine, old_tree; };
     // Cache only deterministic terrain/density rejections. Accepted or
     // unvisited candidates always pass through current road, rock, place,
     // watercourse and occupancy rules. One writer per candidate byte.
@@ -819,9 +824,11 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         if (tt_on && x > tt_x - 30.0f && x < tt_x + 110.0f && z > tt_z - 40.0f && z < tt_z + 100.0f) return false;
         // (stands, not an even mix: forest_stand.h - the same rule as the streamed woods beyond the tile)
         const float st_dx = h_at(x + 3.0f, z) - h_at(x - 3.0f, z), st_dz = h_at(x, z + 3.0f) - h_at(x, z - 3.0f);
-        bool pine = u() < stand::pine_share(x, z, h, P.water_level, -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f));
+        const float sunny = -st_dz / std::sqrt(st_dx * st_dx + st_dz * st_dz + 36.0f);
+        bool pine = u() < stand::pine_share(x, z, h, P.water_level, sunny);
         if (pt) pine = u() < pt->pine_share;
-        float scale = 0.75f + 0.55f * u();
+        const float size = u();
+        float scale = 0.75f + 0.55f * size;
         if (pt) scale *= std::clamp(pt->tree_size, 0.3f, 2.5f);
         // Old-growth stands: patches of the forest (a few hundred metres
         // across) where the veterans stand - bigger, further apart, with a
@@ -829,7 +836,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         const float og = fbm(glm::vec3(x * 0.0048f, 57.0f, z * 0.0048f), 2);
         const bool old_tree = og > 0.515f && !old_trees[pine ? 0 : 1].empty() && u() < 0.72f;
         if (old_tree) scale = 0.95f + 0.35f * u();
-        T = TreeTry{ x, z, h, scale, pt ? 0.f : f, rs, pine, old_tree };
+        T = TreeTry{ x, z, h, scale, pt ? 0.f : f, sunny, size, rs, pine, old_tree };
         return true;
     };
     {
@@ -844,14 +851,21 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
             for (size_t p = 0; p < part.size() && !full; ++p)
                 for (const TreeTry& T : part[p]) {
                     if (!(int(out.size() - rocks_placed) < P.max_trees)) { full = true; break; }
-                    const float x = T.x, z = T.z, h = T.h, scale = T.scale;
+                    const float x = T.x, z = T.z, h = T.h;
+                    float scale = T.scale;
                     const bool pine = T.pine, old_tree = T.old_tree;
                     uint32_t rs = T.rs;
                     auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
                     if (!try_mark(x, z, (pine ? 1.6f : 2.4f) * scale * (old_tree ? 2.1f : 1.0f))) continue;
                     const auto& pool = old_tree ? old_trees[pine ? 0 : 1] : by_species[pine ? 0 : 1];
-                    int ai = pool[size_t(u() * float(pool.size())) % pool.size()];
-                    if (!old_tree) ai = snags[pine ? 0 : 1].choose(ai, x, z, T.cover);
+                    const float which = u();
+                    int ai = pool[size_t(which * float(pool.size())) % pool.size()];
+                    if (!old_tree) {
+                        const auto tree = stand::grow(palette, snags[pine ? 0 : 1], ai, pine, x, z,
+                            T.cover, h - P.water_level, T.sunny, which, T.size, scale);
+                        ai = tree.model;
+                        scale = tree.scale;
+                    }
                     VegInstance vi{};
                     vi.pos_scale = glm::vec4(x, h - 0.05f, z, scale);
                     vi.rot_arch_phase = glm::vec4(u() * 6.2831853f, float(ai), u() * 6.2831853f, 0.0f);
@@ -889,6 +903,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         bush_skip[a] = 0;
         if (excluded(x, z) || road_d(x, z) < road_clear + 1.5f) return false;
         float scale = 0.6f + 0.9f * u();
+        if (!pb) scale *= stand::patch(x, z, f).bush_scale();
         const auto& pool = by_species[2];
         int ai = pool[size_t(u() * float(pool.size())) % pool.size()];
         if (in_rock(x, z, 0.35f)) return false;       // (its stem would stand inside a boulder)

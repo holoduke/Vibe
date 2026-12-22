@@ -343,12 +343,13 @@ WorldPropStats build_world_props(const Heightmap& hm, const Road* road,
 // =====================================================================
 namespace {
 
-struct PineParams { float H; int tiers; float r0; float seed; float lean; bool old = false; bool dead = false; };      // dead: a snag - no needle on it
+struct PineParams { float H; int tiers; float r0; float seed; float lean; bool old = false; bool dead = false; bool larch = false; };
 struct OakParams  { float H; int branches; float seed; float spread; glm::vec3 top_off;
                     glm::vec2 crown = glm::vec2(1.0f);   // crown scale (xz, y): wide oak / tall narrow / round
                     int clumps = 0;                  // extra small crown clumps (LOD0 lumpiness)
                     bool old = false;
-                    bool dead = false; };            // a snag: no leaf on it
+                    bool dead = false;
+                    bool willow = false; };
 struct BushParams { int blobs; float seed; float sx = 1.0f, sy = 1.0f; };
 
 
@@ -724,7 +725,7 @@ void build_pine(LevelMesh& m, const PineParams& p, int lod, const Ico& lo, const
         EzTreeOptions o;
         o.seed = uint32_t(p.seed * 9173.0f) + 11u;
         o.evergreen = true;
-        const bool  scots = glm::fract(p.seed * 3.7f) > 0.5f;
+        const bool  scots = !p.larch && glm::fract(p.seed * 3.7f) > 0.5f;
         const float v1 = glm::fract(p.seed * 5.3f), v2 = glm::fract(p.seed * 9.1f);
         o.habit.kind = scots ? 4 : 3;
         o.habit.age = p.old ? 0.80f + 0.20f * v1 : glm::clamp((p.H - 8.0f) / 12.0f, 0.05f, 0.70f);
@@ -739,8 +740,13 @@ void build_pine(LevelMesh& m, const PineParams& p, int lod, const Ico& lo, const
         // Dead wood: every conifer keeps some bare boughs low down, the old ones many; a few stand dead.
         o.habit.bare = p.dead ? 1.0f : (p.old ? 0.35f + 0.4f * v2 : 0.12f + 0.3f * v1 * v1);      // (a dead tree is a kind of its own, world_props.cpp: it was whichever seed happened to say so)
         o.habit.asym_az = p.seed * 2.7f;
-        o.leaf_kind = scots ? 3.0f : (glm::fract(p.seed * 23.9f) > 0.72f && !p.old ? 5.0f : 1.0f);      // (some of the spruces are larches: soft light needles in tufts)
+        o.leaf_kind = scots ? 3.0f : ((p.larch || glm::fract(p.seed * 23.9f) > 0.72f) && !p.old ? 5.0f : 1.0f);      // (some of the spruces are larches: soft light needles in tufts)
         o.leaf_double = true;
+        if (p.larch) {
+            o.habit.density *= .82f;
+            o.habit.crown_w *= .85f;
+            o.habit.bare = .28f;
+        }
         o.leaf_size = 0.20f + 0.030f * p.H;                 // metres
         o.leaf_size_variance = 0.25f;
         o.leaf_count = 3;                                   // cards a side shoot (spruce) / a tuft (pine)
@@ -788,7 +794,7 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
         EzTreeOptions o;
         o.seed = uint32_t(p.seed * 7919.0f) + 3u;
         o.evergreen = false;
-        const bool  small_leaf = glm::fract(p.seed * 3.7f) > 0.5f;
+        const bool  small_leaf = p.willow || glm::fract(p.seed * 3.7f) > 0.5f;
         const float wide = p.crown.x / glm::max(p.crown.y, 0.2f);      // > 1 wide, < 1 tall
         const float v1 = glm::fract(p.seed * 5.3f), v2 = glm::fract(p.seed * 9.1f);
         const float Ht = p.H * 1.2f;
@@ -803,13 +809,18 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
         o.habit.asym = 0.06f + 0.44f * v2 * v2;
         o.habit.asym_az = p.seed * 2.7f;
         // (leaves: oak, birch - and a third of the oaks' kind are maples, a third of the birches' kind willows)
-        o.leaf_kind = small_leaf ? (glm::fract(p.seed * 23.9f) > 0.66f ? 6.0f : 2.0f) : (glm::fract(p.seed * 23.9f) > 0.66f ? 4.0f : 0.0f);
+        o.leaf_kind = small_leaf ? (p.willow || glm::fract(p.seed * 23.9f) > 0.66f ? 6.0f : 2.0f) : (glm::fract(p.seed * 23.9f) > 0.66f ? 4.0f : 0.0f);
         o.leaf_double = true;
         o.leaf_size = (small_leaf ? 0.22f : 0.27f) + 0.030f * Ht;      // metres
         o.leaf_size_variance = 0.35f;
         o.leaf_count = 6;                                              // cards a twig
         o.habit.bare = p.dead ? 1.0f : (p.old ? 0.25f + 0.35f * v2 : 0.25f * v1 * v1);      // dead limbs, mostly on the old; a few dead trees
         o.habit.density = (p.old ? 0.92f : 1.15f) * (0.80f + 0.36f * v4);      // (thin crowns and full ones)                       // (the old ones are large enough to be costly)
+        if (p.willow) {
+            o.habit.crown_w = 1.48f;
+            o.habit.density = .90f;
+            o.habit.lean = .14f;
+        }
         // Roots: a birch stands on a modest foot, an oak on a spreading one, an old oak on buttresses.
         o.roots = p.old ? 1.10f + 0.40f * v1 : (birch ? 0.35f + 0.35f * v1 : 0.65f + 0.45f * v2);
         o.forest_lod = true;
