@@ -714,6 +714,7 @@ void World::Impl::snapshot(std::vector<View>& out) {
         v.pos = a.pos; v.yaw = a.yaw; v.speed = a.speed;
         v.car = (a.kind == Kind::Person && a.car >= 0 && !a.fallen) ? uint16_t(a.car) : kNoCar; v.seat = uint8_t(a.car_seat);
         v.act = Act(a.act); v.act_t = a.act_t; v.aim = a.aim; v.style = a.style;
+        if (a.role == Bather && !a.act && v.pose == Pose::Stand && beachlife::game(v.style)) v.act_t = sports::phase(clock * beachlife::kClockRate);
         if (a.role==Athlete && !a.act && sports::active(v.style)) {
             if (a.mood==Mood::Calm && !a.fallen && !a.fight && v.pose==Pose::Stand) v.act_t=sports::phase(clock*sports::clock_rate(v.style));
             else v.style=sports::resting;
@@ -855,6 +856,7 @@ void World::Impl::step() {
         step_person_at(a,brain.dt(aslot[i]));
         people_grid.move(int(i),a.pos);
     }
+    beach_outings(kStep);
     step_football();
     // A walker can meet somebody who stood up later in the same step.
     auto aboard=[](const Agent& a) {

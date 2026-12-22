@@ -15,6 +15,7 @@
 #include "engine/residential.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
+#include "npc/beach_life.h"
 #include "npc/npc.h"
 
 using namespace vibe;
@@ -23,6 +24,8 @@ namespace bd = vibe::npc::beachday;
 namespace beach_surface {
 using glm::cos;
 using glm::dot;
+using glm::floor;
+using glm::fract;
 using glm::max;
 using glm::mix;
 using glm::sin;
@@ -30,6 +33,21 @@ using glm::smoothstep;
 using glm::vec2;
 using glm::vec3;
 #include "../shaders/beach_profile.glsl"
+
+TEST_CASE("trodden sand's slopes follow its height, and untouched sand has none", "[beach]") {
+    constexpr float e = 0.0002f;
+    float lo = 0.f, hi = 0.f;
+    for (int i = 0; i < 4000; ++i) {
+        const vec2 p(2041.f - 2018.f + 0.0137f * float(i % 200), 0.0171f * float(i));
+        const vec3 r = beach_trodden(p, 1.f);
+        const float dx = (beach_trodden(p + vec2(e, 0.f), 1.f).x - beach_trodden(p - vec2(e, 0.f), 1.f).x) / (2.f * e);
+        const float dz = (beach_trodden(p + vec2(0.f, e), 1.f).x - beach_trodden(p - vec2(0.f, e), 1.f).x) / (2.f * e);
+        CHECK(std::abs(dx - r.y) < 0.03f); CHECK(std::abs(dz - r.z) < 0.03f);
+        lo = std::min(lo, r.x); hi = std::max(hi, r.x);
+        CHECK(beach_trodden(p, 0.f) == vec3(0.f));
+    }
+    CHECK(lo < -0.02f); CHECK(lo > -0.09f); CHECK(hi > 0.002f); CHECK(hi < 0.03f);
+}
 
 TEST_CASE("beach ripple normals follow the sand height and flatten on packed sand", "[beach]") {
     constexpr float e = 0.0001f;
@@ -214,7 +232,8 @@ TEST_CASE("the beach's people: there by day, at the bar in the evening, gone at 
     npc::World::BeachCount c = w.beach_count();
     CHECK(c.here == 2 + bd::kDayGuests);
     CHECK(c.away == 1 + bd::kEveningGuests);                // (and the DJ)
-    CHECK(c.sitting >= bd::kDayGuests / 2);
+    CHECK(c.sitting + c.together >= bd::kDayGuests / 2);     // (lying in the sun or at something with friends)
+    CHECK(c.sitting >= 6);
     run(w, 600.0f);
     c = w.beach_count();
     CHECK(c.here == 2 + bd::kDayGuests);
@@ -327,6 +346,45 @@ TEST_CASE("the beach guests' cars: which bays a car can use, the turn in and the
     for (int c = 0; c < bd::kCars; ++c) CHECK(in_car[c] == bd::kCarSeats);
     CHECK(bd::car_of(bd::Evening, 0, bd::kDayCars) == -1);
     CHECK(bd::car_of(bd::Barman, 0) == -1);
+}
+
+// WHAT FRIENDS DO TOGETHER (npc/beach_life.h, npc/npc_beach_life.cpp)
+TEST_CASE("the beach's friends: games, rings and walks begin, last and end; enough lie in the sun; nobody jumps", "[beach][beachlife]") {
+    namespace bl = npc::beachlife;
+    npc::World w;
+    REQUIRE(w.load_site_text(kFirst, glm::vec3(0.0f)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/beach/beach.nav", kAt));
+    npc::BeachCarSetup S = car_setup();
+    w.set_beach_cars(S);
+    w.populate(7);
+    w.set_eyes({ kAt + glm::vec3(20.0f, 0.0f, 0.0f) });
+    w.set_time_of_day(13.0f); w.set_fair_weather(1.0f);
+    run(w, 3.0f);
+    const auto woke = w.beach_count();
+    CHECK(woke.together >= 6);                       // (whoever comes near finds them at it)
+    int seen[32] = {}, four = 0, fewest = 99, most_sit = 0; float sit = 0.0f, together = 0.0f, far_step = 0.0f; int n = 0;
+    std::vector<npc::View> before = w.state();
+    for (int s = 0; s < 1800 * 5; ++s) {
+        run(w, 0.2f);
+        const std::vector<npc::View>& now = w.state();
+        int players = 0;
+        for (size_t i = 0; i < now.size() && i < before.size(); ++i) {
+            const npc::View& v = now[i];
+            if (v.kind != npc::Kind::Person || v.hidden || before[i].hidden || v.id != before[i].id) continue;
+            if (v.pose == npc::Pose::Stand && bl::game(v.style)) { ++seen[v.style]; players += v.style != bl::kDisc; }
+            if (v.pose == npc::Pose::Work && v.style >= bl::kSplash && v.style <= bl::kRing) ++seen[v.style];
+            if (glm::distance(kAt, v.pos) < 90.0f) far_step = std::max(far_step, glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(before[i].pos.x, before[i].pos.z)));
+        }
+        four += players == 4;
+        before = now;
+        if (s % 25 == 0) { const auto c = w.beach_count(); sit += float(c.sitting); together += float(c.together); ++n; fewest = std::min(fewest, c.sitting); most_sit = std::max(most_sit, c.sitting); }
+    }
+    INFO("woke with " << woke.together << " together; sitting " << sit / float(n) << " (" << fewest << " .. " << most_sit << "), together " << together / float(n) << ", furthest in 0.2 s " << far_step << " m; hit " << seen[18] << " set " << seen[19] << " disc " << seen[20]
+         << " splash " << seen[6] << " castle " << seen[7] << " cream " << seen[8] << " ring " << seen[9] << ", all four " << four);
+    for (int k : { 18, 19, 20, 6, 7, 8, 9 }) CHECK(seen[k] > 50);
+    CHECK(four > 200);
+    CHECK(sit / float(n) >= 7.0f); CHECK(together / float(n) >= 4.0f); CHECK(together / float(n) <= 16.0f);
+    CHECK(far_step < 1.4f);
 }
 
 TEST_CASE("the beach guests' cars: they stand in bays by day, drive off in the evening and come back in the morning - nobody vanishes at the car park", "[beach]") {

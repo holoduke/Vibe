@@ -332,7 +332,7 @@ void World::populate(uint32_t seed, int traffic) {
     w.recoveries.clear();
     w.suspended.clear(); w.handoff.clear();
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
-    w.matches.clear();
+    w.matches.clear(); w.outings.clear(); std::fill(std::begin(w.beach_last), std::end(w.beach_last), 0.0);
     w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear(); w.car_shown.clear(); w.shown_step = -1; w.n_show_cut = w.n_show_held = w.n_show_real = 0;      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
     w.n_overtakes = w.n_given_up = 0; w.obs_at.clear(); w.things.clear();
     for (auto* v : { &w.seats, &w.spots, &w.bays, &w.stops }) for (Place& p : *v) p.user = -1;
@@ -912,7 +912,7 @@ World::BeachCount World::beach_count() const {
     for (const Agent& a : d_->agents) {
         if (a.kind == Kind::Car && a.b_car && !a.hidden && a.gone <= 0.0f) { ++c.cars; if (a.cs == OnPath) ++c.cars_driving; }
         if (a.kind != Kind::Person || a.role != Bather || a.asleep) continue;
-        if (a.b_away) ++c.away; else if (a.b_leave) ++c.leaving; else { ++c.here; if (a.pose == Pose::Sit) ++c.sitting; }
+        if (a.b_away) ++c.away; else if (a.b_leave) ++c.leaving; else { ++c.here; if (a.pose == Pose::Sit) ++c.sitting; if (a.b_out >= 0) { ++c.together; c.playing += beachlife::game(a.style) ? 1 : 0; } }
     }
     return c;
 }
@@ -1572,6 +1572,13 @@ void World::views(std::vector<View>& out) const {
                 b.aim=glm::mix(a.aim,b.aim,t);
             b.act_t=football::blend(a.act_t,b.act_t,t);
         }
+        if (b.kind == Kind::Person && b.pose == Pose::Stand && a.pose == Pose::Stand && b.act == Act::None && a.style == b.style && beachlife::game(b.style)) {
+            b.act_t = sports::blend(a.act_t, b.act_t, t);
+            b.pos = beachlife::position(b.aim, b.yaw, b.style, b.act_t);
+        }
+        // (down on the sand: the way down and up run on between two states)
+        if (b.kind == Kind::Person && b.pose == Pose::Work && a.pose == Pose::Work && a.style == b.style && beachlife::down(b.style) && b.act_t >= a.act_t && b.act_t - a.act_t < 2.0f)
+            b.act_t = a.act_t + (b.act_t - a.act_t) * t;
         if (b.kind==Kind::Person && b.act==Act::None && a.style==b.style && sports::active(b.style)) {
             b.act_t=sports::blend(a.act_t,b.act_t,t);
             b.pos=sports::position(b.aim,b.yaw,b.style,b.act_t);

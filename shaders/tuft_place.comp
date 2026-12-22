@@ -628,6 +628,9 @@ void carpet_place(uint PB, uint idx) {
     // paler and cleaner, the big ones bigger at the waterline (some out in the water)
     vec2 rbk = home ? rb_at(xz, h, Nn.y) : vec2(0.0, 1e9);
     w = max(w, 0.95 * rbk.x);
+    // (the bay below Shoreside: a stone here and there out of the sand, none where people walk - beach_place.glsl; after the rings
+    //  round outcrops and the banks of streams, which laid heaps of them on the open sand)
+    { float bs = beach_sand(xz); if (bs > 0.01) w *= 1.0 - bs * (0.90 + 0.10 * smoothstep(0.02, 0.25, beach_use(xz))); }
     if (w <= 0.01 && h < 92.) return;
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
     if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
@@ -1232,6 +1235,7 @@ void main() {
                 float clump = smoothstep(-0.35, 0.35, crowd_noise(xz * 0.35 + 3.0));
                 float p_wr = 0.36 * band * gentle * clump, p_dw = 0.009 * band * gentle;
                 float p_sh = (0.085 * lower + 0.07 * band) * gentle * (0.5 + clump);
+                { float bu = beach_use(xz); if (bu > 0.0) { p_wr *= 1.0 - bu; p_dw *= 1.0 - bu; p_sh *= 1.0 - 0.7 * bu; } }      // (trodden and raked: beach_place.glsl)
                 if (r < p_wr) strand = 8;
                 else if (r < p_wr + p_dw) strand = 10;
                 else if (r < p_wr + p_dw + p_sh) strand = 9;

@@ -367,16 +367,17 @@ def bin_(x, y):
 def towel(x, y, turn, col, stripe=None, things=True, seat=False):
     """A towel on the sand, a little rumpled, and what lies on it. seat: a `towel` seat - somebody may lie on
     it (the hips 10 cm head-ward of its middle, the feet toward +X; 2 m of free towel)."""
-    with at(x, y, ground(x) + 0.012, turn):
+    with at(x, y, ground(x) + 0.080, turn):          # (the sand is drawn 3 - 4 cm over the ground the feet stand on: terrain_rm_main_ground.glsl)
         nx, ny, L, Wt = 9, 5, (2.0 if seat else 1.8), 0.85
         if seat:
             SEAT('towel', (-0.1, 0.0, 0.022), (1, 0))
             with zone('d25_beds'):
                 flipflops(0.75, -0.6, 80.0, 'p_coral'); lotion((-0.6, 0.55, 0.0))
         ph = R.uniform(0, 6)
+        ct = math.cos(math.radians(turn)); lie = lambda px, py: ground(x + ct * px - math.sin(math.radians(turn)) * py) - ground(x)      # (it lies on the slope)
         for stripe_k in range(nx - 1):
             g = stripe if (stripe and stripe_k % 2 == 1) else col
-            pts = [[(-L / 2 + L * (stripe_k + i) / (nx - 1), -Wt / 2 + Wt * j / (ny - 1), 0.012 * math.sin(ph + 2.1 * (stripe_k + i)) * math.cos(1.3 * j + ph) + 0.01) for i in range(2)] for j in range(ny)]
+            pts = [[(-L / 2 + L * (stripe_k + i) / (nx - 1), -Wt / 2 + Wt * j / (ny - 1), 0.012 * math.sin(ph + 2.1 * (stripe_k + i)) * math.cos(1.3 * j + ph) + 0.01 - (0.055 if j in (0, ny - 1) or stripe_k + i in (0, nx - 1) else 0.0) + lie(-L / 2 + L * (stripe_k + i) / (nx - 1), -Wt / 2 + Wt * j / (ny - 1))) for i in range(2)] for j in range(ny)]
             sheet(g, pts, two_sided=False)
         if things:
             k = R.randrange(4)
@@ -1104,10 +1105,10 @@ def tower(x, y):
 def volleyball(cx, cy):
     """The court: 8 x 16 m of blue webbing lines pegged on the sand, the net across its middle."""
     with zone('court'):
-        zc = lambda x: ground(x) + 0.012
+        zc = lambda x: ground(x) + 0.062      # (2026-12-22: over the loose sand's own relief - terrain_rm_main_ground.glsl lifts dry sand 3.4 cm; at 1.2 the lines were under it)
         hw, hl = 4.0, 8.0
-        for s in (-hl, hl): quad('f_blue', (cx - hw, cy + s - 0.025, zc(cx - hw)), (cx + hw, cy + s - 0.025, zc(cx + hw)), (cx + hw, cy + s + 0.025, zc(cx + hw)), (cx - hw, cy + s + 0.025, zc(cx - hw)))
-        for s in (-hw, hw): quad('f_blue', (cx + s - 0.025, cy - hl, zc(cx + s)), (cx + s + 0.025, cy - hl, zc(cx + s)), (cx + s + 0.025, cy + hl, zc(cx + s)), (cx + s - 0.025, cy + hl, zc(cx + s)))
+        for s in (-hl, hl): quad('f_blue', (cx - hw, cy + s - 0.04, zc(cx - hw)), (cx + hw, cy + s - 0.04, zc(cx + hw)), (cx + hw, cy + s + 0.04, zc(cx + hw)), (cx - hw, cy + s + 0.04, zc(cx - hw)))
+        for s in (-hw, hw): quad('f_blue', (cx + s - 0.04, cy - hl, zc(cx + s)), (cx + s + 0.04, cy - hl, zc(cx + s)), (cx + s + 0.04, cy + hl, zc(cx + s)), (cx + s - 0.04, cy + hl, zc(cx + s)))
         for (px, py) in ((-hw, -hl), (hw, -hl), (-hw, hl), (hw, hl)): lathe('p_yellow', (cx + px, cy + py, zc(cx + px)), [(0.05, 0.0), (0.05, 0.01)], 8)
         # the posts (padded), the net: bands top and bottom, a mesh of cord
         for s in (-1.0, 1.0):
@@ -1123,12 +1124,12 @@ def volleyball(cx, cy):
             n = int((x1 - x0) / 0.1)
             for i in range(1, n):
                 x = x0 + (x1 - x0) * i / n
-                quad2('net', (x - 0.004, cy, zb + 0.05), (x + 0.004, cy, zb + 0.05), (x + 0.004, cy, zt - 0.06), (x - 0.004, cy, zt - 0.06))
+                quad2('net', (x - 0.007, cy, zb + 0.05), (x + 0.007, cy, zb + 0.05), (x + 0.007, cy, zt - 0.06), (x - 0.007, cy, zt - 0.06))
             for j in range(1, 9):
                 zz = zb + 0.05 + (0.89) * j / 9
-                quad2('net', (x0, cy, zz - 0.004), (x1, cy, zz - 0.004), (x1, cy, zz + 0.004), (x0, cy, zz + 0.004))
+                quad2('net', (x0, cy, zz - 0.007), (x1, cy, zz - 0.007), (x1, cy, zz + 0.007), (x0, cy, zz + 0.007))
         BOX((x0, cy - 0.03, zb), (x1, cy + 0.03, zt))
-        beach_ball((cx + 1.2, cy - 3.0, ground(cx + 1.2) + 0.11), 0.11)
+        beach_ball((cx + 5.6, cy - 5.0, ground(cx + 5.6) + 0.13), 0.11)      # (a spare one off the court: the ball in play is the game's - src/npc/beach_life.h)
         # who plays warms up on the court; who watches stands by the side line
         for (dx, dy) in ((-1.8, -4.5), (1.8, -3.2), (-1.5, 3.4), (1.9, 5.0)): SPOT('warmup', (cx + dx, cy + dy, ground(cx + dx)), (0, -1 if dy > 0 else 1))
         for (dx, dy) in ((-5.6, -1.0), (-6.2, 0.0), (-5.5, 1.1)): SPOT('group', (cx + dx, cy + dy, ground(cx + dx)), (1, 0))
@@ -1554,9 +1555,50 @@ def party_nav():
             facing('fire', (bx + dx, by + dy, ground(bx + dx)), (bx, by, ground(bx) + 0.6))
 
 
+def sea_bed(x):
+    """The bed under the bay's middle (engine/beach.h shore_ground), from the waterline out."""
+    d = max(x - SHORE_X, 0.0)
+    return -x * SLOPE - 0.0005 * d * d - 3.0e-5 * d ** 3
+
+
+def beach_life():
+    """WHAT FRIENDS DO TOGETHER (2026-12-22; src/npc/beach_life.h): the places of the day guests' outings. Spots of one outing
+    stand together in the file, in the order of its places. Called LAST and without the script's random stream."""
+    def spot(kind, x, y, face, h=None): SPOT(kind, (x, y, ground(x) if h is None else h), face)
+    # volleyball, two against two: the hitter's and the setter's base of each side (the net across y = 30)
+    for s in (-1.0, 1.0):
+        spot('vball_hit', 32.0 - s * 1.5, 30.0 + s * 4.5, (0, -s)); spot('vball_set', 32.0 + s * 1.5, 30.0 + s * 3.5, (0, -s))
+    # throwing a disc: two pairs, 11 m apart along the damp sand
+    for (x, y) in ((43.6, -3.0), (43.6, -38.0)):
+        spot('disc', x, y, (0, -1)); spot('disc', x, y - 11.0, (0, 1))
+    # friends sitting on towels in a ring: by the court (they see the game), south of the beds, at the quiet end
+    cols = (('f_teal', 'f_white'), ('f_pink', None), ('f_navy', 'f_sand'), ('f_yellow', 'f_orange'))
+    for c, (cx, cy) in enumerate(((40.2, 27.0), (35.4, -61.0 + 2.2), (31.4, -92.4))):
+        for k in range(4):
+            a = math.radians(45.0 + 90.0 * k + 12.0 * c)
+            x, y = cx + 1.25 * math.cos(a), cy + 1.25 * math.sin(a)
+            spot('ring', x, y, (-math.cos(a), -math.sin(a)), ground(x) + 0.075)
+            if not NAV_ONLY:
+                st = R.getstate()
+                with zone('life'): towel(x + 0.25 * math.cos(a), y + 0.25 * math.sin(a), math.degrees(a) + 90.0 * (k % 2) + 7.0 * k, *cols[(k + c) % 4], things=False)
+                R.setstate(st)
+    # building at the sandcastles (build(): their places), two at each
+    for (x, y) in ((37.8, -13.0), (38.0, -47.6), (38.0, -86.5)):
+        spot('castle', x - 1.12, y + 0.25, (1.0, -0.2)); spot('castle', x + 0.3, y + 1.12, (-0.25, -1.0))
+    # in the sea: three splashing each other to the knees, three standing in it to the chest
+    for y in (-22.0, -44.0):
+        for (dx, dy, fx, fy) in ((0.0, 0.0, 0.8, 0.6), (1.7, 1.2, -0.8, -0.6), (2.0, -0.9, -0.9, 0.4)): spot('splash', 69.0 + dx, y + dy, (fx, fy), sea_bed(69.0 + dx))
+    for y in (-30.0, -52.0):
+        for (dx, dy, fx, fy) in ((0.0, 0.0, 0.8, 0.6), (1.3, 1.0, -0.8, -0.6), (1.5, -0.7, -0.9, 0.4)): spot('bathe', 80.0 + dx, y + dy, (fx, fy), sea_bed(80.0 + dx))
+    # a walk along the water: where they set out and where they turn
+    for (y0, y1) in ((-3.0, -60.0), (14.0, -40.0)):
+        for k in range(3): spot('stroll', 50.0 + 0.85 * k, y0, (0, -1)); SPOTS[-1] = SPOTS[-1][:3] + (tuple(W((50.0 + 0.85 * k, y1, ground(50.0 + 0.85 * k)))),)
+
+
 NAV_ONLY = '--' in sys.argv and 'nav' in sys.argv[sys.argv.index('--') + 1:]      # (`-- nav`: beach.nav alone - the model, its colliders and the .blend are left as they are)
 build()
 party_nav()
+beach_life()
 
 # ------------------------------------------------------------------------------------------------ files
 if not NAV_ONLY: roof_tris, roof_groups = write_bar_roof(os.path.join(OUT, 'bar_roof.mesh'))      # (takes the roof's groups out of G: beach.mesh is the rest)
@@ -1573,7 +1615,8 @@ with open(os.devnull if NAV_ONLY else os.path.join(OUT, 'beach.col'), 'w', newli
 with open(os.path.join(OUT, 'beach.nav'), 'w', newline='\n') as f:
     f.write('# Shoreside\'s beach: where its people walk, sit and stand (tools/beach/make_beach.py; src/npc - an added site).\n')
     f.write('# `town` is where they come from and go to (the quarter\'s car park); sunbed / stool / chair / bench seats;\n')
-    f.write('# barman, lifeguard, dj, rail, paddle, group, watch, warmup spots; the party\'s (party_nav): dance, order, queue, roof, fire.\n')
+    f.write('# barman, lifeguard, dj, rail, paddle, group, watch, warmup spots; the party\'s (party_nav): dance, order, queue, roof, fire;\n')
+    f.write('# what friends do together (beach_life): vball_hit, vball_set, disc, ring, castle, splash, bathe, stroll.\n')
     # (the names carry the site's prefix: a node's name is looked up among ALL sites' nodes)
     for n, p in NODES.items(): f.write('node bch_%s %.3f %.3f %.3f\n' % (n, p[0], p[2], -p[1]))
     for a, b in LINKS: f.write('link bch_%s bch_%s\n' % (a, b))

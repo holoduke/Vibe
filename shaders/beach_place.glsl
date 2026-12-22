@@ -17,4 +17,25 @@ float beach_sand(vec2 p) {
     d += 7.0 * (sg_vn(p * (1.0 / 7.0) + vec2(3.1, 8.7)) - 0.5) + 2.0 * (sg_vn(p * (1.0 / 1.3)) - 0.5);      // (a ragged edge: tongues of sand into the bluff's grass)
     return 1.0 - smoothstep(-3.0, 1.5, d);
 }
+// WHERE PEOPLE WALK on it, 0..1: round the bar's steps, between the rows of beds, on the court, from the stairway and along the
+// water. Local metres from the place's origin (engine/beach.h kOriginX / kOriginZ; the things stand where tools/beach/make_beach.py
+// puts them). It wears the wind's ripples away, tramples the sand (beach_profile.glsl beach_trodden) and leaves few loose stones.
+float beach_lane(vec2 q, vec2 a, vec2 b, float r) {
+    vec2 d = b - a;
+    return 1.0 - smoothstep(0.35 * r, r, length(q - a - d * clamp(dot(q - a, d) / dot(d, d), 0.0, 1.0)));
+}
+float beach_use(vec2 p) {
+    vec2 q = p - vec2(2018.0, 2667.0);
+    if (q.x < -4.0 || q.x > 66.0 || q.y < -46.0 || q.y > 122.0) return 0.0;
+    q += 1.6 * (vec2(sg_vn(p * 0.31), sg_vn(p * 0.31 + 19.0)) - 0.5);
+    float u = beach_lane(q, vec2(23.5, 9.0), vec2(23.5, 35.0), 4.5);                  // before the bar's deck
+    u = max(u, beach_lane(q, vec2(24.0, 22.0), vec2(52.0, 24.0), 3.6));               // from its steps to the sea
+    u = max(u, beach_lane(q, vec2(20.0, 0.0), vec2(50.0, -3.0), 3.6));                // from the boardwalk to the sea
+    u = max(u, 0.90 * beach_lane(q, vec2(31.0, -1.0), vec2(31.0, 57.0), 4.0));        // between the beds
+    u = max(u, 0.65 * beach_lane(q, vec2(38.5, -2.0), vec2(38.5, 58.0), 4.0));
+    u = max(u, 0.60 * beach_lane(q, vec2(24.0, -4.0), vec2(31.0, -22.0), 3.0));       // to the court
+    u = max(u, 0.45 * beach_lane(q, vec2(47.0, -40.0), vec2(47.0, 112.0), 4.5));      // the walk along the water
+    vec2 c = abs(q - vec2(32.0, -30.0)) - vec2(5.0, 9.0);                             // the volleyball court
+    return max(u, 1.0 - smoothstep(-0.5, 2.0, max(c.x, c.y)));
+}
 #endif

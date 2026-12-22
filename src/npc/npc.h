@@ -182,6 +182,7 @@ inline uint8_t driver_look(uint8_t car_look, uint8_t car_style) {
 constexpr uint8_t kStyleGuard = 15;
 // Pose::Work, what the hands do beside 0 (seeing to a thing), 1 (a till), 2 (a pump): the harbour's trades (2026-12-22).
 constexpr uint8_t kWorkWeld = 3, kWorkFit = 4, kWorkPaint = 5;
+// (THE BEACH, 2026-12-22: Work 6 .. 9 and Stand 18 .. 20 are its guests' - npc/beach_life.h)
 // (2026-12-14, agent "passenger") Sitting, style kStyleRider: a passenger riding in a vehicle (a story scene's bus - story.cpp
 // story_people_views): the hands rest on the thighs and stay there; only small shifts (the renderer: npc_world.cpp).
 constexpr uint8_t kStyleRider = 7;
@@ -371,7 +372,7 @@ public:
     // use. Without it everybody comes on foot.
     void set_beach_cars(const BeachCarSetup& setup);
     // ... and its census, for a log: who is on the sand or the deck now, who is on the way home, who is at home.
-    struct BeachCount { int here = 0, leaving = 0, away = 0, sitting = 0; int cars = 0, cars_driving = 0; };
+    struct BeachCount { int here = 0, leaving = 0, away = 0, sitting = 0, together = 0, playing = 0; int cars = 0, cars_driving = 0; };
     BeachCount beach_count() const;
     // Logs of the commuters (VIBE_LOG_COMMUTE): what has happened since the last call (routes planned,
     // cars stuck), and a census - how many are where, how many wait, the step's cost.

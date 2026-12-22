@@ -43,6 +43,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/people/gallery_pose.h"
 #include "engine/vk_engine/people/eye_contact.h"
 #include "engine/vk_engine/people/fishing_kit.h"
+#include "engine/vk_engine/people/beach_play.h"      // (friends on the beach: their clips, the ball, the disc)
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
@@ -189,6 +190,12 @@ int npc_emotion(const npc::View& v, uint32_t id, double now, bool player_close) 
     case npc::Mood::Alert: return pick({ kESurprised, kEWorried, kESuspicious });
     case npc::Mood::Gather: return pick({ kEWorried, kESurprised, kEPensive, kEDisgusted, kEWorried });
     default: break;
+    }
+    if (beachplay::at_it(v)) {
+        if (v.pose == npc::Pose::Stand) return pick({ kEFocused, kEHappy, kEFocused, kEShouting, kEContent });
+        if (v.style == npc::beachlife::kSplash) return pick({ kELaughing, kEHappy, kELaughing, kESurprised });
+        if (v.style == npc::beachlife::kRing) return pick({ kEContent, kEHappy, kELaughing, kEAmused, kENeutral, kEHappy, kESurprised });
+        return pick({ kEContent, kEFocused, kEHappy, kEAmused });
     }
     if (v.pose == npc::Pose::Run) return pick({ kEFocused, kETired, kEFocused, kEPain });
     if (v.pose == npc::Pose::Drive) return pick({ kENeutral, kEFocused, kEBored, kEContent });
@@ -400,7 +407,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
-struct Shown { float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+struct Shown { bool disc = false, disc_was = false; glm::mat4 disc_M{1.0f}, disc_P{1.0f}; float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
                sports_pose::Gear kit, previous_kit;
                sports_pose::FootballBlend football;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
@@ -2161,6 +2168,7 @@ void VulkanEngine::npc_pose(float dt) {
         float bc_time = -1.0f;          // (THE BAR'S CROWD: where in its clip a dancer or a laugh is - set, not run on; -1: the loop's own clock)
         bool bc_group = false;           // (... one of a group at the bar: its clips are not played left for right)
         bool bc_calm_arms = false;       // (... its talker: the listening loop's arms laid over half - engine/talk_calm.h)
+        bool beach_at = false;           // (at something with friends on the beach: people/beach_play.h)
         bool loop_seat = false, loop_walk = false;
         // WHO IT IS (anim/person_style.h): where in a loop this person starts, how fast it is
         // played, whether left for right, and - in the animator - a posture, a breath and a
@@ -2401,6 +2409,11 @@ void VulkanEngine::npc_pose(float dt) {
                 if (d == barcrowd::Doing::Talk && bc_group && !talkcalm::off() && have("grp_listen")) { layer_nm = "grp_listen"; layer_mask = anim::LayerMask::Arms; bc_calm_arms = true; }
             }
             if (tp && !tp->own_clip) { loop_nm = have(tp->clip) ? tp->clip : nullptr; bc_time = -1.0f; bc_group = false; }      // (talked to: the plain stand, or the serve's clip)
+            // FRIENDS ON THE BEACH (people/beach_play.h): the clip and its time are the game's, or how far down on the sand he is.
+            if (beachplay::at_it(v) && !tp) {
+                const beachplay::Clip bp = beachplay::clip(v);
+                if (have(bp.name)) { beach_at = true; loop_nm = bp.name; bc_time = bp.t; layer_nm = nullptr; }
+            }
             // (a second turn with a period of its own, so the two do not change together):
             // talking hands on somebody who leans back, a head that talks to the neighbour at
             // the bar, a head that looks about on a body that walks or stands, and on a plain
@@ -2459,6 +2472,7 @@ void VulkanEngine::npc_pose(float dt) {
             }
             });
             if (!have(layer_nm)) layer_nm = nullptr;
+            if (beach_at) { layer_nm = nullptr; fidgets = 0.0f; free_hands = 0; }
             if (tp) { layer_nm = nullptr; fidgets = 0.0f; }      // (talked to: no head that looks about, no hand to the hair)
             // VIBE_LOG_SEATED=1 ("passenger"): once a second, every seated person within 8 m of the player - style, loop, layer, fidgets
             if (static const bool kLogSeated = std::getenv("VIBE_LOG_SEATED") != nullptr; kLogSeated && v.pose == npc::Pose::Sit && frame_number_ % 60u == 0u &&
@@ -2581,6 +2595,7 @@ void VulkanEngine::npc_pose(float dt) {
             free_hands=0;
             s.yaw=v.yaw;
         }
+        if (beach_at && v.pose == npc::Pose::Stand) s.yaw = npc::beachlife::heading(v.yaw, v.style, v.act_t);
         const bool aims = !crawling && (aims_w || beat.raised);
         if (performing) {
             // Gallery guests have no inventory weapon. Bypass the civilian
@@ -2856,7 +2871,7 @@ void VulkanEngine::npc_pose(float dt) {
             // (VIBE_LYING_REST_FROM=<frame>: the hands rest on the body / the bed only from that frame on - before it the fixed
             //  places of before 2026-12-10; before / after pictures in one run)
             static const int kRestFrom = std::getenv("VIBE_LYING_REST_FROM") ? std::atoi(std::getenv("VIBE_LYING_REST_FROM")) : 0;      // VIBE_LYING_REST_FROM=<frame>: somebody lying has the hands resting on the body / the bed only from that frame on (before: as until 2026-12-10; before / after pictures in one run)
-            const lying::Pose lp = lying::pose(v.pos, fwd, right, towel, (v.id % 3u) != 0u, (v.id % 3u) == 1u ? 0.16f : 0.0f, int(frame_number_) >= kRestFrom);
+            const lying::Pose lp = lying::living(v.pos, fwd, right, towel, uint32_t(v.id), life_now, int(frame_number_) >= kRestFrom);
             lying_settle = lp.settle;
             sit(lp.hip, lp.hand[0], lp.hand[1], 1.0f);
             in.seat_back = lp.back;
@@ -2931,8 +2946,9 @@ void VulkanEngine::npc_pose(float dt) {
                 const bool sided = nm.rfind("cashier", 0) == 0 || nm == "fuel" || nm == "till";      // (the till, the pump are on one side)
                 in.action_mirror = who.mirror && !sided && !kNoLife;
                 if (bc_group) in.action_mirror = false;      // (a glass, a handshake: the right hand)
+                if (beach_at && (bc_time >= 0.0f || v.style == npc::beachlife::kRing || v.style == npc::beachlife::kCastle)) in.action_mirror = false;
             }
-            in.action_in_place = loop_walk;
+            in.action_in_place = loop_walk || beach_at;
             if (loop_walk) {
                 in.walk_rate=rate;
                 if (!a.fresh_pose && !kNoLife && a.unarmed && a.lod<=1)
@@ -3532,6 +3548,16 @@ void VulkanEngine::npc_pose(float dt) {
             });
         });
         }
+        if (beach_at) {
+            glm::vec3 at;
+            in.has_look_at = beachplay::look(npc_views_, v, life_now, at);
+            if (in.has_look_at) {
+                in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(at, 1.0f));
+                const bool playing = v.pose == npc::Pose::Stand;
+                in.look_weight = playing ? 8.0f : 3.5f; in.look_id = playing ? 40000u : 40001u + uint32_t(life_now / 5.5) % 512u;
+            }
+            in.fidgets = 0.0f; in.gesture = anim::Gesture::None;
+        }
         // TALKED TO (people/talk.cpp): eyes on the player (a nod, a laugh move where she looks), the gesture of the line,
         // the right hand out to the counter as the drink goes down
         if (tp) { vibe::fn_part([&] {
@@ -4062,6 +4088,17 @@ void VulkanEngine::npc_pose(float dt) {
                         const glm::vec3 target=palm+r.in.hold_palm[1]*.028f;
                         sh.M[3] += glm::vec4((target-r.in.hold_grip[1])*follow,0);
                     }
+                }
+                // (a flying disc in the right hand: from the hand as it is drawn)
+                const npc::View* bv = r.view >= 0 && size_t(r.view) < npc_views_.size() ? &npc_views_[size_t(r.view)] : nullptr;
+                if (bv && people_ && !people_->sports_kit.index_count && npc::beachlife::game(bv->style) && beachplay::at_it(*bv)) {
+                    const auto& kit = sports_pose::kit();
+                    people_->sports_kit = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, kit.vertices.data(), uint32_t(kit.vertices.size()), kit.indices.data(), uint32_t(kit.indices.size()));
+                }
+                sh.disc_was = sh.disc && sh.id == a.id; sh.disc_P = sh.disc_M; sh.disc = false;
+                if (bv && bv->style == npc::beachlife::kDisc && beachplay::at_it(*bv) && a.lod < 3 && npc::beachlife::holds(npc::beachlife::time(bv->yaw, bv->act_t))) {
+                    const int wrist = body_bone("RightHand"), knuckle = body_bone("RightHandMiddle1");
+                    if (wrist >= 0 && knuckle >= 0 && size_t(std::max(wrist, knuckle)) < body_Pb_.size()) { sh.disc = true; sh.disc_M = beachplay::disc_held(body_Pb_[size_t(wrist)], body_Pb_[size_t(knuckle)]); }
                 }
                 const int sp2 = anim_set_.runtime->rig()[anim::Role::Spine2];
                 if (sp2 >= 0 && a.lod < 3 && size_t(sp2) < a.animator->model().size()) { sh.chest = glm::vec3(a.animator->model()[size_t(sp2)][3]); sh.chest_ok = true; }
@@ -4641,6 +4678,39 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
                     return glm::translate(glm::mat4(1),p)*glm::rotate(glm::mat4(1),p.z*2.7f,glm::vec3(1,0,0));
                 };
                 for (auto part:{kit.felt,kit.seam}) piece(part,ball(gear.ball),ball(old.ball));
+            }
+        }
+        // THE BEACH: the volleyball once per court, a disc on its way once per pair, a disc in the hand with its body.
+        {
+            static struct { glm::mat4 m{1.0f}; uint64_t frame = 0; } last[4];
+            int slot = 0;
+            auto flies = [&](const glm::mat4& M, std::initializer_list<sports_pose::Kit::Part> parts) {
+                if (slot >= 4) return;
+                auto& l = last[slot++];
+                const bool seen = l.frame + 1 == uint64_t(frame_number_) && glm::distance(glm::vec3(l.m[3]), glm::vec3(M[3])) < 2.0f;
+                for (const auto& part : parts) piece(part, M, seen ? l.m : M);
+                l.m = M; l.frame = uint64_t(frame_number_);
+            };
+            bool court_done = false;
+            for (const npc::View& v : npc_views_) {
+                if (!npc::beachlife::game(v.style) || !beachplay::at_it(v) || v.hidden || npc::beachlife::side(v.yaw) < 0.0f) continue;
+                glm::vec3 at;
+                if (v.style == npc::beachlife::kDisc) {
+                    const npc::View* o = beachplay::partner(npc_views_, v);
+                    if (!o) continue;
+                    const float mine = npc::beachlife::flight(npc::beachlife::time(v.yaw, v.act_t)), theirs = npc::beachlife::flight(npc::beachlife::time(o->yaw, v.act_t));
+                    if (mine >= 0.0f) flies(beachplay::disc_flying(v, *o, mine), { kit.disc, kit.disc_in });
+                    else if (theirs >= 0.0f) flies(beachplay::disc_flying(*o, v, theirs), { kit.disc, kit.disc_in });
+                } else if (!court_done && beachplay::ball(npc_views_, v, at)) {
+                    court_done = true;
+                    flies(glm::translate(glm::mat4(1.0f), at) * glm::rotate(glm::mat4(1.0f), 4.1f * v.act_t, glm::normalize(glm::vec3(1.0f, 0.3f, 0.2f))), { kit.ball_white, kit.ball_a, kit.ball_b });
+                }
+            }
+            for (size_t i = 0; i < npc_bodies_.size() && i < size_t(kNpcBodies); ++i) {
+                const auto& a = npc_bodies_[i];
+                const auto& sh = g_carry_shown[i];
+                if (!a.id || !a.drawn || sh.id != a.id || !sh.disc || a.lod >= 3) continue;
+                for (const auto& part : { kit.disc, kit.disc_in }) piece(part, a.model * sh.disc_M, a.prev_model * (sh.disc_was ? sh.disc_P : sh.disc_M));
             }
         }
     }

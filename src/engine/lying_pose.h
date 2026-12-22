@@ -10,7 +10,9 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace vibe::lying {
 
@@ -78,6 +80,29 @@ inline Pose pose(glm::vec3 pos, glm::vec3 fwd, glm::vec3 right, bool towel, bool
     p.ball[1] = p.heel[1] + up * 0.16f + fwd * 0.05f + right * 0.03f;
     p.lie[0] = 0.965f; p.lie[1] = draw > 0.0f ? 0.88f : 0.955f;
     return p;
+}
+
+// SOMEBODY WHO LIES THERE FOR AN HOUR (2026-12-22) does not lie like a statue: every half a minute or so, each at a moment of his
+// own, a hand goes from the belly to the mattress or back, a knee comes up or goes down - over two seconds or so.
+inline Pose living(glm::vec3 pos, glm::vec3 fwd, glm::vec3 right, bool towel, uint32_t id, double now, bool rest = true) {
+    const double period = 21.0 + double(id % 13u) * 1.7, x = now / period + double(id) * 0.37;
+    const double slot = std::floor(x);
+    auto way = [&](double s) {
+        uint32_t h = (uint32_t(int64_t(s)) * 2654435761u) ^ (id * 2246822519u); h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+        return pose(pos, fwd, right, towel, (h & 3u) != 0u, (h >> 4 & 3u) == 0u ? 0.0f : 0.09f * float(h >> 4 & 3u), rest);
+    };
+    Pose b = way(slot);
+    float k = std::clamp(float((x - slot) * period) / 2.3f, 0.0f, 1.0f);
+    if (k >= 1.0f) return b;
+    k = k * k * (3.0f - 2.0f * k);
+    const Pose a = way(slot - 1.0);
+    auto turn = [&](glm::vec3 u, glm::vec3 v) { const glm::vec3 m = glm::mix(u, v, k); return glm::dot(m, m) > 1e-4f ? glm::normalize(m) : v; };
+    for (int s = 0; s < 2; ++s) {
+        b.hand[s] = glm::mix(a.hand[s], b.hand[s], k); b.heel[s] = glm::mix(a.heel[s], b.heel[s], k); b.ball[s] = glm::mix(a.ball[s], b.ball[s], k);
+        b.lie[s] = a.lie[s] + (b.lie[s] - a.lie[s]) * k;
+        if (rest) { b.fingers[s] = turn(a.fingers[s], b.fingers[s]); b.palm[s] = turn(a.palm[s], b.palm[s]); }
+    }
+    return b;
 }
 
 // The bed for the limb guard: a towel on the ground, or a sunbed's mattress (flat to the feet, the back raised 32

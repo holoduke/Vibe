@@ -814,6 +814,7 @@
     // Beaches (the palette's sand by the water): the wind's fine ripples, as on the sand that
     // lies on the road - in the normal here, and as height for the displacement below.
     float beach_w = 0.0, beach_rip = 0.5;
+    float beach_pit = 0.0;             // (metres: the sand people have trodden - beach_profile.glsl)
     // (2026-12-01: and the white sandstone country's sand - sandstone_region.glsl - has the same ripples)
     float rm_sandw = (t < 24.0 && !water_only && nor.y > 0.5 && g_snow < 0.3) ? max(sand_ground(pos.xz), beach_sand(pos.xz)) : 0.0;      // (and the bay below Shoreside: beach_place.glsl)
     bool rm_strip = false;
@@ -838,7 +839,13 @@
             float drift = tile_noise2_rot(pos.xz, vec3(12,-5,13), vec2(0.37,0.83), vec2(19.0));
             float bend = 6.8 * (drift - 0.5) + 1.7 * tile_noise2(pos.xz, 1.9, vec2(5.0));
             float fork = smoothstep(0.27, 0.77, tile_noise2(pos.xz, 0.62, vec2(41.0)));
-            vec3 relief = beach_relief(pos.xz, bend, fork, rip_f * dry_beach);
+            float trod = rm_sandw > 0.05 ? beach_use(pos.xz) * dry_beach * beach_w : 0.0;
+            vec3 relief = beach_relief(pos.xz, bend, fork, rip_f * dry_beach * (1.0 - 0.9 * trod));
+            if (trod > 0.02) {
+                vec3 pits = beach_trodden(pos.xz, trod) * (1.0 - smoothstep(10.0, 22.0, t));
+                beach_pit = pits.x;
+                nor = normalize(nor - vec3(pits.y, 0.0, pits.z));
+            }
             nor = normalize(nor - vec3(relief.y, 0.0, relief.z));
             beach_rip += relief.x / 0.006;
         } else if (rip_f > 0.01) {
@@ -940,7 +947,7 @@
             float fd = foot_depth(pos.xz);
             if (sand_cov > 0.001) h = mix(h, max(0.034 + 0.006 * (sand_rip - 0.5) + lump - 0.45 * fd, 0.0), sand_cov);
             // (the beach: wet sand near the water takes a deeper, cleaner print than the dry drifts - 0.45 .. 0.8 of the foot's depth)
-            if (beach_w > 0.01)   h = mix(h, max(mix(.030, .034, dry_beach) + .006 * (beach_rip - .5) + lump - mix(.8, .45, dry_beach) * fd, 0.0), rm_height_blend(clamp(h / 0.08, 0.0, 1.0), 0.40, beach_w));
+            if (beach_w > 0.01)   h = mix(h, max(mix(.030, .034, dry_beach) + .006 * (beach_rip - .5) + beach_pit + lump - mix(.8, .45, dry_beach) * fd, 0.0), rm_height_blend(clamp(h / 0.08, 0.0, 1.0), 0.40, beach_w));
         }
         // [road 2026-12-03] the shoulder's pressed strip lies under the asphalt's top, its stones stand out of it;
         // a dirt road: loose stony shoulders and crown 5 - 8 cm, the ruts pressed 4 cm into them, hollows to the bottom

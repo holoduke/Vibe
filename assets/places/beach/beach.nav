@@ -1,6 +1,7 @@
 # Shoreside's beach: where its people walk, sit and stand (tools/beach/make_beach.py; src/npc - an added site).
 # `town` is where they come from and go to (the quarter's car park); sunbed / stool / chair / bench seats;
-# barman, lifeguard, dj, rail, paddle, group, watch, warmup spots; the party's (party_nav): dance, order, queue, roof, fire.
+# barman, lifeguard, dj, rail, paddle, group, watch, warmup spots; the party's (party_nav): dance, order, queue, roof, fire;
+# what friends do together (beach_life): vball_hit, vball_set, disc, ring, castle, splash, bathe, stroll.
 node bch_town -65.500 25.765 -0.000
 node bch_head -46.200 25.600 -0.000
 node bch_pk -66.200 25.600 10.600
@@ -352,10 +353,10 @@ seat sunbed 34.562 -1.293 46.547 1.6126
 seat sunbed 34.562 -1.293 48.452 1.5447
 seat sunbed 34.562 -1.293 53.054 1.5068
 seat sunbed 34.562 -1.293 54.950 1.5770
-seat towel 27.758 -1.359 77.156 1.5078
-seat towel 28.335 -1.388 89.164 1.4318
-seat towel 26.769 -1.309 98.133 1.7451
-seat towel 28.243 -1.383 111.114 1.9424
+seat towel 27.758 -1.291 77.156 1.5078
+seat towel 28.335 -1.320 89.164 1.4318
+seat towel 26.769 -1.241 98.133 1.7451
+seat towel 28.243 -1.315 111.114 1.9424
 spot barman 8.380 0.350 21.800 1.5708 8.590 1.430 21.800
 spot barman 8.380 0.350 23.900 1.5708 8.590 1.430 23.900
 spot barman 4.950 0.350 20.000 -1.5708 4.740 1.320 20.000
@@ -460,3 +461,47 @@ spot fire 23.960 -1.198 13.250 -2.1866 22.900 -0.545 14.000
 spot fire 23.960 -1.198 14.750 -0.9550 22.900 -0.545 14.000
 spot fire 21.840 -1.092 13.250 2.1866 22.900 -0.545 14.000
 spot fire 21.840 -1.092 14.750 0.9550 22.900 -0.545 14.000
+spot vball_hit 33.500 -1.675 -25.500 0.0000
+spot vball_set 30.500 -1.525 -26.500 0.0000
+spot vball_hit 30.500 -1.525 -34.500 3.1416
+spot vball_set 33.500 -1.675 -33.500 3.1416
+spot disc 43.600 -2.180 3.000 3.1416
+spot disc 43.600 -2.180 14.000 0.0000
+spot disc 43.600 -2.180 38.000 3.1416
+spot disc 43.600 -2.180 49.000 0.0000
+spot ring 41.084 -1.979 -27.884 -2.3562
+spot ring 39.316 -1.891 -27.884 2.3562
+spot ring 39.316 -1.891 -26.116 0.7854
+spot ring 41.084 -1.979 -26.116 -0.7854
+spot ring 36.081 -1.729 57.752 -2.5656
+spot ring 34.352 -1.643 58.119 2.1468
+spot ring 34.719 -1.661 59.848 0.5760
+spot ring 36.448 -1.747 59.481 -0.9948
+spot ring 31.848 -1.517 91.233 -2.7751
+spot ring 30.233 -1.437 91.952 1.9373
+spot ring 30.952 -1.473 93.567 0.3665
+spot ring 32.567 -1.553 92.848 -1.2043
+spot castle 36.680 -1.834 12.750 1.7682
+spot castle 38.100 -1.905 11.880 -2.8966
+spot castle 36.880 -1.844 47.350 1.7682
+spot castle 38.300 -1.915 46.480 -2.8966
+spot castle 36.880 -1.844 86.250 1.7682
+spot castle 38.300 -1.915 85.380 -2.8966
+spot splash 69.000 -3.450 22.000 0.9273
+spot splash 70.700 -3.535 20.800 -2.2143
+spot splash 71.000 -3.551 22.900 -1.1526
+spot splash 69.000 -3.450 44.000 0.9273
+spot splash 70.700 -3.535 42.800 -2.2143
+spot splash 71.000 -3.551 44.900 -1.1526
+spot bathe 80.000 -4.080 30.000 0.9273
+spot bathe 81.300 -4.172 29.000 -2.2143
+spot bathe 81.500 -4.187 30.700 -1.1526
+spot bathe 80.000 -4.080 52.000 0.9273
+spot bathe 81.300 -4.172 51.000 -2.2143
+spot bathe 81.500 -4.187 52.700 -1.1526
+spot stroll 50.000 -2.500 3.000 3.1416 50.000 -2.500 60.000
+spot stroll 50.850 -2.543 3.000 3.1416 50.850 -2.543 60.000
+spot stroll 51.700 -2.585 3.000 3.1416 51.700 -2.585 60.000
+spot stroll 50.000 -2.500 -14.000 3.1416 50.000 -2.500 40.000
+spot stroll 50.850 -2.543 -14.000 3.1416 50.850 -2.543 40.000
+spot stroll 51.700 -2.585 -14.000 3.1416 51.700 -2.585 40.000

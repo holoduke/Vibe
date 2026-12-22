@@ -2282,10 +2282,14 @@
                     }
                     WbMat M = wb_material(bp, W);
                     float gM = sw_growth(bp, M.hn, u_nor.y, below0) * (1.0 - 0.7 * smoothstep(0.6, 1.5, spd));      // (fast water scours it)
+                    // (the bay below Shoreside: clean pale sand all the way out, no silt and no weed - beach_place.glsl)
+                    float bay_bed = smoothstep(0.12, 0.45, beach_sand(u_pos.xz));
+                    gM *= 1.0 - bay_bed;
                     wb_growth(M, bp, W.lod, gM);
                     bed_hn = M.hn;
                     float bk = bed_mix;
                     u_mat = mix(u_mat, SW_ON(1) ? sw_wet_albedo(M.alb, 1.0) : M.alb * 0.6, bk);
+                    u_mat = mix(u_mat, vec3(0.385, 0.330, 0.240) * (0.80 + 0.40 * M.hn), bay_bed * bk);
                     u_nor = normalize(u_nor + vec3(M.tn.x, 0.0, -M.tn.y) * bk);
                     float rgh = M.rough * 0.6;       // (wet: smoother than the dry scan)
                     vec3  bh = normalize(sunDirW - rd);

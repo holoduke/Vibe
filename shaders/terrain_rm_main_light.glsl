@@ -461,8 +461,11 @@
             float lo = tile_noise2_rot(pos.xz, vec3(5,12,13), vec2(0.55,3.8), vec2(23.0));
             float dry = smoothstep(0.20, 1.36, pos.y - wl + 0.38 * (patches - 0.5) + 0.10 * (lo - 0.5));
             vec3 sandc = mix(vec3(0.232,0.172,0.107), vec3(0.357,0.280,0.176), dry);
+            sandc = mix(sandc, mix(vec3(0.262,0.208,0.142), vec3(0.438,0.362,0.252), dry), bay_k);      // (the bay's own: paler, less brown - 2026-12-22)
+            sandc = mix(sandc, vec3(0.375,0.335,0.262), bay_k * smoothstep(0.10, 0.70, wl - pos.y));      // (the bed: clean sand - the brown of wet sand under water read as mud)
             sandc *= 0.86 + 0.19 * patches + 0.09 * lo;
             sandc *= 1.0 + 0.115 * (beach_rip - 0.5) - 0.12 * smoothstep(0.63,0.88,lo) * (1.0 - dry);
+            sandc *= 1.0 + clamp(beach_pit * 14.0, -0.24, 0.10);      // (the pits hold shade and damp, their rims are dry)
             shoreline_sand = sand * beach_w;
             mate = mix(mate, sandc, sand);
         }

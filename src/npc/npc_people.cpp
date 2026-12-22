@@ -688,6 +688,7 @@ void World::Impl::think_beach(Agent& a, std::vector<Task>& plan) {
         if (has_road) { road(false); return; }
     }
     const float r = zrng.uni();
+    if (beach_outing_plan(a, plan)) return;            // (his friends are waiting: npc_beach_life.cpp)
     auto seat_of = [&](const char* kind) { return free_in_zone(seats, kind, a.zone); };
     switch (beachday::Who(a.b_who)) {
     case beachday::Barman:          // behind the counter: from one place of work to the next
@@ -729,12 +730,21 @@ void World::Impl::think_beach(Agent& a, std::vector<Task>& plan) {
         zone_sit(a, plan, seat_of("chair"), 60.0f, 150.0f);
         break; }
     default:                     // the day's guests
-        if (r < 0.42f && zone_sit(a, plan, a.home_seat >= 0 && seats[size_t(a.home_seat)].user < 0 ? a.home_seat : seat_of("sunbed"), 70.0f, 180.0f)) break;
+        // (with friends more often than not; else on his own, as below)
+        if (zrng.chance(0.45f) && beach_propose(a, false) && beach_outing_plan(a, plan)) break;
+        if (r < 0.60f && zone_sit(a, plan, a.home_seat >= 0 && seats[size_t(a.home_seat)].user < 0 ? a.home_seat : seat_of("sunbed"), 120.0f, 280.0f)) {
+            // (one in three rubs himself with sun cream beside the bed first)
+            if (hours < 18.0f && zrng.chance(0.34f)) {
+                Task c; c.type = Stand; c.p = seat_stand_point(plan.back().a); c.yaw = plan.back().yaw; c.time = zrng.range(8.0f, 15.0f);
+                c.pose = Pose::Work; c.style = beachlife::kCream;
+                plan.insert(plan.end() - 1, c);
+            }
+            break;
+        }
         if (r < 0.52f && zone_sit(a, plan, seat_of("stool"), 50.0f, 110.0f)) break;
         if (r < 0.58f && zone_sit(a, plan, seat_of("chair"), 60.0f, 130.0f)) break;
         if (r < 0.74f && zone_stand(a, plan, "paddle", 25.0f, 70.0f)) break;
         if (r < 0.84f && zone_stand(a, plan, "group", 30.0f, 90.0f)) break;
-        if (r < 0.90f && zone_stand(a, plan, "warmup", 40.0f, 90.0f)) break;
         if (r < 0.95f && zone_stand(a, plan, "rail", 20.0f, 60.0f)) break;
         if (zone_stand(a, plan, "watch", 20.0f, 60.0f)) break;
         if (zone_sit(a, plan, seat_of("bench"), 40.0f, 100.0f)) break;
@@ -765,6 +775,7 @@ void World::Impl::wake_zones() {
             else { drop_plan(a); a.mind={}; a.ped=false; release(a); a.tasks.clear(); a.route.clear(); a.act = 0; a.hidden = true; a.asleep = true; a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; }
         }
         beach_cars_wake(uint8_t(z + 1), near_);      // (THE BEACH GUESTS' CARS: in their bays while their people are there - npc_beach.cpp)
+        if (near_) beach_outings_wake(uint8_t(z + 1));      // (WHAT FRIENDS DO TOGETHER: a few of them at it already)
     }
 }
 
@@ -2036,6 +2047,7 @@ void World::Impl::step_person(Agent& a, float dt) {
             a.act = uint8_t(Act::PutDown); a.act_t = 0.0f; a.aim = item_place(a.pos, t.yaw, 0); t.step = 1;
             a.pose = Pose::Stand; break;
         }
+        if (beach_play(a, dt)) break;                          // (WHAT FRIENDS DO TOGETHER: a game, down on the sand, a walk - npc_beach_life.cpp)
         // An obstructed path can skip the last approach point. Give up the
         // dance reservation instead of starting the animation in an aisle.
         if (t.style == 13 && glm::distance(glm::vec2(a.pos.x,a.pos.z), glm::vec2(t.p.x,t.p.z)) > .42f) {

@@ -481,6 +481,7 @@ add_library(vibe_core STATIC
     src/npc/npc_people.cpp
     src/npc/football.cpp
     src/npc/npc_beach.cpp
+    src/npc/npc_beach_life.cpp
     src/npc/npc_traffic.cpp
     src/npc/npc_station.cpp
     src/npc/npc_step.cpp

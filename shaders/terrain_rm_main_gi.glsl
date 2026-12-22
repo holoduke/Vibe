@@ -280,9 +280,21 @@
             rm_fill = mix(rm_fill, kSandBounce * (skl / dot(kSandBounce, vec3(0.299, 0.587, 0.114))), sfw);
         }
     }
+    float bay_sky = 0.0;
+    // THE BAY'S SAND IN THE SHADE (2026-12-22): blue sky alone on ochre sand is olive green. What stands over it (a deck, a
+    // parasol, a wall) hides sky and shows the sunlit sand round it instead: warm. The brightness stays the sky's.
+    // (and what hides the sky there is no leaf: canopy_light through a parasol was the green)
+    {
+        bay_sky = beach_sand(pos.xz);
+        float bsw = 0.6 * bay_sky;
+        if (bsw > 0.001) {
+            const vec3 kBeachRound = vec3(1.0, 0.88, 0.74);
+            rm_fill = mix(rm_fill, kBeachRound * (dot(rm_fill, vec3(0.299, 0.587, 0.114)) / dot(kBeachRound, vec3(0.299, 0.587, 0.114))), bsw);
+        }
+    }
     // (land_light: a slope's share of the open land below its horizon - the ground's bounce rays skip the ground)
     // (canopy_light: what the leaves over the place pass down, for the share of the sky they hide)
-    vec3 prb_fill = sl_ground_sky(rm_fill, ao_shaped, rm_sky_open, 1.0) + land_light(nor) * ao_shaped;
+    vec3 prb_fill = sl_ground_sky(rm_fill, ao_shaped, mix(rm_sky_open, 1.0, 0.45 * bay_sky), 1.0 - bay_sky) + land_light(nor) * ao_shaped;
     lin += prb_fill;
     vec3 prb_sun = sl_sun(dif * sha * cl_sh) * g_rm_sun_tint;      // (road_probe.glsl)
     vec3 prb_sheen = vec3(0.0);

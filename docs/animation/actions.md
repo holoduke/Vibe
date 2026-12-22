@@ -514,3 +514,12 @@ step then the road, a hand on the door frame), seeds 11 / 23 / 37 -> `vibe_out_l
 round's assets). Cooked with the full line above: `fix_climb` still applies (the name), +10.6 cm onto its ground; audit score
 28.0 -> 10.2. Judge a take by its numbers first: a small FK script over the BVH (hips / head / wrists / ankles per 10 % of the
 take, how often a wrist is over the head) found the ladder takes at once.
+
+## The beach (2026-12-22)
+`assets/character/beach_motion.qanim`: 17 clips `kimodo_beach_*`, made from text with the hands' and hips' places given
+(as the sports' and hit clips), cooked with `vibe_animcook --kimodo-pack`, appended by `AnimationSet::load`. `hit`, `set`,
+`disc`: 8 s loops that carry their own footwork. `splash_a..c`, `castle_a/b`, `ring_a..d`, `cream`: loops in place.
+`ring_down/up`, `castle_down/up`: 2.4 s, their ends given as the whole first pose of `splash_a` (standing), `ring_a` and
+`castle_a` - so they meet. The cook closes the seams of all but `_down` / `_up`. What was learnt: a hand's place only holds
+when the hips' height is given too, for five or six frames; several short prompts in a row beat one long one; a swimming
+crawl did not come out and is not used. `tests/anim/test_beach_motion.cpp` holds the clips against `npc/beach_paths.inl`.

@@ -18,6 +18,7 @@
 #include "npc/social_choices.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
+#include "npc/beach_life.h"
 #include "npc/brain.h"
 #include "npc/car_show.h"
 #include "npc/car_kinds.h"
@@ -187,6 +188,7 @@ struct Agent {
     glm::vec3 from{0.0f}; float settle = 1.0f;   // sitting down: where it stood, and how far down it is (0..1)
     uint8_t b_who = 0; uint16_t b_num = 0; bool b_away = false, b_leave = false;      // THE BEACH: who he is there (beachday::Who) and his number; at home; on his way home
     int b_ride = -1, b_bay = -1; bool b_car = false; uint8_t b_st = 0; float b_f0 = 0.0f, b_f1 = 0.0f;      // ... the car he comes in (an agent; -1 on foot). A CAR of the beach's guests (npc_beach.cpp): its state (BeachCarSt), the stretch of its path it may drive at road speed
+    int b_out = -1;                                     // ... the outing with friends he is on (Impl::outings; npc_beach_life.cpp). Not kept over a handoff: its new owner lets them propose again
     int left_seat = -1; float left_at = -1e9f;   // the seat it last got up from, and when (World clock): not sat on again for kResitGap - ONE COMMITTED STAY
     // ---- a car
     CarState cs = Cruise;
@@ -568,6 +570,23 @@ struct World::Impl {
     void beach_away(Agent& a);
     bool beach_step(Agent& a);               // (step_person: true = he is at home, nothing more to do)
     void think_beach(Agent& a, std::vector<Task>& plan);
+    // WHAT FRIENDS DO TOGETHER (npc/beach_life.h, npc_beach_life.cpp): one outing of a few day guests
+    struct BeachOuting {
+        int kind = -1; uint8_t zone = 0; int n = 0; int who[beachlife::kMost]{}; int spot[beachlife::kMost]{ -1, -1, -1, -1 };
+        bool on = false; float t = 0.0f, length = 0.0f;                  // under way (all have come); seconds since it was called / began
+        float s = 0.0f, dir = 1.0f, v = 0.0f, turn = 0.0f;               // a walk: metres along it, which way, its pace, turning round
+    };
+    std::vector<BeachOuting> outings;
+    double beach_last[beachlife::kKinds]{};              // when each kind of outing was last begun (the clock): what nobody has done for a while comes sooner
+    int  beach_friends(const Agent& a) const;                            // whom he came with (one number for them all)
+    bool beach_free(const Agent& a) const;                               // he may be asked along
+    bool beach_places(uint8_t zone, int kind, int (&out)[beachlife::kMost]);
+    bool beach_propose(Agent& a, bool there);                            // there: they are at it already (the site has just woken)
+    bool beach_outing_plan(Agent& a, std::vector<Task>& plan);
+    void beach_drop(BeachOuting& O, int j);
+    void beach_outings(float dt);
+    bool beach_play(Agent& a, float dt);
+    void beach_outings_wake(uint8_t zone);
     bool beach_bar_stand(Agent& a, std::vector<Task>& plan, const char* kind, float t0, float t1);      // (THE EVENING: a spot at the bar, not on the pier or the wet sand)
     // THE BEACH GUESTS' CARS (npc_beach.cpp; npc/beach_cars.h): a guest with a car (Agent::b_ride) is brought by it and
     // leaves in it; the others walk in from the quarter's street and out again (beach_gate: where nobody sees them
