@@ -45,6 +45,12 @@ STEM_FN uint tree_stem_level(uint level, bool pine, float distance_m, float scal
     return level >= 7u ? 6u : level - 1u;
 }
 
+// Use the same width test for the main mesh and outgoing wood.
+STEM_FN uint plant_stem_level(uint level,float species,float distance_m,float scale,float height_px) {
+    return species>1.5f ? shrub_stem_level(level,distance_m,scale,height_px)
+                        : tree_stem_level(level,species<.5f,distance_m,scale,height_px);
+}
+
 #undef STEM_FN
 #ifdef __cplusplus
 } // namespace vibe::veglod

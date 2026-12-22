@@ -111,13 +111,13 @@ void emit(uint a, uint lod, uint id, uint f) {
 // Submit only the outgoing wood. The incoming draw owns all the leaves.
 // The fine and coarse draws split the same mesh coverage even while a
 // billboard is fading in. Use the same stem safety test as the finer LOD.
-void emit_tree(uint a,uint lod,uint id,uint word,float detail,float rootPixels,
-               float foot,float scale,bool pine) {
+void emit_wood(uint a,uint lod,uint id,uint word,float detail,float rootPixels,
+               float foot,float scale,float species) {
     uint share=wood_share(lod,detail,rootPixels);
     uint mesh=(word>>10u)&511u;
     uint cut=wood_cut(share,mesh==0u?511u:mesh);
     if (cut!=0u) {
-        uint fine=tree_stem_level(lod-1u,pine,foot,scale,2.*pc.hiz.y);
+        uint fine=plant_stem_level(lod-1u,species,foot,scale,2.*pc.hiz.y);
         uint draw=uint(cmd.length())/5u-wood_levels*archCount()+a*wood_levels+fine;
         if (cmd[draw*5u]!=0u) {
             emit_at(draw,fine,id|0x80000000u,(word&~(511u<<10u))|(cut<<10u));
@@ -330,8 +330,7 @@ void main() {
         // independent of the detail bias and crown's bounding sphere.
         if (lod >= 3u && ((lod & 1u) != 0u || lod == 8u)) {
             float foot = distance(I.pos_scale.xyz, pc.cam.xyz);
-            lod = ai.w > 1.5 ? shrub_stem_level(lod, foot, s, 2.0 * pc.hiz.y)
-                             : tree_stem_level(lod, ai.w < 0.5, foot, s, 2.0 * pc.hiz.y);
+            lod = plant_stem_level(lod, ai.w, foot, s, 2.0 * pc.hiz.y);
         }
         // (VIBE_VEG_FORCE_LOD: one level for all - 0 .. 3 the built meshes, 4 the card, for the trees that have one)
         uint forced = (pc.flags >> 9) & 7u;
@@ -352,8 +351,7 @@ void main() {
         // changes, so no additional trees need mesh draws.
         bool blendTree = tree && (pc.flags & 2u) == 0u;
         float endPx = blendTree ? kImp * (1.0 + 0.52 * (1.0 - smoothstep(0.035, 0.22, detail))) : kImp;
-        bool transition=(pc.flags&32768u)!=0u && ai.w<1.5 && I.rot_arch_phase.z>=-.5 &&
-                        (lod==1u || lod==2u || lod==4u || lod==6u);
+        bool transition=(pc.flags&32768u)!=0u && wood_transition(lod,ai.w,I.rot_arch_phase.z);
         uint word=pack_fd(detail,0.);
         uint id=i;
         if (has_imp && px < endPx) {
@@ -383,7 +381,7 @@ void main() {
         }
         if (transition) {
             float rootPixels=pc.cam.w*s*dither/max(d-r,.001);
-            emit_tree(a,lod,id,word,detail,rootPixels,distance(I.pos_scale.xyz,pc.cam.xyz),s,ai.w<.5);
+            emit_wood(a,lod,id,word,detail,rootPixels,distance(I.pos_scale.xyz,pc.cam.xyz),s,ai.w);
         } else emit(a,lod,id,word);
         return;
     }

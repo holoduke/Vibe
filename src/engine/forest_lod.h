@@ -14,6 +14,12 @@
 
 namespace vibe::forest_lod {
 
+// Species 2 includes both outdoor shrubs and potted garden meshes.
+// Only the outdoor models use the procedural branch and card layout.
+constexpr bool outdoor_wood(int species,int garden) {
+    return species>=0 && species<=2 && garden<0;
+}
+
 struct Statistics {
     size_t schedules=0, ranges=0, before=0, after=0;
 };

@@ -31,6 +31,7 @@
 #include "engine/branch_shadow.h"
 #include "engine/forest_groves.h"
 #include "engine/forest_lod.h"
+#include "engine/eztree.h"
 #include "engine/vk_engine/state/forest_omm.h"
 #include "engine/forest_renderer.h"
 
@@ -156,6 +157,47 @@ TEST_CASE("Tree wood transitions split mesh pixels without changing card or pres
             const int layers=int(n<fine)+int(!wood_outside(interval,n));
             if (layers!=int(n<end)) FAIL("coverage changed at a wood transition");
         }
+    }
+}
+
+TEST_CASE("Enhanced wood handles shrubs without adding tree roots or garden draws", "[veglod]") {
+    using namespace vibe;
+    using namespace vibe::veglod;
+    for (int species : {0,1,2,3}) {
+        CHECK(forest_lod::outdoor_wood(species,-1)==(species<3));
+        CHECK_FALSE(forest_lod::outdoor_wood(species,0));
+        for (unsigned lod=0;lod<kDrawBuckets;++lod) {
+            const bool mesh=lod==2 || lod==4 || lod==6;
+            CHECK(wood_transition(lod,float(species),0.f)==(species<3 && (mesh || (species<2 && lod==1))));
+            CHECK_FALSE(wood_transition(lod,float(species),-1.f));
+        }
+    }
+    for (float distance : {1.f,75.f,150.f}) {
+        for (unsigned level : {1u,3u,5u,7u,8u})
+            CHECK(plant_stem_level(level,2.f,distance,1.f,1080.f)==shrub_stem_level(level,distance,1.f,1080.f));
+    }
+    for (bool river : {false,true}) {
+        auto options=river?ez_preset_river_shrub():ez_preset_bush();
+        options.forest_lod=true;
+        game::LevelMesh mesh;
+        const float height=river?3.f:1.f;
+        build_ez_tree(mesh,options,1.f,height);
+        REQUIRE(mesh.card_index_start>0);
+        REQUIRE(mesh.card_index_start<mesh.idx.size());
+        const auto mapped=forest_bark::map_tubes(mesh,[&](uint32_t i,float tag) {
+            REQUIRE(i<mesh.verts.size());
+            CHECK(mesh.verts[i].v==8.f);
+            CHECK(forest_bark::tube(tag));
+        });
+        CHECK(mapped>0);
+        std::vector<uint32_t> remap(mesh.verts.size()), indices;
+        std::iota(remap.begin(),remap.end(),0u);
+        auto rig=branch_shadow::split(mesh,remap,height,indices);
+        REQUIRE(rig.parts>=2);
+        CHECK(rig.reduced.parts>0);
+        size_t cards=0;
+        for (const auto& group:rig.groups) cards+=group.count;
+        CHECK(cards==mesh.idx.size()-mesh.card_index_start);
     }
 }
 

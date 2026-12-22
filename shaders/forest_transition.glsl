@@ -1,4 +1,4 @@
-// Outdoor tree transitions. Keep the existing 9-bit mesh/card cutoff.
+// Outdoor tree and shrub transitions. Keep the existing 9-bit mesh/card cutoff.
 // For the coarser mesh only, bits 21..27 of the visible ID describe how
 // much of its wood to give to the previous level. Leaves ignore the split.
 #ifdef __cplusplus
@@ -12,6 +12,13 @@ using uint = unsigned;
 
 const uint wood_id_limit=1u<<21u;
 const uint wood_levels=6u;
+
+// Bucket 1 only replaces a tree's root collar. Shrubs first change
+// their underlying branch mesh at bucket 2. Negative phases mark pots.
+WOOD_FN bool wood_transition(uint lod,float species,float phase) {
+    return phase>=-.5f && species<2.5f &&
+           ((lod==1u && species<1.5f) || lod==2u || lod==4u || lod==6u);
+}
 
 WOOD_FN float wood_ramp(float t) {
     if (t<=0.f) return 0.f;

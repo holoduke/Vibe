@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Enhanced shrub rendering](systems/forest-micromaps.md#enhanced-shrub-rendering) covers branch detail, bark, motion and ray masks for woodland and riverside shrubs.
 - 2026-12-22. [Woodland undergrowth](systems/forest-micromaps.md#woodland-undergrowth) covers shrub thickets, new tree shapes, flowering sorrel and wintergreen.
 - 2026-12-22. [Woodland variation](systems/forest-micromaps.md#woodland-variation) covers local species mixes, canopy gaps and shrub height in both forest renderers.
 - 2026-12-22. The [bus shelter guide](systems/places.md#bus-shelters-and-timber-fences) covers bullet impacts, damage to fittings and support failure.

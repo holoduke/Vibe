@@ -166,6 +166,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                            a, cm.base_tris, cm.clusters.size(), cm.levels, cm.coarsest_tris);
         }
         static_assert(kVegDrawLods == veglod::kDrawBuckets + 1 && veglod::kLastBuilt == 2 * (kVegLods - 1), "draw buckets: the built meshes are the even ones up to kLastBuilt");
+        const bool woody = forest_lod::outdoor_wood(sp, veg_arch_[a].garden);
         const bool split_roots = sp <= 1 && veg_arch_[a].garden < 0 && veglod::root_lod_enabled();
         size_t par_vb = 0, par_ib = 0, par_split = 0, par_rt = 0;      // the built mesh before an in-between bucket: where its vertices and indices lie (par_rt: its first traced index)
         for (int l = 0; l < kVegDrawLods; ++l) {
@@ -247,13 +248,13 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                     const uint32_t dst = remap[k];
                     verts[vb + dst] = { v.p, v.n, glm::vec2(v.u, v.v) };
                 }
-                if (forest_omm::enabled && sp <= 1 && l < veglod::kDrawBuckets && veg_arch_[a].garden < 0) {
+                if (forest_omm::enabled && woody && l < veglod::kDrawBuckets) {
                     bark_vertices += forest_bark::map_tubes(m, [&](uint32_t i, float material) {
                         verts[vb + remap[i]].uv.y = material;
                     });
                 }
             }
-            if (branch_shadow::enabled && l == 0 && sp <= 1 && veg_arch_[a].garden < 0 && !veg_arch_[a].dead)
+            if (branch_shadow::enabled && l == 0 && woody && !veg_arch_[a].dead)
                 branch_shadow::models[a] = branch_shadow::split(m, remap, veg_arch_[a].height, branch_indices);
             idx.insert(idx.end(), oi.begin(), oi.end());
             if (split_roots && l == 2) {
@@ -280,7 +281,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         jobs::parallel_for(int(veg_arch_.size()),1,[&](int first,int end) {
             for (int a=first;a<end;++a) {
                 const auto& model=veg_arch_[a];
-                if (model.species>1 || model.garden>=0 || model.dead) continue;
+                if (!forest_lod::outdoor_wood(model.species,model.garden) || model.dead) continue;
                 const size_t offset=size_t(a)*kVegDrawLods;
                 for (int base : {2,4,6})
                     forest_lod::reduce<Vertex>(verts,idx,veg_lod_ranges_.data()+offset,veg_cmd_template_.data()+offset,
@@ -324,11 +325,11 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         veg_cmd_template_.resize(first+veglod::wood_levels*veg_arch_.size());
         for (size_t a=0;a<veg_arch_.size();++a) {
             const auto& model=veg_arch_[a];
-            if (model.species>1 || model.garden>=0) continue;
+            if (!forest_lod::outdoor_wood(model.species,model.garden)) continue;
             const size_t base=a*kVegDrawLods;
             forest_lod::wood_draws<Vertex>(verts,idx,veg_lod_ranges_.data()+base,
                 veg_cmd_template_.data()+base,veg_cmd_template_.data()+first+a*veglod::wood_levels,
-                veglod::root_lod_enabled());
+                model.species<2 && veglod::root_lod_enabled());
         }
     }
     // The branch index ranges follow all raster ranges. Neither the draw
@@ -867,17 +868,15 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                             if (veglod::hook_seven_buckets()) db = std::min(db, veglod::kLastBuilt);
                             if (db >= 3 && veglod::bucket_filtered(db)) {
                                 const float foot = glm::distance(glm::vec3(v.pos_scale), fv.eye_pos);
-                                db = int(veg_arch_[a].species == 2
-                                    ? veglod::shrub_stem_level(db, foot, v.pos_scale.w, 2.f * pc.hiz.y)
-                                    : veglod::tree_stem_level(db, veg_arch_[a].species == 0, foot, v.pos_scale.w, 2.f * pc.hiz.y));
+                                db = int(veglod::plant_stem_level(db, float(veg_arch_[a].species), foot, v.pos_scale.w, 2.f * pc.hiz.y));
                             }
                             double submitted = (b.mesh ? double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
                                              + (b.card ? 2.0 : 0.0);
-                            if (b.mesh && (pc.flags&32768u) && veg_arch_[a].species<2 && v.rot_arch_phase.z>=-.5f) {
+                            if (b.mesh && (pc.flags&32768u) && veglod::wood_transition(db,float(veg_arch_[a].species),v.rot_arch_phase.z)) {
                                 const float rootPx=ppr*v.pos_scale.w*veglod::inst_dither(v.rot_arch_phase.z)/std::max(d-r,.001f);
                                 if (veglod::wood_share(db,detail,rootPx)) {
                                     const float foot=glm::distance(glm::vec3(v.pos_scale),fv.eye_pos);
-                                    const auto fine=veglod::tree_stem_level(db-1,veg_arch_[a].species==0,foot,v.pos_scale.w,2.f*pc.hiz.y);
+                                    const auto fine=veglod::plant_stem_level(db-1,float(veg_arch_[a].species),foot,v.pos_scale.w,2.f*pc.hiz.y);
                                     const size_t first=veg_cmd_template_.size()-veg_arch_.size()*veglod::wood_levels;
                                     submitted+=double(veg_cmd_template_[first+a*veglod::wood_levels+fine].indexCount)/3.;
                                 }
@@ -1168,7 +1167,7 @@ void VulkanEngine::build_veg_blas() {
     // Only the synchronous leafy bank consumes the map. All its builds and
     // compaction copies finish before the temporary build inputs go away.
     forest_omm::LeafMicromaps maps(device_, allocator_);
-    unsigned mapped_shapes = 0, crown_shapes = 0, replaced = 0;
+    unsigned mapped_shapes = 0, mapped_shrubs = 0, mapped_pots = 0, crown_shapes = 0, replaced = 0;
     if (first && forest_omm::hardware) {
         uint32_t longest = 0;
         for (const auto& r : veg_lod_ranges_)
@@ -1260,7 +1259,11 @@ void VulkanEngine::build_veg_blas() {
                     b.ranges[0].primitiveOffset = 0;
                     b.ranges[0].primitiveCount = b.prim_counts[0] = forest_omm::CrownBake::triangles;
                 } else if (maps.attach(b.leaves, b.geoms[1].geometry.triangles, r.card_cell, b.prim_counts[1],
-                                       q % kVegRtLevels >= 2)) ++mapped_shapes;
+                                       q % kVegRtLevels >= 2)) {
+                    ++mapped_shapes;
+                    if (veg_arch_[a].garden >= 0) ++mapped_pots;
+                    else if (veg_arch_[a].species == 2) ++mapped_shrubs;
+                }
             }
             b.bgi.geometryCount = ngeo;
             b.bgi.pGeometries = b.geoms;
@@ -1411,8 +1414,8 @@ void VulkanEngine::build_veg_blas() {
                           compute_queue_distinct_?compute_queue_family_:graphics_queue_family_,
                           maps,veg_blas_,veg_inst_cpu_,veg_arch_);
         maps.retain_if_needed(S.resident);
-        if (forest_omm::built) log::infof("[forest] %u leafy ray shapes, %u whole trees (%u -> %u distant triangles)",
-            mapped_shapes, crown_shapes, replaced, crown_shapes * forest_omm::CrownBake::triangles);
+        if (forest_omm::built) log::infof("[forest] %u leafy ray shapes (%u shrubs, %u garden), %u whole trees (%u -> %u distant triangles)",
+            mapped_shapes, mapped_shrubs, mapped_pots, crown_shapes, replaced, crown_shapes * forest_omm::CrownBake::triangles);
         log::infof("[veg] tree ray shapes: %zu structures, %.2f MiB as built, %.2f MiB kept after compaction",
                    builds.size(), double(bytes_built) / 1048576.0, double(bytes_kept) / 1048576.0);
     }
