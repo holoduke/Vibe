@@ -1481,7 +1481,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(70.f,-1543.f,1541.f,R.tag("paving")) - 67.92f) < .001f);
     CHECK(R.blocked(R.layer("rocks"),-1543.f,1541.f,0.f));
     CHECK(R.ground(70.f,-1524.f,1541.f) == 70.f);
-    CHECK(print == 3523981019879168048ull);
+    CHECK(print == 12588436245618302051ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

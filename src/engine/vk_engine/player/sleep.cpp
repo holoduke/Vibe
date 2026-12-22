@@ -109,7 +109,7 @@ void VulkanEngine::sleep_tick(float dt) {
     dt = glm::clamp(dt, 0.0f, 0.1f);
     // ---- the bed looked at (awake, on foot): within reach of its outline, in front of the eye, on this floor ----
     S.look = -1;
-    if (!S.run.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !fly_mode_ && !terrain_edit_mode_) {
+    if (!S.run.busy() && !jeep_driving() && jeep_ride_ < 0 && !pilot_flying() && !boat_driving() && !fly_mode_ && !terrain_edit_mode_) {
         const glm::vec3 eye = player_.eye_position(), fwd = player_.forward();
         float best = 0.55f;
         for (size_t i = 0; i < S.beds.size(); ++i) {

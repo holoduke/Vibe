@@ -16,6 +16,20 @@ bash tools/dev/bld.sh --tests=roadbake
 
 At the signals, `mall/main` and `works_depot/access` meet the highway at the same point. A single side road normally reconstructs the highway up to eight metres behind its opening. At a crossroads this could replace the opposite entrance with verge. The road field stores the wider arm’s half width in `hw_jn[4*r+3].w` for both paved arms. A positive value restricts each arm to its side for both surface and paint and leaves a gap in the through lines for the yellow box. A T-junction keeps zero. The test checks the two records, the tower T-junction, overhead clearance and the exit markings against the road network.
 
+### Flyovers, piers and walls
+
+[flyover_kit.h](../../src/engine/vk_engine/places/flyover_kit.h) builds the raised ramps (span kind 1) since 22 December 2026. [bridges.cpp](../../src/engine/vk_engine/places/bridges.cpp) calls it for each span.
+
+- Each deck is a slab on four precast I-beams, with cross beams over the piers and half way along each bay. The beams reach 1.35 m under the crown, the depth of the old box girder, so the clearance over a road has not changed.
+- A sloped concrete barrier 0.84 m high carries a tube rail at 1.13 m. The amber lenses sit on its road face every 8 m. The collider is a thin box inside the barrier.
+- A pier has a round column, a hammerhead, a bearing under each beam, a footing and a drain pipe. The column and head are solid. The head stays narrow where it would come within 5.2 m above another road or ramp.
+- Steel expansion joints cross the paving at every third pier.
+- The retaining walls keep their shape and collider, with a coping and the same rail on top.
+
+[bridge_finish.glsl](../../shaders/bridge_finish.glsl) draws the concrete (texture index -71) and the galvanised steel (-72). It reads metres along the road and metres below the rain edge from the uv. Panel joints, runs of dirt, pinholes, rust under the posts and tyre scuffs all fade before they are finer than a pixel.
+
+Each span has its own meshes, so a flyover out of sight is not drawn. `VIBE_OLD_FLYOVERS=1` brings back the box girders for a comparison. The `[flyover]` tests check that nothing stands on the asphalt, the beams keep the clearance and the faces look outward.
+
 ### Signal placement
 
 The exit lane on the approach from Bruna Pass extends past the ordinary Coast Road shoulder. The west signal at Kestrel Court stands 9.35 m from the centreline, behind the barrier. Both repeaters stand back along the access road. The mall generator writes these positions into `mall.col`.

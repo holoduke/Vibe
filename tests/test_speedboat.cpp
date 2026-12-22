@@ -1,0 +1,125 @@
+#include <catch2/catch_test_macros.hpp>
+#include "engine/speedboat.h"
+
+namespace {
+using namespace vibe;
+using namespace vibe::speedboat;
+constexpr float kDt = 1.0f / 120.0f, kSea = 20.9f;
+auto deep = [](float, float) { return Sea{ kSea, {}, -10.0f }; };
+struct Run {
+    PhysicsWorld world; Boat b;
+    Run() { b.berth = { 0, kSea, 0 }; b.go_home(kSea); REQUIRE(b.spawn(world)); }
+    template <class S> void go(float s, S&& sea) { for (int i = 0; i < int(s / kDt); ++i) { b.step(world, kDt, sea); world.step(kDt); } }
+    float yaw() const { const auto f = b.ahead(); return std::atan2(f.x, -f.z); }
+};
+
+TEST_CASE("speedboat: it floats level on its waterline and stays at its berth", "[boat]") {
+    Run r; r.go(8.0f, deep);
+    CAPTURE(r.b.body[3].y, r.b.body[0].y, r.b.body[2].y);
+    CHECK(std::abs(r.b.body[3].y - kSea) < 0.06f);
+    CHECK(std::abs(r.b.body[0].y) < 0.02f);
+    CHECK(std::abs(r.b.body[2].y) < 0.05f);
+    CHECK(glm::length(vec2(r.b.body[3].x, r.b.body[3].z)) < 0.05f);
+}
+TEST_CASE("speedboat: flat out it planes at about ninety kilometres an hour, straight and steady", "[boat]") {
+    Run r; r.b.moored = false; r.b.in.throttle = 1.0f; r.go(16.0f, deep);
+    CAPTURE(r.b.speed(), r.b.body[3].y, r.b.body[2].y, r.b.w.x, r.yaw());
+    CHECK(r.b.speed() > 21.0f); CHECK(r.b.speed() < 29.0f);
+    CHECK(r.b.body[3].y > kSea + 0.05f);                       // risen
+    CHECK(r.b.body[3].y < kSea + 0.6f);
+    CHECK(-r.b.body[2].y > -0.02f); CHECK(-r.b.body[2].y < 0.2f);      // the bow a little up
+    CHECK(std::abs(r.yaw()) < 0.05f);
+    CHECK(std::abs(r.b.w.x) < 0.1f);                           // (no porpoising)
+    r.b.in.throttle = 0.0f; r.go(12.0f, deep);
+    CHECK(r.b.speed() < 3.0f);
+}
+TEST_CASE("speedboat: the wheel to the right turns it right, leaning in, both slowly and fast", "[boat]") {
+    for (float thr : { 0.3f, 1.0f }) {
+        Run r; r.b.moored = false; r.b.in.throttle = thr; r.go(8.0f, deep);
+        const float y0 = r.yaw(); r.b.in.steer = 1.0f; r.go(1.5f, deep);
+        const float turned = std::remainder(r.yaw() - y0, 6.2831853f);
+        CAPTURE(thr, turned, r.b.body[0].y, r.b.speed(), r.b.w.y);
+        CHECK(turned > 0.35f); CHECK(turned < 2.6f);
+        if (thr == 1.0f) { CHECK(r.b.body[0].y < -0.03f); CHECK(r.b.body[0].y > -0.6f); }      // the right side down
+        CHECK(r.b.body[1].y > 0.7f);
+        r.go(10.0f, deep); CHECK(r.b.body[1].y > 0.7f);         // (held over: it circles, it does not capsize)
+    }
+}
+TEST_CASE("speedboat: it goes astern, and a beach stops it", "[boat]") {
+    Run r; r.b.moored = false; r.b.in.throttle = -1.0f; r.go(6.0f, deep);
+    CHECK(r.b.speed() < -1.5f);
+    Run s; s.b.moored = false; s.b.in.throttle = 1.0f;
+    auto beach = [](float, float z) { return Sea{ kSea, {}, kSea - 6.0f + 0.05f * std::max(0.0f, -z - 60.0f) }; };      // 1 in 20, from 60 m out
+    s.go(40.0f, beach);
+    CAPTURE(s.b.speed(), s.b.body[3].z, s.b.body[3].y);
+    CHECK(std::abs(s.b.speed()) < 1.0f); CHECK(s.b.aground); CHECK(s.b.body[1].y > 0.8f);
+    CHECK(s.b.body[3].z > -215.0f);                            // (not up the dunes)
+}
+TEST_CASE("speedboat: it stays whole over waves and comes upright after a capsize", "[boat]") {
+    Run r; r.b.moored = false; r.b.in.throttle = 1.0f;
+    auto waves = [](float x, float z) { return Sea{ kSea + 0.35f * std::sin(0.35f * z) + 0.12f * std::sin(0.8f * x), {}, -10.0f }; };
+    float top = 0.0f;
+    for (int i = 0; i < 40; ++i) { r.go(0.5f, waves); top = std::max(top, r.b.body[3].y - kSea); REQUIRE(r.b.body[1].y > 0.5f); }
+    CAPTURE(top, r.b.speed()); CHECK(top < 2.5f); CHECK(r.b.speed() > 12.0f); CHECK(r.b.slam > 0.0f);
+    r.b.in = {}; r.go(6.0f, deep);
+    r.world.set_body_pose_h(r.b.handle, vec3(r.b.body[3]), glm::angleAxis(3.14f, vec3(0, 0, 1)), true);
+    r.go(8.0f, deep); CHECK(r.b.body[1].y > 0.95f);
+}
+TEST_CASE("speedboat: it does not pass through another boat, and a ship pushes it aside", "[boat]") {
+    Run r; Boat o; o.berth = { 0, kSea, -30 }; o.go_home(kSea); o.moored = false; REQUIRE(o.spawn(r.world));
+    r.b.moored = false; r.b.in.throttle = 0.5f;
+    for (int i = 0; i < 960; ++i) { r.b.step(r.world, kDt, deep); o.step(r.world, kDt, deep); r.world.step(kDt); }
+    CHECK(glm::distance(vec3(r.b.body[3]), vec3(o.body[3])) > 1.8f);
+    CHECK(o.body[3].z < -31.0f);
+    Run s; s.b.moored = false;
+    for (int i = 0; i < 1200; ++i) { const float x = -20.0f + 2.0f * float(i) * kDt; s.b.step(s.world, kDt, deep); s.b.keep_out(s.world, kDt, { x, kSea, 0 }, { 10, 5 }, { 2, 0 }); s.world.step(kDt); }
+    CHECK(s.b.body[3].x > 7.0f);
+}
+}
+
+#include "engine/net/net_state.h"
+#include "npc/npc.h"
+TEST_CASE("speedboat: its state travels among the aircraft and nothing else does", "[boat][net]") {
+    static_assert(vibe::net::kMaxBoats == vibe::speedboat::kCount);
+    vibe::net::PlaneState s;
+    s.fwd[2] = -1.0f; s.up[1] = 1.0f;
+    for (int i = 0; i < vibe::net::kMaxBoats; ++i) {
+        s.plane = uint8_t(vibe::net::kBoatFirst + i);
+        const auto back = vibe::net::unpack_plane(vibe::net::pack_plane(s));
+        CHECK(back.plane == s.plane);
+        CHECK(vibe::net::plane_is_sane(back));
+    }
+    s.plane = uint8_t(vibe::net::kBoatFirst + vibe::net::kMaxBoats);
+    CHECK_FALSE(vibe::net::plane_is_sane(s));
+    s.plane = uint8_t(vibe::net::kBoatFirst - 1);
+    CHECK_FALSE(vibe::net::plane_is_sane(s));
+}
+
+TEST_CASE("speedboat: one boards from the jetty over it, not from the next berth", "[boat]") {
+    using namespace vibe::speedboat;
+    glm::mat4 body(1.0f);      // (lying along z, the jetty's edge 1.85 m from her keel and 4.2 m over the water)
+    CHECK(beside(body, { 2.4f, 4.2f, 0.0f }) < kReach);
+    CHECK(beside(body, { 2.4f, 5.9f, 2.0f }) < kReach);      // (measured to the eye)
+    CHECK(beside(body, { 2.4f, 3.2f, 9.0f }) > kReach);
+    CHECK(beside(body, { 2.4f, 9.0f, 0.0f }) > kReach);
+}
+
+TEST_CASE("the harbour has its trades at work: a welder, a fitter, a painter", "[npc][harbor]") {
+    using namespace vibe;
+    npc::World w;
+    w.configure_town("", {}, 0);
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav", glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/harbor/harbor.nav", glm::vec3(1000, 0, 0)));
+    w.populate(20261222u);
+    w.set_time_of_day(11.0f);
+    int seen[3]{};
+    for (int i = 0; i < 60 * 600; ++i) {
+        w.set_eyes({ glm::vec3(1030, 2, -30) });
+        w.update(1.0f / 60.0f);
+        if (i % 60) continue;
+        for (const auto& v : w.state()) if (!v.hidden && v.kind == npc::Kind::Person && v.pose == npc::Pose::Work && v.style >= npc::kWorkWeld && v.style <= npc::kWorkPaint) ++seen[v.style - npc::kWorkWeld];
+    }
+    CAPTURE(seen[0], seen[1], seen[2]);
+    CHECK(seen[0] > 20); CHECK(seen[1] > 20); CHECK(seen[2] > 20); CHECK(seen[0] + seen[1] + seen[2] > 600);
+    CHECK(w.sane());
+}

@@ -156,7 +156,7 @@ game::WeaponPickup VulkanEngine::weapon_pickup_focus() const {
     glm::vec3 origin;
     if (!pick.range && station_weapon_origin(origin)) pick.slot = ps::aimed_weapon(eye-origin, look);
     if (!inventory_.available(pick.slot, pick.range) || story_active() || talk_active() || seat_busy() ||
-        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying()) return {};
+        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || boat_driving()) return {};
     return pick;
 }
 

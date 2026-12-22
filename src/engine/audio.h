@@ -67,7 +67,10 @@ enum class ClipID : uint16_t {
     ReactionFirst = ImpactFirst + 50,
     FootballFirst = ReactionFirst + 70,
     TennisFirst = FootballFirst + 58,
-    Count = TennisFirst + 36
+    // PORT SHORESIDE (assets/sounds/harbor/; loaded near it: places/harbor_life.cpp) - in its file order
+    BoatIdle = TennisFirst + 36, BoatRun, BoatWash, BoatSlap, BoatStart,
+    QuayCrane, QuayContainer, QuayHorn, QuayAmbience, QuayForklift, QuayWeld, QuayHammer,
+    Count
 };
 
 // Thin wrapper around miniaudio's high-level engine. Hides the C-style

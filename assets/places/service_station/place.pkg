@@ -82,6 +82,26 @@ material g_wall          48 0.86 0.85 0.81 tile 2.0 own 0.20 0.195 0.18
 material g_ceiling       48 0.17 0.18 0.20 tile 2.0 own 0.035 0.036 0.04
 material g_table         -1 0.78 0.76 0.70 own 0.04 0.04 0.035
 material g_seat          50 0.92 0.07 0.06 tile 0.5 own 0.035 0.003 0.003
+# (the forecourt kit, 2026-12-22: tools/gasstation/forecourt_kit.py; -73 .. -76: shaders/forecourt_finish.glsl; 72: the printed sheet)
+material f_white        -73 0.80 0.80 0.77
+material f_red          -73 0.58 0.030 0.028
+material f_yellow       -73 0.80 0.52 0.03
+material f_green        -73 0.035 0.27 0.095
+material f_blue         -73 0.035 0.15 0.42
+material f_orange       -73 0.78 0.24 0.03
+material f_grey         -73 0.24 0.25 0.27
+material f_black        -74 0.026 0.026 0.029
+material f_plastic      -74 0.045 0.047 0.050
+material f_cloth_r      -75 0.56 0.035 0.030
+material f_cloth_b      -75 0.035 0.14 0.42
+material f_cloth_w      -75 0.80 0.78 0.72
+material f_card         -75 0.42 0.29 0.17
+material f_bark         -75 0.13 0.085 0.055
+material f_leaf         -75 0.30 0.17 0.045
+material f_slab         -76 0.185 0.180 0.170
+material f_print        72 1.0 1.0 1.0 nolod clean
+material f_printlit     72 1.15 1.15 1.15 glow 0.0 0.0 0.0 day nolod clean
+material g_brass        -2 0.72 0.52 0.22
 material g_soil          -1 0.050 0.038 0.028
 material g_fridge        -1 0.92 0.95 1.0 own 0.55 0.60 0.66
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.

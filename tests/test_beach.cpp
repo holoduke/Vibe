@@ -189,10 +189,15 @@ TEST_CASE("the beach's bed curves away into the deep: no platform, no wall, neve
         }
     }
     CHECK(beach::shore_ground(nat(2215.0f), 2215.0f, 2700.0f) == nat(2215.0f));        // where the natural bed is well above the curve: the natural bed
+    // (2026-12-22, the owner: "a straight line where the water goes against") no step where the slope's outline ends, anywhere along the bay
+    for (float z = 2625.0f; z <= 2795.0f; z += 2.5f) {
+        const float in = beach::shore_ground(under(2087.9f), 2087.9f, z), out = beach::shore_ground(under(2088.4f), 2088.4f, z);
+        CHECK(std::abs(in - out) < 0.08f);
+    }
     // beyond the place's outline (home.places beach_shore) and past the bay's ends nothing changes
-    CHECK(beach::shore_ground(17.0f, 2100.0f, 2599.0f) == 17.0f);
-    CHECK(beach::shore_ground(17.0f, 2100.0f, 2821.0f) == 17.0f);
-    CHECK(std::abs(beach::shore_ground(-5.0f, 2100.0f, 2601.0f) + 5.0f) < 1e-3f);
+    CHECK(beach::shore_ground(17.0f, 2100.0f, 2574.0f) == 17.0f);
+    CHECK(beach::shore_ground(17.0f, 2100.0f, 2846.0f) == 17.0f);
+    CHECK(std::abs(beach::shore_ground(-5.0f, 2100.0f, 2575.5f) + 5.0f) < 0.02f);
 }
 
 TEST_CASE("the beach's people: there by day, at the bar in the evening, gone at night - and nobody vanishes on the sand", "[beach]") {

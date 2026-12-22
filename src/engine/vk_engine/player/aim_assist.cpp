@@ -112,7 +112,7 @@ void VulkanEngine::aim_assist_tick(const InputFrame& in, float dt) {
     const int strength = std::clamp(input_.pad_aim_assist, 0, 3);
     const bool rifle = weapon_ == 2 || weapon_ == 4;
     S.on = state_ == State::Playing && in_using_pad_ && strength > 0 && game_.weapons_enabled && gun_in_hand() && !terrain_edit_mode_ &&
-           !fly_mode_ && !jeep_driving() && !pilot_flying() && !sleep_busy();
+           !fly_mode_ && !jeep_driving() && !pilot_flying() && !boat_driving() && !sleep_busy();
     S.scale = 1.0f;
     const char* test = test_mode();
     // the test's own target: where it is now (it walks whether or not the assist is on)

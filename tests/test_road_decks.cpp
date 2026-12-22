@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/bridge_deck.h"
+#include "engine/vk_engine/places/flyover_kit.h"
 #include "engine/soil_tracks.h"
 #include "engine/ramp_gore.h"
 #include "engine/ramp_taper.h"
@@ -486,4 +487,48 @@ TEST_CASE("a pavement is a floor: its top where it lies, nothing beside it", "[r
     CHECK_FALSE(F.at(500.0f, 40.0f, h));
     // round the mouth's corner and along the main road's edge
     CHECK(F.at(3.0f + 4.0f + 3.0f, 5.5f + 1.0f, h));
+}
+
+TEST_CASE("a flyover on beams: its drawn parts keep off the road and inside the old girder's depth", "[roads][deck][flyover]") {
+    using namespace vibe::flyover_kit;
+    constexpr float pave = 3.8f, half = 4.35f, cf = 0.08f;
+    const glm::vec3 up(0, 1, 0), t(0, 0, 1), r(1, 0, 0);
+    Kit K;
+    for (int i = 0; i < 12; ++i)
+        deck_bay(K, { t * (2.0f * i), t, r, 2.0f * i, 1.0f }, { t * (2.0f * i + 2.0f), t, r, 2.0f * i + 2.0f, 1.0f }, pave, half, cf, i);
+    REQUIRE(K.cast.idx.size() > 1000);
+    for (const vibe::game::LevelMesh* m : { &K.cast, &K.steel, &K.amber }) for (const auto& v : m->verts) {
+        CHECK(std::abs(glm::length(v.n) - 1.0f) < 1e-3f);
+        CHECK(v.p.y >= -kBeamFoot - 1e-4f);                                     // (the clearance over the road below is as before)
+        if (std::abs(v.p.x) < pave) CHECK(v.p.y < -kSoffit + 1e-3f);       // (nothing on the asphalt)
+        CHECK(std::abs(v.p.x) < half + 0.05f);
+    }
+    // the barrier's faces look away from its middle: toward the road inside, off the deck outside
+    int in = 0, out = 0;
+    for (size_t i = 0; i < K.cast.idx.size(); i += 3) {
+        const auto& a = K.cast.verts[K.cast.idx[i]]; const auto& b = K.cast.verts[K.cast.idx[i + 1]]; const auto& c = K.cast.verts[K.cast.idx[i + 2]];
+        const glm::vec3 m = (a.p + b.p + c.p) / 3.0f;
+        CHECK(glm::dot(glm::cross(b.p - a.p, c.p - a.p), a.n) > 0.0f);
+        if (m.y < 0.2f || m.y > 0.75f) continue;
+        const float x = std::abs(m.x), nx = a.n.x * (m.x > 0.0f ? 1.0f : -1.0f);
+        if (x < half - 0.15f) { CHECK(nx < -0.5f); ++in; } else { CHECK(nx > 0.5f); ++out; }
+    }
+    CHECK(in > 0); CHECK(out > 0);
+    // the collider's thin box stands inside the drawn barrier
+    CHECK(kSolidIn + kSolidHalf < 0.46f); CHECK(kSolidIn - kSolidHalf >= 0.0f);
+}
+
+TEST_CASE("a flyover's pier: under the beams, solid down to its foot, its head as wide as it is told", "[roads][deck][flyover]") {
+    using namespace vibe::flyover_kit;
+    for (const float reach : { 3.8f, narrow_cap(4.35f) }) {
+        Kit K; std::vector<glm::vec3> solid;
+        pier(K, { glm::vec3(0, 20, 0), glm::vec3(0, 0, 1), glm::vec3(1, 0, 0), 0.0f, 1.0f }, 4.35f, reach, 8.0f, 5.0f, solid);
+        REQUIRE(solid.size() % 3 == 0); REQUIRE(!solid.empty());
+        float lo = 1e9f, hi = -1e9f, wide = 0.0f;
+        for (const glm::vec3& p : solid) { lo = std::min(lo, p.y); hi = std::max(hi, p.y); wide = std::max(wide, std::abs(p.x)); }
+        CHECK(hi <= 20.0f - kBeamFoot + 1e-3f);
+        CHECK(lo <= 5.01f);
+        CHECK(std::abs(wide - reach) < 1e-3f);
+        CHECK(cap_deep(0.0f, reach) == kCapDeep); CHECK(std::abs(cap_deep(reach, reach) - kCapEnd) < 1e-4f);
+    }
 }

@@ -504,6 +504,10 @@ void VulkanEngine::water_solver_update(VkCommandBuffer cmd) {
                 if (glm::dot(vel, vel) < 80.0f * 80.0f) body(cars[i], vel, -0.95f, cars[i].y - 0.4f, cars[i].y + 1.2f);      // (< 0: a rounded box 1.9 m wide, 4.2 long, along its motion - water_solver.comp)
             }
         W.cars_prev = cars;
+        {   // (the speedboats: speedboat.cpp)
+            std::vector<glm::vec4> bp; std::vector<glm::vec3> bv; boat_wakes(bp, bv);
+            for (size_t i = 0; i < bp.size(); ++i) body(glm::vec3(bp[i]), bv[i], bp[i].w, bp[i].y - 0.45f, bp[i].y + 0.8f);
+        }
         // (a body in the water, drifting: its wake and foam - ragdoll.cpp A BODY IN THE WATER, 2026-11-29)
         for (const Corpse& c : corpses_)
             if (c.rag && c.wet > 0.05f) body(c.pelvis_last, c.vel, 0.45f, c.pelvis_last.y - 0.25f, c.pelvis_last.y + 0.25f);

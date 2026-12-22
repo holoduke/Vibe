@@ -180,9 +180,12 @@ inline uint8_t driver_look(uint8_t car_look, uint8_t car_style) {
 // sites' "guard" spots: the airbase's gate, the launch site's gate, the power station's lock and fence) stands at his
 // post at alert, the rifle at low ready, turned toward a player who comes near (the renderer). View::style kStyleGuard.
 constexpr uint8_t kStyleGuard = 15;
+// Pose::Work, what the hands do beside 0 (seeing to a thing), 1 (a till), 2 (a pump): the harbour's trades (2026-12-22).
+constexpr uint8_t kWorkWeld = 3, kWorkFit = 4, kWorkPaint = 5;
 // (2026-12-14, agent "passenger") Sitting, style kStyleRider: a passenger riding in a vehicle (a story scene's bus - story.cpp
 // story_people_views): the hands rest on the thighs and stay there; only small shifts (the renderer: npc_world.cpp).
 constexpr uint8_t kStyleRider = 7;
+constexpr uint8_t kStyleOperator = 8;      // sitting at a machine's controls (the harbour's forklifts and crane: places/harbor_life.cpp)
 // WHO IS ARMED - for whoever hooks behaviour to it (firing AI, a challenge at the gate). Derived from what every machine
 // already has of a person (Kind, pose, the look's dress, the crowd's mood): no extra byte on the wire.
 //   Guard   a soldier who is not running: at a post (style kStyleGuard), or on his way to it; armed
