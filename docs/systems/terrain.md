@@ -43,6 +43,7 @@ The [summer snow line](../../shaders/snow_line.glsl) still sets the start and de
 - **What it lies on** (`snow_ground`, `terrain_rm_shading_helpers.glsl`): the slope over 1.6 m in winter, over 0.9 m and 6 m for old snow. Do not use the pixel's normal or `g_nb` here: they hold clods of a few centimetres, and each became a cliff of its own (dark dots in winter, fibres in summer).
 - **Order**: old snow is laid over the finished ground, after turf, clods and painted pebbles (`old_snow` in `terrain_rm_main_light.glsl`). Real stones are meshes and stand out by themselves.
 - **Light** (`terrain_rm_main_gi.glsl`): the shaded side of a bump gets some blue light back, and single crystals flash within 30 m (`snow_glint`). The baked pictures carry no snow share, so `snow_of` reads it from the colour.
+- **Round footprints and tracks** the ground is worked out per pixel. It must match the baked picture: `rm_bake_fetch_a` asks for steepness first, then for prints (bare rock stays rock), and the sun's gate uses `meshNormal`, as a baked pixel does (its own fine normal gave dark blots). The close-up soil grain stays off summer's old snow.
 - **Colour**: `kSnowOld` also stands as a number in `scatter.frag`, `rock_form.glsl` and `cube_main_surfaces.glsl`, `kSnowFresh` in `deferred_lighting.frag`. Keep them in step.
 
 All but the light runs in the baked ground, once per texel. The water and the light builds of the shader keep the old rule (the water build is at the compiler's limit).
