@@ -40,7 +40,7 @@ The hull uses [ship paint](../../shaders/ship_paint.glsl) at material index -78.
 
 The ship samples six pairs of points along its waterline. The spring and damping forces at these points let long swells lift the ship while short chop largely cancels out. A pair of horizontal restraints models the combined moorings. The four rendered lines and gangway follow the ship at one end and stay pinned to the quay at the other. The crane load follows the ship until lifted clear. Its wires stay anchored to the trolley.
 
-The ship shares the local activity radius of the two yachts. It runs locally on each peer. Only the two yachts use the mooring network packet. The [boat tests](../../tests/test_gannet_boats.cpp) cover wave response, deck motion, anchored endpoints, transfer and unloading.
+The ship and the two yachts share the [distance rules for physics](../../docs/systems/places.md#distance-and-physics-work). Outside the interaction range the ships follow low-rate swell without rigid bodies. It runs locally on each peer. Only the two yachts use the mooring network packet. The [boat tests](../../tests/test_gannet_boats.cpp) cover wave response, deck motion, anchored endpoints, transfer and unloading.
 
 ## Moored yachts
 

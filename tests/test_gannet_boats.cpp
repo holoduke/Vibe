@@ -253,6 +253,48 @@ TEST_CASE("Port Shoreside yachts ride local waves on their own lines and carry a
     CHECK_FALSE(fleet.active);
     CHECK(world.body_count()==count);
 }
+TEST_CASE("Distant berths retain swell without Jolt bodies and wake without a pose jump", "[gannet][harbor][boats][physics]") {
+    PhysicsWorld world;
+    const int initial=world.body_count();
+    Fleet f({2200,24.08f,4470},Port::Shoreside);
+    f.ship.emplace();
+    int samples=0;
+    auto wave=[&](float,float){ ++samples; return Surface{sea+.24f,{}}; };
+    auto step=[&](vec3 at) { f.advance(world,dt,at,true,wave,{}); world.step(dt); };
+    const vec3 dock=f.dock();
+    for (int i=0;i<120;++i) step(dock+vec3(300,0,0));
+    CHECK(samples==6*3);
+    CHECK(f.active);
+    CHECK_FALSE(f.simulated);
+    CHECK(world.body_count()==initial);
+    CHECK(f.ship->transform(f.base)[3].y>.10f);
+    CHECK(f.boats[0].body[3].y>sea+.2f);
+    step(dock+vec3(175,0,0));
+    CHECK_FALSE(f.simulated);
+    const auto at=f.ship->body;
+    const auto yacht=f.boats[1].body;
+    step(f.base+harbor::Ship::origin+vec3(0,0,-140));
+    REQUIRE(f.simulated);
+    CHECK(world.body_count()==initial+3);
+    CHECK(glm::distance(vec3(at[3]),vec3(f.ship->body[3]))<.002f);
+    CHECK(glm::distance(vec3(yacht[3]),vec3(f.boats[1].body[3]))<.002f);
+    step(dock+vec3(175,0,0));
+    CHECK(f.simulated);
+    step(dock+vec3(210,0,0));
+    CHECK_FALSE(f.simulated);
+    CHECK(world.body_count()==initial);
+    CHECK(f.ship->transform(f.base)[3].y>.10f);
+    samples=0;
+    step(dock+vec3(0,950,0));
+    CHECK_FALSE(f.active);
+    CHECK(f.ship->transform(f.base)==mat4(1));
+    CHECK(samples==0);
+    step(dock);
+    CHECK(world.body_count()==initial+3);
+    f.release(world);
+    CHECK(world.body_count()==initial);
+}
+
 TEST_CASE("Marea rides long swell, filters chop and keeps the deck under the player", "[harbor][boats][physics]") {
     const vec3 port{2200.f,24.08f,4470.f};
     PhysicsWorld world;

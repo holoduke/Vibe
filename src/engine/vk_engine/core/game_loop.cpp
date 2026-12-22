@@ -538,19 +538,20 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 const bool serving=net_ && net_->role()==net::Role::Host;
                 glm::vec3 observer=player_.position;
                 const auto dock=fleet.dock();
-                if (serving && glm::distance(observer,dock)>450.f) {
+                if (serving) {
+                    float nearest=fleet.distance_to(observer);
                     for (const auto& peer:net_->players()) {
+                        if (!peer.fresh || nearest<110.f) continue;
                         const auto& p=peer.state;
-                        if (peer.fresh && glm::distance(glm::vec3(p.px,p.py,p.pz),dock)<700.f) {
-                            observer=dock;
-                            break;
-                        }
+                        const glm::vec3 position(p.px,p.py,p.pz);
+                        const float d=fleet.distance_to(position);
+                        if (d<nearest) { observer=position; nearest=d; }
                     }
                 }
                 fleet.advance(*physics_,kFixedDt,observer,globe::current().home && rt_.water_enabled,
                     [&](float x,float z) { return gannet::Surface{water_surface_live(x,z),water_flow_at(x,z)}; },
                     glm::vec2(wind)*wind.z);
-                if (net_ && fleet.active) {
+                if (net_ && fleet.simulated) {
                     const double ms=net_->session_ms();
                     if (serving && ms>=fleet.next_send) {
                         net_->send_moorings(fleet.capture(*physics_,ms),dock);

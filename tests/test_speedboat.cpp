@@ -13,6 +13,34 @@ struct Run {
     float yaw() const { const auto f = b.ahead(); return std::atan2(f.x, -f.z); }
 };
 
+TEST_CASE("speedboat: idle berths sleep before moving and occupied boats", "[boat][physics]") {
+    Run r;
+    CHECK(r.b.in_range(180,false,false));
+    CHECK_FALSE(r.b.in_range(201,false,false));
+    int samples=0;
+    auto sample=[&](float x,float z) { ++samples; return deep(x,z); };
+    for (int i=0;i<120;++i) {
+        r.b.step(r.world,kDt,sample,105.f);
+        r.world.step(kDt);
+    }
+    CHECK(samples==15*8);
+    CHECK(std::abs(r.b.body[3].y-kSea)<.08f);
+    r.b.release(r.world);
+    CHECK_FALSE(r.b.in_range(180,false,false));
+    CHECK(r.b.in_range(140,false,false));
+    CHECK(r.b.in_range(399,false,true));
+    CHECK(r.b.in_range(900,true,false));
+    r.b.moored=false;
+    CHECK(r.b.in_range(399,false,false));
+    REQUIRE(r.b.spawn(r.world));
+    samples=0;
+    for (int i=0;i<120;++i) {
+        r.b.step(r.world,kDt,sample,300.f);
+        r.world.step(kDt);
+    }
+    CHECK(samples==60*8);
+}
+
 TEST_CASE("speedboat: it floats level on its waterline and stays at its berth", "[boat]") {
     Run r; r.go(8.0f, deep);
     CAPTURE(r.b.body[3].y, r.b.body[0].y, r.b.body[2].y);
