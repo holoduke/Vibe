@@ -1,4 +1,5 @@
 #include "engine/volcano.h"
+#include "engine/bruna_lake_plants.h"
 #include "engine/grass_colour.h"
 #include "../shaders/bruna_snow.glsl"
 #include "engine/bruna_relief.h"
@@ -22,6 +23,86 @@
 #include <cstdio>
 
 using namespace vibe;
+
+TEST_CASE("Lake Bruna holds an elongated freshwater basin with a dry rim and landing", "[volcano][bruna_lake]") {
+    using namespace volcano;
+    using namespace volcano::lake;
+    const float water=20.9f+brunaLakeRise;
+    const auto bed=[](glm::vec2 p){return sample(p.x,p.y);};
+    const float centre_depth=water-bed(brunaLakeCentre).height;
+    CHECK(centre_depth>20.f);
+    CHECK(centre_depth<35.f);
+    REQUIRE_FALSE(brunaLakeZone({x,z}));
+    REQUIRE_FALSE(brunaLakeZone({0.f,0.f}));
+    const glm::vec2 major(.8f,-.6f), minor(.6f,.8f);
+    float min_rim=1.e6f;
+    for (int i=0;i<720;++i) {
+        const float a=float(i)*.00872664626f;
+        const auto d=major*(280.f*std::cos(a))+minor*(220.f*std::sin(a));
+        const auto rim=brunaLakeCentre+d*1.26f;
+        const auto s=bed(rim);
+        REQUIRE(s.weight==1.f);
+        REQUIRE(s.road>30.f);
+        min_rim=std::min(min_rim,s.height);
+    }
+    REQUIRE(min_rim>water+2.f);
+    glm::vec2 low(500.f), high(-500.f);
+    int wet=0, shelf=0;
+    for (int dz=-360;dz<=360;dz+=4) for (int dx=-360;dx<=360;dx+=4) {
+        const auto p=brunaLakeCentre+glm::vec2(dx,dz);
+        if (!brunaLakeZone(p)) continue;
+        const auto s=bed(p);
+        if (s.height>=water) continue;
+        REQUIRE(s.weight==1.f);
+        REQUIRE(s.road>30.f);
+        REQUIRE(woodland::cover(p.x,p.y,s.height-20.9f,1.f,s)==0.f);
+        REQUIRE(woodland::scrub(p.x,p.y,s.height-20.9f,1.f,s)==0.f);
+        REQUIRE(snags::at(p.x,p.y,s.height-20.9f,1.f,s).density==0.f);
+        ++wet;
+        if (s.height>water-3.f) ++shelf;
+        const auto q=brunaLakeAxes(p-brunaLakeCentre)*glm::vec2(280.f,220.f);
+        low=glm::min(low,q);
+        high=glm::max(high,q);
+    }
+    const auto size=high-low;
+    std::printf("[bruna-lake] %.0f x %.0f m, %d m2, shallow %d m2, rim %.1f m, arrival %.2f m above water\n",
+                size.x,size.y,wet*16,shelf*16,min_rim-water,bed({-2495.f,5064.f}).height-water);
+    CHECK(size.x>525.f);
+    CHECK(size.x<595.f);
+    CHECK(size.y>400.f);
+    CHECK(size.y<480.f);
+    CHECK(wet*16>165000);
+    CHECK(shelf*16>16000);
+    CHECK(bed({-2495.f,5064.f}).height>water+.5f);
+    CHECK(bed({-2495.f,5030.f}).height<water);
+}
+
+TEST_CASE("Lake Bruna streams freshwater plants in sheltered patches clear of the landing", "[volcano][bruna_lake]") {
+    using namespace volcano::lake;
+    river_rule::Counts counts;
+    const float water=20.9f+brunaLakeRise;
+    for (int i=0;i<arcs;++i) {
+        std::vector<ScatterInstance> per[ScatterSet::kPlantSpecies];
+        plants(i,20.9f,per,counts);
+        size_t used=0;
+        for (const auto& species:per) for (const auto& s:species) {
+            ++used;
+            const auto p=s.pos_scale;
+            REQUIRE(brunaLakeZone({p.x,p.z}));
+            REQUIRE_FALSE((std::abs(p.x+2495.f)<10.f && p.z>5020.f));
+        }
+        REQUIRE(used<=2048);
+        for (const auto& raft:per[16]) {
+            const auto p=raft.pos_scale;
+            CHECK(p.y==water);
+            CHECK(volcano::sample(p.x,p.z).height<=water-.12f);
+        }
+    }
+    std::printf("[bruna-lake] %d rafts, %d reeds, %d bank plants\n",counts.lilies,counts.reeds,counts.bank);
+    CHECK(counts.lilies>30);
+    CHECK(counts.reeds>200);
+    CHECK(counts.bank>200);
+}
 
 TEST_CASE("Bruna: the relief sampled by patch vertices agrees with ground contact", "[volcano][terrain][bruna_relief]") {
     using namespace volcano;

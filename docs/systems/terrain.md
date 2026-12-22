@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Lake Bruna
+
+The [survey loader](../../src/engine/volcano.cpp) shapes a basin around (−2560, 4860) after the old flows have cooled. The nominal axes are 560 by 440 m. Two spurs divide the shallow shelves into coves. The [shared footprint](../../shaders/bruna_lake.glsl) ends on dry land. Its elevation is 278.1 m above the water datum, or 299 m at the default setting. The actual waterline follows the terrain, including the fine relief. The map uses the same elevation to colour the lake. The Location menu leads to a clearing on the southern shore.
+
+[Water intersection](../../shaders/water_level.glsl) tests the high surface separately so a lake hit cannot redirect the river and ocean level search. The hit record preserves that height for the [water pass](../../shaders/terrain_rm_main_water.glsl). The lake uses short wind ripples, depth-dependent mineral colour, underwater light attenuation, reflections, wakes and winter ice. Sea swell, wave cascades, surf and tides have zero weight here. [Swimming and the solver](../../src/engine/vk_engine/water/water_fx.cpp) use the same local water level.
+
+[Wetland planting](../../src/engine/bruna_lake_plants.h) samples the actual bed along twelve arcs and uses the existing river plant slots. Shallow shelves favour lilies and reeds, while steep banks and the landing stay open. The volcano tests check shoreline dimensions, rim clearance, depth, plant spacing at the landing and the instance budget per arc.
+
 ## Mountain rock transitions
 
 [Streamed outcrops, basalt columns and jointed shelves](../../src/engine/vk_engine/places/objects.cpp) request cells 56 m ahead of their maximum visible distances of 300, 500 and 205 m. Once the ring is full the camera can move 6 m before the next search. Small rocks fade earlier according to their radius and projected size. A late cell fades in over 460 ms, with full coverage inside 22 m for immediate contact.

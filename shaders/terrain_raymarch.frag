@@ -697,6 +697,7 @@ vec3 sample_sky(vec3 dir) {
 #include "water_history.glsl"
 #endif
 #include "terrain_rm_shading_helpers.glsl"   // Normal, terrain / grass shadows, road weights, ground material, reflection marches
+#include "bruna_lake.glsl"
 #include "volcanic_ground.glsl"
 #include "terrain_rm_ground_relief.glsl"   // the open ground close up: hummocks, worn earth, dry mud, mole hills, burrows, outcrops
 #include "terrain_rm_water.glsl"   // Water: flow, normals, foam pattern, ripples

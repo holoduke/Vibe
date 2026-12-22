@@ -556,6 +556,8 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     if (world_highway_distance(px,pz)<11.f || world_site_clearing(px,pz) || world_track_works(px,pz,1.f)) return false;
                     const float h=world_drawn_ground_height(px,pz,wl,S.octaves);
                     if (h<wl+1.f) return false;
+                    if (on_bruna && volcano::lake::brunaLakeZone({x0+a,z0+b}) &&
+                        h<wl+volcano::lake::brunaLakeRise+.4f) return false;
                     const float sink=clump ? scale*(.04f+.28f*(1.f-up)) : 0.f;
                     VegInstance vi{};
                     vi.pos_scale=glm::vec4(px,h-sink,pz,scale);

@@ -82,6 +82,7 @@
                 wt_sl = mix(wt_st.sslope, wt_st.slope, wt_face);
             }
         }
+        bool highLake = !rm_far_chart() && brunaLakeZone(wpos.xz);
         float wt_seak  = wt_sea_k(wpos.xz);
         float wt_surfk = wt_seak > 0.0 ? wt_seak * wt_surf_k(wpos.xz) : 0.0;      // (the surf's weight: the sea's, less the river mouth's banks - terrain_rm_water.glsl)
         // Evaluate the centre and the two optional surf taps at one call
@@ -126,7 +127,7 @@
         // Style 0 = engine default (directional sum-of-sines); 1 = P_Malin
         // river style (advected FBM + flow-driven foam). Packed in
         // water_foam_params.y as an int.
-        int water_style = int(scene.water_foam_params.y + 0.5);
+        int water_style = highLake ? 2 : int(scene.water_foam_params.y + 0.5);
         if (water_style == 1) {   // (2, the lake style, has its own branch below)
             // Full P_Malin GetFlowRate — flow vector + foam amount in
             // one pass over the local depth field.
@@ -189,6 +190,14 @@
             float fade_dist    = max(5.0, scene.water_river_extinct.w * 100.0);
             // (the ripples drift down the wind: water_swell.yz is the wind's direction summed over
             //  time - direction x clock swung the pattern round whenever the wind veered)
+            if (highLake) {
+                // Short wind lanes move across quieter water beside the banks.
+                float catspaw = smoothstep(.24,.76,noise2(wpos.xz*.029-scene.water_swell.yz*.018));
+                bump_strength = (.19+.29*catspaw)*mix(.38,1.,smoothstep(.06,3.,wt_depth));
+                fade_dist = 275.;
+                uv_scale = 1.45;
+                time_speed = .72;
+            }
             wnor = lakeWaterNormal(wpos.xz - scene.water_swell.yz * 0.25, uv_scale * wave_scale,
                                     bump_strength * wave_str,
                                     wave_t * time_speed,
@@ -202,7 +211,7 @@
         // noise breaks the ranks so the crests are not ruled lines.
         float rm_sea_crest = 0.0;      // the sea's wave height here, about its mean (m)
         {
-            float sea_k = smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz));
+            float sea_k = highLake ? 0.0 : smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz));
             // Swell belongs to the sea. A pond inland has none: on a small lake the long
             // wave trains read as a ruled cross-hatch in the sun's glitter.
             if (sea_k > 0.0) sea_k *= 1.0 - smoothstep(0.0, 0.02, rm_continent(wpos.xz));
@@ -1062,7 +1071,7 @@
         // The wind sea's cascades on a lake (water_waves.glsl): only the short waves its fetch
         // (~300 m) lets grow, and only with wind - glassy in still air (the castle lake's mirror),
         // a fine chop in a breeze. (The sea has them all, above; running water its own, above.)
-        if (ww_fft_on()) {
+        if (!highLake && ww_fft_on()) {
             float lake_k = (1.0 - wt_seak) * (1.0 - wt_riv_k) * 0.3 * smoothstep(1.5, 9.0, wt_W);
             if (lake_k > 0.001) {
                 vec3 s = ww_fft_slope(wpos.xz, wt_gx, wt_gy, ww_fetch_w(300.0) * lake_k);
@@ -1208,7 +1217,7 @@
         }
         // Winter: the lake freezes - no waves, a nearly flat sheet with a faint ripple in the surface.
         // (home's lakes; the open sea stays open)
-        float ice_k = smoothstep(0.35, 0.75, scene.season.w) * (1.0 - smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz)));     // the lake freezes in winter (not from a snow shower in another season)
+        float ice_k = smoothstep(0.35, 0.75, scene.season.w) * (highLake ? 1.0 : 1.0 - smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz)));     // the lake freezes in winter (not from a snow shower in another season)
         if (wt_in_stream) ice_k = 0.0;      // (the stream runs on: fast water over steps and sheets does not freeze over - game_loop.cpp lets one wade in it then)
         if (ice_k > 0.001) {
             vec3 n_ice = normalize(vec3((noise2(wpos.xz * 1.7) - 0.5) * 0.05, 1.0, (noise2(wpos.xz * 1.7 + 31.0) - 0.5) * 0.05));
@@ -1956,6 +1965,14 @@
         //  thick within ~0.3 m; the stream's too, though its plain fast water stays clear)
         float wt_marine = SW_ON(262144) ? wt_seak * (1.0 - wt_riv_k) : 0.0;
         vec3 wt_ext = vec3(1.0);
+        if (highLake) {
+            // Pale suspended minerals over the pumice shelves, with stronger
+            // red attenuation along the longer path through the deep basin.
+            float shelf = 1.-smoothstep(1.,12.,wt_depth);
+            wt_alb = mix(vec3(.017,.102,.127), vec3(.092,.285,.237), shelf);
+            wt_sig = mix(.135,.235,shelf);
+            wt_ext = vec3(1.72,.88,.79);
+        }
         if (wt_marine > 0.0) {
             float shelf = sea_shelf(max(wt_lv0 - wt_bed_y, 0.0));
             wt_alb = mix(wt_alb, sea_albedo(wt_alb, shelf), wt_marine);
@@ -2520,7 +2537,7 @@
         if (scene.water_foam_color.a > 0.001 && foam_op > 0.001) {
 #endif /* VIBE_WATER */
             // (the sea's shore has surf: the same lapping foam, several times as wide as a lake's)
-            float foam_w = max(0.05, scene.water_foam_params.x) * (1.0 + 5.0 * smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz)));
+            float foam_w = max(0.05, scene.water_foam_params.x) * (highLake ? .42 : 1.0 + 5.0 * smoothstep(1350.0, 1750.0, rm_home_dist(wpos.xz)));
             float band   = wt_in_stream ? 0.0 : clamp(1.0 - 2.0 * wt_sk, 0.0, 1.0) * exp(-depth_clean * (4.0 / foam_w));      // (the lapping shore band is a lake's and the sea's: a stream is all shallow - its own foam is above)
 #ifndef VIBE_WATER
             if (su_on()) band *= 1.0 - wt_surfk;      // (the sea's shore: the surf's own white water instead of the analytic lapping lines - water_surf.glsl)
@@ -2693,7 +2710,7 @@
         vec3 col_w = mix(baseTint, reflCol, fres_eff * (1.0 - 0.7 * foam_cover));
 #endif
         if (ice_k > 0.001) {
-            vec3 ia = ice_albedo(wpos.xz, rd, wnor, max(scene.water_params.y - terrain_y, 0.0));
+            vec3 ia = ice_albedo(wpos.xz, rd, wnor, max(water_y - terrain_y, 0.0));
             vec3 il = ia * (scene.sun_color.rgb * scene.sun_color.a * max(sunDirW.y, 0.0) * water_lit * 0.9 + scene.sky_color.rgb * 0.55);
             col_w = mix(col_w, mix(il, reflCol, fres_eff * 0.55), ice_k);
         }
