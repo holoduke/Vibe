@@ -9,9 +9,14 @@
 //                       at this hour or cannot be seen from this floor. Shots: they make for the doors (`flight`)
 //   party_parts         what moves, to draw (signals.cpp signals_parts)
 //   party_lights_add    the show's real lamps; party_centre_fx its beams, glints and flames
+//   THE SHOW            engine/party_show.h says what is alight on this beat (a look for eight bars, the record's breakdown, build and
+//                       drop); here it becomes lamps, strobes, laser beams, black light (what glows: lights.h g_black_light) and the
+//                       fog machines' smoke in the smoke volume (club_smoke: smokevol::Inputs `room`)
 //   party_use / _hud    BOWLING: a free lane, E takes a ball, the look aims, E again throws with the meter's power; ten frames
 // Music: assets/music/afterglow_*.ogg, one room's at a time (decoded when its room is near, freed after); the club's beat is
-// the record's own place in it. Hooks: VIBE_NO_PARTY=1 (none of this), VIBE_LOG_PARTY=1, VIBE_TEST_PARTY_BOWL=<frame> (throws).
+// the record's own place in it. Hooks: VIBE_NO_PARTY=1 (none of this), VIBE_LOG_PARTY=1, VIBE_TEST_PARTY_BOWL=<frame> (throws),
+// VIBE_TEST_PARTY_LOOK=<0..7> (that look of party_show.h alone: sweep red blue flash laser uv strobe smoke; 8: the drop;
+// 9: one after the other, 210 frames each from frame 1400).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
@@ -22,6 +27,8 @@
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/beach_party.h"
+#include "engine/party_show.h"
+#include "engine/smoke_volume.h"
 #include "engine/globe.h"
 #include "engine/gpu_particles.h"
 #include "engine/jobs.h"
@@ -57,7 +64,13 @@ struct Music {                                           // one room's records
     std::future<Set> pending; Set records; station_music::RecordPlayer player;
     int loading = -1, loaded = -1; uint32_t sound = 0; float level = 0.0f;
     void stop(WorldSound& w) { if (sound) w.stream_stop(sound); sound = 0; loaded = -1; level = 0.0f; records.clear(); }
-    static std::vector<const char*> files(int room) { return room == 0 ? std::vector<const char*>{ "club1", "club2", "club3" } : room == 1 ? std::vector<const char*>{ "lanes" } : std::vector<const char*>{ "roof" }; }
+    static std::vector<const char*> files(int room) {      // (0 the club's first hour, 1 the lanes, 2 the roof, 3 the club from nine: techno)
+        std::vector<const char*> v;
+        if (room == 0) for (const auto& d : party::kWarmUp) v.push_back(d.file);
+        else if (room == 3) for (const auto& d : party::kPeak) v.push_back(d.file);
+        else v.push_back(room == 1 ? "lanes" : "roof");
+        return v;
+    }
     void tick(WorldSound& w, int want, glm::vec3 from, float loud, float dt) {
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             Set got = pending.get();
@@ -98,7 +111,7 @@ struct Game {                                            // the player's own
     int lane = -1; party::Score score; party::Rack rack; party::Shot shot; uint32_t standing = 0x3FFu;
     float t = 0.0f, x0 = 0.0f, roll_s = 2.5f, away = 0.0f, meter = 0.0f; bool counted = false; int last = -1; double said = -100.0; std::string say;
 };
-enum class What : uint8_t { Pin, Stripe, Ball, Sweep, HeadBox, Lens, Mirror, Tile, Column, Ring };
+enum class What : uint8_t { Pin, Stripe, Ball, Sweep, HeadBox, Lens, Mirror, Tile, Column, Ring, Strobe, UvTube, UvPaint };
 struct Use { What what; int n = 0, m = 0; };
 
 struct Centre {
@@ -106,6 +119,7 @@ struct Centre {
     double beats = 0.0; float hours = 12.0f, night = 0.0f, show = 0.0f, club = 0.0f, hall = 0.0f; Zone eye = Zone::Street; bool indoors = false; float away = 1e9f;
     std::vector<party::Lane> lanes; std::vector<party::Roll> rolls; std::vector<float> last_t;
     glm::vec3 head_dir[12]{}, head_col[12]{}, head_hit[12]{}, par_col[8]{}, speck[kDrops]{}, eyep{ 0.0f };
+    party::Show now; int record = 0; bool smoking = false;      // (the light show on this beat; the fog machines hold the smoke volume)
     float turn = 0.0f, acc[16]{}; double t = 0.0;
     void* protos = nullptr; void* parts = nullptr; std::vector<Use> use;      // (std::vector<CastleMeshGpu>*: private to the engine)
     Music music; bool clips = false; uint32_t crowd = 0; float crowd_v = 0.0f;
@@ -148,6 +162,33 @@ bool guest_ball(const Centre& P, int k, const party::Lane& L, const party::Roll&
     return true;
 }
 const char* say_of(int down, int left, bool first) { return left == 0 ? (first ? "STRIKE" : "SPARE") : down == 0 ? "GUTTER" : nullptr; }
+// THE FOG MACHINES (the owner: "a bit of smoke (use fluid dynamics system we have)"): two at the lip of the stage blow into the finest grids of
+// the smoke volume (engine/smoke_volume.h), which is the club's while the player is down there - no car can be seen from the cellar. The room
+// has no wind and no sun: `room` hands the march the club's own lamps instead (smoke_march.frag "IN A ROOM").
+void club_smoke(Centre& P, float dt) {
+    smokevol::Inputs& sv = smokevol::inputs();
+    const bool want = P.there && P.eye == Zone::Club && P.show > 0.02f && sv.volume && !P.rig.fogs.empty();
+    if (want != P.smoking) { sv.floor.clear(); sv.floor_field.clear(); P.smoking = want; }      // (the ground's heights kept for the grids are the car park's, five metres up)
+    sv.room.on = want;
+    if (!want) return;
+    const glm::vec3 mid = P.at + glm::vec3(4.0f, kLowY, -38.4f);
+    sv.on = true; sv.boxes.clear(); sv.lamps.clear(); sv.src.clear();
+    sv.car = mid; sv.focus = sv.focus_outer = sv.focus_field = mid + glm::vec3(0.0f, 1.3f, 0.0f); sv.floor_y = sv.floor_d = mid.y; sv.floor_n = glm::vec3(0.0f, 1.0f, 0.0f);
+    static float amount = 0.0f; amount += (P.now.smoke * P.show - amount) * (1.0f - std::exp(-2.0f * dt));
+    for (size_t i = 0; i < P.rig.fogs.size() && i < 4; ++i) {
+        const float puff = 0.65f + 0.35f * float(std::sin(P.t * 1.7 + 2.4 * double(i)));       // (a machine breathes)
+        smokevol::Source q; q.kind = smokevol::KEngine; q.radius = 0.20f; q.centre = q.patch = P.at + P.rig.fogs[i].at + P.rig.fogs[i].dir * 0.25f;
+        const float sweep = 0.55f * float(std::sin(P.t * 0.5 + 3.1 * double(i))), c = std::cos(sweep), s = std::sin(sweep); const glm::vec3 f = P.rig.fogs[i].dir;      // (and turns, over the whole floor)
+        q.throw_vel = glm::vec3(f.x * c - f.z * s, f.y, f.x * s + f.z * c) * (4.0f + 6.0f * amount * puff); q.smoke = (0.08f + 0.62f * amount) * puff; q.soot = 0.0f; q.heat = 0.05f; sv.src.push_back(q);
+    }
+    sv.wheels = int(sv.src.size());
+    auto& R = sv.room; R.n = 0;
+    const auto lamp = [&](glm::vec3 at, glm::vec3 dir, glm::vec3 col, float outer, float inner, float reach) { if (R.n < smokevol::kRoomLamps && glm::dot(col, col) > 1e-5f) R.lamp[size_t(R.n++)] = { at, reach, dir, std::cos(glm::radians(outer)), col, std::cos(glm::radians(inner)) }; };
+    if (P.now.strobe > 0.01f) for (size_t i = 0; i < P.rig.strobes.size(); i += 2) lamp(P.at + P.rig.strobes[i], glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(1.0f, 0.97f, 0.94f) * (7.0f * P.now.strobe * P.show), 82.0f, 30.0f, 18.0f);
+    for (size_t k = 0; k < P.rig.heads.size() && k < 12; ++k) lamp(P.at + P.rig.heads[k], P.head_dir[k], P.head_col[k] * 34.0f, 11.0f, 4.0f, 16.0f);
+    for (size_t k = 0; k < P.rig.pars.size() && k < 8; ++k) lamp(P.at + P.rig.pars[k].at, P.rig.pars[k].dir, P.par_col[k] * 6.0f, 44.0f, 14.0f, 14.0f);
+    R.ambient = (P.now.a + P.now.b) * (P.show * (0.07f * P.now.floor + 0.10f * P.now.pars + 0.045f * P.now.laser)) + glm::vec3(0.16f, 0.03f, 0.9f) * (0.22f * P.now.uv * P.show) + glm::vec3(0.5f * P.now.strobe * P.show) + glm::vec3(0.03f, 0.02f, 0.035f);
+}
 }  // namespace
 
 double party_beats() { return S().beats; }
@@ -286,6 +327,8 @@ void VulkanEngine::party_tick(float dt) {
     using Parts = std::vector<CastleMeshGpu>;
     Parts* protos = static_cast<Parts*>(P.protos); Parts* parts = static_cast<Parts*>(P.parts);
     if (!P.there) {
+        if (P.smoking) club_smoke(P, dt);
+        lights::black_light() = 0.0f;
         if (protos && P.away > 320.0f) { destroy_mesh_parts(*protos); delete protos; delete parts; P.protos = P.parts = nullptr; P.use.clear(); }
         if (world_sound_) { if (P.music.sound) P.music.stop(*world_sound_); if (P.crowd) world_sound_->source_stop(P.crowd); P.crowd = 0; }
         P.game = {};
@@ -304,16 +347,20 @@ void VulkanEngine::party_tick(float dt) {
         const bool story = story_active();
         int room = -1; float loud = 0.0f; glm::vec3 from = P.eyep;
         auto nearest = [&](int kind) { float b = 1e9f; for (const auto& [p, k] : P.rig.speakers) if (k == kind) if (const float d = glm::distance(P.at + p, P.eyep); d < b) { b = d; from = P.at + p; } };
-        if (P.eye == Zone::Club) { if (P.club > 0.5f) { room = 0; loud = 0.95f; nearest(0); } }
+        if (P.eye == Zone::Club) { if (P.club > 0.5f) { room = party::peak(P.hours) ? 3 : 0; loud = 0.95f; nearest(0); } }
         else if (P.indoors && P.eye == Zone::Hall) { if (P.hall > 0.5f) { room = 1; loud = 0.42f; nearest(1); } }
         else if (P.eye == Zone::Top) { if (P.hall > 0.5f) { room = 2; loud = 0.42f; nearest(2); } }
-        else if (P.club > 0.5f && glm::distance(P.eyep, door) < 34.0f) { room = 0; loud = 0.22f; from = door; }
+        else if (P.club > 0.5f && glm::distance(P.eyep, door) < 34.0f) { room = party::peak(P.hours) ? 3 : 0; loud = 0.22f; from = door; }
         else if (P.hall > 0.5f && P.away < 40.0f) { room = 2; loud = 0.16f; nearest(2); }
-        if (P.alarm > 1.5f && room == 0) loud = 0.0f;
+        if (P.alarm > 1.5f && (room == 0 || room == 3)) loud = 0.0f;
         P.music.tick(*world_sound_, story ? -1 : room, from, loud, dt);
-        constexpr float bpm[3] = { 122.0f, 126.0f, 128.18f };
-        if (P.music.loaded == 0 && P.music.sound) P.beats = P.music.player.seconds() * double(bpm[std::clamp(P.music.player.now(), 0, 2)]) / 60.0;
-        else P.beats = double(anim_time_) * 122.0 / 60.0;
+        const bool club = (P.music.loaded == 0 || P.music.loaded == 3) && P.music.sound;
+        const party::Disc& disc = party::disc(club && P.music.loaded == 3, club ? P.music.player.now() : 0);
+        P.record = club ? P.music.player.now() + (P.music.loaded == 3 ? 0 : 1) : 0;
+        P.beats = club ? P.music.player.seconds() * double(disc.bpm) / 60.0 : double(anim_time_) * 122.0 / 60.0;
+        static const int asked = [] { const char* v = std::getenv("VIBE_TEST_PARTY_LOOK"); return v ? std::atoi(v) : -1; }(); const int forced = asked == 9 ? std::clamp((int(frame_number_) - 1400) / 210, 0, 8) : asked;
+        const float strobe = std::clamp(rt_.club_strobe * 0.01f, 0.0f, 1.0f);
+        P.now = forced == 8 ? party::look_at(party::kPeak[0], 0, 44.0 * 4.0 + std::fmod(P.beats, 16.0), strobe) : party::look_at(disc, P.record, P.beats, strobe, forced);
         if (!P.clips && audio_ && P.away < 60.0f) {
             static const std::pair<ClipID, const char*> kFiles[] = { { ClipID::PartyStrike, "strike" }, { ClipID::PartyPins, "pins" }, { ClipID::PartyRoll, "roll" }, { ClipID::PartyDrop, "drop" },
                                                                      { ClipID::PartyMachine, "machine" }, { ClipID::PartyReturn, "return" }, { ClipID::PartyCrowd, "crowd" } };
@@ -383,16 +430,19 @@ void VulkanEngine::party_tick(float dt) {
     const bool below = P.eye == Zone::Club || (P.away < 12.0f && glm::distance(P.eyep, P.at + glm::vec3(24.2f, 1.0f, -20.0f)) < 12.0f);
     const int nh = int(std::min(P.rig.heads.size(), size_t(12)));
     for (int k = 0; k < nh; ++k) {
-        const auto a = beachparty::head_aim(k, nh, P.beats, 0.95f);
+        const auto a = party::head_aim(P.now, k, nh, P.beats);
         const glm::vec3 at = P.at + P.rig.heads[size_t(k)];
         glm::vec3 f = floor_mid - at; f.y = 0.0f; f = glm::length(f) > 0.3f ? glm::normalize(f) : glm::vec3(0.0f, 0.0f, 1.0f);
         const float c = std::cos(a.pan), s = std::sin(a.pan); const glm::vec3 fh(f.x * c - f.z * s, 0.0f, f.x * s + f.z * c);
-        P.head_dir[k] = glm::normalize(fh * std::sin(a.tilt) - glm::vec3(0.0f, std::cos(a.tilt), 0.0f));
-        P.head_col[k] = party::colour(int(bar / 2) + k / 2) * (P.show * beachparty::pulse(phase, 0.62f));
+        const glm::vec3 want = glm::normalize(fh * std::sin(a.tilt) - glm::vec3(0.0f, std::cos(a.tilt), 0.0f));      // (a head turns there: it does not jump)
+        P.head_dir[k] = glm::dot(P.head_dir[k], P.head_dir[k]) < 0.5f ? want : glm::normalize(P.head_dir[k] + (want - P.head_dir[k]) * (1.0f - std::exp(-11.0f * dt)));
+        P.head_col[k] = (P.now.look == party::Look::Sweep ? party::colour(int(bar / 2) + k / 2) : k % 2 ? P.now.b : P.now.a) * (P.show * P.now.heads * party::head_level(P.now, k, P.beats));
         const float t = std::min((at.y - floor_mid.y) / std::max(-P.head_dir[k].y, 0.12f), 16.0f);
         P.head_hit[k] = at + P.head_dir[k] * t;
     }
-    for (size_t k = 0; k < P.rig.pars.size() && k < 8; ++k) P.par_col[k] = party::colour(int(bar / 4) + int(k) + 1) * (P.show * beachparty::pulse(phase, 0.45f));
+    for (size_t k = 0; k < P.rig.pars.size() && k < 8; ++k) P.par_col[k] = (P.now.look == party::Look::Sweep ? party::colour(int(bar / 4) + int(k) + 1) : k % 2 ? P.now.b : P.now.a) * (P.show * P.now.pars);
+    lights::black_light() = P.eye == Zone::Club ? P.now.uv * P.show : 0.0f;
+    club_smoke(P, dt);
     P.turn = float(std::fmod(P.t * 0.42, 6.283185307));
     const glm::vec3 bc = P.at + glm::vec3(P.rig.ball);
     for (int i = 0; i < kDrops; ++i) {
@@ -432,19 +482,21 @@ void VulkanEngine::party_tick(float dt) {
             m.tex_albedo = m.tex_normal = mat.tex; m.tint = mat.tint; m.fallback = mat.tex >= 0 ? mat.tint * 0.5f : mat.tint; m.relief = 0.0f; m.clean = true;
             const int digits = n.empty() ? -1 : int(n.find_first_of("0123456789")); const int num = digits > 0 ? std::atoi(n.c_str() + digits) : 0;
             const bool tile = n.rfind("tile", 0) == 0, eq = n.rfind("eq", 0) == 0, ring = n.rfind("ring", 0) == 0;
+            const bool strobe = n.rfind("strobe", 0) == 0, tube = n == "uvt", glow = n == "uva" || n == "uvb" || n == "uvc";
             const auto paint = [&](int tex, glm::vec3 c) { m.tex_albedo = m.tex_normal = tex; m.tint = m.fallback = c; };
             if (n == "pin") paint(-6, { 0.90f, 0.88f, 0.83f }); else if (n == "pin_r") paint(-6, { 0.62f, 0.02f, 0.03f });
             else if (n == "headbox" || n == "core" || n == "sweep") paint(-1, { 0.03f, 0.03f, 0.034f }); else if (n == "mirror") paint(-4, { 0.92f, 0.93f, 0.95f });
-            else if (n == "head_lens" || n == "sweep_l" || tile || eq || ring) { paint(-1, glm::vec3(0.05f)); m.full_emissive = m.lit_by_day = true; }
+            else if (glow) { paint(-1, n == "uva" ? glm::vec3(0.62f, 0.12f, 0.05f) : n == "uvb" ? glm::vec3(0.12f, 0.50f, 0.08f) : glm::vec3(0.55f, 0.12f, 0.42f)); m.full_emissive = m.lit_by_day = true; }
+            else if (n == "head_lens" || n == "sweep_l" || tile || eq || ring || strobe || tube) { paint(-1, glm::vec3(0.05f)); m.full_emissive = m.lit_by_day = true; }
             m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-            for (auto& v : m.verts) { v.u /= mat.tile; v.v /= mat.tile; if (tile || eq || ring) v.p += P.at; m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
+            for (auto& v : m.verts) { v.u /= mat.tile; v.v /= mat.tile; if (tile || eq || ring || strobe || tube || glow) v.p += P.at; m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
             protos->push_back(make_mesh_part(m)); const CastleMeshGpu& G0 = protos->back(); const int L = int(P.lanes.size());
             if (n == "pin" || n == "pin_r") { for (int k = 0; k < L; ++k) for (int i = 0; i < 10; ++i) add(G0, { n == "pin" ? What::Pin : What::Stripe, k, i }); }
             else if (n.rfind("ball_", 0) == 0 || n == "hole") { const int col = n == "hole" ? -1 : n[5] - 'a'; for (int k = 0; k < L; ++k) if (col < 0 || k % 4 == col) add(G0, { What::Ball, k, 0 }); }
             else if (n == "sweep" || n == "sweep_l") { for (int k = 0; k < L; ++k) add(G0, { What::Sweep, k, n == "sweep_l" }); }
             else if (n == "headbox" || n == "head_lens") { for (int k = 0; k < nh; ++k) add(G0, { n == "headbox" ? What::HeadBox : What::Lens, k, 0 }); }
             else if (n == "mirror" || n == "core") add(G0, { What::Mirror, 0, 0 });
-            else if (tile) add(G0, { What::Tile, num, 0 }); else if (eq) add(G0, { What::Column, num, 0 }); else if (ring) add(G0, { What::Ring, num, 0 });
+            else if (tile) add(G0, { What::Tile, num, 0 }); else if (eq) add(G0, { What::Column, num, 0 }); else if (ring) add(G0, { What::Ring, num, 0 }); else if (strobe) add(G0, { What::Strobe, num, 0 }); else if (tube) add(G0, { What::UvTube, 0, 0 }); else if (glow) add(G0, { What::UvPaint, n[2] - 'a', 0 });
         }
         if (std::getenv("VIBE_LOG_PARTY")) log::infof("[party] %zu moving meshes, %zu parts", protos->size(), parts->size());
     }
@@ -464,7 +516,7 @@ void VulkanEngine::party_tick(float dt) {
     for (size_t i = 0; i < parts->size() && i < P.use.size(); ++i) {
         CastleMeshGpu& p = (*parts)[i]; const Use u = P.use[i];
         const glm::mat4 was = p.xf; bool show = true, placed = true; glm::vec3 glow(0.0f); bool lit = false; float r = 0.5f;
-        const bool mine = u.n == G.lane && G.at != Game::At::None;
+        const bool mine = u.n == G.lane && G.at != Game::At::None, sweep = P.now.look == party::Look::Sweep;
         switch (u.what) {
         case What::Pin: case What::Stripe: {
             show = hall_near; if (!show) break;
@@ -504,12 +556,17 @@ void VulkanEngine::party_tick(float dt) {
         case What::Mirror: show = below; p.xf = glm::rotate(glm::translate(glm::mat4(1.0f), bc), P.turn, glm::vec3(0.0f, 1.0f, 0.0f)); r = 0.6f; break;
         case What::Tile: {      // the floor: a colour a tile, changing on the beat, one in three alight
             show = below; placed = false; const long b = long(P.beats); const float h = party::hash01(uint32_t(b & 0xFFFF) * 8u + uint32_t(u.n), 91u);
-            glow = party::colour(int(bar) + u.n % 3) * (P.show * (h < 0.42f ? 0.30f + 1.5f * beachparty::pulse(phase, 0.25f) : 0.16f)) + glm::vec3(0.02f); lit = true; break; }
+            glow = (sweep ? party::colour(int(bar) + u.n % 3) : u.n % 3 ? P.now.a : P.now.b) * (P.show * P.now.floor * (h < 0.42f ? 0.30f + 1.5f * beachparty::pulse(phase, 0.25f) : 0.16f)) + glm::vec3(0.02f * P.now.still) + glm::vec3(0.5f * P.now.strobe * P.show); lit = true; break; }
         case What::Column: {
             show = below; const float k = P.show > 0.02f ? std::max(0.03f, P.show * party::column(u.n, 24, P.beats)) : 0.03f; const float y = P.at.y + kLedY;
             p.xf = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, y, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, k, 1.0f)) * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -y, 0.0f));
-            const float f = float(u.n) / 23.0f; glow = glm::mix(party::colour(int(bar / 4)), party::colour(int(bar / 4) + 1), f) * (0.25f + 1.9f * k) * std::max(P.show, 0.05f); lit = true; placed = false; break; }
-        case What::Ring: { show = below; placed = false; const float q = float(P.beats) * 0.5f + float(u.n) * 0.33f; glow = party::colour(int(bar / 2) + u.n + 2) * (P.show * (0.5f + 2.2f * beachparty::pulse(q - std::floor(q), 0.2f)) + 0.05f); lit = true; break; }
+            const float f = float(u.n) / 23.0f; glow = glm::mix(sweep ? party::colour(int(bar / 4)) : P.now.a, sweep ? party::colour(int(bar / 4) + 1) : P.now.b, f) * ((0.12f + 0.88f * P.now.floor) * (0.25f + 1.9f * k) * std::max(P.show, 0.05f)); lit = true; placed = false; break; }
+        case What::Ring: { show = below; placed = false; const float q = float(P.beats) * 0.5f + float(u.n) * 0.33f; glow = (sweep ? party::colour(int(bar / 2) + u.n + 2) : u.n % 2 ? P.now.a : P.now.b) * (P.show * P.now.floor * (0.5f + 2.2f * beachparty::pulse(q - std::floor(q), 0.2f)) + 0.05f); lit = true; break; }
+        case What::Strobe: { show = below; placed = false; glow = glm::vec3(1.0f, 0.98f, 0.95f) * (0.02f + 26.0f * P.now.strobe * P.show); lit = true; break; }
+        case What::UvTube: { show = below; placed = false; glow = glm::vec3(0.20f, 0.04f, 1.0f) * (0.03f + 3.2f * P.now.uv * P.show); lit = true; break; }
+        case What::UvPaint: {      // cord, tape and paint that glow under the black light
+            static const glm::vec3 c[] = { { 1.0f, 0.26f, 0.02f }, { 0.24f, 1.0f, 0.06f }, { 1.0f, 0.10f, 0.62f } };
+            show = below; placed = false; glow = c[std::clamp(u.n, 0, 2)] * (0.015f + 3.6f * P.now.uv * P.show); lit = true; break; }
         }
         p.show_m = show ? 0.0f : -1.0f;                      // (party_parts leaves those out)
         const bool jump = glm::distance(glm::vec3(was[3]), glm::vec3(p.xf[3])) > 1.2f;      // (a new ball, a new rack: no streak across the screen)
@@ -546,15 +603,31 @@ void party_lights_add_all(glm::vec3 eye, float night) {
         }
         for (size_t k = 0; k < P.rig.pars.size() && k < 8; ++k) {
             L = LightIn{}; L.pos = P.at + P.rig.pars[k].at; L.dir = P.rig.pars[k].dir; L.reach = 14.0f; L.falloff = -4.0f; L.size = 0.12f;
-            L.cos_outer = std::cos(glm::radians(42.0f)); L.cos_inner = std::cos(glm::radians(18.0f)); L.col = P.par_col[k] * 7.0f; L.flags = kVlSprite; light_list_add(L);
+            L.cos_outer = std::cos(glm::radians(42.0f)); L.cos_inner = std::cos(glm::radians(18.0f)); L.col = P.par_col[k] * 11.0f; L.flags = kVlSprite; light_list_add(L);
         }
+        // what the washes and the heads throw back from the walls and the ceiling: the whole room in the look's colour
+        if (const float w = P.show * (1.0f * P.now.pars + 0.35f * P.now.heads + 0.28f * P.now.laser); w > 0.01f)
+            for (int i = 0; i < 6; ++i) { L = LightIn{}; L.pos = P.at + glm::vec3(-5.0f + 9.0f * float(i % 3), kLowY + 2.9f, i < 3 ? -24.0f : -42.0f); L.reach = 13.0f; L.falloff = 1.4f; L.size = 2.0f;
+                L.col = (P.now.look == party::Look::Sweep ? party::colour(int(long(P.beats / 16.0)) + i % 3) : i % 2 ? P.now.b : P.now.a) * (1.9f * w); L.flags = kVlSprite; light_list_add(L); }
         for (int i = 0; i < kDrops; ++i) { L = LightIn{}; L.pos = P.speck[i] + glm::vec3(0.0f, 0.22f, 0.0f); L.reach = 0.9f; L.falloff = 2.5f; L.size = 0.02f; L.col = glm::vec3(1.0f, 0.95f, 0.9f) * (4.0f * P.show); L.flags = kVlSprite; light_list_add(L); }
         const float ph = float(P.beats - std::floor(P.beats)); const long bar = long(P.beats / 4.0);
         for (int i = 0; i < 4; ++i) {
             L = LightIn{}; L.pos = P.at + glm::vec3(i & 1 ? 6.5f : 1.5f, kLowY + 0.25f, i & 2 ? -36.1f : -31.1f); L.reach = 5.5f; L.falloff = 1.6f; L.size = 1.2f;
-            L.col = party::colour(int(bar) + i % 3) * (P.show * (0.5f + 0.9f * beachparty::pulse(ph, 0.2f))); L.flags = kVlSprite; light_list_add(L);
+            L.col = (P.now.look == party::Look::Sweep ? party::colour(int(bar) + i % 3) : i % 2 ? P.now.a : P.now.b) * (P.show * P.now.floor * (0.5f + 0.9f * beachparty::pulse(ph, 0.2f))); L.flags = kVlSprite; light_list_add(L);
         }
-        for (int i = 0; i < 3; ++i) { L = LightIn{}; L.pos = P.at + glm::vec3(-0.5f + 4.5f * float(i), kLedY + 1.6f, -48.6f); L.reach = 8.0f; L.falloff = 1.6f; L.size = 1.4f; L.col = party::colour(int(bar / 4) + (i > 1)) * (P.show * (0.7f + 1.1f * beachparty::pulse(ph, 0.3f))); L.flags = kVlSprite; light_list_add(L); }
+        for (int i = 0; i < 3; ++i) { L = LightIn{}; L.pos = P.at + glm::vec3(-0.5f + 4.5f * float(i), kLedY + 1.6f, -48.6f); L.reach = 8.0f; L.falloff = 1.6f; L.size = 1.4f; L.col = (0.12f + 0.88f * P.now.floor) * (P.now.look != party::Look::Sweep ? P.now.a : party::colour(int(bar / 4) + (i > 1))) * (P.show * (0.7f + 1.1f * beachparty::pulse(ph, 0.3f))); L.flags = kVlSprite; light_list_add(L); }
+        // the strobes: white, hard, every second one with a shadow ray, so that people stand still in it as cut-outs
+        if (P.now.strobe > 0.01f)
+            for (size_t i = 0; i < P.rig.strobes.size() && i < 4; ++i) {
+                L = LightIn{}; L.pos = P.at + P.rig.strobes[i]; L.dir = glm::normalize(glm::vec3(0.0f, -1.0f, i < 2 ? -0.25f : 0.25f)); L.reach = 22.0f; L.falloff = -4.0f; L.size = 0.25f;
+                L.cos_outer = std::cos(glm::radians(80.0f)); L.cos_inner = std::cos(glm::radians(50.0f)); L.col = glm::vec3(1.0f, 0.97f, 0.94f) * (13.0f * P.now.strobe * P.show); L.flags = i % 2 ? kVlSprite : kVlShadow; light_list_add(L);
+            }
+        // the black light: next to nothing for the eye - a deep violet -; what it makes glow the lighting pass adds (deferred_lighting.frag BLACK LIGHT)
+        if (P.now.uv > 0.01f)
+            for (const glm::vec3& t : P.rig.tubes) { L = LightIn{}; L.pos = P.at + t; L.reach = 10.0f; L.falloff = 1.5f; L.size = 0.7f; L.col = glm::vec3(0.16f, 0.02f, 1.0f) * (6.5f * P.now.uv * P.show); L.flags = kVlSprite; light_list_add(L); }
+        // the lasers' own light where the fans strike the room: a little of their colour on the walls and the crowd
+        if (P.now.laser > 0.01f)
+            for (size_t i = 0; i < P.rig.lasers.size() && i < 4; ++i) { L = LightIn{}; L.pos = P.at + glm::vec3(P.rig.lasers[i].at.x * 1.6f - 2.4f, kLowY + 3.2f, -21.5f); L.reach = 8.0f; L.falloff = 1.5f; L.size = 1.2f; L.col = (i < 2 ? P.now.a : P.now.b) * (1.3f * P.now.laser * P.show); L.flags = kVlSprite; light_list_add(L); }
     }
     // The club's still light: amber over the bar, violet in the booths, on the stair and at the cloakroom - light sprites (no shadow, no noise), a
     // soft pool each, so that a guest away from the lit floor is a person and not a black shape. Up the stair they are seen from the street door.
@@ -573,7 +646,7 @@ void party_lights_add_all(glm::vec3 eye, float night) {
             v.push_back({{20.4f, kLowY + 2.8f, -43.6f}, 5.0f, 5.0f, amber}); v.push_back({{25.0f, kLowY + 2.8f, -43.6f}, 5.0f, 5.0f, amber});      // the coats
             return v;
         }();
-        for (const Still& s : kStill) { L = LightIn{}; L.pos = P.at + s.at; L.reach = s.reach; L.falloff = 1.5f; L.size = 0.6f; L.col = s.col * (s.k * P.club); L.flags = kVlSprite; light_list_add(L); }
+        for (const Still& s : kStill) { L = LightIn{}; L.pos = P.at + s.at; L.reach = s.reach; L.falloff = 1.5f; L.size = 0.6f; L.col = s.col * (s.k * P.club * (s.at.x < 18.2f ? P.now.still : 1.0f)); L.flags = kVlSprite; light_list_add(L); }
     }
     // The street door by night: one warm lamp high over the carpet (it throws the queue's shadows) and the portal's violet on the paving.
     if (P.club > 0.02f && night > 0.1f && glm::distance(eye, P.at + glm::vec3(24.0f, 2.0f, -9.0f)) < 90.0f) {
@@ -595,6 +668,25 @@ void party_centre_fx(glm::vec3 eye, const std::function<void(glm::vec3, glm::vec
             beam(a, m, 0.07f, 0.07f + 0.45f * w, 0.9f, 0.45f, P.head_col[k]); beam(m, b, 0.07f + 0.45f * w, 0.07f + w, 0.45f, 0.14f, P.head_col[k]); blob(a, 0.15f, P.head_col[k] * 1.5f);
         }
         for (size_t k = 0; k < P.rig.pars.size() && k < 8; ++k) { const glm::vec3 a = P.at + P.rig.pars[k].at; beam(a, a + P.rig.pars[k].dir * 4.0f, 0.12f, 1.7f, 0.30f, 0.0f, P.par_col[k]); }
+        // THE LASERS: thin beams from four boxes over the DJ to whatever the room puts in their way, a bright core in a faint sleeve, a spot at the end
+        if (P.now.laser > 0.01f)
+            for (size_t k = 0; k < P.rig.lasers.size() && k < 4; ++k) {
+                const auto& box = P.rig.lasers[k]; const glm::vec3 z = box.dir, x = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), z)), y = glm::cross(z, x);
+                const glm::vec3 col = (k < 2 ? P.now.a : P.now.b) * (P.now.laser * P.show); const int n = party::kLaserBeams[P.now.form & 3]; const glm::vec3 a = P.at + box.at;
+                for (int i = 0; i < n; ++i) {
+                    const party::Ray r = party::laser_ray(P.now.form, int(k), i, P.beats); if (r.level < 0.02f) continue;
+                    const glm::vec3 d = x * r.d.x + y * r.d.y + z * r.d.z; const float t = party::room_hit(box.at, d, glm::vec3(-10.0f, kLowY, -49.0f), glm::vec3(18.0f, -0.62f, -18.0f)); if (t < 0.3f) continue;
+                    // (in three pieces, cut where it passes the eye: each end as wide as a pixel or so is there)
+                    const glm::vec3 b = a + d * t; const float c = std::clamp(glm::dot(eye - a, d), 0.1f * t, 0.9f * t); const glm::vec3 p[4] = { a, a + d * (0.5f * c), a + d * c, b };
+                    for (int q = 0; q < 3; ++q) {
+                        const float w0 = 0.006f + 0.0011f * glm::distance(eye, p[q]), w1 = 0.006f + 0.0011f * glm::distance(eye, p[q + 1]);
+                        beam(p[q], p[q + 1], w0, w1, 3.0f * r.level, 3.0f * r.level, col + glm::vec3(0.10f * r.level * P.now.laser * P.show)); beam(p[q], p[q + 1], 7.0f * w0, 7.0f * w1, 0.16f * r.level, 0.16f * r.level, col);
+                    }
+                    if (P.now.form != 3 || i % 3 == 0) blob(b - d * 0.03f, 0.05f, col * (2.4f * r.level));
+                }
+                blob(a, 0.10f, col * 3.0f);
+            }
+        if (P.now.strobe > 0.01f) for (const glm::vec3& t : P.rig.strobes) for (int q = 0; q < 4; ++q) blob(P.at + t, 0.45f * float(1 << q) , glm::vec3(1.0f, 0.98f, 0.95f) * (0.20f * P.now.strobe * P.show / float(1 + 2 * q)));
         const glm::vec3 bc = P.at + glm::vec3(P.rig.ball);
         for (int i = 0; i < 6; ++i) {
             const auto d = beachparty::ball_speck(i, kDrops, float(std::fmod(P.t * 1.7 + 1.1 * i, 6.283185307))); const glm::vec3 n = glm::normalize(glm::vec3(d.x, std::abs(d.y) - 0.3f, d.z));

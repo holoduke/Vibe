@@ -2913,6 +2913,17 @@ void dl_main(ivec2 frag, float z_buf) {
     // and went black. For every tree and plant at every distance (it was a term for near leaves only, a share of
     // the old fill colour, that faded out by 80 m). Under a roof: open_k.
     if (foliage) ambient_term += diff_albedo * canopy_light(1.0 - sky_share) * (open_k * mix(0.38, 1.0, ao_floored));
+    // BLACK LIGHT (2026-12-22, the club; state/lights.h black_light): what is white in cloth and paint holds a brightener that turns the
+    // light one does not see into a blue-white one does; loud dyes glow in their own colour. Skin, hair, eyes and dull things do not.
+    if (vl_on()) {
+        float uvk = vl_reg[vl_region()].head4.w;
+        if (uvk > 0.0 && material_id != 4 && material_id != 9 && material_id != 17 && !foliage) {
+            float lo = min(diff_albedo.r, min(diff_albedo.g, diff_albedo.b)), hi = max(diff_albedo.r, max(diff_albedo.g, diff_albedo.b));
+            float sat = (hi - lo) / max(hi, 1e-3);
+            vec3 fl = vec3(0.30, 0.46, 1.0) * smoothstep(0.34, 0.72, lo) + diff_albedo / max(hi, 1e-3) * (0.7 * smoothstep(0.62, 0.92, sat) * smoothstep(0.30, 0.75, hi));
+            point_term += fl * (uvk * 1.7 * (0.45 + 0.55 * max(N.y, 0.0) + 0.25 * max(-N.y, 0.0)) * ao_floored);
+        }
+    }
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;

@@ -73,8 +73,8 @@ def top_floor():
         for i, (x, y) in enumerate(((-10.2, 21), (-10.2, 28.6), (-10.2, 36.2), (-10.2, 43), (28.6, 21), (28.6, 30.5), (28.6, 40), (4.4, 24.2), (-1.0, 30.0))): stamp(f, t_plant(i), x, y, 0, i); f.solid(x - .2, y - .2, 0, x + .2, y + .2, 1)
         for x0, y0, x1, y1 in ((20.9, 22.2, 26.4, 38.8), (4.4, 26.2, 7.8, 38.8)): f.add('rug', M.rbox(M.Mesh(), (x0, y0, 0), (x1, y1, .010), .004, 1))
         for i, (x, y, a) in enumerate(((3.3, 27.2, 1), (3.3, 32.0, 1), (17.6, 24.6, 0), (12.6, 24.6, 0), (22.6, 40.6, 0))):      # low screens of timber with plants between the tables
-            w, d = (.34, 2.6) if a else (2.6, .34); f.r('walnut', x - w / 2, y - d / 2, 0, x + w / 2, y + d / 2, .62, .012); f.r('soil', x - w / 2 + .03, y - d / 2 + .03, .6, x + w / 2 - .03, y + d / 2 - .03, .625, .004)
-            f.solid(x - w / 2, y - d / 2, 0, x + w / 2, y + d / 2, 1.2); [stamp(f.sub(0, 0, .30), t_plant(i * 4 + j), x + (0 if a else -.95 + j * .63), y + (-.95 + j * .63 if a else 0), 0, i + j * 1.7) for j in range(4)]
+            w, d = (.56, 2.6) if a else (2.6, .56); f.r('walnut', x - w / 2, y - d / 2, 0, x + w / 2, y + d / 2, .62, .012); f.r('soil', x - w / 2 + .03, y - d / 2 + .03, .6, x + w / 2 - .03, y + d / 2 - .03, .625, .004)
+            f.solid(x - w / 2, y - d / 2, 0, x + w / 2, y + d / 2, 1.2); [stamp(f.sub(0, 0, .16), t_plant(i * 4 + j), x + (0 if a else -.95 + j * .63), y + (-.95 + j * .63 if a else 0), 0, i + j * 1.7) for j in range(4)]
         # a slatted timber ceiling over the rounds, a green wall by the stair
         for i in range(60): f.r('walnut', 3.4 + i * .42, 21.6, 3.40, 3.46 + i * .42, 42.6, 3.55, .008)
         for i, (x, y, z, r_) in enumerate(((20.2, 27.4, 0, 1), (12.4, 26.4, 0, 2), (3.6, 34.8, 0, 3))): Fr(x, y, UP, i * 1.9).who('waiter', 0, 0, 0, 0, None, i)

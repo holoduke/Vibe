@@ -5,7 +5,8 @@
 //
 //   THE RIG     afterglow.rig, a line a thing, metres from the plot's middle: `cast <role> x y z yaw aimx aimy aimz [a b]`,
 //               `lane x y z` (the foul line's middle; the lane runs to -z), `head`, `par` (with its way), `ball`, `speaker x y z
-//               kind` (0 the club, 1 the lanes, 2 the roof, 3 the club's street door), `fire`, `fountain`, `jet`, `haze`.
+//               kind` (0 the club, 1 the lanes, 2 the roof, 3 the club's street door), `fire`, `fountain`, `jet`, `haze`; the club's
+//               `strobe`, `tube` (black light), `laser` and `fog` (with their way).
 //   THE HOURS   the hall, the arcade and the restaurant 11:00 - 02:00; the club 20:00 - 04:00, its door staff from 19:30.
 //               attendance(): how many of a room's people are there at an hour; each person has a number of his own, so
 //               the same ones come early and stay late.
@@ -39,6 +40,8 @@ enum class Zone : uint8_t { Street, Hall, Club, Top };      // (the plaza and th
 struct Cast { Role role{}; Zone zone{}; glm::vec3 at{ 0.0f }; float yaw = 0.0f; glm::vec3 aim{ 0.0f }; int a = 0, b = 0; };
 struct Par { glm::vec3 at{ 0.0f }, dir{ 0.0f, -1.0f, 0.0f }; };
 struct Rig {
+    std::vector<Par> lasers, fogs;                       // (the club's laser boxes and fog machines, with their way)
+    std::vector<glm::vec3> strobes, tubes;               // (strobe lamps; the black light tubes' middles)
     std::vector<Cast> cast;
     std::vector<glm::vec3> lanes, heads, fires, jets;
     std::vector<Par> pars;
@@ -64,6 +67,10 @@ inline Rig parse(std::string_view text) {
         } else if (std::sscanf(line, "lane %f %f %f", &a.x, &a.y, &a.z) == 3) r.lanes.push_back(a);
         else if (std::sscanf(line, "head %f %f %f", &a.x, &a.y, &a.z) == 3) r.heads.push_back(a);
         else if (std::sscanf(line, "par %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) r.pars.push_back({ a, glm::normalize(b) });
+        else if (std::sscanf(line, "laser %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) r.lasers.push_back({ a, glm::normalize(b) });
+        else if (std::sscanf(line, "fog %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) == 6) r.fogs.push_back({ a, glm::normalize(b) });
+        else if (std::sscanf(line, "strobe %f %f %f", &a.x, &a.y, &a.z) == 3) r.strobes.push_back(a);
+        else if (std::sscanf(line, "tube %f %f %f", &a.x, &a.y, &a.z) == 3) r.tubes.push_back(a);
         else if (std::sscanf(line, "speaker %f %f %f %d", &a.x, &a.y, &a.z, &k) == 4) r.speakers.push_back({ a, k });
         else if (std::sscanf(line, "ball %f %f %f %f", &a.x, &a.y, &a.z, &yaw) == 4) r.ball = glm::vec4(a, yaw);
         else if (std::sscanf(line, "haze %f %f %f", &a.x, &a.y, &a.z) == 3) r.haze = a;

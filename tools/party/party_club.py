@@ -94,6 +94,7 @@ def club():
             for x in (-2.4, 1.8, 6.2, 10.4): W.rig('head', x, y, CH - 1.16); W.r('dark', x - .15, y - .1, CH - .92, x + .15, y + .1, CH - .78, .02); [W.r('dark', x + s * .16 - .02, y - .05, CH - 1.2, x + s * .16 + .02, y + .05, CH - .85, .012) for s in (-1, 1)]
         for x, y in ((-2.6, 27.0), (10.6, 27.0), (-2.6, 40.2), (10.6, 40.2)): W.rig('par', x + (.6 if x < 0 else -.6), y, F + 3.9, 4 - x, -.0 - 3.0, -(33.6 - y))
         W.cyl('dark', (4, 33.6, CH - .9), (4, 33.6, CH), .015, 8); W.rig('ball', 4.0, 33.6, CH - 1.48, .55); W.rig('haze', 4.0, 44.0, F + .6)
+        club_show()
         SHEL.append((CX0, CY0, 30, CY1, CH))
     # what the beat moves, in the plot's frame
     with zone('d'):

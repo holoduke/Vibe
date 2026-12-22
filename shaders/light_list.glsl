@@ -44,7 +44,7 @@ struct VlRegion {
     uvec2   cell[VL_GRID * VL_GRID];
     uint    ref[VL_MAX_REFS];
     ivec4   head3;    // x nodes (0: the grid), y the root, z, w the reuse buffer's size (0: none)
-    vec4    head4;    // x, y the sprite band (m from the eye), z reuse taps
+    vec4    head4;    // x, y the sprite band (m from the eye), z reuse taps, w the black light (0..1)
     VlNode  node[VL_MAX_LIGHTS];
 };
 layout(set = VL_SET, binding = VL_BINDING, std430) readonly buffer VibeLights { VlRegion vl_reg[]; };

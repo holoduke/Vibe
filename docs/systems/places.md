@@ -5461,7 +5461,7 @@ On the north side of the coast road, 1 km west of the shopping centre towards th
 building of three floors - twelve bowling lanes, an arcade and a pool room at the ground, the club UNDERTOW in the cellar with a street door of its own,
 the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/places/afterglow`; travel spot `afterglow`.
 
-- **The model**: `tools/party/make_party.py` (Blender; `party_kit.py`, `_props`, `_shell`, `_bowling`, `_club`, `_top`), pictures by `make_party_tex.py`.
+- **The model**: `tools/party/make_party.py` (Blender; `party_kit.py`, `_props`, `_shell`, `_bowling`, `_club`, `_show`, `_top`), pictures by `make_party_tex.py`.
   Afterwards `vibe_placepack assets/places/afterglow --far 700`, `vibe_navbake assets/places/afterglow`, and `vibe_roadbake` when `.places` or `.roads`
   changed. The sets stream by distance and by box (`building`, `cellar`): the club's room is only drawn from within it.
 - **The ground**: the club stands in a pit the terrace cuts 6.9 m deep (`afterglow_cellar`). The paved plot is one `deck` footprint: nothing grows on it.
@@ -5477,6 +5477,15 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
   come from the same curve (`party::swing`).
 - **The player bowls** on a lane without guests (5, 6 and 10): the use key takes a ball, the look aims, the key again throws with the meter's power; ten
   frames with the usual score.
-- **The show** follows the record that plays (`afterglow_club1..3.ogg`, cut to start on a beat): moving heads, washes, mirror ball, the lit floor's tiles, the LED
-  wall's 24 columns, the ceiling rings. One room's music at a time, decoded when its room is near.
-- Hooks: `VIBE_NO_PARTY`, `VIBE_LOG_PARTY`, `VIBE_TEST_PARTY_BOWL`; `VIBE_SHOT_CAM=cuts,...` takes many viewpoints in one run.
+- **The records** are `engine/party_show.h` `kWarmUp` (house, 20:00 - 21:00, `afterglow_club1..3.ogg`) and `kPeak` (techno until it shuts,
+  `afterglow_techno1..4.ogg`): file, tempo, and the bars where the breakdown, the build and the drop begin. `tools/party/techno_cut.py` cuts them to whole
+  bars, shortens and lifts the breakdown and adds the riser and the snare roll; it prints those bars. One room's music at a time.
+- **The light show** is `party::look_at(record, beats)`: a look for eight bars (sweep, red, blue, red-blue flash, lasers, black light, strobe, smoke) in the
+  record's own order; the breakdown is smoke, the build a strobe that quickens, half a beat of black, the drop everything at once. Lamps, beams, strobes,
+  laser fans, the lit floor, the LED wall and the rings all read the one `Show`. The strobe never exceeds four flashes a beat; the setting `club_strobe`
+  (menu "strobe lights in the club", 0 - 100 %) scales it, under a quarter it is a soft swell. `tests/test_party_show.cpp` [party].
+- **Black light**: `lights::black_light()` (0..1) goes to `VlRegion::head4.w`; `deferred_lighting.frag` "BLACK LIGHT" makes white cloth and loud dyes glow.
+  Cord, tape and paint that glow are the groups `uva..uvc` of `afterglow_dyn.mesh` (`tools/party/party_show.py`, also the fixtures).
+- **Smoke**: two fog machines (`fog` lines of the rig) feed the car smoke's fluid volume while the player is in the club (`club_smoke`). `smokevol::Inputs::room`
+  turns off wind, sun and sky and hands `smoke_march.frag` up to 16 of the club's lamps with their cones, so beams stand in the smoke.
+- Hooks: `VIBE_NO_PARTY`, `VIBE_LOG_PARTY`, `VIBE_TEST_PARTY_BOWL`, `VIBE_TEST_PARTY_LOOK`; `VIBE_SHOT_CAM=cuts,...` takes many viewpoints in one run.

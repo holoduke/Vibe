@@ -679,7 +679,7 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
         R.head3 = glm::ivec4(n > 0 ? std::max<int>(int(tb.nodes.size()), 1) : 0, root, reuse ? g_reuse_w : 0, reuse ? g_reuse_h : 0);
         // the band where a light turns into a sprite as seen from the eye (VIBE_LIGHT_SPRITE_FAR=m: its far edge)
         static const float far_m = [] { const char* e = std::getenv("VIBE_LIGHT_SPRITE_FAR"); return e && *e ? std::max(20.0f, float(std::atof(e))) : 250.0f; }();
-        R.head4 = glm::vec4(far_m * 0.6f, far_m, reuse ? 32.0f : 0.0f, 0.0f);
+        R.head4 = glm::vec4(far_m * 0.6f, far_m, reuse ? 32.0f : 0.0f, lights::black_light());
         const VkDeviceSize off = VkDeviceSize(frame_number_ % kFrameOverlap) * sizeof(VlRegion);
         vmaFlushAllocation(allocator_, g_alloc, off, sizeof(VlRegion));
         d.lp_flags.y = int(n);

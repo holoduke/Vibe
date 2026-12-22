@@ -222,7 +222,13 @@ struct FloorMap {
     }
 };
 
+// SMOKE IN A ROOM (2026-12-22, the club's fog machines: places/party_centre.cpp): no wind, no sun, no sky; the march is lit by these lamps.
+constexpr int kRoomLamps = 16;
+struct RoomLamp { glm::vec3 at{0.0f}; float reach = 12.0f; glm::vec3 dir{0.0f, -1.0f, 0.0f}; float cos_outer = 0.0f; glm::vec3 col{0.0f}; float cos_inner = 1.0f; };
+struct Room { bool on = false; int n = 0; RoomLamp lamp[kRoomLamps]; glm::vec3 ambient{0.0f}; };
+
 struct Inputs {
+    Room      room;
 
     bool      on = false;                     // a car is smoking (or did within the last seconds)
     bool      volume = false;                 // the smoke itself is in the grid and drawn from it (else: the air only, for the particles)

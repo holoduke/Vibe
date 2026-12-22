@@ -860,6 +860,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         ImGui::SliderFloat("motion blur", &rt_.motion_blur, 0.0f, 2.0f);
         ImGui::Checkbox("motion blur also when turning the camera", &rt_.motion_blur_camera);
         ImGui::SliderFloat("camera shake on a crash (%)", &rt_.camera_shake, 0.0f, 100.0f, "%.0f");
+        ImGui::SliderFloat("strobe lights in the club (%)", &rt_.club_strobe, 0.0f, 100.0f, "%.0f");
         ImGui::SliderFloat("depth of field when aiming (0 = off)", &rt_.dof_strength, 0.0f, 2.0f);
         ImGui::Checkbox("smoke lit and fogged by the fog volume", &rt_.particle_fog_light);
         ImGui::Checkbox("tracks in snow and sand", &rt_.snow_tracks);

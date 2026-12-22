@@ -921,6 +921,7 @@ struct RtSettings {
         float motion_blur = 0.25f;          // translation / object motion blur strength, 0 = off
         bool  motion_blur_camera = false;  // also blur the camera's own turning
         float camera_shake = 55.0f;        // how much the view shakes on a crash, a hard landing, a blast: 0 .. 100 % (engine/cam_shake.h)
+        float club_strobe = 100.0f;        // the strobe lights in the club: 0 (none: a soft swell a beat) .. 100 % (engine/party_show.h)
         float dof_strength = 0.0f;         // depth of field while aiming down sights, 0 = off (the default: the target stays sharp; key "aim_dof")
         int   colorblind_mode = 0;         // 0 off, 1 protan, 2 deutan, 3 tritan (a simulation view)
         bool  particle_fog_light = true;   // smoke / dust lit and fogged from the froxel volume

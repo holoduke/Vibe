@@ -92,7 +92,7 @@ struct MarchU {
     glm::vec4 org, ext, fwd, par, look, look2, wind_int, wind, albedo, fire_bound, lamp_dir, fade, org2, ext2, misc, org3, ext3, fade3, seed, look3, torg, text;
     glm::vec4 kinds, dust_col, soot_col;        // x 1 = the grids hold dust or soot (2026-12-04); the dust's and the soot's albedo
     glm::vec4 bonnet_drop;
-    glm::vec4 cab_c[kMaxBoxes], cab_x[kMaxBoxes], cab_z[kMaxBoxes], cab_y[kMaxBoxes];      // THE CARS' BODIES (2026-12-08): no smoke is drawn inside one (smoke_march.frag sv_in_car)
+    glm::vec4 cab_c[kMaxBoxes], cab_x[kMaxBoxes], cab_z[kMaxBoxes], cab_y[kMaxBoxes]; glm::vec4 room, room_at[kRoomLamps], room_dir[kRoomLamps], room_col[kRoomLamps];       // THE CARS' BODIES (2026-12-08): no smoke is drawn inside one (smoke_march.frag sv_in_car)
 };
 
 // The numbers of the look and of the motion (VIBE_SMOKE_TUNE="rate=..,sigma=.." changes them for a run).
@@ -627,7 +627,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
     const Inputs& in = inputs();
     const Tune& T = tune();
     const Detail& Q = detail_of(smoke_detail());
-    const glm::vec3 wind = test_wind(wind_vel_);
+    const glm::vec3 wind = in.room.on ? glm::vec3(0.0f) : test_wind(wind_vel_);
     const bool volume = in.volume && smoke_volume_wanted();
     const size_t n = std::min(in.src.size(), size_t(kMaxSources));
     const int nw = std::clamp(in.wheels, 0, std::min(int(n), kMaxWheels));
@@ -717,6 +717,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         u.par4 = glm::vec4(T.swell, T.eddy, T.gust, seed_period(0));
         u.par5 = glm::vec4(T.puff, T.puffhz, T.reach, T.kturb);
         u.dil = glm::vec4(T.dil.base, T.dil.wind, T.dil.turb, T.dil.spread);
+        if (in.room.on) u.dil *= glm::vec4(0.30f, 1.0f, 0.5f, 1.0f);      // (nothing blows it away in a cellar: it hangs)
         u.dil2 = glm::vec4(T.dil.half, T.dil.fade, T.dil.faint, T.dil.floor);
         u.swirl = glm::vec4(float(G.rolls.size()), T.rollf, T.slow, T.flame.heat);
         u.kinds = glm::vec4(T.kinds.settle, T.kinds.sink, T.kinds.dilute, T.flame.burn);
@@ -979,6 +980,12 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         m.org3 = glm::vec4(org3, kCellField);
         m.ext3 = glm::vec4(extent_field(), T.step3);
         m.fade3 = glm::vec4(kFieldFadeSide, kFieldFadeTop, 0.0f, 0.0f);
+        if (in.room.on) {      // (a room's fog is a veil, not a tyre's wall of smoke: thinner, no shadow of the sun on the floor)
+            m.par.x *= 0.075f; m.par.w = 0.0f; m.misc.y *= 2.3f;      // (thin: longer steps lose nothing)
+           
+            m.room = glm::vec4(in.room.ambient, 1.0f + float(in.room.n));
+            for (int i = 0; i < std::min(in.room.n, kRoomLamps); ++i) { const RoomLamp& l = in.room.lamp[i]; m.room_at[i] = glm::vec4(l.at, l.reach); m.room_dir[i] = glm::vec4(l.dir, l.cos_outer); m.room_col[i] = glm::vec4(l.col, l.cos_inner); }
+        }
         std::memcpy(G.mubo_ptr[slot], &m, sizeof(m));
         vmaFlushAllocation(allocator_, G.mubo_alloc[slot], 0, VK_WHOLE_SIZE);
 
