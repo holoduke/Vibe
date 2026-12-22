@@ -119,6 +119,9 @@ void VulkanEngine::init_pipeline() {
     if (skin_vert_module_) {
         vkpipe::GraphicsPipelineConfig scfg = cfg;
         scfg.vert = skin_vert_module_;
+        // (both sides: under a loose hem the inside of the garment is seen; culled, the street behind showed through the
+        //  person. people.glsl people_surface leaves out the back faces of everything but cloth)
+        scfg.cull = VK_CULL_MODE_NONE;
         VkVertexInputBindingDescription sb = vb;
         sb.binding = 1;
         scfg.vbindings.push_back(sb);
