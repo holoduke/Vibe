@@ -512,6 +512,45 @@ BrunaGround bruna_ground(vec2 xz, float h, vec3 Nn, float woods) {
     return g;
 }
 
+// How close `xz` lies to the foot of a boulder on the cone, 0..1. The first
+// block of each 5 m cell: bruna_rocks.h cover() and group() - KEEP IN STEP.
+// Stones pile up against its upper side and trail away below it.
+float bruna_foot(vec2 xz, vec3 Nn, float height) {
+    float size = grc_cell_size(5.), n = grc_cells(5.);
+    ivec2 first = ivec2(floor(xz / size - .5));
+    vec2 fall = Nn.xz / max(length(Nn.xz), .05);
+    float foot = 0.;
+    for (int k = 0; k < 4; ++k) {
+        vec2 id = vec2(first + ivec2(k & 1, k >> 1)), mid = (id + .5) * size;
+        vec2 oc; vec3 orr; float oa, oH;
+        float old = grc_outcrop(mid, Nn.y, oc, orr, oa, oH);
+        vec2 c = old > 0. ? oc : (id + .14 + .72 * vec2(grc_cell(id, n, 35.), grc_cell(id, n, 36.))) * size;
+        vec2 q = xz - c;
+        if (dot(q, q) > 25.) continue;            // the largest is 2.1 m
+        float chance = grc_cell(id, n, 33.);
+        if (old <= 0. && chance < .12) continue;  // none, whatever the cover
+        vec3 field = brunaField(mid);
+        if (field.z <= .25 || field.y < 7. || height < 110. || Nn.y < .6) continue;
+        vec2 d = mid - brunaCentre + vec2(56., 28.);
+        float r = length(d), along = 630. + .20 * r;
+        float bend = (grc_noise(mid, .013, vec2(67., 13.)) - .5) * 22.;
+        float flow = grc_noise(vec2(d.x * along - d.y * bend, d.y * along + d.x * bend) / r, .034, vec2(2., 41.));
+        float tongue = smoothstep(.36, .72, .68 * flow + .32 * grc_noise(mid, .072, vec2(31., 14.)));
+        float bed = max(0., (textureLod(u_bruna_crust, (mid - vec2(-7140., 108.)) / 6912., 0.).b * 255. - 128.) / 127.);
+        float rubble = smoothstep(.06, .28, bed) * (1. - smoothstep(.44, .83, bed));
+        float cover = smoothstep(.25, .85, field.z) * smoothstep(110., 240., height) * smoothstep(7., 15., field.y)
+                    * min(max(.20 + .80 * tongue, .51 * bed + .78 * rubble), 1.) * (1. - .24 * smoothstep(.82, .995, Nn.y));
+        if (cover <= 0. || (old <= 0. && chance < 1. - .88 * cover)) continue;
+        float big = grc_cell(id, n, 34.);
+        float R = old > 0. ? old * (1. + .42 * cover * big) : .46 + (.60 + 1.06 * cover) * big * big;
+        float dist = length(q);
+        float below = dot(q, fall) / max(dist, .01);          // -1 above the block .. 1 below it
+        float reach = R * mix(.55, 1.25, .5 + .5 * below) + .25;
+        foot = max(foot, (1. - smoothstep(0., reach, dist - .92 * R)) * smoothstep(.45, .8, R));
+    }
+    return foot;
+}
+
 void carpet_place(uint PB, uint idx) {
     if (idx >= uint(P_CELL.w)) return;
     // scarpet::Schedule. Row 12 is shared with the water rules.
@@ -594,7 +633,13 @@ void carpet_place(uint PB, uint idx) {
     float cone = brunaLitterShare(bg);
     if (cone > 0.) {
         bg.woods = fl_grid(xz).x;
-        w = mix(w, brunaLitter(bg), cone);
+        // Water and frost sort the slope: patches of fine gravel between
+        // patches of blocks.
+        float fine = smoothstep(.34, .66, scp_noise(xz, .115, vec2(31., 8.)));
+        float sorted = mix(mix(.50, 1.45, fine), mix(1.30, .55, fine), smoothstep(.05, .13, sz));
+        float litter = brunaLitter(bg);
+        float foot = litter > .01 ? bruna_foot(xz, Nn, h) : 0.;
+        w = mix(w, min(1., litter * sorted + .62 * foot * smoothstep(.02, .12, litter)), cone);
     }
     w *= 1.0 - P_FADE2.z * (1.0 - smoothstep(0.10, 0.30, sz));
     // (near a cut-out edge - a road's verge - fewer: the gravel there is the debris')
