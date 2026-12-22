@@ -309,6 +309,7 @@ layout(push_constant) uniform PC {
 #include "gse_kit.glsl"         // the launch site's instruments and fittings: their atlas (binding 68), painted steel, fasteners (texture index -26 .. -29)
 #include "thatch_finish.glsl"   // a straw roof: stalks, cut ends, the eave's hanging stalks (texture index -30 .. -32)
 #include "skin_finish.glsl"     // the story lizard's skin, its eye, its field stone (texture index -34 .. -36)
+#include "bridge_finish.glsl"   // the interchange's cast concrete and galvanised steel (texture index -71, -72)
 #include "nuke_finish.glsl"     // the power station's world-space weathering on its concrete / cladding (texture slots 63, 64)
 // (set by the surface branches for the paste below: the material's own height 0..1 where it
 //  knows one (-1: taken from the colour), a rock (its ground line, metres))
@@ -1489,6 +1490,7 @@ void main() {
         // distance; a far card 0.9)
         bool cd_leaf = is_foliage_px && !g_veg_solid;
         // THE TIDAL ZONE (shore_tidal.glsl, 2026-12-01): rock, piers, walls at the open sea - wrack, green
+        if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)
         // weed, barnacles, lichen by height over the sea's mean level, rock pools in the splash zone. Not
         // people, not cars (tex_params.w <= -2). BEFORE the water's own rules below, so what lies under
         // the surface gets the tint by depth like the rest (laid on after it, the bright bands under

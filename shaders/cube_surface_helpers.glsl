@@ -546,6 +546,8 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
     if (tex_idx <= -21 && tex_idx >= -24) return vec2(0.28, 1.0);      // brushed steel, a vessel's jacket (metal_finish.glsl: material 15 where deferred lighting draws them)
     if (tex_idx == -25) return vec2(0.24, 0.0);              // a vessel's glossy paint
     if (tex_idx == -28) return vec2(0.38, 1.0);              // zinc-plated fasteners (gse_kit.glsl sets its own where the mesh pass draws)
+    if (tex_idx == -71) return vec2(0.88, 0.0);              // cast concrete (bridge_finish.glsl sets its own where the mesh pass draws)
+    if (tex_idx == -72) return vec2(0.58, 1.0);              // galvanised steel, the same
     if (tex_idx <= -26 && tex_idx >= -29) return vec2(0.45, 0.0);       // the equipment kit: atlas, painted steel, castings
     if (mesh_draw && tex_idx < 0) return vec2(0.62, 0.0);    // painted vehicles / jets
     switch (tex_idx) {
