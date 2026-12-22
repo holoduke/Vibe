@@ -915,6 +915,9 @@ OTex office_tex_make(int k) {
                 }
                 ::stbi_image_free(paint);
             }
+            // The screen and poster atlas is emissive. Keep its original
+            // colour and skip the full-resolution height and normal bakes.
+            if (k == 7) return r;
             std::vector<float> lum(size_t(w) * size_t(h));
             for (size_t i = 0; i < lum.size(); ++i)
                 lum[i] = (0.30f * float(px[i * 4]) + 0.59f * float(px[i * 4 + 1]) + 0.11f * float(px[i * 4 + 2])) / 255.0f;
@@ -1044,8 +1047,17 @@ void VulkanEngine::load_foliage_textures() {
     };
     // A normal map with its height in the alpha (vk_engine/nheight.h): the normal opaque into the slot (BC5 by the
     // cook), the height as a grey picture of its own (BC4) into nheight's slot. VIBE_NO_HEIGHT_SPLIT=1: as one RGBA8.
-    auto put_nh = [&](int slot, const unsigned char* px, int w, int h, const char* label) {
+    auto put_nh = [&](int slot, unsigned char* px, int w, int h, const char* label) {
         if (!nheight::split_on()) { put(normal_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, label); return; }
+        // ssdm_height.frag only reads the split height for slots below 43.
+        // These scratch pixels belong to the caller until this upload ends.
+        // Keep the opaque normal identical to split_normal_height without
+        // allocating or uploading an unused second image.
+        if (slot >= 43) {
+            for (size_t i = 3; i < size_t(w) * h * 4; i += 4) px[i] = 255;
+            put(normal_textures_[slot], px, w, h, VK_FORMAT_R8G8B8A8_UNORM, label);
+            return;
+        }
         std::vector<uint8_t> nrm, hgt;
         texfmt::split_normal_height(px, w, h, nrm, hgt);
         put(normal_textures_[slot], nrm.data(), w, h, VK_FORMAT_R8G8B8A8_UNORM, label);
@@ -1130,7 +1142,12 @@ void VulkanEngine::load_foliage_textures() {
             if (!r.px) continue;
             const int slot = k < 5 ? kTexOffice + k : k < 7 ? kTexJeep + (k - 5) : k == 7 ? kTexScreens : k < 14 ? kTexStation + (k - 8) : kTexInterior + (k - 14);
             put(albedo_textures_[slot], r.px, r.w, r.h, VK_FORMAT_R8G8B8A8_SRGB, "office/albedo");
-            put_nh(slot, r.nrm.data(), r.w, r.h, "office/normal");
+            if (slot == kTexScreens) {
+                const unsigned char flat[] = {128, 128, 255, 255};
+                put(normal_textures_[slot], flat, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, "office/screen_flat", false);
+            } else {
+                put_nh(slot, r.nrm.data(), r.w, r.h, "office/normal");
+            }
             ::stbi_image_free(r.px);
             ++loaded;
         }

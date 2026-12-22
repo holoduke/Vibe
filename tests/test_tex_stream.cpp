@@ -26,6 +26,42 @@ void land(std::vector<Item>& items, const std::vector<Action>& acts) {
 uint64_t mb(uint64_t n) { return n << 20; }
 }  // namespace
 
+TEST_CASE("texstream: material requests cover the full scene array and matching relief", "[texstream]") {
+    MaterialDemand<67> d;
+    d.touch(0, 1, 6.f);
+    d.touch(64, 66, 4.f);
+    d.touch(65, -1, 1.f);
+    d.touch(67, 66, 3.f);
+    d.touch(64, 64, 8.f);
+    d.touch(5, 6, 2.f);
+    REQUIRE(d.at(0) == 6.f);
+    REQUIRE(d.at(64) == 4.f);
+    REQUIRE(d.at(65) == 1.f);
+    REQUIRE(d.at(66) == 3.f);
+    REQUIRE(d.at(67) == d.unused);
+    REQUIRE(d.at(-1) == d.unused);
+    REQUIRE(d.relief(0) == 6.f);
+    REQUIRE(d.relief(1) == d.unused);
+    REQUIRE(d.relief(2) == 2.f);
+    REQUIRE(d.relief(3) == 2.f);
+    REQUIRE(d.relief(4) == d.unused);
+    MaterialDemand<80> extended;
+    extended.touch(79, -1, .5f);
+    REQUIRE(extended.at(79) == .5f);
+}
+
+TEST_CASE("texstream: successive shop atlas uploads preserve the visible mip", "[texstream]") {
+    float held = remaining_fade(4, 0.f, 3, 4);
+    REQUIRE(held == 1.f);
+    held = remaining_fade(3, held - .25f, 2, 4);
+    REQUIRE(2.f + held == 3.75f);
+    held = remaining_fade(2, held - .5f, 0, 4);
+    REQUIRE(held == 3.25f);
+    REQUIRE(remaining_fade(0, held, 1, 4) == 2.25f);
+    REQUIRE(remaining_fade(0, .5f, 2, 4) == 0.f);
+    REQUIRE(remaining_fade(6, .75f, 0, 4) == 4.f);
+}
+
 TEST_CASE("texstream: sizes and the tail level", "[texstream]") {
     Item it = make(4096, 0, 0.0f);
     REQUIRE(it.mips == 13);

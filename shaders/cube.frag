@@ -972,6 +972,16 @@ void main() {
     // Sampler-array indexing on Vulkan requires a known-valid index; clamp
     // before indexing to keep the access well-defined regardless of any
     // hoisting the optimiser might do.
+    // Deferred road tops get both colour and normal from road_mesh_surface.
+    // Avoid sampling the ordinary mesh layers only to overwrite both below.
+#ifdef VIBE_GBUFFER_ONLY
+    const bool deferred_surface = true;
+#else
+    bool deferred_surface = scene.terrain_disp_params.w > 0.5;
+#endif
+    bool road_mesh = deferred_surface && is_mesh_draw && normal_idx_raw != -8 && (albedo_idx_raw == 32 || albedo_idx_raw == 38)
+                  && vTexParams.w > -1.5 && vEmissive.a < 0.5 && SW_ON(524288)
+                  && (gl_FrontFacing ? 1.0 : -1.0) * normalize(vNormal).y > 0.7;
     vec3 albedo = vColor;
     if (int(vTexParams.y - 0.5) == -7) albedo = army_paint(vObjectPos, normalize(vObjectNormal), albedo);
     else if (int(vTexParams.y - 0.5) == -17) albedo = shark_skin(vUv, albedo);
@@ -1027,7 +1037,7 @@ void main() {
             float tufts = rk_vnoise(grain * vec3(250.0, 302.0, 68.0));
             albedo *= 1.0 + detail * ((fibres - 0.5) * 0.79 + (tufts - 0.5) * 0.36);
         }
-    } else {
+    } else if (!road_mesh) {
 #include "cube_main_surfaces.glsl"   // main(): non-terrain surfaces (wall box relief march, castle meshes / towers, props)
     }
 
@@ -1408,7 +1418,12 @@ void main() {
         // in the world, so nothing repeats across the apron (the texture carries only the
         // fine grain and the joints).
         if (is_mesh_draw && albedo_idx_raw == 24) {
-            vec2 wp2 = vWorldPos.xz;
+            // Project vertical slabs onto the wall so stains run down the
+            // face instead of stretching a single ground texel up its height.
+            vec3 face = abs(vNormal);
+            bool horizontal = face.y >= max(face.x, face.z);
+            vec2 wp2 = horizontal ? vWorldPos.xz :
+                vec2(face.x > face.z ? vWorldPos.z : vWorldPos.x, vWorldPos.y);
             vec2 slab = floor((wp2 - vec2(0.0, 2.0)) / 4.0);
             float tone = cs_hash(slab + 3.7);
             float big = cs_noise(wp2 * 0.045) * 0.6 + cs_noise(wp2 * 0.17 + 9.1) * 0.4;
@@ -1422,17 +1437,15 @@ void main() {
             float crack = (1.0 - smoothstep(0.0, 0.0035, abs(cn - 0.5))) * tired;
             m *= 1.0 - 0.4 * crack;
             albedo *= m * mix(vec3(1.0, 0.99, 0.96), vec3(1.0), big);
-            albedo = mf_pad_marks(albedo, vWorldPos);      // (soot round the launch mount, tyre marks: metal_finish.glsl)
+            if (horizontal) albedo = mf_pad_marks(albedo, vWorldPos);      // (soot round the launch mount, tyre marks: metal_finish.glsl)
         }
         // ASPHALT ON A MESH (road_mesh.glsl, 2026-12-04): an apron, a mouth, a car park, a forecourt, a deck - the
         // ground's own road surface at this place in the world, so the paving is one across the line where a mesh
         // meets the road the ground draws. Up-facing faces of the two asphalt sets (32, 38); material 16.
-        bool  road_mesh = false;
         float road_gloss = 0.0;
-        if (is_mesh_draw && (albedo_idx_raw == 32 || albedo_idx_raw == 38) && g_people_mat <= 0 && vTexParams.w > -1.5 && vEmissive.a < 0.5 && SW_ON(524288)) {
+        if (road_mesh) {
             vec3 ng = normalize(vNormal);
-            if (!gl_FrontFacing) ng = -ng;
-            if (ng.y > 0.7) { road_mesh = true; albedo = road_mesh_surface(vWorldPos, ng, N, road_gloss); }
+            albedo = road_mesh_surface(vWorldPos, gl_FrontFacing ? ng : -ng, N, road_gloss);
         }
         // Hotel car park. The two triangles of the slab carry local metre
         // coordinates offset by 512 asphalt tiles (tools/tower/parking.py).

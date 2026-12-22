@@ -2,6 +2,43 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Texture quality and streaming
+
+On 22 December 2026 the mesh shaders began varying colour and roughness in
+world space across nine material slots. Brick joints, grain and relief stay
+aligned. Concrete and asphalt lose repeated broad stains at distance while
+keeping fine detail until it falls below a pixel. Vertical slabs use wall
+coordinates. Deferred road tops skip the ordinary material samples. Forecourt
+repairs have staggered ends and seams filtered by their width on screen.
+
+The streamer sizes demand tracking from the material count and uses the
+shorter texture dimension for rectangular sheets. Mall granite, goods and
+signs load finer levels on approach. If another upload arrives during a
+fade, the new sampler carries forward the remaining blur. The emissive
+screen atlas uses a one-pixel flat normal. When splitting normal and height
+maps, keep the cutoff at slot 43 in sync with `ssdm_height.frag`.
+
+### Measurements on 22 December 2026
+
+One warmed run per build on an RTX 4080 at 1920 × 1080 with FSR 3 at 1.00
+scale and frame generation off. Each view ran for 445 frames. Times are the
+median of the last eight smoothed GPU reports per view, in milliseconds.
+
+| View | World mesh before | World mesh after | GPU frame before | GPU frame after |
+| --- | ---: | ---: | ---: | ---: |
+| Under the forecourt canopy | 2.405 | 2.205 | 20.225 | 20.035 |
+| Elevated forecourt | 1.810 | 1.630 | 19.650 | 19.520 |
+| Asphalt and parking lines | 2.240 | 1.670 | 21.565 | 20.960 |
+| Coastal highway | 1.255 | 1.205 | 18.510 | 18.740 |
+
+With the same 1536 MiB budget, reported resident texture memory started
+at 869 MiB (previously 994) and peaked at 966 MiB (previously 1103) across
+these four views. Streamer reads through the highway view fell from 301 to
+164 MiB. These counters cover streamed textures only. A separate mall run
+after the fade adjustment confirmed that all three atlases reached mip zero.
+The `texstream` and `texformat` tests cover material requests, chained uploads
+and texture formats.
+
 ## Graphics presets and frame pacing, 20 December 2026
 
 The **Maximum FPS** button selects DLSS Super Resolution or the available FSR

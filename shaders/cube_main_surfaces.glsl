@@ -1004,29 +1004,42 @@
                 albedo *= mix(vec3(1.0), vec3(0.50, 0.45, 0.39), rut.x) * (1.0 + 0.24 * rut.y);
                 g_rf_rough *= 1.0 - 0.19 * rut.x;
             }
-            // Plain surfaces (asphalt, concrete) from a distance: a texture a few metres wide,
-            // repeated over a forecourt or a 40 m wall, shows as a grid of the same stains. Once
-            // a repeat is under a few hundred pixels its picture goes over into its own mean
-            // colour, and the mean carries slow patches instead - the same texture read two
-            // times much larger and turned, so that no two of the three grids line up. Close
-            // by nothing changes. (Not for textures with a pattern: bricks, tiles, pavers.)
-            if (ai == 38 || ai == 28 || ai == 24) {
-                float foot = max(length(du1), length(du2));                 // repeats per pixel
-                float far  = smoothstep(0.0022, 0.011, foot);               // from 450 px a repeat to 90
-                vec3  mean = textureLod(u_albedo[ai], muv, 16.0).rgb;
-                float ml   = max(dot(mean, vec3(0.299, 0.587, 0.114)), 1e-3);
-                vec2  ra   = vec2(muv.x * 0.799 - muv.y * 0.602, muv.x * 0.602 + muv.y * 0.799) * 0.137;
-                vec2  rb   = vec2(muv.x * 0.326 + muv.y * 0.945, -muv.x * 0.945 + muv.y * 0.326) * 0.0291 + 0.37;
-                // (2026-12-10, the service station's retaining wall: slot 28 is BOARD-MARKED concrete, and its two enlarged
-                //  copies were read sharp - the boards' joints and grain 7 and 34 times their size, turned 37 and 71
-                //  degrees: planks three metres wide lying aslant over the wall, streaks metres long. Its copies are
-                //  read from levels where a board is under a texel: the slow patches are left, the boards are not.)
-                bool  boards = ai == 28;
-                float pa   = dot((boards ? textureLod(u_albedo[ai], ra, 7.0) : textureGrad(u_albedo[ai], ra, du1 * 0.137, du2 * 0.137)).rgb, vec3(0.299, 0.587, 0.114)) / ml;
-                float pb   = dot(textureLod(u_albedo[ai], rb, boards ? 6.0 : 2.0).rgb, vec3(0.299, 0.587, 0.114)) / ml;
-                float patch_ = clamp(mix(1.0, pa, 0.75) * mix(1.0, pb, 0.9), 0.72, 1.3);
-                vec3  plain = mean * vColor * mesh_pom_shade;
-                albedo = mix(albedo, plain, far) * mix(1.0, patch_, 0.35 + 0.65 * far);
+            // Vary the finish in metres, independently of the repeating UVs.
+            // Keep the actual joint pattern and grain registered with the normal
+            // and displacement maps. Never rotate or rescale a patterned tile.
+            bool concrete = ai == 24 || ai == 28;
+            bool masonry = ai == 37 || ai == 41;
+            bool panels = ai == 25 || ai == 40;
+            if (concrete || masonry || panels || ai == 27 || ai == 38 || ai == 48) {
+                vec3 an = abs(vNormal);
+                bool wall = an.y < max(an.x, an.z);
+                vec2 plane = !wall ? vWorldPos.xz :
+                    vec2(an.x > an.z ? vWorldPos.z : vWorldPos.x, vWorldPos.y);
+                // Different faces of a building need different weathering.
+                float layer = wall ? (an.x > an.z ? vWorldPos.x : vWorldPos.z) : vWorldPos.y;
+                float age = tile_noise2(plane, .125, vec2(3.2, 1.7) + layer * .125) - .5;
+                vec2 grainPlane = wall ? plane * vec2(1.0, .25) : plane;
+                float wear = tile_noise2(grainPlane, .72, vec2(8.7, 2.8) + age * .42) - .5;
+                float amount = ai == 48 || ai == 27 ? .40 : 1.0;
+                float foot = max(length(du1), length(du2));
+                if (concrete || ai == 38) {
+                    // Suppress repeated stains before they turn into a grid.
+                    // Keep the band of detail above the local average, even
+                    // where one tile spans only a few dozen pixels.
+                    float far = smoothstep(.0022, .015, foot);
+                    if (far > 0.0) {
+                        vec3 mean = textureLod(u_albedo[ai], vec2(.5), 16.0).rgb;
+                        float blur = max(.085, foot * color_grad);
+                        vec3 low = textureGrad(u_albedo[ai], muv, vec2(blur,0), vec2(0,blur)).rgb;
+                        vec3 detail = (sampled - low) * (1.0 - smoothstep(.035,.12,foot));
+                        albedo = mix(albedo, max(mean + detail * .74, mean * .28) * vColor * mesh_pom_shade, far);
+                    }
+                }
+                // Fired clay varies in warmth. Exposed metal and concrete lose
+                // saturation and show darker runoff in the same worn patches.
+                vec3 tint = masonry ? vec3(.34,.18,.09) : vec3(.23,.20,.15);
+                albedo *= vec3(1.0) + amount * (age * tint + wear * (panels ? .21 : .145));
+                g_rf_rough *= 1.0 + amount * (.095 * age - .11 * wear);
             }
             // The castle road's paving set (slot 14 - only the stone bridge's deck carries it as a mesh):
             // the same sandy limestone as the road it carries on (road_paving.glsl; the scan's own

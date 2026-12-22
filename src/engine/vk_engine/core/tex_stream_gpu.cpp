@@ -71,10 +71,10 @@ bool by_need_slot(int kind, int slot) {
     if (slot >= 25 && slot <= 29) return true;                                 // the pavilion
     if (slot == 34 || slot == 35) return true;                                 // car paint, seat canvas
     if (slot >= 37 && slot <= 42) return true;                                 // the service station
+    if (slot >= 57 && slot <= 59) return true;                                 // mall granite, goods and signs
     if (slot >= 47 && slot <= 52) return true;                                 // the mart's goods, room surfaces
     return false;
 }
-const int kSpomAlbedo[4] = { 1, 4, 5, 6 };
 
 struct Tex {
     int kind = 0;                    // 0 albedo, 1 normal, 2 relief height, 3 a normal map's own height (binding 74)
@@ -103,7 +103,6 @@ struct TsState {
     VkSampler fade[kFadeN] = {};
     VkSampler fade_for = VK_NULL_HANDLE;
     float fade_bias = 0;
-    float minq[4][64];
     uint64_t loads = 0, drops = 0, bytes_loaded = 0;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(), last = t0;
     double worst_tick_ms = 0.0;
@@ -289,10 +288,9 @@ void VulkanEngine::tex_stream_tick() {
         slot_set(T, { image, alloc, view });
         T.cur_image = image;
         it.resident = top; it.target = -1;
-        const float held = (fade && !no_fade && S.fade_for == material_sampler() && top < old_top)
-                           ? float(std::min(old_top - top, kFadeLevels)) : 0.0f;
-        T.fade = held;
-        T.fade_idx = int(std::lround(held * float(kFadeSteps)));
+        T.fade = (fade && !no_fade && S.fade_for == material_sampler())
+               ? texstream::remaining_fade(old_top, T.fade, top, kFadeLevels) : 0.f;
+        T.fade_idx = int(std::ceil(T.fade * float(kFadeSteps)));
         write_desc(T, T.fade_idx > 0 && S.fade[T.fade_idx] ? S.fade[T.fade_idx] : material_sampler());
         if (old.image && old.image != T.tail_image) S.retired.push_back({ old.image, old.alloc, old.view, { frame_number_ + kFrameOverlap + 2 } });
     };
@@ -323,48 +321,41 @@ void VulkanEngine::tex_stream_tick() {
 
     // ---- need: the nearest user of every slot (every 4th frame; the first frame at once) ----
     if (!S.settled || frame_number_ % 4 == 0) {
-        for (auto& k : S.minq) for (float& q : k) q = std::numeric_limits<float>::max();
+        texstream::MaterialDemand<kTextureCount> demand;
         const glm::vec3 eye = current_frame_view_.eye_pos;
-        auto touch = [&](int a, int n, float q) {
-            for (int s : { a, n }) {
-                if (s < 0 || s >= kTextureCount) continue;
-                S.minq[0][s] = std::min(S.minq[0][s], q);
-                S.minq[1][s] = std::min(S.minq[1][s], q);
-            }
-        };
         for (const CastleMeshGpu* gp : mesh_parts_now()) {
             const CastleMeshGpu& g = *gp;
             if (g.tex_albedo < 0 && g.tex_normal < 0) continue;
             const float d = std::max(glm::distance(eye, glm::clamp(eye, g.bmin, g.bmax)), 0.05f);
             // (texel density: the mesh's own where it was measured; 2 repeats a metre where not)
             const float upm = g.triplanar ? std::max(g.uv_scale, 0.01f) : (g.uv_per_m > 0.0f ? g.uv_per_m : 2.0f) * std::max(g.uv_scale, 0.01f);
-            touch(g.tex_albedo, g.tex_normal, d * upm);
+            demand.touch(g.tex_albedo, g.tex_normal, d * upm);
         }
         if (globe::current().home) {
             for (const auto& b : world_.brushes) {
                 if (b.tex_albedo < 0 && b.tex_normal < 0) continue;
                 const glm::vec3 h = 0.5f * b.size;
                 const float d = std::max(glm::distance(eye, glm::clamp(eye, b.center - h, b.center + h)), 0.05f);
-                touch(b.tex_albedo, b.tex_normal, d * std::max(1.0f, b.uv_scale));
+                demand.touch(b.tex_albedo, b.tex_normal, d * std::max(1.0f, b.uv_scale));
             }
             const size_t np = std::min(dyn_props_.size(), dyn_render_cache_.size());
             for (size_t i = 0; i < np; ++i) {
                 const DynamicProp& p = dyn_props_[i];
                 if (p.tex_albedo < 0 && p.tex_normal < 0) continue;
                 const float d = std::max(glm::distance(eye, glm::vec3(dyn_render_cache_[i].world[3])) - 0.5f * glm::length(p.full_size), 0.05f);
-                touch(p.tex_albedo, p.tex_normal, d * std::max(1.0f, p.uv_scale));
+                demand.touch(p.tex_albedo, p.tex_normal, d * std::max(1.0f, p.uv_scale));
             }
         }
-        for (int k = 0; k < 4 && k < kSpomMaterialCount; ++k) S.minq[2][k] = S.minq[0][kSpomAlbedo[k]];
-        for (int k = 0; k < 64; ++k) S.minq[3][k] = S.minq[1][k];           // (a normal map's own height: where its normal map is wanted)
         const float pix_angle = 2.0f / (std::max(std::abs(current_frame_view_.proj[1][1]), 0.05f) * float(std::max(render_extent_.height, 1u)));
         const float bias = g_texture_sampler_ci.mipLodBias;
         const float aniso = g_texture_sampler_ci.anisotropyEnable ? std::log2(std::max(g_texture_sampler_ci.maxAnisotropy, 1.0f)) : 0.0f;
         for (size_t i = 0; i < S.tex.size(); ++i) {
             const Tex& T = S.tex[i];
-            const float q = S.minq[T.kind][T.slot];
-            S.items[i].want = (T.dead || q >= std::numeric_limits<float>::max()) ? texstream::kNobody
-                            : texstream::lod_for(q, pix_angle, 1.0f, T.src.width, bias, aniso + 0.5f);
+            const float q = T.kind == 2 ? demand.relief(T.slot) : demand.at(T.slot);
+            // The shorter axis limits usable detail on rectangular sheets.
+            const auto across = std::min(T.src.width, T.src.height);
+            S.items[i].want = (T.dead || q == demand.unused) ? texstream::kNobody
+                            : texstream::lod_for(q, pix_angle, 1.0f, across, bias, aniso + 0.5f);
         }
     }
 
@@ -487,7 +478,7 @@ void VulkanEngine::tex_stream_tick() {
     if (stream_log() && frame_number_ % 240 == 0) {
         int behind = 0;
         for (const auto& it : S.items)
-            if (it.want != texstream::kNobody && it.resident > it.want) ++behind;
+            if (it.resident > S.planner.goal(it)) ++behind;
         log::infof("[tex-stream] mip bias %.2f, %d textures below requested detail", g_texture_sampler_ci.mipLodBias, behind);
         uint64_t whole = 0;
         for (const texstream::Item& it : S.items) whole += texstream::bytes_from(it, 0);

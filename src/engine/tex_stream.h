@@ -21,12 +21,51 @@
 //   NO HITCH   at most `max_jobs` loads under way at a time (the engine reads the file on a
 //              worker, uploads without waiting, swaps the image in when the GPU is done and fades
 //              the sampler's lowest level in - vk_engine/tex_stream_gpu.cpp).
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace vibe::texstream {
 
 constexpr float kNobody = 99.0f;      // Item::want when nothing asked this round
+
+// Mesh, brush and prop shaders can read a matching normal or relief map
+// through the colour slot. Gather their closest demand only once. The
+// material array grows as new places are added, including beyond slot 63.
+template<int Slots>
+struct MaterialDemand {
+    std::array<float, Slots> nearest;
+    static constexpr float unused = std::numeric_limits<float>::max();
+    MaterialDemand() { nearest.fill(unused); }
+
+    void touch(int colour, int normal, float distance_times_repeats) {
+        auto record = [&](int slot) {
+            if (slot >= 0 && slot < Slots)
+                nearest[slot] = std::min(nearest[slot], distance_times_repeats);
+        };
+        record(colour);
+        if (normal != colour) record(normal);
+    }
+
+    float at(int slot) const {
+        return slot >= 0 && slot < Slots ? nearest[slot] : unused;
+    }
+
+    // Height slots use a dense index in the displacement descriptor.
+    float relief(int slot) const {
+        constexpr int colours[] = {1, 4, 5, 6};
+        return slot >= 0 && slot < 4 ? at(colours[slot]) : unused;
+    }
+};
+
+// A second upload can land while the first is still fading in. Preserve
+// the visible mip in source coordinates when the resident image changes.
+// A coarser image cannot sample a finer mip than its own top level.
+inline float remaining_fade(int old_top, float held, int new_top, int max_levels) {
+    return std::clamp(float(old_top - new_top) + held, 0.f, float(max_levels));
+}
 
 struct Config {
     uint64_t budget_bytes = uint64_t(1024) << 20;

@@ -37,13 +37,14 @@ float road_rough_to_gloss(float r) { return clamp((0.70 - r) / 0.45, 0.0, 1.0); 
 //     nothing here is finer than a pixel, so nothing sparkles or crawls under the temporal filters.
 // Never over 0.55: road_sheen's sky share at grazing is then 0.30 - worn asphalt, not a wet road (a wet road's own
 // sheen is the rain's). Roughness written: 0.70 - 0.45 x gloss = 0.55 on average, 0.45 at the least.
-float road_mesh_plot_gloss(vec2 wp, float t, float hgt) {
+float road_mesh_plot_gloss(vec2 wp, float t, float hgt, out vec2 weather) {
     float big = noise2(wp * 0.047 + 31.0), mid = noise2(wp * 0.23 + 7.0);
     // (the bands WANDER - the place is bent by a slow noise of 3 m before the bands are asked - and are soft: the
     //  first take's straight bands of +0.13 crossed as a plaid across a car park, seen low against the sky)
     vec2  wq = wp + 6.0 * (vec2(noise2(wp * 0.031 + 3.0), noise2(wp * 0.031 + 47.0)) - 0.5);
     float lx = noise2(vec2(wq.x * 0.34, wq.y * 0.035) + 5.0), lz = noise2(vec2(wq.x * 0.035, wq.y * 0.34) + 11.0);
     float worn = smoothstep(0.42, 0.90, max(lx, lz));
+    weather = vec2(big - .5, worn - .5);
     float g = 0.35 + 0.10 * (big - 0.5) + 0.05 * (mid - 0.5) + 0.09 * worn;
     g += 0.10 * (hgt - 0.5) * (1.0 - smoothstep(8.0, 25.0, t));
     return clamp(g, 0.20, 0.55);
@@ -98,19 +99,29 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, out vec3 n, out float gloss) {
     float plot_w = 1.0;
     if (rm_hw_in(wp)) plot_w = smoothstep(18.0, 36.0, abs(d));
     if (!SW_ON(8388608)) plot_w = 0.0;       // (VIBE_NO_PLOT_SHEEN=1: as before 2026-12-13, to compare)
-    if (plot_w > 0.0) gl2 = mix(gl2, road_mesh_plot_gloss(wp, t, na.a), plot_w);
+    vec2 weather = vec2(0.0);
+    if (plot_w > 0.0) gl2 = mix(gl2, road_mesh_plot_gloss(wp, t, na.a, weather), plot_w);
     g_road_plot = plot_w * (1.0 - near_w) > 0.05;
     gloss = mix(gl2, gl, near_w);
     // Parking aprons: differently aged pours, sealed edges, and irregular
     // stains sunk into aggregate. Stay in world space across mesh seams.
     float yard = plot_w*(1.0-near_w)*(1.0-smoothstep(48.0,160.0,t));
     if (yard>0.001) {
-        vec2 st = wp / vec2(5.8,11.6);
-        float pour = noise2(floor(st)+vec2(5.8,16.3));
-        vec2 seam = abs(fract(st+0.5)-0.5)*vec2(5.8,11.6);
-        float gap = (1.0-smoothstep(0.0,0.021+0.002*t,min(seam.x,seam.y))) * (1.0-smoothstep(12.0,38.0,t));
+        // Resurfaced strips have offset ends. Keep repairs anchored when
+        // the world recentres and filter the seals over a pixel footprint.
+        const vec2 dims = vec2(TILE_CELL(5.8), TILE_CELL(11.6));
+        vec2 st = wp / dims;
+        st.y += tile_h21(vec2(tile_wrap(floor(st.xx), TILE_N(5.8)).x, 6.7));
+        float pour = tile_h21(floor(st) - (kTile / dims) * floor(floor(st) * (dims / kTile) + .5));
+        vec2 seam = abs(fract(st+0.5)-0.5)*dims;
+        float width = max(.024, max(length(fdx),length(fdy)));
+        float gap = (1.0-smoothstep(0.0,width,min(seam.x,seam.y))) * (.024/width);
+        gap *= 1.0-smoothstep(15.0,48.0,t);
         float stain = smoothstep(0.67,0.86,tile_noise2(wp,0.95,vec2(13.0))+0.18*(na.a-.5));
-        a *= 1.0+yard*((pour-0.5)*0.19-gap*0.29-stain*0.22);
+        // Reuse the gloss field for oxidised binder and dark polished paths.
+        // Fine aggregate stays in the same place across a repair boundary.
+        vec3 age = weather.x * vec3(.24,.18,.11) - weather.y * .11;
+        a *= 1.0+yard*(age+(pour-0.5)*0.14-gap*0.29-stain*0.22);
         gloss = clamp(gloss+yard*(0.105*stain-0.06*gap),0.0,1.0);
     }
     vec3 rn = na.xyz * 2.0 - 1.0;
