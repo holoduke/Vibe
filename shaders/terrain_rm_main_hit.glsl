@@ -296,16 +296,24 @@
             SuPl  pl = su_place(Pg.xz);
             float tw_t = scene.water_params.w;
             SuAt  S  = su_at(bedZ, be, tw_t, pl, W);
-            if (swk * S.eta > z0 + 0.002) {
-                float ta = max(0.0, t - (swk * S.eta - z0 + 0.3) / -rd.y), tb = t;
+            // THE SHEET LIES ON THE SAND AS IT IS DRAWN (2026-12-22, the owner: "on the very shallow sand the water coming
+            // inland is below sand at some parts, a weird cutoff"). Its height comes from the smoothed bed, it is a few
+            // centimetres thick, and the drawn sand - ripples, footprints, a finer level of the ground - stands that much
+            // over the bed in places: it came through and cut the water off. Where there is a sheet over the BED it is
+            // lifted by what the sand stands above that; its edge is where its own thickness ends, never a bump.
+            float su_thick = swk * S.eta - max(bedZ, 0.0);
+            float su_lift = su_thick > 0.002 ? clamp(z0 - bedZ, 0.0, 0.25) : 0.0;
+            if (su_lift + swk * S.eta > z0 + 0.002) {
+                float ta = max(0.0, t - (su_lift + swk * S.eta - z0 + 0.3) / -rd.y), tb = t;
                 for (int i = 0; i < 9; ++i) {
                     float tm = 0.5 * (ta + tb);
                     vec3  Pm = ro + rd * tm;
                     float zm = bedZ + dot(g, Pm.xz - Pg.xz);
-                    if (Pm.y - lv > swk * su_at(zm, be, tw_t, pl, W).eta) ta = tm; else tb = tm;
+                    if (Pm.y - lv - su_lift > swk * su_at(zm, be, tw_t, pl, W).eta) ta = tm; else tb = tm;
                 }
                 t_water = tb;
                 wt_swash_hit = true;
+                g_su_lift = su_lift;
                 wt_swash_d = -bedZ / max(be, 0.004);
             }
         }
@@ -402,7 +410,7 @@
     bool  wt_su = false;
     float wt_su_z0 = 0.0, wt_su_b = 0.0, wt_su_W = 0.0, wt_su_k = 1.0;      // (wt_su_k: the sea's weight - the estuary fades the surf in, wt_sea_k)
     vec2  wt_su_g = vec2(0.0), wt_su_p0 = vec2(0.0);
-    SuPl  wt_su_pl = SuPl(0.0, 0.0, 1.0, vec4(0.0), vec4(0.0), vec4(1.0));      // (su_place: 2026-12-08 a struct)
+    SuPl  wt_su_pl = SuPl(0.0, 0.0, 1.0, 1.0, vec4(0.0), vec4(0.0), vec4(1.0));      // (su_place: 2026-12-08 a struct)
 #ifndef VIBE_LITE
     if ((scene.water_wind.w > 1e-4 || scene.water_fft.y > 0.5) && t_water > 0.0 && wt_stream_y < -1e8) {      // (water pixels only; not the stream)
         float tw_t = scene.water_params.w;

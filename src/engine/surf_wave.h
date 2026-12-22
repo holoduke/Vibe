@@ -36,7 +36,7 @@ inline float smooth(float a, float b, float v) { const float t = std::clamp((v -
 
 constexpr float kIn = 11.0f;      // s: a front's run from the surf zone's outer edge to the shoreline
 constexpr float kSwash = 8.0f;    // s: the swash's run-up and backwash; the cycle is 20 s, four fronts 5 s apart
-inline float h0(float W) { return std::clamp(0.013f * W * W, 0.35f, 1.8f); }     // the waves' height reaching the surf zone (m)
+inline float h0(float W) { return std::clamp(0.0185f * W * W, 0.50f, 2.4f); }     // the waves' height reaching the surf zone (m)
 inline float reach(float W) { return 20.0f + 2.0f * W; }                         // the surf zone's width (m)
 
 // The wave's set: 0 (a lull) .. 1 (the big ones). m = 4 n - j: one wave every 5 s, in groups of seven.
@@ -58,8 +58,15 @@ inline float deep_k(glm::vec2 xz) { return 0.7f + 0.6f * noise(xz, 0.035f, glm::
 // Arrival offset in cycles, matching water_surf.glsl su_place.
 inline float phase(glm::vec2 p) {
     return (noise(p, 0.021f, glm::vec2(3.7f)) - 0.5f) * 0.25f
-         + (noise(p, 0.082f, glm::vec2(6.7f, 2.4f)) - 0.5f) * 0.038f;
+         + (noise(p, 0.082f, glm::vec2(6.7f, 2.4f)) - 0.5f) * 0.038f
+         + (noise(p, 0.36f, glm::vec2(2.9f, 8.3f)) - 0.5f) * 0.011f;
 }
+// How far this strip of beach lets the swash run: lobes some metres wide with a finer scallop (0.70 .. 1.30).
+inline float lobe(glm::vec2 p) {
+    return 0.70f + 0.44f * noise(p, 0.13f, glm::vec2(8.1f, 2.7f)) + 0.16f * noise(p, 0.52f, glm::vec2(1.7f, 6.9f));
+}
+// The speed of a front (m/s) at D metres from the shoreline: the slope of D_f = R (1 - u)^2.
+inline float front_speed(float D, float R) { return 2.0f * std::sqrt(std::max(D, 0.0f) * R) / kIn; }
 
 // The surf's height over the sea's level at xz (m): z0 the ground's height over the level (< 0 under water), beta its slope,
 // t the water's clock (anim_time_), W the open sea's wind (m/s), drift the wind summed over time (EnvState::water_drift).
@@ -73,7 +80,7 @@ inline float eta(glm::vec2 xz, float z0, float beta, float t, float W, glm::vec2
     const float dk = deep_k(xz);
     const float kd = 1.0f - smooth((3.0f * H0 + 1.0f) * dk, (6.0f * H0 + 2.0f) * dk, h);
     if (kd <= 0.0f) return 0.0f;
-    const float plx = noise(xz, 0.0225f, drift * 0.03f), ply = phase(xz);
+    const float plx = noise(xz, 0.0225f, drift * 0.03f), ply = phase(xz), lb = lobe(xz);
     float e = 0.0f;
     for (int j = 0; j < 4; ++j) {
         const float c = (float(j) + 0.5f) * 0.25f;
@@ -82,7 +89,7 @@ inline float eta(glm::vec2 xz, float z0, float beta, float t, float W, glm::vec2
         const glm::vec2 wv = wave(n, j, xz);
         const float hv = msk * H0 * (0.75f + 0.5f * h21(glm::vec2(n, float(j) + 17.0f))) * wv.x;
         const float Rw = R * wv.y;
-        const float Rv = std::min(1.1f * hv, b * (6.0f + 10.0f * hv));
+        const float Rv = std::min(1.1f * hv, b * (6.0f + 10.0f * hv)) * lb;
         if (tau < kIn + 1.6f && h > 0.0f) {
             const float u = std::min(tau / kIn, 1.0f), Df = Rw * (1.0f - u) * (1.0f - u), d = D - Df;
             if (d >= -6.0f && d <= 16.0f) {

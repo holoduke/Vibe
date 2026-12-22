@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
+- 2026-12-22. [Breaking waves at the beach](systems/water-and-vegetation.md#breaking-waves-at-the-beach) covers the scalloped swash, lit white water and spray that rides in with each breaker.
 - 2026-12-22. [Residents, shifts and driving decisions](systems/traffic-and-navigation.md#residents-shifts-and-driving-decisions) covers daily priorities, shared interests, visits, sleep and commuter behaviour.
 
 - 2026-12-22. [Emergency vehicles beside a wreck](systems/traffic-and-navigation.md#emergency-vehicles-beside-a-wreck) covers finishing a pass and reversing an ambulance to make turning room.

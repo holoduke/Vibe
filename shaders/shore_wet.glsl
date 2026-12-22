@@ -142,7 +142,7 @@ float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge,
                             smoothstep(0.0, 0.14, S.film + 0.16 * pockets);
                 float dry = wl + (0.4 + 0.12 * pockets) * su_h0(Ws) * sk;
                 line = max(line, max(wl + sk * max(S.edge, S.peak), dry));
-                float z = p.y - wl;
+                float z = b0 - wl;      // (over the bed the sheet is worked out from, so the foam line lies on its edge over bumps too)
                 swash_edge = sk * max((1.0 - smoothstep(0.0, 0.03, abs(z - S.edge - 0.01))) * step(0.02, S.edge),
                                       S.film * smoothstep(-0.26, 0.30, pockets) *
                                       (1.0 - smoothstep(0.0, 0.032, abs(z - S.peak + pockets * 0.035))));

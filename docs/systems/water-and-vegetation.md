@@ -50,6 +50,21 @@ The `[water]` tests exercise downwind propagation, compression at a crest, the h
 
 On 2026-12-19 the median of the final four `w_terrain_water` reports at 1280 × 720 increased by about 0.02 ms in daylight at 14 m/s, 0.05 ms in rain at 16 m/s and 0.01 ms in moonlight at 5.5 m/s. The separate `water_sim` medians changed by at most 0.02 ms. Each pair used the same camera and capture schedule. The four-second motion capture was excluded from the timings.
 
+## Breaking waves at the beach
+
+The surf is one function, `su_at` in [water_surf.glsl](../../shaders/water_surf.glsl), with a CPU twin in [surf_wave.h](../../src/engine/surf_wave.h). Keep the two in step. Since 22 December 2026:
+
+- The swash runs up the sand in lobes a few metres wide (`SuPl.lobe`, 0.70 to 1.30 of the even run-up) with a finer scallop on them, and the front is ragged by a few tenths of a metre.
+- The splash off a crest is a ragged row of spouts (`fx_ribbon.frag`, curtain with tint.z 2.3). A bullet or a body in the water keeps the single crown (tint.z 2.0): one arch on a wave looked like a white tent.
+- The sheet lies on the sand as drawn. Its height comes from the smoothed bed, so sand a few centimetres higher used to cut it off. It is now lifted by that difference (`g_su_lift`, up to 25 cm), and ends only where its own thickness does.
+- White water has a shape. The tumbling masses of the roll are lit by their own slope, with cool shade in the hollows, where a pixel is finer than 24 cm.
+- Looking toward the sun, the thin top of a rising wave glows green before it breaks.
+- Spray belongs to the waves. [water_spray.cpp](../../src/engine/vk_engine/water/water_spray.cpp) keeps up to 72 breakers within 62 m of the eye. A breaker rides in with its front at `surf::front_speed`, is put back on the crest every third tick and ends when the front stops breaking. It throws droplets and heavier gobbets forward off the lip, crowns of torn water and, in a wind over 5 m/s, mist. On a steep shore the water goes up instead of forward. All droplets drift with the wind.
+
+The foam texture keeps one direction for the whole sea (`wt_foam_tex_dir`). It used to turn with the local current, and because the pattern is laid out in world metres, a thousandth of a radian between two pixels became noise. The lace also thins out over the last 10 cm of depth, so it no longer stops in a straight line at sea level.
+
+`VIBE_LOG_SPRAY=1` logs breakers, droplets, mist and crowns once a second. `VIBE_NO_SPRAY=1` turns the spray off, `VIBE_NO_SURF=1` the surf.
+
 ## Sea light and foam
 
 [Sea optics](../../shaders/sea_optics.glsl) uses the depth below the local still water level to blend between shallow coastal water and open sea. A passing wave changes the path length through the water while the seabed determines the sediment colour. Red light fades fastest. The [water pass](../../shaders/terrain_rm_main_water.glsl) filters the sunlight reaching the bed and the light returning along the refracted view ray. The same coefficients apply to light scattered inside the water. The river mouth blends back into the existing current and sediment model.
