@@ -94,6 +94,7 @@ add_executable(vibe_tests
     test_load_progress.cpp
     test_glass.cpp
     test_car_damage.cpp
+    test_car_door.cpp
     test_car_damage_where.cpp
     test_car_crashfx.cpp
     test_car_deform.cpp

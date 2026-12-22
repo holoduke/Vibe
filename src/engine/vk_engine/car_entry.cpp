@@ -103,7 +103,7 @@ static car_entry::Geom entry_geom(const JS& J, float side, bool door_gone, bool 
     if (g.door) {
         g.x_out = side < 0.0f ? -J.piece_lo[p].x : J.piece_hi[p].x;
         g.z_hinge = J.door_hinge[sd].z; g.z_latch = J.piece_hi[p].z;
-        g.sill = J.piece_lo[p].y; g.top = std::min(J.piece_hi[p].y, g.roof - 0.05f);
+        g.sill = J.piece_lo[p].y; g.top = std::min(std::max(J.piece_hi[p].y, J.door_top[sd]), g.roof - 0.05f);
     } else {
         g.x_out = hull > 0.3f ? hull : 0.9f;
         g.z_hinge = J.hip.z - 0.9f; g.z_latch = J.hip.z + 0.4f;

@@ -73,6 +73,8 @@
 #include "engine/vk_engine/state/regions.h"      // ground patches for the current car and the next one
 #include "engine/car_damage.h"
 #include "engine/car_inner_parts.h"
+#include "engine/car_door.h"
+#include "engine/mesh_split.h"
 #include "npc/car_kinds.h"
 #include "npc/car_pool.h"                // (a parked car that drives off keeps its model)
 #include "engine/car_crash.h"
@@ -147,6 +149,9 @@ double g_car_read_wait = 0;
 // (... and a kind's body AFTER it is cut for its pieces: the same cut for every colour of the kind - 15 to 65 ms each,
 //  five of the seventeen cars at start-up are a kind seen before. 2026-12-04)
 std::map<std::string, std::vector<game::MeshGroup>> g_body_cut_cache;
+// (... and after its doors were taken out and closed: car_door.h. 2026-12-22)
+struct DoorCut { car_door::Report report; std::vector<game::MeshGroup> body; std::array<std::vector<game::MeshGroup>, 2> door; };
+std::map<std::string, DoorCut> g_door_cache;
 // (... and THE PARTS MADE FROM THEM, 2026-12-07, the engine round: a second car of a model shares the first one's vertex and
 //  index buffers, levels of detail and ray-tracing structure - as the NPC pool's copies always did (npc_car_add). Paint,
 //  finish and race number are the part's own fields, not its vertices; a car that is dented gets buffers of its own
@@ -296,49 +301,6 @@ std::vector<float> json_nums(const std::string& t, const std::string& key, size_
 }
 glm::vec3 v3(const std::vector<float>& v, size_t at, glm::vec3 def) { return v.size() >= at + 3 ? glm::vec3(v[at], v[at + 1], v[at + 2]) : def; }
 
-// CLEAN SEAMS (2026-11-27): every triangle a plane `x[axis] = at` crosses is cut along it into the
-// pieces on either side - so a piece cut out by a rule on the triangles' middles (car_damage::piece_of)
-// has a straight edge, and so has the hole it leaves, instead of a staircase of whole triangles.
-// Only triangles that reach into the box [lo, hi] are cut (the rest of the body keeps its triangles).
-void split_by_plane(game::LevelMesh& m, int axis, float at, glm::vec3 lo = glm::vec3(-1e9f), glm::vec3 hi = glm::vec3(1e9f)) {
-    std::vector<game::LevelVertex> verts;
-    std::vector<uint32_t> idx;
-    verts.reserve(m.verts.size()); idx.reserve(m.idx.size());
-    auto lerp = [](const game::LevelVertex& a, const game::LevelVertex& b, float t) {
-        game::LevelVertex o;
-        o.p = a.p + (b.p - a.p) * t;
-        o.n = glm::normalize(a.n + (b.n - a.n) * t);
-        o.u = a.u + (b.u - a.u) * t; o.v = a.v + (b.v - a.v) * t;
-        return o;
-    };
-    auto emit = [&](const std::vector<game::LevelVertex>& poly) {
-        for (size_t k = 1; k + 1 < poly.size(); ++k) {
-            const uint32_t b = uint32_t(verts.size());
-            verts.push_back(poly[0]); verts.push_back(poly[k]); verts.push_back(poly[k + 1]);
-            idx.insert(idx.end(), { b, b + 1, b + 2 });
-        }
-    };
-    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
-        const game::LevelVertex* v[3] = { &m.verts[m.idx[t]], &m.verts[m.idx[t + 1]], &m.verts[m.idx[t + 2]] };
-        float d[3];
-        bool pos = false, neg = false;
-        for (int k = 0; k < 3; ++k) { d[k] = v[k]->p[axis] - at; pos |= d[k] > 1e-4f; neg |= d[k] < -1e-4f; }
-        glm::vec3 tlo = glm::min(glm::min(v[0]->p, v[1]->p), v[2]->p), thi = glm::max(glm::max(v[0]->p, v[1]->p), v[2]->p);
-        const bool in_box = tlo.x <= hi.x && tlo.y <= hi.y && tlo.z <= hi.z && thi.x >= lo.x && thi.y >= lo.y && thi.z >= lo.z;
-        if (!(pos && neg) || !in_box) { emit({ *v[0], *v[1], *v[2] }); continue; }
-        std::vector<game::LevelVertex> a, b;
-        for (int k = 0; k < 3; ++k) {
-            const int n = (k + 1) % 3;
-            if (d[k] >= 0.0f) a.push_back(*v[k]); else b.push_back(*v[k]);
-            if ((d[k] > 0.0f && d[n] < 0.0f) || (d[k] < 0.0f && d[n] > 0.0f)) {
-                const game::LevelVertex x = lerp(*v[k], *v[n], d[k] / (d[k] - d[n]));
-                a.push_back(x); b.push_back(x);
-            }
-        }
-        emit(a); emit(b);
-    }
-    m.verts.swap(verts); m.idx.swap(idx);
-}
 
 // THE KINDS OF CAR (npc/car_kinds.h): the kind a model folder is (-1: none of them - the jeep),
 // and the first loaded car of a kind (the model the NPC pool and taken cars copy).
@@ -1240,7 +1202,7 @@ void VulkanEngine::init_jeep() {
     }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();
-    g_mesh_file_cache_on = false; g_mesh_file_cache.clear(); g_body_cut_cache.clear();
+    g_mesh_file_cache_on = false; g_mesh_file_cache.clear(); g_body_cut_cache.clear(); g_door_cache.clear();
     if (jeep_all_.empty()) return;
     // HANDLING, 2026-11-27 ("feels a bit sluggish, as if gravity is too low"). Every kind: it
     // falls at 1.45 g (lands sooner off a crest, floats less), springs a little stiffer and
@@ -1773,20 +1735,42 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         return n;
     };
     auto add_file = [&](const std::string& path, int copies) { return add_groups(car_mesh_groups(path), copies, -1, false); };
+    // THE DOORS AS SOLID THINGS (2026-12-22, engine/car_door.h): taken out below the window's edge, with the window's pane;
+    // their edges, their lining and the opening's faces closed. VIBE_NO_SOLID_DOORS=1: cut out by the box alone, as before.
+    std::vector<game::MeshGroup> door_groups[2];
+    const bool solid_doors = has_doors && !std::getenv("VIBE_NO_SOLID_DOORS");
+    if (solid_doors) {
+        const std::string key = base + "|" + json;
+        const auto known = g_mesh_file_cache_on ? g_door_cache.find(key) : g_door_cache.end();
+        car_door::Report d;
+        if (known != g_door_cache.end()) { d = known->second.report; body_groups = known->second.body; for (int sd = 0; sd < 2; ++sd) door_groups[sd] = known->second.door[sd]; }
+        else {
+            d = car_door::take(body_groups, shape, [&](const std::string& n) { return jmat(n)->tex == -3; }, door_groups);
+            if (g_mesh_file_cache_on) g_door_cache[key] = { d, body_groups, { door_groups[0], door_groups[1] } };
+        }
+        for (int sd = 0; sd < 2; ++sd) J.door_top[sd] = d.top[sd];
+        log::infof("[jeep] %s: doors, waist %.2f m, %.0f mm thick, %d + %d triangles for the edges, %d + %d for the lining", dir.c_str(),
+                   double(d.waist[0]), double(d.thick[0]) * 1000.0, d.edge[0], d.edge[1], d.lining[0], d.lining[1]);
+    } JTM();
     // THE WINDOWS (2026-11-28): the glass taken out of the body, the doors and the tailgate - one part a window
     // (car_damage::window_of: the windscreen, the rear window, a door's, a rear side window), so that each breaks
     // by itself and a door's can be wound down. Drawn after the caps (jeep_place). VIBE_NO_CAR_GLASS=1: as before.
+    const auto body_piece = [&](const glm::vec3& c) -> int {      // (what is left of the body holds no door: a pillar in the door's box is the car's)
+        const int p = piece_of(c);
+        return solid_doors && (p == car_damage::kDoorL || p == car_damage::kDoorR) ? int(car_damage::kFixed) : p;
+    };
     std::vector<game::MeshGroup> win_groups(car_damage::kWindows);
     int win_host[car_damage::kWindows] = {};
     if (!std::getenv("VIBE_NO_CAR_GLASS"))
-        for (auto& g : body_groups) {
+        for (auto* from : { &body_groups, &door_groups[0], &door_groups[1] })
+        for (auto& g : *from) {
             if (jmat(g.name)->tex != -3) continue;
             game::LevelMesh& lm = g.mesh;
             std::vector<uint32_t> keep;
             for (size_t t = 0; t + 2 < lm.idx.size(); t += 3) {
                 const glm::vec3 a = lm.verts[lm.idx[t]].p, b = lm.verts[lm.idx[t + 1]].p, e = lm.verts[lm.idx[t + 2]].p;
                 const glm::vec3 c = (a + b + e) / 3.0f;
-                const int pc = piece_of(c);
+                const int pc = from == &body_groups ? body_piece(c) : from == &door_groups[0] ? int(car_damage::kDoorL) : int(car_damage::kDoorR);
                 const int w = car_damage::window_of(c, glm::cross(b - a, e - a), pc);
                 if (w < 0) { keep.insert(keep.end(), { lm.idx[t], lm.idx[t + 1], lm.idx[t + 2] }); continue; }
                 game::MeshGroup& wg = win_groups[size_t(w)];
@@ -1798,7 +1782,9 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         }
     // Classify each triangle once. Preserve the previous piece, material
     // and first-use vertex ordering, including vertices shared across cuts.
-    auto pieces = game::partition_mesh_groups<car_damage::kPieces>(std::move(body_groups),piece_of);
+    auto pieces = game::partition_mesh_groups<car_damage::kPieces>(std::move(body_groups),body_piece);
+    for (int sd = 0; sd < 2; ++sd)
+        for (auto& g : door_groups[sd]) if (!g.mesh.idx.empty()) pieces[size_t(car_damage::kDoorL + sd)].push_back(std::move(g));
     // Keep the entire plate on one panel even when a seam runs across it.
     const auto plates = car_plate::mounts(dir);
     for (auto mount : {plates.front, plates.rear}) {
@@ -1897,6 +1883,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         const int p=std::max(0,slot);
         if ((splitter || open_wing || gt_wing) && p==car_damage::kGrille) continue;
         if (p == car_damage::kMirrorL || p == car_damage::kMirrorR) continue;
+        if (solid_doors && (p == car_damage::kDoorL || p == car_damage::kDoorR)) continue;      // (the opening has its own faces: car_door.h)
         if (p && !(p <= car_damage::kDoorR ? J.n_door[p - 1] : J.n_piece[p])) continue;
         car_inner::In in;
         in.piece = p; in.lo = J.piece_lo[p]; in.hi = J.piece_hi[p];
@@ -3439,6 +3426,9 @@ void VulkanEngine::jeep_place(JeepState& J, const PhysicsWorld::VehicleState& pr
         // A buckled door aperture limits hinge travel. Keep the exit
         // controls available even when the opening animation is obstructed.
         if (cdmg_) if (auto* damage=cdmg_->car(J,false); damage && (damage->st.jammed&(1u<<sd))) k*=.07f;
+        // VIBE_TEST_DOORS=<0..1>: every car's front doors held that far open - for pictures of their edges and the opening
+        static const float held = std::getenv("VIBE_TEST_DOORS") ? std::clamp(float(std::atof(std::getenv("VIBE_TEST_DOORS"))), 0.0f, 1.0f) : -1.0f;
+        if (held >= 0.0f) k = held;
         const float ang = (sd == 0 ? -1.0f : 1.0f) * J.door_open_rad * k;              // (64 degrees or so by kind, outward)
         auto door_m = [&](const glm::mat4& body) {
             return body * glm::translate(glm::mat4(1.0f), J.door_hinge[sd]) * glm::rotate(glm::mat4(1.0f), ang, glm::vec3(0.0f, 1.0f, 0.0f)) *
@@ -6216,7 +6206,7 @@ void VulkanEngine::npc_car_add(const JeepState& T) {
         c->head[0] = T.head[0]; c->head[1] = T.head[1]; c->tail[0] = T.tail[0]; c->tail[1] = T.tail[1];
         c->kind = T.kind; c->wheel_hub = T.wheel_hub; c->painted = T.painted; c->local = T.local; c->spots = T.spots; c->lamp_has_brake = T.lamp_has_brake;
         c->hip = T.hip; c->legs = T.legs; c->rim_r = T.rim_r;
-        c->door_open_rad = T.door_open_rad; c->entry_variant = T.entry_variant; c->entry_handle_up = T.entry_handle_up; c->entry_t_in = T.entry_t_in; c->lean_rad = T.lean_rad; c->lean_out = T.lean_out;
+        c->door_open_rad = T.door_open_rad; c->door_top[0] = T.door_top[0]; c->door_top[1] = T.door_top[1]; c->entry_variant = T.entry_variant; c->entry_handle_up = T.entry_handle_up; c->entry_t_in = T.entry_t_in; c->lean_rad = T.lean_rad; c->lean_out = T.lean_out;
         c->pedal = T.pedal; c->foot_rest = T.foot_rest; c->floor_y = T.floor_y; c->back_deg = T.back_deg; c->has_feet = T.has_feet;
         c->n_body = T.n_body; c->n_wheel = T.n_wheel; c->n_steer = T.n_steer;
         for (int sd = 0; sd < 2; ++sd) { c->n_door[sd] = T.n_door[sd]; c->door_hinge[sd] = T.door_hinge[sd]; }

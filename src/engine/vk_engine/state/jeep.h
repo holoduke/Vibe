@@ -176,6 +176,7 @@ struct VulkanEngine::JeepState {
     float     door_hold = 0.0f;                // the player got in or out: the driver's door stands open this long yet
     float     door_drive[2] = { -1.0f, -1.0f };     // the door as somebody's hand moves it (getting in or out: car_entry.cpp), < 0: by itself
     float     door_open_rad = 1.12f;     // how far a door opens (npc/car_handling.h kCarEntry)
+    float     door_top[2] = { 0.0f, 0.0f };    // the top of each door with its window's frame (car_door.h Report::top)
     int       entry_variant = 2;         // how the body gets in (car_entry::Variant)
     float     entry_handle_up = 0.58f, entry_t_in = 1.30f;
     float     lean_rad = 0.70f, lean_out = 0.25f;      // a passenger leaning out to shoot (kCarEntry)
