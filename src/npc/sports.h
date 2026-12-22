@@ -8,18 +8,26 @@
 namespace vibe::npc::sports {
 // Five bits on the wire. The idle action's otherwise unused time carries a
 // 12-second loop at 20 Hz. Both players and the ball sample the same phase.
+constexpr uint8_t angling=16, spinning=17;
+constexpr bool fishing(int style) { return style==angling || style==spinning; }
 constexpr uint8_t treadmill=22, curl=23, squat=24, court=25;
 constexpr uint8_t resting=28, court_rest=29;
 constexpr std::string_view stations[]{"treadmill","curl","squat","tennis1","tennis2","tennis3"};
 inline uint8_t station(std::string_view name) {
+    if (name=="float_fishing") return angling;
+    if (name=="spinning") return spinning;
     for (int i=0;i<6;++i) if (name==stations[i]) return uint8_t(treadmill+i);
     return 0;
 }
-constexpr bool active(int style) { return style>=treadmill && style<court+3; }
+constexpr bool active(int style) { return fishing(style) || (style>=treadmill && style<court+3); }
 constexpr bool tennis(int style) { return style>=court && style<court+3; }
 constexpr bool court_kit(int style) { return tennis(style) || style==court_rest; }
-constexpr bool in_kit(int style) { return active(style) || style==resting || style==court_rest; }
+constexpr bool in_kit(int style) { return (active(style) && !fishing(style)) || style==resting || style==court_rest; }
 constexpr float loop=12.f, shot=1.5f, depth=12.25f, reach=.95f, forward=.43f;
+// Keep the existing 240-tick record. Anglers follow distinct 36 and 30 s cycles.
+constexpr float clock_rate(int style) {
+    return style==angling ? loop/36.f : style==spinning ? loop/30.f : 1.f;
+}
 inline float phase(float t) { return t-loop*std::floor(t/loop); }
 inline float blend(float a,float b,float u) {
     return phase(a+std::remainder(b-a,loop)*u);

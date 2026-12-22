@@ -1,5 +1,6 @@
 #pragma once
 #include "npc/sports.h"
+#include "npc/fishing.h"
 #include "npc/football.h"
 #include "anim/skeleton_def.h"
 #include <glm/gtc/quaternion.hpp>
@@ -45,8 +46,58 @@ struct Gear {
     int style=0;
     mat4 hand[2]{mat4(1),mat4(1)};
     vec3 ball{};
+    float fishing_time=0;
 };
 constexpr float sweet=.485f;
+
+inline vec3 reel_knob(float t) {
+    auto ramp=[t](float a,float b){return sp::smooth((t-a)/(b-a));};
+    float spool=ramp(12.8f,15.9f)*3.f+ramp(19.2f,22.58f)*3.f+ramp(22.58f,26.38f)*6.f;
+    float angle=tau*spool;
+    return {-.161f,-.04f+.064f*std::cos(angle),-.103f+.064f*std::sin(angle)};
+}
+
+// The rod rotates around the right palm. The left palm follows the
+// handle of the reel, releasing it to guide the line during the cast.
+inline Motion fishing_motion(int style,float t) {
+    auto ramp=[t](float a,float b){return sp::smooth((t-a)/(b-a));};
+    const bool spin=style==sp::spinning;
+    const float breath=std::sin(t*tau/5.f);
+    float check=pulse(t,.05f,.83f,2.1f);
+    float draw=pulse(t,1.9f,3.28f,3.80f);
+    float cast=pulse(t,3.28f,3.86f,5.55f);
+    float twitch=pulse(t,9.7f,9.98f,10.48f)+pulse(t,10.66f,10.9f,11.44f)+pulse(t,12.12f,12.33f,12.76f);
+    float bite=pulse(t,15.9f,18.16f,18.6f);
+    float strike=pulse(t,18.2f,18.59f,19.74f);
+    float fight=ramp(18.47f,19.74f)*(1-ramp(24.8f,26.8f));
+    float pull=fight*(.5f+.5f*std::cos(t*4.25f));
+    float lift=pulse(t,25.9f,27.56f,29.89f);
+    float release=pulse(t,27.51f,28.28f,29.6f);
+    float scan=pulse(t,6.1f,7.44f,9.52f)*(spin?-1.f:1.f);
+
+    float pitch=.32f+.034f*breath+.20f*check+(spin?1.33f:1.75f)*draw-.32f*cast+
+                .245f*twitch-.185f*bite+.90f*strike+.22f*fight+.39f*pull+.68f*lift;
+    float yaw=.05f+(spin?.67f:.16f)*draw-.16f*check+.23f*std::sin(t*1.98f)*fight-.18f*lift;
+    Motion m;
+    m.pelvis={.043f*(draw-cast+pull),-.037f-.068f*bite-.082f*fight-.047f*release,
+              .07f*draw-.074f*cast+.065f*pull};
+    m.spine={-.095f+.15f*draw-.22f*cast-.21f*bite+.17f*strike+.151f*pull-.25f*release+.018f*breath,
+             -.53f*draw+.30f*cast-.135f*pull+.076f*twitch,.053f*draw-.08f*lift};
+    m.gaze={-.145f-.48f*check-.08f*bite-.32f*release+.10f*strike+.024f*breath,
+            .40f*scan-.21f*draw-.17f*fight*std::sin(t*1.98f),-.08f*check};
+    m.foot[0]={-.169f,-.132f,0,0,.15f};
+    m.foot[1]={.185f,.115f,0,0,-.34f};
+    m.grip[1]={.125f+.16f*draw-.07f*cast+.064f*std::sin(t*1.98f)*fight,
+               1.145f+.015f*breath+.43f*draw+.17f*strike+.09f*twitch-.15f*bite-.072f*fight+.15f*pull+.27f*lift,
+               -.411f+.31f*draw-.148f*cast+.124f*check+.094f*pull-.092f*release};
+    m.racket=turn(pitch-1.57079633f,-yaw,0);
+    vec3 reel=reel_knob(t);
+    m.grip[0]=glm::mix(m.grip[1]+m.racket*reel,vec3(-.21f,1.17f,-.36f),draw);
+    m.grip[0]+=vec3(-.115f,.112f,-.09f)*check+vec3(-.128f,.152f,-.21f)*release;
+    m.curl[0]=.80f-.54f*std::max({draw,check,release});
+    m.curl[1]=.96f;
+    return m;
+}
 
 // Heel strike, support moving with the belt, toe-off, fold underneath,
 // then lead with the knee. The shoe travels backwards at contact.
@@ -441,9 +492,12 @@ inline bool solve(Body b,vec3 scale,int style,float clock,float end,unsigned id,
     if ((!sp::active(style) && !football) || !rig.complete() || b.rest.size()<size_t(b.sk.size()) ||
         b.p.size()<size_t(b.sk.size()) || b.r.size()<size_t(b.sk.size())) return false;
     bool court=sp::tennis(style);
-    Motion m=football?football_motion(clock,speed,keeper,ball):court?rally(style,clock,end):gym(style,clock,id);
+    const bool fishing=sp::fishing(style);
+    const float t=fishing ? npc::fishing::time(style,clock) : 0.f;
+    Motion m=fishing?fishing_motion(style,t):football?football_motion(clock,speed,keeper,ball):
+             court?rally(style,clock,end):gym(style,clock,id);
     if (football && blend) blend->apply(m,clock,dt);
-    out={}; out.style=style;
+    out={}; out.style=style; out.fishing_time=t;
     const int hips=rig[Role::Hips];
     const int leg[]{rig[Role::LeftUpLeg],rig[Role::RightUpLeg]};
     const int knee[]{rig[Role::LeftLeg],rig[Role::RightLeg]};
@@ -513,11 +567,12 @@ inline bool solve(Body b,vec3 scale,int style,float clock,float end,unsigned id,
         // Sweep the elbow plane with the arm. A fixed world-space pole
         // flips when the wrist comes past the shoulder in the backswing.
         if (court) pole=vec3(s*.54f,fingers.z,-fingers.y);
+        if (fishing) pole={s*.72f,-1.f,.26f};
         vec3 wrist=target-palm*fingers;
         b.limb(a,e,w,wrist,pole);
         vec3 grip=(b.p[w]+palm*fingers)*scale;
         mat3 basis;
-        if (court && j) basis=m.racket;
+        if ((court || fishing) && j) basis=m.racket;
         else if (style==sp::curl) basis=frame({s,0,0},fingers);
         else if (style==sp::squat) basis=frame({-s,0,0},fingers);
         else {

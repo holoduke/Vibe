@@ -1,5 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
-#include "engine/vk_engine/people/sports_pose.h"
+#include "engine/vk_engine/people/fishing_rig.h"
 #include "engine/hold_probe.h"
 #include "engine/mh_people.h"
 #include "anim/skeleton_def.h"
@@ -69,6 +69,52 @@ TEST_CASE("West Court rigs keep shoes on the floor and meet the ball with the st
         CHECK(min_floor>-.002f);
         CHECK(max_error<.0005f);
         CHECK(max_step<.13f);
+    }
+}
+
+TEST_CASE("Both fishing techniques keep soles planted, the rod in hand and the line continuous", "[sports][anim][fishing]") {
+    namespace an=vibe::anim;
+    namespace sp=vibe::npc::sports;
+    namespace pose=vibe::sports_pose;
+    an::SkeletonDef sk;
+    REQUIRE(an::load_qchar_skeleton(VIBE_SOURCE_DIR "/assets/character/soldier_fp.qchar",sk));
+    an::scale_skeleton(sk,an::eye_height_scale(sk,1.66f));
+    auto rig=an::make_rig(sk);
+    std::vector<glm::vec3> p(sk.size());
+    std::vector<glm::mat3> r(sk.size());
+    pose::Body body{sk,rig,sk.rest_pos,p,r};
+    for (auto style:{sp::angling,sp::spinning}) for (float height:{.93f,1.f,1.06f}) {
+        CAPTURE(style,height);
+        pose::Gear gear,first;
+        float biggest=0,slip=0,line_step=0;
+        glm::vec3 bobber{};
+        auto prev=p;
+        bool caught=false;
+        for (int frame=0;frame<=1800;++frame) {
+            REQUIRE(pose::solve(body,{1,height,1},style,12.f*frame/1800,1,7,gear));
+            if (!frame) first=gear;
+            pose::FishingRig tackle(gear);
+            caught|=tackle.caught;
+            REQUIRE(glm::distance(tackle.shaft[0],glm::vec3(gear.hand[1][3]))<.101f);
+            REQUIRE(std::isfinite(tackle.bobber[3].x+tackle.bobber[3].y+tackle.bobber[3].z));
+            if (frame) {
+                for (int j=0;j<sk.size();++j) biggest=std::max(biggest,glm::distance(p[j],prev[j]));
+                line_step=std::max(line_step,glm::distance(bobber,glm::vec3(tackle.bobber[3])));
+            }
+            for (auto role:{an::Role::LeftFoot,an::Role::RightFoot,an::Role::LeftToe,an::Role::RightToe})
+                REQUIRE(p[rig[role]].y>=sk.rest_pos[rig[role]].y-.002f);
+            const float t=gear.fishing_time;
+            if (t>5 && t<15) REQUIRE(std::abs(tackle.bobber[3].y+1.2f)<.05f);
+            if (t>12.8f && t<26.f)
+                slip=std::max(slip,glm::distance(tackle.knob,glm::vec3(gear.hand[0][3])));
+            prev=p;
+            bobber=tackle.bobber[3];
+        }
+        CHECK(caught);
+        CHECK(biggest<.16f);
+        CHECK(line_step<.55f);
+        CHECK(slip<.09f);
+        CHECK(glm::distance(glm::vec3(first.hand[1][3]),glm::vec3(gear.hand[1][3]))<.001f);
     }
 }
 

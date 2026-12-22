@@ -78,6 +78,20 @@ TEST_CASE("A distant car pulling away from a jam eases back into the moving queu
     CHECK(s.spd>10.f);
 }
 
+TEST_CASE("A medium update after a distant queue limits catch-up speed", "[car_show][fuelstop]") {
+    cs::State s;
+    cs::begin(s,{},1.5707963f,14.f);
+    s.at={-1.4f,0,0};
+    s.spd=14.f;
+    cs::advance(s,true);
+    REQUIRE(cs::anchor(s,{2.2f,0,0},1.5707963f,22.f,cs::kStep));
+    const auto was=s.at;
+    cs::advance(s,false);
+    const float shown=(s.at.x-was.x)/cs::kStep;
+    CHECK(shown>14.f);
+    CHECK(shown<=15.21f);
+}
+
 TEST_CASE("car show: a steady car is shown where it is at every level - every step, every second, once a second", "[npc][car_show]") {
     for (float R : { 0.0f, 150.0f }) for (int ev : { 1, 2, 10, 13 }) {
         const Run r = drive(Way{ R }, [](float) { return 25.0f; }, [&](int) { return ev; }, 600);

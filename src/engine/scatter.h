@@ -56,7 +56,8 @@ struct ScatterSet {
     // clover, plantain, dandelion, nettle, foxglove, thistle, mushrooms,
     // grass tuft (a clump of long blades; uv.x = 8 +- 0.4 across the blade)
     static constexpr int kForestFloor = 49, kFloorKinds = 7;  // log, stump, bough, leaf drift, fungi, sorrel, wintergreen
-    static constexpr int kPlantSpecies = kForestFloor + kFloorKinds;   // (45..48: THE WILD FLORA's own - sea thrift, gorse, cushion, bramble: scatter_flora_meshes.inl, GPU-placed with species 0..14 by engine/flora_community.h) 16 = water lilies, 17 = turf (short grass, placed on the GPU only) 18 = flowering meadow (in fields, placed on the GPU only), 19..26 = small debris (placed on the GPU only: scatter_debris_meshes.inl),
+    static constexpr int kRoadScraps = kForestFloor + kFloorKinds, kScrapKinds = 2;  // folded paper, shed tyre tread
+    static constexpr int kPlantSpecies = kRoadScraps + kScrapKinds;   // (45..48: THE WILD FLORA's own - sea thrift, gorse, cushion, bramble: scatter_flora_meshes.inl, GPU-placed with species 0..14 by engine/flora_community.h) 16 = water lilies, 17 = turf (short grass, placed on the GPU only) 18 = flowering meadow (in fields, placed on the GPU only), 19..26 = small debris (placed on the GPU only: scatter_debris_meshes.inl),
                                                // 27..29 = the sea's strand line (wrack, shells, driftwood: debris kinds 8..10), 30..34 = sea life (sea grass, kelp, a fish shoal, a gull, a floating kelp raft: scatter_sea_meshes.inl) - all GPU-placed (tuft_place.comp);
                                                // 35 = plume grass, 36 = heather (the heath by the dirt tracks: shaders/heath_region.glsl, engine/heath.h; GPU-placed)
                                                // 37..44 = THE STONE CARPET's eight stones (engine/stone_carpet.h; GPU-placed: tuft_place.comp carpet_place)

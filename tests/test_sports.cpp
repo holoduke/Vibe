@@ -13,6 +13,58 @@
 namespace {
 namespace sp=vibe::npc::sports;
 namespace npc=vibe::npc;
+TEST_CASE("Bruna anglers stream onto separate pier spots and keep their rhythm on a client", "[sports][fishing]") {
+    const glm::vec3 origin(-2507,300.2f,5048);
+    npc::World w;
+    REQUIRE(w.load_site_text("node a 0 0 0\nnode b 10 0 0\nlink a b\n",glm::vec3(0)));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/bruna_anglers/bruna_anglers.nav",origin));
+    w.set_ground([](float,float){return 300.2f;},[](float,float){return true;});
+    w.populate(10,0);
+    w.set_eyes({origin});
+    for (int i=0;i<30;++i) w.update(.1f);
+    std::vector<npc::View> views;
+    w.views(views);
+    int seen=0,id=-1;
+    for (auto v:views) {
+        if (v.hidden || v.kind!=npc::Kind::Person || !sp::fishing(v.style)) continue;
+        ++seen;
+        REQUIRE_FALSE(sp::in_kit(v.style));
+        CHECK(v.pose==npc::Pose::Stand);
+        CHECK(v.item==0);
+        const float side=v.style==sp::angling?-1.f:1.f;
+        REQUIRE(glm::distance(v.pos,origin+glm::vec3(side*1.65f,0,-19.34f))<.035f);
+        CHECK(side*v.yaw>0);
+        if (side<0) id=v.id;
+        using namespace vibe::server;
+        v.act_t=11.95f;
+        Ent e;
+        pack_view(v,e);
+        Shown s; s.cls=Cls::View; s.id=e.id; s.has_dyn=true; s.pos=e.pos; s.yaw=e.yaw;
+        s.slow_n=e.slow_n; std::memcpy(s.slow,e.slow,kSlowMax);
+        s.slow_tick=e.slow_tick; s.slow_age=.6f;
+        npc::View result;
+        REQUIRE(unpack_view(s,result));
+        CHECK(result.style==v.style);
+        CHECK(std::abs(result.act_t-(.6f*sp::clock_rate(v.style)-.05f))<.001f);
+        CHECK(glm::distance(result.pos,v.pos)<.01f);
+    }
+    REQUIRE(seen==2);
+    REQUIRE(id>=0);
+    REQUIRE(w.hold(id,true,origin));
+    for (int i=0;i<20;++i) w.update(.1f);
+    w.views(views);
+    CHECK_FALSE(sp::fishing(views[id].style));
+    CHECK_FALSE(sp::in_kit(views[id].style));
+    REQUIRE(w.hold(id,false));
+    for (int i=0;i<60;++i) w.update(.1f);
+    w.views(views);
+    CHECK(views[id].style==sp::angling);
+    w.set_eyes({glm::vec3(0)});
+    for (int i=0;i<100;++i) w.update(.1f);
+    w.views(views);
+    CHECK(views[id].hidden);
+}
+
 TEST_CASE("Tennis playback stays on the server rally over the loop boundary", "[sports][server]") {
     using namespace vibe::server;
     npc::View player;
@@ -488,6 +540,8 @@ TEST_CASE("West Court and roadside dining rooms still fill with island traffic a
     size_t site=0;
     for (std::string id:{"poppy_cafe","pine_ember","tide_club"})
         REQUIRE(w.add_site(root+"places/"+id+"/"+id+".nav",cafes[site++]));
+    const glm::vec3 pier(-2507,300.2f,5048);
+    REQUIRE(w.add_site(root+"places/bruna_anglers/bruna_anglers.nav",pier));
     npc::Road road;
     road.length=12000.f;
     road.at=[](float s,glm::vec3& p,glm::vec2& d) {
@@ -522,6 +576,12 @@ TEST_CASE("West Court and roadside dining rooms still fill with island traffic a
         if (!v.hidden && v.kind==npc::Kind::Person && npc::football::playing(v.style)) ++football;
     CHECK(football==32);
     CHECK(w.agent_count()<npc::kMaxAgents);
+    w.set_eyes({pier});
+    for (int i=0;i<20;++i) w.update(.1f);
+    int anglers=0;
+    for (const auto& v:w.state())
+        if (!v.hidden && v.kind==npc::Kind::Person && sp::fishing(v.style)) ++anglers;
+    REQUIRE(anglers==2);
     for (auto cafe:cafes) {
         CAPTURE(cafe.x);
         w.set_eyes({cafe});

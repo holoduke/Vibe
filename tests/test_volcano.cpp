@@ -7,12 +7,15 @@
 #include "engine/bruna_flows.h"
 #include "engine/physics_world.h"
 #include "engine/world_places.h"
+#include "engine/place_package.h"
+#include "engine/place_plots.h"
 #include <sstream>
 #include "engine/bruna_trees.h"
 #include "engine/bruna_parking.h"
 #include "engine/bruna_activity.h"
 #include "engine/bruna_sound.h"
 #include "engine/bruna_rocks.h"
+#include "engine/bruna_stones.h"
 #include "engine/bruna_columns.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
@@ -23,6 +26,52 @@
 #include <cstdio>
 
 using namespace vibe;
+
+TEST_CASE("Lake Bruna picnic clearings have dry decks, bank access and a wooded backdrop", "[volcano][bruna_lake][places]") {
+    const auto& world=places::home();
+    const auto* anchor=world.find("bruna_picnic");
+    const auto* pkg=place_package::open("bruna_picnic");
+    REQUIRE(anchor);
+    REQUIRE(pkg);
+    REQUIRE(pkg->plots.size()==6);
+    const float water=20.9f+volcano::lake::brunaLakeRise;
+    auto surface=[](glm::vec3 p) {
+        const float h=world_drawn_ground_height(p.x,p.z,20.9f,9);
+        return h+raymarch_ground_relief(p.x,p.z,h,20.9f);
+    };
+    for (const auto& plot:pkg->plots) {
+        const auto centre=anchor->at+plot.at;
+        CAPTURE(centre.x,centre.y,centre.z);
+        auto point=[&](float x,float z) { return centre+plots::turned({x,0,z},plot.turns); };
+        for (int i=-8;i<=8;++i) for (int j=-6;j<=6;++j) {
+            const auto p=point(.4f*i,2.6f*j/6.f);
+            const float y=surface(p);
+            CAPTURE(p.x,p.z,y);
+            REQUIRE(y>water);
+            REQUIRE(y<centre.y);
+            REQUIRE(y>centre.y-2.15f);
+            REQUIRE(world.blocked(world.layer("trees"),p.x,p.z));
+            REQUIRE(world.blocked(world.layer("rocks"),p.x,p.z));
+        }
+        // Five 165 mm risers on the side away from the water.
+        // Keep the first two timber treads clear across the sloping Birch banks.
+        if (pkg->designs[plot.design].name=="open") {
+            for (int step=1;step<=2;++step) for (int i=-4;i<=4;++i) {
+                const auto tread=point(i*.25f,2.6f+.33f*step);
+                CHECK(surface(tread)<centre.y-.165f*step);
+            }
+        }
+        const auto foot=point(0,4.25f);
+        CHECK(surface(foot)>=centre.y-.825f);
+        float canopy=0;
+        for (int x=-12;x<=12;x+=3) for (int z=9;z<=21;z+=3) {
+            const auto p=point(float(x),float(z));
+            const auto s=volcano::sample(p.x,p.z);
+            canopy+=volcano::woodland::cover(p.x,p.z,s.height-20.9f,.95f,s)*world.woods(p.x,p.z);
+        }
+        CHECK(canopy/45.f>.3f);
+    }
+}
 
 TEST_CASE("Lake Bruna holds an elongated freshwater basin with a dry rim and landing", "[volcano][bruna_lake]") {
     using namespace volcano;
@@ -699,6 +748,69 @@ TEST_CASE("Bruna: broken lava flows add blocks and smaller fragments on all thre
     CHECK(boulders>100);
 }
 
+TEST_CASE("Bruna: loose stone covers every flank above the island snow line and leaves the pass and lava bare", "[volcano][litter]") {
+    using namespace volcano;
+    using namespace volcano::litter;
+    double total[3]{}, levee=0, core=0;
+    int count[3]{}, n_levee=0, n_core=0, wrong=0;
+    for (float pz=340;pz<6960;pz+=23.f) for (float px=-7100;px<-360;px+=23.f) {
+        const auto s=sample(px,pz);
+        if (s.weight<.99f || s.height<160) continue;
+        const glm::vec3 n=glm::normalize(glm::vec3(sample(px-1,pz).height-sample(px+1,pz).height,2.f,
+                                                   sample(px,pz-1).height-sample(px,pz+1).height));
+        const auto g=ground(px,pz,n.y,.5f);
+        const float w=brunaLitter(g);
+        if (brunaLitterShare(g)<.99f || !(w>=0 && w<=1)) ++wrong;
+        if ((s.road<half_width || g.lava<=0) && (w>0 || brunaPioneer(g)>0)) ++wrong;
+        if (s.road<20 || n.y<.62f || g.lava<40) continue;
+        const int band=s.height<400 ? 0 : s.height<700 ? 1 : 2;
+        total[band]+=w; ++count[band];
+        if (g.geology>.18f && g.geology<.4f) { levee+=w; ++n_levee; }
+        if (std::abs(g.geology)<.02f) { core+=w; ++n_core; }
+    }
+    CHECK(wrong==0);
+    for (int k=0;k<3;++k) {
+        CAPTURE(k,count[k],total[k]);
+        REQUIRE(count[k]>200);
+        CHECK(total[k]/count[k]>.15);      // no band is empty
+        CHECK(total[k]/count[k]<.65);      // nor paved with them
+    }
+    REQUIRE(n_levee>50);
+    REQUIRE(n_core>50);
+    CHECK(levee/n_levee>1.2*core/n_core);  // the flow margins stand out
+}
+
+TEST_CASE("Bruna: snow, woods and cliffs thin the stones and high plants seek shelter", "[volcano][litter]") {
+    using namespace volcano::litter;
+    const BrunaGround open{500,.9f,1,32,-.4f,900,0,0,.6f,1e3f};
+    const auto with=[&](auto change) { auto g=open; change(g); return g; };
+    const float w=brunaLitter(open);
+    CHECK(w>.3f);
+    CHECK(brunaLitter(with([](auto& g){g.drift=1;}))<.1f*w);
+    CHECK(brunaLitter(with([](auto& g){g.woods=1;}))<.4f*w);
+    CHECK(brunaLitter(with([](auto& g){g.up=.4f;}))==0.f);
+    CHECK(brunaLitterShare(with([](auto& g){g.height=90;}))==0.f);
+    CHECK(brunaLitterShare(with([](auto& g){g.land=0;}))==0.f);
+    const float p=brunaPioneer(open);
+    CHECK(p>.15f);
+    CHECK(brunaPioneer(with([](auto& g){g.geology=0;}))<.5f*p);
+    CHECK(brunaPioneer(with([](auto& g){g.geology=.9f;}))<.5f*p);
+    CHECK(brunaPioneer(with([](auto& g){g.height=900;}))==0.f);
+    CHECK(brunaPioneer(with([](auto& g){g.drift=1;}))==0.f);
+    CHECK(brunaPioneer(with([](auto& g){g.lava=20;}))==0.f);
+    // Land plants stop at the lake. Its beach is mostly pumice.
+    CHECK(brunaPioneer(with([](auto& g){g.lake=-1;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.lake=-1;}))==0.f);
+    CHECK(brunaLitter(with([](auto& g){g.lake=.6f;}))<.5f*w);
+    CHECK(brunaLitter(with([](auto& g){g.lake=-3;}))==w);
+    // Boulders shelter plants on bare ash too, but not on the road, under a
+    // drift or on the last slopes below the rim.
+    CHECK(brunaLee(with([](auto& g){g.geology=0;}))>.5f);
+    CHECK(brunaLee(with([](auto& g){g.road=6;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.drift=1;}))==0.f);
+    CHECK(brunaLee(with([](auto& g){g.height=940;}))==0.f);
+}
+
 TEST_CASE("Bruna: exposed basalt follows the eroded channels", "[volcano]") {
     using namespace volcano;
     const auto& pixels=textures();
@@ -899,6 +1011,43 @@ TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the
         REQUIRE(std::abs(s.height-deck)<.025f);
         REQUIRE(s.weight==1.f);
         if (std::abs(v)<=17 && u<=9) REQUIRE(s.road<volcano::half_width);
+    }
+}
+
+TEST_CASE("Bruna Fishing Club has a continuous walk from the beach to deep water", "[places][bruna_lake]") {
+    const auto at=places::home().origin("bruna_anglers");
+    const auto src=res::read("asset:places/bruna_anglers/club.col");
+    REQUIRE(src.ok);
+    constexpr float water=20.9f+volcano::lake::brunaLakeRise;
+    REQUIRE(at.y>water+.8f);
+    CHECK(volcano::sample(at.x,at.z-19.f).height<water-3.f);
+    struct Box { glm::vec3 lo,hi; };
+    std::vector<Box> boxes;
+    std::istringstream lines{std::string(src.text())};
+    for (std::string row; std::getline(lines,row);) {
+        std::istringstream in(row);
+        std::string kind;
+        in>>kind;
+        if (kind!="box") continue;
+        Box b{};
+        REQUIRE(bool(in>>b.lo.x>>b.lo.y>>b.lo.z>>b.hi.x>>b.hi.y>>b.hi.z));
+        boxes.push_back(b);
+    }
+    for (float x : {-.55f,0.f,.55f}) {
+        float previous=volcano::sample(at.x+x,at.z+7.6f).height;
+        REQUIRE(previous>water);
+        for (int i=75;i>=-195;--i) {
+            const float z=float(i)*.1f;
+            float floor=volcano::sample(at.x+x,at.z+z).height;
+            for (const auto& b:boxes) {
+                if (b.lo.x>x || b.hi.x<x || b.lo.z>z || b.hi.z<z || b.lo.y>2.1f) continue;
+                floor=std::max(floor,at.y+b.hi.y);
+            }
+            INFO("x=" << x << " z=" << z << " floor=" << floor);
+            REQUIRE(std::abs(floor-previous)<.34f);
+            if (z<5.5f) REQUIRE(std::abs(floor-at.y)<.01f);
+            previous=floor;
+        }
     }
 }
 

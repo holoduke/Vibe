@@ -508,6 +508,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_BOOT_PREFETCH` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_NO_BREAK` | `engine/vk_engine/places/roadside_break.cpp` | VIBE_NO_BREAK=1: nothing breaks (as before) | What breaks beside the road: signs, lamps, posts, the track's boards and bales (2026-12-04) |
 | `VIBE_NO_BRIDGES` | `engine/highway.cpp` |  | Round of 2026-11-25, late: actions from text, the lane's end, the bridge-end strip, cliffs |
+| `VIBE_NO_BRUNA_LITTER` | (not committed yet) `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_NO_BRUNA_LITTER=1: Mount Bruna without its loose stones and high plants, to compare |  |
 | `VIBE_NO_BUS_BAY` | `engine/highway.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_CALM_MARGIN` | `engine/vk_engine/water/water_wet.cpp` | terrain_rm_main_water.glsl: flow and ripples calm toward the bank | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
 | `VIBE_NO_CALM_TALK` | `engine/talk_calm.h` | VIBE_NO_CALM_TALK=1: talk as before 2026-12-08 (the old gestures, turns, talkers' clips - to compare) | Calm talk (2026-12-08, agent "calm") |

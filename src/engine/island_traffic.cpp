@@ -36,6 +36,7 @@ std::vector<place_marks::Mark> place_marks_read(const char* uri, glm::vec3 base)
 static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_shore) {
     npc::CommuteSetup S;
     S.residential_tower=true;
+    int shore_home=-1;
     auto add = [&](const char* name, std::vector<glm::vec3> pts, float v, bool minor, bool attach, int rank = 0) {
         npc::CommuteLane L; L.name = name; L.pts = std::move(pts); L.v_max = v; L.minor = minor; L.attach = attach; L.rank = rank;
         S.lanes.push_back(std::move(L)); return int(S.lanes.size()) - 1;
@@ -310,6 +311,7 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
                         auto sdmin = [&](const std::vector<glm::vec3>& L) { float d = 1e9f; for (const glm::vec3& p : L) d = std::min(d, glm::distance(xz2(p), sq)); return d; };
                         const bool s_near = sdmin(sb) < sdmin(nb);
                         mouth("shore", s_near ? sb : nb, s_near ? nb : sb, s_in, s_out, xz2(SR.front()), false, true);      // (cornered turns: they stay on the mouth's paving)
+                        shore_home=int(S.homes.size());
                         S.homes.push_back({ "shoreside", l_out, l_in, 0.3f });
                     }
                 }
@@ -424,13 +426,14 @@ static npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_sh
             log::infof("[commute] the shopping centre: main road %zu points (lanes %.2f m off its middle), west road %zu points (%.2f m), %d bays for visitors", M.size(), double(om), E.size(), double(oe), nbay);
         }
     }
-    // THE SERVICE STATION: in by its way into the parking aisle (the site's paths "inpark" and "aisle"), out by
-    // "outpark" (npc.cpp World::set_commute reads them from the site)
-    if (with_station) {
+    // The old third home ended in the public fuel station aisle. Keep its
+    // slot and lane numbers for saved trips, but send those residents on
+    // to Shoreside. Only traffic with a reserved stop turns in here.
+    if (with_station && shore_home>=0) {
         const int l_in = add("site:inpark+aisle", {}, 4.2f, false, true);
         const int l_out = add("site:outpark", {}, 4.2f, true, true);
         add("site-turn:inpark", {}, 6.0f, true, true);         // (in from the far lane: a left turn across the near one)
-        S.homes.push_back({ "station", l_out, l_in, 0.2f });
+        S.homes.push_back({ "station", l_out, l_in, 0.2f, shore_home });
     }
     north_commute::append(S,places::home().origin("power_station",glm::vec3(0)),places::home().origin("northbank",glm::vec3(0)));
     // THE LANES ARE LOOKED OVER (2026-12-11, agent "jx"; engine/commute_lanes.h cm_worst_turn): a lane that turns more than
@@ -470,8 +473,8 @@ void npc_commute_set(npc::World& w, float wl) {
     };
     bool ok = install(true,true);
     std::string lg = w.commute_log();
-    if (!ok) { ok = install(true,false); lg += "[commute] (without Shoreside as a home)\n" + w.commute_log(); }
-    if (!ok) { ok = install(false,false); lg += "[commute] (without the station)\n" + w.commute_log(); }
+    if (!ok) { ok = install(false,true); lg += "[commute] (without the station)\n" + w.commute_log(); }
+    if (!ok) { ok = install(false,false); lg += "[commute] (without Shoreside as a home)\n" + w.commute_log(); }
     std::istringstream ls(lg);
     for (std::string line; std::getline(ls, line);) log::infof("%s", line.c_str());
     log::infof("[commute] %s: %d commuters, the graph made in %.1f ms", ok ? "on" : "NOT USABLE", ok ? n : 0,

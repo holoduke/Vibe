@@ -352,7 +352,14 @@ void World::Impl::step_car(Agent& c, float dt) {
             // (off the throttle and on the brake in good time: 7 m/s where it turns in)
             if (c.cs == Approach) v = std::min(v, std::sqrt(49.0f + 2.0f * 1.9f * to_in));
         }
-        if (c.cs == Approach && !c.driverless && (to_in <= std::abs(c.speed) * dt + 0.5f || to_in > road.length - 20.0f)) { begin_leg(c); break; }
+        if (c.cs == Approach && !c.driverless && (to_in <= std::abs(c.speed) * dt + 0.5f || to_in > road.length - 20.0f)) {
+            if (visit_accessible(c)) { begin_leg(c); break; }
+            // Something took the space during the approach. Stay in lane
+            // and keep the decision until the next lap, with the same riders.
+            release_visit(c);
+            c.legs.clear(); c.legs_rev.clear();
+            c.cs=Cruise; c.decided=true;
+        }
         const float look = std::clamp(std::abs(c.speed) * 0.75f, 5.0f, 30.0f);
         WalkerPass::Aim pass;
         if (space && (!walkers.empty() || c.walker_pass.active()) && c.cs == Cruise &&
@@ -507,9 +514,7 @@ void World::Impl::step_car(Agent& c, float dt) {
             else {                                   // back on the road
                 c.cs = Cruise; c.s = s_out; c.leaving = false; c.decided = true; c.reverse = false;
                 c.lat = c.lat_cmd = kLane; c.ov = 0; c.held = 0.0f;
-                if (c.stop >= 0) stops[size_t(c.stop)].user = -1;
-                if (c.bay >= 0) bays[size_t(c.bay)].user = -1;
-                c.stop = c.bay = -1;
+                release_visit(c);
             }
         }
         break; }
@@ -710,7 +715,7 @@ void World::Impl::snapshot(std::vector<View>& out) {
         v.car = (a.kind == Kind::Person && a.car >= 0 && !a.fallen) ? uint16_t(a.car) : kNoCar; v.seat = uint8_t(a.car_seat);
         v.act = Act(a.act); v.act_t = a.act_t; v.aim = a.aim; v.style = a.style;
         if (a.role==Athlete && !a.act && sports::active(v.style)) {
-            if (a.mood==Mood::Calm && !a.fallen && !a.fight && v.pose==Pose::Stand) v.act_t=sports::phase(clock);
+            if (a.mood==Mood::Calm && !a.fallen && !a.fight && v.pose==Pose::Stand) v.act_t=sports::phase(clock*sports::clock_rate(v.style));
             else v.style=sports::resting;
             if (a.tennis_partner>=0 && !sports::tennis(agents[size_t(a.tennis_partner)].style))
                 v.style=sports::resting;
@@ -720,6 +725,9 @@ void World::Impl::snapshot(std::vector<View>& out) {
         // players in the same clothes and on the same rigs on every peer.
         if (a.role==Athlete && a.tennis_partner>=0 && v.style==sports::resting)
             v.style=sports::court_rest;
+        // Anglers wear street clothes, even when interrupted or returning to the pier.
+        if (a.role==Athlete && v.style==sports::resting && a.home_spot>=0 &&
+            sports::fishing(sports::station(spots[size_t(a.home_spot)].kind))) v.style=0;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
         v.civic=a.civic;
         // A uniform, a sleeping pose or an interruption can suspend

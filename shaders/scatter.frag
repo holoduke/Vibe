@@ -56,6 +56,7 @@ layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight th
 #include "rock_sdf.glsl"
 #include "ground_fx.glsl"      // (VIBE_TEST_DEBRIS: gfx.lsd_fade.z)
 #include "water_course.glsl"   // the stream's surface (wc_stream_surface)
+#include "bruna_lake.glsl"
 #include "shore_wet.glsl"      // materials at the water: a stone at the waterline is wet, weed on its top under water
 #include "shore_tidal.glsl"    // the tidal zone on stones by the sea (sw_tidal)
 #include "heath_cards_cut.glsl"   // the heath's cards: the cut that keeps a mip's cover (written by tools/foliage/make_heath_cards.py)
@@ -143,7 +144,9 @@ void main() {
     bool hasg = false;
     vec3 gcl = vec3(0.0);
     float damp = vGround.x;
-    if (carpet || gravel || (!plant && (stone_ground > 0.001 || vRotSeed.x > 25.0))) {
+    // Asphalt and dirt roads supply a darker aggregate tint directly.
+    bool roadGrit = part==26 && vColor.r<.17;
+    if (carpet || (gravel && !roadGrit) || (!plant && (stone_ground > 0.001 || vRotSeed.x > 25.0))) {
         float h, land;
         vec3 n;
         hasg = gp_bake(wpos, vDistToCam, false, true, gcl, h, n, land);
@@ -282,6 +285,24 @@ void main() {
                 albedo = mix(albedo, gcl * mix(vColor, vec3(1.0), 0.75), blend);
             }
         }
+        // Crusts of lichen on the exposed clinker of the cone. Only there do
+        // loose stones lie this high. Broken up by the scan's own grain, gone
+        // before a patch is a pixel wide and on what is too young or too small.
+        float crust = smoothstep(125.0, 210.0, vWorldPos.y) * (1.0 - smoothstep(690.0, 900.0, vWorldPos.y))
+                    * (1.0 - smoothstep(9.0, 20.0, vDistToCam)) * smoothstep(0.05, 0.11, vInst.w) * step(scene.globe_info.x, 0.5);
+        // (not on what the lake covers or splashes)
+        if (brunaLakeZone(vWorldPos.xz)) crust *= smoothstep(0.2, 0.9, vWorldPos.y - scene.water_params.y - brunaLakeRise);
+        if (crust > 0.01) {
+            float age = fract(vInst.x * 0.731 + vInst.z * 0.417);
+            vec3  lp  = vWorldPos + vInst.xyz * 0.13;
+            float spot = 0.42 * rk_vnoise(lp * 19.0) + 0.33 * rk_vnoise(lp * 61.0) + 0.25 * rk_vnoise(lp * 173.0) + 0.30 * (hgt - 0.5);
+            float grown = smoothstep(0.35, 0.95, age) * smoothstep(-0.15, 0.55, N.y) * smoothstep(1.1, 2.4, hg / max(band, 1e-3));
+            float edge = 0.66 - 0.20 * grown;
+            float k = crust * grown * smoothstep(edge, edge + 0.20, spot);
+            vec3  tint = age > 0.93 ? vec3(0.170, 0.092, 0.034) : mix(vec3(0.158, 0.163, 0.138), vec3(0.118, 0.128, 0.078), fract(age * 7.3));
+            albedo = mix(albedo, tint * grain, 0.62 * k);
+            c_rough = mix(c_rough, 0.94, k);
+        }
         // wet in the rain as the ground is (scene ripple_info.z: its fraction is the ground's wetness, its whole part the snow)
         float wet = fract(scene.ripple_info.z);
         albedo *= mix(1.0, 0.60, wet);
@@ -349,11 +370,33 @@ void main() {
             bool from_below = scene.camera_pos.y < wpos.y;
             albedo = from_below ? under : top;
         }
-        if (part >= 20 && part <= 30) {
-            // Small debris (scatter_debris_meshes.inl): the colour the placement gave it, a little
-            // variation along the piece; the litter's scrap of paper (uv.x .25 over the can) white-grey.
+        if ((part >= 20 && part <= 30) || part == 51 || part == 52) {
+            // Details follow each piece through rotation and changes of mesh.
             albedo = vColor * (0.85 + 0.3 * fract(vUv.y * 3.7 + vRotSeed.y));
-            if (part == 25 && fract(vUv.x) > 0.1) albedo = vec3(0.62, 0.61, 0.57);
+            float u = fract(vUv.x)*2.5, t = vUv.y;
+            if (part == 26 && roadGrit) {
+                albedo = vColor*(.53+1.12*t)*mix(.63,1.,smoothstep(-.003,.009,vObj.y));
+                albedo *= 1.-.38*fract(scene.ripple_info.z);
+            } else if (part == 21) {
+                float across = abs(u-.5)*2.;
+                float veins = smoothstep(.91,1.,cos((t-.23*across)*44.));
+                albedo = vColor*(.74+.28*across+.11*veins+.3*(1.-smoothstep(.01,.055,across)));
+            } else if (part == 25) {
+                float band = abs(t-.50-.135*sin(u*8.378));
+                albedo = mix(vColor,vec3(.82,.76,.57),1.-smoothstep(.055,.078,band));
+                if (u>.85 || t<.105 || t>.91)
+                    albedo = vec3(.54,.55,.53)*(u>.85 ? .5+.5*smoothstep(.72,.93,t) : 1.);
+            } else if (part == 51) {
+                float ink = step(.12,u)*step(u,.75+.14*sin(23.*floor(t*19.)))*
+                            step(.25,t)*step(t,.9)*step(.67,fract(t*19.));
+                float printWeight = 1.-smoothstep(1.6,4.0,vDistToCam);
+                albedo = vColor*(.94-.51*ink*printWeight);
+                if (t>.08 && t<.20 && abs(u-.5)<.42)
+                    albedo *= mix(vec3(.72,.32,.23),vec3(.18,.37,.42),step(.5,fract(vRotSeed.y)));
+            } else if (part == 52) {
+                float groove = smoothstep(.64,.98,cos((t+.20*abs(u-.5))*61.));
+                albedo = vColor*(1.-.44*groove+.17*t);
+            }
             // The strand line (tuft_place.comp THE STRAND LINE): wrack - each frond its own shade, the
             // air bladders a paler yellow-brown; shells - fine growth rings, the mussel blue-black;
             // driftwood - the grain running along it, cracks darker.
@@ -802,6 +845,7 @@ void main() {
     // Grass blades: glossier close by, matt with distance (the game's rule - a field of small
     // highlights far off turns to noise).
     float rough = part == 8 ? min(vDistToCam * 0.005 + 0.45, 0.99) : (part >= 20 ? 0.8 : 0.6);
+    if (part == 25) rough = fract(vUv.x)>.34 ? .28 : .41;
     // (the strand line and the sea's life: wet wrack and weed glossy, shells half, driftwood dry and
     //  matt, fish sleek, a gull's feathers matt)
     if (part == 28 || sea_leaf) rough = 0.38;

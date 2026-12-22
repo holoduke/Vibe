@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Road and paving debris
+
+The ground debris setting controls these visual meshes. The [GPU placement pass](../../shaders/tuft_place.comp) reuses the nearby debris candidates and the sorted road strips used to exclude rocks. The [strip builder](../../src/engine/vk_engine/nature/plant_gpu.cpp) stores signed road width and midpoint elevation in the two spare components. Negative means dirt and zero protects a deck or race circuit. The [placement rules](../../shaders/road_debris.glsl) measure distance in road width units, so a narrow lane and a divided stretch both collect fragments near their own outer edge. At junctions the innermost lane takes priority. Winding stretches use the same persistent cell seeds and a patch of noise can cover multiple candidates.
+
+The station and castle car park use their own slab heights and a higher density near the perimeter. The [mesh builders](../../src/engine/road_debris.h) make curled leaves, crushed cans, fractured gravel, creased paper and strips of tread. Each has three levels. The last two use species 56 and 57. Ground normals travel in the existing instance tint to the colour and contact shadow passes. Only grass reads the sports pitch flag, since packed normals also use the integer part of blue. The road scatter shrinks from 22 to 38 m. Trees and autumn increase the share of leaves. Snow, water, craters and the ground debris switch still apply.
+
+[Plant tests](../../tests/test_plant_lists.cpp) exercise the shared selection rules and validate mesh bounds, detail levels and materials. Use the existing `VIBE_TEST_DEBRIS=1` for a placement view.
+
 ## Lake Bruna
 
 The [survey loader](../../src/engine/volcano.cpp) shapes a basin around (−2560, 4860) after the old flows have cooled. The nominal axes are 560 by 440 m. Two spurs divide the shallow shelves into coves. The [shared footprint](../../shaders/bruna_lake.glsl) ends on dry land. Its elevation is 278.1 m above the water datum, or 299 m at the default setting. The actual waterline follows the terrain, including the fine relief. The map uses the same elevation to colour the lake. The Location menu leads to a clearing on the southern shore.
@@ -35,6 +43,27 @@ The renderer packs a 2048 × 512 repeating relief field below the original heigh
 In the ground material pass, bare summit rock retains the full strength of the island's rock and scree normals above the normal summer snow line. The mineral colour is integrated before the open ground, loose stones and their contact shadows. Winter cover is applied afterwards.
 
 The `[bruna_relief]` tests check the packed field against CPU heights on all four flanks and measure the midpoint's deviation from a straight slope over 0.5, 1 and 2 m. The reference samples use the ordinary island terrain at nine octaves. The `[volcano]` tests also cover the pass, lookout, parking, fuel station and liquid lava channel.
+
+## Loose stone and high plants on Bruna
+
+The [stone carpet](../../shaders/tuft_place.comp) used to stop at the island's summer snow line, about 150 m up, which left the upper mountain with boulders and no small stones. On the cone it now follows [a rule of its own](../../shaders/bruna_stones.glsl). Clinker lies thickest along the levees of the old flows, in the gullies and on the benches below steep ash, with thin gravel between them. Cliffs, snow drifts, woodland, the pass and the liquid lava thin it out or keep it clear. The two rules blend between 92 and 150 m.
+
+The stones use the angular meshes and range from 2 to about 50 cm, closing the gap to the blocks of the outcrop stream. They have no colliders. Moss campion, saxifrage and bent grass hold on in sheltered hollows up to about 880 m.
+
+Stones pile up against the upper side of each boulder and trail away below it. `bruna_foot` in the placement shader finds the first block of a cell from the same hash as `bruna_rocks.h` (keep the two in step). Patches of fine gravel alternate with patches of blocks. Lichen grows on the larger stones up to about 900 m, and a few plants stand in the lee of boulders.
+
+The ray march for painted pebbles in `rm_patch_hit` fades out on the cone, because real stones lie there. `brunaField` blends the survey with four fetches in the bake, ground and hit passes. The sampler's own blend moves in 1/256 of a 3 m texel, and slopes taken over 2 cm of those stairs drew a net over steep ground and cut holes in small stones.
+
+GPU time per frame on an RTX 4080 at 1280 × 720 without an upscaler, means of 8 or 9 profiler reports, one run each. "Before" has the stones switched off and neither fix:
+
+| View (x, z) | Before | After | `terrain_hit` before | after |
+| --- | ---: | ---: | ---: | ---: |
+| -2290, 3400 | 7.43 | 6.24 | 1.47 | 0.19 |
+| -1712, 3300 (road) | 7.02 | 6.93 | 1.65 | 1.49 |
+| -2420, 3330 | 8.80 | 7.72 | 2.97 | 1.58 |
+| -4300, 3080 (old lava) | 12.39 | 7.22 | 3.37 | 0.24 |
+
+The placement reads the survey and crust textures the terrain already keeps, at bindings 81 and 82. It adds no candidates, buffers or textures. `VIBE_NO_BRUNA_LITTER=1` switches the rule off for comparisons and `VIBE_LOG_GRASS=1` logs the number of stones at each level of detail. The `[litter]` tests run the shared rule over the whole survey.
 
 ## Columnar basalt on Bruna
 

@@ -2,6 +2,26 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Lake Bruna picnic groves
+
+From Lake Bruna in Location, follow the shore about 80 m east to the first roofed shelter. Six [plots](../../assets/places/bruna_picnic/place.pkg) reuse three designs. The roofs, pergolas and open decks face the water. Each has a separate [clearing](../../assets/places/bruna_picnic/groves.places) so the gaps between them stay wooded. The [tree sampler](../../src/engine/bruna_trees.h) favours live trees on dry banks from 1.4 to 17 m above lake level while retaining slope, road and lava exclusions.
+
+Rebuild the models and collision boxes with `blender -b --python tools/picnic/make_picnic.py`. Local +Z in the game points uphill to five steps. When moving a deck, update the plot transform and its clearing together. The [lake tests](../../tests/test_volcano.cpp) check dry ground, pile depth, tree and rock exclusion, and the bank at the foot of the stairs.
+
+## Pier anglers
+
+Two civilian anglers use the [club stations](../../assets/places/bruna_anglers/bruna_anglers.nav). The local world and server append them after the football teams. Both use the sports station behaviour, including interruption for conversation or danger. Their held rods disappear when the activity stops. The rods in the fixed rests and the canoe remain scenery.
+
+The float and spinning techniques take 36 and 30 seconds. [Clock rates](../../src/npc/sports.h) keep both within the existing 240-tick record. [Fishing phases](../../src/npc/fishing.h) control the close-range HUD and the two-handed [pose](../../src/engine/vk_engine/people/sports_pose.h). The [rod and line](../../src/engine/vk_engine/people/fishing_rig.h) use the fitted palm, with a deck 1.2 m above normal lake level. These are animated catches. There is no fish population or inventory change.
+
+Choose Bruna Fishing Club in Location, walk straight through the lodge and look at an angler within 8 m. The activity panel uses the current camera in both first and third person.
+
+## Bruna Fishing Club
+
+The [clubhouse](../../assets/places/bruna_anglers/place.pkg) stands on piles at the Lake Bruna travel point. The deck sits 1.2 m above the default water surface. The two open doorways align with five shore steps and the 14.5 m pier. The fixed rod rests and dry-stored canoe are scenery. The near level adds the tackle, signs, carved trout, lamps and club furniture. All levels share one collision file.
+
+Run the [Blender generator](../../tools/fishing_club/make_club.py) from the root, then run `vibe_navbake assets/places/bruna_anglers` to bake the walkable surfaces and register the tiles. The editable scene goes to `build/trshot/BrunaFishingClub.blend`. If the footprint changes, update the reed clearance in `bruna_lake_plants.h` and refresh the road data with `vibe_roadbake`. The `bruna_lake` tests check the walk from the shore to the casting platform.
+
 ## The hospital lawn
 
 The hospital and tower share a level terrace. Each package describes its part of the lawn in its own local coordinates. The north side follows the hospital kerb. Across the strip the tower plaza projects 1.7 m past the car park. Keep the two outlines in `tools/hospital/make_hospital.py` and `tools/tower/make_tower.py` in sync with their exported `.col` files.

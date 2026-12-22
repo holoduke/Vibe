@@ -16,7 +16,8 @@ inline void plants(int arc, float datum, std::vector<ScatterInstance>* per, rive
     const auto bed=[](float x,float z){return sample(x,z).height;};
     const auto blocked=[](float x,float z,bool) {
         // Keep a gap through the reed beds in front of the arrival beach.
-        return std::abs(x+2495.f)<10.f && z>5020.f;
+        return (std::abs(x+2495.f)<10.f && z>5020.f) ||
+               (std::abs(x+2507.f)<7.f && z>5027.f && z<5056.f);
     };
     for (int i=0;i<stations;++i) {
         const int seed=arc*stations+i;

@@ -963,6 +963,9 @@ struct World::Impl {
     void push_leg(Agent& c, std::vector<glm::vec3> pts, bool rev = false) { c.legs.insert(c.legs.begin(), smooth(std::move(pts))); c.legs_rev.insert(c.legs_rev.begin(), rev ? 1 : 0); }
     // The curve from the aisle into a bay (nose in), as driven forward.
     std::vector<glm::vec3> bay_curve(const Place& b, const std::vector<glm::vec3>& aisle) const;
+    bool visit_clear(const Agent& c,const Place& place) const;
+    bool visit_accessible(const Agent& c) const;
+    void release_visit(Agent& c);
     void plan_visit(Agent& c);
     void arrive(Agent& c);
     // A CAR THAT IS ITS PEOPLE'S NO LONGER (a player took it, or its driver was shot). Whoever

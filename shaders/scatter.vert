@@ -89,8 +89,7 @@ void main() {
     bool  placed = tuft && scale < 0.0;
     // Small debris (species 19..26, parts 20..27: scatter_debris_meshes.inl, placed by tuft_place.comp):
     // always GPU-placed (no fade of its own), its colour plain, laid flat on the ground below.
-    int part_id = int(inUv.x + 0.5);
-    bool debris = pc.grass_params.y > 0.5 && ((part_id>=20 && part_id<=27) || packed_ground_part(inUv.x));
+    bool debris = pc.grass_params.y > 0.5 && packed_ground_part(inUv.x);
     if (debris) { placed = true; scale = abs(scale); tint.r = tint.r / 0.99; }
     // The sea's life (parts 31..35, sea_life.glsl): always GPU-placed, no fade of its own.
     int   sea_part = int(inUv.x + 0.5);
@@ -106,7 +105,7 @@ void main() {
     float flora_fade = 1.0;
     if (flora) { placed = true; scale = abs(scale); flora_fade = (255.0 - floor(tint.r)) / 255.0; tint.r = fract(tint.r) / 0.99; tint.g = tint.g / 0.99; }
     float dissolve = 1.0;
-    if (placed && tint.b>=4.0) {
+    if (tuft && placed && tint.b>=4.0) {
         scale=abs(scale);
         tint=mix(vec3(.067,.153,.030),vec3(.157,.343,.073),fract(tint.b));
         dissolve=3.0; // keep the cut grass colour independent of the buried terrain
@@ -230,21 +229,11 @@ void main() {
     // Grass tufts: their own model (tuft_cd.glsl).
     vec3 wnormal = R * inNormal;
     if (debris) {
-        // turned onto the ground's normal (the home tile's height map; upright beyond it)
-        vec3 gn = vec3(0.0, 1.0, 0.0);
-        bool strand = packed_ground_part(inUv.x);
-        if (strand) {
-            gn = strand_up(tint.gb);
-            tint.gb = fract(tint.gb);
-        } else if (max(abs(base.x), abs(base.z)) < 1020.0) {
-            vec2 gu = base.xz / 2048.0 + 0.5;
-            const float ge = 1.0 / 2048.0;
-            float hx = textureLod(u_heightmap_full, gu + vec2(ge, 0.0), 0.0).r - textureLod(u_heightmap_full, gu - vec2(ge, 0.0), 0.0).r;
-            float hz = textureLod(u_heightmap_full, gu + vec2(0.0, ge), 0.0).r - textureLod(u_heightmap_full, gu - vec2(0.0, ge), 0.0).r;
-            gn = normalize(vec3(-hx, 2.0, -hz));
-        }
+        // Use the same slope as the shadow, including beyond the home height map.
+        vec3 gn = strand_up(tint.gb);
+        tint.gb = fract(tint.gb);
         mat3 G = strand_frame(gn);
-        world = G * (R * (lpos * scale)) + base + gn * (strand ? kStrandLift : 0.012);
+        world = G * (R * (lpos * scale)) + base + gn * kStrandLift;
         wnormal = G * (R * inNormal);
     }
     // THE STONE CARPET: the record's up axis (octahedral, 2 x 11 bits), colour (3 x 8 bits, 1/128), buried share and moss

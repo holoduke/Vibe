@@ -246,6 +246,58 @@ TEST_CASE("npc: the same seed gives the same world", "[npc]") {
     REQUIRE(sa == sb);
 }
 
+TEST_CASE("Station visitors drive on when a bay or pump lane is occupied", "[npc][traffic][fuelstop]") {
+    // Use the same drivers each time. The only change is when physical
+    // vehicles occupy the two reachable bays and the far pump in kSite.
+    enum Block { None, Full, Late, Pumps };
+    auto trip=[](int seed,Block block) {
+        npc::VehicleSpace space;
+        npc::World w;
+        REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+        w.set_road(ring_road());
+        w.populate(seed,0);
+        w.set_space(&space);
+        w.set_eyes({{38,1,-10}});
+        const int id=w.add_car(1820.f,1,16.f,0);
+        REQUIRE(id>=0);
+        bool occupied=false;
+        for (int i=0;i<350;++i) {
+            const auto& car=w.state()[id];
+            REQUIRE_FALSE(car.hidden);
+            if (!occupied && block!=None && (block!=Late || car.pos.z>-42.f)) {
+                auto park=[&](int k,glm::vec3 p,float yaw) {
+                    space.put(npc::vs_box(npc::vs_key(npc::VSys::Player,k),p,yaw,2.22f,1.f,0,npc::kVsParked));
+                };
+                park(1,{13,0,2.4f},3.1416f);
+                if (block!=Pumps) {
+                    park(2,{-1.25f,0,0},-1.5708f);
+                    park(3,{-1.25f,0,4},-1.5708f);
+                }
+                occupied=true;
+            }
+            if (car.pos.x<32.f) return true;
+            if (block==Full || block==Late) REQUIRE(car.speed>3.f);
+            if (car.pos.z>35.f) {
+                REQUIRE(w.sane());
+                return false;
+            }
+            w.update(npc::kStep);
+        }
+        FAIL("car never reached or passed the forecourt");
+        return false;
+    };
+    int visitors=0;
+    for (int seed=1;seed<=24;++seed) {
+        CAPTURE(seed);
+        if (!trip(seed,None)) continue;
+        ++visitors;
+        CHECK_FALSE(trip(seed,Full));
+        CHECK_FALSE(trip(seed,Late));
+        CHECK(trip(seed,Pumps));
+    }
+    REQUIRE(visitors>=2);
+}
+
 TEST_CASE("npc: every car that pulls in drives out again", "[npc]") {
     npc::World w;
     REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
@@ -1881,6 +1933,50 @@ TEST_CASE("npc: commuters drive to work, park, go in, come out and drive home", 
         CHECK(w.town_stats().sales>0);
         CHECK(w.town_stats().deliveries>0);
         CHECK(w.sane());
+    }
+    SECTION("a saved arrival in a retired station garage drives out without disappearing") {
+        // Add an alternate home along the ring with the original home
+        // distribution. Watch the aisle until a driver reaches its end.
+        npc::CommuteLane village;
+        village.name="village"; village.v_max=7.f;
+        for (float s=1180;s<=1330;s+=2)
+            village.pts.push_back(lane_pt(s,1.9f+22.f*sst(1180,1210,s)*(1.f-sst(1300,1330,s)),d));
+        S.lanes.push_back(village);
+        S.homes.push_back({"village",4,4,0.f});
+        REQUIRE(w.set_commute(S,24));
+        w.populate(3,0);
+        w.set_eyes({{3,1,9}});
+        int id=-1;
+        for (int step=0;step<12000 && id<0;++step) {
+            w.update(npc::kStep);
+            for (int i=npc::kMaxAgents;i<w.agent_count();i+=2) {
+                const auto& car=w.state()[i];
+                if (!car.hidden && car.pose==npc::Pose::Park &&
+                    glm::distance(car.pos,glm::vec3(3.3f,0,9))<1.5f) { id=i; break; }
+            }
+        }
+        REQUIRE(id>=0);
+        npc::World resumed;
+        REQUIRE(resumed.load_site_text(kSite,glm::vec3(0)));
+        resumed.set_road(ring_road());
+        S.homes[0].redirect=1;
+        REQUIRE(resumed.set_commute(S,24));
+        resumed.populate(3,0);
+        REQUIRE(resumed.restore_moving(w.moving()));
+        resumed.set_eyes({{3,1,9}});
+        glm::vec3 last=w.state()[id].pos;
+        bool passed=false;
+        for (int step=0;step<500 && !passed;++step) {
+            resumed.update(npc::kStep);
+            const auto& car=resumed.state()[id];
+            REQUIRE_FALSE(car.hidden);
+            REQUIRE(glm::distance(car.pos,last)<3.f);
+            last=car.pos;
+            passed=car.pos.z>35.f && car.pos.x>34.f;
+        }
+        REQUIRE(passed);
+        REQUIRE(resumed.sane());
+        REQUIRE(resumed.restore_moving(resumed.moving()));
     }
     SECTION("the original office run") {
         REQUIRE(w.set_commute(S, 24));

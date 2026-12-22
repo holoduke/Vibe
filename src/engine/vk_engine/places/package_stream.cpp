@@ -1583,8 +1583,12 @@ void VulkanEngine::pkg_stream_poll() {
         P.level = P.force >= 0 ? P.force : pkg_levels::pick_level(P.level, d, lin, lout, nl);
         auto level_in = [&](int l) {
             const auto& L = pk.levels[size_t(l)];
-            if (L.draw.empty()) return false;
-            if (L.plots && (P.plots_stream<0 || P.streams[P.plots_stream].stage!=Stage::In)) return false;
+            // A district can consist entirely of plot designs. With no separate
+            // street stream, both individual and merged geometry live in plots.
+            if (L.draw.empty() && !L.plots && !L.merged) return false;
+            if (L.plots || (L.merged && L.draw.empty())) {
+                if (P.plots_stream<0 || P.streams[P.plots_stream].stage!=Stage::In) return false;
+            }
             for (const auto& r : L.draw) if (P.streams[size_t(r.stream)].stage != Stage::In) return false;
             return true;
         };

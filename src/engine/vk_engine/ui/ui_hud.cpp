@@ -5,6 +5,8 @@
 // and grew large enough to crowd the main engine file.
 
 #include "engine/vk_engine.h"
+#include "npc/npc.h"
+#include "npc/fishing.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/aim_spread.h"
 #include "engine/vk_engine/hud_mode.h"
@@ -245,6 +247,33 @@ void VulkanEngine::build_hud_ui() {
     ImVec2 cen(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImU32 col = IM_COL32(255, 255, 255, 220);
+    // Only the angler under the reticle, close enough to watch the lure.
+    // Use the rendered view so this also works over the player's shoulder.
+    if (hud_mode()==HudMode::OnFoot && hs.target_bar) {
+        const npc::View* watching=nullptr;
+        float best=1.f;
+        for (const auto& v:npc_views_) {
+            if (v.hidden || v.kind!=npc::Kind::Person || !npc::sports::fishing(v.style) ||
+                v.act!=npc::Act::None || v.pose!=npc::Pose::Stand || v.item ||
+                npc::mood_of(v.mood)!=npc::Mood::Calm || glm::distance(v.pos,player_.position)>8.f) continue;
+            const auto c=last_view_proj_*glm::vec4(v.pos+glm::vec3(0,1.15f,0),1);
+            if (c.w<=.35f) continue;
+            const float dx=c.x*io.DisplaySize.x/io.DisplaySize.y,dy=c.y;
+            const float score=(dx*dx+dy*dy*.36f)/(.31f+.038f*c.w)/(.31f+.038f*c.w);
+            if (score<best) { best=score; watching=&v; }
+        }
+        if (watching) {
+            const char* method=watching->style==npc::sports::angling?"Float fishing":"Spin fishing";
+            const char* action=npc::fishing::activity(watching->style,watching->act_t);
+            const float h=ImGui::GetTextLineHeight();
+            const auto a=ImGui::CalcTextSize(method),b=ImGui::CalcTextSize(action);
+            const float w=std::max(a.x,b.x)*.5f+h;
+            const float y=cen.y+io.DisplaySize.y*.14f;
+            dl->AddRectFilled({cen.x-w,y},{cen.x+w,y+3*h},IM_COL32(10,26,32,214),.45f*h);
+            dl->AddText({cen.x-a.x*.5f,y+.4f*h},IM_COL32(122,224,202,255),method);
+            dl->AddText({cen.x-b.x*.5f,y+1.6f*h},IM_COL32(255,244,218,255),action);
+        }
+    }
     const ImU32 col_shadow = IM_COL32(0, 0, 0, 180);
     dl->AddCircleFilled(ImVec2(cen.x, cen.y), 2.5f, col_shadow);
     dl->AddCircleFilled(ImVec2(cen.x, cen.y), 1.5f, col);

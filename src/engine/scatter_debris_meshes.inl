@@ -8,7 +8,7 @@
 //   2 pebbles    three to five flattened pebbles
 //   3 needles    a mat of fallen pine needles
 //   4 cone       a pine cone lying on its side
-//   5 litter     a crushed can and a scrap of paper
+//   5 litter     a dented can (loose paper has a separate mesh)
 //   6 gravel     a spill of grit and small stones
 //   7 stones     two or three fist-sized stones (the foot of a cliff)
 // uv.y: 0..1 along the piece (the shader's shading); the levels of detail are the
@@ -96,8 +96,7 @@ void build_debris(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int kind) {
         debris_box(v, ix, m, b, 0.007f, P);
         debris_box(v, ix, m * 0.4f + b * 0.6f, glm::vec3(0.12f, 0.01f, 0.12f), 0.004f, P);
     }
-    // 1 leaf: 9 x 6 cm, curled along its midrib
-    if (kind == 1) debris_quad(v, ix, glm::vec3(0.0f, 0.004f, 0.0f), glm::vec3(0.03f, 0.006f, 0.0f), glm::vec3(0.0f, 0.0f, 0.045f), 0.006f, 21.0f);
+    if (kind == 1) road_debris::sheet(v, ix, 21, 0);
     // 2 pebbles
     if (kind == 2) for (int i = 0; i < 4; ++i) {
         float r = 0.018f + 0.02f * u01(rng);
@@ -124,28 +123,8 @@ void build_debris(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int kind) {
             debris_blob(v, ix, glm::vec3(-0.035f + 0.07f * t, 0.024f, 0.0f), glm::vec3(0.014f, rr, rr), P, 200u + uint32_t(i));
         }
     }
-    // 5 litter: a crushed can lying down (an 8-sided tube, squashed) and a scrap of paper
-    if (kind == 5) {
-        const float P = 25.0f;
-        uint32_t base = uint32_t(v.size());
-        for (int s = 0; s <= 1; ++s)
-            for (int k = 0; k < 8; ++k) {
-                float a = 6.2831853f * float(k) / 8.0f;
-                glm::vec3 n(0.0f, std::sin(a), std::cos(a));
-                glm::vec3 p(s ? 0.06f : -0.06f, 0.033f + 0.033f * std::sin(a) * (s ? 0.45f : 0.9f), 0.033f * std::cos(a) * (s ? 1.25f : 1.0f));
-                v.push_back({ p, n, { P, float(s) } });
-            }
-        for (int k = 0; k < 8; ++k) {
-            uint32_t a = base + uint32_t(k), b = base + uint32_t((k + 1) % 8);
-            ix.insert(ix.end(), { a, b, a + 8, b, b + 8, a + 8 });
-        }
-        debris_quad(v, ix, glm::vec3(0.06f, 0.003f, 0.10f), glm::vec3(0.07f, 0.004f, 0.02f), glm::vec3(-0.015f, 0.0f, 0.05f), 0.01f, P + 0.25f);
-    }
-    // 6 gravel: 14 grains over 0.45 m
-    if (kind == 6) for (int i = 0; i < 14; ++i) {
-        float r = 0.008f + 0.016f * u01(rng) * u01(rng);
-        debris_blob(v, ix, glm::vec3(u01(rng) * 0.45f - 0.225f, r * 0.2f, u01(rng) * 0.45f - 0.225f), glm::vec3(r, r * 0.6f, r), 26.0f, 300u + uint32_t(i));
-    }
+    if (kind == 5) road_debris::can(v, ix, 0);
+    if (kind == 6) road_debris::gravel(v, ix, 0);
     // 7 stones: two or three fist-sized (2026-12-09: the pebbles and stones two fifths of their height in the ground, was a quarter -
     //  they sat on the soil; scatter.frag "STONES LIE IN THE GROUND")
     if (kind == 7) for (int i = 0; i < 3; ++i) {

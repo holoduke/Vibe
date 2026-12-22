@@ -47,6 +47,7 @@ struct State {
     float spd = 0.0f;          // the pace it is shown at (what is shown went that far in the last step; backwards: negative)
     glm::vec3 back{0.0f};      // the way it went in the last step of the world before the anchor (what is shown came that way)
     float back_yaw = 0.0f;
+    uint8_t catch_steps = 0;    // ease residual prediction error after leaving the distant level
     int16_t lead = 0;          // steps since the anchor
     bool have = false, hidden = false;
 };
@@ -69,6 +70,7 @@ inline glm::vec3 ahead(const State& s, float t, float* yaw = nullptr) {
 
 // A new start: nothing known of how it moves but the simulation's speed along its heading.
 inline void begin(State& s, glm::vec3 pos, float yaw, float speed) {
+    s.catch_steps = 0;
     s.p = pos; s.yaw = yaw; s.vel = glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)) * speed;
     s.w_path = s.w_yaw = s.acc = s.acc_for = 0.0f; s.mean = std::abs(speed); s.mean_dt = 0.0f; s.chord = glm::vec2(s.vel.x, s.vel.z); s.back = s.vel * kStep; s.back_yaw = 0.0f; s.lead = 0; s.have = true;
 }
@@ -132,7 +134,11 @@ inline void advance(State& s, bool far) {
     // of the old prediction can both arrive on the same step. Spread that
     // catch-up over the following steps. Leave braking and fresh starts alone.
     const auto target=p1+err;
-    if (far && s.mean_dt>0.f) {
+    // A closer level can inherit up to a second of prediction error.
+    // Keep easing it even if the new anchor came just one tick later.
+    if (far) s.catch_steps=10;
+    if (s.catch_steps && s.mean_dt>0.f) {
+        if (!far) --s.catch_steps;
         const auto d=target-s.at;
         const float reach=(std::abs(s.spd)+1.2f)*kStep;
         const float length2=d.x*d.x+d.z*d.z;

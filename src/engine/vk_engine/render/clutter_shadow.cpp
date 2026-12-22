@@ -356,7 +356,7 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
                 for (int sp = 19; sp <= 29; ++sp) draw_plants_gpu(cmd, sp);
             // The broad shadows of fallen trunks and stumps also reach the outer map.
             if (rt_.ground_debris && layer<=1) {
-                int count = layer==1 ? ScatterSet::kFloorKinds : 2;
+                int count = layer==1 ? ScatterSet::kFloorKinds + ScatterSet::kScrapKinds : 2;
                 for (int k=0; k<count; ++k) draw_plants_gpu(cmd, ScatterSet::kForestFloor+k);
             }
             // THE WILD FLORA (species 0..14, 45..48, 2026-12-13): the flowers', ferns' and shrubs' shadows in the near map

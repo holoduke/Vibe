@@ -151,6 +151,7 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
     static const Row k[] = {
         { "northbank", Poi::DirtTrack, "Northbank Circuit", 0 },
         { "sports", Poi::Sports, "West Court Sports", 1 },
+        { "bruna_anglers", Poi::Sports, "Bruna Fishing Club", 1 },
         { "harbor", Poi::Harbour, "Port Shoreside", 0 },
         { "gannet", Poi::Harbour, "Gannet Rock", 0 },
         { "gallery", Poi::Range, "Gull's Eye Range", 1 },

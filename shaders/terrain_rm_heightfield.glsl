@@ -1237,6 +1237,10 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     // is shaded and textured as a side. The ground under them is taken as its tangent plane at
     // the hit (two more heights), the stones from their own formula (rm_pebbles).
     float nk = GND_SSDM ? gnd_near_share(t) * (1.0 - smoothstep(10.0, 20.0, t)) : 0.0;
+    // Real stones lie on the cone of Bruna (tuft_place.comp, bruna_stones.glsl):
+    // no march for painted ones between them. Same hand-over as brunaLitterShare.
+    if (nk > 0.01 && p.y > 92.0 && !rm_far_chart())
+        nk *= 1.0 - smoothstep(0.15, 0.60, brunaField(p.xz).z) * smoothstep(92.0, 150.0, p.y);
     if (nk > 0.01 && g_snow < 0.5) {
         float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
         vec2 gr = abs(sdet) > 1e-12 ? vec2(shx * sdy.y - shy * sdx.y, shy * sdx.x - shx * sdy.x) / sdet : vec2(0.0);

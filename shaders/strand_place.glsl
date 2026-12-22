@@ -4,7 +4,7 @@
 bool packed_ground_part(float part) {
     int id = int(part + 0.5);
     // Woodland debris uses the same slope frame for the visible and shadow mesh.
-    return (id>=28 && id<=30) || (id>=41 && id<=50);
+    return (id>=20 && id<=30) || (id>=41 && id<=52);
 }
 vec2 strand_pack(vec2 gb, vec3 n) {
     return min(gb, vec2(0.99)) + round(n.xz * 512.0) + 512.0;

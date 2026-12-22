@@ -22,6 +22,7 @@
 #include "engine/plant_lists.h"
 #include "engine/vk_engine/state/plant_gpu.h"
 #include "engine/vk_engine/state/environment.h"
+#include "engine/vk_engine/state/regions.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_pipelines.h"
 #include "engine/vk_initializers.h"
@@ -91,7 +92,7 @@ constexpr int kCarRows = 16;
 // parks' and forecourts' slabs that stand over the terrain - 30 cm more, so no stone's edge comes up through a slab's) and its
 // roofs (`shelter`: what is built), and every road's and track's centre line out to its verge's edge (highway.h lines,
 // road_surface.h verge_edge x the line's width class). Row 0: (rects, capsules, low stone count, first capsule row); then kHardRects rects (x0, z0, x1,
-// z1), then kHardCaps capsules in two rows ((ax, az, bx, bz), (half width, distance, -, -)) - nearest first, out to the stone range.
+// z1), then kHardCaps capsules in two rows ((ax, az, bx, bz), (half width, distance, signed road width class, road height)) - nearest first, out to the stone range.
 // tuft_place.comp on_hard. The near-field bake's cut-outs (veg_stream.cpp) say the same beyond the home tile; this list is
 // what holds where that bake is not made (the home tile's middle: the castle's car park lay in no mask at all).
 constexpr int kHardRects = 72, kHardCaps = 96;
@@ -120,6 +121,7 @@ VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, 
     return b;
 }
 static_assert(ScatterSet::kForestFloor == PL_FLOOR_FIRST && ScatterSet::kFloorKinds == PL_FLOOR_COUNT);
+static_assert(ScatterSet::kRoadScraps == PL_SCRAP_FIRST && ScatterSet::kScrapKinds == PL_SCRAP_COUNT);
 static_assert(kDrawCount == PL_DRAWS, "shaders/plant_lists.glsl PL_DRAWS");
 static_assert(sizeof(VkDrawIndexedIndirectCommand) * PL_DRAWS == PL_CAP0 * sizeof(uint32_t));
 
@@ -223,18 +225,20 @@ void VulkanEngine::init_plant_gpu() {
     pg_->inst_buf = pg_buffer(allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->inst_alloc, nullptr);
     pg_->inst_gen = 0;
 
-    VkDescriptorSetLayoutBinding b[11]{};       // (10: the rock formations' tops from above - rock_formations_gpu.cpp)
+    VkDescriptorSetLayoutBinding b[13]{};       // (10: the rock formations' tops from above - rock_formations_gpu.cpp)
     for (uint32_t i = 0; i < 11; ++i) {          // (9: how much vegetation stands over the ground - the debris under trees, tuft_place.comp)
         b[i].binding = i;
         b[i].descriptorType = i >= 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         b[i].descriptorCount = 1;
         b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
+    // Mount Bruna's survey and crust keep the numbers they have in the scene set, so both read them through the same includes.
+    for (uint32_t i = 11; i < 13; ++i) { b[i] = b[10]; b[i].binding = 81 + i - 11; }
     VkDescriptorSetLayoutCreateInfo lci{};
     lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    lci.bindingCount = 11; lci.pBindings = b;
+    lci.bindingCount = 13; lci.pBindings = b;
     vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &pg_->set_layout), "plant gpu set layout");
-    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 7 } };
+    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 9 } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = 1; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
@@ -333,6 +337,21 @@ void VulkanEngine::write_tuft_ground_bindings() {
     const VkImageView near_v = normal_textures_[kTexVegShade].view ? normal_textures_[kTexVegShade].view : grass_mask_.view;
     // (9: how much vegetation stands over the ground, the home tile - the debris under trees; ground_fx)
     const VkImageView shade_v = albedo_textures_[kTexVegShade].view ? albedo_textures_[kTexVegShade].view : grass_mask_.view;
+    // (81, 82: Mount Bruna's survey and crust. init_regions makes them after init_plant_gpu, so they are bound here, before the first placement.)
+    if (!pg_->bruna_bound && rg_ && rg_->volcano_sampler) {
+        VkDescriptorImageInfo land[2] = {
+            { rg_->volcano_sampler, rg_->volcano_field.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+            { rg_->volcano_sampler, rg_->volcano_crust.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+        VkWriteDescriptorSet lw{};
+        lw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        lw.dstSet = pg_->set; lw.dstBinding = 81; lw.descriptorCount = 1;
+        lw.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        lw.pImageInfo = &land[0];
+        vkUpdateDescriptorSets(device_, 1, &lw, 0, nullptr);
+        lw.dstBinding = 82; lw.pImageInfo = &land[1];
+        vkUpdateDescriptorSets(device_, 1, &lw, 0, nullptr);
+        pg_->bruna_bound = true;
+    }
     // (10: the rock formations' tops from above - rock_formations_gpu.cpp rockf_tops_poll; until it exists the lawn's mask stands in: its texel 1 does not carry the mark)
     {
         const VkImageView tops_v = rock_tops_view() ? rock_tops_view() : grass_mask_.view;
@@ -568,7 +587,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     }
     const FrameView& fv = current_frame_view_;
     static const bool tufts_off = std::getenv("VIBE_NO_TUFTS") != nullptr;
-    const bool place = pg_->tuft_pipeline && pg_->ground_view && !tufts_off && globe::current().home;      // (bound: the height map and the lawn mask exist)
+    const bool place = pg_->tuft_pipeline && pg_->ground_view && !tufts_off && pg_->bruna_bound && globe::current().home;      // (bound: the height map and the lawn mask exist)
     // VIBE_FIND_STONY=<x>,<z>,<radius>: once, the stoniest ground round (x, z) by THE STONE CARPET's rule on the CPU's heights - the
     // best spots of scree, of rock and of stony level ground, with their slope and which way they face (test pictures)
     if (static const char* fs = std::getenv("VIBE_FIND_STONY"); fs && place) {      // VIBE_FIND_STONY=<x>,<z>,<radius>: log the stoniest scree / rock / level spots round (x, z) by the stone carpet's rule (test pictures)
@@ -824,7 +843,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             const int nr = std::min(int(rects.size()), kHardRects);
             const int H0 = SB + kSeaRows + kCraterRows + kCarRows;
             for (int i = 0; i < nr; ++i) spec[H0 + 1 + i] = rects[size_t(i)].second;
-            std::vector<std::pair<float, std::pair<glm::vec4, float>>> caps;
+            struct GroundStrip { float distance; glm::vec4 ends; float half, road, height; };
+            std::vector<GroundStrip> caps;
             if (at_home && highway::ready()) {
                 std::vector<int> lines;
                 for (int li = 0; li < highway::line_count(); ++li) lines.push_back(li);
@@ -840,7 +860,11 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                         const glm::vec2 m = 0.5f * (a + b);
                         const float half = (road_surface::verge_edge(m.x, m.y) + 0.3f) * k;
                         const float d = dc - half;
-                        if (d < kReach) caps.push_back({ d, { glm::vec4(a, b), half } });
+                        if (d >= kReach) continue;
+                        // Zero marks a deck or racetrack. Negative widths are unpaved.
+                        const bool dirt = k == highway::kDirtK || k == highway::kCutK;
+                        const float road = li < highway::line_count() ? (dirt ? -k : k) : 0.f;
+                        caps.push_back({d, glm::vec4(a,b), half, road, (P[i].y + P[i+1].y)*0.5f});
                     }
                 }
             }
@@ -856,14 +880,15 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                     const glm::vec2 ab = deck.b - deck.a;
                     const float t = std::clamp(glm::dot(e2-deck.a, ab) / std::max(glm::dot(ab,ab), 1e-6f), 0.0f, 1.0f);
                     const float d = glm::distance(e2, deck.a + ab*t) - deck.half;
-                    if (d<kReach) caps.push_back({d,{glm::vec4(deck.a,deck.b),deck.half}});
+                    if (d<kReach) caps.push_back({d,glm::vec4(deck.a,deck.b),deck.half,0.f,0.f});
                 }
             }
             const int nc = std::min(int(caps.size()), kHardCaps);
-            std::partial_sort(caps.begin(),caps.begin()+nc,caps.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+            std::partial_sort(caps.begin(),caps.begin()+nc,caps.end(),[](const auto& a,const auto& b){return a.distance<b.distance;});
             for (int i = 0; i < nc; ++i) {
-                spec[H0 + 1 + kHardRects + 2 * i]     = caps[size_t(i)].second.first;
-                spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, caps[size_t(i)].first, 0.0f, 0.0f);
+                const auto& strip = caps[size_t(i)];
+                spec[H0 + 1 + kHardRects + 2 * i]     = strip.ends;
+                spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(strip.half, strip.distance, strip.road, strip.height);
             }
             // Use spare rectangle slots for low stone. No road-verge padding on a slab.
             // Streaming order is unrelated to distance. Reuse the rectangle scratch space.
@@ -962,6 +987,9 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             spec[1].w = season_w_[2] / ssum;
             spec[2].w = season_w_[3] / ssum;
         }
+        // VIBE_NO_BRUNA_LITTER=1: Mount Bruna without its loose stones and high plants, to compare
+        static const bool no_litter = std::getenv("VIBE_NO_BRUNA_LITTER") != nullptr;
+        spec[4].w = pg_->bruna_bound && !no_litter ? 1.0f : 0.0f;
         // THE BANK ROWS (2026-12-14; engine/river_bank.h, river_bank.glsl rb_at): the stream's segments within rbank::kReach of
         // the eye, nearest first - the grass gives way and the stone carpet lays river stones along their banks.
         {

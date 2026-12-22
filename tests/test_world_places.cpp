@@ -115,6 +115,13 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    // The six picnic decks, with their steps and the reach of rock queries.
+    if (z>4600 && z<5120 && x>-2830 && x<-2250) {
+        constexpr glm::vec2 decks[] = {{-2416,5042},{-2770,5092},{-2799,4821},{-2675,4661},{-2472,4628},{-2276,4776}};
+        for (auto p : decks) if (std::abs(p.x-x)<=20 && std::abs(p.y-z)<=20) return true;
+    }
+    // Bruna Fishing Club, including its shore steps, pier and query margins.
+    if (x>=-2529 && x<=-2485 && z>=5012 && z<=5071) return true;
     // Mount Bruna's parking terrace, including the rock and query margins.
     if (x>=-2557 && x<=-2488 && z>=3155 && z<=3235) return true;
     // West Court and the 34 m transition from the hotel terrace to the west slope.
