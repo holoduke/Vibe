@@ -1,0 +1,41 @@
+vibe-place 2
+id bruna_anglers
+version 1
+slab
+places bank.places
+box plot -7 -20 7 7.5 top 6.1
+stream far far.mesh read 1860 free 2070
+stream lodge lodge.mesh read 530 free 654
+stream fittings fittings.mesh read 155 free 190
+level near in 116 out 139 draw lodge:* fittings:*
+level middle in 415 out 476 draw lodge:*
+level far draw far:*
+col club.col
+roomlights 58 76 day
+material amber -1 1 .79 .38 glow 3 1.75 .56 night lamp .35 2
+material batten -1 .028 .205 .164
+material blue -1 .04 .22 .35
+material bronze -2 .9 .48 .14
+material cedar 26 .95 .62 .34 tile 1.65
+material copper -1 .95 .245 .052 nolod own .19 .032 .012
+material enamel -1 .012 .028 .042 nolod
+material honey 26 1.14 .84 .51 tile 2.45
+material ink -1 .012 .045 .055
+material iron -2 .056 .069 .075
+material letter -1 1 .9 .66 nolod own .48 .37 .21
+material lime -1 .61 .82 .135
+material ocher -1 .99 .54 .079 nolod
+material pine 26 .075 .38 .335 tile 1.5
+material plank 26 .80 .65 .48 tile 1.83
+material porcelain -1 .89 .92 .81
+material post 26 .49 .31 .19 tile 1.67
+material red -1 1 .092 .029
+material roof -1 .49 .068 .037
+material rope -1 .65 .46 .25
+material sage -1 .26 .51 .41
+material seam -2 .29 .035 .012
+material steel -22 .69 .74 .76
+material stone 37 .58 .47 .42 tile 1.34
+material trim -1 1 .86 .59
+# The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
+navmesh bruna_anglers.navtiles

@@ -135,7 +135,7 @@ TEST_CASE("map: the level's places that are points of interest; roads by class",
     CHECK(p.kind == Poi::BeachBar);
     REQUIRE(poi_for_place("race_track", p));
     CHECK(p.kind == Poi::DirtTrack);
-    for (const char* id : {"northbank","gallery","harbor","sports","fire_station","tow_yard","mall","recycling","gannet","bruna_lookout"}) {
+    for (const char* id : {"northbank","gallery","harbor","sports","fire_station","tow_yard","mall","recycling","gannet","bruna_lookout","bruna_anglers"}) {
         INFO(id);
         REQUIRE(poi_for_place(id,p));
         CHECK(p.kind != Poi::Travel);

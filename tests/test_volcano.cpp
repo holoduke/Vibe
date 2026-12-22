@@ -902,6 +902,43 @@ TEST_CASE("Bruna Lookout: a paved two-way entrance on a level shoulder below the
     }
 }
 
+TEST_CASE("Bruna Fishing Club has a continuous walk from the beach to deep water", "[places][bruna_lake]") {
+    const auto at=places::home().origin("bruna_anglers");
+    const auto src=res::read("asset:places/bruna_anglers/club.col");
+    REQUIRE(src.ok);
+    constexpr float water=20.9f+volcano::lake::brunaLakeRise;
+    REQUIRE(at.y>water+.8f);
+    CHECK(volcano::sample(at.x,at.z-19.f).height<water-3.f);
+    struct Box { glm::vec3 lo,hi; };
+    std::vector<Box> boxes;
+    std::istringstream lines{std::string(src.text())};
+    for (std::string row; std::getline(lines,row);) {
+        std::istringstream in(row);
+        std::string kind;
+        in>>kind;
+        if (kind!="box") continue;
+        Box b{};
+        REQUIRE(bool(in>>b.lo.x>>b.lo.y>>b.lo.z>>b.hi.x>>b.hi.y>>b.hi.z));
+        boxes.push_back(b);
+    }
+    for (float x : {-.55f,0.f,.55f}) {
+        float previous=volcano::sample(at.x+x,at.z+7.6f).height;
+        REQUIRE(previous>water);
+        for (int i=75;i>=-195;--i) {
+            const float z=float(i)*.1f;
+            float floor=volcano::sample(at.x+x,at.z+z).height;
+            for (const auto& b:boxes) {
+                if (b.lo.x>x || b.hi.x<x || b.lo.z>z || b.hi.z<z || b.lo.y>2.1f) continue;
+                floor=std::max(floor,at.y+b.hi.y);
+            }
+            INFO("x=" << x << " z=" << z << " floor=" << floor);
+            REQUIRE(std::abs(floor-previous)<.34f);
+            if (z<5.5f) REQUIRE(std::abs(floor-at.y)<.01f);
+            previous=floor;
+        }
+    }
+}
+
 TEST_CASE("Bruna Fuel leaves two drive-through lanes clear and joins the pass", "[volcano][places]") {
     const auto src=res::read("asset:places/bruna_fuel/stop.col");
     REQUIRE(src.ok);

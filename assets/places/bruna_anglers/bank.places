@@ -1,0 +1,7 @@
+# Raised on piles, with no change to the lake bed or the waterline.
+place bruna_anglers
+  shape rect -2514 5027 -2500 5056
+  at -2507 300.2 5048
+  clear rocks 3
+  clear trees 3
+  clear props 2

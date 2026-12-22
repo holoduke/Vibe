@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Bruna Fishing Club
+
+The [clubhouse](../../assets/places/bruna_anglers/place.pkg) stands on piles at the Lake Bruna travel point. The deck sits 1.2 m above the default water surface. The two open doorways align with five shore steps and the 14.5 m pier. The fishing gear and dry-stored canoe are scenery. The near level adds the tackle, signs, carved trout, lamps and club furniture. All levels share one collision file.
+
+Run the [Blender generator](../../tools/fishing_club/make_club.py) from the root, then run `vibe_navbake assets/places/bruna_anglers` to bake the walkable surfaces and register the tiles. The editable scene goes to `build/trshot/BrunaFishingClub.blend`. If the footprint changes, update the reed clearance in `bruna_lake_plants.h` and refresh the road data with `vibe_roadbake`. The `bruna_lake` tests check the walk from the shore to the casting platform.
+
 ## The hospital lawn
 
 The hospital and tower share a level terrace. Each package describes its part of the lawn in its own local coordinates. The north side follows the hospital kerb. Across the strip the tower plaza projects 1.7 m past the car park. Keep the two outlines in `tools/hospital/make_hospital.py` and `tools/tower/make_tower.py` in sync with their exported `.col` files.
