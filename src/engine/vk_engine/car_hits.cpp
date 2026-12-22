@@ -212,6 +212,7 @@ void VulkanEngine::npc_blasted(int agent, glm::vec3 vel) {
     bool body = false;
     for (MpAvatar& av : npc_bodies_)
         if (av.id == id && av.present) {
+            av.loss = {}; av.loss.off = gore::blast_takes(glm::length(vel), vel.x + 3.0f * vel.z);      // (what it tears off: game/gore.h)
             av.die = true; av.hit_kind = 2; av.hit_lives = false; av.hit_vel = vel; av.hit_edge = 0.0f;
             av.hit_pos = v.pos + glm::vec3(0.0f, 1.0f, 0.0f); av.hit_dir = flat_dir(vel); av.hit_power = 1.0f; av.hit_age = 0.0f;
             av.dying_st.yaw = v.yaw; av.dying_st.vx = 0.0f; av.dying_st.vz = 0.0f;
@@ -253,6 +254,9 @@ void VulkanEngine::npc_blast(glm::vec3 centre, float reach, float at_centre) {
             physics_->ragdoll_impulse(c.rag, size_t(k), vel * c.mass[k], p);
         }
         c.blow = 2;       // (thrown: no longer held to a fall's speeds)
+        if (!c.car_pin && c.fallen < 0 && c.fate != 1)
+            for (const uint16_t off = gore::blast_takes(glm::length(vel), vel.x + 3.0f * vel.z); int k : { 3, 4, 5, 6, 7, 8, 9, 10 })
+                if ((off >> k & 1u) && c.av.loss.attached(k)) gore_cut(c, k, vel, true);
     }
 }
 

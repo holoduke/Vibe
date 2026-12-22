@@ -632,6 +632,8 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     // (the shot that killed took a limb off: game/gore.h)
     if (from && !c->car_pin) for (int k = gore::kFirstLimb; k < kCorpseParts; ++k) if (from->loss.cut(k)) gore_cut(*c, k, hit_dir, true);
     if (c->av.head_damage.gone()) { const int skull = body_bone("Head"); for (auto& w : c->av.wounds) if (w.bone == skull) w = {}; }
+    else if (c->av.skull_open() && blow_kind == 0 && !c->car_pin)      // (it empties itself)
+        blood_wound(int(c - corpses_.data()), 2, glm::inverse(c->q0[2]) * (hit_pos + 0.14f * glm::normalize(hit_dir + glm::vec3(0.0f, 1e-5f, 0.0f)) - c->p0[2]), 3.0f);
     corpse_obstacles(0.0f);     // (the cars beside it are there before it falls)
     if (c->car_pin && blow_kind==0) {
         // Preserve the cabin's translation. Hand-over from a seated animation
@@ -1040,7 +1042,7 @@ void VulkanEngine::corpses_update(float dt) {
         // and weaker; a head shot has none of it (PhysicsWorld::ragdoll_tone).
         if (physics_ && c.blow == 0 && !c.car_pin && c.tone >= 0.0f) {
             constexpr float kTone = 1.1f;
-            const float u = c.av.head_damage.gone() ? 0.0f : glm::clamp(1.0f - c.age / kTone, 0.0f, 1.0f);
+            const float u = c.av.head_broken() ? 0.0f : glm::clamp(1.0f - c.age / kTone, 0.0f, 1.0f);
             c.tone = u > 0.0f ? u * u : -1.0f;
             physics_->ragdoll_tone(c.rag, std::max(c.tone, 0.0f));
         }

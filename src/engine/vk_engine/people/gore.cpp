@@ -84,7 +84,7 @@ void VulkanEngine::gore_cut(Corpse& c, int part, glm::vec3 dir, bool thrown) {
 void VulkanEngine::gore_tick(Corpse& c, float dt) {
     // THE LAST TWITCHES: for a few seconds after somebody shot has fallen, a limb jerks now and then, weaker and rarer. Not with the
     // head gone, not in a car, not somebody who will be helped up.
-    if (physics_ && dt > 0.0f && c.blow == 0 && c.fallen < 0 && c.fate != 1 && !c.car_pin && !c.av.head_damage.gone() && c.age > 1.1f && c.age < 6.0f) {
+    if (physics_ && dt > 0.0f && c.blow == 0 && c.fallen < 0 && c.fate != 1 && !c.car_pin && !c.av.head_broken() && c.age > 1.1f && c.age < 6.0f) {
         const float ebb = 1.0f - (c.age - 1.1f) / 4.9f;
         if (frand_range(spawn_rng_state_, 0.0f, 1.0f) < dt * (0.6f + 2.6f * ebb)) {
             const int k = 5 + int(frand_range(spawn_rng_state_, 0.0f, 5.99f));          // (forearms, thighs, shins)
@@ -109,17 +109,17 @@ void VulkanEngine::gore_tick(Corpse& c, float dt) {
 }
 
 // VIBE_GORE_CAM=<m>[,<piece 0|1>[,<deg>[,<up>]]]: the eye looks at the end of the last limb that came off - 0 on the body, 1 on the limb
-// itself, 2 at the body's chest - from that far, <deg> round the way it points, <up> metres above (captures).
+// itself, 2 at the body's chest, 3 at its head - from that far, <deg> round the way it points, <up> metres above (captures).
 void VulkanEngine::gore_cam(glm::vec3& eye_out, glm::mat4& view) const {
     static const char* spec = std::getenv("VIBE_GORE_CAM");
     if (!spec) return;
     float dist = 0.5f, deg = 0.0f, up = 0.2f; int which = 0;
     std::sscanf(spec, "%f,%d,%f,%f", &dist, &which, &deg, &up);
     const Corpse* c = nullptr;
-    for (const Corpse& o : corpses_) if (o.rag && (which == 2 || !o.av.pieces.empty()) && (!c || o.age < c->age)) c = &o;
+    for (const Corpse& o : corpses_) if (o.rag && (which >= 2 || !o.av.pieces.empty()) && (!c || o.age < c->age)) c = &o;
     if (!c) return;
     glm::vec3 at = c->pelvis_last, n(0.0f, 1.0f, 0.0f);
-    if (which == 2) { glm::quat q; if (physics_) physics_->ragdoll_part(c->rag, 1, at, q); }
+    if (which >= 2) { glm::quat q; if (physics_) physics_->ragdoll_part(c->rag, size_t(which - 1), at, q); }
     else {
         const auto& p = c->av.pieces.back();
         at = glm::vec3(c->av.model * glm::vec4(which ? p.at : p.body_at, 1.0f));

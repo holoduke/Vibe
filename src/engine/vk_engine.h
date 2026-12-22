@@ -1684,7 +1684,7 @@ private:
     struct MpAvatar;
     bool avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const;
     static constexpr uint32_t kPaletteStride = kSkinBones*3 + (kBodyWounds-3)*2;
-    void avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site = {}, bool down = false);      // a bullet hole in somebody drawn (player_body.cpp): it stays on the body
+    void avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site = {}, bool down = false, bool open = false);      // a bullet hole in somebody drawn (player_body.cpp): it stays on the body
     int  body_push_rows(const std::vector<glm::vec4>& rows);
     VkPipeline pipeline_skin_ = VK_NULL_HANDLE, pipeline_skin_gbuf_ = VK_NULL_HANDLE;
     VkShaderModule skin_vert_module_ = VK_NULL_HANDLE;
@@ -1736,10 +1736,13 @@ private:
         uint8_t       dress = 0;
         uint8_t       build = 0;                       // ... and on which body (people_body_build): the pose is put on its joints
         uint8_t       outfit = 0;                      // a player's chosen outfit of his identity (0 its first; PlayerState::outfit, player_outfit_now)
-        struct Wound { int bone = -1; glm::vec3 c{0.0f}, n{0.0f}; double born = 0.0; float size = 1.0f; };
+        struct Wound { int bone = -1; glm::vec3 c{0.0f}, n{0.0f}; double born = 0.0; float size = 1.0f;
+                       mutable glm::vec3 run{0.0f}; mutable float run_age = 0.0f; };      // (the way its blood runs, in the bone's rest space: down as it was while it still ran)
         std::array<Wound, kBodyWounds> wounds{};                 // where bullets went in: the bone, the place and the way in, in its rest space (avatar_wound)
         uint8_t       wound_next = 0;
         bodyhit::HeadDamage head_damage{};
+        bool skull_open() const { for (const Wound& w : wounds) if (w.bone >= 0 && w.size >= gore::kOpen) return true; return false; }      // (game/gore.h Head::Open)
+        bool head_broken() const { return head_damage.gone() || skull_open(); }
         // WHAT CAME OFF (game/gore.h; people/gore.cpp): the limbs shot off, and per limb its own copy of the pose - the same body mesh
         // with all but that limb drawn together into the joint. `body_*`: the joint on what it came off, `at/axis`: on the limb.
         struct GorePiece { int part = 0, palette = -1, palette_prev = -1; glm::vec3 body_at{0.0f}, body_axis{0.0f}, at{0.0f}, axis{0.0f};

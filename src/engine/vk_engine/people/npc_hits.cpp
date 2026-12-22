@@ -201,7 +201,11 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
             if (!cabin_fire) avatar_wound(av, hit, dir, site, true);
             av.loss = {};
             if (off >= 0) av.loss = loss;
-            if (gradual && !car && gore::bursts_head(site, chance)) { av.head_damage.hits = 3; spawn_blood(hit, dir, true, site, true); }
+            if (const gore::Head head = gradual && !car ? gore::head_of(site, chance) : gore::Head::Whole; head != gore::Head::Whole) {
+                av.head_damage.hits = head == gore::Head::Burst ? 3 : 2;
+                if (head == gore::Head::Open) avatar_wound(av, hit, dir, site, true, true);
+                spawn_blood(hit, dir, true, site, true);
+            }
             av.shot_result = rescue ? MpAvatar::ShotResult::Rescue : MpAvatar::ShotResult::Dead;
             av.shot_site = site;
             av.die = true; av.hit_kind = 0; av.hit_pos = hit; av.hit_dir = dir; av.hit_power = 1.0f; av.hit_age = 0.0f;
@@ -356,6 +360,18 @@ void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit
             b.pos += fan*fr(0.f,.065f);
         }
         b.seed = fr(0.0f, 50.0f);
+        blood_.push_back(b);
+    }
+    // WHAT GOES OUT WITH THE BULLET: a narrow cone of larger drops, fast enough to reach a wall some metres behind him, where they
+    // land long and run down.
+    const int jet = burst ? 46 : fatal ? 26 : site.heavy ? 12 : 0;
+    for (int i = 0; i < jet; ++i) {
+        Blood b;
+        const float ang = fr(0.0f, 6.2831853f), wide = fr(0.0f, 1.0f), u = fr(0.0f, 1.0f);
+        b.pos = pos + d * fr(0.10f, 0.22f);
+        b.vel = glm::normalize(d + (s1 * std::cos(ang) + s2 * std::sin(ang)) * (wide * wide * (burst ? 0.55f : 0.34f))) * fr(7.0f, burst ? 17.0f : 21.0f);
+        b.size = 0.004f + 0.010f * u * u * u;
+        b.life = 4.0f; b.seed = fr(0.0f, 50.0f);
         blood_.push_back(b);
     }
 }

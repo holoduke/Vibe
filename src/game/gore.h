@@ -5,6 +5,7 @@
 // point, the way and the site), so the draw of lots is made from the hit itself and falls the same everywhere.
 #include "game/body_hit.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -61,7 +62,32 @@ inline float half_through(bodyhit::Zone z) {
     return z == Z::Head ? 0.085f : z == Z::Chest ? 0.115f : z == Z::Abdomen ? 0.105f : z <= Z::RightHand ? 0.045f : 0.065f;
 }
 
+// What a shot that kills by the head does to it: the skull burst whole, or blown OPEN - a part of it gone on the bullet's way out,
+// the face and the rest left (people.glsl people_skull). A rifle's from close by always one of the two; a pistol's opens it now and then.
+enum class Head { Whole, Open, Burst };
+inline Head head_of(bodyhit::Site site, float chance) {
+    if (site.zone != bodyhit::Zone::Head) return Head::Whole;
+    if (site.heavy) return chance < 0.6f ? Head::Open : Head::Burst;
+    return chance < 0.33f ? Head::Open : Head::Whole;
+}
+// A wound of this size and more is an open skull: kOpen + ten times the radius of what is gone (m).
+constexpr float kOpen = 20.0f, kOpenRadius = 0.078f;
+
+// A BLAST tears limbs off whom it throws hard: `speed` (m/s) is what it gives the body (npc/hit_physics.h blast_velocity: 11 at a
+// burning car's middle, 5 two metres from it, 26 at a missile's). At most three, the outer ones first to go; none under 3.5 m/s.
+inline uint16_t blast_takes(float speed, float seed) {
+    Loss l;
+    const float p = std::clamp((speed - 3.5f) / 6.0f, 0.0f, 1.0f);
+    constexpr int order[] = { 5, 9, 6, 10, 3, 7, 4, 8 };
+    int n = 0;
+    for (int k : order) {
+        const float x = lot(seed, speed, float(k));
+        if (n < 3 && x < p * (k == 5 || k == 6 || k >= 9 ? 0.42f : 0.26f)) { l.off = uint16_t(l.off | 1u << k); ++n; }
+    }
+    return l.off;
+}
+
 // Does a shot that kills by the head burst it? A rifle's from close by does; a pistol's one time in three.
-inline bool bursts_head(bodyhit::Site site, float chance) { return site.zone == bodyhit::Zone::Head && (site.heavy || chance < 0.33f); }
+inline bool bursts_head(bodyhit::Site site, float chance) { return site.zone == bodyhit::Zone::Head && head_of(site, chance) == Head::Burst; }
 
 } // namespace vibe::gore

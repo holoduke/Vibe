@@ -152,15 +152,23 @@ Added 2026-12-22. `game/gore.h` has the rules, `vk_engine/people/gore.cpp` the b
   one more body draw while it lies there, nothing for anybody whole.
 - **The raw ends.** `gore_stumps` writes them into the last wound slots (w = 10 + ten times the radius); `people_stump` makes bone and
   marrow, bundles of muscle, a rim of fat and the soaked cloth or skin below. A burst head's neck is one of these too.
-- **Heads.** The shot that kills by the head bursts it: a rifle's always, a pistol's one time in three. Nobody acts a fall with a limb
+- **Heads.** The shot that kills by the head (`gore::head_of`): a rifle's blows the skull open six times in ten and bursts it whole
+  otherwise, a pistol's opens it one time in three. An open skull is a wound of size `kOpen` and more; `people_skull` lets the eye's ray
+  go on through the part that is gone and shows the inside, or what stands behind. Nobody acts a fall with a limb
   or the head gone: the physics has the body at once.
 - **Holes.** A torn wound is a channel, not a dark patch: the pixel's view ray is met with the channel's wall, lit less the deeper
   it is. Through a dead body the eye sees what stands behind it (`gore::half_through`, the length of the wound's axis).
+- **Bones.** A rifle's hole in the chest bares the ribs round it and shows a broken one inside (`people_rib`, laid out in the rest pose);
+  a limb's hole shows the two ends of its bone, a belly's the gut. All in `people_wounds`: nothing is loaded.
+- **Blood that runs.** Three threads go down over skin or cloth from each wound (`people_runs`). Their way is kept in the bone's rest space
+  (`Wound::run`): down, following the body less and less the longer it has bled, and packed over the age in the wound's row.
+- **Blasts** take limbs off whom they throw at over 3.5 m/s, at most three (`gore::blast_takes`), also off bodies that lie there.
+- **Behind him** a narrow jet of larger drops goes out with the bullet, fast enough to reach a wall some metres away (`spawn_blood`).
 - **Who keeps his feet** is thrown off his place along the shot and steps back onto his way (a whole motion of its own for most hits: `animation.md` "Whole-body hit motions"; else `anim/stagger.h`): a displacement of the
   drawn body with its velocity, stopped short of a wall. After a fall a limb twitches now and then for a few seconds (`gore_tick`).
 
 To look at it: `VIBE_NPC_CAM=walk,2.6,40,1.4,1.1 VIBE_NPC_CAM_STAY=1 VIBE_TEST_NPC_INJURY=600,606,.6,10` (the zone: `game/hit_site.h`), and
-`VIBE_GORE_CAM=<m>,<0 body | 1 limb | 2 chest>,<deg>,<up>` for the ends close up.
+`VIBE_GORE_CAM=<m>,<0 body | 1 limb | 2 chest | 3 head>,<deg>,<up>` for the ends close up.
 
 ## Crawling and recovery
 

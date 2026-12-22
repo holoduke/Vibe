@@ -105,3 +105,26 @@ TEST_CASE("Every kind of hit has several falls and standing reactions, the same 
     for (bool b : stood) CHECK(b);
     CHECK(hits::left(0.0f) == 1.0f); CHECK(hits::left(hits::kReturn) == 0.0f);
 }
+
+TEST_CASE("A head shot opens or bursts a skull, a blast tears off by its strength", "[gore]") {
+    int open = 0, burst = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const float c = (float(i) + 0.5f) / 1000.0f;
+        const auto h = gore::head_of({ Zone::Head, true }, c);
+        CHECK(h != gore::Head::Whole);
+        open += h == gore::Head::Open; burst += h == gore::Head::Burst;
+        CHECK(gore::head_of({ Zone::Head, false }, c) != gore::Head::Burst);
+        CHECK(gore::head_of({ Zone::Chest, true }, c) == gore::Head::Whole);
+    }
+    CHECK(open > 400); CHECK(burst > 300);
+    int weak = 0, strong = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const float seed = 0.37f * float(i);
+        CHECK(gore::blast_takes(3.4f, seed) == 0);
+        const uint16_t w = gore::blast_takes(4.3f, seed), s = gore::blast_takes(20.0f, seed);
+        CHECK(s == gore::blast_takes(20.0f, seed));
+        CHECK(std::popcount(unsigned(s)) <= 3); CHECK((s & 7u) == 0);
+        weak += w != 0; strong += s != 0;
+    }
+    CHECK(strong > 850); CHECK(weak < strong / 2 + 150); CHECK(weak > 50);
+}
