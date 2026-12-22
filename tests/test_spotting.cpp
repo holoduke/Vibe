@@ -9,6 +9,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace vibe;
 
@@ -46,12 +47,20 @@ TEST_CASE("spotting: the package is there and its people, its caravan and its ba
     // the nav: a vendor, spotters, and the counter's places where engine/spotting.h has the counter
     std::ifstream f(p.root + "/spotting.nav");
     REQUIRE(f);
+    std::vector<glm::vec2> positions;
     std::string line; int vendor = 0, spotters = 0, counter = 0; bool counter_mid = false;
     while (std::getline(f, line)) {
         std::istringstream ls(line); std::string kw, kind; float x, y, z;
         if (!(ls >> kw) || kw != "spot" || !(ls >> kind >> x >> y >> z)) continue;
         if (kind == "vendor") ++vendor;
-        if (kind == "spotter" || kind == "spotter_hi") ++spotters;
+        if (kind == "spotter" || kind == "spotter_hi") {
+            ++spotters;
+            // Each spot can be occupied. A different foot height does
+            // not separate the bodies on the ground and the raised deck.
+            const glm::vec2 here(x,z);
+            for (const auto& other:positions) REQUIRE(glm::distance(here,other)>.85f);
+            positions.push_back(here);
+        }
         if (kind == "counter") { ++counter; if (std::abs(x - spotting::kCounter.x) < 0.05f && std::abs(z - spotting::kCounter.y) < 0.05f) counter_mid = true; }
     }
     REQUIRE(vendor == 1);

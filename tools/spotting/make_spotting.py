@@ -561,7 +561,8 @@ def fence():
         collide((xs[k], FY - 0.1, TOP), (xs[k + 1], FY + 0.14, TOP + 1.2))
     # the spotters along it (some with binoculars, some with cameras: their hands are the NPC engine's)
     aim = (0.0, 150.0, -30.0)          # (the runway's middle, from here: north and below)
-    for x in (-15.5, -11.0, -7.5, -3.0, 1.0, 4.5, 9.0, 12.5, 16.0):
+    # Keep the existing slot order. The deck occupies x=-1.2 through 2.8.
+    for x in (-15.5, -11.0, -7.5, -3.0, 14.25, 4.5, 9.0, 12.5, 16.0):
         SPOTS.append(('spotter', x, FY - 0.55, TOP, 0.0, 1.0, aim))
     NODES.append(('fence_w', -10.0, FY - 2.0, TOP)); NODES.append(('fence_m', 0.0, FY - 2.0, TOP)); NODES.append(('fence_e', 10.0, FY - 2.0, TOP))
     # two step ladders at the fence, a spotter on each (aluminium A-frames, the top step 0.9 m up)
