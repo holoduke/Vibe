@@ -16,6 +16,14 @@ bash tools/dev/bld.sh --tests=roadbake
 
 At the signals, `mall/main` and `works_depot/access` meet the highway at the same point. A single side road normally reconstructs the highway up to eight metres behind its opening. At a crossroads this could replace the opposite entrance with verge. The road field stores the wider arm’s half width in `hw_jn[4*r+3].w` for both paved arms. A positive value restricts each arm to its side for both surface and paint and leaves a gap in the through lines for the yellow box. A T-junction keeps zero. The test checks the two records, the tower T-junction, overhead clearance and the exit markings against the road network.
 
+### Signal placement
+
+The exit lane on the approach from Bruna Pass extends past the ordinary Coast Road shoulder. The west signal at Kestrel Court stands 9.35 m from the centreline, behind the barrier. Both repeaters stand back along the access road. The mall generator writes these positions into `mall.col`.
+
+At setup, [signal_plan.h](../../src/engine/signal_plan.h) checks each base and service cabinet against the built paving, including ramps, bus bays and junction corners. A low cabinet can fit under an elevated ramp. A mast must clear the deck. If a road moves under a post, setup searches up to 6 m toward the verge before creating the model and collider. Stop lines, lane directions and traffic phases keep their positions. With no safe location, setup logs the conflict and omits the affected secondary head or unsited junction.
+
+The `signals` tests check all 29 sites before automatic correction and reproduce the old west post blocking the exit lane.
+
 ## Highway wear and dirt tracks
 
 The highway and bridge deck share `rm_hw_asphalt` in [road_field.glsl](../../shaders/road_field.glsl).
@@ -664,7 +672,7 @@ data to check it from yet):
 | 5 | Lane lines run on through a mouth without a step: the road's lines in a mouth are laid along its BEND (`hw_jn[4r+2].w`), not along a chord | *by rule* (`road_field.glsl`, `highway.cpp bake`) |
 | 6 | Every road that leaves a through road is the way to a DESTINATION of `home.signs` - the sign rules then stand a direction board before it and a fingerpost at it, and a confirming board after | *checked* (`Arm::signed_for`; `junction_check::destinations()`) |
 | 7 | A side road gives way or stops where it meets its road (give-way dashes / a stop line by its junction record, the sign by `home.signs` `mouth`); a junction with lights has their stop lines | *checked* as "has a junction record" (the ruler of 2026-12-11) |
-| 8 | Nothing stands in the driving line: no sign within 1.5 m of any road's or ramp's paving (`road_signs.h foot_clear` - also along a slip lane), kerbs, poles and lamps beyond the verge | signs *by rule*; the rest *by eye* |
+| 8 | Road signs keep 1.5 m clear of paving. Signal bases and cabinets stay outside the road and slip lanes. | Signs use `road_signs.h foot_clear`. [Signal placement](#signal-placement) checks both the authored and runtime positions. Other furniture needs visual review. |
 | 9 | The ground is level across a joint: no step over 4.5 cm (side road), a ramp's sheet comes down to 1 cm over the road it ends on | *checked* for side roads, dirt roads, lanes and plot ends; a merge's sheet *by eye* |
 | 10 | The NPC traffic's lanes are where the paint says: a lane leaving for a ramp has reached the ramp's middle 35 m in, inside the taper's paving | *by rule* (`commute.cpp kBlend` 35 m against `ramp_taper::kLen` 50 m: worked out, not run); the turns at mouths: `[roadfit]` |
 

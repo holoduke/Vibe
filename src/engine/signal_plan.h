@@ -15,6 +15,8 @@
 #include "engine/road_walk.h"
 
 #include <glm/glm.hpp>
+#include <array>
+#include <optional>
 
 namespace vibe::signal_plan {
 
@@ -48,6 +50,54 @@ struct T {
 };
 
 inline glm::vec2 right_of(glm::vec2 f) { return glm::vec2(-f.y, f.x); }
+
+// Check the whole flange and collision box, then the service cabinet to the
+// right of the mast (tools/signal/make_signal.py). distance includes flares,
+// slip lanes and bus bays. Sample in world metres even on narrow roads.
+inline bool base_clear(glm::vec2 foot, glm::vec2 f, bool pedestrian = false) {
+    const glm::vec2 right = right_of(f);
+    const float pad = pedestrian ? .20f : .35f;
+    for (float x : {0.f, -pad, pad})
+        for (float z : {0.f, -pad, pad}) {
+            const auto p = foot + right*x + f*z;
+            if (highway::distance(p.x,p.y) <= highway::kPaved) return false;
+        }
+    if (pedestrian) return true;
+    for (float x : {.35f, .65f, .96f})
+        for (float z : {0.f, -.30f, .30f}) {
+            const auto p = foot + right*x + f*z;
+            if (highway::distance(p.x,p.y) > highway::kPaved) continue;
+            // A 1.15 m cabinet fits underneath the elevated return ramp at
+            // Kestrel Court. The full-height mast above must clear the deck.
+            float deck, d, h, s;
+            if (!highway::ramp_at(p.x,p.y,0.f,deck) ||
+                !highway::nearest(p.x,p.y,20.f,d,h,s) || std::abs(d) <= highway::kPaved ||
+                deck < h + 2.5f) return false;
+        }
+    return true;
+}
+
+// Keep the stop line and traffic logic fixed if a future road moves under
+// a post. Search only towards that post's verge, once during world setup.
+inline std::optional<glm::vec2> site(glm::vec2 foot, glm::vec2 f, glm::vec2 outward, bool pedestrian = false) {
+    for (int step=0; step<=24; ++step) {
+        const auto p = foot + outward*(.25f*step);
+        if (base_clear(p,f,pedestrian)) return p;
+    }
+    return std::nullopt;
+}
+
+// Airfield and the fallback for a T without a junction record.
+using Approaches = std::array<Approach,3>;
+inline Approaches approaches(glm::vec2 jc, glm::vec2 sb, glm::vec2 side, glm::vec2 into, float side_lane) {
+    auto approach = [](glm::vec2 centre, glm::vec2 f, float lane, float verge) {
+        const auto stop = centre + right_of(f)*lane;
+        return Approach{stop, f, lane, stop + right_of(f)*verge + f*.45f};
+    };
+    return {approach(jc - sb*kMainBack, sb, kMainLane, kMainVerge),
+            approach(jc + sb*kMainBack, -sb, kMainLane, kMainVerge),
+            approach(side, into, side_lane, side_lane+1.65f)};
+}
 
 // `side_lane`: the side road's lanes from its middle; `walk`: its pavements' width (0: none - no crossing).
 inline T plan(const highway::Junction& M, float side_lane, float walk) {
