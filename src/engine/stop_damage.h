@@ -47,6 +47,54 @@ constexpr uint32_t bit(Part p) { return 1u<<p; }
 constexpr uint32_t supports = bit(FrontL)|bit(FrontR)|bit(RearL)|bit(RearR);
 constexpr uint32_t glazing = bit(PaneL)|bit(PaneC)|bit(PaneR)|bit(EndL)|bit(EndR);
 
+// The rear posts also own the rails and narrow intermediate mullions. A shot
+// in one of those, the flag, or a seat board can't take out the main support.
+inline float failure_load(Part part, glm::vec3 p) {
+    const float r2 = p.x*p.x + p.z*p.z;
+    if (supports & bit(part)) return r2 < .065f*.065f ? 6.f : 0.f;
+    if (part==Sign) return r2 < .07f*.07f && p.z>-.041f ? 4.f : 0.f;
+    if (part==Lamp) return r2 < .065f*.065f && p.y<4.4f ? 8.f : 0.f;
+    if (part==Bench && p.y<.39f && std::abs(std::abs(p.x)-1.2f)<.10f) return 5.f;
+    if (part==Bin && p.y<.13f) return 3.f;
+    return 0.f;
+}
+
+inline prop_break::ShotOut strike(prop_break::Session& session, uint32_t key, glm::vec3 p,
+                                  glm::vec3 normal, bool lamp, float scale) {
+    const auto piece=part(key);
+    auto& st=session.at(key);
+    if (st.phase==prop_break::Phase::Fallen) return {};
+    if (glazing & bit(piece)) return prop_break::shot(st,Kind::StopGlass,false);
+    prop_break::ShotOut out;
+    if ((lamp || piece==Map) && !st.dark) st.dark=out.dark=true;
+    // The thin case can pull free of its clips. Heavy members fail only at
+    // a locally damaged section. A shotgun pellet carries much less load.
+    const float damage=scale*scale;
+    if (piece==Map) {
+        st.post+=damage;
+        out.falls=st.post>=float(prop_break::spec(Kind::StopMap).post_hits);
+    } else if (const float load=failure_load(piece,p); load>0.f) {
+        float total=damage;
+        for (const auto& h:st.holes) {
+            const auto d=p-h.p;
+            if (glm::dot(d,d)<.18f*.18f) total+=h.damage;
+        }
+        out.falls=total>=load;
+        session.add_hole(key,{p,normal,damage});
+    }
+    return out;
+}
+
+// When the socket tears, the roof load tips each rail assembly outwards
+// about its lower edge. A slow push straight along the rail can leave
+// both feet balanced and the detached roof still propped up on them.
+inline void tip_post(Part part, glm::vec3 ax, glm::vec3 az, glm::vec3& velocity, glm::vec3& spin) {
+    const glm::vec3 out=part==FrontL ? -ax : part==FrontR ? ax : -az;
+    constexpr float rate=1.45f;
+    velocity+=out*(rate*mounts[part].half.y);
+    spin=glm::cross(glm::vec3(0,1,0),out)*rate+spin*.22f;
+}
+
 // A lost corner releases the glass clamped to it. Once the load
 // falls outside the remaining supports the canopy tears free.
 constexpr uint32_t released(uint32_t lost) {

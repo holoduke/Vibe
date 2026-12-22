@@ -279,7 +279,9 @@ public:
     // pole): boxes in its own frame as one dynamic body at `pos`/`rot`, of `mass` kg (inertia from the boxes), born
     // moving. And a static height field of n x n heights (rows along z) from `origin`, `cell` apart: the ground under
     // such a piece where the physics has none (beyond the home tile). Both are removed with remove_body.
-    uint32_t add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass, glm::vec3 linvel, glm::vec3 angvel);
+    // Set swept_shots when the caller traces projectiles and supplies their impulses itself.
+    uint32_t add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass,
+                                 glm::vec3 linvel, glm::vec3 angvel, bool swept_shots=false);
     // Loose stone. Points in the rendered model's local frame, in metres.
     uint32_t add_debris_hull(const std::vector<glm::vec3>& points, glm::vec3 pos, glm::quat rot,
                              float mass, glm::vec3 linvel, glm::vec3 angvel);

@@ -507,7 +507,7 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
                 if (g.name == "g_neon_b" || g.name == "g_lcd") m.emissive *= 0.3f;
                 m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
                 for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
-                if (&out==&stop_proto_) roadside::stops::remember(part,m);
+                if (&out==&stop_proto_) roadside::stops::remember(part,m,g.name);
                 std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
                 build_mesh_part_blas(one);
                 out.push_back(one[0]);
@@ -542,7 +542,7 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
             stop_inst_.push_back(stop_proto_);
             for (CastleMeshGpu& g : stop_inst_.back()) { g.xf = g.xf_prev = M; g.bmin = kerb - glm::vec3(6.0f); g.bmax = kerb + glm::vec3(6.0f); }
             roadside::stops::place(unsigned(stop_inst_.size()-1), M);
-            log::infof("[bus] stop %d at (%.0f, %.1f, %.0f)", i, kerb.x, kerb.y, kerb.z);
+            log::infof("[bus] stop %d at (%.3f, %.3f, %.3f), yaw %.6f", i, kerb.x, kerb.y, kerb.z, yaw);
         }
         // ... and the stops of the packages' bus places (highway::bus_places - a roads file's `busstop`) that the NPC world
         // does not serve (yet): the same model at the same rule's kerb (npc.cpp: 12 m before the place as each bus comes,
@@ -569,6 +569,14 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
                 log::infof("[bus] stop of %s (not served by a bus yet) at (%.0f, %.1f, %.0f), yaw %.3f", P.id.c_str(), k.x, k.y, k.z, yw);
             }
         }
+    }
+    // Keep power local to each fixture, including damage received on join.
+    for (size_t k=0;k<stop_proto_.size();++k) {
+        const auto light=stop_proto_[k].emissive;
+        if (light.w==0.f) continue;
+        const auto part=roadside::stops::groups[k];
+        for (size_t i=0;i<stop_inst_.size();++i)
+            stop_inst_[i][k].emissive=prop_break::session().dark(stop_damage::id(unsigned(i),part)) ? glm::vec4(0) : light;
     }
     const glm::vec3 eye = player_.eye_position();
     size_t n = 0;

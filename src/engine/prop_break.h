@@ -217,7 +217,7 @@ inline bool swing_still(const Swing& sw) {
 
 // ---- what the session keeps of one thing
 enum class Phase : uint8_t { Intact = 0, Loose = 1, Fallen = 2 };
-struct Hole { glm::vec3 p{0.0f}, n{0.0f, 0.0f, 1.0f}; };     // in the thing's own frame: where, and the face it went in by
+struct Hole { glm::vec3 p{0.0f}, n{0.0f, 0.0f, 1.0f}; float damage = 1.f; }; // in the thing's frame
 constexpr size_t kMaxHoles = 40;
 struct State {
     Phase phase = Phase::Intact;

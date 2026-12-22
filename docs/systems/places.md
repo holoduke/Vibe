@@ -1264,6 +1264,23 @@ both served stops and the other stops in road packages. Each stop has a stable b
 32 IDs under `Source::Shelter`. The draw list, player collision, ragdoll proxies and
 vehicle obstacles all check the same break state. Events and late joins use PropBreak.
 
+Bullets use the material groups in `assets/bus/stop.mesh`. The shelter pass clips
+the shot at the nearest triangle before testing objects farther down its path.
+The road pass leaves out the shelter's vehicle boxes and resolves any closer
+obstruction before applying damage. The decal stays in the struck part's frame
+as it falls. Marks share the moving decal budget and expire after 90 seconds.
+The lamp head, ceiling strip and route display lose power individually. The
+route case can pull free. Repeated hits within 18 cm on a main post, bench
+leg or bin base accumulate damage. Impacts on trim and boards leave the
+supports intact. When a corner gives way under fire, the roof load tips
+the assembly outward about its lower edge to clear the canopy. While
+debris moves, the physics simulation includes the raised paving, bench
+and bin. These use the same temporary collision shapes as ragdolls.
+The session keeps support damage locally and replicates
+power loss and falls. A loose shelter part uses the same collision layer as
+a ragdoll. The mesh sweep supplies a single bounded impulse, so a tracer
+can't launch it. Use `VIBE_LOG_BREAK=1` for part, local hit and material.
+
 The five toughened panes share the glass fragment budget and shatter sound. Losing a
 corner releases its attached glazing. Two failed corners release the remaining frame
 and canopy. A bench, bin, timetable or lamp can come loose independently. The larger
