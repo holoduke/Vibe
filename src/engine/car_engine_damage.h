@@ -10,6 +10,34 @@ namespace vibe::car_engine {
 constexpr float block_width_fraction=1.f/3.f;
 constexpr float block_height=.70f;
 
+// Sump and bellhousing centres measured inboard of the driven engine end.
+// The mesh, spill and damage test use the same local coordinates.
+struct FloorUnits { float sump, transmission; };
+inline FloorUnits floor_units(float front, float rear, bool aft) {
+    const float axle=aft ? rear:front, sign=aft ? -1.f:1.f;
+    const float bay=std::min(.34f*(rear-front),.95f);
+    return {axle+sign*.25f*bay,axle+sign*.80f*bay};
+}
+
+// Only called for a confirmed floor blow, after the landing allowance
+// and the shared impact history. A broad landing loads the rails and
+// spreads the force. A concentrated strike can reach the units between
+// them. Use peak intrusion so repeated samples cannot pump up the loss.
+inline void strike_floor(RunningGear& gear,FloorUnits units,glm::vec3 p,
+                         float speed,float half_width,float half_length,float toughness) {
+    const float spread=std::max(half_width,half_length);
+    const float depth=crush_of(speed,toughness)*(1.f-smooth(.11f,.48f,spread));
+    if (depth<=.075f) return;
+    const float side=std::max(0.f,std::abs(p.x)-half_width);
+    const auto intrusion=[&](float z,float radius) {
+        const float dz=std::max(0.f,std::abs(p.z-z)-half_length)/.31f;
+        const float dx=side/radius;
+        return depth*(1.f-smooth(.32f,1.f,dx*dx+dz*dz));
+    };
+    gear.oil_leak=std::max(gear.oil_leak,smooth(.075f,.235f,intrusion(units.sump,.28f)));
+    gear.gearbox=std::max(gear.gearbox,smooth(.125f,.36f,intrusion(units.transmission,.22f)));
+}
+
 // Project the contact patch towards the power unit over the actual
 // crush stroke. A hit outside the block may rupture a radiator hose
 // without igniting the engine. Body coordinates have the nose at -Z.

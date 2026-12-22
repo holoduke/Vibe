@@ -1,6 +1,16 @@
 # Vehicle dynamics and crash checks
 
-Updated 2026-12-19. This covers the cage solver used for the driven car, race opponents and active crash partners. Traffic outside that group keeps its cheaper motion model.
+Updated 2026-12-22. This covers the cage solver used for the driven car, race opponents and active crash partners. Traffic outside that group keeps its cheaper motion model.
+
+## Vehicle floors and sliding contact
+
+[The cage solver](../src/engine/cage_car.cpp) uses the angle between the road normal and the car's up axis. When the floor slides nearly parallel to the road, [the sliding share](../src/engine/car_landing.h) reduces friction and the amount of grip that persists after a hard strike. It fades out below 2 m/s, when the normal speed dominates, or when the car tips onto a corner. The normal impulse, tyre friction and suspension travel are unchanged. Only a touch within the solver's contact tolerance can leave residual grip.
+
+The driven car passes [floor impacts](../src/engine/car_engine_damage.h) through the landing allowance and impact history first. A local blow can deform the oil pan or transmission housing. Load spread across the rails reduces that intrusion. The peak deformation drives the existing oil loss, drivetrain and repair systems. Forward speed alone contributes no damage. The tuning values are gameplay estimates.
+
+[The underbody mesh](../src/engine/car_underbody.h) samples the skin between the axles at load time. The frame and metal parts bind to the existing deformation cage as internal pieces, so they cannot lower the collision floor or enlarge a panel. The engine location also determines the oil spill position. The race cars carry a low plank and diffuser fences. The road roller keeps its guards between the drums.
+
+Use the `car_landing` tests for wheel clearance, triangle winding, floor impacts and sliding. To examine parked cars from below, append a roll angle in radians to `VIBE_TEST_CAR_ROW=x,z,yaw,spacing,first,roll`. With a roll of 1.570796 and zero yaw, the floor faces positive X.
 
 ## From the road to the chassis
 

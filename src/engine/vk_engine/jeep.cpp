@@ -73,6 +73,7 @@
 #include "engine/vk_engine/state/regions.h"      // ground patches for the current car and the next one
 #include "engine/car_damage.h"
 #include "engine/car_inner_parts.h"
+#include "engine/car_underbody.h"
 #include "engine/car_door.h"
 #include "engine/mesh_split.h"
 #include "npc/car_kinds.h"
@@ -228,6 +229,8 @@ const JMat kJMats[] = {
 };
 // The sports car's (assets/sportscar).
 const JMat kSMats[] = {
+    { car_underbody::frame, -1, { .049f,.052f,.055f }, 1.f, {}, false },
+    { car_underbody::steel, -2, { .28f,.255f,.211f }, 1.f, {}, false },
     { "s_ivory",      -6, { .86f,.77f,.60f }, 1.f, {}, false },
     { "s_fjord",     -13, { .008f,.060f,.061f }, 1.f, {}, false },
     { "s_saffron",    -6, { 1.f,.50f,.044f }, 1.f, {}, false },
@@ -1602,6 +1605,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         dmodel = slot;
         if (dmodel_new) {
             dmodel->shape = shape;
+            dmodel->deck_y=car_underbody::deck(body_groups,.5f*(J.wheel_pos[0].z+J.wheel_pos[2].z),shape.lo.y);
             const std::string leaf = dir.substr(dir.find_last_of("/\\") + 1);
             dmodel->toughness = leaf == "bus" ? 2.5f : (leaf == "truck" || leaf == "tipper") ? 2.0f : leaf == "jeep" ? 1.4f : (leaf == "pickup" || leaf == "suv" || leaf == "van" || leaf == "ambulance") ? 1.2f : 1.0f;
             if (leaf == "banger") dmodel->toughness = 1.6f;      // (2026-12-04: welded cage, plated doors, push bar - engine/banger.h)
@@ -1698,6 +1702,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                 CarDamageState::Model::Part P;
                 P.offset = jeep_draw_.size() - J.draw_first + n;
                 P.piece = part < 0 ? 0 : part;
+                P.inner=g.name==car_underbody::frame || g.name==car_underbody::steel;
                 P.paint=g.name.ends_with("_paint") || g.name.ends_with("_paint_dark");
                 P.verts.resize(lm.verts.size());
                 std::memcpy(P.verts.data(), lm.verts.data(), lm.verts.size() * sizeof(Vertex));
@@ -1801,6 +1806,15 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             return nullptr;
         }
         for (auto& group : kit) pieces[0].push_back(std::move(group));
+    }
+    // Keep these parts on the fixed skin, outside the panel cutter and
+    // the collision outline. They share the car's existing deformation.
+    if (!pieces[0].empty()) {
+        const auto rear=json_nums(js,"wheel_width_rear");
+        auto parts=car_underbody::build(shape,J.wheel_width,rear.empty()?J.wheel_width:rear.front(),
+            dmodel?dmodel->deck_y:shape.lo.y,car_structure::layout(dir),J.tune.front_drive);
+        if (!parts.structure.empty()) pieces[0].push_back(car_underbody::group(car_underbody::frame,std::move(parts.structure)));
+        if (!parts.metal.empty()) pieces[0].push_back(car_underbody::group(car_underbody::steel,std::move(parts.metal)));
     }
     J.n_body = add_groups(std::move(pieces[0]), 1, 0, true);
     const bool rear_own = !json_nums(js, "wheel_rear_mesh").empty();      // (2026-12-05: twin rear tyres of the front's size - the refueller: wheel_rear.mesh, no lift)
@@ -2459,10 +2473,11 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                     p = glm::vec3(lane.x, 0.0f, lane.y); yaw = std::atan2(-td.x, -td.y);
                 } else std::sscanf(at, "%f,%f,%f", &p.x, &p.z, &yaw);
             }
-            // VIBE_TEST_CAR_ROW=<x>,<z>,<yaw>[,<step>[,<first>]]: the cars from number <first> (8: the
-            // six kinds of 2026-11-27) stand side by side in a row from (x, z), all facing yaw (tests).
+            // VIBE_TEST_CAR_ROW=<x>,<z>,<yaw>[,<step>[,<first>[,<roll>]]]: parked cars in a row.
+            // Optional roll in radians for inspecting the underside of parked cars.
+            float row_roll=0.f;
             if (const char* row = std::getenv("VIBE_TEST_CAR_ROW")) {
-                float rx = 0.0f, rz = 0.0f, ry = 0.0f, step = 4.5f; int first = 8;
+                float rx = 0.0f, rz = 0.0f, ry = 0.0f, step = 4.5f, roll=0.f; int first = 8;
                 // (VIBE_TEST_CAR_PICK=<i>,<j>,...: only these cars, in this order, make the row - three kinds side by side for a picture)
                 int slot = int(i) - first;
                 if (static const char* pk = std::getenv("VIBE_TEST_CAR_PICK"); pk) {
@@ -2470,7 +2485,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                     for (const char* c = pk; *c; ++n) { if (std::atoi(c) == int(i)) { slot = n; break; } while (*c && *c != ',') ++c; if (*c == ',') ++c; }
                     first = 0;
                 }
-                if (std::sscanf(row, "%f,%f,%f,%f,%d", &rx, &rz, &ry, &step, &first) >= 3 && slot >= 0 && (std::getenv("VIBE_TEST_CAR_PICK") || int(i) >= first)) {
+                if (std::sscanf(row, "%f,%f,%f,%f,%d,%f", &rx, &rz, &ry, &step, &first,&roll) >= 3 && slot >= 0 && (std::getenv("VIBE_TEST_CAR_PICK") || int(i) >= first)) {
+                    row_roll=roll;
                     const float k = step * float(std::getenv("VIBE_TEST_CAR_PICK") ? slot : int(i) - first);
                     p = glm::vec3(rx + std::cos(ry) * k, 0.0f, rz - std::sin(ry) * k); yaw = ry;      // (along the cars' right)
                 }
@@ -2479,6 +2495,20 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             for (const std::vector<collision::AABB>* set : { static_cast<const std::vector<collision::AABB>*>(&world_.aabbs), &pkg_colliders() }) for (const auto& a : *set)      // (a slab it stands on: the apron)
                 if (p.x > a.min.x && p.x < a.max.x && p.z > a.min.z && p.z < a.max.z && a.max.y > p.y && a.max.y < p.y + 1.0f) p.y = a.max.y;
             car_settle(*jeep_all_[i], p, yaw);        // (on its four wheels: the bay may slope)
+            if (row_roll!=0.f && jeep_all_[i]!=jeep_) {
+                auto& car=*jeep_all_[i];
+                auto& pose=car.st.body;
+                pose=glm::rotate(pose,row_roll,glm::vec3(0,0,1));
+                float lift=0.f;
+                for (const auto& box:car.boxes) {
+                    const glm::vec3 up(pose[0].y,pose[1].y,pose[2].y);
+                    lift=std::max(lift,glm::dot(glm::abs(up),box.half_extents)-glm::dot(up,box.center));
+                }
+                pose[3].y+=lift;
+                car.body_prev=pose;
+                for (int w=0;w<4;++w) car.st.wheel[w]=glm::translate(pose,car.wheel_pos[w]);
+                jeep_place(car,car.st,0.f);
+            }
             if (static const bool lo = std::getenv("VIBE_LOG_OVERLAP") != nullptr; lo) log::infof("[overlap] player car %zu put in its bay at (%.1f, %.1f) at frame %d%s", i, p.x, p.z, int(frame_number_), vspace_free(p, -yaw, 2.6f, 1.1f) ? "" : " - NOT FREE");
         }
         });
