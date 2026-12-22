@@ -89,4 +89,15 @@ struct State {
     }
 };
 
+// A box can get at most this much closer before the next list refresh.
+// Keep the full trace hysteresis even for pieces with a short draw range.
+// The unbounded authored range also covers changes to the view settings.
+constexpr float list_step = 64.f;
+constexpr float trace_exit = 1.1f;
+inline bool needs_update(const State& state, float distance_squared, float range, float trace) {
+    if (state.level >= 0 || state.previous != State::idle) return true;
+    const float bound = (std::max)(range, trace * trace_exit) + list_step + .01f;
+    return distance_squared <= bound * bound;
+}
+
 }  // namespace vibe::rock_lod

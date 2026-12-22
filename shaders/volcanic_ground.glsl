@@ -1,6 +1,6 @@
 // R, G and A repeat for clinker, iron staining and joints. B is a single
 // signed map of drainage and old lava in height survey coordinates.
-layout(set=0,binding=82) uniform sampler2D u_bruna_crust;
+#include "bruna_snow.glsl"
 vec4 brunaRock(vec2 m,float span,float t) {
     return textureLod(u_bruna_crust,m/span,clamp(log2(max(.001,t)*1.25/span),0.,10.));
 }
@@ -138,7 +138,8 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
     // Concentrated runoff cuts through weathered scoria to cold basalt.
     // Fine ash collects in the shelter of the older, gentler slopes.
     vec2 survey=p.xz-vec2(-7140.,108.);
-    float geology=(brunaRock(survey,6912.,t).b*255.-128.)/127.;
+    vec4 basin=brunaRock(survey,6912.,t);
+    float geology=(basin.b*255.-128.)/127.;
     float drainage=max(0.,-geology);
     float channel=smoothstep(.33,.79,drainage+.22*(midRock.r-.53));
     float face=1.-smoothstep(.48,.91,n.y);
@@ -183,8 +184,22 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
                        intact*mix(.36,.76,face));
         stone=mix(stone,layer,closeLayer);
     }
-    // Cover the old summer snow line at the toe. The weather layer
-    // can still lay fresh snow on top during a winter storm.
+    // Use the landscape slope before the scan's small bumps. Above the
+    // highest possible end of the snow band the noise cannot change it.
+    float drift=0.;
+    if (p.y>kSnowLowest && f.y>7. && vent>119.) {
+        vec3 slope=g_nb_ok ? normalize(vec3(g_nb.x,1.,g_nb.y)) : n;
+        float nz=.5;
+        if (p.y<kSnowLine+16.+kSnowBand)
+            nz=tile_noise2(p.xz,.04,vec2(0.))*tile_noise2(p.xz,.005,vec2(0.));
+        float summer=snow_summer(p.y,nz,slope.z);
+        float shelter=basin.g+.34*(crag.r-.54)+.22*(chip.r-.54);
+        drift=brunaRetention(summer,slope.y,slope.z,vent,f.y,drainage,shelter);
+        // Ash accumulates around melting edges. Dark grit breaks up the
+        // cleaner centres without a second set of texture reads.
+        float dirt=.37+.41*(1.-drift)+.48*(midRock.g-.5)+.52*(grain.r-.54)+.26*chip.a;
+        stone=mix(stone,brunaIce(dirt)*(.82+.32*chip.r),drift);
+    }
     float barren = smoothstep(83.,142.,p.y+35.*(farRock.g-.55));
     float paved = 1.-smoothstep(4.53,4.76,f.y+.14*(grain.g-.5));
     float edge = 1.-smoothstep(5.1,7.4,f.y+.45*midRock.r);
@@ -208,7 +223,7 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
     if (t<190.) {
         vec3 grad=vec3(sy.x+sz.x,sx.y+sz.y,sx.x+sy.y);
         grad-=n*dot(n,grad);
-        n=normalize(n-1.22*grad*w*(1.-.91*paved)*(1.-smoothstep(60.,190.,t)));
+        n=normalize(n-1.22*grad*w*(1.-.72*drift)*(1.-.91*paved)*(1.-smoothstep(60.,190.,t)));
     }
 }
 

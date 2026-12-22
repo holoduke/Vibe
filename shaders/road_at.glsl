@@ -3,6 +3,7 @@
 // tile_h21 (scene_ubo.glsl), u_albedo[] / u_normal[].
 #ifndef ROAD_AT_GLSL
 #define ROAD_AT_GLSL
+#include "scan_cell.glsl"
 #include "normal_map.glsl"   // nm_full: a two-channel normal map's blue put back
 // One of the photo-scanned ground sets at `uv`: normal + height (u_normal[idx]) and colour
 // (u_albedo[idx]).
@@ -30,7 +31,9 @@ void rm_at_cell(inout RmAt A, vec2 cell, vec2 uv, float w) {
 RmAt rm_at(vec2 uv, float lod) {
     RmAt A;
     A.n = 0;
-    vec2 p = uv * 0.5 + (vec2(noise2(uv * 0.61 + 3.7), noise2(uv * 0.61 + 21.3)) - 0.5) * 0.30;
+    vec2 p = uv * 0.5;
+    if (scanNeedsWarp(p, lod < 7.0))
+        p += (vec2(noise2(uv * 0.61 + 3.7), noise2(uv * 0.61 + 21.3)) - 0.5) * 0.30;
     vec2 c = floor(p), f = p - c;
     vec2 wn = lod < 7.0 ? 0.5 * (1.0 - smoothstep(0.0, 0.09, min(f, 1.0 - f))) : vec2(0.0);
     rm_at_cell(A, c, uv, (1.0 - wn.x) * (1.0 - wn.y) + wn.x * wn.y);

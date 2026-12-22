@@ -56,6 +56,9 @@ struct VulkanEngine::RockfState {
     // the keep-out (roads, station, castle, airfield, ...) given the boxes to keep clear of
     std::function<bool(float, float, float, const std::vector<collision::AABB>&)> keep_out;
     std::vector<rockf::Inst> all;
+    struct Candidate { uint32_t index; float size, range, trace; };
+    std::vector<Candidate> candidates;
+    glm::vec3 candidates_at{1e9f};
     std::vector<uint32_t> slot_gen;
     bool all_dirty = true, force_draw = false;
 };

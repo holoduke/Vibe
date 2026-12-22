@@ -318,110 +318,118 @@
 
 #endif /* RM_PART == 4 */
 #if RM_PART == 2
-    // (the palette's bands meet by the scan's height close by: getMaterial, g_mat_h)
-    g_mat_h = (gnd_det_h > 0.0 && t < 45.0) ? gnd_det_h : -1.0;
     g_sw_mat_h = clamp(gnd_det_h, 0.0, 1.0);       // (the puddles' hollows where the displacement has no height: terrain_rm_main_gi.glsl)
-    g_mat_hk = 1.0 - smoothstep(20.0, 45.0, t);
+    // Beyond the close blend the cone replaces the entire base colour.
+    // Even the lowest possible barren weight is one above 142 + 35 * .55 m.
+    // Keep displacement, puddles, cliff normals and all subsequent lighting.
+    bool solidBruna = t >= 40. && brunaLand.z >= .44 && pos.y >= 162. && hw_pave < .1;
+    if (solidBruna) {
+        mate = vec3(0.);
+    } else {
+        // (the palette's bands meet by the scan's height close by: getMaterial, g_mat_h)
+        g_mat_h = (gnd_det_h > 0.0 && t < 45.0) ? gnd_det_h : -1.0;
+        g_mat_hk = 1.0 - smoothstep(20.0, 45.0, t);
 #if defined(VIBE_BAKE)
-    // (the summer snow's slope and aspect: the landscape at ~6 m - three taps of the coarse formula, only near the
-    //  snow line; snow_line.glsl, getMaterial. In the BAKED GROUND only (VIBE_BAKE, once per texel as the camera moves):
-    //  that is what is seen of the ground near and far; a pixel worked out per frame - a steep face, the ground beyond
-    //  the bake's reach, footprints - keeps its own normal. In the per-pixel builds the extra copy of the height was
-    //  220 000 SPIR-V ids, the water build's are at the limit.)
-    if (pos.y > kSnowLowest - 1.0) {
-        vec3 h3 = rm_m3_corner(pos.xz, 6.0, 3000.0);
-        g_mat_nm = normalize(vec3(h3.x - h3.y, 6.0, h3.x - h3.z));
-        g_mat_nm_ok = true;
-    }
+        // (the summer snow's slope and aspect: the landscape at ~6 m - three taps of the coarse formula, only near the
+        //  snow line; snow_line.glsl, getMaterial. In the BAKED GROUND only (VIBE_BAKE, once per texel as the camera moves):
+        //  that is what is seen of the ground near and far; a pixel worked out per frame - a steep face, the ground beyond
+        //  the bake's reach, footprints - keeps its own normal. In the per-pixel builds the extra copy of the height was
+        //  220 000 SPIR-V ids, the water build's are at the limit.)
+        if (pos.y > kSnowLowest - 1.0) {
+            vec3 h3 = rm_m3_corner(pos.xz, 6.0, 3000.0);
+            g_mat_nm = normalize(vec3(h3.x - h3.y, 6.0, h3.x - h3.z));
+            g_mat_nm_ok = true;
+        }
 #endif
-    mate = getMaterial(pos, nor, summerKeep);
-    g_mat_nm_ok = false;
-    // (under the summer snow the scan's tint gives way: laid from above and along the wall it streaked the snow down
-    //  a slope and spotted it with the rock's dark - the snow lies over what the scan shows)
-    mate *= mix(rm_det_tint, vec3(mix(1.0, dot(rm_det_tint, vec3(0.333)), 0.3)), g_mat_snow);
-    g_mat_snow = 0.0;
-    g_mat_h = -1.0;
-    // (the quarry's working ground: its own grit colour over the scan's tint - only the scan's light and dark at a
-    //  quarter, which brightened it toward white: quarry_region.glsl qr_grit)
-    {
-        float qh = qr_haul(pos.xz) * smoothstep(0.7, 0.9, nor.y);
-        if (qh > 0.001) mate = mix(mate, qr_grit(pos.xz, t) * mix(1.0, clamp(dot(rm_det_tint, vec3(0.333)), 0.75, 1.2), 0.25), qh);
-    }
-    // (a steep face: the rock itself - terrain_rm_main_ground.glsl rm_cliff. A little of what
-    //  grows there is left: moss in streaks, not a lawn.)
-    if (rm_cliff > 0.001) mate = mix(mate, rm_cliff_alb * mix(vec3(1.0), vec3(0.80, 0.95, 0.70), 0.35 * (1.0 - rm_cliff_sand) * smoothstep(0.55, 0.8, tile_noise2(pos.xz, 0.09, vec2(4.0)))), rm_cliff * 0.92);
+        mate = getMaterial(pos, nor, summerKeep);
+        g_mat_nm_ok = false;
+        // (under the summer snow the scan's tint gives way: laid from above and along the wall it streaked the snow down
+        //  a slope and spotted it with the rock's dark - the snow lies over what the scan shows)
+        mate *= mix(rm_det_tint, vec3(mix(1.0, dot(rm_det_tint, vec3(0.333)), 0.3)), g_mat_snow);
+        g_mat_snow = 0.0;
+        g_mat_h = -1.0;
+        // (the quarry's working ground: its own grit colour over the scan's tint - only the scan's light and dark at a
+        //  quarter, which brightened it toward white: quarry_region.glsl qr_grit)
+        {
+            float qh = qr_haul(pos.xz) * smoothstep(0.7, 0.9, nor.y);
+            if (qh > 0.001) mate = mix(mate, qr_grit(pos.xz, t) * mix(1.0, clamp(dot(rm_det_tint, vec3(0.333)), 0.75, 1.2), 0.25), qh);
+        }
+        // (a steep face: the rock itself - terrain_rm_main_ground.glsl rm_cliff. A little of what
+        //  grows there is left: moss in streaks, not a lawn.)
+        if (rm_cliff > 0.001) mate = mix(mate, rm_cliff_alb * mix(vec3(1.0), vec3(0.80, 0.95, 0.70), 0.35 * (1.0 - rm_cliff_sand) * smoothstep(0.55, 0.8, tile_noise2(pos.xz, 0.09, vec2(4.0)))), rm_cliff * 0.92);
 #if !defined(VIBE_LITE) && !defined(VIBE_WATER)
-    if (RMDBG(256) && !RMDBG(262144)) mate = lo_ok ? vec3(0.1, 0.8, 0.1) : vec3(0.9, 0.1, 0.1);    // profiling: green = sun shadows taken from the low-resolution pass
+        if (RMDBG(256) && !RMDBG(262144)) mate = lo_ok ? vec3(0.1, 0.8, 0.1) : vec3(0.9, 0.1, 0.1);    // profiling: green = sun shadows taken from the low-resolution pass
 #endif
-    // The ground is darker where plants stand over it (leaf litter, damp soil,
-    // less sky): a little under grass, more under bushes and trees, most where
-    // both grow. Tree / bush cover is baked from the placed plants and blurred
-    // (soft outer borders); the grass term is the meadow mask.
-    {
-        vec2 vuv = pos.xz / 2048.0 + 0.5;
-        if (all(greaterThan(vuv, vec2(0.0))) && all(lessThan(vuv, vec2(1.0))) && rm_road.x < 0.99) {
-            float trees = textureLod(u_albedo[22], vuv, 1.0).r;
-            float grass = smoothstep(0.25, 0.75, grassEligibility(pos.xz, pos.y));
-            float cover = 0.09 * grass + 0.26 * trees + 0.07 * grass * trees;
-            mate *= 1.0 - cover * (1.0 - rm_road.x);
+        // The ground is darker where plants stand over it (leaf litter, damp soil,
+        // less sky): a little under grass, more under bushes and trees, most where
+        // both grow. Tree / bush cover is baked from the placed plants and blurred
+        // (soft outer borders); the grass term is the meadow mask.
+        {
+            vec2 vuv = pos.xz / 2048.0 + 0.5;
+            if (all(greaterThan(vuv, vec2(0.0))) && all(lessThan(vuv, vec2(1.0))) && rm_road.x < 0.99) {
+                float trees = textureLod(u_albedo[22], vuv, 1.0).r;
+                float grass = smoothstep(0.25, 0.75, grassEligibility(pos.xz, pos.y));
+                float cover = 0.09 * grass + 0.26 * trees + 0.07 * grass * trees;
+                mate *= 1.0 - cover * (1.0 - rm_road.x);
+            }
         }
-    }
-    // A TREE'S FOOT (roots, 2026-12-12; rm_tree_foot - the home tile's cover picture, the streamed woods' near-field
-    // bake): forest floor - dark soil and leaf litter, patches of moss - the collar the roots lie in.
-    {
-        float foot = rm_tree_foot(pos.xz) * (1.0 - rm_road.x);
-        if (foot > 0.01) {
-                float n1 = tile_noise2(pos.xz, 2.3, vec2(17.0)), n2 = tile_noise2(pos.xz, 7.1, vec2(41.0));
-                vec3 litter = mix(vec3(0.060, 0.044, 0.030), vec3(0.090, 0.066, 0.040), n2);           // soil and brown leaves
-                litter = mix(litter, vec3(0.050, 0.072, 0.030), smoothstep(0.55, 0.80, n1) * 0.8);       // moss
-                mate = mix(mate, litter, smoothstep(0.0, 0.7, foot) * 0.85);
+        // A TREE'S FOOT (roots, 2026-12-12; rm_tree_foot - the home tile's cover picture, the streamed woods' near-field
+        // bake): forest floor - dark soil and leaf litter, patches of moss - the collar the roots lie in.
+        {
+            float foot = rm_tree_foot(pos.xz) * (1.0 - rm_road.x);
+            if (foot > 0.01) {
+                    float n1 = tile_noise2(pos.xz, 2.3, vec2(17.0)), n2 = tile_noise2(pos.xz, 7.1, vec2(41.0));
+                    vec3 litter = mix(vec3(0.060, 0.044, 0.030), vec3(0.090, 0.066, 0.040), n2);           // soil and brown leaves
+                    litter = mix(litter, vec3(0.050, 0.072, 0.030), smoothstep(0.55, 0.80, n1) * 0.8);       // moss
+                    mate = mix(mate, litter, smoothstep(0.0, 0.7, foot) * 0.85);
+            }
         }
-    }
-    // The streamed woods thin tree by tree. Fill the missing cover with
-    // the local species' average and, farther out, groups of baked crowns.
-    // The terrain forest mask continues beyond the last individual card.
-    const vec3 kRmWoodsFar = vec3(0.046, 0.073, 0.019);      // (logged 2026-11-27: conifers 0.036 0.057 0.025, leaf trees 0.064 0.102 0.007 - 60 / 40)
-    float woods_far = max(uintBitsToFloat(scene.tree_shadow_map.z), 1.0);
-    if (t > min(585.0, 0.86 * woods_far) && rm_road.x < 1.0 && !RMDBG(262144)) {      // (VIBE_RM_SKIP=262144: without it - to measure what it costs)
-        vec2 cuv = pos.xz / 2048.0 + 0.5;
-        float woods;
-        if (all(greaterThan(cuv, vec2(0.0))) && all(lessThan(cuv, vec2(1.0)))) {
-            woods = smoothstep(0.06, 0.40, textureLod(u_albedo[22], cuv, 2.0).r);
-        } else {
-            woods = rm_forest(pos.xz, pos.y, nor.y, scene.water_params.y);     // (the rule the trees there are placed by)
-        }
-        // the share of a wood's cover the drawn trees still give at this distance
-        // (2026-12-03: the wood now thins tree by tree, evenly between these distances - engine/veg_lod.h
-        //  wood_share has the same knots; it was a step at each cell border)
-        float cover = 1.0 - 0.38 * smoothstep(585.0, 805.0, t)
-                          - 0.20 * smoothstep(805.0, 1250.0, t)
-                          - 0.17 * smoothstep(1250.0, 1690.0, t)
-                          - 0.045 * smoothstep(1690.0, 2330.0, t)
-                          - 0.035 * smoothstep(2330.0, 2990.0, t);
-        cover *= 1.0 - smoothstep(0.86 * woods_far, woods_far, t);
-        float canopy_weight = woods * (1.0 - cover) * (1.0 - rm_road.x);
-        if (canopy_weight > 0.0) {
-            vec3 canopy = kRmWoodsFar * mix(0.82, 1.18, tile_noise2(pos.xz, 0.11, vec2(0.0)));
+        // The streamed woods thin tree by tree. Fill the missing cover with
+        // the local species' average and, farther out, groups of baked crowns.
+        // The terrain forest mask continues beyond the last individual card.
+        const vec3 kRmWoodsFar = vec3(0.046, 0.073, 0.019);      // (logged 2026-11-27: conifers 0.036 0.057 0.025, leaf trees 0.064 0.102 0.007 - 60 / 40)
+        float woods_far = max(uintBitsToFloat(scene.tree_shadow_map.z), 1.0);
+        if (t > min(585.0, 0.86 * woods_far) && rm_road.x < 1.0 && !RMDBG(262144)) {      // (VIBE_RM_SKIP=262144: without it - to measure what it costs)
+            vec2 cuv = pos.xz / 2048.0 + 0.5;
+            float woods;
+            if (all(greaterThan(cuv, vec2(0.0))) && all(lessThan(cuv, vec2(1.0)))) {
+                woods = smoothstep(0.06, 0.40, textureLod(u_albedo[22], cuv, 2.0).r);
+            } else {
+                woods = rm_forest(pos.xz, pos.y, nor.y, scene.water_params.y);     // (the rule the trees there are placed by)
+            }
+            // the share of a wood's cover the drawn trees still give at this distance
+            // (2026-12-03: the wood now thins tree by tree, evenly between these distances - engine/veg_lod.h
+            //  wood_share has the same knots; it was a step at each cell border)
+            float cover = 1.0 - 0.38 * smoothstep(585.0, 805.0, t)
+                              - 0.20 * smoothstep(805.0, 1250.0, t)
+                              - 0.17 * smoothstep(1250.0, 1690.0, t)
+                              - 0.045 * smoothstep(1690.0, 2330.0, t)
+                              - 0.035 * smoothstep(2330.0, 2990.0, t);
+            cover *= 1.0 - smoothstep(0.86 * woods_far, woods_far, t);
+            float canopy_weight = woods * (1.0 - cover) * (1.0 - rm_road.x);
+            if (canopy_weight > 0.0) {
+                vec3 canopy = kRmWoodsFar * mix(0.82, 1.18, tile_noise2(pos.xz, 0.11, vec2(0.0)));
 #if !defined(VIBE_BAKE) && !defined(VIBE_WATER)
-            canopy = distant_canopy(canopy,mate,pos,rd,t,woods,woods_far);
+                canopy = distant_canopy(canopy,mate,pos,rd,t,woods,woods_far);
 #endif
-            mate = mix(mate, canopy, canopy_weight);
+                mate = mix(mate, canopy, canopy_weight);
+            }
         }
-    }
 #if !defined(VIBE_BAKE) && !defined(VIBE_WATER)
-    if (t>90. && (scene.tree_shadow_map.w&0x80000000u)!=0u && pos.y>scene.water_params.y+.4 &&
-        rm_road.x<1. && nor.y>.32) {
-        vec4 stamp=plant_stamp(pos,t);
-        float density=dot(stamp.yzw,vec3(1));
-        if (density>.001) {
-            vec3 tint=vec3(.038,.065,.028)*stamp.y+vec3(.076,.113,.031)*stamp.z+vec3(.09,.119,.047)*stamp.w;
-            tint/=density;
-            tint*=mix(vec3(1.),vec3(1.7,.76,.37),scene.season.z*(1.-stamp.y/density));
-            float blend=density*(1.-clamp(rm_road.x,0.,1.))*smoothstep(.32,.68,nor.y);
-            mate=mix(mate,tint*(.72+.38*min(1.,stamp.x/9.)),.82*blend);
+        if (t>90. && (scene.tree_shadow_map.w&0x80000000u)!=0u && pos.y>scene.water_params.y+.4 &&
+            rm_road.x<1. && nor.y>.32) {
+            vec4 stamp=plant_stamp(pos,t);
+            float density=dot(stamp.yzw,vec3(1));
+            if (density>.001) {
+                vec3 tint=vec3(.038,.065,.028)*stamp.y+vec3(.076,.113,.031)*stamp.z+vec3(.09,.119,.047)*stamp.w;
+                tint/=density;
+                tint*=mix(vec3(1.),vec3(1.7,.76,.37),scene.season.z*(1.-stamp.y/density));
+                float blend=density*(1.-clamp(rm_road.x,0.,1.))*smoothstep(.32,.68,nor.y);
+                mate=mix(mate,tint*(.72+.38*min(1.,stamp.x/9.)),.82*blend);
+            }
         }
-    }
 #endif
+    }
     float shoreline_sand = 0.0;
     // The sea's shore (beyond home's lakes): a beach of sand from just under the high-water
     // line up to a metre or so above it, with a ragged upper edge, and sand on the bed

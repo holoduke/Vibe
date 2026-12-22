@@ -272,6 +272,7 @@ void VulkanEngine::rockf_poll() {
     }
     if (R.all_dirty) {
         R.all_dirty = false;
+        R.candidates_at = glm::vec3(1e9f);
         CPU_SCOPE("+rockf-relist");
         const std::vector<rockf::Inst>& F = rockf::instances();
         const std::vector<rockf::Inst>& S = rockf::cliff_slots();
@@ -342,18 +343,35 @@ void VulkanEngine::rockf_poll() {
     int pending_piece = -1, pending_level = -1;
     float best = -1.0f;
     R.force_draw = false;
-    for (size_t i = 0; i < I.size(); ++i) {
+    // Maintain placement order for upload priority and the ray scene.
+    // Rebuild on every slot change, teleport or 64 m of eye movement.
+    const glm::vec3 moved = eye - R.candidates_at;
+    if (glm::dot(moved, moved) >= rock_lod::list_step * rock_lod::list_step) {
+        R.candidates_at = eye;
+        R.candidates.clear();
+        for (size_t i = 0; i < I.size(); ++i) {
+            const auto& in = I[i];
+            if (in.piece < 0) continue;
+            const float size = std::max(in.hi.y - in.lo.y, 0.5f * std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z));
+            const bool wall = in.wall_far > 0.f;
+            const float range = wall ? in.wall_far : std::max(900.0f * in.reach, size * 130.0f);
+            const float trace = wall ? std::min(.75f * range, in.look == 1 ? 615.f : 430.f) : 1200.f;
+            const glm::vec3 delta = eye - glm::clamp(eye, in.lo, in.hi);
+            if (rock_lod::needs_update(R.lod[i], glm::dot(delta, delta), range, trace))
+                R.candidates.push_back({uint32_t(i), size, range, trace});
+            else
+                R.traced[i] = 0;   // already invisible and outside the trace exit band
+        }
+    }
+    for (const auto& candidate : R.candidates) {
+        const auto [i, size, range, trace] = candidate;
         const rockf::Inst& in = I[i];
-        if (in.piece < 0) continue;                            // (an empty cliff slot)
         const float d = glm::distance(eye, glm::clamp(eye, in.lo, in.hi));
         // The coarsest level (0.8 - 2.5 thousand triangles) stays as the far form, out to where the
         // piece is a couple of pixels high and never past the range objects are drawn to (the
         // trees': object_far_, 3.8 km). VIBE_ROCK_FAR=<m> caps it (900 = as before).
         static const float far_cap = std::getenv("VIBE_ROCK_FAR") ? float(std::atof(std::getenv("VIBE_ROCK_FAR"))) : 1e9f;
-        const float size = std::max(in.hi.y - in.lo.y, 0.5f * std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z));
-        const bool wall = in.wall_far > 0.f;
-        const float reach = wall ? rock_lod::wall_detail(in.reach, size, wall_pixels) : in.reach;
-        const float range = wall ? in.wall_far : std::max(900.0f * in.reach, size * 130.0f);
+        const float reach = in.wall_far > 0.f ? rock_lod::wall_detail(in.reach, size, wall_pixels) : in.reach;
         const float far2 = std::min({range, object_far_ - 150.0f, far_cap});
         auto& state = R.lod[i];
         auto& levels = R.kit[size_t(in.piece)];
@@ -376,11 +394,7 @@ void VulkanEngine::rockf_poll() {
         if (state.update(target, frame_number_, CastleMeshGpu::kPlotFrames, fade)) changed = true;
         if (state.level >= 0) levels[state.level].last_used = now;
         if (state.previous >= 0) levels[state.previous].last_used = now;
-        // (far formations are drawn but not traced: shadows and bounce light only within 1.2 km)
-        if (R.traced.size() != I.size()) R.traced.assign(I.size(), 1);
-        // Keep the new outer band out of the ray scene. Terrain still casts there.
-        const float trace = wall ? std::min(.75f * range, in.look == 1 ? 615.f : 430.f) : 1200.f;
-        const uint8_t tr = d < trace ? 1 : (d > trace * 1.1f ? 0 : R.traced[i]);
+        const uint8_t tr = d < trace ? 1 : (d > trace * rock_lod::trace_exit ? 0 : R.traced[i]);
         if (tr != R.traced[i]) { R.traced[i] = tr; changed = true; }
     }
     if (ready) g_prep.job.get();
@@ -406,7 +420,8 @@ void VulkanEngine::rockf_poll() {
         R.staging.clear(); R.tris = 0;
         CPU_SCOPE("+rockf-draw");
         uint64_t traced_sig = 1469598103934665603ull;         // (what the ray-tracing structure holds of them: the traced ones and their levels)
-        for (size_t i = 0; i < I.size(); ++i) {
+        for (const auto& candidate : R.candidates) {
+            const size_t i = candidate.index;
             auto& state = R.lod[i];
             if (state.level < 0 && state.previous < 0) continue;
             const rockf::Inst& in = I[i];

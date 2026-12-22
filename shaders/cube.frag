@@ -577,6 +577,7 @@ void main() {
         alb *= mix(vec3(1.),vec3(.69,.50,.44),brunaBare(wposr));
         float snr = brunaSnow(wposr,Nr.z) * smoothstep(0.55, 0.85, Nr.y);      // (snow on what faces up only: none along the beds' edges)
         alb = mix(alb, vec3(0.88, 0.9, 0.95), clamp(snr, 0.0, 1.0));
+        brunaRockDrift(wposr,Nr,alb);
         // Loose boulders have a shallower contact than formations. Limit terrain
         // material reads to their feet and keep the exposed tops of flat slabs.
         float soil_share = 0.0;
@@ -1159,6 +1160,7 @@ void main() {
                    smoothstep(0.35, 0.75, N.y);
         sn *= 0.75 + 0.25 * tnoise(vWorldPos.xz * 1.7);
         albedo = mix(albedo, vec3(0.88, 0.9, 0.95), clamp(sn, 0.0, 1.0));
+        brunaRockDrift(vWorldPos,N,albedo);
     }
     // Untextured world props (foliage): procedural leaf-cluster variation
     // - large-scale hue drift between plants + fine clumpy light/dark

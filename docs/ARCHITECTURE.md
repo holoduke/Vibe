@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Snow pockets and rock rendering](systems/terrain.md#snow-pockets-and-rock-rendering) covers ash-stained drifts on Bruna, the nearby rock list and texture work on steep terrain.
+
 - 2026-12-22. [Residents, shifts and driving decisions](systems/traffic-and-navigation.md#residents-shifts-and-driving-decisions) covers daily priorities, shared interests, visits, sleep and commuter behaviour.
 
 - 2026-12-22. [Emergency vehicles beside a wreck](systems/traffic-and-navigation.md#emergency-vehicles-beside-a-wreck) covers finishing a pass and reversing an ambulance to make turning room.

@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Snow pockets and rock rendering
+
+The [summer snow line](../../shaders/snow_line.glsl) still sets the start and depth of seasonal cover. On Bruna, [snow retention](../../shaders/bruna_snow.glsl) scales that amount by the local slope, aspect and runoff. The blue channel of the existing crust texture distinguishes gullies from old flows. The pass and parking apron stay clear out to 7 m of survey distance. The vent and active channel stay clear within 119 m of the vent. The weather layer can still lay fresh snow over these surfaces in winter. This is a material change. Heights, traction and contact surfaces are unchanged.
+
+[Rock formation updates](../../src/engine/vk_engine/nature/rock_formations_gpu.cpp) rebuild a list of candidates when the camera travels 64 m or the placement list changes. The test uses distance to the nearest point of each bounding box and allows 64 m of approach beyond both the authored draw range and the exit distance for ray tracing. Every active or fading formation stays on the list. Zoom, draw settings and mesh residency are checked every frame for these candidates. Physics keeps the full placement list.
+
+[Scan cells](../../shaders/scan_cell.glsl) can skip both noise evaluations where the largest possible warp of 0.15 cells still leaves the pixel outside the 0.09 seam blend. The same test applies to the ground, rock colour and rock displacement. A fully rocky surface also skips the soil parallax search. Beyond 40 m on the fully opaque cone, the ground shader skips the base palette and vegetation tint that volcanic stone replaces. It keeps the ground normal, displacement, road overlays and lighting.
+
 ## Mount Bruna ground detail
 
 The 3 m survey defines the mountain, crater, old flows and road cuts. The [survey loader](../../src/engine/volcano.cpp) adds the last three octaves of the island's [terrain noise](../../src/engine/terrain_noise.h) at 25 cm spacing. Each octave rotates the sampling plane and adds its gradient to the erosion term. The relief fades out across the edge of the survey, below the foothills, on the highest rim and at the vent. The pass, fuel stop and parking apron keep their surveyed heights, with relief increasing gradually between 7 and 15 m of survey road distance.

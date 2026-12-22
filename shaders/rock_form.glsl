@@ -16,6 +16,7 @@
 //
 // Needs before it: scene_ubo.glsl, u_normal[] (and u_albedo[] unless RF_HEIGHT_ONLY).
 
+#include "scan_cell.glsl"
 #include "rock_structure.glsl"   // the region's bedding: the colour's beds follow it (rf_colour)
 #include "sandstone_region.glsl" // the white sandstone's palette and its level strata (rf_sand_colour)
 
@@ -62,10 +63,12 @@ void rf_cell(vec2 cell, vec2 uv, vec2 dx, vec2 dy, float w, inout vec3 alb, inou
 #endif
 }
 void rf_plane(vec2 uv, vec2 dx, vec2 dy, float w, inout vec3 alb, inout vec4 nh) {
-    vec2 p = uv * 0.5 + (vec2(rf_vn(uv * 0.61 + 3.7), rf_vn(uv * 0.61 + 21.3)) - 0.5) * 0.30;
-    vec2 c = floor(p), f = p - c;
-    // (a tile under a few pixels: no seam is resolved, one sample)
+    // Use the same interior test in the colour and displacement passes.
     bool seams = max(length(dx), length(dy)) * float(textureSize(u_normal[kRfRock], 0).x) < 128.0;
+    vec2 p = uv * 0.5;
+    if (scanNeedsWarp(p, seams))
+        p += (vec2(rf_vn(uv * 0.61 + 3.7), rf_vn(uv * 0.61 + 21.3)) - 0.5) * 0.30;
+    vec2 c = floor(p), f = p - c;
     vec2 wn = seams ? 0.5 * (1.0 - smoothstep(0.0, 0.09, min(f, 1.0 - f))) : vec2(0.0);
     rf_cell(c, uv, dx, dy, w * ((1.0 - wn.x) * (1.0 - wn.y) + wn.x * wn.y), alb, nh);
     if (wn.x > 0.004) rf_cell(c + vec2(f.x < 0.5 ? -1.0 : 1.0, 0.0), uv, dx, dy, w * wn.x * (1.0 - wn.y), alb, nh);
