@@ -2,6 +2,37 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Steering under braking
+
+The [car solver](../../src/engine/cage_car.cpp) measures each wheel's
+speed along its path, including the direction of travel in reverse.
+It samples spin before drive and brake torque, then again after the road
+and differential have acted. With a locked axle, the working brake can
+slow both wheels even if the other brake has lost fluid.
+
+The [ABS controller](../../src/engine/car_abs.h) eases service brake
+pressure when a wheel starts slowing too quickly. Pressure returns as
+the wheel spins back up. The correction accounts for brake torque,
+wheel inertia and the length of the physics step. The handbrake has
+its own torque and the driver can still switch ABS off at Northbank.
+
+During a turn the front tyres give up some braking force for steering.
+As the rack centres, they take on more of the braking again. The rear
+tyres keep a lower slip target until their sideways motion subsides.
+The tyre model still determines the total force each wheel can deliver.
+
+The `[trailbrake]` test starts at 28 m/s, applies full braking, then
+steers left or right after 150 ms. It measures lateral travel at one
+second, residual yaw, sideslip and distance along the stopping path.
+Compare with the straight stop on the same surface. A wider swerve can
+use a longer path. Use `[splitbrake]` for uneven road grip and failed
+hydraulic circuits, and `[car_hand]` for deliberate handbrake turns.
+
+For a downhill stop in the estate, use the [Bruna replay](#bruna-descent)
+with `VIBE_TEST_DRIVE=road:bruna:14:3071:2924` and 5900 frames. The
+route covers 1167 m. At the higher 24 m/s setting the test driver can
+hit the outside rail of the hairpin before reaching the braking area.
+
 ## Pavement and suspension
 
 The road surface rises and dips gently in fixed places. Five waves run in

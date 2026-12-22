@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Steering under braking](systems/vehicles.md#steering-under-braking) covers wheel speed feedback, rear tyre grip and the emergency swerve tests.
+
 - 2026-12-22. [Social choices](systems/traffic-and-navigation.md#social-choices) covers personal greetings, how residents choose groups and who opens a conversation.
 
 - 2026-12-22. [Gestures around town](systems/animation.md#gestures-around-town) covers waiting, browsing, looking out from a railing, serving customers, desk breaks and explaining something to a companion.
