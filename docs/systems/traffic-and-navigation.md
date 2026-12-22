@@ -27,6 +27,12 @@ current turn. Both people use the same pair of dialogue lines and each
 has their own cooldown. The decisions use the town's existing traits
 and saved relationships. A visit and its timing are transient.
 
+The [local listener](../../src/engine/vk_engine/ui/encounters.h) starts an
+exchange during the first 1.25 seconds of the opening. The answer must
+belong to the same two residents and match the original line. A missed
+answer frees the channel 5.5 seconds after the opening. Use `[encounters]`
+to check interrupted exchanges and reassigned view slots.
+
 The [dialogue selector](../../src/engine/vk_engine/ui/encounters.h)
 lets a passing remark finish before a nearby greeting or exchange can
 start. During the pause between ambient remarks it only accepts
@@ -1098,3 +1104,14 @@ The files are individually replaced. A power loss between writes can leave diffe
 - Time away advances the resident calendar, treatment, memories, timed events and restocking. Residents catch up through the ordinary daily routine updates. Traffic and physics resume at their checkpoint. Saving is also exercised through `VIBE_TEST_MENU=dosave:<frame>` with an isolated settings path in the test directory.
 
 Run the `[live]` tests to check positions, route continuity, service jobs, damaged cages, fire timing, corruption and clock handling.
+
+## Parked vehicle damage
+
+A damaged traffic car can leave the model pool and stay out of sight
+through several saves. The [checkpoint](../../src/engine/vk_engine/core/live_world.cpp)
+stores the accumulated time out of the pool in a `VIBEPARK1` prefix
+inside that car's damage record. The loader removes it and adds time
+away once. On return, brake cooling, punctures and fire use the whole
+interval. Active models and older records have no prefix and start with
+zero parked time. Builds predating this change can skip the affected
+car's damage while still reading the rest of the world.

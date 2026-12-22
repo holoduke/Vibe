@@ -36,32 +36,35 @@
 namespace vibe {
 long long& player_cash();
 
+// Boot uses these values to allocate render targets and plant vegetation.
+// The full load and hot reload must leave the same values in the controls.
+static void clamp_world_settings(RtSettings& r) {
+    r.render_scale = std::clamp(r.render_scale, .4f, 2.5f);
+    r.fsr_min_render_scale = std::clamp(r.fsr_min_render_scale, .5f, 1.f);
+    r.terrain_raymarch_scale = std::clamp(r.terrain_raymarch_scale, .25f, 1.f);
+    r.camera_shake = std::clamp(r.camera_shake, 0.f, 100.f);
+    r.forest_density = std::clamp(r.forest_density, 0.f, 2.f);
+    r.bush_density = std::clamp(r.bush_density, 0.f, 2.f);
+    r.flower_density = std::clamp(r.flower_density, 0.f, 2.f);
+    r.ground_density = std::clamp(r.ground_density, 0.f, 3.f);
+}
+
 // Only settings needed for initial target allocation and world generation.
 // Full settings restore, including the player pose, follows world creation.
 void VulkanEngine::preload_boot_settings() {
     std::ifstream f(first_run::input(kSettingsPath));
     if (!f.is_open()) return;
-    std::string line;
+    std::string line, key, val;
     while (std::getline(f, line)) {
-        auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        std::string key = line.substr(0, eq);
-        std::string val = line.substr(eq + 1);
-        auto trim = [](std::string& s) {
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))  s.pop_back();
-        };
-        trim(key); trim(val);
+        if (!settings_io::split_line(line, key, val)) continue;
         auto read = [&](auto& value) {
-            auto temp = value;
-            try {
-                if (settings_io::parse_value(val, temp) && std::isfinite(double(temp))) value = temp;
-            } catch (...) {} // full settings load reports malformed keys
+            try { settings_io::parse_value(val, value); }
+            catch (...) {} // full settings load reports malformed keys
         };
         if (key == "player_pos_x") read(startup_focus_.x);
         else if (key == "player_pos_y") read(startup_focus_.y);
         else if (key == "player_pos_z") read(startup_focus_.z);
-        else if (key == "render_scale") { read(rt_.render_scale); rt_.render_scale = glm::clamp(rt_.render_scale,.4f,2.5f); }
+        else if (key == "render_scale") read(rt_.render_scale);
         else if (key == "hdr_output") read(rt_.hdr_output);
         else if (key == "fsr_backend") read(rt_.fsr_backend);
         else if (key == "fsr2_enabled") read(rt_.fsr2_enabled);
@@ -73,23 +76,24 @@ void VulkanEngine::preload_boot_settings() {
         else if (key == "async_faces") read(rt_.async_faces);
         else if (key == "async_vegetation") read(rt_.async_vegetation);
         else if (key == "fp16_effects") read(rt_.fp16_effects);
-        else if (key == "fsr_min_render_scale") { read(rt_.fsr_min_render_scale); rt_.fsr_min_render_scale = glm::clamp(rt_.fsr_min_render_scale,.5f,1.f); }
+        else if (key == "fsr_min_render_scale") read(rt_.fsr_min_render_scale);
         else if (key == "terrain_patches") read(rt_.terrain_patches);
         else if (key == "terrain_raymarch_scale") read(rt_.terrain_raymarch_scale);
         else if (key == "terrain_raymarch_enabled") {
-            rt_.terrain_raymarch_enabled = (std::atoi(val.c_str()) != 0);
+            read(rt_.terrain_raymarch_enabled);
             log::infof("preload: terrain_raymarch_enabled = %d",
                        rt_.terrain_raymarch_enabled ? 1 : 0);
         }
         // The forest is planted inside init_world too: without these the
         // saved densities never took effect (always planted at 1.0).
-        else if (key == "camera_shake")   rt_.camera_shake   = glm::clamp(float(std::atof(val.c_str())), 0.0f, 100.0f);
-        else if (key == "forest_density") rt_.forest_density = glm::clamp(float(std::atof(val.c_str())), 0.0f, 2.0f);
-        else if (key == "bush_density")   rt_.bush_density   = glm::clamp(float(std::atof(val.c_str())), 0.0f, 2.0f);
+        else if (key == "camera_shake") read(rt_.camera_shake);
+        else if (key == "forest_density") read(rt_.forest_density);
+        else if (key == "bush_density") read(rt_.bush_density);
         // Same for the small plants (scattered in init_world as well).
-        else if (key == "flower_density") rt_.flower_density = glm::clamp(float(std::atof(val.c_str())), 0.0f, 2.0f);
-        else if (key == "ground_density") rt_.ground_density = glm::clamp(float(std::atof(val.c_str())), 0.0f, 3.0f);
+        else if (key == "flower_density") read(rt_.flower_density);
+        else if (key == "ground_density") read(rt_.ground_density);
     }
+    clamp_world_settings(rt_);
 }
 
 // reset_player lives here too — it's the menu's "Reset" action, conceptually
@@ -295,7 +299,6 @@ void VulkanEngine::apply_render_scale(bool force) {
     rebuild_render_targets();
 }
 
-using settings_io::trim;      // (engine/settings_io.h: the file's lines and values, shared with the unit tests)
 using settings_io::write_value;
 using settings_io::parse_value;
 
@@ -305,7 +308,6 @@ static uint64_t g_settings_own_stamp = 0;
 static winplace::Saved g_window_saved;      // the window as the settings file has it (engine/window_place.h)
 
 void VulkanEngine::maybe_autosave_settings(float frame_dt) {
-    constexpr float kDebounceSec = 0.5f;
     // VIBE_TEST_MENU=dosave:<frame> checkpoints a running scenario without opening the menu.
     static const char* scenario=std::getenv("VIBE_TEST_MENU");
     if (scenario && std::string_view(scenario).starts_with("dosave:") && opts_.max_frames &&
@@ -379,36 +381,14 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     rt_prev_frame_   = rt_;
     game_prev_frame_ = game_;
 
-    // The sun can keep moving indefinitely, so debouncing changes alone
-    // provides no upper bound on the age of the player's saved position.
-    static float checkpoint=0;
-    checkpoint+=frame_dt;
-    // Keep a due checkpoint or pending edit due until the writer is available.
-    if (!live_finish_save(/*wait=*/false)) return;
-    if (checkpoint>=60.f) {
-        checkpoint=0;
-        save_settings(/*autosave=*/true);
-        brush_saved=brush_now;
-        rt_last_saved_=rt_; game_last_saved_=game_;
-        settings_dirty_timer_=0;
-        return;
-    }
-    if (changed_this_frame) {
-        // User just moved a slider → restart the debounce window.
-        settings_dirty_timer_ = 0.0f;
-        return;
-    }
-    if (dirty_vs_disk) {
-        settings_dirty_timer_ += frame_dt;
-        if (settings_dirty_timer_ >= kDebounceSec) {
-            save_settings(/*autosave=*/true);
-            brush_saved = brush_now;
-            rt_last_saved_   = rt_;
-            game_last_saved_ = game_;
-            settings_dirty_timer_ = 0.0f;
-        }
+    const bool ready = live_finish_save(/*wait=*/false);
+    if (!autosave_.due(frame_dt, changed_this_frame, dirty_vs_disk) || !ready) return;
+    if (save_settings(/*autosave=*/true)) {
+        brush_saved = brush_now;
+        rt_last_saved_ = rt_;
+        game_last_saved_ = game_;
     } else {
-        settings_dirty_timer_ = 0.0f;
+        autosave_.failed();
     }
 }
 
@@ -894,6 +874,7 @@ bool VulkanEngine::save_settings(bool autosave) const {
     // kill mid-write (the autosave runs while playing) can no longer leave
     // a truncated cfg that silently resets every missing setting.
     const std::string tmp_path = std::string(kSettingsPath) + ".tmp";
+    winplace::Saved placement;
     {
         std::ofstream f(tmp_path, std::ios::trunc);
         if (!f) {
@@ -962,10 +943,10 @@ bool VulkanEngine::save_settings(bool autosave) const {
         });
         // The window (engine/window_place.h): a player's is saved as it stands; a run that is not a player's writes
         // back what the file had (its window is the test's own).
-        g_window_saved = Window::player_launch && window_ ? window_->placement() : winplace::read_file(kSettingsPath);
-        f << winplace::write_keys(g_window_saved);
+        placement = Window::player_launch && window_ ? window_->placement() : winplace::read_file(kSettingsPath);
+        f << winplace::write_keys(placement);
         resume.write(f);
-        f.flush();
+        f.close();
         if (!f) {
             log::warnf("write to %s failed - cfg left unchanged", tmp_path.c_str());
             return false;
@@ -979,7 +960,10 @@ bool VulkanEngine::save_settings(bool autosave) const {
     }
     log::infof("settings saved to %s", kSettingsPath);
     g_settings_own_stamp = hot::file_stamp(kSettingsPath);
-    return live_save(autosave);
+    g_window_saved = placement;
+    const bool ok = live_save(autosave);
+    if (ok) autosave_.saved();
+    return ok;
 }
 
 void VulkanEngine::load_settings() {
@@ -997,11 +981,8 @@ void VulkanEngine::load_settings() {
     std::unordered_map<std::string, std::string> kv;
     std::string line;
     while (std::getline(f, line)) {
-        line = trim(line);
-        if (line.empty() || line[0] == '#') continue;
-        auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        kv[trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
+        std::string key, value;
+        if (settings_io::split_line(line, key, value)) kv[key] = std::move(value);
     }
     // Transient state that older cfgs may still carry: never restored.
     kv.erase("terrain_edit_mode");
@@ -1132,15 +1113,15 @@ void VulkanEngine::load_settings() {
     }
     for (int& c : input_.car_pad) clampi(c, -1, InputBindings::kPadRT);
     for (int& c : input_.air_pad) clampi(c, -1, InputBindings::kPadRT);
-    clampf(rt_.render_scale,     0.4f,    2.5f);
-    clampf(rt_.fsr_min_render_scale, 0.5f, 1.0f);
+    clamp_world_settings(rt_);
+    clampf(rt_.time_of_day, 0.f, 24.f);
     clampi(rt_.auto_fps, 0, 360);
     clampi(rt_.quality_preset,  -1,         3);  // -1 = custom
     clampi(rt_.ao_mode,          0,         3);  // 0=off,1=fast,2=RTAO,3=HBAO
     clampi(rt_.spom_mode,        0,         3);  // 0 flat, 1 SPOM, 2 SSDM, 3 POM
     clampi(rt_.grass_shadow_samples, 0,      8);  // shader loop count
     clampi(terrain_brush_fbm_octaves_, 2,    9);
-    clampf(terrain_brush_radius_,  0.5f,  50.0f);
+    clampf(terrain_brush_radius_,  0.5f,  60.0f);
     // Shadow-bake supersample: only 1 / 2 / 4 exist (anything else made the
     // per-frame "changed?" check fire forever, or a huge texture).
     rt_.terrain_bake_supersample = rt_.terrain_bake_supersample >= 4 ? 4 : (rt_.terrain_bake_supersample >= 2 ? 2 : 1);

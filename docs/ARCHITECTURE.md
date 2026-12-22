@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Save retries and editor settings](systems/interface-and-editor.md#save-retries-and-editor-settings) covers write failures, numeric precision and terrain controls. The review also covers [parked vehicle damage](systems/traffic-and-navigation.md#parked-vehicle-damage), [conversation partners](systems/traffic-and-navigation.md#social-choices) and [brake release in the air](systems/vehicles.md#steering-under-braking).
+
 - 2026-12-22. [Road car colours](systems/vehicles.md#road-car-colours) covers the 48 base colours, finish selection and how a repaint keeps the original vehicle key.
 
 - 2026-12-22. [Steering under braking](systems/vehicles.md#steering-under-braking) covers wheel speed feedback, rear tyre grip and the emergency swerve tests.

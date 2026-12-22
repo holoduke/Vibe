@@ -181,6 +181,15 @@ TEST_CASE("live autosaves keep their data and finish before a manual save", "[np
     CHECK(read.stamp==1);
     CHECK(read.traffic==std::string(256*1024,'a'));
 
+    // A snapshot that cannot be read back must not displace either good file.
+    REQUIRE(writer.write(live::Snapshot{.stamp=3,.hour=25},path,true));
+    CHECK(writer.finish(true)==Result::Failed);
+    CHECK_FALSE(writer.write(live::Snapshot{},path,false));
+    REQUIRE(read.load(path));
+    CHECK(read.stamp==2);
+    REQUIRE(read.load(path+".bak"));
+    CHECK(read.stamp==1);
+
     // A failed first write after recovery must never rotate a bad primary over the backup.
     std::ofstream(path,std::ios::trunc)<<"bad primary";
     writer.recovered=true;
