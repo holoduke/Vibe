@@ -1300,7 +1300,8 @@ void VulkanEngine::pkg_stream_poll() {
                         if (it.set=="trawler" || it.set=="alba") part.vessel=0;
                         if (it.set=="launch" || it.set=="solveig") part.vessel=1;
                         if (port->ship) {
-                            if (it.set=="marea" || it.set=="marea_gear") part.vessel=harbor::Ship::hull;
+                            if (it.set=="marea" || it.set.starts_with("marea_gear"))
+                                part.vessel=harbor::Ship::hull;
                             if (it.set=="marea_gangway") part.vessel=harbor::Ship::gangway;
                             if (it.set.size()==11 && it.set.starts_with("marea_line") && it.set.back()>='0' && it.set.back()<='3')
                                 part.vessel=harbor::Ship::first_line+it.set.back()-'0';

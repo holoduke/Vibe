@@ -34,6 +34,10 @@ The four paint schemes are horizontal strips in harbor/cargo.png. The two Higgsf
 
 Harbour package version 3 separates `marea` and `marea_gear` from the quay. The [ship body](../../src/engine/harbor_ship.h) includes the hull, deckhouse and twelve container stacks. Keep its boxes in sync with `coaster()` in the [harbour kit](harbor_kit.py). Changes to the hull require regenerating the main, detail, collision, far and navigation files together.
 
+[Marea's Blender parts](marea.py) use the ship frame in metres. The main mesh holds the profile, launch cabins, deck machinery, bridge and anchors. Keep the small fittings in `marea_gear` (60 m), `marea_gear_aft` (52 m) and `marea_gear_fore` (48 m). The package streamer applies the ship transform to these groups. The gangway and lines have separate transforms. Keep the top of the crane landing free of corrugations.
+
+The hull uses [ship paint](../../shaders/ship_paint.glsl) at material index -78. Both sides use longitudinal position and height above the quay for UVs. Keep these coordinates continuous across courses so runoff and welds line up. The calm waterline is at -4.18 m. The UVs stay on the ship as it pitches and rolls.
+
 The ship samples six pairs of points along its waterline. The spring and damping forces at these points let long swells lift the ship while short chop largely cancels out. A pair of horizontal restraints models the combined moorings. The four rendered lines and gangway follow the ship at one end and stay pinned to the quay at the other. The crane load follows the ship until lifted clear. Its wires stay anchored to the trolley.
 
 The ship shares the local activity radius of the two yachts. It runs locally on each peer. Only the two yachts use the mooring network packet. The [boat tests](../../tests/test_gannet_boats.cpp) cover wave response, deck motion, anchored endpoints, transfer and unloading.

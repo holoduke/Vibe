@@ -11,6 +11,7 @@ out.mkdir(parents=True,exist_ok=True)
 
 exec((ROOT/'tools/mesh/site_details.py').read_text(encoding='utf8'))
 exec((ROOT/'tools/harbor/harbor_kit.py').read_text(encoding='utf8'))
+exec((ROOT/'tools/harbor/marea.py').read_text(encoding='utf8'))
 
 # Reclaimed land, with a drive-through freight aisle to the north.
 box('pave',(-40,-80,-7),(40,100,0))

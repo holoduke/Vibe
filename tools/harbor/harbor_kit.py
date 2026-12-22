@@ -423,10 +423,7 @@ def ship_door(x, z, y, g='blue'):
     for a, b in ((-.28, .5), (.28, .5), (-.28, 1.7), (.28, 1.7)): beam('steel', (x + a - .05, y - .08, z + b), (x + a + .05, y - .08, z + b + .05), .02, .02)
     tube('iron', (x - .2, y - .16, z + 2.12), (x + .2, y - .16, z + 2.12), .06, seg=10); box('bulb', (x - .17, y - .2, z + 2.03), (x + .17, y - .12, z + 2.06))
 def coaster():
-    hull_band('red', -6.0, -3.55, 2); hull_band('ivory', -3.55, -3.35, 1, dx=.004); hull_band('hull', -3.35, 2.2, 7)
-    # the deck, the bulwark round the bow, the rubbing strakes, plate seams, anchors, draught marks, the stern
-    ys = [-36 + 78*(1 - (1 - i/70)**1.35) for i in range(71)]
-    for a, b in zip(ys, ys[1:]): quad('deckplate', (-half_beam(a, 2.2), a, 2.2), (half_beam(a, 2.2), a, 2.2), (half_beam(b, 2.2), b, 2.2), (-half_beam(b, 2.2), b, 2.2))
+    ys = shell_plating()
     bul = lambda y, z: half_beam(y, 2.2) + (z - 2.2)*.16
     hull_band('hull', 2.2, 3.35, 1, 28.5, 42.0, 0, False, bul, 26)
     for s in (-1, 1):
@@ -434,16 +431,9 @@ def coaster():
             if y < 28.5: continue
             quad2('ivory', (s*(bul(y, 2.2) - .05), y, 2.2), (s*(bul(w, 2.2) - .05), w, 2.2), (s*(bul(w, 3.35) - .05), w, 3.35), (s*(bul(y, 3.35) - .05), y, 3.35)); tube('ivory', (s*bul(y, 3.35), y, 3.36), (s*bul(w, 3.35), w, 3.36), .07, seg=8, caps=False)
         for z, r in ((1.92, .10), (.55, .07)): path('iron', [(s*(half_beam(y, z) + .02), y, z) for y in ys if y < 33], r, 8)
-        for y in range(-33, 34, 6): path('hull', [(s*(half_beam(y, z) + .006), y, z) for z in (-3.3, -1.9, -.6, .5, 1.3, 2.15)], .014, 4)
-        with at(s*(half_beam(33.5, 1.0) + .02), 33.5, 0, s*62):
-            tube('iron', (0, -.10, 1.25), (0, .06, 1.25), .34, seg=18); tube('black', (0, -.20, .15), (0, -.16, 1.35), .075, seg=10)
-            path('black', [(-.62, -.24, .62), (-.45, -.24, .18), (0, -.22, .02), (.45, -.24, .18), (.62, -.24, .62)], .085, 8)
-        for j in range(12):
-            z = -3.2 + j*.36; y = 27.5; x = s*(half_beam(y, z) + .008); box('ivory', (x - .012, y, z), (x + .012, y + (.30 if j % 2 else .16), z + .07))
-        for y in range(-32, 28, 3):
-            tube('ivory', (s*7.42, y, 2.2), (s*7.42, y, 3.28), .032, seg=6)
-        for z in (2.56, 2.92, 3.27): tube('ivory', (s*7.42, -32, z), (s*7.42, 28, z), .026 if z < 3 else .036, seg=6)
-        with at(s*7.76, 17, .94, 90*s): letters('M A R E A', 0, -.02, 0, 1.15)
+        hull_outfit(s)
+        deck_services(s)
+        with at(s*7.665, 17, 1.22, 90*s): letters('M A R E A', 0, -.023, 0, 1.18)
         # mooring bitts, fairleads, the ropes to the quay's side
         for y in (-34, -22, 5, 21, 33):
             x = s*(half_beam(y, 2.2) - 1.0)
@@ -455,12 +445,7 @@ def coaster():
         for y0 in range(-19, 28, 6):              # (ventilators and the ballast pipes along the coaming)
             lathe('ivory', (s*6.05, y0, 2.2), [(.10, 0), (.10, .62), (.20, .66), (.20, .78), (.06, .86), (0, .87)], 16, False, False)
         for d in (.12, .28): tube('grey', (s*5.75, -22, 2.2 + d), (s*5.75, 28, 2.2 + d), .055, seg=8)
-        # the lifeboats in their davits
-        for y in (-30.6, -25.4): path('steel', [(s*5.1, y, 5.0), (s*5.5, y, 6.9), (s*6.1, y, 7.45), (s*6.6, y, 7.3)], .09, 10); tube('iron', (s*6.5, y, 5.45), (s*6.5, y, 7.3), .02, seg=6)
-        blob('rescue', (s*6.5, -28, 4.93), .88, 3.1, .74, 42, seg=36, rings=16, rough=.010, bottom=-1); blob('rescue', (s*6.5, -28, 5.42), .66, 2.2, .52, 17, seg=30, rings=12, rough=.008, bottom=-1)
-        for y in (-28.9, -28, -27.1): box('window', (s*7.02 - .06, y - .2, 5.50), (s*7.02 + .06, y + .2, 5.70))
-        path('ropeb', [(s*(7.38 + .06*math.sin(k)), -30.6 + k*.4, 4.86 - .10*(k % 2)) for k in range(14)], .014, 5)
-        path('ivory', [(s*(half_beam(y, 1.92) + .13), y, 1.98) for y in (-20, -10)], .001, 4)
+        rescue_boat(s)
     # Each line runs to a bollard on the quay. The hull, house and stack
     # collisions belong to the moving body in engine/harbor_ship.h.
     for i, (y, post) in enumerate(((-22,16),(-22,31),(21,61),(21,76))):
@@ -473,7 +458,7 @@ def coaster():
             rope('rope', sag(eye, (-11.8, post-46, .60), .8 if i%2==0 else .9, 24), .040)
     with at(0, -36.03): letters('M A R E A', 0, 0, 1.05, 1.0); letters('SHORESIDE', 0, 0, .10, .44)
     # the windlass, the fore mast, the breakwater
-    for s in (-1, 1): tube('green', (s*.5, 34.2, 2.75), (s*1.6, 34.2, 2.75), .36, seg=22); tube('iron', (s*1.6, 34.2, 2.75), (s*1.7, 34.2, 2.75), .5, seg=22); cbox('green', (s*1.05 - .75, 33.8, 2.2), (s*1.05 + .75, 34.6, 2.42), .03); rope('iron', [(s*1.1, 34.55, 2.9), (s*2.2, 35.8, 2.35), (s*2.9, 36.4, 2.25)], .06)
+    for s in (-1, 1): tube('green', (s*.5, 34.2, 2.75), (s*1.6, 34.2, 2.75), .36, seg=22); tube('iron', (s*1.6, 34.2, 2.75), (s*1.7, 34.2, 2.75), .5, seg=22); cbox('green', (s*1.05 - .75, 33.8, 2.2), (s*1.05 + .75, 34.6, 2.42), .03)
     cbox('green', (-.42, 33.7, 2.2), (.42, 34.7, 3.15), .08); beam('ivory', (-4.6, 30.0, 2.75), (0, 32.0, 2.75), .06, 1.1); beam('ivory', (4.6, 30.0, 2.75), (0, 32.0, 2.75), .06, 1.1)
     lathe('ivory', (0, 37.6, 2.2), [(.20, 0), (.11, 7.4), (0, 7.42)], 16, False, False); tube('light', (0, 37.6, 9.62), (0, 37.6, 9.9), .11, seg=12); ladder(0, 37.45, 2.4, 9.2, 0, False, 'ivory', .3); flood(0, 37.4, 8.4, 0, 45)
     # the hatches: coamings and covers under the boxes
@@ -493,7 +478,7 @@ def coaster():
         with at(s*5, -28.5, 0, 90*s):
             for z in (3.45, 5.95):
                 for k in (-1, 0, 1): window_('grey', k*1.7 - .33, k*1.7 + .33, z, z + .66, 0)
-            ship_door(-3.7*s, 2.2, 0)
+            ship_door(3.55*s, 2.2, 0)
         for k in range(12): box('grey', (s*5.12 - (0 if s > 0 else .6), -33.2 + k*.27 + .5, 2.4 + k*.215), (s*5.12 + (.6 if s > 0 else 0), -32.98 + k*.27 + .5, 2.43 + k*.215))
         for e in (.02, .6): beam('ivory', (s*(5.12 + e), -32.75, 2.3), (s*(5.12 + e), -29.6, 4.95), .03, .16); tube('ivory', (s*(5.12 + e), -32.75, 3.3), (s*(5.12 + e), -29.6, 5.95), .018, seg=6)
     cbox('ivory', (-6.35, -32.1, 8.02), (6.35, -22.9, 8.95), .05)
@@ -526,7 +511,16 @@ def coaster():
     tube('iron', (1.52, -27, 10.8), (1.52, -27, 15.2), .008, seg=4)
     for i in range(4):
         for j in range(3):
-            for k in range(1 + (i + j) % 2): container(i*2.7 - 4.05, j*13 - 16, 2.2 + 2.59*k, paint[(i + j*2 + k) % 4], moving=True)
+            tiers = 1 + (i + j) % 2
+            x, y = i*2.7 - 4.05, j*13 - 16
+            for k in range(tiers):
+                colour = paint[(i + j*2 + k) % 4]
+                container(x, y, 2.2 + 2.59*k, colour, moving=True)
+            if (i,j) != (0,1):  # leave the landing clear under the crane load
+                with at(x,y,2.2 + 2.59*(tiers-1)):
+                    container_roof(colour)
+    wheelhouse()
+    forecastle()
     # lashing rods across the ends, the gangway down to the quay
     for j in range(3):
         for i in range(4):
@@ -540,7 +534,30 @@ def ship_gangway():
         for k in range(7): p = a.lerp(b, k/6) + o; tube('steel', p, p + Vector((0, 0, 1.05)), .018, seg=6)
         for h in (.55, 1.05): tube('steel', a + o + Vector((0, 0, h)), b + o + Vector((0, 0, h)), .018, seg=6)
     for k in range(18): p = a.lerp(b, (k + .5)/18); cbox('timber', (p.x - .12, p.y - .43, p.z - .01), (p.x + .12, p.y + .43, p.z + .015), .004)
-    sheet('net', [[(lerp(a.x, b.x, i/8), a.y + s*.25*0 + (.2 - .4*j), lerp(a.z, b.z, i/8) - .55 - .12*math.sin(i*math.pi/8)*1) for i in range(9)] for j in range(2)])
+    # Pier rollers, hinge cheeks and serrated yellow nosings on the accommodation ladder.
+    for sign in (-1,1):
+        for p in (a,b):
+            tube('grey',p+Vector((0,sign*.40,0)),p+Vector((0,sign*.52,0)),.109,seg=16)
+            tube('iron',p+Vector((0,sign*.52,0)),p+Vector((0,sign*.54,0)),.051,seg=10)
+        for k in range(7):
+            p=a.lerp(b,k/6)+Vector((0,sign*.45,0))
+            tube('yellow',p,p+Vector((0,0,.205)),.036,seg=8)
+        # Safety net hung from the stringers.
+        for k in range(18):
+            def corner(j,h):
+                t=j/18
+                return a.lerp(b,t)+Vector((0,sign*(.45-h*.25),-h*(.55+.12*math.sin(math.pi*t))))
+            for h in (0,1):
+                tube('rope',corner(k,h),corner(k+1,1-h),.01,seg=5,caps=False)
+            tube('rope',corner(k,1),corner(k+1,1),.018,seg=5,caps=False)
+    for k in range(18):
+        p=a.lerp(b,(k+.5)/18)
+        box('yellow',(p.x-.123,p.y-.43,p.z+.011),(p.x-.087,p.y+.43,p.z+.022))
+        for x in (-.03,.032,.094):
+            box('iron',(p.x+x,p.y-.39,p.z+.014),(p.x+x+.013,p.y+.39,p.z+.02))
+    sheet('net', [[(lerp(a.x,b.x,i/18), a.y + .2 - .4*j,
+                    lerp(a.z,b.z,i/18) - .55 - .12*math.sin(i*math.pi/18))
+                   for i in range(19)] for j in range(2)])
 
 # ------------------------------------------------------------------ the shed
 def shed():
