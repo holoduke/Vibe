@@ -165,6 +165,7 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
     if (zone == 0) { site = !nodes.empty(); home_nodes = int(nodes.size()); return site; }
     // An added site. Which way somebody stands on a spot: toward what is looked at from
     // there, and in a group toward its middle (the spots of a group within 2.5 m).
+    Zone z;
     for (Place& p : spots) {
         if (p.zone != zone) continue;
         glm::vec2 to(0.0f);
@@ -180,22 +181,31 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
                 if (d<best) { best=d; p.counter=int(j); }
             }
         }
-        if (p.kind == "group") {
-            glm::vec2 c(0.0f); int n = 0;
-            for (const Place& o : spots) if (o.zone == zone && o.kind == "group" && glm::distance(o.p, p.p) < 2.5f) { c += glm::vec2(o.p.x, o.p.z); ++n; }
-            if (n > 1) to = c / float(n) - glm::vec2(p.p.x, p.p.z);
-        } else if (p.has_aim) to = glm::vec2(p.aim.x - p.p.x, p.aim.z - p.p.z);
+        if (p.has_aim) to = glm::vec2(p.aim.x - p.p.x, p.aim.z - p.p.z);
+        if (p.kind == "group" || p.kind == "coffee") {
+            // These edges never move. Keep indices so adding another site
+            // can reallocate the spots without invalidating the groups.
+            z.gatherings.push_back({int(&p - spots.data()), {}});
+            auto& adjacent = z.gatherings.back().neighbours;
+            glm::vec2 sum(0.f);
+            for (const auto& other : spots) {
+                if (&other == &p || other.zone != zone || other.kind != p.kind ||
+                    std::abs(other.p.y - p.p.y) > .45f || glm::distance(other.p, p.p) >= 2.5f) continue;
+                adjacent.push_back(int(&other - spots.data()));
+                sum += glm::vec2(other.p.x - p.p.x, other.p.z - p.p.z);
+            }
+            if (!adjacent.empty() && (p.kind == "group" || !p.has_aim)) to = sum;
+        }
         if (glm::dot(to, to) > 1e-4f) p.yaw = yaw_of(to);
     }
     // Where it is and how far it reaches: its people are there while a player is near.
     if (nodes.size() > node0) {
-        Zone z;
         z.cafe_guests = cafe_guests;
         for (size_t i = node0; i < nodes.size(); ++i) z.centre += nodes[i].p;
         z.centre /= float(nodes.size() - node0);
         for (size_t i = node0; i < nodes.size(); ++i) z.radius = std::max(z.radius, glm::distance(nodes[i].p, z.centre));
         if (zones.size() < size_t(zone)) zones.resize(size_t(zone));
-        zones[size_t(zone) - 1] = z;
+        zones[size_t(zone) - 1] = std::move(z);
     }
     return nodes.size() > node0;
 }

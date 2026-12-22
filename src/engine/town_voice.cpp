@@ -178,7 +178,8 @@ glm::vec2 mouth(int line,unsigned resident,float phase) {
         for (size_t i=0;i<result.size();++i) result[i]=text(int(i));
         return result;
     }();
-    float t=std::fmod(phase,3.5f), length=line==28 ? 1.25f : 2.7f;
+    // Phase is local to this turn. During a long pause the lips stay closed.
+    float t=phase, length=line==28 ? 1.25f : 2.7f;
     float strength=1.f;
     if (channel.current==line && channel.resident==resident && channel.handle && channel.audio) {
         const size_t cursor=channel.cursor.load(std::memory_order_relaxed);

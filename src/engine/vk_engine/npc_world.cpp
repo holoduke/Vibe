@@ -3337,7 +3337,7 @@ void VulkanEngine::npc_pose(float dt) {
                 const bool passer=cue.reaction==Reaction::Greet && cue.partner>=0;
                 const bool partnerValid=cue.partner>=0 && size_t(cue.partner)<npc_views_.size() &&
                     !npc_views_[cue.partner].hidden;
-                const auto target=cue.reaction==Reaction::Greet && !passer ? player_eye :
+                const auto target=cue.reaction==Reaction::Greet && !passer ? v.aim :
                     partnerValid ? npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0) : v.pos;
                 if (!passer || partnerValid) {
                     in.has_look_at=true;
@@ -3346,7 +3346,7 @@ void VulkanEngine::npc_pose(float dt) {
                 }
             }
             if (cue.reaction==Reaction::Listen || cue.reaction==Reaction::Greet) {
-                const float t=std::fmod(cue.phase,3.5f);
+                const float t=cue.phase;
                 // A shorter dip followed by a slower recovery. Offset the beat
                 // per person so two listeners do not nod in lockstep.
                 const float start=cue.reaction==Reaction::Greet && cue.partner>=0 ?

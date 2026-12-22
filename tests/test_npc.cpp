@@ -3877,6 +3877,116 @@ TEST_CASE("npc: fifty minutes at a side road's mouth without lights - nobody sta
 
 #include <chrono>
 #include "engine/tower.h"
+TEST_CASE("town: only a sustained on-foot approach invites a welcome", "[npc][town]") {
+    npc::social::Visit visit;
+    const glm::vec3 ahead(0,0,-1.7f);
+    CHECK_FALSE(visit.notice({0,3,-1}, {}, 0, 42, 0));
+    CHECK_FALSE(visit.notice(-ahead, {}, 0, 42, 0));
+    CHECK_FALSE(visit.notice(ahead, {0,4}, 0, 42, 0));
+    CHECK(visit.notice(ahead, {}, 0, 42, 0));
+    CHECK(visit.notice({0,0,.4f}, {}, 0, 42, 0));
+    for (int i=0; i<5; ++i) CHECK_FALSE(visit.ready(42,ahead,.1f*i,1.f,false));
+    // A replacement in the same slot must wait for their own introduction.
+    for (int i=5; i<10; ++i) CHECK_FALSE(visit.ready(87,ahead,.1f*i,1.f,false));
+    CHECK(visit.ready(87,ahead,1.f,1.f,false));
+    visit.answered=true;
+    for (int i=12; i<=650; ++i) REQUIRE_FALSE(visit.ready(87,ahead,.1f*i,1.f,false));
+    CHECK_FALSE(visit.same(87,66.f));
+    CHECK_FALSE(visit.ready(87,ahead,66.f,1.f,false));
+    CHECK_FALSE(visit.answered);
+}
+
+TEST_CASE("town: a wall blocks a mall greeting and a group welcomes a visitor once", "[npc][town]") {
+    struct Screen : npc::NavQuery {
+        bool clear=false;
+        int checks=0;
+        uint32_t request_path(glm::vec3,glm::vec3,float) override { return 1; }
+        bool path_ready(uint32_t,std::vector<glm::vec3>& out) override { out.clear(); return true; }
+        bool raycast_walkable(glm::vec3,glm::vec3) override { return true; }
+        bool line_clear(glm::vec3,glm::vec3) override { ++checks; return clear; }
+        void cover_candidates(glm::vec3,float,std::vector<npc::CoverPoint>&) override {}
+    } screen;
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    const glm::vec3 at(900,0,0);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+    w.populate(7);
+    w.set_eyes({at+glm::vec3(0,1.7f,-30)});
+    run(w,2.f);
+    const auto& people=w.state();
+    const auto target=std::find_if(people.begin(),people.end(),[](const auto& v) {
+        return v.pos.x>800 && v.kind==npc::Kind::Person && !v.hidden && v.civic.canChat &&
+            v.pose==npc::Pose::Stand && v.style==7 && v.civic.partner<0;
+    });
+    REQUIRE(target!=people.end());
+    const auto feet=target->pos+glm::vec3(std::sin(target->yaw),0,-std::cos(target->yaw))*1.35f;
+    const auto head=feet+glm::vec3(0,1.55f,0);
+    w.set_eyes({head});
+    w.set_nav(&screen);
+    auto greetings=[&]() {
+        int count=0;
+        for (const auto& v:w.state()) {
+            if (v.civic.reaction!=npc::town::Reaction::Greet || v.civic.partner>=0) continue;
+            CHECK(glm::distance(v.aim,head)<.01f);
+            ++count;
+        }
+        return count;
+    };
+    run(w,1.2f);
+    CHECK(greetings()==0); // A camera is not a visitor.
+    w.set_walkers({feet},{{17,{0,0}}});
+    run(w,1.3f);
+    REQUIRE(screen.checks>0);
+    CHECK(greetings()==0);
+    screen.clear=true;
+    run(w,1.3f);
+    CHECK(greetings()==1);
+    run(w,3.2f);
+    CHECK(greetings()==0);
+}
+
+TEST_CASE("town: companions and remembered friends influence the next gathering", "[npc][town]") {
+    npc::town::Population pop;
+    pop.init(42,2000,2);
+    const float stranger=npc::social::company(pop,0,1);
+    pop.meet(0,1,1);
+    const float familiar=npc::social::company(pop,0,1);
+    CHECK(familiar>stranger);
+    CHECK(npc::social::company(pop,1,0)==familiar);
+    pop.history[1].life.companion=1;
+    CHECK(npc::social::company(pop,0,1)>familiar);
+    const auto& h=pop.history[0];
+    CHECK(npc::social::interest(h,2,.4f,.9f)>npc::social::interest(h,3,.4f,.9f));
+    CHECK(npc::social::interest(h,3,.4f,.9f)<npc::social::interest(h,3,1.f,0.f));
+    CHECK(npc::social::company(pop,-1,1)==1.f);
+}
+
+TEST_CASE("town: both speakers agree on who opens and when the reply starts", "[npc][town]") {
+    using npc::town::Story;
+    npc::town::Character quiet{},outgoing{};
+    outgoing.sociability=outgoing.confidence=outgoing.patience=1.f;
+    const auto a=npc::social::conversation(quiet,outgoing,59,208,99,false,Story::None);
+    const auto b=npc::social::conversation(outgoing,quiet,208,59,99,false,Story::None);
+    CHECK_FALSE(a.opens);
+    CHECK(b.opens);
+    CHECK(a.reply==b.reply);
+    CHECK(a.finish==b.finish);
+    CHECK(a.reply>3.15f);
+    CHECK(a.finish-a.reply>3.15f);
+    CHECK(a.finish<9.f);
+    const auto friends=npc::social::conversation(quiet,outgoing,59,208,99,true,Story::None);
+    CHECK(friends.reply<a.reply);
+    for (int first : {1, 20, 33, 35}) {
+        CHECK(b.line(0.f,first)==first);
+        CHECK(a.line(0.f,first)==0);
+        CHECK(b.line(a.reply,first)==0);
+        CHECK(a.line(a.reply,first)==first+1);
+        CHECK(a.turn(a.reply)==0.f);
+        CHECK(a.line(a.finish,first)==0);
+    }
+}
+
 TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][town]") {
     npc::World w;
     REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
@@ -3885,7 +3995,7 @@ TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][tow
     REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
     w.populate(7);
     w.set_eyes({at+glm::vec3(0,1.7f,-30)});
-    bool event=false, queue=false, question=false, reply=false;
+    bool event=false, queue=false, question=false, reply=false, highOpener=false, lowOpener=false;
     int groups=0, stories=0, approaches=0, shared=0;
     std::vector<double> timings;
     for (int s=0;s<240;++s) {
@@ -3913,15 +4023,20 @@ TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][tow
             const auto& other=w.state()[c.partner].civic;
             REQUIRE(other.reaction==npc::town::Reaction::Listen);
             REQUIRE(other.line==0);
-            const bool first=c.line>=20 ? c.line%2==0 : c.line%2==1;
+            REQUIRE(other.partner==int(v.id));
+            const bool first=c.line>=20 && c.line<=27 ? c.line%2==0 : c.line%2==1;
             question|=first;
             reply|=!first;
+            highOpener|=first && v.id>c.partner;
+            lowOpener|=first && v.id<c.partner;
         }
     }
     CHECK(event);
     CHECK(queue);
     CHECK(question);
     CHECK(reply);
+    CHECK(highOpener);
+    CHECK(lowOpener);
     std::sort(timings.begin(),timings.end());
     std::printf("[town] groups %d shared %d stories %d approaches %d, ms per simulated second median %.3f p95 %.3f\n",
                 groups,shared,stories,approaches,timings[120],timings[228]);

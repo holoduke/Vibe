@@ -448,6 +448,7 @@ void World::Impl::town_bind(Agent& a) {
     a.service=-1; a.server_id=-1;
     a.bump_at=-100.f; a.bump_peer=-1;
     a.mind={}; a.street_caution=0; a.audit={};
+    a.greeting={}; a.conversation={};
     a.social_start=a.social_until=a.social_cool=a.recognition=0;
     a.queue_since=-1; a.queue_rank=0;
 }
@@ -706,6 +707,59 @@ void World::Impl::town_tick() {
             ++performers;
         }
     }
+    // Only on-foot players can begin a personal encounter. Use the same
+    // bounded search allowance as conversations for the navigation check.
+    const auto greet = [&](Agent& a) {
+        auto& visit = a.greeting;
+        if (walkers.empty() || !brain.watched(a.pos, 4.f)) return false;
+        size_t chosen = walkers.size();
+        float distance2 = 17.f;
+        for (size_t n = 0; n < walkers.size(); ++n) {
+            const auto delta = walkers[n] - a.pos;
+            const auto& player = walker_motion[n];
+            if (!visit.notice(delta, player.velocity, a.yaw, player.id, clock)) continue;
+            const bool same = visit.same(player.id, clock);
+            const float d2 = delta.x * delta.x + delta.z * delta.z;
+            if (same || d2 < distance2) { chosen = n; distance2 = d2; }
+            if (same) break;
+        }
+        if (chosen == walkers.size()) return false;
+        const auto id = walker_motion[chosen].id;
+        const bool crowded = distance2 < .58f * .58f;
+        if (visit.ready(id, walkers[chosen], clock, pop.character(a.resident).sociability, crowded) &&
+            clock >= a.recognition && stats.checks < stats.budget) {
+            ++stats.checks;
+            if (nav && !nav->line_clear(a.pos + glm::vec3(0, 1.55f, 0), visit.target)) {
+                visit.since = clock;
+                return false;
+            }
+            // One welcome per small group. Nobody else in the group earns
+            // trust merely because the same player is still standing there.
+            visit.answered = true;
+            for (int j : nearby(a.pos)) {
+                const auto& other = agents[j];
+                if (&other != &a && other.greeting.player == id && clock - other.greeting.greeted < 4.f &&
+                    std::abs(other.pos.y - a.pos.y) < .65f && glm::distance(other.pos, a.pos) < 4.f)
+                    return false;
+            }
+            visit.greeted = clock;
+            a.recognition = clock + 55.f;
+            const auto* memory = pop.continuity.recall(a.resident, pop.minute, 1);
+            if (crowded || !memory || memory->strength(pop.minute) < .3f)
+                pop.reputation(a.resident, crowded ? -1 : 1, clock);
+            a.civic.reputation = pop.history[a.resident].standing;
+        }
+        return clock - visit.greeted < 3.f;
+    };
+    const auto update_turn = [&](Agent& speaker) {
+        auto& cue = speaker.civic;
+        const float elapsed = clock - speaker.social_start;
+        cue.phase = speaker.conversation.turn(elapsed);
+        cue.reaction = speaker.conversation.speaking(elapsed) ? Reaction::Talk : Reaction::Listen;
+        const auto first = cue.topic ? cue.topic : uint8_t(cue.story == town::Story::None ?
+            1 + 2 * int(cue.event) : 20 + 2 * (int(cue.story) - 1));
+        cue.line = speaker.conversation.line(elapsed, first);
+    };
     for (size_t offset=0;offset<agents.size();++offset) {
         const size_t i=(offset+size_t(steps/10)*31)%agents.size();
         auto& a=agents[i];
@@ -715,16 +769,11 @@ void World::Impl::town_tick() {
         const bool chatting=a.social_until>clock && peer>=0 && size_t(peer)<agents.size() &&
             agents[peer].civic.partner==int(i) && agents[peer].social_until>clock &&
             a.pose==Pose::Stand && agents[peer].pose==Pose::Stand &&
+            a.queue_since<0 && agents[peer].queue_since<0 &&
             glm::distance(a.pos,agents[peer].pos)<3.f;
         c.line=0;
         if (chatting) {
-            c.phase=clock-a.social_start;
-            const bool speaker=(int(c.phase/3.5f)%2==0)==(int(i)<peer);
-            c.reaction=speaker?Reaction::Talk:Reaction::Listen;
-            if (speaker && c.phase<7.f)
-                c.line=uint8_t((c.story==town::Story::None ? 1+2*int(c.event) :
-                    20+2*(int(c.story)-1))+(int(i)>peer));
-            if (speaker && c.phase<7.f && c.topic) c.line=uint8_t(c.topic+(int(i)>peer));
+            update_turn(a);
             if (int(i)<peer && c.story!=town::Story::None) ++stats.stories;
             if (int(i)<peer) ++stats.chats;
             continue;
@@ -793,16 +842,9 @@ void World::Impl::town_tick() {
             c.reaction=Reaction::Pair; c.partner=a.mind.cue.peer; ++stats.pairs;
         }
         if (a.pose!=Pose::Stand || a.tasks.empty() || a.tasks.back().type!=Stand ||
-            a.tasks.back().time<9.f || !brain.watched(a.pos,65.f)) continue;
-        if (clock>=a.recognition && brain.watched(a.pos,2.8f)) {
-            const bool crowded=brain.watched(a.pos,.58f);
-            const auto* memory=pop.continuity.recall(a.resident,pop.minute,1);
-            if (crowded || !memory || memory->strength(pop.minute)<.3f)
-                pop.reputation(a.resident,crowded?-1:1,clock);
-            a.recognition=clock+55.f;
-            c.reputation=pop.history[a.resident].standing;
-        }
-        if (a.recognition-clock>52.f && brain.watched(a.pos,4.f)) {
+            a.tasks.back().style>7 || !brain.watched(a.pos,65.f)) continue;
+        if (a.tasks.back().time<9.f && clock-a.greeting.greeted>=3.f) continue;
+        if (greet(a)) {
             // A personal encounter takes priority over hearsay and passing proximity.
             if (const auto bond=pop.community.bonds.find(int(c.resident));bond!=pop.community.bonds.end())
                 c.reputation=int8_t(bond->second.trust);
@@ -814,52 +856,61 @@ void World::Impl::town_tick() {
                     c.reputation=int8_t(std::min(-1,int(c.reputation)));
             }
             c.reaction=Reaction::Greet;
-            c.phase=clock+55.f-a.recognition;
+            c.phase=clock-a.greeting.greeted;
             c.line=c.reputation<0?18:c.reputation>1?17:19;
             continue;
         }
         if (c.event!=Event::None) c.reaction=Reaction::Watch;
-        if (clock<a.social_cool || steps%10!=int(i%10)) continue;
+        if (a.tasks.back().time<9.f || clock<a.social_cool || steps%10!=int(i%10)) continue;
         // Rotate the scan origin below so a saturated block cannot starve the same residents.
         if (stats.checks>=stats.budget) { ++stats.skipped; continue; }
         ++stats.checks;
         int choice=-1;
         float best=3.5f;
+        const auto& memory=pop.history[a.resident];
+        const auto* record=pop.continuity.find(a.resident);
+        const auto interest=pop.hobby(a.resident);
         for (int j:nearby(a.pos)) {
             const Agent& o=agents[j];
             if (int(i)==j || o.civic.performing || !available(o) || o.zone!=a.zone || o.queue_since>=0 ||
                 o.pose!=Pose::Stand || o.social_cool>clock || o.social_until>clock ||
-                o.tasks.empty() || o.tasks.back().type!=Stand || o.tasks.back().time<9.f ||
+                o.tasks.empty() || o.tasks.back().type!=Stand || o.tasks.back().style>7 || o.tasks.back().time<9.f ||
                 o.recognition-clock>52.f || std::abs(a.pos.y-o.pos.y)>.45f) continue;
             const float d=glm::distance(a.pos,o.pos);
             if (d<.8f || d>2.65f) continue;
-            const auto& memory=pop.history[a.resident];
-            const auto* record=pop.continuity.find(a.resident);
             const float bond=record && record->helper==o.resident ? .25f*record->bond : 0.f;
-            const auto interest=pop.hobby(a.resident);
             const bool shared=interest!=town::Hobby::Other && interest==pop.hobby(o.resident);
-            const float rank=d-bond-.4f*shared-.1f*memory.affinity*(memory.contact==uint32_t(o.resident+1))-.75f*(memory.friend_id==uint32_t(o.resident+1))
-                -.65f*(memory.life.companion==o.resident+1)-.4f*(pop.colleagues[a.resident]==o.resident)
-                -1.5f*(memory.contact==uint32_t(o.resident+1))-.5f*(c.leader>=0 && c.leader==o.civic.leader);
+            const float mutual=.5f*(social::interest(memory,o.civic.resident,c.energy,a.street_caution)+
+                social::interest(pop.history[o.resident],c.resident,o.civic.energy,o.street_caution));
+            const float rank=d-bond-.4f*shared-mutual-.4f*(pop.colleagues[a.resident]==o.resident)
+                -.5f*(c.leader>=0 && c.leader==o.civic.leader);
             if (rank<best && (!nav || nav->raycast_walkable(a.pos,o.pos))) { choice=j; best=rank; }
         }
         if (choice<0) continue;
         auto& other=agents[choice];
         c.partner=int16_t(choice); other.civic.partner=int16_t(i);
-        c.reaction=i<size_t(choice)?Reaction::Talk:Reaction::Listen;
-        other.civic.reaction=i<size_t(choice)?Reaction::Listen:Reaction::Talk;
-        a.social_start=other.social_start=clock;
-        a.social_until=other.social_until=clock+7.5f;
         const auto traits=pop.character(a.resident);
-        a.social_cool=other.social_cool=clock+40.f-18.f*traits.sociability;
+        const auto theirs=pop.character(other.resident);
+        const bool familiar=memory.friend_id==other.civic.resident ||
+            pop.history[other.resident].friend_id==c.resident || pop.colleagues[a.resident]==other.resident;
         const bool dispute=c.event==Event::Market && stats.queues>=2 &&
             traits.aggression>.45f+.45f*traits.patience && c.home!=other.civic.home;
         c.story=other.civic.story=pop.encounter(a.resident,other.resident,dispute,clock);
-        const auto& memory=pop.history[a.resident];
+        a.conversation=social::conversation(traits,theirs,pop.key(a.resident),pop.key(other.resident),
+            uint32_t(steps),familiar,c.story);
+        other.conversation=a.conversation;
+        other.conversation.opens=!a.conversation.opens;
+        other.civic.event=c.event;
+        a.social_start=other.social_start=clock;
+        a.social_until=other.social_until=clock+a.conversation.finish;
+        a.social_cool=clock+40.f-18.f*traits.sociability+8.f*(1.f-c.energy);
+        other.social_cool=clock+40.f-18.f*theirs.sociability+8.f*(1.f-other.civic.energy);
         c.topic=other.civic.topic=c.story!=town::Story::None ? 0 :
             director.festival && director.invites(a.zone) ? 33 :
             memory.news<0 ? 29 : memory.news>0 ? 31 :
             memory.meetings>=3 && memory.friend_id==uint32_t(other.resident+1) ? 35 : 0;
+        update_turn(a);
+        update_turn(other);
     }
     // Spend only spare conversation searches. Look for an acquaintance
     // approaching on this path, after queues, bumps and partners are known.
