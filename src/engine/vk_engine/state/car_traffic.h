@@ -27,6 +27,7 @@ struct CarTilt { car_tilt::Handoff handoff; car_tilt::State s; car_tilt::Car c; 
                  std::shared_ptr<cage_car::Car> cage; float cage_t = 0.0f, cage_in = 0.0f; float vis = 0.0f, cb_drawn = 0.0f; };      // (round 7: its own beam cage for the crash's seconds - jeep.cpp struck_cage_tick; cage_t how long since it was last pushed, cage_in its crush the cage has shown)      // (plate: where the cage has it - its pose while fed: drawn there, round 5)
 
 struct VulkanEngine::CarTrafficState {
+    bool parked_far=false;
     garage::Visit garage_visit;
     // All shuttle instances share the same mesh sections, each brakes independently.
     struct ShuttleLamp { size_t part; car_lamps::Section section; };

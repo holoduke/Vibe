@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Distance and physics work](systems/places.md#distance-and-physics-work) covers boat simulation, traffic suspension, parked vehicle collision models and redundant static cell requests.
+
 - 2026-12-22. [Marea's Blender model](../tools/harbor/marea.py) splits close fittings by deck area. [Marine paint](../shaders/ship_paint.glsl) uses ship-local UVs for plate seams, rust and tide marks on the moving hull.
 
 - 2026-12-22. [Marea at berth 02](../tools/harbor/README.md#marea-at-berth-02) describes the container ship's buoyancy, deck contacts and crane transfer.

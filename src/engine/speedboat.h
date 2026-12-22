@@ -83,8 +83,15 @@ struct Boat {
         previous = body; v = w = vec3(0.0f);
     }
     void go_home(float level) { place(vec3(berth.x, level, berth.z), berth_yaw); moored = true; in = {}; push = swing = 0.0f; }
+    // Unoccupied, secured boats need collision only on the approach.
+    // Boats under way and network replicas keep their original reach.
+    bool in_range(float metres, bool driven, bool remote) const {
+        const float reach=moored && !remote ? 140.f : 420.f;
+        return driven || metres <= reach + (id ? 60.f : 0.f);
+    }
     bool spawn(PhysicsWorld& world) {
         if (id) return true;
+        tick=0;
         const auto b = boxes();
         id = world.add_debris_compound(b.data(), b.size(), vec3(body[3]), glm::quat_cast(body), kMass, v, w);
         handle = id ? world.handle_of(id) : 0;
@@ -95,7 +102,7 @@ struct Boat {
 
     // One physics tick. `sample(x, z)` -> Sea; `blocked`: a solid thing that moves by itself (a ship under way).
     template <class Sample>
-    void step(PhysicsWorld& world, float dt, Sample&& sample) {
+    void step(PhysicsWorld& world, float dt, Sample&& sample, float distance = 0.f) {
         if (!handle || !world.body_motion_h(handle, v, w)) return;
         previous = body;
         world.get_body_world_matrix_h(handle, body);
@@ -111,7 +118,10 @@ struct Boat {
 
         // THE WATER on eight columns of the hull: pressure, the hull's own damping, the drag across it (which makes it carve)
         constexpr float along[4] = { -2.45f, -0.80f, 0.80f, 2.45f };
-        const bool fresh = tick++ % 2 == 0;
+        // Keep fast hulls at 60 Hz. A moored boat outside boarding range
+        // samples the bottom, current and wave together at 15 Hz.
+        const bool fresh = tick % (moored && distance>65.f && std::abs(u)<2.f ? 8 : 2) == 0;
+        tick=(tick+1)%120;
         const float lift = 0.42f * planing(u);                       // (the share of the weight the planing bottom carries)
         float all = 0.0f, stern = 0.0f; aground = false;
         for (int i = 0; i < 8; ++i) {

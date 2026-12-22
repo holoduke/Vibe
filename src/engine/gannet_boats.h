@@ -168,7 +168,7 @@ struct Vessel {
     void spawn(PhysicsWorld& world,float surface) {
         body[3].y=surface;
         previous=body;
-        id=world.add_debris_compound(boxes.data(),boxes.size(),vec3(body[3]),glm::quat(1,0,0,0),mass,{},{});
+        id=world.add_debris_compound(boxes.data(),boxes.size(),vec3(body[3]),glm::normalize(glm::quat_cast(body)),mass,{},{});
         handle=id?world.handle_of(id):0;
     }
 
@@ -233,7 +233,9 @@ struct Fleet {
     vec3 base;
     Vessel boats[2];
     std::optional<harbor::Ship> ship;
-    bool active=false;
+    bool active=false;  // the renderer still follows a distant swell
+    bool simulated=false;
+    float target[3]{};
     int tick=0;
     double next_send=-1.;
     int rider=-1;
@@ -241,29 +243,92 @@ struct Fleet {
     Port port;
     explicit Fleet(vec3 origin,Port location=Port::Gannet):base(origin),port(location) { reset(); }
     vec3 dock() const { return base+(port==Port::Shoreside?vec3(63,0,34.15f):vec3(-73,0,0)); }
+    // The container berth is offset from the marina. A player near either
+    // end of the ship must wake it before reaching the deck.
+    float distance_to(vec3 p) const {
+        float d=glm::distance(p,dock());
+        if (ship) d=std::min(d,glm::distance(p,base+harbor::Ship::origin));
+        return d;
+    }
     void reset() {
+        if (ship) {
+            ship->body=ship->previous=glm::translate(mat4(1),base+harbor::Ship::origin);
+            ship->visual=false;
+        }
         for (int i=0;i<2;++i) {
             boats[i]=Vessel{};
             if (port==Port::Shoreside) boats[i].setup_yacht(base,i);
             else boats[i].setup(base,i==0);
         }
-        active=false; tick=0; rider=-1; carried={};
+        active=simulated=false; tick=0; rider=-1; carried={};
+    }
+    void stop_bodies(PhysicsWorld& world) {
+        if (ship) { ship->visual=ship->id!=0; ship->release(world); }
+        for (auto& b:boats) {
+            if (b.id) world.remove_body(b.id);
+            b.id=0; b.handle=0;
+        }
+        simulated=false;
+        tick=0;
     }
     void release(PhysicsWorld& world) {
         if (!active) return;
-        if (ship) ship->release(world);
-        for (auto& b:boats) if (b.id) world.remove_body(b.id);
+        stop_bodies(world);
         reset();
+    }
+    // One surface sample per vessel at 6 Hz, filtered between samples.
+    // No collision bodies or rope iterations. Fade to the authored pose
+    // before streaming out and resume the full solver from the visible pose.
+    template<class Sample>
+    void distant(float dt,float distance,Sample& sea) {
+        const float fade=1.f-glm::smoothstep(380.f,530.f,distance);
+        auto float_at=[&](auto& b,vec3 origin,float level,int i,float rate) {
+            if (!tick)
+                target[i]=fade>0.f ? fade*(sea(origin.x,origin.z).y-level) : 0.f;
+            const float k=std::min(1.f,dt*rate);
+            b.previous=b.body;
+            const vec3 pos=glm::mix(vec3(b.body[3]),origin+vec3(0,target[i],0),k);
+            const auto q=glm::normalize(glm::quat_cast(b.body));
+            b.body=glm::mat4_cast(glm::normalize(glm::slerp(q,glm::quat(1,0,0,0),k)));
+            b.body[3]=glm::vec4(pos,1);
+        };
+        for (int i=0;i<2;++i) {
+            auto& b=boats[i];
+            const vec3 home=base+b.berth;
+            float_at(b,home,home.y,i,4.f);
+            if (!tick) for (auto& line:b.lines) {
+                const vec3 delta=point(b.body,line.eye)-line.pile;
+                for (int j=1;j<=links;++j) {
+                    const float u=float(j)/links;
+                    line.p[j]=u*delta-vec3(0,1.36f*u*(1-u),0);
+                    line.v[j]={};
+                }
+            }
+        }
+        if (ship) {
+            if (!ship->visual) ship->body=glm::translate(mat4(1),base+harbor::Ship::origin);
+            ship->visual=true;
+            float_at(*ship,base+harbor::Ship::origin,base.y+harbor::Ship::level,2,1.35f);
+        }
+        tick=(tick+1)%20;
     }
     template<class Sample>
     void advance(PhysicsWorld& world,float dt,vec3 eye,bool enabled,Sample sea,vec2 wind) {
-        const float distance=glm::distance(eye,dock());
+        const float distance=distance_to(eye);
         if (!enabled || distance>(active?620.f:540.f)) { release(world); return; }
-        if (!active) {
-            active=true;
+        const bool returning=active;
+        active=true;
+        if (distance>(simulated?200.f:150.f)) {
+            if (simulated) stop_bodies(world);
+            distant(dt,distance,sea);
+            return;
+        }
+        if (!simulated) {
+            simulated=true;
+            tick=0;
             for (auto& b:boats) {
                 auto p=base+b.berth;
-                b.spawn(world,sea(p.x,p.z).y);
+                b.spawn(world,returning?b.body[3].y:sea(p.x,p.z).y);
                 if (!b.handle) { release(world); return; }
             }
         }
@@ -293,7 +358,7 @@ struct Fleet {
     }
     void reconcile(PhysicsWorld& world,const net::Moorings& packet,double ms,float dt) {
         const float age=net::scene_age(ms,packet.stamp);
-        if (!active || age>.5f || age<-.2f) return;
+        if (!simulated || age>.5f || age<-.2f) return;
         for (int i=0;i<2;++i) {
             auto& b=boats[i]; const auto& h=packet.hulls[i];
             if (glm::distance(h.pos,base+b.berth)>20.f) continue;

@@ -24,6 +24,32 @@
 
 namespace vibe::npc {
 
+// Cache only wheel heights relative to the traffic lane. Horizontal
+// motion, steering and the springs still advance every frame. This avoids
+// stair steps on slopes when a middle-distance car reuses a road sample.
+struct RoadSamples {
+    float offset[4]{};
+    float x=0, z=0, yaw=0, lane=0, age=0;
+    template<class Ground>
+    void heights(float (&out)[4], float px, float pz, float heading, float y,
+                 float distance, float dt, bool reset, Ground ground) {
+        const float dx=px-x, dz=pz-z;
+        age+=dt;
+        const float interval=distance<130.f ? 0.f : distance<220.f ? .05f : .10f;
+        const bool refresh=reset || age>=interval || dx*dx+dz*dz>=1.f ||
+                           std::abs(yaw-heading)>.04f || std::abs(lane-y)>.18f;
+        if (refresh) {
+            age=0; x=px; z=pz; yaw=heading; lane=y;
+            for (int w=0;w<4;++w) {
+                out[w]=ground(w);
+                offset[w]=out[w]-y;
+            }
+        } else {
+            for (int w=0;w<4;++w) out[w]=y+offset[w];
+        }
+    }
+};
+
 struct AxleRide {
     float y = 0.0f;         // the body's height at this axle (world, where the wheels' contact would be at rest)
     float vy = 0.0f;
