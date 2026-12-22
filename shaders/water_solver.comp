@@ -31,7 +31,7 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 const int kObs = 128;
 const int kBodies = 32;
 const int kFlowN = 32;
-struct BoatSource { vec4 hull, motion, shape; };  // engine/speedboat_wake.h
+struct BoatSource { vec4 hull, motion, shape, props[2]; };  // engine/speedboat_wake.h
 layout(set = 0, binding = 1) uniform SwParams {
     vec4 grid;          // xy this frame's window corner (world x z), z the cell (m), w cells a side
     vec4 misc;          // x obstacles, y bodies, z the solver clock (s), w 1 = particles on
@@ -371,24 +371,32 @@ void boat_forcing(BoatSource b, vec2 wp, float depth, inout vec2 vel, inout floa
         foam += chine;
         trail += 0.44 * chine;
     }
-    float thrust = b.motion.w * depthK;
-    if (abs(thrust) < 0.01) return;
-    vec2 jet = sign(thrust) * (right * sin(b.shape.w) - fwd * cos(b.shape.w));
-    vec2 aft = delta + fwd * b.shape.z;
+    // Both jets start on the steered shafts. Project their reaction force
+    // onto the water plane, keeping the lost vertical component out of it.
+    float projection = length(b.shape.zw);
+    if (projection < 0.01 || y > -1.0) return;
+    vec2 shaft = b.shape.zw / projection;
     for (int j=0;j<2;++j) {
-        vec2 rel = aft - right * ((j==0 ? -0.5 : 0.5)*beam);
+        float thrust = b.props[j].z * depthK;
+        if (abs(thrust) < 0.001) continue;
+        vec2 jet = sign(thrust) * shaft;
+        vec2 rel = delta - b.props[j].xy;
         float s = dot(rel,jet);
-        if (s < -0.25 || s > 2.8) continue;
+        if (s < -0.15 || s > 1.95) continue;
         vec2 radial = rel - jet*s;
-        float r = 0.46 + 0.34*max(s,0.0);
+        float r = 0.31 + 0.32*max(s,0.0);
         float w = max(0.0,1.0-dot(radial,radial)/(r*r));
-        // The jet entrains water as it spreads. Its momentum density
-        // falls as it widens, while bubbles mix across both propellers.
-        float jetK = abs(thrust)*smoothstep(-0.25,0.15,s)*(1.0-smoothstep(0.65,2.8,s))*w;
-        vel += DT*jetK*w*(0.46/r)*(jet*8.0 + radial*(5.0/r));
-        float bubbles = DT*jetK*(0.55+0.45*hash2(floor(wp*3.0)));
-        foam += bubbles*14.0;
-        trail += bubbles*9.0;
+        // Divide thrust by the water mass in a widening surface layer.
+        // The axial envelope integrates to 1.15 m and the cross section
+        // of w squared to 16r/15. The lateral spread has zero net impulse.
+        float axial = smoothstep(-0.15,0.15,s)*(1.0-smoothstep(0.35,1.95,s));
+        float layer = clamp(depth,0.45,0.8);
+        float impulse = DT*abs(thrust)*projection*b.motion.w*axial*w*w/(layer*1.15*(16.0/15.0)*r);
+        vel += impulse*(jet + 0.55*radial/r);
+        float air = 1.0 + 1.5*(1.0-b.props[j].w);
+        float bubbles = DT*abs(thrust)*air*axial*w*(0.55+0.45*hash2(floor(wp*3.0)));
+        foam += bubbles*21.0;
+        trail += bubbles*13.0;
     }
 }
 

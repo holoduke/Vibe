@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/speedboat.h"
 #include "engine/speedboat_wake.h"
+#include "game/level.h"
 
 namespace {
 using namespace vibe;
@@ -24,15 +25,80 @@ TEST_CASE("speedboat: hull and propeller couple independently to the water", "[b
     CHECK(s.hull.w==-1.f);
     CHECK(s.motion.y==-18.f);
     CHECK(s.motion.z==1.f);
-    CHECK(s.motion.w==0.f); // coasting
-    b.v={}; b.push=-.8f; b.swing=.3f;
+    CHECK(s.props[0].z==0.f); // coasting
+    CHECK(s.props[1].z==0.f);
+    b.v={}; b.push=-.45f; b.swing=.3f; b.rpm=.55f;
     REQUIRE(wake_source(b,s));
-    CHECK(s.motion.w==-.8f);
-    CHECK(s.shape.w==.3f);
-    b.stern_wet=0.f;
+    CHECK(s.props[0].z==-.45f);
+    CHECK(s.shape.z>0.f);
+    CHECK(s.shape.w>0.f);
+    b.immersion[0]=b.immersion[1]=0.f;
     CHECK_FALSE(wake_source(b,s));
     b.wet=0.f; b.v={4,2,10};
     CHECK_FALSE(wake_source(b,s)); // airborne
+}
+
+TEST_CASE("speedboat: each propeller turns on the shaft of its own steered motor", "[boat]") {
+    const auto groups=game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/boats/speedboat.mesh");
+    Boat b; b.place({3,5,7},1.24f); b.swing=kSwing; b.push=.7f; b.rpm=.6f; b.moored=false; b.id=1;
+    WakeSource s{};
+    REQUIRE(wake_source(b,s));
+    for (int j=0;j<2;++j) {
+        const mat4 motor=motor_pose(j,b.swing);
+        const mat4 shaft=prop_pose(j,motor,1.57079633f);
+        const auto transform=[](mat4 m, vec3 p){ return vec3(m*glm::vec4(p,1)); };
+        CHECK(glm::distance(transform(motor,pin(j)),pin(j))<1e-5f);
+        const vec3 centre=transform(b.body*shaft,hub(j));
+        CHECK(glm::distance(centre,b.prop_centre(j))<1e-5f);
+        CHECK(glm::distance(vec2(centre.x,centre.z),vec2(s.hull)+vec2(s.props[j]))<1e-5f);
+        CHECK(glm::distance(vec3((b.body*shaft)[2]),b.shaft_axis())<1e-5f);
+        const vec3 tip=transform(shaft,hub(j)+vec3(kBladeRadius,0,0));
+        CHECK(std::abs(tip.y-hub(j).y-(j ? -kBladeRadius : kBladeRadius))<1e-5f);
+        bool cowl=false, blades=false;
+        for (const auto& g:groups) {
+            if (g.name==(j ? "motorR.cowl" : "motorL.cowl")) cowl=true;
+            if (g.name!=(j ? "propR.steel" : "propL.steel")) continue;
+            float radius=0.f, axial=0.f;
+            for (const auto& vert:g.mesh.verts) {
+                const vec3 q=vert.p-hub(j);
+                radius=std::max(radius,glm::length(vec2(q)));
+                axial=std::max(axial,std::abs(q.z));
+            }
+            CHECK(std::abs(radius-kBladeRadius)<.001f);
+            CHECK(axial<.08f);
+            blades=true;
+        }
+        CHECK(cowl); CHECK(blades);
+    }
+}
+
+TEST_CASE("speedboat: neutral, reverse, a dry propeller and a submerged pair at rest", "[boat]") {
+    Boat b; b.id=1; b.moored=false; b.rpm=.5f;
+    WakeSource s{};
+    CHECK(b.shaft_rpm()==0.f);
+    CHECK_FALSE(wake_source(b,s));
+    b.push=.4f;
+    b.sample_props([](float x,float){ return Sea{x<0 ? -1.f : 0.f,{},-5.f}; },true);
+    REQUIRE(wake_source(b,s));
+    CHECK(s.props[0].z==0.f);
+    CHECK(s.props[1].z>0.f);
+    CHECK(s.props[1].z*s.shape.w>0.f); // water aft, even at zero hull speed
+    const float ahead=b.shaft_rpm();
+    CHECK(ahead>0.f);
+    b.push=-.4f;
+    b.sample_props([](float,float){ return Sea{0,{},-5.f}; },true);
+    REQUIRE(wake_source(b,s));
+    CHECK(s.props[0].z*s.shape.w<0.f);
+    CHECK(s.props[1].z*s.shape.w<0.f);
+    CHECK(b.shaft_rpm()==-ahead);
+    float phase=advance_shaft(0.f,ahead,kDt);
+    CHECK(std::abs(phase)>.01f);
+    CHECK(std::abs(advance_shaft(phase,b.shaft_rpm(),kDt))<1e-5f);
+    b.sample_props([](float,float){return Sea{0.f,{},.01f};},true);
+    CHECK_FALSE(wake_source(b,s));
+    CHECK(b.shaft_rpm()<0.f); // free spin
+    b.moored=true;
+    CHECK(b.shaft_rpm()==0.f);
 }
 
 TEST_CASE("speedboat: the wake follows a turn, scrolls with the grid and dies away", "[boat][wake]") {
@@ -158,6 +224,17 @@ TEST_CASE("speedboat: its state travels among the aircraft and nothing else does
     static_assert(vibe::net::kMaxBoats == vibe::speedboat::kCount);
     vibe::net::PlaneState s;
     s.fwd[2] = -1.0f; s.up[1] = 1.0f;
+    using namespace vibe::speedboat;
+    Boat b, copy; b.moored=copy.moored=false;
+    for (float gear:{-.45f,0.f,.6f}) for (float steer:{-kSwing,0.f,kSwing}) {
+        b.push=gear; b.swing=steer;
+        s.flags=vibe::net::kPlanePiloted|b.drive_flags();
+        const auto packet=vibe::net::unpack_plane(vibe::net::pack_plane(s));
+        CHECK((packet.flags&vibe::net::kPlanePiloted)!=0);
+        copy.read_drive(packet.flags);
+        CHECK(std::abs(copy.swing-steer)<1e-5f);
+        CHECK(std::abs(copy.push-gear)<1e-5f);
+    }
     for (int i = 0; i < vibe::net::kMaxBoats; ++i) {
         s.plane = uint8_t(vibe::net::kBoatFirst + i);
         const auto back = vibe::net::unpack_plane(vibe::net::pack_plane(s));

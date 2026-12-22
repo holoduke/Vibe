@@ -54,11 +54,15 @@ The boats sample water height and current at eight points. Wind, mooring tension
 
 Each boat sends [its wetted hull and steering state](../../src/engine/speedboat_wake.h) to the [local water solver](../../shaders/water_solver.comp). A tapered pressure footprint displaces water along the hull. Two jets push opposite the outboards' thrust. The solver transports the resulting waves and foam through the same cells as the current and shore wash. Releasing the throttle leaves the hull wave while the propeller wash subsides.
 
+The [model](make_speedboat.py) keeps the clamps on the transom. Each motor turns about its own pin. Each three-blade propeller then turns about the steered shaft, clockwise on starboard and counterclockwise on port when viewed from astern in forward gear. The [boat](../../src/engine/speedboat.h) uses engine speed and a 1.85 reduction for shaft speed. Each disc samples the water and bottom at its hub. A dry propeller spins freely and transfers no momentum. On the network the boat flags carry steering and signed drive alongside the existing engine speed.
+
+Each wet propeller supplies a force on the boat and a reaction along its shaft to the surface layer. The solver distributes the reaction across a widening jet. Short-lived air bubbles leave the blades, slow into the sampled current and rise to the local waterline. The simulation resolves the bulk flow around each propeller. Individual blades are animated geometry.
+
 Deep water wakes up in 3.2 m tiles around the recent track. The active area widens as waves travel away, then fades over the last half second of a four-second history. The camera window is 102.4 m across. The projected grid and the close-up intersection use the same local height offset, limited to 15 cm down and 30 cm up. The harbour attenuates incoming swell independently.
 
-Use the boat tests for coupling and track lifetime. With `VIBE_LOG_SOLVER=1` the game samples the water 5, 8, 12 and 16 m behind each active hull and logs the lowest and highest surface relative to the local level and the peak current.
+Use the boat tests for coupling and track lifetime. With `VIBE_LOG_SOLVER=1` the game samples the water 5, 8, 12 and 16 m behind each active hull and logs the lowest and highest surface relative to the local level and the peak current. Per-shaft logs give the mean current in the jet from 0.4 to 1.6 m downstream. Positive means aft.
 
-For a clear run from the harbour entrance, use `VIBE_TEST_BOAT=160,1,1,0.12,2` with the camera near (2350, 22, 4460). Test camera 2 follows from 24 m back. Cameras 0 and 1 retain the normal berth and driving views.
+For a clear run from the harbour entrance, use `VIBE_TEST_BOAT=160,1,1,0.12,2` with the camera near (2350, 22, 4460). Test camera 2 follows from 24 m back. Camera 3 looks at the shafts under water. Camera 4 looks across the transom. Cameras 0 and 1 retain the normal berth and driving views. Use `VIBE_SHOT_CLOCK=1` to keep water and hull clocks together in captures.
 
 ## The speedboats
 

@@ -11,23 +11,29 @@ bool has_local_wake(glm::vec2 stern);
 // as BoatSource in water_solver.comp. All speeds are metres per second.
 struct WakeSource {
     glm::vec4 hull;     // world xz, forward xz
-    glm::vec4 motion;   // world velocity xz, wetted hull fraction, signed propeller thrust
-    glm::vec4 shape;    // half length, half beam, propeller station, steering angle
+    glm::vec4 motion;   // world velocity xz, wetted hull fraction, full thrust per motor / water density
+    glm::vec4 shape;    // half length, half beam, projected aft shaft axis xz
+    glm::vec4 props[2]; // hub offset from hull in world xz, signed loaded drive, immersed disc fraction
 };
-static_assert(sizeof(WakeSource)==48 && kCount==3);
+static_assert(sizeof(WakeSource)==80 && kCount==3);
 
 inline bool wake_source(const Boat& b, WakeSource& out) {
     if (!b.id || b.moored) return false;
     const glm::vec2 v(b.v.x,b.v.z);
     const float wet=std::clamp(b.wet*1.6f,0.f,1.f);
-    const float push=b.push*std::clamp(b.stern_wet*1.6f,0.f,1.f);
-    if ((wet<.02f || glm::dot(v,v)<.16f) && std::abs(push)<.04f) return false;
+    const float left=b.thrust(0), right=b.thrust(1);
+    if ((wet<.02f || glm::dot(v,v)<.16f) && std::max(std::abs(left),std::abs(right))<.001f) return false;
     const auto f=b.ahead();
     const glm::vec2 forward(f.x,f.z);
     if (glm::dot(forward,forward)<.01f) return false;
     out.hull=glm::vec4(b.body[3].x,b.body[3].z,glm::normalize(forward));
-    out.motion=glm::vec4(v,wet,push);
-    out.shape=glm::vec4(.5f*kLength,.5f*kBeam,kProp.z,b.swing);
+    const vec3 axis=b.shaft_axis();
+    out.motion=glm::vec4(v,wet,.5f*kMass*kPush/1000.f);
+    out.shape=glm::vec4(.5f*kLength,.5f*kBeam,axis.x,axis.z);
+    for (int j=0;j<2;++j) {
+        const vec3 offset=b.prop_centre(j)-vec3(b.body[3]);
+        out.props[j]=glm::vec4(offset.x,offset.z,j ? right : left,b.immersion[j]);
+    }
     return true;
 }
 
