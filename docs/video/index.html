@@ -102,7 +102,7 @@
     ["bus","The early bus","0:12","Island life"],
     ["walk","Inside the diner and hotel","0:19","Island life"],
     ["tower","Vibe Tower after hours","0:16","Island life"],
-    ["crossroads","Traffic from above","0:12","Driving"],
+    ["crossroads","Traffic from above","0:08","Driving"],
     ["water","From the market to Gannet Rock","0:16","Water"],
     ["moorings","On the mooring lines","0:11","Water"],
     ["castle","The castle lake","0:13","Landscapes"],
@@ -136,7 +136,7 @@
   let current;
   let preview, timer;
 
-  const versions = { water: "quayside", cascade: "brunafalls", rollover: "collision2", windscreen: "collision2", impact: "collision2" };
+  const versions = { water: "quayside", cascade: "brunafalls", crossroads: "kestrel", rollover: "collision2", windscreen: "collision2", impact: "collision2" };
   function file(clip, ext) {
     if (clip === trailer) return (ext === "jpg" ? "poster.png" : "trailer.mp4") + "?v=bruna";
     const version = versions[clip.id];
