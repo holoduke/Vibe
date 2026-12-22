@@ -51,12 +51,13 @@ int Crossings::at(glm::vec2 p, float grow, float y) const {
     return -1;
 }
 
-bool Crossings::may_step(uint32_t id, glm::vec3 from, glm::vec3 to) {
+bool Crossings::may_step(uint32_t id, glm::vec3 from, glm::vec3 to, bool detour) {
     for (C& c : c_) {
         const glm::vec2 cc(c.d.c.x, c.d.c.z);
         const glm::vec2 rt = glm::vec2(to.x, to.z) - cc;
         if (std::abs(rt.x) + std::abs(rt.y) > c.d.across + c.d.width + 4.0f || std::abs(to.y - c.d.c.y) > 2.5f) continue;
-        if (std::abs(glm::dot(rt, c.road)) > c.d.width * 0.5f + 0.8f) continue;
+        const float along = std::abs(glm::dot(rt, c.road));
+        if (along > c.d.width * 0.5f + (detour ? kCxDetour : .8f)) continue;
         const float lf = glm::dot(glm::vec2(from.x, from.z) - cc, c.d.walk), lt = glm::dot(rt, c.d.walk);
         const float half = c.d.across * 0.5f - 0.1f;
         const bool in_t = std::abs(lt) < half, in_f = std::abs(lf) < half;
@@ -64,7 +65,16 @@ bool Crossings::may_step(uint32_t id, glm::vec3 from, glm::vec3 to) {
         int side = -1;
         if (!in_f) side = lf < 0.0f ? 0 : 1;                                                                     // off the kerb
         else if (c.d.refuge && std::abs(lf) <= kCxIsle && std::abs(lt) > kCxIsle) side = lt < 0.0f ? 0 : 1;      // off the island, into the other half
-        if (side < 0) return true;                       // (in the road already: he walks on)
+        if (side < 0) {
+            // Outside the stripes the normal occupancy measurement loses this
+            // walker. Renew the grant only in the lane he is actually using.
+            if (detour && along > c.d.width*.5f && (!c.d.refuge || std::abs(lf)>kCxIsle)) {
+                const int h = c.d.refuge && lf>0.f ? 1 : 0;
+                for (Wait& g : c.grants) if (g.id==id && (!c.d.refuge || g.side==h)) { g.age=0.f; return true; }
+                c.grants.push_back({id,0.f,0.f,h});
+            }
+            return true;
+        }
         // (LET ONCE, HE GOES: his step off the kerb takes a few asks - the leave he was given holds for them, and the
         //  controller counts him as on the road meanwhile. On a refuge the leave is for that half only.)
         bool granted = false;
@@ -126,7 +136,7 @@ void Crossings::tick(float dt, VehicleSpace& V, TrafficCentre* centre) {
             const int a = h > 0.0f ? 0 : 1;
             const float s = a == 0 ? 1.0f : -1.0f, x = s * al;
             const float dn = -d.line[a] - (x + b->hl);                                    // (its nose before the line)
-            if ((b->flags & kVsSiren) && dn > -2.0f && dn < kCxSiren) c.siren = true;
+            if ((b->flags & kVsSiren) && dn > -2.0f && dn < kCxSiren && s*glm::dot(b->vel,c.road) > .5f) c.siren = true;
             if (v < 0.7f && x - b->hl > d.width * 0.5f - 0.5f && x - b->hl < d.width * 0.5f + 6.0f) ap[a].full = true;      // (stands just beyond: the lane out is full)
             if (dn < 0.5f && x - b->hl < d.width * 0.5f + 1.6f) ap[a].through = true;     // (past its line, not yet clear of the far bar)
             if (dn < -0.5f) continue;
@@ -187,7 +197,11 @@ void Crossings::tick(float dt, VehicleSpace& V, TrafficCentre* centre) {
             const bool cars_turn = F.cars_turn(in);
             bool safe = true;
             for (int a = a0; a <= a1; ++a) {
-                want[a] = ap[a].any && cx_yield(ap[a].d, ap[a].v, waiting || on_h[h] > 0 || F.mode == 1, c.siren, cars_turn);
+                // Braking distance decides when we can start a stop. A driver
+                // already braking mustn't see the line vanish on final approach.
+                const bool held = bars_[i*2+size_t(a)].down;
+                const bool protect = in.on || ((waiting || F.mode==1) && !c.siren && !cars_turn);
+                want[a] = ap[a].any && protect && (held || cx_can_stop(ap[a].d,ap[a].v));
                 c.safe[a] = !ap[a].any || want[a] || cx_gap_ok(ap[a].d, ap[a].v, cross_s);
                 safe = safe && c.safe[a];
             }
@@ -195,8 +209,6 @@ void Crossings::tick(float dt, VehicleSpace& V, TrafficCentre* centre) {
             F.step(dt, in);
             c.walk_h[h] = allowed && in.safe && F.open(in);
         }
-        if (!R) c.walk_h[1] = c.walk_h[0];
-        c.walk_now = c.walk_h[0] || c.walk_h[1];
         for (int a = 0; a < 2; ++a) {
             const bool keep_clear = ap[a].any && ap[a].full && cx_can_stop(ap[a].d, ap[a].v);
             c.hold[a] = want[a] || keep_clear;
@@ -208,13 +220,31 @@ void Crossings::tick(float dt, VehicleSpace& V, TrafficCentre* centre) {
         for (int a = 0; a < 2; ++a) {
             CrossingBar& B = bars_[i * 2 + size_t(a)];
             const uint32_t key = vs_key(VSys::None, kCrossBarKey + uint32_t(i * 2 + size_t(a)));
-            const VBox box = vs_box(key, B.pos, B.yaw, 0.35f, B.half_w, 0.0f, kVsParked);
+            VBox box = vs_box(key, B.pos, B.yaw, 0.35f, B.half_w, 0.0f, kVsParked);
             bool wantb = c.hold[a];
             if (narrow && ap[1 - a].through) wantb = false;      // (one lane for both ways: a car coming off the zebra must not meet the other side's bar)
             if (!wantb) B.down = false;
-            else if (!B.down) { B.down = V.free(box, 0.4f); if (B.down) { ++c.st.yielded; ++c.rep_yield; } }
+            else if (!B.down) {
+                // A car stranded across the paint can cover the normal stop
+                // line. Leave room for the detour before holding the next car.
+                const glm::vec2 f = a==0 ? c.road : -c.road;
+                const float normal = d.line[a]-1.6f;
+                const float extra = std::max(0.f,d.width*.5f+kCxDetour+1.f-normal);
+                const bool back = vs_h[R ? 1-a : 0] && cx_can_stop(ap[a].d-extra,ap[a].v);
+                const float line = normal + (back ? extra : 0.f);
+                box.c -= f*(glm::dot(box.c-cc,f)+line);
+                B.down = V.free(box,.4f);
+                if (B.down) {
+                    B.pos.x=box.c.x; B.pos.z=box.c.y;
+                    ++c.st.yielded; ++c.rep_yield;
+                }
+            }
+            if (!B.down && want[a] && !cx_gap_ok(ap[a].d,ap[a].v,cross_s))
+                c.walk_h[R ? 1-a : 0] = false;
             if (B.down) V.put(box); else V.drop(key);
         }
+        if (!R) c.walk_h[1] = c.walk_h[0];
+        c.walk_now = c.walk_h[0] || c.walk_h[1];
     }
     if (centre)
         for (size_t j = 0; j < peds.size(); ++j)

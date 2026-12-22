@@ -33,6 +33,7 @@ void TrafficCentre::measure(TcJunction& J, const VehicleSpace& V, float dt) {
         near.clear();
         V.around(A.stop - A.dir * (kSirenZone * 0.5f), kSirenZone * 0.5f + 12.0f, near);
         A.queued = 0; A.present = false; A.siren = false;
+        bool stopped_siren = false;
         std::vector<uint32_t> now;
         bool head_stands = false;
         float head_d = 1e9f, head_v = 0.0f;      // (the first car before the line: its nose's distance to it, its speed)
@@ -43,7 +44,10 @@ void TrafficCentre::measure(TcJunction& J, const VehicleSpace& V, float dt) {
             const float lat = std::abs(glm::dot(rel, right));
             if (along > 1.5f || along < -kSirenZone || glm::dot(b->fwd(), A.dir) < 0.5f) continue;
             if (lat > A.half + 0.04f * -std::min(along, 0.0f)) continue;      // (in its lane; wider far off: the road bends)
-            if ((b->flags & kVsSiren) != 0) A.siren = true;
+            if (b->flags & kVsSiren) {
+                if (glm::dot(b->vel,A.dir) > .5f) A.siren = true;
+                else if (glm::dot(b->vel,b->vel) <= .25f) stopped_siren = true;
+            }
             if (along < -kZone) continue;
             const float v = glm::length(b->vel);
             if (v < 2.0f) { ++A.queued; A.delay += dt; }
@@ -52,6 +56,8 @@ void TrafficCentre::measure(TcJunction& J, const VehicleSpace& V, float dt) {
             if (along > -14.0f) now.push_back(b->key);
             if (along <= 0.0f && -along < head_d) { head_d = -along; head_v = v; }
         }
+        A.siren_still = stopped_siren && !A.siren ? A.siren_still + dt : 0.f;
+        A.siren |= stopped_siren && A.siren_still < 6.f;
         // (through: was at the line, is there no more)
         for (uint32_t k : A.near_) if (std::find(now.begin(), now.end(), k) == now.end()) ++A.passed;
         A.near_ = std::move(now);
