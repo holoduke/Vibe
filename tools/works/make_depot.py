@@ -21,7 +21,7 @@ import bpy, math, os, random
 from mathutils import Vector
 
 GATE_SIDE = 'west'            # 'west' | 'east'
-PREVIEWS = True
+PREVIEWS = 'DEPOT_OUT' in os.environ      # (pictures only beside a test's files, never in the package)
 GATE_SIDE = os.environ.get('DEPOT_GATE', GATE_SIDE)       # (a test: DEPOT_GATE=east DEPOT_OUT=<folder> writes the mirrored files elsewhere)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -33,7 +33,8 @@ MIRROR = GATE_SIDE == 'east'
 MS = -1.0 if MIRROR else 1.0
 
 exec(open(os.path.join(ROOT, 'tools', 'doors', 'door_lib.py')).read())       # (put_door: the doors of the world)
-G = {}          # material -> [(p, n, uv)] three per triangle
+KEY = {'zone': 'yard', 'near': 0}      # what tri() files a triangle under: the group `<zone>.<material>[@<metres>]`
+G = {}          # group -> [(p, n, uv)] three per triangle
 COL = []        # (lo, hi) boxes the player collides with
 LIGHTS = []     # floodlights and wall lamps: light the ground at night
 LIGHTS_IN = []  # lamps in the rooms: also on by day
@@ -61,6 +62,7 @@ def tri(g, a, b, c, n=None):
     if fn.length < 1e-12: return
     fn.normalize()
     N = [fn, fn, fn] if n is None else [Vector(x).normalized() for x in n]
+    g = KEY['zone'] + '.' + g + ('@%d' % KEY['near'] if KEY['near'] else '')
     G.setdefault(g, []).extend([(a, N[0], planar_uv(a, fn)), (b, N[1], planar_uv(b, fn)), (c, N[2], planar_uv(c, fn))])
 
 
@@ -167,6 +169,7 @@ def text(g, body, size, pos, face, align='CENTER'):
     """Flat letters on a wall that faces E / W / S / N, pos = the line's middle at its foot. Only the faces
     that look out are kept. (A mirrored layout: the letters are laid out the other way round here, so that
     they read right once the whole model is mirrored.)"""
+    g = {'q_paint_k': 'w_ink_k', 'q_paint_w': 'w_ink_w', 'q_paint_r': 'w_ink_r', 'q_paint_y': 'w_ink_y', 'q_paint_b': 'w_ink_b'}.get(g, g)
     try:
         cu = bpy.data.curves.new('t', 'FONT')
         cu.body = body; cu.size = size; cu.extrude = 0.0; cu.align_x = align
@@ -308,7 +311,7 @@ def lockers(x, y, ang, n=5, z=FL):
 
 def ceiling_lamp(x, y, z, lx=1.2, ly=0.16, power=0.8):
     box('q_paint_w', (x - lx / 2 - 0.02, y - ly / 2 - 0.02, z - 0.05), (x + lx / 2 + 0.02, y + ly / 2 + 0.02, z))
-    box('q_lamp_w', (x - lx / 2, y - ly / 2, z - 0.062), (x + lx / 2, y + ly / 2, z - 0.05))
+    box('w_tube', (x - lx / 2, y - ly / 2, z - 0.062), (x + lx / 2, y + ly / 2, z - 0.05))
     LIGHTS_IN.append((x, y, z - 0.4, power))
 
 
@@ -332,30 +335,15 @@ FENCE_H = 2.2
 def yard():
     box('w_asphalt', (-PX, -PY, -0.6), (PX, PY, TOP), bottom=False)
     # (no collider for the slab: its top is 6 cm over the ground - a step nobody feels, and the ground carries)
-    def mark(x0, y0, x1, y1, g='w_line'):
-        z = TOP + 0.012
-        quad(g, (x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))
     # THE SIX BAYS along the south fence: 4 m wide, 9 m long, heading north
     y0, y1 = -25.0, -16.0
-    for k in range(7):
-        x = -12.0 + 4.0 * k
-        mark(x - 0.06, y0, x + 0.06, y1)
-    mark(-12.06, y0 - 0.06, 12.06, y0 + 0.06)
     for k in range(6):
         x = -10.0 + 4.0 * k
         BAYS.append((x, 0.5 * (y0 + y1)))
-        for j in range(4): mark(x - 1.5 + 0.8 * j, y1 - 0.1, x - 1.1 + 0.8 * j, y1 + 0.02, 'q_paint_y')           # a broken line across the nose
         # the bay's number on a plate on the fence behind it
         box('q_paint_b', (x - 0.35, -FY + 0.05, 1.25), (x + 0.35, -FY + 0.08, 1.95))
         text('q_paint_w', str(k + 1), 0.5, (x, -FY + 0.085, 1.42), 'N')
-    # the gateway's stop line and the driveway's edge lines (8 m wide, from the gate to the yard's middle)
-    mark(-34.3, -4.0, -34.0, 4.0)
-    for s in (-1, 1):
-        for k in range(9):
-            mark(-33.0 + 2.4 * k, s * 4.0 - 0.05, -31.8 + 2.4 * k, s * 4.0 + 0.05, 'q_paint_y')
-    # a few patches of new asphalt and a drain's cover (the yard is used)
-    for (x, y, w, d) in ((-3.0, 2.0, 0.6, 0.6), (9.0, -8.0, 0.6, 0.6)):
-        quad('q_plate', (x, y, TOP + 0.006), (x + w, y, TOP + 0.006), (x + w, y + d, TOP + 0.006), (x, y + d, TOP + 0.006))
+    # (every marking on the paving is paint: depot_detail.py write_paint -> depot.paint; its wear and drains: yard_dress)
 
 
 def fence_run(a, b):
@@ -497,8 +485,6 @@ def office():
     door('cabin', 's', NPC, (DOOR_X, y0 + WT * 0.5, FL), 0.0, 0.96, 2.02, -100.0, 0.9, 4.0, '#1c3a6e')
     dm = DOOR_X + 0.48
     box('q_concrete', (dm - 0.9, y0 - 1.1, -0.2), (dm + 0.9, y0 - 0.06, 0.13)); collide((dm - 0.9, y0 - 1.1, -0.2), (dm + 0.9, y0, 0.13))
-    box('q_paint_b', (dm - 1.0, y0 - 0.03, FL + 2.22), (dm + 1.0, y0, FL + 2.62))
-    text('q_paint_w', 'OFFICE', 0.28, (dm, y0 - 0.035, FL + 2.30), 'S')
     wall_lamp(dm + 1.5, y0, 2.45, 'S'); wall_lamp(x0, 13.4, 2.45, 'W'); wall_lamp(x1, 14.0, 2.45, 'E', lit=False)
     # a notice board by the door, a bench, a bin, the air conditioner on the east wall, a boot scraper
     box('q_cabin_d', (-28.9, y0 - 0.04, 1.15), (-27.6, y0, 2.05)); box('q_desk', (-28.85, y0 - 0.045, 1.2), (-27.65, y0 - 0.04, 2.0))
@@ -512,22 +498,9 @@ def office():
 
     # ---------------- inside: THE MAIN ROOM (x -31.86 .. -23.55)
     ceiling_lamp(-29.6, 14.0, CE); ceiling_lamp(-26.0, 14.0, CE); ceiling_lamp(-29.6, 17.8, CE); ceiling_lamp(-26.0, 17.8, CE)
-    # the counter: a high front toward the door, the work top behind, a flap's gap at its east end
     cx0, cx1, cy = -29.6, -24.6, 15.2
-    box('q_cabin', (cx0, cy, FL), (cx1, cy + 0.08, FL + 1.08))
-    box('q_desk', (cx0 - 0.03, cy - 0.12, FL + 1.08), (cx1 + 0.03, cy + 0.22, FL + 1.12))
-    box('q_desk', (cx0, cy + 0.08, FL + 0.72), (cx1, cy + 0.72, FL + 0.75))
-    for u in (cx0, cx1 - 0.04, 0.5 * (cx0 + cx1)): box('q_cabin_d', (u, cy + 0.08, FL), (u + 0.04, cy + 0.72, FL + 0.72))
-    box('q_cabin_d', (cx0, cy - 0.01, FL), (cx1, cy, FL + 0.1))
-    collide((cx0 - 0.03, cy - 0.12, FL), (cx1 + 0.03, cy + 0.72, FL + 1.12))
-    # on it: a screen, a signing-in book, a bell, a tray of keys, a radio charger
-    box('q_black', (-27.5, cy + 0.42, FL + 0.75), (-27.3, cy + 0.55, FL + 0.77)); box('q_black', (-27.7, cy + 0.36, FL + 0.84), (-27.1, cy + 0.385, FL + 1.19)); box('q_screen', (-27.68, cy + 0.385, FL + 0.86), (-27.12, cy + 0.39, FL + 1.17))
-    box('q_black', (-27.6, cy + 0.50, FL + 0.75), (-27.2, cy + 0.63, FL + 0.765))
-    box('q_paint_w', (-26.6, cy - 0.06, FL + 1.12), (-26.2, cy + 0.18, FL + 1.135)); box('q_paint_b', (-26.62, cy - 0.07, FL + 1.12), (-26.18, cy + 0.19, FL + 1.125))
-    cyl('q_chrome', (-25.5, cy + 0.05, FL + 1.12), (-25.5, cy + 0.05, FL + 1.16), 0.045, 10)
-    box('q_paint_k', (-29.2, cy + 0.2, FL + 0.75), (-28.7, cy + 0.6, FL + 0.80))
-    for k in range(4): box('q_paint_y', (-29.15 + 0.12 * k, cy + 0.3, FL + 0.80), (-29.08 + 0.12 * k, cy + 0.36, FL + 0.95))        # radios in their charger
-    text('q_paint_k', 'RECEPTION', 0.14, (-27.1, cy - 0.004, FL + 0.82), 'S')
+    reception(cx0, cx1, cy, x0 + WT)                                                    # (depot_goods.py: the counter and what is on it, jackets, cooler, plant)
+    text('q_paint_k', 'RECEPTION', 0.14, (-27.1, cy - 0.014, FL + 0.82), 'S')
     chair(-27.4, cy + 1.25, math.pi); SEATS.append(('desk', -27.4, cy + 1.25, FL + 0.46, 0.0, -1.0))
     # two desks under the north windows
     for dx in (-30.0, -26.5):
@@ -560,58 +533,25 @@ def office():
         u, v = Rm.randrange(1, 7), Rm.randrange(0, 5)
         box(Rm.choice(('q_paint_r', 'q_paint_b', 'q_paint_g')), (px - 0.03, 17.68 + 0.274 * u, FL + 1.05 + 0.187 * v), (px - 0.028, 17.86 + 0.274 * u, FL + 1.10 + 0.187 * v))
     text('q_paint_k', 'ROTA', 0.09, (px - 0.03, 17.78, FL + 1.99), 'W')
-    cyl('q_paint_w', (px - 0.03, 15.95, FL + 2.2), (px, 15.95, FL + 2.2), 0.15, 16); cyl('q_paint_k', (px - 0.035, 15.95, FL + 2.2), (px - 0.03, 15.95, FL + 2.2), 0.012, 6)
+    wall_things(px, y0)
     box('q_paint_g', (px - 0.1, 15.62, FL + 1.3), (px, 15.9, FL + 1.6)); box('q_paint_w', (px - 0.104, 15.73, FL + 1.36), (px - 0.1, 15.79, FL + 1.54)); box('q_paint_w', (px - 0.104, 15.67, FL + 1.42), (px - 0.1, 15.85, FL + 1.48))
-    cyl('q_paint_r', (-26.0, y0 + WT + 0.12, FL + 0.05), (-26.0, y0 + WT + 0.12, FL + 0.55), 0.075, 10); cyl('q_paint_k', (-26.0, y0 + WT + 0.12, FL + 0.55), (-26.0, y0 + WT + 0.12, FL + 0.63), 0.03, 6)
     # the visitors' chairs under the south window, a plant, a mat inside the door
     plain_chair(-25.2, y0 + WT + 0.35, 0.0); plain_chair(-24.5, y0 + WT + 0.35, 0.0)
     box('q_rubber', (dm - 0.5, y0 + WT + 0.05, FL), (dm + 0.5, y0 + WT + 0.75, FL + 0.012))
-    cyl('q_paint_k', (-31.4, 15.0, FL), (-31.4, 15.0, FL + 0.4), 0.2, 10, True, 0.25)
-    for k in range(7):
-        a = TAU * k / 7
-        beam('q_paint_g', (-31.4, 15.0, FL + 0.4), (-31.4 + 0.35 * math.cos(a), 15.0 + 0.35 * math.sin(a), FL + 1.0 + 0.2 * (k % 3)), 0.02, 0.1)
-    # coat hooks on the south wall by the lockers: three high-vis jackets
-    box('q_wood', (-31.7, y0 + WT, FL + 1.6), (-29.4 - 1.7, y0 + WT + 0.02, FL + 1.68))
     # ---------------- THE MESS CORNER (x -23.5 .. -20.25, y 12.14 .. 15.45)
     ceiling_lamp(-21.9, 13.8, CE, 0.9)
-    kx0, kx1, ky = -23.3, -20.6, y0 + WT
-    box('q_paint_b', (kx0, ky, FL + 0.1), (kx1, ky + 0.58, FL + 0.88)); box('q_paint_k', (kx0, ky, FL), (kx1, ky + 0.52, FL + 0.1))
-    box('q_desk', (kx0 - 0.01, ky, FL + 0.88), (kx1 + 0.01, ky + 0.62, FL + 0.92))
-    for k in range(4):
-        u = kx0 + 0.675 * k
-        box('q_paint_w', (u + 0.02, ky + 0.58, FL + 0.14), (u + 0.655, ky + 0.595, FL + 0.84)); box('q_chrome', (u + 0.28, ky + 0.595, FL + 0.74), (u + 0.40, ky + 0.61, FL + 0.76))
-    box('q_galv', (-22.6, ky + 0.1, FL + 0.921), (-21.9, ky + 0.5, FL + 0.925)); box('q_steel', (-22.5, ky + 0.15, FL + 0.922), (-22.0, ky + 0.45, FL + 0.93))
-    cyl('q_chrome', (-22.25, ky + 0.08, FL + 0.92), (-22.25, ky + 0.08, FL + 1.12), 0.015, 6); cyl('q_chrome', (-22.25, ky + 0.08, FL + 1.12), (-22.25, ky + 0.24, FL + 1.10), 0.012, 6)
-    cyl('q_paint_w', (-23.0, ky + 0.3, FL + 0.92), (-23.0, ky + 0.3, FL + 1.14), 0.085, 10)                         # the kettle
-    box('q_paint_k', (-21.5, ky + 0.08, FL + 0.92), (-20.95, ky + 0.46, FL + 1.22)); box('q_glass', (-21.45, ky + 0.46, FL + 0.96), (-21.12, ky + 0.465, FL + 1.18))     # the microwave
-    for k in range(3): cyl(('q_paint_r', 'q_paint_w', 'q_paint_y')[k], (-21.75 - 0.0 * k, ky + 0.2 + 0.11 * k, FL + 0.92), (-21.75, ky + 0.2 + 0.11 * k, FL + 1.01), 0.04, 8)
-    box('q_paint_w', (-20.85, 14.75, FL), (-20.27, 15.38, FL + 1.75)); box('q_chrome', (-20.88, 14.8, FL + 0.9), (-20.85, 14.83, FL + 1.3)); collide((-20.85, 14.75, FL), (-20.25, 15.4, FL + 1.75))     # the fridge
-    collide((kx0, ky, FL), (kx1, ky + 0.62, FL + 0.92))
-    tx, ty = -22.35, 14.45
-    box('q_desk', (tx - 0.45, ty - 0.45, FL + 0.72), (tx + 0.45, ty + 0.45, FL + 0.75)); cyl('q_steel', (tx, ty, FL), (tx, ty, FL + 0.72), 0.04, 8); cyl('q_steel', (tx, ty, FL), (tx, ty, FL + 0.03), 0.28, 12)
-    collide((tx - 0.45, ty - 0.45, FL), (tx + 0.45, ty + 0.45, FL + 0.75))
-    plain_chair(tx - 0.8, ty, 0.5 * math.pi); plain_chair(tx, ty + 0.72, math.pi)
-    cyl('q_paint_w', (tx - 0.15, ty + 0.1, FL + 0.75), (tx - 0.15, ty + 0.1, FL + 0.84), 0.04, 8); box('q_paint_w', (tx + 0.05, ty - 0.25, FL + 0.75), (tx + 0.35, ty - 0.03, FL + 0.756))
-    box('q_cabin_d', (-23.3, 15.41, FL + 1.3), (-21.6, 15.45, FL + 2.0)); box('q_desk', (-23.25, 15.405, FL + 1.35), (-21.65, 15.41, FL + 1.95))      # a pin board
-    for k in range(6): box(('q_paint_w', 'q_paint_y')[k % 2], (-23.15 + 0.26 * k, 15.40, FL + 1.45 + 0.08 * (k % 3)), (-22.96 + 0.26 * k, 15.405, FL + 1.72 + 0.08 * (k % 3)))
+    mess()
     # ---------------- THE WC (x -20.15 .. -18.14, y 12.14 .. 15.45): behind its door, a real room
     door('wc_m', 's', NPC, (-20.2, 13.3, FL), 90.0, 0.85, 2.0, -95.0, 0.9, 3.0, 'white')
     ceiling_lamp(-19.15, 13.9, CE, 0.6, 0.16, 0.5)
-    cyl('q_paint_w', (-19.1, 15.0, FL), (-19.1, 14.95, FL + 0.40), 0.17, 10, True, 0.21); box('q_paint_w', (-19.33, 15.12, FL + 0.38), (-18.87, 15.31, FL + 0.82)); box('q_paint_k', (-19.3, 14.7, FL + 0.40), (-18.9, 15.14, FL + 0.43))
-    collide((-19.35, 14.7, FL), (-18.85, 15.31, FL + 0.82))
-    box('q_paint_w', (x1 - WT - 0.42, 12.8, FL + 0.78), (x1 - WT, 13.35, FL + 0.9)); cyl('q_paint_w', (x1 - WT - 0.2, 13.07, FL), (x1 - WT - 0.2, 13.07, FL + 0.78), 0.07, 8); cyl('q_chrome', (x1 - WT - 0.08, 13.07, FL + 0.9), (x1 - WT - 0.08, 13.07, FL + 1.02), 0.012, 6)
-    box('q_chrome', (x1 - WT - 0.012, 12.85, FL + 1.2), (x1 - WT, 13.3, FL + 1.8)); box('q_paint_w', (x1 - WT - 0.12, 13.6, FL + 1.1), (x1 - WT, 13.85, FL + 1.4))
+    washroom(x1)
     # ---------------- THE MANAGER'S ROOM (x -23.45 .. -18.14, y 15.55 .. 19.86)
     door('room', 's', NPC, (-23.5, 16.3, FL), 90.0, 0.92, 2.05, -95.0, 0.9, 0, 'white')
     ceiling_lamp(-20.8, 17.7, CE)
     desk(-20.6, 18.3, -0.5 * math.pi, w=1.7, d=0.85); chair(-19.75, 18.3, -0.5 * math.pi)
     SEATS.append(('desk', -19.75, 18.3, FL + 0.46, -1.0, 0.0))
     plain_chair(-21.7, 18.0, 0.5 * math.pi, g='q_seat'); plain_chair(-21.7, 18.8, 0.5 * math.pi, g='q_seat')
-    for k in range(3):                                                                                   # filing cabinets on the south wall
-        u = -20.2 + 0.5 * k
-        box('q_steel', (u, 15.55, FL), (u + 0.48, 16.15, FL + 1.32))
-        for j in range(4): box('q_galv', (u + 0.02, 16.15, FL + 0.05 + 0.32 * j), (u + 0.46, 16.165, FL + 0.34 + 0.32 * j)); box('q_chrome', (u + 0.17, 16.165, FL + 0.24 + 0.32 * j), (u + 0.31, 16.18, FL + 0.26 + 0.32 * j))
-    collide((-20.2, 15.55, FL), (-18.7, 16.17, FL + 1.32))
+    filing()
     shelf_unit(-22.6, y1 - WT, 0.0, w=1.4, seed=5)
     box('q_cabin_d', (-22.4, 15.55, FL + 1.1), (-20.6, 15.58, FL + 2.2)); box('w_map', (-22.35, 15.58, FL + 1.15), (-20.65, 15.585, FL + 2.15))     # a plan of the works on the wall
     for k in range(5): beam('q_paint_k', (-22.3 + 0.35 * k, 15.588, FL + 1.3 + 0.1 * (k % 2)), (-22.0 + 0.35 * k, 15.588, FL + 1.9 - 0.12 * (k % 3)), 0.012, 0.004)
@@ -706,63 +646,14 @@ def shed():
     LIGHTS_IN.append((x0 + 6.0, ym, EAVE - 0.2, 1.0)); LIGHTS_IN.append((x1 - 6.0, ym, EAVE - 0.2, 1.0))
     SHELTERS.append((x0, y0 - ov, x1, y1, RIDGE + 0.3))
     # ---- inside. BAY 4 (x 12 .. 18): the workshop - a bench along the back wall, a board of tools, shelves
-    bx0, bx1, by = 12.5, 17.3, y1 - 0.22
-    box('q_wood', (bx0, by - 0.8, 0.90), (bx1, by, 0.96))
-    for u in (bx0 + 0.05, 0.5 * (bx0 + bx1) - 0.03, bx1 - 0.11):
-        for v in (by - 0.75, by - 0.11): box('q_paint_g', (u, v, TOP), (u + 0.06, v + 0.06, 0.90))
-    box('q_paint_g', (bx0, by - 0.78, 0.25), (bx1, by - 0.02, 0.29)); box('q_paint_g', (bx0, by - 0.8, 0.80), (bx1, by - 0.74, 0.90))
-    collide((bx0, by - 0.8, 0.0), (bx1, by, 0.96))
-    box('q_steel', (13.0, by - 0.7, 0.96), (13.3, by - 0.45, 1.12)); box('q_steel', (12.95, by - 0.78, 1.06), (13.35, by - 0.7, 1.14)); cyl('q_chrome', (13.15, by - 0.95, 1.08), (13.15, by - 0.7, 1.08), 0.012, 6)      # the vice
-    box('q_paint_r', (14.2, by - 0.6, 0.96), (14.9, by - 0.2, 1.22)); box('q_chrome', (14.4, by - 0.42, 1.22), (14.7, by - 0.38, 1.26))                # a tool box
-    cyl('q_paint_y', (15.6, by - 0.4, 0.96), (15.6, by - 0.4, 1.2), 0.11, 10); box('q_paint_k', (16.2, by - 0.65, 0.96), (16.9, by - 0.25, 1.1))
-    for k in range(3): box(('q_paint_b', 'q_paint_r', 'q_paint_g')[k], (bx0 + 0.3 + 0.5 * k, by - 0.6, 0.29), (bx0 + 0.7 + 0.5 * k, by - 0.2, 0.62))    # crates under it
-    box('q_desk', (bx0 + 0.2, by - 0.03, 1.25), (bx1 - 0.2, by, 2.35))                                       # the tool board
-    Rt = random.Random(9)
-    u = bx0 + 0.4
-    while u < bx1 - 0.5:
-        hgt = Rt.uniform(0.25, 0.6); w = Rt.uniform(0.03, 0.09)
-        box(Rt.choice(('q_steel', 'q_chrome', 'q_paint_r', 'q_paint_k')), (u, by - 0.05, 1.5 + Rt.uniform(0, 0.25)), (u + w, by - 0.03, 1.5 + hgt + 0.25))
-        u += w + Rt.uniform(0.08, 0.16)
-    # racking along the east wall: uprights, beams, decks with boxes, cans and coils
-    rx0, rx1 = x1 - 0.22 - 0.75, x1 - 0.22
-    for y in (16.4, 18.6, 20.8, 23.0):
-        for x in (rx0, rx1 - 0.06): box('q_paint_b', (x, y - 0.03, TOP), (x + 0.06, y + 0.03, 3.0))
-    Rr = random.Random(12)
-    for zz in (0.25, 1.1, 1.95, 2.8):
-        for x in (rx0, rx1 - 0.06): box('q_steel_y', (x, 16.4, zz - 0.1), (x + 0.06, 23.0, zz))
-        box('q_wood', (rx0, 16.45, zz), (rx1, 22.95, zz + 0.03))
-        y = 16.6
-        while y < 22.4 and zz < 2.7:
-            w = Rr.uniform(0.35, 0.8); h = Rr.uniform(0.25, 0.65)
-            r = Rr.random()
-            if r < 0.5: box(Rr.choice(('q_desk', 'q_desk', 'q_paint_b', 'q_paint_k')), (rx0 + 0.08, y, zz + 0.03), (rx1 - 0.08, y + w, zz + 0.03 + h))
-            elif r < 0.75: cyl(Rr.choice(('q_paint_r', 'q_paint_w', 'q_paint_g')), (rx0 + 0.4, y + w * 0.5, zz + 0.03), (rx0 + 0.4, y + w * 0.5, zz + 0.03 + min(h, 0.4)), min(w * 0.4, 0.17), 10)
-            else: cyl('q_rubber', (rx0 + 0.4, y + w * 0.5, zz + 0.03), (rx0 + 0.4, y + w * 0.5, zz + 0.15), min(w * 0.5, 0.3), 12)
-            y += w + Rr.uniform(0.05, 0.3)
-    collide((rx0, 16.4, 0.0), (rx1, 23.0, 3.0))
-    # BAY 3 (x 6 .. 12), at the back: oil drums, two on a pallet, a drip tray, a hand pump; a waste-oil tank
-    for (dx, dy, g) in ((7.0, 24.3, 'q_drum'), (7.65, 24.3, 'q_drum'), (8.3, 24.3, 'q_paint_r'), (7.3, 23.7, 'q_drum'), (7.95, 23.7, 'q_paint_g')):
-        drum(dx, dy, TOP, g)
-    pallet(9.6, 24.0, 0.0); drum(9.3, 24.0, TOP + 0.14); drum(9.92, 24.0, TOP + 0.14, 'q_paint_r')
-    cyl('q_chrome', (9.3, 24.0, TOP + 1.02), (9.3, 24.0, TOP + 1.5), 0.02, 6); beam('q_chrome', (9.3, 24.0, TOP + 1.5), (9.55, 24.0, TOP + 1.42), 0.03)
-    collide((6.6, 23.3, 0.0), (10.4, 24.78, 1.1))
-    box('q_paint_k', (10.8, 23.9, TOP), (11.8, 24.7, 1.0)); box('q_paint_y', (10.79, 24.0, 0.55), (10.8, 24.6, 0.8)); collide((10.8, 23.9, 0.0), (11.8, 24.7, 1.0))
+    by = y1 - 0.22
+    workshop(); racking(); bottles_and_oil(); work_lights()                                            # (depot_goods.py)
     # BAY 1 (x -6 .. 0), at the back: tyres stacked, two leaning on the wall; gas bottles in a cage by the west wall
     for (tx, ty, n, r) in ((-5.0, 24.1, 5, 0.52), (-3.85, 24.15, 4, 0.52), (-2.7, 24.1, 5, 0.5), (-4.4, 23.0, 3, 0.52), (-1.6, 24.2, 3, 0.42)):
         for k in range(n): tyre_flat(tx + RNG.uniform(-0.03, 0.03), ty + RNG.uniform(-0.03, 0.03), TOP + 0.29 * k, r)
     collide((-5.6, 22.4, 0.0), (-1.1, 24.78, 1.5))
     for k in range(2):
         cyl('q_tyre', (-0.6 + 0.0 * k, 24.2 - 0.33 * k, TOP + 0.52), (-0.6 + 0.3, 24.3 - 0.33 * k, TOP + 0.62), 0.52, 14)
-    cx, cy = x0 + 0.22, 17.0
-    for k in range(3):
-        cyl(('q_paint_r', 'q_paint_k', 'q_paint_r')[k], (cx + 0.25, cy + 0.3 * k, TOP), (cx + 0.25, cy + 0.3 * k, 1.35), 0.115, 10); cyl('q_chrome', (cx + 0.25, cy + 0.3 * k, 1.35), (cx + 0.25, cy + 0.3 * k, 1.5), 0.04, 6)
-    for (a, b) in (((cx, cy - 0.2), (cx + 0.5, cy - 0.2)), ((cx + 0.5, cy - 0.2), (cx + 0.5, cy + 0.8)), ((cx + 0.5, cy + 0.8), (cx, cy + 0.8))):
-        for zz in (0.3, 1.0, 1.7): beam('q_paint_y', (a[0], a[1], zz), (b[0], b[1], zz), 0.03)
-        beam('q_paint_y', (a[0], a[1], TOP), (a[0], a[1], 1.7), 0.03)
-    collide((cx, cy - 0.2, 0.0), (cx + 0.5, cy + 0.8, 1.7))
-    # a trolley jack and a creeper in bay 4, a broom on the wall, a bin
-    box('q_paint_r', (13.5, 21.0, TOP + 0.05), (14.4, 21.3, TOP + 0.17)); beam('q_steel', (13.5, 21.15, TOP + 0.15), (12.7, 21.15, TOP + 0.85), 0.03); cyl('q_steel', (14.3, 21.15, TOP + 0.17), (14.3, 21.15, TOP + 0.24), 0.07, 8)
-    cyl('q_paint_g', (12.4, 23.2, TOP), (12.4, 23.2, 0.95), 0.27, 10)
     wall_lamp(x0, 20.0, 3.8, 'W', lit=False); wall_lamp(x1, 20.0, 3.8, 'E', lit=False)
     # the people's ways and what they see to
     NODES.extend([('yard', -9.0, 9.0, TOP), ('shed', 9.0, 13.2, TOP), ('shed_in', 14.6, 21.0, TOP), ('store', -11.5, 14.0, TOP)])
@@ -1086,7 +977,7 @@ def plant():
     for k in range(8): cyl(('q_lamp_g', 'q_lamp_r', 'q_lamp_a')[k % 3], (cx1 - wt - 0.5, cy0 + 0.6 + 0.2 * k, cz + 0.80), (cx1 - wt - 0.5, cy0 + 0.6 + 0.2 * k, cz + 0.82), 0.02, 6)
     chair(cx1 - wt - 1.15, 0.5 * (cy0 + cy1), 0.5 * math.pi, cz)
     SEATS.append(('desk', cx1 - wt - 1.15, 0.5 * (cy0 + cy1), cz + 0.46, 1.0, 0.0))
-    box('q_lamp_w', (cx0 + 1.0, 0.5 * (cy0 + cy1) - 0.07, ch - 0.03), (cx1 - 1.0, 0.5 * (cy0 + cy1) + 0.07, ch)); LIGHTS_IN.append((0.5 * (cx0 + cx1), 0.5 * (cy0 + cy1), ch - 0.4, 0.6))
+    box('w_tube', (cx0 + 1.0, 0.5 * (cy0 + cy1) - 0.07, ch - 0.03), (cx1 - 1.0, 0.5 * (cy0 + cy1) + 0.07, ch)); LIGHTS_IN.append((0.5 * (cx0 + cx1), 0.5 * (cy0 + cy1), ch - 0.4, 0.6))
     box('q_paint_w', (cx0 - 0.02, cy1 - 1.3, 1.5), (cx0, cy1 - 0.2, 1.9)); text('q_paint_k', 'PLANT CONTROL', 0.11, (cx0 - 0.025, cy1 - 0.75, 1.64), 'W')
     wall_lamp(cx0, cy1 - 0.75, 2.3, 'W')
     SHELTERS.append((cx0, cy0, cx1, cy1, ch + 0.3))
@@ -1256,10 +1147,7 @@ def sign_stand(x, y, ang, kind):
     """A road sign on a folding frame with a sandbag on its foot: 'tri' (a warning triangle), 'round'
     (a red-ringed disc), 'arrow' (a blue disc with a white arrow), 'board' (a yellow board with words)."""
     fr = Frame(x, y, TOP, ang)                       # (it faces local -Y)
-    for u in (-0.3, 0.3):
-        fr.beam('q_galv', (u, -0.3, 0.0), (u, 0.05, 1.7), 0.03); fr.beam('q_galv', (u, 0.45, 0.0), (u, 0.05, 1.1), 0.03)
-    fr.beam('q_galv', (-0.3, -0.3, 0.02), (0.3, -0.3, 0.02), 0.03); fr.beam('q_galv', (-0.3, 0.45, 0.02), (0.3, 0.45, 0.02), 0.03)
-    fr.box('q_spoil', (-0.25, 0.25, 0.03), (0.25, 0.6, 0.14))
+    goods_stand(fr, int(abs(x * 13)))
     yf = -0.06
     def D(u, w, d=0.0): return fr((u, yf - d + (w - 1.25) * 0.2, w))
     if kind == 'tri':
@@ -1309,18 +1197,14 @@ def stores():
     collide((-16.8, 18.2, 0.0), (-9.4, 19.3, 1.7))
     # pallets: bags of cold-lay asphalt, kerbs, drums of line paint; a stack of empties
     fr = pallet(-9.3, 23.6, 0.0)
-    for lv in range(4):
-        for i in range(2):
-            for j in range(3):
-                fr.box('q_paint_k' if lv % 2 else 'q_cabin_d', (-0.58 + 0.59 * i, -0.48 + 0.33 * j, 0.14 + 0.16 * lv), (-0.03 + 0.59 * i, -0.17 + 0.33 * j, 0.29 + 0.16 * lv))
+    bagged(fr, 1)
     collide((-9.95, 23.05, 0.0), (-8.65, 24.15, 0.85))
     fr = pallet(-9.3, 21.9, 0.03)
-    for lv in range(3):
-        for j in range(4): fr.box('q_concrete', (-0.5, -0.46 + 0.24 * j, 0.14 + 0.16 * lv), (0.5, -0.25 + 0.24 * j, 0.29 + 0.16 * lv))
+    bagged(fr, 2)
     collide((-9.95, 21.35, 0.0), (-8.65, 22.45, 0.7))
     fr = pallet(-11.2, 23.7, -0.04)
     for (u, v, g) in ((-0.3, -0.25, 'q_paint_w'), (0.3, -0.25, 'q_paint_y'), (-0.3, 0.25, 'q_paint_w'), (0.3, 0.25, 'q_paint_w')):
-        p = fr((u, v, 0.14)); cyl(g, p, (p[0], p[1], p[2] + 0.45), 0.2, 12)
+        tin(fr, u, v, 0.14, 0.19, 0.42, g)
     collide((-11.85, 23.15, 0.0), (-10.55, 24.25, 0.7))
     for k in range(5): pallet(-11.3, 22.3, 0.02 * k, TOP + 0.145 * k)
     collide((-11.95, 21.9, 0.0), (-10.65, 22.85, 0.75))
@@ -1332,15 +1216,19 @@ def stores():
 
 
 # ================================================================== BUILD
-yard()
-fence_and_gate()
+exec(open(os.path.join(ROOT, 'tools', 'works', 'depot_detail.py')).read())
+exec(open(os.path.join(ROOT, 'tools', 'works', 'depot_goods.py')).read())
+def zone(z): KEY['zone'] = z
+yard(); yard_dress()
+zone('fence'); fence_and_gate()
 for (mx_, my_) in ((-34.7, -24.9), (34.6, -24.9), (34.6, 24.9), (-34.7, 24.9)):
     mast(mx_, my_, mx_ * 0.35, my_ * 0.25)
-office()
-shed()
-stores()
-material_bays()
-plant()
+zone('office'); office(); office_dress()
+zone('shed'); shed(); shed_dress(); barriers_and_trailers()
+zone('stores'); stores()
+zone('bays'); material_bays(); bays_dress()
+zone('plant'); plant(); plant_dress()
+zone('south')
 wheel_loader(21.5, -17.2, math.radians(8.0))
 compressor(22.6, -23.4, math.radians(180.0))
 skip(16.2, -23.6, 0.0)
@@ -1353,7 +1241,7 @@ NODES.append(('south', 16.0, -12.5, TOP)); LINKS.append(('south', 'yard')); LINK
 # ================================================================== WRITE
 def mx(x): return -x if MIRROR else x
 tris = sum(len(v) // 3 for v in G.values())
-with open(os.path.join(OUT, 'depot.mesh'), 'w') as f:
+with open(os.path.join(OUT, 'depot.mesh'), 'w', newline='\n') as f:
     for g, v in G.items():
         if not v: continue
         f.write('mesh %s %d\n' % (g, len(v) // 3))
@@ -1366,7 +1254,7 @@ def yaw(fx, fy): return math.atan2(mx(fx), fy)        # the game's yaw of a way 
 write_doors(os.path.join(OUT, 'depot.doors'), "the road works depot's doors (tools/works/make_depot.py)")
 # (the crossroads' marks of the depot's arm are written into depot.col by tools/mall/make_mall.py - kept here: 2026-12-11)
 _marks = [l for l in open(os.path.join(OUT, 'depot.col')).read().splitlines() if l.startswith(('mark ', '# the crossroads'))] if os.path.exists(os.path.join(OUT, 'depot.col')) else []
-with open(os.path.join(OUT, 'depot.col'), 'w') as f:
+with open(os.path.join(OUT, 'depot.col'), 'w', newline='\n') as f:
     f.write('# depot.mesh: colliders, lights, roofs; the parking bays, the gate, the office door - game space (x east, y up, z south), from the plot\'s centre on the ground; gate side: %s\n' % GATE_SIDE)
     for lo, hi in COL:
         xa, xb = sorted((mx(lo[0]), mx(hi[0])))
@@ -1383,7 +1271,8 @@ with open(os.path.join(OUT, 'depot.col'), 'w') as f:
     f.write('gate %.3f %.3f %.3f\n' % (mx(-FX), TOP, 0.0))
     f.write('officedoor %.3f %.3f %.3f %.4f\n' % (mx(OFFICE_DOOR[0]), OFFICE_DOOR[2], -OFFICE_DOOR[1], yaw(0.0, -1.0)))
     for l in _marks: f.write(l + '\n')
-with open(os.path.join(OUT, 'depot.nav'), 'w') as f:
+write_paint(os.path.join(OUT, 'depot.paint'))
+with open(os.path.join(OUT, 'depot.nav'), 'w', newline='\n') as f:
     f.write('# the road works depot: where its people sit, stand and walk - game space (x east, y up, z south), from the plot\'s centre on the ground\n')
     f.write('dress worker\n')
     for s in SEATS:
@@ -1393,7 +1282,7 @@ with open(os.path.join(OUT, 'depot.nav'), 'w') as f:
     for (a, b) in LINKS: f.write('link %s %s\n' % (a, b))
     for (k, x, y, z, fx, fy) in SPOTS: f.write('spot %s %.3f %.3f %.3f %.4f\n' % (k, mx(x), z, -y, yaw(fx, fy)))
 
-print('DEPOT', tris, 'triangles;', {g: len(v) // 3 for g, v in sorted(G.items(), key=lambda kv: -len(kv[1]))}, 'colliders', len(COL), 'lights', len(LIGHTS), len(LIGHTS_IN),
+print('DEPOT', tris, 'triangles in', len(G), 'groups;', {z: sum(len(v) for g, v in G.items() if g.startswith(z + '.')) // 3 for z in sorted({g.split('.')[0] for g in G})}, 'colliders', len(COL), 'lights', len(LIGHTS), len(LIGHTS_IN),
       'seats', len(SEATS), 'spots', len(SPOTS), 'nodes', len(NODES), 'doors', len(DOORS))
 
 
@@ -1407,6 +1296,10 @@ PREVIEW = {  # the engine's tints, near enough (quarry.cpp kQMats; the w_ names:
     'q_black': (0.02, 0.02, 0.022), 'q_chrome': (0.70, 0.71, 0.73), 'q_tyre': (0.02, 0.02, 0.021), 'q_lamp_w': (1.0, 0.97, 0.90), 'q_lamp_r': (1.0, 0.10, 0.06), 'q_lamp_g': (0.2, 1.0, 0.35),
     'q_lamp_a': (1.0, 0.55, 0.05),
     'w_asphalt': (0.16, 0.16, 0.17), 'w_line': (0.85, 0.85, 0.80), 'w_fence': (0.55, 0.57, 0.58), 'w_render': (0.80, 0.76, 0.66), 'w_wall_in': (0.86, 0.86, 0.83), 'w_floor': (0.30, 0.36, 0.40),
+    'w_ink_k': (0.03, 0.03, 0.03), 'w_ink_w': (0.82, 0.82, 0.80), 'w_ink_r': (0.60, 0.05, 0.04), 'w_ink_y': (0.84, 0.62, 0.05), 'w_card': (0.50, 0.35, 0.20), 'w_tape': (0.62, 0.50, 0.32), 'w_refl': (0.80, 0.81, 0.80), 'w_hivis': (0.95, 0.30, 0.03), 'w_fabric': (0.08, 0.09, 0.11), 'w_leaf': (0.08, 0.22, 0.06), 'w_water': (0.30, 0.50, 0.62),
+    'w_tube': (1.0, 0.97, 0.90),
+    'w_enamel': (0.80, 0.81, 0.80),
+    'w_frame': (0.10, 0.11, 0.12), 'w_brick': (0.42, 0.22, 0.16), 'w_unit': (0.74, 0.75, 0.74), 'w_solar': (0.02, 0.03, 0.07), 'w_sky': (0.80, 0.86, 0.86), 'w_asph_new': (0.09, 0.09, 0.095), 'w_seal': (0.02, 0.02, 0.02), 'w_oil': (0.04, 0.04, 0.045), 'w_pipe': (0.55, 0.24, 0.12), 'q_cont': (0.12, 0.32, 0.60), 'q_cont_d': (0.07, 0.20, 0.40),
     'w_ceiling': (0.90, 0.90, 0.88), 'w_roof': (0.20, 0.22, 0.24), 'w_millings': (0.07, 0.07, 0.075), 'w_cone': (0.95, 0.30, 0.03), 'w_map': (0.78, 0.82, 0.68),
 }
 if PREVIEWS:
@@ -1419,7 +1312,7 @@ if PREVIEWS:
             ob = bpy.data.objects.new(g, me)
             sc.collection.objects.link(ob)
             m = bpy.data.materials.new(g)
-            c = PREVIEW.get(g, (1.0, 0.0, 1.0))
+            g = g.split('.')[1].split('@')[0]; c = PREVIEW.get(g, (1.0, 0.0, 1.0))
             m.diffuse_color = (c[0], c[1], c[2], 0.35 if g == 'q_glass' else 1.0)
             me.materials.append(m)
         sc.render.engine = 'BLENDER_WORKBENCH'
@@ -1433,7 +1326,7 @@ if PREVIEWS:
         cam = bpy.data.cameras.new('c'); co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co
         cam.clip_start = 0.05; cam.clip_end = 500.0
         only = os.environ.get('DEPOT_SHOT')
-        shots = [('top', (0.0, -8.0, 88.0), (0.0, 0.0, 0.0), 32.0), ('gate', (-52.0, -10.0, 8.0), (-10.0, 6.0, 1.5), 24.0), ('office', (-31.3, 15.4, 1.85), (-24.5, 15.6, 1.1), 12.0), ('office2', (-24.0, 19.5, 1.85), (-30.5, 13.5, 1.0), 12.0),
+        shots = [('bench', (15.6, 20.6, 1.75), (15.0, 24.6, 1.25), 20.0), ('rack', (13.6, 18.2, 1.75), (17.6, 20.2, 1.4), 18.0), ('drums', (4.6, 20.8, 1.8), (9.2, 24.2, 0.7), 24.0), ('top', (0.0, -8.0, 88.0), (0.0, 0.0, 0.0), 32.0), ('gate', (-52.0, -10.0, 8.0), (-10.0, 6.0, 1.5), 24.0), ('office', (-31.3, 15.4, 1.85), (-24.5, 15.6, 1.1), 12.0), ('office2', (-24.0, 19.5, 1.85), (-30.5, 13.5, 1.0), 12.0),
                  ('plant', (6.0, -6.0, 7.0), (28.0, 8.0, 5.0), 24.0), ('shed', (-4.0, -4.0, 4.0), (6.0, 20.0, 2.0), 22.0), ('yard', (30.0, -30.0, 16.0), (-8.0, 2.0, 0.0), 24.0),
                  ('mess', (-25.2, 15.0, 1.8), (-21.5, 13.4, 1.0), 13.0), ('boss', (-23.2, 15.9, 1.8), (-19.5, 19.0, 1.0), 13.0), ('stores', (-12.0, 9.0, 3.0), (-12.5, 22.0, 0.6), 26.0),
                  ('bays', (-10.0, -4.0, 5.0), (-24.0, -21.0, 1.0), 24.0), ('south', (8.0, -8.0, 4.0), (24.0, -21.0, 1.0), 24.0)]

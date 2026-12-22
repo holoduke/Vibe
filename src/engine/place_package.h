@@ -102,7 +102,7 @@
 // (short grass), `lawn x0 z0 x1 z1` (dense planted turf) and `bed x y z x y z yaw` (where a player lies down).
 //   lamps code                   the sidecar's `light` lines are not lanterns of the loader: the place's own code (hooked
 //                                by its id) reads them and lights them its way
-//   roomlights <fade0> <fade1> [from <box>] [night | day]
+//   roomlights <fade0> <fade1> [from <box>] [night [near <m>] | day]
 //                                the sidecar's `lightin x y z [strength]` lamps, day and night, while the nearest
 //                                level is drawn: each fades out between the two distances
 //                                (`night`: only at night, as lanterns within <fade1> - a yard's cabins, where nobody walks in by day)
@@ -220,6 +220,7 @@ struct Package {
     const Colour* colour(int set, std::string_view material) const;      // a plot's own colour of a material (nullptr: the material's)
     bool  lamps_code = false;                 // `lamps code`: the sidecar's `light` lines are lit by the place's own code, not as lanterns
     bool  roomlights = false, room_night = false, room_day = false; float room_fade0 = 60.0f, room_fade1 = 90.0f; int room_box = 0;
+    float room_near = 0.0f;                 // `roomlights .. night near <m>`: by day the lamps burn too, for an eye this near (a yard does not pay for its rooms)
     bool plot_given = false;                                  // `box plot ..`: the manifest's own, not the outline's
     bool implicit = false;                                    // its streams were made from `model` lines (no far stand-in)
     bool streamed() const { return !streams.empty(); }

@@ -15,18 +15,44 @@ stream main depot.mesh     read 900  free 1300
 level near in 800 out 1000 draw main:*
 level far                  draw far:*
 col depot.col
+# (2026-12-22: every marking of the yard; written by make_depot.py)
+paint depot.paint
 nav depot.nav
 doors depot.doors      # (2026-12-13: named here - places/doors.cpp hangs every package's `doors` at the place's `at`)
-roomlights 110 150 night
+# (by day too since 2026-12-22, but only within 17 m: the yard does not pay for its rooms)
+roomlights 110 150 night near 17
 # the depot's own materials (slots: 24 concrete; -1 painted, -2 bare steel)
-material w_asphalt    24 0.30 0.30 0.31 tile 3.0
-material w_line       -1 0.85 0.85 0.80
+material w_asphalt    38 0.78 0.78 0.80 tile 4.0
+material w_asph_new   24 0.17 0.17 0.18 tile 0.9 near 170
+material w_seal       -1 0.020 0.020 0.021 near 170
+material w_oil        -1 0.022 0.021 0.020 near 170
+material w_frame      -1 0.070 0.075 0.080
+material w_brick      37 1.00 0.92 0.86 tile 1.6
+material w_unit       51 0.88 0.89 0.88
+material w_solar      -1 0.012 0.018 0.045
+material w_sky        -1 0.70 0.78 0.78
+material w_pipe       -1 0.46 0.19 0.09
+# lettering (never simplified) and the goods of depot_goods.py
+material w_ink_k      -1 0.03 0.03 0.03 nolod
+material w_ink_w      -1 0.82 0.82 0.80 nolod
+material w_ink_r      -1 0.60 0.05 0.04 nolod
+material w_ink_y      -1 0.84 0.62 0.05 nolod
+material w_ink_b      -1 0.05 0.11 0.28 nolod
+material w_enamel     -1 0.74 0.75 0.74
+material w_tube       -1 1.0 0.97 0.90 glow 2.6 2.5 2.25 day
+material w_card       -1 0.42 0.29 0.17
+material w_tape       -1 0.56 0.44 0.27
+material w_refl       -1 0.80 0.81 0.80
+material w_hivis      -1 0.92 0.28 0.03
+material w_fabric     29 0.42 0.46 0.55 tile 0.5
+material w_leaf       -1 0.07 0.19 0.05
+material w_water      -1 0.30 0.50 0.62
 material w_fence      -2 0.55 0.57 0.58
-material w_render     24 1.25 1.18 1.02 tile 3.0
+material w_render     48 1.00 0.93 0.80 tile 2.0
 material w_wall_in    -1 0.86 0.86 0.83
 material w_floor      -1 0.30 0.36 0.40
 material w_ceiling    -1 0.90 0.90 0.88
-material w_roof       -1 0.20 0.22 0.24
+material w_roof       51 0.20 0.22 0.24
 material w_millings   24 0.16 0.16 0.17 tile 0.7
 material w_cone       -1 0.95 0.30 0.03
 material w_map        -1 0.78 0.82 0.68
@@ -51,8 +77,8 @@ material q_block_raw  24 0.92 0.78 0.58 tile 3.0
 material q_concrete   24 0.95 0.95 0.92 tile 4.0
 material q_cabin      40 0.86 0.86 0.82 tile 2.0
 material q_cabin_d    -1 0.22 0.24 0.25
-material q_clad       40 0.70 0.72 0.70 tile 2.0
-material q_cont       40 0.12 0.32 0.60 tile 2.0
+material q_clad       51 0.66 0.69 0.68 tile 2.0
+material q_cont       51 0.11 0.28 0.52 tile 2.0
 material q_cont_d     -1 0.07 0.20 0.40
 material q_glass      -3 0.055 0.085 0.095
 material q_screen     -1 0.5 0.7 0.9 glow 0.30 0.50 0.70 day

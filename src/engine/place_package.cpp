@@ -282,7 +282,8 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                 while (ls >> w) {
                     if (w == "night") p.room_night = true;
                     else if (w == "day") p.room_day = true;
-                    else if (w != "from" || !(ls >> v) || (p.room_box = p.box_at(v)) < 0) return fail("roomlights: from <box> | night | day");
+                    else if (w == "near") { if (!(ls >> p.room_near) || !(p.room_near > 0.0f)) return fail("roomlights: near <m>"); }
+                    else if (w != "from" || !(ls >> v) || (p.room_box = p.box_at(v)) < 0) return fail("roomlights: from <box> | night [near <m>] | day");
                 }
                 p.roomlights = true;
             }
