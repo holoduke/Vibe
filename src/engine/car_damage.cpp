@@ -1180,7 +1180,10 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
         o.push_back(m.seed); o.push_back(u8(m.shortening * 1000.f));
     }
     // (format 4: the shots' - the flat tyres, the burn, blown up)
-    o.push_back(s.packed_flat()); o.push_back(u8(s.burn * 255.0f)); o.push_back(s.exploded ? 1 : 0);
+    // Rounding a warm tank up to the ignition byte would start a fire on the receiver.
+    uint8_t heat = u8(s.burn * 255.f);
+    if (s.burn < crashfx::kFuelIgnition && heat == u8(crashfx::kFuelIgnition * 255.f)) --heat;
+    o.push_back(s.packed_flat()); o.push_back(heat); o.push_back(s.exploded ? 1 : 0);
     // (format 5: the wheels' alignment)
     for (const car_deform::Align& a : s.align) { o.push_back(uint8_t(q8(a.toe / car_deform::kMaxToe * 127.0f))); o.push_back(uint8_t(q8(a.camber / car_deform::kMaxCamber * 127.0f))); }
     // (format 6, 2026-12-05: the panes' cracks, where each was first struck and its seed; the fire's stage, its age in quarter
@@ -1593,7 +1596,13 @@ uint16_t explode(State& s, const Pieces& pc) {
     return off;
 }
 
-ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float toughness) {
+float State::fuel_health_limit() const {
+    // Fuel starvation stops the engine before ignition. Keep it above the
+    // separate destroyed-engine threshold that can start a crash fire.
+    return exploded ? 0.f : 1.f - .95f * std::min(1.f, burn / .50f);
+}
+
+ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float toughness, float scale) {
     ShotOut out;
     if (!s.cage.valid() || s.exploded) return out;
     toughness = std::max(toughness, 0.2f);
@@ -1649,8 +1658,18 @@ ShotOut shot(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 dir, float tough
     const float bay_edge=pc.engine_z(z0,z0+lz,.33f);
     out.bay=!on_wheel && (pc.rear_engine ? p.z>bay_edge:p.z<bay_edge);
     out.tank=!on_wheel && !out.bay && p.z>z0+(pc.rear_engine ? .45f:.62f)*lz && p.y<y0+.45f*(y1-y0);
-    s.burn = std::min(1.0f, s.burn + (out.bay ? kShotBay : out.tank ? kShotTank : kShotBody) / toughness);
-    if (s.burn >= 1.0f) { out.off |= explode(s, pc); out.blew_up = true; return out; }
+    // Approximate projectile mass from relative size. A whole spread of
+    // twelve .54-scale pellets deposits just under two rifle rounds of heat.
+    // Once lit, only time advances the fire, even under sustained gunfire.
+    if ((out.bay || out.tank) && s.burn < crashfx::kFuelIgnition) {
+        const float rounds = out.bay ? 30.f : 24.f;
+        const float mass = std::max(0.f, scale * scale * scale);
+        s.burn += crashfx::kFuelIgnition * mass / (rounds * toughness);
+        if (s.burn >= crashfx::kFuelIgnition - 1e-6f) {
+            s.burn = crashfx::kFuelIgnition;
+            out.ignited = true;
+        }
+    }
     ++s.gen;
     return out;
 }

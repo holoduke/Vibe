@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <chrono>
 #include "engine/car_flap.h"
+#include "engine/car_crashfx.h"
 #include "engine/car_damage.h"
 #include "engine/panel_mesh.h"
 #include "engine/prop_break.h"
@@ -907,6 +908,14 @@ TEST_CASE("Every vehicle uses its own wheel shoulders, engine end and mark range
             const glm::vec3 point(0,car.lo.y+.3f,rear ? car.hi.z:car.lo.z);
             const glm::vec3 inward(0,0,rear ? -1.f:1.f);
             CHECK(shot(panel,pc,point,inward).bay==(rear==pc.rear_engine));
+            if (rear==pc.rear_engine) {
+                State burst;
+                burst.reset(car.cage);
+                for (int i=0;i<12;++i) shot(burst,pc,point,inward);
+                CHECK(burst.burn>0.f);
+                CHECK(burst.burn<crashfx::kFuelIgnition);
+                CHECK_FALSE(burst.exploded);
+            }
             State diagonal;
             diagonal.reset(car.cage);
             hit(diagonal,pc,point,.6f*inward+glm::vec3(.8f,0,0),26,0,1,true);

@@ -87,12 +87,12 @@ inline void age_fire(car_damage::State& s,double seconds) {
 inline void advance_heat(car_damage::State& s,const car_damage::Pieces& parts,float& since_blast,double seconds) {
     if (seconds<=0) return;
     if (s.exploded) since_blast+=float(seconds);
-    else if (s.burn>=.6f) {
-        const float until=(1.f-s.burn)/.025f;
+    else if (s.burn>=crashfx::kFuelIgnition) {
+        const float until=(1.f-s.burn)/crashfx::kTankBurnRate;
         if (seconds>=until) {
             car_damage::explode(s,parts);
             since_blast=std::max(0.f,float(seconds)-until);
-        } else s.burn+=.025f*float(seconds);
+        } else s.burn+=crashfx::kTankBurnRate*float(seconds);
     }
     age_fire(s,seconds);
 }

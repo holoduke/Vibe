@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Gunfire and vehicle fires](systems/places.md#gunfire-and-vehicle-fires) separate local damage, engine failure and ignition. Continued gunfire leaves the fire timer intact.
+
 - 2026-12-22. [Building wall hits](systems/gameplay.md#bullet-impacts) check for walls between the eye and the first projectile position. Marks follow the shot onto raised cladding.
 
 - 2026-12-22. [Bullet impacts](systems/gameplay.md#bullet-impacts) now displace the rendered depth of the bore and raised rim on nearby surfaces. The material and view angle determine how much of the interior is visible.
