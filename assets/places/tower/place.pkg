@@ -147,7 +147,8 @@ material g_a_chair        29 0.66 0.64 0.60 tile 0.3
 # (the finishing round, same day: the bathroom door's flush casing in the leaf's paint (tower.doors #b1aa9e); the
 #  bathroom mirror, a brighter silver than the lifts' chrome; the shower pane, a faint grey tint so that it reads as glass)
 material g_a_trim         -1 0.45 0.41 0.35
-material g_b_mirror       -4 0.93 0.94 0.95
+# (2026-12-22: the mirror is finish -8, a silvered mirror - the chrome finish -4 gave a blurred image; nothing else uses -8)
+material g_b_mirror       -8 0.93 0.94 0.95
 material g_b_glass        -3 0.052 0.062 0.064
 # (the bedside lamps' pleated shades and the lining of every dome and shade: warm, lit at night only)
 material g_a_shade       -1 0.92 0.84 0.70 own 0.25 0.22 0.17 night room 1.25 0.92 0.50

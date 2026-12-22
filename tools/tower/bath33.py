@@ -6,6 +6,9 @@
 # ledge, a towel ladder. Frame: P(ax, ay, z) as in apartment_floor - metres east of the flat's west wall, north of its
 # south wall, over the finished floor.
 
+BATH_DOOR = ('flush_v', '#b1aa9e')      # the door kit's design and the leaf's paint (`flush`: painted; `flush_v`: dark veneer on both faces)
+
+
 def _tri_n(g, a, b, c, na, nb, nc):
     """A triangle with given corner normals, wound so that its front is the side the normals point to."""
     a, b, c = Vector(a), Vector(b), Vector(c)
@@ -88,11 +91,15 @@ def bathroom(A, P, fb, soft, shell, W):
     # the bathroom and parks flat along the north wall - it never sweeps the main room. Not locked.
     # (2026-12-21: the leaf is painted the walls' greige and hangs in a slim flush casing of the same colour, drawn here -
     #  the kit's white moulded frame is not used. The leaf and its casing recede into the wall.)
-    put_door('room', 's', 0, (o[0] + 9.06, o[1] + 2.66, o[2]), 270.0, 0.92, 2.05, 90.0, 0.9, 0.0, '#b1aa9e', 0)
-    for (a, b, za, zb) in ((D0, D0 + 0.056, 0.0, DH), (D1 - 0.056, D1, 0.0, DH), (D0 + 0.056, D1 - 0.056, 2.054, DH)):
+    # (2026-12-22: the kit's FLUSH leaf - a flat leaf, a slim black lever - in a casing with a shadow gap: a slim liner in
+    #  the wall's paint and a black recess of 12 mm between it and the leaf)
+    put_door(BATH_DOOR[0], 's', 0, (o[0] + 9.06, o[1] + 2.66, o[2]), 270.0, 0.92, 2.05, 90.0, 0.9, 0.0, BATH_DOOR[1], 0)
+    for (a, b, za, zb) in ((D0, D0 + 0.044, 0.0, DH), (D1 - 0.044, D1, 0.0, DH), (D0 + 0.044, D1 - 0.044, 2.066, DH)):
         box(A + 'g_a_trim', P(8.998, a, za), P(9.122, b, zb))
+    for (a, b, za, zb) in ((D0 + 0.044, D0 + 0.056, 0.0, 2.066), (D1 - 0.056, D1 - 0.044, 0.0, 2.066), (D0 + 0.056, D1 - 0.056, 2.054, 2.066)):
+        box(A + 'g_black', P(9.010, a, za), P(9.110, b, zb))                                                # (the shadow gap)
     for (a, b, za, zb) in ((D0 + 0.056, D0 + 0.068, 0.0, 2.054), (D1 - 0.068, D1 - 0.056, 0.0, 2.054), (D0 + 0.056, D1 - 0.056, 2.042, 2.054)):
-        box(A + 'g_a_trim', P(9.022, a, za), P(9.038, b, zb))                                               # (the stop the leaf shuts against)
+        box(A + 'g_black', P(9.022, a, za), P(9.038, b, zb))                                                # (the stop the leaf shuts against)
     box(A + 'g_metal', P(9.005, D0 + 0.056, 0.0), P(9.115, D1 - 0.056, 0.006))                              # (the threshold)
     # ---- THE FINISHES. Porcelain 0.60 x 1.20 on the floor, 0.60 x 1.30 upright on three walls; deep green tile on the
     # shower's wall; a pale plaster ceiling that stops 10 cm short of the green wall: a slot of light runs down it.

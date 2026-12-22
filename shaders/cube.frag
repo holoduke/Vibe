@@ -1587,6 +1587,7 @@ void main() {
         if (sw_tk > 0.0) rmf.x = mix(rmf.x, sw_tr, sw_tk);          // (the tidal zone: wet wrack glossy, barnacles matt, a rock pool a mirror)
         if (sheet_fabric) rmf = vec2(0.96, 0.0);
         if (cd_leaf) rmf.x = veg_leaf_finish(veg_imp, card_dx, card_dy);
+        if (albedo_idx_raw == -8) rmf.x = 0.02;      // (a silvered mirror keeps its own value under the clamp above: the lighting pass knows it by that)
         if (g_people_mat > 0) {             // (a person: skin 4, hair 9 - people.glsl; lit by deferred_lighting.frag their own way)
             outGBuffer0.a = float(g_people_mat) / 255.0;
             rmf = vec2(clamp(g_people_rough, 0.04, 1.0), 0.0);

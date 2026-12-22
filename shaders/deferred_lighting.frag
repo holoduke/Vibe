@@ -746,6 +746,9 @@ void dl_main(ivec2 frag, float z_buf) {
         // terrain: snow / wet-ish rock smoother than soil and grass
         ? mix(0.92, 0.48, smoothstep(0.45, 0.75, dot(g0.rgb, vec3(0.333))))
         : clamp(g1.b, 0.05, 1.0);
+    // A SILVERED MIRROR (2026-12-22; finish -8, cube_surface_helpers.glsl): the only solid metal stored under 0.03. It is lit
+    // as every surface at the roughness floor; its ray goes through the reflection's filter (the end of main).
+    bool mirror_px = material_id == 1 && metallic > 0.5 && g1.b < 0.03;
     // People (people_gbuf.glsl): for hair .b is the strand's direction, for the eye its occlusion;
     // their roughness is fixed.
     vec3  hair_T = vec3(0.0, -1.0, 0.0);
@@ -3150,7 +3153,10 @@ void dl_main(ivec2 frag, float z_buf) {
     }
     // THE GLOSSY REFLECTION, FILTERED (binding 49): this pixel's ray and its weight in the picture (the haze and fog since).
     // Mirrors (under 0.06) are left as they are: their ray is nearly the same every frame.
-    if (rf_r >= 0.06 && dot(rf_k, vec3(0.2126, 0.7152, 0.0722)) > 1e-5 && (ft.enabled & 2u) != 0u) {
+    // (2026-12-22: but a silvered mirror, finish -8, is filtered - its image is the room, and the ONE lamp picked at each hit
+    //  left it grained. Stored with roughness 0.02, which nothing else stores: refl_dn.comp takes that for a mirror.)
+    if (mirror_px && rf_r > 0.0) rf_r = 0.02;
+    if ((rf_r >= 0.06 || mirror_px) && dot(rf_k, vec3(0.2126, 0.7152, 0.0722)) > 1e-5 && (ft.enabled & 2u) != 0u) {
         vec3 rk = rf_k * ground_haze_ext(haze_dist) * (1.0 - ld_fog);
         vec3 rr = clamp(rf_raw, vec3(0.0), vec3(60000.0));
         ft_mark(ivec2(gl_FragCoord.xy), 1u);

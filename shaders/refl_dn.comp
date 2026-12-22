@@ -85,11 +85,16 @@ void main() {
             ivec2 q = b + ivec2(i & 1, i >> 1);
             if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
             if (!ft_valid(q, 1u, true)) continue;
+            // (a silvered mirror, r0 under 0.06: this pixel's own record while the eye stands still, none while it moves -
+            //  blended over four taps every frame, with the frame's sub-pixel shift, its image went soft by several pixels
+            //  over its long history; the nearest tap alone let it creep from pixel to pixel)
+            if (r0 < 0.06 && (q != px || moving || any(greaterThan(abs(sp - vec2(px)), vec2(1.0))))) continue;
             uvec4 t = rf_hist_load(q, odd);
             vec2 t0 = unpackHalf2x16(t.x), t1 = unpackHalf2x16(t.y);
             float tvd = uintBitsToFloat(t.z);
             if (t1.y < 0.5 || abs(tvd - expected) > 0.03 * expected + 0.02) continue;
             float w = ((i & 1) != 0 ? f.x : 1.0 - f.x) * ((i >> 1) != 0 ? f.y : 1.0 - f.y) + 1e-4;
+            if (r0 < 0.06) w = 1.0;
             h += vec4(t0, t1) * w; hw += w;
         }
         h = hw > 0.05 ? h / hw : vec4(0.0);
@@ -114,6 +119,7 @@ void main() {
             if (w < 0.02) continue;
         }
         m1 += raw; m2 += raw * raw; ns += 1.0;
+        if (r0 < 0.06 && (dx != 0 || dy != 0)) continue;      // (a silvered mirror: no blur in space - its neighbours only bound the history)
         w /= 1.0 + dot(raw, kY);
         cs += raw * w; ws += w;
     }
@@ -123,6 +129,9 @@ void main() {
 
     // over time: more frames the rougher (a near mirror changes with every step of the eye)
     float nmax = mix(2.0, 15.0, smoothstep(0.08, 0.35, r0));
+    // (a silvered mirror - the only record under 0.06, deferred_lighting.frag - while the eye stands still: its image holds, so
+    //  the grain of the one lamp picked at each hit is averaged over many frames; a step of the eye and it is taken anew)
+    if (r0 < 0.06 && !moving) nmax = 24.0;
     float n = min(h.w, moving ? min(3.0, nmax) : nmax);
     vec3  hc = clamp(h.rgb, max(m1 - 1.25 * sig, vec3(0.0)), m1 + 1.25 * sig);
     if (n > 0.0 && dot(abs(hc - h.rgb), kY) > 0.25 * dot(sig, kY) + 1e-4) n = min(n, 3.0);      // (the history went past the neighbourhood: a short one)

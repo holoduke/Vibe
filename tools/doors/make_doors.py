@@ -14,7 +14,7 @@
 # Groups: "<design>.leaf.<material>" moves with the door, "<design>.frame.<material>" stays (the frame, the
 # track, the lintel box). Materials (doors.cpp kDoorLooks): paint (the leaf's colour - each door gives its own),
 # trim (the frame's paint), steel, chrome, black, glass, sign_w / sign_b (a sign's white and blue), wood, iron,
-# rubber.
+# rubber, veneer (the flush leaves' dark walnut, 2026-12-22).
 # A door of another size than its design is the design scaled along X and Z (the engine does it: up to a
 # fifth either way reads right; the garage door is made to be stretched in X).
 import bpy, bmesh, math, os
@@ -486,6 +486,100 @@ d_lift()
 # THE OTHER HAND: a leaf that swings the other way has its knuckles and its closer on the other face - each design
 # once more, mirrored through its middle plane ("<design>~": doors.cpp takes it for a leaf whose yaw grows as it opens).
 for g in list(G.keys()):
+    d, rest = g.split('.', 1)
+    v = G[g]
+    out = []
+    for i in range(0, len(v), 3):
+        for (p, nn, uv) in (v[i], v[i + 2], v[i + 1]):
+            out.append((Vector((p.x, -p.y, p.z)), Vector((nn.x, -nn.y, nn.z)), uv))
+    G[d + '~.' + rest] = out
+
+# ---------------------------------------------------------------- FLUSH MODERN LEAVES (2026-12-22, apartment 3304)
+# Added AFTER the other hand's loop on purpose: every earlier design's groups keep their place and their lines in
+# kit.mesh, byte for byte; these designs are appended (with their own mirrored copies) behind them.
+# Material `veneer` (doors.cpp kDoorLooks): the dark walnut veneer of the flat's joinery; an older game that does
+# not know the word paints it as the leaf's own colour.
+def lever_slim(d, w, side, z=1.03, mat='black'):
+    """A slim lever on ONE face (side +1: +Y, -1: -Y): a thin round rose, a straight bar, a small turn under it."""
+    g = grp(d, 'leaf', mat)
+    x = w - 0.062
+    y0 = side * T / 2
+    cyl(g, (x, y0, z), (x, y0 + side * 0.006, z), 0.025, 20)
+    cyl(g, (x, y0 + side * 0.006, z), (x, y0 + side * 0.046, z), 0.0085, 12)
+    cyl(g, (x + 0.009, y0 + side * 0.046, z), (x - 0.135, y0 + side * 0.046, z), 0.0085, 12)
+    cyl(g, (x, y0, z - 0.085), (x, y0 + side * 0.005, z - 0.085), 0.015, 16)
+    a, b = sorted((y0 + side * 0.005, y0 + side * 0.012))
+    box(g, (x - 0.004, a, z - 0.098), (x + 0.004, b, z - 0.072))
+
+
+def shadow_gap_frame(d, w, h, depth=0.12):
+    """A flush casing with a shadow gap: a slim liner in the wall's paint, a black recess between it and the leaf."""
+    g = grp(d, 'frame', 'trim')
+    lw = 0.03
+    box(g, (-lw - 0.008, -depth / 2, 0.0), (-0.008, depth / 2, h + lw + 0.008))
+    box(g, (w + 0.008, -depth / 2, 0.0), (w + lw + 0.008, depth / 2, h + lw + 0.008))
+    box(g, (-lw - 0.008, -depth / 2, h + 0.008), (w + lw + 0.008, depth / 2, h + lw + 0.008))
+    k = grp(d, 'frame', 'black')                       # (the gap's black back, set 12 mm behind the leaf's faces, and the stop)
+    box(k, (-0.008, -T / 2 + 0.012, 0.0), (-0.002, T / 2 + 0.02, h + 0.008))
+    box(k, (w + 0.002, -T / 2 + 0.012, 0.0), (w + 0.008, T / 2 + 0.02, h + 0.008))
+    box(k, (-0.008, -T / 2 + 0.012, h + 0.002), (w + 0.008, T / 2 + 0.02, h + 0.008))
+    box(k, (-0.002, T / 2 + 0.002, 0.0), (0.010, T / 2 + 0.02, h + 0.002))
+    box(k, (w - 0.010, T / 2 + 0.002, 0.0), (w + 0.002, T / 2 + 0.02, h + 0.002))
+    box(k, (-0.002, T / 2 + 0.002, h - 0.010), (w + 0.002, T / 2 + 0.02, h + 0.002))
+
+
+def moulding_one(g, x0, x1, a, b, profile, side):
+    """`moulding` on one face only (a solid raised field)."""
+    previous = None
+    for offset, height in profile:
+        y = side * height
+        loop = [(x0 + offset, y, a + offset), (x1 - offset, y, a + offset), (x1 - offset, y, b - offset), (x0 + offset, y, b - offset)]
+        if side > 0: loop.reverse()
+        if previous:
+            for i in range(4): quad(g, previous[i - 1], previous[i], loop[i], loop[i - 1])
+        previous = loop
+    quad(g, *loop)
+
+
+def d_flush(name='flush', w=0.92, h=2.05, mat='paint'):
+    """A modern interior door: a flat leaf without fields, hidden hinges, a slim black lever on both faces."""
+    SIZES[name] = (w, h, T)
+    shadow_gap_frame(name, w, h)
+    rbox(grp(name, 'leaf', mat), (0.0, -T / 2, 0.0), (w, T / 2, h), 0.002, 2)
+    lever_slim(name, w, 1.0); lever_slim(name, w, -1.0)
+
+
+def d_flush_hall(name='flush_hall', w=0.92, h=2.05):
+    """A flat's entrance leaf with two faces. The face it swings to (-Y, the flat's side) is flush dark veneer with
+    the slim black lever; the other (+Y, the corridor's) is the `room` design's four fields in the door's own paint
+    with its chrome lever and rose, so that it matches the neighbours' doors along the hall."""
+    SIZES[name] = (w, h, T)
+    shadow_gap_frame(name, w, h)
+    g = grp(name, 'leaf', 'paint')
+    rbox(g, (0.0, -T / 2, 0.0), (w, T / 2, h), 0.004, 2)
+    box(grp(name, 'leaf', 'veneer'), (0.003, -T / 2 - 0.002, 0.003), (w - 0.003, -T / 2 + 0.001, h - 0.003))
+    st, cols = 0.11, 2
+    for (z0, zh) in ((0.10, 0.36), (0.52, 0.40)):
+        a, b = z0 * h, (z0 + zh) * h
+        cw = (w - 2 * st - (cols - 1) * 0.07) / cols
+        for c in range(cols):
+            x0 = st + c * (cw + 0.07)
+            moulding_one(g, x0, x0 + cw, a, b, ((.010, T / 2), (.015, .031), (.021, .033), (.027, .025), (.037, .025), (.053, .035), (.059, .036)), 1)
+    lever_slim(name, w, -1.0)
+    gc = grp(name, 'leaf', 'chrome')                     # (the corridor's face: `room`'s lever and rose)
+    x, y0, z = w - 0.065, T / 2, 1.03
+    cyl(gc, (x, y0, z), (x, y0 + 0.006, z), 0.026, 12)
+    cyl(gc, (x, y0 + .005, z), (x, y0 + .015, z), .016, 12)
+    cyl(gc, (x, y0 + .015, z), (x, y0 + .055, z), .010, 12)
+    cyl(gc, (x, y0 + 0.048, z), (x - 0.125, y0 + 0.048, z), 0.009, 10)
+    cyl(gc, (x - 0.125, y0 + 0.048, z), (x - 0.125, y0 + 0.030, z), 0.009, 8)
+
+
+_before = set(G.keys())
+d_flush('flush')
+d_flush('flush_v', mat='veneer')
+d_flush_hall()
+for g in [k for k in G.keys() if k not in _before]:
     d, rest = g.split('.', 1)
     v = G[g]
     out = []

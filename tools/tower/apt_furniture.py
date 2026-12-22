@@ -311,10 +311,20 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
         tub(A + g, F, [(r * 0.97 + 0.028 * math.sin(t), 0.0, h * 0.5 + 0.03 * math.cos(t)) for t in (math.pi * k / 8 for k in range(9))], 0.005, 6)
     def shoe(F, g, sole='g_a_canvas'):
         """A low leather shoe pointing along the frame's +x: a pale sole, an upper that rises to the ankle's opening."""
-        rbx(A + sole, F, (-0.13, -0.045, 0.0), (0.14, 0.045, 0.014), 0.006, 1)
-        bxf(A + 'g_black', F, (-0.128, -0.0455, 0.0), (0.138, 0.0455, 0.004))                            # (the sole's dark tread line)
-        def ring(x, hw, z, z0=0.016): return [(x, -hw, z0), (x, -hw * 0.9, z0 + (z - z0) * 0.7), (x, -hw * 0.4, z), (x, hw * 0.4, z), (x, hw * 0.9, z0 + (z - z0) * 0.7), (x, hw, z0)]
-        cage(A + g, F, [ring(-0.128, 0.030, 0.07), ring(-0.10, 0.042, 0.085), ring(-0.03, 0.044, 0.075), ring(0.04, 0.045, 0.06), ring(0.10, 0.040, 0.045), ring(0.136, 0.022, 0.03)], 1)
+        # (2026-12-22: ONE modelled shoe, used for every pair - a sole with a waist and a round toe, an upper that falls
+        #  from a padded collar round the dark opening to a toe cap, three laces. It was a box under a low hump.)
+        prof = ((-0.138, 0.018), (-0.130, 0.031), (-0.105, 0.037), (-0.055, 0.035), (-0.005, 0.036), (0.045, 0.043), (0.095, 0.043), (0.128, 0.033), (0.146, 0.014))      # (x, half width)
+        cage(A + sole, F, [[(x, -hw, 0.0), (x, -hw, 0.019), (x, hw, 0.019), (x, hw, 0.0)] for (x, hw) in prof], 1)
+        def ring(x, hw, z, z0=0.017): return [(x, -hw, z0), (x, -hw * 0.94, z0 + (z - z0) * 0.62), (x, -hw * 0.45, z), (x, hw * 0.45, z), (x, hw * 0.94, z0 + (z - z0) * 0.62), (x, hw, z0)]
+        cage(A + g, F, [ring(-0.132, 0.017, 0.060), ring(-0.122, 0.029, 0.072), ring(-0.095, 0.034, 0.070), ring(-0.040, 0.033, 0.068), ring(-0.005, 0.034, 0.072), ring(0.040, 0.040, 0.056),
+                        ring(0.090, 0.040, 0.040), ring(0.122, 0.031, 0.034), ring(0.140, 0.013, 0.026)], 1)
+        oc, oa, ob, oz = -0.070, 0.050, 0.024, 0.071                                                   # the opening: its middle, half axes, height
+        tub(A + g, F, [(oc + oa * math.cos(TAU * k / 14), ob * math.sin(TAU * k / 14), oz + 0.006 * math.cos(TAU * k / 14)) for k in range(14)], 0.0065, 6, closed=True)
+        for k in range(14):
+            p0 = (oc, 0.0, oz - 0.004); t0, t1 = TAU * k / 14, TAU * (k + 1) / 14
+            _emit(A + 'g_black', F, Vector(p0), Vector((oc + oa * math.cos(t0), ob * math.sin(t0), oz + 0.001)), Vector((oc + oa * math.cos(t1), ob * math.sin(t1), oz + 0.001)), Vector((0, 0, 1)), Vector((0, 0, 1)), Vector((0, 0, 1)))
+        for (lx, lz) in ((0.000, 0.073), (0.022, 0.066), (0.044, 0.058)):                              # the laces
+            tub(A + sole, F, [(lx, -0.020, lz - 0.003), (lx + 0.004, 0.0, lz + 0.0015), (lx, 0.020, lz - 0.003)], 0.0028, 5)
     def garment(F, L, g, wide=0.21, thick=0.045, sleeve=True):
         """A shirt or a jacket on a hanger, in a frame whose origin is the hanger's neck: shoulders along x, hanging
         down -z. A flattened body with sloping shoulders that gathers in soft folds toward its hem."""
@@ -516,7 +526,7 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     lat(A + 'g_a_shade', Fh, [(0.026, -0.006), (0.053, -0.05), (0.063, -0.105), (0.063, -0.105), (0.066, -0.105)], 20)
     lat(A + 'g_a_lampw', Fh, [(0.0, -0.10), (0.022, -0.092), (0.03, -0.07), (0.022, -0.048), (0.0, -0.04)], 10)
     lp = Vector(hd) + ldir * 0.16
-    LAMPS_IN.append(P(lp.x, lp.y, lp.z) + (0.5, 'spot 0.38 -1 0.38 35 70', 'night'))
+    LAMPS_IN.append(P(lp.x, lp.y, lp.z) + (0.5, 'spot 0.38 -1 0.38 26 42', 'night'))      # (2026-12-22: 26/42, was 35/70 - its light ran level across the room and laid the dining table's and chairs' shadows metres long over the floor)
     hx_, hy_ = 5.02, dyy + 0.22                                                                         # the headphones on their stand
     lt(steel, [(0.05, 0.76), (0.05, 0.768), (0.05, 0.768), (0.008, 0.772)], (hx_, hy_, 0.0), 18); tb(steel, [(hx_, hy_, 0.77), (hx_, hy_, 0.985)], 0.006, 8)
     tb(steel, [(hx_, hy_ - 0.03, 0.985), (hx_, hy_ + 0.03, 0.985)], 0.011, 8)
@@ -541,9 +551,20 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     E = W - 0.034                                                                                      # (the slats' face)
     rb(steel, (10.27, 5.21, 0.0), (E, 6.79, 0.20), 0.004, 1)
     rb(ven, (10.12, 5.06, 0.20), (E, 6.94, 0.28), 0.008, 2)
-    for k in range(6):
-        ya = 4.35 + k * 0.55
-        rb('g_a_head', (E - 0.105, ya + 0.004, 0.30), (E, ya + 0.546, 1.40), 0.028, 3)                   # (six flat channels with 8 mm seams and squared tops: ONE board - they were six round-topped pads)
+    # (2026-12-22: ONE upholstered board as wide as the bed and its two night stands, 4.35 .. 7.65, with twelve even
+    #  channels pressed into it - it was six separate pads whose seams read as uneven)
+    HB0, HB1, HBN = 4.35, 7.65, 12
+    def hb(u, v): return Vector((E - 0.003, HB1 - (HB1 - HB0) * u, 0.30 + 1.10 * v))      # (on the slats' face; the padding stands 10 cm off it)
+    def hb_seam(u, v):
+        d = abs(u * HBN - round(u * HBN)) * (HB1 - HB0) / HBN      # metres to the nearest seam
+        return -0.012 * math.exp(-(d / 0.011) ** 2)
+    hb_us = sorted(set([0.0, 1.0] + [min(1.0, max(0.0, (k + s) / HBN)) for k in range(HBN + 1) for s in (-0.22, -0.09, -0.045, -0.02, 0.0, 0.02, 0.045, 0.09, 0.22, 0.5) if 0.0 <= (k + s) / HBN <= 1.0]
+                       + [0.004, 0.008, 0.992, 0.996]))
+    hb_vs = [0.0, 0.008, 0.02, 0.035, 0.5, 0.965, 0.98, 0.992, 1.0]
+    def hb_h(u, v):
+        e = min(u * (HB1 - HB0), (1.0 - u) * (HB1 - HB0), v * 1.10, (1.0 - v) * 1.10); k = 1.0 - min(1.0, e / 0.035)
+        return 0.10 * math.sqrt(max(0.0, 1.0 - k * k))
+    sheet(A + 'g_a_head', I, lambda u, v: hb(u, v) + Vector((-1.0, 0.0, 0.0)) * (hb_h(u, v) + hb_seam(u, v) * min(1.0, hb_h(u, v) / 0.10)), 0, 0, us=hb_us, vs=hb_vs)
     soft('g_a_linen', (10.17, 5.09, 0.28), (E - 0.10, 6.91, 0.51), rc=0.06, puff=0.01)
     def ridges(x, y):
         d1 = 0.62 * x + 0.78 * y; d2 = 0.85 * x - 0.52 * y
@@ -760,7 +781,7 @@ def apt_furniture(A, P, soft, dyy, W, x0w):
     lt('g_a_shade', [(0.012, 1.917), (0.05, 1.91), (0.108, 1.878), (0.156, 1.815), (0.173, 1.75), (0.175, 1.70), (0.175, 1.70), (0.18, 1.70)], (tx_, ty_, 0.0), 32)
     lt(steel, [(0.0, 1.918), (0.018, 1.918), (0.018, 1.918), (0.016, 1.715), (0.0, 1.715)], (tx_, ty_, 0.0), 10)
     ball(A + 'g_a_lampw', P(tx_, ty_, 1.67), 0.05, seg=12, rings=8)                                    # (half of it under the rim: seen from the room)
-    LAMPS_IN.append(P(tx_, ty_, 1.60) + (0.6, 'spot 0 -1 0 50 82', 'night'))
+    LAMPS_IN.append(P(tx_, ty_, 1.60) + (0.6, 'spot 0 -1 0 38 58', 'night'))      # (2026-12-22: 38/58, was 50/82 - as the desk lamp: from 1.6 m it threw a second long shadow of the dining set)
     collide(P(4.38, 6.28, 0.0), P(4.62, 6.52, 1.0))
     for k in range(3):                                                                                  # over the island: three slim black cylinders, brass inside
         cx_ = 1.95 + k * 0.55

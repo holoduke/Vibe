@@ -431,7 +431,7 @@ def apartment_floor():
     for y in (-9.5, -3.5, 2.5): room_door(H, 'room', LOCKED, hx1 + 0.1, y, FLZ, 90.0, 1.0, 2.1, -100.0, '#3a2a1c')
     for x in (TX - 0.5, TX + 4.0): room_door(H, 'room', LOCKED, x, cy0 - 0.1, FLZ, 0.0, 1.0, 2.1, -100.0, '#3a2a1c')
     room_door(H, 'steel', LOCKED, cx1 + 0.1, 11.1, FLZ, 90.0, 1.0, 2.1, -100.0, 'steel')
-    put_pair('room', 's', NPC, (TX - 2.0, hy1 + 0.1, FLZ), 0.0, 0.8, 2.1, 100.0, 0.9, 0.0, '#3a2a1c')              # RITLER'S: a pair that opens into the flat
+    put_pair('flush_hall', 's', NPC, (TX - 2.0, hy1 + 0.1, FLZ), 0.0, 0.8, 2.1, 100.0, 0.9, 0.0, '#3a2a1c')        # RITLER'S: a pair that opens into the flat (2026-12-22: the kit's two-faced leaf - flush dark veneer toward the flat, the neighbours' four fields toward the hall)
     for (a, b, za, zb) in ((TX - 2.88, TX - 2.8, FLZ, FLZ + 2.18), (TX - 1.2, TX - 1.12, FLZ, FLZ + 2.18), (TX - 2.88, TX - 1.12, FLZ + 2.1, FLZ + 2.18)):
         box(H + 'g_a_veneer', (a, hy1 - 0.03, za), (b, hy1 + T + 0.03, zb), col=(zb - za > 1.0))          # its frame (the jambs collide: the wall's boxes stop at them)
     # The number plates are built with their surrounds in portals().
@@ -540,7 +540,7 @@ def apartment_floor():
     fb('g_a_veneer', (2.27, 2.04, 0.94), (2.73, 2.40, 0.964))                                            # a board on the island, a bowl of fruit on it
     cyl(A + 'g_a_pot', P(2.5, 2.22, 0.964), P(2.5, 2.22, 1.04), 0.07, 28, r1=0.13)
     for (bx, by, g_) in ((2.46, 2.2, 'g_a_art3'), (2.54, 2.26, 'g_a_art1'), (2.52, 2.16, 'g_a_art3')): ball(A + g_, P(bx, by, 1.03), 0.04, seg=8, rings=5)
-    LAMPS_IN.append(P(2.5, 2.2, 2.0) + (0.8, 'spot 0 -1 0 38 70', 'night'))                              # (one pool for the three pendants)
+    LAMPS_IN.append(P(2.5, 2.2, 2.0) + (0.8, 'spot 0 -1 0 38 62', 'night'))                              # (one pool for the three pendants)
     # THE BATHROOM (2026-12-21): a real room in the south-east corner behind a door that opens - bath33.py, called below
     # once `soft` exists. A wardrobe stands on its north wall.
     # FURNISHED PROPERLY (2026-12-13, "tower2": the sofa and the chairs were stacks of boxes). Upholstery is SCULPTED -
@@ -563,7 +563,10 @@ def apartment_floor():
     rug(A, P, 8.75, 4.4, 11.3, 7.6)
     rug(A, P, 0.95, 3.45, 4.45, 6.45)
     floor_mat(A, P, 4.0, 0.05, 5.6, 1.05)                                                     # (the entry mat, flat under the leaves' sweep)
-    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.85, 'spot 0 -1 0 26 58', 'night'))                     # (the downlights over the low table)
+    # (2026-12-22, "one clean shadow at the dining table": the cones of the lamps round it end before the table - living corner
+    #  and entrance 58 -> 46, island 70 -> 62, wardrobe 58 -> 48, bed 52 -> 40. Each reached the table at a flat angle and laid
+    #  a faint shadow of the table and chairs over a metre long beside the pendant's own.)
+    LAMPS_IN.append(P(2.2, 4.8, 3.5) + (0.85, 'spot 0 -1 0 26 46', 'night'))                     # (the downlights over the low table)
     door_u = 0.5 * (dx0 + dx1) - x0
     def fx_in(x, z, d): return Vector((x, fy(x, z) - d, z))
     # (the rail is hidden: a flat black track on the ceiling, and a plaster PELMET along the whole glass, 56 cm inside it,
@@ -590,10 +593,10 @@ def apartment_floor():
     #  than the day outside in the engine's units: the exposure closed down and the picture read as an evening.)
     for (lx, ly) in ((4.8, 1.0), (4.8, 2.4), (1.3, 1.3), (2.5, 1.3)): lens(lx, ly, 'g_l_ceil')
     for (lx, ly) in ((9.8, 4.1), (10.6, 4.1), (11.4, 4.1), (1.4, 4.8), (2.2, 4.8), (3.0, 4.8), (11.0, 6.0)): lens(lx, ly, 'g_a_lensn')
-    LAMPS_IN.append(P(11.0, 6.0, 3.5) + (0.50, 'spot 0.22 -1 0 22 52', 'night'))                         # over the bed, toward the pillows
-    LAMPS_IN.append(P(4.8, 1.0, 3.5) + (0.70, 'spot 0 -1 0 26 58'))                                    # the entrance
+    LAMPS_IN.append(P(11.0, 6.0, 3.5) + (0.50, 'spot 0.22 -1 0 22 40', 'night'))                         # over the bed, toward the pillows
+    LAMPS_IN.append(P(4.8, 1.0, 3.5) + (0.70, 'spot 0 -1 0 26 46'))                                    # the entrance
     LAMPS_IN.append(P(1.3, 1.3, 3.5) + (0.75, 'spot 0 -1 0 26 58'))                                    # the kitchen aisle
-    LAMPS_IN.append(P(10.6, 4.1, 3.5) + (0.65, 'spot 0 -1 0.25 26 58', 'night'))                       # the wardrobe's front
+    LAMPS_IN.append(P(10.6, 4.1, 3.5) + (0.65, 'spot 0 -1 0.25 26 48', 'night'))                       # the wardrobe's front
     # one soft light down the west curtain (a sprite: no shadow, no cost to speak of)
     LAMPS_IN.append((x0 + 0.55, fy(x0 + 0.55, FLZ) - 0.55, FLZ + 3.45, 0.18, 'spot 0 -1 0 30 60', 'wash'))
     # A WINDOW'S SKY LIGHT ("towerlight" 2026-12-14): a soft spot (`sky`: by day, the sky's hue, half a metre round) 40 cm

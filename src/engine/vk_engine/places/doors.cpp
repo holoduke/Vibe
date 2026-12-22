@@ -79,6 +79,7 @@ const Look kDoorLooks[] = {
     { "wood",   26, { 0.62f, 0.46f, 0.30f } },
     { "iron",   -1, { 0.035f, 0.035f, 0.04f } },
     { "rubber", -1, { 0.02f, 0.02f, 0.02f } },
+    { "veneer", 52, { 0.36f, 0.26f, 0.18f } },      // (2026-12-22, the flush leaves: the dark walnut veneer of the tower flat's joinery - place.pkg g_a_veneer)
 };
 // A door's paint by name. Shoreside's follow the plot's colour set (KEEP IN STEP with residential.cpp r_scheme).
 glm::vec3 paint_of(const std::string& p, int scheme) {
