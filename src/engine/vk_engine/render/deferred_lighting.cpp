@@ -111,9 +111,17 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
     // Visibility, lighting and both indirect filters share this layout.
     {
         const auto bindings = descriptors::deferred_bindings(kTextureCount);
+        // (27, the albedo pictures: the texture streamer writes a slot's new image while frames run - tex_stream_gpu.cpp)
+        std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
+        for (size_t i = 0; i < bindings.size(); ++i)
+            if (bindings[i].binding == 27) flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo lfi{};
+        lfi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+        lfi.bindingCount = uint32_t(flags.size());
+        lfi.pBindingFlags = flags.data();
         VkDescriptorSetLayoutCreateInfo dlci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
+            .pNext = &lfi, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
             .bindingCount = uint32_t(bindings.size()), .pBindings = bindings.data(),
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &dlci, nullptr,
@@ -197,7 +205,7 @@ void VulkanEngine::init_deferred_lighting() {
         const auto sizes = descriptors::pool_sizes(bindings);
         VkDescriptorPoolCreateInfo pci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
+            .pNext = nullptr, .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
             .maxSets = 1,
             .poolSizeCount = uint32_t(sizes.size()), .pPoolSizes = sizes.data(),
         };
@@ -527,6 +535,9 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         }
         if (rebuild || sig != deferred_desc_sig_) {
             if (!rebuild) wait_gpu_frames_idle();
+            // (a streamed picture: the image of now, which the signature leaves out - tex_stream_gpu.cpp write_desc keeps it)
+            for (int t = 0; t < kTextureCount; ++t)
+                if (albedo_textures_[t].view) alb_ii[t].imageView = albedo_textures_[t].view;
             vkUpdateDescriptorSets(device_, write_count, w, 0, nullptr);
             deferred_desc_sig_ = sig;
         }

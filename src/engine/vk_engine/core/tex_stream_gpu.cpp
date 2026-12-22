@@ -146,7 +146,7 @@ void VulkanEngine::tex_stream_opt_in() {
     if (stream_off()) return;
     const uint32_t t = tail_dim();
     // (by the start of the label / path texture.cpp sees: world_textures.cpp)
-    for (const char* p : { "office/", "shop/",
+    for (const char* p : { "office/", "shop/", "place/",
                            "assets/tex/Bricks078/Bricks078_8K-JPG_NormalGL", "assets/tex/Bricks078/Bricks078_SSDM",
                            "assets/tex/PaintedBricks001/", "assets/tex/Tiles130/", "assets/tex/Tiles074/" })
         texture_stream_opt_in(p, t);
@@ -172,7 +172,10 @@ void VulkanEngine::tex_stream_register() {
             Tex T;
             T.kind = kind;
             T.slot = slot;
-            auto it = set_source(T, sl, std::move(src), stream_off() || !by_need_slot(kind, slot));
+            // (a PLACE's own pictures - the label "place/..", world_textures.cpp - follow need whatever their slot: a new place
+            //  must cost the rest of the world nothing. 2026-12-22, the club: 150 MB of its and the hotel lobby's stayed in everywhere)
+            const bool by_need = by_need_slot(kind, slot) || src.label.rfind("place/", 0) == 0;
+            auto it = set_source(T, sl, std::move(src), stream_off() || !by_need);
             S.tex.push_back(std::move(T));
             S.items.push_back(it);
         }
@@ -184,8 +187,8 @@ void VulkanEngine::tex_stream_register() {
                stream_off() ? " (VIBE_NO_TEX_STREAM: off)" : "");
 }
 
-// The deferred set's mean-colour array (binding 27, read at its last level only): a view that
-// never changes while the texture is streamed, so that set is not rewritten at every swap.
+// A view that never changes while the texture is streamed: what goes into the deferred set's signature (its
+// albedo array, binding 27, holds the image of now - `write_desc` below - and needs no rewrite of the whole set).
 VkImageView VulkanEngine::tex_stream_tail_view(int albedo_slot) const {
     for (const Tex& T : g_ts.tex)
         if (T.kind == 0 && T.slot == albedo_slot) return T.tail_view;
@@ -264,6 +267,11 @@ void VulkanEngine::tex_stream_tick() {
         w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         w.pImageInfo = &ii;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        if (T.kind == 0 && deferred_lighting_desc_set_) {      // (a mirror shows the picture as sharp as the wall does: hit_surface.glsl)
+            ii.sampler = material_sampler();
+            w.dstSet = deferred_lighting_desc_set_; w.dstBinding = 27;
+            vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+        }
     };
     // the fade's samplers: the texture sampler with its lowest level clamped, kFadeSteps a level
     if ((S.fade_for != material_sampler() || S.fade_bias != g_texture_sampler_ci.mipLodBias) && g_texture_sampler_ci.sType == VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO) {

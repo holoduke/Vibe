@@ -39,10 +39,11 @@ const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
 #include "octa_normal.glsl"
 
 // The current pixel mask excludes stale records without a full-image clear.
+bool g_rf_person;      // (the record last loaded shows somebody: hit_surface.glsl g_hit_person)
 bool rf_load(ivec2 p, out vec3 raw, out float r, out vec3 k) {
     uvec4 q = imageLoad(u_rf_aux, p);
     vec2 a = unpackHalf2x16(q.x), b = unpackHalf2x16(q.y), c = unpackHalf2x16(q.z), d = unpackHalf2x16(q.w);
-    raw = vec3(a, b.x); r = b.y; k = vec3(c, d.x);
+    raw = vec3(a, b.x); r = b.y; k = vec3(c, d.x); g_rf_person = d.y > 0.5;
     return dot(k, kY) > 1e-6;
 }
 
@@ -67,6 +68,7 @@ void main() {
         rf_hist_store(px, odd, uvec4(0));
         return;
     }
+    bool person = g_rf_person, was = false;
     vec3  P = rf_world(px);
     vec3  N = octa_decode(texelFetch(u_gbuffer1, px, 0).xy);
     float vd = (scene.lp_vp * vec4(P, 1.0)).w;
@@ -96,6 +98,7 @@ void main() {
             float w = ((i & 1) != 0 ? f.x : 1.0 - f.x) * ((i >> 1) != 0 ? f.y : 1.0 - f.y) + 1e-4;
             if (r0 < 0.06) w = 1.0;
             h += vec4(t0, t1) * w; hw += w;
+            was = was || t.w != 0u;
         }
         h = hw > 0.05 ? h / hw : vec4(0.0);
     }
@@ -118,6 +121,7 @@ void main() {
             w *= exp(-abs(r - r0) * 12.0);
             if (w < 0.02) continue;
         }
+        person = person || g_rf_person;
         m1 += raw; m2 += raw * raw; ns += 1.0;
         if (r0 < 0.06 && (dx != 0 || dy != 0)) continue;      // (a silvered mirror: no blur in space - its neighbours only bound the history)
         w /= 1.0 + dot(raw, kY);
@@ -132,12 +136,15 @@ void main() {
     // (a silvered mirror - the only record under 0.06, deferred_lighting.frag - while the eye stands still: its image holds, so
     //  the grain of the one lamp picked at each hit is averaged over many frames; a step of the eye and it is taken anew)
     if (r0 < 0.06 && !moving) nmax = 24.0;
+    // (somebody in the mirror, here, beside this pixel or in it a frame ago: they move while the glass does not - their image was
+    //  smeared over the frames)
+    if (person || was) nmax = min(nmax, 2.0);
     float n = min(h.w, moving ? min(3.0, nmax) : nmax);
     vec3  hc = clamp(h.rgb, max(m1 - 1.25 * sig, vec3(0.0)), m1 + 1.25 * sig);
     if (n > 0.0 && dot(abs(hc - h.rgb), kY) > 0.25 * dot(sig, kY) + 1e-4) n = min(n, 3.0);      // (the history went past the neighbourhood: a short one)
     vec3  outc = mix(hc, sp_mean, 1.0 / (n + 1.0));
     rf_hist_store(px, odd, uvec4(packHalf2x16(min(outc.rg, vec2(60000.0))), packHalf2x16(vec2(min(outc.b, 60000.0), n + 1.0)),
-                                 floatBitsToUint(vd), 0u));
+                                 floatBitsToUint(vd), person ? 1u : 0u));
 
     // the pixel's reflection replaced by the filtered one
     vec4 c = imageLoad(u_lit, px);

@@ -93,7 +93,7 @@ void VulkanEngine::init_body_rt() {
     const VkBufferUsageFlags as_in = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
                                      VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     void* map = nullptr;
-    body_rt_rest_buf_ = make(sizeof(Vertex) * nv, ssbo, true, body_rt_rest_alloc_, &map);
+    body_rt_rest_buf_ = make(sizeof(Vertex) * nv, ssbo | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, true, body_rt_rest_alloc_, &map);
     std::memcpy(map, body_rt_rest_.data(), sizeof(Vertex) * nv);
     body_rt_skin_buf_ = make(sizeof(Vertex) * nv, ssbo, true, body_rt_skin_alloc_, &map);
     std::memcpy(map, body_rt_skin_.data(), sizeof(Vertex) * nv);
@@ -299,9 +299,14 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     // the copy or outside it. (The soldier's for everybody had a slender or bare-armed person standing inside it.)
     const std::vector<RtBodyKind>& kinds = rt_body_kinds();
     RtBodyKind kind[kRtBodies]{};
+    PersonLook looks[kRtBodies];         // (their colours, for a mirror: shaders/hit_surface.glsl)
     for (uint32_t k = 0; k < n; ++k) {
         const Cand& c = cand[k];
         uint32_t ki = 0;
+        if (people_ && people_->ok) {
+            const int mh = mh_of_build(c.build);
+            looks[k] = c.person ? people_look(c.person, c.dress) : mh >= 0 ? people_mh_player_look(mh, int(c.outfit)) : people_soldier_look();
+        }
         if (people_ && people_->ok) {
             if (c.person && (!c.build || mh_of_build(c.build) >= 0)) {
                 const PersonLook look = people_look(c.person, c.dress);
@@ -331,6 +336,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         dep.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cmd, &dep);
     }
+    const VkDeviceAddress rest_addr = buffer_device_address(device_, body_rt_rest_buf_);
     VkAccelerationStructureGeometryKHR geom[kRtBodies]{};
     VkAccelerationStructureBuildGeometryInfoKHR bgi[kRtBodies]{};
     VkAccelerationStructureBuildRangeInfoKHR range[kRtBodies]{};
@@ -362,6 +368,12 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         //  Everybody else's copy keeps that colour.)
         body_rt_list_.push_back({ cand[k].model, cand[k].prev, body_rt_[slot][k].addr });
         if (cand[k].own || crowd) body_rt_list_.back().color = glm::vec3(0.34f, 0.29f, 0.26f);
+        if (people_ && people_->ok) {
+            RtBodyInstance& in = body_rt_list_.back();
+            in.rest = rest_addr + VkDeviceAddress(kind[k].vfirst) * sizeof(Vertex);
+            in.indices = tri.indexData.deviceAddress;
+            std::copy(std::begin(looks[k].row), std::end(looks[k].row), in.look);
+        }
     }
     g_rt.cmd_build_as(cmd, n, bgi, ranges);
     compute_mark(cmd, kComputeBodies);

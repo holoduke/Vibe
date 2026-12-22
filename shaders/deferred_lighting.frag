@@ -78,6 +78,7 @@ layout(set = 0, binding = 22) uniform sampler2D u_grass_mask;    // where the la
 layout(set = 0, binding = 1) uniform RayScene {
     uvec2 sceneDeviceAddress, crownDeviceAddress, treeVertices, treeIndices;
     uvec2 treeCounts, groveAddress;
+    uvec2 hitGeometry, hitSpare;      // (hit_surface.glsl)
 };
 #define topLevelAS accelerationStructureEXT(sceneDeviceAddress)
 layout(set = 0, binding = 2) uniform sampler2D u_gbuffer0;
@@ -163,6 +164,7 @@ layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
 struct LpMaterial { vec4 color; vec4 emissive; vec4 tex; };
 layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial lp_mats[]; };
 #define VIBE_FOREST_SURFACES
+#define VIBE_HIT_SURFACES
 #define LEAF_ATLAS u_leaf_atlas
 #include "dl_rays.glsl"      // the leaf cards' cut-out, any_hit / closest_hit, pcg3d / rand, kVogel
 #define WX_SHELTER_MAP
@@ -195,6 +197,14 @@ vec3 lp_hit_albedo(vec3 guess) {
     int ti = int(m.tex.x + 0.5);
     if (m.tex.x >= 0.0 && ti < LP_TEX_COUNT) c *= textureLod(u_lp_albedo[nonuniformEXT(ti)], vec2(0.5), 14.0).rgb;
     return clamp(c, vec3(0.0), vec3(0.95));
+}
+#include "hit_surface.glsl"
+// (a mirror's hit, `path` metres of sight away: the real picture there; anything else keeps the mean)
+bool lp_mirror_albedo(vec3 rd, float path, out vec3 rgb) {
+    rgb = vec3(0.0);
+    if ((scene.lp_flags.x & 8) == 0 || g_rq_inst < 0 || g_rq_inst == 0xFFFFFF || g_rq_inst == scene.lp_flags.z || forest_hit.w >= 0.0) return false;
+    LpMaterial m = lp_mats[g_rq_inst];
+    return hit_surface(m.color.rgb, m.tex.x >= 0.0 ? int(m.tex.x + 0.5) : -1, rd, path, rgb);
 }
 vec3 lp_hit_normal(vec3 dir) {
     return ((scene.lp_flags.x & 8) != 0 && g_rq_ng_ok) ? g_rq_ng : -dir;
@@ -2141,6 +2151,8 @@ void dl_main(ivec2 frag, float z_buf) {
                 } else
                 if (closest_hit_m(ro, rd, rr_q ? 300.0 : 120.0, 0x08u, th)) {      // (0x08: the reflection mask - far small instances are out of it, rt.cpp kRtMaskGiRefl)
                     vec3 hp = ro + rd * th;
+                    vec3 pic;      // (a mirror, polished stone or metal: the picture itself, not its mean - hit_surface.glsl)
+                    bool pic_ok = rr_r < 0.12 && lp_mirror_albedo(rd, cam_dist + th, pic);
                     vec3 hn = lp_hit_normal(rd);
                     // THE LIGHT AT A REFLECTION HIT (2026-12-10, "the mall's polished floor at night barely mirrors the
                     // lit shop windows and signs"): it had only the flat ambient and the sun - goods behind a shop
@@ -2150,28 +2162,38 @@ void dl_main(ivec2 frag, float z_buf) {
                     // the flat ambient only by that cell's sky share, ONE lamp picked from the light list with one
                     // shadow ray, and the sun's ray only when there is a sun to speak of. (The specular path: none of
                     // this goes through the lamp-shadow denoiser's diffuse split.)
-                    if (!lp_hit_glow(refl)) {
+                    bool glows = lp_hit_glow(refl);
+                    if (glows && pic_ok) refl = pic + lp_mats[g_rq_inst].emissive.rgb;
+                    if (!glows) {
                         vec3 halb = (rd.y < -0.3 && hp.y < 23.5) ? vec3(0.33, 0.45, 0.27)
                                                                  : vec3(0.55, 0.50, 0.44);
-                        halb = lp_hit_albedo(halb);
+                        halb = pic_ok ? clamp(pic, vec3(0.0), vec3(0.95)) : lp_hit_albedo(halb);
                         vec3 hl = scene.ambient.rgb * ambient_strength * 0.8;
                         vec3 h_irr; float h_sv;
                         if ((scene.rt_flags.x & 32) != 0 && ic_read_centre(hp, ic_axis(hn, 0.5), h_irr, h_sv))
                             hl = hl * h_sv + h_irr;
+                        // (somebody in a mirror: where they stand this moment the cache often knows nothing yet, and they were
+                        //  black there - at least the light that falls on the mirror itself, from the same room)
+                        bool who = pic_ok && g_hit_person;
+                        if (who) hl = max(hl, gi_indirect * 0.8);
                         if (scene.sun_color.a * max(scene.sun_color.r, scene.sun_color.g) > 0.02 &&
                             !any_hit_m(hp + hn * 0.02, L, 200.0, 0x01u))
                             hl += scene.sun_color.rgb * scene.sun_color.a * 0.6;
-                        if (vl_on()) {
+                        // (a silvered mirror: four lamps, not one - it is looked into, and who moves in it has no history)
+                        int picks = mirror_px ? 4 : 1;
+                        float pick0 = vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 41.0);
+                        for (int pk = 0; pk < picks && vl_on(); ++pk) {
                             float vwr;
-                            int vi = vl_pick(hp, hn, -rd, vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 41.0), vwr);
+                            int vi = vl_pick(hp, hn, -rd, fract(pick0 + float(pk) * 0.25), vwr);
                             if (vi >= 0) {
                                 VlLight vL = vl_light(vi);
                                 vec3 vld; float vd;
                                 vec3 vc = vl_at(vL, hp, vld, vd);
                                 float vndl = (vl_flags(vL) & VL_FLAG_GLOW) != 0 ? max(0.3 + 0.7 * dot(hn, vld), 0.0) : max(dot(hn, vld), 0.0);
                                 if (vndl > 0.0 && ((vl_flags(vL) & VL_FLAG_SHADOW) == 0 ||
-                                    !any_hit_m(hp + hn * 0.02, vld, max(vd - max(2.6 * vL.col_size.w, 0.1), 0.05), 0x01u)))
-                                    hl += vc * (vndl * min(vwr, kVlPickCap));
+                                    // (from outside a person's own copy: its hair stands 3 cm before its face)
+                                    !any_hit_m(hp + hn * 0.02 + vld * (who ? 0.14 : 0.0), vld, max(vd - max(2.6 * vL.col_size.w, 0.1) - (who ? 0.14 : 0.0), 0.05), 0x01u)))
+                                    hl += vc * (vndl * min(vwr, kVlPickCap) / float(picks));
                             }
                         }
                         refl = halb * hl;
@@ -3172,7 +3194,7 @@ void dl_main(ivec2 frag, float z_buf) {
         vec3 rr = clamp(rf_raw, vec3(0.0), vec3(60000.0));
         ft_mark(ivec2(gl_FragCoord.xy), 1u);
         imageStore(u_rf_aux, ivec2(gl_FragCoord.xy),
-                   uvec4(packHalf2x16(rr.rg), packHalf2x16(vec2(rr.b, rf_r)), packHalf2x16(rk.rg), packHalf2x16(vec2(rk.b, 0.0))));
+                   uvec4(packHalf2x16(rr.rg), packHalf2x16(vec2(rr.b, rf_r)), packHalf2x16(rk.rg), packHalf2x16(vec2(rk.b, g_hit_person ? 1.0 : 0.0))));
     }
     // THE SKIN'S HIGHLIGHT (2026-12-08 "skinlit"): the light under the skin (skin_blur.frag) spreads the DIFFUSE light,
     // not the oil's highlight on top - blurred with it, the sheen and every pore's glint were smeared, and red more than

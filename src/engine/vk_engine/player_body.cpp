@@ -2836,6 +2836,7 @@ void VulkanEngine::init_people() {
             SkinMesh tmp{};
             if (load_skin_mesh(body.c_str(), tmp, false, true, nullptr, false, true)) {
                 load_skin_mesh(head.c_str(), tmp, false, true, nullptr, false, true);
+                if (mh >= 0) load_skin_mesh(("mh_" + P.mh_name[mh] + "_hair_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true);      // (its hair as the shell drawn from far: a mirror, a shadow - nobody is bald there)
                 k.vcount = uint32_t(body_rt_rest_.size()) - k.vfirst;
                 k.icount = uint32_t(body_rt_idx_.size()) - k.ifirst;
                 for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) body_rt_idx_[i] -= k.vfirst;      // (from the kind's first vertex)
@@ -2853,6 +2854,7 @@ void VulkanEngine::init_people() {
                     if (P.mh_ok[m] && size_t(o) <= more.size() && more[size_t(o) - 1].weight > 0.0f &&
                         load_skin_mesh(("mh_" + P.mh_name[m] + "_body_" + more[size_t(o) - 1].name + "_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true)) {
                         load_skin_mesh(("mh_" + P.mh_name[m] + "_head_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true);
+                        if (!more[size_t(o) - 1].hat) load_skin_mesh(("mh_" + P.mh_name[m] + "_hair_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true);
                         k.vcount = uint32_t(body_rt_rest_.size()) - k.vfirst;
                         k.icount = uint32_t(body_rt_idx_.size()) - k.ifirst;
                         for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) body_rt_idx_[i] -= k.vfirst;

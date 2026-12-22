@@ -1,5 +1,6 @@
 #pragma once
 #include "partition_compute.h"
+#include "engine/hit_geometry.h"
 #include "engine/mesh.h"
 #include "engine/vk_engine/state/ptlas.h"
 #include "engine/vk_engine/state/forest_omm.h"
@@ -24,13 +25,13 @@ struct Scene {
         struct RayScene {
             VkDeviceAddress scene, crowns, vertices, indices;
             uint32_t vertex_count, index_count;
-            VkDeviceAddress groves;
+            VkDeviceAddress groves, hits, spare;
         };
-        static_assert(sizeof(RayScene)==48);
+        static_assert(sizeof(RayScene)==64);
         const RayScene rays{value, forest_omm::surface_address,
                             mesh ? buffer_device_address(device,plants.vertex_buffer) : 0,
                             mesh ? buffer_device_address(device,plants.index_buffer) : 0,
-                            plants.vertex_count, mesh_index_capacity(plants), forest_omm::grove_address};
+                            plants.vertex_count, mesh_index_capacity(plants), forest_omm::grove_address, hitgeo::g_address, 0};
         if (!value || !uniform.create(device, alloc, sizeof(rays), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                       "ray scene address", true, 1))
             throw std::runtime_error("Cannot bind ray scene address");

@@ -5464,6 +5464,10 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
 - **The model**: `tools/party/make_party.py` (Blender; `party_kit.py`, `_props`, `_shell`, `_rooms`, `_bowling`, `_club`, `_show`, `_top`), pictures by `make_party_tex.py`.
   Afterwards `vibe_placepack assets/places/afterglow --far 700`, `vibe_navbake assets/places/afterglow`, and `vibe_roadbake` when `.places` or `.roads`
   changed. The sets stream by distance and by box (`building`, `cellar`): the club's room is only drawn from within it.
+- **What it costs elsewhere** (2026-12-22): nothing but its far version (31 parts, 11 000 triangles within 700 m and beyond as one more far place). `party_tick` returns at once
+  beyond 190 m (people, lanes, lamps, fog, sound: all under `P.there`), the rooms are given back by the package stream, and its pictures drop to their
+  small levels: a texture put under a label `place/..` follows need by itself (`tex_stream_gpu.cpp`). A new place keeps to the same three rules. To check:
+  `VIBE_LOG_PLACES=1 VIBE_LOG_TEX_STREAM=1 VIBE_TEST_TRAVEL=1200:15`, and `+party` in the log's `[cpuprof]` lines.
 - **The layout check**: `blender -b --python tools/party/check_layout.py [-- plan.ppm]` (6 s, builds no mesh) names what stands in something else, what stands in a
   way through (`WAYS_THROUGH` in `party_rooms.py`), and people nobody can walk to; it can write a plan of each floor. Run it before `make_party.py` after any
   move. A thing's front looks to its frame's -y: a bench at `s` (-1, 1) beside a table is turned by `-s * pi / 2`, not `+s`.
