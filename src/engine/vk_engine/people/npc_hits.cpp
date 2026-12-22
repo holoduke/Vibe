@@ -283,6 +283,8 @@ void VulkanEngine::npc_event(const net::Event& e) {
             if (e.to < npc_views_.size()) { const npc::View& v = npc_views_[e.to]; wanted_crime(e.from, (npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) ? 3 : 2, hit); }
             npc_hit(int(e.to), hit, dir, true, bodyhit::Site::decode(e.v));
         }
+    } else if (e.kind == net::Event::NpcHold) {
+        if (net_->role() == net::Role::Host) npc_->hold(int(e.to), e.v > 0.5f, glm::vec3(e.a[0], e.a[1], e.a[2]), 6.0f);
     } else if (e.kind == net::Event::NpcCarTake) {
         // (the host's to answer; refused without a word when the car drove off meanwhile)
         if (net_->role() == net::Role::Host && e.to < uint32_t(net::kMaxTakeView)) npc_remote_take(e);

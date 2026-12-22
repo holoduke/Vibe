@@ -48,6 +48,20 @@ The [summer snow line](../../shaders/snow_line.glsl) still sets the start and de
 
 All but the light runs in the baked ground, once per texel. The water and the light builds of the shader keep the old rule (the water build is at the compiler's limit).
 
+## The border range (2026-12-23)
+
+A wall of mountains runs 130 km parallel to the coast behind Mount Bruna: x from -5600 westward for 16.4 km, z from -65536 to +65536, nearly as tall as the volcano. [make_range.ps1](../../tools/range/make_range.ps1) compiles and runs `Range.cs`, which lays the ridges out and erodes them, and writes `assets/world/range.vgeo`. The game adds those heights to the land: `src/engine/range.cpp` on the CPU, `shaders/range.glsl` (binding 83) in `rm_world_h`. The two must give the same height: `tests/test_range.cpp`.
+
+`rangeClimateY` lowers the height that decides woods, turf and snow, so the tree line and the snow line sit at a natural share of these much higher slopes. Change the shape in `Range.cs`, run the script, then the `[range]` tests.
+
+## Lava streams on the cone (2026-12-23)
+
+[lava_streams.py](../../tools/volcano/lava_streams.py) follows the slope from places below the rim and writes the streams' courses to `shaders/lava_streams.glsl`. Each comes out of the rock and goes back into it before the foot of the cone. `lava_stream_flow.glsl` draws crust plates that ride on the melt, `volcanic_ground.glsl` the burnt ground beside it. The same courses feed the lamps (`render/lights.cpp`), the glow and fumes (`fx.cpp`) and the heat haze (`render/lens_fx.cpp`). Stones and tufts keep off them.
+
+## Broken rock (2026-12-23)
+
+`shaders/rock_fracture.glsl` fills the size between a rock's sculpt and its scan, from a hand to a few metres: blocks along the region's bedding, each face tilted a little, dark joints, pale edges, streaks of water and rust. It depends on the world position only, so a formation and the cliff behind it break along the same lines. Used by the rock meshes (`cube_main_surfaces.glsl`) and by steep ground (`terrain_rm_main_ground.glsl`). It fades out where a pixel covers more than 45 cm.
+
 ## Mount Bruna ground detail
 
 The 3 m survey defines the mountain, crater, old flows and road cuts. The [survey loader](../../src/engine/volcano.cpp) adds the last three octaves of the island's [terrain noise](../../src/engine/terrain_noise.h) at 25 cm spacing. Each octave rotates the sampling plane and adds its gradient to the erosion term. The relief fades out across the edge of the survey, below the foothills, on the highest rim and at the vent. The pass, fuel stop and parking apron keep their surveyed heights, with relief increasing gradually between 7 and 15 m of survey road distance.

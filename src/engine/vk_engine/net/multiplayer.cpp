@@ -377,7 +377,7 @@ void VulkanEngine::mp_update(float dt) {
             car_crashfx_event(e);                          // a car's wheel off, pane, fire as its owner tells it (car_crashfx.cpp)
         } else if (e.kind == net::Event::Rocket) {
             rocket_net_event(e);                           // another player's launch (rocket.cpp)
-        } else if (e.kind == net::Event::NpcHit || e.kind == net::Event::NpcCarTake || e.kind == net::Event::NpcCarTaken || e.kind == net::Event::NpcCarPush) {
+        } else if (e.kind == net::Event::NpcHit || e.kind == net::Event::NpcHold || e.kind == net::Event::NpcCarTake || e.kind == net::Event::NpcCarTaken || e.kind == net::Event::NpcCarPush) {
             npc_event(e);
         } else if (e.kind == net::Event::Leave) {
             mp_feed("a player left");

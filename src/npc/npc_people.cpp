@@ -1821,6 +1821,7 @@ void World::Impl::step_person(Agent& a, float dt) {
         a.talk_hold=false;
         a.aside=a.aside_go=0.f;
     }
+    if (a.talk_hold && a.talk_left > 0.0f && (a.talk_left -= dt) <= 0.0f) a.talk_hold = false;      // (whoever talked to him is gone without a word)
     if (a.talk_hold) {                     // (TALKING to a player - World::hold: where it is, turned to him at a person's pace; what it was doing waits)
         if (a.role==Athlete) a.style=0;
         a.pose = Pose::Stand; a.speed = 0.0f; a.walk_v = 0.0f;

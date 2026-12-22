@@ -103,6 +103,9 @@ struct Event {
     // A STRUCK CAR'S TILT (protocol 61, crashes round 6; engine/car_tilt_net.h pack / unpack): to = the NPC car's view, a = pitch, roll
     // (rad), lying (1 / 0), b = their rates (rad/s) - from the machine whose cage struck it, ten times a second until it settles
     static constexpr Kind CarTilt = Kind(23);
+    // A CLIENT TALKS TO SOMEBODY (protocol 73, people/talk.cpp): to = the person's view, a = the player's eye, v = 1 held (told again every
+    // 2 s: the host lets go after 6 without a word), 0 let go
+    static constexpr Kind NpcHold = Kind(24);
 };
 #pragma pack(pop)
 static_assert(sizeof(PackedState) == 50, "wire size of a player state");
@@ -114,7 +117,7 @@ static_assert(sizeof(PackedState) == 50, "wire size of a player state");
 constexpr float kMaxHitDamage = 100.0f;         // (a player's health is 0..100; one shot does kHitDamage)
 constexpr int   kMaxEventsPerSecond = 120;      // (per client, at the host: the laser's top rate is 30 shots a second, each a Fire and maybe a Hit)
 inline bool event_is_sane(const Event& e) {
-    if (e.kind < 1 || e.kind > 23) return false;
+    if (e.kind < 1 || e.kind > 24) return false;
     for (int k = 0; k < 3; ++k)
         if (!std::isfinite(e.a[k]) || !std::isfinite(e.b[k]) || std::abs(e.a[k]) > ((e.kind == Event::Fire || e.kind == Event::Hit) ? 1e8f : 2e6f) || std::abs(e.b[k]) > 2e6f) return false;
     if (!std::isfinite(e.v)) return false;

@@ -103,8 +103,11 @@ struct VulkanEngine::PeopleState {
         std::vector<uint8_t> prefix;
         std::future<startup::SkinData> ready;
         int demand = 0;
+        double used = 0.0;      // when it was last drawn (glfwGetTime): a minute unused and its video memory goes back (stream_people)
+        bool own = false;       // the player's own body: kept
     };
     std::vector<Detail> detail;
+    double swept = 0.0;
     std::unordered_map<std::string,startup::SkinData> rt_sources;
     std::unique_ptr<startup::Queue> workers;
     bool streaming = false;

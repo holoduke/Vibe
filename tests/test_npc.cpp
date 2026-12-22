@@ -5040,3 +5040,17 @@ TEST_CASE("island traffic reserves eight dispersed patrols before other sites fi
         CHECK(gap < 2250.0f);
     }
 }
+
+TEST_CASE("a hold asked over the network ends by itself", "[npc][talkhold]") {
+    npc::World w;
+    const int id = begin_straight_walk(w);
+    const glm::vec3 eye = w.state()[size_t(id)].pos + glm::vec3(1.0f, 1.6f, 0.0f);
+    REQUIRE(w.hold(id, true, eye, 6.0f));
+    run(w, 4.0f);
+    const glm::vec3 at = w.state()[size_t(id)].pos;
+    REQUIRE(w.hold(id, true, eye, 6.0f));                 // (told again: the six seconds begin anew)
+    run(w, 4.0f);
+    CHECK(glm::distance(w.state()[size_t(id)].pos, at) < 0.02f);
+    run(w, 12.0f);
+    CHECK(glm::distance(w.state()[size_t(id)].pos, at) > 0.5f);      // (nobody spoke any more: he walks on)
+}

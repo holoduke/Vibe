@@ -378,15 +378,20 @@ void World::Impl::step_car(Agent& c, float dt) {
             v = std::min(v, pass.speed);
         } else c.walker_pass.reset();
         // Keep stopping for everyone except a player already clear of our flank.
+        // (his lane ahead, every 3 m, found once and only when somebody is near)
+        glm::vec2 ahead[31]; int n_ahead = -1;
         for (int i = 0; i < int(all_w.size()); ++i) {
             if (i == pass.clear) continue;
             const glm::vec3& wk = all_w[i];
             if (std::abs(wk.x - c.pos.x) > 95.0f || std::abs(wk.z - c.pos.z) > 95.0f || std::abs(wk.y - c.pos.y) > 4.0f) continue;
-            for (float a = 0.0f; a <= 90.0f; a += 3.0f) {
-                glm::vec3 q; glm::vec2 qf;
-                if (!lane_at(c, c.s + a * float(c.dir), q, qf, c.lat_cmd)) break;
-                if (glm::distance(glm::vec2(q.x, q.z), glm::vec2(wk.x, wk.z)) < 2.3f) { v = std::min(v, walker_speed(a)); break; }
-            }
+            if (n_ahead < 0)
+                for (n_ahead = 0; n_ahead < 31; ++n_ahead) {
+                    glm::vec3 q; glm::vec2 qf;
+                    if (!lane_at(c, c.s + 3.0f * float(n_ahead) * float(c.dir), q, qf, c.lat_cmd)) break;
+                    ahead[n_ahead] = glm::vec2(q.x, q.z);
+                }
+            for (int k = 0; k < n_ahead; ++k)
+                if (glm::distance(ahead[k], glm::vec2(wk.x, wk.z)) < 2.3f) { v = std::min(v, walker_speed(3.0f * float(k))); break; }
         }
         // (a bend ahead: down to the speed it can be taken at, in good time - the faster the
         //  driver, the further he has to look)

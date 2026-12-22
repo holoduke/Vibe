@@ -415,7 +415,7 @@ public:
     // TALKING (the authority's; 2026-12-07, vk_engine/people/talk.cpp): that person stops where it is, stands and
     // turns to `face` (a player's head) and does nothing else until let go (on = false) - then its day goes on from
     // where it stopped. False: not a person of this world.
-    bool hold(int id, bool on, glm::vec3 face = glm::vec3(0.0f));
+    bool hold(int id, bool on, glm::vec3 face = glm::vec3(0.0f), float lasts = 0.0f);      // lasts > 0: let go by itself after so many seconds unless asked again (a client's talk: Event::NpcHold)
     // ROOM FOR A TALK AT THE BAR (the authority's; 2026-12-10, the owner: a seated guest sat right beside the player
     // and overlapped his arm in the reverse shot): the stools within `r` of `at` are KEPT - whoever sits on one gets
     // up now and finds another seat, whoever is on his way to one thinks again, nobody takes one - until another
