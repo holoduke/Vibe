@@ -158,7 +158,7 @@ layout(set = 0, binding = 25, std430) readonly buffer VoxShapeDir {
 const uint kVoxEmpty = 0xFFFFFFFFu;
 
 // Bound texture arrays (must match kTextureCount on the C++ side).
-const int kTextureCount = 72;     // +1 for kTexProcGrass (slot 12); 55, 56: the MetaHuman identities (vk_engine.h kTexMetaHuman); 57, 58, 59: the shopping centre (kTexMall: granite, atlas, brand atlas)
+const int kTextureCount = 73;     // +1 for kTexProcGrass (slot 12); 55, 56: the MetaHuman identities (vk_engine.h kTexMetaHuman); 57, 58, 59: the shopping centre (kTexMall: granite, atlas, brand atlas)
 // Procedurally-baked terrain material slots (see bake_terrain_materials
 // in world.cpp). Must match kTexRock/.. in vk_engine.h.
 const int kMatRock  = 7;
@@ -309,6 +309,7 @@ layout(push_constant) uniform PC {
 #include "gse_kit.glsl"         // the launch site's instruments and fittings: their atlas (binding 68), painted steel, fasteners (texture index -26 .. -29)
 #include "thatch_finish.glsl"   // a straw roof: stalks, cut ends, the eave's hanging stalks (texture index -30 .. -32)
 #include "skin_finish.glsl"     // the story lizard's skin, its eye, its field stone (texture index -34 .. -36)
+#include "forecourt_finish.glsl"   // the service station's painted steel, moulded plastic, cloth, concrete (texture index -73 .. -76)
 #include "bridge_finish.glsl"   // the interchange's cast concrete and galvanised steel (texture index -71, -72)
 #include "nuke_finish.glsl"     // the power station's world-space weathering on its concrete / cladding (texture slots 63, 64)
 // (set by the surface branches for the paste below: the material's own height 0..1 where it
@@ -1492,6 +1493,7 @@ void main() {
         // distance; a far card 0.9)
         bool cd_leaf = is_foliage_px && !g_veg_solid;
         // THE TIDAL ZONE (shore_tidal.glsl, 2026-12-01): rock, piers, walls at the open sea - wrack, green
+        if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vWorldPos, N, albedo);      // (forecourt_finish.glsl)
         if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)
         // weed, barnacles, lichen by height over the sea's mean level, rock pools in the splash zone. Not
         // people, not cars (tex_params.w <= -2). BEFORE the water's own rules below, so what lies under

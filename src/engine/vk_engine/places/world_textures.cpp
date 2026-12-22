@@ -1010,7 +1010,7 @@ void VulkanEngine::early_texture_prep() {
                            "assets/rocket/hull.png", "assets/rocket/concrete.png", "assets/shop/goods.png",
                            // (2026-12-12, agent "perf4": the shopping centre's three pictures too - 0.55 s of serial decoding in the textures step)
                            "assets/places/roadside.jpg", "assets/places/mall/tex/granite.png", "assets/places/mall/tex/atlas.png", "assets/places/mall/tex/brand.png",
-                           "assets/places/tower/tex/marble.jpg", "assets/places/tower/tex/verde.jpg", "assets/places/tower/tex/walnut.jpg", "assets/places/tower/tex/onyx.jpg", "assets/places/tower/tex/lounge.jpg" })
+                           "assets/places/tower/tex/marble.jpg", "assets/places/tower/tex/verde.jpg", "assets/places/tower/tex/walnut.jpg", "assets/places/tower/tex/onyx.jpg", "assets/places/tower/tex/lounge.jpg", "assets/places/service_station/tex/forecourt.png" })
         early_img_start(p, 4);
     for (const char* p : { "assets/rocket/hull_h.png", "assets/rocket/concrete_h.png", "assets/shop/goods_h.png", "assets/character/soldier_atlas_alpha.png",
                            "assets/places/mall/tex/granite_h.png", "assets/places/mall/tex/atlas_h.png" })
@@ -1293,6 +1293,21 @@ void VulkanEngine::load_foliage_textures() {
         ++loaded;
         stbi_image_free(px);
         if (hx) stbi_image_free(hx);
+    }
+    // THE SERVICE STATION'S PRINTED SHEET (2026-12-22; tools/gasstation/make_forecourt_tex.ps1): flat film, no relief.
+    {
+        const std::string p = resolve("../places/service_station/tex/forecourt.png");
+        int w = 0, h = 0, c = 0;
+        unsigned char* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4);
+        if (!px) log::warnf("[station] missing texture forecourt.png");
+        else {
+            put(albedo_textures_[kTexForecourt], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, "station/forecourt");
+            std::vector<unsigned char> flat(size_t(4) * 4 * 4, 128);
+            for (size_t i = 2; i < flat.size(); i += 4) flat[i] = 255;
+            put_nh(kTexForecourt, flat.data(), 4, 4, "station/forecourt_flat");
+            ++loaded;
+            stbi_image_free(px);
+        }
     }
     // THE HOTEL LOBBY (2026-12-22; tools/tower/make_lobby_tex.py): kTexTower + 0 ivory marble, + 1 green marble, + 2 walnut,
     // + 3 onyx, + 4 the rug over the painting. The polished stones are flat; the wood's pores, the rug's pile and the
@@ -2110,6 +2125,7 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_ROCK,  kTexTower + 2, "tower/placeholder" },
         { TM_ROCK,  kTexTower + 3, "tower/placeholder" },
         { TM_ROCK,  kTexTower + 4, "tower/placeholder" },
+        { TM_ROCK,  kTexForecourt, "station/placeholder" },
     };
     // CPU generation of all materials in parallel (pure functions of
     // kind + size); uploads stay on this thread (queue owner).

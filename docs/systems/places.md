@@ -790,6 +790,14 @@ The Bruna Fuel test in `tests/test_volcano.cpp` checks the lane clearances, cano
 
 ## The service station on the coast highway (2026-11-24)
 
+**The forecourt's things, made again (22 December 2026).** The owner asked for richer models and textures. `tools/gasstation/forecourt_kit.py` now makes the pumps, islands, canopy trim, bins, bollards, light masts, price sign, air and vacuum posts, chargers, ice freezer, gas cage, newspaper boxes, benches, picnic tables, parasols, vending machines, waste store and the worn ground.
+
+- Both station scripts run this file. Each function makes one object: its body goes into `gasstation.mesh`, its small parts into `detail.mesh`. Change an object there, then run both scripts.
+- The colliders are the old ones, so the baked navmesh still fits. If `gasstation.col` changes, rebake it.
+- Everything printed comes from one sheet, `assets/places/service_station/tex/forecourt.png` (texture slot 72, materials `f_print` and `f_printlit`). `tools/gasstation/make_forecourt_tex.ps1` draws it; `forecourt_cells.txt` lists its cells. All names on it are invented.
+- Paint, plastic, cloth and concrete (`f_*` materials, texture index -73 to -76) are in `shaders/forecourt_finish.glsl`.
+- After a change, remake the far model: `build/vibe_placepack.exe assets/places/service_station`.
+
 Asked for at the place the player was looking at: a fuel station and a restaurant, modelled in Blender, in high detail, with its own textures. It stands on the meadow west of the highway, 300 m north of the launch pad: the middle of its plot at (1620, 41.8, 545), the road along its east side.
 
 ```

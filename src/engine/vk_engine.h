@@ -847,7 +847,8 @@ private:
     static constexpr int kTexPort = 60; // freight, quayside signs, shop interiors
     static constexpr int kTexNuclear         = 63;    // the power station (2026-12-19, agent nuclear; assets/places/power_station/tex, tools/power/make_station_tex.py): 63 weathered cast concrete (4 m), 64 profiled steel cladding (2 m), 65 open-mesh grating (1 m), 66 the control room's screens' atlas; world-space weathering on 63/64: shaders/nuke_finish.glsl
     static constexpr int kTexTower           = 67;    // the hotel lobby (2026-12-22; assets/places/tower/tex, tools/tower/make_lobby_tex.py): 67 ivory marble, 68 dark green marble, 69 walnut veneer, 70 onyx (lit from behind), 71 the lounge's rug over its painting
-    static constexpr int kTerrainMatCount    = 65;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
+    static constexpr int kTexForecourt       = 72;    // the service station's printed sheet: pump faces, labels, signs, machine fronts (2026-12-22; tools/gasstation/make_forecourt_tex.ps1)
+    static constexpr int kTerrainMatCount    = 66;    // +ProcGrass, Roof, Road, Leaf atlas, Bark
     static constexpr int kTextureCount       = kFileTextureCount +
                                                kTerrainMatCount;   // 20
     // Albedo/normal-array indices of the baked terrain materials.

@@ -576,6 +576,7 @@ vec2 surface_rough_metal(int tex_idx, bool foliage, bool mesh_draw) {
         case 68: return vec2(0.07, 0.0);   // polished green marble
         case 69: return vec2(0.36, 0.0);   // walnut veneer, satin lacquer
         case 70: return vec2(0.12, 0.0);   // onyx
+        case 72: return vec2(0.34, 0.0);   // the service station's printed sheet: laminated film
         case 71: return vec2(0.92, 0.0);   // the rug, the painting
         default: return vec2(0.78, 0.0);   // rock / stone clutter etc.
     }
