@@ -149,7 +149,7 @@ void main() {
     if (li < 8u) s_bits[li] = 0u;
     barrier();
     uint k = gl_WorkGroupID.x;
-    uint tile = gd_ctl.tiles[k];
+    uint tile = gd_tile(k);
     uint ntx = uint(pc.screen.z);
     ivec2 pix = ivec2((tile % ntx) * kGdTile + gl_LocalInvocationID.x, (tile / ntx) * kGdTile + gl_LocalInvocationID.y);
     bool changed = false;
@@ -197,10 +197,13 @@ void main() {
                     uint slot = gd_ctl.vis[w * 32u + b];
                     GpuDecal d = gd_store.decals[slot];
                     vec3 r = wp - d.c.xyz;
-                    vec3 l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
-                    if (any(greaterThan(abs(l), vec3(1.0)))) continue;
                     uint flags = (d.p.x >> 8) & 0xFFu;
                     int look = int(d.p.x & 0xFFu);
+                    vec3 l, wallNormal;
+                    bool wall = look == bmFirst + bmStone && slot >= pc.ring.x;
+                    if (wall) l = bm_local(r,d.ax.xyz,d.ay.xyz,d.az.xyz,wallNormal);
+                    else l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
+                    if (any(greaterThan(abs(l), vec3(1.0)))) continue;
                     if (look >= bmFirst) {
                         // A parked car must not pick up a mark projected onto the road behind it.
                         if (look == bmFirst + bmPaint) {
@@ -227,7 +230,7 @@ void main() {
                     vec4 tint = unpackUnorm4x8(d.p.z);
                     GdLook o;
                     if (look >= bmFirst) {
-                        vec3 axis = normalize(d.ay.xyz);
+                        vec3 axis = wall ? wallNormal : normalize(d.ay.xyz);
                         float facing = pre || (flags & kGdcOmni) != 0u ? 1. : smoothstep(.15,.5,dot(receiver,axis));
                         float coverage = sr.x * fade * facing * (1.-smoothstep(.62,1.,abs(l.y)));
                         vec3 eye = pc.eye.xyz - wp;

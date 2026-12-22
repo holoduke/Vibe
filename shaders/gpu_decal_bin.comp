@@ -20,11 +20,11 @@ void main() {
         atomicOr(gd_mask.w[ntiles + tile * 32u + word], bit);
         if (atomicOr(gd_mask.w[tile], 1u) == 0u) {
             uint k = atomicAdd(gd_ctl.tile_count, 1u);
-            if (k < kGdMaxTiles) {
-                gd_ctl.tiles[k] = tile;
-                atomicAdd(gd_ctl.apply_args.x, 1u);
-                atomicAdd(gd_ctl.draw_args.y, 1u);
-            }
+            // The first-bit test lists each screen tile exactly once.
+            gd_ctl.tiles[k] = tile;
+            uint batch = k / kGdMaxTiles;
+            atomicAdd(gd_ctl.batch[batch].apply_args.x, 1u);
+            atomicAdd(gd_ctl.batch[batch].draw_args.y, 1u);
         }
     }
 }

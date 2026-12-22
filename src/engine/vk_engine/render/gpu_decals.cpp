@@ -447,8 +447,8 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     mb.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     mb.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier2(cmd, &dep);
-    const uint32_t head[16] = { 0, 0, 0, 0,  0, 1, 1, 0,  0, 1, 1, 0,  6, 0, 0, 0 };
-    vkCmdUpdateBuffer(cmd, S.ctl, 0, sizeof(head), head);
+    const GpuDecalState::Control head{};
+    vkCmdUpdateBuffer(cmd, S.ctl, 0, sizeof(head), &head);
     vkCmdFillBuffer(cmd, S.mask, 0, VkDeviceSize(tx) * ty * 33 * 4, 0u);
     mb.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -490,7 +490,8 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
         vkCmdPipelineBarrier2(cmd, &dep);
     };
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 1, &F.set, 0, nullptr);
-    vkCmdPushConstants(cmd, S.layout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+    constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    vkCmdPushConstants(cmd, S.layout, stages, 0, sizeof(pc), &pc);
     // cull
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.cull);
     vkCmdDispatch(cmd, (S.used + 63) / 64, 1, 1);
@@ -501,16 +502,6 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     vkCmdDispatchIndirect(cmd, S.ctl, 16);
     compute_to_compute(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
-    // apply (a group per listed tile)
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.apply);
-    vkCmdDispatchIndirect(cmd, S.ctl, 32);
-    compute_to_compute(VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                       VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
-    if (S.log) {
-        VkBufferCopy cp{ 0, 0, 64 };
-        vkCmdCopyBuffer(cmd, S.ctl, F.rb, 1, &cp);
-        F.rb_written = true;
-    }
 
     // ---- write: the changed pixels into the scene colour and the G-buffer ----
     const vkinit::ImageTransition to_att[] = {
@@ -519,7 +510,6 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
         { gbuffer1_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
         { depth_image_,       VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL },
     };
-    vkinit::transition_images_batch(cmd, to_att, relief ? 4 : 3);
     VkRenderingAttachmentInfo at[3] = {
         vkinit::color_attachment_info(world_color_view(), nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
         vkinit::color_attachment_info(gbuffer0_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
@@ -535,21 +525,50 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
         depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         ri.pDepthAttachment = &depth;
     }
-    vkCmdBeginRendering(cmd, &ri);
     VkViewport vpt{ 0.0f, 0.0f, float(W), float(H), 0.0f, 1.0f };
     vkCmdSetViewport(cmd, 0, 1, &vpt);
     vkCmdSetScissor(cmd, 0, 1, &sc);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, relief ? S.write_depth : S.write);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.layout, 0, 1, &F.set, 0, nullptr);
-    vkCmdDrawIndirect(cmd, S.ctl, 48, 1, sizeof(VkDrawIndirectCommand));
-    vkCmdEndRendering(cmd);
     const vkinit::ImageTransition to_read[] = {
         { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { gbuffer0_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { gbuffer1_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { depth_image_,       VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
     };
-    vkinit::transition_images_batch(cmd, to_read, relief ? 4 : 3);
+    // At point-blank range the projection can cover the entire screen. Reuse
+    // the same result slots for disjoint groups of tiles. The GPU supplies
+    // zero counts for unused groups, without waiting on a counter readback.
+    constexpr uint32_t capacity = GpuDecalState::kMaxTiles;
+    const uint32_t batches = relief ? (tx * ty + capacity - 1) / capacity : 1u;
+    for (uint32_t i = 0; i < batches; ++i) {
+        if (i) {
+            // Finish reading the last batch before overwriting its output.
+            mb.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            vkCmdPipelineBarrier2(cmd, &dep);
+            const uint32_t flags = pc.ring.w | (i << 8);
+            vkCmdPushConstants(cmd, S.layout, stages, offsetof(GdPC, ring) + 12, sizeof(flags), &flags);
+        }
+        const VkDeviceSize offset = offsetof(GpuDecalState::Control, batch) + i * sizeof(GpuDecalState::Batch);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.apply);
+        vkCmdDispatchIndirect(cmd, S.ctl, offset);
+        compute_to_compute(VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                           VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                           VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
+        vkinit::transition_images_batch(cmd, to_att, relief ? 4 : 3);
+        vkCmdBeginRendering(cmd, &ri);
+        vkCmdDrawIndirect(cmd, S.ctl, offset + offsetof(GpuDecalState::Batch, draw), 1, sizeof(VkDrawIndirectCommand));
+        vkCmdEndRendering(cmd);
+        vkinit::transition_images_batch(cmd, to_read, relief ? 4 : 3);
+    }
+    if (S.log) {
+        VkBufferCopy cp{ 0, 0, 64 };
+        vkCmdCopyBuffer(cmd, S.ctl, F.rb, 1, &cp);
+        F.rb_written = true;
+    }
 }
 
 }  // namespace vibe

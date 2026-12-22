@@ -24,7 +24,19 @@ struct VulkanEngine::GpuDecalState {
     static constexpr uint32_t kTile     = 16;        // = kGdTile
     static constexpr uint32_t kMaxTiles = 8192;      // = kGdMaxTiles
     static constexpr uint32_t kMaxScreenTiles = 256 * 160;   // the mask buffer's room (4096 x 2560 pixels)
-    static constexpr VkDeviceSize kCtlSize = 64 + 4 * kMaxVis + 8 * kMaxVis + 4 * kMaxTiles;
+    static constexpr uint32_t kBatches = (kMaxScreenTiles + kMaxTiles - 1) / kMaxTiles;
+    // GdCtl in gpu_decal.glsl. Dispatch and draw reuse the same result buffer.
+    struct Batch {
+        uint32_t apply[4] = {0, 1, 1, 0};
+        uint32_t draw[4] = {6, 0, 0, 0};
+    };
+    struct Control {
+        uint32_t counts[4]{};
+        uint32_t bin[4] = {0, 1, 1, 0};
+        Batch batch[kBatches];
+    };
+    static_assert(sizeof(Control) == 32 + 32 * kBatches);
+    static constexpr VkDeviceSize kCtlSize = sizeof(Control) + 4 * kMaxVis + 8 * kMaxVis + 4 * kMaxScreenTiles;
 
     // The CPU's copy of the store; each slot's last change (frame number), so each frame-in-flight
     // copy on the GPU takes only what changed since it was last written.

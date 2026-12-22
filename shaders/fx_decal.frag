@@ -45,7 +45,8 @@ void main() {
     vec3  d = P - C;
     float h = dot(d, N);
     if (abs(h) > pc.grass_params.y) discard;
-    vec2  q = vec2(dot(d, X)/pc.grass_params.z, dot(d, Z)/R);
+    float along = dot(d,X) - h * pc.grass_params.w / pc.grass_params.y;
+    vec2  q = vec2(along/pc.grass_params.z, dot(d,Z)/R);
     float r = length(q);
     if (r >= 1.0) discard;
 

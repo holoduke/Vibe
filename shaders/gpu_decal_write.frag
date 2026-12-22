@@ -13,7 +13,7 @@ layout(location = 2) out vec4 o_g1;
 float from_srgb(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 
 void main() {
-    uint tile = gd_ctl.tiles[v_k];
+    uint tile = gd_tile(v_k);
     uint ntx = uint(pc.screen.z);
     ivec2 loc = ivec2(gl_FragCoord.xy) - ivec2(int(tile % ntx), int(tile / ntx)) * int(kGdTile);
     uint li = uint(loc.y) * kGdTile + uint(loc.x);

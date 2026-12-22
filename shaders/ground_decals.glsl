@@ -22,6 +22,7 @@
 #define GFX_BINDING 30
 #include "ground_fx.glsl"
 #include "decal_looks.glsl"
+#include "bullet_mark.glsl"
 
 // Applies every decal that reaches this pixel. wp: world position; N, albedo, rough: the
 // G-buffer's, changed in place; h: the surface's height 0..1. Returns how much was covered.
@@ -39,13 +40,26 @@ float gfx_decals_apply(vec3 wp, ivec2 pix, inout vec3 albedo, inout vec3 N, inou
             bits &= bits - 1u;
             GfxDecal d = gfx.decals[w * 32 + b];
             vec3 r = wp - d.c.xyz;
-            vec3 l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
-            if (any(greaterThan(abs(l), vec3(1.0)))) continue;
             int kind = int(d.c.w + 0.5);
             bool omni = (kind & 16) != 0;
             kind &= ~16;
-            GdLook o = gd_look(kind, omni, l, r, normalize(d.ax.xyz), normalize(d.ay.xyz), normalize(d.az.xyz),
-                               d.ax.w, d.ay.w, d.az.w, albedo, N, rough, h);
+            GdLook o;
+            if (kind >= bmFirst) {
+                vec3 axis;
+                vec3 l = bm_local(r,d.ax.xyz,d.ay.xyz,d.az.xyz,axis);
+                if (any(greaterThan(abs(l), vec3(1.0)))) continue;
+                vec3 eye = scene.camera_pos.xyz - wp;
+                float fade = smoothstep(.15,.5,dot(N,axis)) * (1.-smoothstep(.62,1.,abs(l.y)));
+                float shift;
+                o = bullet_surface(kind-bmFirst,l.xz,d.ay.w,d.ax.w*fade,albedo,N,
+                                   d.ax.xyz,axis,d.az.xyz,normalize(eye),
+                                   length(d.az.xyz)*.5*scene.viewport.y/max(length(eye),.1),shift);
+            } else {
+                vec3 l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
+                if (any(greaterThan(abs(l), vec3(1.0)))) continue;
+                o = gd_look(kind, omni, l, r, normalize(d.ax.xyz), normalize(d.ay.xyz), normalize(d.az.xyz),
+                            d.ax.w, d.ay.w, d.az.w, albedo, N, rough, h);
+            }
             if (o.a <= 0.002) continue;
             albedo = mix(albedo, o.col, o.a);
             rough  = mix(rough, o.rgh, o.a);

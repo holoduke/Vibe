@@ -3,6 +3,16 @@
 const int bmFirst = 32, bmSoil = 0, bmStone = 1, bmMetal = 2, bmWood = 3,
           bmGlass = 4, bmPlastic = 5, bmAsphalt = 6, bmSand = 7, bmPaint = 8;
 
+// A facade may be in front of its collision plane. The projection axis
+// follows the original shot through cladding. Undo its in-plane component
+// before measuring the footprint and keep the surface normal perpendicular.
+vec3 bm_local(vec3 r, vec3 x, vec3 y, vec3 z, out vec3 normal) {
+    normal = normalize(cross(x,z));
+    float h = dot(r,normal)/dot(y,normal);
+    vec3 inPlane = r - h*y;
+    return vec3(dot(inPlane,x)/dot(x,x),h,dot(inPlane,z)/dot(z,z));
+}
+
 // Heights in bore radii. The throat, chipped lip and pressed shoulder form
 // one continuous surface. A negative height is behind the receiver.
 float bm_height(float r, vec3 profile) {

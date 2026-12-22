@@ -7,6 +7,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/physics_world.h"
+#include "engine/wall_impact.h"
 #include "npc/npc.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/beam_pieces.h"
@@ -205,24 +206,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     if (!physics_) return;
     glm::vec3 dir = glm::normalize(direction);
 
-    // Orientation: rotate the local +Y axis (cylinder mesh + Jolt cylinder both
-    // align along Y) onto the firing direction so the bullet visually points
-    // along its motion. Shared helper — same code align_local_y_to uses for
-    // the per-frame render matrix.
-    glm::quat orient = align_local_y_to_quat(dir);
-
-    // Muzzle: a short distance ahead of the eye so the bullet is immediately
-    // visible and doesn't spawn inside the player capsule.
-    glm::vec3 spawn = origin + dir * 0.5f;
-    // Pre-check ONLY for spawn-inside-wall: tightened to 0.15 m so an
-    // aim at a wall 30 cm away still fires (the previous 0.45 m gate
-    // ate too many legitimate shots at close range, especially when the
-    // user was strafing along a wall — the eye→dir ray clipped the
-    // wall a hair before the muzzle exit cleared it).
-    {
-        auto rh = physics_->raycast(origin, dir, 0.15f);
-        if (rh.hit) return;
-    }
+    const glm::vec3 spawn = origin + dir*.5f;
 
     // A rifle bullet flies faster than a laser bolt (and is drawn shorter, below).
     float speed = std::max(10.0f, game_.bullet_speed) * (rifle ? kRifleSpeedScale : 1.0f);
@@ -234,21 +218,11 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     // segment from the muzzle to where it stopped. The rifle keeps its ballistics. VIBE_LASER_BOLT=1: the old bolt.
     static const bool old_bolt = std::getenv("VIBE_LASER_BOLT") != nullptr;
     const bool hitscan = !rifle && !old_bolt;
-    uint32_t id = 0;
     // The rifle body doubles as a long tracer. The pellets are compact,
     // especially near a wall where a long body can start on the far side.
     const float radius = shotgun ? .009f : kProjectileRad;
     const float half_length = shotgun ? .014f : kProjectileHalf;
     const float mass = std::max(0.1f,game_.bullet_mass) * (shotgun ? .18f : 1.f);
-    if (!hitscan) {
-        id = physics_->add_dynamic_cylinder_ccd(
-            spawn, radius, half_length, orient,
-            // + the shooter's own velocity, as any projectile has: fired while
-            // strafing, successive bolts then stay on one line of sight instead
-            // of forming a row of parallel beams.
-            dir * speed + player_.velocity, mass);
-        if (id == 0) return;
-    }
     // THE CROWD (npc/crowd.h): a shot is heard by the people round - the host's world decides (a replica ignores it)
     solstice::room.frighten(origin);
     if (npc_) npc_->threat(npc::Threat{ origin, rifle ? npc::crowd::kShotDb : npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot });
@@ -281,8 +255,6 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     }
 
     Projectile p{};
-    p.body_id = id;
-    p.jolt_handle = id ? physics_->handle_of(id) : 0;
     p.radius = radius;
     // The faster the gun fires, the shorter each bolt: at a high rate long
     // bolts ran together into one continuous beam. Full length up to 6
@@ -372,38 +344,44 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     p.remote = mp_->remote_shot;
     p.rifle = rifle;
     p.heavy_bullet = rifle && !shotgun && !(mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3);
-    if (hitscan) {
-        // where its way ends: the first thing a bolt would stop on (the physics: level, terrain, buildings, crates),
-        // or a car's body (car_shot.cpp - the players' and the NPC world's), or the range
-        p.hitscan = true;
-        p.prev_pos = spawn;
-        p.trail_prev = p.beam_from;
-        p.hs_end = kLaserRange;
-        const auto rh = physics_->raycast_shot(spawn, dir, kLaserRange);
-        if (rh.hit) { p.hs_end = rh.distance; p.hs_stop = 1; }
-        glm::vec3 ch, cn; JeepState* car = nullptr;
-        if (car_shot_find(spawn, spawn + dir * std::min(kLaserRange, p.hs_end), ch, cn, car, &p.hs_panel)) {
-            p.hs_normal = cn;
-            p.hs_end = glm::distance(ch, spawn); p.hs_stop = 2; p.hs_car = car;
+    // Do the muzzle check separately for each pellet. A blocked round uses
+    // the existing segment path so a closer panel, target or pane still wins.
+    auto launch = [&](Projectile shot, glm::vec3 aim) {
+        const auto start = physics_->raycast_shot(origin,aim,.5f+half_length+radius);
+        if (start.hit && start.distance < .001f) return;
+        const bool blocked = bullet_mark::blocks_launch(start.hit,start.dynamic,start.normal);
+        shot.initial_dir = aim;
+        if (hitscan || blocked) {
+            shot.hitscan = true;
+            shot.spawn_origin = blocked ? origin : spawn;
+            shot.prev_pos = shot.spawn_origin;
+            shot.trail_prev = shot.beam_from;
+            const auto rh = blocked ? start : physics_->raycast_shot(spawn,aim,kLaserRange);
+            shot.hs_end = rh.hit ? rh.distance : kLaserRange;
+            shot.hs_stop = rh.hit ? 1 : 0;
+            glm::vec3 ch, cn;
+            JeepState* car = nullptr;
+            if (car_shot_find(shot.spawn_origin,shot.spawn_origin + aim*shot.hs_end,ch,cn,car,&shot.hs_panel)) {
+                shot.hs_normal = cn;
+                shot.hs_end = glm::distance(ch,shot.spawn_origin);
+                shot.hs_stop = 2;
+                shot.hs_car = car;
+            }
+            shot.ttl = 1.f;
+        } else {
+            shot.body_id = physics_->add_dynamic_cylinder_ccd(spawn,radius,half_length,
+                align_local_y_to_quat(aim),aim*speed + player_.velocity,mass);
+            if (!shot.body_id) return;
+            shot.jolt_handle = physics_->handle_of(shot.body_id);
         }
-        p.ttl = 1.0f;
-    }
+        projectiles_.push_back(shot);
+    };
     if (shotgun) {
-        // One trigger and one network event. Each pellet enters the ordinary
-        // collision, glass and hit pipeline with its own continuous body.
         p.ttl = std::min(p.ttl, 72.f / speed);
         const float phase = dir.x*137.f + dir.y*87.f;
-        for (int i=1; i<rook::pellets; ++i) {
-            Projectile pellet = p;
-            pellet.initial_dir = rook::direction(dir,i,phase);
-            pellet.body_id = physics_->add_dynamic_cylinder_ccd(spawn,radius,half_length,
-                align_local_y_to_quat(pellet.initial_dir),pellet.initial_dir*speed + player_.velocity,mass);
-            if (!pellet.body_id) continue;
-            pellet.jolt_handle = physics_->handle_of(pellet.body_id);
-            projectiles_.push_back(pellet);
-        }
+        for (int i=1; i<rook::pellets; ++i) launch(p,rook::direction(dir,i,phase));
     }
-    projectiles_.push_back(p);
+    launch(p,dir);
 }
 
 void VulkanEngine::update_projectiles(float dt) {
@@ -555,7 +533,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 // far off that still has its physics box: its way is taken that much further.)
                 if (!drop) {
                     glm::vec3 to = bp;
-                    if (it->hitscan) { if (!shelter.id && hs_last && it->hs_stop == 1) to = bp + it->initial_dir * 1.3f; }
+                    if (it->hitscan) { if (!it->rifle && !shelter.id && hs_last && it->hs_stop == 1) to = bp + it->initial_dir * 1.3f; }
                     else if (!shelter.id) {
                     const glm::vec3 gv = physics_->get_linear_velocity_h(it->jolt_handle);
                     const float gs = glm::length(gv);
@@ -1054,7 +1032,7 @@ void VulkanEngine::update_projectiles(float dt) {
             }
         }
 
-        if (drop && it->hitscan) {
+        if (drop && it->hitscan && !it->rifle) {
             // THE LASER'S BEAM: one straight segment from the muzzle as it was when it fired to where the shot
             // stopped (its range: the end of its way), fixed in the world - the gun moving on does not move it
             const glm::vec3 end = was_impact ? hit_pos : hs_at;
@@ -1372,9 +1350,11 @@ void VulkanEngine::draw_decals(VkCommandBuffer cmd, const glm::mat4& vp, const g
         pc.model = model;
         pc.prev_mvp = inv_vp;
         pc.color = glm::vec4(m.pos, glm::length(m.z));
-        pc.emissive = glm::vec4(glm::normalize(m.y), std::clamp((d.ttl-d.age)/5.f,0.f,1.f));
-        pc.tex_params = glm::vec4(glm::normalize(m.x), m.seed);
-        pc.grass_params = glm::vec4(float(m.look()),glm::length(m.y),glm::length(m.x),0.f);
+        const auto axis = m.surface == bullet_mark::Stone ? bullet_mark::wall_normal(m) : glm::normalize(m.y);
+        const auto along = glm::normalize(m.x);
+        pc.emissive = glm::vec4(axis, std::clamp((d.ttl-d.age)/5.f,0.f,1.f));
+        pc.tex_params = glm::vec4(along, m.seed);
+        pc.grass_params = glm::vec4(float(m.look()),glm::dot(m.y,axis),glm::length(m.x),glm::dot(m.y,along));
         vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         vkCmdDrawIndexed(cmd, cube_mesh_.index_count, 1, 0, 0, 0);
     }
@@ -1630,6 +1610,7 @@ void VulkanEngine::spawn_impact_decal(glm::vec3 hit_pos, glm::vec3 dir, const gl
     }
     Decal d;
     d.mark = bullet_mark::make(p, normal, dir, material, scale, frand(spawn_rng_state_));
+    if (rh.hit && !rh.dynamic) bullet_mark::project_wall(d.mark,dir);
     if (rh.dynamic && rh.body_id) {
         glm::mat4 world;
         if (!physics_->get_body_world_matrix(rh.body_id,world)) return;

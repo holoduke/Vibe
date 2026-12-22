@@ -1045,6 +1045,12 @@ The three gaps the police round left for the animation code (above, "For the ani
 
 `player/combat.cpp` uses one projected mark per impact. The shot direction sets its long axis. Pistol shots and pellets leave smaller holes. The terrain projection accounts for close ground relief.
 
+At close range each round checks the segment from the eye to the front of its initial collision shape. A static wall in that space uses the straight segment tests so closer targets can still intercept the round. Other rifle rounds keep their usual flight.
+
+When a nearby impact needs depth, the GPU can process the entire screen in batches of 8,192 tiles. The batches share the same pixel buffer. This keeps the lower edge of a close-up intact when the projection fills a high-resolution view.
+
+[Wall projection](../../src/engine/wall_impact.h) follows the shot from the collision plane onto the visible facade. The fire station tower's brick ribs extend 14 cm beyond its collision box. The projection reaches up to 25 cm outward, with a 46 cm limit on lateral travel and a 9.5 cm limit into the wall. It leaves the original radius and facing intact. Moving parts use their own projection bounds. Both the tiled and fallback renderers undo the slant before shading the hole.
+
 The [impact shader](../../shaders/bullet_mark.glsl) traces the view ray down a broken rim, through the throat and onto the recessed floor. A metal lip folds up above a shallow dent. Wood has a deeper bore and splintered edges. Concrete sheds chips and develops radiating cracks. Loose ground piles up around a shallower crater. The same height profile gives the lighting normal and the depth along the ray. Overlapping holes use the deepest cut. Depth fades in as the projected mark radius grows from 4 to 14 pixels.
 
 The [decal pass](../../src/engine/vk_engine/render/gpu_decals.cpp) attaches the depth buffer only when a nearby impact can be visible. The scratch buffer reserves 8 MiB for depth. Unchanged pixels retain the original depth. The non-deferred fallback draws the same view-dependent cut in colour only. `VIBE_LOG_DECALS=1` reports the deepest visible recess along the camera ray in millimetres. This is a rendering effect. Collision and the back face stay intact. The range cards, breakable glass, voxel destruction and vehicle dents have their own damage models.

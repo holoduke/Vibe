@@ -8,7 +8,7 @@ layout(location = 0) flat out uint v_k;
 
 void main() {
     uint k = uint(gl_InstanceIndex);
-    uint tile = gd_ctl.tiles[k];
+    uint tile = gd_tile(k);
     uint ntx = uint(pc.screen.z);
     const vec2 corner[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
     vec2 p = (vec2(float(tile % ntx), float(tile / ntx)) + corner[gl_VertexIndex]) * float(kGdTile);
