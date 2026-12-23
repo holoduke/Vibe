@@ -821,6 +821,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/crossings.cpp
     src/engine/vk_engine/places/gates.cpp
     src/engine/vk_engine/people/sharks.cpp
+    src/engine/vk_engine/people/wildlife.cpp
     src/engine/vk_engine/people/face_morph.cpp
     src/engine/vk_engine/places/doors.cpp
     src/engine/vk_engine/render/post.cpp

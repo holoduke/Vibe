@@ -132,6 +132,7 @@ void VulkanEngine::init_clutter_shadow() {
         VkVertexInputAttributeDescription k5{ 5, 1, VK_FORMAT_R32G32_SFLOAT, uint32_t(offsetof(Vertex, uv)) };
         sc.vattrs = { a0, k3, k4, k5 };
         skin_shadow_pipeline_ = vkpipe::build_graphics_pipeline(device_, sc);
+        wildlife_shadow_init(&sc);
     }
     // The grass placed on the GPU: the plants' instance layout, the colour pass's blade maths.
     clutter_->grass_vert = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/tuft_shadow.vert.spv");
@@ -373,6 +374,7 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
         }
         // The soldiers: in the sun's two maps, and in the flashlight's (not the one holding it).
         if (layer <= 2) draw_skinned_shadows(cmd, cvp, layer != 2);
+        if (layer <= 1) draw_wildlife_shadows(cmd, cvp);
         vkCmdEndRendering(cmd);
     }
     vkinit::transition_image_aspect(cmd, clutter_->shadow_image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,

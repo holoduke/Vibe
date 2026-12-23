@@ -1,6 +1,6 @@
 #pragma once
 // THE INTRO'S LIZARD (2026-12-10, second version 2026-12-11; a story prop, not an NPC: game/story_seq.h
-// `actor <name> lizard`, drawn by vk_engine/story/story.cpp). The model is twelve rigid parts made by
+// `actor <name> lizard`, drawn by vk_engine/story/story.cpp). The model is 22 parts made by
 // tools/story/make_lizard.py, each about its own joint (assets/story/lizard/*.mesh); this header poses them from what
 // the lizard is doing - pure maths, stepped with the scene's clock, no engine types (tests/test_story.cpp [story]).
 // How a lizard moves, and so how this one does: nothing for a while, then something quick. The head SNAPS to a new
@@ -15,6 +15,12 @@
 //   bob <n> <s>        n push-ups in s seconds
 //   at <place> [yaw]   is put there (out of the picture between shots)
 // The feet follow the surface under the body (surface(x, z): the ground, or the stone's top - the engine's).
+// AS A LIVING ONE MOVES (2026-12-23; the owner: "much better, animation like a real one" - the trunk was one stiff piece and
+// each leg another): the trunk BENDS from side to side with its step (spine: a wave standing between the shoulders and the
+// hips, the hips' side forward where the hind foot is; the body's mesh is made in kBends bends, bend_vertex); a FOOT STAYS
+// where it was set down until the body has gone past it, then is lifted over to its next place (lizard_step THE FEET), the
+// elbow and the knee follow from that (two links); it stops in mid-step. At rest it lies down on its belly, breathes at the
+// flanks, looks about in small jerks, tilts its head, blinks with the lower lid.
 // ON THE SURFACE (2026-12-11, intro3; the owner: "it floats a bit in the air"): the model's origin is its foot plane (the
 // feet's soles 0.2 - 0.3 mm over it, the belly 4.6 mm), and the body used to stand level at the height under its middle -
 // on the stone's dome the feet, the tail and the head hung in the air past the curve. lizard_pose now lays the trunk on
@@ -34,9 +40,11 @@ namespace vibe::game::story {
 
 // The joints (game coordinates of the model: x right, y up, z back - make_lizard.py's, x = X, y = Z, z = -Y).
 namespace liz {
-constexpr int kBody = 0, kHead = 1, kTongue = 2, kTail1 = 3, kTails = 5, kLegFL = 8, kLegFR = 9, kLegBL = 10, kLegBR = 11, kParts = 12;
+constexpr int kBody = 0, kHead = 1, kTongue = 2, kTail1 = 3, kTails = 5, kLegFL = 8, kLegFR = 9, kLegBL = 10, kLegBR = 11,
+              kShinFL = 12, kFootFL = 16, kLidL = 20, kLidR = 21, kParts = 22;      // (four shins, four feet in the legs' order)
 inline const char* part_file(int i) {
-    static const char* n[kParts] = { "body", "head", "tongue", "tail1", "tail2", "tail3", "tail4", "tail5", "leg_fl", "leg_fr", "leg_bl", "leg_br" };
+    static const char* n[kParts] = { "body", "head", "tongue", "tail1", "tail2", "tail3", "tail4", "tail5", "leg_fl", "leg_fr", "leg_bl", "leg_br",
+                                     "shin_fl", "shin_fr", "shin_bl", "shin_br", "foot_fl", "foot_fr", "foot_bl", "foot_br", "lid_l", "lid_r" };
     return n[i];
 }
 // (2026-12-11, third lizard: the model is made at the second one's size and scaled by kS - 24.3 cm snout to tail tip,
@@ -53,6 +61,38 @@ inline glm::vec3 leg(int k) {           // fl, fr, bl, br
     static const float x[4] = { -0.0115f, 0.0115f, -0.0125f, 0.0125f }, y[4] = { 0.040f, 0.040f, -0.016f, -0.016f }, z[4] = { 0.0140f, 0.0140f, 0.0120f, 0.0120f };
     return g(x[k], y[k], z[k]);
 }
+inline glm::vec3 knee(int k) {          // elbows, knees
+    static const float x[4] = { -0.0250f, 0.0250f, -0.0285f, 0.0285f }, y[4] = { 0.0360f, 0.0360f, -0.0105f, -0.0105f }, z[4] = { 0.0130f, 0.0130f, 0.0126f, 0.0126f };
+    return g(x[k], y[k], z[k]);
+}
+inline glm::vec3 wrist(int k) {         // wrists, ankles
+    static const float x[4] = { -0.0280f, 0.0280f, -0.0330f, 0.0330f }, y[4] = { 0.0420f, 0.0420f, -0.0210f, -0.0210f }, z[4] = { 0.0032f, 0.0032f, 0.0026f, 0.0026f };
+    return g(x[k], y[k], z[k]);
+}
+inline glm::vec3 eye(int side) { return g(side ? 0.00775f : -0.00775f, 0.07305f, 0.02277f); }
+// THE SPINE'S BEND: `bend` (radians) between the hips' heading and the shoulders' (+ = the front to its left). The frame of
+// the trunk at a station (model z) for the straight model's points there.
+constexpr float kMid = -0.012f * kS, kHalf = 0.028f * kS;       // (half-way between the girdles; half their distance)
+constexpr int kBends = 25; constexpr float kBendMax = 0.56f;    // the body's mesh is made in so many bends, -kBendMax .. kBendMax
+struct Arc { float x, z, a; };                                  // the bent centre line at a station, its heading (+ left)
+inline Arc arc(float z, float bend) {
+    const auto head = [&](float q) { const float u = std::clamp((kMid - q) / kHalf, -1.0f, 1.0f); return 0.5f * bend * u * (1.5f - 0.5f * u * u); };
+    Arc r{ 0.0f, kMid, head(z) };
+    constexpr int n = 12; const float d = (z - kMid) / float(n);
+    for (int i = 0; i < n; ++i) { const float a = head(kMid + d * (float(i) + 0.5f)); r.x += std::sin(a) * d; r.z += std::cos(a) * d; }
+    return r;
+}
+inline glm::mat4 spine(float z, float bend) {
+    const Arc r = arc(z, bend);
+    return glm::translate(glm::mat4(1.0f), glm::vec3(r.x, 0.0f, r.z)) * glm::rotate(glm::mat4(1.0f), r.a, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -z));
+}
+inline void bend_vertex(const Arc& r, glm::vec3& p, glm::vec3& n) {      // (r: the arc at p.z)
+    const float c = std::cos(r.a), s = std::sin(r.a);
+    p = glm::vec3(r.x + c * p.x, p.y, r.z - s * p.x);
+    n = glm::vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
+}
+inline int bend_index(float bend) { return std::clamp(int(std::lround((bend / kBendMax * 0.5f + 0.5f) * float(kBends - 1))), 0, kBends - 1); }
+inline float bend_of(int i) { return (float(i) / float(kBends - 1) * 2.0f - 1.0f) * kBendMax; }
 }  // namespace liz
 
 struct LizardAct { float t = 0; std::string what; float a = 0, b = 0; bool has_at = false; glm::vec3 at{0.0f}; bool has_yaw = false; float yaw = 0; };
@@ -72,6 +112,12 @@ struct Lizard {
     float time = 0.0f;
     float tail_yaw[liz::kTails] = {};                            // each tail segment's own heading in the world (it follows the one before)
     bool tail_init = false;
+    // the feet (world): where each stands or is on its way to, how high it is lifted, its heading; `air` 0..1 while in the air (< 0: it stands)
+    glm::vec3 foot[4] = {}, foot_from[4] = {}; float foot_yaw[4] = {}, yaw_off[4] = {}, air[4] = { -1, -1, -1, -1 }, lift[4] = {};
+    bool feet = false;
+    float bend = 0.0f, last_yaw = 0.0f, turn = 0.0f;             // the spine's bend; the turn's share of it
+    float still = 0.0f, lie = 0.0f;                              // seconds without a step; how far it has lain down
+    float breath = 0.0f, effort = 0.0f;                          // the breath's phase, how hard it breathes
     size_t next = 0;                                             // the next act to start
     bool fast = false, peek = false;
 };
@@ -121,7 +167,8 @@ inline float liz_tongue_pitch(const glm::mat4& H) {
 }
 
 // The parts' matrices (world) for the lizard as it is, and how far the tongue is out (0 .. 1).
-struct LizardPose { glm::mat4 part[liz::kParts]; float tongue = 0.0f; };
+// (bend: which of the body's meshes; lid: how far the eyes are shut)
+struct LizardPose { glm::mat4 part[liz::kParts]; float tongue = 0.0f; int bend = liz::kBends / 2; float lid = 0.0f; };
 LizardPose lizard_pose(const Lizard& L, const std::function<float(float, float)>& surface = {});      // (story_lizard.cpp)
 
 }  // namespace vibe::game::story

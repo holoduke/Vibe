@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1372 hooks.
+1375 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -441,6 +441,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_WATER` | `engine/vk_engine/water/water_fx.cpp` |  | The water reviewed (2026-11-26, late) |
 | `VIBE_LOG_WATER_SIM` | `engine/vk_engine/water/water_sim.cpp` |  |  |
 | `VIBE_LOG_WEATHER` | `engine/vk_engine/places/weather_shelter.cpp`, `engine/vk_engine/render/environment.cpp` | VIBE_LOG_WEATHER=1: the weather on surfaces once a second | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
+| `VIBE_LOG_WILD` | (not committed yet) `engine/vk_engine/people/wildlife.cpp` |  |  |
 | `VIBE_LOG_WM_CACHE` | `engine/vk_engine/core/wm_cache.cpp` |  |  |
 | `VIBE_LOG_WORKS` | `engine/vk_engine/people/works_world.cpp` |  | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |
 | `VIBE_LOG_WORLD_SOUND` | `engine/world_sound.cpp` |  | Crawling and recovery |
@@ -523,7 +524,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_CAR_PIECES` | `engine/vk_engine/jeep.cpp` |  | Cars: off-road springs, grip by the ground; damage - scratches, pieces that come off, dents (2026-11-27) |
 | `VIBE_NO_CAR_PIN` | `engine/vk_engine/people/ragdoll.cpp` | the seat belt: once, the moment it falls; VIBE_NO_CAR_PIN=1 leaves it loose in the cabin | Ragdolls (`vk_engine/people/ragdoll.cpp`, `PhysicsWorld::add_ragdoll`) |
 | `VIBE_NO_CAR_SOUND` | `engine/vk_engine/jeep.cpp` |  | Sound in space (2026-11-25; car sound, fifth pass) |
-| `VIBE_NO_CELLAR_SKIP` | (not committed yet) `engine/vk_engine/places/party_centre.cpp` | VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare) |  |
+| `VIBE_NO_CELLAR_SKIP` | `engine/vk_engine/places/party_centre.cpp` | VIBE_NO_CELLAR_SKIP=1: the outside is drawn round the club's cellar as before 2026-12-23 (to compare) |  |
 | `VIBE_NO_CHR_OCCL` | `engine/vk_engine/render/chr_occl.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` | VIBE_NO_CHR_OCCL=1: as before (only what stands still is tested). | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_CLEAN_SEAMS` | `engine/vk_engine/jeep.cpp` | and the hole it leaves - has a straight edge. VIBE_NO_CLEAN_SEAMS=1: the triangles as they are) | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
 | `VIBE_NO_CLIFF_FORMATIONS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
@@ -797,6 +798,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_WATER_TAA` | `engine/vk_engine/render/frame.cpp`, `engine/vk_engine/render/rr_guides.cpp` | z: water keeps less history, taau.frag | World sound and live engines (2026-11-30) |
 | `VIBE_NO_WET_BAND` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_NO_WET_SNOW_RULE` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
+| `VIBE_NO_WILDLIFE` | (not committed yet) `engine/vk_engine/people/wildlife.cpp` |  |  |
 | `VIBE_NO_WIND_FLUID` | `engine/vk_engine/terrain/wind_fluid.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_WORKS` | `engine/vk_engine/people/works_world.cpp` |  | The road works: the depot, the repair teams (2026-12-04) |
 | `VIBE_NO_WORKS_DEPOT` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/works_world.cpp` +1 | The road works depot's people (tools/works/make_depot.py writes its nav; "dress worker"). VIBE_NO_WORKS_DEPOT=1: none. | The road works: the depot, the repair teams (2026-12-04) |
@@ -1326,6 +1328,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_WEATHER_SCALE` | `engine/vk_engine/render/environment.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_WEATHER_SEQ` | `engine/vk_engine/render/environment.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_WET` | `engine/vk_engine/render/environment.cpp` | VIBE_TEST_WET=<0..1>: the ground's wetness held - the puddles without waiting for the rain | Looked at, left as they are (2026-12-20, "rlook") |
+| `VIBE_TEST_WILD` | (not committed yet) `engine/vk_engine/people/wildlife.cpp` |  |  |
 | `VIBE_TEST_WIND` | `engine/vk_engine/terrain/wind_fluid.cpp` | VIBE_TEST_WIND=<power>: a vortex about the vertical 6 m in front of the camera | GPU timings on 18 December 2026 |
 | `VIBE_TEST_WIND_MS` | `engine/smoke_volume.h` | VIBE_TEST_WIND_MS=<m/s>: the wind the SMOKE takes held at that speed, its own direction (0.3: all but still air) | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_WX` | `engine/vk_engine/net/multiplayer.cpp` | VIBE_TEST_WX=<seconds>:<type>: pick that weather type after that many seconds (sync tests). |  |

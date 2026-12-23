@@ -764,3 +764,37 @@ TEST_CASE("story: a descent after the intro plays the General on leaving the lif
         CHECK(crossed);
     }
 }
+
+TEST_CASE("story: the lizard's feet stand still while it walks over them, its legs hold together, its spine bends with the step", "[story]") {
+    std::vector<LizardAct> acts;
+    auto act = [&](float t, const char* w, float a, float b) { LizardAct x; x.t = t; x.what = w; x.a = a; x.b = b; acts.push_back(x); };
+    act(0.5f, "walk", 0.16f, 3.0f);
+    act(4.5f, "dart", 60.0f, 0.5f);
+    Lizard L;
+    auto flat = [](float, float) { return 0.0f; };
+    float slid = 0.0f, gap = 0.0f, most = 0.0f, least = 0.0f, deepest = 1.0f; int steps[4] = {}; bool was_air[4] = {}, crossed = false;
+    glm::vec3 was[4]{};
+    for (float t = 0.0f; t < 6.0f; t += 1.0f / 240.0f) {
+        lizard_step(L, acts, 1.0f / 240.0f, flat);
+        const LizardPose P = lizard_pose(L, flat);
+        for (int k = 0; k < 4; ++k) {
+            const bool air = L.air[k] >= 0.0f;
+            if (!air && !was_air[k] && t > 0.1f) slid = std::max(slid, glm::distance(was[k], L.foot[k]));
+            if (air && !was_air[k]) ++steps[k];
+            was[k] = L.foot[k]; was_air[k] = air;
+            // the lower limb ends where the foot is, and starts where the upper one ends
+            const glm::vec3 e1 = glm::vec3(P.part[liz::kLegFL + k] * glm::vec4(liz::knee(k) - liz::leg(k), 1.0f)), e2 = glm::vec3(P.part[liz::kShinFL + k][3]);
+            const glm::vec3 w1 = glm::vec3(P.part[liz::kShinFL + k] * glm::vec4(liz::wrist(k) - liz::knee(k), 1.0f)), w2 = glm::vec3(P.part[liz::kFootFL + k][3]);
+            gap = std::max(gap, std::max(glm::distance(e1, e2), glm::distance(w1, w2)));
+            deepest = std::min(deepest, w2.y);
+        }
+        if (t < 4.0f) crossed = crossed || (L.air[0] >= 0.0f && L.air[1] >= 0.0f && L.air[0] < 0.75f && L.air[1] < 0.75f);
+        most = std::max(most, L.bend); least = std::min(least, L.bend);
+    }
+    CHECK(slid < 1e-5f);
+    CHECK(gap < 6e-4f);                         // (metres; a ball 5 mm across closes each joint)
+    CHECK(deepest > 0.001f);
+    CHECK_FALSE(crossed);                       // (walking: never both front feet off the ground)
+    for (int k = 0; k < 4; ++k) CHECK(steps[k] >= 4);
+    CHECK(most > glm::radians(8.0f)); CHECK(least < -glm::radians(8.0f));
+}

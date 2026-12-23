@@ -175,13 +175,40 @@ fade 51.9 0.9 white in
 #      before it; a slow push. Lightning at 52.9 ----
 shot 51.0
   key 51.0 pos @lot 4.6 1.55 3.6   look @lot -5.8 0.8 -7.6   mm 35
-  key 56.2 pos @lot 2.6 1.45 1.9   look @lot -5.8 0.8 -7.6   mm 35
+  key 54.3 pos @lot 3.4 1.50 2.6   look @lot -5.8 0.8 -7.6   mm 35
 lightning 52.9
+# ---- WHAT HAPPENED (54.3 - 57.75; 2026-12-23, the owner: "show the actual murder in quick flashes, never reveal the killer"): seven cuts of
+#      0.3 - 0.9 s, back in that night: she walks to her car; black shoes behind her; she turns round; a dark shape between
+#      her and the lamps, soft and cut off at the shoulders; white; the lens falls with her onto the asphalt; the shoes
+#      walk away. No blow, no wound, no face: only what she saw ----
+shot 54.3 handheld 1.6
+  key 54.3  pos @lot -2.5 1.52 -1.9    look @laura 0 1.25 0   mm 40 focus 2.6 fstop 2.8
+  key 54.85 pos @lot -2.75 1.50 -2.4   look @laura 0 1.25 0   mm 40 focus 2.6 fstop 2.8
+shot 54.85 handheld 0.8
+  key 54.85 pos @lot -2.35 0.10 -2.75  look @who 0 0.22 0     mm 62 focus @who fstop 4
+  key 55.2  pos @lot -2.45 0.10 -2.9   look @who 0 0.20 0     mm 62 focus @who fstop 4
+shot 55.2 handheld 1.8
+  key 55.2  pos @lot -3.2 1.55 -4.6    look @laura 0 1.52 0   mm 85 focus @laura fstop 2.8
+  key 55.65 pos @lot -3.35 1.55 -4.75  look @laura 0 1.53 0   mm 95 focus @laura fstop 2.8
+shot 55.65 handheld 1.4
+  key 55.65 pos @lot -5.45 1.30 -7.0   look @who 0 0.80 0     mm 58 focus 0.9 fstop 2
+  key 55.95 pos @lot -5.40 1.30 -6.9   look @who 0 0.80 0     mm 66 focus 0.9 fstop 2
+fade 55.92 0.10 white flash
+shot 55.95 handheld 2.2
+  key 55.95 pos @lot -4.95 1.50 -6.7   look @lot -3.6 0.86 -4.6    mm 42 focus 1.0 fstop 2.8 roll 4
+  key 56.12 pos @lot -4.98 1.20 -6.75  look @lot -3.7 0.62 -4.6    mm 42 focus 1.0 fstop 2.8 roll 20
+  key 56.36 pos @lot -5.05 0.13 -6.9   look @lot -3.8 0.17 -4.9    mm 36 focus 1.6 fstop 2.8 roll 78
+  key 56.46 pos @lot -5.05 0.17 -6.9   look @lot -3.8 0.19 -4.9    mm 36 focus 1.6 fstop 2.8 roll 71
+  key 56.6  pos @lot -5.05 0.14 -6.9   look @lot -3.8 0.17 -4.9    mm 36 focus 1.7 fstop 2.8 roll 74
+  key 57.75 pos @lot -5.05 0.14 -6.9   look @lot -3.75 0.17 -4.8   mm 38 focus 1.0 fstop 2 roll 74
+fade 57.3 0.45 black out
+fade 57.75 0.5 black in
+lightning 55.5
 # ---- shot 14: close and low (50 mm, f/2.8) - the sheet's edge and form before the lens, the rain on the asphalt, the
 #      car's flank, its driver's door and front wheel behind under the lamp; a slow push-in. Lightning again at 60.5 -
 #      and white ----
-shot 56.2
-  key 56.2 pos @lot -2.5 0.34 -5.9   look @lot -5.0 0.26 -7.4   mm 50 focus 2.9 fstop 2.8
+shot 57.75
+  key 57.75 pos @lot -2.5 0.34 -5.9   look @lot -5.0 0.26 -7.4   mm 50 focus 2.9 fstop 2.8
   key 63.3 pos @lot -2.9 0.31 -6.2   look @lot -5.0 0.26 -7.4   mm 50 focus 2.4 fstop 2.8
 lightning 60.5
 fade 62.95 0.35 white out
@@ -325,6 +352,8 @@ clear box 1774.25 67 4120 2.2 6 48 cars
 clear box 1420 50 -2960 110 45 430 cars
 actor saloon car at @lot -6.6 0 -7.5 yaw 180
 actor shape shroud at @lot -4.85 0 -7.3 yaw 172
+  act 54.3 show 0
+  act 57.75 show 1
 actor stone stone at 3.30 0 1.0 yaw -90
 # the people in the bus: seats are tools/bus/make_bus.py's (npc_people.cpp bus_seat): right +-0.40 / +-0.85, rows forward
 # 2.2 - 0.8 k, the cushion 1.06 over the road; `look` = how a passenger is dressed (npc::View::look: civilians 0x20..0x2F)
@@ -389,12 +418,36 @@ actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
 actor p4 passenger at @bus -0.85 1.06 -1.0 look 40
 actor p5 passenger at @bus 0.85 1.06 -1.8 look 45
+# the night of the flashback (shots of 54.3 - 57.75): her, and somebody in the dark - seen from behind, from the knees down, or as
+# a soft shape without a head; `show`: only there while the flashes run. (After the bus's five: a person's face goes by its place in the row.)
+actor laura passenger at @lot -3.6 0 -3.6 look 36 cast woman 0
+  act 0 stand @lot -3.55 0 -3.6 yaw -151
+  act 50.0 show 0
+  act 54.3 show 1
+  act 54.3 walk 0.75 0.55 moving
+  act 54.9 stand @lot -5.0 0 -6.7 yaw -120
+  act 55.15 turn 45 0.55
+  act 55.95 show 0
+actor who passenger at @lot -1.6 0 -2.4 look 192 cast man 0
+  act 0 stand @lot -1.6 0 -2.4 yaw -151
+  act 50.0 show 0
+  act 54.86 show 1
+  act 54.8 stand @lot -3.15 0 -4.15 yaw -151
+  act 54.8 walk 0.6 0.40 moving
+  act 55.6 stand @lot -3.6 0 -4.3 yaw -150
+  act 55.6 walk 0.45 0.33 moving
+  act 55.95 stand @lot -3.95 0 -5.0 yaw -150
+  act 56.45 turn 40 0.5
+  act 56.95 walk 1.0 0.8
+  act 57.75 show 0
 # the lizard (2026-12-12, liz6): on the stone's top, its head to the lens's left and 30 degrees toward it (yaw 150); it
 # looks about, flicks its tongue, does its push-ups; its head snaps toward the sound of the bus (8.4 s: to its right, south down the road) before
 # the bus is seen; it darts off the stone, away from the road, as the bus passes. After the bus it comes back up over the stone's north end.
-actor lizard lizard at @stone 0.05 0 -0.05 yaw 150
-  act 3.6  head -8 0.14
-  act 4.4  tongue
+# (2026-12-23) it comes walking onto its place as the shot opens: 5 cm, two bursts, frozen in mid-step between them
+actor lizard lizard at @stone 0.025 0 -0.007 yaw 150
+  act 3.05 walk 0.05 1.25
+  act 4.32 head -8 0.10
+  act 4.6  tongue
   act 5.2  bob 2 0.9
   act 6.5  head -20 0.14
   act 7.1  tongue
@@ -428,6 +481,9 @@ sound 41.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.2
 sound 46.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.0
 sound 49.95 assets/story/flash.ogg vol 2.0
 sound 53.25 assets/sounds/thunder_1.mp3 vol 1.8
+sound 53.25 assets/story/flash.ogg vol 1.2
+sound 54.9 assets/story/flash.ogg vol 2.2
+sound 55.75 assets/sounds/thunder_3.mp3 vol 1.7
 sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1
 sound 62.25 assets/story/flash.ogg vol 2.0
 duck 75.5 1.0 fade 2.0

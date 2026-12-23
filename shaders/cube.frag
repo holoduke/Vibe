@@ -403,6 +403,7 @@ vec3 veg_card_relief(vec3 n, vec3 uvk, vec2 dx, vec2 dy, vec3 px, vec3 py, float
     return normalize(n - bump * (fade * inversesqrt(0.36 + 3.0*dot(bump,bump))));
 }
 
+#include "wild_fur.glsl"
 void main() {
     vec3 world_dx = dFdx(vWorldPos), world_dy = dFdy(vWorldPos);
     float imp_px = max(length(world_dx), length(world_dy));
@@ -1031,7 +1032,8 @@ void main() {
         }
     } else if (albedo_idx_raw == -66) {
         albedo = vObjectNormal;
-        if (vUv.x > 0.7) {
+        if (vUv.y > 1.5) wild_coat(int(vUv.y + 0.5), vObjectPos, vWorldPos, vUv.x, albedo, N);
+        else if (vUv.x > 0.7) {
             vec3 p = vObjectPos;
             // Undercoat runs towards the rump and down the legs. Filter
             // strand contrast away once a fibre falls below a pixel.

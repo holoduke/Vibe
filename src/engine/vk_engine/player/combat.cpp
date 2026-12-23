@@ -207,6 +207,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     if (!physics_) return;
     glm::vec3 dir = glm::normalize(direction);
 
+    wildlife_noise(origin, 170.0f);      // (people/wildlife.cpp: a shot sends the deer and the crows off)
     const glm::vec3 spawn = origin + dir*.5f;
 
     // A rifle bullet flies faster than a laser bolt (and is drawn shorter, below).

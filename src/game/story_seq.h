@@ -107,6 +107,7 @@ struct CamKey {
     float focus = -1.0f;              // metres; < 0: the distance to `look` (or to focus_actor)
     int focus_actor = -1; std::string focus_name;
     float fstop = 0.0f;               // 0: everything sharp
+    float roll = 0.0f;                // degrees, the picture turned about the lens's axis (`roll <deg>`: a camera that falls over)
 };
 
 struct Shot {
@@ -141,6 +142,7 @@ struct Actor {
     int look = -1;                                                      // a passenger: its appearance (npc::View::look); -1 the scene's choice
     std::string outfit;                                                 // the player: the outfit he wears in the scene ("" his own as he is)
     bool has_gaze = false; float gaze_yaw = 0, gaze_pitch = 0;          // the player: his head held turned from the start (degrees)
+    int cast = -1, cast_n = 0;        // `cast woman|man <n>`: a passenger who is the n-th woman or man of that dress, always the same one
     std::vector<Act> acts;
 };
 struct Env { float hour = -1, sun_elev = -100, sun_az = 0, clouds = -1, haze = -1; bool dry = false; float rain = 0; float t = 0; float exposure = -100; };      // (t: an `env at`'s time)
@@ -307,12 +309,13 @@ inline Seq parse(const std::string& text) {
                 else if (x == "look") { ok = place(w, i, K.look); has_look = true; }
                 else if (x == "mm" && i < w.size()) ok = num(w[i++], K.mm);
                 else if (x == "fstop" && i < w.size()) ok = num(w[i++], K.fstop);
+                else if (x == "roll" && i < w.size()) ok = num(w[i++], K.roll);
                 else if (x == "focus" && i < w.size()) {
                     if (!w[i].empty() && w[i][0] == '@') K.focus_name = w[i++].substr(1);
                     else ok = num(w[i++], K.focus);
                 } else ok = false;
             }
-            if (!ok || !has_pos || !has_look) { err("key: needs pos <place> look <place> [mm N] [focus F] [fstop N]"); continue; }
+            if (!ok || !has_pos || !has_look) { err("key: needs pos <place> look <place> [mm N] [focus F] [fstop N] [roll deg]"); continue; }
             S.shots.back().keys.push_back(K);
         } else if (k == "music" && w.size() >= 3 && num(w[1], a)) {
             Cue Q; Q.t = a; Q.kind = 0; Q.file = w[2];
@@ -354,6 +357,7 @@ inline Seq parse(const std::string& text) {
                 else if (x == "start" && i < w.size()) ok = num(w[i++], A.start);
                 else if (x == "look" && i < w.size()) { float v = 0; ok = num(w[i++], v) && v >= 0.0f && v < 256.0f; A.look = int(v); }
                 else if (x == "outfit" && i < w.size()) A.outfit = w[i++];
+                else if (x == "cast" && i + 1 < w.size() && (w[i] == "woman" || w[i] == "man")) { A.cast = w[i] == "woman" ? 1 : 0; float n = 0; ok = num(w[i + 1], n) && n >= 0.0f; A.cast_n = int(n); i += 2; }
                 else if (x == "gaze" && i + 2 <= w.size()) { ok = num(w[i], A.gaze_yaw) && num(w[i + 1], A.gaze_pitch); A.has_gaze = ok; i += 2; }
                 else if (x == "road" && i + 4 <= w.size()) {
                     A.road = w[i]; ok = num(w[i + 1], A.road_lane) && num(w[i + 2], A.road_s0) && num(w[i + 3], A.road_s1); i += 4;
@@ -369,7 +373,7 @@ inline Seq parse(const std::string& text) {
                     }
                 } else ok = false;
             }
-            if (!ok) { err("actor: <name> <kind> [at <place>] [yaw deg] [path <place>...] [road id lane from to [by actor]] [speed m/s] [start t] [look n] [outfit name] [gaze yaw pitch] [level y]"); continue; }
+            if (!ok) { err("actor: <name> <kind> [at <place>] [yaw deg] [path <place>...] [road id lane from to [by actor]] [speed m/s] [start t] [look n] [cast woman|man n] [outfit name] [gaze yaw pitch] [level y]"); continue; }
             S.actors.push_back(A);
         } else if (k == "act" && w.size() >= 3 && num(w[1], a)) {
             if (S.actors.empty()) { err("act before any actor"); continue; }
@@ -846,11 +850,22 @@ inline float rail_heading(const std::vector<glm::vec3>& pts, float dist, float h
     return dx * dx + dz * dz > 1e-6f ? std::atan2(dx, -dz) : fallback;
 }
 
+// `act <t> show <0|1>`: whether an actor is in the picture at t. Before its first one: the other way about (never told: there).
+inline bool shown_at(const Actor& A, float t) {
+    bool any = false, v = true;
+    for (const Act& X : A.acts) {
+        if (X.what != "show") continue;
+        if (X.t > t + 1e-6f) { if (!any) return X.a < 0.5f; break; }
+        v = X.a > 0.5f; any = true;
+    }
+    return v;
+}
+
 // ---- the camera at a time -----------------------------------------------------------------------------------------
 struct CamOut {
     bool valid = false;
     glm::vec3 eye{0.0f}, target{0.0f};
-    float mm = 35.0f, focus = 10.0f, fstop = 0.0f, handheld = 0.0f;
+    float mm = 35.0f, focus = 10.0f, fstop = 0.0f, handheld = 0.0f, roll = 0.0f;
     int shot = -1;                                  // which shot (a change = a cut)
 };
 // Catmull-Rom of four values at u.
@@ -903,6 +918,7 @@ inline CamOut camera_at(const Seq& S, float t, const std::function<glm::vec3(con
         } else o.focus = d1;
     }
     o.handheld = H.handheld;
+    o.roll = K[i1].roll + (K[i2].roll - K[i1].roll) * u;
     o.shot = si;
     o.valid = true;
     return o;

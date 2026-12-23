@@ -2083,6 +2083,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)
                     a.dress |= kDressEscort;
                 if (v.kind == npc::Kind::Person && v.id < npc::kMaxViews && bd_look[v.id] >= 0 && bd_state[v.id].street) a.dress |= kDressStreet;      // (DRESSED FOR THE WAY HOME, above)
+                if (v.cast) a.person = v.cast;
                 if (v.under_sheet) {
                     for (uint32_t j = 0; j < 64; ++j) {
                         if (people_look(a.person + j, a.dress).female) { a.person += j; break; }
@@ -3144,7 +3145,8 @@ void VulkanEngine::npc_pose(float dt) {
         li.tan_half_fov_y = tan_half;
         {
             const glm::vec4 c = current_frame_view_.vp * glm::vec4(rf.eye - glm::vec3(0.0f, 0.7f, 0.0f), 1.0f);
-            const float m = 1.25f * c.w + 1.5f;
+            // (a body's own height through this lens: with a long lens - a scene's, the sights - whoever's chest was off the picture was dropped whole, 2026-12-23)
+            const float m = 1.25f * c.w + std::max(1.5f, 1.15f * std::abs(current_frame_view_.proj[1][1]));
             li.in_view = c.w > -1.5f && std::abs(c.x) < m && std::abs(c.y) < m;
         }
         // Independent of ambient gestures, running and scripted clips.
@@ -4579,6 +4581,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
         }
     };
+    if (globe::current().home) draw_wildlife(cmd, vp);
     if (globe::current().home)
         street_cat_renderer.draw(cmd,device_,pipeline_layout_,allocator_,frame_number_,vp,
             prev_view_proj_valid_ ? prev_view_proj_ : vp,player_.eye_position(),street_colony);

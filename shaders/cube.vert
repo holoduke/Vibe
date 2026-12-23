@@ -116,7 +116,7 @@ void skin_cat() {
     vObjectNormal = coat.rgb * coat.rgb;
     vColor = vec3(1.0);
     vEmissive = vec4(0.0);
-    vUv = vec2(coat.w * 2.55,0.0);
+    vUv = vec2(coat.w * 2.55, uintBitsToFloat(pc.colorBits.w));      // (y: 2 deer, 3 hare, 4 crow - wild_fur.glsl; 1 a cat)
     vTexParams = pc.tex_params;
     vVegInfo = vec4(0.0);
 }

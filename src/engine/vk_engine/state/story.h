@@ -83,8 +83,9 @@ struct VulkanEngine::StoryState {
     // the props' models (loaded once)
     bool props_tried = false;
     std::vector<CastleMeshGpu> liz_proto[game::story::liz::kParts];
+    std::vector<std::vector<CastleMeshGpu>> liz_body;      // the trunk in its bends
     std::vector<CastleMeshGpu> stone_proto;
-    struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; std::vector<CastleMeshGpu> rigid; bool drawn = false, tongue = false; };      // (rigid: a car, a shroud - placed once)
+    struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; std::vector<CastleMeshGpu> rigid; bool drawn = false, tongue = false, lids = false; int bend = -1; };      // (rigid: a car, a shroud - placed once)
     // (part 2) a parked car - the game's saloon, whole, one part a material - and a covered shape on the ground (made in code)
     std::vector<CastleMeshGpu> car_proto, jeep_proto, shroud_proto;
     std::vector<PropInst> props;

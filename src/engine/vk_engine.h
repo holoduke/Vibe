@@ -1905,6 +1905,13 @@ private:
     void draw_sharks_depth(VkCommandBuffer cmd);     // (the depth pre-pass: the water's cut-out finds them there)
     bool shark_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit);      // (combat.cpp, beside npc_bolt_hits)
     void sharks_noise(glm::vec3 at, float reach);    // (a blast: they bolt)
+    // the wild animals of the open land (people/wildlife.cpp, npc/wildlife.h)
+    void wildlife_tick(float dt);
+    void draw_wildlife(VkCommandBuffer cmd, const glm::mat4& vp);
+    void wildlife_shadow_init(const void* config);
+    void draw_wildlife_shadows(VkCommandBuffer cmd, const glm::mat4& light);
+    void wildlife_noise(glm::vec3 at, float reach);
+    void destroy_wildlife();
     void destroy_sharks();
     // ---- Third person (tps.cpp; state: vk_engine/state/tps.h). T toggles, middle mouse swaps the shoulder. ----
     glm::vec3 player_eye_drawn_{0.0f};                 // the player's own eye this frame (interpolated), also when the camera is elsewhere

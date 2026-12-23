@@ -114,6 +114,7 @@ struct View {
     glm::vec3 pos{0.0f};
     Act       act = Act::None;   // a person: what it is in the middle of doing (it stands at `pos` meanwhile) ...
     bool      under_sheet = false;
+    uint32_t  cast = 0;               // a story scene's person: who it is to look at (people_look's number), whatever its place in the row; 0: by id and look
     float     escort_time = -1.f; // Seconds into the hotel escort scene for its two guards.
     float     act_t = 0.0f;      // ... for how long already (seconds; kActTime says how long it takes)
     uint8_t   style = 0;         // a person: which way of sitting / standing / working (below): the renderer's clip. A car: kCarPolice, kCarSiren, kCarOvertaking

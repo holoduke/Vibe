@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## The lizard's body and the flashback (2026-12-23)
+
+This replaces the older notes below where they speak of twelve rigid parts and of feet that do not plant.
+
+- The lizard has 22 parts. Each leg is an upper leg, a shin and a foot; each eye has a lid. The trunk and the tail bend along one curve (`liz::arc`, `spine`, `bend_vertex` in `game/story_lizard.h`). `story.cpp` bends the trunk 25 times when the scene loads and gives each its own traced copy, so the shadow follows the body.
+- The feet stand still (`feet_step`). A foot is placed, the body moves over it, and the foot swings to its next place. A lizard often freezes in the middle of a step, and so does this one. It breathes, blinks, tilts its head and lies down when it stops.
+- Rebuild the parts with `tools/story/make_lizard.py`. `LIZ_QUICK=1 LIZ_NO_TEX=1` leaves the textures alone.
+- After the wide shot of the car park come short cuts of what happened there (54.3 to 57.75 s). They show Laura from behind and turning, a pair of black shoes, a man in plain black cropped below the head, a white flash, the lens falling to the asphalt and the shoes walking away. The other person's face never comes into the frame and there is no blood. Keep it that way when you change a camera.
+- New words in a `.seq` file: `roll <deg>` on a camera key tilts the lens, `act <t> show <0|1>` makes an actor or prop appear or vanish, and `cast woman|man <n>` picks the actor's person of that look. Without `cast` the person depends on the actor's place in the list.
+
 ## Business hotel arrival
 
 The intro hands control back in the apartment. Leaving either lift after a descent from floor 33 starts assets/story/general.seq once. The gate in src/game/hotel_arrival.h reads the actual lift state. Finishing or skipping the scene places Ritler outside on the hotel entrance runner, facing the forecourt. Ritler?s Gideon narration is in general_voice.ogg. Run the story and tower tests after changing the ride or handover.

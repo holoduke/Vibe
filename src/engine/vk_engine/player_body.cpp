@@ -2910,6 +2910,7 @@ void VulkanEngine::init_people() {
 void destroy_street_cats(VmaAllocator allocator);
 void VulkanEngine::destroy_people() {
     destroy_street_cats(allocator_);
+    destroy_wildlife();
     destroy_face_morph();
     destroy_limb_guard();
     if (!people_) return;

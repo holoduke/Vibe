@@ -209,6 +209,7 @@ void VulkanEngine::tick_aa_sounds(float dt) {
 }
 
 void VulkanEngine::spawn_explosion(glm::vec3 pos, float size, bool ground) {
+    wildlife_noise(pos, 260.0f + 60.0f * size);
     sharks_noise(pos, 60.0f + 25.0f * size);      // (the sharks in the sea bolt: sharks.cpp)
     // A "ground" blast well above the surface (a bomb whose raycast clipped a
     // spark, a projectile or the voxel tower; the 30 s timeout) is an air

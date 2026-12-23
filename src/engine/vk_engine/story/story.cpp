@@ -18,6 +18,7 @@
 // Hooks: VIBE_STORY=<scene>[:<frame>] plays a scene from that frame (default 60); VIBE_STORY_AT=<seconds> starts it
 // that far in; VIBE_LOG_STORY=1 logs the camera and the actors once a second (=2: also the bus and the eye every frame);
 // VIBE_STORY_SEG_YAW=1 the bus's old stepped heading on its rails.
+#include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -419,6 +420,8 @@ void VulkanEngine::story_actors(float dt) {
             st::lizard_step(L.liz, L.acts, dt, surface);
         }
     }
+    for (size_t i = 0; i < S.live.size(); ++i)
+        if (StoryState::Live& L = S.live[i]; L.kind == 5 || L.kind == 7 || L.kind == 8) L.gone = !st::shown_at(S.seq.actors[i], S.t);
     // the seated people, after what they ride in: the seat point in its frame, their heading the frame's and their own yaw
     for (size_t i = 0; i < S.live.size(); ++i) {
         StoryState::Live& L = S.live[i];
@@ -646,7 +649,7 @@ void VulkanEngine::story_tick(float dt) {
         const StoryState::Live& L = S.live[size_t(a)];
         // (the lizard: its EYE - 6 cm ahead of its origin; head-on at close range the trunk's distance left the face soft)
         const glm::vec3 p = L.kind == 2 ? L.liz.pos + glm::vec3(std::sin(L.liz.yaw), 0.0f, -std::cos(L.liz.yaw)) * (0.075f * st::liz::kS) + glm::vec3(0.0f, 0.018f, 0.0f)
-                           : (L.kind == 4 && L.standing) ? L.pos + glm::vec3(0.0f, kStandEyes, 0.0f)      // (standing: his eyes over his feet)
+                           : ((L.kind == 4 || L.kind == 5) && L.standing) ? L.pos + glm::vec3(0.0f, kStandEyes, 0.0f)      // (standing: his eyes over his feet)
                            : (L.kind == 4 || L.kind == 5) ? L.pos + glm::vec3(0.0f, 0.74f, 0.0f)      // (seated: the eyes over the seat)
                            : L.pos + glm::vec3(0.0f, 1.2f, 0.0f);
         return glm::length(p - S.cam.eye);
@@ -661,11 +664,11 @@ void VulkanEngine::story_tick(float dt) {
         }
         glm::vec3 eye = S.cam.eye, fwd = S.cam.target - S.cam.eye;
         fwd = glm::length(fwd) > 1e-4f ? glm::normalize(fwd) : glm::vec3(0.0f, 0.0f, -1.0f);
-        float roll = 0.0f;
+        float roll = glm::radians(S.cam.roll);
         if (S.cam.handheld > 0.0f) {
             const film::Drift d = film::drift(S.t, S.cam.handheld);
             fwd = film::forward_of(film::yaw_of(fwd) + d.yaw, film::pitch_of(fwd) + d.pitch);
-            eye += d.shift; roll = d.roll;
+            eye += d.shift; roll += d.roll;
         }
         S.eye = eye;
         S.view = glm::lookAt(eye, eye + fwd, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -923,10 +926,17 @@ void VulkanEngine::story_people_views(std::vector<npc::View>& views) const {
         npc::View v;
         v.id = uint16_t(views.size());
         v.kind = npc::Kind::Person; v.pose = npc::Pose::Sit; v.style = std::getenv("VIBE_OLD_PASSENGERS") ? uint8_t(0) : npc::kStyleRider;      // ("passenger": riding - hands on the lap; VIBE_OLD_PASSENGERS=1 as before 2026-12-14)
-        v.look = uint8_t(L.look); v.car = npc::kNoCar;
+        v.look = uint8_t(L.look); v.car = npc::kNoCar; v.hidden = L.gone;
+        const st::Actor& A = story_->seq.actors[size_t(&L - story_->live.data())];
+        if (A.cast >= 0) {
+            const uint8_t dress = uint8_t(npc::dress_of(v.look));
+            for (uint32_t p = (60000u << 8 | v.look) + 1u, n = 0; p < (64000u << 8); p += 256u)      // (the low byte stays the look: it says staff or guest)
+                if (people_look(p, dress).female == (A.cast == 1) && int(n++) == A.cast_n) { v.cast = p; break; }
+        }
         v.pos = L.pos; v.aim = L.pos; v.yaw = L.yaw; v.speed = 0.0f;
         if (L.kind == 8) {
             v.under_sheet = true;
+            v.hidden = true;      // (2026-12-23: the sheet covers all of it - and its hair, simulated, sank through the cloth. The view stays: the riders' faces go by their place in the row)
             v.pose = npc::Pose::Stand;
             v.style = 0;
             v.look = uint8_t(npc::Dress::Civilian) << 4;
@@ -1197,7 +1207,22 @@ void VulkanEngine::story_props_setup() {
             }
             if (out.empty()) log::warnf("[story] %s missing (blender -b --python tools/story/make_lizard.py)", file.c_str());
         };
-        for (int k = 0; k < st::liz::kParts; ++k) load(std::string("assets/story/lizard/") + st::liz::part_file(k) + ".mesh", S.liz_proto[k]);
+        for (int k = 1; k < st::liz::kParts; ++k) load(std::string("assets/story/lizard/") + st::liz::part_file(k) + ".mesh", S.liz_proto[k]);
+        // (2026-12-23: THE TRUNK BENDS - its mesh in kBends bends, 2.7 degrees apart, each with its own traced copy; the pose says which)
+        for (auto& g : game::load_mesh_groups("assets/story/lizard/body.mesh")) {
+            dress_group(g.mesh, g.name);
+            S.liz_body.assign(st::liz::kBends, {});
+            for (int b = 0; b < st::liz::kBends; ++b) {
+                game::LevelMesh m = g.mesh;
+                const float bend = st::liz::bend_of(b); float z = 1e9f; st::liz::Arc r{};
+                for (auto& v : m.verts) { if (v.p.z != z) { z = v.p.z; r = st::liz::arc(z, bend); } st::liz::bend_vertex(r, v.p, v.n); }
+                std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
+                build_mesh_part_blas(one);
+                one[0].lod_levels = 0;
+                S.liz_body[size_t(b)] = one;
+            }
+        }
+        if (!S.liz_body.empty()) S.liz_proto[0] = S.liz_body[st::liz::kBends / 2];
         // (2026-12-11, liz2: THE LIZARD IS DRAWN WHOLE, never a coarser level. Its skin's texture has a seam down the belly's
         //  middle - the atlas's round runs 0 .. 0.5 there, two vertices at one place - and the levels' simplifier joins what
         //  lies at one place (mesh_lod.cpp: permissive, and its welded fallback): the triangles across the seam then run
@@ -1533,9 +1558,14 @@ void VulkanEngine::story_props_place() {
             }
             continue;
         }
-        if (L.kind == 7 || L.kind == 8) { P.drawn = true; continue; }      // (placed once: story_props_setup)
+        if (L.kind == 7 || L.kind == 8) { P.drawn = !L.gone; continue; }      // (placed once: story_props_setup; `act .. show`)
         if (L.kind == 2) {
             const st::LizardPose pose = st::lizard_pose(L.liz, [this](float x, float z) { return story_lizard_surface(x, z); });
+            if (!S.liz_body.empty() && !P.parts[0].empty() && P.bend != pose.bend) {
+                const glm::mat4 xf = P.parts[0][0].xf;
+                P.parts[0] = S.liz_body[size_t(pose.bend)]; P.parts[0][0].xf = xf; P.bend = pose.bend;
+            }
+            P.lids = pose.lid > 0.03f;
             for (int k = 0; k < st::liz::kParts; ++k)
                 for (CastleMeshGpu& g : P.parts[k]) {
                     g.xf_prev = was ? g.xf : pose.part[k]; g.xf = pose.part[k];
@@ -1557,6 +1587,7 @@ void VulkanEngine::story_parts(std::vector<const CastleMeshGpu*>& out) const {
         if (!P.drawn) continue;
         for (int k = 0; k < st::liz::kParts; ++k) {
             if (k == st::liz::kTongue && !P.tongue) continue;
+            if (k >= st::liz::kLidL && !P.lids) continue;
             for (const CastleMeshGpu& g : P.parts[k]) out.push_back(&g);
         }
         for (const CastleMeshGpu& g : P.stone) out.push_back(&g);

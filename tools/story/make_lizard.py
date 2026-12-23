@@ -12,9 +12,10 @@
 #     head          origin at the neck joint; the head (its shields, lips, nostrils, ears), eyes in lids
 #     tongue        origin at the snout's tip; forked (the code scales it along its length to flick it)
 #     tail1..tail5  origin at each segment's root (tail1 at the vent)
-#     leg_fl, leg_fr, leg_bl, leg_br   origin at the shoulder / hip: upper limb out to the side, the elbow / knee
-#                 bent, the lower limb down to a hand / foot flat on the ground, five toes with claws (the fourth
-#                 toe of the hind foot the longest)
+#     leg_*, shin_*, foot_* (fl, fr, bl, br)   (2026-12-23: a leg was one stiff piece) the upper limb, origin at the shoulder /
+#                 hip; the lower limb, origin at the elbow / knee; the hand / foot flat on the ground, origin at the wrist /
+#                 ankle, five toes with claws (the fourth toe of the hind foot the longest). A ball at each cut keeps it closed
+#     lid_l, lid_r  origin at the eyeball's middle: the lower lid, a cap that turns up over the eye (a blink)
 #   ONE SKIN. Head, trunk and tail are cut from one smooth surface (the profile PROF, the displacements in skin_at):
 #   every part is that surface over its own stretch plus a SLEEVE past its joint into the next part, shrunk 3 % so it
 #   tucks under it - straight, the parts meet as one skin; bent, the sleeves keep the joint closed (overlap >= 0.75 x
@@ -497,7 +498,52 @@ def tail_seg(k):
     skin_part(a + overlap(a), y1, joints, R, 'B', cap0=True, cap1=b is not None)
 
 
-def leg(key):
+def limb_piece(pts, radii, R, step, a, b, balls):
+    """The limb's tube between its control points a and b (one path for the whole limb, so skin and shape run on over a cut)."""
+    C, r = catmull_path(pts, radii, step)
+    near = lambda k: int(np.argmin(np.linalg.norm(C - np.asarray(pts[k]), axis=1)))
+    i, j = near(a), near(b) + 1
+    Tg, side, up = frames_along(C, np.array((0.0, 0.0, 1.0)))
+    an = TAU * np.arange(R) / R
+    ca, sa = -np.cos(an), np.sin(an)
+    z = np.where(ca < 0, ca * 0.85, ca)
+    P = C[:, None, :] + (side[:, None, :] * sa[None, :, None] + up[:, None, :] * z[None, :, None]) * r[:, None, None]
+    sm = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))])
+    S = reg_C(sm, 0.0)[0]
+    Tc = np.array([reg_C(0.0, u)[1] for u in np.arange(R + 1) / R])
+    emit_grid('l_skin', P[i:j], S[i:j], Tc, centre=np.repeat(C[i:j], R, axis=0), cap0=True, cap1=True)
+    for k in balls:
+        q = near(k); t, sd, u3 = Tg[q], side[q], up[q]
+        def uv(D, V, q=q, t=t, sd=sd, u3=u3):
+            s = reg_C(np.clip(sm[q] + (D @ t) * r[q], 0.0, C_LEN), 0.0)[0]
+            w = np.arctan2(np.abs(D @ sd), -(D @ u3)) / TAU          # (mirrored: no seam on a ball)
+            return np.stack([s, 0.75 + 0.25 * w], 1)
+        ellipsoid('l_skin', C[q], (r[q] * 0.985,) * 3, 28, uvfn=uv)
+
+
+JOINT = {}
+
+
+def lid(side):
+    """The lower lid: a cap of skin 3 % over the ball, lying out along the eye's axis (closed); the code turns it down to open."""
+    e, n, _ = FEAT['eye_' + side]
+    c = e - n * 0.0007
+    t1 = np.cross(n, np.array((0.0, 0.0, 1.0))); t1 /= np.linalg.norm(t1); t2 = np.cross(t1, n)
+    m, R = 14, 48
+    th = np.linspace(0.0, math.radians(86.0), m)[1:]; ph = np.arange(R) * TAU / R
+    D = [n] + [n * math.cos(a) + (t1 * math.cos(b) + t2 * math.sin(b)) * math.sin(a) for a in th for b in ph]
+    D = np.array(D); T = [(0, 1 + i, 1 + (i + 1) % R) for i in range(R)]
+    for j in range(m - 2):
+        for i in range(R):
+            a, b = 1 + j * R + i, 1 + j * R + (i + 1) % R
+            T += [(a, a + R, b + R), (a, b + R, b)]
+    V = c + D * (EYE_R * 1.035)
+    UV = np.stack([0.5 + 0.25 * (0.5 + 0.45 * (D @ t1)), 0.875 + 0.125 * (0.5 + 0.45 * (D @ t2))], 1)
+    emit_mesh('l_skin', V, np.array(T), UV)
+    JOINT['lid_' + side] = (c, t1)
+
+
+def leg(key, piece):
     o = LEG[key]
     sx = -1.0 if key[1] == 'l' else 1.0
     front = key[0] == 'f'
@@ -519,9 +565,12 @@ def leg(key):
     root = o - out * 0.004 + np.array((0, 0, 0.001))
     mid = (o + elbow) * 0.5 + np.array((0, 0, 0.0014))
     mid2 = (elbow + wrist) * 0.5 + out * 0.0007
-    # one tube from inside the trunk through the shoulder, the elbow, the wrist into the palm (u 0 underneath)
-    tube('l_skin', [root, o, mid, elbow, mid2, wrist, pad], [r_root, r_up * 1.05, r_up * 0.92, r_el, r_fa, r_wr, r_wr * 0.9],
-         28, 0.00045, reg_C, cap0=True, cap1=False, flat=0.15)
+    # one tube from inside the trunk through the shoulder, the elbow, the wrist into the palm (u 0 underneath), cut at the joints
+    way = ([root, o, mid, elbow, mid2, wrist, pad], [r_root, r_up * 1.05, r_up * 0.92, r_el, r_fa, r_wr, r_wr * 0.9], 28, 0.00045)
+    JOINT[key] = (elbow, wrist)
+    if piece == 'leg': return limb_piece(*way, 0, 3, (3,))
+    if piece == 'shin': return limb_piece(*way, 3, 5, (3, 5))
+    limb_piece(*way, 5, 6, (5,))
     # the palm / sole: a flat pad on the ground
     def uv_pad(D, V):
         return np.stack([0.5 + 0.25 * np.clip((V[:, 0] - pad[0]) / E_W + 0.5, 0, 1), 0.875 + 0.125 * np.clip((V[:, 1] - pad[1]) / E_H + 0.5, 0, 1)], 1)
@@ -1255,7 +1304,13 @@ part('tongue', tongue, SNOUT)
 for k in range(len(TAIL)):
     part('tail%d' % (k + 1), lambda k=k: tail_seg(k), TAIL[k])
 for key in ('fl', 'fr', 'bl', 'br'):
-    part('leg_' + key, lambda key=key: leg(key), LEG[key])
+    part('leg_' + key, lambda key=key: leg(key, 'leg'), LEG[key])
+    part('shin_' + key, lambda key=key: leg(key, 'shin'), JOINT[key][0])
+    part('foot_' + key, lambda key=key: leg(key, 'foot'), JOINT[key][1])
+for side in ('l', 'r'):
+    e_, n_, _ = FEAT['eye_' + side]
+    part('lid_' + side, lambda side=side: lid(side), e_ - n_ * 0.0007)
+print('JOINTS (game/story_lizard.h liz::)', {k: [tuple(round(float(x), 5) for x in q) for q in v] for k, v in JOINT.items()})
 # (the stone and the ground round it are not the lizard's size: written unscaled - K is undone here)
 K_LIZ = K
 if not QUICK:
