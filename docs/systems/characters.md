@@ -143,17 +143,17 @@ Run `[bodyhit]` for geometry, outcome and event tests. For an in-game sweep use 
 
 Added 2026-12-22. `game/gore.h` has the rules, `vk_engine/people/gore.cpp` the bodies, `people.glsl` the look; tests `[gore]`.
 
-- **Limbs.** A rifle's bullet from within 70 m takes a living person's arm or leg off two times in five, else at the second hit; a
-  dead one's always. A pistol needs four hits in the same limb. Losing a limb kills. The draw of lots is made from the hit's own
-  position, so every machine of a network game sees the same. Not inside a car's cabin.
+- **Limbs.** Bullets do not take limbs, however many: they open the flesh to the bone. A shotgun's blast from within 4.5 m
+  (`gore::kBlastReach`) does when four pellets land in one limb (`Loss::strike`, `Site::close`, on the wire too), and so do explosions.
+  Losing a limb kills. Not inside a car's cabin.
 - **How a limb is drawn.** No mesh is cut. The ragdoll loses that joint (`PhysicsWorld::ragdoll_cut`), and the same skinned body is
   drawn once more under a copy of the pose in which all but the limb is drawn together into the joint; the body's own pose has the
   limb drawn together there. The limb keeps its sleeve, skin and wounds, casts a shadow and is in the ray-traced scene. It costs
   one more body draw while it lies there, nothing for anybody whole.
 - **The raw ends.** `gore_stumps` writes them into the last wound slots (w = 10 + ten times the radius); `people_stump` makes bone and
   marrow, bundles of muscle, a rim of fat and the soaked cloth or skin below. A burst head's neck is one of these too.
-- **Heads.** The shot that kills by the head (`gore::head_of`): a rifle's blows the skull open six times in ten and bursts it whole
-  otherwise, a pistol's opens it one time in three. An open skull is a wound of size `kOpen` and more; `people_skull` lets the eye's ray
+- **Heads.** The shot that kills by the head (`gore::head_of`): a rifle's blows the skull open
+  about half the time and hardly ever bursts it, a pistol's opens it one time in eight, a shotgun's from close by opens or bursts it. An open skull is a wound of size `kOpen` and more; `people_skull` lets the eye's ray
   go on through the part that is gone and shows the inside, or what stands behind. Nobody acts a fall with a limb
   or the head gone: the physics has the body at once.
 - **Holes.** A torn wound is a channel, not a dark patch: the pixel's view ray is met with the channel's wall, lit less the deeper

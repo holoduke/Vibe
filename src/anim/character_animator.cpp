@@ -118,6 +118,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_hit_", false);
         append_pack((folder + "beach_motion.qanim").c_str(), "", "kimodo_beach_", false);      // (the beach: npc/beach_life.h)
         append_pack((folder + "party_motion.qanim").c_str(), "", "kimodo_party_", false);      // (the party centre: people/party_play.h)
+        append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
         asset.clips.resize(base);

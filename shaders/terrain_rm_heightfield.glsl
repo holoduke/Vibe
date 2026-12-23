@@ -554,8 +554,11 @@ vec2 rm_detail_slope(vec2 wp, float t, float e, float tpl) {
 float terrainBaseCap() { return max(TERRAIN_HEIGHT, pc.color.w) + 80.0; }
 float terrainMaxHeight() {
     // Stay on the near renderer when driving above the normal terrain ceiling.
-    return !rm_far_chart() && distance(scene.camera_pos.xz,brunaCentre)<5450. ? brunaCeiling : terrainBaseCap();
+    float enter;
+    return (!rm_far_chart() && distance(scene.camera_pos.xz,brunaCentre)<5450.) || rangeRay(vec3(scene.camera_pos.x,0.,scene.camera_pos.z),vec3(-1.,0.,0.),1500.,enter) ? brunaCeiling : terrainBaseCap();
 }
+// The highest ground a ray can meet within `reach`: the volcano and the long range stand over the rest.
+bool rm_tall_ray(vec3 ro, vec3 rd, float reach) { float enter; return brunaRay(ro,rd,reach) || rangeRay(ro,rd,reach,enter); }
 
 // Shadow-march FBM. Identical to terrainM_lod (same user octave
 // count + LOD ramp) EXCEPT the sampleHeightDelta texture tap is
@@ -679,7 +682,7 @@ float rm_step_budget(float kStep) { return clamp(0.55 / max(kStep, 0.05), 1.0, 8
 // terrain_raymarch.frag main), 0 = none.
 float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
     g_rm_steps = 0;
-    float maxH = brunaRay(ro,rd,1500.) ? brunaCeiling : terrainBaseCap();
+    float maxH = rm_tall_ray(ro,rd,1500.) ? brunaCeiling : terrainBaseCap();
     float t = 0.0;
     if (ro.y > maxH && rd.y >= 0.0) return -1.0;
     if (ro.y > maxH) {
@@ -960,7 +963,7 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
 // size of this march's blocks.)
 float raymarch_lo(vec3 ro, vec3 rd, float t_max, float cone, out float t_grass) {
     t_grass = 0.0;
-    float maxH = brunaRay(ro,rd,1500.) ? brunaCeiling : terrainBaseCap();
+    float maxH = rm_tall_ray(ro,rd,1500.) ? brunaCeiling : terrainBaseCap();
     float t = 0.0;
     if (ro.y > maxH && rd.y >= 0.0)  { t_grass = 1e9; return 1e9; }
     if (ro.y > maxH) t = (ro.y - maxH) / (-rd.y);
@@ -1052,14 +1055,18 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
     // (from the ground too: the land does not end 1.5 km away, it only is not marched in detail
     // beyond that. From below the highest ground a ray may also climb to it.)
     bool cone = brunaRay(ro,rd,t_end);
-    float maxH = cone ? brunaCeiling : terrainBaseCap();
-    if (rd.y > -1e-4 && (ro.y > maxH || (rd.y > 0.35 && !cone))) return -1.0;
+    float range_t = 0.0;
+    bool range = rangeRay(ro,rd,t_end,range_t);
+    float maxH = cone || range ? brunaCeiling : terrainBaseCap();
+    if (rd.y > -1e-4 && (ro.y > maxH || (rd.y > 0.35 && !cone && !range))) return -1.0;
     float t = (ro.y > maxH) ? (ro.y - maxH) / (-rd.y) : (whole ? 0.05 : 1400.0);      // (the normal march has done the near part)
+    // (over the plain and toward the range alone: nothing to meet before it)
+    if (range && !cone && rd.y >= 0.0 && ro.y > terrainBaseCap()) t = max(t, range_t);
     float t_prev = t;
     float h_prev = 0.0;                     // (the height above the ground at t_prev: the root search below)
     // From the ground a level ray runs a long way close over the land: more steps, and strides
     // that lengthen with distance (the bisection below catches what a stride steps into).
-    int n_steps = (whole && ro.y <= maxH) ? 300 : 160;
+    int n_steps = (whole && ro.y <= maxH) || range ? 300 : 160;
     for (int i = 0; i < n_steps; ++i) {
         // The end of the range (the water plane, an object, the far limit): look AT it before
         // giving up. A stride may pass the ground and the end in one go - low land just above
@@ -1128,6 +1135,9 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
 #endif
         // Keep a long stride from jumping through the rim or across a narrow spur.
         if (cone && distance(p.xz,brunaCentre) < 4400.) stride = min(stride, max(48.,h*.46));
+        if (range) stride = max(stride, 0.004 * t);                                           // (15 km off: a pixel is 13 m wide)
+        // from under the plain's ceiling to over it: straight on to the range
+        if (range && !cone && rd.y > 0.0 && p.y > terrainBaseCap() && t + stride < range_t) stride = range_t - t;
         t+=stride;
     }
     // Out of steps. Just above the ground: that is where it is (never a hole to the water

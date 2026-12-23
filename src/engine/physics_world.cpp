@@ -308,6 +308,9 @@ struct PhysicsWorld::Impl {
     struct Ragdoll { std::vector<RagdollPart> bind; std::vector<JPH::BodyID> bodies; std::vector<JPH::Ref<JPH::Constraint>> joints; JPH::BodyID floor, ground;
                      std::vector<size_t> joint_part; JPH::Ref<JPH::GroupFilterTable> filter; bool toned = false; };      // (which part each joint holds; who meets whom)
     std::unordered_map<uint32_t, Ragdoll> ragdolls;
+    // WHAT LAY ON IT FALLS (2026-12-22, "dead people often lie in the air"): Jolt leaves a sleeping body asleep when what
+    // carries it is taken away or moved by hand. Only fallen people are woken: rubble may sleep.
+    void wake_on(JPH::BodyID gone);
     std::unordered_map<uint32_t, JPH::BodyID> corpse_cars;     // (corpse_cars_set)
     struct CorpsePin { uint32_t rag, car; JPH::Ref<JPH::Constraint> c; };
     std::vector<CorpsePin> corpse_pins;                         // (ragdoll_pin_to_corpse_car)
@@ -716,6 +719,7 @@ bool PhysicsWorld::remove_static_box(glm::vec3 c, glm::vec3 he) {
         const JPH::RVec3 p = bi.GetCenterOfMassPosition(id);
         if (std::abs(float(p.GetX()) - c.x) > 0.01f || std::abs(float(p.GetY()) - c.y) > 0.01f || std::abs(float(p.GetZ()) - c.z) > 0.01f) continue;
         if (std::abs(h.GetX() - he.x) > 0.01f || std::abs(h.GetY() - he.y) > 0.01f || std::abs(h.GetZ() - he.z) > 0.01f) continue;
+        impl_->wake_on(id);
         bi.RemoveBody(id);
         bi.DestroyBody(id);
         return true;
@@ -729,6 +733,7 @@ bool PhysicsWorld::remove_static_box(glm::vec3 c, glm::vec3 he) {
                 if (glm::any(glm::greaterThan(glm::abs(b.center - c), glm::vec3(0.01f))) || glm::any(glm::greaterThan(glm::abs(b.half_extents - he), glm::vec3(0.01f)))) continue;
                 v.erase(v.begin() + std::ptrdiff_t(i));
                 impl_->changed(it->second);
+                impl_->wake_on(it->second.body);
                 if (!it->second.body.IsInvalid()) impl_->scell_build_now(0, key, it->second);
                 if (!it->second.boxes()) impl_->scells.erase(it);
                 return true;
@@ -806,7 +811,7 @@ size_t PhysicsWorld::remove_compound_boxes_at(const glm::vec2* xz, size_t n, flo
     }
     for (const auto& kv : dirty) {
         auto& bc = impl_->box_cells[kv.first];
-        if (!bc.body.IsInvalid()) { bi.RemoveBody(bc.body); bi.DestroyBody(bc.body); bc.body = JPH::BodyID(); }
+        if (!bc.body.IsInvalid()) { impl_->wake_on(bc.body); bi.RemoveBody(bc.body); bi.DestroyBody(bc.body); bc.body = JPH::BodyID(); }
         if (bc.boxes.empty()) continue;
         glm::vec3 org(0.0f);
         for (const auto& b : bc.boxes) org += b.center;
@@ -918,10 +923,23 @@ JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::scell_shape(const std::vector<Stat
     return sr.Get();
 }
 
+void PhysicsWorld::Impl::wake_on(JPH::BodyID gone) {
+    if (ragdolls.empty() || gone.IsInvalid()) return;
+    JPH::BodyInterface& bi = system.GetBodyInterface();
+    JPH::AABox box = bi.GetTransformedShape(gone).GetWorldSpaceBounds();
+    box.ExpandBy(JPH::Vec3::sReplicate(0.15f));
+    for (auto& [id, rag] : ragdolls) {
+        bool on = false;
+        for (const JPH::BodyID& b : rag.bodies)
+            if (!b.IsInvalid() && bi.IsAdded(b) && !bi.IsActive(b) && box.Overlaps(bi.GetTransformedShape(b).GetWorldSpaceBounds())) { on = true; break; }
+        if (on) for (const JPH::BodyID& b : rag.bodies) if (!b.IsInvalid()) bi.ActivateBody(b);
+    }
+}
+
 void PhysicsWorld::Impl::scell_free(SCell& c) {
     if (c.body.IsInvalid()) return;
     JPH::BodyInterface& bi = system.GetBodyInterface();
-    bi.RemoveBody(c.body);
+    bi.RemoveBody(c.body);      // (NOT wake_on: a cell far from everybody is let go with its floor - who lies there must stay)
     bi.DestroyBody(c.body);
     c.body = JPH::BodyID();
     c.built = 0;
@@ -1867,6 +1885,8 @@ void PhysicsWorld::corpse_cars_set(const CorpseCar* cars, size_t n, float dt) {
             continue;
         }
         const JPH::RVec3 was = bi.GetPosition(it->second);
+        // (who lies ON it, before it goes: asleep, they stayed hanging in the air where the car had been)
+        if ((p - was).Length() > 1e-3f) impl_->wake_on(it->second);
         // (2026-12-03: a drawn car that JUMPS - its view corrected, its model's level changed - is put there, not driven
         //  there: moved 2 m in a frame it struck a body lying beside it at 120 m/s. No car drives 45 m/s.)
         if ((p - was).Length() > 4.0f || dt <= 1e-4f || (p - was).Length() > 45.0f * (std::max)(dt, 1.0f / 240.0f)) {
@@ -1885,6 +1905,7 @@ void PhysicsWorld::corpse_cars_set(const CorpseCar* cars, size_t n, float dt) {
         for (auto p = impl_->corpse_pins.begin(); p != impl_->corpse_pins.end();) {
             if (p->car == it->first) { impl_->system.RemoveConstraint(p->c); p = impl_->corpse_pins.erase(p); } else ++p;
         }
+        impl_->wake_on(it->second);
         bi.RemoveBody(it->second); bi.DestroyBody(it->second);
         it = impl_->corpse_cars.erase(it);
     }
@@ -1957,7 +1978,7 @@ void PhysicsWorld::remove_body(uint32_t id) {
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     // (a body that could not be created - the body limit - has an invalid id: destroying it crashed)
     if (!it->second.IsInvalid()) {
-        if (bi.IsAdded(it->second)) bi.RemoveBody(it->second);
+        if (bi.IsAdded(it->second)) { impl_->wake_on(it->second); bi.RemoveBody(it->second); }
         bi.DestroyBody(it->second);
         impl_->id_by_body_index.erase(it->second.GetIndex());
     }

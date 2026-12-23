@@ -246,6 +246,7 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
 }
 
 #include "lava_flow.glsl"
+#include "lava_stream_flow.glsl"
 #include "bruna_activity.glsl"
 
 // Radiance is in linear scene space. Cooling rapidly suppresses green
@@ -267,9 +268,52 @@ vec4 lavaPlates(vec2 p,float t) {
                 .51*rubble.r+.49*grain.a);
 }
 
+// The streams on the flanks. Steep and quick: near a mouth almost all of it is open and yellow, further down it carries
+// more and more dark rafts, torn along the stream, and the slow margins freeze.
+void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
+    LavaStream s=lavaStream(d);
+    if (s.edge>42.) return;
+    float sec=scene.water_params.w;
+    float px=t*.0012;                                     // (a pixel's width there: far off it stays a bright thread)
+    vec2 across=vec2(-s.dir.y,s.dir.x);
+    float old=smoothstep(60.,760.,s.along);
+    // Its light on the banks and on the slope beside it.
+    float dy=p.y-s.level;
+    float e=max(s.edge,0.);
+    vec3 to=vec3(-across*sign(s.side)*(e+.5*s.width),1.4-dy).xzy;
+    float facing=max(0.,dot(n,normalize(to)));
+    float flick=1.+.07*sin(sec*1.9+s.along*.11)+.05*sin(sec*4.3+s.along*.31);
+    // No snow and no soil lasts beside it: bare black clinker, wider in places.
+    float burnt=1.-smoothstep(7.,30.,s.edge+14.*(brunaRock(d,57.,t).r-.5));
+    col=mix(col,col*(.34/(1.+4.*dot(col,vec3(.2126,.7152,.0722)))),burnt);
+    col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
+    if (s.edge>2.+px) return;
+    vec4 bank=brunaRock(d,21.,t);
+    float margin=s.edge+1.7*(bank.r-.49)+.5*(bank.g-.48);
+    float wet=1.-smoothstep(-.5-px,.35+px,margin);
+    if (wet<=0.) return;
+    float inside=clamp(-margin/s.width,0.,1.);
+    // Coordinates that run with the liquid: the middle fastest. Two traces half a period apart, each begun anew when
+    // it does not show (as in the crater), so the shear never winds up.
+    float speed=(1.5+3.4*clamp(s.fall,0.,.8))*(.25+.75*sqrt(inside))*(1.-.45*old);
+    vec2 q=vec2(s.along*.62,s.side);
+    float a=fract(sec/6.), b=fract(a+.5);
+    vec4 plate=mix(lavaPlates(q-vec2(speed*.62*(a-.5)*6.,0.),t),lavaPlates(q-vec2(speed*.62*(b-.5)*6.,0.)+17.3,t),smoothstep(.04,.46,abs(a-.5)));
+    float raft=smoothstep(.42,.62,plate.z+.20*old-.10+.10*sin(s.along*.045)+.20*(1.-smoothstep(0.,.55,inside)));
+    float seam=smoothstep(.20,.80,plate.x+.35*plate.y);
+    float surge=.5+.5*sin(s.along*.21-sec*speed*.21);     // (pulses that run down it)
+    float hot=mix(.94,.60,old)+.10*surge+.10*(plate.w-.5);
+    hot=mix(hot,.12+.60*seam*(1.-.35*old),raft*.92);
+    hot*=mix(.62,1.,smoothstep(0.,.35,inside));
+    vec3 crust=col*(.16+.4*plate.z)+scene.sky_color.rgb*.014*(.4+plate.w);
+    col=mix(col,crust+lavaEmission(clamp(hot,0.,1.12)),wet);
+}
+
 void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
     vec2 d=p.xz-brunaCentre+vec2(56.,28.);
-    if (rm_far_chart() || dot(d,d)>118.*118.) return;
+    if (rm_far_chart()) return;
+    if (dot(d,d)>400.*400. && dot(d,d)<1700.*1700. && p.y>220.) { brunaStreams(p,d,n,rd,t,col); return; }
+    if (dot(d,d)>118.*118.) return;
     vec2 f=lavaCoord(d);
     float s=clamp(f.x,0.,88.);
     float edge=lavaEdge(d,f);

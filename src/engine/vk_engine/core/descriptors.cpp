@@ -549,11 +549,11 @@ void VulkanEngine::init_descriptors() {
     }
     // The volcanic terrain field is sampled during patch displacement and ray
     // marching. The packed clinker material is only used for shading.
-    for (uint32_t slot : {81u, 82u}) {
+    for (uint32_t slot : {81u, 82u, 83u}) {      // (83: the long range - shaders/range.glsl)
         auto layer = bindings[50];
         layer.binding = slot;
         layer.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        if (slot == 81) layer.stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
+        if (slot != 82) layer.stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
         all_bindings.push_back(layer);
     }
     // Binding 75 (state/plants_first.h; setup.cpp write_depth_copy_binding): the stop depth - the pre-pass depth

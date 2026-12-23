@@ -44,6 +44,22 @@ ZONES = []                # (set, lo, hi, metres): a set drawn only within that 
 ROOM = [0]
 
 
+def furniture(floor, show, mat):
+    """tools/office/office_kit.py (chairs, screens, tables, small things of a desk) on this model's floor, in its materials."""
+    def opt(x, y, ang, px, py, pz):
+        c_, s_ = math.cos(ang), math.sin(ang)
+        return (x + px * c_ - py * s_, y + px * s_ + py * c_, pz)
+    ns = dict(math=math, random=random, Vector=Vector, TAU=TAU, F=floor, opt=opt, CHAIRS=[], KEYBOARDS=[], RNG=random.Random(5), collide=collide,
+              WOOD='o_wood', STEEL='o_steel', CONC='o_concrete')
+    ns['tri'] = lambda g, a, b, c, n=None: tri(mat[g], a, b, c, n, show)
+    ns['quad'] = lambda g, a, b, c, d: (tri(mat[g], a, b, c, None, show), tri(mat[g], a, c, d, None, show))
+    ns['box'] = lambda g, lo, hi, col=False: box(mat[g], lo, hi, col, True, True, show)
+    ns['cyl'] = lambda g, p0, p1, r, seg=12, caps=True: cyl(mat[g], p0, p1, r, seg, caps, None, show)
+    ns['screen'] = lambda a, b, c, d: ns['quad']('o_screen', a, b, c, d)
+    exec(open(os.path.join(ROOT, 'tools', 'office', 'office_kit.py')).read(), ns)
+    return ns
+
+
 def rot2(x, y):
     for _ in range(TURN % 4): x, y = -y, x
     return x, y
@@ -588,26 +604,39 @@ def station():
     collide((-49.6, -6.93, FLR + 1.11), (-41.3, -6.87, FLR + 2.07), True)
     sign_board('x', -4.0, -1, -47.2, -42.8, 2.25, 2.7, 'RECEPTION', 'k_sign_m', 'k_white', 0.24, 80)
     # two screens, keyboards, two chairs behind the desk; cabinets on the back wall
-    for x in (-47.6, -43.6):
-        box('k_black', (x - 0.28, -6.3, FLR + 0.86), (x + 0.28, -6.26, FLR + 1.2), False, False, True, 80)
-        box('k_black', (x - 0.03, -6.3, FLR + 0.75), (x + 0.03, -6.24, FLR + 0.9), False, False, False, 80)
-        box('k_black', (x - 0.22, -6.02, FLR + 0.75), (x + 0.22, -5.86, FLR + 0.77), False, False, True, 80)
-        cyl('k_steel', (x, -5.3, FLR), (x, -5.3, FLR + 0.45), 0.03, 6, False, None, 80)
-        cbox('k_seat_d', (x - 0.24, -5.54, FLR + 0.45), (x + 0.24, -5.06, FLR + 0.53), 0.06, 80)
-        cbox('k_seat_d', (x - 0.22, -5.1, FLR + 0.6), (x + 0.22, -5.03, FLR + 1.05), 0.03, 80)
-    for k in range(4): cbox('k_unit', (-49.8 + k * 1.0, -4.5, FLR), (-48.85 + k * 1.0, -4.02, FLR + 1.3), 0.02, 80)
+    kit = furniture(FLR, 60, {'o_black': 'k_black', 'o_metal': 'k_steel', 'o_steel': 'k_steel', 'o_fabric': 'k_seat_d', 'o_orange': 'k_sign_m', 'o_white': 'k_white',
+                              'o_wall': 'k_white', 'o_rug': 'k_seat_d', 'o_wood': 'k_desk', 'o_screen': 'k_sign_b', 'o_seat': 'k_seat', 'o_unit': 'k_unit'})
+    for x, turn in ((-47.6, 0.25), (-43.6, -0.2)):
+        kit['monitor'](x, -6.33, 0.0, FLR + 0.75)
+        kit['chair'](x + 0.1, -5.28, math.pi + turn)
+    kit['mug'](-46.9, -6.2, FLR + 0.75); kit['mug'](-44.35, -6.12, FLR + 0.75, 'o_orange'); kit['laptop'](-45.75, -6.3, 0.1, FLR + 0.75)
+    for k in range(4):                     # filing cabinets: a carcase, three drawers with a rail and a label holder each
+        x0, x1 = -49.8 + k * 1.0, -48.85 + k * 1.0
+        kit['rbox']('o_unit', (x0, -4.48, FLR), (x1, -4.02, FLR + 1.3), 0.008)
+        for q in range(3):
+            za = FLR + 0.06 + q * 0.41
+            kit['rbox']('o_unit', (x0 + 0.02, -4.505, za), (x1 - 0.02, -4.478, za + 0.395), 0.006)
+            kit['tube']('o_metal', [(x0 + 0.33, -4.505, za + 0.29), (x0 + 0.335, -4.53, za + 0.29), (x1 - 0.335, -4.53, za + 0.29), (x1 - 0.33, -4.505, za + 0.29)], 0.006, 6)
+            kit['rbox']('o_white', (x0 + 0.41, -4.509, za + 0.335), (x1 - 0.41, -4.504, za + 0.37), 0.001)
+    for x, w, h in ((-49.5, 0.07, 0.30), (-49.41, 0.07, 0.31), (-49.32, 0.07, 0.30), (-49.23, 0.05, 0.28)):       # ring binders on them
+        kit['rbox']('o_orange' if w > 0.06 else 'o_white', (x, -4.36, FLR + 1.3), (x + w, -4.06, FLR + 1.3 + h), 0.004)
     collide((-49.8, -4.5, FLR), (-45.85, -4.0, FLR + 1.3))
     door_panel('x', -4.0, -1, -40.6, -39.7, FLR, FLR + 2.05, 'k_door_in')
     # the waiting area: a row of five seats on a beam along the west wall, a notice board, a clock, a low table
     for k in range(5):
         y = -11.2 + k * 0.62
-        cbox('k_seat', (-49.75, y, FLR + 0.4), (-49.25, y + 0.52, FLR + 0.46), 0.05, 80)
-        cbox('k_seat', (-49.85, y, FLR + 0.46), (-49.78, y + 0.52, FLR + 0.9), 0.02, 80)
+        # (one moulded shell: the seat hollow, its front rolled over, the back curving out of it)
+        hollow = lambda p: (p[0], p[1], p[2] - 0.022 * (1 - (p[0] / 0.25) ** 2) * (1 - (p[1] / 0.26) ** 2) - (0.9 * max(0.0, p[0] - 0.14) ** 1.6))
+        bow = lambda p: (p[0] - 0.05 * ((p[2] + 0.23) / 0.46) ** 2 + 0.03 * (p[1] / 0.25) ** 2, p[1] * (1 - 0.10 * max(0.0, p[2]) / 0.23), p[2])
+        kit['lump']('o_seat', (-49.50, y + 0.26, FLR + 0.442), (0.245, 0.25, 0.012), 0.011, seg=2, mid=6, shape=hollow)
+        kit['lump']('o_seat', (-49.735, y + 0.26, FLR + 0.68), (0.012, 0.245, 0.23), 0.011, seg=2, mid=6, shape=bow)
+        kit['tube']('o_metal', [(-49.50, y + 0.26, FLR + 0.36), (-49.70, y + 0.26, FLR + 0.37), (-49.774, y + 0.26, FLR + 0.43), (-49.774, y + 0.26, FLR + 0.62)], 0.014, 8)
     box('k_steel', (-49.55, -11.2, FLR + 0.32), (-49.45, -8.2, FLR + 0.4), False, False, False, 80)
     for y in (-11.0, -8.4): box('k_steel', (-49.55, y - 0.03, FLR), (-49.45, y + 0.03, FLR + 0.32), False, False, False, 80)
     collide((-49.9, -11.2, FLR), (-49.25, -8.1, FLR + 0.9))
-    cbox('k_desk_top', (-48.6, -10.4, FLR + 0.38), (-47.9, -9.2, FLR + 0.42), 0.08, 80)
-    for (x, y) in ((-48.5, -10.3), (-48.0, -10.3), (-48.5, -9.3), (-48.0, -9.3)): box('k_steel', (x - 0.02, y - 0.02, FLR), (x + 0.02, y + 0.02, FLR + 0.38), False, False, False, 80)
+    kit['rbox']('o_wood', (-48.6, -10.4, FLR + 0.385), (-47.9, -9.2, FLR + 0.42), 0.014, seg=3)
+    for y in (-10.25, -9.35): kit['tube']('o_metal', [(-48.5, y, FLR + 0.385), (-48.54, y, FLR + 0.03), (-48.51, y, FLR + 0.012), (-47.99, y, FLR + 0.012), (-47.96, y, FLR + 0.03), (-48.0, y, FLR + 0.385)], 0.011, 8)
+    for i, a in enumerate((0.3, 0.12, -0.2)): kit['lump']('o_white' if i != 1 else 'o_orange', (-48.25, -9.9, FLR + 0.4245 + 0.009 * i), (0.10, 0.14, 0.0042), 0.003, a, seg=1)
     abox('k_cork', 'y', -11.6, -9.9, -50.0, -49.97, 1.25, 2.15, 80); abox('k_frame', 'y', -11.65, -9.85, -50.0, -49.975, 1.2, 2.2, 80)
     for (a, b, z, g) in ((-11.5, -11.1, 1.7, 'k_white'), (-11.0, -10.55, 1.55, 'k_yellow'), (-10.45, -10.05, 1.75, 'k_white'), (-11.45, -11.0, 1.32, 'k_sign_b'), (-10.9, -10.4, 1.3, 'k_white')):
         abox(g, 'y', a, b, -49.97, -49.962, z, z + 0.32, 80)

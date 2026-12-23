@@ -325,6 +325,7 @@ void VulkanEngine::pilot_fly(SpacejetFlight& f, float dt) {
         // ANOTHER MACHINE'S: towards its last state, carried on along its velocity since (mode_t: the age)
         const glm::vec3 want = f.fm.pos + f.fm.vel * std::min(f.mode_t, 0.5f);
         const float k = 1.0f - std::exp(-dt * 12.0f);
+        if (f.mode_t < 0.5f) f.pos += f.fm.vel * dt;                                   // (it flies on by itself: the blend only mends the error, or it trailed 20 m behind at 250 m/s)
         if (glm::distance(f.pos, want) > 50.0f) f.pos = want; else f.pos += (want - f.pos) * k;
         f.fwd = glm::normalize(glm::mix(f.fwd, f.fm.fwd, k));
         f.up = glm::normalize(glm::mix(f.up, f.fm.up, k));

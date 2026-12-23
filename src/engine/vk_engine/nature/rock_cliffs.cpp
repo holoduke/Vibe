@@ -149,7 +149,11 @@ int kind_at(glm::vec3 p, glm::vec2 down, float angle) {
 // wider than tall, low relief); below 24 m no upright grain - the tilted strata, or the layers where the
 // rock is massive. The upright kinds are kept for the tall faces of the mountains. (`drop` < 0: not
 // measured - the gap pass's small pieces: never upright ones.)
-int kind_for_face(int geo, float drop, uint32_t h) {
+// HIGH ON A MOUNTAIN (`high`, 2026-12-23) the layers are not used: laid on a long slope only their shelves' edges came out of
+// it, a ladder of level slats in the snow. Massive rock with fracture lines stands there instead.
+constexpr float kHighRock = 220.0f;      // m
+int kind_for_face(int geo, float drop, uint32_t h, bool high) {
+    if (high && drop < 24.0f && !g_shapes[kMass][2].empty()) return (geo == kDipL || geo == kDipR) && drop >= 14.0f ? geo : kMass;
     if (g_shapes[kLayer][2].empty()) return geo;                                   // (an older kit without the layers)
     if (drop < 0.0f) return (geo == kVert || geo == kCol || geo == kMass) ? kLayer : geo;
     if (drop < 14.0f) return kLayer;
@@ -437,7 +441,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         s.tried = true;
         const Face f = measure_face(env, s.p, s.down, st);
         if (f.drop < 3.0f) continue;                     // (a step, not a face: left to the gap pass if it has neighbours)
-        const int geo = s.cut ? kCut : in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), f.drop, hash_u(s.key, 13u, 0x4Bu));
+        const int geo = s.cut ? kCut : in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), f.drop, hash_u(s.key, 13u, 0x4Bu), s.p.y > kHighRock);
         Inst in; bool ok = false;
         // (on a face taller than any piece the rows must not line up into columns: a third of the
         //  anchors start a size down, each piece's size varies, and it is shifted along the contour
@@ -505,7 +509,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     //    is a draw of its own - 1400 small ones on the cone at (660, 650) cost ~3 ms), else small ones
     for (Smp& s : smp) {
         if (s.covered || made >= kPerCell) continue;
-        const int geo = s.cut ? kCut : in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), -1.0f, 0u);
+        const int geo = s.cut ? kCut : in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), -1.0f, 0u, s.p.y > kHighRock);
         const std::vector<Shape>& L = shapes(geo, 2);
         const std::vector<Shape>& Lm = shapes(geo, 1);
         if (L.empty()) break;

@@ -641,3 +641,17 @@ TEST_CASE("Replaced texture reads release ready staging without waiting for olde
     REQUIRE(pending.empty());
     REQUIRE(discarded == std::vector<int>{2,3,1});
 }
+
+TEST_CASE("Colour fades from what is dark at night, lamps keep theirs", "[render][nighteyes]") {
+    using namespace display_response;
+    const glm::vec3 red(0.002f, 0.0002f, 0.0002f), lamp(3.0f, 1.5f, 0.5f);
+    CHECK(night_eyes(red, 0.05f, 1.0f) == red);                    // (by day nothing changes)
+    const auto dim = night_eyes(red, 0.0004f, 1.0f);
+    CHECK(dim.r / dim.b < 0.6f * red.r / red.b);
+    CHECK(dim.r < red.r);                                          // (a red car goes dark first)
+    CHECK(glm::distance(night_eyes(lamp, 0.0004f, 1.0f), lamp) < 1e-5f);
+    const auto halo = film_halation(glm::vec3(0.5f), 0.05f);
+    CHECK(halo.r > 2.0f * halo.g);
+    CHECK(film_halation(glm::vec3(0.0f), 0.1f) == glm::vec3(0.0f));
+    CHECK(film_halation(glm::vec3(0.5f), 2.0f) == glm::vec3(0.0f));      // (none on the lamp itself)
+}

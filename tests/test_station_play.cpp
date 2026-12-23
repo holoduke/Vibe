@@ -429,6 +429,7 @@ TEST_CASE("Fallen body damage accumulates at the impact and breaks the head only
     CHECK(light.gone());
     CHECK_FALSE(light.strike({Zone::Head,true}));
     HeadDamage heavy;
+    for (int i=0;i<2;++i) CHECK_FALSE(heavy.strike({Zone::Head,true}));      // (one more bullet does not burst it)
     CHECK(heavy.strike({Zone::Head,true}));
     CHECK(heavy.gone());
     CHECK_FALSE(heavy.strike({Zone::Head}));

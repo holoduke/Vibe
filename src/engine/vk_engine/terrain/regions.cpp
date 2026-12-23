@@ -15,6 +15,7 @@
 // cache/regions), VIBE_REGION_TEST=<mesa|crater>,<east m>,<south m>[,<radius>,<height>],
 // VIBE_REGION_NEW=1.
 
+#include "engine/range.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
@@ -162,6 +163,23 @@ void VulkanEngine::init_regions() {
         vkUpdateDescriptorSets(device_,1,&write,0,nullptr);
     };
     upload(S.volcano_field,81,volcano::side,volcano::relief::brunaRows,land,"Bruna height, road and relief");
+    {   // THE LONG RANGE (engine/range.h, shaders/range.glsl): the height in two bytes, R the high one
+        const auto& f = range::field();
+        if (f.empty()) log::warnf("[terrain] range.vgeo missing or damaged: no mountains behind the volcano");
+        std::vector<uint8_t> px(std::max<size_t>(f.size(), 1) * 4, 0);
+        for (size_t i = 0; i < f.size(); ++i) { px[4 * i] = uint8_t(f[i] >> 8); px[4 * i + 1] = uint8_t(f[i]); }
+        VkSamplerCreateInfo ri = si;
+        ri.addressModeU = ri.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        vk_check(vkCreateSampler(device_, &ri, nullptr, &S.range_sampler), "range sampler");
+        S.range_field = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
+            px.data(), f.empty() ? 1 : range::width, f.empty() ? 1 : range::depth,
+            VK_FORMAT_R8G8B8A8_UNORM, "Long range height", false);
+        VkDescriptorImageInfo image{ S.range_sampler, S.range_field.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        auto write = w[1];
+        write.dstBinding = 83;
+        write.pImageInfo = &image;
+        vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+    }
     upload(S.volcano_crust,82,volcano::tile,volcano::tile,volcano::cold::crust_for_upload(),"Basalt clinker");
     log::infof("[regions] height tiles: %d slots of %d x %d (%.1f MB), folders %s, %s%s", region::kSlots, kN, kN,
                double(kTileBytes) * region::kSlots / (1024.0 * 1024.0), S.store.local_dir.c_str(), S.store.cache_dir.c_str(), S.off ? " - OFF" : "");
@@ -180,6 +198,9 @@ void VulkanEngine::destroy_regions() {
     if (S.ubo) vmaDestroyBuffer(allocator_, S.ubo, S.ubo_alloc);
     destroy_texture_2d(device_,allocator_,S.volcano_field);
     destroy_texture_2d(device_,allocator_,S.volcano_crust);
+    destroy_texture_2d(device_,allocator_,S.range_field);
+    if (S.range_sampler) vkDestroySampler(device_, S.range_sampler, nullptr);
+    S.range_sampler = VK_NULL_HANDLE;
     if (S.volcano_sampler) vkDestroySampler(device_, S.volcano_sampler, nullptr);
     S.volcano_sampler = VK_NULL_HANDLE;
     if (S.sampler) vkDestroySampler(device_, S.sampler, nullptr);

@@ -346,6 +346,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     }
     p.remote = mp_->remote_shot;
     p.rifle = rifle;
+    p.pellet = shotgun;
     p.heavy_bullet = rifle && !shotgun && !(mp_->remote_shot ? mp_->remote_pistol : weapon_ == 3);
     // Do the muzzle check separately for each pellet. A blocked round uses
     // the existing segment path so a closer panel, target or pane still wins.
@@ -517,7 +518,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 if (!drop && !it->remote) {
                     glm::vec3 np_hit;
                     if (npc_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, np_hit,
-                                      it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f)) drop = true;
+                                      it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f, it->pellet && glm::distance(bp,it->spawn_origin) < gore::kBlastReach)) drop = true;
                 }
                 // A shark in the sea (sharks.cpp).
                 if (!drop && !it->remote) {
@@ -528,7 +529,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 if (!drop) {
                     glm::vec3 c_hit;
                     if (corpse_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, c_hit,
-                                         it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f)) drop = true;
+                                         it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f, it->pellet && glm::distance(bp,it->spawn_origin) < gore::kBlastReach)) drop = true;
                 }
                 // Glass (glass.cpp): the bolt leaves its mark on the pane it went through and
                 // flies on. (A bolt that was stopped this step stands a bolt's half length and

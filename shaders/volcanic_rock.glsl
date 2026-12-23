@@ -1,3 +1,4 @@
+#include "range.glsl"          // (the long range has a climate of its own: rangeClimateY)
 #include "bruna_field.glsl"
 #include "bruna_snow.glsl"
 // Replace the continuous cover on the cone with the ground's local drifts.
@@ -7,7 +8,7 @@ float brunaBare(vec3 p) {
     return (1.-smoothstep(2550.,3400.,d))*smoothstep(108.,159.,p.y);
 }
 float brunaSnow(vec3 p,float aspect) {
-    return snow_summer(p.y,.5,aspect)*(1.-brunaBare(p));
+    return snow_summer(rangeClimateY(p.y,p.xz),.5,aspect)*(1.-brunaBare(p));
 }
 // Apply after the soil on the rock top. Only exposed, upward-facing
 // volcanic stone needs the pass distance and the drainage field.

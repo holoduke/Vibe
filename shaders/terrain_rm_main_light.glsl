@@ -322,6 +322,7 @@
     // Beyond the close blend the cone replaces the entire base colour.
     // Even the lowest possible barren weight is one above 142 + 35 * .55 m.
     // Keep displacement, puddles, cliff normals and all subsequent lighting.
+    vec2 old_snow_lip = vec2(0.0);
     float old_snow = 0.0, old_snow_h = 0.0; vec3 old_snow_n = vec3(0.0, 1.0, 0.0), old_snow_c = vec3(0.0);      // (summer's snow, laid over the finished ground below)
     bool solidBruna = t >= 40. && brunaLand.z >= .44 && pos.y >= 162. && hw_pave < .1;
     if (solidBruna) {
@@ -343,13 +344,16 @@
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
         // Old snow has its own surface: the ground's bumps go under it, the wind's stand on it.
         if (g_mat_snow > 0.01) {
-            vec3 base = g_snow_n;
-            vec4 rel = snow_relief(pos.xz, g_snow_px, base.y);
+            // A LAYER, NOT PAINT (2026-12-22, the owner: "we must have the feeling that it is thicker"): deep snow bridges
+            // the small shapes under it, and where it ends it ends in a rounded lip that stands over the ground.
             old_snow = g_mat_snow;
-            old_snow_n = normalize(base / max(base.y, 0.2) - vec3(rel.x, 0.0, rel.y));
+            vec3 base = normalize(mix(g_snow_n, g_mat_nm, 0.65 * smoothstep(0.55, 1.0, old_snow)));
+            vec4 rel = snow_relief(pos.xz, g_snow_px, base.y);
+            old_snow_lip = snow_lip(old_snow, pos.xz, g_snow_px);
+            old_snow_n = normalize(base / max(base.y, 0.2) - vec3(rel.x + old_snow_lip.x, 0.0, rel.y + old_snow_lip.y));
             float ds = tile_noise2(pos.xz, 0.31, vec2(5.0));
             old_snow_c = snow_tone(0.0, rel.w, 0.05 + 0.22 * ds * ds + 0.8 * old_snow * (1.0 - old_snow)) * snow_hollow(rel.z, g_snow_px);
-            old_snow_h = 0.03 + rel.z;
+            old_snow_h = 0.04 + rel.z + 0.13 * smoothstep(0.25, 0.85, old_snow);
             snow_cov = max(snow_cov, old_snow);
         }
 #endif
@@ -825,8 +829,10 @@
     // [bomb 2026-12-03] a bomb's crater is earth: no turf colour, no field, no roots' soil over it (crater_earth, terrain_rm_shading_helpers.glsl)
     // The old snow over clods, turf, litter and painted pebbles (real stones are meshes and stand out by themselves).
     if (old_snow > 0.01) {
-        float lie = old_snow; peb_cover *= 1.0 - lie;
-        mate = mix(mate, old_snow_c, lie);
+        // (the edge itself crisp, and the ground under the lip in its shade and wet from it)
+        float lie = smoothstep(0.30, 0.62, old_snow); peb_cover *= 1.0 - lie;
+        mate *= 1.0 - 0.42 * smoothstep(0.02, 0.30, old_snow);
+        mate = mix(mate, old_snow_c * (1.0 - 0.10 * smoothstep(0.35, 1.1, length(old_snow_lip))), lie);
         nor = normalize(mix(nor, old_snow_n, lie));
         if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = mix(g_gnd_ssdm_h, clamp(old_snow_h, 0.006 * kGndSsdmMax, kGndSsdmMax), lie);
     }

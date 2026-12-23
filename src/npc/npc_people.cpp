@@ -1630,7 +1630,7 @@ void World::Impl::step_hiker(Agent& a, float dt) {
     if (dl < 4.0f || excluded(a.hk_goal)) {
         const float ga = hrng.range(0.0f, 2.0f * kPi);
         a.hk_goal = p + glm::vec2(std::cos(ga), std::sin(ga)) * hrng.range(250.0f, 700.0f);
-        a.hk_wait = hrng.range(4.0f, 14.0f);
+        a.hk_wait = jogs(a) ? hrng.range(8.0f, 26.0f) : hrng.range(6.0f, 40.0f);      // (long enough for a cigarette: npc/pastime.h)
         return;
     }
     glm::vec2 d;
@@ -1641,7 +1641,8 @@ void World::Impl::step_hiker(Agent& a, float dt) {
     }
     // Hikers keep their cross-country goal and terrain checks. In a close
     // encounter use the same predicted pass or yield as a town pedestrian.
-    float v = 1.25f * (0.9f + 0.2f * float(a.look & 7u) / 7.0f);
+    const bool jog = jogs(a);
+    float v = jog ? pastime::jog_pace(a.look) : 1.25f * (0.9f + 0.2f * float(a.look & 7u) / 7.0f);
     if (a.crowd) {
         const auto desired=crowd_avoid(a,d*v,v*1.15f);
         v=glm::length(desired);
@@ -1659,8 +1660,9 @@ void World::Impl::step_hiker(Agent& a, float dt) {
         if (dt>1e-4f) a.walk_v=stride/dt;
         a.pos = glm::vec3(next.x, ground_h(next.x,next.y), next.y);
     }
-    a.speed = a.walk_v; a.pose = a.speed<.04f ? Pose::Stand : Pose::Walk; a.style = 0;
-    if (hrng.chance(dt / 90.0f)) a.hk_wait = hrng.range(5.0f, 18.0f);
+    a.speed = a.walk_v; a.pose = a.speed<.04f ? Pose::Stand : jog && a.speed>1.7f ? Pose::Run : Pose::Walk;
+    a.style = jog ? sports::resting : 0;           // (that style wears sports clothes)
+    if (hrng.chance(dt / 90.0f)) a.hk_wait = hrng.range(5.0f, 30.0f);
 }
 
 bool World::fall(int id, unsigned look) {
@@ -1819,6 +1821,7 @@ void World::Impl::step_person(Agent& a, float dt) {
         a.talk_hold=false;
         a.aside=a.aside_go=0.f;
     }
+    if (a.talk_hold && a.talk_left > 0.0f && (a.talk_left -= dt) <= 0.0f) a.talk_hold = false;      // (whoever talked to him is gone without a word)
     if (a.talk_hold) {                     // (TALKING to a player - World::hold: where it is, turned to him at a person's pace; what it was doing waits)
         if (a.role==Athlete) a.style=0;
         a.pose = Pose::Stand; a.speed = 0.0f; a.walk_v = 0.0f;
@@ -2388,7 +2391,7 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
             nb[i].v=glm::vec2(std::sin(o.yaw),-std::cos(o.yaw))*o.speed;
     }
     const glm::vec2 v_cur = glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * a.walk_v;
-    const bool casual=a.mood==Mood::Calm && !a.taken && a.act==0 && v_max<2.6f;
+    const bool casual=a.mood==Mood::Calm && !a.taken && a.act==0 && (v_max<2.6f || jogs(a));      // (faster is fear or a hurry - but a jogger runs at ease)
     if (casual) {
         const auto style=social::traits(uint32_t(a.resident>=0?a.resident:int(&a-agents.data())),a.look);
         float pace=social::decide(a.mind,style,clock,p,v_des,nb,n);

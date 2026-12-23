@@ -245,8 +245,26 @@ void VulkanEngine::upload_skin(SkinMesh& out,const startup::SkinData& data) {
 // A request is made by the mesh selector, never by distance to an unrelated
 // NPC. First publish the nearest detail, then prefetch for the next LOD.
 bool VulkanEngine::stream_people(startup::FrameBudget& budget) {
-    if (!people_ || !people_->workers || !people_->streaming) return false;
+    if (!people_ || !people_->workers) return false;
     auto& p=*people_;
+    // The close-up meshes of people nobody has seen close by for a minute go back (up to 320 MB after an evening in town,
+    // 2026-12-23); the coarser one stands in while they are read again.
+    if (const double now=glfwGetTime(); now-p.swept>2.0) {
+        p.swept=now;
+        size_t freed=0; int n=0;
+        for (auto& d:p.detail) {
+            auto& m=*d.target;
+            if (d.own || d.demand || d.ready.valid() || !m.rest.vertex_buffer || now-d.used<60.0) continue;
+            for (Mesh* one : {&m.rest,&m.skin}) {
+                retire_buffer(one->vertex_buffer,one->vertex_alloc);
+                retire_buffer(one->index_buffer,one->index_alloc);
+                *one=Mesh{};
+            }
+            freed+=size_t(m.vertex_count)*sizeof(Vertex)*2+m.index_count*4; ++n;
+        }
+        if (n) log::infof("[people] %d close-up meshes let go, %.0f MB",n,double(freed)/1048576.0);
+    }
+    if (!p.streaming) return false;
     unsigned active=0;
     for (const auto& d:p.detail) active += d.ready.valid();
     bool waiting=false;
@@ -279,8 +297,7 @@ bool VulkanEngine::stream_people(startup::FrameBudget& budget) {
         }
         else log::warnf("[people] keeping adjacent LOD for %s",d.path.c_str());
         d.demand=0;
-        d.prefix.clear();
-        m.detail_slot=0;
+        d.used=glfwGetTime();
     }
     p.streaming=waiting;
     return waiting;
@@ -1794,8 +1811,11 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     auto level = [&](const SkinMesh* set) -> const SkinMesh* {
         if (set->detail_slot && lod<=1) {
             auto& d=people_->detail[set->detail_slot-1];
-            people_->streaming=true;
-            d.demand=std::max(d.demand,2-lod);
+            d.used=glfwGetTime();
+            if (!set->rest.vertex_buffer) {
+                people_->streaming=true;
+                d.demand=std::max(d.demand,2-lod);
+            }
         }
         const int chosen=startup::resident_level(set,kBodyLods,lod);
         return chosen<0 ? nullptr : set+chosen;
@@ -2894,6 +2914,7 @@ void VulkanEngine::init_people() {
                 m={};
                 if (!load_skin_mesh(leaf.c_str(),m,false)) log::warnf("[people] missing %s",leaf.c_str());
                 d.prefix.clear();
+                d.own=true;
             } else {
                 ++pending;
                 deferred_bytes+=size_t(m.vertex_count)*2*sizeof(Vertex)+size_t(m.index_count)*4;

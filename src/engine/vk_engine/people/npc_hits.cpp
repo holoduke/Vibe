@@ -39,7 +39,7 @@ namespace vibe {
 // drawn on the shooter's screen (as for players), shows it at once (npc_hit) and tells
 // everybody (Event::NpcHit); every machine shows the same, and the machine whose NPC world is
 // the world takes that person out of it.
-bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
+bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy, bool close) {
     if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg) log::infof("[npc] bolt (%.2f %.2f %.2f) -> (%.2f %.2f %.2f), %zu views", a.x, a.y, a.z, b.x, b.y, b.z, npc_views_.size());
     if (!npc_ || npc_views_.empty() || !(glm::dot(b-a,b-a)>1e-10f)) return false;
     const glm::vec3 lo = glm::min(a,b)-glm::vec3(1.5f,2.4f,1.5f);
@@ -63,7 +63,7 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool 
         if (contact.fraction >= bt) return;
         bt = contact.fraction;
         best = agent;
-        site = {contact.zone,heavy};
+        site = {contact.zone,heavy,close};
         posed = real;
     };
     for (size_t i = 0; i < npc_views_.size() && i < hotel_cast::limit; ++i) {
@@ -141,7 +141,7 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
     // (WHAT IT TAKES OFF, game/gore.h: a limb that goes kills - not in a car's cabin)
     const float chance = gore::lot(hit.x, hit.y, hit.z);
     bool fatal = !gradual || injury.fatal((id << 8) | v.look, uniformed, offset.y, lateral, site);
-    const int off = gradual && !car && !injury.gait.rise.active() ? injury.loss.strike(site, false, chance) : -1;
+    const int off = gradual && !car && !injury.gait.rise.active() ? injury.loss.strike(site) : -1;
     if (off >= 0) fatal = true;
     const bool rescue = !fatal && injury.needs_rescue();
     if (gradual && std::getenv("VIBE_LOG_NPC"))
@@ -201,7 +201,7 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
         if (av.id == id && av.present) {
             if (!cabin_fire) avatar_wound(av, hit, dir, site, true);
             av.loss = {};
-            if (off >= 0) av.loss = loss;
+            if (gradual) av.loss = loss;                    // (also what a blast's first pellets did: the rest of it is still coming)
             if (const gore::Head head = gradual && !car ? gore::head_of(site, chance) : gore::Head::Whole; head != gore::Head::Whole) {
                 av.head_damage.hits = head == gore::Head::Burst ? 3 : 2;
                 if (head == gore::Head::Open) avatar_wound(av, hit, dir, site, true, true);
@@ -283,6 +283,8 @@ void VulkanEngine::npc_event(const net::Event& e) {
             if (e.to < npc_views_.size()) { const npc::View& v = npc_views_[e.to]; wanted_crime(e.from, (npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) ? 3 : 2, hit); }
             npc_hit(int(e.to), hit, dir, true, bodyhit::Site::decode(e.v));
         }
+    } else if (e.kind == net::Event::NpcHold) {
+        if (net_->role() == net::Role::Host) npc_->hold(int(e.to), e.v > 0.5f, glm::vec3(e.a[0], e.a[1], e.a[2]), 6.0f);
     } else if (e.kind == net::Event::NpcCarTake) {
         // (the host's to answer; refused without a word when the car drove off meanwhile)
         if (net_->role() == net::Role::Host && e.to < uint32_t(net::kMaxTakeView)) npc_remote_take(e);

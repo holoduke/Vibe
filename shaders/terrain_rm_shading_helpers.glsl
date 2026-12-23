@@ -624,7 +624,7 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // most a baked ground texture could save.
     if (RMDBG(4194304)) return vec3(0.09, 0.10, 0.06);
     float slope = nor.y;
-    float h = pos.y;
+    float h = rangeClimateY(pos.y, pos.xz);          // (what grows and lies there goes by this height: range.glsl)
     float local = tile_noise2(pos.xz, 0.04, vec2(0.0));
     float broad = tile_noise2(pos.xz, 0.005, vec2(0.0));
     float nz = local * broad;
@@ -688,7 +688,7 @@ vec3 getMaterial(vec3 pos, vec3 nor, float summerKeep) {
     // Two colours (close + far) blend with camera distance so meadows
     // can read as bright lit-green near the player and a darker
     // muted hue at distance (or whatever the user picks).
-    float grass_amt = grassEligibility(pos.xz, pos.y);
+    float grass_amt = grassEligibility(pos.xz, h);
 #ifdef VIBE_BAKE
     float cam_d     = g_bake_cam_d;      // (the baked ground texture: the level's own distance - terrain_rm_bake.glsl)
 #else

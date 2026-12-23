@@ -9,18 +9,21 @@
 using namespace vibe;
 using bodyhit::Zone;
 
-TEST_CASE("A limb gives to a rifle at once or at the second hit, to a pistol after several, and only once", "[gore][bodyhit]") {
-    CHECK(gore::Loss{}.strike({ Zone::LeftThigh, true }, false, 0.1f) == 7);
+TEST_CASE("No number of bullets takes a limb; a shotgun's blast from close by does, once", "[gore][bodyhit]") {
     gore::Loss l;
-    CHECK(l.strike({ Zone::LeftThigh, true }, false, 0.9f) == -1);
-    CHECK(l.strike({ Zone::LeftThigh, true }, false, 0.9f) == 7);
-    CHECK(l.strike({ Zone::LeftThigh, true }, false, 0.0f) == -1);
-    CHECK(l.strike({ Zone::LeftShin, true }, true, 0.0f) == -1);           // (it lies over there: it is not cut again)
-    gore::Loss p;
-    for (int i = 0; i < 3; ++i) CHECK(p.strike({ Zone::RightForearm, false }, false, 0.0f) == -1);
-    CHECK(p.strike({ Zone::RightHand, false }, false, 0.0f) == 6);         // (the hand hangs from the same part)
-    CHECK(gore::Loss{}.strike({ Zone::RightArm, true }, true, 1.0f) == 4);
-    for (Zone z : { Zone::Head, Zone::Chest, Zone::Abdomen, Zone::None }) CHECK(gore::Loss{}.strike({ z, true }, true, 0.0f) == -1);
+    for (int i = 0; i < 300; ++i) for (bool heavy : { true, false }) CHECK(l.strike({ Zone::LeftThigh, heavy }) == -1);
+    CHECK_FALSE(l.any());
+    const bodyhit::Site pellet{ Zone::LeftThigh, false, true };
+    for (int i = 1; i < gore::Loss::kGives; ++i) CHECK(l.strike(pellet) == -1);
+    CHECK(l.strike(pellet) == 7);
+    CHECK(l.strike(pellet) == -1);                                         // (it lies over there: it is not cut again)
+    CHECK(l.strike({ Zone::LeftShin, false, true }) == -1);
+    gore::Loss spread;                                                     // (a blast spread over the body takes nothing)
+    for (Zone z : { Zone::Head, Zone::Chest, Zone::Abdomen, Zone::None, Zone::LeftArm, Zone::RightArm, Zone::RightThigh, Zone::LeftShin }) CHECK(spread.strike({ z, false, true }) == -1);
+    for (int z = 1; z < 16; ++z) for (bool h : { false, true }) for (bool c : { false, true }) {
+        const auto s = bodyhit::Site::decode(bodyhit::Site{ Zone(z), h, c }.wire());
+        CHECK(s.zone == Zone(z)); CHECK(s.heavy == h); CHECK(s.close == c);
+    }
 }
 
 TEST_CASE("What hangs from a severed limb goes with it", "[gore][bodyhit]") {
@@ -42,7 +45,7 @@ TEST_CASE("The draw of lots is the hit's own and even", "[gore][bodyhit]") {
     }
     CHECK(low > 1450); CHECK(low < 1750);
     CHECK(gore::lot(1.5f, 2.5f, -3.5f) == gore::lot(1.5f, 2.5f, -3.5f));
-    CHECK(gore::bursts_head({ Zone::Head, true }, 0.9f)); CHECK_FALSE(gore::bursts_head({ Zone::Head, false }, 0.9f)); CHECK_FALSE(gore::bursts_head({ Zone::Chest, true }, 0.0f));
+    CHECK(gore::bursts_head({ Zone::Head, false, true }, 0.9f)); CHECK_FALSE(gore::bursts_head({ Zone::Head, false }, 0.9f)); CHECK_FALSE(gore::bursts_head({ Zone::Chest, true }, 0.0f));
 }
 
 TEST_CASE("A severed part leaves its body and comes to lie on the ground", "[gore][ragdoll][physics]") {
@@ -111,12 +114,11 @@ TEST_CASE("A head shot opens or bursts a skull, a blast tears off by its strengt
     for (int i = 0; i < 1000; ++i) {
         const float c = (float(i) + 0.5f) / 1000.0f;
         const auto h = gore::head_of({ Zone::Head, true }, c);
-        CHECK(h != gore::Head::Whole);
         open += h == gore::Head::Open; burst += h == gore::Head::Burst;
         CHECK(gore::head_of({ Zone::Head, false }, c) != gore::Head::Burst);
         CHECK(gore::head_of({ Zone::Chest, true }, c) == gore::Head::Whole);
     }
-    CHECK(open > 400); CHECK(burst > 300);
+    CHECK(open > 400); CHECK(burst < 60);
     int weak = 0, strong = 0;
     for (int i = 0; i < 1000; ++i) {
         const float seed = 0.37f * float(i);

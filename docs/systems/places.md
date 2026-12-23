@@ -20,6 +20,14 @@ From Lake Bruna in Location, follow the shore about 80 m east to the first roofe
 
 Rebuild the models and collision boxes with `blender -b --python tools/picnic/make_picnic.py`. Local +Z in the game points uphill to five steps. When moving a deck, update the plot transform and its clearing together. The [lake tests](../../tests/test_volcano.cpp) check dry ground, pile depth, tree and rock exclusion, and the bank at the foot of the stairs.
 
+## The lake road (2026-12-23)
+
+[lake.roads](../../assets/places/bruna_anglers/lake.roads) takes a dirt road 1.6 km from the first hairpin of the pass to the fishing club. A package's road may begin `from pass`: at a point of the volcano's route, without a junction record. After a change run `vibe_roadbake`, then `vibe_roadbake --check` and `--junctions --strict`.
+
+## The launch office's furniture (2026-12-23)
+
+[office_kit.py](../../tools/office/office_kit.py) models what stands in the pavilion: chairs, sofas, screens, keyboards, the kitchen. `make_office.py` runs it after its own simple helpers and its functions replace those of the same name. Seat heights, places, colliders and the order of the screens are fixed, because `office.nav` and the screens' pictures depend on them. `lump` is a rounded block with crowned sides, `tube` a bent bar, `lathe` a turned shape.
+
 ## Pier anglers
 
 Two civilian anglers use the [club stations](../../assets/places/bruna_anglers/bruna_anglers.nav). The local world and server append them after the football teams. Both use the sports station behaviour, including interruption for conversation or danger. Their held rods disappear when the activity stops. The rods in the fixed rests and the canoe remain scenery.

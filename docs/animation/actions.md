@@ -529,3 +529,9 @@ crawl did not come out and is not used. `tests/anim/test_beach_motion.cpp` holds
 `assets/character/party_motion.qanim`: 22 clips `kimodo_party_*` made from text: six club dances with low hands, a bowler's throw, cheer, miss and wait, arcade, pool,
 a barkeeper shaking and pouring, two of a DJ, four of door staff. `people/party_play.h` picks the clip and its time: dances by the beat (a loop is so many
 beats long: `party::kDances`), a throw by its lane's clock. The bowler's right hand (`party::swing`) and the cue (`partyplay::cue`) are held on top of the clip.
+
+## What people do while they stand about (2026-12-23)
+
+`src/npc/pastime.h` decides from a person's number and the clock who smokes, phones, takes a picture, searches the ground or their pockets, ties a shoe, warms their hands or stretches. Nobody smokes indoors, and searching is rare. Two hikers in seven jog. The kind travels in `act_t` while the person has no other act. Over the network it goes in the byte of the hands (`src/server/views.cpp`).
+
+The thirteen clips are in `assets/character/life_motion.qanim`, made with the local motion generator, best of three takes each, and cooked with `vibe_animcook --kimodo-pack`. `npc_world.cpp` gives each its item (cigarette, phone) and `fx.cpp` the smoke, the ember and the breath.

@@ -58,6 +58,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-22. [Road car colours](systems/vehicles.md#road-car-colours) covers the 48 base colours, finish selection and how a repaint keeps the original vehicle key.
 
+- 2026-12-23. [The border range](systems/terrain.md#the-border-range-2026-12-23), [lava streams](systems/terrain.md#lava-streams-on-the-cone-2026-12-23) and [broken rock](systems/terrain.md#broken-rock-2026-12-23) cover the new mountains, the molten streams on the cone and the blocks in cliffs. [The lake road](systems/places.md#the-lake-road-2026-12-23) reaches the fishing club. [Pastimes](animation/actions.md#what-people-do-while-they-stand-about-2026-12-23) covers smoking, phoning and searching. `compose_response.glsl` holds night vision and film halation. `engine/box_grid.h` finds colliders by place for the traffic.
+
 - 2026-12-22. [Steering under braking](systems/vehicles.md#steering-under-braking) covers wheel speed feedback, rear tyre grip and the emergency swerve tests.
 
 - 2026-12-22. [Social choices](systems/traffic-and-navigation.md#social-choices) covers personal greetings, how residents choose groups and who opens a conversation.

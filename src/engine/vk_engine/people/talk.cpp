@@ -68,6 +68,7 @@
 #include "engine/log.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
+#include "engine/net/net.h"
 #include "engine/face_curve.h"
 #include "engine/jobs.h"
 #include "game/collision.h"
@@ -95,6 +96,21 @@
 #include <vector>
 
 namespace vibe {
+
+// The person talked to stands and turns to the player: said to the NPC world here, or - on a client - to the host's (Event::NpcHold),
+// again every 2 s while it lasts.
+static void talk_hold_person(const std::unique_ptr<npc::World>& world, net::Session* session, int who, bool on, glm::vec3 eye) {
+    if (!world) return;
+    if (!world->replica()) { world->hold(who, on, eye); return; }
+    static int told = -1; static double at = -1e9;
+    const double now = glfwGetTime();
+    if (!session || session->role() != net::Role::Client || who < 0 || (on && told == who && now - at < 2.0)) return;
+    told = on ? who : -1; at = now;
+    net::Event ev{};
+    ev.kind = net::Event::NpcHold; ev.to = uint32_t(who); ev.v = on ? 1.0f : 0.0f;
+    for (int k = 0; k < 3; ++k) ev.a[k] = eye[k];
+    session->send_event(ev);
+}
 
 long long& player_cash();      // (race_game.cpp: the one wallet)
 
@@ -528,7 +544,7 @@ bool VulkanEngine::talk_use() {
         log::infof("[talk] %zu triangles near the two for the camera's view (%.1f ms)", T.sight_tris.size() / 3,
                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
-    if (npc_ && !npc_->replica()) npc_->hold(int(v.id), true, player_.eye_position());
+    talk_hold_person(npc_, net_, int(v.id), true, player_.eye_position());
     // her voice: the recordings (loading since the prompt showed), one stream for the whole talk
     T.player_woman = player_build_ >= kBuildMh && people_ && people_->mh_rig[player_build_ - kBuildMh].female;
     voice_prefetch(D, T.player_woman);
@@ -898,7 +914,7 @@ void VulkanEngine::talk_tick(float dt) {
     if (!T.run.active() && !T.leaving) {
         T.leaving = true;
         T.out_eye = T.cam.eye; T.out_fwd = T.cam.fwd; T.out_fov = T.cam.fov;
-        if (npc_ && !npc_->replica()) npc_->hold(int(T.who), false);
+        talk_hold_person(npc_, net_, int(T.who), false, player_.eye_position());
         holstered_ = inventory_.empty() || T.was_holstered;
         if (window_) window_->set_cursor_captured(true);
         T.swallow = true;
@@ -1129,7 +1145,7 @@ void VulkanEngine::talk_tick(float dt) {
                 tp.reach_at=(feet+v->pos)*.5f+glm::vec3(0,1.08f+.032f*std::sin(lt*12.f),0);
             }
         }
-        if (npc_ && !npc_->replica()) npc_->hold(int(T.who), true, face_to);
+        talk_hold_person(npc_, net_, int(T.who), true, face_to);
     }
     // ---- the player's own face (talk_face_own; face_morph.cpp gives his head a slot while this is on): his line's
     // curve shaped as hers is (face_curve.h talk_gain_mh), and a live face all through the talk - blinks, small eye

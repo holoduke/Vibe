@@ -178,6 +178,8 @@
     if (t < 0.0 && !water_only && (air || !obj_stop || t_obj_end > 1500.0)) {
         float fl = rm_far_limit(ro.y);
         if (fl < 10500. && ro.y < brunaCeiling && brunaRay(ro,rd,10500.)) fl = 10500.;
+        float range_t;
+        if (fl < 32000. && rangeRay(ro,rd,32000.,range_t)) fl = 32000.;      // (the long range stands on the horizon)
         float end_t = t_stop > 0.0 ? min(fl,t_stop) : fl;
         // The near pass pads the stop for raster precision. At long range
         // that margin can put the ground hundreds of metres behind the

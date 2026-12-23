@@ -289,6 +289,8 @@ uint hydro_mask(vec2 wp) {
     return (scene.hydro_cells[c.y][c.x/16] >> uint((c.x%16)*2)) & 3u;
 }
 #include "volcano.glsl"
+#define RANGE_RAY
+#include "range.glsl"
 float rm_world_h(float a, vec2 wp) {
     if (!rm_far_chart()) {
 #if !defined(VIBE_GROUND)
@@ -300,7 +302,7 @@ float rm_world_h(float a, vec2 wp) {
         // both sets of heights (including the world map's cache reads).
         if (cone.z < 1.) {
             float w = smoothstep(1450.0, 1900.0, length(wp));
-            if (w > 0.0) { vec2 vr = rm_world_vr(wp); h = wm_height_core(h, a, w, vr.y, vr.x, RM_WATER_LEVEL); }
+            if (w > 0.0) { vec2 vr = rm_world_vr(wp); float R = rangeHeight(wp); h = wm_height_core(h, a, w, max(vr.y, smoothstep(40.0, 260.0, R)), vr.x, RM_WATER_LEVEL) + R; }
         }
         if (cone.z > 0.) h = mix(h,brunaHeight(wp,cone)+passRelief(wp,cone.y),cone.z);
 #ifdef HSKIP
@@ -325,7 +327,8 @@ float rm_world_h(float a, vec2 wp) {
 #endif
     }
     vec2 vr = rm_world_vr(wp);
-    float hg = wm_height_core(a * 120.0, a, 1.0, vr.y, vr.x, RM_WATER_LEVEL);
+    float R = rangeHeight(wp);
+    float hg = wm_height_core(a * 120.0, a, 1.0, max(vr.y, smoothstep(40.0, 260.0, R)), vr.x, RM_WATER_LEVEL) + R;
     hg = wm_stamps_l(hg, wm_gs_chart(wp));       // (the level's ground shapes in ANY chart that is not home's, 2026-12-10: the windows are round the camera, the chart point goes to their own small coordinates - world_map.glsl wm_gs_chart; until then only within the ring round home, through home coordinates in a float. Home's branch above is untouched.)
     return rm_site_ground(rm_highway(hg, wp), wp);
 }
@@ -333,6 +336,7 @@ float rm_continent(vec2 wp) { return rm_world_vr(wp).x; }
 float rm_forest(vec2 wp, float h, float ny, float wl) {
     // Both chart and globe forest rules use this band. Reject bare ground
     // before coordinate transforms, site tests and the volcanic terrain field.
+    h = rangeClimateY(h, wp);
     if (wm_forest_band(h - wl, ny) <= 0.0) return 0.0;
     bool far = rm_far_chart();
     if (far && scene.site_ground.z > 0.5 && distance(wp, scene.site_ground.xy) < scene.site_shape.w) return 0.0;   // (a site's own ground: no woods)

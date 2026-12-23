@@ -5,6 +5,9 @@
 #include "npc/tow_rule.h"
 #include "npc/truck_recovery.h"
 #include "npc/pedestrian_contact.h"
+#include "npc/shop_hours.h"
+#include <string_view>
+#include <unordered_set>
 
 namespace vibe::npc { int g_crash_pieces = 0, g_crash_stops = 0; void crash_slide_counts(int& pieces, int& stops) { pieces = g_crash_pieces; stops = g_crash_stops; } }
 
@@ -375,15 +378,20 @@ void World::Impl::step_car(Agent& c, float dt) {
             v = std::min(v, pass.speed);
         } else c.walker_pass.reset();
         // Keep stopping for everyone except a player already clear of our flank.
+        // (his lane ahead, every 3 m, found once and only when somebody is near)
+        glm::vec2 ahead[31]; int n_ahead = -1;
         for (int i = 0; i < int(all_w.size()); ++i) {
             if (i == pass.clear) continue;
             const glm::vec3& wk = all_w[i];
             if (std::abs(wk.x - c.pos.x) > 95.0f || std::abs(wk.z - c.pos.z) > 95.0f || std::abs(wk.y - c.pos.y) > 4.0f) continue;
-            for (float a = 0.0f; a <= 90.0f; a += 3.0f) {
-                glm::vec3 q; glm::vec2 qf;
-                if (!lane_at(c, c.s + a * float(c.dir), q, qf, c.lat_cmd)) break;
-                if (glm::distance(glm::vec2(q.x, q.z), glm::vec2(wk.x, wk.z)) < 2.3f) { v = std::min(v, walker_speed(a)); break; }
-            }
+            if (n_ahead < 0)
+                for (n_ahead = 0; n_ahead < 31; ++n_ahead) {
+                    glm::vec3 q; glm::vec2 qf;
+                    if (!lane_at(c, c.s + 3.0f * float(n_ahead) * float(c.dir), q, qf, c.lat_cmd)) break;
+                    ahead[n_ahead] = glm::vec2(q.x, q.z);
+                }
+            for (int k = 0; k < n_ahead; ++k)
+                if (glm::distance(ahead[k], glm::vec2(wk.x, wk.z)) < 2.3f) { v = std::min(v, walker_speed(3.0f * float(k))); break; }
         }
         // (a bend ahead: down to the speed it can be taken at, in good time - the faster the
         //  driver, the further he has to look)
@@ -705,6 +713,25 @@ void World::Impl::show(View& v, size_t i, bool stepped, int every, bool tick) {
     }
 }
 
+// Who stands about with nothing to do: waiting, resting, looking out. The styles from 5 up are doing something already.
+bool World::Impl::idles(const Agent& a) const {
+    switch (a.role) {
+    case Hiker: return a.hk_on;
+    case Commuter: return a.style<=2;
+    case Officer: case Runner: case Athlete: case Bather: case Drill: return false;
+    default: break;
+    }
+    const auto dress=dress_of(a.look);
+    return a.style<=4 && dress!=Dress::Soldier && dress!=Dress::Beach && !is_police(a.look) && !is_shop_staff(a.look);
+}
+// Under the sky: out on the land, at a bus stop, or on a spot that only the open has.
+bool World::Impl::in_open(const Agent& a) const {
+    if (a.role==Hiker || a.role==Commuter) return true;
+    static const std::unordered_set<std::string_view> open{"rail","edge","terrace","spotter","spotter_hi","sentry","tech","watch","porch"};
+    return a.spot>=0 && size_t(a.spot)<spots.size() && open.count(spots[size_t(a.spot)].kind) && !shop::inside(a.pos) &&
+           ground_h && std::abs(ground_h(a.pos.x,a.pos.z)-a.pos.y)<.6f;
+}
+
 void World::Impl::snapshot(std::vector<View>& out) {
     out.resize(agents.size());
     for (size_t i = 0; i < agents.size(); ++i) {
@@ -730,6 +757,14 @@ void World::Impl::snapshot(std::vector<View>& out) {
         if (a.role==Athlete && v.style==sports::resting && a.home_spot>=0 &&
             sports::fishing(sports::station(spots[size_t(a.home_spot)].kind))) v.style=0;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
+        // WHAT HE DOES WHILE HE STANDS ABOUT (npc/pastime.h): from his number and the clock, for whoever has his hands free
+        if (a.kind==Kind::Person && !a.act && v.pose==Pose::Stand && !v.item && a.mood==Mood::Calm && !a.fallen && !a.hidden &&
+            !a.fight && !a.taken && !a.talk_hold && a.walk_v<.01f && idles(a)) {
+            const float hour=std::fmod(hours,24.f);
+            const bool night=hour<6.5f || hour>21.f;
+            v.act_t=pastime::code(pastime::now(uint32_t(i)*131u+a.look,double(clock),
+                {in_open(a),jogs(a),a.role==Hiker,night,!night}));
+        }
         v.civic=a.civic;
         // A uniform, a sleeping pose or an interruption can suspend
         // conversations. Keep the person's identity through those changes.

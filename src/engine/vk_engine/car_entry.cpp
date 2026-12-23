@@ -173,7 +173,7 @@ bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
     r.plan = enter ? car_entry::plan_enter(g, to_car(B, feet), yaw_rel) : car_entry::plan_exit(g);
     // Only the opposite door is available to a guest. Reuse the same
     // clearance checks, handle positions and authored entry clips.
-    if (npc_ && side<0 && !story_active() && (!net_ || net_->role()==net::Role::Off)) {
+    if (npc_ && side<0 && !story_active() && (!net_ || net_->role()==net::Role::Off || net_->role()==net::Role::Solo)) {
         const int guest=npc_->companion_slot(!enter);
         if (guest>=0 && size_t(guest)<npc_views_.size() && !blocked(1.f)) {
             const auto& v=npc_views_[guest];

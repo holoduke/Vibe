@@ -297,7 +297,10 @@ VehicleSpace::Hit VehicleSpace::sweep(const VBox& self, const std::function<bool
     // (the candidates once: everything within reach of the whole look, moving ones swept along their way)
     // The projected outline and its reach are invariant across path samples.
     struct Candidate { VBox box; float reach; };
-    std::vector<Candidate> cand;
+    // (this thread's own list, kept from look to look: thousands of looks a second)
+    static thread_local std::vector<Candidate> spare;
+    struct Kept { std::vector<Candidate> v = std::move(spare); Kept() { v.clear(); } ~Kept() { spare = std::move(v); } } kept;
+    auto& cand = kept.v;
     const float radius=range+kVsMaxHalf*2.f+45.f*std::max(horizon,0.f);
     const float rs=std::sqrt(self.hl*self.hl+self.hw*self.hw);
     visit_near(self.c,radius,[&](const VBox* o) {

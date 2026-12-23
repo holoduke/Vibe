@@ -1056,6 +1056,7 @@ private:
         glm::vec3 trail_offset{0.0f};  // barrel tip minus muzzle spawn
         bool      remote = false;      // another player's shot (multiplayer): looks only, no hit decisions
         bool      heavy_bullet = false;
+        bool      pellet = false;           // one of a shotgun's
         bool      rifle = false;       // a bullet (the MR-7, an armed NPC's): a warm tracer, not the laser's magenta
         // THE LASER IS A STRAIGHT RAY (2026-12-01, combat.cpp): no body, no gravity, no flight time. Its way is
         // tested in steps along the aim line in the next update (the same tests as a bolt's), up to hs_end:
@@ -1728,6 +1729,8 @@ private:
         float         wall_pressure[2]{}, previous_heading=0.f, limb_speed=0.f;
         glm::vec3     limb_previous[4]{};
         bool          limb_valid=false;
+        uint8_t       pastime = 0; float pastime_t = 0.0f;   // (npc/pastime.h: what he does while he stands about, for how long)
+        glm::vec4     ember{0.0f}, breath{0.0f};         // (his cigarette's end and the smoke he breathes out: where, and how much)
         float         npc_phase = 0.0f;                // seconds into the loop it plays (npc_world.cpp)
         bool          unarmed = false;                 // nothing in the hands (the station's people: npc_world.cpp)
         bool          pistol = false;                  // armed with the service pistol, not the rifle (an officer on foot: npc_world.cpp)
@@ -1846,14 +1849,14 @@ private:
                       glm::vec3 hit_pos, glm::vec3 hit_dir, float power, const glm::vec3* part_velocity = nullptr,
                       const MpAvatar* from = nullptr, const CorpseBlow* blow = nullptr);     // from the pose in body_R_/body_P_; `from`: the body that was drawn (its look, its last frame)
     bool corpse_part_centres(const glm::mat4& model, glm::vec3* out) const;      // where the ragdoll's parts are in the pose in body_P_ (kCorpseParts of them)
-    bool corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = false);              // a bolt through a body that fell: a knock, blood
+    bool corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = false, bool close = false);              // a bolt through a body that fell: a knock, blood
     // Somebody of the NPC world who was shot standing or walking: the body plays the reaction made
     // for where it was hit (a death clip: docs/animation/actions.md) and, as it loses its balance,
     // becomes the physics' (npc_world.cpp npc_dying_pose).
     struct NpcDying;                                   // (vk_engine/state/npc_dying.h)
     std::vector<NpcDying> npc_dying_;
     void npc_dying_pose(float dt);
-    bool dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy);      // a bolt through somebody on his way down: the physics has him at once
+    bool dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy, bool close);      // a bolt through somebody on his way down: the physics has him at once
     void corpses_update(float dt);
     // LIMBS SHOT OFF (people/gore.cpp; game/gore.h)
     void gore_cut(Corpse& c, int part, glm::vec3 dir, bool thrown);         // (thrown: with the bullet's push, blood and bleeding; else as loaded)
@@ -3271,7 +3274,7 @@ private:
     void      npc_pose(float dt);
     void      draw_npc_bodies(VkCommandBuffer cmd, const glm::mat4& vp);
     // Shooting the station's people (npc_world.cpp) and what it leaves (blood: fx.cpp draws it).
-    bool      npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = true);
+    bool      npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = true, bool close = false);
     // (in_dir: the way a drop was going when it landed - its stain is drawn out along it; grow / max_size:
     //  a pool under a body that spreads - npc_hits.cpp)
     struct Blood { glm::vec3 pos{0.0f}, vel{0.0f}; float t = 0.0f, life = 1.0f, size = 0.05f; bool stain = false, fragment = false; float seed = 0.0f;

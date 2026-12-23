@@ -778,6 +778,11 @@
                     rk_g *= 0.64;
                     rf.alb = mix(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, rf.alb, 0.48);
                 }
+                if (!bedrock) {
+                    vec3 fr_g;
+                    rk_tone *= rk_fracture(vWorldPos, rf_ng, rs_bed_normal(vWorldPos.xz), 0.5 * (length(dFdx(vWorldPos)) + length(dFdy(vWorldPos))), fr_g);
+                    rk_g = 0.6 * rk_g + fr_g;
+                }
                 N = normalize(N - rk_g);
                 rf.nrm = N;
                 rf.h = clamp(rf.h + 0.25 * rk_bm * (1.0 - clamp(rf_ng.y, 0.0, 1.0)), 0.0, 1.0);
@@ -789,11 +794,13 @@
                 // Snow LYING on what faces up, above the ground's snow line: there or not (the
                 // reference's accumulation: binary by slope, its edge broken by the detail normal,
                 // kept out of the raised texels' flanks). And the scan's grain in the gloss, near only.
-                float rate = 0.8 * smoothstep(0.5, 1.0, brunaSnow(vWorldPos,N.z)) * (vWorldPos.y > kSnowLowest ? stream_snow_clear(vWorldPos.xz) : 1.0);      // (none along the stream: scene_ubo.glsl)
+                float rate = 1.02 * smoothstep(0.35, 0.9, brunaSnow(vWorldPos,N.z)) * (vWorldPos.y > kSnowLowest ? stream_snow_clear(vWorldPos.xz) : 1.0);      // (none along the stream: scene_ubo.glsl)
                 if (rf_sand) rate = 0.0;                          // (none on the white sandstone: its country is dry - sandstone_region.glsl)
                 else if (rate > 0.0) rate *= sand_snow_keep(vWorldPos.xz);      // (nor on other rock standing in it; thinning out round it as the ground does)
                 float dn = rf_bump.x + rf_bump.z;
-                float acc = ceil(clamp(rate - 1.0 + N.y - dn * dn * (1.0 - rf.h), 0.0, 1.0));
+                // (a cap lies by the block's own shape, thick enough to bridge the scan's bumps; the bumps only fray its edge)
+                float acc = rate > 0.0 ? smoothstep(0.0, 0.07, rate - 1.0 + mix(N.y, rf_ng.y, 0.6) - 0.50 - 0.5 * dn * dn * (1.0 - rf.h) + 0.10 * (tnoise(vWorldPos.xz * 2.3) - 0.5)) : 0.0;
+                if (acc > 0.0) { N = normalize(mix(N, normalize(rf_ng + vec3(0.0, 1.1, 0.0)), 0.85 * acc)); rf.nrm = N; }
                 albedo = mix(albedo, vec3(0.660, 0.682, 0.715), acc);
                 rf.h = min(rf.h + acc * min(rate, 0.05), 1.0);
                 g_rf_rough = mix(1.0, mix(1.20, 0.74, smoothstep(0.2, 0.8, rf_scan_h)), 1.0 - clamp((cam_dist - 3.0) / 10.0, 0.0, 1.0));
@@ -809,6 +816,8 @@
             if (RK_ON(RK_TOPS)) {
                 float upr = step(0.9848, pc.model[1].y / max(rf_size, 1e-5));
                 float B = clamp(clamp(N.y * N.y, 0.0, 1.0) * clamp((0.3 - 1.0 + N.y) / 0.3, 0.0, 1.0) + rb.w * upr, 0.0, 1.0);
+                // (where the soil thins out it breaks up: tongues and patches, no line along the edge)
+                B = clamp(B + 1.7 * B * (1.0 - B) * (tnoise(vWorldPos.xz * 1.9) + 0.5 * tnoise(vWorldPos.xz * 6.1) - 0.95), 0.0, 1.0);
                 if (rf_sand) B *= 0.35;                           // (slickrock and caprock are mostly bare: a little sand in the hollows of the tops only)
                 if (B > 0.004) {
                     vec3  tg_col, tg_n; float tg_h;

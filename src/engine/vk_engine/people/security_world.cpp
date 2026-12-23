@@ -35,6 +35,7 @@
 // VIBE_TEST_INCIDENT=<frame>,<kind 0..4>,<x>,<z>[,<severity>] (a report without a bomb),
 // VIBE_SECURITY_CAM=1 (the eye is put by the first unit that reaches a scene, looking at it and the hole;
 // with --screenshot the picture is taken a few seconds after its officer is out).
+#include "engine/box_grid.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -194,31 +195,33 @@ void VulkanEngine::hazard_obstacles(std::vector<npc::Obstacle>& obs) const {
     }
 }
 
+// The world's colliders by place (engine/box_grid.h), sorted again when one was added or taken away. Asked from the NPC
+// simulation's job only.
+static BoxGrid<collision::AABB>& solid_grid(const std::vector<collision::AABB>& world, const std::vector<collision::AABB>& places, size_t places_gen,
+                                            const std::vector<collision::AABB>& veg, const std::vector<collision::AABB>& objects) {
+    static BoxGrid<collision::AABB> grid;
+    static size_t sig = 0;
+    const size_t now = 1u + world.size() + veg.size() * 31u + objects.size() * 19u + places_gen * 131u;
+    if (now != sig) {
+        sig = now;
+        grid.clear();
+        for (const auto& a : world) grid.add(a);
+        for (const auto& a : places) grid.add(a);
+        for (const auto& a : veg) grid.add(a);
+        for (const auto& a : objects) grid.add(a);
+    }
+    return grid;
+}
+
 // What stands off the road within r of p (a tree's trunk, a rock, a wall, a guard rail): a car going round
 // a hole over the verge keeps out of it (npc::World::set_solid). The boxes near where it last asked are kept.
 bool VulkanEngine::offroad_solid(glm::vec3 p, float r) const {
     const auto hit = [&](const collision::AABB& a) {
-        if (a.max.x - a.min.x > 800.0f || a.max.z - a.min.z > 800.0f) return false;
         if (a.max.y < p.y + 0.45f || a.min.y > p.y + 3.0f) return false;          // (a floor under the wheels, or something overhead)
         const float dx = std::max(std::max(a.min.x - p.x, p.x - a.max.x), 0.0f), dz = std::max(std::max(a.min.z - p.z, p.z - a.max.z), 0.0f);
         return dx * dx + dz * dz < r * r;
     };
-    static std::vector<collision::AABB> near_boxes;
-    static glm::vec3 near_at(1e9f);
-    static size_t near_sig = 0;
-    const size_t sig = world_.aabbs.size() + wv_cols_.size() * 31u + obj_cols_.size() * 19u + size_t(pkg_colliders_gen()) * 131u;
-    if (sig != near_sig || glm::distance(glm::vec2(p.x, p.z), glm::vec2(near_at.x, near_at.z)) > 80.0f) {
-        near_sig = sig; near_at = p;
-        near_boxes.clear();
-        const auto take = [&](const collision::AABB& a) {
-            if (a.max.x > p.x - 260.0f && a.min.x < p.x + 260.0f && a.max.z > p.z - 260.0f && a.min.z < p.z + 260.0f) near_boxes.push_back(a);
-        };
-        for (const auto& a : world_.aabbs) take(a);
-        for (const auto& a : pkg_colliders()) take(a);
-        for (const auto& a : wv_cols_) take(a);
-        for (const auto& a : obj_cols_) take(a);
-    }
-    for (const auto& a : near_boxes) if (hit(a)) return true;
+    if (solid_grid(world_.aabbs, pkg_colliders(), size_t(pkg_colliders_gen()), wv_cols_, obj_cols_).visit(p.x - r, p.z - r, p.x + r, p.z + r, hit)) return true;
     std::vector<PhysicsWorld::OrientedBox> rails;
     hw_rail_boxes(p, r + 3.0f, rails);
     for (const auto& b : rails) {
@@ -300,10 +303,7 @@ void VulkanEngine::security_tick(float dt) {
                 b.hw = 0.5f * (a.max.x - a.min.x); b.hl = 0.5f * (a.max.z - a.min.z);      // (yaw 0: forward is -z, so the length is along z)
                 out.push_back(b);
             };
-            for (const auto& a : world_.aabbs) take(a);
-            for (const auto& a : pkg_colliders()) take(a);
-            for (const auto& a : wv_cols_) take(a);
-            for (const auto& a : obj_cols_) take(a);
+            solid_grid(world_.aabbs, pkg_colliders(), size_t(pkg_colliders_gen()), wv_cols_, obj_cols_).visit(x0, z0, x1, z1, [&](const collision::AABB& a) { take(a); return false; });
             std::vector<PhysicsWorld::OrientedBox> rails;
             hw_rail_boxes(c, half * 1.42f + 3.0f, rails);
             for (const auto& r : rails) {

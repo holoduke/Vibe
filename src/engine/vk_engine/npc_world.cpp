@@ -74,6 +74,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/town_voice.h"
 #include "engine/tower.h"
 #include "engine/vk_engine/state/works.h"
+#include "npc/pastime.h"
 #include "npc/armed.h"
 #include "npc/cost.h"
 #include "npc/brain.h"
@@ -284,6 +285,11 @@ constexpr Piece kToolbox[] = { { 0, { 0.0f, 0.0f, 0.0f }, { 0.20f, 0.20f, 0.46f 
                                { 0, { 0.0f, 0.23f, 0.0f }, { 0.03f, 0.025f, 0.22f }, { 0.06f, 0.06f, 0.06f }, 0.0f } };
 constexpr Piece kPhone[] = { { 0, { 0.0f, 0.0f, 0.0f }, { 0.074f, 0.154f, 0.009f }, { 0.02f, 0.02f, 0.022f }, 0.0f },
                              { 0, { 0.0f, 0.0f, 0.0047f }, { 0.068f, 0.146f, 0.001f }, { 0.10f, 0.14f, 0.20f }, 0.35f } };
+// (what goes with a pastime - npc/pastime.h; the renderer's own numbers, never on the wire: npc::Item ends at 12)
+constexpr uint8_t kCigaretteItem = 13, kPhoneAtEar = 14, kPhoneCamera = 15;
+constexpr Piece kCigarette[] = { { 1, { 0.0f, 0.0f, 0.0f }, { 0.0040f, 0.027f, 0.0040f }, { 0.86f, 0.85f, 0.82f }, 0.0f },
+                                 { 1, { 0.0f, -0.036f, 0.0f }, { 0.0041f, 0.011f, 0.0041f }, { 0.62f, 0.36f, 0.15f }, 0.0f },
+                                 { 1, { 0.0f, 0.0295f, 0.0f }, { 0.0042f, 0.0032f, 0.0042f }, { 1.0f, 0.26f, 0.05f }, 2.2f } };
 constexpr Piece kTablet[] = { { 0, { 0.0f, 0.0f, 0.0f }, { 0.25f, 0.175f, 0.008f }, { 0.12f, 0.12f, 0.13f }, 0.0f },
                               { 0, { 0.0f, 0.0f, 0.0042f }, { 0.23f, 0.155f, 0.001f }, { 0.12f, 0.17f, 0.24f }, 0.30f } };
 // (2026-12-07, the spotters' viewpoint: binoculars - two barrels along the frame's +y, which the hold turns forward - and a camera
@@ -311,6 +317,8 @@ inline Thing thing(uint8_t item) {
     case npc::Item::Tablet: return { kTablet, 2 };
     case npc::Item::Binoculars: return { kBinoculars, 5 };
     case npc::Item::Camera: return { kCamera, 4 };
+    case npc::Item(kCigaretteItem): return { kCigarette, 3 };
+    case npc::Item(kPhoneAtEar): case npc::Item(kPhoneCamera): return { kPhone, 2 };
     default: return { nullptr, 0 };
     }
 }
@@ -357,6 +365,40 @@ inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
         const float d = drink * drink * (3.0f - 2.0f * drink);
         h.M = frame(glm::mix(low, mouth, d), 0.95f * d);
         grip(h, 1, { 0.046f, -0.005f, 0.0f }, { -0.25f, 0.0f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 0.9f);
+        break; }
+    case npc::Item(kCigaretteItem): {      // (between two fingers: by the hip, up to the lips and down again; its filter end toward him)
+        const glm::vec3 low = C + glm::vec3(0.27f, -0.36f, -0.15f), mouth = C + glm::vec3(0.022f, 0.292f, -0.178f);
+        const float d = drink * drink * (3.0f - 2.0f * drink);
+        glm::vec3 at = glm::mix(low, mouth, d); at += glm::vec3(0.05f, 0.0f, -0.10f) * std::sin(d * 3.14159f);
+        h.M = frame(at, glm::mix(-0.9f, -1.45f, d));
+        h.hands = 2;
+        h.grip[1] = at + glm::mix(glm::vec3(0.0f, 0.065f, 0.035f), glm::vec3(0.052f, -0.050f, -0.012f), d);
+        h.fingers[1] = glm::normalize(glm::mix(glm::vec3(-0.10f, -0.90f, -0.45f), glm::vec3(-0.45f, 0.88f, 0.10f), d));
+        h.palm[1] = glm::normalize(glm::mix(glm::vec3(-1.0f, 0.0f, 0.1f), glm::vec3(-0.25f, -0.10f, 1.0f), d));
+        h.curl[1] = 0.32f;
+        break; }
+    case npc::Item(kPhoneAtEar): {
+        const glm::vec3 low = C + glm::vec3(0.16f, -0.28f, -0.20f), ear = C + glm::vec3(0.098f, 0.335f, -0.050f);
+        const float l = look * look * (3.0f - 2.0f * look);
+        const glm::vec3 at = glm::mix(low, ear, l) + glm::vec3(0.06f, 0.0f, -0.12f) * std::sin(l * 3.14159f);
+        h.M = frame(at, glm::mix(-0.5f, 0.42f, l)) * glm::rotate(glm::mat4(1.0f), -1.45f * l, glm::vec3(0.0f, 1.0f, 0.0f));
+        h.hands = 2;
+        h.grip[1] = at + glm::mix(glm::vec3(0.0f, -0.035f, 0.02f), glm::vec3(0.030f, -0.035f, -0.012f), l);
+        h.fingers[1] = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, -0.3f), glm::vec3(-0.15f, 0.95f, 0.35f), l));
+        h.palm[1] = glm::normalize(glm::mix(glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(-1.0f, 0.0f, 0.05f), l));
+        h.curl[1] = 0.55f;
+        break; }
+    case npc::Item(kPhoneCamera): {         // (lying in both hands, up before the face, its picture toward him)
+        const float l = look * look * (3.0f - 2.0f * look);
+        h.M = frame(glm::mix(C + glm::vec3(0.02f, -0.22f, -0.26f), C + glm::vec3(0.0f, 0.27f, -0.40f), l), glm::mix(-0.75f, -0.05f, l)) *
+              glm::rotate(glm::mat4(1.0f), 1.5708f * l, glm::vec3(0.0f, 0.0f, 1.0f));
+        h.hands = 3;
+        for (int s = 0; s < 2; ++s) {
+            const float sx = s ? 1.0f : -1.0f;
+            h.grip[s] = glm::vec3(h.M[3]) + glm::vec3(sx * glm::mix(0.040f, 0.082f, l), -0.022f, -0.006f);
+            h.fingers[s] = glm::normalize(glm::vec3(-0.45f * sx, 0.85f, -0.10f)); h.palm[s] = glm::normalize(glm::vec3(-0.85f * sx, 0.10f, 0.45f)); h.curl[s] = 0.45f;
+        }
+        h.read = true;
         break; }
     case npc::Item::Leash:
         h.M = frame(C + glm::vec3(.29f,-.37f,-.23f),0);
@@ -415,7 +457,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
-struct Shown { bool disc = false, disc_was = false; glm::mat4 disc_M{1.0f}, disc_P{1.0f}; float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; uint8_t cue=0; glm::mat4 cue_M{1.0f}; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+struct Shown { bool draw = false, breathes = false; bool disc = false, disc_was = false; glm::mat4 disc_M{1.0f}, disc_P{1.0f}; float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; uint8_t cue=0; glm::mat4 cue_M{1.0f}; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
                sports_pose::Gear kit, previous_kit;
                sports_pose::FootballBlend football;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
@@ -478,7 +520,7 @@ constexpr ShotSource shot_source(anim::reaction::Base base) {
 }
 }
 
-bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
+bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy, bool close) {
     const glm::vec3 d = b - a;
     const float dd = glm::dot(d, d);
     NpcDying* who = nullptr; bodyhit::Zone zone = bodyhit::Zone::None; float first = 2.0f;
@@ -494,11 +536,11 @@ bool VulkanEngine::dying_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, boo
     if (!who || first > 1.0f || zone == bodyhit::Zone::None) return false;
     hit = a + d * first;
     const glm::vec3 dir = glm::normalize(d);
-    const bodyhit::Site site{ zone, heavy };
+    const bodyhit::Site site{ zone, heavy, close };
     who->hit_pos = hit; who->hit_dir = dir; who->hit_part = bodyhit::rag_part(zone); who->release = who->t;
     const bool burst = who->av.head_damage.strike(site);
     if (!burst) avatar_wound(who->av, hit, dir, site, true);
-    who->av.loss.strike(site, true, 0.0f);
+    who->av.loss.strike(site);
     spawn_blood(hit, dir, true, site, burst);
     return true;
 }
@@ -1120,7 +1162,7 @@ void VulkanEngine::npc_tick(float dt) {
     if (entry) {
         glm::vec3 entryLeft,entryRight; float entryLegs;
         seatAvailable=jeep_passenger_seat(entry->car_index,passenger,entryLeft,entryRight,entryLegs);
-    } else if (jeep_driving() && jeep_ride_<0 && !story_active() && (!net_ || net_->role()==net::Role::Off)) {
+    } else if (jeep_driving() && jeep_ride_<0 && !story_active() && (!net_ || net_->role()==net::Role::Off || net_->role()==net::Role::Solo)) {
         const auto car=std::find(jeep_all_.begin(),jeep_all_.end(),jeep_);
         glm::vec3 left,right;
         float legs;
@@ -2190,6 +2232,7 @@ void VulkanEngine::npc_pose(float dt) {
         bool bc_group = false;           // (... one of a group at the bar: its clips are not played left for right)
         bool bc_calm_arms = false;       // (... its talker: the listening loop's arms laid over half - engine/talk_calm.h)
         bool beach_at = false;           // (at something with friends on the beach: people/beach_play.h)
+        uint8_t pastime = 0;                  // (npc::pastime::Kind: what he does while he stands about)
         bool party_at = false; int party_mirror = -1; float party_share = -1.0f;      // (one of the party centre's people: people/party_play.h)
         bool loop_seat = false, loop_walk = false;
         // WHO IT IS (anim/person_style.h): where in a loop this person starts, how fast it is
@@ -2431,6 +2474,21 @@ void VulkanEngine::npc_pose(float dt) {
                 if (d == barcrowd::Doing::Talk && bc_group && !talkcalm::off() && have("grp_listen")) { layer_nm = "grp_listen"; layer_mask = anim::LayerMask::Arms; bc_calm_arms = true; }
             }
             if (tp && !tp->own_clip) { loop_nm = have(tp->clip) ? tp->clip : nullptr; bc_time = -1.0f; bc_group = false; }      // (talked to: the plain stand, or the serve's clip)
+            // WHAT HE DOES WHILE HE STANDS ABOUT (npc/pastime.h): a clip of life_motion.qanim, from its start; the thing in the hand is below
+            {
+                const npc::pastime::Kind now = npc::pastime::of(v.act_t);
+                if (v.kind == npc::Kind::Person && v.pose == npc::Pose::Stand && v.act == npc::Act::None && (v.style <= 4 || v.style == npc::sports::resting) &&
+                    now != npc::pastime::None && !tp && near_[k].car < 0 && npc::mood_of(v.mood) == npc::Mood::Calm && a.unarmed) {
+                    static const char* kPast[npc::pastime::kKinds] = { nullptr, "kimodo_life_smoke_a", "kimodo_life_smoke_b", "kimodo_life_smoke_out", "kimodo_life_phone_call",
+                        "kimodo_life_photo", "kimodo_life_search_pockets", "kimodo_life_search_ground", "kimodo_life_search_squat", "kimodo_life_tie_shoe",
+                        "kimodo_life_cold_hands", "kimodo_life_jog_rest", "kimodo_life_stretch_thigh", "kimodo_life_stretch_calf" };
+                    if (a.pastime != now) { a.pastime = now; a.pastime_t = 0.0f; } else a.pastime_t += dt;
+                    pastime = now;
+                    const bool loops = npc::pastime::smoking(now) || now == npc::pastime::Phone || now == npc::pastime::ColdHands;
+                    if (have(kPast[now])) { loop_nm = kPast[now]; layer_nm = nullptr; if (!loops) bc_time = a.pastime_t; }
+                    else if (!loops) loop_nm = nullptr;
+                } else a.pastime = 0;
+            }
             // FRIENDS ON THE BEACH (people/beach_play.h): the clip and its time are the game's, or how far down on the sand he is.
             if (beachplay::at_it(v) && !tp) {
                 const beachplay::Clip bp = beachplay::clip(v);
@@ -2976,6 +3034,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (bc_group) in.action_mirror = false;      // (a glass, a handshake: the right hand)
                 if (beach_at && (bc_time >= 0.0f || v.style == npc::beachlife::kRing || v.style == npc::beachlife::kCastle)) in.action_mirror = false;
                 if (party_mirror >= 0) in.action_mirror = party_mirror == 1;
+                if (pastime) in.action_mirror = false;      // (what he holds is in the right hand)
             }
             in.action_in_place = loop_walk || beach_at;
             if (loop_walk) {
@@ -3014,7 +3073,8 @@ void VulkanEngine::npc_pose(float dt) {
         { vibe::fn_part([&] {
             carry::Shown& sh = g_carry_shown[size_t(body_of[k])];
             if (sh.id != a.id || a.fresh_pose) { sh = carry::Shown{}; sh.id = a.id; }
-            sh.item = 0; sh.drumming=false; sh.cup_lift=0; sh.cue=0;
+            a.ember.w = a.breath.w = 0.0f;
+            sh.item = 0; sh.draw = sh.breathes = false; sh.drumming=false; sh.cup_lift=0; sh.cue=0;
             sh.previous_kit=sh.kit;
             sh.kit.style=0;
             {   // (a tool goes with the clip: the broom with the sweeping, the wands with the signals)
@@ -3033,6 +3093,8 @@ void VulkanEngine::npc_pose(float dt) {
             // (the ways of walking and standing that are at a phone: the phone)
             const bool phone_clip = v.act == npc::Act::None && ((v.pose == npc::Pose::Walk && v.look % 8 == 4) || (v.pose == npc::Pose::Stand && v.style == 3));
             if (!item && near_[k].car < 0 && phone_clip) item = uint8_t(npc::Item::Phone);
+            if (!item && pastime && near_[k].car < 0)
+                item = npc::pastime::smoking(int(pastime)) ? carry::kCigaretteItem : pastime == npc::pastime::Phone ? carry::kPhoneAtEar : pastime == npc::pastime::Photo ? carry::kPhoneCamera : uint8_t(0);
             // A wounded walker switches briefly to a run as they recoil.
             // Keep a carried handle in the hand until that hand has to plant.
             if ((run && !carry::has_handle(item)) || crawling || a.seated || v.pose == npc::Pose::Sit) item = 0;
@@ -3056,6 +3118,14 @@ void VulkanEngine::npc_pose(float dt) {
                     //  forearm 62 rad/s; VIBE_LOG_NPC_ANIM)
                     if (ph < 2.6f) drink = glm::clamp(std::sin(ph / 2.6f * 3.14159f) * 1.7f, 0.0f, 1.0f) * (1.0f - glm::smoothstep(0.7f, 1.2f, std::abs(v.speed)));
                 }
+                // A PASTIME'S THING: a draw at the cigarette every 7 - 10 s; the phone up at the ear, or before the face for a picture
+                if (item == carry::kCigaretteItem) {
+                    const float per = 7.0f + float(a.id % 4u), ph = std::fmod(a.pastime_t, per);
+                    drink = glm::smoothstep(1.6f, 2.5f, ph) * (1.0f - glm::smoothstep(4.0f, 4.9f, ph));
+                    sh.draw = ph > 2.5f && ph < 4.0f; sh.breathes = ph > 4.7f && ph < 6.2f;
+                }
+                if (item == carry::kPhoneAtEar) look = glm::smoothstep(0.3f, 1.2f, a.pastime_t) * (1.0f - glm::smoothstep(npc::pastime::kTakes[npc::pastime::Phone] - 1.1f, npc::pastime::kTakes[npc::pastime::Phone] - 0.2f, a.pastime_t));
+                if (item == carry::kPhoneCamera) look = glm::smoothstep(1.0f, 2.0f, a.pastime_t) * (1.0f - glm::smoothstep(4.4f, 5.3f, a.pastime_t));
                 // THE BAR'S CROWD: a sip while listening (from the turn's start); a toast - the glass up toward the group's
                 // middle, a touch of the glasses, then a drink (bar_crowd.h kToastS)
                 float toast_up = 0.0f, toast_t = 0.0f;
@@ -3130,6 +3200,10 @@ void VulkanEngine::npc_pose(float dt) {
                 for (int s = 0; s < 2; ++s) { in.hold_grip[s] = h.grip[s]; in.hold_fingers[s] = h.fingers[s]; in.hold_palm[s] = h.palm[s]; in.hold_curl[s] = h.curl[s]; }
                 if (h.read && !act_item) { in.has_look_at = true; in.look_at = glm::vec3(h.M[3]); in.look_weight = 3.0f; in.look_id = 8; }
                 sh.item = item; sh.M = h.M;
+                if (item == carry::kCigaretteItem) {
+                    a.ember = glm::vec4(glm::vec3(rf.model * h.M * glm::vec4(0.0f, 0.032f, 0.0f, 1.0f)), sh.draw ? 1.0f : 0.45f);
+                    a.breath = glm::vec4(glm::vec3(rf.model * glm::vec4(C + glm::vec3(0.0f, 0.29f, -0.17f), 1.0f)), sh.breathes ? 1.0f : 0.0f);
+                }
                 if (item==uint8_t(npc::Item::Leash)) {
                     sh.pace=glm::clamp(std::abs(v.speed)/1.25f,0.f,1.f);
                     sh.stride=std::fmod(sh.stride+dt*std::abs(v.speed)*8.5f,6.2831853f);

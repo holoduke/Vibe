@@ -294,7 +294,9 @@
     }
     // (land_light: a slope's share of the open land below its horizon - the ground's bounce rays skip the ground)
     // (canopy_light: what the leaves over the place pass down, for the share of the sky they hide)
-    vec3 prb_fill = sl_ground_sky(rm_fill, ao_shaped, mix(rm_sky_open, 1.0, 0.45 * bay_sky), 1.0 - bay_sky) + land_light(nor) * ao_shaped;
+    // (above the tree line it is rock that hides the sky, not leaves: green light through a boulder turned the snow beside it green)
+    float leaves = (1.0 - bay_sky) * (1.0 - smoothstep(62.0, 92.0, rm_far_chart() ? pos.y : rangeClimateY(pos.y, pos.xz)));
+    vec3 prb_fill = sl_ground_sky(rm_fill, ao_shaped, mix(rm_sky_open, 1.0, 0.45 * bay_sky), leaves) + land_light(nor) * ao_shaped;
     lin += prb_fill;
     vec3 prb_sun = sl_sun(dif * sha * cl_sh) * g_rm_sun_tint;      // (road_probe.glsl)
     vec3 prb_sheen = vec3(0.0);

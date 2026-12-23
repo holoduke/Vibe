@@ -513,6 +513,7 @@ add_library(vibe_core STATIC
     src/engine/sector.cpp
     src/engine/region_tile.cpp
     src/engine/volcano.cpp
+    src/engine/range.cpp
     src/engine/net/handoff.cpp
     src/game/physics.cpp
     src/game/collision.cpp
