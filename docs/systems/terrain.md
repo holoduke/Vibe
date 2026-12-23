@@ -202,6 +202,14 @@ The [tree stream](../../src/engine/vk_engine/nature/veg_stream.cpp) reuses the l
 
 The stream, tree shadows and rendering measure the camera height against the mountain surface, capped at the upper limit of the dead stands. That keeps trunk collision active near a driver on the pass. The `[volcano]` tests sample the survey, compare three elevation bands and check the height used for collision and detail.
 
+## Trunks, feet and dead trees
+
+`eztree.cpp` puts smoothed rings between the grown ones on the nearest mesh, with a slightly
+uneven thickness, so a trunk bends instead of folding. A foot on a slope is one piece with its trunk:
+`tree_roots.h foot_hold` keeps the part on the trunk's wall with the trunk and gives the
+ground only the roots further out (`veg_roots.glsl` is the twin). The foot carries the trunk's
+bark. Broken dead trees keep a few long limbs and short splintered stubs; dead bark is grey.
+
 ## Bruna Lookout
 
 The east shoulder below the rim has a level parking terrace at (−2520, 851.03125, 3195), about 830 m above sea level. The pass continues uphill from the turnout near survey station 2863. The home map has a parking marker and the Location menu puts the visitor on the central crossing. The binocular viewers are scenery.

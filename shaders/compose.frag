@@ -101,6 +101,7 @@ layout(set = 0, binding = 11) uniform sampler2D u_ltm;
 #include "compose_hdr.glsl"
 // Camera weather, heat and the moon (vk_engine/lens_fx.cpp, shaders/lens_fx.comp): the water
 // on the lens (r thickness), the heat-shimmer offsets (uv), and their block.
+layout(set = 0, binding = 15) uniform sampler2D u_land_hit;      // the terrain's hit record: y = 3: ground, x metres away (terrain_rm_main_hit.glsl)
 layout(set = 0, binding = 12) uniform sampler2D u_lens;
 layout(set = 0, binding = 13) uniform sampler2D u_shimmer;
 layout(std430, set = 0, binding = 14) readonly buffer LensFx {
@@ -1039,7 +1040,25 @@ void main() {
         bool in_air = obj_depth < 0.99998 && view_ray(uvp).y < -1e-4 &&
                       obj_dist < 0.6 * max(alt_m - 220.0, 0.0) / max(-view_ray(uvp).y, 1e-4);
         in_air = in_air || (obj_depth < 0.99998 && view_ray(uvp).y >= -1e-4 && alt_m > 3000.0);
-        if (!uw && !in_air && pc.atmo.x > 0.5 && alt_m > 100.0 && alt_m < 60000.0 && obj_depth > 0.9995) {
+        // THE LONG RANGE (2026-12-23, the owner: "the horizon is seen through the mountains"). The fade below goes by where a ray
+        // could first meet the PLAIN; the range stands in front of that, so its slopes under the eye's level faded into the
+        // horizon behind it while its summits stood. Its pixels go by the distance the march found (it reaches 32 km:
+        // terrain_rm_main_hit.glsl), below and above the eye's level alike.
+        float on_range = 0.0;
+        if (!uw && obj_w > 0.0 && obj_depth > 0.9995 && u_exposure.gf1.y > 0.9999) {
+            vec4 land = texelFetch(u_land_hit, ivec2(uvp * vec2(textureSize(u_land_hit, 0))), 0);
+            vec3 dir = view_ray(uvp);
+            vec2 at = 6360000.0 * u_exposure.gf1.xz + land.x * (dir.x * u_exposure.gf0.xz + dir.z * u_exposure.gf2.xz);     // (home metres)
+            if (land.y == 3.0 && at.x < -5000.0 && at.x > -22100.0 && abs(at.y) < 65700.0) {
+                on_range = smoothstep(-5000.0, -5900.0, at.x);
+                float gone = on_range * smoothstep(22000.0, 31000.0, land.x);
+                if (gone > 0.0 && pc.atmo.x > 0.5) {
+                    hdr_obj = mix(hdr_obj, atmo_sky(normalize(vec3(dir.x, max(dir.y, 0.004), dir.z))) * obj_w, gone);
+                    planet_w = gone * obj_w;
+                }
+            }
+        }
+        if (!uw && !in_air && on_range < 1.0 && pc.atmo.x > 0.5 && alt_m > 100.0 && alt_m < 60000.0 && obj_depth > 0.9995) {
             vec3 pdir = view_ray(uvp);
             if (pdir.y < -1e-4) {
                 float fl = clamp(1500.0 + alt_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, alt_m));
@@ -1050,7 +1069,7 @@ void main() {
                 // for a distance between 100 and 300 m up).
                 float tp = max(alt_m - 220.0, 0.0) / (-pdir.y);
                 float range = tp / max(fl, 1.);
-                float wf = smoothstep(0.45, 0.92, range);
+                float wf = smoothstep(0.45, 0.92, range) * (1.0 - on_range);
                 // At eye level the 220 m plain can be beyond the horizon
                 // while Bruna is right in front of it. Keep the local hit
                 // along rays crossing the cone before the far fade begins.
@@ -1102,7 +1121,7 @@ void main() {
                     }
                     hdr_obj = mix(hdr_obj, tgt * obj_w, wf);
                     if (rim) hdr_sky = mix(hdr_sky,tgt * edge_w,wf);
-                    planet_w = wf * obj_w;
+                    planet_w = max(planet_w, wf * obj_w);
                 }
             }
         }

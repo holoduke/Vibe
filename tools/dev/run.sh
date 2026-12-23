@@ -44,7 +44,7 @@ for i in 1 2 3 4; do
   while [ -d "$BL" ]; do ping -n 6 127.0.0.1 > /dev/null; done
   touch -c "$R"      # (-c: never make a FILE called .runlock when the folder is gone - mkdir could then never take it)
   # Allow resolution-specific HUD checks with VIBE_TEST_SIZE=WxH among the extras.
-  env VIBE_TEST_SIZE=1280x720 "$@" VIBE_CFG=build/trshot/$n.cfg VIBE_NO_NET=1 VIBE_TEST_HOLD=1 $exe --frames $fr --screenshot build/trshot/$n.png --screenshot-after $((fr-100)) --log build/trshot/$n.log > /dev/null 2>&1
+  env VIBE_TEST_SIZE=1280x720 "$@" VIBE_CFG=build/trshot/$n.cfg VIBE_NO_NET=1 ${NOHOLD:-VIBE_TEST_HOLD=1} $exe --frames $fr --screenshot build/trshot/$n.png --screenshot-after $((fr-100)) --log build/trshot/$n.log > /dev/null 2>&1
   [ -f build/trshot/$n.png ] && { report 2>/dev/null; exit 0; }
   # (a run whose window was closed from outside - its X, somebody at the PC - is not started again: window.cpp says so in the log)
   if grep -aq "CLOSED FROM OUTSIDE.*the run ends here" build/trshot/$n.log 2>/dev/null; then echo "CLOSED FROM OUTSIDE (the window's X or a program asking it to close - see [window] in build/trshot/$n.log): not started again"; exit 3; fi

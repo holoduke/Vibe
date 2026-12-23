@@ -355,6 +355,29 @@ vec3 veg_bark_surface(vec3 ring, vec3 dx, vec3 dy, vec3 px, vec3 py, inout vec3 
     return wood;
 }
 
+// The foot of a tree and its roots: near the stem the stem's own mapping (ring), out along the roots - `along` 0 .. 1 - one that
+// runs with them: across the root by its place round the tree and its height, along it by the distance from the stem.
+vec3 veg_root_bark(vec3 ring, vec3 dx, vec3 dy, vec3 p, vec3 px, vec3 py, float along, inout vec3 n) {
+    vec3 n0 = n, n1 = n;
+    vec3 stem = along < 0.999 ? veg_bark_surface(ring, dx, dy, px, py, n0) : vec3(0.0);
+    if (along <= 0.001) { n = n0; return stem; }
+    float d = max(length(p.xz), 0.05);
+    vec2 o = p.xz / d, a = vec2(-o.y, o.x);
+    vec3 lx = dFdx(p), ly = dFdy(p);
+    vec2 uv = vec2(atan(o.y, o.x) * d + p.y, d) * 0.55;
+    vec2 gx = vec2(dot(lx.xz, a) + lx.y, dot(lx.xz, o)) * 0.55;
+    vec2 gy = vec2(dot(ly.xz, a) + ly.y, dot(ly.xz, o)) * 0.55;
+    vec3 wood = textureGrad(u_albedo[16], uv, gx, gy).rgb;
+    vec3 bump = nm_unpack(textureGrad(u_normal[16], uv, gx, gy).rgb);
+    vec3 t = (px * gy.y - py * gx.y) * sign(gx.x * gy.y - gx.y * gy.x);
+    t -= n * dot(t, n);
+    t *= inversesqrt(max(dot(t, t), 1e-25));
+    vec3 b = cross(t, n);
+    n1 = normalize(n * max(0.35, bump.z) + 0.78 * (t * bump.x + b * bump.y));
+    n = normalize(mix(n0, n1, along));
+    return mix(stem, wood, along);
+}
+
 // Keep leaf cuticles dielectric. As the photograph minifies, individual
 // reflections broaden until the entire spray shades like the far card.
 float veg_leaf_finish(bool baked, vec2 dx, vec2 dy) {
@@ -1008,7 +1031,8 @@ void main() {
     if (is_terrain) {
 #include "cube_main_terrain.glsl"   // main(): mesh-terrain surface (splat layers, road, terrain parallax + self-shadow)
     } else if (wood_uv) {
-        albedo = vColor * veg_bark_surface(vObjectNormal, plant_dx, plant_dy, world_dx, world_dy, N);
+        if (vUv.x > 2.5) albedo = vColor * veg_root_bark(vObjectNormal, plant_dx, plant_dy, vObjectPos, world_dx, world_dy, clamp(vUv.x - 3.0, 0.0, 1.0), N);
+        else albedo = vColor * veg_bark_surface(vObjectNormal, plant_dx, plant_dy, world_dx, world_dy, N);
     } else if (albedo_idx_raw == -67) {
         // Rook: use part-local coordinates so the finish follows the hinge.
         vec3 p = vObjectPos;

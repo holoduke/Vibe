@@ -847,7 +847,7 @@ void VulkanEngine::pfx_write_sets() {
         for (int s = 0; s < kHistorySlots; ++s) {
             if (!compose_->desc_sets[s]) continue;
             P.compose_sets[s] = pfx_alloc_set(device_, P.pool, compose_->desc_set_layout);
-            for (uint32_t b = 0; b < 15; ++b) {      // (12 - 14: lens_fx.cpp - the lens water, the shimmer, its block)
+            for (uint32_t b = 0; b < 16; ++b) {      // (12 - 14: lens_fx.cpp - the lens water, the shimmer, its block)
                 VkCopyDescriptorSet c{ VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET };
                 c.srcSet = compose_->desc_sets[s]; c.srcBinding = b;
                 c.dstSet = P.compose_sets[s]; c.dstBinding = b; c.descriptorCount = 1;
@@ -864,7 +864,7 @@ void VulkanEngine::pfx_write_sets() {
         for (int s = 0; s < kHistorySlots; ++s) {
             if (!compose_->desc_sets[s]) continue;
             P.compose_sets_dof[s] = pfx_alloc_set(device_, P.pool, compose_->desc_set_layout);
-            for (uint32_t b = 0; b < 15; ++b) {
+            for (uint32_t b = 0; b < 16; ++b) {
                 VkCopyDescriptorSet c{ VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET };
                 c.srcSet = compose_->desc_sets[s]; c.srcBinding = b;
                 c.dstSet = P.compose_sets_dof[s]; c.dstBinding = b; c.descriptorCount = 1;

@@ -440,6 +440,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         }
         in.crouch = p.crouch_factor;
         in.traversal = p.traversal.pose();
+        in.player_motion = opt.player_layers;      // (the game's own player: body_drive::fill)
         const float S = game::Player::kBodyScale;
         in.eye_local = glm::vec3(0.0f, game::Player::kHalfExtents.y + p.eye_offset_y(), -0.11f) / S;
         in.stand_eye_height = game::Player::kBodyEyeHeight;

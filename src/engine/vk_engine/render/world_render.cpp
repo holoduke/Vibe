@@ -146,7 +146,14 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     // saving for the view along the ground. From the air it showed: a smoothed version of the land
     // under the camera inside 1.5 km and the full one (raymarch_far) beyond, the border between the
     // two sweeping over the land while climbing. Airborne, the LOD distances move out of range.
-    rm_air_lod_k_ = 1.0f + 40.0f * glm::smoothstep(80.0f, 350.0f, fv.eye_pos.y - rt_.water_level);
+    // (2026-12-23: the height over the GROUND, not over the sea. Somebody who stood on a mountain of 700 m was "in the air":
+    //  no relief on the ground at his feet - ssdm.cpp - and the far detail redrawn while he walked up or down between 80 and
+    //  350 m. It follows a cliff's edge in a second, not in a frame.)
+    {
+        const float over = fv.eye_pos.y - std::max(sample_terrain_height(fv.eye_pos.x, fv.eye_pos.z), rt_.water_level);
+        const float want = 1.0f + 40.0f * glm::smoothstep(80.0f, 350.0f, over);
+        rm_air_lod_k_ += (want - rm_air_lod_k_) * (frame_number_ < 3 || std::abs(want - rm_air_lod_k_) < 0.02f ? 1.0f : std::min(last_frame_dt_ * 3.0f, 1.0f));
+    }
     // Aiming narrows the view a little: 0.72 of the view's height (VIBE_AIM_FOV=<vertical degrees>
     // instead; it was a fixed 62 against the old vertical 80).
     {

@@ -770,7 +770,7 @@ TEST_CASE("Traversal clips brace, rise and scramble on the shipped rig", "[anim]
         CHECK(metrics.turn_pop < (sc->hill ? 35.f : 50.f));
         if (sc->hill) {
             CHECK(metrics.slide < 3.f);
-            CHECK(metrics.turn_pop < 22.f);
+            CHECK(metrics.turn_pop < (name.starts_with("hill40") ? 24.f : 22.f));      // (40 degrees is run upright since 2026-12-23, not crawled)
             CHECK(metrics.pop_cm < 12.f);
         }
         if (name == "step_up") {
@@ -1558,4 +1558,32 @@ TEST_CASE("Occupied hands keep the capture even with a walk request", "[anim][pe
         }
         CHECK(error<1e-5f);
     }
+}
+
+TEST_CASE("The player leans into a hill, slows on it and takes hands only on the steepest", "[anim][gait][traversal]") {
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/";
+    AnimationSet set;
+    std::string why;
+    REQUIRE(set.load((dir+"soldier.qanim").c_str(), &why, (dir+"player_motion.qanim").c_str()));
+    const auto& rig = set.runtime->rig();
+    auto lean = [&](const char* name, float& speed) {      // mean forward lean of hips -> neck, degrees
+        gait::Options opt;
+        opt.player_layers = true;
+        std::vector<gait::Frame> frames;
+        speed = gait::run(set, *gait::find_scenario(name), &frames, opt).speed;
+        float sum = 0.f;
+        for (const auto& f : frames) {
+            const glm::vec3 d = f.model[size_t(rig[Role::Neck])] - f.model[size_t(rig[Role::Hips])];
+            sum += std::atan2(-d.z, d.y) * 57.29578f;
+        }
+        return sum / float(frames.size());
+    };
+    float v0, v20, v40, down;
+    const float flat = lean("lab_run", v0), l20 = lean("hill20_up_run", v20), l40 = lean("hill40_up_run", v40), ld = lean("hill30_down_run", down);
+    INFO("lean flat " << flat << ", 20 deg " << l20 << ", 40 deg " << l40 << ", down " << ld << "; pace " << v0 << " " << v20 << " " << v40 << " " << down);
+    CHECK(l20 > flat + 2.f);
+    CHECK(l40 > l20 + 3.f);
+    CHECK(l40 < flat + 22.f);
+    CHECK(ld < flat + .5f);
+    CHECK(v20 < v0); CHECK(v40 < .8f * v0); CHECK(v40 > .5f * v0);
 }

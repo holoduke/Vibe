@@ -424,6 +424,11 @@ endif()
 # We only take the headers and copy the DLLs next to the exe.
 # (Until 2026-11-24: v1.1.4, one amd_fidelityfx_vk.dll in PrebuiltSignedDLL/.)
 set(FFX_SDK_ROOT "${CMAKE_SOURCE_DIR}/external/FidelityFX-SDK")
+# (a git worktree has neither SDK - one is a submodule, the other a download: both are read from the main tree. Without them
+#  the game runs with no upscaler at all, at half the frame rate, and only a line in the log says so.)
+if(_vibe_main_tree AND NOT EXISTS "${FFX_SDK_ROOT}/Kits")
+    set(FFX_SDK_ROOT "${_vibe_main_tree}/external/FidelityFX-SDK")
+endif()
 set(FFX_SDK_KIT "${FFX_SDK_ROOT}/Kits/FidelityFX")
 set(FFX_SDK_DLLS amd_fidelityfx_loader_vk.dll amd_fidelityfx_upscaler_vk.dll amd_fidelityfx_framegeneration_vk.dll)
 if(EXISTS "${FFX_SDK_KIT}/signedbin/amd_fidelityfx_loader_vk.dll")
@@ -1047,6 +1052,9 @@ endif()
 # AFTER vulkan-1.lib on the link line, so every vk* call still resolves
 # to the regular Vulkan loader.
 set(SL_ROOT "${CMAKE_SOURCE_DIR}/external/streamline")
+if(_vibe_main_tree AND NOT EXISTS "${SL_ROOT}/lib")
+    set(SL_ROOT "${_vibe_main_tree}/external/streamline")
+endif()
 if(WIN32 AND EXISTS "${SL_ROOT}/lib/x64/sl.interposer.lib")
     target_include_directories(vibe_engine PUBLIC "${SL_ROOT}/include")
     target_compile_definitions(vibe_engine PUBLIC VIBE_HAVE_STREAMLINE=1)
