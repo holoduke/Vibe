@@ -201,7 +201,8 @@ void VulkanEngine::draw(uint32_t img_index) {
             char buf[512];
             std::snprintf(buf, sizeof(buf), "%s.%02d.ppm",
                           opts_.screenshot_path.c_str(), idx);
-            screenshot_path_this_frame = buf;
+            const std::string& sp = opts_.screenshot_path;
+            screenshot_path_this_frame = sp.size() > 4 && sp.compare(sp.size() - 4, 4, ".mp4") == 0 ? sp : std::string(buf);      // (one film: screenshot.cpp)
             screenshot_is_oneshot = (idx + 1 >= opts_.screenshot_burst);
         }
     }

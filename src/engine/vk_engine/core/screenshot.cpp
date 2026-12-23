@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <vector>
@@ -52,6 +53,21 @@ void VulkanEngine::capture_screenshot(VkCommandBuffer cmd, VkImage src,
     vkCmdPipelineBarrier2(cmd, &hdi);
 }
 
+// One frame more of a film: raw pictures into an ffmpeg (on the PATH) that runs as long as the game does, 60 a second of the game's own
+// time (VIBE_SHOT_CLOCK=1). Almost without loss: a cut encodes it again.
+static void film_frame(const std::string& path, uint32_t w, uint32_t h, const std::vector<uint8_t>& rgb) {
+    struct Pipe { FILE* f = nullptr; ~Pipe() { if (f) _pclose(f); } };
+    static Pipe pipe; static bool tried = false;
+    if (!tried) {
+        tried = true;
+        const std::string cmd = "ffmpeg -nostdin -hide_banner -loglevel error -y -f rawvideo -pix_fmt rgb24 -s " + std::to_string(w) + "x" + std::to_string(h) +
+                                " -framerate 60 -i pipe:0 -vf scale=out_color_matrix=bt709:out_range=tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libx264 -preset veryfast -crf 12 -pix_fmt yuv420p \"" + path + "\"";
+        pipe.f = _popen(cmd.c_str(), "wb");
+        log::infof("[film] %s: %s", path.c_str(), pipe.f ? "started" : "ffmpeg could not be started");
+    }
+    if (pipe.f && std::fwrite(rgb.data(), 1, rgb.size(), pipe.f) != rgb.size()) { log::errorf("[film] ffmpeg stopped"); _pclose(pipe.f); pipe.f = nullptr; }
+}
+
 void VulkanEngine::write_ppm(const std::string& path, uint32_t w, uint32_t h) {
     vmaInvalidateAllocation(allocator_, readback_alloc_, 0, VK_WHOLE_SIZE);   // non-coherent memory
     VmaAllocationInfo info{};
@@ -70,10 +86,11 @@ void VulkanEngine::write_ppm(const std::string& path, uint32_t w, uint32_t h) {
     }
 
     const bool png = path.size() > 4 && path.compare(path.size() - 4, 4, ".png") == 0;
+    const bool film = path.size() > 4 && path.compare(path.size() - 4, 4, ".mp4") == 0;      // (--screenshot-burst into one film: no 6 MB picture a frame on the disk)
     std::vector<uint8_t> all;
-    if (png) all.resize(size_t(w) * h * 3);
+    if (png || film) all.resize(size_t(w) * h * 3);
     std::ofstream out;
-    if (!png) {
+    if (!png && !film) {
         out.open(path, std::ios::binary);
         if (!out) {
             log::errorf("failed to open screenshot path: %s", path.c_str());
@@ -114,10 +131,11 @@ void VulkanEngine::write_ppm(const std::string& path, uint32_t w, uint32_t h) {
             row[x * 3 + 1] = px[1];
             row[x * 3 + 2] = px[0];
         }
-        if (png) std::memcpy(all.data() + size_t(y) * w * 3, row.data(), row.size());
+        if (png || film) std::memcpy(all.data() + size_t(y) * w * 3, row.data(), row.size());
         else out.write(reinterpret_cast<const char*>(row.data()),
                        static_cast<std::streamsize>(row.size()));
     }
+    if (film) { film_frame(path, w, h, all); return; }
     if (png) join_shots::measure(all.data(), w, h, current_frame_view_.vp, path);      // (a road join's picture: its two patches, to the log)
     if (png && !stbi_write_png(path.c_str(), int(w), int(h), 3, all.data(), int(w) * 3))
         log::errorf("failed to write screenshot: %s", path.c_str());

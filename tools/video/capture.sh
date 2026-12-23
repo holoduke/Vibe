@@ -1,7 +1,8 @@
 #!/bin/bash
 # The trailer's shots (docs/video/trailer.mp4): each a run of the game through the run lock (one game copy at
 # a time, as build/trshot/run.sh), N consecutive frames of 1920 x 1080 at the fixed 60 Hz step of a --frames run,
-# encoded at once to build/trshot/video/clips/<name>.mp4 (the frames are deleted after).
+# written straight into build/trshot/video/clips/<name>.mp4 (--screenshot <file>.mp4 --screenshot-burst: the game feeds an ffmpeg).
+# VIDEO_CFG=<file>: the settings to film with (default build/trshot/jam2.cfg). A piece of a story scene: VIBE_STORY=intro;VIBE_STORY_FILM=<from>,<to>.
 #   bash tools/video/capture.sh [name ...]          (no name: every shot of tools/video/shots.txt)
 # VIDEO_BUILD=<name>: the exe of build_<name> (default: build\vibe.exe). The cut: tools/video/edit.sh.
 # REAL TIME: a frame of the burst takes ~0.4 s to write, and the game's clock for water, wind, clouds and lamps is the
@@ -30,7 +31,7 @@ grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch afte
       -e "s/^player_pos_z = .*/player_pos_z = $z/" -e "s/^player_yaw = .*/player_yaw = $yaw/" \
       -e "s/^player_pitch = .*/player_pitch = $pitch/" -e "s/^time_of_day = .*/time_of_day = 15/" \
       -e "s/^day_night_enabled = .*/day_night_enabled = 0/" -e "s/^weapons_enabled = .*/weapons_enabled = 0/" \
-      build/trshot/jam2.cfg > $cfg
+      ${VIDEO_CFG:-build/trshot/jam2.cfg} > $cfg
   for kv in $(echo "$more" | tr ';' ' '); do case "$kv" in cfg:*=*) k=${kv#cfg:}; k=${k%%=*}; v=${kv#*=}
       if grep -q "^$k = " $cfg; then sed -i "s/^$k = .*/$k = $v/" $cfg; else echo "$k = $v" >> $cfg; fi ;; esac; done
   out=$W/raw/$n
@@ -48,16 +49,16 @@ grep -v '^#' ${SHOTS:-tools/video/shots.txt} | while read n x y z yaw pitch afte
   for try in 1 2 3; do
     touch -c "$R"
     env VIBE_CFG=$cfg VIBE_NO_NET=1 VIBE_TEST_SIZE=${VIDEO_SIZE:-1920x1080} VIBE_SHOT_CLOCK=1 $hud $body "$@" \
-        $EXE --frames $((after + frames + 60)) --screenshot $out/f --screenshot-after $after --screenshot-burst $frames \
+        $EXE --frames $((after + frames + 60)) --screenshot $out/f.mp4 --screenshot-after $after --screenshot-burst $frames \
         --log $W/v_$n.log > /dev/null 2>&1 < /dev/null
-    [ "$(ls $out | wc -l)" -ge "$frames" ] && break
+    got=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets -of csv=p=0 $out/f.mp4 2>/dev/null | tr -d '\r'); got=${got:-0}
+    [ "$got" -ge "$frames" ] && break
     rmdir "$R" 2>/dev/null; ping -n 60 127.0.0.1 > /dev/null
     until mkdir "$R" 2>/dev/null; do ping -n 6 127.0.0.1 > /dev/null; done
   done
   rmdir "$R" 2>/dev/null
-  got=$(ls $out | wc -l)
   if [ "$got" -gt 0 ]; then
-    ffmpeg -nostdin -hide_banner -loglevel error -y -framerate 60 -i $out/f.%02d.ppm -c:v libx264 -preset slow -crf 12 -pix_fmt yuv420p $W/clips/$n.mp4
+    mv -f $out/f.mp4 $W/clips/$n.mp4
     # a sheet of 12 pictures across the shot, to look at
     ffmpeg -nostdin -hide_banner -loglevel error -y -i $W/clips/$n.mp4 -vf "select='not(mod(n\,$(( (got + 11) / 12 ))))',scale=480:-1,tile=4x3" -frames:v 1 -update 1 $W/look/$n.jpg
   fi

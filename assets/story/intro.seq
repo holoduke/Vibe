@@ -486,11 +486,11 @@ sound 23.3 tyre_roll follow @busc vol 0.6 ref 24 loop until 33.4
 sound 41.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.2
 sound 46.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.0
 sound 49.95 assets/story/flash.ogg vol 2.0
-sound 53.25 assets/sounds/thunder_1.mp3 vol 1.8
+sound 53.25 assets/sounds/thunder_1.mp3 vol 0.95
 sound 53.25 assets/story/flash.ogg vol 1.2
-sound 54.9 assets/story/flash.ogg vol 2.2
-sound 55.75 assets/sounds/thunder_3.mp3 vol 1.7
-sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1
+sound 54.9 assets/story/flash.ogg vol 1.7
+sound 55.75 assets/sounds/thunder_3.mp3 vol 0.9
+sound 60.85 assets/sounds/thunder_3.mp3 vol 1.05
 sound 62.25 assets/story/flash.ogg vol 2.0
 duck 75.5 1.0 fade 2.0
 # ROUND 9: the ending (score only from 74.9) was 8 dB under the rest (lift to door -24.3 LUFS, window -20.6): the score at

@@ -244,7 +244,9 @@ high detail." Pictures: `build/trshot/lizard_before_shot1/3.png`, `lizard_after_
   and out of the lizard's way (its acts are run through once: no pebble where it walks or darts). Drawn with the props.
 - **Hook**: `VIBE_STORY_SHOTS="5,14.5"` - pictures `<shot>_s0.png` .. at those seconds of the scene's clock, the last
   is the run's `--screenshot` and ends it.
-- Not done: no skinning (rigid parts with sleeves; a bend past ~48 degrees opens a joint); no subsurface light (the
+- **Hook**: `VIBE_STORY_FILM="<from>,<to>"` with `--screenshot <file>.mp4` and `VIBE_SHOT_CLOCK=1`: those seconds of the scene as one film (a line in the shots file of
+  `tools/video/capture.sh`; `HUD=1;BODY=1` there, or neither the cards nor the player are in it). Its sound: a run in real time with `VIBE_AUDIO_RECORD=<file.wav>`; the voice-over tells where second 0 lies.
+- Not done: no subsurface light (the
   G-buffer has no such term for meshes); the eye is still the procedural -35 finish; the feet still do not plant during a
   walk burst.
 

@@ -226,7 +226,7 @@ and old trees had an open collar round the foot (test "no buttress stands clear 
 `shaders/stony_land.glsl` (`stonyLand`) says where the open land is rocky: about a fifth of it, in stretches some hundred
 metres wide, never by the castle, the shore, a road or a built place. Everything asks the same rule: the stone carpet
 (`stone_carpet.glsl` and its twin `stone_carpet.h`, `scarpet::stony`), the scree layer on the ground, the grass that gives way
-and the boulder groups (`places/objects.cpp`). `tests/test_stone_carpet.cpp` prints some of the places.
+and the boulder groups (`places/objects.cpp`: at most 1.15 m in radius and never the two large kinds, whose half-sunk tops are smooth domes). `tests/test_stone_carpet.cpp` prints some of the places.
 
 ## Mountain ground: what it costs
 
