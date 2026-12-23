@@ -1,288 +1,161 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gameplay clips · Vibe</title>
-<meta property="og:title" content="Vibe · Gameplay clips and trailer">
+<title>Vibe · Chapter 1 — The Launch</title>
+<meta name="description" content="Watch the official Vibe trailer or jump to a scene on the island.">
+<meta property="og:title" content="Vibe · Chapter 1 — The Launch">
 <meta property="og:type" content="video.other">
-<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=afterglow31">
-<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=afterglow31">
+<meta property="og:image" content="https://holoduke.github.io/Vibe/video/poster.png?v=wake32">
+<meta property="og:video" content="https://holoduke.github.io/Vibe/video/trailer.mp4?v=wake32">
 <meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="1920">
 <meta property="og:video:height" content="1080">
+<meta property="video:duration" content="203">
 <style>
-  :root { color-scheme: dark; --accent: #ffad52; --muted: #afb4ba; }
+  :root { color-scheme: dark; --accent: #ffaf45; --muted: #b4b6bb; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #101113; color: #faf8f3; font: 16px/1.45 system-ui, sans-serif; }
-  main { width: min(94%, 1580px); margin: auto; padding: 22px 0 64px; }
+  body { margin: auto; padding: 0 4vw 2rem; max-width: 1660px; background: #0c0d0f; color: #faf8f3; font: 1rem/1.4 system-ui, sans-serif; }
   a { color: inherit; text-decoration: none; }
-  button { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-  header, nav, .title, footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  header { padding-bottom: 20px; border-bottom: 1px solid #36383b; font-size: 15px; font-weight: 600; }
-  .logo { font: italic 1000 32px/1 system-ui; letter-spacing: -.075em; margin-right: auto; color: var(--accent); }
-  .trailer { border-radius: 6px; background: var(--accent); color: #1d1209; padding: 9px 16px; }
-  .trailer:hover { background: #ffd194; }
-  .title { margin: 36px 0 24px; justify-content: space-between; }
-  h1 { font-size: clamp(32px, 4vw, 56px); letter-spacing: -.055em; line-height: 1.1; margin: 0; }
-  #count { color: var(--accent); font-size: .45em; vertical-align: super; letter-spacing: -.02em; }
-  p { color: var(--muted); margin: 0; font-size: 15px; }
-  .hover-hint { display: none; }
-  @media (any-hover: hover) and (prefers-reduced-motion: no-preference) {
-    .hover-hint { display: inline; }
+  a:hover { color: var(--accent); }
+  :focus-visible { outline: 2px solid white; outline-offset: 3px; }
+  header, footer { display: flex; align-items: center; gap: 1.5rem; font-size: .9rem; font-weight: 600; }
+  header { padding: clamp(1rem, 3vh, 2rem) 0; border-bottom: 1px solid #303136; }
+  .brand { margin-right: auto; color: var(--accent); font: italic 1000 2rem/1 Arial, sans-serif; letter-spacing: -.06em; }
+  .download, button { background: var(--accent); color: #17120d; border: 0; border-radius: .35rem; padding: .75rem 1rem; font: inherit; cursor: pointer; }
+  .download:hover, button:hover { color: #17120d; background: #ffc675; }
+  h1 { margin: clamp(1rem, 4vh, 3rem) 0 1.2rem; font-size: clamp(1.35rem, 3vw, 2.8rem); letter-spacing: -.045em; }
+  h1 span, footer { color: var(--muted); }
+  section { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; align-items: start; gap: 2rem; }
+  .screen { position: relative; }
+  video { display: block; width: 100%; aspect-ratio: 16 / 9; background: black; }
+  #sound { position: absolute; top: .75rem; right: .75rem; font-size: .9rem; font-weight: 700; }
+  footer { justify-content: space-between; padding: 1rem 0; }
+  footer a { color: white; text-decoration: underline; text-underline-offset: .25rem; }
+  h2 { margin: 0 0 .75rem; color: var(--muted); font-size: .8rem; letter-spacing: .15em; text-transform: uppercase; }
+  nav a { display: flex; align-items: center; min-height: 2.75rem; padding: .5rem; border-left: 3px solid transparent; font-weight: 600; }
+  nav span { width: 3.6rem; color: var(--muted); font: .9rem monospace; }
+  nav a[aria-current] { color: var(--accent); border-color: currentColor; background: #251e16; }
+  nav a[aria-current] span { color: inherit; }
+  @media (max-width: 1020px) {
+    section { grid-template-columns: 100%; gap: 1rem; }
+    nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+    h2 { grid-column: 1 / -1; }
   }
-  nav { gap: 8px; margin-bottom: 24px; }
-  nav button, footer button, footer a { background: #232529; padding: 9px 16px; font-weight: 600; font-size: 14px; border-radius: 24px; }
-  button:hover, footer a:hover { background: #383b40; }
-  nav button[aria-pressed=true] { background: #f5f2ea; color: #131416; }
-  #grid { display: grid; gap: 26px 18px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 306px), 1fr)); }
-  .frame { display: block; position: relative; aspect-ratio: 16/9; overflow: hidden; background: #202226; border-radius: 8px; }
-  .frame img, .frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .frame video { opacity: 0; pointer-events: none; }
-  .frame video.playing { opacity: 1; }
-  .time { position: absolute; right: 9px; bottom: 9px; background: #0c0d0fe0; color: white; font: 600 13px/1.6 system-ui; font-variant-numeric: tabular-nums; padding: 0 6px; border-radius: 4px; }
-  .clip strong { display: block; margin-top: 9px; font-size: 17px; letter-spacing: -.015em; }
-  .clip:hover, header a:not(.trailer):hover, .clip:focus-visible { color: var(--accent); }
-  .clip:hover .frame { outline: 2px solid var(--accent); }
-  dialog { width: min(96vw, 1500px); max-width: none; max-height: 98dvh; padding: 0; border: 0; background: #17191c; color: inherit; border-radius: 10px; }
-  dialog::backdrop { background: #050608ef; }
-  body:has(dialog[open]) { overflow: hidden; }
-  #movie { display: block; background: #000; width: 100%; max-height: calc(98dvh - 152px); aspect-ratio: 16/9; }
-  footer { padding: 14px; gap: 8px; }
-  h2 { font-size: 18px; margin: 0 auto 0 0; }
-  #close { color: var(--accent); }
-  #sound { position: absolute; top: 12px; left: 12px; border-radius: 6px; background: var(--accent); color: #1d1209; padding: 10px 15px; font-weight: 650; }
-  @media (max-width: 760px), (max-height: 490px) {
-    main { width: 92%; }
-    .title { margin: 24px 0 18px; gap: 8px; }
-    header, p { font-size: 14px; }
-    nav button, footer button, footer a { font-size: 13px; padding: 10px; }
-    footer { padding: 8px; gap: 5px; }
-    h2 { width: 100%; font-size: 16px; }
-    #movie { max-height: calc(98dvh - 90px); }
+  @media (max-width: 540px) {
+    header { gap: .9rem; font-size: .8rem; }
+    .download { padding: .7rem; }
+    .brand { font-size: 1.6rem; }
+    footer { gap: .5rem; font-size: .8rem; }
   }
-  @media (max-width: 365px) { footer button, footer a { padding: 8px 6px; } }
+  @media (orientation: landscape) and (max-height: 540px) {
+    header, h1 { display: none; }
+    video { max-height: 100svh; }
+  }
 </style>
 </head>
 <body>
+<header>
+  <a class="brand" href="https://vibethegame.com/">VIBE</a>
+  <a href="https://github.com/holoduke/Vibe">GitHub</a>
+  <a class="download" href="https://github.com/holoduke/Vibe/releases/latest">Get Vibe for Windows</a>
+</header>
 <main>
-  <header>
-    <a class="logo" href="https://vibethegame.com/">VIBE</a>
-    <a href="https://github.com/holoduke/Vibe#gameplay-demos">GitHub ↗</a>
-    <a class="trailer" href="?play=1">▶ Trailer</a>
-  </header>
-  <div class="title">
-    <h1>Gameplay clips <span id="count" aria-live="polite"></span></h1>
-    <p><span class="hover-hint">Hover to preview. </span>Click or tap to watch with sound.</p>
-  </div>
-  <nav aria-label="Filter clips"></nav>
-  <div id="grid"></div>
-  <noscript><a href="trailer.mp4?v=afterglow31">Watch the trailer</a> · Enable JavaScript for the clip gallery.</noscript>
+  <h1><span>Chapter 1 —</span> The Launch</h1>
+  <section aria-label="Vibe trailer">
+    <div>
+      <div class="screen">
+        <video id="movie" controls playsinline preload="metadata" aria-label="Vibe official trailer"
+               src="trailer.mp4?v=wake32" poster="poster.png?v=wake32"></video>
+        <button id="sound" hidden>Turn on sound</button>
+      </div>
+      <footer>
+        <span>Official trailer · 3:23 · 1080p60</span>
+        <a href="trailer.mp4?v=wake32">Open MP4 ↗</a>
+      </footer>
+    </div>
+    <nav aria-label="Trailer chapters">
+      <h2>Chapters</h2>
+      <a href="?play=1&amp;t=0"><span>0:00</span>Opening</a>
+      <a href="?play=1&amp;t=72.5"><span>1:12</span>Island life</a>
+      <a href="?play=1&amp;t=81.5"><span>1:21</span>Tennis</a>
+      <a href="?play=1&amp;t=93"><span>1:33</span>Speedboat</a>
+      <a href="?play=1&amp;t=109"><span>1:49</span>Mount Bruna</a>
+      <a href="?play=1&amp;t=134"><span>2:14</span>Bowling</a>
+      <a href="?play=1&amp;t=138"><span>2:18</span>Northbank Park</a>
+      <a href="?play=1&amp;t=145"><span>2:25</span>Crashes</a>
+      <a href="?play=1&amp;t=160.5"><span>2:40</span>Flight and launch</a>
+      <a href="?play=1&amp;t=193.5"><span>3:13</span>After hours</a>
+    </nav>
+  </section>
 </main>
-<dialog aria-labelledby="name">
-  <video id="movie" controls playsinline preload="none"></video>
-  <button id="sound" hidden>Play with sound</button>
-  <footer>
-    <h2 id="name"></h2>
-    <a id="mp4">Open MP4</a>
-    <button id="prev">← Prev</button>
-    <button id="next">Next →</button>
-    <button id="close" autofocus>Close</button>
-  </footer>
-</dialog>
 <script>
-  const clips = [
-    ["breakers","Into the breakers","0:09","Water"],
-    ["parachute","Canopy over the coast","0:07","Flight"],
-    ["tennis","Tennis at West Court","0:12","Island life"],
-    ["soccer","Soccer at West Court","0:09","Island life"],
-    ["longbar","A night at the Long Bar","0:09","Island life"],
-    ["rollover","Highway collision","0:05","Physics"],
-    ["dirt","Through the barriers","0:06","Driving"],
-    ["cascade","Over the falls","0:08","Water"],
-    ["bus","The early bus","0:12","Island life"],
-    ["walk","Inside the diner and hotel","0:19","Island life"],
-    ["tower","Vibe Tower after hours","0:16","Island life"],
-    ["crossroads","Traffic from above","0:08","Driving"],
-    ["water","From the market to Gannet Rock","0:16","Water"],
-    ["moorings","On the mooring lines","0:11","Water"],
-    ["castle","The castle lake","0:13","Landscapes"],
-    ["ridgeline","From snow to wildflowers","0:11","Landscapes"],
-    ["roadtrip","Coast road","0:12","Driving"],
-    ["highway","Four views at speed","0:10","Driving"],
-    ["escape","On foot to full throttle","0:08","Driving"],
-    ["cars","Northbank to the dirt track","0:16","Driving"],
-    ["windscreen","Three-car pileup","0:04","Physics"],
-    ["impact","Head-on at the airstrip","0:06","Physics"],
-    ["shatter","Breakable glass","0:10","Physics"],
-    ["firelight","Fire on the circuit","0:06","Physics"],
-    ["afterdark","Night drive","0:09","Driving"],
-    ["rockfall","Rockfall on Mount Bruna","0:06","Physics"],
-    ["bruna","Inside Mount Bruna","0:16","Landscapes"],
-    ["fromorbit","From orbit to the castle","0:10","Landscapes"],
-    ["cockpit","A roll above the island","0:10","Flight"],
-    ["flight","Island flight","0:19","Flight"],
-    ["pad","Beside the boosters","0:04","Flight"],
-    ["launch","Liftoff at dusk","0:16","Flight"]
-  ].map(([id, title, time, group]) => ({ id, title, time, group }));
-  const trailer = { id: "trailer", title: "Chapter 1 — The Launch" };
-  const pageTitle = document.title;
-  const grid = document.querySelector("#grid");
-  const filters = document.querySelector("nav");
-  const dialog = document.querySelector("dialog");
   const movie = document.querySelector("#movie");
   const sound = document.querySelector("#sound");
-  sound.onclick = () => {
-    movie.muted = false;
-    movie.play().catch(() => {});
+  const chapters = [...document.querySelectorAll("nav a")].map(link => ({
+    link, start: Number(new URL(link.href).searchParams.get("t"))
+  }));
+
+  // Old shared gallery links now seek to the closest scene in the film.
+  const demos = {
+    bus: 40, tower: 72.5, walk: 75.5, longbar: 77.5, water: 79.5, tennis: 81.5,
+    soccer: 86, moorings: 90, breakers: 91.5, cascade: 101, castle: 104,
+    bruna: 109, ridgeline: 109, rockfall: 111.5, roadtrip: 113.5, crossroads: 115.5,
+    escape: 117.5, highway: 119, dirt: 123.5, afterdark: 126.5, cars: 138,
+    firelight: 138, rollover: 145, impact: 150.5, windscreen: 152.5, shatter: 158.5,
+    flight: 160.5, cockpit: 160.5, parachute: 175, launch: 178.5, pad: 181.5, fromorbit: 186
   };
-  movie.onvolumechange = () => { if (!movie.muted) sound.hidden = true; };
-  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
-  const hover = matchMedia("(any-hover: hover)");
-  let selection = clips;
-  let current;
-  let preview, timer;
 
-  const versions = {
-    water: "quayside", cascade: "brunafalls", crossroads: "kestrel", rollover: "collision2", windscreen: "collision2", impact: "collision2",
-    highway: "skyline29", ridgeline: "skyline29", cockpit: "skyline29", fromorbit: "skyline29", launch: "skyline29",
-    dirt: "skyline29", pad: "skyline29", shatter: "skyline29", escape: "skyline29"
-  };
-  function file(clip, ext) {
-    if (clip === trailer) return (ext === "jpg" ? "poster.png" : "trailer.mp4") + "?v=afterglow31";
-    const version = versions[clip.id];
-    return clip.id + "." + ext + (version ? "?v=" + version : "");
-  }
-
-  function stopVideo(video) {
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-  }
-
-  function stopPreview() {
-    clearTimeout(timer);
-    if (!preview) return;
-    stopVideo(preview);
-    preview.remove();
-    preview = null;
-  }
-
-  function startPreview(card, clip) {
-    stopPreview();
-    if (!motion.matches || dialog.open || document.hidden) return;
-    // Skip cards crossed briefly on the way to another clip.
-    timer = setTimeout(() => {
-      const video = document.createElement("video");
-      preview = video;
-      video.muted = video.loop = video.playsInline = true;
-      video.setAttribute("aria-hidden", "true");
-      video.onplaying = () => video.classList.add("playing");
-      video.src = file(clip, "mp4");
-      card.querySelector(".time").before(video);
-      video.play().catch(() => { if (preview === video) stopPreview(); });
-    }, 140);
-  }
-
-  function watch(link, clip) {
-    link.addEventListener("click", event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      history.pushState({ gallery: true }, "", link.href);
-      openPlayer(clip, true);
-    });
-  }
-
-  function cardFor(clip) {
-    const card = document.createElement("a");
-    card.className = "clip";
-    card.href = "?demo=" + clip.id + "&play=1";
-    card.innerHTML = '<span class="frame"><img loading="lazy" alt="" src="' + file(clip, "jpg") +
-      '"><span class="time">' + clip.time + '</span></span><strong>' + clip.title + '</strong>';
-    card.onpointerenter = event => {
-      if (hover.matches && event.pointerType !== "touch") startPreview(card, clip);
-    };
-    card.onfocus = () => { if (card.matches(":focus-visible")) startPreview(card, clip); };
-    card.onpointerleave = card.onblur = stopPreview;
-    watch(card, clip);
-    return card;
-  }
-
-  function filter(group) {
-    stopPreview();
-    for (const button of filters.children) button.setAttribute("aria-pressed", button.textContent === group);
-    selection = group === "All" ? clips : clips.filter(clip => clip.group === group);
-    document.querySelector("#count").textContent = selection.length;
-    grid.replaceChildren(...selection.map(cardFor));
-  }
-
-  function openPlayer(clip, play, start = 0) {
-    sound.hidden = true;
-    stopPreview();
-    current = clip;
-    document.title = clip.title + " · Vibe";
-    document.querySelector("#name").textContent = clip.title;
-    movie.setAttribute("aria-label", clip.title);
-    movie.poster = file(clip, "jpg");
-    movie.src = document.querySelector("#mp4").href = file(clip, "mp4");
-    if (start > 0) movie.currentTime = start;
-    if (!dialog.open) dialog.showModal();
-    // A direct link may have no user gesture. In that case start muted with native controls.
-    movie.muted = false;
-    if (play) movie.play().catch(error => {
-      if (error.name !== "NotAllowedError" || current !== clip || !dialog.open) return;
-      movie.muted = true;
-      sound.hidden = clip !== trailer;
-      movie.play().catch(() => {});
-    });
-  }
-
-  function step(direction) {
-    const index = selection.indexOf(current);
-    const start = index < 0 && direction < 0 ? 0 : index;
-    const clip = selection[(start + direction + selection.length) % selection.length];
-    history.replaceState(history.state, "", "?demo=" + clip.id + "&play=1");
-    openPlayer(clip, true);
-  }
-
-  function readLocation() {
-    const params = new URLSearchParams(location.search);
-    const clip = params.has("demo") ? clips.find(item => item.id === params.get("demo")) : trailer;
-    if (clip && (params.has("demo") || params.get("play") === "1")) {
-      const start = clip === trailer ? Number(params.get("t")) : 0;
-      openPlayer(clip, params.get("play") === "1", Number.isFinite(start) ? start : 0);
-    } else if (dialog.open) {
-      stopVideo(movie);
-      dialog.close();
-      stopPreview();
-      document.title = pageTitle;
+  function markChapter() {
+    const active = chapters.filter(item => item.start <= movie.currentTime).pop();
+    for (const chapter of chapters) {
+      if (chapter === active) chapter.link.setAttribute("aria-current", "time");
+      else chapter.link.removeAttribute("aria-current");
     }
   }
 
-  function closePlayer() {
-    if (history.state?.gallery) return history.back();
-    history.replaceState(null, "", location.pathname);
-    readLocation();
+  async function play() {
+    try {
+      await movie.play();
+    } catch (error) {
+      if (error.name !== "NotAllowedError" || movie.muted) return;
+      movie.muted = true;
+      sound.hidden = false;
+      try { await movie.play(); } catch { /* Native controls remain available. */ }
+    }
   }
 
-  for (const group of ["All", ...new Set(clips.map(clip => clip.group))]) {
-    const button = document.createElement("button");
-    button.textContent = group;
-    button.onclick = () => filter(group);
-    filters.append(button);
+  function loadScene() {
+    const params = new URLSearchParams(location.search);
+    const start = Number(params.get("t") ?? demos[params.get("demo")]);
+    function seek() {
+      if (start > 0 && start < movie.duration) movie.currentTime = start;
+      else if (movie.currentTime) movie.currentTime = 0;
+      markChapter();
+    }
+    movie.onloadedmetadata = null;
+    if (movie.readyState >= 1) seek();
+    else movie.onloadedmetadata = seek;
+    if (params.get("play") === "1" || params.has("demo")) play();
   }
-  watch(document.querySelector(".trailer"), trailer);
-  document.querySelector("#prev").onclick = () => step(-1);
-  document.querySelector("#next").onclick = () => step(1);
-  document.querySelector("#close").onclick = closePlayer;
-  dialog.oncancel = event => { event.preventDefault(); closePlayer(); };
-  window.onpopstate = readLocation;
-  window.addEventListener("pagehide", stopPreview);
-  document.addEventListener("visibilitychange", stopPreview);
-  motion.addEventListener("change", stopPreview);
-  filter("All");
-  readLocation();
+
+  for (const {link} of chapters) {
+    link.addEventListener("click", event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      history.replaceState(null, "", link.href);
+      loadScene();
+      movie.scrollIntoView({ block: "nearest" });
+    });
+  }
+  sound.addEventListener("click", () => {
+    movie.muted = false;
+    play();
+  });
+  movie.addEventListener("volumechange", () => { if (!movie.muted) sound.hidden = true; });
+  movie.addEventListener("timeupdate", markChapter);
+  loadScene();
 </script>
 </body>
 </html>
