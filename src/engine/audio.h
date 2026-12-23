@@ -109,7 +109,9 @@ public:
     // Pre-load a clip and bind it to an enum slot. Subsequent trigger
     // calls reference the ClipID directly (no string lookup). File
     // path is relative to CWD; falls back silently if missing.
-    void load_clip(ClipID id, std::string_view path);
+    // Once the game runs (or with `soon`) the file is read and decoded on a worker: the clip is there a few frames later, and
+    // until then it plays nothing (has_clip: no). It was read where it stood: 132 ms at the first sight of the harbour.
+    void load_clip(ClipID id, std::string_view path, bool soon = false);
 
     // One-shot at a world position with optional pitch/volume jitter.
     // pitch_jitter and volume_jitter are ± randomised offsets (e.g.

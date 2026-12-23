@@ -225,6 +225,12 @@ struct AudioEngine::Impl {
         std::atomic<int> state{0};
     };
     std::unordered_map<uint32_t, EngineVoice*> engines;
+    // Clips being read on a worker (load_clip once the game runs): the sound made there, handed over by take_clips.
+    struct Late { size_t idx; std::string path; ma_sound* s; };
+    std::mutex late_mx;
+    std::vector<Late> late;
+    int  frames = 0;                // (set_listener's calls: past the first few the game is running)
+    void take_clips();
     jobs::Group voice_jobs;
     bool closing = false;              // (the destructor: voices are taken down at once)
     void engine_voice_free(EngineVoice* v);
@@ -325,6 +331,8 @@ AudioEngine::~AudioEngine() {
     }
     impl_->closing = true;
     jobs::wait(impl_->voice_jobs);          // (voices still being made or taken down)
+    impl_->take_clips();
+    for (auto*& s : impl_->resident) if (s) { ma_sound_uninit(s); delete s; s = nullptr; }
     while (!impl_->engines.empty()) engine_stop(impl_->engines.begin()->first);
 
     while (!impl_->streams.empty()) stream_stop(impl_->streams.begin()->first);
@@ -795,6 +803,8 @@ float AudioEngine::music_time(uint32_t h) const {
 
 void AudioEngine::set_listener(glm::vec3 pos, glm::vec3 forward) {
     if (!impl_->ok) return;
+    ++impl_->frames;
+    impl_->take_clips();
     for (auto it = impl_->music.begin(); it != impl_->music.end();) {          // (music whose fade-out is over)
         if (it->second.stop_at >= 0.0 && music_now() > it->second.stop_at) { ma_sound_uninit(it->second.s); delete it->second.s; it = impl_->music.erase(it); }
         else ++it;
@@ -867,10 +877,31 @@ void AudioEngine::set_listener(glm::vec3 pos, glm::vec3 forward) {
     impl_->reap_oneshots();
 }
 
-void AudioEngine::load_clip(ClipID id, std::string_view path) {
+void AudioEngine::Impl::take_clips() {
+    std::vector<Late> in;
+    { std::lock_guard<std::mutex> lk(late_mx); in.swap(late); }
+    for (Late& l : in) {
+        if (!l.s) { log::warnf("[audio] could not load %s", l.path.c_str()); continue; }
+        if (resident[l.idx]) { ma_sound_uninit(resident[l.idx]); delete resident[l.idx]; }
+        resident[l.idx] = l.s;
+        clip_paths[l.idx] = std::move(l.path);
+    }
+}
+
+void AudioEngine::load_clip(ClipID id, std::string_view path, bool soon) {
     if (!impl_->ok) return;
     auto idx = static_cast<size_t>(id);
     if (idx >= static_cast<size_t>(ClipID::Count)) return;
+    if (soon || impl_->frames > 30) {
+        Impl* I = impl_.get();
+        jobs::run_long(I->voice_jobs, [I, idx, p = std::string(path)]() mutable {
+            auto* s = new ma_sound{};
+            if (I->closing || ma_sound_init_from_file(&I->engine, p.c_str(), MA_SOUND_FLAG_DECODE, nullptr, nullptr, s) != MA_SUCCESS) { delete s; s = nullptr; }
+            std::lock_guard<std::mutex> lk(I->late_mx);
+            I->late.push_back({ idx, std::move(p), s });
+        });
+        return;
+    }
     impl_->clip_paths[idx].assign(path);
     if (impl_->resident[idx]) { ma_sound_uninit(impl_->resident[idx]); delete impl_->resident[idx]; impl_->resident[idx] = nullptr; }
     auto* s = new ma_sound{};

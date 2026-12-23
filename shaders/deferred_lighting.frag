@@ -2121,20 +2121,6 @@ void dl_main(ivec2 frag, float z_buf) {
             env = car_coat_sky(world_pos, Rr, ambient_ground * ground_atten, sky_radiance(Rr) * open_k, cc_polish);
             env *= sky_factor;
         }
-        // RAYS WHERE THEY ARE SEEN (2026-12-23). One ray a pixel went to every surface smoother than 0.85, a painted wall or a
-        // dull floor too, whose reflection is a few hundredths of its colour: in the club 2.7 of 15.4 ms. Under Ray Reconstruction (it
-        // averages over frames and neighbours) such a pixel now casts its ray only in a share of the frames, by how much of
-        // the picture the reflection is, and that ray counts 1 / share: the mean is the same. Mirrors, polished stone, metals
-        // and car paint keep a ray every frame. (render_budget.z bit 512; VIBE_LIGHT_BUDGET without it: as before)
-        float ray_share = 1.0;
-        if (trace_gloss && rr_q && !cpaint && !mirror_px && material_id != 15 && (int(scene.render_budget.z) & 512) != 0) {
-            vec3 kf = F_env * ms_comp;
-            ray_share = mix(1.0, clamp(6.0 * rt_w * max(kf.r, max(kf.g, kf.b)), 0.25, 1.0), smoothstep(0.12, 0.30, rr_r));
-            if (ray_share < 0.999 && hash12(gl_FragCoord.xy * 1.71 + vec2(float(scene.rt_flags.w & 63)) * vec2(11.3, 29.7)) >= ray_share) {
-                trace_gloss = false;
-                so = mix(so, spec_occlusion(NoV, ao_floored, rr_r), rt_w);      // (the occlusion of the traced ones, or the two would differ by more than the ray)
-            }
-        }
         if (trace_gloss) {      // (hair: from the strands, below - no ray)
             vec2 fs = vec2(float(scene.rt_flags.w & 63)) * vec2(0.618, 0.382);
             float u1 = hash12(gl_FragCoord.xy + fs * 37.0);
@@ -2229,7 +2215,7 @@ void dl_main(ivec2 frag, float z_buf) {
                 }
                 float so_rt = spec_occlusion(NoV, ao_floored, rr_r);
                 if (material_id == 15) refl *= mix(sky_factor, 1.0, 0.2);      // (brushed metal under a roof: what it mirrors there is lit by the room's lamps, not by the sky - the lamp loop adds that)
-                env = ray_share < 0.999 ? max(env + (refl - env) * (rt_w / ray_share), -env) : mix(env, refl, rt_w);
+                env = mix(env, refl, rt_w);
                 so  = mix(so, so_rt, rt_w);
                 spec_ambient = env * F_env * ms_comp * so;
                 if (!rr_q) { rf_raw = refl; rf_r = rr_r; rf_k = rt_w * so * (cpaint ? vec3(cc_Fe) : F_env * ms_comp); }

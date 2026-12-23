@@ -1047,6 +1047,7 @@ vec2 rm_height_bounds(vec2 wp, float footprint) {
     return (index&1)==0 ? pair.xy : pair.zw;
 }
 
+float g_far_from = 0.0;      // (how far from the eye the patches have shown the air to be empty: rm_distant_hit)
 // The march for that: only used above 1 km, for rays the normal march
 // cannot reach. Looking down from the air there is nothing near the eye,
 // so this is a plain walk through the slab that holds the landscape.
@@ -1063,6 +1064,7 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
     float t = (ro.y > maxH) ? (ro.y - maxH) / (-rd.y) : (whole ? 0.05 : 1400.0);      // (the normal march has done the near part)
     // (over the plain and toward the range alone: nothing to meet before it)
     if (range && !cone && rd.y >= 0.0 && ro.y > terrainBaseCap()) t = max(t, range_t);
+    t = max(t, g_far_from);
     float t_prev = t;
     float h_prev = 0.0;                     // (the height above the ground at t_prev: the root search below)
     // From the ground a level ray runs a long way close over the land: more steps, and strides
@@ -1175,16 +1177,25 @@ float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
 // Distant mesh depth skips the open-air part of the march. Refine the
 // candidate against the actual procedural height, with the old far march
 // as the fallback for silhouettes, skirts, missing patches and bad guesses.
+// WHERE THAT MARCH MAY BEGIN (2026-12-23): it walked out from the eye (or from 1.4 km) for every pixel at the horizon and in the
+// low sky, through air the mesh had just shown to be empty - 1.8 of the hit pass's 2.4 ms in a view from 200 m up. No patch in
+// this pixel: no ground within the patches' reach. A patch further off: none much before it.
 float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
-    if (scene.height_origin.z<1501. || rd.y>-.025) return -1.;
+    if (scene.height_origin.z<1501.) return -1.;
     float z=texelFetch(u_patch_depth,ivec2(gl_FragCoord.xy),0).r;
+    float t=z>0. ? (kPatchNear/z)/max(dot(vec3(pc.mvp[0][3],pc.mvp[1][3],pc.mvp[2][3]),rd),1e-4) : 1e9;
+    g_far_from=t<1e9 ? t*.85-20. : scene.height_origin.z*.92;
     if (z<=0.) return -1.;
-    float t=(kPatchNear/z)/max(dot(vec3(pc.mvp[0][3],pc.mvp[1][3],pc.mvp[2][3]),rd),1e-4);
     if ((!air && t<1490.) || t>min(limit,scene.height_origin.z)) return -1.;
     float pixel=max(.15,t*1.68*scene.viewport.w);
     vec3 p=ro+t*rd;
     vec2 bounds=rm_height_bounds(p.xz, max(pixel*64.,256.));
     if (bounds.x<=bounds.y && (p.y<bounds.x || p.y>bounds.y)) return -1.;
+    // AT THE SKYLINE THE MESH IS THE OUTLINE (2026-12-23): a level ray's strides out there are longer than a ridge's crest is thick,
+    // so the march went through some and stopped at others - hooks, steps and white slivers along the far hills. A ray that
+    // skims the land, or one the steps below do not settle, takes the mesh's own point (not at its outer rim: the skirt).
+    float mesh_t = t>.95*scene.height_origin.z ? -1. : t;
+    if (rd.y>-.025) return mesh_t;
     float start=t;
     g_rm_fp_only=true;
     for (int i=0;i<3;++i) {
@@ -1195,7 +1206,7 @@ float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
         p=ro+t*rd;
     }
     g_rm_fp_only=false;
-    return -1.;
+    return mesh_t;
 }
 float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;

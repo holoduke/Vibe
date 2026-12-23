@@ -910,3 +910,21 @@ GPU milliseconds at 3440 x 1369, with the occlusion test and without (`VIBE_NO_H
 - **Sun shadow casters** (culled by what receives their shadow: 3 to 10 times in the literature's city scenes): the whole pass costs 0.05 - 0.17 ms here, since most shadows are traced. Not worth it.
 - **Small far objects left out of the ray scene**: 0.5 - 0.7 ms at best, nothing in most places. Tried, taken out again.
 - **Visible leaves were what was left** (up to 4.3 ms). Their triangle budget went from 1 to 0.15 a pixel: forest 24.1 -> 23.0, second forest 23.3 -> 22.4, castle 21.6 -> 20.7.
+
+## 2026-12-24: where the frame goes now, and what was changed
+
+Measured at 3440 x 1369 with DLSS Performance and Ray Reconstruction (`VIBE_TEST_GPU_FULL=1`, nothing else on the card):
+
+| view | before | after | what did it |
+|---|---|---|---|
+| steep slope close by (-187, 93, -601) | 14.2 ms | 13.5 | a slope up to 60 degrees is read from the ground bake one level finer (`terrain_rm_bake.glsl` "A SLOPE IS READ A LEVEL FINER"); right before the eye it stays per pixel - read from the same level it was a smear |
+| the cellar club | 15.2 | 14.6 | heavy material groups of a place cut into room-sized blocks (`package_stream.cpp` `p_cut_blocks`; 1572k -> 914k triangles, twice a frame) |
+| from the air, 200 m, to the launch site | 15.2 | 14.0 | the far march begins where the patches end, not at the eye (`g_far_from`, `rm_distant_hit`) |
+| over the race track | 15.0 | 13.2 | the same, and the mesh is the outline at the skyline - which also took the hooks and white slivers off the far hills |
+
+- **Triangles are not what the frame waits for**: 1 - 2 million in the colour pass outdoors cost about 1 ms in all passes together. Do not spend detail on that.
+- **Single stalls**: sounds first needed in the game were read and decoded on the frame (132 ms at the harbour, 45 ms at a tyre sound): `AudioEngine::load_clip` does it on a worker once the game runs. The boat's 45 parts are made a few a frame.
+- **Video memory priorities** (`setup.cpp` "What stays on the card"): render targets and ray-tracing structures 1.0, the rest 0.5.
+- **A scripted copy of the game** asks Windows for the idle GPU class (`gpu_yield.cpp`); timing runs need `VIBE_TEST_GPU_FULL=1`.
+- **The first minutes after a shader change are slow**: until "the landscape - reduced" is compiled the full shader stands in, at three to five times the ground's cost. Leave such a run out of any timing.
+- **Tried and dropped**: reflection rays on dull surfaces in a share of the frames only (0.27 ms in the club, dark specks on the floor); ground beyond 120 m left on the mesh without the formula (same picture, 0.15 ms: the formula is not what that pass costs).

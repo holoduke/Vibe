@@ -243,6 +243,7 @@ void VulkanEngine::CarDamageState::sound(WorldSound& world, AudioEngine& audio, 
     if (sounds == 0) {
         static_assert(int(ClipID::CarCrashLast) - int(ClipID::CarCrashFirst) + 1 == crash_bank::kFiles);
         sounds = 1;
+        if (!audio.has_clip(ClipID::CarCrashFirst))      // (read soon after the start: vk_engine.cpp)
         for (int i = 0; i < crash_bank::kFiles; ++i) audio.load_clip(ClipID(int(ClipID::CarCrashFirst) + i), crash_bank::file(i));
     }
     if (sounds < 0) return;

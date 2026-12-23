@@ -1,5 +1,6 @@
 #pragma once
 // The speedboats at Port Shoreside (vehicles/speedboat.cpp; the physics: engine/speedboat.h).
+#include "engine/mesh_lod.h"
 #include "engine/vk_engine.h"
 #include "engine/speedboat.h"
 #include "engine/audio.h"
@@ -38,6 +39,9 @@ struct VulkanEngine::SpeedboatState {
     } boats[speedboat::kCount];
     std::vector<CastleMeshGpu> model;        // owns the geometry
     std::future<std::vector<game::MeshGroup>> loading;
+    std::vector<game::MeshGroup> groups;     // (read; made into parts a few a frame: boat_load)
+    std::vector<vibe::MeshLods> lods;        // (theirs, worked out by the reader)
+    size_t next = 0;
     bool  asked = false, made = false, clips = false;
     int   at = -1;                           // the boat this player drives (-1: none)
     int   cam = 0;                           // 0 behind it, 1 at the wheel

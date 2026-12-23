@@ -1513,8 +1513,8 @@ void VulkanEngine::update_scene_ubo() {
     static const int budget_mask = [] {
         const char* e = std::getenv("VIBE_LIGHT_BUDGET");
         // (the engine's own bits are left out: the lamp pick is added to the float below, so 128 + 128 would carry)
-        return e ? std::clamp(std::atoi(e), 0, 1023) & ~vibe::lv::kEngineBudgetBits
-                 : 7 | vibe::lv::kBlockerReuse | vibe::lv::kReflectionShare;      // (256: a carried blocker distance, light_vis.comp - docs/LIGHTING_PERFORMANCE.md)
+        return e ? std::clamp(std::atoi(e), 0, 511) & ~vibe::lv::kEngineBudgetBits
+                 : 7 | vibe::lv::kBlockerReuse;      // (256: a carried blocker distance, light_vis.comp - docs/LIGHTING_PERFORMANCE.md)
     }();
     int budget = rt_.adaptive_lighting ? (budget_mask & ~rt_.light_budget_off) : 0;
     const bool continuous = prev_view_proj_valid_ && frame_number_ > 0 && previous_budget_frame_ == frame_number_ - 1;

@@ -88,11 +88,24 @@ float VulkanEngine::boat_fov_extra() const { return boat_driving() ? speedboats_
 void VulkanEngine::boat_load() {
     SpeedboatState& S = *speedboats_;
     if (S.made) return;
-    if (!S.asked) { S.asked = true; S.loading = std::async(std::launch::async, [] { return game::load_mesh_groups("assets/boats/speedboat.mesh"); }); return; }
-    if (!S.loading.valid() || S.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    S.made = true;
-    auto groups = S.loading.get();
-    for (auto& grp : groups) {
+    if (!S.asked) {
+        S.asked = true;
+        S.loading = std::async(std::launch::async, [&S] {
+            auto g = game::load_mesh_groups("assets/boats/speedboat.mesh");
+            for (auto& q : g) S.lods.push_back(build_mesh_lods_cached(reinterpret_cast<const Vertex*>(q.mesh.verts.data()), q.mesh.verts.size(), q.mesh.idx.data(), q.mesh.idx.size()));
+            return g;
+        });
+        return;
+    }
+    if (S.groups.empty()) {
+        if (!S.loading.valid() || S.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        S.groups = S.loading.get();
+    }
+    // (a few parts a frame: all 45 at once were a frame of 45 ms)
+    const auto t0 = std::chrono::steady_clock::now();
+    for (; S.next < S.groups.size(); ++S.next) {
+        if (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() > 2.0f) return;
+        auto& grp = S.groups[S.next];
         const size_t dot = grp.name.find('.');
         if (dot == std::string::npos || grp.mesh.verts.empty()) continue;
         const std::string set = grp.name.substr(0, dot), mat = grp.name.substr(dot + 1);
@@ -109,6 +122,7 @@ void VulkanEngine::boat_load() {
         else if (set.size() > 2 && set[0] == 'd' && std::isdigit(uint8_t(set[1]))) m.show_m = float(std::atoi(set.c_str() + 1));      // (d<metres>_<name>: drawn within that)
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
+        stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()), m.verts.size(), m.idx.data(), m.idx.size(), std::move(S.lods[S.next]));
         std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
         build_mesh_part_blas(one);
         one[0].articulated = one[0].afloat = true;
@@ -125,6 +139,7 @@ void VulkanEngine::boat_load() {
             S.boats[i].parts.push_back(std::move(p));
         }
     }
+    S.made = true; S.groups = {}; S.lods.clear();
     log::infof("[boat] the model: %zu parts, %d boats", S.model.size(), kCount);
 }
 

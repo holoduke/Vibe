@@ -62,6 +62,7 @@
 #include "engine/voxel/voxel_world.h"
 
 #include "engine/audio.h"
+#include "engine/crash_bank.h"
 #include "engine/footsteps.h"
 #include "engine/world_sound.h"
 #include "engine/gun_fx.h"
@@ -322,6 +323,8 @@ void VulkanEngine::init(const RunOptions& opts) {
         audio_->load_clip(ClipID(int(ClipID::Thunder1) + i), "assets/sounds/thunder_" + std::to_string(i + 1) + ".mp3");
     tm("window and audio");
     jobs::init();        // worker pool (world build, frame jobs; and what is begun here)
+    // (the crash sounds were read at the first knock of the game: a frame of 40 ms in the middle of the crash)
+    for (int i = 0; i < crash_bank::kFiles; ++i) audio_->load_clip(ClipID(int(ClipID::CarCrashFirst) + i), crash_bank::file(i), true);
     preload_boot_settings(); tm("boot settings");
     const unsigned cores = std::thread::hardware_concurrency();
     // Re-evaluate the spare CPU and RAM at job boundaries. The callback
