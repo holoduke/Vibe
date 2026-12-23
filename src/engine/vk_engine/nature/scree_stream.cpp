@@ -238,6 +238,17 @@ void VulkanEngine::scree_set_params(const ScatterParams& p) {
     S.dirty = true;
 }
 
+// The ground within r of (x, z) has changed (a crater): the chunks there are made again on it.
+void VulkanEngine::scree_ground_changed(float x, float z, float r) {
+    if (!scree_) return;
+    const float chunk = kScreeCell * float(ScreeState::kChunkCells);
+    for (auto it = scree_->chunks.begin(); it != scree_->chunks.end();) {
+        const float x0 = float(it->first.first) * chunk, z0 = float(it->first.second) * chunk;
+        if (x0 < x + r && x0 + chunk > x - r && z0 < z + r && z0 + chunk > z - r) { it = scree_->chunks.erase(it); scree_->dirty = true; }
+        else ++it;
+    }
+}
+
 void VulkanEngine::scree_poll() {
     static const bool off = std::getenv("VIBE_NO_SCREE") != nullptr;
     if (off || !scree_ || !scree_->have_params) return;

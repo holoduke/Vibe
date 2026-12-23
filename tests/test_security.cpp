@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/crater_shape.h"
+#include "engine/crater_stones.h"
 #include "npc/car_ride.h"
 #include "npc/hazard.h"
 #include "npc/npc.h"
@@ -392,6 +392,28 @@ TEST_CASE("a crater's shape: a floor, a wall, a raised rim, nothing beyond its r
     }
     // deep enough to be a hole no car is driven through
     REQUIRE(c.depth > npc::kHoleMinDepth);
+}
+
+TEST_CASE("a crater's stones: what stood there goes, broken rock lies in and round it", "[security][crater]") {
+    CraterRec c; c.pos = glm::vec3(120.0f, 30.0f, -40.0f); c.rc = 7.9f; c.depth = 4.4f;
+    CHECK(crater_takes(c, 120.0f, -40.0f, 0.3f));
+    CHECK(crater_takes(c, 120.0f + 1.4f * c.rc, -40.0f, 0.3f));            // under the thrown earth
+    CHECK_FALSE(crater_takes(c, 120.0f + 1.6f * c.rc, -40.0f, 0.3f));
+    CHECK(crater_takes(c, 120.0f + 1.6f * c.rc, -40.0f, 7.0f));            // a big one beside it, half its foot gone
+    CHECK_FALSE(crater_takes(c, 120.0f, -40.0f, 20.0f));                   // bedrock
+    const auto a = crater_blocks(c), b = crater_blocks(c);
+    REQUIRE(a.size() == b.size());
+    CHECK(a.size() > 60);
+    int in_bowl = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        CHECK(a[i].p == b[i].p);                                           // (every machine lays the same)
+        CHECK(glm::distance(a[i].p, glm::vec2(c.pos.x, c.pos.z)) <= 2.21f * c.rc);
+        CHECK(a[i].r > 0.05f); CHECK(a[i].r < 1.8f);
+        in_bowl += a[i].rr < 1.0f ? 1 : 0;
+    }
+    CHECK(in_bowl > 30);
+    CraterRec q = c; q.rc = 4.0f;
+    CHECK(crater_blocks(q).size() < a.size());
 }
 
 TEST_CASE("the shaders' crater list: the nearest ones, each keeping its slot", "[security][crater]") {

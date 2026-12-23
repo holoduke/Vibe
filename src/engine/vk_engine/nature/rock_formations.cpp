@@ -486,6 +486,11 @@ void place_cliffs(const Env& env) {
 const std::vector<Piece>& kit() { return g_kit; }
 bool placed() { return g_placed; }
 const std::vector<Inst>& instances() { return g_inst; }
+size_t take_out(const std::function<bool(const Inst&)>& gone) {
+    size_t n = 0;
+    for (Inst& in : g_inst) if (in.piece >= 0 && gone(in)) { in.piece = -1; ++n; }
+    return n;
+}
 
 int shore_base() { return g_shore_base; }
 bool no_collider(const Inst& in) {

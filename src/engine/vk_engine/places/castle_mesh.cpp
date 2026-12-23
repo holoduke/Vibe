@@ -54,7 +54,9 @@ VulkanEngine::CastleMeshGpu VulkanEngine::make_mesh_part(const game::LevelMesh& 
         // strokes of the beach bar's neon away from 20 m on; 2026-12-07).
         static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
         MeshLods lods;
-        if (!no_lod && !lm.sway && lm.tex_albedo != -3 && !lm.full_emissive)
+        // (-7, windows with rooms behind them: every pane is a quad of its own, and a coarser level can only leave panes OUT -
+        //  the skyscraper was seen through from a kilometre off, 2026-12-23. They are two triangles each: whole at any distance)
+        if (!no_lod && !lm.sway && lm.tex_albedo != -3 && lm.tex_albedo != -7 && !lm.full_emissive)
             lods = build_mesh_lods_cached(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size());
         if (lods.levels > 0) {
             std::vector<uint32_t> all(lm.idx.begin(), lm.idx.end());
@@ -143,7 +145,7 @@ void VulkanEngine::init_castle_meshes() {
             if (pstream_->lm_place[i]>=0 && lm.show_m>0 && lm.show_m<pstream_->r_in &&
                 glm::distance(startup_focus_,glm::clamp(startup_focus_,lm.bmin,lm.bmax))>150.f &&
                 !std::getenv("VIBE_RELEASE_COOK")) continue;
-            if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && !lm.full_emissive)
+            if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && lm.tex_albedo != -7 && !lm.full_emissive)
                 asks.push_back({ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size() });
         }
         prepare_mesh_lods_many(asks);

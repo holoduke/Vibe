@@ -596,11 +596,25 @@ void carpet_place(uint PB, uint idx) {
     const bool home = on_tile(xz);
     if (!home && !nf_inside(xz)) return;
     if (circuit_bounds(xz)) return;
+    // A BOMB'S CRATER IS FULL OF BROKEN ROCK (2026-12-23, the owner: "make the hole very stoney"; engine/crater_stones.h lays
+    // the big blocks): `hole` how stony - the bowl and its rim all over, thinning out over what was thrown round it to 2.1
+    // radii; `bowl` where the ground that was is gone, a road and its verge with it.
+    float hole = 0.0, bowl = 0.0;
+    {
+        int  cn = int(P_PIX.w + 0.5);
+        uint c0 = uint(P_PIX.z + 0.5);
+        for (int i = 0; i < cn; ++i) {
+            vec4  C = par[c0 + uint(i)];
+            float q = distance(xz, C.xy) / max(C.z, 0.5);
+            hole = max(hole, 1.0 - smoothstep(1.15, 2.1, q));
+            bowl = max(bowl, 1.0 - smoothstep(0.98, 1.10, q));
+        }
+    }
     // the near-field bake's alpha 0 = cut out (a road, its verge, a building, paving, a deck): none there
     float nfa = g_nf_ok && nf_inside(xz) ? texelFetch(u_near, ivec2(floor(xz - g_nf_org + 0.5)), 0).a : 1.0;
-    if (nfa < 0.5 / 255.0 || near_planted(nfa)) return;
+    if (bowl < 0.5 && (nfa < 0.5 / 255.0 || near_planted(nfa))) return;
     // the home tile's rules picture: its third byte is 255 where the ground is hard (scatter.cpp: paint, buildings, the road)
-    if (home && abs(xz.x) < P_CAP.x - 1.0 && abs(xz.y) < P_CAP.x - 1.0) {
+    if (bowl < 0.5 && home && abs(xz.x) < P_CAP.x - 1.0 && abs(xz.y) < P_CAP.x - 1.0) {
         ivec2 rn = textureSize(u_rules, 0);
         if (texelFetch(u_rules, clamp(ivec2((xz / P_CAP.x * 0.5 + 0.5) * vec2(rn)), ivec2(0), rn - 1), 0).b > 0.5) return;
     }
@@ -621,7 +635,7 @@ void carpet_place(uint PB, uint idx) {
     if (pc.misc.y > 2.5) {
         vec2 oc; vec3 orr; float oa, oH;
         float oR = grc_outcrop(xz, Nn.y, oc, orr, oa, oH);
-        if (oR > 0.0) {
+        if (oR > 0.0 && hole < 0.5) {      // (a crater took the outcrop)
             float od = length(xz - oc) / oR;
             if (od < 0.9) return;
             w = max(w, 0.45 * (1.0 - smoothstep(1.1, 2.0, od)) * smoothstep(0.28, 0.45, Nn.y));      // (round 2: 0.45, was 0.8 - a ring of stones on a green meadow)
@@ -635,7 +649,7 @@ void carpet_place(uint PB, uint idx) {
     // (the bay below Shoreside: a stone here and there out of the sand, none where people walk - beach_place.glsl; after the rings
     //  round outcrops and the banks of streams, which laid heaps of them on the open sand)
     { float bs = beach_sand(xz); if (bs > 0.01) w *= 1.0 - bs * (0.90 + 0.10 * smoothstep(0.02, 0.25, beach_use(xz))); }
-    if (w <= 0.01 && h < 92.) return;
+    if (w <= 0.01 && h < 92. && hole <= 0.0) return;
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
     if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
                                                      snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z), h);
@@ -662,13 +676,14 @@ void carpet_place(uint PB, uint idx) {
         }
         w *= near_cut;
     }
+    w = max(w, hole * hole);
     if (w <= 0.01) return;
-    float clump = scp_clump(xz);
+    float clump = max(scp_clump(xz), hole);
     if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(clump, max(clump, 0.6), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
     //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
     //  every candidate away on ground that is not stony: 2026-12-13 review. The debris asks it at the same point.)
-    if (P_OBJ.y < 0.5 && on_hard(PB, xz, 0.5 * sz)) return;
+    if (P_OBJ.y < 0.5 && bowl < 0.5 && on_hard(PB, xz, 0.5 * sz)) return;
     if (in_car(PB, xz, h)) return;
     // The metre-spaced terrain samples interpolate through a waterfall.
     // They are not a support surface there. Test both sides of each lip,
@@ -699,6 +714,10 @@ void carpet_place(uint PB, uint idx) {
         sz *= 1.0 + 0.7 * smoothstep(0.14, 0.28, sz) * cl_hash01(cell_id, 0x3E000000u + cand, kind_k);
     }
     if (rbk.x > 0.3 && sz > 0.12) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
+    if (hole > 0.3) {                                              // (broken, not worn; the largest up to half a metre)
+        if (shape == 3 || shape == 7) shape = (shape + 1 + int(cand % 2u)) % kScpShapes;
+        sz *= 1.0 + 0.8 * hole * smoothstep(0.10, 0.28, sz);
+    }
     float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);
     float bury  = 0.22 + 0.30 * cl_hash01(cell_id, 0x35000000u + cand, kind_k);
     // (the small ones less deep: a pebble half buried in the rock's displaced relief is gone)
@@ -765,8 +784,14 @@ void carpet_place(uint PB, uint idx) {
         vec3 lava = c1 < 0.58 ? vec3(0.66, 0.68, 0.73) : (c1 < 0.88 ? vec3(1.12, 0.80, 0.64) : vec3(1.34, 1.27, 1.15));
         col = mix(col, lava * (0.72 + 0.50 * c0), cone);
     }
+    if (hole > 0.0) {
+        // Fresh breaks: grey and paler than the churned earth they lie in, some with the soil still on them.
+        vec3 broken = mix(vec3(1.9, 1.95, 2.0), vec3(1.25, 1.1, 0.9), step(0.72, c1)) * (0.62 + 0.62 * c0);
+        col = mix(col, clamp(broken, 0.0, 1.98), hole * mix(0.55, 1.0, bowl));
+    }
     // moss on the stones where the ground is damp and green (low, not the sandstone country nor the high ground)
     float moss = clamp((1.0 - sw) * (1.0 - smoothstep(55.0, 80.0, h)) * smoothstep(0.45, 0.9, scp_noise(xz, 0.21, vec2(3.0, 17.0))) * 0.8, 0.0, 1.0);
+    moss *= 1.0 - hole;
     if (rbk.x > 0.01) { col *= mix(1.0, 1.18, rbk.x * smoothstep(0.1, 1.0, rbk.y)); moss *= 1.0 - rbk.x; }      // (river stones: washed clean, paler above the wet margin)
     vec2 oe = up.xz / (abs(up.x) + abs(up.y) + abs(up.z));        // (up.y > 0: the upper half of the octahedron only)
     vec2 oq = floor(clamp(oe * 0.5 + 0.5, 0.0, 1.0) * 2047.0 + 0.5);
