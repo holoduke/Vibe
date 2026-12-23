@@ -15,66 +15,7 @@ sea = -2.30
 
 exec((ROOT/'tools/gannet/geology.py').read_text(encoding='utf8'))
 
-def geology():
-    # Coordinates are independent of stream resolution. Negative heights put
-    # the broken foot of each sea stack below the lowest trough.
-    ridges=[
-        # crown and east escarpment
-        (57,47,19,57,15,12,22),(43,49,15,48,13,16,12),(74,55,12,43,12,19,30),
-        (77,47,10,42,12,14,26),(86,26,8,35,15,13,22),(85,6,0,29,15,18,24),
-        (32,39,4,36,11,7,9),(16,37,4,31,9,7,11),(2,26,0,18,7,8,26),
-        (87,10,6,36,11,9,10),(87,-8,3,33,12,12,12),(64,-38,3,26,11,8,8),
-        (106,-18,-9,21,17,18,25),(110,-47,-10,11,17,10,19),(96,66,-10,14,13,16,28),
-        # north coast and the two detached stacks
-        (60,78,-7,31,20,15,14),(37,96,-10,22,18,13,18),(14,87,-8,24,16,14,12),
-        (-17,82,-10,21,15,13,12),(-42,73,-9,22,11,12,36),(-48,56,-8,18,10,13,8),
-        (-55,47,-9,11,11,10,25),(-69,68,-9,17,8,9,32),(-83,78,-8,7,9,6,22),
-        (-93,80,-7,3,6,5,12),(8,60,2,23,14,12,28),(23,63,5,32,12,17,31),
-        (-12,38,-2,18,9,10,14),(-4,30,0,17,9,10,13),
-        # south headland beside the fishing wharf
-        (1,-13,0,19,10,11,22),(-11,-28,-2,14,10,9,26),(-23,-43,-4,14,11,9,27),
-        (-41,-49,-8,12,14,11,29),(-53,-61,-8,9,13,10,17),(-69,-77,-10,5,14,8,21),
-        (-22,-71,-7,17,14,13,23),(6,-69,-6,25,18,12,27),(24,-53,1,29,13,11,21),
-        (39,-77,-6,25,17,12,29),(30,-94,-10,13,16,10,28),(62,-64,-9,15,11,15,20),
-        (70,-81,-11,6,6,8,25),(18,-29,1,22,17,10,26),
-        # Exposed ledges above the quay and broken cliffs at the waterline
-        (-13,2,-3,10,7,15,12),(-16,15,-3,9,6,7,9),(-14,-14,-4,12,8,9,11),
-        (-46,42,-7,11,8,9,27),(-55,64,-8,13,9,13,29),(-38,84,-9,11,15,9,25),
-        (-60,-49,-8,7,11,8,16),(-41,-71,-10,11,12,8,31),(-12,-83,-9,12,15,10,17),
-        (3,-89,-8,11,18,8,14),(56,-84,-11,13,11,9,32),(81,-62,-10,11,16,11,20),
-        (96,-42,-10,17,13,12,17),(114,7,-8,14,12,21,31),(104,40,-9,18,12,14,24)]
-    # Buttresses below the eastern crest and the north side of the light.
-    buttresses = [
-        (104,21,-4,34,15,17,25),(98,40,-4,33,13,15,21),(105,3,-6,32,14,15,26),
-        (114,28,-7,24,11,15,20),(-43,85,-9,14,13,9,16),(-27,92,-8,13,11,8,24),
-        (117,9,-7,23,12,16,25),(114,-8,-7,19,13,15,18),(105,49,-6,25,11,14,26),
-        (-56,81,-9,16,11,10,23),(-65,87,-8,8,13,7,25),(-52,95,-7,7,12,8,15),
-        (-49,40,-6,9,10,8,25),(-37,-90,-8,10,15,10,26),(-20,-97,-9,8,11,9,22)]
-    for i,rec in enumerate(ridges + buttresses):
-        with zone('ridge'+str(i//8)):
-            crag(*rec,157+i)
-            rng=random.Random(822+i)
-            x,y,z,t,a,b,r=rec
-            for k in range(2 if far else 4):
-                th = k*1.7+rng.uniform(-.5,.5)
-                X,Y=x+cos(th)*a*.95,y+sin(th)*b
-                if -56 < X < -16 and -31 < Y < 83: continue
-                if -31 < Y < 31 and X < -12: continue
-                crag(X,Y,z,z+(t-z)*rng.uniform(.44,.9),a*rng.uniform(.36,.72),
-                     b*rng.uniform(.38,.72),r+rng.uniform(-18,24),531+i*8+k,False)
-    if far: return
-    # Long fractured ledges point down the bedding, with smaller fallen blocks.
-    rng=random.Random(1863)
-    for i in range(295):
-        x,y,z,t,a,b,r=rng.choice(ridges)
-        if z>0: continue
-        th=rng.random()*TAU
-        x+=cos(th)*a*rng.uniform(1,1.77)
-        y+=sin(th)*b*rng.uniform(1,1.76)
-        if x < -19 and -34 < y < 36: continue
-        if -40 < x < -16 and 12 < y < 84: continue
-        size=rng.uniform(1.7,5.6)
-        crag(x,y,-7,rng.uniform(-1.7,3.8),size,.62*size,r+rng.uniform(-12,12),981+i,False)
+exec((ROOT/'tools/gannet/strata.py').read_text(encoding='utf8'))
 
 def ring(m,x,y,z,r,thick=.035,n=24):
     rope(m,[(x+r*cos(TAU*i/n),y+r*sin(TAU*i/n),z) for i in range(n+1)],thick,6)
@@ -445,7 +386,8 @@ for far,name in ((True,'headland'),(False,'island')):
     G.clear()
     BOXES.clear()
     LIGHTS.clear()
-    geology()
+    bedrock()
+    if not far: fallen(False)
     stonework()
     lighthouse()
     chandlery()
@@ -465,14 +407,16 @@ for far,name in ((True,'headland'),(False,'island')):
     print(name,write_mesh(str(out/(name+'.mesh'))),'triangles')
 # Near trim extends the main collision and light list.
 G.clear()
+fallen(True)
 details()
 estate_detail()
+bake_shelter()
 print('harbour',write_mesh(str(out/'harbour.mesh')),'triangles')
 with (out/'island.col').open('w',newline='\n') as f:
     f.write('nograss -52 -20 -25 20\nnograss -31 -66 -25 -18\n')
     f.write('nograss -26 -4 14 4\nnograss 14 -25 66 25\n')
     for x,y,z,a,b,c in BOXES:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
-    for x,y,z,_ in LIGHTS:
-        f.write('light %.3f %.3f %.3f\n'%(x,z,-y))
+    for x,y,z,room in LIGHTS:           # (LIGHT's second word: a lamp in the salon, how strong)
+        f.write('lightin %.3f %.3f %.3f %.2f\n'%(x,z,-y,room) if room else 'light %.3f %.3f %.3f\n'%(x,z,-y))
 print(len(BOXES),'collision boxes,',len(LIGHTS),'lights')
