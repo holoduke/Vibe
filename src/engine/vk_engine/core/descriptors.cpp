@@ -981,7 +981,8 @@ void VulkanEngine::update_scene_ubo() {
                   std::sin(pitch),
                   std::cos(pitch) * std::cos(yaw));
     sun = glm::normalize(sun);
-    data.sun_direction = glm::vec4(sun, 0.0f);
+    // (w: is the SUN up, 0..1 - by night xyz is the moon: volcanic_ground.glsl lavaSeen, and the lava's haze in fx.cpp by the same rule)
+    data.sun_direction = glm::vec4(sun, glm::smoothstep(-4.0f, 3.0f, env_->sun_elev > -500.0f ? env_->sun_elev : rt_.sun_pitch_deg));
     // Auto golden-hour tint. When the sun is low (pitch ≤ 20° elevation),
     // smoothly bias the sun colour toward warm orange and the sky toward
     // pinkish-amber — the standard sunset/sunrise look. Drives every

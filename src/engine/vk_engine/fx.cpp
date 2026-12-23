@@ -887,6 +887,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         const auto burst = plume::brunaBurst(anim_time_);
         const float night = env_->night >= 0.f ? env_->night : 1.f-glm::smoothstep(-2.f,14.f,rt_.sun_pitch_deg);
         const float range = glm::distance(eye,origin);
+        const float sun_up = glm::smoothstep(-4.f,3.f,env_->sun_elev>-500.f ? env_->sun_elev : rt_.sun_pitch_deg);      // (the pitch is the moon's by night)
         const float vis = 1.f-glm::smoothstep(8000.f,11000.f,range);
         const auto& wind = env_->water_wind;
         for (int i=0; i<17; ++i) {
@@ -899,13 +900,13 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             glm::vec3 p = origin + plume::plume_offset(u,wind)
                         + glm::vec3(19.f*u*std::sin(seed),0,17.f*u*std::cos(seed));
             const float fade = vis*glm::smoothstep(.012f,.105f,u)*(1.f-glm::smoothstep(.62f,1.f,u));
-            const float heat = (1.f-.8f*(1.f-night)*glm::smoothstep(700.f,3000.f,range))*(.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,u));
+            const float heat = (1.f-.92f*sun_up*glm::smoothstep(250.f,1200.f,range))*(.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,u));
             psteam.push_back({p,r,1.22f,night,seed,(.76f+.62f*ash)*(1.f-.61f*u),fade,u*11.f,heat,4.f});
         }
         // The flank streams: the fumes over them, lit from below, and their glow in the haze - faint by day, wide at night.
         volcano::stream_points(eye,5200.f,1,[&](glm::vec3 p,float w,float s,float k) {
             const float d=glm::distance(p,eye);
-            const float day=1.f-(1.f-night)*glm::smoothstep(150.f,1100.f,d);      // (in sunlight its haze is not to be seen from afar)
+            const float day=1.f-sun_up*glm::smoothstep(50.f,500.f,d);      // (in sunlight its haze is not to be seen from afar)
             const float flick=1.f+.10f*std::sin(anim_time_*1.7f+s*.37f)+.06f*std::sin(anim_time_*4.1f+s);
             const float r=std::max(w*(4.6f+3.0f*night),d*px_ang*kGlowMinPx);      // (each reaches well over the next: a band of light, not a string of beads)
             const float close=.10f+.90f*glm::smoothstep(20.f,260.f,d);       // (beside it the lava itself is the light, and the air is not a wall of it)
@@ -917,7 +918,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 const float u=glm::fract(anim_time_/9.f+.37f*seed);
                 const float rr=w*(.7f+2.6f*u);
                 const auto c=p+plume::steam_drift(u,wind)*1.6f+glm::vec3(2.f*std::sin(seed),1.f+19.f*u,2.f*std::cos(seed));
-                psteam.push_back({c,rr,1.3f,night,seed,.42f,near_k*.34f*glm::smoothstep(0.f,.18f,u)*(1.f-glm::smoothstep(.35f,1.f,u)),u*2.1f,.85f*(1.f-glm::smoothstep(0.f,.55f,u)),4.f});
+                psteam.push_back({c,rr,1.3f,night,seed,.42f,near_k*.34f*glm::smoothstep(0.f,.18f,u)*(1.f-glm::smoothstep(.35f,1.f,u)),u*2.1f,.85f*day*(1.f-glm::smoothstep(0.f,.55f,u)),4.f});
             }
         });
         if (range < 1800.f) {
