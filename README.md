@@ -8,7 +8,7 @@ Vibe is an open-world game for Windows with its own C++20 and Vulkan engine. The
 
 We play the game, describe what feels wrong and tell the agents in plain language what to try next. The agents also build locations, script Blender models, assemble animations and design sound. The [credits](#credits) list the libraries, recordings and assets the project builds on.
 
-**[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Engine](#inside-the-engine) · [Game](#on-the-island) · [What’s next](#where-vibe-is-heading) · [Install](#play-on-windows) · [Controls](#controls) · [Build](#build-from-source) · [Website](https://vibethegame.com/)
+**[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Engine](#inside-the-engine) · [Game](#on-the-island) · [What’s next](#where-vibe-is-heading) · [Requirements](#system-requirements) · [Install](#play-on-windows) · [Build](#build-from-source) · [Website](https://vibethegame.com/)
 
 <a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film33">
   <img src="docs/video/poster.png?v=wake32" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
@@ -30,7 +30,16 @@ We play the game, describe what feels wrong and tell the agents in plain languag
 
 ## Inside the engine
 
-Vibe has its own renderer, world simulation and asset pipeline. The renderer uses Vulkan 1.3 or newer, GLSL compute and graphics shaders, and hardware ray queries. A driver needs to feel a kerb. A pilot needs to see the road winding up a mountain kilometres away. Both rely on the same description of the landscape.
+Vibe has its own renderer, world simulation and asset pipeline. The renderer uses Vulkan 1.3 or newer, GLSL compute and graphics shaders, and hardware ray queries.
+
+### Technical experiments and challenges
+
+We use the island to test how much of a living world we can simulate in real time. We try different ways to draw and animate the same scene, then compare frame times, memory use and what changes when the camera moves.
+
+- **Scale and precision.** Can we fly from orbit down to a road and still place a tyre accurately on the kerb? The challenge is keeping terrain, lighting and collisions aligned as the coordinate system moves with the player.
+- **Detail in motion.** A forest can look convincing in a screenshot and still flicker on a drive through it. We experiment with how branches, leaf coverage and shadows change together as trees gain or lose detail.
+- **Simulation at a distance.** A moored yacht needs to respond to waves and rope tension when you stand on deck. From a hill across the harbour, a slower wave calculation takes over. The hard part is switching between the two without a visible jump in the hull.
+- **Frame time.** We [measure the same views across builds](docs/systems/performance.md). In one RTX 4080 test inside the basement club, skipping the outdoor scenery and sampling fog at half the pixel count cut GPU time from 19.9 to 16.7 ms per frame.
 
 ### From the road to orbit
 
@@ -61,7 +70,7 @@ The default [Enhanced forest renderer](docs/systems/forest-micromaps.md) reduces
 
 ### Physics, animation and networking
 
-- **Water.** A [shallow-water solver](shaders/water_solver.comp) follows the camera on a 512 × 512 grid with 20 cm cells and a fixed 10 ms step. The [boat hull displaces water](src/engine/speedboat_wake.h) while the two propellers push it along their individual steering directions. Cut the throttle in a turn and the wake continues to spread behind you.
+- **Water.** A [shallow-water solver](shaders/water_solver.comp) follows the camera on a 512 × 512 grid with 20 cm cells and a fixed 10 ms step. The [boat hull displaces water](src/engine/speedboat_wake.h) while the two propellers push it along their individual steering directions. The wake continues to spread after the boat slows down.
 - **Vehicles.** The [car simulation](docs/vehicle_dynamics.md) models suspension geometry, tyre loads and a deformable chassis. The player’s car, race opponents and active crash partners use the detailed solver. Ordinary traffic runs a cheaper motion model until it needs that detail.
 - **Movement.** The player controller predicts a path. [Motion matching](src/anim/motion_matcher.cpp) searches recorded poses for a step that fits it. [Inertialisation](src/anim/inertializer.cpp) smooths changes between clips, and predicted ground contact sets the timing of a landing.
 - **Residents and traffic.** [Daily schedules](src/npc/daily_life.cpp) account for work, sleep, relationships and time off. A driver stuck behind a wreck can [search the road graph for a detour](docs/systems/traffic-and-navigation.md#detours-around-stopped-vehicles) that rejoins the original route farther ahead.
@@ -71,16 +80,23 @@ The default [Enhanced forest renderer](docs/systems/forest-micromaps.md) reduces
 
 ## On the island
 
-In story mode, [the opening scene](assets/story/intro.seq) follows a lizard on a rock, a bus on the coast road and a passenger named Ritler. When the story hands you control, you’re in an apartment on the 33rd floor. Take the lift down to the hotel entrance and the island is yours to explore.
+- Walk, run and swim along the coast.
+- Drive cars through town and up the switchbacks of Mount Bruna.
+- Race Formula and GT cars at Northbank Park.
+- Fly planes, jump out and parachute back to the island.
+- Pilot speedboats out of Port Shoreside.
+- Go bowling or dance at Afterglow (available on `main` after v0.32.2).
+- Explore the island with friends over LAN.
 
-- **Race at Northbank Park.** Select **Northbank Circuit** under Location. Press E in the yellow circle outside the garages, then pick the Formula car in garage 06 or the GT in 07. Your choice sets the class for all six drivers in the [two-lap Northbank Cup](docs/systems/racing-and-flight.md#northbank-cup).
-- **Head out to sea.** Take a speedboat from Port Shoreside, weave past the moored yachts and look back at the wake as you turn. Back on the quay, watch the [container ship Marea](tools/harbor/README.md#marea-at-berth-02) rise and roll against its lines.
-- **Climb Mount Bruna.** Follow the switchbacks up the seaward slope. Leave the car to cross the basalt and old lava flows on foot. Down at Lake Bruna, the fishing club has a pier where you can watch the anglers cast and reel in.
-- **Take to the air.** Fly low along the coast, jump out over the island and steer a parachute back to shore. You can cut the canopy and deploy another one in free fall.
-- **Spend an evening in town.** Watch a tennis rally at West Court, then drive to Afterglow for a game of bowling. Try lane 5, 6 or 10. Downstairs at Undertow, press E on the lit dance floor to join in and again to change moves.
-- **Explore together.** Host a LAN game, find friends on the map and radar, and meet up on the road. Other drivers can take a detour around your wreck while emergency crews try to reach it.
+### NPC AI and daily life
 
-**Release note.** The [latest Windows release](https://github.com/holoduke/Vibe/releases/latest) is v0.32.2. The bowling alley and nightclub at Afterglow are in [the newer source on `main`](https://github.com/holoduke/Vibe/compare/v0.32.2...main).
+Residents plan their days around shifts, sleep, meals and visits. They remember friendships and arguments. A tired resident might skip an outing, and a photographer is more likely to head for a viewpoint. When gunfire interrupts a shift, [escape planning](src/npc/escape_plan.h) weighs nearby cover and the routes other people have already taken, so a crowd can split up as it runs.
+
+At West Court, tennis players trade shots across three courts. Anglers cast and reel in from the pier at Lake Bruna. In the harbour, the container ship [Marea](tools/harbor/README.md#marea-at-berth-02) rolls slowly against its moorings while the yachts beside it react to shorter waves.
+
+### Animation experiments
+
+We experiment with combining motion capture and procedural animation. What happens when a character changes direction halfway through a stride? We test how the hips shift, the shoulders turn and the next foot lands. We also try [small gestures tied to what people are doing](docs/systems/animation.md#gestures-around-town), like a customer checking the time in a queue or a cashier waving someone forward.
 
 ## Where Vibe is heading
 
@@ -88,9 +104,12 @@ The planet already extends well beyond the island. Most of the places worth visi
 
 One test of progress is a trip back to a familiar street. If you leave after a crash and return hours later, what happened to the driver, the traffic and the people who were waiting for the bus? We want those stories to keep unfolding while you’re away. The challenge for the agents is to simulate those consequences without running full physics for every street on the planet.
 
-## Play on Windows
+## System requirements
 
-You need **64-bit Windows** and a GPU with **Vulkan 1.3 or newer and hardware ray tracing**.
+- **Minimum** — 64-bit Windows (x64) and a graphics card with hardware ray tracing and Vulkan 1.3 or newer. The renderer requires [Vulkan ray queries](src/engine/vk_engine/core/setup.cpp).
+- **Recommended GPU** — NVIDIA GeForce RTX 4080 or AMD Radeon RX 9070 XT, or a faster card.
+
+## Play on Windows
 
 1. Open the [latest release](https://github.com/holoduke/Vibe/releases/latest) and download **both** ZIPs ending in `-windows-x64.zip` and `-people.zip`.
 2. Extract both ZIPs into the same empty folder. Merge the two `Vibe` folders so that `Vibe.cmd`, `assets` and `build` sit together.
@@ -99,26 +118,6 @@ You need **64-bit Windows** and a GPU with **Vulkan 1.3 or newer and hardware ra
 If you only see basic character models, check that the People pack extracted to `Vibe\assets\people_mh`.
 
 You can extract two optional packs into the same folder. **Startup** speeds up the first launch, and **MotionBricks** adds character animations.
-
-## Controls
-
-| Default input | Action |
-| --- | --- |
-| WASD · Mouse | Move and look around |
-| Space · Shift · Ctrl | Jump, sprint or crouch. In water, swim up, swim faster or dive. |
-| E | Interact, enter a vehicle or get out |
-| T | Switch between first and third person |
-| M | Open the map |
-| Esc | Open the menu, change key bindings or browse [in-game demos](docs/demo-mode.md) |
-| Left click · Right click · R | Fire, aim or reload |
-| Mouse wheel · 0 | Cycle weapons or holster the current weapon |
-| V · H · F12 | Toggle free flight, return to the start or take a screenshot |
-
-**Speedboats.** Head to the middle pontoon at Port Shoreside. Press E to board, use W/S for throttle and A/D to steer. Press C to switch between the helm and chase cameras.
-
-**Parachuting.** Press E to leave the aircraft. In free fall, press E to open your parachute. Press E to release it, then E to redeploy if you have enough height. Steer with A/D and hold S to flare before landing.
-
-**Multiplayer.** Use the same build on every PC for LAN play. See [LAN sessions and dedicated hosting](docs/systems/networking.md) for setup and the differences between a game host and a headless server.
 
 ## Build from source
 
