@@ -493,6 +493,12 @@ From reading the shader (not yet measured one by one): outside the home tile eve
 
 ## Video memory and RAM: the report, BC7 at run time, the budget (2026-12-01)
 
+- **Unused room in the memory blocks** (2026-12-23): 932 of 5385 MB, now about 520 of 4940. A block goes back only when it is empty.
+  Blocks are 32 MB (`setup.cpp`), and what lives for a few frames - a ray-tracing structure that will be compacted, build scratch -
+  is allocated in `partblas::build_pool`, not between the meshes' small buffers. The report says per kind of memory how much is
+  unused, in how many holes, and how full the blocks are. 16 MB blocks gave a slower start for little more.
+- **Tried and left out** (2026-12-23): a reflection ray at only a share of the pixels where it weighs under a tenth (walls, carpets).
+  No measurable gain in the club: the time is in the polished surfaces.
 - **Report** (`vk_engine/core/mem_log.cpp vram_report`): `VIBE_LOG_VRAM=<frame>` logs once at that frame the driver's use and
   budget, the engine's allocations by kind (from what each image / buffer was created for: textures, render targets,
   storage images, geometry, acceleration structures, storage buffers...), the biggest allocations with their names

@@ -54,6 +54,11 @@ bool enabled();
 // A number for a structure about to be built that may be compacted (never 0, never twice).
 uint64_t new_id();
 
+// Where a structure that will be compacted, and build scratch, is allocated (VmaAllocationCreateInfo::pool; null: the shared
+// blocks). Destroyed with the allocator.
+VmaPool build_pool(VmaAllocator allocator);
+void destroy_build_pool(VmaAllocator allocator);
+
 // One structure just built in `cb` (with ALLOW_COMPACTION) that may be compacted.
 struct Built {
     uint64_t id = 0;

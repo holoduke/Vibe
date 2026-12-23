@@ -14,6 +14,7 @@
 // Projected size drives detail. VIBE_LOG_PRIMS reports the actual per-bucket
 // cost after culling, including both draws during a mesh/card handover.
 
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
@@ -1305,7 +1306,7 @@ void VulkanEngine::build_veg_blas() {
         }
         return out;
     };
-    auto make_as = [&](VkDeviceSize size, VegBlas& B) {
+    auto make_as = [&](VkDeviceSize size, VegBlas& B, bool for_a_while = false) {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         bci.size = size;
@@ -1316,6 +1317,7 @@ void VulkanEngine::build_veg_blas() {
         bci.pQueueFamilyIndices = compute_queue_distinct_ ? shared_families : nullptr;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        if (for_a_while) aci.pool = partblas::build_pool(allocator_);
         vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &B.buf, &B.alloc, nullptr), "veg blas buf");
         vmaSetAllocationName(allocator_, B.alloc, "tree ray shapes");
         VkAccelerationStructureCreateInfoKHR ci{};
@@ -1342,7 +1344,7 @@ void VulkanEngine::build_veg_blas() {
         for (size_t i = 0; i < builds.size(); ++i) {
             VegBlasBuild& b = builds[i];
             VegBlas& B = veg_blas_[b.q];
-            make_as(b.sizes.accelerationStructureSize, B);
+            make_as(b.sizes.accelerationStructureSize, B, true);
             bytes_built += b.sizes.accelerationStructureSize;
             b.bgi.pGeometries = b.geoms;
             b.bgi.dstAccelerationStructure = B.as;

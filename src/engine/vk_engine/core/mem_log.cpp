@@ -529,6 +529,34 @@ void vram_report(VmaAllocator allocator, const char* where) {
     char* js = nullptr;
     vmaBuildStatsString(allocator, &js, VK_TRUE);
     std::vector<VAlloc> all = js ? parse_vma_map(js) : std::vector<VAlloc>{};
+    // Where the unused part sits: per kind of memory, and how full its shared blocks are (a block goes back to the driver only
+    // when it is empty).
+    {
+        VmaTotalStatistics ts{};
+        vmaCalculateStatistics(allocator, &ts);
+        for (uint32_t t = 0; t < mp->memoryTypeCount; ++t) {
+            const VmaDetailedStatistics& d = ts.memoryType[t];
+            if (!d.statistics.blockCount) continue;
+            log::infof("[vram-report]   memory type %u (%s, flags 0x%x): %.0f MB in %u blocks, %.0f MB unused in %u holes, largest hole %.1f MB",
+                       t, (mp->memoryTypes[t].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ? "video" : "system",
+                       unsigned(mp->memoryTypes[t].propertyFlags), double(d.statistics.blockBytes) / MB, d.statistics.blockCount,
+                       double(d.statistics.blockBytes - d.statistics.allocationBytes) / MB, d.unusedRangeCount,
+                       d.unusedRangeCount ? double(d.unusedRangeSizeMax) / MB : 0.0);
+        }
+        int n_fill[5]{}; double unused[5]{};
+        for (const char* p = js; p && (p = std::strstr(p, "\"TotalBytes\"")) != nullptr; ++p) {
+            const char* c = std::strchr(p, ':');
+            const char* u = std::strstr(p, "\"UnusedBytes\"");
+            const char* uc = u ? std::strchr(u, ':') : nullptr;
+            if (!c || !uc) break;
+            const double tot = std::strtod(c + 1, nullptr), un = std::strtod(uc + 1, nullptr);
+            if (tot <= 0.0) continue;
+            const int b = std::clamp(int((1.0 - un / tot) * 5.0), 0, 4);
+            ++n_fill[b]; unused[b] += un / MB;
+        }
+        log::infof("[vram-report]   shared blocks by how full they are: under 20 %% %d (%.0f MB unused), 20-40 %% %d (%.0f), 40-60 %% %d (%.0f), 60-80 %% %d (%.0f), over 80 %% %d (%.0f)",
+                   n_fill[0], unused[0], n_fill[1], unused[1], n_fill[2], unused[2], n_fill[3], unused[3], n_fill[4], unused[4]);
+    }
     if (js) vmaFreeStatsString(allocator, js);
 
     struct Cat { std::string name; double dev = 0.0, host = 0.0; int n = 0; };
