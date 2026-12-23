@@ -5499,7 +5499,8 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
   numbers that follow from the lane and the clock - every machine on a LAN sees the same pins fall and nothing is sent. The bowler's hand and the ball
   come from the same curve (`party::swing`).
 - **The player bowls** on a lane without guests (5, 6 and 10): the use key takes a ball, the look aims, the key again throws with the meter's power; ten
-  frames with the usual score.
+  frames with the usual score. The weapon goes out of his hands while he is at the lane and comes back when he leaves it; the ball lies in both hands, and the throw is the
+  guests' (`party_player_bowl`, `partyplay::own_bowler`; through his own eyes the ball is held higher, where he sees it).
 - **The records** are `engine/party_show.h` `kWarmUp` (house, 20:00 - 21:00, `afterglow_club1..3.ogg`) and `kPeak` (techno until it shuts,
   `afterglow_techno1..4.ogg`): file, tempo, and the bars where the breakdown, the build and the drop begin. `tools/party/techno_cut.py` cuts them to whole
   bars, shortens and lifts the breakdown and adds the riser and the snare roll; it prints those bars. One room's music at a time.

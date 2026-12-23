@@ -109,9 +109,9 @@ struct Music {                                           // one room's records
 
 struct Flight { uint32_t request = 0; std::vector<glm::vec3> path; size_t next = 0; glm::vec3 feet{ 0.0f }; float retry = 0.0f; bool set = false; };
 struct Game {                                            // the player's own
-    enum class At : uint8_t { None, Aim, Rolls, Over } at = At::None;
+    enum class At : uint8_t { None, Aim, Swing, Rolls, Over } at = At::None;      // (Swing: E pressed, the ball still in the hand)
     int lane = -1; party::Score score; party::Rack rack; party::Shot shot; uint32_t standing = 0x3FFu;
-    float t = 0.0f, x0 = 0.0f, roll_s = 2.5f, away = 0.0f, meter = 0.0f; bool counted = false; int last = -1; double said = -100.0; std::string say;
+    float t = 0.0f, x0 = 0.0f, roll_s = 2.5f, away = 0.0f, meter = 0.0f; bool counted = false, by = false; int last = -1; double said = -100.0; std::string say;
 };
 enum class What : uint8_t { Pin, Stripe, Ball, Sweep, HeadBox, Lens, Mirror, Tile, Column, Ring, Strobe, UvTube, UvPaint, Shaker, Glass, Plate, Knob, Fader, Meter };
 struct Use { What what; int n = 0, m = 0; };
@@ -128,6 +128,7 @@ struct Centre {
     std::array<Flight, hotel_cast::partySize> flight{}; float alarm = -1.0f; Zone scared = Zone::Hall;
     Game game;
     party::Floor floor; party::dj::Desk desk; int dj = -1; double floor_t = -1e9;      // (the dance floor's people, the DJ's controls: party_floor.h, party_dj.h; when they were last stepped)
+    bool put_away = false; glm::vec3 let_go{ 0.0f };      // (bowling took the weapon out of the hands: it comes back; where the ball left the hand)
     bool dances = false; int dance_n = 0; float dance_still = 0.0f;      // (the player dances: which move, how long he has been walking off)
 };
 // How hard the floor goes at it: by the record's part and the look (party_show.h)
@@ -214,6 +215,21 @@ void club_smoke(Centre& P, float dt) {
 double party_beats() { return S().beats; }
 party::dj::Now party_dj_now() { const Centre& P = S(); return party::dj::now(P.beats, energy_of(P) == party::Energy::Drop, P.desk); }
 bool party_dancing() { return S().dances; }
+// THE PLAYER BOWLS: the guests' own throw (partyplay::bowler, their clip). While he aims the ball lies at the chest in both hands; E starts
+// the swing kSwingS before the ball leaves.
+constexpr float kSwingS = 1.5f;
+PlayerBowl party_player_bowl() {
+    const Game& G = S().game; PlayerBowl b;
+    if (!G.by || (G.at != Game::At::Aim && G.at != Game::At::Swing && G.at != Game::At::Rolls)) return b;
+    b.on = true; b.t = G.at == Game::At::Aim ? -1.6f : G.at == Game::At::Swing ? G.t - kSwingS : G.t;
+    b.throws = G.at != Game::At::Aim && b.t < 1.6f;
+    return b;
+}
+// the ball in the player's hand, in the world
+static glm::vec3 player_ball(glm::vec3 feet, float yaw, bool first_person, float t) {
+    const partyplay::Hand h = partyplay::own_bowler(t, first_person);
+    return feet + glm::mat3(glm::rotate(glm::mat4(1.0f), -yaw, glm::vec3(0.0f, 1.0f, 0.0f))) * h.ball;
+}
 constexpr int kDanceOrder[] = { 4, 6, 11, 14, 12, 8, 5, 15, 9, 16, 13, 10, 18, 22 }, kDances = int(sizeof(kDanceOrder) / sizeof(kDanceOrder[0]));      // (party_floor.h kMoves: a groove first, the wilder ones as he asks for the next)
 uint8_t party_dance_net() { const Centre& P = S(); return P.dances ? uint8_t(1 + P.dance_n % kDances) : uint8_t(0); }
 PlayerDance party_dance_of(uint8_t dance, uint32_t who) {
@@ -490,8 +506,13 @@ void VulkanEngine::party_tick(float dt) {
     if (G.at != Game::At::None) {
         const glm::vec3 foot = player_.position - lane_at(P, G.lane, 0.0f, 0.0f, 0.0f);
         const bool by = std::abs(foot.x) < 3.2f && foot.z > -1.5f && foot.z < 7.5f && std::abs(foot.y) < 2.5f;
-        G.away = by ? 0.0f : G.away + dt;
+        G.away = by ? 0.0f : G.away + dt; G.by = by;
         G.t += dt; G.meter = 0.5f - 0.5f * std::cos(G.t * 2.6f);
+        if (G.at == Game::At::Swing && G.t >= kSwingS) {
+            P.let_go = player_ball(player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.yaw, !tps_active(), 0.0f);
+            G.t = 0.0f; G.at = Game::At::Rolls;
+            if (world_sound_ && P.clips) { world_sound_->play_at(ClipID::PartyDrop, lane_at(P, G.lane, 0.0f, 0.5f, 0.1f), 0.7f); world_sound_->play_at(ClipID::PartyRoll, lane_at(P, G.lane, 0.0f, 5.0f, 0.1f), 1.0f); }
+        }
         if (G.at == Game::At::Rolls) {
             const float hit = G.t - G.roll_s;
             if (hit > 0.0f && hit - dt <= 0.0f && world_sound_ && P.clips) {
@@ -514,6 +535,11 @@ void VulkanEngine::party_tick(float dt) {
         }
         if (G.away > 6.0f) G = {};
     }
+    // (the weapon away while he bowls, back in the hands when he leaves the lane)
+    if (G.at != Game::At::None && G.by) {
+        if (!holstered_) { holstered_ = true; P.put_away = true; }
+        flashlight_on_ = false;
+    } else if (P.put_away) { P.put_away = false; holstered_ = inventory_.empty(); }
     // ---- the show
     const glm::vec3 floor_mid = P.at + glm::vec3(4.0f, kLowY, -33.6f);
     const float phase = float(P.beats - std::floor(P.beats)); const long bar = long(P.beats / 4.0);
@@ -608,13 +634,15 @@ void VulkanEngine::party_tick(float dt) {
     for (const auto& c : P.rig.cast)
         if (hall_near && c.role == Role::Bowl && c.b == 0 && size_t(c.a) < P.lanes.size() && P.lanes[size_t(c.a)].key != ~0u) { glm::mat4 M; if (guest_ball(P, c.a, P.lanes[size_t(c.a)], P.rolls[size_t(c.a)], P.at + c.at, M)) balls[size_t(c.a)] = M; }
     if (G.at == Game::At::Aim && G.lane >= 0) {
-        const glm::vec3 f = player_.forward(); const glm::vec3 p = P.eyep + f * 0.55f + glm::vec3(0.0f, -0.32f, 0.0f);
-        balls[size_t(G.lane)] = glm::translate(glm::mat4(1.0f), p);
+        balls[size_t(G.lane)] = glm::translate(glm::mat4(1.0f), player_ball(player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.yaw, !tps_active(), -1.6f));
+    } else if (G.at == Game::At::Swing && G.lane >= 0) {
+        balls[size_t(G.lane)] = glm::translate(glm::mat4(1.0f), player_ball(player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.yaw, !tps_active(), G.t - kSwingS));
     } else if (G.at == Game::At::Rolls && G.lane >= 0) {
         const float hit = G.t - G.roll_s, k = std::clamp(G.t / G.roll_s, 0.0f, 1.0f);
         const float x = hit < 0.0f ? G.x0 + (G.shot.x - G.x0) * k : G.rack.ball.x, d = hit < 0.0f ? (party::kHeadAt - 0.45f) * k : party::kHeadAt + G.rack.ball.y;
         const bool gut = std::abs(x) > party::kHalfLane;
-        if (d < party::kHeadAt + party::kDeckEnd) balls[size_t(G.lane)] = glm::rotate(glm::translate(glm::mat4(1.0f), lane_at(P, G.lane, gut ? std::copysign(0.64f, x) : x, d, party::kBallR + (gut ? -0.07f : 0.35f * std::max(0.0f, 1.0f - G.t * 6.0f)))), -d / party::kBallR, glm::vec3(1.0f, 0.0f, 0.0f));
+        const float out = glm::smoothstep(0.0f, 0.4f, G.t);      // (from the hand onto the boards)
+        if (d < party::kHeadAt + party::kDeckEnd) balls[size_t(G.lane)] = glm::rotate(glm::translate(glm::mat4(1.0f), glm::mix(P.let_go, lane_at(P, G.lane, gut ? std::copysign(0.64f, x) : x, d, party::kBallR + (gut ? -0.07f : 0.35f * std::max(0.0f, 1.0f - G.t * 6.0f))), out)), -d / party::kBallR, glm::vec3(1.0f, 0.0f, 0.0f));
     }
     for (size_t i = 0; i < parts->size() && i < P.use.size(); ++i) {
         CastleMeshGpu& p = (*parts)[i]; const Use u = P.use[i];
@@ -863,8 +891,7 @@ bool VulkanEngine::party_use() {
     const float angle = std::clamp(std::atan2(f.x, -f.z), -0.10f, 0.10f);
     G.x0 = std::clamp(d.x + 0.12f, -0.48f, 0.48f); G.shot.angle = angle; G.shot.speed = 5.6f + 3.6f * G.meter;
     G.shot.x = std::clamp(G.x0 + std::tan(angle) * party::kHeadAt, -1.2f, 1.2f);
-    G.roll_s = party::kHeadAt / G.shot.speed; G.rack.set(G.standing); G.rack.roll(G.shot); G.t = 0.0f; G.counted = false; G.at = Game::At::Rolls;
-    if (world_sound_ && P.clips) { world_sound_->play_at(ClipID::PartyDrop, lane_at(P, G.lane, 0.0f, 0.5f, 0.1f), 0.7f); world_sound_->play_at(ClipID::PartyRoll, lane_at(P, G.lane, 0.0f, 5.0f, 0.1f), 1.0f); }
+    G.roll_s = party::kHeadAt / G.shot.speed; G.rack.set(G.standing); G.rack.roll(G.shot); G.t = 0.0f; G.counted = false; G.at = Game::At::Swing;
     return true;
 }
 

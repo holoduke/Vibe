@@ -58,6 +58,12 @@ inline Hand bowler(float act_t) {
     h.ball = h.grip + h.palm * (party::kBallR + 0.012f);
     return h;
 }
+// the player's own: through his own eyes the ball is held higher and further out - where he sees it - until the arm swings back
+inline Hand own_bowler(float t, bool first_person) {
+    Hand h = bowler(party::kRelease + t);
+    if (first_person) { const glm::vec3 up = (1.0f - party::ease(-1.35f, -0.85f, t)) * glm::vec3(0.02f, 0.24f, -0.14f); h.grip += up; h.ball += up; }
+    return h;
+}
 // ---- behind the bar (model space, his front -z; the counter's top is 1.08 over his feet, its near edge 0.35 before him): the shaker between
 // two hands; a glass under the tap, the right hand on its lever; the glass carried out and set down
 struct BarNow { glm::vec3 grip[2]{}, fingers[2]{ glm::vec3(0.0f, 0.2f, -1.0f), glm::vec3(0.0f, 0.2f, -1.0f) }, palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) }; uint8_t hands = 0; int thing = 0; glm::mat4 M{ 1.0f }; };      // thing: 1 the shaker, 2 a glass

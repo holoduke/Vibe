@@ -11,6 +11,8 @@ party::dj::Now party_dj_now();                           // where the DJ's hands
 bool party_dancing();                                    // the player dances (E on the club's floor): player_body.cpp, tps.cpp
 struct PlayerDance { const char* clip = nullptr; float share = 0.0f; };      // ... which clip, how far through its loop (0..1)
 PlayerDance party_player_dance();
+struct PlayerBowl { bool on = false, throws = false; float t = 0.0f; };      // the player bowls: t seconds from the moment the ball leaves the hand; throws: the throw's clip plays
+PlayerBowl party_player_bowl();                          // player_body.cpp, tps.cpp
 uint8_t party_dance_net();                               // the same for the network (PlayerState::dance: 0 none, 1 + which) ...
 PlayerDance party_dance_of(uint8_t dance, uint32_t who); // ... and what another player who sent that does, on the beat heard here: net/multiplayer.cpp
 bool party_indoors();                                    // the eye is inside the building, on any floor: sound_env.cpp

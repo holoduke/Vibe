@@ -17,6 +17,7 @@
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "engine/vk_engine/state/party.h"
+#include "engine/vk_engine/people/party_play.h"
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ground_close.h"
 #include "anim/character_animator.h"
@@ -996,6 +997,20 @@ void VulkanEngine::update_player_body(float dt) {
         if (const anim::ClipId id = anim_set_.runtime->find_clip(pd.clip); id >= 0) {
             in.action_clip = id; in.action_time = pd.share * anim_set_.runtime->clip(id).duration; in.action_mirror = false; in.action_in_place = true;
             in.velocity = in.desired_velocity = glm::vec3(0.0f); in.held = anim::HeldItem::None; in.aiming = false; in.first_person = false; in.has_look_at = false;
+        }
+    }
+    // BOWLING (places/party_centre.cpp): empty hands, the ball in them, and on E the guests' throw
+    if (const PlayerBowl pb = party_player_bowl(); pb.on && !entering && !body_seated_ && !lying && !pseat.active) {
+        in.held = anim::HeldItem::None; in.aiming = false;
+        if (const anim::ClipId id = pb.throws && !in.first_person ? anim_set_.runtime->find_clip("kimodo_party_bowl_throw_b") : anim::ClipId(-1); id >= 0) {
+            in.action_clip = id; in.action_time = std::clamp(pb.t + partyplay::kClipRelease, 0.0f, anim_set_.runtime->clip(id).duration); in.action_mirror = true; in.action_in_place = true;
+            in.velocity = in.desired_velocity = glm::vec3(0.0f); in.has_look_at = false;
+        }
+        const partyplay::Hand h = partyplay::own_bowler(pb.t, in.first_person);
+        if (h.weight > 0.02f) {
+            in.hold_hands = h.both ? 3 : 2; in.hold_halflife = 0.035f;
+            in.hold_grip[1] = h.grip; in.hold_fingers[1] = h.fingers; in.hold_palm[1] = h.palm; in.hold_curl[1] = 0.35f;
+            in.hold_grip[0] = h.ball + glm::vec3(-0.12f, -0.02f, 0.0f); in.hold_fingers[0] = glm::vec3(0.0f, 0.1f, -1.0f); in.hold_palm[0] = glm::vec3(1.0f, 0.15f, 0.0f); in.hold_curl[0] = 0.25f;
         }
     }
     {

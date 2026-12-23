@@ -482,7 +482,7 @@ void VulkanEngine::body_drive_local(body_drive::Drive& d) {
     // (third_person_strafe: always on the aim - the hips follow the view, the body walks sideways and backwards. Off by
     //  default since 2026-12-12, "gait2": not aiming, the body turns to its travel; facing the view plain walking was a
     //  strafe or a back-pedal on legs warped up to 83 degrees, and the mouse's jitter was in the hips)
-    d.face_view = game_.third_person_strafe || std::getenv("VIBE_TEST_FIRE") != nullptr;
+    d.face_view = game_.third_person_strafe || party_player_bowl().on || std::getenv("VIBE_TEST_FIRE") != nullptr;
     d.grounded = player_.on_ground;
     d.swimming = player_swimming_;
     d.jump = last_pin_.jump;
