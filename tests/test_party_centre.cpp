@@ -14,7 +14,7 @@ static party::Rig rig() {
 
 TEST_CASE("the party centre's rig is all there", "[party]") {
     const auto r = rig();
-    REQUIRE(r.lanes.size() == 12); REQUIRE(r.cast.size() > 180); REQUIRE(r.cast.size() <= 264);
+    REQUIRE(r.lanes.size() == 12); REQUIRE(r.cast.size() > 180); REQUIRE(r.cast.size() <= 288);
     REQUIRE(r.heads.size() >= 6); REQUIRE(r.ball.w > 0.3f); REQUIRE(r.speakers.size() >= 4); REQUIRE(r.fires.size() == 3);
     int club = 0, top = 0, hall = 0;
     for (const auto& c : r.cast) { club += c.zone == party::Zone::Club; top += c.zone == party::Zone::Top; hall += c.zone == party::Zone::Hall; }

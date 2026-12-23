@@ -39,6 +39,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/vk_engine/player/seat_body.h"
 #include "engine/vk_engine/state/player_seat.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/fn_part.h"
 #include "engine/car_tilt_net.h"
 #include "engine/vk_engine/state/car_traffic.h"
@@ -147,6 +148,7 @@ void VulkanEngine::mp_update(float dt) {
     ls.lean = uint8_t(std::lround(glm::clamp(jeep_ride_ >= 0 ? ride_lean_ : 0.0f, 0.0f, 1.0f) * 255.0f));      // (a passenger leaning out: car_entry.cpp)
     ls.body = uint8_t(player_build_ >= kBuildMh && people_ ? (people_->mh_rig[player_build_ - kBuildMh].female ? 2 : 1) : 0);      // (protocol 48: who this player is drawn as - settings player_mh)
     ls.outfit = uint8_t(std::min(player_outfit_now(), 7));      // (protocol 54: which of his identity's outfits he wears - player_outfit_set, a story's `outfit`)
+    ls.dance = party_dance_net();           // (dancing in the club: the others see it - PlayerState::dance)
     seat_net(ls);                           // (protocol 53: on a seat - player/seat.cpp)
     // (protocol 56) WHAT THE BODY IS DRIVEN BY: the aim (from the eye to what the crosshair is on), how far that is, the
     // wish of the keys or the stick, aiming, the hips-on-the-aim setting - from the very Drive the own body was posed
@@ -555,6 +557,12 @@ void VulkanEngine::mp_pose_avatars(float dt) {
                 loops.erase(a.id);
             }
         }
+        // DANCING in the club, as on their own machine (player_body.cpp): the dance they chose, on the beat heard here
+        if (const PlayerDance pd = party_dance_of(s.dance, a.id); pd.clip && !dying && !a.seated && !(s.seat & 0x80u))
+            if (const anim::ClipId id = anim_set_.runtime->find_clip(pd.clip); id >= 0) {
+                in.action_clip = id; in.action_time = pd.share * anim_set_.runtime->clip(id).duration; in.action_mirror = false; in.action_in_place = true;
+                in.velocity = in.desired_velocity = glm::vec3(0.0f); in.held = anim::HeldItem::None; in.aiming = false; in.has_look_at = false;
+            }
         const bool flying = !dying && !a.die && !a.seated && s.wing.active && net::can_show_wing(s);
         const bool detail = flying && detailed_wings < 4 && glm::distance(rf.eye,cam) < (wing.cloth ? 68.f : 55.f);
         if (detail) ++detailed_wings;

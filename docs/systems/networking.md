@@ -823,3 +823,9 @@ than an NPC's shot go to everybody. (d) The rate is one number for all clients. 
 (only what the air does). (f) A client's own state goes to the host at every change (the host needs it for
 everybody); only as differences. (g) The world's own leaps of far cars on the HOST's screen (above) are the NPC
 world's to mend.
+
+## Animals and dancing (2026-12-23)
+
+- **Animals**: nothing is sent. A calm animal follows a plan that comes from its square, its number and the session's clock (`npc/wildlife.h` `plan_of`), so every machine has it in the same
+  place. Players, people, cars and shots frighten it on each machine alike; calm again, it walks back to its plan. `tests/test_wildlife.cpp` runs two players' worlds next to each other.
+- **Dancing**: `PlayerState::dance` travels in the byte that names a seat, for a player who sits on none (no change of protocol). Not yet tried with two machines.

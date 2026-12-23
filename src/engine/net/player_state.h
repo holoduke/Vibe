@@ -32,6 +32,7 @@ struct PlayerState {
     // the seat's point and the way its sitter faces (PlayerSeat::seat_pos, seat_yaw).
     uint8_t seat = 0;
     float seat_t = 0, seat_x = 0, seat_y = 0, seat_z = 0, seat_yaw = 0;
+    uint8_t dance = 0;                         // dancing in the club: 1 + which dance (places/party_centre.cpp party_dance_net), 0 not. Everybody sees it on the beat he hears himself. (On the wire: seat_t's byte of one who is on no seat.)
     // Mutually exclusive with sitting and walking. The snapshot carries
     // the canopy controls, not the simulated cloth or its velocities.
     struct Wing {

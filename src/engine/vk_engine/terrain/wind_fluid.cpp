@@ -20,6 +20,7 @@
 // VIBE_NO_WIND_FLUID=1: no forces (the field stays still, the plants see the global wind only).
 // VIBE_TEST_WIND=<power>: a vortex of that power 6 m in front of the camera (test shots).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "npc/npc.h"
@@ -202,7 +203,7 @@ void VulkanEngine::destroy_wind_fluid() {
 
 // Once a frame, before anything that reads the wind field is drawn.
 void VulkanEngine::wind_fluid_update(VkCommandBuffer cmd) {
-    if (!g_wf.pipeline) return;
+    if (!g_wf.pipeline || party_sealed()) return;      // (no plant to be seen from a cellar)
     static const bool off = std::getenv("VIBE_NO_WIND_FLUID") != nullptr;
     const float dt = std::clamp(anim_time_ - g_wf.time, 0.0f, 0.1f);
     g_wf.time = anim_time_;

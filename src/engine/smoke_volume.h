@@ -223,6 +223,16 @@ struct FloorMap {
     }
 };
 
+// A NOZZLE'S JET (2026-12-23, the club's fog machines): a KEngine source with fire_flow.w = -1, `axle` the way it blows, `half_width` its speed at
+// the mouth (m/s), `radius` the mouth's, fire_flow.x how far the head of the blast has come. smoke_fluid.comp is_jet: keep in step.
+inline float jet_speed(float u0, float x) { return u0 * std::min(1.0f, 1.1f / std::max(x, 0.01f)); }
+inline float jet_width(float r0, float x) { return r0 + 0.11f * std::max(x, 0.0f); }
+inline float jet_head(float u0, float t) { const float t1 = 1.1f / std::max(u0, 0.1f); return t < t1 ? u0 * t : std::sqrt(1.21f + 2.2f * u0 * (t - t1)); }      // (dx/dt = jet_speed)
+inline Source jet_source(glm::vec3 mouth, glm::vec3 way, float u0, float r0, float smoke, float head) {
+    Source q; q.kind = KEngine; q.centre = q.patch = mouth; q.axle = way; q.half_width = u0; q.radius = r0; q.smoke = smoke; q.soot = 0.0f; q.heat = 0.0f;
+    q.throw_vel = way * u0; q.fire_flow = glm::vec4(head, 0.0f, 0.0f, -1.0f); return q;
+}
+
 // SMOKE IN A ROOM (2026-12-22, the club's fog machines: places/party_centre.cpp): no wind, no sun, no sky; the march is lit by these lamps.
 constexpr int kRoomLamps = 16;
 struct RoomLamp { glm::vec3 at{0.0f}; float reach = 12.0f; glm::vec3 dir{0.0f, -1.0f, 0.0f}; float cos_outer = 0.0f; glm::vec3 col{0.0f}; float cos_inner = 1.0f; };

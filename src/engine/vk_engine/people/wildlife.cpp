@@ -10,6 +10,8 @@
 #include "engine/vk_engine/people/cat_mesh.h"
 #include "engine/vk_engine/people/wild_rig.h"
 #include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/state/multiplayer.h"
+#include "engine/net/net.h"
 #include "engine/cpu_prof.h"
 #include "engine/globe.h"
 #include "engine/log.h"
@@ -104,6 +106,12 @@ void VulkanEngine::wildlife_tick(float dt) {
     S.threats.clear();
     const float mine = glm::length(player_.velocity);
     S.threats.push_back({ eye - glm::vec3(0, 1.6f, 0), mine > 9.0f ? 1.7f : mine > 3.2f ? 1.25f : mine < 0.3f ? 0.75f : 1.0f });
+    // (the other players as well, and the session's clock: every machine has the same herds, doing the same - npc/wildlife.h plan_of)
+    if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.dying_t < 0.0f && S.threats.size() < 24) {
+        const glm::vec3 at(a.st.px, a.st.py - 0.9f, a.st.pz); const float v = std::sqrt(a.st.vx * a.st.vx + a.st.vz * a.st.vz);
+        if (glm::distance(at, eye) < 320.0f) S.threats.push_back({ at, v > 9.0f ? 1.7f : v > 3.2f ? 1.25f : v < 0.3f ? 0.75f : 1.0f });
+    }
+    if (net_ && net_->clock_known()) S.world.now = net_->session_ms() * 0.001;
     for (const npc::View& v : npc_views_) {
         if (v.hidden || glm::distance(v.pos, eye) > 220.0f) continue;
         const bool car = v.kind == npc::Kind::Car;

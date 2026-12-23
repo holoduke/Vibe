@@ -10,6 +10,9 @@ The station and castle car park use their own slab heights and a higher density 
 
 [Plant tests](../../tests/test_plant_lists.cpp) exercise the shared selection rules and validate mesh bounds, detail levels and materials. Use the existing `VIBE_TEST_DEBRIS=1` for a placement view.
 
+- *2026-12-23, snow and lava on Mount Bruna*: snow cover rises with height towards the summit and stays off warm ground near lava (`bruna_snow.glsl`). By day the lava's glow falls off
+  with distance (`volcanic_ground.glsl`, `volcanic_rock.glsl`, `fx.cpp`); close up and at night it is as it was.
+
 ## Lake Bruna
 
 The [survey loader](../../src/engine/volcano.cpp) shapes a basin around (−2560, 4860) after the old flows have cooled. The nominal axes are 560 by 440 m. Two spurs divide the shallow shelves into coves. The [shared footprint](../../shaders/bruna_lake.glsl) ends on dry land. Its elevation is 278.1 m above the water datum, or 299 m at the default setting. The actual waterline follows the terrain, including the fine relief. The map uses the same elevation to colour the lake. The Location menu leads to a clearing on the southern shore.

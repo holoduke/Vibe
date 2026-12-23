@@ -61,7 +61,7 @@ for n, z, start in (('ground', FL, (-3.9, 16.0)), ('club stair', FL, (24.0, 16.0
     plans.append((n, z, raw, g, r))
     for role, p, by in CAST:
         x, y = p[0], -p[2]
-        if abs(p[1] - z) > .9 or role in ('clerk', 'chef', 'shake', 'tap', 'dj', 'watch', 'dine', 'sit'): continue
+        if abs(p[1] - z) > .9 or p[1] - z > .45 or role in ('clerk', 'chef', 'shake', 'tap', 'dj', 'watch', 'dine', 'sit'): continue      # (over .45 up: on the club's stage, which is a thing to this floor)
         i, j = int((x - X0) / S), int((y - Y0) / S)
         if not (0 <= i < NX and 0 <= j < NY): continue
         if raw[i, j]: print('PERSON IN A THING %s at x %.2f y %.2f (%s, %s)' % (role, x, y, n, by[1])); bad += 1

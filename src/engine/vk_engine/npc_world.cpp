@@ -484,7 +484,7 @@ constexpr Piece kRoller[] = { { 1, { 0.0f, 0.05f, 0.0f }, { 0.014f, 0.11f, 0.014
                               { 0, { 0.0f, 0.36f, 0.0f }, { 0.110f, 0.026f, 0.026f }, { 0.62f, 0.10f, 0.055f }, 0.0f } };
 
 }  // namespace carry
-static uint32_t g_dj_id = 0;      // (the shown body that is the DJ: npc_pose finds him, draw_npc_bodies puts his headphones on)
+static glm::mat4 g_dj_desk(1.0f); static uint32_t g_dj_id = 0;      // (the shown body that is the DJ: npc_pose finds him, draw_npc_bodies puts his headphones on)
 static carry::Shown g_carry_shown[kNpcBodies];      // (per shown body: npc_pose fills it, draw_npc_bodies draws it)
 // AN OFFICER'S HOLSTER (2026-12-13; the owner: "their pistol is floating"): per shown body 0 none, 1 the holster with the
 // pistol in it, 2 the holster empty (the pistol is in his hands). On the right hip, carried by the pelvis' own joint -
@@ -3663,6 +3663,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.fidgets = 0.0f; in.gesture = anim::Gesture::None;
         }
         if (party_at) { vibe::fn_part([&] {
+            if (v.style == partyplay::kDj) rf.model[3] = glm::vec4(v.pos, 1.0f);      // (a body is drawn 11 cm behind its place, as a player's is behind his eyes: at the desk that was what his arms came short)
             const glm::mat4 inv = glm::inverse(rf.model);
             const auto local = [&](glm::vec3 p) { return glm::vec3(inv * glm::vec4(p, 1.0f)); };
             in.gesture = anim::Gesture::None;
@@ -3671,9 +3672,13 @@ void VulkanEngine::npc_pose(float dt) {
             if (v.style == partyplay::kDance) { in.has_look_at = true; in.look_at = local(v.aim); in.look_weight = 2.6f; in.look_id = 42000u + uint32_t(party_beats() / 8.0 + 0.37 * double(v.id)) % 512u; }      // (whom he dances with)
             if (v.style == partyplay::kDj) {      // (both hands on the desk's controls: engine/party_dj.h)
                 const party::dj::Now d = party_dj_now(); g_dj_id = a.id;
-                in.has_look_at = true; in.look_at = d.look; in.look_weight = 4.0f; in.look_id = 43000u + uint32_t(d.job[0] * 8 + d.job[1]);
+                // (told in metres of the desk's frame at his feet - places/party_centre.cpp dj_stands; his own body is drawn smaller than that: taken as they are his hands stopped a palm short of the controls and under the desk's top)
+                const glm::mat4 desk = glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f)); const PersonLook L = people_look(a.person, a.dress); const glm::vec3 own = people_ && people_->ok ? glm::vec3(L.width, L.height, L.width) : glm::vec3(1.0f);      // (his height and breadth: what draws him scales the pose by them)
+                g_dj_desk = desk; const auto on = [&](glm::vec3 p) { return local(glm::vec3(desk * glm::vec4(p, 1.0f))) / own; };
+                const auto way = [&](glm::vec3 q) { return glm::normalize(glm::mat3(inv) * glm::mat3(desk) * q); };
+                in.has_look_at = true; in.look_at = on(d.look); in.look_weight = 4.0f; in.look_id = 43000u + uint32_t(d.job[0] * 8 + d.job[1]);
                 in.hold_hands = 3; in.hold_halflife = 0.05f;
-                for (int h = 0; h < 2; ++h) { in.hold_curl[h] = d.hand[h].curl; in.hold_grip[h] = d.hand[h].grip; in.hold_fingers[h] = d.hand[h].fingers; in.hold_palm[h] = d.hand[h].palm; }
+                for (int h = 0; h < 2; ++h) { in.hold_grasp[h] = d.hand[h].grasp; in.hold_point[h] = d.hand[h].grasp == 3; for (int f = 0; f < 4; ++f) in.hold_tap[h][f] = d.hand[h].tap[f]; in.hold_curl[h] = d.hand[h].curl; in.hold_grip[h] = on(d.hand[h].grip); in.hold_fingers[h] = way(d.hand[h].fingers); in.hold_palm[h] = way(d.hand[h].palm); }
             }
             auto& prop = g_carry_shown[size_t(body_of[k])];
             if (v.style <= partyplay::kThrowBad) {      // (the ball: held, swung, let go - the ball itself is places/party_centre.cpp's, from the same numbers)
@@ -4721,6 +4726,18 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             const auto rest = [&](int j) { return built ? people_->build_joints[a.build][size_t(j)] : body_bones_[size_t(j)].head; };
             const glm::vec4* r = &a.pose_rows[size_t(kHead) * 3];
             const glm::mat4 H = M * glm::transpose(glm::mat4(r[0], r[1], r[2], glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)));
+            // VIBE_LOG_PARTY=1: how far each drawn index fingertip (its last joint: some 2 cm short of the tip) is from what it should be on, twice a second
+            static const bool kLog = std::getenv("VIBE_LOG_PARTY") != nullptr; static float next = 0.0f;
+            if (kLog && std::abs(anim_time_ - next) > 0.5f) {
+                next = anim_time_; static const int kTip[2] = { body_bone("LeftHandIndex3"), body_bone("RightHandIndex3") }; const party::dj::Now d = party_dj_now(); float off[2]{ -1.0f, -1.0f }; glm::vec3 at[2]{};
+                const glm::mat4 desk = glm::inverse(g_dj_desk); { const glm::vec3 b = glm::vec3(desk * a.model[3]); log::infof("[dj] body at %.3f %.3f %.3f, scale %.3f, look %.3f %.3f, build %d", b.x, b.y, b.z, glm::length(glm::vec3(a.model[1])), L.width, L.height, int(a.build)); }
+                for (int h = 0; h < 2; ++h) if (kTip[h] >= 0) {
+                    const glm::vec4* q = &a.pose_rows[size_t(kTip[h]) * 3]; const glm::mat4 J = desk * M * glm::transpose(glm::mat4(q[0], q[1], q[2], glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)));
+                    at[h] = glm::vec3(J * glm::vec4(rest(kTip[h]), 1.0f)); off[h] = glm::distance(at[h], d.hand[h].grip);
+                }
+                log::infof("[dj] left job %d %.3f m off (%.2f %.2f %.2f for %.2f %.2f %.2f), right job %d %.3f m off (%.2f %.2f %.2f for %.2f %.2f %.2f)", d.job[0], off[0], at[0].x, at[0].y, at[0].z, d.hand[0].grip.x, d.hand[0].grip.y, d.hand[0].grip.z,
+                           d.job[1], off[1], at[1].x, at[1].y, at[1].z, d.hand[1].grip.x, d.hand[1].grip.y, d.hand[1].grip.z);
+            }
             const glm::vec3 eyes = 0.5f * (rest(kEyeL) + rest(kEyeR)), mid = eyes + glm::vec3(0.0f, -0.012f, 0.092f);      // (between the ears: behind and a little under the eyes; -z is ahead)
             const glm::vec3 black(0.018f), metal(0.42f, 0.43f, 0.45f); constexpr float R = 0.098f, top = 0.128f;
             std::array<carry::Piece, 40> pc{}; int n = 0;

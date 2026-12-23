@@ -691,6 +691,11 @@ struct CharacterAnimationInput {
     // fingers and the thumb curled - and hold_grip is then where its INDEX FINGERTIP goes (not the palm), followed without the
     // grip's spring (the caller moves it smoothly: engine/press_motion.h, a lift button pressed).
     bool      hold_point[2]{ false, false };
+    // hold_grasp (2026-12-23, the DJ's hands): 0 the palm on hold_grip, as above. 1 a PINCH: hold_grip is between the tips of the thumb
+    // and the index finger (a knob, a fader). 2 FINGERTIPS: hold_grip is under the tips of the index and middle fingers, the hand
+    // arched over them (a record). hold_tap: radians each finger is lifted (-) or pressed (+) at its knuckle, index first.
+    uint8_t   hold_grasp[2]{ 0, 0 };
+    float     hold_tap[2][4]{};
     // THE HELD WEAPON'S ARMS OVER AN ACTION CLIP (2026-12-13, agent "pistol"). An action clip is the whole pose: until now the
     // weapon chain (the weapon's frame, the aim's upper body, both arms fitted to the grips) ran for locomotion only, and a
     // body that played a walk or an idle clip had its gun drawn at the model's origin with the arms swinging beside it. With

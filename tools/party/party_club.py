@@ -31,6 +31,7 @@ def club():
         W.r('steel_k', DF[0] - .14, DF[2] - .14, F - .02, DF[1] + .14, DF[3] + .14, F + .008, .006); 
         # ---- the booth of the DJ on its stage, the wall of light behind
         W.r('dark', -3.0, 44.2, F, 11.0, CY1, F + .55, .02); W.r('neon_v', -2.95, 44.185, F + .06, 10.95, 44.2, F + .09, .004); W.solid(-3, 44.2, F, 11, CY1, F + .55); [W.r('dark', 11.0, 45.6 + .0, F, 11.0 + .3 * (3 - i), 47.0, F + .183 * (i + 1) - .0, .01) or W.solid(11.0, 45.6, F, 11.0 + .3 * (3 - i), 47.0, F + .183 * (i + 1)) for i in range(2)]
+        vip_deck(F)          # (guests of the house behind him: party_dj.py)
         dj_booth(F)          # (the desk and its gear: party_dj.py)
         for x in (-2.1, 10.1): speaker(W, x, 44.8, F + .55, 2.6, 1.0); [W.lathe('mesh_k', [(.0, 0), (.30, .0)], x, 44.8, F, 8) for _ in ()]; W.rig('speaker', x, 44.4, F + 2.0, 0)
         for x, y, a in ((-9.6, 20.4, .8), (17.4, 20.4, -.8), (-9.6, 43.4, 2.2), (17.4, 43.4, -2.2)): q = Fr(x, y, F + 3.0, a); speaker(q, 0, 0, 0, .75, .5)
@@ -41,20 +42,35 @@ def club():
         g = Fr(CX0 + .02, 33.6, F, math.pi / 2)
         for k in range(5):
             a0 = -7.5 + 3.0 * k; g.r('walnut', a0, -.42, 0, a0 + .12, 0, 3.7, .012); g.r('walnut', a0 + 2.88, -.42, 0, a0 + 3.0, 0, 3.7, .012); g.r('lamp_a', a0 + .14, -.03, 1.0, a0 + 2.86, -.015, 3.4, .004); g.r('walnut', a0 + .1, -.6, 0, a0 + 2.9, 0, .92, .012); g.r('stone_k', a0 + .1, -.62, .92, a0 + 2.9, 0, .96, .008)
-            for r_ in range(5): z = 1.12 + r_ * .46; g.r('glass_s', a0 + .13, -.33, z - .018, a0 + 2.87, -.04, z, .003); bottles(g, a0 + .2, a0 + 2.8, -.12, z, k * 31 + r_ * 7); bottles(g, a0 + .24, a0 + 2.8, -.24, z, k * 17 + r_ * 5 + 3) if r_ < 4 else None
+            for r_ in range(5): z = 1.12 + r_ * .46; g.r('glass_s', a0 + .13, -.33, z - .018, a0 + 2.87, -.04, z, .003); bottles(g, a0 + .2, a0 + 2.8, -.12, z, k * 31 + r_ * 7); bottles(g, a0 + .24, a0 + 2.8, -.25, z, k * 17 + r_ * 5 + 3, .125) if r_ < 4 else None
             g.add('walnut', M.tube(M.Mesh(), [(a0 + .06 + 1.44 - 1.44 * math.cos(math.pi * i / 16), -.2, 3.4 + .55 * math.sin(math.pi * i / 16)) for i in range(17)], .06, 8))
         g.solid(-7.6, -.62, 0, 7.6, 0, 3.8)
+        # what stands on the work top along the shelves (its edge at y -.62, .96 high), the fridges under it
+        for k in range(5):
+            a0 = -7.5 + 3.0 * k; fridge(g, a0 + .22, a0 + 1.42, -.60, .10, .88, k * 5); fridge(g, a0 + 1.58, a0 + 2.78, -.60, .10, .88, k * 5 + 2)
+            for x, t, dy in ((( .55, t_till(), 0), (1.35, t_glasses(k), .02), (2.15, t_tools(), 0)), ((.75, t_espresso(), .0), (1.75, t_garnish(), 0), (2.55, t_fruit(), 0)), ((.55, t_bucket(2), 0), (1.15, t_glasses(k), .02), (1.95, t_tools(), 0)))[k % 3]: stamp(g, t, a0 + x, -.42 + dy, .96)
+            bottles(g, a0 + (2.42 if k % 3 == 0 else 2.30 if k % 3 == 2 else 1.18), a0 + (2.86 if k % 3 != 1 else 1.42), -.50, .96, k * 11 + 4, .098)
         for i in range(12): stamp(f, t_stool('velvet_s'), -6.6 + i * 1.2, -.92, 0, math.pi + (0 if i % 3 else .3)); f.solid(-6.7 + i * 1.2, -1.02, 0, -6.5 + i * 1.2, -.82, .7)
         for i in (0, 1, 2, 3, 5, 6, 7, 8, 10, 11): f.sub(-6.6 + i * 1.2, -.92, 0, math.pi).who('dine', 0, 0, .85, 0, (0, -.5, 1.18), i); stamp(f, t_tumbler(i), -6.6 + i * 1.2 + .14, -.30, 1.08)
         for i in range(5): barman(f, -6.0 + 3.0 * i, .72, i); beer_tap(f, -6.8 + 3.0 * i, .16, 1.08); [f.lathe('steel', [(0, 0), (.036, 0), (.038, .004), (.045, .13), (.0455, .135), (.044, .138), (.040, .175), (.026, .20), (.0255, .205), (.0245, .232), (.018, .24), (0, .242)], -5.5 + 3.0 * i + d, .12, 1.08, 32) for d in (0, .12)]
         for i in range(8): pendant(f, -6.3 + i * 1.8, -.1, 2.2, CH - F, 1)
+        # on the counter and over it: hanging glasses, cocktails on coasters, menus, tea lights, tools before each barman, bowls, buckets of champagne
+        for i in range(4): glass_rail(f, -6.05 + i * 3.6, -4.65 + i * 3.6, .12, 2.32, CH - F, i * 3)
+        for i in range(12):
+            x = -6.6 + i * 1.2; f.lathe('bronze', [(.050, 0), (.050, .004), (0, .0042)], x + .32, -.24, 1.08, 22); stamp(f, t_cocktail(i % 4), x + .32, -.24, 1.084)
+            if i % 3 == 0: stamp(f, t_candle(), x - .30, -.16, 1.08)
+            if i % 3 == 1: f.r('walnut', x - .36, -.16, 1.08, x - .22, -.12, 1.098, .004); f.quad('white', (x - .345, -.143, 1.098), (x - .235, -.143, 1.098), (x - .235, -.133, 1.27), (x - .345, -.133, 1.27), both=True); text(f, 'dark', 'UNDERTOW', .018, x - .29, -.145, 1.235); [f.r('steel_k', x - .33, -.1445 + .0005 * q, 1.12 + .016 * q, x - .25, -.1435 + .0008 * q, 1.124 + .016 * q, .0003, 1) for q in range(6)]
+            if i % 3 == 2: f.r('steel', x - .33, -.20, 1.08, x - .21, -.10, 1.085, .002); f.r('steel', x - .33, -.20, 1.08, x - .21, -.195, 1.16, .002); f.r('steel', x - .33, -.105, 1.08, x - .21, -.10, 1.16, .002); f.r('napkin', x - .325, -.192, 1.086, x - .215, -.108, 1.165, .006)
+        for i in range(5): stamp(f, t_tools() if i % 2 else t_garnish(), -5.15 + 3.0 * i, .16, 1.08)
+        for i, x in enumerate((-3.95, 2.05, 5.05)): stamp(f, t_bucket(1 + i % 2), x + .02, -.02, 1.08)
+        stamp(f, t_fruit(), -.92, .02, 1.08)
         # ---- booths: along the south wall under the painting, and along the east wall; tables, bottles on ice
         W.solid(CX0, CY0, F, CX0 + .01, CY0 + .01, F + .1)
         w = 11.2; pic(Fr(4.0, CY0 + .012, F), 'club_art', -w / 2, w / 2, .02, .02 + 4.72, 0, (0, 1755 / A4, 1, 3510 / A4), -1)
         spots = [Fr(-6.4 + i * 4.2, CY0 + .12, F, math.pi) for i in range(6)] + [Fr(17.9, 21.8 + i * 3.6, F, -math.pi / 2) for i in range(2)] + [Fr(17.9, 39.0 + i * 3.4, F, -math.pi / 2) for i in range(2)]
         for i, f in enumerate(spots):
             booth(f, 2.6, 'velvet', .66, 1.15); [booth(f.sub(s * 1.40, -1.32, 0, -s * math.pi / 2), 1.3, 'velvet', .6, 1.15, (False, False)) for s in (-1, 1)]
-            stamp(f, t_table_stone(.44), 0, -1.15); f.solid(-.4, -1.55, 0, .4, -.75, .75); f.lathe('chrome', [(.09, .75), (.11, .93), (.115, .95), (.10, .95), (.08, .78)], .05, -1.1, 0, 24); stamp(f, t_bottle(0), .06, -1.1, .83, .4); [f.ball('ice', .05 + .06 * math.cos(a), -1.1 + .06 * math.sin(a), .93, .022, seg=6, rings=4) for a in range(7)]
+            stamp(f, t_table_stone(.44), 0, -1.15); f.solid(-.4, -1.55, 0, .4, -.75, .75); stamp(f, t_bucket(1 + i % 2), .05, -1.1, .75); 
             for a in (.4, 2.2, 3.9, 5.3): stamp(f, t_wine(int(a) % 2 == 0), .28 * math.cos(a), -1.15 + .28 * math.sin(a), .75)
             f.ball('globe_v', -.2, -1.3, .81, .055, seg=16, rings=12)
             if i not in (2, 7): f.who('dine', -.35, -.38, .54, 0, (-.2, -.9, .82), i); f.who('dine', .4, -.38, .54, .2, (.25, -.9, .82), i + 3)

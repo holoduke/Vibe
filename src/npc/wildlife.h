@@ -10,7 +10,10 @@
 // (kReact's first distance), and run from the second: the herd together, away from it, round water, roads and walls;
 // a hare in zigzags; crows go up as a flock, circle and come down elsewhere. A shot or a blast sends everything off (scare).
 // Plain numbers, nothing of the engine: the ground, the land's kind and the view come in as functions (tests/test_wildlife.cpp,
-// [wild]). Posed by people/wild_rig.h, drawn by people/wildlife.cpp. Not sent over the network: everybody has their own.
+// [wild]). Posed by people/wild_rig.h, drawn by people/wildlife.cpp.
+// THE SAME FOR EVERY PLAYER (2026-12-23), with nothing sent: a calm animal follows its PLAN (plan_of: where it grazes and when it
+// looks up are sums of its square, its number and the session's clock `now`), so two machines have it in the same place from the moment
+// it is there. What frightens it - the players, people, cars, shots - is the same on both; once calm again it walks back to its plan.
 #pragma once
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -34,7 +37,8 @@ struct Animal {
     float yaw = 0, turn = 0, speed = 0, step = 0, run = 0;     // (run 0..1: how much of its gait is the gallop)
     float down = 1, up = 0, clock = 0, wait = 0, size = 1, afraid = 0, check = 0, steer = 0;      // down: the head at the grass; up: alert
     float air = 0, flap = 0, bank = 0, climb = 0, spread = 0;  // the crow's: 0 on the ground .. 1 flying
-    uint32_t seed = 1; int32_t cx = 0, cz = 0;
+    uint32_t seed = 1, group = 1; int32_t cx = 0, cz = 0;
+    glm::vec2 home{}; uint32_t place = 0xffffffffu;            // its group's place and number (plan_of), the last stay it could not get to
     Kind kind = Deer; Mode mode = Graze; uint8_t coat = 0, rank = 0; bool stag = false, active = false;
     float random() { seed = 1664525u * seed + 1013904223u; return float(seed >> 8) / 16777216.0f; }
 };
@@ -66,8 +70,23 @@ inline Group group_of(int32_t cx, int32_t cz, float hour) {
     return g;
 }
 
+// What animal k of a group does at `now` (s, the session's clock): in turns of some 14 to 26 s a place of its own near the group's, and in
+// two of five a look round for a moment. `place`: which stay it is, `look`: the seconds left of the look round (0: grazing).
+struct Plan { glm::vec2 at{}; uint32_t place = 0; float look = 0; };
+inline Plan plan_of(const Group& g, int k, double now) {
+    const uint32_t s = mix_bits(g.seed + uint32_t(k) * 977u); const double len = 14.0 + 12.0 * unit(s, 21), t = now / len + 64.0 * unit(s, 22);
+    Plan p; p.place = uint32_t(int64_t(std::floor(t))); const float in = float((t - std::floor(t)) * len); const uint32_t h = mix_bits(s ^ p.place * 0x9e3779b9u);
+    const float R = g.kind == Deer ? 4.0f + 2.6f * float(k) : g.kind == Hare ? 6.0f * float(k) : 1.0f + 1.3f * float(k), r = (g.kind == Deer ? 6.0f : g.kind == Hare ? 4.0f : 1.6f) * (0.4f + unit(h, 1));
+    const float a = 6.2831853f * unit(s, 23), b = 6.2831853f * unit(h, 2);
+    p.at = g.at + R * glm::vec2(std::cos(a), std::sin(a)) + r * glm::vec2(std::cos(b), std::sin(b));
+    const float from = float(len) * (0.60f + 0.15f * unit(h, 3)), hold = 1.2f + 2.2f * unit(h, 4);
+    if (unit(h, 5) < 0.42f && in >= from && in < from + hold) p.look = from + hold - in;
+    return p;
+}
+
 struct World {
     std::array<Animal, kAnimals> a{};
+    double now = 0;                                          // the session's clock (s): people/wildlife.cpp sets it every frame; left alone it runs by itself
     int look = 0; bool fresh = true; glm::vec3 was{ 1e9f };
     glm::vec3 noise{}; float loud = 0.0f;                    // a shot, a blast: heard within `loud` metres at the next step
     struct Quiet { int32_t x = 1 << 30, z = 0; float left = 0; } quiet[8]; int q = 0;      // squares just run from: nobody comes back for two minutes
@@ -91,8 +110,7 @@ struct World {
             for (Animal& b : a) if (!b.active) { s = &b; break; }
             if (!s) break;
             Animal b; b.seed = mix_bits(g.seed + uint32_t(k) * 977u) | 1u; b.kind = g.kind; b.cx = cx; b.cz = cz; b.rank = uint8_t(k);
-            const float R = g.kind == Deer ? 4.0f + 2.6f * float(k) : g.kind == Hare ? 6.0f * float(k) : 1.0f + 1.3f * float(k), t = b.random() * 6.2831853f;
-            const glm::vec2 p = g.at + R * glm::vec2(std::cos(t), std::sin(t));
+            const glm::vec2 p = plan_of(g, k, now).at; b.home = g.at; b.group = g.seed;
             const Land m = land(p.x, p.y);
             if (!m.ok) continue;
             b.at = b.goal = { p.x, m.y, p.y }; b.yaw = b.random() * 6.2831853f; b.clock = b.random() * 60.0f; b.wait = 1.0f + 7.0f * b.random();
@@ -105,7 +123,7 @@ struct World {
     }
 
     void tick(float dt, glm::vec3 eye, float hour, std::span<const Threat> threats, const LandAt& land, const Clear& clear, const HeightAt& height) {
-        dt = std::clamp(dt, 0.0f, 0.1f);
+        dt = std::clamp(dt, 0.0f, 0.1f); now += dt;
         if (glm::distance(eye, was) > 120.0f) fresh = true;       // (a start, a jump across the map: the land is peopled at once)
         was = eye;
         for (Quiet& s : quiet) s.left -= dt;
@@ -149,28 +167,27 @@ struct World {
         float want = 0.0f, face = b.yaw;
         switch (b.mode) {
         case Graze:
-            // (a head up every so often - never the whole herd at once)
+            // (by its plan: a head up every so often - never the whole herd at once -, then on a few metres, with the others)
             if (b.wait <= 0) {
-                if (b.random() < 0.42f) { b.mode = Alert; b.wait = 1.2f + 2.2f * b.random(); break; }
-                // on: a few metres, with the others - toward where the first of them is
-                glm::vec3 lead = b.at;
-                for (const Animal& c : a) if (c.active && c.cx == b.cx && c.cz == b.cz && c.rank == 0) lead = c.at;
-                const float t = b.random() * 6.2831853f, r = (b.kind == Deer ? 6.0f : b.kind == Hare ? 4.0f : 1.6f) * (0.4f + b.random());
-                b.goal = glm::mix(b.at, lead, glm::distance(b.at, lead) > (b.kind == Crow ? 7.0f : 16.0f) ? 0.4f : 0.0f) + r * glm::vec3(std::cos(t), 0, std::sin(t));
-                if (land(b.goal.x, b.goal.z).ok) { b.mode = Walk; b.wait = 9.0f; } else b.wait = 1.0f;
+                Group g; g.kind = b.kind; g.at = b.home; g.seed = b.group; const Plan p = plan_of(g, b.rank, now);
+                if (p.look > 0) { b.mode = Alert; b.wait = p.look; break; }
+                b.wait = 0.25f;
+                if (p.place == b.place || glm::distance(p.at, glm::vec2(b.at.x, b.at.z)) < 0.6f * R.stride + 0.1f) break;
+                b.goal = { p.at.x, b.at.y, p.at.y };
+                if (land(p.at.x, p.at.y).ok) { b.mode = Walk; b.wait = 9.0f; } else b.place = p.place;
             }
             break;
         case Walk: {
             glm::vec3 d = b.goal - b.at; d.y = 0;
             const float l = glm::length(d);
-            if (l < 0.25f * R.stride + 0.05f || b.wait <= 0) { b.mode = Graze; b.wait = 3.0f + 9.0f * b.random(); break; }
+            if (l < 0.25f * R.stride + 0.05f || b.wait <= 0) { b.mode = Graze; b.wait = l < R.stride ? 0.25f : 1.5f; break; }      // (a long way back after a fright: with stops)
             face = yaw_to(d); want = R.walk * std::min(1.0f, 0.35f + l / R.stride) * std::max(0.15f, 1.0f - std::abs(turn_by(b.yaw, face)));
             // (a hare goes in hops, with a stop between)
             if (b.kind == Hare && std::sin(b.clock * 2.6f) < -0.15f) want = 0.0f;
             break; }
         case Alert:
             if (near_k < R.look * nerve * 1.15f) { b.wait = std::max(b.wait, 0.8f); if (std::abs(turn_by(b.yaw, yaw_to(who - b.at))) > 1.25f) face = yaw_to(who - b.at); }
-            else if (b.wait <= 0) { b.mode = Graze; b.wait = 3.0f + 8.0f * b.random(); }
+            else if (b.wait <= 0) { b.mode = Graze; b.wait = 0.5f; }
             break;
         case Flee: {
             glm::vec3 away = b.at - b.goal; away.y = 0; away = glm::length(away) > 0.1f ? glm::normalize(away) : ahead(b.yaw);
@@ -228,7 +245,7 @@ struct World {
         const float g = height(b.at.x, b.at.z), high = b.at.y - g;
         if (b.mode == Flee && b.wait <= 0) {
             // where the flock comes down: the same place for all of them, off everybody's way
-            const float t = 6.2831853f * unit(cs, 11u + uint32_t(b.clock / 9.0f)); const glm::vec3 p = mid + 40.0f * glm::vec3(std::cos(t), 0, std::sin(t)) + 5.0f * glm::vec3(unit(b.seed, 1) - 0.5f, 0, unit(b.seed, 2) - 0.5f);
+            const float t = 6.2831853f * unit(cs, 11u + uint32_t(int64_t(now / 12.0))); const glm::vec3 p = mid + 40.0f * glm::vec3(std::cos(t), 0, std::sin(t)) + 5.0f * glm::vec3(unit(b.seed, 1) - 0.5f, 0, unit(b.seed, 2) - 0.5f);
             bool safe = land(p.x, p.z).ok;
             for (const Threat& c : threats) safe = safe && glm::distance(c.at, p) > 2.2f * kReact[Crow].look * c.reach;
             if (safe) { b.goal = p; b.mode = Settle; } else b.wait = 1.0f + b.random();
@@ -239,7 +256,7 @@ struct World {
             const float gy = height(b.goal.x, b.goal.z);
             want = l > 0.3f ? d / l * std::clamp(l * 0.55f, 1.2f, 9.5f) : glm::vec3(0);
             want.y = std::clamp((gy + std::min(14.0f, l * 0.30f) - b.at.y) * 1.2f, -3.4f, 2.0f);
-            if (high < 0.12f && l < 2.5f) { b.mode = Graze; b.air = 0; b.at.y = g; b.speed = 0; b.wait = 2.0f + 5.0f * b.random(); b.vel = {}; b.cx = int32_t(std::floor(b.at.x / kCell)); b.cz = int32_t(std::floor(b.at.z / kCell)); b.down = 0; return; }
+            if (high < 0.12f && l < 2.5f) { b.mode = Graze; b.air = 0; b.at.y = g; b.speed = 0; b.wait = 2.0f + 5.0f * b.random(); b.vel = {}; b.cx = int32_t(std::floor(b.at.x / kCell)); b.cz = int32_t(std::floor(b.at.z / kCell)); b.home = { b.goal.x, b.goal.z }; b.down = 0; return; }
         } else {
             const float turn = (unit(cs, 9) < 0.5f ? 1.0f : -1.0f); glm::vec3 c = b.at - b.goal; c.y = 0;
             const float r = std::max(1.0f, glm::length(c)); c /= r;

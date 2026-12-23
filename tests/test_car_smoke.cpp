@@ -1445,3 +1445,22 @@ TEST_CASE("a turning car body carries the air round with it", "[smoke]") {
     // (a point at the nose's tip moves the way the nose turns)
     REQUIRE(glm::dot(smokevol::body_velocity(t, t.c + f0 * 2.0f), f1 - f0) > 0.0f);
 }
+
+// The club's fog machine (smoke_volume.h jet_*; smoke_fluid.comp is_jet): fast and narrow at the mouth, slower and wider with distance.
+TEST_CASE("a nozzle's jet: narrow and fast at the mouth, wide and slow on the floor", "[carsmoke][jet]") {
+    const float u0 = 16.0f, r0 = 0.06f;
+    CHECK(smokevol::jet_speed(u0, 0.2f) == Approx(u0));
+    CHECK(smokevol::jet_width(r0, 0.0f) == Approx(r0));
+    for (float x = 1.5f; x < 10.0f; x += 0.5f) {
+        CHECK(smokevol::jet_speed(u0, x + 0.5f) < smokevol::jet_speed(u0, x));
+        CHECK(smokevol::jet_width(r0, x + 0.5f) > smokevol::jet_width(r0, x));
+    }
+    CHECK(smokevol::jet_speed(u0, 6.0f) < 0.25f * u0);
+    // the head goes at the speed the jet has where it is
+    for (float t = 0.02f; t < 2.0f; t += 0.05f) {
+        const float h = 1e-3f, v = (smokevol::jet_head(u0, t + h) - smokevol::jet_head(u0, t - h)) / (2.0f * h);
+        CHECK(v == Approx(smokevol::jet_speed(u0, smokevol::jet_head(u0, t))).epsilon(0.03));
+    }
+    const smokevol::Source q = smokevol::jet_source(glm::vec3(1, 2, 3), glm::vec3(0, 0, 1), u0, r0, 1.0f, 2.0f);
+    CHECK(q.fire_flow.w == -1.0f); CHECK(q.throw_vel.z == Approx(u0)); CHECK(q.heat == 0.0f);
+}
