@@ -336,3 +336,27 @@ TEST_CASE("roots: on a slope the foot on the trunk's wall stays with the trunk, 
         for (float y = 0.05f; y < 1.0f; y += 0.05f) { const float o = roots::ground_offset(0.0f, -0.4f, 0.0f, 0.5f, 1.0f, y); CHECK(o >= last); last = o; }
     }
 }
+
+TEST_CASE("roots: no buttress stands clear of the trunk", "[roots]") {
+    // (2026-12-23: on old, thick trees the tops of the buttresses leaned out - an open, ragged collar round the trunk)
+    for (int kind = 1; kind <= 4; ++kind)
+        for (float R0 : { 0.25f, 0.5f, 0.8f })
+            for (uint32_t seed = 1; seed <= 12; ++seed) {
+                roots::Params p;
+                const roots::System sys = skeleton(kind, seed * 97u, 1.0f, 1.4f, R0, &p);
+                game::LevelMesh m;
+                roots::emit(m, sys, p, 1.0f);
+                float worst = 0.0f;
+                for (const auto& v : m.verts) {
+                    const float d = glm::length(glm::vec2(v.p.x, v.p.z));
+                    if (d < 1.02f * R0) continue;
+                    // the tallest any of its buttresses may be so far out
+                    float top = 0.22f;
+                    for (const auto& r : sys.roots)
+                        if (r.level == 0) top = std::max(top, r.hs * std::exp(-(d - 0.45f * R0) / r.lam) + 0.22f);
+                    worst = std::max(worst, v.p.y - 1.08f * top);
+                }
+                INFO("kind " << kind << " R0 " << R0 << " seed " << seed);
+                CHECK(worst < 0.02f);
+            }
+}

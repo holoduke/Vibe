@@ -1204,6 +1204,12 @@ void main() {
             }
         }
         vec3 shade = home ? textureLod(u_shade, xz / kSide + 0.5, 0.0).rgb : vec3(0.0);      // (r: all crowns, blurred; g: the conifers' own)
+        // (out in the world the trees' feet are in the near-field bake: alpha 1 .. 63, 1 at the stem - veg_stream.cpp. Without it
+        //  old stumps and logs were laid inside living trunks there, 2026-12-23)
+        if (!home && nf_inside(xz)) {
+            float fa = texelFetch(u_near, ivec2(floor(xz - g_nf_org + 0.5)), 0).a * 255.0;
+            if (fa > 0.5 && fa < 63.5) shade.b = 1.0 - (fa - 1.0) / 62.0;
+        }
         // Outside the island use the same streamed forest density as wild flora.
         float trees = home ? shade.x : fl_grid(xz).x;
         // steep ground a few metres uphill: the foot of a cliff
@@ -1485,6 +1491,7 @@ void main() {
     // the same rule and clumps (stone_carpet.glsl). Only the dense near layer needs to displace grass.
     if (!planted && P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
         float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3));
+        sw = max(sw, 1.45 * scp_stony(xz, h - pc.misc.z) * smoothstep(0.34, 0.66, scp_noise(xz, 0.19, vec2(57.0)) * 0.7 + scp_noise(xz, 0.71, vec2(11.0)) * 0.3) * (1.0 - smoothstep(30.0, 45.0, d3)));      // (where the ground shows its scree)
         if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + candidate, kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)
     }
     // under water (the debris: the water's own level there - the sea stands under the datum, THE SEA)

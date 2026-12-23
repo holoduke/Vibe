@@ -429,6 +429,13 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
             const RootSample& s = r.pts[i];
             const size_t a = i > 0 ? i - 1 : 0, b = std::min(i + 1, r.pts.size() - 1);
             glm::vec3 t = r.pts[b].c - r.pts[a].c;
+            // A BUTTRESS IS CUT UPRIGHT (2026-12-23): its section is up to 1.8 m tall and its centre line comes down steeply, and a
+            // section square to that line leaned out - the top of the first one stood clear of an old tree's trunk, an open,
+            // ragged collar round the foot. Upright near the trunk, square to the line where the root lies on the ground.
+            const float upright = r.level == 0 && r.hs > 0.0f ? smooth01(0.04f, 0.25f, std::exp(-s.s / std::max(r.lam, 0.02f))) : 0.0f;
+            const float run = std::max(glm::length(glm::vec2(t.x, t.z)), 1e-4f);
+            const float dc = t.y / run, dry = (r.pts[b].ry - r.pts[a].ry) / run;      // (how fast the centre and the half height go along it)
+            t.y *= 1.0f - upright;
             t = glm::dot(t, t) > 1e-12f ? glm::normalize(t) : glm::vec3(1, 0, 0);
             glm::vec3 side = glm::cross(Y, t);
             side = glm::dot(side, side) > 1e-6f ? glm::normalize(side) : glm::vec3(1, 0, 0);
@@ -442,7 +449,9 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
                 // bark lumps: a little more or less round the root, changing along it
                 const float lump = 1.0f + 0.07f * std::sin(3.0f * al + s.s * 5.0f + r.phase) * std::min(1.0f, s.s * 4.0f);
                 const glm::vec3 pos = s.c + (sd * (s.rx * ca) + ud * (s.ry * sa)) * lump;
-                const glm::vec3 nrm = glm::normalize(sd * (ca / s.rx) + ud * (sa / s.ry));
+                glm::vec3 nrm = sd * (ca / s.rx) + ud * (sa / s.ry);
+                nrm -= t * (upright * nrm.y * (dc + dry * sa));      // (the ridge falls away along the root: its face looks outward)
+                nrm = glm::normalize(nrm);
                 add_vertex(m, pos, nrm, qp + ur, R0);
             }
         }

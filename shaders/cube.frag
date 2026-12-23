@@ -364,11 +364,19 @@ vec3 veg_root_bark(vec3 ring, vec3 dx, vec3 dy, vec3 p, vec3 px, vec3 py, float 
     float d = max(length(p.xz), 0.05);
     vec2 o = p.xz / d, a = vec2(-o.y, o.x);
     vec3 lx = dFdx(p), ly = dFdy(p);
-    vec2 uv = vec2(atan(o.y, o.x) * d + p.y, d) * 0.55;
-    vec2 gx = vec2(dot(lx.xz, a) + lx.y, dot(lx.xz, o)) * 0.55;
-    vec2 gy = vec2(dot(ly.xz, a) + ly.y, dot(ly.xz, o)) * 0.55;
+    // (across: a whole number of repeats round the tree, twice as many at every doubling of the distance, the two blended. With the
+    //  angle times the distance the bark sheared the more the further round the tree it lay - roots like combed hair)
+    float oct = max(log2(3.456 * d), 0.0), n_in = exp2(floor(oct)), to_out = smoothstep(0.6, 1.0, fract(oct));
+    float th = atan(o.y, o.x) * 0.15915494;
+    vec2 uv = vec2(th * n_in + p.y * 0.55, d * 0.55), uv2 = vec2(th * 2.0 * n_in + p.y * 0.55, d * 0.55);
+    vec2 gx = vec2(dot(lx.xz, a) * n_in * 0.15915494 / d + lx.y * 0.55, dot(lx.xz, o) * 0.55);
+    vec2 gy = vec2(dot(ly.xz, a) * n_in * 0.15915494 / d + ly.y * 0.55, dot(ly.xz, o) * 0.55);
     vec3 wood = textureGrad(u_albedo[16], uv, gx, gy).rgb;
     vec3 bump = nm_unpack(textureGrad(u_normal[16], uv, gx, gy).rgb);
+    if (to_out > 0.0) {
+        wood = mix(wood, textureGrad(u_albedo[16], uv2, gx, gy).rgb, to_out);
+        bump = mix(bump, nm_unpack(textureGrad(u_normal[16], uv2, gx, gy).rgb), to_out);
+    }
     vec3 t = (px * gy.y - py * gx.y) * sign(gx.x * gy.y - gx.y * gy.x);
     t -= n * dot(t, n);
     t *= inversesqrt(max(dot(t, t), 1e-25));

@@ -547,11 +547,11 @@ void VulkanEngine::objects_poll() {
                         const float h=world_drawn_ground_height(x,z,wl,octaves);
                         return h+raymarch_ground_relief(x,z,h,wl);
                     };
-                    const auto place_lava=[&](const volcano::lava::Block& b) {
+                    const auto place_lava=[&](const volcano::lava::Block& b, bool cone) {
                         const auto& family=b.radius<.75f ? fam0 : (b.radius<1.15f ? fam1 : fam2);
                         const OcKind& kind=family[size_t(b.variant*float(family.size()))];
                         const float scale=b.radius/kind.rxz, extent=scale*kind.reach;
-                        if (!volcano::lava::clear(b,extent,volcano::sample(b.x,b.z)) ||
+                        if ((cone && !volcano::lava::clear(b,extent,volcano::sample(b.x,b.z))) ||
                             road_clear::on_road(b.x,b.z,extent) || built(b.x,b.z,extent) ||
                             places::home().blocked(rocks_layer,b.x,b.z,extent)) return;
                         const float h=surface(b.x,b.z);
@@ -581,10 +581,19 @@ void VulkanEngine::objects_poll() {
                             const gcell::Outcrop oc = gcell::outcrop_of_cell(ix, iz, n.y);
                             if (n.y < 0.6f) continue;
                             const float lava=volcano::lava::cover(mx,mz,n.y,volcano::sample(mx,mz));
+                            // (away from the cone: the same blocks and chips on the rich rocky stretches - shaders/stony_land.glsl)
+                            const float stretch=lava>0.f ? 0.f : .80f*scarpet::stony(mx,mz,ground(mx,mz)-wl)*glm::smoothstep(.62f,.80f,n.y);
+                            if (stretch>.02f) {
+                                if (mx>=x0 && mx<x1 && mz>=z0 && mz<z1 && !volcano::touches_lava(mx,mz,6.f)) {
+                                    const auto group=volcano::lava::group(ix,iz,stretch,oc);
+                                    for (int i=0;i<group.count;++i) place_lava(group.rocks[i],false);
+                                }
+                                continue;
+                            }
                             if (lava>0.f) {
                                 if (mx>=x0 && mx<x1 && mz>=z0 && mz<z1) {
                                     const auto group=volcano::lava::group(ix,iz,lava,oc);
-                                    for (int i=0;i<group.count;++i) place_lava(group.rocks[i]);
+                                    for (int i=0;i<group.count;++i) place_lava(group.rocks[i],true);
                                 }
                                 continue;
                             }

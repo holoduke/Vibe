@@ -831,7 +831,8 @@ void VulkanEngine::car_smoke_tick(float dt) {
             g_air_have_p0 = true;
         }
         else if (c) { g_air_p0 = c->p0; g_air_half_len = c->half_len; g_air_have_p0 = true; }
-        else if (!g_air_have_p0 && sv.wheels > 0) { g_air_p0 = sv.src[0].centre; g_air_half_len = 2.0f; g_air_have_p0 = true; }
+        else if (sv.wheels > 0) { g_air_p0 = sv.src[0].patch;      // (no car: a quarry lorry, a falling stone - the grids go along with it)
+            g_air_half_len = 2.0f; g_air_have_p0 = true; }
         sv.on = g_air_have_p0 && g_smoke_t < keep && quality > 0;
         sv.lamps.clear();
         for (size_t i = 0; i < lamps.size() && sv.lamps.size() < size_t(smokevol::kMaxLamps); ++i)
@@ -844,7 +845,8 @@ void VulkanEngine::car_smoke_tick(float dt) {
             const bool anchored = sv.wheels > 0 || g_prim_t < 1.0f;      // (that car is smoking: the finer grids hold on to it)
             if (sv.wheels > 0) {
                 // where this smoke will be in a second or so: off the patches, thrown and blown
-                const glm::vec3 up = c ? c->up : glm::vec3(0.0f, 1.0f, 0.0f);
+                const bool slope = !c && glm::dot(sv.src[0].ground_n, sv.src[0].ground_n) > 0.5f;      // (it says how its ground lies)
+                const glm::vec3 up = c ? c->up : slope ? sv.src[0].ground_n : glm::vec3(0.0f, 1.0f, 0.0f);
                 glm::vec3 at(0.0f), thr(0.0f);
                 float lowest = 1.0e9f;
                 for (int i = 0; i < sv.wheels; ++i) {
@@ -864,8 +866,8 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 if (!g_air_have_want) { g_air_want = target; g_air_have_want = true; }
                 else g_air_want += (target - g_air_want) * (1.0f - std::exp(-dt / 1.2f));
                 // (the road there: the car's own plane while it stands near upright, else level)
-                g_air_floor_n = up.y > 0.94f ? up : glm::vec3(0.0f, 1.0f, 0.0f);
-                g_air_floor_d = up.y > 0.94f ? lowest - 0.06f : p0.y;
+                g_air_floor_n = up.y > 0.94f || slope ? up : glm::vec3(0.0f, 1.0f, 0.0f);
+                g_air_floor_d = up.y > 0.94f || slope ? lowest - 0.06f : p0.y;
                 g_air_floor_y = p0.y;
                 g_air_plane_at = p0;
             } else if (g_air_have_want) g_air_want += wind_h * (smokevol::kWindShareMid * 0.6f * dt);      // (it follows the smoke downwind, slower than the wind: the old smoke counts too)
@@ -943,7 +945,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
 }  // namespace vibe
 
 namespace vibe::smokevol {
-bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axle, float radius, glm::vec3 car_vel, glm::vec3 throw_vel, float mass, glm::vec3 color, float half_width, float spin) {
+bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axle, float radius, glm::vec3 car_vel, glm::vec3 throw_vel, float mass, glm::vec3 color, float half_width, float spin, glm::vec3 ground_n) {
     if (!g_feed_ok || dust_sprites_only()) return false;
     if (mass <= 0.01f) return true;      // (nothing to show: no sprites either)
     const glm::vec4 field = field_corner();
@@ -953,7 +955,7 @@ bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axl
     q.kind = KDust;
     q.centre = centre; q.radius = radius; q.axle = axle; q.half_width = half_width;
     q.car_vel = car_vel; q.spin = spin >= 0.0f ? spin : glm::length(car_vel) / std::max(radius, 0.1f);
-    q.patch = patch; q.smoke = mass; q.throw_vel = throw_vel; q.heat = 0.0f;
+    q.patch = patch; q.smoke = mass; q.throw_vel = throw_vel; q.heat = 0.0f; q.ground_n = ground_n;
     add_src(key, q, color);
     return true;
 }

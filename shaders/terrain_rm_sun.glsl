@@ -228,6 +228,9 @@ vec2 rm_rt_sun_shadow(vec3 pos, float facing, vec3 sunDir, float self_shadow) {
         //  shadow stood off its feet. Near the eye 2.5 cm and 2 mm up; the terrain is not in these rays' mask, so the ground
         //  itself cannot be met - only what stands on it, as it should.)
         vec3 origin = pos + sunDir * mix(0.025, 0.1, smoothstep(8.0, 30.0, cam_dist_pos)) + vec3(0.0, 0.002, 0.0);
+        // (2026-12-23: a boulder just under the snow of the range shaded the snow over it - hard dark blue patches with nothing
+        //  there to see. Where snow lies up there the ray starts over what it buries.)
+        if (pos.y > kSnowLowest - 1.0) origin.y += 0.7 * smoothstep(0.55, 0.95, g_snow);
         // Per-pixel + per-frame seed — TAA averages noisy samples.
 #ifndef VIBE_WATER
         // World-anchored seed. The per-pixel + per-frame seed relied on

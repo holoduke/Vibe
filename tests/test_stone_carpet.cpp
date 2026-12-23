@@ -202,3 +202,24 @@ TEST_CASE("stone carpet: hard ground - a car park's slab, a road to its verge - 
     REQUIRE_FALSE(touches_road({ 0.0f, 0.0f }, { 50.0f, 0.0f }, 8.0f, 25.0f, 8.5f, 0.2f));
     REQUIRE_FALSE(touches_road({ 0.0f, 0.0f }, { 50.0f, 0.0f }, 8.0f, 60.0f, 0.0f, 0.2f));      // (past the segment's end)
 }
+
+// (2026-12-23: the rich rocky ground of the volcano "in places away from it ... not everywhere": shaders/stony_land.glsl)
+TEST_CASE("stone carpet: the rich rocky stretches are a sixth or so of the land, in large pieces, none at the castle or the sea", "[stones]") {
+    int n = 0, full = 0, changes = 0, printed = 0;
+    for (int j = -60; j < 60; ++j) {
+        bool last = false;
+        for (int i = -60; i < 60; ++i) {
+            const float x = 40.0f * float(i) + 7.0f, z = 40.0f * float(j) - 1500.0f, s = scarpet::stony(x, z, 60.0f);
+            REQUIRE((s >= 0.0f && s <= 1.0f));
+            if (std::fmax(std::fabs(x), std::fabs(z)) < 900.0f) continue;
+            ++n; const bool in = s > 0.5f;
+            full += in; changes += in != last; last = in;
+            if (s > 0.98f && printed < 60 && i % 4 == 0 && j % 4 == 0) { ++printed; std::printf("[stony] %.0f %.0f\n", double(x), double(z)); }
+        }
+    }
+    std::printf("[stony] share %.3f, %d changes in %d samples\n", double(full) / n, changes, n);
+    CHECK(double(full) / n > 0.08); CHECK(double(full) / n < 0.22);
+    CHECK(changes < n / 10);
+    CHECK(scarpet::stony(100.0f, -200.0f, 60.0f) == 0.0f);
+    for (int i = 0; i < 400; ++i) CHECK(scarpet::stony(37.0f * float(i) + 1000.0f, -2000.0f, 5.0f) == 0.0f);
+}
