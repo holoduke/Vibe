@@ -463,6 +463,8 @@ Rules learnt making them:
 - **The hand-over to the baked card is in pixels of the output** (`tree_impostor_px`, 7-64; the card's tile is 128 px, so it is as sharp as the mesh up to there). It used to be multiplied by the detail setting, so "more detail" also meant "cards later" and the two settings fought.
 - **The thinning curve is `(px / 60)^1.4`** (was 0.8): half the size draws 38 % of the tree; the leaves that stay are drawn larger (`veg.vert`), so the crown keeps its cover. `veg_lod_bias` is limited to 0.4-1.5: above about 0.9 the picture did not change, the cost did (same view, hand-over 40 px: 0.6 -> 1.5 ms, 0.9 -> 2.7, the old 2.6 -> 7.2).
 
+- **At most 0.15 triangles a pixel of a crown** (`veg_tri_budget`, 2026-12-23; it was 1): 0.9 - 1.2 ms in a wood at 3440 x 1369, no difference to see. A lower `veg_lod_bias` instead (0.6) made the bushes thin.
+
 Same view after both: frame 28.1 -> 21.9 ms; close view at home 30.7 -> 28.8. The copy of the curve in `vegetation.cpp` (which shape a shadow ray meets) must stay the same as the shader's.
 
 **The normal's three landscape heights in one pass** (`terrainB_slope`, 2026-11-23): the formula's slope is carried through the octave loop (gradient, second derivatives, and the damping term's own derivative), so the formula runs once instead of three times. Same picture. It saved only 0.1-0.45 ms: the formula was NOT where the normal's 5-6 ms goes (the `512` switch also turns off what hangs on the normal - the relief's taps, the stones' three taps at 2 ms, the sand's and snow's slopes). `RMDBG` 2048 brings the three passes back for comparison.

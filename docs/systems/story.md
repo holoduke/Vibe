@@ -6,8 +6,12 @@
 
 This replaces the older notes below where they speak of twelve rigid parts and of feet that do not plant.
 
-- The lizard has 22 parts. Each leg is an upper leg, a shin and a foot; each eye has a lid. The trunk and the tail bend along one curve (`liz::arc`, `spine`, `bend_vertex` in `game/story_lizard.h`). `story.cpp` bends the trunk 25 times when the scene loads and gives each its own traced copy, so the shadow follows the body.
+- The lizard has 22 parts. Each leg is an upper leg, a shin and a foot; each eye has a lid.
+- **Its skin is one piece** (the same evening). Head, trunk and five tail parts share their rings at the cuts. Every frame `lizard_skin` (`game/story_lizard.h`) moves each vertex with its station along the animal, and mixes the frames of both sides near a joint. `story/lizard_skin.cpp` writes the result into one of six buffer sets in a submit of its own; rays use the newest set that is built. Each part runs 1.2 mm on under the next (a hem), because at world coordinates of a kilometre the parts' places are rounded to a tenth of a millimetre and light came through the cut. It also pumps its throat.
 - The feet stand still (`feet_step`). A foot is placed, the body moves over it, and the foot swings to its next place. A lizard often freezes in the middle of a step, and so does this one. It breathes, blinks, tilts its head and lies down when it stops.
+- **The flashback has no body under a sheet** (2026-12-23). Laura walks to her car in the rain, lightning shows a figure beyond it, the shots follow as before, and the last picture is her identity tags on the wet ground.
+- **A cut waits for the grass** (`story_cut_now`, `wv_nf_poll`): the ground map for the grass used to land three frames after a cut to a far place. In a scene the wild plants also stand twice as far out, and motion blur is off in a cut's first frame.
+- **The bag** (`engine/carry_bag.h`): the arm hangs, the bag rests against the leg and tips out over it (`kMaxOut`), and it swings and turns less.
 - Rebuild the parts with `tools/story/make_lizard.py`. `LIZ_QUICK=1 LIZ_NO_TEX=1` leaves the textures alone.
 - After the wide shot of the car park come short cuts of what happened there (54.3 to 57.75 s). They show Laura from behind and turning, a pair of black shoes, a man in plain black cropped below the head, a white flash, the lens falling to the asphalt and the shoes walking away. The other person's face never comes into the frame and there is no blood. Keep it that way when you change a camera.
 - New words in a `.seq` file: `roll <deg>` on a camera key tilts the lens, `act <t> show <0|1>` makes an actor or prop appear or vanish, and `cast woman|man <n>` picks the actor's person of that look. Without `cast` the person depends on the actor's place in the list.
@@ -442,7 +446,7 @@ game's picture only - the bars, the fades to black and white and the title are t
     (`env_index`, `env_now`); `lightning <t>`; `music_vol <t> <v> [fade <s>]`; `handover <place> [yaw]`.
   - A fade `out` holds its colour until a later `in` begins (it held for ever: a scene could not come back from black).
   - Actor kinds `mark` (a fixed frame, nothing drawn - `@tower r u f` is the tower model's own east / up / north), `car`
-    (the game's saloon as the places' parked cars are made, `resi_read_car_parts`), `shroud` (a covered shape, made in
+    (the game's saloon as the places' parked cars are made, `resi_read_car_parts`), `tag` (identity tags on their chain, `tools/story/make_tag.py`; until 2026-12-23 `shroud`, a covered shape made in
     code). `level <y>`: an actor's origin at a height of the world. `road <id> <lane> <from> <to> by <actor>`: the
     chainages count from the road's point nearest that actor (the log says which chainage that is).
   - A bus: `act t speed <v> [<s>]` (`rail_run`: it brakes, stands, drives on), `act t doors <0|1>`; it is not in the

@@ -50,6 +50,7 @@
 // afterburner for n s), u (the gear up), p (flaps a notch down), h (a target for the AA), m (a missile at it now),
 // w (the camera held 75 m short of the last bomb's impact, looking at it) - for test runs with
 // VIBE_TEST_PILOT; VIBE_AA_HUNT=1 every players' aircraft in the air is a target; VIBE_LOG_AIR=1 logs it all.
+#include "engine/crash_bank.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
@@ -338,7 +339,7 @@ void VulkanEngine::air_after_fly(SpacejetFlight& f, float dt) {
             gpup::Burst d = s; d.kind = gpup::Dust; d.count = 2; d.size = 0.6f; d.life = 3.0f; d.color = glm::vec3(0.45f, 0.40f, 0.33f); d.opacity = 0.6f; d.vel = glm::vec3(0.0f, 1.0f, 0.0f); d.vel_jit = 1.0f;
             gpup::emit(d);
         }
-        if ((P.scrape_snd -= dt) <= 0.0f && world_sound_) { P.scrape_snd = 0.28f; world_sound_->play_at(ClipID::CarScrape, under, std::clamp(f.fm.scrape / 40.0f, 0.3f, 1.4f)); }
+        if ((P.scrape_snd -= dt) <= 0.0f && world_sound_) { P.scrape_snd = 0.28f; world_sound_->play_at(ClipID(int(ClipID::CarCrashFirst) + crash_bank::kFirst[crash_bank::Scrape] + int(frame_number_ / 16u % 4u)), under, std::clamp(f.fm.scrape / 40.0f, 0.3f, 1.4f)); }
     }
     if (f.fm.belly) { f.gear_up = 1.0f; f.fc.gear_down = false; }
     // SHOT DOWN: the hull is gone - it is a crash where it is (pilot_fly does the rest)

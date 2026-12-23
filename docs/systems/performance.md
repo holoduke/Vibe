@@ -901,3 +901,12 @@ pending until that fence (the TLAS leaves them out until then, as before). Switc
   upload; that PC was shared with another session's test runs then (frames of 0.4 - 1.3 s in physics and present in the same runs)
   and it did not show again (four more flights here and there); the `+map-*` scopes are there to name it if it does.
 - Scripts (outside the tree, the session's scratch): a batch runner for the second PC (cfgs + a .cmd, schtasks, logs back).
+
+## What culling does and what is left in it (2026-12-23)
+
+GPU milliseconds at 3440 x 1369, with the occlusion test and without (`VIBE_NO_HIZ=1`): castle 21.3 / 22.4, club 27.4 / 28.1, coast 24.5 / 24.4, forest 24.8 / 26.2, ridge 23.1 / 24.1.
+
+- **In place**: a two-frame depth pyramid for plants, grass, stones and mesh parts; clusters for the large static meshes; terrain tiles; coarser levels. At the castle 3335 parts are tested, 614 drawn, 2721 found hidden; 0.36 of 5.4 million triangles are left.
+- **Sun shadow casters** (culled by what receives their shadow: 3 to 10 times in the literature's city scenes): the whole pass costs 0.05 - 0.17 ms here, since most shadows are traced. Not worth it.
+- **Small far objects left out of the ray scene**: 0.5 - 0.7 ms at best, nothing in most places. Tried, taken out again.
+- **Visible leaves were what was left** (up to 4.3 ms). Their triangle budget went from 1 to 0.15 a pixel: forest 24.1 -> 23.0, second forest 23.3 -> 22.4, castle 21.6 -> 20.7.

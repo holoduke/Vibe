@@ -7,7 +7,7 @@
 namespace vibe::game::encounter {
 
 inline bool eligible(const npc::View& v) {
-    if (v.kind != npc::Kind::Person || v.id >= npc::kMaxViews || v.hidden || v.under_sheet ||
+    if (v.kind != npc::Kind::Person || v.id >= npc::kMaxViews || v.hidden ||
         v.act != npc::Act::None || v.pose == npc::Pose::Run || v.civic.performing ||
         (v.mood & 0x40) || npc::mood_of(v.mood) != npc::Mood::Calm || v.traffic.weight > 0) return false;
     const auto dress = npc::dress_of(v.look);

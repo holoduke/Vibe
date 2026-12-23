@@ -144,7 +144,7 @@ void VulkanEngine::draw_game_hud() {
             arhud::Scan scan{eye,last_view_proj_,W/H};
             for (size_t i=0;i<npc_views_.size();++i) {
                 const auto& v=npc_views_[i];
-                if (v.hidden || v.under_sheet) continue;
+                if (v.hidden) continue;
                 if (v.kind==npc::Kind::Person)
                     scan.consider(v.pos+glm::vec3(0,v.pose==npc::Pose::Sit ? .63f : 1.15f,0),-1,int(i),v.speed);
                 else if (v.kind==npc::Kind::Car) {

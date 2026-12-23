@@ -64,7 +64,7 @@ struct VulkanEngine::StoryState {
     std::vector<Live> live;
     // the camera
     game::story::CamOut cam;
-    int last_shot = -1;
+    int last_shot = -1; uint64_t cut_frame = ~0ull;      // (the shot of the last frame; the frame of the last cut)
     glm::vec3 eye{0.0f}; glm::mat4 view{1.0f}; float fov = 40.0f; bool have_view = false;
     // (round 10) THE STREAMS LEAD THE CUT: within kStreamLead s of a cut to a place far off, the world's streams (game_loop.cpp
     // loop_upkeep, its polls) load round the NEXT shot's lens - the player is put there for them and back at the lens
@@ -83,11 +83,11 @@ struct VulkanEngine::StoryState {
     // the props' models (loaded once)
     bool props_tried = false;
     std::vector<CastleMeshGpu> liz_proto[game::story::liz::kParts];
-    std::vector<std::vector<CastleMeshGpu>> liz_body;      // the trunk in its bends
+    struct LizardSkin; LizardSkin* liz_skin = nullptr;      // the lizard's bending skin (story/lizard_skin.cpp)
     std::vector<CastleMeshGpu> stone_proto;
-    struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; std::vector<CastleMeshGpu> rigid; bool drawn = false, tongue = false, lids = false; int bend = -1; };      // (rigid: a car, a shroud - placed once)
+    struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; std::vector<CastleMeshGpu> rigid; bool drawn = false, tongue = false, lids = false; };      // (rigid: a car, a shroud - placed once)
     // (part 2) a parked car - the game's saloon, whole, one part a material - and a covered shape on the ground (made in code)
-    std::vector<CastleMeshGpu> car_proto, jeep_proto, shroud_proto;
+    std::vector<CastleMeshGpu> car_proto, jeep_proto, tag_proto;
     std::vector<PropInst> props;
     // the ground round the stone (make_lizard.py pebbles.mesh; story_props_setup lays it): a model per zone, the parts as laid
     std::vector<std::vector<CastleMeshGpu>> dress_proto; std::vector<std::string> dress_names;

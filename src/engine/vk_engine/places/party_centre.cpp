@@ -454,7 +454,9 @@ void VulkanEngine::party_tick(float dt) {
         const bool club = (P.music.loaded == 0 || P.music.loaded == 3) && P.music.sound;
         const party::Disc& disc = party::disc(club && P.music.loaded == 3, club ? P.music.player.now() : 0);
         P.record = club ? P.music.player.now() + (P.music.loaded == 3 ? 0 : 1) : 0;
-        P.beats = club ? P.music.player.seconds() * double(disc.bpm) / 60.0 : double(anim_time_) * 122.0 / 60.0;
+        // (a video capture goes slower than the sound card: by the player's seconds the floor danced several times too fast in the film)
+        static const bool film = std::getenv("VIBE_SHOT_CLOCK") != nullptr;
+        P.beats = club ? (film ? double(anim_time_) : P.music.player.seconds()) * double(disc.bpm) / 60.0 : double(anim_time_) * 122.0 / 60.0;
         static const int asked = [] { const char* v = std::getenv("VIBE_TEST_PARTY_LOOK"); return v ? std::atoi(v) : -1; }(); const int forced = asked == 9 ? std::clamp((int(frame_number_) - 1400) / 210, 0, 8) : asked;
         const float strobe = std::clamp(rt_.club_strobe * 0.01f, 0.0f, 1.0f);
         P.now = forced == 8 ? party::look_at(party::kPeak[0], 0, 44.0 * 4.0 + std::fmod(P.beats, 16.0), strobe) : party::look_at(disc, P.record, P.beats, strobe, forced);

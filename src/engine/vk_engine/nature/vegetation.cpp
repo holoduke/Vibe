@@ -58,9 +58,10 @@
 namespace vibe {
 
 // The trees' and bushes' triangle budget (2026-12-01; veg_cull.comp tri_budget): at most this many triangles per
-// pixel of a crown's disc on the screen. VIBE_VEG_TRI_PX=<n> (0: none - only the detail curve).
+// pixel of a crown's disc on the screen. (2026-12-23: 0.15, was 1 - a middle-distance tree keeps a sixth of the triangles;
+// at 3440 x 1369 no difference to see, 0.9 - 1.2 ms less: docs/systems/performance.md.) VIBE_VEG_TRI_PX=<n> (0: none - only the detail curve).
 static float veg_tri_budget() {
-    static const float v = std::getenv("VIBE_VEG_TRI_PX") ? std::max(0.0f, float(std::atof(std::getenv("VIBE_VEG_TRI_PX")))) : 1.0f;
+    static const float v = std::getenv("VIBE_VEG_TRI_PX") ? std::max(0.0f, float(std::atof(std::getenv("VIBE_VEG_TRI_PX")))) : 0.15f;
     return v;
 }
 

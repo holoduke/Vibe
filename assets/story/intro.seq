@@ -168,11 +168,12 @@ shot 49.5 handheld 0.25 fill 1.1
 fade 50.6 0.4 white out
 
 # ---- THE FLASHBACK (51.0 - 63.3): three weeks ago, the car park below the castle, a night of rain. The white holds for
-#      nearly a second while the place comes in. Her saloon stands askew in the aisle, a covered shape on the ground beside it.
+#      nearly a second while the place comes in. Her saloon stands alone in the car park.
 env at 51.0 hour 23.4 clouds 1 haze 2.2 rain 1.0 exposure -3.2
 fade 51.9 0.9 white in
-# ---- shot 13: wide (32 mm) from the gate's corner across the wet asphalt toward the lamps: the car's dark side, the shape
-#      before it; a slow push. Lightning at 52.9 ----
+# ---- shot 13: wide (35 mm) from the gate's corner across the wet asphalt toward the lamps; a slow push. (2026-12-23, the owner:
+#      no body under a sheet.) She is alive: she walks alone through the rain to her car, away from the lens. Lightning at 52.9 -
+#      and for that moment somebody stands beyond the car, where nobody was ----
 shot 51.0
   key 51.0 pos @lot 4.6 1.55 3.6   look @lot -5.8 0.8 -7.6   mm 35
   key 54.3 pos @lot 3.4 1.50 2.6   look @lot -5.8 0.8 -7.6   mm 35
@@ -204,12 +205,11 @@ shot 55.95 handheld 2.2
 fade 57.3 0.45 black out
 fade 57.75 0.5 black in
 lightning 55.5
-# ---- shot 14: close and low (50 mm, f/2.8) - the sheet's edge and form before the lens, the rain on the asphalt, the
-#      car's flank, its driver's door and front wheel behind under the lamp; a slow push-in. Lightning again at 60.5 -
-#      and white ----
+# ---- shot 14: WHAT IS LEFT: her identity tags on the wet asphalt where she fell, the chain broken; her car's wheel and flank soft
+#      behind; the rain; a slow push-in until her name can be read. Lightning again at 60.5 - and white ----
 shot 57.75
-  key 57.75 pos @lot -2.5 0.34 -5.9   look @lot -5.0 0.26 -7.4   mm 50 focus 2.9 fstop 2.8
-  key 63.3 pos @lot -2.9 0.31 -6.2   look @lot -5.0 0.26 -7.4   mm 50 focus 2.4 fstop 2.8
+  key 57.75 pos @tag 0.040 0.300 -0.60   look @tag 0.022 0.020 0.004   mm 85 focus 0.66 fstop 11
+  key 63.3  pos @tag 0.012 0.235 -0.335  look @tag 0.008 0.004 -0.004  mm 85 focus 0.41 fstop 16
 lightning 60.5
 fade 62.95 0.35 white out
 
@@ -334,7 +334,7 @@ actor bus3 bus path @tower 6.25 0 13.05 @tower 6.25 0 -66 speed 8 start 38.5
   act 41.6 doors 1
   act 46.6 doors 0
   act 47.3 speed 8 3.0
-# (round 6) her saloon ALONE in the bay under the west lamp, its nose to the south kerb; the covered shape beside its
+# (round 6) her saloon ALONE in the bay under the west lamp, its nose to the south kerb; her tags on the ground beside its
 # driver's door. The car park's own parked cars and people are out of the scene (`clear`), and the walkers of the tower's
 # plaza and lobby; the coast road's traffic too (below).
 clear package castle_car_park
@@ -351,8 +351,8 @@ clear box 1676 36 886 25 20 80 cars
 clear box 1774.25 67 4120 2.2 6 48 cars
 clear box 1420 50 -2960 110 45 430 cars
 actor saloon car at @lot -6.6 0 -7.5 yaw 180
-actor shape shroud at @lot -4.85 0 -7.3 yaw 172
-  act 54.3 show 0
+actor tag tag at @lot -4.95 0 -6.75 yaw -82
+  act 0 show 0
   act 57.75 show 1
 actor stone stone at 3.30 0 1.0 yaw -90
 # the people in the bus: seats are tools/bus/make_bus.py's (npc_people.cpp bus_seat): right +-0.40 / +-0.85, rows forward
@@ -421,16 +421,22 @@ actor p5 passenger at @bus 0.85 1.06 -1.8 look 45
 # the night of the flashback (shots of 54.3 - 57.75): her, and somebody in the dark - seen from behind, from the knees down, or as
 # a soft shape without a head; `show`: only there while the flashes run. (After the bus's five: a person's face goes by its place in the row.)
 actor laura passenger at @lot -3.6 0 -3.6 look 36 cast woman 0
-  act 0 stand @lot -3.55 0 -3.6 yaw -151
-  act 50.0 show 0
-  act 54.3 show 1
+# (the wide shot: 4.6 m at her own pace to where the flashes find her)
+  act 0 stand @lot -1.32 0 0.42 yaw -151
+  act 0 show 0
+  act 51.0 show 1
+  act 51.0 walk 4.6 3.45 moving
+  act 54.3 stand @lot -3.55 0 -3.6 yaw -151
   act 54.3 walk 0.75 0.55 moving
   act 54.9 stand @lot -5.0 0 -6.7 yaw -120
   act 55.15 turn 45 0.55
   act 55.95 show 0
 actor who passenger at @lot -1.6 0 -2.4 look 192 cast man 0
-  act 0 stand @lot -1.6 0 -2.4 yaw -151
-  act 50.0 show 0
+# (52.88 - 53.2: seen by the lightning beyond the car)
+  act 0 stand @lot -9.6 0 -10.6 yaw 40
+  act 0 show 0
+  act 52.88 show 1
+  act 53.2 show 0
   act 54.86 show 1
   act 54.8 stand @lot -3.15 0 -4.15 yaw -151
   act 54.8 walk 0.6 0.40 moving

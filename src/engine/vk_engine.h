@@ -84,6 +84,7 @@ namespace vibe::pebbles { struct Wheel; }                                      /
 
 #include "engine/object_field.h"
 #include <functional>
+namespace vibe::game::story { struct LizardPose; }      // (story/lizard_skin.cpp)
 namespace vibe {
 namespace startup { struct FrameBudget; struct SkinData; }
 namespace garden { struct Spot; }      // (engine/garden.h)
@@ -3136,6 +3137,7 @@ private:
     void      story_actors(float dt);
     void      story_env();                                    // (game_loop.cpp, after apply_environment) the scene's sun, clouds, haze
     bool      story_view(glm::vec3& eye, glm::mat4& view, float& fov) const;   // (world_render.cpp) the scene's camera
+    bool      story_cut_now() const;        // this frame is the first of a film scene's new shot (veg_stream.cpp)
     float     story_dof(float& focus, float& aperture, float& radius, float out_height) const;   // (post_fx.cpp) the lens's depth of field
     float     story_blur_reach() const;                       // (post_fx.cpp) how much longer the motion blur may reach
     void      story_hud();                                    // the letterbox, the fades, the title cards
@@ -3144,6 +3146,7 @@ private:
     void      story_parts(std::vector<const CastleMeshGpu*>& out) const;   // (castle_mesh.cpp) the props: the lizard, its stone
     void      story_props_setup();
     void      story_props_place();
+    void      story_lizard_skin(std::vector<CastleMeshGpu>* parts, const game::story::LizardPose& pose);      // (story/lizard_skin.cpp)
     float     story_ground(float x, float z) const;
     glm::vec3 story_place(const game::story::Place& p) const;
     void      story_people_views(std::vector<npc::View>& views) const;   // (npc_world.cpp) the seated passengers, after the NPC world's views

@@ -31,6 +31,7 @@
 #include "engine/forest_stand.h"
 #include "engine/rain_runoff.h"
 #include "engine/near_ground.h"
+#include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jobs.h"
@@ -695,8 +696,12 @@ void VulkanEngine::wv_ground_changed(glm::vec2 c, float radius) {
 void VulkanEngine::wv_nf_poll() {
     if (!wv_ || !scene_desc_set_) return;
     WvState& S = *wv_;
-    const glm::vec3 eye = S.scan_eye;
+    glm::vec3 eye = S.scan_eye;
     if (eye.x > 1e8f) return;
+    // (2026-12-23) A FILM'S CUT TO A PLACE FAR OFF: the bake is waited for, in the frame of the cut. It came three frames late, and the
+    // new shot opened on bare ground with the grass jumping up. (story.cpp: story_cut_now - a cut hides one long frame)
+    const bool cut = story_cut_now() && glm::distance(glm::vec2(story_->eye.x, story_->eye.z), S.nf_center) > 72.0f;
+    if (cut) { eye = story_->eye; if (S.nf_active && S.nf_job.valid()) S.nf_job.wait(); }
     constexpr int N = kNfSide;
     // (2026-12-05 "forest": the texture is made at the first call - during loading - and every bake is copied into it with
     //  the frame's uploads, record_nf_upload. It used to be made when the first bake landed, with a wait for the
@@ -917,6 +922,7 @@ void VulkanEngine::wv_nf_poll() {
         px[11] = std::any_of(mown_boxes.begin(), mown_boxes.end(), [](const auto& lawn) { return lawn.planted; }) ? 255 : 0;
         return px;
     });
+    if (cut) { S.nf_job.wait(); wv_nf_poll(); }      // (it lands now: nf_center is then the new place, so this ends here)
 }
 
 void VulkanEngine::wv_update(glm::vec3 eye) {

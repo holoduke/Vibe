@@ -113,7 +113,6 @@ struct View {
     uint8_t   seat = 0;          // ... and on which seat: 0 the driver's, 1 beside, 2 behind
     glm::vec3 pos{0.0f};
     Act       act = Act::None;   // a person: what it is in the middle of doing (it stands at `pos` meanwhile) ...
-    bool      under_sheet = false;
     uint32_t  cast = 0;               // a story scene's person: who it is to look at (people_look's number), whatever its place in the row; 0: by id and look
     float     escort_time = -1.f; // Seconds into the hotel escort scene for its two guards.
     float     act_t = 0.0f;      // ... for how long already (seconds; kActTime says how long it takes)

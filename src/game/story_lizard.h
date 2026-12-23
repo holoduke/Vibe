@@ -17,7 +17,7 @@
 // The feet follow the surface under the body (surface(x, z): the ground, or the stone's top - the engine's).
 // AS A LIVING ONE MOVES (2026-12-23; the owner: "much better, animation like a real one" - the trunk was one stiff piece and
 // each leg another): the trunk BENDS from side to side with its step (spine: a wave standing between the shoulders and the
-// hips, the hips' side forward where the hind foot is; the body's mesh is made in kBends bends, bend_vertex); a FOOT STAYS
+// hips, the hips' side forward where the hind foot is; the skin follows: lizard_skin); a FOOT STAYS
 // where it was set down until the body has gone past it, then is lifted over to its next place (lizard_step THE FEET), the
 // elbow and the knee follow from that (two links); it stops in mid-step. At rest it lies down on its belly, breathes at the
 // flanks, looks about in small jerks, tilts its head, blinks with the lower lid.
@@ -69,11 +69,11 @@ inline glm::vec3 wrist(int k) {         // wrists, ankles
     static const float x[4] = { -0.0280f, 0.0280f, -0.0330f, 0.0330f }, y[4] = { 0.0420f, 0.0420f, -0.0210f, -0.0210f }, z[4] = { 0.0032f, 0.0032f, 0.0026f, 0.0026f };
     return g(x[k], y[k], z[k]);
 }
-inline glm::vec3 eye(int side) { return g(side ? 0.00775f : -0.00775f, 0.07305f, 0.02277f); }
+inline glm::vec3 eye(int side) { return g(side ? 0.00802f : -0.00802f, 0.07305f, 0.02282f); }
 // THE SPINE'S BEND: `bend` (radians) between the hips' heading and the shoulders' (+ = the front to its left). The frame of
 // the trunk at a station (model z) for the straight model's points there.
 constexpr float kMid = -0.012f * kS, kHalf = 0.028f * kS;       // (half-way between the girdles; half their distance)
-constexpr int kBends = 25; constexpr float kBendMax = 0.56f;    // the body's mesh is made in so many bends, -kBendMax .. kBendMax
+constexpr float kBendMax = 0.56f;
 struct Arc { float x, z, a; };                                  // the bent centre line at a station, its heading (+ left)
 inline Arc arc(float z, float bend) {
     const auto head = [&](float q) { const float u = std::clamp((kMid - q) / kHalf, -1.0f, 1.0f); return 0.5f * bend * u * (1.5f - 0.5f * u * u); };
@@ -86,13 +86,6 @@ inline glm::mat4 spine(float z, float bend) {
     const Arc r = arc(z, bend);
     return glm::translate(glm::mat4(1.0f), glm::vec3(r.x, 0.0f, r.z)) * glm::rotate(glm::mat4(1.0f), r.a, glm::vec3(0, 1, 0)) * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -z));
 }
-inline void bend_vertex(const Arc& r, glm::vec3& p, glm::vec3& n) {      // (r: the arc at p.z)
-    const float c = std::cos(r.a), s = std::sin(r.a);
-    p = glm::vec3(r.x + c * p.x, p.y, r.z - s * p.x);
-    n = glm::vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
-}
-inline int bend_index(float bend) { return std::clamp(int(std::lround((bend / kBendMax * 0.5f + 0.5f) * float(kBends - 1))), 0, kBends - 1); }
-inline float bend_of(int i) { return (float(i) / float(kBends - 1) * 2.0f - 1.0f) * kBendMax; }
 }  // namespace liz
 
 struct LizardAct { float t = 0; std::string what; float a = 0, b = 0; bool has_at = false; glm::vec3 at{0.0f}; bool has_yaw = false; float yaw = 0; };
@@ -167,8 +160,20 @@ inline float liz_tongue_pitch(const glm::mat4& H) {
 }
 
 // The parts' matrices (world) for the lizard as it is, and how far the tongue is out (0 .. 1).
-// (bend: which of the body's meshes; lid: how far the eyes are shut)
-struct LizardPose { glm::mat4 part[liz::kParts]; float tongue = 0.0f; int bend = liz::kBends / 2; float lid = 0.0f; };
+// (bend: the spine's; lid: how far the eyes are shut; throat: how far it is pumped out, 0 .. 1)
+struct LizardPose { glm::mat4 part[liz::kParts]; float tongue = 0.0f; float bend = 0.0f; float lid = 0.0f; float throat = 0.0f; };
 LizardPose lizard_pose(const Lizard& L, const std::function<float(float, float)>& surface = {});      // (story_lizard.cpp)
+
+// ONE SKIN (2026-12-23; the owner: "improve animations and looks of the lizard" - head, trunk and five tail pieces were stiff
+// tubes pushed into each other: a step at the neck, a round stump at the hips). The seven parts share their rings at the cuts;
+// each frame every vertex follows its station along the animal, and near a joint the frames of both sides are mixed.
+// skin part i (0 .. 6): kBody, kHead, kTail1 ..; its joint, in the straight model
+constexpr int kLizSkins = 2 + liz::kTails;
+inline int liz_skin_part(int i) { return i < 2 ? i : liz::kTail1 + i - 2; }
+inline glm::vec3 liz_skin_joint(int i) { return i == 0 ? glm::vec3(0.0f) : i == 1 ? liz::neck() : liz::tail(i - 2); }
+glm::mat4 lizard_station(const LizardPose& P, float z);      // straight model -> world, at the station z
+struct LizVertex { glm::vec3 p, n; };
+// The vertices of skin part i (about its joint, as the file has them), bent, in the part's own frame of this pose.
+void lizard_skin(const LizardPose& P, int i, const std::vector<LizVertex>& rest, std::vector<LizVertex>& out);
 
 }  // namespace vibe::game::story

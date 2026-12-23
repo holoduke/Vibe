@@ -5,28 +5,12 @@
 #include "game/story_lizard.h"
 #include "game/story_seq.h"
 #include "game/hotel_arrival.h"
-#include "engine/vk_engine/story/sheet.h"
 
 #include <fstream>
 #include <sstream>
 
 using namespace vibe::game::story;
 using Catch::Matchers::WithinAbs;
-
-TEST_CASE("intro sheet settles above ground and leaves its hems free", "[story]") {
-    vibe::game::LevelMesh mesh;
-    drape_sheet(mesh);
-    REQUIRE_FALSE(mesh.verts.empty());
-    bool hem = false, shoulder = false;
-    for (const auto& v : mesh.verts) {
-        REQUIRE(v.p.y >= 0.f);
-        REQUIRE(std::abs(glm::length(v.n)-1.f) < .001f);
-        hem |= v.u > .1f && v.p.y < .06f;
-        shoulder |= v.u == 0.f && v.p.y > .31f;
-    }
-    CHECK(hem);
-    CHECK(shoulder);
-}
 
 namespace {
 std::string read(const char* p) {
@@ -797,4 +781,42 @@ TEST_CASE("story: the lizard's feet stand still while it walks over them, its le
     CHECK_FALSE(crossed);                       // (walking: never both front feet off the ground)
     for (int k = 0; k < 4; ++k) CHECK(steps[k] >= 4);
     CHECK(most > glm::radians(8.0f)); CHECK(least < -glm::radians(8.0f));
+}
+
+TEST_CASE("story: the lizard's skin is one piece - the parts meet at every cut in every pose, and keep their girth", "[story]") {
+    std::vector<LizardAct> acts;
+    auto act = [&](float t, const char* w, float a, float b) { LizardAct x; x.t = t; x.what = w; x.a = a; x.b = b; acts.push_back(x); };
+    act(0.2f, "walk", 0.1f, 1.5f); act(1.8f, "head", 35.0f, 0.1f); act(2.2f, "bob", 2.0f, 0.8f); act(3.2f, "dart", -100.0f, 0.5f);
+    Lizard L; auto flat = [](float, float) { return 0.0f; };
+    // a ring at each joint, given to the part on either side of it
+    const int before[6] = { 1, 0, 2, 3, 4, 5 }, after[6] = { 0, 2, 3, 4, 5, 6 };      // (head | trunk | tail 1 .. 5)
+    float gap = 0.0f, thin = 1.0f, jump = 0.0f;
+    for (float t = 0.0f; t < 4.5f; t += 1.0f / 60.0f) {
+        lizard_step(L, acts, 1.0f / 60.0f, flat);
+        const LizardPose P = lizard_pose(L, flat);
+        for (int c = 0; c < 6; ++c) {
+            const glm::vec3 j = c == 0 ? liz::neck() : liz::tail(c - 1);
+            std::vector<LizVertex> a, b, oa, ob;
+            for (int q = 0; q < 8; ++q) {
+                const float w = 0.785398f * float(q); const glm::vec3 n(std::sin(w), std::cos(w), 0.0f), p = j + n * 0.004f;
+                a.push_back({ p - liz_skin_joint(before[c]), n }); b.push_back({ p - liz_skin_joint(after[c]), n });
+            }
+            lizard_skin(P, before[c], a, oa); lizard_skin(P, after[c], b, ob);
+            const glm::mat4 A = P.part[liz_skin_part(before[c])], B = P.part[liz_skin_part(after[c])];
+            const auto at = [](const glm::mat4& m, const LizVertex& v) { return glm::vec3(m * glm::vec4(v.p, 1.0f)); };
+            for (size_t q = 0; q < 8; ++q) gap = std::max(gap, glm::distance(at(A, oa[q]), at(B, ob[q])));
+            for (size_t q = 0; q < 4; ++q) thin = std::min(thin, glm::distance(at(A, oa[q]), at(A, oa[q + 4])) / 0.008f);
+        }
+        // along the whole animal: no step from one station to the next
+        glm::vec3 was(0.0f);
+        for (int i = 0; i <= 480; ++i) {
+            const float z = (-0.09f + 0.28f * float(i) / 480.0f) * liz::kS;
+            const glm::vec3 p = glm::vec3(lizard_station(P, z) * glm::vec4(0.0f, 0.010f, z, 1.0f));
+            if (i) jump = std::max(jump, glm::distance(p, was));
+            was = p;
+        }
+    }
+    CHECK(gap < 5e-6f);
+    CHECK(thin > 0.80f);                        // (a joint bent hard keeps four fifths of its girth)
+    CHECK(jump < 0.0015f);                      // (stations half a millimetre apart)
 }

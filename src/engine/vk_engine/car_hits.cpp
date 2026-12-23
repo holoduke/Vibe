@@ -409,7 +409,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                 if (v.kind != npc::Kind::Person || v.hidden || v.act == npc::Act::CarEnter || v.act == npc::Act::CarExit) continue;
                 const glm::vec3 d=v.pos-c;
                 if (std::abs(d.x)>reach || std::abs(d.z)>reach || d.y>1.2f || d.y< -2.f ||
-                    v.pose==npc::Pose::Sit || v.under_sheet) continue;
+                    v.pose==npc::Pose::Sit) continue;
                 const glm::vec3 face(std::sin(v.yaw),0,-std::cos(v.yaw));
                 const glm::vec2 p(glm::dot(d,right),glm::dot(d,fwd));
                 const auto arm=right*std::clamp(p.x,-hx,hx)+fwd*std::clamp(p.y,-hl,hl);

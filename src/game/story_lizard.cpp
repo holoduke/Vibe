@@ -174,7 +174,11 @@ LizardPose lizard_pose(const Lizard& L, const std::function<float(float, float)>
     if (surface) B = liz_on_surface(L.pos, fwd, right, lift - 0.0004f * liz::kS, surface);
     B = B * translate(mat4(1.0f), liz::leg(2) * vec3(0, 1, 1)) * rotate(mat4(1.0f), chest, vec3(1, 0, 0)) * translate(mat4(1.0f), -liz::leg(2) * vec3(0, 1, 1));
     // (the belly is the lowest thing of a lizard lying down, never in the stone: lifted by what the crown of the stone needs)
-    P.bend = liz::bend_index(L.bend);
+    P.bend = L.bend;
+    {   // (the throat pumps: a lizard breathes with it - some seconds of quick beats, a rest, faster after a run)
+        const float bout = glm::smoothstep(-0.35f, 0.15f, std::sin(t * 1.15f) + 0.8f * L.effort), beat = std::sin(t * (9.0f + 6.0f * L.effort));
+        P.throat = bout * (0.5f + 0.5f * beat) * (1.0f - sk);
+    }
     const float widen = br * (0.020f + 0.025f * L.effort);        // the flanks go out with each breath
     P.part[liz::kBody] = B * glm::scale(mat4(1.0f), vec3(1.0f + widen, 1.0f + 0.4f * widen, 1.0f));
     const mat4 Bn = B * liz::spine(liz::neck().z, L.bend);
@@ -283,6 +287,35 @@ LizardPose lizard_pose(const Lizard& L, const std::function<float(float, float)>
         P.part[liz::kFootFL + k] = F * rotate(mat4(1.0f), -std::min(0.7f, L.lift[k] / (0.0065f * liz::kS) * 0.7f), vec3(1, 0, 0));
     }
     return P;
+}
+
+glm::mat4 lizard_station(const LizardPose& P, float z) {
+    const auto about = [&](int part, glm::vec3 joint) { return P.part[part] * glm::translate(glm::mat4(1.0f), -joint); };
+    const auto mixed = [](const glm::mat4& a, const glm::mat4& b, float k) { return k <= 0.0f ? a : k >= 1.0f ? b : a * (1.0f - k) + b * k; };
+    const glm::mat4 trunk = P.part[liz::kBody] * liz::spine(z, P.bend);
+    constexpr float kNeckW = 0.0075f * liz::kS, kTailW = 0.0140f * liz::kS;      // (how far the bend spreads either side of a joint; the tail's joints lie 32 mm apart)
+    if (z < 0.0f) return mixed(about(liz::kHead, liz::neck()), trunk, glm::smoothstep(liz::neck().z - kNeckW, liz::neck().z + kNeckW, z));
+    int k = 0;
+    while (k + 1 < liz::kTails && z > liz::tail(k + 1).z - kTailW) ++k;
+    const glm::mat4 before = k == 0 ? trunk : about(liz::kTail1 + k - 1, liz::tail(k - 1));
+    return mixed(before, about(liz::kTail1 + k, liz::tail(k)), glm::smoothstep(liz::tail(k).z - kTailW, liz::tail(k).z + kTailW, z));
+}
+
+void lizard_skin(const LizardPose& P, int i, const std::vector<LizVertex>& rest, std::vector<LizVertex>& out) {
+    out.resize(rest.size());
+    const glm::vec3 joint = liz_skin_joint(i);
+    const glm::mat4 back = glm::inverse(P.part[liz_skin_part(i)]);
+    float z = 1e9f; glm::mat4 M(1.0f); glm::mat3 R(1.0f);
+    for (size_t v = 0; v < rest.size(); ++v) {
+        glm::vec3 p = rest[v].p + joint;
+        if (p.z != z) { z = p.z; M = back * lizard_station(P, z); R = glm::mat3(M); }      // (a ring's vertices lie at one station)
+        if (P.throat > 0.0f) {
+            const float a = (-z / liz::kS - 0.0630f) / 0.0075f, under = std::clamp((0.0165f * liz::kS - p.y) / (0.0050f * liz::kS), 0.0f, 1.0f);
+            if (std::abs(a) < 2.5f) p.y -= 0.0011f * liz::kS * P.throat * under * std::exp(-a * a);
+        }
+        out[v].p = glm::vec3(M * glm::vec4(p, 1.0f));
+        out[v].n = glm::normalize(R * rest[v].n);
+    }
 }
 
 }  // namespace vibe::game::story

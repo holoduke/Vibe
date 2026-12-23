@@ -48,6 +48,7 @@ add_executable(vibe_tests
     test_showcase.cpp
     test_dialog.cpp
     test_story.cpp
+    test_crash_bank.cpp
     test_wildlife.cpp
     test_scene_clear.cpp
     test_world_map.cpp

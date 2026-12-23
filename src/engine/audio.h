@@ -39,9 +39,7 @@ enum class ClipID : uint16_t {
     GlassShatter,               // a pane coming down (assets/sounds/glass_shatter.wav, synthesised: engine/glass_synth.h)
     River,                      // running water, 16 s that loop (assets/sounds/river_loop.wav, synthesised: engine/river_synth.h)
     TyreSqueal,                 // tyres sliding on asphalt, 6 s that loop (assets/sounds/tyre_squeal.wav, synthesised: engine/tyre_synth.h)
-    CarCrash1, CarCrash2, CarCrash3,   // a car striking something hard (assets/sounds/car_crash_*.wav, synthesised: engine/crash_synth.h)
-    CarKnock1, CarKnock2,              // ... a bump (car_knock_*.wav)
-    CarScrape,                         // ... dragged along something, 0.6 s under a Hann window, overlapped (car_scrape.wav)
+    CarCrashFirst, CarCrashLast = CarCrashFirst + 33,   // a car striking something: crashes of three severities, knocks, scrapes (assets/sounds/crash/; engine/crash_bank.h)
     StepFirst, StepLast = StepFirst + 23, // six ground materials, four variations apiece
     Bird1, Bird2, Bird3, Bird4, Bird5, Bird6, Bird7, Bird8, Bird9,   // birds' calls (assets/sounds/bird_*.wav, synthesised: engine/ambient_synth.h bird::make - the last is the owl)
     TyreRoll,                   // tyres rolling on a road at speed, 4 s that loop (assets/sounds/tyre_roll.wav, synthesised: engine/tyre_synth.h make_roll)

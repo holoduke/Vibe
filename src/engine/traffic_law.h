@@ -65,7 +65,7 @@ struct SpeedCheck {
 // need a view of the offence even when they have no weapon drawn.
 template<class Clear>
 bool sees(const npc::View& v, glm::vec3 at, Clear&& clear) {
-    if (v.hidden || v.under_sheet) return false;
+    if (v.hidden) return false;
     const bool car=v.kind==npc::Kind::Car;
     if (car ? !(v.style & npc::kCarPolice) : !npc::is_police(v.look) || v.pose==npc::Pose::Sit) return false;
     const auto eye=v.pos+glm::vec3(0,car ? 1.3f : 1.55f,0);

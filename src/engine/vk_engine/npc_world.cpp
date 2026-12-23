@@ -2126,11 +2126,6 @@ void VulkanEngine::npc_pose(float dt) {
                     a.dress |= kDressEscort;
                 if (v.kind == npc::Kind::Person && v.id < npc::kMaxViews && bd_look[v.id] >= 0 && bd_state[v.id].street) a.dress |= kDressStreet;      // (DRESSED FOR THE WAY HOME, above)
                 if (v.cast) a.person = v.cast;
-                if (v.under_sheet) {
-                    for (uint32_t j = 0; j < 64; ++j) {
-                        if (people_look(a.person + j, a.dress).female) { a.person += j; break; }
-                    }
-                }
                 a.build = uint8_t(people_body_build(a.person, a.dress));
             }
         });
@@ -4048,16 +4043,6 @@ void VulkanEngine::npc_pose(float dt) {
             }
             });
         });
-        }
-        if (v.under_sheet) {
-            const glm::vec3 right(std::cos(v.yaw), 0.f, std::sin(v.yaw));
-            const glm::vec3 head(std::sin(v.yaw), 0.f, -std::cos(v.yaw));
-            const glm::vec3 feet = v.pos - head * .87f + glm::vec3(0.f, .105f, 0.f);
-            rf.model = glm::translate(glm::mat4(1.f), feet) *
-                       glm::rotate(glm::mat4(1.f), -1.57079633f, right) *
-                       glm::translate(glm::mat4(1.f), -glm::vec3(rf.model[3])) * rf.model;
-            in.dt = 0.f;
-            lw.weight = 0.f;
         }
         if (sport) {
             // These anchors are on the belt or playing surface. The generic

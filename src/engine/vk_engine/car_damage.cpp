@@ -41,7 +41,6 @@
 #include "npc/car_slide.h"
 #include "engine/race_track.h"
 #include "engine/audio.h"
-#include "engine/crash_synth.h"
 #include "engine/world_sound.h"
 #include "engine/net/net.h"
 #include "npc/npc.h"
@@ -228,9 +227,8 @@ bool VulkanEngine::CarDamageState::hit(const JeepState& J, glm::vec3 p, glm::vec
 // THE SOUND OF A BLOW (2026-11-30): a car struck a wall, a tree, another car and nothing was heard
 // but its glass. The hardest contact of the frame sounds at the place struck: under 4 m/s a knock,
 // above it a crash, as loud as they met fast (full at 16 m/s); not again within 0.15 s (one blow is
-// several contacts over a few steps). A contact that slides (and does not strike) scrapes: the
-// scrape's 0.6 s again every 0.3 s while it lasts, as loud as it is fast. The clips are made in code
-// (engine/crash_synth.h) the first time. VIBE_NO_CRASH_SOUND=1: none. VIBE_LOG_CAR_DAMAGE=1 tells.
+// several contacts over a few steps). A contact that slides (and does not strike) scrapes: a
+// scrape's 0.6 s again every 0.3 s while it lasts, as loud as it is fast. Which clip: engine/crash_bank.h. VIBE_NO_CRASH_SOUND=1: none. VIBE_LOG_CAR_DAMAGE=1 tells.
 void VulkanEngine::CarDamageState::sound(WorldSound& world, AudioEngine& audio, float dt) {
     bang_wait -= dt; crash_wait -= dt; scrape_wait -= dt;
     if (bangs.empty()) return;
@@ -243,36 +241,27 @@ void VulkanEngine::CarDamageState::sound(WorldSound& world, AudioEngine& audio, 
     bangs.clear();
     if (off) return;
     if (sounds == 0) {
-        struct Clip { ClipID id; const char* path; int what, variant; };
-        const Clip clips[6] = { { ClipID::CarCrash1, "assets/sounds/car_crash_1.wav", 0, 0 }, { ClipID::CarCrash2, "assets/sounds/car_crash_2.wav", 0, 1 },
-                                { ClipID::CarCrash3, "assets/sounds/car_crash_3.wav", 0, 2 }, { ClipID::CarKnock1, "assets/sounds/car_knock_1.wav", 1, 0 },
-                                { ClipID::CarKnock2, "assets/sounds/car_knock_2.wav", 1, 1 }, { ClipID::CarScrape, "assets/sounds/car_scrape.wav", 2, 0 } };
+        static_assert(int(ClipID::CarCrashLast) - int(ClipID::CarCrashFirst) + 1 == crash_bank::kFiles);
         sounds = 1;
-        for (const Clip& c : clips) {
-            std::error_code ec;
-            bool there = std::filesystem::exists(c.path, ec);
-            if (!there) {
-                there = glass_synth::write_wav(c.path, c.what == 0 ? crash_synth::crash(c.variant) : c.what == 1 ? crash_synth::knock(c.variant) : crash_synth::scrape());
-                log::infof("[car damage] sound %s: %s (engine/crash_synth.h)", c.path, there ? "made now" : "could not be written");
-            }
-            if (there) audio.load_clip(c.id, c.path); else sounds = -1;
-        }
+        for (int i = 0; i < crash_bank::kFiles; ++i) audio.load_clip(ClipID(int(ClipID::CarCrashFirst) + i), crash_bank::file(i));
     }
     if (sounds < 0) return;
     auto rnd = [&]() { sound_rng ^= sound_rng << 13; sound_rng ^= sound_rng >> 17; sound_rng ^= sound_rng << 5; return sound_rng; };
     // A light knock should not mute a harder impact that follows it.
     const bool crash = hard.closing > 4.0f;
     if (hard.closing > 1.0f && (crash ? crash_wait:bang_wait) <= 0.0f) {
-        const ClipID id = crash ? ClipID(int(ClipID::CarCrash1) + int(rnd() % 3u)) : ClipID(int(ClipID::CarKnock1) + int(rnd() % 2u));
+        const crash_bank::Kind kind = crash ? crash_bank::severity(hard.closing, float(rnd() & 0xFFFFu) / 65535.0f) : crash_bank::Knock;
+        const int clip = crash_pick.pick(kind, rnd());
+        const ClipID id = ClipID(int(ClipID::CarCrashFirst) + clip);
         const float vol = crash ? glm::clamp(0.35f + 0.65f * (hard.closing - 4.0f) / 12.0f, 0.35f, 1.0f) : glm::clamp(0.25f + 0.15f * hard.closing, 0.25f, 0.85f);
         world.play_at(id, hard.p, vol, 0.10f, 0.05f);
         bang_wait = crash ? 0.15f : 0.4f;       // (a car held against a wall knocks, it does not rattle)
         if (crash) crash_wait=bang_wait;
         if (crash) { ++crash_seq; crash_p = hard.p; }      // (THE CROWD: people near look - npc_world.cpp)
-        if (g_log()) log::infof("[car damage] sound: a %s at %.1f m/s, volume %.2f", crash ? "crash" : "knock", double(hard.closing), double(vol));
+        if (g_log()) log::infof("[car damage] sound: %s at %.1f m/s, volume %.2f", crash_bank::file(clip).c_str(), double(hard.closing), double(vol));
     }
     if (slid.slide > 1.2f && scrape_wait <= 0.0f) {
-        world.play_at(ClipID::CarScrape, slid.p, glm::clamp(0.12f + slid.slide / 22.0f, 0.12f, 0.75f), 0.12f, 0.10f);
+        world.play_at(ClipID(int(ClipID::CarCrashFirst) + crash_pick.pick(crash_bank::Scrape, rnd())), slid.p, glm::clamp(0.12f + slid.slide / 22.0f, 0.12f, 0.75f), 0.12f, 0.10f);
         scrape_wait = 0.3f;
     }
 }

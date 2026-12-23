@@ -50,7 +50,7 @@
 //                                               without knowing its metres. `level <y>`: the actor's origin at that height of the
 //                                               world instead of on the ground - a `mark` on a place's slab)
 //     more kinds (2026-12-13, part 2): `mark` - nothing drawn, a fixed frame for places (`@tower r u f`: with yaw 0 right is east,
-//     forward north); `car` - a parked saloon; `shroud` - a covered shape lying on the ground. A bus that has not started yet
+//     forward north); `car` - a parked saloon; `tag` - identity tags on their chain, lying on the ground. A bus that has not started yet
 //     (before `start`) is not in the scene, as one past its rails' end.
 //     kinds: bus (on rails: path or road), lizard, stone, and two SEATED PEOPLE (2026-12-11, the bus interior): `player`
 //     (the player's own body, his model and outfit - Ritler) and `passenger` (a person of the NPC world's, `look` its

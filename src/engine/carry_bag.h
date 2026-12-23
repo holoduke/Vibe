@@ -20,9 +20,10 @@
 namespace vibe::carry_bag {
 
 constexpr glm::vec3 kGrip{ 0.0f, 0.415f, 0.0f };     // the handles' grip in the bag's frame (duffel.txt `grip`)
-constexpr float kLean = 0.05f;                        // radians the trunk leans away (about 2.9 degrees)
-constexpr float kOut = 0.20f;                         // the wrist this far out to the side of the shoulder (clear of the thigh)
-constexpr float kReach = 0.95f;                       // shoulder to wrist: this share of the arm (the elbow a touch bent)
+constexpr float kLean = 0.080f;                       // radians the trunk leans away (about 5 degrees: it is heavy)
+constexpr float kOut = 0.125f;                        // the wrist this far out to the side of the shoulder (2026-12-23: was 0.20, held away from him as if it weighed
+                                                      // nothing; now the arm hangs and the bag lies against the leg, which tips it out: inward_limit)
+constexpr float kReach = 0.985f;                      // shoulder to wrist: this share of the arm (the elbow a touch bent)
 constexpr float kCrouch = 0.45f;                      // bent fully: the crouch input (under 0.5: the standing takes, see apply)
 constexpr float kDrop = 0.80f;                       // bent fully: the eye this much lower than standing (the hips follow)
 
@@ -145,9 +146,10 @@ inline float arm_fore(float left_foot_z, float right_foot_z) {
 // result at 30, 60 or 144 frames a second). The inward swing is stopped where the bag's inner edge would reach the leg
 // (a capsule kLegOut out from the body's middle line): the bag rests against the leg there, it never goes into it.
 constexpr float kPendL = 0.27f;          // the grip to the bag's middle (m): its pendulum length - about one swing a second
-constexpr float kZeta = 0.40f;           // damping: a stop's overshoot settles within about 1.5 s
-constexpr float kTwistW = 5.0f, kTwistZeta = 0.35f, kTwistGain = 0.35f, kTwistMax = 0.30f;
-constexpr float kMaxSwing = 0.45f;       // radians, either way (a hard start, a fall: it does not fly up)
+constexpr float kZeta = 0.65f;           // damping: a full bag of cloth, not a bell - a stop's overshoot settles within a second
+constexpr float kTwistW = 5.0f, kTwistZeta = 0.35f, kTwistGain = 0.20f, kTwistMax = 0.14f;
+constexpr float kMaxSwing = 0.24f;       // radians, either way (a hard start, a fall: it does not fly up)
+constexpr float kMaxOut = 0.45f;         // and out to the side: as far as the leg can push it with the hand close in (inward_limit)
 constexpr float kHalfAcross = 0.15f, kBottom = 0.415f, kTopEdge = 0.115f;      // the bag: half its width, the grip over its bottom and over its top
 constexpr float kLegOut = 0.19f;         // the leg's outer surface, out from the body's middle line (m)
 constexpr float kSubstep = 1.0f / 240.0f;
@@ -173,7 +175,7 @@ inline float inward_limit(float side) {
         return true;
     };
     if (!clear(0.0f)) {                                     // (the hand so close in that it would hang in the leg: pushed out off it)
-        float a = 0.0f, b = kMaxSwing;
+        float a = 0.0f, b = kMaxOut;
         if (!clear(b)) return b;
         for (int i = 0; i < 24; ++i) { const float m = 0.5f * (a + b); (clear(m) ? b : a) = m; }
         return b;
@@ -193,7 +195,7 @@ inline void step(Swing& s, glm::vec3 grip, float yaw, float side, float dt, floa
     const float y0 = s.yaw_prev, dy = std::remainder(yaw - y0, 6.2831853f), vy = dy / dt;
     s.p_prev = grip; s.yaw_prev = yaw;
     const glm::vec2 f(std::sin(yaw), -std::cos(yaw)), r(sx * std::cos(yaw), sx * std::sin(yaw));
-    const float w = std::sqrt(9.81f / kPendL), lo = std::sin(inward_limit(side)) * kPendL, hi = std::sin(kMaxSwing) * kPendL;
+    const float w = std::sqrt(9.81f / kPendL), lo = std::sin(inward_limit(side)) * kPendL, hi = std::sin(kMaxSwing) * kPendL, hi_out = std::sin(kMaxOut) * kPendL;
     const float zeta = kZeta + settle * 2.0f, tz = kTwistZeta + settle * 2.0f;
     float done = 0.0f;
     for (float left = dt; left > 1e-6f; left -= kSubstep) {
@@ -210,7 +212,7 @@ inline void step(Swing& s, glm::vec3 grip, float yaw, float side, float dt, floa
         // (no further than kMaxSwing either way; inward only to the leg: there it rests against it)
         glm::vec2 d = s.b - gs;
         float df = glm::dot(d, f), dr = glm::dot(d, r);
-        const float df_c = std::clamp(df, -hi, hi), dr_c = std::clamp(dr, lo, hi);
+        const float df_c = std::clamp(df, -hi, hi), dr_c = std::clamp(dr, lo, hi_out);
         if (df_c != df || dr_c != dr) {
             const glm::vec2 rel = s.vb - vg;
             float vf = glm::dot(rel, f), vr = glm::dot(rel, r);

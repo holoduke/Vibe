@@ -140,9 +140,11 @@ void sk_surface(int idx, vec3 wp, vec2 uv, inout vec3 N, inout vec3 albedo) {
         float c = uv.y;
         float streak = mf_noise(vec2(uv.x * 60.0, c * 6.0));
         vec3 rim = vec3(0.030, 0.024, 0.018);
-        vec3 iris = mix(vec3(0.34, 0.20, 0.06), vec3(0.62, 0.44, 0.16), streak) * (0.75 + 0.25 * smoothstep(0.72, 0.88, c));
-        vec3 col = mix(rim, iris, smoothstep(0.66, 0.74, c));
-        col = mix(col, vec3(0.006), smoothstep(0.915, 0.935, c));      // the pupil
+        // (2026-12-23: a lizard's - dark bronze with a thin gold ring round a large pupil; a small one in bright yellow stared)
+        vec3 iris = mix(vec3(0.085, 0.045, 0.014), vec3(0.24, 0.135, 0.040), streak);
+        iris = mix(iris, vec3(0.52, 0.35, 0.11), smoothstep(0.80, 0.865, c));
+        vec3 col = mix(rim, iris, smoothstep(0.62, 0.72, c));
+        col = mix(col, vec3(0.004), smoothstep(0.870, 0.888, c));      // the pupil
         albedo = col;
         g_kit_rm = vec2(0.05, 0.0);
         return;

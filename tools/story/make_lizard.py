@@ -16,6 +16,7 @@
 #                 hip; the lower limb, origin at the elbow / knee; the hand / foot flat on the ground, origin at the wrist /
 #                 ankle, five toes with claws (the fourth toe of the hind foot the longest). A ball at each cut keeps it closed
 #     lid_l, lid_r  origin at the eyeball's middle: the lower lid, a cap that turns up over the eye (a blink)
+#   (2026-12-23: the sleeves below are gone - the game bends one closed skin; RING, skin_part)
 #   ONE SKIN. Head, trunk and tail are cut from one smooth surface (the profile PROF, the displacements in skin_at):
 #   every part is that surface over its own stretch plus a SLEEVE past its joint into the next part, shrunk 3 % so it
 #   tucks under it - straight, the parts meet as one skin; bent, the sleeves keep the joint closed (overlap >= 0.75 x
@@ -69,14 +70,16 @@ def smoothstep(a, b, x):
 PROF = np.array([
     (-0.1850, 0.0032, 0.0010, 0.0009, 0.20, 2.0), (-0.1600, 0.0038, 0.0021, 0.0019, 0.25, 2.0),
     (-0.1260, 0.0047, 0.0035, 0.0031, 0.30, 2.0), (-0.0920, 0.0060, 0.0053, 0.0046, 0.30, 2.0),
-    (-0.0580, 0.0082, 0.0074, 0.0065, 0.35, 2.05), (-0.0400, 0.0100, 0.0090, 0.0079, 0.40, 2.1),
-    (-0.0280, 0.0117, 0.0110, 0.0091, 0.50, 2.15), (-0.0200, 0.0127, 0.0132, 0.0100, 0.60, 2.2),
-    (-0.0120, 0.0136, 0.0155, 0.0109, 0.70, 2.25), (-0.0020, 0.0143, 0.0171, 0.0116, 0.75, 2.3),
-    (0.0080, 0.0148, 0.0176, 0.0119, 0.75, 2.3), (0.0200, 0.0153, 0.0168, 0.0117, 0.72, 2.3),
-    (0.0300, 0.0160, 0.0153, 0.0113, 0.68, 2.25), (0.0380, 0.0168, 0.0136, 0.0107, 0.62, 2.2),
-    (0.0450, 0.0177, 0.0118, 0.0100, 0.55, 2.2), (0.0510, 0.0185, 0.0104, 0.0093, 0.50, 2.2),
-    (0.0560, 0.0190, 0.0099, 0.0089, 0.45, 2.3), (0.0610, 0.0193, 0.0103, 0.0087, 0.42, 2.45),
-    (0.0660, 0.0194, 0.0105, 0.0085, 0.40, 2.6), (0.0710, 0.0194, 0.0095, 0.0079, 0.38, 2.6),
+    (-0.0580, 0.0082, 0.0076, 0.0068, 0.35, 2.05), (-0.0400, 0.0100, 0.0097, 0.0084, 0.40, 2.1),
+    (-0.0280, 0.0117, 0.0112, 0.0092, 0.50, 2.15), (-0.0200, 0.0127, 0.0131, 0.0098, 0.60, 2.2),
+    # (2026-12-23: a living one's outline - the belly wide and low between slim hips and shoulders, a neck narrower than the
+    #  jowls behind the jaw; before, head, neck and trunk were one tube)
+    (-0.0120, 0.0134, 0.0160, 0.0103, 0.70, 2.25), (-0.0020, 0.0138, 0.0184, 0.0107, 0.75, 2.25),
+    (0.0080, 0.0142, 0.0191, 0.0109, 0.75, 2.25), (0.0200, 0.0148, 0.0179, 0.0109, 0.72, 2.25),
+    (0.0300, 0.0157, 0.0154, 0.0107, 0.68, 2.2), (0.0380, 0.0167, 0.0130, 0.0102, 0.62, 2.15),
+    (0.0450, 0.0177, 0.0107, 0.0092, 0.55, 2.1), (0.0510, 0.0185, 0.0091, 0.0082, 0.50, 2.1),
+    (0.0560, 0.0190, 0.0087, 0.0079, 0.45, 2.15), (0.0610, 0.0193, 0.0099, 0.0083, 0.42, 2.35),
+    (0.0660, 0.0194, 0.0112, 0.0086, 0.40, 2.5), (0.0710, 0.0194, 0.0102, 0.0081, 0.38, 2.55),
     (0.0750, 0.0192, 0.0085, 0.0072, 0.35, 2.55), (0.0790, 0.0188, 0.0074, 0.0063, 0.32, 2.5),
     (0.0830, 0.0183, 0.0061, 0.0053, 0.28, 2.4), (0.0860, 0.0179, 0.0049, 0.0043, 0.25, 2.3),
     (0.0880, 0.0176, 0.0038, 0.0034, 0.22, 2.2)])
@@ -191,15 +194,20 @@ def skin_at(Y, U, ins=None):
     for side in ('r', 'l'):
         e, en, _ = FEAT['eye_' + side]
         d2 = np.sum((P - e) ** 2, axis=-1)
-        disp += 0.00045 * np.exp(-d2 / 0.0031 ** 2)                       # the eye's socket stands out (the brow)
+        disp += 0.00045 * np.exp(-d2 / 0.0031 ** 2)                       # the eye's socket stands out
+        q = (P - (e + np.array((0.0, 0.0003, 0.0026)))) / np.array((0.0030, 0.0034, 0.0011))
+        disp += 0.00060 * np.exp(-np.sum(q * q, axis=-1))                  # the brow: a ledge over the eye
         a, _ = FEAT['ear_' + side]
         q = (P - a) / np.array((0.0012, 0.0009, 0.0012))
         disp -= 0.00045 * np.exp(-np.sum(q * q, axis=-1))                  # the ear's opening: a hollow
         b, _ = FEAT['nos_' + side]
         disp -= 0.00030 * np.exp(-np.sum((P - b) ** 2, axis=-1) / 0.00042 ** 2)   # the nostril
     for key, L in LEG.items():
-        q = (P - L) / np.array((0.0050, 0.0060, 0.0045))
-        disp += 0.0008 * np.exp(-np.sum(q * q, axis=-1)) * (np.sign(P[..., 0]) == np.sign(L[0]))      # shoulder / hip
+        q = (P - L) / np.array((0.0065, 0.0085 if key[0] == 'b' else 0.0072, 0.0060))
+        disp += (0.0016 if key[0] == 'b' else 0.0013) * np.exp(-np.sum(q * q, axis=-1)) * (np.sign(P[..., 0]) == np.sign(L[0]))      # shoulder / hip
+    # loose skin: soft, uneven folds along the flanks (2026-12-23), none on the head
+    loose = smoothstep(0.052, 0.040, P[..., 1]) * smoothstep(-0.030, -0.018, P[..., 1]) * smoothstep(0.35, 0.8, np.abs(on[..., 0]))
+    disp += 0.00042 * loose * (fbm(P[..., 1] * 210.0 + 3.0, (P[..., 2] + 0.03 * np.sign(P[..., 0])) * 420.0, 141, 3) - 0.5) * 2.0
     # the neck: the folds where the head turns
     for yf, amp in ((0.0575, 0.00018), (0.0545, 0.00015)):
         disp -= amp * np.exp(-((P[..., 1] - yf) / 0.0006) ** 2) * smoothstep(0.1, 0.5, np.abs(on[..., 0]))
@@ -398,46 +406,45 @@ def ysteps(y0, y1):
     return np.array(ys)
 
 
-def skin_part(y0, y1, joints, R, strip, cap0=False, cap1=False):
-    """The skin from y0 down to y1. joints: [(joint y, sleeve side +1 = the part goes on past the joint toward +y)]."""
+RING = 112           # the skin's ring: the same count all along, so that the parts share their rings at the cuts
+
+
+def skin_part(y0, y1, strip):
+    """The skin from y0 down to y1, open at a cut: the next part starts with the very same ring (2026-12-23: ONE SKIN. The game
+    bends it about the joints every frame, story/lizard_skin.cpp; before, each part was stiff and went on under the next as a sleeve)."""
     Y = ysteps(y0, y1)
+    U = np.arange(RING) / RING
+    # (a hem: 1.2 mm on past the cut, 0.06 mm under the next part's skin. At world coordinates of a kilometre and more the
+    #  parts' places are rounded to a tenth of a millimetre, and the light came through the cut as a thin bright ring)
     ins = np.zeros(len(Y))
-    for yj, side in joints:
-        hw = prof(np.array([yj]))[1][0]
-        o = max(0.75 * hw, 0.0016)
-        past = (Y - yj) * side
-        ins = np.maximum(ins, 0.03 * hw * smoothstep(0.0, o, past))
-    U = np.arange(R) / R
-    # (liz4) the neck's sleeves are drawn UP underneath, 19 degrees from the joint on: the head is carried 9 - 17 degrees
-    # up, and a sleeve as deep as the skin stood out under the other part as a step (the trunk's under the raised jaw,
-    # the head's under the throat). Level, each still lies inside the other part's skin.
-    under = np.zeros((len(Y), R))
-    for yj, side in joints:
-        if abs(yj - NECK[1]) < 1e-9:
-            under = np.maximum(under, math.tan(math.radians(19.0)) * np.clip((Y - yj) * side, 0.0, None)[:, None]
-                               * (np.clip(np.cos(TAU * U), 0.0, 1.0) ** 0.7)[None, :])
-    P = skin_at(Y, U, ins[:, None] + under)
+    if y1 > TAIL_TIP_Y + 1e-6:
+        Y = np.concatenate([Y, y1 - np.array((0.0002, 0.0007, 0.0012))]); ins = np.concatenate([ins, np.array((0.00005, 0.00006, 0.00008))])
+    P = skin_at(Y, U, ins)
     uvf = uv_A if strip == 'A' else uv_B
     S, _ = uvf(Y, 0.0)
-    Tc = uvf(0.0, np.arange(R + 1) / R)[1]
-    zc = prof(Y)[0]
-    centre = np.repeat(np.stack([np.zeros_like(Y), Y, zc], 1), R, axis=0)
-    emit_grid('l_skin', P, S, Tc, centre=centre, cap0=cap0, cap1=cap1)
-
-
-def overlap(yj):
-    return max(0.75 * prof(np.array([yj]))[1][0], 0.0016)
+    Tc = uvf(0.0, np.arange(RING + 1) / RING)[1]
+    centre = np.repeat(np.stack([np.zeros_like(Y), Y, prof(Y)[0]], 1), RING, axis=0)
+    # (the normals at a cut: from the ring past it as well, or the light breaks there)
+    e = 1e-4
+    G0 = len(G.get('l_skin', []))
+    emit_grid('l_skin', P, S, Tc, centre=centre)
+    A = (skin_at(Y, U + 0.002) - skin_at(Y, U - 0.002)); B = (skin_at(np.minimum(Y + e, TIP_Y - 1e-6), U) - skin_at(np.maximum(Y - e, TAIL_TIP_Y + 1e-6), U))
+    N = np.cross(A, B); N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-20)
+    if np.mean(np.sum(N.reshape(-1, 3) * (P.reshape(-1, 3) - centre), 1)) < 0: N = -N
+    n = len(Y); J, I = np.meshgrid(np.arange(n - 1), np.arange(RING), indexing='ij'); J, I = J.ravel(), I.ravel(); Ip = (I + 1) % RING
+    T = np.concatenate([np.stack([J * RING + I, J * RING + Ip, (J + 1) * RING + Ip], 1), np.stack([J * RING + I, (J + 1) * RING + Ip, (J + 1) * RING + I], 1)])
+    p, _, uv = G['l_skin'][G0]; G['l_skin'][G0] = (p, N.reshape(-1, 3)[T], uv)
 
 
 # ---- the parts -----------------------------------------------------------------------------------------------------
 def body():
     yn, yt = NECK[1], TAIL[0][1]
-    skin_part(yn + overlap(yn), yt - overlap(yt), [(yn, 1), (yt, -1)], 96, 'A', cap0=True, cap1=True)
+    skin_part(yn, yt, 'A')
 
 
 def head():
     yn = NECK[1]
-    skin_part(TIP_Y, yn - overlap(yn), [(yn, -1)], 160, 'A', cap1=True)
+    skin_part(TIP_Y, yn, 'A')
     for side in ('r', 'l'):
         e, n, _ = FEAT['eye_' + side]
         c = e - n * 0.0007                                   # the eyeball's middle, sunk: 1.2 mm stands out
@@ -447,7 +454,7 @@ def head():
         t2 = np.cross(t1, n)
         m = 72
         ang = np.arange(m + 1) / m * TAU
-        ra, rb = 0.00205, 0.00165
+        ra, rb = 0.00200, 0.00142
         rho = np.sqrt((ra * np.cos(ang)) ** 2 + (rb * np.sin(ang)) ** 2)
         h = np.sqrt(np.maximum(EYE_R ** 2 - rho ** 2, 0.0)) - 0.00005
         Cl = c[None, :] + t1[None, :] * (ra * np.cos(ang))[:, None] + t2[None, :] * (rb * np.sin(ang))[:, None] + n[None, :] * h[:, None]
@@ -490,12 +497,7 @@ def tongue():
 def tail_seg(k):
     a = TAIL[k][1]
     b = TAIL[k + 1][1] if k + 1 < len(TAIL) else None
-    R = (80, 64, 48, 40, 28)[k]
-    joints = [(a, 1)]
-    y1 = TAIL_TIP_Y
-    if b is not None:
-        joints.append((b, -1)); y1 = b - overlap(b)
-    skin_part(a + overlap(a), y1, joints, R, 'B', cap0=True, cap1=b is not None)
+    skin_part(a, b if b is not None else TAIL_TIP_Y, 'B')
 
 
 def limb_piece(pts, radii, R, step, a, b, balls):
@@ -551,13 +553,13 @@ def leg(key, piece):
     if front:
         elbow = o + np.array((sx * 0.0135, -0.0040, -0.0010))
         wrist = elbow + np.array((sx * 0.0030, 0.0060, -0.0098))
-        r_root, r_up, r_el, r_fa, r_wr = 0.0046, 0.0038, 0.0029, 0.0027, 0.0019
+        r_root, r_up, r_el, r_fa, r_wr = 0.0050, 0.0043, 0.0030, 0.0029, 0.0018
         toes = ((-28, 0.0026), (-2, 0.0040), (22, 0.0050), (46, 0.0047), (80, 0.0030))
         toe_r = 0.00085
     else:
         elbow = o + np.array((sx * 0.0160, 0.0055, 0.0006))           # (the knee)
         wrist = elbow + np.array((sx * 0.0045, -0.0105, -0.0100))     # (the ankle)
-        r_root, r_up, r_el, r_fa, r_wr = 0.0062, 0.0053, 0.0036, 0.0031, 0.0021
+        r_root, r_up, r_el, r_fa, r_wr = 0.0070, 0.0062, 0.0038, 0.0035, 0.0020
         toes = ((-14, 0.0032), (10, 0.0052), (32, 0.0072), (54, 0.0096), (112, 0.0044))
         toe_r = 0.00095
     pad = wrist + np.array((sx * 0.0012, 0.0018 if front else -0.0005, -0.0012))
@@ -932,7 +934,7 @@ def paint_tube(Y, U):
     # ---- colour: a sand lizard's (a female's: brown, the rows of dark spots with white centres)
     pd = np.clip(np.abs(PCY) / (Cc * 0.5), 0, 1)                    # (the pattern by the scale's own middle)
     big = fbm(along * 90.0, A * 90.0, 3)
-    back = np.array((0.56, 0.38, 0.18)); flank = np.array((0.40, 0.35, 0.25)); belly = np.array((0.80, 0.76, 0.58))
+    back = np.array((0.50, 0.38, 0.21)); flank = np.array((0.38, 0.41, 0.15)); belly = np.array((0.80, 0.76, 0.58))
     w_back = 1.0 - smoothstep(0.30, 0.40, pd)
     w_belly = smoothstep(0.68, 0.78, pd)
     base = back[None, None, :] * w_back[..., None] + flank[None, None, :] * (1 - w_back)[..., None]
@@ -965,10 +967,10 @@ def paint_tube(Y, U):
     tailc = np.array((0.45, 0.40, 0.31)) * (0.9 + 0.2 * big[..., None])
     base = base * (1 - 0.7 * tk * (1 - w_belly))[..., None] + tailc * (0.7 * tk * (1 - w_belly))[..., None]
     # the head: brown on top with dark freckles on the shields, paler sides, cream lips with dark bars, cream underneath
-    hk = is_head.astype(np.float64)
+    hk = smoothstep(0.0505, 0.0635, Yg)                               # (the head's colours run out into the neck's)
     # (freckles: soft blots - a hard threshold on a value noise drew square blocks on the shields)
     freck = smoothstep(0.57, 0.64, fbm(along * 1300.0, A * 1300.0, 91, 3)) * (d < 0.45)
-    hcol = np.where((d < 0.45)[..., None], np.array((0.45, 0.35, 0.23)), np.array((0.58, 0.50, 0.37)))
+    hcol = np.where((d < 0.45)[..., None], np.array((0.42, 0.35, 0.22)), np.array((0.42, 0.48, 0.22)))
     hcol = hcol * (1 - 0.50 * freck)[..., None]
     hcol = np.where(supra[..., None], np.array((0.62, 0.55, 0.41)), np.where(sub[..., None], np.array((0.72, 0.67, 0.54)), hcol))
     bar = (np.abs(lq - np.floor(lq)) < 0.10) & (supra | sub) & (hash2(np.floor(lq), np.zeros_like(lq), 63) > 0.45)
@@ -994,7 +996,7 @@ def paint_tube(Y, U):
     cd = 0.50 - 0.36 * soft
     base = base * tone[..., None] * (1.0 - cd + cd * smoothstep(0.0, 0.45, edge))[..., None]
     col = base
-    rough = 0.48 + 0.30 * (1.0 - se) - 0.04 * w_belly
+    rough = 0.36 + 0.40 * (1.0 - se) - 0.04 * w_belly
     ao = 1.0 - (0.42 - 0.30 * soft) * (1.0 - smoothstep(0.0, 0.5, edge))
     rough = rough - 0.12 * soft * (1.0 - se)                       # (shallow crevices: not as matt)
     return np.clip(np.nan_to_num(col, nan=0.4), 0, 1), np.nan_to_num(hgt), np.clip(np.nan_to_num(rough, nan=0.5), 0.05, 1), np.nan_to_num(ao, nan=1.0), Cc
@@ -1018,7 +1020,7 @@ def paint_small(W, H, len_m, circ_m, gran, seed, under_pale=True, rings=None):
         e = np.clip(np.minimum(np.minimum(q - np.floor(q), 1 - (q - np.floor(q))) * 5, np.minimum((rq - rw) * 4, (1 - (rq - rw)) * 8)), 0, 1)
         pcx, pcy = (rw + 0.5) * rings, Aa
     big = fbm(S * 300.0, Aa * 300.0, seed + 5)
-    top = np.array((0.45, 0.37, 0.25)); und = np.array((0.74, 0.70, 0.56))
+    top = np.array((0.40, 0.39, 0.21)); und = np.array((0.74, 0.70, 0.56))
     w_und = smoothstep(0.55, 0.85, d) if under_pale else np.zeros_like(d)
     col = top * (1 - w_und)[..., None] + und * w_und[..., None]
     col = col * (0.86 + 0.28 * big)[..., None]

@@ -911,6 +911,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/people/talk.cpp
     src/engine/vk_engine/story/story.cpp
     src/engine/vk_engine/story/story_atlas.cpp
+    src/engine/vk_engine/story/lizard_skin.cpp
     src/engine/vk_engine/people/works_world.cpp
     src/engine/vk_engine/places/station_detail.cpp
     src/engine/vk_engine/places/residential.cpp

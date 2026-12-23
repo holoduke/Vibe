@@ -1020,7 +1020,7 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
     }
     // ---- The post colour: depth of field, motion blur, glare sprites ----
     const int slot = history_write_slot_;
-    const bool mb_on = rt_.motion_blur > 0.0f && P.p_mb_tile.pipe && P.s_mb_tile &&
+    const bool mb_on = rt_.motion_blur > 0.0f && prev_view_proj_valid_ /* (not across a cut) */ && P.p_mb_tile.pipe && P.s_mb_tile &&
                        P.p_mb_neigh.pipe && P.s_mb_neigh && P.p_mb_gather.pipe && P.s_mb_gather[slot];
     const bool dof_on = P.dof_radius > 0.0f && P.p_dof_pre.pipe && P.s_dof_pre[slot] &&
                         P.p_dof_gather.pipe && P.s_dof_gather && P.p_dof_comb.pipe &&
