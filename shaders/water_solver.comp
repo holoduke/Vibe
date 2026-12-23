@@ -366,7 +366,7 @@ void boat_forcing(BoatSource b, vec2 wp, float depth, inout vec2 vel, inout floa
         float u = clamp(q.y,0.0,1.0);
         float taper = 0.68 * beam * 6.0*u*(1.0-u) / halfL;
         vec2 grad = right * (q.x / beamHere) + fwd * (q.y / halfL + q.x*q.x*taper / beamHere);
-        vel += DT * (0.48 * drive) * core * grad;
+        vel += DT * (1.15 * drive) * core * grad;      // (2026-12-23: 0.48 - its wave stood 8 cm behind a boat at 15 m/s; a hull this size throws 30 - 40)
         float chine = DT * drive * core * abs(q.x) * (0.5 + bow);
         foam += chine;
         trail += 0.44 * chine;

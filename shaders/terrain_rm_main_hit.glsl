@@ -499,7 +499,7 @@
         }
         if (!wt_grid_done && displaced && ro.y > water_y + scene.water_swell.x && rd.y < -1e-4) {
             float hi = 0.70 * 32.5 * wt_sw_k + wt_fft_k * (scene.water_fft.z + scene.water_grid.y), lo = 0.44 * 32.5 * wt_sw_k + wt_fft_k * scene.water_fft.z;
-            hi += 0.30 * wake_k; lo += 0.15 * wake_k;
+            hi += WS_WAKE_UP * wake_k; lo += WS_WAKE_DOWN * wake_k;
             hi += wt_su ? 1.9 * su_h0(wt_su_W) + 0.2 : 0.0;
             float ta = max((water_y + hi - ro.y) / rd.y, 0.0);
             float tb = min((water_y - lo - ro.y) / rd.y, t_water * 3.0 + 300.0);

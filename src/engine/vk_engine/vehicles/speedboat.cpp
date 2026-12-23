@@ -178,7 +178,7 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         for (int i = 0; i < kCount; ++i) {
             auto& b = speedboats_->boats[i].b;
             b.berth = kPlace + glm::vec3(kBerth[i].x, 0.0f, kBerth[i].z); b.berth_yaw = kBerth[i].yaw;
-            // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom), 5 (helm looking aft), 6 (cockpit overhead)
+            // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom), 5 (helm looking aft), 6 (cockpit overhead), 7 (low beside the bow), 8 (high over the bow, looking aft)
             // start in the clear channel. Standard cameras start at the pontoon.
             if (test().frame>=0 && test().cam>=2 && test().boat==i) {
                 b.berth=glm::vec3(2350.f,0.f,4460.f);
@@ -307,10 +307,14 @@ void VulkanEngine::boat_after(float dt) {
                 b.floor_y = (surface < -1.e8f ? sea : surface) - 0.05f; gpup::emit(b);
             };
             const float wet = std::clamp(o.b.wet * 1.6f, 0.0f, 1.0f);
-            const uint32_t n_side = gpup::take_rate(o.acc_side, fine_k * wet * 900.0f * k * k, dt), n_mist = gpup::take_rate(o.acc_mist, fine_k * wet * 46.0f * k * k, dt);
+            const uint32_t n_side = gpup::take_rate(o.acc_side, fine_k * wet * 2300.0f * k * k, dt), n_mist = gpup::take_rate(o.acc_mist, fine_k * wet * 120.0f * k * k, dt);      // (2026-12-23: 900, 46 - a boat at speed threw a few drops)
             for (float s : { -1.0f, 1.0f }) {
                 glm::vec3 at = o.b.point({ s * 1.02f, 0.0f, glm::mix(-1.9f, 0.4f, k) }); at.y = sea + 0.06f;
                 const float lean = 1.0f - s * std::clamp(o.b.body[0].y * 2.4f, -0.7f, 0.7f);      // (more on the side it leans to)
+                // (the bow's own sheet, where the keel meets the water: out and low, broken into drops and mist)
+                glm::vec3 bow = o.b.point({ s * 0.62f, 0.0f, glm::mix(-2.6f, -0.9f, k) }); bow.y = sea + 0.05f;
+                burst(gpup::Spray, uint32_t(float(n_side) * 0.45f * lean), bow, glm::vec3(0.08f, 0.03f, 0.08f) + glm::abs(fwd) * 0.55f, fwd * u * 0.60f + right * s * (2.4f + 5.0f * k) + glm::vec3(0, 1.4f + 1.7f * k, 0), 0.8f + 1.0f * k, 0.021f, 1.0f, 0.75f);
+                burst(gpup::Smoke, uint32_t(float(n_mist) * 0.6f * lean), bow + right * s * 0.35f, glm::vec3(0.25f, 0.05f, 0.25f) + glm::abs(fwd) * 0.4f, fwd * u * 0.50f + right * s * (2.0f + 3.6f * k) + glm::vec3(0, 0.8f + 0.8f * k, 0), 0.7f, 0.28f, 0.8f, 0.24f);
                 burst(gpup::Spray, uint32_t(float(n_side) * 0.5f * lean), at, glm::vec3(0.12f, 0.03f, 0.12f) + glm::abs(fwd) * 0.7f, fwd * u * 0.42f + right * s * (1.6f + 4.2f * k) + glm::vec3(0, 1.0f + 2.4f * k, 0), 0.9f + 1.1f * k, 0.022f, 1.2f, 1.0f);
                 burst(gpup::Smoke, uint32_t(float(n_mist) * 0.5f * lean), at + right * s * 0.5f, glm::vec3(0.3f, 0.05f, 0.3f), fwd * u * 0.30f + right * s * (1.2f + 2.6f * k) + glm::vec3(0, 0.6f + 0.6f * k, 0), 0.6f, 0.30f, 0.9f, 0.10f);
             }
@@ -388,11 +392,11 @@ void VulkanEngine::boat_after(float dt) {
     const glm::vec3 fwd = -glm::vec3(o.drawn[2]), c(o.drawn[3]);
     const float yaw = std::atan2(fwd.x, -fwd.z), v = glm::length(o.b.v);
     glm::vec3 eye; float y = 0.0f, p = 0.0f;
-    if (S.cam>=3 && S.cam<=6) {
+    if (S.cam>=3 && S.cam<=8) {
         const auto local=[&](glm::vec3 at){return glm::vec3(o.drawn*glm::vec4(at,1.f));};
         // For the view aft from the helm lean inboard to clear the seat back.
-        constexpr glm::vec3 eyes[]={{.18f,-.58f,5.08f},{1.35f,1.95f,7.35f},{0,1.54f,.52f},{1.6f,4.7f,2.4f}};
-        constexpr glm::vec3 targets[]={{0,-.50f,4.02f},{0,.32f,4.02f},{0,0,1.88f},{0,0,.45f}};
+        constexpr glm::vec3 eyes[]={{.18f,-.58f,5.08f},{1.35f,1.95f,7.35f},{0,1.54f,.52f},{1.6f,4.7f,2.4f},{7.5f,1.5f,-6.5f},{3.f,11.f,-9.f}};
+        constexpr glm::vec3 targets[]={{0,-.50f,4.02f},{0,.32f,4.02f},{0,0,1.88f},{0,0,.45f},{0,.25f,1.f},{0,0,13.f}};
         eye=local(eyes[S.cam-3]);
         const auto aim=glm::normalize(local(targets[S.cam-3])-eye);
         y=std::atan2(aim.x,-aim.z); p=std::asin(aim.y);

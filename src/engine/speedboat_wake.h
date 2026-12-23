@@ -58,8 +58,10 @@ struct WakeArea {
     static constexpr int n=sw::kN/16;
     static constexpr float tile=sw::kCell*16.f;
     static_assert(n==32);
-    struct Sample { glm::vec2 p{}; float age=5.f; };
-    struct Trail { Sample samples[24]; int head=0; } trails[kCount];
+    static constexpr float kLast=7.f;      // seconds of track (2026-12-23: it was 4 - the trail ended 50 m behind a boat at speed)
+    static constexpr int kSamples=40;
+    struct Sample { glm::vec2 p{}; float age=kLast+1.f; };
+    struct Trail { Sample samples[kSamples]; int head=0; } trails[kCount];
     std::array<glm::vec4,n*n/4> mask{};
     bool active=false;
 
@@ -72,18 +74,18 @@ struct WakeArea {
     }
     void mark(int index,glm::vec2 pos) {
         auto& t=trails[index];
-        if (t.samples[t.head].age>=.2f) t.head=(t.head+1)%24;
+        if (t.samples[t.head].age>=.2f) t.head=(t.head+1)%kSamples;
         auto& s=t.samples[t.head];
         if (s.age>=.2f) s={pos,0.f};
     }
     void cover(glm::vec2 org) {
         for (const auto& t:trails) for (const auto& s:t.samples) {
-            if (s.age>=4.f) continue;
+            if (s.age>=kLast) continue;
             const float radius=11.f+std::min(s.age*6.5f,13.f);
             const auto p=(s.p-org)/tile-glm::vec2(.5f);
             const float r=radius/tile;
             if (p.x < -r || p.y < -r || p.x>=n+r || p.y>=n+r) continue;
-            const float life=std::min(1.f,(4.f-s.age)*2.f);
+            const float life=std::min(1.f,(kLast-s.age)*2.f);
             const auto lo=glm::max(glm::ivec2(p-r),glm::ivec2(0));
             const auto hi=glm::min(glm::ivec2(p+r),glm::ivec2(n-1));
             for (int y=lo.y;y<=hi.y;++y) for (int x=lo.x;x<=hi.x;++x) {

@@ -164,7 +164,7 @@ TEST_CASE("speedboat: the wake follows a turn, scrolls with the grid and dies aw
     area.cover(org+glm::vec2(4,0)*WakeArea::tile);
     CHECK(at(4,8)>0.f);
     CHECK(at(11,15)>0.f);
-    area.begin(4.1f);
+    area.begin(WakeArea::kLast+.1f);
     area.cover(org);
     CHECK_FALSE(area.active);
     CHECK(at(4,8)==0.f);

@@ -378,11 +378,23 @@ void VulkanEngine::water_solver_fill(SceneUBO& d) {
             W.corner = corner;
             W.have_state = true;
             W.boat_count=0;
-            W.wake.begin(W.reset_all ? 5.f : steps*sw::kStep);
+            W.wake.begin(W.reset_all ? speedboat::WakeArea::kLast+1.f : steps*sw::kStep);
             const auto org=glm::vec2(corner)*kCell;
             if (speedboats_) for (int i=0;i<speedboat::kCount;++i) {
                 auto& source=W.boats[W.boat_count];
-                if (!speedboat::wake_source(speedboats_->boats[i].b,source)) continue;
+                static float held[speedboat::kCount][3]{};
+                static speedboat::WakeSource last[speedboat::kCount]{};
+                const auto& hull=speedboats_->boats[i].b;
+                if (speedboat::wake_source(hull,source)) last[i]=source;
+                else if (!hull.id || hull.moored || held[i][0]<.05f) { held[i][0]=held[i][1]=held[i][2]=0.f; continue; }
+                else { source=last[i]; source.hull.x=hull.body[3].x; source.hull.y=hull.body[3].z; source.motion.z=source.props[0].z=source.props[1].z=0.f; }      // (off the water: what is held, below)
+                // (a hull that hops off a crest leaves its white water thinner there, not cut off with a straight edge: hold it for half a second)
+                float* now[3]={&source.motion.z,&source.props[0].z,&source.props[1].z};
+                for (int j=0;j<3;++j) {
+                    float& h=held[i][j];
+                    h*=std::exp(-steps*sw::kStep*2.2f);
+                    if (std::abs(*now[j])<std::abs(h)) *now[j]=h; else h=*now[j];
+                }
                 const glm::vec2 p(source.hull);
                 const auto del=glm::abs(p-org-glm::vec2(.5f*kN*kCell));
                 if (std::max(del.x,del.y)>.5f*kN*kCell+8.f) continue;

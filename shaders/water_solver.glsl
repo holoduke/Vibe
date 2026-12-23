@@ -13,6 +13,7 @@
 // The near-water ray refinement and the projected grid must agree. Keep
 // this to one filtered tap per iteration. The solver damps the wake at
 // the edge of the active region before writing the render texture.
+const float WS_WAKE_UP = 0.55, WS_WAKE_DOWN = 0.32;      // (the drawn wake's bounds, m: the ray's search in terrain_rm_main_hit.glsl goes by them)
 float ws_wake_height(vec2 p, float weight) {
 #ifdef WS_TEX
     if (weight <= 0.0) return 0.0;
@@ -20,7 +21,7 @@ float ws_wake_height(vec2 p, float weight) {
     vec2 edge = abs(uv-vec2(0.5));
     float fade = 1.0-smoothstep(0.40,0.50,max(edge.x,edge.y));
     if (fade <= 0.0) return 0.0;
-    return weight * fade * clamp(textureLod(WS_TEX,uv,0.0).x,-0.15,0.30);
+    return weight * fade * clamp(textureLod(WS_TEX,uv,0.0).x,-WS_WAKE_DOWN,WS_WAKE_UP);
 #else
     return 0.0;
 #endif
