@@ -5490,7 +5490,7 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
 - **Texture slots** 73 - 79 (`kTexParty`): lane boards, carpet, glazed tile, velvet, wall paintings, and a sheet of 25 cells (posters, arcade screens, food), 79 the wall pictures (eight upright 2:3, two wide 2:1).
 - **The rules** are `engine/party_centre.h` (no engine types, `tests/test_party_centre.cpp` [party]): the rig file, opening hours (hall and restaurant
   11:00 - 02:00, club 20:00 - 04:00, its door staff from 19:30), how many of the guests are there at an hour, the pins, the score, the dances.
-- **What lives** is `vk_engine/places/party_centre.cpp`. Up to 264 people at `hotel_cast::party` on (their line of the rig is their number), hidden when
+- **What lives** is `vk_engine/places/party_centre.cpp`. Up to 288 people at `hotel_cast::party` on (their line of the rig is their number), hidden when
   they are not there at that hour or cannot be seen from the eye's floor; the nearest 64 are drawn (40 anywhere else in the world: `party_crowd`). Poses: `people/party_play.h`, clips
   `party_motion.qanim`. A shot sends that floor's people out through the doors along the navmesh.
 - **Who works a bar** (role `shake`; five in the club, four at the restaurant's island, one on the terrace) goes a round of 30 s on his stretch: shakes, walks to the tap,
@@ -5515,6 +5515,14 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
   - *2026-12-22*: a machine shoots a blast of 1.6 s every 5 s straight out over the floor (up to 18 m/s at the nozzle, three sources in line that hold the jet up); between blasts it only leaks.
 - **The club's people (2026-12-22)**: `engine/party_floor.h` (tests `[party][floor]`). The `dance` people of the rig are dealt into groups of one to five; a goal from the beat (his place in the ring, whom he looks at, one in the middle while the rest clap, round once, to the bar and back with a glass, over to another group) and a step that walks there round others, the columns and the player. `kMoves` has 25 dances in kinds; which kind goes with the record's part (`energy_of`); hands go up only in the first eight bars after a drop, a third of the floor. The view carries the move in `act_t` (`pack_move`). Groups that stand and talk: `club_rich` in `tools/party/party_dj.py`.
 - **The DJ (2026-12-22)**: `engine/party_dj.h` (tests `[party][dj]`): every eight beats each hand takes a knob, a fader, a platter, play, his headphones or the desk's edge; the knobs, faders and platters (dynamic model `dj_*`) follow the hand and keep their value. The desk is `tools/party/party_dj.py` - the same numbers in both files. His headphones are drawn on the head joint in `npc_world.cpp`.
-- **Dancing yourself (2026-12-22)**: E on the lit floor (`party_use`), E again the next move, walking off ends it; the camera goes behind the body while it lasts, and who dances near you turns to you. Not sent to other players yet. Test: `VIBE_TEST_PARTY_DANCE=<frame>`.
+- **Dancing yourself (2026-12-22)**: E on the lit floor (`party_use`), E again the next move, walking off ends it; the camera goes behind the body while it lasts, and who dances near you turns to you. Other players see it since 2026-12-23: the move goes in the byte that names a seat (`net_state.h`), read as a dance for who sits on none; `party_dance_of` poses it. Test: `VIBE_TEST_PARTY_DANCE=<frame>`.
   turns off wind, sun and sky and hands `smoke_march.frag` up to 16 of the club's lamps with their cones, so beams stand in the smoke.
+- **The club, second look (2026-12-23)**:
+  - *The smoke is a jet.* `smokevol::Inputs` `jet_*`: along the nozzle's line `smoke_fluid.comp` holds air speed and density to the profile of a free jet (narrow and fast at the machine, wide
+    and slow over the floor); past the jet's head the fluid takes over. A lamp in each nozzle lights the blast.
+  - *The DJ's hands.* `party_dj.h` gives each hand a job (record, knob, fader, crossfader, start, headphones, edge, up, pitch) and a grasp; `hold_grasp` / `hold_tap` of the hold layer put the
+    fingertips on the thing. The targets come from the desk's own frame. `VIBE_LOG_PARTY=1` logs `[dj]`, how far the fingertips are from it (3 cm on the near half, up to 14 cm for the far knobs).
+  - *The desk*: two turntables with arm, strobe dots and records with a label that turns, two players and a mixer (`dj_*` parts, `tools/party/party_dj.py`).
+  - *Guests of the house*: two sofas, bottles and ropes behind the desk; people of kind `kHouseGuest` in evening dress.
+  - *The bar* has the beach bar's bottles, and glasses, taps, a till, a coffee machine, ice, fruit and tools (`party_props.py`). The crowd's cheering is off in the club.
 - Hooks: `VIBE_NO_PARTY`, `VIBE_LOG_PARTY`, `VIBE_TEST_PARTY_BOWL`, `VIBE_TEST_PARTY_LOOK`; `VIBE_SHOT_CAM=cuts,...` takes many viewpoints in one run.

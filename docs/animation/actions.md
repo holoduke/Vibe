@@ -205,6 +205,8 @@ one's is - the hands have to be solved to the real thing anyway.
   and after the life layers. Each holding arm is solved to its grip (two bones, the elbow out and
   down, the hand turned to the grip's fingers and palm, the fingers closed by `hold_curl`), eased in
   and out with `hold_halflife` (0.12 s). A hand not holding keeps what the layers below gave it.
+- *2026-12-23*: `hold_grasp` (per hand) pinches the fingers on a small thing instead of closing them round a grip, `hold_tap` lifts single fingers. The target is then the fingertips' place
+  (reach 0.74 m), not the palm's. Used by the DJ (`engine/party_dj.h`).
 - What the hand does with it is moved by the caller (`npc_world.cpp` "WHAT THEY CARRY", `carry::carried`):
   a sip from the cup every 9 - 15 s (2.6 s, to the mouth and tilted), the board / tablet / phone up
   to be read part of the time with the head on it (a glance while walking), the box in both hands in

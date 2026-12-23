@@ -183,6 +183,9 @@ Cost with all of it (RX 9070 XT, 2560x1440): the three benchmark views 24.7 / 20
 
 **Bends (2026-11-22).** The plan of the coast road has a least radius (`kMinRadius` 160 m in `highway::build`: a part that turns harder is relaxed until it does not; the tightest bend of the route is 185 m, logged at start-up) and the line handed on is a Catmull-Rom curve through the 20 m points in 4 m pieces - with 20 m pieces the lane lines and the rail had a corner every 20 m. A post's direction is taken from the posts either side of it. There is no banking in bends.
 
+- *2026-12-23, rails across side roads*: a guard rail stops where another road crosses its line (`places/highway_furniture.cpp` `other_road`; the coast course and the
+  mountain pass). The lake road's own line starts on the pass's shoulder, 9 m from its middle, so the pass looks from the rail outwards. The log's `[rail]` lines name the places.
+
 ## Painted markings (2026-12-11)
 
 The owner: "some road markings like lines and numbers are like meshes. shouldnt it be just paint?". Bay lines, stop lines, zebras, arrows, numbers and hatched areas are PAINT now: boxes projected down onto whatever the G-buffer holds there - the ground, a car park's slab, paving, a bridge deck - not triangles of a model. Files: the format and the bake `engine/paint.h/.cpp` (no engine types; tests `[paint]` in `tests/test_paint.cpp`), the engine's side `vk_engine/render/paint.cpp` + state `vk_engine/state/paint.h`, shaders `paint.glsl` (layout - keep `GpuPaintRec` the same) / `paint.vert` / `paint.frag`; frame.cpp "Pass 1c2", GPU mark `paint`.

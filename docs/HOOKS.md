@@ -349,7 +349,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_PAD` | `engine/vk_engine/player/aim_assist.cpp`, `engine/window.cpp` | VIBE_LOG_PAD=1: what the controller's table of the mode made of the pad, twice a second | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_LOG_PAINT` | `engine/vk_engine/render/paint.cpp` |  | Painted markings (2026-12-11) |
 | `VIBE_LOG_PARTICLES` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
-| `VIBE_LOG_PARTY` | `engine/vk_engine/places/party_centre.cpp` |  | Afterglow, the party centre (2026-12-22) |
+| `VIBE_LOG_PARTY` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/party_centre.cpp` | VIBE_LOG_PARTY=1: how far each drawn index fingertip (its last joint: some 2 cm short of the tip) is from what it should be on, twice a second | Afterglow, the party centre (2026-12-22) |
 | `VIBE_LOG_PART_CULL` | `engine/vk_engine/render/mesh_part_cull.cpp` |  | Shoreside measurement on 18 December 2026 |
 | `VIBE_LOG_PART_IMP` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_PART_RECORD` | `engine/vk_engine/places/castle_mesh.cpp` |  | Cluster LOD (Nanite-style) - rocks |

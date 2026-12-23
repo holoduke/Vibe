@@ -915,8 +915,11 @@ const std::vector<PassRun>& pass_runs() {
                     // including the collision boxes provided before streaming.
                     const auto rail=mid+5.47f*n;
                     if (rail.x>-2542.f && rail.x<-2534.f && std::abs(rail.z-3195.f)<11.f) continue;
-                    // ... and the mouth of a road that leaves the pass (the lake road: a package's `from pass`)
-                    if (other_road(rail,-1) || other_road(road[j]+5.47f*n0,-1) || other_road(road[j+1]+5.47f*n1,-1)) {
+                    // ... and the mouth of a road that leaves the pass (the lake road: a package's `from pass`; its line starts
+                    // on the shoulder, some 9 m from this one's middle: looked for from the rail outwards)
+                    bool mouth=false;
+                    for (float out : {5.47f,8.f,10.5f}) mouth=mouth || other_road(mid+out*n,-1) || other_road(road[j]+out*n0,-1) || other_road(road[j+1]+out*n1,-1);
+                    if (mouth) {
                         log::infof("[rail] the pass's rail opened at (%.0f, %.0f)",double(rail.x),double(rail.z));
                         continue;
                     }
