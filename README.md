@@ -2,28 +2,25 @@
 
 Vibe is an open-world game for Windows with its own C++20 and Vulkan engine. Race at Northbank Park, take a speedboat out of Port Shoreside or follow the switchbacks up Mount Bruna.
 
-**[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Install](#play-on-windows) · [Controls](#controls) · [Build from source](#build-from-source) · [Website](https://vibethegame.com/)
+**[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Install](#play-on-windows) · [Controls](#controls) · [Build from source](#build-from-source) · [Screenshots](docs/screenshots/) · [Website](https://vibethegame.com/)
 
-<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=wake32">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/poster.png?v=wake32">
-    <img src="docs/video/teaser.webp?v=wake32" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
-  </picture>
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film33">
+  <img src="docs/video/poster.png?v=wake32" width="1080" alt="Play the trailer for Vibe, Chapter 1 — The Launch">
 </a>
 
-**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=wake32)** · 3:23 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=wake32)
+**[Watch Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=film33)** · 3:23 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=wake32)
 
 [1:12 Island life][island] · [1:21 Tennis][tennis] · [1:33 Speedboat][boat] · [1:49 Mount Bruna][bruna] · [2:14 Bowling][bowling] · [2:18 Northbank Park][race] · [2:25 Crashes][crashes] · [2:40 Flight and launch][flight] · [3:13 After hours][club]
 
-[island]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=72.5
-[tennis]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=81.5
-[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=93
-[bruna]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=109
-[bowling]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=134
-[race]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=138
-[crashes]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=145
-[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=160.5
-[club]: https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=193.5
+[island]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=72.5
+[tennis]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=81.5
+[boat]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=93
+[bruna]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=109
+[bowling]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=134
+[race]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=138
+[crashes]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=145
+[flight]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=160.5
+[club]: https://holoduke.github.io/Vibe/video/?play=1&v=film33&t=193.5
 
 ## Play on Windows
 
@@ -48,7 +45,7 @@ You can extract two optional packs into the same folder. **Startup** speeds up t
 | E | Interact, enter a vehicle or get out |
 | T | Switch between first and third person |
 | M | Open the map |
-| Esc | Open the menu, change key bindings or browse demos |
+| Esc | Open the menu, change key bindings or browse [in-game demos](docs/demo-mode.md) |
 | Left click · Right click · R | Fire, aim or reload |
 | Mouse wheel · 0 | Cycle weapons or holster the current weapon |
 | V · H · F12 | Toggle free flight, return to the start or take a screenshot |
@@ -58,21 +55,6 @@ You can extract two optional packs into the same folder. **Startup** speeds up t
 **Parachuting.** Press E to leave the aircraft. In free fall, press E to open your parachute. Press E to release it, then E to redeploy if you have enough height. Steer with A/D and hold S to flare before landing.
 
 **Multiplayer.** Use the same build on every PC for LAN play. See [LAN sessions and dedicated hosting](docs/systems/networking.md) for setup and the differences between a game host and a headless server.
-
-## Gameplay clips
-
-| [Into the breakers][surf-clip] | [Tennis at West Court][court-clip] |
-| --- | --- |
-| <a href="https://holoduke.github.io/Vibe/video/?demo=breakers&amp;play=1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/video/breakers.jpg"><img src="docs/video/breakers.webp" width="480" alt="Play the coastal surf clip"></picture></a> | <a href="https://holoduke.github.io/Vibe/video/?demo=tennis&amp;play=1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/video/tennis.jpg"><img src="docs/video/tennis.webp" width="480" alt="Play the tennis rally"></picture></a> |
-| **[Northbank to the dirt track][cars-clip]** | **[Liftoff at dusk][launch-clip]** |
-| <a href="https://holoduke.github.io/Vibe/video/?demo=cars&amp;play=1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/video/cars.jpg"><img src="docs/video/cars.webp" width="480" alt="Play the racing clip"></picture></a> | <a href="https://holoduke.github.io/Vibe/video/?demo=launch&amp;play=1"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/video/launch.jpg"><img src="docs/video/launch.webp" width="480" alt="Play the rocket launch"></picture></a> |
-
-[surf-clip]: https://holoduke.github.io/Vibe/video/?demo=breakers&play=1
-[court-clip]: https://holoduke.github.io/Vibe/video/?demo=tennis&play=1
-[cars-clip]: https://holoduke.github.io/Vibe/video/?demo=cars&play=1
-[launch-clip]: https://holoduke.github.io/Vibe/video/?demo=launch&play=1
-
-**[Browse all 32 clips](https://holoduke.github.io/Vibe/video/)** · [Screenshots](docs/screenshots/) · [In-game demos](docs/demo-mode.md)
 
 ## Build from source
 
