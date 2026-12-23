@@ -29,7 +29,7 @@ struct WakeSource {
     glm::vec4 shape;    // half length, half beam, projected aft shaft axis xz
     glm::vec4 props[2]; // hub offset from hull in world xz, signed loaded drive, immersed disc fraction
 };
-static_assert(sizeof(WakeSource)==80 && kCount==3);
+static_assert(sizeof(WakeSource)==80 && kCount==5);
 
 inline bool wake_source(const Boat& b, WakeSource& out) {
     if (!b.id || b.moored) return false;

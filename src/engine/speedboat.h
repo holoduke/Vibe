@@ -1,6 +1,6 @@
 #pragma once
 // THE SPEEDBOATS (2026-12-22; the owner: "add a few speedboats that we can use"): how one floats, planes, turns and
-// comes to rest. Three lie at Port Shoreside's middle pontoon (kBerth); the engine side - boarding, controls, camera,
+// comes to rest. Three lie at Port Shoreside's middle pontoon, two at Gannet Rock's piers (kBerth); the engine side - boarding, controls, camera,
 // spray, sound, the network - is vk_engine/vehicles/speedboat.cpp, the model tools/harbor/make_speedboat.py.
 // The boat's frame: x right, y up, -z ahead, the origin on the waterline at rest. SI units throughout; the game's own
 // stronger gravity (made for jumps) is taken off. Tests: tests/test_speedboat.cpp.
@@ -14,7 +14,7 @@
 namespace vibe::speedboat {
 using glm::vec2; using glm::vec3; using glm::mat4;
 
-constexpr int   kCount   = 3;
+constexpr int   kCount   = 5;
 constexpr float kDrawn   = 1100.f;
 constexpr float kMass    = 1450.0f;
 constexpr float kDraft   = 0.42f;            // the hull's depth in the water at rest
@@ -38,7 +38,7 @@ inline float advance_shaft(float phase, float shaft_rpm, float dt) {
     constexpr float tau=6.28318530718f;
     return std::remainder(phase+shaft_rpm*(tau/60.f)*dt,tau);
 }
-constexpr vec3  kHelm    { 0.36f, 0.80f, 0.30f };    // the driver's hips
+constexpr vec3  kHelm    { 0.36f, 0.72f, 0.30f };    // the driver's hips (the cushion's top 13 cm under them)
 constexpr vec3  kWheel   { 0.36f, 1.12f, -0.17f };   // the steering wheel's hub
 constexpr float kWheelTilt = 0.62f;                  // rad: how far its axis leans up from level
 constexpr float kReach   = 3.0f;             // boarded from this near her side (seen from above), up to a jetty's height over her
@@ -51,10 +51,15 @@ inline float beside(const glm::mat4& body, glm::vec3 p) {
     return std::sqrt(r.x * r.x + r.z * r.z);
 }
 
-// The berths in the harbour's frame (east, south of the package's origin) and the way the bows point (the game's yaw).
-struct Berth { float x, z, yaw; };
-constexpr Berth kBerth[kCount] = { { 59.1f, 30.75f, 0.0f }, { 63.3f, 30.75f, 0.0f }, { 67.5f, 30.75f, 0.0f } };
+// The berths, from the origin of the package they lie in (east, south), and the way the bows point (the game's yaw).
 constexpr vec3  kPlace { 2200.0f, 24.08f, 4470.0f };          // (assets/places/harbor/harbor.places `at`)
+constexpr vec3  kGannet{ 3500.0f, 22.20f,  830.0f };          // (assets/places/gannet/gannet.places `at`)
+struct Berth {
+    vec3 port; float x, z, yaw;
+    constexpr vec3 at() const { return { port.x + x, 0.0f, port.z + z }; }      // (its height is the water's)
+};
+constexpr Berth kBerth[kCount] = { { kPlace, 59.1f, 30.75f, 0.0f }, { kPlace, 63.3f, 30.75f, 0.0f }, { kPlace, 67.5f, 30.75f, 0.0f },
+                                   { kGannet, -70.0f, -12.55f, -1.57079633f }, { kGannet, -73.0f, 12.55f, -1.57079633f } };      // (inside the two piers, bows to the channel)
 
 struct Sea { float y; vec2 current; float bed; };             // the surface there, the water's own motion, the ground under it
 struct Controls { float throttle = 0.0f, steer = 0.0f; };     // -1 (astern) .. 1, -1 (left) .. 1

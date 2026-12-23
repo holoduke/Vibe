@@ -41,7 +41,7 @@ layout(set = 0, binding = 1) uniform SwParams {
     vec4 body_a[kBodies];   // x z, radius, w the bottom's height
     vec4 body_b[kBodies];   // xyz velocity; w: >= 0 a body (its top's height), < 0 a splash of -w m
     vec4 flow[kFlowN * kFlowN];   // xy the course's current (m/s), z 1 = sea (not the solver's), w the level under the datum (m)
-    BoatSource boats[3];
+    BoatSource boats[5];   // engine/speedboat.h kCount
     vec4 wake_tiles[256];    // 32 x 32 workgroups, four weights per vector
 } P;
 

@@ -3,7 +3,7 @@
 #include "engine/speedboat_wake.h"
 #include "game/level.h"
 
-// Exercise the actual water and particle clipping rule with the same three
+// Exercise the actual water and particle clipping rule with the same
 // frames the draw path packs, including the distance bounds in their w's.
 namespace deck_test {
 using glm::vec3;
@@ -12,7 +12,7 @@ using glm::smoothstep;
 using std::abs;
 using std::max;
 using std::pow;
-struct Scene { glm::vec4 boat_hulls[9]{}; } scene;
+struct Scene { glm::vec4 boat_hulls[3*vibe::speedboat::kCount]{}; } scene;
 #include "../shaders/speedboat_hull.glsl"
 }
 
@@ -289,6 +289,24 @@ TEST_CASE("speedboat: its state travels among the aircraft and nothing else does
     CHECK_FALSE(vibe::net::plane_is_sane(s));
     s.plane = uint8_t(vibe::net::kBoatFirst - 1);
     CHECK_FALSE(vibe::net::plane_is_sane(s));
+}
+
+TEST_CASE("speedboat: Gannet Rock's two lie inside its piers, bows to the channel, in reach of the boards", "[boat][gannet]") {
+    using namespace vibe::speedboat;
+    int n = 0;
+    for (const Berth& q : kBerth) {
+        if (q.port.x != kGannet.x) continue;
+        ++n;
+        // (tools/gannet/make_gannet.py pier: 14.23 .. 17.77 m either side of the quay's middle, its piles' inner faces at 14.05, 32 m out from x -51)
+        CHECK(std::abs(q.z) + 0.5f * kBeam < 14.05f);
+        CHECK(14.4f - std::abs(q.z) < kReach);
+        CHECK(q.x + 0.5f * kLength + 0.7f < -61.0f);       // clear of the slipway
+        CHECK(q.x - 0.5f * kLength > -83.0f);
+        Boat b; b.berth = q.at(); b.berth_yaw = q.yaw; b.go_home(19.9f);
+        CHECK(b.ahead().x < -0.99f);
+        CHECK(beside(b.body, { q.at().x, 21.4f + 1.6f, q.port.z + (q.z > 0 ? 14.6f : -14.6f) }) < kReach);
+    }
+    CHECK(n == 2);
 }
 
 TEST_CASE("speedboat: one boards from the jetty over it, not from the next berth", "[boat]") {

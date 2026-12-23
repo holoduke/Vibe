@@ -1531,7 +1531,7 @@ void main() {
         // distance; a far card 0.9)
         bool cd_leaf = is_foliage_px && !g_veg_solid;
         // THE TIDAL ZONE (shore_tidal.glsl, 2026-12-01): rock, piers, walls at the open sea - wrack, green
-        if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vWorldPos, N, albedo);      // (forecourt_finish.glsl)
+        if (is_mesh_draw && ff_any(albedo_idx_raw) && g_people_mat <= 0) ff_surface(albedo_idx_raw, vTexParams.w < -1.2 && vTexParams.w > -1.5 ? vec3(vUv, 0.37) : vWorldPos, N, albedo);      // (forecourt_finish.glsl; a boat's by its own metres: by the world's the grain crawled over it)
         if (is_mesh_draw && albedo_idx_raw == -78) ship_paint(vUv, N, albedo);
         if (is_mesh_draw && tf_any(albedo_idx_raw) && g_people_mat <= 0) tf_surface(vWorldPos, vUv, N, albedo);      // (timber_finish.glsl)
         if (is_mesh_draw && bf_any(albedo_idx_raw) && g_people_mat <= 0) bf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);      // (bridge_finish.glsl)

@@ -63,7 +63,9 @@ void VulkanEngine::harbor_life_tick(float dt) {
     };
     // the files, once somebody comes near - or takes a boat anywhere
     const bool boats = speedboats_ != nullptr;
-    if ((close_by || (boats && speedboats_->at >= 0)) && boats && !speedboats_->clips) {
+    bool at_boats = false;      // (Gannet Rock's two lie 4 km from the port)
+    if (boats && !speedboats_->clips) for (const auto& o : speedboats_->boats) at_boats = at_boats || glm::distance(ear, glm::vec3(o.b.body[3])) < 250.0f;
+    if ((close_by || at_boats) && boats && !speedboats_->clips) {
         static const std::pair<ClipID, const char*> kFiles[] = {
             { ClipID::BoatIdle, "boat_idle" }, { ClipID::BoatRun, "boat_run" }, { ClipID::BoatWash, "boat_wash" }, { ClipID::BoatSlap, "boat_slap" }, { ClipID::BoatStart, "boat_start" },
             { ClipID::QuayCrane, "crane" }, { ClipID::QuayContainer, "container" }, { ClipID::QuayHorn, "horn" }, { ClipID::QuayAmbience, "quay" },

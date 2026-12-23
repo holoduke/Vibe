@@ -85,8 +85,8 @@ static_assert(sizeof(PushConstants) == 256, "push constant layout");
 //     → +7296 (stream_course / stream_crange / stream_cdepth[8], stream_box[16] -> [64], stream_pts[128] -> [512]: several streams; 2026-12-10).
 //     +2320 (the rain sheet origin and 144 four-word rows, weather_surface.glsl).
 //     +1024 (hw_jn[128] -> [192], 48 junction records including Westvale).
-//     +144 (three speedboat frames for the water cutout).
-static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 9) * 16, "scene ubo layout");
+//     +240 (five speedboat frames for the water cutout).
+static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + 1024 + (64 + 173 + 18 + 5 + 145 + 4 + 110 + 129 + 1 + 11 + 15) * 16, "scene ubo layout");
 const uint32_t kSceneUboBytes = uint32_t(sizeof(SceneUBO));
 static_assert(offsetof(SceneUBO, layout_end) + sizeof(glm::vec4) == sizeof(SceneUBO), "layout_end is the scene block's last member: add new members before it");      // (+ where people stand: people_info, people_blob)
 // was:      // (+ the level's ground shapes, 2026-12-01)

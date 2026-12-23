@@ -791,8 +791,6 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
     if (!D.pk) { P.side = PackageStreamState::kSideFailed; return; }
     const Package& pk = *D.pk;
     P.p = D.pk;
-    if (pk.id=="gannet" && pk.version>=4 && !env_->fleet)
-        env_->fleet=std::make_shared<gannet::Fleet>(P.base);
     if (pk.id=="harbor" && pk.version>=2 && !env_->yachts) {
         env_->yachts=std::make_shared<gannet::Fleet>(P.base,gannet::Port::Shoreside);
         if (pk.version>=3) env_->yachts->ship.emplace();
@@ -1164,7 +1162,7 @@ void VulkanEngine::pkg_stream_poll() {
             continue;
         }
         const Package& pk = *P.p;
-        auto* port=pk.id=="gannet"?env_->fleet.get():pk.id=="harbor"?env_->yachts.get():nullptr;
+        auto* port=pk.id=="harbor"?env_->yachts.get():nullptr;
         const float d = !home ? 1e9f : P.force == 0 ? 0.0f : PackageStreamState::box_distance(P, 0, pe);
         // STEP 2 OF A REMOTE'S PACKAGE (engine/place_fetch.h): the rest of its files, fetched on a worker when a file that
         // is not here came within its read distance (step(), below, says so); a failure is tried again after its back-off.
@@ -1297,8 +1295,8 @@ void VulkanEngine::pkg_stream_poll() {
                     T.building.push_back({ {}, mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(gpu.emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
                     if (port) {
                         auto& part=T.building.back();
-                        if (it.set=="trawler" || it.set=="alba") part.vessel=0;
-                        if (it.set=="launch" || it.set=="solveig") part.vessel=1;
+                        if (it.set=="alba") part.vessel=0;
+                        if (it.set=="solveig") part.vessel=1;
                         if (port->ship) {
                             if (it.set=="marea" || it.set.starts_with("marea_gear"))
                                 part.vessel=harbor::Ship::hull;
@@ -2033,7 +2031,7 @@ void VulkanEngine::pkg_stream_destroy() {
         if (pkgs_->drops[id].body) pkgs_->drops[id].stop(physics_.get(),gallery_targets::session().panels[id]);
     gallery_targets::session().active=false;
     boats_destroy();
-    if (env_) for (auto* port : {&env_->fleet,&env_->yachts}) {
+    if (env_) for (auto* port : {&env_->yachts}) {
         if (physics_ && *port) (*port)->release(*physics_);
         port->reset();
     }

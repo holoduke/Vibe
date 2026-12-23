@@ -531,7 +531,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
         while (physics_accumulator_ >= kFixedDt &&
                last_physics_ticks_ < kMaxTicksPerFrame) {
             prev_player_position_ = player_.position;
-            if (physics_) for (auto* port : {env_->fleet.get(),env_->yachts.get()}) {
+            if (physics_) for (auto* port : {env_->yachts.get()}) {
                 if (!port) continue;
                 const auto wind=env_->water_wind;
                 auto& fleet=*port;

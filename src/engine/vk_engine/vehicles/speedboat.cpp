@@ -1,5 +1,5 @@
-// THE SPEEDBOATS (2026-12-22; the owner: "add a few speedboats that we can use"): three runabouts at Port Shoreside's
-// middle pontoon. E boards the nearest and gets out again; W / S the throttle, A / D the wheel, the middle mouse button or
+// THE SPEEDBOATS (2026-12-22; the owner: "add a few speedboats that we can use"): five runabouts, three at Port Shoreside's
+// middle pontoon, two at Gannet Rock's piers. E boards the nearest and gets out again; W / S the throttle, A / D the wheel, the middle mouse button or
 // the camera key the view (behind, at the wheel). What is where:
 //   boat_use        E: aboard, or ashore on whatever stands beside it (a pontoon, a beach), or into the water
 //   boat_tick       the controls and the view, before the simulation; the model's loading
@@ -32,22 +32,35 @@
 namespace vibe {
 namespace {
 using namespace speedboat;
-struct Paint { glm::vec3 hull, accent, cowl; };
-const Paint kPaint[kCount] = { { { 0.030f, 0.085f, 0.20f }, { 0.72f, 0.13f, 0.045f }, { 0.045f, 0.050f, 0.058f } },
-                               { { 0.52f, 0.045f, 0.030f }, { 0.90f, 0.88f, 0.82f }, { 0.80f, 0.80f, 0.78f } },
-                               { { 0.030f, 0.23f, 0.21f }, { 0.95f, 0.52f, 0.06f }, { 0.050f, 0.055f, 0.060f } } };
+struct Paint { glm::vec3 hull, accent, cowl, seat, seat2; };      // (seat: the cushions, seat2: their wings, the bolsters, the dash's knee pads)
+const Paint kPaint[kCount] = {
+    { { 0.030f, 0.085f, 0.20f }, { 0.72f, 0.13f, 0.045f }, { 0.045f, 0.050f, 0.058f }, { 0.74f, 0.71f, 0.65f }, { 0.36f, 0.085f, 0.045f } },
+    { { 0.52f, 0.045f, 0.030f }, { 0.90f, 0.88f, 0.82f },  { 0.80f, 0.80f, 0.78f },    { 0.76f, 0.74f, 0.70f }, { 0.090f, 0.092f, 0.10f } },
+    { { 0.030f, 0.23f, 0.21f },  { 0.95f, 0.52f, 0.06f },  { 0.050f, 0.055f, 0.060f }, { 0.78f, 0.74f, 0.66f }, { 0.27f, 0.155f, 0.085f } },
+    { { 0.040f, 0.044f, 0.050f }, { 0.93f, 0.58f, 0.04f }, { 0.035f, 0.038f, 0.043f }, { 0.60f, 0.60f, 0.59f }, { 0.050f, 0.053f, 0.058f } },
+    { { 0.66f, 0.61f, 0.50f },   { 0.020f, 0.065f, 0.16f }, { 0.025f, 0.060f, 0.13f }, { 0.78f, 0.75f, 0.69f }, { 0.055f, 0.095f, 0.17f } } };
 struct Mat { const char* name; int tex; glm::vec3 tint; glm::vec3 glow; float tile; };
-const Mat kMats[] = {      // (-1 painted, -2 bare metal, -3 glass, -74 moulded plastic, -75 cloth; 17 the deck's timber)
-    { "gel", -1, { 0.88f, 0.89f, 0.87f }, {}, 1 },          { "bottom", -1, { 0.035f, 0.045f, 0.060f }, {}, 1 },
-    { "trim", -74, { 0.040f, 0.042f, 0.046f }, {}, 1 },     { "steel", -2, { 0.66f, 0.69f, 0.72f }, {}, 1 },
-    { "teak", 17, { 1.10f, 0.82f, 0.56f }, {}, 1.1f },      { "vinyl", -75, { 0.80f, 0.77f, 0.70f }, {}, 1 },
-    { "accentvinyl", -75, { 0.42f, 0.10f, 0.055f }, {}, 1 }, { "glass", -3, { 0.050f, 0.085f, 0.095f }, {}, 1 },
+const Mat kMats[] = {      // (-6 gelcoat under its shine, -1 flat paint, -2 brushed and -4 polished steel, -3 glass, -74 moulded plastic, -75 cloth, -79 upholstery; 17 the deck's timber)
+    { "gel", -6, { 0.86f, 0.87f, 0.85f }, {}, 1 },          { "bottom", -1, { 0.035f, 0.045f, 0.060f }, {}, 1 },
+    { "paint", -6, { 0.5f, 0.5f, 0.5f }, {}, 1 },           { "accent", -6, { 0.5f, 0.5f, 0.5f }, {}, 1 },
+    { "cowl", -6, { 0.5f, 0.5f, 0.5f }, {}, 1 },            { "gloss", -6, { 0.018f, 0.019f, 0.021f }, {}, 1 },
+    { "trim", -74, { 0.040f, 0.042f, 0.046f }, {}, 1 },     { "steel", -4, { 0.70f, 0.72f, 0.74f }, {}, 1 },
+    { "satin", -2, { 0.52f, 0.54f, 0.56f }, {}, 1 },        { "teak", 17, { 1.10f, 0.82f, 0.56f }, {}, 1.1f },
+    { "caulk", -74, { 0.030f, 0.029f, 0.028f }, {}, 1 },    { "liner", -74, { 0.50f, 0.51f, 0.51f }, {}, 1 },
+    { "vinyl", -79, { 0.78f, 0.75f, 0.69f }, {}, 1 },       { "accentvinyl", -79, { 0.36f, 0.09f, 0.05f }, {}, 1 },
+    { "dashpad", -79, { 0.034f, 0.035f, 0.038f }, {}, 1 },  { "stitch", -75, { 0.80f, 0.76f, 0.66f }, {}, 1 },
+    { "stitchdark", -75, { 0.16f, 0.15f, 0.14f }, {}, 1 },  { "glass", -3, { 0.050f, 0.085f, 0.095f }, {}, 1 },
+    { "tinted", -6, { 0.010f, 0.014f, 0.018f }, {}, 1 },    { "towel", -75, { 0.20f, 0.42f, 0.52f }, {}, 1 },
     { "rubber", -74, { 0.030f, 0.031f, 0.034f }, {}, 1 },   { "leg", -1, { 0.27f, 0.285f, 0.30f }, {}, 1 },
     { "grip", -74, { 0.40f, 0.42f, 0.43f }, {}, 1 },        { "fender", -74, { 0.82f, 0.82f, 0.79f }, {}, 1 },
     { "rope", -75, { 0.72f, 0.66f, 0.50f }, {}, 1 },        { "grille", -2, { 0.13f, 0.14f, 0.15f }, {}, 1 },
-    { "red", -1, { 0.62f, 0.05f, 0.03f }, {}, 1 },          { "mark", -1, { 0.92f, 0.92f, 0.88f }, {}, 1 },
-    { "needle", -1, { 0.95f, 0.22f, 0.04f }, { 0.5f, 0.09f, 0.02f }, 1 }, { "dial", -1, { 0.020f, 0.022f, 0.026f }, {}, 1 },
-    { "screen", -1, { 0.05f, 0.24f, 0.34f }, { 0.06f, 0.32f, 0.48f }, 1 }, { "lamp", -1, { 0.92f, 0.92f, 0.88f }, {}, 1 },
+    { "red", -1, { 0.62f, 0.05f, 0.03f }, {}, 1 },          { "mark", -1, { 0.92f, 0.92f, 0.88f }, { 0.30f, 0.32f, 0.34f }, 1 },
+    { "needle", -1, { 0.95f, 0.22f, 0.04f }, { 0.8f, 0.14f, 0.03f }, 1 }, { "dial", -1, { 0.012f, 0.013f, 0.016f }, {}, 1 },
+    { "screen", -1, { 0.03f, 0.13f, 0.24f }, { 0.030f, 0.13f, 0.24f }, 1 }, { "scrshoal", -1, { 0.10f, 0.34f, 0.46f }, { 0.09f, 0.30f, 0.42f }, 1 },
+    { "scrland", -1, { 0.46f, 0.38f, 0.17f }, { 0.42f, 0.34f, 0.14f }, 1 }, { "scrline", -1, { 0.9f, 0.1f, 0.6f }, { 0.85f, 0.10f, 0.55f }, 1 },
+    { "scrtext", -1, { 0.85f, 0.95f, 1.0f }, { 0.75f, 0.90f, 1.0f }, 1 }, { "scrbar", -1, { 0.015f, 0.022f, 0.032f }, { 0.012f, 0.018f, 0.026f }, 1 },
+    { "led", -1, { 0.55f, 0.80f, 1.0f }, { 0.50f, 0.85f, 1.25f }, 1 }, { "ledred", -1, { 0.9f, 0.08f, 0.03f }, { 1.2f, 0.09f, 0.03f }, 1 },
+    { "lamp", -1, { 0.92f, 0.92f, 0.88f }, {}, 1 },
     { "navred", -1, { 0.9f, 0.05f, 0.03f }, { 2.2f, 0.10f, 0.05f }, 1 }, { "navgreen", -1, { 0.05f, 0.9f, 0.3f }, { 0.12f, 2.0f, 0.6f }, 1 },
     { "navwhite", -1, { 1.0f, 0.97f, 0.88f }, { 1.6f, 1.5f, 1.3f }, 1 },
 };
@@ -71,7 +84,7 @@ bool VulkanEngine::boat_driving() const { return speedboats_ && speedboats_->at 
 bool VulkanEngine::boat_cockpit() const { return boat_driving() && (speedboats_->cam == 1 || speedboats_->cam == 5); }
 float VulkanEngine::boat_fov_extra() const { return boat_driving() ? speedboats_->fov : 0.0f; }
 
-// The model, once somebody comes near the harbour: read on another thread, then one record a part and boat.
+// The model, once somebody comes near a boat: read on another thread, then one record a part and boat.
 void VulkanEngine::boat_load() {
     SpeedboatState& S = *speedboats_;
     if (S.made) return;
@@ -92,7 +105,8 @@ void VulkanEngine::boat_load() {
         m.fallback = m.tint;
         const bool prop = set=="propL" || set=="propR";
         const bool motor = set=="motorL" || set=="motorR";
-        if (set == "d40_fine" || prop) m.show_m = 40.0f;
+        if (prop) m.show_m = 40.0f;
+        else if (set.size() > 2 && set[0] == 'd' && std::isdigit(uint8_t(set[1]))) m.show_m = float(std::atoi(set.c_str() + 1));      // (d<metres>_<name>: drawn within that)
         m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
         std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
@@ -105,7 +119,8 @@ void VulkanEngine::boat_load() {
             p.rig = motor ? SpeedboatState::Part::Motor : prop ? SpeedboatState::Part::Prop
                   : set == "wheel" ? SpeedboatState::Part::Wheel : set == "lever" ? SpeedboatState::Part::Lever
                   : set == "fender" ? SpeedboatState::Part::Fender : SpeedboatState::Part::Hull;
-            const glm::vec3* c = mat == "paint" ? &kPaint[i].hull : mat == "accent" ? &kPaint[i].accent : mat == "cowl" ? &kPaint[i].cowl : nullptr;
+            const glm::vec3* c = mat == "paint" ? &kPaint[i].hull : mat == "accent" ? &kPaint[i].accent : mat == "cowl" ? &kPaint[i].cowl
+                               : mat == "vinyl" ? &kPaint[i].seat : mat == "accentvinyl" ? &kPaint[i].seat2 : nullptr;
             if (c) p.g.tint = p.g.fallback = *c;
             S.boats[i].parts.push_back(std::move(p));
         }
@@ -144,7 +159,7 @@ bool VulkanEngine::boat_use() {
         o.manned = false; o.b.in = {}; o.running = false; o.send_t = 0.0f;
         // left where it is: held there on its line - at its own berth when that is near
         const auto& home = kBerth[S.at];
-        const glm::vec3 berth = kPlace + glm::vec3(home.x, 0.0f, home.z);
+        const glm::vec3 berth = home.at();
         const bool near_home = glm::distance(glm::vec2(berth.x, berth.z), glm::vec2(c.x, c.z)) < 5.0f;
         o.b.berth = near_home ? berth : c;
         o.b.berth_yaw = near_home ? home.yaw : std::atan2(fwd.x, -fwd.z);
@@ -177,8 +192,8 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         speedboats_ = new SpeedboatState();
         for (int i = 0; i < kCount; ++i) {
             auto& b = speedboats_->boats[i].b;
-            b.berth = kPlace + glm::vec3(kBerth[i].x, 0.0f, kBerth[i].z); b.berth_yaw = kBerth[i].yaw;
-            // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom), 5 (helm looking aft), 6 (cockpit overhead), 7 (low beside the bow), 8 (high over the bow, looking aft)
+            b.berth = kBerth[i].at(); b.berth_yaw = kBerth[i].yaw;
+            // VIBE_TEST_BOAT cameras 2 (wake), 3 (shafts), 4 (transom), 5 (helm looking aft), 6 (cockpit overhead), 7 (low beside the bow), 8 (high over the bow, looking aft), 9 (the driver, from over the port side)
             // start in the clear channel. Standard cameras start at the pontoon.
             if (test().frame>=0 && test().cam>=2 && test().boat==i) {
                 b.berth=glm::vec3(2350.f,0.f,4460.f);
@@ -189,7 +204,8 @@ void VulkanEngine::boat_tick(InputFrame& in, float dt) {
         }
     }
     SpeedboatState& S = *speedboats_;
-    if (globe::current().home && glm::distance(player_.position, kPlace) < kDrawn) boat_load();
+    if (globe::current().home && !S.made)
+        for (const auto& o : S.boats) if (glm::distance(player_.position, glm::vec3(o.b.body[3])) < kDrawn) { boat_load(); break; }
     // VIBE_TEST_BOAT: beside the boat at that frame, aboard on the first one it can be
     const Test& T = test();
     if (T.frame >= 0 && int(frame_number_) >= T.frame && S.at < 0 && int(frame_number_) < T.frame + 600) {
@@ -233,7 +249,7 @@ void VulkanEngine::boat_physics(float dt) {
             o.b.release(*physics_);
             if (mine) S.at = -1;
             // left somewhere out of sight, and nobody has it: back at its berth
-            const glm::vec3 berth = kPlace + glm::vec3(kBerth[i].x, 0.0f, kBerth[i].z);
+            const glm::vec3 berth = kBerth[i].at();
             if (!remote && away > 700.0f && glm::distance(player_.position, berth) > 700.0f && glm::distance(p, berth) > 6.0f) {
                 o.b.berth = berth; o.b.berth_yaw = kBerth[i].yaw; o.b.go_home(rt_.water_level); o.owner = 0; o.manned = false;
             }
@@ -392,17 +408,17 @@ void VulkanEngine::boat_after(float dt) {
     const glm::vec3 fwd = -glm::vec3(o.drawn[2]), c(o.drawn[3]);
     const float yaw = std::atan2(fwd.x, -fwd.z), v = glm::length(o.b.v);
     glm::vec3 eye; float y = 0.0f, p = 0.0f;
-    if (S.cam>=3 && S.cam<=8) {
+    if (S.cam>=3 && S.cam<=9) {
         const auto local=[&](glm::vec3 at){return glm::vec3(o.drawn*glm::vec4(at,1.f));};
         // For the view aft from the helm lean inboard to clear the seat back.
-        constexpr glm::vec3 eyes[]={{.18f,-.58f,5.08f},{1.35f,1.95f,7.35f},{0,1.54f,.52f},{1.6f,4.7f,2.4f},{7.5f,1.5f,-6.5f},{3.f,11.f,-9.f}};
-        constexpr glm::vec3 targets[]={{0,-.50f,4.02f},{0,.32f,4.02f},{0,0,1.88f},{0,0,.45f},{0,.25f,1.f},{0,0,13.f}};
+        constexpr glm::vec3 eyes[]={{.18f,-.58f,5.08f},{1.35f,1.95f,7.35f},{0,1.54f,.52f},{1.6f,4.7f,2.4f},{7.5f,1.5f,-6.5f},{3.f,11.f,-9.f},{-1.15f,1.75f,-.75f}};
+        constexpr glm::vec3 targets[]={{0,-.50f,4.02f},{0,.32f,4.02f},{0,0,1.88f},{0,0,.45f},{0,.25f,1.f},{0,0,13.f},{.36f,.72f,.20f}};
         eye=local(eyes[S.cam-3]);
         const auto aim=glm::normalize(local(targets[S.cam-3])-eye);
         y=std::atan2(aim.x,-aim.z); p=std::asin(aim.y);
     } else if (S.cam == 1) {
-        eye = glm::vec3(o.drawn * glm::vec4(kHelm + glm::vec3(0.0f, 0.70f, -0.06f), 1.0f));
-        y = yaw + S.look_yaw; p = std::asin(glm::clamp(fwd.y, -1.0f, 1.0f)) * 0.55f - 0.06f + S.look_pitch;
+        eye = glm::vec3(o.drawn * glm::vec4(kHelm + glm::vec3(0.0f, 0.74f, -0.06f), 1.0f));
+        y = yaw + S.look_yaw; p = std::asin(glm::clamp(fwd.y, -1.0f, 1.0f)) * 0.55f - 0.14f + S.look_pitch;
     } else {
         if (!S.view_set) S.chase_yaw = yaw;
         S.chase_yaw += std::remainder(yaw - S.chase_yaw, 6.2831853f) * (1.0f - std::exp(-dt * 3.2f));

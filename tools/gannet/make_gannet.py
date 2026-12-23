@@ -260,118 +260,6 @@ def chandlery():
             ball('lamp',(x,-4.43,2.95),.12)
             LIGHT((x,-4.53,2.87))
 
-def hitch(x,y,z,r,thick):
-    # Continuous cross-sections around the pile, without gaps between bars.
-    def pt(i,j):
-        a,b=TAU*i/32,TAU*j/8
-        n=Vector((cos(a)*cos(b),sin(a)*cos(b),sin(b)))
-        return Vector((x+r*cos(a),y+r*sin(a),z))+thick*n,n
-    for i in range(32):
-        for j in range(8):
-            p,n=zip(pt(i,j),pt(i+1,j),pt(i+1,j+1),pt(i,j+1))
-            quad('rope',*p,n=n)
-
-def boat(paint,workboat):
-    # Bow faces +x. Keel, chine, waterline, bulwark and rubbing strip all
-    # follow the same stations. The smaller launch has an open stern.
-    ends=[(-6.6,1.64,1.43),(-5.3,2.01,1.36),(-2.3,2.24,1.31),(1.6,2.21,1.39),
-          (3.4,1.88,1.51),(5.4,1.15,1.87),(6.4,.51,2.18),(6.98,.034,2.37)]
-    scale=1 if workboat else .76
-    rows=[]
-    for x,w,h in ends:
-        x*=scale
-        w*=scale
-        h*=scale
-        rows.append([(x*.89,-.035,-1.3),(x*.96,-w*.82,-.77),(x*.99,-w*.91,.26),
-                     (x,-w,h-.2),(x,-w,h),(x,w,h),(x,w,h-.2),
-                     (x*.99,w*.91,.26),(x*.96,w*.82,-.77),(x*.89,.035,-1.3)])
-    for a,b in zip(rows,rows[1:]):
-        for j,m in enumerate(('iron','red',paint,'ivory','wood','ivory',paint,'red','iron')):
-            quad(m,a[j],b[j],b[j+1],a[j+1])
-        if not far:
-            for j in (4,5): tube('iron',a[j],b[j],.084,seg=8)
-    for r in (rows[0],rows[-1][::-1]):
-        for j in range(4): quad(paint,r[j],r[j+1],r[-2-j],r[-1-j])
-    d=scale*1.35
-    # Moving hull, bow and cabin contacts belong to the bodies in gannet_boats.h.
-    with at(1 if workboat else .5,0,d):
-        a,b=(1.87,1.62) if workboat else (1.42,1.27)
-        box('ivory',(-a,-b,-.24),(a,b,1.17))
-        box('glass',(-a+.09,-b+.08,1.17),(a-.09,b-.08,2.27))
-        cbox(paint,(-a-.23,-b-.23,2.27),(a+.23,b+.23,2.49),.079)
-        for t in (-1,1):
-            for i in range(-2,3):
-                x=(a-.09)*i/2
-                box('ivory',(x-.048,(b-.08)*t-.067,1.15),(x+.048,(b-.08)*t+.067,2.28))
-            for y in (-b/3,b/3):
-                box('ivory',((a-.09)*t-.07,y-.055,1.15),((a-.09)*t+.07,y+.055,2.28))
-        tube('ivory',(0,0,2.48),(0,0,5.92),.094,.045,10)
-        tube('ivory',(0,-1.34,4.84),(0,1.34,4.84),.062,seg=8)
-        if far: return
-        for s in (-1,1):
-            ball('port' if s==1 else 'starboard',(0,1.28*s,4.9),.105)
-            rope('iron',[(0,1.34*s,4.84),(0,(b-.13)*s,2.44)],.018)
-            tube('steel',(-a,1.03*s,2.39),(-a-.22,1.03*s,4.18),.021,seg=6)
-            tube('navy',(-a-.025,s*.67,.51),(a+.025,s*.67,.51),.052)
-        tube('iron',(-a+.06,-.6,2.43),(-a+.06,-.6,3.54),.157)
-        tube('iron',(-a+.06,-.6,3.51),(-a-.34,-.6,3.73),.15)
-        tube('lamp',(0,0,5.89),(0,0,6.12),.098)
-        for i in range(3):
-            y=(i-1)*.84
-            tube('ivory',(.84,y,2.6),(1.17,y,2.6),.146)
-            tube('lamp',(1.16,y,2.6),(1.19,y,2.6),.121)
-        cbox('teal',(-a-.089,-.48,.01),(-a,.48,1.96))
-        cbox('glass',(-a-.11,-.37,1.24),(-a-.08,.37,1.83))
-    for j in (4,5):
-        rail=[(x,y,z+.59) for x,y,z in (r[j] for r in rows)]
-        rope('steel',rail,.037)
-        for k,r in enumerate(rows):
-            tube('steel',r[j],rail[k],.032,seg=6)
-        for k in (1,2,3):
-            x,y,z=rows[k][j]
-            y+=math.copysign(.13,y)
-            rope('rope',[rail[k],(x,y,z-.41)],.027)
-            ball('rubber' if k==1 else 'amber',(x,y,z-.69),.23,sz=1.48)
-    if workboat:
-        for s in (-1,1):
-            tube('amber',(-4.3,1.46*s,d),(-5.8,1.46*s,5.76),.113)
-            rope('iron',[(-5.8,1.46*s,5.76),(-1,1.46*s,d)],.034)
-        tube('amber',(-5.8,-1.59,5.76),(-5.8,1.59,5.76),.121)
-        tube('zinc',(-4.5,-1,2.14),(-4.5,1,2.14),.53,seg=18)
-        for i in range(19):
-            y=-.93+i*.1
-            tube('rope',(-4.5,y,2.14),(-4.5,y+.088,2.14),.61,seg=16)
-    else:
-        cbox('navy',(-4.32,-1.15,d),(-2.12,1.15,d+.56),.12)
-    # Eyes at stations 1 and 5 move with the hull. The hitches stay on the pier.
-    for i in (1,5):
-        x,y,z=rows[i][4]
-        with at(x,y,z):
-            tube('steel',(0,0,-.055),(0,0,.055),.098)
-            tube('iron',(-.18,0,.064),(.18,0,.064),.041)
-            hitch(0,0,.015,.089,.030)
-
-def moorings():
-    with zone('jetty'):
-        for x,y in ((-66,14.24),(-78,14.24),(-82,-14.24),(-70,-14.24)):
-            for h in (-.475,-.404,-.333):
-                hitch(x,y,h,.199,.037)
-    # One quarter-metre length of three-strand rope. The renderer instances
-    # it between adjacent simulated knots. A full twist keeps the ends aligned.
-    with zone('hawser'):
-        for j in range(3):
-            def strand(i,k):
-                u=i/16
-                a=TAU*(u+j/3)
-                b=TAU*k/8
-                normal=Vector((cos(b),sin(b),.45*sin(a-b))).normalized()
-                return Vector((.018*cos(a)+.020*cos(b),.018*sin(a)+.020*sin(b),.258*u-.004)),normal
-            for i in range(16):
-                for k in range(8):
-                    p,n=zip(strand(i,k),strand(i,k+1),strand(i+1,k+1),strand(i+1,k))
-                    quad('rope@165',*p,n=n)
-        tube('rope@165',(0,0,-.006),(0,0,.256),.028,seg=10)
-
 def slipway():
     for k in range(24):
         x=-51.23-k*.39
@@ -456,11 +344,6 @@ for far,name in ((True,'headland'),(False,'island')):
         if not far:
             slipway()
             stairs()
-    with zone('trawler'):
-        with at(-71,10.8,sea,180): boat('teal',True)
-    with zone('launch'):
-        with at(-76,-11.2,sea): boat('navy',False)
-    if not far: moorings()
     bake_shelter()
     print(name,write_mesh(str(out/(name+'.mesh'))),'triangles')
 # Near trim extends the main collision and light list.
