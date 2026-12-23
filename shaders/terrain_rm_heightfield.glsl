@@ -96,6 +96,7 @@ float gnd_near_share(float t) {
     float nr = 6.0 * px_m / (kGndSsdmMax * (clamp(t * 0.01, 0.0, 1.0) * 4.0 + 1.0));
     return 1.0 - clamp(nr, 0.0, 1.0) * smoothstep(0.10, 0.30, nr);
 }
+float g_snow_lie = 0.0;                  // how much of this pixel lies under snow (0..1): the grass there is buried and casts no shade
 float g_gnd_ssdm_h = 0.0;                // metres, 0 = nothing to displace at this pixel
 // Two materials laid over each other by their heights (the reference game's blend: the one that
 // stands higher where both are present wins, over a band of 0.15): the share of the second.

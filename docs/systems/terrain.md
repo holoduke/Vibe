@@ -10,6 +10,8 @@ The station and castle car park use their own slab heights and a higher density 
 
 [Plant tests](../../tests/test_plant_lists.cpp) exercise the shared selection rules and validate mesh bounds, detail levels and materials. Use the existing `VIBE_TEST_DEBRIS=1` for a placement view.
 
+- *2026-12-23, grass under snow*: `g_snow_lie` (terrain_rm_heightfield.glsl) is how much of a pixel lies under snow; the grass blades' shade (sun, lamps, torch) fades with it. It drew
+  worms on snowed-over banks.
 - *2026-12-23, snow and lava on Mount Bruna*: snow cover rises with height towards the summit and stays off warm ground near lava (`bruna_snow.glsl`). By day the lava's glow falls off
   with distance (`volcanic_ground.glsl`, `volcanic_rock.glsl`, `fx.cpp`); close up and at night it is as it was.
 

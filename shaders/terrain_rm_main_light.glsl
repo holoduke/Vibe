@@ -71,7 +71,11 @@
     // Exact blade shadows (same blade field as grass_raymarch.frag and
     // the mesh terrain in cube.frag): sphere-traced near the camera,
     // averaged mask darkening further out where blades are sub-pixel.
-    if (scene.grass_rm_params2.y > 0.5 && dif > 0.0 && !RMDBG(8) &&
+    // (under snow the blades lie buried: their shade drew worms over a white bank, ending in the grass's own cells)
+    // (a pixel that read the baked ground has no cover of its own: the season's, off the steep walls)
+    if (rm_baked) g_snow_lie = g_snow * smoothstep(0.45, 0.70, n_macro.y);
+    float gr_bare = 1.0 - smoothstep(0.45, 0.90, g_snow_lie);
+    if (scene.grass_rm_params2.y > 0.5 && dif > 0.0 && gr_bare > 0.01 && !RMDBG(8) &&
         !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.05)) {
         float gp = grassEligibility(pos.xz, pos.y);
         // Bare ground beside a grass patch is shaded by the blades that stand
@@ -94,7 +98,7 @@
                 float exact = grass_blade_shadow(pos, sunDir);
                 gvis = mix(far_vis, mix(1.0, exact, gstr * 0.6 + 0.4), near_w);
             }
-            self_shadow = sl_shadow_union(self_shadow, 1.0 - gvis);
+            self_shadow = sl_shadow_union(self_shadow, (1.0 - gvis) * gr_bare);
         }
     }
 #endif /* ! VIBE_WATER */
@@ -1033,6 +1037,7 @@
         float sn = g_snow;
         if (sn > 0.01 && !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y)) {
             float cover = snow_cov;        // (set before the lighting, with the snow's own normal)
+            g_snow_lie = cover;
             if (cover > 0.01) {
 #ifdef VIBE_WATER
                 mate = mix(mate, vec3(0.80, 0.83, 0.87), cover);

@@ -774,6 +774,15 @@ void party_lights_add_all(glm::vec3 eye, float night) {
         }();
         for (const Still& s : kStill) { L = LightIn{}; L.pos = P.at + s.at; L.reach = s.reach; L.falloff = 1.5f; L.size = 0.12f; L.col = s.col * (s.k * P.club * (s.at.x < 18.2f ? P.now.still : 1.0f)); L.flags = kVlShadow | kVlMatte; light_list_add(L); }
     }
+    // Shut (2026-12-23): the cleaners' light - plain warm lamps under the ceiling. It was all but black by day, and what little light there was came out in rags.
+    if (P.club < 0.98f && P.eye == Zone::Club) {
+        const float w = 1.0f - P.club;
+        const auto work = [&](glm::vec3 at, float reach, float k) {
+            L = LightIn{}; L.pos = P.at + at; L.reach = reach; L.falloff = 1.5f; L.size = 0.25f; L.col = glm::vec3(1.0f, 0.86f, 0.68f) * (k * w); L.flags = kVlShadow | kVlMatte; light_list_add(L);
+        };
+        for (int i = 0; i < 3; ++i) for (int j = 0; j < 4; ++j) work({ -4.4f + 8.4f * float(i), kLowY + 3.3f, -23.0f - 7.2f * float(j) }, 11.0f, 9.0f);
+        for (const glm::vec3 q : { glm::vec3(24.0f, kLowY + 2.9f, -32.5f), glm::vec3(23.0f, kLowY + 2.8f, -42.0f), glm::vec3(24.2f, 0.0f, -24.0f), glm::vec3(20.2f, kLowY + 2.5f, -23.0f), glm::vec3(28.0f, kLowY + 2.5f, -23.0f) }) work(q, 8.0f, 6.0f);
+    }
     // The street door by night: one warm lamp high over the carpet (it throws the queue's shadows) and the portal's violet on the paving.
     if (P.club > 0.02f && night > 0.1f && glm::distance(eye, P.at + glm::vec3(24.0f, 2.0f, -9.0f)) < 90.0f) {
         L = LightIn{}; L.pos = P.at + glm::vec3(24.0f, 5.0f, -8.6f); L.dir = glm::normalize(glm::vec3(0.0f, -1.0f, 0.12f)); L.reach = 12.0f; L.falloff = -4.0f; L.size = 0.18f;
