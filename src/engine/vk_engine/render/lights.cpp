@@ -447,9 +447,9 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
         });
     }
     const float alarm=launch_alarm::pulse(rocket_.stage,rocket_.countdown,rocket_.sim.t,rocket_.clearance_hold,anim_time_);
+    party_lights_add_all(eye, night);      // (the party centre: places/party_centre.cpp; by day too - a cellar knows no day)
     if (night <= 0.01f && alarm==0.f) return;
     { void beach_lights_add(glm::vec3 eye, float night); if (night>.01f && globe::current().home) beach_lights_add(eye, night); }      // (the beach bar's own lamps: places/beach.cpp)
-    party_lights_add_all(eye, night);      // (the party centre: places/party_centre.cpp)
     static const bool no_cars = env_on("VIBE_LIGHTS_NO_CARS"), no_pad = env_on("VIBE_LIGHTS_NO_PAD");
     // (with the tree a car's lamps light the road as far as the car is drawn, the launch site's from
     //  across the bay; with the grid, only what the grid holds)
