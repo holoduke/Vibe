@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1375 hooks.
+1376 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -592,7 +592,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_HILL_PULLOUT` | `engine/highway.cpp` | VIBE_NO_HILL_PULLOUT=1: the hill track without its pull-out; its cars then stand nowhere special | The hill track: a dirt track carved into the slope (2026-12-04) |
 | `VIBE_NO_HILL_TRACK` | `engine/highway.cpp`, `engine/vk_engine/jeep.cpp` | VIBE_NO_HILL_TRACK=1: no hill track - its ground, bridge, pull-out and cars - as before 2026-12-04 | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_NO_HIT_ALBEDO` | `engine/vk_engine/render/light_port.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
-| `VIBE_NO_HIZ` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/terrain/terrain_patches.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_NO_HIZ` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/terrain/terrain_patches.cpp` |  | What culling does and what is left in it (2026-12-23) |
 | `VIBE_NO_HOLES` | `engine/vk_engine/people/security_world.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_HOME_DRESS` | `engine/vk_engine/npc_world.cpp` | VIBE_NO_HOME_DRESS=1: beach guests keep their beachwear everywhere (as before 2026-12-11) | The dress rules: who is seen where in what; the cast's self-check (2026-12-10, agent "castfix") |
 | `VIBE_NO_HOME_ROCK_TOPS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | grows on a boulder or on a clint), one texel wider than they are. VIBE_NO_HOME_ROCK_TOPS=1: as before. | World sound and live engines (2026-11-30) |
@@ -972,7 +972,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_SHOT_AT` | `engine/vk_engine/car_smoke.cpp` | VIBE_SHOT_AT="<s>,<s>,...": pictures P_t0.png .. by seconds at the wheel; the last is the --screenshot one and ends the run | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_SHOT_AT_MS` | `engine/vk_engine/net/net_audit.cpp` |  | Round 2 (2026-12-03, protocols 27 to 29): seen with two instances, more in the server module, the level in a file |
 | `VIBE_SHOT_CAM` | `engine/vk_engine/game_loop_test.cpp` | VIBE_SHOT_CAM=orbit/dolly/path,...: the held camera makes a move (splash captures) | The loading screen (2026-12-03) |
-| `VIBE_SHOT_CLOCK` | `engine/vk_engine.cpp` | VIBE_SHOT_CLOCK=1: the clock of water, wind, clouds, lamps (glfwGetTime) steps a 60th of a second a frame like the simulation - video captures at the game's ... | Vehicle and ground fires |
+| `VIBE_SHOT_CLOCK` | `engine/vk_engine.cpp`, `engine/vk_engine/places/party_centre.cpp` | VIBE_SHOT_CLOCK=1: the clock of water, wind, clouds, lamps (glfwGetTime) steps a 60th of a second a frame like the simulation - video captures at the game's ... | The third lizard, its textures, the ground round the stone (2026-12-11, agent "lizard") |
 | `VIBE_SHOT_FRAMES` | `engine/vk_engine/npc_world.cpp` |  | Animation round 5 (2026-12-09, agent "anim5"): shot bodies thrown by their reaction clip, small people, arms in the air, the player's height |
 | `VIBE_SHOT_NO_BODY` | `engine/vk_engine/player_body.cpp`, `engine/vk_engine/render/world_render.cpp`, `main.cpp` | clean pictures on foot: no arms, no weapon - player_body.cpp | Repeat the checks |
 | `VIBE_SHOT_NO_HUD` | `engine/vk_engine/places/race_game.cpp`, `engine/vk_engine/render/frame.cpp`, `main.cpp` |  | Repeat the checks |
@@ -1010,6 +1010,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_STONE_CARPET_R1` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) and without round 3's hard grou... | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |
 | `VIBE_STORY` | `engine/vk_engine.cpp`, `engine/vk_engine/story/story.cpp` | VIBE_STORY=<scene>[:<frame>]: plays assets/story/<scene>.seq at that frame (default 60) | Apartment 3304 |
 | `VIBE_STORY_AT` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_AT=<seconds>: a story scene starts that far in (its actors stepped there) | Apartment 3304 |
+| `VIBE_STORY_FILM` | (not committed yet) `engine/vk_engine/story/story.cpp` | VIBE_STORY_FILM="<from s>,<to s>": those scene seconds into the --screenshot .mp4 (60 a second, VIBE_SHOT_CLOCK=1), then the run ends | The third lizard, its textures, the ground round the stone (2026-12-11, agent "lizard") |
 | `VIBE_STORY_SEG_YAW` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_SEG_YAW=1: the old stepped heading (a comparison) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_STORY_SHOTS` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_SHOTS="<s>,<s>,...": story pictures <shot>_s0.png .. at those scene seconds; the last ends the run | Apartment 3304 |
 | `VIBE_STREAM_ALL` | `engine/vk_engine/render/cluster_draw.cpp` | keep everything loaded | Cluster LOD (Nanite-style) - rocks |

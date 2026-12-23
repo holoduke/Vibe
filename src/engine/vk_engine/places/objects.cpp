@@ -547,8 +547,10 @@ void VulkanEngine::objects_poll() {
                         const float h=world_drawn_ground_height(x,z,wl,octaves);
                         return h+raymarch_ground_relief(x,z,h,wl);
                     };
-                    const auto place_lava=[&](const volcano::lava::Block& b, bool cone) {
-                        const auto& family=b.radius<.75f ? fam0 : (b.radius<1.15f ? fam1 : fam2);
+                    const auto place_lava=[&](volcano::lava::Block b, bool cone) {
+                        // (on the stretches no large boulders: half sunk those two are smooth domes, and against the sea they stood in a row like helmets)
+                        if (!cone) b.radius=std::min(b.radius,1.15f*(.72f+.28f*b.burial));
+                        const auto& family=b.radius<.75f ? fam0 : (b.radius<1.15f || !cone ? fam1 : fam2);
                         const OcKind& kind=family[size_t(b.variant*float(family.size()))];
                         const float scale=b.radius/kind.rxz, extent=scale*kind.reach;
                         if ((cone && !volcano::lava::clear(b,extent,volcano::sample(b.x,b.z))) ||

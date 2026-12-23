@@ -553,6 +553,17 @@ void VulkanEngine::story_tick(float dt) {
             ++next;
         }
     }
+    // VIBE_STORY_FILM="<from>,<to>": with --screenshot <file>.mp4, those seconds of the scene as one film; the last frame ends the run
+    if (static const char* sf = std::getenv("VIBE_STORY_FILM"); sf && S.preroll <= 0.0f) {      // VIBE_STORY_FILM="<from s>,<to s>": those scene seconds into the --screenshot .mp4 (60 a second, VIBE_SHOT_CLOCK=1), then the run ends
+        static bool begun = false; float a = 0.0f, b = 0.0f;
+        if (!begun && std::sscanf(sf, "%f,%f", &a, &b) == 2 && S.t >= a) {
+            begun = true;
+            opts_.screenshot_after_frames = int(frame_number_) + 1;
+            opts_.screenshot_burst = std::max(2, int((b - a) * 60.0f + 0.5f));
+            opts_.max_frames = opts_.screenshot_after_frames + opts_.screenshot_burst + 20;
+            log::infof("[story] filming from %.3f s, %d frames", double(S.t), opts_.screenshot_burst);
+        }
+    }
     S.body_av.drawn = false;           // (player_body.cpp poses the seated player after this: story_body_after_pose)
     story_actors(sdt);
     story_weather();
