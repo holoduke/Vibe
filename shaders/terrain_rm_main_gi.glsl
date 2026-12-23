@@ -334,7 +334,7 @@
 #ifndef VIBE_WATER
             if (scene.grass_rm_params2.y > 0.5 && distance(pos, scene.camera_pos.xyz) < 20.0 &&
                 grassEligibility(pos.xz, pos.y) > 0.02)
-                blade_vis = mix(1.0, grass_blade_shadow(pos, fl_dir), scene.grass_rm_params2.z * 0.6 + 0.4);
+                blade_vis = mix(1.0, grass_blade_shadow(pos, fl_dir), (scene.grass_rm_params2.z * 0.6 + 0.4) * (1.0 - smoothstep(0.45, 0.90, g_snow_lie)));
 #endif
             float plant_vis;
 #ifndef VIBE_WATER
@@ -366,7 +366,7 @@
 #ifndef VIBE_WATER
             if (scene.grass_rm_params2.y > 0.5 && distance(pos, scene.camera_pos.xyz) < 20.0 &&
                 grassEligibility(pos.xz, pos.y) > 0.02)
-                blade_vis = mix(1.0, grass_blade_shadow(pos, ld), scene.grass_rm_params2.z * 0.6 + 0.4);
+                blade_vis = mix(1.0, grass_blade_shadow(pos, ld), (scene.grass_rm_params2.z * 0.6 + 0.4) * (1.0 - smoothstep(0.45, 0.90, g_snow_lie)));
 #endif
             lin += scene.fx_light_col[i].rgb * (fall * w * blade_vis);
         }
@@ -465,6 +465,7 @@
                     blade_vis = 1.0 - 0.45 * gstr * gp * scene.grass_rm_params.w;
                     if (near_w > 0.01)
                         blade_vis = mix(blade_vis, mix(1.0, grass_blade_shadow(pos, ld), gstr * 0.6 + 0.4), near_w);
+                    blade_vis = mix(blade_vis, 1.0, smoothstep(0.45, 0.90, g_snow_lie));      // (buried: terrain_rm_main_light.glsl)
                 }
             }
 #endif
