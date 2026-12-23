@@ -1,0 +1,70 @@
+#pragma once
+
+#include "engine/clipmap_scroll.h"
+
+namespace vibe::bake_tiles {
+
+// Each 2048-square level has 8 x 8 physical tiles. World scrolling wraps
+// in the texture, so an unchanged tile keeps its address after a move.
+struct Level {
+    glm::ivec2 c{0};
+    uint64_t pending = ~uint64_t{0};
+
+    bool ready() const { return pending == 0; }
+    bool full_redraw() const { return pending == ~uint64_t{0}; }
+
+    void invalidate(glm::ivec4 box, int tile) {
+        const int x0 = box.x / tile, x1 = (box.z - 1) / tile;
+        const int row = ((2 << x1) - 1) & ~((1 << x0) - 1);
+        for (int y = box.y / tile; y <= (box.w - 1) / tile; ++y)
+            pending |= uint64_t(row) << (y * 8);
+    }
+};
+
+// Keep small edits and motion strips exact. On a jump, defer the biggest
+// level first, retaining all tiles outside its exposed strips. A partially
+// updated level cannot be sampled. Coarser levels become usable first.
+inline int schedule(clipmap::Updates& updates, std::span<Level> levels, int first,
+                    int tile, bool flying) {
+    const uint32_t area = uint32_t(tile * tile);
+    // A move large enough to expose most of a level can also refresh
+    // shadows and visibility in this frame. Save headroom on that frame.
+    const int move_limit = flying ? 4 : 8;
+    uint32_t texels = updates.texels();
+    const bool jump = texels > move_limit * area;
+    while (texels > move_limit * area) {
+        int largest = -1;
+        uint32_t most = 0;
+        for (int l = first; l < int(levels.size()); ++l) {
+            uint32_t count = 0;
+            for (const auto& r : updates.rects())
+                if (r.level == l) count += r.width() * r.height();
+            if (count > most) { largest = l; most = count; }
+        }
+        // Avoid turning ordinary thin scroll strips into whole rows of tiles.
+        if (most <= 2 * area) break;
+        for (const auto& r : updates.rects())
+            if (r.level == largest) levels[largest].invalidate(r.box, tile);
+        updates.forget(largest);
+        texels -= most;
+    }
+
+    const int limit = flying ? 4 : (jump ? move_limit : 16);
+    int spent = int((texels + area - 1) / area);
+    for (int l = int(levels.size()) - 1; l >= first; --l) {
+        auto& pending = levels[l].pending;
+        // The four finest levels shade substantially more material per texel.
+        const int cap = l < 4 ? std::min(limit, 8) : limit;
+        while (pending) {
+            if (spent >= cap) return 0;
+            const int i = std::countr_zero(pending);
+            const int x = (i % 8) * tile, y = (i / 8) * tile;
+            updates.add(l, {x, y, x + tile, y + tile});
+            pending &= pending - 1;
+            ++spent;
+        }
+    }
+    return std::max(0, limit - spent);
+}
+
+} // namespace vibe::bake_tiles

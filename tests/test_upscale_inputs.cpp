@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include "engine/upscale_inputs.h"
 #include "engine/upscale_plan.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/performance_budget.h"
 #include <algorithm>
 #include <glm/gtc/matrix_transform.hpp>
@@ -84,6 +85,28 @@ TEST_CASE("upscale startup: automatic GPU selection applies before loading frame
     CHECK(automatic_backend(false, true) == 1);
     CHECK(render_scale(0.5f, true, automatic_backend(true, true), 0.77f) == Approx(0.5f));
     CHECK(render_scale(0.5f, true, automatic_backend(true, false), 0.77f) == Approx(0.77f));
+}
+
+TEST_CASE("upscale: automatic fallback preserves Ray Reconstruction on a round trip", "[upscale]") {
+    for (bool requested : {false, true}) {
+        RtSettings s;
+        s.dlss_rr = requested;
+        s.dlss_fg = 1;
+        s.fg_enabled = false;
+        s.fsr2_enabled = false;
+        upscale_plan::apply_automatic(s, true, false);  // NVIDIA without the plugin
+        CHECK(s.fsr2_enabled);
+        CHECK(s.fsr_backend == 1);
+        CHECK(s.fg_enabled);
+        CHECK(s.dlss_rr == requested);
+        upscale_plan::apply_automatic(s, false, false); // same profile on a different GPU
+        CHECK(s.fsr_backend == 1);
+        CHECK(s.dlss_rr == requested);
+        upscale_plan::apply_automatic(s, true, true);
+        CHECK(s.fsr_backend == 2);
+        CHECK(s.dlss_rr == requested);
+        CHECK(s.dlss_fg == 1);
+    }
 }
 
 TEST_CASE("upscale: use timed present counts across focus and mode changes", "[upscale]") {

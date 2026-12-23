@@ -1343,14 +1343,10 @@ namespace vibe {
 void VulkanEngine::apply_vendor_upscaler_defaults(bool auto_pick) {
     const bool nv = gpu_vendor_ == GpuVendor::Nvidia;
     if (auto_pick && rt_.upscaler_auto) {
-        rt_.fsr2_enabled = true;
-        rt_.fsr_backend = upscale_plan::automatic_backend(nv, dlss_->supported);
+        upscale_plan::apply_automatic(rt_, nv, dlss_->supported);
         if (rt_.fsr_backend == 2) {
             log::info("[upscaler] auto: NVIDIA -> DLSS");
         } else {
-            rt_.dlss_rr = false;
-            // Frame generation wish carries over between vendors.
-            if (rt_.dlss_fg > 0) rt_.fg_enabled = true;
             log::infof("[upscaler] auto: %s -> FSR SDK%s", nv ? "NVIDIA without DLSS" : "non-NVIDIA",
                        rt_.fg_enabled ? " + FSR frame generation" : "");
         }
