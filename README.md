@@ -8,8 +8,6 @@ Vibe is an open-world game for Windows with its own C++20 and Vulkan engine. The
 
 We play the game, describe what feels wrong and tell the agents in plain language what to try next. The agents also build locations, script Blender models, assemble animations and design sound. The [credits](#credits) list the libraries, recordings and assets the project builds on.
 
-Take the speedboat in the trailer. You can follow it from [the Blender script that builds the hull](tools/harbor/make_speedboat.py) to [the simulation of the twin outboards](src/engine/speedboat.h) and [the tests that check whether the wake follows a turn](tests/test_speedboat.cpp). The whole boat can be built and refined through a conversation, without opening a code or level editor.
-
 **[Download for Windows](https://github.com/holoduke/Vibe/releases/latest)** · [Engine](#inside-the-engine) · [Game](#on-the-island) · [What’s next](#where-vibe-is-heading) · [Install](#play-on-windows) · [Controls](#controls) · [Build](#build-from-source) · [Website](https://vibethegame.com/)
 
 <a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=film33">
