@@ -735,5 +735,8 @@
     // ~4× faster than red), with a sun-tinted fog colour near the sun
     // direction so the horizon glows warm where the sun touches it.
     // (ground_haze.glsl: the same call the trees and buildings get in deferred_lighting.frag)
+    // (the lava and its burnt banks BEFORE it - 2026-12-23, the owner: "the black terrain around the lava does not have the
+    //  haze". They were laid over the hazed ground: black at any distance, beside a slope gone blue)
+    if (!water_only) brunaLava(pos, nor, rd, t, col);
     col = ground_haze(col, t, rd, sunDir);
 

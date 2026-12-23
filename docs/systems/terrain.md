@@ -12,7 +12,7 @@ The station and castle car park use their own slab heights and a higher density 
 
 - *2026-12-23, grass under snow*: `g_snow_lie` (terrain_rm_heightfield.glsl) is how much of a pixel lies under snow; the grass blades' shade (sun, lamps, torch) fades with it. It drew
   worms on snowed-over banks.
-- *2026-12-23, snow and lava on Mount Bruna*: snow cover rises with height towards the summit and stays off warm ground near lava (`bruna_snow.glsl`). By day the lava's glow falls off from 50 m and is all but gone by 600 m (`lavaSeen`, `fx.cpp`; `sun_direction.w` says whether the sun is up, since by night the direction is the moon's); close up and at night it is as it was.
+- *2026-12-23, snow and lava on Mount Bruna*: snow cover rises with height towards the summit and stays off warm ground near lava (`bruna_snow.glsl`). By day the lava's glow falls off from 50 m and is all but gone by 600 m (`lavaSeen`, `fx.cpp`; `sun_direction.w` says whether the sun is up, since by night the direction is the moon's); close up and at night it is as it was. Lava and its burnt banks are laid on BEFORE the haze of distance (`terrain_rm_main_gi.glsl`), so they go blue with the slope beside them; by night `lavaSeen` gives the glow back what that haze takes.
 
 ## Lake Bruna
 
