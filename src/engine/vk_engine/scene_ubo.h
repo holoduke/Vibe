@@ -395,7 +395,7 @@ struct SceneUBO {
     glm::vec4  sky_sh[9];        // the sky's light, nine coefficients (engine/sky_light.h, shaders/sky_light.glsl); .a of 0..2: its light on level ground, of 3: overcast
     glm::vec4  sky_ground;       // rgb the open land's bounce, a the sky's gain
     glm::vec4  sky_canopy;       // rgb the light under a closed canopy of leaves (engine/sky_light.h canopy_fill)
-    glm::vec4  boat_hulls[9];   // drawn centre, right and up per speedboat (speedboat_hull.glsl)
+    glm::vec4  boat_hulls[15];  // drawn centre, right and up per speedboat (speedboat_hull.glsl)
     glm::vec4  layout_end;      // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 

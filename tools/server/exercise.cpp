@@ -16,8 +16,8 @@ struct Receiver {
     int fleets=0,frames=0,bad=0,shots=0,hits=0,planes=0,cars=0;
     uint32_t first=0,last=0;
     bool continuous() const {return frames>0 && int32_t(last-first)>5000 && !bad;}
-    float boatY=0,ropeY=0,flightX=0;
-    bool motion=false,tension=false,sky=false,damage=false;
+    float flightX=0;
+    bool sky=false,damage=false;
     void read(net::Session& s,uint32_t driver) {
         std::vector<uint8_t> in,ack;
         if(s.take_medic(in) && !in.empty()) fleets|=1;
@@ -47,11 +47,6 @@ struct Receiver {
         net::PlaneState p;
         while(s.take_plane(p,from)) if(from==driver && p.flags&net::kPlanePiloted) ++planes;
         for(auto& c:s.cars()) if(c.sender==driver && c.fresh && c.key==3101 && c.state.v[0]>1) ++cars;
-        if(auto q=s.moorings()) {
-            float y=q->hulls[0].pos.y, r=q->hulls[1].rope[1][6].y;
-            if(boatY!=0) {motion|=std::abs(y-boatY)>.001f; tension|=std::abs(r-ropeY)>.0001f;}
-            boatY=y; ropeY=r;
-        }
         if(auto a=s.traffic_sky();a && a->count) {
             auto x=a->flights[0].pos.x;
             sky|=flightX!=0 && std::abs(x-flightX)>.01f;
@@ -59,10 +54,10 @@ struct Receiver {
         }
     }
     bool check(int round) const {
-        std::printf("[exercise] round=%d frames=%d invalid=%d driving=%d shots=%d hits=%d planes=%d flights=%d hull=%d rope=%d fleets=%d prior_damage=%d\n",
-            round,frames,bad,cars,shots,hits,planes,int(sky),int(motion),int(tension),fleets,int(damage));
+        std::printf("[exercise] round=%d frames=%d invalid=%d driving=%d shots=%d hits=%d planes=%d flights=%d fleets=%d prior_damage=%d\n",
+            round,frames,bad,cars,shots,hits,planes,int(sky),fleets,int(damage));
         std::fflush(stdout);
-        return continuous() && cars && shots==1 && hits==1 && planes && sky && motion && tension && fleets==15 && (round==1 || damage);
+        return continuous() && cars && shots==1 && hits==1 && planes && sky && fleets==15 && (round==1 || damage);
     }
 };
 }

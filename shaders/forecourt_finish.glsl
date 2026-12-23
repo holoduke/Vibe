@@ -2,13 +2,14 @@
 // index (assets/places/service_station/place.pkg, the f_* materials; tools/gasstation/forecourt_kit.py):
 //   -73  PAINTED STEEL that stands outdoors: orange peel, chalked where the sun lies on it, dust low down and on ledges,
 //        thin runs, small chips with rust.   -74  MOULDED PLASTIC: a fine grain, scuffs.   -75  CLOTH: weave, faded.
-//   -76  FORECOURT CONCRETE: trowelled, blotched, tyre-polished.
+//   -76  FORECOURT CONCRETE: trowelled, blotched, tyre-polished.   -79  UPHOLSTERY: a boat's coated vinyl, satin, with a leather grain.
+// `wp`: the place the pattern is laid by - the world's, or the part's own metres on something that moves (cube.frag: a boat).
 // Every pattern fades out before it is finer than a pixel: nothing here may shimmer.
 // Out: the colour and the normal in place; g_kit_rm (gse_kit.glsl: roughness, metal).
 #ifndef VIBE_FORECOURT_FINISH_GLSL
 #define VIBE_FORECOURT_FINISH_GLSL
 
-bool ff_any(int i) { return i <= -73 && i >= -76; }
+bool ff_any(int i) { return (i <= -73 && i >= -76) || i == -79; }
 
 void ff_surface(int idx, vec3 wp, inout vec3 N, inout vec3 albedo) {
     float foot = max(length(dFdx(wp)), length(dFdy(wp)));
@@ -36,6 +37,10 @@ void ff_surface(int idx, vec3 wp, inout vec3 N, inout vec3 albedo) {
     } else if (idx == -75) {
         col = mix(col, vec3(grey) * 0.7 + 0.16, 0.16 * broad + 0.08 * mid) * (0.90 + 0.20 * fine);
         rough = 0.95; tilt *= 0.22;
+    } else if (idx == -79) {
+        float pore = mix(0.5, kit_n3(wp * 420.0), k_grain);
+        col *= (0.97 + 0.05 * broad) * (0.93 + 0.12 * pore);
+        rough = 0.44 + 0.10 * pore + 0.05 * mid; tilt *= 0.14;
     } else {
         float polish = smoothstep(0.40, 0.75, broad);
         col *= (0.86 + 0.22 * broad) * (0.90 + 0.20 * mid) * (0.94 + 0.12 * fine);

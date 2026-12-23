@@ -1,6 +1,5 @@
 #pragma once
 #include "engine/flight_coast.h"
-#include "engine/gannet_boats.h"
 #include "engine/net/net.h"
 #include "engine/terrain.h"
 #include "engine/volcano.h"
@@ -106,9 +105,6 @@ class Island {
             if(s.kind!=Kind::Patrol) break;
         }
     }
-    const V quay=places::home().origin("gannet",{3500,22.2f,830});
-    PhysicsWorld world;
-    gannet::Fleet boats{quay};
     double elapsed=0,sendAt=0;
     std::vector<game::air::Sortie> sorties;
 public:
@@ -116,28 +112,13 @@ public:
         // Put a patrol on station before opening the listener.
         launch(game::air::sortie(seed,game::air::kPatrol,0,game::air::density(2).patrol_s));
     }
-    ~Island() {boats.release(world);}
-    void tick(net::Session& session,const net::WorldState& weather) {
-        constexpr float step=1.f/120.f;
+    void tick(net::Session& session) {
         game::air::due(seed,2,airTime,clock,sorties);
         for(auto& s:sorties) if(s.stream!=game::air::kPatrol || s.k) launch(s);
         sorties.clear();
         airTime+=.05;
         std::erase_if(flights,[](Flight& f){return !f.advance(.05f);});
-        const float strength=weather.weather_on?std::clamp(weather.cur[4],0.f,1.f):.17f;
-        const glm::vec2 wind=glm::vec2(.8f,.6f)*(3.f+12.f*strength);
-        for(int i=0;i<6;++i) {
-            elapsed+=1./120.;
-            // A sheltered harbour. Deep-water swell and shorter wind chop drive
-            // the eight sampling points of each hull, including with no viewers.
-            boats.advance(world,step,quay,true,[&](float x,float z){
-                const float a=.31f*(x-quay.x)+.16f*(z-quay.z)-float(1.85*elapsed);
-                const float b=.36f*(x-quay.x)-.61f*(z-quay.z)-float(2.64*elapsed);
-                const float swell=(.09f+.18f*strength)*(std::sin(a)+.32f*std::sin(b));
-                return gannet::Surface{datum-1.f+swell,wind*.017f};
-            },wind);
-            world.step(step);
-        }
+        elapsed+=.05;
         if(elapsed+.0001<sendAt) return;
         sendAt=elapsed+.1;
         const double ms=session.session_ms();
@@ -145,7 +126,6 @@ public:
         sky.stamp=uint32_t(ms); sky.seed=seed;
         for(auto& f:flights) sky.flights[sky.count++]=f.f;
         session.send_traffic(sky);
-        if(boats.active) session.send_moorings(boats.capture(world,ms),quay+V(-73,0,0));
     }
 };
 }

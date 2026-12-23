@@ -11,6 +11,7 @@ inline constexpr float seconds = 1.76f;
 inline constexpr float unlock = .105f, eject = .235f, grab = .395f, align = .555f, seat = .65f, lock = .865f;
 inline constexpr int pellets = 12;
 inline constexpr float cone = .067f;
+inline constexpr float reach_m = 72.f;      // how far a pellet flies
 inline constexpr glm::vec3 origin{.165f,-.300f,-.120f};
 inline constexpr glm::vec3 hinge{0,.041f,-.157f};
 inline constexpr glm::vec3 mouth{0,.072f,-.116f};

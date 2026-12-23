@@ -132,6 +132,10 @@ struct WantedState {
     std::vector<uint8_t> red;
     std::unordered_map<uint32_t,wt::Crime> notice;
     std::vector<npc::World::PoliceUnit> witnesses;
+    struct Counted { uint32_t who; int victim; double until; };
+    std::vector<Counted> counted;                         // (whom a player has been charged for: once a person, not once a bullet)
+    struct Call { uint32_t who; int victim; glm::vec3 from; double at; };
+    std::vector<Call> calls;                              // (armed people shot at with nobody else about: their own report, if they live to make it)
     std::unordered_map<uint32_t, wt::State> players;      // (the authority's: every player's level)
     std::unordered_map<uint32_t, wt::Arrest> arrests;
     std::unordered_map<uint32_t, int> told;               // (the level last told to each client, x2 + searching)
@@ -231,7 +235,29 @@ bool VulkanEngine::sight_clear(glm::vec3 a, glm::vec3 b, float margin) const {
 // ------------------------------------------------------------------------------------------------
 // THE STARS
 // ------------------------------------------------------------------------------------------------
-void VulkanEngine::wanted_crime(uint32_t who, int crime, glm::vec3 at) {
+bool VulkanEngine::wanted_standing(int view) const {
+    if (view < 0 || size_t(view) >= npc_views_.size() || npc_views_[size_t(view)].hidden) return false;
+    if (hotel_cast::member(view)) return !solstice::room.cast.at(view).down;
+    return view >= npc::kMaxViews || (npc_gone_[view] <= 0.0f && npc_injury_[view].damage < 100);
+}
+
+bool VulkanEngine::wanted_seen(glm::vec3 at, uint32_t who, int victim) {
+    glm::vec3 doer = at; bool has = false;
+    for (const Target& t : ws().targets) if (t.id == who) { doer = t.chest; has = true; break; }
+    const int car = victim >= 0 && size_t(victim) < npc_views_.size() ? int(npc_views_[size_t(victim)].car) : -1;
+    auto clear = [&](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.25f); };
+    for (size_t i = 0; i < npc_views_.size(); ++i) {
+        if (int(i) == victim || int(i) == car || !wanted_standing(int(i))) continue;
+        const npc::View& v = npc_views_[i];
+        if (law::bystander_sees(v, at, clear) || (has && law::bystander_sees(v, doer, clear))) {
+            if (lg()) log::infof("[wanted] seen by %s %d, %.0f m away", v.kind == npc::Kind::Car ? "the driver of car" : "person", int(i), double(glm::distance(v.pos, at)));
+            return true;
+        }
+    }
+    return false;
+}
+
+void VulkanEngine::wanted_crime(uint32_t who, int crime, glm::vec3 at, int victim) {
     if (off() || !npc_ || npc_->replica() || crime < 0 || crime >= int(wt::Crime::kCount)) return;
     const auto offence = wt::Crime(crime);
     if (wt::needs_witness(offence)) {
@@ -257,6 +283,18 @@ void VulkanEngine::wanted_crime(uint32_t who, int crime, glm::vec3 at) {
             return;
         }
     }
+    if (wt::needs_bystander(offence)) {
+        WantedState& W = ws();
+        W.counted.erase(std::remove_if(W.counted.begin(), W.counted.end(), [&](const auto& c) { return c.until < W.clock; }), W.counted.end());
+        for (const auto& c : W.counted) if (victim >= 0 && c.who == who && c.victim == victim) return;
+        // (`at` is where a bullet struck, or the feet of who was run over: looked for at the height of his chest)
+        const bool feet = victim >= 0 && size_t(victim) < npc_views_.size() && at.y < npc_views_[size_t(victim)].pos.y + 0.5f;
+        if (!wanted_seen(at + glm::vec3(0.0f, feet ? 1.0f : 0.2f, 0.0f), who, victim)) {
+            if (lg()) log::infof("[wanted] player %u: %s that nobody saw at (%.0f, %.0f)", who, wt::crime_name(offence), double(at.x), double(at.z));
+            return;
+        }
+        if (victim >= 0) W.counted.push_back({ who, victim, W.clock + 12.0 });
+    }
     wt::State& s = ws().players[who];
     const int was = s.stars;
     s.crime(offence);
@@ -279,7 +317,15 @@ void VulkanEngine::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
     WantedState& W = ws();
     const glm::vec3 d = glm::normalize(dir + glm::vec3(1e-6f, 0.0f, 0.0f));
     auto clear_line = [&](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.12f); };
-    bool heard = false, at_armed = false;
+    // Whom it is aimed at: his own eyes and ears make no witness. An armed one calls it in himself, if he is still up in a moment (W.calls).
+    int victim = -1; float nearest = 1e9f;
+    for (size_t i = 0; i < npc_views_.size(); ++i) {
+        const npc::View& v = npc_views_[i];
+        const glm::vec3 c = v.pos + glm::vec3(0.0f, 1.1f, 0.0f);
+        const float dist = glm::distance(c, origin);
+        if (v.kind == npc::Kind::Person && !v.hidden && dist < nearest && ar::shot_passes(origin, d, c, 1.0f)) { nearest = dist; victim = int(i); }
+    }
+    bool heard = false, at_armed = false, his_call = false;
     for (size_t i = 0; i < npc_views_.size(); ++i) {
         const npc::View& v = npc_views_[i];
         if (v.kind == npc::Kind::Car) {      // (a police car: the officers in it)
@@ -292,7 +338,7 @@ void VulkanEngine::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
         if (v.kind != npc::Kind::Person || v.hidden) continue;
         const glm::vec3 c = v.pos + glm::vec3(0.0f, 1.2f, 0.0f);
         const float dist = glm::distance(c, origin);
-        if (dist < 45.0f) heard = true;
+        if (!heard && int(i) != victim && dist < 45.0f && wanted_standing(int(i)) && law::bystander_sees(v, origin, clear_line)) heard = true;
         const bool busy = ar::busy_officer(v);      // (an officer at a scene: a shot near him calls him to the fight - armed.h busy_officer)
         if (!armed_view(v) && !busy) continue;
         bool alert = false;
@@ -304,10 +350,16 @@ void VulkanEngine::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
             if (busy && (dist < kBusyCallM || ar::shot_passes(origin, d, c, ar::kShotNearM))) A.called = true;
         }
         if (at_armed) continue;
+        if (int(i) == victim) { his_call = true; continue; }
         if (busy && dist < kBusyCallM) { at_armed = true; continue; }      // (fired beside the police at work: at them)
         const ar::Spec& sp = is_soldier(v) ? ar::kSoldier : ar::kOfficer;
         const glm::vec3 eye = v.pos + glm::vec3(0.0f, 1.55f, 0.0f);
         if (ar::shot_passes(origin, d, c, ar::kShotNearM) || (ar::in_view(sp, eye, v.yaw, origin, alert) && clear_line(eye, origin))) at_armed = true;
+    }
+    if (his_call && !at_armed) {
+        bool waits = false;
+        for (const auto& c : W.calls) waits = waits || (c.who == who && c.victim == victim);
+        if (!waits) W.calls.push_back({ who, victim, origin, W.clock + double(wt::kReportS) });
     }
     if (!heard && !at_armed) return;
     W.report[who] = origin - glm::vec3(0, 1.6f, 0);
@@ -331,6 +383,8 @@ void VulkanEngine::wanted_clear(uint32_t who) {
         if (it != W.players.end() && it->second.stars > 0) log::infof("[wanted] player %u died: %d star(s) cleared", who, it->second.stars);
         W.players[who].clear();
         W.report.erase(who);
+        std::erase_if(W.calls, [&](const auto& c) { return c.who == who; });
+        std::erase_if(W.counted, [&](const auto& c) { return c.who == who; });
         police_voice::note(police_voice::Note::Quiet, glm::vec3(0.0f), who);      // (POLICE VOICES: nothing said about a dead man's stars)
     } else if (!net_ || who == net_->id()) W.own.clear();
     if (who == (net_ ? net_->id() : 0u)) jingle::again(1.0f);      // (this machine's player died or restarted: the tune's "back again" - engine/jingle.h)
@@ -446,6 +500,16 @@ void VulkanEngine::wanted_tick(float dt) {
     W.flashes.erase(std::remove_if(W.flashes.begin(), W.flashes.end(), [](const WantedState::Flash& f) { return f.t <= 0.0f; }), W.flashes.end());
     const bool authority = !npc_->replica();
     const uint32_t self = net_ ? net_->id() : 0u;
+    // ---- an armed one shot at with nobody else about: his own report
+    for (size_t i = 0; i < W.calls.size();) {
+        const auto c = W.calls[i];
+        if (c.at > W.clock) { ++i; continue; }
+        W.calls.erase(W.calls.begin() + ptrdiff_t(i));
+        if (!authority || !wanted_standing(c.victim)) continue;
+        W.report[c.who] = c.from - glm::vec3(0.0f, 1.6f, 0.0f);
+        police_voice::note(police_voice::Note::Shot, c.from);
+        if (W.players[c.who].shot(false, true)) log::infof("[wanted] player %u: shot at person %d, who called it in - %d star(s)", c.who, c.victim, W.players[c.who].stars);
+    }
 
     // ---- the test hooks: a level, a place, pictures
     if (static const char* tw = std::getenv("VIBE_TEST_WANTED"); tw && authority) {      // VIBE_TEST_WANTED=<frame>,<stars>: the local player's level set at that frame

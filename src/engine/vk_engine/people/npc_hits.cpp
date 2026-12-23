@@ -95,7 +95,7 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool 
     {   // (WANTED: somebody shot - three stars; an armed one, an officer or a soldier, four. A client's: the host counts it from its NpcHit)
         const npc::View& v = npc_views_[size_t(best)];
         const bool armed = npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look);
-        wanted_crime(net_ ? net_->id() : 0u, armed ? 3 : 2, hit);
+        wanted_crime(net_ ? net_->id() : 0u, armed ? 3 : 2, hit, best);
     }
     if (std::getenv("VIBE_LOG_NPC")) log::infof("[npc] body contact %d zone %d posed %d heavy %d",best,int(site.zone),int(posed),int(heavy));
     npc_hit(best, hit, dir, true, site);
@@ -280,7 +280,7 @@ void VulkanEngine::npc_event(const net::Event& e) {
         else if (e.v <= -1.0f) npc_blasted(int(e.to), dir);
         else {
             // (WANTED: a client shot somebody - the host counts it; game/wanted.h Crime Kill / KillArmed)
-            if (e.to < npc_views_.size()) { const npc::View& v = npc_views_[e.to]; wanted_crime(e.from, (npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) ? 3 : 2, hit); }
+            if (e.to < npc_views_.size()) { const npc::View& v = npc_views_[e.to]; wanted_crime(e.from, (npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) ? 3 : 2, hit, int(e.to)); }
             npc_hit(int(e.to), hit, dir, true, bodyhit::Site::decode(e.v));
         }
     } else if (e.kind == net::Event::NpcHold) {

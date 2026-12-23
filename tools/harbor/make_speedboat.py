@@ -2,7 +2,7 @@
 # THE SPEEDBOAT (2026-12-22): a 6.9 m open runabout with twin outboards -> assets/boats/speedboat.mesh.
 # Blender: X right, Y AHEAD, Z up, the origin on the waterline (engine/speedboat.h: x right, y up, -z ahead).
 # Zones (engine/vk_engine/vehicles/speedboat.cpp): hull, motorL/R (each turns at its mount), propL/R (on their shafts), wheel,
-# lever (the throttle), d40_fine (small parts, drawn within 40 m).
+# lever (the throttle), d<metres>_<name> (drawn within that distance). The inside is speedboat_cockpit.py.
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 exec((ROOT/'tools/beach/beach_lib.py').read_text(encoding='utf8'))
@@ -77,7 +77,7 @@ with zone('hull'):
         # the side deck: the sheer in to the coaming, rolled over its edge
         def coam(y):                                  # half the cockpit's width
             return min(.86, max(0.0, lines(y)[3][0] - .24)) if y < .55 else max(0.0, min(.80, lines(y)[3][0] - .25))
-        yc = [y for y in YS if y <= .62]
+        yc = [y for y in YS if y < .57] + [.59]      # (.59: where the side deck and the foredeck meet)
         def D(y, u):
             q = lines(y)[3]
             return (s*mix(q[0], coam(y), u), y, q[1] + .055*math.sin(u*math.pi/2))
@@ -87,14 +87,14 @@ with zone('hull'):
         strip('vinyl', [(D(y, 1)[0] - s*.06, y, D(y, 1)[2] - .035) for y in yc], [(D(y, 1)[0] - s*.055, y, .36) for y in yc], not fl)
         strip('gel', [(D(y, 1)[0] - s*.055, y, .36) for y in yc], [(s*.76, y, -.02) for y in yc], not fl)
         # the foredeck, crowned
-        yf = [y for y in YS if y >= .56]
+        yf = [.59] + [y for y in YS if y > .61]
         def F(y, u):
             q = lines(y)[3]
             return (s*q[0]*(1 - u), y, q[1] + .055*math.sin(min(1, u*1.6)*math.pi/2) + .09*math.sin(u*math.pi/2)*min(1, (3.45 - y)/1.2))
         for j in range(8): strip('gel', [F(y, j/8) for y in yf], [F(y, (j + 1)/8) for y in yf], not fl)
-        # non-slip panels on it
+        # non-slip panels beside the sun pad
         yn = [y for y in yf if .95 < y < 2.55]
-        for j in (2, 3, 4): strip('grip', [(F(y, j/8 + .02)[0], y, F(y, j/8 + .02)[2] + .004) for y in yn], [(F(y, (j + 1)/8)[0], y, F(y, (j + 1)/8)[2] + .004) for y in yn], not fl)
+        for j in (1, 2): strip('grip', [(F(y, j/8 + .02)[0], y, F(y, j/8 + .02)[2] + .004) for y in yn], [(F(y, (j + 1)/8)[0], y, F(y, (j + 1)/8)[2] + .004) for y in yn], not fl)
         # the transom
         k, c, kn, sh = lines(YS[0]); y = YS[0]
         poly = [(0, y, k[1]), (s*c[0], y, c[1]), (s*(c[0] + .035), y, c[1] + .004), (s*kn[0], y, kn[1]), (s*sh[0], y, sh[1])]
@@ -103,65 +103,10 @@ with zone('hull'):
         # the trim tabs
         cbox('steel', (s*.50, y - .28, -.24), (s*.88, y, -.225), .004)
         tube('steel', (s*.69, y - .20, -.22), (s*.69, y - .01, .02), .016, seg=8)
-    # the sole: teak planks with dark caulking, the inner transom, the bulkhead under the foredeck
-    for j in range(15):
-        x = -.76 + j*.1014
-        cbox('teak', (x + .004, -2.62, -.05), (x + .0975, .60, -.02), .004, along=(0, 1, 0))
-    box('trim', (-.77, -2.64, -.07), (.77, .60, -.035))
-    quad('gel', (.80, .60, -.05), (-.80, .60, -.05), (-.80, .60, .70), (.80, .60, .70))
-    cbox('gel', (-.92, -3.44, .36), (.92, -2.98, .655), .04)            # the engine well's deck
+    # the engine well's deck and the bulkhead before it
+    cbox('gel', (-.92, -3.44, .36), (.92, -2.98, .655), .04)
     cbox('gel', (-.90, -3.0, -.04), (.90, -2.90, .62), .03)
-    cbox('teak', (-.86, -3.40, .656), (.86, -3.02, .672), .006, along=(1, 0, 0))
-    # the aft bench: a base, six stitched cushions and their backs
-    cbox('gel', (-.78, -2.90, -.04), (.78, -2.38, .22), .03)
-    def cushion(g, lo, hi, n, axis=0):
-        """A padded panel in n rolls, piping round it."""
-        a = [mix(lo[axis], hi[axis], i/n) for i in range(n + 1)]
-        for i in range(n):
-            l, h = list(lo), list(hi); l[axis], h[axis] = a[i] + .003, a[i + 1] - .003
-            cbox(g, l, h, .028)
-    for i in range(3):
-        x = -.77 + i*.5167
-        cushion('vinyl', (x, -2.88, .22), (x + .505, -2.36, .335), 4)
-        with at(0, -2.87, .34):
-            cushion('vinyl', (x, -.10, 0), (x + .505, .02, .40), 4)
-        cbox('accent', (x + .01, -2.855, .66), (x + .495, -2.84, .71), .006)
-    # two bolster seats at the helm and beside it
-    for x in (-.36, .36):
-        tube('steel', (x, -.42, -.02), (x, -.42, .36), .05, seg=18); tube('steel', (x, -.42, -.02), (x, -.42, .01), .15, seg=22)
-        cbox('trim', (x - .24, -.62, .36), (x + .24, -.16, .40), .015)
-        cushion('vinyl', (x - .235, -.60, .40), (x + .235, -.13, .53), 4)
-        for s in (-1, 1): cbox('accentvinyl', (x + s*.26 - .035, -.60, .42), (x + s*.26 + .035, -.16, .60), .03)
-        with at(x, -.62, .50):
-            for i in range(4): cbox('vinyl', (-.235 + i*.1175 + .003, -.055 - .0*i, 0), (-.235 + (i + 1)*.1175 - .003, .055, .52), .03)
-            for s in (-1, 1): cbox('accentvinyl', (s*.262 - .034, -.05, .02), (s*.262 + .034, .10, .46), .03)
-            cbox('accentvinyl', (-.17, -.045, .53), (.17, .05, .68), .035)
-            cbox('trim', (-.24, -.075, .02), (.24, -.05, .50), .012)
-    # the console: a raked dash, a hood, dials and switches
-    def wedge(g, x0, x1, prof):
-        n = len(prof)
-        for i in range(n):
-            (y0, z0), (y1, z1) = prof[i], prof[(i + 1) % n]
-            quad(g, (x0, y0, z0), (x1, y0, z0), (x1, y1, z1), (x0, y1, z1))
-        cy = sum(p[0] for p in prof)/n; cz = sum(p[1] for p in prof)/n
-        for i in range(n):
-            (y0, z0), (y1, z1) = prof[i], prof[(i + 1) % n]
-            tri(g, (x1, cy, cz), (x1, y0, z0), (x1, y1, z1)) if False else None
-            tri(g, (x0, cy, cz), (x0, y0, z0), (x0, y1, z1)); tri(g, (x1, cy, cz), (x1, y1, z1), (x1, y0, z0))
-    dash = [(.20, .42), (.15, .84), (.31, 1.02), (.66, 1.03), (.90, .82), (.90, .42)]
-    dash = dash[::-1]
-    wedge('gel', -.82, -.08, dash); wedge('gel', .06, .82, dash)
-    wedge('trim', .10, .64, [(.30, 1.035), (.145, .86), (.138, .87), (.20, 1.06), (.40, 1.07)][::-1])
-    # the screen: a curved band of glass in a steel frame
-    N = 28
-    def scr(i, h):
-        a = math.pi*(i/N); x = -.93*math.cos(a)*(1 - .10*h); yy = .42 + .60*math.sin(a)**.8 - .26*h
-        return (x, yy, .69 + .16*math.sin(a) + .40*h*(.55 + .45*math.sin(a)))
-    for i in range(N):
-        a, b, c, d = scr(i, 0), scr(i + 1, 0), scr(i + 1, 1), scr(i, 1)
-        quad2('glass', a, b, c, d)
-        tube('steel', a, b, .014, seg=8, caps=False); tube('steel', d, c, .016, seg=8, caps=False)
-    for i in (0, 9, 19, N): tube('steel', scr(i, 0), scr(i, 1), .015, seg=8)
+    for k in range(8): cbox('teak', (-.86, -3.40 + .0475*k + .002, .656), (.86, -3.40 + .0475*(k + 1) - .002, .673), .004, along=(1, 0, 0))
     # the ski arch with its lamp
     arch = [(-1.0, -1.75, .62), (-.99, -1.72, 1.2), (-.86, -1.70, 1.62), (-.60, -1.69, 1.80), (0, -1.69, 1.86), (.60, -1.69, 1.80), (.86, -1.70, 1.62), (.99, -1.72, 1.2), (1.0, -1.75, .62)]
     def curve(p, n=6):
@@ -200,62 +145,15 @@ with zone('hull'):
     tube('steel', (0, -1.69, 1.86), (0, -1.69, 2.02), .012, seg=8); tube('navwhite', (0, -1.69, 2.02), (0, -1.69, 2.085), .026, seg=14)
     for s in (-1, 1): tube('trim', (s*.42, -1.60, 1.70), (s*.42, -1.46, 1.70), .062, seg=20); tube('lamp', (s*.42, -1.46, 1.70), (s*.42, -1.452, 1.70), .052, seg=20)
     # the anchor locker, the bow eye, the towing eye, the fuel filler
-    cbox('gel', (-.17, 2.60, .985), (.17, 2.92, 1.012), .012); cbox('steel', (-.03, 2.62, 1.012), (.03, 2.66, 1.02), .004)
     pipe('steel', curve([(0, 3.36, .52), (0, 3.52, .50), (0, 3.53, .44), (0, 3.40, .40)], 5), .013, 8)
     tube('steel', (1.02, -2.45, .655), (1.02, -2.45, .672), .042, seg=18)
 with zone('d40_fine'):
-    # the dials on the dash: bezel, face with its marks, needle; the plotter; two rows of switches
-    nrm = Vector((0, -.747, .665)); up = Vector((0, .665, .747))
-    def on(x, h, lift): return Vector((x, .15 + .16*h, .84 + .18*h)) + nrm*lift
-    for x, r in ((.22, .050), (.36, .066), (.50, .050)):
-        c = on(x, .58, .012)
-        tube('steel', c, c + nrm*.012, r + .008, r + .003, seg=28); tube('dial', c + nrm*.0121, c + nrm*.013, r, seg=28)
-        for k in range(11):
-            a = math.radians(220 - 26*k); d = Vector((1, 0, 0))*math.cos(a) + up*math.sin(a)
-            tube('mark', c + nrm*.0135 + d*r*.74, c + nrm*.0135 + d*r*.92, .0016, seg=5)
-        a = math.radians(150); d = Vector((1, 0, 0))*math.cos(a) + up*math.sin(a)
-        tube('needle', c + nrm*.015 - d*r*.15, c + nrm*.015 + d*r*.8, .002, .0008, seg=6); tube('trim', c + nrm*.013, c + nrm*.018, .006, seg=10)
-    q = [on(-.62, .16, .008), on(-.28, .16, .008), on(-.28, .92, .008), on(-.62, .92, .008)]
-    quad('screen', *q)
-    for a, b in zip(q, q[1:] + q[:1]): tube('trim', a, b, .010, seg=8)
-    for i in range(6):
-        c = on(.62 + .025*(i % 2), .12 + .28*(i//2), 0); cbox('trim', c - Vector((.009, .008, .008)), c + Vector((.009, .008, .014)), .003)
-        tube('steel', c + nrm*.008, c + nrm*.028 + up*.006, .003, seg=6)
-    # drink holders, speakers, screw heads along the strake, a coiled line and a fire extinguisher
-    for x in (-.12, .0): pass
     for s in (-1, 1):
-        for y in (-1.4, -.2):
-            x = s*.795; c = Vector((x, y, .20)); d = Vector((-s, 0, .12)).normalized()
-            tube('trim', c, c + d*.012, .082, seg=26); tube('grille', c + d*.0121, c + d*.014, .068, seg=26)
-            for k in range(4):
-                pts = [c + d*.016 + (Vector((0, math.cos(a), math.sin(a)))*(.015 + .014*k)) for a in [TAU*j/18 for j in range(19)]]
-                pipe('trim', pts, .0018, 4)
-        for y in YS[2:-6:2]:
+        for y in YS[2:-6:2]:                # the screws along the strake
             x, z = lines(y)[3]; tube('steel', (s*(x + .048), y, z - .035), (s*(x + .054), y, z - .035), .005, seg=6)
-        lathe('trim', (s*.80, -2.55, .655), [(.045, .0), (.045, .012), (.036, .014), (.034, -.08)], 20, True, False)
-    for k in range(5):
-        r = .13 - .012*k
-        pipe('rope', [(-.45 + r*math.cos(a), 1.9 + r*math.sin(a), 1.02 + .02*k) for a in [TAU*j/20 for j in range(21)]], .010, 6)
-    lathe('red', (-.70, .48, .0), [(.055, 0), (.055, .30), (.03, .345), (.02, .37)], 18); cbox('trim', (-.735, .455, .37), (-.665, .505, .40), .006)
-    for x in (-.36, .36):                              # piping on the seats, the stitches
-        for z in (.62, .80):
-            for i in range(12): cbox('mark', (x - .215 + i*.037, -.563, z), (x - .200 + i*.037, -.560, z + .003), .0005)
-with zone('wheel'):
-    tilt = .62; ax = Vector((0, -math.cos(tilt), math.sin(tilt))); hub = Vector((.36, .17, 1.12))
-    u = Vector((1, 0, 0)); v = ax.cross(u).normalized()
-    R = .185
-    pts = [hub + (u*math.cos(a) + v*math.sin(a))*R for a in [TAU*j/40 for j in range(41)]]
-    pipe('trim', pts, .0155, 12)
-    for j in range(3):
-        a = math.radians(90 + 120*j); d = u*math.cos(a) + v*math.sin(a)
-        beam('steel', hub + d*.03 - ax*.012, hub + d*(R - .008), .034, .006, .002)
-    tube('trim', hub - ax*.03, hub + ax*.012, .042, .036, seg=22); tube('accent', hub + ax*.0121, hub + ax*.014, .024, seg=22)
-    tube('steel', hub - ax*.17, hub - ax*.02, .02, seg=14)
-with zone('lever'):
-    p = Vector((.735, .06, .72))
-    tube('steel', p, p + Vector((0, .01, .15)), .010, seg=10); cbox('trim', p + Vector((-.045, -.012, .14)), p + Vector((.03, .032, .172)), .012)
-with zone('hull'):
-    cbox('trim', (.66, -.04, .62), (.80, .17, .735), .02)          # the lever's box
+    # a fire extinguisher by the door
+    lathe('red', (-.70, .53, .0), [(.055, 0), (.055, .30), (.03, .345), (.02, .37)], 18); cbox('trim', (-.735, .505, .37), (-.665, .555, .40), .006)
+exec((ROOT/'tools/harbor/speedboat_cockpit.py').read_text(encoding='utf8'))
 # ---- the outboards: a loft of rounded rectangles for the cowl, the leg, the cavitation plate, the propeller
 def outboard(side, x):
     def rrect(w, l, z, y, n=28, p=3.2):

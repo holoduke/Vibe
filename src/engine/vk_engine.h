@@ -2182,7 +2182,9 @@ private:
     void security_tick(float dt);                                          // (tick_fx) dispatch, the flares
     // WANTED (people/wanted_world.cpp, game/wanted.h, npc/armed.h; its state is that file's): the players' stars, the
     // police that hunt them, the armed people's fire. The host's (or a game alone) decides; a client is told.
-    void wanted_crime(uint32_t who, int crime, glm::vec3 at);              // a crime by that player (game::wanted::Crime); who: net id, 0 alone
+    void wanted_crime(uint32_t who, int crime, glm::vec3 at, int victim = -1);              // a crime by that player (game::wanted::Crime); who: net id, 0 alone
+    bool wanted_seen(glm::vec3 at, uint32_t who, int victim);              // does anybody but the victim see it, there or at that player?
+    bool wanted_standing(int view) const;                                   // that person is there, not shot down
     void wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir);       // a shot of that player's: near people, near armed people
     void wanted_clear(uint32_t who);                                       // clear stars on death or a manual restart
     void wanted_died(uint32_t who);

@@ -180,7 +180,7 @@ bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float
             using game::wanted::Crime;
             const auto crime=dead ? (officer ? Crime::KillArmed : Crime::Kill)
                                  : response==hit::RoadResponse::Officer ? Crime::OfficerHit : Crime::Hurt;
-            wanted_crime(tell ? (net_ ? net_->id() : 0u) : driver,int(crime),v.pos);
+            wanted_crime(tell ? (net_ ? net_->id() : 0u) : driver,int(crime),v.pos,agent);
         }
     }
     send();

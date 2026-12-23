@@ -1,5 +1,6 @@
 #pragma once
-// Gannet Rock and Port Shoreside. Each pair uses world-space rigid bodies. Each line is
+// Boats that lie on their lines: Port Shoreside's two yachts. (Port::Gannet, a trawler and a launch, left the game on 2026-12-23 for two
+// speedboats, engine/speedboat.h; the pair stays as what tests/test_gannet_boats.cpp tries the lines and the buoyancy on.) World-space rigid bodies. Each line is
 // solved relative to its pile so a centimetre of stretch stays measurable.
 #include "engine/physics_world.h"
 #include "engine/platform_carry.h"

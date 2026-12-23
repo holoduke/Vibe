@@ -136,7 +136,7 @@ int run_listener(int argc, char** argv, npc::World& world) {
                 weather.time_of_day=std::fmod(weather.time_of_day+dt*.4f/weather.day_len_min,24.f);
             if (weather.weather_on) for(int i=0;i<9;++i)
                 weather.cur[i]+=(weather.tgt[i]-weather.cur[i])*std::min(1.f,dt/std::max(.05f,weather.transition_s));
-            island.tick(session,weather);
+            island.tick(session);
             srv().set_time_of_day(weather.time_of_day);
             std::vector<server::CarIn> cars;
             for (const auto& c:session.cars()) if (c.fresh) {

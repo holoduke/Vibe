@@ -13,7 +13,7 @@ namespace vibe {
 namespace gannet { struct Fleet; }
 
 struct VulkanEngine::EnvState {
-    std::shared_ptr<gannet::Fleet> fleet, yachts; // Gannet Rock and Port Shoreside respectively.
+    std::shared_ptr<gannet::Fleet> yachts; // Port Shoreside's two and the container ship.
     EnvBase base{};              // the user's values while the driver overrides rt_
     glm::dvec3 planet_sun{0.,1.,0.};  // true solar direction before the local dusk or moon substitution
     int local_minute = 0;             // solar time at the player, home clock stays shared
