@@ -260,9 +260,11 @@ vec3 lavaEmission(float heat) {
 
 // BY DAY, FROM AFAR (2026-12-23, the owner: "during the day the lava is glowing too much from large distance"): in sunlight
 // the eye is stopped down and kilometres of lit air lie before it - a dull red thread. Beside it, and at night, as it was.
-float lavaSeen(float t) {
+// (the haze of distance comes after this, terrain_rm_main_gi.glsl. By night the glow is given what that haze will take:
+// it shines through the dark air as strongly as it did)
+vec3 lavaSeen(float t) {
     // (later that day, "still too much": it was .88 by 1100 m and came back with a low sun. Now from 50 m, all but gone by 600 m, as long as the sun is up)
-    return 1.-.965*scene.sun_direction.w*smoothstep(50.,600.,t);
+    return (1.-.965*scene.sun_direction.w*smoothstep(50.,600.,t))/mix(ground_haze_ext(t),vec3(1.),scene.sun_direction.w);
 }
 
 // Read the crust's joint field at two scales. Advect coordinates before
