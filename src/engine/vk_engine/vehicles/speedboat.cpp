@@ -307,15 +307,15 @@ void VulkanEngine::boat_after(float dt) {
                 b.floor_y = (surface < -1.e8f ? sea : surface) - 0.05f; gpup::emit(b);
             };
             const float wet = std::clamp(o.b.wet * 1.6f, 0.0f, 1.0f);
-            const uint32_t n_side = gpup::take_rate(o.acc_side, fine_k * wet * 2300.0f * k * k, dt), n_mist = gpup::take_rate(o.acc_mist, fine_k * wet * 120.0f * k * k, dt);      // (2026-12-23: 900, 46 - a boat at speed threw a few drops)
+            const uint32_t n_side = gpup::take_rate(o.acc_side, fine_k * wet * 5600.0f * k * k, dt), n_mist = gpup::take_rate(o.acc_mist, fine_k * wet * 190.0f * k * k, dt);      // (2026-12-23: 900, 46 - a boat at speed threw a few drops; later that day 2300, 120 and drops of 4 cm: grit. Half the size, more than twice as many)
             for (float s : { -1.0f, 1.0f }) {
                 glm::vec3 at = o.b.point({ s * 1.02f, 0.0f, glm::mix(-1.9f, 0.4f, k) }); at.y = sea + 0.06f;
                 const float lean = 1.0f - s * std::clamp(o.b.body[0].y * 2.4f, -0.7f, 0.7f);      // (more on the side it leans to)
                 // (the bow's own sheet, where the keel meets the water: out and low, broken into drops and mist)
                 glm::vec3 bow = o.b.point({ s * 0.62f, 0.0f, glm::mix(-2.6f, -0.9f, k) }); bow.y = sea + 0.05f;
-                burst(gpup::Spray, uint32_t(float(n_side) * 0.45f * lean), bow, glm::vec3(0.08f, 0.03f, 0.08f) + glm::abs(fwd) * 0.55f, fwd * u * 0.60f + right * s * (2.4f + 5.0f * k) + glm::vec3(0, 1.4f + 1.7f * k, 0), 0.8f + 1.0f * k, 0.021f, 1.0f, 0.75f);
+                burst(gpup::Spray, uint32_t(float(n_side) * 0.45f * lean), bow, glm::vec3(0.08f, 0.03f, 0.08f) + glm::abs(fwd) * 0.55f, fwd * u * 0.60f + right * s * (2.4f + 5.0f * k) + glm::vec3(0, 1.4f + 1.7f * k, 0), 0.8f + 1.0f * k, 0.0105f, 1.0f, 0.75f);
                 burst(gpup::Smoke, uint32_t(float(n_mist) * 0.6f * lean), bow + right * s * 0.35f, glm::vec3(0.25f, 0.05f, 0.25f) + glm::abs(fwd) * 0.4f, fwd * u * 0.50f + right * s * (2.0f + 3.6f * k) + glm::vec3(0, 0.8f + 0.8f * k, 0), 0.7f, 0.28f, 0.8f, 0.24f);
-                burst(gpup::Spray, uint32_t(float(n_side) * 0.5f * lean), at, glm::vec3(0.12f, 0.03f, 0.12f) + glm::abs(fwd) * 0.7f, fwd * u * 0.42f + right * s * (1.6f + 4.2f * k) + glm::vec3(0, 1.0f + 2.4f * k, 0), 0.9f + 1.1f * k, 0.022f, 1.2f, 1.0f);
+                burst(gpup::Spray, uint32_t(float(n_side) * 0.5f * lean), at, glm::vec3(0.12f, 0.03f, 0.12f) + glm::abs(fwd) * 0.7f, fwd * u * 0.42f + right * s * (1.6f + 4.2f * k) + glm::vec3(0, 1.0f + 2.4f * k, 0), 0.9f + 1.1f * k, 0.011f, 1.2f, 1.0f);
                 burst(gpup::Smoke, uint32_t(float(n_mist) * 0.5f * lean), at + right * s * 0.5f, glm::vec3(0.3f, 0.05f, 0.3f), fwd * u * 0.30f + right * s * (1.2f + 2.6f * k) + glm::vec3(0, 0.6f + 0.6f * k, 0), 0.6f, 0.30f, 0.9f, 0.10f);
             }
             for (int j=0;j<2;++j) {
@@ -328,8 +328,8 @@ void VulkanEngine::boat_after(float dt) {
                 const float speed=std::sqrt(power);
                 const glm::vec3 spray=glm::vec3(axis.x,0.f,axis.z)*(2.f+5.f*speed)
                                     +glm::vec3(0,.65f+speed*(1.15f+k),0);
-                const uint32_t count=gpup::take_rate(o.acc_tail[j],fine_k*power*(190.f+210.f*k),dt);
-                burst(gpup::Spray,count,at,{.14f,.03f,.14f},spray,.65f+.6f*k,.022f,1.1f,.88f,level);
+                const uint32_t count=gpup::take_rate(o.acc_tail[j],fine_k*power*(420.f+460.f*k),dt);
+                burst(gpup::Spray,count,at,{.14f,.03f,.14f},spray,.65f+.6f*k,.011f,1.1f,.88f,level);
                 if (d<30.f) {
                     // Air picked up by the blades leaves in the slipstream and
                     // slows into the measured local current as the jet disperses.
@@ -352,7 +352,7 @@ void VulkanEngine::boat_after(float dt) {
                 const float h = std::clamp((o.b.slam - 2.0f) / 4.0f, 0.1f, 1.0f);
                 for (float s : { -1.0f, 1.0f }) {
                     glm::vec3 at = o.b.point({ s * 1.0f, 0.0f, -1.6f }); at.y = sea + 0.05f;
-                    burst(gpup::Spray, uint32_t(150.0f * h * fine_k), at, glm::vec3(0.2f, 0.04f, 0.2f) + glm::abs(fwd) * 0.9f, fwd * u * 0.5f + right * s * (3.0f + 3.0f * h) + glm::vec3(0, 2.0f + 2.5f * h, 0), 1.6f, 0.026f, 1.5f, 1.0f);
+                    burst(gpup::Spray, uint32_t(380.0f * h * fine_k), at, glm::vec3(0.2f, 0.04f, 0.2f) + glm::abs(fwd) * 0.9f, fwd * u * 0.5f + right * s * (3.0f + 3.0f * h) + glm::vec3(0, 2.0f + 2.5f * h, 0), 1.6f, 0.013f, 1.5f, 1.0f);
                     burst(gpup::Smoke, uint32_t(5.0f * h * fine_k), at, glm::vec3(0.4f, 0.1f, 0.4f), fwd * u * 0.4f + right * s * 2.0f + glm::vec3(0, 1.0f, 0), 0.7f, 0.45f, 1.1f, 0.12f);
                 }
                 if (world_sound_ && S.clips && o.slap_t <= 0.0f) { world_sound_->play_at(ClipID::BoatSlap, glm::vec3(o.drawn[3]), 0.25f + 0.6f * h, 0.12f, 0.1f); o.slap_t = 0.28f; }
