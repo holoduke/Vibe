@@ -14,6 +14,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-23. [Terrain updates after large camera moves](systems/performance.md#terrain-updates-after-large-camera-moves) describes how the ground cache reuses valid tiles. [Upscaler startup](systems/performance.md#dlss-startup-and-frame-counts) covers saved denoiser preferences and pauses in frame generation.
+
 - 2026-12-22. [Small steps in the stream](systems/water-and-vegetation.md#small-steps-in-the-stream-chutes-and-wet-banks-2026-12-22): falling sheets on low steps, calm lips, chutes, wet banks.
 
 - 2026-12-22. [Holiday and evening clothes](systems/characters.md#holiday-and-evening-clothes-the-hotels-guests-2026-12-22): five outfits, the `hotel` dress context, the guests before its doors. Their cloth: `engine/sway.*`, [animation](systems/animation.md).

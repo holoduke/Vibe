@@ -11,9 +11,9 @@
 // update_terrain_bake(), once a frame before the world pass:
 //   * the material's inputs are hashed (terrain_bake_signature, from the scene constants: snow,
 //     season, the palette, the road, the chart ...). When the hash has changed and then stood
-//     still for 20 frames, every level is made again - a quarter of a level a frame; until they
-//     are whole the terrain pass works the material out per pixel, as without the bake.
-//   * a level whose window has moved (by kSnap texels or more) gets its new strips at once.
+//     still for 20 frames, every level is filled in tiles, coarsest first.
+//   * ordinary motion draws new strips immediately. Large moves queue the affected
+//     tiles. The terrain pass shades pixels itself until the required levels are ready.
 // The terrain pass (terrain_raymarch.frag, with the patch terrain only) reads the pictures for
 // ground nearer than 512 x t0 (1.6 km; 64 x t0 with VIBE_NO_GROUND_VT=1) and works the material
 // out itself beyond that, on steep faces, under water and round footprints.
@@ -428,7 +428,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
         S.ready = false;
         if (S.sig_still < 20) return;
         S.sig_baked = S.sig;
-        for (TerrainBakeState::Level& lv : S.level) { lv.valid = false; lv.tiles = 0; }
+        for (auto& lv : S.level) lv = {};
         S.redo_boxes.clear();                                 // (everything is drawn again anyway)
     }
     // Level 0 is made for the distance at which one of its texels is one pixel (never further
@@ -451,7 +451,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     };
     for (int l = 0; l < S.levels; ++l) {
         const TerrainBakeState::Level& lv = S.level[l];
-        if (!lv.valid) continue;                              // (being filled: it gets the crater anyway)
+        if (lv.full_redraw()) continue;
         const double texel = double(TerrainBakeState::kTexel0) * double(1 << l);
         const glm::ivec2 w0 = lv.c - H;
         for (const glm::vec4& cr : redo) {
@@ -461,31 +461,21 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
             add_world(l, x0, x1, z0, z1);
         }
     }
-    // Boxes whose height changed (terrain_bake_redraw): the same. A level that is being filled
-    // and has drawn part of such a box already starts again.
+    // Keep edits to already drawn tiles even while other tiles are filling.
     for (int l = 0; l < S.levels; ++l) {
-        TerrainBakeState::Level& lv = S.level[l];
+        const auto& lv = S.level[l];
+        if (lv.full_redraw()) continue;
         const double texel = double(TerrainBakeState::kTexel0) * double(1 << l);
         const glm::ivec2 w0 = lv.c - H;
         for (const glm::vec4& bx : S.redo_boxes) {
             const int x0 = std::max(int(std::floor(double(bx.x) / texel)), w0.x), x1 = std::min(int(std::ceil(double(bx.z) / texel)), w0.x + N);
             const int z0 = std::max(int(std::floor(double(bx.y) / texel)), w0.y), z1 = std::min(int(std::ceil(double(bx.w) / texel)), w0.y + N);
             if (x1 <= x0 || z1 <= z0) continue;
-            if (lv.valid) add_world(l, x0, x1, z0, z1);
-            else lv.tiles = 0;
+            add_world(l, x0, x1, z0, z1);
         }
     }
     S.redo_boxes.clear();
-    // (a blast the size of a crashed aircraft reaches further than the near levels are wide: that
-    //  is not a strip but most of the pictures - they are filled again at the usual rate, and the
-    //  terrain pass works the material out per pixel meanwhile)
-    S.texels_frame = updates.texels();
-    if (S.texels_frame > 3u * 1024u * 1024u) {
-        updates.clear();
-        S.texels_frame = 0;
-        for (TerrainBakeState::Level& lv : S.level) { lv.valid = false; lv.tiles = 0; }
-    }
-    const uint32_t crater_texels = S.texels_frame;
+    const uint32_t crater_texels = updates.texels();
     // At speed the finest levels are left alone: their windows are the narrowest in metres, so
     // they are the ones a moving camera redraws most of (at 40 m/s level 0 alone was a third of
     // the texels drawn per frame, 1 ms in all), and what they hold - detail of millimetres - is
@@ -514,64 +504,49 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
         S.fly_min = kRate > 0.0f ? bake_levels::next_first_level(S.fly_min, in) : 0;
         S.want_min = std::max(S.speed_min, S.fly_min);
     }
-    // A level is filled in 64 tiles: 16 a frame on the ground (a quarter of it, as it always was: 4 - 7 ms), 4 in the
-    // air, where the strips already take their share of the frame.
+    // Gather all movement and edits before spending the rest of the frame on fills.
     const int T = N / 8;
     static_assert(T % 4 == 0 && TerrainBakeState::kSnap % 4 == 0);  // BC block alignment
-    int fill_tiles = flying ? 4 : 16;
-    bool all = true;
-    for (int l = S.levels - 1; l >= 0; --l) {      // (the coarse levels first: they are needed whatever the speed)
+    for (int l = S.levels - 1; l >= 0; --l) {
         TerrainBakeState::Level& lv = S.level[l];
-        if (l < S.want_min) { updates.forget(l); lv.valid = false; lv.tiles = 0; continue; }
+        if (l < S.want_min) { updates.forget(l); lv = {}; continue; }
         const double step = double(TerrainBakeState::kTexel0) * double(1 << l) * double(TerrainBakeState::kSnap);
         const glm::ivec2 c(int(std::llround(double(eye.x) / step)) * TerrainBakeState::kSnap,
                            int(std::llround(double(eye.z) / step)) * TerrainBakeState::kSnap);
-        if (lv.valid && c != lv.c) {
-            const glm::ivec2 d = c - lv.c;
-            if (std::abs(d.x) >= H || std::abs(d.y) >= H) { updates.forget(l); lv.valid = false; lv.tiles = 0; }      // (a jump: the whole level)
-            else {
-                const glm::ivec2 w0 = c - H;
-                clipmap::exposed_strips(lv.c - H, w0, N, [&](glm::ivec4 r) {
-                    add_world(l, r.x, r.z, r.y, r.w);
-                });
-                lv.c = c;
-            }
+        if (lv.full_redraw() || std::abs(c.x - lv.c.x) >= N || std::abs(c.y - lv.c.y) >= N) {
+            updates.forget(l);
+            lv = {c};
+            S.okey_baked[l] = S.okey_now[l];
+            S.okey_redo[l] = -1;
+        } else if (c != lv.c) {
+            clipmap::exposed_strips(lv.c - H, c - H, N, [&](glm::ivec4 r) {
+                add_world(l, r.x, r.z, r.y, r.w);
+            });
+            lv.c = c;
         }
-        if (!lv.valid) {
-            if (lv.tiles == 0) { lv.c = c; S.okey_baked[l] = S.okey_now[l]; S.okey_redo[l] = -1; }      // (made with the octaves of now)
-            while (lv.tiles < 64 && fill_tiles > 0) {
-                // (a tile of the picture as it lies: which part of the world it holds follows from the window)
-                const int x = (lv.tiles & 7) * T, y = (lv.tiles >> 3) * T;
-                updates.add(l, {x, y, x + T, y + T});
-                --fill_tiles;
-                ++lv.tiles;
-            }
-            if (lv.tiles == 64) lv.valid = true;      // (drawn below, this frame)
-        }
-        all = all && lv.valid;
     }
+    const int spare = bake_tiles::schedule(updates, std::span(S.level, size_t(S.levels)), S.want_min, T, flying);
     // A LEVEL WHOSE OCTAVES CHANGED WITH THE CAMERA'S HEIGHT (engine/bake_octaves.h; 2026-12-07): drawn again in place, a
     // sixteenth a frame (a quarter of the fill's texels: ~1 ms instead of 4), and read all the while (VIBE_BAKE_K_STEPS=1: the old way, the hash).
     if (!std::getenv("VIBE_BAKE_K_STEPS"))
-        for (int l = S.levels - 1; l >= 0 && fill_tiles > 0; --l) {
-            if (!S.level[l].valid) continue;
+        for (int l = S.levels - 1; l >= S.want_min && spare > 0; --l) {
+            if (!S.level[l].ready()) continue;
             if (S.okey_redo[l] < 0 && S.okey_baked[l] != S.okey_now[l]) { S.okey_redo[l] = 0; S.okey_baked[l] = S.okey_now[l]; ++S.okey_redraws; }
             if (S.okey_redo[l] < 0) continue;
             // (one level's share a frame, whatever is left: a sixteenth on the ground as it was, a 64th in the air)
-            for (int k = flying ? 1 : 4; k > 0 && S.okey_redo[l] >= 0; --k) {
+            for (int k = std::min(spare, flying ? 1 : 4); k > 0 && S.okey_redo[l] >= 0; --k) {
                 const int qd = S.okey_redo[l];
                 const int x = (qd & 7) * T, y = (qd >> 3) * T;
                 updates.add(l, {x, y, x + T, y + T});
                 if (++S.okey_redo[l] == 64) S.okey_redo[l] = -1;
             }
-            fill_tiles = 0;
+            break;
         }
     const bool was_ready = S.ready;
     // (read from the finest level below which all are whole - so after a fill, or when the camera
     //  slows down, the coarser levels serve until the finer ones are there)
     int le = S.levels;
-    while (le > 0 && S.level[le - 1].valid) --le;
-    (void)all;
+    while (le > 0 && S.level[le - 1].ready()) --le;
     S.ready = le <= std::max(2, S.want_min);
     S.lmin = le;
     S.texels_frame = updates.texels();

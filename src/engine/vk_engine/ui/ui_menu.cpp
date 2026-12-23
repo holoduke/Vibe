@@ -612,9 +612,14 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
             ImGui::EndDisabled();
             ImGui::Checkbox("DLSS: fewer rays (it accumulates)", &rt_.dlss_low_rays);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Without Ray Reconstruction: 6 shadow + 2 bounce rays a pixel\ninstead of 40 + 16, as on the FSR path. Off = the full counts.");
-            ImGui::TextDisabled("%s", dlss_->rr_supported
-                ? "AI denoiser + upscaler for the ray-traced lighting.\nReplaces DLSS Super Resolution while on."
-                : "DLSS Ray Reconstruction is not available on this GPU / driver.");
+            if (!dlss_->rr_supported)
+                ImGui::TextDisabled("Ray Reconstruction is unavailable on this GPU or driver.");
+            else if (dlss_rr_active())
+                ImGui::TextDisabled("Ray Reconstruction is active for ray-traced lighting.");
+            else if (rt_.dlss_rr)
+                ImGui::TextDisabled("Ray Reconstruction needs active DLSS and deferred lighting.");
+            else if (dlss_active())
+                ImGui::TextDisabled("DLSS Super Resolution is active.");
             // DLSS Frame Generation: 1-3 AI frames between rendered ones.
             {
                 const char* fg_modes[] = { "Off", "2x (1 generated frame)", "3x (2 generated)", "4x (3 generated)" };
@@ -628,14 +633,16 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
                     }
                     ImGui::EndCombo();
                 }
-                if (dlssg_loaded_) {
+                if (rt_.dlss_fg == 0) {
+                    ImGui::TextDisabled("Frame Generation is off.");
+                } else if (dlssg_loaded_ && state_ != State::Playing && dlss_active()) {
+                    ImGui::TextDisabled("Frame Generation pauses in menus and resumes during gameplay.");
+                } else if (dlssg_loaded_) {
                     ImGui::TextDisabled("%s", dlss_fg_active()
                         ? "Frame Generation running with Reflex low latency."
                         : "Loaded - turns on in gameplay with DLSS active.");
-                } else if (rt_.dlss_fg > 0) {
-                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Restart the game to load Frame Generation.");
                 } else {
-                    ImGui::TextDisabled("Doubles+ the displayed frame rate. Needs an RTX 40/50 GPU; loads at start-up.");
+                    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Restart the game to load Frame Generation.");
                 }
             }
         }

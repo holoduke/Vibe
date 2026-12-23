@@ -1,10 +1,74 @@
 // Which levels of the baked ground are kept while flying (engine/bake_levels.h): none made for ground nearer than the
 // eye is high, and at an aircraft's speed none whose strips cost more texels a second than allowed.
 #include "engine/bake_levels.h"
+#include "engine/bake_tiles.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace vibe;
+
+TEST_CASE("bake levels: fill coarse levels first and stop at the ground budget", "[bakelevels]") {
+    bake_tiles::Level levels[5];
+    clipmap::Updates work;
+    for (int step = 0; step < 12; ++step) {
+        work.clear();
+        bake_tiles::schedule(work, levels, 3, 256, false);
+        CHECK(work.texels() == (step < 4 ? 16u : 8u) * 256 * 256);
+        CHECK(levels[4].ready() == (step >= 3));
+        CHECK(levels[3].ready() == (step == 11));
+        CHECK(levels[2].full_redraw());
+    }
+}
+
+TEST_CASE("bake levels: a second jump adds only newly exposed tiles during a refill", "[bakelevels]") {
+    constexpr int t = 256, n = 8 * t;
+    bake_tiles::Level levels[5];
+    levels[4].pending = 0;
+    clipmap::Updates work;
+    work.add(4, {0, 0, 3 * t, n});
+    bake_tiles::schedule(work, levels, 4, t, false);
+    CHECK(work.texels() == 8u * t * t);
+    CHECK_FALSE(levels[4].ready());
+    work.clear();
+    work.add(4, {2 * t, 0, 4 * t, n});
+    bake_tiles::schedule(work, levels, 4, t, false);
+    CHECK(work.texels() == 8u * t * t);
+    CHECK_FALSE(levels[4].ready());
+    const auto left = std::popcount(levels[4].pending);
+    CHECK(left == 18);
+    for (int step = 0; step < 2; ++step) {
+        work.clear();
+        bake_tiles::schedule(work, levels, 4, t, false);
+        CHECK(work.texels() == (step ? 2u : 16u) * t * t);
+        CHECK(levels[4].ready() == (step == 1));
+    }
+}
+
+TEST_CASE("bake levels: wrapped jumps retain untouched tiles and include edits during recovery", "[bakelevels]") {
+    constexpr int n = 2048, t = n / 8;
+    bake_tiles::Level levels[2]{};
+    for (auto& level : levels) level.pending = 0;
+    clipmap::Updates work;
+    // Two columns split across the physical seam, touching the last bit of the mask.
+    work.wrap(1, n, {-t, 0, t, n});
+    work.add(0, {32, 32, 36, 36});
+    uint32_t drawn = 0;
+    for (int frame = 0; frame < 5; ++frame) {
+        if (frame == 1) work.add(1, {300, 12, 304, 16});
+        bake_tiles::schedule(work, levels, 0, t, true);
+        CHECK(work.texels() <= 4u * t * t);
+        CHECK(levels[0].ready());
+        CHECK(levels[1].ready() == (frame == 4));
+        for (const auto& r : work.rects()) {
+            if (r.level == 0) CHECK(frame == 0);
+            else if (r.width() == 4) CHECK(frame == 1);
+            else CHECK((r.box.z <= t || r.box.x >= n - t));
+        }
+        drawn += work.texels();
+        work.clear();
+    }
+    CHECK(drawn == 16u * t * t + 32u);
+}
 
 namespace {
 bake_levels::In at(float h, float v, float t0 = 1.6f) {
