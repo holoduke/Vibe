@@ -1,15 +1,15 @@
 # Vibe - a massive open-world Vulkan game engine written by AI
 
-<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=afterglow31">
+<a href="https://holoduke.github.io/Vibe/video/?play=1&amp;v=wake32">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/poster.png?v=afterglow31">
-    <img src="docs/video/teaser.webp?v=afterglow31" width="1080" alt="Play Vibe, Chapter 1 — The Launch. Ritler arrives on the island, a jet sweeps past Gannet Rock and the crowd dances at Afterglow.">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/video/poster.png?v=wake32">
+    <img src="docs/video/teaser.webp?v=wake32" width="1080" alt="Play Vibe, Chapter 1 — The Launch. A speedboat sweeps past Mount Bruna, the lights go green at Northbank Park and the crowd dances at Afterglow.">
   </picture>
 </a>
 
-**[▶ Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31)** · 2:59 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=afterglow31)
+**[▶ Watch Vibe · Chapter 1 — The Launch](https://holoduke.github.io/Vibe/video/?play=1&v=wake32)** · 3:23 · 1080p60 · [Open MP4](https://holoduke.github.io/Vibe/video/trailer.mp4?v=wake32)
 
-[0:00 Ritler’s story](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31) · [1:12 Island life](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=72.5) · [1:51 Crashes](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=111.5) · [2:16 Flight and launch](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=136.5) · [2:49 After hours](https://holoduke.github.io/Vibe/video/?play=1&v=afterglow31&t=169.5)
+[0:00 Ritler’s story](https://holoduke.github.io/Vibe/video/?play=1&v=wake32) · [1:12 Island life](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=72.5) · [1:21 Tennis](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=81.5) · [1:33 Speedboat](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=93) · [1:49 Mount Bruna](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=109) · [2:14 Bowling](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=134) · [2:18 Northbank Park](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=138) · [2:25 Crashes](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=145) · [2:40 Flight and launch](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=160.5) · [3:13 After hours](https://holoduke.github.io/Vibe/video/?play=1&v=wake32&t=193.5)
 
 **[Vibe official website](https://vibethegame.com/)** · [Gameplay clips](https://holoduke.github.io/Vibe/video/?v=skyline29) · [Download for Windows](https://vibethegame.com/#play)
 
