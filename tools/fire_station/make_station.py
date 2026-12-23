@@ -402,13 +402,14 @@ def build(near):
         box("white",1.09,12,-14.5,.08,2.85,.56)
 
 
-for near in (False,True):
-    groups.clear()
-    cols.clear()
-    build(near)
-    with (OUT/('station.mesh' if near else 'station_far.mesh')).open('w',newline='\n') as f:
-        for name,rows in groups.items():
-            f.write('mesh fd_%s %d\n'%(name,len(rows)//3))
-            f.writelines(rows)
-    print("Station",near,"triangles",sum(len(rows)//3 for rows in groups.values()),"parts",len(groups))
-(OUT/'station.col').write_text('\n'.join(cols)+'\n',newline='\n')
+if __name__ == "__main__":
+    for near in (False,True):
+        groups.clear()
+        cols.clear()
+        build(near)
+        with (OUT/('station.mesh' if near else 'station_far.mesh')).open('w',newline='\n') as f:
+            for name,rows in groups.items():
+                f.write('mesh fd_%s %d\n'%(name,len(rows)//3))
+                f.writelines(rows)
+        print("Station",near,"triangles",sum(len(rows)//3 for rows in groups.values()),"parts",len(groups))
+    (OUT/'station.col').write_text('\n'.join(cols)+'\n',newline='\n')

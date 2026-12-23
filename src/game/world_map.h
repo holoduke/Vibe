@@ -133,12 +133,12 @@ inline float ease_reach(float shown, float want, float dt) {
 
 // ---- points of interest ---------------------------------------------------------------------------
 enum class Poi : int { Castle, Fuel, BeachBar, DirtTrack, Power, Launch, Airfield, Hospital, Quarry, Town, Depot, Tower,
-                       Parking, Travel, Mission, Waypoint, Police, Count };
+                       Parking, Travel, Mission, Waypoint, Police, Garage, Salvage, Roadworks, Count };
 struct PoiInfo { Poi kind; const char* name; int rank; };      // rank: 0 most important (kept first among labels)
 inline const char* poi_legend(Poi k) {
     static const char* const n[] = { "Castle", "Fuel", "Beach bar", "Dirt track", "Power station", "Launch site", "Airfield",
                                      "Hospital", "Quarry", "Town", "Works depot", "Tower", "Car park", "Travel spot",
-                                     "Mission", "Waypoint", "Police" };
+                                     "Mission", "Waypoint", "Police", "Auto repair", "Wrecking yard", "Road works" };
     const int i = int(k);
     return i >= 0 && i < int(Poi::Count) ? n[i] : "";
 }
@@ -158,6 +158,8 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "quarry", Poi::Quarry, "Quarry", 1 },
         { "shoreside", Poi::Town, "Shoreside", 0 },
         { "works_depot", Poi::Depot, "Works depot", 2 },
+        { "westvale_salvage", Poi::Salvage, "Westvale Auto Salvage", 1 },
+        { "south_garage", Poi::Garage, "Southside Auto Repair", 1 },
         { "tower", Poi::Tower, "The tower", 1 },
         { "castle_car_park", Poi::Parking, "Car park", 3 },
         { "bruna_lookout", Poi::Parking, "Bruna Lookout", 2 },

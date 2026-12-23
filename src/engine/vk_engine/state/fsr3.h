@@ -35,7 +35,7 @@ struct VulkanEngine::Fsr3State {
     bool          fg_context_valid = false;
     bool          fg_fatal         = false;
     uint64_t      fg_frame_id      = 0;  // must increment by exactly 1
-    // --- FSR3 SwapChain proxy (session 4 of docs/fsr3_plan.md) ---
+    // FSR 3 swapchain proxy. See docs/systems/performance.md.
     // The SDK takes ownership of our VkSwapchainKHR and gives back its
     // own wrapped handle plus a function table that REPLACES
     // vkAcquireNextImageKHR / vkQueuePresentKHR. The engine then routes

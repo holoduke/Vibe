@@ -6,7 +6,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <thread>
+#include <unordered_map>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -183,6 +186,57 @@ TEST_CASE("nav: a baked package reads back and is placed by its frame", "[nav]")
     REQUIRE(!cv.empty());
     w.stop();
     std::remove(file.c_str());
+}
+
+TEST_CASE("Quayside shoppers can follow the posted aisles and reach every counter and produce stand", "[nav][quayside]") {
+    const std::string base = VIBE_SOURCE_DIR "/assets/places/quayside/quayside";
+    Baked baked;
+    REQUIRE(read_baked_file(base + ".navtiles", baked));
+    NavMesh mesh;
+    REQUIRE(mesh.init(64, 32));
+    for (const auto& t : baked.tiles) REQUIRE(mesh.add_tile(t));
+
+    std::ifstream nav(base + ".nav");
+    REQUIRE(nav.good());
+    std::unordered_map<std::string, glm::vec3> nodes;
+    int tills = 0, carts = 0, indoor = 0;
+    for (std::string line; std::getline(nav, line);) {
+        INFO(line);
+        std::istringstream row(line);
+        std::string type, name;
+        row >> type >> name;
+        if (type == "link") {
+            std::string to;
+            row >> to;
+            CHECK(mesh.raycast(nodes.at(name), nodes.at(to)));
+            continue;
+        }
+        if (type != "node" && type != "spot") continue;
+        glm::vec3 target;
+        REQUIRE(bool(row >> target.x >> target.y >> target.z));
+        if (type == "node") {
+            nodes.emplace(name, target);
+            continue;
+        }
+        // Check the floor at each standing position, including the staff side of each counter.
+        std::vector<glm::vec3> path;
+        REQUIRE(mesh.find_path(nodes.at("walk0"), target, path) == PathStatus::Ok);
+        REQUIRE_FALSE(path.empty());
+        CHECK(glm::distance(path.back(), target) < .32f);
+        if (name == "queue") ++tills;
+        if (name == "browse" && target.x > 18.f) {
+            if (target.z < 9.f) ++carts;
+            if (target.z > 18.f && target.z < 20.f) ++indoor;
+        }
+    }
+    CHECK(tills == 4);
+    CHECK(carts == 4);
+    CHECK(indoor == 4);
+    CHECK(mesh.raycast({27,0,2}, {27,0,12.41f}));
+    for (float x : {23.55f,30.45f}) {
+        CHECK_FALSE(mesh.raycast({x,0,8}, {x,0,11}));
+        CHECK_FALSE(mesh.raycast({x,0,19}, {x,0,23}));
+    }
 }
 
 TEST_CASE("nav: the thread builds the tiles round a player, answers paths, and costs the game thread little", "[nav]") {

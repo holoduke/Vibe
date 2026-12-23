@@ -5,6 +5,7 @@
 // kCarKinds) % 10. The order is the wire's (an agent's look, NpcCarTaken::kind): adding a kind
 // at the end changes the meaning of every look, so it is a protocol change (net_state.h).
 #include <cstdint>
+#include <string_view>
 
 namespace vibe::npc {
 
@@ -70,12 +71,35 @@ inline constexpr const char* kRollerDir = "roller";
 // (View::style kCarPolice) is drawn with it, whatever its look's kind (jeep.cpp npc_cars_place). Never a players' car.
 constexpr int kPoliceCar = kCarKinds + 4;
 inline constexpr const char* kPoliceDir = "police";
+// Two response models follow the patrol car (response.h). Road variants
+// share the traffic envelope and look byte of their original class.
+enum RoadModel { kStrada = kPoliceCar + 3, kFaro, kQuill, kMesa, kLuma, kRoadModelEnd };
+struct RoadVariant {
+    const char* dir;
+    CarKind wire;
+    int period, slot;
+};
+inline constexpr RoadVariant kRoadVariants[] = {
+    {"strada",kSportsCar,3,1}, {"faro",kHatchback,4,3}, {"quill",kEstate,4,2},
+    {"mesa",kSuv,3,1}, {"luma",kRoadster,3,2}
+};
+static_assert(sizeof(kRoadVariants)/sizeof(*kRoadVariants)==kRoadModelEnd-kStrada);
+inline constexpr int road_model(std::string_view leaf) {
+    for (int k=kStrada;k<kRoadModelEnd;++k)
+        if (leaf==kRoadVariants[k-kStrada].dir) return k;
+    return -1;
+}
+inline constexpr bool road_variant(int model) { return model>=kStrada && model<kRoadModelEnd; }
 inline int car_kind(uint8_t look) { return int(look % kCarKinds); }
 inline int car_show_kind(uint8_t look) {
     const int k = int(look % kCarKinds), s = int(look / kCarKinds) % 21;
     if (k == kSaloon && s % 4 == 1) return kMuscle;
     if (k == kSuv && s % 3 == 2) return kJeep;
     if (k == kTruck && s == kTowSlot) return kTow;
+    for (int model=kStrada;model<kRoadModelEnd;++model) {
+        const auto& v=kRoadVariants[model-kStrada];
+        if (k==v.wire && s%v.period==v.slot) return model;
+    }
     return k;
 }
 // The look of a recovery truck (one livery for all of them), and an SUV's look moved to the nearest jeep slot.
@@ -84,7 +108,20 @@ constexpr uint8_t kTowLook = uint8_t(kTowSlot * kCarKinds + kTruck);
 constexpr uint8_t kFireLook = uint8_t(20 * kCarKinds + kAmbulance);
 inline uint8_t car_look_jeep(uint8_t look) { const int s = int(look / kCarKinds) % 21; return uint8_t((s - s % 3 + 2) % 21 * kCarKinds + kSuv); }
 // What a shown kind is on the wire and to the NPC engine.
-inline int car_wire_kind(int show) { return show == kMuscle ? int(kSaloon) : show == kJeep ? int(kSuv) : show == kTow ? int(kTruck) : show; }
+inline int car_wire_kind(int show) {
+    if (road_variant(show)) return kRoadVariants[show-kStrada].wire;
+    return show == kMuscle ? int(kSaloon) : show == kJeep ? int(kSuv) : show == kTow ? int(kTruck) : show;
+}
+// A busy parking area can lend a different body. Preserve the actual
+// borrowed model when taking it, including on the other machines.
+inline uint8_t car_model_look(int model, uint8_t look) {
+    const int kind=car_wire_kind(model);
+    for (int i=0;i<21;++i) {
+        const auto candidate=uint8_t(((look/kCarKinds+i)%21)*kCarKinds+kind);
+        if (car_show_kind(candidate)==model) return candidate;
+    }
+    return look;
+}
 inline uint8_t car_look_muscle(uint8_t look) { return car_show_kind(look) == kMuscle ? look : uint8_t(((int(look / kCarKinds) % 5) * 4 + 1) * kCarKinds + kSaloon); }
 inline int car_paint(uint8_t look) { return int(look / kCarKinds) % 10; }
 // A look of that kind keeping (as far as it can) the paint of `look`.

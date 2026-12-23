@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #include "depth_conv.glsl"
+#include "near_ground.glsl"
 #include "soil_relief.glsl"
 
 // Raymarched grass — fullscreen pass that walks an SDF blade field.
@@ -210,7 +211,7 @@ bool nf_inside(vec2 wp) {
 }
 float nf_height(vec2 wp) {
     vec3 c = textureLod(u_normal[22], (wp - g_nf_org + 0.5) / kNfSide, 0.0).rgb;
-    return c.r * 255.0 + c.g * (255.0 / 256.0) + c.b * (255.0 / 65536.0) - 64.0;
+    return near_ground_height(c);
 }
 float terrainH_mesh(vec2 wp) {
     if (max(abs(wp.x), abs(wp.y)) > kHeightmapSide * 0.5) return nf_inside(wp) ? nf_height(wp) : -1e4;      // (no ground known: no grass)

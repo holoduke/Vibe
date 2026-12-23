@@ -2,6 +2,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/gun_fx.h"
+#include "engine/gpu_decal_record.h"
+#include "engine/wall_impact.h"
 #include "engine/car_panel_hit.h"
 #include "anim/pistol_hold.h"
 #include "anim/rook_hold.h"
@@ -27,6 +29,73 @@ TEST_CASE("gunfx: the wheel arch stays clear and a later panel block can stop th
     CHECK(panel.trace({4,.3f,.4f},{5,0,0},t,n));
     CHECK(std::abs(t-.2f) < 1e-5f);
     CHECK_FALSE(panel.trace({4,.3f,.4f},{2,0,0},t,n));
+}
+
+TEST_CASE("gunfx: a wall between the eye and the tracer stops the shot", "[gunfx]") {
+    using vibe::bullet_mark::blocks_launch;
+    const glm::vec3 wall(0,0,-1);
+    CHECK(blocks_launch(true,false,wall));
+    CHECK_FALSE(blocks_launch(false,false,wall));
+    CHECK_FALSE(blocks_launch(true,true,wall));  // a moving prop still needs the physical hit
+    CHECK_FALSE(blocks_launch(true,false,{0,1,0}));
+}
+
+TEST_CASE("gunfx: facade marks track the shot across raised cladding", "[gunfx]") {
+    namespace bm = vibe::bullet_mark;
+    const glm::vec3 n(0,0,-1);
+    for (float slope : {0.f, .5f, -1.3f, 2.f, 5.f}) {
+        const auto dir = glm::normalize(glm::vec3(slope,0,1));
+        auto mark = bm::make({},n,dir,bm::Stone,1.f,.5f);
+        const auto before = mark;
+        bm::project_wall(mark,dir);
+        CHECK(glm::dot(bm::wall_normal(mark),n) > .999f);
+        CHECK(glm::dot(mark.y,bm::wall_normal(mark)) > 0.f);
+        const auto local = [&](glm::vec3 p) {
+            const auto v = p-mark.pos;
+            const float h = glm::dot(v,n)/glm::dot(mark.y,n);
+            return glm::vec2(glm::dot(v-mark.y*h,mark.x)/glm::dot(mark.x,mark.x),h);
+        };
+        CHECK(glm::length(mark.x-before.x) == 0.f);
+        CHECK(glm::length(mark.z-before.z) == 0.f);
+        CHECK(std::abs(local({}).x) < .001f);
+        CHECK(std::abs(local({}).y) < .62f);
+        if (std::abs(slope) <= 2.f) {
+            // The fire station tower's brick ribs project 14 cm beyond its box.
+            const auto front = local(-dir*(.14f/dir.z));
+            CHECK(std::abs(front.x) < .001f);
+            CHECK(std::abs(front.y) < .62f);
+        }
+        CHECK(std::abs((mark.pos+mark.y).x) <= .461f);
+        CHECK(local(-n*.12f).y < -1.f);  // no transfer through the wall
+    }
+    for (auto material : {bm::Paint,bm::Metal,bm::Wood,bm::Asphalt}) {
+        auto mark = bm::make({},n,-n,material,1.f,.5f);
+        const auto y = mark.y;
+        bm::project_wall(mark,-n);
+        CHECK(glm::length(mark.y-y)==0.f);
+        CHECK(glm::length(mark.pos)==0.f);
+    }
+}
+
+TEST_CASE("gunfx: depth writes follow nearby bullet marks and their lifetime", "[gunfx]") {
+    using namespace vibe;
+    constexpr glm::vec4 planes[4] = {{1,0,0,1},{-1,0,0,1},{0,1,0,1},{0,-1,0,1}};
+    GpuDecalRec r{{0,0,10,12},{.16f,0,0,90},{0,.05f,0,0},{0,0,.1f,5},
+                  {uint32_t(bullet_mark::kLook + bullet_mark::Paint) | (39u << 8),0,0,0}};
+    const glm::vec3 eye(0.f);
+    CHECK(r.needs_depth(eye,400,planes));
+    CHECK_FALSE(r.needs_depth(eye,300,planes));
+    r.c.x = 1.05f;
+    CHECK(r.needs_depth(eye,400,planes));
+    r.c.x = 1.5f;
+    CHECK_FALSE(r.needs_depth(eye,400,planes));
+    CHECK_FALSE(r.expired(101.9f));
+    CHECK(r.expired(102.1f));
+    r.ax.w = 0.f;
+    CHECK_FALSE(r.expired(200.f));
+    r.c.x = 0;
+    r.p.x = 11u | (39u << 8);  // regular tyre decal in the same ring slot
+    CHECK_FALSE(r.needs_depth(eye,400,planes));
 }
 
 TEST_CASE("gunfx: marks keep a metric frame under grazing hits and moving doors", "[gunfx]") {

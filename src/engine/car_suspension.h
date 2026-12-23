@@ -52,9 +52,10 @@ struct Upright {
         const float free=glm::smoothstep(.76f,1.f,std::max(d.lower,d.upper));
         if (free>0 || swing!=0) {
             const float unloaded=1.f-glm::smoothstep(-.19f*radius,.17f*radius,travel);
-            const float sign=d.lower>=d.upper ? 1.f:-1.f;
-            const float target=free*std::clamp(sign*(.12f+.45f*unloaded)+
-                .18f*std::clamp(force/(mass*18.f+1.f),-1.f,1.f),-.65f,.65f);
+            const float cant=d.fold_angle(1.f);
+            const float hinge=-cant/(cant>0.f ? .84f:.98f);
+            const float target=std::clamp(hinge*(.12f+.45f*unloaded)+
+                free*.18f*std::clamp(force/(mass*18.f+1.f),-1.f,1.f),-.65f*free,.65f*free);
             swing_rate=(swing_rate+dt*155.f*(target-swing))/(1.f+dt*(6.5f+155.f*dt));
             swing=std::clamp(swing+dt*swing_rate,-.72f,.72f);
             // Drop shortens the measured spring on the next step. Applying

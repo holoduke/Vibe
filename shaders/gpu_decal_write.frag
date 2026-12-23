@@ -13,12 +13,13 @@ layout(location = 2) out vec4 o_g1;
 float from_srgb(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 
 void main() {
-    uint tile = gd_ctl.tiles[v_k];
+    uint tile = gd_tile(v_k);
     uint ntx = uint(pc.screen.z);
     ivec2 loc = ivec2(gl_FragCoord.xy) - ivec2(int(tile % ntx), int(tile / ntx)) * int(kGdTile);
     uint li = uint(loc.y) * kGdTile + uint(loc.x);
     if ((gd_out.bits[v_k * 8u + (li >> 5)] & (1u << (li & 31u))) == 0u) discard;
     uvec4 v = gd_out.px[v_k * 256u + li];
+    gl_FragDepth = (pc.ring.w & 2u) != 0u ? gd_out.depth[v_k * 256u + li] : gl_FragCoord.z;
     o_scene = vec4(unpackHalf2x16(v.z), unpackHalf2x16(v.w));
     o_g0 = vec4(from_srgb(float(v.x & 255u) / 255.0), from_srgb(float((v.x >> 8) & 255u) / 255.0),
                 from_srgb(float((v.x >> 16) & 255u) / 255.0), float(v.x >> 24) / 255.0);

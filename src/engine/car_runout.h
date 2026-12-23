@@ -23,6 +23,19 @@ struct Runout {
         // arm of the road reaction about the axle.
         return {a*(1.f-c),-a*s,-tilt(rim)*s,-tilt(rim)*c};
     }
+    // Wheel-to-wheel and wheel-to-body contacts use the axle as drawn.
+    // The rim wobbles inside the steered upright. Static alignment acts
+    // on the whole assembly in body space, around the hub centre.
+    static glm::vec3 contact_axis(float steer,float cant,float roll,float rim,float toe,float camber) {
+        const glm::vec3 up(0,1,0),back(0,0,1);
+        auto m=glm::mat4(1);
+        if (toe!=0) m=glm::rotate(m,-toe,up);
+        if (camber!=0) m=glm::rotate(m,-camber,back);
+        if (steer!=0) m=glm::rotate(m,steer,up);
+        if (cant!=0) m=glm::rotate(m,cant,back);
+        if (rim>0) m=pose(m,roll,rim);
+        return glm::vec3(m[0]);
+    }
     static glm::mat4 pose(glm::mat4 axle,float roll,float rim) {
         const auto m=glm::rotate(axle,roll,glm::vec3(1,0,0));
         return rim>0 ? glm::rotate(m,tilt(rim),glm::vec3(0,0,1)):m;

@@ -279,7 +279,12 @@ public:
     // pole): boxes in its own frame as one dynamic body at `pos`/`rot`, of `mass` kg (inertia from the boxes), born
     // moving. And a static height field of n x n heights (rows along z) from `origin`, `cell` apart: the ground under
     // such a piece where the physics has none (beyond the home tile). Both are removed with remove_body.
-    uint32_t add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass, glm::vec3 linvel, glm::vec3 angvel);
+    // Set swept_shots when the caller traces projectiles and supplies their impulses itself.
+    uint32_t add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass,
+                                 glm::vec3 linvel, glm::vec3 angvel, bool swept_shots=false);
+    // Loose stone. Points in the rendered model's local frame, in metres.
+    uint32_t add_debris_hull(const std::vector<glm::vec3>& points, glm::vec3 pos, glm::quat rot,
+                             float mass, glm::vec3 linvel, glm::vec3 angvel);
     uint32_t add_ground_patch(const float* heights, int n, glm::vec2 origin, float cell);
     // THE TYRE WALLS (2026-12-05; engine/tyre_wall.h, vk_engine/places/tyre_walls.cpp): a stack of n tyres (n = 1:
     // one) as one rubber body - n cylinders of radius r and half height hh one over another along its own y, its
@@ -463,7 +468,7 @@ public:
     // out of the car toward what it touched, the speed the two met at along it and slid along it.
     // `fresh`: a contact that began; else one that went on. `other_car`: the other car's key + 1
     // (vehicle_set_cars), 0 anything else.
-    struct VehicleContact { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other_car = 0; };
+    struct VehicleContact { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other_car = 0; ObstacleMaterial material = ObstacleMaterial::Concrete; };
     struct PeerDamage {
         std::vector<car_skin::Dent> dents;
         glm::vec3 local{0}, inward{0}, point{0};

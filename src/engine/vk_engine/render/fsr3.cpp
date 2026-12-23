@@ -465,7 +465,7 @@ void VulkanEngine::dispatch_fsr3(VkCommandBuffer cmd) {
 }
 
 // ============================================================================
-// FSR3 SwapChain proxy — session 4 of docs/fsr3_plan.md
+// FSR 3 swapchain proxy. See docs/systems/performance.md.
 // ============================================================================
 
 void VulkanEngine::init_fsr3_swapchain() {

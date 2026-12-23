@@ -4,6 +4,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/scatter.h"
+#include "engine/bruna_fall.h"
 
 #include <map>
 #include <utility>
@@ -15,6 +16,37 @@ struct VulkanEngine::ScreeState {
     ScatterParams params{};                  // the rule's inputs (build_scatter_from; trees not kept)
     bool          have_params = false;
     Mesh          mesh[kScreeMeshes]{};      // the angular scree meshes
+    // The same four shapes in motion on Mount Bruna.
+    std::vector<glm::vec3> hull[kScreeMeshes];
+    volcano::fall::Sequence sequence;
+    volcano::fall::Fall fall;
+    struct Loose {
+        uint32_t id{}, handle{};
+        glm::mat4 model{1}, previous{1};
+        glm::vec3 velocity{};
+        float cooldown{};
+    };
+    std::array<Loose,volcano::fall::capacity> loose{};
+    uint32_t ground{};
+    float age{};
+    int released{};
+    void tick_fall(VulkanEngine& engine, float dt);
+    void clear_fall(PhysicsWorld& physics);
+
+    template<class Draw>
+    void draw_fall(VkCommandBuffer cmd, const Mesh& cube, Draw draw) const {
+        if (!ground) return;
+        const VkDeviceSize offset = 0;
+        for (int i=0; i<released; ++i) {
+            if (!loose[i].id) continue;
+            const auto& rock = mesh[fall.stones[i].kind];
+            vkCmdBindVertexBuffers(cmd, 0, 1, &rock.vertex_buffer, &offset);
+            vkCmdBindIndexBuffer(cmd, rock.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+            draw(loose[i], rock.index_count);
+        }
+        vkCmdBindVertexBuffers(cmd, 0, 1, &cube.vertex_buffer, &offset);
+        vkCmdBindIndexBuffer(cmd, cube.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+    }
     // A chunk = kChunkCells x kChunkCells of the rule's 5 m cells.
     static constexpr int   kChunkCells = 8;  // 40 m
     struct Chunk { std::vector<ScatterInstance> rocks[kScreeMeshes]; glm::vec3 mn{ 0.0f }, mx{ 0.0f }; };

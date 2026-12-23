@@ -207,7 +207,7 @@ struct SceneUBO {
     // per-channel absorption coefficient (red attenuates fastest by
     // default), .w is density scale (1 = engine default).
     glm::vec4  water_river_extinct;
-    // ReSTIR GI runtime knobs (session 3+ in docs/restir_plan.md).
+    // Forward ReSTIR GI parameters.
     //   .x = enabled (0/1) — gates the temporal reservoir read in cube.frag
     //   .y = M_max (sample-count cap; default 32). Higher = more lag but
     //        less noise on stable surfaces.

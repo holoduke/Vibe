@@ -20,6 +20,8 @@ layout(local_size_x = 16, local_size_y = 16) in;
 #include "depth_conv.glsl"
 #include "wheel_blur.glsl"
 #include "decal_looks.glsl"
+#include "bullet_mark.glsl"
+#include "tyre_mark.glsl"
 #include "people_gbuf.glsl"      // (skin's packed roughness / specular)
 
 layout(set = 0, binding = 4) uniform sampler2D u_depth;
@@ -41,18 +43,121 @@ uint pack_g1(vec4 g) {
     return uint(round(g.r * 1023.0)) | (uint(round(g.g * 1023.0)) << 10) | (uint(round(g.b * 1023.0)) << 20) | (uint(round(g.a * 3.0)) << 30);
 }
 
+// A strip carries its distance along the tyre path in seed and its two
+// endpoint densities and lateral smear in the unused RGB tint channels.
+GdLook gd_tyre(GpuDecal d, vec3 l, vec3 track, bool loose, float fade, float ratio,
+               float pixelsPerMetre, vec3 albedo, vec3 N, float rough, float h) {
+    const float pad = .085;   // tyre_mark::kOverlap, metres
+    float halfLen = length(d.ax.xyz);
+    float x = l.x * halfLen;
+    float t = clamp(.5 + .5 * x / max(.001, halfLen - pad), 0., 1.);
+    float station = uintBitsToFloat(d.p.y) + x;
+    float px = length(d.az.xyz) * pixelsPerMetre;
+    float detail = smoothstep(1.3, 5., px);
+    float across = l.z;
+    float side = abs(across);
+    float scuff = gd_vn(vec2(station * 1.7, across * 7.));
+    float grain = gd_vn(vec2(station * 26., across * 13.));
+    float edge = tyre_edge(side, detail, grain);
+    float density = mix(track.r, track.g, t) * fade * edge;
+    density *= smoothstep(.3, .7, dot(N, normalize(d.ay.xyz))) * (1. - smoothstep(.65, 1., abs(l.y)));
+    float high = max(h - .4, 0.);
+    density *= 1. - clamp(30. * high * high * (1. - ratio), 0., 1.);
+    // The two feathers add to one even if successive samples cover different
+    // distances. Blend optical density so two half coats match one full coat.
+    density *= smoothstep(0., 2. * pad, halfLen - abs(x));
+    density *= .70 + .60 * scuff + detail * .56 * (grain - .5);
+    GdLook o;
+    o.wet = 0.;
+    if (loose) {
+        // Compressed earth with a broken shoulder and a shallow bank.
+        float bank = smoothstep(.52, .87, side);
+        float lug = abs(fract(station * 5. - side * .24) - .5);
+        density *= .86 + detail * (.28 * smoothstep(.06, .23, lug) - .14);
+        o.nn = normalize(N - normalize(d.az.xyz) * sign(across) * bank * .34);
+        o.col = albedo * mix(vec3(.39, .34, .29), vec3(.96, .88, .78), bank);
+        o.rgh = max(rough, .83);
+        o.a = 1. - exp2(-1.48 * density);
+    } else {
+        density *= tyre_ribs(side, detail, track.b);
+        o.nn = N;
+        o.col = min(albedo, vec3(.009, .009, .010));
+        o.rgh = min(rough, .51);
+        o.a = 1. - exp2(-1.81 * density);
+    }
+    return o;
+}
+
+// Vehicle damage on standing surfaces. Looks 14..16 follow ObstacleMaterial.
+// The unused tint contains the striking car's finish. Ratio is normal crush.
+GdLook gd_structure(int kind, GpuDecal d, vec3 l, vec3 paint, float strength, float crush,
+                    vec3 albedo, vec3 N, float rough) {
+    vec2 uv = l.xz;
+    float seed = uintBitsToFloat(d.p.y);
+    vec2 p = uv * vec2(length(d.ax.xyz), length(d.az.xyz));
+    float face = smoothstep(.44, .85, dot(N, normalize(d.ay.xyz)));
+    float fade = strength * face * (1. - smoothstep(.55, 1., abs(l.y)));
+    float grit = gd_vn(p * 41. + seed);
+    float chip = gd_vn(p * 13. - seed);
+    float edge = length(uv) + (chip - .5) * .32 + (grit - .5) * .16;
+    float hollow = 1. - smoothstep(.24, .69, edge);
+    float lip = 1. - smoothstep(.025, .16, abs(edge - .51));
+    // Narrow horizontal streaks continue at the same height on a sliding contact.
+    float brush = gd_vn(vec2(p.x * 4. + seed, p.y * 115.));
+    float streak = smoothstep(.34, .68, brush + (grit - .5) * .4);
+    float rub = streak * (1. - smoothstep(.46, 1., abs(uv.y) + (chip - .5) * .22))
+                       * (1. - smoothstep(.66, 1., abs(uv.x)));
+    vec3 primer = mix(albedo * .28, paint * .70, smoothstep(.55, .91, brush));
+    vec3 exposed;
+    float fracture = 0.;
+    float depth = crush * (.18 * hollow + .32 * lip);
+    float finish;
+    if (kind == 15) {
+        // Bright bare steel on the creased rim of a darker dent.
+        exposed = albedo * (.32 + .26 * grit) + vec3(.32, .34, .36) * lip;
+        finish = mix(.51, .24, lip);
+        depth += crush * hollow * .38;
+        primer += vec3(.18) * smoothstep(.81, .94, brush);
+    } else if (kind == 16) {
+        // The torn fibres run farther along the board than across it.
+        float fibre = gd_vn(vec2(p.x * 6., p.y * 84.) + seed);
+        fracture = smoothstep(.63, .82, fibre) * (1. - smoothstep(.36, 1., length(uv * vec2(1.,1.55))));
+        exposed = vec3(.43,.235,.098) * (.44 + .83 * fibre);
+        finish = .89;
+    } else {
+        // Radiating hairline fractures and exposed aggregate on masonry.
+        vec2 q = uv + .085 * (vec2(grit,chip) - .5);
+        float spoke = abs(sin(3. * atan(q.y,q.x + 1.e-5) + seed + .56 * chip));
+        fracture = (1. - smoothstep(.014,.075,spoke)) * (1. - smoothstep(.52,.98,edge));
+        exposed = mix(albedo * .28, vec3(.29,.265,.225), .22 + .76 * grit) + .13 * lip;
+        exposed *= 1. - .82 * fracture;
+        finish = .96;
+    }
+    float scar = crush * max(max(hollow, lip), fracture);
+    GdLook o;
+    o.a = clamp(fade * max(scar, rub * (.87 - .32 * crush)), 0., 1.);
+    o.col = mix(primer, exposed, smoothstep(.06, .48, scar));
+    o.rgh = mix(min(.63,rough), finish, scar);
+    vec3 slope = normalize(d.ax.xyz) * uv.x + normalize(d.az.xyz) * uv.y;
+    o.nn = normalize(N - slope * depth + normalize(d.az.xyz) * (.09 * (brush - .5)));
+    o.wet = 0.;
+    return o;
+}
+
 void main() {
     uint li = gl_LocalInvocationIndex;
     if (li < 8u) s_bits[li] = 0u;
     barrier();
     uint k = gl_WorkGroupID.x;
-    uint tile = gd_ctl.tiles[k];
+    uint tile = gd_tile(k);
     uint ntx = uint(pc.screen.z);
     ivec2 pix = ivec2((tile % ntx) * kGdTile + gl_LocalInvocationID.x, (tile / ntx) * kGdTile + gl_LocalInvocationID.y);
     bool changed = false;
+    float depth = 0.;
     vec4 g0 = vec4(0.0), g1 = vec4(0.0), sc = vec4(0.0);
     if (pix.x < int(pc.screen.x) && pix.y < int(pc.screen.y)) {
         float zb = texelFetch(u_depth, pix, 0).r;
+        depth = zb;
         g0 = texelFetch(u_g0, pix, 0);
         g1 = texelFetch(u_g1, pix, 0);
         int mat = surface_material(int(g0.a * 255.0 + 0.5));
@@ -68,6 +173,8 @@ void main() {
             bool person = mat == 4 || mat == 9;
             vec3 albedo = pre ? vec3(0.2) : g0.rgb;
             vec3 N = pre ? vec3(0.0, 1.0, 0.0) : octa_decode(g1.xy);
+            vec3 receiver = N;
+            float displacement = 0.;
             float rough = pre ? 0.9 : g1.b;
             // (car paint, 12 and 13: .b packs the clear coat's roughness in its top 5 bits over the flakes' glint -
             //  cube.frag CAR PAINT; a decal works on the coat's and the code is packed again below)
@@ -90,10 +197,13 @@ void main() {
                     uint slot = gd_ctl.vis[w * 32u + b];
                     GpuDecal d = gd_store.decals[slot];
                     vec3 r = wp - d.c.xyz;
-                    vec3 l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
-                    if (any(greaterThan(abs(l), vec3(1.0)))) continue;
                     uint flags = (d.p.x >> 8) & 0xFFu;
                     int look = int(d.p.x & 0xFFu);
+                    vec3 l, wallNormal;
+                    bool wall = look == bmFirst + bmStone && slot >= pc.ring.x;
+                    if (wall) l = bm_local(r,d.ax.xyz,d.ay.xyz,d.az.xyz,wallNormal);
+                    else l = vec3(dot(r, d.ax.xyz) / dot(d.ax.xyz, d.ax.xyz), dot(r, d.ay.xyz) / dot(d.ay.xyz, d.ay.xyz), dot(r, d.az.xyz) / dot(d.az.xyz, d.az.xyz));
+                    if (any(greaterThan(abs(l), vec3(1.0)))) continue;
                     if (look >= bmFirst) {
                         // A parked car must not pick up a mark projected onto the road behind it.
                         if (look == bmFirst + bmPaint) {
@@ -103,21 +213,49 @@ void main() {
                         else if (metal || mat == 15) look = bmFirst + bmMetal;
                     } else if (mat == 15) continue;
                     if (person && (flags & kGdcPeople) == 0u) continue;
-                    if (metal && (flags & kGdcVehicles) == 0u) continue;
+                    bool structure = look >= 14 && look <= 16;
+                    if (structure && (cpaint || int(g0.a * 255. + .5) == kRollingWheel)) continue;
+                    if (metal && (flags & kGdcVehicles) == 0u && !(structure && look == 15)) continue;
                     // its fades: in after birth, out at the end of its life, and out when it is among
                     // the ring's oldest 256 (the next to be written over)
                     float age = pc.eye.w - d.c.w;
                     float fade = d.ay.w > 0.0 ? clamp(age / d.ay.w, 0.0, 1.0) : 1.0;
                     if (d.ax.w > 0.0 && d.az.w > 0.0) fade *= clamp((d.ax.w - age) / d.az.w, 0.0, 1.0);
-                    if (pc.ring.w != 0u && slot >= pc.ring.x) {
+                    if ((pc.ring.w & 1u) != 0u && slot >= pc.ring.x) {
                         uint from_oldest = (slot - pc.ring.x + pc.ring.y - (pc.ring.z - pc.ring.x)) % pc.ring.y;
                         fade *= clamp(float(from_oldest + 1u) / 256.0, 0.0, 1.0);
                     }
                     vec2 sr = unpackHalf2x16(d.p.w);
                     if (fade * sr.x <= 0.002) continue;
-                    GdLook o = gd_look(look, (flags & kGdcOmni) != 0u || (pre && look >= bmFirst), l, r,
-                                       normalize(d.ax.xyz), normalize(d.ay.xyz), normalize(d.az.xyz),
-                                       sr.x * fade, uintBitsToFloat(d.p.y), sr.y, albedo, N, rough, h);
+                    vec4 tint = unpackUnorm4x8(d.p.z);
+                    GdLook o;
+                    if (look >= bmFirst) {
+                        vec3 axis = wall ? wallNormal : normalize(d.ay.xyz);
+                        float facing = pre || (flags & kGdcOmni) != 0u ? 1. : smoothstep(.15,.5,dot(receiver,axis));
+                        float coverage = sr.x * fade * facing * (1.-smoothstep(.62,1.,abs(l.y)));
+                        vec3 eye = pc.eye.xyz - wp;
+                        float pixels = length(d.az.xyz)*pc.params.z / max(.1,length(eye));
+                        float shift;
+                        o = bullet_surface(look-bmFirst,l.xz,uintBitsToFloat(d.p.y),coverage,albedo,receiver,
+                                           d.ax.xyz,axis,d.az.xyz,normalize(eye),pixels,shift);
+                        // Overlapping hits share the original receiver. A second rim
+                        // cannot fill an existing hole or add its depth twice.
+                        if (o.a > .002) {
+                            shift *= o.a;
+                            displacement = min(displacement,shift) < 0. ? min(displacement,shift) : max(displacement,shift);
+                        }
+                    } else if (structure) {
+                        o = gd_structure(look, d, l, tint.rgb, sr.x * fade, sr.y, albedo, N, rough);
+                    } else if (look == kGdTyre) {
+                        if (cpaint) continue;
+                        float ppm = pc.params.z / max(.1, distance(wp, pc.eye.xyz));
+                        o = gd_tyre(d, l, tint.rgb, (flags & kGdcNormal) != 0u, sr.x * fade, sr.y,
+                                    ppm, albedo, N, rough, h);
+                    } else {
+                        o = gd_look(look, (flags & kGdcOmni) != 0u, l, r,
+                                    normalize(d.ax.xyz), normalize(d.ay.xyz), normalize(d.az.xyz),
+                                    sr.x * fade, uintBitsToFloat(d.p.y), sr.y, albedo, N, rough, h);
+                    }
                     if (o.a <= 0.002) continue;
                     if (look >= bmFirst && (cpaint || mat == 15) && o.a > .85) {
                         // Where the coat is gone, stop shading the paint flakes and
@@ -126,7 +264,6 @@ void main() {
                         g1.a = o.rgh < .45 ? 2./3. : 0.;
                         cpaint = false;
                     }
-                    vec4 tint = unpackUnorm4x8(d.p.z);
                     if (tint.a > 0.0) o.col *= mix(vec3(1.0), tint.rgb * 2.0, tint.a);
                     if ((flags & kGdcAlbedo) != 0u) albedo = mix(albedo, o.col, o.a);
                     if ((flags & kGdcRough) != 0u) rough = mix(rough, o.rgh, o.a);
@@ -136,6 +273,15 @@ void main() {
                 }
             }
             if (changed) {
+                if (abs(displacement) > .00001 && (pc.ring.w & 2u) != 0u) {
+                    // Offset the original homogeneous clip position. No subtraction
+                    // of large world coordinates, valid for either Z convention.
+                    vec3 travel = normalize(pc.eye.xyz - wp) * displacement;
+                    vec4 delta = pc.vp * vec4(travel*w4.w,0.);
+                    depth = clamp((zb + delta.z) / (1. + delta.w), 0., 1.);
+                    if ((pc.ring.w & 4u) != 0u && displacement < 0. && depth != zb)
+                        atomicMax(gd_ctl.maxRecessUm, uint(-displacement * 1e6));
+                }
                 // wetness: water fills the pores (darker), a film on top (smoother) - the rain's rule
                 albedo *= mix(1.0, 0.6, wet);
                 rough = mix(rough, min(rough, 0.12), wet);
@@ -155,6 +301,7 @@ void main() {
     }
     if (changed) {
         gd_out.px[k * 256u + li] = uvec4(pack_g0(g0), pack_g1(g1), packHalf2x16(sc.rg), packHalf2x16(sc.ba));
+        if ((pc.ring.w & 2u) != 0u) gd_out.depth[k * 256u + li] = depth;
         atomicOr(s_bits[li >> 5], 1u << (li & 31u));
     }
     barrier();

@@ -4,6 +4,7 @@
 #include "npc/officer_scene.h"
 #include "npc/tow_rule.h"
 #include "npc/queue_reroute.h"
+#include "npc/traffic_follow.h"
 
 namespace vibe::npc {
 
@@ -78,6 +79,12 @@ void World::Impl::build_things() {
         if (a.kind != Kind::Car || a.gone > 0.0f || (a.cs != Cruise && a.cs != Approach)) continue;
         things.push_back({ a.s, a.lat * float(a.dir), a.speed * float(a.dir), kCarKind[car_kind(a.look)].half_l, kCarKind[car_kind(a.look)].half_w, int(i), a.siren });      // (each kind its own length: car_kinds.h)
         things.back().forgood = a.driverless;
+        // A driver returning after a pass can have the steering target
+        // in our lane before the car itself has gathered sideways speed.
+        if (a.ov && a.speed > .1f) {
+            const float target = a.ov == 2 ? kLane : a.ov_lat;
+            things.back().across = float(a.dir) * std::clamp((target - a.lat) / 1.6f, -1.7f, 1.7f);
+        }
     }
     // The players' cars. Finding one on a long road costs a look along all of it, so where
     // each was found is kept: one that has moved is looked for near there, one that stands
@@ -107,6 +114,7 @@ void World::Impl::build_things() {
         const float ca = std::abs(glm::dot(f, d)), sa = std::sqrt(std::max(0.0f, 1.0f - ca * ca));
         things.push_back({ at.s, at.goff, glm::dot(glm::vec2(o.vel.x, o.vel.z), d), ca * o.half_l + sa * o.half_w, ca * o.half_w + sa * o.half_l, 1000 + int(o.id % 100000u), false, o.hole });
         things.back().forgood = o.hole || (o.id >= 50000u && o.id < 60000u);      // (a hole; a body lying on the road: jeep.cpp npc_feed_obstacles)
+        things.back().across = glm::dot(glm::vec2(o.vel.x, o.vel.z), glm::vec2(-d.y, d.x));
     }
     obs_at.swap(seen);
     // (THE COURSE CLOSED AT A PLACE: open again when the thing is gone, or nobody has failed there for 90 s)
@@ -144,6 +152,7 @@ void World::Impl::build_things() {
             const glm::vec2 f(std::sin(b.yaw), -std::cos(b.yaw));
             const float ca = std::abs(glm::dot(f, dd)), sa = std::sqrt(std::max(0.0f, 1.0f - ca * ca));
             things.push_back({ s, g, glm::dot(f, dd) * b.v, ca * b.hl + sa * b.hw, ca * b.hw + sa * b.hl, b.key, false });
+            things.back().across = glm::dot(f, glm::vec2(-dd.y, dd.x)) * b.v;
         }
     }
 }
@@ -186,6 +195,34 @@ bool World::Impl::strip_drivable(const Agent& c, float lat, float ahead) const {
     return true;
 }
 
+static void seat_officer(Agent& a, const Agent& c) {
+    a.cm_state = 0; a.cm_leg = 0; a.cm_t = 0.0f;
+    a.hidden = true; a.car = -1; a.act = 0; a.act_t = 0.0f;
+    a.pos = c.pos; a.yaw = c.yaw; a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand;
+    a.mood = Mood::Calm; a.manner = a.style = a.item = 0; a.gun_out = false;
+}
+
+// Both the course and side roads wait for the same officer. The car's recall
+// clock keeps ticking even when the officer's walk or door animation cannot.
+static bool police_ready_to_leave(Agent& c, std::vector<Agent>& agents, std::ostream& log) {
+    c.siren = false; c.lights = true;
+    if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
+    Agent* officer = c.officer >= 0 && size_t(c.officer) < agents.size() ? &agents[size_t(c.officer)] : nullptr;
+    constexpr float recall_limit = 5.f * 60.f;
+    if (c.call == 3 && c.call_t >= recall_limit && !c.driverless && !c.hidden && c.gone <= 0.f &&
+        officer && officer->role == Officer && officer->cm_place == int(&c - agents.data()) &&
+        officer->cm_state != 0 && officer->cm_state != kOfficerDown && officer->gone <= 0.f) {
+        // Keep the car where it stopped. Cancel stale foot orders before
+        // seating its own driver so the next dispatch can use the same crew.
+        log << "unit " << officer->cm_place << " recovered officer " << c.officer << " after five minutes of recall\n";
+        officer->talk_hold = officer->fight = officer->fight_back = officer->fight_homed = false;
+        officer->fight_v = 0.f;
+        seat_officer(*officer, c);
+    }
+    c.call_out = !officer_in_car(c.officer < 0, officer ? officer->cm_state : kOfficerDown);
+    return c.call == 3 && !c.call_out && c.call_t > 1.0f;
+}
+
 float World::Impl::police_on_call(Agent& c, float dt, float v, float& lat_want) {
     c.call_t += dt;
     const float ahead = sdiff(c.call_s, c.s) * float(c.dir);       // metres to the stopping place, the way it drives (behind: < 0)
@@ -219,14 +256,11 @@ float World::Impl::police_on_call(Agent& c, float dt, float v, float& lat_want) 
         if (c.call_t > 900.0f) { c.call = 0; c.siren = false; c.siren_t = 120.0f; }      // (it never got there: the call is dropped - the centre sends again)
         return v;
     }
-    c.siren = false; c.lights = true; lat_want = kCallLat;
-    if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
-    const bool in_car = officer_in_car(c.officer < 0, c.officer < 0 ? 0 : agents[size_t(c.officer)].cm_state);      // (THE DRIVER IS THE OFFICER: officer_scene.h)
-    c.call_out = !in_car;
-    if (c.call == 3 && in_car && c.call_t > 1.0f) { c.call = 0; c.lights = false; c.call_out = false; c.siren_t = rng.range(60.0f, 170.0f); c.held = 0.0f; c.jam = 0.0f; }
+    lat_want = kCallLat;
+    if (police_ready_to_leave(c, agents, clog)) { c.call = 0; c.lights = false; c.siren_t = rng.range(60.0f, 170.0f); c.held = 0.0f; c.jam = 0.0f; }
     // (OFF THE LANE BEFORE IT STANDS - npc/officer_scene.h call_pull_over: still partly in the lane, it creeps on over
     //  to the shoulder; what is ahead still stops it - `v`, the traffic's rules)
-    if (c.call == 2) { const float pv = call_pull_over(c.lat, kCallLat, ahead, in_car); if (pv > 0.0f) return std::min(v, pv); }
+    if (c.call == 2) { const float pv = call_pull_over(c.lat, kCallLat, ahead, !c.call_out); if (pv > 0.0f) return std::min(v, pv); }
     return 0.0f;
 }
 
@@ -342,7 +376,7 @@ void World::Impl::step_officer(Agent& a, float dt) {
         break; }
     default:
         a.act_t += dt; a.pose = Pose::Stand;
-        if (a.act_t >= kActTime[int(Act::CarEnter)]) { a.act = 0; a.act_t = 0.0f; a.car = -1; a.hidden = true; a.cm_state = 0; }
+        if (a.act_t >= kActTime[int(Act::CarEnter)]) seat_officer(a, c);
         break;
     }
 }
@@ -958,11 +992,7 @@ void World::Impl::route_call(Agent& c, float dt) {
         return;
     }
     if (c.call == 0) return;
-    c.siren = false; c.lights = true;
-    if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
-    const bool in_car = officer_in_car(c.officer < 0, c.officer < 0 ? 0 : agents[size_t(c.officer)].cm_state);      // (THE DRIVER IS THE OFFICER: officer_scene.h)
-    c.call_out = !in_car;
-    if (c.call == 3 && in_car && c.call_t > 1.0f) route_back(c);
+    if (police_ready_to_leave(c, agents, clog)) route_back(c);
 }
 
 void World::Impl::step_route(Agent& c, float dt) {
@@ -1209,13 +1239,14 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         const bool pulling_out = space && c.ov == 1 && me_v < 3.0f && t.key == c.ov_key && r.v < 1.0f && r.gap >= 6.0f;
         const float reach = c.ov ? std::clamp((pulling_out ? 0.5f : 0.35f) * std::max(r.gap, 0.0f), 0.0f, std::abs(c.lat_cmd - c.lat)) : 0.0f;
         const float lat_then = c.lat + (c.lat_cmd > c.lat ? reach : -reach);
-        if (r.lat < std::min(lat_then, c.lat_cmd) - w || r.lat > std::max(lat_then, c.lat_cmd) + w) continue;
+        if (r.lat < std::min(lat_then, c.lat_cmd) - w || r.lat > std::max(lat_then, c.lat_cmd) + w) {
+            // Ease off for a merge without treating it as a stopped car to pass.
+            if (r.v < -.5f || !merging_ahead(r.lat - c.lat_cmd, t.across * float(c.dir), w,
+                                             r.gap, r.gc - r.gap, me_v - r.v)) continue;
+        }
         if (r.v >= -0.5f) {
             // going my way, or standing: no nearer than the time gap, never too fast to stop
-            const float room = r.gap - (r.v < 1.0f ? 8.0f : 2.5f);
-            float vl = room > 0.0f ? std::sqrt(r.v * r.v + 2.0f * 2.4f * room) : 0.0f;
-            if (r.gap < 12.0f + 2.5f * me_v) vl = std::min(vl, std::max(0.0f, r.v + (room - (c.ov ? 0.5f : c.gap_t) * std::max(r.v, 0.0f)) * 0.5f));
-            v = std::min(v, vl);
+            v = std::min(v, traffic_follow(me_v, r.gap, r.v, c.ov ? .5f : c.gap_t, 8.f, 2.5f));
         } else {
             // coming at me in the strip I drive on
             const float ttc = r.gap / std::max(me_v - r.v, 0.1f);
@@ -1458,6 +1489,8 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         if (c.yield > 0.0f) { lat_want = kShoulder; v = std::min(v, want * 0.6f); }
         else if (meets) lat_want = kShoulder;
     }
+    if (space && space->has_slow_zones() && !c.siren)
+        v = space->approach_speed(vs_box_of(c), v);
     return v;
 }
 

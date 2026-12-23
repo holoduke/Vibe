@@ -1,7 +1,6 @@
 #pragma once
 
-// Phase 1 procedural heightmap terrain. One non-streaming region; the
-// streaming chunk manager arrives in Phase 2 (see docs/terrain_plan.md).
+// Procedural heightmap terrain. See docs/systems/terrain.md.
 //
 // Coordinate convention:
 //   - World +Y is up.

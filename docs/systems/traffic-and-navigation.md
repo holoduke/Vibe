@@ -2,6 +2,30 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Traffic around a roadside recovery
+
+[VehicleSpace](../../src/npc/vehicle_space.cpp) gives moving responders priority over stationary beacons. A driver stays on the shoulder until the rear of the responder clears the driver's bumper. Vehicles on a separate level of a flyover are excluded.
+
+[Commuters](../../src/npc/commute.cpp) check their actual position before stopping on the shoulder. A car already crossing a junction continues across. When a moving responder approaches, commuters defer new passes and release any reserved passage for a pass they have yet to start. A driver already steering around an obstacle completes the manoeuvre.
+
+[Quarry trucks](../../src/npc/quarry.cpp) slow down before steering around a parked vehicle on an open road. They check the width of the obstruction and the available pavement. Before entering the opposing lane, the driver checks for approaching traffic along the road around the bend and allows time for the slow swing out. Close clearance checks use the sides of the vehicles when the gap between their bounding circles is too small to decide. They wait behind a live queue and on narrow roads.
+
+[Recovery trucks](../../src/npc/works.cpp) check the gap between two queues that have pulled over. A red light, a gate or a pedestrian cannot trigger a pass. If both lanes are blocked at the wreck, the truck brakes early to leave room to turn and reverse up to it. It waits while another vehicle occupies the loading area.
+
+The [game](../../src/engine/vk_engine/people/works_world.cpp) and [server](../../src/server/server.cpp) give drivers the same outline used by the collision check. The outline grows from 8.8 m to 9.8 m as the deck slides out. During a three-point turn, following drivers keep the start of the turn clear until the truck begins its final reverse or finishes turning with the load. The driver can shorten the last forward leg once the deck points at the wreck. A loaded truck keeps priority for the first 75 m around the wreck while merging back into traffic.
+
+The `[drivingai]` tests exercise these decisions. The `[tow]` tests also cover the route to [Westvale Auto Salvage](places.md#westvale-auto-salvage).
+
+## Driver decisions in traffic and races
+
+[Highway drivers](../../src/npc/npc_traffic.cpp) and [commuters](../../src/npc/commute.cpp) look for vehicles moving into their path. The [merge check](../../src/npc/traffic_follow.h) compares the time a vehicle will occupy the lane with the time it will take the two cars to pass each other. It looks up to 1.6 seconds ahead for lane entry. Highway drivers can also see a nearby driver's intended return from a pass. Commuters use the direction of their route at the other car, so a curve does not count as a lane change.
+
+The following distance grows with the leader's speed and the driver's preferred time gap. At a stop, highway drivers leave eight metres for manoeuvring and commuters leave three. A fast approach adds up to four metres of braking room. These adjustments happen before the vehicle collision check.
+
+[Race drivers](../../src/game/race.h) use the [projected width and velocity](../../src/game/race_cars.h) of each rival, including cars spinning across the track. They look ahead by braking distance and check both passing lanes for approaching traffic. A driver holds position in a blocked queue and checks behind before reversing out of trouble. Drivers approaching the narrow route around a dirt jump make room to merge.
+
+Run `bash tools/dev/bld.sh --tests=drivingai` for the focused checks. The Northbank simulation approaches a wreck at 44 m/s and measures clearance with and without a passing lane. The longer `[traffic]` and `[race]` runs include the half-hour traffic simulation and a four-car, three-lap dirt race.
+
 ## Detours around stopped vehicles
 
 [Traffic](../../src/npc/npc_traffic.cpp) checks the lane in the shared vehicle space after a sustained stop. The first check is staggered by driver patience, with a base wait of 14 seconds. A failed search can retry every eight seconds. Cars can detect an obstruction even when it only appears in the collision guard. Pedestrians, stop lines, road hazards and cones retain their own rules.
@@ -816,6 +840,32 @@ west junction stands 14 m past its stop line); heath.h keeps the heath off the a
   held by the guard" at the airfield, `airfield:car_park_aisle`'s longest car wait. Eyes: Shoreside's mouth from
   (1716, 88, 2550) yaw 2.356 pitch -0.55; the west ramps were NOT in view from (1050, 76, 1585) yaw 1.571.
 
+## Walking companions
+
+Nearby pedestrians use the existing neighbour list in [social_walk.h](../../src/npc/social_walk.h).
+After observing compatible travel for about a second, a sociable walker who pulls ahead
+can ease off by up to 18 percent. A small allowance for the next step keeps a pair together
+through ordinary stride variation. A projected conflict cancels that preference. Matching a
+companion's pace preserves the route through the next corner.
+
+Walkers leave their shoulders relaxed beside someone moving in parallel. On a closing
+course they can start turning a shoulder up to 0.55 seconds before a close pass.
+The early movement stays below the threshold for a physical bump.
+The nearer shoulder turns inward when a player brushes past. The response eases
+through the centre so a player directly ahead can cause a pause without a sideways lean.
+
+[Walking looks](../../src/npc/walking_pair.h) use both IDs and the local animation clock.
+One walker looks over first. The other can answer with a nod when both have chosen each
+other. Traffic, injury and scripted actions take priority. The gaze layer keeps its usual
+neck limits and leaves the feet on their walking clips.
+
+Commuters facing out of a building take their heading from the first horizontal
+segment of the return path while still behind the door. This keeps the turn
+out of sight and preserves the timing of the walk back to a parked car.
+
+Use `VIBE_NPC_CAM=pair,3.8,14,1.52,1.2` to follow a pair when one forms nearby.
+The `walkpath`, `commute` and `anim` tests cover spacing, departures, timing and foot positions.
+
 ## Pedestrian decisions and simulation budgets
 
 In a local or host game, press **Ctrl+Shift+I** or launch with `VIBE_AI_DEBUG=1` to show the pedestrian radar. It covers 15 metres around the player, with forward up and rings every five metres. Lines trace up to 1.4 seconds of planned motion. Amber marks an interaction, mint a pedestrian with neighbours and grey the remaining people. The panel selects a nearby interaction first. Its white line connects the selected pedestrian to the person influencing the decision. Scores express relative preference, not probabilities. Only the host has the local decision data. The network packet layout is unchanged.
@@ -874,6 +924,27 @@ A delivery can prompt a market when the player is nearby. After dispersal the di
 The local frame controller smooths real frame time. Sustained pressure reduces non-urgent work in two steps. The schedule sweep processes 1,024, 768 or 512 identities per simulation tick and partner searches have limits of 24, 18 or 12. Recovery takes longer than throttling. The radar reports these budgets, tower lights, district closures, deliveries and spectators. Sampled QA flags close body overlaps, implausible position changes and repeated gaps above a solid floor. These alerts are diagnostic hints. They do not reposition people.
 
 Use the [town], [door] and [commute] Catch2 cases. For a graphical check on a compatible Vulkan host, observe the tower before sunset, after the evening arrivals and after midnight. Compare the mesh and distant card while moving away. Check the story apartment and hospital separately. Visit a staffed till and follow a van into the mall. The commuter fixture tests the supply handoff on a synthetic road loop.
+
+### Shoreside front gardens and north square
+
+[Frontages](../../tools/residential/frontages.py) builds the balcony rails, troughs,
+laundry, covered entrances and house gardens with the existing near models. The
+produce stall at (1944, 48.64, 2574.5) has a single local light. Its bulbs use
+the street lamp brightness curve and stream out with the other small props.
+The vendor faces the queue. Bench seats stand 45 cm above the paving. Each
+porch position uses its own landing or path height.
+
+Run [make_shoreside.py](../../tools/residential/make_shoreside.py) in Blender,
+then run a rebuilt `vibe_navbake assets/places/shoreside`. Rebuild the tool
+after changing the Recast settings in CMake. The tall blocks need a larger
+temporary list of overlapping regions during layer construction. A failed
+tile now stops the bake before it writes over the last good navigation file.
+
+Keep the path continuous under shallow front steps and merge adjacent paving
+at the same height before export. The ends of parking bays otherwise divide
+the sidewalk into pieces too narrow to walk on. The `resi` tests check the
+baked paths from the square to 34 porches, both dog walks, all three buyers
+and the vendor, as well as a player's walk through each house design.
 
 ### Homes and daily life
 

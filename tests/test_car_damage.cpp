@@ -3,6 +3,7 @@
 #include "engine/car_service.h"
 #include "engine/live_damage.h"
 #include "engine/net/net.h"
+#include "game/break_action.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -459,12 +460,12 @@ TEST_CASE("the wire carries a car's damage and nothing else", "[car_damage]") {
     State a; a.reset(make());
     hit(a, pieces(), glm::vec3(0.0f, 0.8f, -2.2f), glm::vec3(0.0f, 0.0f, 1.0f), 12.0f, 3.0f);
     hit(a, pieces(), glm::vec3(-1.0f, 1.0f, -0.6f), glm::vec3(1.0f, 0.0f, 0.0f), 8.0f, 0.0f);
-    const std::vector<uint8_t> w = encode(a, 9);
+    const std::vector<uint8_t> w = encode(a, vibe::net::kMaxCars - 1);
     CHECK(w.size() < 400);
     State b; b.reset(make());
     uint8_t car = 0;
     REQUIRE(decode(w.data(), w.size(), car, b));
-    CHECK(car == 9);
+    CHECK(car == vibe::net::kMaxCars - 1);
     CHECK(b.lost == a.lost);
     CHECK(b.gen == a.gen);
     REQUIRE(b.marks.size() == a.marks.size());
@@ -666,29 +667,53 @@ TEST_CASE("Wheel strength, a bent hub and a detached wheel travel independently"
     CHECK(b.wheel_hp[3]==kWheelHp);
 }
 
-TEST_CASE("laser shots: scorch, a blown tyre, the engine bay heats up and the car blows up", "[car_damage]") {
+TEST_CASE("car shots puncture tyres, disable the engine and leave time to escape a fire", "[car_damage]") {
     State s; s.reset(make());
     Pieces pc = pieces();
     pc.wheel_r = 0.34f;
     pc.wheel[0] = { -0.8f, 0.34f, -1.45f }; pc.wheel[1] = { 0.8f, 0.34f, -1.45f };
     pc.wheel[2] = { -0.8f, 0.34f, 1.45f }; pc.wheel[3] = { 0.8f, 0.34f, 1.45f };
-    // the flank: a scorch, no bend of the cage, a little heat
+    // The flank takes local damage and stays cold.
     ShotOut o = shot(s, pc, { -0.9f, 0.9f, 0.2f }, { 1.0f, 0.0f, 0.0f });
-    CHECK(o.tyre < 0); CHECK(!o.bay); CHECK(!o.blew_up);
+    CHECK(o.tyre < 0); CHECK(!o.bay); CHECK(!o.ignited);
     REQUIRE(s.marks.size() == 1);
     CHECK(s.marks[0].scratch > 0.3f);
     CHECK(max_displacement(s.cage) < 1e-6f);
-    CHECK(s.burn == Catch::Approx(kShotBody));
+    for (int i=0; i<100; ++i) shot(s,pc,{-.9f,.9f,.2f},{1,0,0});
+    CHECK(s.burn == 0.f);
     // the front left tyre
     o = shot(s, pc, { -0.9f, 0.40f, -1.45f }, { 1.0f, 0.0f, 0.0f });
     CHECK(o.tyre == 0);
     CHECK(s.flat == 1u);
-    // the engine bay: it blows up within 1 / kShotBay shots, once
-    int n = 0;
-    while (!s.exploded && n < 30) { o = shot(s, pc, { 0.0f, 1.2f, -1.9f }, { 0.0f, -1.0f, 0.0f }); ++n; CHECK(o.bay); }
-    CHECK(s.exploded);
-    CHECK(n <= int(1.0f / kShotBay) + 1);
-    CHECK(o.blew_up);
+    for (int i=0; i<20; ++i) shot(s,pc,{-.9f,.4f,-1.45f},{1,0,0});
+    CHECK(s.burn == 0.f);
+    CHECK(s.fuel_health_limit() == 1.f);
+    auto engine_hit = [&] { return shot(s,pc,{0,1.2f,-1.9f},{0,-1,0}); };
+    for (int n=1; n<=30; ++n) {
+        o = engine_hit();
+        REQUIRE(o.bay);
+        CHECK(o.ignited == (n==30));
+        if (n==12) {
+            CHECK(s.fuel_health_limit() < vibe::car_engine::kSmoke);
+            CHECK(s.fuel_health_limit() > vibe::car_engine::kDead);
+        }
+        if (n==25) {
+            CHECK(s.fuel_health_limit() < vibe::car_engine::kDead);
+            CHECK(s.fuel_health_limit() > vibe::crashfx::kFireDeadHealth);
+            CHECK(s.burn < vibe::crashfx::kFuelIgnition);
+        }
+    }
+    REQUIRE(s.burn == vibe::crashfx::kFuelIgnition);
+    float age=0;
+    vibe::live::advance_heat(s,pc,age,8);
+    const float halfway=s.burn;
+    for (int i=0; i<80; ++i) CHECK_FALSE(engine_hit().ignited);
+    CHECK(s.burn == halfway);
+    vibe::live::advance_heat(s,pc,age,7.9);
+    REQUIRE_FALSE(s.exploded);
+    vibe::live::advance_heat(s,pc,age,.2);
+    REQUIRE(s.exploded);
+    CHECK(s.fuel_health_limit() == 0.f);
     CHECK((s.lost & (1u << kBumperF)));
     CHECK((s.lost & (1u << (kWheelBit + 0))));
     CHECK(s.windows == uint8_t((1u << kWindows) - 1u));
@@ -700,6 +725,42 @@ TEST_CASE("laser shots: scorch, a blown tyre, the engine bay heats up and the ca
     uint8_t car = 0;
     REQUIRE(decode(w.data(), w.size(), car, b));
     CHECK(b.exploded); CHECK(b.flat == s.flat); CHECK(b.burn == Catch::Approx(1.0f).margin(0.01f));
+}
+
+TEST_CASE("pellets share the heat of a volley and reinforced cars take longer to ignite", "[car_damage]") {
+    State s; s.reset(make());
+    const auto pc=pieces();
+    auto tank_hit = [&](float scale, float toughness=1.f) {
+        return shot(s,pc,{0,.45f,1.5f},{0,0,-1},toughness,scale);
+    };
+    for (int i=0; i<vibe::rook::pellets; ++i) REQUIRE(tank_hit(.54f).tank);
+    const float volley=s.burn;
+    CHECK_FALSE(s.exploded);
+    s.reset(make());
+    tank_hit(1.f);
+    CHECK(volley > s.burn);
+    CHECK(volley < 2.f*s.burn);
+    for (int n=2; n<=24; ++n) CHECK(tank_hit(1.f).ignited == (n==24));
+    CHECK_FALSE(s.exploded);
+    s.reset(make());
+    for (int i=0; i<24; ++i) tank_hit(1.f,2.f);
+    CHECK(s.burn == Catch::Approx(vibe::crashfx::kFuelIgnition*.5f));
+    s.reset(make());
+    for (int i=0; i<24; ++i) tank_hit(.8f);
+    CHECK(s.burn < vibe::crashfx::kFuelIgnition);
+}
+
+TEST_CASE("network heat preserves which side of ignition the tank is on", "[car_damage]") {
+    State s,b;
+    s.reset(make());
+    b.reset(make());
+    for (const float heat : {vibe::crashfx::kFuelIgnition-.001f, vibe::crashfx::kFuelIgnition}) {
+        s.burn=heat;
+        const auto packet=encode(s,3);
+        uint8_t id=0;
+        REQUIRE(decode(packet.data(),packet.size(),id,b));
+        CHECK((b.burn>=vibe::crashfx::kFuelIgnition)==(heat>=vibe::crashfx::kFuelIgnition));
+    }
 }
 
 TEST_CASE("the pieces' rule finds bumpers, bonnet, mirrors and doors", "[car_damage]") {

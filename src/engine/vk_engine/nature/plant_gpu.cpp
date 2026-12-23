@@ -26,6 +26,7 @@
 #include "engine/cpu_prof.h"
 #include "engine/frame_jobs.h"
 #include "engine/terrain.h"
+#include "engine/bruna_trees.h"
 
 #include <algorithm>
 #include <cmath>
@@ -805,7 +806,14 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                         const float h = world_ground_height(x, z, wl, 8);
                         const float hx = world_ground_height(x + 4.0f, z, wl, 8), hz = world_ground_height(x, z + 4.0f, wl, 8);
                         const float ny = 1.0f / std::sqrt(1.0f + ((hx - h) * (hx - h) + (hz - h) * (hz - h)) / 16.0f);
-                        C = glm::vec4(x, z, h > wl + 1.0f ? std::clamp(world_forest(x, z, h, ny, wl), 0.0f, 1.0f) : 0.0f, std::min(world_river_distance(x, z), 1e4f));
+                        float shelter=h>wl+1.f ? world_forest(x,z,h,ny,wl) : 0.f;
+                        if (h>wl+64.f && h<wl+volcano::woodland::treeline && shelter<.43f) {
+                            // Herbs and grass also grow under low scrub. The
+                            // metre grid cuts out the road and bare lava.
+                            const float scrub=volcano::woodland::scrub(x,z,h-wl,ny,volcano::sample(x,z));
+                            shelter=std::max(shelter,1.35f*scrub);
+                        }
+                        C = glm::vec4(x, z, std::clamp(shelter,0.f,1.f), std::min(world_river_distance(x, z), 1e4f));
                         ++fresh;
                     }
                     const bool ok = C.x == x && C.y == z;

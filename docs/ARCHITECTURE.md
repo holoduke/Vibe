@@ -14,11 +14,58 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-22. [Braking after a crash](systems/crashes.md#braking-after-a-crash) covers torn hoses, diagonal brake loss and steering during an emergency stop.
+
+- 2026-12-22. [Distance boards](systems/roads.md#distance-boards) space out route information for each direction of travel and keep turn arrows at closely spaced exits.
+
+- 2026-12-22. [Signal placement](systems/roads.md#signal-placement) checks traffic lights and pedestrian posts against the road surface and slip lanes before adding their models and collision boxes.
+
+- 2026-12-22. [Gunfire and vehicle fires](systems/places.md#gunfire-and-vehicle-fires) separate local damage, engine failure and ignition. Continued gunfire leaves the fire timer intact.
+
+- 2026-12-22. [Building wall hits](systems/gameplay.md#bullet-impacts) check for walls between the eye and the first projectile position. Marks follow the shot onto raised cladding.
+
+- 2026-12-22. [Bullet impacts](systems/gameplay.md#bullet-impacts) now displace the rendered depth of the bore and raised rim on nearby surfaces. The material and view angle determine how much of the interior is visible.
+
+- 2026-12-22. [The Tideline night set](systems/places.md#the-tideline-night-set) plays After Current at 128 BPM from 21:45 to 22:54. The music tools preserve the imported recording.
+
+- 2026-12-22. The [bus shelter guide](systems/places.md#bus-shelters-and-timber-fences) covers bullet impacts, damage to fittings and support failure.
+
+- 2026-12-22. [Range target damage](systems/places.md#range-target-damage) covers punched cards, dented plates, detachable mounts and projectile sweeps.
+
+- 2026-12-21. [High clouds and valley mist](systems/rendering.md#high-clouds-and-valley-mist) covers the strands in the ice layer, the wind shared with the water and the clear view near the driver.
+
+- 2026-12-21. [Columnar basalt on Bruna](systems/terrain.md#columnar-basalt-on-bruna) describes the cooling joints, broken ledges and fallen pieces exposed along the old flows.
+- 2026-12-21. [Ground cover and cooled lava on the high pass](systems/terrain.md#ground-cover-and-cooled-lava-on-the-high-pass) covers the streamed height range, low scrub and pressure ridges.
+- 2026-12-21. [Old lava flows and regrowth on Bruna](systems/terrain.md#old-lava-flows-and-regrowth-on-bruna) covers the raised margins of the flows, dark basalt and living woodland on every flank.
+- 2026-12-21. [Mount Bruna rockfalls](systems/terrain.md#mount-bruna-rockfalls) covers loose basalt, its contact with the pass and the lifetime of the local collision surface.
+- 2026-12-21. [Shoreside front gardens and north square](systems/traffic-and-navigation.md#shoreside-front-gardens-and-north-square) covers residential entrances, the produce stall and continuous walking routes across apartment blocks.
+- 2026-12-21. [Walking companions](systems/traffic-and-navigation.md#walking-companions) covers matching pace, anticipating a close pass and exchanging a glance while walking.
+- 2026-12-21. [Kestrel Court interchange](systems/roads.md#kestrel-court-interchange) covers lane signs, amber flyover markers and how opposite roads share the signalized crossing.
+- 2026-12-21. [Vibe Tower lobby](systems/places.md#vibe-tower-lobby) covers the Mount Bruna relief, lift signs and routes from reception to the two working lifts.
+- 2026-12-21. [Quayside markets](../tools/harbor/README.md#quayside-markets) covers the four hotel terrace counters, Port Market produce carts, nearby goods and pedestrian routes.
+- 2026-12-21. [Traffic around a roadside recovery](systems/traffic-and-navigation.md#traffic-around-a-roadside-recovery) covers yielding, passing disabled cars and keeping room for a tow truck.
+- 2026-12-21. [Westvale Auto Salvage](systems/places.md#westvale-auto-salvage) covers recovery trucks delivering wrecks beside the dump and the separate impound for player cars.
+- 2026-12-21. [Southside Auto Repair](systems/vehicles.md#southside-auto-repair) covers the public garage on the South Highway, the marked bay and how service restores a driven car.
+- 2026-12-21. [Five road cars](systems/vehicles.md#five-road-cars) lists their locations, traffic classes, assets and Blender export command.
+- 2026-12-20. [Driver decisions in traffic and races](systems/traffic-and-navigation.md#driver-decisions-in-traffic-and-races) covers merging, queue spacing, passing a wreck and making room beside a ramp.
+- 2026-12-21. [Active roadworks](systems/places.md#active-roadworks) covers portable STOP panels, the temporary 30 km/h limit and cone lights on bends.
+- 2026-12-21. [Bruna eruptions and steam vents](systems/terrain.md#bruna-eruptions-and-steam-vents) covers ash drift, the roadside vents, hot fragments and the delay before visitors hear a burst.
+- 2026-12-21. [Drivable fleet capacity](systems/vehicles.md#drivable-fleet-capacity) covers the 255 slots, tow yard reserve and multiplayer passenger lookup.
+- 2026-12-21. [Parking on Mount Bruna](systems/terrain.md#parking-on-mount-bruna) covers the drivable cars at the lookout and summit turnaround.
 - 2026-12-20. [Erosion on Bruna](systems/terrain.md#erosion-on-bruna) covers the crater ledges, runoff bake and cliff textures.
 - 2026-12-20. [Bruna pass](systems/terrain.md#bruna-pass) describes the continuous slope between switchbacks and how the terrain bake keeps the crater and parking terrace in place.
 - 2026-12-20. [Lava rock on Bruna](systems/terrain.md#lava-rock-on-bruna) covers the broken bands of basalt, fragment placement and road clearance.
 - 2026-12-20. [Standing dead trees on Bruna](systems/terrain.md#standing-dead-trees-on-bruna) describes the transition above the treeline, roadside clearance and trunk collisions on the mountain.
 - 2026-12-20. [Bruna Lookout](systems/terrain.md#bruna-lookout) covers the east hairpin, parking terrace, volcanic beds and tyre effects on the pass.
+
+- 2026-12-20. [Skid marks](systems/vehicles.md#skid-marks) covers tyre slip, burnout footprints, tread continuity and ruts on loose ground.
+- 2026-12-20. [Roadside rocks](systems/vehicles.md#roadside-rocks) describes rounded colliders, the response to low stones and the `roadrock` crossing tests.
+- 2026-12-20. [Suspension after damage](systems/vehicles.md#suspension-after-damage) covers coupled tyre and bump stop compression, rocking on a damaged tyre and the `wreckrest` checks.
+- 2026-12-20. [Suspension after damage](systems/vehicles.md#suspension-after-damage) covers tilted wheel contact, sidewall drag and steering with a broken tie rod.
+
+- 2026-12-20. [Head-on collisions between cars](systems/vehicles.md#head-on-collisions-between-cars) covers progressive rail collapse, the centre of pressure and offset impact replays.
+
+- 2026-12-20. [Engine overheating and repair](systems/vehicles.md#engine-overheating-and-repair) covers power recovery, oil pressure, pit warnings and saved mechanical wear.
 
 - 2026-12-20. [Engine bay and radiator damage](systems/vehicles.md#engine-bay-and-radiator-damage) covers off-centre impacts, coolant leaks and the first contact with a wall.
 
@@ -34,6 +81,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-20. [Suspension after damage](systems/vehicles.md#suspension-after-damage) covers rebound after failed dampers and the motion of a loose wheel.
 
+- 2026-12-20. [Vehicle impacts on structures](systems/crashes.md#vehicle-impacts-on-structures) covers wall marks, bending shelter frames and collisions with fallen structures.
 - 2026-12-20. [Breakable gates and roadside objects](systems/roads.md#breakable-gates-and-roadside-objects) covers boom impacts, split boards, bent cones and dented drums.
 
 - 2026-12-20. [Fleet damage](systems/vehicles.md#fleet-damage) covers tyre contact, engine location and damage marks on tall and long bodies.

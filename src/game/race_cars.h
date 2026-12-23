@@ -12,6 +12,7 @@
 #pragma once
 
 #include "engine/cage_car.h"
+#include "game/race.h"
 
 #include <glm/glm.hpp>
 
@@ -58,6 +59,19 @@ struct Solid {
     bool fixed = false;
     ObstacleMaterial material = ObstacleMaterial::Concrete;
 };
+
+// Project the body and its actual motion separately. A spinning car can
+// still slide down the straight while presenting its full length across it.
+inline Other observe(float s, float d, glm::vec2 along, const Solid& box) {
+    const glm::vec2 right(-along.y, along.x), velocity(box.vel.x, box.vel.z);
+    const glm::vec2 x(box.body[0].x, box.body[0].z), z(box.body[2].x, box.body[2].z);
+    const float hx = std::max(-box.lo.x, box.hi.x);
+    const float back = glm::dot(z, along);
+    const float tail = hx * std::abs(glm::dot(x, along)) - std::min(back * box.lo.z, back * box.hi.z);
+    const float width = hx * std::abs(glm::dot(x, right)) +
+                        std::max(-box.lo.z, box.hi.z) * std::abs(glm::dot(z, right));
+    return {s, d, glm::dot(velocity, along), tail, width, glm::dot(velocity, right)};
+}
 
 // The cage's points that are inside another car's box: each is a contact with the box's nearest side face (or its
 // roof), the face moved on by where that car goes in `dt`.

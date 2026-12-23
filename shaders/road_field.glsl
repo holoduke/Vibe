@@ -175,7 +175,13 @@ bool  rm_jn_sq(int kd) { return kd == 3 || kd == 5; }
 float rm_jn_km(int r) { float km = scene.hw_jn[4 * r + 3].x; return rm_jn_sq(rm_jn_kind(r)) && km > 0.01 ? km : 1.0; }
 // A mouth's corner radius (kind 3 / 5): 4 m, or the record's own ([3].y - a package road's `mouth <r>`: place_roads.h; highway.cpp junction_ad).
 float rm_jn_rr(int r) { float f = scene.hw_jn[4 * r + 3].y; return rm_jn_sq(rm_jn_kind(r)) && f > 0.5 ? f : 4.0; }
-bool  rm_jn_surf_in(int r, vec2 uv) { int kd = rm_jn_kind(r); return uv.x > -8.0 && uv.x < (kd == 2 ? 12.0 : rm_jn_sq(kd) ? 22.0 : 43.5) && abs(uv.y) < (rm_jn_sq(kd) ? 16.0 : 24.0); }
+bool rm_jn_surf_in(int r, vec2 uv) {
+    int kd = rm_jn_kind(r);
+    if (uv.x <= -8.0 || uv.x >= (kd == 2 ? 12.0 : rm_jn_sq(kd) ? 22.0 : 43.5) || abs(uv.y) >= (rm_jn_sq(kd) ? 16.0 : 24.0)) return false;
+    // Both the asphalt distance and the markings must pick the arm on this side.
+    // A single T still reconstructs the main road across its entire width.
+    return kd != 5 || uv.x >= -0.02 || scene.hw_jn[4 * r + 3].w == 0.0;
+}
 
 // Metres from the highway's centre line: the field's distance - not in the side road's corridor
 // beyond 29 m, where the field's texels turn into the side road's (the highway has ended by there).
@@ -338,6 +344,8 @@ void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout floa
         //  centre and edge lines waved there. highway.cpp bake.)
         float uc = u - 0.5 * scene.hw_jn[4 * r + 2].w * uv.y * uv.y;
         d = mix(scene.hw_jn[4 * r + 1].w * uc / kmq, d, wf); s = mix(scene.hw_jn[4 * r + 2].x + scene.hw_jn[4 * r + 2].y * uv.y, s, wf); wk = kmq;
+        // Leave the central box clear of through-road lines, including the edge dashes.
+        if (kind == 5 && av < scene.hw_jn[4 * r + 3].w) { g_hw_dust = 0.0; mk = vec2(-1.0, 0.0); return; }
         if (u > 0.0) g_hw_dust = smoothstep(5.5 * k + 1.0, 5.5 * k + 4.0, av);      // (no edge dust in the mouth)
         if (u > 0.0 && u < 5.5 * kmq) {                        // (the highway's edge line: broken across the mouth; no stop line)
             float in_m = clamp((5.5 * k + rm_jn_rr(r) - av) / pw + 0.5, 0.0, 1.0);

@@ -4,8 +4,8 @@
 //   the damage   car_damage::shot (engine/car_damage.h): a scorch and a small dent where it lands, a tyre
 //                blown, a piece whose hinge it lands next to loosened, heat in the engine bay or the fuel
 //                tank - the engine's health follows the heat (car_engine_health), it smokes, then burns
-//                (flames from the bonnet), and a burning car blows up by itself about 16 s later or when
-//                shot again: car_explode_fx - the blast (fx.cpp spawn_explosion: fireball, debris, a fire
+//                (flames from the bonnet), and a burning car blows up about 16 s later if left burning.
+//                car_explode_fx - the blast (fx.cpp spawn_explosion: fireball, debris, a fire
 //                on the ground, the crowd's threat), every piece and window gone, two wheels off, the body
 //                charred, cars near it hit and heated, people near it killed, its driver too.
 //   a flat tyre  drawn squashed onto its rim (car_wheel_m), sparks off the rim while the car rolls; the
@@ -179,7 +179,7 @@ void VulkanEngine::car_shot_apply(JeepState& J, glm::vec3 hit, glm::vec3 dir, bo
         add_impact_decal(d);
     }
     const float burn0 = C->st.burn;
-    const car_damage::ShotOut o = car_damage::shot(C->st, C->model->pieces, lp, ld, C->model->toughness);
+    const car_damage::ShotOut o = car_damage::shot(C->st, C->model->pieces, lp, ld, C->model->toughness, scale);
     ++C->changes; C->placed_dirty = true;
     if (cdmg_->bangs.size() < 32) cdmg_->bangs.push_back({ hit, 2.0f, 0.0f });       // (a knock where it hit: CarDamageState::sound)
     // sparks off the metal (a tyre: a puff of rubber dust instead)
@@ -217,7 +217,7 @@ void VulkanEngine::car_shot_apply(JeepState& J, glm::vec3 hit, glm::vec3 dir, bo
                    J.dir.c_str(), agent >= 0 ? " (NPC)" : "", double(lp.x), double(lp.y), double(lp.z),
                    o.tyre >= 0 ? "a tyre blown" : o.bay ? "the engine bay" : o.tank ? "the fuel tank" : "the body",
                    o.off ? ", a piece off" : "", o.tyre >= 0 ? (o.tyre == 0 ? " (front left)" : o.tyre == 1 ? " (front right)" : o.tyre == 2 ? " (rear left)" : " (rear right)") : "",
-                   double(burn0), double(C->st.burn), o.blew_up ? ": IT BLEW UP" : "");
+                   double(burn0), double(C->st.burn), o.ignited ? ", fuel fire started" : "");
 }
 
 void VulkanEngine::car_damage_reset(JeepState& J) {
@@ -228,7 +228,8 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     std::erase_if(decals_, [&](const Decal& d) {
         return d.panel >= J.draw_first && d.panel - J.draw_first < J.n_parts();
     });
-    if (C.st.gen == 0 && C.st.marks.empty() && C.scorch.saved.empty()) return;
+    if (C.st.gen==0 && C.st.marks.empty() && C.scorch.saved.empty() &&
+        C.engine>=1.f && C.running_gear.repair_need()==0 && C.running_gear.heat==0) return;
     for (int p = 1; p < car_damage::kPieces; ++p) if (C.debris[p] && physics_) { physics_->remove_body(C.debris[p]); C.debris[p] = 0; }
     for (int w = 0; w < 4; ++w) if (C.wdebris[w] && physics_) { physics_->remove_body(C.wdebris[w]); C.wdebris[w] = 0; }
     C.scorch.restore(jeep_draw_,J.draw_first);
@@ -340,7 +341,7 @@ void VulkanEngine::car_shot_tick(float dt) {
         if (!C.model) continue;
         C.since_blast += dt;
         // a burning car burns on to the blast (~16 s from the first flames)
-        if (!C.st.exploded && C.st.burn >= 0.6f) {
+        if (!C.st.exploded && C.st.burn >= crashfx::kFuelIgnition) {
             C.st.burn = std::min(1.0f, C.st.burn + dt * crashfx::kTankBurnRate);
             if (C.st.burn >= 1.0f) { car_damage::explode(C.st, C.model->pieces); ++C.changes; C.placed_dirty = true; }
         }

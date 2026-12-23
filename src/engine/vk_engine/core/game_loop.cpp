@@ -6,6 +6,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/story.h"
+#include "engine/vk_engine/state/scree.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
@@ -514,6 +515,11 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
 void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
     constexpr float kFixedDt = 1.0f / 120.0f;  // 120 Hz physics
     constexpr int   kMaxTicksPerFrame = 6;
+    auto step_world = [&] {
+        if (!physics_) return;
+        { CPU_SCOPE("+physics"); physics_->step(kFixedDt); }
+        if (scree_) scree_->tick_fall(*this, kFixedDt);
+    };
     // Fixed-timestep physics: accumulate frame dt, drain in fixed ticks.
     last_physics_ticks_ = 0;
     if (state_ == State::Playing) {
@@ -642,7 +648,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 if (player_.position.y < gmin) { player_.position.y = gmin; player_.velocity.y = std::max(player_.velocity.y, 0.0f); }
                 player_.on_ground = false;
                 player_.crouch_factor = 0.0f;
-                if (physics_) { CPU_SCOPE("+physics"); physics_->step(kFixedDt); }
+                step_world();
                 update_projectiles(kFixedDt);
                 update_particles(kFixedDt);
                 update_decals(kFixedDt);
@@ -664,7 +670,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     player_.on_ground=true;
                     player_.step_smooth_offset=player_.step_smooth_prev=0;
                 }
-                if (physics_) { CPU_SCOPE("+physics"); physics_->step(kFixedDt); }
+                step_world();
                 update_projectiles(kFixedDt);
                 update_particles(kFixedDt);
                 update_decals(kFixedDt);
@@ -1021,7 +1027,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 }
             }
             { CPU_SCOPE("+pushes"); apply_player_pushes(pre_vel); }
-            if (physics_) { CPU_SCOPE("+physics"); physics_->step(kFixedDt); }
+            step_world();
             { CPU_SCOPE("+projectiles"); update_projectiles(kFixedDt); }
             { CPU_SCOPE("+particles"); update_particles(kFixedDt); }
             { CPU_SCOPE("+decals"); update_decals(kFixedDt); }

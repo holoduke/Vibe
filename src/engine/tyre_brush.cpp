@@ -282,6 +282,7 @@ float kind_stability(const char* leaf) {
     static constexpr K kKinds[] = {
         { "muscle", 0.45f },         // (it is meant to step its tail out on the power: the least help)
         { "sportscar", 0.80f }, { "roadster", 0.80f },
+        { "strada", .78f }, { "faro", .74f }, { "quill", .93f }, { "mesa", .78f }, { "luma", .76f },
         { "apex8", .68f }, { "comet27", .77f },
         { "jeep", 0.70f }, { "pickup", 0.70f }, { "suv", 0.80f },      // (loose ground: a slide is part of the driving)
         { "truck", 0.80f }, { "tipper", 0.80f },

@@ -431,6 +431,8 @@ TEST_CASE("the beach bar's tracks: the index file names one for every slot, and 
     while (std::getline(in, line)) {
         bp::Track t;
         if (!bp::parse_track(line.c_str(), t)) continue;
+        INFO(line);
+        CHECK((seen & (1 << int(t.slot))) == 0);
         seen |= 1 << int(t.slot); bpms[t.slot] = t.true_bpm();
         CHECK(!t.title.empty());
         CHECK(t.seconds() >= 75.0); CHECK(t.seconds() <= 300.0);  // (the day's lounge track is ~220 s: 28 MB of PCM, held only near the bar)

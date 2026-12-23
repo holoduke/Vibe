@@ -32,6 +32,11 @@ struct CarHandling {
 
 inline constexpr CarHandling kCarHandling[] = {
     //  dir          on     chassis_k chassis_damp hz    damp  up    down  long   antiroll com    front  drop   dspeed flex  nodes  locked
+    { "strada",      true,  1.4e8f,   58.0f,       2.45f, 0.63f, 0.25f, 0.25f, false,  9200.0f, 0.41f, 0.43f, 0.13f, 0.05f, 1.0f, false, false },
+    { "faro",        true,  3.2e7f,   43.0f,       1.96f, 0.59f, 0.37f, 0.32f, false,  5200.0f, 0.49f, 0.57f, 0.08f, 0.23f, 1.0f, false, false },
+    { "quill",       true,  4.5e7f,   46.0f,       2.04f, 0.62f, 0.28f, 0.27f, false,  7100.0f, 0.50f, 0.54f, 0.11f, 0.17f, 1.0f, false, false },
+    { "mesa",        true,  7.0e6f,   30.0f,       1.32f, 0.48f, 0.54f, 0.24f, true,   2900.0f, 0.73f, 0.53f, 0.00f, 0.49f, 1.9f, true,  true  },
+    { "luma",        true,  3.4e7f,   42.0f,       2.21f, 0.61f, 0.27f, 0.27f, false,  4900.0f, 0.40f, 0.49f, 0.13f, 0.14f, 1.0f, false, false },
     { "jeep",        true,  3.0e6f,   18.0f,       1.25f, 0.40f,  0.55f, 0.20f, true,  1200.0f, 0.54f, 0.52f, 0.00f, 0.60f, 2.0f, true,  true  },
     { "sportscar",   true,  2.0e8f,   60.0f,       2.70f, 0.62f, 0.26f, 0.24f, false, 11000.0f, 0.40f, 0.42f, 0.14f, 0.00f, 1.0f, false, false },
     { "apex8",       true,  1.6e8f,   55.0f,       3.75f, 0.69f, 0.17f, 0.19f, false, 12400.0f, 0.285f,0.455f,0.12f, 0.00f, 1.0f, false, false },
@@ -85,6 +90,11 @@ struct CarEntryKind {
 };
 inline constexpr CarEntryKind kCarEntry[] = {
     //  dir          variant door  handle  t_in   lean   out
+    { "strada",      1,     62.0f, 0.65f,  1.53f, 29.0f, 0.20f },
+    { "faro",        2,     65.0f, 0.59f,  1.26f, 37.0f, 0.24f },
+    { "quill",       2,     64.0f, 0.60f,  1.30f, 40.0f, 0.25f },
+    { "mesa",        3,     68.0f, 0.54f,  1.49f, 37.0f, 0.24f },
+    { "luma",        1,     61.0f, 0.66f,  1.40f, 23.0f, 0.15f },
     { "jeep",        0,      0.0f, 0.00f,  1.10f, 18.0f, 0.12f },
     { "sportscar",   1,     62.0f, 0.62f,  1.55f, 30.0f, 0.20f },
     { "apex8",       1,      0.0f, 0.00f,  1.55f, 10.0f, 0.00f },

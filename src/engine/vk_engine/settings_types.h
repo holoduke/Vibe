@@ -23,11 +23,7 @@ struct RtSettings {
         // direct lighting + shadows are unaffected. 0 = no procedural
         // disc/halo (sky tex alone), 1 = engine default brightness.
         float sun_glare_strength = 0.565f;
-        // SVGF GI denoiser (Session 2 of docs/svgf_plan.md). Default
-        // OFF — when on, cube.frag EMA-blends the GI signal with a
-        // reprojected history sample, cutting noise dramatically on
-        // static scenes. Mild ghosting on movement (bounded by M-cap
-        // ≤ 8) until Session 3 adds the à-trous spatial filter.
+        // Optional SVGF denoiser for GI. See render/svgf.cpp.
         bool  svgf_enabled = false;
         float sun_intensity = 1.839f;
         glm::vec3 sun_color  = glm::vec3(1.0f, 0.9345f, 0.86f);
@@ -50,14 +46,7 @@ struct RtSettings {
         // segments, picking up tinted color along the way.
         int   gi_samples = 64;        // paths per pixel; 0 = off
         int   gi_bounces = 3;         // 1 = single-bounce sky GI; 2-5 = multi-bounce
-        // ReSTIR-lite (session 1 of the multi-session plan in
-        // docs/restir_plan.md). When enabled, gi_samples is divided by 4
-        // before the shader uses it — cube.frag traces 4x fewer rays per
-        // pixel, the existing TAA + spatial filter fold the noise back
-        // into a stable image. Sessions 2+ replace the / 4 hack with a
-        // real reservoir SSBO, motion-vec reproject, and 3-tap spatial
-        // neighbour merge. Leaving the toggle here so users can A/B the
-        // perf delta now and we don't have to plumb a new field later.
+        // Temporal reservoir reuse for forward GI. See render/restir.cpp.
         bool  gi_restir_enabled = false;
         // How many bounce levels get a sun shadow ray. 0 = no shadow
         // rays in GI (every shadowed bounce uses sky_fill, fastest);
@@ -739,11 +728,7 @@ struct RtSettings {
         // (2026-12-07: the defaults are the owner's - DLSS with Ray Reconstruction and DLSS frame generation; on a GPU without
         //  DLSS `upscaler_auto` turns that into FSR 3.1 with its frame generation at start-up: setup.cpp apply_vendor_upscaler_defaults)
         bool  fsr2_enabled       = true;
-        // FSR upscaler backend select: 0 = legacy FSR2 path
-        // (external/FidelityFX-FSR2 static lib), 1 = FSR3 via ffx-api
-        // (external/FidelityFX-SDK prebuilt DLL). Only consumed when
-        // fsr2_enabled is on. See docs/fsr3_plan.md for the multi-
-        // session arc.
+        // When fsr2_enabled is on, select 0 for FSR 2, 1 for FSR 3 or 2 for DLSS.
         int   fsr_backend        = 2;
         // DLSS Ray Reconstruction (fsr_backend == 2 only): the AI model
         // denoises AND upscales the ray-traced frame from material guide

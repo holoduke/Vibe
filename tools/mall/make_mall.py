@@ -677,7 +677,7 @@ def outside():
 # ------------------------------------------------------------------ inside (2026-12-10, agent mall2: a designed galleria and atrium, real shops)
 # The public space, the shops, the anchors, the food court and the cafe are made by tools/mall/mall_inside.py and
 # mall_shops.py, read here into this script's namespace (they use its writers, levels and sets).
-for _f in ('mall_inside.py', 'mall_shops.py', 'mall_roads.py'):
+for _f in ('mall_inside.py', 'mall_shops.py', 'mall_roads.py', 'junction.py'):
     _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), _f)
     exec(compile(open(_p, encoding='utf-8').read(), _p, 'exec'))
 
@@ -686,19 +686,6 @@ for _f in ('mall_inside.py', 'mall_shops.py', 'mall_roads.py'):
 def build():
     car_park(); park_walks(); plaza(); pylon(67.5, -73.0); roads_outside(); outside()
     if LOD == 0: inside()
-
-
-# (the roads' own pass first: it asks for the ground's heights it stands on - mall_roads.py - and what it made without them is thrown away)
-roads_read()
-LOD = 0
-roads_outside()
-heights_read()
-for _l in (G, COL, L, LIN, SH, PAD, TXT, BAYS, NAV, NOG, DEPOT_MARKS, PAINT): _l.clear()
-for LOD in (0, 1, 2):
-    RNG.seed(5)
-    build()
-if _WANT: raise SystemExit('mall_roads.py: %d heights were not asked in the first pass' % len(_WANT))
-LOD = 0
 
 
 def gp(p): return (p[0], p[2], -p[1])                   # the script's frame -> the game's (since 2026-12-11 unturned: the front looks SOUTH)
@@ -724,6 +711,27 @@ def write_mesh(name, pred):
 
 
 def count(pre): return sum(len(v) for g, v in G.items() if g.startswith(pre)) // 3, sum(1 for g in G if g.startswith(pre))
+
+
+def clear_build():
+    for data in (G, COL, L, LIN, SH, PAD, TXT, BAYS, NAV, NOG, DEPOT_MARKS, PAINT):
+        data.clear()
+
+
+roads_read()
+if '--junction-only' in _sys.argv:
+    write_junction()
+    _sys.exit(0)
+
+# First collect surface samples, then build each level using those heights.
+roads_outside()
+heights_read()
+clear_build()
+for LOD in (0, 1, 2):
+    RNG.seed(5)
+    build()
+if _WANT: raise SystemExit('mall_roads.py: %d heights were not asked in the first pass' % len(_WANT))
+LOD = 0
 
 
 # THE DRESSING'S SETS BY REGION (2026-12-10, agent mall2): the script writes a set a shop (`iS0` .. `iN3`), the atrium
@@ -771,10 +779,7 @@ if DEPOT_MARKS and os.path.exists(_dc):
         f.write("# the crossroads with the shopping centre's road on the south highway: the marks of the depot's arm (tools/mall/mall_roads.py)\n")
         for l in DEPOT_MARKS: f.write(l + '\n')
 # THE MARKINGS (place.pkg `paint mall.paint`): the plot's and the roads', in the plot's frame as the marks above
-paint_write(os.path.join(OUT, 'mall.paint'), 5211,
-            "Kestrel Court's markings, in the place's frame (as mall.col): the car park's bays, blue bays, arrows, zebras, the\n"
-            "hatched walkway and dock; the zebras, stop lines and arrows of its two roads, the crossroads and the bus stop.\n"
-            'Written by tools/mall/make_mall.py (mall_roads.py) - do not edit.')
+write_court_paint('court')
 with open(os.path.join(OUT, 'mall.shelf'), 'w') as f:
     f.write('# Kestrel Court (tools/mall/make_mall.py): its shelves for the goods (vk_engine/places/shop_goods.cpp) - game space from the plot\'s origin:\n')
     f.write('# shelf <kind> <front edge a xyz> <front edge b xyz> <facing x z> <depth> <clear height>\n')
@@ -791,3 +796,5 @@ for z in sorted(set(g.split('.')[0] for g in G if g.startswith('i'))):
     print('MALL   %s: %d triangles in %d groups' % (z, t, n))
 print('MALL %d shelves for the goods' % len(SHELF))
 print('MALL %d colliders, %d lamps, %d lamps inside, %d roofs, %d bays, %d garden lines' % (len(COL), len(L), len(LIN), len(SH), len(BAYS), len(TXT)))
+clear_build()
+write_junction()

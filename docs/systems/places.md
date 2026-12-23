@@ -115,6 +115,28 @@ in `assets/places/recycling`. Rebuild the navigation tiles with `build/vibe_navb
 For a change to the terrace or access road, run `build/vibe_roadbake.exe --junctions --strict` and rebuild
 the network with `build/vibe_roadbake.exe`. Check it with `build/vibe_roadbake.exe --check`.
 
+## Westvale Auto Salvage
+
+Follow signs for Westvale Recycling off the southwestern ring road. Turn right through the striped
+gate at (-931, 57, 1480), about 40 m before the dump. The brown lifting magnet on the map marks the
+wrecking yard. The crane, parts counter and stacked cars are scenery.
+
+The recovery trucks from the road works depot collect NPC wrecks reported near their road network.
+They pass the entrance on `recycling/access`, reverse onto the apron, then roll the wreck off the bed
+into one of the two covered lanes. Each truck reserves a lane and checks again on arrival. If both
+are occupied the truck can take its load back to the depot. At Westvale the wreck is retired when it
+reaches the press. It consumes no driveable car slot. The existing distant cleanup still applies to
+wrecks out of sight of every player. Player vehicles remain recoverable at the tow yard by the depot.
+
+`src/engine/salvage_yard.h` defines the driveway and receiving lanes relative to the place origin.
+The host supplies the free lanes in `src/engine/vk_engine/places/tow_yard.cpp`. Levels without
+Westvale or its road retain the original tow yard behaviour. The `[salvage]` tests exercise the
+shipped geometry and simulate a pickup on the south highway with a lane occupied while in transit.
+
+Rebuild the models and collision data in `assets/places/westvale_salvage` with
+`blender -b --python-exit-code 1 --python tools/salvage/make_salvage.py`. Changes to the terrace
+also require a road bake as described under Westvale Recycling.
+
 ## Gull's Eye rifle range
 
 The access road enters the car park from the north at (532, 61, 1892). Fourteen bays flank the driveway.
@@ -136,9 +158,8 @@ exercise an approach from the clubhouse side, a disturbance during opening hours
 
 The Blender generator and impact code read the same [lane table](../../src/engine/gallery_lanes.inc).
 Each row gives local X, distance to the card and distance to the steel plate in metres. The plates
-stand 1.18 m east of each lane centre. The physics boxes stop projectiles. After a contact,
-`gallery_targets::material` selects wood or metal for the mark, particles and impact sound.
-Targets are fixed. From 09:00 to 18:00 visitors fire in staggered sets of two to four shots.
+stand 1.18 m east of each lane centre. [Range target damage](#range-target-damage) follows
+each moving panel. From 09:00 to 18:00 visitors fire in staggered sets of two to four shots.
 All lanes rest together for at least 24 seconds of each minute of practice. A person in the
 target field stops the clock for every lane. The field must stay clear for five seconds before
 anyone starts raising a rifle. [The session clock](../../src/npc/gallery.h) drives both the
@@ -149,6 +170,28 @@ then `vibe_placepack assets/places/gallery --far 560` and `vibe_navbake assets/p
 The tracked far mesh omits close details such as sandbag seams and table settings. Regenerate
 `home.roadnet` with `vibe_roadbake` after changing the footprint in `gallery.places`. The
 `[places][gallery]` tests check the physical sightlines and hit materials against the lane table.
+
+### Range target damage
+
+[The exporter](../../tools/gallery/make_gallery.py) numbers the card and steel plate in lane
+table order. Each `face_N` contains the material layers of a single panel. The plate's
+`sling_N` holds the hangers. The tagged rest boxes in `gallery.col` remain available to
+the bake and the sightline tests. The runtime skips those boxes to keep an empty frame clear.
+
+[The projectile sweep](../../src/engine/gallery_damage.h) tests the moving face in its rest
+coordinates. A round can pass down an existing bore when it clears both ends. The two
+mountings can break independently. The panel swings around the remaining fixing, then
+passes to a [temporary Jolt body](../../src/engine/gallery_drop.h) when the second gives way.
+The panel keeps its resting transform after that body sleeps. The supports, bench tops and
+retaining timbers use ordinary world decals and the corresponding impact sound.
+
+[The damage mesh](../../src/engine/gallery_damage_mesh.h) cuts the print, paper and
+backing separately and builds torn edges and a lined bore. A metal hit cuts paint and
+recesses the face, leaving the opposite surface intact. The game retains the latest
+64 distinct marks per panel in memory across streaming. The package renderer batches
+geometry changes once per frame. Motion alone updates transforms. The `[gallery]` tests
+trace the exported layers and check the detached pose. `VIBE_LOG_BOLT=1` logs the
+target index, contact position, mark count and broken mounting bits.
 
 ### Range equipment
 
@@ -200,6 +243,20 @@ The ground floor north wing contains Solstice, built by `tools/tower/restaurant.
 The main hotel parking slab carries the painted bay grid and gate labels in `parking.png`. Both tower meshes offset its top UVs by 512 tiles. The texture loader packs inverse paint coverage into the alpha of the asphalt in slot 38. Keep the three-metre material repeat in sync with `tools/tower/parking.py` and `shaders/cube.frag`. Taxi markings on the separate forecourt remain independent.
 
 tools/tower/make_tower.py builds the tower with the furnished floor in floor33.py and the close-up furniture, laptop and art in suite.py and the drive and canopy in hotel.py. Keep the through lane, passenger door, porter stations and entrance free when placing props. Regenerate the collision, mesh and package together and run `vibe_navbake.exe assets/places/tower` after layout changes.
+
+### Vibe Tower lobby
+
+The ground floor has a separate `lobby.mesh` for the Mount Bruna relief, chandelier drops, lift signs and lounge fittings. The tower package loads it after the main building near the podium. The `reception` detail draws it within 70 metres and hides it beyond 88 metres. The room lights and furniture colliders live in `lobby.col`, so the lounge table and luggage cart stay solid when the detail is hidden.
+
+Keep lift A and B visible from reception and leave the resident route to B clear. The tower tests check the anchors against both collision files, walk from the desk to each lift and check the paths past the luggage cart to the south lounge and Winter Garden.
+
+To rebuild just the lobby from `tools/tower/lobby.py`, run these commands from the repository root. Rebake the walking surface whenever furniture colliders move.
+
+```powershell
+blender -b -t 4 --python-exit-code 1 --python tools/tower/make_tower.py -- --lobby-only
+build/vibe_navbake.exe assets/places/tower
+bash tools/dev/bld.sh --tests=tower
+```
 
 ## Doors, asphalt on a mesh, feet on the drawn land (2026-12-04)
 
@@ -415,9 +472,18 @@ blender -b --python tools/office/make_office.py      ->  assets/office/office.me
 - Aiming slows the player to 55 % (`player.cpp`, `aiming`).
 - The laser and the muzzle flash start at the barrel's own muzzle (`viewmodel_muzzle_`, found from the weapon's vertices in `props.cpp`); the bolt is drawn from 1 m in front of it.
 - **The laser is a straight ray (2026-12-01; the owner: "the laser goes in a parabola").** It was a physics body like the rifle's bullet: it fell under the world's 25 m/s2 (~6 m over 100 m at the default speed), carried the shooter's velocity, and its trail was bent from the barrel onto the flight line over the first 12 m. Now (`combat.cpp fire_projectile`, `Projectile::hitscan`) it has no body: its way is the aim line (eye -> crosshair, third person too), ended by `PhysicsWorld::raycast_shot` (what a bolt's layer meets) or a car (`car_shot_find`), range 600 m; the next update tests that way in 20 m steps with every test a bolt gets (people, players, bodies, glass, cars' windows, aircraft, voxel tower, water, trees, rails, the ground beyond the physics). The beam is one `TracerSeg` (`beam`) from the drawn muzzle as it was when fired (first person: the view x `body_fire_offset_` x `held_muzzle`; third person: the avatar's view x its fire offset - at the trigger `body_weapon_offset_` is still the lowered ready pose, pulled back toward the eye) to where it stopped, fixed in the world, coming up over its first 0.3 m, fading over `kBeamFade` 0.16 s. **Drawn piece by piece** (`beam_pieces.h`, the glow in `render_fx` - the only one drawn; `draw_tracers` too, though nothing calls it): each piece ~35 % of its distance from the camera long and as wide as that distance asks, at most ~8 px wide, and the part closer than 0.12 m in front of the camera cut away; a beam is not kept out of the first 2.4 m from the eye as a bolt's tracer is (in first person that hid it up to 2 m past the muzzle). One width for the whole line - from its middle or its far end - made a long beam metres wide where it passed the camera: the "almost screen-wide streak" (2026-12-01). The rifle keeps its ballistics. `VIBE_LASER_BOLT=1`: the old bolt. `VIBE_LOG_BOLT=1`: a `[laser] beam a -> b` line per shot with its distance off the aim line.
-- **Laser shots damage cars** (`car_shot.cpp`, `car_damage::shot` / `explode`, 2026-12-01): every car shown - the players' and the NPC world's (traffic, commuters, parked, ambulances, tippers; not the shuttle bus, which is not one of the car models) - as two boxes (below the windows, the cabin) and its wheels; a shot in through a window lands 0.8 m inside. A shot scorches and dents a little where it lands (a mark), loosens a piece whose hinge it lands next to, blows a tyre (drawn squashed by `car_wheel_m`, sparks off the rim while rolling, the simulated car loses grip and drags on that wheel - it pulls), and heats the engine bay (front third, 0.09 a shot) or the fuel tank (rear third, low, 0.12); the engine's health follows the heat (smoke, then flames from the bonnet at 0.6 and the blast ~16 s later by itself, or at 1.0). The blast (`car_explode_fx`): `spawn_explosion` (fireball, debris, a fire left on the ground, the crowd's Blast threat, windows round it), every piece and window gone, two wheels off, the cage blown out, the body charred (its parts' tint, put back when an NPC model is lent again: `car_damage_reset`), the simulated car thrown up, people within 6 m and whoever sits in it killed (`npc_hit`), cars within 8 m struck and heated. NPC cars hit in a tyre or hot brake to a stop (`push_car`, a client sends `NpcCarPush`). The wire's format 4 carries tyres, heat and the blast; a shot is replayed on every machine. Hook: `VIBE_TEST_CAR_SHOOT=<car>,<frame>,<what>,<n>[,0]` (car: `jeep_all_` index, -1 the nearest NPC car; what 0 tyre, 1 engine bay, 2 fuel tank; n shots 8 frames apart; ,0: the player does not turn). Tests: `tests/test_car_damage.cpp` "laser shots".
 - Anti-air vehicles keep 45 m from the chapel (`aa.cpp`, `by_chapel`).
 - Grass: a ray that looks nearly along the ground took too-small steps above the blade tops and gave up in the middle distance (a band without grass). It now advances by its height above the tops (`grass_raymarch.frag`, `g_above_top`).
+
+### Gunfire and vehicle fires
+
+[Vehicle hits](../../src/engine/vk_engine/car_shot.cpp) use the [panel and wheel traces](gameplay.md#bullet-impacts) for both player and traffic cars. A hit can dent paint, loosen a mount or puncture a tyre. A flat tyre loses grip and drags on the rim. Traffic brakes for punctures or severe heat.
+
+Only the engine bay and low tank build heat. On a standard car the engine smokes after seven rifle hits to the bay and stalls after 25. Ignition takes 30 bay hits or 24 tank hits. The car's toughness increases those counts. The game estimates relative projectile mass from the cube of impact scale. Twelve shotgun pellets together contribute about 1.9 rifle rounds of heat.
+
+Once lit, the fire takes about 16 seconds to reach the blast if left alone. More bullets still damage panels and wheels. They cannot shorten the timer. Fire crews can cool a burning car. A nearby explosion can accelerate the fire. The blast breaks windows and panels, scatters debris and damages nearby cars. The existing network packet carries flat tyres, heat and explosion state. Heat below ignition stays below the threshold after rounding.
+
+Use `VIBE_TEST_CAR_SHOOT=<car>,<frame>,<what>,<n>[,0]` for repeated laser shots eight frames apart. Car -1 selects the nearest traffic car. Target 0 selects a tyre, 1 the engine bay and 2 the tank. The optional final 0 keeps the camera still. See [car damage tests](../../tests/test_car_damage.cpp) and [fleet checks](../../tests/test_car_hits.cpp).
 
 ## The service station on the coast highway (2026-11-24)
 
@@ -943,7 +1009,7 @@ Now: a source like any other. `siren_audio_tick` (called from `car_audio_tick`) 
 **Cars with people in them, cars on the road, and people in cars (2026-11-25, protocol 8; unit-tested, NOT yet seen working in the game).**
 - **Any NPC car that stands or barely rolls can be taken** (`npc::kTakeSpeed`, 1.5 m/s), whoever sits in it: `npc::World::take_car` puts them out beside it (`put_out`: at the site they go about as locals; out on the road they stand 40 s and are gone). Before: only a standing car with nobody in it.
 - **Cars do not drive into players on foot** (`npc::World::set_walkers`, given every frame by `npc_tick` on the machine that steps the world: the local player and the other players' avatars). On the road a car brakes for somebody on its lane (within 2.3 m of the lane's middle, looked for 90 m ahead) and waits; on the site as for its own people. That is how a car in the traffic is stopped to be taken. `VIBE_NPC_NO_WALKERS=1`: as before.
-- **The pool of lent cars is refilled** (`npc_car_add`, jeep.cpp) when one becomes a players' car; the old limit of eleven taken cars is gone, `net::kMaxCars` (32 players' cars in all) remains.
+- **The pool of lent cars is refilled** (`npc_car_add`, jeep.cpp) when a player takes a car. The new car counts towards the [drivable fleet capacity](vehicles.md#drivable-fleet-capacity).
 - **People in cars can be shot** (`npc_bolt_hits`: the bodies drawn in shown cars - driver and front passenger, within 90 m). `npc::World::kill` takes a hidden rider, or a car's number for the driver nobody of the NPC world sits for (the traffic the other way; `Event::NpcHit` then carries the car's number, `npc_nodriver_` hides him on a copy of the host's world). A car whose driver is shot rolls to a stop on its lane (pose Park at once), the others get out, and 120 s later it is cleared away. The body is handed to the physics at the car's speed; the lent car has no physics, so it falls through it on to the road.
 - Hooks: `VIBE_TEST_NPC_SHOOT=<frame>[,<who>[,<skip>]]` turns the player to the nearest person the bolt can reach (who 1: in a car) and fires a real bolt (the log says when something stands right in front of the muzzle: `fire_projectile` then fires nothing); `VIBE_TEST_NPC_CAR=<frame>[,<throttle>[,<mode>]]` puts the player at the door of the nearest standing NPC car (mode 0) or on the lane 75 m ahead of the nearest driving one and waits for it to stop (mode 1), presses Use and drives (`[jeep] test:` lines; not with `VIBE_TEST_HOLD`).
 - Tests: `tests/test_npc.cpp` - a car stops for a walker on its lane without touching him and is taken with its people in it; a driver shot (his own, and by the car's number).
@@ -1112,6 +1178,23 @@ Each detachable mesh group has a material and an assembly name separated by `__`
 both served stops and the other stops in road packages. Each stop has a stable block of
 32 IDs under `Source::Shelter`. The draw list, player collision, ragdoll proxies and
 vehicle obstacles all check the same break state. Events and late joins use PropBreak.
+
+Bullets use the material groups in `assets/bus/stop.mesh`. The shelter pass clips
+the shot at the nearest triangle before testing objects farther down its path.
+The road pass leaves out the shelter's vehicle boxes and resolves any closer
+obstruction before applying damage. The decal stays in the struck part's frame
+as it falls. Marks share the moving decal budget and expire after 90 seconds.
+The lamp head, ceiling strip and route display lose power individually. The
+route case can pull free. Repeated hits within 18 cm on a main post, bench
+leg or bin base accumulate damage. Impacts on trim and boards leave the
+supports intact. When a corner gives way under fire, the roof load tips
+the assembly outward about its lower edge to clear the canopy. While
+debris moves, the physics simulation includes the raised paving, bench
+and bin. These use the same temporary collision shapes as ragdolls.
+The session keeps support damage locally and replicates
+power loss and falls. A loose shelter part uses the same collision layer as
+a ragdoll. The mesh sweep supplies a single bounded impulse, so a tracer
+can't launch it. Use `VIBE_LOG_BREAK=1` for part, local hit and material.
 
 The five toughened panes share the glass fragment budget and shatter sound. Losing a
 corner releases its attached glazing. Two failed corners release the remaining frame
@@ -1427,6 +1510,34 @@ The owner: "make the fuel tanks reflective material ... some kind of real textur
 - **Rules**: a new instrument goes through `gse_kit.py`'s helpers (`gauge`, `readout`, `level_glass`, `flange_pair`, `valve_body`, `u_bolt`, `tag_plate`, `stud_end`); new lettering is a new region in `AT` / `PLATES` and one more run of the script - never a new texture slot. A lathe profile going up at a constant radius faces outward; a top face is given outer to inner.
 - **Not done**: no thermometer of its own shape (the temperature gauge is a dial), no insulation rivets, the lying vessels and the sphere got only a gauge and flanges, the dial lettering goes soft nearer than about half a metre (a dial is 370 texels across), the vessels' own jacket material is as it was (its sparkle in shade is not from this round). No unit tests: the round is asset script and shader.
 
+## Active roadworks
+
+The repair team's tipper triggers advance warnings as it comes within 90 m of the job.
+While the crew sets up and the tipper turns, the boards show STOP. Traffic approaching
+from either end brakes to leave room for the truck. Drivers already inside can clear
+the site. For holes under 3 m in radius the STOP panels disappear as the tipper
+starts reversing. On larger repairs the roller needs both lanes, so the panels
+stay up until its last pass. The 30 km/h limit stays up until the crew has
+collected the cones and boarded the pickup.
+
+- `npc/works.cpp` uses the incoming lane to place the first five cones. The taper
+  shortens near a sharp turn. The tipper stays on its side of the road unless the
+  vehicle sweep finds room to pass a queue. The crew leaves a late roller time to
+  get past the taper before setting those cones down. The pickup follows the
+  tipper into the final junction. On the way home, vehicles leave room in
+  the depot aisle for the one ahead to reverse into its bay.
+- `npc/vehicle_space.cpp` holds one temporary restriction per team. Traffic, commuters
+  and quarry lorries use the lowest applicable speed. The approach check compares
+  direction, distance across the road and height along the grade. The player retains
+  throttle control. The zone exists only in the simulation and is rebuilt from the job.
+- `engine/vk_engine/people/works_board.h` generates the signs and amber lenses.
+  `works_world.cpp` uses the replicated crew phase for the signs and the deployed
+  cone mask for lights. The lamps pulse from the outside of each approach inward.
+- `tests/test_works.cpp` exercises both directions, stacked roads, overlapping jobs,
+  turning space, the bend before the repair and the lifetime of the restriction.
+  For a live check near the depot use `VIBE_TEST_CRATER=400,1481.5,2100,0.9`
+  with `VIBE_LOG_WORKS=1` and `VIBE_WORKS_SHOTS=build/trshot/works`.
+
 ## The road works: the depot, the repair teams (2026-12-04)
 
 The owner: "a hole in the road gets a repair team - a dump truck with sand, a road roller, construction workers; a construction yard with an office near the big highway intersection from which the teams are dispatched; on the central behaviour system; server-side compatible later."
@@ -1500,13 +1611,21 @@ The owner: "in the new beach bar. the roof. can you make it of high quality stra
 - Pictures: `build/trshot/thatch_*.png` (`thatch_old_*`: the roof before).
 - **Not done / open**: the wind in the fringe was not watched moving (stills only); the fringe (15 700 triangles) sways, so it has no LODs and is simply not drawn beyond 40 m; all tiers are in the ray-traced scene; the parasols' small straw cones (`thatch_cone`) still use the old cloth-scan material; the party kit's light string along the east eave (`make_party.py`, x 11.92, 2.42 m over the deck) now runs inside the lower edge of the thicker eave - it should hang about 0.15 m lower.
 
+### The Tideline night set
+
+From 21:45 to 22:54 the DJ plays *After Current*, a minimal techno instrumental imported on 2026-12-22. The `house` slot keeps the existing light palette, dancers, stage speakers and six-second transitions. Heavy rain keeps the lounge track on.
+
+The source recording runs 195 seconds. The loop uses 96 bars at 128 BPM, with a one-bar blend into the matching passage three minutes later. At 32 kHz the beat spans exactly 15,000 frames. The decoded loop starts at frame 16,000 and ends just before 5,776,000. Its measured level is -16.7 LUFS with a true peak of -4.6 dBTP. The generation ID and measurements are in `assets/music/beach_party.txt`.
+
+Keep the index alongside `assets/music/after_current.ogg`. The music tools preserve the imported peak slot when rebuilding the programme. The older Undertow render is a fallback for rebuilding an index without a peak recording.
+
 ### Third pass (2026-12-06, night): the bar's evening - music, lights, a crowd
 
 The owner: "In the evening make music and nice lights at the bar. Make sure people gather around. Nice lighting effects. Different kinds of music."
 
 - **The rules** are `engine/beach_party.h` (pure; tests `[beach]`): the programme, a track's index line, the place in a loop by a clock, the beat, the deck (one track into the next), the lights' colours and movements, the dance. `engine/vk_engine/state/beach_party.h` is what this frame plays (`beach_party_now()`: slot, beat, energy, level).
 - **The programme** (`kProgramme`, hours of the clock the beach's people keep): day 9:30 (level 0.42) - sunset 18:45 (0.70) - tropical 19:45 (0.92) - funk 20:45 (1.0) - house 21:45 (1.0) - closing 22:54 (0.62) - off at 23:45. In the rain (`fair < 0.35`) no set: the day's track stays, the DJ does not come.
-- **The tracks** (`tools/music/make_party_music.py`, every note synthesised; `assets/music/beach_party.txt` is the index - `track <slot> <file> <bpm> <bars> <lead> <loop> <rate> <channels> <title>`): Amber Hour, Papaya Parade, Boardwalk Strut, Undertow, Last Lantern - stereo Ogg Vorbis at 32 kHz, 131 .. 143 s, 8.5 MB together (miniaudio reads it: `AudioEngine::decode_file`). Each file has half a second before and a second after its loop; the player keeps the loop only. The day's track (since 2026-12-10) is `lounge_day.ogg`, a generated lounge track (relaxed electronic jazz house, 118 bpm, a 220 s loop) made a seamless loop by `tools/music/bar_day_track.py <song>` (beats found, the loop cut on the bar grid where the music matches its start and closed with a one-bar fade, levelled to -16.5 dBFS RMS, the `track day` line written); by day it also sinks a further 8 dB between 18 m and 60 m from the speakers (`Music::lounge`). The old `low_tide_bossa.wav` is only the fallback when the index is missing (a WAV day track is still closed with a one-bar equal-power fade over its seam).
+- **The tracks** are listed in `assets/music/beach_party.txt`. The evening set includes Amber Hour, Papaya Parade, Boardwalk Strut, After Current and Last Lantern. All five are stereo Ogg Vorbis at 32 kHz, decoded by `AudioEngine::decode_file`. Each file has half a second before and a second after its loop; the player keeps the loop only. The day's track (since 2026-12-10) is `lounge_day.ogg`, a generated lounge track (relaxed electronic jazz house, 118 bpm, a 220 s loop) made a seamless loop by `tools/music/bar_day_track.py <song>` (beats found, the loop cut on the bar grid where the music matches its start and closed with a one-bar fade, levelled to -16.5 dBFS RMS, the `track day` line written); by day it also sinks a further 8 dB between 18 m and 60 m from the speakers (`Music::lounge`). The old `low_tide_bossa.wav` is only the fallback when the index is missing (a WAV day track is still closed with a one-bar equal-power fade over its seam).
 - **The player** (`places/beach_music.cpp`): two streams through the spatialiser - the stage's two speakers, left and right - mixed by one reader each from the samples (two tracks during a change: equal power over `kCrossS` = 6 s, the outgoing one closing a low-pass). Loaded on a worker, the next track a little before its hour; freed beyond 380 m.
 - **The same for everybody**: WHICH track is the game's hour (the host's on a LAN); WHERE in its loop is the session's clock modulo the loop's length (alone: a real clock - not the frames' sum, the sound card plays in real time). Nothing is sent. Checked every 2 s, set again when 0.12 s off. The beat is counted from the same place, so lights and dancers agree between machines.
 - **The kit** (`tools/beach/make_party.py`): `assets/beach/party.mesh` (what stands still: truss over the stage, lamp housings, the DJ's decks, ten torches and two fire bowls on the sand), `party_dyn.mesh` (what moves or changes colour) and `party.col` (colliders and where each lamp is). `beach.nav` got the spots: `dance` 18, `order` 2, `queue` 2, `roof` 8, `fire` 8, more `group` and `rail`.

@@ -103,6 +103,7 @@ struct WorksSite {
 class Works {
    public:
     static constexpr int kTeams = 2, kVehicles = 3, kCrew = 3, kCones = 12, kFillSteps = 4, kPatches = 16;
+    static constexpr int kWorkKmh = 30;
     enum Vehicle : uint8_t { Tipper = 0, Roller = 1, Van = 2 };
     enum class Phase : uint8_t {
         Ready = 0,      // in its bays
@@ -117,6 +118,16 @@ class Works {
         Home,           // driving home
         kCount
     };
+    // Both the road signs and the traffic controller follow the same crew.
+    static bool warnings(Phase phase, glm::vec3 truck, glm::vec3 hole) {
+        if (phase == Phase::Out)
+            return glm::distance(glm::vec2(truck.x, truck.z), glm::vec2(hole.x, hole.z)) < 90.f;
+        return phase >= Phase::Cones && phase <= Phase::Clear;
+    }
+    static bool hold_entries(Phase phase, float radius) {
+        // A wide patch needs the opposing lane for the roller's passes.
+        return phase >= Phase::Out && phase <= (radius >= 3.f ? Phase::Roll : Phase::Turn);
+    }
     struct Person { bool shown = false; glm::vec3 pos{0.0f}; float yaw = 0.0f; Pose pose = Pose::Stand; float speed = 0.0f; uint8_t tool = 0; };   // tool: 0 none, 1 a cone carried, 2 a rake, 3 a shovel
     struct Car {
         glm::vec3 pos{0.0f}; float yaw = 0.0f, speed = 0.0f;
@@ -211,6 +222,8 @@ class Works {
     void     set_tow_yard(glm::vec3 top, glm::vec3 gate, glm::vec3 stand);
     void     set_tow_bays(const std::vector<glm::vec4>& free_bays);
     void     tows(std::vector<Tow>& out) const;
+    // Use the physical outline, including the sliding deck, for traffic braking.
+    void     append_tow_obstacles(std::vector<Obstacle>& out) const;
     // THE PLAYERS MAY DRIVE THEM (2026-12-05, the owner: "make possible that we can drive all cars"): which = 0..
     // kTeams*2-1 a team's tipper (even) or van (odd), kTeams*2 + i recovery truck i, kTeams*2 + kTows + t team t's
     // roller (2026-12-05: "drive all cars" - assets/roller). Only one that stands in its bay

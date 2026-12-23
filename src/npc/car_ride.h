@@ -55,12 +55,13 @@ struct RideTune {
 // (> 0 hanging, < 0 pressed in), so that the wheel is on the ground when it can reach it.
 inline float ride_step(AxleRide& a, float g, float dt, const RideTune& T = RideTune(), bool teleport = false) {
     a.landed = false;
-    if (!a.init || teleport || dt <= 0.0f) { a.y = g; a.vy = 0.0f; a.vg_s = 0.0f; a.vg_1 = 0.0f; a.g_last = g; a.init = true; a.air = false; a.air_t = 0.0f; a.air_h = 0.0f; return 0.0f; }
+    // Across a long gap there is no continuous ground profile to integrate.
+    if (!a.init || teleport || dt <= 0.0f || dt > .25f) { a.y = g; a.vy = 0.0f; a.vg_s = 0.0f; a.vg_1 = 0.0f; a.g_last = g; a.init = true; a.air = false; a.air_t = 0.0f; a.air_h = 0.0f; return 0.0f; }
     // The ground itself changed under the car (a stored tile came in, a crater was dug under it, the chart moved):
     // more in one step than any slope a car drives gives. That is no bump - the car goes with it.
     if (std::abs(g - a.g_last) > 0.5f + 25.0f * dt) { a.y += g - a.g_last; a.g_last = g; return std::clamp(a.y - g, -T.bump, T.droop); }
     const float w = 6.2831853f * T.hz, kG = 9.81f;
-    const int   n = std::clamp(int(std::ceil(dt / 0.004f)), 1, 16);
+    const int   n = std::clamp(int(std::ceil(dt / 0.004f)), 1, 64);
     const float h = dt / float(n);
     const float vg_raw = (g - a.g_last) / dt;
     const float vg = std::clamp(vg_raw, -40.0f, 40.0f);       // the ground's own vertical speed under the moving car

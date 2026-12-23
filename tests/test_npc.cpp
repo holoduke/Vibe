@@ -1101,6 +1101,53 @@ TEST_CASE("npc police: the car stands empty while its officer is out and drives 
     CHECK_FALSE(w.officer_gun(cop, true));                        // (in the car: no pistol in anybody's hands)
 }
 
+TEST_CASE("A patrol recovers a stalled door animation after five minutes of recall", "[npc][police][recall]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int car = police_at_scene(w);
+    const int cop = police_officer_out(w, car);
+    REQUIRE(cop >= 0);
+    w.police_release(car);
+    // Freeze the officer in the doorway. A second recall must not restart the car's timer.
+    constexpr int ticks = int(300.f / npc::kStep);
+    int step = 0;
+    while (step < 600 && w.state()[cop].act != npc::Act::CarEnter) {
+        w.update(npc::kStep);
+        ++step;
+    }
+    REQUIRE(w.state()[cop].act == npc::Act::CarEnter);
+    REQUIRE(w.hold(cop, true, w.state()[car].pos));
+    for (; step < ticks - 1; ++step) {
+        if (step == ticks / 2) w.police_release(car);
+        w.update(npc::kStep);
+    }
+    REQUIRE_FALSE(w.state()[cop].hidden);
+    REQUIRE(w.state()[car].pose == npc::Pose::Park);
+    const auto at = w.state()[car].pos;
+    w.update(npc::kStep);
+    CHECK(w.state()[cop].hidden);
+    CHECK(w.state()[cop].act == npc::Act::None);
+    CHECK(w.officer_car(cop) == car);
+    CHECK(w.state()[car].pose == npc::Pose::Drive);
+    CHECK((w.state()[car].style & (npc::kCarLights | npc::kCarSiren)) == 0);
+    CHECK(glm::distance(w.state()[car].pos, at) < 1.f);
+    run(w, 8.f);
+    CHECK(glm::distance(w.state()[car].pos, at) > 2.f);
+    // The recovered officer must be free to leave the car and board normally next time.
+    REQUIRE(police_at_scene(w) == car);
+    REQUIRE(police_officer_out(w, car) == cop);
+    w.police_release(car);
+    bool entered = false;
+    for (int i = 0; i < 600 && !w.state()[cop].hidden; ++i) {
+        w.update(npc::kStep);
+        entered |= w.state()[cop].act == npc::Act::CarEnter;
+    }
+    CHECK(entered);
+    CHECK(w.state()[cop].hidden);
+    CHECK(w.sane());
+}
+
 TEST_CASE("npc police: an officer shot out of his car is not replaced in view - the car stays empty, no new driver, nobody new gets out", "[npc][police]") {
     npc::World w;
     w.set_road(oval_road());
@@ -1915,6 +1962,102 @@ TEST_CASE("A commuter alone behind a stopped ambulance uses the side road", "[co
     REQUIRE(nearest > 3.f);
     REQUIRE(outside > 9.f);
     REQUIRE(progress >= 110.f);
+}
+
+TEST_CASE("A commuter sees a sideways slide on a bend before the other car enters its lane", "[commute][drivingai]") {
+    auto approach = [](float drift) {
+        npc::World w;
+        commute_world(w, 4, 0);
+        glm::vec3 p;
+        glm::vec2 along;
+        ring_road().at(250.f, p, along);
+        w.set_eyes({p});
+        for (int tick = 0; tick < 7000; ++tick) {
+            w.update(npc::kStep);
+            const auto& cars = w.state();
+            for (size_t j = npc::kMaxAgents; j < cars.size(); ++j) {
+                const auto& c = cars[j];
+                if (c.hidden || c.kind != npc::Kind::Car || c.speed < 12.f) continue;
+                const float distance = glm::dot(along, glm::vec2(p.x - c.pos.x, p.z - c.pos.z));
+                if (distance < 19.f || distance > 22.f || glm::distance(p, c.pos) > 24.f) continue;
+                if (glm::dot(along, glm::vec2(std::sin(c.yaw), -std::cos(c.yaw))) < .9f) continue;
+                // Identical heading in both runs. Only the direction of slide changes.
+                const glm::vec3 right(-along.y, 0.f, along.x);
+                npc::Obstacle o;
+                o.id = 7; o.pos = p - 1.9f * right;
+                o.yaw = std::atan2(along.x, -along.y);
+                o.vel = glm::vec3(along.x, 0.f, along.y) * 5.f + drift * right;
+                for (int i = 0; i < 5; ++i) {
+                    w.set_obstacles({o});
+                    w.update(npc::kStep);
+                    o.pos += o.vel * npc::kStep;
+                }
+                return w.state()[j].speed;
+            }
+        }
+        return -1.f;
+    };
+    const float merging = approach(1.8f), leaving = approach(-1.8f);
+    CAPTURE(merging, leaving);
+    REQUIRE(merging >= 0.f);
+    CHECK(merging < leaving - 1.f);
+}
+
+TEST_CASE("Commuters leave the passing lane to an ambulance before going around a wreck", "[commute][drivingai]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    commute_world(w, 4, 0);
+    const auto road = ring_road();
+    npc::Obstacle wreck;
+    wreck.id = 7;
+    glm::vec2 f;
+    road.at(250.f, wreck.pos, f);
+    wreck.pos += glm::vec3(-f.y, 0.f, f.x) * 1.9f;
+    wreck.yaw = std::atan2(f.x, -f.y);
+    w.set_eyes({wreck.pos});
+    const auto ambulance = npc::vs_key(npc::VSys::Medic, 1);
+    int id = -1;
+    float t = 0.f, along = -100.f, min_lane = 100.f, clearance = 100.f, slowest = 100.f;
+    for (int tick = 0; tick < 7000 && t < 45.f && along < 25.f; ++tick) {
+        w.update(npc::kStep);
+        const auto& cars = w.state();
+        if (id < 0) {
+            for (int j = npc::kMaxAgents; j < int(cars.size()); ++j) {
+                const auto& c = cars[j];
+                if (c.hidden || c.kind != npc::Kind::Car || c.speed < 12.f) continue;
+                if (glm::distance(c.pos, wreck.pos) > 58.f || glm::dot(f, glm::vec2(std::sin(c.yaw), -std::cos(c.yaw))) < .9f) continue;
+                id = j;
+                space.put(npc::vs_box(npc::vs_key(npc::VSys::Player, wreck.id), wreck.pos, wreck.yaw, wreck.half_l, wreck.half_w, 0.f, npc::kVsParked));
+                break;
+            }
+        }
+        if (id < 0) continue;
+        w.set_obstacles({wreck});
+        const auto& c = cars[id];
+        along = glm::dot(f, glm::vec2(c.pos.x - wreck.pos.x, c.pos.z - wreck.pos.z));
+        if (t < 19.f) {
+            glm::vec3 p;
+            glm::vec2 d;
+            road.at(145.f + 7.5f*t, p, d);
+            p -= glm::vec3(-d.y, 0.f, d.x) * .8f;
+            space.put(npc::vs_box(ambulance, p, std::atan2(d.x, -d.y), 3.f, 1.1f, 7.5f, npc::kVsSiren));
+            if (t > 8.f && t < 11.f) {
+                // Distance from the centre line of the circular road.
+                const float radius = road.length / 6.2831853f;
+                min_lane = std::min(min_lane, std::hypot(c.pos.x - 40.f - radius, c.pos.z) - radius);
+                slowest = std::min(slowest, c.speed);
+            }
+            clearance = std::min(clearance, glm::distance(p, c.pos));
+        } else space.drop(ambulance);
+        t += npc::kStep;
+    }
+    CAPTURE(id, t, min_lane, clearance, along, slowest);
+    REQUIRE(id >= 0);
+    CHECK(min_lane > 2.6f);
+    CHECK(slowest < .2f);
+    CHECK(clearance > 2.5f);
+    CHECK(along >= 25.f);
 }
 
 TEST_CASE("Commuters follow a curved lane around a stationary player", "[commute][walkerpass]") {

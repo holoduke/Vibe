@@ -113,8 +113,9 @@ void col_boxes(const std::string& text, std::vector<Box>& out) {
     }
 }
 
-Baked bake_boxes(const std::vector<Box>& boxes, float* ms) {
+Baked bake_boxes(const std::vector<Box>& boxes, float* ms, std::string* why) {
     const auto t0 = std::chrono::steady_clock::now();
+    if (why) why->clear();
     Baked bk;
     if (boxes.empty()) { if (ms) *ms = 0.0f; return bk; }
     glm::vec3 lo(1e30f), hi(-1e30f);
@@ -123,13 +124,15 @@ Baked bake_boxes(const std::vector<Box>& boxes, float* ms) {
     std::vector<std::pair<int, int>> want;
     for (int z = tz0; z <= tz1; ++z) for (int x = tx0; x <= tx1; ++x) want.push_back({ x, z });
     std::vector<TileLayers> done(want.size());
+    std::vector<std::string> errors(want.size());
     std::atomic<size_t> next{0};
     auto work = [&] {
         for (size_t i; (i = next++) < want.size();) {
             TileInput in; in.tx = want[i].first; in.tz = want[i].second;
             const glm::vec4 r = tile_input_rect(in.tx, in.tz);
             for (const Box& b : boxes) if (b.hi.x >= r.x && b.lo.x <= r.z && b.hi.z >= r.y && b.lo.z <= r.w) in.boxes.push_back(b);
-            build_tile(in, done[i]);
+            if (!build_tile(in, done[i], &errors[i]) && errors[i].empty())
+                errors[i] = "tile construction failed";
         }
     };
     const unsigned nt = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
@@ -137,6 +140,15 @@ Baked bake_boxes(const std::vector<Box>& boxes, float* ms) {
     for (unsigned k = 1; k < nt; ++k) th.emplace_back(work);
     work();
     for (std::thread& t : th) t.join();
+    // An empty tile is normal outside the streets. A failed layer build
+    // would leave a hole across the pavement and every entrance on it.
+    for (size_t i = 0; i < errors.size(); ++i) {
+        if (errors[i].empty()) continue;
+        if (why) *why = "tile (" + std::to_string(want[i].first) + ", " +
+            std::to_string(want[i].second) + ") " + errors[i];
+        if (ms) *ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        return {};
+    }
     for (TileLayers& t : done) if (!t.layers.empty()) bk.tiles.push_back(std::move(t));
     bk.rect = glm::vec4(float(tx0) * kTile, float(tz0) * kTile, float(tx1 + 1) * kTile, float(tz1 + 1) * kTile);
     if (ms) *ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();

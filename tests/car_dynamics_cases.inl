@@ -7,6 +7,195 @@
 #include "game/pad_map.h"
 #include <array>
 
+TEST_CASE("A folded wheel makes contact on its shoulder before the bare chassis","[foldedhub][softpair]") {
+    auto m=build("jeep");
+    auto& d=m.p.d;
+    for (auto& p:d.wheel_pos) p.x=p.x<0 ? -1.6f:1.6f;
+    const float gap=3.2f+d.wheel_width+.16f;
+    for (int direction:{-1,1}) for (int state:{0,1,2}) {
+        CAPTURE(direction,state,gap);
+        Scene scene;
+        cage_car::Car a,b;
+        a.init(m.p,glm::translate(glm::mat4(1),{0,4,0}));
+        b.init(m.p,glm::translate(glm::mat4(1),{direction*gap,4,0}));
+        const int right=direction>0 ? 1:0;
+        const float grip[4]={1,1,1,1},drag[4]{};
+        PhysicsWorld::WheelFit fit[4]{};
+        if (state) fit[right].history.lower=1;
+        a.set_surface(grip,drag,fit);
+        std::swap(fit[0],fit[1]);
+        b.set_surface(grip,drag,fit);
+        if (state==2) a.wheel_off(right);
+        a.start_motion({float(direction)*3.f,0,0},0);
+        const auto hit=a.step_pair(kDt,scene,b,scene);
+        CAPTURE(hit.wheel_contacts,hit.impulse);
+        CHECK((hit.wheel_contacts>0)==(state==1));
+        CHECK(hit.wheel_panel_contacts==0);
+        CHECK(a.finite());
+        CHECK(b.finite());
+        if (state==1) {
+            CHECK(direction*b.velocity().x>.005f);
+            CHECK(std::abs(a.velocity().x+b.velocity().x-3.f*direction)<.01f);
+        }
+    }
+}
+
+TEST_CASE("An upright keeps the same axle for drawing and contact through a joint failure","[foldedhub][crashparts]") {
+    using namespace cage_car;
+    Corner c;
+    CHECK(c.tread_support(1)==1);
+    c.lower=1;
+    CHECK(c.supported_scale()==Catch::Approx(.64f));
+    CHECK(c.contact_scale(c.supported_scale())==1);
+    CHECK(c.tread_support(0)==1);
+    CHECK(c.tread_support(.96f)<.4f);
+    c.pressure=0;
+    CHECK(c.contact_scale(c.supported_scale())==Catch::Approx(.72f));
+    c.upper=.99f;
+    const float before=c.fold_angle(1);
+    c.lower=.989f;
+    CHECK(std::abs(c.fold_angle(1)-before)<.05f);
+    for (float side:{-1.f,1.f}) for (float phase:{0.f,1.3f,3.8f}) {
+        const auto up=glm::vec3(0,1,0),back=glm::vec3(0,0,1);
+        const float cant=c.fold_angle(side)-side*.14f;
+        const auto wheel=glm::rotate(glm::rotate(glm::mat4(1),.31f,up),cant,back);
+        const auto alignment=glm::rotate(glm::rotate(glm::mat4(1),-.08f,up),.23f,back);
+        const auto drawn=alignment*Runout::pose(wheel,phase,.6f);
+        const auto axle=Runout::contact_axis(.31f,cant,phase,.6f,.08f,-.23f);
+        CHECK(glm::distance(axle,glm::vec3(drawn[0]))<.00001f);
+    }
+}
+
+TEST_CASE("A broken front joint scrubs only the loaded shoulder and keeps braking stable","[foldedhub][arch]") {
+    for (const auto& model:tuned_fleet()) {
+        const std::string_view name=model.dir;
+        if (name!="apex8" && name!="saloon") continue;
+        const auto m=build(model.dir,1,&model);
+        for (int w:{0,1}) for (bool lower:{true,false}) {
+            CAPTURE(name,w,lower);
+            Scene road;
+            cage_car::Car car;
+            car.init(m.p,glm::mat4(1));
+            const float grip[4]={1,1,1,1},drag[4]{};
+            PhysicsWorld::WheelFit fit[4]{};
+            if (lower) fit[w].history.lower=1;
+            else fit[w].history.upper=1;
+            car.set_surface(grip,drag,fit);
+            for (int i=0;i<90;++i) car.step(kDt,road);
+            const auto start=car.corner(w);
+            car.start_motion({0,0,-18.f},0);
+            float peak=0,load=0;
+            for (int i=0;i<120;++i) {
+                car.step(kDt,road);
+                peak=std::max(peak,std::abs(car.velocity().y));
+                load+=car.wheel(w).load*kDt;
+            }
+            const auto end=car.corner(w);
+            const auto speed=glm::length(car.velocity());
+            car.input(0,0,.7f,0,0);
+            for (int i=0;i<120;++i) car.step(kDt,road);
+            const float braking=speed-glm::length(car.velocity());
+            std::printf("[foldedhub] %s %d lower %d load %.1f heat %.3f / %.3f wear %.5f / %.5f peak %.2f decel %.2f\n",
+                        model.dir,w,int(lower),load,end.inner,end.outer,end.wear-start.wear,car.corner(w^1).wear,peak,braking);
+            CHECK(car.finite());
+            CHECK(car.resets()==0);
+            CHECK(load>0.f);
+            CHECK(end.wear>start.wear);
+            if (lower) CHECK(end.outer>end.inner);
+            else CHECK(end.inner>end.outer);
+            CHECK(peak<1.f);
+            CHECK(braking>1.f);
+        }
+    }
+}
+
+TEST_CASE("A loose steering joint trails a rolling tyre only under load","[foldedhub][steering]") {
+    for (int hz:{30,120,240}) {
+        CAPTURE(hz);
+        cage_car::Corner corner;
+        corner.tie=1;
+        auto move=[&](float speed,float load) {
+            for (int i=0;i<hz;++i) corner.caster(1.f/hz,4,speed,load);
+            return corner.toe;
+        };
+        CHECK(move(10,0)==0);
+        CHECK(move(0,1)==0);
+        const auto forward=move(10,1);
+        CHECK(forward==Catch::Approx(std::atan2(4.f,11.f)).margin(.004f));
+        CHECK(move(-10,1)==Catch::Approx(-forward).margin(.006f));
+        CHECK(move(10,0)==Catch::Approx(-forward).margin(.01f));
+    }
+}
+
+TEST_CASE("Opposed front rails share a full impact and fold locally on an offset","[nosepair][headon][softpair]") {
+    const auto fleet=tuned_fleet();
+    for (const auto& k:fleet) {
+        const std::string_view name=k.dir;
+        if (name!="apex8" && name!="saloon" && name!="jeep" && name!="comet27") continue;
+        const auto m=build(k.dir,0,&k);
+        REQUIRE(m.real);
+        float previous=0;
+        for (const float closing:{12.f,33.33f,55.f}) for (const float offset:{0.f,-.85f,.85f}) {
+            if (offset!=0 && closing!=33.33f) continue;
+            CAPTURE(name,closing,offset);
+            Scene road;
+            cage_car::Car a,b;
+            a.init(m.p,glm::mat4(1));
+            const auto pose=glm::translate(glm::mat4(1),{offset,0,2*m.lo.z-.65f});
+            b.init(m.p,glm::rotate(pose,glm::radians(180.f),glm::vec3(0,1,0)));
+            for (int i=0;i<60;++i) { a.step(kDt,road); b.step(kDt,road); }
+            a.start_motion({0,0,-.5f*closing},0);
+            b.start_motion({0,0,.5f*closing},0);
+            float pulse=0,sum=0,spin=0,rise=0,rebound=0;
+            glm::vec3 mark(0);
+            const float height=a.com().y;
+            for (int i=0;i<72;++i) {
+                const auto hit=offset<0 ? b.step_pair(kDt,road,a,road):a.step_pair(kDt,road,b,road);
+                sum+=hit.impulse;
+                if (hit.impulse>pulse) {
+                    pulse=hit.impulse;
+                    mark={hit.skin_a.x,hit.skin_b.x,hit.point.x};
+                }
+                spin=std::max({spin,std::abs(a.angular_velocity().y),std::abs(b.angular_velocity().y)});
+                rise=std::max({rise,a.com().y-height,b.com().y-height});
+                rebound=std::max(rebound,a.velocity().z-b.velocity().z);
+            }
+            auto rail=[&](cage_car::Car& c) {
+                std::vector<glm::vec3> bent;
+                std::vector<float> rest;
+                if (!c.take_bent(bent,rest)) return glm::vec2(0);
+                return car_engine::radiator_crush(m.p.nodes,bent);
+            };
+            const auto x=rail(a),y=rail(b);
+            std::printf("[nosepair] %s %.1f offset %.2f rails %.3f %.3f / %.3f %.3f spin %.2f rise %.2f rebound %.2f pulse %.0f sum %.0f mark %.2f %.2f at %.2f\n",
+                        k.dir,closing,offset,x.x,x.y,y.x,y.y,spin,rise,rebound,pulse,sum,mark.x,mark.y,mark.z);
+            REQUIRE(a.finite());
+            REQUIRE(b.finite());
+            CHECK(a.resets()+b.resets()==0);
+            REQUIRE(sum>0);
+            CHECK(rise<.12f);
+            CHECK(rebound<.10f*closing);
+            CHECK(std::abs(mark.z-.5f*offset)<.10f);
+            if (offset==0) {
+                CHECK(std::abs(mark.x)<.10f);
+                CHECK(std::abs(mark.y)<.10f);
+                CHECK(spin<.30f);
+                CHECK(glm::distance(x,y)<.055f);
+                const float crush=.25f*(x.x+x.y+y.x+y.y);
+                CHECK(crush>previous);
+                previous=crush;
+            } else {
+                // Both local right axes point towards the loaded corner
+                // for a positive offset. Swap solver order on the mirror.
+                CHECK(mark.x*offset>.08f);
+                CHECK(mark.y*offset>.08f);
+                CHECK((x.y-x.x)*offset>.045f);
+                CHECK((y.y-y.x)*offset>.045f);
+            }
+        }
+    }
+}
+
 TEST_CASE("A wall first reached inside a step records the approach speed once","[wallslide][baydamage][impactfaces]") {
     struct Wall : Scene {
         float gap=.12f;
@@ -126,6 +315,90 @@ TEST_CASE("A corner can tear the radiator before crushing the engine across the 
             if (!aft) CHECK(corner.leak>.02f);
         }
     }
+}
+
+TEST_CASE("A leaking radiator allows a lift before permanent engine damage","[thermaldrive][car_engine]") {
+    car_engine::RunningGear gear;
+    gear.leak=.12f;
+    gear.coolant=.23f;
+    gear.heat=.45f;
+    auto coasting=gear, neutral=gear, idling=gear;
+    float pushed=.83f,saved=pushed;
+    REQUIRE(gear.motor_power()<1.f);
+    REQUIRE(gear.alert().label);
+    CHECK_FALSE(gear.alert().urgent);
+    for (int i=0;i<20*120;++i) {
+        saved=coasting.step(kDt,true,0,30,saved,.5f);
+        neutral.step(kDt,true,0,30,saved);
+        idling.step(kDt,true,0,0,saved);
+        pushed=gear.step(kDt,true,1,30,pushed);
+    }
+    CHECK(saved==.83f);
+    CHECK(coasting.motor_power()==1.f);
+    CHECK(coasting.heat<neutral.heat);
+    CHECK(neutral.heat<idling.heat);
+    CHECK(coasting.coolant>gear.coolant);
+    CHECK(gear.alert().urgent);
+    CHECK(gear.motor_power()<.7f);
+    for (int i=0;i<5*120;++i) pushed=gear.step(kDt,true,1,30,pushed);
+    REQUIRE(pushed>car_engine::kDead);
+    CHECK(pushed<saved);
+    const auto parked=gear.step(100,false,0,0,pushed);
+    CHECK(parked==pushed);
+    CHECK(gear.heat==0);
+    CHECK(gear.motor_power()==1.f);
+    CHECK(gear.repair_need()>=gear.leak);
+}
+
+TEST_CASE("Thermal shutdown follows load and fluid loss at different frame rates","[thermaldrive][car_engine]") {
+    auto fail=[](int hz,float load) {
+        car_engine::RunningGear gear;
+        gear.strain(.46f,0,0);
+        float hp=1;
+        bool warned=false;
+        for (int i=0;i<240*hz;++i) {
+            hp=gear.step(1.f/hz,true,load,24,hp);
+            if (hp<car_engine::kDead) {
+                CHECK(warned);
+                CHECK(gear.coolant==0);
+                CHECK(gear.step(120,false,0,0,hp)<car_engine::kDead);
+                return float(i+1)/hz;
+            }
+            warned|=gear.alert().urgent;
+        }
+        return 0.f;
+    };
+    const float full=fail(120,1),gentle=fail(120,.15f);
+    CHECK(full>35);
+    CHECK(full<80);
+    CHECK(gentle>full*1.7f);
+    CHECK(fail(30,1)==Catch::Approx(full).margin(.1f));
+    CHECK(fail(240,1)==Catch::Approx(full).margin(.1f));
+    std::printf("[thermaldrive] full throttle %.2fs, 15 percent %.2fs\n",full,gentle);
+
+    car_engine::RunningGear parked;
+    parked.leak=.8f;
+    parked.oil_leak=.6f;
+    parked.heat=.76f;
+    parked.coolant=.09f;
+    parked.oil=.25f;
+    CHECK(parked.alert().urgent);
+    auto active=parked;
+    const auto a=parked.step(22,false,0,0,.7f);
+    float b=.7f;
+    for (int i=0;i<22*120;++i) b=active.step(kDt,false,0,0,b);
+    CHECK(a==b);
+    CHECK(parked.heat==Catch::Approx(active.heat).margin(.0002));
+    CHECK(parked.oil==Catch::Approx(active.oil).margin(.0002));
+    CHECK(parked.bearing==0);
+    CHECK(parked.step(200,false,0,0,a)==a);
+    CHECK(parked.oil==0);
+    CHECK(parked.repair_need()==1);
+    CHECK(parked.bearing==0);
+    CHECK(parked.step(kDt,true,0,0,a)==0);
+    parked={};
+    CHECK_FALSE(parked.alert().label);
+    CHECK(parked.repair_need()==0);
 }
 
 TEST_CASE("Engine and radiator damage follow their own supports","[baydamage][car_engine]") {
@@ -480,7 +753,7 @@ TEST_CASE("A sleeping pair wakes and follows the driver's rack when another car 
     CHECK(local.steer()==0);
 }
 
-TEST_CASE("Wheel history and crushed panels survive ownership changes and old save files", "[drivex][authority]") {
+TEST_CASE("Wheel history and crushed panels survive ownership changes and old save files", "[drivex][authority][thermaldrive]") {
     struct Saved {
         car_damage::State st;
         car_engine::RunningGear running_gear;
@@ -559,6 +832,29 @@ TEST_CASE("Wheel history and crushed panels survive ownership changes and old sa
     CHECK(restored.spot.peak==5);
     CHECK(restored.spot.loss()==hot.spot.loss());
     CHECK(restored.spot.phase==hot.spot.phase);
+    auto& gear=original.running_gear;
+    gear.coupling=.81f;
+    gear.bearing=.65f;
+    gear.leak=.7f;
+    gear.heat=.42f;
+    gear.axle_twist(0,.35f);
+    gear.axle_twist(1,.41f);
+    live::Writer worn;
+    live::car_fields(worn,original);
+    live::Reader loaded(worn.bytes);
+    live::car_fields(loaded,copy);
+    loaded.end();
+    CHECK(copy.running_gear.motor_power()==gear.motor_power());
+    for (int w=0;w<4;++w) CHECK(copy.running_gear.transmission(w)==gear.transmission(w));
+    CHECK(copy.st.history[0].disc==650);
+    live::Reader short_record(std::string_view(worn.bytes).substr(0,worn.bytes.size()-1));
+    CHECK_THROWS(live::car_fields(short_record,copy));
+    live::Reader previous(detailed.bytes);
+    live::car_fields(previous,copy);
+    previous.end();
+    CHECK(copy.running_gear.motor_power()==1);
+    CHECK(copy.running_gear.transmission(2)==1);
+
     live::Reader truncated(std::string_view(detailed.bytes).substr(0,detailed.bytes.size()-32));
     CHECK_THROWS(live::car_fields(truncated,copy));
     live::Reader v1(out.bytes);

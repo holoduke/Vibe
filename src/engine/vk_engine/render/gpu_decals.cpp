@@ -24,7 +24,7 @@
 //   gpu_decal_apply.comp  one 16 x 16 group a listed tile (indirect): depth -> world position, the
 //                         G-buffer read once, the tile's decals applied in order, the result kept
 //   gpu_decal_write.*     one quad a listed tile (indirect draw): the changed pixels copied into the
-//                         G-buffer and the scene colour (the pre-lit ground is tinted there). The
+//                         G-buffer, scene colour and, for nearby impacts, the depth buffer. The
 //                         G-buffer's formats (sRGB colour, 10:10:10:2) are render targets only.
 //
 // Switches: VIBE_NO_GPU_DECALS=1 (the old CPU route: ground_decals.glsl in the lighting, the gun's
@@ -123,7 +123,9 @@ void VulkanEngine::gpu_decal_add(const GpuDecalSpec& s) {
     if (!std::isfinite(s.c.x + s.c.y + s.c.z) || glm::dot(s.ay, s.ay) <= 0.0f) return;
     GpuDecalState& S = *gd_state(gdec_);
     const uint32_t slot = GpuDecalState::kFirstMark + S.ring_head;
+    if (S.rec[slot].impact()) std::erase(S.static_impacts, slot);
     S.rec[slot] = gd_record(s, gd_clock(S));
+    if (S.rec[slot].impact()) S.static_impacts.push_back(slot);
     S.changed[slot] = ++g_seq;
     S.used = std::max(S.used, slot + 1);
     if (++S.ring_head == GpuDecalState::kRing) { S.ring_head = 0; S.ring_wrapped = true; }
@@ -155,42 +157,46 @@ void VulkanEngine::gpu_decals_shift(glm::dvec2 s) {
         S.rec[i].c.z -= float(s.y);
         S.changed[i] = ++g_seq;
     }
-    for (auto& [car, w] : S.tyre_last) for (glm::vec4& p : w) { p.x -= float(s.x); p.z -= float(s.y); }
+    for (auto& [car, w] : S.tyre_last) for (auto& stroke : w) {
+        const glm::vec3 shift(float(s.x), 0.f, float(s.y));
+        stroke.anchor -= shift;
+        stroke.tip -= shift;
+    }
 }
 
-// TYRE MARKS (jeep.cpp jeep_marks, every wheel of a simulated car every frame): where a tyre slides -
-// sideways past its grip, spinning, or locked under the brake (k: how hard, 0..1) - it lays a strip
-// of decals along its way, a piece every 0.35 m or more, each a little longer than its step so they
-// overlap. On a hard surface (the road, a slab) black rubber; on the open ground a fainter dark rut.
-void VulkanEngine::gpu_decal_tyre(const void* car, int wheel, glm::vec3 at, glm::vec3 half_across, glm::vec3 up, float k, bool hard) {
-    if (!gpu_decals_on() || wheel < 0 || wheel > 3) return;
-    GpuDecalState& S = *gd_state(gdec_);
-    if (S.tyre_last.size() > 64) S.tyre_last.clear();
-    auto& slot = S.tyre_last[car];
-    glm::vec4& last = slot[size_t(wheel)];
-    if (k < (hard ? 0.08f : 0.25f)) { last.w = 0.0f; return; }
-    if (last.w == 0.0f) { last = glm::vec4(at, 1.0f); return; }
-    const glm::vec3 d = at - glm::vec3(last);
-    const float len = glm::length(d);
-    if (len < 0.35f) return;
-    if (len > 3.0f) { last = glm::vec4(at, 1.0f); return; }       // (a jump: a new mark)
-    const glm::vec3 along = d / len;
-    const glm::vec3 across = glm::normalize(glm::cross(up, along) + glm::vec3(1e-6f)) * std::max(glm::length(half_across), 0.06f);
-    GpuDecalSpec s;
-    s.c = 0.5f * (at + glm::vec3(last));
-    s.ax = along * (0.5f * len + 0.12f);
-    s.ay = glm::normalize(up) * 0.28f;
-    s.az = across;
+template <class Spec>
+static void gd_tyre_spec(Spec& s, const tyre_mark::Segment& seg, int wheel, bool hard) {
+    s.c = seg.centre;
+    s.ax = seg.along;
+    s.ay = seg.normal * .28f;
+    s.az = seg.side;
     s.look = kLookTyre;
     s.flags = kAlbedo | kRough;
-    s.strength = std::min(1.0f, k * 1.25f) * (hard ? 0.9f : 0.45f);
-    s.ratio = 0.6f;
-    s.seed = float((wheel * 7 + int(S.added)) % 97) * 0.37f;
-    s.life = hard ? 240.0f : 120.0f;
-    s.fade_in = 0.05f;
-    s.fade_out = hard ? 60.0f : 40.0f;
+    if (!hard) s.flags |= kNormal;   // the raised sides of a rut
+    // gd_tyre uses the unused tint RGB for endpoint densities and lateral smear.
+    s.tint = glm::vec4(seg.start, seg.end, seg.sideways, 0.f);
+    s.ratio = hard ? .96f : .68f;   // bright lane paint is nearly flush with the road
+    s.seed = seg.station + float(wheel) * 13.37f;
+    s.life = hard ? 240.f : 120.f;
+    s.fade_in = seg.spot ? .32f : .025f;
+    s.fade_out = hard ? 60.f : 40.f;
+}
+
+// Each wheel has its own distance along the skid, independent of the decal ring.
+void VulkanEngine::gpu_decal_tyre(const void* car, int wheel, glm::vec3 at, glm::vec3 half_across, glm::vec3 up, float k, bool hard) {
+    if (!gpu_decals_on() || wheel < 0 || wheel > 3) return;
+    auto& tracks = gd_state(gdec_)->tyre_last;
+    auto it = tracks.find(car);
+    if (it == tracks.end()) {
+        if (k <= 0.f) return;
+        if (tracks.size() >= 64) tracks.clear();
+        it = tracks.try_emplace(car).first;
+    }
+    tyre_mark::Segment seg;
+    if (!it->second[size_t(wheel)].advance(at, half_across, up, k, hard, seg)) return;
+    GpuDecalSpec s;
+    gd_tyre_spec(s, seg, wheel, hard);
     gpu_decal_add(s);
-    last = glm::vec4(at, 1.0f);
 }
 
 void VulkanEngine::destroy_gpu_decals() {
@@ -203,7 +209,7 @@ void VulkanEngine::destroy_gpu_decals() {
     if (S.ctl) vmaDestroyBuffer(allocator_, S.ctl, S.ctl_alloc);
     if (S.mask) vmaDestroyBuffer(allocator_, S.mask, S.mask_alloc);
     if (S.out) vmaDestroyBuffer(allocator_, S.out, S.out_alloc);
-    for (VkPipeline p : { S.cull, S.bin, S.apply, S.write }) if (p) vkDestroyPipeline(device_, p, nullptr);
+    for (VkPipeline p : { S.cull, S.bin, S.apply, S.write, S.write_depth }) if (p) vkDestroyPipeline(device_, p, nullptr);
     for (VkShaderModule m : S.mods) if (m) vkDestroyShaderModule(device_, m, nullptr);
     if (S.layout) vkDestroyPipelineLayout(device_, S.layout, nullptr);
     if (S.pool) vkDestroyDescriptorPool(device_, S.pool, nullptr);
@@ -214,7 +220,7 @@ void VulkanEngine::destroy_gpu_decals() {
 
 // (a template: the state's type is private to VulkanEngine, named only by its members)
 template <class GS>
-static bool gd_init(VkDevice dev, VmaAllocator al, GS& S, VkFormat scene_fmt, VkFormat g0_fmt, VkFormat g1_fmt) {
+static bool gd_init(VkDevice dev, VmaAllocator al, GS& S, VkFormat scene_fmt, VkFormat g0_fmt, VkFormat g1_fmt, VkFormat depth_fmt) {
     const std::string sd = VIBE_SHADER_DIR;
     const char* names[5] = { "gpu_decal_cull.comp", "gpu_decal_bin.comp", "gpu_decal_apply.comp", "gpu_decal_write.vert", "gpu_decal_write.frag" };
     for (int i = 0; i < 5; ++i) {
@@ -261,11 +267,17 @@ static bool gd_init(VkDevice dev, VmaAllocator al, GS& S, VkFormat scene_fmt, Vk
     c.depth_write = false;
     S.write = vkpipe::build_graphics_pipeline(dev, c);
     if (!S.write) return false;
+    c.depth_format = depth_fmt;
+    c.depth_test = c.depth_write = true;
+    c.depth_compare = VK_COMPARE_OP_ALWAYS;
+    S.write_depth = vkpipe::build_graphics_pipeline(dev, c);
+    if (!S.write_depth) return false;
 
     const VkBufferUsageFlags sb = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     S.ctl  = gd_buffer(al, GS::kCtlSize, sb | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, S.ctl_alloc, nullptr);
     S.mask = gd_buffer(al, VkDeviceSize(GS::kMaxScreenTiles) * 33 * 4, sb | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, S.mask_alloc, nullptr);
-    S.out  = gd_buffer(al, VkDeviceSize(GS::kMaxTiles) * 256 * 16 + VkDeviceSize(GS::kMaxTiles) * 8 * 4, sb, false, S.out_alloc, nullptr);
+    // GdOut in gpu_decal.glsl: packed colour, coverage bits, then a depth float per pixel.
+    S.out  = gd_buffer(al, VkDeviceSize(GS::kMaxTiles) * (256 * 16 + 8 * 4 + 256 * 4), sb, false, S.out_alloc, nullptr);
     if (!S.ctl || !S.mask || !S.out) return false;
     for (auto& F : S.fr) {
         F.store = gd_buffer(al, sizeof(GpuDecalRec) * GS::kCap, sb, true, F.store_alloc, &F.store_map);
@@ -316,17 +328,19 @@ static void gd_test_row(glm::vec3 eye, float yaw, Ground ground, Add add) {
     s.look = kLookHole; s.ax = rt * 0.09f; s.az = fw * 0.09f; s.ratio = 1.0f; add(s);
     // dried blood
     s = {}; s.c = at(5.0f, 0.0f); s.ax = rt * 0.45f; s.ay = up * 0.3f; s.az = fw * 0.38f; s.look = kLookBlood; s.flags = kAlbedo | kRough; s.ratio = 0.8f; s.seed = 1.7f; add(s);
-    // a skid: a curve of overlapping pieces, two tyres
-    for (int t = 0; t < 2; ++t)
-        for (int i = 0; i < 14; ++i) {
-            const float f0 = 3.5f + 0.45f * float(i), f1 = f0 + 0.45f;
-            const float side = 1.4f + 0.75f * float(t);
-            glm::vec3 a = at(f0, side + 0.5f * std::sin(f0 * 0.5f)), b = at(f1, side + 0.5f * std::sin(f1 * 0.5f));
-            const glm::vec3 d = b - a; const float len = glm::length(d);
-            s = {}; s.c = 0.5f * (a + b); s.ax = d / len * (0.5f * len + 0.12f); s.ay = up * 0.28f;
-            s.az = glm::normalize(glm::cross(up, d / len)) * 0.11f; s.look = kLookTyre; s.flags = kAlbedo | kRough; s.ratio = 0.6f; s.strength = 0.9f; s.seed = float(i);
+    // Exercise the same joins and tread coordinates as the cars.
+    for (int t = 0; t < 2; ++t) {
+        tyre_mark::Stroke stroke;
+        for (int i = 0; i <= 14; ++i) {
+            const float f = 3.5f + .45f * float(i);
+            const auto p = at(f, 1.4f + .75f * float(t) + .5f * std::sin(f * .5f));
+            tyre_mark::Segment seg;
+            if (!stroke.advance(p, rt * .11f, up, 1.f, true, seg)) continue;
+            s = {};
+            gd_tyre_spec(s, seg, t, true);
             add(s);
         }
+    }
     // crater earth
     s = {}; s.c = at(9.0f, -0.5f); s.ax = rt * 2.2f; s.ay = up * 1.2f; s.az = fw * 2.2f; s.look = kLookCrater; s.flags = kAlbedo | kRough | kNormal; s.ratio = 0.9f; s.seed = 4.2f; add(s);
     // a wet patch
@@ -339,7 +353,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     GpuDecalState& S = *gd_state(gdec_);
     if (!S.inited) {
         S.inited = true;
-        if (!gd_init(device_, allocator_, S, scene_color_format_, gbuffer0_format_, gbuffer1_format_)) {
+        if (!gd_init(device_, allocator_, S, scene_color_format_, gbuffer0_format_, gbuffer1_format_, depth_format_)) {
             S.failed = true;
             log::warnf("[decals] the GPU decals could not be set up (shader missing?): the old route draws the decals");
             return;
@@ -390,6 +404,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
         log::infof("[decals] store: %u slots in use (%u authored, ring head %u%s), %u made in the last 2 s; GPU: %u tested, %u visible (%u binned), %u tiles listed (of %u x %u)",
                    S.used, S.authored_n, S.ring_head, S.ring_wrapped ? ", wrapped" : "", S.added, c[2], c[0], c[4], c[1],
                    (render_extent_.width + 15) / 16, (render_extent_.height + 15) / 16);
+        if (c[3]) log::infof("[decals] deepest visible bullet recess along the view ray: %.2f mm", double(c[3]) * .001);
         S.added = 0;
     }
     if (S.used == 0) return;
@@ -432,8 +447,8 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     mb.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     mb.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier2(cmd, &dep);
-    const uint32_t head[16] = { 0, 0, 0, 0,  0, 1, 1, 0,  0, 1, 1, 0,  6, 0, 0, 0 };
-    vkCmdUpdateBuffer(cmd, S.ctl, 0, sizeof(head), head);
+    const GpuDecalState::Control head{};
+    vkCmdUpdateBuffer(cmd, S.ctl, 0, sizeof(head), &head);
     vkCmdFillBuffer(cmd, S.mask, 0, VkDeviceSize(tx) * ty * 33 * 4, 0u);
     mb.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -452,6 +467,21 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     pc.params = glm::vec4(float(S.used), 260.0f, 0.5f * float(H) * std::abs(fv.proj[1][1]), 0.75f);
     pc.ring = glm::uvec4(GpuDecalState::kFirstMark, GpuDecalState::kRing, GpuDecalState::kFirstMark + S.ring_head, S.ring_wrapped ? 1u : 0u);
 
+    // Only attach depth for nearby impacts. Moving marks occupy a contiguous
+    // range. Static marks can be sparse anywhere in the ring.
+    auto close_mark = [&](const GpuDecalRec& r) {
+        return r.needs_depth(fv.eye_pos,pc.params.z,pc.planes);
+    };
+    auto first = S.rec.begin() + GpuDecalState::kAuthored;
+    bool relief = std::any_of(first,first+moving,close_mark);
+    std::erase_if(S.static_impacts, [&](uint32_t i) {
+        if (S.rec[i].expired(S.now)) return true;
+        relief = relief || close_mark(S.rec[i]);
+        return false;
+    });
+    if (relief) pc.ring.w |= 2u;
+    if (relief && S.log) pc.ring.w |= 4u;
+
     auto compute_to_compute = [&](VkPipelineStageFlags2 dst_stage, VkAccessFlags2 dst_access) {
         mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
@@ -460,7 +490,8 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
         vkCmdPipelineBarrier2(cmd, &dep);
     };
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 1, &F.set, 0, nullptr);
-    vkCmdPushConstants(cmd, S.layout, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+    constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    vkCmdPushConstants(cmd, S.layout, stages, 0, sizeof(pc), &pc);
     // cull
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.cull);
     vkCmdDispatch(cmd, (S.used + 63) / 64, 1, 1);
@@ -471,24 +502,14 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     vkCmdDispatchIndirect(cmd, S.ctl, 16);
     compute_to_compute(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
-    // apply (a group per listed tile)
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.apply);
-    vkCmdDispatchIndirect(cmd, S.ctl, 32);
-    compute_to_compute(VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                       VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
-    if (S.log) {
-        VkBufferCopy cp{ 0, 0, 64 };
-        vkCmdCopyBuffer(cmd, S.ctl, F.rb, 1, &cp);
-        F.rb_written = true;
-    }
 
     // ---- write: the changed pixels into the scene colour and the G-buffer ----
     const vkinit::ImageTransition to_att[] = {
         { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
         { gbuffer0_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
         { gbuffer1_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
+        { depth_image_,       VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL },
     };
-    vkinit::transition_images_batch(cmd, to_att, 3);
     VkRenderingAttachmentInfo at[3] = {
         vkinit::color_attachment_info(world_color_view(), nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
         vkinit::color_attachment_info(gbuffer0_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
@@ -496,20 +517,58 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     VkRect2D sc{ { 0, 0 }, render_extent_ };
     VkRenderingInfo ri{ VK_STRUCTURE_TYPE_RENDERING_INFO };
     ri.renderArea = sc; ri.layerCount = 1; ri.colorAttachmentCount = 3; ri.pColorAttachments = at;
-    vkCmdBeginRendering(cmd, &ri);
+    VkRenderingAttachmentInfo depth{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
+    if (relief) {
+        depth.imageView = depth_view_;
+        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        ri.pDepthAttachment = &depth;
+    }
     VkViewport vpt{ 0.0f, 0.0f, float(W), float(H), 0.0f, 1.0f };
     vkCmdSetViewport(cmd, 0, 1, &vpt);
     vkCmdSetScissor(cmd, 0, 1, &sc);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.write);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, relief ? S.write_depth : S.write);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.layout, 0, 1, &F.set, 0, nullptr);
-    vkCmdDrawIndirect(cmd, S.ctl, 48, 1, sizeof(VkDrawIndirectCommand));
-    vkCmdEndRendering(cmd);
     const vkinit::ImageTransition to_read[] = {
         { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { gbuffer0_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { gbuffer1_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { depth_image_,       VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
     };
-    vkinit::transition_images_batch(cmd, to_read, 3);
+    // At point-blank range the projection can cover the entire screen. Reuse
+    // the same result slots for disjoint groups of tiles. The GPU supplies
+    // zero counts for unused groups, without waiting on a counter readback.
+    constexpr uint32_t capacity = GpuDecalState::kMaxTiles;
+    const uint32_t batches = relief ? (tx * ty + capacity - 1) / capacity : 1u;
+    for (uint32_t i = 0; i < batches; ++i) {
+        if (i) {
+            // Finish reading the last batch before overwriting its output.
+            mb.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            vkCmdPipelineBarrier2(cmd, &dep);
+            const uint32_t flags = pc.ring.w | (i << 8);
+            vkCmdPushConstants(cmd, S.layout, stages, offsetof(GdPC, ring) + 12, sizeof(flags), &flags);
+        }
+        const VkDeviceSize offset = offsetof(GpuDecalState::Control, batch) + i * sizeof(GpuDecalState::Batch);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.apply);
+        vkCmdDispatchIndirect(cmd, S.ctl, offset);
+        compute_to_compute(VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                           VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                           VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
+        vkinit::transition_images_batch(cmd, to_att, relief ? 4 : 3);
+        vkCmdBeginRendering(cmd, &ri);
+        vkCmdDrawIndirect(cmd, S.ctl, offset + offsetof(GpuDecalState::Batch, draw), 1, sizeof(VkDrawIndirectCommand));
+        vkCmdEndRendering(cmd);
+        vkinit::transition_images_batch(cmd, to_read, relief ? 4 : 3);
+    }
+    if (S.log) {
+        VkBufferCopy cp{ 0, 0, 64 };
+        vkCmdCopyBuffer(cmd, S.ctl, F.rb, 1, &cp);
+        F.rb_written = true;
+    }
 }
 
 }  // namespace vibe

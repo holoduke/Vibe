@@ -38,6 +38,11 @@ struct Pair { Mount front, rear; };
 // of the two reinforced vehicles. Positive Z is the tail.
 constexpr Pair mounts(std::string_view path) {
     const auto name = path.substr(path.find_last_of("/\\") + 1);
+    if (name == "strada") return {{.267f,-2.35f,.48f,.10f},{.477f,2.300f,.49f,.107f}};
+    if (name == "faro")   return {{.336f,-2.104f,.48f,.10f},{.706f,1.938f,.49f,.107f}};
+    if (name == "quill")  return {{.308f,-2.40f,.48f,.10f},{.648f,2.426f,.49f,.107f}};
+    if (name == "mesa")   return {{.461f,-2.338f,.48f,.10f},{.779f,2.258f,.49f,.107f}};
+    if (name == "luma")   return {{.236f,-2.169f,.44f,.094f},{.416f,2.113f,.46f,.104f}};
     if (name == "jeep")      return {{.510f,-1.900f,.46f,.112f}, {.490f,1.909f,.302f,.110f,.350f}};
     if (name == "sportscar") return {{.356f,-2.382f,.474f,.112f}, {.518f,2.207f}};
     if (name == "hatchback") return {{.335f,-2.121f,.51f,.105f}, {.725f,1.900f,.49f,.106f}};

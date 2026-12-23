@@ -39,6 +39,7 @@ bool read_baked_file(const std::string& path, Baked& out, std::string* why = nul
 // A sidecar's solids, in the package's frame: `box x0 y0 z0 x1 y1 z1`, `pad x0 z0 x1 z1 h0 h1` (flat ones: a slab).
 void col_boxes(const std::string& text, std::vector<Box>& out);
 // Every tile of a set of boxes, built (the bake; also the tests' small level). `ms`: the time it took.
-Baked bake_boxes(const std::vector<Box>& boxes, float* ms = nullptr);
+// A failed tile invalidates the package. Return no tiles and identify the failure in why.
+Baked bake_boxes(const std::vector<Box>& boxes, float* ms = nullptr, std::string* why = nullptr);
 
 }  // namespace vibe::nav

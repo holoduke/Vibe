@@ -1,7 +1,8 @@
 #pragma once
 
 #include "engine/ground_cells.h"
-#include "engine/volcano.h"
+#include "engine/bruna_flows.h"
+#include "engine/bruna_vent.h"
 #include <algorithm>
 #include <cmath>
 
@@ -13,15 +14,18 @@ inline float cover(float px, float pz, float ny, Sample land) {
     if (land.weight<=.25f || land.height<=110.f || ny<.60f || land.road<7.f) return 0.f;
     const float dx=px-x+56.f, dz=pz-z+28.f;
     const float r=std::sqrt(dx*dx+dz*dz);
-    if (r<48.f) return 0.f; // leave the incandescent seams exposed
+    if (touches_lava(px,pz,3.f)) return 0.f; // leave the incandescent seams exposed
     const float bend=(gcell::noise(px,pz,.013f,67,13)-.5f)*22.f;
     const float d=630.f+.20f*r;
     const float flow=gcell::noise((dx*d-dz*bend)/r,(dz*d+dx*bend)/r,.034f,2,41);
     const float cracks=gcell::noise(px,pz,.072f,31,14);
     const float tongue=gcell::smooth(.36f,.72f,.68f*flow+.32f*cracks);
     const float slope=1.f-gcell::smooth(.82f,.995f,ny);
+    const float bed=cold::cover(px,pz);
+    const float rubble=gcell::smooth(.06f,.28f,bed)*(1.f-gcell::smooth(.44f,.83f,bed));
+    const float broken=std::max(.20f+.80f*tongue,.51f*bed+.78f*rubble);
     return gcell::smooth(.25f,.85f,land.weight)*gcell::smooth(110.f,240.f,land.height)
-         * gcell::smooth(7.f,15.f,land.road)*(.20f+.80f*tongue)*(.76f+.24f*slope);
+         * gcell::smooth(7.f,15.f,land.road)*std::min(broken,1.f)*(.76f+.24f*slope);
 }
 
 struct Block {
@@ -62,9 +66,8 @@ inline Group group(float ix, float iz, float cover, const gcell::Outcrop& old) {
 }
 
 inline bool clear(const Block& rock, float footprint, Sample land) {
-    const float dx=rock.x-x+56.f, dz=rock.z-z+28.f;
     return land.weight>.25f && land.height>110.f && land.road>=8.f+footprint &&
-           dx*dx+dz*dz>=(44.f+footprint)*(44.f+footprint);
+           !touches_lava(rock.x,rock.z,1.f+footprint);
 }
 
 // Bury the base even on the downhill side, without burying the same

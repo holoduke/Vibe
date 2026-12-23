@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "npc/npc.h"
+#include "npc/traffic_follow.h"
 
 #include <cmath>
 #include <memory>
@@ -24,6 +25,46 @@ npc::Road counted_road(std::shared_ptr<long> calls) {
     return r;
 }
 }  // namespace
+
+TEST_CASE("Drivers anticipate a merge in either direction and ignore vehicles clearing the lane", "[traffic][drivingai]") {
+    auto speed = [](int dir, float across, float along) {
+        npc::World w;
+        w.set_road(counted_road(std::make_shared<long>(0)));
+        w.populate(3, 0);
+        const int c = w.add_car(500.f, dir, 20.f);
+        REQUIRE(c >= 0);
+        npc::Obstacle o;
+        o.id = 4;
+        o.yaw = dir > 0 ? 3.14159265f : 0.f;
+        o.pos = {1.9f * dir, 0.f, 500.f + 24.f * dir};
+        o.vel = {-across * dir, 0.f, along * dir};
+        for (int i = 0; i < 5; ++i) {
+            w.set_obstacles({o});
+            w.update(npc::kStep);
+            o.pos += o.vel * npc::kStep;
+        }
+        return w.state()[size_t(c)].speed;
+    };
+    for (int dir : {1, -1}) {
+        CAPTURE(dir);
+        CHECK(speed(dir, 1.8f, 9.f) < 19.f);
+        CHECK(speed(dir, -1.8f, 9.f) > 19.9f);
+        CHECK(speed(dir, 0.f, 9.f) > 19.9f);
+        CHECK(speed(dir, 1.8f, 24.f) > 19.9f);
+    }
+    CHECK_FALSE(npc::merging_ahead(-4.f, 12.f, 2.4f, 28.f, 5.f, 20.f));
+    CHECK_FALSE(npc::merging_ahead(-4.f, 1.1f, 2.4f, 1.f, 5.f, 20.f));
+    CHECK(npc::merging_ahead(-4.f, 4.f, 2.4f, 12.f, 5.f, 20.f));
+}
+
+TEST_CASE("A rolling queue releases the brakes smoothly through walking speed", "[traffic][drivingai]") {
+    for (float parked : {3.f, 8.f}) {
+        auto limit = [&](float lead) { return npc::traffic_follow(2.f, parked + 2.f, lead, 1.4f, parked, 2.f); };
+        CHECK(std::abs(limit(.99f) - limit(1.01f)) < .03f);
+        CHECK(npc::traffic_follow(0.f, parked, 0.f, 1.4f, parked, 2.f) == 0.f);
+        CHECK(npc::traffic_follow(15.f, 23.f, 15.f, 1.4f, parked, 2.f) == 15.f);
+    }
+}
 
 TEST_CASE("npc obstacles: a vehicle driving about far from the course costs no look along all of it", "[npc][npc_obstacles]") {
     auto calls = std::make_shared<long>(0);

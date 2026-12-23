@@ -81,8 +81,8 @@ Consequences for the requirements document, which assumes a server-authoritative
    a rewrite of the game's simulation model (the host would have to simulate every player against
    the level, terrain, water and props). This is recorded as blocker B1 below; the animation system
    does not depend on it — it takes "the state the netcode hands it", wherever that was decided.
-3. 1,000 players in one world is far outside what the session code was written for; see
-   `docs/network/1000_player_capacity_plan.md` (Phase S0) for measurements and the staged plan.
+3. For current player limits and load tests, see
+   [Large multiplayer sessions](../systems/networking.md#large-multiplayer-sessions).
 
 ## 2. Dependencies
 
@@ -175,7 +175,7 @@ struct; it is deterministic for a given input sequence; no allocation in `update
 | N0 - N3 | Network audit; replicated aim / weapon / keys / shot counter; stamped, de-duplicated events | done, tested |
 | N4 | Interpolation that follows the link, loss / jitter / stall tests, net debug figures | done against a modelled link; see gaps |
 | N5 | Two-client acceptance from the observer's side | partly: one real two-instance run, standing and firing (`captures/mp_observer.png`) |
-| S0 | Capacity audit | written (`docs/network/1000_player_capacity_plan.md`); server-side measurements not possible on this netcode |
+| S0 | Capacity audit | See [Large multiplayer sessions](../systems/networking.md#large-multiplayer-sessions) for current measurements. |
 | S1 - S4 | Interest management, bandwidth budgets, server scaling, load tests | not started: blocked on B1 |
 | S3 (client) | Animation levels of detail, per-level cost at 1 .. 1000 characters | done and measured |
 

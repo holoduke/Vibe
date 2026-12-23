@@ -59,9 +59,13 @@ int bake(const std::string& folder) {
     }
     if (boxes.empty()) { std::printf("%s (%s): no colliders - nothing to bake\n", folder.c_str(), p.id.c_str()); return 0; }
     float ms = 0.0f;
-    const nav::Baked bk = nav::bake_boxes(boxes, &ms);
-    const std::string name = p.id + ".navtiles";
     std::string why;
+    const nav::Baked bk = nav::bake_boxes(boxes, &ms, &why);
+    if (!why.empty()) {
+        std::fprintf(stderr, "%s: %s. Navigation file left unchanged.\n", folder.c_str(), why.c_str());
+        return 1;
+    }
+    const std::string name = p.id + ".navtiles";
     if (!nav::write_baked(folder + "/" + name, bk, &why)) { std::printf("%s: %s\n", folder.c_str(), why.c_str()); return 1; }
     size_t layers = 0, bytes = 0, cover = 0;
     for (const nav::TileLayers& t : bk.tiles) { layers += t.layers.size(); for (const auto& l : t.layers) bytes += l.size(); cover += t.cover.size(); }

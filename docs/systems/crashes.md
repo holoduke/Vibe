@@ -2,6 +2,50 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Braking after a crash
+
+When a wheel tears away with a collapsed suspension joint, the [vehicle solver](../../src/engine/cage_car.cpp)
+records a broken drive shaft and brake hose in the wheel history. Losing a rim alone leaves those connections intact.
+The leaking hose reduces pressure at the diagonally opposite brake as the fluid drains. The rear handbrake
+still works on attached wheels. Holding the front brakes for a burnout also depends on the surviving hydraulics.
+
+With ABS and stability control enabled, a left-to-right difference in brake pressure, damage or heat makes
+stability control react earlier to rotation beyond the driver's steering input. Tyre grip limits the correction.
+The `brakedamage` tests compare stops with both circuits working, a fresh leak and either diagonal empty.
+They also check that the leak survives a driver change.
+
+## Vehicle impacts on structures
+
+[Roadside impacts](../../src/engine/vk_engine/places/roadside_break.cpp)
+use the normal and sliding speeds recorded by the car. A hard blow leaves
+a local scar on a solid wall. A slide leaves narrow streaks of paint.
+[The contact history](../../src/engine/structure_impact.h) keeps the strongest
+patch per frame and joins close samples on the same face. A gap in time,
+a jump in position, a change of material or a turn around a corner starts
+a new mark. Cars and horizontal surfaces are excluded.
+
+[The deferred decal pass](../../shaders/gpu_decal_apply.comp) uses looks
+14 through 16 for concrete, steel and timber. The cage solver carries
+the obstacle material through both immediate and delayed hits. Untagged
+surfaces default to concrete. The mark uses the car colour in the RGB tint
+channels and the crush amount in the ratio field. Marks are local to the
+driver's machine and fade out over the last 50 seconds of a five-minute
+lifetime. The decal ring can evict older marks earlier. Solid structures
+keep their original collision shapes.
+
+[Frame folds](../../src/engine/prop_fracture.h) change both the visible
+mesh and the loose collision boxes of signs, lamp posts, shelter parts
+and awning legs. The mesh gets an edge at the bend. The upper frame carries
+its fittings with it. A shelter roof sags across its span when its supports
+fail. The same launch velocity used by the break event drives the bend.
+The local session remembers these shapes when a piece streams out and back.
+
+A later vehicle sweeps its footprint against each fallen box. A pole can
+catch the car at its tip and a roof can clear the car overhead. A blow
+away from the centre puts more of the motion into rotation. Tests tagged
+`[structure]` check these cases and drop bent pieces onto a physics floor.
+Use `VIBE_LOG_BREAK=1` with `VIBE_TEST_BREAK=135,92,wall@13` for a scrape.
+
 ## Two live chassis in offline play (2026-12-15)
 
 The [fleet review](../vehicle_crash_review.md) covers the experimental shared contact solver, activation, visual damage, test coverage and release blockers. The normal driving path remains the default.

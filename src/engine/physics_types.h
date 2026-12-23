@@ -13,8 +13,12 @@
 
 namespace vibe {
 
-// A solid box, axis-aligned (add_static_boxes; a car's boxes in its own frame).
-struct PhysStaticBox { glm::vec3 center; glm::vec3 half_extents; };
+// Axis-aligned bounds. Only streamed static cells use the rock profiles.
+struct PhysStaticBox {
+    glm::vec3 center, half_extents;
+    enum class Profile : uint8_t { Box, RockCap, RockFlank };
+    Profile profile=Profile::Box;
+};
 // ... and one turned about the vertical (guard rails, poles: vehicle obstacles).
 enum class ObstacleMaterial : uint8_t { Concrete, Steel, Timber };
 struct PhysOrientedBox {

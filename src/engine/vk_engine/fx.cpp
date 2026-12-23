@@ -20,7 +20,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/state/tps.h"
-#include "engine/volcano.h"
+#include "engine/bruna_activity.h"
 #include "engine/vk_engine/player/parachute_mesh.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include <span>
@@ -790,6 +790,32 @@ struct RibbonBuilder {
             face(bottom,b,a);
         }
     }
+    // A compact nose and a stretched, cooler tail. Cull the back faces
+    // here so additive radiance passes through the flash shader only once.
+    void molten(glm::vec3 centre,const volcano::activity::Spatter& drop,float seed,glm::vec3 tint) {
+        const float speed=glm::length(drop.velocity);
+        const glm::vec3 z=drop.velocity/speed;
+        const glm::vec3 x=glm::normalize(glm::cross(z,glm::vec3(0,1,0)));
+        const glm::vec3 y=glm::cross(z,x);
+        const float r=drop.radius;
+        const auto tip=centre+z*r;
+        const auto tail=centre-z*(r+.013f*speed)+x*(r*.23f);
+        const auto rim=[&](int i) {
+            const float a=seed+drop.age*4.f+float(i%6)*1.04719755f;
+            return centre+r*(x*std::cos(a)+y*(.8f*std::sin(a))+z*(.18f*std::sin(3.f*a)));
+        };
+        const auto face=[&](glm::vec3 pole,glm::vec3 a,glm::vec3 b,float gain) {
+            if (glm::dot(glm::cross(a-pole,b-pole),eye-pole)<=0.f) return;
+            v.push_back(Vertex{pole,tint*gain,{0,0}});
+            v.push_back(Vertex{a,tint,{.24f,0}});
+            v.push_back(Vertex{b,tint,{.24f,0}});
+        };
+        for (int i=0;i<6;++i) {
+            const auto a=rim(i),b=rim(i+1);
+            face(tip,a,b,1.3f);
+            face(tail,b,a,.08f);
+        }
+    }
     void billboard(glm::vec3 c, float r, glm::vec3 right, glm::vec3 up, glm::vec3 tint) {
         glm::vec3 R = right * r, U = up * r;
         Vertex q0{c - R - U, tint, {-1.0f, -1.0f}};
@@ -818,7 +844,11 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // ---- Build ribbons, grouped by kind ----
     // Builders persist across frames (capacity reused, no per-frame heap churn).
     // (the power station's steam and the power lines' wires: filled by power_fx below)
-    struct PSteam { glm::vec3 c; float r, squash, age, seed, dens, fade, scroll; };
+    struct PSteam {
+        glm::vec3 c;
+        float r, squash, age, seed, dens, fade, scroll;
+        float kind = 3.f, heat = 0.f;
+    };
     static std::vector<PSteam> psteam;
     static std::vector<Vertex> pwire;
     psteam.clear(); pwire.clear();
@@ -851,37 +881,59 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         flash.billboard(p, std::max(r_world, d * px_ang * kGlowMinPx), cam_right, cam_up, tint * fall);
     };
 
-    // The vent seeps continuously. Individual steam volumes accelerate out
-    // of the throat, spread, then drift downwind. No persistent emitters.
-    const glm::vec3 vent(volcano::x-56.f,1770.f,volcano::z-28.f);
-    if (globe::current().home && glm::distance(eye,vent)<11000.f && !volcano::textures().empty()) {
+    // The column and the vent run on the same clock as the ground shader.
+    if (globe::current().home && glm::distance(eye,volcano::activity::source())<11000.f && !volcano::textures().empty()) {
+        namespace plume = volcano::activity;
+        const auto origin = plume::source();
+        const auto burst = plume::brunaBurst(anim_time_);
         const float night = env_->night >= 0.f ? env_->night : 1.f-glm::smoothstep(-2.f,14.f,rt_.sun_pitch_deg);
-        const float range = glm::distance(eye,vent);
+        const float range = glm::distance(eye,origin);
         const float vis = 1.f-glm::smoothstep(8000.f,11000.f,range);
-        // Long-term prevailing wind plus the local eddies near the vent.
-        const glm::vec3 drift = glm::vec3(235,0,131)*env_->wind_scale;
+        const auto& wind = env_->water_wind;
         for (int i=0; i<17; ++i) {
-            const float phase = now/74.f+float(i)/17.f;
+            const float phase = anim_time_/72.f+float(i)/17.f;
             const float u = glm::fract(phase);
-            const float seed = 12.3f*i+4.1f*std::floor(phase);
-            const float w = u*u;
-            const float r = (18.f+121.f*u)*(.96f+.13f*std::sin(seed));
-            glm::vec3 p = vent + glm::vec3(13.f*u*std::sin(seed),574.f*(.44f*u+.56f*w),11.f*u*std::cos(seed))
-                             + drift*w + wind_vel_*(.55f*u*(1.f-u));
-            const float fade = vis*glm::smoothstep(0.f,.06f,u)*(1.f-glm::smoothstep(.59f,1.f,u));
-            psteam.push_back({p,r,1.14f,night,seed,(1.24f-.73f*u)*(.85f+.15f*std::cos(seed)),fade,u*10.f});
+            const float seed = 12.3f*i+4.1f*std::fmod(std::floor(phase),50.f);
+            // Dense plugs keep their identity as the plume rises.
+            const float ash = plume::brunaBurst(anim_time_-72.f*u).pulse;
+            const float r = (12.f+126.f*u)*(.97f+.11f*std::sin(seed)+.12f*ash);
+            glm::vec3 p = origin + plume::plume_offset(u,wind)
+                        + glm::vec3(19.f*u*std::sin(seed),0,17.f*u*std::cos(seed));
+            const float fade = vis*glm::smoothstep(.012f,.105f,u)*(1.f-glm::smoothstep(.62f,1.f,u));
+            const float heat = (.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,u));
+            psteam.push_back({p,r,1.22f,night,seed,(.76f+.62f*ash)*(1.f-.61f*u),fade,u*11.f,4.f,heat});
         }
-        // Small intermittent bursts of hot ejecta following ballistic arcs.
         if (range < 1800.f) {
-            for (int i=0; i<28; ++i) {
-                const float f = float(i);
-                const float cycle = now-9.f*std::floor(now/9.f);
-                const float dt = cycle-.05f*f;
-                const float speed = 16.f+13.f*glm::fract(f*.618034f);
-                if (dt<=0.f || dt>2.f*speed/9.81f) continue;
-                const float angle = 2.4f*f+std::floor(now/9.f);
-                glm::vec3 p = vent+glm::vec3(5.f*std::sin(angle),speed-4.905f*dt,5.f*std::cos(angle))*dt;
-                point_glow(p,.29f,1.f,370.f,glm::vec3(3.9f,.63f,.043f)*(1.f-glm::smoothstep(1.7f,4.7f,dt)));
+            const auto& springs=plume::springs();
+            for (int j=0;j<springs.count;++j) {
+                const auto& s=springs.vents[j];
+                const float distance=glm::distance(eye,s.base);
+                if (distance>=360.f) continue;
+                const float close=1.f-glm::smoothstep(165.f,360.f,distance);
+                const float seed=13.7f*float(j+1);
+                const float flow=.75f+.25f*std::sin(.84f*anim_time_+seed);
+                for (int i=0;i<4;++i) {
+                    const float u=glm::fract(anim_time_/6.f+.13f*seed+i*.25f);
+                    const float fade=glm::smoothstep(0.f,.13f,u)*(1.f-glm::smoothstep(.32f,1.f,u));
+                    const float r=(.68f+3.82f*u)*s.scale;
+                    const auto p=s.base+plume::steam_drift(u,wind)+glm::vec3(0,11.f*u*s.scale,0);
+                    psteam.push_back({p,r,1.87f,night,seed+5.f*i,.32f,flow*fade*close*.45f,u*2.7f});
+                }
+            }
+            const float visibility = 1.f-glm::smoothstep(1050.f,1800.f,range);
+            for (int i=0; i<int(plume::fragments*burst.pressure); ++i) {
+                const auto drop=plume::spatter(anim_time_,i);
+                if (drop.age<=0.f || drop.age>=drop.flight) continue;
+                const glm::vec3 p=origin+drop.position;
+                if (p.y<volcano::sample(p.x,p.z).height) continue;
+                const float heat=1.f-glm::smoothstep(.08f,1.f,drop.age/drop.flight);
+                const glm::vec3 tint=glm::mix(glm::vec3(.42f,.017f,.001f),glm::vec3(5.f,.65f,.036f),heat);
+                const float fade=visibility*glm::smoothstep(0.f,.08f,drop.age)*glm::smoothstep(0.f,.12f,drop.flight-drop.age);
+                const float px=drop.radius/std::max(.0001f,glm::distance(p,eye)*px_ang);
+                const float resolved=glm::smoothstep(.38f,1.16f,px);
+                if (resolved>0.f) flash.molten(p,drop,float(i),tint*(fade*resolved));
+                const float halo=std::min(.082f,px*px)*(.66f-.61f*resolved);
+                if (halo>.002f) flash.billboard(p,min_w(p,drop.radius*1.6f,1.25f),cam_right,cam_up,tint*(fade*halo));
             }
         }
     }
@@ -1683,9 +1735,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         }
     }
     });
-    for (const PSteam& s : psteam) {       // (the cooling towers' steam: kind 3)
+    for (const PSteam& s : psteam) {
         Vol v{};
-        v.c = s.c; v.r = s.r; v.squash = s.squash; v.age = s.age; v.kind = 3.0f; v.seed = s.seed; v.dens = s.dens; v.heat = 0.0f; v.fade = s.fade; v.scroll = s.scroll;
+        v.c = s.c; v.r = s.r; v.squash = s.squash; v.age = s.age; v.kind = s.kind; v.seed = s.seed; v.dens = s.dens; v.heat = s.heat; v.fade = s.fade; v.scroll = s.scroll;
         vols.push_back(v);
     }
     for (auto& v : vols) v.dist = glm::distance(v.c, eye);

@@ -5,6 +5,7 @@
 #include "npc/avoid.h"
 #include "npc/people_grid.h"
 #include "npc/social_walk.h"
+#include "npc/walking_pair.h"
 #include "npc/walk_ahead.h"
 #include "npc/npc.h"
 
@@ -279,6 +280,90 @@ TEST_CASE("Pedestrian grid preserves neighbours across negative cells, moves and
     for (int id:grid.nearby({70,0,80})) { CHECK(id==0); ++count; }
     CHECK(count==1);
     for (int id:grid.nearby({0,0,0})) FAIL("stale id " << id);
+}
+
+TEST_CASE("Commuters face the return route as they emerge from a doorway", "[npc][walkpath]") {
+    const std::vector<glm::vec3> path={{0,0,0},{0,0,0},{0,.2f,0},{0,.2f,3},{4,.2f,3}};
+    CHECK(wp::dir_of_yaw(wp::departure_yaw(path,0.f)).y>.999f);
+    CHECK(wp::departure_yaw({{1,1,1},{1,2,1}},.7f)==.7f);
+    CHECK(wp::departure_yaw({},-.3f)==-.3f);
+}
+
+TEST_CASE("Walkers stay abreast at different natural speeds without tucking a shoulder", "[npc][walkpath]") {
+    const social::Traits friendly{1,1,.5f};
+    for (float dt : {.0333333f,.1f,.2f}) {
+        social::Mind left,right;
+        AvoidNb a{{0,0},{1.4f,0},.34f,1}, b{{0,1},{1.24f,0},.34f,2};
+        for (int i=0; i*dt<18.f; ++i) {
+            const float va=social::decide(left,friendly,i*dt,a.p,{1.4f,0},&b,1);
+            const float vb=social::decide(right,friendly,i*dt,b.p,{1.24f,0},&a,1);
+            a.v.x=va; b.v.x=vb;
+            a.p+=dt*a.v; b.p+=dt*b.v;
+            REQUIRE(std::abs(a.p.x-b.p.x)<.42f);
+            REQUIRE(left.cue.shoulder==0.f);
+            REQUIRE(right.cue.shoulder==0.f);
+        }
+        CHECK(left.cue.intent==social::Intent::Together);
+        CHECK(right.cue.intent==social::Intent::Together);
+        CHECK(std::abs(a.v.x-b.v.x)<.01f);
+        AvoidNb crowd[]={b,{a.p+glm::vec2(.90f,0),{0,0},.34f,3}};
+        CHECK(social::decide(left,friendly,18.f,a.p,{1.4f,0},crowd,2)==0.f);
+        CHECK(left.cue.intent==social::Intent::Wait);
+    }
+}
+
+TEST_CASE("A passing player tucks the near shoulder and crosses the centre smoothly", "[npc][walkpath]") {
+    using social::player_shoulder;
+    CHECK(player_shoulder(.5f,-.5f,0.f)==.5f);
+    for (float sign : {-1.f,1.f}) {
+        CHECK(player_shoulder(0.f,sign*.55f,1.f)==sign);
+        CHECK(player_shoulder(0.f,sign*.01f,1.f)==0.f);
+        CHECK(player_shoulder(-sign,sign*.55f,.5f)==0.f);
+        const float turn=sign*player_shoulder(0.f,sign*.16f,1.f);
+        CHECK(turn>0.f);
+        CHECK(turn<.5f);
+    }
+}
+
+TEST_CASE("A close pass starts a mirrored shoulder turn before contact", "[npc][walkpath]") {
+    for (float sign : {-1.f,1.f}) {
+        social::Mind mind;
+        AvoidNb peer{{1.35f,.86f*sign},{-1.6f,0},.34f,5};
+        auto step=[&](float t) {
+            social::decide(mind,{.5f,.5f,.5f},t,{0,0},{1.6f,0},&peer,1);
+            return sign*mind.cue.shoulder;
+        };
+        const float early=step(0);
+        CHECK(early>0.f);
+        CHECK(early<.7f);
+        CHECK(mind.cue.bump==0.f);
+        peer.p.x=.12f;
+        CHECK(step(.38f)>.7f);
+        peer.p.x=-1.f;
+        CHECK(step(.78f)==0.f);
+        peer.p={1.35f,1.66f*sign};
+        CHECK(step(1.f)==0.f);
+    }
+}
+
+TEST_CASE("Companions exchange looks and take turns acknowledging each other", "[npc][walkpath]") {
+    bool first=false,second=false,overlap=false,rest=false;
+    for (int i=0;i<600;++i) {
+        const double time=.04*i;
+        const auto a=social::walking_look(3,8,time,{1,0,0},0,0);
+        const auto b=social::walking_look(8,3,time,{-1,0,0},0,0);
+        REQUIRE(a.turn>=0.f);
+        REQUIRE(b.turn<=0.f);
+        REQUIRE(a.nod*b.nod==0.f);
+        if (a.nod>.5f || b.nod>.5f) REQUIRE(a.turn*b.turn<-.25f);
+        first|=a.nod>.5f; second|=b.nod>.5f;
+        overlap|=a.turn>.9f && b.turn<-.9f;
+        rest|=a.turn==0.f && b.turn==0.f;
+        CHECK(social::walking_look(3,8,time,{1,0,0},0,3.14f).turn==0.f);
+        CHECK(social::walking_look(3,8,time,{1,2,0},0,0).turn==0.f);
+        CHECK(social::walking_look(3,8,time,{0,0,-1},0,0).turn==0.f);
+    }
+    CHECK(first); CHECK(second); CHECK(overlap); CHECK(rest);
 }
 
 TEST_CASE("Social walking remembers companions and releases a stale encounter", "[npc][walkpath]") {

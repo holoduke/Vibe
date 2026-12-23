@@ -129,8 +129,10 @@ struct Contact {
     float depth = 0.0f; // Negative for speculative contacts.
     float post = -1.f; // Unknown until we have the shape of the obstacle.
     float load = 1.f;
+    ObstacleMaterial material = ObstacleMaterial::Concrete;
     void obstacle(glm::vec3 half,ObstacleMaterial kind) {
         ground=false;
+        material=kind;
         const float width=std::max(half.x,half.z);
         post=glm::smoothstep(.38f,.76f,half.y)*(1.f-glm::smoothstep(.14f,.38f,width));
         friction=kind==ObstacleMaterial::Steel ? .05f : kind==ObstacleMaterial::Timber ? .23f:.14f;
@@ -138,7 +140,7 @@ struct Contact {
     }
 };
 // What the car tells of what it touched (for damage): `normal` out of the car.
-struct Hit { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other = 0; };
+struct Hit { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other = 0; ObstacleMaterial material = ObstacleMaterial::Concrete; };
 
 // The brush tyre a car's wheel is given (Car::init): its numbers at `load_ref` N (the weight the wheel carries), its
 // holding friction set so that the most it gives is `mu` x the load. And the slip angle (rad) at which that tyre gives
@@ -234,7 +236,7 @@ public:
         }
         float impulse = 0.0f, penetration = 0.0f;
         glm::vec3 point{0.0f}, normal{0.0f};
-        // Material coordinates on the undeformed shells at the strongest contact.
+        // Material coordinates on the original shell. Opposing noses use the centre of pressure.
         glm::vec3 skin_a{0.0f}, skin_b{0.0f};
         float strongest = 0.0f, slip = 0.0f;
         int wheel_contacts=0, wheel_panel_contacts=0;
@@ -352,6 +354,7 @@ private:
         float cap=0,budget=0;
         bool touching=true;   // already touching at step start, shares the crush load
         float pending_closing=0,pending_slide=0;
+        ObstacleMaterial material=ObstacleMaterial::Concrete;
     };
     std::vector<OtherBody> others_;
     std::vector<glm::vec3> oc_;                         // per other: its centre relative to org_ during a step
@@ -369,7 +372,11 @@ private:
     struct StepStart { std::vector<glm::vec3> linear; std::vector<float> angular; };
     void prepare_step(float dt, World& world, StepStart& start);
     void finish_step(float dt, const StepStart& start);
-    void solve_pair(Car& other, float h, PairStats& stats);
+    struct FrontLoad {
+        glm::vec3 a{0},b{0},point{0},normal{0};
+        float impulse=0,slip=0;
+    };
+    void solve_pair(Car& other,float h,PairStats& stats,FrontLoad& front,int step);
     struct ContactBounds {
         glm::vec3 lo, hi, outer_lo, outer_hi;
     };

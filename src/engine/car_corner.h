@@ -130,6 +130,12 @@ struct Corner : WheelHistory {
         disc=24.f+(disc-24.f)*std::max(0.f,1.f-cooling);
         add_brake_work(work,capacity);
     }
+    // The full tread carries the load until a broken suspension lets
+    // the car lean on the tyre's shoulder and then on its sidewall.
+    float tread_support(float road_lean) const {
+        const float free=collapse(std::max(lower,upper));
+        return 1.f-.68f*free*glm::smoothstep(.24f,.94f,std::abs(road_lean));
+    }
     float toe=0,toe_rate=0;
     bool seeded=false;
     void seed(const WheelHistory& history) {
@@ -320,11 +326,17 @@ struct Corner : WheelHistory {
     }
     // A disconnected tie rod allows the knuckle to trail the local
     // direction of motion. Clamp both the stop and the speed of rotation.
-    void caster(float dt,float lateral,float forward) {
-        if (tie==0) return;
-        const float target=std::clamp(std::atan2(lateral,std::abs(forward)+1.f),-.56f,.56f)*tie;
-        toe_rate+=dt*(88.f*(target-toe)-13.f*toe_rate);
+    void caster(float dt,float lateral,float forward,float load_ratio=1.f) {
+        if (tie==0 || dt<=0) return;
+        // The road can trail a loose knuckle only when the tyre is
+        // carrying weight and rolling. Reverse the trail when backing up.
+        const float travel=glm::smoothstep(.05f,1.f,std::abs(forward));
+        const float spring=88.f*travel*glm::smoothstep(.02f,.40f,load_ratio);
+        const float angle=std::atan2(forward<0 ? -lateral:lateral,std::abs(forward)+1.f);
+        const float target=std::clamp(angle,-.56f,.56f)*tie;
+        toe_rate=(toe_rate+dt*spring*(target-toe))/(1.f+dt*(13.f+dt*spring));
         toe=std::clamp(toe+dt*toe_rate,-.56f,.56f);
+        if (std::abs(toe)>=.56f && toe*toe_rate>0) toe_rate=0;
     }
 };
 }

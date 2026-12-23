@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/car_paint.h"
+#include "npc/car_kinds.h"
 #include <array>
 #include <string>
 #include <string_view>
@@ -59,7 +60,10 @@ inline bool is_formula(std::string_view path) {
     return path.substr(path.find_last_of("/\\")+1) == "apex8";
 }
 inline std::string sound_set(const std::string& path) {
-    const auto kind=path.substr(path.find_last_of("/\\")+1);
+    auto kind=path.substr(path.find_last_of("/\\")+1);
+    // The five road variants share their base engines and live scripts.
+    if (const int model=npc::road_model(kind); model>=0)
+        kind=npc::kCarKind[npc::car_wire_kind(model)].dir;
     return "assets/sounds/engines/"+kind+".txt";
 }
 

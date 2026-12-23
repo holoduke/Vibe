@@ -16,6 +16,11 @@ struct Layout {
     bool aft=false;
 };
 inline constexpr Layout fleet[]={
+    {"strada", .25f,.69f,.83f,.65f,.14f,true},
+    {"faro", .25f,.82f,.81f,.65f,.13f},
+    {"quill", .26f,.84f,.82f,.66f,.14f},
+    {"mesa", .30f,.84f,.84f,.70f,.19f},
+    {"luma", .31f,.65f,.85f,.44f,.15f},
     {"sportscar", .27f,.69f,.84f,.67f,.14f,true},
     {"saloon", .29f,.74f,.79f,.64f,.13f},
     {"muscle", .34f,.76f,.76f,.59f,.14f},
@@ -55,6 +60,11 @@ struct Frame {
 };
 inline constexpr Frame frame(const Layout& body) {
     const auto id=body.model;
+    if (id=="strada") return {1.19f,1.15f,1.01f,1.03f,1.17f,.35f};
+    if (id=="faro") return {1.03f,.95f,1.12f,.92f,1.16f,.27f};
+    if (id=="quill") return {1.08f,1.12f,1.09f,1.04f,1.08f,.26f};
+    if (id=="mesa") return {1.04f,1.39f,.91f,.93f,1.19f,.26f,true};
+    if (id=="luma") return {1.13f,1.46f,0,.94f,1.06f,.31f};
     if (id=="apex8") return {1.65f,1.70f,0,0,1.30f,.44f};
     if (id=="comet27") return {1.33f,1.19f,1.65f,1.40f,1.32f,.33f};
     if (id=="roadster") return {.94f,1.42f,0,.81f,.96f,.32f};

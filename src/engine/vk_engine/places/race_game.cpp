@@ -139,6 +139,7 @@ struct RaceCar {
     glm::vec3 hit_local{0};
     race::DriverOut out;               // what its driver wants now
     float s = 0.0f, d = 0.0f; bool on_line = false;
+    glm::vec2 along{0,-1};
     float stopped=0, slipstream=0;
     race::Strategy strategy;
     glm::vec3 velocity{0};
@@ -425,6 +426,7 @@ template <class JS_> race::DriverIn in_of(const JS_& J) {
     race::DriverIn in;
     float half_width,front,rear;
     J.body_box(half_width,front,rear);
+    in.half_width=half_width;
     in.nose=-front;
     const glm::mat3 R(J.st.body);
     in.pos = glm::vec3(J.st.body[3]); in.fwd = -R[2]; in.right = R[0]; in.vel = J.st.velocity; in.up_y = R[1].y;
@@ -675,7 +677,7 @@ void VulkanEngine::minigame_tick(float dt) {
         const glm::vec3 p(JS(c).st.body[3]);
         race_track::Near nr;
         c.on_line = race_track::nearest(T, p.x, p.z, 80.0f, nr);
-        if (c.on_line) { c.s = nr.s; c.d = nr.d; }
+        if (c.on_line) { c.s = nr.s; c.d = nr.d; c.along = nr.dir; }
     }
     auto on_slot = [&](const RaceCar& c) {
         if (c.slot < 0) return false;
@@ -994,7 +996,7 @@ void VulkanEngine::minigame_tick(float dt) {
     for (int i = 0; i < int(g.car.size()); ++i) {
         const RaceCar& c = g.car[size_t(i)];
         solid[size_t(i)] = solid_of(JS(c), uint32_t(i));
-        where[size_t(i)] = { c.s, c.on_line ? c.d : 99.0f, glm::length(glm::vec2(JS(c).st.velocity.x, JS(c).st.velocity.z)), solid[size_t(i)].hi.z };
+        where[size_t(i)] = race::observe(c.s, c.on_line ? c.d : 99.f, c.along, solid[size_t(i)]);
     }
     if (g.paved && racing) g.asphalt.clock+=dt;
     if (g.paved && racing) for (int i=0;i<g.n;++i) {
@@ -1008,13 +1010,15 @@ void VulkanEngine::minigame_tick(float dt) {
         auto& strategy=c.strategy;
         const float rain=env_ ? env_->rain:0.f;
         const float wet=env_ ? std::clamp(std::max(env_->wet,1.5f*rain),0.f,1.f):0.f;
+        const auto velocity=solid[size_t(i)].vel;
+        const float speed=glm::length(glm::vec2(velocity.x,velocity.z));
         float slip=0;
         for (const auto& tyre:strategy.live.tyre) slip+=.25f*tyre.slip;
         if (c.on_line && std::abs(c.d)<7.f)
-            g.asphalt.pass(strategy.tune,race::wrap(c.s,T.length)/T.length,c.d,where[i].speed*dt,slip,rain);
+            g.asphalt.pass(strategy.tune,race::wrap(c.s,T.length)/T.length,c.d,speed*dt,slip,rain);
         else strategy.tune.rubber=strategy.tune.dry=strategy.tune.marbles=0;
         if (g.M.phase==mg::Phase::Running)
-            strategy.run(dt,c.prog.total_t,where[i].speed,wet,behind,i==g.player_car ? -1:i);
+            strategy.run(dt,c.prog.total_t,speed,wet,behind,i==g.player_car ? -1:i);
     }
     const float hw = race_track::half_width(T);
     auto driver_input=[&](const JeepState& J,int i) {
@@ -1071,7 +1075,9 @@ void VulkanEngine::minigame_tick(float dt) {
                 float bent=damage ? car_damage::max_displacement(damage->st.cage):0.f;
                 if (damage) for (int w=0;w<4;++w)
                     bent=std::max(bent,car_damage::wheel_fault(damage->st,w).severity);
-                pit.plan(g.tune.tank-fuel,std::max({1-car_engine_health(J),bent,g.stint.nose,g.stint.tail,g.stint.floor}));
+                const float health=car_engine_health(J);
+                const float mechanical=damage ? damage->running_gear.repair_need():0.f;
+                pit.plan(g.tune.tank-fuel,std::max({1-health,mechanical,bent,g.stint.nose,g.stint.tail,g.stint.floor}));
                 const bool ready=pit.step(box,speed,dt);
                 if (!pit.rubber_done && pit.rubber_time()>0 && pit.stopped>=pit.rubber_time()) {
                     physics_->vehicle_tyre_service();
@@ -1204,9 +1210,10 @@ void VulkanEngine::minigame_tick(float dt) {
         const auto din=driver_input(J,i);
         if (g.truck.phase != 0) {        // (the crew's pickup on the track: a car as any other to them)
             race_track::Near tn;
-            if (race_track::nearest(T, g.truck.pos.x, g.truck.pos.z, 30.0f, tn)) others.push_back({ tn.s, tn.d, g.truck.speed });
             race::Solid S; S.body = glm::rotate(glm::translate(glm::mat4(1.0f), g.truck.pos), -g.truck.yaw, glm::vec3(0, 1, 0)); S.lo = glm::vec3(-1.0f, 0.2f, -2.7f); S.hi = glm::vec3(1.0f, 1.8f, 2.7f);
             const glm::vec2 tv = dir_of(g.truck.yaw) * g.truck.speed; S.vel = glm::vec3(tv.x, 0.0f, tv.y); S.key = 9;
+            if (race_track::nearest(T, g.truck.pos.x, g.truck.pos.z, 30.0f, tn))
+                others.push_back(race::observe(tn.s,tn.d,tn.dir,S));
             walls.push_back(S);
         }
         const float speed = glm::length(glm::vec2(din.vel.x, din.vel.z));
@@ -1335,6 +1342,8 @@ void VulkanEngine::minigame_tick(float dt) {
                 if (lost!=c.sim->wheel_is_off(w)) c.sim->wheel_off(w,lost);
             }
             c.sim->set_surface(grip,drag,fit);
+            // The wheel fits already transmit the gearbox and axle losses.
+            if (damage) o.throttle*=damage->running_gear.motor_power();
         }
         if (g.paved) {
             TrackSetup setup=c.strategy.tune; setup.active=true;
@@ -1933,16 +1942,21 @@ void VulkanEngine::minigame_hud() {
                  !P.has_delta ? white : P.split_delta<=0.f ? IM_COL32(112,234,159,255) : hud::kMission,b);
             const float disc=physics_->vehicle_hottest_disc();
             const float engine=car_engine_health(*jeep_);
+            const auto* damage=cdmg_ ? cdmg_->car(*jeep_,false):nullptr;
+            const auto warning=damage ? damage->running_gear.alert():car_engine::RunningGear::Alert{};
             const char* tyre=nullptr;
             constexpr const char* corners[]={"FL","FR","RL","RR"};
             for (int i=0;i<4;++i) if (car_tyre_flat(*jeep_,i)) { tyre=corners[i]; break; }
             if (g.service.done) std::snprintf(b,sizeof(b),"PIT   READY");
             else if (g.service.stopped>0.f) std::snprintf(b,sizeof(b),"PIT   %s   %.1f s",
                 g.service.label(),g.service.duration-g.service.stopped);
+            else if (engine<car_engine::kDead) std::snprintf(b,sizeof(b),"ENGINE OUT");
+            else if (warning.urgent) std::snprintf(b,sizeof(b),"%s   PIT",warning.label);
             else if (tyre) std::snprintf(b,sizeof(b),"TYRE  %s   PIT FOR REPAIR",tyre);
+            else if (warning.label) std::snprintf(b,sizeof(b),"%s   PIT",warning.label);
             else std::snprintf(b,sizeof(b),"BRAKE %.0f C    ENG %.0f%%",disc,engine*100.f);
-            text(f0,19.f*s,ImVec2(x+16.f*s,top+39.f*s),tyre || engine<.5f || disc>475.f ? red : dim,b);
-            const auto* damage=cdmg_ ? cdmg_->car(*jeep_,false):nullptr;
+            const auto tint=tyre || engine<.5f || disc>475.f || warning.urgent ? red : warning.label ? hud::kMission:dim;
+            text(f0,19.f*s,ImVec2(x+16.f*s,top+39.f*s),tint,b);
             for (int w0=0;w0<4;++w0) {
                 auto q=g.stint.tyre[w0];
                 const auto fault=damage ? car_damage::wheel_fault(damage->st,w0):car_damage::WheelFault{};

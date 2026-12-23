@@ -375,6 +375,31 @@ struct Quarry::Impl {
         yaw = D.reverse ? yaw_of(-f) : yaw_of(f);
         return true;
     }
+    // A car around a bend may be heading clear of us now and still
+    // arrive before we merge back. Look for its position and direction
+    // along the road, including elevation, before borrowing the other lane.
+    bool closing_traffic(const Drive& D, float at, float off, float merge, float seconds) const {
+        std::vector<const VBox*> nearby;
+        const float reach = std::min(D.length(), merge + 40.f * seconds);
+        for (float x = at; x < reach; x += 12.f) {
+            glm::vec2 p;
+            float yaw;
+            if (!way_at(D, x, off, p, yaw)) break;
+            space->around(p, 9.f, nearby);
+            const auto dir = fwd_of(yaw);
+            const float height = D.point(x).y;
+            for (const auto* car : nearby) {
+                if ((car->flags & (kVsPerson | kVsParked)) || std::abs(car->y-height) > kVsHeight) continue;
+                if (glm::dot(dir, car->fwd()) > -.7f) continue;
+                const auto rel = car->c - p;
+                const float side = std::abs(dir.x * rel.y - dir.y * rel.x);
+                if (side > kHalfW + car->hw + .6f) continue;
+                const float gap = x + glm::dot(rel,dir) - merge - car->hl - kHalfL;
+                if (gap <= seconds * std::max(0.f, -glm::dot(dir,car->vel))) return true;
+            }
+        }
+        return false;
+    }
     void drive_step(Lorry& L) {
         Drive& D = L.drv;
         if (D.p.size() < 2) { L.speed = 0.0f; return; }
@@ -396,8 +421,9 @@ struct Quarry::Impl {
         }
         if (space) {
             const VBox me = box_of(L);
+            if (!D.reverse && space->has_slow_zones()) vmax = space->approach_speed(me, vmax);
             auto skip_now = [&](const VBox& o) { return vs_gap(me, o) < 0.0f; };
-            const float range = std::min(14.0f + v0 * 2.0f + v0 * v0 / (2.0f * kBrake), 120.0f);
+            const float range = std::min(18.0f + v0 * 2.0f + v0 * v0 / (2.0f * kBrake), 120.0f);
             // ROUND A HOLE (2026-12-03, npc/hazard.h; the owner: "when the hole is really big let cars drive around it, even
             // through grass"). A bomb's crater in the road is in the space as something that stands for good (VSys::Hazard).
             // A lorry stops 10 m short of it - room to pull out - and looks twice a second whether a strip beside it is free
@@ -421,11 +447,23 @@ struct Quarry::Impl {
                                                          return way_at(D, D.at + d, lat, c, y); },
                                                      range, 1.0f, 0.0f, skip_pass, 0.5f);
             const bool hole = h.hit && vs_sys(h.key) == VSys::Hazard;
+            // Keep steering room behind an abandoned car just as at a crater.
+            // A live queue, a pedestrian or a signal must never trigger this.
+            const auto system = vs_sys(h.key);
+            const bool wreck = h.hit && (h.flags & kVsParked) && !(h.flags & kVsPerson) &&
+                (system == VSys::Traffic || system == VSys::Commute || system == VSys::Player) &&
+                !D.reverse && !in_yard(L.pos) && !D.narrow_at(D.at);
+            float siren_speed = 0.f;
+            const float sd = D.reverse ? -1.f : space->siren_for(me, 120.f, 6.f, nullptr, &siren_speed);
+            const bool responding = sd > 0.f && siren_speed > .5f;
             // (stood at a hole and no way round begun: the time toward turning away - step)
             L.hole_t = hole && !passing && h.d < 45.0f ? (v0 < 0.3f ? L.hole_t + kDt : L.hole_t) : 0.0f;
-            if (h.hit) { const float vf = follow_speed(h.d - (hole ? kHoleShort : 0.0f), h.v_along, 1.4f, kBrake, 1.5f); if (vf < vmax) { vmax = vf; follows = true; } }
+            if (h.hit) { const float vf = follow_speed(h.d - (hole ? kHoleShort : wreck && !passing ? 11.5f : 0.0f), h.v_along, 1.4f, kBrake, 1.5f); if (vf < vmax) { vmax = vf; follows = true; } }
             if (passing) vmax = std::min(vmax, std::abs(L.lat - L.pass_lat) > 0.5f ? 1.5f : kHoleSpeed);
-            if (hole && !passing && !D.reverse && h.d < 45.0f && !D.narrow_at(D.at) && !in_yard(L.pos) && (L.pass_look -= kDt) <= 0.0f) {
+            // Brake before the first steering input, even when the passing
+            // lane is already clear at the far end of the lookahead.
+            if (!responding && (hole || wreck) && v0 < 5.f && !passing && !D.reverse &&
+                h.d < 45.f && !D.narrow_at(D.at) && !in_yard(L.pos) && (L.pass_look -= kDt) <= 0.f) {
                 L.pass_look = 0.5f;
                 if (const VBox* hb = space->get(h.key)) {
                     float best = 1e9f, bx = D.at;      // (where along the drive the hole lies)
@@ -435,10 +473,29 @@ struct Quarry::Impl {
                     }
                     glm::vec2 c0, c1; float y0 = 0.0f;
                     if (way_at(D, bx, 0.0f, c0, y0) && way_at(D, bx, 1.0f, c1, y0)) {
-                        const float lat_o = glm::dot(hb->c - c0, c1 - c0), hw_o = std::max(hb->hl, hb->hw);
-                        const float end = bx + hw_o + kHalfL + 2.0f;
-                        const PassRound pr = pass_round(0.0f, kHalfW, lat_o, hw_o, 3.6f, kOffRoad - 1.9f, kHoleClear, [&](float off) {
-                            for (float x = std::max(bx - hw_o - kHalfL, D.at + 2.0f * kHalfL + 1.0f); x <= end + 26.0f; x += 3.0f) {      // (+26 m, 2026-12-04: the strip must be free as far as the lorry needs to steer BACK to its lane - with the other side's head waiting nearer than that it stood nose to nose with it, holding the passage: it "fits" only with that room)
+                        const auto right = c1 - c0;
+                        const float lat_o = glm::dot(hb->c - c0, right);
+                        const float side = std::abs(glm::dot(hb->fwd(), right));
+                        const float along = std::abs(glm::dot(hb->right(), right));
+                        const float hw_o = hole ? std::max(hb->hl, hb->hw) : side * hb->hl + along * hb->hw;
+                        const float hl_o = hole ? hw_o : along * hb->hl + side * hb->hw;
+                        const float end = bx + hl_o + kHalfL + 2.0f;
+                        const PassRound pr = pass_round(0.0f, kHalfW, lat_o, hw_o, 3.6f, kOffRoad - 1.9f, hole ? kHoleClear : .40f, [&](float off) {
+                            if (wreck) {
+                                // Stay on the road and account for approaching traffic
+                                // while we swing out, pass the body and merge back.
+                                const auto middle = c0 + off * right;
+                                if (roads.off_road_at({middle.x,hb->y,middle.y}) > -kHalfW) return false;
+                                const float travel = end + 16.f - D.at;
+                                const float swing = std::min(kHoleShort, travel);
+                                const float duration = swing / 1.5f + (travel - swing) / kHoleSpeed;
+                                if (space->sweep(me, [&](float d, glm::vec2& q, float& yaw) {
+                                    const float target = off * (1.f - glm::smoothstep(end,end+16.f,D.at+d));
+                                    return way_at(D,D.at+d,glm::mix(L.lat,target,std::min(d/kHoleShort,1.f)),q,yaw);
+                                },travel,1.f,duration).hit) return false;
+                                if (off < 0.f && closing_traffic(D, bx, off, end + 16.f, duration)) return false;
+                            }
+                            for (float x = std::max(bx - hl_o - kHalfL, D.at + 2.0f * kHalfL + 1.0f); x <= end + 26.0f; x += 3.0f) {      // (+26 m, 2026-12-04: the strip must be free as far as the lorry needs to steer BACK to its lane - with the other side's head waiting nearer than that it stood nose to nose with it, holding the passage: it "fits" only with that room)
                                 glm::vec2 q; float y = 0.0f;
                                 if (!way_at(D, x, off, q, y) || D.narrow_at(x)) return false;
                                 if (!space->free(vs_box(key_of(L), glm::vec3(q.x, L.pos.y, q.y), y, kHalfL, kHalfW), 0.3f)) return false;
@@ -460,11 +517,9 @@ struct Quarry::Impl {
             }
             // (a siren behind on its way, or coming toward it: to the shoulder, slowly; stopped when it is close)
             //  (not stopped while still in its way, nor for a siren that itself stands: npc/commute.cpp A SIREN)
-            bool behind = false; float ss = 0.0f;
-            const float sd = D.reverse ? -1.0f : space->siren_for(me, 120.0f, 6.0f, &behind, &ss);
             const bool narrow = D.narrow_at(D.at) || in_yard(L.pos);
             L.lat_to = sd > 0.0f && !narrow ? 1.1f : 0.0f;
-            const bool stop = ss > 1.0f && !space->in_way(key_of(L)) && (narrow || std::abs(L.lat - L.lat_to) < 0.15f);
+            const bool stop = !passing && siren_speed > 1.0f && !space->in_way(key_of(L)) && (narrow || std::abs(L.lat - L.lat_to) < 0.15f);
             if (sd > 0.0f) vmax = std::min(vmax, sd < 45.0f && stop ? 0.0f : 4.0f);
             if (L.pass_until > D.at) L.lat_to = L.pass_lat;      // (round a hole)
         } else L.lat_to = 0.0f;

@@ -31,6 +31,8 @@
 #include "engine/jobs.h"
 #include "engine/terrain.h"
 #include "engine/ambient_synth.h"
+#include "engine/bruna_activity.h"
+#include "engine/bruna_sound.h"
 #include "engine/glass_synth.h"
 #include "engine/gun_sound.h"
 #include "engine/globe.h"
@@ -113,6 +115,7 @@ float segment_box(glm::vec3 a, glm::vec3 b, const collision::AABB& box) {
 struct Ambient {
     std::unique_ptr<WindSynth> wind; uint32_t wind_snd = 0;
     std::unique_ptr<SurfSynth> surf; uint32_t surf_snd = 0;
+    std::unique_ptr<volcano::VentSynth> vent; uint32_t vent_snd = 0;
     std::unique_ptr<CricketSynth> crickets; uint32_t cricket_snd = 0;
     glm::vec3 surf_at{0.0f}; bool surf_has = false;
     float shore_d = -1.0f; glm::vec3 shore_at{0.0f}; bool at_sea = false;
@@ -133,6 +136,7 @@ struct Ambient {
 Ambient g_amb;      // (lives to the end of the program: the audio thread reads its synthesisers)
 size_t wind_read(void* u, float* out, size_t n) { return static_cast<WindSynth*>(u)->read(out, n); }
 size_t surf_read(void* u, float* out, size_t n) { return static_cast<SurfSynth*>(u)->read(out, n); }
+size_t vent_read(void* u, float* out, size_t n) { return static_cast<volcano::VentSynth*>(u)->read(out, n); }
 size_t cricket_read(void* u, float* out, size_t n) { return static_cast<CricketSynth*>(u)->read(out, n); }
 
 bool inside(glm::vec3 p, const collision::AABB& b) {
@@ -526,6 +530,31 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         }
         const float on = here && !under ? 1.0f : 0.0f;
 
+        // The world mixer handles attenuation, the crater walls and the cabin.
+        // A streamed source needs the travel time applied to its envelope.
+        namespace bruna = volcano::activity;
+        const auto vent_at = bruna::source()+glm::vec3(0,12,0);
+        const float vent_distance = glm::distance(cam_eye(),vent_at);
+        const bool audible = on>0.f && vent_distance<bruna::sound_range && !volcano::textures().empty();
+        if (audible && !A.vent_snd) {
+            if (!A.vent) A.vent=std::make_unique<volcano::VentSynth>();
+            sound_space::Shape shape;
+            shape.ref_m=112.f; shape.hear_m=bruna::sound_range;
+            shape.top_hz=5200.f; shape.air_half_m=310.f; shape.excess_db_m=.003f;
+            A.vent_snd=world_sound_->stream_start("Bruna vent",vent_read,A.vent.get(),volcano::VentSynth::kRate,shape);
+        }
+        if (A.vent_snd) {
+            const float pulse = audible ? bruna::sound_pulse(anim_time_,vent_distance) : 0.f;
+            A.vent->pressure.store(pulse,std::memory_order_relaxed);
+            const auto heard=world_sound_->stream_update(A.vent_snd,vent_at,glm::vec3(0.f),audible ? 1.f : 0.f);
+            if (lg && audible && A.log_wait<=dt)
+                log::infof("[ambient] Bruna at %.1f m, pressure %.3f, gain %.4f",vent_distance,pulse,heard.gain);
+            if (!audible && heard.gain<sound_space::kFloor) {
+                world_sound_->stream_stop(A.vent_snd);
+                A.vent_snd=0;
+            }
+        }
+
         // the wind, the leaves, the grass
         const float leaves = A.wood * std::pow(wind01, 0.6f) * (1.0f - 0.5f * season_w_[3]) * (1.0f - high);
         const float grass = A.open * std::pow(wind01, 0.7f) * (1.0f - snow) * (1.0f - high);
@@ -554,10 +583,12 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
             world_sound_->stream_update(A.surf_snd, A.surf_at, glm::vec3(0.0f), shore ? (A.at_sea ? 0.6f : 1.25f) * (0.6f + 0.4f * sea01) : 0.0f);
         }
 
+        // The bare inner crater has no grass or songbird habitat.
+        const float wildlife=on*(volcano::textures().empty() ? 1.f : glm::smoothstep(230.f,480.f,vent_distance));
         // crickets
         const float warm = std::clamp(season_w_[1] + 0.4f * season_w_[2] + 0.3f * season_w_[0], 0.0f, 1.0f);
         const float dusk = 1.0f - sound_space::smooth01((elev + 4.0f) / 12.0f);
-        const float cricket = on * warm * dusk * std::clamp(1.0f - 3.0f * rain, 0.0f, 1.0f) * (1.0f - snow) * (1.0f - 0.6f * A.wood) * (1.0f - high) * (A.at_sea ? 0.0f : 1.0f) * (wind01 < 0.7f ? 1.0f : 0.0f);
+        const float cricket = wildlife * warm * dusk * std::clamp(1.0f - 3.0f * rain, 0.0f, 1.0f) * (1.0f - snow) * (1.0f - 0.6f * A.wood) * (1.0f - high) * (A.at_sea ? 0.0f : 1.0f) * (wind01 < 0.7f ? 1.0f : 0.0f);
         if (!A.cricket_snd && cricket > 0.03f) {
             if (!A.crickets) A.crickets = std::make_unique<CricketSynth>();
             A.cricket_snd = world_sound_->stream_start("crickets", cricket_read, A.crickets.get(), CricketSynth::kRate, sound_space::Shape{ 6.0f, 14000.0f });
@@ -579,7 +610,7 @@ void VulkanEngine::sound_env_tick(float dt, bool cabin) {
         const float dayf = sound_space::smooth01((elev + 5.0f) / 6.0f);
         const float dawn = std::exp(-((elev - 6.0f) / 9.0f) * ((elev - 6.0f) / 9.0f));
         const float season = season_w_[0] * 1.0f + season_w_[1] * 0.7f + season_w_[2] * 0.3f + season_w_[3] * 0.12f;
-        const float activity = on * dayf * (0.35f + 0.65f * dawn) * season * (1.0f - rain) * (1.0f - rain) * (1.0f - 0.5f * wind01) * (1.0f - high) * std::clamp(0.25f + 0.8f * A.wood, 0.0f, 1.0f) * (A.at_sea ? 0.0f : 1.0f);
+        const float activity = wildlife * dayf * (0.35f + 0.65f * dawn) * season * (1.0f - rain) * (1.0f - rain) * (1.0f - 0.5f * wind01) * (1.0f - high) * std::clamp(0.25f + 0.8f * A.wood, 0.0f, 1.0f) * (A.at_sea ? 0.0f : 1.0f);
         auto ensure_clips = [&]() {
             if (A.birds != 0) return A.birds > 0;
             // (one kind a frame: all of them at once stalled the game for 24 ms the first time a bird sang)

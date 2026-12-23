@@ -1256,14 +1256,12 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
         }
     }
 
-    // ---------- Pass 1c: GPU decals into the G-buffer (gpu_decals.cpp) ----------
-    // After the whole world pass (the depth is final, screen-space displacement included),
-    // before anything lights or reads the G-buffer.
-    { CPU_SCOPE("+rec-decals"); gpu_decals_render(frame.command_buffer); }
-    prof_mark(frame.command_buffer, "gpu_decals");
-    // ---------- Pass 1c2: painted markings into the G-buffer (render/paint.cpp): after the decals, before the lighting ----------
+    // Both passes use the final world depth and return the G-buffer to shader read.
+    // Paint the road first so tyre rubber and impacts can cross lane markings.
     { CPU_SCOPE("+rec-paint"); paint_render(frame.command_buffer); }
     prof_mark(frame.command_buffer, "paint");
+    { CPU_SCOPE("+rec-decals"); gpu_decals_render(frame.command_buffer); }
+    prof_mark(frame.command_buffer, "gpu_decals");
 
     // Deferred reads the world colour and writes the final scene target.
     { CPU_SCOPE("+rec-deferred"); render_deferred_lighting(frame.command_buffer); }

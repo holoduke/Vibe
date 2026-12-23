@@ -11,9 +11,9 @@ namespace vibe::collision {
 struct AABB {
     glm::vec3 min;
     glm::vec3 max;
-    // 1 = the box round something ROUND (a boulder, a tree trunk): the player's walker meets the
-    // upright capsule inside it instead (tri_collision.h round_in_box; props.cpp
-    // rebuild_tick_aabbs). Everything else (cars, NPCs, physics) still sees the box.
+    // Walkers use the upright capsule for either round shape.
+    // 1 is a trunk or generic round object. 2 is a loose boulder whose
+    // streamed physics shape is built by engine/road_rock.h.
     unsigned char round = 0;
 };
 

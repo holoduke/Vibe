@@ -77,11 +77,30 @@ inline float decide(Mind& mind,Traits style,float now,glm::vec2 p,glm::vec2 want
             next.score=score;
             pace=std::clamp(target,0.f,speed);
         };
-        const float closeness=std::clamp((1.45f-glm::length(d))/.65f,0.f,1.f);
-        if (std::abs(side)>.18f && closeness>std::abs(next.shoulder))
-            next.shoulder=std::copysign(closeness,side);
+        const float distance=glm::length(d);
+        const float closeness=std::clamp((1.45f-distance)/.65f,0.f,1.f);
+        const auto relative=wanted-o.v;
+        const float approach=glm::dot(relative,d);
+        const float closing=approach/std::max(.05f,distance);
+        const bool aligned=along>.4f && std::abs(across)<.32f;
+        // A steady neighbour beside us leaves both arms free. For an
+        // approaching shoulder, start turning a fraction of a stride early.
+        // Keep anticipation below the town's actual contact threshold.
+        if (std::abs(side)>.18f) {
+            float pressure=closeness;
+            if (aligned && closing<.25f)
+                pressure=std::min(pressure,std::clamp((.88f-distance)/.20f,0.f,1.f));
+            if (forward>0.f && closing>.5f) {
+                const float t=std::min(.55f,approach/glm::dot(relative,relative));
+                const glm::vec2 near_pass=d-t*relative;
+                if (glm::dot(right,near_pass)*side>0.f) {
+                    const float fit=std::clamp((1.24f-glm::length(near_pass))/.55f,0.f,1.f);
+                    pressure=std::max(pressure,.68f*fit*(1.f-t/.55f));
+                }
+            }
+            if (pressure>std::abs(next.shoulder)) next.shoulder=std::copysign(pressure,side);
+        }
         // Relative approach prevents walkers going side by side from flinching.
-        const float closing=glm::dot(wanted-o.v,d)/std::max(.05f,glm::length(d));
         if (now>=mind.bump_until && glm::dot(d,d)<.76f*.76f && closing>.55f &&
             std::abs(side)>.08f && closing>std::abs(next.bump)*2.5f)
             next.bump=std::copysign(std::min(1.f,closing/2.5f),side);
@@ -92,11 +111,16 @@ inline float decide(Mind& mind,Traits style,float now,glm::vec2 p,glm::vec2 want
             offer(gap<.08f ? Intent::Wait : Intent::Follow,1.3f,
                   gap<.08f ? 0.f : std::max(0.f,along)+1.2f*gap);
         }
-        const bool aligned=along>.4f && std::abs(across)<.32f;
-        // Walk abreast only after observing compatible travel for a while.
-        if (aligned && known>.9f && std::abs(forward)<.65f && std::abs(side)>.76f &&
-            std::abs(side)<1.55f && std::abs(speed-along)<.24f)
-            offer(Intent::Together,.42f+.22f*style.sociability,speed+.45f*(along-speed));
+        // Let the faster walker ease off as they draw ahead. Matching
+        // velocity alone leaves a permanent drift between different gaits.
+        // Give a current companion room for a step without changing partners.
+        const bool paired=mind.cue.intent==Intent::Together && mind.cue.peer==o.id && now-mind.updated<.45f;
+        if (!conflicts && aligned && known>.9f && std::abs(forward)<(paired?.85f:.65f) &&
+            std::abs(side)>.76f && std::abs(side)<(paired?1.68f:1.55f) &&
+            std::abs(speed-along)<(paired?.30f:.24f)) {
+            const float adjust=std::clamp(.55f*(along-speed)+.46f*forward,-.18f*speed,0.f);
+            offer(Intent::Together,.42f+.22f*style.sociability,speed+adjust);
+        }
         if (forward<=0.f) continue;
         const float urgency=std::clamp(1.f-forward/3.2f,0.f,1.f);
         if (aligned && std::abs(side)<.6f && along<speed) {

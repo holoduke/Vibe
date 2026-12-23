@@ -439,6 +439,7 @@ struct BaseOverride;                     // (anim/mbricks_hook.h)
 struct CharacterAnimationInput {
     game::TraversalPose traversal{};
     float listen_nod=0.f, weather_tuck=0.f;
+    float walk_glance=0.f; // signed attention to the person beside us
     float bump=0.f, queue=0.f, wall[2]{};
     float stop_in=-1.f;
     bool share_sample=false;

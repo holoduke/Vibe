@@ -3,15 +3,19 @@
 # Its windows' rooms are the shader's (material -7); their light at night: render/lights.cpp. Doors: assets/places/tower/tower.doors.
 vibe-place 2
 id tower
-version 1
+version 2
 # (it stands on its own slabs - the plaza, the lobby's floor, floor 33: no part is pasted into the ground at its foot. The
 #  paste took the lobby for outdoors - its ceiling is 11 m up - and drew the hidden ground's earth on the walls' feet)
 slab
 stream far  tower_far.mesh read 20000 free 23333
 stream main tower.mesh read 1200 free 1500 joins
+box podium -61 -22  -28 23 top 11.2
+stream lobby lobby.mesh read 155 free 210 from podium below 90 after main
 level near in 1020 out 1100 draw main:*
 level far draw far:*
+detail reception in 70 out 88 from podium with near draw lobby:*
 col tower.col
+col lobby.col
 # Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
 # its doors (vk_engine/places/doors.cpp) - tools/tower/make_tower.py.
 doors tower.doors
@@ -20,6 +24,15 @@ doors tower.doors
 #  only while that zone is drawn; the apartment's carry `night`.)
 roomlights 80 110
 # materials: the level's own table (vk_engine/places/rocket.cpp kMats), the rows this model uses
+# Ground floor. The relief keeps its colour against the luminous onyx behind it.
+material g_lob_deep      -1 0.016 0.063 0.065 own 0.003 0.012 0.015
+material g_lob_jade      -1 0.035 0.21 0.22 own 0.007 0.052 0.056
+material g_lob_fog       -1 0.19 0.38 0.34 own 0.055 0.13 0.115
+material g_lob_copper    -1 0.69 0.25 0.089 own 0.27 0.09 0.03
+material g_lob_gold      -2 0.87 0.54 0.18 own 0.11 0.052 0.015
+material g_lob_silk      29 0.046 0.175 0.165 tile 0.6
+material g_lob_pearl     -1 1.0 0.84 0.53 glow 1.05 0.71 0.35 day
+material g_lob_sun       -1 1.0 0.66 0.268 glow 2.8 1.41 0.48 day
 # Solstice, ground floor north wing
 material g_d_carpet      29 0.32 0.043 0.046 tile 1.2 own 0.009 0.001 0.001
 material g_d_trim        29 0.54 0.28 0.09 tile 1.2

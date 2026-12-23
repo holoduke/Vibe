@@ -102,6 +102,10 @@ colour 0 gdoor  40 0.86 0.86 0.83
 colour 1 gdoor  40 0.84 0.82 0.76
 colour 2 gdoor  40 0.34 0.38 0.44
 colour 3 gdoor  40 0.72 0.64 0.52
+colour 0 balcony_stripe 29 0.75 0.18 0.12 tile 0.55
+colour 1 balcony_stripe 29 0.24 0.46 0.72 tile 0.55
+colour 2 balcony_stripe 29 0.84 0.59 0.17 tile 0.55
+colour 3 balcony_stripe 29 0.57 0.19 0.32 tile 0.55
 
 # MATERIALS. Slots: 13 roof tiles, 24 concrete, 26 oak, 29 fabric, 37 brick, 38 asphalt, 39 checker tile, 40 ribbed
 # cladding, 41 pavers, 42 subway tile, 48 plaster, 49 ceiling tile, 50 leather, 51 painted metal, 52 veneer;
@@ -129,6 +133,14 @@ material slat_sage  26 0.41 0.58 0.44 tile 0.65
 material slat_oak   26 0.96 0.73 0.49 tile 0.85
 material slat_blue  26 0.20 0.41 0.51 tile 0.65
 material blooms     -1 0.82 0.11 0.09
+material sea_green  29 0.034 0.32 0.28 tile 0.65
+material citrus     -1 1.00 0.49 0.035 own 0.035 0.012 0.001
+material aubergine  -1 0.33 0.06 0.22 own 0.012 0.002 0.006
+material apple      -1 0.92 0.066 0.035 own 0.038 0.003 0.001
+material pear       -1 0.43 0.72 0.066 own 0.015 0.025 0.003
+material balcony_stripe 29 0.75 0.18 0.12 tile 0.55
+# Small bulbs stream with the square. Only the tall street lamps join the skyline.
+material festoon    -1 1.0 0.86 0.57 glow 3.4 2.6 1.4 night lamp 0.5 4
 material sill       24 1.05 1.04 1.00 tile 1.5
 material trim       -1 0.88 0.88 0.85
 material frame      -1 0.90 0.90 0.87

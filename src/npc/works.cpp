@@ -77,6 +77,7 @@ constexpr Dim kDim[Works::kVehicles + 1] = {
 constexpr float kBack[Works::kVehicles + 1] = { 0.0f, 0.0f, 0.0f, 1.40f };
 constexpr float kTowFront = 3.0f;                   // (its bumper before its middle)
 // Where each stops before the hole: metres from the foot of its rim, back along the lane.
+constexpr float kArrival = 12.0f;
 constexpr float kStopBack[Works::kVehicles] = { 24.0f, 38.0f, 50.0f };
 
 float yaw_of(glm::vec2 f) { return std::atan2(f.x, -f.y); }
@@ -251,6 +252,8 @@ struct TowT {
     float winch = 0.0f;                               // 0 .. 1: dragged to the bed's foot (0 .. kFoot), then up it
     glm::vec2 a{0.0f, -1.0f};                         // the lane's way at the wreck (the truck drives it)
     glm::vec3 back_to{0.0f};                          // where its middle stands to take the wreck
+    glm::vec3 turn_start{0.f};                        // lane space needed again on the final forward leg
+    bool yard_turn = false;
     glm::vec4 bay{0.0f}; int set = 0; float set_held = 0.0f;      // (the tow yard: the bay its wreck goes to, the unloading's step, how long the roll has been held up)
 };
 constexpr float kFoot = 0.3f;
@@ -301,6 +304,14 @@ struct Works::Impl {
     void publish(int t) {
         if (!space) return;
         const Team& T = teams[size_t(t)];
+        // Protect the whole taper, including the time spent placing and
+        // collecting the cones. Use the surveyed heights at the two ends.
+        const auto key = key_of(t, Van);
+        if (T.job && warnings(T.phase, T.car[Tipper].pos, T.hole) && T.n_cones >= 10) {
+            const glm::vec3 right(T.r.x, 0.f, T.r.y);
+            space->set_slow_zone(key, T.cone[4] - 2.6f*right, T.cone[9] - .9f*right,
+                                 float(kWorkKmh)/3.6f, hold_entries(T.phase, T.radius));
+        } else space->remove_slow_zone(key);
         for (int v = 0; v < kVehicles; ++v) { if (T.car[v].gone > 0.0f) space->drop(key_of(t, v)); else space->put(box_of(t, v, T.car[v])); }
         for (int c = 0; c < kCrew; ++c) {
             const Walker& W = T.crew[c];
@@ -358,7 +369,7 @@ struct Works::Impl {
 
     // A three-point turn where it stands (npc/quarry.cpp turn_legs, with the vehicle's own circle): forward with left
     // lock, back with right lock, forward with left lock - then it faces the other way.
-    void turn_legs(int v, glm::vec3 pos, float yaw, std::vector<glm::vec3>& a, std::vector<glm::vec3>& b, std::vector<glm::vec3>& c) const {
+    void turn_legs(int v, glm::vec3 pos, float yaw, std::vector<glm::vec3>& a, std::vector<glm::vec3>& b, std::vector<glm::vec3>& c, bool in_place = false) const {
         glm::vec2 p = xz(pos), h = fwd_of(yaw);
         auto left = [](glm::vec2 q) { return glm::vec2(q.y, -q.x); };
         const float R = kDim[v].turn_r;
@@ -374,13 +385,36 @@ struct Works::Impl {
             }
             return pts;
         };
-        a = leg(65.0f, false, 0.0f);
-        b = leg(75.0f, true, 0.0f);
-        c = leg(40.0f, false, 2.0f);
+        // Three equal arcs return to the same lane facing the other way.
+        // A normal U-turn exits in the opposite lane.
+        a = leg(in_place ? 60.f : 65.f, false, 0.f);
+        b = leg(in_place ? 60.f : 75.f, true, 0.f);
+        c = leg(in_place ? 60.f : 40.f, false, 2.f);
     }
+    void turn_for_pickup(TowT& T) {
+        Veh& V = T.v;
+        std::vector<glm::vec3> a, b, c;
+        T.turn_start = V.pos;
+        turn_legs(kTowV, V.pos, V.yaw, a, b, c, true);
+        V.drv = drive(a, 2.2f);
+        V.next.clear();
+        V.next.push_back(drive(b, 1.5f, true));
+        V.next.push_back(drive(c, 2.2f));
+        // Line up the deck before backing the final metres to the wreck.
+        std::vector<glm::vec3> back{c.back()};
+        if (glm::dot(xz(T.back_to) - xz(c.back()), T.a) > 4.f)
+            back.push_back(on_ground(xz(T.back_to) - 3.f * T.a, T.back_to.y));
+        back.push_back(T.back_to);
+        V.next.push_back(drive(back, 1.5f, true));
+        V.held = V.pause = V.lat = V.lat_to = V.lat_slope = 0.f;
+        V.axle_ok = false;
+        V.goal = T.back_to;
+    }
+
     // By road from where it is to `to` (then `tail`): straight on when the road's way there runs the way it faces, else
     // after a turn in the road. False: no way at all.
-    bool plan_road(int v, Veh& V, glm::vec3 to, const std::vector<glm::vec3>& tail, bool* partial_out = nullptr) {
+    bool plan_road(int v, Veh& V, glm::vec3 to, const std::vector<glm::vec3>& tail, bool* partial_out = nullptr,
+                   const Team* finished = nullptr) {
         bool partial = false;
         std::vector<glm::vec3> r = by_road(V.pos, to, &partial);
         if (partial_out) *partial_out = partial;
@@ -399,7 +433,20 @@ struct Works::Impl {
             V.drv = drive(w, kDim[v].vmax);
         } else {
             std::vector<glm::vec3> a, b, c;
-            turn_legs(v, V.pos, V.yaw, a, b, c);
+            // Pull out of the taper before turning back. A pickup parked
+            // beside a junction can otherwise finish its turn broadside
+            // across a stop line, with no room to merge on green.
+            glm::vec2 advance(0.f);
+            if (finished && v == Van) {
+                const auto toward = xz(finished->hole) - xz(V.pos);
+                if (glm::length(toward) > 40.f && glm::dot(f, glm::normalize(toward)) > .7f)
+                    advance = glm::normalize(toward) * 17.f;
+            }
+            if (glm::dot(advance, advance) > 0.f) {
+                const auto start = on_ground(xz(V.pos) + advance, V.pos.y);
+                turn_legs(v, start, yaw_of(advance), a, b, c);
+                a.insert(a.begin(), V.pos);
+            } else turn_legs(v, V.pos, V.yaw, a, b, c);
             std::vector<glm::vec3> r2 = by_road(c.back(), to, &partial);
             if (r2.size() < 2) return false;
             append_road(c, r2);
@@ -412,11 +459,11 @@ struct Works::Impl {
         V.lat = V.lat_to = V.lat_slope = 0.0f; V.siren = false;      // (its new way begins where it stands; the siren is its caller's to give)
         return true;
     }
-    void plan_home(int v, Veh& V) {
+    void plan_home(int v, Veh& V, const Team* finished = nullptr) {
         std::vector<glm::vec3> fwd, back;
         way_in(V, fwd, back);
         std::vector<glm::vec3> tail(fwd.begin() + 1, fwd.end());
-        if (!plan_road(v, V, site.road, tail)) {
+        if (!plan_road(v, V, site.road, tail, nullptr, finished)) {
             // (no way home from here: it waits where it is, and is put in its bay once nobody sees it - step_car)
             V.drv = Drive(); V.next.clear();
         } else V.next.push_back(drive(back, 1.5f, true));
@@ -450,7 +497,7 @@ struct Works::Impl {
         if (v == Roller && !D.reverse && D.limit(D.at + v0 * 0.5f) > 6.0f && space && !space->seen(V.pos, 450.0f)) vmax = std::min(12.0f, std::sqrt(2.0f * kBrake * std::max(D.length() - D.at, 0.0f)));
         bool follows = false;
         const VBox me = box_of(t, v, V);
-        const bool siren = V.siren && !V.parked && !D.reverse;
+        const bool siren = V.siren && (v == kTowV || !V.homing) && !V.parked && !D.reverse;
         auto at_lat = [&](float lat_end, float ramp) {
             return [&, lat_end, ramp](float d, glm::vec2& c, float& y) {
                 const float x = D.at + d;
@@ -461,29 +508,99 @@ struct Works::Impl {
         };
         if (space) {
             if (!D.reverse) vmax = std::min(vmax, people_step(V.ppl_look, V.ppl_cap, V.ppl_held, *space, me, fwd_of(V.yaw), v0, kDt));
-            const float range = std::min(10.0f + v0 * 2.0f + v0 * v0 / (2.0f * kBrake), 90.0f);
+            // A vehicle returning to its bay drives 7.5 m past it before
+            // reversing. Keep the next vehicle back until the aisle clears,
+            // even if its own route ends short of the leader's bumper.
+            if (v != kTowV && V.homing && !D.reverse && V.next.size() == 1 && D.length() - D.at < 55.f) {
+                const auto axis = inward();
+                const auto gate = xz(site.gate);
+                for (const auto& team : teams) for (const Veh& lead : team.car) {
+                    if (&lead == &V || !lead.homing || lead.parked || lead.gone > 0.f) continue;
+                    const auto p = xz(lead.pos) - gate;
+                    if (glm::dot(p, axis) < 0.f || std::abs(p.x*axis.y - p.y*axis.x) > 5.f) continue;
+                    const float gap = glm::dot(xz(lead.pos) - xz(V.pos), axis);
+                    if (gap > 0.f) vmax = std::min(vmax, follow_speed(gap, 0.f, 1.4f, kBrake, 16.f));
+                }
+            }
+            const bool approaching = v == kTowV && siren && tows[size_t(t)].phase == Works::TowPhase::Out && tows[size_t(t)].beyond;
+            // Look for a stationary queue while there is still enough
+            // approach distance to steer around it.
+            const float look = approaching || (v == Tipper && siren) ? 28.f : 10.f;
+            const float range = std::min(look + v0 * 2.0f + v0 * v0 / (2.0f * kBrake), 90.0f);
             auto skip = [&](const VBox& o) { return vs_gap(me, o) < 0.0f || (vs_sys(o.key) == VSys::Works && vs_index(o.key) >= 1000u) || (v != kTowV && own_hole(t, o)) || (v == kTowV && o.key == wreck_key(t)); };
             const VehicleSpace::Hit h = space->sweep(me, at_lat(V.lat_to, 12.0f), range, 1.0f, 0.0f, skip, 0.5f);
+            if (v != kTowV && h.hit && V.held < 8.f && V.held + kDt >= 8.f) {
+                if (const auto* other = space->get(h.key))
+                    say("team %d: %s waits at (%.1f, %.1f) for %s at (%.1f, %.1f), %.1f m left",
+                        t, v == Tipper ? "tipper" : v == Roller ? "roller" : "pickup",
+                        double(me.c.x), double(me.c.y), VehicleSpace::name(h.key).c_str(),
+                        double(other->c.x), double(other->c.y), double(D.length() - D.at));
+            }
             if (h.hit) {
-                if (siren) space->mark_in_way(h.key);
-                const float vf = follow_speed(h.d, h.v_along, 1.4f, kBrake, 1.5f);
+                if (siren || (V.homing && V.siren)) space->mark_in_way(h.key);
+                // If we cannot pass the wreck, leave enough road for the
+                // three-point turn and the reverse approach. Running up to
+                // the bumper puts the turning circle across the wreck.
+                const auto* obstacle = approaching ? space->get(h.key) : nullptr;
+                const bool pickup = obstacle && glm::distance(obstacle->c, xz(tows[size_t(t)].w0)) < 2.f;
+                const float vf = follow_speed(h.d, h.v_along, 1.4f, kBrake, pickup ? 18.f : 1.5f);
                 if (vf < vmax) { vmax = vf; follows = true; }
             }
             // (a siren: one without its own slows to a crawl while one is near on its way - it has no shoulder to give in a coned lane)
             if (!D.reverse && !siren && space->siren_for(me, 100.0f, 6.0f) > 0.0f) vmax = std::min(vmax, 3.0f);
-            // PASSING (the siren on): the other lane, where nothing comes down it for the time passing takes
-            const bool may_pass = siren && D.length() - D.at > 25.0f;
-            if (may_pass && V.lat_to == 0.0f && h.hit && h.d < 70.0f && h.v_along < 0.6f * std::max(D.limit(D.at), 8.0f)) {
+            // A stop line is a traffic control, and the lead tipper needs
+            // room for its turn. Neither is an invitation to overtake.
+            // The pickup stops before the roller. Keep it in line on the
+            // last turn so it cannot pull alongside and pin the roller.
+            const bool behind_lead = (v != kTowV && h.key == key_of(t, Tipper)) ||
+                (v == Van && h.key == key_of(t, Roller) && D.length() - D.at < 85.0f);
+            const bool queue_ahead = v != kTowV && (vs_sys(h.key) == VSys::Traffic || vs_sys(h.key) == VSys::Commute ||
+                (v == Tipper && vs_sys(h.key) == VSys::Quarry && std::abs(h.v_along) < .3f));
+            // A truck trapped in the departing queue can ask drivers to
+            // pull aside. Release the request as soon as it gets moving.
+            // This signal doesn't authorise a pass in the opposing lane.
+            if (V.homing && v == Tipper) {
+                if (D.reverse || v0 > 2.5f || !h.hit || !queue_ahead) V.siren = false;
+                else if (V.held > 4.0f && std::abs(h.v_along) < 0.3f) V.siren = true;
+            }
+            // Returning vehicles can still use a clear centre gap between
+            // stopped cars. They have no priority over moving traffic.
+            const bool returning = V.homing && !D.reverse && queue_ahead && std::abs(h.v_along) < 0.3f;
+            const bool may_pass = (siren || returning) && !behind_lead && D.length() - D.at > 25.f &&
+                                  vs_sys(h.key) != VSys::None && !(h.flags & kVsPerson);
+            // Hold the convoy in line at the last junction. On a second
+            // job the pickup may already be parked while the tipper is
+            // reloading. The roller still needs to get past the pickup.
+            const bool in_convoy = v == Van && siren && V.next.empty() &&
+                D.length() - D.at < 140.f && !teams[size_t(t)].car[Tipper].arrived &&
+                glm::distance(xz(V.pos), xz(teams[size_t(t)].car[Tipper].pos)) < 45.f;
+            if (may_pass && !in_convoy && V.lat_to == 0.0f && h.hit && h.d < 70.0f && h.v_along < 0.6f * std::max(D.limit(D.at), 8.0f)) {
                 const float pass_len = h.d + 2.0f * dm.hl + 25.0f;
                 const float secs = pass_len / std::max(v0 + 4.0f, 9.0f) + 2.0f;
-                for (float lat : { -3.8f, -2.9f }) {
-                    const VehicleSpace::Hit hp = space->sweep(me, at_lat(lat, 10.0f), pass_len, 1.0f, secs, skip, 0.0f);
-                    if (!hp.hit) { V.lat_to = lat; break; }
-                }
+                // Drivers on both sides may have pulled onto their shoulders.
+                // Prefer that gap to a full lane change into opposing traffic.
+                VBox margin = me;
+                if (v == kTowV) margin.hw += .23f;
+                // Manoeuvring inside the site can cross the team's cone line.
+                // A departing truck choosing a passing lane must clear it.
+                auto skip_pass = [&](const VBox& o) {
+                    if (returning && vs_sys(o.key) == VSys::Works && vs_index(o.key) >= 1000u) return false;
+                    return skip(o);
+                };
+                auto try_gap = [&](float lat) {
+                    if (space->sweep(margin, at_lat(lat, 10.0f), pass_len, 1.0f, secs, skip_pass, 0.0f).hit) return false;
+                    V.lat_to = lat;
+                    return true;
+                };
+                if (v == kTowV) try_gap(-1.9f);
+                else if (queue_ahead)
+                    for (float lat : {-1.85f, -1.35f, -2.4f}) if (try_gap(lat)) break;
+                if (siren && V.lat_to == 0.0f && (v != Tipper || D.length() - D.at >= 85.0f))
+                    for (float lat : {-3.8f, -2.9f}) if (try_gap(lat)) break;
             }
             if (V.lat_to != 0.0f) {
                 // (back in once its own lane is clear from beside it to well ahead)
-                const VehicleSpace::Hit hb = space->sweep(me, at_lat(0.0f, 0.01f), 10.0f + v0 * 1.2f, 1.0f, 0.0f, skip, -dm.hl);
+                const VehicleSpace::Hit hb = space->sweep(me, at_lat(0.0f, 0.01f), (v == kTowV ? 16.0f : 10.0f) + v0 * 1.2f, 1.0f, 0.0f, skip, -dm.hl);
                 if (!hb.hit) V.lat_to = 0.0f;
             }
         } else V.lat_to = 0.0f;
@@ -601,10 +718,41 @@ struct Works::Impl {
     std::vector<glm::vec3> foot_way(const Team& T, glm::vec3 from, glm::vec3 to) const {
         const float verge = std::max(4.6f, T.lh + T.radius + 1.6f);
         const float a0 = glm::dot(xz(from) - T.L, T.a), a1 = glm::dot(xz(to) - T.L, T.a);
-        if (std::abs(a1 - a0) < 5.0f) return { to };
-        return { frame(T, a0, verge), frame(T, a1, verge), to };
+        std::vector<glm::vec3> path;
+        if (std::abs(a1 - a0) >= 5.f) path = {frame(T, a0, verge), frame(T, a1, verge)};
+        path.push_back(to);
+        if (T.phase != Phase::Clear) return path;
+        // The last rolling pass leaves the roller parked across the
+        // walk back from the far cones. Go around the nearer drum.
+        const auto& roller = T.car[Roller];
+        const auto p = xz(roller.pos), f = fwd_of(roller.yaw);
+        const glm::vec2 r(-f.y, f.x);
+        const float side = kDim[Roller].hw + .55f, end = kDim[Roller].hl + .65f;
+        std::vector<glm::vec3> clear;
+        for (const auto& dest : path) {
+            const auto a = xz(from) - p, b = xz(dest) - p;
+            const float sa = glm::dot(a, r), sb = glm::dot(b, r);
+            if (sa * sb < 0.f && std::abs(sa) >= side && std::abs(sb) >= side) {
+                const float along = glm::dot(glm::mix(a, b, sa / (sa - sb)), f);
+                if (std::abs(along) < end) {
+                    const auto corner = p + f * std::copysign(end, along);
+                    for (float s : {sa, sb}) clear.push_back(on_ground(corner + r * std::copysign(side, s), roller.pos.y));
+                }
+            }
+            clear.push_back(dest);
+            from = dest;
+        }
+        return clear;
     }
-    glm::vec3 by_cone(const Team& T, int k) const { return T.cone[k] + glm::vec3(T.r.x, 0.0f, T.r.y) * 0.55f; }
+    glm::vec3 by_cone(const Team& T, int k) const {
+        // Walk alongside the diagonal line, facing each lamp as it goes
+        // down. A road-relative offset cuts through the previous cones.
+        if (k < 5) {
+            const auto across = norm_or(xz(T.cone[3]) - xz(T.cone[4]), -T.r);
+            return on_ground(xz(T.cone[k]) + glm::vec2(-across.y, across.x) * .8f, T.cone[k].y);
+        }
+        return T.cone[k] + glm::vec3(T.r.x, 0.0f, T.r.y) * 0.55f;
+    }
     glm::vec3 rim(const Team& T, float deg) const {      // (a place at the hole's edge: 0 beside it on the lane's side, 90 beyond it)
         const float th = glm::radians(deg);
         return on_ground(xz(T.hole) + (T.r * std::cos(th) + T.a * std::sin(th)) * (T.radius + 0.35f), T.hole.y);
@@ -637,13 +785,27 @@ struct Works::Impl {
             if (!send_to_job(t, v, V, from_depot)) return false;
             V.wait = from_depot ? 5.0f * float(v) : 0.0f;     // (they leave one after the other: the tipper, the roller, the van)
         }
-        // the cones: a taper from the lane's edge in to the centre line behind the van, one on the line between the
-        // van and the roller, three along the hole's far side, two across the lane beyond it
+        // Survey the five approach cones on the actual lane. Projecting
+        // the tangent at the hole 70 m back put them across side roads
+        // and into fields on bends. Keep the end clear of the pickup.
         const float R = T.radius, stop_van = R + kStopBack[Van];
+        static_assert(kCones >= 10);
         int n = 0;
-        auto put = [&](float along, float lat) { if (n < kCones) T.cone[n++] = frame(T, along, lat) ; };
-        put(-(stop_van + 16.0f), 1.6f); put(-(stop_van + 13.0f), 0.5f); put(-(stop_van + 10.0f), -0.6f); put(-(stop_van + 7.0f), -1.7f);
-        put(-(stop_van + 19.0f), 2.6f);
+        const float at_van = sc - stop_van;
+        float span = 12.f;
+        while (span > 6.f && at_van >= 19.f &&
+               glm::dot(D0.dir(at_van - 7.f - span), D0.dir(at_van)) < .94f) span -= 1.f;
+        const auto taper = [&](int step, float lat) {
+            const float back = 7.f + span * .25f * float(step);
+            const float at = at_van - back;
+            if (at_van < 19.f) { T.cone[n++] = frame(T, -stop_van - back, lat); return; }
+            const auto p = D0.point(at);
+            const auto dir = D0.dir(at);
+            T.cone[n++] = on_ground(xz(p) + glm::vec2(-dir.y, dir.x) * lat, p.y);
+        };
+        taper(3, 1.6f); taper(2, .5f); taper(1, -.6f); taper(0, -1.7f); taper(4, 2.6f);
+        // Three on the far side of the hole, then two across the lane.
+        auto put = [&](float along, float lat) { T.cone[n++] = frame(T, along, lat); };
         const float far_side = std::min(-1.8f, T.lh - R - 1.0f);
         put(-(R + 3.0f), far_side); put(0.0f, far_side); put(R + 3.0f, far_side);
         put(R + 6.0f, -0.6f); put(R + 6.0f, 0.9f);
@@ -674,7 +836,10 @@ struct Works::Impl {
         cut.push_back(D.point(stop));
         if (cut.size() < 2) cut.insert(cut.begin(), D.p.front());
         // THE ROLLER AND THE VAN STAND PULLED OVER on the lane's right-hand strip (2.3 m right of its middle), and the
-        // tipper comes by on the lane's left half (0.9 m left): so it reaches its place whoever got there first (a
+        // tipper comes by on the lane's left half. Leave it in its own lane
+        // on a highway. The centre gap is only for a checked pass in
+        // drive_step, as a stopped oncoming queue may occupy that gap.
+        // This leaves room to reach its place whoever got there first (a
         // team that went on to its next job is there before its tipper comes with the new load).
         {
             std::vector<float> run(cut.size(), 0.0f);
@@ -685,8 +850,9 @@ struct Works::Impl {
                 const float rem = run.back() - run[i];                        // (metres before its stop)
                 const float before = rem + T.radius + kStopBack[v];           // (... before the hole's middle)
                 float lat = 0.0f;
-                if (v == Tipper) lat = -0.9f * ss(T.radius + 78.0f, T.radius + 62.0f, before) * ss(T.radius + 26.0f, T.radius + 31.0f, before);
-                else lat = 2.3f * ss(22.0f, 5.0f, rem);
+                if (v == Tipper) {
+                    lat = -0.9f * ss(T.radius + 78.0f, T.radius + 62.0f, before) * ss(T.radius + 26.0f, T.radius + 31.0f, before);
+                } else lat = 2.3f * ss(22.0f, 5.0f, rem);
                 if (lat == 0.0f) continue;
                 const glm::vec2 f2 = norm_or(xz(base[std::min(i + 1, base.size() - 1)]) - xz(base[i > 0 ? i - 1 : 0]), glm::vec2(0.0f, -1.0f));
                 cut[i].x += -f2.y * lat; cut[i].z += f2.x * lat;
@@ -730,6 +896,19 @@ struct Works::Impl {
                 if (v == Tipper && V.parked) V.load = std::min(1.0f, V.load + kDt / 20.0f);
                 if (V.wait > 0.0f && (V.parked || T.phase == Phase::Out)) { V.speed = 0.0f; continue; }
             }
+            // A queue can hold the pickup halfway through its turn for
+            // longer than a fixed delay. The last forward arc is part of
+            // the drive back to the gate. Wait until the pickup's tail
+            // clears that arc, including a stop for a light midway round.
+            if (v == Roller && T.phase == Phase::Home && V.homing) {
+                const auto& pickup = T.car[Van];
+                const float clear = kDim[Van].turn_r * .8f + 2.f*kDim[Van].hl + 3.f;
+                if (pickup.homing && (pickup.next.size() > 1 ||
+                    (pickup.next.size() == 1 && pickup.drv.at < clear))) {
+                    V.speed = 0.f;
+                    continue;
+                }
+            }
             // A failed return used to wait forever while the player watched.
             // Keep the timer across attempts to reach a distant job.
             if (v == Tipper && V.recovery.due(xz(V.pos), kDt, !V.parked &&
@@ -741,13 +920,39 @@ struct Works::Impl {
                     continue;
                 }
             }
+            // The last metres are a parking preference. A stationary queue
+            // inside the normal arrival radius need not hold up the whole
+            // repair. End only the final approach and leave the pose intact.
+            if (T.phase == Phase::Out && V.siren && V.has_goal && V.held >= 12.0f &&
+                V.next.empty() && V.drv.length() - V.drv.at < kArrival &&
+                glm::distance(xz(V.pos), xz(V.goal)) < kArrival) {
+                V.drv = Drive();
+                V.speed = V.held = 0.0f;
+                V.lat = V.lat_to = V.lat_slope = 0.0f;
+            }
+            // If the pickup got through the queue first, the roller can
+            // stage just behind it. The first rolling pass is planned from
+            // its actual position once the crew finishes levelling.
+            if (v == Roller && !V.arrived && !V.homing && V.held > 5.0f &&
+                T.phase >= Phase::Cones && T.phase <= Phase::Rake &&
+                V.next.empty() && V.drv.length() - V.drv.at < 22.0f) {
+                const auto& van = T.car[Van];
+                const glm::vec2 to_van = xz(van.pos) - xz(V.pos);
+                if (van.arrived && glm::length(to_van) < 10.0f && glm::dot(to_van, fwd_of(V.yaw)) > 0.0f) {
+                    V.drv = Drive();
+                    V.arrived = true;
+                    V.siren = false;
+                    V.held = 0.0f;
+                    say("team %d: roller waiting behind the pickup for the crew", t);
+                }
+            }
             step_car(t, v, V);
             if (V.homing && V.idle() && !V.parked && !V.drv.p.empty()) park_in_bay(t, v, V);
             if (!V.homing && !V.parked && V.idle() && T.phase == Phase::Out && !V.arrived) {
                 // (2026-12-05: a leg given up far from its stop was counted as there - the crew got out a hundred metres
                 //  back in the queue. Now: there is within 12 m of its stop; else its way there is planned again from
                 //  where it stands, and it waits for a minute before it may give that up as well)
-                if (!V.has_goal || glm::distance(xz(V.pos), xz(V.goal)) < 12.0f || T.t > 900.0f) { V.arrived = true; V.siren = false; }
+                if (!V.has_goal || glm::distance(xz(V.pos), xz(V.goal)) < kArrival || T.t > 900.0f) { V.arrived = true; V.siren = false; }
                 else if (V.replans >= 3 || !send_to_job(t, v, V, false)) { V.arrived = true; V.siren = false; say("team %d: its %s could not reach its place at job %u - it works from where it stands", t, v == Tipper ? "tipper" : v == Roller ? "roller" : "van", T.job); }
                 else { ++V.replans; say("team %d: its %s is %.0f m short of its place - its way there is planned again", t, v == Tipper ? "tipper" : v == Roller ? "roller" : "van", double(glm::distance(xz(V.pos), xz(V.goal)))); }
             }
@@ -799,6 +1004,24 @@ struct Works::Impl {
                 if (W.k >= end) continue;
                 all = false;
                 if (!W.there()) continue;
+                // Allow a late roller to drive through the taper before
+                // putting the cones in its path. Keep the work at the
+                // hole going even when the approach itself is blocked.
+                if (c == 0 && !RL.arrived && !RL.idle() && T.t < 40.f &&
+                    glm::dot(xz(RL.pos) - xz(T.cone[3]), T.a) < 3.f) continue;
+                // If the roller staged behind the pickup, leave a walking
+                // gap behind its drum. Shorten the taper from the lane end
+                // only, keeping the shoulder cone clear of the junction.
+                if (c == 0 && W.k == 0 && W.t == 0.f && RL.idle()) {
+                    const auto f = fwd_of(RL.yaw);
+                    const auto tail = xz(RL.pos) - f * (kDim[Roller].hl + 1.15f);
+                    const float trim = glm::dot(xz(T.cone[3]) - tail, f);
+                    if (trim > 0.f && trim < 5.f && glm::dot(f, T.a) > .8f) {
+                        for (int k = 1; k <= 3; ++k)
+                            T.cone[k] = on_ground(xz(T.cone[k]) - f * (trim * float(k) / 3.f), T.cone[k].y);
+                    }
+                }
+                face(W, xz(T.cone[W.k]));
                 W.pose = Pose::Work;
                 if ((W.t += kDt * pace) < 1.6f) continue;
                 T.cones |= uint16_t(1u << W.k); W.t = 0.0f; ++W.k;
@@ -902,6 +1125,7 @@ struct Works::Impl {
                 Walker& W = T.crew[c];
                 if (!W.shown) continue;
                 if (W.k > 0 && W.there()) {                   // (at a cone: he picks it up)
+                    face(W, xz(T.cone[W.k - 1]));
                     W.pose = Pose::Work;
                     if ((W.t += kDt * pace) < 1.2f) continue;
                     T.cones &= uint16_t(~(1u << (W.k - 1))); W.k = 0; W.t = 0.0f;
@@ -937,7 +1161,7 @@ struct Works::Impl {
                     else queue.put_back(id, 120.0f);
                 }
                 if (!on) {
-                    plan_home(Roller, RL); plan_home(Van, VN);
+                    plan_home(Roller, RL); plan_home(Van, VN, &T);
                     set_phase(T, Phase::Home);
                     say("team %d: the road is open; it drives home (%d jobs done)", t, n_repaired);
                 }
@@ -1020,6 +1244,8 @@ struct Works::Impl {
         const glm::vec2 a = norm_or(xz(r.back()) - xz(r[r.size() - 2]), fwd_of(V.yaw));
         const glm::vec3 at = r.back(), past = on_ground(xz(at) + a * 12.0f, at.y);
         if (!plan_road(kTowV, V, yard_top, { past })) return false;
+        T.yard_turn = !V.next.empty();
+        if (T.yard_turn) T.turn_start = V.pos;
         V.next.push_back(drive(fillet({ past, at, yard_gate, yard_stand }, 6.0f), 1.5f, true));
         V.homing = false; V.arrived = false; V.goal = yard_stand; V.has_goal = true;
         T.back_to = past;      // (where the backing begins)
@@ -1127,6 +1353,10 @@ struct Works::Impl {
                 say("recovery truck %d: blocked for five minutes, returned to bay", i);
             }
         }
+        // Keep the queue pulled over during the merge, then drive to the
+        // yard as ordinary traffic. A loaded truck needs room for its bed.
+        if (T.phase == Works::TowPhase::Yard)
+            V.siren = T.carrying && !V.drv.reverse && glm::distance(xz(V.pos), xz(T.w0)) < 75.f;
         if (!V.parked) step_car(i, kTowV, V);
         else V.speed = 0.0f;
         const float pace_k = std::min(pace, 4.0f);
@@ -1145,21 +1375,50 @@ struct Works::Impl {
             if (!J || J->state == TowJob::Dropped) { say("recovery truck %d: wreck %u is gone - it turns for home", i, T.wreck); T.job = 0; T.wreck = 0; plan_home(kTowV, V); tow_set(T, Works::TowPhase::Home); break; }
             // (its way past was stopped for good - the wreck and the queue fill both lanes: from the near side)
             if (T.beyond && !V.drv.done() && V.held > 20.0f && glm::distance(xz(V.pos), xz(T.w0)) < 45.0f) {
-                std::vector<glm::vec3> a1, b1, c1;
-                turn_legs(kTowV, V.pos, V.yaw, a1, b1, c1);
-                T.beyond = false;
                 const float ext = reach_along(*J, T.a), tail = -Works::tow_bed(1.0f).tail_along;
+                // Keep the forward route while a queue covers the pickup spot.
+                // Turning across traffic here traps the truck in reverse. Check
+                // the entire footprint with the deck extended towards the wreck.
+                const float half = .5f * (tail + kTowFront);
+                const auto centre = xz(J->pos) - T.a * (ext + .5f + half);
+                if (space) {
+                    const auto approach = xz(V.pos) - centre;
+                    const float length = glm::length(approach);
+                    const auto direction = norm_or(approach, -T.a);
+                    const auto deck = vs_box(key_of(i,kTowV), on_ground(centre,J->pos.y),
+                                             yaw_of(-T.a), half + .15f, kDim[kTowV].hw + .15f);
+                    // Sweep back from the loading position to the truck. A gap
+                    // at the wreck alone can be separated from us by a queue.
+                    const auto path = [&](float metres, glm::vec2& point, float& yaw) {
+                        point = centre + direction * metres;
+                        yaw = deck.yaw;
+                        return true;
+                    };
+                    if (space->sweep(deck, path, length, 1.f).hit) break;
+                }
+                T.beyond = false;
                 T.back_to = on_ground(xz(J->pos) - T.a * (ext + tail + 0.5f), J->pos.y);
-                V.drv = drive(a1, 2.2f); V.next.clear(); V.next.push_back(drive(b1, 1.5f, true)); V.next.push_back(drive({ c1.back(), T.back_to }, 1.5f, true));
-                V.held = 0.0f; V.axle_ok = false; V.goal = T.back_to;
-                say("recovery truck %d: no way past wreck %u - it turns short of it and backs up to it", i, T.wreck);
+                turn_for_pickup(T);
+                say("recovery truck %d: no way past wreck %u - turning at (%.1f, %.1f) to reverse to (%.1f, %.1f)",
+                    i, T.wreck, double(V.pos.x), double(V.pos.z), double(T.back_to.x), double(T.back_to.z));
+            }
+            // A driver can close the gap ahead during the turn. Once the
+            // bed points at the wreck we can omit the last straightening
+            // metres and reverse directly from the actual pose.
+            if (!T.beyond && V.held > 1.f && V.next.size() == 1 && V.next.front().reverse &&
+                !V.drv.reverse && V.drv.length() - V.drv.at < 3.f) {
+                const auto back = norm_or(xz(T.back_to) - xz(V.pos), T.a);
+                if (glm::dot(back,T.a) > .97f && glm::dot(back,-fwd_of(V.yaw)) > .95f) {
+                    V.drv = drive({V.pos,T.back_to}, 1.5f, true);
+                    V.next.clear();
+                    V.held = V.pause = V.lat = V.lat_to = V.lat_slope = 0.f;
+                    V.axle_ok = false;
+                }
             }
             if (!V.idle()) break;
             if (!T.beyond && V.next.empty() && glm::distance(xz(V.pos), xz(T.back_to)) > 3.0f && T.t < 600.0f && V.replans < 2) {
                 // (stopped short of it, facing it: a turn in the road and back up to it)
-                std::vector<glm::vec3> a1, b1, c1;
-                turn_legs(kTowV, V.pos, V.yaw, a1, b1, c1);
-                V.drv = drive(a1, 2.2f); V.next.clear(); V.next.push_back(drive(b1, 1.5f, true)); V.next.push_back(drive({ c1.back(), T.back_to }, 1.5f, true));
+                turn_for_pickup(T);
                 ++V.replans; V.siren = false;
                 break;
             }
@@ -1198,7 +1457,7 @@ struct Works::Impl {
             if (T.bed <= 0.0f) {
                 if (TowJob* J = tjob(T.job)) { J->state = TowJob::Done; J->truck = -1; }
                 if (space) space->road_repaired(xz(T.w0), 25.0f);      // (the lanes closed at it are open again)
-                say("recovery truck %d: wreck %u is on the bed - the road is open; home", i, T.wreck);
+                say("recovery truck %d: wreck %u is on the bed - the road is open", i, T.wreck);
                 // (THE TOW YARD: an NPC wreck goes there while a bay is free for it - works.h)
                 if (T.carrying && T.wreck < Works::kPlayersWreck && yard_ok && yard_bay(i, T.bay) && (V.replans = 0, plan_yard(T))) {
                     say("recovery truck %d takes wreck %u to the tow yard, the bay at (%.0f, %.0f)", i, T.wreck, double(T.bay.x), double(T.bay.z));
@@ -1211,6 +1470,8 @@ struct Works::Impl {
             break;
         case Works::TowPhase::Yard:
             if (T.carrying) wreck_pose(T);
+            if (T.yard_turn && V.next.size() <= 1 && V.drv.at > 10.f) T.yard_turn = false;
+            if (V.idle()) V.siren = false;
             // (the way to the drive was given up short of it - somebody stood in its turn for minutes: it does not back
             //  down the road from there. Planned again from where it stands, three times; then home with it.)
             if (V.drv.done() && V.next.size() == 1 && V.next.back().reverse && glm::distance(xz(V.pos), xz(T.back_to)) > 6.0f) {
@@ -1441,6 +1702,7 @@ void Works::set_pace(float k) { d_->pace = std::clamp(k, 0.25f, 20.0f); }
 
 void Works::populate(int teams) {
     Impl& w = *d_;
+    if (w.space) w.space->drop_system(VSys::Works);
     w.teams.clear(); w.replica = false; w.before.clear();
     if (!w.site_ok) return;
     teams = std::clamp(teams, 0, std::min(kTeams, int(w.site.bays.size()) / kVehicles));
@@ -1573,6 +1835,39 @@ void Works::set_tow_yard(glm::vec3 top, glm::vec3 gate, glm::vec3 stand) {
     w.yard_ok = std::isfinite(top.x + gate.x + stand.x) && glm::distance(xz(gate), xz(stand)) > 0.5f;
 }
 void Works::set_tow_bays(const std::vector<glm::vec4>& free_bays) { d_->yard_free = free_bays; }
+void Works::append_tow_obstacles(std::vector<Obstacle>& out) const {
+    const Impl& w = *d_;
+    if (w.replica) return;
+    for (size_t i = 0; i < w.tows.size(); ++i) {
+        const Veh& V = w.tows[i].v;
+        if (V.parked || V.gone > 0.f) continue;
+        const VBox b = w.box_of(int(i), kTowV, V);
+        Obstacle o;
+        o.id = 68000u + uint32_t(i);
+        o.pos = {b.c.x, b.y, b.c.y};
+        o.vel = {b.vel.x, 0.f, b.vel.y};
+        o.yaw = b.yaw;
+        o.half_l = b.hl;
+        o.half_w = b.hw;
+        out.push_back(o);
+        // The cab swings out of the lane and returns to it. Keep following
+        // drivers behind the start of the turn until the truck lines up
+        // to reverse to the wreck or leaves in the other direction.
+        // This is a braking cue only, never a solid in VehicleSpace.
+        const auto& T = w.tows[i];
+        if ((T.phase == TowPhase::Out && !T.beyond && !V.next.empty()) ||
+            (T.phase == TowPhase::Yard && T.yard_turn)) {
+            o.id = 68010u + uint32_t(i);
+            o.pos = T.turn_start;
+            o.yaw = yaw_of(T.a);
+            o.vel = glm::vec3(0.f);
+            o.half_l = kDim[kTowV].hl;
+            o.half_w = kDim[kTowV].hw;
+            out.push_back(o);
+        }
+    }
+}
+
 void Works::tows(std::vector<Tow>& out) const {
     out.clear();
     const Impl& w = *d_;

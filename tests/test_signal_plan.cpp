@@ -424,9 +424,64 @@ TEST_CASE("roadfit: the road graph of the ambulances and lorries lies on the bak
     highway::roadnet::reset();
 }
 
-// THE SHOPPING CENTRE'S JUNCTIONS stand on their place's marks (assets/places/mall/mall.col, written by its script) and
-// on the baked roads mall/main and mall/west: the two must agree - a road reshaped without the model built again (or
-// the other way round) leaves a stop line beside its lane or a pole in the road.
+TEST_CASE("roadfit: all signal bases and cabinets clear the paving and slip lanes", "[signals][roadfit]") {
+    roads();
+    REQUIRE(highway::ready());
+    int checked=0;
+    auto verify=[&](const std::string& name, glm::vec2 foot, glm::vec2 f, bool ped=false) {
+        INFO(name << " (" << foot.x << ", " << foot.y << ")");
+        // Check the authored site itself so the runtime fallback cannot hide a bad export.
+        CHECK(signal_plan::base_clear(foot,f,ped));
+        ++checked;
+    };
+    for (const char* id : {"mall","works_depot"}) {
+        const auto* place=places::home().find(id);
+        REQUIRE(place);
+        const auto data=res::read(std::string("asset:places/")+id+(std::string(id)=="mall" ? "/mall.col":"/depot.col"));
+        REQUIRE(data.ok);
+        for (const auto& m:place_marks::parse(data.text(),place->at)) {
+            if (m.kind!="signal") continue;
+            verify(m.name,xz(m.p),m.fwd(),m.name.ends_with(":walk"));
+            if (m.name=="west:near") {
+                const float offset=off_line(highway::line_points(0),xz(m.p));
+                CHECK(offset>8.8f+.35f); // beyond the barrier and its footing
+                CHECK(offset<10.f);      // the overhead head still serves the exit lane
+            }
+        }
+    }
+    highway::Junction M;
+    REQUIRE(signal_plan::mouth_of(highway::tower_road_line(), M));
+    const auto T=signal_plan::plan(M,1.5f,tower_walk());
+    for (const auto& a:T.app) verify("tower",a.foot,a.f);
+    REQUIRE(T.zebra.on);
+    for (const auto& p:T.zebra.head) verify("tower:walk",p,T.zebra.walk,true);
+    for (const auto& J:highway::junctions()) {
+        if (!J.on || J.kind!=highway::Junction::kMouth || J.tag!=highway::Junction::kTagAirfield) continue;
+        const auto& P = highway::line_points(0);
+        size_t ci=1;
+        for (size_t i=2;i+1<P.size();++i)
+            if (glm::distance(xz(P[i]),J.j)<glm::distance(xz(P[ci]),J.j)) ci=i;
+        const auto d=glm::normalize(xz(P[ci+1])-xz(P[ci-1]));
+        const auto f=-glm::normalize(J.w);
+        for (const auto& a:signal_plan::approaches(J.j,d,J.j-f*11.f,f,2.5f))
+            verify("airfield",a.foot,a.f);
+    }
+    CHECK(checked==29);
+
+    // From Bruna Pass the old mast cleared the two through lanes but sat
+    // almost on the centre of the Kestrel Court exit lane.
+    const glm::vec2 old(1246.06f,1545.62f), f(std::sin(1.318f),-std::cos(1.318f));
+    REQUIRE(highway::slip_lane_at(old.x,old.y,.3f));
+    CHECK_FALSE(signal_plan::base_clear(old,f));
+    const auto moved=signal_plan::site(old,f,signal_plan::right_of(f));
+    REQUIRE(moved);
+    CHECK(signal_plan::base_clear(*moved,f));
+    CHECK(glm::distance(old,*moved)>2.5f);
+    CHECK(std::abs(glm::dot(*moved-old,f))<.01f);
+    highway::roadnet::reset();
+}
+
+// The shopping centre's authored stop lines and crossings must follow the baked roads.
 TEST_CASE("roadfit: the shopping centre's stop lines, zebras and poles lie on the baked roads", "[roadfit][signals]") {
     roads();
     REQUIRE(highway::ready());

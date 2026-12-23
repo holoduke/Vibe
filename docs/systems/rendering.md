@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## High clouds and valley mist
+
+[The cloud shader](../../shaders/clouds.comp) bends bands of ice into strands at three scales. The fine strands fade as the area covered by a pixel grows toward the horizon. Integer repeats on the moving cloud grid keep the pattern continuous when its coordinates wrap. The high layer uses six noise samples per eligible pixel and takes its light from the existing sun, moon and sky model. It works independently of ground fog.
+
+With volumetric fog enabled, [the fog shader](../../shaders/froxel_fog.comp) samples low banks, thin wisps and lake mist along the wind direction accumulated for the water. Each scale moves at its own rate. A wider layer catches sunlight between wooded slopes. Damp ground strengthens the layer in sheltered air and strong wind thins it. The extra extinction starts at 18 m from the camera, reaches full strength at 85 m and fades out by 170 m above the fog datum. The extra layer shares sun and cloud shadows while nearby lamps and headlights keep their original scattering density.
+
+[Weather tests](../../tests/test_weather_surface.cpp) use the same [opacity and extinction functions](../../shaders/weather_layers.glsl) as the shaders. They check clear gaps in the high clouds, wind and wetness response, the height cutoff and the additional light loss over the first 100 m of road.
+
 ## Reflections under glare
 
 Local exposure fusion meters the image before bloom and lens flare. Applying that full correction to the light added later could brighten the shadow side of a reflection more than the sunlit side. In [compose](../../shaders/compose.frag), the correction now scales with the square of the fraction of light present before those effects. A constant bright veil then receives less local correction. The setting keeps its full effect without glare. The calculation reuses the existing colours and introduces no texture reads.

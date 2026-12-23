@@ -588,6 +588,14 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
     const float target=route_time_>.09f ? std::clamp(.48f*bend,-.53f,.53f) : 0.f;
     route_look_+=(target-route_look_)*(1.f-std::exp(-dt*12.f));
     if (!busy && !in.has_look_at && moving) ty+=route_look_;
+    // A companion's reply has its own short window. Blend over idle gaze
+    // before applying the normal neck limits, eye lead and chest follow.
+    const float glance = moving && !busy && !sitting && in.look_weight < 4.f ?
+        std::clamp(in.walk_glance,-1.f,1.f) : 0.f;
+    if (glance != 0.f) {
+        ty = glm::mix(ty,std::copysign(.68f,glance)-own_yaw,std::abs(glance));
+        tp = glm::mix(tp,-base_pitch,std::abs(glance));
+    }
     // (never quite still: a degree or two of drift)
     const float ph = float(in.variation & 15u);
     ty += 0.022f * std::sin(time_ * 0.31f + ph) + 0.012f * std::sin(time_ * 0.73f + 2.0f * ph);
@@ -602,7 +610,7 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
     ty = std::clamp(ty, y_lo, y_hi) * gaze_w_ * tuning.idle_look;
     tp = std::clamp(tp, p_lo, p_hi) * gaze_w_ * tuning.idle_look;
     // (the aim, a shot: the head is back on it at once, whatever its pace was)
-    const float half = busy ? 0.09f : gaze_half_;
+    const float half = busy ? 0.09f : glance != 0.f ? std::min(.115f,gaze_half_) : gaze_half_;
     gaze_want_yaw_ = ty;
     gaze_want_pitch_ = tp;
     // (a head is heavy: its speed and how fast that grows are a body's - AnimTuning::look_speed_max / look_accel_max -

@@ -1,6 +1,12 @@
 #include "engine/world_places.h"
+#include "engine/car_garage.h"
+#include "engine/salvage_yard.h"
+#include "game/world_map.h"
 #include "npc/gallery.h"
 #include "engine/gallery_targets.h"
+#include "engine/gallery_damage_mesh.h"
+#include "engine/gallery_drop.h"
+#include "engine/bullet_mark.h"
 #include "engine/gallery_weapons.h"
 #include "game/resume.h"
 #include "engine/vk_engine/people/cat_mesh.h"
@@ -115,9 +121,12 @@ static bool in_shoreside(float x, float z) {
     if (x >= 1492 && x <= 1720 && z >= 3990 && z <= 4202) return true;
     // Gannet Rock and the surrounding 166 m vegetation clearance, added after the legacy rules.
     if (glm::distance(glm::vec2(x,z), glm::vec2(3500.f,830.f)) < 192.f) return true;
+    // Auto salvage terrace, driveway and woods margin.
+    if (x >= -939 && x <= -810 && z >= 1430 && z <= 1530) return true;
     // Westvale yard, including its 38 m terrace blend.
     if (x >= -1066 && x <= -794 && z >= 1242 && z <= 1478) return true;
     if (x>1502 && x<1601 && z>1778 && z<1877) return true; // fire station terrace, planting and apron
+    if (x>1505 && x<1607 && z>1876 && z<1974) return true; // Southside garage and planting margins
     // Northbank's terrace and the two hills projecting beyond its northern edge.
     if (x>-90 && x<1360 && z>-4640 && z<-3360) return true;
     if (x>440 && x<1355 && z>-4825 && z<-4640) return true;
@@ -568,6 +577,41 @@ TEST_CASE("Gulls Eye issues two independent guns from the arrivals side", "[plac
     CHECK(inventory.available(3,true));
 }
 
+TEST_CASE("Gulls Eye keeps Use on the gun under the crosshair across the display", "[places][gallery]") {
+    using namespace vibe::gallery_weapons;
+    constexpr glm::vec3 forward{0,0,1};
+    for (const int slot : {2,3}) {
+        for (const float distance : {.66f, 1.32f, 2.5f}) {
+            const auto eye = pad(slot) + glm::vec3(0,.45f,-distance);
+            CHECK(aimed_weapon(eye,forward) == slot);
+            CHECK(aimed_weapon(eye - glm::vec3(0,.7f,0),forward) == slot);
+            CHECK(aimed_weapon(eye,glm::normalize(pad(slot)-eye)) == slot);
+            CHECK(aimed_weapon(eye,-forward) == 0);
+            CHECK(aimed_weapon(eye,glm::normalize(forward + glm::vec3(0,1,0))) == 0);
+            CHECK(aimed_weapon(eye,glm::normalize(forward - glm::vec3(0,2,0))) == 0);
+        }
+    }
+
+    const auto eye = centre + glm::vec3(0,.55f,-1.32f);
+    // Same view direction and body, different shoulders. The right shoulder
+    // looks directly at the pistol label, even with the rifle nearer the body.
+    const auto look = glm::normalize(glm::vec3(0,-.18f,1));
+    const auto right = glm::vec3(-.65f,.3f,0) - 3.3f*look;
+    CHECK(aimed_weapon(eye,look,{},right) == 3);
+    CHECK(aimed_weapon(eye,look,{},right + glm::vec3(1.3f,0,0)) == 2);
+    CHECK(aimed_weapon(eye + glm::vec3(0,0,-1.5f),look,{},right) == 0);
+
+    const auto gap = centre + glm::vec3(-.18f,.45f,-1.25f);
+    vibe::game::Inventory rack{false};
+    CHECK(aimed_weapon(gap,forward,rack) == 2);
+    REQUIRE(rack.take(2,true));
+    CHECK(aimed_weapon(gap,forward,rack) == 3);
+    CHECK(aimed_weapon(eye,forward,rack) == 3);
+    CHECK(aimed_weapon(eye,glm::normalize(pad(2)-eye),rack) == 0);
+    REQUIRE(rack.take(3,true));
+    CHECK(aimed_weapon(gap,forward,rack) == 0);
+}
+
 TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", "[places][gallery]") {
     using M = impact_sparks::Mat;
     std::ifstream file(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.col");
@@ -606,10 +650,123 @@ TEST_CASE("Gulls Eye target faces stop shots at the numbers on the lane signs", 
             }
             REQUIRE(first==distance);
             const glm::vec3 face(lane.x+dx,y,1.f+first);
-            CHECK(gallery_targets::material(face,M::Stone)==(steel ? M::Metal : M::Wood));
+            const auto post=face+glm::vec3(steel ? .58f : .35f,0,.09f);
+            CHECK(gallery_targets::material(post,M::Stone)==(steel ? M::Metal : M::Wood));
+            CHECK(gallery_targets::material(face,M::Stone)==M::Stone);  // no static target left behind
             CHECK(gallery_targets::material(face+glm::vec3(.5f,0,0),M::Stone)==M::Stone);
             CHECK(gallery_targets::material(face+glm::vec3(0,0,.2f),M::Stone)==M::Stone);
         }
+    }
+}
+
+TEST_CASE("Gulls Eye shots cut the card and dent the plate in the exported model", "[places][gallery]") {
+    using namespace vibe::gallery_targets;
+    const auto groups = game::load_mesh_groups(VIBE_SOURCE_DIR "/assets/places/gallery/gallery.mesh");
+    Range range;
+    for (int id=0; id<count; ++id) {
+        const auto c=centre(id);
+        const auto start=c+glm::vec3(.027f,-.008f,-2.f);
+        const glm::vec3 step(0,0,4.f);
+        CHECK(range.trace(start,step,.2f).id==-1);
+        const Hit contact=range.trace(start,step,1.f);
+        REQUIRE(contact.id==id);
+        auto& panel=range.panels[id];
+        panel.strike(contact,1.f);
+        CHECK(range.trace(start,step,1.f).id==(steel(id) ? id : -1));
+        CHECK(range.trace(start+glm::vec3(.06f,0,0),step,1.f).id==id);
+
+        // Independent triangle tests against every original layer and the
+        // rebuilt model. No opaque disk can substitute for the through hole.
+        auto trace=[&](const game::LevelMesh& m,float& t) {
+            glm::vec3 n;
+            for (size_t j=0;j<m.idx.size();j+=3)
+                bullet_mark::triangle(start,step,m.verts.at(m.idx[j]).p,m.verts.at(m.idx[j+1]).p,
+                                      m.verts.at(m.idx[j+2]).p,t,n);
+        };
+        float before=2.f, after=2.f;
+        const auto prefix="face_"+std::to_string(id)+".";
+        for (const auto& g:groups) if (g.name.starts_with(prefix)) {
+            trace(g.mesh,before);
+            auto mesh=damaged(g.mesh,g.name.substr(prefix.size()),id,panel);
+            trace(mesh,after);
+        }
+        CAPTURE(id,before,after);
+        REQUIRE(before<.5f);
+        if (steel(id)) {
+            CHECK(after>before+.001f);
+            CHECK(after<.5f);
+        } else CHECK(after==2.f);
+    }
+}
+
+TEST_CASE("Gulls Eye moving targets retain hits and leave the shot path when released", "[places][gallery]") {
+    using namespace vibe::gallery_targets;
+    for (int id : {0,1}) {
+        Range range;
+        auto& p=range.panels[id];
+        const auto c=centre(id);
+        auto aim=[&](glm::vec3 local) {
+            const auto v=glm::vec3(p.pose[2]);
+            return range.trace(glm::vec3(p.pose*glm::vec4(local,1))-v,2.f*v,1.f);
+        };
+        auto h=aim(c);
+        REQUIRE(h.id==id);
+        p.strike(h,1.f);
+        for (int j=0;j<20;++j) p.swing_step(id,1.f/60.f);
+        CHECK(p.swing<0.f);
+        CHECK(aim(c).id==(steel(id) ? id : -1));
+        for (int side : {0,1}) {
+            h=aim(fastener(id,side));
+            REQUIRE(h.id==id);
+            p.strike(h,1.f);
+            for (int j=0;j<15;++j) p.swing_step(id,1.f/60.f);
+            if (!side) {
+                CHECK(p.broken==1);
+                CHECK(p.lean>0.f);
+            }
+        }
+        REQUIRE(p.broken==3);
+        PhysicsWorld world;
+        const auto initial=world.body_count();
+        Drop falling;
+        bool bounced=false;
+        const glm::vec3 origin(532,61,1918);
+        for (int j=0;j<480 && p.moving;++j) {
+            bounced |= falling.step(world,p,id,origin,1.f/60.f,[](float,float){return 60.5f;});
+            world.step(1.f/60.f);
+        }
+        CHECK(bounced);
+        CHECK_FALSE(p.moving);
+        CHECK(world.body_count()==initial);
+        CHECK(range.trace(c-glm::vec3(0,0,1),glm::vec3(0,0,2),1.f).id==-1);
+        const auto rest=glm::vec3(p.pose*glm::vec4(c,1));
+        CHECK(std::abs(rest.y-half(id).z+.5f)<.025f);
+        CHECK(range.trace(rest+glm::vec3(.1f,1,0),glm::vec3(0,-2,0),1.f).id==id);
+    }
+}
+
+TEST_CASE("Gulls Eye hit history stays bounded through sustained fire", "[places][gallery]") {
+    using namespace vibe::gallery_targets;
+    for (int id : {0,1}) {
+        auto c=centre(id);
+        c.z-=half(id).z;
+        const auto h=half(id);
+        game::LevelMesh clean;
+        for (auto v: {glm::vec2(-1,-1),glm::vec2(-1,1),glm::vec2(1,1),glm::vec2(1,-1)})
+            clean.verts.push_back({c+glm::vec3(v*glm::vec2(h),0),{0,0,-1},0,0});
+        clean.idx={0,1,2,0,2,3};
+        Panel panel;
+        for (int i=0;i<80;++i) {
+            const auto v=glm::vec3(.055f*(float(i%10)-4.5f),.06f*(float(i/10)-3.5f),0);
+            panel.strike({id,c+v,{0,0,1},{0,0,-1}},1.f);
+        }
+        REQUIRE(panel.marks.size()==64);
+        const auto mesh=damaged(clean,steel(id) ? "steel" : "ink",id,panel);
+        CHECK(mesh.idx.size()%3==0);
+        CHECK(mesh.idx.size()<120000);
+        CHECK(*std::max_element(mesh.idx.begin(),mesh.idx.end()) < mesh.verts.size());
+        for (const auto& v:mesh.verts)
+            if (!std::isfinite(glm::dot(v.p,v.n))) FAIL("Non-finite damage vertex");
     }
 }
 
@@ -709,6 +866,136 @@ TEST_CASE("Westvale keeps the entrance level and the forest outside the working 
         CHECK(std::abs(R.ground(bed, -930.f, 1440.f) - 58.82f) < .001f);
         CHECK(R.ground(bed, -930.f, 1480.f) == bed);
     }
+}
+
+TEST_CASE("Westvale Auto Salvage has a clear intake on the way into the dump", "[places][salvage]") {
+    place_package::Package pkg;
+    std::string err;
+    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/assets/places/westvale_salvage",pkg,&err,true);
+    INFO(err);
+    REQUIRE(loaded);
+    CHECK(pkg.streamed());
+    CHECK(pkg.levels.size()==2);
+    Registry R;
+    REQUIRE(R.parse(test::home_level_text(),&err));
+    REQUIRE(R.find(salvage::place));
+    const auto at=R.origin(salvage::place);
+    const salvage::Layout s(at);
+    const auto dump=R.origin("recycling");
+    CHECK(s.top.z>dump.z+80.f);
+    CHECK(glm::distance(s.top,dump)<130.f);
+    CHECK(s.top.x<s.gate.x);
+    CHECK(s.gate.x<s.stand.x);
+    game::worldmap::PoiInfo poi{};
+    REQUIRE(game::worldmap::poi_for_place(salvage::place,poi));
+    CHECK(poi.kind==game::worldmap::Poi::Salvage);
+    for (auto b : s.bays) {
+        CHECK(b.x>s.stand.x+12.f);
+        CHECK(std::abs(b.z-at.z)<4.f);
+        for (auto p : {s.stand,glm::vec3(b)}) {
+            CHECK(std::abs(R.ground(34.f,p.x,p.z)-(p.y-.58f))<.001f);
+            CHECK(std::abs(R.ground(86.f,p.x,p.z)-(p.y-.58f))<.001f);
+            CHECK(R.blocked(R.layer("rocks"),p.x,p.z,0.f));
+            CHECK(R.woods(p.x,p.z)==0.f);
+        }
+    }
+    // Read the shipped sidecar, including the space swept by the load as
+    // it rolls off the truck and the lower clearance underneath the press.
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/westvale_salvage/yard.col");
+    REQUIRE(file.good());
+    bool floor=false, drive=false;
+    int solids=0;
+    for (std::string line; std::getline(file,line);) {
+        std::istringstream row(line);
+        std::string kind;
+        row >> kind;
+        glm::vec3 a,b;
+        if (kind=="pad") {
+            REQUIRE(bool(row >> a.x >> a.z >> b.x >> b.z >> a.y >> b.y));
+            if (a.x<=-40 && b.x>=-13 && a.z<=-6 && b.z>=6 && a.y==0 && b.y==0) floor=true;
+            if (a.x<=-57 && b.x>=-40 && a.z<=0 && b.z>=0 && std::abs(a.y)<.15f && b.y==0) drive=true;
+        }
+        if (kind!="box") continue;
+        REQUIRE(bool(row >> a.x >> a.y >> a.z >> b.x >> b.y >> b.z));
+        ++solids;
+        if (b.y<=0 || b.x<=-58 || a.x>=-13 || a.z>=6 || b.z<=-6) continue;
+        CAPTURE(line);
+        CHECK(a.y>=(a.x<-24 ? 4.f : 2.5f));
+    }
+    CHECK(floor);
+    CHECK(drive);
+    CHECK(solids>0);
+}
+
+TEST_CASE("Southside Auto Repair has its own entrance and a map marker near the fire station", "[garage][places]") {
+    place_package::Package pkg;
+    std::string err;
+    const bool loaded=place_package::load(VIBE_SOURCE_DIR "/assets/places/south_garage",pkg,&err,true);
+    INFO(err);
+    REQUIRE(loaded);
+    CHECK(pkg.streamed());
+    CHECK(pkg.levels.size()==2);
+    Registry R;
+    REQUIRE(R.parse(test::home_level_text(), &err));
+    REQUIRE(R.find(garage::place));
+    const auto shop=R.origin(garage::place);
+    const auto fire=R.origin("fire_station");
+    CHECK(shop.z-fire.z>60.f);
+    CHECK(glm::distance(shop,fire)<125.f);
+    CHECK(pkg.file_of("roads")=="garage.roads");
+    game::worldmap::PoiInfo poi{};
+    REQUIRE(game::worldmap::poi_for_place(garage::place,poi));
+    CHECK(poi.kind==game::worldmap::Poi::Garage);
+    // A six metre wide, four metre tall route reaches the entire lift
+    // and continues to the return lane around the back of the shop.
+    std::istringstream col(test::read_text(VIBE_SOURCE_DIR "/assets/places/south_garage/garage.col"));
+    int boxes=0;
+    bool pad=false;
+    for (std::string line; std::getline(col,line);) {
+        std::istringstream row(line);
+        std::string kind;
+        row >> kind;
+        if (kind=="pad") pad=true;
+        if (kind!="box") continue;
+        glm::vec3 a,b;
+        REQUIRE(bool(row >> a.x >> a.y >> a.z >> b.x >> b.y >> b.z));
+        ++boxes;
+        if (a.y>=4.f || b.y<=0.f) continue;
+        CAPTURE(line);
+        CHECK((b.z<=-3.f || a.z>=3.f || a.x>=22.f || b.x<=-26.f));
+    }
+    REQUIRE(boxes>10);
+    REQUIRE(pad);
+}
+
+TEST_CASE("A garage visit repairs only a stopped car once, after a continuous stay", "[garage][places]") {
+    garage::Visit visit;
+    int a=0, b=1;
+    auto stop=[&](int& car,int ticks,float axis=1.f) {
+        int count=0;
+        for (int i=0;i<ticks;++i)
+            count+=visit.step(&car,glm::vec3(0.f),1.f,axis,0.f,0.f,.05f);
+        return count;
+    };
+    for (int i=0;i<120;++i) {
+        CHECK_FALSE(visit.step(&a,{0,0,0},1,1,1,0,.05f));
+        CHECK_FALSE(visit.step(&a,{0,0,0},1,1,0,.5f,.05f));
+        CHECK_FALSE(visit.step(&a,{0,0,6},1,1,0,0,.05f));
+        CHECK_FALSE(visit.step(&a,{0,3,0},1,1,0,0,.05f));
+        CHECK_FALSE(visit.step(&a,{0,0,0},0,1,0,0,.05f));
+    }
+    CHECK(stop(a,100,0.f)==0);
+    CHECK(stop(a,65)==0);
+    CHECK_FALSE(visit.step(&a,{6,0,0},1,1,0,0,.05f));
+    CHECK(stop(a,60)==0);
+    CHECK(stop(b,65)==0);
+    CHECK(stop(b,160)==1);
+    CHECK(stop(b,150)==0);
+    CHECK_FALSE(visit.step(&b,{12,0,0},1,1,0,0,.05f));
+    CHECK(visit.phase==garage::Phase::Away);
+    CHECK_FALSE(visit.step(&b,{12,0,0},1,-1,0,0,.05f));
+    CHECK(visit.phase==garage::Phase::Approach);
+    CHECK(stop(b,95,-1.f)==1);
 }
 
 TEST_CASE("places: West Court opens onto the hotel and both training rooms", "[places][sports][package]") {
@@ -1175,7 +1462,11 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     // The wider lookout bank and the gravel recess are checked above in [spotting].
     // Includes Gannet Rock's coastal shelves, lighthouse path, channel and villa terrace (see [gannet]).
     // West Court extends the hotel's terrace to the west (see [sports]).
-    CHECK(print == 7875525027460699171ull);
+    // The Southside service apron is a lowered patch inside the new terrace.
+    CHECK(std::abs(R.ground(34.f,1556.f,1925.f)-61.22f)<.001f);
+    CHECK(std::abs(R.ground(34.f,1530.03f,1925.f)-61.62f)<.001f);
+    CHECK(R.blocked(R.layer("rocks"),1556.f,1925.f,0.f));
+    CHECK(print == 16039290047242639688ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

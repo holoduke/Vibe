@@ -3,6 +3,7 @@
 // the session's memory of what broke - which streaming must not lose - and its form on the network.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
 #include <fstream>
@@ -11,6 +12,7 @@
 
 #include "engine/prop_break.h"
 #include "engine/prop_fracture.h"
+#include "engine/structure_impact.h"
 #include "engine/stop_damage.h"
 #include "engine/vk_engine/stop_parts.h"
 
@@ -18,6 +20,156 @@ using namespace vibe;
 using prop_break::Kind;
 using prop_break::Phase;
 using prop_break::Source;
+
+TEST_CASE("A car leaves one mark per wall hit and a trail along a continuing scrape", "[break][structure]") {
+    structure_impact::Trail trail;
+    structure_impact::Mark mark;
+    std::vector<PhysicsWorld::VehicleContact> hits(4);
+    auto& c=hits[0];
+    c.normal={0,0,-1};
+    c.point={12,.65f,-7};
+    c.fresh=true;
+    c.material=ObstacleMaterial::Steel;
+    c.closing=2.f;
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.closing=17.f;
+    c.other_car=1;
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.other_car=0;
+    c.normal={0,-1,0};
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.normal={0,0,-1};
+    hits[1]=c;
+    hits[1].closing=6.f;
+    trail.tick(.016f,&hits);
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.material==ObstacleMaterial::Steel);
+    CHECK(mark.crush>.9f);
+    CHECK(mark.normal.z>0.f);
+    CHECK(glm::dot(mark.along,mark.normal)==Catch::Approx(0.f));
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.fresh=false;
+    c.closing=0;
+    c.slide=19.f;
+    c.point.x+=.1f;
+    CHECK_FALSE(trail.sample(hits,1450,mark));
+    c.point.x+=1.f;
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.centre.x==Catch::Approx(12.55f));
+    CHECK(mark.crush==0.f);
+    CHECK(glm::length(mark.along)>.55f);
+    hits[1]={};
+    trail.tick(.3f,&hits);
+    c.point.x+=1.f;
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.centre==c.point);
+    c.point.x+=1.f;
+    c.material=ObstacleMaterial::Timber;
+    REQUIRE(trail.sample(hits,1450,mark));
+    CHECK(mark.centre==c.point);
+    CHECK(mark.material==ObstacleMaterial::Timber);
+}
+
+TEST_CASE("A moving car catches the tip of a fallen pole but clears a high roof", "[structure][break]") {
+    using structure_impact::Sweep;
+    const Sweep car{{0,.4f,0},{1,0,0},{0,0,1},1.f,2.f,.03f,1.52f,{0,0,1.5f}};
+    glm::mat4 pose(1.f);
+    auto sweep=car;
+    const PhysStaticBox lamp{{4.3f,.11f,3.2f},{3.6f,.07f,.07f}};
+    sweep.test(pose,lamp);
+    REQUIRE(sweep.time<1.f);
+    CHECK(sweep.time>.65f);
+    CHECK(sweep.normal.z==Catch::Approx(1.f));
+    CHECK(sweep.point.x==Catch::Approx(.7f));
+    CHECK(sweep.point.z==Catch::Approx(2.f));
+    sweep.test(pose,{{0,.25f,2.4f},{1,.1f,.1f}});
+    CHECK(sweep.time<.25f);
+    sweep=car;
+    sweep.test(pose,{{0,2.2f,3.2f},{2.25f,.1f,1.2f}});
+    CHECK(sweep.time>1.f);
+    pose[3].x=.6f;
+    sweep.test(pose,lamp);
+    CHECK(sweep.time>1.f);
+    pose[3].x=0;
+    sweep.travel.z=-2.f;
+    sweep.test(pose,lamp);
+    CHECK(sweep.time>1.f);
+    // A tilted box whose axis-aligned bounds cover the corner still misses.
+    pose[0]={.707107f,0,-.707107f,0};
+    pose[2]={.707107f,0,.707107f,0};
+    pose[3]={2.2f,.3f,3.5f,1};
+    sweep=car;
+    sweep.test(pose,{{0,0,0},{2.f,.1f,.1f}});
+    CHECK(sweep.time>1.f);
+    pose[3].x=.72f;
+    sweep.test(pose,{{0,0,0},{2.f,.1f,.1f}});
+    CHECK(sweep.time<1.f);
+    CHECK(sweep.normal.x>.6f);
+}
+
+TEST_CASE("A bent upright keeps its foot and carries its head with the folded metal", "[break][structure]") {
+    using namespace prop_break;
+    for (auto k:{Kind::StopPost,Kind::StopSign,Kind::AwningLeg,Kind::LightPole,
+                 Kind::LampPost,Kind::SignPlate,Kind::SignBoard}) {
+        auto fold=[&](float speed){return frame_fold(k,fracture(k,{}, {0,speed},0),{},{},0.f);};
+        CHECK_FALSE(bool(fold(2.f)));
+        const auto mild=fold(7.f), hard=fold(28.f);
+        const glm::vec3 head(0,2,0);
+        CHECK(hard({})==glm::vec3(0));
+        CHECK(hard(head).z>mild(head).z);
+        CHECK(hard(head).y<2.f);
+        CHECK(hard(head).z==Catch::Approx(-fold(-28.f)(head).z));
+        CHECK(glm::length(hard({0,hard.crease,0}))==Catch::Approx(hard.reach));
+        game::LevelMesh mesh;
+        mesh.verts={{{-.04f,0,0},{0,0,1},0,0},{{.04f,0,0},{0,0,1},1,0},
+                    {{.04f,2,0},{0,0,1},1,1},{{-.04f,2,0},{0,0,1},0,1}};
+        mesh.idx={0,1,2,0,2,3};
+        mesh.bmin={-.04f,0,0}; mesh.bmax={.04f,2,0};
+        hard.mesh(mesh);
+        CHECK(mesh.idx.size()>6);
+        std::vector<PhysStaticBox> boxes={{{0,1,0},{.04f,1,.04f}}};
+        hard.boxes(boxes);
+        REQUIRE(boxes.size()>1);
+        CHECK(boxes.size()<=6);
+        for (const auto& v:mesh.verts) {
+            CHECK(glm::length(v.n)==Catch::Approx(1.f));
+            bool inside=false;
+            for (const auto& box:boxes)
+                inside|=glm::all(glm::lessThanEqual(glm::abs(v.p-box.center),box.half_extents+glm::vec3(.001f)));
+            CHECK(inside);
+        }
+    }
+}
+
+TEST_CASE("Fallen canopy and bench bend across the span and come to rest on their new bounds", "[break][structure]") {
+    using namespace prop_break;
+    for (auto k:{Kind::StopRoof,Kind::StopBench}) {
+        const auto& mount=stop_damage::mounts[k==Kind::StopRoof ? stop_damage::Roof:stop_damage::Bench];
+        const glm::vec3 h=mount.half, c(0,h.y,0);
+        const auto f=fracture(k,h,{0,k==Kind::StopRoof ? .5f:20.f},0);
+        const auto fold=frame_fold(k,f,c,h,0.f);
+        CHECK(fold(c).y<c.y-.1f);
+        CHECK(fold(c+glm::vec3(h.x,0,0)).y==Catch::Approx(c.y));
+        std::vector<PhysStaticBox> boxes={{c,h}};
+        fold.boxes(boxes);
+        REQUIRE(boxes.size()==6);
+        PhysicsWorld world;
+        const PhysStaticBox floor{{0,-.5f,0},{12,.5f,12}};
+        world.add_static_boxes(&floor,1);
+        const auto id=world.add_debris_compound(boxes.data(),boxes.size(),{0,2.42f,0},
+            {1,0,0,0},spec(k).mass,{.3f,-.35f,0},{0,0,-.5f});
+        REQUIRE(id);
+        for (int i=0;i<240;++i) world.step(1.f/60.f);
+        glm::mat4 pose(1);
+        REQUIRE(world.get_body_world_matrix(id,pose));
+        float low=1e6f;
+        for (const auto& b:boxes)
+            low=std::min(low,(pose*glm::vec4(b.center,1)).y-
+                glm::dot(glm::abs(glm::vec3(pose[0].y,pose[1].y,pose[2].y)),b.half_extents));
+        CHECK(std::abs(low)<.06f);
+        CHECK(glm::length(world.get_linear_velocity(id))<.2f);
+    }
+}
 
 TEST_CASE("Flat pallets use their full depth for inertia and loose pieces carry only their share of mass", "[break]") {
     using namespace prop_break;
@@ -126,6 +278,108 @@ TEST_CASE("Bus shelter components have stable IDs and match the rendered model",
     }
 }
 
+TEST_CASE("Shelter shots follow the exported faces, gaps and fittings", "[break][shelter]") {
+    namespace stops=roadside::stops;
+    using namespace stop_damage;
+    using Mat=impact_sparks::Mat;
+    stops::reset();
+    for (const auto& g:game::load_mesh_groups("assets/bus/stop.mesh")) {
+        const auto sep=g.name.find("__");
+        if (sep!=std::string::npos) stops::remember(named(g.name.substr(sep+2)),g.mesh,g.name.substr(0,sep));
+    }
+    stops::Hit hit;
+    auto shoot=[&](Part p,glm::vec3 a,glm::vec3 step,float limit=2.f) {
+        return stops::trace(p,a,step,limit,hit);
+    };
+    const glm::vec3 back(0,0,-2);
+    CHECK_FALSE(shoot(Bench,{0,.2f,1},back)); // between the legs
+    CHECK_FALSE(shoot(Bench,{0,.71f,1},back)); // gap between first and second slats
+    REQUIRE(shoot(Bench,{0,.66f,1},back));
+    CHECK(hit.material==Mat::Wood);
+    CHECK(hit.normal.z>.99f);
+    REQUIRE(shoot(Bench,{1.2f,.2f,1},back));
+    CHECK(hit.material==Mat::Metal);
+    REQUIRE(shoot(Bin,{0,.42f,1},back));
+    CHECK(hit.material==Mat::Wood);
+    REQUIRE(shoot(Bin,{0,1.3f,0},{0,-1,0}));
+    CHECK(hit.material==Mat::Metal);
+    REQUIRE(shoot(Sign,{-1,2.51f,-.41f},{2,0,0})); // perpendicular flag
+    CHECK(hit.normal.x<-.99f);
+    CHECK_FALSE(shoot(Sign,{-1,2.51f,-.81f},{2,0,0}));
+    REQUIRE(shoot(Roof,{0,-1,.09f},{0,2,0}));
+    CHECK(hit.lamp);
+    REQUIRE(shoot(Roof,{0,-1,.55f},{0,2,0}));
+    CHECK_FALSE(hit.lamp);
+    REQUIRE(shoot(Lamp,{0,3.8f,1.75f},{0,1,0}));
+    CHECK(hit.lamp);
+    REQUIRE(shoot(Lamp,{0,1,1},back));
+    CHECK_FALSE(hit.lamp);
+    REQUIRE(shoot(PaneC,{0,1,-1},-back));
+    CHECK(hit.material==Mat::Glass);
+    CHECK(hit.normal.z<-.99f);
+    CHECK_FALSE(shoot(PaneC,{0,1,-1},-back,.49f)); // another obstacle is nearer
+    CHECK_FALSE(shoot(PaneC,{0,1,-3},-back)); // outside this physics step
+    REQUIRE(shoot(Map,{0,.8f,-1},-back));
+    CHECK(hit.material==Mat::Glass);
+    REQUIRE(shoot(RearL,{1.33f,1,1},back)); // the narrow centre mullion
+    CHECK(hit.material==Mat::Metal);
+
+    // At a rotated stop the backrest shields the glass from the front.
+    // The pane is the nearer face for a shot from behind.
+    glm::mat4 world(1.f);
+    world[0]={.6f,0,.8f,0}; world[2]={-.8f,0,.6f,0}; world[3]={1677,36,749,1};
+    auto place=[&](Part p) { return glm::translate(world,mounts[p].foot); };
+    const glm::vec3 front(world*glm::vec4(0,.8f,0,1));
+    const auto travel=glm::vec3(world[2])*-4.f;
+    stops::Hit a,b;
+    for (auto part:{PaneC,Bench}) {
+        stops::consider(a,id(2,part),place(part),front,travel);
+        stops::consider(b,id(2,part),place(part),front+travel,-travel);
+    }
+    CHECK(a.id==id(2,Bench));
+    CHECK(a.material==Mat::Wood);
+    CHECK(b.id==id(2,PaneC));
+    CHECK(b.material==Mat::Glass);
+    CHECK(glm::dot(a.world_normal,b.world_normal)<-.99f);
+    CHECK(glm::distance(front+a.t*travel,glm::vec3(place(Bench)*glm::vec4(a.point,1)))<.001f);
+    stops::reset();
+}
+
+TEST_CASE("Only concentrated damage brings down a shelter support", "[break][shelter]") {
+    using namespace stop_damage;
+    prop_break::Session session;
+    auto hit=[&](Part p,glm::vec3 point,bool lamp=false,float scale=1.f) {
+        return strike(session,id(1,p),point,{0,0,1},lamp,scale);
+    };
+    for (int i=0;i<12;++i) {
+        CHECK_FALSE(hit(RearL,{1.33f,1,.02f}).falls);
+        CHECK_FALSE(hit(FrontL,{0,.2f*i,.04f}).falls);
+        CHECK_FALSE(hit(Roof,{0,0,0}).falls);
+        CHECK_FALSE(hit(Bench,{1.2f,.65f,-.22f}).falls);
+        CHECK_FALSE(hit(Sign,{0,2.55f,-.35f}).falls);
+        CHECK_FALSE(hit(Lamp,{0,1,.05f},false,.54f).falls);
+    }
+    CHECK(session.standing_whole(id(1,FrontL)));
+    CHECK(session.solid_for_cars(id(1,FrontL)));
+    CHECK_FALSE(session.dark(id(1,Lamp)));
+    CHECK(hit(Lamp,{0,4.55f,1.75f},true).dark);
+    CHECK_FALSE(hit(Lamp,{0,4.55f,1.75f},true).dark);
+    CHECK_FALSE(session.dark(id(1,Roof)));
+    CHECK(hit(Roof,{0,0,.09f},true).dark);
+    CHECK_FALSE(session.dark(id(2,Roof)));
+    CHECK(hit(Map,{0,.8f,-.04f}).dark);
+    for (int i=0;i<2;++i) CHECK_FALSE(hit(Map,{0,.8f,-.04f}).falls);
+    CHECK(hit(Map,{0,.8f,-.04f}).falls);
+    for (int i=0;i<5;++i) CHECK_FALSE(hit(RearL,{0,.6f,.04f}).falls);
+    CHECK(hit(RearL,{0,.64f,-.04f}).falls);
+    REQUIRE(session.fall(id(1,RearL)));
+    CHECK_FALSE(hit(RearL,{0,.64f,-.04f}).falls);
+    CHECK(hit(EndL,{0,1,0}).falls);
+    CHECK_FALSE(hit(Bin,{0,.04f,.16f}).falls);
+    CHECK_FALSE(hit(Bin,{0,.04f,.16f}).falls);
+    CHECK(hit(Bin,{0,.04f,.16f}).falls);
+}
+
 TEST_CASE("Shelter glazing fails locally and a second corner releases the canopy", "[break]") {
     using namespace stop_damage;
     prop_break::State glass,steel;
@@ -201,6 +455,87 @@ TEST_CASE("A rotated shelter loses only the broken pane for walking and ragdolls
     stops::reset();
 }
 
+TEST_CASE("A detached shelter post receives only the game shot impulse", "[break][physics][shelter]") {
+    PhysicsWorld world;
+    const PhysicsWorld::StaticBox post{{0,1.14f,0},{.048f,1.14f,.048f}};
+    const float mass=prop_break::spec(Kind::StopPost).mass;
+    const auto body=world.add_debris_compound(&post,1,{0,1,0},{1,0,0,0},mass,{},{},true);
+    REQUIRE(body!=0);
+    const glm::vec3 origin(0,2,1.5f);
+    CHECK_FALSE(world.raycast_shot(origin,{0,0,-1},3.f).hit);
+    REQUIRE(world.add_dynamic_cylinder_ccd(origin,.04f,.05f,{1,0,0,0},{0,0,-220},10.f)!=0);
+    world.step(1.f/60.f);
+    CHECK(std::abs(world.get_linear_velocity(body).z)<.001f);
+    world.apply_impulse(body,{0,0,-prop_break::kBullet});
+    CHECK(world.get_linear_velocity(body).z==Catch::Approx(-prop_break::kBullet/mass).margin(.001));
+}
+
+TEST_CASE("A released corner tips clear even when hit along its rail", "[break][physics][shelter]") {
+    namespace stops=roadside::stops;
+    using namespace stop_damage;
+    stops::reset();
+    stops::place(0,glm::mat4(1.f));
+    PhysicsWorld world;
+    const PhysicsWorld::StaticBox floor{{0,-.36f,0},{12,.5f,12}};
+    world.add_static_boxes(&floor,1);
+    for (auto part:{FrontL,FrontR,RearL,RearR}) {
+        const auto& boxes=stops::kit[part].boxes;
+        const auto& mount=mounts[part];
+        glm::vec3 v(0,0,-.15f),spin(-.6f,0,0);
+        tip_post(part,{1,0,0},{0,0,1},v,spin);
+        const auto release=stops::released_post(glm::mat4(1),spin);
+        const auto body=world.add_debris_compound(boxes.data(),boxes.size(),mount.foot,
+            glm::quat_cast(glm::mat3(release)),prop_break::spec(mount.kind).mass,v,spin,true);
+        REQUIRE(body!=0);
+        for (int i=0;i<150;++i) world.step(1.f/60.f);
+        glm::mat4 pose(1.f);
+        REQUIRE(world.get_body_world_matrix(body,pose));
+        CHECK(std::abs(pose[1].y)<.25f);
+        CHECK(glm::distance(glm::vec3(pose[3]),mount.foot)<3.f);
+        world.remove_body(body);
+    }
+    stops::reset();
+}
+
+TEST_CASE("The buckled canopy clears the simultaneous fall of its supports", "[break][shelter][physics]") {
+    namespace stops=roadside::stops;
+    using namespace stop_damage;
+    stops::reset();
+    stops::place(0,glm::mat4(1.f));
+    PhysicsWorld world;
+    const PhysicsWorld::StaticBox floor{{0,-.5f,0},{12,.5f,12}};
+    world.add_static_boxes(&floor,1);
+    std::vector<PhysicsWorld::CorpseCar> surfaces;
+    stops::landing(0,surfaces);
+    stops::landing(0,surfaces);
+    REQUIRE(surfaces.size()==3);
+    world.corpse_cars_set(surfaces.data(),surfaces.size(),0.f);
+    for (auto part:{FrontR,RearL,RearR}) {
+        const auto& boxes=stops::kit[part].boxes;
+        const auto& mount=mounts[part];
+        glm::vec3 v(0,-.35f,0),spin(0);
+        tip_post(part,{1,0,0},{0,0,1},v,spin);
+        const auto release=stops::released_post(glm::mat4(1),spin);
+        REQUIRE(world.add_debris_compound(boxes.data(),boxes.size(),mount.foot,
+            glm::quat_cast(glm::mat3(release)),prop_break::spec(mount.kind).mass,v,spin,true)!=0);
+    }
+    const auto& roof=mounts[Roof];
+    auto boxes=stops::kit[Roof].boxes;
+    const auto f=prop_break::fracture(roof.kind,roof.half,{0,0},0.f);
+    prop_break::frame_fold(roof.kind,f,boxes.front().center,roof.half,0.f).boxes(boxes);
+    const auto body=world.add_debris_compound(boxes.data(),boxes.size(),roof.foot,
+        {1,0,0,0},prop_break::spec(roof.kind).mass,{0,-.35f,0},{-.44f,0,.96f},true);
+    REQUIRE(body!=0);
+    for (int i=0;i<240;++i) world.step(1.f/60.f);
+    glm::mat4 pose(1.f);
+    REQUIRE(world.get_body_world_matrix(body,pose));
+    CHECK(pose[3].y<1.6f);
+    CHECK(pose[3].y>.2f); // the seat and the raised platform catch the canopy
+    world.corpse_cars_set(nullptr,0,0.f);
+    CHECK(world.corpse_cars_count()==0);
+    stops::reset();
+}
+
 TEST_CASE("A released canopy falls from its mounts onto the ground under gravity", "[break][physics]") {
     namespace stops=roadside::stops;
     namespace sd=stop_damage;
@@ -212,7 +547,7 @@ TEST_CASE("A released canopy falls from its mounts onto the ground under gravity
     const PhysicsWorld::StaticBox floor{{0,-.5f,0},{12,.5f,12}};
     world.add_static_boxes(&floor,1);
     const auto body=world.add_debris_compound(boxes.data(),boxes.size(),sd::mounts[sd::Roof].foot,
-        {1,0,0,0},prop_break::spec(Kind::StopRoof).mass,{.4f,-.35f,0},{0,0,-.5f});
+        {1,0,0,0},prop_break::spec(Kind::StopRoof).mass,{.4f,-.35f,0},{0,0,-.5f},true);
     REQUIRE(body!=0);
     glm::mat4 pose(1.f);
     REQUIRE(world.get_body_world_matrix(body,pose));

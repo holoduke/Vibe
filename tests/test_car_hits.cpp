@@ -4,6 +4,10 @@
 // The cars are the game's own where their models are there (assets/<kind>/body.mesh + its json: the
 // cage is built from the body as the game builds it); else a box of a saloon's size.
 #include "engine/cage_car.h"
+#include "engine/road_rock.h"
+#include "engine/volcano.h"
+#include "engine/vehicle_ground_patch.h"
+#include "../shaders/pavement.glsl"
 #include "engine/northbank_cars.h"
 #include "engine/northbank.h"
 #include "engine/ramp_wall.h"
@@ -27,6 +31,7 @@
 #include <filesystem>
 #include <chrono>
 #include "engine/car_flap.h"
+#include "engine/car_crashfx.h"
 #include "engine/car_damage.h"
 #include "engine/panel_mesh.h"
 #include "engine/prop_break.h"
@@ -179,7 +184,11 @@ Built build(const char* dir, int tyre_model = 0, const Kind* model = nullptr, st
 // Straighten the first Northbank bend while preserving its bevel,
 // corrugation, run-in and run-out under each wheel and body point.
 struct NorthbankStrip final : cage_car::World {
-    float height(glm::vec3 p) const { return northbank::kerb(378.f-p.z,p.x); }
+    float width=0.f;
+    float height(glm::vec3 p) const {
+        if (width>0.f) return pavement::roadRelief({680.f-p.z,-3600.f+p.x},std::abs(p.x)/width,width);
+        return northbank::kerb(378.f-p.z,p.x);
+    }
     glm::vec3 normal(glm::vec3 p) const {
         const glm::vec3 x(.02f,0,0),z(0,0,.02f);
         return glm::normalize(glm::vec3(height(p-x)-height(p+x),.04f,height(p-z)-height(p+z)));
@@ -813,7 +822,9 @@ static std::vector<Kind> tuned_fleet() {
     fleet.insert(fleet.end(), {{"police","car.json",1750},{"estate","car.json",1700},
                               {"ambulance","car.json",2400},{"tipper","car.json",7500},{"towtruck","car.json",6200},{"roller","car.json",10000},
                               {"tug","car.json",8000},{"refueller","car.json",16000},{"crashtender","car.json",18000},
-                              {"apex8","car.json",825},{"comet27","car.json",1325}});
+                              {"apex8","car.json",825},{"comet27","car.json",1325},
+                              {"strada","car.json",1360},{"faro","car.json",1180},{"quill","car.json",1695},
+                              {"mesa","car.json",2110},{"luma","car.json",1025}});
     return fleet;
 }
 
@@ -879,7 +890,7 @@ TEST_CASE("Every vehicle uses its own wheel shoulders, engine end and mark range
             }
         }
         const auto name=d.structure.model;
-        CHECK(pc.rear_engine==(name=="sportscar" || name=="bus" || name=="apex8"));
+        CHECK(pc.rear_engine==(name=="sportscar" || name=="strada" || name=="bus" || name=="apex8"));
         rear_count+=pc.rear_engine;
         long_count+=std::max(-car.lo.z,car.hi.z)>3.175f;
         const float middle=.5f*(car.lo.z+car.hi.z);
@@ -897,6 +908,14 @@ TEST_CASE("Every vehicle uses its own wheel shoulders, engine end and mark range
             const glm::vec3 point(0,car.lo.y+.3f,rear ? car.hi.z:car.lo.z);
             const glm::vec3 inward(0,0,rear ? -1.f:1.f);
             CHECK(shot(panel,pc,point,inward).bay==(rear==pc.rear_engine));
+            if (rear==pc.rear_engine) {
+                State burst;
+                burst.reset(car.cage);
+                for (int i=0;i<12;++i) shot(burst,pc,point,inward);
+                CHECK(burst.burn>0.f);
+                CHECK(burst.burn<crashfx::kFuelIgnition);
+                CHECK_FALSE(burst.exploded);
+            }
             State diagonal;
             diagonal.reset(car.cage);
             hit(diagonal,pc,point,.6f*inward+glm::vec3(.8f,0,0),26,0,1,true);
@@ -1052,6 +1071,156 @@ TEST_CASE("Northbank fields six distinct race cars in the player's class and kee
             REQUIRE(entrant(grid[i]));
             CHECK(entries[grid[i]].formula==car.formula);
             CHECK(std::count(grid.begin(),grid.end(),grid[i])==1);
+        }
+    }
+}
+
+TEST_CASE("A torn upright drains its brake circuit across a driver change", "[brakedamage][drivebreak]") {
+    Scene floor;
+    const auto model=build("saloon");
+    const float grip[]{1,1,1,1},drag[4]{};
+    // Keep the wheels off the floor to isolate brake work from tyre contact.
+    const auto stand=glm::translate(glm::mat4(1),{0,20,0});
+    for (bool folded:{false,true}) {
+        CAPTURE(folded);
+        cage_car::Car car;
+        car.init(model.p,stand);
+        PhysicsWorld::WheelFit fit[4]{};
+        if (folded) fit[0].hub_bend.x=.80f;
+        car.set_surface(grip,drag,fit);
+        REQUIRE(car.corner(0).failures==0);
+        car.wheel_off(0);
+        car.start_motion({0,0,-12},0);
+        car.input(0,0,1,0,0);
+        for (int i=0;i<60;++i) car.step(kDt,floor);
+        WheelHistory history[4];
+        car_lattice::Record dents{};
+        REQUIRE(car.read_history(history,dents));
+        CHECK(history[0].disc==24.f);
+        CHECK(history[3].disc>24.f);
+        CHECK(history[3].fluid==1.f);
+        if (!folded) {
+            CHECK(history[0].failures==0);
+            CHECK(history[0].fluid==1.f);
+            continue;
+        }
+        CHECK((history[0].failures & WheelHistory::hose)!=0);
+        CHECK((history[0].failures & WheelHistory::shaft)!=0);
+        CHECK(history[0].fluid==Catch::Approx(.58f).margin(.01f));
+
+        cage_car::Car next;
+        next.init(model.p,stand);
+        for (int w=0;w<4;++w) fit[w].history=history[w];
+        next.set_surface(grip,drag,fit);
+        next.wheel_off(0);
+        CHECK(next.corner(0).fluid==history[0].fluid);
+        next.input(0,0,1,0,0);
+        for (int i=0;i<90;++i) next.step(kDt,floor);
+        REQUIRE(next.corner(0).fluid==0.f);
+        const float rear=next.corner(3).disc;
+        next.start_motion({0,0,-12},0);
+        for (int i=0;i<15;++i) next.step(kDt,floor);
+        CHECK(next.corner(3).disc<=rear);
+        // The rear cable can still stop the wheel on the drained diagonal.
+        next.input(0,0,0,1,0);
+        for (int i=0;i<15;++i) next.step(kDt,floor);
+        CHECK(next.corner(3).disc>rear);
+    }
+}
+
+TEST_CASE("A burnout cannot hold the front brake on a dry circuit", "[brakedamage]") {
+    Scene floor;
+    const float grip[]{1,1,1,1},drag[4]{};
+    cage_car::Car car;
+    car.init(build("saloon").p,glm::mat4(1));
+    PhysicsWorld::WheelFit fit[4]{};
+    fit[3].history.failures=WheelHistory::hose;
+    fit[3].history.fluid=0.f;
+    car.set_surface(grip,drag,fit);
+    car.start_motion({0,0,-2.5f},0);
+    car.set_burnout(true);
+    car.input(1,0,1,0,1);
+    for (int i=0;i<30;++i) car.step(kDt,floor);
+    CHECK(car.corner(0).disc==24.f);
+    CHECK(car.corner(1).disc>24.f);
+    CHECK(car.corner(2).disc==24.f);
+    CHECK(car.corner(3).disc==24.f);
+}
+
+TEST_CASE("A leaking brake circuit leaves the car steerable during an emergency stop", "[brakedamage][splitbrake]") {
+    Scene floor;
+    const float grip[]{1,1,1,1},drag[4]{};
+    for (const auto& model:tuned_fleet()) {
+        const std::string kind(model.dir);
+        auto m=build(model.dir,1,&model);
+        REQUIRE(m.real);
+        if (kind=="apex8" || kind=="comet27") northbank::race_tune(m.p.d,kind=="apex8");
+        m.p.d.stability=tyre::kind_stability(model.dir);
+        const bool roller=kind=="roller";
+        if (roller) {
+            // The works roller has two driven drums and tops out at 17 km/h.
+            auto& d=m.p.d;
+            d.front_drive=.50f; d.wheel_mass=400.f; d.brake_torque=24000.f; d.grip=.75f;
+            d.suspension_rest=.06f; d.suspension_travel_up=d.suspension_travel_down=.03f;
+            d.suspension_hz=3.2f; d.suspension_damping=.75f; d.antiroll=40000.f;
+            d.gears={2.f,1.4f}; d.final_drive=24.5f; d.engine_max_rpm=2600.f;
+            d.engine_idle_rpm=850.f; d.engine_inertia=1.f; d.engine_torque=380.f;
+        }
+        struct Stop { float distance,x; };
+        auto stop=[&](int side,float fluid,float steer=0.f) {
+            CAPTURE(kind,side,fluid,steer);
+            cage_car::Car car;
+            car.init(m.p,glm::mat4(1));
+            PhysicsWorld::WheelFit fit[4]{};
+            if (side>=0) {
+                fit[side].history.failures=WheelHistory::hose;
+                fit[side].history.fluid=fluid;
+            }
+            car.set_surface(grip,drag,fit);
+            for (int i=0;i<60;++i) car.step(kDt,floor);
+            car.start_motion({0,0,roller ? -4.5f:-100.f/3.6f},0);
+            car.input(0,steer,1,0,0);
+            float peak=0,lateral=0,turn=0,distance=0;
+            for (int i=0;i<900 && glm::length(car.velocity())>.35f;++i) {
+                if (i==60 && steer!=0.f) car.input(0,0,1,0,0);
+                distance+=glm::length(car.velocity())*kDt;
+                car.step(kDt,floor);
+                peak=std::max(peak,std::abs(car.angular_velocity().y));
+                turn=std::max(turn,std::abs(std::atan2(car.rotation()[2].x,car.rotation()[2].z)));
+                lateral=std::max(lateral,std::abs(car.com().x));
+            }
+            std::printf("[brakedamage] %s %d %.1f steer %.2f distance %.2f yaw %.3f angle %.3f drift %.2f x %.2f speed %.3f\n",
+                        model.dir,side,fluid,steer,distance,peak,turn,lateral,car.com().x,glm::length(car.velocity()));
+            REQUIRE(car.finite());
+            CHECK(car.resets()==0);
+            CHECK(glm::length(car.velocity())<=.35f);
+            if (steer==0.f) {
+                CHECK(peak<.13f);
+                CHECK(turn<.14f);
+                CHECK(lateral<(side<0 ? .10f:2.f));
+            }
+            if (side>=0) {
+                CHECK(car.corner(side).fluid<=(roller ? .65f:0.f));
+                CHECK(car.corner(1-side).fluid==1.f);
+                if (fluid==0.f) {
+                    CHECK(car.corner(side).disc==24.f);
+                    CHECK(car.corner(3-side).disc==24.f);
+                    CHECK(car.corner(1-side).disc>24.f);
+                }
+            }
+            return Stop{distance,car.com().x};
+        };
+        const auto healthy=stop(-1,1.f),left=stop(0,0.f),right=stop(1,0.f),leak=stop(0,1.f);
+        CAPTURE(kind,healthy.distance,left.distance,right.distance,leak.distance);
+        CHECK(std::abs(left.x+right.x)<.25f);
+        CHECK(std::abs(left.distance-right.distance)<.02f*left.distance);
+        CHECK(left.distance>1.2f*healthy.distance);
+        CHECK(left.distance<2.1f*healthy.distance);
+        if (!roller) CHECK(leak.distance>1.08f*healthy.distance);
+        CHECK(leak.distance<.95f*left.distance);
+        if (kind=="saloon") {
+            CHECK(left.x>0.f);
+            CHECK(stop(0,0.f,-.10f).x<0.f);
         }
     }
 }
@@ -2011,6 +2180,48 @@ TEST_CASE("A damaged axle rebounds and regains steady support across the fleet",
             CHECK(lifted==0);
             std::printf("[ridecheck] %s f%d peak%.3f vy%.3f dy%.4f air%d\n",model.dir,damaged,peak,late,high-low,lifted);
         }
+    }
+}
+
+TEST_CASE("Pavement works the springs without unloading a tyre on a straight","[pavement]") {
+    const bool circuit=GENERATE(false,true);
+    const Kind spec=circuit ? Kind{"apex8","car.json",825.f}:Kind{"estate","car.json",1700.f};
+    auto model=build(spec.dir,1,&spec);
+    REQUIRE(model.real);
+    if (circuit) northbank::race_tune(model.p.d,true);
+    NorthbankStrip road;
+    road.width=circuit ? .98f:1.f;
+    for (float speed:{circuit ? 48.f:22.f,circuit ? 80.f:53.f}) {
+        cage_car::Car car;
+        car.init(model.p,glm::mat4(1.f));
+        if (circuit) {
+            TrackSetup setup; setup.active=true;
+            car.track_setup(setup,0);
+        }
+        for (int i=0;i<120;++i) car.step(kDt,road);
+        car.start_motion({0,0,-speed},0);
+        float low=1.f,high=0.f,peak=0.f,split=0.f;
+        int missed=0;
+        for (int i=0;i<720;++i) {
+            car.step(kDt,road);
+            if (i<120) continue; // ignore the initial pitch under load
+            for (int w=0;w<4;++w) if (!car.wheel(w).contact) ++missed;
+            float left=car.wheel(0).len,right=car.wheel(1).len;
+            low=std::min(low,left);
+            high=std::max(high,left);
+            split=std::max(split,std::abs(left-right));
+            peak=std::max(peak,std::abs(car.velocity().y));
+        }
+        CAPTURE(spec.dir,speed,low,high,split,peak,missed);
+        CHECK(car.finite());
+        CHECK(car.resets()==0);
+        CHECK(missed==0);
+        CHECK(high-low>.004f);
+        CHECK(high-low<.065f);
+        CHECK(split>.001f);
+        CHECK(peak<.5f);
+        std::printf("[pavement] %s %.0f m/s, spring stroke %.1f mm, side difference %.1f mm, peak vertical speed %.3f m/s, misses %d\n",
+                    spec.dir,speed,1000.f*(high-low),1000.f*split,peak,missed);
     }
 }
 
@@ -4555,7 +4766,7 @@ TEST_CASE("Every fleet structure resists collapse without pushing a resting dent
         CHECK(web[Stay::Firewall]==4);
         CHECK(web[Stay::Tower]==4);
         CHECK(web[Stay::Tunnel]>=2);
-        CHECK(web[Stay::Roof]==((profile.model=="apex8" || profile.model=="roadster") ? 0:2));
+        CHECK(web[Stay::Roof]==((profile.model=="apex8" || profile.model=="roadster" || profile.model=="luma") ? 0:2));
         CHECK((web[Stay::Door]>0)==(profile.model!="apex8"));
         float mass=0;
         const auto n=m.p.nodes.size()/4;
@@ -4931,6 +5142,222 @@ TEST_CASE("the cars' mass against their measures: centre of mass, inertia, when 
     }
 }
 
+static void load_car_boxes(const std::string& kind,std::vector<PhysicsWorld::StaticBox>& boxes) {
+    std::ifstream input("assets/"+kind+"/"+(kind=="jeep" ? "jeep.json":"car.json"));
+    std::stringstream body; body<<input.rdbuf();
+    const auto text=body.str();
+    size_t at=text.find("\"collision_boxes\"");
+    auto read=[&](const char* key,glm::vec3& v) {
+        at=text.find(key,at);
+        if (at==std::string::npos) return false;
+        at=text.find('[',at);
+        return at!=std::string::npos && std::sscanf(text.c_str()+at,"[ %f , %f , %f",&v.x,&v.y,&v.z)==3;
+    };
+    boxes.clear();
+    PhysicsWorld::StaticBox box;
+    while (read("\"center\"",box.center) && read("\"half_extents\"",box.half_extents))
+        boxes.push_back(box);
+    REQUIRE_FALSE(boxes.empty());
+}
+
+TEST_CASE("Bruna descent keeps the tyres and chassis on the surveyed asphalt across patch changes","[bruna_drive][volcano]") {
+    const std::string kind=GENERATE("suv","estate");
+    const Kind spec{kind.c_str(),"car.json",1700.f};
+    const auto model=build(kind.c_str(),1,&spec);
+    REQUIRE(model.real);
+    auto d=model.p.d;
+    d.cage=true;
+    d.cage_nodes=model.p.nodes;
+    d.cage_beams=model.p.beams;
+    load_car_boxes(kind,d.boxes);
+
+    // From 96 stations below the summit, coast across the bend at 188 km/h.
+    const auto& road=volcano::route();
+    REQUIRE(road.size()>103);
+    const auto start=road[road.size()-96],end=road[road.size()-103];
+    const auto forward=glm::normalize(end-start);
+    PhysicsWorld world;
+    world.vehicle_create(d);
+    REQUIRE(world.vehicle_is_cage());
+    auto install=[&](glm::vec3 centre,bool ridge) {
+        using namespace vehicle_ground;
+        const auto origin=glm::round(glm::vec2(centre.x,centre.z)/16.f)*16.f-half_extent;
+        std::vector<float> grid(samples*samples);
+        for (int j=0;j<samples;++j) for (int i=0;i<samples;++i) {
+            const auto p=origin+spacing*glm::vec2(i,j);
+            float h=volcano::sample(p.x,p.y).height;
+            // Deliberately give the incoming coarse grid a narrow raised seam.
+            // There is no such step in the survey and no obstacle at this point.
+            if (ridge && std::abs(glm::dot(glm::vec3(p.x,h,p.y)-start,forward)-39.f)<1.4f) h+=.14f;
+            grid[j*samples+i]=h;
+        }
+        world.vehicle_set_ground(std::move(grid),samples,origin,spacing);
+    };
+    auto descend=[&](bool ridge,bool barrier) {
+        install(start,false);
+        world.vehicle_teleport(start+glm::vec3(0,.05f,0),std::atan2(-forward.x,-forward.z));
+        for (int i=0;i<90;++i) world.step(kDt);
+        PhysicsWorld::VehicleState s;
+        REQUIRE(world.vehicle_state(s));
+        world.vehicle_push(d.mass*(52.33f*forward-s.velocity));
+        float peak=0.f;
+        for (int i=0;i<120;++i) {
+            if (i==65) install(end,ridge);
+            const float vy=s.velocity.y;
+            world.step(kDt);
+            REQUIRE(world.vehicle_state(s));
+            if (i>=65) peak=std::max(peak,std::abs(s.velocity.y-vy));
+        }
+        const float distance=glm::dot(glm::vec3(s.body[3])-start,forward);
+        if (barrier) {
+            CHECK(distance<40.f);
+            CHECK(glm::dot(s.velocity,forward)<20.f);
+        } else {
+            CHECK(distance>46.f);
+            CHECK(s.body[1].y>.96f);
+            CHECK(std::all_of(s.wheel_contact,s.wheel_contact+4,[](bool contact){return contact;}));
+        }
+        return peak;
+    };
+    const float smooth=descend(false,false),seam=descend(true,false);
+    CAPTURE(kind,smooth,seam);
+    CHECK(smooth<.35f);
+    CHECK(seam<smooth+.05f);
+
+    // At the same spot a real solid across the road must still stop the car.
+    const PhysicsWorld::OrientedBox wall{start+39.f*forward+glm::vec3(0,1,0),
+        {4.f,2.f,.4f},std::atan2(-forward.x,-forward.z)};
+    world.vehicle_set_obstacles(&wall,1);
+    descend(false,true);
+}
+
+TEST_CASE("Only loose rocks get a yielding crown and rounded outline","[roadrock]") {
+    const collision::AABB trunk{{-.35f,-.5f,-.35f},{.35f,4,.35f},1};
+    const auto tree=road_rock::collider(trunk);
+    CHECK(tree.profile==PhysStaticBox::Profile::Box);
+    CHECK(tree.center-tree.half_extents==trunk.min);
+    CHECK(tree.center+tree.half_extents==trunk.max);
+    for (float height:{.08f,.18f,.32f,.55f,.80f,1.3f}) {
+        const collision::AABB a{{-.65f,3.5f,-.65f},{.65f,4.5f+height,.65f},road_rock::boulder};
+        const auto rock=road_rock::collider(a);
+        const float h=rock.center.y+rock.half_extents.y-4.5f;
+        CAPTURE(height,h);
+        CHECK(rock.profile!=PhysStaticBox::Profile::Box);
+        CHECK(h>0);
+        CHECK(h<=height+.0001f);
+        if (height<.2f) CHECK(h<.5f*height);
+        if (height>=.55f) CHECK(h==Catch::Approx(height).margin(.00001f));
+    }
+}
+
+TEST_CASE("Roadside stones let tyres pass but a direct boulder hit stops the nose","[roadrock]") {
+    const std::string kind=GENERATE("saloon","pickup","apex8");
+    const Kind racer{kind.c_str(),"car.json",825.f};
+    const auto model=build(kind.c_str(),1,kind=="apex8" ? &racer:nullptr);
+    REQUIRE(model.real);
+    auto d=model.p.d;
+    if (kind=="apex8") northbank::race_tune(d,true);
+    d.cage=true;
+    d.cage_nodes=model.p.nodes;
+    d.cage_beams=model.p.beams;
+    load_car_boxes(kind,d.boxes);
+    constexpr float speed=20.f;
+    struct Result { float left,z,up,crush,closing,slide; };
+    const auto run=[&](float x,float foot,float high,bool square=false,int count=1,float launch=20.f) {
+        PhysicsWorld world;
+        const PhysicsWorld::StaticBox floor{{0,-1,0},{48,1,48}};
+        world.add_static_boxes(&floor,1);
+        collision::AABB a{{x-foot,-road_rock::buried,-foot},{x+foot,high,foot},road_rock::boulder};
+        if (square) a.round=0;
+        std::vector<PhysicsWorld::StaticBox> items;
+        for (int j=0;j<count;++j) {
+            auto stone=road_rock::collider(a);
+            stone.center.z-=2.f*j;
+            items.push_back(stone);
+        }
+        // Exercise both the single shape and the compound path.
+        if (x>=0) items.push_back({{6,2,6},{.3f,2,.3f}});
+        world.static_set_group(PhysicsWorld::kStaticVegetation,items.data(),items.size());
+        const PhysicsWorld::StreamPlace here{{0,0,0},96,96};
+        world.static_stream(&here,1);
+        world.vehicle_create(d);
+        REQUIRE(world.vehicle_is_cage());
+        if (square) {
+            const PhysicsWorld::OrientedBox box{items[0].center,items[0].half_extents,0};
+            world.vehicle_set_obstacles(&box,1);
+        }
+        // Release six metres before the stone. No drive impulse during
+        // contact can mask a stopped wheel or a wedged bumper.
+        world.vehicle_teleport({0,0,6.f+48.f*kDt*launch},0);
+        for (int i=0;i<80;++i) world.step(kDt);
+        PhysicsWorld::VehicleState state;
+        for (int i=0;i<48;++i) {
+            REQUIRE(world.vehicle_state(state));
+            world.vehicle_push(d.mass*glm::vec3(-state.velocity.x,0,-launch-state.velocity.z));
+            world.step(kDt);
+        }
+        std::vector<PhysicsWorld::VehicleContact> contacts;
+        Result r{};
+        for (int i=0;i<int(std::round(20.f/(launch*kDt)));++i) {
+            world.step(kDt);
+            world.vehicle_take_contacts(contacts);
+            REQUIRE(world.vehicle_state(state));
+            r.up=std::max(r.up,state.velocity.y);
+            for (const auto& c:contacts) {
+                r.closing=std::max(r.closing,c.closing);
+                r.slide=std::max(r.slide,c.slide);
+            }
+        }
+        r.left=-state.velocity.z;
+        r.z=state.body[3].z;
+        std::vector<glm::vec3> nodes;
+        std::vector<float> rest;
+        if (world.vehicle_take_cage_bent(nodes,rest)) {
+            REQUIRE(nodes.size()==model.p.nodes.size());
+            for (size_t i=0;i<nodes.size();++i)
+                r.crush=std::max(r.crush,glm::distance(nodes[i],model.p.nodes[i]));
+        }
+        std::printf("[roadrock] %s %.0f m/s x %.2f h %.2f count %d square %d left %.2f z %.2f up %.2f crush %.3f hit %.2f slide %.2f\n",
+                    kind.c_str(),launch,x,high,count,int(square),r.left,r.z,r.up,r.crush,r.closing,r.slide);
+        return r;
+    };
+    CAPTURE(kind);
+    float bodyWidth=0;
+    for (const auto& box:d.boxes) bodyWidth=std::max(bodyWidth,std::abs(box.center.x)+box.half_extents.x);
+    const auto small=run(d.wheel_pos[1].x,.36f,.18f);
+    CHECK(small.left>.85f*speed);
+    CHECK(small.z<-8.f);
+    CHECK(small.up>.025f);
+    CHECK(small.up<2.f);
+    CHECK(small.crush<.025f);
+    const auto slow=run(d.wheel_pos[1].x,.36f,.18f,false,1,8.f);
+    CHECK(slow.z<-4.f);
+    CHECK(slow.left>4.f);
+    const auto row=run(d.wheel_pos[1].x,.36f,.18f,false,4);
+    CHECK(row.z<-7.f);
+    CHECK(row.left>.72f*speed);
+    CHECK(row.up<2.f);
+    const auto medium=run(d.wheel_pos[1].x,.52f,.30f);
+    CHECK(medium.z<-6.f);
+    CHECK(medium.left>.65f*speed);
+    CHECK(medium.up<2.5f);
+    const auto oldCorner=run(bodyWidth+.84f,.95f,1.1f,true);
+    for (float side:{-1.f,1.f}) {
+        const auto skim=run(side*(bodyWidth+.84f),.95f,1.1f);
+        CHECK(skim.left>oldCorner.left);
+        CHECK(skim.crush<oldCorner.crush);
+        CHECK(skim.left>.65f*speed);
+        CHECK(skim.z<-5.f);
+        CHECK(skim.slide>10.f);
+    }
+    const auto direct=run(0,.95f,1.1f);
+    CHECK(direct.z>0.f);
+    CHECK(direct.left<.4f*speed);
+    CHECK(direct.crush>.05f);
+    const auto oldSmall=run(d.wheel_pos[1].x,.36f,.18f,true);
+    CHECK(small.left>oldSmall.left);
+}
+
 TEST_CASE("A car slides down the concrete parapet and stops against its end", "[rampwall][wallslide]") {
     const std::string kind=GENERATE("jeep","saloon","sportscar","pickup","apex8","comet27");
     const Kind racer{kind.c_str(),"car.json",kind=="apex8" ? 825.f:1325.f};
@@ -4952,21 +5379,7 @@ TEST_CASE("A car slides down the concrete parapet and stops against its end", "[
     // At right angles a single full-height box masks the transition
     // from a narrow bumper to the arches and the passenger compartment.
     if (angle==90) {
-        std::ifstream input("assets/"+kind+"/"+(kind=="jeep" ? "jeep.json":"car.json"));
-        std::stringstream body; body<<input.rdbuf();
-        const auto text=body.str();
-        size_t at=text.find("\"collision_boxes\"");
-        auto read=[&](const char* key,glm::vec3& v) {
-            at=text.find(key,at);
-            if (at==std::string::npos) return false;
-            at=text.find('[',at);
-            return at!=std::string::npos && std::sscanf(text.c_str()+at,"[ %f , %f , %f",&v.x,&v.y,&v.z)==3;
-        };
-        d.boxes.clear();
-        PhysicsWorld::StaticBox box;
-        while (read("\"center\"",box.center) && read("\"half_extents\"",box.half_extents))
-            d.boxes.push_back(box);
-        REQUIRE_FALSE(d.boxes.empty());
+        load_car_boxes(kind,d.boxes);
     }
     std::vector<glm::vec3> wall;
     auto quad=[&](glm::vec3 a,glm::vec3 b,glm::vec3 c,glm::vec3 e,glm::vec3 out) {
@@ -5179,9 +5592,11 @@ Damage damage_of(const Built& B, const char* dir) {
     s.wheel_r = B.p.d.wheel_radius;
     s.seat = json_vec3(js, "seat_driver", s.seat);
     s.steering_hub = json_vec3(js, "steering_hub", s.steering_hub);
+    s.bonnet_rear_z = json_num(js,"bonnet_rear_z",0.f);
     s.bonnet_y = car_damage::bonnet_top(s, pts.data(), pts.size());
     s.boot = std::string(dir) == "saloon" || std::string(dir) == "sportscar" || std::string(dir) == "muscle" ? 1 : 2;
-    s.boot_y = car_damage::boot_top(s, pts.data(), pts.size());
+    s.boot_y = json_num(js,"deck_lid_y",car_damage::boot_top(s, pts.data(), pts.size()));
+    if (json_num(js,"deck_lid_y",0.f)>0.f) s.boot=1;
     glm::vec3 lo[car_damage::kPieces], hi[car_damage::kPieces];
     for (int k = 0; k < car_damage::kPieces; ++k) { lo[k] = glm::vec3(1e9f); hi[k] = glm::vec3(-1e9f); }
     for (const glm::vec3& q : pts) { const int k = car_damage::piece_of(s, q); lo[k] = glm::min(lo[k], q); hi[k] = glm::max(hi[k], q); }
@@ -5192,6 +5607,21 @@ Damage damage_of(const Built& B, const char* dir) {
     D.st.reset(car_damage::build_cage(pts.data(), pts.size(), B.lo, B.hi));
     return D;
 }
+TEST_CASE("Road car bonnets detach below the windscreen and the rear decks clear the wing and hoops", "[roadcars][vehicles]") {
+    for (const auto& model:tuned_fleet()) {
+        const std::string_view name=model.dir;
+        if (npc::road_model(name)<0) continue;
+        CAPTURE(name);
+        const auto d=damage_of(build(model.dir,0,&model),model.dir);
+        REQUIRE(d.sh.bonnet_rear_z<0.f);
+        REQUIRE(d.pc.has[car_damage::kBonnet]);
+        CHECK(d.pc.c[car_damage::kBonnet].z+d.pc.h[car_damage::kBonnet].z<=d.sh.bonnet_rear_z+.001f);
+        CHECK(d.pc.has[car_damage::kGrille]);
+        CHECK(d.pc.has[car_damage::kBoot]);
+        CHECK(d.sh.boot==((name=="strada" || name=="luma") ? 1:2));
+    }
+}
+
 // The engine's health and power from the cage's crush (the same rule as vk_engine car_damage.cpp
 // car_engine_health / car_engine_power: the front third's worst crush, a little for the worst anywhere).
 float engine_power_of(const std::vector<glm::vec3>& built, const std::vector<glm::vec3>& now, float* health = nullptr) {

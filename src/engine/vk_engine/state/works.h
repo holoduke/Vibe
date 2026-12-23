@@ -30,6 +30,10 @@ struct VulkanEngine::WorksState {
     bool   tried = false;
     float  send = 0.0f, log_t = 0.0f, scan = 0.0f;
     std::vector<npc::Works::Unit> units;
+    struct Approach {
+        uint32_t job = 0;
+        glm::mat4 board[2]{};
+    } approach[npc::Works::kTeams];
     std::vector<npc::Works::Patch> patches;
     size_t view0 = 0;                           // the first view of theirs in npc_views_ (team t: view0 + 6 t + 0 tipper, 1 van, 2 roller's driver, 3..5 the crew)
     size_t n_views = 0;

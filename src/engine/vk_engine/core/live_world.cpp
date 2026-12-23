@@ -54,7 +54,8 @@ template<class IO> void part_fields(IO& io,PhysicsWorld::RagdollPart& p,PhysicsW
 }
 template<class Car> std::string damage_of(const Car& c) {
     if (!c.changes && !c.st.gen && !c.st.fire && !c.st.lost && !c.st.windows &&
-        !c.st.flat && !c.st.exploded && c.engine>=1.f && c.st.marks.empty() && !c.st.has_history()) return {};
+        !c.st.flat && !c.st.exploded && c.engine>=1.f && c.st.marks.empty() && !c.st.has_history() &&
+        c.running_gear.repair_need()==0 && c.running_gear.heat==0) return {};
     live::Writer out;
     live::car_fields(out,c);
     return std::move(out.bytes);
@@ -68,9 +69,12 @@ template<class Car> void apply_damage(Car& c,const std::string& data,double seco
     in.end();
     live::advance_heat(restored.st,c.model->pieces,restored.since_blast,seconds);
     restored.st.parked(float(seconds));
+    // Give unloaded cars the same cooling and fluid loss as parked cars.
+    restored.engine=restored.running_gear.step(float(seconds),false,0,0,restored.engine);
     c.st=std::move(restored.st);
     c.running_gear=restored.running_gear;
     c.engine=restored.engine;
+    c.engine_gen=~0u;
     c.exhaust_leak=restored.exhaust_leak;
     c.fire_decided=restored.fire_decided;
     c.fire_check_t=restored.fire_check_t;

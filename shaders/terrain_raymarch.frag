@@ -969,7 +969,7 @@ void main() {
 #include "terrain_rm_main_light.glsl"   // main(), continued: direct light: the sun's shadows (terrain, objects, clutter), ambient occlusion, sky light
 #undef RM_PART
 #include "terrain_rm_main_gi.glsl"   // main(), continued: bounce light (path-traced GI), the lamps and other local lights, the final colour
-    if (!water_only) col += brunaHeat(pos,t);
+    if (!water_only) col += brunaHeat(pos,t,nor);
 #include "terrain_rm_main_fog.glsl"   // main(), continued: the ground fog (ray-marched) and the haze of distance
     // The castle floor brushes are 0.5 m thin slabs sitting ~5 cm above
     // plateau height. terrain_raymarch traces the FBM (which is mixed

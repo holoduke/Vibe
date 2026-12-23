@@ -12,6 +12,7 @@
 // Needs before it: scene_ubo.glsl.
 #ifndef VEG_ROOTS_GLSL
 #define VEG_ROOTS_GLSL
+#include "near_ground.glsl"
 
 layout(set = 0, binding = 17) uniform sampler2D u_heightmap_full;
 layout(set = 0, binding = 4)  uniform sampler2D u_normal[23];          // (slot 22: the near-field ground bake)
@@ -30,7 +31,7 @@ vec2 vr_nf_origin() {
     return (vec2(na.r * 65536.0 + na.g * 256.0 + na.b, nb.r * 65536.0 + nb.g * 256.0 + nb.b) - 8388608.0) * 64.0;
 }
 float vr_nf_texel(ivec2 i) {
-    return dot(texelFetch(u_normal[22], i, 0).rgb, vec3(255.0, 255.0 / 256.0, 255.0 / 65536.0)) - 64.0;
+    return near_ground_height(texelFetch(u_normal[22], i, 0).rgb);
 }
 // The ground's height at xz from `src`; `ok` false where that source has none.
 float vr_ground(vec2 xz, int src, vec2 nf_org, out bool ok) {

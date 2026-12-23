@@ -355,6 +355,59 @@ TEST_CASE("station play: a car in its bay answers a call - out through the gate 
     REQUIRE(w.sane());
 }
 
+TEST_CASE("A station car waits through a long scene then recovers its blocked officer and drives home", "[station_play][police][recall]") {
+    const Rig rig = make_rig();
+    npc::World w;
+    w.set_road(ring_road());
+    w.set_road_lines(rig.lines);
+    st::Setup setup;
+    setup.plan = rig.plan;
+    setup.cars = 1;
+    w.set_police_station(setup);
+    w.populate(3, 0);
+    std::vector<npc::World::PoliceUnit> units;
+    w.police_units(units);
+    REQUIRE(units.size() == 1);
+    const int car = units[0].id;
+    const auto advance = [&](int seconds) {
+        for (int i = 0; i < int(seconds / npc::kStep); ++i) w.update(npc::kStep);
+        w.police_units(units);
+    };
+    REQUIRE(w.police_send(car, rig.lines[1].pts[12], 310.f, 15.f));
+    for (int i = 0; i < int(300.f / npc::kStep) && units[0].state != 2; ++i) {
+        w.update(npc::kStep);
+        w.police_units(units);
+    }
+    REQUIRE(units[0].state == 2);
+    int cop = -1;
+    for (int i = 0; i < int(w.state().size()); ++i)
+        if (w.officer_car(i) == car) cop = i;
+    REQUIRE(cop >= 0);
+    advance(10);
+    REQUIRE(w.hold(cop, true, w.state()[car].pos));
+    advance(295);
+    CHECK(units[0].state == 2);
+    CHECK_FALSE(w.state()[cop].hidden);
+    // Five seconds left at the scene, then just short of five minutes waiting for the officer.
+    advance(5 + 299);
+    REQUIRE(units[0].state == 3);
+    REQUIRE_FALSE(w.state()[cop].hidden);
+    advance(2);
+    CHECK(units[0].state == 0);
+    CHECK_FALSE(units[0].dead);
+    CHECK(w.state()[cop].hidden);
+    CHECK(w.officer_car(cop) == car);
+    std::vector<npc::World::StationCar> fleet;
+    w.station_cars(fleet);
+    REQUIRE(fleet.size() == 1);
+    for (int i = 0; i < int(600.f / npc::kStep) && fleet[0].depot != 3; ++i) {
+        w.update(npc::kStep);
+        w.station_cars(fleet);
+    }
+    CHECK(fleet[0].depot == 3);
+    CHECK(w.sane());
+}
+
 #include "game/npc_injury.h"
 #include "game/body_hit.h"
 

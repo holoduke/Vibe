@@ -1,6 +1,7 @@
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
+#include "../../shaders/pavement.glsl"
 #include "engine/bridge_deck.h"
 #include "engine/road_profile.h"
 
@@ -2628,6 +2629,7 @@ float ground_but(float h_nat, float x, float z, int skip) {
     if (ad >= kBlend) return h_nat;
     float hr = glm::mix(h_nat, h - cross_fall(ad) - 0.02f * bay_e, 1.0f - sstep(kVerge, kBlend, ad));
     const auto& road=g_lines[size_t(li)];
+    hr+=pavement::roadRelief({x,z},ad,road.k);
     if (road.s.front()==northbank::start) hr+=northbank::kerb(s-northbank::start,d*road.k);
     // Beside the service station (terrain.h kStationEdge; terrain_rm_noise_road.glsl rm_highway -
     // keep in step): the terrace up to the plot's edge, then a straight ramp to the road's verge.
@@ -2760,7 +2762,19 @@ bool bake(glm::vec2 center, std::vector<uint8_t>& A, std::vector<uint8_t>& B, gl
                 if (ok) bend = std::clamp((uu[0] + uu[2] - 2.0f * uu[1]) / 100.0f, -0.02f, 0.02f);
             }
             o[2] = glm::vec4(sj - s_ref, dir, J.s0 - s_ref, bend);
-            o[3] = glm::vec4(J.km, J.flare, J.kind == Junction::kSideMouth && J.stop_side > 1.5f ? 1.0f : 0.0f, 0.0f);      // ([3].x: the width class of the road it leaves - road_field.glsl rm_jn_km; [3].y: its corners' radius when it is not the usual 4 m - rm_jn_rr; [3].z: 1 - a mouth with traffic lights: no give-way dashes, the lights' stop line is paint of signals.cpp)
+            // Opposite arms at one station form a crossroads. Give both records the same
+            // centre-line break and let each own its half of the paving (road_field.glsl).
+            float crossing = 0.0f;
+            if (J.kind == Junction::kSideMouth) {
+                for (const Junction& other : g_jns) {
+                    if (other.kind == J.kind && glm::distance(J.j, other.j) < 0.02f && glm::dot(J.w, other.w) < -0.9999f) {
+                        crossing = kPaved * std::max(J.k, other.k);
+                        break;
+                    }
+                }
+            }
+            // [3] main road width class, corner radius, omit give-way paint at lights, crossroads half width.
+            o[3] = glm::vec4(J.km, J.flare, J.kind == Junction::kSideMouth && J.stop_side > 1.5f ? 1.0f : 0.0f, crossing);
         }
     }
     for (int j = 0; j < N; ++j)

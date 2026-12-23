@@ -18,6 +18,20 @@
 
 namespace vibe::roadside {
 
+// Segment against a local box. Returns the entry fraction, or 2 for a miss.
+inline float seg_box(glm::vec3 a, glm::vec3 d, glm::vec3 c, glm::vec3 h) {
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int ax = 0; ax < 3; ++ax) {
+        const float lo = c[ax] - h[ax], hi = c[ax] + h[ax];
+        if (std::abs(d[ax]) < 1e-7f) { if (a[ax] < lo || a[ax] > hi) return 2.0f; continue; }
+        float u0 = (lo - a[ax]) / d[ax], u1 = (hi - a[ax]) / d[ax];
+        if (u0 > u1) std::swap(u0, u1);
+        t0 = std::max(t0, u0); t1 = std::min(t1, u1);
+        if (t0 > t1) return 2.0f;
+    }
+    return t0;
+}
+
 struct Item {
     uint32_t id = 0;
     prop_break::Kind kind = prop_break::Kind::SignPlate;
@@ -69,7 +83,7 @@ int  track_cell_of(uint32_t id);
 int  track_cells();
 glm::vec3 track_cell_middle(int cell);
 void track_cell_meshes(int cell, std::vector<game::LevelMesh>& out);
-void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out);      // (what stands of the boards and bales: solid for cars)
+void track_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out, bool shelters=true);
 
 // Both (roadside_break.cpp).
 inline void items_near(glm::vec3 at, float reach, std::vector<Item>& out) { road_items_near(at, reach, out); track_items_near(at, reach, out); }

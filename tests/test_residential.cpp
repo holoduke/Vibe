@@ -8,6 +8,8 @@
 #include "engine/quarry.h"
 #include "game/player.h"
 #include "game/collision.h"
+#include "nav/nav_file.h"
+#include "nav/nav_mesh.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -23,6 +25,60 @@
 using namespace vibe;
 
 static bool near3(glm::vec3 a, glm::vec3 b) { return glm::distance(a, b) < 1e-4f; }
+
+TEST_CASE("resi: walk from the north square to every porch and both sides of the fruit stall", "[resi]") {
+    const std::string base = VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside";
+    nav::Baked baked;
+    REQUIRE(nav::read_baked_file(base + ".navtiles", baked));
+    nav::NavMesh mesh;
+    REQUIRE(mesh.init(128, 32));
+    for (const auto& tile : baked.tiles) REQUIRE(mesh.add_tile(tile));
+
+    std::ifstream in(base + ".nav");
+    REQUIRE(in.good());
+    glm::vec3 entry{};
+    bool found = false;
+    int porches = 0, buyers = 0, sellers = 0, walkers = 0, seats = 0;
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream row(line);
+        std::string type, name;
+        glm::vec3 p;
+        if (!(row >> type >> name >> p.x >> p.y >> p.z)) continue;
+        INFO(line);
+        if (type == "node" && name == "sq8") {
+            entry = p;
+            found = true;
+        }
+        if (type == "seat" && name == "bench" && p.z < -136.f) {
+            CHECK(std::abs(p.y - .14f - .45f) < .005f);
+            ++seats;
+        }
+        if (type != "spot") continue;
+        if (name.starts_with("porch")) ++porches;
+        else if (name == "produce" || name == "grocer" || name == "dogwalk") {
+            CHECK(std::abs(p.y - .14f) < .005f);
+            if (name == "dogwalk") ++walkers;
+            else {
+                float yaw;
+                REQUIRE(bool(row >> yaw));
+                // Face the counter at z = -140.5 from the proper side.
+                CHECK((p.z + 140.5f)*std::cos(yaw) > 1.f);
+                if (name == "produce") ++buyers;
+                else ++sellers;
+            }
+        } else continue;
+        REQUIRE(found);
+        std::vector<glm::vec3> path;
+        REQUIRE(mesh.find_path(entry, p, path) == nav::PathStatus::Ok);
+        REQUIRE_FALSE(path.empty());
+        CHECK(glm::distance(p, path.back()) < .4f);
+    }
+    CHECK(porches == 34);
+    CHECK(buyers == 3);
+    CHECK(sellers == 1);
+    CHECK(walkers == 2);
+    CHECK(seats == 4);
+}
 
 TEST_CASE("resi: a house line is read, a wrong one refused", "[resi]") {
     resi::Plot p;

@@ -1,9 +1,12 @@
 #include "engine/physics_world.h"
+#include "engine/road_rock.h"
 #include "engine/car_reconcile.h"
 #include "engine/crash_budget.h"
 #include "engine/cage_car.h"
 #include "engine/race_field.h"
 #include "engine/northbank_surface.h"
+#include "engine/volcano.h"
+#include "engine/globe.h"
 #include "engine/static_cells.h"
 #include "engine/cpu_prof.h"
 #include "engine/thread_prio.h"
@@ -255,6 +258,9 @@ constexpr uint64_t kLooseStaticBox = 0x5374426F78ull;     // ("StBox")
 
 struct PhysicsWorld::Impl {
     JPH::PhysicsSystem system;
+    uint32_t loose_piece(const JPH::Shape* shape, glm::vec3 pos, glm::quat rot, float mass,
+                         glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution,
+                         JPH::ObjectLayer layer=Layers::MOVING);
     PhysicsWorld::GroundRelief relief;      // [ruts 2026-12-05] the tyre ruts the wheels feel (set_ground_relief)
     // 32 MB temp scratch — at 100 dyn props with up to 6 collision_steps
     // the constraint solver fits comfortably; previously 16 MB was tight
@@ -522,6 +528,7 @@ void PhysicsWorld::mesh_pieces_build_async(std::vector<std::vector<glm::vec3>> p
                 tl.push_back(JPH::Triangle(JPH::Float3(t[k].x, t[k].y, t[k].z), JPH::Float3(t[k + 1].x, t[k + 1].y, t[k + 1].z),
                                            JPH::Float3(t[k + 2].x, t[k + 2].y, t[k + 2].z)));
             JPH::MeshShapeSettings ms(tl);
+            ms.mUserData=road_rock::shapeTag;
             ms.mActiveEdgeCosThresholdAngle = 0.996195f;      // (5 degrees: no snagging on the seams of a smooth rock)
             JPH::ShapeSettings::ShapeResult sr = ms.Create();
             if (sr.HasError()) { log::errorf("[jolt] mesh piece %zu: %s", i, sr.GetError().c_str()); std::lock_guard<std::mutex> lk(impl_->mesh_mutex); impl_->mesh_ready[i] = 2; continue; }
@@ -871,8 +878,18 @@ JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::scell_shape(const std::vector<Stat
         if (!tri_shape) return nullptr;
         return new JPH::RotatedTranslatedShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), tri_shape);
     }
-    auto box = [](const StaticBox& b) {
+    auto box = [](const StaticBox& b) -> JPH::Shape* {
         const glm::vec3 he = b.half_extents;
+        if (b.profile!=StaticBox::Profile::Box) {
+            JPH::Shape* shape;
+            // Tall boulders need a solid flank at bumper level. A
+            // hemispherical shoulder can lift a truck over the stone.
+            if (b.profile==StaticBox::Profile::RockFlank)
+                shape=new JPH::CylinderShape(he.y,he.x,.38f*std::min(he.x,he.y));
+            else shape=new JPH::SphereShape(he.x);
+            shape->SetUserData(road_rock::shapeTag);
+            return shape;
+        }
         return new JPH::BoxShape(JPH::Vec3(he.x, he.y, he.z), calc_box_convex_radius(std::min({ he.x, he.y, he.z })));
     };
     auto turn = [](const StaticMesh& m) { return JPH::Quat::sRotation(JPH::Vec3::sAxisY(), m.yaw) * JPH::Quat::sRotation(JPH::Vec3::sAxisX(), m.tilt); };
@@ -980,7 +997,7 @@ void PhysicsWorld::static_set_group(int group, const StaticBox* boxes, size_t co
     }
     auto same = [](const auto& a, const auto& b) {
         return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const StaticBox& l, const StaticBox& r) {
-            return l.center == r.center && l.half_extents == r.half_extents;
+            return l.center == r.center && l.half_extents == r.half_extents && l.profile == r.profile;
         });
     };
     I.replace_group(0, I.box_keys[group], fresh, [group](Impl::SCell& c) -> auto& { return c.g[group]; }, same);
@@ -2270,6 +2287,26 @@ struct PhysicsWorld::VehicleImpl {
     JPH::RefConst<JPH::Shape> cage_shape;
     double cage_ms = 0.0;
     struct CageWorld : cage_car::World {
+        // Only refine the car's own terrain patch. A separated hull can
+        // see an edge of the 2 m grid as a ramp. Use the same asphalt
+        // height and slope for its contact plane and the suspension rays.
+        static bool paved_support(glm::vec3 hit,float& height,glm::vec3& normal) {
+            if (northbank::support(hit,height,normal)) return true;
+            if (!globe::current().home) return false;
+            const auto s=volcano::sample(hit.x,hit.z);
+            if (s.road>=volcano::half_width || s.weight<1.f ||
+                std::abs(s.height-hit.y)>.20f) return false;
+
+            // Read the grade across a tyre footprint on the rendered survey.
+            constexpr float r=.16f;
+            const float dx=volcano::sample(hit.x-r,hit.z).height-volcano::sample(hit.x+r,hit.z).height;
+            const float dz=volcano::sample(hit.x,hit.z-r).height-volcano::sample(hit.x,hit.z+r).height;
+            if (dx*dx+dz*dz>r*r) return false; // a bank, outside road grades
+            height=s.height;
+            normal=glm::normalize(glm::vec3(dx,2*r,dz));
+            return true;
+        }
+
         PhysicsWorld::Impl* impl = nullptr;
         VehicleImpl* v = nullptr;
         float dt = 1.0f / 120.0f;
@@ -2384,6 +2421,15 @@ struct PhysicsWorld::VehicleImpl {
                     const JPH::Body& b = lock.GetBody();
                     JPH::SubShapeID rem;
                     const JPH::Shape* leaf = b.GetShape()->GetLeafShape(r.mSubShapeID2, rem);
+                    if (leaf && leaf->GetUserData()==road_rock::shapeTag &&
+                        (leaf->GetSubType()!=JPH::EShapeSubType::Mesh || std::abs(n.GetY())<.65f)) {
+                        // A glancing scrape follows the curved flank.
+                        // Keep the normal impulse for square impacts.
+                        c.ground=n.GetY()>.65f;
+                        c.friction=.14f;
+                        c.post=0.f;
+                        return true;
+                    }
                     if (leaf && leaf->GetSubType()==JPH::EShapeSubType::Mesh &&
                         r.mShape2Face.size()==3 && std::abs(n.GetY())<.4f && r.mBodyID2!=v->patch) {
                         // The side of a concrete parapet is a load-bearing
@@ -2462,7 +2508,7 @@ struct PhysicsWorld::VehicleImpl {
                 // keeping speculative contacts for landings and all rails.
                 if (r.mBodyID2==v->patch) {
                     float h;
-                    if (northbank::support({c.p.x,c.q.y,c.p.z},h,c.n)) {
+                    if (paved_support({c.p.x,c.q.y,c.p.z},h,c.n)) {
                         c.q={c.p.x,h,c.p.z};
                         c.depth=glm::dot(c.q-c.p,c.n);
                     }
@@ -2481,9 +2527,9 @@ struct PhysicsWorld::VehicleImpl {
             if (hit.mBodyID==v->patch && dir.y<-.5f) {
                 float h;
                 const glm::vec3 p=from+dir*t;
-                if (northbank::support(p,h,n)) {
-                    // Meet the tangent along the suspension ray. Concrete
-                    // carries no soil relief, even beside a gravel bed.
+                if (paved_support(p,h,n)) {
+                    // Meet the tangent along the suspension ray. Paved
+                    // surfaces carry no soil relief.
                     t+=(h-p.y)*n.y/glm::dot(dir,n);
                     return t>=0.f && t<=len;
                 }
@@ -3370,7 +3416,7 @@ void PhysicsWorld::vehicle_take_contacts(std::vector<VehicleContact>& out,PeerDa
             V.peer_damage={};
         }
         for (const cage_car::Hit& h : V.cage->hits()) {
-            VehicleContact c; c.point = h.point; c.normal = h.normal; c.closing = h.closing; c.slide = h.slide; c.fresh = h.fresh; c.other_car = h.other;
+            VehicleContact c; c.point = h.point; c.normal = h.normal; c.closing = h.closing; c.slide = h.slide; c.fresh = h.fresh; c.other_car = h.other; c.material = h.material;
             out.push_back(c);
         }
         V.cage->hits().clear();
@@ -3492,6 +3538,7 @@ void PhysicsWorld::cage_step(float dt) {
     if (!vehicle_ || !vehicle_->cage || vehicle_->body.IsInvalid()) return;
     const auto t0 = std::chrono::steady_clock::now();
     VehicleImpl::CageWorld w; w.impl = impl_.get(); w.v = vehicle_.get(); w.dt = dt;
+    const auto before_step=vehicle_->cage->velocity();
     if (!vehicle_->partners.empty()) {
         using Car=cage_car::Car;
         const size_t count=1+vehicle_->partners.size();
@@ -3659,6 +3706,20 @@ void PhysicsWorld::cage_step(float dt) {
     if (vehicle_->cage->asleep()) bi.SetPositionAndRotation(vehicle_->body, JPH::RVec3(P[3].x, P[3].y, P[3].z), JPH::Quat(q.x, q.y, q.z, q.w), JPH::EActivation::DontActivate);
     else bi.MoveKinematic(vehicle_->body, JPH::RVec3(P[3].x, P[3].y, P[3].z), JPH::Quat(q.x, q.y, q.z, q.w), dt);
     vehicle_->cage_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    // The once-a-second player log follows the chase camera and misses
+    // brief impacts. Record an abrupt takeoff at the actual car position.
+    const auto outgoing=vehicle_->cage->velocity();
+    if (outgoing.y>4.f && outgoing.y-before_step.y>3.f && globe::current().home &&
+        volcano::sample(P[3].x,P[3].z).road<volcano::half_width) {
+        const auto& hits=vehicle_->cage->hits();
+        log::infof("[bruna] takeoff at (%.2f %.2f %.2f) velocity (%.2f %.2f %.2f) to (%.2f %.2f %.2f), %zu hits",
+                   P[3].x,P[3].y,P[3].z,before_step.x,before_step.y,before_step.z,outgoing.x,outgoing.y,outgoing.z,hits.size());
+        if (!hits.empty()) {
+            const auto& h=*std::max_element(hits.begin(),hits.end(),[](const auto& a,const auto& b){return a.closing<b.closing;});
+            log::infof("[bruna] strongest approach %.2f m/s at (%.2f %.2f %.2f), normal (%.2f %.2f %.2f), other %u",
+                       h.closing,h.point.x,h.point.y,h.point.z,h.normal.x,h.normal.y,h.normal.z,h.other);
+        }
+    }
     if (static const bool lg = std::getenv("VIBE_LOG_CAGE") != nullptr; lg) {
         static int n = 0;
         if (++n % 120 == 0) {
@@ -3880,7 +3941,8 @@ void PhysicsWorld::vehicle_wheel_off(int w, bool off) {
 // ---- THE LOOSE PIECES OF ROADSIDE THINGS (2026-12-04; engine/prop_break.h, vk_engine/places/roadside_break.cpp) ----
 namespace vibe {
 
-uint32_t PhysicsWorld::add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass, glm::vec3 linvel, glm::vec3 angvel) {
+uint32_t PhysicsWorld::add_debris_compound(const StaticBox* boxes, size_t n, glm::vec3 pos, glm::quat rot, float mass,
+                                          glm::vec3 linvel, glm::vec3 angvel, bool swept_shots) {
     if (!boxes || n == 0 || !(mass > 0.0f)) return 0;
     JPH::StaticCompoundShapeSettings cs;
     for (size_t i = 0; i < n; ++i) {
@@ -3890,18 +3952,39 @@ uint32_t PhysicsWorld::add_debris_compound(const StaticBox* boxes, size_t n, glm
     }
     JPH::ShapeSettings::ShapeResult sr = cs.Create();
     if (sr.HasError()) { log::errorf("[jolt] a loose piece: %s", sr.GetError().c_str()); return 0; }
-    JPH::BodyCreationSettings bcs(sr.Get(), JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), JPH::EMotionType::Dynamic, Layers::MOVING);
-    bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;      // (the shape's spread of mass, scaled to `mass`)
+    // Like ragdolls, these parts collide with the world, cars and one
+    // another. A heavy tracer must not launch them before the mesh sweep.
+    return impl_->loose_piece(sr.Get(), pos, rot, mass, linvel, angvel, 0.7f, 0.15f,
+                              swept_shots ? Layers::CORPSE : Layers::MOVING);
+}
+
+uint32_t PhysicsWorld::add_debris_hull(const std::vector<glm::vec3>& points, glm::vec3 pos, glm::quat rot,
+                                       float mass, glm::vec3 linvel, glm::vec3 angvel) {
+    if (points.size() < 4 || !(mass > 0.f)) return 0;
+    JPH::Array<JPH::Vec3> pts;
+    pts.reserve(points.size());
+    for (const auto& p : points) pts.emplace_back(p.x, p.y, p.z);
+    JPH::ConvexHullShapeSettings hull(pts, .015f);
+    auto sr = hull.Create();
+    if (sr.HasError()) { log::errorf("[jolt] debris hull: %s", sr.GetError().c_str()); return 0; }
+    return impl_->loose_piece(sr.Get(), pos, rot, mass, linvel, angvel, .58f, .34f);
+}
+
+uint32_t PhysicsWorld::Impl::loose_piece(const JPH::Shape* shape, glm::vec3 pos, glm::quat rot, float mass,
+                                          glm::vec3 linvel, glm::vec3 angvel, float friction, float restitution,
+                                          JPH::ObjectLayer layer) {
+    JPH::BodyCreationSettings bcs(shape, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), JPH::EMotionType::Dynamic, layer);
+    bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
     bcs.mMassPropertiesOverride.mMass = mass;
     bcs.mMotionQuality = JPH::EMotionQuality::LinearCast;        // (a thin pole thrown at 20 m/s must not pass through the ground)
     bcs.mLinearVelocity = JPH::Vec3(linvel.x, linvel.y, linvel.z);
     bcs.mAngularVelocity = JPH::Vec3(angvel.x, angvel.y, angvel.z);
-    bcs.mFriction = 0.7f; bcs.mRestitution = 0.15f;
-    const JPH::BodyID bid = impl_->system.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+    bcs.mFriction = friction; bcs.mRestitution = restitution;
+    const JPH::BodyID bid = system.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
     if (bid.IsInvalid()) return 0;
-    const uint32_t id = impl_->next_id++;
-    impl_->ids.emplace(id, bid);
-    impl_->id_by_body_index[bid.GetIndex()] = id;
+    const uint32_t id = next_id++;
+    ids.emplace(id, bid);
+    id_by_body_index[bid.GetIndex()] = id;
     return id;
 }
 

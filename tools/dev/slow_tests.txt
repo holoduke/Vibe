@@ -50,6 +50,7 @@ Extreme closing speeds keep both chassis finite and dissipate energy
 Ordered fleet crash replay matrix
 Active vehicle cost per physics tick
 Impact motion with mirrored offsets and glancing approaches
+Opposed front rails share a full impact and fold locally on an offset
 Long shuttle sides stop the car at the doors and at both axles
 Every fleet wheel arch can pinch one sidewall without detaching the hub
 A folded arch slows the car and heats only the rubbing shoulder across the fleet
@@ -57,9 +58,12 @@ Hot brakes carry less stopping force into the next drive across the fleet
 Every suspension takes hard stop work only at the wheels that bottom out
 A pushed-in arch rubs its own tyre before the rails bend across the fleet
 A damaged wheel pulses under its own corner across the fleet
+A damaged axle settles after a heavy hit
+Roadside stones let tyres pass but a direct boulder hit stops the nose
 The rolling contact loads the leading axle in either direction
 A rolling chassis stays in contact on a second crossing
 A glancing blow stays on the loaded rails through rebound
 Northbank can start a live V8 after the Apex V12 has produced sound
 Hard braking across a slippery shoulder leaves room to steer
+A leaking brake circuit leaves the car steerable during an emergency stop
 Delayed countersteer arrests a spin without a second slide across the fleet
