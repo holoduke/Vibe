@@ -58,7 +58,7 @@ void dust_sprites(glm::vec3 at, glm::vec3 up, float strength, bool paved, float 
     if (!gpup::on()) return;
     gpup::Burst dust;
     dust.kind = gpup::Dust;
-    dust.count = uint32_t(3 + 9*strength);
+    dust.count = uint32_t(2 + 3*strength);
     dust.pos = at;
     dust.pos_jit = glm::vec3(.11f);
     dust.vel = up*(.45f + strength);
@@ -68,7 +68,7 @@ void dust_sprites(glm::vec3 at, glm::vec3 up, float strength, bool paved, float 
     dust.life = 1.1f + strength;
     dust.life_jit = .25f;
     dust.color = {.35f,.29f,.24f};
-    dust.opacity = (paved ? .16f : .44f)*strength;
+    dust.opacity = (paved ? .05f : .13f)*strength;
     dust.floor_y = ground - .04f;
     gpup::emit(dust);
 }
@@ -202,8 +202,9 @@ void VulkanEngine::ScreeState::dust_fall(VulkanEngine& e, float dt) {
         const float speed = glm::length(r.velocity);
         const bool down = at.y < land.height + radius*1.5f + .15f;
         const float roll = down && !paved ? std::clamp((speed-1.5f)/10.f, 0.f, 1.f)*std::clamp(radius/.3f, .4f, 1.2f)*.45f : 0.f;
-        // (much more than a wheel throws up: it is thinned out at the cars' rate, and at a wheel's mass a blow was gone within a second)
-        const float mass = 2.5f*roll + r.dust*(paved ? 1.5f : 9.f);
+        // (2026-12-23, evening, the owner: "dust of falling rocks is not good. reduce it a lot": a puff where one strikes, next to nothing where
+        //  it rolls. It was 2.5 and 9)
+        const float mass = .22f*roll + r.dust*(paved ? .15f : 1.1f);
         const float gone = r.dust;
         r.dust *= std::exp(-dt/.32f);
         if (r.dust < .02f) r.dust = 0.f;
@@ -236,6 +237,17 @@ void VulkanEngine::scree_set_params(const ScatterParams& p) {
     S.have_params = true;
     S.chunks.clear();                         // (the ground or the rule's inputs changed: start again)
     S.dirty = true;
+}
+
+// The ground within r of (x, z) has changed (a crater): the chunks there are made again on it.
+void VulkanEngine::scree_ground_changed(float x, float z, float r) {
+    if (!scree_) return;
+    const float chunk = kScreeCell * float(ScreeState::kChunkCells);
+    for (auto it = scree_->chunks.begin(); it != scree_->chunks.end();) {
+        const float x0 = float(it->first.first) * chunk, z0 = float(it->first.second) * chunk;
+        if (x0 < x + r && x0 + chunk > x - r && z0 < z + r && z0 + chunk > z - r) { it = scree_->chunks.erase(it); scree_->dirty = true; }
+        else ++it;
+    }
 }
 
 void VulkanEngine::scree_poll() {

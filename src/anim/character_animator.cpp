@@ -118,6 +118,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_hit_", false);
         append_pack((folder + "beach_motion.qanim").c_str(), "", "kimodo_beach_", false);      // (the beach: npc/beach_life.h)
         append_pack((folder + "party_motion.qanim").c_str(), "", "kimodo_party_", false);      // (the party centre: people/party_play.h)
+        append_pack((folder + "club_motion.qanim").c_str(), "", "kimodo_party_tech_", false);  // (techno, on the beat: engine/party_floor.h)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
@@ -178,6 +179,11 @@ bool AnimationSet::init(const AnimAsset& asset, std::string* why) {
                 const glm::vec3 prev = m >= 0 ? s.rest_pos[size_t(l)] - s.rest_pos[size_t(m)] : h.a0 * 0.02f;
                 if (glm::length(t) < 1e-4f || glm::length(t) > 2.0f * glm::length(prev)) t = prev * 0.85f;
                 h.tip[f] = t;
+                // (its way at rest, knuckle to tip, in the palm's plane: the bend axis square to it, and the turn that takes its splay out)
+                const glm::vec3 way = s.rest_pos[size_t(l)] + t - s.rest_pos[size_t(h.finger[f][0] >= 0 ? h.finger[f][0] : l)];
+                const float along = glm::dot(way, h.a0), aside = glm::dot(way, h.b0);
+                h.splay[f] = along > 1e-4f ? std::atan2(aside, along) : 0.0f;      // (about n0, a0 x n0 = b0: a turn by +x takes b0 toward a0)
+                h.bf[f] = glm::angleAxis(-h.splay[f], h.n0) * h.b0;
             }
         }
     }
@@ -219,6 +225,15 @@ CharacterAnimator::CharacterAnimator(const AnimationSet& set) : set_(set) {
     {   // (the root's children carry a jump of the root in their blends: Inertializer::set_fold)
         const SkeletonDef& sk = set_.runtime->skeleton();
         for (int j = 1; j < sk.size(); ++j) if (sk.parents[size_t(j)] == 0) root_children_.push_back(j);
+        // (a change of motion goes through the body from the hips out: inertializer.h set_lag)
+        std::vector<float> lag(n, 1.0f);
+        const Rig& rig = set_.runtime->rig();
+        const std::pair<Role, float> late[] = {
+            { Role::Spine, 1.05f }, { Role::Spine1, 1.10f }, { Role::Spine2, 1.15f }, { Role::Neck, 1.20f }, { Role::Head, 1.30f },
+            { Role::LeftShoulder, 1.15f }, { Role::RightShoulder, 1.15f }, { Role::LeftArm, 1.25f }, { Role::RightArm, 1.25f },
+            { Role::LeftForeArm, 1.40f }, { Role::RightForeArm, 1.40f }, { Role::LeftHand, 1.55f }, { Role::RightHand, 1.55f } };
+        for (const auto& [role, k] : late) if (const int j = rig[role]; j > 0) lag[size_t(j)] = k;
+        inert_.set_lag(std::move(lag));
     }
     pose_.resize(n); src_.resize(n); next_.resize(n); scratch_.resize(n); good_.resize(n);
     model_.resize(n); good_model_.resize(n);
@@ -4367,6 +4382,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     fan_all = up < dn ? g : -g;
                 }
             }
+            float held[3] = { 0.0f, 0.0f, 0.0f }; bool have = false;      // (the finger before's bends)
             for (int f = 0; f < 4; ++f) {
                 const float fan = hp->spread[f] * (f <= 1 ? 1.0f : -1.0f) * H.index_side;
                 const glm::quat base = glm::angleAxis(fan + fan_all, H.n0);
@@ -4384,10 +4400,25 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     for (int j = 0; j < 3; ++j) { F.c[j] = 0.0f; F.share[j] = weapon.wrap_share[j]; }
                     F.bone[0] = pose_[size_t(H.finger[f][1])].t; F.bone[1] = pose_[size_t(H.finger[f][2])].t; F.bone[2] = H.tip[f];
                     const float s = wrap::close(F, cyl, 0.0f, 0.0f, 1.6f);
-                    for (int j = 0; j < 3; ++j) bend[j] = glm::mix(bend[j], wrap::bend_at(F, j, s), close);
+                    // (2026-12-23: a finger that finds nothing to close on - the little one, past the fore-end's edge - closes as far
+                    //  as the finger beside it, not into a ball under the gun)
+                    const bool lost = have && !wrap::touches(F, cyl, s);
+                    for (int j = 0; j < 3; ++j) { const float b = lost ? held[j] : wrap::bend_at(F, j, s); held[j] = b; bend[j] = glm::mix(bend[j], b, close); }
+                    have = true;
                 }
                 for (int j = 0; j < 3; ++j)
-                    if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = (j == 0 ? base : glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) * glm::angleAxis(bend[j], H.b0);
+                    if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = (j == 0 ? base : glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) * glm::angleAxis(bend[j], close > 1e-3f && whole ? H.b0 : H.bf[f]);
+                if (side == 1 && f == 0 && held_ == HeldItem::Rifle && whole) {      // (the index finger on the trigger: WeaponDef::trigger)
+                    wrap::Finger F;
+                    F.parent = glm::mat3_cast(hand_q);
+                    F.knuckle = hand_p + hand_q * pose_[size_t(H.finger[f][0])].t;
+                    F.pre[0] = base; F.b = H.bf[f];
+                    F.c[0] = bend[0];
+                    F.bone[0] = pose_[size_t(H.finger[f][1])].t; F.bone[1] = pose_[size_t(H.finger[f][2])].t; F.bone[2] = H.tip[f];
+                    glm::quat q[3];
+                    wrap::point_at(F, wpt(weapon.grip_r + weapon.trigger), 1.0f, q);
+                    for (int j = 0; j < 3; ++j) pose_[size_t(H.finger[f][j])].r = q[j];
+                }
             }
             for (int j = 0; j < 3; ++j)
                 if (H.thumb[j] >= 0)
@@ -4412,7 +4443,8 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         for (int f = 0; f < 4; ++f) {
             const float k = f == 0 ? index_curl : 1.0f;
             for (int j = 0; j < 3; ++j)
-                if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = glm::angleAxis(curl[j] * k, H.b0);
+                if (H.finger[f][j] >= 0)      // (2026-12-23: about the finger's own axis, its splay mostly gone in a fist: the little finger stood out under the grip)
+                    pose_[size_t(H.finger[f][j])].r = (j == 0 ? glm::angleAxis(0.6f * H.splay[f] * std::min(1.0f, curl[0] * k), H.n0) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) * glm::angleAxis(curl[j] * k, H.bf[f]);
         }
         for (int j = 0; j < 3; ++j) {
             if (H.thumb[j] < 0) continue;

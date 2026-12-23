@@ -3182,6 +3182,7 @@ private:
     ScreeState* scree_ = nullptr;
     void      scree_set_params(const ScatterParams& p);
     void      scree_poll();
+    void      scree_ground_changed(float x, float z, float r);   // a crater: the chunks there are made again
     void      scree_draw(VkCommandBuffer cmd, const std::function<bool(const ScatterCell&)>& visible);
     void      scree_destroy();
     void      rockf_poll();
@@ -3550,6 +3551,7 @@ private:
     int  objects_add_layer(float cell_m, float load_r, ObjFill fill);
     void objects_test_setup();
     void objects_poll();
+    void objects_craters();                                  // (objects_poll) a crater came, was dug or went: its stones
     const std::vector<ObjDraw>& objects_visible(float lod_scale, float half_h, float lod_px);
     const std::vector<ObjDraw>& objects_near_rt() const;
     void objects_destroy();

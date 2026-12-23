@@ -51,6 +51,8 @@ Run `--tests=mhpeople` for portrait stability, outfit selection, missing
 meshes and coverage across distances. Use `VIBE_LOG_CAST=2` and
 `VIBE_NPC_CAM_AT` to inspect individual residents in motion.
 
+**Living skin** (2026-12-23). `people.glsl living_skin` lays blood and oil over the even skin pictures: redder nose, cheeks, ears and chin, cooler under the eyes, blotches of a centimetre or two everywhere, a smoother forehead and nose. It goes by the rest pose, so it moves with the skin, and it is weaker on dark skin and gone far off.
+
 ## Eye contact in third person
 
 `compute_frame_view` stores the player's interpolated eye position in `player_eye_drawn_`

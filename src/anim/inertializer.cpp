@@ -37,7 +37,17 @@ void Inertializer::reset(int joints) {
     have_ = 0;
     last_dt_ = 0.0f;
     release_.assign(n,0);
+    far_.assign(n, 1.0f);
     energy_ = 0.0f;
+}
+
+void Inertializer::measure() {
+    for (size_t j = 0; j < far_.size(); ++j) {
+        far_[j] = 1.0f;
+        if (j >= lag_.size() || lag_[j] <= 1.0f) continue;
+        const float t = std::clamp(glm::length(rx_[j]) - 0.5f, 0.0f, 1.0f);
+        far_[j] = 1.0f + (kFarLag - 1.0f) * t * t * (3.0f - 2.0f * t);
+    }
 }
 
 bool Inertializer::folds(size_t j) const {
@@ -107,6 +117,7 @@ void Inertializer::transition(std::span<const Transform> dst, std::span<const Tr
         tx_[j] = L.t - dst[j].t + elapsed * dst_v;
         tv_[j] = cur_v - dst_v;
     }
+    measure();
 }
 
 void Inertializer::transition_still(std::span<const Transform> dst) {
@@ -120,6 +131,7 @@ void Inertializer::transition_still(std::span<const Transform> dst) {
         tx_[j] = L.t - dst[j].t;
         tv_[j] = glm::vec3(0.0f);
     }
+    measure();
 }
 
 void Inertializer::apply(std::span<const Transform> src, float dt, float halflife, std::span<Transform> out) {
@@ -127,7 +139,7 @@ void Inertializer::apply(std::span<const Transform> src, float dt, float halflif
     float e = 0.0f;
     for (size_t j = 0; j < n; ++j) {
         if (j == 0) { out[0] = src[0]; continue; }
-        const float angular_half=release_[j] ? std::min(.095f,halflife) : halflife;
+        const float angular_half=release_[j] ? std::min(.095f,halflife) : halflife * (j < lag_.size() ? lag_[j] * far_[j] : 1.0f);
         decay_spring(rx_[j], rv_[j], angular_half, dt);
         decay_spring(tx_[j], tv_[j], halflife, dt);
         out[j].r = glm::normalize(quat_from_scaled_axis(rx_[j]) * src[j].r);

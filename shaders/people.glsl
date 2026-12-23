@@ -718,7 +718,7 @@ const vec2 kMhSkinTile = vec2(2048.0, 1024.0);
 // gutter: it tiles by itself, so fract() wraps it without a seam; the fade counts the atlas' own texels.)
 const vec4  kMhMicroRect  = vec4(0.0, 0.0, 0.0625, 0.0625);
 const float kMhMicroTiles = 24.0;              // repeats over a 1024-texel half of a skin tile (a head: ~1.2 cm a repeat)
-const float kMhMicroK     = 0.6;               // its strength against the picture's normal
+const float kMhMicroK     = 0.85;              // its strength against the picture's normal
 vec3 people_mh_micro(vec2 uv, vec3 N, vec3 gu, vec3 gv, vec2 du1, vec2 du2) {
     if (kMhMicroRect.z <= 0.0) return N;
     vec2  t  = uv * vec2(2.0, 1.0) * kMhMicroTiles;              // (each half of the tile its own repeats)
@@ -795,6 +795,36 @@ vec3 fabric_dye(int style, vec3 base, vec3 accent, vec2 cloth, vec2 fw) {
     return dye;
 }
 
+// LIVING SKIN (2026-12-23, the owner: "improve the quality of faces and skin"). The pictures of the skin are one even tone with pores:
+// a real face is not. Blood shows where the skin is thin - nose, cheeks, ears, knuckles - and in blotches a centimetre or two wide
+// everywhere; round the eyes it is cooler and darker; the forehead and the nose are oilier than the cheeks. All of it from the
+// rest pose (it moves with the skin), weaker the darker the skin (there the pigment hides the blood, and the oil shows more).
+// p: the rest position in the export's metres (the face looks to -z); face: 1 on a head whose landmarks are known.
+float skin_blob(vec3 p, vec3 c, float r) { vec3 d = (p - c) / r; return exp(-dot(d, d)); }
+vec3 living_skin(vec3 skin, vec3 p, float face, float pixel) {
+    float lum = dot(skin, vec3(0.2126, 0.7152, 0.0722));
+    float pale = smoothstep(0.05, 0.30, lum);
+    float keep = 1.0 - smoothstep(0.004, 0.012, pixel);            // (metres a pixel covers: far off the even tone is right)
+    vec2  a = vec2(p.x + 0.7 * p.z, p.y - 0.4 * p.z), b = vec2(0.8 * p.z - 0.6 * p.x, p.y + 0.3 * p.x);
+    float mott = 0.6 * people_vnoise(a * 62.0) + 0.4 * people_vnoise(b * 150.0 + 7.3) - 0.5;
+    float flush = 0.0, cool = 0.0, oil = 0.0;
+    if (face > 0.0) {
+        vec3 q = vec3(abs(p.x), p.yz);
+        flush = 0.75 * skin_blob(q, vec3(0.0, 1.738, -0.128), 0.020) + 0.60 * skin_blob(q, vec3(0.046, 1.738, -0.085), 0.026)
+              + 0.60 * smoothstep(0.066, 0.078, q.x) * smoothstep(1.70, 1.73, q.y) * (1.0 - smoothstep(1.79, 1.82, q.y))
+              + 0.30 * skin_blob(q, vec3(0.0, 1.675, -0.105), 0.018);
+        cool  = skin_blob(q, vec3(0.031, 1.757, -0.092), 0.013);
+        oil   = max(skin_blob(q, vec3(0.0, 1.742, -0.122), 0.022), 0.8 * skin_blob(q * vec3(0.55, 1.0, 1.0), vec3(0.0, 1.825, -0.100), 0.030));
+    }
+    float k = mix(0.35, 1.0, pale);
+    skin *= 1.0 + keep * k * (vec3(0.07, -0.08, -0.07) * mott);
+    skin *= 1.0 + k * (vec3(0.05, -0.07, -0.05) * flush + vec3(-0.10, -0.09, -0.03) * cool);
+    // (the tone a little toward grey: in the shade, where only the sky lights it, the pictures' orange came out brick red)
+    skin = mix(vec3(dot(skin, vec3(0.2126, 0.7152, 0.0722))), skin, 0.82);
+    // (oil: smoother where it lies; between, the pores break the sheen)
+    g_people_rough = clamp(g_people_rough - 0.09 * oil + 0.07 * keep * (people_vnoise(a * 420.0) - 0.5), 0.28, 0.88);
+    return skin;
+}
 // Pigment sits in the head UVs so it follows the smile. Use the canonical
 // cheek and nose area as a soft mask. Keep the specular and pores intact.
 vec3 portrait_skin(vec3 skin, float warmth, float freckles, vec2 uv, float pixel, float scale) {
@@ -889,7 +919,7 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
             float freckles = part == 0 ? people_rows[base + kPeopleLookRow + 5].a : 0.0;
             skin = portrait_skin(skin, L1.a - 1.0, freckles, uv, max(length(pdu1),length(pdu2)), L4.a);
         }
-        return skin;
+        return living_skin(skin, L4.a > 0.0 ? g_people_rest / L4.a : g_people_rest, part == 0 && L4.a > 0.0 ? 1.0 : 0.0, length(fwidth(g_people_rest)));
     }
     vec2 cloth = uv * 8.0, cloth_fw = (abs(pdu1) + abs(pdu2)) * 8.0;
     // THE WARDROBE'S SECOND PAGE (2026-12-09, agent cast2): a file's wardrobe v counts in the atlas' WIDTH (8192 texels = 1), so the

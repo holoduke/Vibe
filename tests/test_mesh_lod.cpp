@@ -218,6 +218,7 @@ TEST_CASE("far cards take every static building part, not what moves, glass, roc
     CHECK(imp_skip_reason(5, false, false, 3, false, house) == ImpSkip::Rock);
     CHECK(imp_skip_reason(5, false, false, -1, true, house) == ImpSkip::Empty);
     CHECK(imp_skip_reason(5, false, false, -1, false, glm::vec3(160.0f, 30.0f, 20.0f)) == ImpSkip::Wide);
+    CHECK(imp_skip_reason(-7, false, false, -1, false, glm::vec3(40.0f, 280.0f, 30.0f)) == ImpSkip::Wide);      // (the skyscraper's facade: never on a card)
     CHECK(imp_skip_reason(5, false, false, -1, false, glm::vec3(60.0f, 0.4f, 40.0f)) == ImpSkip::Flat);     // an apron
     CHECK(imp_skip_reason(5, false, false, -1, false, glm::vec3(60.0f, 12.0f, 40.0f)) == ImpSkip::None);   // a hangar
     CHECK(imp_skip_reason(5, false, false, -1, false, glm::vec3(80.0f, 6.0f, 36.0f)) == ImpSkip::None);    // a row of houses (under a tenth of its length, but a storey high)

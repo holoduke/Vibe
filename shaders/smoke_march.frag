@@ -347,6 +347,12 @@ void main() {
     // The steps grow with the distance (a step is never much less than a pixel is wide there).
     const int kIter = 220;
     float jit = fract(ign(vec2(hp)) + SV.par.y * 0.61803399);
+    // IN A ROOM (2026-12-23, the owner: "solve noise issues", "smoke is a bit grainy"): the sixteen starts of a 4 x 4 block, each once, and
+    // smoke_up.frag takes the mean over exactly four texels each way: every pixel has all sixteen, whatever the upscaler remembers.
+    if (SV.room.w > 0.5) {
+        const int kB[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+        jit = fract((float(kB[(hp.y & 3) * 4 + (hp.x & 3)]) + 0.5) / 16.0 + SV.par.y * 0.61803399 / 16.0);
+    }
     // Random coarse starts alias a thin incandescent sheet. Restrict the
     // jitter only on rays near a vent. Keep distant smoke fully dithered.
     float fireRay = 0.0;
@@ -407,6 +413,13 @@ void main() {
         //  Seventh round: was 0.18 m - the dense smoke that hugs a car's tail was taken away for a hand's width, more
         //  at a grazing view, and the body showed through it in patches)
         d *= clamp((t_scene - t) / 0.05, 0.0, 1.0);
+        // (a club that has been smoked all night: a thin even haze between the clouds, in slow banks - what a beam stands in and what makes a
+        //  cut-out of whoever is before the light)
+        if (SV.room.w > 0.5) {
+            vec3 hq = p * vec3(0.55, 0.9, 0.55) + vec3(0.0, 0.0, SV.room_haze.y);
+            float bank = 0.72 + 0.28 * sin(hq.x + 1.7 * sin(hq.z * 0.7)) * sin(hq.z * 1.1 + hq.y);
+            float hz = SV.room_haze.x * bank / max(kx, 1e-5); d += hz; sm0 += hz;
+        }
         // (thin by the smoke BEFORE its lobes: where that is next to nothing no lump can hide, whatever the step)
         bool thin = sm0 * kx * coarse < 0.03;
         float st;

@@ -1092,6 +1092,25 @@ TEST_CASE("places: Gannet Rock shelters a deep channel two km east of the pad", 
     }
 }
 
+// Not run with the others: writes Gannet Rock's ground, 2 m a step, for tools/gannet/strata.py - the rock beds are laid on it
+// (from the project root: build/tests/vibe_tests.exe "[.gannet_ground]"; again after a change to gannet.places).
+TEST_CASE("write Gannet Rock's ground for its generator", "[.gannet_ground]") {
+    Registry R;
+    std::string err;
+    REQUIRE(R.parse(test::home_level_text(), &err));
+    std::ofstream f(VIBE_SOURCE_DIR "/tools/gannet/ground.txt", std::ios::binary);
+    REQUIRE(f.good());
+    f << "# metres above the quay (22.2), in centimetres; rows south to north, X -160..180, Y -150..150, 2 m\n";
+    for (int y = -150; y <= 150; y += 2) {
+        for (int x = -160; x <= 180; x += 2) {
+            const float wx = 3500.f + float(x), wz = 830.f - float(y);
+            const float bed = vibe::world_ground_height_natural(wx, wz, 20.9f, 9);
+            f << (x > -160 ? " " : "") << int(std::lround((R.ground(bed, wx, wz) - 22.2f) * 100.f));
+        }
+        f << "\n";
+    }
+}
+
 TEST_CASE("packages: bedrock requires the landscape scan", "[package][gannet]") {
     place_package::Package pkg;
     std::string err;

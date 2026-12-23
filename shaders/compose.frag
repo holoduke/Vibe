@@ -1050,10 +1050,17 @@ void main() {
             vec3 dir = view_ray(uvp);
             vec2 at = 6360000.0 * u_exposure.gf1.xz + land.x * (dir.x * u_exposure.gf0.xz + dir.z * u_exposure.gf2.xz);     // (home metres)
             if (land.y == 3.0 && at.x < -5000.0 && at.x > -22100.0 && abs(at.y) < 65700.0) {
-                on_range = smoothstep(-5000.0, -5900.0, at.x);
-                float gone = on_range * smoothstep(22000.0, 31000.0, land.x);
+                // (2026-12-23, evening, the owner: "from altitude, over the new ridge, a large rectangular plane in the distance, white". All
+                //  the land of the range's box went into the white band over the horizon past 22 km, its flat ground and views from
+                //  above too. Now only what stands up out of the plain is the range; it goes where the march ends at this height,
+                //  as the plain beside it does; and seen from above it goes into the far land under it)
+                on_range = smoothstep(-5000.0, -5900.0, at.x) * smoothstep(130.0, 330.0, alt_m + land.x * dir.y);
+                float reach = clamp(1500.0 + alt_m * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, alt_m));
+                float gone = on_range * smoothstep(max(22000.0, 0.45 * reach), max(31000.0, 0.92 * reach), land.x);
                 if (gone > 0.0 && pc.atmo.x > 0.5) {
-                    hdr_obj = mix(hdr_obj, atmo_sky(normalize(vec3(dir.x, max(dir.y, 0.004), dir.z))) * obj_w, gone);
+                    vec3 over = atmo_sky(normalize(vec3(dir.x, max(dir.y, 0.004), dir.z)));
+                    if (dir.y < 0.0 && alt_m > 220.0) over = mix(over, atmo_sky(dir), smoothstep(220.0, 700.0, alt_m));
+                    hdr_obj = mix(hdr_obj, over * obj_w, gone);
                     planet_w = gone * obj_w;
                 }
             }

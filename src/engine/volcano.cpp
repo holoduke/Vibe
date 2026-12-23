@@ -213,7 +213,9 @@ struct Survey {
                 const auto s=streams::lavaStream(p-crater);
                 if (s.edge>18.f) continue;
                 const float rough=stand::vnoise(p.x/9.f,p.y/9.f);
-                const float bank=s.level+(1.5f+1.7f*rough)*stand::smoothstep(-.4f,3.6f,s.edge);
+                // (2026-12-23: a tongue of something stiff: it stands up between its banks, a good metre higher in the middle than at its edge)
+                const float in=std::clamp(-s.edge/s.width,0.f,1.f), bulge=(.55f+.13f*s.width)*(1.f-(1.f-in)*(1.f-in));
+                const float bank=s.level+bulge+(1.1f+1.5f*rough)*stand::smoothstep(-.4f,3.6f,s.edge);
                 const float old=(256*q[0]+q[1])/32.f;
                 const int code=std::clamp(int(32.f*glm::mix(bank,old,stand::smoothstep(4.5f,17.f,s.edge))+.5f),0,65535);
                 q[0]=uint8_t(code>>8); q[1]=uint8_t(code);

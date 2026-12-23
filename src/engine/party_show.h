@@ -29,6 +29,7 @@ static_assert(sizeof(kLook) / sizeof(kLook[0]) == size_t(Look::Count));
 struct Show {
     Look look = Look::Sweep; Part part = Part::Groove;
     float heads = 1.0f, pars = 1.0f, laser = 0.0f, uv = 0.0f, strobe = 0.0f, smoke = 0.25f;      // how strong each is now, 0..1 (strobe: the flash of this moment)
+    float back = 0.0f;                                   // THE BACK LIGHT (2026-12-23, the owner: "make dark really dark .. more silhouette effect when dark and smoke"): the wall behind the booth, low through the smoke towards the crowd
     float still = 1.0f, floor = 1.0f;                    // the club's quiet lamps; the lit floor, the rings and the wall of light
     glm::vec3 a{ 1.0f }, b{ 1.0f };                      // the look's two colours
     int drop_bars = 1000;                                // bars since the drop (the floor's hands are up for the first eight)
@@ -41,7 +42,7 @@ inline Look order(int record, int step) {
         { Look::Red, Look::Laser, Look::Sweep, Look::Uv, Look::Flash, Look::Laser, Look::Blue, Look::Strobe },
         { Look::Blue, Look::Uv, Look::Laser, Look::Sweep, Look::Red, Look::Laser, Look::Flash, Look::Smoke },
         { Look::Flash, Look::Laser, Look::Red, Look::Strobe, Look::Blue, Look::Uv, Look::Laser, Look::Sweep },
-        { Look::Strobe, Look::Red, Look::Laser, Look::Uv, Look::Flash, Look::Blue, Look::Laser, Look::Red },
+        { Look::Strobe, Look::Red, Look::Laser, Look::Uv, Look::Flash, Look::Blue, Look::Laser, Look::Smoke },
     };
     return o[((record % 4) + 4) % 4][((step % 8) + 8) % 8];
 }
@@ -69,22 +70,22 @@ inline Show look_at(const Disc& d, int record, double beats, float strobe = 1.0f
     s.form = (step + record) % 4;
     switch (s.look) {
     case Look::Sweep: s.a = colour(bar / 2); s.b = colour(bar / 2 + 1); s.heads = 0.55f + 0.45f * kick; s.pars = 0.4f + 0.6f * kick; break;
-    case Look::Red: s.a = red; s.b = bar % 4 == 3 ? amber : red; s.heads = 0.25f + 0.75f * kick; s.pars = kick; s.still = 0.30f; s.smoke = 0.4f; break;
-    case Look::Blue: s.a = blue; s.b = ice; s.heads = 0.75f; s.pars = 0.25f + 0.55f * kick; s.still = 0.35f; s.smoke = 0.4f; break;
+    case Look::Red: s.a = red; s.b = bar % 4 == 3 ? amber : red; s.heads = 0.25f + 0.75f * kick; s.pars = kick; s.still = 0.10f; s.floor = 0.45f; s.back = 0.30f * kick; s.smoke = 0.5f; break;
+    case Look::Blue: s.a = blue; s.b = ice; s.heads = 0.75f; s.pars = 0.10f + 0.40f * kick; s.still = 0.10f; s.floor = 0.35f; s.back = 0.30f; s.smoke = 0.5f; break;
     case Look::Flash: {      // red, blue, red, blue: hard, a colour a beat, the off-beat dark
-        const bool r = beat % 2 == 0; s.a = r ? red : blue; s.b = s.a; const float on = ph < 0.42f ? 1.0f : 0.06f; s.heads = on; s.pars = on; s.still = 0.22f; s.floor = 0.35f + 0.65f * on; break; }
-    case Look::Laser: s.a = bar % 8 < 4 ? green : ice; s.b = record % 2 ? red : violet; s.heads = 0.10f; s.pars = 0.10f + 0.10f * kick; s.laser = 1.0f; s.still = 0.25f; s.floor = 0.35f; s.smoke = 0.5f; break;
-    case Look::Uv: s.a = violet; s.b = blue; s.heads = 0.05f; s.pars = 0.0f; s.uv = 0.85f + 0.15f * kick; s.still = 0.10f; s.floor = 0.16f; s.smoke = 0.2f; break;
-    case Look::Strobe: s.a = white; s.b = white; s.heads = 0.0f; s.pars = 0.06f; s.still = 0.16f; s.floor = 0.10f; s.smoke = 0.5f;
-        s.strobe = in_bar < 0.5f || bar % 4 == 3 ? flash(beats, 4, 0.38f, strobe) : flash(beats, 1, 0.16f, strobe); break;
-    case Look::Smoke: s.a = bar % 8 < 4 ? blue : violet; s.b = ice; s.heads = 0.70f; s.pars = 0.06f; s.uv = 0.30f; s.still = 0.16f; s.floor = 0.12f; s.smoke = 1.0f; break;
+        const bool r = beat % 2 == 0; s.a = r ? red : blue; s.b = s.a; const float on = ph < 0.42f ? 1.0f : 0.06f; s.heads = on; s.pars = on; s.still = 0.05f; s.floor = 0.05f + 0.75f * on; s.back = 0.6f * on; break; }
+    case Look::Laser: s.a = bar % 8 < 4 ? green : ice; s.b = record % 2 ? red : violet; s.heads = 0.10f; s.pars = 0.10f + 0.10f * kick; s.laser = 1.0f; s.still = 0.04f; s.floor = 0.06f; s.back = 0.10f; s.smoke = 0.6f; break;
+    case Look::Uv: s.a = violet; s.b = blue; s.heads = 0.05f; s.pars = 0.0f; s.uv = 0.85f + 0.15f * kick; s.still = 0.03f; s.floor = 0.06f; s.smoke = 0.3f; break;
+    case Look::Strobe: s.a = white; s.b = white; s.heads = 0.0f; s.pars = 0.0f; s.still = 0.02f; s.floor = 0.0f; s.smoke = 0.6f;
+        s.strobe = in_bar < 0.5f || bar % 4 == 3 ? flash(beats, 4, 0.38f, strobe) : flash(beats, 1, 0.16f, strobe); s.back = s.strobe; break;
+    case Look::Smoke: s.a = bar % 8 < 4 ? blue : violet; s.b = ice; s.heads = 0.22f; s.pars = 0.0f; s.still = 0.02f; s.floor = 0.0f; s.back = 0.62f - 0.38f * float(std::cos(beats * 0.78539816)); s.smoke = 1.0f; break;      // (the wall behind the booth breathes, eight beats; the floor before it is people cut out of black)
     default: break;
     }
     if (forced >= 0) return s;
     if (s.part == Part::Build) {      // the strobe quickens: one flash a beat, two, four; red comes up under it
         const float u = float((beats / 4.0 - d.build) / double(std::max(d.drop - d.build, 1)));
-        s.strobe = flash(beats, u < 0.5f ? 1 : u < 0.75f ? 2 : 4, 0.34f, strobe) * (0.45f + 0.55f * u); s.a = red; s.heads = 0.15f + 0.5f * u; s.smoke = 0.7f;
-        if (beats > 4.0 * d.drop - 0.5) { s.heads = s.strobe = s.pars = s.still = s.floor = 0.0f; }                 // half a beat of black before the drop
+        s.strobe = flash(beats, u < 0.5f ? 1 : u < 0.75f ? 2 : 4, 0.34f, strobe) * (0.45f + 0.55f * u); s.a = red; s.heads = 0.15f + 0.5f * u; s.back = std::max(s.strobe, 0.25f * u); s.smoke = 0.7f;
+        if (beats > 4.0 * d.drop - 0.5) { s.heads = s.strobe = s.pars = s.still = s.floor = s.back = 0.0f; }                 // half a beat of black before the drop
     } else if (s.part == Part::Drop && bar - d.drop < 4) {      // everything at once
         s.laser = 1.0f; s.form = 1; s.heads = std::max(s.heads, 0.4f + 0.6f * kick); s.smoke = 0.9f; s.floor = 1.0f; if (in_bar < 0.5f) s.strobe = flash(beats, 4, 0.34f, strobe) * 0.8f;
     } else if (s.part == Part::Groove && in8 == 7 && in_bar >= 0.5f && s.look != Look::Uv && s.look != Look::Smoke) s.strobe = std::max(s.strobe, flash(beats, 4, 0.34f, strobe) * 0.6f);      // (a fill: two beats of strobe into the next look)

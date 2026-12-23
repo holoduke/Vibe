@@ -1,6 +1,6 @@
 vibe-place 2
 id gannet
-version 4
+version 5
 places gannet.places
 box plot -128 -130 154 133 top 74
 stream far headland.mesh read 7100 free 7900
@@ -11,10 +11,11 @@ level middle in 970 out 1100 draw main:*
 level far draw far:*
 col island.col
 nav gannet.nav
+roomlights 60 80 day
 material basalt 7 0.80 0.69 0.58 tile 6.7 relief 0.52
 material granite 7 1.29 1.01 0.79 tile 5.3 relief 0.60
 material schist 7 0.92 0.96 1.02 bedrock ssdm 0.038
-material paving 24 0.86 0.82 0.76 tile 3.0 clean
+material paving 24 1.10 1.04 0.95 tile 3.0 clean
 material wall 24 0.63 0.63 0.61 tile 2.2 clean
 material chalk 24 1.58 1.54 1.38 tile 2.2 clean
 material wood 17 1.07 0.84 0.57 tile 1.22 clean
@@ -39,14 +40,28 @@ material starboard -1 0.04 1 0.38 glow 0.06 3.9 1.2 day
 material travertine 24 1.85 1.62 1.26 tile 2.8 clean
 material stucco 27 1.68 1.43 1.04 tile 3.3 clean
 material ashlar 1 1.02 0.93 0.79 tile 4.5 relief 0.42 clean
-material roof 13 0.95 0.60 0.40 tile 2.25 relief 0.5 clean
-material terracotta -1 0.43 0.128 0.056 clean
 material brass -2 0.87 0.54 0.17 clean
-material shutter 17 0.145 0.306 0.262 tile 1.4 clean
-material panes -2 0.06 0.133 0.17 glow 0.76 0.45 0.15 night lamp 0 1 clean
 material drab 29 0.31 0.34 0.21 tile 0.86 clean
 material sandbag 29 0.85 0.71 0.44 tile 0.56 clean
-material pine 7 0.14 0.24 0.08 tile 1.0 clean
 material marble 57 1.51 1.45 1.20 tile 2.8 clean
 material rug 29 0.68 0.085 0.043 tile 1.25 clean
 material leather -1 0.18 0.073 0.03 clean
+material concrete 24 1.72 1.65 1.53 tile 3.6 clean
+material bronze -2 0.115 0.090 0.070 clean
+material fieldstone 1 1.02 0.95 0.84 tile 3.1 relief 0.5 clean
+material fieldstone2 1 1.02 0.93 0.78 tile 2.3 relief 0.5 clean
+material basaltstone 7 0.42 0.43 0.45 tile 2.0 clean
+material soffit 26 1.28 0.86 0.52 tile 1.7 clean
+material tarmac 24 0.30 0.31 0.33 tile 4.0 clean
+material clear -3 0.055 0.085 0.095
+material rooms -7 0.10 0.14 0.17
+material water -4 0.030 0.085 0.095 clean
+material floor 24 1.62 1.50 1.30 tile 1.8 own 0.030 0.027 0.022 clean
+material ceiling 26 1.28 0.86 0.52 tile 1.7 own 0.040 0.026 0.014 clean
+material linen 29 1.25 1.18 1.06 tile 0.7 clean
+material soil 9 0.42 0.34 0.27 tile 1.5 clean
+material sedge -1 0.33 0.34 0.13 clean
+material agave -1 0.20 0.33 0.27 clean
+material olive -1 0.14 0.19 0.085 clean
+material bark 16 0.86 0.80 0.72 tile 0.9 clean
+material flame -1 1 0.45 0.10 glow 7 2.3 0.45

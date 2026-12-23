@@ -21,6 +21,7 @@
 #include <chrono>
 #include <future>
 #include "engine/vk_engine/state/rock_formations.h"
+#include "engine/crater_stones.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -270,6 +271,22 @@ void VulkanEngine::rockf_poll() {
                        road_clear::keep() ? " - VIBE_ROCKS_ON_ROADS: counted, but left standing" : "");
         }
     }
+    // A CRATER takes the formations whose footing it blew away (crater_stones.h): the fixed list's for good, the sandstone's
+    // slots as they are listed below. The cliff walls are made again on the new ground (cliff_ground_changed).
+    const auto crater_gone = [](const rockf::Inst& in) {
+        const float x = 0.5f * (in.lo.x + in.hi.x), z = 0.5f * (in.lo.z + in.hi.z), r = 0.5f * std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z);
+        for (const CraterRec& c : crater_list_home()) if (crater_takes(c, x, z, r)) return true;
+        return false;
+    };
+    if (static uint32_t last_id = 0; !crater_list_home().empty() && crater_list_home().back().id != last_id) {
+        last_id = crater_list_home().back().id;
+        const size_t n = rockf::take_out(crater_gone);
+        if (n) log::infof("[crater] %zu rock formations gone", n);
+        R.all_dirty = true;
+        R.force_draw = true;
+        R.cols_at = glm::vec3(1e9f);
+        ++R.walk_epoch;
+    }
     if (R.all_dirty) {
         R.all_dirty = false;
         R.candidates_at = glm::vec3(1e9f);
@@ -283,6 +300,8 @@ void VulkanEngine::rockf_poll() {
         gen.insert(gen.end(), rockf::cliff_slot_gen().begin(), rockf::cliff_slot_gen().end());
         R.all.assign(F.begin(), F.end());
         R.all.insert(R.all.end(), SS.begin(), SS.end());
+        if (!crater_list_home().empty())
+            for (size_t i = F.size(); i < R.all.size(); ++i) if (R.all[i].piece >= 0 && crater_gone(R.all[i])) R.all[i].piece = -1;
         R.all.insert(R.all.end(), S.begin(), S.end());
         // VIBE_TEST_ROCK_ROADS=1: every formation as it comes (the fixed list once, each cliff wall
         // when its cell is made) is checked against the road system (rockf::clear_of_roads, no

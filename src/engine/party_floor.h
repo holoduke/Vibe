@@ -18,7 +18,7 @@
 namespace vibe::party {
 
 // ------------------------------------------------------------------ the moves
-enum class Kind : uint8_t { Calm, Groove, Hard, Hands, Spin, Clap, Drink };
+enum class Kind : uint8_t { Calm, Groove, Hard, Hands, Spin, Clap, Drink, Trance, Techno, Jump };
 struct Move { const char* clip; int beats; Kind kind; };
 constexpr Move kMoves[] = {
     { "kimodo_party_club_sway", 8, Kind::Calm }, { "dance_slow_sway", 4, Kind::Calm }, { "dance_head_nod", 4, Kind::Calm }, { "dance_hip_sway", 2, Kind::Calm },
@@ -27,7 +27,13 @@ constexpr Move kMoves[] = {
     { "kimodo_party_club_bounce", 19, Kind::Hard }, { "kimodo_party_club_shuffle", 7, Kind::Hard }, { "kimodo_party_club_stomp", 21, Kind::Hard }, { "dance_twist", 4, Kind::Hard },
     { "dance_kick_step", 2, Kind::Hard }, { "dance_shuffle", 4, Kind::Hard }, { "dance_shimmy", 2, Kind::Hard },
     { "dance_jump_hands", 4, Kind::Hands }, { "dance_clap_overhead", 4, Kind::Hands }, { "dance_disco_point", 4, Kind::Hands }, { "dance_wave_sway", 4, Kind::Hands },
-    { "dance_spin", 4, Kind::Spin }, { "dance_side_clap", 8, Kind::Clap }, { "dance_drink_bounce", 4, Kind::Drink } };
+    { "dance_spin", 4, Kind::Spin }, { "dance_side_clap", 8, Kind::Clap }, { "dance_drink_bounce", 4, Kind::Drink },
+    // THE TECHNO HOURS' (2026-12-23, the owner: "dance moves much more techno style"): made with feet, hips and hands given on every beat, so that a
+    // foot comes down on the kick (tools/anim/kimodo_techno.py); two takes of each
+    { "kimodo_party_tech_trance_a", 16, Kind::Trance }, { "kimodo_party_tech_trance_b", 16, Kind::Trance }, { "kimodo_party_tech_side_a", 16, Kind::Techno }, { "kimodo_party_tech_side_b", 16, Kind::Techno },
+    { "kimodo_party_tech_stomp_a", 16, Kind::Techno }, { "kimodo_party_tech_stomp_b", 16, Kind::Techno }, { "kimodo_party_tech_running_a", 16, Kind::Techno }, { "kimodo_party_tech_running_b", 16, Kind::Techno },
+    { "kimodo_party_tech_pound_a", 16, Kind::Techno }, { "kimodo_party_tech_pound_b", 16, Kind::Techno }, { "kimodo_party_tech_kick_a", 16, Kind::Techno }, { "kimodo_party_tech_kick_b", 16, Kind::Techno },
+    { "kimodo_party_tech_low_a", 16, Kind::Techno }, { "kimodo_party_tech_low_b", 16, Kind::Techno }, { "kimodo_party_tech_jump_a", 16, Kind::Jump }, { "kimodo_party_tech_jump_b", 16, Kind::Jump } };
 constexpr int kMoveN = int(sizeof(kMoves) / sizeof(kMoves[0]));
 enum class Energy : uint8_t { Low, Groove, High, Drop };
 constexpr double kPhrase = 16.0;
@@ -38,9 +44,15 @@ inline int pick(Kind k, float h) {
     for (int i = 0; i < kMoveN; ++i) if (kMoves[i].kind == k && at-- == 0) return i;
     return 0;
 }
-inline int move_of(uint32_t who, double beats, Energy e) {
+inline int move_of(uint32_t who, double beats, Energy e, bool techno = false) {
     const uint32_t ph = uint32_t(long(std::floor((beats + own_beat(who)) / kPhrase)) & 0xFFFF);
     const float h = hash01(who * 131u + ph, 102u), g = hash01(who * 131u + ph, 103u);
+    if (techno) switch (e) {
+    case Energy::Low: return pick(h < 0.70f ? Kind::Trance : h < 0.85f ? Kind::Calm : Kind::Techno, g);
+    case Energy::Groove: return pick(h < 0.16f ? Kind::Trance : h < 0.22f ? Kind::Groove : Kind::Techno, g);
+    case Energy::High: return pick(h < 0.05f ? Kind::Trance : h < 0.97f ? Kind::Techno : Kind::Spin, g);
+    default: return pick(h < 0.40f ? Kind::Jump : Kind::Techno, g);
+    }
     switch (e) {
     case Energy::Low: return pick(h < 0.72f ? Kind::Calm : Kind::Groove, g);
     case Energy::Groove: return pick(h < 0.20f ? Kind::Calm : h < 0.78f ? Kind::Groove : Kind::Hard, g);
@@ -68,10 +80,11 @@ inline float wrap(float a) { return a - 6.2831853f * std::floor((a + 3.14159265f
 
 struct Floor {
     struct Group { glm::vec2 at{ 0.0f }; int first = 0, n = 1; };
-    struct Body { int cast = 0, group = 0, slot = 0; glm::vec2 at{ 0.0f }, v{ 0.0f }; float yaw = 0.0f; bool walks = false; Goal goal; };
+    struct Body { int cast = 0, group = 0, slot = 0; glm::vec2 at{ 0.0f }, v{ 0.0f }; float yaw = 0.0f; bool walks = false; Goal goal; float go = 0.0f, stuck = 0.0f, rest = 0.0f; };      // go: how fast he really gets on (m/s); stuck: how long he has walked without; rest: seconds he stays where he is after that
     std::vector<Group> groups; std::vector<Body> body;
     std::vector<glm::vec3> block;                       // (x, z, radius) that nobody walks through: columns, who stands beside the floor
     glm::vec2 lo{ 0.0f }, hi{ 0.0f }, booth{ 0.0f };
+    glm::vec2 room_lo{ -1e9f }, room_hi{ 1e9f };        // nobody goes outside this (the walls, the stage)
     glm::vec2 bar_lo{ 0.0f }, bar_hi{ 0.0f };           // the line people stand on at the bar
     static float ring(int n) { return n <= 1 ? 0.0f : 0.30f + 0.14f * float(n); }
 
@@ -96,7 +109,7 @@ struct Floor {
             for (size_t a = 0; a < f.groups.size(); ++a) {
                 Group& A = f.groups[a]; const float ra = ring(A.n);
                 for (size_t b = a + 1; b < f.groups.size(); ++b) {
-                    Group& B = f.groups[b]; glm::vec2 d = B.at - A.at; float l = glm::length(d); const float min = ra + ring(B.n) + 0.72f;
+                    Group& B = f.groups[b]; glm::vec2 d = B.at - A.at; float l = glm::length(d); const float min = ra + ring(B.n) + 0.86f;
                     if (l >= min) continue;
                     if (l < 1e-3f) { d = glm::vec2(1.0f, 0.3f * float(b)); l = glm::length(d); }
                     d *= 0.25f * (min - l) / l; A.at -= d; B.at += d;
@@ -143,7 +156,7 @@ struct Floor {
         return g;
     }
 
-    void place(double beats, Energy e) { for (size_t i = 0; i < body.size(); ++i) { Body& b = body[i]; b.goal = goal_of(int(i), beats, e); b.at = b.goal.at; b.v = glm::vec2(0.0f); b.yaw = b.goal.yaw; b.walks = false; } }
+    void place(double beats, Energy e) { for (size_t i = 0; i < body.size(); ++i) { Body& b = body[i]; b.goal = goal_of(int(i), beats, e); b.at = b.goal.at; b.v = glm::vec2(0.0f); b.yaw = b.goal.yaw; b.walks = false; b.go = b.stuck = b.rest = 0.0f; } }
 
     // `player`: x, z, and how wide a berth he gets (0: not on this floor); `joins`: he dances, and whoever is beside him turns to him.
     void step(double beats, float dt, Energy e, glm::vec3 player, bool joins) {
@@ -153,8 +166,12 @@ struct Floor {
             const glm::vec2 me(player.x, player.y); const float mine = player.z > 0.0f ? glm::distance(b.at, me) : 1e9f;
             if (joins && mine < 2.0f && b.goal.doing != Doing::Bar) { b.goal.yaw = yaw_to(me - b.at) + 0.25f * float(std::sin(beats * 0.7853982 + double(i))); b.goal.look = -3; }
             const glm::vec2 d = b.goal.at - b.at; const float l = glm::length(d);
-            b.walks = b.walks ? l > 0.14f : l > 0.62f;
-            glm::vec2 want = b.walks ? d / l * std::min(1.15f, 0.35f + l) : l > 1e-3f ? d / l * std::min(0.25f, 1.2f * l) : glm::vec2(0.0f);
+            // (2026-12-23, the owner: "sometimes people walk against a wall on the dance floor": who walks and does not get on for half a
+            //  second stands and dances where he is for a while, then tries again - by then the way is another)
+            b.stuck = b.walks && b.go < 0.22f ? b.stuck + dt : std::max(0.0f, b.stuck - 2.0f * dt); b.rest = std::max(0.0f, b.rest - dt);
+            if (b.stuck > 0.5f) { b.stuck = 0.0f; b.rest = 3.0f + 3.0f * hash01(uint32_t(b.cast), 128u); }
+            b.walks = b.rest <= 0.0f && (b.walks ? l > 0.14f : l > 0.62f);
+            glm::vec2 want = b.walks ? d / l * std::min(1.15f, 0.35f + l) : l > 1e-3f && b.rest <= 0.0f ? d / l * std::min(0.25f, 1.2f * l) : glm::vec2(0.0f);
             glm::vec2 push(0.0f);
             const auto avoid = [&](glm::vec2 at, float room, float share) {
                 const glm::vec2 r = b.at - at; const float q = glm::length(r); if (q < 1e-4f || q > room + 0.7f) return;
@@ -162,14 +179,15 @@ struct Floor {
                 if (b.walks && glm::dot(want, n) < -0.1f && glm::length(b.goal.at - at) > 0.3f) { const glm::vec2 t(-n.y, n.x); want += t * ((glm::dot(t, want) >= 0.0f ? 1.0f : -1.0f) * 1.3f * (1.0f - std::max(q - room, 0.0f) / 0.7f)); }      // (round it, on the side he is on already)
                 if (q < room) push += n * ((room - q) * share);
             };
-            for (size_t j = 0; j < body.size(); ++j) if (j != i) avoid(body[j].at, 0.56f, 0.5f);
+            for (size_t j = 0; j < body.size(); ++j) if (j != i) avoid(body[j].at, b.walks || body[j].walks ? 0.66f : 0.80f, 0.5f);      // (arm's length between two who dance; in passing a shoulder's)
             for (const glm::vec3& c : block) avoid(glm::vec2(c), c.z + 0.28f, 1.0f);
             if (player.z > 0.0f) avoid(me, player.z, 1.0f);
             const float top = b.walks ? 1.3f : 0.3f; if (const float s = glm::length(want); s > top) want *= top / s;
             b.v += (want - b.v) * (1.0f - std::exp(-7.0f * dt));
             glm::vec2 out = push * std::min(1.0f, 8.0f * dt); if (const float s = glm::length(out); s > 1.6f * dt) out *= 1.6f * dt / s;
-            b.at += b.v * dt + out;
-            const float aim = b.walks && glm::length(b.v) > 0.2f ? yaw_to(b.v) : b.goal.yaw, turn = wrap(aim - b.yaw) * (1.0f - std::exp(-5.0f * dt)), most = 4.5f * dt;
+            const glm::vec2 was = b.at; b.at = glm::clamp(b.at + b.v * dt + out, room_lo, room_hi);
+            b.go += (glm::length(b.at - was) / std::max(dt, 1e-4f) - b.go) * (1.0f - std::exp(-9.0f * dt));
+            const float aim = b.walks && b.go > 0.2f ? yaw_to(b.v) : b.goal.yaw, turn = wrap(aim - b.yaw) * (1.0f - std::exp(-5.0f * dt)), most = 4.5f * dt;
             b.yaw = wrap(b.yaw + std::clamp(turn, -most, most));
         }
     }

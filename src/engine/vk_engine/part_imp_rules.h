@@ -21,12 +21,16 @@ enum class ImpSkip : int {
     Sway,          // its vertices move in the shader
     Moving,        // it moves or may move (mesh_part_moves, or this frame's matrix differs from last frame's)
     Rock,          // a rock formation's kit piece: its look comes from the kit's bake (rock_form.glsl), not the card's bake
-    Wide,          // wider than kImpMaxPartWidth: a road, a sheet of ground - no object
+    Wide,          // wider than kImpMaxPartWidth (a road, a sheet of ground) or taller than kImpMaxPartHeight (a high-rise)
     Flat,          // flat and wide (an apron, paving): a sliver in most baked views
     Count
 };
 
 constexpr float kImpMaxPartWidth = 150.0f;
+// ... nor one taller than this (2026-12-23, the owner: "long distance version of the skyscraper is a bit transparent"): a card's
+// tile has 64 texels for the whole group, so the 320 m tower was 8 texels wide on it and the storeys under its crown fell
+// between two of the baked views - the sky showed through. The far models of such buildings are a few parts: they stay meshes.
+constexpr float kImpMaxPartHeight = 180.0f;
 constexpr float kImpFlatMaxHeight = 2.5f;       // a part this high or more is never "flat" (an apron, paving, a canopy's roof is less)
 
 inline const char* imp_skip_name(ImpSkip s) {
@@ -42,7 +46,7 @@ inline ImpSkip imp_skip_reason(int tex_albedo, bool sway, bool moving, int rock_
     if (moving) return ImpSkip::Moving;
     if (rock_piece >= 0) return ImpSkip::Rock;
     const float wide = std::max(ext.x, ext.z);
-    if (wide > kImpMaxPartWidth) return ImpSkip::Wide;
+    if (wide > kImpMaxPartWidth || ext.y > kImpMaxPartHeight) return ImpSkip::Wide;
     // (flat: under a tenth of its width AND under kImpFlatMaxHeight. Until 2026-12-04 the tenth alone: the
     //  launch site's row of houses (80 m long, 6 m high, its parts by material over the whole row) and
     //  Shoreside's far model (the houses' boxes merged by colour over the quarter) were "flat" and never

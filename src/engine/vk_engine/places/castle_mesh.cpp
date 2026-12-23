@@ -37,6 +37,7 @@
 #include <cstring>
 
 namespace vibe {
+float party_cellar_lamps(const glm::vec3& at);    // (places/party_centre.cpp: 1 anywhere but in the club's hall, where the bar's shelves, the neon and the globes go down with the light show)
 float beach_bar_lamps(const glm::vec3& at);       // (places/beach.cpp: 1 anywhere but at the beach's bar after closing)
 
 static_assert(sizeof(game::LevelVertex) == sizeof(Vertex),
@@ -54,7 +55,9 @@ VulkanEngine::CastleMeshGpu VulkanEngine::make_mesh_part(const game::LevelMesh& 
         // strokes of the beach bar's neon away from 20 m on; 2026-12-07).
         static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
         MeshLods lods;
-        if (!no_lod && !lm.sway && lm.tex_albedo != -3 && !lm.full_emissive)
+        // (-7, windows with rooms behind them: every pane is a quad of its own, and a coarser level can only leave panes OUT -
+        //  the skyscraper was seen through from a kilometre off, 2026-12-23. They are two triangles each: whole at any distance)
+        if (!no_lod && !lm.sway && lm.tex_albedo != -3 && lm.tex_albedo != -7 && !lm.full_emissive)
             lods = build_mesh_lods_cached(reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size());
         if (lods.levels > 0) {
             std::vector<uint32_t> all(lm.idx.begin(), lm.idx.end());
@@ -143,7 +146,7 @@ void VulkanEngine::init_castle_meshes() {
             if (pstream_->lm_place[i]>=0 && lm.show_m>0 && lm.show_m<pstream_->r_in &&
                 glm::distance(startup_focus_,glm::clamp(startup_focus_,lm.bmin,lm.bmax))>150.f &&
                 !std::getenv("VIBE_RELEASE_COOK")) continue;
-            if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && !lm.full_emissive)
+            if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && lm.tex_albedo != -7 && !lm.full_emissive)
                 asks.push_back({ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size() });
         }
         prepare_mesh_lods_many(asks);
@@ -595,7 +598,7 @@ void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
         emissive = glm::vec4(glm::vec3(g.emissive) * glm::mix(0.12f, 1.0f, night), g.emissive.a);
         color = glm::vec4(glm::vec3(color) * glm::mix(0.45f, 1.0f, night), color.a);
     }
-    if (g.emissive.a > 0.5f && g.emissive.a < 2.5f) emissive = glm::vec4(glm::vec3(emissive) * beach_bar_lamps(g.bmin), emissive.a);      // (the beach bar's bulbs, lanterns and fridges go out when it closes: places/beach.cpp)
+    if (g.emissive.a > 0.5f && g.emissive.a < 2.5f) emissive = glm::vec4(glm::vec3(emissive) * (beach_bar_lamps(g.bmin) * party_cellar_lamps(g.bmin)), emissive.a);      // (the beach bar's bulbs, lanterns and fridges go out when it closes: places/beach.cpp)
     // A LAMP UNDER A PIXEL (2026-12-01, the owner: "the red lights at the launch pad glow too much,
     // also far away"): a lit lamp head a few decimetres across is under a render pixel from a hundred
     // metres on, and a surface that small is hit by the pixel's sample in some frames and not in

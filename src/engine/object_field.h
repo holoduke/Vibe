@@ -131,10 +131,17 @@ public:
     }
 
     // Lets go of the cells beyond load_r + free_margin; returns how many.
-    size_t drop_far(glm::vec2 eye) {
+    size_t drop_far(glm::vec2 eye) { return drop_if([&](glm::ivec2 c) { return cell_dist(c, eye) > load_r + free_margin; }); }
+
+private:
+    bool touches(glm::ivec2 c, glm::vec2 lo, glm::vec2 hi) const {
+        const glm::vec2 a = glm::vec2(c) * cell_m, b = a + glm::vec2(cell_m);
+        return a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y;
+    }
+    template<class Go> size_t drop_if(Go go) {
         size_t n = 0;
         for (size_t i = 0; i < cells_.size();) {
-            if (cell_dist(cells_[i].c, eye) <= load_r + free_margin) { ++i; continue; }
+            if (!go(cells_[i].c)) { ++i; continue; }
             n_inst_ -= cells_[i].inst.size();
             index_.erase(cell_key(cells_[i].c));
             if (i + 1 != cells_.size()) {
@@ -146,6 +153,25 @@ public:
         }
         return n;
     }
+
+public:
+    // Takes out the instances `gone(inst)` names, in the cells that touch the box lo..hi; returns how many (a crater: crater_stones.h).
+    template<class Gone> size_t prune(glm::vec2 lo, glm::vec2 hi, const std::vector<Kind>& kinds, Gone gone) {
+        size_t n = 0;
+        for (Cell& C : cells_) {
+            if (!touches(C.c, lo, hi)) continue;
+            const size_t before = C.inst.size();
+            C.inst.erase(std::remove_if(C.inst.begin(), C.inst.end(), gone), C.inst.end());
+            if (C.inst.size() == before) continue;
+            n += before - C.inst.size();
+            n_inst_ -= before - C.inst.size();
+            finish_cell(C, kinds);
+        }
+        return n;
+    }
+
+    // Lets go of the cells that touch the box lo..hi: they are made again.
+    size_t drop_box(glm::vec2 lo, glm::vec2 hi) { return drop_if([&](glm::ivec2 c) { return touches(c, lo, hi); }); }
 
     void clear() { cells_.clear(); index_.clear(); n_inst_ = 0; }
 

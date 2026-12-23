@@ -252,7 +252,7 @@ void p_make_lods(std::vector<PItem>& items) {
     static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
     if (no_lod) return;
     for (PItem& it : items) {
-        if (it.mesh.idx.size() < 600 || it.mesh.sway || it.mesh.tex_albedo == -3 || it.mesh.full_emissive) continue;
+        if (it.mesh.idx.size() < 600 || it.mesh.sway || it.mesh.tex_albedo == -3 || it.mesh.tex_albedo == -7 || it.mesh.full_emissive) continue;
         if (it.mt && it.mt->nolod) { it.has_lods = true; continue; }      // (no levels handed on: 10 cm strips - a simplifier folds them away at the first level; their own distance cuts them)
         it.lods = vibe::build_mesh_lods_cached(reinterpret_cast<const vibe::Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size());
         it.has_lods = true;

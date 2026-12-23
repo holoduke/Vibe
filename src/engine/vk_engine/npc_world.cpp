@@ -245,7 +245,7 @@ namespace vibe {
 std::vector<std::vector<glm::vec3>> mall_bus_routes();                                  // (places/crossings.cpp)
 
 namespace {
-constexpr int   kNpcBodies = 64;           // room for the nearest NPC bodies posed and drawn ...
+constexpr int   kNpcBodies = 128;          // room for the nearest NPC bodies posed and drawn: everybody in the party centre's cellar (112; 2026-12-23, the owner: "draw distance of people in the club is not long enough") ...
 constexpr size_t kNpcBodiesOut = 40;       // ... and how many of them anywhere but in the party centre (its dance floor alone holds 34: the bar behind it looked empty)
 constexpr float kNpcBodyReach = 150.0f;    // metres from the eye
 constexpr float kNpcCarBodyReach = 90.0f; // ... for those who sit in a car
@@ -3664,14 +3664,14 @@ void VulkanEngine::npc_pose(float dt) {
             in.gesture = anim::Gesture::None;
             const bool dances = v.style == partyplay::kDance || v.style == partyplay::kSway || v.style == partyplay::kDj;
             if (!dances) { in.has_look_at = true; in.look_at = local(v.style <= partyplay::kCheer ? v.aim - glm::vec3(0.0f, 1.0f, 14.0f) : v.aim); in.look_weight = 3.0f; in.look_id = 41000u + v.style; }
-            if (v.style == partyplay::kDance) { in.has_look_at = true; in.look_at = local(v.aim); in.look_weight = 2.6f; in.look_id = 42000u + uint32_t(party_beats() / 8.0 + 0.37 * double(v.id)) % 512u; }      // (whom he dances with)
+            if (v.style == partyplay::kDance) { in.has_look_at = true; in.look_at = local(v.aim); in.look_weight = 2.6f; in.look_id = 42000u + uint32_t(party_beats() / 8.0 + 0.37 * double(v.id)) % 512u; in.head_nod = 0.6f * party::dj::head_nod(party_beats() + 8.0 * double(v.id % 37), false); }      // (whom he dances with)
             if (v.style == partyplay::kDj) {      // (both hands on the desk's controls: engine/party_dj.h)
                 const party::dj::Now d = party_dj_now(); g_dj_id = a.id;
                 // (told in metres of the desk's frame at his feet - places/party_centre.cpp dj_stands; his own body is drawn smaller than that: taken as they are his hands stopped a palm short of the controls and under the desk's top)
                 const glm::mat4 desk = glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f)); const PersonLook L = people_look(a.person, a.dress); const glm::vec3 own = people_ && people_->ok ? glm::vec3(L.width, L.height, L.width) : glm::vec3(1.0f);      // (his height and breadth: what draws him scales the pose by them)
                 g_dj_desk = desk; const auto on = [&](glm::vec3 p) { return local(glm::vec3(desk * glm::vec4(p, 1.0f))) / own; };
                 const auto way = [&](glm::vec3 q) { return glm::normalize(glm::mat3(inv) * glm::mat3(desk) * q); };
-                in.has_look_at = true; in.look_at = on(d.look); in.look_weight = 4.0f; in.look_id = 43000u + uint32_t(d.job[0] * 8 + d.job[1]);
+                in.has_look_at = true; in.look_at = on(d.look); in.look_weight = 4.0f; in.look_id = 43000u + uint32_t(d.gaze ? 100 + d.gaze : d.job[0] * 8 + d.job[1]); in.head_nod = d.nod; in.head_tilt = d.tilt;
                 in.hold_hands = 3; in.hold_halflife = 0.05f;
                 for (int h = 0; h < 2; ++h) { in.hold_grasp[h] = d.hand[h].grasp; in.hold_point[h] = d.hand[h].grasp == 3; for (int f = 0; f < 4; ++f) in.hold_tap[h][f] = d.hand[h].tap[f]; in.hold_curl[h] = d.hand[h].curl; in.hold_grip[h] = on(d.hand[h].grip); in.hold_fingers[h] = way(d.hand[h].fingers); in.hold_palm[h] = way(d.hand[h].palm); }
             }

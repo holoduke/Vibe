@@ -92,7 +92,7 @@ struct MarchU {
     glm::vec4 org, ext, fwd, par, look, look2, wind_int, wind, albedo, fire_bound, lamp_dir, fade, org2, ext2, misc, org3, ext3, fade3, seed, look3, torg, text;
     glm::vec4 kinds, dust_col, soot_col;        // x 1 = the grids hold dust or soot (2026-12-04); the dust's and the soot's albedo
     glm::vec4 bonnet_drop;
-    glm::vec4 cab_c[kMaxBoxes], cab_x[kMaxBoxes], cab_z[kMaxBoxes], cab_y[kMaxBoxes]; glm::vec4 room, room_at[kRoomLamps], room_dir[kRoomLamps], room_col[kRoomLamps];       // THE CARS' BODIES (2026-12-08): no smoke is drawn inside one (smoke_march.frag sv_in_car)
+    glm::vec4 cab_c[kMaxBoxes], cab_x[kMaxBoxes], cab_z[kMaxBoxes], cab_y[kMaxBoxes]; glm::vec4 room, room_at[kRoomLamps], room_dir[kRoomLamps], room_col[kRoomLamps]; glm::vec4 room_haze;       // THE CARS' BODIES (2026-12-08): no smoke is drawn inside one (smoke_march.frag sv_in_car)
 };
 
 // The numbers of the look and of the motion (VIBE_SMOKE_TUNE="rate=..,sigma=.." changes them for a run).
@@ -981,7 +981,8 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         m.ext3 = glm::vec4(extent_field(), T.step3);
         m.fade3 = glm::vec4(kFieldFadeSide, kFieldFadeTop, 0.0f, 0.0f);
         if (in.room.on) {      // (a room's fog is a veil, not a tyre's wall of smoke: thinner, no shadow of the sun on the floor)
-            m.par.x *= 0.075f; m.par.w = 0.0f; m.misc.y *= 2.3f;      // (thin: longer steps lose nothing)
+            m.par.x *= 0.075f * std::max(in.room.share, 1e-3f); m.par.w = 0.0f; m.room_haze = glm::vec4(in.room.haze * in.room.share, float(std::fmod(double(anim_time_) * 0.35, 4096.0)), 0.0f, 0.0f); m.misc.y *= 2.3f; m.look3.x *= 0.4f; m.misc.z *= 0.3f;      // (soft banks, not a tyre's sharp curls: in a lamp's beam those were a hatch of specks)
+                  // (thin: longer steps lose nothing)
            
             m.room = glm::vec4(in.room.ambient, 1.0f + float(in.room.n));
             for (int i = 0; i < std::min(in.room.n, kRoomLamps); ++i) { const RoomLamp& l = in.room.lamp[i]; m.room_at[i] = glm::vec4(l.at, l.reach); m.room_dir[i] = glm::vec4(l.dir, l.cos_outer); m.room_col[i] = glm::vec4(l.col, l.cos_inner); }

@@ -468,6 +468,23 @@ float crater_cover(vec2 q) {
     }
     return c;
 }
+// BROKEN ROCK as a colour (2026-12-23, the owner: "make the hole very stoney"): angular pieces, k to the metre, with earth in
+// the gaps. rgb the rock with each piece's own shade and its lit and shaded side, a how much is rock and not gap.
+vec4 crater_rubble(vec2 q, float k) {
+    vec2 p = q * k, i = floor(p), f = fract(p);
+    float d1 = 9.0, d2 = 9.0; vec2 id = vec2(0.0), to = vec2(0.0);
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+        vec2 g = vec2(x, y), c = mod(i + g, 4096.0);
+        vec2 o = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
+        vec2 r = g + o - f;
+        float d = max(abs(r.x + 0.35 * r.y), abs(r.y - 0.35 * r.x));      // (a slanted square measure: straight edges, not cobbles)
+        if (d < d1) { d2 = d1; d1 = d; id = c; to = r; } else if (d < d2) d2 = d;
+    }
+    float h = fract(sin(dot(id, vec2(41.3, 289.1))) * 43758.5453);
+    float side = clamp(0.5 - 0.9 * dot(to, normalize(vec2(h - 0.5, fract(h * 7.3) - 0.5) + 1e-3)), 0.0, 1.0);
+    vec3 rock = mix(vec3(0.150, 0.148, 0.145), vec3(0.215, 0.190, 0.155), step(0.7, fract(h * 13.7))) * mix(0.55, 1.25, h) * mix(0.70, 1.20, side);
+    return vec4(rock, smoothstep(0.03, 0.11, d2 - d1) * step(0.12, fract(h * 29.1)));
+}
 // [bomb 2026-12-03] The earth of a bomb's crater over whatever colour the ground had at `pos`: getMaterial ends with it,
 // and the main ground lays it once more over what it adds to the material afterwards (the turf's colour under the
 // grass, the far fields, the woods' floor: terrain_rm_main_light.glsl) - a crater's floor came out green.
@@ -495,6 +512,18 @@ vec3 crater_earth(vec3 col, vec3 pos) {
         col = mix(col, soil, apron * 0.96);
         col = mix(col, mud, bowl);
         col = mix(col, vec3(0.27, 0.22, 0.16) * mix(0.8, 1.15, n2), crest);
+        // Rock everywhere in the hole - bedrock broken into blocks in the wall, rubble on the floor, chips thrown over the
+        // rim -, each size averaged away where its pieces would be under a pixel or two.
+        float stony = max(bowl, 0.75 * apron) * (1.0 - smoothstep(1.15, 1.75, r));
+        if (stony > 0.01) {
+            float px   = distance(pos, scene.camera_pos.xyz) * 0.0011;
+            float wall = smoothstep(0.42, 0.60, r) * (1.0 - smoothstep(0.94, 1.04, r));
+            vec4  big  = crater_rubble(pos.xz + 0.5 * vec2(pos.y, -pos.y), 1.7), fine = crater_rubble(pos.xz + vec2(17.0, 5.0), 7.5);
+            float soot = mix(0.38, 1.0, smoothstep(0.10, 0.60, r));
+            float kb = 1.0 - smoothstep(0.10, 0.35, px), kf = 1.0 - smoothstep(0.03, 0.10, px);
+            col = mix(col, mix(vec3(0.130, 0.118, 0.100), fine.rgb, kf) * soot, stony * mix(0.55, fine.a * 0.85, kf));
+            col = mix(col, mix(vec3(0.150, 0.140, 0.125), big.rgb, kb) * soot, stony * mix(0.60, big.a, kb) * max(wall, smoothstep(0.42, 0.62, n1)));
+        }
     }
     return col;
 }

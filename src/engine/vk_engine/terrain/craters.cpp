@@ -20,7 +20,8 @@
 #include "engine/vk_engine/server_world.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/regions.h"
-#include "engine/crater_shape.h"
+#include "engine/crater_stones.h"
+#include "engine/vk_engine/rock_formations.h"
 #include "engine/globe.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/log.h"
@@ -217,6 +218,44 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
     }
 
     tp[4] = lap();   // plant / stone reseat
+    // ---- The rocks (2026-12-23, the owner: "remaining stones are floating"; crater_stones.h). The home tile's boulders and
+    // pavements are vegetation instances: those the crater takes go, with the boxes a walker and the physics have of them.
+    // The scree and the cliff walls are made again on the new ground; the outcrops and the formations look at the list
+    // themselves (objects_craters, rockf_poll).
+    {
+        CraterRec c; c.pos = pos; c.rc = Rc;
+        std::vector<glm::vec3> gone;                  // (x, z, radius)
+        for (size_t i = 0; i < veg_inst_cpu_.size(); ++i) {
+            VegInstance& v = veg_inst_cpu_[i];
+            const int a = int(v.rot_arch_phase.y + 0.5f);
+            if (v.pos_scale.w <= 0.0f || a < 0 || size_t(a) >= veg_arch_.size() || veg_arch_[size_t(a)].species != 3) continue;
+            const float r = veg_arch_[size_t(a)].radius * v.pos_scale.w;
+            if (!crater_takes(c, v.pos_scale.x, v.pos_scale.z, r)) continue;
+            gone.push_back({ v.pos_scale.x, v.pos_scale.z, r });
+            v.pos_scale.w = 0.0f;
+            touch_veg_instance(uint32_t(i));
+        }
+        // (the boxes stay in the list, far under the ground: others hold their numbers)
+        std::vector<glm::vec2> boxes;
+        const float bowl = 1.05f * Rc;                // (and in the bowl whatever stood there: the felled trees' trunks)
+        for (size_t i = veg_col_begin_; i < world_.aabbs.size(); ++i) {
+            collision::AABB& b = world_.aabbs[i];
+            const glm::vec2 m(0.5f * (b.min.x + b.max.x), 0.5f * (b.min.z + b.max.z));
+            bool out = b.min.y > -5000.0f && glm::distance(m, glm::vec2(pos.x, pos.z)) < bowl;
+            if (b.min.y > -5000.0f) for (const glm::vec3& g : gone) out = out || glm::distance(m, glm::vec2(g.x, g.y)) < 1.05f * g.z;
+            if (!out) continue;
+            boxes.push_back(m);
+            b.min.y -= 10000.0f; b.max.y -= 10000.0f;
+        }
+        if (!boxes.empty()) {
+            near_static_src_[0] = SIZE_MAX;           // (the walker's near boxes are gathered again)
+            if (physics_) physics_->static_remove_at(PhysicsWorld::kStaticVegetation, boxes.data(), boxes.size(), 0.05f);
+        }
+        if (!gone.empty()) veg_rt_valid_ = false;
+        scree_ground_changed(pos.x, pos.z, Rmax);
+        rockf::cliff_ground_changed(pos.x - Rmax, pos.z - Rmax, pos.x + Rmax, pos.z + Rmax);
+        log::infof("[crater] %zu boulders gone, %zu boxes", gone.size(), boxes.size());
+    }
     // Mud: remember the crater for the terrain shader (newest kMaxCraters).
     crater_note(glm::vec3(pos.x, h0, pos.z), Rc, D, false);      // (the list, the hole in the road, the incident: security_world.cpp)
     // No grass in the bowl or on the ejecta ring (R channel of the RG8
@@ -262,17 +301,8 @@ void VulkanEngine::make_crater(glm::vec3 pos, float size) {
 
     tp[5] = lap();   // grass mask
     drop_loose_objects(pos, Rc * 1.05f);
-    // CRATER EARTH (gpu_decals.cpp): burnt soil in the bowl and the dark earth thrown round it - a
-    // box from the floor to above the rim, projected straight down. Stays 20 minutes.
-    if (gpu_decals_on()) {
-        GpuDecalSpec s;
-        s.c = glm::vec3(pos.x, h0 - 0.5f * D + 0.5f * rimh, pos.z);
-        s.ax = glm::vec3(Rmax, 0.0f, 0.0f); s.az = glm::vec3(0.0f, 0.0f, Rmax);
-        s.ay = glm::vec3(0.0f, 0.5f * (D + rimh) + 1.0f, 0.0f);
-        s.look = 12; s.flags = 1u | 2u | 4u;            // crater earth (decal_looks.glsl): colour, normal, roughness
-        s.ratio = 0.9f; s.seed = phase; s.life = 1200.0f; s.fade_in = 0.4f; s.fade_out = 300.0f;
-        gpu_decal_add(s);
-    }
+    // (No decal of burnt soil over it any more, 2026-12-23: the ground's own material has the earth and the rock - crater_earth,
+    //  terrain_rm_shading_helpers.glsl -, and the decal lay over the stones in the hole as well: all of them one flat brown.)
     log::infof("[crater] r %.1f m depth %.1f m at (%.0f, %.0f, %.0f): %dx%d cells, %.2f ms "
                "(drain %.2f, heights %.2f, gpu copies %.2f, physics %.2f, reseat %.2f, grass mask %.2f)",
                Rc, D, pos.x, pos.y, pos.z, rw, rh,

@@ -133,6 +133,7 @@ float wrap_fingers(std::span<glm::mat3> R, std::span<glm::vec3> P, std::span<con
     if (w <= 0.0f || wr.cyl.touch <= 0.0f || glm::dot(bend, bend) < 1e-8f) return 0.0f;
     bend = glm::normalize(bend);
     float most = 0.0f;
+    float held[3] = { 0.0f, 0.0f, 0.0f }; bool have = false;      // (the bends of the finger before, closed on the gun)
     for (int f = 0; f < 4; ++f) {
         const int* J = fingers[f];
         if (J[0] < 0 || J[1] < 0 || J[2] < 0 || J[0] >= n || J[1] >= n || J[2] >= n) continue;
@@ -156,8 +157,19 @@ float wrap_fingers(std::span<glm::mat3> R, std::span<glm::vec3> P, std::span<con
         F.bone[0] = g[size_t(J[1])] - g[size_t(J[0])];
         F.bone[1] = g[size_t(J[2])] - g[size_t(J[1])];
         F.bone[2] = tip[f];
-        const float s = anim::wrap::close(F, wr.cyl, 0.0f, -1.2f, 1.2f) * w;
-        if (std::abs(s) < 1e-5f) continue;
+        float s = anim::wrap::close(F, wr.cyl, 0.0f, -1.2f, 1.2f);
+        // (2026-12-23: a finger that never touches - a MetaHuman's little finger passed under the fore-end and rolled into a ball there -
+        //  closes as far as the finger beside it)
+        if (have && !anim::wrap::touches(F, wr.cyl, s)) {
+            for (int j = 0; j < 3; ++j) { F.c[j] = glm::mix(F.c[j], held[j], w); F.lo[j] = std::min(F.lo[j], F.c[j]); F.hi[j] = std::max(F.hi[j], F.c[j]); }
+            most = std::max(most, 1e-3f);
+            s = 0.0f;
+        } else {
+            for (int j = 0; j < 3; ++j) held[j] = anim::wrap::bend_at(F, j, s);
+            have = true;
+            s *= w;
+            if (std::abs(s) < 1e-5f) continue;
+        }
         most = std::max(most, std::abs(s));
         glm::vec3 x[4]; glm::quat q[3];
         anim::wrap::pose(F, s, x, q);

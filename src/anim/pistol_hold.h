@@ -41,6 +41,7 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.stock = 0.0f;
     w.fore_r = 0.0f;
     w.grip_l = g + glm::vec3(-0.027f, -0.014f, 0.002f);
+    w.trigger = glm::vec3(-0.003f, 0.030f, -0.072f);
     w.l_palm = glm::vec3(1.0f, 0.05f, -0.12f);
     w.l_fingers = glm::vec3(0.10f, 0.42f, -0.90f);
     w.l_thumb = glm::vec3(0.12f, 0.30f, -1.0f);

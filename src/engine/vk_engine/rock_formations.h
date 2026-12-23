@@ -107,6 +107,8 @@ const std::vector<Piece>& kit();
 void place(const Env& env);
 bool placed();
 const std::vector<Inst>& instances();
+// Takes formations of the list away for this session (a crater under them): piece -1 from now on, as an empty slot. How many.
+size_t take_out(const std::function<bool(const Inst&)>& gone);
 
 glm::mat4 transform(const Inst& in);
 // THE KEEP-CLEAR TEST - the last word for EVERY rock placer (the fixed list's try_add / add_fixed /

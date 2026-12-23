@@ -36,6 +36,8 @@
 #include "engine/jobs.h"
 #include "engine/vk_engine/part_lod.h"
 #include "engine/object_field.h"
+#include "engine/crater_stones.h"
+#include "engine/vk_engine/state/regions.h"
 #include "engine/frustum.h"
 #include "engine/globe.h"
 #include "engine/highway.h"
@@ -58,6 +60,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <future>
+#include <mutex>
+#include <utility>
 #include <memory>
 #include <string>
 
@@ -83,12 +87,18 @@ struct VulkanEngine::ObjectsState {
         objf::Field field;
         float rock_limit = 0.f;
         bool rock_ring_full = false;
+        bool stale = false;                       // (the craters changed while the job ran: what it brings is not taken)
         glm::vec2 filled_at{};
         ObjFill fill;
         std::future<std::vector<objf::Cell>> job;
         std::vector<glm::ivec2> pending;
     };
     std::vector<Layer> layers;
+    // Was the ground under this one blown away?
+    bool crater_gone(const objf::Inst& I) const {
+        for (const CraterRec& c : craters->all) if (crater_takes(c, I.pos.x, I.pos.z, kinfo[I.kind].radius * I.scale)) return true;      // (read on the main thread, which alone writes it)
+        return false;
+    }
     std::vector<ObjDraw> draw;                    // this frame's (objects_visible)
     uint64_t draw_frame = ~0ull;
     std::vector<ObjDraw> near_rt;                 // the ray-traced ones (objects_poll)
@@ -99,6 +109,14 @@ struct VulkanEngine::ObjectsState {
     uint32_t vis_frames = 0;
     uint64_t st_cells = 0, st_cells_in = 0, st_runs = 0, st_inst = 0, st_drawn = 0;
     bool test_tried = false;
+    // THE CRATERS (crater_stones.h): the list the blocks' layer is filled from (a copy, for its worker), what of it has been
+    // dealt with, and that layer's number.
+    struct Craters { std::mutex m; std::vector<CraterRec> all; };
+    std::shared_ptr<Craters> craters = std::make_shared<Craters>();
+    struct Seen { uint32_t id; bool dug; float depth; glm::vec3 pos; float rc; };
+    std::vector<Seen> seen;
+    uint32_t seen_rev = 0;
+    int crater_layer = -1;
     bool outcrops_tried = false;                  // (the open ground's outcrops: objects_poll)
 };
 
@@ -308,6 +326,52 @@ void VulkanEngine::objects_test_setup() {
 }
 
 // Once a frame in the update (game_loop.cpp): cells in and out, and the near lists.
+// THE CRATERS CHANGED (a bomb, a hole filled in, the hole of a far crater now in the ground): the stones that stood there
+// go in the same frame, the broken blocks round it are laid again on the ground as it is now.
+void VulkanEngine::objects_craters() {
+    ObjectsState& O = *objects_;
+    const std::vector<CraterRec>& all = crater_list_home();
+    if (O.crater_layer < 0 || (all.empty() && O.seen.empty())) return;
+    bool same = all.size() == O.seen.size() && O.seen_rev == region_ground_rev();
+    for (size_t i = 0; same && i < all.size(); ++i) same = all[i].id == O.seen[i].id && std::abs(all[i].depth - O.seen[i].depth) < 0.05f && (O.seen[i].dug || !all[i].stored);
+    if (same) return;
+    O.seen_rev = region_ground_rev();
+    std::vector<ObjectsState::Seen> now;
+    std::vector<CraterRec> dug;
+    auto redo = [&](glm::vec3 p, float rc) {
+        ObjectsState::Layer& L = O.layers[size_t(O.crater_layer)];
+        const glm::vec2 c(p.x, p.z), e(2.4f * rc);
+        if (L.field.drop_box(c - e, c + e)) ++O.changed;
+        L.rock_ring_full = false;
+        L.stale = L.job.valid();
+    };
+    for (const CraterRec& c : all) {
+        ObjectsState::Seen s{ c.id, true, c.depth, c.pos, c.rc };
+        // (the hole's middle well under the ground that was: it has been dug)
+        if (c.stored) s.dug = world_drawn_ground_height(c.pos.x, c.pos.z, rt_.water_level, 9) < c.pos.y - 0.35f * c.depth;
+        const auto old = std::find_if(O.seen.begin(), O.seen.end(), [&](const auto& q) { return q.id == c.id; });
+        if (old == O.seen.end() || old->dug != s.dug || std::abs(old->depth - s.depth) >= 0.05f) redo(c.pos, c.rc);
+        else s.depth = old->depth;
+        now.push_back(s);
+        if (s.dug) dug.push_back(c);
+    }
+    for (const auto& s : O.seen)
+        if (std::none_of(all.begin(), all.end(), [&](const CraterRec& c) { return c.id == s.id; })) redo(s.pos, s.rc);
+    std::vector<uint32_t> fresh;
+    for (const auto& s : now) if (s.dug && std::none_of(O.seen.begin(), O.seen.end(), [&](const auto& q) { return q.id == s.id && q.dug; })) fresh.push_back(s.id);
+    O.seen = std::move(now);
+    { std::lock_guard<std::mutex> lk(O.craters->m); O.craters->all = std::move(dug); }
+    for (const CraterRec& c : O.craters->all) {
+        if (std::find(fresh.begin(), fresh.end(), c.id) == fresh.end()) continue;
+        size_t n = 0;
+        const glm::vec2 m(c.pos.x, c.pos.z), e(3.0f * c.rc + 6.0f);
+        for (size_t l = 0; l < O.layers.size(); ++l)
+            if (int(l) != O.crater_layer) n += O.layers[l].field.prune(m - e, m + e, O.kinfo, [&](const objf::Inst& I) { return crater_takes(c, I.pos.x, I.pos.z, O.kinfo[I.kind].radius * I.scale); });
+        if (n) ++O.changed;
+        log::infof("[crater] at (%.0f, %.0f): %zu outcrop stones gone, %zu broken blocks", double(c.pos.x), double(c.pos.z), n, crater_blocks(c).size());
+    }
+}
+
 void VulkanEngine::objects_poll() {
     if (kOff) return;
     if (!objects_) objects_ = new ObjectsState();
@@ -377,6 +441,36 @@ void VulkanEngine::objects_poll() {
                     const int layer = objects_add_layer(cell, limit + rock_lod::rock_prefetch, std::move(fill));
                     O.layers[size_t(layer)].rock_limit = limit;
                 };
+                // THE BROKEN ROCK OF A BOMB'S CRATER (2026-12-23; engine/crater_stones.h): blocks on its floor, in its wall, on
+                // the rim and round it, each stood on the lowest ground under it - the ground as it is AFTER the hole was dug
+                // (away from home's grid the hole is written on a worker: none until it is there - objects_craters).
+                rock_layer(32.f, rock_lod::outcrop_range, [fam0=fam[0], fam1=fam[1], fam2=fam[2], ground, wl, built, list=O.craters](glm::ivec2 cell, float size, std::vector<objf::Inst>& out) {
+                    std::vector<CraterRec> all;
+                    { std::lock_guard<std::mutex> lk(list->m); all = list->all; }
+                    const glm::vec2 lo = glm::vec2(cell) * size, hi = lo + glm::vec2(size);
+                    for (const CraterRec& c : all) {
+                        const float far_out = 2.3f * c.rc;
+                        if (c.pos.x + far_out < lo.x || c.pos.x - far_out > hi.x || c.pos.z + far_out < lo.y || c.pos.z - far_out > hi.y) continue;
+                        for (const CraterBlock& b : crater_blocks(c)) {
+                            if (b.p.x < lo.x || b.p.x >= hi.x || b.p.y < lo.y || b.p.y >= hi.y) continue;
+                            if (b.rr > 1.1f && (road_clear::on_road(b.p.x, b.p.y, b.r) || built(b.p.x, b.p.y, b.r))) continue;      // (what still is road or paving stays clear)
+                            bool other = false;                                      // (over another crater's bowl: that one has its own)
+                            for (const CraterRec& q : all) if (q.id > c.id && glm::distance(glm::vec2(q.pos.x, q.pos.z), b.p) < 1.3f * q.rc) { other = true; break; }
+                            if (other) continue;
+                            float h = ground(b.p.x, b.p.y);
+                            for (int k = 0; k < 6; ++k) {
+                                const float a = b.yaw + 1.0471976f * float(k);
+                                h = std::min(h, ground(b.p.x + 0.8f * b.r * std::cos(a), b.p.y + 0.8f * b.r * std::sin(a)));
+                            }
+                            if (h < wl + 0.3f) continue;
+                            const auto& F = b.r < 0.45f ? fam0 : (b.r < 0.85f ? fam1 : fam2);
+                            const OcKind& K = F[std::min(size_t(b.pick * float(F.size())), F.size() - 1)];
+                            const float scale = b.r / std::max(K.rxz, 0.05f);
+                            out.push_back({ glm::vec3(b.p.x, h - K.top * scale * b.bury, b.p.y), b.yaw, scale, uint32_t(K.kind) });
+                        }
+                    }
+                });
+                O.crater_layer = int(O.layers.size()) - 1;
                 // Columnar basalt in the exposed flanks of the older flows.
                 // Each shaft has its own bounds for shadows and collision.
                 std::array<int,volcano::columns::variants> basalt;
@@ -630,6 +724,7 @@ void VulkanEngine::objects_poll() {
     if (O.layers.empty() || !globe::current().home) { obj_cols_.clear(); O.near_rt.clear(); O.near_changed = ~0ull; return; }
     const glm::vec3 eye = player_.eye_position();
     const glm::vec2 e2(eye.x, eye.z);
+    objects_craters();
     for (ObjectsState::Layer& L : O.layers) {
         // Once the prefetched ring is full, a few metres of camera motion
         // cannot expose its edge. Keep polling pending work every frame.
@@ -638,8 +733,17 @@ void VulkanEngine::objects_poll() {
         if (L.job.valid() && L.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             const auto now = std::chrono::steady_clock::now().time_since_epoch();
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+            const bool blocks = O.crater_layer >= 0 && &L == &O.layers[size_t(O.crater_layer)];
+            const bool stale = std::exchange(L.stale, false);
             for (objf::Cell& C : L.job.get()) {
+                if (stale) break;
                 C.ready_ms = uint64_t(ms);
+                // (a cell made on the ground before a crater: its stones there are gone)
+                if (!blocks && !O.seen.empty()) {
+                    const size_t before = C.inst.size();
+                    C.inst.erase(std::remove_if(C.inst.begin(), C.inst.end(), [&](const objf::Inst& I) { return O.crater_gone(I); }), C.inst.end());
+                    if (C.inst.size() != before) objf::finish_cell(C, O.kinfo);
+                }
                 if (L.field.add(std::move(C), e2)) ++O.changed;
             }
             L.pending.clear();
