@@ -537,3 +537,11 @@ beats long: `party::kDances`), a throw by its lane's clock. The bowler's right h
 `src/npc/pastime.h` decides from a person's number and the clock who smokes, phones, takes a picture, searches the ground or their pockets, ties a shoe, warms their hands or stretches. Nobody smokes indoors, and searching is rare. Two hikers in seven jog. The kind travels in `act_t` while the person has no other act. Over the network it goes in the byte of the hands (`src/server/views.cpp`).
 
 The thirteen clips are in `assets/character/life_motion.qanim`, made with the local motion generator, best of three takes each, and cooked with `vibe_animcook --kimodo-pack`. `npc_world.cpp` gives each its item (cigarette, phone) and `fx.cpp` the smoke, the ember and the breath.
+
+## Techno on the dance floor (2026-12-23)
+
+`assets/character/club_motion.qanim` holds 16 generated moves of 16 beats each (`kimodo_party_tech_<move>_<a|b>`: trance, side, stomp, running, pound, kick, low, jump). `tools/anim/kimodo_techno.py` writes the key poses the generator is held to. `vibe_animcook` closes their loops. `party_floor.h move_of` picks among them by the music and the hour.
+
+## Follow-through between motions (2026-12-23)
+
+`Inertializer::set_lag` gives every joint its own time to arrive after a change of motion: legs and hips first, then the trunk, then arms, hands and head. A joint with lag takes up to 1.6 times longer when it has far to go. The legs keep the old half-life, so foot locks and warps are untouched. Test: `[inert]`.

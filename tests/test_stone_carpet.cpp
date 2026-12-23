@@ -221,5 +221,14 @@ TEST_CASE("stone carpet: the rich rocky stretches are a sixth or so of the land,
     CHECK(double(full) / n > 0.08); CHECK(double(full) / n < 0.22);
     CHECK(changes < n / 10);
     CHECK(scarpet::stony(100.0f, -200.0f, 60.0f) == 0.0f);
+    // (high up most of the land is stony, near the castle as well; not its yard)
+    int high = 0, all = 0;
+    for (int j = -40; j < 40; ++j) for (int i = -40; i < 40; ++i) {
+        const float x = 40.0f * float(i) + 7.0f, z = 40.0f * float(j) - 5.0f;
+        if (std::fmax(std::fabs(x), std::fabs(z)) < 270.0f) continue;
+        ++all; high += scarpet::stony(x, z, 130.0f) > 0.4f;
+    }
+    CHECK(double(high) / all > 0.55);
+    CHECK(scarpet::stony(60.0f, -50.0f, 130.0f) == 0.0f);
     for (int i = 0; i < 400; ++i) CHECK(scarpet::stony(37.0f * float(i) + 1000.0f, -2000.0f, 5.0f) == 0.0f);
 }

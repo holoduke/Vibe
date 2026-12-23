@@ -570,3 +570,20 @@ TEST_CASE("anim motion: a short take is continued at its last pace and can be ju
     db.raw_features(plain.first + plain.count - 8, false, raw);
     CHECK(raw[20] > -1.0f);                                  // the ordinary clip's path just stops there
 }
+
+TEST_CASE("a change of motion goes through the body: the hand arrives after the leg, both without a jump", "[anim][inert]") {
+    Inertializer in; in.reset(3); in.set_lag({ 1.0f, 1.0f, 1.5f });
+    std::vector<Transform> a(3), b(3), out(3);
+    for (int j = 1; j < 3; ++j) b[size_t(j)].r = quat_from_scaled_axis(glm::vec3(1.2f, 0.0f, 0.0f));
+    const float dt = 1.0f / 60.0f;
+    for (int i = 0; i < 3; ++i) in.apply(a, dt, 0.085f, out);
+    in.transition(b, b, dt);
+    float was[3]{ 1.2f, 1.2f, 1.2f };
+    for (int i = 0; i < 90; ++i) {
+        in.apply(b, dt, 0.085f, out);
+        float left[3]{};
+        for (int j = 1; j < 3; ++j) { left[j] = glm::length(quat_to_scaled_axis(out[size_t(j)].r * glm::inverse(b[size_t(j)].r))); CHECK(left[j] <= was[j] + 1e-4f); CHECK(was[j] - left[j] < 0.20f); was[j] = left[j]; }
+        if (i > 1 && i < 30) CHECK(left[2] > left[1]);
+    }
+    CHECK(was[1] < 0.002f); CHECK(was[2] < 0.01f);
+}

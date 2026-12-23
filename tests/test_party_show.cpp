@@ -24,13 +24,13 @@ TEST_CASE("a techno record shows every kind of light, and its drop everything at
         const party::Disc& d = party::kPeak[r]; std::set<party::Look> seen;
         for (double b = 0.0; b < d.bars * 4.0; b += 0.05) {
             const auto s = party::look_at(d, r, b); seen.insert(s.look); all.insert(s.look);
-            for (float v : { s.heads, s.pars, s.laser, s.uv, s.strobe, s.smoke, s.still, s.floor }) { REQUIRE(v >= 0.0f); REQUIRE(v <= 1.001f); }
+            for (float v : { s.heads, s.pars, s.laser, s.uv, s.strobe, s.smoke, s.still, s.floor, s.back }) { REQUIRE(v >= 0.0f); REQUIRE(v <= 1.001f); }
         }
         REQUIRE(seen.size() >= 6);
         REQUIRE(party::look_at(d, r, d.drop * 4.0 - 0.2).heads == 0.0f);                        // black before the drop
         const auto drop = party::look_at(d, r, d.drop * 4.0 + 0.05);
         REQUIRE(drop.part == party::Part::Drop); REQUIRE(drop.laser == 1.0f); REQUIRE(drop.strobe > 0.5f); REQUIRE(drop.smoke > 0.8f);
-        if (d.build > d.brk) { const auto br = party::look_at(d, r, d.brk * 4.0 + 1.0); REQUIRE(br.look == party::Look::Smoke); REQUIRE(br.strobe == 0.0f); }
+        if (d.build > d.brk) { const auto br = party::look_at(d, r, d.brk * 4.0 + 1.0); REQUIRE(br.look == party::Look::Smoke); REQUIRE(br.strobe == 0.0f); REQUIRE(br.still < 0.05f); REQUIRE(br.floor < 0.05f); }      // (dark is dark: only what stands behind the crowd is lit)
     }
     REQUIRE(all.size() == size_t(party::Look::Count));
 }

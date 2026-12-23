@@ -34,7 +34,7 @@ TEST_CASE("the dance floor lives: nobody in anybody, people walk, turn and face 
     party::Floor f = party::Floor::make(rig()); REQUIRE(!f.body.empty());
     f.bar_lo = { -5.4f, -39.0f }; f.bar_hi = { -5.1f, -28.0f };
     double beats = 100.0; const float dt = 1.0f / 60.0f; f.place(beats, party::Energy::Groove);
-    int walked = 0, close = 0, frames = 0, facing = 0, asked = 0; std::set<int> walkers; double most = 0.0; std::vector<float> turned(f.body.size(), 0.0f);
+    int walked = 0, close = 0, frames = 0, facing = 0, asked = 0, tight = 0; std::set<int> walkers; double most = 0.0; std::vector<float> turned(f.body.size(), 0.0f);
     for (int k = 0; k < 60 * 90; ++k) {
         const auto was = f.body; f.step(beats, dt, party::Energy::High, glm::vec3(0.0f), false); beats += dt * 126.0 / 60.0;
         for (size_t i = 0; i < f.body.size(); ++i) {
@@ -44,13 +44,14 @@ TEST_CASE("the dance floor lives: nobody in anybody, people walk, turn and face 
         }
         if (k % 30 || k < 300) continue;
         for (size_t i = 0; i < f.body.size(); ++i) {
-            for (size_t j = i + 1; j < f.body.size(); ++j) { ++frames; close += glm::distance(f.body[i].at, f.body[j].at) < 0.36f; }
+            for (size_t j = i + 1; j < f.body.size(); ++j) { ++frames; close += glm::distance(f.body[i].at, f.body[j].at) < 0.44f; tight += !f.body[i].walks && !f.body[j].walks && glm::distance(f.body[i].at, f.body[j].at) < 0.62f; }
             const auto& b = f.body[i]; const auto& G = f.groups[size_t(b.group)];
             if (G.n > 1 && !b.walks && b.goal.look >= 0 && b.goal.doing == party::Doing::Dance) { ++asked; facing += std::abs(party::wrap(party::yaw_to(f.body[size_t(b.goal.look)].at - b.at) - b.yaw)) < 1.75f; }      // (within what a neck can turn)
         }
     }
     CHECK(most < 3.5);                                        // no jump
     CHECK(double(close) / frames < 0.0015);                   // (a brush in passing, no two in one place)
+    CHECK(double(tight) / frames < 0.0015);                   // (two who dance keep an arm's length)
     CHECK(walkers.size() > f.body.size() / 4); CHECK(double(walked) / (60.0 * 90 * double(f.body.size())) < 0.25);
     CHECK(double(facing) / asked > 0.75);
     int still = 0; for (float t : turned) still += t < 3.0f;
@@ -69,6 +70,32 @@ TEST_CASE("the player is let through and joined", "[party][floor]") {
     CHECK(near_by > 0); CHECK(turned == near_by);
 }
 
+TEST_CASE("nobody walks on the spot against something, nobody leaves the room", "[party][floor]") {
+    party::Floor f = party::Floor::make(rig()); REQUIRE(!f.body.empty());
+    f.bar_lo = { -5.45f, -36.9f }; f.bar_hi = { -5.15f, -27.8f }; f.room_lo = { -5.6f, -41.6f }; f.room_hi = { 11.6f, -26.6f };
+    for (const glm::vec2 c : { glm::vec2(-2.6f, -27.0f), glm::vec2(10.6f, -27.0f), glm::vec2(-2.6f, -40.2f), glm::vec2(10.6f, -40.2f) }) f.block.push_back(glm::vec3(c, 0.62f));
+    double beats = 60.0; const float dt = 1.0f / 60.0f; f.place(beats, party::Energy::Groove); std::vector<float> on_spot(f.body.size(), 0.0f); float worst = 0.0f;
+    for (int k = 0; k < 60 * 180; ++k) {
+        f.step(beats, dt, party::Energy::Groove, glm::vec3(0.0f), false); beats += dt * 132.0 / 60.0;
+        for (size_t i = 0; i < f.body.size(); ++i) {
+            const auto& b = f.body[i]; on_spot[i] = b.walks && b.go < 0.18f ? on_spot[i] + dt : 0.0f; worst = std::max(worst, on_spot[i]);
+            CHECK(b.at.x >= f.room_lo.x); CHECK(b.at.x <= f.room_hi.x); CHECK(b.at.y >= f.room_lo.y); CHECK(b.at.y <= f.room_hi.y);
+        }
+    }
+    CHECK(worst < 0.7f);
+}
+
+TEST_CASE("the DJ's head: down on the kick, never the same for long, never out of a neck's reach", "[party][dj]") {
+    using namespace party::dj; std::set<int> deep, gaze; float most = 0.0f; float was = head_nod(0.0, false);
+    Desk d;
+    for (double b = 0.0; b < 512.0; b += 0.02) {
+        const float n = head_nod(b, false); CHECK(std::abs(n - was) < 0.09f); was = n; most = std::max(most, std::abs(n));
+        const Now w = now(b, false, d); gaze.insert(w.gaze); CHECK(std::abs(w.tilt) < 0.36f); CHECK(w.look.z < 0.0f);
+        if (b - std::floor(b) < 0.02 && int(b) % 8 == 4) deep.insert(int(n * 60.0f));
+    }
+    CHECK(most < 0.4f); CHECK(deep.size() >= 5); CHECK(gaze.size() > 30);
+}
+
 TEST_CASE("the moves: many at once, hands up only at a drop", "[party][floor]") {
     for (int b = 0; b < 640; b += 8) {
         std::set<int> now; int hands = 0;
@@ -80,6 +107,12 @@ TEST_CASE("the moves: many at once, hands up only at a drop", "[party][floor]") 
             CHECK(party::packed_move(v) == m); CHECK(party::packed_mirror(v) == bool(w % 2)); CHECK(std::abs(party::packed_share(v) - s) < 0.002f);
         }
         CHECK(now.size() >= 7); CHECK(hands <= 22);
+        int tech = 0, up = 0; std::set<int> late;
+        for (uint32_t w = 0; w < 34; ++w) {
+            const auto kind = party::kMoves[party::move_of(w + 100u, b, party::Energy::High, true)].kind; tech += kind == party::Kind::Techno || kind == party::Kind::Trance; late.insert(party::move_of(w + 100u, b, party::Energy::High, true));
+            up += party::kMoves[party::move_of(w + 100u, b, party::Energy::Drop, true)].kind == party::Kind::Jump;
+        }
+        CHECK(tech >= 28); CHECK(late.size() >= 7); CHECK(up <= 24);
     }
 }
 

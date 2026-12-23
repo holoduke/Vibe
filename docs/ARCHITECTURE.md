@@ -14,6 +14,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-23. [Follow-through between motions](animation/actions.md#follow-through-between-motions-2026-12-23), [living skin](systems/characters.md#pedestrian-faces-and-fabrics), the club in the dark ([Afterglow](systems/places.md#afterglow-the-party-centre-2026-12-22)), lava with a body ([streams](systems/terrain.md#lava-streams-on-the-cone-2026-12-23)) and `tools/audio/gunshots.py`, which cuts the gunshots.
 - 2026-12-23. [Terrain updates after large camera moves](systems/performance.md#terrain-updates-after-large-camera-moves) describes how the ground cache reuses valid tiles. [Upscaler startup](systems/performance.md#dlss-startup-and-frame-counts) covers saved denoiser preferences and pauses in frame generation.
 
 - 2026-12-22. [Small steps in the stream](systems/water-and-vegetation.md#small-steps-in-the-stream-chutes-and-wet-banks-2026-12-22): falling sheets on low steps, calm lips, chutes, wet banks.

@@ -442,7 +442,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
             LightIn light;
             light.pos=p+glm::vec3(0,1.6f,0);
             light.reach=26.f; light.size=1.1f*w; light.falloff=-5.f;
-            light.col=glm::vec3(2.4f,.36f,.034f)*(k*(1.f-.0005f*s)*(1.f+.08f*std::sin(anim_time_*2.3f+s)));
+            light.col=glm::vec3(2.4f,.36f,.034f)*((.22f+.78f*night)*k*(1.f-.0005f*s)*(1.f+.08f*std::sin(anim_time_*2.3f+s)));
             light_list_add(light);
         });
     }

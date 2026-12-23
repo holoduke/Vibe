@@ -118,6 +118,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
         append_pack((folder + "hit_motion.qanim").c_str(), "", "kimodo_hit_", false);
         append_pack((folder + "beach_motion.qanim").c_str(), "", "kimodo_beach_", false);      // (the beach: npc/beach_life.h)
         append_pack((folder + "party_motion.qanim").c_str(), "", "kimodo_party_", false);      // (the party centre: people/party_play.h)
+        append_pack((folder + "club_motion.qanim").c_str(), "", "kimodo_party_tech_", false);  // (techno, on the beat: engine/party_floor.h)
         append_pack((folder + "life_motion.qanim").c_str(), "", "kimodo_life_", false);       // (what people do while they stand about: npc/pastime.h)
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
@@ -219,6 +220,15 @@ CharacterAnimator::CharacterAnimator(const AnimationSet& set) : set_(set) {
     {   // (the root's children carry a jump of the root in their blends: Inertializer::set_fold)
         const SkeletonDef& sk = set_.runtime->skeleton();
         for (int j = 1; j < sk.size(); ++j) if (sk.parents[size_t(j)] == 0) root_children_.push_back(j);
+        // (a change of motion goes through the body from the hips out: inertializer.h set_lag)
+        std::vector<float> lag(n, 1.0f);
+        const Rig& rig = set_.runtime->rig();
+        const std::pair<Role, float> late[] = {
+            { Role::Spine, 1.05f }, { Role::Spine1, 1.10f }, { Role::Spine2, 1.15f }, { Role::Neck, 1.20f }, { Role::Head, 1.30f },
+            { Role::LeftShoulder, 1.15f }, { Role::RightShoulder, 1.15f }, { Role::LeftArm, 1.25f }, { Role::RightArm, 1.25f },
+            { Role::LeftForeArm, 1.40f }, { Role::RightForeArm, 1.40f }, { Role::LeftHand, 1.55f }, { Role::RightHand, 1.55f } };
+        for (const auto& [role, k] : late) if (const int j = rig[role]; j > 0) lag[size_t(j)] = k;
+        inert_.set_lag(std::move(lag));
     }
     pose_.resize(n); src_.resize(n); next_.resize(n); scratch_.resize(n); good_.resize(n);
     model_.resize(n); good_model_.resize(n);

@@ -29,6 +29,12 @@ public:
     // moved under it (rebase) - the hips jumped with it. `joints` (the root's children) take that jump into
     // their own offsets: what was shown of them is measured from the NEW root.
     void set_fold(std::vector<int> joints) { fold_ = std::move(joints); }
+    // FOLLOW THROUGH (2026-12-23, the owner: "improve animations and transitions, improve our core system"). One half-life for the whole
+    // body made every joint arrive at the same moment: a change of motion read as a switch being thrown. `lag` (per joint, 1 = the
+    // half-life as given): the legs and hips lead, the trunk comes after them, the arms, the hands and the head last. A joint with lag
+    // also takes longer the further it has to go: up to kFarLag times over from half a radian to a radian and a half.
+    void set_lag(std::vector<float> lag) { lag_ = std::move(lag); }
+    static constexpr float kFarLag = 1.6f;
     // The character's frame moved: `s` is the old frame in the new one. What was shown is kept where it was.
     void rebase(const Transform& s);
     // Something laid over the last pose after apply() (a warp of the hips) is gone from the new one: carried too.
@@ -47,6 +53,8 @@ private:
     float last_dt_ = 0.0f;
     int   have_ = 0;                                   // how many outputs exist (0, 1, 2+)
     std::vector<unsigned char> release_;
+    std::vector<float> lag_, far_;                     // set_lag; and how much longer this transition takes for each joint
+    void measure();                                    // far_ from the offsets a transition begins with
     float energy_ = 0.0f;
 };
 

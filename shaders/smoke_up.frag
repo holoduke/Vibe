@@ -47,6 +47,25 @@ void main() {
             wsum += w;
         }
     } else {
+        if (SV.room.w > 0.5) {
+            // in a room: a box exactly four texels wide, wherever the pixel lies - the march's 4 x 4 starts cancel out (smoke_march.frag)
+            // (a floor seen flat changes its depth by a tenth over those texels: on one plane one over the depth runs straight across the
+            //  picture, so a texel counts when it lies where this pixel's plane would be - by its depth alone whole rows fell out, and
+            //  the starts left over stood in the smoke as a comb)
+            float iz = 1.0 / max(dp, 1e-3); vec2 giz = vec2(dFdx(iz), dFdy(iz)); giz *= min(1.0, 0.06 * iz / max(length(giz), 1e-9));
+            vec2 q = gl_FragCoord.xy / SV.misc.x - 0.5; ivec2 c0 = ivec2(floor(q + 0.5));
+            for (int j = -2; j <= 2; ++j) for (int i = -2; i <= 2; ++i) {
+                ivec2 h = c0 + ivec2(i, j); vec2 r = clamp(2.5 - abs(vec2(h) - q), 0.0, 1.0); float wb = r.x * r.y;
+                if (wb <= 0.0) continue;
+                h = clamp(h, ivec2(0), hs - 1);
+                float zt = texelFetch(u_sv_aux, h, 0).z, on_plane = 1.0 / max(iz + dot(giz, (vec2(h) - q) * SV.misc.x), 1e-9);
+                float w = (wb + 1e-4) * (max(edge_w(zt, dp), edge_w(zt, on_plane)) + 1e-5);
+                sum += texelFetch(u_sv_half, h, 0) * w; wsum += w;
+            }
+            outColor = sum / max(wsum, 1e-9);
+            if (outColor.a <= 1e-4 && dot(outColor.rgb, vec3(1.0)) <= 1e-5) discard;
+            return;
+        }
         vec2 hpos = gl_FragCoord.xy / SV.misc.x - 0.5;       // (the marched picture: half the render size)
         ivec2 b = ivec2(floor(hpos));
         vec2 f = hpos - vec2(b);

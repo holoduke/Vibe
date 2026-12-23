@@ -754,7 +754,7 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
         const glm::vec3 f = model_rotation(head) * glm::vec3(0.0f, 0.0f, -1.0f);
         const glm::vec3 fl = glm::length(glm::vec2(f.x, f.z)) > 1e-3f ? glm::normalize(glm::vec3(f.x, 0.0f, f.z)) : glm::vec3(0.0f, 0.0f, -1.0f);
         const glm::vec3 side = glm::cross(fl, kY);                         // (the head's right)
-        const float nod = std::clamp(in.head_nod, -0.2f, 0.2f), tilt = std::clamp(in.head_tilt, -0.15f, 0.15f);
+        const float nod = std::clamp(in.head_nod, -0.4f, 0.4f), tilt = std::clamp(in.head_tilt, -0.35f, 0.35f);      // (who speaks keeps to half of that; a DJ does not)
         rotate_in_model(rig[Role::Neck], glm::angleAxis(-0.3f * nod, side) * glm::angleAxis(-0.3f * tilt, fl));
         rotate_in_model(head, glm::angleAxis(-0.7f * nod, side) * glm::angleAxis(-0.7f * tilt, fl));
     }

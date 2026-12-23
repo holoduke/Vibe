@@ -58,9 +58,13 @@ A wall of mountains runs 130 km parallel to the coast behind Mount Bruna: x from
 
 `rangeClimateY` lowers the height that decides woods, turf and snow, so the tree line and the snow line sit at a natural share of these much higher slopes. Change the shape in `Range.cs`, run the script, then the `[range]` tests.
 
+In `compose.frag` ("THE LONG RANGE") the far range fades by the distance its march found. Only what stands out of the plain counts as the range. The plain inside its box fades as all other land does, or the box shows as a pale rectangle from the air.
+
 ## Lava streams on the cone (2026-12-23)
 
 [lava_streams.py](../../tools/volcano/lava_streams.py) follows the slope from places below the rim and writes the streams' courses to `shaders/lava_streams.glsl`. Each comes out of the rock and goes back into it before the foot of the cone. `lava_stream_flow.glsl` draws crust plates that ride on the melt, `volcanic_ground.glsl` the burnt ground beside it. The same courses feed the lamps (`render/lights.cpp`), the glow and fumes (`fx.cpp`) and the heat haze (`render/lens_fx.cpp`). Stones and tufts keep off them.
+
+**Thickness** (2026-12-23, evening). `volcano.cpp stream_beds` gives a stream a bulge, so the land itself stands up between the banks. On it `lavaBody()` (`volcanic_ground.glsl`) follows the eye's ray down through a layer of crust plates to the melt. A place glows by how deep it lies in that layer. The layer flattens out between 45 and 110 m. By day the liquid keeps a red thread out to kilometres (`lavaSeen`), while its haze stays off (`fx.cpp`) and its light on the banks is small.
 
 ## Broken rock (2026-12-23)
 
@@ -96,6 +100,8 @@ GPU time per frame on an RTX 4080 at 1280 × 720 without an upscaler, means of 8
 | -4300, 3080 (old lava) | 12.39 | 7.22 | 3.37 | 0.24 |
 
 The placement reads the survey and crust textures the terrain already keeps, at bindings 81 and 82. It adds no candidates, buffers or textures. `VIBE_NO_BRUNA_LITTER=1` switches the rule off for comparisons and `VIBE_LOG_GRASS=1` logs the number of stones at each level of detail. The `[litter]` tests run the shared rule over the whole survey.
+
+Away from the volcano `shaders/stony_land.glsl` decides where the ground is stony, for the ground's colour, the loose stones and the blocks alike. Besides its stretches of open country it covers most of every mountain from about 70 m up, the castle's own as well.
 
 ## Columnar basalt on Bruna
 
@@ -137,6 +143,8 @@ The dust is the cars' smoke (`scree_stream.cpp dust_fall`): one stone at a time 
 The cloud follows the stones toward the viewer and stays where it was nearest. Outside the volume's reach there are dust particles.
 
 The `[rockfall]` tests exercise source selection along the pass, a rigid body bouncing and sleeping on a patch, and deflection by a walker. `VIBE_LOG_ROCKS=1` logs the source, terrain preparation time and strong contacts. A 423 m drive through stations 3378 to 3432 on the 2,000 m survey took the car past three falling stones. The patch took 0.40 ms to prepare and cleared after 18.94 seconds.
+
+The dust is small on purpose (2026-12-23, evening): a puff where a stone strikes and next to nothing where it rolls (`dust_fall`, the two masses).
 
 ## Mount Bruna
 

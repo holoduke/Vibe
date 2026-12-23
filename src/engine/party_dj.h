@@ -80,7 +80,17 @@ inline Hand hand_on(const Task& t, int hand, double beats, const Desk& d) {
     }
     return h;
 }
-struct Now { Hand hand[2]; glm::vec3 look{ 0.0f, 1.5f, -9.0f }; int job[2]{}; };
+struct Now { Hand hand[2]; glm::vec3 look{ 0.0f, 1.5f, -9.0f }; int job[2]{}; float nod = 0.0f, tilt = 0.0f; int gaze = 0; };      // nod, tilt: radians the head dips and leans (to his left +)
+// THE HEAD (2026-12-23, the owner: "DJ much better head movements"). It drops on the kick and comes up slower than it fell; how deep is
+// by the phrase of eight beats, now and then only every other beat, and at the end of some phrases twice as quick. It leans from side to
+// side over four beats, and to the ear while a hand holds the phones there.
+inline float head_nod(double beats, bool up) {
+    const long ph = long(std::floor(beats / 8.0)); const float h = hash01(uint32_t(ph & 0xFFFF), 151u), in8 = float(beats - 8.0 * double(ph));
+    const double rate = h < 0.22f && !up ? 0.5 : h > 0.80f && in8 > 6.0f ? 2.0 : 1.0; const double x = beats * rate; const float p = float(x - std::floor(x));
+    const float deep = (up ? 0.36f : 0.17f + 0.19f * hash01(uint32_t(ph & 0xFFFF), 152u)) * (h > 0.80f ? 1.0f - 0.58f * ease(5.4f, 6.0f, in8) : 1.0f) * ease(0.0f, 0.4f, in8) * (1.0f - ease(7.4f, 8.0f, in8));
+    const float dip = p < 0.30f ? 1.0f - ease(0.0f, 0.30f, p) * 0.35f : p < 0.72f ? 0.65f * (1.0f - ease(0.30f, 0.72f, p)) : ease(rate > 1.0 ? 0.72f : 0.78f, 1.0f, p);
+    return deep * (dip - 0.25f);
+}
 // (the hands change over half a slot apart)
 inline double hand_clock(int hand, double beats) { return beats + (hand ? 4.0 : 0.0) + 800.0; }
 inline Now now(double beats, bool up, const Desk& d) {
@@ -94,9 +104,14 @@ inline Now now(double beats, bool up, const Desk& d) {
         H.grip = glm::mix(a.grip, b.grip, k) + glm::vec3(0.0f, lift, 0.0f); H.fingers = glm::normalize(glm::mix(a.fingers, b.fingers, k)); H.palm = glm::normalize(glm::mix(a.palm, b.palm, k) + glm::vec3(0.0f, -1e-3f, 0.0f)); H.curl = glm::mix(a.curl, b.curl, k);
         H.grasp = k < 0.5f ? a.grasp : b.grasp; for (int f = 0; f < 4; ++f) H.tap[f] = glm::mix(a.tap[f], b.tap[f], k);
         n.job[h] = int(t.job);
-        if (t.job != Job::Up && t.job != Job::Phones && t.job != Job::Edge && in < fresh && in < 5.0f) { fresh = in; n.look = b.grip + glm::vec3(0.0f, -0.05f, -0.08f); }      // (his eyes on what he has just taken; else over the crowd)
+        if (t.job != Job::Up && t.job != Job::Phones && t.job != Job::Edge && in < fresh && in < 2.9f) { fresh = in; n.look = b.grip + glm::vec3(0.0f, -0.05f, -0.08f); }      // (his eyes on what he has just taken; else over the crowd)
+        if (t.job == Job::Phones) n.tilt += (h ? -1.0f : 1.0f) * 0.30f * k * (1.0f - ease(7.0f, 8.0f, in));
     }
-    if (fresh > 1e8f) n.look = glm::vec3(4.0f * float(std::sin(beats * 0.19)), 1.1f, -8.0f);
+    if (fresh > 1e8f) {      // (up from the desk: somebody on the floor to the left, to the right, his screen, straight down with the eyes shut to the beat, the booth beside him)
+        const long s = long(std::floor(beats / 3.0)); const float g = hash01(uint32_t(s & 0xFFFF), 153u), q = hash01(uint32_t(s & 0xFFFF), 154u); n.gaze = 1 + int(s & 0xFF);
+        n.look = up || g < 0.62f ? glm::vec3(-5.0f + 10.0f * q, 0.9f + 0.5f * g, -6.5f) : g < 0.76f ? glm::vec3(q < 0.5f ? -0.45f : 0.45f, 1.12f, -0.62f) : g < 0.90f ? glm::vec3(0.12f, 0.75f, -0.95f) : glm::vec3(q < 0.5f ? -2.2f : 2.2f, 1.45f, -0.6f);
+    }
+    n.nod = head_nod(beats, up); n.tilt = std::clamp(n.tilt + 0.07f * float(std::sin(beats * 1.5707963)) + (up ? 0.05f * float(std::sin(beats * 3.1415927)) : 0.0f), -0.34f, 0.34f);
     return n;
 }
 // The controls follow the hands; the records go round 33 times a minute, except where fingers lie on one: then it goes with them.
