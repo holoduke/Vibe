@@ -35,6 +35,7 @@
 // VIBE_NO_GRASS_TRAIL=1: plants stand even above a stored tyre rut.
 // VIBE_TEST_TRAIL_R=<m>: the player's disc that wide (test shots with a standing camera).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/party.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/post_fx.h"
@@ -190,6 +191,7 @@ glm::vec4 VulkanEngine::grass_trail_window() const {
 // Once a frame, before anything that reads the trail is drawn.
 void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
     if (grass_trail_pipeline_ == VK_NULL_HANDLE || g_th.pipeline == VK_NULL_HANDLE) return;
+    if (party_sealed()) return;      // (no plant to be seen from a cellar)
     const float dt = std::clamp(anim_time_ - grass_trail_time_, 0.0f, 0.25f);
     grass_trail_time_ = anim_time_;
 

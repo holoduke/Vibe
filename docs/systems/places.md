@@ -5524,5 +5524,7 @@ the bar-restaurant EMBERLINE with a roof terrace on top. The package is `assets/
     fingertips on the thing. The targets come from the desk's own frame. `VIBE_LOG_PARTY=1` logs `[dj]`, how far the fingertips are from it (3 cm on the near half, up to 14 cm for the far knobs).
   - *The desk*: two turntables with arm, strobe dots and records with a label that turns, two players and a mixer (`dj_*` parts, `tools/party/party_dj.py`).
   - *Guests of the house*: two sofas, bottles and ropes behind the desk; people of kind `kHouseGuest` in evening dress.
+  - *Speed* (1632 x 860, half resolution upscaled, full floor): 7.7 ms of GPU time a frame, 2.8 of it the lighting pass. In the cellar (`party_sealed`) the sun map, the plants' wind and the trails
+    are not worked out: about 0.5 ms. Measured at full resolution with ray reconstruction the lighting is 7.4 ms, 2.8 of it the glossy rays.
   - *The bar* has the beach bar's bottles, and glasses, taps, a till, a coffee machine, ice, fruit and tools (`party_props.py`). The crowd's cheering is off in the club.
 - Hooks: `VIBE_NO_PARTY`, `VIBE_LOG_PARTY`, `VIBE_TEST_PARTY_BOWL`, `VIBE_TEST_PARTY_LOOK`; `VIBE_SHOT_CAM=cuts,...` takes many viewpoints in one run.
