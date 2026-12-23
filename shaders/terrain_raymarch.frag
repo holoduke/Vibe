@@ -973,7 +973,11 @@ void main() {
         // (ground under the water: 0.5 - not for the ground pass, but the bed seen through the water
         //  reads it, so the bed under the shallows is the same material as the bank beside it)
         bool use_bed = !use && land_ny > 0.6 && water_on && pos.y < water_y + 0.05 && !(abs(pos.x) < 11.3 && abs(pos.z) < 11.3);
-        outGBuffer0 = vec4(hw_pave, sand_cov, hw_gloss, use ? 1.0 : (use_bed ? 0.5 : 0.0));
+        // (2026-12-23: steeper than that, up to 60 degrees, the texel is good if it is read a level FINER, whose texels are half as
+        //  long: terrain_rm_bake.glsl "A SLOPE IS READ A LEVEL FINER". 6 / 7: a step of the block compression's own.)
+        bool use_fine = !use && land_ny > (pc.model[0].z < 0.1 ? 0.5 : 0.45) && (scene.rm_perf.flags & 65536) == 0 &&
+                        !(water_on && pos.y < water_y + 0.05) && !(abs(pos.x) < 11.3 && abs(pos.z) < 11.3);
+        outGBuffer0 = vec4(hw_pave, sand_cov, hw_gloss, use ? 1.0 : (use_fine ? 6.0 / 7.0 : (use_bed ? 0.5 : 0.0)));
         outGBuffer1 = vec4(0.0);
     }
 #else

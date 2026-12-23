@@ -1079,7 +1079,8 @@ elseif(UNIX)
     target_compile_definitions(vibe_engine PUBLIC VK_USE_PLATFORM_XLIB_KHR)
 endif()
 
-add_executable(vibe src/main.cpp src/cpu_check.cpp)
+add_executable(vibe src/main.cpp
+    src/gpu_yield.cpp src/cpu_check.cpp)
 # The road network found once and written as data (engine/highway_bake.h): vibe_roadbake [--check]. It links the
 # engine for the game's own builder and the land under it - the same objects the game runs, so its search is the game's.
 add_executable(vibe_roadbake tools/roads/roadbake_main.cpp)

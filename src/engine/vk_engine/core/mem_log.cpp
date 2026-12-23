@@ -223,8 +223,25 @@ void gm_retire(std::unordered_map<uint64_t, GmRes>& m, uint64_t h) {
     if (g_gm_freed.size() < kGmFreed) g_gm_freed.push_back(r);
     else { g_gm_freed[g_gm_freed_at] = r; g_gm_freed_at = (g_gm_freed_at + 1) % kGmFreed; }
 }
+bool g_gm_prio = false;             // (the device takes memory priorities: vram_priorities)
 VKAPI_ATTR VkResult VKAPI_CALL gm_alloc(VkDevice d, const VkMemoryAllocateInfo* ai, const VkAllocationCallbacks* ac, VkDeviceMemory* out) {
-    const VkResult r = vkAllocateMemory(d, ai, ac, out);
+    // The frame's own pictures and the ray-tracing structures are kept on the card first (setup.cpp "What stays on the card"):
+    // anything of 16 MB and more has a block of its own, which names it. The rest is at the default, 0.5.
+    VkMemoryPriorityAllocateInfoEXT prio{ VK_STRUCTURE_TYPE_MEMORY_PRIORITY_ALLOCATE_INFO_EXT, ai->pNext, 0.5f };
+    VkMemoryAllocateInfo with = *ai;
+    if (g_gm_prio) {
+        for (auto* p = static_cast<const VkBaseInStructure*>(ai->pNext); p; p = p->pNext) {
+            if (p->sType != VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO) continue;
+            const auto* de = reinterpret_cast<const VkMemoryDedicatedAllocateInfo*>(p);
+            std::lock_guard<std::mutex> lk(g_gm_mx);
+            if (auto it = g_gm_img.find(uint64_t(de->image)); de->image && it != g_gm_img.end() &&
+                (it->second.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT))) prio.priority = 1.0f;
+            if (auto it = g_gm_buf.find(uint64_t(de->buffer)); de->buffer && it != g_gm_buf.end() &&
+                (it->second.usage & VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR)) prio.priority = 1.0f;
+        }
+        with.pNext = &prio;
+    }
+    const VkResult r = vkAllocateMemory(d, &with, ac, out);
     if (r == VK_SUCCESS) {
         std::lock_guard<std::mutex> lk(g_gm_mx);
         g_gm_mem[uint64_t(*out)] = { ai->allocationSize, 0, g_gm_frame.load(std::memory_order_relaxed), 0, ai->memoryTypeIndex };
@@ -338,6 +355,7 @@ std::string gm_text(const GmRes& r) {
 
 // With VIBE_LOG_VRAM: the allocator's image creation goes through a wrapper that remembers each
 // image's size, format and use (setup.cpp passes these to vmaCreateAllocator).
+void vram_priorities(bool on) { g_gm_prio = on; }
 void vram_track_functions(VmaVulkanFunctions& f) {
     g_gm_vram = std::getenv("VIBE_LOG_VRAM") != nullptr;
     if (std::getenv("VIBE_NO_GPU_MAP")) {      // VIBE_NO_GPU_MAP=1: no table of what is where in video memory (the device-fault dump then names nothing)

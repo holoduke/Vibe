@@ -47,6 +47,7 @@ plants_first::StopDepth& plants_first::stop_depth() { static StopDepth s; return
 
 namespace vibe {
 void vram_track_functions(VmaVulkanFunctions& f);   // (mem_log.cpp)
+void vram_priorities(bool on);                         // (mem_log.cpp: the device takes memory priorities)
 void dl_mask_free(VkDevice device, VmaAllocator allocator);   // (deferred_lighting.cpp: the lighting pass's pass-through mask)
 
 void VulkanEngine::detect_gpu_vendor() {
@@ -396,6 +397,26 @@ void VulkanEngine::init_vulkan() {
     // heap - the VRAM budget guard (vram_budget.cpp) acts on it.
     const bool mem_budget_ext = vkb_phys.enable_extension_if_present(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     log::infof("[gpu] memory budget extension %s", mem_budget_ext ? "on" : "not available (budget estimated)");
+    // WHAT STAYS ON THE CARD WHEN IT IS SHORT (2026-12-23). With another program open beside the game the driver moves
+    // some of the game's video memory out to main memory, and without these two it does not know what: a picture drawn into
+    // every frame was as likely to go as a far wall's texture. mem_log.cpp gm_alloc gives the frame's own pictures and the
+    // ray-tracing structures the first claim. VIBE_NO_MEM_PRIORITY=1: as before.
+    VkPhysicalDeviceMemoryPriorityFeaturesEXT mprio{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT};
+    VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT mpage{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PAGEABLE_DEVICE_LOCAL_MEMORY_FEATURES_EXT};
+    if (!std::getenv("VIBE_NO_MEM_PRIORITY")) {      // VIBE_NO_MEM_PRIORITY=1: the driver is not told which video memory to keep on the card when it is short
+        if (vkb_phys.is_extension_present(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME)) {
+            VkPhysicalDeviceFeatures2 q{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &mprio};
+            vkGetPhysicalDeviceFeatures2(physical_device_, &q);
+            if (mprio.memoryPriority && !vkb_phys.enable_extension_if_present(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME)) mprio.memoryPriority = VK_FALSE;
+        }
+        if (mprio.memoryPriority && vkb_phys.is_extension_present(VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME)) {
+            VkPhysicalDeviceFeatures2 q{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &mpage};
+            vkGetPhysicalDeviceFeatures2(physical_device_, &q);
+            if (mpage.pageableDeviceLocalMemory && !vkb_phys.enable_extension_if_present(VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME)) mpage.pageableDeviceLocalMemory = VK_FALSE;
+        }
+    }
+    vram_priorities(mprio.memoryPriority == VK_TRUE);
+    log::infof("[gpu] memory priorities %s%s", mprio.memoryPriority ? "on" : "off", mpage.pageableDeviceLocalMemory ? ", pageable" : "");
     if (!device_fault_supported_) {
         log::info("VK_EXT_device_fault not present — device-lost dumps CPU stack only");
     }
@@ -469,6 +490,8 @@ void VulkanEngine::init_vulkan() {
     forest_omm::clusters = forest_omm::hardware && (mask & ForestRendererSettings::clusters) &&
         supports(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME, cl, cl.clusterAccelerationStructure);
     vkb::DeviceBuilder dev_builder{ vkb_phys };
+    if (mprio.memoryPriority) dev_builder.add_pNext(&mprio);
+    if (mpage.pageableDeviceLocalMemory) dev_builder.add_pNext(&mpage);
     if (partitions) dev_builder.add_pNext(&pt);
     if (forest_omm::clusters) dev_builder.add_pNext(&cl);
     if (forest_omm::hardware) dev_builder.add_pNext(&omm);

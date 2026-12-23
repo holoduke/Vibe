@@ -86,7 +86,7 @@
         vec3 gm;
         if (rm_bake_macro_n(pos, t, gm)) {
             float fpx   = t * 2.0 * scene.viewport.w;                                             // ~metres per pixel
-            float blf   = max(log2(max(t / g_bake_t0, 1.0)), g_bake_lmin);
+            float blf   = g_bake_lf;
             float btex  = kBakeTexel0 * exp2(blf) / max(gm.y, 0.5);                               // the baked texel here, down the slope
             // On a steep slope (from about 45 degrees) the picture laid out from above shows as streaks down the
             // slope: there its colour and normal are read two levels up (a patch of colour, no streak left in it)

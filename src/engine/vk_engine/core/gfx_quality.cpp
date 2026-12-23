@@ -553,6 +553,7 @@ void VulkanEngine::prof_sweep_tick() {
         { "cost: leaf rays mode 2", 0, [](R& r) { r.foliage_ray_mode = 2; } },
         { "cost: leaf rays mode 3", 0, [](R& r) { r.foliage_ray_mode = 3; } },
         { "cost: blocker distance searched every visit", 0, [](R& r) { r.light_budget_off = 256; } },
+        { "cost: a reflection ray for every dull pixel (as before 2026-12-23)", 0, [](R& r) { r.light_budget_off = 512; } },
         { "cost: sun shadows off", 0, [](R& r) { r.shadow_enabled = false; } },
         { "cost: occlusion rays off", 0, [](R& r) { r.ao_mode = 0; } },
         { "cost: bounce light off", 0, [](R& r) { r.gi_samples = 0; } },

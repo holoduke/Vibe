@@ -1196,7 +1196,9 @@ void VulkanEngine::update_player_body(float dt) {
     // (the animator's are in the model's units: in metres for the smaller body)
     body_weapon_offset_ = net::held_offset_scaled(body_animator_->weapon_offset());
     // The first-person camera bob from the feet's plants (CharacterAnimator::fp_camera_bob; world_render.cpp)
-    if (in.first_person && !in.seated && !entering && !in.swimming) {
+    // (nor in an aircraft, 2026-12-23: the walker under its cameras "ran" at the aircraft's speed, and every view from it - the
+    //  outside ones, the paused menu's too - shook by his steps, up to 2.4 cm)
+    if (in.first_person && !in.seated && !entering && !in.swimming && !pilot_flying()) {
         const glm::vec4 b = body_animator_->fp_camera_bob();
         body_cam_bob_ = glm::vec4(glm::vec3(b) * S, b.w);
     }

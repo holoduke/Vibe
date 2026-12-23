@@ -200,6 +200,53 @@ void p_cut_tiles(PItem&& it, std::vector<PItem>& out) {
         out.push_back(std::move(kv.second));
     }
 }
+// A HEAVY GROUP IS CUT INTO ROOM-SIZED BLOCKS (2026-12-23). A model's groups are its materials, and one material's furniture
+// spans the whole building. Whoever stood in it stood INSIDE that group's box: distance 0, so drawn whole down to the
+// last chair behind four walls, never found hidden, never a coarser level - the cellar club drew 1.57 million triangles, twice,
+// for a picture of 1.2 million pixels. Its ray-tracing structure was one wide box that every ray in the building entered.
+// Halved across its longest side until a block is small in triangles or in metres; a block has its own box, levels and structure.
+// Left whole: glass (its sheets are found by group), cloth, what moves (the rigs' sets). VIBE_NO_BLOCK_CUT=1: as before.
+void p_cut_blocks(PItem&& it, std::vector<PItem>& out) {
+    static const bool off = std::getenv("VIBE_NO_BLOCK_CUT") != nullptr;      // VIBE_NO_BLOCK_CUT=1: a place's heavy material groups are not cut into room-sized blocks
+    constexpr size_t kBlockTris = 6000;
+    constexpr float  kBlockM = 10.0f;
+    const auto wide = [](glm::vec3 e) { return std::max(e.x, std::max(e.y, e.z)); };
+    static const char* const kMoves[] = { "lift", "pallet", "feeder", "trolley", "hoist", "freight" };
+    bool keep = off || it.mesh.sway || it.mesh.tex_albedo == -3 || it.mesh.idx.size() / 3 < 2 * kBlockTris || wide(it.mesh.bmax - it.mesh.bmin) < 2.0f * kBlockM;
+    for (const char* s : kMoves) keep = keep || it.set.rfind(s, 0) == 0;
+    if (keep) { out.push_back(std::move(it)); return; }
+    const std::vector<game::LevelVertex> verts = std::move(it.mesh.verts);
+    const std::vector<uint32_t> idx = std::move(it.mesh.idx);
+    it.mesh.verts.clear(); it.mesh.idx.clear();
+    const auto centre = [&](uint32_t t) { return (verts[idx[3 * t]].p + verts[idx[3 * t + 1]].p + verts[idx[3 * t + 2]].p) / 3.0f; };
+    std::vector<uint32_t> tri(idx.size() / 3), slot(verts.size(), ~0u);
+    for (uint32_t t = 0; t < tri.size(); ++t) tri[t] = t;
+    std::vector<std::pair<size_t, size_t>> todo{ { 0, tri.size() } };
+    while (!todo.empty()) {
+        const auto [a, b] = todo.back(); todo.pop_back();
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (size_t k = a; k < b; ++k) { const glm::vec3 c = centre(tri[k]); lo = glm::min(lo, c); hi = glm::max(hi, c); }
+        const glm::vec3 e = hi - lo;
+        if (b - a > kBlockTris && wide(e) > kBlockM) {
+            const int ax = e.x >= e.y && e.x >= e.z ? 0 : e.y >= e.z ? 1 : 2;
+            const float mid = 0.5f * (lo[ax] + hi[ax]);
+            const size_t m = size_t(std::partition(tri.begin() + ptrdiff_t(a), tri.begin() + ptrdiff_t(b), [&](uint32_t t) { return centre(t)[ax] < mid; }) - tri.begin());
+            if (m > a && m < b) { todo.push_back({ a, m }); todo.push_back({ m, b }); continue; }
+        }
+        std::sort(tri.begin() + ptrdiff_t(a), tri.begin() + ptrdiff_t(b));      // (the model's own order: made for the vertex cache)
+        PItem B = it;
+        game::LevelMesh& m = B.mesh;
+        m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
+        for (size_t k = a; k < b; ++k)
+            for (size_t c = 0; c < 3; ++c) {
+                const uint32_t v = idx[3 * size_t(tri[k]) + c];
+                if (slot[v] == ~0u) { slot[v] = uint32_t(m.verts.size()); m.verts.push_back(verts[v]); m.bmin = glm::min(m.bmin, verts[v].p); m.bmax = glm::max(m.bmax, verts[v].p); }
+                m.idx.push_back(slot[v]);
+            }
+        for (size_t k = a; k < b; ++k) for (size_t c = 0; c < 3; ++c) slot[idx[3 * size_t(tri[k]) + c]] = ~0u;
+        out.push_back(std::move(B));
+    }
+}
 // The levels of detail on the reading worker (as residential.cpp r_make_lods: not on the frame thread).
 void p_make_lods(std::vector<PItem>& items) {
     static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
@@ -330,7 +377,9 @@ std::vector<PItem> p_read(const Package* pk, std::string file, std::string path,
             it.mesh.bmin = glm::vec3(1e9f); it.mesh.bmax = glm::vec3(-1e9f);
             for (auto& v : it.mesh.verts) { v.p -= base; it.mesh.bmin = glm::min(it.mesh.bmin, v.p); it.mesh.bmax = glm::max(it.mesh.bmax, v.p); }
         }
-        p_cut_tiles(std::move(it), out);
+        std::vector<PItem> tiles;
+        p_cut_tiles(std::move(it), tiles);
+        for (PItem& t : tiles) p_cut_blocks(std::move(t), out);
     }
     if (out.empty()) return out;
     // Keep the batched distant model resident while the full designs stream independently.

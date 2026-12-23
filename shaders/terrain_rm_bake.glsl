@@ -33,6 +33,7 @@ const float kBakeTexel0 = 0.0075;
 float g_bake_t0 = 0.0;          // the distance level 0 is made for (0 = no baked texture this frame); main()
 float g_bake_lmin = 0.0;        // the first level in use (the finest are left alone while the camera moves fast)
 float g_bake_top = float(kBakeLevels - 1);   // the last level there is (6 without the far ones)
+float g_bake_lf = 0.0;         // the level the last read came from (a slope's is finer than its distance asks for)
 int   g_bake_why = 0;      // why the last read failed (the VIBE_RM_SKIP=134217728 view): 1 far, 2 footprints, 3 tracks, 4 not usable
 float g_bake_ma = 1.0;     // ... and the flag read there (4)
 vec3  g_dbg_mate = vec3(0.0), g_dbg_nor = vec3(0.0, 1.0, 0.0), g_dbg_mat = vec3(0.0);   // the material as it left part 2 (debug views)
@@ -99,7 +100,37 @@ bool rm_bake_fetch_a(vec3 pos, float t, float min_a, out vec3 nor, out vec3 mate
         a = mix(a, textureLod(u_bake_a, u1, 0.0), f);
         n = mix(n, textureLod(u_bake_n, u1, 0.0).rg, f);
     }
-    if (m.a < min_a) { g_bake_why = 4; g_bake_ma = m.a; return false; }
+    g_bake_lf = lf;
+    if (m.a < min_a) {
+        // A SLOPE IS READ A LEVEL FINER (2026-12-23). A picture from above has 1 / ny too few texels down a slope, so ground over 44
+        // degrees was worked out per pixel: a hillside close by cost 4 to 15 ms where flat ground costs 0.5. But the level under
+        // the one a distance asks for reaches out to 2.4 times its own distance, and its texels are half as long: read from it
+        // a slope of 60 degrees is as sharp as one of 44 was. Along the contour, where nothing is stretched, that would be too
+        // fine for the pixel: two taps half a pixel apart there.
+        g_bake_why = 4; g_bake_ma = m.a;
+        if (min_a < 0.9 || m.a < 0.83) return false;
+        vec2  off = abs(pos.xz - scene.camera_pos.xz);
+        float x   = log2(max(max(off.x, off.y), 1e-3) / (0.47 * float(kBakeSize) * kBakeTexel0));      // (the finest level whose window holds the point)
+        float l   = max(ceil(x), g_bake_lmin);
+        float w   = smoothstep(l - 0.25, l, x);                     // (toward the window's edge: over to the next)
+        // (only where the finer level makes up for the stretch, log2(0.72 / 0.5) = 0.53: right before the eye there is no finer
+        //  one, and a rock face read from the same level was a smear down the fall line - there it stays per pixel)
+        if (lf - (l + w) < 0.5) return false;
+        {
+            vec2  g  = n * 2.0 - 1.0;
+            vec2  sd = vec2(-g.y, g.x) / max(length(g), 0.05) * (t * scene.viewport.w * 0.5);
+            m = vec4(0.0); a = vec4(0.0); n = vec2(0.0);
+            float s0 = float(kBakeSize) * kBakeTexel0 * exp2(l);
+            for (int i = 0; i < 2; ++i) {
+                vec3 u = vec3((pos.xz + (i == 0 ? sd : -sd)) / s0, l), v = vec3(u.xy * 0.5, min(l + 1.0, g_bake_top));
+                m += 0.5 * mix(textureLod(u_bake_m, u, 0.0), textureLod(u_bake_m, v, 0.0), w);
+                a += 0.5 * mix(textureLod(u_bake_a, u, 0.0), textureLod(u_bake_a, v, 0.0), w);
+                n += 0.5 * mix(textureLod(u_bake_n, u, 0.0).rg, textureLod(u_bake_n, v, 0.0).rg, w);
+            }
+            if (m.a < 0.83) return false;
+            g_bake_lf = l + w;
+        }
+    }
     // (after the flag, 2026-12-22: steep ground is worked out in its own way, with prints near by or not - asked before it, its
     //  bare rock went under smooth snow wherever somebody walked)
     if (g_foot_r2 > 0.0 && dot(pos.xz - g_foot_c, pos.xz - g_foot_c) < g_foot_r2 + 1.0) { g_bake_why = 2; return false; }
