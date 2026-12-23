@@ -4,7 +4,7 @@
 // Private to the files that implement it - vk_engine.h only knows the name of this struct
 // and holds a pointer to it (tb_). Created and freed in vk_engine/private_state.cpp.
 
-#include "engine/clipmap_scroll.h"
+#include "engine/bake_tiles.h"
 #include "engine/vk_engine.h"
 
 #include <array>
@@ -51,11 +51,7 @@ struct VulkanEngine::TerrainBakeState {
     VkPipeline     pipeline = VK_NULL_HANDLE;
     std::future<VkPipeline> build;              // the bake shader is as large as the terrain's: built on a thread
 
-    struct Level {
-        glm::ivec2 c{0};        // the window's centre, a world texel index (the window is c - kSize/2 .. c + kSize/2)
-        bool       valid = false;
-        int        tiles = 0;   // while filling: tiles done, of 64 (an 8 x 8 grid)
-    };
+    using Level = bake_tiles::Level;
     int      speed_min = 0, fly_min = 0;    // want_min's two parts: the ground speed's rule, and the flying rule (engine/bake_levels.h)
     Level    level[kLevels];
     int      levels = kLevels;  // in use (allocated): kLevels, or kNearLevels with VIBE_NO_GROUND_VT=1

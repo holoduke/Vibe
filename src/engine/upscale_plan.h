@@ -24,6 +24,15 @@ constexpr int kNone = -1;
 constexpr int automatic_backend(bool nvidia, bool dlss_supported) {
     return nvidia && dlss_supported ? 2 : 1;
 }
+
+// Only change the active backend. A session on another GPU or without the
+// plugin can save this profile too. Keep the player's DLSS choices for later.
+inline void apply_automatic(auto& settings, bool nvidia, bool dlss_supported) {
+    settings.fsr2_enabled = true;
+    settings.fsr_backend = automatic_backend(nvidia, dlss_supported);
+    if (settings.fsr_backend == 1 && settings.dlss_fg > 0) settings.fg_enabled = true;
+}
+
 // Streamline reports presents since the previous state query. Discard the
 // first delta after a mode switch or a missed query, then time full intervals.
 struct PresentRate {

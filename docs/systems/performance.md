@@ -221,6 +221,33 @@ Set `amd_driver_pacing` to 1 or 0 before launch.
 The SDK counts update once per second. Normal play logs them every
 three seconds and bounded runs log every sample.
 
+## Terrain updates after large camera moves
+
+The ground cache uses an 8 × 8 grid of tiles per level. Each level tracks
+unfinished tiles with a 64-bit mask in `engine/bake_tiles.h`. Small edits
+and exposed strips normally draw immediately. After a jump, the renderer
+queues the largest changed regions first and keeps untouched tiles in place.
+Wrapped rectangles use physical coordinates, so a second move during a
+refill can update the same mask.
+
+The renderer spends the remaining budget on coarse levels first. A frame
+can fill up to sixteen tiles. The four finest levels and the first frame
+of a large scroll allow eight tiles. In flight the limit is four.
+Thin strips can exceed that budget to keep the surface under a moving
+camera current. The terrain pass reads only complete levels. It evaluates
+the material directly until enough levels are ready. Check
+`VIBE_LOG_TERRAIN_BAKE=1` for updated texels and `VIBE_LOG_GPU_HITCH=2`
+for GPU timing spikes. The unit test tag is `[bakelevels]`.
+
+On 23 December 2026 a fixed five-view run at 3440 × 1369 with Ray
+Reconstruction on an RTX 4080 moved the camera every 450 frames.
+Across the four jumps the peak logged GPU frame fell from 76.3 to
+49.9 ms and the peak logged ground update from 35.6 to 18.1 ms.
+The finest cache level returned after 1.84 s on average, up from 1.37 s.
+The four 450-frame intervals took 29.75 s in total, up from 29.15 s.
+This measures stutters after large jumps. Normal driving performance
+requires a separate comparison.
+
 ## DLSS startup and frame counts
 
 The boot reader restores `upscaler_auto`, `dlss_fg`, the upscaler switch and
@@ -228,6 +255,11 @@ the saved backend before Vulkan starts. Automatic selection on NVIDIA can
 request Frame Generation even if the last session used FSR. Streamline
 confirms device support before the first render targets are sized. Manual
 selection and a zero Frame Generation setting still take precedence.
+
+Automatic fallback preserves the saved Ray Reconstruction choice.
+The renderer uses it only when DLSS supplies the frame, the device supports
+the denoiser and deferred lighting is active. Frame Generation pauses in
+menus and resumes when gameplay supplies a valid frame.
 
 Streamline uses a separate history of unjittered camera matrices. A camera
 cut, skipped frame or denoiser model change resets reprojection on that
