@@ -265,7 +265,7 @@ vec3 lavaEmission(float heat) {
 vec3 lavaSeen(float t) {
     // (later that day, "still too much": it was .88 by 1100 m and came back with a low sun. That evening, with .965 by 600 m: "now too dim at
     //  a distance". What had glowed too much was the haze over it, fx.cpp: that stays off by day; the liquid itself is a red thread again)
-    return (1.-.86*scene.sun_direction.w*smoothstep(90.,1100.,t))/mix(ground_haze_ext(t),vec3(1.),scene.sun_direction.w);
+    return (1.-.66*scene.sun_direction.w*smoothstep(90.,1100.,t))/mix(ground_haze_ext(t),vec3(1.),scene.sun_direction.w);
 }
 
 // Read the crust's joint field at two scales. Advect coordinates before
@@ -364,6 +364,8 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     // (hot by how deep it lies; the finest cracks of a plate let a little of it out)
     float hot=mix(1.04,.80,old)*pow(clamp(1.-top*1.10,0.,1.),.62)+.08*surge*(1.-top)+.16*(1.-old)*smoothstep(.62,.9,plate.a)*top;
     hot*=mix(.70,1.,smoothstep(0.,.35,inside));
+    // (from afar the eye takes the seams' light, not the mean of seam and crust: a pixel that holds both glows as the brighter)
+    hot=mix(hot,max(hot,mix(1.06,.86,old)*(.86+.14*surge)),.85*smoothstep(250.,1400.,t));
     // the plates are stone and glass: the sun on their relief, the sky in their skin
     vec3 cn=normalize(up3-fall3*slope.x-side3*slope.y+(plate.rgb-.5)*.55*top);
     vec3 L3=normalize(scene.sun_direction.xyz); float sunk=max(dot(cn,L3),0.);

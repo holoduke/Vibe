@@ -211,6 +211,43 @@ TEST_CASE("build fit: a finger is closed onto a cylinder, and opened out of it",
     CHECK(nearest() < wr.cyl.touch + 0.006f);
 }
 
+// THE FINGER ON THE TRIGGER (2026-12-23): bent and turned at the knuckle, its tip lies on the point it is given, near or far.
+TEST_CASE("build fit: a finger's tip is put on a point - the trigger", "[buildfit][grip]") {
+    anim::wrap::Finger F;
+    F.knuckle = glm::vec3(0.01f, 0.02f, 0.03f);
+    F.parent = glm::mat3_cast(glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 0.5f))));
+    F.b = glm::vec3(0.0f, 0.0f, -1.0f);
+    F.c[0] = 0.3f;
+    F.bone[0] = glm::vec3(0.042f, 0.0f, 0.0f); F.bone[1] = glm::vec3(0.026f, 0.0f, 0.0f); F.bone[2] = glm::vec3(0.022f, 0.0f, 0.0f);
+    for (float reach : { 0.045f, 0.060f, 0.080f }) {
+        const glm::vec3 to = F.knuckle + F.parent * (reach * glm::normalize(glm::vec3(0.9f, -0.35f, 0.25f)));
+        glm::quat q[3];
+        anim::wrap::point_at(F, to, 1.2f, q);
+        glm::quat R = glm::quat_cast(F.parent);
+        glm::vec3 P = F.knuckle;
+        for (int j = 0; j < 3; ++j) { R = R * q[j]; P += R * F.bone[j]; }
+        CHECK(glm::distance(P, to) < 0.002f);
+    }
+}
+
+// A FINGER WITH NOTHING UNDER IT (2026-12-23): the little finger past the fore-end's edge closes as far as the finger beside it, it
+// does not roll into a ball in the air.
+TEST_CASE("build fit: a finger that misses what the hand holds closes with the finger beside it", "[buildfit][grip]") {
+    std::vector<glm::mat3> R(7, glm::mat3(1.0f));
+    std::vector<glm::vec3> g{ { -0.01f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.04f, 0.0f, 0.0f }, { 0.065f, 0.0f, 0.0f },
+                              { 0.0f, 0.12f, 0.02f }, { 0.03f, 0.12f, 0.02f }, { 0.05f, 0.12f, 0.02f } };      // (12 cm over the gun: out of reach)
+    std::vector<glm::vec3> P = g;
+    const std::vector<int> parent{ -1, 0, 1, 2, 0, 4, 5 };
+    const int fingers[4][3] = { { 1, 2, 3 }, { 4, 5, 6 }, { -1, -1, -1 }, { -1, -1, -1 } };
+    const glm::vec3 tip[4] = { { 0.02f, 0.0f, 0.0f }, { 0.015f, 0.0f, 0.0f }, {}, {} };
+    build_fit::Wrap wr;
+    wr.cyl.p = glm::vec3(0.05f, -0.045f, 0.0f); wr.cyl.d = glm::vec3(0.0f, 0.0f, 1.0f); wr.cyl.touch = 0.025f;
+    wr.share = glm::vec3(1.1f, 1.0f, 0.5f); wr.w = 1.0f;
+    build_fit::wrap_fingers(R, P, g, parent, fingers, tip, glm::vec3(0.0f, 0.0f, -1.0f), wr);
+    for (int j = 0; j < 3; ++j)
+        for (int c = 0; c < 3; ++c) CHECK_THAT(glm::distance(R[size_t(1 + j)][c], R[size_t(4 + j)][c]), WithinAbs(0.0f, 1e-3f));
+}
+
 // THE SLEEVE IN THE OWN VIEW (2026-12-10, agent "grip4"): the cuff measured on the mesh, the forearm's rows thinned about its line.
 TEST_CASE("build fit: a forearm's cuff is measured near the wrist and thinned about the forearm's line", "[buildfit]") {
     std::vector<glm::vec3> pos;

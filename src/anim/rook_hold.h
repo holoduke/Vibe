@@ -8,6 +8,7 @@ inline void fit_rook(WeaponDef& w) {
     w.grip_r = rook::origin;
     w.grip_l = w.grip_r + glm::vec3(0,.031f,-.328f);
     w.fore_r = .0245f;
+    w.trigger = glm::vec3(-.002f,.012f,-.070f);      // (the front one of the two)
     w.muzzle = rook::muzzle;
     w.butt = w.grip_r + glm::vec3(0,.009f,.285f);
     w.sight = w.grip_r + glm::vec3(0,.094f,-.105f);

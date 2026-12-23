@@ -910,7 +910,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             const float flick=1.f+.10f*std::sin(anim_time_*1.7f+s*.37f)+.06f*std::sin(anim_time_*4.1f+s);
             const float r=std::max(w*(4.6f+3.0f*night),d*px_ang*kGlowMinPx);      // (each reaches well over the next: a band of light, not a string of beads)
             const float close=.10f+.90f*glm::smoothstep(20.f,260.f,d);       // (beside it the lava itself is the light, and the air is not a wall of it)
-            flash.billboard(p+glm::vec3(0,.55f*w,0),r,cam_right,cam_up,glm::vec3(.34f,.062f,.008f)*(.40f*close*day*k*flick*(.10f+.90f*night)*(1.f-.0004f*s)));
+            flash.billboard(p+glm::vec3(0,.55f*w,0),r,cam_right,cam_up,glm::vec3(.34f,.062f,.008f)*((.40f+.45f*night*glm::smoothstep(400.f,2000.f,d))*close*day*k*flick*(.10f+.90f*night)*(1.f-.0004f*s)));
             if (d>900.f || int(s/24.f)%2) return;
             const float near_k=k*(1.f-glm::smoothstep(520.f,900.f,d));
             for (int i=0;i<3;++i) {

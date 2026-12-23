@@ -817,8 +817,10 @@ vec3 living_skin(vec3 skin, vec3 p, float face, float pixel) {
         oil   = max(skin_blob(q, vec3(0.0, 1.742, -0.122), 0.022), 0.8 * skin_blob(q * vec3(0.55, 1.0, 1.0), vec3(0.0, 1.825, -0.100), 0.030));
     }
     float k = mix(0.35, 1.0, pale);
-    skin *= 1.0 + keep * k * (vec3(0.10, -0.13, -0.12) * mott);
-    skin *= 1.0 + k * (vec3(0.07, -0.13, -0.11) * flush + vec3(-0.10, -0.09, -0.03) * cool);
+    skin *= 1.0 + keep * k * (vec3(0.07, -0.08, -0.07) * mott);
+    skin *= 1.0 + k * (vec3(0.05, -0.07, -0.05) * flush + vec3(-0.10, -0.09, -0.03) * cool);
+    // (the tone a little toward grey: in the shade, where only the sky lights it, the pictures' orange came out brick red)
+    skin = mix(vec3(dot(skin, vec3(0.2126, 0.7152, 0.0722))), skin, 0.82);
     // (oil: smoother where it lies; between, the pores break the sheen)
     g_people_rough = clamp(g_people_rough - 0.09 * oil + 0.07 * keep * (people_vnoise(a * 420.0) - 0.5), 0.28, 0.88);
     return skin;

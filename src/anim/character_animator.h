@@ -60,6 +60,8 @@ struct AnimationSet {
         glm::vec3 a0{0.0f}, n0{0.0f}, b0{0.0f};  // at rest: wrist -> knuckles, out of the palm, a0 x n0
         float     palm = 0.08f;               // wrist to knuckles, metres
         float     index_side = 1.0f;          // +1 / -1: the turn about n0 that takes a finger towards the index finger's side
+        glm::vec3 bf[4]{};                    // each finger's own bend axis: b0 made square to the way the finger points at rest (bend_axis)
+        float     splay[4]{};                 // the turn about n0 that takes a finger from its rest splay to straight ahead (a0)
         glm::vec3 tip[4]{};                   // each finger's last bone, its joint to the tip (rest axes; rest_tail)
         bool      ok = false;
     };
@@ -156,6 +158,10 @@ struct WeaponDef {
     // thumb round the other side, pointing forward.
     HandPose  pose_r{ { { 0.30f, 0.62f, 0.30f }, { 1.02f, 1.32f, 0.80f }, { 1.10f, 1.38f, 0.85f }, { 1.18f, 1.42f, 0.88f } },
                       { 0.10f, 0.0f, 0.03f, 0.07f }, { 0.85f, 0.30f, 0.45f } };
+    // THE TRIGGER (2026-12-23, the owner: "correct hand positions with all types of guns"): where the index finger's tip lies, from
+    // grip_r (weapon frame; measured on each model - the rifle's here, the pistol's and the shotgun's where they are fitted). The
+    // finger is bent until it is as long as the way there and turned at the knuckle to it (anim/finger_wrap.h point_at).
+    glm::vec3 trigger{-0.003f, 0.034f, -0.053f};
     // The left hand under the fore-end: the palm carries it, the fingers come up round its far
     // side, a little fanned along it; the thumb lies along the near side.
     // (2026-12-10: the fingers less fanned - 0.13 / 0.02 / 0.07 / 0.16 read as a spread, open hand on a bare hand - and

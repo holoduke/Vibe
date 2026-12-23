@@ -105,4 +105,25 @@ inline float close(const Finger& f, const Cyl& c, float s0, float s_lo, float s_
     return best;
 }
 
+// A FINGERTIP PUT ON A POINT (2026-12-23: the trigger). The outer joints bend (the last 0.6 of the middle one's) until knuckle to tip is
+// as long as knuckle to `target`, then the knuckle takes the smallest turn that points the tip at it, `most` radians at the
+// furthest. Returns the three joints' turns from their parents; `pre[0]` and the bends in `c` are where the search starts from.
+inline void point_at(const Finger& f, glm::vec3 target, float most, glm::quat out[3]) {
+    const float want = glm::length(target - f.knuckle);
+    Finger g = f;
+    auto reach = [&](float m, glm::vec3 x[4]) { glm::quat r[3]; g.c[1] = m; g.c[2] = 0.6f * m; pose(g, 0.0f, x, r); return glm::length(x[3] - x[0]); };
+    glm::vec3 x[4];
+    float lo = 0.05f, hi = 1.70f;
+    for (int i = 0; i < 18; ++i) { const float m = 0.5f * (lo + hi); (reach(m, x) > want ? lo : hi) = m; }
+    reach(0.5f * (lo + hi), x);
+    const glm::vec3 a = x[3] - x[0], b = target - f.knuckle;
+    glm::quat turn(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::vec3 ax = glm::cross(a, b);
+    if (glm::dot(ax, ax) > 1e-14f) turn = glm::angleAxis(std::min(std::atan2(glm::length(ax), glm::dot(a, b)), most), glm::normalize(ax));
+    const glm::quat P = glm::normalize(glm::quat_cast(f.parent));
+    out[0] = glm::normalize(glm::inverse(P) * turn * P * g.pre[0] * glm::angleAxis(bend_at(g, 0, 0.0f), g.b));
+    out[1] = g.pre[1] * glm::angleAxis(bend_at(g, 1, 0.0f), g.b);
+    out[2] = g.pre[2] * glm::angleAxis(bend_at(g, 2, 0.0f), g.b);
+}
+
 }  // namespace vibe::anim::wrap

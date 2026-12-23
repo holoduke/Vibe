@@ -45,6 +45,8 @@ vec3 people_hair_spec(vec3 T, vec3 V, vec3 L, vec3 base, float rough) {
     // R (kHairR: its width and its share - THE SAME HAIR IN SUN AND SHADE, above)
     vec3 S = vec3(ph_gauss(r2 * 1.4142136 * kHairRWidth * max(cosHalf, 0.05), sum + 2.0 * s) * 0.25 * kHairRShare * cosHalf *
                   ph_fresnel(sqrt(clamp(0.5 + 0.5 * dot(L, V), 0.0, 1.0))));
+    // (2026-12-23: half in the hair's own hue - on brown and fair heads the white band lay as grey patches on the cards)
+    S *= mix(vec3(0.65), 0.7 * base / max(max(base.r, max(base.g, base.b)), 1e-3), 0.35);
     // TT
     float a = 1.0 / (1.19 / cosD + 0.36 * cosD);
     float h = cosHalf * (1.0 + a * (0.6 - 0.8 * cosPhi));
@@ -93,7 +95,7 @@ float people_hair_env(vec3 T, vec3 N, vec3 V, out vec3 Rc) {
     vec3  Np = N - T * dot(N, T);
     Np = dot(Np, Np) > 1e-8 ? normalize(Np) : N;
     Rc = normalize(-sv * T + cD * Np);
-    return ph_fresnel(cD * 0.7853982);
+    return 0.55 * ph_fresnel(cD * 0.7853982);      // (0.55: the strands beside it shade each one's mirror of the sky - whole, fair hair greyed)
 }
 // Light scattered many times through the hair (the reference: a dual-scattering table and a
 // hair-density volume - not ported). The cheap stand-in of the same family of models: a wrapped
