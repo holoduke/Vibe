@@ -71,4 +71,20 @@ bool sees(const npc::View& v, glm::vec3 at, Clear&& clear) {
     const auto eye=v.pos+glm::vec3(0,car ? 1.3f : 1.55f,0);
     return npc::armed::in_view(npc::armed::kOfficer,eye,v.yaw,at,false) && clear(eye,at);
 }
+
+// ANYBODY WHO SEES IT (2026-12-23, the owner: "when shooting someone and nobody else sees it then i should not get star"): a bystander on
+// foot or on a seat, or who drives a car, within kBystanderM with a clear line and it in front of him. Close by a shot turns every head.
+constexpr float kBystanderM = 60.f, kStartledM = 15.f;
+template<class Clear>
+bool bystander_sees(const npc::View& v, glm::vec3 at, Clear&& clear) {
+    if (v.hidden) return false;
+    const bool car=v.kind==npc::Kind::Car;
+    if (car ? v.pose!=npc::Pose::Drive : v.kind!=npc::Kind::Person) return false;
+    const auto eye=v.pos+glm::vec3(0,car ? 1.3f : v.pose==npc::Pose::Sit ? 1.2f : 1.55f,0);
+    const glm::vec2 d(at.x-eye.x,at.z-eye.z);
+    const float far_m=glm::distance(eye,at);
+    if (far_m>kBystanderM) return false;
+    if (far_m>kStartledM && glm::dot(d,glm::vec2(std::sin(v.yaw),-std::cos(v.yaw)))<-.17f*glm::length(d)) return false;
+    return clear(eye,at);
+}
 } // namespace vibe::traffic_law

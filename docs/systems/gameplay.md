@@ -529,6 +529,10 @@ The owner: "shooting someone gives 3 stars; police hunt you; armed military pers
   (`npc/armed.h in_view` + a static ray): after 4 s the HUD's stars flash (searching), every 75 s unseen one goes. Death
   (every way of dying: shot by a player or an NPC, run over, a shark, the menu's restart) or an ARREST (an officer within
   2.8 m of a player on foot who keeps under 1 m/s for 3 s: "BUSTED", $150 a star) clears it.
+- **NOBODY SAW IT, NO STARS** (2026-12-23, the owner: "when shooting someone and nobody else sees it then i should not get star"): a shot, somebody
+  hurt or somebody killed needs a bystander - on foot, on a seat or driving, within 60 m, a clear line, in front of him or within 15 m
+  (`traffic_law.h bystander_sees`, `wanted_seen`). The victim is none, and hearing alone is not enough. An armed victim with nobody else about calls it in
+  himself if he still stands 1.5 s later (`kReportS`). A person counts once, not once a bullet (`WantedState::counted`): a burst or a shotgun's pellets gave a star each.
 - **WHERE**: `vk_engine/people/wanted_world.cpp` (its state is that file's). Crimes come in by `wanted_crime(who, crime, at)`
   (`npc_hits.cpp npc_bolt_hits` - this machine's shot; `npc_event` - a client's NpcHit; `car_hits.cpp` - the driven car) and
   `wanted_shot(who, origin, dir)` (`combat.cpp fire_projectile` for this machine's player, `multiplayer.cpp` for a client's

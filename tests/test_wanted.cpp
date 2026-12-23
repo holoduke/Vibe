@@ -1002,3 +1002,26 @@ TEST_CASE("Patrols separate their search and stop leading when sight is lost", "
         }
     }
 }
+
+TEST_CASE("what nobody else sees brings no stars: who counts as a bystander", "[wanted]") {
+    for (auto c : {wt::Crime::Hurt,wt::Crime::Kill,wt::Crime::KillArmed}) CHECK(wt::needs_bystander(c));
+    for (auto c : {wt::Crime::ShotsFired,wt::Crime::ShotAtArmed,wt::Crime::RedLight,wt::Crime::PatrolHit}) CHECK_FALSE(wt::needs_bystander(c));
+    const auto open=[](glm::vec3,glm::vec3){return true;};
+    const auto wall=[](glm::vec3,glm::vec3){return false;};
+    vibe::npc::View v;                                    // (yaw 0 looks along -z)
+    v.kind=vibe::npc::Kind::Person;
+    v.pose=vibe::npc::Pose::Stand;
+    CHECK(law::bystander_sees(v,{0,1,-40},open));
+    CHECK_FALSE(law::bystander_sees(v,{0,1,-40},wall));
+    CHECK_FALSE(law::bystander_sees(v,{0,1,-70},open));
+    CHECK_FALSE(law::bystander_sees(v,{0,1,30},open));   // behind his back
+    CHECK(law::bystander_sees(v,{0,1,10},open));         // so near that he turns to the shot
+    v.hidden=true;
+    CHECK_FALSE(law::bystander_sees(v,{0,1,-10},open));
+    v.hidden=false;
+    v.kind=vibe::npc::Kind::Car;
+    v.pose=vibe::npc::Pose::Stand;
+    CHECK_FALSE(law::bystander_sees(v,{0,1,-10},open));  // a parked car sees nothing
+    v.pose=vibe::npc::Pose::Drive;
+    CHECK(law::bystander_sees(v,{0,1,-10},open));
+}

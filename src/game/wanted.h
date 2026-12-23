@@ -9,6 +9,9 @@
 //                (they fire back at once). Somebody hurt (struck by the player's car and left alive): 2.
 //                Somebody shot or killed: 3. A police officer or a soldier killed: 4. A kill while the level is 3
 //                or more already adds one star (to 6).
+//                NOBODY SAW IT, NO STARS (2026-12-23): all of these need somebody who sees it, other than the one it is done to. One
+//                person hurt or killed counts once, however many bullets or pellets hit. An armed one who is shot at with nobody
+//                else about reports it himself, if he is still standing kReportS later.
 //   DECAY        Only while no police (car or officer) and no armed soldier sees the player: after kSearchAfter
 //                seconds unseen the HUD shows SEARCHING (the stars flash); every kDecayS seconds unseen one star goes.
 //                Being seen again starts both clocks afresh.
@@ -28,6 +31,7 @@ constexpr int   kMaxStars = 6;
 constexpr int   kMilitaryStars = 4;
 constexpr int   kArmourStars = 5;
 constexpr int   kFighterStars = 6;
+constexpr float kReportS = 1.5f;          // an armed victim's own call for help takes this long
 constexpr float kDecayS = 75.0f;          // seconds out of sight a star lasts
 constexpr float kSearchAfter = 4.0f;      // seconds unseen before the police are said to be searching
 constexpr float kArrestR = 2.8f;          // metres: an officer this near ...
@@ -59,6 +63,10 @@ inline const char* crime_name(Crime c) {
 }
 inline bool needs_witness(Crime c) {
     return c == Crime::RedLight || c == Crime::Speeding || c == Crime::AutoTheft;
+}
+// These count when anybody else sees them, armed or not (traffic_law.h bystander_sees); the one it is done to does not count.
+inline bool needs_bystander(Crime c) {
+    return c == Crime::Hurt || c == Crime::Kill || c == Crime::KillArmed;
 }
 inline bool driving_offence(Crime c) {
     return needs_witness(c) || c == Crime::PatrolHit || c == Crime::OfficerHit;

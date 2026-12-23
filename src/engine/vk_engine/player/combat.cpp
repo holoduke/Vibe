@@ -381,7 +381,9 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         projectiles_.push_back(shot);
     };
     if (shotgun) {
-        p.ttl = std::min(p.ttl, 72.f / speed);
+        // (its reach is rook::reach_m, by the metre in update_projectiles. It was a time worked out from `speed`, which the physics caps at
+        // 1000 m/s: 15 ms - a frame or less, so most pellets were gone before the first look at whom they met)
+        p.ttl = std::min(p.ttl, .5f);
         const float phase = dir.x*137.f + dir.y*87.f;
         for (int i=1; i<rook::pellets; ++i) launch(p,rook::direction(dir,i,phase));
     }
@@ -418,7 +420,7 @@ void VulkanEngine::update_projectiles(float dt) {
     };
     for (auto it = projectiles_.begin(); it != projectiles_.end(); ) {
         it->ttl -= dt;
-        bool drop = it->ttl <= 0.0f;
+        bool drop = it->ttl <= 0.0f || (it->pellet && !it->hitscan && !std::isnan(it->prev_pos.x) && glm::distance(it->prev_pos, it->spawn_origin) > rook::reach_m);
         bool was_impact = false;
         bool was_voxel_hit = false;
         bool was_water_hit = false;
