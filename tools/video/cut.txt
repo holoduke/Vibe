@@ -3,7 +3,6 @@
 # The music (120 BPM) starts 1 s into its file, so the loading screen is 3.2 s: a bar every 2 s from 1.23 s;
 # the drops at 9.23, 33.23 and 73.23 s; the last boom at ~103 s.
 music 1.0
-teaser 9.0 27.6 35.3 53.3 69.3
 poster 101.6
 # ---- the open: the loading screen (3.2 s), from space down to the castle - the blast at the castle is the first drop
 loader     1.00  3.23
