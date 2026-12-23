@@ -196,6 +196,21 @@ material sole        -1 0.42 0.26 0.14
 material cream       -1 0.80 0.72 0.55
 material mesh_k      -5 0.05 0.05 0.055
 material rug_k       29 0.060 0.052 0.070 tile 0.5
+# the beach bar's bottles (tools/beach/labels.py): their glass, caps and labels
+material brass       -4 0.78 0.57 0.22
+material glass_c     -3 0.055 0.085 0.095
+material glass_g     -3 0.020 0.085 0.030
+material glass_a     -3 0.130 0.060 0.012
+material glass_b     -3 0.015 0.040 0.130
+material glass_r     -3 0.130 0.018 0.022
+material glass_o     -3 0.150 0.045 0.006
+material label       47 1.0 1.0 1.0
+material p_cream     -1 0.80 0.72 0.56
+material p_red       -1 0.66 0.05 0.04
+material p_yellow    -1 0.86 0.62 0.05
+material p_teal      -1 0.05 0.44 0.44
+material p_navy      -1 0.03 0.06 0.18
+material p_black     -1 0.022 0.022 0.025
 # the bar and the table
 material onyx        70 1.40 1.20 1.0 tile 2.6 glow 0.42 0.20 0.06 day
 material btl_g       -1 0.02 0.12 0.04 own 0.006 0.03 0.010

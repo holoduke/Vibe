@@ -28,12 +28,12 @@ def club_show():
             for s in (-1, 1): W.r('steel_k', x + s * .185 - .008, y - .025, z - .02, x + s * .185 + .008, y + .025, CH, .003)
         W.rig('laser', x, y - .22, z, (4.0 - x) * .06, -.05, 1.0)
     # two fog machines at the lip of the stage
-    for x, s in ((-1.6, 1), (9.6, -1)):
+    for x, s in ((-.1, 1), (8.1, -1)):
         f = Fr(x, 44.62, F + .55)
         with zone('c'):
             f.r('dark', -.17, -.25, .03, .17, .25, .25, .02, 3); f.tube('steel_k', [(-.15, 0, .24), (-.15, 0, .36), (.15, 0, .36), (.15, 0, .24)], .012, 8); f.cyl('chrome', (0, -.25, .15), (0, -.31, .15), .035, 18); f.cyl('dark', (0, -.312, .15), (0, -.30, .15), .022, 14)
             [f.r('steel_k', -.172, -.16 + k * .04, .07, .172, -.145 + k * .04, .2, .002) for k in range(9)]; f.r('btn_r', .08, .245, .18, .11, .255, .21, .002); f.tube('dark', [(-.1, .25, .1), (-.1, .4, .02), (-.3 * s, .8, .012), (-.2 * s, 1.6, .012)], .009, 6)
-        W.rig('fog', x, 44.28, F + .70, .32 * s, .10, 1.0)
+        W.rig('fog', x, 44.28, F + .70, .16 * s, .02, 1.0)
     # ---- what glows: cords stretched under the ceiling in twisted planes, tape on the columns and round the floor, a sun on the east wall
     with zone('d'):
         def cords(a0, a1, b0, b1, n, c):

@@ -313,6 +313,13 @@ vec3 vent_delta(vec3 d, int s) {
     return d;
 }
 
+// A NOZZLE'S JET (2026-12-23, the club's fog machines; engine/smoke_volume.h jet_speed / jet_width: keep in step): a source whose
+// w_vel_spin.w is -1. w_axle_hw: the way it blows and its speed at the mouth, w_centre_r.w the mouth's radius, w_vel_spin.x how far
+// the head of this blast has come. A free jet: fast and narrow at the mouth, wider by a ninth of the way, slower as 1 / the way.
+bool is_jet(int s) { return U.w_vel_spin[s].w < -0.5; }
+float jet_speed(float u0, float x) { return u0 * min(1.0, 1.1 / max(x, 0.01)); }
+float jet_width(float r0, float x) { return r0 + 0.11 * max(x, 0.0); }
+
 vec2 source_at(int s, vec3 p, ivec3 i) {
     vec3 d = p - U.w_patch_smoke[s].xyz;
     float c = pc.grid.x;
@@ -504,7 +511,7 @@ void main() {
         float swell = 0.0;
         for (int s = 0; s < ns; ++s) {
             float sm = U.w_patch_smoke[s].w;
-            if (sm <= 0.0) continue;
+            if (sm <= 0.0 || is_jet(s)) continue;
             vec3 d = cp - U.w_patch_smoke[s].xyz;
             if (level() == 0 && (src_kind(s) == 1 || src_kind(s) == 3)) d = vent_delta(d, s);
             d.y -= 0.15;
@@ -671,6 +678,21 @@ void main() {
         for (int s = 0; s < ns; ++s) {
             float sm = U.w_patch_smoke[s].w;
             if (sm <= 0.0) continue;
+            if (is_jet(s) && level() == 0) {
+                // (a blast's smoke is held to the free jet's own profile as its air is in pass 4: thick and narrow at the mouth, thinner as it
+                //  takes clean air in. Added a little a second instead it left at 14 m/s too thin to see and showed only where it had stopped)
+                vec3 d = p - U.w_patch_smoke[s].xyz, ax = U.w_axle_hw[s].xyz;
+                float x = dot(d, ax), head = U.w_vel_spin[s].x;
+                if (x < -0.5 * c || x > min(head, 6.5)) continue;
+                vec3 r = d - ax * x;
+                float b = max(jet_width(U.w_centre_r[s].w, x), 0.75 * c), q = dot(r, r) / (b * b);
+                if (q > 5.0) continue;
+                float beat = hash13(vec3(floor(x * 1.7 - U.par2.w * 9.0), float(s), 3.0));      // (it comes in surges that travel along it)
+                float want = sm * pow(min(1.0, 1.1 / max(x, 0.01)), 0.8) * exp(-q) * (0.65 + 0.45 * beat + 0.25 * hash13(vec3(i) + U.par2.w * 53.0))
+                           * (1.0 - smoothstep(3.5, 6.5, x)) * (1.0 - smoothstep(head - 0.5, head, x) * 0.7);
+                if (want > a.x) { float add = (want - a.x) * min(1.0, 30.0 * dt), sh = add / (a.x + add); a.x += add; e.w = mix(e.w, 0.8, sh); tk += vec3(src_share(s), 0.0) * add; }
+                continue;
+            }
             vec2 sw = source_at(s, p, i);
             // The volume of burning vapour is not the optical mass of
             // an equally large puff of tyre smoke.
@@ -738,6 +760,22 @@ void main() {
             float sm = U.w_patch_smoke[s].w;
             if (sm <= 0.0) continue;
             vec3 d = p - U.w_patch_smoke[s].xyz;
+            if (is_jet(s)) {
+                // The cells are as wide as the mouth: they cannot make the jet's first metres themselves. The air there is held to
+                // the free jet's own profile as far as this blast has come; past 5 m, and once it stops, the fluid is on its own.
+                vec3 a = U.w_axle_hw[s].xyz;
+                float x = dot(d, a), head = U.w_vel_spin[s].x;
+                if (x < -c || x > min(head, 6.5)) continue;
+                vec3 r = d - a * x;
+                float b = max(jet_width(U.w_centre_r[s].w, x), 0.8 * c), q = dot(r, r) / (b * b);
+                if (q > 6.0) continue;
+                float w = exp(-q), u = jet_speed(U.w_axle_hw[s].w, x);
+                vec3 nz = vec3(hash13(vec3(i) + U.par2.w * 61.0), hash13(vec3(i.zxy) + U.par2.w * 47.0), hash13(vec3(i.yzx) + U.par2.w * 53.0)) - 0.5;
+                float hold = min(1.0, 26.0 * dt) * (1.0 - smoothstep(3.0, 6.5, x)) * (1.0 - smoothstep(head - 0.6, head, x) * 0.6);
+                v.xyz += (a * u - Wp - v.xyz) * (w * hold);
+                v.xyz += nz * (u * 6.0 * dt * q * w * smoothstep(0.3, 1.5, x));      // (it tears at its edge, where it rubs on the still air)
+                continue;
+            }
             float rr = max(0.30, 0.85 * c);
             // (THE THROW IS A JET, not a ball: it reaches further along the way the tread throws than across it, and it
             //  comes in puffs - sixth round. A round lump of air pushed evenly made the two round balls over the wheels)

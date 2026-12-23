@@ -516,6 +516,7 @@ BrunaGround bruna_ground(vec2 xz, float h, vec3 Nn, float woods) {
     g.patchy = smoothstep(.22, .78, .62 * scp_noise(xz, .043, vec2(19., 6.)) + .38 * scp_noise(xz, .19, vec2(3., 47.)));
     if (h > kSnowLowest && field.y > 7.)
         g.drift = brunaRetention(snow_summer(h, .5, Nn.z), Nn.y, Nn.z, vent, field.y, max(0., -g.geology), basin.g);
+        g.drift = brunaCover(g.drift, h, Nn.y, Nn.z, vent, field.y, max(0., -g.geology), basin.g);
     return g;
 }
 

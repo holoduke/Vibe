@@ -241,6 +241,13 @@ TEST_CASE("Bruna retains summer snow only in sheltered pockets above the island 
             }
         }
     }
+    // The cover grows with the height, and leaves the crater's rim, the road and steep faces bare.
+    CHECK(brunaCover(0.f,300.f,.9f,0.f,400.f,30.f,.5f,.5f)==0.f);
+    CHECK(brunaCover(0.f,600.f,.9f,0.f,400.f,30.f,.2f,.5f)<=brunaCover(0.f,700.f,.9f,0.f,400.f,30.f,.2f,.5f));
+    CHECK(brunaCover(0.f,850.f,.9f,0.f,400.f,30.f,0.f,.5f)>.9f);
+    CHECK(brunaCover(0.f,850.f,.9f,0.f,100.f,30.f,1.f,.5f)==0.f);
+    CHECK(brunaCover(0.f,850.f,.9f,0.f,400.f,5.f,1.f,.5f)==0.f);
+    CHECK(brunaCover(0.f,850.f,.4f,0.f,400.f,30.f,1.f,.5f)==0.f);
     CHECK(brunaRetention(1.f,.4f,0.f,220.f,30.f,1.f,.5f)==0.f);
     CHECK(brunaRetention(1.f,1.f,0.f,118.f,30.f,1.f,.5f)==0.f);
     CHECK(brunaRetention(1.f,1.f,0.f,220.f,7.f,1.f,.5f)==0.f);

@@ -95,10 +95,12 @@ inline float attendance(Zone z, float h) {
     return std::max(h >= kHallOpen && h < 18.0f ? 0.45f : 0.0f, (h >= 17.0f || h < 2.0f) ? 0.45f + 0.55f * busy : 0.0f);
 }
 inline bool staff(Role r) { return r == Role::Clerk || r == Role::Dj || r == Role::Shake || r == Role::Tap || r == Role::Chef || r == Role::Waiter; }
+constexpr int kHouseGuest = 40;      // a cast line's group from here on: the guests of the house behind the DJ (tools/party/party_dj.py vip_deck)
 // Is person `i` of the rig there at that hour?
 inline bool there(const Cast& c, int i, float h) {
     if (c.role == Role::Bouncer) return between(h, kDoorFrom, kClubShut);
     if (c.role == Role::Queue) return between(h, kDoorFrom, 1.5f) && hash01(uint32_t(i), 3u) < 0.4f + 0.6f * ramp(since(h, kDoorFrom), 1.0f, 6.0f, 1.5f);
+    if (c.zone == Zone::Club && c.a >= kHouseGuest) return between(h, 21.0f, kClubShut);
     if (staff(c.role)) return c.zone == Zone::Club ? club_open(h) : hall_open(h);
     if (c.role == Role::Bowl) return attendance(c.zone, h) > 0.0f && (attendance(c.zone, h) > 0.9f || (c.a % 2) == 0);      // (by day every second lane)
     return hash01(uint32_t(i), 5u) < attendance(c.zone, h);

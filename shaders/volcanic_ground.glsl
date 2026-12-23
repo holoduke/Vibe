@@ -207,6 +207,7 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
         float summer=snow_summer(p.y,nz,slope.z);
         float shelter=basin.g+.34*(crag.r-.54)+.22*(chip.r-.54);
         drift=brunaRetention(summer,slope.y,slope.z,vent,f.y,drainage,shelter);
+        drift=brunaCover(drift,p.y,slope.y,slope.z,vent,f.y,drainage,shelter);
 #ifndef VIBE_WATER
         float spx=t*1.5*scene.viewport.w;
         drift=snow_edge(drift,p.xz,spx,1.1*(drainage-.35));
@@ -215,7 +216,8 @@ void brunaGround(vec3 p,float t,vec3 f,vec3 scanTint,inout vec3 albedo,inout vec
         // Ash accumulates around melting edges. Dark grit breaks up the
         // cleaner centres without a second set of texture reads.
         float dirt=.37+.41*(1.-drift)+.48*(midRock.g-.5)+.52*(grain.r-.54)+.26*chip.a;
-        stone=mix(stone,brunaIce(dirt)*(.82+.32*chip.r),drift);
+        float fresh=brunaSummit(p.y);                     // (up there it is this year's, clean and white)
+        stone=mix(stone,mix(brunaIce(dirt)*(.82+.32*chip.r),vec3(.735,.765,.81)*(.93+.12*chip.r),fresh*smoothstep(.35,.9,drift)),drift);
     }
     float barren = smoothstep(83.,142.,p.y+35.*(farRock.g-.55));
     float paved = 1.-smoothstep(4.53,4.76,f.y+.14*(grain.g-.5));
@@ -256,6 +258,12 @@ vec3 lavaEmission(float heat) {
     return vec3(9.*h2*heat,1.82*h4*heat,.155*h4*h4);
 }
 
+// BY DAY, FROM AFAR (2026-12-23, the owner: "during the day the lava is glowing too much from large distance"): in sunlight
+// the eye is stopped down and kilometres of lit air lie before it - a dull red thread. Beside it, and at night, as it was.
+float lavaSeen(float t) {
+    return 1.-.88*smoothstep(-.03,.22,scene.sun_direction.y)*smoothstep(110.,1100.,t);
+}
+
 // Read the crust's joint field at two scales. Advect coordinates before
 // erosion so fresh fissures and the clinker on their rims travel together.
 vec4 lavaPlates(vec2 p,float t) {
@@ -286,7 +294,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     // No snow and no soil lasts beside it: bare black clinker, wider in places.
     float burnt=1.-smoothstep(7.,30.,s.edge+14.*(brunaRock(d,57.,t).r-.5));
     col=mix(col,col*(.34/(1.+4.*dot(col,vec3(.2126,.7152,.0722)))),burnt);
-    col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
+    col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*lavaSeen(t)*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
     if (s.edge>2.+px) return;
     vec4 bank=brunaRock(d,21.,t);
     float margin=s.edge+1.7*(bank.r-.49)+.5*(bank.g-.48);
@@ -306,7 +314,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     hot=mix(hot,.12+.60*seam*(1.-.35*old),raft*.92);
     hot*=mix(.62,1.,smoothstep(0.,.35,inside));
     vec3 crust=col*(.16+.4*plate.z)+scene.sky_color.rgb*.014*(.4+plate.w);
-    col=mix(col,crust+lavaEmission(clamp(hot,0.,1.12)),wet);
+    col=mix(col,crust+lavaEmission(clamp(hot,0.,1.12))*lavaSeen(t),wet);
 }
 
 void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
@@ -329,7 +337,7 @@ void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
     float dist2=max(edge,0.)*max(edge,0.)+dy*dy;
     float bounce=(.12+.78*facing)*(1.-.86*cool)*(1.+.38*surge*pool)
                  * (1.-smoothstep(16.,32.,edge))/(1.+.068*dist2);
-    col+=vec3(.68,.083,.01)*bounce;
+    col+=vec3(.68,.083,.01)*bounce*lavaSeen(t);
     if (edge>2. || abs(dy)>1.) return;
 
     // Stationary banks freeze first. The moving surface follows the
@@ -375,5 +383,5 @@ void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {
     vec3 micro=normalize(vec3((plate.z-.5)*.87,1.,(fine-.44)*.81));
     float grazing=pow(1.-clamp(dot(-rd,micro),0.,1.),4.);
     crust+=scene.sky_color.rgb*(.012+.16*grazing)*(.42+fine);
-    col=mix(col,crust+lavaEmission(clamp(hot,.0,1.12)),wet);
+    col=mix(col,crust+lavaEmission(clamp(hot,.0,1.12))*lavaSeen(t),wet);
 }

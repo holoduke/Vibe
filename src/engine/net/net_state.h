@@ -57,7 +57,7 @@ struct PackedState {
     uint8_t  body;             // bits 0..3 PlayerState::body, 4..6 PlayerState::outfit, 7 pistol
     // The last nine bytes are either seat + aim + walking intent or a
     // deployed wing. Older peers ignore the wing tag (no seat bit).
-    uint8_t  seat, seat_t;     // (protocol 53) PlayerState::seat; seat_t x 255
+    uint8_t  seat, seat_t;     // (protocol 53) PlayerState::seat; seat_t x 255 (on no seat: PlayerState::dance)
     int8_t   seat_off[3];      // the seat's point less p, in 2 cm (+-2.54 m)
     uint8_t  seat_yaw;         // 2 pi / 256
     uint8_t  aim_dist;         // (protocol 56) pack_aim_dist
@@ -306,7 +306,7 @@ inline PackedState pack_state(const PlayerState& s) {
         float sy = std::fmod(s.seat_yaw, kTwoPi);
         if (sy < 0.0f) sy += kTwoPi;
         o.seat_yaw = uint8_t(uint32_t(std::lround(sy / kTwoPi * 256.0f)) & 0xFFu);
-    }
+    } else o.seat_t = s.dance;
     o.aim_dist = pack_aim_dist(s.aim_dist);
     {
         float wy = std::fmod(s.wish_yaw, kTwoPi);
@@ -353,7 +353,7 @@ inline PlayerState unpack_state(const PackedState& p) {
         s.seat_t = float(p.seat_t) / 255.0f;
         s.seat_x = s.px + float(p.seat_off[0]) * 0.02f; s.seat_y = s.py + float(p.seat_off[1]) * 0.02f; s.seat_z = s.pz + float(p.seat_off[2]) * 0.02f;
         s.seat_yaw = float(p.seat_yaw) / 256.0f * kTwoPi;
-    }
+    } else s.dance = p.seat_t;
     s.aim_dist = unpack_aim_dist(p.aim_dist);
     s.wish_yaw = float(p.wish_yaw) / 256.0f * kTwoPi;
     s.wish_push = float(p.wish_push) / 255.0f;

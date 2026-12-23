@@ -20,6 +20,8 @@ void brunaRockDrift(vec3 p,vec3 n,inout vec3 colour) {
     float vent=length(p.xz-brunaCentre+vec2(56.,28.));
     float drainage=max(0.,(128.-basin.b*255.)/127.);
     float drift=brunaRetention(snow_summer(p.y,.5,n.z),n.y,n.z,vent,field.y,drainage,basin.g);
+    drift=brunaCover(drift,p.y,n.y,n.z,vent,field.y,drainage,basin.g);
     vec3 snow=brunaIce(.37+.41*(1.-drift)+.45*(basin.r-.54));
+    snow=mix(snow,vec3(.735,.765,.81),brunaSummit(p.y)*smoothstep(.35,.9,drift));
     colour=mix(colour,snow,.9*drift*smoothstep(0.,.44,field.z));
 }

@@ -11,6 +11,8 @@ party::dj::Now party_dj_now();                           // where the DJ's hands
 bool party_dancing();                                    // the player dances (E on the club's floor): player_body.cpp, tps.cpp
 struct PlayerDance { const char* clip = nullptr; float share = 0.0f; };      // ... which clip, how far through its loop (0..1)
 PlayerDance party_player_dance();
+uint8_t party_dance_net();                               // the same for the network (PlayerState::dance: 0 none, 1 + which) ...
+PlayerDance party_dance_of(uint8_t dance, uint32_t who); // ... and what another player who sent that does, on the beat heard here: net/multiplayer.cpp
 bool party_indoors();                                    // the eye is inside the building, on any floor: sound_env.cpp
 bool party_sealed();                                     // the eye is in the cellar where no window, door or stair shows the outside: what grows, the sea and the clouds are not drawn (nature/vegetation.cpp, water/water_grid.cpp, render/atmosphere.cpp)
 bool party_crowd();                                      // the eye is among a crowd there: npc_world.cpp shows more bodies

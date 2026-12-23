@@ -80,3 +80,16 @@ TEST_CASE("wildlife: a walking deer's planted hooves stand still, its legs hold 
     }
     Animal g; g.kind = Deer; g.down = 1; const Skeleton m = pose(g); const Vec nose = point(root_of(g) * m[4], Vec(0, 1.13f, -.95f) * .48f); CHECK(nose.y < 0.32f); CHECK(nose.y > 0.0f);
 }
+TEST_CASE("wildlife: two players see the same herd in the same place, one who comes later too, and again after a fright", "[wild]") {
+    World a, b; const glm::vec3 eye = beside(Deer, 12, 70.0f), other = eye + glm::vec3(12, 0, 9); std::vector<Threat> t;
+    a.now = 5000.0;
+    const auto apart = [&] { float worst = 0; int n = 0; for (auto& x : a.a) if (x.active && x.kind == Deer) for (auto& y : b.a) if (y.active && y.group == x.group && y.rank == x.rank) { worst = std::max(worst, glm::distance(x.at, y.at)); ++n; } CHECK(n >= 2); return worst; };
+    for (int i = 0; i < 1500; ++i) a.tick(0.04f, eye, 12, t, open_land, see, tall);
+    b.now = a.now;                                            // (the second comes a minute later)
+    float worst = 0;
+    for (int i = 0; i < 3000; ++i) { a.tick(0.04f, eye, 12, t, open_land, see, tall); if (i % 2) b.tick(0.08f, other, 12, t, open_land, see, tall); if (i > 600 && i % 50 == 1) worst = std::max(worst, apart()); }
+    CHECK(worst < 7.0f);                                      // (not a pace: one is on its way a moment before the other)
+    for (World* w : { &a, &b }) w->scare(eye, 160.0f);
+    for (int i = 0; i < 6000; ++i) { a.tick(0.04f, eye, 12, t, open_land, see, tall); b.tick(0.04f, other, 12, t, open_land, see, tall); }
+    int calm = 0; for (auto& x : a.a) calm += x.active && x.kind == Deer && x.mode != Flee; CHECK(calm >= 2); CHECK(apart() < 7.0f);
+}

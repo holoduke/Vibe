@@ -85,17 +85,21 @@ TEST_CASE("the moves: many at once, hands up only at a drop", "[party][floor]") 
 
 TEST_CASE("the DJ: a hand on every control that moves, in reach, without a jump", "[party][dj]") {
     using namespace party::dj;
-    Desk d; double beats = 0.0; const float dt = 1.0f / 60.0f; Now was = now(beats, false, d); std::set<int> jobs; int moved = 0;
+    Desk d; double beats = 0.0; const float dt = 1.0f / 60.0f; Now was = now(beats, false, d); std::set<int> jobs; int moved = 0, scratched = 0;
     for (int k = 0; k < 60 * 180; ++k) {
         const Desk o = d; step(d, beats, dt, false); beats += dt * 126.0 / 60.0; const Now n = now(beats, false, d);
         for (int h = 0; h < 2; ++h) {
             jobs.insert(n.job[h]); const glm::vec3 g = n.hand[h].grip, shoulder((h ? 0.19f : -0.19f), 1.43f, -0.04f);
-            CHECK(glm::distance(g, was.hand[h].grip) / dt < 3.2f); CHECK(glm::distance(g, shoulder) < 0.70f);
+            CHECK(glm::distance(g, was.hand[h].grip) / dt < 3.2f); CHECK(glm::distance(g, shoulder) < (n.hand[h].grasp ? 0.74f : 0.70f));
         }
         const auto held = [&](glm::vec3 at) { return std::min(glm::distance(n.hand[0].grip, at), glm::distance(n.hand[1].grip, at)) < 0.13f; };
         for (int i = 0; i < kKnobs; ++i) if (std::abs(d.knob[i] - o.knob[i]) > 1e-4f) { ++moved; CHECK(held(knob_at(i))); }
         for (int i = 0; i < kFaders; ++i) if (std::abs(d.fader[i] - o.fader[i]) > 1e-4f) { ++moved; CHECK(held(fader_at(i, d.fader[i]))); }
+        for (int i = 0; i < 2; ++i) {      // (a record that does not run at its own speed has fingers on it, or is just let go)
+            const glm::vec3 c = deck_at(i); const float r = glm::length(glm::vec2(n.hand[i].grip.x - c.x, n.hand[i].grip.z - c.z));
+            if (d.speed[i] > 0.05f) { ++scratched; CHECK(r < kRecordR); CHECK(std::abs(n.hand[i].grip.y - c.y) < 0.04f); CHECK(n.hand[i].grasp == kTips); }
+        }
         was = n;
     }
-    CHECK(moved > 1500); CHECK(jobs.size() >= 6);
+    CHECK(scratched > 100); CHECK(moved > 1500); CHECK(jobs.size() >= 6);
 }

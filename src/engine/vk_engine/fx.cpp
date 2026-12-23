@@ -899,16 +899,17 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             glm::vec3 p = origin + plume::plume_offset(u,wind)
                         + glm::vec3(19.f*u*std::sin(seed),0,17.f*u*std::cos(seed));
             const float fade = vis*glm::smoothstep(.012f,.105f,u)*(1.f-glm::smoothstep(.62f,1.f,u));
-            const float heat = (.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,u));
+            const float heat = (1.f-.8f*(1.f-night)*glm::smoothstep(700.f,3000.f,range))*(.18f+.68f*burst.pulse)*(1.f-glm::smoothstep(.05f,.24f,u));
             psteam.push_back({p,r,1.22f,night,seed,(.76f+.62f*ash)*(1.f-.61f*u),fade,u*11.f,heat,4.f});
         }
         // The flank streams: the fumes over them, lit from below, and their glow in the haze - faint by day, wide at night.
         volcano::stream_points(eye,5200.f,1,[&](glm::vec3 p,float w,float s,float k) {
             const float d=glm::distance(p,eye);
+            const float day=1.f-(1.f-night)*glm::smoothstep(150.f,1100.f,d);      // (in sunlight its haze is not to be seen from afar)
             const float flick=1.f+.10f*std::sin(anim_time_*1.7f+s*.37f)+.06f*std::sin(anim_time_*4.1f+s);
             const float r=std::max(w*(4.6f+3.0f*night),d*px_ang*kGlowMinPx);      // (each reaches well over the next: a band of light, not a string of beads)
             const float close=.10f+.90f*glm::smoothstep(20.f,260.f,d);       // (beside it the lava itself is the light, and the air is not a wall of it)
-            flash.billboard(p+glm::vec3(0,.55f*w,0),r,cam_right,cam_up,glm::vec3(.34f,.062f,.008f)*(.40f*close*k*flick*(.10f+.90f*night)*(1.f-.0004f*s)));
+            flash.billboard(p+glm::vec3(0,.55f*w,0),r,cam_right,cam_up,glm::vec3(.34f,.062f,.008f)*(.40f*close*day*k*flick*(.10f+.90f*night)*(1.f-.0004f*s)));
             if (d>900.f || int(s/24.f)%2) return;
             const float near_k=k*(1.f-glm::smoothstep(520.f,900.f,d));
             for (int i=0;i<3;++i) {

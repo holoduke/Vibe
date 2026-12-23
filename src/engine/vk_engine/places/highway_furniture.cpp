@@ -551,6 +551,12 @@ void sign_post_boxes(glm::vec3 at, float reach, float half, std::vector<PhysicsW
     }
 }
 
+// Does another road than `own` run over this place, at this height?
+bool other_road(glm::vec3 q, int own) {
+    float d = 0.0f, h = 0.0f, along = 0.0f; int line = -1;
+    return highway::nearest(q.x, q.z, 5.2f, d, h, along, line) && line >= 0 && line != own && std::abs(h - q.y) < 2.0f;
+}
+
 void make_stations(glm::vec3 base, float wl) {
     g_st_made = true;
     g_st.clear();
@@ -692,6 +698,19 @@ void make_stations(glm::vec3 base, float wl) {
             if (deck_over(s.p - s.sea * kLampSide, kLampHigh + 0.5f) || deck_over(s.p - s.sea * (kLampSide - kLampArm), kLampHigh + 0.5f) || deck_over(s.p - s.sea * 6.7f, 1.6f)) g_mouth[i] |= 1;
         }
     }
+    // Another road's paving under the rail: open there, whatever made that road (2026-12-23, the owner: "there is also a barrier in the
+    // large ring road"). And where the seaward side changes hands the rail would run ACROSS the road from one verge to the other.
+    int crossed = 0, flipped = 0;
+    for (size_t i = 0; i < g_st.size(); ++i) {
+        const size_t e = i + 1 < g_st.size() ? i + 1 : i;
+        if (glm::dot(g_st[i].sea, g_st[e].sea) < 0.0f) { g_mouth[i] |= 2; g_mouth[e] |= 2; ++flipped; log::infof("[rail] changes sides at (%.0f, %.0f)", double(g_st[i].p.x), double(g_st[i].p.z)); }
+        for (int side = 1; side <= 2; ++side) {
+            const glm::vec3 q = g_st[i].p + g_st[i].sea * (side == 2 ? 6.35f : -6.7f);
+            if ((g_mouth[i] & side) || !other_road(q, 0)) continue;
+            g_mouth[i] |= uint8_t(side); if (side == 2) { ++crossed; log::infof("[rail] opened at (%.0f, %.0f) for another road", double(q.x), double(q.z)); }
+        }
+    }
+    if (crossed + flipped) log::infof("[rail] %d stations opened for other roads, %d changes of side", crossed, flipped);
     // The lamps: the station nearest the launch site, and 500 stations (2 km) either way along
     // the road (the course is a ring: counted round it).
     g_lamp.assign(g_st.size(), 0);
@@ -896,6 +915,11 @@ const std::vector<PassRun>& pass_runs() {
                     // including the collision boxes provided before streaming.
                     const auto rail=mid+5.47f*n;
                     if (rail.x>-2542.f && rail.x<-2534.f && std::abs(rail.z-3195.f)<11.f) continue;
+                    // ... and the mouth of a road that leaves the pass (the lake road: a package's `from pass`)
+                    if (other_road(rail,-1) || other_road(road[j]+5.47f*n0,-1) || other_road(road[j+1]+5.47f*n1,-1)) {
+                        log::infof("[rail] the pass's rail opened at (%.0f, %.0f)",double(rail.x),double(rail.z));
+                        continue;
+                    }
                     const auto drop=mid+26.f*n;
                     if (volcano::sample(drop.x,drop.z).height>mid.y-3.f &&
                         glm::dot(normal(j+2)-normal(j-2),glm::normalize(road[j+1]-road[j]))*side<.38f) continue;

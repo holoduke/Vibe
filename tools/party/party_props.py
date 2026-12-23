@@ -126,14 +126,49 @@ def seat_col(f, x, y, r=.2, h=.46): f.solid(x - r, y - r, 0, x + r, y + r, h)
 
 
 # ---- small things
+# THE BOTTLES are the beach bar's (2026-12-23, the owner: "use the same ones in the club"): its brands, its labels in the goods atlas (material
+# `label`, texture slot 47), the glass, cap and drink of each - tools/beach/labels.py is the one table of them.
+exec(open(os.path.join(ROOT, 'tools', 'beach', 'labels.py'), encoding='utf-8').read())
+SHAPE_NAMES = ('wine', 'squat', 'tall', 'round', 'square', 'beer')
+BRANDS = [(i, sh) for sh in SHAPE_NAMES for i, L in enumerate(LABELS) if sh in L[5]]
+_PROF = { 'wine': [(.034, .0), (.0375, .006), (.038, .17), (.034, .192), (.018, .222), (.0142, .240), (.0135, .302), (.0162, .305), (.0162, .32)],
+          'squat': [(.043, .0), (.0465, .006), (.047, .140), (.043, .156), (.026, .176), (.0145, .198), (.014, .262), (.017, .265), (.017, .28)],
+          'tall': [(.029, .0), (.0315, .005), (.032, .20), (.029, .222), (.015, .258), (.0122, .275), (.012, .332), (.015, .335), (.015, .35)],
+          'round': [(.047, .0), (.0515, .008), (.052, .125), (.047, .146), (.028, .172), (.0155, .190), (.015, .232), (.018, .235), (.018, .25)],
+          'beer': [(.027, .0), (.0298, .005), (.030, .118), (.026, .140), (.0135, .168), (.0118, .180), (.0115, .196), (.0132, .198), (.0132, .205)] }
+def _drink(name):
+    x, y = liquid_tile(name); return ((x + 32) / LABEL_ATLAS, (y + 32) / LABEL_ATLAS)
+def _liquid(m, name, prof, fill, seg=10, inset=.93):
+    pts = []; tile = _drink(name)
+    for k, (r, z) in enumerate(prof):
+        if z >= fill: r0, z0 = prof[k - 1]; pts.append(((r0 + (r - r0) * (fill - z0) / (z - z0)) * inset, fill)); break
+        pts.append((r * inset, max(z, .004)))
+    if name == 'clear': pts = [(pts[-1][0], pts[-1][1] - .004), pts[-1]]
+    M.lathe(m, pts + [(0, pts[-1][1])], seg, uvf=lambda i, k: tile)
 @tmpl
 def t_bottle(t, k):
-    r, h, n = ((.036, .20, .10), (.041, .17, .07), (.032, .23, .09), (.046, .14, .11), (.034, .19, .12))[k % 5]
-    M.lathe(t.m(('btl_g', 'btl_a', 'btl_c', 'btl_b', 'btl_r')[k % 5]), [(r * .9, 0), (r, .008), (r, h), (r * .8, h + .025), (.013, h + .055), (.013, h + n), (.016, h + n + .003), (.016, h + n + .016)], 10)
-    M.lathe(t.m(('lab_w', 'lab_y', 'lab_k')[k % 3]), [(r + .0008, h * .25), (r + .0008, h * .78)], 10); M.lathe(t.m(('dark', 'bronze', 'steel')[k % 3]), [(.0165, h + n), (.0165, h + n + .03), (.0, h + n + .032)], 10)
-def bottles(f, x0, x1, y, z, seed=0, step=.092):
-    x = x0 + .05; k = seed
-    while x < x1 - .03: stamp(f, t_bottle((k * 7 + k // 3) % 5), x, y + .02 * math.sin(k * 2.3), z); x += step + .012 * math.sin(k * 1.7); k += 1
+    """Bottle k: every brand in every shape it is sold in. Its label to -y."""
+    i, sh = BRANDS[k % len(BRANDS)]; name, _, _, gl, cap, _, drink = LABELS[i]; u0, v0, u1, v1 = label_uv(i); rng = random.Random(k * 7 + 1); m = t.m('label')
+    if sh == 'square':
+        M.rbox(t.m(gl), (-.040, -.040, 0), (.040, .040, .186), .009, 3); M.lathe(t.m(gl), [(.036, .184), (.030, .196), (.0142, .214), (.013, .265)], 14); w, z0 = .030, .046; z1 = z0 + 2 * w / LABEL_ASPECT
+        M.rbox(m, (-.0355, -.0355, .004), (.0355, .0355, .178 if rng.random() > .3 else rng.uniform(.06, .15)), .008, 2, uvf=lambda p, n: _drink(drink)) if drink != 'clear' else None
+        m.quad((-w, -.0408, z0), (w, -.0408, z0), (w, -.0408, z1), (-w, -.0408, z1), t=[(u0, v1), (u1, v1), (u1, v0), (u0, v0)]); M.lathe(t.m(cap), [(.0165, .254), (.0165, .286), (.0150, .290), (0, .291)], 14); return
+    prof = _PROF[sh]; M.lathe(t.m(gl), prof, 14); R_ = prof[2][0] + .0012
+    fill = prof[2][1] + .7 * (prof[-3][1] - prof[2][1]) if sh in ('wine', 'beer') or rng.random() > .3 else rng.uniform(.3, .95) * prof[2][1]
+    _liquid(m, drink, prof, fill, 10 if sh != 'beer' else 8)
+    top = prof[-1][1]; M.lathe(t.m(cap), [(prof[-1][0] + .0018, top - .014), (prof[-1][0] + .0018, top + .009), (prof[-1][0] - .001, top + .012), (0, top + .0125)], 12)
+    if sh == 'wine': M.lathe(t.m(cap), [(prof[5][0] + .0012, prof[5][1] + .002), (prof[6][0] + .0012, prof[6][1])], 12)
+    z0, h = { 'wine': (.045, .095), 'squat': (.028, .098), 'tall': (.060, .105), 'round': (.026, .088), 'beer': (.030, .072) }[sh]; ang = min(h * LABEL_ASPECT / R_, 2.7); n = 8
+    for q in range(n):
+        a0, a1 = -math.pi / 2 + ang * (q / n - .5), -math.pi / 2 + ang * ((q + 1) / n - .5); A, B = (math.cos(a0), math.sin(a0), 0), (math.cos(a1), math.sin(a1), 0); ua, ub = u0 + (u1 - u0) * q / n, u0 + (u1 - u0) * (q + 1) / n
+        m.quad((A[0] * R_, A[1] * R_, z0), (B[0] * R_, B[1] * R_, z0), (B[0] * R_, B[1] * R_, z0 + h), (A[0] * R_, A[1] * R_, z0 + h), n=[A, B, B, A], t=[(ua, v1), (ub, v1), (ub, v0), (ua, v0)])
+SPIRITS = [k for k, (i, sh) in enumerate(BRANDS) if sh not in ('wine', 'beer')]; WINES = [k for k, (i, sh) in enumerate(BRANDS) if sh == 'wine']; BEERS = [k for k, (i, sh) in enumerate(BRANDS) if sh == 'beer']
+def bottles(f, x0, x1, y, z, seed=0, step=.104, kinds=None):
+    """A row on a shelf, its labels to -y: twos and threes of a brand together, as a bar has them."""
+    x = x0 + .06; k = seed; kinds = kinds or SPIRITS; b = kinds[(seed * 5) % len(kinds)]; left = 1 + seed % 3
+    while x < x1 - .04:
+        stamp(f, t_bottle(b), x, y + .012 * math.sin(k * 2.3), z, .35 * math.sin(k * 3.1)); x += step + .010 * math.sin(k * 1.7); k += 1; left -= 1
+        if left <= 0: b = kinds[(b * 3 + k * 5 + 2) % len(kinds)]; left = 1 + (k * 7) % 3
 @tmpl
 def t_wine(t, full):
     M.lathe(t.m('glass_t'), [(.034, 0), (.034, .002), (.004, .008), (.0035, .09), (.02, .10), (.038, .13), (.036, .17), (.030, .20)], 18)
@@ -207,3 +242,91 @@ def _flat(pts):
             q = [(cx, y, cz), (a[0], y, a[1]), (b[0], y, b[1])]; m.tri(*q); m.tri(*q[::-1])
         m.quad((a[0], 0, a[1]), (b[0], 0, b[1]), (b[0], .05, b[1]), (a[0], .05, a[1])); m.quad((a[0], .05, a[1]), (b[0], .05, b[1]), (b[0], 0, b[1]), (a[0], 0, a[1]))
     return m
+
+
+# ---- behind and on a bar (2026-12-23): each stands on z 0, its front to -y
+@tmpl
+def t_cocktail(t, k):
+    """0 a coupe, 1 a highball with ice, a straw and a slice, 2 a short one with a block of ice, 3 a martini with an olive."""
+    g, m = t.m('glass_t'), t.m('label')
+    if k == 0: M.lathe(g, [(.034, 0), (.033, .002), (.004, .008), (.0035, .085), (.018, .095), (.046, .125), (.048, .145)], 20); tile = _drink('pink'); M.lathe(m, [(.004, .092), (.040, .122), (.044, .134), (0, .134)], 18, uvf=lambda i, q: tile); M.ellip(t.m('foam'), (0, 0, .134), .030, .030, .003, 14, 6)
+    elif k == 1:
+        M.lathe(g, [(.029, 0), (.031, .004), (.034, .150)], 20, cap0=True); tile = _drink('orange'); M.lathe(m, [(.028, .005), (.0315, .125), (0, .125)], 16, uvf=lambda i, q: tile)
+        for q in range(4): M.rbox(t.m('ice'), (-.018 + .010 * (q % 2), -.016 + .009 * (q // 2), .100 + .012 * q), (.004 + .010 * (q % 2), .006 + .009 * (q // 2), .120 + .012 * q), .003)
+        M.tube(t.m('neon_p'), [(.010, .0, .02), (.026, .006, .205)], .0025, 7); M.torus(t.m('orange'), (-.036, 0, .150), .018, .0045, 18, 8, 'xz'); M.cyl(t.m('drink_a'), (-.036, -.002, .150), (-.036, .002, .150), .016, 16)
+    elif k == 2: M.lathe(g, [(.036, 0), (.038, .004), (.040, .088)], 20, cap0=True); tile = _drink('amber'); M.lathe(m, [(.034, .008), (.036, .044), (0, .044)], 16, uvf=lambda i, q: tile); M.rbox(t.m('ice'), (-.020, -.020, .018), (.020, .020, .060), .005)
+    else: M.lathe(g, [(.036, 0), (.035, .002), (.004, .008), (.0035, .10), (.054, .165)], 22); tile = _drink('lime'); M.lathe(m, [(.004, .102), (.044, .152), (0, .152)], 18, uvf=lambda i, q: tile); M.cyl(t.m('steel'), (-.050, 0, .176), (.018, .004, .128), .0012, 6); M.ellip(t.m('drink_g'), (.004, .003, .138), .009, .009, .009, 12, 8)
+@tmpl
+def t_bucket(t, n):
+    """Champagne on ice: a hammered bucket with rings, n bottles leaning in it."""
+    M.lathe(t.m('chrome'), [(.080, 0), (.084, .004), (.108, .19), (.116, .198), (.116, .205), (.108, .204), (.080, .02)], 32)
+    for s in (-1, 1): M.torus(t.m('chrome'), (s * .118, 0, .150), .022, .004, 18, 8, 'xz')
+    for i in range(22): a = i * 2.4; r = .088 * math.sqrt((i + .5) / 22); M.rbox(t.m('ice'), (r * math.cos(a) - .013, r * math.sin(a) - .013, .165 + .008 * (i % 3)), (r * math.cos(a) + .013, r * math.sin(a) + .013, .190 + .008 * (i % 3)), .004)
+    for i in range(n):
+        dx = (.030, -.034)[i % 2]; ax = (dx, 0, .07); tip = (dx * 2.3, .0, .40); P = lambda u: tuple(ax[q] + (tip[q] - ax[q]) * u for q in range(3))
+        M.cyl(t.m('glass_g'), P(0), P(.42), .042, 18); M.cyl(t.m('glass_g'), P(.42), P(.66), .042, 18, False, .015); M.cyl(t.m('neon_a' if i else 'brass'), P(.60), P(1.0), .0165, 16, True, .0150); M.cyl(t.m('lab_y'), P(.12), P(.36), .0428, 18, False)
+@tmpl
+def t_espresso(t):
+    """A two-group machine: body, drip tray, group heads with handles, steam wands, cups on top."""
+    M.rbox(t.m('steel_k'), (-.38, -.20, .08), (.38, .24, .44), .025, 4); M.rbox(t.m('chrome'), (-.39, -.24, .40), (.39, .25, .455), .012, 3); M.rbox(t.m('chrome'), (-.36, -.28, .05), (.36, -.02, .085), .008); M.rbox(t.m('hole'), (-.34, -.265, .083), (.34, -.04, .088), .002, 1)
+    for i in range(16): M.cyl(t.m('steel'), (-.32 + i * .0427, -.26, .089), (-.32 + i * .0427, -.045, .089), .0022, 6)
+    for x in (-.32, .32): [M.cyl(t.m('dark'), (x, y, 0), (x, y, .06), .022, 14) for y in (-.18, .18)]
+    for x in (-.16, .16):
+        M.lathe(t.m('chrome'), [(.036, .245), (.040, .25), (.040, .30), (.030, .32), (.03, .36)], 24, (x, -.235, 0)); M.lathe(t.m('chrome'), [(.030, .222), (.036, .226), (.036, .246)], 24, (x, -.235, 0)); M.tube(t.m('dark'), [(x, -.265, .234), (x, -.32, .230), (x, -.40, .218)], .013, 10)
+        M.tube(t.m('chrome'), [(x - .008, -.235, .224), (x - .012, -.235, .205)], .004, 6); M.tube(t.m('chrome'), [(x + .008, -.235, .224), (x + .012, -.235, .205)], .004, 6); M.lathe(t.m('china'), [(.018, .090), (.030, .115), (.034, .145), (.031, .145), (.02, .10)], 18, (x, -.235, 0))
+    for s in (-1, 1): M.tube(t.m('chrome'), [(s * .335, -.21, .34), (s * .35, -.27, .32), (s * .345, -.29, .15)], .005, 8); M.cyl(t.m('dark'), (s * .30, -.20, .34), (s * .30, -.235, .34), .022, 16)
+    M.rbox(t.m('screen_g'), (-.05, -.205, .33), (.05, -.200, .37), .002, 1); M.tube(t.m('chrome'), [(-.37, -.22, .455), (-.37, -.22, .50), (.37, -.22, .50), (.37, -.22, .455)], .006, 8)
+    for i in range(16): M.lathe(t.m('china'), [(.034, .457), (.030, .487), (.018, .512), (0, .512)], 14, (-.30 + .085 * (i % 8), -.12 + .13 * (i // 8), 0))
+@tmpl
+def t_till(t):
+    M.rbox(t.m('dark'), (-.17, -.16, 0), (.17, .17, .085), .010); M.tube(t.m('steel'), [(0, .06, .08), (0, .08, .18)], .018, 10); p = [(-.17, -.06, .16), (.17, -.06, .16), (.17, .05, .37), (-.17, .05, .37)]
+    n = M.v_norm((0, -.21, .11)); m = M.Mesh(); q = [tuple(a[i] - n[i] * .018 for i in range(3)) for a in p]; m.quad(*p); m.quad(q[1], q[0], q[3], q[2]); [m.quad(p[(i + 1) % 4], p[i], q[i], q[(i + 1) % 4]) for i in range(4)]; t.m('dark').extend(m)
+    e = lambda u, v: tuple(p[0][i] + (p[1][i] - p[0][i]) * u + (p[3][i] - p[0][i]) * v + n[i] * .0015 for i in range(3)); t.m('screen_g').quad(e(.05, .06), e(.95, .06), e(.95, .94), e(.05, .94))
+    for i in range(4):
+        for j in range(3): a = lambda u, v: tuple(c + n[k] * .001 for k, c in enumerate(e(.09 + .21 * i + u * .18, .12 + .26 * j + v * .21))); t.m(('neon_b', 'neon_p', 'neon_v', 'screen')[(i * 2 + j) % 4]).quad(a(0, 0), a(1, 0), a(1, 1), a(0, 1))
+@tmpl
+def t_garnish(t):
+    """A tray of cut fruit under a lid, bar spoons and tongs in a tin, straws in a glass."""
+    M.rbox(t.m('steel'), (-.24, -.08, 0), (.24, .08, .055), .008); cols = ('drink_g', 'orange', 'drink_r', 'btn_y', 'leaf_y', 'drink_r')
+    for i in range(6):
+        x = -.20 + .08 * i; M.rbox(t.m('hole'), (x - .034, -.065, .054), (x + .034, .065, .0562), .001, 1)
+        for q in range(9): M.ellip(t.m(cols[i]), (x - .020 + .020 * (q % 3), -.040 + .040 * (q // 3) + .006 * math.sin(q * 2.1), .060), .013, .016, .009, 10, 6)
+    M.lathe(t.m('steel'), [(.036, 0), (.037, .12), (.034, .12), (.034, .01)], 22, (.33, 0, 0)); [M.cyl(t.m('chrome'), (.33 + .012 * math.cos(a), .012 * math.sin(a), .01), (.33 + .034 * math.cos(a), .034 * math.sin(a), .27), .0022, 6) for a in (.3, 1.5, 2.9, 4.4)]
+    M.lathe(t.m('glass_t'), [(.030, 0), (.034, .11)], 18, (.43, 0, 0), cap0=True); [M.cyl(t.m(('neon_p', 'white', 'neon_b', 'neon_a')[i % 4]), (.43 + .010 * math.cos(i), .010 * math.sin(i), .004), (.43 + .028 * math.cos(i), .028 * math.sin(i), .20), .0026, 6) for i in range(14)]
+@tmpl
+def t_tools(t):
+    """On a rubber mat: two shakers, a mixing glass, jigger, strainer, muddler."""
+    M.rbox(t.m('rug_k'), (-.26, -.10, 0), (.26, .10, .010), .004); [M.rbox(t.m('dark'), (-.25 + i * .026, -.09, .009), (-.238 + i * .026, .09, .013), .002, 1) for i in range(20)]
+    for x, y in ((-.19, .02), (-.08, .045)): M.lathe(t.m('chrome'), [(.036, .012), (.038, .016), (.046, .145), (.0465, .149), (.044, .152), (.040, .188), (.026, .212), (.0255, .218), (.0245, .246), (.018, .254), (0, .256)], 26, (x, y, 0))
+    M.lathe(t.m('glass_t'), [(.046, .012), (.048, .016), (.049, .160)], 24, (.03, .01, 0), cap0=True); tile = _drink('red'); M.lathe(t.m('label'), [(.044, .018), (.046, .075), (0, .075)], 18, (.03, .01, 0), uvf=lambda i, k: tile); M.cyl(t.m('chrome'), (.035, .015, .02), (.060, .035, .30), .0025, 6)
+    M.lathe(t.m('brass'), [(.021, .012), (.008, .055), (.026, .11)], 20, (.12, -.03, 0)); M.cyl(t.m('walnut'), (.18, -.05, .026), (.19, .08, .026), .013, 14); M.torus(t.m('chrome'), (.215, .0, .016), .030, .0035, 22, 6); M.cyl(t.m('chrome'), (.215, 0, .014), (.215, 0, .017), .028, 22); M.rbox(t.m('chrome'), (.209, -.09, .013), (.221, -.03, .016), .001, 1)
+@tmpl
+def t_glasses(t, k):
+    """Clean glasses upside down on a cloth, or stacked tumblers."""
+    M.rbox(t.m('white'), (-.20, -.11, 0), (.20, .11, .005), .002, 1)
+    for i in range(5):
+        for j in range(3):
+            x, y = -.16 + .08 * i, -.07 + .07 * j
+            if k % 2 == 0: M.lathe(t.m('glass_t'), [(.0385, .005), (.034, .105), (0, .107)], 14, (x, y, 0))
+            else: [M.lathe(t.m('glass_t'), [(.034, .005 + .045 * q), (.0385, .095 + .045 * q)], 14, (x, y, 0), cap0=(q == 0)) for q in range(2)]
+@tmpl
+def t_fruit(t):
+    M.lathe(t.m('bronze'), [(.05, 0), (.055, .008), (.03, .03), (.09, .055), (.135, .105), (.138, .108), (.128, .105), (.085, .062), (0, .05)], 30)
+    for i, (x, y, z, r, g) in enumerate(((-.05, -.03, .10, .037, 'orange'), (.035, -.045, .10, .036, 'orange'), (.0, .045, .10, .037, 'orange'), (.07, .035, .105, .029, 'drink_g'), (-.075, .035, .105, .029, 'drink_g'), (.0, .0, .150, .036, 'btn_y'), (.05, .0, .145, .028, 'drink_g'), (-.04, .02, .150, .031, 'btn_y'))): M.ellip(t.m(g), (x, y, z), r, r, r * .96, 16, 10)
+def fridge(f, x0, x1, y, z0, z1, seed=0):
+    """An under-bar fridge: glass doors, a cold light, two shelves of beer and wine. y its front."""
+    f.r('steel_k', x0, y, z0, x1, y + .40, z1, .006); f.r('hole', x0 + .03, y - .003, z0 + .04, x1 - .03, y + .002, z1 - .05, .001, 1); f.r('lamp_v', x0 + .05, y - .012, z1 - .075, x1 - .05, y - .006, z1 - .066, .002)
+    for r_ in range(2):
+        z = z0 + .06 + r_ * (z1 - z0 - .10) / 2; f.r('steel', x0 + .035, y - .070, z - .008, x1 - .035, y - .004, z, .002); bottles(f, x0 + .02, x1 - .02, y - .038, z, seed + r_ * 3, .070, BEERS)
+    f.r('glass_s', x0 + .03, y - .088, z0 + .03, x1 - .03, y - .080, z1 - .03, .002)
+    for a, b, c, d in ((x0, z0, x1, z0 + .035), (x0, z1 - .035, x1, z1), (x0, z0, x0 + .035, z1), (x1 - .035, z0, x1, z1), ((x0 + x1) / 2 - .018, z0, (x0 + x1) / 2 + .018, z1)): f.r('steel_k', a, y - .094, b, c, y - .076, d, .004)
+    for s in (-1, 1): f.tube('chrome', [((x0 + x1) / 2 + s * .035, y - .094, z0 + .12), ((x0 + x1) / 2 + s * .035, y - .118, z0 + .14), ((x0 + x1) / 2 + s * .035, y - .118, z1 - .14), ((x0 + x1) / 2 + s * .035, y - .094, z1 - .12)], .006, 8)
+def glass_rail(f, x0, x1, y, z, top, seed=0):
+    """A brass rack over the counter with stemmed glasses hanging in it."""
+    for s in (-.11, 0, .11): f.tube('brass', [(x0, y + s, z), (x1, y + s, z)], .006, 8)
+    for x in (x0, (x0 + x1) / 2, x1): f.tube('brass', [(x, y - .14, z), (x, y + .14, z)], .008, 8); f.cyl('brass', (x, y, z), (x, y, top), .006, 8)
+    n = int((x1 - x0) / .115)
+    for i in range(n):
+        for j, s in enumerate((-.055, .055)):
+            if (i * 5 + j * 3 + seed) % 7 == 0: continue
+            f.lathe('glass_t', [(.036, -.200), (.041, -.165), (.036, -.125), (.018, -.100), (.0035, -.090), (.0035, -.012), (.033, -.004), (.034, 0)][::1], x0 + .06 + i * .115, y + s, z, 14)
