@@ -35,8 +35,9 @@ bool  su_on()  { return SW_ON(16384); }
 // The open sea's wind (environment.cpp sea_wind: a breeze at least).
 float su_wind() { return max(scene.water_wind.z, scene.water_sun.z); }
 // The height of the waves that reach the surf zone (m): 0.6 of a fully developed sea's
-// Hs = 0.21 U^2 / g, x 1.4 for the swell that comes in from further out (2026-12-22: the breakers were lines, not waves): 0.5 .. 2.4 m, 1.15 m in a sea breeze of 7.9 m/s.
-float su_h0(float W) { return clamp(0.0185 * W * W, 0.50, 2.4); }
+// Hs = 0.21 U^2 / g, x 1.85 for the swell that comes in from further out (2026-12-22: the breakers were lines, not waves; 12-23: x 1.4 was a
+// knee-high ripple once a set's factors had been over it): 0.6 .. 2.6 m, 1.53 m in a sea breeze of 7.9 m/s.
+float su_h0(float W) { return clamp(0.0245 * W * W, 0.60, 2.6); }
 // The surf zone's width (m, out from the shoreline along the distance to the coast).
 float su_reach(float W) { return 20.0 + 2.0 * W; }
 // EACH WAVE ITS OWN CREST, AND SETS (2026-12-08, agent "water"; the owner at the beach bar: "sometimes waves connect
@@ -146,7 +147,7 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
             // The last backwash can still be draining when its clock wraps.
             if (tau < 3.0 && z0 > -0.3 && z0 < last)
                 s.film = max(s.film, su_film(z0, last, tau + 20.0 - kSuIn));
-            if (h > 0.0 && d >= -6.0 && d <= 16.0) {
+            if (h > 0.0 && d >= -6.0 && d <= 26.0) {
                 float k_in = (1.0 - smoothstep(0.8 * Rw, Rw, Df)) *
                              (1.0 - smoothstep(kSuIn, kSuIn + 1.6, tau));               // (it rises out of the sea at the zone's edge)
                 // shoaling (Green's law, from a depth of 3 x its height in)
@@ -173,10 +174,10 @@ SuAt su_at(float z0, float beta, float t, SuPl pl, float W) {
                 // plate). Two things now. The ROLL: the crest's thin line as it spills (0.7 m), and once broken the
                 // tumbling face and top of the bore, 0.62 - 1.34 m. The FOAM it leaves: thick right behind the roll,
                 // a third of that 3 m on, a trace at 8 m - an amount the shading turns into lace and streaks.
-                float fw = 0.62 + 0.72 * min(h, 1.0);
+                float fw = 0.80 + 1.05 * min(h, 1.2);      // (12-23: a third deeper - the roll was a white line)
                 float rl = smoothstep(0.7, 1.0, hb / max(h, 0.01)) * (1.0 - bk) * (1.0 - smoothstep(0.15, 0.55, abs(d)))
                          + bk * (1.0 - smoothstep(0.35 * fw, fw, d)) * smoothstep(-0.18, -0.05, d);      // (from the foot of its face: the face ahead of the white was a clear strip with dots along it)
-                float f = bk * (d >= 0.0 ? smoothstep(0.0, 0.3, d) * (0.60 * exp(-d / 2.4) + 0.25 * exp(-d / 8.5)) : 0.0);
+                float f = bk * (d >= 0.0 ? smoothstep(0.0, 0.3, d) * (0.72 * exp(-d / 3.2) + 0.32 * exp(-d / 12.0)) * (1.0 - smoothstep(17.0, 26.0, d)) : 0.0);
                 // (2026-12-22: its white thins with its height as the depth runs out - it was whole down to depth 0 and nothing on
                 //  the sand beside it: a straight seam along the still sea's level. The sheet's own foam takes over there.)
                 float shoal = smoothstep(0.0, 0.13, h);

@@ -52,6 +52,8 @@ On 2026-12-19 the median of the final four `w_terrain_water` reports at 1280 × 
 
 ## Breaking waves at the beach
 
+On 23 December 2026 the waves became higher (1.5 m in a sea breeze, was 1.15 m), the rolling white water a third deeper and the foam behind a breaker longer and whiter.
+
 The surf is one function, `su_at` in [water_surf.glsl](../../shaders/water_surf.glsl), with a CPU twin in [surf_wave.h](../../src/engine/surf_wave.h). Keep the two in step. Since 22 December 2026:
 
 - The swash runs up the sand in lobes a few metres wide (`SuPl.lobe`, 0.70 to 1.30 of the even run-up) with a finer scallop on them, and the front is ragged by a few tenths of a metre.

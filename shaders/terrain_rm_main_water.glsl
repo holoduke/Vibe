@@ -2753,7 +2753,12 @@
                             (0.34 * thru * lift * lift * clamp(wt_surf_crest + 0.8 * wt_surf_face, 0.0, 1.0));
             }
 #endif
-            baseTint = mix(baseTint, scene.water_foam_color.rgb * wt_white, foam_cover);
+            // (the surf's foam is thick with small bubbles: it gives back more of the light than a lake's lace - it read as a grey veil)
+            float wt_bright = 1.0;
+#ifndef VIBE_WATER
+            if (su_on()) wt_bright += 0.32 * clamp(1.6 * max(wt_surf_foam, wt_surf_roll), 0.0, 1.0);
+#endif
+            baseTint = mix(baseTint, scene.water_foam_color.rgb * wt_white * wt_bright, foam_cover);
         }
         // Reflection goes over the tinted water; foam is matte, so it
         // suppresses most (not all - it is wet) of the mirror.

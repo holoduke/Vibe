@@ -36,7 +36,7 @@ inline float smooth(float a, float b, float v) { const float t = std::clamp((v -
 
 constexpr float kIn = 11.0f;      // s: a front's run from the surf zone's outer edge to the shoreline
 constexpr float kSwash = 8.0f;    // s: the swash's run-up and backwash; the cycle is 20 s, four fronts 5 s apart
-inline float h0(float W) { return std::clamp(0.0185f * W * W, 0.50f, 2.4f); }     // the waves' height reaching the surf zone (m)
+inline float h0(float W) { return std::clamp(0.0245f * W * W, 0.60f, 2.6f); }     // the waves' height reaching the surf zone (m)
 inline float reach(float W) { return 20.0f + 2.0f * W; }                         // the surf zone's width (m)
 
 // The wave's set: 0 (a lull) .. 1 (the big ones). m = 4 n - j: one wave every 5 s, in groups of seven.
