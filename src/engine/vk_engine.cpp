@@ -23,6 +23,7 @@
 //   engine/physics_world.cpp — Jolt wrapper (rigid bodies + raycast)
 //   engine/mesh.cpp        — cube/cylinder/glTF mesh data → vertex/index VkBuffer
 //
+#include "engine/vk_engine/state/part_blas.h"
 #include "engine/vk_engine.h"
 #include "game/showcase_camera.h"
 #include "engine/vk_engine/settings_types.h"
@@ -1543,6 +1544,7 @@ void VulkanEngine::shutdown() {
     guarded("mesh_parts_grave", [&]{ mesh_parts_grave_flush(); std::vector<CastleMeshGpu> none; destroy_mesh_parts(none); });      // (the given-back parts still waiting: castle_mesh.cpp)
     guarded("part_blas", [&]{ partblas::shutdown(device_); });
     guarded("vmaDestroyAllocator", [&]{
+        if (allocator_) partblas::destroy_build_pool(allocator_);
         if (allocator_) vmaDestroyAllocator(allocator_);
         allocator_ = nullptr;
     });

@@ -262,6 +262,7 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
             bci.pQueueFamilyIndices = compute_queue_distinct_ ? shared_families : nullptr;
             VmaAllocationCreateInfo aci{};
             aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+            if (bgi.flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR) aci.pool = partblas::build_pool(allocator_);
             vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &g.blas_buf,
                                      &g.blas_alloc, nullptr),
                      "castle mesh blas buffer");
@@ -328,6 +329,7 @@ void VulkanEngine::build_mesh_part_blas(std::vector<CastleMeshGpu>& parts, bool 
         bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        aci.pool = partblas::build_pool(allocator_);
         vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &scratch, &scratch_alloc, nullptr), "mesh part blas scratch");
     }
     const VkDeviceAddress base = scratch_device_address(device_, scratch);

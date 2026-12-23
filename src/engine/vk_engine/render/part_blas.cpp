@@ -25,6 +25,7 @@
 namespace vibe::partblas {
 
 std::atomic<uint32_t> g_gen{ 1 };
+static VmaPool g_build_pool = nullptr;
 
 namespace {
 
@@ -248,6 +249,31 @@ void shutdown(VkDevice device) {
     if (g_pool) vkDestroyQueryPool(device, g_pool, nullptr);
     g_pool = VK_NULL_HANDLE;
     g_free_queries.clear();
+}
+
+// The structures as built and their scratch: large, and gone after a few frames. In blocks of their own: between them in the
+// shared blocks lay the meshes' small buffers, which stay, and eight 64 MB blocks were kept for a few MB each (2026-12-23).
+VmaPool build_pool(VmaAllocator allocator) {
+    static bool tried = false;
+    if (g_build_pool || tried) return g_build_pool;
+    tried = true;
+    VkBufferCreateInfo bci{};
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = 1u << 20;
+    bci.usage = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    VmaPoolCreateInfo pci{};
+    if (vmaFindMemoryTypeIndexForBufferInfo(allocator, &bci, &aci, &pci.memoryTypeIndex) != VK_SUCCESS ||
+        vmaCreatePool(allocator, &pci, &g_build_pool) != VK_SUCCESS)
+        g_build_pool = nullptr;                      // (no pool: the shared blocks, as before)
+    return g_build_pool;
+}
+
+void destroy_build_pool(VmaAllocator allocator) {
+    if (g_build_pool) vmaDestroyPool(allocator, g_build_pool);
+    g_build_pool = nullptr;
 }
 
 }  // namespace vibe::partblas
