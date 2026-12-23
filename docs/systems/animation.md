@@ -135,6 +135,20 @@ The `[player][momentum]` tests exercise the shipped skeleton, interrupted
 aiming, sprint posture, foot placement and switching views. The body drive
 tests compare local and remote input after a network round trip.
 
+### Hills, drops and scrambles
+
+`game/traversal.h` eases the slope along the way over a stride (`tilt`). From about
+10 degrees a hill costs pace, two thirds are left at 43, and a steep bank down is
+taken a little slower. The trunk leans into the climb: 8 degrees on the flat, 15 on
+a 20-degree hill, 21 on a 40-degree one (`CharacterAnimator`, the hill's lean beside
+`trunk_lean_target`). The hands come down only from 44 degrees and leave again under
+40. A drop is braced with the hands from 4.4 m; less is taken in the knees and the
+run goes on.
+
+`vibe_animgait motion` and `lean` now load `player_motion.qanim` and the player's own
+layers, as the game does; `--bare` measures without the layers. Known: on the shipped
+set alone (no LaFAN1 cook) the stop after the 10-degree ramp slides 16 cm/s with them.
+
 ## Pedestrian changes of pace
 
 Nearby unarmed NPCs use four short movements from `anim/pedestrian_motion.h`.

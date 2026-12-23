@@ -180,6 +180,7 @@ vec3 calcNormal(vec3 pos, float t) {
 // Land receivers follow the height bake to avoid self-intersection. A
 // water receiver already sits above it. Subtracting the depth of the
 // water from the ray here would start it on the bed and shadow the glint.
+float nf_shadow_h(vec2 xz, bool high) { return high ? nf_height_lin(xz) : nf_height(xz); }
 float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     // Driven by global Shadow softness slider × per-terrain
     // softness scale. Same combination the PCSS below uses so both
@@ -225,8 +226,16 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
     int fbm_steps = 0;
     bool  nf_recv = false;
     float nf_d0 = 0.0;
+    // ON THE MOUNTAINS TOO (2026-12-23): nf_height gives no answer over 188 m (a cone rises metres in one texel), so there every
+    // step worked the whole landscape out - 5.7 of the ground's 17 ms on the range at 2305 x 917. Read exactly, between the decoded
+    // texels, and from the receiver's own height over it, the same bake serves a slope as well.
+#ifndef VIBE_WATER
+    bool high = pos.y > 180.0 && !RMDBG(16384);
+#else
+    const bool high = false;
+#endif
     if (any(greaterThan(abs(pos.xz), vec2(kHeightmapSide * 0.5 - 2.0)))) {
-        float n0 = nf_height(pos.xz);
+        float n0 = nf_shadow_h(pos.xz, high);
         if (n0 > -1e8) { nf_recv = true; nf_d0 = waterReceiver ? 0.0 : pos.y - n0; }
     }
     // At home the baked ground casts, as the ground baked round the camera does beyond it
@@ -264,7 +273,7 @@ float calcShadow(vec3 pos, vec3 sunDir, bool waterReceiver) {
             // Beyond the home tile, on the ground baked round the camera: that ground is what
             // casts (one texture fetch a step, as home's shadows come from its baked ground),
             // with the ray starting as far above the bake as the receiver itself stands.
-            float nh = nf_height(p.xz);
+            float nh = nf_shadow_h(p.xz, high);
             if (nh > -1e8) {
                 float hn = p.y - nf_d0 - nh;
                 if (hn < 0.001) { res = 0.0; break; }
@@ -357,6 +366,11 @@ float grassCastShadow(vec3 pos, vec3 sunDir) {
 // Slope cutoff is applied per-frame so the slider (grass_slope_n_min)
 // affects both blades and the green underground tint in lock-step.
 // Altitude + water gating stay per-pixel since they need terrainY.
+#include "stony_land.glsl"
+float rm_stony(vec3 p) {
+    return stonyLand(tile_noise2(p.xz, 1.0 / 520.0, vec2(91.0, 17.0)), tile_noise2(p.xz, 1.0 / 170.0, vec2(7.0, 53.0)),
+                     tile_noise2(p.xz, 1.0 / 47.0, vec2(29.0, 3.0)), p.y - scene.water_params.y, max(abs(p.x), abs(p.z)));
+}
 float grassEligibility(vec2 worldXZ, float terrainY) {
     if (terrainY >= 75.0 || (scene.water_params.x > 0.5 && terrainY <= scene.water_params.y + 0.22)) return 0.0;
     vec2 mask_uv = (worldXZ / kHeightmapSide) + vec2(0.5);
@@ -599,7 +613,17 @@ void snow_ground(vec2 p, bool old_snow) {      // (winter's sheet lies everywher
     float mid = 0.0;
     RM_ONE_COPY for (int i = 0; i < (old_snow ? 3 : 1); ++i) {
         float e = i == 0 ? (old_snow ? 6.0 : 1.6) : i == 1 ? 28.0 : 0.9;
-        vec3 h3 = rm_m3_corner(i == 1 ? p - 14.0 : p, e, 3000.0);
+        vec2 q = i == 1 ? p - 14.0 : p;
+        vec3 h3;
+#ifndef VIBE_BAKE
+        // (per pixel, on the mountains' steep faces: the land's slope over 6 m and the hollow over 28 m from the near-field bake -
+        //  the formula nine times a pixel was 2.5 ms on the range at 2305 x 917. The metre-wide slope, the snow's edge, stays exact.)
+        if (old_snow && i < 2 && !RMDBG(536870912)) {
+            h3 = vec3(nf_height_lin(q), nf_height_lin(q + vec2(e, 0.0)), nf_height_lin(q + vec2(0.0, e)));
+            if (min(h3.x, min(h3.y, h3.z)) < -1e8) h3 = rm_m3_corner(q, e, 3000.0);
+        } else
+#endif
+        h3 = rm_m3_corner(q, e, 3000.0);
         vec3 n = normalize(vec3(h3.x - h3.y, e, h3.x - h3.z));
         if (i == 0) { g_mat_nm = g_snow_n = n; mid = h3.x; }
         else if (i == 1) g_snow_fill = clamp((0.5 * (h3.y + h3.z) - mid) * 0.45, -1.0, 1.0);

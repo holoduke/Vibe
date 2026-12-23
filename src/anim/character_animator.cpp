@@ -1865,7 +1865,18 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
             // towards a six-degree allowance above the pace and acceleration lean.
             const float excess = std::max(0.0f, L - lean_lp_ - 0.05f);
             const float correction = excess * excess / (0.05f + excess);
-            const float want = (trunk_lean_target(tuning.trunk_lean, speed, -v_local.y) - lean_lp_ - correction) * gain;
+            // INTO THE HILL (2026-12-23): uphill the weight goes over the front foot - 13 degrees at 45 - and down a bank a
+            // little back. The player's body only; two looks at the ground along the way.
+            float hill = 0.f;
+            if (in.player_motion && !airborne && in.ground_height && in.lod == 0 && speed > .3f) {
+                const glm::vec2 d = .6f * glm::vec2(in.velocity.x, in.velocity.z) / speed;
+                const float a = in.ground_height(in.ground_user, in.position.x + d.x, in.position.z + d.y);
+                const float b = in.ground_height(in.ground_user, in.position.x - d.x, in.position.z - d.y);
+                if (std::isfinite(a) && std::isfinite(b) && std::abs(a - b) < 2.4f) hill = std::clamp((a - b) / 1.2f, -1.f, 1.f);
+            }
+            spring_to(hill_, hill_v_, hill, .16f, dt);
+            const float into = hill_ > 0.f ? .23f * hill_ : .06f * hill_;
+            const float want = (trunk_lean_target(tuning.trunk_lean, speed, -v_local.y) + into - lean_lp_ - correction) * gain;
             fwd_turn = glm::mix(fwd_turn, std::clamp(-want, -0.8f, 0.8f), w);         // (rot_x(-a) leans forward by a)
         }
         rotate_in_model(base, glm::angleAxis(std::clamp(ex * k, -0.6f, 0.6f), glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(fwd_turn));

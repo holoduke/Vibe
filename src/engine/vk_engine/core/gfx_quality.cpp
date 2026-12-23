@@ -462,6 +462,7 @@ void VulkanEngine::prof_sweep_tick() {
         { "terrain: section 1 off", 1, [](R&) {} },
         { "terrain: close-up detail off (2)", 2, [](R&) {} },
         { "terrain: own sun shadow off (4)", 4, [](R&) {} },
+        { "terrain: snow slopes by the formula", 536870912, [](R&) {} },
         { "terrain: grass blade shadows off (8)", 8, [](R&) {} },
         { "terrain: plant shadow map off (16)", 16, [](R&) {} },
         { "terrain: ray-traced object shadows off (32)", 32, [](R&) {} },

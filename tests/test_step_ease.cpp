@@ -195,7 +195,7 @@ TEST_CASE("Traversal separates hard impacts, single steps and sustained climbs",
     t.finish(true, .32f, .03f, 0, dt);
     CHECK(t.pose().move == Traverse::Step);
     CHECK(t.climb == 0.f);
-    for (int i=0; i<60; ++i) t.finish(true,.02f,.02f,0,dt);
+    for (int i=0; i<60; ++i) t.finish(true,.025f,.02f,0,dt);
     CHECK(t.pose().move == Traverse::Climb);
     for (int i=0; i<60; ++i) {
         t.begin(false,true,4,false,dt);
@@ -205,9 +205,12 @@ TEST_CASE("Traversal separates hard impacts, single steps and sustained climbs",
     for (int i=0; i<10; ++i) t.finish(false,-.1f,.02f,-12,dt);
     t.finish(true,0,0,-12,dt);
     CHECK_FALSE(t.bracing());
-    for (int i=0; i<40; ++i) t.finish(false,-.1f,.02f,-12,dt);
+    for (int i=0; i<33; ++i) t.finish(false,-.1f,.02f,-13,dt);
+    t.finish(true,0,0,-13,dt);
+    CHECK_FALSE(t.bracing());      // (3.3 m: taken in the knees)
+    for (int i=0; i<48; ++i) t.finish(false,-.1f,.02f,-13,dt);
     CHECK(t.pose().move == Traverse::Fall);
-    t.finish(true,0,0,-12,dt);
+    t.finish(true,0,0,-13,dt);
     CHECK(t.bracing());
     CHECK(t.pose().move == Traverse::Recover);
     for (int i=0; i<200; ++i) t.begin(false,true,0,false,dt);
@@ -225,7 +228,7 @@ TEST_CASE("Running jumps over a rock only brace for a drop below takeoff", "[tra
         rocks.push_back({{.55f,-1,-8.95f}, {.55f,-.12f,-8.95f}, .62f});
     }
     SECTION("single jump down a bank") { twice = false; lower = 1.65f; }
-    SECTION("double jump off a cliff") { lower = 4.f; hard = true; }
+    SECTION("double jump off a cliff") { lower = 5.2f; hard = true; }
     const std::vector<collision::AABB> world{
         {{-2,-1,-.65f},{2,0,3}},
         {{-2,-1,-2.05f},{2,.48f,-1.55f}},
@@ -322,7 +325,7 @@ TEST_CASE("A running stride filters ripples before committing to a scramble", "[
     for (int hz : {60,120,240}) {
         const float dt = 1.f/hz;
         const float dx = 4.f*dt;
-        for (int degrees : {35,40}) {
+        for (int degrees : {40,46}) {
             game::Traversal t;
             int entries=0;
             bool climbing=false;
@@ -335,10 +338,30 @@ TEST_CASE("A running stride filters ripples before committing to a scramble", "[
                 climbing=now;
             }
             CAPTURE(hz,degrees);
-            CHECK(entries==(degrees==40 ? 1 : 0));
-            CHECK(climbing==(degrees==40));
+            CHECK(entries==(degrees==46 ? 1 : 0));
+            CHECK(climbing==(degrees==46));
             for (int i=0;i<hz/3;++i) t.finish(true,0.f,dx,0.f,dt);
             CHECK(t.pose().move==game::Traverse::None);
         }
     }
+}
+
+TEST_CASE("A hill costs pace gradually, whatever the frame rate", "[traversal]") {
+    auto pace = [](float slope, int hz) {
+        game::Traversal t;
+        for (int i=0; i<3*hz; ++i) t.finish(true, 3.f/hz*slope, 3.f/hz, 0.f, 1.f/hz);
+        return t.uphill_speed();
+    };
+    CHECK(pace(0.f,120) == 1.f);
+    CHECK(pace(.15f,120) > .99f);                      // a gentle rise is run as the flat
+    float last = 1.f;
+    for (float s=.2f; s<1.5f; s+=.1f) { const float p = pace(s,120); CHECK(p <= last+1e-4f); last = p; }
+    CHECK(pace(.70f,120) > .66f); CHECK(pace(.70f,120) < .85f);
+    CHECK(last > .30f); CHECK(last < .36f);            // hands and feet: as slow as before
+    CHECK(pace(-.9f,120) > .8f);
+    CHECK(std::abs(pace(.6f,60) - pace(.6f,240)) < .01f);
+    game::Traversal t;                                   // back on the flat it is over within a second
+    for (int i=0; i<360; ++i) t.finish(true,.02f,.03f,0.f,1.f/120);
+    for (int i=0; i<120; ++i) t.finish(true,0.f,.03f,0.f,1.f/120);
+    CHECK(t.uphill_speed() > .99f);
 }

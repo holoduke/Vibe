@@ -2926,7 +2926,10 @@ void dl_main(ivec2 frag, float z_buf) {
         float direct = (1.0 - shadow) * (bark ? smoothstep(0.04, 0.36, ndl_raw) : 1.0);
         float shade = woodland * (1.0 - direct) * daylight;
         spec_ambient *= 1.0 - dry * shade * (bark ? 0.50 : 0.35);
-        float bounce = shade * ao_floored * (0.42 + 0.58 * up) * (bark ? 0.14 : 0.045);
+        float bounce = shade * ao_floored * (0.42 + 0.58 * up) * 0.045;
+        // (2026-12-23, the owner: "contrast in forests is a bit white washed ... trunks". This was 0.14 for bark, from before the
+        //  light under the leaves had a term of its own - canopy_light, just below: a trunk in the shade got both, and stood paler than
+        //  the ground it grew from.)
         ambient_term += diff_albedo * vec3(1.0, 0.97, 0.85) * bounce * ambient_strength;
     }
     // THE LIGHT UNDER LEAVES (2026-12-20, "rsky"; sky_light.glsl canopy_light). The share of the sky a leaf or a
@@ -2934,7 +2937,9 @@ void dl_main(ivec2 frag, float z_buf) {
     // the sky's light down. Without it the inside of a wood had the sky's share alone - a twentieth of the sky -
     // and went black. For every tree and plant at every distance (it was a term for near leaves only, a share of
     // the old fill colour, that faded out by 80 m). Under a roof: open_k.
-    if (foliage) ambient_term += diff_albedo * canopy_light(1.0 - sky_share) * (open_k * mix(0.38, 1.0, ao_floored));
+    // (2026-12-23: it comes DOWN through the leaves - the under side of a limb and the foot of a trunk get less than a leaf's
+    //  upper side - and wood lets none of it through itself)
+    if (foliage) ambient_term += diff_albedo * canopy_light(1.0 - sky_share) * (open_k * mix(bark ? 0.16 : 0.32, 1.0, ao_floored) * (bark ? 0.42 + 0.34 * up : 0.80 + 0.20 * up));
     // BLACK LIGHT (2026-12-22, the club; state/lights.h black_light): what is white in cloth and paint holds a brightener that turns the
     // light one does not see into a blue-white one does; loud dyes glow in their own colour. Skin, hair, eyes and dull things do not.
     if (vl_on()) {

@@ -512,6 +512,9 @@
                 // scree: where the slope is between turf and rock, in patches of a few metres
                 float sm = smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - rm_road.x - rm_road.y);
                 if (sm > 0.01) sm *= smoothstep(0.34, 0.60, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);
+                // (the rich rocky stretches away from the volcano: stony_land.glsl - the same patches, on ground of any slope)
+                float land_s = rm_far_chart() ? 0.0 : rm_stony(pos) * (1.0 - smoothstep(0.62, 0.95, rockw)) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
+                if (land_s > 0.01) sm = max(sm, 0.94 * land_s * smoothstep(0.30, 0.62, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3));
                 if (sm > 0.01) {
                     vec3 mC = max(textureLod(u_albedo[kGlScree], vec2(0.5), 12.0).rgb, vec3(0.02));
                     vec4 nC; vec3 aC;
@@ -971,7 +974,11 @@
 #ifdef VIBE_BAKE
     if (g_snow > 0.01 || pos.y > kSnowLowest - 1.0) snow_ground(pos.xz, pos.y > kSnowLowest - 1.0);
 #else
+    // (2026-12-23, the owner on the long range: "low detail snow and high detail changing when I am moving". A steep face is worked
+    //  out here, per pixel, beside baked ground. Without this it asked its own fine normal where snow lies - speckles - where the
+    //  baked texel beside it asks the land's slope - a clean rim -, and the border between the two moved with the eye.)
     if (g_snow > 0.01 && t < 60.0 && (g_bake_why == 2 || g_bake_why == 3)) snow_ground(pos.xz, pos.y > kSnowLowest - 1.0);
+    else if (g_snow <= 0.01 && t < 2500.0 && pos.y > kSnowLowest - 1.0 && rangeClimateY(pos.y, pos.xz) > kSnowLowest - 1.0) snow_ground(pos.xz, true);
 #endif
     if (!g_mat_nm_ok && g_nb_ok) g_mat_nm = g_snow_n = normalize(vec3(g_nb.x, 1.0, g_nb.y));
     else if (!g_mat_nm_ok) g_mat_nm = g_snow_n = nor;

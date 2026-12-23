@@ -16,13 +16,19 @@ struct TraversalPose {
 // provider has run. The animation never supplies collision or root travel.
 struct Traversal {
     static constexpr float stride_length = 1.04f;
-    static constexpr float slide_time = .94f, recovery_time = 1.55f;
+    static constexpr float slide_time = .94f, recovery_time = 1.30f;
     float slide = 0, recovery = 0, step = 0, drop = 0, falling = 0;
     float climb = 0, cycle = 0, steep_time = 0, grade = 0;
+    float tilt = 0;      // the ground's slope along the way, eased over a stride: + up, - down (rise over run)
     bool crouch_held = false, right = false, jumping = false;
 
-    float uphill_speed() const { return 1.f - .67f * climb; }
-    bool bracing() const { return recovery > .27f; }
+    // A hill costs pace long before the hands are needed (2026-12-23): full speed to about 10 degrees, two thirds at 43,
+    // a scramble a third. Down a steep bank the steps are held back a little.
+    float uphill_speed() const {
+        auto ease = [](float x) { x = std::clamp(x, 0.f, 1.f); return x*x*(3.f-2.f*x); };
+        return (1.f - .36f*ease((tilt-.18f)/.75f) - .16f*ease((-tilt-.35f)/.60f)) * (1.f - .48f*climb);
+    }
+    bool bracing() const { return recovery > .36f; }
 
     // Called only for an accepted impulse. Keep the height gained on the
     // first jump, even through the apex. A late air jump can arrest a fall.
@@ -58,7 +64,8 @@ struct Traversal {
             if (drop >= 2.4f && vy < -1.f) falling += dt;
             else falling = 0;
         } else {
-            if (drop >= 3.2f && vy < -10.f) recovery = recovery_time;
+            // (from 4.4 m: a storey and a half. Less is taken in the knees and the run goes on.)
+            if (drop >= 4.4f && vy < -12.f) recovery = recovery_time;
             jumping = false;
             drop = falling = 0;
             if (dy > .21f && dy <= .51f && distance > .001f && step <= 0 && !recovery && !slide) {
@@ -66,6 +73,9 @@ struct Traversal {
                 right = !right;
             }
         }
+        if (grounded && distance > .25f*dt && std::abs(dy) < .18f)
+            tilt += (std::clamp(dy/distance, -1.2f, 1.2f) - tilt) * (distance/(stride_length+distance));
+        else if (distance <= .25f*dt) tilt *= std::exp(-3.f*dt);
         // Sustained uphill movement only. Isolated risers never start a scramble.
         // A single steep patch on a runnable hill must not pull the body
         // down onto its hands. Measure the grade over roughly one stride,
@@ -78,7 +88,7 @@ struct Traversal {
             if (grade == 0.f) grade = std::min(sample, .62f);
             grade += (sample-grade) * (distance/(stride_length+distance));
         } else grade = 0.f;
-        const bool uphill = rising && grade > (steep_time > .075f ? .69f : .82f);
+        const bool uphill = rising && grade > (steep_time > .075f ? .84f : .98f);      // (the hands from 44 degrees, let go under 40)
         steep_time = std::clamp(steep_time + (uphill ? dt : -2.f*dt), 0.f, .14f);
         const bool scrambling = steep_time > .075f && !falling && vy <= .5f;
         climb = std::clamp(climb + (scrambling ? 5.f : -7.f)*dt, 0.f, 1.f);

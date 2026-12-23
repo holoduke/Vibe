@@ -64,7 +64,9 @@ float vr_exposure(float slope, float above_water, float lawn, float hash) {
 // lift: the drawn ground's mean rise over the height map round the foot (tree_roots.h encode_lift: the instance's
 // rot_arch_phase.w = -(1 + cm)) - the roots stand on the ground as drawn, not on the height map under it.
 void vr_follow_ground(inout vec3 wp, inout vec3 N, float w, vec3 base, float s, float phase, float lift) {
-    wp.y += lift;
+    // (what lies on the trunk's own wall stays with the trunk - tree_roots.h foot_hold, keep in step)
+    float follow = 1.0 - (1.0 - w) * smoothstep(0.10, 0.80, (wp.y - base.y) / max(s, 0.01));
+    wp.y += lift * follow;
     int src = vr_source(base.xz);
     if (src == 0) return;
     vec2 org = src == 2 ? vr_nf_origin() : vec2(0.0);
@@ -80,8 +82,8 @@ void vr_follow_ground(inout vec3 wp, inout vec3 N, float w, vec3 base, float s, 
     float hash = fract(phase * 0.7548777 + 0.31);
     float e = vr_exposure(length(grad), g0 - scene.water_params.y, lawn, hash);
     float dy = clamp(gv - g0, -8.0, 8.0);                         // (tree_roots.h kMaxDy - keep in step)
-    float k = dy < 0.0 ? 1.0 : w - 0.6 * (1.0 - w);                // (tree_roots.h ground_offset: the high side buries the buttresses)
-    wp.y += k * dy - (1.0 - e) * 0.04 * s;
+    float k = (dy < 0.0 ? 1.0 : w - 0.6 * (1.0 - w)) * follow;                // (tree_roots.h ground_offset: the high side buries the buttresses)
+    wp.y += k * dy - (1.0 - e) * 0.04 * s * follow;
     // (the normal of a surface sheared by k x the ground's gradient)
     vec2 sh = k * grad;
     N = normalize(vec3(N.x - sh.x * N.y, N.y, N.z - sh.y * N.y));

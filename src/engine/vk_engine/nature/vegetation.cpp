@@ -405,7 +405,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         ainfo.push_back(glm::vec4(veg_arch_[a].radius, veg_arch_[a].height * 0.5f,
                                   // (+100 = sculpted and baked in Blender: detail comes from its texture)
                                   rock ? -float(++rock_variant + (veg_arch_[a].baked >= 0 ? 100 : 0)) : (veg_has_imp_[a] ? float(++imp_row) : 0.0f),
-                                  float(veg_arch_[a].species)));
+                                  float(veg_arch_[a].species) + (veg_arch_[a].dead ? 0.25f : 0.0f)));      // (.25: a dead tree - its bark is grey, veg.vert)
     }
     // Keep the original archetype prefix for vertex, cluster and card
     // shaders. The culler alone reads the three cylinders per archetype.

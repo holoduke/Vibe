@@ -1,0 +1,25 @@
+// stony_land.glsl - RICH ROCKY GROUND AWAY FROM THE VOLCANO (2026-12-23, the owner: "I like the rocky terrain we have at the volcano.
+// In places away from the volcano can we also have this rich terrain with stones and other stuff. Not everywhere of course").
+// Stretches some hundreds of metres across, a sixth or so of the open country: scree and stones on the ground, loose stones and
+// blocks with their chips round them, less turf. One rule for all of it, read by the ground (terrain_rm_main_ground.glsl), the
+// stones, grass and plants (stone_carpet.glsl scp_weight, tuft_place.comp) and the blocks (engine/stony_land.h, objects.cpp).
+// a, b, c: the world's tiling value noise at kStonyK (the caller's own: tile_noise2, scp_noise, scarpet::noise - the same
+// everywhere on the planet); above: metres over the sea; out: the larger of |x|, |z| (the castle's grounds stay as they are).
+#ifndef STONY_LAND_GLSL
+#define STONY_LAND_GLSL
+#ifdef __cplusplus
+#define STONY_FN inline
+#else
+#define STONY_FN
+#endif
+STONY_FN float stonyStep(float a, float b, float x) {
+    float t = (x - a) / (b - a);
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return t * t * (3.0f - 2.0f * t);
+}
+STONY_FN float stonyLand(float a, float b, float c, float above, float out_m) {
+    float n = 0.60f * a + 0.27f * b + 0.13f * c;
+    return stonyStep(0.605f, 0.70f, n) * stonyStep(9.0f, 24.0f, above) * stonyStep(420.0f, 900.0f, out_m);
+}
+#undef STONY_FN
+#endif

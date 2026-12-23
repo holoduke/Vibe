@@ -82,6 +82,7 @@ struct Source {
     glm::vec3 throw_vel{0.0f};      // the air's velocity there (m/s)
     float     heat = 0.0f;
     glm::vec4 fire_flow{0.0f};      // burning vehicle only: vent-relative slip (m/s), strength
+    glm::vec3 ground_n{0.0f};       // the ground's normal under it, for what is no car (a falling stone on a steep slope); 0: not said
 };
 
 // THE SOURCE BUDGET (2026-12-14; the owner: "very occasionally I still see the old sprite smoke with cars sliding"): kMaxSources
@@ -266,7 +267,7 @@ inline glm::vec4& field_corner() { static glm::vec4 c(0.0f); return c; }
 // wheel gives it (car_smoke.h dust_step / dust_throw). False only where the volume does not take it (off, VIBE_DUST_SPRITES, outside
 // the field): the caller then makes particles. A full budget is no reason any more (budget_pick). `key`: what it belongs to (one per
 // vehicle). `half_width` / `spin` (< 0: rolling) of the wheel. Defined in vk_engine/car_smoke.cpp.
-bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axle, float radius, glm::vec3 car_vel, glm::vec3 throw_vel, float mass, glm::vec3 color, float half_width = 0.12f, float spin = -1.0f);
+bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axle, float radius, glm::vec3 car_vel, glm::vec3 throw_vel, float mass, glm::vec3 color, float half_width = 0.12f, float spin = -1.0f, glm::vec3 ground_n = glm::vec3(0.0f));
 
 inline glm::vec3 extent() { return glm::vec3(float(kNX), float(kNY), float(kNZ)) * kCell; }
 // Limit fine-grid lighting and tighter ray steps to fires near that grid.

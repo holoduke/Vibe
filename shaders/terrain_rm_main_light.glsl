@@ -571,6 +571,12 @@
         float wl = scene.water_params.y;
         float turf = out_k * smoothstep(wl + 1.2, wl + 2.6, pos.y) * (1.0 - smoothstep(52.0, 70.0, pos.y)) *
                      (1.0 - smoothstep(0.25, 0.60, 1.0 - nor.y));
+        float land_s = turf > 0.0 && !rm_far_chart() ? rm_stony(pos) : 0.0;      // (the rich rocky stretches: stony_land.glsl)
+        if (land_s > 0.0) {
+            float sp = smoothstep(0.30, 0.62, tile_noise2(pos.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(pos.xz, 0.71, vec2(11.0)) * 0.3);
+            sp = mix(sp, 0.55, smoothstep(150.0, 500.0, t));
+            turf *= 1.0 - 0.86 * land_s * sp;
+        }
         if (turf > 0.0) {
             // The patches of green and brown: value noise read straight has edges along the world's
             // grid (ruled lines across the meadow, seen from a little way up). Read on a bent copy

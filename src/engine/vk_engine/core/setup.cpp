@@ -580,6 +580,9 @@ void VulkanEngine::init_vulkan() {
     VmaVulkanFunctions vma_fns{};
     vram_track_functions(vma_fns);           // (VIBE_LOG_VRAM: each image's shape for the report, mem_log.cpp)
     aci.pVulkanFunctions = &vma_fns;
+    // (Blocks of 64 MB, not the default 256: a block is given back only when it is empty, and what is freed after the start and as
+    //  places come and go left 932 of 5385 MB reserved and unused. 2026-12-23; the [vram-report] line says how much it is.)
+    aci.preferredLargeHeapBlockSize = 64ull << 20;
     if (mem_budget_ext) aci.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
     vk_check(vmaCreateAllocator(&aci, &allocator_), "vmaCreateAllocator");
 

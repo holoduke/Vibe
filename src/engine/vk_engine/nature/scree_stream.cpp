@@ -16,6 +16,7 @@
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/physics_world.h"
 #include "engine/gpu_particles.h"
+#include "engine/smoke_volume.h"
 #include "engine/world_sound.h"
 #include "engine/globe.h"
 #include "engine/log.h"
@@ -36,23 +37,7 @@ void stone_impact(WorldSound* sound, glm::vec3 at, glm::vec3 kick, float radius)
     const auto land = volcano::sample(at.x,at.z);
     const bool paved = land.road < volcano::half_width;
     if (sound) sound->impact(paved ? impact_audio::Asphalt : impact_audio::Stone, at, strength);
-    if (!gpup::on() || at.y > land.height + radius*2.f + .5f) return;
-    gpup::Burst dust;
-    dust.kind = gpup::Dust;
-    dust.count = uint32_t(3 + 9*strength);
-    dust.pos = at;
-    dust.pos_jit = glm::vec3(.11f);
-    dust.vel = glm::normalize(kick)*(.45f + strength);
-    dust.vel_jit = .95f;
-    dust.size = .1f + .17f*strength;
-    dust.size_jit = .42f;
-    dust.life = 1.1f + strength;
-    dust.life_jit = .25f;
-    dust.color = {.35f,.29f,.24f};
-    dust.opacity = (paved ? .16f : .44f)*strength;
-    dust.floor_y = land.height - .04f;
-    gpup::emit(dust);
-    if (paved) return;
+    if (paved || !gpup::on() || at.y > land.height + radius*2.f + .5f) return;
     gpup::Burst grit;
     grit.kind = gpup::Debris;
     grit.count = uint32_t(2 + 6*strength);
@@ -64,8 +49,28 @@ void stone_impact(WorldSound* sound, glm::vec3 at, glm::vec3 kick, float radius)
     grit.size_jit = .5f;
     grit.life = .8f;
     grit.color = {.18f,.14f,.11f};
-    grit.floor_y = dust.floor_y;
+    grit.floor_y = land.height - .04f;
     gpup::emit(grit);
+}
+
+// The dust of a blow as particles: only where the smoke volume does not take it (off, or its field lies elsewhere).
+void dust_sprites(glm::vec3 at, glm::vec3 up, float strength, bool paved, float ground) {
+    if (!gpup::on()) return;
+    gpup::Burst dust;
+    dust.kind = gpup::Dust;
+    dust.count = uint32_t(3 + 9*strength);
+    dust.pos = at;
+    dust.pos_jit = glm::vec3(.11f);
+    dust.vel = up*(.45f + strength);
+    dust.vel_jit = .95f;
+    dust.size = .1f + .17f*strength;
+    dust.size_jit = .42f;
+    dust.life = 1.1f + strength;
+    dust.life_jit = .25f;
+    dust.color = {.35f,.29f,.24f};
+    dust.opacity = (paved ? .16f : .44f)*strength;
+    dust.floor_y = ground - .04f;
+    gpup::emit(dust);
 }
 } // namespace
 
@@ -148,6 +153,8 @@ void VulkanEngine::ScreeState::tick_fall(VulkanEngine& e, float dt) {
             const auto at = glm::vec3(pose[3]) - glm::normalize(kick)*(.8f*s.radius);
             stone_impact(e.world_sound_.get(),at,kick,s.radius);
             r.cooldown = .23f;
+            r.dust = std::max(r.dust, std::clamp(glm::length(kick)*s.radius*.48f, .15f, 1.f));
+            r.struck = true;
             if (log_falls) log::infof("[rockfall] #%d %.2fs contact %.1f %.1f %.1f, delta-v %.1f m/s",
                                       i,age,at.x,at.y,at.z,glm::length(kick));
         }
@@ -164,6 +171,61 @@ void VulkanEngine::ScreeState::tick_fall(VulkanEngine& e, float dt) {
         if (age - s.delay <= dt) r.previous = r.model;
     }
     if (!live) clear_fall(physics);
+}
+
+// THE DUST OF A ROCKFALL IS THE CARS' SMOKE (2026-12-23, the owner: "smoke of falling rocks is sprite smoke. make it use physics"):
+// each stone is a source of dust in the smoke volume (smoke_volume.h), as a wheel on dirt is - it gives off some while it
+// rolls and a cloud where it strikes, and as a solid, turning body it stirs what hangs there. Once a frame, before
+// car_smoke_tick places the grids.
+void VulkanEngine::ScreeState::dust_fall(VulkanEngine& e, float dt) {
+    if (!ground || dt <= 0.f) return;
+    // The volume's grids go along with ONE source. Every stone was one, and the grids ran after the last that still rolled, far
+    // down the mountain: the cloud at the road was gone in half a second. Now one stone near the cloud leads and the others only add
+    // to it. The cloud comes down with the stones toward whoever is watching and stays where it was nearest: what has rolled on past
+    // gives no smoke for as long as it hangs.
+    constexpr float kCloudReach = 9.f, kCloudHangs = 7.f;
+    const glm::vec3 eye = e.frame_number_ > 2 ? glm::vec3(e.current_frame_view_.inv_view[3]) : e.player_.eye_position();
+    cloud_t += dt;
+    bool led = false;
+    const int first = cloud_lead;      // (the one that leads: it keeps the lead while it gives dust)
+    for (int turn=-1; turn<released; ++turn) {
+        const int i = turn < 0 ? first : turn;
+        if (i < 0 || i >= released || (turn >= 0 && turn == first)) continue;
+        auto& r = loose[i];
+        if (!r.id) continue;
+        const float radius = fall.stones[i].radius;
+        glm::mat4 pose;
+        if (!e.physics_->get_body_world_matrix_h(r.handle,pose)) continue;
+        const glm::vec3 at(pose[3]);
+        const auto land = volcano::sample(at.x,at.z);
+        const bool paved = land.road < volcano::half_width;
+        const float speed = glm::length(r.velocity);
+        const bool down = at.y < land.height + radius*1.5f + .15f;
+        const float roll = down && !paved ? std::clamp((speed-1.5f)/10.f, 0.f, 1.f)*std::clamp(radius/.3f, .4f, 1.2f)*.45f : 0.f;
+        // (much more than a wheel throws up: it is thinned out at the cars' rate, and at a wheel's mass a blow was gone within a second)
+        const float mass = 2.5f*roll + r.dust*(paved ? 1.5f : 9.f);
+        const float gone = r.dust;
+        r.dust *= std::exp(-dt/.32f);
+        if (r.dust < .02f) r.dust = 0.f;
+        const bool struck = r.struck;
+        r.struck = false;
+        if (mass < .02f) continue;
+        const float h = .5f;
+        const glm::vec3 n = glm::normalize(glm::vec3(volcano::sample(at.x-h,at.z).height-volcano::sample(at.x+h,at.z).height, 2.f*h,
+                                                     volcano::sample(at.x,at.z-h).height-volcano::sample(at.x,at.z+h).height));
+        const glm::vec3 patch(at.x, land.height+.05f, at.z);
+        glm::vec3 axle = glm::cross(n,r.velocity);
+        axle = glm::dot(axle,axle) > .01f ? glm::normalize(axle) : glm::vec3(1,0,0);
+        const glm::vec3 thrown = r.velocity*.22f + n*(.6f + 2.2f*gone);
+        if (cloud_t > kCloudHangs || glm::distance(patch,eye) < glm::distance(cloud_at,eye) - 1.5f) cloud_at = patch;
+        const bool in_reach = glm::distance(patch,cloud_at) < kCloudReach;
+        const void* key = in_reach && !led ? static_cast<const void*>(&cloud_at) : static_cast<const void*>(&r);
+        if (in_reach && smokevol::feed_dust(key,patch,at,axle,radius,r.velocity,thrown,mass,{.44f,.38f,.32f},radius*.8f,-1.f,n)) {
+            if (!led) { led = true; cloud_lead = i; }
+            cloud_t = 0.f;
+        } else if (struck) dust_sprites(patch,n,gone,paved,land.height);
+    }
+    if (!led) cloud_lead = -1;
 }
 
 void VulkanEngine::scree_set_params(const ScatterParams& p) {

@@ -526,6 +526,7 @@ int lean_main(int argc, char** argv) {
     const LeanNumbers rest = anim::lean_raw(rt.skeleton().rest_pos, rig, el, er);
     std::vector<std::string> names;
     anim::gait::Options opt;
+    opt.player_layers = true;
     for (int i = 3; i < argc; ++i) {
         const std::string a = argv[i];
         if (a.rfind("--tune.", 0) == 0) { const size_t eq = a.find('='); opt.tune.push_back({ a.substr(7, eq - 7), float(std::atof(a.c_str() + eq + 1)) }); }
@@ -559,17 +560,21 @@ int lean_main(int argc, char** argv) {
 int motion_main(int argc, char** argv) {
     anim::AnimationSet set;
     std::string why;
-    if (!set.load(argv[2], &why)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
+    const char* moves = "assets/character/player_motion.qanim";      // (the player's falls, climbs and steps, as the game loads them)
+    if (std::FILE* f = std::fopen(moves, "rb")) std::fclose(f); else moves = nullptr;
+    if (!set.load(argv[2], &why, moves)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
     // options: --out=<prefix> (strips), --strafe (the body on the view: third_person_strafe), --pace (the human pace / soft
     // sync), --nopush (the prediction without the slow-pace push), --halflife=<s>, then scenario names (none: all)
     const char* prefix = nullptr;
     anim::gait::Options opt;
+    opt.player_layers = true;
     anim::MatcherParams mp;
     bool own_mp = false;
     std::vector<std::string> only;
     for (int i = 3; i < argc; ++i) {
         const std::string a = argv[i];
-        if (a.rfind("--out=", 0) == 0) prefix = argv[i] + 6;
+        if (a == "--bare") opt.player_layers = false;      // (as measured before 2026-12-23)
+        else if (a.rfind("--out=", 0) == 0) prefix = argv[i] + 6;
         else if (a == "--strafe") opt.face_travel = false;
         else if (a == "--pace") opt.pace = true;
         else if (a == "--nosync") opt.pace_sync = false;

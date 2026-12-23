@@ -100,6 +100,13 @@ struct Schedule {
 // HOW STONY THE GROUND IS, 0..1 - the ground's own material rule (terrain_rm_main_ground.glsl "GROUND LAYERS": rock by the
 // slope, scree in the band between turf and rock in patches) plus the stony high ground and the sandstone country.
 // ny = the landscape's normal's y (from heights 1 m apart), h its height, wl the water's level there, sand = sand_ground.
+namespace land_rule {
+#include "../../shaders/stony_land.glsl"
+}
+inline float stony(float x, float z, float above) {      // stone_carpet.glsl scp_stony
+    return land_rule::stonyLand(noise(x, z, 1.0f / 520.0f, 91.0f, 17.0f), noise(x, z, 1.0f / 170.0f, 7.0f, 53.0f),
+                                noise(x, z, 1.0f / 47.0f, 29.0f, 3.0f), above, std::fmax(std::fabs(x), std::fabs(z)));
+}
 inline float weight(float x, float z, float h, float ny, float wl, float sand) {
     if (h < wl + 0.25f) return 0.0f;                                    // (not in or at the water)
     const float rockw = 1.0f - sstep(0.5f, 0.8f, ny);
@@ -111,6 +118,7 @@ inline float weight(float x, float z, float h, float ny, float wl, float sand) {
     const float high   = sstep(75.0f, 95.0f, h) * (0.25f + 0.75f * patchy);      // (round 2: over the grass's line - 62 m put stones on the meadows by the mall)
     float w = std::fmax(scr, 0.65f * rock * (0.45f + 0.55f * patchy));
     w = std::fmax(w, std::fmax(0.45f * high, 0.55f * sand * (0.35f + 0.65f * patchy)));
+    w = std::fmax(w, 0.66f * stony(x, z, h - wl) * (0.30f + 0.70f * patchy));
     return std::fmin(std::fmax(w * hold, 0.0f), 1.0f);
 }
 // The clumps: stones gather in drifts a metre or two across with sparser soil between.

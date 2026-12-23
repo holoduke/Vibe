@@ -221,7 +221,7 @@ TEST_CASE("roots: they split, and every root ends below the ground, also on a sl
                                     const float dh = glm::length(glm::vec2(q.c.x, q.c.z));
                                     if (dh < s.R0) continue;
                                     const float gr = g * glm::dot(gd, glm::vec2(q.c.x, q.c.z));
-                                    const float y = q.c.y - q.ry + roots::ground_offset(roots::ground_weight(dh, s.R0), gr, 0.0f, 1.0f, 1.0f);
+                                    const float y = q.c.y - q.ry + roots::ground_offset(roots::ground_weight(dh, s.R0), gr, 0.0f, 1.0f, 1.0f, q.c.y - q.ry);
                                     CHECK(y < gr + 0.25f);
                                 }
                             }
@@ -233,7 +233,7 @@ TEST_CASE("roots: they split, and every root ends below the ground, also on a sl
                                     const float a = 0.785398f * float(dir);
                                     auto ground = [&](glm::vec3 p) { return g * (p.x * std::cos(a) + p.z * std::sin(a)); };
                                     const float w = roots::ground_weight(glm::length(glm::vec2(tip.c.x, tip.c.z)), s.R0);
-                                    const float y = tip.c.y + tip.ry + roots::ground_offset(w, ground(tip.c), 0.0f, exposure, 1.0f);
+                                    const float y = tip.c.y + tip.ry + roots::ground_offset(w, ground(tip.c), 0.0f, exposure, 1.0f, tip.c.y + tip.ry);
                                     CHECK(y < ground(tip.c) + 0.02f);
                                 }
                     }
@@ -324,4 +324,39 @@ TEST_CASE("roots: nothing of the roots flies off, for any kind, age, amount and 
                         }
                     }
     CHECK(bad == 0);
+}
+
+// (2026-12-23, "the bottom part that goes in the ground is not always aligned with the tree trunk")
+TEST_CASE("roots: on a slope the foot on the trunk's wall stays with the trunk, the roots go with the ground", "[roots]") {
+    for (float rise : { -0.4f, 0.4f }) {
+        CHECK(roots::ground_offset(0.0f, rise, 0.0f, 0.5f, 1.0f, 0.9f) == 0.0f);                 // the flare's top: where the trunk is
+        CHECK(std::abs(roots::ground_offset(1.0f, rise, 0.0f, 1.0f, 1.0f, 0.1f) - rise) < 1e-5f);  // a root out there: the ground's
+        CHECK(roots::ground_offset(0.0f, rise, 0.0f, 0.5f, 1.0f, 0.0f) < 0.0f);                  // the soil line: let into the slope, both sides
+        float last = roots::ground_offset(0.0f, -0.4f, 0.0f, 0.5f, 1.0f, 0.0f);
+        for (float y = 0.05f; y < 1.0f; y += 0.05f) { const float o = roots::ground_offset(0.0f, -0.4f, 0.0f, 0.5f, 1.0f, y); CHECK(o >= last); last = o; }
+    }
+}
+
+TEST_CASE("roots: no buttress stands clear of the trunk", "[roots]") {
+    // (2026-12-23: on old, thick trees the tops of the buttresses leaned out - an open, ragged collar round the trunk)
+    for (int kind = 1; kind <= 4; ++kind)
+        for (float R0 : { 0.25f, 0.5f, 0.8f })
+            for (uint32_t seed = 1; seed <= 12; ++seed) {
+                roots::Params p;
+                const roots::System sys = skeleton(kind, seed * 97u, 1.0f, 1.4f, R0, &p);
+                game::LevelMesh m;
+                roots::emit(m, sys, p, 1.0f);
+                float worst = 0.0f;
+                for (const auto& v : m.verts) {
+                    const float d = glm::length(glm::vec2(v.p.x, v.p.z));
+                    if (d < 1.02f * R0) continue;
+                    // the tallest any of its buttresses may be so far out
+                    float top = 0.22f;
+                    for (const auto& r : sys.roots)
+                        if (r.level == 0) top = std::max(top, r.hs * std::exp(-(d - 0.45f * R0) / r.lam) + 0.22f);
+                    worst = std::max(worst, v.p.y - 1.08f * top);
+                }
+                INFO("kind " << kind << " R0 " << R0 << " seed " << seed);
+                CHECK(worst < 0.02f);
+            }
 }

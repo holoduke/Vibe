@@ -91,13 +91,17 @@ inline float root_exposure(float slope, float above_water, float lawn, float has
 }
 // The vertical change veg.vert makes to a root vertex (metres): the ground's drop from the trunk fully,
 // its rise x w, less (1 - exposure) x kBuryM x scale.
-inline float ground_offset(float w, float ground_here, float ground_trunk, float exposure, float scale) {
+// `y`: the vertex's height over the foot as it was grown (2026-12-23: "the bottom part that goes in the ground is not always
+// aligned with the trunk" - on a slope the whole foot slid down the trunk and stood off it as a ledge): what lies on the
+// trunk's own wall stays with the trunk, only the foot's lower part and the roots follow the ground.
+inline float foot_hold(float w, float y) { return (1.0f - w) * smooth01(0.10f, 0.80f, y); }
+inline float ground_offset(float w, float ground_here, float ground_trunk, float exposure, float scale, float y = 0.0f) {
     // (the clamp: a root reaches 6 m x the tree's scale; beyond kMaxDy the height source is taken to be wrong - an edge
     //  of the bake, a wall. It was 3 m in the shader only: on steep ground the low side's far roots hung in the air)
     const float dy = std::clamp(ground_here - ground_trunk, -kMaxDy, kMaxDy);
     // (round 3: near the trunk on the high side the roots go DOWN into the slope by 0.6 of its rise - the slope buries
     //  the buttresses there; at w = 0 they stood at the trunk's level and rose out of a steep slope as blocks)
-    return std::min(dy, 0.0f) + std::max(dy, 0.0f) * (w - 0.6f * (1.0f - w)) - (1.0f - exposure) * kBuryM * scale;
+    return (std::min(dy, 0.0f) + std::max(dy, 0.0f) * (w - 0.6f * (1.0f - w)) - (1.0f - exposure) * kBuryM * scale) * (1.0f - foot_hold(w, y));
 }
 
 // The trunk's first rings, as the tree's mesh draws them (metres, mesh space).

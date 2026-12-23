@@ -94,6 +94,7 @@ struct Options {
     bool  stick_moves = true;                            // player_body.cpp tells the animation the stick's pace (false: b5754cf8 - the keys' full pace)
     bool  walk_band = true;                              // player_body.cpp: the player's walk band (anim/player_tuning.h), not aiming
     bool  player_tuning = true;                          // ... and the rest of anim/player_tuning.h (false: the shared defaults)
+    bool player_layers = false;     // the weight shifts, the hill's lean and the sprint carry of the game's own player (CharacterAnimationInput::player_motion)
     std::vector<std::pair<std::string, float>> tune;     // AnimTuning switches by name (gait_harness.cpp apply_tune)
 };
 

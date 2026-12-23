@@ -277,11 +277,11 @@ Skybox load_skybox(VkDevice device, VmaAllocator alloc, VkQueue queue,
         sb.height = static_cast<uint32_t>(hdr.h);
         sb.sun_direction = extract_sun_direction_float(hdr.rgba, hdr.w, hdr.h);
 
-        // (2026-12-05, memory: the panorama goes up as HALF floats, 64 MB for the 4K sky instead of 128 MB as RGBA32F.
-        //  A half keeps 11 bits of mantissa - more than the RGBE files these skies come from - and reaches 65504; the
-        //  brightest texel of the sun disc measured 31774, anything above is clamped there. Only sampled: no reader
-        //  depends on the format.)
-        const VkDeviceSize bytes = static_cast<VkDeviceSize>(hdr.w) * hdr.h * 8;
+        // (memory: the panorama goes up with one exponent shared by its three colours, 9 bits each - 32 MB for the 4K sky; as half
+        //  floats with an alpha nobody reads it was 64, as RGBA32F 128. That is more than the RGBE files these skies come from
+        //  keep, and it reaches 65408; the brightest texel of the sun disc measured 31774. Only sampled: no reader depends on
+        //  the format, and every device filters it.)
+        const VkDeviceSize bytes = static_cast<VkDeviceSize>(hdr.w) * hdr.h * 4;
         VkBuffer stage_buf = VK_NULL_HANDLE;
         VmaAllocation stage_alloc = nullptr;
         {
@@ -300,16 +300,17 @@ Skybox load_skybox(VkDevice device, VmaAllocator alloc, VkQueue queue,
                      "skybox-hdr staging");
             VmaAllocationInfo info{};
             vmaGetAllocationInfo(alloc, stage_alloc, &info);
-            uint16_t* dst = static_cast<uint16_t*>(info.pMappedData);
-            const size_t n = size_t(hdr.w) * size_t(hdr.h) * 4;
+            uint32_t* dst = static_cast<uint32_t*>(info.pMappedData);
+            const size_t n = size_t(hdr.w) * size_t(hdr.h);
             for (size_t i = 0; i < n; ++i) {
-                const float v = hdr.rgba[i];
-                dst[i] = glm::packHalf1x16(v == v ? std::clamp(v, -65504.0f, 65504.0f) : 0.0f);
+                glm::vec3 v(hdr.rgba[4 * i], hdr.rgba[4 * i + 1], hdr.rgba[4 * i + 2]);
+                for (int c = 0; c < 3; ++c) v[c] = v[c] == v[c] ? std::clamp(v[c], 0.0f, 65408.0f) : 0.0f;
+                dst[i] = glm::packF3x9_E1x5(v);
             }
         }
         free(hdr.rgba);
 
-        const VkFormat fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
+        const VkFormat fmt = VK_FORMAT_E5B9G9R9_UFLOAT_PACK32;
         {
             VkImageCreateInfo ici{};
             ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -327,7 +328,7 @@ Skybox load_skybox(VkDevice device, VmaAllocator alloc, VkQueue queue,
             aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
             vk_check(vmaCreateImage(alloc, &ici, &aci, &sb.image, &sb.alloc, nullptr),
                      "skybox-hdr image");
-            vmaSetAllocationName(alloc, sb.alloc, "sky panorama (RGBA16F)");
+            vmaSetAllocationName(alloc, sb.alloc, "sky panorama (RGB9E5)");
         }
         {
             VkImageViewCreateInfo vci{};

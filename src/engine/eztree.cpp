@@ -24,7 +24,7 @@ struct Rng {
     float random(float mx = 1.0f, float mn = 0.0f) { return mn + (mx - mn) * u(); }
 };
 
-struct Section { glm::vec3 origin; glm::quat q; float radius; };
+struct Section { glm::vec3 origin; glm::quat q; float radius; bool mid = false; };      // mid: laid between two grown ones (smooth_axis) - the near mesh only
 struct Branch { glm::vec3 origin; glm::quat q; float length, radius; int level, sections, segments; float prio; };
 struct SkBranch { std::vector<Section> sections; int segments; int level; float prio; };
 struct Leaf { glm::vec3 origin; glm::quat q; float size; float prio; };
@@ -49,6 +49,34 @@ glm::vec3 side_dir(glm::vec3 pd, float az, float ang) {
     u = glm::dot(u, u) < 1e-4f ? glm::vec3(1, 0, 0) : glm::normalize(u);
     const glm::vec3 v = glm::cross(u, pd);
     return glm::normalize(pd * std::cos(ang) + (u * std::cos(az) + v * std::sin(az)) * std::sin(ang));
+}
+// A LIMB BENDS, IT HAS NO JOINTS (2026-12-23, the owner: "the trunks and branches are sometimes ugly"). A branch grows in 4 - 10
+// straight stretches, and close by each joint was seen as a kink. Here rings are laid between the grown ones on a curve through
+// them (centripetal enough at these even steps: Catmull-Rom), and the wood gets a little uneven in thickness - swellings at old
+// knots -, before anything grows out of it: twigs and boughs start on the curve. `from`: the first section after the collar.
+void smooth_axis(std::vector<Section>& s, size_t from, int sub, float uneven) {
+    if (sub < 2 || s.size() < from + 3) return;
+    std::vector<Section> out(s.begin(), s.begin() + long(from) + 1);
+    const size_t last = s.size() - 1;
+    for (size_t i = from; i < last; ++i) {
+        const glm::vec3 b = s[i].origin, e = s[i + 1].origin;
+        const glm::vec3 a = i > from ? s[i - 1].origin : 2.0f * b - e, f = i + 2 <= last ? s[i + 2].origin : 2.0f * e - b;
+        const glm::vec3 m0 = 0.5f * (e - a), m1 = 0.5f * (f - b);
+        for (int k = 1; k < sub; ++k) {
+            const float t = float(k) / float(sub), t2 = t * t, t3 = t2 * t;
+            Section q;
+            q.origin = b * (2.0f * t3 - 3.0f * t2 + 1.0f) + m0 * (t3 - 2.0f * t2 + t) + e * (3.0f * t2 - 2.0f * t3) + m1 * (t3 - t2);
+            const glm::vec3 d = b * (6.0f * t2 - 6.0f * t) + m0 * (3.0f * t2 - 4.0f * t + 1.0f) + e * (6.0f * t - 6.0f * t2) + m1 * (3.0f * t2 - 2.0f * t);
+            const glm::quat turn = glm::slerp(s[i].q, s[i + 1].q, t);
+            q.q = glm::dot(d, d) > 1e-10f ? glm::normalize(arc(turn * glm::vec3(0, 1, 0), glm::normalize(d)) * turn) : turn;
+            const float n = std::sin(q.origin.y * 5.1f + q.origin.x * 3.7f + s[0].origin.y * 11.0f) * std::sin(q.origin.z * 4.3f - q.origin.y * 2.2f + 1.3f);
+            q.radius = glm::mix(s[i].radius, s[i + 1].radius, t) * (1.0f + uneven * n);
+            q.mid = true;
+            out.push_back(q);
+        }
+        out.push_back(s[i + 1]);
+    }
+    s.swap(out);
 }
 // Place, direction and radius at fraction `f` of a branch's length.
 void point_at(const std::vector<Section>& s, float f, glm::vec3& p, glm::vec3& d, float& r) {
@@ -273,6 +301,7 @@ struct Gen {
         }
         const int n = std::max(a.sections, 1);
         const float step = len / float(n);
+        const size_t from = sec.size();
         glm::vec3 kv(0.0f);
         float r = a.radius;
         for (int i = 0; i <= n; ++i) {
@@ -295,6 +324,7 @@ struct Gen {
             q = glm::normalize(arc(dir, nd) * q);
             dir = nd;
         }
+        smooth_axis(sec, from, a.level == 0 ? 3 : a.level <= 2 ? 2 : 1, a.level == 0 ? 0.035f : 0.09f);
         if (a.cap) sec.push_back({ pos + dir * (r * 0.8f), q, 0.003f });
         branches.push_back({ sec, a.segments, a.level, a.prio });
         return sec;
@@ -846,18 +876,46 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         g.leaves.clear();
         auto& trunk = g.branches.front().sections;
         const bool snapped = o.habit.kind == 3 && trunk.size() > 7;
-        if (snapped) trunk.resize(8);
+        if (snapped) {             // (after its eighth grown ring)
+            size_t n = 0, end = 0;
+            while (end < trunk.size() && n < 8) if (!trunk[end++].mid) ++n;
+            trunk.resize(end);
+        }
+        // (2026-12-23, the owner: "dead trees look ugly". Every limb used to be a thick straight stub of much the same length - a
+        //  bottle brush. Standing dead wood is uneven: many limbs are gone, most of the rest are short and splintered, a few still
+        //  run out nearly whole, thin, with the shoots they had.)
         Rng damage{ o.seed * 747796405u + 2891336453u };
+        const std::vector<Section>* parent[6]{};
+        auto on_wood = [&](glm::vec3 p, int level) {          // does it start on wood that is still there?
+            for (int l = 1; l < std::min(level, 6); ++l) {
+                if (!parent[l]) continue;
+                const auto& w = *parent[l];
+                for (size_t i = 0; i + 1 < w.size(); ++i) {
+                    const glm::vec3 e = w[i + 1].origin - w[i].origin;
+                    const float t = glm::clamp(glm::dot(p - w[i].origin, e) / std::max(glm::dot(e, e), 1e-8f), 0.0f, 1.0f);
+                    if (glm::distance(p, w[i].origin + e * t) < 0.02f) return true;
+                }
+            }
+            return false;
+        };
         for (auto& b : g.branches) {
             if (b.level == 0) continue;
             auto& rings = b.sections;
-            if (b.level > 1 || rings.size() < 2 ||
-                (snapped && rings.front().origin.y > trunk.back().origin.y - trunk.back().radius)) {
-                rings.clear();
-                continue;
+            const float fate = damage.u(), share = damage.u();
+            for (int l = b.level; l < 6; ++l) parent[l] = nullptr;
+            bool gone = rings.size() < 2 || (snapped && rings.front().origin.y > trunk.back().origin.y - trunk.back().radius);
+            if (b.level == 1) gone = gone || fate < (snapped ? 0.34f : 0.12f);
+            else gone = gone || fate < (b.level == 2 ? 0.30f : 0.62f) || !on_wood(rings.front().origin, b.level);
+            if (gone) { rings.clear(); continue; }
+            if (b.level == 1) {
+                const bool whole = fate > (snapped ? 0.74f : 0.52f);
+                const float length = whole ? 0.62f + 0.38f * share : (snapped ? 0.10f + 0.24f * share : 0.18f + 0.30f * share);
+                rings.resize(2 + size_t(length * float(rings.size() - 2)));
+                const float thin = snapped ? 0.72f : 0.88f;
+                for (size_t i = 0; i < rings.size(); ++i)          // (it weathers away from its end)
+                    rings[i].radius *= thin * glm::mix(1.0f, whole ? 0.55f : 0.70f, float(i) / float(rings.size() - 1));
             }
-            const float length = .15f + damage.u() * (snapped ? .50f : .69f);
-            rings.resize(2 + size_t(length * float(rings.size()-2)));
+            parent[std::min(b.level, 5)] = &rings;
         }
     }
     // Topiary: the outline in metres (eztree.h clip) - negative inside.
@@ -909,12 +967,19 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         if (b.sections.empty() || sp(b.prio) > max_detail) continue;
         const bool major = b.level <= 1;
         const int stride = (major || max_detail > 0.6f) ? 1 : 2;
+        const bool near_mesh = o.habit.kind != 0 && max_detail > 0.6f;        // (the closest mesh: the rings between, and rounder limbs)
+        const bool all_rings = near_mesh || (&b == &g.branches[0] && o.habit.kind != 0 && max_detail > 0.3f);      // (the trunk also in the second: its roots stand under the closest one's trunk at the first change of mesh)
+        const float thick = b.sections.front().radius * sc;
         const int segs = (&b == &g.branches[0]) ? trunk_segs
+                       : near_mesh && b.level <= 2 && thick > 0.012f ? std::max(b.segments, thick > 0.10f ? 11 : thick > 0.05f ? 8 : 6)
                        : major ? (coarse ? std::min(b.segments, limb_cap) : b.segments)
                                : std::max(3, int(std::lround(float(b.segments) * glm::mix(0.5f, 1.0f, max_detail))));
         std::vector<Section> ring;
-        for (size_t i = 0; i < b.sections.size(); i += size_t(stride)) ring.push_back(b.sections[i]);
-        if ((b.sections.size() - 1) % size_t(stride) != 0) ring.push_back(b.sections.back());
+        std::vector<Section> grown;
+        for (const Section& s : b.sections) if (all_rings || !s.mid) grown.push_back(s);
+        if (!b.sections.empty() && b.sections.back().mid && !all_rings) grown.push_back(b.sections.back());      // (a limb that broke off between two grown rings ends there in every mesh)
+        for (size_t i = 0; i < grown.size(); i += size_t(stride)) ring.push_back(grown[i]);
+        if ((grown.size() - 1) % size_t(stride) != 0) ring.push_back(grown.back());
         if (coarse && b.level == 1 && ring.size() > 2) {
             // Skip isolated redundant rings only. Bound centreline and radius
             // error together in metres, so bent or rapidly tapering limbs stay.
@@ -990,8 +1055,12 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         rp.age = o.habit.kind != 0 ? o.habit.age : 0.5f;
         rp.trunk_segs = trunk_segs;
         const auto& ts = g.branches[0].sections;
-        for (size_t i = 0; i < std::min<size_t>(ts.size(), 4); ++i)
+        const bool fine = o.habit.kind != 0 && max_detail > 0.3f;      // (the rings as this mesh draws the trunk: up to its fourth grown one)
+        for (size_t i = 0, grown = 0; i < ts.size() && grown < 4; ++i) {
+            if (ts[i].mid && !fine) continue;
+            if (!ts[i].mid) ++grown;
             rp.trunk.push_back({ ts[i].origin * sc, ts[i].q, glm::clamp(std::max(ts[i].radius, 0.004f) * sc, 0.002f, 0.98f) });
+        }
         roots::emit(m, roots::grow(rp), rp, max_detail, coarse && o.habit.kind != 0);
     } else if (o.roots > 0.01f && !g.branches.empty() && !g.branches[0].sections.empty()) {
         Rng rr{ o.seed * 747796405u + 2891336453u };

@@ -22,6 +22,11 @@ float scp_noise(vec2 wp, float k, vec2 off) {
     float a = scp_h21(i0), b = scp_h21(vec2(i1.x, i0.y)), c = scp_h21(vec2(i0.x, i1.y)), d = scp_h21(i1);
     return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
+#include "stony_land.glsl"
+float scp_stony(vec2 xz, float above) {
+    return stonyLand(scp_noise(xz, 1.0 / 520.0, vec2(91.0, 17.0)), scp_noise(xz, 1.0 / 170.0, vec2(7.0, 53.0)),
+                     scp_noise(xz, 1.0 / 47.0, vec2(29.0, 3.0)), above, max(abs(xz.x), abs(xz.y)));
+}
 // a stone's size across (m) from its hash: the power law's inverse
 float scp_size(float u) {
     float e = 1.0 - kScpAlpha, a = pow(kScpSizeMin, e), b = pow(kScpSizeMax, e);
@@ -40,6 +45,7 @@ float scp_weight(vec2 xz, float h, float ny, float wl, float sand) {
     float high   = smoothstep(75.0, 95.0, h) * (0.25 + 0.75 * patchy);      // (round 2: over the grass's line)
     float w = max(scr, 0.65 * rock * (0.45 + 0.55 * patchy));
     w = max(w, max(0.45 * high, 0.55 * sand * (0.35 + 0.65 * patchy)));
+    w = max(w, 0.66 * scp_stony(xz, h - wl) * (0.30 + 0.70 * patchy));      // (the rich rocky stretches: stony_land.glsl)
     return clamp(w * hold, 0.0, 1.0);
 }
 float scp_clump(vec2 xz) { return smoothstep(0.25, 0.70, scp_noise(xz, 0.55, vec2(5.0, 9.0)) * 0.65 + scp_noise(xz, 1.7, vec2(2.0, 3.0)) * 0.35); }

@@ -25,12 +25,14 @@
 
 namespace vibe {
 
+VkImageView terrain_hit_view();      // (terrain_water_pass.cpp)
+
 void VulkanEngine::prepare_compose_layout() {
     if (!taa_->vert_module)
         taa_->vert_module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/taa.vert.spv");
     {
-        VkDescriptorSetLayoutBinding b[15]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp)
-        for (int i = 0; i < 15; ++i) {
+        VkDescriptorSetLayoutBinding b[16]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp; 15: the terrain's hit record)
+        for (int i = 0; i < 16; ++i) {
             b[i].binding = i;
             b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             b[i].descriptorCount = 1;
@@ -42,7 +44,7 @@ void VulkanEngine::prepare_compose_layout() {
         VkDescriptorSetLayoutCreateInfo lci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 15, .pBindings = b,
+            .bindingCount = 16, .pBindings = b,
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr,
                                              &compose_->desc_set_layout),
@@ -142,7 +144,7 @@ void VulkanEngine::init_compose() {
         VkDescriptorPoolSize sizes[] = {
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 10 },
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots * 2 },   // + binding 10: post_fx.cpp's parameter block
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 2 },   // + 12, 13: lens_fx.cpp (lens water, shimmer)
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 3 },   // + 12, 13: lens_fx.cpp (lens water, shimmer), 15: the terrain's hit record
             { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots },       // + 14: lens_fx.cpp's block (moon, lens, shimmer)
         };
         VkDescriptorPoolCreateInfo pci{
@@ -230,6 +232,15 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
     // inherit bindings 12-14. No shimmer image can be replaced during draw.
     pfx_resize_targets();
     write_lens_fx_compose_bindings();
+    if (VkImageView hit = terrain_hit_view())      // (15: how far the land of each pixel is - compose.frag THE LONG RANGE)
+        for (int s = 0; s < kHistorySlots; ++s) {
+            VkDescriptorImageInfo ih{ linear_sampler_, hit, VK_IMAGE_LAYOUT_GENERAL };
+            VkWriteDescriptorSet wh{};
+            wh.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            wh.dstSet = compose_->desc_sets[s]; wh.dstBinding = 15; wh.descriptorCount = 1;
+            wh.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wh.pImageInfo = &ih;
+            vkUpdateDescriptorSets(device_, 1, &wh, 0, nullptr);
+        }
     for (int s = 0; s < kHistorySlots; ++s) {
         VkImageView hist_src = next == Source::Dlss ? dlss_->output_view
                               : next == Source::Fsr3 ? fsr3_->output_view

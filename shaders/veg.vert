@@ -310,6 +310,14 @@ void main() {
         vObjectNormal = forest_bark_ring(inUv.y, s*ysq, fract(I.rot_arch_phase.z * 0.6180339));
         vUv.x = 2.0; // bark UVs, distinct from a wind or height weight
     }
+    // THE FOOT WEARS THE TRUNK'S BARK (2026-12-23: the foot and the roots had the bark laid on from the world's three sides, the
+    // trunk round its stem - the seam showed all round the tree). The same circle and height as the stem's, which starts at the
+    // foot; out along the roots the bark turns to run with the root (3 .. 4: cube.frag veg_root_bark).
+    if (is_root && pc.model[2].w > 0.5) {
+        vObjectNormal = vec3(Pl.xz / max(length(Pl.xz), 1e-3), Pl.y * 0.55 * s * ysq + fract(I.rot_arch_phase.z * 0.6180339));
+        vObjectPos = Pl * vec3(s, s * ysq, s);
+        vUv.x = 3.0 + smoothstep(0.02, 0.22, (inUv.y - 8.0) / 0.45);
+    }
 
     vPrevClip = pc.prev_mvp * vec4(wp_prev, 1.0);
     int mat = mat0;
@@ -319,7 +327,7 @@ void main() {
     float inner_k = 1.0;
     vec4  tp  = vec4(-1.0, -1.0, 1.0, 0.0);
     if (mat == 0)      { col = vec3(0.95, 0.90, 0.84); tp = vec4(16.0, 16.0, 0.55, 0.0); }   // bark texture
-    if (mat == 0 && is_root) col *= vec3(1.06, 1.04, 1.01);      // (roots round 3: the roots a little lighter and warmer than the trunk's bark - worn, dry on top: they read against the litter)
+    if (mat == 0 && fract(species.w) > 0.1) col *= vec3(0.98, 1.12, 1.30);      // (a dead tree: the bark is off or grey, the wood silvered by the weather - vegetation.cpp ArchInfo: species + 0.25)
     if (mat == 2)      { col = vec3(0.16, 0.28, 0.07); }
     else if (mat == 3) { col = vec3(0.14, 0.24, 0.08); }
     else if (mat == 7) {            // leaf card: needles darker and bluer than broad leaves

@@ -61,6 +61,7 @@
 #include "engine/car_crashfx.h"
 #include "engine/car_engine.h"
 #include "engine/vk_engine/state/jeep.h"
+#include "engine/vk_engine/state/scree.h"
 #include "engine/car_hub.h"
 #include "engine/car_plate.h"
 #include "engine/platform_carry.h"
@@ -3496,6 +3497,7 @@ void VulkanEngine::jeep_after_sim(float dt) {
     jeep_ride_place();
     cars_snow_tick(dt);
     car_damage_tick(dt);                    // (blows and scrapes of this step, fallen pieces, bent meshes: car_damage.cpp)
+    if (scree_) scree_->dust_fall(*this, dt);      // (a rockfall's dust goes into the same smoke)
     car_smoke_tick(dt);                     // (exhaust puffs, NPC cars' locked wheels, the vortons smoke rolls with: car_smoke.cpp)
     car_entry_tick(dt);                     // (getting in or out: the body's plan, the door, the camera - car_entry.cpp)
     // A DAMAGED ENGINE SMOKES (car_damage.cpp car_engine_health): from its deck, below 75 % - thin and pale
