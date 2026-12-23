@@ -1957,7 +1957,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                     in_car = std::abs(lp.x) < 1.3f && std::abs(lp.z) < 4.5f && lp.y > 0.3f && lp.y < 3.1f;
                     break;
                 }
-            pc.grass_params = glm::vec4(glass_ && !car ? glass_->indoor : 0.0f, in_car ? 1.0f : 0.0f, 0.0f, glass_shade(gp->tint));     // (glass.frag: the eye indoors / in this car / tinted)
+            pc.grass_params = glm::vec4(glass_ && !car ? glass_->indoor : 0.0f, in_car ? (car ? 1.0f : 2.0f) : 0.0f, 0.0f, glass_shade(gp->tint));     // (glass.frag: the eye indoors / in this car / tinted)
             // (a car's cracked pane: where it was struck and the web's size, its kind and seed - glass.frag car_crack; car_crashfx.cpp)
             if (glm::vec4 cat; car && car_glass_crack(gp, cat, pc.grass_params.z)) pc.tex_params = cat;
             vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);

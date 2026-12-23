@@ -292,7 +292,7 @@ void VulkanEngine::pfx_create_passes() {
     P.p_glare_find = pfx_make_pass(device_, pipeline_cache_, "glare_find.comp.spv",  { S, S, B, B, I, S, S }, 16);
     P.p_mb_tile    = pfx_make_pass(device_, pipeline_cache_, "mblur_tile.comp.spv",  { S, S, B, I, S }, 16);
     P.p_mb_neigh   = pfx_make_pass(device_, pipeline_cache_, "mblur_neigh.comp.spv", { S, I }, 16);
-    P.p_mb_gather  = pfx_make_pass(device_, pipeline_cache_, "mblur.comp.spv",       { S, S, S, S, B, I, S }, 16);
+    P.p_mb_gather  = pfx_make_pass(device_, pipeline_cache_, "mblur.comp.spv",       { S, S, S, S, B, I, S, S }, 16);
     P.p_dof_pre    = pfx_make_pass(device_, pipeline_cache_, "dof_pre.comp.spv",     { S, S, B, I, I }, 16);
     P.p_dof_gather = pfx_make_pass(device_, pipeline_cache_, "dof_gather.comp.spv",  { S, I, I, S, I }, 16);
     P.p_dof_comb   = pfx_make_pass(device_, pipeline_cache_, "dof_comb.comp.spv",    { S, S, S, I, S, S, I, S }, 16);
@@ -903,7 +903,7 @@ void VulkanEngine::pfx_write_sets() {
         if (from_post) tex(m, 0, P.post[1].view); else tex(m, 0, P.hist_src[k], RO);
         tex(m, 1, motion_vec_view_, RO, P.point); tex(m, 2, depth_view_, RO, P.point); tex(m, 3, P.mb_neigh.view, VK_IMAGE_LAYOUT_GENERAL, P.point);
         buf(m, 4, P.buf); img(m, 5, P.post[0].mip[0]);
-        tex(m, 6, gbuffer0_view_, RO, P.point);
+        tex(m, 6, gbuffer0_view_, RO, P.point); tex(m, 7, gbuffer1_view_, RO, P.point);
     }
     P.s_mb_tile = pfx_alloc_set(device_, P.pool, P.p_mb_tile.dsl);
     tex(P.s_mb_tile, 0, motion_vec_view_, RO, P.point); tex(P.s_mb_tile, 1, depth_view_, RO, P.point);

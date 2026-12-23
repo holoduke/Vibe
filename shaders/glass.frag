@@ -268,7 +268,11 @@ void main() {
         vec3 c = thru.rgb * mix(vec3(0.965, 0.98, 0.975), vec3(0.90, 0.945, 0.935), pow(1.0 - ndv, 2.0));
         vec3 Rc = reflect(-V, Nd);
         float fc = 0.015 + 0.35 * pow(1.0 - clamp(dot(Nd, V), 0.0, 1.0), 6.0) + 0.10 * drops.w;
-        c = mix(c, glass_reflection(vWorld, Rc, pc.prev_mvp, 0.0), fc);
+        // (2: inside the bus. Its side windows mirror the seats and the riders, of which the screen holds a few faces: they
+        //  lay over the sea and the bushes as pale hard-edged patches, like torn mist - 2026-12-23. The dim cabin, evenly.)
+        vec3 on = pc.grass_params.y > 1.5 ? scene.ambient.rgb * (0.32 + 0.28 * smoothstep(-0.4, 0.8, Rc.y))
+                                          : glass_reflection(vWorld, Rc, pc.prev_mvp, 0.0);
+        c = mix(c, on, fc);
         c = car_crack(c, N, dist * 1.2 * scene.viewport.w);
         outColor = vec4(c, thru.a * glass_sky_keep(mix(vec3(0.965, 0.98, 0.975), vec3(0.90, 0.945, 0.935), pow(1.0 - ndv, 2.0)) * (1.0 - fc)));
         return;

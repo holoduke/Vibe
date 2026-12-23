@@ -17,7 +17,13 @@ layout(set = 0, binding = 3) uniform sampler2D u_neigh;    // tiles, point
 layout(std430, set = 0, binding = 4) readonly buffer PostFxB { PostFxData d; } pfx;
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D o_dst;
 layout(set = 0, binding = 6) uniform sampler2D u_material;
+layout(set = 0, binding = 7) uniform sampler2D u_leaf;     // the second material buffer: its alpha says leaf (deferred_lighting.frag `leafy`)
 layout(push_constant) uniform PC { vec4 p; } pc;   // xy: output size
+
+// A leaf, a petal, a tuft: thin things with holes between them. (2026-12-23, the bus along the bay: "you see the shore through
+// the foliage". Only the tufts - material 2 - were known here; a flowering shrub beside them was smeared at full length into
+// a half-clear streak with the surf behind it showing through.)
+bool leaf_at(vec2 uv, int material) { return material == 2 || textureLod(u_leaf, uv, 0.0).a > 0.83; }
 
 float cone(float dist, float v) { return clamp(1.0 - dist / max(v, 1e-3), 0.0, 1.0); }
 float cylinder(float dist, float v) { return 1.0 - smoothstep(0.95 * v, 1.05 * v + 1e-3, dist); }
@@ -67,7 +73,7 @@ void main() {
     // Thin foliage (material 2) can share a tile with a much faster
     // foreground object. Keep a short shutter on the needles without
     // changing the motion vectors used by temporal reconstruction.
-    bool foliage = material == 2;
+    bool foliage = leaf_at(uv, material);
     float center_depth = dz_std(textureLod(u_depth, uv, 0.0).r);
     float z0 = pfx_lin_depth(pfx.d, center_depth);
     vec2 own = pfx_blur_vec(pfx.d, pfx_velocity(pfx.d, uv, textureLod(u_motion, uv, 0.0).rg, center_depth, pc.p.xy));
@@ -91,11 +97,13 @@ void main() {
     vec3 acc = c0.rgb * w0;
     float ws = w0;
     bvec2 blocked = bvec2(false);
-    for (int i = 0; i < 4; ++i) {
+    // (four taps each way are enough up to some 50 pixels; a longer streak takes more, or its noise shows as a stipple)
+    int taps = clamp(int(ceil(lv / 12.0)), 4, 10);
+    for (int i = 0; i < taps; ++i) {
         for (int sgn = -1; sgn <= 1; sgn += 2) {
             int side = sgn > 0 ? 1 : 0;
             if (blocked[side]) continue;
-            float t = (float(i) + noise) * 0.25 * 0.5 * lv;          // 0 .. half the length, each way
+            float t = (float(i) + noise) / float(taps) * 0.5 * lv;          // 0 .. half the length, each way
             vec2 suv = uv + dir * (t * float(sgn)) * inv;
             // A long shutter can extend past the neighbouring 16 px tile.
             if ((nearSilhouette || t > 15.0) && !compatible(suv, material)) {
@@ -116,7 +124,7 @@ void main() {
             float b = softz(z0, zs);     // the sample is behind the centre
             float w = f * cone(t, vs) + b * cone(t, v0) + cylinder(t, vs) * cylinder(t, v0) * 2.0;
             // A moving spray must not leave a long trail across the sky either.
-            if (!wheel && !foliage && t > 1.5 && int(textureLod(u_material, suv, 0.0).a * 255.0 + 0.5) == 2)
+            if (!wheel && !foliage && t > 1.5 && leaf_at(suv, int(textureLod(u_material, suv, 0.0).a * 255.0 + 0.5)))
                 w *= 1.0 - smoothstep(1.5, 2.5, t);
             acc += textureLod(u_src, suv, 0.0).rgb * w;
             ws += w;
