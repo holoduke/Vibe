@@ -533,6 +533,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
         s.allowed = PL.woods(hx, hz);
         if (s.allowed <= 0.0f) return false;
         const float x = cx_of(t.lx, t.lz), z = cz_of(t.lx, t.lz);
+        if (globe::current().home && wc::stream_distance(glm::vec2(x, z), wl) < 1.5f) return false;      // (none in a stream or a river)
         s.cover = world_forest(x, z, hc, s.ny, wl);
         return !(world_highway_distance(x, z) < margin || world_site_clearing(x, z) || world_track_works(x, z, margin - 9.0f));
     };
