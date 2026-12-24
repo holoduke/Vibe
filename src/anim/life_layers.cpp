@@ -15,6 +15,7 @@
 // its own state in the animator, and never snaps: every weight is eased. What fits the body to
 // the world comes after it (the callers: feet, the seat's hips, hands on a weapon or a wheel).
 #include "anim/character_animator.h"
+#include "anim/live_hands.h"
 #include "anim/look_split.h"
 #include "anim/shoulder_girdle.h"
 
@@ -596,11 +597,26 @@ void CharacterAnimator::gesture_layer(const CharacterAnimationInput& in, float d
     pose_[size_t(hd)].r = blend_kept(r_hd, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), w, gest_pa_[2], gest_pb_[2], fresh);     // (the hand along the forearm)
     gest_prev_w_ = w;
     const AnimationSet::Hand& H = set_.hand[gest_side_];
-    if (H.ok && in.lod < 2)
-        for (int f = 0; f < 4; ++f)
-            for (int j = 0; j < 3; ++j)
-                if (H.finger[f][j] >= 0)
-                    pose_[size_t(H.finger[f][j])].r = glm::normalize(glm::slerp(pose_[size_t(H.finger[f][j])].r, glm::angleAxis((gest_ == Gesture::Point && f == 0 ? 0.06f : curl) * (j == 0 ? 0.6f : 1.0f), H.b0), w));
+    if (H.ok && in.lod < 2) {      // (every gesture has a hand of its own; the fingers move in it: anim/live_hands.h)
+        using namespace shapes;
+        const auto wave = [&](float rate, int f, float lag) { return std::sin(t * rate - lag * float(f)); };
+        HandPose p = mix(kShape[kLoose], kShape[kHalf], std::clamp((curl - 0.3f) / 0.7f, 0.0f, 1.0f));
+        switch (gest_) {
+        case Gesture::Point: p = kShape[kFist]; for (int j = 0; j < 3; ++j) p.curl[0][j] = j == 0 ? 0.05f + 0.05f * std::sin(t * 6.5f) : 0.07f; break;
+        case Gesture::Talk: case Gesture::Explain: case Gesture::Counter: {      // (opening with a word, closing, now and then the first finger to the thumb)
+            const float open = gest_ == Gesture::Talk ? 0.5f + 0.5f * std::sin(t * 3.3f + 0.4f) : std::clamp(1.5f - 2.4f * curl, 0.0f, 1.0f), fine = std::clamp(1.6f * std::sin(t * 1.15f + 2.2f * float(gest_side_)) - 0.75f, 0.0f, 1.0f);
+            p = mix(mix(kShape[kLoose], kShape[kOpen], open), kShape[kRing], gest_ == Gesture::Counter ? 0.0f : 0.85f * fine);
+            for (int f = 0; f < 4; ++f) p.curl[f][0] += 0.07f * wave(4.6f, 3 - f, 0.45f);
+            break; }
+        case Gesture::ScratchHead: p = mix(kShape[kOpen], kShape[kHalf], 0.62f); for (int f = 0; f < 4; ++f) p.curl[f][1] += 0.20f * wave(11.0f, f, 0.5f); break;
+        case Gesture::RubNeck: p = mix(kShape[kFlat], kShape[kHalf], 0.42f); for (int f = 0; f < 4; ++f) p.curl[f][1] += 0.10f * wave(5.0f, f, 0.6f); break;
+        case Gesture::BrushOff: p = mix(kShape[kFlat], kShape[kLoose], 0.45f); break;
+        case Gesture::Consider: p = mix(kShape[kHalf], kShape[kFist], 0.55f); for (int j = 0; j < 3; ++j) p.curl[0][j] *= 0.55f; break;      // (the first finger along the chin)
+        case Gesture::CheckWrist: break;
+        default: p = mix(kShape[kOpen], kShape[kFlat], 0.35f); for (int f = 0; f < 4; ++f) { p.curl[f][0] += 0.10f + 0.10f * wave(8.5f, f, 0.35f); p.curl[f][1] += 0.05f; } break;      // (a wave: the fingers go with it)
+        }
+        wear_hand(gest_side_, p, w);
+    }
     rt.local_to_model(*ctx_, pose_, model_, ua);
 }
 

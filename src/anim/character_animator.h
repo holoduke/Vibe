@@ -899,9 +899,11 @@ private:
     // (hold_shaped: the fingers as they were last frame, and how much each grasp's point of the hand counts)
     glm::quat shape_f_[2][4][3], shape_t_[2][3]; float shape_w_[2][4]{}; bool shape_on_[2]{ false, false };
     glm::vec3 shape_back_[2]{}, shape_lean_{ 0.0f };      // (from the grip to the wrist; how the trunk is turned to reach: axis * radians)
+    void wear_hand(int side, const HandPose& p, float w);
+    void free_hand_at(const CharacterAnimationInput& in, int side, float dt);
     void shaped_hand(const CharacterAnimationInput& in, int side, float dt);
     // (free_hands: a hand's way last frame, and how far its fingers trail behind it now)
-    glm::vec3 free_at_[2]{}; float free_drag_[2]{}; bool free_on_ = false;
+    glm::vec3 free_at_[2]{}; float free_drag_[2]{}; float free_t_[2]{ -9.0f, -9.0f };      // (and when it was last a free hand: time_)
   public:
     // THE POINT OF THE HAND THAT IS ON hold_grip (hold_shaped), for a body with other fingers (player_body.cpp body_push_pose): the grip, and the
     // weights of the palm, the pinch, the two fingertips and the index finger's (all 0: not held so)

@@ -28,3 +28,9 @@ The hands are not played from a capture: they are placed every frame on the weap
 - **The thumb is taken to what it touches (2026-12-24).** Its joints' bends alone leave it standing off to the side: in a drawing of the joints every fist and every pinch had it sticking
   out. `HandPose::touch` says where its end goes (the first finger's tip, the middle finger's, over a closed fist, beside the hand) and `oppose_thumb` (`anim/hand_wear.h`) turns it at its root
   to there. This skeleton's thumb is long (105 mm, root to tip): it meets a finger that is about half straight, not one bent into a hook. Used by the DJ's grasps and the dancers' hands.
+
+- **Living hands (2026-12-24; the owner: "do finger animation improvements all over the place").** Each layer bent all four fingers alike and left them there: everybody on the street had one and
+  the same still hand, and past the second level of detail a flat one. `anim/live_hands.h` holds the shapes and what a hand does that has nothing to do (`idle_hand`: everybody's own way of holding
+  it, another every 5 - 10 s, now and then the thumb rubbing the first finger, a drum, a stretch), a hand that lies on a knee or a counter (`lying_hand`) and one round something (`closed_hand`: the
+  little finger furthest, the thumb over them). `CharacterAnimator::free_hand_at` puts it on over an action clip and in locomotion, to level 2; the fingers trail behind a swinging arm and close
+  loosely in a run. Each gesture has a hand of its own whose fingers move (talk opens and closes, a scratch rakes, a wave ripples). Test `[anim][hands]`.

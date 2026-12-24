@@ -4,21 +4,11 @@
 // shape of its own by the dance it does and the person, another every eight beats, and it lives on the beat: a fist that closes on the
 // kick, fingers that open one after the other, a snap on two and four, the wrist giving after it. Plain logic: beat in, hand out;
 // nothing remembered. Worn by the animator as CharacterAnimationInput::free_hand. Tests: tests/test_party_floor.cpp [party][hands].
-#include "anim/hand_pose.h"
+#include "anim/live_hands.h"
 #include "engine/party_floor.h"
 
 namespace vibe::party::hands {
-enum Shape : uint8_t { kLoose = 0, kOpen, kHalf, kFist, kRing, kFlat, kSnapUp, kSnapDown, kShapes };
-//                                index                  middle                 ring                   little                  fanned                         thumb                     what it touches
-inline constexpr anim::HandPose kShape[kShapes] = {
-    { { { 0.26f, 0.38f, 0.22f }, { 0.38f, 0.48f, 0.28f }, { 0.50f, 0.56f, 0.32f }, { 0.54f, 0.52f, 0.30f } }, { 0.05f, 0.00f, 0.03f, 0.08f }, { 0.10f, 0.12f, 0.16f }, { 0.0f, 0.0f, 0.0f, 0.65f } },      // hanging easy
-    { { { 0.02f, 0.14f, 0.08f }, { 0.10f, 0.18f, 0.10f }, { 0.17f, 0.24f, 0.14f }, { 0.14f, 0.22f, 0.12f } }, { 0.15f, 0.00f, 0.10f, 0.24f }, { -0.10f, 0.02f, 0.05f }, { 0.0f, 0.0f, 0.0f, 0.20f } },     // open, fanned a little
-    { { { 0.58f, 0.86f, 0.46f }, { 0.72f, 0.98f, 0.52f }, { 0.86f, 1.06f, 0.56f }, { 0.92f, 1.04f, 0.54f } }, { 0.04f, 0.00f, 0.02f, 0.05f }, { 0.10f, 0.20f, 0.30f }, { 0.30f, 0.0f, 0.55f, 0.0f } },      // half closed
-    { { { 1.18f, 1.46f, 0.80f }, { 1.28f, 1.52f, 0.84f }, { 1.34f, 1.52f, 0.84f }, { 1.38f, 1.46f, 0.80f } }, { 0.00f, 0.00f, 0.00f, 0.00f }, { 0.10f, 0.20f, 0.60f }, { 0.0f, 0.0f, 1.0f, 0.0f } },      // a fist, the thumb over it
-    { { { 0.62f, 0.86f, 0.44f }, { 0.34f, 0.46f, 0.24f }, { 0.20f, 0.32f, 0.18f }, { 0.08f, 0.22f, 0.12f } }, { 0.02f, 0.00f, 0.08f, 0.20f }, { 0.10f, 0.15f, 0.25f }, { 1.0f, 0.0f, 0.0f, 0.0f } },      // thumb to the first finger, the rest open
-    { { { 0.06f, 0.10f, 0.05f }, { 0.08f, 0.11f, 0.06f }, { 0.10f, 0.13f, 0.07f }, { 0.12f, 0.15f, 0.08f } }, { 0.03f, 0.00f, 0.02f, 0.04f }, { 0.02f, 0.05f, 0.06f }, { 0.0f, 0.0f, 0.0f, 0.80f } },      // flat, to clap with
-    { { { 0.34f, 0.50f, 0.28f }, { 0.62f, 0.72f, 0.36f }, { 1.10f, 1.20f, 0.64f }, { 1.20f, 1.22f, 0.64f } }, { 0.03f, 0.00f, 0.00f, 0.00f }, { 0.10f, 0.15f, 0.25f }, { 0.0f, 1.0f, 0.0f, 0.0f } },      // a snap: the middle finger on the thumb
-    { { { 0.28f, 0.44f, 0.24f }, { 1.24f, 1.36f, 0.72f }, { 1.22f, 1.32f, 0.70f }, { 1.28f, 1.28f, 0.68f } }, { 0.06f, 0.00f, 0.00f, 0.00f }, { 0.10f, 0.12f, 0.20f }, { 0.3f, 0.0f, 0.4f, 0.0f } } };    // ... and let go into the palm
+using namespace anim::shapes;      // (the shapes: anim/live_hands.h)
 // flex: the wrist bent towards the palm; aside: towards the little finger; radians
 struct Hand { anim::HandPose pose = kShape[kLoose]; float flex = 0.0f, aside = 0.0f; };
 

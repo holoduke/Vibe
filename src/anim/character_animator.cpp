@@ -1,5 +1,6 @@
 #include "anim/character_animator.h"
 #include "anim/hand_wear.h"
+#include "anim/live_hands.h"
 #include "game/break_action.h"
 #include "anim/aim_grid.h"
 #include "anim/arm_swivel.h"
@@ -1058,15 +1059,7 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
             const AnimationSet::Hand& H = set_.hand[s];
             const glm::mat3 F0(H.a0, H.n0, H.b0), F1(a1[s], n1[s], glm::cross(a1[s], n1[s]));
             pose_[size_t(c)].r = glm::normalize(glm::inverse(glm::quat_cast(glm::mat3(model_[size_t(b)]))) * glm::quat_cast(F1 * glm::transpose(F0)));
-            if (in.lod < 2) {
-                static const float kCurl[3] = { 1.10f, 1.35f, 0.85f };
-                for (int f = 0; f < 4; ++f)
-                    for (int j = 0; j < 3; ++j)
-                        if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = glm::angleAxis(kCurl[j], H.b0);
-                const float sx = s == 0 ? -1.0f : 1.0f;
-                for (int j = 0; j < 3; ++j)
-                    if (H.thumb[j] >= 0) pose_[size_t(H.thumb[j])].r = glm::angleAxis(-sx * (j == 0 ? 0.85f : 0.0f), H.a0) * glm::angleAxis(j == 0 ? 0.35f : 0.55f, H.b0);
-            }
+            if (in.lod < 2) wear_hand(s, closed_hand(0.98f), 1.0f);
         } else {
             // A hand that lies somewhere (a knee): its fingers forward, down a little and inward.
             // (a hand whose lie is given - lying on a sunbed: the fingers along seat_fingers_*, the palm on seat_palm_*)
@@ -1079,10 +1072,7 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
                     const glm::mat3 F0(HL.a0, HL.n0, HL.b0), F1(fa, fn, glm::cross(fa, fn));
                     pose_[size_t(c)].r = glm::normalize(glm::inverse(glm::quat_cast(glm::mat3(model_[size_t(b)]))) * glm::quat_cast(F1 * glm::transpose(F0)));
                     // (the fingers a little bent, as a hand at rest has them)
-                    if (in.lod < 2)
-                        for (int fi = 0; fi < 4; ++fi)
-                            for (int j = 0; j < 3; ++j)
-                                if (HL.finger[fi][j] >= 0) pose_[size_t(HL.finger[fi][j])].r = glm::angleAxis(j == 0 ? 0.16f : 0.24f, HL.b0);
+                    if (in.lod < 2) wear_hand(s, lying_hand(in.variation, s, time_), 1.0f);
                 }
             } else {
             const glm::vec3 cur = glm::normalize(model_rotation(c) * glm::inverse(rest_rot[s]) * fingers[s]);
@@ -1092,6 +1082,7 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
             const glm::vec3 ax = glm::cross(cur, want);
             const float sl = glm::length(ax), cl = glm::dot(cur, want);
             if (sl > 1e-5f) rotate_in_model(c, glm::angleAxis(std::atan2(sl, cl), ax / sl));
+            if (in.lod < 2 && layered < 0.5f) wear_hand(s, lying_hand(in.variation, s, time_), 1.0f);
             }
             // At a desk: the fingers a little bent over the keys - and, typing, each going down
             // and up at its own moment, in bursts (a pause now and then, as somebody thinks).
@@ -1132,6 +1123,41 @@ void CharacterAnimator::seated(const CharacterAnimationInput& in) {
 
 // An action clip (CharacterAnimationInput::action_clip): sampled at the caller's time, with its
 // own travel from its first frame; inertialised in; the hips warped to where they must end.
+// A HAND PUT ON THE POSE: the fingers' turns, the thumb taken to what it touches; `w`: how much of it, over what is there
+void CharacterAnimator::wear_hand(int side, const HandPose& p, float w) {
+    const AnimationSet::Hand& H = set_.hand[side];
+    if (!H.ok || w <= 1e-3f) return;
+    glm::quat was[5][3];
+    if (w < 0.999f) for (int f = 0; f < 5; ++f) for (int j = 0; j < 3; ++j) { const int b = f < 4 ? H.finger[f][j] : H.thumb[j]; if (b >= 0) was[f][j] = pose_[size_t(b)].r; }
+    for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = finger_turn(H, p, f, j);
+    for (int j = 0; j < 3; ++j) if (H.thumb[j] >= 0) pose_[size_t(H.thumb[j])].r = thumb_turn(H, p, side, j);
+    if (whole_hand(H)) oppose_thumb(pose_, H, p.touch, 0.008f);
+    if (w < 0.999f) for (int f = 0; f < 5; ++f) for (int j = 0; j < 3; ++j) if (const int b = f < 4 ? H.finger[f][j] : H.thumb[j]; b >= 0) pose_[size_t(b)].r = glm::slerp(was[f][j], pose_[size_t(b)].r, w);
+}
+
+// A HAND THAT HOLDS NOTHING: what the caller says it does (free_hands: a dancer), else a living hand's own (anim/live_hands.h); the fingers and the
+// wrist trail behind a hand that is swung - against its own way through the air they open, with it they close. model_ is the pose without it.
+void CharacterAnimator::free_hand_at(const CharacterAnimationInput& in, int side, float dt) {
+    const AnimationSet::Hand& H = set_.hand[side];
+    const int hd = set_.runtime->rig()[side == 0 ? Role::LeftHand : Role::RightHand];
+    if (!H.ok || hd < 0) return;
+    const glm::vec3 at(model_[size_t(hd)][3]);
+    if (dt > 1e-4f) {
+        const float since = time_ - free_t_[side];
+        const float out = since >= 0.0f && since < 0.15f && !in.teleported ? glm::dot((at - free_at_[side]) / dt, glm::mat3(model_[size_t(hd)]) * H.n0) : 0.0f;
+        free_drag_[side] += (std::clamp(-0.16f * out, -0.34f, 0.34f) - free_drag_[side]) * (1.0f - std::exp(-dt * 0.69314718f / 0.05f));
+    }
+    free_at_[side] = at; free_t_[side] = time_;
+    const float drag = free_drag_[side], pace = glm::length(glm::vec2(in.velocity.x, in.velocity.z)), going = std::clamp(std::max(pace, in.action_in_place && !in.free_hands ? 1.0f : 0.0f), 0.0f, 1.0f);
+    HandPose p = in.free_hands ? in.free_hand[side] : idle_hand(in.variation, side, time_, in.dying > 0.0f ? 0.0f : 1.0f - going);
+    // (running: the hands close, loosely)
+    if (!in.free_hands && pace > 2.2f) p = mix(p, mix(shapes::kShape[shapes::kHalf], shapes::kShape[shapes::kFist], 0.30f), std::clamp((pace - 2.2f) / 1.8f, 0.0f, 0.9f));
+    for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) p.curl[f][j] = std::clamp(p.curl[f][j] + drag * (j == 1 ? 0.8f : 0.5f), -0.10f, 1.6f);
+    wear_hand(side, p, 1.0f);
+    const float flex = (in.free_hands ? in.free_flex[side] : 0.0f) + 0.7f * drag, aside = in.free_hands ? in.free_aside[side] : 0.0f;
+    if (flex != 0.0f || aside != 0.0f) { glm::quat& r = pose_[size_t(hd)].r; r = glm::normalize(r * glm::angleAxis(-H.index_side * aside, H.n0) * glm::angleAxis(flex, H.b0)); }
+}
+
 void CharacterAnimator::action(const CharacterAnimationInput& in) {
     const IAnimationRuntime& rt = *set_.runtime;
     const Rig& rig = rt.rig();
@@ -1219,49 +1245,9 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     // every hand is the rest pose's - flat, the fingers straight and spread, a doll's hand on a
     // body that walks. A hand that holds nothing hangs with its fingers a little curled (as a
     // free arm's does in arms()); a gesture then does what it likes with its own hand.
-    if (in.held == HeldItem::None && in.free_hands && in.lod < 3) {
-        // (what the caller says they do - a dancer's: engine/party_hands.h -, the fingers trailing behind a hand that is thrown: against
-        //  its own way through the air they open, with it they close)
-        for (int side = 0; side < 2; ++side) {
-            const AnimationSet::Hand& H = set_.hand[side];
-            const int hd = rig[side == 0 ? Role::LeftHand : Role::RightHand];
-            if (!H.ok || hd < 0) continue;
-            const glm::vec3 at(model_[size_t(hd)][3]);
-            if (dt > 1e-4f) {
-                const float out = free_on_ && !in.teleported ? glm::dot((at - free_at_[side]) / dt, glm::mat3(model_[size_t(hd)]) * H.n0) : 0.0f;
-                free_drag_[side] += (std::clamp(-0.16f * out, -0.34f, 0.34f) - free_drag_[side]) * (1.0f - std::exp(-dt * 0.69314718f / 0.05f));
-            }
-            free_at_[side] = at;
-            const HandPose& p = in.free_hand[side];
-            const float drag = free_drag_[side];
-            for (int f = 0; f < 4; ++f)
-                for (int j = 0; j < 3; ++j)
-                    if (H.finger[f][j] >= 0) {
-                        const float bend = std::clamp(p.curl[f][j] + drag * (j == 1 ? 0.8f : 0.5f), -0.10f, 1.6f);
-                        pose_[size_t(H.finger[f][j])].r = finger_turn(H, p, f, j) * glm::angleAxis(bend - p.curl[f][j], H.b0);
-                    }
-            for (int j = 0; j < 3; ++j)
-                if (H.thumb[j] >= 0) pose_[size_t(H.thumb[j])].r = thumb_turn(H, p, side, j);
-            if (whole_hand(H)) oppose_thumb(pose_, H, p.touch, 0.008f);
-            glm::quat& r = pose_[size_t(hd)].r;
-            r = glm::normalize(r * glm::angleAxis(-H.index_side * in.free_aside[side], H.n0) * glm::angleAxis(in.free_flex[side] + 0.7f * drag, H.b0));
-        }
-        free_on_ = true;
-    } else free_on_ = false;
-    if (in.held == HeldItem::None && in.lod < 2 && !in.free_hands) {
-        for (int side = 0; side < 2; ++side) {
-            const AnimationSet::Hand& H = set_.hand[side];
-            if (!H.ok) continue;
-            const float sx = side == 0 ? -1.0f : 1.0f;
-            static const float kCurl[3] = { 0.38f, 0.48f, 0.32f };
-            for (int f = 0; f < 4; ++f)
-                for (int j = 0; j < 3; ++j)
-                    if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = glm::angleAxis(kCurl[j] * (1.0f + 0.12f * float(f)), H.b0);
-            for (int j = 0; j < 3; ++j)
-                if (H.thumb[j] >= 0)
-                    pose_[size_t(H.thumb[j])].r = glm::angleAxis(-sx * (j == 0 ? 0.35f : 0.0f), H.a0) * glm::angleAxis(sx * (j == 0 ? 0.10f : 0.30f) * 0.3f, H.n0);
-        }
-    }
+    // Since 2026-12-24 every one lives (anim/live_hands.h), also far away: flat hands were what showed there.
+    if (in.held == HeldItem::None && in.lod < 3)
+        for (int side = 0; side < 2; ++side) free_hand_at(in, side, dt);
     // The life layers (life_layers.cpp): posture always; the rest for somebody who stays.
     if (in.action_in_place && tuning.balance_walk && in.lod==0 && !in.first_person) {
         if (in.teleported) balance_={};
@@ -4488,6 +4474,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             }
             return;
         }
+        if (free_arm) { free_hand_at(in, side, std::clamp(in.dt, 0.0f, 0.1f)); return; }
         // Fingers close round the grip; the thumb swings in over them.
         for (int f = 0; f < 4; ++f) {
             const float k = f == 0 ? index_curl : 1.0f;
@@ -4500,7 +4487,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             if (flat_hand) { pose_[size_t(H.thumb[j])].r = glm::angleAxis(sx * (j == 0 ? weapon.tablet_thumb : 0.0f), H.a0) * glm::angleAxis(weapon.tablet_thumb_bend * (j == 0 ? 0.6f : 1.0f), H.b0); continue; }
             pose_[size_t(H.thumb[j])].r = grip_thumb
                 ? glm::angleAxis(-sx * (j == 0 ? 0.85f : 0.0f), H.a0) * glm::angleAxis(j == 0 ? 0.35f : 0.55f, H.b0)
-                : glm::angleAxis(-sx * (j == 0 ? 0.35f : 0.0f), H.a0) * glm::angleAxis(sx * (j == 0 ? 0.10f : 0.30f) * (free_arm ? 0.3f : flat_hand ? 0.5f : 1.0f), H.n0);
+                : glm::angleAxis(-sx * (j == 0 ? 0.35f : 0.0f), H.a0) * glm::angleAxis(sx * (j == 0 ? 0.10f : 0.30f) * (flat_hand ? 0.5f : 1.0f), H.n0);
         }
     });
     // STOWED: the support arm - collarbone to fingertips - back to what the layers below had, as far as the rifle is stowed;

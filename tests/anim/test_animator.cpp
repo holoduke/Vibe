@@ -7,6 +7,7 @@
 #include "anim/anim_lod.h"
 #include "anim/ambient_gesture.h"
 #include "anim/inertializer.h"
+#include "anim/live_hands.h"
 #include "anim/arm_swivel.h"
 #include "anim/shoulder_girdle.h"
 #include "engine/lying_pose.h"
@@ -3123,4 +3124,21 @@ TEST_CASE("real asset: a dancer's fingers move with the beat on the animated bod
         CHECK(std::max(hi[0] - lo[0], hi[1] - lo[1]) > (kind == int(party::Kind::Clap) ? 0.002f : 0.010f)); CHECK(turn < 60.0f);
     }
     if (out) std::fclose(out);
+}
+
+TEST_CASE("living hands: everybody's own, never quite still, never a jump, no finger bent backwards", "[anim][hands]") {
+    const float dt = 1.0f / 60.0f;
+    std::vector<float> middle; int fiddled = 0;
+    for (uint32_t who = 1; who <= 24; ++who) for (int side = 0; side < 2; ++side) {
+        HandPose was = idle_hand(who * 7919u, side, 50.0f, 1.0f); float lo = 9.0f, hi = -9.0f; bool rub = false;
+        for (float t = 50.0f; t < 130.0f; t += dt) {
+            const HandPose p = idle_hand(who * 7919u, side, t, 1.0f);
+            for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) { REQUIRE(p.curl[f][j] > -0.12f); REQUIRE(p.curl[f][j] < 1.5f); REQUIRE(std::abs(p.curl[f][j] - was.curl[f][j]) < 0.10f); }
+            for (int k = 0; k < 4; ++k) REQUIRE(std::abs(p.touch[k] - was.touch[k]) < 0.12f);
+            lo = std::min(lo, p.curl[1][1]); hi = std::max(hi, p.curl[1][1]); rub = rub || p.touch[0] > 0.8f; was = p;
+        }
+        CHECK(hi - lo > 0.10f); fiddled += rub; middle.push_back(idle_hand(who * 7919u, side, 77.0f, 1.0f).curl[1][1]);
+    }
+    std::sort(middle.begin(), middle.end()); CHECK(middle[40] - middle[7] > 0.10f); CHECK(fiddled > 8);
+    float last = 0.0f; for (float c = 0.0f; c <= 1.0f; c += 0.1f) { const HandPose p = closed_hand(c); CHECK(p.curl[3][1] > p.curl[0][1]); CHECK(p.curl[1][1] > last); last = p.curl[1][1]; }
 }

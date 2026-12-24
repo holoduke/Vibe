@@ -7,6 +7,7 @@
 // it (a cup to the mouth, a box down on a table: npc_world.cpp "WHAT THEY CARRY").
 #include "anim/character_animator.h"
 #include "anim/hand_wear.h"
+#include "anim/live_hands.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -236,15 +237,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) if (H.finger[f][j] >= 0) { glm::quat& q = pose_[size_t(H.finger[f][j])].r; q = glm::slerp(f_was[f][j], q, s); }
             for (int j = 0; j < 3; ++j) if (H.thumb[j] >= 0) { glm::quat& q = pose_[size_t(H.thumb[j])].r; q = glm::slerp(t_was[j], q, s); }
         } else if (in.lod < 2) {
-            const float c = std::clamp(hold_curl_[side], 0.0f, 1.0f) * s;
-            static const float kCurl[3] = { 1.05f, 1.30f, 0.85f };
-            for (int f = 0; f < 4; ++f)
-                for (int j = 0; j < 3; ++j)
-                    if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = glm::slerp(pose_[size_t(H.finger[f][j])].r, glm::angleAxis(kCurl[j] * (0.35f + 0.65f * c), H.b0), s);
-            for (int j = 0; j < 3; ++j)
-                if (H.thumb[j] >= 0)
-                    pose_[size_t(H.thumb[j])].r = glm::slerp(pose_[size_t(H.thumb[j])].r,
-                        glm::angleAxis(-sx * (j == 0 ? 0.70f * c : 0.0f), H.a0) * glm::angleAxis(j == 0 ? 0.30f : 0.45f * c, H.b0), s);
+            wear_hand(side, closed_hand(std::clamp(hold_curl_[side], 0.0f, 1.0f) * s), s);      // (each finger as far as it has to go, the thumb over them: anim/live_hands.h)
         }
         rt.local_to_model(*ctx_, pose_, model_);
     }
@@ -304,10 +297,7 @@ void CharacterAnimator::rest_layer(const CharacterAnimationInput& in) {
             const glm::quat want = steady_mix(rest_blend_[side], r_hd, G, k);
             pose_[size_t(hd)].r = glm::normalize(glm::inverse(Rf) * want);
             // (a hand that lies on something: the fingers nearly straight, not a hanging hand's curl)
-            if (in.lod < 2)
-                for (int f = 0; f < 4; ++f)
-                    for (int j = 0; j < 3; ++j)
-                        if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = glm::slerp(pose_[size_t(H.finger[f][j])].r, glm::angleAxis(0.12f + 0.06f * float(j), H.b0), k);
+            if (in.lod < 2) wear_hand(side, lying_hand(in.variation, side, time_), k);
         }
         rt.local_to_model(*ctx_, pose_, model_);
     }
