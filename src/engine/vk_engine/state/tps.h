@@ -35,6 +35,7 @@ struct VulkanEngine::TpsState {
     // the aim's angles, which way the hips face, how far the body is on the aim, a fresh shot: engine/body_drive.h Facing -
     // the rule every other player's copy of this body runs too (net_anim.h remote_body_input)
     body_drive::Facing f;
+    body_drive::Aim look;            // (this frame's: where the head looks - tps_head_look)
     // VIBE_TEST_TPS_AIM=<pitch>,<yaw> (degrees): the view held there, the hips on the starting yaw, aiming
     bool      test_aim = false;
     float     test_pitch = 0.0f, test_yaw = 0.0f, test_base = 0.0f;

@@ -804,16 +804,21 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
 // Easing: the weight comes and goes over about half a second (a spring), the way follows at a head's pace (look_speed_max,
 // look_accel_max) - a new way set in one frame still turns as a head turns, and does not whip; the eyes are there first.
 void CharacterAnimator::hold_look(const CharacterAnimationInput& in, float dt) {
-    const float want_w = std::clamp(in.head_look_w, 0.0f, 1.0f);
+    // (a player's crosshair, 2026-12-24: CharacterAnimationInput::head_look_aim)
+    const bool aim = in.head_look_aim;
+    const bool off = aim && (in.seated || in.action_clip >= 0 || in.dying > 0.0f || in.swimming);
+    const float up = aim ? look::kAimUp : look::kPitchUp, down = aim ? look::kAimDown : look::kPitchDown;
+    const float vmax = aim ? tuning.look_speed_busy : 0.6f * tuning.look_speed_max, amax = tuning.look_accel_max * (aim ? 2.0f : 1.0f);
+    const float want_w = off ? 0.0f : std::clamp(in.head_look_w, 0.0f, 1.0f);
     const float ty = std::clamp(in.head_look_yaw, -look::kYawMax, look::kYawMax);
-    const float tp = std::clamp(in.head_look_pitch, -look::kPitchDown, look::kPitchUp);
+    const float tp = std::clamp(in.head_look_pitch, -down, up);
     if ((hlook_w_ < 1e-3f && want_w > 0.0f) || !hlook_set_ || in.teleported) {      // (from nothing: only the weight comes in, the way is the new one)
         hlook_yaw_ = ty; hlook_pitch_ = tp; hlook_yaw_v_ = hlook_pitch_v_ = 0.0f; hlook_set_ = true;
         if (in.teleported) { hlook_w_ = want_w; hlook_wv_ = 0.0f; }
     }
-    spring_to(hlook_w_, hlook_wv_, want_w, 0.20f, dt);
-    spring_to_limited(hlook_yaw_, hlook_yaw_v_, ty, 0.30f, 0.6f * tuning.look_speed_max, tuning.look_accel_max, dt);
-    spring_to_limited(hlook_pitch_, hlook_pitch_v_, tp, 0.35f, 0.4f * tuning.look_speed_max, tuning.look_accel_max, dt);
+    spring_to(hlook_w_, hlook_wv_, want_w, aim ? 0.09f : 0.20f, dt);
+    spring_to_limited(hlook_yaw_, hlook_yaw_v_, ty, aim ? 0.09f : 0.30f, vmax, amax, dt);
+    spring_to_limited(hlook_pitch_, hlook_pitch_v_, tp, aim ? 0.10f : 0.35f, vmax * (aim ? 0.8f : 2.0f / 3.0f), amax, dt);
     hlook_eye_yaw_ = hlook_eye_pitch_ = 0.0f;
     const float w = std::clamp(hlook_w_, 0.0f, 1.0f);
     if (w < 1e-3f) return;
@@ -836,7 +841,7 @@ void CharacterAnimator::hold_look(const CharacterAnimationInput& in, float dt) {
             }
         }
     }
-    const LookSplit now = look_split(hlook_yaw_, hlook_pitch_);       // where the head is on its way to the look
+    const LookSplit now = look_split(hlook_yaw_, hlook_pitch_, up, down);       // where the head is on its way to the look
     // the head as the layers below left it, from the body's forward (model -Z)
     const glm::vec3 hf = model_rotation(head) * glm::vec3(0.0f, 0.0f, -1.0f);
     const float cur_yaw = std::atan2(hf.x, -hf.z), cur_pitch = std::asin(std::clamp(hf.y, -1.0f, 1.0f));

@@ -99,9 +99,14 @@ struct Facing {
     uint32_t shot_seq = 0;                          // Drive::shot_seq last seen
     bool  shot_set = false;
     float shot_age = 1e9f;                          // seconds since the last shot seen
+    float look_side = 1.0f;                         // the side the head is turned to while the aim is behind the back
     void reset() { *this = Facing{}; }              // (a respawn, a join: nothing eased across it)
 };
-struct Aim { float yaw = 0.0f, pitch = 0.0f, twist = 0.0f; };      // the hips' yaw, the body's pitch, the chest's yaw from the hips
+struct Aim {
+    float yaw = 0.0f, pitch = 0.0f, twist = 0.0f;       // the hips' yaw, the body's pitch, the chest's yaw from the hips
+    float look_yaw = 0.0f, look_pitch = 0.0f, look_w = 0.0f;      // THE HEAD ON THE CROSSHAIR (below): its way from the hips' forward, how much
+};
+inline constexpr float kLookBehind = 2.6f;        // radians: past this the aim is behind the back, and the head keeps the side it is turned to
 
 // The view's turn rate (rad/s), eased: the prediction turns the wish with it.
 struct ViewRate {
@@ -151,6 +156,16 @@ inline Aim step(Facing& S, const Drive& d, float dt, float start_yaw, bool known
     a.yaw = S.body_yaw;
     a.twist = glm::clamp(wrap_pi(S.aim_yaw - S.body_yaw), -1.55f, 1.55f) * S.aim_w;
     a.pitch = S.aim_pitch * S.aim_w;
+    // THE HEAD ON THE CROSSHAIR (2026-12-24, the owner: in third person the character "should always try to look at where we
+    // point the mouse", within a head's limits). Not aiming, the hips go their own way and the head turns to the aim, as far
+    // as a neck, the shoulders and the eyes reach (the animator's held look: anim/look_split.h). Aiming, the whole body is on
+    // the aim and the eye belongs behind the sight: the look gives way as the aim comes up. With the aim behind the back
+    // the head stays at its limit on the side it had: a crosshair moving over the spine does not whip it across.
+    const float to_aim = wrap_pi(S.aim_yaw - S.body_yaw);
+    if (std::abs(to_aim) < kLookBehind) S.look_side = to_aim < 0.0f ? -1.0f : 1.0f;
+    a.look_yaw = S.look_side * (std::abs(to_aim) < kLookBehind ? std::abs(to_aim) : kLookBehind);
+    a.look_pitch = S.aim_pitch;
+    a.look_w = 1.0f - S.aim_w;
     return a;
 }
 
@@ -199,6 +214,9 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     in.facing_yaw = a.yaw;
     in.aim_pitch = a.pitch;
     in.aim_yaw = a.twist;
+    in.head_look_aim = third_person;        // (step(): the head on the crosshair)
+    in.head_look_w = third_person ? a.look_w : 0.0f;
+    in.head_look_yaw = a.look_yaw; in.head_look_pitch = a.look_pitch;
     in.has_aim_point = false;
     if (d.aim_dist > 0.0f && (!third_person || aim_w >= kAimPointW)) {      // (the rifle's line through what the crosshair is on)
         const glm::vec3 w = aim_point(d) - feet;

@@ -432,12 +432,18 @@ bool VulkanEngine::tps_body_frame(const body_drive::Drive& d, float& yaw, float&
     TpsState& S = *tps_;
     const body_drive::Aim a = body_drive::step(S.f, d, last_frame_dt_, S.test_aim ? S.test_base : player_.yaw);
     yaw = a.yaw; pitch = a.pitch; aim_yaw = a.twist;
+    S.look = a;
     if (S.chute.active) {
         yaw = S.chute.heading;
         pitch = -.15f;
         aim_yaw = 0.f;
     }
     return true;
+}
+
+void VulkanEngine::tps_head_look(body_drive::Aim& a) const {
+    a.look_yaw = tps_->look.look_yaw; a.look_pitch = tps_->look.look_pitch;
+    a.look_w = tps_->chute.active ? 0.0f : tps_->look.look_w;
 }
 
 // WHAT THE OWN BODY IS DRIVEN BY THIS FRAME (engine/body_drive.h Drive): the controller, the view and the crosshair's

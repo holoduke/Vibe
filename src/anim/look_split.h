@@ -35,13 +35,14 @@ struct LookSplit {
 
 namespace look {
 constexpr float kYawMax = 1.31f, kPitchUp = 0.45f, kPitchDown = 0.60f;      // what may be asked: 75 degrees, 26 up, 34 down
+constexpr float kAimUp = 0.75f, kAimDown = 0.80f;                           // ... on foot after the own crosshair: 43 up, 46 down
 constexpr float kSmall = 0.35f;                                             // up to here: the first version's shares
 constexpr float kEyeShare = 0.12f, kEyeGain = 0.45f, kEyeMax = 0.30f;
 constexpr float kChestShare = 0.12f, kChestGain = 0.35f, kChestMax = 0.38f;
 constexpr float kNeckShare = 0.40f, kHeadNeckMax = 0.70f;
 }  // namespace look
 
-inline LookSplit look_split(float yaw, float pitch) {
+inline LookSplit look_split(float yaw, float pitch, float up = look::kPitchUp, float down = look::kPitchDown) {
     using namespace look;
     LookSplit s;
     const float sign = yaw < 0.0f ? -1.0f : 1.0f;
@@ -61,7 +62,7 @@ inline LookSplit look_split(float yaw, float pitch) {
     s.spine2 = sign * (0.65f * chest_base + 0.35f * chest_more);
     s.neck = sign * kNeckShare * rest;
     s.head = sign * (1.0f - kNeckShare) * rest;
-    const float p = std::clamp(pitch, -kPitchDown, kPitchUp);
+    const float p = std::clamp(pitch, -down, up);
     s.eyes_p = kEyeShare * p;
     const float bp = p - s.eyes_p;
     s.chest_p = 0.10f * bp;

@@ -294,6 +294,18 @@ float lavaTop(vec2 p,float close_,float t) {
     float rope=brunaRock(vec2(p.x*.30,p.y*1.35)+(rubble.gb-.5)*.4,7.3,t).r;       // (out of the scan, not a sine: evenly spaced lines read as a comb)
     return clamp(top*(.80+.20*rubble.r)+(1.-top)*(.03+.26*rope),0.,1.);
 }
+// THE SAME CRUST FROM AFAR (2026-12-24, the owner: "it's red from a distance. from closeup it's more like a moving mass with dark spots").
+// Plates of a metre or two are smaller than a pixel from a few hundred metres on: the scan's mean was left, and the stream was one
+// even red ribbon. From there on the rafts that show are the ones the eye can still tell apart - floes of plates, a few pixels long
+// whatever the distance (two sizes an octave apart, blended, so none pops) - and between them the melt is as hot as it is close by.
+float lavaFloes(vec2 p,float close_,float t) {
+    float px=t*1.5*scene.viewport.w;                     // (a pixel there, metres)
+    float L=log2(max(1.,px*2.2)), k=floor(L), span=58.*exp2(k);
+    vec4 r0=brunaRock(p,span,t), r1=brunaRock(p+7.3,span*2.,t);
+    vec2 body=vec2(.62*r0.r+.26*r0.g+.12*(1.-r0.a),.62*r1.r+.26*r1.g+.12*(1.-r1.a));
+    vec2 top=smoothstep(vec2(.41-.16*close_),vec2(.53-.14*close_),body);
+    return mix(top.x,top.y,L-k);
+}
 struct LavaBody { float top; vec2 at; vec2 slope; };
 // `eye`: the ray in the same coordinates, y the way into the lava (metres a metre of depth); `depth` the layer (m).
 LavaBody lavaBody(vec2 p,vec2 eye,float depth,float close_,float t) {
@@ -337,7 +349,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     // No snow and no soil lasts beside it: bare black clinker, wider in places.
     float burnt=1.-smoothstep(7.,30.,s.edge+14.*(brunaRock(d,57.,t).r-.5));
     col=mix(col,col*(.34/(1.+4.*dot(col,vec3(.2126,.7152,.0722)))),burnt);
-    col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*lavaSeen(t)*mix(1.,.16,scene.sun_direction.w)*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
+    col+=vec3(.95,.135,.016)*(.16+.84*facing)*flick*lavaSeen(t)*mix(1.,.16*(1.-.75*smoothstep(120.,700.,t)),scene.sun_direction.w)*(1.-.35*old)*(1.-smoothstep(20.,42.,s.edge))/(1.+.045*(e*e+dy*dy));
     if (s.edge>2.+px) return;
     vec4 bank=brunaRock(d,21.,t);
     float margin=s.edge+1.7*(bank.r-.49)+.5*(bank.g-.48);
@@ -358,14 +370,17 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     float turn=smoothstep(.04,.46,abs(a-.5));
     LavaBody b0=lavaBody(q-vec2(speed*.62*(a-.5)*6.,0.),eye,thick,closed,t),b1=lavaBody(q-vec2(speed*.62*(b-.5)*6.,0.)+17.3,eye,thick,closed,t);
     float top=mix(b0.top,b1.top,turn);
+    float far_=smoothstep(70.,260.,t);
+    if (far_>0.) {
+        float floes=mix(lavaFloes(q-vec2(speed*.62*(a-.5)*6.,0.),closed,t),lavaFloes(q-vec2(speed*.62*(b-.5)*6.,0.)+17.3,closed,t),turn);
+        top=mix(top,floes,far_);
+    }
     vec2 slope=mix(b0.slope,b1.slope,turn);
     vec4 plate=mix(brunaRock(b0.at,3.8,t),brunaRock(b1.at,3.8,t),turn);
     float surge=.5+.5*sin(s.along*.21-sec*speed*.21);     // (pulses that run down it)
     // (hot by how deep it lies; the finest cracks of a plate let a little of it out)
     float hot=mix(1.04,.80,old)*pow(clamp(1.-top*1.10,0.,1.),.62)+.08*surge*(1.-top)+.16*(1.-old)*smoothstep(.62,.9,plate.a)*top;
     hot*=mix(.70,1.,smoothstep(0.,.35,inside));
-    // (from afar the eye takes the seams' light, not the mean of seam and crust: a pixel that holds both glows as the brighter)
-    hot=mix(hot,max(hot,mix(1.06,.86,old)*(.86+.14*surge)),.85*smoothstep(250.,1400.,t));
     // the plates are stone and glass: the sun on their relief, the sky in their skin
     vec3 cn=normalize(up3-fall3*slope.x-side3*slope.y+(plate.rgb-.5)*.55*top);
     vec3 L3=normalize(scene.sun_direction.xyz); float sunk=max(dot(cn,L3),0.);
@@ -373,7 +388,7 @@ void brunaStreams(vec3 p,vec2 d,vec3 n,vec3 rd,float t,inout vec3 col) {
     vec3 hv=normalize(L3-rd); crust+=scene.sun_color.rgb*scene.sun_color.a*(.05*pow(max(dot(cn,hv),0.),46.)*step(.01,sunk));
     crust+=scene.sky_color.rgb*.05*pow(1.-clamp(dot(-rd,cn),0.,1.),4.);
     crust*=smoothstep(.10,.75,top);
-    col=mix(col,crust+lavaEmission(clamp(hot,0.,1.12))*lavaSeen(t),wet);
+    col=mix(col,crust+lavaEmission(clamp(hot,0.,1.12))*lavaSeen(t)*mix(vec3(1.),vec3(1.12,1.75,2.2),scene.sun_direction.w*smoothstep(90.,1100.,t)),wet);      // (dimmed by day it keeps the orange it has close by: less of the same light alone reads as red)
 }
 
 void brunaLava(vec3 p,vec3 n,vec3 rd,float t,inout vec3 col) {

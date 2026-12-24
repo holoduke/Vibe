@@ -644,6 +644,9 @@ struct CharacterAnimationInput {
     // switch in one frame still turns as a head does). Shared by the chest, the neck, the head and the eyes, within a
     // neck's reach (anim/look_split.h: how it is shared, look::kYawMax, kPitchUp / kPitchDown). Runs when the idle look does not (seated, a clip).
     float     head_look_w = 0.0f, head_look_yaw = 0.0f, head_look_pitch = 0.0f;
+    // (the look is a player's crosshair - body_drive.h step: it follows at the pace of somebody who means it, reaches further
+    //  up and down, and leaves the head to a seat, a clip, a swim and a fall)
+    bool      head_look_aim = false;
     float     fidgets = 0.0f;
     uint8_t   fidget_arms = 3;
     Gesture   gesture = Gesture::None;

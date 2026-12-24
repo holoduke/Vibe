@@ -76,7 +76,7 @@ namespace vibe::game::story { struct Place; struct Clear; }    // (game/story_se
 namespace vibe::game::custody { struct Verdict; }    // (game/custody.h)
 namespace vibe::anim { struct AnimationSet; class CharacterAnimator; struct CharacterAnimationInput; struct AnimTuning; struct WeaponDef; struct SeatExtras; }
 namespace vibe::anim::limb { struct World; }
-namespace vibe::body_drive { struct Drive; }      // (engine/body_drive.h: what a player's body is driven by - the own and every other player's)
+namespace vibe::body_drive { struct Drive; struct Aim; }      // (engine/body_drive.h: what a player's body is driven by - the own and every other player's)
 namespace vibe::paint { struct Item; }          // (engine/paint.h)
 namespace vibe { class PhysicsWorld; }          // (engine/physics_world.h)
 namespace vibe::net { class Session; struct Event; struct NpcCarTaken; }      // (engine/net/net.h, net_state.h)
@@ -1928,6 +1928,7 @@ private:
     bool tps_camera(glm::mat4& view);                  // (compute_frame_view) the camera behind the body; false: first person
     glm::vec3 tps_camera_pos() const;
     bool tps_faces_view() const;                                     // (third person) the body faces the aim this frame, not its travel
+    void tps_head_look(body_drive::Aim& a) const;      // where the head looks: the crosshair (body_drive.h step)
     bool tps_body_frame(const body_drive::Drive& d, float& yaw, float& pitch, float& aim_yaw);   // (update_player_body) which way the hips face, the aim's pitch, the aim's yaw from the hips; false: first person
     bool tps_aim_target(glm::vec3& p) const;           // (update_player_body) the crosshair's point the rifle's line goes through, smoothed (world)
     void body_drive_local(body_drive::Drive& d);      // (tps.cpp) what the own body is driven by this frame: posed from it (update_player_body) and sent (mp_update)

@@ -775,11 +775,15 @@ void VulkanEngine::update_player_body(float dt) {
     //  crosshair is on once the body is on the aim; first person: always, at least 4 m out.)
     {
         glm::vec3 ap;
-        body_drive::fill(in, drv, body_drive::Aim{ yaw, pitch, tps_aim_yaw }, feet, back, tps, !tps || tps_faces_view(), !tps || tps_aim_target(ap) ? 1.0f : 0.0f, view_rate);
+        body_drive::Aim aim{ yaw, pitch, tps_aim_yaw };
+        if (tps) tps_head_look(aim);
+        aim.look_w *= story_sit || story_stand ? 0.0f : 1.0f - talk_w;      // (a scene and a talk say themselves where he looks)
+        body_drive::fill(in, drv, aim, feet, back, tps, !tps || tps_faces_view(), !tps || tps_aim_target(ap) ? 1.0f : 0.0f, view_rate);
     }
     in.first_person = std::getenv("VIBE_BODY_FRONT") == nullptr && !tps && !story_sit;      // (looked at from outside by the test hook or in third person: as others see it)
     // (a story scene's `gaze`: his head held turned - out of the bus's window - by the animator's held look, 2026-12-11 "uniform")
     if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && story_player_look(gy, gp, gw)) {
+        in.head_look_aim = false;
         in.head_look_w = gw; in.head_look_yaw = glm::radians(gy); in.head_look_pitch = glm::radians(gp);
     }
     if (pace_on) {      // (the drawn root's own velocity and the human pace: anim/pace_sync.h, above)
