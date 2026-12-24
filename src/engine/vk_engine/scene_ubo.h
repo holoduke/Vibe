@@ -355,8 +355,8 @@ struct SceneUBO {
     glm::vec4  stream_course[8]; // per course: the union of its boxes
     glm::vec4  stream_crange[8]; // per course: first point, last point, first box, boxes
     glm::vec4  stream_cdepth[8]; // per course: the channel's depth at the spring, at the mouth
-    glm::vec4  stream_box[64];
-    glm::vec4  stream_pts[512];
+    glm::vec4  stream_box[128];
+    glm::vec4  stream_pts[1024];
     glm::vec4  water_body;       // the player's body middle (scatter.vert: lilies part round it; scene_ubo.glsl water_body)
     glm::vec4  water_fft;        // the wind sea's cascades (water_sim.cpp water_sim_fill; scene_ubo.glsl water_fft)
     glm::vec4  water_fft_L;
@@ -378,6 +378,7 @@ struct SceneUBO {
     glm::vec4  people_cbound[12];
     glm::vec4  people_caps[12 * 18 * 2];
     glm::uvec4 hydro_cells[64];
+    glm::uvec4 hydro_far[64];    // ... in cells of 256 m (terrain_acceleration.h FarWaterGrid)
     glm::vec4 height_origin; // xy = lower corner, z = patch reach, w = water grid enabled
     glm::vec4 height_ranges[171];
     glm::vec4 render_budget;

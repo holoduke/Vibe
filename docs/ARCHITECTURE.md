@@ -43,6 +43,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - 2026-12-22. [Fuel station markings](systems/places.md#fuel-station-markings) describes projected paint on the coast forecourt, sloping approach and Bruna pump lanes.
 
 
+- 2026-12-24. [The station river](systems/water-and-vegetation.md#the-station-river-2026-12-24): a wide river from two springs at the western range, past Northbank's start straight, through a gorge to the bay at the power station; `river` courses in `assets/world/home.streams`.
 - 2026-12-22. [The service station](systems/places.md#the-service-station-on-the-coast-highway-2026-11-24) covers the forecourt kit, its printed sheet and finishes.
 - 2026-12-22. [Flyovers, piers and walls](systems/roads.md#flyovers-piers-and-walls) covers the interchange's beams, barriers, piers and concrete.
 - 2026-12-22. [Breaking waves at the beach](systems/water-and-vegetation.md#breaking-waves-at-the-beach) covers the scalloped swash, lit white water and spray that rides in with each breaker.

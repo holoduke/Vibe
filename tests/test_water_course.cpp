@@ -2,6 +2,7 @@
 // banks, the current is finite and as the shader draws it.
 #include "engine/water_course.h"
 #include "engine/terrain_tiles.h"
+#include "engine/terrain_acceleration.h"
 #include "test_tmp.h"
 #include "engine/fall_sheet.h"
 
@@ -381,4 +382,106 @@ TEST_CASE("The surface is one piece where three reaches of a winding stair meet"
     INFO("largest jump over 5 mm: " << worst << " m at " << at.x << ", " << at.y);
     CHECK(seen > 100000);
     CHECK(worst < .10f);      // (5 mm on the steepest face is 3 cm)
+}
+
+// ---- The station river (assets/world/home.streams `river`; 2026-12-24) --------------------------
+
+TEST_CASE("the station river falls from two springs through one fork to the sea", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    REQUIRE(c.ok);
+    REQUIRE(c.runs.size() == 3);
+    const wc::Run M = c.runs[0], N = c.runs[1], S = c.runs[2];
+    for (const wc::Run& R : c.runs) {
+        CHECK(R.big());
+        for (int k = R.first + 1; k <= R.last; ++k) {
+            CHECK(c.pts[size_t(k)].z <= c.pts[size_t(k) - 1].z);
+            const float L = glm::distance(glm::vec2(c.pts[size_t(k)]), glm::vec2(c.pts[size_t(k) - 1]));
+            CHECK(L > 15.f);
+            CHECK(L < 40.f);
+        }
+    }
+    // both arms end on the main river's first point, at its level
+    CHECK(glm::distance(glm::vec3(c.pts[size_t(N.last)]), glm::vec3(c.pts[size_t(M.first)])) < .1f);
+    CHECK(glm::distance(glm::vec3(c.pts[size_t(S.last)]), glm::vec3(c.pts[size_t(M.first)])) < .1f);
+    // 50 m of land between the two springs' water at the ridge
+    const glm::vec4 a = c.pts[size_t(N.first)], b = c.pts[size_t(S.first)];
+    CHECK(glm::distance(glm::vec2(a), glm::vec2(b)) - std::abs(a.w) - std::abs(b.w) == Catch::Approx(50.f).margin(3.f));
+    CHECK(c.pts[size_t(M.last)].z < 19.9f);      // (under the open sea: 20.9 - 1)
+}
+
+TEST_CASE("a river holds its water: bed under it, bank over it, and the ground is continuous", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    REQUIRE(c.ok);
+    const wc::Run M = c.runs[0];
+    int bars = 0, cuts = 0;
+    for (int k = M.first + 1; k + 9 < M.last; ++k) {
+        const glm::vec2 p(c.pts[size_t(k)]), q(c.pts[size_t(k) + 1]), d = glm::normalize(q - p), nrm(-d.y, d.x), m = .5f * (p + q);
+        for (float land : { -8.f, 3.f, 25.f }) {      // (land under the water, just over it, a hill)
+            const float h = c.pts[size_t(k)].z + land;
+            CHECK(wc::carve(c, h, m) < wc::at(c, m).surf - 1.5f);
+            float before = 0.f;
+            for (float side : { -1.f, 1.f })
+                for (float o = 0.f; o < 100.f; o += .5f) {
+                    const glm::vec2 w = m + nrm * (side * o);
+                    const wc::At A = wc::at(c, w);
+                    const float g = wc::carve(c, h, w);
+                    if (o > 0.f) CHECK(std::abs(g - before) < 1.9f);
+                    before = g;
+                    if (A.on && A.dist > wc::wet_reach(A) && A.dist < wc::wet_reach(A) + 6.f) CHECK(g > A.surf - .02f);
+                    if (!A.on) CHECK(g == h);
+                }
+        }
+        const float bend = wc::at(c, m).bend;
+        if (std::abs(bend) > .5f) (bend > 0.f ? bars : cuts)++;
+    }
+    CHECK(bars + cuts > 20);      // (it bends both ways)
+    CHECK(bars > 5);
+    CHECK(cuts > 5);
+}
+
+TEST_CASE("no wall stands between the station river's two arms where their valleys meet", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    REQUIRE(c.ok);
+    float worst = 0.f; glm::vec2 at(0.f);
+    for (float x = -7540.f; x < -7400.f; x += 3.f) {      // (where they run side by side)
+        float before = 0.f; bool had = false;
+        for (float z = -3700.f; z < -3636.f; z += 1.f) {
+            const wc::At A = wc::at(c, { x, z });
+            const float g = wc::carve(c, 165.f, { x, z });      // (land 12 m over the higher spring)
+            const bool land = A.on && A.dist > wc::wet_reach(A) + 12.f;      // (away from the falls' own faces)
+            if (land && had && std::abs(g - before) > worst) { worst = std::abs(g - before); at = { x, z }; }
+            before = g; had = land;
+        }
+    }
+    INFO("steepest metre " << worst << " m at " << at.x << ", " << at.y);
+    CHECK(worst < 3.5f);
+}
+
+TEST_CASE("the station river's gorge has no step where its segments meet", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    REQUIRE(c.ok);
+    float worst = 0.f; glm::vec2 where(0.f);
+    for (float z = -3480.f; z < -3010.f; z += 4.f) {
+        float before = 0.f; bool had = false;
+        for (float x = 900.f; x < 1370.f; x += .5f) {
+            const wc::At A = wc::at(c, { x, z });
+            const float g = wc::carve(c, A.ramp + 30.f, { x, z });      // (a hill along it)
+            const bool land = A.on && A.dist > wc::wet_reach(A) + 14.f;
+            if (land && had && std::abs(g - before) > worst) { worst = std::abs(g - before); where = { x, z }; }
+            before = g; had = land;
+        }
+    }
+    INFO("largest step over half a metre: " << worst << " m at " << where.x << ", " << where.y);
+    CHECK(worst < 1.5f);
+}
+
+TEST_CASE("the far water grid marks every place a river reaches", "[water][station_river]") {
+    const wc::Course& c = wc::rivers();
+    vibe::terrain_accel::FarWaterGrid far;
+    for (const wc::Run& R : c.runs)
+        for (int k = R.first; k < R.last; ++k) far.add(glm::vec2(c.pts[size_t(k)]), glm::vec2(c.pts[size_t(k) + 1]), R.reach + 1.f, 1u);
+    for (float x = -7900.f; x < 1900.f; x += 23.f)
+        for (float z = -4200.f; z < -2900.f; z += 23.f)
+            if (wc::at(c, { x, z }).on) REQUIRE((far.at(x, z) & 1u) == 1u);
+    CHECK(far.at(3000.f, 3000.f) == 0u);
 }

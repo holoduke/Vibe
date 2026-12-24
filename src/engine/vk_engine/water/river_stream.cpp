@@ -67,6 +67,9 @@ std::vector<uint8_t>   g_wanted;                    // per stretch: has stations
 std::vector<glm::vec2> g_mid;                       // per stretch: its middle
 std::vector<uint8_t>   g_empty;                     // per stretch: made once and nothing grew there
 
+struct RiverStretch { int run; float from; };
+std::vector<RiverStretch> g_river;                  // the level file's rivers in stretches, after the lake's arcs
+
 const bool kOff = std::getenv("VIBE_NO_RIVER_PLANTS") != nullptr;
 const bool kLog = std::getenv("VIBE_LOG_RIVER") != nullptr;
 
@@ -85,6 +88,24 @@ Made make(int stretch, float wl, int octaves, uint32_t serial) {
     const int total = river_rule::station_count();
     const int first_lake=(total+kPer-1)/kPer;
     if (stretch>=first_lake) volcano::lake::plants(stretch-first_lake,wl,per,m.n);
+    // THE RIVERS OF THE LEVEL FILE (home.streams `river`, 2026-12-24): the same rule on both their banks, a bank at a time.
+    if (stretch >= first_lake + volcano::lake::arcs) {
+        const RiverStretch& rs = g_river[size_t(stretch - first_lake - volcano::lake::arcs)];
+        const wc::Course& c = wc::stream(wl);
+        for (int k = 0; k < kPer; ++k) {
+            const float s = rs.from + (float(k) + 0.5f) * river_rule::kStep;
+            glm::vec2 p, a, b; float y = 0.0f, ya = 0.0f, yb = 0.0f;
+            if (!wc::point_along(c, s, 0.0f, p, y, rs.run) || !wc::point_along(c, s - 6.0f, 0.0f, a, ya, rs.run) || !wc::point_along(c, s + 6.0f, 0.0f, b, yb, rs.run)) continue;
+            if (std::abs(ya - yb) > 0.5f) continue;                                 // (a fall or a rapid: nothing roots in it)
+            const wc::At A = wc::at(c, p);
+            const glm::vec2 d = glm::normalize(b - a + glm::vec2(1e-5f, 0.0f));
+            const int id = 100000 + rs.run * 10000 + int(s / river_rule::kStep);
+            for (const float way : { 1.0f, -1.0f }) {
+                const river_rule::Station bank{ p, d * way, A.bend * way };
+                river_rule::plants_at(id * 2 + (way > 0.0f), y, h_at, blocked, false, per, m.n, &bank);
+            }
+        }
+    }
     for (int k = stretch * kPer; k < std::min((stretch + 1) * kPer, total); ++k) {
         if (river_rule::in_home(river_rule::station(k).mid)) continue;          // (the home tile's: scatter.cpp)
         river_rule::plants_at(k, wl + water_level_off(river_rule::station(k).mid.x, river_rule::station(k).mid.y), h_at, blocked, false, per, m.n);      // (the level there: the river falls)
@@ -101,7 +122,7 @@ Made make(int stretch, float wl, int octaves, uint32_t serial) {
     return m;
 }
 
-void count_stretches() {
+void count_stretches(float wl) {
     const int total = river_rule::station_count();
     const int first_lake = (total + kPer - 1) / kPer;
     g_stretches = first_lake + volcano::lake::arcs;
@@ -118,13 +139,29 @@ void count_stretches() {
             if (!river_rule::in_home(river_rule::station(k).mid)) g_wanted[size_t(s)] = 1;
         g_mid[size_t(s)] = river_rule::station(std::min(s * kPer + kPer / 2, total - 1)).mid;
     }
+    const wc::Course& c = wc::stream(wl);
+    const float len = float(kPer) * river_rule::kStep;
+    for (int r = 0; r < int(c.runs.size()); ++r) {
+        const wc::Run& R = c.runs[size_t(r)];
+        if (!R.big()) continue;
+        float L = 0.0f;
+        for (int k = R.first; k < R.last; ++k) L += glm::distance(glm::vec2(c.pts[size_t(k)]), glm::vec2(c.pts[size_t(k) + 1]));
+        for (float s = 10.0f; s + len < L - 10.0f; s += len) {
+            glm::vec2 p; float y = 0.0f;
+            if (!wc::point_along(c, s + 0.5f * len, 0.0f, p, y, r)) continue;
+            g_river.push_back({ r, s });
+            g_mid.push_back(p); g_wanted.push_back(1); g_empty.push_back(0);
+        }
+    }
+    g_stretches = int(g_mid.size());
 }
 
 }  // namespace
 
 void poll(VmaAllocator alloc, glm::vec3 eye, bool here, float water_level, int octaves) {
     if (kOff) return;
-    if (g_stretches < 0) count_stretches();
+    const float wl_now = water_level;
+    if (g_stretches < 0) count_stretches(wl_now);
     for (Slot& s : g_slot) if (s.rest > 0) --s.rest;
     // Free: beyond kFree, or the engine has left home's chart.
     for (Slot& s : g_slot) {

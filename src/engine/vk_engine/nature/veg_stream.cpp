@@ -463,6 +463,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             if (world_highway_distance(x, z) < 12.0f || world_site_clearing(x, z) || world_track_works(x, z, 2.0f)) continue;
             const float h = world_drawn_ground_height(x, z, wl, S.octaves);
             if (h < wl + 2.0f) continue;
+            if (globe::current().home && wc::stream_distance(glm::vec2(x, z), wl) < 1.5f) continue;      // (none stands in a stream or a river: engine/water_course.h)
             // (stands, not an even mix: forest_stand.h - in home coordinates, so the same wood from every chart;
             //  the aspect from the cell's own height grid, whose axes are the home axes)
             const float st_dx = h_at(lx + 3.0f, lz) - h_at(lx - 3.0f, lz), st_dz = h_at(lx, lz + 3.0f) - h_at(lx, lz - 3.0f);
@@ -562,6 +563,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     if (on_bruna && volcano::touches_lava(x0+a,z0+b,4.f)) return false;
                     const float px=cx_of(a,b), pz=cz_of(a,b);
                     if (world_highway_distance(px,pz)<11.f || world_site_clearing(px,pz) || world_track_works(px,pz,1.f)) return false;
+                    if (globe::current().home && wc::stream_distance(glm::vec2(px, pz), wl) < 0.6f) return false;      // (nor in a stream or a river)
                     const float h=world_drawn_ground_height(px,pz,wl,S.octaves);
                     if (h<wl+1.f) return false;
                     if (on_bruna && volcano::lake::brunaLakeZone({x0+a,z0+b}) &&
@@ -837,7 +839,8 @@ void VulkanEngine::wv_nf_poll() {
             }
         }
     }
-    S.nf_job = std::async(std::launch::async, [c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::Background bg;
+    const bool in_home_chart = globe::current().home;
+    S.nf_job = std::async(std::launch::async, [in_home_chart, c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings, on_cone, on_range]() { jobs::Background bg;
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
         const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
@@ -853,11 +856,13 @@ void VulkanEngine::wv_nf_poll() {
                         near_ground::pack(p,h);
                         float hwd = 1e9f;
                         bool bare=false;
+                        // (a stream's or a river's bed: no grass, no flowers in the water - loose stones may lie there. 2026-12-24)
+                        if (in_home_chart && wc::stream_surface(glm::vec2(ox + float(i), oz + float(j)), wl) > h - 0.06f) bare = true;
                         if (hw_cut || on_cone || on_range) {
                             const glm::dvec2 hh = hw_rg.on ? hw_rg.to_home(glm::dvec2(double(ox + float(i)), double(oz + float(j)))) : glm::dvec2(double(ox + float(i)), double(oz + float(j)));
                             const float hx=float(hh.x), hz=float(hh.y);
                             if (hw_cut) hwd=highway::distance(hx,hz);
-                            if (on_range) bare=range::climate(h,hh.x,hh.y)>138.f+10.f*stand::vnoise(hx/9.f,hz/9.f);
+                            if (on_range) bare=bare || range::climate(h,hh.x,hh.y)>138.f+10.f*stand::vnoise(hx/9.f,hz/9.f);
                             if (on_cone) {
                                 hwd=std::min(hwd,volcano::sample(hx,hz).road);
                                 bare=bare || (h>wl+64.f && (volcano::cold::cover(hx,hz)>=volcano::woodland::bare_bed || volcano::touches_lava(hx,hz,2.5f)));

@@ -653,7 +653,7 @@ void carpet_place(uint PB, uint idx) {
     w = max(w, P_OBJ.z);                                          // (VIBE_TEST_STONE_CARPET: every ground)
     // THE STONY STREAM BANKS (2026-12-14; river_bank.glsl): river stones along a stream - many, in the band's clumps, rounder,
     // paler and cleaner, the big ones bigger at the waterline (some out in the water)
-    vec2 rbk = home ? rb_at(xz, h, Nn.y) : vec2(0.0, 1e9);
+    vec2 rbk = rb_at(xz, h, Nn.y);      // (beyond the home tile too since the station's river; the rows are empty in any other chart)
     w = max(w, 0.95 * rbk.x);
     // (the bay below Shoreside: a stone here and there out of the sand, none where people walk - beach_place.glsl; after the rings
     //  round outcrops and the banks of streams, which laid heaps of them on the open sand)
@@ -931,7 +931,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     FlGround G = fl_ground(PB, xz, h, Nn, home);
     // (THE STONY STREAM BANKS: a stream's soft, muddy edge - out of the stony band - is a river's edge to the wet community: reeds, iris)
     float fl_sb = 0.0;
-    if (home) { vec2 rb = rb_at(xz, h, Nn.y); fl_sb = rb.x; if (rb.y < 4.0 && rb.x < 0.2) G.river = min(G.river, max(rb.y, 0.0)); }
+    { vec2 rb = rb_at(xz, h, Nn.y); fl_sb = rb.x; if (rb.y < 4.0 && rb.x < 0.2) G.river = min(G.river, max(rb.y, 0.0)); }
     // the heath's own ground: it gives way (its kinds grow there)
     if (P_PICK.z > 0.5) {
         float ho = heath_open(xz);
@@ -1346,7 +1346,7 @@ void main() {
             float patchy = smoothstep(0.35, 0.7, crowd_noise(xz * 0.15 + 7.0));
             float p_sto = 0.05 * shore + 0.16 * rocky * patchy + 0.012 * patchy;
             float p_peb = 0.035 + 0.40 * shore + 0.22 * rocky * (0.4 + 0.6 * patchy) + 0.06 * patchy;
-            if (home) { float db = rb_at(xz, h0, inversesqrt(1.0 + slope * slope)).x; p_peb += 0.55 * db; p_sto += 0.08 * db; }      // (THE STONY STREAM BANKS: pebbles thick in the band, river_bank.glsl)
+            { float db = rb_at(xz, h0, inversesqrt(1.0 + slope * slope)).x; p_peb += 0.55 * db; p_sto += 0.08 * db; }      // (THE STONY STREAM BANKS: pebbles thick in the band, river_bank.glsl)
             // (2026-12-12, agent "ground": THE OUTCROPS of the open ground - rock breaking the surface, ground_relief_cells.glsl,
             //  drawn by the raymarched ground with its relief on (pc.misc.y bit 2) - shed stones and grit round their foot;
             //  none on the rock itself)
@@ -1468,7 +1468,7 @@ void main() {
     }
     // THE STONY STREAM BANKS (2026-12-14; river_bank.glsl): the grass, the turf and the meadow give way on the band of bare
     // stone along a stream - a hashed share by its weight, so its edge is ragged, not a line.
-    if (!rim && P_CAP.w < 2.5 && home) {
+    if (!rim && P_CAP.w < 2.5) {
         float sb = rb_at(xz, h, Nn.y).x;
         if (sb > 0.01 && cl_hash01(cell_id, 0x5E000000u + candidate, kind_k) < sb * 1.15) return;
     }

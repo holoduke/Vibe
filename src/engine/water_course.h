@@ -16,19 +16,23 @@
 
 namespace vibe::wc {
 
-constexpr int   kMaxPts = 512;          // points of all the courses in the scene block (keep: scene_ubo.glsl stream_pts)
-constexpr int   kMaxCoursePts = 128;    // points of one course
+constexpr int   kMaxPts = 1024;          // points of all the courses in the scene block (keep: scene_ubo.glsl stream_pts)
+constexpr int   kMaxCoursePts = 128;    // points of one searched course (a `river` gives its own: as many as fit)
 constexpr int   kMaxCourses = 8;        // courses in the scene block (scene_ubo.glsl stream_course / stream_crange / stream_cdepth)
-constexpr int   kMaxBoxes = 64;         // boxes in the scene block (stream_box)
+constexpr int   kMaxBoxes = 128;        // boxes in the scene block (stream_box)
 constexpr int   kSegsPerBox = 8;        // segments per bounding box (a box never holds two courses)
 constexpr float kFallDrop = 0.35f;      // m: a larger drop between two points is a step
 constexpr float kBoxPad = 40.0f;        // m round each box: as far as the carve reaches
+constexpr float kStreamSeg = 8.0f;      // metres a segment stands for in the patterns' frame of a searched course (At.fx, water_course.glsl)
 
 // One course among the points of a Course: its points first .. last, its boxes box0 .. box0 + nbox - 1
 // (box j holds its segments first + 8 j .. first + 8 j + 7, up to last), its channel's depth at the
 // spring and at the mouth, and the union of its boxes (bb: min x, min z, max x, max z).
 struct Run {
     int first = 0, last = 0, box0 = 0, nbox = 0;
+    float reach = kBoxPad;              // how far from the line the ground is shaped (a river: more than kBoxPad - big())
+    float seg_m = kStreamSeg;           // metres a segment, for the patterns' frame
+    bool  big() const { return reach > kBoxPad + 0.5f; }      // a RIVER: bars and cut banks by its bends, broad levees, high sides (carve)
     float depth0 = 0.75f, depth1 = 1.8f;
     glm::vec4 bb{ -1e9f, -1e9f, 1e9f, 1e9f };
 };
@@ -53,11 +57,19 @@ struct CourseDef {
     float search = 20.0f;               // how far either side of the guide the hollow of the ground is sought
     int   points = 120;                 // how many points the course is cut into (4 m apart at least; at most kMaxCoursePts)
     int   falls = 2;                    // real falls (2 - 3 m) at most, only at a natural ledge
+    // A RIVER (`river <name>`, 2026-12-24): every point given, x z level half width (< 0: a fall ends there) - no search.
+    std::vector<glm::vec4> given;
+    float reach = kBoxPad;
 };
 // The level file's courses: `stream <name>` and under it `point <x> <z>` (two or more), `width <hw0> <hw1>`,
 // `depth <d0> <d1>`, `wander <m> <m steep> <wave>`, `search <m>`, `points <n>`, `falls <n>`; `#` begins a
 // comment. A line it cannot read is reported in *err (if given) and skipped.
 std::vector<CourseDef> parse_courses(const std::string& text, std::string* err = nullptr);
+// THE RIVERS ALONE (assets/world/home.streams `river`), from the file, without the ground: what the road builder asks
+// before there is a world (highway.cpp: a road over a river gets a bridge). Same points as in stream().
+const Course& rivers();
+// The file's `river` blocks as text, for the road bake's signature ("" when there are none).
+const std::string& rivers_text();
 
 // The streams: laid out once by build_streams over the ground the game stands on (world.cpp,
 // after a saved sculpt is loaded), each ending at the river's level; empty before that. All of
@@ -93,6 +105,12 @@ struct At {
     glm::vec2 fdir{ 1.0f, 0.0f };       // the way it flows, smooth across the segments' joints (water_course.glsl WcAt.fdir)
     float fy = 0.0f;                    // m across, smooth across the joints (WcAt.fy)
     int   first = 0, last = 0;          // the points of the course this is on (its mouth: pts[last])
+    float reach = kBoxPad;              // its course's Run::reach
+    float bend = 0.0f;                  // a river's bend here, -1 .. 1 (> 0: it turns toward +lat, the inside of the bend is there)
+    float ramp = 0.0f;                  // a river's valley level: the points' levels a point upstream, evenly between them - never under surf, no step at a fall
+    float sseg = 0.0f;                  // a river's seg, blended over the segments whose regions meet here (as ramp and bend are): no step in the valley's side where they do
+    float open = 1.0f;                  // 0 on the line where another reach's valley meets this one's, 1 from 25 m off it (its spurs and its bend's shape fade out toward it)
+    bool  big = false;
 };
 At at(const Course& c, glm::vec2 wp);
 // How far from the centre line the stream's water can reach at A (its bank's foot + the bank up

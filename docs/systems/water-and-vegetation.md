@@ -747,6 +747,31 @@ The owner: "a few more small rivers flowing into the big river". The one stream 
 - **Test hooks**: `VIBE_TEST_VIEWS` takes `S<course>,<along>,<side>,<up>,<look along>,<look side>` (negative along: from the mouth) and `VIBE_TEST_VIEWS_SHOT=<path.png>` takes a picture per view; `VIBE_TEST_AT_STREAM` a sixth value (the course). Tests `[water]`: the file is read, two courses laid over a test valley (a stream point: on its line, its own depth, flowing downhill, carved under the surface; nothing between the valleys).
 - **Measured** (RTX 4080, 1280 x 720, `gperf_ab2_shot_fly3.cfg`; ONE run): 300 m over `south_glen`: terrain_hit 8.48, ground 1.73, water 0.70 ms; an earlier run at the fly3 view (2026-12-09, same settings): 7.61 / 1.70 / 0.92. My own fly3 numbers came while the split terrain shaders still compiled (one-draw fallback, 11.2 ms) and do not count. Not checked: the far view beyond the march (the stream is not in `compose.frag`'s far field - nor was the old one), night, winter, a stream seen from a car, the minimap.
 
+## The station river (2026-12-24)
+
+The owner: "a wide river going in front of the power station all the way to the large ridge; split it; at the end 50 m
+apart; the current racetrack must be on the border of the river; realistically with banks". Two arms rise at the foot of
+the western range (x -7560, 50 m of land between them), fall in chains of 7 - 10 m falls, join at (-6640, -3400), and run
+9.2 km east as one river some 50 m wide: round Northbank's west corners, along the first part of its start straight, down
+seven falls in a gorge, under the station's road and into the bay.
+
+- **Data**: three `river` blocks in `assets/world/home.streams`: `reach` (how far its valley is shaped), `depth`, and
+  every point given (`at <x> <z> <level> <half width> [fall]`); no search, unlike a `stream`. An arm ends on the main
+  river's first point. `wc::rivers()` reads them without a world: `highway.cpp` asks it, so a road over a river becomes a
+  bridge. After any change of a `river` run `vibe_roadbake`.
+- **The cross-section** (`water_course.cpp river_carve`, twin `wc_river_carve`): deepest toward the outside of a bend, a
+  1.8 m cut bank there, a gravel bar on the inside; a levee where the land is lower than the water; a gorge where a hill
+  stands in the way.
+- **Its valley goes by `At.ramp`**, not by the water's surface: the surface drops at every fall, and the valley's side had
+  a seam up it at each. `sseg`, `ramp` and `bend` are blended over the segments that meet on the inside of a bend;
+  `open` fades the shape out where the two arms' valleys meet.
+- **Where water may be**: the 64 m hydro mask covers home; a second one of 256 m cells (`FarWaterGrid`) covers +-8 km.
+- **What grows**: no tree, bush, grass or flower in the water (`veg_stream.cpp`); reeds, lilies and bank plants by the
+  old river's rule, a 70 m stretch at a time (`river_stream.cpp`); bare gravel by height over the water
+  (`river_bank.glsl`, `rbank::river_stony`).
+- **Limits**: 1024 points, 128 boxes of 8 segments in the scene block. The surface's current is slow (0.75 m/s) but for the
+  falls. Tests: `[station_river]`. Views: `VIBE_TEST_VIEWS` with `S4` (the river), `S5`, `S6` (the arms).
+
 ## Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots")
 
 The owner: "the roots of trees are very low polygon. and we need more and more realistic. twisting, splitting, multiple.

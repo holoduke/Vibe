@@ -8,10 +8,10 @@
 namespace vibe::terrain_accel {
 // Two bits per cell (any stream, river). Rasterise expanded segment bounds
 // only when stream geometry changes. Outside the table use the original path.
-struct WaterGrid {
+template<int Cell, int Origin> struct WaterCells {
     static constexpr int side = 64;
-    static constexpr float cell = 64.f;
-    static constexpr int origin = -16;
+    static constexpr float cell = float(Cell);
+    static constexpr int origin = Origin;
     static constexpr unsigned river = 2;
     std::array<glm::uvec4, side*side/64> mask{};
     static int index(float x) { return int(std::floor(x/cell))-origin; }
@@ -27,6 +27,9 @@ struct WaterGrid {
         return (mask[j][i/16] >> (2*(i%16))) & 3u;
     }
 };
+
+using WaterGrid = WaterCells<64, -16>;
+using FarWaterGrid = WaterCells<256, -32>;      // round it: the long river to the border range (hydro_far)
 
 // Min/max in metres, finest cells 256 m. Missing cells cannot establish
 // a bound. These are sample bounds and must never reject a ray by themselves.

@@ -53,6 +53,12 @@ inline float stony(float e, float hab, float size, float inner, float speed, flo
     s *= 1.0f - 0.75f * slow * (1.0f - 0.6f * std::fmax(inner, 0.0f));
     return std::clamp(s, 0.0f, 1.0f);
 }
+// The same for a RIVER (water_course.h Run::big): by the height over the water alone - the carve's gravel bar runs out flat
+// and wide on the inside of a bend, the cut bank stands up on the outside (inner: the turn x 120 m).
+inline float river_stony(float hab, float inner, float ny, float n) {
+    const float F = (0.30f + 0.55f * n + 0.35f * std::fmax(inner, 0.0f)) * (1.0f - 0.6f * std::fmax(-inner, 0.0f));
+    return (1.0f - sstep(F - 0.15f, F + 0.15f, hab)) * sstep(-0.7f, -0.15f, hab) * sstep(0.45f, 0.75f, ny);
+}
 // The stream's current by its surface's fall a metre (water_course.cpp flow_speed, without the slower margins).
 inline float speed_of(float slope) { const float sn = slope / std::sqrt(1.0f + slope * slope); return std::fmin(0.75f + 3.0f * sn, 4.5f); }
 

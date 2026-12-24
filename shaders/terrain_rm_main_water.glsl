@@ -394,7 +394,7 @@
                     } else {
                         WcAt so = wc_stream_at(wpos.xz);
                         float sn = so.sslope / sqrt(1.0 + so.sslope * so.sslope);
-                        dir_o = so.dir; frame_o = vec2(so.seg * 8.0, so.lat);
+                        dir_o = so.dir; frame_o = vec2(so.fx, so.lat);
                         speed_o = min(0.75 + 3.0 * sn, 4.5);
                     }
                 } else wo = 0.0;
@@ -784,7 +784,7 @@
                             // the lip is the same all along one parcel's fall, so the strands start slow at the lip,
                             // speed up as they drop (sqrt(2 g d): 6 m/s two metres down) and are drawn out longer
                             // the lower they are - as real falling water. (It was a uniform 5 m/s scroll.)
-                            const float lip = scene.stream_pts[clamp(int(wt_st.seg), 0, 511)].z;
+                            const float lip = scene.stream_pts[clamp(int(wt_st.seg), 0, 1023)].z;
                             const float dfall = max(lip - wpos.y, 0.0);
                             const float c = wave_t - sqrt(2.0 * (dfall + 0.15) / 9.81);
                             // (the strands: wt_flow_streaks, shared with the steep chutes below)
@@ -856,7 +856,7 @@
                         // are (fixed in the ground, not carried), white on their tops.
                         float sheet = smoothstep(0.06, 0.20, wt_sl) * (1.0 - wt_face);
                         if (sheet > 0.0) {
-                            float along = wt_st.seg * 8.0;
+                            float along = wt_st.fx;
                             // (2026-11-26: the crests were one even ruled grating - every 1.9 m, straight
                             //  across the whole width, tilting the normal by up to 0.6 - which turned the
                             //  mirror into regular horizontal stripes over the rapid (sw_rapid3_zoom.png).

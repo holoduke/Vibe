@@ -33,7 +33,7 @@ vec2 rb_at(vec2 xz, float h, float ny) {
         float d = distance(xz, S.xy + t * ab);
         if (d < bd) { bd = d; bi = i; bt = t; }
     }
-    if (bi < 0 || bd > 12.0) return vec2(0.0, 1e9);
+    if (bi < 0 || bd > 12.0 + par[B + 2u + uint(3 * bi)].z) return vec2(0.0, 1e9);
     vec4 S0 = par[B + 1u + uint(3 * bi)], S1 = par[B + 2u + uint(3 * bi)], S2 = par[B + 3u + uint(3 * bi)];
     vec2 ab = S0.zw - S0.xy;
     float side = (ab.x * (xz.y - S0.y) - ab.y * (xz.x - S0.x)) >= 0.0 ? 1.0 : -1.0;
@@ -41,6 +41,13 @@ vec2 rb_at(vec2 xz, float h, float ny) {
     float e = bd - (S1.z + S1.w / 0.55);
     float hab = h - mix(S1.x, S1.y, bt);
     float nz = 0.6 * scp_noise(xz, 0.35, vec2(31.0, 7.0)) + 0.4 * scp_noise(xz, 1.3, vec2(3.0, 61.0));
+    // (A RIVER - rbank::river_stony: by the height over the water alone - its bar runs out flat and wide, its cut bank stands up)
+    if (S2.z > 0.5) {
+        inner = clamp(S2.x * 120.0 * side, -1.0, 1.0);
+        float F = (0.30 + 0.55 * nz + 0.35 * max(inner, 0.0)) * (1.0 - 0.6 * max(-inner, 0.0));
+        float s = (1.0 - smoothstep(F - 0.15, F + 0.15, hab)) * smoothstep(-0.7, -0.15, hab) * smoothstep(0.45, 0.75, ny);
+        return vec2(clamp(s, 0.0, 1.0) * (0.55 + 0.45 * smoothstep(0.25, 0.55, scp_noise(xz, 0.09, vec2(17.0, 43.0)))), max(hab / 0.35, -3.0));
+    }
     return vec2(rb_stony(e, hab, S1.z, inner, S2.y, ny, nz), e);
 }
 #endif

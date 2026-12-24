@@ -4,6 +4,7 @@
 #include "engine/northbank.h"
 #include "../../shaders/pavement.glsl"
 #include "engine/bridge_deck.h"
+#include "engine/water_course.h"
 #include "engine/road_profile.h"
 
 #include "engine/terrain.h"
@@ -1675,6 +1676,7 @@ uint64_t inputs_signature(float water_level) {
     h = fnv_str(h, trk.ok ? trk.text() : std::string_view("\x01none"));
     const auto circuit=res::read(kCircuitFile);
     if (circuit.ok) h=fnv_str(h,circuit.text());
+    h = fnv_str(h, wc::rivers_text());
     return h;
 }
 
@@ -2311,6 +2313,10 @@ static void search_network(float water_level) {
         for (size_t i = 0; i < n; ++i) {
             const float hn = world_ground_height_natural(H.p[i].x, H.p[i].z, water_level, 9);
             low[i] = hn < H.p[i].y - 1.3f; wet[i] = hn < water_level + 0.15f;
+            // (2026-12-24: over a river of the level's data - its channel is not in the ground the roads are planned on)
+            const glm::vec2 q(H.p[i].x, H.p[i].z);
+            const wc::At A = wc::at(wc::rivers(), q);
+            if (A.on) { low[i] = low[i] || wc::carve(wc::rivers(), hn, q) < H.p[i].y - 1.3f; wet[i] = wet[i] || A.dist < wc::wet_reach(A); }
         }
         for (size_t i = 0; i < n;) {
             if (!low[i]) { ++i; continue; }

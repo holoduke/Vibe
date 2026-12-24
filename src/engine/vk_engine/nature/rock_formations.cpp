@@ -1071,7 +1071,7 @@ void place_stream_boulders(const Env& env) {
             if (W.surf < (env.level ? env.level(c0.x, c0.y) : env.water) + 0.3f) continue;                                    // (the mouth)
             if (W.drop > 0.05f && u > L - std::min(0.5f * W.drop, 2.0f) - 1.8f) continue; // (a fall's lip and face)
             const float sp = wc::flow_speed(W);
-            const float chance = W.foot > 0.2f ? 0.7f : glm::mix(0.3f, 0.55f, glm::smoothstep(0.8f, 1.6f, sp));
+            const float chance = (W.big ? 0.25f : 1.0f) * (W.foot > 0.2f ? 0.7f : glm::mix(0.3f, 0.55f, glm::smoothstep(0.8f, 1.6f, sp)));      // (a river is deep: a stone every ten metres, more in its rapids)
             if (r() > chance) continue;
             const int stones = r() < 0.3f ? 2 : 1;
             for (int j = 0; j < stones; ++j) {

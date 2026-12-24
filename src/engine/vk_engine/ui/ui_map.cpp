@@ -286,7 +286,7 @@ void gather(MapState& M, float sea) {
     for (int k = 0; C.ok && k < int(C.pts.size()); ++k) {
         const glm::vec4& p = C.pts[size_t(k)];
         if (k == 0 || !wc::joined(C, k - 1)) M.stream.emplace_back();      // (a course's spring: a line of its own)
-        M.stream.back().push_back(glm::vec2(p.x, p.y)); M.stream_w.push_back(2.0f * p.w);
+        M.stream.back().push_back(glm::vec2(p.x, p.y)); M.stream_w.push_back(2.0f * std::abs(p.w));
     }
     // the map's bounds: everything above and 700 m round it (the coast, the sea beyond)
     M.bounds = wm::bounds_of(extent, 700.0f);

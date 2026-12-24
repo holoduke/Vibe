@@ -328,7 +328,7 @@ void VulkanEngine::terrain_bake_signature(const SceneUBO& d) {
         add(key, sizeof(key));
     }
     group();
-    addv(d.stream_info); for (const glm::vec4& f : d.stream_pts) addv(f);      // (the stream's channel is cut into the ground: engine/water_course.h)
+    addv(d.stream_info); for (const glm::vec4& f : d.stream_pts) addv(f); for (const glm::vec4& f : d.stream_cdepth) addv(f);      // (the stream's channel is cut into the ground: engine/water_course.h)
     group();
     const float q[] = { d.water_params.x, d.water_params.y, std::floor(d.ripple_info.z), d.globe_info.x, d.globe_info.w,
                         std::round(d.season.x * 64.0f), std::round(d.season.y * 64.0f), std::round(d.season.z * 64.0f), std::round(d.season.w * 64.0f),
