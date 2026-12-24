@@ -439,3 +439,7 @@ outside the pistol's trigger elbow has one 3.1 cm step at -34 (a valley change o
 - real asset (aimdown): seen from outside, every gun, standing and walking, aimed (yaw -60 / 0 / +60) and at the ready, the
   view swept +60 .. -90 in 0.5 degree steps: no wrist, elbow or palm moves 3.5 cm or more in a step, and aimed the barrel
   is within half a degree of the crosshair's point down to -55.
+
+## Upright behind a long gun (2026-12-24)
+
+`AnimTuning::stock_weld` 0 (0.3): the neck leans 15 degrees (27), the trunk 4 (9). `WeaponDef::shoulder_pocket` (-0.08, 0.055, -0.09), third person `eye_relief` 0.12 (0.09). Of the pairs tried this is the one that keeps every body's wrists under 25 degrees and the aimed walk without a turn pop. At the ready the player's face is lifted to where they look (`ready_face`).

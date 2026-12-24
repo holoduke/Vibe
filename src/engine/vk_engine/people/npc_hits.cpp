@@ -39,6 +39,50 @@ namespace vibe {
 // drawn on the shooter's screen (as for players), shows it at once (npc_hit) and tells
 // everybody (Event::NpcHit); every machine shows the same, and the machine whose NPC world is
 // the world takes that person out of it.
+// (2026-12-24, the owner: "shots at people often are not registered ... a pistol headshot from 10 m") What the crosshair is on may be
+// SOMEBODY. Four things took a good shot past him: in third person it was aimed at the wall BEHIND him (the crosshair's ray saw only
+// the physics: 40 cm beside a head at 10 m), from the hip the cone was wider than a head, the shooter's own walking was added to
+// the bullet, and a bolt that met a wall behind him and came back within one frame was tested along the line to where it had bounced.
+// Now this is asked first: the shot goes to that point (tps.cpp shot_aim, combat.cpp spread_shot_dir) and is settled at once.
+bool VulkanEngine::person_aim(glm::vec3 a, glm::vec3 dir, float len, float pad, glm::vec3& at) {
+    const glm::vec3 b = a + dir * len;
+    float best = 2.0f;
+    auto near_line = [&](glm::vec3 p) {
+        const float s = std::clamp(glm::dot(p - a, dir), 0.0f, len);
+        return glm::distance(p, a + dir * s) < 2.6f;
+    };
+    auto ask = [&](const MpAvatar* av, glm::vec3 origin, float yaw, bool seated, float low, float crouch) {
+        if (av && av->die) return;
+        bodyhit::Shape shape;
+        if (!av || !avatar_shape(*av, shape)) shape.fallback(origin, yaw, seated, low, crouch);
+        glm::vec3 p; float t;
+        if (shape.aim(a, b, pad, p, t) && t < best) { best = t; at = p; }
+    };
+    if (npc_) {
+        for (size_t i = 0; i < npc_views_.size() && i < hotel_cast::limit; ++i) {
+            const auto& v = npc_views_[i];
+            if (v.kind != npc::Kind::Person || v.hidden || !near_line(v.pos)) continue;
+            const bool crew = medic_ && i >= npc::kMaxViews && v.id == i && medic_->slot(v) >= 0;
+            if (!crew && !hotel_cast::target(int(i))) continue;
+            if ((i < npc::kMaxViews && npc_gone_[i] > 0.f) || (hotel_cast::member(int(i)) && solstice::room.cast.at(int(i)).down)) continue;
+            const MpAvatar* drawn = nullptr;
+            for (const auto& av : npc_bodies_) if (av.present && av.id == uint32_t(v.id) + 1u) { drawn = &av; break; }
+            ask(drawn, v.pos, v.yaw, v.pose == npc::Pose::Sit, 0.f, 0.f);
+        }
+    }
+    if (net_)
+        for (const auto& av : mp_->avatars) {
+            const glm::vec3 c(av.st.px, av.st.py, av.st.pz);
+            if (!av.id || !av.present || av.dying_t >= 0.f || !near_line(c)) continue;
+            const bool seated = av.ride > 0;
+            ask(&av, seated ? av.eye - glm::vec3(0, .76f, 0) : c - glm::vec3(0, game::Player::kHalfExtents.y, 0), av.st.yaw, seated, 0.f, float(av.st.crouch));
+        }
+    if (best > 1.0f) return false;
+    const float way = best * len;
+    if (physics_ && way > 0.1f && physics_->raycast_shot(a, dir, way - 0.05f).hit) return false;       // (behind a wall)
+    return true;
+}
+
 bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy, bool close) {
     if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg) log::infof("[npc] bolt (%.2f %.2f %.2f) -> (%.2f %.2f %.2f), %zu views", a.x, a.y, a.z, b.x, b.y, b.z, npc_views_.size());
     if (!npc_ || npc_views_.empty() || !(glm::dot(b-a,b-a)>1e-10f)) return false;
@@ -229,13 +273,50 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
 // the NPC world and fires one shot - a real bolt out of the gun, so the whole way from the
 // trigger to the body on the ground is what is tested (VIBE_TEST_NPC_KILL calls npc_hit
 // itself). who 0: the nearest on foot or on a seat; 1: the nearest who sits in a car (aimed
-// ahead of it by the bolt's flight time). 2: a paramedic on a call. skip: after that many nearer ones. Called from
+// ahead of it by the bolt's flight time). 2: a paramedic on a call. 3: ten shots with the crosshair on heads. skip: after that many nearer ones. Called from
 // loop_test_input, before the weapons.
 void VulkanEngine::npc_test_input(InputFrame& in) {
     static const char* spec = std::getenv("VIBE_TEST_NPC_SHOOT");
     if (!spec || !npc_) return;
     int at = 0, who = 0, skip = 0;
     std::sscanf(spec, "%d,%d,%d", &at, &who, &skip);
+    if (who == 3) {
+        // THE CROSSHAIR ON A HEAD: from 50 frames before `at` the view is turned until the crosshair - the camera's middle, in either
+        // person - lies on the head of the nearest one 4 - 25 m off in plain sight, and a shot is fired; ten times, 50 frames apart.
+        // The log counts the shots and whom they met. `skip` 1: the shooter strafes meanwhile; 2: from 9 m on; 3: both.
+        static int shots = 0, seen = -1, fired_at = -1000;
+        const int f = int(frame_number_) - (at - 50);
+        if (f < 0 || shots > 10) return;
+        if (skip & 1) in.right = (f / 100) % 2 == 0, in.left = !in.right;
+        const bool third = tps_ && tps_active();
+        const glm::vec3 eye = player_.eye_position(), cam = third ? tps_camera_pos() : eye;
+        glm::vec3 head; float reach = 25.0f; int agent = -1;
+        for (const MpAvatar& a : npc_bodies_) {
+            if (!a.present || !a.id || a.id >= hotel_cast::driverBase || a.die) continue;
+            const int i = int(a.id) - 1;
+            if (size_t(i) >= npc_views_.size() || npc_views_[size_t(i)].hidden || (seen >= 0 && i != seen)) continue;
+            bodyhit::Shape s;
+            if (!avatar_shape(a, s)) continue;
+            const auto& c = s.parts[size_t(bodyhit::Zone::Head)];
+            const glm::vec3 h = 0.5f * (c.a + c.b);
+            const float d = glm::distance(h, eye);
+            if (d < ((skip & 2) ? 9.0f : 4.0f) || d > reach) continue;
+            if (physics_ && (physics_->raycast(eye, (h - eye) / d, d - 0.3f).hit || physics_->raycast(cam, glm::normalize(h - cam), glm::distance(h, cam) - 0.3f).hit)) continue;
+            reach = d; head = h; agent = i;
+        }
+        if (agent < 0) { seen = -1; return; }
+        seen = agent;
+        const glm::vec3 d = glm::normalize(head - cam);
+        player_.yaw = std::atan2(d.x, -d.z);
+        player_.pitch = std::asin(glm::clamp(d.y, -1.0f, 1.0f));
+        if (f - fired_at >= 50 && f % 50 == 0 && f > 0) {
+            if (++shots > 10) return;
+            fired_at = f; seen = -1;
+            in.fire = in.fire_held = true;
+            log::infof("[npc] test: headshot %d at person %d, %.1f m away, %s person, weapon %d", shots, agent, double(reach), third ? "third" : "first", int(weapon_));
+        }
+        return;
+    }
     if (int(frame_number_) != at) return;
     const glm::vec3 eye = player_.eye_position();
     struct Target { float d; glm::vec3 p, v; int agent; };

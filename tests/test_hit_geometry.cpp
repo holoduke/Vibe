@@ -1,4 +1,5 @@
 // [hitgeo] engine/hit_geometry.h: the table a mirror's rays read (the layout shaders/hit_surface.glsl reads by hand).
+#include "game/body_hit.h"
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/hit_geometry.h"
@@ -33,4 +34,22 @@ TEST_CASE("a mirror's table that does not fit says nothing rather than something
     REQUIRE(rows.size() == 2); CHECK(rows[0].y == 0);
     t.clear(); t.pack(0, 60, rows);
     CHECK(rows[0].y == 0);
+}
+
+TEST_CASE("A shot aimed at the edge of a head is drawn onto it, and one beside it is not", "[hits]") {
+    vibe::bodyhit::Shape s;
+    s.fallback({0,0,0},0,false,0);
+    const glm::vec3 from(0,1.6f,10);
+    const float r = s.parts[int(vibe::bodyhit::Zone::Head)].radius;
+    for (float x : {0.f, .06f, r+.02f, -(r+.02f)}) {
+        INFO(x);
+        const glm::vec3 to = from + (glm::vec3(x,1.68f,0)-from)*2.f;
+        glm::vec3 at; float t;
+        REQUIRE(s.aim(from,to,.03f,at,t));
+        const auto c = s.trace(from, from + (at-from)*2.f);
+        CHECK(c.zone == vibe::bodyhit::Zone::Head);
+    }
+    glm::vec3 at; float t;
+    CHECK_FALSE(s.aim(from, from + (glm::vec3(r+.08f,1.68f,0)-from)*2.f, .03f, at, t));
+    CHECK_FALSE(s.aim(from, from + (glm::vec3(r+.02f,1.68f,0)-from)*2.f, 0.f, at, t));
 }

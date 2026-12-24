@@ -3311,6 +3311,8 @@ private:
     float     npc_taken_resend_ = -1.0f;          // seconds until this machine tells a player who joined of them
     float     npc_take_asked_ = 0.0f;             // (a client asked the host for a car: not again for a moment)
     float     npc_nodriver_[npc::kMaxViews] = {};            // seconds a car is shown without the driver nobody of the NPC world sits for (he was shot, and a copy of the host's world has not heard yet)
+    // Whom a shot along a -> a + dir * len meets first, nothing solid before him: `at` a point on his body (npc_hits.cpp)
+    bool      person_aim(glm::vec3 a, glm::vec3 dir, float len, float pad, glm::vec3& at);
     void      npc_test_input(InputFrame& in);     // (npc_world.cpp) VIBE_TEST_NPC_SHOOT: aims at somebody and pulls the trigger
     void      npc_car_test(InputFrame& in);       // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away
     void      npc_car_add(const JeepState& kind); // (jeep.cpp) one more car without physics of that kind in the pool lent to the NPC cars

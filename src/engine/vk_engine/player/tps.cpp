@@ -409,7 +409,15 @@ glm::vec3 VulkanEngine::shot_aim(glm::vec3& origin) {
     // the camera of the last frame, moved with the player since, along the view of now
     const glm::vec3 cam = S.cam + (origin - S.eye);
     const glm::vec3 p = tps_aim_point(this, physics_.get(), cam, fwd, origin, &VulkanEngine::sample_terrain_height);
-    const glm::vec3 d = p - origin;
+    // (somebody under the crosshair, before what the physics knows: to him, not to the wall behind him)
+    glm::vec3 who = p;
+    {
+        const float t0 = std::max(0.0f, glm::dot(origin - cam, fwd)) + 0.3f;
+        const glm::vec3 a = cam + fwd * t0;
+        glm::vec3 q;
+        if (person_aim(a, fwd, std::min(glm::distance(a, p), 300.0f), 0.03f, q)) who = q;
+    }
+    const glm::vec3 d = who - origin;
     const float l = glm::length(d);
     if (l < 0.5f) return fwd;
     const glm::vec3 dir = d / l;
