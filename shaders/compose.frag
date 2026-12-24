@@ -677,9 +677,10 @@ float uw_caustic(vec2 uv, float t) {
     return clamp(pow(abs(c), 8.0), 0.0, 1.5);
 }
 
-// A cloud edge can have an isolated bright or dark ray. Smooth along
-// the contour where opposite neighbours agree, leaving broad shading
-// and the silhouette across a sharp edge alone. Keep RGB premultiplied.
+// THE CLOUDS' EDGE MADE CRISP (2026-12-25). The layer has a quarter to half of the picture's points a side: read with a plain
+// filter its rim is a ramp several pixels wide. Steepen that ramp - away from the mean of the four neighbours, never past what
+// they show: no halo, and an isolated bright or dark ray is brought back among them. The soft shading inside a cloud gets a
+// little of it, a veil without an edge nothing. RGB stays premultiplied.
 vec4 sky_cloud(vec2 uv) {
     vec4 c = textureLod(u_clouds, uv, 0.0);
     vec2 h = 1.0 / vec2(textureSize(u_clouds, 0));
@@ -688,9 +689,16 @@ vec4 sky_cloud(vec2 uv) {
     vec4 r = textureLodOffset(u_clouds, uv, 0.0, ivec2( 1,0));
     vec4 u = textureLodOffset(u_clouds, uv, 0.0, ivec2(0,-1));
     vec4 d = textureLodOffset(u_clouds, uv, 0.0, ivec2(0, 1));
-    vec2 w = 1.0 - smoothstep(vec2(.06),vec2(.38),abs(vec2(l.a-r.a,u.a-d.a)));
-    vec4 avg = (c + .5*w.x*(l+r) + .5*w.y*(u+d)) / (1.0+w.x+w.y);
-    return mix(c,avg,smoothstep(.018,.15,abs(avg.a-c.a)));
+    vec4 lo = min(min(l,r),min(u,d)), hi = max(max(l,r),max(u,d));
+    float edge = smoothstep(.10,.45,hi.a-lo.a);
+    float body = .5*smoothstep(.5,.9,lo.a);
+    // (the difference from the mean is all but nothing halfway up the ramp: there the ramp itself is made steeper)
+    vec4 wide = c + 2.2*(c - .25*(l+r+u+d));
+    float mid = .5*(lo.a+hi.a), span = max(hi.a-lo.a,1e-3);
+    float steep = clamp((c.a-mid)*2.0 + mid, lo.a, hi.a);
+    vec4 ramp = mix(lo, hi, (steep-lo.a)/span);
+    vec4 crisp = clamp(mix(wide, ramp, .6*edge), lo, hi);
+    return mix(c, crisp, max(edge,body));
 }
 
 vec3 scene_sky(vec3 dir, vec2 uv) {
