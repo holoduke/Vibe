@@ -1,79 +1,107 @@
 # Gannet Rock. The centre of the island is 2 km due east of the launch pad.
-# All of the dry slopes are terrain, including the path up to the lantern.
+# All of the island is terrain, including the path up to the lantern. Its sides are steep on purpose (short blends): where the
+# ground is steeper than 55 degrees the world's own cliff walls stand on it (rock_cliffs.cpp), as on every other cliff. Only
+# what is built keeps them off (`clear rocks`).
 place gannet
   order 290
   at 3500 22.2 830
   shape disc 3500 830 166
   clear trees 5
   clear props 5
-  clear rocks 5
   woods 1 10
+
+# The rock itself is laid in straight-edged blocks, as jointed rock breaks: a flat wall of rock only fits on a flat face
+# (discs, as it was first, gave a round cake with bare gaps between the walls). First the low ledges the sea has cut, then the
+# shelf the island stands on, the spine with its two tops, the southern hump and the lighthouse head.
+place gannet_ledges
+  order 290
+  shape rect 3588 854 3630 878
+  shape rect 3466 916 3516 938
+  shape rect 3504 710 3538 742
+  shape rect 3598 782 3632 816
+  shape rect 3552 900 3582 926
+  ground flat 24.5 blend 8 rough 8
 
 place gannet_shelf
   order 291
-  shape disc 3519 826 63
-  shape disc 3535 780 53
-  shape disc 3579 848 42
-  shape disc 3522 884 49
-  shape disc 3475 768 32
-  shape disc 3476 892 26
-  ground slope 25 at 3450 830 to 32 at 3595 830 blend 25 rough 12
+  shape rect 3460 766 3560 888
+  shape rect 3454 746 3496 786
+  shape rect 3492 732 3542 790
+  shape rect 3530 742 3590 810
+  shape rect 3556 790 3612 856
+  shape rect 3574 816 3622 848
+  shape rect 3522 850 3596 890
+  shape rect 3482 880 3546 920
+  shape rect 3456 876 3494 910
+  shape rect 3540 874 3574 908
+  ground slope 28 at 3462 900 to 41 at 3560 745 blend 13 rough 10
 
 place gannet_spine
   order 292
-  shape disc 3513 815 27
-  shape disc 3556 788 31
-  shape disc 3573 819 24
-  shape disc 3554 847 18
-  ground slope 30 at 3485 850 to 57 at 3570 785 blend 30 rough 12
+  shape rect 3504 790 3546 820
+  shape rect 3534 764 3586 814
+  shape rect 3558 796 3594 840
+  shape rect 3564 834 3584 862
+  ground slope 36 at 3492 800 to 60 at 3588 812 blend 13 rough 9
 
 place gannet_summit
   order 293
-  shape disc 3551 792 12
-  shape disc 3560 797 10
-  ground slope 60 at 3535 803 to 73 at 3563 785 blend 17 rough 7
+  shape rect 3544 772 3564 792
+  shape rect 3554 780 3574 794
+  ground slope 71 at 3550 780 to 63 at 3570 794 blend 14 rough 8
+
+place gannet_tor
+  order 294
+  shape rect 3582 810 3594 826
+  ground slope 64 at 3582 816 to 56 at 3594 826 blend 11 rough 5
 
 place gannet_south
   order 294
-  shape disc 3521 887 20
-  shape disc 3492 894 19
-  shape disc 3472 889 13
-  ground slope 33 at 3458 895 to 48 at 3538 890 blend 22 rough 9
+  shape rect 3498 874 3540 902
+  shape rect 3464 880 3502 900
+  shape rect 3514 890 3530 912
+  ground slope 35 at 3458 895 to 50 at 3538 890 blend 13 rough 9
 
 place gannet_head
   order 295
-  shape disc 3474 766 17
-  shape disc 3505 763 16
-  ground slope 43.5 at 3471 769 to 38 at 3517 765 blend 19 rough 7
+  shape rect 3458 750 3486 778
+  shape rect 3490 748 3520 774
+  ground slope 43.5 at 3471 769 to 39 at 3517 765 blend 12 rough 7
 
 place gannet_lantern
+  clear rocks 1
   order 296
   shape disc 3472 765 8
   ground flat 43.5 blend 6
 
 place gannet_path
+  clear rocks 0
   order 297
   shape rect 3468 773 3476 811
   ground slope 22.2 at 3472 811 to 43.5 at 3472 773 blend 12
 
 place gannet_quay
+  clear rocks 1
   order 298
   shape rect 3449 811 3474 849
   ground flat 22 blend 7
 
 # Keep the approach clear even where the rough coast would form a shoal.
 place gannet_channel
+  clear rocks 1
   order 299
   shape rect 3355 801 3448 859
   ground flat 11 blend 3
 
 # East of the quay, a stone stair rises 22 m to the walled residence.
 place gannet_residence
+  clear rocks 0
   order 300
   shape rect 3514 805 3566 855
   ground flat 44 blend 10
 
 place gannet_ascent
+  clear rocks 0
   order 301
   shape rect 3474 826 3514 834
   ground slope 22 at 3474 830 to 44 at 3514 830 blend 8

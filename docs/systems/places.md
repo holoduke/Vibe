@@ -259,15 +259,20 @@ The guards' posts and routes, the stairs and the restricted area did not move.
 
 ### Island geology
 
-`tools/gannet/strata.py` (2026-12-23) makes one body of rock instead of separate boulders. Tilted beds (`BEDS`, `DIP`) run through
-the whole island and vertical joints cut them into about 730 columns. A column shows where the ground is steep, at the
-waterline and in the listed `CRAGS`; most end at a thick parting (`LEDGES`), which gives cliffs and ledges. Each goes down below
-the lowest ground under it, so none can float. The ground comes from `tools/gannet/ground.txt`: after a change to
-`gannet.places` run `build/tests/vibe_tests.exe "[.gannet_ground]"`, then the generator. `geology.py` keeps the breakwater's
-stones, the shading and the shelter bake. `kept_clear` guards the stairs, the lighthouse, the channel and the terrace.
+**2026-12-24** (the owner: "rocks at the general's island are too cartoony, much better"). The island has no rock model of its own
+any more: it is made by the same three systems as every other cliff of the world, so it has their scans, their lighting, their
+levels of detail and their collision.
 
-Frame cost, old island against new, same three views at 1920x1080: 11.2 to 11.4 ms, 12.8 to 15.0 ms (close over the house),
-14.1 to 15.1 ms. Triangles near by: 590,000; from beyond 1.1 km: 72,000.
+1. **The ground** (`gannet.places`): ledges, shelf, spine, summit, tor, south hump and lighthouse head, each a few overlapping
+   `rect`s with a `rough` edge and a blend of 11 to 14 m. Straight edges on purpose: a flat wall of rock fits on a flat face; on the
+   discs it had first the walls were refused ("buried") and the island was a round cake with bare gaps. A steeper blend is refused too.
+2. **The cliff walls** (`nature/rock_cliffs.cpp`): cover whatever is steeper than 55 degrees. `clear rocks` is set only on what is built.
+3. **`place_gannet`** (`nature/rock_formations.cpp`): skerries, blocks in the surf, armour stones on the moles, and rock breaking
+   through at the brows and on the gentler slopes. Each piece reaches down to the lowest ground under it. `VIBE_NO_GANNET_ROCKS=1`: without.
+
+After a change of the ground: `build/vibe_roadbake.exe` (the roads' bake checks the whole level's ground) and the print in
+`tests/test_world_places.cpp`. `[.gannet_ground]` writes the ground as a table (`tools/gannet/ground.txt`) for a quick relief picture.
+`tools/gannet/strata.py` and `geology.py`, the jointed columns of 2026-12-23, are not used by the generator now.
 
 The `bedrock` option on a slot 7 package material projects the landscape rock scan in world
 space. The colour and displacement passes use the same fixed scale (normal index `-13`).

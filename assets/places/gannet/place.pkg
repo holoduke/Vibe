@@ -1,6 +1,6 @@
 vibe-place 2
 id gannet
-version 5
+version 6
 places gannet.places
 box plot -128 -130 154 133 top 74
 stream far headland.mesh read 7100 free 7900
